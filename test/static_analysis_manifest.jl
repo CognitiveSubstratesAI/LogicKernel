@@ -5055,6 +5055,9 @@ _index_entry_points(T) = (
             LK.pl_set_stream2_va, LK.pl_set_prolog_IO3_va
         )
     ]...,
+    # lane D: flush_output/0 and skip/1 (src/os/pl-file.jl; pl-file.c)
+    (LK.pl_flush_output0_va, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false),
+    (LK.pl_skip1_va, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false),
     (LK.prompt1, Tuple{LK.PL_local_data{T}, T}, false),
     # FILE6 (pl-file.c): fill_buffer/1, peek_string/3, copy_stream_data/2,3
     (LK.copy_stream_data, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
