@@ -4587,6 +4587,30 @@ end
 
 # `pl_set_prolog_IO3_va` stands before the table (a `const` tuple names it); `getIOStreams` and `wrapIO` are looked up at the call.
 
+# PORT: pl-file.c size_stream
+# DIVERGES: the stream is `term_stream_handle(SH_ERRORS|SH_ALIAS|SH_NOPAIR)` (`PL_get_stream_handle`); `PL_release_stream` is
+# `streamStatus`; the error is `permission_error(reposition, stream, A1)` (`_PL_permission_error`).
+# registered in `PL_predicates_from_file`.
+"`'\$size_stream'(+Stream, -Size)`: the size of the data object of `Stream`; a permission error if it has none (pl-file.c)."
+function size_stream(ld::PL_local_data{T}, A1::term_t, A2::term_t)::Bool where {T}
+    s = term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS | SH_NOPAIR)
+    s === nothing && return false
+    sz = Ssize(s)
+    streamStatus(ld, s) || return false
+
+    sz >= 0 && return PL_unify_int64(ld, A2, sz)
+
+    return _PL_permission_error(ld, :reposition, :stream, A1)
+end
+
+# PORT: pl-file.c size_stream as pl_size_stream2_va
+# (PRED_IMPL("\$size_stream", 2, size_stream, 0)) — pl-file.c:6435-6451. Registered in `PL_predicates_from_file`.
+function pl_size_stream2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return size_stream(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
+end
+
 # PORT: pl-file.c BeginPredDefs as PL_predicates_from_file
 # DIVERGES: the entries of the predicates the kernel has ported (LB5: current_input/1, current_output/1, line_count/2,
 # line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2, put/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, get_char/1, peek_char/1, peek_code/1,2, flush_output/1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; FILE4: byte_count/2, character_count/2, get/1,2, set_input/1, set_output/1 and open_null_stream/1; LB2:
@@ -4651,6 +4675,7 @@ const PL_predicates_from_file = (
     PL_extension("get", 2, pl_get2_va, PL_FA_VARARGS),
     PL_extension("get", 1, pl_get1_va, PL_FA_VARARGS),
     PL_extension("fill_buffer", 1, pl_fill_buffer1_va, PL_FA_VARARGS),
+    PL_extension("\$size_stream", 2, pl_size_stream2_va, PL_FA_VARARGS),
     PL_extension("peek_string", 3, pl_peek_string3_va, PL_FA_VARARGS),
     PL_extension("copy_stream_data", 3, pl_copy_stream_data3_va, PL_FA_VARARGS),
     PL_extension("copy_stream_data", 2, pl_copy_stream_data2_va, PL_FA_VARARGS),
@@ -4868,30 +4893,6 @@ function sys_io_stream(
     end
 
     return fd
-end
-
-# PORT: pl-file.c size_stream
-# DIVERGES: the stream is `term_stream_handle(SH_ERRORS|SH_ALIAS|SH_NOPAIR)` (`PL_get_stream_handle`); `PL_release_stream` is
-# `streamStatus`; the error is `permission_error(reposition, stream, A1)` (`_PL_permission_error`). UNREGISTERED:
-# `$size_stream/2` is added by the boot-image pin step.
-"`'\$size_stream'(+Stream, -Size)`: the size of the data object of `Stream`; a permission error if it has none (pl-file.c)."
-function size_stream(ld::PL_local_data{T}, A1::term_t, A2::term_t)::Bool where {T}
-    s = term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS | SH_NOPAIR)
-    s === nothing && return false
-    sz = Ssize(s)
-    streamStatus(ld, s) || return false
-
-    sz >= 0 && return PL_unify_int64(ld, A2, sz)
-
-    return _PL_permission_error(ld, :reposition, :stream, A1)
-end
-
-# PORT: pl-file.c size_stream as pl_size_stream2_va
-# (PRED_IMPL("\$size_stream", 2, size_stream, 0)) — pl-file.c:6435-6451. UNREGISTERED: as `size_stream`.
-function pl_size_stream2_va(
-    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
-)::foreign_t where {T}
-    return size_stream(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
 # PORT: pl-file.c readLine
