@@ -7393,6 +7393,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._open_julia_file, Tuple{String, Char, Int64}, false),
     (LK.Sopen_file, Tuple{String, String}, false),
     (LK.Sfdopen, Tuple{Int64, String}, false),
+    (LK.Sopen_pipe, Tuple{String, String}, false),
     (LK.getStream, Tuple{LK.IOSTREAM}, false),
     (LK.getStream, Tuple{Nothing}, false),
     (LK.PL_acquire_stream, Tuple{LK.IOSTREAM}, false),
