@@ -3039,6 +3039,15 @@ function pl_skip2_va(
     return skip(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
+# PORT: pl-file.c skip1 as pl_skip1_va
+# (PRED_IMPL("skip", 1, skip1, 0)) — pl-file.c:3582-3587 (pin 18168e62)
+"`skip(+Code)`: read the current input up to and including `Code` (pl-file.c)."
+function pl_skip1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return skip(ld, 0, PL__t0) ? FTRUE : FFALSE
+end
+
 # PORT: pl-file.c fill_buffer as pl_fill_buffer1_va
 # (PRED_IMPL("fill_buffer", 1, fill_buffer, 0)) — pl-file.c:5905-5929 (pin 18168e62)
 # DIVERGES: `PL_release_stream(s)` is `PL_release_stream(ld, s)` (`streamStatus`); `bufp--` is `s.bufp -= 1` on the index into `mem`.
@@ -4503,6 +4512,9 @@ const PL_predicates_from_file = (
     PL_extension("flush_output", 1, pl_flush_output1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("flush_output", 0, pl_flush_output0_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("open_null_stream", 1, pl_open_null_stream1_va, PL_FA_VARARGS),
+    PL_extension("skip", 1, pl_skip1_va, PL_FA_VARARGS),
+    PL_extension("get0", 2, pl_get_code2_va, PL_FA_VARARGS),
+    PL_extension("get0", 1, pl_get_code1_va, PL_FA_VARARGS),
     PL_extension("current_input", 1, pl_current_input1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("current_output", 1, pl_current_output1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension(
