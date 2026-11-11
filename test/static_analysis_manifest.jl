@@ -2450,6 +2450,7 @@ function _manifest_index(T)
         (LK.closeOutputRedirect, Tuple{LD, LK.redir_context}, false),
         (LK.discardOutputRedirect, Tuple{LD, LK.redir_context}, false),
         (LK.pl_with_output_to2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_with_tty_raw1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (
             LK.tellString,
             Tuple{
@@ -5066,11 +5067,13 @@ _index_entry_points(T) = (
         f in (
             LK.pl_fill_buffer1_va, LK.pl_peek_string3_va, LK.pl_copy_stream_data3_va,
             LK.pl_copy_stream_data2_va, LK.pl_stream_pair3_va,
-            LK.pl_read_pending_codes3_va, LK.pl_read_pending_chars3_va
+            LK.pl_read_pending_codes3_va, LK.pl_read_pending_chars3_va,
+            LK.pl_protocol1_va, LK.pl_protocola1_va
         )
     ]...,
     (LK.unify_diff_list, Tuple{LK.PL_local_data{T}, Int, Int, Vector{Int}, Bool}, false),
     (LK.read_pending_input, Tuple{LK.PL_local_data{T}, Int, Int, Int, Bool}, false),
+    (LK.openProtocol, Tuple{LK.PL_local_data{T}, Int, Bool}, false),
     (LK.flush_output, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.PL_unify_char, Tuple{LK.PL_local_data{T}, Int, Int, Symbol}, false),
     (LK.get_char2, Tuple{LK.PL_local_data{T}, Int, Int}, false),
