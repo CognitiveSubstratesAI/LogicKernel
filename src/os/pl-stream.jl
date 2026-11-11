@@ -22,7 +22,7 @@
 # `Sset_filter` links a filter to the stream it filters (`upstream`, `downstream`). No code yet: locks and threads,
 # timeouts (the field `timeout` exists since STREAM2, for `Sset_timeout`; no code waits on it), `tee`,
 # locales, ENC_ANSI (refused where a stream would use it; the UTF-16 and
-# ENC_WCHAR codecs are ported, open/4 still refuses them), the EINTR and timeout call sites of `Sset_exception` (the kernel has no signals; the recorded exception itself is ported), the close hooks' one user (pl-file.c's `freeStream`, the one
+# ENC_WCHAR codecs are ported, and open/4 accepts them), the EINTR and timeout call sites of `Sset_exception` (the kernel has no signals; the recorded exception itself is ported), the close hooks' one user (pl-file.c's `freeStream`, the one
 # hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl; `Sclosehook` and `run_close_hooks` are ported). Formatted output (`Svfprintf`, `Sfprintf` and the other
 # functions of pl-stream.c's PRINTF section) is ported as of STREAM2-F, over a typed argument vector (`SvaArg`). Since R2's S1: the stream's `context` (an index into the
 # database's table of the streams Prolog knows, 0: none) and `erased` (closed while a reference is
@@ -1946,9 +1946,7 @@ const bomdefs = (
 )
 
 # PORT: pl-stream.c ScheckBOM
-# DIVERGES: a mark whose encoding the stream layer refuses (UTF-16, `put_code`'s and `Sgetcode`'s
-# NotPortedError) is recognised and skipped all the same, as upstream; the error is raised at the
-# first read. -1 where upstream sets `errno = EINVAL` (a non-buffered stream).
+# DIVERGES: -1 where upstream sets `errno = EINVAL` (a non-buffered stream).
 "Detect a byte order mark at the start of the input stream `s`, switch to its encoding and skip it: 0, or -1 (pl-stream.c)."
 function ScheckBOM(s::IOSTREAM)::Int
     (s.flags & SIO_NBUF) != 0 && return -1                  # errno = EINVAL
