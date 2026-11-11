@@ -5065,9 +5065,12 @@ _index_entry_points(T) = (
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false) for
         f in (
             LK.pl_fill_buffer1_va, LK.pl_peek_string3_va, LK.pl_copy_stream_data3_va,
-            LK.pl_copy_stream_data2_va, LK.pl_stream_pair3_va
+            LK.pl_copy_stream_data2_va, LK.pl_stream_pair3_va,
+            LK.pl_read_pending_codes3_va, LK.pl_read_pending_chars3_va
         )
     ]...,
+    (LK.unify_diff_list, Tuple{LK.PL_local_data{T}, Int, Int, Vector{Int}, Bool}, false),
+    (LK.read_pending_input, Tuple{LK.PL_local_data{T}, Int, Int, Int, Bool}, false),
     (LK.flush_output, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.PL_unify_char, Tuple{LK.PL_local_data{T}, Int, Int, Symbol}, false),
     (LK.get_char2, Tuple{LK.PL_local_data{T}, Int, Int}, false),
