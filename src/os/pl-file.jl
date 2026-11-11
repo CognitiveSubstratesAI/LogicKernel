@@ -87,10 +87,6 @@ const SNO_CURRENT_OUTPUT = 4
 "The index of `protocol` among the standard streams (pl-file.h)."
 const SNO_PROTOCOL = 5
 
-# PORT: pl-file.c SH_NOPAIR
-"Stream lookup flag: a stream pair is ambiguous (pl-file.c)."
-const SH_NOPAIR = Int(0x20)
-
 # PORT: pl-file.h ST_FALSE
 "`stream_type_check` off (pl-file.h)."
 const ST_FALSE = -1
@@ -4611,6 +4607,224 @@ function pl_size_stream2_va(
     return size_stream(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
+# PORT: pl-file.c MAX_PENDING
+"The most bytes `read_pending_codes/3` and `read_pending_chars/3` take from the buffer at once (pl-file.c)."
+const MAX_PENDING = SIO_BUFSIZE
+
+# ORIGINAL: pl-file.c's `allocList`, `addSmallIntList`, `addCharList`, `unifyDiffList` build the list on the global stack
+# in place, with a hole for the tail; the codes are collected, then `PL_unify_text` (ENC_WCHAR units) builds the list ending
+# in a fresh tail term, which is unified with `tail`.
+"Unify `list` with the list of the code points `codes` (as codes, or one-character atoms if `chars`), whose end unifies with `tail`."
+function unify_diff_list(
+    ld::PL_local_data{T}, list::term_t, tail::term_t, codes::Vector{Int}, chars::Bool
+)::Bool where {T}
+    bytes = Vector{UInt8}(undef, 4 * length(codes))
+    for (k, c) in enumerate(codes)
+        u = UInt32(c)
+        bytes[4k - 3] = UInt8(u & 0xff)
+        bytes[4k - 2] = UInt8((u >> 8) & 0xff)
+        bytes[4k - 1] = UInt8((u >> 16) & 0xff)
+        bytes[4k] = UInt8((u >> 24) & 0xff)
+    end
+    text = PL_chars_t(bytes, length(codes), ENC_WCHAR, true)
+    hole = PL_new_term_ref(ld)
+    hole == 0 && return false
+    PL_unify_text(ld, list, hole, text, chars ? PL_CHAR_LIST : PL_CODE_LIST) || return false
+    return PL_unify(ld, tail, hole)
+end
+
+# PORT: pl-file.c read_pending_input
+# DIVERGES: the pending bytes are copied to a `Vector{UInt8}`; the list is built by `unify_diff_list`; `ENC_ANSI` is a named
+# refusal (no multibyte state in the kernel's streams); no lock to release.
+"The pending input of a stream as the difference list `list`-`tail` of codes or chars (pl-file.c)."
+function read_pending_input(
+    ld::PL_local_data{T}, input::term_t, list::term_t, tail::term_t, chars::Bool
+)::Bool where {T}
+    s = getInputStream(ld, input, S_DONTCARE)
+    s === nothing && return false
+
+    buf = Vector{UInt8}(undef, MAX_PENDING)
+    off0 = Stell64(s)
+
+    if Sferror(s) != 0
+        return streamStatus(ld, s)
+    end
+
+    n = Sread_pending(s, buf, MAX_PENDING, SIO_RP_NOPOS)
+    n < 0 && return streamStatus(ld, s)                   # should not happen
+    if n == 0                                             # end-of-file
+        return streamStatus(ld, s) && PL_unify(ld, list, tail) && PL_unify_nil(ld, list)
+    end
+    p = s.position
+    pos0 = p === nothing ? IOPOS() : IOPOS(p.byteno, p.charno, p.lineno, p.linepos, p.esc_state)
+
+    codes = Int[]
+    failed = false
+    enc = s.encoding
+
+    if enc == ENC_OCTET || enc == ENC_ISO_LATIN_1 || enc == ENC_ASCII
+        for i in 1:n
+            c = Int(buf[i])
+
+            c == Int('\r') && skip_cr(s) && continue
+
+            p !== nothing && S__fupdatefilepos_getc(s, c)
+
+            push!(codes, c)
+        end
+        p !== nothing && (p.byteno = pos0.byteno + n)
+    elseif enc == ENC_ANSI
+        throw(
+            NotPortedError{Nothing}(
+                nothing, "read_pending_codes/3 on an ENC_ANSI stream", "no multibyte state in the kernel's streams"
+            )
+        )
+    elseif enc == ENC_UTF8
+        us = 1
+        es = n + 1
+        count = 0
+
+        while us < es && !failed
+            b0 = Int(buf[us])
+            if (b0 & 0x80) == 0
+                count += 1
+                us += 1
+            else
+                ex = UTF8_FBN(b0)
+
+                if ex >= 0
+                    ec = us + ex + 1
+
+                    if ec <= es
+                        count += 1
+                        us = ec
+                    else                                  # incomplete multi-byte
+                        break
+                    end
+                else
+                    Sseterr(s, SIO_WARN, "Illegal multibyte Sequence")
+                    failed = true
+                end
+            end
+        end
+
+        if !failed
+            us = 1
+            for _ in 1:count
+                _, us, c = _PL__utf8_code_point(buf, us, es)
+                c == Int('\r') && skip_cr(s) && continue
+                p !== nothing && S__fupdatefilepos_getc(s, c)
+
+                push!(codes, c)
+            end
+            p !== nothing && (p.byteno = pos0.byteno + (us - 1))
+
+            re_buffer(s, buf, us, es - us)
+        end
+    elseif enc == ENC_UTF16BE || enc == ENC_UTF16LE
+        be = enc == ENC_UTF16BE
+        count = 0
+        us = 1
+        es = n + 1
+        done = 0
+
+        while us + 2 <= es && !failed
+            c = get_ucs2(buf, us, be)
+            us += 2
+            if IS_UTF16_LEAD(c)
+                if us + 2 <= es
+                    c2 = get_ucs2(buf, us, be)
+
+                    if IS_UTF16_TRAIL(c2)
+                        count += 1
+                        us += 2
+                    else
+                        Sseterr(s, SIO_WARN, "Illegal UTF-16 surrogate pair")
+                        failed = true
+                    end
+                end
+            else
+                count += 1
+            end
+        end
+
+        if !failed
+            us = 1
+            for _ in 1:count
+                c = get_ucs2(buf, us, be)
+                us += 2
+                done += 2
+                c == Int('\r') && skip_cr(s) && continue
+
+                if IS_UTF16_LEAD(c)
+                    c2 = get_ucs2(buf, us, be)
+
+                    done += 2
+                    us += 2
+                    c = utf16_decode(c, c2)
+                end
+
+                p !== nothing && S__fupdatefilepos_getc(s, c)
+
+                push!(codes, c)
+            end
+
+            p !== nothing && (p.byteno = pos0.byteno + done)
+            re_buffer(s, buf, 1 + done, n - done)
+        end
+    elseif enc == ENC_WCHAR
+        count = n ÷ 4
+
+        for i in 1:count
+            c = Int(buf[4i - 3]) | (Int(buf[4i - 2]) << 8) | (Int(buf[4i - 1]) << 16) | (Int(buf[4i]) << 24)
+
+            c == Int('\r') && skip_cr(s) && continue
+            p !== nothing && S__fupdatefilepos_getc(s, c)
+
+            push!(codes, c)
+        end
+
+        done = count * 4
+        p !== nothing && (p.byteno = pos0.byteno + done)
+        re_buffer(s, buf, 1 + done, n - done)
+    else                                                  # ENC_UNKNOWN
+        error("read_pending_input: unknown encoding $enc")      # assert(0)
+    end
+
+    if !failed && unify_diff_list(ld, list, tail, codes, chars)
+        return true
+    end
+
+    Sseek64(s, off0, SIO_SEEK_SET)                        # TBD: error?
+    if p !== nothing
+        p.byteno = pos0.byteno
+        p.charno = pos0.charno
+        p.lineno = pos0.lineno
+        p.linepos = pos0.linepos
+        p.esc_state = pos0.esc_state
+    end
+    return false
+end
+
+# PORT: pl-file.c read_pending_codes as pl_read_pending_codes3_va
+# (PRED_IMPL("read_pending_codes", 3, read_pending_codes, 0)) — pl-file.c:3351-3356 (pin 18168e62)
+"`read_pending_codes(+StreamIn, -Codes, ?Tail)`: the codes pending in the buffer of `StreamIn`, as a difference list (pl-file.c)."
+function pl_read_pending_codes3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return read_pending_input(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, false) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c read_pending_chars as pl_read_pending_chars3_va
+# (PRED_IMPL("read_pending_chars", 3, read_pending_chars, 0)) — pl-file.c:3358-3363 (pin 18168e62)
+"`read_pending_chars(+StreamIn, -Chars, ?Tail)`: the characters pending in the buffer of `StreamIn`, as a difference list (pl-file.c)."
+function pl_read_pending_chars3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return read_pending_input(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, true) ? FTRUE : FFALSE
+end
+
+
 # PORT: pl-file.c BeginPredDefs as PL_predicates_from_file
 # DIVERGES: the entries of the predicates the kernel has ported (LB5: current_input/1, current_output/1, line_count/2,
 # line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2, put/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, get_char/1, peek_char/1, peek_code/1,2, flush_output/1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; FILE4: byte_count/2, character_count/2, get/1,2, set_input/1, set_output/1 and open_null_stream/1; LB2:
@@ -4642,6 +4856,8 @@ const PL_predicates_from_file = (
     PL_extension("line_position", 2, pl_line_position2_va, PL_FA_VARARGS),
     PL_extension("open_null_stream", 1, pl_open_null_stream1_va, PL_FA_VARARGS),
     PL_extension("stream_pair", 3, pl_stream_pair3_va, PL_FA_VARARGS),
+    PL_extension("read_pending_codes", 3, pl_read_pending_codes3_va, PL_FA_VARARGS),
+    PL_extension("read_pending_chars", 3, pl_read_pending_chars3_va, PL_FA_VARARGS),
     PL_extension("see", 1, pl_see1_va, PL_FA_VARARGS),
     PL_extension("seen", 0, pl_seen0_va, PL_FA_VARARGS),
     PL_extension("seeing", 1, pl_seeing1_va, PL_FA_VARARGS),
