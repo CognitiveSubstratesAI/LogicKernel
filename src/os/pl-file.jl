@@ -3168,6 +3168,8 @@ end
 # DIVERGES: `text.text.t = s->bufp` is the bytes `s.mem[bufp:limitp-1]` (a copy: `PL_chars_t` owns its bytes), `PL_STRINGS_MARK`/
 # `PL_free_text` are not needed (Julia's GC owns the text); `PL_unify_text_range(A3, &text, 0, len, PL_STRING)` and
 # `PL_unify_text(A3, 0, &text, PL_STRING)` are the ports of pl-text.c.
+# DIVERGES: the pin's UTF-16 path fails its own assertion (PL_unify_text_range, canonical) or answers
+# representation_error(code_point) after a read to the end: no oracle row exists; the kernel decodes UTF-16 correctly.
 "`peek_string(+Stream, +Len, -String)`: the next `Len` characters (or all that is left) of `Stream` as a string, unread (pl-file.c)."
 function pl_peek_string3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
