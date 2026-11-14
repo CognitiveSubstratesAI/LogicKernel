@@ -6133,7 +6133,10 @@ _manifest_lb2b(T) = begin
         (LK.DeRefLink, Tuple{LD, String}, false),
         (LK.SameFile, Tuple{LD, String, String}, false),
         (LK.MarkExecutable, Tuple{LD, String}, false),
-        (LK._iri_hook_refused, Tuple{LD, String, String}, false),
+        (LK.call_iri_hook, Tuple{LK.PL_global_data{T}, LD, Int, Int, Int}, false),
+        (LK.iri_hook_va, Tuple{LD, String, Int, Int}, false),
+        (LK.iri_hook, Tuple{LD, String, Int, Int}, false),
+        (LK.iri_hook, Tuple{LD, String, Int}, false),
         # W12-TMPFILES: the registry of the temporary names (pl-os.c)
         (LK.tmp_dir, Tuple{LD}, false), (LK.verify_tmp_dir, Tuple{LD, String}, false),
         (LK.TemporaryFile, Tuple{LD, String, String, Bool}, false),
