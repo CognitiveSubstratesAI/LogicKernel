@@ -2853,7 +2853,7 @@ function Scontrol_file(h::Sjulia_io, action::Int, arg::Base.RefValue{Int64})::In
 end
 
 # ORIGINAL: the `iri_hook` Sopen_iri_or_file calls where no hook was given: pl-file.c's `iri_hook` calls the Prolog
-# `$iri`:iri_hook/4 of init.pl, which the kernel leaves to LB4 (src/os/pl-files.jl `_iri_hook_refused`); an IRI is refused by name.
+# `$iri`:iri_hook/4 of init.pl, which the kernel serves for the pl-files.c sites (src/os/pl-files.jl `iri_hook`); here an IRI is still refused by name.
 function _sopen_iri_refused(path::String, mname::Symbol)::Nothing
     throw(NotPortedError{String}(path, "Sopen_iri_or_file: an IRI ($mname)", "LB4"))
 end
