@@ -558,9 +558,15 @@ end
     # activate_static_extension/1 (its name starts with a dollar; library(filesex), src/pl-load.jl). MEASURED with the
     # generator's own r2_collect: 841 rows on both trees, 147 owned on base adf05556 and 146 here, 39 NO OWNER on both;
     # that row is the only owned key of the base that is not owned here, and no key is newly owned.
+    # 147 -> 146 carrying TH1a onto the stack: the one owned row TH1a closes is
+    # `refusal:src/pl-event.jl::PL_call_event_hook_va::the thread events` (owner TH1; th13 ports the thread events); the other TH1
+    # owner lines only change their wording and stay owned (audit D-0734; pred:thread_exit/1 was already closed on the stack).
+    # 146 -> 145 with both blocks above on one tree (INTEG2-A): each takes one different owned row from base adf05556's
+    # 147 (docs/r2_owners.tsv: FILESEX `pred:$activate_static_extension/1`, TH1a the PL_call_event_hook_va refusal row
+    # of the second block). 145 is derived, not measured.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 146
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 145
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
