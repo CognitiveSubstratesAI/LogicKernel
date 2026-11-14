@@ -554,9 +554,12 @@ end
     # 151 -> 147 (stack-1130b, 2026-11-30): four owned rows were ported and their owner lines went: pred:get_flag/2 and
     # pred:set_flag/2 (FL1 replay), pred:thread_exit/1 (THREAD-EXIT), the tmp_file refusal row of pl-files.jl (TMP-FILE
     # replay). MEASURED with the generator's own r2_collect: 151 on main 540ed5ce, 147 on the stack.
+    # 147 -> 146 carrying TH1a onto the stack: the one owned row TH1a closes is
+    # `refusal:src/pl-event.jl::PL_call_event_hook_va::the thread events` (owner TH1; th13 ports the thread events); the other TH1
+    # owner lines only change their wording and stay owned (audit D-0734; pred:thread_exit/1 was already closed on the stack).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 147
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 146
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
