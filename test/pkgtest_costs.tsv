@@ -125,6 +125,7 @@ core_lang/test_p2b_perf_swipl.jl	0.9
 core_lang/test_p2b_swipl.jl	2.6
 core_lang/test_partial_compare_swipl.jl	9.1
 core_lang/test_pr1_swipl.jl	6.5
+core_lang/test_prims_c_swipl.jl	5.0
 core_lang/test_prof_swipl.jl	10.8
 core_lang/test_prolog_flag_swipl.jl	9.8
 core_lang/test_push_flag_swipl.jl	2.6
