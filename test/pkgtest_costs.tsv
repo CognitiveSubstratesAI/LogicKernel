@@ -65,6 +65,7 @@ core_lang/test_depth_limit_undo_swipl.jl	2.4
 core_lang/test_det_ssu_swipl.jl	5.1
 core_lang/test_det_swipl.jl	7.7
 core_lang/test_dict_preds_swipl.jl	3.4
+core_lang/test_dict_set_swipl.jl	3.9
 core_lang/test_dwim_swipl.jl	2.5
 core_lang/test_event_swipl.jl	3.3
 core_lang/test_event_threads_off_swipl.jl	2.0
