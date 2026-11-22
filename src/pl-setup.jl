@@ -710,7 +710,9 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         1,                                      # statistics_threads_created: the main thread, pl-thread.c:952 (TH1-B)
         0,                                      # statistics_threads_finished: pl-thread.c:953 (TH1-B)
         mutexes,                                # mutexes: the L_* table (TH1-B)
-        thread_state{T}()                       # thread: no engine yet (TH1 engines)
+        thread_state{T}(),                      # thread: no engine yet (TH1 engines)
+        Dict{UInt64, pl_mutex{T}}(),            # user_mutexes: no user mutex (initMutexes: newHTableWP(16); MUTEX)
+        0                                       # mutex_serial: none handed out
     )
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask
     initTries!(gd)                              # initTries (setup:149), its tail: trie_gen_compiled/2,3 (TR4, src/pl-trie.jl)
