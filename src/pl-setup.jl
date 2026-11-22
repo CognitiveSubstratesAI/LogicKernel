@@ -699,7 +699,9 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         locale_state{T}(),                      # locale: empty until initLocale! (below)
         dc_proc,                                # procedures_tune_gc3: set by initBuildIns! (pl-ext.c:385-386)
         0,                                      # statistics_errors: no message printed yet
-        0                                       # statistics_warnings
+        0,                                      # statistics_warnings
+        Set{String}(),                          # os_tmp_files: no temporary file yet (pl-os.c TemporaryFile; W12-TMPFILES)
+        0                                       # os_temp_counter: no temporary name made (pl-os.c `temp_counter`; W12-TMPFILES)
     )
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask
     initTries!(gd)                              # initTries (setup:149), its tail: trie_gen_compiled/2,3 (TR4, src/pl-trie.jl)
