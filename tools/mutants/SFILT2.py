@@ -12,7 +12,10 @@ TX = [
     "test/files/test_stream_filter_swipl.jl", "test/files/test_stream_swipl.jl", "test/files/test_open_close_swipl.jl",
     "test/core_lang/test_top1b_wrap_swipl.jl", "test/core_lang/test_with_output_to_swipl.jl", "test/core_lang/test_s2a_swipl.jl",
 ]
-TARGETS = TP + TX
+TF = ["test/files/test_stream_filter_swipl.jl"]
+TW = ["test/files/test_stream_wchar_swipl.jl"]
+# The ENC_WCHAR branches (b) run only in TW; S__fileno runs at every filter stream's Snew (TF), the constructor default at every stream.
+TARGETS = TP + TW + TX
 S = "src/os/pl-stream.jl"
 
 MUTANTS = [
@@ -96,18 +99,19 @@ MUTANTS = [
          old="        S_control(s, SIO_GETFILENO, n) == 0 && return n[]\n",
          new="        S_control(s, SIO_GETFILENO, n) != 0 && return n[]\n"),
     dict(id="SFILT2-C4 Snew of a filter does not cache the file number (KILL p07)",
-         file=S, targets=TP,
+         file=S, targets=TP + TF,
          old="    s.fileno = S__fileno(s)\n",
          new="    nothing\n"),
     dict(id="SFILT2-C5 S__fileno asks the control function of a closed stream (KILL p07)",
-         file=S, targets=TP,
+         file=S, targets=TP + TF,
          old="    if s.magic == SIO_MAGIC\n        n = Ref(0)\n",
          new="    if true\n        n = Ref(0)\n"),
     dict(id="SFILT2-C6 a stream starts with file number 0, not none (KILL p07)",
-         file=S, targets=TP,
+         file=S, targets=TARGETS,
          old="        nothing, nothing, nothing, -1\n    )\n",
          new="        nothing, nothing, nothing, 0\n    )\n"),
-    # (b) rows below: ENC_WCHAR; (c) rows below: Sset_exception
+    # (b) ENC_WCHAR: put_code and Sgetcode are the stream2-C ports (STREAM2.py STR2C-8 .. STR2C-15 carry the rows); test_stream_wchar_swipl.jl runs them too.
+    # (c) rows below: Sset_exception
 ]
 
 if __name__ == "__main__":     # the text check: every `old` once, new != old
