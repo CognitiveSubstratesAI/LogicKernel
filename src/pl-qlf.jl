@@ -603,6 +603,28 @@ function pl_qlf_sources2_va(
     return qlfInfo(ld, name, 0, 0, 0, 0, 0, PL__t0 + 1, Int(Q_FILES)) ? FTRUE : FFALSE
 end
 
+# PORT: pl-qlf.c FNV1A_64_OFFSET, FNV1A_64_PRIME
+# (pl-qlf.c:1872-1873)
+"FNV-1a 64-bit offset basis and prime (pl-qlf.c): the content hash of a source file."
+const FNV1A_64_OFFSET = 0xcbf29ce484222325
+const FNV1A_64_PRIME = 0x00000100000001b3
+
+# PORT: pl-qlf.c hashStreamContent
+# (pl-qlf.c:1875-1891)
+# DIVERGES: the bytes come from an `Sgetc` loop on the binary stream, where upstream reads 4096-byte blocks with
+# `Sfread` (not ported); the hash is the same, FNV-1a 64 over the bytes in order.
+"FNV-1a 64 of the bytes `s` yields; 0 if the stream signals an error (pl-qlf.c)."
+function hashStreamContent(s::IOSTREAM)::UInt64
+    hash = FNV1A_64_OFFSET
+    while true
+        c = Sgetc(s)
+        c == EOF && break
+        hash = xor(hash, UInt64(c % UInt8))                 # hash ^= (uint64_t)(unsigned char)buf[i]
+        hash *= FNV1A_64_PRIME
+    end
+    return Sferror(s) != 0 ? UInt64(0) : hash
+end
+
 # PORT: pl-qlf.c fileContentHash
 # (pl-qlf.c:1892-1904)
 "The content hash of the file `name`, 0 if it cannot be opened or read (pl-qlf.c)."
@@ -616,7 +638,7 @@ function fileContentHash(name::String)::UInt64
     return hash
 end
 
-# PORT: pl-qlf.c $file_hash as pl_file_hash2_va
+# PORT: pl-qlf.c file_hash as pl_file_hash2_va
 # (PRED_IMPL("$file_hash", 2, file_hash, 0)) — pl-qlf.c:3708-3716
 "`'\$file_hash'(+File, -Hash)` (pl-qlf.c): Hash is the FNV-1a 64 hash of the content of File, 0 if it cannot be read."
 function pl_file_hash2_va(
