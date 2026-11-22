@@ -266,6 +266,14 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # MEASURE-3: the constant below is 146 = 152 - 6, UNMEASURED (arithmetic only; the six registrations were counted by reading the tables): if the measured run reads another number, the test prints `PIN (_BI_KERNEL_MISSING_FOREIGN): <n>` and that number replaces it.
 # PORT-C2 (wip/port-c2 on the MEASURE-3 line): two more registrations, each a foreign row of `system` in the .out (line 1017: `!`/0, flags 01110000; line 1049: '$break_pc'/3, flags 01100000):
 # `!/0` (pl_metacut, src/pl-ext.jl `foreigns`) and '$break_pc'/3 (pl_break_pc3_va, PL_predicates_from_comp); 146 - 2 = 144, DERIVED, NOT measured (D-0083: a count of a registration table).
+# QUEUES (THR-Q1, 2026-12-02; src/pl-queue.jl `PL_predicates_from_queue`): thirteen more foreign rows of `system` that swipl's boot list has: message_queue_create/1,2,
+# message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2
+# (send/3 is flags 01100000 in the .out and is registered without PL_FA_ISO to match). 143 - 13 = 130, DERIVED, NOT RUN (the gate prints the PIN line on a mismatch; D-0083, a registration count).
+# MEASURE-8 (wip/thr-m1 and wip/thr-q1 stacked on the measure-7 line): UNMEASURED on this combined line. The constant below is the larger side's (144, the measure-7 line's).
+# thr-m1 registers eight more foreign rows of `system` that the .out has (pl-mutex.c, `PL_predicates_from_mutex`): mutex_create/1,2, mutex_destroy/1, mutex_lock/1,
+# mutex_trylock/1, mutex_unlock/1, mutex_unlock_all/0, mutex_property/2 (mutex_statistics/0 is not registered; with_mutex/2 was already). thr-q1 registers the thirteen above.
+# The sets are disjoint tables: 144 - 8 - 13 = 123, DERIVED, NOT measured (D-0083, a count of a registration table; found by counting the PL_extension tuples). The first run
+# prints `PIN (_BI_KERNEL_MISSING_FOREIGN): <n>`; that number replaces the constant.
 const _BI_KERNEL_MISSING_FOREIGN = 144    # UNMEASURED on this combined line: PORT-C2 -2 (see the line above) from 146 = 152 (measure-2, itself UNMEASURED) - 6 (fast_term_serialized/2, open_null_stream/1, fast_write/2, fast_read/2, noprotocol/0, protocolling/1: counted in the PL_extension tables of src/pl-rec.jl and src/os/pl-file.jl, none registered before) = 146; integ-5s alone measured 151, see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of

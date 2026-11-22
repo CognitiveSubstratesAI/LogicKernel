@@ -25,7 +25,7 @@
 #              `ld_table` (the local data a wrapped stream names, R2 TOP1b E) is of the same kind: an entry stands for an open
 #              wrapped stream, so the copy gets an empty table and a template with an entry is refused.
 #   :reset   — the field is not the template's state but the process's start-up state: the copy gets the value `GD_COPY_RESET`
-#              names for it, the value the constructor (`setupProlog`, src/pl-setup.jl) gives the field. `paths_CWDdir`: upstream sets
+#              names for it, the value the constructor (`setupProlog`, src/pl-setup.jl) gives the field. `thread_queues` (the queue of each thread by its `pl_tid`: a copy has no engine, and a stale entry would hand the next engine of that tid the old messages; QUEUES) is one; `paths_CWDdir`: upstream sets
 #              `GD->paths.CWDdir = NULL` at start (pl-os.c:989-990, initExpand) and computes it at the first
 #              `PL_cwd` (cwd_unlocked: `CWDlen == 0`, pl-os.c:1827; stored at :1860-1866), so a database made after the
 #              boot has no cached directory yet, and the template's (the directory the boot ran in) must not reach it.
@@ -46,13 +46,16 @@ const GD_COPY_POLICY = (
     statistics_errors=:reset,        # GD->statistics: this process's printed messages
     statistics_warnings=:reset,
     paths_CWDdir=:reset,             # pl-os.c:989, :1864-1866 at cbf4e189
-    thread=:main_thread              # only the main thread's handle is copied (`_copy_main_thread`; TH1 engines)
+    thread=:main_thread,             # only the main thread's handle is copied (`_copy_main_thread`; TH1 engines)
+    thread_queues=:reset             # the queue of each thread, by its `pl_tid`: a copy has no engine, and a stale entry would hand the next engine of that tid the old messages (QUEUES)
 )
 
 "The start-up value of each `:reset` field of `GD_COPY_POLICY`, as `setupProlog` (src/pl-setup.jl) passes it to the constructor."
 # paths_CWDdir "" = none (src/pl-setup.jl `paths.CWDdir: none until the first PL_cwd`); the message counts 0.
 # `thread` is no :reset field: it is `:main_thread` (`_copy_main_thread`), so it has no entry here.
-const GD_COPY_RESET = (paths_CWDdir="", statistics_errors=0, statistics_warnings=0)
+# `thread_queues` is an Expr, evaluated in the body of `copy_global_data` (`T` is its type parameter): a fresh empty table, as the constructor gives it
+# (a mutable value must not be one literal shared by every copy); the `message_queues` of the user queues are database state, DEEP like `mutexes`.
+const GD_COPY_RESET = (paths_CWDdir="", statistics_errors=0, statistics_warnings=0, thread_queues=:(Dict{Int, message_queue{T}}()))
 
 # The copy of one stream table: empty, and the same shape. `x` is the template's field.
 function _copy_stream_free(x::AbstractVector)

@@ -633,6 +633,11 @@ end
     # applies to the combined count: 114 (the floor above) - 1 = 113, DERIVED (the literal larger side, 117, is integ-4's 118 minus only this one row and cannot hold on a line
     # that also lost the TH1, fps-settings, batch-c, blob and quasi-quotation owner lines; the arithmetic candidate for the combined line is 105 = 106 - 1, also unmeasured).
     # The first run on GitHub measures the number; if it is lower the floor moves down to it.
+    # QUEUES (THR-Q1, 2026-12-02): 110 -> 108, DERIVED from the diff of docs/r2_owners.tsv, NOT RUN (the gate's generator measures): four `pred:` owner lines went
+    # (message_queue_create/1, message_queue_destroy/1, thread_get_message/2, thread_send_message/2: ported) and two refusal rows with an owner were added (the two
+    # blocking-wait refusals of src/pl-queue.jl: get_message! and thread_send_message): -4 +2 = -2.
+    # MEASURE-8 (wip/thr-q1 on the measure-7 line): UNMEASURED on this combined line. The floor below is the larger side's (113); the QUEUES arithmetic above (-2) applied to it reads 111,
+    # DERIVED, not measured (thr-m1 removes no owner line of docs/r2_owners.tsv: none names a mutex predicate). The first run measures the number; if it is lower the floor moves down to it.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
         count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 113    # UNMEASURED on this combined line (114 - 1 for the NUL-ATOM-1 owner line; the arithmetic candidate 105 = 106 - 1 is not measured either; the integ-5s line alone derives 111)
