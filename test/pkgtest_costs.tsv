@@ -22,6 +22,7 @@ core_lang/test_arith_random_swipl.jl	4.6
 core_lang/test_arith_swipl.jl	89.2
 core_lang/test_assert_cells.jl	3.0
 core_lang/test_at_body_swipl.jl	2.1
+core_lang/test_atom_api_swipl.jl	3.0
 core_lang/test_atom_table.jl	2.0
 core_lang/test_atom_words.jl	2.5
 core_lang/test_attvar_store.jl	5.9
