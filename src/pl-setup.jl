@@ -702,7 +702,8 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         0,                                      # statistics_warnings
         Set{String}(),                          # os_tmp_files: no temporary file yet (pl-os.c TemporaryFile; W12-TMPFILES)
         0,                                      # os_temp_counter: no temporary name made (pl-os.c `temp_counter`; W12-TMPFILES)
-        fastheap_term{T}[]                      # fastheap_refs: no `$fast_record/2` yet (FAST-RECORD)
+        fastheap_term{T}[],                     # fastheap_refs: no `$fast_record/2` yet (FAST-RECORD)
+        Dict{word, flag{T}}()                   # flags_table: initFlags's newHTableWP, empty (pl-flag.c; FL1)
     )
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask
     initTries!(gd)                              # initTries (setup:149), its tail: trie_gen_compiled/2,3 (TR4, src/pl-trie.jl)
