@@ -166,7 +166,10 @@ const _TEXT = Vector{UInt8}(repeat("hello world ", 20))   # 240 bytes, periodic:
     gc = Ref{Union{Nothing, Vector{UInt8}}}(_b("junk"))
     zi = _zopen(b; gc=gc)
     @test zi isa LK.zip64_internal
-    @test b.mode == (LK.ZLIB_FILEFUNC_MODE_READ | LK.ZLIB_FILEFUNC_MODE_WRITE | LK.ZLIB_FILEFUNC_MODE_CREATE)
+    @test b.mode == (
+        LK.ZLIB_FILEFUNC_MODE_READ | LK.ZLIB_FILEFUNC_MODE_WRITE |
+        LK.ZLIB_FILEFUNC_MODE_CREATE
+    )
     @test b.mode == 11
     @test isempty(b.data)                                   # nothing is written at the open
     @test gc[] === nothing                                  # *globalcomment = ziinit.globalcomment, NULL for a new archive
@@ -195,7 +198,10 @@ const _TEXT = Vector{UInt8}(repeat("hello world ", 20))   # 240 bytes, periodic:
     b2 = _wbuf(; data=_b("12345"))
     z2 = _zopen(b2; append=1)
     @test z2 isa LK.zip64_internal
-    @test b2.mode == (LK.ZLIB_FILEFUNC_MODE_READ | LK.ZLIB_FILEFUNC_MODE_WRITE | LK.ZLIB_FILEFUNC_MODE_EXISTING)
+    @test b2.mode == (
+        LK.ZLIB_FILEFUNC_MODE_READ | LK.ZLIB_FILEFUNC_MODE_WRITE |
+        LK.ZLIB_FILEFUNC_MODE_EXISTING
+    )
     @test b2.mode == 7
     @test b2.pos == 5
     @test z2.begin_pos == 5
@@ -278,8 +284,10 @@ end
     pack(y, mo, d, h, mi, s) =
         UInt(((((y - 1980) << 9) | (mo << 5) | d) << 16) | (h << 11) | (mi << 5) | (s ÷ 2))
     # tm_year may be the full year (>= 1980) or the years since 1900 (>= 80); tm_mon counts from 0
-    @test dos(tm(; year=2023, mon=10, mday=25, hour=21, min=45, sec=21)) == pack(2023, 11, 25, 21, 45, 21)
-    @test dos(tm(; year=123, mon=10, mday=25, hour=21, min=45, sec=21)) == pack(2023, 11, 25, 21, 45, 21)
+    @test dos(tm(; year=2023, mon=10, mday=25, hour=21, min=45, sec=21)) ==
+        pack(2023, 11, 25, 21, 45, 21)
+    @test dos(tm(; year=123, mon=10, mday=25, hour=21, min=45, sec=21)) ==
+        pack(2023, 11, 25, 21, 45, 21)
     @test dos(tm(; year=1980, mon=0, mday=1)) == pack(1980, 1, 1, 0, 0, 0)
     @test dos(tm(; year=80, mon=0, mday=1)) == pack(1980, 1, 1, 0, 0, 0)
     # a year below 80 is left as is (the C's else-if falls through)
@@ -310,7 +318,8 @@ end
 
     # the first add makes the first block
     ll = LK.linkedlist_data(nothing, nothing)
-    @test LK.add_data_in_datablock(ll, UInt8[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], UInt(10)) == LK.ZIP_OK
+    @test LK.add_data_in_datablock(ll, UInt8[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], UInt(10)) ==
+        LK.ZIP_OK
     @test ll.first_block !== nothing
     @test ll.first_block === ll.last_block
     @test ll.first_block.filled_in_this_block == 10
@@ -517,7 +526,18 @@ end
 # ── the central header kept for the close ───────────────────────────────────────────────────────────────────────────────
 
 # the central header of the C (zip.c 1105-1150) for the given fields
-_ch(; vmb=0, flag=0, method=8, dos=_DOS, name=_b("a.txt"), xg=UInt8[], comment=UInt8[], ia=0, ea=0, off=0) =
+_ch(;
+    vmb=0,
+    flag=0,
+    method=8,
+    dos=_DOS,
+    name=_b("a.txt"),
+    xg=UInt8[],
+    comment=UInt8[],
+    ia=0,
+    ea=0,
+    off=0
+) =
     vcat(
         _le(0x02014b50, 4),
         _le(vmb, 2),
@@ -544,7 +564,9 @@ _ch(; vmb=0, flag=0, method=8, dos=_DOS, name=_b("a.txt"), xg=UInt8[], comment=U
     xg = UInt8[0x11, 0x22, 0x33, 0x44, 0x55, 0x66]
     com = _b("note")
     fi = _fi(; dos=_DOS, ia=1, ea=0x81a40000)
-    b, zi, rc = _entry(; zipfi=fi, xg=xg, comment=com, level=9, flagbase=0x800, versionmadeby=0x0314)
+    b, zi, rc = _entry(;
+        zipfi=fi, xg=xg, comment=com, level=9, flagbase=0x800, versionmadeby=0x0314
+    )
     @test rc == LK.ZIP_OK
     want = _ch(; vmb=0x0314, flag=0x802, xg=xg, comment=com, ia=1, ea=0x81a40000)
     @test length(want) == 46 + 5 + 6 + 4
@@ -573,7 +595,13 @@ _ch(; vmb=0, flag=0, method=8, dos=_DOS, name=_b("a.txt"), xg=UInt8[], comment=U
 
     # from 4 GiB - 1 the offset is the 0xffffffff of the zip64 convention, below it the value itself
     for (base, off) in
-        ((0xfffffffd, 0xfffffffd), (0xfffffffe, 0xfffffffe), (0xffffffff, 0xffffffff), (0x1_0000_0000, 0xffffffff), (0x2_0000_0005, 0xffffffff))
+        (
+        (0xfffffffd, 0xfffffffd),
+        (0xfffffffe, 0xfffffffe),
+        (0xffffffff, 0xffffffff),
+        (0x1_0000_0000, 0xffffffff),
+        (0x2_0000_0005, 0xffffffff)
+    )
         bb = _wbuf(; base=base)
         zz = _zopen(bb)
         zz.add_position_when_writing_offset = 3
@@ -668,7 +696,7 @@ end
         (wbits=7,),
         (wbits=16,),
         (strategy=5,),
-        (level=10,),
+        (level=10,)
     )
         b, zi, rc = _entry(; zipfi=_fi(; dos=_DOS), kw...)
         @test rc == LK.Z_STREAM_ERROR
@@ -691,7 +719,10 @@ end
     zi = _zopen(b)
     strm = zi.ci.stream
     totin(n) = unsafe_store!(Ptr{UInt}(strm + LK.Z_STREAM_OFF_TOTAL_IN), UInt(n))
-    fill_buf(s) = (copyto!(zi.ci.buffered_data, 1, _b(s), 1, length(s)); zi.ci.pos_in_buffered_data = length(s))
+    fill_buf(s) = (
+        copyto!(zi.ci.buffered_data, 1, _b(s), 1, length(s));
+        zi.ci.pos_in_buffered_data=length(s)
+    )
 
     fill_buf("ABCDE")
     totin(7)
