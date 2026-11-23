@@ -6209,6 +6209,18 @@ _manifest_minizip_for(S, H, P) = begin
             },
             false
         ),
+        (
+            LK.unzGetCurrentFileInfo64,
+            Tuple{U, LK.unz_file_info64, OB, UInt, OB, UInt, OB, UInt},
+            false
+        ),
+        (
+            LK.unzGetCurrentFileInfo64,
+            Tuple{U, Nothing, BV, UInt, Nothing, UInt, Nothing, UInt},
+            false
+        ),
+        (LK.unzGoToNextFile, Tuple{U}, false),
+        (LK.unzLocateFile, Tuple{U, BV, Int}, false),
         (LK.unzCloseCurrentFile, Tuple{U}, false)
     )
 end
@@ -6221,6 +6233,24 @@ _manifest_minizip_plain() = (
     (LK.unzClone, Tuple{Nothing}, false),
     (LK.unzClose, Tuple{Nothing}, false),
     (LK.unzGoToFirstFile, Tuple{Nothing}, false),
+    (LK.unzGoToNextFile, Tuple{Nothing}, false),
+    (LK.unzCloseCurrentFile, Tuple{Nothing}, false),
+    (LK.unzLocateFile, Tuple{Nothing, Vector{UInt8}, Int}, false),
+    (
+        LK.unzGetCurrentFileInfo64,
+        Tuple{
+            Nothing,
+            Nothing,
+            Nothing,
+            UInt,
+            Nothing,
+            UInt,
+            Nothing,
+            UInt
+        },
+        false
+    ),
+    (LK.unz64local_DosDateToTmuDate, Tuple{UInt, LK.tm_unz}, false),
     (LK.strcmpcasenosensitive_internal, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
     (LK.unzStringFileNameCompare, Tuple{Vector{UInt8}, Vector{UInt8}, Int}, false)
 )
