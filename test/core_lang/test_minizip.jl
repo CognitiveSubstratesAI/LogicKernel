@@ -7,8 +7,9 @@
 # pl-zip.c 348-431 (read clamps at the end, seek clamps to the end and refuses a position before the start or `(ZPOS64_T)-1`, write answers -1 with EACCES); the
 # scan distances follow unzip.c 361-414 (the record is found while it starts within the last 0xffff bytes: a comment of at most 65513 bytes); crc32 is the
 # definition (reflected polynomial 0xEDB88320, check value 0xCBF43926 for "123456789"). No term type is used: the stream source `ZStreamSource` needs a local data and is
-# NOT exercised here (named: its rows belong with the predicates of ZIP1-5, where a stream exists). unz64local_GetCurrentFileInfoInternal and unzCloseCurrentFile are
-# PLACEHOLDERS of this piece: the rows that touch them assert only what the C's code around them does (positions, counters), and ZIP1-2 extends them.
+# NOT exercised here (named: its rows belong with the predicates of ZIP1-5, where a stream exists). ZIP1-2 (the last testsets of this file) replaces the two
+# placeholders of ZIP1-1: unz64local_GetCurrentFileInfoInternal, unzGetCurrentFileInfo64, unzGoToNextFile, unzLocateFile, unz64local_DosDateToTmuDate and
+# unzCloseCurrentFile (unzip.c 786-1052, 1115-1201, 1904-1942); the dos date follows the APPNOTE packing (date = (year-1980)<<9 | month<<5 | day, time = hour<<11 | minute<<5 | second/2).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -358,8 +359,15 @@ end
     # unzGoToFirstFile ran: the first entry of the central directory is current, number 0
     @test s.pos_in_central_dir == _ENTRY_LEN
     @test s.num_file == 0
-    # (PLACEHOLDER of ZIP1-1) the file-info reader answers an error here, so the current file is not usable yet: ZIP1-2 turns this into 1
-    @test s.current_file_ok in (0, 1)
+    # the file-info reader (ZIP1-2) read the first central entry: a.txt, sizes 5/5, crc, method 0 stored, dos date: time 0, date 0x21
+    @test s.current_file_ok == 1
+    @test s.cur_file_info.size_filename == 5
+    @test s.cur_file_info.compressed_size == 5
+    @test s.cur_file_info.uncompressed_size == 5
+    @test s.cur_file_info.crc == _CRC
+    @test s.cur_file_info.compression_method == 0
+    @test s.cur_file_info.dosDate == 0x210000
+    @test s.cur_file_info_internal.offset_curfile == 0
     # the empty archive
     e = _open(_eocd(; here=0, total=0, size=0, offset=0))
     @test e !== nothing
@@ -470,7 +478,8 @@ end
     err = LK.unzGoToFirstFile(s)
     @test s.pos_in_central_dir == _ENTRY_LEN
     @test s.num_file == 0
-    @test s.current_file_ok == (err == LK.UNZ_OK ? 1 : 0)
+    @test err == LK.UNZ_OK
+    @test s.current_file_ok == 1
 
     # clone of a memory source: an independent reader on the same bytes
     LK.ZSEEK64(s.z_filefunc, s.filestream, 3, LK.ZLIB_FILEFUNC_SEEK_SET)   # the stream has a position
@@ -505,7 +514,425 @@ end
     )
     s.pfile_in_zip_read = rd
     @test LK.unzClone(s) === nothing
-    # unzClose with an entry open closes the entry first (a placeholder here), then the stream, and answers UNZ_OK
+    # unzClose with an entry open closes the entry first, then the stream, and answers UNZ_OK
     @test LK.unzClose(s) == LK.UNZ_OK
+    @test s.pfile_in_zip_read === nothing
+    @test isempty(rd.read_buffer)
     @test LK.UNZ_OK == 0
+end
+
+# ═══ ZIP1-2: the entry info, the walk, unzLocateFile, unzCloseCurrentFile ════════════════════════════════════════════════════
+
+_b(s::String) = Vector{UInt8}(s)
+
+# central directory header (46 bytes) + name + extra + comment; every field a keyword
+function _cdh(
+    name::Vector{UInt8}; extra=UInt8[], comment=UInt8[], flag=0, method=0, time=0,
+    date=0x21, crc=_CRC, csize=5, usize=5, disk=0, ifa=0, efa=0, offset=0
+)
+    return vcat(
+        _le(0x02014b50, 4), _le(20, 2), _le(10, 2), _le(flag, 2), _le(method, 2),
+        _le(time, 2), _le(date, 2), _le(crc, 4), _le(csize, 4), _le(usize, 4),
+        _le(length(name), 2), _le(length(extra), 2), _le(length(comment), 2), _le(disk, 2),
+        _le(ifa, 2), _le(efa, 4), _le(offset, 4), name, extra, comment
+    )
+end
+
+# an archive of central entries only (the reader opens it: the end record is found, the entries are read from offset 0)
+_cd_archive(cds::Vector{UInt8}, n::Integer; kw...) =
+    vcat(cds, _eocd(; here=n, total=n, size=length(cds), offset=0, kw...))
+
+# an extra field: id, size, data
+_xf(id::Integer, data::Vector{UInt8}) = vcat(_le(id, 2), _le(length(data), 2), data)
+
+# the call under test with the three optional buffers (filled with 0xee: the NUL a name or comment gets shows)
+function _getinfo(s; nb=nothing, eb=nothing, cb=nothing)
+    fi = LK.unz_file_info64()
+    len(x) = x === nothing ? UInt(0) : UInt(length(x))
+    err = LK.unzGetCurrentFileInfo64(s, fi, nb, len(nb), eb, len(eb), cb, len(cb))
+    return (err, fi)
+end
+_buf(n::Int) = fill(0xee, n)
+
+const _X1 = _xf(0xcafe, UInt8[1, 2, 3])                                   # a foreign extra field, 7 bytes
+# the zip64 extra field of the C's order: uncompressed size, compressed size, offset, disk number (4 bytes)
+const _Z64 = _xf(
+    0x0001, vcat(_le(0x100000005, 8), _le(0x100000003, 8), _le(0x100000010, 8), _le(0x10007, 4))
+)
+const _DDATE = ((2023 - 1980) << 9) | (11 << 5) | 25
+const _DTIME = (21 << 11) | (45 << 5) | 21
+
+# E1: flags, method 8, every field distinct, an extra field and a comment; E2: the foreign field then the zip64 field (every 32-bit value is the
+# marker) and a comment; E3: plain
+_E1() = _cdh(
+    _b("one"); extra=_X1, comment=_b("xy"), flag=6, method=8, time=_DTIME, date=_DDATE,
+    crc=0x11223344, csize=3, usize=9, disk=2, ifa=1, efa=0x81a40000, offset=0x28
+)
+_E2() = _cdh(
+    _b("Two"); extra=vcat(_X1, _Z64), comment=_b("cmt"), csize=0xffffffff,
+    usize=0xffffffff, offset=0xffffffff, disk=0xffff
+)
+_E3() = _cdh(_b("three"); crc=0x55667788, csize=1, usize=2, offset=0x99)
+_walk3() = _cd_archive(vcat(_E1(), _E2(), _E3()), 3)
+
+@testset "unz64local_DosDateToTmuDate (unzip.c 786-796)" begin
+    tm = LK.tm_unz()
+    LK.unz64local_DosDateToTmuDate(UInt((_DDATE << 16) | _DTIME), tm)
+    # year 2023, month 11 -> tm_mon 10 (the C's -1), day 25, 21:45:42
+    @test (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec) ==
+        (2023, 10, 25, 21, 45, 42)
+    # the zero date: 1980, month field 0 -> -1 (the unsigned wrap cast to int), day 0
+    LK.unz64local_DosDateToTmuDate(UInt(0), tm)
+    @test (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec) ==
+        (1980, -1, 0, 0, 0, 0)
+    # the largest fields: 2107-12-31 23:59:58
+    LK.unz64local_DosDateToTmuDate(UInt(((127 << 9 | 12 << 5 | 31) << 16) | (23 << 11 | 59 << 5 | 29)), tm)
+    @test (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec) ==
+        (2107, 11, 31, 23, 59, 58)
+end
+
+@testset "unzGetCurrentFileInfo64: the first entry of the plain archive (unzip.c 801-1052)" begin
+    s = _open(_plain())
+    nb = _buf(16)
+    (err, fi) = _getinfo(s; nb=nb)
+    @test err == LK.UNZ_OK
+    @test fi.version == 20
+    @test fi.version_needed == 10
+    @test fi.flag == 0
+    @test fi.compression_method == 0
+    @test fi.dosDate == 0x210000
+    @test fi.crc == _CRC
+    @test fi.compressed_size == 5
+    @test fi.uncompressed_size == 5
+    @test fi.size_filename == 5
+    @test fi.size_file_extra == 0
+    @test fi.size_file_comment == 0
+    @test fi.disk_num_start == 0
+    @test fi.internal_fa == 0
+    @test fi.external_fa == 0
+    # the date 0x0021: day 1, month field 0, year 1980, time 0
+    @test (fi.tmu_date.tm_year, fi.tmu_date.tm_mon, fi.tmu_date.tm_mday) == (1980, -1, 1)
+    @test (fi.tmu_date.tm_hour, fi.tmu_date.tm_min, fi.tmu_date.tm_sec) == (0, 0, 0)
+    @test nb[1:5] == _NAME
+    @test nb[6] == 0x00                       # the name fits: NUL behind it
+    @test nb[7] == 0xee                       # nothing else written
+    # a buffer of exactly the name's size: no NUL, the whole name
+    nb5 = _buf(5)
+    @test _getinfo(s; nb=nb5)[1] == LK.UNZ_OK
+    @test nb5 == _NAME
+    # a smaller buffer: the first bytes
+    nb3 = _buf(3)
+    @test _getinfo(s; nb=nb3)[1] == LK.UNZ_OK
+    @test nb3 == _b("a.t")
+    # a zero-size buffer is not read into
+    nb0 = _buf(2)
+    err0 = LK.unzGetCurrentFileInfo64(s, nothing, nb0, UInt(0), nothing, UInt(0), nothing, UInt(0))
+    @test err0 == LK.UNZ_OK
+    @test nb0 == _buf(2)
+    # no info record, no buffers
+    @test LK.unzGetCurrentFileInfo64(s, nothing, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)) == LK.UNZ_OK
+    # NULL
+    @test LK.unzGetCurrentFileInfo64(nothing, nothing, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)) == LK.UNZ_PARAMERROR
+    # an archive behind an sfx stub: the entry is found through byte_before_the_zipfile
+    sfx = _open(vcat(fill(UInt8('s'), 7), _plain()))
+    @test sfx.current_file_ok == 1
+    nbs = _buf(8)
+    @test _getinfo(sfx; nb=nbs)[1] == LK.UNZ_OK
+    @test nbs[1:5] == _NAME
+end
+
+@testset "unzGetCurrentFileInfo64: extra field, comment, zip64 (unzip.c 889-1034)" begin
+    s = _open(_walk3())
+    @test s.current_file_ok == 1
+    # E1 with the three buffers
+    nb, eb, cb = _buf(8), _buf(16), _buf(8)
+    (err, fi) = _getinfo(s; nb=nb, eb=eb, cb=cb)
+    @test err == LK.UNZ_OK
+    @test (fi.flag, fi.compression_method) == (6, 8)
+    @test fi.crc == 0x11223344
+    @test (fi.compressed_size, fi.uncompressed_size) == (3, 9)
+    @test (fi.size_filename, fi.size_file_extra, fi.size_file_comment) == (3, 7, 2)
+    @test (fi.disk_num_start, fi.internal_fa, fi.external_fa) == (2, 1, 0x81a40000)
+    @test fi.dosDate == (_DDATE << 16) | _DTIME
+    @test (fi.tmu_date.tm_year, fi.tmu_date.tm_mon, fi.tmu_date.tm_mday) == (2023, 10, 25)
+    @test (fi.tmu_date.tm_hour, fi.tmu_date.tm_min, fi.tmu_date.tm_sec) == (21, 45, 42)
+    @test nb[1:4] == vcat(_b("one"), 0x00)
+    @test eb[1:7] == _X1
+    @test eb[8] == 0xee
+    @test cb[1:3] == vcat(_b("xy"), 0x00)
+    @test s.cur_file_info_internal.offset_curfile == 0x28
+    # every combination of the optional buffers reaches the same fields (the seek bookkeeping differs)
+    for (n, e, c) in
+        ((false, false, true), (false, true, false), (true, false, false), (true, true, false),
+         (false, true, true), (true, false, true), (false, false, false))
+        nb2, eb2, cb2 = _buf(8), _buf(16), _buf(8)
+        (err, fi2) = _getinfo(s; nb=n ? nb2 : nothing, eb=e ? eb2 : nothing, cb=c ? cb2 : nothing)
+        @test err == LK.UNZ_OK
+        @test fi2.crc == 0x11223344
+        n && @test nb2[1:3] == _b("one")
+        e && @test eb2[1:7] == _X1
+        c && @test cb2[1:2] == _b("xy")
+    end
+    # exact-size buffers: the extra field and the comment get no NUL
+    eb7, cb2 = _buf(7), _buf(2)
+    @test _getinfo(s; eb=eb7, cb=cb2)[1] == LK.UNZ_OK
+    @test eb7 == _X1
+    @test cb2 == _b("xy")
+    # a short extra buffer: its first bytes, the comment still right
+    eb4, cb8 = _buf(4), _buf(8)
+    @test _getinfo(s; eb=eb4, cb=cb8)[1] == LK.UNZ_OK
+    @test eb4 == _X1[1:4]
+    @test cb8[1:2] == _b("xy")
+    # a short comment buffer
+    cb1 = _buf(1)
+    @test _getinfo(s; cb=cb1)[1] == LK.UNZ_OK
+    @test cb1 == _b("x")
+
+    # E2: the zip64 field replaces the three 32-bit markers and the disk number
+    @test LK.unzGoToNextFile(s) == LK.UNZ_OK
+    nb, eb, cb = _buf(8), _buf(64), _buf(8)
+    (err, fi) = _getinfo(s; nb=nb, eb=eb, cb=cb)
+    @test err == LK.UNZ_OK
+    @test fi.uncompressed_size == 0x100000005
+    @test fi.compressed_size == 0x100000003
+    @test fi.disk_num_start == 0x10007
+    @test (fi.size_filename, fi.size_file_extra, fi.size_file_comment) == (3, 39, 3)
+    @test s.cur_file_info_internal.offset_curfile == 0x100000010
+    @test nb[1:4] == vcat(_b("Two"), 0x00)
+    @test eb[1:39] == vcat(_X1, _Z64)
+    @test cb[1:4] == vcat(_b("cmt"), 0x00)
+    # without the extra buffer the field is parsed as well, and the comment is still found
+    cb = _buf(8)
+    (err, fi) = _getinfo(s; cb=cb)
+    @test err == LK.UNZ_OK
+    @test fi.uncompressed_size == 0x100000005
+    @test cb[1:4] == vcat(_b("cmt"), 0x00)
+
+    # only the uncompressed size is a marker: the zip64 field holds that one value, nothing else changes
+    one = _cdh(
+        _b("p"); extra=_xf(1, _le(0x100000007, 8)), usize=0xffffffff, csize=4, offset=0x30, disk=3
+    )
+    sp = _open(_cd_archive(one, 1))
+    (err, fi) = _getinfo(sp)
+    @test err == LK.UNZ_OK
+    @test fi.uncompressed_size == 0x100000007
+    @test fi.compressed_size == 4
+    @test fi.disk_num_start == 3
+    @test sp.cur_file_info_internal.offset_curfile == 0x30
+    # only the compressed size and the offset
+    two = _cdh(
+        _b("q"); extra=_xf(1, vcat(_le(0x200000001, 8), _le(0x200000002, 8))),
+        csize=0xffffffff, offset=0xffffffff, usize=6
+    )
+    sq = _open(_cd_archive(two, 1))
+    (err, fi) = _getinfo(sq)
+    @test err == LK.UNZ_OK
+    @test fi.uncompressed_size == 6
+    @test fi.compressed_size == 0x200000001
+    @test sq.cur_file_info_internal.offset_curfile == 0x200000002
+end
+
+# a source whose seek fails, over the memory region
+struct _BadSeekSource <: LK.ZipSource{LK.ZMemStream} end
+LK.zio_read(::_BadSeekSource, m::LK.ZMemStream, buf::Vector{UInt8}, size::UInt)::UInt =
+    LK.zio_read(LK.ZMemSource(), m, buf, size)
+LK.zio_error(::_BadSeekSource, ::LK.ZMemStream)::Int = 0
+LK.zio_seek(::_BadSeekSource, ::LK.ZMemStream, ::UInt64, ::Int)::Int = -1
+LK.zio_seek(::_ErrSource, ::LK.ZMemStream, ::UInt64, ::Int)::Int = 0
+
+@testset "unzGetCurrentFileInfo64 error paths (unzip.c 826-1034)" begin
+    # a wrong magic: UNZ_BADZIPFILE, the caller's records untouched, the usable flag false
+    bad = _plain()
+    bad[_ENTRY_LEN + 1] = 0x00                       # the central header's first byte
+    sb = _open(bad)
+    @test sb.current_file_ok == 0
+    fi = LK.unz_file_info64()
+    fi.version = 99
+    inner = LK.unz_file_info64_internal(77)
+    @test LK.unz64local_GetCurrentFileInfoInternal(
+        sb, fi, inner, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+    ) == LK.UNZ_BADZIPFILE
+    @test fi.version == 99
+    @test inner.offset_curfile == 77
+    @test LK.unzGetCurrentFileInfo64(sb, fi, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)) == LK.UNZ_BADZIPFILE
+    @test LK.unzGoToNextFile(sb) == LK.UNZ_END_OF_LIST_OF_FILE
+    # the same call on a good archive fills both records
+    sg = _open(_plain())
+    fi = LK.unz_file_info64()
+    inner = LK.unz_file_info64_internal(77)
+    fi.version = 99
+    @test LK.unz64local_GetCurrentFileInfoInternal(
+        sg, fi, inner, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+    ) == LK.UNZ_OK
+    @test fi.version == 20
+    @test inner.offset_curfile == 0
+    # a read error in every field: UNZ_ERRNO
+    se = LK.unz64_s(LK.ZFilefunc64_32(_ErrSource()), Cint(1), _mem(UInt8[]))
+    @test LK.unz64local_GetCurrentFileInfoInternal(
+        se, nothing, nothing, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+    ) == LK.UNZ_ERRNO
+    # the central header at the very end of the file: the short magic read is not an error (UNZ_EOF is 0), the magic is 0: BADZIPFILE
+    sg.pos_in_central_dir = length(_plain()) - 2
+    @test LK.unz64local_GetCurrentFileInfoInternal(
+        sg, nothing, nothing, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+    ) == LK.UNZ_BADZIPFILE
+    # a failing seek: UNZ_ERRNO although the bytes behind it are the right ones
+    sk = LK.unz64_s(LK.ZFilefunc64_32(_BadSeekSource()), Cint(1), _mem(_plain()))
+    sk.pos_in_central_dir = _ENTRY_LEN
+    @test LK.unz64local_GetCurrentFileInfoInternal(
+        sk, nothing, nothing, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+    ) == LK.UNZ_ERRNO
+end
+
+@testset "unzGoToNextFile walks the central directory (unzip.c 1115-1136)" begin
+    @test LK.unzGoToNextFile(nothing) == LK.UNZ_PARAMERROR
+    s = _open(_walk3())
+    @test (s.num_file, s.current_file_ok) == (0, 1)
+    @test s.pos_in_central_dir == 0
+    @test s.cur_file_info.size_filename == 3
+    # E1 has name 3, extra 7, comment 2: the next header is 46 + 12 bytes on
+    @test LK.unzGoToNextFile(s) == LK.UNZ_OK
+    @test (s.num_file, s.current_file_ok) == (1, 1)
+    @test s.pos_in_central_dir == 46 + 3 + 7 + 2
+    @test s.cur_file_info.size_filename == 3
+    @test s.cur_file_info.size_file_extra == 39
+    @test s.cur_file_info.size_file_comment == 3
+    @test LK.unzGoToNextFile(s) == LK.UNZ_OK
+    @test s.num_file == 2
+    @test s.pos_in_central_dir == 46 + 12 + 46 + 3 + 39 + 3
+    @test s.cur_file_info.size_filename == 5
+    @test s.cur_file_info.crc == 0x55667788
+    @test s.cur_file_info_internal.offset_curfile == 0x99
+    # the last file: the end of the list, the state stays
+    pos = s.pos_in_central_dir
+    @test LK.unzGoToNextFile(s) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test s.num_file == 2
+    @test s.pos_in_central_dir == pos
+    @test s.current_file_ok == 1
+    # GoToFirstFile starts over
+    @test LK.unzGoToFirstFile(s) == LK.UNZ_OK
+    @test (s.num_file, s.pos_in_central_dir, s.cur_file_info.crc) == (0, 0, 0x11223344)
+    # an unusable current file ends the walk before any read
+    s.current_file_ok = 0
+    @test LK.unzGoToNextFile(s) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test s.num_file == 0
+    # 0xffff entries declared (the overflow hack): the count is not compared, the walk runs into the end record
+    h = _open(_cd_archive(vcat(_E1(), _E3()), 0xffff))
+    @test h.gi.number_entry == 0xffff
+    @test LK.unzGoToNextFile(h) == LK.UNZ_OK
+    @test h.cur_file_info.size_filename == 5
+    @test LK.unzGoToNextFile(h) == LK.UNZ_BADZIPFILE
+    @test h.current_file_ok == 0
+    @test LK.unzGoToNextFile(h) == LK.UNZ_END_OF_LIST_OF_FILE
+    # the next entry's flag follows the answer
+    g = _open(_walk3())
+    @test LK.unzGoToNextFile(g) == LK.UNZ_OK
+    @test g.current_file_ok == 1
+end
+
+@testset "unzLocateFile (unzip.c 1147-1201)" begin
+    @test LK.unzLocateFile(nothing, _b("one"), 1) == LK.UNZ_PARAMERROR
+    s = _open(_walk3())
+    @test LK.unzLocateFile(s, _b("three"), 1) == LK.UNZ_OK
+    @test s.num_file == 2
+    @test s.cur_file_info.size_filename == 5
+    @test s.cur_file_info_internal.offset_curfile == 0x99
+    @test LK.unzLocateFile(s, _b("one"), 1) == LK.UNZ_OK
+    @test s.num_file == 0
+    @test s.cur_file_info.crc == 0x11223344
+    # case: 1 = sensitive, 2 = insensitive, 0 = the platform default (sensitive)
+    @test LK.unzLocateFile(s, _b("TWO"), 2) == LK.UNZ_OK
+    @test s.num_file == 1
+    @test s.cur_file_info.size_file_comment == 3
+    @test LK.unzLocateFile(s, _b("two"), 1) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test LK.unzLocateFile(s, _b("two"), 0) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test LK.unzLocateFile(s, _b("Two"), 0) == LK.UNZ_OK
+    # a miss restores the state of the current file: here E2 stays current
+    @test LK.unzLocateFile(s, _b("Two"), 1) == LK.UNZ_OK
+    pos, num = s.pos_in_central_dir, s.num_file
+    @test LK.unzLocateFile(s, _b("none"), 1) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test (s.num_file, s.pos_in_central_dir) == (num, pos)
+    @test s.cur_file_info.size_filename == 3
+    @test s.cur_file_info.size_file_extra == 39
+    @test s.cur_file_info.uncompressed_size == 0x100000005
+    @test s.cur_file_info_internal.offset_curfile == 0x100000010
+    @test s.current_file_ok == 1
+    # a miss from the first file
+    @test LK.unzGoToFirstFile(s) == LK.UNZ_OK
+    @test LK.unzLocateFile(s, _b("zzz"), 1) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test (s.num_file, s.pos_in_central_dir) == (0, 0)
+    @test s.cur_file_info.crc == 0x11223344
+    @test s.cur_file_info.size_filename == 3
+    @test s.cur_file_info_internal.offset_curfile == 0x28
+    # a prefix is not a match
+    @test LK.unzLocateFile(s, _b("thre"), 1) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test LK.unzLocateFile(s, _b("threee"), 1) == LK.UNZ_END_OF_LIST_OF_FILE
+    # a name of 256 bytes or more: UNZ_PARAMERROR, 255 is searched
+    @test LK.unzLocateFile(s, fill(UInt8('x'), 256), 1) == LK.UNZ_PARAMERROR
+    @test LK.unzLocateFile(s, fill(UInt8('x'), 255), 1) == LK.UNZ_END_OF_LIST_OF_FILE
+    # no usable current file: the end of the list without a search
+    s.current_file_ok = 0
+    @test LK.unzLocateFile(s, _b("one"), 1) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test s.num_file == 0
+    # an entry whose name is 255 bytes is found by that name (the buffer holds 256)
+    long = fill(UInt8('y'), 255)
+    sl = _open(_cd_archive(_cdh(long), 1))
+    @test LK.unzLocateFile(sl, long, 1) == LK.UNZ_OK
+    # the plain archive: a.txt
+    sp = _open(_plain())
+    @test LK.unzLocateFile(sp, _NAME, 1) == LK.UNZ_OK
+    @test LK.unzLocateFile(sp, _b("A.TXT"), 2) == LK.UNZ_OK
+    @test LK.unzLocateFile(sp, _b("A.TXT"), 1) == LK.UNZ_END_OF_LIST_OF_FILE
+end
+
+@testset "unzCloseCurrentFile (unzip.c 1904-1942)" begin
+    @test LK.unzCloseCurrentFile(nothing) == LK.UNZ_PARAMERROR
+    s = _open(_plain())
+    # no entry open
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_PARAMERROR
+    ff = s.z_filefunc
+    function reader(; crc=0, wait=0, restu=0, raw=0, init=0, strm=C_NULL)
+        return LK.file_in_zip64_read_info_s{LK.ZMemStream, LK.ZMemSource}(
+            UInt8[1, 2, 3], strm, 0, init, 0, 0, 0, 0, crc, wait, 0, restu, ff, s.filestream,
+            0, 0, Cint(raw)
+        )
+    end
+    # all read, the CRC matches: UNZ_OK; the entry is released
+    rd = reader(; crc=0x1234, wait=0x1234)
+    s.pfile_in_zip_read = rd
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    @test s.pfile_in_zip_read === nothing
+    @test isempty(rd.read_buffer)
+    @test rd.stream_initialised == 0
+    # all read, the CRC differs: UNZ_CRCERROR, the entry is released all the same
+    rd = reader(; crc=0x1234, wait=0x1235)
+    s.pfile_in_zip_read = rd
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_CRCERROR
+    @test s.pfile_in_zip_read === nothing
+    # not all read: the CRC is not compared
+    rd = reader(; crc=0x1234, wait=0x1235, restu=1)
+    s.pfile_in_zip_read = rd
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    @test s.pfile_in_zip_read === nothing
+    # raw: the CRC is not compared
+    rd = reader(; crc=0x1234, wait=0x1235, raw=1)
+    s.pfile_in_zip_read = rd
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    # a running inflater is ended: the record is released (the pointer is cleared), the flag reset
+    strm = LK.z_stream_alloc()
+    @test LK.zlib_inflate_init2!(strm, Cint(-LK.MAX_WBITS)) == LK.Z_OK
+    rd = reader(; init=LK.Z_DEFLATED, strm=strm)
+    s.pfile_in_zip_read = rd
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    @test rd.stream_initialised == 0
+    @test rd.stream == C_NULL
+    @test s.pfile_in_zip_read === nothing
+    # closed twice: the second close has no entry
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_PARAMERROR
+    # unzClose closes an open entry first and does not report its CRC error
+    rd = reader(; crc=1, wait=2)
+    s.pfile_in_zip_read = rd
+    @test LK.unzClose(s) == LK.UNZ_OK
+    @test s.pfile_in_zip_read === nothing
+    @test isempty(rd.read_buffer)
 end
