@@ -6154,6 +6154,76 @@ _manifest_filesex_plain() = (
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_load)}, false)
 )
 
+# ZIP1-1 — the minizip hand port (src/minizip/ioapi.jl, src/minizip/unzip.jl): the IO layer and the reader's first part. One entry set per source type
+# (`S`, handle `H`, the open function's argument `P`): the file and the memory source carry no term type, once; the stream source holds the local data
+# (`ZStreamSource{LD}`), checked for every payload type.
+_manifest_minizip_for(S, H, P) = begin
+    FF, U = LK.ZFilefunc64_32{H, S}, LK.unz64_s{H, S}
+    BV = Vector{UInt8}
+    OB = Union{Nothing, Vector{UInt8}}
+    (
+        (LK.zio_open, Tuple{S, P, Int}, false),
+        (LK.zio_read, Tuple{S, H, BV, UInt}, false),
+        (LK.zio_write, Tuple{S, H, BV, UInt}, false),
+        (LK.zio_tell, Tuple{S, H}, false),
+        (LK.zio_seek, Tuple{S, H, UInt64, Int}, false),
+        (LK.zio_close, Tuple{S, H}, false),
+        (LK.zio_error, Tuple{S, H}, false),
+        (LK.zio_has_clone, Tuple{S}, false),
+        (LK.zio_clone, Tuple{S, H}, false),
+        (LK.ZREAD64, Tuple{FF, H, BV, Int}, false),
+        (LK.ZWRITE64, Tuple{FF, H, BV, Int}, false),
+        (LK.ZCLOSE64, Tuple{FF, H}, false),
+        (LK.ZERROR64, Tuple{FF, H}, false),
+        (LK.ZCLONE64, Tuple{FF, H}, false),
+        (LK.call_zopen64, Tuple{FF, P, Int}, false),
+        (LK.call_zseek64, Tuple{FF, H, UInt64, Int}, false),
+        (LK.call_ztell64, Tuple{FF, H}, false),
+        (LK.ZOPEN64, Tuple{FF, P, Int}, false),
+        (LK.ZTELL64, Tuple{FF, H}, false),
+        (LK.ZSEEK64, Tuple{FF, H, Int, Int}, false),
+        (LK.unz64local_getShort, Tuple{FF, H}, false),
+        (LK.unz64local_getLong, Tuple{FF, H}, false),
+        (LK.unz64local_getLong64, Tuple{FF, H}, false),
+        (LK.unz64local_SearchCentralDir, Tuple{FF, H}, false),
+        (LK.unz64local_SearchCentralDir64, Tuple{FF, H}, false),
+        (LK.unzOpenInternal, Tuple{P, FF, Cint}, false),
+        (LK.unzOpen2_64, Tuple{P, S}, false),
+        (LK._unz64_copy, Tuple{U}, false),
+        (LK.unzClone, Tuple{U}, false),
+        (LK.unzClose, Tuple{U}, false),
+        (LK.unzGoToFirstFile, Tuple{U}, false),
+        (
+            LK.unz64local_GetCurrentFileInfoInternal,
+            Tuple{
+                U,
+                LK.unz_file_info64,
+                LK.unz_file_info64_internal,
+                OB,
+                UInt,
+                OB,
+                UInt,
+                OB,
+                UInt
+            },
+            false
+        ),
+        (LK.unzCloseCurrentFile, Tuple{U}, false)
+    )
+end
+_manifest_minizip(T) =
+    _manifest_minizip_for(LK.ZStreamSource{LK.PL_local_data{T}}, LK.IOSTREAM, LK.IOSTREAM)
+_manifest_minizip_plain() = (
+    _manifest_minizip_for(LK.ZFileSource, LK.IOSTREAM, String)...,
+    _manifest_minizip_for(LK.ZMemSource, LK.ZMemStream, LK.ZMemStream)...,
+    (LK.zlib_crc32, Tuple{UInt, Ptr{UInt8}, UInt32}, false),
+    (LK.unzClone, Tuple{Nothing}, false),
+    (LK.unzClose, Tuple{Nothing}, false),
+    (LK.unzGoToFirstFile, Tuple{Nothing}, false),
+    (LK.strcmpcasenosensitive_internal, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
+    (LK.unzStringFileNameCompare, Tuple{Vector{UInt8}, Vector{UInt8}, Int}, false)
+)
+
 # ZLIB1 — the libz carrier binding of packages/zlib (src/pl-zlib.jl): plain functions on pointers and integers, no term type, checked once.
 _manifest_zlib_plain() = (
     # ZLIB1 piece Z1 — the typed ccall wrappers of libz (Zlib_jll, D-1002) and the z_stream/gz_header records (src/pl-zlib.jl); no allocation claim
@@ -7178,6 +7248,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_filesex(_M3)...,
     _manifest_filesex_plain()...,
     _manifest_zlib_plain()...,
+    _manifest_minizip(_M1)...,
+    _manifest_minizip(_M2)...,
+    _manifest_minizip(_M3)...,
+    _manifest_minizip_plain()...,
     _MANIFEST_LB2B_FREE...,
     _MANIFEST_TR2_FREE...,
     _manifest_tx1(_M1)...,

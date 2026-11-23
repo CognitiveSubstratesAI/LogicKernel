@@ -50,6 +50,8 @@ const Z_DEFAULT_STRATEGY = Cint(0)
 const MAX_WBITS = Cint(15)
 # zconf.h: 9 unless MAXSEG_64K (measured by a C probe, zlib_plan.md section 1).
 const MAX_MEM_LEVEL = Cint(9)
+# PORT: src/minizip/zip.c / src/pl-zip.c DEF_MEM_LEVEL (zconf.h: `MAX_MEM_LEVEL >= 8 ? 8 : MAX_MEM_LEVEL`; pl-zip.c 936, 1442 pass it to `zipOpenNewFileInZip4_64`; ZIP1-1)
+const DEF_MEM_LEVEL = Cint(8)
 
 # `sizeof(z_stream)` and `sizeof(gz_header)` on x86-64 (zlib_plan.md section 1: sizeof by a C probe against zlib.h).
 const Z_STREAM_SIZE = 112
@@ -248,4 +250,10 @@ end
 "`deflateEnd`: release the deflater's state; `Z_OK`, or `Z_STREAM_ERROR` for a stream that is not initialised."
 function zlib_deflate_end!(strm::Ptr{Cvoid})::Cint
     return ccall((:deflateEnd, libz), Cint, (Ptr{Cvoid},), strm)
+end
+
+# PORT: src/minizip/unzip.c unzReadCurrentFile, src/minizip/zip.c zipWriteInFileInZip (zlib.h `crc32`; ZIP1-1)
+"`crc32(crc, buf, len)`: update the running CRC-32 `crc` with `len` bytes at `buf` (start from `crc = 0`); the new CRC."
+function zlib_crc32(crc::UInt, buf::Ptr{UInt8}, len::UInt32)::UInt
+    return ccall((:crc32, libz), Culong, (Culong, Ptr{UInt8}, Cuint), crc, buf, len)
 end
