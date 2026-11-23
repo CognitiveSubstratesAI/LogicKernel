@@ -978,7 +978,7 @@ function _rawdeflate(data::Vector{UInt8})::Vector{UInt8}
         strm, Cint(-1), LK.Z_DEFLATED, Cint(-LK.MAX_WBITS), Cint(8), Cint(0)
     )
     @assert rc == LK.Z_OK
-    out = Vector{UInt8}(undef, length(data) + 64)
+    out = Vector{UInt8}(undef, length(data) + 64 + div(length(data), 50))
     n = 0
     GC.@preserve data out begin
         LK.z_stream_set_next_in!(strm, pointer(data))
@@ -1201,5 +1201,412 @@ end
     s = _open(_defl_arch())
     @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
     @test s.pfile_in_zip_read.stream_initialised == LK.Z_DEFLATED
+    @test LK.unzClose(s) == LK.UNZ_OK
+end
+
+# ═══ ZIP1-3b: unzReadCurrentFile, unzGetOffset64, unzSetOffset64 ═════════════════════════════════════════════════════════════
+
+# read the open entry in calls of `chunk` bytes until a call answers 0 or less: (the bytes, the last answer, the size of each answer)
+function _readchunks(s, chunk::Int)
+    out = UInt8[]
+    sizes = Int[]
+    buf = Vector{UInt8}(undef, chunk)
+    last = Cint(-99)
+    for _ in 1:200000
+        n = LK.unzReadCurrentFile(s, buf, UInt(chunk))
+        last = n
+        n <= 0 && break
+        push!(sizes, Int(n))
+        append!(out, view(buf, 1:Int(n)))
+    end
+    return (out, last, sizes)
+end
+
+# a stored entry of `data` (name a.txt), and a deflate entry of it
+function _stored_arch(data::Vector{UInt8}; crc=_crc32_ref(data), usize=length(data))
+    n = length(data)
+    return _arch1(
+        _lh(_NAME; crc=crc, csize=n, usize=usize, data=data),
+        _cdh(_NAME; crc=crc, csize=n, usize=usize)
+    )
+end
+function _defl_of(data::Vector{UInt8}; crc=_crc32_ref(data), usize=length(data), z=_rawdeflate(data))
+    return _arch1(
+        _lh(_NAME; method=8, crc=crc, csize=length(z), usize=usize, data=z),
+        _cdh(_NAME; method=8, crc=crc, csize=length(z), usize=usize)
+    )
+end
+# `n` bytes of a linear congruential generator: they do not compress
+function _rnd(n::Int)
+    x = UInt32(12345)
+    out = UInt8[]
+    for _ in 1:n
+        x = x * UInt32(1664525) + UInt32(1013904223)
+        push!(out, UInt8(x >> 24))
+    end
+    return out
+end
+
+# an archive handle over `src` with an entry record whose source is `src` (the entry is built by hand: no open went through `src`)
+function _errreader(
+    src; read_buffer=Vector{UInt8}(undef, LK.UNZ_BUFSIZE), restc=5, restu=5, method=0, raw=0
+)
+    e = LK.unz64_s(LK.ZFilefunc64_32(src), Cint(1), _mem(_plain()))
+    rd = LK.file_in_zip64_read_info_s{LK.ZMemStream, typeof(src)}(
+        read_buffer, LK.z_stream_alloc(), 0, 0, 0, 0, 0, 0, 0, 0, restc, restu,
+        e.z_filefunc, e.filestream, method, 0, Cint(raw)
+    )
+    e.pfile_in_zip_read = rd
+    return (e, rd)
+end
+LK.zio_seek(::_ShortSource, ::LK.ZMemStream, ::UInt64, ::Int)::Int = 0
+
+@testset "unzReadCurrentFile on a stored entry (unzip.c 1586-1791)" begin
+    buf = Vector{UInt8}(undef, 100)
+    # no archive, no entry open
+    @test LK.unzReadCurrentFile(nothing, buf, UInt(1)) == LK.UNZ_PARAMERROR
+    s = _open(_plain())
+    @test LK.unzReadCurrentFile(s, buf, UInt(1)) == LK.UNZ_PARAMERROR
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    rd = s.pfile_in_zip_read
+    # a zero length reads nothing and changes nothing
+    @test LK.unzReadCurrentFile(s, buf, UInt(0)) == 0
+    @test rd.rest_read_uncompressed == 5
+    @test rd.rest_read_compressed == 5
+    @test rd.pos_in_zipfile == 35
+    # a length beyond the buffer is refused (the C overruns it)
+    @test_throws AssertionError LK.unzReadCurrentFile(s, buf, UInt(101))
+    # the whole entry in one call asking for more than there is
+    fill!(buf, 0xee)
+    @test LK.unzReadCurrentFile(s, buf, UInt(100)) == 5
+    @test buf[1:5] == _DATA
+    @test buf[6] == 0xee
+    @test rd.crc32 == _CRC
+    @test rd.rest_read_uncompressed == 0
+    @test rd.rest_read_compressed == 0
+    @test rd.total_out_64 == 5
+    @test rd.pos_in_zipfile == 40
+    @test LK.z_stream_total_out(rd.stream) == 5
+    @test LK.z_stream_avail_in(rd.stream) == 0
+    @test LK.z_stream_avail_out(rd.stream) == 0                 # 100 asked, cut to the 5 left, all copied
+    # past the end: UNZ_EOF, nothing is added
+    @test LK.unzReadCurrentFile(s, buf, UInt(100)) == LK.UNZ_EOF
+    @test LK.unzReadCurrentFile(s, buf, UInt(1)) == 0
+    @test rd.total_out_64 == 5
+    @test rd.crc32 == _CRC
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    # the entry is gone after the close
+    @test LK.unzReadCurrentFile(s, buf, UInt(1)) == LK.UNZ_PARAMERROR
+    # chunks of 1, 2 and 5 bytes: every answer is the chunk, the last one the rest
+    for (chunk, want) in ((1, fill(1, 5)), (2, [2, 2, 1]), (5, [5]))
+        sc = _open(_plain())
+        @test LK.unzOpenCurrentFile(sc) == LK.UNZ_OK
+        (out, last, sizes) = _readchunks(sc, chunk)
+        @test out == _DATA
+        @test last == LK.UNZ_EOF
+        @test sizes == want
+        @test sc.pfile_in_zip_read.crc32 == _CRC
+        @test LK.unzCloseCurrentFile(sc) == LK.UNZ_OK
+    end
+    # 240 bytes: chunks of 1, 7, 240 and 1000
+    for chunk in (1, 7, 240, 1000)
+        sc = _open(_stored_arch(_DD))
+        @test LK.unzOpenCurrentFile(sc) == LK.UNZ_OK
+        (out, last, sizes) = _readchunks(sc, chunk)
+        @test out == _DD
+        @test last == LK.UNZ_EOF
+        @test all(<=(chunk), sizes)
+        @test all(==(chunk), sizes[1:(end - 1)])
+        @test sum(sizes) == 240
+        @test sc.pfile_in_zip_read.crc32 == _DDCRC
+        @test sc.pfile_in_zip_read.total_out_64 == 240
+        @test LK.unzCloseCurrentFile(sc) == LK.UNZ_OK
+    end
+    # more than one buffer of compressed data: the source is read again in UNZ_BUFSIZE blocks, the last one short
+    N = 2 * LK.UNZ_BUFSIZE + 100
+    big = UInt8[UInt8((i * 7 + 3) % 251) for i in 0:(N - 1)]
+    bcrc = _crc32_ref(big)
+    for chunk in (5000, LK.UNZ_BUFSIZE, N, N + 1000)
+        sc = _open(_stored_arch(big))
+        @test LK.unzOpenCurrentFile(sc) == LK.UNZ_OK
+        brd = sc.pfile_in_zip_read
+        (out, last, sizes) = _readchunks(sc, chunk)
+        @test out == big
+        @test last == LK.UNZ_EOF
+        @test brd.crc32 == bcrc
+        @test brd.pos_in_zipfile == 35 + N
+        @test brd.rest_read_compressed == 0
+        @test brd.total_out_64 == N
+        @test LK.unzCloseCurrentFile(sc) == LK.UNZ_OK
+    end
+    # the data is found behind a self-extracting prefix and a local extra field
+    s = _open(_arch1(_lh(_NAME; extra=_X1), _cdh(_NAME); prefix=fill(0x55, 7)))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test _readchunks(s, 100)[1] == _DATA
+    @test LK.unzClose(s) == LK.UNZ_OK
+    # an entry whose uncompressed size is below its compressed size is cut at the uncompressed size (not raw)
+    s = _open(_stored_arch(_DATA; usize=3, crc=0))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test LK.unzReadCurrentFile(s, buf, UInt(100)) == 3
+    @test buf[1:3] == _DATA[1:3]
+    @test s.pfile_in_zip_read.rest_read_uncompressed == 0
+    @test s.pfile_in_zip_read.rest_read_compressed == 0
+    @test s.pfile_in_zip_read.crc32 == _crc32_ref(_DATA[1:3])
+    @test LK.unzReadCurrentFile(s, buf, UInt(100)) == 0
+    @test LK.unzClose(s) == LK.UNZ_OK
+    # an entry whose uncompressed size is above its compressed size: the 5 bytes there are, then UNZ_EOF (no input left)
+    s = _open(_stored_arch(_DATA; usize=9, crc=0))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test LK.unzReadCurrentFile(s, buf, UInt(100)) == 5
+    @test buf[1:5] == _DATA
+    @test s.pfile_in_zip_read.rest_read_uncompressed == 4
+    @test LK.unzReadCurrentFile(s, buf, UInt(100)) == LK.UNZ_EOF
+    @test s.pfile_in_zip_read.total_out_64 == 5
+    @test LK.unzClose(s) == LK.UNZ_OK
+    # the CRC is checked at the close, when everything was read
+    s = _open(_stored_arch(_DATA; crc=_CRC + 1))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test LK.unzReadCurrentFile(s, buf, UInt(5)) == 5
+    @test s.pfile_in_zip_read.crc32 == _CRC
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_CRCERROR
+    s = _open(_stored_arch(_DATA; crc=_CRC + 1))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test LK.unzReadCurrentFile(s, buf, UInt(4)) == 4
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK              # not all read: no comparison
+    # an empty entry: UNZ_EOF at once, the CRC of nothing is 0
+    s = _open(_stored_arch(UInt8[]))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test LK.unzReadCurrentFile(s, buf, UInt(10)) == LK.UNZ_EOF
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+end
+
+@testset "unzReadCurrentFile on a deflate entry (unzip.c 1586-1791)" begin
+    D, DC = _DD, _DDC()
+    buf = Vector{UInt8}(undef, 1000)
+    # the whole entry in one call
+    s = _open(_defl_arch())
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    rd = s.pfile_in_zip_read
+    fill!(buf, 0xee)
+    n = LK.unzReadCurrentFile(s, buf, UInt(1000))
+    @test n == 240
+    @test buf[1:240] == D
+    @test buf[241] == 0xee
+    @test rd.crc32 == _DDCRC
+    @test rd.total_out_64 == 240
+    @test rd.rest_read_uncompressed == 0
+    @test rd.rest_read_compressed == 0
+    @test rd.pos_in_zipfile == 35 + length(DC)
+    @test LK.z_stream_total_out(rd.stream) == 240
+    # past the end: UNZ_EOF
+    @test LK.unzReadCurrentFile(s, buf, UInt(1000)) == LK.UNZ_EOF
+    @test LK.unzReadCurrentFile(s, buf, UInt(1)) == 0
+    @test rd.total_out_64 == 240
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    # chunks of 1, 7, 240 and 1000: every answer is the chunk, the last one the rest
+    for chunk in (1, 7, 240, 1000)
+        sc = _open(_defl_arch())
+        @test LK.unzOpenCurrentFile(sc) == LK.UNZ_OK
+        (out, last, sizes) = _readchunks(sc, chunk)
+        @test out == D
+        @test last == LK.UNZ_EOF
+        @test all(<=(chunk), sizes)
+        @test all(==(chunk), sizes[1:(end - 1)])
+        @test sum(sizes) == 240
+        @test sc.pfile_in_zip_read.crc32 == _DDCRC
+        @test sc.pfile_in_zip_read.total_out_64 == 240
+        @test LK.z_stream_total_out(sc.pfile_in_zip_read.stream) == 240
+        @test LK.unzCloseCurrentFile(sc) == LK.UNZ_OK
+    end
+    # compressed data over several UNZ_BUFSIZE blocks (the bytes do not compress)
+    R = _rnd(50000)
+    Z = _rawdeflate(R)
+    @test length(Z) > 2 * LK.UNZ_BUFSIZE
+    for chunk in (4096, 7919, 50000)
+        sc = _open(_defl_of(R; z=Z))
+        @test LK.unzOpenCurrentFile(sc) == LK.UNZ_OK
+        rr = sc.pfile_in_zip_read
+        (out, last, sizes) = _readchunks(sc, chunk)
+        @test out == R
+        @test last == LK.UNZ_EOF
+        @test rr.crc32 == _crc32_ref(R)
+        @test rr.total_out_64 == 50000
+        @test rr.rest_read_compressed == 0
+        @test rr.pos_in_zipfile == 35 + length(Z)
+        @test LK.unzCloseCurrentFile(sc) == LK.UNZ_OK
+    end
+    # raw: the compressed bytes are what is read, in one call asking for more, and in chunks of 7
+    for chunk in (7, 1000)
+        sr = _open(_defl_arch())
+        @test LK.unzOpenCurrentFile3(sr, nothing, nothing, Cint(1), nothing) == LK.UNZ_OK
+        rrd = sr.pfile_in_zip_read
+        (out, last, sizes) = _readchunks(sr, chunk)
+        @test out == DC
+        @test last == LK.UNZ_EOF
+        @test sum(sizes) == length(DC)
+        @test all(==(chunk), sizes[1:(end - 1)])
+        @test rrd.total_out_64 == length(DC)
+        @test rrd.crc32 == _crc32_ref(DC)
+        @test rrd.rest_read_compressed == 0
+        @test LK.unzCloseCurrentFile(sr) == LK.UNZ_OK         # raw: no CRC comparison
+    end
+    # an entry whose uncompressed size is below the real one is cut at it
+    s = _open(_defl_of(D; usize=100))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test LK.unzReadCurrentFile(s, buf, UInt(1000)) == 100
+    @test buf[1:100] == D[1:100]
+    @test s.pfile_in_zip_read.rest_read_uncompressed == 0
+    @test LK.unzReadCurrentFile(s, buf, UInt(1000)) == 0
+    @test LK.unzClose(s) == LK.UNZ_OK
+    # the CRC is checked at the close
+    s = _open(_defl_of(D; crc=_DDCRC + 1))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test LK.unzReadCurrentFile(s, buf, UInt(1000)) == 240
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_CRCERROR
+    # a reserved block type (BFINAL 1, BTYPE 11: RFC 1951 3.2.3) is zlib's Z_DATA_ERROR, answered as it is
+    s = _open(_arch1(
+        _lh(_NAME; method=8, csize=5, usize=10, crc=0, data=UInt8[0x07, 0, 0, 0, 0]),
+        _cdh(_NAME; method=8, csize=5, usize=10, crc=0)
+    ))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test LK.unzReadCurrentFile(s, buf, UInt(10)) == LK.Z_DATA_ERROR
+    @test LK.unzClose(s) == LK.UNZ_OK
+    # half of the compressed bytes: the inflater runs out of input before the data is complete (no progress: Z_BUF_ERROR)
+    half = DC[1:div(length(DC), 2)]
+    s = _open(_defl_of(D; z=half))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test LK.unzReadCurrentFile(s, buf, UInt(1000)) == LK.Z_BUF_ERROR
+    hrd = s.pfile_in_zip_read
+    @test hrd.total_out_64 == LK.z_stream_total_out(hrd.stream)     # what was inflated is counted, the failed call added nothing
+    @test hrd.total_out_64 < 240
+    @test hrd.rest_read_uncompressed == 240 - hrd.total_out_64
+    @test hrd.crc32 == _crc32_ref(D[1:Int(hrd.total_out_64)])
+    @test LK.unzClose(s) == LK.UNZ_OK
+end
+
+@testset "unzReadCurrentFile error paths (unzip.c 1586-1650)" begin
+    buf = Vector{UInt8}(undef, 100)
+    # the entry's buffer is gone: the end of the list answer, whatever the length
+    (e, rd) = _errreader(_ErrSource(); read_buffer=UInt8[])
+    @test LK.unzReadCurrentFile(e, buf, UInt(5)) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test LK.unzReadCurrentFile(e, buf, UInt(0)) == LK.UNZ_END_OF_LIST_OF_FILE
+    LK.z_stream_free(rd.stream)
+    # a source that cannot seek, one that reads nothing, one that reads short: UNZ_ERRNO, the position not advanced
+    for src in (_BadSeekSource(), _ErrSource(), _ShortSource())
+        (e, rd) = _errreader(src)
+        @test LK.unzReadCurrentFile(e, buf, UInt(5)) == LK.UNZ_ERRNO
+        @test rd.pos_in_zipfile == 0
+        @test rd.rest_read_compressed == 5
+        @test rd.total_out_64 == 0
+        @test LK.unzCloseCurrentFile(e) == LK.UNZ_OK
+    end
+    # a stored entry with compressed bytes left but no uncompressed ones asked: nothing is read from the source
+    (e, rd) = _errreader(_ErrSource(); restu=0)
+    @test LK.unzReadCurrentFile(e, buf, UInt(5)) == 0
+    @test LK.unzCloseCurrentFile(e) == LK.UNZ_OK
+    # a stored entry with no compressed bytes left and no input: UNZ_EOF at once
+    (e, rd) = _errreader(_ErrSource(); restc=0)
+    @test LK.unzReadCurrentFile(e, buf, UInt(5)) == LK.UNZ_EOF
+    @test LK.unzCloseCurrentFile(e) == LK.UNZ_OK
+end
+
+# a two-entry archive: the entries, their central headers and the end record
+function _two()
+    n1, n2 = _b("one.txt"), _b("two.txt")
+    d1, d2 = _b("first"), _b("second!")
+    l1 = _lh(n1; crc=_crc32_ref(d1), csize=5, usize=5, data=d1)
+    l2 = _lh(n2; crc=_crc32_ref(d2), csize=7, usize=7, data=d2)
+    c1 = _cdh(n1; crc=_crc32_ref(d1), csize=5, usize=5, offset=0)
+    c2 = _cdh(n2; crc=_crc32_ref(d2), csize=7, usize=7, offset=length(l1))
+    eocd = _eocd(;
+        here=2, total=2, size=length(c1) + length(c2), offset=length(l1) + length(l2)
+    )
+    return (vcat(l1, l2, c1, c2, eocd), length(l1), length(l1) + length(l2), 46 + length(n1))
+end
+
+@testset "unzGetOffset64, unzSetOffset64 (unzip.c 1977-2015)" begin
+    (bytes, l1len, cdpos, step) = _two()
+    @test l1len == 42
+    @test cdpos == 86
+    @test step == 53
+    @test LK.unzGetOffset64(nothing) == 0
+    @test LK.unzSetOffset64(nothing, UInt64(5)) == LK.UNZ_PARAMERROR
+    s = _open(bytes)
+    # the first entry's header is where the central directory starts, the second one a header further
+    o1 = LK.unzGetOffset64(s)
+    @test o1 == cdpos
+    @test LK.unzGoToNextFile(s) == LK.UNZ_OK
+    o2 = LK.unzGetOffset64(s)
+    @test o2 == cdpos + step
+    # at the last entry the walk stops and the offset stays
+    @test LK.unzGoToNextFile(s) == LK.UNZ_END_OF_LIST_OF_FILE
+    @test LK.unzGetOffset64(s) == o2
+    # back to the first entry
+    @test LK.unzSetOffset64(s, o1) == LK.UNZ_OK
+    @test s.current_file_ok == 1
+    @test s.pos_in_central_dir == o1
+    @test s.cur_file_info.size_filename == 7
+    @test s.cur_file_info_internal.offset_curfile == 0
+    @test s.cur_file_info.compressed_size == 5
+    nb = _buf(8)
+    fi = LK.unz_file_info64()
+    @test LK.unzGetCurrentFileInfo64(s, fi, nb, UInt(8), nothing, UInt(0), nothing, UInt(0)) ==
+        LK.UNZ_OK
+    @test nb[1:7] == _b("one.txt")
+    # the C's "hack": the entry counter is set to the entry count, so the offset reads 0 until the walk moves on
+    @test s.num_file == 2
+    @test LK.unzGetOffset64(s) == 0
+    # the entry reads
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test _readchunks(s, 100)[1] == _b("first")
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    # and forward to the second entry
+    @test LK.unzSetOffset64(s, o2) == LK.UNZ_OK
+    @test s.cur_file_info.size_filename == 7
+    @test s.cur_file_info.compressed_size == 7
+    @test s.cur_file_info_internal.offset_curfile == l1len
+    @test LK.unzGetCurrentFileInfo64(s, fi, nb, UInt(8), nothing, UInt(0), nothing, UInt(0)) ==
+        LK.UNZ_OK
+    @test nb[1:7] == _b("two.txt")
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    (out, last, sizes) = _readchunks(s, 3)
+    @test out == _b("second!")
+    @test sizes == [3, 3, 1]
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    # the walk from a restored entry: the counter is at the entry count, so the end test (num_file + 1 == number_entry) does not fire: the next
+    # entry is read, and the walk after it runs onto the end record (its signature is no central header)
+    @test LK.unzSetOffset64(s, o1) == LK.UNZ_OK
+    @test LK.unzGoToNextFile(s) == LK.UNZ_OK
+    @test s.pos_in_central_dir == o2
+    @test s.cur_file_info.size_filename == 7
+    @test s.cur_file_info_internal.offset_curfile == l1len
+    @test LK.unzGoToNextFile(s) == LK.UNZ_BADZIPFILE
+    @test s.current_file_ok == 0
+    # an offset that is no central header: the local header's signature is the wrong one, the entry is not usable
+    @test LK.unzSetOffset64(s, UInt64(0)) == LK.UNZ_BADZIPFILE
+    @test s.current_file_ok == 0
+    @test s.pos_in_central_dir == 0
+    @test LK.unzGetOffset64(s) == 0
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_PARAMERROR
+    # an offset past the end of the archive: the seek fails
+    @test LK.unzSetOffset64(s, UInt64(100000)) == LK.UNZ_ERRNO
+    @test s.current_file_ok == 0
+    @test LK.unzGetOffset64(s) == 0
+    # a good offset again makes the entry usable
+    @test LK.unzSetOffset64(s, o2) == LK.UNZ_OK
+    @test s.current_file_ok == 1
+    # the offset is the position of the entry unless the walk is past the last one; number_entry 0 and 0xffff are never "past"
+    s.num_file = 1
+    @test LK.unzGetOffset64(s) == o2
+    s.num_file = 2
+    @test LK.unzGetOffset64(s) == 0
+    s.gi.number_entry = 0
+    s.num_file = 0
+    @test LK.unzGetOffset64(s) == o2
+    s.gi.number_entry = 0xffff
+    s.num_file = 0xffff
+    @test LK.unzGetOffset64(s) == o2
+    s.current_file_ok = 0
+    @test LK.unzGetOffset64(s) == 0
     @test LK.unzClose(s) == LK.UNZ_OK
 end
