@@ -7,7 +7,9 @@
 # ZIP1-1 (evidence/R2/zip1_plan.md section 4): PART 1 OF THE READER. unzip.c at the pin, the parts pl-zip.c reaches: the structs (`tm_unz`,
 # `unz_global_info64`, `unz_file_info64`, `unz_file_info64_internal`, `file_in_zip64_read_info_s`, `unz64_s`), `unzClone` (SWI's addition), the three
 # little-endian readers, `unzStringFileNameCompare`, `unz64local_SearchCentralDir`/`64`, `unzOpenInternal`, `unzOpen2_64`, `unzClose`, and
-# `unzGoToFirstFile` (which `unzOpenInternal` calls). ZIP1-2 adds the rest (entry info, the walk, `unzLocateFile`, the offsets, the entry reader).
+# `unzGoToFirstFile` (which `unzOpenInternal` calls). ZIP1-2 adds the entry info (`unz64local_DosDateToTmuDate`, `unz64local_GetCurrentFileInfoInternal`,
+# `unzGetCurrentFileInfo64`), the walk (`unzGoToNextFile`, `unzLocateFile`) and `unzCloseCurrentFile`; the offsets and the entry reader (`unzOpenCurrentFile3`,
+# `unzReadCurrentFile`) come with the next piece.
 # No code yet, by design (never reached, plan section 0 finding 2): the 32-bit API (`unzOpen`, `unzOpen64`, `unzOpen2`, `unzGetGlobalInfo*`...), crypt
 # (`NOUNCRYPT` is defined at the top of unzip.c, so `keys`/`pcrc_32_tab` do not exist), bzip2 (`HAVE_BZIP2` is unset in the SWI build: `bstream` does
 # not exist). Nothing here has run (no Julia process was started when this file was written).
@@ -21,10 +23,21 @@
 #   3. `unzOpenInternal` opens the handle before it builds `us` (the C builds `us`, then opens into `us.filestream`): the handle is a field that
 #      cannot be NULL in the Julia struct, and nothing between the two reads it. A NULL table (`pzlib_filefunc64_32_def==NULL`, the stdio default) is
 #      has no code yet (ioapi.jl DIVERGES 5), nor are the `zseek32_file`/`ztell32_file` assignments.
-#   4. `unzGoToFirstFile` calls `unz64local_GetCurrentFileInfoInternal`, which is a PLACEHOLDER in this piece (it answers `UNZ_INTERNALERROR`, so
-#      `current_file_ok` is false after an open) and `unzCloseCurrentFile` is a PLACEHOLDER too (it is only reached when an entry is open, which
-#      nothing can open yet): ZIP1-2 REPLACES BOTH definitions (same signatures) with the C's.
+#   4. RETIRED in ZIP1-2: the ZIP1-1 placeholders of `unz64local_GetCurrentFileInfoInternal` and `unzCloseCurrentFile` are replaced by the C's.
 #   5. A C `int` conversion of a count (`(int)ZREAD64(...)`) is `% Cint` (the wrap of the C cast); `ALLOC` failures (a NULL return) are not modelled.
+#   6. ZIP1-2: the C's locals `unz_file_info64 file_info` and `file_info_internal` are uninitialised, here zeroed; each field is set from a reader's
+#      `(err, value)` pair (2), which is 0 on an error, as the C's `*pX = 0`.
+#   7. `*pfile_info = file_info` and `*pfile_info_internal = file_info_internal` (struct assignments to a caller's record, or none for NULL):
+#      `_assign_file_info!` and the single field `offset_curfile`; the local `tmu_date` object is handed over, nothing else holds it.
+#   8. ZIP1-2: the optional buffers (`char *`, `void *`) are `Vector{UInt8}` of at least the size argument's length (NUL at index `size + 1` when the name
+#      or comment fits, as the C's `*(szFileName+size_filename)='\0'`), `nothing` is NULL, the sizes (`uLong`) are `UInt`; a name is a byte vector without
+#      NUL, `strlen` is its length. `unzLocateFile`'s buffer is zero-filled (the C's is uninitialised: a stored name of 256 bytes or more leaves it
+#      without a NUL and `strcmp` reads past it, undefined; here byte 257 is 0) and the name compared is the bytes up to the first NUL.
+#   9. C integer conversions: `long lSeek` arithmetic with `uLong` operands is `Int64` with the unsigned wrap (`% Int64`), `(ZPOS64_T)lSeek` is
+#      `% UInt64` (a negative lSeek is the huge SEEK_CUR offset that the sources wrap: ioapi.jl `zio_seek`), `(int)` of a date field is `% Cint`.
+#  10. `unzCloseCurrentFile`: the C embeds the `z_stream` in the entry record and `free`s the record; here the record is `z_stream_alloc`'s
+#      pointer, which this function releases with `z_stream_free` after `inflateEnd` (a NULL pointer skips `inflateEnd`); `free(read_buffer)` is an
+#      empty vector.
 
 # unzip.h and zlib.h: the return codes.
 const Z_ERRNO = Cint(-1)                          # zlib.h
@@ -440,7 +453,7 @@ function unz64local_SearchCentralDir64(
 end
 
 # PORT: unzip.c unzGoToFirstFile (1095-1108): set the current file of the zipfile to the first file
-# DIVERGES: 1. 4 (the file-info reader it calls is a placeholder in ZIP1-1).
+# DIVERGES: 1.
 unzGoToFirstFile(::Nothing)::Cint = UNZ_PARAMERROR
 function unzGoToFirstFile(s::unz64_s)::Cint
     s.pos_in_central_dir = s.offset_central_dir
@@ -453,19 +466,358 @@ function unzGoToFirstFile(s::unz64_s)::Cint
     return err
 end
 
-# PLACEHOLDER (DIVERGES: 4): unzip.c unz64local_GetCurrentFileInfoInternal (801-1054) is ZIP1-2's. Same signature as the C's: the file, the public and
-# the internal info records to fill, and three optional buffers with their sizes (`nothing` is NULL).
+# PORT: unzip.c unz64local_DosDateToTmuDate (786-796): translate date/time from Dos format to tm_unz
+# DIVERGES: 9.
+function unz64local_DosDateToTmuDate(ulDosDate::UInt, ptm::tm_unz)::Nothing
+    uDate = UInt64(ulDosDate >> 16)
+    ptm.tm_mday = (uDate & 0x1f) % Cint
+    ptm.tm_mon = (((uDate & 0x1E0) ÷ 0x20) - 1) % Cint
+    ptm.tm_year = (((uDate & 0x0FE00) ÷ 0x0200) + 1980) % Cint
+    ptm.tm_hour = ((ulDosDate & 0xF800) ÷ 0x800) % Cint
+    ptm.tm_min = ((ulDosDate & 0x7E0) ÷ 0x20) % Cint
+    ptm.tm_sec = (2 * (ulDosDate & 0x1f)) % Cint
+    return nothing
+end
+
+# PORT: unzip.c unz64local_GetCurrentFileInfoInternal (801-1034): get info about the current file in the zipfile, with internal only info.
+# The three optional buffers (`nothing` is NULL) are byte vectors at least as long as their size argument, except that a name or a comment that
+# fits gets its NUL at index `size + 1` (the C's `*(szFileName+size_filename)='\0'`).
+# DIVERGES: 2. 5. 6. 7. 8. 9.
+unz64local_GetCurrentFileInfoInternal(::Nothing, ::Any...)::Cint = UNZ_PARAMERROR  # file==NULL
 function unz64local_GetCurrentFileInfoInternal(
-    s::unz64_s, pfile_info::unz_file_info64, pfile_info_internal::unz_file_info64_internal,
+    s::unz64_s{H, S}, pfile_info::Union{Nothing, unz_file_info64},
+    pfile_info_internal::Union{Nothing, unz_file_info64_internal},
     szFileName::Union{Nothing, Vector{UInt8}}, fileNameBufferSize::UInt,
     extraField::Union{Nothing, Vector{UInt8}}, extraFieldBufferSize::UInt,
     szComment::Union{Nothing, Vector{UInt8}}, commentBufferSize::UInt
-)::Cint
-    return UNZ_INTERNALERROR
+)::Cint where {H, S}
+    file_info = unz_file_info64()
+    file_info_internal = unz_file_info64_internal()
+    err = UNZ_OK
+    lSeek = Int64(0)
+    ff = s.z_filefunc
+    fs = s.filestream
+
+    if ZSEEK64(
+        ff, fs, s.pos_in_central_dir + s.byte_before_the_zipfile, ZLIB_FILEFUNC_SEEK_SET
+    ) != 0
+        err = UNZ_ERRNO
+    end
+
+    # we check the magic
+    if err == UNZ_OK
+        (e, uMagic) = unz64local_getLong(ff, fs)
+        if e != UNZ_OK
+            err = UNZ_ERRNO
+        elseif uMagic != 0x02014b50
+            err = UNZ_BADZIPFILE
+        end
+    end
+
+    (e, file_info.version) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    (e, file_info.version_needed) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    (e, file_info.flag) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    (e, file_info.compression_method) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    (e, file_info.dosDate) = unz64local_getLong(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+
+    unz64local_DosDateToTmuDate(file_info.dosDate, file_info.tmu_date)
+
+    (e, file_info.crc) = unz64local_getLong(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+
+    (e, uL) = unz64local_getLong(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    file_info.compressed_size = uL
+
+    (e, uL) = unz64local_getLong(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    file_info.uncompressed_size = uL
+
+    (e, file_info.size_filename) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    (e, file_info.size_file_extra) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    (e, file_info.size_file_comment) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    (e, file_info.disk_num_start) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    (e, file_info.internal_fa) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    (e, file_info.external_fa) = unz64local_getLong(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+
+    # relative offset of local header
+    (e, uL) = unz64local_getLong(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    file_info_internal.offset_curfile = uL
+
+    lSeek += file_info.size_filename % Int64
+
+    if err == UNZ_OK && szFileName !== nothing
+        if file_info.size_filename < fileNameBufferSize
+            szFileName[Int(file_info.size_filename) + 1] = 0x00
+            uSizeRead = file_info.size_filename
+        else
+            uSizeRead = fileNameBufferSize
+        end
+
+        if file_info.size_filename > 0 && fileNameBufferSize > 0
+            if ZREAD64(ff, fs, szFileName, uSizeRead) != uSizeRead
+                err = UNZ_ERRNO
+            end
+        end
+        lSeek -= uSizeRead % Int64
+    end
+
+    # Read extrafield
+    if err == UNZ_OK && extraField !== nothing
+        if file_info.size_file_extra < extraFieldBufferSize
+            uSizeRead = file_info.size_file_extra
+        else
+            uSizeRead = extraFieldBufferSize
+        end
+
+        if lSeek != 0
+            if ZSEEK64(ff, fs, lSeek % UInt64, ZLIB_FILEFUNC_SEEK_CUR) == 0
+                lSeek = Int64(0)
+            else
+                err = UNZ_ERRNO
+            end
+        end
+
+        if file_info.size_file_extra > 0 && extraFieldBufferSize > 0
+            if ZREAD64(ff, fs, extraField, uSizeRead) != uSizeRead
+                err = UNZ_ERRNO
+            end
+        end
+
+        lSeek += (file_info.size_file_extra % Int64) - (uSizeRead % Int64)
+    else
+        lSeek += file_info.size_file_extra % Int64
+    end
+
+    if err == UNZ_OK && file_info.size_file_extra != 0
+        acc = UInt(0)
+
+        # since lSeek now points to after the extra field we need to move back
+        lSeek -= file_info.size_file_extra % Int64
+
+        if lSeek != 0
+            if ZSEEK64(ff, fs, lSeek % UInt64, ZLIB_FILEFUNC_SEEK_CUR) == 0
+                lSeek = Int64(0)
+            else
+                err = UNZ_ERRNO
+            end
+        end
+
+        while acc < file_info.size_file_extra
+            (e, headerId) = unz64local_getShort(ff, fs)
+            e != UNZ_OK && (err = UNZ_ERRNO)
+
+            (e, dataSize) = unz64local_getShort(ff, fs)
+            e != UNZ_OK && (err = UNZ_ERRNO)
+
+            # ZIP64 extra fields
+            if headerId == 0x0001
+                if file_info.uncompressed_size == MAXU32
+                    (e, file_info.uncompressed_size) = unz64local_getLong64(ff, fs)
+                    e != UNZ_OK && (err = UNZ_ERRNO)
+                end
+
+                if file_info.compressed_size == MAXU32
+                    (e, file_info.compressed_size) = unz64local_getLong64(ff, fs)
+                    e != UNZ_OK && (err = UNZ_ERRNO)
+                end
+
+                if file_info_internal.offset_curfile == MAXU32
+                    # Relative Header offset
+                    (e, file_info_internal.offset_curfile) = unz64local_getLong64(ff, fs)
+                    e != UNZ_OK && (err = UNZ_ERRNO)
+                end
+
+                if file_info.disk_num_start == 0xffff
+                    # Disk Start Number
+                    (e, file_info.disk_num_start) = unz64local_getLong(ff, fs)
+                    e != UNZ_OK && (err = UNZ_ERRNO)
+                end
+            else
+                if ZSEEK64(ff, fs, dataSize, ZLIB_FILEFUNC_SEEK_CUR) != 0
+                    err = UNZ_ERRNO
+                end
+            end
+
+            acc += 2 + 2 + dataSize
+        end
+    end
+
+    if err == UNZ_OK && szComment !== nothing
+        if file_info.size_file_comment < commentBufferSize
+            szComment[Int(file_info.size_file_comment) + 1] = 0x00
+            uSizeRead = file_info.size_file_comment
+        else
+            uSizeRead = commentBufferSize
+        end
+
+        if lSeek != 0
+            if ZSEEK64(ff, fs, lSeek % UInt64, ZLIB_FILEFUNC_SEEK_CUR) == 0
+                lSeek = Int64(0)
+            else
+                err = UNZ_ERRNO
+            end
+        end
+
+        if file_info.size_file_comment > 0 && commentBufferSize > 0
+            if ZREAD64(ff, fs, szComment, uSizeRead) != uSizeRead
+                err = UNZ_ERRNO
+            end
+        end
+        lSeek += (file_info.size_file_comment % Int64) - (uSizeRead % Int64)
+    else
+        lSeek += file_info.size_file_comment % Int64
+    end
+
+    if err == UNZ_OK && pfile_info !== nothing
+        _assign_file_info!(pfile_info, file_info)
+    end
+    if err == UNZ_OK && pfile_info_internal !== nothing
+        pfile_info_internal.offset_curfile = file_info_internal.offset_curfile
+    end
+
+    return err
 end
 
-# PLACEHOLDER (DIVERGES: 4): unzip.c unzCloseCurrentFile (1904-1950) is ZIP1-2's.
-unzCloseCurrentFile(s::unz64_s)::Cint = UNZ_PARAMERROR
+# `*pfile_info = file_info` (a struct copy): every field; `tmu_date` is handed over (`file_info` is a local that dies with the call).
+function _assign_file_info!(dst::unz_file_info64, src::unz_file_info64)::Nothing
+    dst.version = src.version
+    dst.version_needed = src.version_needed
+    dst.flag = src.flag
+    dst.compression_method = src.compression_method
+    dst.dosDate = src.dosDate
+    dst.crc = src.crc
+    dst.compressed_size = src.compressed_size
+    dst.uncompressed_size = src.uncompressed_size
+    dst.size_filename = src.size_filename
+    dst.size_file_extra = src.size_file_extra
+    dst.size_file_comment = src.size_file_comment
+    dst.disk_num_start = src.disk_num_start
+    dst.internal_fa = src.internal_fa
+    dst.external_fa = src.external_fa
+    dst.tmu_date = src.tmu_date
+    return nothing
+end
+
+# PORT: unzip.c unzGetCurrentFileInfo64 (1043-1052): write info about the current file of the zipfile (no preparation of the structure is needed)
+# DIVERGES: 8.
+unzGetCurrentFileInfo64(
+    file::Union{Nothing, unz64_s}, pfile_info::Union{Nothing, unz_file_info64},
+    szFileName::Union{Nothing, Vector{UInt8}}, fileNameBufferSize::UInt,
+    extraField::Union{Nothing, Vector{UInt8}}, extraFieldBufferSize::UInt,
+    szComment::Union{Nothing, Vector{UInt8}}, commentBufferSize::UInt
+)::Cint = unz64local_GetCurrentFileInfoInternal(
+    file, pfile_info, nothing, szFileName, fileNameBufferSize, extraField,
+    extraFieldBufferSize, szComment, commentBufferSize
+)
+
+# PORT: unzip.c unzGoToNextFile (1115-1136): set the current file of the zipfile to the next file;
+# UNZ_END_OF_LIST_OF_FILE if the actual file was the latest
+unzGoToNextFile(::Nothing)::Cint = UNZ_PARAMERROR
+function unzGoToNextFile(s::unz64_s)::Cint
+    s.current_file_ok == 0 && return UNZ_END_OF_LIST_OF_FILE
+    if s.gi.number_entry != 0xffff                  # 2^16 files overflow hack
+        if s.num_file + 1 == s.gi.number_entry
+            return UNZ_END_OF_LIST_OF_FILE
+        end
+    end
+    s.pos_in_central_dir +=
+        UInt64(SIZECENTRALDIRITEM) + s.cur_file_info.size_filename +
+        s.cur_file_info.size_file_extra + s.cur_file_info.size_file_comment
+    s.num_file += 1
+    err = unz64local_GetCurrentFileInfoInternal(
+        s, s.cur_file_info, s.cur_file_info_internal, nothing, UInt(0), nothing, UInt(0),
+        nothing, UInt(0)
+    )
+    s.current_file_ok = (err == UNZ_OK) ? 1 : 0
+    return err
+end
+
+# PORT: unzip.c unzLocateFile (1147-1201): try to locate the file szFileName in the zipfile (the name is a byte vector without NUL); for the
+# iCaseSensitivity signification see unzStringFileNameCompare. UNZ_OK if the file is found (it becomes the current file),
+# UNZ_END_OF_LIST_OF_FILE if it is not.
+# DIVERGES: 1. 8.
+unzLocateFile(::Nothing, ::AbstractVector{UInt8}, ::Integer)::Cint = UNZ_PARAMERROR
+function unzLocateFile(
+    s::unz64_s, szFileName::AbstractVector{UInt8}, iCaseSensitivity::Integer
+)::Cint
+    # strlen(szFileName)>=UNZ_MAXFILENAMEINZIP
+    length(szFileName) >= UNZ_MAXFILENAMEINZIP && return UNZ_PARAMERROR
+    s.current_file_ok == 0 && return UNZ_END_OF_LIST_OF_FILE
+
+    # Save the current state
+    num_fileSaved = s.num_file
+    pos_in_central_dirSaved = s.pos_in_central_dir
+    cur_file_infoSaved = copy(s.cur_file_info)
+    cur_file_info_internalSaved = copy(s.cur_file_info_internal)
+
+    err = unzGoToFirstFile(s)
+
+    while err == UNZ_OK
+        szCurrentFileName = zeros(UInt8, UNZ_MAXFILENAMEINZIP + 1)
+        err = unzGetCurrentFileInfo64(
+            s, nothing, szCurrentFileName, UInt(UNZ_MAXFILENAMEINZIP), nothing, UInt(0),
+            nothing, UInt(0)
+        )
+
+        if err == UNZ_OK
+            n = something(findfirst(==(0x00), szCurrentFileName), length(szCurrentFileName) + 1) - 1
+            if unzStringFileNameCompare(
+                @view(szCurrentFileName[1:n]), szFileName, Int(iCaseSensitivity)
+            ) == 0
+                return UNZ_OK
+            end
+            err = unzGoToNextFile(s)
+        end
+    end
+
+    # We failed, so restore the state of the 'current file' to where we were.
+    s.num_file = num_fileSaved
+    s.pos_in_central_dir = pos_in_central_dirSaved
+    s.cur_file_info = cur_file_infoSaved
+    s.cur_file_info_internal = cur_file_info_internalSaved
+    return err
+end
+
+# PORT: unzip.c unzCloseCurrentFile (1904-1942): close the file in zip opened with unzOpenCurrentFile; UNZ_CRCERROR if all the file was read but
+# the CRC is not good
+# DIVERGES: 10.
+unzCloseCurrentFile(::Nothing)::Cint = UNZ_PARAMERROR
+function unzCloseCurrentFile(s::unz64_s)::Cint
+    err = UNZ_OK
+    pfile_in_zip_read_info = s.pfile_in_zip_read
+    pfile_in_zip_read_info === nothing && return UNZ_PARAMERROR
+
+    if pfile_in_zip_read_info.rest_read_uncompressed == 0 && pfile_in_zip_read_info.raw == 0
+        if pfile_in_zip_read_info.crc32 != pfile_in_zip_read_info.crc32_wait
+            err = UNZ_CRCERROR
+        end
+    end
+
+    pfile_in_zip_read_info.read_buffer = UInt8[]                        # free(read_buffer); read_buffer = NULL
+    if pfile_in_zip_read_info.stream_initialised == Z_DEFLATED
+        if pfile_in_zip_read_info.stream != C_NULL
+            zlib_inflate_end!(pfile_in_zip_read_info.stream)
+        end
+    end
+    z_stream_free(pfile_in_zip_read_info.stream)                       # the C embeds the z_stream: free(pfile_in_zip_read_info)
+    pfile_in_zip_read_info.stream = C_NULL
+    pfile_in_zip_read_info.stream_initialised = 0
+    s.pfile_in_zip_read = nothing
+    return err
+end
 
 # PORT: unzip.c unzOpenInternal (526-703): open a Zip file; `path` is what the source's open function takes (a file name, a stream, a memory region)
 # DIVERGES: 1. 3.
