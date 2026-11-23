@@ -9,7 +9,7 @@
 # little-endian readers, `unzStringFileNameCompare`, `unz64local_SearchCentralDir`/`64`, `unzOpenInternal`, `unzOpen2_64`, `unzClose`, and
 # `unzGoToFirstFile` (which `unzOpenInternal` calls). ZIP1-2 adds the entry info (`unz64local_DosDateToTmuDate`, `unz64local_GetCurrentFileInfoInternal`,
 # `unzGetCurrentFileInfo64`), the walk (`unzGoToNextFile`, `unzLocateFile`) and `unzCloseCurrentFile`; the offsets and the entry reader (`unzOpenCurrentFile3`,
-# `unzReadCurrentFile`) come with the next piece.
+# `unzReadCurrentFile`) come with the next piece. ZIP1-3b adds `unzReadCurrentFile`, `unzGetOffset64` and `unzSetOffset64`.
 # No code yet, by design (never reached, plan section 0 finding 2): the 32-bit API (`unzOpen`, `unzOpen64`, `unzOpen2`, `unzGetGlobalInfo*`...), crypt
 # (`NOUNCRYPT` is defined at the top of unzip.c, so `keys`/`pcrc_32_tab` do not exist), bzip2 (`HAVE_BZIP2` is unset in the SWI build: `bstream` does
 # not exist). Nothing here has run (no Julia process was started when this file was written).
@@ -47,6 +47,11 @@
 #      `next_in` too), released by `unzCloseCurrentFile` or by the failed-init return; `ALLOC` failures (NULL returns) are not modelled; a bzip2 entry
 #      (method 12) without HAVE_BZIP2 is read raw (`raw = 1`), as the C's `#else`; `err = UNZ_BADZIPFILE` for an unknown method is dead, as in the C (the
 #      coherency check has already refused the entry).
+#  13. ZIP1-3b: `unzReadCurrentFile`: `voidp buf` is a `Vector{UInt8}` filled from index 1 and `size_t len` a `UInt`; a `len` beyond the buffer (undefined in the
+#      C) is an `AssertionError`; `read_buffer == NULL` is the empty vector that `unzCloseCurrentFile` leaves; the `uInt` counters are `Cuint` (wrapping as the
+#      C's), `(int)iRead` is `% Cint`; the `NOUNCRYPT` decode block and the `HAVE_BZIP2` branch are left out by design (empty); the pointer and counter fields of the
+#      `z_stream` are read and written through the `z_stream_*` accessors of src/pl-zlib.jl (and the `total_out` offset); `unzGetOffset64(NULL)` is 0,
+#      `unzSetOffset64`'s `pos` is a `UInt64`.
 
 # unzip.h and zlib.h: the return codes.
 const Z_ERRNO = Cint(-1)                          # zlib.h
@@ -1019,6 +1024,161 @@ end
 unzOpenCurrentFile(::Nothing)::Cint = UNZ_PARAMERROR
 unzOpenCurrentFile(s::unz64_s)::Cint =
     unzOpenCurrentFile3(s, nothing, nothing, Cint(0), nothing)
+
+# PORT: unzip.c unzReadCurrentFile (1586-1791): read `len` bytes from the current file inside the zip into `buf` (index 1 on); the number of bytes copied,
+# UNZ_EOF (0) at the end of the file, or an error (< 0). A stored (or raw) entry is copied from `read_buffer`, a deflate entry is inflated
+# (`Z_SYNC_FLUSH`); `read_buffer` is refilled from the source in `UNZ_BUFSIZE` blocks.
+# DIVERGES: 13.
+unzReadCurrentFile(::Nothing, ::Vector{UInt8}, ::UInt)::Cint = UNZ_PARAMERROR
+function unzReadCurrentFile(s::unz64_s, buf::Vector{UInt8}, len::UInt)::Cint
+    err = UNZ_OK
+    iRead = Cuint(0)
+    pfile_in_zip_read_info = s.pfile_in_zip_read
+
+    pfile_in_zip_read_info === nothing && return UNZ_PARAMERROR
+
+    # (`read_buffer == NULL`: an entry record whose buffer was freed has the empty vector, see `unzCloseCurrentFile`)
+    isempty(pfile_in_zip_read_info.read_buffer) && return UNZ_END_OF_LIST_OF_FILE
+    len == 0 && return Cint(0)
+    @assert len <= length(buf) "unzReadCurrentFile: len exceeds the buffer"
+
+    rd = pfile_in_zip_read_info
+    stream = rd.stream
+    GC.@preserve buf rd begin
+        z_stream_set_next_out!(stream, pointer(buf))
+
+        z_stream_set_avail_out!(stream, len % Cuint)
+
+        if len > rd.rest_read_uncompressed && rd.raw == 0
+            z_stream_set_avail_out!(stream, rd.rest_read_uncompressed % Cuint)
+        end
+
+        if len > rd.rest_read_compressed + UInt64(z_stream_avail_in(stream)) && rd.raw != 0
+            z_stream_set_avail_out!(
+                stream, (rd.rest_read_compressed % Cuint) + z_stream_avail_in(stream)
+            )
+        end
+
+        while z_stream_avail_out(stream) > 0
+            if z_stream_avail_in(stream) == 0 && rd.rest_read_compressed > 0
+                uReadThis = Cuint(UNZ_BUFSIZE)
+                if rd.rest_read_compressed < uReadThis
+                    uReadThis = rd.rest_read_compressed % Cuint
+                end
+                uReadThis == 0 && return UNZ_EOF
+                if ZSEEK64(
+                    rd.z_filefunc, rd.filestream, rd.pos_in_zipfile + rd.byte_before_the_zipfile,
+                    ZLIB_FILEFUNC_SEEK_SET
+                ) != 0
+                    return UNZ_ERRNO
+                end
+                if ZREAD64(rd.z_filefunc, rd.filestream, rd.read_buffer, uReadThis) !=
+                    uReadThis
+                    return UNZ_ERRNO
+                end
+
+                rd.pos_in_zipfile += uReadThis
+
+                rd.rest_read_compressed -= uReadThis
+
+                z_stream_set_next_in!(stream, pointer(rd.read_buffer))
+                z_stream_set_avail_in!(stream, uReadThis)
+            end
+
+            if rd.compression_method == 0 || rd.raw != 0
+                if z_stream_avail_in(stream) == 0 && rd.rest_read_compressed == 0
+                    return (iRead == 0) ? UNZ_EOF : (iRead % Cint)
+                end
+
+                if z_stream_avail_out(stream) < z_stream_avail_in(stream)
+                    uDoCopy = z_stream_avail_out(stream)
+                else
+                    uDoCopy = z_stream_avail_in(stream)
+                end
+
+                pin = z_stream_next_in(stream)
+                pout = z_stream_next_out(stream)
+                for i in 0:(Int(uDoCopy) - 1)
+                    unsafe_store!(pout, unsafe_load(pin, i + 1), i + 1)
+                end
+
+                rd.total_out_64 = rd.total_out_64 + uDoCopy
+
+                rd.crc32 = zlib_crc32(rd.crc32, z_stream_next_out(stream), uDoCopy)
+                rd.rest_read_uncompressed -= uDoCopy
+                z_stream_set_avail_in!(stream, z_stream_avail_in(stream) - uDoCopy)
+                z_stream_set_avail_out!(stream, z_stream_avail_out(stream) - uDoCopy)
+                z_stream_set_next_out!(stream, pout + uDoCopy)
+                z_stream_set_next_in!(stream, pin + uDoCopy)
+                unsafe_store!(
+                    Ptr{UInt}(stream + Z_STREAM_OFF_TOTAL_OUT),
+                    z_stream_total_out(stream) + uDoCopy
+                )
+                iRead += uDoCopy
+            elseif rd.compression_method == Z_BZIP2ED
+                # `#ifdef HAVE_BZIP2` is unset: the branch is empty and unreachable (`unzOpenCurrentFile3` made the entry raw)
+            else
+                flush = Z_SYNC_FLUSH
+
+                uTotalOutBefore = UInt64(z_stream_total_out(stream))
+                bufBefore = z_stream_next_out(stream)
+
+                err = zlib_inflate!(stream, flush)
+
+                if err >= 0 && z_stream_msg(stream) !== nothing
+                    err = Z_DATA_ERROR
+                end
+
+                uTotalOutAfter = UInt64(z_stream_total_out(stream))
+                # Detect overflow, because z_stream.total_out is uLong (32 bits)
+                if uTotalOutAfter < uTotalOutBefore
+                    uTotalOutAfter += UInt64(1) << 32
+                end
+                uOutThis = uTotalOutAfter - uTotalOutBefore
+
+                rd.total_out_64 = rd.total_out_64 + uOutThis
+
+                rd.crc32 = zlib_crc32(rd.crc32, bufBefore, uOutThis % Cuint)
+
+                rd.rest_read_uncompressed -= uOutThis
+
+                iRead += (uTotalOutAfter - uTotalOutBefore) % Cuint
+
+                if err == Z_STREAM_END
+                    return (iRead == 0) ? UNZ_EOF : (iRead % Cint)
+                end
+                err != Z_OK && break
+            end
+        end
+    end
+
+    err == Z_OK && return iRead % Cint
+    return err
+end
+
+# PORT: unzip.c unzGetOffset64 (1977-1989): the position of the current file's entry in the central directory (0 when there is no current file or
+# the walk is past the last entry)
+unzGetOffset64(::Nothing)::UInt64 = UInt64(0)
+function unzGetOffset64(s::unz64_s)::UInt64
+    s.current_file_ok == 0 && return UInt64(0)
+    if s.gi.number_entry != 0 && s.gi.number_entry != 0xffff
+        s.num_file == s.gi.number_entry && return UInt64(0)
+    end
+    return s.pos_in_central_dir
+end
+
+# PORT: unzip.c unzSetOffset64 (2000-2015): make the entry at central-directory position `pos` the current file and read its info
+unzSetOffset64(::Nothing, ::UInt64)::Cint = UNZ_PARAMERROR
+function unzSetOffset64(s::unz64_s, pos::UInt64)::Cint
+    s.pos_in_central_dir = pos
+    s.num_file = s.gi.number_entry                  # hack
+    err = unz64local_GetCurrentFileInfoInternal(
+        s, s.cur_file_info, s.cur_file_info_internal, nothing, UInt(0), nothing, UInt(0),
+        nothing, UInt(0)
+    )
+    s.current_file_ok = (err == UNZ_OK) ? 1 : 0
+    return err
+end
 
 # PORT: unzip.c unzOpenInternal (526-703): open a Zip file; `path` is what the source's open function takes (a file name, a stream, a memory region)
 # DIVERGES: 1. 3.
