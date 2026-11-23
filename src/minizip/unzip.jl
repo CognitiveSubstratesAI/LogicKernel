@@ -1067,7 +1067,8 @@ function unzReadCurrentFile(s::unz64_s, buf::Vector{UInt8}, len::UInt)::Cint
                 end
                 uReadThis == 0 && return UNZ_EOF
                 if ZSEEK64(
-                    rd.z_filefunc, rd.filestream, rd.pos_in_zipfile + rd.byte_before_the_zipfile,
+                    rd.z_filefunc, rd.filestream,
+                    rd.pos_in_zipfile + rd.byte_before_the_zipfile,
                     ZLIB_FILEFUNC_SEEK_SET
                 ) != 0
                     return UNZ_ERRNO
