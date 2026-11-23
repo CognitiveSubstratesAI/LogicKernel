@@ -952,3 +952,252 @@ end
     @test s.pfile_in_zip_read === nothing
     @test isempty(rd.read_buffer)
 end
+
+# ── ZIP1-2c: the local header check and unzOpenCurrentFile3 ──────────────────────────────────────────────────────────────────
+
+# a local file header (30 bytes) + name + extra + data; every field a keyword
+_lh(
+    name::Vector{UInt8}; flag=0, method=0, time=0, date=0x21, crc=_CRC, csize=5, usize=5,
+    extra=UInt8[], magic=0x04034b50, data=_DATA
+) = vcat(
+    _le(magic, 4), _le(10, 2), _le(flag, 2), _le(method, 2), _le(time, 2), _le(date, 2),
+    _le(crc, 4), _le(csize, 4), _le(usize, 4), _le(length(name), 2), _le(length(extra), 2),
+    name, extra, data
+)
+
+# an archive of one local entry, its central entry and an end record; `prefix` bytes in front of it (a self-extracting archive)
+function _arch1(loc::Vector{UInt8}, cd::Vector{UInt8}; prefix=UInt8[])
+    return vcat(prefix, loc, cd, _eocd(; size=length(cd), offset=length(loc)))
+end
+
+# the raw deflate stream of `data`, made by zlib through src/pl-zlib.jl (deflateInit2 with -MAX_WBITS, Z_FINISH)
+function _rawdeflate(data::Vector{UInt8})::Vector{UInt8}
+    strm = LK.z_stream_alloc()
+    rc = LK.zlib_deflate_init2!(
+        strm, Cint(-1), LK.Z_DEFLATED, Cint(-LK.MAX_WBITS), Cint(8), Cint(0)
+    )
+    @assert rc == LK.Z_OK
+    out = Vector{UInt8}(undef, length(data) + 64)
+    n = 0
+    GC.@preserve data out begin
+        LK.z_stream_set_next_in!(strm, pointer(data))
+        LK.z_stream_set_avail_in!(strm, UInt32(length(data)))
+        LK.z_stream_set_next_out!(strm, pointer(out))
+        LK.z_stream_set_avail_out!(strm, UInt32(length(out)))
+        @assert LK.zlib_deflate!(strm, LK.Z_FINISH) == LK.Z_STREAM_END
+        n = Int(unsafe_load(Ptr{UInt}(strm + LK.Z_STREAM_OFF_TOTAL_OUT)))
+    end
+    LK.zlib_deflate_end!(strm)
+    LK.z_stream_free(strm)
+    return out[1:n]
+end
+
+const _DD = Vector{UInt8}(repeat("hello world ", 20))          # 240 bytes, compresses well
+const _DDCRC = _crc32_ref(_DD)
+_DDC() = _rawdeflate(_DD)
+# a deflate archive: method 8 in both headers
+_defl_arch(; kw...) = _arch1(
+    _lh(_NAME; method=8, crc=_DDCRC, csize=length(_DDC()), usize=length(_DD), data=_DDC()),
+    _cdh(_NAME; method=8, crc=_DDCRC, csize=length(_DDC()), usize=length(_DD)); kw...
+)
+
+_coh(bytes) = LK.unz64local_CheckCurrentFileCoherencyHeader(_open(bytes))
+
+@testset "unz64local_CheckCurrentFileCoherencyHeader (unzip.c 1291-1371)" begin
+    # the plain entry: UNZ_OK, the name (5) + extra (0) of the local header, the extra field at 30 + 5, its size 0
+    @test _coh(_plain()) == (LK.UNZ_OK, Cuint(5), UInt64(35), Cuint(0))
+    # a local extra field (the central header has none: the two may differ): sizes 5 + 7, offset 35, size 7
+    a = _arch1(_lh(_NAME; extra=_X1), _cdh(_NAME))
+    @test _coh(a) == (LK.UNZ_OK, Cuint(12), UInt64(35), Cuint(7))
+    # a self-extracting prefix: the header is found behind it, the offset is relative to the archive
+    a = _arch1(_lh(_NAME), _cdh(_NAME); prefix=fill(0x00, 7))
+    s = _open(a)
+    @test s.byte_before_the_zipfile == 7
+    @test LK.unz64local_CheckCurrentFileCoherencyHeader(s) ==
+          (LK.UNZ_OK, Cuint(5), UInt64(35), Cuint(0))
+    # the entry's offset is followed: a header at the wrong place has the wrong magic
+    s = _open(_plain())
+    s.cur_file_info_internal.offset_curfile = 1
+    @test LK.unz64local_CheckCurrentFileCoherencyHeader(s)[1] == LK.UNZ_BADZIPFILE
+    # the magic
+    @test _coh(_arch1(_lh(_NAME; magic=0x04034b51), _cdh(_NAME)))[1] == LK.UNZ_BADZIPFILE
+    # the method of the local header must be the central one
+    @test _coh(_arch1(_lh(_NAME; method=8), _cdh(_NAME)))[1] == LK.UNZ_BADZIPFILE
+    @test _coh(_arch1(_lh(_NAME), _cdh(_NAME; method=8)))[1] == LK.UNZ_BADZIPFILE
+    # the methods stored (0), bzip2 (12) and deflate (8) are known, 99 is not
+    @test _coh(_arch1(_lh(_NAME; method=8), _cdh(_NAME; method=8)))[1] == LK.UNZ_OK
+    @test _coh(_arch1(_lh(_NAME; method=12), _cdh(_NAME; method=12)))[1] == LK.UNZ_OK
+    @test _coh(_arch1(_lh(_NAME; method=99), _cdh(_NAME; method=99)))[1] == LK.UNZ_BADZIPFILE
+    # the crc, the compressed size and the uncompressed size must be the central ones, unless bit 3 of the local flags says they follow the data
+    @test _coh(_arch1(_lh(_NAME; crc=1), _cdh(_NAME)))[1] == LK.UNZ_BADZIPFILE
+    @test _coh(_arch1(_lh(_NAME; csize=4), _cdh(_NAME)))[1] == LK.UNZ_BADZIPFILE
+    @test _coh(_arch1(_lh(_NAME; usize=4), _cdh(_NAME)))[1] == LK.UNZ_BADZIPFILE
+    @test _coh(_arch1(_lh(_NAME; flag=8, crc=0, csize=0, usize=0), _cdh(_NAME)))[1] ==
+          LK.UNZ_OK
+    @test _coh(_arch1(_lh(_NAME; flag=8, crc=1), _cdh(_NAME)))[1] == LK.UNZ_OK
+    @test _coh(_arch1(_lh(_NAME; flag=8, csize=4), _cdh(_NAME)))[1] == LK.UNZ_OK
+    @test _coh(_arch1(_lh(_NAME; flag=8, usize=4), _cdh(_NAME)))[1] == LK.UNZ_OK
+    @test _coh(_arch1(_lh(_NAME; flag=1, crc=1), _cdh(_NAME)))[1] == LK.UNZ_BADZIPFILE
+    # the 0xFFFFFFFF marker of a zip64 local header is accepted for each size
+    @test _coh(_arch1(_lh(_NAME; csize=0xffffffff), _cdh(_NAME)))[1] == LK.UNZ_OK
+    @test _coh(_arch1(_lh(_NAME; usize=0xffffffff), _cdh(_NAME)))[1] == LK.UNZ_OK
+    # the name length: refused, and the sizes are still computed (the C adds them before it returns): 4 + 0, offset 30 + 4
+    @test _coh(_arch1(_lh(_b("a.tx"); data=_DATA), _cdh(_NAME))) ==
+          (LK.UNZ_BADZIPFILE, Cuint(4), UInt64(34), Cuint(0))
+    # a failing seek: UNZ_ERRNO and the sizes zero
+    sk = LK.unz64_s(LK.ZFilefunc64_32(_BadSeekSource()), Cint(1), _mem(_plain()))
+    @test LK.unz64local_CheckCurrentFileCoherencyHeader(sk) ==
+          (LK.UNZ_ERRNO, Cuint(0), UInt64(0), Cuint(0))
+    # a read error in every field: UNZ_ERRNO, the extra field offset 0 + 30 + 0
+    se = LK.unz64_s(LK.ZFilefunc64_32(_ErrSource()), Cint(1), _mem(UInt8[]))
+    @test LK.unz64local_CheckCurrentFileCoherencyHeader(se) ==
+          (LK.UNZ_ERRNO, Cuint(0), UInt64(30), Cuint(0))
+end
+
+@testset "unzOpenCurrentFile3 on a stored entry (unzip.c 1377-1545)" begin
+    ro(s) = s.pfile_in_zip_read
+    # no archive, a password (NOUNCRYPT), no usable entry
+    @test LK.unzOpenCurrentFile3(nothing, nothing, nothing, Cint(0), nothing) ==
+          LK.UNZ_PARAMERROR
+    @test LK.unzOpenCurrentFile(nothing) == LK.UNZ_PARAMERROR
+    s = _open(_plain())
+    @test s.current_file_ok == 1
+    @test LK.unzOpenCurrentFile3(s, nothing, nothing, Cint(0), _b("pw")) ==
+          LK.UNZ_PARAMERROR
+    @test ro(s) === nothing
+    s.current_file_ok = 0
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_PARAMERROR
+    @test ro(s) === nothing
+    s.current_file_ok = 1
+    # the open entry, with method and level
+    method = Ref(Cint(-1))
+    level = Ref(Cint(-1))
+    s.encrypted = 1
+    @test LK.unzOpenCurrentFile3(s, method, level, Cint(0), nothing) == LK.UNZ_OK
+    @test method[] == 0
+    @test level[] == 6
+    @test s.encrypted == 0
+    rd = ro(s)
+    @test rd !== nothing
+    @test length(rd.read_buffer) == LK.UNZ_BUFSIZE
+    @test rd.stream != C_NULL
+    @test rd.stream_initialised == 0
+    @test rd.raw == 0
+    @test rd.compression_method == 0
+    @test rd.pos_in_zipfile == 35
+    @test rd.offset_local_extrafield == 35
+    @test rd.size_local_extrafield == 0
+    @test rd.pos_local_extrafield == 0
+    @test rd.total_out_64 == 0
+    @test rd.crc32 == 0
+    @test rd.crc32_wait == _CRC
+    @test rd.rest_read_compressed == 5
+    @test rd.rest_read_uncompressed == 5
+    @test rd.byte_before_the_zipfile == 0
+    @test rd.filestream === s.filestream
+    @test unsafe_load(Ptr{Cuint}(rd.stream + LK.Z_STREAM_OFF_AVAIL_IN)) == 0
+    @test unsafe_load(Ptr{UInt}(rd.stream + LK.Z_STREAM_OFF_TOTAL_OUT)) == 0
+    # a second open without a close closes the first entry (the C's `unzCloseCurrentFile`) and opens a new record
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    rd2 = ro(s)
+    @test rd2 !== rd
+    @test isempty(rd.read_buffer)
+    @test rd.stream == C_NULL
+    @test rd2.stream != C_NULL
+    # a failing coherency check: the first entry is closed all the same, nothing is open, UNZ_BADZIPFILE
+    s.cur_file_info.crc = 1
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_BADZIPFILE
+    @test ro(s) === nothing
+    @test isempty(rd2.read_buffer)
+    @test LK.unzClose(s) == LK.UNZ_OK
+    # raw: the flag is kept for a stored entry
+    s = _open(_plain())
+    @test LK.unzOpenCurrentFile3(s, nothing, nothing, Cint(1), nothing) == LK.UNZ_OK
+    @test ro(s).raw == 1
+    @test ro(s).stream_initialised == 0
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    # the local extra field moves the data: 30 + 5 + 7
+    s = _open(_arch1(_lh(_NAME; extra=_X1), _cdh(_NAME)))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test ro(s).pos_in_zipfile == 42
+    @test ro(s).offset_local_extrafield == 35
+    @test ro(s).size_local_extrafield == 7
+    @test LK.unzClose(s) == LK.UNZ_OK
+    # a self-extracting prefix is carried into the record
+    s = _open(_arch1(_lh(_NAME), _cdh(_NAME); prefix=fill(0x00, 7)))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test ro(s).byte_before_the_zipfile == 7
+    @test ro(s).pos_in_zipfile == 35
+    @test LK.unzClose(s) == LK.UNZ_OK
+    # the level from the central flags (bits 1 and 2): 0 -> 6, 2 -> 9, 4 -> 2, 6 -> 1; the other bits are not read
+    for (flag, want) in ((0, 6), (2, 9), (4, 2), (6, 1), (8, 6), (1, 6), (0x0f, 1))
+        sl = _open(_arch1(_lh(_NAME), _cdh(_NAME; flag=flag)))
+        lv = Ref(Cint(-1))
+        @test LK.unzOpenCurrentFile3(sl, nothing, lv, Cint(0), nothing) == LK.UNZ_OK
+        @test lv[] == want
+    end
+    # the unknown method 99 (both headers agree): refused by the coherency check
+    s = _open(_arch1(_lh(_NAME; method=99), _cdh(_NAME; method=99)))
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_BADZIPFILE
+    @test ro(s) === nothing
+    # bzip2 (12) is read raw without HAVE_BZIP2, whatever `raw` says, and reports its method
+    for raw in (0, 1)
+        sb = _open(_arch1(_lh(_NAME; method=12), _cdh(_NAME; method=12)))
+        m = Ref(Cint(-1))
+        @test LK.unzOpenCurrentFile3(sb, m, nothing, Cint(raw), nothing) == LK.UNZ_OK
+        @test m[] == 12
+        @test ro(sb).raw == 1
+        @test ro(sb).stream_initialised == 0
+        @test ro(sb).compression_method == 12
+        @test LK.unzClose(sb) == LK.UNZ_OK
+    end
+end
+
+@testset "unzOpenCurrentFile3 on a deflate entry (unzip.c 1377-1545)" begin
+    D, DC = _DD, _DDC()
+    # the stored bytes are what zlib made: a real deflate stream, shorter than the data
+    @test length(DC) < length(D)
+    s = _open(_defl_arch())
+    @test s.current_file_ok == 1
+    m = Ref(Cint(-1))
+    @test LK.unzOpenCurrentFile3(s, m, nothing, Cint(0), nothing) == LK.UNZ_OK
+    @test m[] == 8
+    rd = s.pfile_in_zip_read
+    @test rd.stream_initialised == LK.Z_DEFLATED
+    @test rd.raw == 0
+    @test rd.compression_method == 8
+    @test rd.rest_read_compressed == length(DC)
+    @test rd.rest_read_uncompressed == length(D)
+    @test rd.crc32_wait == _DDCRC
+    @test rd.crc32 == 0
+    @test rd.pos_in_zipfile == 35
+    # the inflater is raw (no zlib header): it inflates the stored bytes to the data
+    out = Vector{UInt8}(undef, 300)
+    rc = 0
+    GC.@preserve DC out begin
+        LK.z_stream_set_next_in!(rd.stream, pointer(DC))
+        LK.z_stream_set_avail_in!(rd.stream, UInt32(length(DC)))
+        LK.z_stream_set_next_out!(rd.stream, pointer(out))
+        LK.z_stream_set_avail_out!(rd.stream, UInt32(length(out)))
+        rc = LK.zlib_inflate!(rd.stream, LK.Z_NO_FLUSH)
+    end
+    @test rc in (LK.Z_OK, LK.Z_STREAM_END)
+    @test unsafe_load(Ptr{UInt}(rd.stream + LK.Z_STREAM_OFF_TOTAL_OUT)) == length(D)
+    @test out[1:length(D)] == D
+    # closing before the data was all read: no CRC comparison, the inflater is ended
+    @test LK.unzCloseCurrentFile(s) == LK.UNZ_OK
+    @test rd.stream == C_NULL
+    # raw: no inflater, the compressed bytes are what is read; the method is still 8
+    m = Ref(Cint(-1))
+    @test LK.unzOpenCurrentFile3(s, m, nothing, Cint(1), nothing) == LK.UNZ_OK
+    @test m[] == 8
+    @test s.pfile_in_zip_read.raw == 1
+    @test s.pfile_in_zip_read.stream_initialised == 0
+    @test s.pfile_in_zip_read.rest_read_compressed == length(DC)
+    @test LK.unzClose(s) == LK.UNZ_OK
+    # the header-less open is `unzOpenCurrentFile`
+    s = _open(_defl_arch())
+    @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
+    @test s.pfile_in_zip_read.stream_initialised == LK.Z_DEFLATED
+    @test LK.unzClose(s) == LK.UNZ_OK
+end
