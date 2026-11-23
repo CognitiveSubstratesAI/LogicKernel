@@ -112,6 +112,8 @@ include("../packages/clib/error.jl")   # swipl-devel packages/clib/error.c — p
 include("../packages/clib/files.jl")   # swipl-devel packages/clib/files.c — set_time_file/3, link_file/3, file_mode_/2, chmod_/2 (FILESEX-1)
 include("pl-load.jl")          # swipl-devel src/pl-load.c — '$activate_static_extension'/1 and bindForeign (FILESEX-1)
 include("pl-zlib.jl")          # packages/zlib/zlib4pl.c — the carrier binding: the typed ccall wrappers of libz (Zlib_jll), the z_stream/gz_header records (ZLIB1 piece Z1; reusable by the zip port; no UPSTREAM header: packages/zlib is a gitlink)
+include("minizip/ioapi.jl")    # swipl-devel src/minizip/ioapi.c, ioapi.h and the three archive sources of src/pl-zip.c — the IO layer of the minizip hand port (ZIP1-1)
+include("minizip/unzip.jl")    # swipl-devel src/minizip/unzip.c, unzip.h — the reader: structs, central-directory search, unzOpen2_64, unzClose, unzClone (ZIP1-1, part 1)
 include("pl-ext.jl")           # swipl-devel src/pl-ext.c — registering the built-ins; their dispatch
 include("gd_template.jl")       # ORIGINAL — the template database: a copy of a booted PL_global_data{T} per new database (LB4 b1, dormant)
 include("boot_image.jl")       # ORIGINAL — the readers of a booted database: T1 predicates, T3 source files (LB4 b1-3)
