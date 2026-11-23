@@ -127,7 +127,8 @@ mutable struct curfile64_info
     totalUncompressedData::UInt64
 end
 curfile64_info(stream::Ptr{Cvoid}) = curfile64_info(
-    stream, 0, 0, 0, UInt8[], 0, 0, 0, 0, 0, 0, zeros(UInt8, ZIP_BUFSIZE), 0, 0, 0, 0, 0, 0, 0
+    stream, 0, 0, 0, UInt8[], 0, 0, 0, 0, 0, 0, zeros(UInt8, ZIP_BUFSIZE), 0, 0, 0, 0,
+    0, 0, 0
 )
 
 # zip.c:174-190 `zip64_internal` (DIVERGES: 14, 16)
@@ -252,8 +253,17 @@ function zip64local_TmzDateToDosDate(ptm::tm_zip)::UInt
     elseif year >= 80
         year -= 80
     end
-    return ((((ptm.tm_mday % UInt) + (32 * ((ptm.tm_mon + Cint(1)) % UInt)) + (512 * year)) << 16) |
-            (((ptm.tm_sec % UInt) ÷ 2) + (32 * (ptm.tm_min % UInt)) + (2048 * (ptm.tm_hour % UInt))))
+    return (
+        (
+            (
+                (ptm.tm_mday % UInt) + (32 * ((ptm.tm_mon + Cint(1)) % UInt)) + (512 * year)
+            ) << 16
+        ) |
+        (
+            ((ptm.tm_sec % UInt) ÷ 2) + (32 * (ptm.tm_min % UInt)) +
+            (2048 * (ptm.tm_hour % UInt))
+        )
+    )
 end
 
 # ── opening: zip.c 829-921 ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -269,9 +279,15 @@ function zipOpen3(
 
     filestream = ZOPEN64(
         z_filefunc, pathname,
-        (append == APPEND_STATUS_CREATE) ?
-        (ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_WRITE | ZLIB_FILEFUNC_MODE_CREATE) :
-        (ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_WRITE | ZLIB_FILEFUNC_MODE_EXISTING)
+        if (append == APPEND_STATUS_CREATE)
+            (
+            ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_WRITE | ZLIB_FILEFUNC_MODE_CREATE
+        )
+        else
+            (
+            ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_WRITE | ZLIB_FILEFUNC_MODE_EXISTING
+        )
+        end
     )
 
     if filestream === nothing
@@ -394,9 +410,9 @@ function Write_LocalFileHeader(
 
     if err == ZIP_OK && size_extrafield_local > 0
         if ZWRITE64(
-                zi.z_filefunc, zi.filestream, extrafield_local::Vector{UInt8},
-                size_extrafield_local
-            ) != size_extrafield_local
+            zi.z_filefunc, zi.filestream, extrafield_local::Vector{UInt8},
+            size_extrafield_local
+        ) != size_extrafield_local
             err = ZIP_ERRNO
         end
     end
@@ -510,10 +526,13 @@ function zipOpenNewFileInZip4_64(
     zi.ci.pos_local_header = ZTELL64(zi.z_filefunc, zi.filestream)
 
     zi.ci.size_centralheader =
-        UInt(SIZECENTRALHEADER) + UInt(size_filename) + size_extrafield_global + UInt(size_comment)
+        UInt(SIZECENTRALHEADER) + UInt(size_filename) + size_extrafield_global +
+        UInt(size_comment)
     zi.ci.size_centralExtraFree = 32 # Extra space we have reserved in case we need to add ZIP64 extra info data
 
-    zi.ci.central_header = zeros(UInt8, Int(zi.ci.size_centralheader + zi.ci.size_centralExtraFree))
+    zi.ci.central_header = zeros(
+        UInt8, Int(zi.ci.size_centralheader + zi.ci.size_centralExtraFree)
+    )
 
     ch = zi.ci.central_header
     zi.ci.size_centralExtra = size_extrafield_global
@@ -561,8 +580,9 @@ function zipOpenNewFileInZip4_64(
     end
 
     for i in 0:(Int(size_comment) - 1)
-        ch[SIZECENTRALHEADER + size_filename + size_extrafield_global + i + 1] =
-            (comment::Vector{UInt8})[i + 1]
+        ch[SIZECENTRALHEADER + size_filename + size_extrafield_global + i + 1] = (comment::Vector{
+            UInt8
+        })[i + 1]
     end
 
     zi.ci.zip64 = zip64
@@ -611,9 +631,9 @@ function zip64FlushWriteBuffer(zi::zip64_internal)::Cint
     err = ZIP_OK
 
     if ZWRITE64(
-            zi.z_filefunc, zi.filestream, zi.ci.buffered_data,
-            UInt(zi.ci.pos_in_buffered_data)
-        ) != UInt(zi.ci.pos_in_buffered_data)
+        zi.z_filefunc, zi.filestream, zi.ci.buffered_data,
+        UInt(zi.ci.pos_in_buffered_data)
+    ) != UInt(zi.ci.pos_in_buffered_data)
         err = ZIP_ERRNO
     end
 
