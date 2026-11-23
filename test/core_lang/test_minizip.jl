@@ -1230,7 +1230,9 @@ function _stored_arch(data::Vector{UInt8}; crc=_crc32_ref(data), usize=length(da
         _cdh(_NAME; crc=crc, csize=n, usize=usize)
     )
 end
-function _defl_of(data::Vector{UInt8}; crc=_crc32_ref(data), usize=length(data), z=_rawdeflate(data))
+function _defl_of(
+    data::Vector{UInt8}; crc=_crc32_ref(data), usize=length(data), z=_rawdeflate(data)
+)
     return _arch1(
         _lh(_NAME; method=8, crc=crc, csize=length(z), usize=usize, data=z),
         _cdh(_NAME; method=8, crc=crc, csize=length(z), usize=usize)
@@ -1464,10 +1466,12 @@ end
     @test LK.unzReadCurrentFile(s, buf, UInt(1000)) == 240
     @test LK.unzCloseCurrentFile(s) == LK.UNZ_CRCERROR
     # a reserved block type (BFINAL 1, BTYPE 11: RFC 1951 3.2.3) is zlib's Z_DATA_ERROR, answered as it is
-    s = _open(_arch1(
-        _lh(_NAME; method=8, csize=5, usize=10, crc=0, data=UInt8[0x07, 0, 0, 0, 0]),
-        _cdh(_NAME; method=8, csize=5, usize=10, crc=0)
-    ))
+    s = _open(
+        _arch1(
+            _lh(_NAME; method=8, csize=5, usize=10, crc=0, data=UInt8[0x07, 0, 0, 0, 0]),
+            _cdh(_NAME; method=8, csize=5, usize=10, crc=0)
+        )
+    )
     @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
     @test LK.unzReadCurrentFile(s, buf, UInt(10)) == LK.Z_DATA_ERROR
     @test LK.unzClose(s) == LK.UNZ_OK
@@ -1521,7 +1525,9 @@ function _two()
     eocd = _eocd(;
         here=2, total=2, size=length(c1) + length(c2), offset=length(l1) + length(l2)
     )
-    return (vcat(l1, l2, c1, c2, eocd), length(l1), length(l1) + length(l2), 46 + length(n1))
+    return (
+        vcat(l1, l2, c1, c2, eocd), length(l1), length(l1) + length(l2), 46 + length(n1)
+    )
 end
 
 @testset "unzGetOffset64, unzSetOffset64 (unzip.c 1977-2015)" begin
@@ -1550,7 +1556,9 @@ end
     @test s.cur_file_info.compressed_size == 5
     nb = _buf(8)
     fi = LK.unz_file_info64()
-    @test LK.unzGetCurrentFileInfo64(s, fi, nb, UInt(8), nothing, UInt(0), nothing, UInt(0)) ==
+    @test LK.unzGetCurrentFileInfo64(
+        s, fi, nb, UInt(8), nothing, UInt(0), nothing, UInt(0)
+    ) ==
         LK.UNZ_OK
     @test nb[1:7] == _b("one.txt")
     # the C's "hack": the entry counter is set to the entry count, so the offset reads 0 until the walk moves on
@@ -1565,7 +1573,9 @@ end
     @test s.cur_file_info.size_filename == 7
     @test s.cur_file_info.compressed_size == 7
     @test s.cur_file_info_internal.offset_curfile == l1len
-    @test LK.unzGetCurrentFileInfo64(s, fi, nb, UInt(8), nothing, UInt(0), nothing, UInt(0)) ==
+    @test LK.unzGetCurrentFileInfo64(
+        s, fi, nb, UInt(8), nothing, UInt(0), nothing, UInt(0)
+    ) ==
         LK.UNZ_OK
     @test nb[1:7] == _b("two.txt")
     @test LK.unzOpenCurrentFile(s) == LK.UNZ_OK
