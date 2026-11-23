@@ -68,7 +68,9 @@ function _zip64(;
         _le(z64sig, 4), _le(44, 8), _le(45, 2), _le(45, 2), _le(disk, 4), _le(cdisk, 4),
         _le(here, 8), _le(total, 8), _le(_CD_LEN, 8), _le(_ENTRY_LEN, 8)
     )
-    locator = vcat(_le(0x07064b50, 4), _le(loc_disk, 4), _le(_EOCD_POS, 8), _le(loc_total, 4))
+    locator = vcat(
+        _le(0x07064b50, 4), _le(loc_disk, 4), _le(_EOCD_POS, 8), _le(loc_total, 4)
+    )
     return vcat(_local_entry(), _central_entry(), z64, locator, _eocd())
 end
 
@@ -107,7 +109,9 @@ end
 @testset "the memory region (pl-zip.c 326-443)" begin
     data = collect(UInt8, 1:10)
     ff = LK.ZFilefunc64_32(LK.ZMemSource())
-    m = LK.ZOPEN64(ff, _mem(data), LK.ZLIB_FILEFUNC_MODE_READ | LK.ZLIB_FILEFUNC_MODE_EXISTING)
+    m = LK.ZOPEN64(
+        ff, _mem(data), LK.ZLIB_FILEFUNC_MODE_READ | LK.ZLIB_FILEFUNC_MODE_EXISTING
+    )
     @test m isa LK.ZMemStream
     @test LK.ZTELL64(ff, m) == 0
     # a read of 4 bytes: those bytes, the pointer moves by 4
@@ -314,7 +318,7 @@ end
     @test search(_plain(; comment=Vector{UInt8}("hi"))) == _EOCD_POS
     # comments of every length around the 0x400-byte read blocks: found at the same place
     for clen in (1, 100, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1020, 1024, 1025,
-                 1026, 1028, 1029, 2000, 2047, 2048, 2049, 2052, 2053, 4096)
+        1026, 1028, 1029, 2000, 2047, 2048, 2049, 2052, 2053, 4096)
         bytes = _plain(; comment=fill(UInt8('x'), clen))
         @test search(bytes) == _EOCD_POS
     end
