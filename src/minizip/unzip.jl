@@ -875,8 +875,8 @@ function unz64local_CheckCurrentFileCoherencyHeader(
     end
 
     if err == UNZ_OK && s.cur_file_info.compression_method != 0 &&
-       s.cur_file_info.compression_method != Z_BZIP2ED &&
-       s.cur_file_info.compression_method != Z_DEFLATED
+        s.cur_file_info.compression_method != Z_BZIP2ED &&
+        s.cur_file_info.compression_method != Z_DEFLATED
         err = UNZ_BADZIPFILE
     end
 
@@ -894,7 +894,7 @@ function unz64local_CheckCurrentFileCoherencyHeader(
     if e != UNZ_OK
         err = UNZ_ERRNO
     elseif uData != 0xFFFFFFFF && err == UNZ_OK &&
-           uData != s.cur_file_info.compressed_size && (uFlags & 8) == 0
+        uData != s.cur_file_info.compressed_size && (uFlags & 8) == 0
         err = UNZ_BADZIPFILE
     end
 
@@ -902,7 +902,7 @@ function unz64local_CheckCurrentFileCoherencyHeader(
     if e != UNZ_OK
         err = UNZ_ERRNO
     elseif uData != 0xFFFFFFFF && err == UNZ_OK &&
-           uData != s.cur_file_info.uncompressed_size && (uFlags & 8) == 0
+        uData != s.cur_file_info.uncompressed_size && (uFlags & 8) == 0
         err = UNZ_BADZIPFILE
     end
 
@@ -944,8 +944,9 @@ function unzOpenCurrentFile3(
         unzCloseCurrentFile(s)
     end
 
-    (e, iSizeVar, offset_local_extrafield, size_local_extrafield) =
-        unz64local_CheckCurrentFileCoherencyHeader(s)
+    (e, iSizeVar, offset_local_extrafield, size_local_extrafield) = unz64local_CheckCurrentFileCoherencyHeader(
+        s
+    )
     e != UNZ_OK && return UNZ_BADZIPFILE
 
     read_buffer = Vector{UInt8}(undef, UNZ_BUFSIZE)
@@ -970,8 +971,8 @@ function unzOpenCurrentFile3(
     end
 
     if s.cur_file_info.compression_method != 0 &&
-       s.cur_file_info.compression_method != Z_BZIP2ED &&
-       s.cur_file_info.compression_method != Z_DEFLATED
+        s.cur_file_info.compression_method != Z_BZIP2ED &&
+        s.cur_file_info.compression_method != Z_DEFLATED
         err = UNZ_BADZIPFILE
     end
 
@@ -1016,7 +1017,8 @@ end
 
 # PORT: unzip.c unzOpenCurrentFile (1547-1549)
 unzOpenCurrentFile(::Nothing)::Cint = UNZ_PARAMERROR
-unzOpenCurrentFile(s::unz64_s)::Cint = unzOpenCurrentFile3(s, nothing, nothing, Cint(0), nothing)
+unzOpenCurrentFile(s::unz64_s)::Cint =
+    unzOpenCurrentFile3(s, nothing, nothing, Cint(0), nothing)
 
 # PORT: unzip.c unzOpenInternal (526-703): open a Zip file; `path` is what the source's open function takes (a file name, a stream, a memory region)
 # DIVERGES: 1. 3.
