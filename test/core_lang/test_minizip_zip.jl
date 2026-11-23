@@ -928,7 +928,8 @@ end
 
     @test LK.zipClose(zi, nothing) == LK.ZIP_OK
     cd = _cdh(;
-        vmade=0x031e, method=0, dos=_DOS, crc=_crc_w(data), cs=11, us=11, ia=0, ea=0x81a40000
+        vmade=0x031e, method=0, dos=_DOS, crc=_crc_w(data), cs=11, us=11, ia=0,
+        ea=0x81a40000
     )
     @test length(cd) == 51
     @test b.data == vcat(lh, data, cd, _eocd(1, 51, 46))
@@ -997,7 +998,8 @@ end
     b = _wbuf()
     gc = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     zi = _zopen(b; gc=gc)
-    @test _newfile(zi; name=_b("dir/one.txt"), zipfi=_fi(; dos=_DOS), method=0, level=0) == LK.ZIP_OK
+    @test _newfile(zi; name=_b("dir/one.txt"), zipfi=_fi(; dos=_DOS), method=0, level=0) ==
+        LK.ZIP_OK
     @test _w(zi, _b("stored one")) == LK.ZIP_OK
     @test _newfile(zi; name=_b("two.txt"), comment=_b("c2"), xg=gdat) == LK.ZIP_OK
     @test _w(zi, _TEXT[1:100]) == LK.ZIP_OK
@@ -1091,7 +1093,8 @@ end
     @test _w(zi, ref) == LK.ZIP_OK
     @test LK.zipCloseFileInZipRaw64(zi, UInt64(240), UInt(_crc_w(_TEXT))) == LK.ZIP_OK
     @test LK.zipClose(zi, nothing) == LK.ZIP_OK
-    @test b.data[1:(35 + length(ref))] == vcat(_lhp(_crc_w(_TEXT), length(ref), 240; method=8), ref)
+    @test b.data[1:(35 + length(ref))] ==
+        vcat(_lhp(_crc_w(_TEXT), length(ref), 240; method=8), ref)
     ents, endrc = _read_entries(b.data)                     # the reader inflates what was copied
     @test endrc == LK.UNZ_END_OF_LIST_OF_FILE
     @test length(ents) == 1
@@ -1366,7 +1369,12 @@ end
     @test _newfile(zi; method=0, level=0) == LK.ZIP_OK
     @test _w(zi, data) == LK.ZIP_OK
     @test LK.zipClose(zi, _b("c")) == LK.ZIP_OK             # the entry is closed by zipClose
-    @test b.data == vcat(_lhp(_crc_w(data), 11, 11; method=0), data, _cdh(; method=0, crc=_crc_w(data), cs=11, us=11), _eocd(1, 51, 46; comment=_b("c")))
+    @test b.data == vcat(
+        _lhp(_crc_w(data), 11, 11; method=0),
+        data,
+        _cdh(; method=0, crc=_crc_w(data), cs=11, us=11),
+        _eocd(1, 51, 46; comment=_b("c"))
+    )
 end
 
 @testset "zipOpenNewFileInZip4_64 with an entry still open closes it first (zip.c 1077-1083)" begin
@@ -1380,7 +1388,8 @@ end
     @test zi.number_entry == 1                              # the first entry was closed
     @test zi.in_opened_file_inzip == 1                      # and the second is open
     @test zi.central_dir.first_block.filled_in_this_block == 47
-    @test b.data[1:(31 + 2)] == vcat(_lhp(_crc_w(_b("xy")), 2, 2; method=0, name=_b("a")), _b("xy"))
+    @test b.data[1:(31 + 2)] ==
+        vcat(_lhp(_crc_w(_b("xy")), 2, 2; method=0, name=_b("a")), _b("xy"))
     @test zi.ci.crc32 == 0                                  # the second entry starts from zero
 
     # a failing close of the first entry: the error is returned and no new header is written
