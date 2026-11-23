@@ -9,8 +9,10 @@
 # four zip64 puts, the 0xffffffff offset from 4 GiB). The archive is written into a byte vector by a source defined HERE (the pin's memory source refuses writes:
 # ioapi.jl zio_write for ZMemSource answers -1): `_WSource`, which can fail the nth write call and report a position above 4 GiB. The deflater is proved by
 # deflating the same data through an independent z_stream made with src/pl-zlib.jl's wrappers. No term type is used.
-# NOT covered here (ZIP1-4b): zipWriteInFileInZip, zipCloseFileInZip(Raw64), zipClose and the end records; `zipOpenNewFileInZip4_64` with an entry still open calls
-# `zipCloseFileInZip`, which ZIP1-4b defines, so that path is not exercised.
+# ZIP1-4b (the last testsets of the file): zipWriteInFileInZip, zipCloseFileInZip(Raw)(64), zipClose and the end records, over the same source; the archives the writer
+# produces are compared byte for byte with the layout the zip format and the C give, and READ BACK by the already ported reader (unzOpen2_64, unzGoToFirstFile,
+# unzGetCurrentFileInfo64, unzOpenCurrentFile, unzReadCurrentFile, unzCloseCurrentFile with its crc check). zip64 sizes beyond 4 GiB come from the RAW close (the caller
+# names the sizes) and from `totalCompressedData`; the 4 GiB offset from `_wbuf(base=...)`.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -24,9 +26,15 @@ mutable struct _WBuf
     mode::Int                   # the mode of the last open
     nwrites::Int                # write calls so far
     fail_at::Int                # the write call with this number (1-based) writes nothing and answers 0; 0 = none
+    nseeks::Int                 # seek calls so far
+    fail_seek_at::Int           # the seek call with this number (1-based) moves nothing and answers -1; 0 = none
+    fail_close::Bool            # the close answers -1
 end
-_wbuf(; data=UInt8[], base=0, fail_open=false, fail_at=0) =
-    _WBuf(copy(data), 0, UInt64(base), fail_open, 0, 0, fail_at)
+_wbuf(;
+    data=UInt8[], base=0, fail_open=false, fail_at=0, fail_seek_at=0, fail_close=false
+) = _WBuf(
+    copy(data), 0, UInt64(base), fail_open, 0, 0, fail_at, 0, fail_seek_at, fail_close
+)
 
 struct _WSource <: LK.ZipSource{_WBuf} end
 function LK.zio_open(::_WSource, b::_WBuf, mode::Int)
@@ -46,8 +54,10 @@ function LK.zio_write(::_WSource, b::_WBuf, buf::Vector{UInt8}, size::UInt)::UIn
 end
 LK.zio_tell(::_WSource, b::_WBuf)::UInt64 = UInt64(b.pos) + b.base
 function LK.zio_seek(::_WSource, b::_WBuf, offset::UInt64, origin::Int)::Int
+    b.nseeks += 1
+    b.nseeks == b.fail_seek_at && return -1
     if origin == LK.ZLIB_FILEFUNC_SEEK_SET
-        b.pos = Int(offset)
+        b.pos = offset >= b.base ? Int(offset - b.base) : Int(offset)  # the tell reports pos + base
     elseif origin == LK.ZLIB_FILEFUNC_SEEK_CUR
         b.pos += Int(offset % Int64)
     else
@@ -55,7 +65,7 @@ function LK.zio_seek(::_WSource, b::_WBuf, offset::UInt64, origin::Int)::Int
     end
     return 0
 end
-LK.zio_close(::_WSource, b::_WBuf)::Int = 0
+LK.zio_close(::_WSource, b::_WBuf)::Int = b.fail_close ? -1 : 0
 LK.zio_error(::_WSource, b::_WBuf)::Int = 0
 
 # ── helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -758,4 +768,630 @@ end
     @test zi.ci.totalUncompressedData == 23
     @test LK.z_stream_total_in(strm) == 0
     @test zi.ci.pos_in_buffered_data == 0
+end
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# ZIP1-4b: writing the data, closing the entry, closing the archive (zip.c 1378-1912)
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+_w(zi, data::Vector{UInt8}) = LK.zipWriteInFileInZip(zi, data, UInt(length(data)))
+_gu(v::Vector{UInt8}, i::Int, n::Int) = sum(UInt64(v[i + k + 1]) << (8k) for k in 0:(n - 1)) # little endian, i 0-based
+
+function _crc_w(data::Vector{UInt8})::UInt32               # the crc-32 of the zip format (polynomial 0xedb88320), bitwise
+    crc = 0xffffffff
+    for x in data
+        crc = xor(crc, UInt32(x))
+        for _ in 1:8
+            crc = (crc & 1) != 0 ? xor(crc >> 1, 0xedb88320) : (crc >> 1)
+        end
+    end
+    return xor(crc, 0xffffffff)
+end
+
+function _rndw(n::Int)::Vector{UInt8}                      # incompressible-looking bytes (a linear congruential generator)
+    out = zeros(UInt8, n)
+    x = UInt32(12345)
+    for i in 1:n
+        x = x * UInt32(1664525) + UInt32(1013904223)
+        out[i] = UInt8(x >> 24)
+    end
+    return out
+end
+
+# the local file header with the crc and sizes patched in
+function _lhp(crc, cs, us; kw...)
+    h = _lh(; kw...)
+    h[15:18] = _le(crc, 4)
+    h[19:22] = _le(cs, 4)
+    h[23:26] = _le(us, 4)
+    return h
+end
+
+# APPNOTE 4.3.12: the central directory header
+_cdh(;
+    vmade=0, vneed=20, flag=0, method=8, dos=0, crc=0, cs=0, us=0, name=_b("a.txt"),
+    extra=UInt8[], comment=UInt8[], ia=0, ea=0, off=0
+) = vcat(
+    _le(0x02014b50, 4), _le(vmade, 2), _le(vneed, 2), _le(flag, 2), _le(method, 2),
+    _le(dos, 4), _le(crc, 4), _le(cs, 4), _le(us, 4), _le(length(name), 2),
+    _le(length(extra), 2), _le(length(comment), 2), _le(0, 2), _le(ia, 2), _le(ea, 4),
+    _le(off, 4), name, extra, comment
+)
+
+# APPNOTE 4.3.16: the end of central directory record
+_eocd(n, cdsize, cdoff; comment=UInt8[]) = vcat(
+    _le(0x06054b50, 4), _le(0, 2), _le(0, 2), _le(n, 2), _le(n, 2), _le(cdsize, 4),
+    _le(cdoff, 4), _le(length(comment), 2), comment
+)
+
+function _readall(u)::Vector{UInt8}
+    out = UInt8[]
+    buf = zeros(UInt8, 4096)
+    while true
+        r = LK.unzReadCurrentFile(u, buf, UInt(length(buf)))
+        r <= 0 && break
+        append!(out, buf[1:Int(r)])
+    end
+    return out
+end
+
+# read every entry of the archive `bytes` back with the ported reader: a vector of (name, comment, data, info, close code), and the code that ended the walk
+function _read_entries(bytes::Vector{UInt8})
+    u = LK.unzOpen2_64(LK.ZMemStream(bytes), LK.ZMemSource())
+    @assert u !== nothing
+    res = []
+    rc = LK.unzGoToFirstFile(u)
+    while rc == LK.UNZ_OK
+        fi = LK.unz_file_info64()
+        nb = zeros(UInt8, 256)
+        cb = zeros(UInt8, 256)
+        @assert LK.unzGetCurrentFileInfo64(
+            u, fi, nb, UInt(256), nothing, UInt(0), cb, UInt(256)
+        ) == LK.UNZ_OK
+        @assert LK.unzOpenCurrentFile(u) == LK.UNZ_OK
+        data = _readall(u)
+        cl = LK.unzCloseCurrentFile(u)
+        push!(
+            res,
+            (
+                name=nb[1:Int(fi.size_filename)],
+                comment=cb[1:Int(fi.size_file_comment)],
+                data=data,
+                info=fi,
+                close=cl
+            )
+        )
+        rc = LK.unzGoToNextFile(u)
+    end
+    LK.unzClose(u)
+    return res, rc
+end
+
+@testset "zipWriteInFileInZip, zipCloseFileInZip*, zipClose: NULL, no open entry (zip.c 1378-1395, 1483-1498, 1846-1856)" begin
+    d = _b("abc")
+    @test LK.zipWriteInFileInZip(nothing, d, UInt(3)) == LK.ZIP_PARAMERROR
+    @test LK.zipCloseFileInZipRaw64(nothing, UInt64(0), UInt(0)) == LK.ZIP_PARAMERROR
+    @test LK.zipCloseFileInZipRaw(nothing, UInt(0), UInt(0)) == LK.ZIP_PARAMERROR
+    @test LK.zipCloseFileInZip(nothing) == LK.ZIP_PARAMERROR
+    @test LK.zipClose(nothing, nothing) == LK.ZIP_PARAMERROR
+    @test LK.zipClose(nothing, d) == LK.ZIP_PARAMERROR
+
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _w(zi, d) == LK.ZIP_PARAMERROR                    # no entry open
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_PARAMERROR
+    @test LK.zipCloseFileInZipRaw64(zi, UInt64(0), UInt(0)) == LK.ZIP_PARAMERROR
+    @test LK.zipCloseFileInZipRaw(zi, UInt(3), UInt(7)) == LK.ZIP_PARAMERROR
+    @test zi.number_entry == 0
+    @test isempty(b.data)
+    @test _newfile(zi; method=0, level=0) == LK.ZIP_OK
+    @test_throws BoundsError LK.zipWriteInFileInZip(zi, d, UInt(4))   # len beyond the buffer (DIVERGES 22)
+    @test zi.ci.pos_in_buffered_data == 0
+    @test zi.ci.crc32 == 0
+    @test LK.zipWriteInFileInZip(zi, d, UInt(0)) == LK.ZIP_OK         # an empty write is fine
+    @test zi.ci.crc32 == 0
+    @test _w(zi, d) == LK.ZIP_OK
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_OK
+    @test _w(zi, d) == LK.ZIP_PARAMERROR                    # closed again
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_PARAMERROR
+    @test zi.number_entry == 1
+end
+
+@testset "a stored entry: the archive byte for byte (zip.c 1378-1477, 1483-1716, 1782-1912)" begin
+    data = _b("hello world")
+    b = _wbuf()
+    zi = _zopen(b)
+    fi = _fi(; dos=_DOS, ia=0, ea=0x81a40000)
+    @test _newfile(zi; zipfi=fi, method=0, level=0, versionmadeby=0x031e) == LK.ZIP_OK
+    @test length(b.data) == 35                              # the local header, nothing else yet
+    @test _w(zi, _b("hello")) == LK.ZIP_OK
+    @test _w(zi, _b(" world")) == LK.ZIP_OK
+    @test length(b.data) == 35                              # the data is buffered until the entry closes
+    @test zi.ci.pos_in_buffered_data == 11
+    @test zi.ci.buffered_data[1:11] == data
+    @test zi.ci.crc32 == _crc_w(data)
+    @test LK.z_stream_total_in(zi.ci.stream) == 11          # the stored path books both totals
+    @test LK.z_stream_total_out(zi.ci.stream) == 11
+    @test LK.z_stream_avail_out(zi.ci.stream) == LK.ZIP_BUFSIZE - 11
+    @test LK.z_stream_avail_in(zi.ci.stream) == 0
+
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_OK
+    @test zi.in_opened_file_inzip == 0
+    @test zi.number_entry == 1
+    @test zi.ci.totalCompressedData == 11
+    @test zi.ci.totalUncompressedData == 11
+    lh = _lhp(_crc_w(data), 11, 11; method=0, dos=_DOS)
+    @test b.data == vcat(lh, data)                          # crc and sizes patched in the local header
+    @test b.pos == 46                                       # and the position put back to the end
+    @test zi.central_dir.first_block !== nothing
+    @test zi.central_dir.first_block.filled_in_this_block == 51   # 46 + the name
+
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    cd = _cdh(;
+        vmade=0x031e, method=0, dos=_DOS, crc=_crc_w(data), cs=11, us=11, ia=0, ea=0x81a40000
+    )
+    @test length(cd) == 51
+    @test b.data == vcat(lh, data, cd, _eocd(1, 51, 46))
+    @test zi.central_dir.first_block === nothing            # free_linkedlist
+    @test zi.central_dir.last_block === nothing
+end
+
+@testset "a deflate entry: the archive byte for byte, the text flag (zip.c 1404-1425, 1500-1516, 1564-1580)" begin
+    ref = _deflate_ref(_TEXT, -1, -15, 8, 0)
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi) == LK.ZIP_OK
+    @test _w(zi, _TEXT) == LK.ZIP_OK
+    @test zi.ci.crc32 == _crc_w(_TEXT)
+    @test LK.z_stream_total_in(zi.ci.stream) == 240
+    @test LK.z_stream_avail_in(zi.ci.stream) == 0
+    @test zi.ci.pos_in_buffered_data == Int(LK.z_stream_total_out(zi.ci.stream))
+    @test zi.ci.pos_in_buffered_data < length(ref)          # deflate holds the tail back until Z_FINISH
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_OK
+    @test zi.ci.stream_initialised == 0
+    @test zi.ci.totalCompressedData == length(ref)
+    @test zi.ci.totalUncompressedData == 240
+    @test LK.zipClose(zi, _b("the comment")) == LK.ZIP_OK
+    lh = _lhp(_crc_w(_TEXT), length(ref), 240; method=8)
+    cd = _cdh(; method=8, crc=_crc_w(_TEXT), cs=length(ref), us=240, ia=1)  # text: data_type Z_TEXT = Z_ASCII = 1
+    eo = _eocd(1, length(cd), 35 + length(ref); comment=_b("the comment"))
+    @test b.data == vcat(lh, ref, cd, eo)
+
+    # binary data: data_type is not Z_ASCII, the internal attributes stay what the caller gave
+    bin = repeat(UInt8[0, 1, 2, 3, 4, 5], 40)
+    refb = _deflate_ref(bin, -1, -15, 8, 0)
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; zipfi=_fi(; ia=4)) == LK.ZIP_OK
+    @test _w(zi, bin) == LK.ZIP_OK
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_OK
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    @test _gu(b.data, 35 + length(refb) + 36, 2) == 4
+    @test b.data[36:(35 + length(refb))] == refb
+    @test _gu(b.data, 14, 4) == _crc_w(bin)
+
+    # a stored entry never learns a data type (it is Z_BINARY from the open)
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, _TEXT) == LK.ZIP_OK
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_OK
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    @test _gu(b.data, 35 + 240 + 36, 2) == 0
+
+    # the level argument reaches the deflater
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; level=1) == LK.ZIP_OK
+    @test _w(zi, _TEXT) == LK.ZIP_OK
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_OK
+    ref1 = _deflate_ref(_TEXT, 1, -15, 8, 0)
+    @test b.data[36:(35 + length(ref1))] == ref1
+    @test zi.ci.totalCompressedData == length(ref1)
+end
+
+@testset "the writer's archive read back by the ported reader: five entries (round trip)" begin
+    big = _rndw(200_000)
+    st = _rndw(150_000)
+    gdat = UInt8[0xca, 0xfe, 0x02, 0x00, 0x07, 0x08]       # an extra block: id 0xfeca, size 2
+    b = _wbuf()
+    gc = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    zi = _zopen(b; gc=gc)
+    @test _newfile(zi; name=_b("dir/one.txt"), zipfi=_fi(; dos=_DOS), method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, _b("stored one")) == LK.ZIP_OK
+    @test _newfile(zi; name=_b("two.txt"), comment=_b("c2"), xg=gdat) == LK.ZIP_OK
+    @test _w(zi, _TEXT[1:100]) == LK.ZIP_OK
+    @test _w(zi, _TEXT[101:240]) == LK.ZIP_OK
+    @test _newfile(zi; name=_b("empty")) == LK.ZIP_OK
+    @test _newfile(zi; name=_b("big.bin"), level=9) == LK.ZIP_OK
+    @test _w(zi, big[1:70_000]) == LK.ZIP_OK
+    @test _w(zi, big[70_001:140_000]) == LK.ZIP_OK
+    @test _w(zi, big[140_001:200_000]) == LK.ZIP_OK
+    @test _newfile(zi; name=_b("st.bin"), method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, st) == LK.ZIP_OK
+    @test zi.number_entry == 4                              # the four earlier entries were closed by the opens
+    @test LK.zipClose(zi, _b("glob")) == LK.ZIP_OK
+    @test gc[] === nothing
+
+    ents, endrc = _read_entries(b.data)
+    @test endrc == LK.UNZ_END_OF_LIST_OF_FILE
+    @test length(ents) == 5
+    names = [String(copy(e.name)) for e in ents]
+    @test names == ["dir/one.txt", "two.txt", "empty", "big.bin", "st.bin"]
+    want = [_b("stored one"), _TEXT, UInt8[], big, st]
+    for (e, w) in zip(ents, want)
+        @test e.data == w
+        @test e.close == LK.UNZ_OK                          # the reader's crc and size check against what the close patched
+        @test e.info.crc == _crc_w(w)
+        @test e.info.uncompressed_size == length(w)
+    end
+    @test ents[1].info.compression_method == 0
+    @test ents[1].info.compressed_size == 10
+    @test ents[1].info.dosDate == _DOS
+    @test ents[2].info.compression_method == 8
+    @test ents[2].info.compressed_size == length(_deflate_ref(_TEXT, -1, -15, 8, 0))
+    @test String(copy(ents[2].comment)) == "c2"
+    @test ents[2].info.size_file_extra == 6
+    @test ents[3].info.compressed_size == length(_deflate_ref(UInt8[], -1, -15, 8, 0))
+    @test ents[4].info.compressed_size > 2 * LK.ZIP_BUFSIZE   # more than two buffers: the flush loops ran
+    @test ents[4].info.flag == 2                            # level 9
+    @test ents[5].info.compressed_size == 150_000
+    @test b.data[(end - 3):end] == _b("glob")
+    @test _gu(b.data, length(b.data) - 6, 2) == 4           # the comment length
+end
+
+@testset "zipWriteInFileInZip: the buffer is flushed when full (zip.c 1432-1440, 1458-1475)" begin
+    st = _rndw(150_000)
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, st) == LK.ZIP_OK
+    @test length(b.data) == 35 + 2 * LK.ZIP_BUFSIZE         # two full buffers written, the rest buffered
+    @test zi.ci.pos_in_buffered_data == 150_000 - 2 * LK.ZIP_BUFSIZE
+    @test zi.ci.totalCompressedData == 2 * LK.ZIP_BUFSIZE
+    @test zi.ci.totalUncompressedData == 2 * LK.ZIP_BUFSIZE
+    @test b.data[36:end] == st[1:(2 * LK.ZIP_BUFSIZE)]
+
+    # exactly one buffer: the flush waits for the next byte
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, st[1:LK.ZIP_BUFSIZE]) == LK.ZIP_OK
+    @test length(b.data) == 35
+    @test zi.ci.pos_in_buffered_data == LK.ZIP_BUFSIZE
+    @test LK.z_stream_avail_out(zi.ci.stream) == 0
+    @test _w(zi, st[(LK.ZIP_BUFSIZE + 1):(LK.ZIP_BUFSIZE + 3)]) == LK.ZIP_OK
+    @test length(b.data) == 35 + LK.ZIP_BUFSIZE
+    @test zi.ci.pos_in_buffered_data == 3
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_OK
+    @test b.data[36:(35 + LK.ZIP_BUFSIZE + 3)] == st[1:(LK.ZIP_BUFSIZE + 3)]
+    @test zi.ci.totalCompressedData == LK.ZIP_BUFSIZE + 3
+    @test _gu(b.data, 18, 4) == LK.ZIP_BUFSIZE + 3          # compressed size in the local header
+    @test _gu(b.data, 22, 4) == LK.ZIP_BUFSIZE + 3
+
+    # a failing flush: ZIP_ERRNO, the loop stops, the stream's output window is reset
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, st[1:LK.ZIP_BUFSIZE]) == LK.ZIP_OK
+    b.fail_at = b.nwrites + 1
+    @test _w(zi, st[1:10]) == LK.ZIP_ERRNO
+    @test zi.ci.pos_in_buffered_data == 0
+    @test LK.z_stream_avail_out(zi.ci.stream) == LK.ZIP_BUFSIZE
+    @test LK.z_stream_avail_in(zi.ci.stream) == 10          # not consumed
+    @test zi.ci.crc32 == _crc_w(vcat(st[1:LK.ZIP_BUFSIZE], st[1:10]))   # the crc takes the bytes before the loop
+end
+
+@testset "raw entries: the caller names the crc and the size (zip.c 1483-1498, 1540-1556)" begin
+    ref = _deflate_ref(_TEXT, -1, -15, 8, 0)
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; raw=1) == LK.ZIP_OK
+    @test zi.ci.stream_initialised == 0                     # no deflater for a raw entry
+    @test _w(zi, ref) == LK.ZIP_OK
+    @test LK.zipCloseFileInZipRaw64(zi, UInt64(240), UInt(_crc_w(_TEXT))) == LK.ZIP_OK
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    @test b.data[1:(35 + length(ref))] == vcat(_lhp(_crc_w(_TEXT), length(ref), 240; method=8), ref)
+    ents, endrc = _read_entries(b.data)                     # the reader inflates what was copied
+    @test endrc == LK.UNZ_END_OF_LIST_OF_FILE
+    @test length(ents) == 1
+    @test ents[1].data == _TEXT
+    @test ents[1].close == LK.UNZ_OK
+
+    # a non-raw close ignores the arguments
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, _b("abc")) == LK.ZIP_OK
+    @test LK.zipCloseFileInZipRaw64(zi, UInt64(99), UInt(0x12345678)) == LK.ZIP_OK
+    @test _gu(b.data, 14, 4) == _crc_w(_b("abc"))
+    @test _gu(b.data, 18, 4) == 3
+    @test _gu(b.data, 22, 4) == 3
+    @test zi.central_dir.first_block !== nothing
+end
+
+@testset "zip64: sizes from 4 GiB, the offset from 4 GiB (zip.c 1559-1691, 1722-1780, 1884-1895)" begin
+    five_gib = UInt64(5) * 2^30
+    data = _b("abc")
+    # a large uncompressed size, a small compressed one: the extra field holds the uncompressed size only
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; raw=1, method=0, level=0, zip64=1, versionmadeby=0x031e) == LK.ZIP_OK
+    @test _w(zi, data) == LK.ZIP_OK
+    @test LK.zipCloseFileInZipRaw64(zi, five_gib, UInt(0xdeadbeef)) == LK.ZIP_OK
+    @test zi.ci.size_centralheader == 46 + 5 + 12
+    @test zi.ci.size_centralExtraFree == 32 - 12
+    @test zi.ci.size_centralExtra == 12
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    lh = vcat(
+        _lhp(0xdeadbeef, 0xffffffff, 0xffffffff; method=0, zip64=true)[1:35],
+        _le(1, 2), _le(16, 2), _le(five_gib, 8), _le(3, 8)  # uncompressed size first, then the compressed one
+    )
+    @test b.data[1:length(lh)] == lh
+    @test length(lh) == 35 + 20
+    xf = vcat(_le(1, 2), _le(8, 2), _le(five_gib, 8))
+    cd = _cdh(;
+        vmade=45, vneed=45, method=0, crc=0xdeadbeef, cs=3, us=0xffffffff,
+        extra=xf
+    )
+    # the global extra was empty at the open: the length field says 12 now and the 12 bytes follow the name
+    @test b.data[(length(lh) + 3 + 1):(length(lh) + 3 + length(cd))] == cd
+    @test b.data[(end - 21):end] == _eocd(1, length(cd), length(lh) + 3)
+
+    # a large compressed size, a small uncompressed one
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; raw=1, method=0, level=0, zip64=1) == LK.ZIP_OK
+    @test _w(zi, data) == LK.ZIP_OK
+    zi.ci.totalCompressedData = UInt64(2)^32 + 5
+    zi.ci.pos_in_buffered_data = 0
+    @test LK.zipCloseFileInZipRaw64(zi, UInt64(15), UInt(7)) == LK.ZIP_OK
+    @test zi.ci.size_centralExtra == 12
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    @test _gu(b.data, 35, 2) == 1                           # the local zip64 block: id 1, data size 16
+    @test _gu(b.data, 35 + 2, 2) == 16
+    @test _gu(b.data, 35 + 4, 8) == 15                      # uncompressed size first
+    @test _gu(b.data, 35 + 4 + 8, 8) == UInt64(2)^32 + 5    # compressed size after it
+    @test _gu(b.data, 14, 4) == 7
+    @test _gu(b.data, 18, 4) == 0xffffffff                  # the 4-byte fields keep the placeholder
+    cdoff = 55
+    @test _gu(b.data, cdoff + 20, 4) == 0xffffffff          # central: compressed size placeholder
+    @test _gu(b.data, cdoff + 24, 4) == 15
+    @test _gu(b.data, cdoff + 6, 2) == 45
+    @test _gu(b.data, cdoff + 46 + 5, 2) == 1               # the central extra block: id 1, data size 8, the compressed size
+    @test _gu(b.data, cdoff + 46 + 5 + 2, 2) == 8
+    @test _gu(b.data, cdoff + 46 + 5 + 4, 8) == UInt64(2)^32 + 5
+
+    # both large, and a caller that did not ask for zip64: ZIP_BADZIPFILE (the local header has no room), the central header is queued all the same
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; raw=1, method=0, level=0, zip64=0) == LK.ZIP_OK
+    @test _w(zi, data) == LK.ZIP_OK
+    @test LK.zipCloseFileInZipRaw64(zi, five_gib, UInt(7)) == LK.ZIP_BADZIPFILE
+    @test zi.number_entry == 1
+    @test zi.in_opened_file_inzip == 0
+    @test zi.central_dir.first_block !== nothing
+    @test _gu(b.data, 14, 4) == 7                           # the crc was patched before the verdict
+    @test b.pos == 38
+
+    # the 32 reserved bytes are all there is: too little room is ZIP_BADZIPFILE at once, nothing queued, the entry stays open
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; raw=1, method=0, level=0, zip64=1) == LK.ZIP_OK
+    zi.ci.size_centralExtraFree = 11                        # needs 8 + 4 = 12
+    @test LK.zipCloseFileInZipRaw64(zi, five_gib, UInt(7)) == LK.ZIP_BADZIPFILE
+    @test zi.in_opened_file_inzip == 1
+    @test zi.number_entry == 0
+    @test zi.central_dir.first_block === nothing
+    zi.ci.size_centralExtraFree = 12                        # exactly enough
+    @test LK.zipCloseFileInZipRaw64(zi, five_gib, UInt(7)) == LK.ZIP_OK
+    @test zi.in_opened_file_inzip == 0
+
+    # an archive whose entry starts at 4 GiB: the central offset is the placeholder and goes into the extra field, the end records are zip64
+    base = UInt64(0x1_0000_0000)
+    b = _wbuf(; base=base)
+    zi = _zopen(b)
+    @test _newfile(zi; method=0, level=0, zip64=1) == LK.ZIP_OK
+    @test zi.ci.pos_local_header == base
+    @test _w(zi, data) == LK.ZIP_OK
+    @test LK.zipCloseFileInZip(zi) == LK.ZIP_OK
+    @test zi.ci.size_centralExtra == 12
+    @test _gu(b.data, 14, 4) == _crc_w(data)                # the seek back went to pos_local_header + 14 (relative to the stream)
+    @test _gu(b.data, 18, 4) == 3                           # both sizes are small: the 4-byte fields are patched, the zip64 block keeps its zeros
+    @test _gu(b.data, 22, 4) == 3
+    @test _gu(b.data, 35 + 4, 8) == 0
+    @test _gu(b.data, 35 + 12, 8) == 0
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    cdstart = 55 + 3
+    @test _gu(b.data, cdstart + 42, 4) == 0xffffffff        # offset of the local header: placeholder
+    @test _gu(b.data, cdstart + 6, 2) == 45
+    @test _gu(b.data, cdstart + 46 + 5 + 4, 8) == base      # and the real one in the extra field
+    cdlen = 46 + 5 + 12
+    z64pos = base + UInt64(cdstart + cdlen)                 # the position of the zip64 end record: after the central directory
+    z64 = b.data[(cdstart + cdlen + 1):(cdstart + cdlen + 56)]
+    @test _gu(z64, 0, 4) == 0x06064b50
+    @test _gu(z64, 4, 8) == 44
+    @test _gu(z64, 12, 2) == 45
+    @test _gu(z64, 14, 2) == 45
+    @test _gu(z64, 16, 4) == 0
+    @test _gu(z64, 20, 4) == 0
+    @test _gu(z64, 24, 8) == 1
+    @test _gu(z64, 32, 8) == 1
+    @test _gu(z64, 40, 8) == cdlen
+    @test _gu(z64, 48, 8) == base + UInt64(cdstart)         # offset of the central directory, as told
+    loc = b.data[(cdstart + cdlen + 56 + 1):(cdstart + cdlen + 56 + 20)]
+    @test _gu(loc, 0, 4) == 0x07064b50
+    @test _gu(loc, 4, 4) == 0
+    @test _gu(loc, 8, 8) == z64pos
+    @test _gu(loc, 16, 4) == 1
+    @test b.data[(cdstart + cdlen + 76 + 1):end] == _eocd(1, cdlen, 0xffffffff)
+end
+
+@testset "the end records: entry count thresholds, the comment (zip.c 1782-1912)" begin
+    # an empty archive
+    b = _wbuf()
+    zi = _zopen(b)
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    @test b.data == _eocd(0, 0, 0)
+
+    # the comment: the argument wins, else the one held by the archive (zi.globalcomment)
+    b = _wbuf()
+    zi = _zopen(b)
+    zi.globalcomment = _b("held")
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    @test b.data == _eocd(0, 0, 0; comment=_b("held"))
+    b = _wbuf()
+    zi = _zopen(b)
+    zi.globalcomment = _b("held")
+    @test LK.zipClose(zi, _b("given")) == LK.ZIP_OK
+    @test b.data == _eocd(0, 0, 0; comment=_b("given"))
+    b = _wbuf()
+    zi = _zopen(b)
+    @test LK.zipClose(zi, UInt8[]) == LK.ZIP_OK             # an empty comment: length 0, no bytes
+    @test b.data == _eocd(0, 0, 0)
+
+    # 0xfffe entries: the 16-bit counts; 0xffff: 0xffff and a zip64 record; 0x10000: the same, the real count in the zip64 record
+    for (n, z64) in ((0xfffe, false), (0xffff, true), (0x10000, true))
+        b = _wbuf()
+        zi = _zopen(b)
+        zi.number_entry = n
+        @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+        if z64
+            @test length(b.data) == 56 + 20 + 22
+            @test _gu(b.data, 0, 4) == 0x06064b50
+            @test _gu(b.data, 24, 8) == n
+            @test _gu(b.data, 32, 8) == n
+            @test _gu(b.data, 40, 8) == 0                   # size of the central directory
+            @test _gu(b.data, 48, 8) == 0                   # its offset
+            @test _gu(b.data, 56, 4) == 0x07064b50
+            @test _gu(b.data, 64, 8) == 0                   # the zip64 record starts at 0
+            @test b.data[77:end] == _eocd(0xffff, 0, 0)
+        else
+            @test b.data == _eocd(n, 0, 0)
+        end
+    end
+
+    # the zip64 record's position is that of the end of the central directory; add_position_when_writing_offset is subtracted
+    b = _wbuf(; data=_b("12345"))
+    zi = _zopen(b; append=1)                                # CREATEAFTER: begin_pos 5
+    zi.add_position_when_writing_offset = 5
+    zi.number_entry = 0xffff
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    @test _gu(b.data, 5 + 48, 8) == 0                       # 5 - 5
+    @test _gu(b.data, 5 + 56 + 8, 8) == 0
+    @test b.data[(5 + 76 + 1):end] == _eocd(0xffff, 0, 0)
+end
+
+@testset "failing writes while closing: the C's return, no half state (zip.c 1500-1716, 1846-1912)" begin
+    data = _b("hello world")
+    # the stored session: 11 header writes, then 12 flush, 13..15 crc/sizes patches, 16 the central block, 17..23 the end record, 24 the comment length
+    function session(k; seek_fail=0, close_fail=false)
+        b = _wbuf(; fail_at=k, fail_seek_at=seek_fail, fail_close=close_fail)
+        zi = _zopen(b)
+        r_open = _newfile(zi; method=0, level=0)
+        r_write = r_open == LK.ZIP_OK ? _w(zi, data) : LK.ZIP_PARAMERROR
+        r_entry = r_open == LK.ZIP_OK ? LK.zipCloseFileInZip(zi) : LK.ZIP_PARAMERROR
+        r_close = LK.zipClose(zi, nothing)
+        return b, zi, r_open, r_write, r_entry, r_close
+    end
+    b, zi, ro, rw, re, rc = session(0)
+    @test (ro, rw, re, rc) == (0, 0, 0, 0)
+    @test b.nwrites == 24
+    @test b.nseeks == 2
+
+    # 12: the flush of the data fails; nothing is queued, no patch, the entry is closed all the same
+    b, zi, ro, rw, re, rc = session(12)
+    @test (ro, rw) == (0, 0)
+    @test re == LK.ZIP_ERRNO
+    @test zi.in_opened_file_inzip == 0
+    @test zi.number_entry == 1
+    @test length(b.data) >= 35
+    @test b.data[15:26] == zeros(UInt8, 12)
+    @test b.nseeks == 0                                     # no patch: the seeks are skipped
+    @test zi.ci.pos_in_buffered_data == 0
+
+    # 13, 14, 15: the crc, then the compressed size, then the uncompressed size of the local header
+    for (k, crc_in, cs_in) in ((13, false, false), (14, true, false), (15, true, true))
+        b, zi, ro, rw, re, rc = session(k)
+        @test re == LK.ZIP_ERRNO
+        @test b.data[15:18] == (crc_in ? _le(_crc_w(data), 4) : zeros(UInt8, 4))
+        @test b.data[19:22] == (cs_in ? _le(11, 4) : zeros(UInt8, 4))
+        @test b.data[23:26] == zeros(UInt8, 4)              # the uncompressed size is never reached
+        @test b.nseeks == 2                                 # the seek back is done in every case
+        @test zi.number_entry == 1
+        @test zi.in_opened_file_inzip == 0
+    end
+    # 16: the central block of zipClose; 17..24: the end record; each answers ZIP_ERRNO and writes no more
+    for k in 16:24
+        b, zi, ro, rw, re, rc = session(k)
+        @test (ro, rw, re) == (0, 0, 0)
+        @test rc == LK.ZIP_ERRNO
+        @test b.nwrites == k                                # the failing put is the last write: nothing after it is tried
+    end
+    b, zi, ro, rw, re, rc = session(16)
+    @test length(b.data) == 46                              # no end record
+    b, zi, ro, rw, re, rc = session(23)
+    @test length(b.data) == 46 + 51 + 16                    # the end record without the offset (4) and the comment length (2)
+    b, zi, ro, rw, re, rc = session(24)
+    @test length(b.data) == 46 + 51 + 20                    # the end record whole, the comment length missing
+
+    # a failing seek: the first (to the header) or the second (back to the end)
+    b, zi, ro, rw, re, rc = session(0; seek_fail=1)
+    @test re == LK.ZIP_ERRNO
+    @test b.data[15:26] == zeros(UInt8, 12)                 # no put after a failed seek
+    @test b.nwrites == 24 - 3                               # the three patch writes are skipped
+    b, zi, ro, rw, re, rc = session(0; seek_fail=2)
+    @test re == LK.ZIP_ERRNO
+    @test b.data[15:18] == _le(_crc_w(data), 4)             # the patches were written before the failing seek back
+    @test b.data[23:26] == _le(11, 4)
+
+    # the stream's close fails: ZIP_ERRNO when everything else went well, and the end record is still written
+    b, zi, ro, rw, re, rc = session(0; close_fail=true)
+    @test rc == LK.ZIP_ERRNO
+    @test b.data[(end - 21):end] == _eocd(1, 51, 46)
+    b, zi, ro, rw, re, rc = session(24; close_fail=true)
+    @test rc == LK.ZIP_ERRNO                                # the earlier error is kept
+
+    # zipClose with an entry still open: the entry is closed by it; a failing flush there skips the central directory and the end record
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, data) == LK.ZIP_OK
+    b.fail_at = b.nwrites + 1
+    @test LK.zipClose(zi, _b("c")) == LK.ZIP_ERRNO
+    @test length(b.data) == 35                              # the header only
+    @test zi.number_entry == 1
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, data) == LK.ZIP_OK
+    @test LK.zipClose(zi, _b("c")) == LK.ZIP_OK             # the entry is closed by zipClose
+    @test b.data == vcat(_lhp(_crc_w(data), 11, 11; method=0), data, _cdh(; method=0, crc=_crc_w(data), cs=11, us=11), _eocd(1, 51, 46; comment=_b("c")))
+end
+
+@testset "zipOpenNewFileInZip4_64 with an entry still open closes it first (zip.c 1077-1083)" begin
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; name=_b("a"), method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, _b("xy")) == LK.ZIP_OK
+    @test zi.in_opened_file_inzip == 1
+    @test zi.number_entry == 0
+    @test _newfile(zi; name=_b("b"), method=0, level=0) == LK.ZIP_OK
+    @test zi.number_entry == 1                              # the first entry was closed
+    @test zi.in_opened_file_inzip == 1                      # and the second is open
+    @test zi.central_dir.first_block.filled_in_this_block == 47
+    @test b.data[1:(31 + 2)] == vcat(_lhp(_crc_w(_b("xy")), 2, 2; method=0, name=_b("a")), _b("xy"))
+    @test zi.ci.crc32 == 0                                  # the second entry starts from zero
+
+    # a failing close of the first entry: the error is returned and no new header is written
+    b = _wbuf()
+    zi = _zopen(b)
+    @test _newfile(zi; name=_b("a"), method=0, level=0) == LK.ZIP_OK
+    @test _w(zi, _b("xy")) == LK.ZIP_OK
+    n = length(b.data)
+    b.fail_at = b.nwrites + 1                               # the flush of the data
+    @test _newfile(zi; name=_b("b"), method=0, level=0) == LK.ZIP_ERRNO
+    @test length(b.data) == n
+    @test zi.in_opened_file_inzip == 0                      # the first entry is closed (the C closes it all the same)
+    @test zi.number_entry == 1
 end
