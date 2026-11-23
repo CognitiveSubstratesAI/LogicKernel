@@ -557,7 +557,8 @@ _buf(n::Int) = fill(0xee, n)
 const _X1 = _xf(0xcafe, UInt8[1, 2, 3])                                   # a foreign extra field, 7 bytes
 # the zip64 extra field of the C's order: uncompressed size, compressed size, offset, disk number (4 bytes)
 const _Z64 = _xf(
-    0x0001, vcat(_le(0x100000005, 8), _le(0x100000003, 8), _le(0x100000010, 8), _le(0x10007, 4))
+    0x0001,
+    vcat(_le(0x100000005, 8), _le(0x100000003, 8), _le(0x100000010, 8), _le(0x10007, 4))
 )
 const _DDATE = ((2023 - 1980) << 9) | (11 << 5) | 25
 const _DTIME = (21 << 11) | (45 << 5) | 21
@@ -586,7 +587,9 @@ _walk3() = _cd_archive(vcat(_E1(), _E2(), _E3()), 3)
     @test (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec) ==
         (1980, -1, 0, 0, 0, 0)
     # the largest fields: 2107-12-31 23:59:58
-    LK.unz64local_DosDateToTmuDate(UInt(((127 << 9 | 12 << 5 | 31) << 16) | (23 << 11 | 59 << 5 | 29)), tm)
+    LK.unz64local_DosDateToTmuDate(
+        UInt(((127 << 9 | 12 << 5 | 31) << 16) | (23 << 11 | 59 << 5 | 29)), tm
+    )
     @test (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec) ==
         (2107, 11, 31, 23, 59, 58)
 end
@@ -626,13 +629,19 @@ end
     @test nb3 == _b("a.t")
     # a zero-size buffer is not read into
     nb0 = _buf(2)
-    err0 = LK.unzGetCurrentFileInfo64(s, nothing, nb0, UInt(0), nothing, UInt(0), nothing, UInt(0))
+    err0 = LK.unzGetCurrentFileInfo64(
+        s, nothing, nb0, UInt(0), nothing, UInt(0), nothing, UInt(0)
+    )
     @test err0 == LK.UNZ_OK
     @test nb0 == _buf(2)
     # no info record, no buffers
-    @test LK.unzGetCurrentFileInfo64(s, nothing, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)) == LK.UNZ_OK
+    @test LK.unzGetCurrentFileInfo64(
+        s, nothing, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+    ) == LK.UNZ_OK
     # NULL
-    @test LK.unzGetCurrentFileInfo64(nothing, nothing, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)) == LK.UNZ_PARAMERROR
+    @test LK.unzGetCurrentFileInfo64(
+        nothing, nothing, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+    ) == LK.UNZ_PARAMERROR
     # an archive behind an sfx stub: the entry is found through byte_before_the_zipfile
     sfx = _open(vcat(fill(UInt8('s'), 7), _plain()))
     @test sfx.current_file_ok == 1
@@ -663,10 +672,13 @@ end
     @test s.cur_file_info_internal.offset_curfile == 0x28
     # every combination of the optional buffers reaches the same fields (the seek bookkeeping differs)
     for (n, e, c) in
-        ((false, false, true), (false, true, false), (true, false, false), (true, true, false),
-         (false, true, true), (true, false, true), (false, false, false))
+        ((false, false, true), (false, true, false), (true, false, false),
+        (true, true, false),
+        (false, true, true), (true, false, true), (false, false, false))
         nb2, eb2, cb2 = _buf(8), _buf(16), _buf(8)
-        (err, fi2) = _getinfo(s; nb=n ? nb2 : nothing, eb=e ? eb2 : nothing, cb=c ? cb2 : nothing)
+        (err, fi2) = _getinfo(
+            s; nb=n ? nb2 : nothing, eb=e ? eb2 : nothing, cb=c ? cb2 : nothing
+        )
         @test err == LK.UNZ_OK
         @test fi2.crc == 0x11223344
         n && @test nb2[1:3] == _b("one")
@@ -710,7 +722,8 @@ end
 
     # only the uncompressed size is a marker: the zip64 field holds that one value, nothing else changes
     one = _cdh(
-        _b("p"); extra=_xf(1, _le(0x100000007, 8)), usize=0xffffffff, csize=4, offset=0x30, disk=3
+        _b("p"); extra=_xf(1, _le(0x100000007, 8)), usize=0xffffffff, csize=4, offset=0x30,
+        disk=3
     )
     sp = _open(_cd_archive(one, 1))
     (err, fi) = _getinfo(sp)
@@ -754,7 +767,9 @@ LK.zio_seek(::_ErrSource, ::LK.ZMemStream, ::UInt64, ::Int)::Int = 0
     ) == LK.UNZ_BADZIPFILE
     @test fi.version == 99
     @test inner.offset_curfile == 77
-    @test LK.unzGetCurrentFileInfo64(sb, fi, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)) == LK.UNZ_BADZIPFILE
+    @test LK.unzGetCurrentFileInfo64(
+        sb, fi, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+    ) == LK.UNZ_BADZIPFILE
     @test LK.unzGoToNextFile(sb) == LK.UNZ_END_OF_LIST_OF_FILE
     # the same call on a good archive fills both records
     sg = _open(_plain())
@@ -893,7 +908,8 @@ end
     ff = s.z_filefunc
     function reader(; crc=0, wait=0, restu=0, raw=0, init=0, strm=C_NULL)
         return LK.file_in_zip64_read_info_s{LK.ZMemStream, LK.ZMemSource}(
-            UInt8[1, 2, 3], strm, 0, init, 0, 0, 0, 0, crc, wait, 0, restu, ff, s.filestream,
+            UInt8[1, 2, 3], strm, 0, init, 0, 0, 0, 0, crc, wait, 0, restu, ff,
+            s.filestream,
             0, 0, Cint(raw)
         )
     end
