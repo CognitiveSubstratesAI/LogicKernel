@@ -6158,11 +6158,35 @@ _manifest_filesex_plain() = (
 # ZIP1-1 — the minizip hand port (src/minizip/ioapi.jl, src/minizip/unzip.jl): the IO layer and the reader's first part. One entry set per source type
 # (`S`, handle `H`, the open function's argument `P`): the file and the memory source carry no term type, once; the stream source holds the local data
 # (`ZStreamSource{LD}`), checked for every payload type.
+# zipOpenNewFileInZip4_64's 19 arguments (src/minizip/zip.jl), `Z` the archive type or `Nothing`
+_zip_open_new_args(Z) = Tuple{
+    Z,
+    Union{Nothing, Vector{UInt8}},
+    Union{Nothing, LK.zip_fileinfo},
+    Union{Nothing, Vector{UInt8}},
+    UInt,
+    Union{Nothing, Vector{UInt8}},
+    UInt,
+    Union{Nothing, Vector{UInt8}},
+    Cint,
+    Cint,
+    Cint,
+    Cint,
+    Cint,
+    Cint,
+    Union{Nothing, Vector{UInt8}},
+    UInt,
+    UInt,
+    UInt,
+    Cint
+}
 _manifest_minizip_for(S, H, P) = begin
     FF, U = LK.ZFilefunc64_32{H, S}, LK.unz64_s{H, S}
+    Z = LK.zip64_internal{H, S}
     BV = Vector{UInt8}
     OB = Union{Nothing, Vector{UInt8}}
     OR = Union{Nothing, Base.RefValue{Cint}}
+    OGC = Union{Nothing, Base.RefValue{Union{Nothing, Vector{UInt8}}}}
     (
         (LK.zio_open, Tuple{S, P, Int}, false),
         (LK.zio_read, Tuple{S, H, BV, UInt}, false),
@@ -6228,7 +6252,13 @@ _manifest_minizip_for(S, H, P) = begin
         (LK.unzOpenCurrentFile, Tuple{U}, false),
         (LK.unzReadCurrentFile, Tuple{U, BV, UInt}, false),
         (LK.unzGetOffset64, Tuple{U}, false),
-        (LK.unzSetOffset64, Tuple{U, UInt64}, false)
+        (LK.unzSetOffset64, Tuple{U, UInt64}, false),
+        (LK.zip64local_putValue, Tuple{FF, H, UInt64, Int}, false),
+        (LK.zipOpen3, Tuple{P, Cint, OGC, FF}, false),
+        (LK.zipOpen2_64, Tuple{P, Cint, OGC, S}, false),
+        (LK.Write_LocalFileHeader, Tuple{Z, BV, UInt, OB}, false),
+        (LK.zipOpenNewFileInZip4_64, _zip_open_new_args(Z), false),
+        (LK.zip64FlushWriteBuffer, Tuple{Z}, false)
     )
 end
 _manifest_minizip(T) =
@@ -6237,6 +6267,13 @@ _manifest_minizip_plain() = (
     _manifest_minizip_for(LK.ZFileSource, LK.IOSTREAM, String)...,
     _manifest_minizip_for(LK.ZMemSource, LK.ZMemStream, LK.ZMemStream)...,
     (LK.zlib_crc32, Tuple{UInt, Ptr{UInt8}, UInt32}, false),
+    (LK.zip64local_putValue_inmemory, Tuple{Vector{UInt8}, Int, UInt64, Int}, false),
+    (LK.zip64local_TmzDateToDosDate, Tuple{LK.tm_zip}, false),
+    (LK.allocate_new_datablock, Tuple{}, false),
+    (LK.init_linkedlist, Tuple{LK.linkedlist_data}, false),
+    (LK.add_data_in_datablock, Tuple{LK.linkedlist_data, Vector{UInt8}, UInt}, false),
+    (LK.add_data_in_datablock, Tuple{Nothing, Vector{UInt8}, UInt}, false),
+    (LK.zipOpenNewFileInZip4_64, _zip_open_new_args(Nothing), false),
     (LK.unzClone, Tuple{Nothing}, false),
     (LK.unzClose, Tuple{Nothing}, false),
     (LK.unzGoToFirstFile, Tuple{Nothing}, false),
