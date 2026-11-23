@@ -961,7 +961,8 @@ _lh(
     extra=UInt8[], magic=0x04034b50, data=_DATA
 ) = vcat(
     _le(magic, 4), _le(10, 2), _le(flag, 2), _le(method, 2), _le(time, 2), _le(date, 2),
-    _le(crc, 4), _le(csize, 4), _le(usize, 4), _le(length(name), 2), _le(length(extra), 2),
+    _le(crc, 4), _le(csize, 4), _le(usize, 4), _le(length(name), 2),
+    _le(length(extra), 2),
     name, extra, data
 )
 
@@ -1014,7 +1015,7 @@ _coh(bytes) = LK.unz64local_CheckCurrentFileCoherencyHeader(_open(bytes))
     s = _open(a)
     @test s.byte_before_the_zipfile == 7
     @test LK.unz64local_CheckCurrentFileCoherencyHeader(s) ==
-          (LK.UNZ_OK, Cuint(5), UInt64(35), Cuint(0))
+        (LK.UNZ_OK, Cuint(5), UInt64(35), Cuint(0))
     # the entry's offset is followed: a header at the wrong place has the wrong magic
     s = _open(_plain())
     s.cur_file_info_internal.offset_curfile = 1
@@ -1027,13 +1028,14 @@ _coh(bytes) = LK.unz64local_CheckCurrentFileCoherencyHeader(_open(bytes))
     # the methods stored (0), bzip2 (12) and deflate (8) are known, 99 is not
     @test _coh(_arch1(_lh(_NAME; method=8), _cdh(_NAME; method=8)))[1] == LK.UNZ_OK
     @test _coh(_arch1(_lh(_NAME; method=12), _cdh(_NAME; method=12)))[1] == LK.UNZ_OK
-    @test _coh(_arch1(_lh(_NAME; method=99), _cdh(_NAME; method=99)))[1] == LK.UNZ_BADZIPFILE
+    @test _coh(_arch1(_lh(_NAME; method=99), _cdh(_NAME; method=99)))[1] ==
+        LK.UNZ_BADZIPFILE
     # the crc, the compressed size and the uncompressed size must be the central ones, unless bit 3 of the local flags says they follow the data
     @test _coh(_arch1(_lh(_NAME; crc=1), _cdh(_NAME)))[1] == LK.UNZ_BADZIPFILE
     @test _coh(_arch1(_lh(_NAME; csize=4), _cdh(_NAME)))[1] == LK.UNZ_BADZIPFILE
     @test _coh(_arch1(_lh(_NAME; usize=4), _cdh(_NAME)))[1] == LK.UNZ_BADZIPFILE
     @test _coh(_arch1(_lh(_NAME; flag=8, crc=0, csize=0, usize=0), _cdh(_NAME)))[1] ==
-          LK.UNZ_OK
+        LK.UNZ_OK
     @test _coh(_arch1(_lh(_NAME; flag=8, crc=1), _cdh(_NAME)))[1] == LK.UNZ_OK
     @test _coh(_arch1(_lh(_NAME; flag=8, csize=4), _cdh(_NAME)))[1] == LK.UNZ_OK
     @test _coh(_arch1(_lh(_NAME; flag=8, usize=4), _cdh(_NAME)))[1] == LK.UNZ_OK
@@ -1043,27 +1045,27 @@ _coh(bytes) = LK.unz64local_CheckCurrentFileCoherencyHeader(_open(bytes))
     @test _coh(_arch1(_lh(_NAME; usize=0xffffffff), _cdh(_NAME)))[1] == LK.UNZ_OK
     # the name length: refused, and the sizes are still computed (the C adds them before it returns): 4 + 0, offset 30 + 4
     @test _coh(_arch1(_lh(_b("a.tx"); data=_DATA), _cdh(_NAME))) ==
-          (LK.UNZ_BADZIPFILE, Cuint(4), UInt64(34), Cuint(0))
+        (LK.UNZ_BADZIPFILE, Cuint(4), UInt64(34), Cuint(0))
     # a failing seek: UNZ_ERRNO and the sizes zero
     sk = LK.unz64_s(LK.ZFilefunc64_32(_BadSeekSource()), Cint(1), _mem(_plain()))
     @test LK.unz64local_CheckCurrentFileCoherencyHeader(sk) ==
-          (LK.UNZ_ERRNO, Cuint(0), UInt64(0), Cuint(0))
+        (LK.UNZ_ERRNO, Cuint(0), UInt64(0), Cuint(0))
     # a read error in every field: UNZ_ERRNO, the extra field offset 0 + 30 + 0
     se = LK.unz64_s(LK.ZFilefunc64_32(_ErrSource()), Cint(1), _mem(UInt8[]))
     @test LK.unz64local_CheckCurrentFileCoherencyHeader(se) ==
-          (LK.UNZ_ERRNO, Cuint(0), UInt64(30), Cuint(0))
+        (LK.UNZ_ERRNO, Cuint(0), UInt64(30), Cuint(0))
 end
 
 @testset "unzOpenCurrentFile3 on a stored entry (unzip.c 1377-1545)" begin
     ro(s) = s.pfile_in_zip_read
     # no archive, a password (NOUNCRYPT), no usable entry
     @test LK.unzOpenCurrentFile3(nothing, nothing, nothing, Cint(0), nothing) ==
-          LK.UNZ_PARAMERROR
+        LK.UNZ_PARAMERROR
     @test LK.unzOpenCurrentFile(nothing) == LK.UNZ_PARAMERROR
     s = _open(_plain())
     @test s.current_file_ok == 1
     @test LK.unzOpenCurrentFile3(s, nothing, nothing, Cint(0), _b("pw")) ==
-          LK.UNZ_PARAMERROR
+        LK.UNZ_PARAMERROR
     @test ro(s) === nothing
     s.current_file_ok = 0
     @test LK.unzOpenCurrentFile(s) == LK.UNZ_PARAMERROR
