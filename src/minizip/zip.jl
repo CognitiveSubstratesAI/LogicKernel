@@ -287,12 +287,14 @@ function zipOpen3(
         z_filefunc, pathname,
         if (append == APPEND_STATUS_CREATE)
             (
-            ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_WRITE | ZLIB_FILEFUNC_MODE_CREATE
-        )
+                ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_WRITE |
+                ZLIB_FILEFUNC_MODE_CREATE
+            )
         else
             (
-            ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_WRITE | ZLIB_FILEFUNC_MODE_EXISTING
-        )
+                ZLIB_FILEFUNC_MODE_READ | ZLIB_FILEFUNC_MODE_WRITE |
+                ZLIB_FILEFUNC_MODE_EXISTING
+            )
         end
     )
 
@@ -695,7 +697,8 @@ function zipWriteInFileInZip(zi::zip64_internal, buf::Vector{UInt8}, len::UInt):
                 uTotalOutBefore = z_stream_total_out(strm)
                 err = zlib_deflate!(strm, Z_NO_FLUSH)
 
-                zi.ci.pos_in_buffered_data += (z_stream_total_out(strm) - uTotalOutBefore) % Cuint
+                zi.ci.pos_in_buffered_data +=
+                    (z_stream_total_out(strm) - uTotalOutBefore) % Cuint
             else
                 if z_stream_avail_in(strm) < z_stream_avail_out(strm)
                     copy_this = z_stream_avail_in(strm)
@@ -713,10 +716,12 @@ function zipWriteInFileInZip(zi::zip64_internal, buf::Vector{UInt8}, len::UInt):
                 z_stream_set_next_in!(strm, pin + copy_this)
                 z_stream_set_next_out!(strm, pout + copy_this)
                 unsafe_store!(
-                    Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_IN), z_stream_total_in(strm) + copy_this
+                    Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_IN),
+                    z_stream_total_in(strm) + copy_this
                 )
                 unsafe_store!(
-                    Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_OUT), z_stream_total_out(strm) + copy_this
+                    Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_OUT),
+                    z_stream_total_out(strm) + copy_this
                 )
                 zi.ci.pos_in_buffered_data += copy_this
             end
@@ -755,7 +760,8 @@ function zipCloseFileInZipRaw64(
             end
             uTotalOutBefore = z_stream_total_out(strm)
             err = zlib_deflate!(strm, Z_FINISH)
-            zi.ci.pos_in_buffered_data += (z_stream_total_out(strm) - uTotalOutBefore) % Cuint
+            zi.ci.pos_in_buffered_data +=
+                (z_stream_total_out(strm) - uTotalOutBefore) % Cuint
         end
     end
     # (`else if ((zi->ci.method == Z_BZIP2ED) && (!zi->ci.raw))`: absent, DIVERGES 17)
@@ -879,7 +885,12 @@ function zipCloseFileInZipRaw64(
 
         cur_pos_inzip = ZTELL64(zi.z_filefunc, zi.filestream)
 
-        if ZSEEK64(zi.z_filefunc, zi.filestream, zi.ci.pos_local_header + 14, ZLIB_FILEFUNC_SEEK_SET) != 0
+        if ZSEEK64(
+            zi.z_filefunc,
+            zi.filestream,
+            zi.ci.pos_local_header + 14,
+            ZLIB_FILEFUNC_SEEK_SET
+        ) != 0
             err = ZIP_ERRNO
         end
 
@@ -890,16 +901,25 @@ function zipCloseFileInZipRaw64(
         if uncompressed_size >= 0xffffffff || compressed_size >= 0xffffffff
             if zi.ci.pos_zip64extrainfo > 0
                 # Update the size in the ZIP64 extended field.
-                if ZSEEK64(zi.z_filefunc, zi.filestream, zi.ci.pos_zip64extrainfo + 4, ZLIB_FILEFUNC_SEEK_SET) != 0
+                if ZSEEK64(
+                    zi.z_filefunc,
+                    zi.filestream,
+                    zi.ci.pos_zip64extrainfo + 4,
+                    ZLIB_FILEFUNC_SEEK_SET
+                ) != 0
                     err = ZIP_ERRNO
                 end
 
                 if err == ZIP_OK # compressed size, unknown
-                    err = zip64local_putValue(zi.z_filefunc, zi.filestream, uncompressed_size, 8)
+                    err = zip64local_putValue(
+                        zi.z_filefunc, zi.filestream, uncompressed_size, 8
+                    )
                 end
 
                 if err == ZIP_OK # uncompressed size, unknown
-                    err = zip64local_putValue(zi.z_filefunc, zi.filestream, compressed_size, 8)
+                    err = zip64local_putValue(
+                        zi.z_filefunc, zi.filestream, compressed_size, 8
+                    )
                 end
             else
                 err = ZIP_BADZIPFILE # Caller passed zip64 = 0, so no room for zip64 info -> fatal
@@ -910,7 +930,9 @@ function zipCloseFileInZipRaw64(
             end
 
             if err == ZIP_OK # uncompressed size, unknown
-                err = zip64local_putValue(zi.z_filefunc, zi.filestream, uncompressed_size, 4)
+                err = zip64local_putValue(
+                    zi.z_filefunc, zi.filestream, uncompressed_size, 4
+                )
             end
         end
 
@@ -950,7 +972,9 @@ function Write_Zip64EndOfCentralDirectoryLocator(
     err = ZIP_OK
     pos = zip64eocd_pos_inzip - zi.add_position_when_writing_offset
 
-    err = zip64local_putValue(zi.z_filefunc, zi.filestream, UInt64(ZIP64ENDLOCHEADERMAGIC), 4)
+    err = zip64local_putValue(
+        zi.z_filefunc, zi.filestream, UInt64(ZIP64ENDLOCHEADERMAGIC), 4
+    )
 
     # num disks
     if err == ZIP_OK # number of the disk with the start of the central directory
@@ -1040,7 +1064,9 @@ function Write_EndOfCentralDirectoryRecord(
         if zi.number_entry >= 0xFFFF
             err = zip64local_putValue(zi.z_filefunc, zi.filestream, UInt64(0xffff), 2) # use value in ZIP64 record
         else
-            err = zip64local_putValue(zi.z_filefunc, zi.filestream, UInt64(zi.number_entry), 2)
+            err = zip64local_putValue(
+                zi.z_filefunc, zi.filestream, UInt64(zi.number_entry), 2
+            )
         end
     end
 
@@ -1048,7 +1074,9 @@ function Write_EndOfCentralDirectoryRecord(
         if zi.number_entry >= 0xFFFF
             err = zip64local_putValue(zi.z_filefunc, zi.filestream, UInt64(0xffff), 2) # use value in ZIP64 record
         else
-            err = zip64local_putValue(zi.z_filefunc, zi.filestream, UInt64(zi.number_entry), 2)
+            err = zip64local_putValue(
+                zi.z_filefunc, zi.filestream, UInt64(zi.number_entry), 2
+            )
         end
     end
 
@@ -1086,7 +1114,9 @@ function Write_GlobalComment(
     err = zip64local_putValue(zi.z_filefunc, zi.filestream, UInt64(size_global_comment), 2)
 
     if err == ZIP_OK && size_global_comment > 0
-        if ZWRITE64(zi.z_filefunc, zi.filestream, global_comment::Vector{UInt8}, size_global_comment) != size_global_comment
+        if ZWRITE64(
+            zi.z_filefunc, zi.filestream, global_comment::Vector{UInt8}, size_global_comment
+        ) != size_global_comment
             err = ZIP_ERRNO
         end
     end
@@ -1116,7 +1146,9 @@ function zipClose(
         ldi = zi.central_dir.first_block
         while ldi !== nothing
             if err == ZIP_OK && ldi.filled_in_this_block > 0
-                if ZWRITE64(zi.z_filefunc, zi.filestream, ldi.data, ldi.filled_in_this_block) !=
+                if ZWRITE64(
+                    zi.z_filefunc, zi.filestream, ldi.data, ldi.filled_in_this_block
+                ) !=
                     ldi.filled_in_this_block
                     err = ZIP_ERRNO
                 end
