@@ -6224,7 +6224,10 @@ _manifest_minizip_for(S, H, P) = begin
         (LK.unzCloseCurrentFile, Tuple{U}, false),
         (LK.unz64local_CheckCurrentFileCoherencyHeader, Tuple{U}, false),
         (LK.unzOpenCurrentFile3, Tuple{U, OR, OR, Cint, OB}, false),
-        (LK.unzOpenCurrentFile, Tuple{U}, false)
+        (LK.unzOpenCurrentFile, Tuple{U}, false),
+        (LK.unzReadCurrentFile, Tuple{U, BV, UInt}, false),
+        (LK.unzGetOffset64, Tuple{U}, false),
+        (LK.unzSetOffset64, Tuple{U, UInt64}, false)
     )
 end
 _manifest_minizip(T) =
@@ -6239,6 +6242,9 @@ _manifest_minizip_plain() = (
     (LK.unzGoToNextFile, Tuple{Nothing}, false),
     (LK.unzCloseCurrentFile, Tuple{Nothing}, false),
     (LK.unzOpenCurrentFile, Tuple{Nothing}, false),
+    (LK.unzReadCurrentFile, Tuple{Nothing, Vector{UInt8}, UInt}, false),
+    (LK.unzGetOffset64, Tuple{Nothing}, false),
+    (LK.unzSetOffset64, Tuple{Nothing, UInt64}, false),
     (LK.unzOpenCurrentFile3, Tuple{Nothing, Nothing, Nothing, Cint, Nothing}, false),
     (LK.unzLocateFile, Tuple{Nothing, Vector{UInt8}, Int}, false),
     (
