@@ -6258,7 +6258,16 @@ _manifest_minizip_for(S, H, P) = begin
         (LK.zipOpen2_64, Tuple{P, Cint, OGC, S}, false),
         (LK.Write_LocalFileHeader, Tuple{Z, BV, UInt, OB}, false),
         (LK.zipOpenNewFileInZip4_64, _zip_open_new_args(Z), false),
-        (LK.zip64FlushWriteBuffer, Tuple{Z}, false)
+        (LK.zip64FlushWriteBuffer, Tuple{Z}, false),
+        (LK.zipWriteInFileInZip, Tuple{Z, BV, UInt}, false),
+        (LK.zipCloseFileInZipRaw64, Tuple{Z, UInt64, UInt}, false),
+        (LK.zipCloseFileInZipRaw, Tuple{Z, UInt, UInt}, false),
+        (LK.zipCloseFileInZip, Tuple{Z}, false),
+        (LK.Write_Zip64EndOfCentralDirectoryLocator, Tuple{Z, UInt64}, false),
+        (LK.Write_Zip64EndOfCentralDirectoryRecord, Tuple{Z, UInt, UInt64}, false),
+        (LK.Write_EndOfCentralDirectoryRecord, Tuple{Z, UInt, UInt64}, false),
+        (LK.Write_GlobalComment, Tuple{Z, OB}, false),
+        (LK.zipClose, Tuple{Z, OB}, false)
     )
 end
 _manifest_minizip(T) =
@@ -6274,6 +6283,12 @@ _manifest_minizip_plain() = (
     (LK.add_data_in_datablock, Tuple{LK.linkedlist_data, Vector{UInt8}, UInt}, false),
     (LK.add_data_in_datablock, Tuple{Nothing, Vector{UInt8}, UInt}, false),
     (LK.zipOpenNewFileInZip4_64, _zip_open_new_args(Nothing), false),
+    (LK.zipWriteInFileInZip, Tuple{Nothing, Vector{UInt8}, UInt}, false),
+    (LK.zipCloseFileInZipRaw64, Tuple{Nothing, UInt64, UInt}, false),
+    (LK.zipCloseFileInZipRaw, Tuple{Nothing, UInt, UInt}, false),
+    (LK.zipCloseFileInZip, Tuple{Nothing}, false),
+    (LK.free_linkedlist, Tuple{LK.linkedlist_data}, false),
+    (LK.zipClose, Tuple{Nothing, Union{Nothing, Vector{UInt8}}}, false),
     (LK.unzClone, Tuple{Nothing}, false),
     (LK.unzClose, Tuple{Nothing}, false),
     (LK.unzGoToFirstFile, Tuple{Nothing}, false),
