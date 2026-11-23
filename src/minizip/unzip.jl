@@ -773,7 +773,10 @@ function unzLocateFile(
         )
 
         if err == UNZ_OK
-            n = something(findfirst(==(0x00), szCurrentFileName), length(szCurrentFileName) + 1) - 1
+            n =
+                something(
+                    findfirst(==(0x00), szCurrentFileName), length(szCurrentFileName) + 1
+                ) - 1
             if unzStringFileNameCompare(
                 @view(szCurrentFileName[1:n]), szFileName, Int(iCaseSensitivity)
             ) == 0
