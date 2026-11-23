@@ -38,6 +38,15 @@
 #  10. `unzCloseCurrentFile`: the C embeds the `z_stream` in the entry record and `free`s the record; here the record is `z_stream_alloc`'s
 #      pointer, which this function releases with `z_stream_free` after `inflateEnd` (a NULL pointer skips `inflateEnd`); `free(read_buffer)` is an
 #      empty vector.
+#  11. ZIP1-2c: `unz64local_CheckCurrentFileCoherencyHeader`'s out-parameters (`piSizeVar`, `poffset_local_extrafield`, `psize_local_extrafield`) are the
+#      tuple `(err, iSizeVar, offset, size)`; the early `return UNZ_ERRNO` on a failed seek answers the zeroed outputs, as the C's initialised ones.
+#  12. ZIP1-2c: `unzOpenCurrentFile3`: `int *method`, `int *level` are `nothing` or a `Ref{Cint}`; `password` is `nothing` or a byte vector, and a
+#      non-NULL one is UNZ_PARAMERROR (the C's `#else` of `#ifndef NOUNCRYPT`: NOUNCRYPT is defined at the top of unzip.c, so there is no `keys` /
+#      `pcrc_32_tab`); the record `pfile_in_zip_read_info` is built once its fields are known (the C allocates it first and fills it in turn: nothing in
+#      between reads it) and its `z_stream` is ALWAYS allocated (the C embeds it; a stored entry's `unzReadCurrentFile` uses `stream.avail_in` and
+#      `next_in` too), released by `unzCloseCurrentFile` or by the failed-init return; `ALLOC` failures (NULL returns) are not modelled; a bzip2 entry
+#      (method 12) without HAVE_BZIP2 is read raw (`raw = 1`), as the C's `#else`; `err = UNZ_BADZIPFILE` for an unknown method is dead, as in the C (the
+#      coherency check has already refused the entry).
 
 # unzip.h and zlib.h: the return codes.
 const Z_ERRNO = Cint(-1)                          # zlib.h
@@ -821,6 +830,193 @@ function unzCloseCurrentFile(s::unz64_s)::Cint
     s.pfile_in_zip_read = nothing
     return err
 end
+
+# PORT: unzip.c unz64local_CheckCurrentFileCoherencyHeader (1291-1371): read the local header of the current entry and check it against the central directory
+# info; answers `(err, iSizeVar, offset_local_extrafield, size_local_extrafield)`: the size of the file name plus the extra field in the local header, the
+# offset and the size of the local extra field
+# DIVERGES: 5. 9. 11.
+function unz64local_CheckCurrentFileCoherencyHeader(
+    s::unz64_s
+)::Tuple{Cint, Cuint, UInt64, Cuint}
+    err = UNZ_OK
+    ff = s.z_filefunc
+    fs = s.filestream
+    piSizeVar = Cuint(0)
+    poffset_local_extrafield = UInt64(0)
+    psize_local_extrafield = Cuint(0)
+
+    if ZSEEK64(
+        ff, fs, s.cur_file_info_internal.offset_curfile + s.byte_before_the_zipfile,
+        ZLIB_FILEFUNC_SEEK_SET
+    ) != 0
+        return (UNZ_ERRNO, piSizeVar, poffset_local_extrafield, psize_local_extrafield)
+    end
+
+    if err == UNZ_OK
+        (e, uMagic) = unz64local_getLong(ff, fs)
+        if e != UNZ_OK
+            err = UNZ_ERRNO
+        elseif uMagic != 0x04034b50
+            err = UNZ_BADZIPFILE
+        end
+    end
+
+    (e, uData) = unz64local_getShort(ff, fs)                    # version
+    e != UNZ_OK && (err = UNZ_ERRNO)
+
+    (e, uFlags) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+
+    (e, uData) = unz64local_getShort(ff, fs)                    # compression method
+    if e != UNZ_OK
+        err = UNZ_ERRNO
+    elseif err == UNZ_OK && uData != s.cur_file_info.compression_method
+        err = UNZ_BADZIPFILE
+    end
+
+    if err == UNZ_OK && s.cur_file_info.compression_method != 0 &&
+       s.cur_file_info.compression_method != Z_BZIP2ED &&
+       s.cur_file_info.compression_method != Z_DEFLATED
+        err = UNZ_BADZIPFILE
+    end
+
+    (e, uData) = unz64local_getLong(ff, fs)                     # date/time
+    e != UNZ_OK && (err = UNZ_ERRNO)
+
+    (e, uData) = unz64local_getLong(ff, fs)                     # crc
+    if e != UNZ_OK
+        err = UNZ_ERRNO
+    elseif err == UNZ_OK && uData != s.cur_file_info.crc && (uFlags & 8) == 0
+        err = UNZ_BADZIPFILE
+    end
+
+    (e, uData) = unz64local_getLong(ff, fs)                     # size compr
+    if e != UNZ_OK
+        err = UNZ_ERRNO
+    elseif uData != 0xFFFFFFFF && err == UNZ_OK &&
+           uData != s.cur_file_info.compressed_size && (uFlags & 8) == 0
+        err = UNZ_BADZIPFILE
+    end
+
+    (e, uData) = unz64local_getLong(ff, fs)                     # size uncompr
+    if e != UNZ_OK
+        err = UNZ_ERRNO
+    elseif uData != 0xFFFFFFFF && err == UNZ_OK &&
+           uData != s.cur_file_info.uncompressed_size && (uFlags & 8) == 0
+        err = UNZ_BADZIPFILE
+    end
+
+    (e, size_filename) = unz64local_getShort(ff, fs)
+    if e != UNZ_OK
+        err = UNZ_ERRNO
+    elseif err == UNZ_OK && size_filename != s.cur_file_info.size_filename
+        err = UNZ_BADZIPFILE
+    end
+
+    piSizeVar += size_filename % Cuint
+
+    (e, size_extra_field) = unz64local_getShort(ff, fs)
+    e != UNZ_OK && (err = UNZ_ERRNO)
+    poffset_local_extrafield =
+        s.cur_file_info_internal.offset_curfile + UInt64(SIZEZIPLOCALHEADER) +
+        UInt64(size_filename)
+    psize_local_extrafield = size_extra_field % Cuint
+
+    piSizeVar += size_extra_field % Cuint
+
+    return (err, piSizeVar, poffset_local_extrafield, psize_local_extrafield)
+end
+
+# PORT: unzip.c unzOpenCurrentFile3 (1377-1545): open for reading data the current file in the zipfile; UNZ_OK when it is opened
+# DIVERGES: 5. 12.
+unzOpenCurrentFile3(::Nothing, ::Any...)::Cint = UNZ_PARAMERROR         # file==NULL
+function unzOpenCurrentFile3(
+    s::unz64_s{H, S}, method::Union{Nothing, Base.RefValue{Cint}},
+    level::Union{Nothing, Base.RefValue{Cint}}, raw::Cint,
+    password::Union{Nothing, Vector{UInt8}}
+)::Cint where {H, S}
+    err = UNZ_OK
+    password !== nothing && return UNZ_PARAMERROR                       # NOUNCRYPT
+
+    s.current_file_ok == 0 && return UNZ_PARAMERROR
+
+    if s.pfile_in_zip_read !== nothing
+        unzCloseCurrentFile(s)
+    end
+
+    (e, iSizeVar, offset_local_extrafield, size_local_extrafield) =
+        unz64local_CheckCurrentFileCoherencyHeader(s)
+    e != UNZ_OK && return UNZ_BADZIPFILE
+
+    read_buffer = Vector{UInt8}(undef, UNZ_BUFSIZE)
+    stream = z_stream_alloc()                                           # the C embeds the z_stream in the record
+    pos_local_extrafield = UInt64(0)
+    stream_initialised = UInt(0)
+
+    if method !== nothing
+        method[] = s.cur_file_info.compression_method % Cint
+    end
+
+    if level !== nothing
+        level[] = 6
+        flag6 = s.cur_file_info.flag & 0x06
+        if flag6 == 6
+            level[] = 1
+        elseif flag6 == 4
+            level[] = 2
+        elseif flag6 == 2
+            level[] = 9
+        end
+    end
+
+    if s.cur_file_info.compression_method != 0 &&
+       s.cur_file_info.compression_method != Z_BZIP2ED &&
+       s.cur_file_info.compression_method != Z_DEFLATED
+        err = UNZ_BADZIPFILE
+    end
+
+    unsafe_store!(Ptr{UInt}(stream + Z_STREAM_OFF_TOTAL_OUT), UInt(0))  # stream.total_out = 0
+
+    if s.cur_file_info.compression_method == Z_BZIP2ED && raw == 0
+        raw = Cint(1)                                                   # no HAVE_BZIP2
+    elseif s.cur_file_info.compression_method == Z_DEFLATED && raw == 0
+        unsafe_store!(Ptr{Ptr{Cvoid}}(stream + Z_STREAM_OFF_ZALLOC), C_NULL)
+        unsafe_store!(Ptr{Ptr{Cvoid}}(stream + Z_STREAM_OFF_ZFREE), C_NULL)
+        unsafe_store!(Ptr{Ptr{Cvoid}}(stream + Z_STREAM_OFF_OPAQUE), C_NULL)
+        unsafe_store!(Ptr{Ptr{Cvoid}}(stream + Z_STREAM_OFF_NEXT_IN), C_NULL)
+        unsafe_store!(Ptr{Cuint}(stream + Z_STREAM_OFF_AVAIL_IN), Cuint(0))
+
+        err = zlib_inflate_init2!(stream, Cint(-MAX_WBITS))
+        if err == Z_OK
+            stream_initialised = UInt(Z_DEFLATED)
+        else
+            z_stream_free(stream)                                       # free(read_buffer); free(pfile_in_zip_read_info)
+            return err
+        end
+    end
+
+    pfile_in_zip_read_info = file_in_zip64_read_info_s{H, S}(
+        read_buffer, stream,
+        s.cur_file_info_internal.offset_curfile + UInt64(SIZEZIPLOCALHEADER) +
+        UInt64(iSizeVar),
+        stream_initialised, offset_local_extrafield, size_local_extrafield,
+        pos_local_extrafield, UInt64(0), UInt(0), s.cur_file_info.crc,
+        s.cur_file_info.compressed_size, s.cur_file_info.uncompressed_size,
+        s.z_filefunc, s.filestream, s.cur_file_info.compression_method,
+        s.byte_before_the_zipfile, raw
+    )
+
+    unsafe_store!(Ptr{Cuint}(stream + Z_STREAM_OFF_AVAIL_IN), Cuint(0))  # stream.avail_in = 0
+
+    s.pfile_in_zip_read = pfile_in_zip_read_info
+    s.encrypted = 0
+
+    return UNZ_OK
+end
+
+# PORT: unzip.c unzOpenCurrentFile (1547-1549)
+unzOpenCurrentFile(::Nothing)::Cint = UNZ_PARAMERROR
+unzOpenCurrentFile(s::unz64_s)::Cint = unzOpenCurrentFile3(s, nothing, nothing, Cint(0), nothing)
 
 # PORT: unzip.c unzOpenInternal (526-703): open a Zip file; `path` is what the source's open function takes (a file name, a stream, a memory region)
 # DIVERGES: 1. 3.
