@@ -80,7 +80,6 @@ struct ZMemSource <: ZipSource{ZMemStream} end
 struct ZFilefunc64_32{H, S <: ZipSource{H}}
     zfile_func64::S
 end
-ZFilefunc64_32(src::S) where {H, S <: ZipSource{H}} = ZFilefunc64_32{H, S}(src)
 
 # ── the file source: pl-zip.c 233-296 ────────────────────────────────────────────────────────────────────────────────────
 
