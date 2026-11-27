@@ -71,6 +71,12 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "log10, lgamma): sin, cos, tan, asin, acos, atan, atan2, exp, log, sqrt, pow… as swipl calls them (Julia's own differ from glibc in the last digit and throw where " *
         "C gives a NaN); each passes and returns Float64 values only — no pointer, no buffer"
     ),
+    "pl-gmp.jl ccall" => (
+        2,
+        "AR1 (pl-gmp.c, pl-arith.c): the C library's fegetround and fesetround of <fenv.h>, as upstream calls them " *
+        "(Base.Rounding's raw functions reach the same libm through calls AllocCheck reports as allocating); " *
+        "each passes at most one Cint and returns a Cint, no pointer, no buffer"
+    ),
     "default_term.jl unsafe_convert" => (
         1,
         "sym_first_byte (D-0140): the interned Symbol's name pointer (jl_symbol_name), as upstream's " *
