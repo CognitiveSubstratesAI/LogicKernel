@@ -1532,7 +1532,7 @@ function _mt_getnext!(mt::Vector{UInt32})::UInt32
 end
 
 # GMP source (not swipl-devel): randmt.c randget_mt
-"`nbits` random bits as an integer (GMP `_gmp_rand` on the twister: whole limbs as two words, low word first; a partial limb keeps its low bits)."
+"`nbits` random bits as an integer (GMP `_gmp_rand` on the twister: whole limbs as two words, low word first; a partial limb draws one word up to 32 bits, two above, and keeps its low bits)."
 function _mt_randget!(mt::Vector{UInt32}, nbits::Int)::BigInt
     nlimbs, rbits = divrem(nbits, 64)
     limbs = Vector{UInt64}(undef, nlimbs)
@@ -1545,9 +1545,11 @@ function _mt_randget!(mt::Vector{UInt32}, nbits::Int)::BigInt
         if rbits < 32
             top = UInt64(_mt_getnext!(mt)) & ((UInt64(1) << rbits) - 1)
         else
-            lo = UInt64(_mt_getnext!(mt))
-            hi = UInt64(_mt_getnext!(mt)) & ((UInt64(1) << (rbits - 32)) - 1)
-            top = lo | (hi << 32)
+            top = UInt64(_mt_getnext!(mt))
+            if rbits > 32                                   # 32 bits draw one word
+                hi = UInt64(_mt_getnext!(mt)) & ((UInt64(1) << (rbits - 32)) - 1)
+                top |= hi << 32
+            end
         end
     end
     # the limbs were drawn low limb first, the partial limb last (GMP fills dest[0..] upwards)
