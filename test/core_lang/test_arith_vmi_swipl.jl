@@ -286,8 +286,11 @@ _vfi(name, arity) = LKV.indexArithFunction(_VT, sym_key(_vs(name)), arity)
         _VT[_vs(:to_zero), _vg(0), _vg(0)]
     )
     @test ok(rc) && st[1].f == 1.0 / 3                          # toward zero: the nearest here
-    for (bad, formal) in (
-        (_vs(:foo), "domain_error"), (_vg(1), "type_error"), (_vv(), "instantiation_error")
+    # the formals are pl-error.c's at the pin (swipl cannot run a hand-built clause): a `domain_error/2` and a
+    # `type_error/2` compound; `ERR_TYPE` with an unbound culprit goes to `ERR_INSTANTIATION`, whose formal is an atom
+    for (bad, formal, fkind) in (
+        (_vs(:foo), "domain_error", EXPR), (_vg(1), "type_error", EXPR),
+        (_vv(), "instantiation_error", SYM)
     )
         rc, out = run(
             LKV.code[
@@ -302,7 +305,9 @@ _vfi(name, arity) = LKV.indexArithFunction(_VT, sym_key(_vs(name)), arity)
             _VT[bad, _vg(0), _vg(0)]
         )
         @test rc == LKV.PL_S_EXCEPTION && ld.arith_top == 0
-        @test sym_text(child(child(out, 2), 1)) == formal
+        fm = child(out, 2)                                      # error(Formal, Context)
+        @test kind(fm) === fkind
+        @test sym_text(fkind === SYM ? fm : child(fm, 1)) == formal
         @test LKV.fegetround() == LKV.FE_TONEAREST
     end
 end
