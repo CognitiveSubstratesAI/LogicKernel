@@ -182,14 +182,16 @@ end
     ld = LK.PL_local_data{_TL}(gd)
     st, _ = LK.load_file!(gd, ld, _RO_PL)
     @test st === :ok
+    # t6 has no arithmetic of its own, it calls rt/2 four times: rt/2's clause stands in for it
+    ownr(i) = i == 6 ? ("rt", 2) : ("t$i", 1)
     for i in 0:14
-        cd = _ro_codes(gd, "t$i", 1)
+        cd = _ro_codes(gd, ownr(i)...)
         @test cd !== nothing
         cd === nothing && continue
         @test LK.A_ENTER in cd
     end
     for i in 0:11
-        cd = _ro_codes(gd, "t$i", 1)
+        cd = _ro_codes(gd, ownr(i)...)
         cd === nothing && continue
         @test (LK.A_IS in cd) || (LK.A_FIRSTVAR_IS in cd)
     end
@@ -207,12 +209,14 @@ end
         cd = _ro_codes(gd, name, 2)
         @test cd !== nothing && (LK.A_ROUNDTOWARDS_V in cd)
     end
-    # t24/t25: a variable bound to a compound is evaluated by A_VAR inside the roundtoward (the walk without the flag's mode)
+    # t24/t25: a variable bound to a compound is evaluated by the A_VAR instructions inside the roundtoward (the walk without
+    # the flag's mode). Slots 0..2 have their own opcodes (pl-comp.c compileArithArgument): the pin's vm_list shows `a_var1`
+    # in t24/1 (X is the clause's second variable) and `a_var0` in rtx/3 (X is the first argument)
     let cd = _ro_codes(gd, "t24", 1)
-        @test cd !== nothing && (LK.A_ROUNDTOWARDS_A in cd) && (LK.A_VAR in cd)
+        @test cd !== nothing && (LK.A_ROUNDTOWARDS_A in cd) && (LK.A_VAR1 in cd)
     end
     let cd = _ro_codes(gd, "rtx", 3)
-        @test cd !== nothing && (LK.A_ROUNDTOWARDS_V in cd) && (LK.A_VAR in cd)
+        @test cd !== nothing && (LK.A_ROUNDTOWARDS_V in cd) && (LK.A_VAR0 in cd)
     end
     # the rows that follow a leaked mode: the compiled is/2 (A_IS: a head variable; A_FIRSTVAR_IS: a first occurrence) and a comparison
     let cd = _ro_codes(gd, "lead_is", 1)
