@@ -519,9 +519,14 @@ end
     # in pl_set_prolog_stack4_va (src/pl-setup.jl, owner R2 F1b) went (184 -> 183); the Q10-42 port closed no owner row.
     # 146 -> 151 (R2-OWNERS2, audit D-0928 (3)): five refusal rows lane F (R2 stack 1) introduced had no owner: os/pl-cstack.jl sigCrashHandler and CStackSize,
     # pl-coverage.jl pc_call_site (REFUSED), pl_cov_start1_va (COV1), pl-prof.jl _prof_refuse (PROF1). MEASURED with the generator's own r2_collect on the tree: 841 rows, 151 owned, 38 NO OWNER.
+    # 151 -> 126 on the AR1 landing line (D-0083, internal identity: a count of owed rows with an owner). AR1 closes 26 missing rows it owned
+    # (succ/2 and 25 A_* instructions of pl-vmi.c) and 1 refusal it owned (compileSubClause!: compileArith under the optimise flag); it adds
+    # 2 owned refusals in set_arith_flag (a size for the rational/integer limits, the action `float`); vmi:A_INTEGERW stays owed, its owner now
+    # REFUSED: 151 - 26 - 1 + 2 = 126. The generator's own block, as CI rendered it on the probed tip 171498cc (the failing block row of this
+    # file), says the same: 98 refused + 66 missing, 38 NO OWNER, so 126 owned. No owner row of another step was lost.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 151
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 126
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
