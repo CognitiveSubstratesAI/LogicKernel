@@ -248,7 +248,9 @@ mutable struct an_disj{T}
     term::T             # The (A;B) term (f475b538; upstream's `Word term`, here the compound itself, found by `===`)
     # The one constructor, and no outer one: the caller names T. A T taken from the term's runtime type would be a
     # subtype of the compiler's term type, and the record would not go into `compileInfo{T}.an_disjs`.
-    an_disj{T}(parent::Int, first::Int, second::Int, size::Int, start::Int, placed::Bool, term::T) where {T} =
+    an_disj{T}(
+        parent::Int, first::Int, second::Int, size::Int, start::Int, placed::Bool, term::T
+    ) where {T} =
         new{T}(parent, first, second, size, start, placed, term)
 end
 

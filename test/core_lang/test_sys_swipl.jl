@@ -275,10 +275,12 @@ end
     latin1(cs) = LK.PL_chars_t(UInt8.(cs), length(cs), LK.ENC_ISO_LATIN_1, true)
     # (a wide text without a 0-code has 0 BYTES: it is read by its 4-byte units)
     for (txt, free) in (
-        (latin1([97, 98]), true), (latin1([97, 0, 98]), false),
-        (latin1([97, 98, 0]), false), (wide([97, 0x100]), true),
-        (wide([97, 0, 98]), false), (wide([97, 98, 0]), false)
-    ), flags in (UInt32(0), UInt32(LK.CVT_EXCEPTION))
+            (latin1([97, 98]), true), (latin1([97, 0, 98]), false),
+            (latin1([97, 98, 0]), false), (wide([97, 0x100]), true),
+            (wide([97, 0, 98]), false), (wide([97, 98, 0]), false)
+        ),
+        flags in (UInt32(0), UInt32(LK.CVT_EXCEPTION))
+
         fid = LK.PL_open_foreign_frame(ld)
         culprit = LK.PL_new_term_ref(ld)
         @test LK.nul_terminated_text(ld, culprit, txt, flags) == free
