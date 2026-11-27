@@ -3081,9 +3081,11 @@ function _evalExpression_walk(
                     @goto error
                 end
             end
+            # term->definition == FUNCTOR_roundtoward2: the name by its KEY, as `isCurrentArithFunction` reads it (a
+            # name's text is a decoded `String` on a term type that does not read it in place: one per compound, AR1)
             if arity == 2 &&
-                sym_first_byte(_atom_value(ld, nameFunctor(ld.functors, f))) == 0x72 &&
-                sym_text(_atom_value(ld, nameFunctor(ld.functors, f))) == "roundtoward"
+                sym_key(_atom_value(ld, nameFunctor(ld.functors, f))) ==
+               sym_key(mk_sym(T, :roundtoward))
                 crnd = _number_alloc!(ld)                   # number crnd, pushed on arg_stack
                 set_roundtoward(ld, c + 2, crnd) || @goto error
                 p = c + 1                                   # p = &term->arguments[0]
