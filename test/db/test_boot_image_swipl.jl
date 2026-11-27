@@ -196,7 +196,13 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # STACK-1130: six more foreign rows of `system` registered: '$fast_record'/2, '$fast_recorded'/2 (pl-copyterm.c), get_flag/2, set_flag/2
 # (pl-flag.c), partial_compare/3, thread_exit/1 (pl-thread.c): 209 - 6 = 203, and MEASURED in CI run 46508476291 at b5e86524 on both
 # Julia versions (`missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 203 == 209 failed; D-0083, internal identity: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 203    # see the comment lines above
+# AR1 landing line: 209 - 11 = 198, MEASURED in CI (the probed tip 171498cc; D-0083, internal identity: a registration
+# count). AR1 registers eleven foreign rows of `system` from pl-arith.c (`PL_predicates_from_arith`, the one table the AR1
+# diff of src/ registers in; between/3 was there before): succ/2, plus/3, bounded_number/3, float_class/2, float_parts/4,
+# current_arithmetic_function/1, divmod/4, nth_integer_root_and_remainder/4, rational/3, set_random/1, random_property/1.
+# AR1 on STACK-1130 (the rebase onto main 88b83b5e, AR1-REBASE-2): the two sets are disjoint tables, so the sum is 209 - 6 - 11 = 192:
+# DERIVED, NOT MEASURED (the CI run measures; D-0083, internal identity: a count of a registration table).
+const _BI_KERNEL_MISSING_FOREIGN = 192    # see the comment lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
