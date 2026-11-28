@@ -78,7 +78,7 @@ VALID_CODE_POINT(c::Int)::Bool = c >= 0 && c <= UNICODE_MAX && !IS_UTF16_SURROGA
 
 # PORT: pl-utf8.c utf8_min_code as UTF8_MIN_CODE
 "The smallest code point a sequence with `n` continuation bytes may encode (index `n + 1`): shorter encodings are overlong (pl-utf8.c, e23f9ceb)."
-const UTF8_MIN_CODE = (0, 0x80, 0x800, 0x10000)
+const UTF8_MIN_CODE = (0, Int(0x80), Int(0x800), Int(0x10000))   # one element type: indexed at run time
 
 # PORT: pl-utf8.c _PL__utf8_code_point
 # DIVERGES: `i` and `e` are indices into `b` (`e` 0 for upstream's NULL: no limit), and the moved

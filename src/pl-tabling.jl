@@ -10706,7 +10706,7 @@ function _tbl_put_pointer(
 )::Bool where {T}
     obj === nothing && return PL_put_int64(ld, t, 0)
     h = if obj isa tbl_worklist{T}
-        worklist_handle(ld, obj)
+        worklist_handle(ld, obj::tbl_worklist{T})
     else
         component_handle(ld, obj::tbl_component{T})
     end
