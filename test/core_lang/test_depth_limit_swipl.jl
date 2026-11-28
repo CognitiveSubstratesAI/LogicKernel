@@ -11,7 +11,9 @@
 #     run is a counting difference to port, not a row to loosen.
 #   * KNOWN DIFFERENCES (dl19, dl20): swipl's `$depth_limit/3` reads a size up to 2^64-1 and adds in `size_t`; the kernel's depth is an `Int`
 #     (src/pl-prims.jl pl_depth_limit3_va). dl19 (2^63-1): swipl answers 1, the kernel's sum wraps negative, `representation_error(depth_limit)`;
-#     dl20 (2^63): swipl answers 1, `PL_get_size_ex` is the kernel's, `representation_error(size_t)`. The kernel's lines are pinned apart
+#     dl20 (2^63): swipl answers 1, `PL_get_size_ex` is the kernel's, `representation_error(size_t(9223372036854775808))` (11.1.0's
+#     culprit, through `int_range_error`; swipl at af9e2e7e answers a value past `size_t`, 2^64, in the same form; before TAG1:
+#     `representation_error(size_t)`; the kernel's line is CI run 46078289751's). The kernel's lines are pinned apart
 #     (`_DL_KERNEL_DIFF`). 2^64-1 is not a row: at the pin the sum wraps to the caller's level, the limit is never restored and every later
 #     call of the process fails (swipl's own state, not a behaviour to port).
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
@@ -313,7 +315,7 @@ const _DL_PINNED = [
 # the kernel's lines where they differ from swipl's (see the header)
 const _DL_KERNEL_DIFF = Dict(
     "t_dl19" => "t_dl19 c[116,95,100,108,49,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[100,101,112,116,104,95,108,105,109,105,116])))",
-    "t_dl20" => "t_dl20 c[116,95,100,108,50,48]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[115,105,122,101,95,116])))"
+    "t_dl20" => "t_dl20 c[116,95,100,108,50,48]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(c[115,105,122,101,95,116]/1(i9223372036854775808))))"
 )
 _dl_expected(p::String) = get(_DL_KERNEL_DIFF, first(split(p, ' ')), p)
 
