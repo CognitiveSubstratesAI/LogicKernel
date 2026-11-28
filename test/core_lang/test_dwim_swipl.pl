@@ -60,7 +60,10 @@ t9(R) :- dw_pairs([123-124, 12-13, 123-123, 1.5-1.6, 1.5-1.5, "abc"-abd, "abc"-"
 % the third argument: bound to the kind, to another kind, to a non-atom, unbound
 t10(R) :- dw_mem(K, [mismatched_char, equal, transposed_char, "mismatched_char", 1, f(x), _]), ( dwim_match(abc, abd, K) -> R = K-yes ; R = K-no ).
 t11(R) :- dw_mem(K, [mismatched_char, equal, 1, _]), ( dwim_match(abc, abc, K) -> R = K-yes ; R = K-no ).
-% the text is ISO Latin-1 and a C string: a character above 0xFF fails (silently), the text ends at its first NUL
+% the text is ISO Latin-1 and a C string: a character above 0xFF fails (silently), and so does a text that holds a
+% 0-code (t13: 11.1.0, pl-fli.c nul_terminated_text; all 20 answers are fail). 10.1.x cut the text at its first 0-code
+% and answered t13's pairs, in the order written (each pair's two directions answered the same): equal,
+% mismatched_char, equal, mismatched_char, fail, equal, fail, fail, fail, fail.
 t12(R) :- dw_pairs(['caf\x20ac\'-'caf\x20ac\', 'ab\x20ac\'-abc, 'abc\x20ac\'-'abc\x20ac\', '\x20ac\'-'\x20ac\', 'ab\x100\'-'ab\x100\', 'ab\xff\'-'ab\xfe\', "ab\x20ac\"-abc, [0'a, 0'b, 0'c, 0x20ac]-abc, [0'a, 0'b, 0'c, 0x20ac]-abcd, [0'a, 0'b, 0'c, 0x20ac]-[0'a, 0'b, 0'c, 0x20ac]], R).
 t13(R) :- dw_pairs([[0'a, 0'b, 0'c, 0, 0'x]-[0'a, 0'b, 0'c, 0, 0'y], [0'a, 0'b, 0'c, 0, 0'x]-[0'a, 0'b, 0'd, 0, 0'x], [0'a, 0'b, 0'c, 0, 0'x]-[0'a, 0'b, 0'c], [0'a, 0'b, 0'c, 0, 0'x]-abd, [0'a, 0'b, 0'c, 0, 0'x]-abcdefghijk, [0, 0'a, 0'b, 0'c]-[0, 0'x, 0'y, 0'z], [0, 0'a]-abc, [0'a, 0'b, 0'c, 0, 0x20ac]-abc, [0'a, 0'b, 0'c, 0, 0x20ac]-abd, [0x20ac, 0]-abc], R).
 

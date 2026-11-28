@@ -217,9 +217,10 @@ function dwimMatch(str1::Vector{UInt8}, str2::Vector{UInt8})::Union{Nothing, Sym
 end
 
 # ORIGINAL (DWIM1): `PL_get_chars(t, &s, CVT_ALL|BUF_STACK)` — the text of an atom, string, number or code list as
-# the bytes of a C string: ISO Latin-1 (no `REP_*` flag), the string ending at its first NUL. A term that is no
-# text answers `nothing`, and so does a character above 0xFF (`PL_demote_text`, os/pl-text.c): both silent, as
-# there is no `CVT_EXCEPTION` flag.
+# the bytes of a C string: ISO Latin-1 (no `REP_*` flag). A term that is no text answers `nothing`, and so do a
+# character above 0xFF (`PL_demote_text`, os/pl-text.c) and a text that holds a 0-code (`nul_terminated_text`,
+# pl-fli.c, which `PL_get_nchars` calls when no length is asked for; SYNC3, af9e2e7e): all silent, as there is no
+# `CVT_EXCEPTION` flag.
 "The Latin-1 bytes of the text the term reference `t` holds (`CVT_ALL`), NUL-terminated, or `nothing`."
 function _dwim_chars(
     ld::PL_local_data{T}, t::term_t
@@ -231,8 +232,7 @@ function _dwim_chars(
         UInt32(c) > 0xff && return nothing
         push!(b, UInt8(c))
     end
-    i = findfirst(==(0x00), b)
-    i === nothing || resize!(b, i - 1)
+    nul_terminated_text(ld, t, txt, CVT_ALL) || return nothing  # (length || nul_terminated_text(l, &text, flags))
     push!(b, 0x00)
     return b
 end
