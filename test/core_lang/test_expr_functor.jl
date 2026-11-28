@@ -137,9 +137,15 @@ end
             @test i != 0 && LK.functor_arity(op) == n
             @test lk_eq(_qclause(h).literals[i], _qs(name))
         end
-        # the arguments are ALL the children, head included: `(X a)` has two
+        # the arguments are ALL the children, head included: `(X a)` has two. As the last head
+        # argument it is `H_RFUNCTOR`, no `H_POP` (pl-comp.c compileClause_() gives the last head
+        # argument A_RIGHT, swipl 11.1.0; its vm_list of `p(f(_, a))`: h_rfunctor, h_void,
+        # h_atom(a), i_exitfact); before another argument it stays `H_FUNCTOR` … `H_POP`. By hand:
+        # swipl has no `$expr` head, only that shape under a symbol head
         @test [i[1] for i in _qcode(p(_qe(X, a)))] ==
-            [:H_FUNCTOR, :H_VOID, :H_ATOM, :H_POP, :I_EXITFACT]
+            [:H_RFUNCTOR, :H_VOID, :H_ATOM, :I_EXITFACT]
+        @test [i[1] for i in _qcode(_qf(:p, _qe(X, a), b))] ==
+            [:H_FUNCTOR, :H_VOID, :H_ATOM, :H_POP, :H_ATOM, :I_EXITFACT]
     end
 
     @testset "index: a \$expr/n argument is a WILDCARD" begin
@@ -221,7 +227,7 @@ end
 
     @testset "\$expr/n names no literal; argKey agrees with the key on the words" begin
         # V1 L2 retired Q2's marking bit (user, 2026-10-04): what marks `$expr/n` now is literal 0
-        # in its packed `H_FUNCTOR` operand, which no symbol-headed compound has. Both sides
+        # in its packed `H_(R)FUNCTOR` operand, which no symbol-headed compound has. Both sides
         # non-empty: symbol heads, `[]` as a head, and `$expr/n` of several arities.
         sym_heads = (_qf(:f, a), _qf(:g, X, b), _qe(mk_nil(_Q), a), _qf(:z))
         expr_heads = (_qe(X, a), _qe(), _qe(_qg(1), a, b), _qe(_qf(:g, b), a))
@@ -234,7 +240,7 @@ end
         end
         for t in expr_heads
             cl = _qclause(_qf(:p, t))
-            @test LK.decode(LK.Code(cl, 1)) == LK.H_FUNCTOR
+            @test LK.decode(LK.Code(cl, 1)) == LK.H_RFUNCTOR   # the only (last) head argument
             @test LK.functor_literal(cl.codes[2]) == 0
             @test LK.argKey(LK.Code(cl, 1), 0) == ix_key(_QLD, t) == 0   # a wildcard
         end
