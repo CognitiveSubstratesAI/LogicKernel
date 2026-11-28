@@ -535,6 +535,7 @@ function pl_file_base_name2_va(
 )::foreign_t where {T}
     txt = PL_get_text(ld, PL__t0, CVT_ALL | CVT_EXCEPTION)
     txt === nothing && return FFALSE
+    nul_terminated_text(ld, PL__t0, txt, CVT_ALL | CVT_EXCEPTION) || return FFALSE
     b = BaseName(text_string(txt))
     if b === nothing
         PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
@@ -551,6 +552,7 @@ function pl_file_directory_name2_va(
 )::foreign_t where {T}
     txt = PL_get_text(ld, PL__t0, CVT_ALL | CVT_EXCEPTION)
     txt === nothing && return FFALSE
+    nul_terminated_text(ld, PL__t0, txt, CVT_ALL | CVT_EXCEPTION) || return FFALSE
     d = DirName(text_string(txt))
     if d === nothing
         PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
@@ -793,7 +795,7 @@ function pl_file_name_extension3_va(
     base, ext, full = PL__t0, PL__t0 + 1, PL__t0 + 2
     if !PL_is_variable(ld, full)
         ftxt = PL_get_text(ld, full, CVT_ALL | CVT_EXCEPTION)
-        if ftxt !== nothing
+        if ftxt !== nothing && nul_terminated_text(ld, full, ftxt, CVT_ALL | CVT_EXCEPTION)
             f = codeunits(text_string(ftxt))
             n = length(f)
             s = n                                       # ?base, ?ext, +full
@@ -804,7 +806,7 @@ function pl_file_name_extension3_va(
             if _fname_at(f, n, s) == UInt8('.')
                 after = f[(s + 2):n]
                 etxt = PL_get_text(ld, ext, CVT_ALL)
-                if etxt !== nothing
+                if etxt !== nothing && nul_terminated_text(ld, ext, etxt, CVT_ALL)
                     e = codeunits(text_string(etxt))
                     (!isempty(e) && e[1] == UInt8('.')) && (e = e[2:end])
                     same =
@@ -827,8 +829,10 @@ function pl_file_name_extension3_va(
     end
     btxt = PL_get_text(ld, base, CVT_ALL | CVT_EXCEPTION)
     btxt === nothing && return FFALSE
+    nul_terminated_text(ld, base, btxt, CVT_ALL | CVT_EXCEPTION) || return FFALSE
     etxt = PL_get_text(ld, ext, CVT_ALL | CVT_EXCEPTION)
     etxt === nothing && return FFALSE
+    nul_terminated_text(ld, ext, etxt, CVT_ALL | CVT_EXCEPTION) || return FFALSE
     b = text_string(btxt)
     e = text_string(etxt)
     startswith(e, '.') && (e = e[2:end])                # +Base, +Extension, -Full

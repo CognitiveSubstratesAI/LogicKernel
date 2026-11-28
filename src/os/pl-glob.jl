@@ -248,8 +248,10 @@ function wildcard_match(
     case_sensitive || (mflags |= M_IGNCASE)
     ptxt = PL_get_text(ld, pattern, CVT_ALL | CVT_EXCEPTION)
     ptxt === nothing && return false
+    nul_terminated_text(ld, pattern, ptxt, CVT_ALL | CVT_EXCEPTION) || return false
     stxt = PL_get_text(ld, string, CVT_ALL | CVT_EXCEPTION)
     stxt === nothing && return false
+    nul_terminated_text(ld, string, stxt, CVT_ALL | CVT_EXCEPTION) || return false
     buf = compilePattern(ld, _glob_codes(text_string(ptxt)), mflags)
     buf === nothing && return false
     return matchPattern(_glob_codes(text_string(stxt)), buf, mflags)
@@ -438,6 +440,7 @@ function pl_expand_file_name2_va(
 )::foreign_t where {T}
     txt = PL_get_text(ld, PL__t0, CVT_ALL | CVT_EXCEPTION)
     txt === nothing && return FFALSE
+    nul_terminated_text(ld, PL__t0, txt, CVT_ALL | CVT_EXCEPTION) || return FFALSE
     s = text_string(txt)
     if ncodeunits(s) > PATH_MAX - 1
         PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))

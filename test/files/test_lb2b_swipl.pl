@@ -434,3 +434,21 @@ t393(R) :- ans(L, expand_file_name('lk_lb2b_gs*/f*', L), R).
 t394(R) :- ( setenv('LK_LB2B_V', a), repv(500, Cs), atom_codes(A, Cs), res(expand_file_name(A, _), R0), unsetenv('LK_LB2B_V') -> R = R0 ; R = no ).
 % the same name, 400 times (4000 characters, under the limit): the expansion is accepted: the one answer is the 400 characters
 t395(R) :- ( setenv('LK_LB2B_V', a), repv(400, Cs), atom_codes(A, Cs), expand_file_name(A, [X]), atom_length(X, N), unsetenv('LK_LB2B_V') -> R = N ; R = no ).
+% --- SYNC3 (swipl-devel af9e2e7e): a text asked for without its length is refused when it holds a 0-code (nul_terminated_text,
+% pl-fli.c): the file and glob predicates, setlocale/3, '$cmd_option_set'/2, locale_create/3 and halt/1's signal name.
+% These rows' answers in the .out are swipl 11.1.0's.
+t396(R) :- res(wildcard_match('a\0\b', a), R).
+t397(R) :- res(wildcard_match(a, "a\0\b"), R).
+t398(R) :- res(expand_file_name('a\0\b', _), R).
+t399(R) :- res(file_base_name('a/b\0\c', _), R).
+t400(R) :- res(file_directory_name('a/b\0\c', _), R).
+t401(R) :- res(file_name_extension(_, _, 'a\0\.c'), R).
+t402(R) :- res(file_name_extension(_, 'c\0\', 'a.c'), R).
+t403(R) :- res(file_name_extension('a\0\', c, _), R).
+t404(R) :- res(file_name_extension(a, 'c\0\', _), R).
+t405(R) :- res(setlocale(ctype, _, 'C\0\x'), R).
+t406(R) :- res(setlocale('ctype\0\x', _, _), R).
+t407(R) :- res('$cmd_option_set'('a\0\', x), R).
+t408(R) :- res('$cmd_option_set'(a, 'x\0\'), R).
+t409(R) :- res(locale_create(_, "C\0\x", []), R).
+t410(R) :- res(halt('term\0\x'), R).

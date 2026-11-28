@@ -122,7 +122,8 @@ const PL_predicates_from_system = (
 
 # ORIGINAL (CT1a): `PL_get_chars(t, &s, CVT_ATOM|CVT_EXCEPTION)` — the text of an atom as the bytes of a C string, as
 # pl-ctype.c's setlocale/3 reads it: ISO Latin-1 (no `REP_*` flag), so a character above 0xFF raises
-# `representation_error(encoding)`; the string ends at its first NUL; a term that is not an atom raises the error
+# `representation_error(encoding)`; a text with a 0-code is refused (`nul_terminated_text`, since swipl-devel
+# af9e2e7e: no length is asked for); a term that is not an atom raises the error
 # (`type_error(atom, …)`, `instantiation_error`) and answers `nothing`.
 "The Latin-1 bytes of the atom term reference `t` holds (`CVT_ATOM|CVT_EXCEPTION`), or `nothing` after the error."
 function _ctype_chars(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} where {T}
@@ -139,8 +140,7 @@ function _ctype_chars(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} w
         end
         push!(b, UInt8(c))
     end
-    i = findfirst(==(0x00), b)
-    i === nothing || resize!(b, i - 1)
+    nul_terminated_text(ld, t, txt, CVT_ATOM | CVT_EXCEPTION) || return nothing
     return String(b)
 end
 

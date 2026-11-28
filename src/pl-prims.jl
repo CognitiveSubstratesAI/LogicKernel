@@ -4776,8 +4776,10 @@ function pl_cmd_option_set2_va(
 )::foreign_t where {T}
     key = PL_get_text(ld, PL__t0, CVT_ALL | CVT_EXCEPTION)
     key === nothing && return FFALSE
+    nul_terminated_text(ld, PL__t0, key, CVT_ALL | CVT_EXCEPTION) || return FFALSE
     val = PL_get_text(ld, PL__t0 + 1, CVT_ALL | CVT_EXCEPTION)
     val === nothing && return FFALSE
+    nul_terminated_text(ld, PL__t0 + 1, val, CVT_ALL | CVT_EXCEPTION) || return FFALSE
     return if set_pl_option(
         _query_gd(ld), ld, String(copy(key.text)), String(copy(val.text))
     )

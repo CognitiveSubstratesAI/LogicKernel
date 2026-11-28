@@ -739,8 +739,9 @@ function pl_locale_create3_va(
         nl = new_locale(T, def)
         releaseLocale(def)
     else
-        txt = PL_get_text(ld, A2, UInt32(CVT_LIST | CVT_STRING | CVT_ATOM))
-        if txt !== nothing
+        flags = UInt32(CVT_LIST | CVT_STRING | CVT_ATOM)
+        txt = PL_get_text(ld, A2, flags)
+        if txt !== nothing && nul_terminated_text(ld, A2, txt, flags)
             lname = _cstr(_locale_text_string(txt))
             if lname == "default"
                 nl = new_locale(T, nothing)

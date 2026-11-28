@@ -459,7 +459,8 @@ end
 
 # PORT: pl-setup.c PL_get_signum_ex
 # DIVERGES: returns the number, or `nothing` with the error raised (see `PL_get_integer_ex`). `PL_get_chars(sig, &s,
-# CVT_ATOM)` is a text atom: not `[]` (a reserved symbol), not a blob.
+# CVT_ATOM)` is a text atom: not `[]` (a reserved symbol), not a blob; since swipl-devel af9e2e7e (no length is asked
+# for) not an atom with a 0-code either.
 """
 The signal number term reference `sig` holds — an integer, or a signal name (`term`, `SIGTERM`) — in 1..31, or `nothing`
 after raising `type_error(signal, Sig)` (neither) or `domain_error(signal, Sig)` (out of range, or no such name) (pl-setup.c).
@@ -468,7 +469,7 @@ function PL_get_signum_ex(ld::PL_local_data{T}, sig::term_t)::Union{Nothing, Int
     i = PL_get_integer(ld, sig)
     if i === nothing
         a = PL_get_atom(ld, sig)
-        if a !== nothing && !is_reserved_symbol(a) && !is_blob(a)
+        if a !== nothing && !is_reserved_symbol(a) && !is_blob(a) && !('\0' in sym_text(a))
             i = signal_index(sym_text(a))
         else
             PL_error(ld, ERR_TYPE, mk_sym(T, :signal), sig)
