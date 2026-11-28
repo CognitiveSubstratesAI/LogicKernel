@@ -307,7 +307,8 @@ end
         cls = split(am, " | ")
         @test cls[1] == "dynamic" && length(cls) == 5       # first, a1's, a2's, last
         @test startswith(cls[2], "h_atom")                  # asserta's: first
-        @test startswith(cls[3], "h_functor") && !occursin("b_unify", cls[3])     # moved
+        # moved: f(Y) is then the last head argument, `h_rfunctor` (11.1.0's clause_vm)
+        @test startswith(cls[3], "h_rfunctor") && !occursin("b_unify", cls[3])    # moved
         @test startswith(cls[4], "i_enter b_unify")         # not moved
         @test startswith(cls[5], "h_atom")                  # assert/1's: last
         @test startswith(ad, "dynamic | i_enter b_unify")   # declared dynamic: not moved
