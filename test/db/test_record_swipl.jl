@@ -385,8 +385,10 @@ const _RC_PINNED = [
     "t_r13 c[116,95,114,49,51]/1(a[110,111])",
     "t_r14 c[116,95,114,49,52]/1(a[120])",
     "t_r15 c[116,95,114,49,53]/1(a[120])",
-    # TAG1 (LMASK_BITS 8, tagged range -2^55..2^55-1; getKeyEx tests isTaggedInt): r16 (2^55) and r19 (-2^56) are no key now; r18 (-2^55) still is. HAND-DERIVED, to be re-recorded at the oracle af9e2e7e
-    "t_r16 c[116,95,114,49,54]/1(c[101,114,114]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[107,101,121],i36028797018963968)))",
+    # TAG1 (LMASK_BITS 8, tagged range -2^55..2^55-1; getKeyEx tests isTaggedInt): r16 (2^55) and r19 (-2^56) are no key now; r18 (-2^55) still is.
+    # Recorded at the oracle af9e2e7e: r16 has no ex/2, so its error reaches the row's outer catch and reads raised(..)
+    # (the earlier hand-derived pin said err(..)).
+    "t_r16 c[116,95,114,49,54]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[107,101,121],i36028797018963968)))",
     "t_r17 c[116,95,114,49,55]/1(c[101,114,114]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[107,101,121],i72057594037927936)))",
     "t_r18 c[116,95,114,49,56]/1(a[116,114,117,101])",
     "t_r19 c[116,95,114,49,57]/1(c[101,114,114]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[107,101,121],i-72057594037927936)))",
