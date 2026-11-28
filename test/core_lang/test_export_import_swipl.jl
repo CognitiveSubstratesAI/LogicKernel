@@ -123,7 +123,13 @@ const _MX_CASES = [
     ("e05", raw"export(ma:brandnew/0), '$module_property'(ma, exports(L)), msort(L, R)"),
     ("e06", raw"'$undefined_export'(ma, R0), msort(R0, R)"),
     ("e07", raw"assertz(ma:brandnew), '$undefined_export'(ma, R)"),
-    ("e08", raw"export(ma:undefp/3), export(ma:undefp/3), '$undefined_export'(ma, R)"),
+    # e08 sorts as e06 does: swipl at af9e2e7e walks the two in the order [ma:undefp/3, ma:pdir/0] (its hash table; before TAG1,
+    # the V10.1.20 pin answered [ma:pdir/0, ma:undefp/3] unsorted), the kernel in insertion order (D-0149). msort keeps
+    # duplicates, so a second export that listed undefp/3 twice still shows.
+    (
+        "e08",
+        raw"export(ma:undefp/3), export(ma:undefp/3), '$undefined_export'(ma, R0), msort(R0, R)"
+    ),
     ("e09", raw"export(ma:dcgp//2), '$module_property'(ma, exports(L)), msort(L, R)"),
     (
         "e10",
