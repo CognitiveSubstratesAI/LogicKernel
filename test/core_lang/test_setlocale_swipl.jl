@@ -1,7 +1,8 @@
 # ORIGINAL: a differential of setlocale/3 (pl-ctype.c) against swipl at the pin; test/core_lang/test_sys_swipl.jl's harness
 # test/core_lang/test_setlocale_swipl.jl — setlocale/3, through a PROGRAM (the pattern of test/core_lang/test_sys_swipl.jl):
 # test_setlocale_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults the program and enumerates every
-# solution of every tN/1, and its lines are compared with test_setlocale_swipl.out — swipl 10.1.19's own, printed by the
+# solution of every tN/1, and its lines are compared with test_setlocale_swipl.out — swipl 10.1.19's own (rows t25 and t26: swipl
+# 11.1.0's), printed by the
 # driver below (`ok`, then one line per row: its name and every solution). When `swipl` is on PATH the .out is checked
 # against a live run as well, so it cannot go stale.
 # The locales the rows name are the ones every glibc has: C, POSIX, '' (the environment) and C.utf8 (built into glibc
@@ -190,8 +191,11 @@ _slc_locales() = String[first(LK._libc_setlocale(c, nothing)) for c in _SLC_CATS
     @test _slc_locales() == before                                            # the rows put the locales back
     # KNOWN DIFFERENCE (pinned): the kernel's atoms are Symbols and cannot hold the character 0, so `atom_codes/2` in these
     # three rows raises the kernel's NotPortedError ("an atom containing the character 0", the term interface) before
-    # setlocale/3 is reached. swipl's answers (the .out): t25 'C' (the text ends at its NUL), t26 ok, t31 the
-    # representation_error(encoding) of the 0x20AC after the NUL. Each row runs in its own database (the run is cut short).
+    # setlocale/3 is reached. swipl 11.1.0's answers (the .out): t25 and t26 raise
+    # representation_error(nul_terminated_string(Name)), which no catch in the row takes, so the .out holds `exception`
+    # (swipl 10.1.19 answered t25 c[116,50,53]/1(a[67]), i.e. 'C': the text ended at its NUL; t26 c[116,50,54]/1(a[111,107]),
+    # i.e. ok); t31 the representation_error(encoding) of the 0x20AC after the NUL. Each row runs in its own database (the
+    # run is cut short).
     for n in _SLC_NUL_ROWS
         @test kernel_lines(_TL, _SLC_PL, [n]) == ["ok", n * " notported"]
     end

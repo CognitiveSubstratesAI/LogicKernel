@@ -1,6 +1,6 @@
 % ORIGINAL: the rows of test/core_lang/test_setlocale_swipl.jl (its predicate, setlocale/3, is pl-ctype.c's).
 % test/core_lang/test_setlocale_swipl.pl - CT1a's rows (setlocale/3 of pl-ctype.c). Each `tN(R)` is one row;
-% test_setlocale_swipl.out holds swipl 10.1.19's answers to them, as the test's driver prints them (`ok`, then one line
+% test_setlocale_swipl.out holds swipl 10.1.19's answers to them (t25, t26: 11.1.0's), as the test's driver prints them (`ok`, then one line
 % per row: its name and every solution). The locale names the machine decides (the environment's LANG, the installed
 % locales) never reach an answer: a row reads the names it sets itself ('C', 'C.utf8', 'POSIX') through the environment
 % variables it sets, or compares two names of one run. Every row puts the locales back (slc_with/2) and the environment
@@ -52,7 +52,8 @@ t21(R) :- slc_mem(N, [nosuch_loc, 'C.utf8x', 'xx_YY', ' ', 'C.']), slc_res(setlo
 t22(R) :- catch(setlocale(messages, O, nosuch_loc), error(E, _), true), ( var(O) -> R = E-unbound ; R = E-bound(O) ).
 t23(R) :- slc_with(messages, ( setlocale(messages, _, 'C'), slc_res(setlocale(messages, _, nosuch_loc), R0), setlocale(messages, N, _), R = R0-N )).
 t24(R) :- slc_rep(5000, L), atom_codes(A, L), slc_res(setlocale(messages, _, A), R).
-% the text of a name is a C string: it ends at its first NUL
+% the text of a name is a C string: swipl 11.1.0 raises representation_error(nul_terminated_string(Name)) for a name that
+% holds a NUL (swipl 10.1.19 ended the text at its first NUL: t25 answered 'C', t26 ok)
 t25(R) :- atom_codes(A, [0'C, 0, 0'x]), slc_with(messages, ( setlocale(messages, _, A), setlocale(messages, N, _), R = N )).
 t26(R) :- atom_codes(A, [0'a, 0'l, 0'l, 0, 0'x]), setlocale(A, O, _), ( atom(O) -> R = ok ; R = no ).
 % the text of a name is ISO Latin-1: a character above 0xFF is refused
