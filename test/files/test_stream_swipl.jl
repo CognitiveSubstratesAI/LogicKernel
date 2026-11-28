@@ -108,8 +108,8 @@ end
     @test LK.Sopen_julia_io(IOBuffer(), "a", false) === nothing
 end
 
-# swipl 10.1.16 reads the same bytes from a UTF-8 file as the same codes (probed with
-# read_stream_to_codes/2: ff 41 → [65533,65], c3 41 → [65533,65])
+# swipl 11.1.0 reads the same bytes from a UTF-8 file as the same codes (probed with
+# read_stream_to_codes/2, 2026-11-28: ff 41 → [65533,65], c3 41 → [65533,65], ed a0 80 42 → [65533,66])
 @testset "malformed UTF-8: U+FFFD and a warning, as upstream's Sgetcode" begin
     function codes(bytes::Vector{UInt8})
         s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(bytes), Ref(length(bytes)), "r")
@@ -132,10 +132,10 @@ end
     # a surrogate, D800, encoded in UTF-8
     @test codes(UInt8[0xed, 0xa0, 0x80, 0x42]) ==
         ([0xfffd, 0x42], ["UTF-8 surrogate code point", nothing])
-    # a truncated sequence at the end of the stream: Sungetc pushes EOF back as the byte 0xff,
-    # which then reads as an illegal start — two U+FFFD, as swipl 10.1.16 reads such a file
-    # (probed: read_stream_to_codes/2 on 41 e6 bc gives [65,65533,65533])
-    @test codes(UInt8[0x41, 0xe6, 0xbc])[1] == [0x41, 0xfffd, 0xfffd]
+    # a truncated sequence at the end of the stream: one U+FFFD, as swipl 11.1.0 reads such a file
+    # (probed 2026-11-28: read_stream_to_codes/2 on 41 e6 bc gives [65,65533]; swipl-devel e23f9ceb,
+    # src/os/pl-stream.c: the end of file is not pushed back)
+    @test codes(UInt8[0x41, 0xe6, 0xbc])[1] == [0x41, 0xfffd]
 end
 
 @testset "an unrepresentable character and the encodings refused" begin
