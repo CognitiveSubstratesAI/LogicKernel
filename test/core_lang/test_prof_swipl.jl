@@ -1,7 +1,7 @@
-# ORIGINAL: a differential of pl-prof.c's predicates (profiler/2, '$profile'/4, '$prof_statistics'/8, '$prof_node'/8, '$prof_sibling_of'/2,
-# '$prof_procedure_data'/8, '$prof_exact_ok'/1, reset_profiler/0) against swipl at the pin; test/core_lang/test_coverage_swipl.jl's harness
+# ORIGINAL: a differential of pl-prof.c's predicates (profiler/2, '$profile'/4, '$prof_statistics'/9, '$prof_node'/8, '$prof_sibling_of'/2,
+# '$prof_procedure_data'/9, '$prof_procedures'/1, '$prof_exact_ok'/1, reset_profiler/0) against swipl at the pin; test/core_lang/test_coverage_swipl.jl's harness
 # test/core_lang/test_prof_swipl.jl — through a PROGRAM: test_prof_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it and
-# enumerates every solution of every row, and its lines are compared with test_prof_swipl.out — swipl 10.1.20's own (the pin's), printed by the
+# enumerates every solution of every row, and its lines are compared with test_prof_swipl.out — swipl 11.1.0's own (the pin's), printed by the
 # driver below. When `swipl` is on PATH the .out is checked against a live run as well. The rows are STATE ONLY (a state that never profiled: the
 # status atoms, the argument checks, the statistics, the node and procedure lookups of an empty tree, reset_profiler): collecting needs signals
 # and clocks, a named refusal in the kernel (step PROF1), so a row never starts the profiler. KERNEL-ONLY testsets: the rows `kN` read a
@@ -162,7 +162,7 @@ _pf_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     names = _pf_names("t")
     expected = String.(readlines(_PF_OUT))
     # not a vacuous agreement: the .out has `ok` and a line per row, and the rows' own evidence is in it
-    @test names == ["t$i" for i in 0:37]
+    @test names == ["t$i" for i in 0:38]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]
@@ -203,11 +203,15 @@ _pf_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     end
 end
 
-# the kernel-only hand-built tree: 1 = pf/1 (3 calls, 2 exits, 2 fails, 5 ticks) with the children 2 and 3 = pg/1
+# the kernel-only hand-built tree: 1 = pf/1 (3 calls, 2 exits, 2 fails, 5 ticks) with the children 2 and 3 = pg/1. The global stack
+# counters (allocated, discarded) are set by hand; within one counter each node has a decimal place of its own, so a sum shows which
+# nodes went into it, and a swap of the two counters shows too; the thread's totals are four different numbers. No swipl answers these
+# rows (a tree built by hand): the `kN` values below are worked out from these inputs.
 _a(s) = "a" * _codes(s)
 _c(f, args...) = "c" * _codes(f) * "/$(length(args))(" * join(args, ",") * ")"
 _row(name, sols...) = name * join(" " .* [_c(name, s) for s in sols])
 _pn(k) = _c("\$prof_node", "i$k")
+_mem(a, b, c, d) = _c("mem", "i$a", "i$b", "i$c", "i$d")
 
 function _pf_tree!(gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}) where {T}
     defof(name) =
@@ -220,9 +224,14 @@ function _pf_tree!(gd::LK.PL_global_data{T}, ld::LK.PL_local_data{T}) where {T}
     na.calls, na.fails, na.exits, na.ticks, na.siblings = 3, 2, 2, 5, b
     nb.parent, nb.calls, nb.exits, nb.ticks, nb.next = a, 1, 1, 7, c
     nc.parent, nc.calls, nc.exits, nc.ticks = a, 2, 2, 3
+    na.mem.allocated, na.mem.discarded = 1000, 100
+    nb.mem.allocated, nb.mem.discarded = 20, 2
+    nc.mem.allocated, nc.mem.discarded = 300, 30
     ld.profile.roots = a
     ld.profile.samples = 4
     ld.profile.ticks = 15
+    ld.profile.mem.allocated, ld.profile.mem.discarded = 5000, 400
+    ld.profile.mem.gc_reclaimed, ld.profile.mem.gc_count = 60, 7
     return nothing
 end
 
@@ -238,30 +247,44 @@ end
         _row("k3", _pn(2), _pn(3)),                                               # the children of 1, in the chain's order
         _row("k4", _pn(1)),                                                       # the parent of 3
         _row("k5", _a("failed")),                                                 # 1 has no parent
+        # the memory of a summary or reference is mem(allocated, allocated in siblings, discarded, discarded in siblings). The siblings
+        # of 1 are the sums of 2 and 3: 20 + 300 = 320 and 2 + 30 = 32; 2 and 3 have none. k6: pf/1 is node 1 alone, so its summary and
+        # its `<spontaneous>` caller hold node 1's memory, and its one callee (pg/1) holds 2 and 3 added up.
         _row(
             "k6",
             _c(
                 "d", "i5", "i10", "i3", "i1", "i2",
                 _c(
                     "[|]",
-                    _c("node", _a("<spontaneous>"), "i0", "i5", "i10", "i3", "i1", "i2"),
+                    _c(
+                        "node", _a("<spontaneous>"), "i0", "i5", "i10", "i3", "i1", "i2",
+                        _mem(1000, 320, 100, 32)
+                    ),
                     "nil"
                 ),
-                _a("pg"), "i0", "i10", "i0", "i3", "i0", "i3"
+                _a("pg"), "i0", "i10", "i0", "i3", "i0", "i3", _mem(320, 0, 32, 0),
+                _mem(1000, 320, 100, 32)
             )
         ),
+        # k7: pg/1 is the nodes 2 and 3: its summary and its one caller (pf/1) both hold their sum
         _row(
             "k7",
             _c(
                 "d", "i10", "i0", "i3", "i0", "i3", "nil", _a("pf"), "i0", "i10", "i0",
-                "i3", "i0", "i3"
+                "i3", "i0", "i3", _mem(320, 0, 32, 0), _mem(320, 0, 32, 0)
             )
         ),
         _row("k8", _a("failed")),
+        # k9: the thread's memory is mem(allocated, discarded, reclaimed by GC, GCs), as `_pf_tree!` set it
         _row(
-            "k9", _c("s", "i4", "i15", "i0", "f0.0", "i3", "i0", _a("false"), _a("false"))
+            "k9",
+            _c(
+                "s", "i4", "i15", "i0", "f0.0", "i3", "i0", _a("false"), _a("false"),
+                _mem(5000, 400, 60, 7)
+            )
         ),
-        _row("k10", _c("r", "i0", "i0", "i0", "i0")),
+        # k10: reset_profiler zeroes the memory counters with the rest
+        _row("k10", _c("r", "i0", "i0", "i0", "i0", _mem(0, 0, 0, 0))),
         _row("k11", _c("err", _c("type_error", _a("profile_node"), _pn(1)))),
         _row("k12", _a("failed"))
     ]
