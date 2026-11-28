@@ -182,7 +182,13 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # G1 (chunk 1, the gc_statistics port): the kernel registers '$gc_statistics'/5 (pl-gc.c:4592, PL_FA_VARARGS), one foreign row of `system` that
 # swipl's boot list has: 210 - 1 = 209, MEASURED in CI on gate/wip-g1c2 f023834b, 9895c698 being chunk 1 (all three types: `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`:
 # 209 == 210 failed; 2026-11-21, D-0083, internal identity: the count of a registration table, read from the run's own answer).
-const _BI_KERNEL_MISSING_FOREIGN = 209    # RT: 322 - 43 - 69 - 1 (G1 '$gc_statistics'/5), MEASURED; see the comment lines above
+# 11.1.0 pin (2026-11-28), D-0083 internal identity, DERIVED and UNVERIFIED until a run prints no PIN line: CI at 55e4bd67 printed
+# 211 against the V10.1.20 .out. The 11.1.0 .out drops three foreign rows of `system` that no kernel source registers
+# ('$btree_find_node'/5, '$prof_procedure_data'/8, '$prof_statistics'/8) and adds thirteen; five were already in that run's
+# kernel-only list ('$abolish_module'/1, '$prof_procedure_data'/9, '$prof_procedures'/1, '$prof_statistics'/9,
+# tmp_directory/2), eight were not ('$btree_avl_get'/3, '$btree_avl_put'/4, '$local_atom'/1, '$local_atoms'/2,
+# '$local_clauses'/2, '$local_test_blob'/1, '$local_unique_test_blob'/2, is_address/1): 211 - 3 + 8 = 216.
+const _BI_KERNEL_MISSING_FOREIGN = 216    # see the comment lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
@@ -310,7 +316,9 @@ lk_h12_member(X, [_|T]) :- lk_h12_member(X, T).
 # swipl's answer at the pin (the boot command with the text above as a second file and the directive
 # `:- lk_h12(S, D, A, E), format("h12 ~d ~d ~d ~d~n", [S, D, A, E]).`, 2026-11-06; 3240 static clauses at V10.1.19, 2 more here: syspred.pl's `$predicate_property/2` has 44 clauses): 3242 static and
 # 192 dynamic clauses, none with an attributed variable, none raising; 3242 and 192 are the .out's T1 sums.
-const _BI_H12_SWIPL = (3242, 192, 0, 0)
+# 11.1.0 (af9e2e7e, 2026-11-28, the same program): 3283 static and 195 dynamic, the new .out's T1 sums; the 3242/192 above
+# were V10.1.20.
+const _BI_H12_SWIPL = (3283, 195, 0, 0)
 
 _bi_h12_text(mods)::String =
     "lk_h12_mods([" *
