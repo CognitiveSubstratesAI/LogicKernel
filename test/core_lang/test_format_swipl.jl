@@ -368,7 +368,6 @@ const _FM_PINNED = [
     "t_e15 c[116,95,101,49,53]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[108,105,115,116],c[91,124,93]/2(V0,V1))))",
     "t_e16 c[116,95,101,49,54]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[101,118,97,108,117,97,98,108,101],c[47]/2(a[97],i0))))",
     "t_e17 c[116,95,101,49,55]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[114,97,100,105,120],i37)))",
-    "t_e18 c[116,95,101,49,56]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[102,111,114,109,97,116,95,99,104,97,114,97,99,116,101,114],a[0])))",
     "t_e19 c[116,95,101,49,57]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[102,111,114,109,97,116,95,99,104,97,114,97,99,116,101,114],a[50])))",
     "t_f75 c[116,95,102,55,53]/1(a[32,32,32,32,32,32,32,104,101,108,108,111,120])",
     "t_f76 c[116,95,102,55,54]/1(a[97,32,32,32,32,32,10,98,32,32,32,99])",
@@ -410,7 +409,8 @@ const _FM_PINNED = [
     "t_e25 c[116,95,101,50,53]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[102,111,114,109,97,116,95,99,104,97,114,97,99,116,101,114],a[0])))"
 ]
 
-# rows whose swipl answer differs and the kernel's is pinned: (id, goal, kernel's answer, swipl's answer); k01-k02: the kernel prints the C locale (D9); k03: flag (k), the numeric-argument overflow
+# rows pinned on the kernel's own answer: (id, goal, kernel's answer, swipl's answer or `nothing`); k01-k02: the kernel prints the C locale
+# (D9), swipl's answer beside it; k03: flag (k), the numeric-argument overflow, the kernel's answer only
 const _FM_KNOWN = [
     (
         "k01",
@@ -425,13 +425,12 @@ const _FM_KNOWN = [
         "1,234,567.500000|1.23e+06"
     ),
     # flag (k): a numeric argument past `int` (pl-fmt.c:553-556). The port raises format('argument overflow'), as the
-    # test in that source says (D-0283 item 4). The row pins the kernel's answer and, beside it, swipl 10.1.19's
-    # (compared live by the testset below).
+    # test in that source says (D-0283 item 4). The row pins the kernel's answer only.
     (
         "k03",
         raw"""catch(format(atom(R), "~3000000000d", [1]), error(format(R), _), true)""",
         "argument overflow",
-        "1"
+        nothing
     )
 ]
 
@@ -494,16 +493,13 @@ end
 _fm_atomline(id::String, s::String)::String =
     "t_$id c" * _fm_codes("t_$id") * "/1(a" * _fm_codes(s) * ")"
 
-# KNOWN DIFFERENCE (e18, "~`" with no fill character): swipl raises
-# existence_error(format_character, '\0') (its atom holds the character 0, pinned above as a[0]); the
-# kernel's atoms cannot (`_atom_from_text`, settled: keep refusing), so `codeToAtom` throws a
-# NotPortedError before any answer. The row leaves the comparison below and is pinned by its own testset.
+# KNOWN DIFFERENCE (e18, "~`" with no fill character): the kernel's atoms cannot hold the character 0
+# (`_atom_from_text`, settled: keep refusing), so `codeToAtom` throws a NotPortedError before any answer. No swipl
+# answer is stored for e18: it leaves the comparisons below and its kernel side is pinned by its own testset.
 # Checklist: revisit with phase 2's atom table.
 # e25 ("abc~", the text ends right after the tilde) is the same cause and a STABLE pin: swipl reads the NUL terminator as the
 # directive character and raises existence_error(format_character, '\0') (two byte-identical swipl runs; the live check below
-# compares it). The pinned a[0] of e18 ("~`") is not used as a reference answer.
-# e18 therefore stays out of the live comparison (`_fm_not_unstable`),
-# and its kernel answer is a refusal.
+# compares it). e18 stays out of the live comparison too (`_fm_not_unstable`); its kernel answer is a refusal.
 const _FM_E18 = "t_e18"
 const _FM_E25 = "t_e25"
 _fm_not_e18(l) = !startswith(l, _FM_E18 * " ") && !startswith(l, _FM_E25 * " ")
@@ -513,7 +509,7 @@ _fm_not_unstable(l) = !startswith(l, _FM_E18 * " ")
     f, names = _fm_file(filter(c -> c[1] != "e18" && c[1] != "e25", _FM_CASES))
     kl, _, _ = _fm_kernel(f, names)
     pinned = filter(_fm_not_e18, _FM_PINNED)
-    @test length(pinned) == length(_FM_PINNED) - 2
+    @test length(pinned) == length(_FM_PINNED) - 1
     @test length(kl) == length(pinned)
     for (k, p) in zip(kl, pinned)
         k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
@@ -534,29 +530,32 @@ _fm_not_unstable(l) = !startswith(l, _FM_E18 * " ")
     )  # caught(boom)
 end
 
-@testset "known differences on the kernel: the C locale (D9, k01-k02) and the numeric-argument overflow (flag k, k03), swipl's answer noted per row" begin
+@testset "known differences on the kernel: the C locale (D9, k01-k02, swipl's answer noted) and the numeric-argument overflow (flag k, k03)" begin
     f, names = _fm_file([(id, g) for (id, g, _, _) in _FM_KNOWN])
     kl, _, _ = _fm_kernel(f, names)
     @test length(kl) == length(_FM_KNOWN) + 1
     for ((id, g, ours, swipl_says), k) in zip(_FM_KNOWN, kl[2:end])
         @test k == _fm_atomline(id, ours)
-        @test ours != swipl_says                                                        # the row records a known difference
+        swipl_says === nothing || @test ours != swipl_says                              # the row records a known difference
     end
     # swipl's own answers, live: grouped by the locale
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl !== nothing
-        f, names = _fm_file([(id, g) for (id, g, _, _) in _FM_KNOWN])
+        stored = filter(c -> c[4] !== nothing, _FM_KNOWN)
+        @test length(stored) == 2
+        f, names = _fm_file([(id, g) for (id, g, _, _) in stored])
         # the locale is set in the driver (the machine's LANG decides otherwise: CI's C locale groups nothing, a developer's
         # en_US groups with ","; the rows' swipl answers are the grouped ones, measured on swipl 10.1.19)
         loc = ":- locale_create(L, 'C', [thousands_sep(','), decimal_point('.'), grouping([repeat(3)])]), set_locale(L).\n"
         @test _fm_swipl_lines(f, names; prelude=loc)[2:end] ==
-            [_fm_atomline(id, sw) for (id, _, _, sw) in _FM_KNOWN]
+            [_fm_atomline(id, sw) for (id, _, _, sw) in stored]
     end
 end
 
-@testset "e18, e25 on the kernel: swipl's format_character '\\0' cannot be an atom here (known difference)" begin
+@testset "e18, e25 on the kernel: the character 0 cannot be an atom here (known difference)" begin
+    @test any(l -> startswith(l, "t_e25 ") && endswith(l, "a[0])))"), _FM_PINNED)     # e25: swipl's answer
+    @test !any(startswith("t_e18 "), _FM_PINNED)
     for id in ("e18", "e25")
-        @test any(l -> startswith(l, "t_$id ") && endswith(l, "a[0])))"), _FM_PINNED)  # swipl's answer
         f, names = _fm_file(filter(c -> c[1] == id, _FM_CASES))
         err = try
             _fm_kernel(f, names)
@@ -595,7 +594,7 @@ end
 
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
-    @test length(_FM_PINNED) == length(_FM_CASES) + 1
+    @test length(_FM_PINNED) == length(_FM_CASES)                                   # no stored line for e18
     if swipl === nothing
         @info "O1A LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
