@@ -30,6 +30,24 @@ import sys
 
 TERMS = ("reference", "alt", "alt_interned")
 SA_LABEL = "test_static_analysis.jl"
+# THE `unit-costs` NOTICES: GitHub cuts an annotation's message at 4096 characters (main run 46197129166: 113 entries,
+# then a broken one), so the costs go out as numbered parts. COSTS_PARTS_MAX: GitHub shows 10 notices per step (as
+# tools/mutate_ci.py and tools/verdict_read.py record it), and the same step prints report()'s one notice after them.
+COSTS_PART_CHARS, COSTS_PARTS_MAX = 4000, 9
+
+
+def cost_messages(entries):
+    """The `unit-costs` messages: the whole `file=seconds` entries packed in order, joined by `;`, into parts, each
+    message `part k/N, L chars: …` (L = the length of what follows) of at most COSTS_PART_CHARS characters."""
+    room = COSTS_PART_CHARS - 40   # the header is under 40 characters
+    bodies, cur = [], ""
+    for e in entries:
+        if cur and len(cur) + 1 + len(e) > room:
+            bodies.append(cur)
+            cur = ""
+        cur = e if not cur else cur + ";" + e
+    bodies.append(cur)
+    return ["part %d/%d, %d chars: %s" % (k, len(bodies), len(b), b) for k, b in enumerate(bodies, 1)]
 
 
 def read_units(d, job):
@@ -187,11 +205,16 @@ class Gather:
                      "# are balanced by (test/ci_slices.jl). A file missing here counts as the median. Replace it with the\n"
                      "# Verdict table's `unit-costs` artifact (Evidence) when the groups drift apart; never hand-edited.\n")
             io.write("".join("%s\t%.1f\n" % (f, costs[f]) for f in sorted(costs)))
-        # readable WITHOUT a token (an artifact is not): the costs as one annotation, `file=seconds;…`,
-        # the source of test/unit_costs.tsv's next refresh; the PKG.TEST gather prints the same notice with the
-        # costs measured under coverage: tools/pkgtest_costs.py turns it into test/pkgtest_costs.tsv
+        # readable WITHOUT a token (an artifact is not): the costs as numbered annotations, `file=seconds;…`
+        # (cost_messages), the source of test/unit_costs.tsv's next refresh; the PKG.TEST gather prints the same
+        # notices with the costs measured under coverage: tools/pkgtest_costs.py joins them into test/pkgtest_costs.tsv
         if os.environ.get("GITHUB_ACTIONS") == "true":
-            print("::notice title=unit-costs::" + ";".join("%s=%.1f" % (f, costs[f]) for f in sorted(costs)))
+            msgs = cost_messages(["%s=%.1f" % (f, costs[f]) for f in sorted(costs)])
+            for k, msg in enumerate(msgs, 1):
+                print("::notice title=unit-costs %d/%d::%s" % (k, len(msgs), msg))
+            if len(msgs) > COSTS_PARTS_MAX:   # a warning (its own quota), so the hidden part is not silent
+                print("::warning title=cost parts::the unit costs take %d notices; with the verdict's, GitHub shows 10 "
+                      "per step: read them from the logs (tools/pkgtest_costs.py fetch-logs)" % len(msgs))
         return sum(int(c.split("\t")[2]) for c in counts)
 
     def report(self, title, summary):

@@ -2247,13 +2247,14 @@ echo "pkgtest-way: PASS stub"
         let r = vrun(; suite=filter(!=(sa_l), all_))
             @test r.code == 1 && occursin("the suite has no $sa_l", r.out)
         end
-        let r = vrun(; ci="true")   # in CI the costs are also ONE annotation (readable without a token)
-            n = filter(startswith("::notice title=unit-costs::"), split(r.out, '\n'))
-            @test r.code == 0 && length(n) == 1
+        let r = vrun(; ci="true")   # in CI the costs are also annotations (readable without a token)
+            n = filter(startswith("::notice title=unit-costs "), split(r.out, '\n'))
+            @test r.code == 0 && length(n) == 1        # this small suite fits in one part
+            @test startswith(n[1], "::notice title=unit-costs 1/1::part 1/1, ")
             @test occursin("a.jl=1.5;", n[1]) && occursin("h.jl=4.5", n[1])
             @test !occursin(sa_l, n[1])
             @test isempty(
-                filter(startswith("::notice title=unit-costs::"), split(vrun().out, '\n'))
+                filter(startswith("::notice title=unit-costs "), split(vrun().out, '\n'))
             )
         end
         let r = vrun()          # the unit costs: every file with its seconds, the SA in none
