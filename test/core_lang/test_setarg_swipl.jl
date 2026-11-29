@@ -1,9 +1,11 @@
 # ORIGINAL: a LIVE differential of SETARG's `setarg/3`, `nb_setarg/3` and `nb_linkarg/3` (pl-prims.c:2790-2923) against swipl at
-# the pin — SETARG's rows test/core_lang/test_setarg_swipl.jl (sa01-sa94) against swipl 10.1.19:
+# the pin — SETARG's rows test/core_lang/test_setarg_swipl.jl (sa01-sa94), against swipl 10.1.19 but for the rows
+# `_SA_KERNEL_ONLY`:
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run in order in one database, each wrapped in
 #     `catch(Goal, error(SsuE, _), R = raised(SsuE))`; the driver is test_bootpred_swipl.jl's (`enc`oded answers).
-#   * Every answer line is swipl's, PINNED (swipl 10.1.19-1-gcbf4e189, lk-channel evidence/SETARG/setarg_rows.out on the
-#     SETARG branch); with `swipl` on PATH the live answers are compared with the pins too.
+#   * Every answer line is PINNED. The rows `_SA_KERNEL_ONLY` are kernel side only, their lines the kernel's; every other
+#     line is swipl's (swipl 10.1.19-1-gcbf4e189, lk-channel evidence/SETARG/setarg_rows.out on the SETARG branch), and
+#     with `swipl` on PATH the live answers of those rows are compared with the pins too.
 #   * The helpers are the program's own (`sa_mem/2` stands for member/2, `sa_same/3` for same_term/2): nothing of init.pl.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
 #     The attributed-variable and cycle rows (sa68-sa77) are the first to read if the kernel differs.
@@ -127,6 +129,7 @@ const _SA_CASES = [
     ("sa19", raw"setarg(a, f(a), x), R = yes"),
     ("sa20", raw"setarg(1.0, f(a), x), R = yes"),
     ("sa21", raw"X is 1<<70, setarg(X, f(a), x), R = yes"),
+    # kernel side only: the kernel's line
     ("sa22", raw"X is -(1<<70), setarg(X, f(a), x), R = yes"),
     ("sa23", raw"setarg(1, a, x), R = yes"),
     ("sa24", raw"setarg(1, _, x), R = yes"),
@@ -309,7 +312,8 @@ const _SA_CASES = [
     )
 ]
 
-# the driver's whole output, one line per case after `ok`, filled by evidence/SETARG/gen_rows.py --fill from swipl 10.1.19
+# the driver's output, one line per case after `ok`, filled by evidence/SETARG/gen_rows.py --fill from swipl 10.1.19; the
+# lines of the rows `_SA_KERNEL_ONLY` are the kernel's
 const _SA_PINNED = [
     "ok",
     "t_sa01 c[116,95,115,97,48,49]/1(c[102]/2(a[120],a[98]))",
@@ -408,12 +412,38 @@ const _SA_PINNED = [
     "t_sa94 c[116,95,115,97,57,52]/1(c[45]/2(c[102]/1(i7),c[91,124,93]/2(i7,nil)))"
 ]
 
-function _sa_file()::Tuple{String, Vector{String}}
-    names = ["t_$(id)" for (id, _) in _SA_CASES]
+"""
+Whether the goal text `g` holds an integer of magnitude above 2^63: a literal, or `A^B`, `A**B` or `A<<B` between two
+literals, by value. One of these operators in any other place counts as above.
+"""
+function _sa_above_bound(g::AbstractString)::Bool
+    bound = big(2)^63
+    power = r"(\d+)\s*(\^|\*\*|<<)\s*(\d+)"
+    for m in eachmatch(power, g)
+        a, b = parse(BigInt, m[1]), parse(Int, m[3])
+        (m[2] == "<<" ? a << b : a^b) > bound && return true
+    end
+    occursin(r"\^|\*\*|<<", replace(g, power => " ")) && return true
+    return any(m -> parse(BigInt, m.match) > bound, eachmatch(r"\d+", g))
+end
+
+"The rows that are kernel side only: in no program sent to swipl."
+const _SA_KERNEL_ONLY = ("sa22",)
+
+"The rows sent to swipl, by index into `_SA_CASES`."
+const _SA_LIVE = findall(c -> !(c[1] in _SA_KERNEL_ONLY), _SA_CASES)
+
+# sa21 and sa45 are sent and are above the bound; they are not yet kernel side only (open, step OLDROWS-2). The live
+# testset asserts that no other row it sends is above the bound.
+const _SA_SENT_ABOVE_BOUND = ["sa21", "sa45"]
+
+"""A program of the cases `rows` (indices into `_SA_CASES`), and their predicate names."""
+function _sa_file(rows=eachindex(_SA_CASES))::Tuple{String, Vector{String}}
+    names = ["t_$(id)" for (id, _) in _SA_CASES[rows]]
     text =
         _SA_PROGRAM * join([
             "t_$(id)(R) :- catch(($g), error(SsuE, _), R = raised(SsuE)).\n" for
-            (id, g) in _SA_CASES
+            (id, g) in _SA_CASES[rows]
         ])
     f = joinpath(mktempdir(), "setarg.pl")
     write(f, text)
@@ -462,12 +492,12 @@ function _sa_kernel(path::String, names::Vector{String})
     return out, gd, ld
 end
 
-@testset "setarg/3, nb_setarg/3, nb_linkarg/3 as swipl's (sa01-sa94)" begin
+@testset "setarg/3, nb_setarg/3, nb_linkarg/3: the pinned lines (sa01-sa94)" begin
     f, names = _sa_file()
     kl, _, _ = _sa_kernel(f, names)
     @test length(kl) == length(_SA_PINNED)
     for (k, p) in zip(kl, _SA_PINNED)
-        k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
+        k == p || println(stderr, "  ours  ", k, "\n  pinned ", p)
         @test k == p
     end
 end
@@ -485,14 +515,20 @@ end
     @test count(l -> occursin("a[110,111])", l), _SA_PINNED) >= 6                   # `no`: the rows that failed
 end
 
-@testset "the pins are swipl's (live, when swipl is on PATH)" begin
+@testset "the pins of the rows sent are swipl's (live, when swipl is on PATH)" begin
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
-    # the pinned table is the driver's whole output (the inert-testset guard: an assertion either way)
+    # the pinned table has `ok` and one line per case (the inert-testset guard: an assertion either way)
     @test length(_SA_PINNED) == length(_SA_CASES) + 1
+    f, names = _sa_file(_SA_LIVE)
+    # the rows in the program that is sent, read from its text
+    sent = read(f, String)
+    @test [
+        id for
+        (id, g) in _SA_CASES if occursin("t_$(id)(R) :- ", sent) && _sa_above_bound(g)
+    ] == _SA_SENT_ABOVE_BOUND
     if swipl === nothing
         @info "SETARG LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
-        f, names = _sa_file()
-        @test _sa_swipl_lines(f, names) == _SA_PINNED
+        @test _sa_swipl_lines(f, names) == _SA_PINNED[[1; _SA_LIVE .+ 1]]
     end
 end

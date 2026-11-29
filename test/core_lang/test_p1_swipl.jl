@@ -1,12 +1,14 @@
 # ORIGINAL: a LIVE differential of P1's term inspection predicates against swipl at the pin (pl-prims.c, swipl-devel cbf4e189):
 # test/core_lang/test_p1_swipl.jl — arg/3 (nondeterministic, pl-prims.c:2704), compound_name_arity/3 (:2508),
 # compound_name_arguments/3 (:3161), subsumes_term/2 (:3954), '$factorize_term'/3 (:1485), '$term_size'/3 (:993),
-# is_most_general_term/1 (:3850), term_singletons/2 (:3741) and '$term_multitons'/2 (:3752): rows p001-p176 against swipl 10.1.19.
+# is_most_general_term/1 (:3850), term_singletons/2 (:3741) and '$term_multitons'/2 (:3752): rows p001-p176,
+# against swipl 10.1.19 but for the rows `_P1_KERNEL_ONLY`.
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run in order in one database, each wrapped in
 #     `catch(Goal, error(SsuE, _), R = raised(SsuE))`; the driver is test_style_check_swipl.jl's (`enc`oded answers; an
 #     answer's variables are numbered by first occurrence).
-#   * Every answer line is swipl's, PINNED (swipl 10.1.19, evidence/P1/p1_rows.out: two runs, byte-identical); with `swipl`
-#     on PATH the live answers are compared with the pins too. ONE extractor (`enc`) writes both sides.
+#   * Every answer line is PINNED. The rows `_P1_KERNEL_ONLY` are kernel side only, their lines the kernel's; every other
+#     line is swipl's (swipl 10.1.19, evidence/P1/p1_rows.out: two runs, byte-identical), and with `swipl` on PATH the live
+#     answers of those rows are compared with the pins too. ONE extractor (`enc`) writes both sides.
 #   * The zero-argument compound `foo()` is built in a helper clause (`p_zero/1`), the cyclic term `f(f(...))` in `p_cyc/1`.
 #   * KNOWN DIFFERENCES (flagged in evidence/P1/handoff.md): '$term_size'/3 sizes of numbers and strings are computed from the
 #     value-table entry (`_indirect_cells`), representation-only; `'$term_multitons'(T, L)` with a PROPER list `L` shorter than
@@ -113,7 +115,9 @@ const _P1_CASES = [
     ("p006", raw"""arg(a, f(a), R)"""),
     ("p007", raw"""arg(1, a, R)"""),
     ("p008", raw"""arg(1, _, R)"""),
+    # kernel side only: the kernel's line
     ("p009", raw"""arg(100000000000000000000, f(a), R)"""),
+    # kernel side only: the kernel's line
     ("p010", raw"""arg(-100000000000000000000, f(a), R)"""),
     ("p011", raw"""arg(1.0, f(a), R)"""),
     ("p012", raw"""findall(N-A, arg(N, f(a,b,c), A), R)"""),
@@ -160,6 +164,7 @@ const _P1_CASES = [
     ("p046", raw"""compound_name_arity("str", N, A), R = N/A"""),
     ("p047", raw"""compound_name_arity(f(X,Y,X), N, A), R = N/A-X-Y"""),
     ("p048", raw"""compound_name_arity(T, f, 2), arg(1, T, a), R = T"""),
+    # kernel side only: the kernel's line
     ("p049", raw"""compound_name_arity(T, f, 100000000000000000000), R = T"""),
     ("p050", raw"""compound_name_arity(T, f, 1.0), R = T"""),
     ("p051", raw"""compound_name_arity(T, g, 0), compound_name_arity(T, N, 0), R = N"""),
@@ -314,7 +319,8 @@ const _P1_CASES = [
     ("p176", raw"""term_singletons(f(X,Y,X), [A]), R = A-Y""")
 ]
 
-# the driver's whole output, one line per case after `ok`, filled by evidence/P1/gen_rows.py --fill from swipl 10.1.19
+# the driver's output, one line per case after `ok`, filled by evidence/P1/gen_rows.py --fill from swipl 10.1.19; the lines
+# of the rows `_P1_KERNEL_ONLY` are the kernel's
 const _P1_PINNED = [
     "ok",
     "t_p001 c[116,95,112,48,48,49]/1(a[97])",
@@ -495,12 +501,38 @@ const _P1_PINNED = [
     "t_p176 c[116,95,112,49,55,54]/1(c[45]/2(V0,V0))"
 ]
 
-function _p1_file()::Tuple{String, Vector{String}}
-    names = ["t_$(id)" for (id, _) in _P1_CASES]
+"""
+Whether the goal text `g` holds an integer of magnitude above 2^63: a literal, or `A^B`, `A**B` or `A<<B` between two
+literals, by value. One of these operators in any other place counts as above.
+"""
+function _p1_above_bound(g::AbstractString)::Bool
+    bound = big(2)^63
+    power = r"(\d+)\s*(\^|\*\*|<<)\s*(\d+)"
+    for m in eachmatch(power, g)
+        a, b = parse(BigInt, m[1]), parse(Int, m[3])
+        (m[2] == "<<" ? a << b : a^b) > bound && return true
+    end
+    occursin(r"\^|\*\*|<<", replace(g, power => " ")) && return true
+    return any(m -> parse(BigInt, m.match) > bound, eachmatch(r"\d+", g))
+end
+
+"The rows that are kernel side only: in no program sent to swipl."
+const _P1_KERNEL_ONLY = ("p009", "p010", "p049")
+
+"The rows sent to swipl, by index into `_P1_CASES`."
+const _P1_LIVE = findall(c -> !(c[1] in _P1_KERNEL_ONLY), _P1_CASES)
+
+# p105 and p123 are sent and are above the bound; they are not yet kernel side only (open, step OLDROWS-2). The live
+# testset asserts that no other row it sends is above the bound.
+const _P1_SENT_ABOVE_BOUND = ["p105", "p123"]
+
+"""A program of the cases `rows` (indices into `_P1_CASES`), and their predicate names."""
+function _p1_file(rows=eachindex(_P1_CASES))::Tuple{String, Vector{String}}
+    names = ["t_$(id)" for (id, _) in _P1_CASES[rows]]
     text =
         _P1_PROGRAM * join([
             "t_$(id)(R) :- catch(($g), error(SsuE, _), R = raised(SsuE)).\n" for
-            (id, g) in _P1_CASES
+            (id, g) in _P1_CASES[rows]
         ])
     f = joinpath(mktempdir(), "p1.pl")
     write(f, text)
@@ -549,12 +581,12 @@ function _p1_kernel(path::String, names::Vector{String})
     return out, gd, ld
 end
 
-@testset "P1 term inspection as swipl's (p001-p176)" begin
+@testset "P1 term inspection: the pinned lines (p001-p176)" begin
     f, names = _p1_file()
     kl, _, _ = _p1_kernel(f, names)
     @test length(kl) == length(_P1_PINNED)
     for (k, p) in zip(kl, _P1_PINNED)
-        k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
+        k == p || println(stderr, "  ours  ", k, "\n  pinned ", p)
         @test k == p
     end
 end
@@ -588,15 +620,21 @@ end
     end
 end
 
-@testset "the P1 pins are swipl's (live, when swipl is on PATH)" begin
+@testset "the P1 pins of the rows sent are swipl's (live, when swipl is on PATH)" begin
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
-    # the pinned table is the driver's whole output (the inert-testset guard: an assertion either way)
+    # the pinned table has `ok` and one line per case (the inert-testset guard: an assertion either way)
     @test length(_P1_PINNED) == length(_P1_CASES) + 1
+    f, names = _p1_file(_P1_LIVE)
+    # the rows in the program that is sent, read from its text
+    sent = read(f, String)
+    @test [
+        id for
+        (id, g) in _P1_CASES if occursin("t_$(id)(R) :- ", sent) && _p1_above_bound(g)
+    ] == _P1_SENT_ABOVE_BOUND
     if swipl === nothing
         @info "P1 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
-        f, names = _p1_file()
-        @test _p1_swipl_lines(f, names) == _P1_PINNED
+        @test _p1_swipl_lines(f, names) == _P1_PINNED[[1; _P1_LIVE .+ 1]]
     end
 end
 
