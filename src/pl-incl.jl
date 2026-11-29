@@ -890,8 +890,9 @@ end
 # PORT: pl-event.h event_callback
 # DIVERGES: D is the predicate's type, `definition{T}` (a parameter only to break the struct cycle, as `procedure`'s);
 # `name` is `nothing` for NULL_ATOM; `module_` is the module's INDEX (0: NULL), `procedure` is `nothing` for NULL;
-# `function_` (a C function, `PL_thread_at_exit`'s) is an index (0: none: the C pointer is TH1's) and `closure.pointer` is
-# not kept; `closure` is `closure.term`; `next` is the position in the list's vector.
+# `function_` (a C function, `PL_thread_at_exit`'s) is an index (1-based) into the database's `event_hook.functions`, which
+# holds the Julia function and the closure value (`closure.pointer`) (0: none); `closure` is `closure.term`; `next` is the
+# position in the list's vector.
 "A listener of an event (pl-event.h `struct event_callback`)."
 mutable struct event_callback{T, D}
     name::Union{Nothing, T}                             # Name of the callback
@@ -901,6 +902,18 @@ mutable struct event_callback{T, D}
     closure::Union{Nothing, fastheap_term{T}}           # closure
     argc::Int                                           # #context args
     flags::UInt32                                       # EV_CALLBACK_*
+end
+
+# PORT: pl-event.h event_callback as event_function
+# (`function` and `closure.pointer`)
+# DIVERGES: one value holds both members: `fn` is a typed C-callable pointer (`@cfunction`) over a Julia closure that holds the Julia
+# callable and the `void *` closure (any value); the `Base.CFunction` keeps that closure alive. The callable takes the database and
+# the local data as its first two arguments (upstream reads them from the thread's `LD`: there is no thread-local here), then the
+# closure, then the event's term references (`argv+1`, `argv+2`) for a callback of `argc` 1 or 2 (`event_function(func, closure)` and
+# `_call_event_function`, src/pl-event.jl).
+"The C function of an event listener and its closure (pl-event.h `event_callback.function`, `closure.pointer`)."
+struct event_function
+    fn::Base.CFunction                                  # the function (void (*)(void *) etc.) with closure.pointer
 end
 
 # PORT: pl-event.h event_list
@@ -2148,8 +2161,10 @@ foreign_state_pool{S}() where {S} = foreign_state_pool{S}(S[], Int[], 0)
 # are `parent`, `saved_bfr`, `saved_environment` and `next_environment`; `saved_ltop` is a position,
 # `exception` a term reference, `foreign_frame` a foreign-frame handle. `aSave` is the argument
 # stack's height. `registers.pc`
-# is a `Code`. Not kept, but counted in `SIZEOF_QUERYFRAME`: the depth limit (`O_LIMIT_DEPTH`; no
-# depth limit), `yield` (not ported, decision 1), `debugSave` and `flags_saved` (the debugger and
+# is a `Code`. `yield.term` is `yield_term`, a term reference (0 = none; an engine's I_YIELD sets it,
+# TH1). Not kept, but counted in `SIZEOF_QUERYFRAME`: the depth limit (`O_LIMIT_DEPTH`; no
+# depth limit), `yield.wstate` (the debugger's yield, not ported; the foreign-yield sentinels
+# `YIELD_TERM_FOREIGN` and `YIELD_TERM_DEBUG` are not ported either), `debugSave` and `flags_saved` (the debugger and
 # the run-mode flags, not ported), `qid` (the query is identified by its position, decision 1).
 "A query on the local stack (pl-incl.h `struct queryFrame`)."
 mutable struct queryFrame{T}
@@ -2160,6 +2175,7 @@ mutable struct queryFrame{T}
     registers_pc::Code{T}           # registers.pc
     next_environment::Int           # See D_BREAK and get_vmi_state()
     exception::Int                  # Exception term (a term reference; 0 = none)
+    yield_term::Int                 # yield.term: Handle to exchange data (a term reference; 0 = none)
     foreign_frame::Int              # Frame after PL_next_solution() (a handle; 0 = none)
     flags::UInt32
     solutions::Int                  # # of solutions produced

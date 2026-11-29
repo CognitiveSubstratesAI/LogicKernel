@@ -182,6 +182,70 @@ function add_event_hook(
     return link_event(list, cb, last)
 end
 
+# ORIGINAL: upstream stores the C function pointer and the `void *` closure; here both go into one pointer, made at registration. Its one C
+# signature is `(gd, ld, argv+1, argv+2, nargs)` with an `int` answer, and the closure under it passes the first `nargs` term references
+# to the callable. The database and the local data are declared `Any`: the signature names no term type. The
+# `int` is 1 or 0 for the callable's `true` or `false`, and -1 for any other value (a void callback's, which no caller reads). A typed
+# pointer, as measured in src/pl-ext.jl (THE DISPATCH): there for the built-ins' table, here for the functions a caller registers.
+"The `event_function` of the Julia callable `func` and its closure value: a C-callable pointer over both."
+function event_function(func::F, closure::C)::event_function where {F, C}
+    entry =
+        (gd, ld, a1::term_t, a2::term_t, nargs::Int) -> begin
+            rval = if nargs == 0
+                func(gd, ld, closure)
+            elseif nargs == 1
+                func(gd, ld, closure, a1)
+            else
+                func(gd, ld, closure, a1, a2)
+            end
+            return if rval === true
+                Cint(1)
+            elseif rval === false
+                Cint(0)
+            else
+                Cint(-1)
+            end
+        end
+    return event_function(
+        @cfunction($entry, Cint, (Any, Any, term_t, term_t, Int))
+    )
+end
+
+# a copy of a database keeps the pointer, as a C function pointer is copied: the `Base.CFunction` owns the code the pointer names, so a
+# field-by-field copy of it would hold a pointer it does not own
+Base.deepcopy_internal(f::event_function, ::IdDict)::event_function = f
+
+# ORIGINAL: the C call `(*function)(closure, ...)` through the pointer.
+"Call `f` through its pointer; the callable gets the first `nargs` of the two term references. Its `Bool`, else `nothing`."
+function _call_event_function(
+    f::event_function, gd::PL_global_data{T}, ld::PL_local_data{T},
+    a1::term_t, a2::term_t, nargs::Int
+)::Union{Nothing, Bool} where {T}
+    fn = f.fn
+    rc = GC.@preserve fn ccall(
+        Base.unsafe_convert(Ptr{Cvoid}, fn), Cint, (Any, Any, term_t, term_t, Int),
+        gd, ld, a1, a2, nargs
+    )
+    return rc < 0 ? nothing : rc != 0
+end
+
+# PORT: pl-event.c register_event_function
+# DIVERGES: the list is an `event_location` (see `event_list_at`) and the database and local data are arguments; `func` is a Julia
+# callable and `closure` any value (`event_function`), kept in `gd.event_hook.functions` for the database's life (upstream's `PL_malloc`ed
+# callback holds the pointers: `free_event_callback` frees the callback only); the callback's module and procedure are NULL (0, `nothing`).
+"Register the C function `func` with `closure` as a listener at `loc`, first or `last`, taking `argc` event arguments (pl-event.c)."
+function register_event_function(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, loc::event_location{T},
+    name::Union{Nothing, T}, last::Bool, func::F, closure::C, argc::Int, flags::UInt32
+)::Bool where {T, F, C}
+    fns = gd.event_hook.functions
+    push!(fns, event_function(func, closure))
+    cb = event_callback{T, definition{T}}(
+        name, 0, nothing, length(fns), nothing, argc, flags
+    )
+    return link_event(get_event_list!(gd, ld, loc), cb, last)
+end
+
 # PORT: pl-event.c get_event_list
 # DIVERGES: the list's place is an `event_location`; no `L_EVHOOK` lock (no threads).
 "The event list at `loc`, made empty when it is NULL (pl-event.c)."
@@ -434,9 +498,10 @@ function cleanupEvents(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing whe
 end
 
 # PORT: pl-event.c call_event_list
-# DIVERGES: the callbacks are a SNAPSHOT of the vector (a listener may call `prolog_unlisten/2`); the C-function branch
-# (`function_ != 0`, registered by `register_event_function` for `PL_thread_at_exit`: TH1) has no function pointer to call
-# and counts as a failure; a callback's module is its index.
+# DIVERGES: the callbacks are a SNAPSHOT of the vector (a listener may call `prolog_unlisten/2`); a C function (`function_ != 0`,
+# registered by `register_event_function`, `PL_thread_at_exit`'s) is the pointer of `gd.event_hook.functions[function_]`, whose Julia
+# callable is called with `(gd, ld, closure[, argv+1[, argv+2]])` (see `event_function`); an unsupported `argc` is an `@assert`;
+# a callback's module is its index.
 "Call the listeners of `list` with the event's arguments `argv+1…`, `argv` the closure's slot (pl-event.c)."
 function call_event_list(
     gd::PL_global_data{T}, ld::PL_local_data{T},
@@ -448,7 +513,26 @@ function call_event_list(
     if list !== nothing
         for ev in copy(list.callbacks)
             if ev.function_ != 0
-                rc = false                                  # a C function: TH1's
+                f = gd.event_hook.functions[ev.function_]
+                if (ev.flags & EV_CALLBACK_VOID) != 0
+                    @assert argc >= ev.argc
+                    if 0 <= ev.argc <= 2
+                        _call_event_function(f, gd, ld, argv + 1, argv + 2, ev.argc)
+                    else
+                        rc = false
+                        @assert false "call_event_list(): a void callback of argc $(ev.argc)"
+                    end
+                    if PL_exception(ld, 0) != 0
+                        rc = false
+                    end
+                else
+                    if 0 <= argc <= 2
+                        rc = _call_event_function(f, gd, ld, argv + 1, argv + 2, argc)::Bool
+                    else
+                        rc = false
+                        @assert false "call_event_list(): a callback of argc $argc"
+                    end
+                end
             elseif (clo = ev.closure) !== nothing
                 rc =
                     rc && (
@@ -488,7 +572,7 @@ end
 
 # PORT: pl-event.c delayEvent
 # DIVERGES: the arguments are the event's values (`clause`, `offset` for the break events, `clause` for an erase, the procedure
-# for `PLEV_UNTABLE`), `va_arg`'s; no `acquire_clause` (the reference keeps the clause); upstream's `assert(0)` is `@assert`.
+# for `PLEV_UNTABLE`), `va_arg`'s; no `acquire_clause` (the reference keeps the clause); an event of another kind is an `@assert`.
 "Keep the event `ev` until `sendDelayedEvents` (pl-event.c): only the break, erase and untable events are delayed."
 function delayEvent(ld::PL_local_data{T}, ev::Int, args...)::Bool where {T}
     buf = ld.event_buffered                     # a local: JET narrows it, not the field read twice
@@ -590,8 +674,12 @@ function PL_call_event_hook(
 end
 
 # PORT: pl-event.c PL_call_event_hook_va
-# DIVERGES: `args` are the event's values; the thread events raise a `NotPortedError` naming TH1 (`unify_thread_id`: no
-# thread table); an unknown event is `false` (upstream warns).
+# DIVERGES: `args` are the event's values (the thread events' value is the thread record `info`, `unify_thread_id` puts its
+# id: the alias, else the handle's blob); an unknown event is `false` (upstream warns). The twelve-row table is the build with
+# engines (`O_ENGINES`) and no OS threads (the `threads` flag is false, as upstream's `!O_PLMT && O_ENGINES` build sets it): the
+# only thread that has a record here is an engine, and an engine runs `thread_exit` and `this_thread_exit` when it is
+# destroyed (`freePrologThread`, src/pl-thread.jl `_destroy_engine!`); `thread_start` is raised by `start_thread` (pl-thread.c)
+# alone, which an engine never goes through, so no event of this name is raised here (the function does put its value).
 "Raise the event `ev`: put its arguments and call its listeners; false iff there is an exception in a hook (pl-event.c)."
 function PL_call_event_hook_va(
     gd::PL_global_data{T}, ld::PL_local_data{T}, ev::Int, args...
@@ -640,11 +728,8 @@ function PL_call_event_hook_va(
     elseif ev == PLEV_FRAMEFINISHED
         rc = PL_put_frame(ld, av + 1, event_arg(Int, args, 1))
     elseif ev == PLEV_THREAD_START || ev == PLEV_THREAD_EXIT
-        throw(
-            NotPortedError{T}(
-                mk_sym(T, :prolog_listen), "the thread events (`unify_thread_id`)", "TH1"
-            )
-        )
+        info = event_arg(PL_thread_info{T}, args, 1)
+        rc = unify_thread_id(gd, ld, av + 1, info)
     elseif ev == PLEV_THIS_THREAD_EXIT
         # nothing to put
     elseif ev == PLEV_UNTABLE

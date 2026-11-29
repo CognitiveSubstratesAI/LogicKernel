@@ -375,6 +375,10 @@ _manifest_per_type(T) = (
 # as a real caller's is.
 _manifest_sink(cl) = true
 
+# A concrete stand-in for the callable `register_event_function` and `PL_thread_at_exit` take (TH1), as `_manifest_sink` is for the
+# sinks. `event_function` calls it as `func(gd, ld, closure[, argv+1[, argv+2]])`; the closure value in those rows is a `Symbol`.
+_manifest_event_fn(gd, ld, closure, a1=nothing, a2=nothing) = nothing
+
 # The clause index, its head compiler and the clause database (src/pl-incl.jl, pl-funct.jl,
 # pl-global.jl, pl-inline.jl, pl-vmi.jl, pl-comp.jl, pl-index.jl, pl-thread.jl, pl-gc.jl,
 # pl-proc.jl), every method once, over term type T. The entry points are also checked for the other two payload
@@ -1213,7 +1217,13 @@ function _manifest_index(T)
             Tuple{LD, Int64, Int64, String, typeof(LK.read_term_options)},
             false
         ),
+        (
+            LK.PL_scan_options,
+            Tuple{LD, Int64, Int64, String, typeof(LK.make_engine_options)},
+            false
+        ),
         (LK.get_optval, Tuple{LD, LK.PL_option_t, Int64}, false),
+        (LK.PL_is_inf, Tuple{LD, Int}, false),
         (LK.setBackQuotes, Tuple{LD, T, UInt32}, false),
         # R2 F1a — the Prolog flags (src/os/pl-prologflag.jl, the table's types in src/pl-incl.jl)
         (LK.truePrologFlag, Tuple{LD, Int}, true),     # in ar_divide/ar_pow and the reader's token loop
@@ -1739,6 +1749,10 @@ function _manifest_index(T)
         (LK.extract_key_cells, Tuple{LD, Int, Vector{Union{Int, T}}}, false),
         (LK.get_key_arg_ex, Tuple{LD, Int, Bool}, false),
         (LK.PL_existence_error3, Tuple{LD, T, Int, Int}, false),
+        # TH1 engines: the same function with the leading arguments of PL_error (pred, arity, msg), as engine_fetch/1 passes them
+        (LK.PL_existence_error3, Tuple{LD, T, Int, Int, String}, false),
+        (LK.PL_existence_error3, Tuple{LD, T, Int, Int, String, Int}, false),
+        (LK.PL_existence_error3, Tuple{LD, T, Int, Int, String, Int, String}, false),
         # the sort family on cells (L1d step 9)
         (LK.skip_list_cells, Tuple{LD, Int}, false),
         (LK._is_list_word, Tuple{LD, UInt8, UInt64}, true),
@@ -1792,6 +1806,7 @@ function _manifest_index(T)
         (LK.PL_cut_query, Tuple{LD, Int}, false),
         (LK.PL_close_query, Tuple{LD, Int}, false),
         (LK.PL_exception, Tuple{LD, Int}, false), (LK.PL_current_query, Tuple{LD}, true),
+        (LK.PL_can_yield, Tuple{LD}, true), (LK.PL_yielded, Tuple{LD, Int}, true),
         (LK.PL_next_solution, Tuple{GD, LD, Int}, false),
         (LK.PL_next_solution_guarded, Tuple{GD, LD, Int, Bool}, false),
         (LK._abandon_query, Tuple{LD, Int}, false),
@@ -2063,7 +2078,6 @@ function _manifest_index(T)
         ]...,
         # NF1 — the non-deterministic foreign calls: the return values, the context, the state pool
         (LK.PL_get_number, Tuple{LD, Int, LK.number}, false),
-        (LK.PL_is_inf, Tuple{LD, Int}, false),
         (LK.PL_retry, Tuple{Int}, true), (LK.PL_retry_address, Tuple{Int}, true),
         (LK.PL_foreign_control, Tuple{LK.foreign_context{T}}, true),
         (LK.PL_foreign_context, Tuple{LK.foreign_context{T}}, true),
@@ -2509,6 +2523,157 @@ function _manifest_index(T)
         # BOOTPRED — '$garbage_collect'/1 (src/pl-gc.jl), thread_self/1 (src/pl-thread.jl), with_mutex/2 (src/pl-mutex.jl)
         (LK.pl_garbage_collect, Tuple{LD, Int}, false),
         (LK.pl_thread_self, Tuple{LD, Int}, false),
+        # TH1 engines — pl-thread.c: the thread blob, the handle, aliases, get_interactor, is_engine/1 (src/pl-thread.jl)
+        (LK.initThreads!, Tuple{LK.atoms_t}, false),
+        (LK.symbol_thread_handle, Tuple{LK.PL_global_data{T}, Union{Nothing, T}}, false),
+        (LK.create_thread_handle, Tuple{LK.PL_global_data{T}, LK.PL_thread_info{T}}, false),
+        (LK._thread_handle_blob!, Tuple{LK.PL_global_data{T}, LK.thread_handle{T}}, false),
+        (LK.register_main_thread!, Tuple{LK.PL_global_data{T}}, false),
+        (
+            LK.unify_thread_id,
+            Tuple{LK.PL_global_data{T}, LD, Int, Union{Nothing, LK.PL_thread_info{T}}},
+            false
+        ),
+        (
+            LK.aliasThread!,
+            Tuple{LK.PL_global_data{T}, LD, LK.PL_thread_info{T}, T, T},
+            false
+        ),
+        (LK.unalias_thread!, Tuple{LK.PL_global_data{T}, LK.thread_handle{T}}, false),
+        (LK.get_interactor, Tuple{LK.PL_global_data{T}, LD, Int, Bool}, false),
+        (LK.pl_is_engine, Tuple{LD, Int}, false),
+        (
+            LK.copy_local_data!,
+            Tuple{LD, LD, LK.PL_thread_info{T}},
+            false
+        ),
+        (LK._create_engine, Tuple{LK.PL_global_data{T}, LD, Int}, false),
+        (LK.thread_init_goals!, Tuple{LK.PL_global_data{T}, LD}, false),
+        (
+            LK.PL_thread_at_exit,
+            Tuple{LK.PL_global_data{T}, LD, typeof(_manifest_event_fn), Symbol, Bool},
+            false
+        ),
+        (LK.PL_thread_self, Tuple{LD}, false),
+        (LK.PL_unify_thread_id, Tuple{LK.PL_global_data{T}, LD, Int, Int}, false),
+        (LK.PL_get_thread_id_ex, Tuple{LK.PL_global_data{T}, LD, Int}, false),
+        (LK.PL_get_thread_alias, Tuple{LK.PL_global_data{T}, LD, Int}, false),
+        (
+            LK.freePrologThread!,
+            Tuple{LK.PL_global_data{T}, LD, LK.PL_thread_info{T}},
+            false
+        ),
+        (LK._destroy_engine!, Tuple{LK.PL_global_data{T}, LK.thread_handle{T}}, false),
+        (
+            LK.destroy_interactor!,
+            Tuple{LK.PL_global_data{T}, LK.thread_handle{T}, Bool},
+            false
+        ),
+        (LK.done_interactor!, Tuple{LK.PL_global_data{T}, LK.thread_handle{T}}, false),
+        (LK.copy_debug_mode, Tuple{LD, LD}, false),
+        (LK.pl_engine_create, Tuple{LD, Int, Int, Int}, false),
+        (LK.pl_engine_destroy, Tuple{LD, Int}, false),
+        (LK.pl_engine_post2, Tuple{LD, Int, Int}, false),
+        (LK.pl_engine_fetch, Tuple{LD, Int}, false),
+        (LK.thread_symbol, Tuple{LK.PL_global_data{T}, LD}, false),
+        (
+            LK.interactor_post_answer_nolock,
+            Tuple{
+                LK.PL_global_data{T}, LD, LK.thread_handle{T}, Int,
+                Union{Nothing, Int}, Int
+            },
+            false
+        ),
+        (
+            LK.interactor_post_answer,
+            Tuple{LK.PL_global_data{T}, LD, Int, Union{Nothing, Int}, Int},
+            false
+        ),
+        (LK.pl_engine_next, Tuple{LD, Int, Int}, false),
+        (LK.pl_engine_post3, Tuple{LD, Int, Int, Int}, false),
+        # TH1: thread_property/2 (pl-thread.c)
+        (LK.get_prop_def, Tuple{LD, Int, Symbol, NTuple{11, Symbol}}, false),
+        (LK.get_thread, Tuple{LK.PL_global_data{T}, LD, Int, Bool}, false),
+        (LK._thread_slot_valid, Tuple{LK.PL_global_data{T}, Int}, false),
+        (LK.symbol_alias, Tuple{LK.PL_global_data{T}, Union{Nothing, T}}, false),
+        (
+            LK.unify_thread_status,
+            Tuple{LK.PL_global_data{T}, LD, Int, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK.thread_id_property,
+            Tuple{LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK.thread_alias_property,
+            Tuple{LK.PL_global_data{T}, LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK.thread_status_property,
+            Tuple{LK.PL_global_data{T}, LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK.thread_detached_property,
+            Tuple{LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK.thread_debug_property,
+            Tuple{LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK.thread_debug_mode_property,
+            Tuple{LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK.thread_engine_property,
+            Tuple{LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK.thread_thread_property,
+            Tuple{LK.PL_global_data{T}, LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (LK.system_thread_id, Tuple{}, false),
+        # TH1: the status test, the handle's serial bytes, and the typed event function's call and database copy (pl-event.jl)
+        (LK.THREAD_STATUS_INVALID, Tuple{Int}, false),
+        (LK._thread_bytes, Tuple{Int}, false),
+        (LK._call_event_function, Tuple{LK.event_function, GD, LD, Int, Int, Int}, false),
+        (Base.deepcopy_internal, Tuple{LK.event_function, IdDict{Any, Any}}, false),
+        (
+            LK.thread_tid_property,
+            Tuple{LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (LK.sizeof_thread, Tuple{LD, Union{Nothing, LK.PL_thread_info{T}}}, false),
+        (
+            LK.thread_size_property,
+            Tuple{LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK.thread_class_property,
+            Tuple{LD, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (
+            LK._tprop_call,
+            Tuple{LK.PL_global_data{T}, LD, Int, Union{Nothing, LK.PL_thread_info{T}}, Int},
+            false
+        ),
+        (LK._tprop_pack, Tuple{Int, Int, Bool, Bool}, false),
+        (LK.tprop_advance_state, Tuple{LK.PL_global_data{T}, Int, Int, Bool, Bool}, false),
+        (LK.pl_thread_property, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.pl_gc_wait, Tuple{LD, Int}, false),
+        (LK.pl_gc_clear, Tuple{LD, Int}, false),
+        (LK.pl_gc_stop, Tuple{LD}, true),
         (LK.pl_with_mutex, Tuple{LD, Int, Int}, false),
         # BOOTPRED — pl-dict.c: representation, lookup, ordering, creation (src/pl-dict.jl)
         (LK.dict_functor, Tuple{LD, Int}, false),
@@ -2701,7 +2866,7 @@ function _manifest_index(T)
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_memberchk3_va, LK.pl_inc_message_count1_va, LK.pl_notrace2_va,
                 LK.pl_restore_trace2_va, LK.pl_prolog_listen2_va, LK.pl_prolog_listen3_va,
-                LK.pl_variant_sha1_2_va, LK.pl_prolog_unlisten2_va
+                LK.pl_variant_sha1_2_va, LK.pl_prolog_unlisten2_va, LK.pl_can_yield0_va
             )
         ]...,
         (LK.prolog_listen, Tuple{GD, LD, Int, Int, Int}, false),
@@ -2724,6 +2889,21 @@ function _manifest_index(T)
         (
             LK.register_event_hook,
             Tuple{GD, LD, LK.event_location{T}, Union{Nothing, T}, Bool, Int, Int},
+            false
+        ),
+        (
+            LK.register_event_function,
+            Tuple{
+                GD,
+                LD,
+                LK.event_location{T},
+                Union{Nothing, T},
+                Bool,
+                typeof(_manifest_event_fn),
+                Symbol,
+                Int,
+                UInt32
+            },
             false
         ),
         (LK.get_event_listp, Tuple{GD, LD, Int}, false),
@@ -4713,6 +4893,7 @@ const _MANIFEST_LB7_FREE = (
 _manifest_gd_template(::Type{T}) where {T} = (
     (LK.copy_global_data, Tuple{LK.PL_global_data{T}}, false),
     (LK._copy_stream_free, Tuple{IdDict{LK.IOSTREAM, T}}, false),
+    (LK._copy_main_thread, Tuple{LK.thread_state{T}, IdDict{Any, Any}}, false),
     (LK.gd_template, Tuple{Type{T}}, false),
     (LK.gd_template, Tuple{Type{T}, Type{LK.PL_global_data{T}}}, false),
     (LK.gd_template_built, Tuple{Type{T}}, false),
