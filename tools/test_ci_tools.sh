@@ -676,6 +676,107 @@ rm "$W/pc/fx/777/1002.log"
 LOGICKERNEL_CI_FIXTURE_DIR="$W/pc/fx" python3 -I "$PC" fetch-logs 777 > /dev/null 2>&1; rc=$?
 ok "pkgtest_costs fetch-logs: an unreadable log is exit 2" 2 "$rc"
 
+# ---------------------------------------------------------------- the `unit-costs` notices in parts (D-1117 (5)(f))
+# GitHub cuts an annotation's message at 4096 characters, so tools/evidence_ci.py write_tables prints numbered parts and
+# tools/pkgtest_costs.py joins them. The notices are the gather's REAL output over planted units (311 files, as many as
+# the suite has), the rows expected are the planted ones; a set with a part missing, twice or cut is refused.
+NP="$W/np"
+mkdir -p "$NP"
+npgen() {   # npgen NFILES — the lines write_tables prints in CI for NFILES planted files; "$NP/want": their table rows
+    GITHUB_ACTIONS=true python3 -I -B -c 'import sys
+sys.path.insert(0, sys.argv[1]); import evidence_ci
+files = ["core_lang/test_planted_file_%04d_swipl.jl" % i for i in range(int(sys.argv[3]))]
+g = evidence_ci.Gather(sys.argv[2])
+g.units = {"j": {"ran": [(f + " [reference]", 1, 0, i + 0.5) for i, f in enumerate(files)]}}
+g.write_tables()
+open(sys.argv[2] + "/want", "w").write("".join("%s\t%.1f\n" % (f, i + 0.5) for i, f in enumerate(files)))' \
+        "$ROOT/tools" "$NP" "$1"
+}
+nprows() { printf '%s\n' "$1" | grep $'\t'; }
+nprefused() {   # nprefused NAME FILE PATTERN — parse FILE: exit 1, the reason, and no table row
+    local out rc
+    out="$(python3 -I -B "$PC" parse "$2" 2>&1)"; rc=$?
+    ok "$1: exit 1" 1 "$rc"
+    has "$1: the reason" "$out" "$3"
+    ok "$1: no row written" 0 "$(printf '%s\n' "$out" | grep -c $'\t')"
+}
+npgen 311 > "$NP/all"
+np="$(grep -c '^::notice title=unit-costs ' "$NP/all")"
+ok "unit-costs parts: 311 files take 4 notices, nothing else printed" "4 4" "$np $(grep -c '' "$NP/all")"
+ok "…titled 1/4 to 4/4, each message starting with its number" 4 \
+    "$(for k in 1 2 3 4; do sed -n "${k}p" "$NP/all" | grep -E "^::notice title=unit-costs $k/4::part $k/4, [0-9]+ chars: core_lang/"; done | grep -c '')"
+ok "…no message over 4000 characters" 0 "$(sed 's/^::notice title=[^:]*:://' "$NP/all" | awk 'length($0) > 4000' | grep -c '')"
+ok "…cut between whole entries only (every part ends and starts with one)" 4 \
+    "$(grep -cE 'chars: core_lang/test_planted_file_[0-9]{4}_swipl\.jl=[0-9]+\.5(;core_lang/test_planted_file_[0-9]{4}_swipl\.jl=[0-9]+\.5)*$' "$NP/all")"
+out="$(python3 -I -B "$PC" parse "$NP/all")"; rc=$?
+ok "unit-costs parts: the whole set parses (exit 0)" 0 "$rc"
+same "…into exactly the planted rows" "$(cat "$NP/want")" "$(nprows "$out")"
+tac "$NP/all" > "$NP/rev"
+same "…in any order" "$(cat "$NP/want")" "$(nprows "$(python3 -I -B "$PC" parse "$NP/rev")")"
+sed 's/^::notice title=[^:]*:://' "$NP/all" > "$NP/msgs"
+same "…and from the messages alone" "$(cat "$NP/want")" "$(nprows "$(python3 -I -B "$PC" parse "$NP/msgs")")"
+sed 2d "$NP/all" > "$NP/bad"
+nprefused "a missing middle part" "$NP/bad" "of 4 parts, missing: 2$"
+sed '$d' "$NP/all" > "$NP/bad"
+nprefused "a missing last part" "$NP/bad" "of 4 parts, missing: 4$"
+sed -n 1p "$NP/msgs" > "$NP/bad"
+nprefused "one part of four, its message alone" "$NP/bad" "of 4 parts, missing: 2, 3, 4$"
+{ cat "$NP/all"; sed -n 2p "$NP/all"; } > "$NP/bad"
+nprefused "a part twice" "$NP/bad" "part 2/4 is there twice"
+sed '2s/.$//' "$NP/all" > "$NP/bad"     # `…=N.5` cut to `…=N.`: still a number, only the length tells
+has "…the cut part's last entry still reads as a number" "$(sed -n 2p "$NP/bad")" '=[0-9]+\.$'
+nprefused "a part cut inside its last number" "$NP/bad" "part 2/4 is cut: [0-9]+ characters, [0-9]+ declared"
+sed '2s/;[^;]*$//' "$NP/all" > "$NP/bad"
+nprefused "a part cut at an entry boundary" "$NP/bad" "part 2/4 is cut"
+sed '3s/part 3\/4,/part 3\/5,/' "$NP/all" > "$NP/bad"
+nprefused "parts of two sets (3 of 5 among 4)" "$NP/bad" "disagree on their number: 4 and 5"
+sed '3s/part 3\/4,/part 7\/4,/' "$NP/all" > "$NP/bad"
+nprefused "a part number outside the set" "$NP/bad" "part 7/4: no such part"
+{ cat "$NP/all"; echo '::notice title=unit-costs::z.jl=1.0'; } > "$NP/bad"
+nprefused "an unnumbered notice among the parts" "$NP/bad" "not a numbered unit-costs part"
+# the one-part case, numbered and unnumbered (the form before the split)
+npgen 3 > "$NP/one"
+ok "unit-costs parts: a small suite is one notice, 1/1" "1 1" "$(grep -c '' "$NP/one") $(grep -c '^::notice title=unit-costs 1/1::part 1/1, ' "$NP/one")"
+same "…and parses" "$(cat "$NP/want")" "$(nprows "$(python3 -I -B "$PC" parse "$NP/one")")"
+npold() {   # npold LEN — a VALID unnumbered message of exactly LEN characters (8-character entries, the last one padded)
+    python3 -I -B -c 'import sys
+n = int(sys.argv[1]); s = ";".join("%04d.jl=1" % i for i in range(300)); print(s + ";" + "p" * (n - len(s) - 6) + ".jl=1", end="")' "$1"
+}
+for len in 4095 4097; do
+    npold "$len" > "$NP/old"
+    python3 -I -B "$PC" parse "$NP/old" > /dev/null 2>&1; rc=$?
+    ok "an unnumbered message of $len characters parses" "$len 0" "$(wc -c < "$NP/old") $rc"
+done
+npold 4096 > "$NP/old"
+nprefused "an unnumbered message of 4096 characters (where GitHub cuts)" "$NP/old" "4096 characters long.*it is cut"
+# more parts than GitHub shows: every one is printed, and a warning says so; 311 files print none (above)
+npgen 1000 > "$NP/big"
+nb="$(grep -c '^::notice title=unit-costs ' "$NP/big")"
+ok "unit-costs parts: 1000 files take more than 9 notices, with a warning" "more 1" "$([ "$nb" -gt 9 ] && echo more) $(grep -c '^::warning title=cost parts::' "$NP/big")"
+# `fetch`: the gather job's annotations from planted API answers (LOGICKERNEL_GH_FIXTURE), the parts in any order
+npfx() {   # npfx FILE_OF_NOTICE_LINES — annotations.json of those lines and one other annotation
+    python3 -I -B -c 'import json, re, sys
+anns = [dict(zip(("title", "message"), re.match(r"::notice title=([^:]*)::(.*)$", x).groups())) for x in open(sys.argv[1]).read().splitlines()]
+json.dump(anns + [{"title": "Julia 1", "message": "3 units"}], open(sys.argv[2], "w"))' "$1" "$NP/annotations.json"
+}
+echo '{"jobs": [{"id": 11, "name": "Julia 1 - ubuntu-24.04", "conclusion": "success", "head_sha": "0123456789"}]}' > "$NP/jobs.json"
+npgen 311 > "$NP/all"
+tac "$NP/all" > "$NP/rev"
+npfx "$NP/rev"
+out="$(LOGICKERNEL_GH_FIXTURE="$NP" python3 -I -B "$PC" fetch 777 2>&1)"; rc=$?
+ok "unit-costs parts: fetch joins the annotations (exit 0)" 0 "$rc"
+same "…into exactly the planted rows" "$(cat "$NP/want")" "$(nprows "$out")"
+sed 3d "$NP/all" > "$NP/bad"
+npfx "$NP/bad"
+out="$(LOGICKERNEL_GH_FIXTURE="$NP" python3 -I -B "$PC" fetch 777 2>&1)"; rc=$?
+ok "unit-costs parts: fetch with an annotation missing: exit 1" 1 "$rc"
+has "…and the reason" "$out" "of 4 parts, missing: 3"
+# `logs` builds the same entries without a notice: a table longer than one annotation is no cut notice
+mkdir -p "$NP/logs"
+for i in $(seq 1000 1310); do echo "2026-11-10T12:00:00.0Z   [unit] core_lang/test_planted_file_$i.jl [reference]  1.5 s  (compiling 0.5 s)  1 passed, 0 broken"; done > "$NP/logs/g1.log"
+out="$(python3 -I -B "$PC" logs "$NP/logs" 2> /dev/null)"; rc=$?
+ok "unit-costs parts: logs of 311 files still make a whole table" "0 311" "$rc $(printf '%s\n' "$out" | grep -c $'\t')"
+
 # ---------------------------------------------------------------- tools/mutate_ci.py: a RED BASELINE names its cause (D-0709 item 3)
 # THE ONE EXTRACTOR is mutate_ci.baseline_cause(log): the failing file, the first failing test and its message, the Test Summary,
 # at most 30 lines; a green log gives nothing. `baseline` prints it in the job log, `collect` once in the table. Run from a

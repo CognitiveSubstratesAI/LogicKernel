@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
 # ORIGINAL: the Pkg.test cost table (D-0091 item 3, 2026-10-22; A-0054 item 4) — no swipl-devel counterpart.
-# What CI.yml's `pkgtest` gather prints as ONE annotation, `::notice title=unit-costs::file=seconds;…` (tools/
-# evidence_ci.py write_tables: seconds per test file, all term types summed, measured UNDER Pkg.test WITH COVERAGE),
-# turned into the table that balances the Pkg.test file groups: test/pkgtest_costs.tsv. test/unit_costs.tsv holds
+# What CI.yml's `pkgtest` gather prints as numbered annotations, `::notice title=unit-costs k/N::part k/N, L chars:
+# file=seconds;…` (tools/evidence_ci.py write_tables and cost_messages: seconds per test file, all term types summed,
+# measured UNDER Pkg.test WITH COVERAGE; several because GitHub cuts a message at 4096 characters), joined and turned
+# into the table that balances the Pkg.test file groups: test/pkgtest_costs.tsv. test/unit_costs.tsv holds
 # the costs measured in Evidence (no coverage); they are not Pkg.test's (A-0054: the `Julia 1` groups ran
 # 1004 / 483 / 559 s on the Evidence-balanced split), so the `test` jobs balance by their own table:
 # LOGICKERNEL_COSTS_TABLE=pkgtest_costs.tsv (CI.yml, `test` job env; test/ci_slices.jl `lk_costs_path`).
 #
-#   pkgtest_costs.py parse SRC [OUT] [--source TEXT]   SRC = a file holding the notice (the whole `::notice` line, or
-#                                                      just its `file=seconds;…` message), or `-` for stdin
-#   pkgtest_costs.py fetch RUN_ID [OUT] [--version V]  the notice of run RUN_ID's `Julia V - ubuntu-24.04` gather job
+#   pkgtest_costs.py parse SRC [OUT] [--source TEXT]   SRC = a file holding the notices, one per line (each the whole
+#                                                      `::notice` line, or just its message), or `-` for stdin
+#   pkgtest_costs.py fetch RUN_ID [OUT] [--version V]  the notices of run RUN_ID's `Julia V - ubuntu-24.04` gather job
 #                                                      (V = 1 by default; the job must have succeeded), read from
 #                                                      GitHub WITHOUT a token: 2 API calls (60 an hour in all)
 #   pkgtest_costs.py fetch --job ID [OUT] [--source TEXT]   the same for a job id already known: 1 call
 #   pkgtest_costs.py logs DIR [OUT] [--source TEXT]    LOG-BASED: the `[unit] file [type]  X s  (compiling Y s)` lines of the
 #                                                      job logs DIR/*.log (the Julia 1 groups' logs), summed per file over the
-#                                                      term types: for when the annotation is cut (it holds 4096 characters; the
-#                                                      table has 207 entries). The compile share goes to stderr
+#                                                      term types: for when the annotations are cut or missing (a run from
+#                                                      before the split printed one, cut at 4096 characters). The compile
+#                                                      share goes to stderr
 #   pkgtest_costs.py fetch-logs RUN_ID [OUT] [--version V]   the same for run RUN_ID: the logs of its `Julia V · files K/N` jobs
 #                                                      through tools/ci_api.sh (`ci_jobs_page`, `ci_job_log`: the stored token
 #                                                      handed to curl on stdin; LOGICKERNEL_CI_FIXTURE_DIR is its seam), every
@@ -25,6 +27,9 @@
 #                                                      (longest-processing-time first, ties to the lower group),
 #                                                      over TABLE's files or, with --tests, DIR's test_*.jl files
 #
+# THE PARTS: a numbered set is accepted in any order and only whole — each k of 1..N exactly once, one N, each part as
+# long as its header declares. One unnumbered message (the form before the split) is still read, unless it is exactly
+# 4096 characters long, where GitHub cuts.
 # OUT defaults to stdout. The table is validated before it is written: every entry `name.jl=seconds`, a finite
 # non-negative number, no name twice, the static analysis in none (it runs in Evidence's shards, not in a group),
 # at least one entry — a half-read annotation must not become a table the groups are balanced by.
@@ -41,12 +46,14 @@ import urllib.request
 
 SA_LABEL = "test_static_analysis.jl"
 NOTICE = re.compile(r"^::notice title=([^:]*)::(.*)$", re.S)
+PART = re.compile(r"^part (\d+)/(\d+), (\d+) chars: ?(.*)$", re.S)
+GITHUB_CUT = 4096   # the length GitHub cuts an annotation's message to
 HEADER = (
     "# test/pkgtest_costs.tsv — seconds per test file under Pkg.test WITH COVERAGE (CI.yml's `test` jobs), all term types\n"
     "# summed: the weights the Pkg.test file groups are balanced by (LOGICKERNEL_COSTS_TABLE=pkgtest_costs.tsv; test/\n"
     "# ci_slices.jl). test/unit_costs.tsv holds Evidence's costs (no coverage) and balances Evidence's groups; the two differ.\n"
     "# A file missing here counts as the median. Written by tools/pkgtest_costs.py from the pkgtest gather's `unit-costs`\n"
-    "# notice when the groups drift apart; never hand-edited.\n"
+    "# notices when the groups drift apart; never hand-edited.\n"
 )
 
 
@@ -54,14 +61,61 @@ class Invalid(Exception):
     pass
 
 
+def split_notices(text):
+    """The notices of `text`: one per line when every line starts one (`::notice …` or `part …`), else the whole text."""
+    lines = [x.strip() for x in text.strip().splitlines() if x.strip()]
+    if len(lines) > 1 and all(x.startswith(("::notice ", "part ")) for x in lines):
+        return lines
+    return [text.strip()]
+
+
+def message_of(notice):
+    """The message of a whole `::notice title=unit-costs…::` line; anything else is a message already."""
+    m = NOTICE.match(notice)
+    if not m:
+        return notice
+    if not m.group(1).startswith("unit-costs"):
+        raise Invalid("the annotation's title is %r, not unit-costs" % m.group(1))
+    return m.group(2).strip()
+
+
+def join_parts(messages):
+    """The entries of a set of messages as one text: a complete numbered set (tools/evidence_ci.py cost_messages), in
+    any order, or ONE unnumbered message (the form before the split)."""
+    if len(messages) == 1 and not messages[0].startswith("part "):
+        if len(messages[0]) == GITHUB_CUT:
+            raise Invalid("the notice is %d characters long, where GitHub cuts an annotation: it is cut" % GITHUB_CUT)
+        return messages[0]
+    bodies, n = {}, None
+    for msg in messages:
+        m = PART.match(msg)
+        if not m:
+            raise Invalid("not a numbered unit-costs part: %r" % msg[:80])
+        k, of, chars, body = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
+        if len(body) != chars:
+            raise Invalid("part %d/%d is cut: %d characters, %d declared" % (k, of, len(body), chars))
+        if n is not None and of != n:
+            raise Invalid("the parts disagree on their number: %d and %d" % (n, of))
+        n = of
+        if not 1 <= k <= n:
+            raise Invalid("part %d/%d: no such part" % (k, n))
+        if k in bodies:
+            raise Invalid("part %d/%d is there twice" % (k, n))
+        bodies[k] = body
+    missing = [k for k in range(1, n + 1) if k not in bodies]
+    if missing:
+        raise Invalid("of %d parts, missing: %s" % (n, ", ".join(str(k) for k in missing[:10])))
+    return ";".join(bodies[k] for k in range(1, n + 1))
+
+
 def parse_notice(text):
-    """{file: seconds} from the notice: the whole `::notice title=unit-costs…::` line or its message alone."""
+    """{file: seconds} from the `unit-costs` notices in `text` (split_notices, join_parts), the entries validated."""
+    return parse_entries(join_parts([message_of(x) for x in split_notices(text)]))
+
+
+def parse_entries(text):
+    """{file: seconds} from `file=seconds;…`, every entry validated."""
     text = text.strip()
-    m = NOTICE.match(text)
-    if m:
-        if not m.group(1).startswith("unit-costs"):
-            raise Invalid("the annotation's title is %r, not unit-costs" % m.group(1))
-        text = m.group(2).strip()
     if not text:
         raise Invalid("the notice is empty")
     costs = {}
@@ -101,7 +155,7 @@ def parse_log(text):
 
 def costs_from_logs(texts):
     """({file: seconds summed over term types and logs}, total unit seconds, total compiling seconds), the notice's own
-    validation applied (parse_notice: `.jl` names, finite, no static analysis); a log without a unit line is Invalid."""
+    validation applied (parse_entries: `.jl` names, finite, no static analysis); a log without a unit line is Invalid."""
     costs, total, comp = {}, 0.0, 0.0
     for name, text in texts:
         units = parse_log(text)
@@ -114,7 +168,7 @@ def costs_from_logs(texts):
                 costs[f] = costs.get(f, 0.0) + secs
     if not costs:
         raise Invalid("the logs hold no unit but the static analysis")
-    return parse_notice(";".join("%s=%.1f" % (f, costs[f]) for f in sorted(costs))), total, comp
+    return parse_entries(";".join("%s=%.1f" % (f, costs[f]) for f in sorted(costs))), total, comp
 
 
 def share_line(total, comp):
@@ -245,10 +299,11 @@ def api(path, fixture):
 
 def notice_of_job(job_id):
     anns = api("check-runs/%s/annotations?per_page=100" % job_id, "annotations.json")
-    notes = [a for a in anns if (a.get("title") or "").startswith("unit-costs")]
-    if len(notes) != 1:
-        raise Invalid("job %s has %d unit-costs annotation(s), want exactly one" % (job_id, len(notes)))
-    return notes[0]["message"]
+    msgs = [a["message"].strip() for a in anns if (a.get("title") or "").startswith("unit-costs")]
+    if not msgs or (len(msgs) > 1 and not all(m.startswith("part ") for m in msgs)):
+        raise Invalid("job %s has %d unit-costs annotation(s), want exactly one, or the numbered parts of one set"
+                      % (job_id, len(msgs)))
+    return "\n".join(msgs)
 
 
 def fetch_run(run_id, version):

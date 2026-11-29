@@ -2,7 +2,7 @@
 # summed: the weights the Pkg.test file groups are balanced by (LOGICKERNEL_COSTS_TABLE=pkgtest_costs.tsv; test/
 # ci_slices.jl). test/unit_costs.tsv holds Evidence's costs (no coverage) and balances Evidence's groups; the two differ.
 # A file missing here counts as the median. Written by tools/pkgtest_costs.py from the pkgtest gather's `unit-costs`
-# notice when the groups drift apart; never hand-edited.
+# notices when the groups drift apart; never hand-edited.
 # Measured: run 43007812649 (61d5e365), Julia 1 - ubuntu-24.04, per-unit lines of the three file-group job logs (the gather's notice is cut at 4096 characters)
 charset/test_umap_swipl.jl	1.7
 compile/test_analyse_variables_swipl.jl	323.9
