@@ -85,7 +85,8 @@ A case: a database with one hook clause for `name`; `trapUndefined` on its undef
 With `collect`, the error messages are collected from before the trap (`_at_errors`).
 """
 function _at_run(
-    name, answer; arity::Int=0, body::Union{Nothing, _R}=_at_record(name), collect::Bool=false
+    name, answer; arity::Int=0, body::Union{Nothing, _R}=_at_record(name),
+    collect::Bool=false
 )
     db = _at_db()
     _at_hook!(db, name, answer; arity, body)

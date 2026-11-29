@@ -1186,6 +1186,7 @@ graph LR
     pl_modul --> os_pl_text
     pl_modul --> pl_proc
     pl_modul --> pl_srcfile
+    pl_modul --> pl_init
     pl_modul --> pl_tabling
     pl_inline --> term_interface
     pl_inline --> default_term
@@ -1273,6 +1274,7 @@ graph LR
     pl_comp --> pl_setup
     pl_comp --> pl_proc
     pl_comp --> pl_srcfile
+    pl_comp --> pl_init
     pl_comp --> pl_gvar
     pl_comp --> pl_tabling
     pl_comp --> pl_read
@@ -1537,6 +1539,7 @@ graph LR
     pl_wam --> pl_proc
     pl_wam --> pl_supervisor
     pl_wam --> pl_trace
+    pl_wam --> pl_init
     pl_wam --> pl_event
     pl_wam --> pl_undo
     pl_wam --> pl_tabling
@@ -1608,6 +1611,7 @@ graph LR
     pl_error --> os_pl_text
     pl_error --> os_pl_file
     pl_error --> pl_proc
+    pl_error --> pl_init
     pl_error --> pl_read
     pl_error --> pl_qlf
     pl_allocpool --> pl_incl
@@ -1673,6 +1677,7 @@ graph LR
     os_pl_option --> pl_arith
     os_pl_option --> os_pl_prologflag
     os_pl_option --> os_pl_text
+    os_pl_option --> pl_init
     os_pl_option --> pl_string
     os_pl_prologflag --> term_interface
     os_pl_prologflag --> default_term
@@ -1699,6 +1704,7 @@ graph LR
     os_pl_prologflag --> pl_proc
     os_pl_prologflag --> pl_trace
     os_pl_prologflag --> pl_pro
+    os_pl_prologflag --> pl_init
     os_pl_prologflag --> pl_tabling
     os_pl_prologflag --> pl_write
     os_pl_prologflag --> pl_read
@@ -1800,6 +1806,7 @@ graph LR
     os_pl_file --> os_pl_os
     os_pl_file --> os_pl_files
     os_pl_file --> pl_pro
+    os_pl_file --> pl_init
     os_pl_file --> pl_tabling
     os_pl_file --> pl_trie
     os_pl_file --> pl_write
@@ -1872,6 +1879,7 @@ graph LR
     pl_proc --> os_pl_file
     pl_proc --> pl_srcfile
     pl_proc --> pl_supervisor
+    pl_proc --> pl_init
     pl_proc --> pl_event
     pl_proc --> pl_transaction
     pl_proc --> pl_tabling
@@ -1959,8 +1967,11 @@ graph LR
     pl_init --> pl_comp
     pl_init --> pl_wam
     pl_init --> pl_fli
+    pl_init --> pl_error
     pl_init --> pl_gmp
+    pl_init --> pl_arith
     pl_init --> os_pl_prologflag
+    pl_init --> os_pl_text
     pl_init --> os_pl_os
     pl_init --> os_pl_file
     pl_init --> pl_proc
@@ -2110,6 +2121,7 @@ graph LR
     pl_tabling --> os_pl_file
     pl_tabling --> pl_proc
     pl_tabling --> pl_supervisor
+    pl_tabling --> pl_init
     pl_tabling --> pl_event
     pl_tabling --> pl_transaction
     pl_tabling --> pl_wrap
@@ -2251,6 +2263,7 @@ graph LR
     pl_read --> os_pl_prologflag
     pl_read --> os_pl_text
     pl_read --> os_pl_file
+    pl_read --> pl_init
     pl_read --> pl_dict
     pl_read --> pl_tabling
     pl_read --> pl_trie
