@@ -1161,9 +1161,9 @@ end
 
 # PORT: pl-error.c inc_message_count as pl_inc_message_count1_va
 # (PRED_IMPL("$inc_message_count", 1, inc_message_count, 0), pl-error.c:1457-1474 at the pin)
-# DIVERGES: `GD->statistics.errors|warnings` and `LD->statistics.errors|warnings` are not kept (`ld_statistics` has no
-# such field and statistics/2 answers 0 for `errors` and `warnings`, src/pl-prims.jl `swi_statistics`): the argument is
-# checked and every level answers true, as upstream's, but nothing is counted. A new field is a struct change.
+# DIVERGES: `GD->statistics.errors|warnings` are the database's fields `statistics_errors` and `statistics_warnings`
+# (`GD->statistics` has no struct here, src/pl-global.jl), and upstream's `ATOMIC_INC` is a plain add: the kernel has
+# one thread.
 """
     '\$inc_message_count'(+Level)
 
@@ -1177,7 +1177,15 @@ function pl_inc_message_count1_va(
     a = PL_get_atom_ex(ld, A1)
 
     if a !== nothing
-        # `error` and `warning` bump the counters (kept nowhere here, see DIVERGES); other levels are ignored
+        level = sym_key(a)                              # an atom's identity (a blob has no text)
+        if level == sym_key(mk_sym(T, :error))          # a == ATOM_error
+            _query_gd(ld).statistics_errors += 1        # ATOMIC_INC(&GD->statistics.errors)
+            ld.statistics.errors += 1
+        elseif level == sym_key(mk_sym(T, :warning))    # a == ATOM_warning
+            _query_gd(ld).statistics_warnings += 1      # ATOMIC_INC(&GD->statistics.warnings)
+            ld.statistics.warnings += 1
+        end                                             # other levels are ignored
+
         return FTRUE
     end
 
