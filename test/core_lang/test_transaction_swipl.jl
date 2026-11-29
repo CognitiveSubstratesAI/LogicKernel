@@ -798,6 +798,14 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing
         @info "TX1 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
+        # a run with nothing to compare with is one that does not require the oracle (CI.yml's Pkg.test jobs run the pins
+        # alone; its `analysis_swipl` jobs set LOGICKERNEL_REQUIRE_SWIPL=1 and compare live)
+        @test get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") != "1"
+        # without swipl the pins are all there is: the load line `ok`, then one `t_<id> answer` line per case, in order
+        @test !isempty(_TX_CASES)
+        @test _TX_PINNED[1] == "ok"
+        @test [first(split(l, " ")) for l in _TX_PINNED[2:end]] ==
+            ["t_$id" for (id, _) in _TX_CASES]
     else
         f = joinpath(mktempdir(), "tx_swipl.pl")
         write(f, _tx_text(_TX_PROGRAM, _TX_CASES))
