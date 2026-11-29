@@ -778,8 +778,9 @@ out="$(python3 -I -B "$PC" logs "$NP/logs" 2> /dev/null)"; rc=$?
 ok "unit-costs parts: logs of 311 files still make a whole table" "0 311" "$rc $(printf '%s\n' "$out" | grep -c $'\t')"
 
 # ---------------------------------------------------------------- tools/test_mutate_ci.py: a cut's evidence window, and the baseline covers every mutant target
+# (it also holds EVERY list of tools/mutants/ to that rule; a failure names the list, the mutant and the file)
 out="$(python3 -I -B "$ROOT/tools/test_mutate_ci.py" 2>&1)"; rc=$?
-ok "test_mutate_ci.py: exit 0 (an outside mutant target is refused by plan, one and the local driver)" 0 "$rc"
+ok "test_mutate_ci.py: exit 0 (an outside or empty mutant target is refused by plan, one and the local driver; every list of tools/mutants/ passes)" 0 "$rc"
 [ "$rc" = 0 ] || printf '%s\n' "$out"
 
 # ---------------------------------------------------------------- tools/mutate_ci.py: a RED BASELINE names its cause (D-0709 item 3)

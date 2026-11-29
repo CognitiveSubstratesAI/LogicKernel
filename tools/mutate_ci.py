@@ -5,10 +5,11 @@
 # CI job of its own, so the three steps are separate commands. THE MUTANT LIST AND THE VERDICT RULES
 # ARE THE SAME (see mutate_drive.py's header): `id`, `file`, `old` (must occur EXACTLY once), `new`,
 # optional `expect: "hang"`, `site: "<substring>"`, `equivalent: <reason>`, `targets`.
-# A mutant's own `targets` run in place of the command line's (none, or an empty list: the command line's). EACH
+# A mutant's own `targets` run in place of the command line's (no `targets` key: the command line's). EACH
 # MUST BE ONE THE BASELINE RUNS (`refuse_outside`, mutate_drive.py; exit non-zero, each mutant and file named):
 # `plan` refuses a list with a mutant target outside its `TARGETS`; `one` refuses a mutant with a target outside
-# its command line's TARGET… — the set `baseline` is given, which a manual `targets` input replaces.
+# its command line's TARGET… — the set `baseline` is given, which a manual `targets` input replaces. BOTH refuse
+# an EMPTY own list, the same way. tools/test_mutate_ci.py holds every list of tools/mutants/ to `plan`'s rule.
 #
 #   mutate_ci.py plan MUTANTS.py [ID…]            print `matrix=…`, `count=…` and `targets=…` (the
 #                                                 list's own `TARGETS`, space-separated; empty when
@@ -379,14 +380,22 @@ def write(name, record, log):
         f.write(log)
 
 
+def covered_list(path):
+    """THE TARGET RULE ON A WHOLE LIST (`refuse_outside` against the list's own TARGETS): (its mutants, its TARGETS).
+    `plan` runs it, and tools/test_mutate_ci.py runs it on every list of tools/mutants/."""
+    # the list's own targets: what a run started by a push (no inputs) uses
+    targets = runpy.run_path(path).get("TARGETS", [])
+    mutants = load(path, [])
+    refuse_outside("mutate_ci", mutants, targets, "the TARGETS of %s" % path)
+    return mutants, targets
+
+
 def plan(argv):
     mutants = load(argv[0], argv[1:])
     if not mutants:
         sys.exit("mutate_ci: the plan is empty")
-    # the list's own targets: what a run started by a push (no inputs) uses
-    targets = runpy.run_path(argv[0]).get("TARGETS", [])
     # the WHOLE list, whatever the IDS select, and before any output line
-    refuse_outside("mutate_ci", load(argv[0], []), targets, "the TARGETS of %s" % argv[0])
+    targets = covered_list(argv[0])[1]
     matrix = {"include": [{"name": m["id"].split()[0]} for m in mutants]}
     print("matrix=" + json.dumps(matrix))
     print("count=%d" % len(mutants))
@@ -415,7 +424,7 @@ def one(argv):
     # the command line's targets are what `baseline` ran (a manual `targets` input replaces the list's TARGETS,
     # and `plan` does not see it): checked here too, before the file is touched
     refuse_outside("mutate_ci", [m], targets, "the targets of this command line (the ones `baseline` runs)")
-    targets = m.get("targets") or targets
+    targets = m.get("targets", targets)         # an empty own list was refused above
     if not targets:
         sys.exit("mutate_ci: no target")
     with open(m["file"]) as f:

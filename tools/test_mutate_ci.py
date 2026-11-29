@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # ORIGINAL: no swipl-devel counterpart — the test of tools/mutate_ci.py: the CAPTURE path of a cut (audit D-0997 (1))
 # and THE BASELINE COVERS EVERY TARGET (`plan`, `one` and tools/mutate_drive.py refuse a mutant target outside the set
-# the baseline runs; planted lists, `sh:` targets, no Julia, through the REAL command lines).
+# the baseline runs, and an empty own list; planted lists, `sh:` targets, no Julia, through the REAL command lines),
+# AND EVERY LIST OF tools/mutants/ HOLDS TO THAT RULE (each one through `mutate_ci.covered_list`; no Julia, no network).
 # Run as `python3 -I tools/test_mutate_ci.py`. Pure python, no Julia: a synthetic SIGQUIT dump of about 300 lines (the loop
 # frame near the top, the toplevel include chain last, the shape measured at 286-302 lines) is written to a file and read
 # through the REAL `tail_lines(f, EVIDENCE_LINES)`, the call `run_target` makes for a cut's evidence; the record then goes
@@ -16,6 +17,7 @@ sys.dont_write_bytecode = True     # no tools/__pycache__: an untracked file voi
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mutate_ci  # noqa: E402
+from mutate_drive import empty_targets  # noqa: E402
 
 SITE = "_check_ref_chains!"
 TOPLEVEL = ["include(mapexpr::Function, mod::Module, _path::String) at ./Base.jl:306",
@@ -141,14 +143,14 @@ class BaselineCoversEveryTarget(unittest.TestCase):
         self.refused(cli(self.d, "mutate_ci.py", "plan", "m.py"), ("M1", "a.jl"))
 
     def test_plan_passes_a_covered_list(self):
-        planted(self.d, [("M1", ["b.jl"]), ("M2", None), ("M3", [])], ["a.jl", "b.jl"])
+        planted(self.d, [("M1", ["b.jl"]), ("M2", None), ("M3", ["a.jl", "b.jl"])], ["a.jl", "b.jl"])
         r = cli(self.d, "mutate_ci.py", "plan", "m.py")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("count=3\n", r.stdout)
         self.assertIn("targets=a.jl b.jl\n", r.stdout)
 
     def test_plan_passes_no_TARGETS_and_no_own_targets(self):
-        planted(self.d, [("M1", None), ("M2", [])])
+        planted(self.d, [("M1", None), ("M2", None)])
         r = cli(self.d, "mutate_ci.py", "plan", "m.py")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("targets=\n", r.stdout)
@@ -175,11 +177,30 @@ class BaselineCoversEveryTarget(unittest.TestCase):
         self.assertNotIn("=== sh:true", self.read("mutation-out", "M1.log"))
 
     def test_one_gives_a_mutant_without_own_targets_the_command_line(self):
-        for own in (None, []):
-            planted(self.d, [("M1", own)])
-            r = cli(self.d, "mutate_ci.py", "one", "m.py", "M1", "20", "sh:false")
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("=== sh:false: exit 1", self.read("mutation-out", "M1.log"))
+        planted(self.d, [("M1", None)])
+        r = cli(self.d, "mutate_ci.py", "one", "m.py", "M1", "20", "sh:false")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("=== sh:false: exit 1", self.read("mutation-out", "M1.log"))
+
+    # an EMPTY own list: refused by all three, never read as "the command line's" or as "no target to run"
+    def test_empty_is_a_targets_key_that_names_nothing(self):
+        rows = [dict(id="N%d x" % i, targets=v) for i, v in enumerate(([], (), None, "", ["a.jl"]))]
+        self.assertEqual(empty_targets(rows + [dict(id="NOKEY x")]), ["N0", "N1", "N2", "N3"])
+
+    def test_plan_refuses_an_empty_own_list_naming_each_mutant(self):
+        planted(self.d, [("M1", ["a.jl"]), ("M2", []), ("M3", None), ("M4", [])], ["a.jl"])
+        for ids in ((), ("M1",)):                     # the whole list, whatever the IDS select
+            r = cli(self.d, "mutate_ci.py", "plan", "m.py", *ids)
+            self.refused(r, ("M2", "`targets` is empty"), ("M4", "`targets` is empty"))
+            self.assertNotIn("M1: ", r.stderr)
+            self.assertNotIn("M3: ", r.stderr)
+            self.assertEqual(r.stdout, "")
+
+    def test_one_refuses_an_empty_own_list_and_leaves_the_file(self):
+        planted(self.d, [("M1", [])], ["sh:false"])
+        self.refused(cli(self.d, "mutate_ci.py", "one", "m.py", "M1", "20", "sh:false"), ("M1", "`targets` is empty"))
+        self.assertEqual(self.read("f.txt"), "alpha\n")
+        self.assertFalse(os.path.exists(os.path.join(self.d, "mutation-out")))          # no verdict record
 
     # the local driver: its baselines run the command line's targets
     def drive(self, *args):
@@ -194,12 +215,106 @@ class BaselineCoversEveryTarget(unittest.TestCase):
         self.assertNotIn("baseline", r.stdout)
         self.assertEqual(self.read("f.txt"), "alpha\n")
 
+    def test_drive_refuses_an_empty_own_list_before_the_baseline(self):
+        planted(self.d, [("M1", [])])
+        r = self.drive("sh:touch ran")
+        self.refused(r, ("M1", "`targets` is empty"))
+        self.assertFalse(os.path.exists(os.path.join(self.d, "ran")))
+        self.assertNotIn("SURVIVED", r.stdout)
+        self.assertNotIn("baseline", r.stdout)
+        self.assertEqual(self.read("f.txt"), "alpha\n")
+
     def test_drive_judges_the_selected_mutants_and_runs_a_covered_one(self):
         planted(self.d, [("M1", ["sh:! grep -q ALPHA f.txt"]), ("M2", ["sh:false"])])
         r = self.drive("sh:! grep -q ALPHA f.txt", "--", "M1")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("1 of 1 caught", r.stdout)
         self.refused(self.drive("sh:! grep -q ALPHA f.txt", "--", "M1", "M2"), ("M2", "sh:false"))
+
+
+LISTS = os.path.join(HERE, "mutants")
+# Floors, so a run over a wrong or emptied directory cannot pass. Measured 2026-11-29: 197 lists, 5881 mutants, 5797 of
+# them with own targets. Lower a floor only with the reason written here.
+LEAST_LISTS, LEAST_MUTANTS, LEAST_OWN = 197, 5000, 5000
+
+
+def check_lists(directory):
+    """Every `*.py` of `directory` through `mutate_ci.covered_list`, the rule `plan` runs on a list: the tool's own load
+    and its own `refuse_outside` over the whole list against the list's TARGETS. Returns (lists passed, their mutants,
+    those with own targets, failures). A list that does not load, for whatever reason, or holds no mutant, is a
+    failure: none is skipped. `plan`'s other check, no blank in a target (its matrix output is blank-separated), is not
+    this rule: a list whose `sh:` target has blanks is run by tools/mutate_drive.py."""
+    lists = mutants = own = 0
+    failures = []
+    for name in sorted(n for n in os.listdir(directory) if n.endswith(".py")):
+        path = os.path.join(directory, name)
+        try:
+            rows = mutate_ci.covered_list(path)[0]
+        except (Exception, SystemExit) as e:
+            failures.append("%s: %s: %s" % (path, type(e).__name__, e))
+            continue
+        if not rows:
+            failures.append("%s: no mutant" % path)
+            continue
+        lists += 1
+        mutants += len(rows)
+        own += sum(1 for m in rows if "targets" in m)
+    return lists, mutants, own, failures
+
+
+class EveryListHoldsToTheTargetRule(unittest.TestCase):
+    def hold(self, directory, least_lists, least_mutants, least_own):
+        """THE ASSERTION, the same one for the repository's lists and for the planted ones."""
+        lists, mutants, own, failures = check_lists(directory)
+        if failures:
+            self.fail("%d mutant list(s) of %s fail:\n%s" % (len(failures), directory, "\n".join(failures)))
+        self.assertGreaterEqual(lists, least_lists, "too few lists in %s" % directory)
+        self.assertGreaterEqual(mutants, least_mutants, "too few mutants in %s" % directory)
+        self.assertGreaterEqual(own, least_own, "too few mutants with own targets in %s" % directory)
+
+    def test_every_list_of_the_repository(self):
+        self.hold(LISTS, LEAST_LISTS, LEAST_MUTANTS, LEAST_OWN)
+
+    def plant(self, **lists):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, text in lists.items():
+            with open(os.path.join(tmp.name, name + ".py"), "w") as f:
+                f.write(text)
+        return tmp.name
+
+    GOOD = 'MUTANTS = [{"id": "G1 x", "targets": ["a.jl"]}]\nTARGETS = ["a.jl"]\n'
+    # each planted bad list, and what the failure must name beside the list: the mutant and the file, or the cause
+    BAD = {
+        "outside": ('MUTANTS = [{"id": "M2 x", "targets": ["a.jl", "b.jl"]}]\nTARGETS = ["a.jl"]\n', "\n  M2: b.jl"),
+        "empty": ('MUTANTS = [{"id": "M3 x", "targets": []}]\nTARGETS = ["a.jl"]\n', "\n  M3: `targets` is empty"),
+        "raises": ('raise RuntimeError("planted")\n', "RuntimeError: planted"),
+        "syntax": ('MUTANTS = [\n', "SyntaxError"),
+        "nomutants": ('TARGETS = []\n', "KeyError: 'MUTANTS'"),
+        "exits": ('raise SystemExit(0)\n', "SystemExit: 0"),
+        "nothing": ('MUTANTS = []\n', "no mutant"),
+    }
+
+    def test_a_planted_bad_list_fails_it_naming_list_mutant_and_file(self):
+        for name, (text, shown) in self.BAD.items():
+            with self.subTest(name):
+                d = self.plant(good=self.GOOD, **{name: text})
+                with self.assertRaises(AssertionError) as got:
+                    self.hold(d, 1, 1, 1)             # the floors are met by the good list: only the bad one fails it
+                msg = str(got.exception)
+                self.assertIn("1 mutant list(s) of", msg)
+                self.assertIn(os.path.join(d, name + ".py") + ": ", msg)
+                self.assertIn(shown, msg)
+                self.assertNotIn("good.py", msg)
+
+    def test_a_good_directory_passes_and_each_floor_can_fail(self):
+        d = self.plant(good=self.GOOD)
+        self.hold(d, 1, 1, 1)
+        for floors in ((2, 1, 1), (1, 2, 1), (1, 1, 2)):
+            with self.subTest(floors), self.assertRaises(AssertionError):
+                self.hold(d, *floors)
+        with self.assertRaises(AssertionError):        # an empty directory is no pass
+            self.hold(self.plant(), LEAST_LISTS, LEAST_MUTANTS, LEAST_OWN)
 
 
 if __name__ == "__main__":

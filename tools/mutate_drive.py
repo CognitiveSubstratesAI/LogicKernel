@@ -16,7 +16,8 @@
 #             recorded in the chunk's mutation memo first; such a mutant must SURVIVE ("EQUIVALENT
 #             (declared)"); if a target catches it, the claim was wrong and that blocks
 #     targets optional: this mutant's own targets, in place of the command line's. Each must be one of the
-#             command line's targets, which the baselines run: else the run is refused (`refuse_outside`)
+#             command line's targets, which the baselines run, and an empty list is no way to say "the command
+#             line's" (leave the key out): else the run is refused (`refuse_outside`)
 # Each TARGET is a test file, run whole in the tree's warm daemon (`tools/warm.sh file`, on the term
 # implementation MUTATE_IMPL, default `reference`) — or `sh:<command>`, a shell command run in the
 # tree and judged by its exit code alike (the warm lane's own tests, `sh:tools/test_warm.sh rss`,
@@ -109,15 +110,27 @@ def sync(root, wt):
 
 def outside_targets(mutants, targets):
     """(name, file) for every own target of a mutant that `targets`, the set the baseline runs, does not hold
-    (the same string). A mutant with no `targets`, or an empty one, names none of its own."""
+    (the same string). A mutant with no `targets` names none of its own."""
     held = set(targets)
     return [(m["id"].split()[0], t) for m in mutants for t in m.get("targets") or () if t not in held]
+
+
+def empty_targets(mutants):
+    """The name of every mutant that has a `targets` key naming no file (an empty list; also None or "")."""
+    return [m["id"].split()[0] for m in mutants if "targets" in m and not m["targets"]]
 
 
 def refuse_outside(prog, mutants, targets, held_by):
     """THE BASELINE COVERS EVERY TARGET, both drivers: exit non-zero, naming each mutant and file, when a
     mutant's own target is not in `targets` (`held_by` says which set that is). The baseline runs only that
-    set on the unmutated tree, so a "caught" from a file outside it has no green baseline."""
+    set on the unmutated tree, so a "caught" from a file outside it has no green baseline.
+    AN EMPTY OWN LIST IS REFUSED TOO, naming each mutant: it says neither which files judge the mutant nor
+    that the command line's do, and a mutant judged by no file would pass every target there is."""
+    empty = empty_targets(mutants)
+    if empty:
+        sys.exit("%s: refused, a mutant's own `targets` is empty, so it names no file to judge the mutant with. "
+                 "Leave the key out (the command line's targets then run) or name the files:\n%s"
+                 % (prog, "\n".join("  %s: `targets` is empty" % name for name in empty)))
     bad = outside_targets(mutants, targets)
     if bad:
         sys.exit("%s: refused, a mutant target is not in %s, so the baseline does not run it on the unmutated "
