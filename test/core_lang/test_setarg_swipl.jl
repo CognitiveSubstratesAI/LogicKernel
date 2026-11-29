@@ -128,6 +128,7 @@ const _SA_CASES = [
     ("sa18", raw"setarg(_, f(a), x), R = yes"),
     ("sa19", raw"setarg(a, f(a), x), R = yes"),
     ("sa20", raw"setarg(1.0, f(a), x), R = yes"),
+    # kernel side only: the kernel's line
     ("sa21", raw"X is 1<<70, setarg(X, f(a), x), R = yes"),
     # kernel side only: the kernel's line
     ("sa22", raw"X is -(1<<70), setarg(X, f(a), x), R = yes"),
@@ -428,14 +429,14 @@ function _sa_above_bound(g::AbstractString)::Bool
 end
 
 "The rows that are kernel side only: in no program sent to swipl."
-const _SA_KERNEL_ONLY = ("sa22",)
+const _SA_KERNEL_ONLY = ("sa21", "sa22")
 
 "The rows sent to swipl, by index into `_SA_CASES`."
 const _SA_LIVE = findall(c -> !(c[1] in _SA_KERNEL_ONLY), _SA_CASES)
 
-# sa21 and sa45 are sent and are above the bound; they are not yet kernel side only (open, step OLDROWS-2). The live
-# testset asserts that no other row it sends is above the bound.
-const _SA_SENT_ABOVE_BOUND = ["sa21", "sa45"]
+# The bound is for an arity, a size or an index. sa45 is sent: its number above the bound is a value that
+# nb_setarg/3 stores. The live testset asserts that no other row it sends is above the bound.
+const _SA_SENT_ABOVE_BOUND = ["sa45"]
 
 """A program of the cases `rows` (indices into `_SA_CASES`), and their predicate names."""
 function _sa_file(rows=eachindex(_SA_CASES))::Tuple{String, Vector{String}}
