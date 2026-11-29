@@ -127,7 +127,9 @@ end
 The kernel's lines: the retry warnings of each goal (as swipl's hook prints them), then its answers, then `end`; and,
 per goal, what it added to the count of printed errors. The collector must be installed.
 """
-function _as_kernel_lines(db::_RDB, goals::Vector{String})::Tuple{Vector{String}, Vector{Int}}
+function _as_kernel_lines(
+    db::_RDB, goals::Vector{String}
+)::Tuple{Vector{String}, Vector{Int}}
     out = String[]
     counts = Int[]
     lk_take_messages!(db.ld)                                    # earlier messages are no goal's
@@ -169,7 +171,15 @@ end
         @test k == p
     end
     # LK-ONLY: each retry warning is a printed error, counted once; g07 warns twice, g17 once, no other goal prints one
-    @test counts == [g == "g07" ? 2 : g == "g17" ? 1 : 0 for g in _AS_GOALS]
+    @test counts == [
+        if g == "g07"
+            2
+        elseif g == "g17"
+            1
+        else
+            0
+        end for g in _AS_GOALS
+    ]
     printed = String(take!(err))
     @test count("[Thread 1]: exception handler failed to define as_twice/0", printed) == 3
     @test occursin("ERROR: ", printed)
