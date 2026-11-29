@@ -38,6 +38,8 @@
 # test_query.jl (comments: the C library, not the flag).
 # Verdicts: written by the battery, not yet run. Every `old` was counted EXACTLY once in its file at wip/f1c by a throwaway
 # python3 -I script (no Julia ran): the count is in the commit message. RE-FIT any `old` that `tools/warm.sh fmt` rewraps.
+# TAG1-DB17-T93: db17 asks for the pin's commit suffix, no longer the release before it, so F1C-E3 is the white-box testset's
+# to kill; F1C-E8 (added, anchor counted once) removes the suffix. Not yet run.
 # EQUIVALENT (four, each with its file:line reason): F1C-EQ1 the `&& rval` mask guard, F1C-EQ2 `return rval`, F1C-EQ3 the DBG_ALL
 # value, F1C-EQ4 `updateAlerted` in debugmode.
 TH = ["test/core_lang/test_halt_swipl.jl"]
@@ -305,12 +307,15 @@ MUTANTS = [
     dict(id="F1C-E2 shared_object_extension is writable (KILL db16, db31)", file=P, targets=TF,
          old="setPrologFlag(gd, \"shared_object_extension\", FT_ATOM | FF_READONLY, SO_EXT)",
          new="setPrologFlag(gd, \"shared_object_extension\", FT_ATOM, SO_EXT)"),
-    dict(id="F1C-E3 version_git names another release (KILL db17)", file=P, targets=TF,
+    dict(id="F1C-E3 version_git names another release (KILL white-box: the exact value of r_git)", file=P, targets=TF,
          old="const GIT_VERSION = \"10.1.21-86-gaf9e2e7e\"\n",
          new="const GIT_VERSION = \"10.1.22-86-gaf9e2e7e\"\n"),
     dict(id="F1C-E4 version_git names another commit count of the same release (KILL white-box: the exact value of r_git)", file=P, targets=TF,
          old="const GIT_VERSION = \"10.1.21-86-gaf9e2e7e\"\n",
          new="const GIT_VERSION = \"10.1.21-87-gaf9e2e7e\"\n"),
+    dict(id="F1C-E8 version_git lacks the pin's commit suffix (KILL db17; the white-box r_git fails too)", file=P, targets=TF,
+         old="const GIT_VERSION = \"10.1.21-86-gaf9e2e7e\"\n",
+         new="const GIT_VERSION = \"10.1.21-86\"\n"),
     dict(id="F1C-E5 version_git is writable (KILL db18, db32)", file=P, targets=TF,
          old="setPrologFlag(gd, \"version_git\", FT_ATOM | FF_READONLY, GIT_VERSION)",
          new="setPrologFlag(gd, \"version_git\", FT_ATOM, GIT_VERSION)"),

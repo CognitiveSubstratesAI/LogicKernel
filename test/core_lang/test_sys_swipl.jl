@@ -9,6 +9,9 @@
 # 'file name contains a 0-code'. When `swipl` is on PATH the .out is checked against a live run as well, so it cannot go stale.
 # The lines of t45 and t111-t115 are swipl 11.1.0's (af9e2e7e) too, printed by the same driver (the .pl says what
 # 10.1.20 answered).
+# Rows t93 and t95 report the CHANGE of the two erased-clause keys between settled readings; their lines read the same on
+# the 11.1.0 oracle (those two rows and t90-t92, t94, printed by the driver below with the .pl's own rows). The settled
+# VALUE itself differs: the testset "KNOWN DIFFERENCE ERASE-REL1" below.
 # The values the machine decides — the time, the CPU, the stacks, the environment — are compared by TYPE or by an
 # order in the rows themselves; the error rows are swipl's formal term AND context, the message of `errno` included.
 # The program works in a fresh directory that holds the files delete_file/1 removes (lk_y1_victim, lk_y1_emptydir) and
@@ -265,6 +268,36 @@ end
     r = seen["w5"]                                                 # clause GC: nothing erased, nothing registered
     @test r.erased == 0 && r.statistic == 0 && r.unregistered == 0 && r.stale == 0 &&
         r.dirty == 0
+end
+
+# KNOWN DIFFERENCE ERASE-REL1 (owner item ERASE-REL1: the port of upstream's release accounting, pl-proc.c
+# release_clause). What the two erased-clause keys read from a settled state: the kernel `0-0`; swipl 11.1.0 (af9e2e7e),
+# asked this same program, answers `k0(counted-(5-1288))`. Upstream raises GD->clauses.erased and erased_size when a clause
+# is retracted (pl-proc.c:2735-2736) and lowers them only in release_clause, when its last reference goes
+# (pl-proc.c:2108-2113); the kernel sums the clauses its definitions still list (`_statistics_erased`, src/pl-prims.jl).
+# A runtime re-wrap adds to upstream's number: wrap_predicate/4 on a wrapper that exists retracts the old closure clause and
+# lingers the old reference to it (pl-wrap.c:378-379); on the oracle each such re-wrap raised the settled count by one
+# (5-1288, then 6-1440, then 7-1600), and a first wrap changed nothing. Which references make up the five counted before
+# any row: not established. No row here re-wraps, so the kernel's own answer to a re-wrap is not pinned.
+const _ERASED_SETTLED_PL = """
+:- dynamic ef/1, eh/1.
+est(E, S) :- statistics(erased_clauses, E), statistics(erased_clause_space, S).
+settle :- assertz(eh(1)), garbage_collect_clauses, assertz(eh(2)), garbage_collect_clauses.
+k0(R) :- assertz(ef(1)), assertz(ef(2)), retractall(ef(_)), est(E1, _), ( E1 >= 2 -> U = counted ; U = no(E1) ), settle, est(E, S), R = U-(E-S).
+"""
+
+@testset "KNOWN DIFFERENCE ERASE-REL1: the settled erased-clause count and size (swipl: 5-1288)" begin
+    f = tempname() * ".pl"
+    write(f, _ERASED_SETTLED_PL)
+    lines = kernel_lines(f, ["k0"])
+    rm(f)
+    # `counted`: the two retracted clauses were in the count before the settle, so the zeros after it are not vacuous
+    # swipl 11.1.0: k0(counted-(5-1288))
+    @test lines == [
+        "ok",
+        "k0 c" * _codes("k0") * "/1(c" * _codes("-") * "/2(a" * _codes("counted") * ",c" *
+        _codes("-") * "/2(i0,i0)))"
+    ]
 end
 
 # WHITE BOX (hand-written from pl-fli.c nul_terminated_text, af9e2e7e): swipl cannot be asked about it from Prolog — every

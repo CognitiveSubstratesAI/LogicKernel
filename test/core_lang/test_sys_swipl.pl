@@ -119,6 +119,8 @@ t89(R) :- res(delete_file(lk_y1_emptydir), R).
 % a retract, an erase, an abolish and a retractall each raise the count by the clauses erased and the space by more than
 % 8 bytes a clause (swipl: 112; the kernel counts its own bytes, so only the order is pinned), and
 % clause GC returns both; a clause an open query still reads (t94) is not collected until that query is cut.
+% t93 and t95 report the CHANGE `count-bytes` between two settled readings, not the absolute values: what a settle leaves
+% counted before a row starts is the machine's (11.1.0 does not return it, see ERASE-REL1 in test_sys_swipl.jl).
 % Not here: a re-consult (the kernel refuses it until LB6b) and the absolute space (swipl's bytes are its own).
 :- dynamic ef/1, eg/1, eh/1.
 est(E, S) :- statistics(erased_clauses, E), statistics(erased_clause_space, S).
@@ -128,9 +130,9 @@ eback(E0, S0, B) :- settle, est(E2, S2), ( E2 =:= E0, S2 =:= S0 -> B = back ; B 
 t90(R) :- settle, est(E0, S0), assertz(ef(1)), assertz(ef(2)), assertz(ef(3)), retract(ef(1)), edelta(E0, S0, D), eback(E0, S0, B), R = [D, B].
 t91(R) :- settle, est(E0, S0), assertz(ef(1), Ref), assertz(ef(2)), erase(Ref), edelta(E0, S0, D), eback(E0, S0, B), R = [D, B].
 t92(R) :- settle, est(E0, S0), assertz(eg(1)), assertz(eg(2)), assertz(eg(3)), abolish(eg/1), edelta(E0, S0, D), eback(E0, S0, B), R = [D, B].
-t93(R) :- settle, est(E0, S0), retractall(ef(_)), settle, est(E0b, S0b), assertz(ef(1)), assertz(ef(2)), retractall(ef(_)), edelta(E0b, S0b, D), eback(E0, S0, B), R = [E0b-S0b, D, B].
+t93(R) :- settle, est(E0, S0), retractall(ef(_)), settle, est(E0b, S0b), DE is E0b-E0, DS is S0b-S0, assertz(ef(1)), assertz(ef(2)), retractall(ef(_)), edelta(E0b, S0b, D), eback(E0, S0, B), R = [DE-DS, D, B].
 t94(R) :- settle, est(E0, S0), assertz(ef(1)), assertz(ef(2)), ef(_), retract(ef(1)), settle, edelta(E0, S0, D), !, eback(E0, S0, B), R = [D, B].
-t95(R) :- settle, est(E0, S0), R = E0-S0.
+t95(R) :- settle, est(E0, S0), settle, est(E1, S1), DE is E1-E0, DS is S1-S0, R = DE-DS.
 t96(R) :- findall(K-V, ( member(K, [shared_table_space_used, table_space_used]), statistics(K, V) ), R).
 t97(R) :- res(statistics(erased_clauses, [_]), R).
 t98(R) :- res(statistics(shared_table_space_used, [_]), R).
