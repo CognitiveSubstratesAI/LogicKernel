@@ -254,6 +254,8 @@ mutable struct PL_global_data{T}
     stacks_params::Vector{stack_params_t}                       # stacks.<stack>.small/factor/min_free: local, global, trail, argument (Q10; DIVERGES, owner TH1)
     const locale::locale_state{T}                               # locale: the locale table, the default and the current locale (pl-locale.c; CT1 LOCALE)
     procedures_tune_gc3::Procedure{T}                           # procedures.tune_gc3: prolog:tune_gc/3, call_tune_gc_hook's (pl-global.h:364 at 18168e62; ALLOC-FIX f)
+    statistics_errors::Int                                      # statistics.errors: printed error messages ('$inc_message_count'/1)
+    statistics_warnings::Int                                    # statistics.warnings: printed warning messages
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with
@@ -424,7 +426,8 @@ end
 # DIVERGES: only `PL_local_data.statistics` (the per-thread counters); `GD->statistics` has no struct here:
 # its `user_cputime` (the process's CPU time statistics/2 last read) is `process_cputime`, and its counts
 # of atoms, functors, predicates, clauses, modules and codes are read from the tables (src/pl-prims.jl
-# `swi_statistics`). `errors` and `warnings` are not counted. The field types are upstream's, `uint64_t`
+# `swi_statistics`). `GD->statistics.errors|warnings`, which statistics/2 reads, are `PL_global_data`'s
+# `statistics_errors` and `statistics_warnings`. The field types are upstream's, `int` as `Int` and `uint64_t`
 # as `Int64`. `start_time` is the creation of the local data (`WallTime()`, src/os/pl-os.jl).
 "The counters of `statistics/2` that belong to one thread (pl-global.h `LD->statistics`, Y1)."
 mutable struct ld_statistics
@@ -436,9 +439,11 @@ mutable struct ld_statistics
     last_walltime::Float64                                      # Last Wall time (m-secs since start)
     user_cputime::Float64                                       # User saved CPU time
     system_cputime::Float64                                     # Kernel saved CPU time
+    errors::Int                                                 # Printed error messages
+    warnings::Int                                               # Printed warning messages
     process_cputime::Float64                                    # GD->statistics.user_cputime
 end
-ld_statistics() = ld_statistics(0, 0, 0, 0, WallTime(), 0.0, 0.0, 0.0, 0.0)
+ld_statistics() = ld_statistics(0, 0, 0, 0, WallTime(), 0.0, 0.0, 0.0, 0, 0, 0.0)
 
 # ---- the records of one stack collection (G1-GC; moved here from pl-gcmark.jl, pl-gcwalk.jl, pl-gctrail.jl and
 #      pl-gcsweep.jl by ALLOC-FIX d, audit D-0971 (4), so `ld_gc` can hold one of each) ----

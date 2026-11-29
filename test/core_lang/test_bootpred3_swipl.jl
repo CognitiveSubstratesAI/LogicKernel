@@ -6,8 +6,8 @@
 #   * Every answer line is swipl's, PINNED (swipl 10.1.19-1-gcbf4e189, lk-channel evidence/BOOTPRED3/bp3_rows.out on the branch);
 #     with `swipl` on PATH the live answers are compared with the pins too.
 #   * KNOWN DIFFERENCES, each a row whose pin is swipl's answer and whose kernel answer is pinned too (`_B3_KNOWN`, with swipl's in
-#     a comment): the message counters are not kernel state (src/pl-error.jl: rows bp3i11, bp3i12; the debugger state is since
-#     DBG1-SMALL: rows bp3n01, bp3n07, bp3n18 are swipl's answers; the listeners of prolog_listen/2,3 are kept since EV1: row bp3l33 is swipl's answer), and variant_sha1's DIGEST VALUES are not swipl's (pl-termhash.jl DIVERGES 1-2: row bp3v15; the other v-rows compare lengths,
+#     a comment). The message counters are kernel state (rows bp3i11 and bp3i12 are swipl's answers); so is the debugger state since
+#     DBG1-SMALL (rows bp3n01, bp3n07, bp3n18 are swipl's answers); the listeners of prolog_listen/2,3 are kept since EV1: row bp3l33 is swipl's answer), and variant_sha1's DIGEST VALUES are not swipl's (pl-termhash.jl DIVERGES 1-2: row bp3v15; the other v-rows compare lengths,
 #     alphabet and variant equality, never a digest). A known row stops being one when its kernel line equals swipl's.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -106,8 +106,8 @@ bp3_mk(N, [N|T]) :- N1 is N-1, bp3_mk(N1, T).
 # bp3m: '$memberchk'/3 (pl-list.c:109-152); bp3i: '$inc_message_count'/1 (pl-error.c:1457-1474); bp3n: '$notrace'/2 and
 # '$restore_trace'/2 (pl-pro.c:317-390); bp3l: prolog_listen/2,3 (pl-event.c:241-290); bp3v: variant_sha1/2 (pl-termhash.c:659-681).
 # The n-rows pass the last-call and VMI bits only (the tracing and debugging bits and the run mode have their rows in
-# test_notrace_swipl.jl); the skip level swipl reads first is 0 (rows bp3n01, bp3n07, bp3n18). The error and warning counters
-# are not kept by the kernel (src/pl-error.jl): bp3i01-bp3i10 check arguments, bp3i11 and bp3i12 read the counters. Listeners on
+# test_notrace_swipl.jl); the skip level swipl reads first is 0 (rows bp3n01, bp3n07, bp3n18).
+# bp3i01-bp3i10 check arguments, bp3i11 and bp3i12 read the error and warning counters. Listeners on
 # a predicate have their rows in test_event_swipl.jl (EV1); a cyclic list has no row (the kernel has no cyclic terms).
 const _B3_CASES = [
     ("bp3m01", raw"'$memberchk'(b, [a,b,c], T), R = T"),
@@ -365,12 +365,8 @@ const _B3_PINNED = [
     "t_bp3v15 c[116,95,98,112,51,118,49,53]/1(a[99,101,101,55,49,101,98,99,49,100,48,50,51,97,102,49,51,49,101,51,52,54,49,98,51,50,50,101,52,50,53,49,98,50,101,53,97,53,49,48])"
 ]
 # KNOWN DIFFERENCE rows: the id of the driver line -> the kernel's exact line (swipl's is the pin above). Each swipl answer is quoted
-# in the comment; the counters' struct field retires them (EV1 retired row bp3l33, DBG1-SMALL rows bp3n01, bp3n07, bp3n18).
+# in the comment (EV1 retired row bp3l33, DBG1-SMALL rows bp3n01, bp3n07, bp3n18, the message counters rows bp3i11, bp3i12).
 const _B3_KNOWN = Dict{String, String}(
-    # no error counter is kept (src/pl-error.jl DIVERGES): swipl counts 1
-    "t_bp3i11" => "t_bp3i11 c[116,95,98,112,51,105,49,49]/1(i0)",
-    # no warning counter is kept (src/pl-error.jl DIVERGES): swipl counts 1
-    "t_bp3i12" => "t_bp3i12 c[116,95,98,112,51,105,49,50]/1(i0)",
     # the digest values are not swipl's (src/pl-termhash.jl DIVERGES 1-2): swipl's is cee71ebc1d023af131e3461b322e4251b2e5a510
     "t_bp3v15" => "t_bp3v15 c[116,95,98,112,51,118,49,53]/1(a[53,100,97,52,50,51,51,48,52,100,101,50,50,97,101,53,97,49,52,102,56,54,49,57,55,55,53,99,98,49,53,49,99,97,54,55,102,100,55,53])"
 )
@@ -459,6 +455,27 @@ end
         @test length(pin) == 1
         @test line != only(pin)
     end
+end
+
+# WHITE BOX: `LD->statistics.errors|warnings` have no reader in the kernel (statistics/2 reads `GD`'s, pl-prims.c:6283-6286),
+# and a database copy starts both of `GD`'s counts at 0, as a process does.
+@testset "the message counters: the database's and the local data's; a database copy starts at 0" begin
+    f = joinpath(mktempdir(), "bootpred3_count.pl")
+    write(
+        f,
+        "t_count(R) :- '\$inc_message_count'(error), '\$inc_message_count'(warning),\n" *
+        "    '\$inc_message_count'(warning), '\$inc_message_count'(informational), R = yes.\n"
+    )
+    kl, gd, ld = _b3_kernel(f, ["t_count"])
+    @test kl[1] == "ok"
+    @test endswith(kl[2], "(a[121,101,115])")
+    @test (gd.statistics_errors, gd.statistics_warnings) == (1, 2)
+    @test (ld.statistics.errors, ld.statistics.warnings) == (1, 2)
+    source = LK.PL_global_data{_B3}()
+    source.statistics_errors = 3
+    source.statistics_warnings = 4
+    copied = LK.copy_global_data(source)
+    @test (copied.statistics_errors, copied.statistics_warnings) == (0, 0)
 end
 
 @testset "the BOOTPRED3 rows are not vacuous" begin
