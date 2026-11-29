@@ -8064,9 +8064,9 @@ UPSTREAM: swipl-devel 18168e629eab, `src/pl-trie.c` (the compile block :4462-519
   10. **DIVERGES (named), the argument check of `trie_gen_compiled/2,3`:** an argument that is neither a trie nor a clause, and, for `trie_gen_compiled/2`, a
      clause reference of a trie with non-true values, raise `type_error(trie_or_clause, X)` in the kernel (kernel-only testset KD-1).
   11. **Key-only clause of a map trie (KD-4, t39/t53-t55):** `trie_gen_compiled/2` on a MAP trie compiles T_TRIE_GEN2 and T_VALUE (pl-trie.c:5012-5013, :5120); T_VALUE sets `TrieOffset` 2, so the value code reads
-     the global cell after `+(Key)` (pl-vmi.c:6202). The kernel reads a functor word there as upstream's `deRef2` does (`_trie_deref_current`, src/pl-wam.jl; rows t39, t53-t55). For an ATOM or small-integer key that cell is
-     above `gTop`: swipl at the pin reads whatever an earlier term left (it answered `[]` once and `[a]` once for the same keys), the kernel reads the term's own functor word, so a non-variable value finds no answer.
-     No row can pin it (named DIVERGES in `_trie_deref_current`; test/core_lang/test_trie_compiled_swipl.jl header, KD-4).
+     the global cell after `+(Key)` (pl-vmi.c:6202). When the key's compound was built there, that cell is its functor word, which `_trie_deref_current` (src/pl-wam.jl) reads as a word (rows t39, t53-t55).
+     For an ATOM or small-integer key that cell is above `gTop`, where a cell has no defined value in the kernel's stack: the kernel reads the term's own functor word there, so a non-variable value finds
+     no answer. No row pins it (named DIVERGES in `_trie_deref_current`; test/core_lang/test_trie_compiled_swipl.jl header, KD-4).
 - **Left out / not here (each to its owner):** conditional answers (TB4), a table's answer trie (TB3/TB6), attributed variables in keys (TR3), (`trie_restore_nodes` is ported, batch 3).
 - **Mermaid graph:** the code graph is GENERATED (tools/port_check.jl); the nodes come with the next regeneration at the gate.
 

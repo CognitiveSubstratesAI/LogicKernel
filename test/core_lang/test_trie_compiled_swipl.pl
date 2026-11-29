@@ -75,7 +75,7 @@ t24(R) :- trie_new(T), mkvv([f(1)-one, f(2)-two, g(a)-three], T), '$trie_compile
 t25(R) :- trie_new(T), mkvv([f(1)-one, f(2)-two], T), '$trie_compile'(T, C1), '$trie_compile'(T, C2),
     findall(K-V, trie_gen_compiled(C1, K, V), R1), findall(K-V, trie_gen_compiled(C2, K, V), R2), R = R1-R2.
 % errors of '$trie_compile'/2: not a trie, unbound, a destroyed trie. NOT HERE: trie_gen_compiled/2,3 with a first argument that is neither
-% a trie nor a clause (swipl at the pin overflows the local stack on that path and does not recover: no swipl answer; kernel-only testset)
+% a trie nor a clause (no differential row: kernel-only testset KD-1)
 t26(R) :- rt(_, '$trie_compile'(foo, _), R).
 t27(R) :- rt(_, '$trie_compile'(_, _), R).
 t28(R) :- mk(T, [f(1)]), trie_destroy(T), rt(T, '$trie_compile'(T, _), R).
@@ -97,7 +97,7 @@ t36(R) :- mk(T, [f(1, 1), f(1, 2), f(2, 2)]), findall(X-Y, ( trie_gen_compiled(T
 % the compiled answers of a trie with a value that is a compound
 t37(R) :- trie_new(T), mkvv([f(1)-g(x), f(2)-h(y, z)], T), findall(K-V, trie_gen_compiled(T, K, V), R).
 t38(R) :- trie_new(T), mkvv([f(1)-g(x), f(2)-h(y, z)], T), findall(K, trie_gen_compiled(T, K, h(_, _)), R).
-% key-only on a trie whose values are not true: swipl answers none (the value is read), no error
+% key-only on a trie whose values are not true: no answers (the value is read), no error
 t39(R) :- trie_new(T), mkvv([f(1)-a, f(2)-b], T), findall(K, trie_gen_compiled(T, K), R).
 % a clause reference kept across a change of the trie: the discarded clause still answers what the trie held when it was compiled,
 % the trie itself compiles anew

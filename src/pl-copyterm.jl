@@ -108,8 +108,8 @@ function update_ground_cells(ld::PL_local_data, l::Int)::Nothing
 end
 
 # PORT: pl-copyterm.c unshare_attvar as unshare_attvar_cells
-# DIVERGES: positions. As upstream, a compound that is not `att/3` leaves `p` where it is (the loop
-# does not end: an attribute list is `att/3` cells by put_attr/3; put_attrs/2's is the caller's).
+# DIVERGES: positions. Written for an attribute list made of `att/3` cells (put_attr/3 builds such a list; put_attrs/2's is the
+# caller's); the kernel supports no other compound in such a list.
 "Mark the `att/3` cells of the attribute list at global position `p` visited once, so none is shared as ground (pl-copyterm.c)."
 function unshare_attvar_cells(ld::PL_local_data{T}, p::Int)::Nothing where {T}
     fatt3 = _functor_att3(ld)

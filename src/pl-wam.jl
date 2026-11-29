@@ -299,13 +299,11 @@ end
 # `linkValI(TrieCurrentP)` (:6361) dereferences the same cell.
 # DIVERGES: a key-only clause of a MAP trie (T_TRIE_GEN2's `+(Key)`; the trie is compiled by trie_gen_compiled/2 with T_VALUE,
 # pl-trie.c:5012-5013, :5120) sets `TrieOffset` to 2 (pl-vmi.c:6202), so the location is the global cell after `+/1`: the functor
-# word of the key's compound when the key was built there. `deRef2` stops at a functor word, no value instruction matches it and
-# T_VAR links it (swipl at the pin: `[]` for an atom value, the key for a variable value). `_deref_loc` refuses a functor word
-# (its assertion, AV1), so it is read here as upstream reads it: `(DU_WORD, word, position)`.
-# DIVERGES (KD-4): for an atom or small-integer key the location is a cell ABOVE `gTop`; upstream reads whatever an earlier term
-# left there (undefined: swipl answered `[]` once and `[a]` once for the same keys), the kernel reads it as the term's own
-# functor word, so a non-variable value finds no match. The reason: reading a stack cell above the top has no defined value in the
-# kernel's stack. Documented in docs/architecture.md (TAB1 TR4, item 11); no row can pin it.
+# word of the key's compound when the key was built there. No value instruction matches a functor word and T_VAR links it.
+# `_deref_loc` refuses a functor word (its assertion, AV1), so it is read here: `(DU_WORD, word, position)`.
+# DIVERGES (KD-4): for an atom or small-integer key the location is a cell ABOVE `gTop`; the kernel reads it as the term's own
+# functor word, so a non-variable value finds no match. The reason: a stack cell above the top has no defined value in the
+# kernel's stack. Documented in docs/architecture.md (TAB1 TR4, item 11); no row pins it.
 "The current location of the trie frame `fr`, dereferenced (pl-vmi.c `deRef2(TrieCurrentP, k)`): `(kind, word, position)`."
 @inline Base.@constprop :none function _trie_deref_current(
     ld::PL_local_data, @nospecialize(fr::Int)

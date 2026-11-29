@@ -7,14 +7,14 @@
 # RUNS ONCE TR2 IS STACKED: the rows t42-t46 call trie_gen/2,3 (TR2's) to compare the compiled answers with the interpreted ones; the kernel's
 # check leaves them out while trie_gen/2 is not defined in `system` (the .out still holds swipl's answer: `same`, and a live swipl run checks it).
 # KNOWN DIFFERENCES (named; kernel-only testsets at the end):
-#   KD-1 trie_gen_compiled/2,3 with a first argument that is neither a trie nor a clause: swipl at the pin overflows the local stack and does
-#        not recover (an upstream defect, private register, no row can run it); the kernel raises type_error(trie_or_clause, X) as the C text
-#        of S_TRIE_GEN names (instantiation_error for an unbound X: PL_type_error's own rule).
-#   KD-2 trie_gen_compiled/2 on a clause reference of a trie with a non-true value: swipl at the pin fails an internal check, no row.
+#   KD-1 trie_gen_compiled/2,3 with a first argument that is neither a trie nor a clause: the kernel raises
+#        type_error(trie_or_clause, X) (instantiation_error for an unbound X: PL_type_error's own rule); no differential row.
+#   KD-2 trie_gen_compiled/2 on a clause reference of a trie with a non-true value: the kernel raises type_error(trie_or_clause, X);
+#        no differential row.
 #   KD-3 attributed variables in a key (TR3), a table's answer trie (TB3/TB6): named refusals, not here; a conditional answer compiles to T_DELAY (TAB1 stack, batch 3), run by the tabling rows.
 #   KD-4 trie_gen_compiled/2 on a MAP trie with an ATOM or small-integer key and a non-variable value: T_VALUE reads the cell above
-#        gTop (after T_TRIE_GEN2's `+(Key)`), undefined at the pin (swipl answers `[]` or the key by what an earlier term left
-#        there); the kernel reads it as the term's functor word (`_trie_deref_current`): no answer. No row can pin it.
+#        gTop (after T_TRIE_GEN2's `+(Key)`); the kernel reads it as the term's functor word (`_trie_deref_current`): no answer.
+#        No row pins it.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -313,7 +313,7 @@ _SUPERVISOR_OK &&
             _row("t36", _el([_ec("-", _ei(1), _ei(1)), _ec("-", _ei(2), _ei(2))]))   # a shared variable in the call
     end
 
-# KD-1: the first argument is neither a trie nor a clause — the kernel's answer (swipl overflows its stack here: NO swipl answer).
+# KD-1: the first argument is neither a trie nor a clause — the kernel's answer; no differential row.
 _SUPERVISOR_OK &&
     @testset "TR4 KD-1: trie_gen_compiled/2,3 on a non-trie raises type_error(trie_or_clause, X)" begin
         prog = """
