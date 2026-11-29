@@ -3868,7 +3868,7 @@ const rounding_mode = (FE_TONEAREST, FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO)
 
 # PORT: pl-arith.c atom_to_rounding
 # DIVERGES: returns the mode, 0 for an atom that names none (upstream: a Boolean and `int *m`); the atom
-# is compared by its key, the term type is an argument (R1c: the atom's own type may be a subtype of it).
+# is compared by its key, the term type is an argument (since R1c: the atom's own type may be a subtype of it).
 "The `FLT_ROUND_*` value the atom `a` names, 0 if it names none (pl-arith.c)."
 function atom_to_rounding(::Type{T}, a::T)::Int where {T}
     key = sym_key(a)
