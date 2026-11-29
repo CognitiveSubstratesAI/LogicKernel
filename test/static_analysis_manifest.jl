@@ -619,6 +619,8 @@ function _manifest_index(T)
         (LK.is_satifies_index, Tuple{CI, AC}, false),
         (LK.existing_hash, Tuple{CIP, AF}, false),
         (LK.existing_hash, Tuple{CIP, AC}, false),
+        (LK.existing_hash, Tuple{CIP, AF, Int}, false),
+        (LK.existing_hash, Tuple{CIP, AC, Int}, false),
         (LK.createIndex!, Tuple{AF, Int, CL, CI, CTX}, false),
         (LK.createIndex!, Tuple{AF, Int, CL, Nothing, CTX}, false),
         (LK.createIndex!, Tuple{AC, Int, CL, CI, CTX}, false),
@@ -1184,6 +1186,7 @@ function _manifest_index(T)
         (LK.pl_term_string2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.unquoted_atom, Tuple{T}, false),
         (LK.PL_get_text, Tuple{LD, Int64, UInt32}, false),
+        (LK.nul_terminated_text, Tuple{LD, Int64, LK.PL_chars_t, UInt32}, false),
         (LK._get_text_write, Tuple{LD, Int64, UInt32}, false),   # WR2: CVT_WRITE*
         (LK.codes_or_chars_to_buffer, Tuple{LD, Int64, Bool}, false),
         (LK._cvt_arg, Tuple{LD, UInt8, LK.word, Int, Bool}, false),             # f3b-5a
@@ -1513,8 +1516,16 @@ function _manifest_index(T)
         (LK.assertDefinition!, Tuple{GD, D, C, CR}, false),
         (LK.assertDefinition!, Tuple{GD, LD, D, C, Int}, false),     # SSU1: add_ssu_clause may refuse
         (LK.assertDefinition!, Tuple{GD, LD, D, C, CR}, false),
+        (LK.assertDefinition!, Tuple{GD, LD, D, C, Int, Int}, false),        # flags
+        (LK.assertDefinition!, Tuple{GD, LD, D, C, CR, Int}, false),
+        (LK.assertDefinition!, Tuple{GD, LD, D, C, Int, Int, PR}, false),    # and proc
+        (LK.assertDefinition!, Tuple{GD, LD, D, C, CR, Int, PR}, false),
         (LK._assertDefinition!, Tuple{GD, D, C, Int}, false),
         (LK._assertDefinition!, Tuple{GD, D, C, CR}, false),
+        (LK._assertDefinition!, Tuple{GD, LD, D, C, Int, Int}, false),       # flags
+        (LK._assertDefinition!, Tuple{GD, LD, D, C, CR, Int}, false),
+        (LK._assertDefinition!, Tuple{GD, LD, D, C, Int, Int, PR}, false),   # and proc
+        (LK._assertDefinition!, Tuple{GD, LD, D, C, CR, Int, PR}, false),
         (LK.add_ssu_clause, Tuple{LD, D, C}, false),
         (LK.PL_error, Tuple{LD, LK.PL_error_code, D}, false),        # ERR_PERMISSION_SSU_DEF
         (LK.retract_clause!, Tuple{GD, C, UInt64}, false),
@@ -5580,6 +5591,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.MurmurHashAligned2, Tuple{NTuple{4, UInt64}, Int, UInt32}, true),
     (LK.MurmurHashAligned2, Tuple{NTuple{1, UInt64}, Int, UInt32}, true),
     (LK.MurmurHashAligned2, Tuple{Vector{UInt8}, Int, UInt32}, true),
+    (LK.MurmurHashWide, Tuple{Vector{UInt32}, UInt32}, false),
     # SHA-1 and the incremental MurmurHash (src/pl-termhash.jl)
     (LK.sha1_ctx, Tuple{}, false), (LK.rotl32, Tuple{UInt32, Int}, true),
     (LK.rotr32, Tuple{UInt32, Int}, true), (LK.bswap_32, Tuple{UInt32}, true),
