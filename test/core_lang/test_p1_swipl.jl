@@ -522,8 +522,8 @@ const _P1_KERNEL_ONLY = ("p009", "p010", "p049")
 "The rows sent to swipl, by index into `_P1_CASES`."
 const _P1_LIVE = findall(c -> !(c[1] in _P1_KERNEL_ONLY), _P1_CASES)
 
-# p105 and p123 are sent and are above the bound; they are not yet kernel side only (open, step OLDROWS-2). The live
-# testset asserts that no other row it sends is above the bound.
+# The bound is for an arity, a size or an index. p105 and p123 are sent: their number above the bound is the value
+# whose size '$term_size'/3 measures. The live testset asserts that no other row it sends is above the bound.
 const _P1_SENT_ABOVE_BOUND = ["p105", "p123"]
 
 """A program of the cases `rows` (indices into `_P1_CASES`), and their predicate names."""
