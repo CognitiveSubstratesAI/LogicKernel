@@ -109,7 +109,7 @@ MUTANTS = [
          old="    return (wide ? (12 + 4 * n) : (n + 9)) ÷ 8 + 2\n",
          new="    return (n + 9) ÷ 8 + 2\n"),
     dict(id="P1-Z6 an unbound Max is zero (KILL p101)", file=P, targets=TP,
-         old="        m = typemax(Int)                                    # (size_t)-1\n",
+         old="        m = typemax(UInt64)                                 # m = (size_t)-1\n",
          new="        m = 0\n"),
     # ── is_most_general_term/1 (pl-prims.c:3850) ──
     dict(id="P1-G1 an atom is not most general (KILL p127)", file=P, targets=TP,

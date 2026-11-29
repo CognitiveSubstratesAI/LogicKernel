@@ -1403,13 +1403,15 @@ function pl_term_size3_va(
     t, mx, count = PL__t0, PL__t0 + 1, PL__t0 + 2
 
     if PL_is_variable(ld, mx)
-        m = typemax(Int)                                    # (size_t)-1
+        m = typemax(UInt64)                                 # m = (size_t)-1
     else
-        m = PL_get_size_ex(ld, mx)
-        m === nothing && return FFALSE
+        n = PL_get_size_ex(ld, mx, UInt64)
+        n === nothing && return FFALSE
+        m = n
     end
 
-    c = term_size_cells(ld, -(t + 1), m)
+    # the count is an `Int`, never past `typemax(Int)`: the walk's limit cut there compares as `m` does
+    c = term_size_cells(ld, -(t + 1), Int(min(m, UInt64(typemax(Int)))))
     c > m && return FFALSE
 
     return PL_unify_integer(ld, count, c) ? FTRUE : FFALSE
@@ -3055,8 +3057,9 @@ end
 # PORT: pl-prims.c functor as pl_functor3_va
 # (PRED_IMPL("functor", 3, functor, 0)); the table's flag is `PL_FA_ISO`.
 # DIVERGES: a compound whose head is no symbol is named `$expr`, its arity the number of its
-# children (`PL_get_name_arity`). NOT PORTED: the global stack's overflow — an arity that does not
-# fit the stacks is refused (`NotPortedError`) rather than built (see `'$length'/2`, src/pl-list.jl).
+# children (`PL_get_name_arity`). The arity is a `size_t` as upstream's; the kernel's stack sums are `Int`, so an arity
+# past `typemax(Int) >> 2` raises the global overflow before they are taken (`resource_error(stack)`, swipl's answer at
+# 2^63-1 and 2^63); below that `ensureGlobalSpace` decides.
 "`functor(?Term, ?Name, ?Arity)` (pl-prims.c): the name and arity of `Term`, or the term of that name and arity."
 function pl_functor3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3086,15 +3089,20 @@ function pl_functor3_va(
         return PL_error(ld, ERR_TYPE, mk_sym(T, :atomic), A2) ? FTRUE : FFALSE
     end
 
-    arity = PL_get_size_ex(ld, A3)
-    if arity === nothing
+    sarity = PL_get_size_ex(ld, A3, UInt64)             # size_t arity
+    if sarity === nothing
         return FFALSE
     end
-    if arity == 0
+    if sarity == 0
         return PL_unify(ld, A1, A2) ? FTRUE : FFALSE
     end
     name = PL_get_atom_ex(ld, A2)
     if name !== nothing
+        if sarity > typemax(Int) >> 2                   # 1 + arity cells: past what the `Int` stack sums count
+            raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+            return FFALSE
+        end
+        arity = Int(sarity)
         ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :functor3) || return FFALSE   # (L1f f2)   # G1-GC safe point: functor3
         return PL_unify_functor(ld, A1, name, arity, ALLOW_GC) ? FTRUE : FFALSE   # bind_attvar_const may collect (G1-B)
     end
@@ -3105,8 +3113,8 @@ end
 # PORT: pl-prims.c compound_name_arity as pl_compound_name_arity3_va
 # (PRED_IMPL("compound_name_arity", 3, compound_name_arity, 0)).
 # DIVERGES: as `functor/3` above: a compound whose head is no symbol is named `$expr`, its arity the number of
-# its children (`PL_get_name_arity`); a name and arity that do not fit the global stack give a failure
-# (`ensureGlobalSpace`), no resource error.
+# its children (`PL_get_name_arity`); an arity past `typemax(Int) >> 2` raises the global overflow before the `Int`
+# stack sums (swipl's answer at 2^63-1 and 2^63).
 "`compound_name_arity(?Compound, ?Name, ?Arity)` (pl-prims.c): the name and arity of a compound, zero arity included."
 function pl_compound_name_arity3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3129,8 +3137,13 @@ function pl_compound_name_arity3_va(
 
     name = PL_get_atom_ex(ld, A2)
     name === nothing && return FFALSE
-    arity = PL_get_size_ex(ld, A3)
-    arity === nothing && return FFALSE
+    sarity = PL_get_size_ex(ld, A3, UInt64)             # size_t arity
+    sarity === nothing && return FFALSE
+    if sarity > typemax(Int) >> 2                       # as `functor/3`
+        raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+        return FFALSE
+    end
+    arity = Int(sarity)
 
     ensureGlobalSpace(ld, 1 + arity, ALLOW_GC, :compound_name_arity3) || return FFALSE   # G1-GC safe point: compound_name_arity3
     f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # PL_new_functor(name, arity)

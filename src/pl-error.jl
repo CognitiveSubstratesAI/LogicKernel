@@ -831,19 +831,21 @@ end
 
 # PORT: pl-error.c PL_get_size_ex
 # DIVERGES: returns the value, or `nothing` with the error raised (or none: upstream's plain
-# `false`). An integer beyond `Int64` is beyond `size_t` or negative. On the WORDS (f3b-5a): a
+# `false`); the out parameter's C type is the third argument. On the WORDS (f3b-5a): a
 # value word's entry read as its value (`_value_term`, upstream's `PL_get_number`), an unbound cell,
 # an atom or a compound word `type_error(integer, T)` (PL_error makes an unbound culprit
 # `instantiation_error`).
 """
-The size term reference `t` holds — a non-negative integer — or `nothing` after raising
+The `size_t` term reference `t` holds — an integer from 0 to 2^64-1 — or `nothing` after raising
 `domain_error(not_less_than_zero, T)`, `representation_error(size_t)` or `type_error(integer, T)`
 (pl-error.c).
 """
-function PL_get_size_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
+function PL_get_size_ex(
+    ld::PL_local_data{T}, t::term_t, ::Type{UInt64}
+)::Union{Nothing, UInt64} where {T}
     k, x, _ = _deref_loc(ld, -(t + 1))                      # Word p = valTermRef(t); deRef(p)
     if k == DU_VALUE && isTaggedIntW(x)                     # if ( isTaggedInt(*p) )
-        valInt(x) >= 0 && return Int(valInt(x))             # *i = (size_t)v
+        valInt(x) >= 0 && return UInt64(valInt(x))          # *i = (size_t)v
         PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
         return nothing
     end
@@ -855,19 +857,34 @@ function PL_get_size_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} wh
     if isInteger(p)
         if integer_is_int64(p)
             v = int64_value(p)
-            v >= 0 && return Int(v)
+            v >= 0 && return UInt64(v)
             PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
             return nothing
         end
-        if bigint_value(p) < 0                          # mpz_to_uint64: -1
+        bv = bigint_value(p)                                # switch(mpz_to_uint64(n.value.mpz, &v))
+        if bv < 0                                           # case -1
             PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
-        else
+        elseif bv <= typemax(UInt64)                        # case 0: *i = v
+            return UInt64(bv)
+        else                                                # case 1
             PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))
         end
         return nothing
     end
 
     PL_error(ld, ERR_TYPE, mk_sym(T, :integer), t)
+    return nothing
+end
+
+# ORIGINAL: `PL_get_size_ex` for a caller that keeps the size in an `Int`. Upstream's callers all hold a `size_t`; a caller
+# of this method holds an `Int` (a struct field, an index or a length of the kernel), so a size past `typemax(Int)` is
+# `representation_error(size_t)` here.
+"The size term reference `t` holds as an `Int`, or `nothing` after an error: `representation_error(size_t)` past `typemax(Int)`."
+function PL_get_size_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
+    v = PL_get_size_ex(ld, t, UInt64)
+    v === nothing && return nothing
+    v <= typemax(Int) && return Int(v)
+    PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))
     return nothing
 end
 

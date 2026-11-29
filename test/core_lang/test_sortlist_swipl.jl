@@ -434,7 +434,9 @@ end
 
 # (built-in, arguments, swipl's line, the kernel's line when it differs). swipl 10.1.18's lines
 # are probed 2026-10-22 (`catch((G -> true ; fails), error(F, _), exception(F))`).
-const _RB_CASES = let T = _rbv(1), L = _rbv(2), foo = _rbs("foo")
+const _RB_CASES = let T = _rbv(1), L = _rbv(2), foo = _rbs("foo"),
+    fab = mk_expr(_RB, _RB[_rbs("f"), _rbs("a"), _rbs("b")])
+
     big2(n) = big(2)^n
     Tuple{String, Vector{_RB}, String, Union{Nothing, String}}[
         (
@@ -445,16 +447,48 @@ const _RB_CASES = let T = _rbv(1), L = _rbv(2), foo = _rbs("foo")
             "functor", _RB[T, foo, _rbg(big2(64))],
             "exception(representation_error(size_t))", nothing
         ),
-        # KNOWN DIFFERENCE (design decision 5; an R2 checklist item, "functor/3 arity past
-        # Int64"): 2^63 fits `uint64` (pl-error.c `mpz_to_uint64`, case 0), so swipl reads it as
-        # the arity and raises resource_error(stack) when the term does not fit; the kernel's
-        # `PL_get_size_ex` raises representation_error(size_t) for any integer past Int64
-        # (pl-error.jl:690-695). This row pins the kernel's answer, swipl's is above.
-        # The kernel's answer was confirmed by running this row on the base, 42d6205 (2026-10-22).
+        # 2^63 fits `uint64` (pl-error.c `mpz_to_uint64`, case 0): the arity is read as a
+        # `size_t` and the term does not fit (SIZE-T-FIX, audit D-1113; until then the kernel
+        # raised representation_error(size_t) past Int64).
         (
             "functor", _RB[T, foo, _rbg(big2(63))],
-            "exception(resource_error(stack))",
-            "exception(representation_error(size_t))"
+            "exception(resource_error(stack))", nothing
+        ),
+        # 2^63-1: `1 + arity` is past Int64. The rows below are swipl 10.1.20's lines.
+        (
+            "functor", _RB[T, foo, _rbg(big2(63) - 1)],
+            "exception(resource_error(stack))", nothing
+        ),
+        (
+            "compound_name_arity", _RB[T, foo, _rbg(big2(63) - 1)],
+            "exception(resource_error(stack))", nothing
+        ),
+        (
+            "compound_name_arity", _RB[T, foo, _rbg(big2(63))],
+            "exception(resource_error(stack))", nothing
+        ),
+        (
+            "compound_name_arity", _RB[T, foo, _rbg(big2(64))],
+            "exception(representation_error(size_t))", nothing
+        ),
+        (
+            "compound_name_arity", _RB[T, foo, _rbg(-big2(64))],
+            "exception(domain_error(not_less_than_zero,-18446744073709551616))", nothing
+        ),
+        # '$term_size'/3's Max is a `size_t` too: f(a,b) takes 3 cells.
+        ("\$term_size", _RB[fab, _rbg(big2(63) - 1), _rbg(3)], "true", nothing),
+        ("\$term_size", _RB[fab, _rbg(big2(63)), _rbg(3)], "true", nothing),
+        ("\$term_size", _RB[fab, _rbg(big2(64) - 1), _rbg(3)], "true", nothing),
+        ("\$term_size", _RB[fab, _rbg(big2(63)), _rbg(4)], "fails", nothing),
+        ("\$term_size", _RB[fab, _rbg(2), T], "fails", nothing),
+        ("\$term_size", _RB[fab, L, _rbg(3)], "true", nothing),
+        (
+            "\$term_size", _RB[fab, _rbg(big2(64)), T],
+            "exception(representation_error(size_t))", nothing
+        ),
+        (
+            "\$term_size", _RB[fab, _rbg(-big2(64)), T],
+            "exception(domain_error(not_less_than_zero,-18446744073709551616))", nothing
         ),
         ("\$length", _RB[L, _rbg(-big2(64))], "fails", nothing),
         (
