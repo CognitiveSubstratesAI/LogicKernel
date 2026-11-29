@@ -45,6 +45,9 @@
 # predicate with the autoload flag on. The hook is the real one (boot/init.pl), steered by the test's `user:exception/3` clauses, no Julia stand-in.
 # The `old` strings were counted EXACTLY once in their file at the commit that adds this list (a text count, no Julia);
 # RE-FIT any `old` that `tools/warm.sh fmt` rewraps.
+# W (pl-init.c `vwarning`, src/pl-init.jl `warning`, and its call in trapUndefined; added later, verdicts not yet run, the `old`
+# strings counted the same way): targets are the two files that reach `warning`, test_autoload_trap.jl (the retry row and the direct
+# `warning` rows) and test_autoload_swipl.jl (the swipl-compared retry warnings).
 TAF = "test/core_lang/test_autoload_flag_swipl.jl"
 TQLF = "test/files/test_qlf_swipl.jl"
 TSF = "test/core_lang/test_set_flag_swipl.jl"
@@ -63,11 +66,14 @@ TA4 = [TAF, TSF, TPF, TPL, TQLF]
 TQ3 = [TQLF, TAF]
 TAT = "test/core_lang/test_autoload_trap.jl"
 TA3 = [TAT] + TA1 + [TAF, TQLF]      # A3: every file that reaches an undefined predicate (D-0238)
-TARGETS = TA3 + TA4 + ["test/test_type_discipline.jl"]       # the baseline's targets (mutate_ci.py plan reads TARGETS)
+TAS = "test/core_lang/test_autoload_swipl.jl"
+TW = [TAT, TAS]      # W: every file that reaches `warning`
+TARGETS = TA3 + TA4 + [TAS, "test/test_type_discipline.jl"]  # the baseline's targets (mutate_ci.py plan reads TARGETS)
 W = "src/pl-wam.jl"
 P = "src/os/pl-prologflag.jl"
 Q = "src/pl-qlf.jl"
 PR = "src/pl-proc.jl"
+IN = "src/pl-init.jl"
 MUTANTS = [
     # ── pl-vmi.c mcall_cont (A1): the frame set-up around trapUndefined ──
     dict(id="AUTOLOAD1-A1a mcall_cont does not restore FR after trapUndefined: normal_call makes the new frame its own parent (KILL any meta-call of an undefined predicate)",
@@ -204,4 +210,44 @@ MUTANTS = [
          file=PR, targets=[TAT] + TQ3,
          old="    if gd.bootsession ",
          new="    if false && gd.bootsession "),
+    # ── pl-init.c vwarning (`warning`) and the retry's report ──
+    dict(id="AUTOLOAD1-W1 warning does not call print_message/2 (KILL the retry row and the lines rows: nothing is collected)",
+         file=IN, targets=TW,
+         old="""                    PL_call_predicate(
+                        gd, ld, nothing, PL_Q_NODEBUG, gd.procedures_print_message2, av
+                    )
+""",
+         new="                    nothing\n"),
+    dict(id="AUTOLOAD1-W2 the message's severity is `warning`, not `error` (KILL the retry row: no error message is collected)",
+         file=IN, targets=TW,
+         old="PL_put_atom(ld, av, mk_sym(T, :error))",
+         new="PL_put_atom(ld, av, mk_sym(T, :warning))"),
+    dict(id="AUTOLOAD1-W3 the flag report_error is not tested (KILL the report_error rows: a message is collected)",
+         file=IN, targets=TW,
+         old="    if truePrologFlag(ld, PLFLAG_REPORT_ERROR)\n",
+         new="    if true\n"),
+    dict(id="AUTOLOAD1-W4 Prolog is called in the boot session (KILL the boot-session row: nothing is on user_error)",
+         file=IN, targets=TW,
+         old="        if !gd.bootsession &&\n",
+         new="        if true &&\n"),
+    dict(id="AUTOLOAD1-W5 Prolog is called while a stack overflow is in progress (KILL the outofstack row)",
+         file=IN, targets=TW,
+         old="            ld.outofstack === nothing &&",
+         new="            true &&"),
+    dict(id="AUTOLOAD1-W6 Prolog is called for a message that starts with `$` (KILL the `$quiet` row)",
+         file=IN, targets=TW,
+         old="!startswith(message, '$')",
+         new="true"),
+    dict(id="AUTOLOAD1-W7 the text on user_error has another prefix (KILL the user_error rows)",
+         file=IN, targets=TW,
+         old="""PutString("ERROR: ", err)""",
+         new="""PutString("Warning: ", err)"""),
+    dict(id="AUTOLOAD1-W8 a last line without a newline is dropped (KILL the unterminated-line row: one line is collected)",
+         file=IN, targets=TW,
+         old="                        if !isempty(rest)\n",
+         new="                        if false\n"),
+    dict(id="AUTOLOAD1-W9 the second retry is not reported (KILL the retry row and the swipl-compared msg lines)",
+         file=PR, targets=TW,
+         old="warning(gd, ld, text)",
+         new="nothing"),
 ]

@@ -6,7 +6,8 @@
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-init.c: c9196b38 stopProfiler, owner PROF1 (docs/architecture.md, deferred owners).
-# PORTED FROM pl-init.c: `PL_cleanup`, the clean-up `halt/1` ends with (HALT1), in a reduced form (below); and,
+# PORTED FROM pl-init.c: `PL_cleanup`, the clean-up `halt/1` ends with (HALT1), in a reduced form (below);
+# `warning` (with `vwarning`), the report of a C warning through print_message/2; and,
 # from R2 LB7, the command line and the start-up of the Prolog part: `parseCommandLineOptions` and its helpers,
 # `usage`, `defaultSystemInitFile`, the option records' defaults (`initDefaultOptions`) and the tail of
 # `PL_initialise` that runs `'$initialise'` (`PL_initialise!`; the database it starts is the booted template's copy).
@@ -94,6 +95,101 @@ function _query_run_at_halt(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool w
     PL_close_foreign_frame(ld, fid)
 
     return rval
+end
+
+# ----- errors and warnings -----
+# PORT: pl-init.c vwarning as warning
+# (swipl-devel 18168e629eab, src/pl-init.c:2347-2415; `warning`, :2131-2141, is the varargs wrapper, and the one function is both)
+# DIVERGES: `gd` and `ld` are arguments.
+# DIVERGES: the text arrives formatted (the caller builds the String; upstream takes a format and its arguments). So the `'$'`
+# test (:2358) reads the formatted text, `s === nothing` (upstream's `s == NULL`) is "not yet split into lines", and the text
+# is not cut at `LINESIZ` bytes (`message[LINESIZ]` :2359, `Svsnprintf` :2368, pl-incl.h:661).
+# DIVERGES: `GD->initialised` (:2356) is not tested, as the kernel's database has no such field. `trapUndefined`, the caller,
+# comes here only outside the boot session and after the Prolog hook has answered, and upstream loads its state with
+# `bootsession` set (:1651-1654) before it sets `initialised` (:1667), so upstream's test is true there.
+# DIVERGES: `PL_unify_string_nchars` (:2376) and `PL_unify_string_chars` (:2382) are `PL_unify_atomic` of the string term, as
+# theirs is of the `globalString` word (pl-fli.c:3002-3024); the line's characters are kept as they are.
+# DIVERGES: the text to `user_error` is written character by character (upstream writes the bytes of its `char*`), and the
+# stream is flushed before the pause.
+# DIVERGES: `pl_trace()` under the flag `debug_on_error` (:2410-2412) is not called (owner DBG1).
+"""
+    warning(gd, ld, message) -> false
+
+Report `message`, a text of lines, as pl-init.c's `warning()` does: nothing unless the flag `report_error` is on.
+Outside the boot session, with no stack overflow in progress and a `message` that does not start with `\$`, call
+`print_message(error, message_lines(Lines))`, `Lines` the lines as strings, in a foreign frame that is discarded;
+otherwise, or when the lines cannot be built, write `ERROR: ` and the text to `user_error` and pause 0.2 seconds
+(pl-init.c). Always false.
+"""
+function warning(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, message::String
+)::Bool where {T}
+    toldString(ld)                                      # play safe
+
+    if truePrologFlag(ld, PLFLAG_REPORT_ERROR)
+        cid = 0
+        s::Union{Nothing, SubString{String}} = nothing  # char *s = NULL
+        called = false
+
+        if !gd.bootsession &&
+            ld.outofstack === nothing &&                # cannot call Prolog
+            !startswith(message, '$')                   # explicit: don't call Prolog
+            cid = PL_open_foreign_frame(ld)
+            if cid != 0
+                av = PL_new_term_refs(ld, 2)
+                tail = PL_copy_term_ref(ld, av + 1)
+                head = PL_new_term_ref(ld)
+                rest = SubString(message)
+                rc = true
+
+                while true
+                    eol = findfirst('\n', rest)
+                    if eol !== nothing
+                        line = String(SubString(rest, 1, prevind(rest, eol)))
+                        rc =
+                            PL_unify_list(ld, tail, head, tail) &&
+                            PL_unify_atomic(ld, head, mk_gnd(T, line))
+                        rc || break                     # goto nospace
+                        rest = SubString(rest, nextind(rest, eol))
+                    else
+                        if !isempty(rest)
+                            rc =
+                                PL_unify_list(ld, tail, head, tail) &&
+                                PL_unify_atomic(ld, head, mk_gnd(T, String(rest)))
+                            rc || break                 # goto nospace
+                        end
+                        rc = PL_unify_nil(ld, tail)
+                        break
+                    end
+                end
+                s = rest
+
+                if rc &&
+                    PL_cons_functor(ld, av + 1, _err_functor(ld, :message_lines, 1), av + 1)
+                    PL_put_atom(ld, av, mk_sym(T, :error))      # error?
+
+                    PL_call_predicate(
+                        gd, ld, nothing, PL_Q_NODEBUG, gd.procedures_print_message2, av
+                    )
+                    PL_discard_foreign_frame(ld, cid)
+                    called = true
+                end
+            end
+        end
+        if !called                                      # nospace:
+            cid != 0 && PL_discard_foreign_frame(ld, cid)
+            err = Suser_error(ld)::IOSTREAM
+            PutString("ERROR: ", err)
+            for c in (s === nothing ? message : s)
+                Putc(Int(c), err)
+            end
+            PutString("\n", err)
+            Sflush(err)
+            Pause(0.2)
+        end
+    end
+
+    return false
 end
 
 # ----- the command-line options (R2 LB7, plan: evidence/LB7/plan.md): the pure helpers of pl-init.c's option parser -----

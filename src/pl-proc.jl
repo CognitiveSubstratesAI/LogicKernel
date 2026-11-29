@@ -436,7 +436,7 @@ end
 
 Resolve the undefined `def`: a definition `autoImport` finds through its module's supers; else, with the `autoload`
 flag and outside the boot session, the autoloader's `'\$undefined_procedure'/4` (`autoLoader`: `fail` returns `def`,
-`error` goes to the supervisor, `retry` goes round again once, a second `retry` is warned of); else
+`error` goes to the supervisor, `retry` goes round again once, a second `retry` is reported by `warning`); else
 `def` itself, its supervisor `S_UNDEF` unless it is defined otherwise or its module's `unknown`
 flag is `fail` (pl-proc.c).
 """
@@ -463,11 +463,11 @@ function trapUndefined(
                 key == sym_key(mk_sym(T, :error)) && break          # goto error
                 if key == sym_key(mk_sym(T, :retry))
                     if retry_times != 0                 # retry_times++
-                        _qlf_Sdprintf!(
-                            ld,
-                            string("[Thread 1]: exception handler failed to define ",
-                                _autoload_predicate_name(gd, def), "\n")
+                        text = string(                  # PL_thread_self() is 1: one thread
+                            "[Thread 1]: exception handler failed to define ",
+                            _autoload_predicate_name(gd, def), "\n"
                         )
+                        warning(gd, ld, text)           # pl-init.c warning()
                         return def
                     end
                     retry_times += 1
