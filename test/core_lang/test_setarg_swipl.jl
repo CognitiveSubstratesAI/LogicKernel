@@ -413,19 +413,53 @@ const _SA_PINNED = [
     "t_sa94 c[116,95,115,97,57,52]/1(c[45]/2(c[102]/1(i7),c[91,124,93]/2(i7,nil)))"
 ]
 
+"The integer literal `s` in plain decimal; `s` itself when it does not parse in its base."
+function _sa_plain_integer(s::AbstractString)::String
+    t = replace(s, r"_\s*| " => "")
+    base, digits = if startswith(t, "0x")
+        (16, t[3:end])
+    elseif startswith(t, "0o")
+        (8, t[3:end])
+    elseif startswith(t, "0b")
+        (2, t[3:end])
+    elseif occursin('\'', t)
+        radix, rest = split(t, '\'')
+        (parse(Int, radix), rest)
+    else
+        (10, t)
+    end
+    v = tryparse(BigInt, digits; base=base)
+    return v === nothing ? String(s) : string(v)
+end
+
+"`g` with its hex, octal, binary, radix (`R'digits`) and digit-group integer literals in plain decimal."
+function _sa_plain_integers(g::AbstractString)::String
+    forms = (
+        raw"0x[0-9a-fA-F]+(?:_\s*[0-9a-fA-F]+)*",
+        raw"0o[0-7]+(?:_\s*[0-7]+)*",
+        raw"0b[01]+(?:_\s*[01]+)*",
+        raw"(?:3[0-6]|[12][0-9]|[2-9])'[0-9a-zA-Z]+(?:_\s*[0-9a-zA-Z]+)*",
+        raw"\d+(?:(?:_\s*| )\d+)*"
+    )
+    literal = Regex("(?<![A-Za-z0-9_])(?:" * join(forms, "|") * ")")
+    return replace(g, literal => _sa_plain_integer)
+end
+
 """
 Whether the goal text `g` holds an integer of magnitude above 2^63: a literal, or `A^B`, `A**B` or `A<<B` between two
-literals, by value. One of these operators in any other place counts as above.
+literals, by value. One of these operators in any other place counts as above. The literals are read in the forms
+`_sa_plain_integers` rewrites, and in decimal.
 """
 function _sa_above_bound(g::AbstractString)::Bool
     bound = big(2)^63
+    plain = _sa_plain_integers(g)
     power = r"(\d+)\s*(\^|\*\*|<<)\s*(\d+)"
-    for m in eachmatch(power, g)
+    for m in eachmatch(power, plain)
         a, b = parse(BigInt, m[1]), parse(Int, m[3])
         (m[2] == "<<" ? a << b : a^b) > bound && return true
     end
-    occursin(r"\^|\*\*|<<", replace(g, power => " ")) && return true
-    return any(m -> parse(BigInt, m.match) > bound, eachmatch(r"\d+", g))
+    occursin(r"\^|\*\*|<<", replace(plain, power => " ")) && return true
+    return any(m -> parse(BigInt, m.match) > bound, eachmatch(r"\d+", plain))
 end
 
 "The rows that are kernel side only: in no program sent to swipl."
@@ -435,7 +469,8 @@ const _SA_KERNEL_ONLY = ("sa21", "sa22")
 const _SA_LIVE = findall(c -> !(c[1] in _SA_KERNEL_ONLY), _SA_CASES)
 
 # The bound is for an arity, a size or an index. sa45 is sent: its number above the bound is a value that
-# nb_setarg/3 stores. The live testset asserts that no other row it sends is above the bound.
+# nb_setarg/3 stores. The live testset asserts that no other row it sends is above the bound, and calls swipl only when
+# that holds.
 const _SA_SENT_ABOVE_BOUND = ["sa45"]
 
 """A program of the cases `rows` (indices into `_SA_CASES`), and their predicate names."""
@@ -523,13 +558,17 @@ end
     f, names = _sa_file(_SA_LIVE)
     # the rows in the program that is sent, read from its text
     sent = read(f, String)
-    @test [
+    above = [
         id for
         (id, g) in _SA_CASES if occursin("t_$(id)(R) :- ", sent) && _sa_above_bound(g)
-    ] == _SA_SENT_ABOVE_BOUND
+    ]
+    bounded = above == _SA_SENT_ABOVE_BOUND
+    bounded || println(stderr, "  rows sent above the bound: ", above)
+    @test bounded
     if swipl === nothing
         @info "SETARG LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
-    else
+    elseif bounded
+        # a failing @test does not stop the testset, so the call itself depends on the bound
         @test _sa_swipl_lines(f, names) == _SA_PINNED[[1; _SA_LIVE .+ 1]]
     end
 end
