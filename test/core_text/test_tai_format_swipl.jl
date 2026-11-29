@@ -202,7 +202,7 @@ end
 
 @testset "TAI1: format_time/3,4 under a fixed host zone and locale == swipl's answers, through a program" begin
     expected = String.(readlines(_TAFZ_OUT))
-    @test length(_taf_names(_TAFZ_PL)) == 15
+    @test length(_taf_names(_TAFZ_PL)) == 16
     # the evidence the rows exist for: the zone names of both halves of the year, the C-locale %c, the wrapped year, the sinks
     @test occursin(_codes("CEST"), expected[findfirst(startswith("t0 "), expected)])
     @test occursin(_codes("CET"), expected[findfirst(startswith("t0 "), expected)])
@@ -224,9 +224,8 @@ end
 
 # ── the KNOWN DIFFERENCES from swipl: the kernel's exact answers pinned (<base>_kernel.out) and swipl's (<base>_swipl.out), each checked
 # live where swipl is on PATH. A row where they differ is a DIVERGES of src/os/pl-tai.jl (docs/architecture.md, "TAI1 DIVERGES"):
-#   TAI1-INT32-WRAP  swipl computes date fields in C int (gcc wraps), the kernel does not; TAI1-NAN-CAST  the seconds fraction of a NaN stamp is the
-#   garbage bits of a C cast on swipl (only the year is compared); TAI1-TZNAME-CACHE  swipl's `static atom_t a[2]` keeps the zone name glibc's tzname[]
-#   held at the FIRST call of the process, the kernel answers each stamp's own name.
+#   TAI1-INT32-WRAP  libtai computes the hours and minutes in C int (gcc wraps), the kernel does not; TAI1-TZNAME-CACHE  swipl's
+#   `static atom_t a[2]` keeps the zone name glibc's tzname[] held at the FIRST call of the process, the kernel answers each stamp's own name.
 # CHECKLIST: when a DIVERGES is closed (the kernel matches swipl) delete its rows' pins here.
 function kd_check(
     base::String, tz::Union{Nothing, String}, differ::Vector{String}
@@ -255,13 +254,10 @@ function kd_check(
     return nothing
 end
 
-@testset "TAI1: known differences from swipl (TAI1-INT32-WRAP, TAI1-NAN-CAST), pinned both ways" begin
+@testset "TAI1: known differences from swipl (TAI1-INT32-WRAP), pinned both ways" begin
     sout = String.(readlines(joinpath(@__DIR__, "test_tai_known_diff_swipl.out")))
     @test occursin("i946684800", sout[findfirst(startswith("t0 "), sout)])     # swipl: the hour 2^30 wraps to 0
-    kd_check("diff", nothing, ["t0", "t1", "t2"])
-    kout = String.(readlines(joinpath(@__DIR__, "test_tai_known_diff_kernel.out")))
-    @test occursin(_codes("UTC"), kout[findfirst(startswith("t3 "), kout)]) &&
-        occursin("i292277026596", kout[findfirst(startswith("t3 "), kout)])   # NaN: the year agrees, the seconds are not read
+    kd_check("diff", nothing, ["t0"])
 end
 
 @testset "TAI1: known difference TAI1-TZNAME-CACHE (swipl's first call fixes the zone names), pinned both ways" begin

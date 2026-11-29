@@ -8931,15 +8931,16 @@ written, every claim below is UNVERIFIED until the gate). TX1 is `transaction/1,
 
 ## TAI1 — DIVERGES (stamp_date_time/3, date_time_stamp/2, format_time/3,4: pl-tai.c, R2, swipl-devel 18168e62; found by the TAI1-FUZZ differential, 50300 case-runs)
 
-Three KNOWN DIFFERENCES where swipl's answer is the state or the overflow of the C platform and the kernel's answer is correct modulo it. Each is a row pair in
-test/core_text/test_tai_format_swipl.jl (third and fourth testset): the kernel's exact answer pinned (`test_tai_known_*_kernel.out`) and swipl's (`*_swipl.out`),
-a comment in the `.pl` program naming both. CHECKLIST: close a DIVERGES = make the kernel match and delete its pins.
+Three KNOWN DIFFERENCES where swipl's answer is the state or the overflow of the C platform and the kernel's answer is correct modulo it. Where the compared answer differs
+it is a row pair in test/core_text/test_tai_format_swipl.jl (third and fourth testset): the kernel's exact answer pinned (`test_tai_known_*_kernel.out`) and swipl's
+(`*_swipl.out`), a comment in the `.pl` program naming both. CHECKLIST: close a DIVERGES = make the kernel match and delete its pins.
 
-- **TAI1-INT32-WRAP (platform C behaviour: signed `int` overflow, gcc wraps).** swipl computes some date fields in 32-bit `int` (an hour of 2^30 or more, a year whose `year-1900`
-  leaves `int`, `minute*60`); the kernel computes without a wrap. `date_time_stamp(date(2000,1,1,1073741824,0,0,0,-,-), O)`: swipl 946684800.0, kernel 3866417251200.0;
-  `day_of_the_week(date(-2147483648,-1,12), O)`: swipl 1, kernel 2. Fields up to 596523 hours agree. Rows test_tai_known_diff.pl t0-t2.
+- **TAI1-INT32-WRAP (platform C behaviour: signed `int` overflow, gcc wraps).** libtai's `caltime_tai` computes the hours and minutes in 32-bit `int` (an hour of 2^30 or more,
+  `minute*60`); the kernel computes them without a wrap. `date_time_stamp(date(2000,1,1,1073741824,0,0,0,-,-), O)`: swipl 946684800.0, kernel 3866417251200.0. Fields up to
+  596523 hours agree. Row t0 of test_tai_known_diff.pl. pl-tai.c's own year, month and zone-hour read-backs wrap in the kernel as in swipl (ordinary differential rows:
+  test_tai_swipl.pl t19, t20 and t22, test_tai_format_swipl.pl t20, test_tai_format_tz_swipl.pl t15).
 - **TAI1-NAN-CAST (platform C behaviour: the cast of a NaN to an integer type).** `stamp_date_time(1.5NaN, O, 'UTC')`: both answer year 292277026596; swipl's seconds fraction
-  is the garbage bits of a C cast, undefined, so it is not pinned (only the year and the zone name are). Row t3 of test_tai_known_diff.pl.
+  is the garbage bits of a C cast, undefined, so it is not pinned: the row compares only the year and the zone name, which agree (row t21 of test_tai_swipl.pl).
 - **TAI1-TZNAME-CACHE (glibc state: `tzname[]` and a process-wide cache).** swipl's `tz_name_as_atom` keeps `static atom_t a[2]`: the zone name is what glibc's `tzname[dst]` held at the
   FIRST call of the process, and each `localtime_r` rewrites `tzname[]`. TZ=Europe/Amsterdam: `stamp_date_time(-5000000000,D1,local), stamp_date_time(2147483647,D2,local)` gives LMT
   for both on swipl, the reverse order CET for both; the kernel keeps no cache (the process state tools/lint_globals.jl refuses) and answers each stamp's own name, which is the

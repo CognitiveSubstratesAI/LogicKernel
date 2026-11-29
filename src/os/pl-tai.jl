@@ -21,10 +21,11 @@
 #     `stamp_date_time(-5000000000, D1, local)` then `stamp_date_time(2147483647, D2, local)` gives `LMT` for both on swipl,
 #     the reverse order `CET` for both; the kernel gives the name of the stamp itself, `LMT` then `CET`). The kernel's answer
 #     is the one a fresh swipl process gives for each call alone (measured, 577 of 577 fuzz rows).
-#   * TAI1-INT32-WRAP: upstream computes some date fields in C `int` (an hour of 2^30 or more, a year whose `year-1900` leaves
-#     `int`, `minute*60`): signed overflow wraps on gcc; the kernel computes without a wrap, so
+#   * TAI1-INT32-WRAP: libtai's `caltime_tai` computes the hours and minutes in C `int` (an hour of 2^30 or more,
+#     `minute*60`): signed overflow wraps on gcc; the kernel computes without a wrap, so
 #     `date_time_stamp(date(2000,1,1,1073741824,0,0,0,-,-), O)` is 3866417251200.0 here, 946684800.0 on swipl. Values up to
-#     596523 hours agree.
+#     596523 hours agree. pl-tai.c's own year, month and zone-hour read-backs wrap here as there (`_wrap32`); the one read
+#     left wide is `cal_ftm`'s month (see there), whose answer is swipl's.
 #   * TAI1-NAN-CAST: `stamp_date_time(1.5NaN, O, 'UTC')` gives the same year on both; the seconds fraction is the garbage bits
 #     of a C cast on swipl and is undefined (not compared).
 #   * `struct tm` is `CTm` (the glibc layout, a mutable struct handed to libc as `Ref{CTm}`), `struct ftm` the mutable
@@ -420,14 +421,19 @@ function get_ftm(ld::PL_local_data{T}, t::term_t)::Union{Nothing, ftm} where {T}
 end
 
 # PORT: pl-tai.c cal_ftm
-# DIVERGES: the leap-second table is an argument.
+# DIVERGES: the leap-second table is an argument. `tm_mon+1` is not wrapped to 32 bits here: it leaves `int` only for
+# the month -2147483648, where `caldate_mjd`'s `month - 1` (src/os/pl-libtai.jl, 64-bit) then gives the month index
+# swipl's answer shows (`date_time_stamp(date(2000,-2147483648,1,0,0,0,0,-,-), S)`). The two reads go together.
 "Compute the fields `tb` lacks (`required` names those wanted) from its fields (pl-tai.c)."
 function cal_ftm(tb::ftm, required::Int, leapsecs::Vector{UInt64})::Nothing
     missing_ = tb.flags ⊻ required
 
     if missing_ != 0                                        # we need something, so we always need the stamp
         ct = caltime(
-            caldate(Int(tb.tm.tm_year) + 1900, Int(tb.tm.tm_mon) + 1, Int(tb.tm.tm_mday)),
+            caldate(
+                _wrap32(Int(tb.tm.tm_year) + 1900), Int(tb.tm.tm_mon) + 1,
+                Int(tb.tm.tm_mday)
+            ),
             Int(tb.tm.tm_hour), Int(tb.tm.tm_min), Int(tb.tm.tm_sec), 0
         )
         tai = caltime_tai(ct, leapsecs)
@@ -514,7 +520,7 @@ function pl_stamp_date_time3_va(
                 PL_localtime_r(unixt, tm)
                 ip_frac, _ = modf(argsec)
                 sec = Float64(tm.tm_sec) + ip_frac
-                ct.date.year = Int(tm.tm_year) + 1900
+                ct.date.year = _wrap32(Int(tm.tm_year) + 1900)
                 ct.date.month = Int(tm.tm_mon) + 1
                 ct.date.day = Int(tm.tm_mday)
                 ct.hour = Int(tm.tm_hour)
@@ -684,8 +690,9 @@ const _month = (
     "October", "November", "December"
 )
 
-# ORIGINAL: C's `int` arithmetic on the year (`tm_year+1900`, `year++`, `year--`) wraps at 32 bits on the pinned build (observed:
-# `%G` of year 2147483647 prints -2147483648); the Julia `Int` would not.
+# ORIGINAL: C's `int` arithmetic on the date fields (`tm_year+1900`, `year++`, `year--`, `tm_mon+1`) and its `(int)` cast of
+# a `long` (`%z`'s hours) wrap at 32 bits on the pinned build (observed: `%G` of year 2147483647 prints -2147483648); the Julia
+# `Int` would not.
 "The 32-bit two's-complement wrap of `x` (C `int` arithmetic)."
 _wrap32(x::Int)::Int = Int(x % Int32)
 
@@ -795,7 +802,7 @@ function format_time(
                 hour == 0 && (hour = 12)
                 _out2digits_spc(fd, hour)
             elseif cc == 'm'
-                _out2digits(fd, Int(tb.tm.tm_mon) + 1)
+                _out2digits(fd, _wrap32(Int(tb.tm.tm_mon) + 1))
             elseif cc == 'M'
                 _out2digits(fd, Int(tb.tm.tm_min))
             elseif cc == 'n'
@@ -858,7 +865,7 @@ function format_time(
                     mins = -mins
                     Sputcode(Int('-'), fd)
                 end
-                _out2digits(fd, mins ÷ 60)
+                _out2digits(fd, _wrap32(mins ÷ 60))        # `(int)(min/60)`: min is a long
                 altO && Sputcode(Int(':'), fd)
                 _out2digits(fd, mins % 60)
             elseif cc == 'Z'                                # time zone as name

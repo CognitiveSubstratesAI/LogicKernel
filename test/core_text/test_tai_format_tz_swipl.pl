@@ -69,3 +69,6 @@ t12(R) :- member(Y-M-Dy, [2101-1-1, 2101-1-2, 1800-12-29, 1800-12-31, 2200-12-30
 t13(R) :- member(F, ['%Y', '%C', '%y', '%G']), tz_run(F, 67767987355891200, O), R = F-O.
 % the host's zone name (a stamp: tb.tzname is unset, so the name is tz_name_as_atom's) takes the same token break as a date's: 'x%Zy' is 'x CETy' (T13)
 t14(R) :- tz_stamps(Ds), tz_family(['x%Zy', '%d%Z', '%Z%Z', '-%Z'], Ds, R).
+% stamp_date_time/3 in the local zone reads localtime_r's tm_year back in C `int` (the local year 2147483648 is -2147483648); the 'UTC'
+% path keeps the long year
+t15(R) :- member(Z, [local, 'UTC']), stamp_date_time(67767976242172800, D, Z), R = Z-D.

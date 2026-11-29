@@ -62,3 +62,13 @@ t17(R) :- stamp_date_time(12345.678, date(_,_,_,_,_,_,Off,TZ,DST), 7200), R = Of
 % a negative FRACTIONAL second: its fraction is folded into the previous second (the integer second -1 of t10 has no fraction to fold)
 t18(R) :- member(D, [date(2020,3,1,0,0,-0.5,0,-,-), date(2020,3,1,0,0,-1.25,0,-,-), date(2020,3,1,0,0,-59.75,0,-,-), date(2020,3,1,0,0,0.5,0,-,-)]),
     date_time_stamp(D, S), tai_split(S, X), R = D-X.
+% pl-tai.c reads the year back from `struct tm` in C `int`: `tm_year+1900` wraps back what `tm_year -= 1900` wrapped (cal_ftm)
+t19(R) :- member(Y, [-2147483647, -2147483648, 2147483647]),
+    tai_res(date_time_stamp(date(Y,1,1,0,0,0,0,-,-), S), R0), ( R0 == true -> I is integer(S), R = Y-I ; R = Y-R0 ).
+t20(R) :- member(D, [date(2020,1,1), date(-2147483648,-1,12), date(-2147483648,1,1)]),
+    tai_res(day_of_the_week(D, W), R0), ( R0 == true -> R = D-W ; R = D-R0 ).
+% a NaN stamp: the year and the zone name (the seconds are the bits of a C cast of NaN and are not read: TAI1-NAN-CAST)
+t21(R) :- X is nan, stamp_date_time(X, date(Y,_,_,_,_,_,_,Z,_), 'UTC'), R = Y-Z.
+% the month -2147483648 (`tm_mon--` leaves C `int`), and its neighbour that does not
+t22(R) :- member(M, [-2147483648, -2147483647]),
+    tai_res(date_time_stamp(date(2000,M,1,0,0,0,0,-,-), S), R0), ( R0 == true -> I is integer(S), R = M-I ; R = M-R0 ).
