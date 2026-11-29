@@ -25,10 +25,12 @@
 #              `ld_table` (the local data a wrapped stream names, R2 TOP1b E) is of the same kind: an entry stands for an open
 #              wrapped stream, so the copy gets an empty table and a template with an entry is refused.
 #   :reset   — the field is not the template's state but the process's start-up state: the copy gets the value `GD_COPY_RESET`
-#              names for it, the value the constructor (`setupProlog`, src/pl-setup.jl) gives the field. `paths_CWDdir` is
-#              the one field: upstream sets `GD->paths.CWDdir = NULL` at start (pl-os.c:989-990, initExpand) and computes it at the first
+#              names for it, the value the constructor (`setupProlog`, src/pl-setup.jl) gives the field. `paths_CWDdir`: upstream sets
+#              `GD->paths.CWDdir = NULL` at start (pl-os.c:989-990, initExpand) and computes it at the first
 #              `PL_cwd` (cwd_unlocked: `CWDlen == 0`, pl-os.c:1827; stored at :1860-1866), so a database made after the
 #              boot has no cached directory yet, and the template's (the directory the boot ran in) must not reach it.
+#              `statistics_errors` and `statistics_warnings` are the others: `GD->statistics` counts the messages THIS
+#              process printed (pl-error.c:1463-1467), so a new database starts both at 0, whatever the boot printed.
 # Any field not named here is :deep.
 "How `copy_global_data` copies a `PL_global_data` field, when it is not a deep copy (`:streams`, `:reset`: see the comment above)."
 const GD_COPY_POLICY = (
@@ -36,11 +38,14 @@ const GD_COPY_POLICY = (
     stream_aliases=:streams,
     stream_table=:streams,
     ld_table=:streams,
+    statistics_errors=:reset,        # GD->statistics: this process's printed messages
+    statistics_warnings=:reset,
     paths_CWDdir=:reset              # pl-os.c:989, :1864-1866 at cbf4e189
 )
 
 "The start-up value of each `:reset` field of `GD_COPY_POLICY`, as `setupProlog` (src/pl-setup.jl) passes it to the constructor."
-const GD_COPY_RESET = (paths_CWDdir="",)   # "" = none, src/pl-setup.jl `paths.CWDdir: none until the first PL_cwd`
+# paths_CWDdir "" = none (src/pl-setup.jl `paths.CWDdir: none until the first PL_cwd`); the message counts 0
+const GD_COPY_RESET = (paths_CWDdir="", statistics_errors=0, statistics_warnings=0)
 
 # The copy of one stream table: empty, and the same shape. `x` is the template's field.
 function _copy_stream_free(x::AbstractVector)

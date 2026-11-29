@@ -21,6 +21,8 @@
 TARGETS = ["test/core_lang/test_bootpred3_swipl.jl"]
 # the event hooks (src/pl-event.jl, EV1) are exercised by test_event_swipl.jl as well (audit D-0238)
 TARGETS_EV = TARGETS + ["test/core_lang/test_event_swipl.jl"]
+# the database copy (src/gd_template.jl) has its own rows as well (audit D-0238)
+TARGETS_GD = TARGETS + ["test/db/test_gd_template.jl"]
 L = "src/pl-list.jl"
 E = "src/pl-error.jl"
 P = "src/pl-pro.jl"
@@ -61,8 +63,41 @@ MUTANTS = [
          new="    a = PL_get_atom(ld, A1)\n"),
     dict(id="BP3-I2 every atom level fails (KILL bp3i01, bp3i02, bp3i03, bp3i04, bp3i09, bp3i10)",
          file=E, targets=TARGETS,
-         old="other levels are ignored\n        return FTRUE\n",
-         new="other levels are ignored\n        return FFALSE\n"),
+         old="other levels are ignored\n\n        return FTRUE\n",
+         new="other levels are ignored\n\n        return FFALSE\n"),
+    # ── the message counters (pl-error.c:1463-1467, pl-prims.c:6283-6286; a new process starts them at 0) ──
+    dict(id="BP3-C1 an error message is not counted in the database (KILL bp3i11, the 'message counters' testset)",
+         file=E, targets=TARGETS,
+         old="            _query_gd(ld).statistics_errors += 1        # ATOMIC_INC(&GD->statistics.errors)\n",
+         new=""),
+    dict(id="BP3-C2 an error message is not counted in the local data (KILL the 'message counters' testset)",
+         file=E, targets=TARGETS,
+         old="            ld.statistics.errors += 1\n",
+         new=""),
+    dict(id="BP3-C3 a warning message is not counted in the database (KILL bp3i12, the 'message counters' testset)",
+         file=E, targets=TARGETS,
+         old="            _query_gd(ld).statistics_warnings += 1      # ATOMIC_INC(&GD->statistics.warnings)\n",
+         new=""),
+    dict(id="BP3-C4 a warning message is not counted in the local data (KILL the 'message counters' testset)",
+         file=E, targets=TARGETS,
+         old="            ld.statistics.warnings += 1\n",
+         new=""),
+    dict(id="BP3-C5 statistics(errors) answers 0 (KILL bp3i11)",
+         file="src/pl-prims.jl", targets=TARGETS,
+         old="        v.i = _query_gd(ld).statistics_errors\n",
+         new="        v.i = 0\n"),
+    dict(id="BP3-C6 statistics(warnings) answers 0 (KILL bp3i12)",
+         file="src/pl-prims.jl", targets=TARGETS,
+         old="        v.i = _query_gd(ld).statistics_warnings\n",
+         new="        v.i = 0\n"),
+    dict(id="BP3-C7 a database copy keeps the template's error count (KILL the 'message counters' testset: the copy answers 3)",
+         file="src/gd_template.jl", targets=TARGETS_GD,
+         old="    statistics_errors=:reset,        # GD->statistics: this process's printed messages\n",
+         new=""),
+    dict(id="BP3-C8 a database copy keeps the template's warning count (KILL the 'message counters' testset: the copy answers 4)",
+         file="src/gd_template.jl", targets=TARGETS_GD,
+         old="    statistics_warnings=:reset,\n",
+         new=""),
     dict(id="BP3-N1 the last-call-optimisation bit is not saved (KILL bp3n01, bp3n02, bp3n18)",
          file=P, targets=TARGETS,
          old="    truePrologFlag(ld, PLFLAG_LASTCALL) && (flags |= NOTRACE_LCO)\n",
