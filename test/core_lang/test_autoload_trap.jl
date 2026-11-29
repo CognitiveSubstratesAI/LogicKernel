@@ -17,6 +17,9 @@
 #     first, up to the definition), one that is not on it is not; `trapUndefined` returns at once and never calls the hook;
 #   * `autoLoader` restores the chain and the input context stack after every answer, also when the hook raises;
 #   * the `autoload` flag false: the hook is not called; the boot session: the Q3 error naming the predicate;
+#   * the second retry's report is pl-init.c's `warning` (src/pl-init.jl): print_message(error, message_lines(Lines)), read through a
+#     `user:message_hook/3` collector; `warning` itself: the flag `report_error`, the three conditions that send the text to
+#     `user_error` instead (the boot session, a stack overflow in progress, a leading `\$`), and the split into lines;
 #   * `autoImport` precedes everything; the refreshed definition (a hook that makes the module link a super's definition); the helper
 #     `_autoload_predicate_name` (pl-util.c predicateName);
 #   * the A1 killer: a hook run THROUGH the VM from `call(user:foo)` and from a plain call leaves the caller's frame intact
@@ -66,10 +69,27 @@ _at_user_goal(g::_R) = _rf(":", _rs(:user), g)
 "What the hooks recorded in `called/1`, as write_canonical texts, in order."
 _at_called(db::_RDB) = String[a for (a, _) in _rcall(db, _rf("called", _rv(1)))]
 
-"A case: a database with one hook clause for `name`; `trapUndefined` on its undefined predicate; `(db, def, got, called)`."
-function _at_run(name, answer; arity::Int=0, body::Union{Nothing, _R}=_at_record(name))
+"The error messages the collector recorded since the last call, as `(kind, write_canonical text)`."
+_at_errors(db::_RDB) =
+    Tuple{Symbol, String}[(k, _rcanonical(t)) for (k, t) in lk_take_messages!(db.ld)]
+
+"Install the collector of the `error` messages (it records and succeeds: nothing is printed) and drop the earlier ones."
+function _at_collect!(db::_RDB)
+    lk_install_message_collector!(db.gd, db.ld; kinds=(:error,))
+    lk_take_messages!(db.ld)
+    return nothing
+end
+
+"""
+A case: a database with one hook clause for `name`; `trapUndefined` on its undefined predicate; `(db, def, got, called)`.
+With `collect`, the error messages are collected from before the trap (`_at_errors`).
+"""
+function _at_run(
+    name, answer; arity::Int=0, body::Union{Nothing, _R}=_at_record(name), collect::Bool=false
+)
     db = _at_db()
     _at_hook!(db, name, answer; arity, body)
+    collect && _at_collect!(db)
     def = _at_proc(db, name, arity).definition
     got = LK.trapUndefined(db.gd, db.ld, def)
     return db, def, got, _at_called(db)
@@ -96,18 +116,22 @@ end
     @test called == ["called(er)"]
     # retry, the hook defines the predicate: round two finds it defined, no warning
     db, def, got, called = _at_run(
-        :rd, :retry; body=_rconj(_rf("assertz", _at_user_goal(_rs(:rd))), _at_record(:rd))
+        :rd, :retry; body=_rconj(_rf("assertz", _at_user_goal(_rs(:rd))), _at_record(:rd)),
+        collect=true
     )
     @test got === def
     @test LK.isDefinedProcedure(db.gd, _at_proc(db, :rd))
     @test def.codes[1] != LK.S_UNDEF
     @test called == ["called(rd)"]                               # run ONCE: the second round ends in autoImport
-    @test isempty(db.ld.messages)
+    @test isempty(_at_errors(db))
     # retry, the hook does not define it: the FIRST retry goes round again, the SECOND warns and returns (retry_times++)
-    db, def, got, called = _at_run(:rn, :retry)
+    db, def, got, called = _at_run(:rn, :retry; collect=true)
     @test got === def
     @test called == ["called(rn)", "called(rn)"]                 # the hook ran twice
-    @test _at_texts(db.ld, 0) == ["[Thread 1]: exception handler failed to define rn/0\n"]
+    @test _at_errors(db) == [(
+        :error,
+        "message_lines([\"[Thread 1]: exception handler failed to define rn/0\"])"
+    )]
     @test def.codes[1] == LK.S_VIRGIN                            # the warning branch returns before `error:`
     @test isempty(db.ld.autoload_nesting)
     # any other atom: the error label
@@ -145,6 +169,51 @@ end
     def = _at_proc(db, :inmm2).definition
     @test LK.trapUndefined(db.gd, db.ld, def) === def
     @test def.codes[1] == LK.S_UNDEF
+end
+
+@testset "warning: print_message/2 with the lines, or the text on user_error (pl-init.c vwarning)" begin
+    db = _at_db()
+    gd, ld = db.gd, db.ld
+    _at_collect!(db)
+    err = IOBuffer()
+    LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, err)
+    function written()
+        LK.Sflush(LK.Suser_error(ld))
+        return String(take!(err))
+    end
+    n0 = gd.statistics_errors
+    # the text is split at the newlines: an empty line is kept, the empty text after the last newline is not a line
+    @test !LK.warning(gd, ld, "a\n\nb\n")
+    @test _at_errors(db) == [(:error, "message_lines([\"a\",\"\",\"b\"])")]
+    # ... and a last line without a newline is a line
+    @test !LK.warning(gd, ld, "c\nd")
+    @test _at_errors(db) == [(:error, "message_lines([\"c\",\"d\"])")]
+    @test written() == ""
+    # a message that starts with `\$` does not call Prolog
+    @test !LK.warning(gd, ld, "\$quiet\n")
+    @test written() == "ERROR: \$quiet\n\n"
+    @test isempty(_at_errors(db))
+    # nor does one in the boot session
+    gd.bootsession = true
+    @test !LK.warning(gd, ld, "boot")
+    gd.bootsession = false
+    @test written() == "ERROR: boot\n"
+    @test isempty(_at_errors(db))
+    # nor one while a stack overflow is in progress
+    ld.outofstack = :local
+    @test !LK.warning(gd, ld, "full")
+    ld.outofstack = nothing
+    @test written() == "ERROR: full\n"
+    @test isempty(_at_errors(db))
+    # the flag `report_error` false: nothing at all
+    _rcall(db, _rf("set_prolog_flag", _rs(:report_error), _rs(Symbol("false"))))
+    @test !LK.truePrologFlag(ld, LK.PLFLAG_REPORT_ERROR)
+    @test !LK.warning(gd, ld, "off\n")
+    @test !LK.warning(gd, ld, "\$off")
+    @test written() == ""
+    @test isempty(_at_errors(db))
+    # the collector succeeds, so no message above was printed or counted
+    @test gd.statistics_errors == n0
 end
 
 @testset "the hook makes the module link a super's definition: the refreshed definition is returned" begin

@@ -8,9 +8,11 @@
 # `$autoload` finds nothing), and with the module's `unknown` flag `fail`.
 #   * The answers are swipl 10.1.19's, PINNED (evidence/AUTOLOAD1/gen_autoload_rows.py in the channel repo: it builds the program and the goals
 #     from THIS file, runs swipl twice under `timeout -s KILL 20` and requires byte-identical output); the kernel's lines are compared with the pins.
-#   * The retry warning is a line `msg([...])`: swipl's `user:message_hook/3` sees `message_lines(["..."])` (kind `error`, pl-init.c `vwarning`);
-#     the kernel prints the text through `_qlf_Sdprintf!` into `ld.messages` (DIVERGES, owner AUTOLOAD1 A5 part 2: `vwarning` through
-#     print_message/2), and the row converts each text to the same line. The line comes BEFORE its goal's answer, on both sides.
+#   * The retry warning is a line `msg([...])`: on both sides a `user:message_hook/3` sees `message_lines(["..."])` (kind `error`,
+#     pl-init.c `vwarning`, ported as `warning`, src/pl-init.jl), records it and fails, so print_message/2 also prints it and counts it.
+#     The kernel's hook is term_under_test.jl's printing collector. The line comes BEFORE its goal's answer, on both sides.
+#   * LK-ONLY rows (not compared with swipl: read from messages.pl, whose print_message/2 calls `'$inc_message_count'/1` when the hooks
+#     fail): the count of printed errors each goal adds, and the texts on `user_error`.
 #   * Both sides run with `debug_on_error` false (swipl-side program text only): the retry warning is an `error` message, and with the flag on
 #     swipl starts the tracer, which reads its answer from the terminal.
 # Mutation-tested by tools/mutants/AUTOLOAD1.py (A3b-A3r: the swipl-compared kill rows next to test_autoload_trap.jl's white-box ones).
@@ -114,22 +116,34 @@ const _AS_PINNED = [
     # PINS-END
 ]
 
-"The kernel's lines: the retry warnings of each goal (as swipl's hook prints them), then its answers, then `end`."
-function _as_kernel_lines(db::_RDB, goals::Vector{String})::Vector{String}
+"The line swipl's hook writes for the error message `t`; another error message is a line that matches no pin."
+function _as_message_line(t::_R)::String
+    kind(t) === EXPR && nchildren(t) == 2 && lk_name(child(t, 1)) === :message_lines ||
+        return "error:" * _rcanonical(t)
+    return "msg(" * _rcanonical(child(t, 2)) * ")"
+end
+
+"""
+The kernel's lines: the retry warnings of each goal (as swipl's hook prints them), then its answers, then `end`; and,
+per goal, what it added to the count of printed errors. The collector must be installed.
+"""
+function _as_kernel_lines(db::_RDB, goals::Vector{String})::Tuple{Vector{String}, Vector{Int}}
     out = String[]
+    counts = Int[]
+    lk_take_messages!(db.ld)                                    # earlier messages are no goal's
     for g in goals
-        n0 = length(db.ld.messages)
+        n0 = db.gd.statistics_errors
         answers = _rcall(db, _rf(g, _rv(1)))
-        for (_, text) in db.ld.messages[(n0 + 1):end]
-            ls = split(chomp(String(lk_name(text))), '\n')
-            push!(out, "msg([" * join(("\"" * l * "\"" for l in ls), ",") * "])")
+        push!(counts, db.gd.statistics_errors - n0)
+        for (_, t) in lk_take_messages!(db.ld)
+            push!(out, _as_message_line(t))
         end
         for (a, det) in answers
             push!(out, a * (det ? " det" : " nondet"))
         end
         push!(out, "end")
     end
-    return out
+    return out, counts
 end
 
 "A booted database that has consulted `_AS_PROGRAM` (the loader's own status must be `:ok`)."
@@ -144,12 +158,21 @@ end
 
 @testset "the autoloader hook through user:exception/3, as swipl 10.1.19" begin
     db = _as_db()
-    lines = _as_kernel_lines(db, _AS_GOALS)
+    lk_install_message_collector!(db.gd, db.ld; printing=true, kinds=(:error,))
+    err = IOBuffer()
+    LK.set_standard_stream!(db.ld, LK.SNO_USER_ERROR, err)
+    lines, counts = _as_kernel_lines(db, _AS_GOALS)
+    LK.Sflush(LK.Suser_error(db.ld))
     @test length(lines) == length(_AS_PINNED)
     for (k, p) in zip(lines, _AS_PINNED)
         k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
         @test k == p
     end
+    # LK-ONLY: each retry warning is a printed error, counted once; g07 warns twice, g17 once, no other goal prints one
+    @test counts == [g == "g07" ? 2 : g == "g17" ? 1 : 0 for g in _AS_GOALS]
+    printed = String(take!(err))
+    @test count("[Thread 1]: exception handler failed to define as_twice/0", printed) == 3
+    @test occursin("ERROR: ", printed)
     # not vacuous: the pins hold every kind of answer, through the one extractor: a defined predicate, an existence error, a failure of
     # the call, the retry warning, and as many `end` lines as goals
     @test count(==("end"), _AS_PINNED) == length(_AS_GOALS)

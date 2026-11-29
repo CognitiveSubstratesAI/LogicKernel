@@ -8263,9 +8263,13 @@ DIVERGES:
   (pl-pro.c:89-90), which `query_loop` calls (pl-pro.c:162); since TOP1 both exist (src/pl-pro.jl) and the row of test_top1_pro.jl reads both after the reset.
   `autoload_loop` is set by `test_autoload_loop` and cleared only there, as upstream.
 - **The chain is a vector** (innermost last) instead of a linked chain of stack cells (`struct definition_chain cell` on the C stack).
-- **Messages are collected**: upstream's `Sdprintf` ("ERROR: autoload loop:", the chain lines, innermost first up to the definition) and the retry
-  warning (`warning("[Thread %d]: exception handler failed to define %s")`, the thread number is 1) go to `ld.messages` through `_qlf_Sdprintf!`
-  (src/pl-qlf.jl), as the boot loop's; the kernel has no stream-side `Sdprintf` or `warning`.
+- **The loop report is collected**: upstream's `Sdprintf` ("ERROR: autoload loop:", the chain lines, innermost first up to the definition)
+  goes to `ld.messages` through `_qlf_Sdprintf!` (src/pl-qlf.jl), as the boot loop's; the kernel has no stream-side `Sdprintf`. The retry
+  report (`warning("[Thread %d]: exception handler failed to define %s")`, the thread number is 1) is pl-init.c's `warning`, ported as
+  `warning` (src/pl-init.jl; added later, unrun when this was written): print_message(error, message_lines(Lines)), or the text on `user_error`
+  where upstream does not call Prolog. Its differences from `vwarning` are the `DIVERGES` lines at the function: `GD->initialised` is not tested
+  (the test is true where `trapUndefined` calls it), the text arrives formatted and is not cut at `LINESIZ`, and the tracer of the flag
+  `debug_on_error` is not started (owner DBG1).
 - **`predicateName`** (pl-util.c:137) is the ORIGINAL helper `_autoload_predicate_name(gd, def)` in src/pl-proc.jl (pl-util.c is not an UPSTREAM header of that file):
   `[module:]name/arity`, the prefix unless the module is `user` or the predicate is `P_LOCKED` and also in `user` (`isUserSystemPredicate`); no atom summary
   (50 characters) and no `(nil)` module (`GD->halt.cleaning`).
@@ -8623,8 +8627,9 @@ Post-boot part 1 (done): the test-hook rows converted (A1c's G1 row included), t
 answers and retry warnings against pins generated from swipl 10.1.19 (evidence/AUTOLOAD1/gen_autoload_rows.py).
 Post-boot part 2 (done): the af08 flip (the rows of test_autoload_flag_swipl.jl run on the booted database; af08 is swipl-compared; the LK-ONLY existence-error
 half, `_AF_KERNEL_DIFFERS` and the `gd.bootsession` toggles are gone; row af26 for the message). 
-Left, in order: the retry warning through `print_message/2` (`vwarning` needs
-`gd.initialised`, a struct change, and messages.pl); the clause/2 `@assert` removal with the NF2-C5 kill row.
+The retry warning through `print_message/2` is done (added later, unrun when this was written): pl-init.c's `vwarning` is `warning`
+(src/pl-init.jl) with no struct change, `GD->initialised` left out under a `DIVERGES` line; the rows are in test_autoload_swipl.jl and
+test_autoload_trap.jl, the mutants AUTOLOAD1-W1-W9. Left: the clause/2 `@assert` removal with the NF2-C5 kill row.
 
 ## LB6a — reload bookkeeping: `startReconsultFile`, `reloadContext`, the reload branches of the assert path, the attribute and metapredicate recording, `visibleClause` with the reload generation (R2 loader_boot, audit D-0403 item 6 and D-0415; edit-only: nothing was compiled when this was written; the gate decides)
 

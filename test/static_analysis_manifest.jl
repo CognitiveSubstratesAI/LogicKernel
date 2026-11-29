@@ -2680,6 +2680,7 @@ function _manifest_index(T)
         (LK.PL_halt, Tuple{GD, LD, Int}, false),
         (LK.PL_abort_process, Tuple{GD, LD}, false),
         (LK.PL_cleanup, Tuple{GD, LD, Int}, false),
+        (LK.warning, Tuple{GD, LD, String}, false),
         (LK._query_run_at_halt, Tuple{GD, LD}, false),
         (LK.signal_index, Tuple{String}, false),
         (LK.PL_get_signum_ex, Tuple{LD, Int}, false),
