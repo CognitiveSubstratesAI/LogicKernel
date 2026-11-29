@@ -196,6 +196,9 @@ end
         @info "SYSTEM-PREDICATE DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
         sw = _in_prepared_dir(d -> swipl_lines(_SYS_PL, names))
+        for (s, e) in zip(sw, expected)              # name every differing row: a long vector is cut in the log
+            s == e || println(stderr, "  swipl live ", s, "\n  the .out   ", e)
+        end
         @test sw == expected                                       # the .out is swipl's, still
     end
 end

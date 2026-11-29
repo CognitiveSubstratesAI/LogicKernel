@@ -348,7 +348,11 @@ end
         @info "F1C LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
         f, names = _db_file()
-        @test _db_swipl_lines(f, names) == _DB_PINNED
+        live = _db_swipl_lines(f, names)
+        for (s, p) in zip(live, _DB_PINNED)          # name every differing row: a long vector is cut in the log
+            s == p || println(stderr, "  swipl live ", s, "\n  pinned     ", p)
+        end
+        @test live == _DB_PINNED
     end
 end
 
