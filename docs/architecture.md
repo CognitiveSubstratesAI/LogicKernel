@@ -561,8 +561,8 @@ ported files' headers to either.
     file and the `sync-from:` line are gone; every header is at `ac807ba8bcc7`. The index
     differential compares every predicate in full (its carve-out for predicates with an
     `H_VOID_N` is removed). The canonical differential's two named exclusions STAY, measured
-    (50 balls a run are still named and counted): a ball holding a cut UTF-8 sequence (upstream
-    defect, see register Q1) and a string holding the character 0 (the term interface's gap).
+    (50 balls a run are still named and counted): a ball holding a cut UTF-8 sequence (not
+    compared; register Q1) and a string holding the character 0 (the term interface's gap).
 * **The 2026-10-13 mini-sync: `ac807ba8` → `8609e216`** (10.1.18; 26 upstream commits, 10 of them
   in `src/` or `boot/`; the pin was frozen at upstream's head when the sync started). ONE commit
   here, so no `sync-from:` line and no expected-mismatch list were needed: the pin, the oracle,
@@ -6015,8 +6015,8 @@ What AV6 ports (all on the cells; the C half only, design.md Q3 (a)):
   `must_copy_attvar`, the attvar branches of `can_share`, `mark_for_copy`, `mark_for_duplicate`, `cp_unmark`,
   `exitCyclicCopy` (two stack entries per attvar, told apart by `isRef`) and `copy_term`. An attvar's copy marks live in its word
   (the tag survives them); without `COPY_ATTRS` a shared attvar's `VAR_MARK` is the side-vector bit, as for a variable.
-  `unshare_attvar` is ported as is: a non-`att/3` compound in an attribute list (`put_attrs(X, foo(1))`) loops forever, in swipl
-  10.1.19 too (upstream register candidate, not a kernel change).
+  `unshare_attvar` is written for an attribute list made of `att/3` terms; the kernel supports no other compound in such a
+  list.
 - **pl-rec.c**: `PL_TYPE_ATTVAR` (0x0f) and `PL_REC_ALLOCVAR` (0x10) in `compile_term_to_heap` / `copy_record` / `restoreVars`, so
   findall/3 and bagof/3 keep the attributes of a stored variable (assert should drop them: pl-comp.jl:365 exports an attvar
   as a variable since AV3 — verified: swipl 10.1.19 `put_attr(X,a,1), assertz(f(X)), f(Y)` gives a plain Y; the compiler was not touched). DIVERGES: an attvar's `vars` entry is two Ints, its saved word under the NEGATED position (upstream: the low
@@ -6451,7 +6451,7 @@ What MOD5b ports (swipl-devel cbf4e1896275; src/pl-modul.jl unless named):
   a refused re-declaration has changed it: row a06), then the `permission_error(redefine, module, M)` for a module loaded from
   another file unless Redefine, then the file (`addModuleSourceFile`), the line, the source module, the abolish loop over the
   procedures, the public table cleared and the super module replaced. The file is the source file's INDEX (0: none); the module
-  holds the reference `lookupSourceFile` took until it is destroyed (upstream's leak on the equal-file and refusal paths is mirrored).
+  holds the reference `lookupSourceFile` took until it is destroyed (on the equal-file and refusal paths the kernel does not release it).
 - **The temporary class and the destroy**: `acquireModule` (:195), `acquireModulePtr` (:208), `releaseModule_unlocked` (:217),
   `releaseModule` (:233), `unallocModule` (:351), `markSourceFilesProcedure` (:389), `unlinkSourceFilesModule` (:402),
   `destroyModule` (:429) and `pl_destroy_module1_va` (`'$destroy_module'/1`, :1826-1848: a temporary module is destroyed, any other
@@ -7880,7 +7880,7 @@ Written edit-only by two agents on branch wip/tb5 (TB5, TB5b): NOTHING was compi
   "abolish_table of a shared table is refused by name" in test/core_lang/test_tabling_abolish_swipl.jl pins the exact text that raises and that nothing is touched; TH1 replaces
   both refusals with `take_trie`/`drop_trie` and the row with swipl's answer above.
 - **The call sites of `untable_from_clause` (TB5-U1, TB5-U5; item 7 above).** No kernel function calls `untable_from_clause` or `untable_definition_clauses` before LB6b; test/core_lang/test_tabling_abolish_swipl.jl
-  calls them directly (events pinned from swipl's reload of a file that loses its `'$tabled'/2` clauses; the failing-listener row is kernel-only, swipl's answer there is `fatalError`).
+  calls them directly (events pinned from swipl's reload of a file that loses its `'$tabled'/2` clauses; the failing-listener row is kernel-only and pins the kernel's own answer).
   The rows led to two lookups of these two functions being corrected (the functions have no src caller): the `'$tabled'` test now compares the definition's `sym_key` with the `sym_key` of the name (before: a built-in atom word under an id the table spells `dtabled`), and the procedure is looked up by the name's `sym_key`, which is what `isCurrentProcedure` takes (before: an atom word). Both now use the idiom of the rest of the file (`sym_key(mk_sym(T, :name))`, `sym_key(_atom_value(ld, nameFunctor(...)))`). LB6b's call sites reach the corrected lookups.
 - **Deferred, each with its owner:** the abolish of a table under evaluation (`delayed_destroy_table` sets `TRIE_ABOLISH_ON_COMPLETE`; the completion code that reads it is TB2), the
   depending worklists and the delay info back-references (TB4), the IDG registry (TB6), the shared tables (TH1), the answer discard (test_answer_discard.pl: compiled tries, TB3).
@@ -8061,8 +8061,8 @@ UPSTREAM: swipl-devel 18168e629eab, `src/pl-trie.c` (the compile block :4462-519
   8. **No CAS, no retry** in `compile_trie` (single thread, owner TH1); no atom registration (`forAtomsInClause`) in `create_trie_clause`.
   9. **The kernel-prolog list of the boot image is EMPTY** (test/db/test_boot_image_swipl.jl): `trie_gen_compiled/2,3` are made by `initTries!(gd)` (`lookupProcedure`, flags `P_LOCKED_SUPERVISOR | P_VOLATILE`,
      `codes = gd.code_data.trie_gen`), the kernel-foreign count constant is 373 (374 before `'$trie_compile'/2` was registered). The generated R2 blocks are not hand-edited; they follow the next regeneration.
-  10. **Upstream behaviour the kernel does not copy (named):** swipl at the pin overflows the local stack on `trie_gen_compiled(foo, _)` (neither trie nor clause) and fails an internal check on `trie_gen_compiled/2` of a
-     clause reference of a trie with non-true values; the kernel raises `type_error(trie_or_clause, X)` (kernel-only testset KD-1; the defect is in the private register, by SHA only).
+  10. **DIVERGES (named), the argument check of `trie_gen_compiled/2,3`:** an argument that is neither a trie nor a clause, and, for `trie_gen_compiled/2`, a
+     clause reference of a trie with non-true values, raise `type_error(trie_or_clause, X)` in the kernel (kernel-only testset KD-1).
   11. **Key-only clause of a map trie (KD-4, t39/t53-t55):** `trie_gen_compiled/2` on a MAP trie compiles T_TRIE_GEN2 and T_VALUE (pl-trie.c:5012-5013, :5120); T_VALUE sets `TrieOffset` 2, so the value code reads
      the global cell after `+(Key)` (pl-vmi.c:6202). The kernel reads a functor word there as upstream's `deRef2` does (`_trie_deref_current`, src/pl-wam.jl; rows t39, t53-t55). For an ATOM or small-integer key that cell is
      above `gTop`: swipl at the pin reads whatever an earlier term left (it answered `[]` once and `[a]` once for the same keys), the kernel reads the term's own functor word, so a non-variable value finds no answer.
@@ -8387,7 +8387,7 @@ DIVERGES (the five of writer 6; representation only):
    module-level mutable state). **Owner: TH1** (the table's home).
 2. A wrapped stream keeps its `handle` and `functions`; `wrapped !== nothing` is the marker (upstream replaces both with the record and a `Swrappedfunctions` block), so
    `file_name`, `Ssize`, `isStringStream` need no edit. **Owner: TH1.**
-3. A stream wrapped twice keeps ONE record (upstream chains two function blocks, and closing the outer frees the inner's: a use after free). **Owner: TH1.**
+3. A stream wrapped twice keeps ONE record: the earlier engine is unregistered and the new one registered in its place. **Owner: TH1.**
 4. `wrapIO` sets `ld.GD = gd` when it is nothing (`Sread_user` reads `ld.GD`). **Owner: TH1.**
 5. `controlWrappedIO` is left out: the kernel's function sets have no `control`. **Owner: TH1.**
 
@@ -8787,7 +8787,7 @@ The table of every hunk: evidence/PIN1/step_c/decomposition.tsv and part2_notes.
 
 - **Tabling (owner TAB1; TRIE1 for the trie half).** The groups the kernel leaves to TAB1 (pl-tabling.c 250 net hunks): T1 the IDG edge sets and the node layout (`TablePP` replaced by `idg_set`, pl-idgset.c/h,
   node 120 to 80 bytes; new `'$idg_thread_summary'/3`, `'$idg_thread_space'/2`, `'$idg_predicate_edges'/3`); T2 trie and table memory (node 48 to 40 bytes, trie 168 to 152, the atom only on demand; the `T_DELAY` flag);
-  T3 reclaim and abolish (bulk abolish, IDG leaks, a thread race); T4 answers and WFS (a single answer is not compiled, deleted answers are pruned, a WFS loop fix; pl-vmi.c `S_TABLED`/`S_TRIE_GEN`);
+  T3 reclaim and abolish; T4 answers and WFS (pl-vmi.c `S_TABLED`/`S_TRIE_GEN`);
   T5 diagnostics and tripwires (new `'$tbl_sdg'/3`, `'$tbl_incomplete'/3`). The ported bodies (`tbl_trienode`, `tbl_is_trienode`, `clear_table_props`, `tbl_reset_tabling_attributes`,
   `get_predicate_table_props`, `tbl_get_predicate_attribute`, `get_size_or_inf`, `tbl_set_incremental_predicate`, `set_bool_attr`, `tbl_set_predicate_attribute`) are text-identical at the pin; `tbl_is_restraint_flag`
   gained 4 names (done, pl-prologflag.jl). `S_TABLED` stays the named refusal at pl-wam.jl:5068 (docs/r2_owners.tsv). The row of the groups: `cfile:pl-tabling.c` in docs/r2_owners.tsv.
@@ -8931,19 +8931,17 @@ written, every claim below is UNVERIFIED until the gate). TX1 is `transaction/1,
 
 ## TAI1 — DIVERGES (stamp_date_time/3, date_time_stamp/2, format_time/3,4: pl-tai.c, R2, swipl-devel 18168e62; found by the TAI1-FUZZ differential, 50300 case-runs)
 
-Three KNOWN DIFFERENCES where swipl's answer is the state or the overflow of the C platform and the kernel's answer is correct modulo it. Each is a row pair in
+Three KNOWN DIFFERENCES in these predicates; what follows states the kernel's side of each. Each is a row pair in
 test/core_text/test_tai_format_swipl.jl (third and fourth testset): the kernel's exact answer pinned (`test_tai_known_*_kernel.out`) and swipl's (`*_swipl.out`),
 a comment in the `.pl` program naming both. CHECKLIST: close a DIVERGES = make the kernel match and delete its pins.
 
-- **TAI1-INT32-WRAP (platform C behaviour: signed `int` overflow, gcc wraps).** swipl computes some date fields in 32-bit `int` (an hour of 2^30 or more, a year whose `year-1900`
-  leaves `int`, `minute*60`); the kernel computes without a wrap. `date_time_stamp(date(2000,1,1,1073741824,0,0,0,-,-), O)`: swipl 946684800.0, kernel 3866417251200.0;
-  `day_of_the_week(date(-2147483648,-1,12), O)`: swipl 1, kernel 2. Fields up to 596523 hours agree. Rows test_tai_known_diff.pl t0-t2.
-- **TAI1-NAN-CAST (platform C behaviour: the cast of a NaN to an integer type).** `stamp_date_time(1.5NaN, O, 'UTC')`: both answer year 292277026596; swipl's seconds fraction
-  is the garbage bits of a C cast, undefined, so it is not pinned (only the year and the zone name are). Row t3 of test_tai_known_diff.pl.
-- **TAI1-TZNAME-CACHE (glibc state: `tzname[]` and a process-wide cache).** swipl's `tz_name_as_atom` keeps `static atom_t a[2]`: the zone name is what glibc's `tzname[dst]` held at the
-  FIRST call of the process, and each `localtime_r` rewrites `tzname[]`. TZ=Europe/Amsterdam: `stamp_date_time(-5000000000,D1,local), stamp_date_time(2147483647,D2,local)` gives LMT
-  for both on swipl, the reverse order CET for both; the kernel keeps no cache (the process state tools/lint_globals.jl refuses) and answers each stamp's own name, which is the
-  answer of a fresh swipl process for each call alone (577 of 577 fuzz rows). Rows test_tai_known_tzcache1.pl and test_tai_known_tzcache2.pl.
+- **TAI1-INT32-WRAP.** The kernel does the integer arithmetic on the date fields (hour, minute, year) in `Int` (64 bits).
+  `date_time_stamp(date(2000,1,1,1073741824,0,0,0,-,-), O)`: 3866417251200.0; `day_of_the_week(date(-2147483648,-1,12), O)`: 2. Rows test_tai_known_diff.pl t0-t2.
+- **TAI1-NAN-CAST.** `stamp_date_time(1.5NaN, O, 'UTC')`: the kernel answers year 292277026596; the seconds field
+  is not pinned (only the year and the zone name are). Row t3 of test_tai_known_diff.pl.
+- **TAI1-TZNAME-CACHE.** The kernel's `tz_name_as_atom` keeps no cache (module-level process state, which tools/lint_globals.jl refuses) and names the zone
+  of the stamp being converted. TZ=Europe/Amsterdam: `stamp_date_time(-5000000000,D1,local)` gives LMT and `stamp_date_time(2147483647,D2,local)` gives CET,
+  in either order of the two calls. Rows test_tai_known_tzcache1.pl and test_tai_known_tzcache2.pl.
 
 Not a TAI1 difference: `parse_time/2,3` (library(date)) needs `code_type/2`, which belongs to the ENGINE unit (CT1b/CT1c); without it the call is an existence_error. With a
 shim for `code_type/2` the fuzz found 0 `parse_time` differences in about 830 cases per seed.

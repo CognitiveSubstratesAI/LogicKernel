@@ -313,8 +313,8 @@ function free_event_callback(cb::event_callback)::Nothing
 end
 
 # PORT: pl-event.c prolog_unlisten
-# DIVERGES: the list is a vector, a deletion is `deleteat!`; the foreign frame `fid` is closed at the return (upstream
-# leaves it to the end of the call, the leaked frames of its early returns included). Representation only.
+# DIVERGES: the list is a vector, a deletion is `deleteat!`; every return that follows the opening of the foreign frame
+# `fid` closes it first. Representation only.
 "The body of `prolog_unlisten/2`: delete the listeners of the event `A1` that match the closure `A2` (pl-event.c)."
 function prolog_unlisten(
     gd::PL_global_data{T}, ld::PL_local_data{T}, A1::term_t, A2::term_t

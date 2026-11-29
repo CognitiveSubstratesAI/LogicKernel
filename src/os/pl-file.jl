@@ -3130,8 +3130,8 @@ end
 # (swipl-devel cbf4e189, src/os/pl-file.c:6047-6068)
 # DIVERGES: the database `gd` is an argument (the table the engine is registered in); `read` is whether the replacement is
 # `Sread_user` (the only one given) and `write` is not a parameter (always NULL); a stream wrapped twice keeps its one
-# record with the new engine registered (upstream chains two function blocks, and closing the outer frees the inner's:
-# a use after free); the engine records its database in `ld.GD` if it has none (`PL_open_query` does it for a query).
+# record: the earlier engine is unregistered, the new one is registered in its place, and `user_read` stays set if either
+# call asked for it; the engine records its database in `ld.GD` if it has none (`PL_open_query` does it for a query).
 "Wrap `s` for `ld`: clear `WRAP_CLEAR_FLAGS`, remember them, and read with `Sread_user` (pl-file.c)."
 function wrapIO(
     gd::PL_global_data{T}, ld::PL_local_data{T}, s::IOSTREAM, read::Bool

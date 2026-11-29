@@ -111,7 +111,7 @@ end
 
 # PORT: pl-dwim.c subWord
 # (swipl-devel cbf4e189, src/pl-dwim.c:101-121)
-# DIVERGES(representation): C stack buffer, overflow for >1023 bytes (`store` is a growing vector, NUL-terminated).
+# DIVERGES(representation): `store` is a growing vector, NUL-terminated.
 "Copy the sub-word of the C string `s` at index `i` into `store` (first character lower-cased); the index after it (pl-dwim.c)."
 function subWord(s::Vector{UInt8}, i::Int, store::Vector{UInt8})::Int
     resize!(store, 0)
@@ -138,7 +138,7 @@ end
 
 # PORT: pl-dwim.c subwordsTransposed
 # (swipl-devel cbf4e189, src/pl-dwim.c:123-143)
-# DIVERGES(representation): C stack buffer, overflow for >1023 bytes (the four sub-word buffers are vectors).
+# DIVERGES(representation): the four sub-word buffers are growing vectors.
 "Whether the C strings are made of the same sub-words, two of them swapped (pl-dwim.c)."
 function subwordsTransposed(s1::Vector{UInt8}, s2::Vector{UInt8})::Bool
     sw1a = UInt8[]

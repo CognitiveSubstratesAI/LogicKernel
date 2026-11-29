@@ -13,20 +13,15 @@
 # without a compile (TAI1 writer, edit-only).
 #
 # DIVERGES (the design changes, all of them):
-#   * `do_tzset` calls `tzset` each time and `tz_name_as_atom` keeps no cache: upstream's `GD->date.tz_initialized` and its
-#     static atoms are process state, which tools/lint_globals.jl refuses at module scope. `tzset` is idempotent, so the
-#     answers differ NOT because of `tzset` but because of the cache (TAI1-TZNAME-CACHE): upstream's `static atom_t a[2]`
-#     in `tz_name_as_atom` holds the zone name glibc's `tzname[dst]` had at the FIRST call in the process, and glibc rewrites
-#     `tzname[]` as a side effect of every `localtime_r`, so a swipl answer depends on the first call (TZ=Europe/Amsterdam:
-#     `stamp_date_time(-5000000000, D1, local)` then `stamp_date_time(2147483647, D2, local)` gives `LMT` for both on swipl,
-#     the reverse order `CET` for both; the kernel gives the name of the stamp itself, `LMT` then `CET`). The kernel's answer
-#     is the one a fresh swipl process gives for each call alone (measured, 577 of 577 fuzz rows).
-#   * TAI1-INT32-WRAP: upstream computes some date fields in C `int` (an hour of 2^30 or more, a year whose `year-1900` leaves
-#     `int`, `minute*60`): signed overflow wraps on gcc; the kernel computes without a wrap, so
-#     `date_time_stamp(date(2000,1,1,1073741824,0,0,0,-,-), O)` is 3866417251200.0 here, 946684800.0 on swipl. Values up to
-#     596523 hours agree.
-#   * TAI1-NAN-CAST: `stamp_date_time(1.5NaN, O, 'UTC')` gives the same year on both; the seconds fraction is the garbage bits
-#     of a C cast on swipl and is undefined (not compared).
+#   * `do_tzset` calls `tzset` on every call (`tzset` is idempotent): the kernel keeps no initialised flag and
+#     `tz_name_as_atom` keeps no cache, because tools/lint_globals.jl refuses process state at module scope.
+#   * TAI1-TZNAME-CACHE: `tz_name_as_atom` gives the zone name of the stamp being converted (TZ=Europe/Amsterdam:
+#     `stamp_date_time(-5000000000, D1, local)` gives `LMT` and `stamp_date_time(2147483647, D2, local)` gives `CET`, in
+#     either order of the two calls).
+#   * TAI1-INT32-WRAP: the kernel does the integer arithmetic on the date fields (hour, minute, year) in `Int` (64 bits):
+#     `date_time_stamp(date(2000,1,1,1073741824,0,0,0,-,-), O)` is 3866417251200.0.
+#   * TAI1-NAN-CAST: for `stamp_date_time(1.5NaN, O, 'UTC')` the seconds field is not compared (the year and the zone name
+#     are).
 #   * `struct tm` is `CTm` (the glibc layout, a mutable struct handed to libc as `Ref{CTm}`), `struct ftm` the mutable
 #     struct `ftm`; a `time_t` is an `Int` (64-bit platforms: upstream's 32-bit `stime_t` branch is Windows only).
 #   * `PL_unify_term` is a `PL_unify_functor` and one unify per argument (`_unify_date9`), in upstream's order.
