@@ -1759,6 +1759,7 @@ function _manifest_index(T)
         (LK.PL_unify_functor, Tuple{LD, Int, T, Int}, false),
         (LK.PL_unify_arg, Tuple{LD, Int, Int, Int}, false),
         (LK.PL_get_size_ex, Tuple{LD, Int}, false),
+        (LK.PL_get_size_ex, Tuple{LD, Int, Type{UInt64}}, false),
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_new_findall_bag0_va, LK.pl_add_findall_bag1_va,

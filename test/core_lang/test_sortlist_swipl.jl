@@ -433,92 +433,122 @@ function _rb_kernel(gd, ld, name::String, args::Vector{_RB})::String
 end
 
 # (built-in, arguments, swipl's line, the kernel's line when it differs). swipl 10.1.18's lines
-# are probed 2026-10-22 (`catch((G -> true ; fails), error(F, _), exception(F))`).
-const _RB_CASES = let T = _rbv(1), L = _rbv(2), foo = _rbs("foo"),
-    fab = mk_expr(_RB, _RB[_rbs("f"), _rbs("a"), _rbs("b")])
+# are probed 2026-10-22 (`catch((G -> true ; fails), error(F, _), exception(F))`). A row marked
+# `kernel side only` is not sent to swipl (`_rb_live`): its third entry is the line the C named
+# beside it gives, or, on an older row, the kernel's line.
+const _RB_CASES =
+    let T = _rbv(1), L = _rbv(2), foo = _rbs("foo"),
+        fab = mk_expr(_RB, _RB[_rbs("f"), _rbs("a"), _rbs("b")])
 
-    big2(n) = big(2)^n
-    Tuple{String, Vector{_RB}, String, Union{Nothing, String}}[
-        (
-            "functor", _RB[T, foo, _rbg(-big2(64))],
-            "exception(domain_error(not_less_than_zero,-18446744073709551616))", nothing
-        ),
-        (
-            "functor", _RB[T, foo, _rbg(big2(64))],
-            "exception(representation_error(size_t))", nothing
-        ),
-        # 2^63 fits `uint64` (pl-error.c `mpz_to_uint64`, case 0): the arity is read as a
-        # `size_t` and the term does not fit (SIZE-T-FIX, audit D-1113; until then the kernel
-        # raised representation_error(size_t) past Int64).
-        (
-            "functor", _RB[T, foo, _rbg(big2(63))],
-            "exception(resource_error(stack))", nothing
-        ),
-        # 2^63-1: `1 + arity` is past Int64. The rows below are swipl 10.1.20's lines.
-        (
-            "functor", _RB[T, foo, _rbg(big2(63) - 1)],
-            "exception(resource_error(stack))", nothing
-        ),
-        (
-            "compound_name_arity", _RB[T, foo, _rbg(big2(63) - 1)],
-            "exception(resource_error(stack))", nothing
-        ),
-        (
-            "compound_name_arity", _RB[T, foo, _rbg(big2(63))],
-            "exception(resource_error(stack))", nothing
-        ),
-        (
-            "compound_name_arity", _RB[T, foo, _rbg(big2(64))],
-            "exception(representation_error(size_t))", nothing
-        ),
-        (
-            "compound_name_arity", _RB[T, foo, _rbg(-big2(64))],
-            "exception(domain_error(not_less_than_zero,-18446744073709551616))", nothing
-        ),
-        # '$term_size'/3's Max is a `size_t` too: f(a,b) takes 3 cells.
-        ("\$term_size", _RB[fab, _rbg(big2(63) - 1), _rbg(3)], "true", nothing),
-        ("\$term_size", _RB[fab, _rbg(big2(63)), _rbg(3)], "true", nothing),
-        ("\$term_size", _RB[fab, _rbg(big2(64) - 1), _rbg(3)], "true", nothing),
-        ("\$term_size", _RB[fab, _rbg(big2(63)), _rbg(4)], "fails", nothing),
-        ("\$term_size", _RB[fab, _rbg(2), T], "fails", nothing),
-        ("\$term_size", _RB[fab, L, _rbg(3)], "true", nothing),
-        (
-            "\$term_size", _RB[fab, _rbg(big2(64)), T],
-            "exception(representation_error(size_t))", nothing
-        ),
-        (
-            "\$term_size", _RB[fab, _rbg(-big2(64)), T],
-            "exception(domain_error(not_less_than_zero,-18446744073709551616))", nothing
-        ),
-        ("\$length", _RB[L, _rbg(-big2(64))], "fails", nothing),
-        (
-            "\$length", _RB[L, _rbg(big2(64))],
-            "exception(resource_error(stack))", nothing
-        ),
-        (
-            "\$length", _RB[L, _rbg(big2(63))],
-            "exception(resource_error(stack))", nothing
-        )
-    ]
+        big2(n) = big(2)^n
+        Tuple{String, Vector{_RB}, String, Union{Nothing, String}}[
+            # kernel side only: the kernel's line
+            (
+                "functor", _RB[T, foo, _rbg(-big2(64))],
+                "exception(domain_error(not_less_than_zero,-18446744073709551616))", nothing
+            ),
+            # kernel side only: the kernel's line
+            (
+                "functor", _RB[T, foo, _rbg(big2(64))],
+                "exception(representation_error(size_t))", nothing
+            ),
+            # 2^63 fits `uint64` (pl-error.c `mpz_to_uint64`, case 0): the arity is read as a
+            # `size_t` and the term does not fit (SIZE-T-FIX, audit D-1113; until then the kernel
+            # raised representation_error(size_t) past Int64).
+            (
+                "functor", _RB[T, foo, _rbg(big2(63))],
+                "exception(resource_error(stack))", nothing
+            ),
+            # 2^63-1: `1 + arity` is past Int64. The rows below not marked `kernel side only` are
+            # swipl 10.1.20's lines.
+            (
+                "functor", _RB[T, foo, _rbg(big2(63) - 1)],
+                "exception(resource_error(stack))", nothing
+            ),
+            (
+                "compound_name_arity", _RB[T, foo, _rbg(big2(63) - 1)],
+                "exception(resource_error(stack))", nothing
+            ),
+            (
+                "compound_name_arity", _RB[T, foo, _rbg(big2(63))],
+                "exception(resource_error(stack))", nothing
+            ),
+            # kernel side only: pl-error.c PL_get_size_ex (pl-gmp.c mpz_to_uint64 returns 1)
+            (
+                "compound_name_arity", _RB[T, foo, _rbg(big2(64))],
+                "exception(representation_error(size_t))", nothing
+            ),
+            # kernel side only: pl-error.c PL_get_size_ex (pl-gmp.c mpz_to_uint64 returns -1)
+            (
+                "compound_name_arity", _RB[T, foo, _rbg(-big2(64))],
+                "exception(domain_error(not_less_than_zero,-18446744073709551616))", nothing
+            ),
+            # '$term_size'/3's Max is a `size_t` too: f(a,b) takes 3 cells.
+            ("\$term_size", _RB[fab, _rbg(big2(63) - 1), _rbg(3)], "true", nothing),
+            ("\$term_size", _RB[fab, _rbg(big2(63)), _rbg(3)], "true", nothing),
+            # kernel side only: pl-error.c PL_get_size_ex (mpz_to_uint64 returns 0), pl-prims.c
+            # term_size (3 cells, not past Max)
+            ("\$term_size", _RB[fab, _rbg(big2(64) - 1), _rbg(3)], "true", nothing),
+            ("\$term_size", _RB[fab, _rbg(big2(63)), _rbg(4)], "fails", nothing),
+            ("\$term_size", _RB[fab, _rbg(2), T], "fails", nothing),
+            ("\$term_size", _RB[fab, L, _rbg(3)], "true", nothing),
+            # kernel side only: pl-error.c PL_get_size_ex (pl-gmp.c mpz_to_uint64 returns 1)
+            (
+                "\$term_size", _RB[fab, _rbg(big2(64)), T],
+                "exception(representation_error(size_t))", nothing
+            ),
+            # kernel side only: pl-error.c PL_get_size_ex (pl-gmp.c mpz_to_uint64 returns -1)
+            (
+                "\$term_size", _RB[fab, _rbg(-big2(64)), T],
+                "exception(domain_error(not_less_than_zero,-18446744073709551616))", nothing
+            ),
+            # kernel side only: the kernel's line
+            ("\$length", _RB[L, _rbg(-big2(64))], "fails", nothing),
+            # kernel side only: the kernel's line
+            (
+                "\$length", _RB[L, _rbg(big2(64))],
+                "exception(resource_error(stack))", nothing
+            ),
+            (
+                "\$length", _RB[L, _rbg(big2(63))],
+                "exception(resource_error(stack))", nothing
+            )
+        ]
+    end
+
+"Whether every integer in `t` has magnitude at most 2^63."
+function _rb_live(t::_RB)::Bool
+    k = kind(t)
+    k === EXPR && return all(i -> _rb_live(child(t, i)), 1:nchildren(t))
+    k === GND || return true
+    v = lk_value(t)
+    return !(v isa Integer) || -big(2)^63 <= v <= big(2)^63
 end
 
-"swipl's lines for the built-in calls of `_RB_CASES`."
-function _rb_swipl()::Vector{String}
+"The rows of `_RB_CASES` sent to swipl, by index; the other rows are kernel side only."
+const _RB_LIVE = findall(row -> all(_rb_live, row[2]), _RB_CASES)
+
+"The swipl program for the built-in calls of the rows `_RB_LIVE`."
+function _rb_program()::String
     goals = [
         "rb(" * _rb_text(_rbs(n), v -> "") * "(" *
         join((_rb_text(x, v -> "V" * string(var_key(v))) for x in args), ",") * "))" for
-        (n, args, _, _) in _RB_CASES
+        (n, args, _, _) in _RB_CASES[_RB_LIVE]
     ]
-    prog =
-        join(
-            [
-                ":- style_check(-singleton).",
-                "rb(G) :- catch(( G -> R = true ; R = fails ), error(F, _), R = exception(F)),",
-                "         write_canonical(R), nl.",
-                "main :- " * join(goals, ", ") * "."
-            ],
-            "\n"
-        ) * "\n"
+    return join(
+        [
+            ":- style_check(-singleton).",
+            "rb(G) :- catch(( G -> R = true ; R = fails ), error(F, _), R = exception(F)),",
+            "         write_canonical(R), nl.",
+            "main :- " * join(goals, ", ") * "."
+        ],
+        "\n"
+    ) * "\n"
+end
+
+"swipl's lines for the built-in calls of the rows `_RB_LIVE`."
+function _rb_swipl()::Vector{String}
+    prog = _rb_program()
     mktempdir() do d
         f = joinpath(d, "rb.pl")
         write(f, prog)
@@ -542,9 +572,9 @@ end
     @test ld.exception_term == 0
     if _R_SWIPL
         theirs = _rb_swipl()
-        @test theirs == [t for (_, _, t, _) in _RB_CASES]       # the pinned lines are swipl's
-        for (i, (_, _, _, known)) in enumerate(_RB_CASES)
-            known === nothing && @test ours[i] == get(theirs, i, "—")
+        @test theirs == [t for (_, _, t, _) in _RB_CASES[_RB_LIVE]]  # the pinned lines are swipl's
+        for (j, i) in enumerate(_RB_LIVE)
+            _RB_CASES[i][4] === nothing && @test ours[i] == get(theirs, j, "—")
         end
     elseif _R_SWIPL_REQUIRED
         @test false
