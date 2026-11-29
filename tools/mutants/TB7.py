@@ -470,3 +470,12 @@ MUTANTS = [
          old="    return inner_is_monotonic(ld) ? FTRUE : FFALSE\n",
          new="    return inner_is_monotonic(ld) ? FFALSE : FTRUE\n"),
 ]
+
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_tabling_variant_swipl.jl",
+    "test/core_lang/test_tabling_worklist_swipl.jl",
+    "test/core_lang/test_tabling_answers_swipl.jl",
+    "test/core_lang/test_tabling_wfs_swipl.jl",
+    "test/core_lang/test_tabling_abolish_swipl.jl",
+]

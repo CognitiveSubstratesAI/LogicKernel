@@ -2716,13 +2716,20 @@ MUTANTS = [
 ]
 """
             )
+            # `one` refuses a mutant target that its command line (what the baseline runs) lacks
+            own = [
+                "t.jl",
+                "sh:grep -q ALPHA f.txt && echo 'ERROR: LoadError: ParseError:' && exit 1; exit 0",
+                "e.jl"
+            ]
+            @test sh("one", "n.py", "L2", "300", "t.jl") != 0
             want = Dict(
                 "L1" => "caught", "L2" => "NO VERDICT (does not load)",
                 "L3" => "NO VERDICT (no failing test)"
             )
             for k in sort!(collect(keys(want)))
                 write(joinpath(d, "f.txt"), "alpha\n")
-                @test sh("one", "n.py", k, "300", "t.jl") == 0
+                @test sh("one", "n.py", k, "300", own...) == 0
                 rec = read(joinpath(d, "mutation-out", "$k.json"), String)
                 @test occursin("\"verdict\": \"$(want[k])\"", rec)
             end

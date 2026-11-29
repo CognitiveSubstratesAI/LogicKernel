@@ -212,6 +212,11 @@ _AL_TARGETS = [t for t in _AL["TARGETS"] if t not in TBOOT]
 TSW = TK + ["test/core_lang/test_tabling_min_swipl.jl"]    # the opcode-order row, the body-code pins, TAB1-min's rows
 GC = "src/pl-gc.jl"
 TARGETS = TBOOT + _AL_TARGETS                        # the baseline's targets (mutate_ci.py plan reads TARGETS)
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_cont_boot_swipl.jl",
+    "test/core_lang/test_tabling_min_swipl.jl",
+]
 QL = "src/pl-qlf.jl"
 GL = "src/pl-global.jl"
 GT = "src/gd_template.jl"

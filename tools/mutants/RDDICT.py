@@ -144,3 +144,10 @@ MUTANTS = [
     dict(id="RDDICT-V6 current_prolog_flag: var_tag answers `dict` for every module (KILL rm24 of modes error, warning, attvar, #)", file=P, targets=FTARGETS,
          old="return PL_unify_atom(ld, val, getVarTagFlag(T, mdl.flags))", new="return PL_unify_atom(ld, val, mk_sym(T, :dict))"),
 ]
+
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_prolog_flag_swipl.jl",
+    "test/core_lang/test_set_flag_swipl.jl",
+    "test/core_lang/test_push_flag_swipl.jl",
+]

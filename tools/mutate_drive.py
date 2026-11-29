@@ -15,7 +15,8 @@
 #     equivalent  optional, the REASON (file:line) a mutant cannot be told apart from the original —
 #             recorded in the chunk's mutation memo first; such a mutant must SURVIVE ("EQUIVALENT
 #             (declared)"); if a target catches it, the claim was wrong and that blocks
-#     targets optional: this mutant's own targets, in place of the command line's
+#     targets optional: this mutant's own targets, in place of the command line's. Each must be one of the
+#             command line's targets, which the baselines run: else the run is refused (`refuse_outside`)
 # Each TARGET is a test file, run whole in the tree's warm daemon (`tools/warm.sh file`, on the term
 # implementation MUTATE_IMPL, default `reference`) — or `sh:<command>`, a shell command run in the
 # tree and judged by its exit code alike (the warm lane's own tests, `sh:tools/test_warm.sh rss`,
@@ -106,6 +107,24 @@ def sync(root, wt):
     print(n)
 
 
+def outside_targets(mutants, targets):
+    """(name, file) for every own target of a mutant that `targets`, the set the baseline runs, does not hold
+    (the same string). A mutant with no `targets`, or an empty one, names none of its own."""
+    held = set(targets)
+    return [(m["id"].split()[0], t) for m in mutants for t in m.get("targets") or () if t not in held]
+
+
+def refuse_outside(prog, mutants, targets, held_by):
+    """THE BASELINE COVERS EVERY TARGET, both drivers: exit non-zero, naming each mutant and file, when a
+    mutant's own target is not in `targets` (`held_by` says which set that is). The baseline runs only that
+    set on the unmutated tree, so a "caught" from a file outside it has no green baseline."""
+    bad = outside_targets(mutants, targets)
+    if bad:
+        sys.exit("%s: refused, a mutant target is not in %s, so the baseline does not run it on the unmutated "
+                 "tree and a \"caught\" from it proves nothing. Add each file there:\n%s"
+                 % (prog, held_by, "\n".join("  %s: %s" % pair for pair in bad)))
+
+
 def main(argv):
     tree, mutants_path = os.path.realpath(argv[1]), os.path.realpath(argv[2])
     rest = argv[3:]
@@ -117,6 +136,9 @@ def main(argv):
     if not targets:
         sys.exit("mutate_drive: no target")
     mutants = runpy.run_path(mutants_path)["MUTANTS"]
+    # before the baseline and before any mutant is applied; every selected mutant, so every shard says the same
+    refuse_outside("mutate_drive", [m for m in mutants if not only or m["id"].split()[0] in only], targets,
+                   "the command line's targets")
     out_dir = os.environ.get("MUTATE_OUT") or os.path.dirname(mutants_path)
     limit = int(os.environ.get("MUTATE_LIMIT_S", str(DEFAULT_LIMIT_S)))
     impl = os.environ.get("MUTATE_IMPL", "reference")

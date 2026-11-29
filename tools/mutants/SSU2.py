@@ -20,6 +20,10 @@ TS = ["test/core_lang/test_ssu_swipl.jl"]
 TB = ["test/db/test_assert_swipl.jl"]
 TC = ["test/compile/test_ssu_compile_swipl.jl"]
 TARGETS = TS + TB                                    # the baseline's targets (mutate_ci.py plan reads TARGETS)
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/compile/test_ssu_compile_swipl.jl",
+]
 W = "src/pl-wam.jl"
 R = "src/pl-trace.jl"
 S = "src/pl-supervisor.jl"

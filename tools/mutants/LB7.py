@@ -20,6 +20,12 @@
 LB7T = "test/core_lang/test_lb7_swipl.jl"
 RST = "test/core_text/test_read_stream_swipl.jl"
 TARGETS = [LB7T, RST]
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/foreign/test_builtins_swipl.jl",
+    "test/core_lang/test_style_check_swipl.jl",
+    "test/db/test_gd_template.jl",
+]
 OPT = [LB7T]
 PRIMS = [LB7T, "test/foreign/test_builtins_swipl.jl", "test/core_lang/test_style_check_swipl.jl"]
 STRUCT = [LB7T, "test/db/test_gd_template.jl"]

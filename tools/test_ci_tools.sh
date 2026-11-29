@@ -777,6 +777,11 @@ for i in $(seq 1000 1310); do echo "2026-11-10T12:00:00.0Z   [unit] core_lang/te
 out="$(python3 -I -B "$PC" logs "$NP/logs" 2> /dev/null)"; rc=$?
 ok "unit-costs parts: logs of 311 files still make a whole table" "0 311" "$rc $(printf '%s\n' "$out" | grep -c $'\t')"
 
+# ---------------------------------------------------------------- tools/test_mutate_ci.py: a cut's evidence window, and the baseline covers every mutant target
+out="$(python3 -I -B "$ROOT/tools/test_mutate_ci.py" 2>&1)"; rc=$?
+ok "test_mutate_ci.py: exit 0 (an outside mutant target is refused by plan, one and the local driver)" 0 "$rc"
+[ "$rc" = 0 ] || printf '%s\n' "$out"
+
 # ---------------------------------------------------------------- tools/mutate_ci.py: a RED BASELINE names its cause (D-0709 item 3)
 # THE ONE EXTRACTOR is mutate_ci.baseline_cause(log): the failing file, the first failing test and its message, the Test Summary,
 # at most 30 lines; a green log gives nothing. `baseline` prints it in the job log, `collect` once in the table. Run from a

@@ -192,3 +192,11 @@ MUTANTS = [
          old="        if isempty(user)  ",
          new="        if !isempty(user)  "),
 ]
+
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/files/test_expand_user_swipl.jl",
+    "test/files/test_lb2b_swipl.jl",
+    "test/files/test_open_close_swipl.jl",
+    "test/core_lang/test_prolog_flag_swipl.jl",
+]

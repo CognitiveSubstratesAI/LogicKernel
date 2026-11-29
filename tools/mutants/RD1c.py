@@ -23,6 +23,12 @@
 # the mutants below is in shared code.
 TS = ["test/core_text/test_read_stream_swipl.jl"]
 TARGETS = TS   # the baseline's (mutate_ci.py plan reads TARGETS)
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_text/test_canonical_readatom_swipl.jl",
+    "test/core_text/test_read.jl",
+    "test/core_text/test_read_term_swipl.jl",
+]
 W = "src/pl-read.jl"
 X = "src/pl-ext.jl"
 TC = ["test/core_text/test_canonical_readatom_swipl.jl"]   # read_term_from_atom/3 shares read_term_from_stream and the blob(Mode) scan (RD1c, audit D-0375)

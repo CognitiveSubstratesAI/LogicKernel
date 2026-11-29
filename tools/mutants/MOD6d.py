@@ -41,6 +41,15 @@ TS_LIVE = [
     "test/db/test_retract_swipl.jl",
 ]
 TARGETS = TS_C + ["test/core_lang/test_module_swipl.jl"]          # the baseline's (mutate_ci.py plan reads TARGETS)
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_between_swipl.jl",
+    "test/core_lang/test_current_op_swipl.jl",
+    "test/core_lang/test_prolog_flag_swipl.jl",
+    "test/core_lang/test_repeat_swipl.jl",
+    "test/db/test_clause_swipl.jl",
+    "test/db/test_retract_swipl.jl",
+]
 MUTANTS = [
     # ── import_module/2 (pl-modul.c:876-918) ──
     # MOD6-I1 declares expect="hang" with NO `site` (MEMCAP-2): under tools/mutate_ci.py that reads `TIMEOUT (hang declared, site not shown)`, blocking.

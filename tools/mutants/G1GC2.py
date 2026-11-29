@@ -42,6 +42,10 @@ UN = "test/core_lang/test_univ_cells.jl"
 GD = "test/core_lang/test_gc_driver.jl"          # the driver's gate: the collector at a foreign safe point (G1GC2-E5, E5B)
 HOOK = [GS] + STK + [GV] + FA + CT + [DC, RC] + CN + ATT
 TARGETS = HOOK + [UN, GD]                            # the union of every mutant's targets (mutate_ci.py plan reads TARGETS)
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_gc_stats_swipl.jl",
+]
 
 
 def m(id, old, new, targets, file, eq=None):

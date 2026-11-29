@@ -416,3 +416,24 @@ MUTANTS = [
          equivalent="src/os/pl-file.jl:3021-3027 — the branch `rc == 0` (end of file) is tested first and returns through the same if-chain, so an `elseif` "
                     "never sees rc == 0; for rc < 0 both tests are false; and for rc > 0 they agree"),
 ]
+
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_top1b_wrap_swipl.jl",
+    "test/db/test_gd_template.jl",
+    "test/files/test_open_close_swipl.jl",
+    "test/files/test_stream_swipl.jl",
+    "test/files/test_qlf_swipl.jl",
+    "test/core_text/test_read_stream_swipl.jl",
+    "test/core_text/test_read_positions_swipl.jl",
+    "test/core_text/test_canonical_readatom_swipl.jl",
+    "test/core_text/test_float_write_swipl.jl",
+    "test/core_text/test_write_family_swipl.jl",
+    "test/core_text/test_write_swipl.jl",
+    "test/foreign/test_exceptions_swipl.jl",
+    "test/core_lang/test_string_swipl.jl",
+    "test/core_lang/test_read_swipl.jl",
+    "test/core_lang/test_blob.jl",
+    "test/core_lang/test_numbervars_cells.jl",
+    "test/core_lang/test_write_cells.jl",
+]

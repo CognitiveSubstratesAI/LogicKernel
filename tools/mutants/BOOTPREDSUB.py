@@ -168,3 +168,8 @@ MUTANTS = [
          old="-(A1 + 1))",
          new="-(A2 + 1))"),
 ]
+
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_event_swipl.jl",
+]

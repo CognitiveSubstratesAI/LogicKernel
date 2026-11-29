@@ -32,6 +32,12 @@ T = ["test/db/test_clause_ref_swipl.jl", "test/db/test_assert_swipl.jl", "test/d
      "test/db/test_retractall_swipl.jl", "test/core_lang/test_blob.jl", "test/files/test_load_swipl.jl"]
 T8 = T + ["test/db/test_clause_swipl.jl", "test/core_lang/test_module_path.jl"]
 TARGETS = T8
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_event_swipl.jl",
+    "test/db/test_record_swipl.jl",
+    "test/core_lang/test_set_flag_swipl.jl",
+]
 TEV = "test/core_lang/test_event_swipl.jl"   # D1-54: a listener's veto makes retractClauseDefinition! answer false (pl-proc.jl:756-758), row ev1v07
 TREC = "test/db/test_record_swipl.jl"      # D2: record references reach erase/1 and instance/2 (D1-56, D1-119)
 B = "src/pl-dbref.jl"

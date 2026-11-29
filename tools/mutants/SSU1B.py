@@ -81,3 +81,8 @@ MUTANTS = [
          old="    if (def.flags & P_DET) != 0 && (r.flags & P_DET) == 0\n",
          new="    if (def.flags & P_DET) != 0\n"),
 ]
+
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/db/test_reload_blocks_swipl.jl",
+]

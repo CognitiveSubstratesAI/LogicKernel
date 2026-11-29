@@ -47,6 +47,11 @@ GET = TM + PR1                                 # the getter and the flag constan
 SUP = TM + PR1 + EV                            # supervisor / reset code that every clause add reaches
 SUP2 = SUP + ["test/db/test_procedures.jl", "test/db/test_assert_swipl.jl"]   # the 2-argument freeCodesDefinition!
 TARGETS = TM + PR1 + EV + ["test/db/test_procedures.jl", "test/db/test_assert_swipl.jl"]   # the baseline's (mutate_ci.py plan reads TARGETS)
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_wrap_swipl.jl",
+    "test/core_lang/test_tabling_variant_swipl.jl",
+]
 TB = "src/pl-tabling.jl"
 WR = "src/pl-wrap.jl"
 PR = "src/pl-proc.jl"

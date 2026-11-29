@@ -5,6 +5,10 @@
 # CI job of its own, so the three steps are separate commands. THE MUTANT LIST AND THE VERDICT RULES
 # ARE THE SAME (see mutate_drive.py's header): `id`, `file`, `old` (must occur EXACTLY once), `new`,
 # optional `expect: "hang"`, `site: "<substring>"`, `equivalent: <reason>`, `targets`.
+# A mutant's own `targets` run in place of the command line's (none, or an empty list: the command line's). EACH
+# MUST BE ONE THE BASELINE RUNS (`refuse_outside`, mutate_drive.py; exit non-zero, each mutant and file named):
+# `plan` refuses a list with a mutant target outside its `TARGETS`; `one` refuses a mutant with a target outside
+# its command line's TARGET… — the set `baseline` is given, which a manual `targets` input replaces.
 #
 #   mutate_ci.py plan MUTANTS.py [ID…]            print `matrix=…`, `count=…` and `targets=…` (the
 #                                                 list's own `TARGETS`, space-separated; empty when
@@ -64,7 +68,7 @@ import time
 
 sys.dont_write_bytecode = True     # no tools/__pycache__: an untracked file voids the evidence marker
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mutate_drive import judge, noload_hint, run_targets as _run_targets  # noqa: E402 — one classifier, two drivers
+from mutate_drive import judge, noload_hint, refuse_outside, run_targets as _run_targets  # noqa: E402 — one classifier, two drivers
 from ci_compile_summary import ANCHOR_TEST, ANSI  # noqa: E402 — the compile summary's Julia failure shapes
 
 OUT = "mutation-out"
@@ -379,11 +383,13 @@ def plan(argv):
     mutants = load(argv[0], argv[1:])
     if not mutants:
         sys.exit("mutate_ci: the plan is empty")
+    # the list's own targets: what a run started by a push (no inputs) uses
+    targets = runpy.run_path(argv[0]).get("TARGETS", [])
+    # the WHOLE list, whatever the IDS select, and before any output line
+    refuse_outside("mutate_ci", load(argv[0], []), targets, "the TARGETS of %s" % argv[0])
     matrix = {"include": [{"name": m["id"].split()[0]} for m in mutants]}
     print("matrix=" + json.dumps(matrix))
     print("count=%d" % len(mutants))
-    # the list's own targets: what a run started by a push (no inputs) uses
-    targets = runpy.run_path(argv[0]).get("TARGETS", [])
     if any(" " in t or "\n" in t for t in targets):
         sys.exit("mutate_ci: a target of TARGETS holds a blank")
     print("targets=" + " ".join(targets))
@@ -406,6 +412,9 @@ def baseline(argv):
 def one(argv):
     path, name, limit, targets = argv[0], argv[1], int(argv[2]), argv[3:]
     (m,) = load(path, [name])
+    # the command line's targets are what `baseline` ran (a manual `targets` input replaces the list's TARGETS,
+    # and `plan` does not see it): checked here too, before the file is touched
+    refuse_outside("mutate_ci", [m], targets, "the targets of this command line (the ones `baseline` runs)")
     targets = m.get("targets") or targets
     if not targets:
         sys.exit("mutate_ci: no target")

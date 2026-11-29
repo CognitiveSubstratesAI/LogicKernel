@@ -14,6 +14,10 @@
 # file that walks the dispatch tables (_FOREIGN_VA). The pl-dict.jl `old` strings were checked to occur once (text count).
 TB = ["test/core_lang/test_bootpred_swipl.jl"]
 TARGETS = TB
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/foreign/test_builtins_swipl.jl",
+]
 GC = "src/pl-gc.jl"
 TH = "src/pl-thread.jl"
 MX = "src/pl-mutex.jl"

@@ -48,6 +48,13 @@ TS = "test/core_lang/test_set_flag_swipl.jl"
 TP = "test/core_lang/test_prolog_flag_swipl.jl"
 TF = [TD, TS, TP]
 TARGETS = TH + TF                                   # the baseline's targets (mutate_ci.py plan reads TARGETS): each step's own baseline, joined
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_catch_swipl.jl",
+    "test/foreign/test_exceptions_swipl.jl",
+    "test/foreign/test_builtins_swipl.jl",
+    "test/core_lang/test_cleanup_swipl.jl",
+]
 PRO = "src/pl-pro.jl"
 WAM = "src/pl-wam.jl"
 FLI = "src/pl-fli.jl"

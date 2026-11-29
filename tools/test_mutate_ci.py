@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-# ORIGINAL: no swipl-devel counterpart — the test of the CAPTURE path of a cut in tools/mutate_ci.py (audit D-0997 (1)).
+# ORIGINAL: no swipl-devel counterpart — the test of tools/mutate_ci.py: the CAPTURE path of a cut (audit D-0997 (1))
+# and THE BASELINE COVERS EVERY TARGET (`plan`, `one` and tools/mutate_drive.py refuse a mutant target outside the set
+# the baseline runs; planted lists, `sh:` targets, no Julia, through the REAL command lines).
 # Run as `python3 -I tools/test_mutate_ci.py`. Pure python, no Julia: a synthetic SIGQUIT dump of about 300 lines (the loop
 # frame near the top, the toplevel include chain last, the shape measured at 286-302 lines) is written to a file and read
 # through the REAL `tail_lines(f, EVIDENCE_LINES)`, the call `run_target` makes for a cut's evidence; the record then goes
 # through the REAL `hang_verdict`. Not re-implemented here: the tail and the verdict are mutate_ci's own functions.
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -79,6 +82,124 @@ class CapturePath(unittest.TestCase):
 
     def test_window_holds_a_whole_dump(self):
         self.assertGreaterEqual(mutate_ci.EVIDENCE_LINES, 302)
+
+
+def planted(d, mutants, targets=None):
+    """A mutant list in `d` (each mutant: name → its own targets, None = no `targets` key) and the file they mutate."""
+    rows = []
+    for name, own in mutants:
+        m = dict(id=name + " planted", file="f.txt", old="alpha", new="ALPHA")
+        if own is not None:
+            m["targets"] = own
+        rows.append(m)
+    with open(os.path.join(d, "m.py"), "w") as f:
+        f.write("MUTANTS = %r\n" % rows + ("" if targets is None else "TARGETS = %r\n" % targets))
+    with open(os.path.join(d, "f.txt"), "w") as f:
+        f.write("alpha\n")
+
+
+def cli(d, tool, *args):
+    env = dict(os.environ, GITHUB_ACTIONS="true", MUTATE_CI_NO_REACH="1")     # CI's setting: no Julia pin
+    env.pop("MUTATE_SHARD", None)
+    env.pop("MUTATE_OUT", None)
+    return subprocess.run([sys.executable, "-I", "-B", os.path.join(HERE, tool)] + list(args), cwd=d, env=env,
+                          capture_output=True, text=True, timeout=120)
+
+
+class BaselineCoversEveryTarget(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = tmp.name
+
+    def read(self, *path):
+        with open(os.path.join(self.d, *path)) as f:
+            return f.read()
+
+    def refused(self, r, *pairs):
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("refused", r.stderr)
+        for name, target in pairs:
+            self.assertIn("\n  %s: %s" % (name, target), r.stderr)
+
+    # plan
+    def test_plan_refuses_an_outside_target_naming_each_mutant_and_file(self):
+        planted(self.d, [("M1", ["a.jl"]), ("M2", ["a.jl", "b.jl"]), ("M3", ["c.jl"])], ["a.jl"])
+        r = cli(self.d, "mutate_ci.py", "plan", "m.py")
+        self.refused(r, ("M2", "b.jl"), ("M3", "c.jl"))
+        self.assertNotIn("M1: ", r.stderr)
+        self.assertNotIn("M2: a.jl", r.stderr)
+        self.assertEqual(r.stdout, "")                  # nothing for $GITHUB_OUTPUT
+
+    def test_plan_judges_the_whole_list_whatever_the_ids_select(self):
+        planted(self.d, [("M1", ["a.jl"]), ("M2", ["b.jl"])], ["a.jl"])
+        self.refused(cli(self.d, "mutate_ci.py", "plan", "m.py", "M1"), ("M2", "b.jl"))
+
+    def test_plan_refuses_own_targets_in_a_list_without_TARGETS(self):
+        planted(self.d, [("M1", ["a.jl"])])
+        self.refused(cli(self.d, "mutate_ci.py", "plan", "m.py"), ("M1", "a.jl"))
+
+    def test_plan_passes_a_covered_list(self):
+        planted(self.d, [("M1", ["b.jl"]), ("M2", None), ("M3", [])], ["a.jl", "b.jl"])
+        r = cli(self.d, "mutate_ci.py", "plan", "m.py")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("count=3\n", r.stdout)
+        self.assertIn("targets=a.jl b.jl\n", r.stdout)
+
+    def test_plan_passes_no_TARGETS_and_no_own_targets(self):
+        planted(self.d, [("M1", None), ("M2", [])])
+        r = cli(self.d, "mutate_ci.py", "plan", "m.py")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("targets=\n", r.stdout)
+
+    # one: its TARGET… are the set `baseline` is given (a manual `targets` input replaces the list's TARGETS)
+    def test_one_refuses_a_narrower_command_line_than_the_list_and_leaves_the_file(self):
+        planted(self.d, [("M1", ["sh:false"])], ["sh:false"])
+        self.assertEqual(cli(self.d, "mutate_ci.py", "plan", "m.py").returncode, 0)     # the list itself is covered
+        r = cli(self.d, "mutate_ci.py", "one", "m.py", "M1", "20", "sh:true")
+        self.refused(r, ("M1", "sh:false"))
+        self.assertEqual(self.read("f.txt"), "alpha\n")
+        self.assertFalse(os.path.exists(os.path.join(self.d, "mutation-out")))          # no verdict record
+
+    def test_one_refuses_own_targets_with_no_command_line_target(self):
+        planted(self.d, [("M1", ["sh:false"])], ["sh:false"])
+        self.refused(cli(self.d, "mutate_ci.py", "one", "m.py", "M1", "20"), ("M1", "sh:false"))
+        self.assertEqual(self.read("f.txt"), "alpha\n")
+
+    def test_one_runs_a_covered_mutant_on_its_own_targets_only(self):
+        planted(self.d, [("M1", ["sh:false"])], ["sh:true", "sh:false"])
+        r = cli(self.d, "mutate_ci.py", "one", "m.py", "M1", "20", "sh:true", "sh:false")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('"verdict": "caught"', self.read("mutation-out", "M1.json"))
+        self.assertNotIn("=== sh:true", self.read("mutation-out", "M1.log"))
+
+    def test_one_gives_a_mutant_without_own_targets_the_command_line(self):
+        for own in (None, []):
+            planted(self.d, [("M1", own)])
+            r = cli(self.d, "mutate_ci.py", "one", "m.py", "M1", "20", "sh:false")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("=== sh:false: exit 1", self.read("mutation-out", "M1.log"))
+
+    # the local driver: its baselines run the command line's targets
+    def drive(self, *args):
+        os.makedirs(os.path.join(self.d, ".warm"), exist_ok=True)
+        return cli(self.d, "mutate_drive.py", self.d, os.path.join(self.d, "m.py"), *args)
+
+    def test_drive_refuses_before_the_baseline(self):
+        planted(self.d, [("M1", ["sh:false"])])
+        r = self.drive("sh:touch ran")
+        self.refused(r, ("M1", "sh:false"))
+        self.assertFalse(os.path.exists(os.path.join(self.d, "ran")))
+        self.assertNotIn("baseline", r.stdout)
+        self.assertEqual(self.read("f.txt"), "alpha\n")
+
+    def test_drive_judges_the_selected_mutants_and_runs_a_covered_one(self):
+        planted(self.d, [("M1", ["sh:! grep -q ALPHA f.txt"]), ("M2", ["sh:false"])])
+        r = self.drive("sh:! grep -q ALPHA f.txt", "--", "M1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("1 of 1 caught", r.stdout)
+        self.refused(self.drive("sh:! grep -q ALPHA f.txt", "--", "M1", "M2"), ("M2", "sh:false"))
 
 
 if __name__ == "__main__":

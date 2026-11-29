@@ -30,6 +30,10 @@ TF = "test/core_lang/test_tabling_wfs_swipl.jl"       # TB4 (wip/tb4): delay lis
 WR = "test/core_lang/test_wrap_swipl.jl"              # WRAP1: S_WRAP and the supervisors after the renumber
 STACK = [TI, TV, TW, TA, TF]                          # every file that reaches the IDG through start_tabling
 TARGETS = [TI, TC, TB, TM, TT, TV, TW, TA, TF, WR, TR6]    # every file a mutant lists
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_tabling_transaction_wb_swipl.jl",
+]
 SET = "src/pl-idgset.jl"
 TAB = "src/pl-tabling.jl"
 INC = "src/pl-incl.jl"

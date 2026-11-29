@@ -19,6 +19,10 @@
 TN = ["test/core_lang/test_attvar_wakeup.jl"]
 TW = ["test/core_lang/test_write_cells.jl"]
 TARGETS = TN
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TARGETS + [
+    "test/core_lang/test_write_cells.jl",
+]
 P = "src/pl-prims.jl"
 W = "src/pl-write.jl"
 L = "src/pl-list.jl"
