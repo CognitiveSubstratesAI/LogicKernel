@@ -2986,12 +2986,12 @@ uses the first index that applies, so the array must be sorted (see `isSortedInd
 stable, so equal ones keep the order of `candidate_indexes!` (pl-index.c).
 """
 function sort_indexes!(
-    cip::Vector{Union{Nothing, ClauseIndex{T}}}, count::Int
-)::Nothing where {T}
+    cip::Vector{C}, count::Int
+)::Nothing where {C <: Union{Nothing, ClauseIndex}}
     for i in 2:count
-        ci = cip[i]::ClauseIndex{T}
+        ci = something(cip[i])
         j = i
-        while j > 1 && (cip[j - 1]::ClauseIndex{T}).speedup < ci.speedup
+        while j > 1 && something(cip[j - 1]).speedup < ci.speedup
             cip[j] = cip[j - 1]
             j -= 1
         end

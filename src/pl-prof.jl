@@ -350,7 +350,7 @@ end
 # PORT: pl-prof.c free_prof_index
 # DIVERGES: file-wide 5: the memory is the garbage collector's; the function empties the containers.
 "Free the index `idx` (pl-prof.c)."
-function free_prof_index(idx::Union{Nothing, prof_index{T}})::Nothing where {T}
+function free_prof_index(idx::Union{Nothing, prof_index})::Nothing
     if idx !== nothing
         empty!(idx.all)
         empty!(idx.table)
