@@ -12,8 +12,8 @@
 #   * KNOWN DIFFERENCES (dl19, dl20): swipl's `$depth_limit/3` reads a size up to 2^64-1 and adds in `size_t`; the kernel's depth is an `Int`
 #     (src/pl-prims.jl pl_depth_limit3_va). dl19 (2^63-1): swipl answers 1, the kernel's sum wraps negative, `representation_error(depth_limit)`;
 #     dl20 (2^63): swipl answers 1, `PL_get_size_ex` is the kernel's, `representation_error(size_t)`. The kernel's lines are pinned apart
-#     (`_DL_KERNEL_DIFF`). 2^64-1 is not a row: at the pin the sum wraps to the caller's level, the limit is never restored and every later
-#     call of the process fails (swipl's own state, not a behaviour to port).
+#     (`_DL_KERNEL_DIFF`). 2^64-1 is not a row (no behaviour to port
+#     at that size).
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
 
 using Test, LogicKernel

@@ -11,9 +11,9 @@ lg(X) :- assertz(log(X)).
 logs(L) :- findall(X, log(X), L), retractall(log(_)).
 
 % t0: wrap + call of a two-clause predicate; the wrapper runs once per solution and sees the bound argument. (A wrapper
-% records through lg/1, a user predicate: swipl 10.1.20 loses an `assertz/1` written directly in a wrapper's body when the
-% wrapped predicate runs inside findall/3, and runs the unqualified catch/3 recovery of a wrapper in module `system` under
-% an outer catch/3: unexplained, probed only, no row of its own.)
+% records through lg/1, a user predicate.)
+%
+%
 p0(1).
 p0(2).
 t0(R) :-

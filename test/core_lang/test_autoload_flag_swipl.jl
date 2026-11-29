@@ -355,7 +355,7 @@ end
     line = something(ball(_afs(:zz_af_no_such_pred_xx)), "")
     @test occursin(_af_codes("existence_error"), line)
     @test occursin(_af_codes("zz_af_no_such_pred_xx"), line)
-    # ... and in the boot session the AUTOLOAD1 Q3 error naming the predicate (pl-proc.c:3051-3053; DIVERGES: upstream ends the process)
+    # ... and in the boot session the AUTOLOAD1 Q3 error naming the predicate (pl-proc.c:3051-3053; DIVERGES: the kernel raises an error here)
     gd.bootsession = true
     err = try
         LK.query_answers(ld, _afs(:zz_af_no_such_pred_xx); limit=1)

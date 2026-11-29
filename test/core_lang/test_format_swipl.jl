@@ -129,7 +129,7 @@ const _FM_CASES = [
     (
         "f28",
         raw"""format(atom(R), "~19d|~2d", [18446744073709551616, 18446744073709551616])"""
-    ),  # fraction digits just below and at the digit count (more digits than that reads past the buffer in swipl: its answer varies, no row)
+    ),  # fraction digits just below and at the digit count (more digits than that: row u02 of _FM_UB, below)
     ("f29", raw"""format(atom(R), "~36r|~16r", [1295, -255])"""),  # radix limits and a negative
     ("f30", raw"""format(atom(R), "~e|~3e|~0e", [1.5, 1.5, 1.5])"""),  # e
     ("f31", raw"""format(atom(R), "~f|~2f|~0f|~0f", [2.5, 3.14159, 2.5, 0.5])"""),  # f, ties to even
@@ -424,9 +424,9 @@ const _FM_KNOWN = [
         "1234567.500000|1.23e+06",
         "1,234,567.500000|1.23e+06"
     ),
-    # flag (k): a numeric argument past `int` (pl-fmt.c:553-556). swipl 10.1.19's `int arg2 = arg*10 + dw` wraps and its
-    # overflow test `(arg2 - dw)/10 != arg` is undefined behaviour the compiler removes, so swipl prints `1` (the wrapped
-    # column argument is no column at all); the port raises format('argument overflow') as the source's test says (D-0283 item 4).
+    # flag (k): a numeric argument past `int` (pl-fmt.c:553-556). The port raises format('argument overflow'), as the
+    # test in that source says (D-0283 item 4). The row pins the kernel's answer and, beside it, swipl 10.1.19's
+    # (compared live by the testset below).
     (
         "k03",
         raw"""catch(format(atom(R), "~3000000000d", [1]), error(format(R), _), true)""",
@@ -501,9 +501,9 @@ _fm_atomline(id::String, s::String)::String =
 # Checklist: revisit with phase 2's atom table.
 # e25 ("abc~", the text ends right after the tilde) is the same cause and a STABLE pin: swipl reads the NUL terminator as the
 # directive character and raises existence_error(format_character, '\0') (two byte-identical swipl runs; the live check below
-# compares it). e18's pin is NOT stable: after "~`" swipl reads PAST the text (`fmt->text.t[length+1]`, undefined), and one
-# binary answered `not enough arguments`, another existence_error(format_character, ' ') for the same text; the pinned a[0] is
-# what one build read. e18 therefore stays out of the live comparison (`_fm_not_unstable`), as its kernel answer is a refusal.
+# compares it). The pinned a[0] of e18 ("~`") is not used as a reference answer.
+# e18 therefore stays out of the live comparison (`_fm_not_unstable`),
+# and its kernel answer is a refusal.
 const _FM_E18 = "t_e18"
 const _FM_E25 = "t_e25"
 _fm_not_e18(l) = !startswith(l, _FM_E18 * " ") && !startswith(l, _FM_E25 * " ")
@@ -569,12 +569,10 @@ end
     end
 end
 
-# KNOWN DIFFERENCE: C undefined behaviour (size_t underflow / reads past the buffer). Rows whose swipl answer is not reproducible,
-# so no live comparison: (id, goal, the kernel's answer, what swipl 10.1.19 does, observed by the reader of FMT-READ.md in the audit channel).
-#   u01 `~-1s`: pl-fmt.c:784-806 sets `arg = 0` for a negative count but leaves `txt.length` whole, then pads
-#       `for (size_t i = arg - txt.length; ...)`, an unsigned underflow: swipl prints `abc` and then spaces without end (no `|`).
-#   u02 `~25d` of 2**64 (20 digits): formatInteger's V_MPZ branch reads before the digit buffer when the fraction-digit count
-#       exceeds the digit count: swipl prints stack garbage, different bytes on every run (3 runs, 3 answers); the kernel pads zeros.
+# KNOWN DIFFERENCE: rows with no swipl answer to compare with, so no live comparison: (id, goal, the kernel's answer).
+#   u01 `~-1s` (pl-fmt.c:784-806, a negative column count): the kernel writes the whole text, then `|`.
+#   u02 `~25d` of 2**64 (20 digits; formatInteger's V_MPZ branch with more fraction digits than the number has):
+#       the kernel pads with zeros.
 const _FM_UB = [
     ("u01", raw"""format(atom(R), "~-1s|", [abc])""", "abc|"),
     (
@@ -584,7 +582,7 @@ const _FM_UB = [
     )
 ]
 
-@testset "C undefined behaviour on the kernel (u01 ~-1s, u02 ~Nd past a bignum's digits): the kernel's exact answer, swipl's not reproducible" begin
+@testset "rows with no swipl answer (u01 ~-1s, u02 ~Nd past a bignum's digits): the kernel's exact answer" begin
     f, names = _fm_file([(id, g) for (id, g, _) in _FM_UB])
     kl, _, _ = _fm_kernel(f, names)
     @test length(kl) == length(_FM_UB) + 1

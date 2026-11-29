@@ -1,4 +1,4 @@
-# ORIGINAL: the stack limit's error against swipl 10.1.16 (V5d), and what the kernel does where upstream ends the process; upstream's own unit is in test/core_lang/test_resource_error.jl.
+# ORIGINAL: the stack limit's error against swipl 10.1.16 (V5d), and what the kernel does on a second overflow before recovery; upstream's own unit is in test/core_lang/test_resource_error.jl.
 # test/core_lang/test_stack_overflow_swipl.jl — V5d's gate (port_inventory row V5; user, 2026-10-07):
 #   * three programs that overflow the local stack — through choice points (SWI's own
 #     `local_overflow`), a non-tail recursion that builds a term, and one that does not — run through
@@ -9,7 +9,7 @@
 #     since D-0040 (the stack's name atom `local` before) — an interim until dicts, so this pin fails when
 #     the dict is built;
 #   * recovery: after the error the same local data runs the next query, its spare reserved again;
-#   * a SECOND overflow before the first is recovered from: upstream ends the process; the kernel
+#   * a SECOND overflow before the first is recovered from (DIVERGES): the kernel
 #     throws upstream's message and marks the local data unusable — every later query on it is
 #     refused, while a fresh local data on the same database runs (user, 2026-10-07).
 using Test, LogicKernel

@@ -16,13 +16,13 @@
 # occur exactly once in src/os/pl-fmt.jl at wip/o1a (a text count, no Julia; tools/mutants/ is not read by the test files).
 # The rows were generated from swipl 10.1.19, so a survivor means the kernel's format cannot be told from swipl's on that path.
 # NOT LISTED (each with its reason):
-#   * (nothing is NOT LISTED for do_format's `argument overflow` any more: pl-fmt.c:553-556's `int arg2 = arg*10+dw` wraps, the
-#     compiled swipl 10.1.19 does not raise (`~3000000000d` of [1] prints 1), the port raises: the KNOWN DIFFERENCE row k03 pins
-#     the kernel's answer with swipl's beside it, and O1A-C8 is its mutant.)
-#   * formatInteger's fraction padding of a bignum with fewer digits than `div` (`UInt8('0')`): upstream reads before its buffer,
-#     swipl's answer varies between runs (`~25d` of 2^64), so no row.
-#   * outtext's Latin-1 branch (`outstring`) with rubber pending and a byte above 0x7f: upstream stores the raw byte and emit_rubber
-#     decodes it as UTF-8 (audit flag (e)); no row pins the answer.
+#   * (nothing is NOT LISTED for do_format's `argument overflow` any more: for a numeric argument past `int`
+#     (pl-fmt.c:553-556) the port raises: the KNOWN DIFFERENCE row k03 pins the kernel's answer with swipl's beside it,
+#     and O1A-C8 is its mutant.)
+#   * formatInteger's fraction padding of a bignum with fewer digits than `div` (`UInt8('0')`): no swipl answer to
+#     compare with (`~25d` of 2^64), so no row.
+#   * outtext's Latin-1 branch (`outstring`) with rubber pending and a byte above 0x7f (audit flag (e)):
+#     no row pins the answer.
 #   * groupDigits, countGroups, ths_to_utf8: reached only with a stream locale that has grouping (`~:f`); the kernel has none (D9),
 #     the K rows pin the C-locale answer; the functions are dead for every row.
 #   * formatFloat's final `if locale !== nothing` (src/os/pl-fmt.jl, the tail of formatFloat): the locale is always prolog_locale on

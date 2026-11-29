@@ -63,5 +63,5 @@ tf_zrow(Zs, Fs, R) :- member(Z, Zs), member(F, Fs), tf_run(F, date(2020,1,1,0,0,
 t17(R) :- tf_zrow(['UTC', '+03', '(a)'], ['%d%Z', '%Z%Z', '-%Z', 'x%Z', '(%Z', 'x%Zy', ' %Z', '%Z', 'é%Z', '%Z-', '%e%Z', '+%Z'], R).
 t18(R) :- tf_zrow([a, 'ÜTC', '日本', '', '*', '1a'], ['%d%Z', '%Z%Z', 'x%Z', '日%Z', '%z%Z', '+%Z'], R).
 % %b/%B/%a/%A (non-posix, glibc strftime) of a date whose MONTH is outside 1..12 (TAI1-F8): tm_mon stays raw (24, 12, -1, -4), the C library prints "?" for
-% an out-of-range month name; the posix table path would index past its end (undefined behaviour in C: swipl prints other strings), so only the default mode is pinned
+% an out-of-range month name; the posix table mode has no pinned answer for such a month, so only the default mode is pinned
 t19(R) :- member(M, [13, 25, 0, -3]), member(F, ['%b', '%B', '%h', 'x%by', '%m%b']), tf_run(F, date(2000,M,1,0,0,0.0,0,'UTC',-), O), R = M-F-O.

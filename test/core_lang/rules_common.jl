@@ -206,7 +206,7 @@ rx(error(F, _)) :- !, write_canonical(exception(F)), write(' det'), nl.
 rx(E) :- write_canonical(exception(E)), write(' det'), nl.
 """
 # An UNCAUGHT exception is a line too, on both sides (2026-10-16, L1d step 2: with occurs_check=error the
-# uncaught `X = f(X)` escaped `r/1`, swipl died before its first line, and the kernel's answer loop
+# uncaught `X = f(X)` escaped `r/1`, swipl's run stopped before its first line, and the kernel's answer loop
 # dropped the ball and read as a failure — "end" against nothing): `exception(F) det`, `F` the formal
 # of `error(F, _)` (the context is not compared), else the ball itself.
 
