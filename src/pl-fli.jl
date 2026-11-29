@@ -570,8 +570,8 @@ function PL_get_uint(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where
     return Int(val)
 end
 
-# PORT: pl-fli.c nul_terminated_text
-# (SYNC3, af9e2e7e: new function, called by `PL_get_nchars`, `PL_get_wchars` when no length is asked for)
+# `nul_terminated_text` of pl-fli.c at swipl-devel af9e2e7e (SYNC3: a function newer than this file's header pin, so it carries no
+# port marker; audit D-1102 (1)), called there by `PL_get_nchars`, `PL_get_wchars` when no length is asked for.
 # DIVERGES: the kernel has no `PL_get_nchars`/`PL_get_wchars`: a caller that asks for no length calls this after
 # `PL_get_text`. No `PL_free_text` (Julia's GC owns the bytes). `text` is a `PL_chars_t`, left unannotated: the type is
 # src/os/pl-text.jl's, included after this file.
