@@ -4,7 +4,8 @@
 # is_most_general_term/1, term_singletons/2 and '$term_multitons'/2 (term_variables_loop with TV_SINGLETON / TV_SHARED),
 # run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as
 # MOD3b.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`. Killed by
-# test/core_lang/test_p1_swipl.jl (rows p001-p176 named in each id's KILL). Verdicts: written by the battery, not yet run.
+# test/core_lang/test_p1_swipl.jl (rows p001-p179 named in each id's KILL). Verdicts: the battery's. At fc48ef94 P1-A2
+# and P1-S4 survived and P1-A5 timed out; their forms and rows here are not yet run.
 # The `old` strings are written in the repo's formatted style BEFORE `tools/warm.sh fmt` ran (the coding agent had no
 # daemon): RE-FIT any that fmt rewraps (mutate_drive.py refuses a string that does not occur exactly once). Every `old`
 # was checked to occur exactly once in src/pl-prims.jl at wip/p1 (a text count, no Julia).
@@ -38,7 +39,9 @@ MUTANTS = [
     dict(id="P1-A1 get_arg_integer_ex takes 0 as a position: arg(0, T, A) reads the functor cell (KILL p004)", file=P, targets=TP,
          old="            v > 0 && return (1, Int(v))\n",
          new="            v >= 0 && return (1, Int(v))\n"),
-    dict(id="P1-A2 get_arg_integer_ex answers a variable for 0: arg(0, T, A) enumerates (KILL p004)", file=P, targets=TP,
+    # P1-A2: the enumeration it starts cannot answer (PL_unify_integer of the bound 0 with a position fails), so arg(0, T, A)
+    # fails as before (p004 cannot see it). The argument unify still runs: under occurs_check=error it raises (p179).
+    dict(id="P1-A2 get_arg_integer_ex answers a variable for 0: arg(0, T, A) unifies A with the arguments (KILL p179)", file=P, targets=TP,
          old="            v == 0 && return (0, 0)\n",
          new="            v == 0 && return (-1, 0)\n"),
     dict(id="P1-A3 get_arg_integer_ex raises no domain error for a negative big integer (KILL p010)", file=P, targets=TP,
@@ -47,9 +50,49 @@ MUTANTS = [
     dict(id="P1-A4 arg/3 with N bound rejects N == arity (KILL p002)", file=P, targets=TP,
          old="            idx <= arity || return FFALSE\n",
          new="            idx < arity || return FFALSE\n"),
-    dict(id="P1-A5 arg/3 redo restarts at the argument it answered last: the enumeration repeats it (KILL p012, p013)", file=P, targets=TP,
-         old="        argn = PL_foreign_context(PL__ctx) + 1          # (unsigned)CTX_INT + 1\n",
-         new="        argn = PL_foreign_context(PL__ctx)\n"),
+    # P1-A5 packs the redo context as 2k + (k was answered twice), so each argument but the last is answered twice and
+    # the enumeration ends: PL_retry runs only below the arity, with a context above the one before it (2k gives 2k+1 or
+    # at least 2k+2; 2k+1 starts at k+1 and gives at least 2k+2), so at most 2 * arity - 1. A redo that restarts at k with
+    # no second part in the context answers k for ever.
+    dict(id="P1-A5 arg/3 redo answers the argument it answered last once more: the enumeration repeats it (KILL p012, p013)", file=P, targets=TP,
+         old="        argn = PL_foreign_context(PL__ctx) + 1          # (unsigned)CTX_INT + 1\n"
+             "    else\n"
+             "        return FTRUE\n"
+             "    end\n"
+             "\n"
+             "    rc = false                                          # genarg:\n"
+             "    fid = PL_open_foreign_frame(ld)\n"
+             "    fid == 0 && return FFALSE\n"
+             "    a = PL_new_term_ref(ld)\n"
+             "    while argn <= arity\n"
+             "        _PL_get_arg(ld, argn, term, a)\n"
+             "        if PL_unify(ld, arg, a)\n"
+             "            PL_unify_integer(ld, n, argn) || break\n"
+             "            if argn == arity\n"
+             "                rc = true\n"
+             "                break\n"
+             "            end\n"
+             "            PL_close_foreign_frame(ld, fid)\n"
+             "            return PL_retry(argn)                       # ForeignRedoInt(argn)\n",
+         new="        argn = (PL_foreign_context(PL__ctx) + 1) ÷ 2    # 2k: answer k again; 2k+1: after k\n"
+             "    else\n"
+             "        return FTRUE\n"
+             "    end\n"
+             "\n"
+             "    rc = false                                          # genarg:\n"
+             "    fid = PL_open_foreign_frame(ld)\n"
+             "    fid == 0 && return FFALSE\n"
+             "    a = PL_new_term_ref(ld)\n"
+             "    while argn <= arity\n"
+             "        _PL_get_arg(ld, argn, term, a)\n"
+             "        if PL_unify(ld, arg, a)\n"
+             "            PL_unify_integer(ld, n, argn) || break\n"
+             "            if argn == arity\n"
+             "                rc = true\n"
+             "                break\n"
+             "            end\n"
+             "            PL_close_foreign_frame(ld, fid)\n"
+             "            return PL_retry(2 * argn + (ctl == FRG_REDO && PL_foreign_context(PL__ctx) == 2 * argn ? 1 : 0))\n"),
     dict(id="P1-A6 arg/3 leaves the bindings of a failed argument unify: the next argument sees them (KILL p174)", file=P, targets=TP,
          old="        PL_rewind_foreign_frame(ld, fid)\n        argn += 1\n",
          new="        argn += 1\n"),
@@ -82,7 +125,9 @@ MUTANTS = [
     dict(id="P1-S3 subsumes takes the variables of the general term: f(a) subsumes f(_) (KILL p072)", file=P, targets=TP,
          old="    n, v0 = term_variables_to_termv_cells(ld, specific, typemax(Int), 0)\n",
          new="    n, v0 = term_variables_to_termv_cells(ld, general, typemax(Int), 0)\n"),
-    dict(id="P1-S4 subsumes with a general term of the same variable binds the specific one: no check of the specific variable's cell kind (KILL p075)", file=P, targets=TP,
+    # P1-S4: with two or more variables the second index finds the first one visited, so the answer is no; the rows with
+    # two variables that expect no cannot see it (p075), a subsumed term with two can (p177).
+    dict(id="P1-S4 subsumes checks the first variable of the specific term at every index: two variables are never subsumed (KILL p177)", file=P, targets=TP,
          old="                k, _, p = _deref_loc(ld, -(v0 + i + 1))     # Word p = valTermRef(v0+i); deRef(p)\n",
          new="                k, _, p = _deref_loc(ld, -(v0 + 1))\n"),
     # ── $factorize_term/3 (pl-prims.c:1485) ──

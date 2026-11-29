@@ -1,14 +1,15 @@
 # ORIGINAL: a LIVE differential of P1's term inspection predicates against swipl at the pin (pl-prims.c, swipl-devel cbf4e189):
 # test/core_lang/test_p1_swipl.jl — arg/3 (nondeterministic, pl-prims.c:2704), compound_name_arity/3 (:2508),
 # compound_name_arguments/3 (:3161), subsumes_term/2 (:3954), '$factorize_term'/3 (:1485), '$term_size'/3 (:993),
-# is_most_general_term/1 (:3850), term_singletons/2 (:3741) and '$term_multitons'/2 (:3752): rows p001-p176,
-# against swipl 10.1.19 but for the rows `_P1_KERNEL_ONLY`.
+# is_most_general_term/1 (:3850), term_singletons/2 (:3741) and '$term_multitons'/2 (:3752): rows p001-p179,
+# against swipl 10.1.19 but for the rows `_P1_KERNEL_ONLY` (p177-p179: their pins are not yet answered by swipl).
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run in order in one database, each wrapped in
 #     `catch(Goal, error(SsuE, _), R = raised(SsuE))`; the driver is test_style_check_swipl.jl's (`enc`oded answers; an
 #     answer's variables are numbered by first occurrence).
 #   * Every answer line is PINNED. The rows `_P1_KERNEL_ONLY` are kernel side only, their lines the kernel's; every other
-#     line is swipl's (swipl 10.1.19, evidence/P1/p1_rows.out: two runs, byte-identical), and with `swipl` on PATH the live
-#     answers of those rows are compared with the pins too. ONE extractor (`enc`) writes both sides.
+#     line up to p176 is swipl's (swipl 10.1.19, evidence/P1/p1_rows.out: two runs, byte-identical); those of p177-p179 are
+#     written from pl-prims.c. With `swipl` on PATH the live answers of the rows not kernel side only are compared with
+#     the pins. ONE extractor (`enc`) writes both sides.
 #   * The zero-argument compound `foo()` is built in a helper clause (`p_zero/1`), the cyclic term `f(f(...))` in `p_cyc/1`.
 #   * KNOWN DIFFERENCES (flagged in evidence/P1/handoff.md): '$term_size'/3 sizes of numbers and strings are computed from the
 #     value-table entry (`_indirect_cells`), representation-only; `'$term_multitons'(T, L)` with a PROPER list `L` shorter than
@@ -101,7 +102,7 @@ p_cyc(X) :- X = f(X).
 # variables), call/N; p029-p051 compound_name_arity/3, p052-p070 compound_name_arguments/3: both directions, zero arity,
 # the type, instantiation and domain errors; p071-p092 subsumes_term/2; p093-p100 '$factorize_term'/3; p101-p126
 # '$term_size'/3 (calibration: atom 0, float 3, "abc" 3, "abcdefgh" 4, 2^64 5, 1r3 6, f(X,X) 3, a wide string 4);
-# p127-p147 is_most_general_term/1; p148-p161 term_singletons/2; p162-p173 '$term_multitons'/2; p174-p176 the rows of the mutants
+# p127-p147 is_most_general_term/1; p148-p161 term_singletons/2; p162-p173 '$term_multitons'/2; p174-p179 the rows of the mutants
 # UNVERIFIED on the kernel: gate decides — p014/p015 (call_cleanup/2 for the determinism), p028/p095/p117/p153/p166 (the cyclic
 # term), p106 (rdiv), p108 (a wide string's size), p049 (the size_t representation error of a huge arity), p044/p070 (the
 # reserved `[]` as a compound name), p031/p054/p122 (a zero-argument compound from a clause head)
@@ -316,11 +317,24 @@ const _P1_CASES = [
         "p175",
         raw"""( is_most_general_term([X,Y]) -> true ; true ), term_variables([X,Y], L), length(L, N), R = N"""
     ),
-    ("p176", raw"""term_singletons(f(X,Y,X), [A]), R = A-Y""")
+    ("p176", raw"""term_singletons(f(X,Y,X), [A]), R = A-Y"""),
+    # two distinct variables in the specific term, and it is subsumed
+    ("p177", raw"""( subsumes_term(f(X,Y), f(A,B)) -> R = yes ; R = no )"""),
+    # the flag is live: the enumeration's argument unify raises (the control of p179)
+    (
+        "p178",
+        raw"""set_prolog_flag(occurs_check, error), catch(( arg(N, f(g(X)), X) -> R = N ; R = no ), error(occurs_check(_,_), _), R = occurs), set_prolog_flag(occurs_check, false)"""
+    ),
+    # position 0 unifies no argument, so nothing raises
+    (
+        "p179",
+        raw"""set_prolog_flag(occurs_check, error), catch(( arg(0, f(g(X)), X) -> R = yes ; R = no ), error(occurs_check(_,_), _), R = occurs), set_prolog_flag(occurs_check, false)"""
+    )
 ]
 
-# the driver's output, one line per case after `ok`, filled by evidence/P1/gen_rows.py --fill from swipl 10.1.19; the lines
-# of the rows `_P1_KERNEL_ONLY` are the kernel's
+# the driver's output, one line per case after `ok`, filled by evidence/P1/gen_rows.py --fill from swipl 10.1.19 up to
+# p176; the lines of p177-p179 are written from pl-prims.c and not yet answered by swipl (the live testset compares them);
+# the lines of the rows `_P1_KERNEL_ONLY` are the kernel's
 const _P1_PINNED = [
     "ok",
     "t_p001 c[116,95,112,48,48,49]/1(a[97])",
@@ -498,7 +512,10 @@ const _P1_PINNED = [
     "t_p173 c[116,95,112,49,55,51]/1(c[45]/2(c[45]/2(c[45]/2(c[91,124,93]/2(V0,c[91,124,93]/2(V1,nil)),V0),V1),V2))",
     "t_p174 c[116,95,112,49,55,52]/1(c[45]/2(c[45]/2(i2,a[99]),a[100]))",
     "t_p175 c[116,95,112,49,55,53]/1(i2)",
-    "t_p176 c[116,95,112,49,55,54]/1(c[45]/2(V0,V0))"
+    "t_p176 c[116,95,112,49,55,54]/1(c[45]/2(V0,V0))",
+    "t_p177 c[116,95,112,49,55,55]/1(a[121,101,115])",
+    "t_p178 c[116,95,112,49,55,56]/1(a[111,99,99,117,114,115])",
+    "t_p179 c[116,95,112,49,55,57]/1(a[110,111])"
 ]
 
 """
@@ -581,7 +598,7 @@ function _p1_kernel(path::String, names::Vector{String})
     return out, gd, ld
 end
 
-@testset "P1 term inspection: the pinned lines (p001-p176)" begin
+@testset "P1 term inspection: the pinned lines (p001-p179)" begin
     f, names = _p1_file()
     kl, _, _ = _p1_kernel(f, names)
     @test length(kl) == length(_P1_PINNED)
@@ -591,7 +608,7 @@ end
     end
 end
 
-@testset "the P1 rows are not vacuous (p001-p176)" begin
+@testset "the P1 rows are not vacuous (p001-p179)" begin
     # the program loaded (`ok`); each predicate's group answers; the failing and the raising rows are told apart
     @test _P1_PINNED[1] == "ok"
     @test length(_P1_PINNED) == length(_P1_CASES) + 1
@@ -615,7 +632,7 @@ end
         @test any(l -> startswith(l, pre), _P1_PINNED)                           # each predicate's first row answers
     end
     @test any(l -> startswith(l, "t_p012 ") && occursin("i3", l), _P1_PINNED)    # the enumeration reached the last argument
-    for pre in ("t_p174 ", "t_p175 ", "t_p176 ")
+    for pre in ("t_p174 ", "t_p175 ", "t_p176 ", "t_p177 ", "t_p178 ", "t_p179 ")
         @test any(l -> startswith(l, pre), _P1_PINNED)                           # the mutant-killing rows answer
     end
 end
