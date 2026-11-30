@@ -139,6 +139,69 @@ _pc_clauses() = Tuple{_R, Union{Nothing, _R}}[
             _rf("partial_compare", _rv(2), _rg(Int64(1)), _rv(1)),
             _pc_is("undecided", _rv(2), _rv(3), _rv(4), _rg(Int64(1)), _rv(1), _rv(9)))
     ),
+    # an ATTRIBUTED VARIABLE as the Order (kills PC-E10, which validates it like a given order and raises
+    # domain_error(partial_order, _) where swipl unifies it): `canBind(*d)` is true for an attvar, so the
+    # answer is unified and the hook of module `user` runs with the answer as the value (swipl 10.1.20:
+    # `<`, `>`, `=`, `undecided(X, Y)`; a failing hook fails partial_compare/3, a throwing one raises its ball).
+    # The hooks (attribute value -> clause): pcy succeeds, pcn fails, pcl(R) binds R to the value, pct throws.
+    (_rf("attr_unify_hook", _rs("pcy"), _rv(1)), nothing),
+    (_rf("attr_unify_hook", _rs("pcn"), _rv(1)), _rs("fail")),
+    (_rf("attr_unify_hook", _rf("pcl", _rv(1)), _rv(2)), _rf("=", _rv(1), _rv(2))),
+    (_rf("attr_unify_hook", _rs("pct"), _rv(1)), _rf("throw", _rs("hook_ball"))),
+    # pc_ao1/2/3(O): the three orders, the attvar bound and the hook run
+    (
+        _rf("pc_ao1", _rv(9)),
+        _rconj(_rf("put_attr", _rv(1), _rs("user"), _rs("pcy")),
+            _rf("partial_compare", _rv(1), _rs("a"), _rs("b")), _rf("=", _rv(9), _rv(1)))
+    ),
+    (
+        _rf("pc_ao2", _rv(9)),
+        _rconj(_rf("put_attr", _rv(1), _rs("user"), _rs("pcy")),
+            _rf("partial_compare", _rv(1), _rs("b"), _rs("a")), _rf("=", _rv(9), _rv(1)))
+    ),
+    (
+        _rf("pc_ao3", _rv(9)),
+        _rconj(_rf("put_attr", _rv(1), _rs("user"), _rs("pcy")),
+            _rf("partial_compare", _rv(1), _rs("a"), _rs("a")), _rf("=", _rv(9), _rv(1)))
+    ),
+    # pc_ao4: the failing hook makes partial_compare/3 fail (no answer line)
+    (
+        _rf("pc_ao4", _rv(9)),
+        _rconj(_rf("put_attr", _rv(1), _rs("user"), _rs("pcn")),
+            _rf("partial_compare", _rv(1), _rs("a"), _rs("b")), _rf("=", _rv(9), _rv(1)))
+    ),
+    # pc_ao5: the undecided answer binds the attvar, the culprits share the caller's variables
+    (
+        _rf("pc_ao5", _rv(9)),
+        _rconj(_rf("put_attr", _rv(1), _rs("user"), _rs("pcy")),
+            _rf("partial_compare", _rv(1), _rf("f", _rv(2)), _rf("f", _rv(3))),
+            _pc_is("undecided", _rv(1), _rv(4), _rv(5), _rv(2), _rv(3), _rv(9)))
+    ),
+    # pc_ao6: the hook is called with the answer as the value (the attribute's own variable sees it)
+    (
+        _rf("pc_ao6", _rv(9)),
+        _rconj(_rf("put_attr", _rv(1), _rs("user"), _rf("pcl", _rv(2))),
+            _rf("partial_compare", _rv(1), _rv(3), _rs("a")),
+            _pc_is("undecided", _rv(2), _rv(4), _rv(5), _rv(3), _rs("a"), _rv(9)))
+    ),
+    # pc_ao7: a throwing hook raises its ball out of partial_compare/3
+    (
+        _rf("pc_ao7", _rv(9)),
+        _rconj(_rf("put_attr", _rv(1), _rs("user"), _rs("pct")),
+            _rf("partial_compare", _rv(1), _rs("a"), _rs("b")), _rf("=", _rv(9), _rv(1)))
+    ),
+    # pc_ao8: as pc_ao1, the value read from the attribute's variable
+    (
+        _rf("pc_ao8", _rv(9)),
+        _rconj(_rf("put_attr", _rv(1), _rs("user"), _rf("pcl", _rv(9))),
+            _rf("partial_compare", _rv(1), _rs("a"), _rs("b")))
+    ),
+    # pc_ao9: the failing hook after an undecided answer
+    (
+        _rf("pc_ao9", _rv(9)),
+        _rconj(_rf("put_attr", _rv(1), _rs("user"), _rs("pcn")),
+            _rf("partial_compare", _rv(1), _rv(2), _rs("a")), _rf("=", _rv(9), _rv(1)))
+    ),
     # the culprits SHARE the caller's variables: partial_compare(O, f(X), f(Y)), O = undecided(X, Y)
     (
         _rf("pc_sh1", _rv(9)),
@@ -222,18 +285,27 @@ _pc_given() = _R[
             _rf("pc_dag1", _rv(50)), _rf("pc_dag2", _rv(50)), _rf("pc_dag3", _rv(50)),
             _rf("pc_av1", _rv(50)), _rf("pc_av2", _rv(50)), _rf("pc_av3", _rv(50)),
             _rf("pc_av4", _rv(50)), _rf("pc_av5", _rv(50)), _rf("pc_av6", _rv(50)),
-            _rf("pc_sh1", _rv(50)), _rf("pc_sh2", _rv(50))]
+            _rf("pc_sh1", _rv(50)), _rf("pc_sh2", _rv(50)),
+            _rf("pc_ao1", _rv(50)), _rf("pc_ao2", _rv(50)), _rf("pc_ao3", _rv(50)),
+            _rf("pc_ao4", _rv(50)), _rf("pc_ao5", _rv(50)), _rf("pc_ao6", _rv(50)),
+            _rf("pc_ao7", _rv(50)), _rf("pc_ao8", _rv(50)), _rf("pc_ao9", _rv(50))]
     )
     ours = _rlines(db, goals)
     # the kernel's side alone (also in the Pkg.test run): every goal ends; the refused order
-    # arguments raise (ten of them), nothing else does
+    # arguments raise (ten of them), and the throwing hook of pc_ao7 its ball: nothing else does
     @test count(==("end"), ours) == length(goals)
-    @test count(l -> startswith(l, "exception("), ours) == 10
+    @test count(l -> startswith(l, "exception("), ours) == 11
+    @test "exception(hook_ball) det" in ours
     @test count(l -> occursin("exception(domain_error(partial_order,", l), ours) == 10
     # the shape rows answer `yes`: the culprits ARE the caller's variables and the cyclic trees
     @test count(
-        l -> occursin(r"^pc_(cy[23578]|dag2|av[12456]|sh[12])\(yes\) det$", l), ours
-    ) == 12
+        l -> occursin(r"^pc_(cy[23578]|dag2|av[12456]|sh[12]|ao[56])\(yes\) det$", l), ours
+    ) == 14
+    # an attributed variable as the Order is unified (PC-E10): the answers, the failing hooks give none
+    @test all(
+        in(ours), ["pc_ao1(<) det", "pc_ao2(>) det", "pc_ao3(=) det", "pc_ao8(<) det"]
+    )
+    @test count(l -> startswith(l, "pc_ao"), ours) == 6
     @test "pc_cy1(=) det" in ours && "pc_cy5(=) det" in ours && "pc_av3(=) det" in ours
     @test "pc_dag1(<) det" in ours && "pc_dag3(<) det" in ours
     if _R_SWIPL
