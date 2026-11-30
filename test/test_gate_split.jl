@@ -2280,6 +2280,22 @@ echo "pkgtest-way: PASS stub"
         @test cs.lk_file_groups(files, 3, Dict{String, Float64}()) ==
             cs.lk_file_groups(files, 3, Dict{String, Float64}())
         @test [count(i -> cs.lk_in_slice(i, (k, 4)), 1:10) for k in 1:4] == [3, 3, 2, 2]
+        # THE WEIGHTED SA ENTRY SLICES (audit D-1148 item 2): every entry in exactly one shard, none empty, the heavy
+        # one-off-gate shards (2: jet_package, 4: coverage) lighter, and the plain every-N-th rule for any other N
+        wts = cs.LK_SA_ENTRY_WEIGHTS[9]
+        @test length(wts) == 9 && all(>=(1), wts)
+        # (895: AllocCheck's entry count, 6720: the dispatch check's)
+        for total in (895, 6720)
+            owners = [count(k -> cs.lk_in_sa_slice(i, (k, 9)), 1:9) for i in 1:total]
+            @test all(==(1), owners)       # a partition: analysed exactly once
+            cnt = [count(i -> cs.lk_in_sa_slice(i, (k, 9)), 1:total) for k in 1:9]
+            @test sum(cnt) == total && all(>(0), cnt)
+            @test cnt[2] < cnt[4] < minimum(cnt[[1, 3, 5, 6, 7, 8, 9]])
+        end
+        @test [cs.lk_in_sa_slice(i, (k, 4)) for i in 1:10, k in 1:4] ==
+            [cs.lk_in_slice(i, (k, 4)) for i in 1:10, k in 1:4]   # no table for 4: every 4th
+        # tools/mutate_sa_part.sh (k/1000000): its k-th entry only
+        @test findall(i -> cs.lk_in_sa_slice(i, (7, 1000000)), 1:895) == [7]
         sl(v) = withenv(() -> cs.lk_slice("GS_SLICE"), "GS_SLICE" => v)
         @test sl(nothing) == (1, 1) && sl("") == (1, 1) && sl("3/8") == (3, 8)
         for bad in ("0/2", "3/2", "2", "a/b", "1/0", " 1/2")

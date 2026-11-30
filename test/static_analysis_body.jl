@@ -7,8 +7,9 @@ include(joinpath(@__DIR__, "static_analysis_gates.jl"))
 include(joinpath(@__DIR__, "static_analysis_manifest.jl"))
 include(joinpath(@__DIR__, "ci_slices.jl"))
 
-# THE SHARDS (D-0059, 2026-10-20; test/ci_slices.jl): LOGICKERNEL_SA_SHARD=k/N runs every N-th entry of
-# the per-entry gates (JET's dispatch check, AllocCheck) from the k-th, and the k-th of every N of the
+# THE SHARDS (D-0059, 2026-10-20; test/ci_slices.jl): LOGICKERNEL_SA_SHARD=k/N runs the k-th shard's share of
+# the entries of the per-entry gates (JET's dispatch check, AllocCheck; `lk_in_sa_slice`: every N-th from the k-th,
+# or the weighted cycle of LK_SA_ENTRY_WEIGHTS, audit D-1148 item 2), and the k-th of every N of the
 # one-off gates below (`_SA_PARTS`: Aqua runs in exactly one shard). Unset, it is 1/1: everything. Each
 # shard writes what it analysed to LOGICKERNEL_SA_COUNTS_OUT, counted where the analysis RUNS, and
 # tools/evidence_ci.py checks that the shards' counts sum to the full ones and every part ran once.
@@ -167,7 +168,7 @@ end
         _sa_mark("dispatch")
         n = 0
         for (i, (f, tt, _)) in enumerate(_SA_DISPATCH)
-            lk_in_slice(i, _SA_SHARD) || continue
+            lk_in_sa_slice(i, _SA_SHARD) || continue
             bad = filter(r -> !_sa_dispatch_allowed(r), _sa_opt_reports(f, tt))
             isempty(bad) || foreach(
                 r -> println(stderr, "  runtime dispatch: ", f, tt, " — ", _sa_describe(r)), bad
@@ -176,7 +177,7 @@ end
             n += 1
         end
         _SA_RAN["dispatch"] = n
-        @test n == count(i -> lk_in_slice(i, _SA_SHARD), eachindex(_SA_DISPATCH))
+        @test n == count(i -> lk_in_sa_slice(i, _SA_SHARD), eachindex(_SA_DISPATCH))
         @test n > 0                                  # a slice that analyses nothing is no slice
     end
 
@@ -230,14 +231,14 @@ end
         _sa_mark("alloc")
         n = 0
         for (i, (f, tt, _)) in enumerate(_SA_NOALLOC)
-            lk_in_slice(i, _SA_SHARD) || continue
+            lk_in_sa_slice(i, _SA_SHARD) || continue
             n += 1
             allocs = check_allocs(f, tt)
             isempty(allocs) || println(stderr, "  allocates: ", f, tt, " — ", first(allocs))
             @test isempty(allocs)
         end
         _SA_RAN["alloc"] = n
-        @test n == count(i -> lk_in_slice(i, _SA_SHARD), eachindex(_SA_NOALLOC))
+        @test n == count(i -> lk_in_sa_slice(i, _SA_SHARD), eachindex(_SA_NOALLOC))
         @test n > 0
     end
 

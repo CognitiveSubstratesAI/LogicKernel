@@ -30,6 +30,27 @@ end
 "Whether item `i` (1-based) is in slice `kn = (k, n)`: every n-th, from the k-th."
 lk_in_slice(i::Integer, kn::Tuple{Int, Int})::Bool = (i - 1) % kn[2] == kn[1] - 1
 
+"""
+THE STATIC ANALYSIS' PER-ENTRY SLICES, WEIGHTED (audit D-1148 item 2). One-off gates (`_SA_PARTS`) sit in shard
+`(j-1)%N+1` and cost very unequal times: with `SA_SHARDS = 9`, shard 2 holds `jet_package` (~2900 s) and shard 4
+`coverage` (~2000 s) while the other parts take seconds to a few minutes, so the plain every-N-th rule left shard 2
+at 3926 s of a 75-min job (70.7 min, run 46425793916) and the rest at 1100-1700 s. The per-entry gates (JET's
+dispatch check, AllocCheck) therefore follow a weighted cycle for the N that has a table here: entry `i` goes to
+the shard whose block of `LK_SA_ENTRY_WEIGHTS[N]` holds `(i-1) % sum(weights)`; the weights are the shards'
+shares of the entries, every one >= 1 so no shard analyses nothing. Any other N (1, and the 9/1000000 of
+tools/mutate_sa_part.sh) is the plain every-N-th rule, `lk_in_slice`.
+"""
+const LK_SA_ENTRY_WEIGHTS = Dict{Int, Vector{Int}}(9 => [5, 1, 5, 2, 5, 5, 5, 6, 6])
+
+"Whether per-entry item `i` (1-based) is in static-analysis slice `kn = (k, n)`: the weighted cycle where `n` has one, else `lk_in_slice`."
+function lk_in_sa_slice(i::Integer, kn::Tuple{Int, Int})::Bool
+    w = get(LK_SA_ENTRY_WEIGHTS, kn[2], nothing)
+    w === nothing && return lk_in_slice(i, kn)
+    r = (i - 1) % sum(w)
+    lo = sum(@view w[1:(kn[1] - 1)])
+    return lo <= r < lo + w[kn[1]]
+end
+
 "Seconds per test file (relative to `test/`) from a `file<TAB>seconds` table, `#` lines skipped."
 function lk_unit_costs(path::AbstractString)::Dict{String, Float64}
     costs = Dict{String, Float64}()
