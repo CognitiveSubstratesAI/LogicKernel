@@ -1576,14 +1576,15 @@ const _A_TOOBIG = Any[
     end
 end
 
-# random/1: swipl's generator is not reproducible (no set_random/1 yet), so only the range, the
-# spread and the shape of the answer are checked; the errors are in the pinned table above.
+# random/1, unseeded: only the range, the spread and the shape of the answer are checked here (the
+# stream after set_random(seed(N)) is compared with swipl's in test_arith_random_swipl.jl); the errors
+# are in the pinned table above.
 @testset "arith-b: random/1 — the range, every value, a big bound" begin
     draw(n, k) = [lk_value(_ais(_af(:random, _ag(n)))) for _ in 1:k]
     d = draw(10, 400)
     @test all(v -> 0 <= v < 10, d) && Set(d) == Set(0:9)
     @test Set(draw(2, 100)) == Set(0:1) && Set(draw(3, 200)) == Set(0:2)
-    d = draw(2^62 + 1, 100)                              # the mask is 63 bits: redraws are rare
+    d = draw(2^62 + 1, 100)                              # 63 bits, redrawn while not below it
     @test all(v -> 0 <= v <= 2^62, d) && length(Set(d)) > 90
     d = draw(2^40, 100)
     @test all(v -> 0 <= v < 2^40, d) && any(v -> v >= 2^32, d) && length(Set(d)) > 90
@@ -2973,8 +2974,8 @@ const _A_ARITHC_FUNCS = (
         count(startswith("err:"), _A_ARITHC_EXPECT) > 200
 end
 
-# random_float/0: swipl's generator is not reproducible (no set_random/1 yet), so only the range, the
-# spread, the 53-bit fraction and the two forms (an atom, and a compound with no arguments) are checked.
+# random_float/0, unseeded: only the range, the spread, the 53-bit fraction and the two forms (an atom,
+# and a compound with no arguments) are checked here (seeded streams: test_arith_random_swipl.jl).
 @testset "arith-c: random_float/0 — in (0.0, 1.0), spread, a 53-bit fraction" begin
     draw(k) = [lk_value(_ais(_as(:random_float))) for _ in 1:k]
     d = draw(400)
@@ -2982,7 +2983,9 @@ end
     @test length(Set(d)) > 395
     @test 0.4 < sum(d) / length(d) < 0.6
     @test count(<(0.5), d) in 150:250
-    @test count(v -> (v * 2.0^53) % 2.0 == 1.0, d) > 100       # the lowest of 53 bits is used
+    # the lowest of 53 bits is used. `mpf_get_d` keeps 53 SIGNIFICANT bits of x * 2^-64, so the bit at
+    # 2^-53 is set in a quarter of all draws among those >= 0.5 (swipl 10.1.20, 300000 draws: 0.249)
+    @test count(v -> v >= 0.5 && (v * 2.0^53) % 2.0 == 1.0, d) > 50
     @test all(
         v -> 0.0 < v < 1.0, [lk_value(_ais(_af(:random_float))) for _ in 1:50]
     )
