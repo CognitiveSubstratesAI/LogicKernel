@@ -2510,6 +2510,9 @@ function _manifest_index(T)
         # BOOTPRED — '$garbage_collect'/1 (src/pl-gc.jl), thread_self/1 (src/pl-thread.jl), with_mutex/2 (src/pl-mutex.jl)
         (LK.pl_garbage_collect, Tuple{LD, Int}, false),
         (LK.pl_thread_self, Tuple{LD, Int}, false),
+        # THREAD-EXIT — pl-thread.c unify_thread_id, thread_exit/1 (src/pl-thread.jl)
+        (LK.unify_thread_id, Tuple{LD, Int}, false),
+        (LK.pl_thread_exit1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_with_mutex, Tuple{LD, Int, Int}, false),
         # BOOTPRED — pl-dict.c: representation, lookup, ordering, creation (src/pl-dict.jl)
         (LK.dict_functor, Tuple{LD, Int}, false),
@@ -4271,7 +4274,8 @@ const _MANIFEST_TX1_FREE = (
     (LK._undo_bytes, Tuple{Int}, false),
     (LK.initUndo!, Tuple{LK.atoms_t}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_transaction)}, false),
-    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_undo)}, false)
+    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_undo)}, false),
+    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_thread)}, false)
 )
 
 # LANE F — os/pl-cstack.c (src/os/pl-cstack.jl): the C-stack fallbacks. The functions that print or raise take the local data or the

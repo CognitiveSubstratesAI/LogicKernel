@@ -9,7 +9,8 @@
 # ongoing enumeration (retract/1, clause/2, a call) references and at which generation, so that
 # clause garbage collection keeps every clause those enumerations can still see. The rest of
 # pl-thread.c is threads, which the kernel does not have; since Y1 `ThreadCPUTime`, the CPU time of the
-# calling thread, which statistics/2 reads.
+# calling thread, which statistics/2 reads; and the single-thread forms of thread_self/1 and
+# thread_exit/1.
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -110,14 +111,62 @@ function ThreadCPUTime(which::Int)::Float64
     return t === nothing ? 0.0 : t
 end
 
+# PORT: pl-thread.c unify_thread_id
+# (pl-thread.c:2662-2672 at the pin)
+# DIVERGES: the kernel runs one thread, the main thread, and has no thread table, so the thread is not
+# an argument (upstream: `info`, here always `LD->thread.info`). Upstream unifies `th->alias`, which is
+# `main` for the main thread (swipl 10.1.19: `thread_self(X)` gives `X = main`). NOT PORTED: the thread
+# handle blob (`create_thread_handle`) of a thread without an alias, and
+# `PL_unify_integer(id, info->pl_tid)`.
+"Unify `id` with the identifier of the calling thread; here always `main` (pl-thread.c)."
+function unify_thread_id(ld::PL_local_data{T}, id::term_t)::Bool where {T}
+    return PL_unify_atom(ld, id, mk_sym(T, :main))
+end
+
 # PORT: pl-thread.c pl_thread_self
-# (FRG("thread_self", 1, pl_thread_self, ISO), pl-ext.c:186; pl-thread.c:2662-2672 `unify_thread_id`,
-# 2759-2763 `pl_thread_self` at the pin: `return unify_thread_id(self, LD->thread.info);`)
-# DIVERGES: the kernel runs one thread, the main thread, and has no thread table: `unify_thread_id`
-# would unify `th->alias`, which is `main` for the main thread (swipl 10.1.19: `thread_self(X)` gives
-# `X = main`), so the single-thread form unifies `main`. NOT PORTED: the thread handle blob
-# (`create_thread_handle`) of a thread without an alias, and `PL_unify_integer(id, info->pl_tid)`.
+# (FRG("thread_self", 1, pl_thread_self, ISO), pl-ext.c:186; 2759-2763 `pl_thread_self` at the pin:
+# `return unify_thread_id(self, LD->thread.info);`)
 "`thread_self(-Thread)`: the identifier of the calling thread; here always `main` (pl-thread.c)."
 function pl_thread_self(ld::PL_local_data{T}, self::term_t)::foreign_t where {T}
-    return PL_unify_atom(ld, self, mk_sym(T, :main)) ? FTRUE : FFALSE
+    return unify_thread_id(ld, self) ? FTRUE : FFALSE
 end
+
+# PORT: pl-thread.c thread_exit as pl_thread_exit1_va
+# (PRED_IMPL("thread_exit", 1, thread_exit, 0), pl-thread.c:3027-3046 at the pin; its PRED_DEF is under
+# `#ifdef O_PLMT`, which the oracle's build has)
+# DIVERGES: upstream's `handles_unwind(NULL, …)` is `handles_unwind(ld, 0, …)` (src/pl-wam.jl). The ball
+# is built from term references, as `PL_unify_term(ex, PL_FUNCTOR, FUNCTOR_unwind1, PL_FUNCTOR,
+# FUNCTOR_thread_exit1, PL_TERM, A1)` (see src/pl-error.jl). `PL_permission_error(op, type, culprit)` is
+# its body, `PL_error(NULL, 0, NULL, ERR_PERMISSION, …)` (pl-error.c). Upstream opens a query with
+# `PL_Q_EXCEPT_THREAD_EXIT` in `start_thread` only (pl-thread.c:2219-2221), which is not ported: no query
+# of the kernel's own has the flag, so the `unwind(thread_exit(Term))` arm is reached only from a query
+# the host opens with it.
+"""
+`thread_exit(+Term)`: raise `unwind(thread_exit(Term))` where the running query handles it
+(`PL_Q_EXCEPT_THREAD_EXIT`); else a permission error naming the calling thread (pl-thread.c).
+"""
+function pl_thread_exit1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+
+    if handles_unwind(ld, 0, PL_Q_EXCEPT_THREAD_EXIT)
+        ex = _message_term(ld, :unwind, _message_term(ld, :thread_exit, A1))
+        return PL_raise_exception(ld, ex) ? FTRUE : FFALSE
+    else
+        tid = PL_new_term_ref(ld)
+        rc =
+            tid != 0 && unify_thread_id(ld, tid) &&
+            PL_error(
+                ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :exit), mk_sym(T, :thread), tid
+            )
+        return rc ? FTRUE : FFALSE
+    end
+end
+
+# PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
+# DIVERGES: the ported entry only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c).
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): `thread_exit/1`."
+const PL_predicates_from_thread = (
+    PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
+)

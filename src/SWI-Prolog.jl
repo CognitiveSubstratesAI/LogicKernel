@@ -7,8 +7,10 @@
 # What the kernel takes from SWI-Prolog's public C interface header (SWI-Prolog.h): the flags a
 # query is opened with and the codes `PL_next_solution` returns (decision 1); since V5a2 the types
 # and the registration record of the foreign interface (decision 5). Not ported: the flags
-# of the parts decision 1 leaves out — `PL_Q_TRACE_WITH_YIELD`, `PL_Q_EXCEPT_THREAD_EXIT` — and the yield
-# codes `PL_S_YIELD_DEBUG`, `PL_S_YIELD`. Since HALT1: `PL_Q_EXCEPT_HALT` and the halt flags `PL_CLEANUP_*`,
+# of the parts decision 1 leaves out — `PL_Q_TRACE_WITH_YIELD` — and the yield
+# codes `PL_S_YIELD_DEBUG`, `PL_S_YIELD`. `PL_Q_EXCEPT_THREAD_EXIT` is declared since THREAD-EXIT, for
+# thread_exit/1's test; no query of the kernel opens with it (`start_thread` is not ported).
+# Since HALT1: `PL_Q_EXCEPT_HALT` and the halt flags `PL_CLEANUP_*`,
 # `PL_HALT_WITH_EXCEPTION`. `PL_Q_ALLOW_YIELD` is declared (since CONT1) for `I_YIELD`'s test; no query opens
 # with it until the engines (TH1).
 # Since PIN1 (V10.1.20) the header also declares `PL_get_arg_values()` and `PL_get_list_slice()`: refused by name,
@@ -41,6 +43,9 @@ const PL_Q_ALLOW_YIELD = UInt32(0x0020)
 # PORT: SWI-Prolog.h PL_Q_DETERMINISTIC
 "Query flag, the engine's own: the call was deterministic (SWI-Prolog.h)."
 const PL_Q_DETERMINISTIC = UInt32(0x1000)
+# PORT: SWI-Prolog.h PL_Q_EXCEPT_THREAD_EXIT
+"Query flag: the query handles `unwind(thread_exit(Term))` (SWI-Prolog.h, under `PL_KERNEL`)."
+const PL_Q_EXCEPT_THREAD_EXIT = UInt32(0x2000)
 
 # PORT: SWI-Prolog.h PL_CLEANUP_STATUS_MASK
 "The bits of a halt status that hold the exit status (SWI-Prolog.h; HALT1)."
