@@ -23,7 +23,7 @@
 #     main_thread_init/0 compile their single-thread clauses; init.pl:2754-2785 is skipped whole;
 #   * `open_shared_object` is undefined in the kernel (audit D-0151 item 6, pl-prologflag.c:2593-2606; FLAG F8):
 #     syspred.pl:485-493 unload_file_/1 keeps one clause and syspred.pl:497-548 is skipped; the `elif` of :549-589 is
-#     taken, since the kernel defines `'$activate_static_extension'/1` (FILESEX-1, src/pl-load-static.jl): it defines
+#     taken, since the kernel defines `'$activate_static_extension'/1` (FILESEX-1, src/pl-load.jl): it defines
 #     use_foreign_library/1 and use_foreign_library_noi/1 with other bodies, and no use_foreign_library/2, ensure_shlib/0.
 #   The kernel's hash of each rewritten row is pinned from the first boot run (G9).
 # NOT RUN when written (edit-only, LB4 b2 writer 7): every expectation on the kernel is UNVERIFIED on the kernel: gate

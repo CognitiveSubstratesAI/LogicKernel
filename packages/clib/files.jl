@@ -5,7 +5,7 @@
 #
 # FILESEX-1 (packages/clib/files.c): the foreign half of library(filesex): set_time_file/3, link_file/3,
 # file_mode_/2 and chmod_/2, registered by `install_files` when `use_foreign_library(foreign(files))` runs
-# through `'$activate_static_extension'/1` (src/pl-load-static.jl).
+# through `'$activate_static_extension'/1` (src/pl-load.jl).
 #
 # DIVERGES (named once here, cited by the functions):
 #   (1) the Windows branches (`__WINDOWS__`) and the HAVE_UTIME / `ERR_NOTIMPLEMENTED` variants are left to a
@@ -285,7 +285,7 @@ const clib_files_extension = (
 
 # PORT: files.c install_files
 # DIVERGES: (4) no statics to set; (5) each predicate is bound into `m` with the dispatch index its entry has
-# in `_FOREIGN_VA` (`_EXT_FILES_FIRST + k`), by `bindForeign!` (src/pl-load-static.jl), where upstream calls
+# in `_FOREIGN_VA` (`_EXT_FILES_FIRST + k`), by `bindForeign!` (src/pl-fli.jl), where upstream calls
 # `PL_register_foreign` (the caller's context module).
 "Register the predicates of library(files) in the module `m` (files.c `install_files`)."
 function install_files(

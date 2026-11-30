@@ -1724,3 +1724,77 @@ function PL_abort_process(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing 
     gd.halt_cleaning = CLN_NORMAL                       # the seam returned
     return nothing
 end
+
+# ── registering a foreign predicate: notify_registered_foreign, bindForeign (pl-fli.c; FILESEX-1) ──
+# Reached from a static extension's install function (src/pl-load.jl).
+# PORT: pl-fli.c notify_registered_foreign
+# DIVERGES: `GD->initialised` is not tested (the hook is looked up, and skipped when it is not defined: "note
+# that the hook may not be defined"); the head is the functor with fresh variables (`PL_put_functor`).
+"Call `system:'\$foreign_registered'(Module, Head)` for the foreign predicate `name/arity` bound in `m` (pl-fli.c)."
+function notify_registered_foreign(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, name::T, arity::Int, m::module_t{T}
+)::Nothing where {T}
+    sys = MODULE_system(gd)
+    proc = isCurrentProcedure(sym_key(mk_sym(T, Symbol("\$foreign_registered"))), 2, sys)
+    proc === nothing && return nothing
+    cid = PL_open_foreign_frame(ld)
+    cid == 0 && return nothing
+    argv = PL_new_term_refs(ld, 2)
+    PL_put_atom(ld, argv, m.atom)                               # PL_put_atom(argv+0, m->name)
+    if arity == 0
+        PL_put_atom(ld, argv + 1, name)
+    else
+        args = PL_new_term_refs(ld, arity)                      # PL_put_functor(argv+1, fd)
+        fd = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)
+        PL_cons_functor_v(ld, argv + 1, fd, args)
+    end
+    PL_call_predicate(gd, ld, sys, PL_Q_NODEBUG, proc, argv)    # failure ignored
+    PL_discard_foreign_frame(ld, cid)
+    return nothing
+end
+
+# PORT: pl-fli.c bindForeign
+# DIVERGES: the function is its index in a dispatch table (`index`, src/pl-ext.jl), `flags` the `PL_FA_*`
+# of the registration; `PL_linger` and the "predefined from saved state" branch are left out (no atom or
+# clause garbage collector, no saved states); the refusal's warning goes through `warning`.
+"Define the foreign predicate `name/arity` in `m` with dispatch index `index` (pl-fli.c `bindForeign`)."
+function bindForeign!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, name::String, arity::Int,
+    index::Int, flags::UInt8
+)::Union{Nothing, Procedure{T}} where {T}
+    aname = mk_sym(T, Symbol(name))
+    proc = lookupProcedureToDefine(gd, ld, aname, arity, m)
+    if proc === nothing
+        warning(
+            gd, ld,
+            "PL_register_foreign(): attempt to redefine a system predicate: $(m.atom):$name/$arity"
+        )
+        return nothing
+    end
+    def = proc.definition
+    if def.module_ != m.index || _impl_any_defined(def)
+        abolishProcedure!(gd, ld, proc, m)
+        def = proc.definition
+    end
+
+    def.impl_foreign_function = index
+    def.flags &= ~(
+        P_DYNAMIC | P_TRANSACT | P_THREAD_LOCAL | P_TRANSPARENT | P_NONDET | P_VARARG
+    )
+    def.flags |= (P_FOREIGN | TRACE_ME)
+
+    if m.index == MODULE_system(gd).index || SYSTEM_MODE(ld)
+        def.flags |= (P_LOCKED | HIDE_CHILDS)
+    end
+
+    (flags & PL_FA_NOTRACE) != 0 && (def.flags &= ~TRACE_ME)
+    (flags & PL_FA_TRANSPARENT) != 0 && (def.flags |= P_TRANSPARENT)
+    (flags & PL_FA_NONDETERMINISTIC) != 0 && (def.flags |= P_NONDET)
+    (flags & PL_FA_VARARGS) != 0 && (def.flags |= P_VARARG)
+    (flags & PL_FA_SIG_ATOMIC) != 0 && (def.flags |= P_SIG_ATOMIC)
+
+    createForeignSupervisor!(def, index)
+    notify_registered_foreign(gd, ld, aname, arity, m)
+
+    return proc
+end

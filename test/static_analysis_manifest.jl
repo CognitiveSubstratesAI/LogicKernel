@@ -4603,7 +4603,7 @@ end
 _manifest_zip_plain() = ((LK.rc_strerror, Tuple{Int}, false),)
 
 # FILESEX-1 — library(filesex)'s foreign half (packages/clib/error.jl, files.jl) and the static-extension route
-# (src/pl-load-static.jl). Checked for every payload type; statx, C's (long) and time(NULL), and the registration
+# (src/pl-load.jl, bindForeign in src/pl-fli.jl). Checked for every payload type; statx, C's (long) and time(NULL), and the registration
 # table, once.
 _manifest_filesex(T) = begin
     GD = LK.PL_global_data{T}

@@ -26,7 +26,7 @@
 #   * `open_shared_object` is undefined in the kernel (audit D-0151 item 6: a build without O_DYNAMIC_EXTENSIONS,
 #     pl-prologflag.c:2593-2606; src/os/pl-prologflag.jl:34-36): syspred.pl:485-493 and 497-548 are skipped, so
 #     unload_file_/1 keeps one clause (FLAG F8: the boot-file consequence of D-0151). The `elif` of :549-589 is taken
-#     (`current_predicate('$activate_static_extension'/1)`: FILESEX-1 defines it, src/pl-load-static.jl): it defines
+#     (`current_predicate('$activate_static_extension'/1)`: FILESEX-1 defines it, src/pl-load.jl): it defines
 #     use_foreign_library/1, use_foreign_library_noi/1, current_foreign_library/2, one clause of the dynamic
 #     system:'$foreign_registered'/2 and the dynamic loading/1 and foreign_predicate/2; use_foreign_library/2 and
 #     ensure_shlib/0 stay undefined.
@@ -144,7 +144,7 @@ const _BI_CONFIG_ONLY = String[
     "\$syspreds:current_foreign_library/2",             # syspred.pl:584-585
     "\$syspreds:foreign_predicate/2",                   # syspred.pl:560 (dynamic)
     "\$syspreds:loading/1",                             # syspred.pl:559 (dynamic)
-    "system:\$activate_static_extension/1"              # src/pl-load-static.jl
+    "system:\$activate_static_extension/1"              # src/pl-load.jl
 ]
 # T3: (file => the change of its number_of_clauses in the kernel's configuration, `nothing` = not loaded): the static
 # clauses of the rows above, by file (dynamic facts asserted at run time are no clause of a file)

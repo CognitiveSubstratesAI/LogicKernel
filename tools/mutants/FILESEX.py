@@ -1,6 +1,6 @@
 # ORIGINAL: FILESEX's mutant list — no swipl-devel counterpart.
 # tools/mutants/FILESEX.py — the mutation battery of FILESEX (library(filesex): packages/clib/files.c and error.c as
-# far as it uses them, '$activate_static_extension'/1 and bindForeign of src/pl-load-static.jl, their place in the
+# far as it uses them, '$activate_static_extension'/1 of src/pl-load.jl, bindForeign of src/pl-fli.jl, their place in the
 # dispatch table of src/pl-ext.jl, the home tree's ext/clib link). Format: tools/mutate_drive.py's.
 # NOT LISTED: pl_error's ENOMEM/EAGAIN branch and its ESRCH half (no row can make utime, chmod, link, symlink or statx
 # fail so); notify_registered_foreign's arity-0 branch (files.c registers no predicate of arity 0).
@@ -18,7 +18,8 @@ TARGETS = T + BOOT + [
 ]
 F = "packages/clib/files.jl"
 E = "packages/clib/error.jl"
-L = "src/pl-load-static.jl"
+L = "src/pl-load.jl"
+FLI = "src/pl-fli.jl"
 X = "src/pl-ext.jl"
 H = "tools/build_home.jl"
 
@@ -118,10 +119,10 @@ MUTANTS = [
     dict(id="FSX-L5 '$activate_static_extension' is not transparent", file=L, targets=EXT,
          old="        PL_FA_VARARGS | PL_FA_TRANSPARENT\n",
          new="        PL_FA_VARARGS\n"),
-    dict(id="FSX-L6 a bound predicate is not marked foreign", file=L, targets=LOAD,
+    dict(id="FSX-L6 a bound predicate is not marked foreign", file=FLI, targets=LOAD,
          old="    def.flags |= (P_FOREIGN | TRACE_ME)\n",
          new="    def.flags |= TRACE_ME\n"),
-    dict(id="FSX-L7 $foreign_registered is not called", file=L, targets=LOAD,
+    dict(id="FSX-L7 $foreign_registered is not called", file=FLI, targets=LOAD,
          old="    notify_registered_foreign(gd, ld, aname, arity, m)\n\n    return proc\n",
          new="\n    return proc\n"),
     # ── the dispatch table and the home tree ───────────────────────────────────────

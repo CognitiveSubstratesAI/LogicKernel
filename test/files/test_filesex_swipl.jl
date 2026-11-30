@@ -4,7 +4,7 @@
 # test_filesex_swipl.out — swipl 11.1.0's own (af9e2e7e, 2026-11-30: the runs in two fresh directories printed the same).
 # With `swipl` on PATH the .out is checked against a live run too. The rows run in order in a fresh directory.
 # The second testset pins the route that reaches the library, `use_foreign_library/1` through
-# `'$activate_static_extension'/1` (src/pl-load-static.jl; pl-load.c under O_STATIC_EXTENSIONS). swipl's build has shared
+# `'$activate_static_extension'/1` (src/pl-load.jl; pl-load.c under O_STATIC_EXTENSIONS). swipl's build has shared
 # objects and no such predicate, so those answers are KNOWN DIFFERENCES: each carries swipl's in a comment.
 # NOT RUN when written (edit-only, FILESEX-2): every expectation on the kernel is UNVERIFIED on the kernel: gate decides.
 using Test, LogicKernel

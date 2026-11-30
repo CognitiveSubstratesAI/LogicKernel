@@ -110,7 +110,7 @@ include("os/pl-tai.jl")       # swipl-devel src/os/pl-tai.c — stamp_date_time/
 include("os/pl-locale.jl")    # swipl-devel src/os/pl-locale.c — locale_create/3, locale_property/2, set_locale/1 (CT1 LOCALE; needs the FLI, so loaded after the kernel)
 include("../packages/clib/error.jl")   # swipl-devel packages/clib/error.c — pl_error, ERR_ERRNO only (FILESEX-1)
 include("../packages/clib/files.jl")   # swipl-devel packages/clib/files.c — set_time_file/3, link_file/3, file_mode_/2, chmod_/2 (FILESEX-1)
-include("pl-load-static.jl")   # swipl-devel src/pl-load.c — '$activate_static_extension'/1 and bindForeign (FILESEX-1)
+include("pl-load.jl")          # swipl-devel src/pl-load.c — '$activate_static_extension'/1 and bindForeign (FILESEX-1)
 include("pl-ext.jl")           # swipl-devel src/pl-ext.c — registering the built-ins; their dispatch
 include("gd_template.jl")       # ORIGINAL — the template database: a copy of a booted PL_global_data{T} per new database (LB4 b1, dormant)
 include("boot_image.jl")       # ORIGINAL — the readers of a booted database: T1 predicates, T3 source files (LB4 b1-3)
