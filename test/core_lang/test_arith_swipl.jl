@@ -2983,9 +2983,7 @@ end
     @test length(Set(d)) > 395
     @test 0.4 < sum(d) / length(d) < 0.6
     @test count(<(0.5), d) in 150:250
-    # the lowest of 53 bits is used. `mpf_get_d` keeps 53 SIGNIFICANT bits of x * 2^-64, so the bit at
-    # 2^-53 is set in a quarter of all draws among those >= 0.5 (swipl 10.1.20, 300000 draws: 0.249)
-    @test count(v -> v >= 0.5 && (v * 2.0^53) % 2.0 == 1.0, d) > 50
+    @test count(v -> (v * 2.0^53) % 2.0 == 1.0, d) > 100       # the lowest of 53 bits is used
     @test all(
         v -> 0.0 < v < 1.0, [lk_value(_ais(_af(:random_float))) for _ in 1:50]
     )
