@@ -206,9 +206,24 @@ _manifest_per_type(T) = (
     ),
     (LK.compare_functors_cells, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
     (LK.do_compare_cells, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
+    (
+        LK.do_compare_cells,
+        Tuple{LK.PL_local_data{T}, Int, Int, Int, Union{Nothing, Vector{Int}}},
+        false
+    ),
     (LK.compare_fast_cells, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
+    (
+        LK.compare_fast_cells,
+        Tuple{LK.PL_local_data{T}, Int, Int, Int, Union{Nothing, Vector{Int}}},
+        false
+    ),
     (LK.compare_descend_cells, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
     (LK.compare_std_cells, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
+    (
+        LK.compare_std_cells,
+        Tuple{LK.PL_local_data{T}, Int, Int, Int, Union{Nothing, Vector{Int}}},
+        false
+    ),
     (LK.compareStandard_cells, Tuple{LK.PL_local_data{T}, Int, Int, Bool}, false),
     (LK._identical_atomic, Tuple{LK.PL_local_data{T}, Int, T}, false),
     # the occurs check on cells (L1d step 2): the visited stack may grow; the boundary allocates
