@@ -4602,6 +4602,37 @@ _manifest_zip(T) = begin
 end
 _manifest_zip_plain() = ((LK.rc_strerror, Tuple{Int}, false),)
 
+# FILESEX-1 — library(filesex)'s foreign half (packages/clib/error.jl, files.jl) and the static-extension route
+# (src/pl-load-static.jl). Checked for every payload type; statx, C's (long) and time(NULL), and the registration
+# table, once.
+_manifest_filesex(T) = begin
+    GD = LK.PL_global_data{T}
+    LD = LK.PL_local_data{T}
+    MOD = LK.module_t{T}
+    (
+        (LK.pl_error, Tuple{LD, Int, Int, String, String, Int}, false),
+        (LK.add_time_option, Tuple{LD, Int, Symbol, Int}, false),
+        (LK.close_list, Tuple{LD, Int}, false),
+        (LK.get_time_option, Tuple{LD, Int, Symbol, Int}, false),
+        (LK.install_files, Tuple{GD, LD, MOD}, false),
+        (LK.notify_registered_foreign, Tuple{GD, LD, T, Int, MOD}, false),
+        (LK.bindForeign!, Tuple{GD, LD, MOD, String, Int, Int, UInt8}, false),
+        (LK.activate_static_extension, Tuple{GD, LD, MOD, String}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
+                LK.pl_set_time_file3_va, LK.pl_file_mode2_va, LK.pl_chmod2_va,
+                LK.pl_link_file3_va, LK.pl_activate_static_extension1_va
+            )
+        ]...
+    )
+end
+_manifest_filesex_plain() = (
+    (LK._file_statx, Tuple{String}, false),
+    (LK._c_long, Tuple{Float64}, false),
+    (LK._c_time, Tuple{}, false),
+    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_load)}, false)
+)
+
 # LB2b — locating files: os/pl-files.c, os/pl-glob.c and the file-name helpers of os/pl-os.c
 # (src/os/pl-files.jl, src/os/pl-glob.jl, src/os/pl-os.jl). The methods that take the local data (`ld`) are
 # checked for every payload type; the ones on plain strings, integers and byte vectors once, below.
@@ -5420,6 +5451,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_zip(_M2)...,
     _manifest_zip(_M3)...,
     _manifest_zip_plain()...,
+    _manifest_filesex(_M1)...,
+    _manifest_filesex(_M2)...,
+    _manifest_filesex(_M3)...,
+    _manifest_filesex_plain()...,
     _MANIFEST_LB2B_FREE...,
     _MANIFEST_TR2_FREE...,
     _manifest_tx1(_M1)...,
