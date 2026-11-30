@@ -47,6 +47,9 @@ UPMONO = [TMON, TMONL, TMSUB, TMREU]
 # TB7-find-dep-* mutants survived for want of a target (D-0238, D-0867 S1). Listed after TMIN: the driver stops at the first failing target.
 TW2 = "test/core_lang/test_tabling_w2_swipl.jl"
 TARGETS = [TR7, TM, TI, TMIN, TW2] + UPMONO
+# White-box rows wb01 and wb02, FIRST in the targets of TB7-scc-complete-false and TB7-reeval-prepare-lazy only: the driver
+# stops at the first failing target, so a failing row there decides before a file that runs a program under the mutant.
+TWB = "test/core_lang/test_tabling_tb7_wb.jl"
 # TB7M5 (the refusal sites lifted from the merged tree, audit D-0238): every file that reaches the lifted code through start_tabling, a tabled call or the
 # variant-table predicates. KILL ROWS: idg08-idg10 (swipl-pinned, TI), idg16-idg27 (white-box, TI), mono09 (swipl-pinned, TM).
 TARGETS5 = [TR7, TM, TI, TMIN, TV, TW, TA, TF, AB] + UPMONO
@@ -228,7 +231,7 @@ MUTANTS = [
          old='            if mdep !== nothing && !mdep_is_empty(gd, gd.tries[dep.atrie], mdep)\n',
          new='            if mdep !== nothing && mdep_is_empty(gd, gd.tries[dep.atrie], mdep)\n'),
     dict(id='TB7-scc-complete-false (KILL mono03/mono06: a valid dependency is reported invalid; row l05 l07 q06 q07 q08 of TB7ROWS (TR7), expected, unverified)',
-         file=TAB, targets=TARGETS,
+         file=TAB, targets=[TWB] + TARGETS,
          old='            if dep.falsecount != 0\n',
          new='            if dep.falsecount == 0\n'),
     dict(id='TB7-scc-complete-mono (KILL mono06: a monotonic dependency is reported invalid, a non-monotonic not)',
@@ -272,7 +275,7 @@ MUTANTS = [
          old='    ld.tabling.in_assert_propagation = v != 0\n',
          new='    ld.tabling.in_assert_propagation = v == 0\n'),
     dict(id='TB7-reeval-prepare-lazy (KILL mono06: the reevaluation of a lazy table is prepared for an eager one; row q09 q10 of TB7ROWS (TR7), expected, unverified)',
-         file=TAB, targets=TARGETS,
+         file=TAB, targets=[TWB] + TARGETS,
          old='        if idg !== nothing && idg.falsecount != 0 && idg.monotonic && idg.lazy\n',
          new='        if idg !== nothing && idg.falsecount != 0 && idg.monotonic && !idg.lazy\n'),
     dict(id='TB7-reeval-done-count (KILL mono02/mono06: a table whose answers changed is called unchanged; row q09 of TB7ROWS (TR7), expected, unverified)',
@@ -478,4 +481,5 @@ TARGETS = TARGETS + [
     "test/core_lang/test_tabling_answers_swipl.jl",
     "test/core_lang/test_tabling_wfs_swipl.jl",
     "test/core_lang/test_tabling_abolish_swipl.jl",
+    TWB,
 ]
