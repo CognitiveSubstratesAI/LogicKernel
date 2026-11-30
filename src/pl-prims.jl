@@ -1523,7 +1523,7 @@ function do_compare_cells(
         rc = compare_primitives_cells(ld, k1, w1, p1, k2, w2, p2, mode)
         if rc != CMP_COMPOUND
             rc == CMP_EQUAL && continue
-            if rc == CMP_UNDECIDED
+            if rc == CMP_UNDECIDED && cul isa Vector{Int}
                 (cul::Vector{Int})[1] = a1                   # *c1 = p1
                 cul[2] = a2                                  # *c2 = p2
             end
@@ -1556,7 +1556,7 @@ function compare_fast_cells(
     k1, w1, p1 = _deref_loc(ld, l1)
     k2, w2, p2 = _deref_loc(ld, l2)
     rc = compare_primitives_cells(ld, k1, w1, p1, k2, w2, p2, mode)
-    if rc == CMP_UNDECIDED
+    if rc == CMP_UNDECIDED && cul isa Vector{Int}
         (cul::Vector{Int})[1] = l1                           # *c1 = p1
         cul[2] = l2                                          # *c2 = p2
     end
@@ -1632,7 +1632,7 @@ function compare_std_cells(
         !(is_acyclic_cells(ld, l1) && is_acyclic_cells(ld, l2))   # upstream's shortcut (L1d step 3)
         rc2, i1, i2 = compare_descend_cells(ld, l1, l2, mode)
         if rc2 == CMP_UNDECIDED || rc2 == CMP_INCOMPARABLE
-            if mode == CMP_MODE_PARTIAL
+            if mode == CMP_MODE_PARTIAL && cul isa Vector{Int}
                 (cul::Vector{Int})[1] = i1                 # *c1 = i1
                 cul[2] = i2                                # *c2 = i2
                 rc = rc2

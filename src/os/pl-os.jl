@@ -728,7 +728,7 @@ function TemporaryFile(
         sep = isempty(id) ? "" : "_"
         esep = isempty(ext) ? "" : "."
         temp = string(tmpdir, "/swipl_", id, sep, Libc.getpid(), "_", tmpid, esep, ext)
-        ncodeunits(temp) >= PATH_MAX && return ENAMETOOLONG
+        ncodeunits(temp) >= PATH_MAX && return Int(ENAMETOOLONG)
         file = nothing
         if with_file
             file = try
@@ -741,7 +741,7 @@ function TemporaryFile(
             catch e
                 e isa Base.IOError || rethrow()
                 -e.code == EEXIST && continue       # goto retry
-                return -e.code
+                return Int(-e.code)
             end
         end
         push!(gd.os_tmp_files, temp)                # addNewHTable(GD->os.tmp_files, tname, true)

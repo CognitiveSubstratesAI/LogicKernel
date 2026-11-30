@@ -54,7 +54,7 @@ MUTANTS = [
          new='''        (r1 == 0 || r2 == 0) &&'''),
     # ── do_compare_cells: the culprit pair ───────────────────────────────────────────────────────────────
     dict(id="PC-D1 do_compare_cells does not store the culprit pair", file=P, targets=TS,
-         old='''            if rc == CMP_UNDECIDED
+         old='''            if rc == CMP_UNDECIDED && cul isa Vector{Int}
                 (cul::Vector{Int})[1] = a1                   # *c1 = p1
                 cul[2] = a2                                  # *c2 = p2
             end
@@ -71,13 +71,13 @@ MUTANTS = [
 ''',
          new=""),
     dict(id="PC-D5 do_compare_cells stores the culprit pair for every non-equal answer", file=P, targets=TS,
-         old='''            if rc == CMP_UNDECIDED
+         old='''            if rc == CMP_UNDECIDED && cul isa Vector{Int}
                 (cul::Vector{Int})[1] = a1                   # *c1 = p1''',
          new='''            if true
                 (cul::Vector{Int})[1] = a1                   # *c1 = p1'''),
     # ── compare_fast_cells ───────────────────────────────────────────────────────────────────────────────
     dict(id="PC-F1 compare_fast_cells does not store the culprit pair of the top pair", file=P, targets=TS,
-         old='''    if rc == CMP_UNDECIDED
+         old='''    if rc == CMP_UNDECIDED && cul isa Vector{Int}
         (cul::Vector{Int})[1] = l1                           # *c1 = p1
         cul[2] = l2                                          # *c2 = p2
     end
@@ -90,7 +90,7 @@ MUTANTS = [
          old='''        cul[2] = l2                                          # *c2 = p2''',
          new='''        cul[2] = l1'''),
     dict(id="PC-F4 compare_fast_cells stores the culprit pair for every answer", file=P, targets=TS,
-         old='''    if rc == CMP_UNDECIDED
+         old='''    if rc == CMP_UNDECIDED && cul isa Vector{Int}
         (cul::Vector{Int})[1] = l1                           # *c1 = p1''',
          new='''    if true
         (cul::Vector{Int})[1] = l1                           # *c1 = p1'''),
@@ -108,7 +108,7 @@ MUTANTS = [
          new='''                cul[2] = i2                                # *c2 = i2
 '''),
     dict(id="PC-S3 the slow walk's undecided/incomparable replaces the fast result in every mode", file=P, targets=TS,
-         old='''            if mode == CMP_MODE_PARTIAL
+         old='''            if mode == CMP_MODE_PARTIAL && cul isa Vector{Int}
                 (cul::Vector{Int})[1] = i1                 # *c1 = i1''',
          new='''            if true
                 (cul::Vector{Int})[1] = i1                 # *c1 = i1'''),
@@ -141,38 +141,42 @@ MUTANTS = [
          old='''    if !(k == DU_CELL || k == DU_ATTVAR)                     # !canBind(*d): Order is given, validate''',
          new='''    if false                                                 # !canBind(*d): Order is given, validate'''),
     dict(id="PC-E2 an atom other than <, =, > is accepted as the Order", file=P, targets=T,
-         old='''            if !(kk == sym_key(mk_sym(T, :<)) || kk == sym_key(mk_sym(T, :(=))) ||
-                 kk == sym_key(mk_sym(T, :>)))
+         old='''            if !(
+                kk == sym_key(mk_sym(T, :<)) || kk == sym_key(mk_sym(T, :(=))) ||
+                kk == sym_key(mk_sym(T, :>))
+            )
                 PL_error(ld, ERR_DOMAIN, mk_sym(T, :partial_order), A1)
                 return FFALSE
             end
 ''',
-         new=""),
+         new=''''''),
     dict(id="PC-E3 the atom > is refused as the Order", file=P, targets=T,
-         old='''                 kk == sym_key(mk_sym(T, :>)))
-                PL_error(ld, ERR_DOMAIN, mk_sym(T, :partial_order), A1)''',
-         new='''                 false)
-                PL_error(ld, ERR_DOMAIN, mk_sym(T, :partial_order), A1)'''),
+         old='''                kk == sym_key(mk_sym(T, :>))
+            )''',
+         new='''                false
+            )'''),
     dict(id="PC-E4 the atom = is refused as the Order", file=P, targets=T,
-         old='''            if !(kk == sym_key(mk_sym(T, :<)) || kk == sym_key(mk_sym(T, :(=))) ||''',
-         new='''            if !(kk == sym_key(mk_sym(T, :<)) ||'''),
+         old='''                kk == sym_key(mk_sym(T, :<)) || kk == sym_key(mk_sym(T, :(=))) ||''',
+         new='''                kk == sym_key(mk_sym(T, :<)) ||'''),
     dict(id="PC-E5 the atom < is refused as the Order", file=P, targets=T,
-         old='''            if !(kk == sym_key(mk_sym(T, :<)) || kk == sym_key(mk_sym(T, :(=))) ||''',
-         new='''            if !(kk == sym_key(mk_sym(T, :(=))) ||'''),
+         old='''                kk == sym_key(mk_sym(T, :<)) || kk == sym_key(mk_sym(T, :(=))) ||''',
+         new='''                kk == sym_key(mk_sym(T, :(=))) ||'''),
     dict(id="PC-E6 a given undecided/2 is refused as the Order", file=P, targets=T,
-         old='''                 (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
-                  ld.gstack[valPtr(w)] == f_incomparable))''',
-         new='''                 (false ||
-                  ld.gstack[valPtr(w)] == f_incomparable))'''),
+         old='''            (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
+             ld.gstack[valPtr(w)] == f_incomparable)''',
+         new='''            (false ||
+             ld.gstack[valPtr(w)] == f_incomparable)'''),
     dict(id="PC-E7 a given incomparable/2 is refused as the Order", file=P, targets=T,
-         old='''                 (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
-                  ld.gstack[valPtr(w)] == f_incomparable))''',
-         new='''                 (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
-                  false))'''),
+         old='''            (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
+             ld.gstack[valPtr(w)] == f_incomparable)''',
+         new='''            (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
+             false)'''),
     dict(id="PC-E8 a compound other than undecided/2, incomparable/2 is accepted as the Order", file=P, targets=T,
-         old='''        elseif !(k == DU_WORD && _is_gcompound(w) &&         # isTerm(*d) && (FUNCTOR_undecided2 ||
-                 (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
-                  ld.gstack[valPtr(w)] == f_incomparable))
+         old='''        elseif !(
+            k == DU_WORD && _is_gcompound(w) &&         # isTerm(*d) && (FUNCTOR_undecided2 ||
+            (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
+             ld.gstack[valPtr(w)] == f_incomparable)
+        )
             PL_error(ld, ERR_DOMAIN, mk_sym(T, :partial_order), A1)
             return FFALSE
         end
@@ -180,13 +184,11 @@ MUTANTS = [
          new='''        end
 '''),
     dict(id="PC-E9 the domain error of a refused Order names another domain", file=P, targets=T,
-         old='''        elseif !(k == DU_WORD && _is_gcompound(w) &&         # isTerm(*d) && (FUNCTOR_undecided2 ||
-                 (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
-                  ld.gstack[valPtr(w)] == f_incomparable))
+         old='''             ld.gstack[valPtr(w)] == f_incomparable)
+        )
             PL_error(ld, ERR_DOMAIN, mk_sym(T, :partial_order), A1)''',
-         new='''        elseif !(k == DU_WORD && _is_gcompound(w) &&         # isTerm(*d) && (FUNCTOR_undecided2 ||
-                 (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
-                  ld.gstack[valPtr(w)] == f_incomparable))
+         new='''             ld.gstack[valPtr(w)] == f_incomparable)
+        )
             PL_error(ld, ERR_DOMAIN, mk_sym(T, :order), A1)'''),
     dict(id="PC-E10 an attributed variable as the Order is validated like a given one", file=P, targets=T,
          old='''    if !(k == DU_CELL || k == DU_ATTVAR)                     # !canBind(*d): Order is given, validate''',
