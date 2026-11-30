@@ -78,7 +78,7 @@ const foreigns = (
 
 # The PRED_DEF tables, in `initBuildIns`' order (pl-ext.c:501-574: arith, bag, comp, list, module, prims, variant,
 # copyterm, prologflag, trace, pro, read, thread (THREAD-EXIT), wic (LB3), file (S1), files, glob (LB2b), ctype (CT1a: setlocale/3), setup (pl-setup.c: $set_prolog_stack/4, trim_stacks/0, $on_signal/4, prolog_alert_signal/2; TRIMST and R2), proc, srcfile (LB2), write, system, op, rec (D1: erase/1; D2: the recorded database), attvar — AV2, Y1; gvar — G1; dict — BOOTPRED (pl-ext.c:536-574: locale and debug, between gvar and dict, are left out); term,
-# termhash and bisim (lane F), between op and attvar upstream, sit after error/event here; strings (T2), tabling and wrap, then ctype_pred (CT1b: char_type/2, code_type/2, in src/os/pl-ctype-pred.jl), then tai (TAI1: stamp_date_time/3, date_time_stamp/2, format_time/3,4, in src/os/pl-tai.jl), then locale (CT1 LOCALE: locale_property/2, locale_create/3, locale_destroy/1, set_locale/1, current_locale/1, in src/os/pl-locale.jl) then coverage (lane F: the $cov_* predicates, in src/pl-coverage.jl), then profile (lane F: pl-prof.c, in src/pl-prof.jl) then zip (ZIP1: the zip predicates, in src/pl-zip.jl), then flag (FL1: get_flag/2, set_flag/2, in src/pl-flag.jl; upstream's place is between comp and init) are appended last); and the two dispatch tables. A comment, not a docstring,
+# termhash and bisim (lane F), between op and attvar upstream, sit after error/event here; strings (T2), tabling and wrap, then ctype_pred (CT1b: char_type/2, code_type/2, in src/os/pl-ctype-pred.jl), then tai (TAI1: stamp_date_time/3, date_time_stamp/2, format_time/3,4, in src/os/pl-tai.jl), then locale (CT1 LOCALE: locale_property/2, locale_create/3, locale_destroy/1, set_locale/1, current_locale/1, in src/os/pl-locale.jl) then coverage (lane F: the $cov_* predicates, in src/pl-coverage.jl), then profile (lane F: pl-prof.c, in src/pl-prof.jl) then zip (ZIP1: the zip predicates, in src/pl-zip.jl), gc, then flag (FL1: get_flag/2, set_flag/2, in src/pl-flag.jl; upstream's place is between comp and init), then load (FILESEX-1: `$activate_static_extension`/1, in src/pl-load-static.jl; upstream's list is pl-load.c's dlopen, whose place in pl-ext.c initBuildIns is between format and system) are appended last); and the two dispatch tables. A comment, not a docstring,
 # as for every module-level constant the global-state lint reads.
 const _PRED_TABLES = (
     PL_predicates_from_atom, PL_predicates_from_arith, PL_predicates_from_bag,
@@ -109,7 +109,8 @@ const _PRED_TABLES = (
     PL_predicates_from_profile,
     PL_predicates_from_zip,
     PL_predicates_from_gc,
-    PL_predicates_from_flag
+    PL_predicates_from_flag,
+    PL_predicates_from_load
 )
 const _FOREIGN_VA = (
     PL_predicates_from_atom..., PL_predicates_from_arith..., PL_predicates_from_bag...,
@@ -140,8 +141,15 @@ const _FOREIGN_VA = (
     PL_predicates_from_profile...,
     PL_predicates_from_zip...,
     PL_predicates_from_gc...,
-    PL_predicates_from_flag...
+    PL_predicates_from_flag...,
+    PL_predicates_from_load...,
+    clib_files_extension...
 )
+# FILESEX-1: the static extensions' tables (src/pl-load-static.jl) sit in `_FOREIGN_VA` AFTER the built-ins and are
+# not in `_PRED_TABLES`: `initBuildIns!` does not register them; `install_files` binds them on demand, entry `k` at
+# dispatch index `_EXT_FILES_FIRST + k`. `_N_BUILTIN_VA` is the number of built-in entries.
+const _N_BUILTIN_VA = length(_FOREIGN_VA) - length(clib_files_extension)
+const _EXT_FILES_FIRST = _N_BUILTIN_VA
 const _FOREIGN_DET = foreigns
 
 "A registration table's entries as `(name, arity, flags)` — what `registerBuiltins!` reads of them."
@@ -215,7 +223,7 @@ function initBuildIns!(gd::PL_global_data{T})::Nothing where {T}
     registerBuiltins!(gd, _extension_sigs(foreigns), 0)
     # (a recursive walk over the tuple: a `map` over 32 or more entries is not inferred, see `_register_tables!`)
     first = _register_tables!(gd, 0, _PRED_TABLES)
-    @assert first == length(_FOREIGN_VA)
+    @assert first == _N_BUILTIN_VA
     setBuiltinPredicateProperties!(gd)
     return nothing
 end

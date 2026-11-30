@@ -1,0 +1,281 @@
+# UPSTREAM: swipl-devel packages/clib/files.c @ ed3593ebb246
+# CLASS: code
+# COPYRIGHT: Copyright (c)  2002-2012, University of Amsterdam
+# COPYRIGHT: VU University Amsterdam
+#
+# FILESEX-1 (packages/clib/files.c): the foreign half of library(filesex): set_time_file/3, link_file/3,
+# file_mode_/2 and chmod_/2, registered by `install_files` when `use_foreign_library(foreign(files))` runs
+# through `'$activate_static_extension'/1` (src/pl-load-static.jl).
+#
+# DIVERGES (named once here, cited by the functions):
+#   (1) the Windows branches (`__WINDOWS__`) and the HAVE_UTIME / `ERR_NOTIMPLEMENTED` variants are left to a
+#       later step: Linux only, where utime(2), chmod(2), link(2) and symlink(2) all exist;
+#   (2) the predicates use the `PL_FA_VARARGS` convention (`t0, ac, ctx`) where upstream registers flags 0
+#       (the kernel's dispatch is a static branch tree, src/pl-ext.jl, no function pointers); the predicate
+#       property `foreign` shows the varargs flag the other ported built-ins show;
+#   (3) `statx(2)` where upstream calls `stat(2)`: `Base.stat` carries no access time; the offsets of
+#       `struct statx` (stx_mode 28, stx_atime 64, stx_ctime 96, stx_mtime 112) were checked with offsetof;
+#   (4) `FUNCTOR_access1`, `FUNCTOR_modified1`, `FUNCTOR_changed1`, `ATOM_now`, `ATOM_hard` and `ATOM_symbolic`
+#       are made where they are used, not cached in statics by `install_files`;
+#   (5) the library is reached by the static-extension route, not by a shared object (the kernel does not
+#       offer `open_shared_object`); the path to a loader that runs a registered function pointer is the
+#       LOADER1 step (`PL_register_foreign` with function-pointer dispatch);
+#   (6) `(long)f` of a float outside the range of `long` (and NaN) is undefined in C: here it is
+#       `typemin(Int64)`, what x86-64's `cvttsd2si` yields.
+
+# ORIGINAL (FILESEX-1): `statx(2)` of <sys/stat.h> as `statfunc` of files.c needs it: the flags and the
+# buffer layout of the Linux kernel's `struct statx` (256 bytes).
+"`AT_FDCWD` of <fcntl.h>: the working directory."
+const _AT_FDCWD = Cint(-100)
+"`STATX_BASIC_STATS` of <linux/stat.h>: every field `struct stat` carries."
+const _STATX_BASIC_STATS = Cuint(0x7ff)
+"The offsets, in bytes, of the fields of `struct statx` files.c reads (checked with `offsetof`)."
+const _STATX_MODE = 28
+const _STATX_ATIME = 64
+const _STATX_CTIME = 96
+const _STATX_MTIME = 112
+
+# PORT: files.c statfunc
+# DIVERGES: (3) `statx(2)`, following symbolic links as `stat(2)` does; returns `(st_mode, st_atime,
+# st_mtime, st_ctime)`, or the `errno` of the failure as an `Int`.
+"The mode and the access, modification and status-change times of `name` (seconds), or the `errno` of the failure."
+function _file_statx(name::String)::Union{NTuple{4, Int}, Int}
+    buf = zeros(UInt8, 256)
+    rc = ccall(
+        (:statx, LIBC), Cint, (Cint, Cstring, Cint, Cuint, Ptr{UInt8}), _AT_FDCWD, name, 0,
+        _STATX_BASIC_STATS, buf
+    )
+    rc == 0 || return Int(Libc.errno())
+    return GC.@preserve buf (
+        Int(unsafe_load(Ptr{UInt16}(pointer(buf) + _STATX_MODE))),
+        Int(unsafe_load(Ptr{Int64}(pointer(buf) + _STATX_ATIME))),
+        Int(unsafe_load(Ptr{Int64}(pointer(buf) + _STATX_MTIME))),
+        Int(unsafe_load(Ptr{Int64}(pointer(buf) + _STATX_CTIME)))
+    )
+end
+
+# ORIGINAL (FILESEX-1): C's `(long)f` and `time(NULL)`.
+# DIVERGES: (6) a float out of the range of `Int64`, and NaN, give `typemin(Int64)`.
+"C's conversion `(long)f` of a double: truncation toward zero (x86-64's result for an unrepresentable `f`)."
+function _c_long(f::Float64)::Int
+    (isfinite(f) && -9.223372036854775808e18 <= f < 9.223372036854775808e18) || return typemin(Int)
+    return Int(trunc(f))
+end
+
+"`time(NULL)`: the seconds since the epoch."
+_c_time()::Int = Int(ccall((:time, LIBC), Int64, (Ptr{Cvoid},), C_NULL))
+
+# PORT: files.c add_time_option
+# DIVERGES: (4) `f` is the functor's name (arity 1); the result is a Bool as upstream's `bool`.
+"""
+Unify the `f(Time)` element of the option list `list` with the float `time`, appending it when absent
+(files.c); false if the list is not open enough.
+"""
+function add_time_option(
+    ld::PL_local_data{T}, list::term_t, f::Symbol, time::Int
+)::Bool where {T}
+    tail = PL_copy_term_ref(ld, list)
+    head = PL_new_term_ref(ld)
+
+    while PL_get_list(ld, tail, head, tail)
+        if PL_unify_functor(ld, head, mk_sym(T, f), 1)
+            a = PL_new_term_ref(ld)
+            return _PL_get_arg(ld, 1, head, a) && PL_unify_float(ld, a, Float64(time))
+        end
+    end
+
+    if PL_unify_list(ld, tail, head, tail)
+        # PL_unify_term(head, PL_FUNCTOR, f, PL_FLOAT, (double)time)
+        a = PL_new_term_ref(ld)
+        return PL_unify_functor(ld, head, mk_sym(T, f), 1) && _PL_get_arg(ld, 1, head, a) &&
+            PL_unify_float(ld, a, Float64(time))
+    end
+
+    return false
+end
+
+# PORT: files.c close_list
+"Close the open list `list` with `[]` (files.c)."
+function close_list(ld::PL_local_data{T}, list::term_t)::Bool where {T}
+    tail = PL_copy_term_ref(ld, list)
+    head = PL_new_term_ref(ld)
+
+    while PL_get_list(ld, tail, head, tail)
+    end
+
+    return PL_unify_nil(ld, tail)
+end
+
+# PORT: files.c get_time_option
+# DIVERGES: (4) `f` is the functor's name (arity 1); returns the time, or `nothing` after raising
+# `type_error(time, A)` (upstream: false); (6) the truncation `(long)f`. The first element `f(A)` decides:
+# `A` a number is truncated (1000000000.7 gives 1000000000), the atom `now` is `time(NULL)`.
+"The time the option `f(Time)` of the list `list` gives, `def` when there is none (files.c)."
+function get_time_option(
+    ld::PL_local_data{T}, list::term_t, f::Symbol, def::Int
+)::Union{Nothing, Int} where {T}
+    tail = PL_copy_term_ref(ld, list)
+    head = PL_new_term_ref(ld)
+
+    while PL_get_list(ld, tail, head, tail)
+        if PL_is_functor(ld, head, mk_sym(T, f), 1)
+            a = PL_new_term_ref(ld)
+
+            _PL_get_arg(ld, 1, head, a)
+            v = PL_get_float(ld, a)
+            if v === nothing
+                now = PL_get_atom(ld, a)
+                if now !== nothing && sym_key(now) == sym_key(mk_sym(T, :now))
+                    return _c_time()
+                else
+                    PL_type_error(ld, "time", a)
+                    return nothing
+                end
+            end
+            return _c_long(v)
+        end
+    end
+
+    return def
+end
+
+# PORT: files.c pl_set_time_file as pl_set_time_file3_va
+# (PL_register_foreign("set_time_file", 3, pl_set_time_file, 0))
+# DIVERGES: (1) Linux: `utime(2)` is the setter, as upstream's HAVE_UTIME branch; (2) varargs; (3) `statx(2)`.
+"`set_time_file(+File, -OldTimes, +NewTimes)`: query and set the access, modification and status-change times (files.c)."
+function pl_set_time_file3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    spec, old, new = PL__t0, PL__t0 + 1, PL__t0 + 2
+    name = PL_get_file_name(ld, spec, 0)
+    name === nothing && return FFALSE
+
+    sb = _file_statx(name)
+    if sb isa Int
+        return pl_error(ld, CLIB_ERR_ERRNO, sb, "stat", "file", spec) ? FTRUE : FFALSE
+    end
+    _, st_atime, st_mtime, st_ctime = sb
+
+    add_time_option(ld, old, :access, st_atime)
+    add_time_option(ld, old, :modified, st_mtime)
+    add_time_option(ld, old, :changed, st_ctime)
+    close_list(ld, old)
+
+    if !PL_get_nil(ld, new)
+        actime = get_time_option(ld, new, :access, st_atime)
+        actime === nothing && return FFALSE
+        modtime = get_time_option(ld, new, :modified, st_mtime)
+        modtime === nothing && return FFALSE
+
+        if ccall((:utime, LIBC), Cint, (Cstring, Ptr{Int64}), name, Int64[actime, modtime]) != 0
+            return pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "set_time", "file", spec) ?
+                FTRUE : FFALSE
+        end
+    end
+
+    return FTRUE
+end
+
+# PORT: files.c pl_file_mode as pl_file_mode2_va
+# (PL_register_foreign("file_mode_", 2, pl_file_mode, 0))
+# DIVERGES: (2) varargs; (3) `statx(2)`.
+"`file_mode_(+File, -Mode)`: the `st_mode` of `File` (files.c)."
+function pl_file_mode2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    spec, mode = PL__t0, PL__t0 + 1
+    name = PL_get_file_name(ld, spec, 0)
+    name === nothing && return FFALSE
+
+    sb = _file_statx(name)
+    if sb isa Int
+        return pl_error(ld, CLIB_ERR_ERRNO, sb, "stat", "file", spec) ? FTRUE : FFALSE
+    end
+
+    return PL_unify_integer(ld, mode, sb[1]) ? FTRUE : FFALSE
+end
+
+# PORT: files.c pl_chmod as pl_chmod2_va
+# (PL_register_foreign("chmod_", 2, pl_chmod, 0), under HAVE_CHMOD)
+# DIVERGES: (1) Linux: `chmod(2)`; (2) varargs. The object of the permission and existence errors is the MODE
+# term, as upstream passes it (`ERR_ERRNO, errno, "chmod", "file", mode`): kept.
+"`chmod_(+File, +Mode)`: set the permission bits of `File` (files.c)."
+function pl_chmod2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    spec, mode = PL__t0, PL__t0 + 1
+    name = PL_get_file_name(ld, spec, 0)
+    name === nothing && return FFALSE
+    imode = PL_get_integer_ex(ld, mode)
+    imode === nothing && return FFALSE
+
+    if ccall((:chmod, LIBC), Cint, (Cstring, Cuint), name, imode % Cuint) != 0
+        return pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "chmod", "file", mode) ? FTRUE :
+            FFALSE
+    end
+
+    return FTRUE
+end
+
+# PORT: files.c pl_link_file as pl_link_file3_va
+# (PL_register_foreign("link_file", 3, pl_link_file, 0))
+# DIVERGES: (1) Linux: `link(2)` and `symlink(2)`; (2) varargs; (4) `hard` and `symbolic` compared by name.
+# `how` that is no atom is `type_error(atom, How)`; an atom other than `hard` and `symbolic` is
+# `domain_error(link_type, How)`; a failed call's error is on the TO name (`pl_error(…, "link", "file", to)`).
+"`link_file(+From, +To, +Type)`: make `To` a `hard` or `symbolic` link to `From` (files.c)."
+function pl_link_file3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    from, to, how = PL__t0, PL__t0 + 1, PL__t0 + 2
+    fname = PL_get_file_name(ld, from, PL_FILE_OSPATH)
+    fname === nothing && return FFALSE
+    tname = PL_get_file_name(ld, to, PL_FILE_OSPATH)
+    tname === nothing && return FFALSE
+
+    hname = PL_get_atom(ld, how)
+    if hname === nothing
+        return PL_type_error(ld, "atom", how) ? FTRUE : FFALSE
+    end
+
+    if sym_key(hname) == sym_key(mk_sym(T, :hard))
+        if ccall((:link, LIBC), Cint, (Cstring, Cstring), fname, tname) != 0
+            return pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "link", "file", to) ? FTRUE :
+                FFALSE
+        end
+    elseif sym_key(hname) == sym_key(mk_sym(T, :symbolic))
+        if ccall((:symlink, LIBC), Cint, (Cstring, Cstring), fname, tname) != 0
+            return pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "link", "file", to) ? FTRUE :
+                FFALSE
+        end
+    else
+        return PL_domain_error(ld, "link_type", how) ? FTRUE : FFALSE
+    end
+
+    return FTRUE
+end
+
+# PORT: files.c install_files
+# (the registration table, in upstream's order: set_time_file/3, link_file/3, file_mode_/2, chmod_/2)
+# DIVERGES: (2) varargs; (5) a table of the static-extension route: its entries sit in `_FOREIGN_VA` after the
+# built-ins (src/pl-ext.jl), not in `_PRED_TABLES`, so `initBuildIns!` does not register them.
+"files.c's registration table (`install_files`'s `PL_register_foreign` calls)."
+const clib_files_extension = (
+    PL_extension("set_time_file", 3, pl_set_time_file3_va, PL_FA_VARARGS),
+    PL_extension("link_file", 3, pl_link_file3_va, PL_FA_VARARGS),
+    PL_extension("file_mode_", 2, pl_file_mode2_va, PL_FA_VARARGS),
+    PL_extension("chmod_", 2, pl_chmod2_va, PL_FA_VARARGS)
+)
+
+# PORT: files.c install_files
+# DIVERGES: (4) no statics to set; (5) each predicate is bound into `m` with the dispatch index its entry has
+# in `_FOREIGN_VA` (`_EXT_FILES_FIRST + k`), by `bindForeign!` (src/pl-load-static.jl), where upstream calls
+# `PL_register_foreign` (the caller's context module).
+"Register the predicates of library(files) in the module `m` (files.c `install_files`)."
+function install_files(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
+    for (k, e) in enumerate(clib_files_extension)
+        bindForeign!(gd, ld, m, e.predicate_name, e.arity, _EXT_FILES_FIRST + k, e.flags)
+    end
+    return nothing
+end
