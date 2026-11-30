@@ -553,11 +553,78 @@ const WHATS_HERE_HEADING = "## What is here now"
 # plus `PRED_IMPL("name", …)` and pl-vmi.c's `VMI(NAME, …)` instructions; Prolog — clause heads at column 0; Rust — `fn name`. Good enough to
 # rank what is left; never a reason to claim something "is not upstream" — the exact word search
 # above is the authority for that.
+"""
+For each of `lines` (C source), whether it STARTS inside a block comment. A small lexer that knows string and
+character literals (`'"'` opens no string), `//` comments (a trailing backslash continues one) and `/* */`
+comments, and carries its state across lines. Not `r2_strip_c`, which also strips trailing comments (that
+changes the `;` test of `upstream_names`).
+"""
+function c_lines_in_comment(lines::AbstractVector{<:AbstractString})::Vector{Bool}
+    out = fill(false, length(lines))
+    block = false       # inside /* … */
+    linec = false       # inside a // comment continued by a trailing backslash
+    for (n, l) in enumerate(lines)
+        out[n] = block
+        cs = collect(l)
+        i, len = 1, length(cs)
+        if linec
+            linec = len > 0 && cs[end] == '\\'
+            continue
+        end
+        instr = '\0'    # the closing quote of a literal we are inside, else NUL
+        while i <= len
+            c = cs[i]
+            if block
+                if c == '*' && i < len && cs[i + 1] == '/'
+                    block = false
+                    i += 1
+                end
+            elseif instr != '\0'
+                if c == '\\'
+                    i += 1
+                elseif c == instr
+                    instr = '\0'
+                end
+            elseif c == '"' || c == '\''
+                instr = c
+            elseif c == '/' && i < len && cs[i + 1] == '*'
+                block = true
+                i += 1
+            elseif c == '/' && i < len && cs[i + 1] == '/'
+                linec = cs[end] == '\\'
+                break
+            end
+            i += 1
+        end
+    end
+    return out
+end
+
+"""
+`(predicate name, arity, C name)` of every `PRED_IMPL("name", N, cname, …)` line of the C text `text` that is not
+inside a block comment, in line order. The C name is what the kernel's `# PORT:` marker may carry
+(`# PORT: pl-file.c dalias_stream` for `PRED_IMPL("\$alias_stream", 2, dalias_stream, 0)`).
+"""
+function pred_impls(text::AbstractString)::Vector{Tuple{String, Int, String}}
+    out = Tuple{String, Int, String}[]
+    lines = split(String(text), '\n')
+    skip = c_lines_in_comment(lines)
+    for (n, l) in enumerate(lines)
+        skip[n] && continue
+        m = match(r"^PRED_IMPL\(\s*\"([^\"]+)\"\s*,\s*(\d+)\s*,\s*(\w+)\s*,", l)
+        m === nothing || push!(out, (String(m[1]), parse(Int, m[2]), String(m[3])))
+    end
+    return out
+end
+
 "Function/predicate names defined in an upstream source text (heuristic, see the header)."
 function upstream_names(path::AbstractString, text::AbstractString)::Vector{String}
     names = String[]
     if occursin(r"\.(c|h)$", path)
-        for l in eachline(IOBuffer(text))
+        lines = split(String(text), '\n')
+        incomment = c_lines_in_comment(lines)
+        for (ln, l) in enumerate(lines)
+            incomment[ln] && continue                       # prose inside a block comment, not a definition
             m = match(r"^([A-Za-z_]\w*)\s*\(", l)
             m !== nothing && !endswith(rstrip(l), ";") && !startswith(l, "PRED_IMPL") &&
                 !startswith(l, "VMI(") && push!(names, m[1])
