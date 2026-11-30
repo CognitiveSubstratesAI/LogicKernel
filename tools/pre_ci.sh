@@ -85,7 +85,7 @@ if [ -n "$only" ] && ! printf '%s\n' "$steps" | cut -f1 | grep -qxF -- "$only"; 
 fi
 
 wantv="$(awk 'NR == 1 { print $1 }' tools/WARM_JULIA_VERSION 2> /dev/null)"
-[ -n "$wantv" ] || wantv=1.13.3
+[ -n "$wantv" ] || wantv=1.13.4
 for d in "$HOME"/.julia/juliaup/julia-"$wantv"*/bin; do
     [ -x "$d/julia" ] && PATH="$d:$PATH" && break
 done
