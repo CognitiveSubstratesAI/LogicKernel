@@ -100,6 +100,17 @@ struct PortMarker
     diverges_reason::String
 end
 
+"""
+What `coverage_credits` needs of one function body. `stages`: for each top-level statement of the body, in order, up to
+and including the first one that can return a non-failing value, the names of the functions it evaluates
+unconditionally (a `&&`/`||` evaluates its left side only, an `if` its condition, a loop or `try` nothing).
+`shell`: nothing but argument checks and a constant `return FTRUE`/`return FFALSE`.
+"""
+struct FnFacts
+    stages::Vector{Vector{String}}
+    shell::Bool
+end
+
 struct SourceFile
     rel::String                      # path relative to the package root
     upstreams::Vector{UpstreamRef}
@@ -111,6 +122,7 @@ struct SourceFile
     parts::Vector{UpstreamRef}       # `# UPSTREAM-PARTS:` lines: the upstream files an ORIGINAL mix ports from
     registered::Vector{Tuple{String, Int, String}}   # `PL_extension("name", arity, fn, …)` calls: (name, arity, fn)
     bodied::Set{Int}                 # lines of the PORT markers a definition of the marker's Julia name follows (only in a file with registrations)
+    fnfacts::Dict{String, Vector{FnFacts}}   # per function name, what the refusal / shell tests of `coverage_credits` read (only in a file with registrations or a NotPortedError)
 end
 
 "Default checkout for an upstream repo: `LOGICKERNEL_UPSTREAM_<REPO>` or `~/dev-zone/<repo>`."
@@ -336,6 +348,124 @@ function marker_bodies(
     return out
 end
 
+# ── function bodies: refusal-only and constant-result shells ─────────────────────────────────────
+"A `return` anywhere in `ex` (not in a nested function) of anything but `FFALSE`/`false`: a path that does not fail."
+function _nonfail_return(ex)::Bool
+    ex isa Expr || return false
+    ex.head in (:function, :->) && return false
+    if ex.head === :return
+        v = isempty(ex.args) ? nothing : ex.args[1]
+        return !(v === :FFALSE || v === false)
+    end
+    return any(_nonfail_return, ex.args)
+end
+
+"The names of the calls `ex` makes whatever the data: see `FnFacts`."
+function _uncond_calls!(out::Vector{String}, ex)::Vector{String}
+    ex isa Expr || return out
+    h = ex.head
+    if h === :call
+        n = _callname(ex)
+        n === nothing || push!(out, n)
+        for a in ex.args[2:end]
+            _uncond_calls!(out, a)
+        end
+    elseif h in (:&&, :||, :if, :elseif)
+        _uncond_calls!(out, ex.args[1])
+    elseif h in (:for, :while, :try, :function, :->, :let, :quote, :macrocall, :do)
+        # nothing is certain to run
+    else
+        for a in ex.args
+            _uncond_calls!(out, a)
+        end
+    end
+    return out
+end
+
+"A pure argument check: symbols, literals, `===`, arithmetic and `PL_get_*`/`PL_is_*` calls over them."
+function _argish(ex)::Bool
+    ex isa Expr || return true
+    if ex.head === :call
+        n = _callname(ex)
+        n === nothing && return false
+        (n in ("===", "!==", "==", "!=", "+", "-", "!", "<", ">", "<=", ">=") ||
+         startswith(n, "PL_get_") || startswith(n, "PL_is_") || startswith(n, "PL_skip_list")) ||
+            return false
+        return all(_argish, ex.args[2:end])
+    elseif ex.head in (:tuple, :(::), :curly, :., :ref)
+        return all(_argish, ex.args)
+    elseif ex.head === :(=)       # a local (or a tuple of locals) only: a field or an element is a state change
+        lhs = ex.args[1]
+        lhs isa Symbol || (lhs isa Expr && lhs.head === :tuple && all(x -> x isa Symbol, lhs.args)) ||
+            return false
+        return _argish(ex.args[2])
+    elseif ex.head in (:&&, :||)
+        return all(_argish, ex.args[1:(end - 1)]) &&
+               (let r = ex.args[end]
+                   r isa Expr && r.head === :return && (isempty(r.args) || r.args[1] === :FFALSE)
+               end)
+    end
+    return false
+end
+
+_const_result(x) = x === :FTRUE || x === :FFALSE || x === true || x === false
+
+function _is_shell(stmts::Vector{Any})::Bool
+    isempty(stmts) && return false
+    l = stmts[end]
+    if l isa Expr && l.head === :return
+        (length(l.args) == 1 && _const_result(l.args[1])) || return false
+    else
+        _const_result(l) || return false
+    end
+    return all(_argish, stmts[1:(end - 1)])
+end
+
+_body_stmts(body)::Vector{Any} =
+    if body isa Expr && body.head === :block
+        Any[a for a in body.args if !(a isa LineNumberNode)]
+    else
+        Any[body]
+    end
+
+function _fn_defs!(out::Vector{Tuple{String, Any}}, ex)
+    ex isa Expr || return out
+    if ex.head in (:toplevel, :block, :macrocall)
+        for a in ex.args
+            _fn_defs!(out, a)
+        end
+    elseif ex.head === :module
+        _fn_defs!(out, ex.args[3])
+    elseif ex.head === :function && length(ex.args) >= 2
+        n = _callname(ex.args[1])
+        n === nothing || push!(out, (n, ex.args[2]))
+    elseif ex.head === :(=) && _is_def_lhs(ex.args[1])
+        n = _callname(ex.args[1])
+        n === nothing || push!(out, (n, ex.args[2]))
+    end
+    return out
+end
+
+"`FnFacts` of every function `text` defines, by name; a text that does not parse has none."
+function fn_facts(text::AbstractString, rel::AbstractString)::Dict{String, Vector{FnFacts}}
+    out = Dict{String, Vector{FnFacts}}()
+    defs = try
+        _fn_defs!(Tuple{String, Any}[], Meta.parseall(String(text); filename=rel))
+    catch
+        return out
+    end
+    for (n, body) in defs
+        stmts = _body_stmts(body)
+        stages = Vector{String}[]
+        for s in stmts
+            push!(stages, _uncond_calls!(String[], s))
+            _nonfail_return(s) && break
+        end
+        push!(get!(out, n, FnFacts[]), FnFacts(stages, _is_shell(stmts)))
+    end
+    return out
+end
+
 # ── reading one source file's provenance ─────────────────────────────────────────────────────────
 function read_source(root::String, rel::String, violations::Vector{String})::SourceFile
     text = read(joinpath(root, rel), String)
@@ -395,9 +525,14 @@ function read_source(root::String, rel::String, violations::Vector{String})::Sou
     end
     registered = kernel_registrations(text)
     bodied = isempty(registered) ? Set{Int}() : marker_bodies(text, rel, markers)
+    facts = if !isempty(registered) || occursin("NotPortedError", text)
+        fn_facts(text, rel)
+    else
+        Dict{String, Vector{FnFacts}}()
+    end
     return SourceFile(
         rel, ups, class, copyright, original, original_reason, markers, parts, registered,
-        bodied
+        bodied, facts
     )
 end
 
@@ -658,33 +793,118 @@ end
 _wrapped(gen::AbstractString, b, e) = _section(string(b, "\n", gen, "\n", e), b, e)
 
 """
-The coverage table: one row per upstream file (repo, path, recorded commit) — its functions with a
-`# PORT:` marker in any kernel file, of how many (`upstream_names` at that commit), how many of
-those diverge — and a total. `nothing` when a checkout it needs is missing.
+The functions of the kernel that refuse: a function whose body, on every path that does not fail, raises `NotPortedError` or
+calls a function that does (`_qlf_refused`, `_prof_refuse`, a `throw(NotPortedError…)` after the argument checks). The least
+fixpoint over the `FnFacts` of all `files`; a name counts as refusing when ANY of its definitions does (a doubt is not credited).
 """
-function coverage_table(
+function refusing_functions(files::Vector{SourceFile})::Set{String}
+    ref = Set{String}(["NotPortedError"])
+    changed = true
+    while changed
+        changed = false
+        for f in files, (n, fs) in f.fnfacts
+            n in ref && continue
+            if any(x -> any(st -> any(in(ref), st), x.stages), fs)
+                push!(ref, n)
+                changed = true
+            end
+        end
+    end
+    return ref
+end
+
+"""
+One `coverage_credits` row: an upstream file (repo, path, commit), the names `upstream_names` finds in it at that commit
+(`names`), the ones a kernel marker ports (`ported`: name => some marker diverges) and the kernel files that name it.
+"""
+struct CoverageRow
+    repo::String
+    path::String
+    commit::String
+    names::Set{String}
+    ported::Dict{String, Bool}
+    kfiles::Vector{String}
+end
+
+"""
+The coverage credit per upstream file (repo, path, commit): which of its `upstream_names` a `# PORT:` marker ports. `nothing`
+when a checkout it needs is missing. A marker credits its own name when that is a listed name. A marker that names the C
+function of a `PRED_IMPL("pred", N, cname, …)` line (`# PORT: pl-file.c dalias_stream`) credits `pred` when, for EVERY arity
+`pred` has in that file, a marker of that C name has a definition of its Julia name following it, the kernel registers
+`pred`/N to that Julia function (`PL_extension`), and the body is neither refusal-only (`refusing_functions`) nor a
+constant-result shell in a file whose registered predicates refuse. A body this cannot classify as real work is not credited.
+"""
+function coverage_credits(
     files::Vector{SourceFile}, upstream_dirs::Dict{String, String}
-)::Union{Nothing, String}
+)::Union{Nothing, Vector{CoverageRow}}
     groups = Dict{Tuple{String, String, String}, Vector{SourceFile}}()
     for f in files, u in f.upstreams
         push!(get!(groups, (u.repo, u.path, u.commit), SourceFile[]), f)
     end
-    rows = String[]
-    tn, tm, tk = 0, 0, 0
+    refusing = refusing_functions(files)
+    refusal_files = Set(f.rel for f in files if any(r -> r[3] in refusing, f.registered))
+    rows = CoverageRow[]
     for key in sort!(collect(keys(groups)))
         repo, path, commit = key
         dir = get(upstream_dirs, repo, "")
         ispath(joinpath(dir, ".git")) || return nothing
         _git_ok(dir, "cat-file", "-e", commit * ":" * path) || return nothing
-        un = Set(upstream_names(path, _git_show(dir, commit * ":" * path)))
+        text = _git_show(dir, commit * ":" * path)
+        un = Set(upstream_names(path, text))
+        impls = endswith(path, ".c") ? pred_impls(text) : Tuple{String, Int, String}[]
         ported = Dict{String, Bool}()                     # function => some marker diverges
+        covered = Dict{Tuple{String, Int}, Bool}()        # (predicate, arity) => credited, some marker diverges
         for f in groups[key], m in f.markers
-            (m.upstream_base == basename(path) && m.name in un) || continue
-            ported[m.name] = get(ported, m.name, false) || m.diverges
+            m.upstream_base == basename(path) || continue
+            if m.name in un
+                ported[m.name] = get(ported, m.name, false) || m.diverges
+            end
+            for (pn, ar, cn) in impls
+                cn == m.name && pn in un || continue
+                m.line in f.bodied || continue
+                any(
+                    r -> r[1] == _r2_unescape(pn) && r[2] == ar && (r[3] == m.jl_name || r[3] * "!" == m.jl_name || r[3] == m.jl_name * "!"),
+                    f.registered
+                ) || continue
+                fs = get(f.fnfacts, m.jl_name, get(f.fnfacts, m.jl_name * "!", FnFacts[]))
+                isempty(fs) && continue
+                any(x -> any(st -> any(in(refusing), st), x.stages), fs) && continue
+                # a constant-result shell BESIDE refusals (pl-qlf.jl, pl-zip.jl register predicates that all refuse) is
+                # a stub of the refused subsystem, not a port; one in a file with none (`always fails`) is credited
+                f.rel in refusal_files && any(x -> x.shell, fs) && continue
+                covered[(pn, ar)] = get(covered, (pn, ar), false) || m.diverges
+            end
         end
-        n, m, k = length(ported), length(un), count(values(ported))
-        kfiles = join(sort!(unique!([f.rel for f in groups[key]])), ", ")
-        push!(rows, "| $repo `$path` | `$commit` | $n | $m | $k | $kfiles |")
+        for pn in unique!([r[1] for r in impls])
+            arities = [r[2] for r in impls if r[1] == pn]
+            all(a -> haskey(covered, (pn, a)), arities) || continue
+            ported[pn] = get(ported, pn, false) || any(a -> covered[(pn, a)], arities)
+        end
+        push!(
+            rows,
+            CoverageRow(
+                repo, path, commit, un, ported, sort!(unique!([f.rel for f in groups[key]]))
+            )
+        )
+    end
+    return rows
+end
+
+"""
+The coverage table: one row per upstream file (repo, path, recorded commit) — its functions with a
+`# PORT:` marker in any kernel file (`coverage_credits`), of how many (`upstream_names` at that commit), how many of
+those diverge — and a total. `nothing` when a checkout it needs is missing.
+"""
+function coverage_table(
+    files::Vector{SourceFile}, upstream_dirs::Dict{String, String}
+)::Union{Nothing, String}
+    crows = coverage_credits(files, upstream_dirs)
+    crows === nothing && return nothing
+    rows = String[]
+    tn, tm, tk = 0, 0, 0
+    for r in crows
+        n, m, k = length(r.ported), length(r.names), count(values(r.ported))
+        push!(rows, "| $(r.repo) `$(r.path)` | `$(r.commit)` | $n | $m | $k | $(join(r.kfiles, ", ")) |")
         tn, tm, tk = tn + n, tm + m, tk + k
     end
     isempty(rows) && return ""
