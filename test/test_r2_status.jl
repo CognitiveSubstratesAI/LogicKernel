@@ -188,6 +188,32 @@ end
         rows2 = r2_pred_rows(scan.refs, up, union(reg, Set(["time_file/2"])), scan.defined)
         @test Dict(r.label => r.status for r in rows2)["time_file/2"] == "done"
         @test r2_counts(rows2).nmissing == r2_counts(rows).nmissing - 1
+
+        # A REFUSED owner with the reason "absent in the pin" makes a missing row platform; another reason leaves it missing;
+        # a windows/apple row stays platform (D-1147 (5)).
+        ow = r2_owners_parse(
+            "pred:time_file/2\tREFUSED\trefused (no step ports it): absent in the pin's configuration\n" *
+                "pred:garbage_collect/0\tREFUSED\trefused by design (no step ports it): no Julia equivalent\n" *
+                "pred:\$qlf_load/2\tQ1\tabsent in the pin\n"
+        ).owners
+        rows3 = r2_pred_rows(scan.refs, up, reg, scan.defined, ow)
+        st3 = Dict(r.label => r.status for r in rows3)
+        @test st3["time_file/2"] == "platform"                                             # REFUSED + absent in the pin
+        @test st3["garbage_collect/0"] == "missing"                                        # REFUSED, another reason: as before
+        @test st3["\$qlf_load/2"] == "missing"                                             # the reason under another owner: as before
+        @test st3["win_only/1"] == "platform" && st3["exists_file/1"] == "done"            # windows / done rows unchanged
+        @test r2_counts(rows3).platform == r2_counts(rows).platform + 1 &&
+            r2_counts(rows3).nmissing == r2_counts(rows).nmissing - 1
+        @test [r.label for r in rows3 if r.status != st[r.label]] == ["time_file/2"]       # exactly that row moved
+        # the owner line of such a platform row is not STALE; a windows row's owner line still is
+        @test isempty(r2_owner_violations(rows3, "pred:time_file/2\tREFUSED\tabsent in the pin\n"))
+        @test !isempty(r2_owner_violations(rows3, "pred:win_only/1\tREFUSED\tabsent in the pin\n"))
+        # a cfile: key carries the reason to every row of that C file
+        rows4 = r2_pred_rows(
+            scan.refs, up, reg, scan.defined,
+            r2_owners_parse("cfile:$(basename(only(r.cfile for r in rows if r.label == "time_file/2")))\tREFUSED\tabsent in the pin\n").owners
+        )
+        @test Dict(r.label => r.status for r in rows4)["time_file/2"] == "platform"
     end
 end
 

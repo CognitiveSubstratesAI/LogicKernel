@@ -659,11 +659,13 @@ end
 
 """
 The predicate rows: every C-defined predicate (at the pin) that a boot or library file calls and the boot Prolog does not
-define itself — done when registered in the kernel (or compiled inline), else missing; platform-only ones leave the count.
+define itself — done when registered in the kernel (or compiled inline), else missing; platform-only ones leave the count:
+those of a Windows or macOS condition class, and those whose owner line is `REFUSED` with the reason "absent in the pin" (the
+definition does not exist at the pin's configuration: nothing to port, `owners` is the parsed owners file).
 """
 function r2_pred_rows(
     refs::Dict{String, Vector{String}}, up::Vector{R2Up}, registered::Set{String},
-    defined::Set{String}
+    defined::Set{String}, owners=Dict{String, Tuple{String, String}}()
 )::Vector{R2Row}
     best = Dict{String, R2Up}()
     for u in up
@@ -683,9 +685,36 @@ function r2_pred_rows(
         else
             "missing"
         end
-        push!(rows, R2Row("pred", "pred:" * k, k, st, u.file, u.cls, sort(refs[k]), u.cond))
+        row = R2Row("pred", "pred:" * k, k, st, u.file, u.cls, sort(refs[k]), u.cond)
+        if st == "missing" && r2_absent_in_pin(row, owners)
+            row = R2Row(
+                row.cat, row.key, row.label, "platform", row.cfile, row.cls, row.refs,
+                row.detail
+            )
+        end
+        push!(rows, row)
     end
     return rows
+end
+
+"""
+Whether the owner of `r` (its exact key, else its file key) is `REFUSED` with the reason "absent in the pin": the definition
+is not there at the pin's configuration, so the row leaves the count like a Windows or macOS one.
+"""
+function r2_absent_in_pin(r::R2Row, owners)::Bool
+    o = get(owners, r.key, nothing)
+    if o === nothing
+        fk = r2_file_key(r)
+        o = isempty(fk) ? nothing : get(owners, fk, nothing)
+    end
+    return o !== nothing && o[1] == "REFUSED" && occursin("absent in the pin", o[2])
+end
+
+"The parsed owners file of the tree at `root` (empty when the file is missing)."
+function r2_owners_of_root(root::AbstractString)
+    owf = joinpath(root, R2_OWNERS)
+    isfile(owf) || return Dict{String, Tuple{String, String}}()
+    return r2_owners_parse(read(owf, String)).owners
 end
 
 "Per file (in boot order): `(rel, loaded, done, missing, platform)` over the predicate rows its calls reach."
@@ -1073,7 +1102,9 @@ function r2_collect(root::AbstractString, up::Vector{R2Up})
     scan = r2_boot_scan(root, files)
     fscan = r2_flag_scan(root, files)
     rows = R2Row[]
-    preds = r2_pred_rows(scan.refs, up, r2_registered(values(texts)), scan.defined)
+    preds = r2_pred_rows(
+        scan.refs, up, r2_registered(values(texts)), scan.defined, r2_owners_of_root(root)
+    )
     append!(rows, preds)
     append!(rows, r2_refusal_rows(texts))
     append!(
@@ -1205,7 +1236,7 @@ function r2_owner_violations(rows::Vector{R2Row}, text::AbstractString)::Vector{
     v = copy(bad)
     live = Set{String}()
     for r in rows
-        r2_owes(r) || continue
+        (r2_owes(r) || (r.status == "platform" && r2_absent_in_pin(r, owners))) || continue
         push!(live, r.key)
         fk = r2_file_key(r)
         isempty(fk) || push!(live, fk)
@@ -1270,7 +1301,7 @@ function r2_render_rows(
     )
     println(
         io,
-        "or **platform** (a Windows or macOS definition: out of the count). **NO OWNER** counts missing and refused rows no step owns yet."
+        "or **platform** (a Windows or macOS definition, or one its owner line refuses as absent in the pin: out of the count). **NO OWNER** counts missing and refused rows no step owns yet."
     )
     println(io)
     println(io, "| category | done | refused | missing | platform | NO OWNER |")
