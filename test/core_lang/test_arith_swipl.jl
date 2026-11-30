@@ -2983,7 +2983,19 @@ end
     @test length(Set(d)) > 395
     @test 0.4 < sum(d) / length(d) < 0.6
     @test count(<(0.5), d) in 150:250
-    @test count(v -> (v * 2.0^53) % 2.0 == 1.0, d) > 100       # the lowest of 53 bits is used
+    # the lowest of 53 bits is used. `mpf_get_d` keeps 53 SIGNIFICANT bits of x * 2^-64, so a draw
+    # of at least 0.5 has the bit at 2^-53 set half the time: a quarter of ALL draws are both at
+    # least 0.5 and have it set (derived 1/4; swipl 10.1.20, set_random(seed(20261130)), 3000000
+    # draws: 0.2501). More than 50 of 400 fails by chance with probability 4.3e-10.
+    lowbit_used(ds) = count(v -> v >= 0.5 && (v * 2.0^53) % 2.0 == 1.0, ds) > 50
+    # the counter-check: the same draws from a generator that never sets that bit, made without
+    # the predicate above (each draw truncated to the 2^-52 grid). The copy keeps every draw on
+    # its side of 0.5, so only the bit can turn the verdict
+    cleared = [trunc(v * 2.0^52) / 2.0^52 for v in d]
+    @test !isempty(d) && length(cleared) == length(d) && cleared != d
+    @test count(>=(0.5), d) > 50 && count(>=(0.5), cleared) == count(>=(0.5), d)
+    @test lowbit_used(d)
+    @test !lowbit_used(cleared)
     @test all(
         v -> 0.0 < v < 1.0, [lk_value(_ais(_af(:random_float))) for _ in 1:50]
     )
