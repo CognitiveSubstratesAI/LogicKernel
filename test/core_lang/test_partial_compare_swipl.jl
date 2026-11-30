@@ -79,6 +79,24 @@ _pc_clauses() = Tuple{_R, Union{Nothing, _R}}[
             _rf("partial_compare", _rv(3), _rv(1), _rv(2)),
             _pc_is("incomparable", _rv(3), _rv(4), _rv(5), _rv(1), _rv(2), _rv(9)))
     ),
+    # pc_cy9(R): X = f(X), partial_compare(O, X, f(f(W))), O = undecided(X, W). The fast walk's first
+    # undecided pair is (f(W), W); the descent's, which replaces it, is (X, W)
+    (
+        _rf("pc_cy9", _rv(9)),
+        _rconj(_rf("=", _rv(1), _rf("f", _rv(1))),
+            _rf("partial_compare", _rv(3), _rv(1), _rf("f", _rf("f", _rv(2)))),
+            _pc_is("undecided", _rv(3), _rv(5), _rv(6), _rv(1), _rv(2), _rv(9)))
+    ),
+    # pc_cy10(R): A = f(C, V), B = f(A, b), C = f(C, C): the fast walk decides (`>`, no culprit), the
+    # descent is undecided at (C, V)
+    (
+        _rf("pc_cy10", _rv(9)),
+        _rconj(_rf("=", _rv(1), _rf("f", _rv(3), _rv(4))),
+            _rf("=", _rv(2), _rf("f", _rv(1), _rs("b"))),
+            _rf("=", _rv(3), _rf("f", _rv(3), _rv(3))),
+            _rf("partial_compare", _rv(5), _rv(1), _rv(2)),
+            _pc_is("undecided", _rv(5), _rv(6), _rv(7), _rv(3), _rv(4), _rv(9)))
+    ),
     # a DAG: P and Q distinct and equal (sharing V), each shared twice; the second (P, Q) pair follows a link
     (
         _rf("pc_dag1", _rv(9)),
@@ -282,6 +300,7 @@ _pc_given() = _R[
         goals,
         _R[_rf("pc_cy1", _rv(50)), _rf("pc_cy2", _rv(50)), _rf("pc_cy3", _rv(50)),
             _rf("pc_cy5", _rv(50)), _rf("pc_cy7", _rv(50)), _rf("pc_cy8", _rv(50)),
+            _rf("pc_cy9", _rv(50)), _rf("pc_cy10", _rv(50)),
             _rf("pc_dag1", _rv(50)), _rf("pc_dag2", _rv(50)), _rf("pc_dag3", _rv(50)),
             _rf("pc_av1", _rv(50)), _rf("pc_av2", _rv(50)), _rf("pc_av3", _rv(50)),
             _rf("pc_av4", _rv(50)), _rf("pc_av5", _rv(50)), _rf("pc_av6", _rv(50)),
@@ -299,8 +318,9 @@ _pc_given() = _R[
     @test count(l -> occursin("exception(domain_error(partial_order,", l), ours) == 10
     # the shape rows answer `yes`: the culprits ARE the caller's variables and the cyclic trees
     @test count(
-        l -> occursin(r"^pc_(cy[23578]|dag2|av[12456]|sh[12]|ao[56])\(yes\) det$", l), ours
-    ) == 14
+        l -> occursin(r"^pc_(cy([235789]|10)|dag2|av[12456]|sh[12]|ao[56])\(yes\) det$", l),
+        ours
+    ) == 16
     # an attributed variable as the Order is unified (PC-E10): the answers, the failing hooks give none
     @test all(
         in(ours), ["pc_ao1(<) det", "pc_ao2(>) det", "pc_ao3(=) det", "pc_ao8(<) det"]
