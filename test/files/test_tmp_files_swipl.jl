@@ -150,8 +150,17 @@ function swipl_lines(path::String, names::Vector{String})::Vector{String}
     return String.(split(chomp(out), '\n'; keepempty=false))
 end
 
-# the file names a registry holds that exist as files now
-_tmp_existing(gd) = sort!(filter(isfile, collect(gd.os_tmp_files)))
+# the file names a registry holds that exist as files now (Julia's `isfile` throws ENAMETOOLONG for
+# the long-name row's name instead of answering false: no such file can exist)
+function _tmp_isfile(p::String)::Bool
+    try
+        return isfile(p)
+    catch e
+        e isa Base.IOError && e.code == -Base.Libc.ENAMETOOLONG && return false
+        rethrow()
+    end
+end
+_tmp_existing(gd) = sort!(filter(_tmp_isfile, collect(gd.os_tmp_files)))
 
 @testset "tmp files: the rows == swipl's answers (the .out), through a program; the halt removes what is left" begin
     names = _tmp_names()

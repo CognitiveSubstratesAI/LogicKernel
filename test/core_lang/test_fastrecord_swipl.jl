@@ -160,14 +160,14 @@ end
         LK.putSlotValue!(ld, t0 + 2, _rv(70 + k))
         @test LK.pl_fast_record2_va(ld, t0, 2, ctx) == LK.FTRUE
         @test length(gd.fastheap_refs) == k
-        @test LK.compareStandard(lk_answer(ld, t0 + 2), _rg(k), true) == 0
+        @test LK.compareStandard(lk_answer(ld, t0 + 1), _rg(k), true) == 0  # A2: slot t0 + 2
     end
     # read the second back: a compound f(V, V), the two arguments one variable
     t1 = LK.PL_new_term_refs(ld, 2)
     LK.putSlotValue!(ld, t1 + 1, _rg(2))
     LK.putSlotValue!(ld, t1 + 2, _rv(80))
     @test LK.pl_fast_recorded2_va(ld, t1, 2, ctx) == LK.FTRUE
-    out = lk_answer(ld, t1 + 2)
+    out = lk_answer(ld, t1 + 1)                             # term reference t1 + 1 = slot t1 + 2 (A2)
     @test kind(out) === EXPR && nchildren(out) == 3
     @test LK.compareStandard(child(out, 2), child(out, 3), true) == 0
     LK.PL_close_foreign_frame(ld, fid)

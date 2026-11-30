@@ -1236,7 +1236,13 @@ function r2_owner_violations(rows::Vector{R2Row}, text::AbstractString)::Vector{
     v = copy(bad)
     live = Set{String}()
     for r in rows
-        (r2_owes(r) || (r.status == "platform" && r2_absent_in_pin(r, owners))) || continue
+        # a platform row moved there by its owner line (absent in the pin) is live; a Windows or macOS one is not
+        (
+            r2_owes(r) || (
+                r.status == "platform" && !(r.cls in ("windows", "apple")) &&
+                r2_absent_in_pin(r, owners)
+            )
+        ) || continue
         push!(live, r.key)
         fk = r2_file_key(r)
         isempty(fk) || push!(live, fk)

@@ -551,9 +551,12 @@ end
     # in pl_set_prolog_stack4_va (src/pl-setup.jl, owner R2 F1b) went (184 -> 183); the Q10-42 port closed no owner row.
     # 146 -> 151 (R2-OWNERS2, audit D-0928 (3)): five refusal rows lane F (R2 stack 1) introduced had no owner: os/pl-cstack.jl sigCrashHandler and CStackSize,
     # pl-coverage.jl pc_call_site (REFUSED), pl_cov_start1_va (COV1), pl-prof.jl _prof_refuse (PROF1). MEASURED with the generator's own r2_collect on the tree: 841 rows, 151 owned, 38 NO OWNER.
+    # 151 -> 147 (stack-1130b, 2026-11-30): four owned rows were ported and their owner lines went: pred:get_flag/2 and
+    # pred:set_flag/2 (FL1 replay), pred:thread_exit/1 (THREAD-EXIT), the tmp_file refusal row of pl-files.jl (TMP-FILE
+    # replay). MEASURED with the generator's own r2_collect: 151 on main 540ed5ce, 147 on the stack.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 151
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 147
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
