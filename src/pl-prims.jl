@@ -33,9 +33,13 @@
 # tree — upstream's cyclic machinery (`linkTermsCyclic` in `do_compare`, `compare_descend`,
 # `is_acyclic`) is ported there.
 #
-# NOT PORTED, deliberately: CMP_MODE_PARTIAL (`partial_compare/3`), the `incomparable` flag's
-# `error` value (`compare_std`), and the stack-overflow retry loops. (An attributed variable orders as
-# a variable — `compare_primitives`, AV3, row av18; unification binds it and wakes its hooks — AV3/AV4.)
+# CMP_MODE_PARTIAL (`partial_compare/3`) is ported on the CELLS only (`compare_primitives_cells` and the
+# `_cells` walk above it, which report the first undecided pair through their `cul` argument as
+# upstream's `c1`/`c2`): the value-level walk of this section decides finite resolved trees and never
+# answers `CMP_UNDECIDED`.
+#
+# NOT PORTED, deliberately: the `incomparable` flag's `error` value (`compare_std`), and the
+# stack-overflow retry loops. (An attributed variable orders as a variable — `compare_primitives`, AV3, row av18; unification binds it and wakes its hooks — AV3/AV4.)
 
 # ── results and modes (pl-incl.h `cmp_t`/`cmpex_t`, pl-prims.c `cmp_mode`) ───────────────────────
 "Standard-order result: the first term sorts before the second (pl-incl.h `CMP_LESS`)."
@@ -55,12 +59,16 @@ const CMPEX_EQUAL = 0
 const CMPEX_GREATER = 1
 "Equality-mode result: the terms differ, order not computed (pl-incl.h `CMP_NOTEQ`)."
 const CMP_NOTEQ = 2
+"Partial-mode result: the comparison reached a variable, so binding it may change the order (pl-incl.h `CMP_UNDECIDED`)."
+const CMP_UNDECIDED = 3
 "`compare_primitives` result: both terms are compound — descend (pl-incl.h `CMP_COMPOUND`)."
 const CMP_COMPOUND = -3
 "Mode: only decide equal / not equal (`==/2`) — pl-prims.c `CMP_MODE_EQUAL`."
 const CMP_MODE_EQUAL = 0
 "Mode: the full standard order (`compare/3`, `@</2`) — pl-prims.c `CMP_MODE_ORDER`."
 const CMP_MODE_ORDER = 1
+"Mode: the standard order, refusing to decide a comparison that involves a variable (`partial_compare/3`) — pl-prims.c `CMP_MODE_PARTIAL`."
+const CMP_MODE_PARTIAL = 2
 
 _sign(x::Integer)::Int =
     if x < 0
@@ -1438,7 +1446,7 @@ end
 # DIVERGES: (1) two unbound cells are ordered by POSITION, upstream's address order
 # (`SCALAR_TO_CMP(p1, p2)`; F3B f3b-2): allocation is LIFO at `gTop + 1`, so of two live cells the
 # higher one is the younger (pl-alloc.jl `allocGlobalCells!`). (2) On two dereferenced locations; no
-# CMP_MODE_PARTIAL (not ported). (3) An attributed variable (AV3, D-0122 condition 4: the rows
+# CMP_MODE_PARTIAL: a pair involving a variable is `CMP_UNDECIDED`, the caller keeps the pair. (3) An attributed variable (AV3, D-0122 condition 4: the rows
 # `==`, `\==`, compare/3 on one) is a variable here as upstream's TAG_ATTVAR (pl-prims.c:1859-1866):
 # against an unbound cell or another attributed variable by POSITION, as (1); `==` NOTEQ.
 "One step of the cell walk (pl-prims.c `compare_primitives`): decided, or `CMP_COMPOUND`."
@@ -1448,6 +1456,7 @@ function compare_primitives_cells(
 )::Int where {T}
     if (k1 == DU_CELL || k1 == DU_ATTVAR) && (k2 == DU_CELL || k2 == DU_ATTVAR)   # TAG_VAR, TAG_ATTVAR
         p1 == p2 && return CMP_EQUAL                         # w1 == w2: the same cell
+        mode == CMP_MODE_PARTIAL && return CMP_UNDECIDED     # p1 != p2: binding either decides
         mode == CMP_MODE_EQUAL && return CMP_NOTEQ
         return p1 < p2 ? CMP_LESS : CMP_GREATER              # SCALAR_TO_CMP(p1, p2)
     end
@@ -1455,6 +1464,8 @@ function compare_primitives_cells(
     r1, r2 = _loc_rank(k1, w1), _loc_rank(k2, w2)
     if r1 != r2
         mode == CMP_MODE_EQUAL && return CMP_NOTEQ
+        mode == CMP_MODE_PARTIAL && (r1 == 0 || r2 == 0) &&
+            return CMP_UNDECIDED                             # binding the variable decides
         return r1 < r2 ? CMP_LESS : CMP_GREATER
     end
     r1 == 2 && return CMP_COMPOUND
@@ -1487,15 +1498,17 @@ end
 # PORT: pl-prims.c do_compare as do_compare_cells
 # DIVERGES: the cell agenda on positions; EVERY compound pair linked (`_link_cells!`, the functor
 # word saved and restored by `_exit_cycles!`), as upstream — the term version links only pairs reached
-# through a binding; returns `(rc, linked)`.
+# through a binding; returns `(rc, linked)`. On `CMP_UNDECIDED` the two LOCATIONS of the pair are
+# written to `cul[1]`, `cul[2]` (upstream's `*c1`, `*c2`, passed in partial mode only: `nothing` otherwise).
 """
-    do_compare_cells(ld, q1, q2, mode) -> (Int, Bool)
+    do_compare_cells(ld, q1, q2, mode, cul = nothing) -> (Int, Bool)
 
 Compare the arguments of two compounds on the stack with one functor (pl-prims.c `do_compare`),
 linking compound pairs so that rational trees terminate; `linked` when a link was followed.
 """
 function do_compare_cells(
-    ld::PL_local_data{T}, q1::Int, q2::Int, mode::Int
+    ld::PL_local_data{T}, q1::Int, q2::Int, mode::Int,
+    cul::Union{Nothing, Vector{Int}}=nothing
 )::Tuple{Int, Bool} where {T}
     linked = false
     agenda = ld.ccell_agenda
@@ -1510,6 +1523,10 @@ function do_compare_cells(
         rc = compare_primitives_cells(ld, k1, w1, p1, k2, w2, p2, mode)
         if rc != CMP_COMPOUND
             rc == CMP_EQUAL && continue
+            if rc == CMP_UNDECIDED
+                (cul::Vector{Int})[1] = a1                   # *c1 = p1
+                cul[2] = a2                                  # *c2 = p2
+            end
             break
         end
         c1, c2 = valPtr(w1), valPtr(w2)
@@ -1531,25 +1548,30 @@ function do_compare_cells(
 end
 
 # PORT: pl-prims.c compare_fast as compare_fast_cells
-"One walk over the terms at locations `l1`, `l2` (pl-prims.c `compare_fast`): `(rc, linked)`."
+"One walk over the terms at locations `l1`, `l2` (pl-prims.c `compare_fast`): `(rc, linked)`; `cul` as `do_compare_cells`'s."
 function compare_fast_cells(
-    ld::PL_local_data{T}, l1::Int, l2::Int, mode::Int
+    ld::PL_local_data{T}, l1::Int, l2::Int, mode::Int,
+    cul::Union{Nothing, Vector{Int}}=nothing
 )::Tuple{Int, Bool} where {T}
     k1, w1, p1 = _deref_loc(ld, l1)
     k2, w2, p2 = _deref_loc(ld, l2)
     rc = compare_primitives_cells(ld, k1, w1, p1, k2, w2, p2, mode)
+    if rc == CMP_UNDECIDED
+        (cul::Vector{Int})[1] = l1                           # *c1 = p1
+        cul[2] = l2                                          # *c2 = p2
+    end
     rc == CMP_COMPOUND || return (rc, false)
     q1, q2 = valPtr(w1), valPtr(w2)
     rc = compare_functors_cells(ld, q1, q2, mode)          # f1->definition != f2->definition
     rc == CMP_EQUAL || return (rc, false)
     @assert isempty(ld.cycle_cells)                        # initCyclic()
-    rc, linked = do_compare_cells(ld, q1, q2, mode)
+    rc, linked = do_compare_cells(ld, q1, q2, mode, cul)
     _exit_cycles!(ld)                                      # exitCyclic()
     return (rc, linked)
 end
 
 # PORT: pl-prims.c compare_descend as compare_descend_cells
-# DIVERGES: on locations; the pair Brent's algorithm remembers is the two compounds' POSITIONS
+# DIVERGES: on locations; for `CMP_UNDECIDED` too (partial mode) the pair is the returned `l1`, `l2`; the pair Brent's algorithm remembers is the two compounds' POSITIONS
 # (upstream: the `Functor` cells); returns `(rc, l1, l2)` where upstream writes `*c1`, `*c2`. A
 # `$expr/0` pair (no argument to descend into) is equal. No `CMP_ERROR` from the argument tests (no
 # memory overflow).
@@ -1597,14 +1619,27 @@ end
 # DIVERGES: NOT PORTED: the `incomparable` flag's
 # `error` value (`raiseIncomparable`: its ball holds the cyclic pair, which `PL_raise_exception`'s
 # copy cannot resolve) — an incomparable pair keeps the fast result, as swipl's default
-# `incomparable=arbitrary` does; CMP_MODE_PARTIAL not ported either.
+# `incomparable=arbitrary` does, except in partial mode, where (as upstream) both `CMP_UNDECIDED`
+# and `CMP_INCOMPARABLE` of the slow walk replace the fast result. The culprit pair (upstream's `c1`,
+# `c2`) is two LOCATIONS in `cul[1]`, `cul[2]` (a `Vector{Int}`; `nothing` outside partial mode).
 "The standard order of the terms at locations `l1`, `l2` in `mode` (pl-prims.c `compare_std`)."
-function compare_std_cells(ld::PL_local_data{T}, l1::Int, l2::Int, mode::Int)::Int where {T}
-    rc, linked = compare_fast_cells(ld, l1, l2, mode)
+function compare_std_cells(
+    ld::PL_local_data{T}, l1::Int, l2::Int, mode::Int,
+    cul::Union{Nothing, Vector{Int}}=nothing
+)::Int where {T}
+    rc, linked = compare_fast_cells(ld, l1, l2, mode, cul)
     if linked && mode != CMP_MODE_EQUAL && rc != CMP_EQUAL &&
         !(is_acyclic_cells(ld, l1) && is_acyclic_cells(ld, l2))   # upstream's shortcut (L1d step 3)
-        rc2, _, _ = compare_descend_cells(ld, l1, l2, mode)
-        rc2 != CMP_INCOMPARABLE && (rc = rc2)              # else keep the fast result
+        rc2, i1, i2 = compare_descend_cells(ld, l1, l2, mode)
+        if rc2 == CMP_UNDECIDED || rc2 == CMP_INCOMPARABLE
+            if mode == CMP_MODE_PARTIAL
+                (cul::Vector{Int})[1] = i1                 # *c1 = i1
+                cul[2] = i2                                # *c2 = i2
+                rc = rc2
+            end                                            # else keep the fast result
+        else
+            rc = rc2
+        end
     end
     return rc
 end
@@ -2139,6 +2174,64 @@ function pl_compare3_va(
     end              # unify diff
     bindConst(ld, dp, _atom_word!(ld, mk_sym(T, a)))         # PL_unify_atom(A1, a) on the cell
     return FTRUE
+end
+
+# PORT: pl-prims.c partial_compare as pl_partial_compare3_va
+# (PRED_IMPL("partial_compare", 3, partial_compare, 0))
+# DIVERGES: on the cells; no `PL_new_term_refs`/`ensureStackSpace` before the walk (no stack to shift
+# under the two `Word`s: positions stay valid), the culprit pair is two LOCATIONS (`compare_std_cells`'
+# `cul`), made into the term's two arguments by `_slot_link_loc!` (upstream's `linkValG`) and the
+# answer built with `PL_cons_functor` and unified (upstream's `PL_unify_term`).
+"""
+    partial_compare(?Order, @Term1, @Term2)
+
+`partial_compare/3` (pl-prims.c): as `compare/3`, but only decides the order if that decision is
+stable under further instantiation. If it depends on a variable, `Order` is unified with
+`undecided(Sub1, Sub2)`, the first pair of subterms that could not be compared; for a rational tree
+with no order, `incomparable(Sub1, Sub2)`.
+"""
+function pl_partial_compare3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    p1, p2 = -(PL__t0 + 2), -(PL__t0 + 3)                    # Word p1 = valTermRef(A2); p2 = p1+1
+    w_undecided = _atom_word!(ld, mk_sym(T, :undecided))
+    w_incomparable = _atom_word!(ld, mk_sym(T, :incomparable))
+    f_undecided = lookupFunctorDef(ld.functors, w_undecided, 2)      # FUNCTOR_undecided2
+    f_incomparable = lookupFunctorDef(ld.functors, w_incomparable, 2)  # FUNCTOR_incomparable2
+
+    k, w, _ = _deref_loc(ld, -(A1 + 1))                      # Word d = valTermRef(A1); deRef(d)
+    if !(k == DU_CELL || k == DU_ATTVAR)                     # !canBind(*d): Order is given, validate
+        if k == DU_WORD && isAtomW(w)                        # isAtom(*d)
+            kk = sym_key(_atom_value(ld, w))
+            if !(kk == sym_key(mk_sym(T, :<)) || kk == sym_key(mk_sym(T, :(=))) ||
+                 kk == sym_key(mk_sym(T, :>)))
+                PL_error(ld, ERR_DOMAIN, mk_sym(T, :partial_order), A1)
+                return FFALSE
+            end
+        elseif !(k == DU_WORD && _is_gcompound(w) &&         # isTerm(*d) && (FUNCTOR_undecided2 ||
+                 (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
+                  ld.gstack[valPtr(w)] == f_incomparable))
+            PL_error(ld, ERR_DOMAIN, mk_sym(T, :partial_order), A1)
+            return FFALSE
+        end
+    end
+
+    cul = Int[0, 0]                                          # Word c1 = NULL, c2 = NULL
+    val = compare_std_cells(ld, p1, p2, CMP_MODE_PARTIAL, cul)
+
+    if val == CMP_UNDECIDED || val == CMP_INCOMPARABLE
+        cv = PL_new_term_refs(ld, 2)
+        _slot_link_loc!(ld, cv + 1, _deref_loc(ld, cul[1]))  # *valTermRef(cv+0) = linkValG(c1)
+        _slot_link_loc!(ld, cv + 2, _deref_loc(ld, cul[2]))  # *valTermRef(cv+1) = linkValG(c2)
+        ans = PL_new_term_ref(ld)
+        fd = val == CMP_UNDECIDED ? f_undecided : f_incomparable
+        PL_cons_functor(ld, ans, fd, cv, cv + 1)
+        return PL_unify(ld, A1, ans) ? FTRUE : FFALSE
+    end
+
+    a = val < 0 ? :< : (val > 0 ? :> : :(=))
+    return PL_unify_atom(ld, A1, mk_sym(T, a)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-prims.c std_lt as pl_std_lt2_va
@@ -5236,6 +5329,7 @@ const PL_predicates_from_prims = (
     PL_extension("\\==", 2, pl_nonequal2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("same_term", 2, pl_same_term2_va, PL_FA_VARARGS),       # (L1f f1c)
     PL_extension("compare", 3, pl_compare3_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("partial_compare", 3, pl_partial_compare3_va, PL_FA_VARARGS),
     PL_extension("?=", 2, pl_can_compare2_va, PL_FA_VARARGS),
     PL_extension("@<", 2, pl_std_lt2_va, PL_FA_ISO | PL_FA_VARARGS),       # (L1d step 1)
     PL_extension("@=<", 2, pl_std_leq2_va, PL_FA_ISO | PL_FA_VARARGS),
