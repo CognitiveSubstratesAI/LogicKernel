@@ -193,8 +193,8 @@ end
         # a windows/apple row stays platform (D-1147 (5)).
         ow = r2_owners_parse(
             "pred:time_file/2\tREFUSED\trefused (no step ports it): absent in the pin's configuration\n" *
-                "pred:garbage_collect/0\tREFUSED\trefused by design (no step ports it): no Julia equivalent\n" *
-                "pred:\$qlf_load/2\tQ1\tabsent in the pin\n"
+            "pred:garbage_collect/0\tREFUSED\trefused by design (no step ports it): no Julia equivalent\n" *
+            "pred:\$qlf_load/2\tQ1\tabsent in the pin\n"
         ).owners
         rows3 = r2_pred_rows(scan.refs, up, reg, scan.defined, ow)
         st3 = Dict(r.label => r.status for r in rows3)
@@ -206,12 +206,18 @@ end
             r2_counts(rows3).nmissing == r2_counts(rows).nmissing - 1
         @test [r.label for r in rows3 if r.status != st[r.label]] == ["time_file/2"]       # exactly that row moved
         # the owner line of such a platform row is not STALE; a windows row's owner line still is
-        @test isempty(r2_owner_violations(rows3, "pred:time_file/2\tREFUSED\tabsent in the pin\n"))
-        @test !isempty(r2_owner_violations(rows3, "pred:win_only/1\tREFUSED\tabsent in the pin\n"))
+        @test isempty(
+            r2_owner_violations(rows3, "pred:time_file/2\tREFUSED\tabsent in the pin\n")
+        )
+        @test !isempty(
+            r2_owner_violations(rows3, "pred:win_only/1\tREFUSED\tabsent in the pin\n")
+        )
         # a cfile: key carries the reason to every row of that C file
         rows4 = r2_pred_rows(
             scan.refs, up, reg, scan.defined,
-            r2_owners_parse("cfile:$(basename(only(r.cfile for r in rows if r.label == "time_file/2")))\tREFUSED\tabsent in the pin\n").owners
+            r2_owners_parse(
+                "cfile:$(basename(only(r.cfile for r in rows if r.label == "time_file/2")))\tREFUSED\tabsent in the pin\n"
+            ).owners
         )
         @test Dict(r.label => r.status for r in rows4)["time_file/2"] == "platform"
     end

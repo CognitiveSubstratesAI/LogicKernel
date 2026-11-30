@@ -2204,14 +2204,18 @@ function pl_partial_compare3_va(
     if !(k == DU_CELL || k == DU_ATTVAR)                     # !canBind(*d): Order is given, validate
         if k == DU_WORD && isAtomW(w)                        # isAtom(*d)
             kk = sym_key(_atom_value(ld, w))
-            if !(kk == sym_key(mk_sym(T, :<)) || kk == sym_key(mk_sym(T, :(=))) ||
-                 kk == sym_key(mk_sym(T, :>)))
+            if !(
+                kk == sym_key(mk_sym(T, :<)) || kk == sym_key(mk_sym(T, :(=))) ||
+                kk == sym_key(mk_sym(T, :>))
+            )
                 PL_error(ld, ERR_DOMAIN, mk_sym(T, :partial_order), A1)
                 return FFALSE
             end
-        elseif !(k == DU_WORD && _is_gcompound(w) &&         # isTerm(*d) && (FUNCTOR_undecided2 ||
-                 (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
-                  ld.gstack[valPtr(w)] == f_incomparable))
+        elseif !(
+            k == DU_WORD && _is_gcompound(w) &&         # isTerm(*d) && (FUNCTOR_undecided2 ||
+            (ld.gstack[valPtr(w)] == f_undecided ||     #                FUNCTOR_incomparable2)
+             ld.gstack[valPtr(w)] == f_incomparable)
+        )
             PL_error(ld, ERR_DOMAIN, mk_sym(T, :partial_order), A1)
             return FFALSE
         end

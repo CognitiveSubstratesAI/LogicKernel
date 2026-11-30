@@ -767,10 +767,23 @@ _pc_codes(vs) = sort!([
                 "/* inside the continued comment, never closed",   # 9: so this opens nothing
                 "int e;",                           # 10: still outside
                 "/* really opens",                  # 11
-                "int f;",                           # 12: inside
+                "int f;"                           # 12: inside
             ]
             @test c_lines_in_comment(lines) ==
-                [false, true, true, false, false, false, false, false, false, false, false, true]
+                [
+                false,
+                true,
+                true,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                true
+            ]
         end
 
         @testset "upstream_names skips prose inside block comments; pred_impls reads PRED_IMPL" begin
@@ -813,8 +826,7 @@ PRED_IMPL("nobody_pred", 1, nobody_c, 0)
             sha2 = String(strip(read(`git -C $up2 rev-parse HEAD`, String)))
             root2 = joinpath(base, "kernel2")
             hdr = "# UPSTREAM: swipl-devel src/pl-preds.c @ $sha2\n# CLASS: code\n"
-            fn(name, body) =
-                "function $name(ld, t, ac, ctx)\n    v = PL_get_atom_ex(ld, t)\n    v === nothing && return FFALSE\n$body\nend\n"
+            fn(name, body) = "function $name(ld, t, ac, ctx)\n    v = PL_get_atom_ex(ld, t)\n    v === nothing && return FFALSE\n$body\nend\n"
             function kernel(; two2)
                 _pc_write(
                     root2,
@@ -865,12 +877,16 @@ end
 """
                 )
                 vs = String[]
-                files = [read_source(root2, rel, vs) for rel in ("src/pl-preds.jl", "src/pl-preds2.jl")]
+                files = [
+                    read_source(root2, rel, vs) for
+                    rel in ("src/pl-preds.jl", "src/pl-preds2.jl")
+                ]
                 @test isempty(vs)
                 return only(coverage_credits(files, Dict("swipl-devel" => up2)))
             end
             r = kernel(; two2=false)
-            @test r.names == Set(["\$dbl", "real_pred", "refused_pred", "guarded_pred", "shell_pred",
+            @test r.names ==
+                Set(["\$dbl", "real_pred", "refused_pred", "guarded_pred", "shell_pred",
                 "shell_ok_pred", "unreg_pred", "two_pred", "nobody_pred"])
             @test "dbl" ∉ r.names                                     # the prose line is not a function
             @test haskey(r.ported, "\$dbl") && haskey(r.ported, "real_pred")   # the double entry is ONE entry

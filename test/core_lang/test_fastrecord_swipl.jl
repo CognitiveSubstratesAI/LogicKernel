@@ -88,11 +88,19 @@ function _rfr_clauses()
         # the second argument of $fast_recorded/2 is unified with the copy: it fails when it does not unify
         (
             _rf("fr15", R),
-            _rconj(_rfr_rec(_rf("f", X), P), _rfr_get(P, _rf("g", _rg(1))), _rf("=", R, _rs("no")))
+            _rconj(
+                _rfr_rec(_rf("f", X), P),
+                _rfr_get(P, _rf("g", _rg(1))),
+                _rf("=", R, _rs("no"))
+            )
         ),
         (
             _rf("fr16", R),
-            _rconj(_rfr_rec(_rf("f", X), P), _rfr_get(P, _rf("f", _rg(1))), _rf("=", R, _rs("ok")))
+            _rconj(
+                _rfr_rec(_rf("f", X), P),
+                _rfr_get(P, _rf("f", _rg(1))),
+                _rf("=", R, _rs("ok"))
+            )
         ),
         # the first argument of $fast_recorded/2: type_error(address, T), or the instantiation error
         (_rf("er1", R), _rfr_get(_rs("a"), R)),

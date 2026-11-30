@@ -388,22 +388,29 @@ function _argish(ex)::Bool
     if ex.head === :call
         n = _callname(ex)
         n === nothing && return false
-        (n in ("===", "!==", "==", "!=", "+", "-", "!", "<", ">", "<=", ">=") ||
-         startswith(n, "PL_get_") || startswith(n, "PL_is_") || startswith(n, "PL_skip_list")) ||
+        (
+            n in ("===", "!==", "==", "!=", "+", "-", "!", "<", ">", "<=", ">=") ||
+            startswith(n, "PL_get_") || startswith(n, "PL_is_") ||
+            startswith(n, "PL_skip_list")
+        ) ||
             return false
         return all(_argish, ex.args[2:end])
     elseif ex.head in (:tuple, :(::), :curly, :., :ref)
         return all(_argish, ex.args)
     elseif ex.head === :(=)       # a local (or a tuple of locals) only: a field or an element is a state change
         lhs = ex.args[1]
-        lhs isa Symbol || (lhs isa Expr && lhs.head === :tuple && all(x -> x isa Symbol, lhs.args)) ||
+        lhs isa Symbol ||
+            (lhs isa Expr && lhs.head === :tuple && all(x -> x isa Symbol, lhs.args)) ||
             return false
         return _argish(ex.args[2])
     elseif ex.head in (:&&, :||)
         return all(_argish, ex.args[1:(end - 1)]) &&
-               (let r = ex.args[end]
-                   r isa Expr && r.head === :return && (isempty(r.args) || r.args[1] === :FFALSE)
-               end)
+               (
+            let r = ex.args[end]
+                r isa Expr && r.head === :return &&
+                (isempty(r.args) || r.args[1] === :FFALSE)
+            end
+        )
     end
     return false
 end
@@ -863,7 +870,12 @@ function coverage_credits(
                 cn == m.name && pn in un || continue
                 m.line in f.bodied || continue
                 any(
-                    r -> r[1] == _r2_unescape(pn) && r[2] == ar && (r[3] == m.jl_name || r[3] * "!" == m.jl_name || r[3] == m.jl_name * "!"),
+                    r ->
+                        r[1] == _r2_unescape(pn) && r[2] == ar &&
+                        (
+                            r[3] == m.jl_name || r[3] * "!" == m.jl_name ||
+                            r[3] == m.jl_name * "!"
+                        ),
                     f.registered
                 ) || continue
                 fs = get(f.fnfacts, m.jl_name, get(f.fnfacts, m.jl_name * "!", FnFacts[]))
@@ -904,7 +916,10 @@ function coverage_table(
     tn, tm, tk = 0, 0, 0
     for r in crows
         n, m, k = length(r.ported), length(r.names), count(values(r.ported))
-        push!(rows, "| $(r.repo) `$(r.path)` | `$(r.commit)` | $n | $m | $k | $(join(r.kfiles, ", ")) |")
+        push!(
+            rows,
+            "| $(r.repo) `$(r.path)` | `$(r.commit)` | $n | $m | $k | $(join(r.kfiles, ", ")) |"
+        )
         tn, tm, tk = tn + n, tm + m, tk + k
     end
     isempty(rows) && return ""

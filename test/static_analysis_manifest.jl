@@ -1892,7 +1892,8 @@ function _manifest_index(T)
         [
             (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for f in (
                 LK.pl_unify2_va, LK.pl_not_unify2_va, LK.pl_unify_with_occurs_check2_va,
-                LK.pl_equal2_va, LK.pl_same_term2_va, LK.pl_compare3_va, LK.pl_partial_compare3_va,
+                LK.pl_equal2_va, LK.pl_same_term2_va, LK.pl_compare3_va,
+                LK.pl_partial_compare3_va,
                 LK.pl_can_compare2_va,
                 LK.pl_std_lt2_va, LK.pl_std_leq2_va, LK.pl_std_gt2_va, LK.pl_std_geq2_va,   # (L1d-1)
                 LK.pl_unifiable3_va, LK.pl_throw1_va,

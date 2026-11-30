@@ -568,7 +568,8 @@ function pl_delete_file1_va(
 )::foreign_t where {T}
     A1 = PL__t0
     aname = PL_get_atom(ld, A1)                                     # PL_get_atom(A1, &aname)
-    aname !== nothing && kind(aname) === SYM && !is_reserved_symbol(aname) && !is_blob(aname) &&
+    aname !== nothing && kind(aname) === SYM && !is_reserved_symbol(aname) &&
+        !is_blob(aname) &&
         DeleteTemporaryFile(_query_gd(ld), sym_text(aname)) && return FTRUE
     n = PL_get_file_name(ld, A1, 0)
     n === nothing && return FFALSE

@@ -97,7 +97,8 @@ _pc_clauses() = Tuple{_R, Union{Nothing, _R}}[
     # ... and ground: decided by the third argument
     (
         _rf("pc_dag3", _rv(9)),
-        _rconj(_rf("=", _rv(1), _rf("g", _rs("a"))), _rf("=", _rv(2), _rf("g", _rs("a"))),
+        _rconj(_rf("=", _rv(1), _rf("g", _rs("a"))),
+            _rf("=", _rv(2), _rf("g", _rs("a"))),
             _rf("partial_compare", _rv(9),
                 _rf("f", _rv(1), _rv(1), _rs("a")), _rf("f", _rv(2), _rv(2), _rs("b"))))
     ),
@@ -195,7 +196,12 @@ _pc_given() = _R[
     _rf("partial_compare", _rnil(), _rs("a"), _rs("b")),
     _rf("partial_compare", _rf("f", _rs("x")), _rs("a"), _rs("b")),
     _rf("partial_compare", _rf("undecided", _rs("x")), _rs("a"), _rs("b")),
-    _rf("partial_compare", _rf("undecided", _rs("x"), _rs("y"), _rs("z")), _rs("a"), _rs("b")),
+    _rf(
+        "partial_compare",
+        _rf("undecided", _rs("x"), _rs("y"), _rs("z")),
+        _rs("a"),
+        _rs("b")
+    ),
     _rf("partial_compare", _rf("foo", _rs("x"), _rs("y")), _rs("a"), _rs("b")),
     _rf("partial_compare", _rlist(_rs("<")), _rs("a"), _rs("b"))
 ]
@@ -225,7 +231,9 @@ _pc_given() = _R[
     @test count(l -> startswith(l, "exception("), ours) == 10
     @test count(l -> occursin("exception(domain_error(partial_order,", l), ours) == 10
     # the shape rows answer `yes`: the culprits ARE the caller's variables and the cyclic trees
-    @test count(l -> occursin(r"^pc_(cy[23578]|dag2|av[12456]|sh[12])\(yes\) det$", l), ours) == 12
+    @test count(
+        l -> occursin(r"^pc_(cy[23578]|dag2|av[12456]|sh[12])\(yes\) det$", l), ours
+    ) == 12
     @test "pc_cy1(=) det" in ours && "pc_cy5(=) det" in ours && "pc_av3(=) det" in ours
     @test "pc_dag1(<) det" in ours && "pc_dag3(<) det" in ours
     if _R_SWIPL
@@ -256,12 +264,14 @@ function _pc_engine(vs::Vector{_R}; pvm=LK.PutVarMap())
 end
 
 "Whether the location `l` holds the unbound variable cell `p` (a global position)."
-_pc_is_var(ld, l, p) = ((k, _, q) = LK._deref_loc(ld, l); k == LK.DU_CELL && q == p)
+_pc_is_var(ld, l, p) = ((k, _, q)=LK._deref_loc(ld, l); k == LK.DU_CELL && q == p)
 
 @testset "the walk in partial mode: the culprit locations; the other modes leave them alone" begin
     X, Y = _rv(1), _rv(2)
     pvm = LK.PutVarMap()
-    ld, t = _pc_engine(_R[_rf("f", X, _rs("b")), _rf("f", _rs("a"), _rs("c")), X, Y, _rs("a")]; pvm=pvm)
+    ld, t = _pc_engine(
+        _R[_rf("f", X, _rs("b")), _rf("f", _rs("a"), _rs("c")), X, Y, _rs("a")]; pvm=pvm
+    )
     f1, f2, x, y, a = -(t + 1), -(t + 2), -(t + 3), -(t + 4), -(t + 5)
     _, _, px = LK._deref_loc(ld, x)
     _, _, py = LK._deref_loc(ld, y)
@@ -285,7 +295,8 @@ _pc_is_var(ld, l, p) = ((k, _, q) = LK._deref_loc(ld, l); k == LK.DU_CELL && q =
     @test LK.compare_std_cells(ld, x, x, LK.CMP_MODE_PARTIAL, cul) == LK.CMP_EQUAL
     # a variable against a number, atom and compound (either side): undecided, not ordered
     for (l1, l2) in ((x, a), (a, x), (x, f1), (f1, x))
-        @test LK.compare_std_cells(ld, l1, l2, LK.CMP_MODE_PARTIAL, Int[0, 0]) == LK.CMP_UNDECIDED
+        @test LK.compare_std_cells(ld, l1, l2, LK.CMP_MODE_PARTIAL, Int[0, 0]) ==
+            LK.CMP_UNDECIDED
         @test LK.compare_std_cells(ld, l1, l2, LK.CMP_MODE_ORDER) != LK.CMP_UNDECIDED
     end
     # two non-variables of different kinds are ordered as in compare/3, a variable inside or not
@@ -297,20 +308,24 @@ end
 @testset "the walk in partial mode on rational trees: the slow walk's undecided and incomparable" begin
     X, Y, V, W = _rv(1), _rv(2), _rv(3), _rv(4)
     pvm = LK.PutVarMap()
-    ld, t = _pc_engine(_R[X, _rf("f", X, _rs("a")), Y, _rf("f", Y, _rs("b")), V, W]; pvm=pvm)
+    ld, t = _pc_engine(
+        _R[X, _rf("f", X, _rs("a")), Y, _rf("f", Y, _rs("b")), V, W]; pvm=pvm
+    )
     @test LK.do_unify_cells(ld, -(t + 1), -(t + 2)) == LK.BOOLEX_TRUE      # X = f(X, a)
     @test LK.do_unify_cells(ld, -(t + 3), -(t + 4)) == LK.BOOLEX_TRUE      # Y = f(Y, b)
     before = Dict(p => ld.gstack[p] for p in 1:(ld.gTop) if LK.isFunctor(ld.gstack[p]))
     cul = Int[0, 0]
     # the fast walk says `<` (a before b); the descent cycles: no order (swipl: incomparable(X, Y))
     @test LK.compare_std_cells(ld, -(t + 1), -(t + 3), LK.CMP_MODE_PARTIAL, cul) ==
-          LK.CMP_INCOMPARABLE
+        LK.CMP_INCOMPARABLE
     @test LK.compareStandard_cells(ld, -(t + 1), -(t + 3), false) == LK.CMP_LESS   # arbitrary: the fast answer
-    @test LK.compare_std_cells(ld, -(t + 1), -(t + 3), LK.CMP_MODE_ORDER, nothing) == LK.CMP_LESS
-    @test before == Dict(p => ld.gstack[p] for p in 1:(ld.gTop) if LK.isFunctor(ld.gstack[p]))
+    @test LK.compare_std_cells(ld, -(t + 1), -(t + 3), LK.CMP_MODE_ORDER, nothing) ==
+        LK.CMP_LESS
+    @test before ==
+        Dict(p => ld.gstack[p] for p in 1:(ld.gTop) if LK.isFunctor(ld.gstack[p]))
     @test isempty(ld.cycle_cells)
     # the culprits are the two compounds
     @test LK._deref_loc(ld, cul[1])[3] == LK._deref_loc(ld, -(t + 1))[3] ||
-          LK._deref_loc(ld, cul[1])[2] == LK._deref_loc(ld, -(t + 1))[2]
+        LK._deref_loc(ld, cul[1])[2] == LK._deref_loc(ld, -(t + 1))[2]
     @test LK._deref_loc(ld, cul[2])[2] == LK._deref_loc(ld, -(t + 3))[2]
 end
