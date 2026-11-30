@@ -1,7 +1,9 @@
 # ORIGINAL: a differential of library(filesex)'s foreign predicates (packages/clib/files.c) against swipl at the pin
 # test/files/test_filesex_swipl.jl — set_time_file/3, link_file/3, files_ex:file_mode_/2 and chmod_/2, through ONE program
 # (test_filesex_swipl.pl: rows t(Name, Line), each row printing its own answer), the kernel's lines compared with
-# test_filesex_swipl.out — swipl 11.1.0's own (af9e2e7e, 2026-11-30: the runs in two fresh directories printed the same).
+# test_filesex_swipl.out — written from swipl 11.1.0 (af9e2e7e, 2026-11-30: the runs in two fresh directories printed
+# the same), but row t27 is the branch's PIN's (swipl 10.1.20: `representation_error(int)`; 11.1.0 prints
+# `representation_error(int(99999999999))`, so t27 changes when the sync moves the pin).
 # With `swipl` on PATH the .out is checked against a live run too. The rows run in order in a fresh directory.
 # The second testset pins the route that reaches the library, `use_foreign_library/1` through
 # `'$activate_static_extension'/1` (src/pl-load.jl; pl-load.c under O_STATIC_EXTENSIONS). swipl's build has shared

@@ -238,9 +238,9 @@ function pl_link_file3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     from, to, how = PL__t0, PL__t0 + 1, PL__t0 + 2
-    fname = PL_get_file_name(ld, from, PL_FILE_OSPATH)
+    fname = PL_get_file_name(ld, from, Int(PL_FILE_OSPATH))
     fname === nothing && return FFALSE
-    tname = PL_get_file_name(ld, to, PL_FILE_OSPATH)
+    tname = PL_get_file_name(ld, to, Int(PL_FILE_OSPATH))
     tname === nothing && return FFALSE
 
     hname = PL_get_atom(ld, how)

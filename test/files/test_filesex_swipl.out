@@ -24,7 +24,7 @@ t23 yes('ex(instantiation_error,context(files_ex:chmod_/2,A))'-'ex(instantiation
 t24 ex(permission_error(chmod,file,384),context(A,'Operation not permitted'))
 t25 yes('ex(type_error(integer,foo),context(files_ex:chmod_/2,A))'-'ex(type_error(integer,1.5),context(files_ex:chmod_/2,A))')
 t26 ex(existence_error(file,384),context(A,'No such file or directory'))
-t27 ex(representation_error(int(99999999999)),context(files_ex:chmod_/2,A))
+t27 ex(representation_error(int),context(files_ex:chmod_/2,A))
 t28 yes(y)
 t29 ex(system_error,context(A,'File exists'))
 t30 ex(system_error,context(A,'File exists'))
