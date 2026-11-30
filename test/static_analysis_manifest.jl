@@ -1984,6 +1984,7 @@ function _manifest_index(T)
         (LK.double_in_int64_range, Tuple{Float64}, true),
         (LK.toIntegerNumber, Tuple{LD, LK.number, Int}, false),
         (LK.ar_sign_i, Tuple{LK.number}, true),
+        (LK._succ_body, Tuple{LD, Int, Int, LK.number, LK.number, LK.number}, false),
         (LK.shift_to_far, Tuple{LD, LK.number, LK.number, Int}, false),
         (LK.MSB64, Tuple{Int64}, true),
         (LK.ar_shift, Tuple{LD, LK.number, LK.number, LK.number, Int}, false),
@@ -2086,7 +2087,7 @@ function _manifest_index(T)
         [
             (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for f in (
                 LK.pl_is2_va, LK.pl_lt2_va, LK.pl_gt2_va, LK.pl_leq2_va, LK.pl_geq2_va,
-                LK.pl_neq2_va, LK.pl_eq2_va, LK.pl_between3_va
+                LK.pl_neq2_va, LK.pl_eq2_va, LK.pl_between3_va, LK.pl_succ2_va
             )
         ]...,
         # NF1 — the non-deterministic foreign calls: the return values, the context, the state pool

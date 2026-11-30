@@ -28,7 +28,6 @@ pred:prolog_frame_attribute/3	DBG1	seed: missing_c_preds.tsv
 pred:put/1	S2a	seed: missing_c_preds.tsv
 pred:put/2	S2a	seed: missing_c_preds.tsv
 pred:set_thread/2	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
-pred:succ/2	AR1	seed: missing_c_preds.tsv
 pred:thread_create/3	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:thread_get_message/2	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:thread_join/2	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle

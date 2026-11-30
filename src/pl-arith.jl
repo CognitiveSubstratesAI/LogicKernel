@@ -2850,6 +2850,69 @@ function pl_between3_va(
     return rc ? FTRUE : FFALSE
 end
 
+# ── succ/2 (pl-arith.c) ─────────────────────────────────────────────────────────────────────────
+# PORT: pl-arith.c succ as pl_succ2_va
+# DIVERGES: "tagged" is `PLMINTAGGEDINT..PLMAXTAGGEDINT` of the kernel; the numbers are the local
+# data's pooled ones (`_number_alloc!`). As upstream, an integer first argument beyond the tagged
+# range falls through to the second argument's branch, which finds the number just unified.
+# (PRED_IMPL("succ", 2, succ, 0))
+"`succ/2` (pl-arith.c): `A2` is `A1+1`, both non-negative integers; at least one is bound."
+function pl_succ2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    i1 = _number_alloc!(ld)
+    i2 = _number_alloc!(ld)
+    one = _number_alloc!(ld)
+    rc = _succ_body(ld, A1, A2, i1, i2, one)
+    _number_free!(ld, 3)                                    # clearInteger(&i1, &i2, &one)
+    return rc ? FTRUE : FFALSE
+end
+
+# PORT: pl-arith.c succ as _succ_body
+# DIVERGES: the body of upstream's `succ`, so the pooled numbers are released once, by the caller.
+"The body of `succ/2` on the numbers `i1`, `i2`, `one` of the caller (pl-arith.c)."
+function _succ_body(
+    ld::PL_local_data{T}, A1::term_t, A2::term_t, i1::number, i2::number, one::number
+)::Bool where {T}
+    one.type = V_INTEGER
+    one.i = 1
+    rc = false
+
+    if PL_get_number(ld, A1, i1) && intNumber(i1)           # isInteger(*p1)
+        if i1.type === V_INTEGER && 0 <= i1.i <= PLMAXTAGGEDINT    # isTaggedInt: v >= 0 && ++v >= 0
+            return PL_unify_int64(ld, A2, i1.i + 1)
+        end
+        if ar_sign_i(i1) < 0
+            return PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), A1)
+        end
+        rc = pl_ar_add(ld, i1, one, i2) && PL_unify_number(ld, A2, i2)
+    elseif !PL_is_variable(ld, A1)                          # !canBind(*p1)
+        return PL_error(ld, ERR_TYPE, mk_sym(T, :integer), A1)
+    end
+
+    if PL_get_number(ld, A2, i2) && intNumber(i2)           # isInteger(*p2)
+        if i2.type === V_INTEGER && PLMINTAGGEDINT <= i2.i <= PLMAXTAGGEDINT    # isTaggedInt(*p2)
+            i2.i > 0 && return PL_unify_int64(ld, A1, i2.i - 1)
+            i2.i == 0 && return false
+        end
+        sgn = ar_sign_i(i2)
+        if sgn == 1
+            rc = ar_minus(ld, i2, one, i1) && PL_unify_number(ld, A1, i1)
+        elseif sgn == 0
+            return false
+        else
+            return PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), A2)
+        end
+    elseif !PL_is_variable(ld, A2)                          # !canBind(*p2)
+        return PL_error(ld, ERR_TYPE, mk_sym(T, :integer), A2)
+    else
+        return PL_error(ld, ERR_INSTANTIATION)
+    end
+
+    return rc
+end
+
 # ── the arithmetic flags (pl-arith.c; R2 F1a) ───────────────────────────────────────────────────
 # PORT: pl-arith.c initArith
 # DIVERGES: only its Prolog flags (the rest of `initArith` — the function table, the NaN, the signal
@@ -2970,5 +3033,6 @@ const PL_predicates_from_arith = (
     PL_extension(">=", 2, pl_geq2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("=\\=", 2, pl_neq2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("=:=", 2, pl_eq2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("succ", 2, pl_succ2_va, PL_FA_VARARGS),
     PL_extension("between", 3, pl_between3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS)
 )
