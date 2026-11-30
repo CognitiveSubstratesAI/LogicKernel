@@ -3807,7 +3807,8 @@ end
 gc_stack_policy(gc::Bool) =
     gc_stack_policy(0, gc ? SMALLSTACK : 0, gc ? 3 : 0, gc, gc ? GC_FAST_POLICY : 0)
 
-# PORT: pl-thread.h L_* (the mutex ids)
+# PORT: pl-thread.h L_MISC
+# (L_MISC .. L_GENERATION: the mutex ids)
 # (swipl-devel pl-thread.h:242-271 at the pin; the order is the order of `_PL_mutexes[]`, pl-thread.c:302-337)
 # DIVERGES (TH1-B, representation only): the ids start at 0 as the C enumeration; Int constants. The Windows-only
 # L_DDE (30) and L_CSTACK (31) are left out. Index 7 is L_MUTEX, and L_UMUTEX is 23.
