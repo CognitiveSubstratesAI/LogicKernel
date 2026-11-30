@@ -753,6 +753,140 @@ _pc_codes(vs) = sort!([
             @test unreachable_uses("static int\nf(int a)\n{ return f(a-1); }\n", "f") == [3]
             @test unreachable_uses("", "X") == Int[]
         end
+
+        @testset "c_lines_in_comment: strings, character literals, // and block comments" begin
+            lines = [
+                "int a; /* opens",                  # 1: starts outside
+                "  prose(x) inside",                # 2: starts inside
+                "  closes */ int b;",               # 3: starts inside
+                "char *s = \"/* not a comment\";",    # 4: a string holds the opener
+                "char c = '\"'; /* a quote char */",   # 5: the quote char opens no string
+                "// line comment /* not a block",   # 6
+                "int d;",                           # 7: still outside
+                "// continued \\",                  # 8: a trailing backslash continues it
+                "/* inside the continued comment, never closed",   # 9: so this opens nothing
+                "int e;",                           # 10: still outside
+                "/* really opens",                  # 11
+                "int f;",                           # 12: inside
+            ]
+            @test c_lines_in_comment(lines) ==
+                [false, true, true, false, false, false, false, false, false, false, false, true]
+        end
+
+        @testset "upstream_names skips prose inside block comments; pred_impls reads PRED_IMPL" begin
+            ctext = """
+/* freeze(Goal) is prose, so are
+unify(a, b) and
+PRED_IMPL("\$prose", 1, prose_c, 0)
+*/
+int
+realFn(void)
+{ return 0; }
+PRED_IMPL("\$freeze", 1, freeze, 0)
+PRED_IMPL("=\\\\=", 2, neq, PL_FA_ISO)
+"""
+            @test upstream_names("src/pl-x.c", ctext) == ["\$freeze", "=\\\\=", "realFn"]
+            @test pred_impls(ctext) == [("\$freeze", 1, "freeze"), ("=\\\\=", 2, "neq")]
+        end
+
+        @testset "coverage_credits: a C-name marker is credited when its body is real work and registered" begin
+            up2, _ = _pc_fake_upstream(joinpath(base, "credits"))
+            write(
+                joinpath(up2, "src", "pl-preds.c"),
+                """
+/* a double entry:
+dbl(Goal) is prose here, and dbl is the C name of the predicate below */
+PRED_IMPL("\$dbl", 1, dbl, 0)
+PRED_IMPL("real_pred", 1, real_c, 0)
+PRED_IMPL("refused_pred", 1, refused_c, 0)
+PRED_IMPL("guarded_pred", 1, guarded_c, 0)
+PRED_IMPL("shell_pred", 1, shell_c, 0)
+PRED_IMPL("shell_ok_pred", 1, shell_ok_c, 0)
+PRED_IMPL("unreg_pred", 1, unreg_c, 0)
+PRED_IMPL("two_pred", 1, two_c1, 0)
+PRED_IMPL("two_pred", 2, two_c2, 0)
+PRED_IMPL("nobody_pred", 1, nobody_c, 0)
+"""
+            )
+            _pc_git(up2, "add", "-A")
+            _pc_git(up2, "commit", "-qm", "preds")
+            sha2 = String(strip(read(`git -C $up2 rev-parse HEAD`, String)))
+            root2 = joinpath(base, "kernel2")
+            hdr = "# UPSTREAM: swipl-devel src/pl-preds.c @ $sha2\n# CLASS: code\n"
+            fn(name, body) =
+                "function $name(ld, t, ac, ctx)\n    v = PL_get_atom_ex(ld, t)\n    v === nothing && return FFALSE\n$body\nend\n"
+            function kernel(; two2)
+                _pc_write(
+                    root2,
+                    "src/pl-preds.jl",
+                    hdr * """
+const PL_predicates_from_preds = (
+    PL_extension("\\\$dbl", 1, pl_dbl1_va, 0),
+    PL_extension("real_pred", 1, pl_real1_va, 0),
+    PL_extension("refused_pred", 1, pl_refused1_va, 0),
+    PL_extension("guarded_pred", 1, pl_guarded1_va, 0),
+    PL_extension("shell_pred", 1, pl_shell1_va, 0),
+    PL_extension("two_pred", 1, pl_two1_va, 0),
+    PL_extension("two_pred", 2, pl_two2_va, 0),
+    PL_extension("nobody_pred", 1, pl_nobody1_va, 0),
+)
+function _refused(::Type{T}) where {T}
+    throw(NotPortedError{T}(:x, "why", "id"))
+end
+# PORT: pl-preds.c dbl as pl_dbl1_va
+$(fn("pl_dbl1_va", "    ld.x = v\n    return FTRUE"))
+# PORT: pl-preds.c real_c as pl_real1_va
+$(fn("pl_real1_va", "    ld.x = v\n    return FTRUE"))
+# PORT: pl-preds.c refused_c as pl_refused1_va
+$(fn("pl_refused1_va", "    _refused(Int)"))
+# PORT: pl-preds.c guarded_c as pl_guarded1_va
+$(fn("pl_guarded1_va", "    if v == 1\n        return FTRUE\n    end\n    _refused(Int)"))
+# PORT: pl-preds.c shell_c as pl_shell1_va
+$(fn("pl_shell1_va", "    return FTRUE"))
+# PORT: pl-preds.c unreg_c as pl_unreg1_va
+$(fn("pl_unreg1_va", "    ld.x = v\n    return FTRUE"))
+# PORT: pl-preds.c two_c1 as pl_two1_va
+$(fn("pl_two1_va", "    ld.x = v\n    return FTRUE"))
+$(two2 ? "# PORT: pl-preds.c two_c2 as pl_two2_va\n" * fn("pl_two2_va", "    ld.y = v\n    return FTRUE") : "")
+# PORT: pl-preds.c nobody_c as pl_nobody1_va
+# a comment, then something that is not the marker's function:
+helper_nobody() = 1
+"""
+                )
+                _pc_write(
+                    root2,
+                    "src/pl-preds2.jl",
+                    hdr * """
+const PL_predicates_from_preds2 = (PL_extension("shell_ok_pred", 1, pl_shell_ok1_va, 0),)
+# PORT: pl-preds.c shell_ok_c as pl_shell_ok1_va
+function pl_shell_ok1_va(ld, t, ac, ctx)
+    return FFALSE
+end
+"""
+                )
+                vs = String[]
+                files = [read_source(root2, rel, vs) for rel in ("src/pl-preds.jl", "src/pl-preds2.jl")]
+                @test isempty(vs)
+                return only(coverage_credits(files, Dict("swipl-devel" => up2)))
+            end
+            r = kernel(; two2=false)
+            @test r.names == Set(["\$dbl", "real_pred", "refused_pred", "guarded_pred", "shell_pred",
+                "shell_ok_pred", "unreg_pred", "two_pred", "nobody_pred"])
+            @test "dbl" ∉ r.names                                     # the prose line is not a function
+            @test haskey(r.ported, "\$dbl") && haskey(r.ported, "real_pred")   # the double entry is ONE entry
+            @test !haskey(r.ported, "dbl")
+            @test !haskey(r.ported, "refused_pred")                   # every path that does not fail refuses
+            @test haskey(r.ported, "guarded_pred")                    # a path that does not refuse exists: credited
+            @test !haskey(r.ported, "shell_pred")                     # a constant result beside refusals
+            @test haskey(r.ported, "shell_ok_pred")                   # a constant result in a file with none
+            @test !haskey(r.ported, "unreg_pred")                     # not registered to the marker's function
+            @test !haskey(r.ported, "two_pred")                       # /1 ported, /2 not: not every arity
+            @test !haskey(r.ported, "nobody_pred")                    # no definition follows the marker
+            r2 = kernel(; two2=true)
+            @test haskey(r2.ported, "two_pred")                       # every arity covered
+            @test sort!(collect(keys(r2.ported))) ==
+                ["\$dbl", "guarded_pred", "real_pred", "shell_ok_pred", "two_pred"]
+        end
     end
 
     @testset "the VM inventory's `declared` column follows the pl-vmi.c PORT markers" begin
