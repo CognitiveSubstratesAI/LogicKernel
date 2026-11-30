@@ -30,7 +30,7 @@ V = "src/pl-event.jl"
 H = "src/pl-termhash.jl"
 MUTANTS = [
     dict(id="BP3-M1 a found element answers true without unifying Tail with [] (KILL bp3m01, bp3m06, bp3m10, bp3m17)",
-         file=L, targets=TARGETS,
+         file=L, targets=["test/core_lang/test_memberchk_wb.jl"] + TARGETS,
          old="                return PL_unify_nil(ld, A3) ? FTRUE : FFALSE\n",
          new="                return FTRUE\n"),
     dict(id="BP3-M2 a partial list's open tail is unified with [] instead of Tail (KILL bp3m04, bp3m05)",
@@ -208,4 +208,6 @@ MUTANTS = [
 TARGETS = TARGETS + [
     "test/core_lang/test_event_swipl.jl",
     "test/db/test_gd_template.jl",
+    # BP3-M1: the built-in called without a boot, so a wrong `Tail` fails at once (boot/init.pl's memberchk/2 uses it)
+    "test/core_lang/test_memberchk_wb.jl",
 ]
