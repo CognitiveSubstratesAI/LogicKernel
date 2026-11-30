@@ -58,7 +58,8 @@ end
 # DIVERGES: (6) a float out of the range of `Int64`, and NaN, give `typemin(Int64)`.
 "C's conversion `(long)f` of a double: truncation toward zero (x86-64's result for an unrepresentable `f`)."
 function _c_long(f::Float64)::Int
-    (isfinite(f) && -9.223372036854775808e18 <= f < 9.223372036854775808e18) || return typemin(Int)
+    (isfinite(f) && -9.223372036854775808e18 <= f < 9.223372036854775808e18) ||
+        return typemin(Int)
     return Int(trunc(f))
 end
 
@@ -88,7 +89,7 @@ function add_time_option(
         # PL_unify_term(head, PL_FUNCTOR, f, PL_FLOAT, (double)time)
         a = PL_new_term_ref(ld)
         return PL_unify_functor(ld, head, mk_sym(T, f), 1) && _PL_get_arg(ld, 1, head, a) &&
-            PL_unify_float(ld, a, Float64(time))
+               PL_unify_float(ld, a, Float64(time))
     end
 
     return false
@@ -167,9 +168,16 @@ function pl_set_time_file3_va(
         modtime = get_time_option(ld, new, :modified, st_mtime)
         modtime === nothing && return FFALSE
 
-        if ccall((:utime, LIBC), Cint, (Cstring, Ptr{Int64}), name, Int64[actime, modtime]) != 0
-            return pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "set_time", "file", spec) ?
-                FTRUE : FFALSE
+        if ccall(
+            (:utime, LIBC), Cint, (Cstring, Ptr{Int64}), name, Int64[actime, modtime]
+        ) != 0
+            return if pl_error(
+                ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "set_time", "file", spec
+            )
+                FTRUE
+            else
+                FFALSE
+            end
         end
     end
 
@@ -210,8 +218,11 @@ function pl_chmod2_va(
     imode === nothing && return FFALSE
 
     if ccall((:chmod, LIBC), Cint, (Cstring, Cuint), name, imode % Cuint) != 0
-        return pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "chmod", "file", mode) ? FTRUE :
+        return if pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "chmod", "file", mode)
+            FTRUE
+        else
             FFALSE
+        end
     end
 
     return FTRUE
@@ -239,13 +250,19 @@ function pl_link_file3_va(
 
     if sym_key(hname) == sym_key(mk_sym(T, :hard))
         if ccall((:link, LIBC), Cint, (Cstring, Cstring), fname, tname) != 0
-            return pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "link", "file", to) ? FTRUE :
+            return if pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "link", "file", to)
+                FTRUE
+            else
                 FFALSE
+            end
         end
     elseif sym_key(hname) == sym_key(mk_sym(T, :symbolic))
         if ccall((:symlink, LIBC), Cint, (Cstring, Cstring), fname, tname) != 0
-            return pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "link", "file", to) ? FTRUE :
+            return if pl_error(ld, CLIB_ERR_ERRNO, Int(Libc.errno()), "link", "file", to)
+                FTRUE
+            else
                 FFALSE
+            end
         end
     else
         return PL_domain_error(ld, "link_type", how) ? FTRUE : FFALSE

@@ -55,7 +55,8 @@ function pl_error(
     elseif errno == EACCES || errno == EPERM
         PL_cons_functor(
             ld, formal, _err_functor(ld, :permission_error, 3),
-            _err_atom(ld, mk_sym(T, Symbol(action))), _err_atom(ld, mk_sym(T, Symbol(type))),
+            _err_atom(ld, mk_sym(T, Symbol(action))),
+            _err_atom(ld, mk_sym(T, Symbol(type))),
             object
         )
     elseif errno == CLIB_ENOENT || errno == CLIB_ESRCH

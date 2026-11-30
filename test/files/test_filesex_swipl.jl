@@ -90,10 +90,16 @@ end
             drv = joinpath(mktempdir(), "drv.pl")
             write(drv, _FX_DRIVER)
             cmd = `$(_FX_SWIPL) -f none -q -g main -t halt $drv -- $(_FX_PL)`
-            String.(split(
-                chomp(read(pipeline(Cmd(cmd; dir=d); stdin=devnull, stderr=devnull), String)),
-                '\n'
-            ))
+            String.(
+                split(
+                    chomp(
+                        read(
+                            pipeline(Cmd(cmd; dir=d); stdin=devnull, stderr=devnull), String
+                        )
+                    ),
+                    '\n'
+                )
+            )
         end
         _fx_same(live, readlines(_FX_OUT))
     end

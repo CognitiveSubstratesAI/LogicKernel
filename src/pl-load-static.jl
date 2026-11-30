@@ -69,7 +69,9 @@ function bindForeign!(
     end
 
     def.impl_foreign_function = index
-    def.flags &= ~(P_DYNAMIC | P_TRANSACT | P_THREAD_LOCAL | P_TRANSPARENT | P_NONDET | P_VARARG)
+    def.flags &= ~(
+        P_DYNAMIC | P_TRANSACT | P_THREAD_LOCAL | P_TRANSPARENT | P_NONDET | P_VARARG
+    )
     def.flags |= (P_FOREIGN | TRACE_ME)
 
     if m.index == MODULE_system(gd).index || SYSTEM_MODE(ld)
