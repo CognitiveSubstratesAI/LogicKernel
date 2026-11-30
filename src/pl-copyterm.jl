@@ -22,8 +22,9 @@
 # (`alloc_attvar`), without it (`copy_term_nat/2`) an attvar is copied as a plain variable.
 # NOT PORTED: `copy_term/4`, `copy_term_nat/4` (`COPY_MARKED`, `mark_vars`, so `COPYING_ATTVAR` and
 # `MC_WALK_COPY`: their only readers are `COPY_MARKED` tests), `size_abstract_term/3`
-# (`COPY_ABSTRACT`) and `$fast_record/2`, `$fast_recorded/2` (testing bindings). The fast heap terms (`term_to_fastheap`,
-# R2 EV1) are the term's record. `duplicate_term`'s
+# (`COPY_ABSTRACT`). The fast heap terms (`term_to_fastheap`,
+# R2 EV1) are the term's record; `$fast_record/2` and `$fast_recorded/2` (the testing bindings, FAST-RECORD) hand one out
+# as a number, see `pl_fast_record2_va`. `duplicate_term`'s
 # `nshare`/`share` (the compounds kept shared) are `nb_setarg/3`'s (src/pl-prims.jl).
 
 # PORT: pl-copyterm.c COPY_SHARE
@@ -602,12 +603,53 @@ function put_fastheap(
     return copyRecordToGlobal(ld, t, record{T}(fht.gsize, fht.nvars, fht.code, fht.values))
 end
 
+# PORT: pl-copyterm.c fast_record as pl_fast_record2_va
+# (PRED_IMPL("$fast_record", 2, fast_record, 0), pl-copyterm.c:894-899 at the pin; "for testing purposes only")
+# DIVERGES: the pointer `PL_unify_pointer` makes of the `fastheap_term *` is the term's number in `gd.fastheap_refs`
+# (1 up, never upstream's NULL), as the undo blob's record is a number in `gd.undo_refs` (src/pl-undo.jl): the kernel
+# holds no address. Like upstream, the term is never freed. `term_to_fastheap` giving `nothing` (upstream NULL, with the
+# error raised) fails here with that error; upstream unifies A2 with the integer of NULL.
+"`\$fast_record(+Term, -Ptr)`: copy `Term` off the stacks (`term_to_fastheap`) and unify `Ptr` with its handle (a testing binding)."
+function pl_fast_record2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    t = term_to_fastheap(ld, A1)                            # fastheap_term *t = term_to_fastheap(A1)
+    t === nothing && return FFALSE
+    gd = _query_gd(ld)
+    push!(gd.fastheap_refs, t)
+    return PL_unify_int64(ld, A2, length(gd.fastheap_refs)) ? FTRUE : FFALSE    # PL_unify_pointer(A2, t)
+end
+
+# PORT: pl-copyterm.c fast_recorded as pl_fast_recorded2_va
+# (PRED_IMPL("$fast_recorded", 2, fast_recorded, 0), pl-copyterm.c:901-910 at the pin; "for testing purposes only")
+# DIVERGES: the pointer is the number `pl_fast_record2_va` handed out. An integer that names no fast heap term
+# (upstream: a wild pointer, undefined) raises `type_error(address, T)`, as a non-integer does (`PL_get_pointer_ex`).
+"`\$fast_recorded(+Ptr, -Term)`: unify `Term` with a fresh copy of the fast heap term `Ptr` names (a testing binding)."
+function pl_fast_recorded2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    ptr = PL_get_pointer_ex(ld, A1)                         # PL_get_pointer_ex(A1, &ptr)
+    ptr === nothing && return FFALSE
+    gd = _query_gd(ld)
+    if !(1 <= ptr <= length(gd.fastheap_refs))
+        PL_error(ld, ERR_TYPE, mk_sym(T, :address), A1)
+        return FFALSE
+    end
+    tmp = PL_new_term_ref(ld)                               # term_t tmp = PL_new_term_ref()
+    put_fastheap(ld, gd.fastheap_refs[ptr], tmp) || return FFALSE
+    return PL_unify(ld, A2, tmp) ? FTRUE : FFALSE
+end
+
 # PORT: pl-copyterm.c BeginPredDefs as PL_predicates_from_copyterm
 # DIVERGES: the ported entries only (upstream's table also has `copy_term/4`, `copy_term_nat/4`,
-# `size_abstract_term/3`, `$fast_record/2`, `$fast_recorded/2`).
+# `size_abstract_term/3`), in upstream's order.
 "pl-copyterm.c's registration table (`BeginPredDefs(copyterm)`): the ported entries."
 const PL_predicates_from_copyterm = (
     PL_extension("copy_term", 2, pl_copy_term2_va, PL_FA_VARARGS | PL_FA_ISO),
     PL_extension("duplicate_term", 2, pl_duplicate_term2_va, PL_FA_VARARGS),
-    PL_extension("copy_term_nat", 2, pl_copy_term_nat2_va, PL_FA_VARARGS)
+    PL_extension("copy_term_nat", 2, pl_copy_term_nat2_va, PL_FA_VARARGS),
+    PL_extension("\$fast_record", 2, pl_fast_record2_va, PL_FA_VARARGS),
+    PL_extension("\$fast_recorded", 2, pl_fast_recorded2_va, PL_FA_VARARGS)
 )
