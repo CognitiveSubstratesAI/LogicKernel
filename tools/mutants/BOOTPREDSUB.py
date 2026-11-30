@@ -207,4 +207,5 @@ MUTANTS = [
 # each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
 TARGETS = TARGETS + [
     "test/core_lang/test_event_swipl.jl",
+    "test/db/test_gd_template.jl",
 ]
