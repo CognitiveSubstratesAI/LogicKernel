@@ -109,6 +109,8 @@ struct SourceFile
     original_reason::String
     markers::Vector{PortMarker}
     parts::Vector{UpstreamRef}       # `# UPSTREAM-PARTS:` lines: the upstream files an ORIGINAL mix ports from
+    registered::Vector{Tuple{String, Int, String}}   # `PL_extension("name", arity, fn, …)` calls: (name, arity, fn)
+    bodied::Set{Int}                 # lines of the PORT markers a definition of the marker's Julia name follows (only in a file with registrations)
 end
 
 "Default checkout for an upstream repo: `LOGICKERNEL_UPSTREAM_<REPO>` or `~/dev-zone/<repo>`."
@@ -296,6 +298,44 @@ function comment_lines(text::AbstractString)::Vector{Tuple{Int, String}}
     return out
 end
 
+# ── registrations: which Julia function a predicate table entry names ───────────────────────────
+const RX_KERNEL_REG = Regex(
+    "PL_extension\\(\\s*$(_R2_RX_NAME)\\s*,\\s*(\\d+)\\s*,\\s*([A-Za-z_][A-Za-z0-9_!]*)"
+)
+
+"`(name, arity, function)` of every `PL_extension(\"name\", N, fn, …)` call in `text` (comments blanked first); `[]` when there is none."
+function kernel_registrations(text::AbstractString)::Vector{Tuple{String, Int, String}}
+    out = Tuple{String, Int, String}[]
+    occursin("PL_extension(", text) || return out
+    for m in eachmatch(RX_KERNEL_REG, r2_strip_jl(text))
+        push!(out, (_r2_unescape(m[1]), parse(Int, m[2]), String(m[3])))
+    end
+    return out
+end
+
+"""
+The lines of the PORT `markers` of `text` that a definition of the marker's Julia name (or that name with `!`) follows
+before the next marker — the check `port_check` makes as MARKER-ORPHAN / DEF-MISMATCH, kept here as a set. A text that
+does not parse has none.
+"""
+function marker_bodies(
+    text::AbstractString, rel::AbstractString, markers::Vector{PortMarker}
+)::Set{Int}
+    out = Set{Int}()
+    defs = try
+        definitions(text, rel)
+    catch
+        return out
+    end
+    for (k, m) in enumerate(markers)
+        nxt = findfirst(d -> d[1] > m.line, defs)
+        stop = k < length(markers) ? markers[k + 1].line : typemax(Int)
+        (nxt === nothing || defs[nxt][1] > stop) && continue
+        defs[nxt][2] in (m.jl_name, m.jl_name * "!") && push!(out, m.line)
+    end
+    return out
+end
+
 # ── reading one source file's provenance ─────────────────────────────────────────────────────────
 function read_source(root::String, rel::String, violations::Vector{String})::SourceFile
     text = read(joinpath(root, rel), String)
@@ -353,8 +393,11 @@ function read_source(root::String, rel::String, violations::Vector{String})::Sou
             end
         end
     end
+    registered = kernel_registrations(text)
+    bodied = isempty(registered) ? Set{Int}() : marker_bodies(text, rel, markers)
     return SourceFile(
-        rel, ups, class, copyright, original, original_reason, markers, parts
+        rel, ups, class, copyright, original, original_reason, markers, parts, registered,
+        bodied
     )
 end
 
