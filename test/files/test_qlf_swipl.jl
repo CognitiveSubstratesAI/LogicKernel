@@ -686,9 +686,11 @@ end
         ("\$map_id", 2), ("\$unmap_id", 1)
     ]
     @test Set(names) == Set(vcat(shells, refused))
-    # registered after read_clause/3's table and before the file table's, in both dispatch tables
+    # registered after read_clause/3's table and the thread table, before the file table's, in both dispatch tables
+    # (pl-ext.c initBuildIns: read, thread, profile, wic, file; the kernel registers its profile table later)
     i = findfirst(==(LK.PL_predicates_from_wic), LK._PRED_TABLES)
-    @test i !== nothing && LK._PRED_TABLES[i - 1] === LK.PL_predicates_from_read &&
+    @test i !== nothing && LK._PRED_TABLES[i - 2] === LK.PL_predicates_from_read &&
+        LK._PRED_TABLES[i - 1] === LK.PL_predicates_from_thread &&
         LK._PRED_TABLES[i + 1] === LK.PL_predicates_from_file
     flags = Dict(e.predicate_name => e.flags for e in tbl)
     @test (flags["\$add_directive_wic"] & LK.PL_FA_TRANSPARENT) != 0 &&

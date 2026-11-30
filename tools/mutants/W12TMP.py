@@ -120,7 +120,8 @@ MUTANTS = [
                     "Sfdopen, whose one use of the `b` is to leave SIO_TEXT unset (src/os/pl-stream.jl Sfdopen); this "
                     "branch also sets enc = ENC_OCTET. With the mutant, Snew gives the text stream ENC_UTF8, so the "
                     "Ssetenc(s, enc) that follows with no code between changes the encoding to ENC_OCTET and clears "
-                    "SIO_TEXT (src/os/pl-stream.jl Snew, Ssetenc): the same flags and encoding as with `wb`."),
+                    "SIO_TEXT (src/os/pl-stream.jl:426 `s.flags &= ~SIO_TEXT` in Ssetenc; :1113 Snew's encoding): the same "
+                    "flags and encoding as with `wb`. RATIFIED by audit D-1160 (2)."),
     dict(id="W12TMP-F5 tmp_file/2's file error names another type (KILL t15: existence_error formal)", file=F, targets=TD,
          old="mk_sym(T, :temporary_file), base, r",
          new="mk_sym(T, :tmp_file), base, r"),

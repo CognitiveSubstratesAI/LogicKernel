@@ -182,7 +182,10 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # G1 (chunk 1, the gc_statistics port): the kernel registers '$gc_statistics'/5 (pl-gc.c:4592, PL_FA_VARARGS), one foreign row of `system` that
 # swipl's boot list has: 210 - 1 = 209, MEASURED in CI on gate/wip-g1c2 f023834b, 9895c698 being chunk 1 (all three types: `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`:
 # 209 == 210 failed; 2026-11-21, D-0083, internal identity: the count of a registration table, read from the run's own answer).
-const _BI_KERNEL_MISSING_FOREIGN = 209    # RT: 322 - 43 - 69 - 1 (G1 '$gc_statistics'/5), MEASURED; see the comment lines above
+# STACK-1130: six more foreign rows of `system` registered: '$fast_record'/2, '$fast_recorded'/2 (pl-copyterm.c), get_flag/2, set_flag/2
+# (pl-flag.c), partial_compare/3, thread_exit/1 (pl-thread.c): 209 - 6 = 203, and MEASURED in CI run 46508476291 at b5e86524 on both
+# Julia versions (`missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 203 == 209 failed; D-0083, internal identity: a count of a registration table).
+const _BI_KERNEL_MISSING_FOREIGN = 203    # see the comment lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
