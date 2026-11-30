@@ -115,7 +115,12 @@ MUTANTS = [
          new="    mode = \"r\"\n"),
     dict(id="W12TMP-F4 the binary stream is a text stream (KILL t21: stream_property type)", file=F, targets=TD,
          old="mode = \"wb\"",
-         new="mode = \"w\""),
+         new="mode = \"w\"",
+         equivalent="declared equivalent, pending audit (it SURVIVED run 46508488352, reached once): `mode` goes only to "
+                    "Sfdopen, whose one use of the `b` is to leave SIO_TEXT unset (src/os/pl-stream.jl Sfdopen); this "
+                    "branch also sets enc = ENC_OCTET. With the mutant, Snew gives the text stream ENC_UTF8, so the "
+                    "Ssetenc(s, enc) that follows with no code between changes the encoding to ENC_OCTET and clears "
+                    "SIO_TEXT (src/os/pl-stream.jl Snew, Ssetenc): the same flags and encoding as with `wb`."),
     dict(id="W12TMP-F5 tmp_file/2's file error names another type (KILL t15: existence_error formal)", file=F, targets=TD,
          old="mk_sym(T, :temporary_file), base, r",
          new="mk_sym(T, :tmp_file), base, r"),
