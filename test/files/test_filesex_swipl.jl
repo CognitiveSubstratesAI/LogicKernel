@@ -121,12 +121,14 @@ k(k05, L) :- raised(@('$activate_static_extension'("files"), lk_fx_mod), R1),
     raised(predicate_property(lk_fx_mod:chmod_(_, _), foreign), R2),
     '$syspreds':current_foreign_library('<spontaneous>', Ps), p(R1-R2-Ps, L).
 k(k06, L) :- use_module(library(filesex)), '$syspreds':current_foreign_library(foreign(files), Ps), p(Ps, L).
-% library(readutil)'s link_foreign/0 catches the error and asserts its Prolog definitions
+% library(readutil)'s link_foreign/0 catches the error, asserts its Prolog definitions and makes them static again
+% (compile_predicates/1): not dynamic, and clause/2 gives the asserted body
 k(k07, L) :- use_module(library(readutil)),
     open(lk_fx_line, write, W), write(W, abc), nl(W), close(W),
     open(lk_fx_line, read, S), read_line_to_codes(S, Cs), close(S),
     raised(predicate_property(read_util:read_line_to_codes(_, _), dynamic), D),
-    p(Cs-D, L).
+    clause(read_util:read_line_to_codes(_, _), B),
+    p(Cs-D-B, L).
 """
 
 const _FX_ROUTE_WANT = String[
@@ -144,8 +146,9 @@ const _FX_ROUTE_WANT = String[
     # swipl 11.1.0: library(shlib) lists the same four under foreign(files) in registration order (set_time_file/3,
     # link_file/3, file_mode_/2, chmod_/2); syspred.pl:584-585 sorts them with setof/3
     "k06 [files_ex:chmod_(A,B),files_ex:file_mode_(C,D),files_ex:link_file(E,F,G),files_ex:set_time_file(H,I,J)]",
-    # swipl 11.1.0: reads the same codes; its read_line_to_codes/2 is foreign, not dynamic
-    "k07 [97,98,99]-true"
+    # swipl 11.1.0: reads the same codes; its read_line_to_codes/2 is foreign, not dynamic. The `false` and the body
+    # are the fallback's: swipl 10.1.20 on the same assertz then compile_predicates/1 says not dynamic, clause/2 the body
+    "k07 [97,98,99]-false-pl_read_line_to_codes(A,B)"
 ]
 
 @testset "FILESEX: use_foreign_library/1 by the static-extension route (known differences pinned)" begin
