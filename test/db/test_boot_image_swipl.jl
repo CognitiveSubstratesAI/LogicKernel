@@ -24,10 +24,12 @@
 #     toplevel.pl:560-582 compile their single-thread branches, and load.pl:78-80 does not consult boot/threads.pl
 #     (FLAG F6: the same ruling, the audit's nod);
 #   * `open_shared_object` is undefined in the kernel (audit D-0151 item 6: a build without O_DYNAMIC_EXTENSIONS,
-#     pl-prologflag.c:2593-2606; src/os/pl-prologflag.jl:34-36): syspred.pl:485-493 and 497-589 take neither branch
-#     (`current_predicate('$activate_static_extension'/1)`, :549, fails in the kernel too), so use_foreign_library/1,2,
-#     use_foreign_library_noi/1 and ensure_shlib/0 are left undefined and unload_file_/1 keeps one clause (FLAG F8: the
-#     boot-file consequence of D-0151).
+#     pl-prologflag.c:2593-2606; src/os/pl-prologflag.jl:34-36): syspred.pl:485-493 and 497-548 are skipped, so
+#     unload_file_/1 keeps one clause (FLAG F8: the boot-file consequence of D-0151). The `elif` of :549-589 is taken
+#     (`current_predicate('$activate_static_extension'/1)`: FILESEX-1 defines it, src/pl-load-static.jl): it defines
+#     use_foreign_library/1, use_foreign_library_noi/1, current_foreign_library/2, one clause of the dynamic
+#     system:'$foreign_registered'/2 and the dynamic loading/1 and foreign_predicate/2; use_foreign_library/2 and
+#     ensure_shlib/0 stay undefined.
 # The five `'$wrap$…'` closures that tabling.pl:2356 and :2407-2411 `:- table` make through wrap_predicate (pl-wrap.c
 # assert_wrapper, landed with TAB1-min) exist on BOTH sides since pl-wrap.c landed: the oracle lists them (they are rows of
 # the .out) and the kernel compares them as any row (the earlier KNOWN DIFFERENCE LD12, "`:- table` raises in the kernel", is gone).
@@ -130,18 +132,27 @@ const _BI_T1_CONFIG = Dict{_BiKey, Union{Nothing, Int}}(
     ("system", "\$load_context_module", 3) => 23,
     # open_shared_object undefined (D-0151 item 6; FLAG F8)
     ("\$syspreds", "unload_file_", 1) => 1,             # syspred.pl:485-493: the shlib clause is skipped
-    ("\$syspreds", "use_foreign_library", 1) => nothing,     # syspred.pl:497-548, and the elif of :549-589 fails too
-    ("\$syspreds", "use_foreign_library", 2) => nothing,
-    ("\$syspreds", "use_foreign_library_noi", 1) => nothing,
-    ("\$syspreds", "ensure_shlib", 0) => nothing
+    ("\$syspreds", "use_foreign_library", 2) => nothing,     # syspred.pl:497-548 only
+    ("\$syspreds", "ensure_shlib", 0) => nothing,
+    # the elif of syspred.pl:549-589: :573-578 adds one clause to the dynamic hook (use_foreign_library/1 and
+    # use_foreign_library_noi/1 of :554-569 have the oracle's flags and clause count: no row here)
+    ("system", "\$foreign_registered", 2) => 1
 )
+# the rows only the kernel's configuration has (`_bi_key_line` text, sorted): the elif of syspred.pl:549-589 and the
+# static-extension entry predicate (pl-load.c, under O_STATIC_EXTENSIONS; swipl's build has shared objects)
+const _BI_CONFIG_ONLY = String[
+    "\$syspreds:current_foreign_library/2",             # syspred.pl:584-585
+    "\$syspreds:foreign_predicate/2",                   # syspred.pl:560 (dynamic)
+    "\$syspreds:loading/1",                             # syspred.pl:559 (dynamic)
+    "system:\$activate_static_extension/1"              # src/pl-load-static.jl
+]
 # T3: (file => the change of its number_of_clauses in the kernel's configuration, `nothing` = not loaded): the static
 # clauses of the rows above, by file (dynamic facts asserted at run time are no clause of a file)
 const _BI_T3_CONFIG = Dict{String, Union{Nothing, Int}}(
     "threads.pl" => nothing,       # load.pl:78-80 (FLAG F6)
     "init.pl" => -11,              # '$error_count' -1, '$mt_load_file' -1, '$mt_start_load'/'$mt_do_load'/'$mt_end_load' -9
     "toplevel.pl" => -1,           # main_thread_init -1
-    "syspred.pl" => -6             # unload_file_ -1, use_foreign_library/1,2 -2, use_foreign_library_noi -1, ensure_shlib -2
+    "syspred.pl" => -2             # unload_file_ -1; :497-548 skipped -5 (use_foreign_library/1,2, _noi, ensure_shlib/0 x2); :549-589 +4
 )
 # The oracle's row of '$directive_mode_store'/1 (1 clause) is read INSIDE the driver's directive (init.pl:1741-1743);
 # the kernel's after the boot. Kept as swipl's (verified on the kernel at the LB4 b2 gate, 2026-11-04).
@@ -259,7 +270,7 @@ _bi_key_line(k::_BiKey)::String = "$(k[1]):$(k[2])/$(k[3])"
     ])
     # a value that differs from its pin is printed whole, to paste (a failing `@test` would print a summary only)
     for (name, v, pin) in (
-        ("_BI_KERNEL_ONLY", only_k, _BI_KERNEL_ONLY),
+        ("_BI_KERNEL_ONLY", only_k, sort(vcat(_BI_KERNEL_ONLY, _BI_CONFIG_ONLY))),
         ("_BI_KERNEL_MISSING_PROLOG", missing_prolog, _BI_KERNEL_MISSING_PROLOG),
         ("_BI_KERNEL_COLUMNS", cols, _BI_KERNEL_COLUMNS),
         ("_BI_KERNEL_MISSING_FOREIGN", missing_foreign, _BI_KERNEL_MISSING_FOREIGN),
@@ -271,7 +282,7 @@ _bi_key_line(k::_BiKey)::String = "$(k[1]):$(k[2])/$(k[3])"
     )
         v == pin || println(stderr, "  PIN (", name, "): ", repr(v))
     end
-    @test only_k == _BI_KERNEL_ONLY
+    @test only_k == sort(vcat(_BI_KERNEL_ONLY, _BI_CONFIG_ONLY))
     @test missing_prolog == _BI_KERNEL_MISSING_PROLOG
     @test cols == _BI_KERNEL_COLUMNS
     @test missing_foreign == _BI_KERNEL_MISSING_FOREIGN

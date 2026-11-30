@@ -22,7 +22,9 @@
 #     init.pl:2557-2564 '$error_count'/2, init.pl:2720-2741 '$mt_load_file'/4 and toplevel.pl:560-582
 #     main_thread_init/0 compile their single-thread clauses; init.pl:2754-2785 is skipped whole;
 #   * `open_shared_object` is undefined in the kernel (audit D-0151 item 6, pl-prologflag.c:2593-2606; FLAG F8):
-#     syspred.pl:485-493 unload_file_/1 keeps one clause, syspred.pl:497-589 defines none of its predicates.
+#     syspred.pl:485-493 unload_file_/1 keeps one clause and syspred.pl:497-548 is skipped; the `elif` of :549-589 is
+#     taken, since the kernel defines `'$activate_static_extension'/1` (FILESEX-1, src/pl-load-static.jl): it defines
+#     use_foreign_library/1 and use_foreign_library_noi/1 with other bodies, and no use_foreign_library/2, ensure_shlib/0.
 #   The kernel's hash of each rewritten row is pinned from the first boot run (G9).
 # NOT RUN when written (edit-only, LB4 b2 writer 7): every expectation on the kernel is UNVERIFIED on the kernel: gate
 # decides; the `_BC_KERNEL_*` pins are filled from the first boot run (G9), each entry with its cause.
@@ -70,9 +72,7 @@ const _BC_UNDEFINED = _BcKey[
     ("system", "\$mt_start_load", 3),                    # init.pl:2754-2785 (threads)
     ("system", "\$mt_do_load", 5),
     ("system", "\$mt_end_load", 1),
-    ("\$syspreds", "use_foreign_library", 1),            # syspred.pl:497-589 (open_shared_object, FLAG F8)
-    ("\$syspreds", "use_foreign_library", 2),
-    ("\$syspreds", "use_foreign_library_noi", 1),
+    ("\$syspreds", "use_foreign_library", 2),            # syspred.pl:497-548 (open_shared_object, FLAG F8)
     ("\$syspreds", "ensure_shlib", 0)
 ]
 # rewritten: (the clauses of the kernel's configuration, their hash). The hash is SWIPL'S: swipl 10.1.20 encodes, with
@@ -84,6 +84,13 @@ const _BC_REWRITTEN = Dict{_BcKey, Tuple{Int, Union{Nothing, Int}}}(
     ("system", "\$mt_load_file", 4) => (2, 1258476312),      # init.pl:2720-2741: the queue clause skipped
     ("\$toplevel", "main_thread_init", 0) => (1, 803882513), # toplevel.pl:560-582: the else clause only
     ("\$syspreds", "unload_file_", 1) => (1, 1523927706)    # syspred.pl:485-493: the shlib clause skipped (F8)
+)
+# rebodied: the same clause count as the oracle's, from the OTHER branch of a conditional. The hash is swipl's: 11.1.0
+# compiles the clause texts of syspred.pl:554-569 in a scratch module and encodes clause/2 with this file's driver
+# (2026-11-30); the same run over the texts of :526-533 gives the oracle's own hashes 434234010 and 1784804349.
+const _BC_REBODIED = Dict{_BcKey, Tuple{Int, Union{Nothing, Int}}}(
+    ("\$syspreds", "use_foreign_library", 1) => (1, 1372677352),     # syspred.pl:562-563
+    ("\$syspreds", "use_foreign_library_noi", 1) => (1, 1199441581)  # syspred.pl:565-569
 )
 
 # ---- THE KERNEL'S PIN (G9 fills it from the first boot run, each entry with its cause; the list only shrinks):
@@ -100,6 +107,11 @@ function _bc_oracle()
     rw = Dict{_BcKey, Tuple{Int, Int}}()
     for k in keys(_BC_REWRITTEN)
         @test haskey(o, k) && o[k][1] > _BC_REWRITTEN[k][1]   # the oracle's has the clause(s) the kernel skips
+        haskey(o, k) && (rw[k] = pop!(o, k))
+    end
+    for k in keys(_BC_REBODIED)
+        nc, h = _BC_REBODIED[k]                           # the same count, another body than the oracle's
+        @test haskey(o, k) && o[k][1] == nc && o[k][2] != h
         haskey(o, k) && (rw[k] = pop!(o, k))
     end
     return o, rw
@@ -156,7 +168,7 @@ end
         println(stderr, "  PIN (_BC_KERNEL_DIFFER): ", repr(differ))
     @test differ == _BC_KERNEL_DIFFER
     @test all(c -> k[c][1] >= 0, common)                  # clause/2 raised on no common row (NCLAUSES -1)
-    for (c, (nc, h)) in _BC_REWRITTEN
+    for (c, (nc, h)) in merge(_BC_REWRITTEN, _BC_REBODIED)
         @test haskey(k, c)
         haskey(k, c) || continue
         k[c] == (nc, h) ||
