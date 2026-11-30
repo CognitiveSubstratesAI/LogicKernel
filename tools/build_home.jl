@@ -6,8 +6,10 @@
 #     home/library/<path>       -> vendor/swipl-devel/library/<path>      (one link per file, INDEX.pl files included)
 #     home/library/ext/plunit   -> packages/plunit                        (the directory itself: library(plunit) resolves through boot/init.pl's
 #                                                                          '$ext_library_directory', no file_search_path/2 clause of ours)
+#     home/library/ext/clib     -> packages/clib                          (library(filesex), the same way; its foreign half is the Julia port in
+#                                                                          the same directory, files.jl, FILESEX-1)
 #
-# Directories are real and files are links, because `ext/plunit` must sit INSIDE library/ without writing into vendor/.
+# Directories are real and files are links, because `ext/plunit` and `ext/clib` must sit INSIDE library/ without writing into vendor/.
 # The tree is gitignored (/home); `build_home(dest)` brings any state to the wanted one: a missing link is made, a link to another target
 # is replaced, a link nothing wants is removed, a directory left empty by that is removed. A REAL FILE in the tree is never deleted: it is
 # an error (the destination is not ours). Julia 1.13, no packages; run it as `julia tools/build_home.jl [dest]`.
@@ -15,6 +17,7 @@
 const _BH_ROOT = normpath(joinpath(@__DIR__, ".."))
 const _BH_VENDOR = joinpath(_BH_ROOT, "vendor", "swipl-devel")
 const _BH_PLUNIT = joinpath(_BH_ROOT, "packages", "plunit")
+const _BH_CLIB = joinpath(_BH_ROOT, "packages", "clib")
 const _BH_DIRS = ("boot", "library")
 
 "The home tree's default place: `home` in the package directory (src/os/pl-prologflag.jl's `home` flag names the same path)."
@@ -35,7 +38,8 @@ end
 function home_links(
     home::String;
     vendor::String=_BH_VENDOR,
-    plunit::String=_BH_PLUNIT
+    plunit::String=_BH_PLUNIT,
+    clib::String=_BH_CLIB
 )::Dict{String, String}
     want = Dict{String, String}()
     for top in _BH_DIRS
@@ -46,6 +50,8 @@ function home_links(
     end
     ext = joinpath(home, "library", "ext", "plunit")
     want[ext] = relpath(plunit, dirname(ext))
+    extclib = joinpath(home, "library", "ext", "clib")
+    want[extclib] = relpath(clib, dirname(extclib))
     return want
 end
 
@@ -53,13 +59,15 @@ end
 function build_home(
     home::String=home_dir();
     vendor::String=_BH_VENDOR,
-    plunit::String=_BH_PLUNIT
+    plunit::String=_BH_PLUNIT,
+    clib::String=_BH_CLIB
 )::String
     isdir(joinpath(vendor, "boot")) ||
         error("build_home: no $vendor/boot (the vendored swipl-devel is not there)")
     isdir(plunit) || error("build_home: no $plunit (the vendored plunit is not there)")
+    isdir(clib) || error("build_home: no $clib (the vendored clib is not there)")
     home = String(rstrip(abspath(home), '/'))
-    want = home_links(home; vendor, plunit)
+    want = home_links(home; vendor, plunit, clib)
     dirs = Set{String}([home])
     for link in keys(want)
         d = dirname(link)
