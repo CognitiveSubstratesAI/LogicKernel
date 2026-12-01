@@ -1192,6 +1192,19 @@ function Sfgets(buf::Vector{UInt8}, n::Int, s::IOSTREAM)::Union{Nothing, Vector{
     return buf
 end
 
+# PORT: pl-stream.c Sfputs
+# DIVERGES: the C string is a byte vector, read up to its first 0x00 or its end (a vector carries its length and need not
+# hold a 0x00); a second method takes a `String` and writes its UTF-8 bytes, for a caller with a literal.
+"Write the bytes of the C string `q` to `s`, each as a character: 0, or -1 (EOF) on error (pl-stream.c)."
+function Sfputs(q::AbstractVector{UInt8}, s::IOSTREAM)::Int
+    for b in q
+        b == 0x00 && break
+        Sputcode(Int(b), s) < 0 && return EOF
+    end
+    return 0
+end
+Sfputs(q::String, s::IOSTREAM)::Int = Sfputs(codeunits(q), s)
+
 # ── seek (pl-stream.c) ──────────────────────────────────────────────────────────────────────────
 
 # DIVERGES: Linux's values, as `ENOENT` and `EINVAL` below.

@@ -5651,6 +5651,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sfwrite, Tuple{Vector{UInt8}, Int64, Int64, LK.IOSTREAM}, false),
     (LK.Sfwrite, Tuple{Vector{UInt8}, Int64, Int64, Int64, LK.IOSTREAM}, false),
     (LK.Sfgets, Tuple{Vector{UInt8}, Int64, LK.IOSTREAM}, false),
+    (LK.Sfputs, Tuple{Vector{UInt8}, LK.IOSTREAM}, false),
+    (LK.Sfputs, Tuple{String, LK.IOSTREAM}, false),
     # SEEK — pending input (pl-stream.c)
     (LK.Sread_pending, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, false),
     (LK.Spending, Tuple{LK.IOSTREAM}, false),
