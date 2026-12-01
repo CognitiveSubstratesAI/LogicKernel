@@ -5,7 +5,7 @@
 # An exported dict is the compound `dict(Tag, V1, K1, …, Vn, Kn)`, its head the reserved symbol `dict`
 # (src/pl-dict.jl). The pairs come in the order of the kernel's key words, so they are read as a map.
 
-"The seven keys of a context raised with an environment frame, sorted."
+"The seven fixed keys of a context raised with an environment frame, sorted."
 const OVF_KEYS = [
     "choicepoints", "depth", "environments", "globalused", "localused", "stack_limit",
     "trailused"
@@ -13,9 +13,39 @@ const OVF_KEYS = [
 "The six keys of a context raised with no environment frame: no `depth`."
 const OVF_KEYS_NOFRAME = filter(!=("depth"), OVF_KEYS)
 
+"The keys of the optional pair, whose value is a list of `frame(Level, Module:Goal, [])`."
+const OVF_OPTIONAL = ["cycle", "non_terminating", "stack"]
+
 """
-The dict `c` as `(tag, values)`, or `nothing` unless it is a dict whose tag and keys are symbols, no key
-twice, and whose values are all integers of 0 or more. `environments` and `choicepoints` are COUNTS, as
+The list `l` of frames as `(level, module, goal)` each, or `nothing` unless it is a proper list of
+`frame(Level, Module:Goal, [])`, `Level` an integer of 0 or more and `Module` a symbol.
+"""
+function ovf_frames(l)
+    frames = Any[]
+    while is_pair(l)
+        f = child(l, 2)
+        kind(f) === EXPR && nchildren(f) == 4 && string(lk_name(child(f, 1))) == "frame" ||
+            return nothing
+        level, qual = child(f, 2), child(f, 3)
+        kind(level) === GND && lk_value(level) isa Int64 && lk_value(level) >= 0 ||
+            return nothing
+        kind(qual) === EXPR && nchildren(qual) == 3 &&
+            string(lk_name(child(qual, 1))) == ":" && kind(child(qual, 2)) === SYM ||
+            return nothing
+        LogicKernel.is_nil(child(f, 4)) || return nothing
+        push!(
+            frames,
+            (level=lk_value(level), mod=string(lk_name(child(qual, 2))), goal=child(qual, 3))
+        )
+        l = child(l, 3)
+    end
+    return LogicKernel.is_nil(l) ? frames : nothing
+end
+
+"""
+The dict `c` as `(tag, values, optional)`, or `nothing` unless it is a dict whose tag and keys are symbols,
+no key twice, whose fixed values are all integers of 0 or more, and which has at most one key of
+`OVF_OPTIONAL`, its value a non-empty list read by `ovf_frames`: `optional` is `(key, frames)` or `nothing`. `environments` and `choicepoints` are COUNTS, as
 swipl's are (the differential in test_overflow_context_swipl.jl).
 """
 function ovf_ctx(c)
@@ -24,16 +54,24 @@ function ovf_ctx(c)
     tag = child(c, 2)
     kind(tag) === SYM || return nothing
     values = Dict{String, Int64}()
+    optional = nothing
     for i in 3:2:(nchildren(c) - 1)
         v, k = child(c, i), child(c, i + 1)
-        kind(k) === SYM && kind(v) === GND || return nothing
+        kind(k) === SYM || return nothing
+        if string(lk_name(k)) in OVF_OPTIONAL
+            frames = ovf_frames(v)
+            optional === nothing && frames !== nothing && !isempty(frames) || return nothing
+            optional = (key=string(lk_name(k)), frames=frames)
+            continue
+        end
+        kind(v) === GND || return nothing
         n = lk_value(v)
         n isa Int64 && n >= 0 || return nothing
         name = string(lk_name(k))
         haskey(values, name) && return nothing
         values[name] = n
     end
-    return (tag=string(lk_name(tag)), values=values)
+    return (tag=string(lk_name(tag)), values=values, optional=optional)
 end
 
 """
@@ -50,10 +88,14 @@ function ovf_ball(b)
     return ovf_ctx(child(b, 3))
 end
 
-"Whether `b` is the stack overflow's ball, its context a `stack_overflow` dict of exactly the keys `keys`."
+"""
+Whether `b` is the stack overflow's ball, its context a `stack_overflow` dict of exactly the fixed keys
+`keys`, with one optional key exactly when `keys` has `depth` (there is an environment frame).
+"""
 function ovf_is_ball(b, keys::Vector{String})::Bool
     c = ovf_ball(b)
     return c !== nothing && c.tag == "stack_overflow" &&
+           (c.optional !== nothing) == ("depth" in keys) &&
            sort!(collect(Base.keys(c.values))) == keys
 end
 
@@ -69,7 +111,7 @@ function ovf_is_noframe_ball(b, ld)::Bool
 end
 
 """
-Whether `b` is the ball of an overflow raised INSIDE a query on `ld`: the seven keys, at least one frame and
+Whether `b` is the ball of an overflow raised INSIDE a query on `ld`: the seven fixed keys and one optional, at least one frame and
 one choice point (the query's own), and `stack_limit` the limit in KiB.
 """
 function ovf_is_query_ball(b, ld)::Bool

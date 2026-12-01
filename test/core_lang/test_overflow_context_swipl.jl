@@ -10,8 +10,7 @@
 #       - `ov_s(a)` (a non-tail recursion): frames follow the depth, the choice points stay few;
 #       - `ov_g(a)` (a last call that builds a term): frames and choice points stay few while the depth
 #         grows, and the global stack is the larger one.
-#     KNOWN DIFFERENCE: swipl's dict has one more key (`cycle`, `non_terminating` or `stack`), so it has 8
-#     keys where the kernel's has 7;
+#     Both dicts have 8 keys: the seven and one of `cycle`, `non_terminating` or `stack`;
 #   * white-box, with `push_overflow_context` called directly and the stacks laid by hand: with no frame the
 #     six keys; `globalused` counts the stack without the dict; `localused`, `trailused` and `globalused`
 #     each read its own stack; the pairs are sorted by their key words; `env_frames`, `choice_points`,
@@ -117,12 +116,11 @@ _ov_ended(lines::Vector{String})::Vector{String} = String[
     end
 end
 
-@testset "KNOWN DIFFERENCE: swipl's dict has 8 keys, the kernel's 7" begin
+@testset "8 keys, as swipl: the seven fixed ones and one optional" begin
     goals = _ov_nkeys_goals()
     @test _rlines(_ov_db(), goals) ==
-        _ov_ended(["ov_nkeys($w,7) det" for w in _OV_WHICH])
+        _ov_ended(["ov_nkeys($w,8) det" for w in _OV_WHICH])
     if _R_SWIPL
-        # swipl's third kind of key (src/pl-alloc.jl, step 2): `cycle`, `non_terminating` or `stack`
         @test _ov_swipl(goals) == _ov_ended(["ov_nkeys($w,8) det" for w in _OV_WHICH])
     elseif _R_SWIPL_REQUIRED
         @test false
@@ -251,13 +249,22 @@ end
         @test LK.choice_points(ld, ld.BFR) == k
         inner = LK.PL_open_foreign_frame(ld)
         r = _ov_push(ld)
-        @test r.cells == 16                       # the functor, the tag and seven pairs
+        # the functor, the tag and eight pairs (18); the optional key's list, at most 5 frames, each a
+        # list cell of 3 and, every predicate here of arity 0, a `frame/3` of 4 and `Module:Goal` of 3
+        @test r.cells == 18 + 10 * min(2k, 5)
         @test r.ctx !== nothing
         if r.ctx !== nothing
             @test sort!(collect(keys(r.ctx.values))) == OVF_KEYS
             @test r.ctx.values["depth"] == 2k - 1
             @test r.ctx.values["environments"] == 2k
             @test r.ctx.values["choicepoints"] == k
+            # too few frames for a repetition: the top of the stack, from the current frame down
+            @test r.ctx.optional !== nothing
+            if r.ctx.optional !== nothing
+                @test r.ctx.optional.key == "stack"
+                @test length(r.ctx.optional.frames) == min(2k, 5)
+                @test r.ctx.optional.frames[1].level == 2k - 1
+            end
         end
         LK.PL_discard_foreign_frame(ld, inner)
     end

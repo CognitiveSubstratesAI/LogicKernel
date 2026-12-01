@@ -5,8 +5,8 @@
 #     the query API under a limit of 1 000 000 bytes (the kernel's: 125 000 positions of the local
 #     stack alone) and consulted by swipl under `stack_limit` 1 000 000: the FORMAL identical,
 #     `resource_error(stack)`, and the context: in both a `stack_overflow{…}` dict; its fixed keys the same
-#     set, `stack_limit` the same value. KNOWN DIFFERENCE: swipl's dict has one more key, `cycle`,
-#     `non_terminating` or `stack`, which the kernel's has none of (src/pl-alloc.jl, step 1 of 2). The other
+#     set (the optional one, `cycle`, `non_terminating` or `stack`, among them), `stack_limit` the same
+#     value. The other
 #     values are each system's own sizes and counts (test_overflow_context_swipl.jl compares their relations);
 #   * recovery: after the error the same local data runs the next query, its spare reserved again;
 #   * a SECOND overflow before the first is recovered from: upstream ends the process; the kernel
@@ -79,14 +79,13 @@ function _sorun(gd, ld, name::String, arg)
     return (rc, child(ball, 2), child(ball, 3))
 end
 
-"swipl's third key, one of these; the kernel's dict has none (the known difference)."
-const _SO_OPTIONAL = ["cycle", "non_terminating", "stack"]
-
 "A context as the swipl side writes it: `dict(Tag) | stack_limit | keys`, sorted; `other` for no such dict."
 function _sokind(c::_SO)::String
     d = ovf_ctx(c)
     d === nothing && return "other"
-    ks = sort!(collect(keys(d.values)))
+    ks = collect(keys(d.values))
+    d.optional === nothing || push!(ks, d.optional.key)
+    sort!(ks)
     return "dict($(d.tag)) | $(get(d.values, "stack_limit", -1)) | $(join(ks, ','))"
 end
 
@@ -123,7 +122,7 @@ function _soswipl()::Vector{String}
     return split(chomp(out), '\n')
 end
 
-@testset "the stack limit's error, against swipl (formal, dict tag, fixed keys and stack_limit exact)" begin
+@testset "the stack limit's error, against swipl (formal, dict tag, keys and stack_limit exact)" begin
     ours = String[]
     for (_, name, arg) in _SO_GOALS
         gd, ld = _sodb()
@@ -135,11 +134,13 @@ end
         )
     end
     # pinned: the `stack_overflow` dict for a local and a global overflow alike (r(a), which lays out a term,
-    # meets the one limit at a global site — D-0036), its seven keys, and stack_limit 976 (1 000 000 bytes in
+    # meets the one limit at a global site — D-0036), its eight keys (the optional one as swipl 10.1.20 chose it,
+    # measured 2026-12-01: local_overflow `cycle`, r(a) `non_terminating`, s(a) `cycle`), and stack_limit 976 (1 000 000 bytes in
     # KiB; swipl 10.1.20 answers 976 too)
-    want = fill(
-        "resource_error(stack) | dict(stack_overflow) | 976 | $(join(OVF_KEYS, ','))", 3
-    )
+    want = String[
+        "resource_error(stack) | dict(stack_overflow) | 976 | " *
+        join(sort!([OVF_KEYS; k]), ',') for k in ("cycle", "non_terminating", "cycle")
+    ]
     @test ours == want
     if _SO_SWIPL !== nothing
         theirs = _soswipl()
@@ -150,12 +151,7 @@ end
             @test of == tf                          # the formal, exactly
             @test od == td                          # the tag
             @test ol == tl                          # stack_limit, the same KiB
-            tkeys, okeys = String.(split(tks, ',')), String.(split(oks, ','))
-            # KNOWN DIFFERENCE: swipl 10.1.20 has one more key (local_overflow: cycle; r(a): non_terminating;
-            # s(a): cycle, measured 2026-12-01); the rest is the kernel's set exactly
-            @test sort(setdiff(tkeys, _SO_OPTIONAL)) == okeys
-            @test length(intersect(tkeys, _SO_OPTIONAL)) == 1
-            @test isempty(intersect(okeys, _SO_OPTIONAL))
+            @test oks == tks                        # the keys, the optional one too
         end
     elseif _SO_SWIPL_REQUIRED
         @test _SO_SWIPL !== nothing                 # LOGICKERNEL_REQUIRE_SWIPL=1

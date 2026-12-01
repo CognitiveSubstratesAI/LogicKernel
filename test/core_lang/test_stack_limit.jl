@@ -14,7 +14,7 @@
 #     `tinline` row does NOT reach B_RLIST any more, in either system: swipl raises already INSIDE length/2 (its stack shows
 #     `'$length'(_,42000)`), and the kernel, since the collector is live (chunk 8), raises nothing: a KNOWN DIFFERENCE (below);
 #   * the context pinned: a `stack_overflow` dict, the seven keys of a context raised in a query and
-#     `stack_limit` in KiB (swipl's dict has one key more: see test_stack_overflow_swipl.jl);
+#     `stack_limit` in KiB, and the optional key `stack`, as swipl's;
 #   * white-box: after the raise is caught `gTop` is back below the limit; the boundary of `ensureGlobalSpace` exact;
 #     while an exception is processed the limit is not applied.
 using Test, LogicKernel
@@ -162,7 +162,7 @@ end
 @testset "the context pinned: a stack_overflow dict" begin
     db = _sl_db()
     # swipl 10.1.20 under 1048576 bytes answers a `stack_overflow` dict of these seven keys and `stack`,
-    # `stack_limit` 1024 (measured 2026-12-01). The depth, the counts and the sizes are each system's own.
+    # `stack_limit` 1024 (measured 2026-12-01): eight keys. The depth, the counts and the sizes are each system's own.
     c = ovf_ctx(_sl_first_arg(db, "tctx"))
     @test c !== nothing
     if c !== nothing
@@ -172,6 +172,7 @@ end
         @test c.values["depth"] >= 1                       # raised under tctx/1's frame
         @test c.values["environments"] >= 1
         @test c.values["choicepoints"] >= 1                # the query's own
+        @test c.optional !== nothing && c.optional.key == "stack"
     end
 end
 
@@ -223,12 +224,14 @@ end
     @test LK.load_file!(db.gd, db.ld, f)[1] === :ok
     for (g, n) in ((:hr, 1), (:hf, 1), (:hff, 3))
         @test _sl_head_call(db, g, n, 3) == (LK.PL_S_LAST, 3)       # room for its 3 cells
-        # one cell short: raised, the head lays nothing — the cells used are the ball's own: 21 here. Five
+        # one cell short: raised, the head lays nothing — the cells used are the ball's own: 44 + n here. Five
         # for `error(resource_error(stack), Ctx)` (error/2 is 3, resource_error/1 is 2, f3b-1) and 16 for
-        # Ctx, raised in a query: the dict's functor, its tag and seven pairs (2 + 2*7). The cells are the
-        # kernel's own layout.
+        # Ctx, raised in a query: the dict's functor, its tag and eight pairs (2 + 2*8); then the `stack` key's
+        # list of the two frames of the query, the goal's and the top one (2 list cells of 3; each goal a
+        # `frame/3` of 4 and `Module:Goal` of 3, and for the goal's n unbound arguments n + 1 more). The
+        # cells are the kernel's own layout.
         # allow-docstring-interp: line 45's `$(_SL_INLINE)` is a Prolog source string built on purpose, not a docstring
-        @test _sl_head_call(db, g, n, 2) == (LK.PL_S_EXCEPTION, 21)
+        @test _sl_head_call(db, g, n, 2) == (LK.PL_S_EXCEPTION, 44 + n)
     end
 end
 
