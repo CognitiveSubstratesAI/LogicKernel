@@ -201,8 +201,10 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # the name codes; the .out has no other arity of the three names): 203 - 3 = 200, DERIVED and NOT yet measured. It takes SUCC2 and SETRANDOM
 # to register these three and no other row of the .out; the first run's PIN line measures it (D-0083: a count of a registration table).
 # INTEG-1 (both lines above stacked; each counts from 203 alone): the two sets of three share no name, so 203 - 3 (SEEK) - 3 (SUCC2,
-# SETRANDOM) = 197, DERIVED, NOT measured; the first run's PIN line measures it.
-const _BI_KERNEL_MISSING_FOREIGN = 197    # derived, not measured; see the comment lines above
+# SETRANDOM) = 197, DERIVED.
+# MEASURED 197 on wip/integ-1 at dd15998c (local warm run of this file): `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` held on all three
+# term types (80/80 passed on each) and no PIN line was printed (the line prints only on a mismatch).
+const _BI_KERNEL_MISSING_FOREIGN = 197    # measured; see the comment lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
