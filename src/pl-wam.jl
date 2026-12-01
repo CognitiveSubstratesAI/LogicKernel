@@ -5376,11 +5376,19 @@ function PL_next_solution_guarded(
     # PORT: pl-vmi.c exit_watched
     # DIVERGES: lowering `lTop` drops the record, which is still read after (see `exit_continue`).
     # `leave` (since V9g): a cleanup frame that exits deterministically has run its handler at
-    # `I_EXITCLEANUP` (`FR_CAUGHT`; asserted), so `frameFinished` finds nothing to do — it reads the
-    # dropped record's flags only. NOT PORTED: the profiler (`profResumeParent`).
+    # `I_EXITCLEANUP` (`FR_CAUGHT`), so `frameFinished` runs no handler for it. A frame watched through
+    # `FR_NOTIFY` (pl-trace.c:2509: `prolog_frame_attribute/3` sets it on the frame it reads) exits here
+    # too, with or without `FR_CLEANUP`: `frameFinished` raises its `frame_finished` event, whose
+    # `PL_put_frame` reads the dropped record's `base` after `saveWakeup`/`PL_new_term_refs` raised `lTop`
+    # over it (no frame record is pushed in between). The value names no live frame, so the hook's
+    # `prolog_frame_attribute/3` raises `type_error(frame_reference, _)`, as swipl's `existingFrame` fails
+    # on the overwritten frame (probe T5 at the pin). NOT PORTED: the profiler (`profResumeParent`).
+    # DIVERGES: the C's exit_watched has no assertion here (it calls `frameFinished(leave, FINISH_EXIT)`
+    # directly); kept as a Julia-side check for CLEANUP frames only (from 0c5db819).
     @label exit_watched
     ew_f = ld.frames[FR]
-    @assert (ew_f.flags & FR_CAUGHT) != 0 "exit_watched: a cleanup frame exits before its handler ran"
+    @assert (ew_f.flags & FR_CLEANUP) == 0 ||
+        (ew_f.flags & FR_CAUGHT) != 0 "exit_watched: a cleanup frame exits before its handler ran"
     ew_leave = FR                                   # LocalFrame leave = FR
     ew_f.clause = nothing                           # leaveDefinition() destroys clause
     # leaveDefinition(DEF): (void)0 upstream
