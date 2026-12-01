@@ -1097,6 +1097,7 @@ graph LR
     os_pl_stream --> pl_incl
     os_pl_stream --> pl_comp
     os_pl_stream --> pl_idgset
+    os_pl_stream --> pl_arith
     os_pl_stream --> os_pl_file
     os_pl_stream --> pl_read
     pl_incl --> term_interface
@@ -2611,7 +2612,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/topvars.pl` | loaded | 37 | 0 | 0 |
 | `boot/threads.pl` | skipped (conditional) | 0 | 0 | 0 |
 | `library/debug.pl` | loaded | 24 | 1 | 0 |
-| `library/lists.pl` | loaded | 17 | 1 | 0 |
+| `library/lists.pl` | loaded | 18 | 0 | 0 |
 | `library/prolog_stack.pl` | loaded | 36 | 3 | 0 |
 | `library/option.pl` | loaded | 20 | 0 | 0 |
 | `library/dcg/high_order.pl` | loaded | 8 | 0 | 0 |

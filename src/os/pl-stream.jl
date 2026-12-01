@@ -733,9 +733,12 @@ function S__updatefilepos(s::IOSTREAM, c::Int)::Int
 end
 
 # PORT: SWI-Stream.h Sgetc
-# PORT: pl-stream.c Sfgetc as Sgetc
-"The next byte of `s` (SWI-Stream.h; pl-stream.c `Sfgetc` is the function form)."
+"The next byte of `s` (SWI-Stream.h)."
 Sgetc(s::IOSTREAM)::Int = S__updatefilepos_getc(s, Snpgetc(s))
+
+# PORT: pl-stream.c Sfgetc
+"`Sgetc` in function form (pl-stream.c)."
+Sfgetc(s::IOSTREAM)::Int = Sgetc(s)
 
 # PORT: pl-stream.c get_byte
 "The next byte of `s`, counting it in the byte position (pl-stream.c)."
