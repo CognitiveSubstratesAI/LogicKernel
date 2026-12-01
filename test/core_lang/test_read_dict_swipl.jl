@@ -8,7 +8,7 @@
 #   * Every answer line is swipl's, PINNED (swipl 10.1.19-1-gcbf4e189, evidence/RDDICT/rdd_rows.out in the wip/rddict branch, two
 #     byte-identical runs); with `swipl` on PATH the live answers are compared with the pins too.
 #   * The var_tag modes (error, warning, attvar, `#`, dict): the same cases per mode (rm10-rm23: attributes and labels of `attvar`); swipl sets the flag by a directive atop the
-#     program, the kernel on the module's flags before the load (the `set_prolog_flag/2` arm is F1b's): pins rdd_mode_rows_<mode>.out.
+#     program, the kernel on the module's flags before the load (the `set_prolog_flag/2` arm writes the module's flags): pins rdd_mode_rows_<mode>.out.
 #   * The program's own clauses hold dict syntax (the boot lines of init.pl:1297, autoload.pl:889): the loader reads them with this parser.
 #   * RUN at the gate (2026-11-03): the first parse and run on `reference` passed, 357 assertions; the kernel's answers are swipl's pins.
 #   * A dict never appears in an answer (the writer has no dict arm): a row observes it through dict_pairs/3.
@@ -597,13 +597,13 @@ const _RDD_MODE_DYNDICT = [
     "t_rm24 c[116,95,114,109,50,52]/1(a[35])"
 ]
 
-"The program file as a loader (kernel) or swipl reads it: the helpers, the bodies (main rows), the cases; for a mode, swipl's file has the flag directive atop."
+"The program file, as read by the loader: the helpers, the bodies of the main rows, the cases; for a mode, the flag directive atop."
 function _rdd_file(
     cases, bodies::Bool; mode::Union{Nothing, String}=nothing, swipl::Bool=false
 )::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in cases]
     text =
-        (swipl && mode !== nothing ? ":- set_prolog_flag(var_tag, '$(mode)').\n" : "") *
+        (mode !== nothing ? ":- set_prolog_flag(var_tag, '$(mode)').\n" : "") *
         _RDD_PROGRAM * (bodies ? _RDD_BODIES : "") *
         join([
             "t_$(id)(R) :- catch(($g), error(SsuE, _), R = raised(SsuE)).\n" for
@@ -620,10 +620,7 @@ function _rdd_kernel(
 )
     gd = LK.PL_global_data{_RDD}()
     ld = LK.PL_local_data{_RDD}(gd)
-    if mode !== nothing      # the module's var_tag, as `set_prolog_flag(var_tag, Mode)` sets it (F1b writes that arm): setVarTagFlag on the module's flags
-        user = LK.MODULE_user(gd)
-        user.flags = LK.setVarTagFlag(ld, _rdds(mode), user.flags)::UInt32
-    end
+    # the module's var_tag is set by the file's own directive atop (`:- set_prolog_flag(var_tag, Mode).`, as swipl's): the flag's write arm
     st, ball = LK.load_file!(gd, ld, path)
     out = [st === :ok ? "ok" : "exc " * _rdd_enc(ball::_RDD)]
     for name in names

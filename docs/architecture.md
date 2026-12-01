@@ -7254,7 +7254,7 @@ evidence/LB4B1/bench_note.md and NOT RUN.
   `determinism_error` are deleted, so the compiler, the VM and `write` read the flags as upstream does, and
   `determinism_error_flag` reads the table. The side effects of a flag whose subsystem has no kernel counterpart yet
   (debugger, threads, terminal, signals, tabling, the arithmetic flags, the clause-indexing flags,
-  `autoload`, `var_tag`, `incomparable`, `encoding`) are refused by name with `NotPortedError` at the write, after the
+  `autoload`, `incomparable`, `encoding`) are refused by name with `NotPortedError` at the write, after the
   type and `oneof` checks (design D4). A new engine starts from the database's mask while `set_flag_value` writes the
   calling engine's mask: the audit decides whether the database mask follows (design H5). Rows:
   `test/core_lang/test_set_flag_swipl.jl` (sf01-sf89 against swipl 10.1.19); mutants: `tools/mutants/F1B.py`.
@@ -7666,8 +7666,7 @@ remaining pl-dict.c predicates), which was not on main and rides in the same gat
   reader, where upstream raises them through `PL_error`/`PL_syntax_error` on the C stack; the answer (`syntax_error(Id)` and the character position) is the same. (2) A token's atom is a
   field (`_key_atom`); a punctuation token's atom is the character's. (3) The values and keys are term-stack entries, not term references; no atom locks. (4) `build_dict` has no global
   stack to run out of (`ensureGlobalSpace` raises the overflow).
-- **Deferred to F1b:** the `set_prolog_flag/2` arm of `var_tag` (pl-prologflag.c:1383, the call to `setVarTagFlag` from the flag's write side) is left out until F1b; the tests set the
-  mode on the module (`user.flags = setVarTagFlag(...)`) before `load_file!`, which is what the arm does. `current_prolog_flag(var_tag, R)` reads it back (row rm24).
+- **The flag's write arm** (pl-prologflag.c:1383, `setVarTagFlag(a, &m->flags)`) is ported since READ-OPTIONS-1: the mode rows' file carries `:- set_prolog_flag(var_tag, Mode).` atop for the kernel as for swipl. `current_prolog_flag(var_tag, R)` reads it back (row rm24).
 - **Not here:** the dict-dot functional notation `X.y` is read as the generic `'.'/2` term (no new reader code; the boot files' expansion comes with LB4), the writer's dict arm stays
   with R3. The `warning` mode's message sink is not observed by any row.
 
