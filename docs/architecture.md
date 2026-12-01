@@ -8521,8 +8521,8 @@ Type discipline and the JET risk (audit D-0420 item 1): every new field is concr
 reports ONE runtime dispatch in `S_read`, the call `Sread_user(w.table[w.ld], ...)` on a `Union{Nothing, AbstractLocalData}` (`Sread_user`'s own body is type-stable). It is
 one call per buffer fill, not on the run loop. RULED (audit D-0433, Shivaji 2026-11-06): option (a), the ONE allowlist entry `S_read` -> `Sread_user(::Union{Nothing,AbstractLocalData}, ...)`
 (test/static_analysis_manifest.jl `JET_DISPATCH_ALLOWED`; the entry names the function and the argument types, not a module), because upstream does the same thing (pl-file.c:5987-5997,
-an indirect call per buffer fill, same as upstream). Nothing else is loosened: `S_read` stays at exactly one JET report, `S_write`, `S_close`, `S_read_wrapped`, `S_close_wrapped`
-and `Swrite_stderr` at none (`JET_DISPATCH_FAMILY`, part `jet_allowlist` of test/static_analysis_body.jl), `nonconcrete_fields` stays empty and `field_type_ok` is unchanged; a new runtime
+an indirect call per buffer fill, same as upstream). Nothing else is loosened: `S_read` stays at exactly one JET report, `S_write`, `S_close`, `S_read_wrapped`, `S_close_wrapped`,
+`S_seek64` and `Swrite_stderr` at none (`JET_DISPATCH_FAMILY`, part `jet_allowlist` of test/static_analysis_body.jl), `nonconcrete_fields` stays empty and `field_type_ok` is unchanged; a new runtime
 dispatch anywhere else goes to the audit. The rejected options: (b) a manual union split over the three term types (the set of `T` is open); (c) parametrise `IOSTREAM{L}`/`wrappedIO{T}`
 (touches the stream layer, plan 7 (d)); (d) a `FunctionWrapper`-style closure (a new dependency); (e) run the hook from the callers of the reading predicates (changes WHEN the prompt appears, plan 7 (c)).
 

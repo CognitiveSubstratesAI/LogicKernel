@@ -429,7 +429,7 @@ end
     # member's analysis are counted with the allowlist NOT applied: S_read has exactly the one allowed report, its
     # neighbours none, so a second dispatch in the family (a second call of Sread_user included) fails here.
     _sa_part("jet_allowlist") &&
-        @testset "JET allowlist: one site, S_read -> Sread_user; S_write, S_close, S_read_wrapped, S_close_wrapped, Swrite_stderr at 0" begin
+        @testset "JET allowlist: one site, S_read -> Sread_user; S_write, S_close, S_read_wrapped, S_close_wrapped, S_seek64, Swrite_stderr at 0" begin
             @test length(JET_DISPATCH_ALLOWED) == 1
             for a in JET_DISPATCH_ALLOWED
                 @test a.caller === LK.S_read && a.callee === LK.Sread_user
@@ -444,6 +444,7 @@ end
                 LK.S_close,
                 LK.S_read_wrapped,
                 LK.S_close_wrapped,
+                LK.S_seek64,
                 LK.Swrite_stderr
             ]
             )
