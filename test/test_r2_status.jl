@@ -570,7 +570,10 @@ end
     # line, the predicate row succ/2 of owner AR1 (SUCC2 registers it; docs/r2_owners.tsv). The three lines leave the
     # refusal call sites under src/ with the same text per file (85 before and after each, compared by a script), no
     # owner line besides that one goes, and no other owner key names a predicate they register. 145 - 1 = 144,
-    # derived, not measured. The integ-1 line kept floor 147 in this file while removing that owner line.
+    # derived. The integ-1 line kept floor 147 in this file while removing that owner line.
+    # MEASURED 144 on wip/integ-2 at 3cb5cb99 with the generator's own r2_collect (the warm daemon, tools/r2_status.jl):
+    # 840 rows, 144 owned, 39 NO OWNER; this file passed 128/128 there (local warm run). The floor sits AT that count
+    # (audit D-0736 (1)): 146 on the TH1-AB tree, less the FILESEX row of the INTEG2-A block and succ/2 of INTEG2-B.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
         count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 144
