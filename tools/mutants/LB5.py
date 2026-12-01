@@ -102,8 +102,8 @@ MUTANTS = [
     # ── pl-file.c get_code2, put_code ──
     dict(id="LB5-F1 get_code(S, end_of_file) raises the type error: the end_of_file test is dropped (KILL lb050)",
          file=F, targets=PF,
-         old="        (i == -1 || (a !== nothing && sym_key(a) == sym_key(mk_sym(T, :end_of_file)))) &&\n",
-         new="        false &&\n"),
+         old="        PL_unify_integer(ld, chr, c) && return true\n\n        i = PL_get_integer(ld, chr)\n        a = PL_get_atom(ld, chr)\n        (i == -1 || (a !== nothing && sym_key(a) == sym_key(mk_sym(T, :end_of_file)))) &&\n",
+         new="        PL_unify_integer(ld, chr, c) && return true\n\n        i = PL_get_integer(ld, chr)\n        a = PL_get_atom(ld, chr)\n        false &&\n"),
     dict(id="LB5-F2 put_code writes nothing (KILL lb057, lb064, lb065, lb067, lb071, lb073)", file=F, targets=PUT,
          old="    Sputcode(c, s)\n",
          new="    nothing\n"),
