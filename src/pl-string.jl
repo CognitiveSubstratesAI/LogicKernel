@@ -466,13 +466,15 @@ end
 
 # PORT: pl-privitf.c PL_get_char
 # DIVERGES: returns the code, or `nothing` where upstream returns false; upstream raises `type_error(character,
-# C)` at its end, so this is also `PL_get_char_ex` (pl-error.c: the same error). NOT PORTED, as no caller passes
-# it: `eof` (the integer -1 and the atom `end_of_file`).
-"The character code term reference `c` holds — a code, a one-character atom, string or list; `nothing` after the error (pl-privitf.c)."
-function PL_get_char(ld::PL_local_data{T}, c::term_t)::Union{Nothing, Int} where {T}
+# C)` at its end, so this is also `PL_get_char_ex` (pl-error.c: the same error).
+"The character code term reference `c` holds — a code, a one-character atom, string or list, and with `eof` also -1 or `end_of_file` (the code -1); `nothing` after the error (pl-privitf.c)."
+function PL_get_char(
+    ld::PL_local_data{T}, c::term_t, eof::Bool
+)::Union{Nothing, Int} where {T}
     chr = PL_get_integer(ld, c)
     if chr !== nothing
         VALID_CODE_POINT(chr) && return chr
+        eof && chr == -1 && return chr
         PL_type_error(ld, "character_code", c)
         return nothing
     end
@@ -480,6 +482,7 @@ function PL_get_char(ld::PL_local_data{T}, c::term_t)::Union{Nothing, Int} where
     if name !== nothing
         ch = charCode(name)
         ch != -1 && return ch
+        eof && sym_key(name) == sym_key(mk_sym(T, :end_of_file)) && return -1
     else
         text = PL_get_text(ld, c, CVT_ATOM | CVT_STRING | CVT_LIST)
         if text !== nothing && PL_canonicalise_text(text) == 1 && PL_text_length(text) == 1
@@ -538,7 +541,7 @@ function pl_string_code3_va(
             return PL_unify_integer(ld, A3, c) ? FTRUE : FFALSE
         else
             if !PL_is_variable(ld, A3)
-                tc = PL_get_char(ld, A3)             # PL_get_char_ex
+                tc = PL_get_char(ld, A3, false)      # PL_get_char_ex
                 tc === nothing && return FFALSE
                 tchar = tc
             elseif t.length > 0
@@ -556,7 +559,7 @@ function pl_string_code3_va(
         if PL_is_variable(ld, A3)
             tchar = -1
         else
-            tc = PL_get_char(ld, A3)
+            tc = PL_get_char(ld, A3, false)
             tc === nothing && return FFALSE
             tchar = tc
         end

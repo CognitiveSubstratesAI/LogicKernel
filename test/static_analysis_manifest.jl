@@ -3650,7 +3650,7 @@ _index_entry_points(T) = (
         false
     ),
     (LK.PL_error_range, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
-    (LK.PL_get_char, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.PL_get_char, Tuple{LK.PL_local_data{T}, Int, Bool}, false),
     (LK.PL_get_int64_ex, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.PL_get_pointer_ex, Tuple{LK.PL_local_data{T}, Int}, false),   # TB4e: pl-error.c PL_get_pointer_ex
     (LK.PL_syntax_error, Tuple{LK.PL_local_data{T}, String, Nothing}, false),

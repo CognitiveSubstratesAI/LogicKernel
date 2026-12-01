@@ -357,17 +357,10 @@ function unify_char_type(
 end
 
 # ORIGINAL (CT1b): `PL_get_char_ex(chr, &c, true)` (pl-privitf.c, pl-error.c): the character `t` holds, `-1` for the
-# integer -1 and the atom `end_of_file`; `nothing` after raising the type error. The kernel's `PL_get_char` takes
-# no `eof` (see `PL_unify_char`, src/os/pl-file.jl, which spells out the same two cases).
+# integer -1 and the atom `end_of_file`; `nothing` after raising the type error (`PL_get_char` raises it).
 "The character code of term reference `t` as `PL_get_char_ex(t, &c, true)` reads it, or `nothing` after the error."
 function _ct_get_char_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
-    i = PL_get_integer(ld, t)
-    i == -1 && return -1
-    a = PL_get_atom(ld, t)
-    if a !== nothing && sym_key(a) == sym_key(mk_sym(T, :end_of_file))
-        return -1
-    end
-    return PL_get_char(ld, t)
+    return PL_get_char(ld, t, true)
 end
 
 # PORT: pl-ctype.c do_char_type
@@ -439,7 +432,7 @@ function do_char_type(
             a = PL_new_term_ref(ld)                         # char_type(X, lower('A'))
             _PL_get_arg(ld, 1, class, a)
             if !PL_is_variable(ld, a)
-                ca = PL_get_char(ld, a)
+                ca = PL_get_char(ld, a, false)
                 if ca !== nothing
                     cr = _ct_reverse(char_types[cc].reverse, ca)
                     cr < 0 && return FFALSE

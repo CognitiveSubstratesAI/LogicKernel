@@ -1963,8 +1963,7 @@ function pl_at_end_of_stream0_va(
 end
 
 # PORT: pl-file.c get_code2
-# DIVERGES: `PL_get_char(chr, &c, true)` (eof accepted) is written out as in `PL_unify_char`: `-1` and `end_of_file`
-# make the call fail without the type error; no lock.
+# DIVERGES: no lock.
 function get_code2(ld::PL_local_data{T}, in::term_t, chr::term_t)::Bool where {T}
     s = getTextInputStream(ld, in)
     if s !== nothing
@@ -1974,11 +1973,7 @@ function get_code2(ld::PL_local_data{T}, in::term_t, chr::term_t)::Bool where {T
 
         PL_unify_integer(ld, chr, c) && return true
 
-        i = PL_get_integer(ld, chr)
-        a = PL_get_atom(ld, chr)
-        (i == -1 || (a !== nothing && sym_key(a) == sym_key(mk_sym(T, :end_of_file)))) &&
-            return false
-        PL_get_char(ld, chr)                        # set type-error
+        PL_get_char(ld, chr, true)                  # set type-error
     end
     return false
 end
@@ -2004,8 +1999,7 @@ end
 # ── byte input (pl-file.c): get_byte/1,2 ────────────────────────────────────────────────────────
 
 # PORT: pl-file.c get_byte2
-# DIVERGES: no lock; `PL_get_char(chr, &c, true)` (eof accepted) is written out as in `get_code2`, as the kernel's
-# `PL_get_char` does not take `eof`: `-1` and `end_of_file` make the call fail without the type error.
+# DIVERGES: no lock.
 "Read the next byte of the binary input stream `in` names (0: the current input) and unify it with `chr`; -1 at its end (pl-file.c)."
 function get_byte2(ld::PL_local_data{T}, in::term_t, chr::term_t)::Bool where {T}
     s = getBinaryInputStream(ld, in)
@@ -2016,11 +2010,7 @@ function get_byte2(ld::PL_local_data{T}, in::term_t, chr::term_t)::Bool where {T
 
         Sferror(s) != 0 && return streamStatus(ld, s)
 
-        i = PL_get_integer(ld, chr)
-        a = PL_get_atom(ld, chr)
-        (i == -1 || (a !== nothing && sym_key(a) == sym_key(mk_sym(T, :end_of_file)))) &&
-            return false
-        PL_get_char(ld, chr)                        # set type-error
+        PL_get_char(ld, chr, true)                  # set type-error
     end
     return false
 end
@@ -2047,7 +2037,7 @@ end
 # DIVERGES: no lock; the three-argument form (`ld` first) is distinct from pl-stream.jl's `put_code(c, s)`.
 "Write the character code `chr` to the text output stream `stream` names (0: the current output) (pl-file.c)."
 function put_code(ld::PL_local_data, stream::term_t, chr::term_t)::Bool
-    c = PL_get_char(ld, chr)                        # PL_get_char(chr, &c, false)
+    c = PL_get_char(ld, chr, false)
     c === nothing && return false
     s = getTextOutputStream(ld, stream)
     s === nothing && return false
@@ -2116,9 +2106,8 @@ end
 # ── character input (pl-file.c): get_char/2, peek_char/2, skip/2, get_single_char/1 ──────────────
 
 # PORT: pl-privitf.c PL_unify_char
-# DIVERGES: `how` is `:char`, `:code` or `:byte` (upstream: `PL_CHAR`, `PL_CODE`, `PL_BYTE`); `PL_get_char(chr, &c2, true)`
-# is written out, as the kernel's `PL_get_char` does not take `eof` (it answers `nothing` for -1 and `end_of_file`).
-# Kept in os/pl-file.jl, its only caller.
+# DIVERGES: `how` is `:char`, `:code` or `:byte` (upstream: `PL_CHAR`, `PL_CODE`, `PL_BYTE`).
+# Kept in os/pl-file.jl.
 "Unify the term reference `chr` with the character `c` as `how` asks; a bound `chr` is compared (pl-privitf.c)."
 function PL_unify_char(
     ld::PL_local_data{T}, chr::term_t, c::Int, how::Symbol
@@ -2127,13 +2116,7 @@ function PL_unify_char(
         how === :char && return PL_unify_atom(ld, chr, codeToAtom(T, c))
         return PL_unify_integer(ld, chr, c)
     end
-    i = PL_get_integer(ld, chr)
-    a = PL_get_atom(ld, chr)
-    c2 = if i == -1 || (a !== nothing && sym_key(a) == sym_key(mk_sym(T, :end_of_file)))
-        -1                                              # eof == true
-    else
-        PL_get_char(ld, chr)
-    end
+    c2 = PL_get_char(ld, chr, true)
     c2 === nothing && return false
     return c == c2
 end
@@ -2148,7 +2131,7 @@ function get_char2(ld::PL_local_data{T}, in::term_t, chr::term_t)::Bool where {T
 
         PL_unify_atom(ld, chr, codeToAtom(T, c)) && return true     # (c == -1: ATOM_end_of_file)
 
-        PL_get_char(ld, chr)                        # set type-error
+        PL_get_char(ld, chr, true)                  # set type-error
     end
     return false
 end
@@ -2223,7 +2206,7 @@ end
 
 # PORT: pl-file.c skip
 function skip(ld::PL_local_data, in::term_t, chr::term_t)::Bool
-    c = PL_get_char(ld, chr)                        # PL_get_char(chr, &c, false)
+    c = PL_get_char(ld, chr, false)
     c === nothing && return false
     s = getTextInputStream(ld, in)
     s === nothing && return false

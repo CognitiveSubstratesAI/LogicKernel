@@ -204,7 +204,7 @@ function pl_format_predicate2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     gd = _query_gd(ld)
 
-    c = PL_get_char(ld, A1)
+    c = PL_get_char(ld, A1, false)
     c === nothing && return FFALSE
     proc = get_procedure_create(gd, ld, A2, PL_new_term_ref(ld))
     proc === nothing && return FFALSE

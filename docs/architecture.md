@@ -7697,7 +7697,7 @@ os/pl-option.c (`get_optval`'s `OPT_INT64`). Sizing: evidence/R2/lb5_sizing.md o
 - **Ported** (src/pl-arith.jl): `PL_eval_expression_to_int64_ex` (`type_error(integer_expression, T)` for a non-integer, `int_overflow` past 64 bits). (src/os/pl-option.jl):
   the `OPT_INT64` branch of `get_optval`. (src/pl-write.jl): `write_length_options`, `write_size/4` registered `PL_FA_TRANSPARENT`, no ISO flag, as upstream.
 - **DIVERGES (each in a comment at its site)**: `getStreamWithPosition` answers the stream or `nothing` (no lock to release); `current_io` answers `existence_error` where
-  upstream dereferences a NULL current stream; `get_code/2` writes the end-of-file test of `PL_get_char(chr, &c, true)` out; no lock (`releaseStream`) anywhere.
+  upstream dereferences a NULL current stream; no lock (`releaseStream`) anywhere.
 - **DIVERGES — write_size/4 (representation only; audit D-0388 item 6 rules when it is in a gate; OWNER: the stream layer's custom-write-function step)**:
   upstream writes into a stream of its own (`limit_size_stream`, function set `Swrite_lss`) that tracks the position of every character and fails the write with
   `EINVAL` as soon as the width or the height passes the limit. The kernel's stream layer has no custom write function (its function sets are the memory, string
