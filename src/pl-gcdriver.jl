@@ -160,7 +160,7 @@ function setStartOfVMI(
 end
 
 # PORT: pl-gc.c get_vmi_state
-# DIVERGES: (1) the arm of a query inside the VM only (:3746-3792); the other arm is `gc_get_vmi_state`; (2) positions and indexes (`next_environment` a frame index,
+# DIVERGES: (1) the arm of a query inside the VM only (:3746-3792); the other arm is `gc_get_vmi_state`; (2) positions and indexes (`next_environment` a position as upstream's `LocalFrame`, 0 = NULL,
 # `registers_argp` an `argp_t`: ARGP_SLOT is upstream's `ap > lBase`; the argument-stack entries are records); (3) `lTop` is raised through `ld.lTop`
 # (only upward: `ap.pos > lTop`); `gc_restore_vmi_state` lowers it again. FOR A FOREIGN CALL (functor/3, =../2, '$length'/2: `I_FCALLDET*` saves the registers with
 # FR the foreign frame): frame = that frame, argp its first slot, `save_argp` false, `pc_start_vmi` 0, `in_body` false, no new arguments.
@@ -191,7 +191,7 @@ function get_vmi_state(ld::PL_local_data{T}, qi::Int)::vm_state where {T}
     vm.lNext = 0
     vm.frame = qf.registers_fr
     fr = ld.frames[vm.frame]
-    qlTop = qf.next_environment != 0 ? ld.frames[qf.next_environment].base : ld.lTop
+    qlTop = qf.next_environment != 0 ? qf.next_environment : ld.lTop
     if qlTop <= fr.base
         qlTop = argFrameP(fr.base, (fr.predicate::Definition{T}).arity)
     end
