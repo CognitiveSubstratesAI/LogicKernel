@@ -330,12 +330,12 @@ _manifest_per_type(T) = (
     (
         LK.non_terminating_recursion,
         Tuple{LK.PL_local_data{T}, Int, Vector{LK.cycle_entry}},
-        false,
+        false
     ),
     (
         LK.find_non_terminating_recursion,
         Tuple{LK.PL_local_data{T}, Int, Vector{LK.cycle_entry}},
-        false,
+        false
     ),
     (LK.top_of_stack, Tuple{LK.PL_local_data{T}, Int, Vector{LK.cycle_entry}, Int}, false),
     (LK.size_frame_term, Tuple{LK.PL_local_data{T}, Int}, false),
@@ -345,7 +345,7 @@ _manifest_per_type(T) = (
     (
         LK.push_stack,
         Tuple{LK.PL_local_data{T}, Vector{LK.cycle_entry}, Int, Symbol, Int},
-        false,
+        false
     ),
     (LK.enableSpareStack!, Tuple{LK.PL_local_data{T}, Bool}, true),
     (LK.enableSpareStacks!, Tuple{LK.PL_local_data{T}}, true),

@@ -36,7 +36,8 @@ function _byteio_enc(t::_TL, seen::Vector{UInt64}=UInt64[])::String
         return "?$(typeof(v))"
     end
     h = child(t, 1)
-    return (is_nil(h) ? "c[]" : "c" * _byteio_codes(sym_text(h))) * "/$(nchildren(t) - 1)(" *
+    return (is_nil(h) ? "c[]" : "c" * _byteio_codes(sym_text(h))) *
+           "/$(nchildren(t) - 1)(" *
            join([_byteio_enc(child(t, i), seen) for i in 2:nchildren(t)], ",") * ")"
 end
 

@@ -1,4 +1,4 @@
-# ORIGINAL (OVFCTX-1B): the ONE reader of an overflow ball's context for the tests.
+# ORIGINAL: (OVFCTX-1B) the ONE reader of an overflow ball's context for the tests; swipl-devel has no such test library.
 # A shared library of the tests, run through them. Included after `term_under_test.jl`; generic in the term type
 # (it needs one that holds Int64: the context's values are integers).
 #
@@ -30,12 +30,16 @@ function ovf_frames(l)
         kind(level) === GND && lk_value(level) isa Int64 && lk_value(level) >= 0 ||
             return nothing
         kind(qual) === EXPR && nchildren(qual) == 3 &&
-            string(lk_name(child(qual, 1))) == ":" && kind(child(qual, 2)) === SYM ||
+        string(lk_name(child(qual, 1))) == ":" && kind(child(qual, 2)) === SYM ||
             return nothing
         LogicKernel.is_nil(child(f, 4)) || return nothing
         push!(
             frames,
-            (level=lk_value(level), mod=string(lk_name(child(qual, 2))), goal=child(qual, 3))
+            (
+                level=lk_value(level),
+                mod=string(lk_name(child(qual, 2))),
+                goal=child(qual, 3)
+            )
         )
         l = child(l, 3)
     end
@@ -84,7 +88,7 @@ function ovf_ball(b)
     f = child(b, 2)
     kind(f) === EXPR && nchildren(f) == 2 || return nothing
     string(lk_name(child(f, 1))) == "resource_error" &&
-        string(lk_name(child(f, 2))) == "stack" || return nothing
+    string(lk_name(child(f, 2))) == "stack" || return nothing
     return ovf_ctx(child(b, 3))
 end
 

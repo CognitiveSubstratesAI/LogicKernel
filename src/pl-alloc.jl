@@ -274,7 +274,9 @@ end
 # upstream's copy of an unbound cell makes (`setVar`); a slot's side value gets a word of its own
 # (`_value_word!`); every other word, an attributed variable's too, is copied.
 "Copy into the fresh global cell `p` the dereferenced non-compound `(k, w)`."
-function _push_deref_cell!(ld::PL_local_data{T}, p::Int, k::UInt8, w::word)::Nothing where {T}
+function _push_deref_cell!(
+    ld::PL_local_data{T}, p::Int, k::UInt8, w::word
+)::Nothing where {T}
     if k == DU_VALUE
         ld.gstack[p] = _value_word!(ld, w)
     elseif k != DU_CELL
@@ -360,7 +362,9 @@ end
 # DIVERGES: `ce` is 1-based. The test of the global stack's room is left out (ROOM TESTS, at
 # `push_overflow_context` below), so the list is always laid, where upstream returns 0 without it.
 "Lay the list of the goals of the first `depth` frames of `ce` on the global stack; its compound word (pl-alloc.c)."
-function push_cycle(ld::PL_local_data{T}, ce::Vector{cycle_entry}, depth::Int)::word where {T}
+function push_cycle(
+    ld::PL_local_data{T}, ce::Vector{cycle_entry}, depth::Int
+)::word where {T}
     p = allocGlobalCells!(ld, depth * 3)            # Word p = gTop; … gTop = p+depth*3
     r = consPtr(p, TAG_COMPOUND | STG_GLOBAL)       # consCompound(p)
 

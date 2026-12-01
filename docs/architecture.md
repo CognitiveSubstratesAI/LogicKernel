@@ -1527,16 +1527,21 @@ graph LR
     pl_alloc --> default_term
     pl_alloc --> pl_incl
     pl_alloc --> SWI_Prolog
+    pl_alloc --> pl_atom
     pl_alloc --> pl_funct
     pl_alloc --> pl_global
     pl_alloc --> pl_inline
+    pl_alloc --> pl_prims
     pl_alloc --> pl_comp
+    pl_alloc --> pl_variant
     pl_alloc --> pl_gc
+    pl_alloc --> pl_wam
     pl_alloc --> pl_error
     pl_alloc --> pl_arith
     pl_alloc --> os_pl_text
     pl_alloc --> pl_setup
     pl_alloc --> pl_pro
+    pl_alloc --> pl_dict
     pl_wam --> term_interface
     pl_wam --> default_term
     pl_wam --> pl_incl
@@ -2574,11 +2579,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 388 | 0 | 34 | 3 | 1 |
-| refusal sites | 0 | 84 | 0 | 0 | 5 |
+| predicates (C-defined, reached by the boot) | 389 | 0 | 33 | 3 | 1 |
+| refusal sites | 0 | 83 | 0 | 0 | 5 |
 | Prolog flags | 66 | 13 | 20 | 0 | 33 |
 | VM instructions | 199 | 0 | 34 | 0 | 0 |
-| **total** | 653 | 97 | 88 | 3 | 39 |
+| **total** | 654 | 96 | 87 | 3 | 39 |
 
 #### The boot and library files
 
@@ -2621,7 +2626,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
-| AR1 | 28 | 27 | 1 | `succ/2`, `A_ADD`, `A_DOUBLE`, `A_ENTER`, `A_EQ`, `A_FIRSTVAR_IS`, `A_FUNC`, `A_FUNC0`, … +20 |
+| AR1 | 27 | 26 | 1 | `A_ADD`, `A_DOUBLE`, `A_ENTER`, `A_EQ`, `A_FIRSTVAR_IS`, `A_FUNC`, `A_FUNC0`, `A_FUNC1`, … +19 |
 | TH1 | 20 | 17 | 3 | `$engine_create/3`, `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `$sig_unblock/0`, `engine_next/2`, `is_engine/1`, `message_queue_create/1`, … +12 |
 | ENC1 | 16 | 0 | 16 | `refusal set_stream/2's unicode_atoms(nfc)`, `refusal open/4's unicode_atoms(Mode) option`, `refusal string("open/4 with the stream encoding …`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, `refusal PL_mb_text of $(text.encoding)`, … +8 |
 | LB3 | 14 | 0 | 14 | `refusal QLF predicate $close_wic/0`, `refusal QLF predicate $file_hash/2`, `refusal QLF predicate $map_id/2`, `refusal QLF predicate $open_wic/2`, `refusal QLF predicate $qlf_close/0`, `refusal QLF predicate $qlf_current_source/1`, `refusal QLF predicate $qlf_dependency/1`, `refusal QLF predicate $qlf_is_compatible/1`, … +6 |
@@ -2655,8 +2660,8 @@ xychart-beta
     title "R2: missing (bars) and refused (line) rows"
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
-    bar [34, 0, 20, 34]
-    line [0, 84, 13, 0]
+    bar [33, 0, 20, 34]
+    line [0, 83, 13, 0]
 ```
 
 <!-- END GENERATED R2 status -->

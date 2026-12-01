@@ -193,7 +193,7 @@ end
         @test c.values["environments"] == 0 && c.values["choicepoints"] == 0
     end
     ks = _ov_dict_keys(ld, w)
-    @test length(ks) == 6 && issorted(ks; lt=<=)  # strictly ascending
+    @test length(ks) == 6 && issorted(ks; lt=(<=))  # strictly ascending
     @test Set(ks) == Set(pushed[[1, 2, 3, 4, 6, 7]])
     for k in ks
         @test LK.dict_lookup_ptr(ld, w, k) !== nothing
