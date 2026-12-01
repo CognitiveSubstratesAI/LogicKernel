@@ -7,7 +7,9 @@
 #     `resource_error(stack)`, and the context: in both a `stack_overflow{…}` dict; its fixed keys the same
 #     set (the optional one, `cycle`, `non_terminating` or `stack`, among them), `stack_limit` the same
 #     value. The other
-#     values are each system's own sizes and counts (test_overflow_context_swipl.jl compares their relations);
+#     values are each system's own sizes and counts (test_overflow_context_swipl.jl compares their relations).
+#     KNOWN DIFFERENCE, the row r(a) alone (audit D-1172 (3); closer G1-D; checklist item in docs/architecture.md):
+#     its optional key is `stack` in the kernel and `non_terminating` in swipl;
 #   * recovery: after the error the same local data runs the next query, its spare reserved again;
 #   * a SECOND overflow before the first is recovered from: upstream ends the process; the kernel
 #     throws upstream's message and marks the local data unusable — every later query on it is
@@ -122,7 +124,7 @@ function _soswipl()::Vector{String}
     return split(chomp(out), '\n')
 end
 
-@testset "the stack limit's error, against swipl (formal, dict tag, keys and stack_limit exact)" begin
+@testset "the stack limit's error, against swipl (formal, dict tag, keys and stack_limit; r(a)'s optional key a known difference)" begin
     ours = String[]
     for (_, name, arg) in _SO_GOALS
         gd, ld = _sodb()
@@ -134,24 +136,31 @@ end
         )
     end
     # pinned: the `stack_overflow` dict for a local and a global overflow alike (r(a), which lays out a term,
-    # meets the one limit at a global site — D-0036), its eight keys (the optional one as swipl 10.1.20 chose it,
-    # measured 2026-12-01: local_overflow `cycle`, r(a) `non_terminating`, s(a) `cycle`), and stack_limit 976 (1 000 000 bytes in
-    # KiB; swipl 10.1.20 answers 976 too)
+    # meets the one limit at a global site — D-0036), its eight keys, and stack_limit 976 (1 000 000 bytes in
+    # KiB; swipl 10.1.20 answers 976 too). The optional key as swipl 10.1.20 chose it, measured 2026-12-01:
+    # local_overflow `cycle`, r(a) `non_terminating`, s(a) `cycle`. KNOWN DIFFERENCE for r(a) alone (audit
+    # D-1172 (3); closer G1-D; checklist item in docs/architecture.md): the kernel's answer there is `stack`
     want = String[
         "resource_error(stack) | dict(stack_overflow) | 976 | " *
-        join(sort!([OVF_KEYS; k]), ',') for k in ("cycle", "non_terminating", "cycle")
+        join(sort!([OVF_KEYS; k]), ',') for k in ("cycle", "stack", "cycle")
     ]
     @test ours == want
     if _SO_SWIPL !== nothing
         theirs = _soswipl()
         @test length(theirs) == length(_SO_GOALS)
-        for (o, t) in zip(ours, theirs)
+        for ((goal, _, _), o, t) in zip(_SO_GOALS, ours, theirs)
             of, od, ol, oks = split(o, " | ")
             tf, td, tl, tks = split(t, " | ")
             @test of == tf                          # the formal, exactly
             @test od == td                          # the tag
             @test ol == tl                          # stack_limit, the same KiB
-            @test oks == tks                        # the keys, the optional one too
+            if goal == "r(a)"                       # the known difference, this row BY NAME: swipl 10.1.20
+                # answers `non_terminating` where the kernel answers `stack`; the other keys are compared
+                @test sort(replace(split(oks, ','), "stack" => "non_terminating")) ==
+                    split(tks, ',')
+            else
+                @test oks == tks                    # the keys, the optional one too
+            end
         end
     elseif _SO_SWIPL_REQUIRED
         @test _SO_SWIPL !== nothing                 # LOGICKERNEL_REQUIRE_SWIPL=1

@@ -160,6 +160,10 @@ end
 # the global stack and the trail the rest; here the local stack may take it whole, while the global stack and the trail are held by no
 # limit during exception processing (`hasStackSpace` / `ensureGlobalSpace`, src/pl-alloc.jl:577/594). Kept: the split exists only where
 # upstream sizes three stacks at once, which this kernel's on-demand global stack and trail leave to the local stack alone.
+# The row it names: r(a) of test/core_lang/test_stack_overflow_swipl.jl, where the optional key of the overflow context is `stack` in the
+# kernel and `non_terminating` in swipl 10.1.20 (`push_overflow_context` picks the key from the local room at the overflow). A known
+# difference for that row alone (audit D-1172 (3)); its closer is G1-D, the sharing of `nextStackSize` and `grow_stacks` (checklist
+# item in docs/architecture.md).
 # DIVERGES (G1, audit D-0966 (2): the shift counters, pl-gc.c:5419-5421, :5472, :5496-5499 at 18168e62): `shift_status.local_shifts`
 # ticks when the local stack's size changes here or in `growStacks_trim!`; `global_shifts` in `_growGlobalStack!` (src/pl-alloc.jl)
 # past the initial size, `trail_shifts` in `_growTrail!` (src/pl-inline.jl, a modelled trail size). The counts follow the kernel's

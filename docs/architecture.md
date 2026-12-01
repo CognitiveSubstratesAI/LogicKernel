@@ -4122,6 +4122,13 @@ local data unusable; (3) the spare stacks ported. Research: the workspace's
     same database.
   * The local stack is the only stack with a spare and the only one that overflows; the stack is
     never shrunk (`trimStacks`' resize).
+* **Known-difference checklist item (the overflow context of r(a), closer G1-D; audit D-1172 (3)).** In row `r(a)` of
+  `test/core_lang/test_stack_overflow_swipl.jl` (`r(X) :- r(f(X)), z.` under a 1 000 000-byte limit) the context's optional key is
+  `stack` in the kernel and `non_terminating` in swipl 10.1.20 (measured 2026-12-01). The test asserts the kernel's keys exactly,
+  keeps swipl's answer in a comment, and its live comparison excepts that one key of that one row, by name; the formal, the dict
+  tag, `stack_limit` and the row's other keys are compared. **G1-D** closes it: `nextStackSize` and `grow_stacks`' sharing of the
+  limit among the stacks (the DIVERGES G1-C5 comment above `growStacks!`, src/pl-gc.jl). To close: delete the exception and pin
+  swipl's key.
 * **Left at V5d:** reclaiming frozen bindings (the binding
   store has no collector until G1); `trim_stack_requested` (its readers are the stack GC's, G1); the
   backtraces and messages; `STACK_OVERFLOW_THROW`'s longjmp (every local-stack caller takes the fatal
