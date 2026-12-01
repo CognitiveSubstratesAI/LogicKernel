@@ -94,6 +94,116 @@ function choice_points(ld::PL_local_data{T}, chp::Int)::Int where {T}
     return count
 end
 
+# PORT: pl-alloc.c MAX_CYCLE
+"The longest cycle of frames a stack overflow's context looks for (pl-alloc.c)."
+const MAX_CYCLE = 20
+# PORT: pl-alloc.c CYCLE_CTX
+"The frames kept after a cycle, as its context (pl-alloc.c)."
+const CYCLE_CTX = 1
+# PORT: pl-alloc.c MAX_PRE_LOOP
+"The frames a cycle may be preceded by: the frames tried as its start (pl-alloc.c)."
+const MAX_PRE_LOOP = 20
+# PORT: pl-alloc.c MIN_REPEAT
+"The repetitions that make a cycle: one more than the walks compared (pl-alloc.c)."
+const MIN_REPEAT = 100
+
+# PORT: pl-alloc.c cycle_entry
+# DIVERGES: the frame is a pool index (0 = NULL).
+"One frame of the list a stack overflow's context shows (pl-alloc.c `cycle_entry`)."
+struct cycle_entry
+    frame::Int
+end
+
+# PORT: pl-alloc.c is_variant_frame
+# (Its C type is `int` at 18168e62 and `bool` at af9e2e7e; the body is the same.)
+# DIVERGES: frames are pool indices; `argFrameP(fr, i)` is the argument slot's LOCATION, so the test
+# is `is_variant_ptr_cells` (src/pl-variant.jl, pl-variant.c `is_variant_ptr` on the cells).
+"Whether frames `fr1` and `fr2` run one predicate with arguments that are pairwise variants (pl-alloc.c)."
+function is_variant_frame(ld::PL_local_data{T}, fr1::Int, fr2::Int)::Bool where {T}
+    f1 = ld.frames[fr1]
+    f2 = ld.frames[fr2]
+    if f1.predicate === f2.predicate
+        arity = (f1.predicate::Definition{T}).arity    # fr1->predicate->functor->arity
+        for i in 0:(arity - 1)
+            is_variant_ptr_cells(
+                ld, -(argFrameP(f1.base, i) + 1), -(argFrameP(f2.base, i) + 1)
+            ) || return false
+        end
+        return true
+    end
+    return false
+end
+
+# PORT: pl-alloc.c non_terminating_recursion
+# DIVERGES: frames are pool indices; `ce` is 1-based, so upstream's `ce[d]` is `ce[d+1]`; returns
+# `(depth, is_cycle)`, where upstream sets `*is_cycle` (read only when the depth is not 0).
+"""
+The length of the recursion that starts at frame `fr0` and repeats, with its context frames laid in
+`ce`, and whether it is a cycle: its two first frames are variants. `(0, false)` when there is none
+(pl-alloc.c).
+"""
+function non_terminating_recursion(
+    ld::PL_local_data{T}, fr0::Int, ce::Vector{cycle_entry}
+)::Tuple{Int, Bool} where {T}
+    mindepth = 1
+
+    ce[1] = cycle_entry(fr0)
+
+    @label again
+    fr = parentFrame(ld, fr0)
+    depth = 1
+    while fr != 0 && depth < MAX_CYCLE
+        if ld.frames[fr].predicate === ld.frames[fr0].predicate && depth >= mindepth
+            break
+        end
+        ce[depth + 1] = cycle_entry(fr)
+        depth += 1
+        fr = parentFrame(ld, fr)
+    end
+
+    if fr == 0 || depth >= MAX_CYCLE
+        return (0, false)
+    end
+
+    is_cycle = is_variant_frame(ld, fr0, fr)
+    ctx = fr
+
+    rep = MIN_REPEAT                                # repeat
+    while fr != 0
+        rep -= 1                                    # --repeat > 0
+        rep > 0 || break
+        i = 0
+        while fr != 0 && i < depth
+            if ld.frames[fr].predicate !== ld.frames[ce[i + 1].frame].predicate
+                mindepth = depth + 1
+                if mindepth > MAX_CYCLE
+                    return (0, false)
+                end
+                # Sdprintf("Cycle not repeated at %d\n", i);
+                @goto again
+            end
+            i += 1
+            fr = parentFrame(ld, fr)
+        end
+    end
+
+    if rep == 0
+        nctx = CYCLE_CTX
+
+        fr = ctx
+        while fr != 0 && nctx > 0                   # fr && nctx-- > 0
+            nctx -= 1
+            ce[depth + 1] = cycle_entry(fr)
+            depth += 1
+            fr = parentFrame(ld, fr)
+        end
+
+        return (depth, is_cycle)
+    end
+
+    return (0, false)
+end
+
 # ORIGINAL: upstream writes each pair of the context in line (`*p++ = value; *p++ = ATOM_key;`); the
 # atom word of a key is looked up here, so the two statements are one function.
 "Lay the dict pair `value`, `key` at the cells `p`, `p+1`; the position after it."
@@ -107,12 +217,10 @@ end
 
 # PORT: pl-alloc.c push_overflow_context
 # (The same at 18168e62 and at af9e2e7e, as `env_frames` and `choice_points` are.)
-# DIVERGES (PARTIAL, step 1 of 2; audit D-1168 (1)): the dict has the fixed keys only (`stack_limit`,
-# `localused`, `globalused`, `trailused`, `depth`, `environments`, `choicepoints`). NOT PORTED YET: the one
-# optional key (`cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`) and what
-# builds it: `is_variant_frame`, `non_terminating_recursion`, `find_non_terminating_recursion`,
-# `top_of_stack`, `size_frame_term`, `push_goal`, `push_cycle`, `push_stack` (step 2). So the test of the
-# local stack's room, which only chooses how that list is found, is not made here either.
+# DIVERGES (PARTIAL; audit D-1168 (1), step 2 in progress): the dict this function lays has the fixed
+# keys (`stack_limit`, `localused`, `globalused`, `trailused`, `depth`, `environments`, `choicepoints`).
+# `is_variant_frame` and `non_terminating_recursion` above are the first of the helpers of upstream's
+# one optional key (`cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`).
 #   * The cells are allocated at once (`allocGlobalCells!`), which moves `gTop`; upstream writes above
 #     `gTop` and moves it afterwards. So `globalused` is read BEFORE the allocation, to count what
 #     upstream's counts: the stack without the dict.

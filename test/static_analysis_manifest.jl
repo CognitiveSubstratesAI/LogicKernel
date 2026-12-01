@@ -326,6 +326,12 @@ _manifest_per_type(T) = (
     (LK._push_context_pair!, Tuple{LK.PL_local_data{T}, Int, UInt64, Symbol}, false),
     (LK.env_frames, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.choice_points, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.is_variant_frame, Tuple{LK.PL_local_data{T}, Int, Int}, false),
+    (
+        LK.non_terminating_recursion,
+        Tuple{LK.PL_local_data{T}, Int, Vector{LK.cycle_entry}},
+        false,
+    ),
     (LK.enableSpareStack!, Tuple{LK.PL_local_data{T}, Bool}, true),
     (LK.enableSpareStacks!, Tuple{LK.PL_local_data{T}}, true),
     (LK.has_emergency_space_local, Tuple{LK.PL_local_data{T}, Int}, true),
