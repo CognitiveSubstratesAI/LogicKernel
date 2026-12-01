@@ -452,8 +452,11 @@ end
     @test ld.global_spare == 0 && ld.trail_spare == 256 && ld.exception_processing
     LK.PL_clear_exception(ld)
     # 503 = 10 + 512 - 19: the limit is 10 cells above the use, the released global spare gives 512 more, and
-    # the overflow ball takes 19 cells (14 for the context dict, 5 for error/2). pl-setup.c trim_stack at the
-    # pin then reserves min(room, 512) for this room above 0
+    # the overflow ball takes 19 cells (14 for the context dict, 5 for error/2), the kernel's own cells. DERIVED
+    # FROM C, with no swipl query: pl-setup.c trim_stack at the pin (18168e62, :1666) reserves again
+    # min(room, def_spare - spare) when the room is above 0. swipl cannot report this value, internal state:
+    # the `spare` property of '$set_prolog_stack'/4 (pl-setup.c, behind prolog_stack_property/2) reads
+    # `def_spare`, the size asked for, not the stack's current `spare`
     @test ld.global_spare == 503 && ld.trail_spare == 256 && !ld.exception_processing
     # upstream's trim_stack: a reserve the room cannot hold is kept WHOLE (`room > 0 && room < reduce`) —
     # room 100 takes 100, no room (past the limit) takes the whole spare back (D-0049: as upstream)
