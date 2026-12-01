@@ -334,9 +334,11 @@ end
         GDT.thread_enabled = true
         LK.PL_clear_exception(LDT)
     end
-    ld0 = LK._bare_local_data(TMPL)                                 # an engine with no database: the missing GD is named
-    @test ld0.GD === nothing
+    ld0 = LK._bare_local_data(TMPL)                                 # `_bare_local_data` binds its database (src/pl-global.jl),
+    @test ld0.GD === TMPL
+    ld0.GD = nothing                                                # so an engine with no database is made here: the missing GD is named
     @test_throws ErrorException LK.enableThreads(ld0, false)
+    @test TMPL.thread_enabled && !LK.holdsLock(TMPL, LK.L_THREAD)   # and the refused call changed nothing
 end
 
 # ROW r13-r14: the copies

@@ -561,6 +561,8 @@ end
     # 147 -> 146 carrying TH1a onto the stack: the one owned row TH1a closes is
     # `refusal:src/pl-event.jl::PL_call_event_hook_va::the thread events` (owner TH1; th13 ports the thread events); the other TH1
     # owner lines only change their wording and stay owned (audit D-0734; pred:thread_exit/1 was already closed on the stack).
+    # MEASURED with the generator's own r2_collect on the TH1-AB tree (base adf05556 plus the 15 replayed commits): 840 rows,
+    # 146 owned, 39 NO OWNER.
     # 146 -> 145 with both blocks above on one tree (INTEG2-A): each takes one different owned row from base adf05556's
     # 147 (docs/r2_owners.tsv: FILESEX `pred:$activate_static_extension/1`, TH1a the PL_call_event_hook_va refusal row
     # of the second block). 145 is derived, not measured.
