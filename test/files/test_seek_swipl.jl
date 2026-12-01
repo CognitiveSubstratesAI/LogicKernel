@@ -186,22 +186,26 @@ end
 _a(s) = "a" * _seek_codes(s)
 _c(name, args...) = "c" * _seek_codes(name) * "/$(length(args))(" * join(args, ",") * ")"
 
-# the answers of `p(S, R)` with `S` bound to the stream `s`: the rows' helpers, then `p(S, R) :- <body>.`
-function _seek_with_stream(s, body::String)::Vector{String}
+# the answers of `p(S, R)` with `S` bound to the stream `s`: the rows' helpers, then `p(S, R) :- <body>.` A stream is
+# known to one database (its `context` indexes that database's stream table), so calls on one stream pass the same `gd`,
+# each with a predicate name of its own
+function _seek_with_stream(
+    s, body::String; gd=LK.PL_global_data{_TL}(), name::String="p"
+)::Vector{String}
     helpers = String(first(split(read(_SEEK_PL, String), "% --- ")))
     return mktempdir() do d
         path = joinpath(d, "p.pl")
-        write(path, helpers * "p(S, R) :- $body.\n")
-        gd = LK.PL_global_data{_TL}()
+        write(path, (name == "p" ? helpers : "") * "$name(S, R) :- $body.\n")
         ld = LK.PL_local_data{_TL}(gd)
         st, _ = LK.load_file!(gd, ld, path)
         @test st === :ok
-        proc = LK.isCurrentProcedure(sym_key(_tls("p")), 2, LK.MODULE_user(gd))
+        proc = LK.isCurrentProcedure(sym_key(_tls(name)), 2, LK.MODULE_user(gd))
         fid = LK.PL_open_foreign_frame(ld)
         a = LK.PL_new_term_refs(ld, 2)
         @test LK.PL_unify_stream(ld, a, s)
         pvm = LK.PutVarMap()
-        LK.putSlotValue!(ld, a + 1, mk_var(_TL, LK.fresh_var_keys!(1)), pvm)
+        # `putSlotValue!` takes a slot, and term reference `t` is slot `t + 1`: R is `a + 1`, so its slot is `a + 2`
+        LK.putSlotValue!(ld, a + 2, mk_var(_TL, LK.fresh_var_keys!(1)), pvm)
         qid = LK.PL_open_query(
             gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
         )
@@ -228,11 +232,13 @@ end
     input = LK.Sopen_julia_io(pipe.out, "r", false)
     output = LK.Sopen_julia_io(pipe.in, "w", false)
     err3(name, formal...) = _c("raised", _c(name, formal...), _a("Illegal seek"))
-    @test _seek_with_stream(input, "err(seek(S, 0, bof, _), S, R)") ==
+    gdin = LK.PL_global_data{_TL}()
+    @test _seek_with_stream(input, "err(seek(S, 0, bof, _), S, R)"; gd=gdin) ==
         [err3("permission_error", _a("reposition"), _a("stream"), _a("<S>"))]
     LK.Sclearerr(input)
     @test _seek_with_stream(
-        input, "err(set_stream_position(S, '\$stream_position'(0,1,0,0)), S, R)"
+        input, "err(set_stream_position(S, '\$stream_position'(0,1,0,0)), S, R)";
+        gd=gdin, name="q"
     ) == [err3("existence_error", _a("stream"), _a("<S>"))]
     # swipl: raised(existence_error(stream, '<S>'), 'Invalid argument') (ftruncate's EINVAL)
     @test _seek_with_stream(output, "err(set_end_of_stream(S), S, R)") == [
