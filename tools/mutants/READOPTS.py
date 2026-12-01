@@ -1,0 +1,123 @@
+# ORIGINAL: READ-OPTIONS-1/2's mutant list — no swipl-devel counterpart.
+# tools/mutants/READOPTS.py — the mutation battery of the unicode_atoms read option (READ-OPTIONS-1/2): src/os/pl-prologflag.jl
+# `ensure_unicode_normalize_hook`, `atom_to_unicode_atoms_ex`; src/pl-read.jl `atom_text_has_non_ascii`, `atom_text_not_in_nfc`,
+# get_token's policy at `functor:`, and the option's arm in `read_term_from_stream` and `read_clause` — run ONCE, in CI
+# (.github/workflows/mutation.yml). Format: tools/mutate_drive.py's (as RD1c.py): `id`, `file`, `old` (must occur EXACTLY once), `new`,
+# optional `equivalent` and `targets`. Killed by test/core_text/test_read_stream_swipl.jl (rows rt304, rt324-rt338: the ids name them);
+# the nfc refusal by test_canonical_readatom_swipl.jl and test_read_positions_swipl.jl. Verdicts: the battery has not run.
+# The `old` strings are in the formatted style BEFORE `tools/warm.sh fmt` (no daemon here): RE-FIT any that fmt rewraps. Each `old` was
+# counted to occur exactly once in its file with a python3 -I checker (a text count, no Julia).
+# TARGETS (audit D-0238): the tokeniser and the option scan are shared reader code, so every reader test file is named, and the flag
+# files that list unicode_atoms; test_type_discipline.jl.
+# NOT LISTED: `c >= 0x300 &&` removed from atom_text_not_in_nfc (no unquoted atom carries a control below U+0300 whose wcwidth is
+#   below 1, so no row can tell: not proved equivalent, left out); the set_prolog_flag(unicode_atoms) arm and open/4's option (out of scope).
+TS = "test/core_text/test_read_stream_swipl.jl"
+TARGETS = [
+    TS,
+    "test/core_text/test_read_comments_swipl.jl",
+    "test/core_text/test_read_positions_swipl.jl",
+    "test/core_text/test_canonical_readatom_swipl.jl",
+    "test/core_text/test_read_term_swipl.jl",
+    "test/core_lang/test_read_swipl.jl",
+    "test/core_lang/test_read_dict_swipl.jl",
+    "test/core_lang/test_set_flag_swipl.jl",
+    "test/core_lang/test_prolog_flag_swipl.jl",
+    "test/core_lang/test_push_flag_swipl.jl",
+    "test/test_type_discipline.jl",
+]
+R = "src/pl-read.jl"
+P = "src/os/pl-prologflag.jl"
+NFC = "atom_text_not_in_nfc(b, start, rd.here - start)"
+ASC = "atom_text_has_non_ascii(b, start, rd.here - start)"
+TM = "        rd.unicode_atoms = mode\n    elseif rd.unicode_atoms == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true)\n"
+CM = "            rd.unicode_atoms = mode\n        elseif rd.unicode_atoms == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true)\n"
+
+
+def m(id, old, new, file=R, equivalent=None):
+    d = dict(id=id, file=file, old=old, new=new, targets=TARGETS)
+    if equivalent is not None:
+        d["equivalent"] = equivalent
+    return d
+
+
+MUTANTS = [
+    # ── pl-read.c atom_text_has_non_ascii ──
+    m("RDOPT-A1 atom_text_has_non_ascii answers true for every text (KILL rt325: reject on f(X))",
+      "        b[i] >= 0x80 && return true\n    end\n    return false\n",
+      "        b[i] >= 0x80 && return true\n    end\n    return true\n"),
+    m("RDOPT-A2 atom_text_has_non_ascii answers false for every text (KILL rt327, rt332, rt334)",
+      "        b[i] >= 0x80 && return true\n    end\n    return false\n",
+      "        b[i] >= 0x80 && return false\n    end\n    return false\n"),
+    m("RDOPT-A3 atom_text_has_non_ascii compares `> 0x80` (EQUIVALENT: a UTF-8 text with a non-ASCII character has a lead byte of 0xC2 or more, so some byte exceeds 0x80)",
+      "        b[i] >= 0x80 && return true\n",
+      "        b[i] > 0x80 && return true\n",
+      equivalent="every non-ASCII UTF-8 sequence starts with a byte of at least 0xC2 (src/os/pl-utf8.jl), which `> 0x80` also catches"),
+    # ── pl-read.c atom_text_not_in_nfc ──
+    m("RDOPT-N1 atom_text_not_in_nfc starts at U+0301 (KILL rt333: U+0300)",
+      "        c >= 0x300 && PL_wcwidth(c) < 1 && return true\n",
+      "        c >= 0x301 && PL_wcwidth(c) < 1 && return true\n"),
+    m("RDOPT-N2 atom_text_not_in_nfc starts at U+0302 (KILL rt329, rt333: U+0301, U+0300)",
+      "        c >= 0x300 && PL_wcwidth(c) < 1 && return true\n",
+      "        c >= 0x302 && PL_wcwidth(c) < 1 && return true\n"),
+    m("RDOPT-N3 atom_text_not_in_nfc needs a width below 0 (KILL rt329, rt333, rt335: wcwidth of a combining mark is 0)",
+      "        c >= 0x300 && PL_wcwidth(c) < 1 && return true\n",
+      "        c >= 0x300 && PL_wcwidth(c) < 0 && return true\n"),
+    m("RDOPT-N4 atom_text_not_in_nfc answers true for every text (KILL rt324, rt328, rt338: error reads f(X) and a precomposed atom)",
+      "        c >= 0x300 && PL_wcwidth(c) < 1 && return true\n    end\n    return false\n",
+      "        c >= 0x300 && PL_wcwidth(c) < 1 && return true\n    end\n    return true\n"),
+    # ── pl-read.c get_token, the policy at `functor:` ──
+    m("RDOPT-G1 get_token: the error mode checks nothing (KILL rt329, rt333, rt335)",
+      "    if rd.unicode_atoms == S_UATOMS_ERROR           # switch",
+      "    if false           # switch"),
+    m("RDOPT-G2 get_token: the reject mode checks nothing (KILL rt327, rt332, rt334)",
+      "    elseif rd.unicode_atoms == S_UATOMS_REJECT\n",
+      "    elseif false\n"),
+    m("RDOPT-G3 get_token: the error mode refuses with non_ascii_atom (KILL rt329, rt335)",
+      'errorWarning("non_nfc_atom", nothing, rd)',
+      'errorWarning("non_ascii_atom", nothing, rd)'),
+    m("RDOPT-G4 get_token: the reject mode refuses with non_nfc_atom (KILL rt327, rt332)",
+      'errorWarning("non_ascii_atom", nothing, rd)',
+      'errorWarning("non_nfc_atom", nothing, rd)'),
+    m("RDOPT-G5 get_token: the error mode tests for non-ASCII text (KILL rt328, rt338: a precomposed atom is read; rt329: a mark on ASCII)",
+      "if " + NFC, "if " + ASC),
+    m("RDOPT-G6 get_token: the reject mode tests for a combining mark (KILL rt327, rt332, rt334: a precomposed atom is refused)",
+      "if " + ASC, "if " + NFC),
+    m("RDOPT-G7 get_token: a refused atom does not stop the token (KILL rt327, rt329: the atom is read)",
+      '            errorWarning("non_nfc_atom", nothing, rd)\n            return nothing\n',
+      '            errorWarning("non_nfc_atom", nothing, rd)\n'),
+    # ── pl-prologflag.c atom_to_unicode_atoms_ex ──
+    m("RDOPT-U1 atom_to_unicode_atoms_ex: the error atom names the reject mode (KILL rt324, rt328, rt329)",
+      "    elseif k == sym_key(mk_sym(T, :error))\n        m = S_UATOMS_ERROR\n",
+      "    elseif k == sym_key(mk_sym(T, :error))\n        m = S_UATOMS_REJECT\n", file=P),
+    m("RDOPT-U2 atom_to_unicode_atoms_ex: the reject atom names the error mode (KILL rt327, rt332)",
+      "    elseif k == sym_key(mk_sym(T, :reject))\n        m = S_UATOMS_REJECT\n",
+      "    elseif k == sym_key(mk_sym(T, :reject))\n        m = S_UATOMS_ERROR\n", file=P),
+    m("RDOPT-U3 atom_to_unicode_atoms_ex: the accept atom is a domain error (KILL rt304, rt330, rt337)",
+      "    if k == sym_key(mk_sym(T, :accept))\n",
+      "    if k == sym_key(mk_sym(T, :acceptt))\n", file=P),
+    m("RDOPT-U4 atom_to_unicode_atoms_ex: the domain error names another domain (KILL rt326, rt336)",
+      "PL_error(ld, ERR_DOMAIN, mk_sym(T, :unicode_atoms), v)",
+      "PL_error(ld, ERR_DOMAIN, mk_sym(T, :unicode_atom), v)", file=P),
+    m("RDOPT-U5 atom_to_unicode_atoms_ex: a bad atom answers a mode, not nothing (KILL rt326, rt336)",
+      "        PL_error(ld, ERR_DOMAIN, mk_sym(T, :unicode_atoms), v)\n        return nothing\n",
+      "        PL_error(ld, ERR_DOMAIN, mk_sym(T, :unicode_atoms), v)\n        return S_UATOMS_ACCEPT\n", file=P),
+    m("RDOPT-U6 atom_to_unicode_atoms_ex: nfc does not ask for the hook (KILL the nfc refusals: test_canonical_readatom_swipl.jl, test_read_positions_swipl.jl)",
+      "    ensure_hook && m == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true) && return nothing\n",
+      "    ensure_hook && false && !ensure_unicode_normalize_hook(ld, true) && return nothing\n", file=P),
+    # ── pl-prologflag.c ensure_unicode_normalize_hook ──
+    m("RDOPT-H1 ensure_unicode_normalize_hook: a non-mandatory request is refused too (EQUIVALENT: every call site passes mandatory = true)",
+      "    mandatory || return false\n",
+      "    nothing\n", file=P,
+      equivalent="all callers (atom_to_unicode_atoms_ex with ensure_hook, read_term_from_stream, read_clause) pass `true`; the `false` branch has no caller (src/os/pl-prologflag.jl, src/pl-read.jl)"),
+    # ── the option's arm in read_term_from_stream and read_clause ──
+    m("RDOPT-O1 read_term_from_stream: the option's mode is not applied (KILL rt327, rt329)",
+      TM, "        nothing\n    elseif rd.unicode_atoms == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true)\n"),
+    m("RDOPT-O2 read_term_from_stream: a bad mode does not end the read (KILL rt326)",
+      "        mode = atom_to_unicode_atoms_ex(ld, opt_unicode_atoms::T, true)\n        mode === nothing && return false\n",
+      "        mode = atom_to_unicode_atoms_ex(ld, opt_unicode_atoms::T, true)\n        mode === nothing && (mode = S_UATOMS_ACCEPT)\n"),
+    m("RDOPT-O3 read_clause: the option's mode is not applied (KILL rt334, rt335)",
+      CM, "            nothing\n        elseif rd.unicode_atoms == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true)\n"),
+    m("RDOPT-O4 read_clause: a bad mode does not end the read (KILL rt336)",
+      "            mode = atom_to_unicode_atoms_ex(ld, opt_unicode_atoms::T, true)\n            if mode === nothing\n",
+      "            mode = atom_to_unicode_atoms_ex(ld, opt_unicode_atoms::T, true)\n            if mode === nothing && false\n"),
+]
