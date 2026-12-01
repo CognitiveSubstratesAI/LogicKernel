@@ -65,8 +65,9 @@ SPEC=(
     'abo''rted run'
     'abo''rted'
     '"abo''rt"'
+    'separate seg''ments in the path'
 )
-SPEC_N=12
+SPEC_N=13
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -262,6 +263,16 @@ n="$(piped "$BIN_NONE" "$CLEANLINE" "$CLEANLINE" "$CLEANLINE" | wc -l)"
 # the call sites' captured form:   x="$(... | d0164_filter | grep -iE ...)"   is non-empty on a broken sed
 x="$(PATH="$BIN_NONE" "$BASH" -c '. "$1"; x="$(printf "%s\n" "$2" | d0164_filter | grep -iE "$TERMS164")"; [ -n "$x" ] && echo REFUSED' _ "$TOOLS/githooks/dterm.sh" "$CLEANLINE" 2>/dev/null)"
 [ "$x" = REFUSED ] && ok "the call sites' captured form is non-empty with sed missing" || bad "the captured form is empty with sed missing"
+
+# --- the filesex.pl phrase: the whole phrase passes, nothing shorter, longer or glued does ----------------------
+allowed "filesex.pl: the phrase inside a comment line" "%  using / to separate seg""ments in the path.  See"
+refused "filesex.pl phrase: the bare word" "the seg""ments"
+refused "filesex.pl phrase: the singular" "to separate seg""ment in the path"
+refused "filesex.pl phrase: a shorter phrase" "separate seg""ments in memory"
+refused "filesex.pl phrase: other words before it" "move seg""ments in the path"
+refused "filesex.pl phrase: a word character glued after it" "separate seg""ments in the paths"
+refused "filesex.pl phrase: a word character glued before it" "unseparate seg""ments in the path"
+refused "filesex.pl phrase: another strong term beside it" "separate seg""ments in the path, then a cra""sh"
 
 echo "test_dterm: $pass ok, $fail failed"
 [ "$fail" = 0 ] && [ "$pass" -gt 0 ]
