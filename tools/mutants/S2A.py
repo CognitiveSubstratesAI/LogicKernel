@@ -142,7 +142,7 @@ MUTANTS = [
          new="        nothing\n    else\n        s.flags |= SIO_TEXT\n    end\n    return 0\n"),
     dict(id="S2A-T14 Ssetbuffer keeps the user-buffer mark: a no-op for the one caller, which passes no buffer (KILL none)",
          file=S, targets=ALL,
-         equivalent="src/os/pl-stream.jl:S__setbuf — read, not run: set_stream/2 calls `Ssetbuffer(s, nothing, size)`, and `S__setbuf` with `buffer === nothing` already clears SIO_USERBUF (`newflags &= ~SIO_USERBUF`), so the mark is clear before and after",
+         equivalent="src/os/pl-stream.jl:414 (Ssetbuffer :413-416; S__setbuf :372-409) — read, not run (accepted D-1179 (1), lines at 2af1d73b, case analysis evidence/LEDGER1/case_analysis.md): set_stream/2 (src/os/pl-file.jl:2974) calls `Ssetbuffer(s, nothing, size)`, and `S__setbuf` with `buffer === nothing` already clears SIO_USERBUF (`newflags &= ~SIO_USERBUF`, :383-384), so the mark is clear before and after; re-open when a caller passes a user buffer",
          old="    S__setbuf(s, buffer, size) != -1 && (s.flags &= ~SIO_USERBUF)\n",
          new="    S__setbuf(s, buffer, size)\n"),
 ]
