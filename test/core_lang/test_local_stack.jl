@@ -20,6 +20,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "overflow_ctx_common.jl"))
 const _L = lk_term_type(Union{Int64, Float64, String})
 "The database the clauses of this file are compiled in (its global data)."
 const _LGD = LK.PL_global_data{_L}()
@@ -381,15 +382,14 @@ end
         ld2.lMax + ld2.local_spare == 2 * LK.LOCAL_INITIAL
 
     # and no room, no growth (the stack limit reached): 0, the stack overflow pending as an error ball
-    # (the limit row of "growing the local stack" below: error(resource_error(stack), stack_overflow))
+    # (the limit row of "growing the local stack" below: error(resource_error(stack), Ctx), Ctx the
+    # `stack_overflow` dict; no query is open, so six keys and both counts 0)
     ld3 = LK.PL_local_data{_L}(_LGD)
     ld3.stacks_limit = ld3.lMax + ld3.local_spare
     ld3.lTop = ld3.lMax
     @test LK.PL_new_term_ref(ld3) == 0
-    @test lk_eq(
-        lk_answer(ld3, ld3.exception_term),
-        _lf("error", _lf("resource_error", _ls("stack")), _ls("stack_overflow"))
-    )
+    @test ld3.environment_frame == 0
+    @test ovf_is_noframe_ball(lk_answer(ld3, ld3.exception_term), ld3)
 end
 
 @testset "every lowering of lTop drops the records above it; a dropped record stays readable" begin
@@ -542,15 +542,14 @@ end
     @test length(ld.choices) == cld(region(ld), LK.SIZEOF_CHOICE)
     @test length(ld.fliframes) == cld(region(ld), LK.SIZEOF_FLIFRAME)
     @test LK.growLocalSpace(ld, 10, LK.ALLOW_SHIFT) == LK.BOOLEX_TRUE
-    # the limit: the overflow is the pending resource_error, its context the stack's name (Q-B);
+    # the limit: the overflow is the pending resource_error, its context the `stack_overflow` dict
+    # (six keys: no query is open);
     # near the top, so the free room is below the spare's size and outOfStack enables it
     ld.stacks_limit = region(ld)
     ld.lTop = ld.lMax - 10
     @test !LK.ensureLocalSpace(ld, 20)
-    ball = lk_answer(ld, ld.exception_term)
-    @test lk_eq(
-        ball, _lf("error", _lf("resource_error", _ls("stack")), _ls("stack_overflow"))
-    )   # (D-0040)
+    @test ld.environment_frame == 0
+    @test ovf_is_noframe_ball(lk_answer(ld, ld.exception_term), ld)
     @test ld.outofstack === :local && ld.exception_processing
     @test ld.local_spare == 0 && ld.lMax == region(ld)                 # the spare enabled
     # while the exception is processed the limit stretches by 1 MiB (grow_stacks' error condition)
