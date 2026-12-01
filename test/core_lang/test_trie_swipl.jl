@@ -1358,12 +1358,71 @@ function _tr_unify_attvar_write_rows(::Type{T}) where {T}
     return nothing
 end
 
+function _tr_unify_attvar_read_rows(::Type{T}) where {T}
+    # The cells unify_key makes for an attributed variable in READ mode (pl-trie.c unify_key: the functor key meeting an attvar, the TAGEX_TRIE_ATTVAR key) are
+    # written in WRITE mode, not read mode: no Prolog predicate sees the difference (the values are the same), so the raw heap and trail are compared. Expected
+    # values: swipl cannot answer a cell's box or a trail entry, so they are the write mode's by construction (src/pl-trie.jl, `_vword_at!` / the untrailed store).
+    s(n) = lk_sym(T, n)
+    big = BigInt(2)^100
+    # (1) a functor key against an attributed variable: g("abc", 2.5, 2^100) into Z{a = 1} of f(Z). The three arguments are indirects; written in write mode
+    # each cell IS its own box (`_vword_at!`); read mode would bind them through `_unify_const_loc` -> `_vword!`: the box is the NEXT heap word, not the cell.
+    gd, ld, t = _tr_engine(
+        T,
+        T[
+            _trx(
+                T, :f, _trx(T, :g, lk_gnd(T, "abc"), lk_gnd(T, 2.5), lk_gnd(T, big))
+            ), _trx(T, :f, _trv(T, 2))
+        ]
+    )
+    w2 = ld.slots[t + 2]
+    zc, _ = LK.trie_deref(ld, LK.valPtr(w2) + 1)
+    LK.put_new_attvar(
+        ld, zc, LK._atom_word!(ld, s(:a)), (LK.DU_VALUE, LK.consInt(Int64(1)), 0)
+    )
+    @test LK.isAttVar(LK.trie_deref(ld, LK.valPtr(w2) + 1)[2])
+    tr = LK.trie_create(T)
+    rc, nid = LK.trie_lookup_abstract(ld, tr, 0, -(t + 1), true, nothing, nothing)
+    @test rc == 1 && length(tr.indirects.values) == 3
+    @test LK.unify_trie_term(ld, tr, nid, t + 1) == (true, 0)
+    _, cw = LK.trie_deref(ld, -(t + 2))
+    @test LK._is_gcompound(cw)
+    _, gw = LK.trie_deref(ld, LK.valPtr(cw) + 1)                  # Z, bound to g(...)
+    @test LK._is_gcompound(gw)
+    g = LK.valPtr(gw)
+    @test all(i -> LK._is_box(ld, g + i), 1:3)                    # each indirect's cell is its own box
+    # (2) the TAGEX_TRIE_ATTVAR key against a free variable in read mode: f(Y{a = 1}) into f(V). With the bar off (`NO_MARK_BAR`, as unify_all_trail_ptrs
+    # leaves it) every read-mode binding is trailed, so the attribute list's cells, which are fresh and written in write mode, must have NO trail entry;
+    # the one binding is V's own (the END key), below the cells made by the unification.
+    gd, ld, t = _tr_engine(T, T[_trx(T, :f, _trv(T, 1)), _trx(T, :f, _trv(T, 2))])
+    w1 = ld.slots[t + 1]
+    yc, _ = LK.trie_deref(ld, LK.valPtr(w1) + 1)
+    LK.put_new_attvar(
+        ld, yc, LK._atom_word!(ld, s(:a)), (LK.DU_VALUE, LK.consInt(Int64(1)), 0)
+    )
+    tr = LK.trie_create(T)
+    rc, nid = LK.trie_lookup_abstract(ld, tr, 0, -(t + 1), true, nothing, nothing)
+    @test rc == 1
+    g0 = ld.gTop
+    n0 = length(ld.trail)
+    bar = ld.mark_bar
+    ld.mark_bar = LK.NO_MARK_BAR
+    ok = LK.unify_trie_term(ld, tr, nid, t + 1)
+    ld.mark_bar = bar
+    @test ok == (true, 0)
+    @test ld.gTop > g0 && length(ld.trail) > n0                   # not vacuous: cells were made, V's binding was trailed
+    @test count(
+        e -> !LK.isTrailVal(e) && LK._trail_pos(e) > g0, ld.trail[(n0 + 1):end]
+    ) == 0
+    return nothing
+end
+
 @testset "trie lookup: an attributed variable (TR3): its keys, the pair in vars, the cells restored" begin
     _tr_lookup_attvar_rows(_TT)
     _tr_lookup_attvar_value_rows(_TT)
     _tr_lookup_attvar_shared_rows(_TT)
     _tr_lookup_attvar_more_rows(_TT)
     _tr_unify_attvar_write_rows(_TT)
+    _tr_unify_attvar_read_rows(_TT)
 end
 
 # ---- trie_insert_flat / trie_lookup_flat ----
