@@ -260,6 +260,10 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # MEASURE-2 (wip/measure-2 = measure-1 + the integ-5s stack): the two lines meet here. UNMEASURED on this combined line: the value below is the larger side's (152, the
 # integ-5s line's); the arithmetic of the two comments above would read 143 (TH1 line) - 1 (flush_output/0) - 2 (fps-settings) = 140, not measured either.
 # MEASURE-3: wip/integ-5s measured 151 on its own line (INTEG5-J3, tools/pkgtest_way.sh with LOGICKERNEL_PKGTEST_WAY_NO_STALE=1, 60 passed: 155 - 1 (flush_output/0) - 2 (fps-settings) - 1 ('$qq_open'/2); a run on a stale-loaded image read 155). That number does not carry to this combined line.
+# INTEG6 (replay-2, skipped-1 picks, stacked here on measure-2's UNMEASURED 152 and in the source line on wip/integ-5s's measured 151): UNMEASURED on this combined line. The picks add six PL_extension tuples, each a foreign row
+# of `system` in the .out (one row per name and arity; none is registered on integ-5s): fast_term_serialized/2 (pl-rec.c), open_null_stream/1 (pl-file.c),
+# fast_write/2 and fast_read/2 (pl-rec.c), noprotocol/0 and protocolling/1 (pl-file.c): 152 - 6 = 146 on this line (integ-5s alone: 151 - 6 = 145), DERIVED, NOT measured (D-0083: a count of a registration table).
+# MEASURE-3: the constant below is still measure-2's 152 while the six registrations land; the final value is set after the last pick, and this test is expected to print `PIN (_BI_KERNEL_MISSING_FOREIGN): 146` on the combined line until it is measured and set.
 const _BI_KERNEL_MISSING_FOREIGN = 152    # UNMEASURED on this combined line (larger side kept; derived candidates: 139 = 140 - 1 ('$qq_open'/2); the integ-5s line alone: 151), see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of

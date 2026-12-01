@@ -1554,6 +1554,7 @@ function _manifest_index(T)
         (LK.pl_open3_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_close1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_close2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_open_null_stream1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_source_location2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),   # R2 LB2
         (
             LK.pl_set_source_location2_va,
@@ -6165,6 +6166,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sunit_size, Tuple{LK.IOSTREAM}, false),
     (LK.S_has_seek, Tuple{LK.IOSTREAM}, false),
     (LK.Sseek_julia_io, Tuple{LK.Sjulia_io, Int64, Int64}, false),
+    (LK.Swrite_null, Tuple{Vector{UInt8}, Int, Int}, false),
+    (LK.Sread_null, Tuple{Vector{UInt8}, Int, Int}, false),
+    (LK.Sseek_null, Tuple{Int64, Int}, false),
+    (LK.Sclose_null, Tuple{}, false),
     (LK.S_seek64, Tuple{LK.IOSTREAM, Int64, Int64}, false),
     (LK.S__seek_update, Tuple{LK.IOSTREAM, Int64}, false),
     (LK.Sseek64_errno, Tuple{LK.IOSTREAM, Int64, Int64}, false),
@@ -7054,6 +7059,8 @@ const JET_DISPATCH_FAMILY = [
     (LK.S_write, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, 0),
     (LK.S_close, Tuple{LK.IOSTREAM}, 0),
     (LK.S_read_wrapped, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 0),
+    (LK.Swrite_null, Tuple{Vector{UInt8}, Int, Int}, 0),
+    (LK.Sread_null, Tuple{Vector{UInt8}, Int, Int}, 0),
     (LK.S_close_wrapped, Tuple{LK.IOSTREAM}, 0),
     (LK.S_seek64, Tuple{LK.IOSTREAM, Int64, Int}, 0),
     (LK.Swrite_stderr, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 0)

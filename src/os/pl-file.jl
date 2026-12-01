@@ -28,7 +28,7 @@
 # (`pl_close`) closes a stream by blob or alias; closing frees the stream's table entry and aliases
 # (`freeStream`, which upstream runs as the close hook). NOT PORTED: the rest of the stream table —
 # input streams for read/1, `stream_pair/3` (a pair blob), the
-# current-stream predicates, `open_null_stream/1`, `see/tell`, `with_output_to/2` and the output
+# current-stream predicates, `see/tell`, `with_output_to/2` and the output
 # redirection (O1); no locks (no threads), no atom/stream garbage collection (a blob is never
 # freed: a closed stream's blob stays a blob, its stream gone from the table).
 
@@ -1163,6 +1163,44 @@ function pl_open3_va(
     s = openStream(ld, A1, A2, 0)
     s === nothing && return FFALSE
     return PL_unify_stream_or_alias(ld, A3, s) ? FTRUE : FFALSE
+end
+
+# ── the null stream (pl-file.c) ─────────────────────────────────────────────────────────────────
+
+# PORT: pl-file.c Swrite_null
+# DIVERGES: the bytes are `mem` from `from`; a null stream has no handle (`nothing`).
+"The write function of a null stream: every byte is taken (pl-file.c)."
+Swrite_null(mem::Vector{UInt8}, from::Int, size::Int)::Int = size
+
+# PORT: pl-file.c Sread_null
+# DIVERGES: as `Swrite_null`.
+"The read function of a null stream: always at the end (pl-file.c)."
+Sread_null(mem::Vector{UInt8}, from::Int, size::Int)::Int = 0
+
+# PORT: pl-file.c Sseek_null
+# DIVERGES: no handle; `pos` is `Int64`, the type of the kernel's seek dispatch (upstream's `long`).
+"The seek function of a null stream: an absolute seek answers its position, the others -1 (pl-file.c)."
+function Sseek_null(offset::Int64, whence::Int)::Int64
+    whence == SIO_SEEK_SET && return offset
+    return Int64(-1)
+end
+
+# PORT: pl-file.c Sclose_null
+# DIVERGES: as `Swrite_null`.
+"The close function of a null stream (pl-file.c)."
+Sclose_null()::Int = 0
+
+# PORT: pl-file.c open_null_stream as pl_open_null_stream1_va
+# (PRED_IMPL("open_null_stream", 1, open_null_stream, 0))
+# DIVERGES: `Snew` returns a stream or raises Julia's OutOfMemoryError, so there is no NULL to test.
+"`open_null_stream(-Stream)`: a text output stream that discards what is written to it (pl-file.c)."
+function pl_open_null_stream1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    sflags = SIO_NBUF | SIO_RECORDPOS | SIO_OUTPUT | SIO_TEXT
+    s = Snew(nothing, sflags, Snullfunctions)
+    s.encoding = ENC_UTF8
+    return PL_unify_stream_or_alias(ld, PL__t0, s) ? FTRUE : FFALSE
 end
 
 # ── close/1,2 (pl-file.c) ───────────────────────────────────────────────────────────────────────
@@ -3311,6 +3349,7 @@ const PL_predicates_from_file = (
     PL_extension("open", 3, pl_open3_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("close", 1, pl_close1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("close", 2, pl_close2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("open_null_stream", 1, pl_open_null_stream1_va, PL_FA_VARARGS),
     PL_extension("get_char", 2, pl_get_char2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_char", 1, pl_get_char1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("peek_code", 2, pl_peek_code2_va, PL_FA_ISO | PL_FA_VARARGS),
