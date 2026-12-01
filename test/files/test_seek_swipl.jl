@@ -89,7 +89,9 @@ function _seek_row(gd, ld, name::String)::Vector{String}
                 push!(
                     sols,
                     try
-                        _seek_enc(mk_expr(_TL, _TL[_tls(name), lk_answers(ld, (a:a)...)...]))
+                        _seek_enc(
+                            mk_expr(_TL, _TL[_tls(name), lk_answers(ld, (a:a)...)...])
+                        )
                     catch e
                         "export-error " * first(sprint(showerror, e), 80)
                     end
