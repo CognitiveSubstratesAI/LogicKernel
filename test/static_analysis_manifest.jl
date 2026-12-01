@@ -5654,6 +5654,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sfread, Tuple{Vector{UInt8}, Int64, Int64, LK.IOSTREAM}, false),
     (LK.Sfwrite, Tuple{Vector{UInt8}, Int64, Int64, LK.IOSTREAM}, false),
     (LK.Sfwrite, Tuple{Vector{UInt8}, Int64, Int64, Int64, LK.IOSTREAM}, false),
+    (LK.Sfgetc, Tuple{LK.IOSTREAM}, false),
     (LK.Sfgets, Tuple{Vector{UInt8}, Int64, LK.IOSTREAM}, false),
     (LK.Sfputs, Tuple{Vector{UInt8}, LK.IOSTREAM}, false),
     (LK.Sfputs, Tuple{String, LK.IOSTREAM}, false),
