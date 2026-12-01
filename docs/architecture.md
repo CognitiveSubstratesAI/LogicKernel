@@ -6707,6 +6707,11 @@ What LB2 adds so far (pl-srcfile.c, pl-file.c, pl-incl.h, pl-proc.c; written edi
   thread-local predicate another file defines: upstream's pl-proc.c:4014 branch is dead (the local definition has `P_THREAD_LOCAL` cleared, :8102), the observable is the `Redefined static
   procedure` warning, then abolishProcedure's `permission_error(modify, thread_local_procedure, PI)` (row t16, measured); `_hasLocalClausesDefinition` stands for the local definition's clauses.
   The `:- thread_local p/1.` DIRECTIVE is still refused by the loader (boot/init.pl's thread_local/1 is Prolog; test_load_swipl.jl:531 pins the refusal).
+- **Named exception to the D-0716 build rule: `thread_exit/1`** (THREAD-EXIT, src/pl-thread.jl `pl_thread_exit1_va`; exception granted by audit D-1167 (2)). The kernel is built without threads (D-0716), and upstream
+  defines `thread_exit/1` only under `O_PLMT`: at swipl-devel `af9e2e7e` its `PRED_DEF` is pl-thread.c:9345, inside `#ifdef O_PLMT` (:9341, closed at :9385); the `PRED_IMPL` (:3217) is inside `#ifdef O_PLMT` (:3033),
+  itself inside `#ifdef O_ENGINES` (:524). At `18168e62` the guards and the function's text are the same and only the line numbers differ (`PRED_DEF` :8865 in :8861-:8905; `PRED_IMPL` :3028 in :2850, in :520).
+  The kernel registers the predicate all the same. So `thread_exit/1` is outside the no-threads kernel's upstream surface, and its rows (test/core_lang/test_thread_exit_swipl.jl, compared with the threaded swipl)
+  are not parity evidence for D-0716. The exception is for this predicate alone: among the predicates docs/r2_upstream.tsv lists under `O_PLMT` conditions only, it is the one the kernel registers with `PL_extension`.
 - **Still to come in LB2:**
   modules L3 (`exportProcedureSource`, pl-srcfile.c:1427) and L4 (`setMetapredicateSource`, :1334) wait for MOD4 (`exportProcedure` and
   `setMetapredicateMask` do not exist on this base); with them MOD4's `meta_declaration` ReadingSource refusal is replaced by upstream's branch (D-0246).
