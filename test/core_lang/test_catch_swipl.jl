@@ -244,6 +244,34 @@ function _rct_clauses()
                     _rf("=", R, _rs("no"))
                 )
             )
+        ),
+        # 33. MK2's kill rows (V9f, `f.base <= chpos` of findCatcher -> `true`): prolog_cut_to/1 (boot/init.pl:572,
+        # `'$cut'`, LB4 b2) cuts to a choice point OLDER than the inner catch/3's CHP_CATCH while the inner catch/3 frame
+        # is still an ancestor of the cutting frame: the inner catch/3 is skipped (pl-wam.c:2113-2129, `fr <= chref`
+        # false), the outer one catches. Probed with swipl 10.1.20 (this driver, LC_ALL=C, 2026-12-01):
+        #   mk2(outer(x)) det   and the control without the cut   mk2c(caught(x)) det
+        (
+            _rf("mk2", R),
+            c(
+                _rconj(
+                    _rf("prolog_current_choice", _rv(20)),
+                    c(_rconj(_rf("prolog_cut_to", _rv(20)), th(_rs("x"))), E,
+                        _rf("=", R, _rf("caught", E)))
+                ),
+                _rv(21),
+                _rf("=", R, _rf("outer", _rv(21)))
+            )
+        ),
+        (
+            _rf("mk2c", R),
+            c(
+                _rconj(
+                    _rf("prolog_current_choice", _rv(20)),
+                    c(_rconj(_rs("true"), th(_rs("x"))), E, _rf("=", R, _rf("caught", E)))
+                ),
+                _rv(21),
+                _rf("=", R, _rf("outer", _rv(21)))
+            )
         )
     ]
 end
@@ -258,7 +286,7 @@ function _rct_goals()
             _rs("t18"), _rs("t19"), _rs("t20"), _rs("t21"), _rf("t22", X), _rf("t23", X),
             _rf("t24", X),
             _rf("t25", X), _rf("t26", X), _rf("t27", X, Y), _rf("t28", X), _rf("t29", X),
-            _rf("t30", X), _rf("t31", X), _rf("t32", X)]
+            _rf("t30", X), _rf("t31", X), _rf("t32", X), _rf("mk2", X), _rf("mk2c", X)]
     )
     return g
 end
@@ -292,6 +320,20 @@ end
     elseif _R_SWIPL_REQUIRED
         @test false
     end
+end
+
+# MK2's kill rows, pinned by name (the full comparison above carries them too): after prolog_cut_to/1 cut the inner
+# catch/3's CHP_CATCH the inner catcher is skipped (outer(x)); without the cut the inner one catches (caught(x)).
+# Both answers non-empty, read through the one extractor `_rcall`, one `outer`, one `caught`: a findCatcher that ignores the
+# position test (`f.base <= chpos` -> `true`) answers caught(x) to the first.
+@testset "a catch/3 whose CHP_CATCH was cut away is skipped by findCatcher (MK2)" begin
+    db = _rdb(_rct_clauses())
+    cut = _rcall(db, _rf("mk2", _rv(51)))
+    nocut = _rcall(db, _rf("mk2c", _rv(51)))
+    @test cut == [("mk2(outer(x))", true)]
+    @test nocut == [("mk2c(caught(x))", true)]
+    @test !isempty(cut) && !isempty(nocut)
+    @test occursin("outer", cut[1][1]) && occursin("caught", nocut[1][1])
 end
 
 @testset "the catcher's unification raises under occurs_check = error: that error becomes the ball" begin
