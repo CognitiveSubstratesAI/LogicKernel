@@ -1065,6 +1065,9 @@ graph LR
     os_pl_libtai["os/pl-libtai.jl"]
     os_pl_tai["os/pl-tai.jl"]
     os_pl_locale["os/pl-locale.jl"]
+    ___packages_clib_error["../packages/clib/error.jl"]
+    ___packages_clib_files["../packages/clib/files.jl"]
+    pl_load["pl-load.jl"]
     pl_ext["pl-ext.jl"]
     gd_template["gd_template.jl"]
     boot_image["boot_image.jl"]
@@ -1592,6 +1595,8 @@ graph LR
     pl_fli --> os_pl_text
     pl_fli --> os_pl_os
     pl_fli --> os_pl_file
+    pl_fli --> pl_proc
+    pl_fli --> pl_supervisor
     pl_fli --> pl_pro
     pl_fli --> pl_init
     pl_fli --> pl_write
@@ -2427,6 +2432,36 @@ graph LR
     os_pl_locale --> pl_srcfile
     os_pl_locale --> pl_read
     os_pl_locale --> os_pl_tai
+    ___packages_clib_error --> term_interface
+    ___packages_clib_error --> default_term
+    ___packages_clib_error --> SWI_Prolog
+    ___packages_clib_error --> pl_global
+    ___packages_clib_error --> pl_wam
+    ___packages_clib_error --> pl_fli
+    ___packages_clib_error --> pl_error
+    ___packages_clib_error --> pl_arith
+    ___packages_clib_error --> os_pl_text
+    ___packages_clib_files --> term_interface
+    ___packages_clib_files --> default_term
+    ___packages_clib_files --> pl_incl
+    ___packages_clib_files --> SWI_Prolog
+    ___packages_clib_files --> pl_global
+    ___packages_clib_files --> pl_fli
+    ___packages_clib_files --> pl_error
+    ___packages_clib_files --> os_pl_os
+    ___packages_clib_files --> os_pl_files
+    ___packages_clib_files --> ___packages_clib_error
+    ___packages_clib_files --> pl_ext
+    pl_load --> term_interface
+    pl_load --> default_term
+    pl_load --> pl_incl
+    pl_load --> SWI_Prolog
+    pl_load --> pl_global
+    pl_load --> pl_comp
+    pl_load --> pl_wam
+    pl_load --> pl_error
+    pl_load --> os_pl_text
+    pl_load --> ___packages_clib_files
     pl_ext --> term_interface
     pl_ext --> default_term
     pl_ext --> pl_incl
@@ -2485,6 +2520,8 @@ graph LR
     pl_ext --> os_pl_ctype_pred
     pl_ext --> os_pl_tai
     pl_ext --> os_pl_locale
+    pl_ext --> ___packages_clib_files
+    pl_ext --> pl_load
     gd_template --> default_term
     gd_template --> pl_incl
     gd_template --> pl_global
@@ -2532,11 +2569,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 387 | 0 | 35 | 3 | 1 |
+| predicates (C-defined, reached by the boot) | 388 | 0 | 34 | 3 | 1 |
 | refusal sites | 0 | 84 | 0 | 0 | 5 |
 | Prolog flags | 66 | 13 | 20 | 0 | 33 |
 | VM instructions | 199 | 0 | 34 | 0 | 0 |
-| **total** | 652 | 97 | 89 | 3 | 39 |
+| **total** | 653 | 97 | 88 | 3 | 39 |
 
 #### The boot and library files
 
@@ -2550,7 +2587,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/expand.pl` | loaded | 55 | 0 | 0 |
 | `boot/dcg.pl` | loaded | 20 | 0 | 0 |
 | `boot/license.pl` | loaded | 5 | 0 | 0 |
-| `boot/syspred.pl` | loaded | 104 | 9 | 0 |
+| `boot/syspred.pl` | loaded | 105 | 8 | 0 |
 | `boot/messages.pl` | loaded | 82 | 3 | 1 |
 | `boot/toplevel.pl` | loaded | 90 | 9 | 2 |
 | `boot/attvar.pl` | loaded | 29 | 0 | 0 |
@@ -2589,8 +2626,8 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | RD2 | 8 | 0 | 8 | `refusal raw_read2: reading past the end of a str…`, `refusal raw_read2: the comments(C) read option`, `refusal raw_read2: the comments(C) read option`, `refusal read_clause's $what option`, `refusal read_clause's process_comment(true) or u…`, `refusal read_term's $what option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
 | S2a | 4 | 4 | 0 | `get/1`, `get/2`, `put/1`, `put/2` |
 | S2b | 4 | 0 | 4 | `refusal a stream pair`, `refusal open(pipe(Command), …)`, `refusal open/4's lock(Lock) option (advisory fil…`, `refusal closing a stream pair` |
-| LB5-LB7 | 3 | 2 | 1 | `$activate_static_extension/1`, `$clause_term_position/3`, `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
 | CT1 | 2 | 0 | 2 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)` |
+| LB5-LB7 | 2 | 1 | 1 | `$clause_term_position/3`, `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
 | ATOM1 | 1 | 0 | 1 | `refusal an atom containing the character 0 (a Sy…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
@@ -2613,7 +2650,7 @@ xychart-beta
     title "R2: missing (bars) and refused (line) rows"
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
-    bar [35, 0, 20, 34]
+    bar [34, 0, 20, 34]
     line [0, 84, 13, 0]
 ```
 
