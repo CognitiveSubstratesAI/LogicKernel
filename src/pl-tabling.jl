@@ -4033,9 +4033,10 @@ function pl_tbl_global_variant_table1_va(
 end
 
 # PORT: pl-tabling.c tbl_variant_table as pl_tbl_variant_table1_va
-# (PRED_IMPL("$tbl_variant_table", 1, tbl_variant_table, PL_FA_NONDETERMINISTIC), `O_PLMT` only)
-# DIVERGES: deterministic: upstream returns the local table, then the shared one; there is no shared one (TH1), so there is at
-# most one answer and no choice point is left.
+# (PRED_DEF("$tbl_variant_table", 1, …): `tbl_variant_table`, NDET, under `O_PLMT`; `tbl_local_variant_table`, 0, in the
+# `#else`. This function does what the `#else` body `tbl_local_variant_table` does, and is registered without NONDETERMINISTIC.)
+# DIVERGES: from the `O_PLMT` build only: at most one answer, the local table, and no choice point; the `O_PLMT` body answers
+# with the local table, then with the shared one (`GD->tabling.variant_table`, TH1) once a shared table has made it.
 "`'\$tbl_variant_table'(?Table)`: true when `Table` is a variant table (pl-tabling.c)."
 function pl_tbl_variant_table1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
