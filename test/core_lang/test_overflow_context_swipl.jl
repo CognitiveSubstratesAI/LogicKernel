@@ -151,7 +151,7 @@ function _ov_push(ld)
     w = LK.push_overflow_context(ld, :global)
     cells = ld.gTop - g0
     ld.slots[t + 1] = w
-    return (cells=cells, ctx=ovf_ctx(lk_answer(ld, t)))
+    return (cells=cells, ctx=ovf_ctx(_R, lk_answer(ld, t)))
 end
 
 "The key words of the dict `w`, in the order its pairs are in."
@@ -181,7 +181,7 @@ end
     w = LK.push_overflow_context(ld, :global)
     @test ld.gTop - g == 14                       # the functor, the tag and six pairs
     ld.slots[t + 1] = w
-    c = ovf_ctx(lk_answer(ld, t))
+    c = ovf_ctx(_R, lk_answer(ld, t))
     @test c !== nothing
     if c !== nothing
         @test c.tag == "stack_overflow"
@@ -220,7 +220,7 @@ end
     )
     @test allunique(values(want)) && minimum(values(want)) >= 1    # (the guard: three numbers)
     ld.slots[t + 1] = LK.push_overflow_context(ld, :local)
-    c = ovf_ctx(lk_answer(ld, t))
+    c = ovf_ctx(_R, lk_answer(ld, t))
     @test c !== nothing
     if c !== nothing
         @test c.values["localused"] == want.localused

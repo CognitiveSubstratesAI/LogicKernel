@@ -81,7 +81,7 @@ end
 
 "A context as the swipl side writes it: `dict(Tag) | stack_limit | keys`, sorted; `other` for no such dict."
 function _sokind(c::_SO)::String
-    d = ovf_ctx(c)
+    d = ovf_ctx(_SO, c)
     d === nothing && return "other"
     ks = collect(keys(d.values))
     d.optional === nothing || push!(ks, d.optional.key)

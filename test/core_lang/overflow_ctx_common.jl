@@ -47,14 +47,15 @@ function ovf_frames(l)
 end
 
 """
-The dict `c` as `(tag, values, optional)`, or `nothing` unless it is a dict whose tag and keys are symbols,
+The dict `c`, a term of type `T`, as `(tag, values, optional)`, or `nothing` unless it is a dict whose tag and keys are symbols,
 no key twice, whose fixed values are all integers of 0 or more, and which has at most one key of
 `OVF_OPTIONAL`, its value a non-empty list read by `ovf_frames`: `optional` is `(key, frames)` or `nothing`. `environments` and `choicepoints` are COUNTS, as
-swipl's are (the differential in test_overflow_context_swipl.jl).
+swipl's are (the differential in test_overflow_context_swipl.jl). `T` is the caller's term type:
+`typeof(c)` is a concrete node type on the alternative term implementations, which no constructor takes.
 """
-function ovf_ctx(c)
+function ovf_ctx(::Type{T}, c) where {T}
     kind(c) === EXPR && nchildren(c) >= 2 && iseven(nchildren(c)) || return nothing
-    lk_eq(child(c, 1), LogicKernel.mk_reserved_symbol(typeof(c), :dict)) || return nothing
+    lk_eq(child(c, 1), LogicKernel.mk_reserved_symbol(T, :dict)) || return nothing
     tag = child(c, 2)
     kind(tag) === SYM || return nothing
     values = Dict{String, Int64}()
@@ -82,22 +83,22 @@ end
 The context of the ball `b`, `error(resource_error(stack), Ctx)` read by `ovf_ctx`, or `nothing` for any
 other ball.
 """
-function ovf_ball(b)
+function ovf_ball(::Type{T}, b) where {T}
     kind(b) === EXPR && nchildren(b) == 3 || return nothing
     string(lk_name(child(b, 1))) == "error" || return nothing
     f = child(b, 2)
     kind(f) === EXPR && nchildren(f) == 2 || return nothing
     string(lk_name(child(f, 1))) == "resource_error" &&
     string(lk_name(child(f, 2))) == "stack" || return nothing
-    return ovf_ctx(child(b, 3))
+    return ovf_ctx(T, child(b, 3))
 end
 
 """
 Whether `b` is the stack overflow's ball, its context a `stack_overflow` dict of exactly the fixed keys
 `keys`, with one optional key exactly when `keys` has `depth` (there is an environment frame).
 """
-function ovf_is_ball(b, keys::Vector{String})::Bool
-    c = ovf_ball(b)
+function ovf_is_ball(::Type{T}, b, keys::Vector{String})::Bool where {T}
+    c = ovf_ball(T, b)
     return c !== nothing && c.tag == "stack_overflow" &&
            (c.optional !== nothing) == ("depth" in keys) &&
            sort!(collect(Base.keys(c.values))) == keys
@@ -107,9 +108,9 @@ end
 Whether `b` is the ball of an overflow raised OUTSIDE any query on `ld`: the six keys, no frame and no
 choice point to count, and `stack_limit` the limit in KiB (8 bytes a position).
 """
-function ovf_is_noframe_ball(b, ld)::Bool
-    ovf_is_ball(b, OVF_KEYS_NOFRAME) || return false
-    v = ovf_ball(b).values
+function ovf_is_noframe_ball(b, ld::LogicKernel.PL_local_data{T})::Bool where {T}
+    ovf_is_ball(T, b, OVF_KEYS_NOFRAME) || return false
+    v = ovf_ball(T, b).values
     return v["environments"] == 0 && v["choicepoints"] == 0 &&
            v["stack_limit"] == 8 * ld.stacks_limit ÷ 1024
 end
@@ -118,9 +119,9 @@ end
 Whether `b` is the ball of an overflow raised INSIDE a query on `ld`: the seven fixed keys and one optional, at least one frame and
 one choice point (the query's own), and `stack_limit` the limit in KiB.
 """
-function ovf_is_query_ball(b, ld)::Bool
-    ovf_is_ball(b, OVF_KEYS) || return false
-    v = ovf_ball(b).values
+function ovf_is_query_ball(b, ld::LogicKernel.PL_local_data{T})::Bool where {T}
+    ovf_is_ball(T, b, OVF_KEYS) || return false
+    v = ovf_ball(T, b).values
     return v["environments"] >= 1 && v["choicepoints"] >= 1 &&
            v["stack_limit"] == 8 * ld.stacks_limit ÷ 1024
 end

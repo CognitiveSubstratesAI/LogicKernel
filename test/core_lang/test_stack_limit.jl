@@ -163,7 +163,7 @@ end
     db = _sl_db()
     # swipl 10.1.20 under 1048576 bytes answers a `stack_overflow` dict of these seven keys and `stack`,
     # `stack_limit` 1024 (measured 2026-12-01): eight keys. The depth, the counts and the sizes are each system's own.
-    c = ovf_ctx(_sl_first_arg(db, "tctx"))
+    c = ovf_ctx(_R, _sl_first_arg(db, "tctx"))
     @test c !== nothing
     if c !== nothing
         @test c.tag == "stack_overflow"

@@ -314,7 +314,7 @@ end
     if ex != 0
         ball = lk_answer(ld, ex)
         @test ovf_is_query_ball(ball, ld)
-        @test ovf_ball(ball) !== nothing && ovf_ball(ball).values["depth"] >= 1
+        @test ovf_ball(_Y, ball) !== nothing && ovf_ball(_Y, ball).values["depth"] >= 1
     end
     @test ld.outofstack === nothing && !ld.exception_processing   # recovered at the boundary
     @test ld.local_spare == ld.local_def_spare                  # the spare reserved again
