@@ -210,6 +210,11 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # CHARIO-1: get_char/1, peek_char/1 and peek_code/1,2 are registered, four foreign rows of `system` in the .out (flags
 # 01110000, read by decoding the name codes; the .out has no other arity of the three names beyond get_char/2 and
 # peek_char/2): 191 - 4 = 187, derived, not measured (D-0083: a count of a registration table).
+# INTEG2-B (the lines above on one tree with FILESEX and TH1-AB): counted by a script over the PL_extension name and arity
+# pairs under src/, packages/ and ext/. Against adf05556 (pin 203) the stack adds 21 pairs: FILESEX 5, TH1-AB 0, the
+# integ-1 line 6, CHARIO-1 with the byte I/O 10; no pair is in two of these sets. None of FILESEX's 5 has a t1 row of its
+# name and arity in the .out; the other 16 each have one foreign row of `system`. 203 - 0 - 0 - 6 - 10 = 187, derived,
+# not measured.
 const _BI_KERNEL_MISSING_FOREIGN = 187    # derived, not measured; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of

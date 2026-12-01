@@ -566,9 +566,14 @@ end
     # 146 -> 145 with both blocks above on one tree (INTEG2-A): each takes one different owned row from base adf05556's
     # 147 (docs/r2_owners.tsv: FILESEX `pred:$activate_static_extension/1`, TH1a the PL_call_event_hook_va refusal row
     # of the second block). 145 is derived, not measured.
+    # 145 -> 144 (INTEG2-B, the integ-1, ovfctx-2 and chario-r1 lines appended): one more owned row goes with its owner
+    # line, the predicate row succ/2 of owner AR1 (SUCC2 registers it; docs/r2_owners.tsv). The three lines leave the
+    # refusal call sites under src/ with the same text per file (85 before and after each, compared by a script), no
+    # owner line besides that one goes, and no other owner key names a predicate they register. 145 - 1 = 144,
+    # derived, not measured. The integ-1 line kept floor 147 in this file while removing that owner line.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 145
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 144
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
