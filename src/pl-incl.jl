@@ -2147,7 +2147,8 @@ foreign_state_pool{S}() where {S} = foreign_state_pool{S}(S[], Int[], 0)
 # PORT: pl-incl.h queryFrame
 # DIVERGES: a pool record (see above). Its embedded `choice`, `top_frame` and `frame` are records in
 # their own pools at `base + QF_CHOICE`, `+ QF_TOP_FRAME` and `+ QF_FRAME`, held here by index, as
-# are `parent`, `saved_bfr`, `saved_environment` and `next_environment`; `saved_ltop` is a position,
+# are `parent`, `saved_bfr` and `saved_environment`; `saved_ltop` and `next_environment` are positions
+# (`next_environment` is a local-stack top, as upstream's: `I_DEPART` stores `lTop` there; 0 = NULL),
 # `exception` a term reference, `foreign_frame` a foreign-frame handle. `aSave` is the argument
 # stack's height. `registers.pc`
 # is a `Code`. Not kept, but counted in `SIZEOF_QUERYFRAME`: the depth limit (`O_LIMIT_DEPTH`; no
@@ -2160,7 +2161,7 @@ mutable struct queryFrame{T}
     registers_fr::Int               # registers.fr (an index; 0 = NULL)
     registers_argp::argp_t{T}       # registers.argp
     registers_pc::Code{T}           # registers.pc
-    next_environment::Int           # See D_BREAK and get_vmi_state()
+    next_environment::Int           # See D_BREAK and get_vmi_state() (a position; 0 = NULL)
     exception::Int                  # Exception term (a term reference; 0 = none)
     foreign_frame::Int              # Frame after PL_next_solution() (a handle; 0 = none)
     flags::UInt32

@@ -4978,7 +4978,7 @@ function PL_next_solution_guarded(
         @assert mc_cl == CHECK_INTERRUPT
         mc_lTopH = ld.lTop                          # term_t lTopH = consTermRef(lTop);
         mc_q = ld.queries[QueryFromQid(ld, QID)]
-        mc_q.next_environment = NFR                 # LD->query->next_environment = NFR;
+        mc_q.next_environment = mc_nb               # LD->query->next_environment = NFR; (NFR's position)
         setLTop!(ld, argFrameP(mc_nb, 1))           # lTop = (LocalFrame)argFrameP(NFR, 1);
         ARGP = argp_t{T}(ARGP_SLOT, ld.lTop, ph)    # ARGP = (Word)lTop;
         @SAVE_REGISTERS(QID)
