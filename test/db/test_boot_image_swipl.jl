@@ -207,7 +207,10 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # PLFILE-1 (byte I/O): get_byte/1,2, peek_byte/1,2 and put_byte/1,2 are foreign rows of `system` in the .out (flags 01110000, read by
 # decoding the name codes; the .out has these six rows for the three names), and PL_predicates_from_file registers the six:
 # 197 - 6 = 191, derived, not measured (D-0083: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 191    # derived, not measured; see the lines above
+# CHARIO-1: get_char/1, peek_char/1 and peek_code/1,2 are registered, four foreign rows of `system` in the .out (flags
+# 01110000, read by decoding the name codes; the .out has no other arity of the three names beyond get_char/2 and
+# peek_char/2): 191 - 4 = 187, derived, not measured (D-0083: a count of a registration table).
+const _BI_KERNEL_MISSING_FOREIGN = 187    # derived, not measured; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave

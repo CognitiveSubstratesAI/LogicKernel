@@ -2103,7 +2103,7 @@ function pl_put_byte1_va(
     return put_byte(ld, 0, PL__t0) ? FTRUE : FFALSE
 end
 
-# ── character input (pl-file.c): get_char/2, peek_char/2, skip/2, get_single_char/1 ──────────────
+# ── character input (pl-file.c): get_char/1,2, peek_char/1,2, peek_code/1,2, skip/2, get_single_char/1 ──
 
 # PORT: pl-privitf.c PL_unify_char
 # DIVERGES: `how` is `:char`, `:code` or `:byte` (upstream: `PL_CHAR`, `PL_CODE`, `PL_BYTE`).
@@ -2145,6 +2145,15 @@ function pl_get_char2_va(
     return get_char2(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
+# PORT: pl-file.c get_char1 as pl_get_char1_va
+# (PRED_IMPL("get_char", 1, get_char1, 0); the table entry has PL_FA_ISO) — swipl-devel 18168e62, src/os/pl-file.c:3725-3728
+"`get_char(-Char)`: read the next character of the current input; `end_of_file` at its end (pl-file.c)."
+function pl_get_char1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return get_char2(ld, 0, PL__t0) ? FTRUE : FFALSE
+end
+
 # PORT: pl-file.c peek
 # DIVERGES: no locks (`releaseStream`). `pos = s->posbuf` copies the struct upstream; `IOPOS` is a mutable object
 # that `s.position` refers to, so its fields are saved and written back into the same object.
@@ -2177,6 +2186,24 @@ function peek(
     return PL_unify_char(ld, chr, c, how)
 end
 
+# PORT: pl-file.c peek_code2 as pl_peek_code2_va
+# (PRED_IMPL("peek_code", 2, peek_code2, 0); the table entry has PL_FA_ISO) — swipl-devel 18168e62, src/os/pl-file.c:5982-5985
+"`peek_code(+Stream, -Code)`: the next character code of `Stream` without reading it; -1 at its end (pl-file.c)."
+function pl_peek_code2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return peek(ld, PL__t0, PL__t0 + 1, :code) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c peek_code1 as pl_peek_code1_va
+# (PRED_IMPL("peek_code", 1, peek_code1, 0); the table entry has PL_FA_ISO) — swipl-devel 18168e62, src/os/pl-file.c:5989-5992
+"`peek_code(-Code)`: the next character code of the current input without reading it (pl-file.c)."
+function pl_peek_code1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return peek(ld, 0, PL__t0, :code) ? FTRUE : FFALSE
+end
+
 # PORT: pl-file.c peek_char2 as pl_peek_char2_va
 # (PRED_IMPL("peek_char", 2, peek_char2, 0); the table entry has PL_FA_ISO) — pl-file.c:5954-5958
 "`peek_char(+Stream, -Char)`: the next character of `Stream` without reading it (pl-file.c)."
@@ -2184,6 +2211,15 @@ function pl_peek_char2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     return peek(ld, PL__t0, PL__t0 + 1, :char) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c peek_char1 as pl_peek_char1_va
+# (PRED_IMPL("peek_char", 1, peek_char1, 0); the table entry has PL_FA_ISO) — swipl-devel 18168e62, src/os/pl-file.c:6003-6006
+"`peek_char(-Char)`: the next character of the current input without reading it (pl-file.c)."
+function pl_peek_char1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return peek(ld, 0, PL__t0, :char) ? FTRUE : FFALSE
 end
 
 # PORT: pl-file.c peek_byte2 as pl_peek_byte2_va
@@ -3258,7 +3294,7 @@ end
 
 # PORT: pl-file.c BeginPredDefs as PL_predicates_from_file
 # DIVERGES: the entries of the predicates the kernel has ported (LB5: current_input/1, current_output/1, line_count/2,
-# line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, flush_output/1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; LB2:
+# line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, get_char/1, peek_char/1, peek_code/1,2, flush_output/1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; LB2:
 # source_location/2 and '$set_source_location'/2, upstream's order file:6396-6397); `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-file.c's registration table (`BeginPredDefs(file)`): the ported entries."
 const PL_predicates_from_file = (
@@ -3267,7 +3303,11 @@ const PL_predicates_from_file = (
     PL_extension("close", 1, pl_close1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("close", 2, pl_close2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_char", 2, pl_get_char2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("get_char", 1, pl_get_char1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("peek_code", 2, pl_peek_code2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("peek_code", 1, pl_peek_code1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("peek_char", 2, pl_peek_char2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("peek_char", 1, pl_peek_char1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("flush_output", 1, pl_flush_output1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("current_input", 1, pl_current_input1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("current_output", 1, pl_current_output1_va, PL_FA_ISO | PL_FA_VARARGS),

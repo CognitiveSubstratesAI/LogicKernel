@@ -3682,6 +3682,8 @@ _index_entry_points(T) = (
             LK.pl_pop_input_context0_va, LK.pl_input_context1_va, LK.pl_ttyflush0_va,
             LK.pl_is_stream1_va, LK.pl_dalias_stream2_va, LK.pl_flush_output1_va,
             LK.pl_get_char2_va, LK.pl_peek_char2_va, LK.pl_skip2_va,
+            LK.pl_get_char1_va, LK.pl_peek_char1_va, LK.pl_peek_code1_va,
+            LK.pl_peek_code2_va,
             LK.pl_get_single_char1_va, LK.pl_dstream_property2_va,
             LK.pl_dstream_properties2_va, LK.pl_dstreams_properties2_va,
             LK.pl_set_stream2_va, LK.pl_set_prolog_IO3_va
