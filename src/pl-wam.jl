@@ -4752,11 +4752,11 @@ function PL_next_solution_guarded(
     # PORT: pl-vmi.c I_DEPART
     # DIVERGES: the operand as `I_CALL`'s; `BFR <= FR` compares positions (decision 3). Last-call reuse
     # ASSERTS that FR is the newest live record (user, 2026-10-05), which upstream's reuse relies on.
-    # NOT PORTED: `frameFinished` on an `FR_WATCHED` frame — a cleanup frame's clause ends in
-    # `I_CALLCLEANUP I_EXITCLEANUP I_EXIT` and makes no last call, so only the debugger's
-    # `FR_NOTIFY` could be set here (asserted absent; so too at `I_LCALL` and `I_TCALL`);
-    # `HIDE_CHILDS` (only the debugger reads it; port_inventory § "Not ported: nothing here can set or
-    # observe it"). Since MOD2 the transparent branch (pl-vmi.c:2088-2096 at the pin):
+    # Since FRAMEWATCH the `FR_WATCHED` block (pl-vmi.c:2074-2084 at the pin): a frame `prolog_frame_attribute/3`
+    # set `FR_NOTIFY` on reports its exit before the reuse (a cleanup frame's clause ends in
+    # `I_CALLCLEANUP I_EXITCLEANUP I_EXIT` and makes no last call), `lTop` raised over the just-pushed arguments
+    # (`ARGP`, a slot position) and `LD->query->next_environment` the old `lTop` (a position, GC's `qlTop`); and the
+    # `HIDE_CHILDS` line (:2096-2097). Since MOD2 the transparent branch (pl-vmi.c:2088-2096 at the pin):
     #     DEF = proc->definition;
     #     if ( ison(DEF, P_TRANSPARENT) )
     #     { FR->context = contextModule(FR); /* must be  before setting FR_CONTEXT */
@@ -4774,7 +4774,20 @@ function PL_next_solution_guarded(
         truePrologFlag(ld, PLFLAG_LASTCALL) &&
         (id_def.impl_clauses.first_clause !== nothing || (id_def.flags & PROC_DEFINED) != 0)
         id_f = ld.frames[FR]
-        @assert (id_f.flags & FR_WATCHED) == 0
+        if (id_f.flags & FR_WATCHED) != 0           # if ( ison(FR, FR_WATCHED) )
+            idw_q = ld.queries[QueryFromQid(ld, QID)]
+            @assert ARGP.form == ARGP_SLOT "I_DEPART: the arguments are pushed on the local stack"
+            idw_q.next_environment = ld.lTop        # LD->query->next_environment = lTop;
+            setLTop!(ld, ARGP.pos)                  # lTop = (LocalFrame)ARGP;
+            @SAVE_REGISTERS(QID)
+            frameFinished(ld, FR, FINISH_EXIT)      # frameFinished(FR, FINISH_EXIT);
+            @LOAD_REGISTERS(QID)
+            setLTop!(ld, idw_q.next_environment)    # lTop = LD->query->next_environment;
+            idw_q.next_environment = 0              # LD->query->next_environment = NULL;
+            ld.exception_term != 0 && @goto b_throw # if ( exception_term ) THROW_EXCEPTION;
+            id_f = ld.frames[FR]
+            id_def = id_proc.definition             # (DEF = proc->definition below reads it after the hook)
+        end
         _assert_frame_above_choice(ld, id_f.base, :I_DEPART)   # (L1e e1 assertion) its arguments
         _no_record_above(ld, id_f.base) || dropDeadRecords!(ld, id_f.base)  # (the region above is reused)
         @assert _is_newest_live_frame(ld, FR) "I_DEPART: last-call reuse of a frame that is not the newest live record"
@@ -4787,6 +4800,9 @@ function PL_next_solution_guarded(
             id_f.flags = (id_f.flags & ~(FR_LCO_CLEAR | FR_CLEAR_ALWAYS)) | FR_CONTEXT
         else
             lcoSetNextFrameFlags(id_f)
+        end
+        if (DEF.flags & HIDE_CHILDS) != 0           # if ( ison(DEF, HIDE_CHILDS) )
+            id_f.flags |= FR_HIDE_CHILDS            #   setLocal(FR, FR_HIDE_CHILDS);
         end
         setFramePredicate(id_f, DEF)
         copyFrameArguments(ld, ld.lTop, id_f.base, DEF.arity)
