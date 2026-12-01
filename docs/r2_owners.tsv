@@ -101,6 +101,7 @@ refusal:src/pl-wam.jl::PL_next_solution_guarded::backtracking into a $(db_c.type
 refusal:src/os/pl-file.jl::openStream::open/4's unicode_atoms(Mode) option	ENC1	open/4 unicode_atoms(Mode) option (pl-file.c openStream); the NFC normalizer rides with ENC1
 refusal:src/os/pl-file.jl::openStream::string("open/4 with the stream encoding ", enc)	ENC1	open/4 encodings other than UTF-8 (pl-file.c openStream); UTF-8 only by the R1 decision of 2026-10-07
 refusal:src/os/pl-file.jl::_atom_to_unicode_atoms::set_stream/2's unicode_atoms(nfc)	ENC1	set_stream/2 unicode_atoms(nfc) (pl-file.c set_stream); the NFC normalizer rides with ENC1
+refusal:src/os/pl-prologflag.jl::ensure_unicode_normalize_hook::the unicode normalisation hook (unicode_atoms(nfc))	ENC1	ensure_unicode_normalize_hook (pl-prologflag.c): library(unicode)'s foreign normaliser; read_term/read_clause unicode_atoms(nfc) end here
 refusal:src/os/pl-stream.jl::put_code::put_code: encoding $enc	ENC1	put_code in an encoding other than UTF-8 (pl-stream.c Sputcode); R1 decision
 refusal:src/os/pl-stream.jl::Scanrepresent::Scanrepresent: encoding $enc	ENC1	Scanrepresent in an encoding other than UTF-8 (pl-stream.c); R1 decision
 refusal:src/os/pl-stream.jl::Sgetcode::Sgetcode: encoding $enc	ENC1	Sgetcode in an encoding other than UTF-8 (pl-stream.c); R1 decision
@@ -115,10 +116,7 @@ refusal:src/pl-modul.jl::set_module::set_module(program_space(N)): the module's 
 refusal:src/pl-proc.jl::pl_get_predicate_attribute3_va::indexed(L): the Prolog dict of an index property	PR1b	indexed(L) of pl_get_predicate_attribute (pl-proc.c, unify_index_property): predicate_property(P, X) enumeration reaches it via syspred.pl:874; PR1b (R2b list, D-0415 item 5), needs the dict builder; size it before the first boot decides whether it is needed
 refusal:src/pl-read.jl::start_pframe::read: a blob <type>(…)	RD2	reading a blob <type>(...) (pl-read.c PF_BLOB); the blob lookup
 refusal:src/pl-read.jl::start_pframe::read: a quasi-quotation {|Syntax||Quotation|}	RD2	quasi-quotation {|Syntax||Text|} (pl-read.c); refused by the R1 decision, lifted only if the user lifts it
-refusal:src/pl-read.jl::read_clause::read_clause's unicode_atoms option	ENC1	read_clause unicode_atoms option (pl-read.c); the NFC normalizer
-refusal:src/pl-read.jl::read_clause::unicode_atoms(nfc)	ENC1	read_clause unicode_atoms(nfc) (pl-read.c); the NFC normalizer
 refusal:src/pl-read.jl::read_term_from_stream::read_term's quasi_quotations option	RD2	quasi_quotations option of read_term (pl-read.c pl_read_term); refused by the R1 decision
-refusal:src/pl-read.jl::read_term_from_stream::read_term's unicode_atoms option	ENC1	read_term unicode_atoms option (pl-read.c pl_read_term); the NFC normalizer
 refusal:src/pl-string.jl::PL_text_recode::PL_text_recode to $encoding	ENC1	PL_text_recode to ENC_ANSI, the locale encoding (pl-string.c); with CT1's locale
 refusal:src/pl-string.jl::pl_string_bytes3_va::string_bytes/3 with the encoding text	ENC1	string_bytes/3 with the text (ENC_ANSI) encoding (pl-string.c); with CT1's locale
 refusal:src/pl-supervisor.jl::freeCodesDefinition!::freeCodesDefinition! of a wrapped predicate needs the databa	WRAP1	freeCodesDefinition of a wrapped predicate (pl-supervisor.c), needs the database; wrap closures are WRAP1
