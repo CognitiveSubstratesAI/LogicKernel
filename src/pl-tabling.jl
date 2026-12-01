@@ -5796,7 +5796,9 @@ end
 # PORT: pl-tabling.c tbl_push_delay
 # (pl-tabling.c:1696 at the pin)
 # DIVERGES: `atrie` is the answer trie's symbol word with the trie `at` beside it; `wrapper` a term reference; the term
-# `atrie+Data` is built with the FLI (upstream: six cells from allocGlobalNoShift).
+# `atrie+Data` is built with the FLI (upstream: six cells from allocGlobalNoShift). The references this makes are confined to a
+# foreign frame (`t_delay!`'s, the only caller from the VM): the representation substitution is kept, its refs no longer
+# outlive the call or stretch the outer foreign frame over the environment frames.
 "Push `atrie+Data` (the positive delay of `answer`) on the global delay list (pl-tabling.c)."
 function tbl_push_delay(
     ld::PL_local_data{T}, atrie::word, at::Union{Nothing, trie{T}}, wrapper::term_t,
@@ -5823,6 +5825,8 @@ end
 # STACK EDIT (TR4, recorded in evidence/TB4/handoff2.md): `:T_DELAY` joins the run loop's dispatch tuple and the run loop
 # gains, beside TR4's T_* arms: `@label T_DELAY` / UnwindTrieArgP (TR4's form) / `t_delay!(ld, FR, Int(PCc[PC]))` /
 # `PC += 1` / the next instruction (the FLI allocates as it goes: no ENSURE_STACK_SPACE).
+# DIVERGES (FIX-REEVAL-1): the term references the FLI makes live in a foreign frame opened and closed here (upstream: no term
+# references, `tbl_push_delay` uses allocGlobalNoShift); see the note in the body.
 "Push the delay of the answer `h` of a compiled trie's clause on the global delay list; nothing if it lost its delay info (pl-vmi.c `T_DELAY`)."
 function t_delay!(ld::PL_local_data{T}, fr::Int, h::Int)::Nothing where {T}
     gd = _query_gd(ld)
@@ -5836,11 +5840,20 @@ function t_delay!(ld::PL_local_data{T}, fr::Int, h::Int)::Nothing where {T}
         nid = 0
         atrie = ld.atom_nil_w
     end
-    tt = PL_new_term_ref(ld)
-    ld.slots[tt + 1] = makeRefG(_trie_state_cell(ld, fr, 0))           # *TrieTermP
-    wrapper = PL_new_term_ref(ld)
-    _PL_get_arg(ld, 1, tt, wrapper)                                     # argTermP(*TrieTermP, 0)
-    tbl_push_delay(ld, atrie, at, wrapper, nid)
+    # The term references below are made INSIDE the VM, with `fli_context` still the outer foreign frame: without a frame of their
+    # own they land at lTop, above the live environment frames, and stretch that frame's `size` over them (a collection then
+    # counts the environments' variable slots as term references: `GC: sweep_stacks: local_marked`). The frame confines them
+    # (upstream has none: it builds the cells with allocGlobalNoShift); closing keeps the bindings and the trailed assignment.
+    fid = PL_open_foreign_frame(ld)
+    try
+        tt = PL_new_term_ref(ld)
+        ld.slots[tt + 1] = makeRefG(_trie_state_cell(ld, fr, 0))       # *TrieTermP
+        wrapper = PL_new_term_ref(ld)
+        _PL_get_arg(ld, 1, tt, wrapper)                                 # argTermP(*TrieTermP, 0)
+        tbl_push_delay(ld, atrie, at, wrapper, nid)
+    finally
+        fid != 0 && PL_close_foreign_frame(ld, fid)                     # 0: no room, nothing was opened
+    end
     return nothing
 end
 
