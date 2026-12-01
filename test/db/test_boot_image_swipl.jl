@@ -218,7 +218,9 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # held on all three term types (76/76 passed on each, 228/228) and no PIN line was printed. 76 per type against the
 # integ-1 run's 80: `_bi_oracle` runs one `@test` per `_BI_T1_CONFIG` row and four testsets call it; since 435efdb1 the
 # table has one row fewer (use_foreign_library/1 and use_foreign_library_noi/1 removed, '$foreign_registered'/2 added).
-const _BI_KERNEL_MISSING_FOREIGN = 187    # measured; see the lines above
+# FRAMEWATCH-1: prolog_frame_attribute/3 is registered (pl-trace.c PRED_IMPL, a foreign row of `system` in swipl's boot
+# image): 187 - 1 = 186, derived, not measured (D-0083: a count of a registration table).
+const _BI_KERNEL_MISSING_FOREIGN = 186    # derived; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
