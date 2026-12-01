@@ -1352,6 +1352,7 @@ function _manifest_index(T)
         (LK.getOutputStream, Tuple{LD, Int64, Int64}, false),
         (LK.getTextOutputStream, Tuple{LD, Int64}, false),
         (LK.getBinaryOutputStream, Tuple{LD, Int64}, false),
+        (LK.getBinaryInputStream, Tuple{LD, Int64}, false),
         (LK.PL_unify_stream_or_alias, Tuple{LD, Int64, LK.IOSTREAM}, false),
         # R2 F1b — writing a Prolog flag (pl-prologflag.c set_flag_value, set_prolog_flag, create_prolog_flag; the mask writers)
         (LK.setPrologFlagMask!, Tuple{LD, Int}, false),
@@ -2907,6 +2908,9 @@ function _manifest_index(T)
         (LK.put_code, Tuple{LD, Int64, Int64}, false),
         (LK.pl_put_code2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_put_code1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.get_byte2, Tuple{LD, Int64, Int64}, false),
+        (LK.pl_get_byte2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_get_byte1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.put_byte, Tuple{LD, Int64, Int64}, false),
         (LK.pl_put_byte2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_put_byte1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),

@@ -493,6 +493,11 @@ end
 getTextInputStream(ld::PL_local_data{T}, t::term_t) where {T} =
     getInputStream(ld, t, S_TEXT)
 
+# PORT: pl-file.c getBinaryInputStream
+"The binary input stream term reference `t` names (0: the current input), or `nothing` (pl-file.c)."
+getBinaryInputStream(ld::PL_local_data{T}, t::term_t) where {T} =
+    getInputStream(ld, t, S_BINARY)
+
 # PORT: pl-file.c PL_unify_stream_or_alias
 # DIVERGES: no lock around the alias list; `unify_stream_ref` makes the blob (see the file's header).
 "Unify term reference `t` with the alias of the stream `s`, else with its blob (pl-file.c)."
@@ -1996,6 +2001,48 @@ function pl_get_code1_va(
     return get_code2(ld, 0, PL__t0) ? FTRUE : FFALSE
 end
 
+# ── byte input (pl-file.c): get_byte/1,2 ────────────────────────────────────────────────────────
+
+# PORT: pl-file.c get_byte2
+# DIVERGES: no lock; `PL_get_char(chr, &c, true)` (eof accepted) is written out as in `get_code2`, as the kernel's
+# `PL_get_char` does not take `eof`: `-1` and `end_of_file` make the call fail without the type error.
+"Read the next byte of the binary input stream `in` names (0: the current input) and unify it with `chr`; -1 at its end (pl-file.c)."
+function get_byte2(ld::PL_local_data{T}, in::term_t, chr::term_t)::Bool where {T}
+    s = getBinaryInputStream(ld, in)
+    if s !== nothing
+        c = Sgetc(s)
+
+        PL_unify_integer(ld, chr, c) && return streamStatus(ld, s)
+
+        Sferror(s) != 0 && return streamStatus(ld, s)
+
+        i = PL_get_integer(ld, chr)
+        a = PL_get_atom(ld, chr)
+        (i == -1 || (a !== nothing && sym_key(a) == sym_key(mk_sym(T, :end_of_file)))) &&
+            return false
+        PL_get_char(ld, chr)                        # set type-error
+    end
+    return false
+end
+
+# PORT: pl-file.c get_byte2 as pl_get_byte2_va
+# (PRED_IMPL("get_byte", 2, get_byte2, 0); the table entry has PL_FA_ISO)
+"`get_byte(+Stream, -Byte)`: read the next byte of the binary stream `Stream`; -1 at its end (pl-file.c)."
+function pl_get_byte2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return get_byte2(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c get_byte1 as pl_get_byte1_va
+# (PRED_IMPL("get_byte", 1, get_byte1, 0); the table entry has PL_FA_ISO)
+"`get_byte(-Byte)`: read the next byte of the current input (pl-file.c)."
+function pl_get_byte1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return get_byte2(ld, 0, PL__t0) ? FTRUE : FFALSE
+end
+
 # PORT: pl-file.c put_code
 # DIVERGES: no lock; the three-argument form (`ld` first) is distinct from pl-stream.jl's `put_code(c, s)`.
 "Write the character code `chr` to the text output stream `stream` names (0: the current output) (pl-file.c)."
@@ -3223,6 +3270,8 @@ const PL_predicates_from_file = (
     PL_extension("at_end_of_stream", 0, pl_at_end_of_stream0_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_code", 2, pl_get_code2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_code", 1, pl_get_code1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("get_byte", 2, pl_get_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("get_byte", 1, pl_get_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_byte", 2, pl_put_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_byte", 1, pl_put_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_code", 2, pl_put_code2_va, PL_FA_ISO | PL_FA_VARARGS),
