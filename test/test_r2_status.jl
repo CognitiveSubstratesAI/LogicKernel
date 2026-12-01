@@ -554,9 +554,13 @@ end
     # 151 -> 147 (stack-1130b, 2026-11-30): four owned rows were ported and their owner lines went: pred:get_flag/2 and
     # pred:set_flag/2 (FL1 replay), pred:thread_exit/1 (THREAD-EXIT), the tmp_file refusal row of pl-files.jl (TMP-FILE
     # replay). MEASURED with the generator's own r2_collect: 151 on main 540ed5ce, 147 on the stack.
+    # 147 -> 146 (FILESEX): one owned row was ported and its owner line `LB5-LB7` went: the predicate row
+    # activate_static_extension/1 (its name starts with a dollar; library(filesex), src/pl-load.jl). MEASURED with the
+    # generator's own r2_collect: 841 rows on both trees, 147 owned on base adf05556 and 146 here, 39 NO OWNER on both;
+    # that row is the only owned key of the base that is not owned here, and no key is newly owned.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 147
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 146
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
