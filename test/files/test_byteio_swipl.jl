@@ -1,4 +1,6 @@
-# ORIGINAL: a differential of put_byte/1,2, get_byte/1,2 and peek_byte/1,2 (os/pl-file.c) against swipl at the pin
+# ORIGINAL: a differential of put_byte/1,2, get_byte/1,2 and peek_byte/1,2 (os/pl-file.c) against swipl at the pin;
+# rows t38 on call get_char/2, get_code/2, get_byte/2, the peeks, put_code/2 and skip/2 with a bound character
+# argument, -1 and `end_of_file` included (PL_get_char's `eof`, pl-privitf.c)
 # test/files/test_byteio_swipl.jl — test_byteio_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it
 # and enumerates every solution of every tN/1, and its lines are compared with test_byteio_swipl.out, swipl 10.1.20's own
 # (18168e62). When `swipl` is on PATH the .out is checked against a live run as well. The driver and the row runner are
@@ -141,12 +143,12 @@ function _byteio_swipl_lines(path::String, names::Vector{String})::Vector{String
     return String.(split(chomp(out), '\n'; keepempty=false))
 end
 
-@testset "BYTEIO: put_byte/1,2, get_byte/1,2, peek_byte/1,2 == swipl's answers (the .out)" begin
+@testset "BYTEIO: byte I/O and bound character arguments == swipl's answers (the .out)" begin
     @test filesize(_BYTEIO_PL) > 0
     names = _byteio_names()
     expected = String.(readlines(_BYTEIO_OUT))
     # not a vacuous agreement: the .out has a line per row, and the error terms are in it
-    @test length(names) == 37
+    @test length(names) == 68
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     for w in ("raised", "type_error", "instantiation_error", "permission_error", "byte",
