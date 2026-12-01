@@ -29,7 +29,7 @@ MUTANTS = [
          new='        true ||\n            push!(v, "R2-OWNER-STALE'),
     dict(id="R2GEN-A3 r2_owner_violations counts a finished row as owing an owner (KILL r2_status: owners; the STALE row of the R2 status testset)",
          file=J, targets=TARGETS,
-         old='        r2_owes(r) || continue\n        push!(live, r.key)',
+         old='        (\n            r2_owes(r) || (\n                r.status == "platform" && !(r.cls in ("windows", "apple")) &&\n                r2_absent_in_pin(r, owners)\n            )\n        ) || continue\n        push!(live, r.key)',
          new='        push!(live, r.key)'),
     dict(id="R2GEN-A4 r2_status_violations has no R2-STATUS-EMPTY check (KILL test_port_check: the R2 status testset, the row with the refusal exception renamed)",
          file=C, targets=TARGETS,
