@@ -2163,13 +2163,13 @@ function pl_get_char2_va(
 end
 
 # PORT: pl-file.c peek
-# DIVERGES: only the `:char` and `:code` forms (`how == PL_BYTE`'s `Sgetc`/`Sungetc` branch is S2b's with the byte
-# predicates); no locks (`releaseStream`).
-"Peek the next character of the input stream `stream` names and unify it with `chr` as `how` asks (pl-file.c)."
+# DIVERGES: no locks (`releaseStream`). `pos = s->posbuf` copies the struct upstream; `IOPOS` is a mutable object
+# that `s.position` refers to, so its fields are saved and written back into the same object.
+"Peek the next character or byte of the input stream `stream` names and unify it with `chr` as `how` asks (pl-file.c)."
 function peek(
     ld::PL_local_data{T}, stream::term_t, chr::term_t, how::Symbol
 )::Bool where {T}
-    s = getInputStream(ld, stream, S_TEXT)
+    s = getInputStream(ld, stream, how === :byte ? S_BINARY : S_TEXT)
     s === nothing && return false
     if (s.flags & SIO_NBUF) != 0 || (s.bufsize != 0 && s.bufsize < UNDO_SIZE)   # PL_MB_LEN_MAX
         PL_error(
@@ -2178,7 +2178,18 @@ function peek(
         )
         return false
     end
-    c = Speekcode(s)
+    c = if how === :byte
+        p = s.posbuf                                    # IOPOS pos = s->posbuf
+        byteno, charno, lineno = p.byteno, p.charno, p.lineno
+        linepos, esc_state = p.linepos, p.esc_state
+        b = Sgetc(s)
+        b != EOF && Sungetc(b, s)
+        p.byteno, p.charno, p.lineno = byteno, charno, lineno   # s->posbuf = pos
+        p.linepos, p.esc_state = linepos, esc_state
+        b
+    else
+        Speekcode(s)
+    end
     Sferror(s) != 0 && return streamStatus(ld, s)
     return PL_unify_char(ld, chr, c, how)
 end
@@ -2190,6 +2201,24 @@ function pl_peek_char2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     return peek(ld, PL__t0, PL__t0 + 1, :char) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c peek_byte2 as pl_peek_byte2_va
+# (PRED_IMPL("peek_byte", 2, peek_byte2, 0); the table entry has PL_FA_ISO)
+"`peek_byte(+Stream, -Byte)`: the next byte of the binary stream `Stream` without reading it (pl-file.c)."
+function pl_peek_byte2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return peek(ld, PL__t0, PL__t0 + 1, :byte) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c peek_byte1 as pl_peek_byte1_va
+# (PRED_IMPL("peek_byte", 1, peek_byte1, 0); the table entry has PL_FA_ISO)
+"`peek_byte(-Byte)`: the next byte of the current input without reading it (pl-file.c)."
+function pl_peek_byte1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return peek(ld, 0, PL__t0, :byte) ? FTRUE : FFALSE
 end
 
 # PORT: pl-file.c skip
@@ -3272,6 +3301,8 @@ const PL_predicates_from_file = (
     PL_extension("get_code", 1, pl_get_code1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_byte", 2, pl_get_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_byte", 1, pl_get_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("peek_byte", 2, pl_peek_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("peek_byte", 1, pl_peek_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_byte", 2, pl_put_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_byte", 1, pl_put_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_code", 2, pl_put_code2_va, PL_FA_ISO | PL_FA_VARARGS),

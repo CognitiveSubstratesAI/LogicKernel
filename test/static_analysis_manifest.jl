@@ -2911,6 +2911,8 @@ function _manifest_index(T)
         (LK.get_byte2, Tuple{LD, Int64, Int64}, false),
         (LK.pl_get_byte2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_get_byte1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_peek_byte2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_peek_byte1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.put_byte, Tuple{LD, Int64, Int64}, false),
         (LK.pl_put_byte2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_put_byte1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
