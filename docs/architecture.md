@@ -9085,3 +9085,17 @@ a comment in the `.pl` program naming both. CHECKLIST: close a DIVERGES = make t
 
 Not a TAI1 difference: `parse_time/2,3` (library(date)) needs `code_type/2`, which belongs to the ENGINE unit (CT1b/CT1c); without it the call is an existence_error. With a
 shim for `code_type/2` the fuzz found 0 `parse_time` differences in about 830 cases per seed.
+
+## READ-OPTIONS-1/2 — the `unicode_atoms` option of `read_term/3` and `read_clause/3` (ENC1, RD2)
+
+Ported edit-only on wip/read-opts: pl-prologflag.c `atom_to_unicode_atoms_ex` and `ensure_unicode_normalize_hook` (src/os/pl-prologflag.jl), pl-read.c `atom_text_has_non_ascii`,
+`atom_text_not_in_nfc` and the policy at `get_token`'s `functor:` label (src/pl-read.jl), and the option's arm in `read_term_from_stream` and `read_clause` in the C order.
+
+- **The modes:** `accept` keeps the text; `error` raises `syntax_error(non_nfc_atom)` for an unquoted atom with a combining mark (a code point at or above U+0300 with `wcwidth < 1`);
+  `reject` raises `syntax_error(non_ascii_atom)` for one with any byte at or above 0x80. A quoted atom is never checked. Another atom raises `domain_error(unicode_atoms, A)`.
+- **DIVERGES:** the kernel has no normalisation hook (library(unicode)'s foreign code), so `nfc` (in the option, or the stream's mode) is REFUSED with a `NotPortedError` from
+  `ensure_unicode_normalize_hook`, and `atom_text_not_in_nfc` has upstream's no-hook ending only (a combining mark answers "not in NFC"). Out of scope here, each to its owner:
+  `set_prolog_flag(unicode_atoms, Mode)`, `open/4`'s option, the normaliser itself.
+
+Tests: rows rt304 and rt324-rt338 of test/core_text/test_read_stream_swipl.jl (values queried from swipl 10.1.20; non-ASCII text through `rt_u8/2`, as code lists); tools/mutants/READOPTS.py
+(25 mutants, 2 declared equivalent; TARGETS every reader test file). The generated ENC1 and RD2 owner blocks and the R2 owned-row floor are to be re-measured by a Julia step.
