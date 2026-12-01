@@ -210,10 +210,14 @@ end
 # PORT: pl-dict.c dict_ordered
 # DIVERGES: `data` is the position of the first VALUE cell, the pairs follow; the result is `(status, dupl)`, `dupl` the
 # duplicate key's word when `want_dupl` (upstream's `dupl` pointer is not NULL) and else the error is raised here.
+# `want_dupl` is passed as a `Val` (upstream: whether `dupl` is NULL, fixed at each call site), so that a method for
+# `Val(true)` does not contain the raising arm. With a `Bool` it did: from `push_overflow_context`, through
+# `dict_order`, inference followed `PL_duplicate_key_error` back to `bindConst`, whose `ensureGlobalSpace` leads to
+# `outOfStack!` and `push_overflow_context` again, and JET reported "failed to optimize due to recursion: bindConst".
 "Whether the `count` pairs at `data` have proper keys in order: `(status, duplicate key word)` (pl-dict.c)."
 function dict_ordered(
-    ld::PL_local_data{T}, data::Int, count::Int, want_dupl::Bool
-)::Tuple{_PL_dict_status_t, word} where {T}
+    ld::PL_local_data{T}, data::Int, count::Int, ::Val{want_dupl}
+)::Tuple{_PL_dict_status_t, word} where {T, want_dupl}
     ordered = PL_DICT_TRUE
 
     if count > 0
@@ -258,6 +262,9 @@ end
 # DIVERGES: the pairs are sorted by their key WORDS (`SCALAR_TO_CMP` on the dereferenced key cells) with Julia's
 # `sortperm` on the keys read out, the cells written back in the new order (upstream: `sort_r` over the cells in
 # place); `dict` is the position of the functor cell; the result is `(status, dupl)` as `dict_ordered`'s.
+# DIVERGES: no `dupl` argument: the duplicate key is always returned and nothing is raised here. Upstream's one caller
+# that passes NULL is `push_overflow_context` (pl-alloc.c:633 at 18168e62), whose dict's keys are distinct atoms, so
+# the raise it asks for cannot happen; the others pass `&dupl` (`PL_get_dict_ex`'s raises the error itself).
 "Sort the pairs of the dict at `dict` by key and check them: `(status, duplicate key word)` (pl-dict.c)."
 function dict_order(
     ld::PL_local_data{T}, dict::Int
@@ -275,7 +282,7 @@ function dict_order(
         ld.gstack[dict + 2 * j + 1] = keys[i]
     end
 
-    return dict_ordered(ld, dict + 2, n, true)
+    return dict_ordered(ld, dict + 2, n, Val(true))
 end
 
 # PORT: pl-dict.c dict_order_term_refs
@@ -376,7 +383,7 @@ function PL_is_dict(ld::PL_local_data{T}, t::term_t)::Bool where {T}
         f = valPtr(w)
         if is_dict_functor(ld, ld.gstack[f])
             arity = arityFunctor(ld.functors, ld.gstack[f])
-            return dict_ordered(ld, f + 2, arity ÷ 2, true)[1] == PL_DICT_TRUE   # f->arguments+1
+            return dict_ordered(ld, f + 2, arity ÷ 2, Val(true))[1] == PL_DICT_TRUE   # f->arguments+1
         end
     end
 

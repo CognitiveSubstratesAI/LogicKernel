@@ -2580,7 +2580,9 @@ function _manifest_index(T)
         (LK.dict_lookup_ptr, Tuple{LD, UInt64, UInt64}, false),
         (LK.PL_duplicate_key_error, Tuple{LD, Int}, false),
         (LK._dict_link!, Tuple{LD, Int, Int}, false),
-        (LK.dict_ordered, Tuple{LD, Int, Int, Bool}, false),
+        # both values of `want_dupl`: the `Val{false}` row is the raising arm's own analysis (no call in src/ asks it)
+        (LK.dict_ordered, Tuple{LD, Int, Int, Val{true}}, false),
+        (LK.dict_ordered, Tuple{LD, Int, Int, Val{false}}, false),
         (LK.dict_order, Tuple{LD, Int}, false),
         (LK.get_name_ex, Tuple{LD, Int}, false),
         (LK.get_name_value, Tuple{LD, Int, Int, LK.mark}, false),
