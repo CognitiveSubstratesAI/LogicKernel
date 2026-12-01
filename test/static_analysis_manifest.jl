@@ -2871,6 +2871,11 @@ function _manifest_index(T)
         (LK.end_range, Tuple{LD, Int}, false),
         (LK.setVarTagFlag, Tuple{LD, T, UInt32}, false),
         (LK.getVarTagFlag, Tuple{Type{T}, UInt32}, false),
+        # READ-OPTIONS-1: the unicode_atoms option (pl-prologflag.c atom_to_unicode_atoms_ex, ensure_unicode_normalize_hook; pl-read.c get_token's policy)
+        (LK.ensure_unicode_normalize_hook, Tuple{LD, Bool}, false),
+        (LK.atom_to_unicode_atoms_ex, Tuple{LD, T, Bool}, false),
+        (LK.atom_text_has_non_ascii, Tuple{Vector{UInt8}, Int, Int}, false),
+        (LK.atom_text_not_in_nfc, Tuple{Vector{UInt8}, Int, Int}, false),
         (LK.dict_order_term_refs, Tuple{Vector{UInt64}, Int, Vector{Int}, Int}, false),
         (LK.build_dict, Tuple{Int, LK.read_data{T}}, false),
         (LK.build_attvar, Tuple{Int, LK.read_data{T}}, false),
