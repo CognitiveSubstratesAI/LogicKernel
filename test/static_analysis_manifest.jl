@@ -341,6 +341,12 @@ _manifest_per_type(T) = (
     (LK.size_frame_term, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK._push_deref_cell!, Tuple{LK.PL_local_data{T}, Int, UInt8, UInt64}, false),
     (LK.push_goal, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.push_cycle, Tuple{LK.PL_local_data{T}, Vector{LK.cycle_entry}, Int}, false),
+    (
+        LK.push_stack,
+        Tuple{LK.PL_local_data{T}, Vector{LK.cycle_entry}, Int, Symbol, Int},
+        false,
+    ),
     (LK.enableSpareStack!, Tuple{LK.PL_local_data{T}, Bool}, true),
     (LK.enableSpareStacks!, Tuple{LK.PL_local_data{T}}, true),
     (LK.has_emergency_space_local, Tuple{LK.PL_local_data{T}, Int}, true),

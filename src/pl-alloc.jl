@@ -356,6 +356,44 @@ function push_goal(ld::PL_local_data{T}, fr::Int)::word where {T}
     return r
 end
 
+# PORT: pl-alloc.c push_cycle
+# DIVERGES: `ce` is 1-based. The test of the global stack's room is left out (ROOM TESTS, at
+# `push_overflow_context` below), so the list is always laid, where upstream returns 0 without it.
+"Lay the list of the goals of the first `depth` frames of `ce` on the global stack; its compound word (pl-alloc.c)."
+function push_cycle(ld::PL_local_data{T}, ce::Vector{cycle_entry}, depth::Int)::word where {T}
+    p = allocGlobalCells!(ld, depth * 3)            # Word p = gTop; … gTop = p+depth*3
+    r = consPtr(p, TAG_COMPOUND | STG_GLOBAL)       # consCompound(p)
+
+    for i in 0:(depth - 1)
+        ld.gstack[p] = ld.functor_dot2              # FUNCTOR_dot2
+        goal = push_goal(ld, ce[i + 1].frame)
+        ld.gstack[p + 1] = goal
+        if i + 1 < depth
+            ld.gstack[p + 2] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)   # consCompound(&p[3])
+        else
+            ld.gstack[p + 2] = ld.atom_nil_w
+        end
+        p += 3
+    end
+
+    return r
+end
+
+# PORT: pl-alloc.c push_stack
+# DIVERGES: returns the position after the pair, where upstream advances `*pp`; `name` is the key's
+# name. `p` is the cell above the dict's last pair, the next one `allocGlobalCells!` gives
+# (upstream: `gTop = p+2`). `push_cycle` always lays the list (see there), so upstream's arm that
+# gives the pair's two cells back (`gTop = p`) has no trigger and is left out.
+"Add to the dict being laid at `p` the pair of the key `name` and the goals of `ce`; the position after it (pl-alloc.c)."
+function push_stack(
+    ld::PL_local_data{T}, ce::Vector{cycle_entry}, depth::Int, name::Symbol, p::Int
+)::Int where {T}
+    pair = allocGlobalCells!(ld, 2)                 # gTop = p+2
+    @assert pair == p "push_stack: the pair is not above the dict's last pair"
+    w = push_cycle(ld, ce, depth)
+    return _push_context_pair!(ld, p, w, name)      # *p++ = w; *p++ = name
+end
+
 # ORIGINAL: upstream writes each pair of the context in line (`*p++ = value; *p++ = ATOM_key;`); the
 # atom word of a key is looked up here, so the two statements are one function.
 "Lay the dict pair `value`, `key` at the cells `p`, `p+1`; the position after it."
@@ -369,26 +407,30 @@ end
 
 # PORT: pl-alloc.c push_overflow_context
 # (The same at 18168e62 and at af9e2e7e, as `env_frames` and `choice_points` are.)
-# DIVERGES (PARTIAL; audit D-1168 (1), step 2 in progress): the dict this function lays has the fixed
-# keys (`stack_limit`, `localused`, `globalused`, `trailused`, `depth`, `environments`, `choicepoints`).
-# `find_non_terminating_recursion` and `top_of_stack` above find the frames of upstream's one optional
-# key (`cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`);
-# `push_goal` above lays one element of that list.
+# DIVERGES (audit D-1168 (1)): the dict has the fixed keys (`stack_limit`, `localused`, `globalused`,
+# `trailused`, `depth`, `environments`, `choicepoints`) and, when there is an environment frame, one of
+# `cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`, as upstream's.
 #   * The cells are allocated at once (`allocGlobalCells!`), which moves `gTop`; upstream writes above
 #     `gTop` and moves it afterwards. So `globalused` is read BEFORE the allocation, to count what
-#     upstream's counts: the stack without the dict.
+#     upstream's counts: the stack without the dict. `push_stack` allocates the optional pair's cells,
+#     directly above the fixed pairs'.
+#   * `ce` is a Julia vector made for the call (upstream: an array on the C stack).
 #   * The values are the kernel's own sizes and counts: bytes of 8 per position (`_used_stack`,
 #     src/pl-prims.jl), the frames and choice points this engine has. They need not equal swipl's.
 #   * The pairs are in the order of the kernel's key words (`dict_order`, src/pl-dict.jl), not swipl's.
 #   * NOT PORTED: the writer's dict arm (src/pl-write.jl), its own step.
-#   * ROOM TESTS, left out — DIVERGES (Julia forces it; path to close: the one at `outOfCore`, below; audit
-#     D-1160 (3)): upstream's `push_overflow_context` tests `gTop+2*keys+extra < gMax` (else the context is the
-#     stack's name atom, so `stack` is not read here) and `push_cycle` tests `gTop+size < gMax` (else the dict
-#     gets no `cycle`, `non_terminating` or `stack` key). The kernel has no `gMax`: the global stack grows on
-#     demand and no request is refused while an exception is processed (`ensureGlobalSpace`), so there is no
-#     bound to test and neither fallback has a trigger. An allocation Julia cannot make is its
-#     `OutOfMemoryError`.
-"The context of a stack overflow's error: a `stack_overflow` dict on the global stack, as a compound word (pl-alloc.c `push_overflow_context`; partial, see above)."
+#   * ROOM TESTS. The test of the LOCAL stack's room, which chooses how the optional key's frames are
+#     found (a recursion is looked for when the room is below the spare's size and `LOCAL_MARGIN`), is
+#     upstream's, in positions: `roomStack(local)` is `lMax - lTop`.
+#     The two of the GLOBAL stack's room are left out — DIVERGES (Julia forces it; path to close: the one at
+#     `outOfCore`, below; audit D-1160 (3)): upstream's `push_overflow_context` tests `gTop+2*keys+extra < gMax`
+#     (else the context is the stack's name atom, so `stack` is not read here) and `push_cycle` tests
+#     `gTop+size < gMax` (else the dict gets no `cycle`, `non_terminating` or `stack` key; `size_frame_term`,
+#     whose sum that test reads, gives `push_goal`'s allocation here). The kernel has no `gMax`: the global
+#     stack grows on demand and no request is refused while an exception is processed (`ensureGlobalSpace`),
+#     so there is no bound to test and neither fallback has a trigger. An allocation Julia cannot make is
+#     its `OutOfMemoryError`.
+"The context of a stack overflow's error: a `stack_overflow` dict on the global stack, as a compound word (pl-alloc.c `push_overflow_context`)."
 function push_overflow_context(ld::PL_local_data{T}, stack::Symbol)::word where {T}
     fr = ld.environment_frame                       # environment_frame
     globalused = _used_stack(ld, :global)           # usedStack(global): before the dict's cells
@@ -407,6 +449,22 @@ function push_overflow_context(ld::PL_local_data{T}, stack::Symbol)::word where 
     end
     p = _push_context_pair!(ld, p, consInt(env_frames(ld, fr)), :environments)
     p = _push_context_pair!(ld, p, consInt(choice_points(ld, ld.BFR)), :choicepoints)
+
+    ce = Vector{cycle_entry}(undef, MAX_CYCLE + CYCLE_CTX)  # cycle_entry ce[MAX_CYCLE+CYCLE_CTX]
+    if ld.lMax - ld.lTop < ld.local_def_spare + LOCAL_MARGIN    # roomStack(local) < def_spare + LOCAL_MARGIN
+        depth, is_cycle = find_non_terminating_recursion(ld, fr, ce)
+        if depth != 0
+            p = push_stack(ld, ce, depth, is_cycle ? :cycle : :non_terminating, p)
+        elseif (depth = top_of_stack(ld, fr, ce, 5)) != 0
+            p = push_stack(ld, ce, depth, :stack, p)
+        end
+    else
+        depth = top_of_stack(ld, fr, ce, 5)
+        if depth != 0
+            p = push_stack(ld, ce, depth, :stack, p)
+        end
+    end
+
     ld.gstack[dict] = dict_functor(ld, (p - dict - 2) ÷ 2)                # final functor
     dict_order(ld, dict)                            # dict_order(dict, NULL)
     return consPtr(dict, TAG_COMPOUND | STG_GLOBAL) # consCompound(dict)
