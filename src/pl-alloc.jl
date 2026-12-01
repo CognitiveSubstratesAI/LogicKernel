@@ -59,22 +59,97 @@ function enableSpareStacks!(ld::PL_local_data{T})::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-alloc.c env_frames
+# DIVERGES: a frame is a pool index (0 = NULL) and its parent is `parentFrame`'s (src/pl-wam.jl), which
+# reads the parent of a query's top frame from the query record.
+"The number of frames from frame `fr` out to the outermost one, over every open query (pl-alloc.c `env_frames`)."
+function env_frames(ld::PL_local_data{T}, fr::Int)::Int where {T}
+    count = 0
+    while fr != 0
+        count += 1
+        fr = parentFrame(ld, fr)
+    end
+    return count
+end
+
+# PORT: pl-alloc.c choice_points
+# DIVERGES: choice points and queries are pool indices (0 = NULL). As upstream, a chain that ends with
+# no query left to continue in is not tested for: each query's first choice point is the one with no
+# parent, so there is a query record for every such end.
+"The number of choice points from `chp` on, over every open query (pl-alloc.c `choice_points`)."
+function choice_points(ld::PL_local_data{T}, chp::Int)::Int where {T}
+    count = 0
+    qfr = ld.query                                  # QueryFrame qfr = LD->query
+    while chp != 0
+        count += 1
+        if ld.choices[chp].parent != 0
+            chp = ld.choices[chp].parent
+        elseif qfr != 0
+            q = ld.queries[qfr]
+            @assert q.magic == QID_MAGIC
+            chp = q.saved_bfr
+            qfr = q.parent
+        end
+    end
+    return count
+end
+
+# ORIGINAL: upstream writes each pair of the context in line (`*p++ = value; *p++ = ATOM_key;`); the
+# atom word of a key is looked up here, so the two statements are one function.
+"Lay the dict pair `value`, `key` at the cells `p`, `p+1`; the position after it."
+function _push_context_pair!(
+    ld::PL_local_data{T}, p::Int, value::word, key::Symbol
+)::Int where {T}
+    ld.gstack[p] = value
+    ld.gstack[p + 1] = _atom_word!(ld, mk_sym(T, key))
+    return p + 2
+end
+
 # PORT: pl-alloc.c push_overflow_context
-# DIVERGES (since L1f f2, audit D-0029 D2 (a); the local stack's since D-0040): the context of an overflow of
-# EITHER stack is the atom `stack_overflow`, the tag of swipl's dict (`stack_overflow{choicepoints:…,
-# depth:…, globalused:…, stack:[…]}`), which this function does not build — on the divergence list.
-# NOT PORTED: the dict itself (the stack sizes, the depth, the environments and choice points, the
-# recursion found by `find_non_terminating_recursion` or the top of the stack): the builder and the
-# helpers it calls are queued as ports (audit D-1160 (4)); `dict_functor` and `dict_order` are in
-# src/pl-dict.jl; and the stack's name atom, upstream's fallback when the dict cannot be built.
+# (The same at 18168e62 and at af9e2e7e, as `env_frames` and `choice_points` are.)
+# DIVERGES (PARTIAL, step 1 of 2; audit D-1168 (1)): the dict has the fixed keys only (`stack_limit`,
+# `localused`, `globalused`, `trailused`, `depth`, `environments`, `choicepoints`). NOT PORTED YET: the one
+# optional key (`cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`) and what
+# builds it: `is_variant_frame`, `non_terminating_recursion`, `find_non_terminating_recursion`,
+# `top_of_stack`, `size_frame_term`, `push_goal`, `push_cycle`, `push_stack` (step 2). So the test of the
+# local stack's room, which only chooses how that list is found, is not made here either.
+#   * The cells are allocated at once (`allocGlobalCells!`), which moves `gTop`; upstream writes above
+#     `gTop` and moves it afterwards. So `globalused` is read BEFORE the allocation, to count what
+#     upstream's counts: the stack without the dict.
+#   * The values are the kernel's own sizes and counts: bytes of 8 per position (`_used_stack`,
+#     src/pl-prims.jl), the frames and choice points this engine has. They need not equal swipl's.
+#   * The pairs are in the order of the kernel's key words (`dict_order`, src/pl-dict.jl), not swipl's.
+#   * NOT PORTED: the writer's dict arm (src/pl-write.jl), its own step.
 #   * ROOM TESTS, left out — DIVERGES (Julia forces it; path to close: the one at `outOfCore`, below; audit
 #     D-1160 (3)): upstream's `push_overflow_context` tests `gTop+2*keys+extra < gMax` (else the context is the
-#     stack's name atom) and `push_cycle` tests `gTop+size < gMax` (else the dict gets no `cycle`,
-#     `non_terminating` or `stack` key). The kernel has no `gMax`: the global stack grows on demand and no
-#     request is refused while an exception is processed (`ensureGlobalSpace`), so there is no bound to test
-#     and neither fallback has a trigger. An allocation Julia cannot make is its `OutOfMemoryError`.
-"The context of a stack overflow's error: the atom `stack_overflow` (swipl: a dict of that tag)."
-push_overflow_context(::Type{T}, stack::Symbol) where {T} = mk_sym(T, :stack_overflow)
+#     stack's name atom, so `stack` is not read here) and `push_cycle` tests `gTop+size < gMax` (else the dict
+#     gets no `cycle`, `non_terminating` or `stack` key). The kernel has no `gMax`: the global stack grows on
+#     demand and no request is refused while an exception is processed (`ensureGlobalSpace`), so there is no
+#     bound to test and neither fallback has a trigger. An allocation Julia cannot make is its
+#     `OutOfMemoryError`.
+"The context of a stack overflow's error: a `stack_overflow` dict on the global stack, as a compound word (pl-alloc.c `push_overflow_context`; partial, see above)."
+function push_overflow_context(ld::PL_local_data{T}, stack::Symbol)::word where {T}
+    fr = ld.environment_frame                       # environment_frame
+    globalused = _used_stack(ld, :global)           # usedStack(global): before the dict's cells
+    pairs = fr != 0 ? 7 : 6
+    dict = allocGlobalCells!(ld, 2 + 2 * pairs)     # Word p = gTop; Word dict = p; … gTop = p
+    ld.gstack[dict] = dict_functor(ld, 1)           # *p++ = dict_functor(1): replaced below
+    ld.gstack[dict + 1] = _atom_word!(ld, mk_sym(T, :stack_overflow))     # the dict's tag
+    p = dict + 2
+    p = _push_context_pair!(ld, p, consInt(8 * ld.stacks_limit ÷ 1024), :stack_limit)
+    p = _push_context_pair!(ld, p, consInt(_used_stack(ld, :local) ÷ 1024), :localused)
+    p = _push_context_pair!(ld, p, consInt(globalused ÷ 1024), :globalused)
+    p = _push_context_pair!(ld, p, consInt(_used_stack(ld, :trail) ÷ 1024), :trailused)
+    if fr != 0
+        level = UInt64(levelFrame(ld.frames[fr]))   # environment_frame->level
+        p = _push_context_pair!(ld, p, consUInt(level), :depth)
+    end
+    p = _push_context_pair!(ld, p, consInt(env_frames(ld, fr)), :environments)
+    p = _push_context_pair!(ld, p, consInt(choice_points(ld, ld.BFR)), :choicepoints)
+    ld.gstack[dict] = dict_functor(ld, (p - dict - 2) ÷ 2)                # final functor
+    dict_order(ld, dict)                            # dict_order(dict, NULL)
+    return consPtr(dict, TAG_COMPOUND | STG_GLOBAL) # consCompound(dict)
+end
 
 # PORT: pl-alloc.c outOfStack as outOfStack!
 # DIVERGES: the stacks that overflow here are the local and the global one (`stack`, the name `LD->outofstack` keeps since G1-C).
@@ -97,8 +172,8 @@ push_overflow_context(::Type{T}, stack::Symbol) where {T} = mk_sym(T, :stack_ove
 """
     outOfStack!(ld, how) -> false
 
-Raise `error(resource_error(stack), stack_overflow)` for an overflow of the local stack: enable its spare,
-mark the exception processed and the stack out of room (pl-alloc.c). A second overflow before the
+Raise `error(resource_error(stack), Ctx)`, `Ctx` the `stack_overflow` dict, for an overflow of the stack
+`stack`: enable the spares, mark the exception processed and the stack out of room (pl-alloc.c). A second overflow before the
 first is recovered from makes `ld` unusable and throws.
 """
 function outOfStack!(
@@ -116,11 +191,11 @@ function outOfStack!(
     ld.trim_stack_requested = true                  # LD->trim_stack_requested = true (pl-alloc.c:695)
     ld.exception_processing = true
     ld.outofstack = stack                           # LD->outofstack = stack
-    ctx = push_overflow_context(T, stack)           # word ctx = push_overflow_context(s, 6)
+    ctx = push_overflow_context(ld, stack)          # word ctx = push_overflow_context(s, 6)
     p = allocGlobalCells!(ld, 5)                    # Word p = gTop; … gTop += 5 (see (*) upstream)
     ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 2)   # p[0] = FUNCTOR_error2
     ld.gstack[p + 1] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)  # p[1] = consPtr(&p[3], TAG_COMPOUND|STG_GLOBAL)
-    ld.gstack[p + 2] = _atom_word!(ld, ctx)                       # p[2] = ctx
+    ld.gstack[p + 2] = ctx                                        # p[2] = ctx
     ld.gstack[p + 3] = lookupFunctorDef(                          # p[3] = FUNCTOR_resource_error1
         ld.functors, _atom_word!(ld, mk_sym(T, :resource_error)), 1
     )

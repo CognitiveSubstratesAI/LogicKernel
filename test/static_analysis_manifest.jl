@@ -322,7 +322,10 @@ _manifest_per_type(T) = (
     # V5d: the overflow raised, the spare enabled and reserved again; the ball copied, its cycles kept
     (LK.outOfStack!, Tuple{LK.PL_local_data{T}, LK.stack_overflow_action}, false),
     (LK.outOfStack!, Tuple{LK.PL_local_data{T}, LK.stack_overflow_action, Symbol}, false),
-    (LK.push_overflow_context, Tuple{Type{T}, Symbol}, false),
+    (LK.push_overflow_context, Tuple{LK.PL_local_data{T}, Symbol}, false),
+    (LK._push_context_pair!, Tuple{LK.PL_local_data{T}, Int, UInt64, Symbol}, false),
+    (LK.env_frames, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.choice_points, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.enableSpareStack!, Tuple{LK.PL_local_data{T}, Bool}, true),
     (LK.enableSpareStacks!, Tuple{LK.PL_local_data{T}}, true),
     (LK.has_emergency_space_local, Tuple{LK.PL_local_data{T}, Int}, true),
