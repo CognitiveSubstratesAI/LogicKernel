@@ -430,6 +430,11 @@ end
 getTextOutputStream(ld::PL_local_data{T}, t::term_t) where {T} =
     getOutputStream(ld, t, S_TEXT)
 
+# PORT: pl-file.c getBinaryOutputStream
+"The binary output stream term reference `t` names (0: the current output), or `nothing` (pl-file.c)."
+getBinaryOutputStream(ld::PL_local_data{T}, t::term_t) where {T} =
+    getOutputStream(ld, t, S_BINARY)
+
 # PORT: pl-file.c getInputStream
 # DIVERGES: returns the stream or `nothing`; no locks (`getStream`, `releaseStream`). The standard
 # streams are opened the first time one is asked for (`initIO`). An alias is a standard stream's
@@ -2023,6 +2028,44 @@ function pl_put_code1_va(
     return put_code(ld, 0, PL__t0) ? FTRUE : FFALSE
 end
 
+# ── byte output (pl-file.c): put_byte/1,2 ───────────────────────────────────────────────────────
+
+# PORT: pl-file.c put_byte
+# DIVERGES: no lock (`getStream`, `releaseStream`); `getBinaryOutputStream` answers the stream or `nothing`; the
+# three-argument form (`ld` first) is distinct from pl-stream.jl's `put_byte(c, s)` (pl-stream.c put_byte).
+"Write the byte `byte` to the binary output stream `stream` names (0: the current output) (pl-file.c)."
+function put_byte(ld::PL_local_data{T}, stream::term_t, byte::term_t)::Bool where {T}
+    c = PL_get_integer(ld, byte)
+    if c === nothing || c < 0 || c > 255
+        PL_error(ld, ERR_TYPE, mk_sym(T, :byte), byte)
+        return false
+    end
+    s = getBinaryOutputStream(ld, stream)
+    s === nothing && return false
+
+    Sputc(c, s)
+
+    return streamStatus(ld, s)
+end
+
+# PORT: pl-file.c put_byte2 as pl_put_byte2_va
+# (PRED_IMPL("put_byte", 2, put_byte2, 0); the table entry has PL_FA_ISO)
+"`put_byte(+Stream, +Byte)`: write a byte to the binary stream `Stream` (pl-file.c)."
+function pl_put_byte2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return put_byte(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c put_byte1 as pl_put_byte1_va
+# (PRED_IMPL("put_byte", 1, put_byte1, 0); the table entry has PL_FA_ISO)
+"`put_byte(+Byte)`: write a byte to the current output (pl-file.c)."
+function pl_put_byte1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return put_byte(ld, 0, PL__t0) ? FTRUE : FFALSE
+end
+
 # ── character input (pl-file.c): get_char/2, peek_char/2, skip/2, get_single_char/1 ──────────────
 
 # PORT: pl-privitf.c PL_unify_char
@@ -3180,6 +3223,8 @@ const PL_predicates_from_file = (
     PL_extension("at_end_of_stream", 0, pl_at_end_of_stream0_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_code", 2, pl_get_code2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("get_code", 1, pl_get_code1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("put_byte", 2, pl_put_byte2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("put_byte", 1, pl_put_byte1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_code", 2, pl_put_code2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_code", 1, pl_put_code1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_char", 2, pl_put_code2_va, PL_FA_ISO | PL_FA_VARARGS),
