@@ -1383,6 +1383,48 @@ function Ssize(s::IOSTREAM)::Int64
     return Int64(-1)
 end
 
+# ── fread, fwrite (pl-stream.c) ─────────────────────────────────────────────────────────────────
+
+# PORT: pl-stream.c Sfread
+# DIVERGES: `data` is a byte vector filled from index 1 (upstream's `void *`); `size` and `elms` are `Int` (upstream's
+# `size_t`).
+"Read `elms` elements of `size` bytes from `s` into `data`: the number of whole elements read (pl-stream.c)."
+function Sfread(data::Vector{UInt8}, size::Int, elms::Int, s::IOSTREAM)::Int
+    chars = size * elms
+    bi = 1                                      # `buf`: the next index of `data`
+    if s.position !== nothing
+        while chars > 0
+            c = Sgetc(s)
+            c == EOF && break
+            data[bi] = c % UInt8
+            bi += 1
+            chars -= 1
+        end
+    else
+        while chars > 0
+            if s.bufp < s.limitp
+                avail = s.limitp - s.bufp
+                if chars <= avail
+                    copyto!(data, bi, s.mem, s.bufp, chars)
+                    s.bufp += chars
+                    return elms
+                else
+                    copyto!(data, bi, s.mem, s.bufp, avail)
+                    chars -= avail
+                    bi += avail
+                    s.bufp += avail
+                end
+            end
+            c = S__fillbuf(s)
+            c == EOF && break
+            data[bi] = c % UInt8
+            bi += 1
+            chars -= 1
+        end
+    end
+    return (size * elms - chars) ÷ size
+end
+
 # ── pending input (pl-stream.c) ─────────────────────────────────────────────────────────────────
 
 # PORT: SWI-Stream.h SIO_RP_BLOCK
