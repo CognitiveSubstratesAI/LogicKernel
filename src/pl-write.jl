@@ -2569,7 +2569,7 @@ const write_length_options = (
 # (`PL_clear_exception`) is never raised.
 # OWNER: S2b (stream-layer custom functions; docs/architecture.md section S2b, evidence/R2/status_board.md): a
 # function set with its own `S_write`, as `Swrite_lss` (pl-write.c:3293-3350, installed by the `lss_functions` table at
-# :3352-3357), is the stream-layer gap that `Sseek64`/`Stell64`/`Sunit_size` (pl-stream.c:2020, :2116, :1967) share.
+# :3352-3357), needs a function set that is a stream's own.
 # What the kernel does now: write into a memory stream, measure afterwards, fail after the write. What upstream does:
 # `write_size` (pl-write.c:3366-3430) writes into a `limit_size_stream`, checks the limits in `Swrite_lss` per buffer
 # and breaks the write with `errno = EINVAL` (:3338). S2b removes this DIVERGES.

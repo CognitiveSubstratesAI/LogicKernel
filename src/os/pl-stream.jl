@@ -198,7 +198,7 @@ IOPOS() = IOPOS(0, 0, 0, 0, 0)
 
 # PORT: SWI-Stream.h io_functions as IOFUNCTIONS
 # DIVERGES: the function set's name, where upstream holds its function pointers; `S_read`,
-# `S_write`, `S_seek64`, `S_close` and `S_control` dispatch on it.
+# `S_write`, `S_seek64` and `S_close` dispatch on it.
 "Which function set a stream reads, writes, seeks and closes with (SWI-Stream.h `IOFUNCTIONS`)."
 @enum IOFUNCTIONS::UInt8 begin
     Smemfunctions
@@ -1164,6 +1164,210 @@ end
 "Release a reference to `s`; true if `s` was erased and this was the last (pl-stream.c)."
 function Srelease(s::IOSTREAM)::Bool
     return Sunreference(s) == 0 && s.erased
+end
+
+# ── seek (pl-stream.c) ──────────────────────────────────────────────────────────────────────────
+
+# DIVERGES: Linux's values, as `ENOENT` and `EINVAL` below.
+# (a comment, not a docstring, for each constant)
+const EBADF = 9
+const ESPIPE = 29
+
+# PORT: pl-stream.c Sunit_size
+# DIVERGES: `sizeof(wchar_t)` is 4 (Linux); every member of `IOENC` is covered, so the `default:` with its
+# `assert(0)` is unwritten.
+"The size in bytes of one unit of the stream's encoding (pl-stream.c)."
+function Sunit_size(s::IOSTREAM)::Int
+    enc = s.encoding
+    (enc == ENC_UTF16BE || enc == ENC_UTF16LE) && return 2
+    enc == ENC_WCHAR && return 4
+    return 1
+end
+
+# ORIGINAL: upstream tests the function pointers `seek` and `seek64`. The memory functions and a Julia IO have one
+# (upstream's `Sfilefunctions` and `Sttyfunctions` seek with `lseek`, which fails with ESPIPE on a pipe or a
+# terminal); the string and stderr functions have none.
+"Whether the stream's function set can seek."
+function S_has_seek(s::IOSTREAM)::Bool
+    s.functions == Smemfunctions && return true
+    return s.functions == Siofunctions && s.handle isa Sjulia_io
+end
+
+# PORT: pl-stream.c Sseek_file64 as Sseek_julia_io
+# DIVERGES: seeks a Julia IO where upstream calls `lseek(fd, pos, whence)`, never libc's `lseek` (it would pass by
+# the IO's own buffer: Julia's `seek`, `position` and `seekend` do not). A file (`IOStream`) may be seeked past its
+# end as `lseek` allows, but not before its start (EINVAL, nothing moved); a buffer (`IOBuffer`), which Julia's
+# `seek` clamps without a word, is bounds-checked: a position before its start or after its end is EINVAL; a
+# terminal or a pipe is ESPIPE, as `lseek` says; a closed IO is EBADF. Where `lseek` leaves the reason in `errno`,
+# it is returned with the position.
+"Seek the Julia IO `h` holds to `pos` as `whence` says: the new position and 0, or -1 and the errno."
+function Sseek_julia_io(h::Sjulia_io, pos::Int64, whence::Int)::Tuple{Int64, Int}
+    io = h.io
+    if io isa IOStream || io isa IOBuffer
+        try
+            here = Int64(position(io))
+            size = Int64(-1)                            # a file: asked for only from its end
+            if io isa IOBuffer
+                seekend(io)
+                size = Int64(position(io))
+                seek(io, here)
+            end
+            if whence == SIO_SEEK_SET
+                target = pos
+            elseif whence == SIO_SEEK_CUR
+                target = here + pos
+            elseif whence == SIO_SEEK_END
+                if io isa IOStream
+                    seekend(io)
+                    size = Int64(position(io))
+                    seek(io, here)                      # a failed seek leaves the position
+                end
+                target = size + pos
+            else
+                return (Int64(-1), EINVAL)
+            end
+            (target < 0 || (io isa IOBuffer && target > size)) &&
+                return (Int64(-1), EINVAL)
+            target == here || seek(io, target)
+            return (target, 0)
+        catch e
+            e isa Union{SystemError, Base.IOError, ArgumentError} || rethrow()
+            errnum = if e isa SystemError
+                Int(e.errnum)
+            elseif e isa Base.IOError
+                -Int(e.code)
+            else
+                io isa IOBuffer ? ESPIPE : EBADF        # not seekable / closed
+            end
+            return (Int64(-1), errnum)
+        end
+    end
+    return (Int64(-1), ESPIPE)                          # a terminal or a pipe
+end
+
+# ORIGINAL: `(*s->functions->seek64)(s->handle, pos, whence)`: the function set's seek on its handle, and what it
+# leaves in `errno` (`Sseek_memfile64`: EINVAL for each of its failures; `Sseek_julia_io`: see there). A set whose
+# seek is NULL is ESPIPE.
+"Seek `s`'s handle to `pos` as `whence` (`SIO_SEEK_*`) says: the new position and 0, or -1 and the errno."
+function S_seek64(s::IOSTREAM, pos::Int64, whence::Int)::Tuple{Int64, Int}
+    h = s.handle
+    if s.functions == Smemfunctions && h isa memfile
+        r = Sseek_memfile64(h, pos, whence)
+        return (r, r < 0 ? EINVAL : 0)
+    end
+    if s.functions == Siofunctions && h isa Sjulia_io
+        return Sseek_julia_io(h, pos, whence)
+    end
+    return (Int64(-1), ESPIPE)
+end
+
+# ORIGINAL: the label `update:` of `Sseek64`: the stream is repositioned to `pos`.
+"Record that `s` now stands at byte `pos`: off its end, its line number and column marked unknown (pl-stream.c `update:`)."
+function S__seek_update(s::IOSTREAM, pos::Int64)::Nothing
+    s.flags &= ~(SIO_FEOF | SIO_FEOF2)                  # not on eof of file anymore
+    p = s.position
+    if p !== nothing
+        s.flags |= (SIO_NOLINENO | SIO_NOLINEPOS)       # no update this
+        Sresetesc(p)
+        p.byteno = pos
+        p.charno = div(pos, Sunit_size(s))              # compatibility
+    end
+    return nothing
+end
+
+# PORT: pl-stream.c Sseek64 as Sseek64_errno
+# DIVERGES: upstream leaves the reason of a failure in the global `errno`, which pl-file.c's seek/4 reads; here it
+# is a local, passed to `S__seterror` and returned beside the result (0 on success). The `goto update` is
+# `S__seek_update`. A function set has one seek, so the branch for the 32-bit `seek`, with its `LONG_MAX` test and
+# `EINVAL`, is unwritten. `nbufp` is an index into `mem`.
+"""
+Re-position the stream to byte `pos` (`whence`): 0 and 0, or -1 and the errno (pl-stream.c). First tries to move the
+read pointer in the buffer; else flushes, drops the buffer and asks the function set.
+"""
+function Sseek64_errno(s::IOSTREAM, pos::Int64, whence::Int)::Tuple{Int, Int}
+    if (s.flags & SIO_INPUT) != 0 && s.limitp > s.buffer # something there
+        now = Stell64(s)
+        if now != -1
+            nbufp = Int64(-1)
+            if whence == SIO_SEEK_CUR
+                nbufp = s.bufp + pos
+                newpos = now + pos
+            elseif whence == SIO_SEEK_SET
+                nbufp = s.bufp + (pos - now)
+                newpos = pos
+            else
+                newpos = Int64(-1)                      # should not happen
+            end
+            if nbufp >= s.buffer && nbufp < s.limitp
+                s.bufp = Int(nbufp)
+                S__seek_update(s, newpos)
+                return (0, 0)
+            end
+        end
+    end
+
+    if !S_has_seek(s)
+        S__seterror(s, ESPIPE)
+        return (-1, ESPIPE)
+    end
+
+    Sflush(s)
+
+    s.bufp = s.buffer
+    (s.flags & SIO_INPUT) != 0 && (s.limitp = s.buffer)
+
+    if whence == SIO_SEEK_CUR
+        pos += Stell64(s)
+        whence = SIO_SEEK_SET
+    end
+
+    newpos, errnum = S_seek64(s, pos, whence)
+
+    if newpos < 0
+        S__seterror(s, errnum)
+        return (-1, errnum)
+    end
+
+    S__seek_update(s, newpos)
+    return (0, 0)
+end
+
+# ORIGINAL: `Sseek64`'s own result, for a caller that does not read `errno` (see `Sseek64_errno`).
+"Re-position the stream to byte `pos` (`whence`): 0, or -1 (pl-stream.c `Sseek64`)."
+Sseek64(s::IOSTREAM, pos::Int64, whence::Int)::Int = first(Sseek64_errno(s, pos, whence))
+
+# PORT: pl-stream.c Sseek
+"`Sseek64` with a `long` position (pl-stream.c)."
+Sseek(s::IOSTREAM, pos::Int, whence::Int)::Int = Sseek64(s, Int64(pos), whence)
+
+# PORT: pl-stream.c Stell64
+# DIVERGES: as `Sseek64_errno`, the `EINVAL` is passed to `S__seterror`; one seek per function set.
+"The current position in the file in bytes, or -1 (pl-stream.c)."
+function Stell64(s::IOSTREAM)::Int64
+    p = s.position
+    p !== nothing && return p.byteno
+    if S_has_seek(s)
+        pos = first(S_seek64(s, Int64(0), SIO_SEEK_CUR))
+        if s.buffer != 0                                # open
+            off = Int64(s.bufp - s.buffer)
+            (s.flags & SIO_INPUT) != 0 && (off -= s.limitp - s.buffer)
+            pos += off
+        end
+        return pos
+    end
+    S__seterror(s, EINVAL)
+    return Int64(-1)
+end
+
+# PORT: pl-stream.c Stell
+# DIVERGES: as `Stell64`, the `EINVAL` is passed to `S__seterror`.
+"`Stell64` as a `long`: -1 if the position is not (pl-stream.c)."
+function Stell(s::IOSTREAM)::Int
+    pos = Stell64(s)
+    pos == -1 && return -1
+    pos <= typemax(Clong) && return Int(pos)
+    S__seterror(s, EINVAL)
+    return -1
 end
 
 # PORT: pl-stream.c Ssize

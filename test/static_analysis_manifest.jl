@@ -5637,6 +5637,17 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # SEEK — pending input (pl-stream.c)
     (LK.Sread_pending, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, false),
     (LK.Spending, Tuple{LK.IOSTREAM}, false),
+    # SEEK — the seek layer (pl-stream.c)
+    (LK.Sunit_size, Tuple{LK.IOSTREAM}, false),
+    (LK.S_has_seek, Tuple{LK.IOSTREAM}, false),
+    (LK.Sseek_julia_io, Tuple{LK.Sjulia_io, Int64, Int64}, false),
+    (LK.S_seek64, Tuple{LK.IOSTREAM, Int64, Int64}, false),
+    (LK.S__seek_update, Tuple{LK.IOSTREAM, Int64}, false),
+    (LK.Sseek64_errno, Tuple{LK.IOSTREAM, Int64, Int64}, false),
+    (LK.Sseek64, Tuple{LK.IOSTREAM, Int64, Int64}, false),
+    (LK.Sseek, Tuple{LK.IOSTREAM, Int64, Int64}, false),
+    (LK.Stell64, Tuple{LK.IOSTREAM}, false),
+    (LK.Stell, Tuple{LK.IOSTREAM}, false),
     # R2 S1 — the stream layer's files (pl-stream.c): references, size, BOM, Sopen_file
     (LK.Sreference, Tuple{LK.IOSTREAM}, false),
     (LK.Sunreference, Tuple{LK.IOSTREAM}, false),
@@ -6451,6 +6462,7 @@ const JET_DISPATCH_FAMILY = [
     (LK.S_close, Tuple{LK.IOSTREAM}, 0),
     (LK.S_read_wrapped, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 0),
     (LK.S_close_wrapped, Tuple{LK.IOSTREAM}, 0),
+    (LK.S_seek64, Tuple{LK.IOSTREAM, Int64, Int}, 0),
     (LK.Swrite_stderr, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, 0)
 ]
 
