@@ -66,6 +66,23 @@ ov_rels(g, D, E, Ch, L, Gl, [A, B, C, F, H]) :-
     ov_yn(D > 1000, A), ov_yn(E < 16, B), ov_yn(Ch < 16, C),
     ov_yn(D - E > 1000, F), ov_yn(Gl > L, H).
 ov_nkeys(W, N) :- ov_ctx(W, C), findall(K, get_dict(K, C, _), Ks), length(Ks, N).
+ov_c1 :- ov_c2, ov_z.
+ov_c2 :- ov_c3, ov_z.
+ov_c3 :- ov_c4, ov_z.
+ov_c4 :- ov_c5, ov_z.
+ov_c5 :- ov_c6, ov_z.
+ov_c6 :- ov_c7, ov_z.
+ov_c7 :- ov_c8, ov_z.
+ov_c8 :- ov_g(a), ov_z.
+ov_key(cycle).
+ov_key(non_terminating).
+ov_key(stack).
+ov_top(Keys, N, Goals) :-
+    catch(ov_c1, error(resource_error(stack), C), true),
+    findall(K, (ov_key(K), get_dict(K, C, _)), Keys),
+    get_dict(stack, C, L), length(L, N), ov_names(L, Goals).
+ov_names([], []).
+ov_names([frame(_, _:G, _)|T], [Name/A|R]) :- functor(G, Name, A), ov_names(T, R).
 """
 
 const _OV_WHICH = ("lo", "s", "g")
@@ -122,6 +139,21 @@ end
         _ov_ended(["ov_nkeys($w,8) det" for w in _OV_WHICH])
     if _R_SWIPL
         @test _ov_swipl(goals) == _ov_ended(["ov_nkeys($w,8) det" for w in _OV_WHICH])
+    elseif _R_SWIPL_REQUIRED
+        @test false
+    end
+end
+
+# Nine frames and more are on the stack here, none repeating (`ov_g`'s last call replaces its own
+# frame), so the optional key is `stack`; it shows the top five.
+@testset "the stack key: the top five frames of more than five, as swipl" begin
+    goals = _R[_rf("ov_top", _rv(60), _rv(61), _rv(62))]
+    want = _ov_ended([
+        "ov_top([stack],5,[/(ov_g,1),/(ov_c8,0),/(ov_c7,0),/(ov_c6,0),/(ov_c5,0)]) det"
+    ])
+    @test _rlines(_ov_db(), goals) == want
+    if _R_SWIPL
+        @test _ov_swipl(goals) == want
     elseif _R_SWIPL_REQUIRED
         @test false
     end
@@ -248,6 +280,9 @@ end
         @test LK.env_frames(ld, ld.environment_frame) == 2k
         @test LK.choice_points(ld, ld.BFR) == k
         inner = LK.PL_open_foreign_frame(ld)
+        # (the guard: these rows go the low-room way, pl-alloc.c:617-625 at 18168e62: a local stack
+        # that has not grown has less room than the spare and `LOCAL_MARGIN`)
+        @test ld.lMax - ld.lTop < ld.local_def_spare + LK.LOCAL_MARGIN
         r = _ov_push(ld)
         # the functor, the tag and eight pairs (18); the optional key's list, at most 5 frames, each a
         # list cell of 3 and, every predicate here of arity 0, a `frame/3` of 4 and `Module:Goal` of 3
@@ -275,4 +310,48 @@ end
         LK.PL_discard_foreign_frame(ld, fid)
     end
     @test ld.query == 0 && ld.environment_frame == 0 && ld.BFR == 0
+end
+
+# `push_overflow_context` calls `top_of_stack` at two places and the LOCAL stack's room chooses
+# (pl-alloc.c:617-629 at 18168e62). The rows above go the low-room way; these grow the stack first and
+# go the other. Five is upstream's bound at both places (:624, :627); a program cannot choose the way,
+# so swipl is asked above only for the bound.
+@testset "the stack key with room on the local stack: the top five frames there too" begin
+    db = _ov_db()
+    ld = db.ld
+    ld.stacks_limit = LK.STACK_LIMIT_DEFAULT
+    proc = _rproc(db, _rs("ov_z"))
+    opened = Tuple{Int, Int}[]                    # (query, foreign frame)
+    for _ in 1:3
+        fid = LK.PL_open_foreign_frame(ld)
+        args = LK.PL_new_term_refs(ld, 0)
+        qid = LK.PL_open_query(db.gd, ld, nothing, LK.PL_Q_NORMAL, proc, args)
+        @test qid != 0
+        push!(opened, (qid, fid))
+    end
+    need = ld.local_def_spare + LK.LOCAL_MARGIN
+    @test ld.lMax - ld.lTop < need                # (the guard: not grown yet)
+    LK.growStacks!(ld, need)
+    inner = LK.PL_open_foreign_frame(ld)
+    @test ld.lMax - ld.lTop >= need + 1           # (the guard: still there after the reference below)
+    @test LK.env_frames(ld, ld.environment_frame) == 6      # (the guard: more than five)
+    r = _ov_push(ld)
+    @test r.cells == 18 + 10 * 5                  # as above: ten cells a frame of arity 0
+    @test r.ctx !== nothing
+    if r.ctx !== nothing
+        @test sort!(collect(keys(r.ctx.values))) == OVF_KEYS
+        @test r.ctx.values["environments"] == 6
+        @test r.ctx.optional !== nothing
+        if r.ctx.optional !== nothing
+            @test r.ctx.optional.key == "stack"
+            @test length(r.ctx.optional.frames) == 5
+            @test r.ctx.optional.frames[1].level == 5
+        end
+    end
+    LK.PL_discard_foreign_frame(ld, inner)
+    for (qid, fid) in reverse(opened)
+        LK.PL_close_query(ld, qid)
+        LK.PL_discard_foreign_frame(ld, fid)
+    end
+    @test ld.query == 0 && ld.environment_frame == 0
 end
