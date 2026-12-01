@@ -9,6 +9,9 @@
 #   * The rows that go through `catch/3`, `setup_call_cleanup/3` and `sig_atomic/1` run on the booted database: `catch/3` re-raises an
 #     `unwind(_)` ball through `'$recover_and_rethrow'/2` (boot/init.pl).
 # UNVERIFIED on the kernel: gate decides (every pin is swipl's; no row has run on the kernel).
+# OUTSIDE THE NO-THREADS KERNEL'S UPSTREAM SURFACE, NOT PARITY EVIDENCE FOR D-0716 (named exception, audit D-1167 (2)): the kernel is built
+# without threads (D-0716), and upstream defines thread_exit/1 only under `O_PLMT` (swipl-devel af9e2e7e pl-thread.c:9345, in the
+# `#ifdef O_PLMT` of :9341). The rows below compare with a THREADED swipl. Ledger: docs/architecture.md, the D-0716 build rule's exception.
 using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — the ball is built from term references on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
@@ -85,7 +88,7 @@ _te_live_thread(body::_R)::Vector{String} = _rswipl(
 
 const _TE_PERMISSION = "error(permission_error(exit,thread,main),context(:(system,/(thread_exit,1)),_))"
 
-@testset "thread_exit/1 where no query handles the unwind: the permission error names the calling thread, as swipl's main thread" begin
+@testset "thread_exit/1 where no query handles the unwind: the permission error names the calling thread, as swipl's main thread [outside the no-threads surface: not D-0716 parity evidence]" begin
     X, Y = _rv(1), _rv(2)
     goals = (
         _te_exit(_rs("foo")),
@@ -106,7 +109,7 @@ const _TE_PERMISSION = "error(permission_error(exit,thread,main),context(:(syste
     end
 end
 
-@testset "PL_Q_EXCEPT_THREAD_EXIT: the host's query gets unwind(thread_exit(Term)), Term's sharing kept" begin
+@testset "PL_Q_EXCEPT_THREAD_EXIT: the host's query gets unwind(thread_exit(Term)), Term's sharing kept [outside the no-threads surface: not D-0716 parity evidence]" begin
     @test LK.PL_Q_EXCEPT_THREAD_EXIT == UInt32(0x2000)     # SWI-Prolog.h
     A, B, C = _rv(1), _rv(2), _rv(3)
     for (term, text) in (
@@ -123,7 +126,7 @@ end
     end
 end
 
-@testset "handles_unwind walks the parents; the flag belongs to its query alone" begin
+@testset "handles_unwind walks the parents; the flag belongs to its query alone [outside the no-threads surface: not D-0716 parity evidence]" begin
     db = _te_db()
     @test !LK.handles_unwind(db.ld, 0, LK.PL_Q_EXCEPT_THREAD_EXIT)    # no query running: none handles it
     # sig_atomic/1 opens a query of its own (PL_Q_PASS_EXCEPTION) for tw/1: only its PARENT has the flag
@@ -139,7 +142,7 @@ end
     @test !LK.handles_unwind(db.ld, 0, LK.PL_Q_EXCEPT_THREAD_EXIT)
 end
 
-@testset "the unwind under catch/3 and cleanup: recovery runs, the ball is raised again, as in a created thread of swipl" begin
+@testset "the unwind under catch/3 and cleanup: recovery runs, the ball is raised again, as in a created thread of swipl [outside the no-threads surface: not D-0716 parity evidence]" begin
     E, X, Y, U, V, W = _rv(1), _rv(2), _rv(3), _rv(4), _rv(5), _rv(6)
     ex(t) = _te_exit(t)
     exa(a) = _te_exit(_rs(a))
