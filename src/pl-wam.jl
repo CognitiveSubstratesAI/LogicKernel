@@ -5446,8 +5446,9 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c I_EXITQUERY
     # DIVERGES: `QueryFromQid` is recomputed as upstream does ("may be shifted"), though positions never
-    # move. NOT PORTED: the profiler; `frameFinished` on the query's TOP frame — only the debugger
-    # watches it (`FR_NOTIFY`): the frame of the goal is `qf->frame`, below it (asserted absent).
+    # move. The profiler block is refused (no profiler). Since FRAMEWATCH the `FR_WATCHED` block (pl-vmi.c:2373-2377 at the pin): the
+    # query's TOP frame watched (`FR_NOTIFY` set by `prolog_frame_attribute/3`) reports its exit; as upstream no exception
+    # test follows the hook.
     @label I_EXITQUERY
     @assert ld.frames[FR].parent == 0
     QF = QueryFromQid(ld, QID)                      # may be shifted: recompute
@@ -5460,7 +5461,12 @@ function PL_next_solution_guarded(
         eq_q.flags |= PL_Q_DETERMINISTIC
         setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))
         ld.frames[FR].clause = nothing
-        @assert (ld.frames[FR].flags & FR_WATCHED) == 0
+
+        if (ld.frames[FR].flags & FR_WATCHED) != 0  # if ( ison(FR, FR_WATCHED) )
+            @SAVE_REGISTERS(QID)
+            frameFinished(ld, FR, FINISH_EXIT)      # frameFinished(FR, FINISH_EXIT);
+            @LOAD_REGISTERS(QID)
+        end
     end
 
     eq_q.foreign_frame = PL_open_foreign_frame(ld)
