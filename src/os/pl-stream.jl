@@ -1179,6 +1179,53 @@ function Ssize(s::IOSTREAM)::Int64
     return Int64(-1)
 end
 
+# ── pending input (pl-stream.c) ─────────────────────────────────────────────────────────────────
+
+# PORT: SWI-Stream.h SIO_RP_BLOCK
+"`Sread_pending` flag: wait for new input if nothing is buffered (SWI-Stream.h)."
+const SIO_RP_BLOCK = 1
+# PORT: SWI-Stream.h SIO_RP_NOPOS
+"`Sread_pending` flag: do not update the position (SWI-Stream.h)."
+const SIO_RP_NOPOS = 2
+
+# PORT: pl-stream.c Sread_pending
+# DIVERGES: `buf` is a byte vector filled from index 1 (upstream's `char *`).
+"Read what is buffered on `s` (at most `limit` bytes) into `buf`; with `SIO_RP_BLOCK` fill the buffer first if it is empty: the count, 0 at end of file, -1 on error (pl-stream.c)."
+function Sread_pending(s::IOSTREAM, buf::Vector{UInt8}, limit::Int, flags::Int)::Int
+    done = 0
+    if s.bufp >= s.limitp && (flags & SIO_RP_BLOCK) != 0
+        c = S__fillbuf(s)
+        if c < 0
+            (s.flags & SIO_FEOF) != 0 && Sfpasteof(s) != 1 && return 0
+            return c
+        end
+        buf[1] = c % UInt8
+        limit -= 1
+        done = 1
+    end
+    n = s.limitp - s.bufp
+    n > limit && (n = limit)
+    copyto!(buf, done + 1, s.mem, s.bufp, n)
+    p = s.position
+    if p !== nothing && (flags & SIO_RP_NOPOS) == 0
+        for f in 1:(done + n)
+            update_linepos(s, Int(buf[f]))
+            p.charno += 1
+        end
+    end
+    s.bufp += n
+    return done + n
+end
+
+# PORT: pl-stream.c Spending
+# DIVERGES: the function sets have no `control` entry, where upstream asks it `SIO_GETPENDING` if nothing is
+# buffered (none of pl-stream.c's own function sets answers it): the count is then 0.
+"The number of bytes pending on `s`: the buffered ones (pl-stream.c)."
+function Spending(s::IOSTREAM)::Int
+    s.bufp < s.limitp && return s.limitp - s.bufp
+    return 0
+end
+
 # PORT: pl-stream.c bomdefs
 "The byte order marks `ScheckBOM` recognises: the encoding they announce and their bytes (pl-stream.c)."
 const bomdefs = (

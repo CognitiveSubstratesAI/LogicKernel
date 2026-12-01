@@ -5634,6 +5634,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sopen_julia_io, Tuple{IOBuffer, String, Bool}, false),
     (LK.Sopen_julia_io, Tuple{Base.TTY, String, Bool}, false),
     (LK.Sopen_julia_io, Tuple{Base.PipeEndpoint, String, Bool}, false),
+    # SEEK — pending input (pl-stream.c)
+    (LK.Sread_pending, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, false),
+    (LK.Spending, Tuple{LK.IOSTREAM}, false),
     # R2 S1 — the stream layer's files (pl-stream.c): references, size, BOM, Sopen_file
     (LK.Sreference, Tuple{LK.IOSTREAM}, false),
     (LK.Sunreference, Tuple{LK.IOSTREAM}, false),
