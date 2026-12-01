@@ -62,10 +62,17 @@ end
 # PORT: pl-alloc.c push_overflow_context
 # DIVERGES (since L1f f2, audit D-0029 D2 (a); the local stack's since D-0040): the context of an overflow of
 # EITHER stack is the atom `stack_overflow`, the tag of swipl's dict (`stack_overflow{choicepoints:…,
-# depth:…, globalused:…, stack:[…]}`), which the kernel cannot build — on the divergence list.
+# depth:…, globalused:…, stack:[…]}`), which this function does not build — on the divergence list.
 # NOT PORTED: the dict itself (the stack sizes, the depth, the environments and choice points, the
-# recursion found by `find_non_terminating_recursion` or the top of the stack): the kernel has no
-# dicts; and the stack's name atom, upstream's fallback when the dict cannot be built.
+# recursion found by `find_non_terminating_recursion` or the top of the stack): the builder and the
+# helpers it calls are queued as ports (audit D-1160 (4)); `dict_functor` and `dict_order` are in
+# src/pl-dict.jl; and the stack's name atom, upstream's fallback when the dict cannot be built.
+#   * ROOM TESTS, left out — DIVERGES (Julia forces it; path to close: the one at `outOfCore`, below; audit
+#     D-1160 (3)): upstream's `push_overflow_context` tests `gTop+2*keys+extra < gMax` (else the context is the
+#     stack's name atom) and `push_cycle` tests `gTop+size < gMax` (else the dict gets no `cycle`,
+#     `non_terminating` or `stack` key). The kernel has no `gMax`: the global stack grows on demand and no
+#     request is refused while an exception is processed (`ensureGlobalSpace`), so there is no bound to test
+#     and neither fallback has a trigger. An allocation Julia cannot make is its `OutOfMemoryError`.
 "The context of a stack overflow's error: the atom `stack_overflow` (swipl: a dict of that tag)."
 push_overflow_context(::Type{T}, stack::Symbol) where {T} = mk_sym(T, :stack_overflow)
 
@@ -138,6 +145,15 @@ function raiseStackOverflow(ld::PL_local_data{T}, overflow::boolex_t)::Bool wher
     @assert overflow == BOOLEX_FALSE "raiseStackOverflow: not an overflow: $overflow"
     return false
 end
+
+# DIVERGES: pl-alloc.c `outOfCore` has no twin — Julia forces it: the host owns the process; path to close: a host
+# hook that ends the process on request (audit D-1160 (3)). Upstream's is
+# `fatalError("Could not allocate memory: %s", OsError())`: the process ends and Prolog sees nothing, no
+# exception and nothing for catch/3. In the kernel an allocation Julia cannot make is its `OutOfMemoryError`.
+# `PL_next_solution` (pl-wam.jl) takes only a `PrologThrow` into Prolog's exception handling: for any other
+# exception it closes the query (`_abandon_query`) and rethrows, so the HOST gets a step's `OutOfMemoryError`.
+# Test: test/foreign/test_query_out_of_memory.jl; it raises the error at ONE point of a step (a host value's
+# equality, during head unification), not by exhausting memory.
 
 # ORIGINAL (L1f f2, audit D-0036; pl-gc.c grow_stacks: `tsize + gsize + lsize > LD->stacks.limit`): what
 # the ONE limit over the three stacks is measured against. DIVERGES: in words; the local stack by its size
