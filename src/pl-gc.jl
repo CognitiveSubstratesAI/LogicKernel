@@ -158,7 +158,7 @@ end
 # moves the overflow points test_stack_limit.jl and test_stack_overflow_swipl.jl pin: left to the stack shifter (G1-D). In the error
 # condition the caps part by how much of the 1 MiB (131 072 positions) the local stack may take: upstream's takes its share (`ulocal * f`),
 # the global stack and the trail the rest; here the local stack may take it whole, while the global stack and the trail are held by no
-# limit during exception processing (`hasStackSpace` / `ensureGlobalSpace`, src/pl-alloc.jl:258/275). Kept: the split exists only where
+# limit during exception processing (`hasStackSpace` / `ensureGlobalSpace`, src/pl-alloc.jl:577/594). Kept: the split exists only where
 # upstream sizes three stacks at once, which this kernel's on-demand global stack and trail leave to the local stack alone.
 # DIVERGES (G1, audit D-0966 (2): the shift counters, pl-gc.c:5419-5421, :5472, :5496-5499 at 18168e62): `shift_status.local_shifts`
 # ticks when the local stack's size changes here or in `growStacks_trim!`; `global_shifts` in `_growGlobalStack!` (src/pl-alloc.jl)
