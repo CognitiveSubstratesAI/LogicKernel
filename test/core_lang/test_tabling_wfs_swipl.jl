@@ -352,6 +352,86 @@ end
         _wf_line("wf45", "c[91,124,93]/2(c[43]/2(nil,i0),nil)")
 end
 
+# ---- T_DELAY under an outer foreign frame, across a collection (FIX-REEVAL-1; tabling/test_reeval_wfs.pl test 6 at 88b83b5e) ----
+# `t_delay!` made its term references with `fli_context` still the outer foreign frame: they landed above the live environment
+# frames and stretched that frame's `size` over them, so a collection counted the environments' variable slots as term references
+# (`GC: sweep_stacks: local_marked = 15`). wf46: ya's compiled clause pushes its delay (the second call goes through the clause),
+# `garbage_collect` follows, the answer is the length of the delay list (swipl's, 1). The white-box rows: no foreign frame's size
+# changed across the call, and no environment frame lies inside a foreign frame's references.
+const _WF_GC_CASES = [
+    (
+        "wf46",
+        raw"call_delays(ya, _), '$tbl_set_delay_list'([]), ya, garbage_collect, '$tbl_delay_list'(DL), '$tbl_set_delay_list'([]), length(DL, N), R = N"
+    )
+]
+
+"The foreign-frame chain from the innermost one: `(base, size)` of each."
+function _wf_fli_chain(ld)
+    out = Tuple{Int, Int}[]
+    fr = ld.fli_context
+    while fr != 0
+        f = ld.fliframes[fr]
+        push!(out, (f.base, f.size))
+        fr = f.parent
+    end
+    return out
+end
+
+"`(foreign frame base, environment frame base)` for every environment frame inside a foreign frame's term references."
+function _wf_env_in_fli(ld)
+    bad = Tuple{Int, Int}[]
+    fr = ld.fli_context
+    while fr != 0
+        f = ld.fliframes[fr]
+        env = ld.environment_frame
+        while env != 0
+            b = ld.frames[env].base
+            f.base < b < f.base + LK.SIZEOF_FLIFRAME + f.size && push!(bad, (f.base, b))
+            env = ld.frames[env].parent
+        end
+        fr = f.parent
+    end
+    return bad
+end
+
+"`pred/1` asked once under an outer foreign frame: `(first answer line, chain before, chain after, environments inside)`."
+function _wf_ask_chain(gd, ld, pred::String)
+    proc = LK.isCurrentProcedure(sym_key(_wfs(pred)), 1, LK.MODULE_user(gd))
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, 1)
+    LK.putSlotValue!(ld, a + 1, mk_var(_WF, LK.fresh_var_keys!(1)), LK.PutVarMap())
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
+    before = _wf_fli_chain(ld)
+    rc = LK.PL_next_solution(gd, ld, qid)
+    line = if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
+        pred * " " * _wf_enc(mk_expr(_WF, _WF[_wfs(pred), lk_answers(ld, (a:a)...)...]))
+    else
+        "rc=$rc"
+    end
+    after = _wf_fli_chain(ld)
+    bad = _wf_env_in_fli(ld)
+    LK.PL_close_query(ld, qid)
+    LK.PL_close_foreign_frame(ld, fid)
+    return line, before, after, bad
+end
+
+@testset "T_DELAY confines its term references to a foreign frame, across a collection (wf46)" begin
+    gd, ld, st = _wf_load(_WF_UNDEF_PROGRAM, _WF_GC_CASES)
+    @test st == "ok"
+    line, before, after, bad = _wf_ask_chain(gd, ld, "t_wf46")
+    @test line == _wf_line("wf46", "i1")                      # the call completed (no `local_marked` error), one delay on the list
+    @test !isempty(_wf_delay_tries(gd))                       # reach: after the call ya's trie is compiled, its clause holds a T_DELAY
+    @test length(before) >= 2                                 # the outer foreign frames the query runs under
+    # PL_next_solution opened the query's own foreign frame: it holds no references (T_DELAY made its refs in it before the fix:
+    # `size` > 0), and the frames below it are as they were
+    k = length(after) - length(before)
+    @test k >= 1 && after[(k + 1):end] == before
+    @test all(f -> f[2] == 0, after[1:k])                     # no foreign frame grew over the call
+    @test isempty(bad)                                        # no environment frame inside a foreign frame's references
+end
+
 @testset "the WFS rows are not vacuous" begin
     @test _WF_PINNED[1] == "ok"
     @test length(_WF_PINNED) == length(_WF_CASES) + 1
@@ -407,5 +487,8 @@ end
         f2 = joinpath(mktempdir(), "wf_undef_swipl.pl")
         write(f2, _wf_text(_WF_UNDEF_PROGRAM, _WF_UNDEF_CASES))
         @test _wf_swipl_lines(f2, ["t_wf44"]) == _WF_UNDEF_PINNED
+        f3 = joinpath(mktempdir(), "wf_gc_swipl.pl")
+        write(f3, _wf_text(_WF_UNDEF_PROGRAM, _WF_GC_CASES))
+        @test _wf_swipl_lines(f3, ["t_wf46"]) == ["ok", _wf_line("wf46", "i1")]
     end
 end
