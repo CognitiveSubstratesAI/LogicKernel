@@ -143,6 +143,9 @@ MUTANTS = [
          old="    m == VARTAG_ERROR && return mk_sym(T, :error)", new="    m == VARTAG_ERROR && return mk_sym(T, :warning)"),
     dict(id="RDDICT-V6 current_prolog_flag: var_tag answers `dict` for every module (KILL rm24 of modes error, warning, attvar, #)", file=P, targets=FTARGETS,
          old="return PL_unify_atom(ld, val, getVarTagFlag(T, mdl.flags))", new="return PL_unify_atom(ld, val, mk_sym(T, :dict))"),
+    dict(id="RDDICT-V7 set_flag_value: the var_tag arm leaves the module's flags unchanged (KILL the mode rows: the file's own directive sets the mode)", file=P, targets=FTARGETS,
+         old="            nf = setVarTagFlag(ld, a, m.flags)\n            nf === nothing && return false\n            m.flags = nf",
+         new="            nf = setVarTagFlag(ld, a, m.flags)\n            nf === nothing && return false\n            m.flags = m.flags"),
 ]
 
 # each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
