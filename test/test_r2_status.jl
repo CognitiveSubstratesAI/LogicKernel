@@ -561,8 +561,9 @@ end
     # 146 -> 121 on the AR1 line rebased onto main 88b83b5e (AR1-REBASE-2; D-0083, internal identity: a count of owed rows with an owner).
     # AR1's own change to the count, from its landing-line note: it closes 26 missing rows it owned (succ/2 and 25 A_* instructions of pl-vmi.c)
     # and 1 refusal it owned (compileSubClause!: compileArith under the optimise flag); it adds 2 owned refusals in set_arith_flag (a size for
-    # the rational/integer limits, the action `float`); vmi:A_INTEGERW stays owed, its owner now REFUSED: 146 - 26 - 1 + 2 = 121. DERIVED, NOT
-    # MEASURED on this base (the CI run measures; the AR1 line alone measured 151 -> 126, the base's five lost owner lines and AR1's are different keys).
+    # the rational/integer limits, the action `float`); vmi:A_INTEGERW stays owed, its owner now REFUSED: 146 - 26 - 1 + 2 = 121. MEASURED
+    # 121 on wip/ar1-r6 (AR1-J1, the generator's own r2_collect in the warm daemon: 841 rows, 121 owned, 38 NO OWNER), exactly the derived number: the
+    # AR1 line alone measured 151 -> 126, the base's five lost owner lines and AR1's are different keys.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
         count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 121
