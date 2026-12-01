@@ -204,6 +204,46 @@ function non_terminating_recursion(
     return (0, false)
 end
 
+# PORT: pl-alloc.c find_non_terminating_recursion
+# DIVERGES: as `non_terminating_recursion`: returns `(length, is_cycle)`.
+"""
+The first recursion that repeats and starts at frame `fr` or at one of the `MAX_PRE_LOOP - 1` frames
+below it, laid in `ce`: its length and whether it is a cycle; `(0, false)` when there is none
+(pl-alloc.c).
+"""
+function find_non_terminating_recursion(
+    ld::PL_local_data{T}, fr::Int, ce::Vector{cycle_entry}
+)::Tuple{Int, Bool} where {T}
+    max_pre_loop = MAX_PRE_LOOP
+
+    while fr != 0 && max_pre_loop != 0
+        len, is_cycle = non_terminating_recursion(ld, fr, ce)
+        if len != 0
+            return (len, is_cycle)
+        end
+        fr = parentFrame(ld, fr)
+        max_pre_loop -= 1
+    end
+
+    return (0, false)
+end
+
+# PORT: pl-alloc.c top_of_stack
+# DIVERGES: frames are pool indices; `ce` is 1-based.
+"Lay in `ce` frame `fr` and the frames below it, at most `maxdepth` of them; their number (pl-alloc.c)."
+function top_of_stack(
+    ld::PL_local_data{T}, fr::Int, ce::Vector{cycle_entry}, maxdepth::Int
+)::Int where {T}
+    depth = 0
+    while fr != 0 && depth < maxdepth
+        ce[depth + 1] = cycle_entry(fr)
+        fr = parentFrame(ld, fr)
+        depth += 1
+    end
+
+    return depth
+end
+
 # ORIGINAL: upstream writes each pair of the context in line (`*p++ = value; *p++ = ATOM_key;`); the
 # atom word of a key is looked up here, so the two statements are one function.
 "Lay the dict pair `value`, `key` at the cells `p`, `p+1`; the position after it."
@@ -219,8 +259,8 @@ end
 # (The same at 18168e62 and at af9e2e7e, as `env_frames` and `choice_points` are.)
 # DIVERGES (PARTIAL; audit D-1168 (1), step 2 in progress): the dict this function lays has the fixed
 # keys (`stack_limit`, `localused`, `globalused`, `trailused`, `depth`, `environments`, `choicepoints`).
-# `is_variant_frame` and `non_terminating_recursion` above are the first of the helpers of upstream's
-# one optional key (`cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`).
+# `find_non_terminating_recursion` and `top_of_stack` above find the frames of upstream's one optional
+# key (`cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`).
 #   * The cells are allocated at once (`allocGlobalCells!`), which moves `gTop`; upstream writes above
 #     `gTop` and moves it afterwards. So `globalused` is read BEFORE the allocation, to count what
 #     upstream's counts: the stack without the dict.
