@@ -4381,6 +4381,8 @@ pl-wam.c, pl-comp.c and pl-pro.c at the pin `8609e216`, upstream names.
   `FR_NOTIFY` and the event hook (the debugger) — so `frameFinished` at `I_DEPART`, `I_LCALL`,
   `I_TCALL` and on a query's TOP frame stays asserted absent: a cleanup frame makes no last call;
   `callProlog`'s `ex` argument (no caller asks for it yet).
+  (Superseded by FRAMEWATCH, 2026-12-01: `FR_NOTIFY` is set by `prolog_frame_attribute/3`, and the `FR_WATCHED`
+  blocks of `I_DEPART`, `I_LCALL`, `I_TCALL`/`tcall_watched` and `I_EXITQUERY` run `frameFinished` as upstream.)
 * **Gates — against the oracle, all three term types:** test/core_lang/test_cleanup_swipl.jl —
   30 cases, each followed by a listing of what the cleanup goals logged so far (549 lines equal to
   swipl's: answers, determinism, WHAT ran and WHEN): the four ways out, the catcher's five values,
@@ -5484,6 +5486,8 @@ the user.
      mode, `debuginfo=false` at a predicate's first definition, foreign predicates — does not exist
      here either. Listed (port_inventory § "Not ported: nothing here can set or observe it"), as
      `TRY_CLAUSE` is.
+     (Superseded by FRAMEWATCH, 2026-12-01: what sets it exists now and `prolog_frame_attribute/3`'s `hidden` key
+     observes it; the four `HIDE_CHILDS` lines are ported, the port_inventory row is gone.)
   9. **`B_ARGFIRSTVAR` and `B_VOID` make a fresh variable**, as upstream's `setVar`.
   10. **MQ6's oracle**: stand-in FACTS named `prolog_current_frame/1` and `prolog_current_choice/1`
       in the kernel, on the very clause text swipl runs with the real built-ins, plus libswipl's
