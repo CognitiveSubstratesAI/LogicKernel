@@ -1166,6 +1166,32 @@ function Srelease(s::IOSTREAM)::Bool
     return Sunreference(s) == 0 && s.erased
 end
 
+# ── string I/O (pl-stream.c) ────────────────────────────────────────────────────────────────────
+
+# PORT: pl-stream.c Sfgets
+# DIVERGES: `buf` is a byte vector filled from index 1 (upstream's `char *`); the result is `buf`, or `nothing` where
+# upstream answers NULL.
+"Read bytes of `s` into `buf`, up to and including a newline, `n` at most: `buf`, or `nothing` at end of file with no byte read (pl-stream.c)."
+function Sfgets(buf::Vector{UInt8}, n::Int, s::IOSTREAM)::Union{Nothing, Vector{UInt8}}
+    q = 1
+    while n > 0
+        n -= 1
+        c = Sgetc(s)
+        if c == EOF
+            buf[q] = 0x00
+            return q == 1 ? nothing : buf
+        else
+            buf[q] = c % UInt8
+            q += 1
+            if c == Int('\n')
+                n > 0 && (buf[q] = 0x00)
+                return buf
+            end
+        end
+    end
+    return buf
+end
+
 # ── seek (pl-stream.c) ──────────────────────────────────────────────────────────────────────────
 
 # DIVERGES: Linux's values, as `ENOENT` and `EINVAL` below.
