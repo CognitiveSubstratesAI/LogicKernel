@@ -5606,7 +5606,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.S__removebuf, Tuple{LK.IOSTREAM}, false),
     (LK.S__setbuf, Tuple{LK.IOSTREAM, Nothing, Int64}, false),
     (LK.S__setbuf, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64}, false),
-    (LK.S__seterror, Tuple{LK.IOSTREAM}, false),
+    (LK.S__seterror, Tuple{LK.IOSTREAM, Int}, false),
     (LK.S__updatefilepos, Tuple{LK.IOSTREAM, Int64}, false),
     (LK.S__updatefilepos_getc, Tuple{LK.IOSTREAM, Int64}, false),
     (LK.S_close, Tuple{LK.IOSTREAM}, false),

@@ -456,7 +456,7 @@ function S__flushbuf(s::IOSTREAM)::Int
         if n > 0                            # wrote some
             from += n
         elseif n < 0                        # error
-            S__seterror(s)
+            S__seterror(s, 0)
             return -1
         else                                # wrote nothing?
             break
@@ -488,7 +488,7 @@ function S__flushbufc(c::Int, s::IOSTREAM)::Int
         if (s.flags & SIO_NBUF) != 0
             one = UInt8[c % UInt8]
             if S_write(s, one, 1, 1) != 1
-                S__seterror(s)
+                S__seterror(s, 0)
                 c = -1
             end
         else
@@ -525,7 +525,7 @@ function S__fillbuf(s::IOSTREAM)::Int
             (s.flags & SIO_NOFEOF) == 0 && (s.flags |= SIO_FEOF)
             return -1
         else
-            S__seterror(s)
+            S__seterror(s, 0)
             return -1
         end
     else
@@ -559,7 +559,7 @@ function S__fillbuf(s::IOSTREAM)::Int
             return -1
         else
             Sferror(s) != 0 && return -1
-            S__seterror(s)
+            S__seterror(s, 0)
             return -1
         end
     end
@@ -1013,10 +1013,13 @@ function Sfeof(s::IOSTREAM)::Int
 end
 
 # PORT: pl-stream.c S__seterror
-# DIVERGES: no `SIO_LASTERROR` control (none of the function sets has a message of its own).
-"Mark `s` as in error, unless it is already (pl-stream.c)."
-function S__seterror(s::IOSTREAM)::Int
+# DIVERGES: no `SIO_LASTERROR` control (none of the function sets has a message of its own); upstream reads the
+# global `errno`, here the failing code keeps its errno in a local and passes it as `errnum`. A failed read, write
+# or close of a function set passes 0: it returns -1 only, no errno comes with it.
+"Mark `s` as in error with `errnum` as its `io_errno`, unless it is in error already (pl-stream.c)."
+function S__seterror(s::IOSTREAM, errnum::Int)::Int
     (s.flags & SIO_FERR) != 0 && return 0       # error already set
+    s.io_errno = errnum
     Sseterr(s, SIO_FERR, nothing)
     return 0
 end
@@ -1086,7 +1089,7 @@ function Sunlock(s::IOSTREAM)::Int
         rval = S__removebuf(s)
         h = s.handle
         if s.functions == Siofunctions && h isa Sjulia_io && Sflush_julia_io(h) < 0
-            S__seterror(s)
+            S__seterror(s, 0)
             rval = -1
         end
     end
@@ -1127,7 +1130,7 @@ function S__close(s::IOSTREAM)::Int
     s.flags |= SIO_CLOSING
     rval = S__removebuf(s)
     if S_close(s) < 0
-        S__seterror(s)
+        S__seterror(s, 0)
         rval = -1
     end
     s.magic = SIO_CMAGIC
