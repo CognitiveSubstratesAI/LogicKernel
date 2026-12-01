@@ -5541,7 +5541,8 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c I_LCALL
     # DIVERGES: the operand as `I_CALL`'s. QUIRK kept: `setFramePredicate` twice (vmi:2571, 2599).
-    # NOT PORTED: `FR_WATCHED` (asserted absent: see `I_DEPART`), `HIDE_CHILDS`. Since MOD2 the
+    # Since FRAMEWATCH the `FR_WATCHED` block (pl-vmi.c:2574-2580 at the pin: the hook runs with the frame already
+    # carrying the NEW predicate, `lTop` at its arguments' end) and the `HIDE_CHILDS` line (:2596-2597). Since MOD2 the
     # context module (pl-vmi.c:2565-2566, 2588-2595 at the pin):
     #     Module ctx0 = contextModule(FR);                 (before the predicate is replaced: H4)
     #     ...
@@ -5563,7 +5564,15 @@ function PL_next_solution_guarded(
     DEF = il_proc.definition
     setFramePredicate(il_f, DEF)
     setLTop!(ld, argFrameP(il_f.base, DEF.arity))
-    @assert (il_f.flags & FR_WATCHED) == 0
+
+    if (il_f.flags & FR_WATCHED) != 0               # if ( ison(FR, FR_WATCHED) )
+        @SAVE_REGISTERS(QID)
+        frameFinished(ld, FR, FINISH_EXIT)          # frameFinished(FR, FINISH_EXIT);
+        @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw     # if ( exception_term ) THROW_EXCEPTION;
+        il_f = ld.frames[FR]
+    end
+
     if !_impl_any_defined(DEF) && (DEF.flags & PROC_DEFINED) == 0
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF)
@@ -5576,6 +5585,9 @@ function PL_next_solution_guarded(
         il_f.flags |= FR_CONTEXT                    # setLocal(FR, FR_CONTEXT)
     else
         lcoSetNextFrameFlags(il_f)
+    end
+    if (DEF.flags & HIDE_CHILDS) != 0               # if ( ison(DEF, HIDE_CHILDS) )
+        il_f.flags |= FR_HIDE_CHILDS                #   setLocal(FR, FR_HIDE_CHILDS);
     end
     setFramePredicate(il_f, DEF)
     @goto depart_or_retry_continue
