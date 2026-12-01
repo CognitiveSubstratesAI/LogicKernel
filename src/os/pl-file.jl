@@ -1733,6 +1733,183 @@ function pl_tab1_va(
     return tab(ld, 0, PL__t0) ? FTRUE : FFALSE
 end
 
+# ── set_stream_position/2, seek/4, set_end_of_stream/1 (pl-file.c) ──────────────────────────────
+
+# PORT: pl-file.c getRepositionableStream
+# DIVERGES: returns the stream or `nothing` (upstream: `bool` and `IOSTREAM **sp`); "has a `seek` function" is
+# `S_has_seek` (a function set is a name, not a table of pointers); no lock to release.
+"The stream `stream` names (an atom), if it records a position and can seek, else `permission_error(reposition, stream, S)`."
+function getRepositionableStream(
+    ld::PL_local_data{T}, stream::term_t
+)::Union{Nothing, IOSTREAM} where {T}
+    a = PL_get_atom(ld, stream)
+    if a === nothing
+        not_a_stream(ld, stream, SH_ALIAS)
+        return nothing
+    end
+    s = get_stream_handle(ld, a, SH_ERRORS)
+    s === nothing && return nothing
+    if s.position === nothing || !S_has_seek(s)
+        _PL_permission_error(ld, :reposition, :stream, stream)
+        return nothing
+    end
+    return s
+end
+
+# PORT: pl-file.c set_stream_position as pl_set_stream_position2_va
+# (PRED_IMPL("set_stream_position", 2, set_stream_position, PL_FA_ISO))
+# DIVERGES: the errno of a failed seek comes back from `Sseek64_errno` (upstream: the global `errno`); no lock to
+# release. As upstream, a failed seek leaves the stream's error flag set.
+"`set_stream_position(+Stream, +Pos)`: re-position `Stream` to `'\$stream_position'(Char, Line, LinePos, Byte)` (pl-file.c)."
+function pl_set_stream_position2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    stream, pos = PL__t0, PL__t0 + 1
+    a = PL_new_term_ref(ld)
+
+    s = getRepositionableStream(ld, stream)
+    s === nothing && return FFALSE
+
+    charno = lineno = linepos = byteno = nothing
+    if PL_is_functor(ld, pos, mk_sym(T, Symbol("\$stream_position")), 4) &&
+        _PL_get_arg(ld, 1, pos, a)
+        charno = PL_get_int64(ld, a)
+        _PL_get_arg(ld, 2, pos, a) && (lineno = PL_get_long(ld, a))
+        _PL_get_arg(ld, 3, pos, a) && (linepos = PL_get_long(ld, a))
+        _PL_get_arg(ld, 4, pos, a) && (byteno = PL_get_int64(ld, a))
+    end
+    if charno === nothing || lineno === nothing || linepos === nothing ||
+        byteno === nothing
+        PL_error(
+            ld, "stream_position", 3, "", ERR_DOMAIN, mk_sym(T, :stream_position), pos
+        )
+        return FFALSE
+    end
+
+    rc, errnum = Sseek64_errno(s, Int64(byteno), SIO_SEEK_SET)
+    if rc != 0
+        PL_error(
+            ld, "", 0, Base.Libc.strerror(errnum), ERR_FILE_OPERATION,
+            mk_sym(T, :reposition), mk_sym(T, :stream), stream, errnum
+        )
+        return FFALSE
+    end
+
+    p = s.position::IOPOS
+    p.byteno = byteno
+    p.charno = charno
+    p.lineno = Int(lineno % Cint)                       # (int)lineno
+    p.linepos = Int(linepos % Cint)                     # (int)linepos
+    Sresetesc(p)
+
+    return FTRUE
+end
+
+# PORT: pl-file.c seek as pl_seek4_va
+# (PRED_IMPL("seek", 4, seek, 0))
+# DIVERGES: the errno of a failed seek comes back from `Sseek64_errno` (upstream: the global `errno`), and the
+# permission error's message is `strerror` of it (the sentinel `MSG_ERRNO` is only understood by
+# `ERR_FILE_OPERATION` and `ERR_SYSCALL`). No `SH_NOPAIR` (a stream pair is refused by `get_stream_handle`) and no
+# lock to release.
+"`seek(+Stream, +Offset, +Method, -NewLocation)`: move `Stream`'s position (`bof`, `current`, `eof`), in units of its encoding (pl-file.c)."
+function pl_seek4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    stream, offset, method, newloc = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+
+    m = PL_get_atom_ex(ld, method)
+    m === nothing && return FFALSE
+
+    if _sym_is(m, :bof)
+        whence = SIO_SEEK_SET
+    elseif _sym_is(m, :current)
+        whence = SIO_SEEK_CUR
+    elseif _sym_is(m, :eof)
+        whence = SIO_SEEK_END
+    else
+        PL_error(ld, "seek", 4, "", ERR_DOMAIN, mk_sym(T, :seek_method), method)
+        return FFALSE
+    end
+
+    off = PL_get_int64(ld, offset)
+    if off === nothing
+        PL_error(ld, "seek", 4, "", ERR_DOMAIN, mk_sym(T, :integer), offset)
+        return FFALSE
+    end
+
+    s = term_stream_handle(ld, stream, SH_ERRORS | SH_ALIAS)        # PL_get_stream_handle
+    s === nothing && return FFALSE
+
+    unit = Sunit_size(s)
+
+    off *= unit
+    rc, errnum = Sseek64_errno(s, Int64(off), whence)
+    if rc < 0
+        if errnum == EINVAL
+            PL_error(
+                ld, "seek", 4, "offset out of range", ERR_DOMAIN, mk_sym(T, :position),
+                offset
+            )
+        else
+            PL_error(
+                ld, "seek", 4, Base.Libc.strerror(errnum), ERR_PERMISSION,
+                mk_sym(T, :reposition), mk_sym(T, :stream), stream
+            )
+        end
+        Sclearerr(s)
+        return FFALSE
+    end
+
+    new = div(Stell64(s), unit)
+
+    return PL_unify_int64(ld, newloc, Int(new)) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c set_end_of_stream as pl_set_end_of_stream1_va
+# (PRED_IMPL("set_end_of_stream", 1, set_end_of_stream, 0))
+# DIVERGES: `Sfileno(s) >= 0` and `ftruncate(fileno, Stell64(s))` are a stream over a file's Julia IO (`IOStream`)
+# and `truncate(io, Stell64(s))`, the IO's own buffer flushed first; every other stream is "not a file", also one
+# on a terminal or a pipe, which upstream hands to `ftruncate` and whose failure is then raised. `PL_get_stream(A1,
+# &s, SIO_OUTPUT)` is written out (`not_a_stream` with its own flags); no lock to release.
+"`set_end_of_stream(+Stream)`: truncate the file of the output stream `Stream` at its current position (pl-file.c)."
+function pl_set_end_of_stream1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    a = PL_get_atom(ld, A1)
+    if a === nothing
+        not_a_stream(ld, A1, Int(SIO_OUTPUT))
+        return FFALSE
+    end
+    s = get_stream_handle(ld, a, SH_ERRORS | SH_ALIAS | SH_OUTPUT)
+    s === nothing && return FFALSE
+
+    h = s.handle
+    if s.functions == Siofunctions && h isa Sjulia_io
+        io = h.io
+        if io isa IOStream
+            try
+                flush(io)
+                truncate(io, Stell64(s))
+            catch e
+                e isa SystemError || rethrow()
+                errnum = Int(e.errnum)
+                PL_error(
+                    ld, "", 0, Base.Libc.strerror(errnum), ERR_FILE_OPERATION,
+                    mk_sym(T, :set_end_of_stream), mk_sym(T, :stream), A1, errnum
+                )
+                return FFALSE
+            end
+            return FTRUE
+        end
+    end
+    PL_error(
+        ld, "", 0, "not a file", ERR_PERMISSION, mk_sym(T, :set_end_of_stream),
+        mk_sym(T, :stream), A1
+    )
+    return FFALSE
+end
+
 # ── at_end_of_stream/0,1, get_code/1,2, put_code/1,2 (pl-file.c) ────────────────────────────────
 
 # PORT: pl-file.c at_end_of_stream
@@ -2979,7 +3156,7 @@ end
 
 # PORT: pl-file.c BeginPredDefs as PL_predicates_from_file
 # DIVERGES: the entries of the predicates the kernel has ported (LB5: current_input/1, current_output/1, line_count/2,
-# line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, flush_output/1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; LB2:
+# line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, flush_output/1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; LB2:
 # source_location/2 and '$set_source_location'/2, upstream's order file:6396-6397); `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-file.c's registration table (`BeginPredDefs(file)`): the ported entries."
 const PL_predicates_from_file = (
@@ -2992,6 +3169,9 @@ const PL_predicates_from_file = (
     PL_extension("flush_output", 1, pl_flush_output1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("current_input", 1, pl_current_input1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("current_output", 1, pl_current_output1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension(
+        "set_stream_position", 2, pl_set_stream_position2_va, PL_FA_ISO | PL_FA_VARARGS
+    ),
     PL_extension("line_count", 2, pl_line_count2_va, PL_FA_VARARGS),
     PL_extension("line_position", 2, pl_line_position2_va, PL_FA_VARARGS),
     PL_extension("tab", 2, pl_tab2_va, PL_FA_VARARGS),
@@ -3017,6 +3197,8 @@ const PL_predicates_from_file = (
     PL_extension("\$streams_properties", 2, pl_dstreams_properties2_va, PL_FA_VARARGS),
     PL_extension("\$alias_stream", 2, pl_dalias_stream2_va, PL_FA_VARARGS),
     PL_extension("set_stream", 2, pl_set_stream2_va, PL_FA_VARARGS),
+    PL_extension("seek", 4, pl_seek4_va, PL_FA_VARARGS),
+    PL_extension("set_end_of_stream", 1, pl_set_end_of_stream1_va, PL_FA_VARARGS),
     PL_extension("set_prolog_IO", 3, pl_set_prolog_IO3_va, PL_FA_VARARGS),
     PL_extension("\$push_input_context", 1, pl_push_input_context1_va, PL_FA_VARARGS),
     PL_extension("\$pop_input_context", 0, pl_pop_input_context0_va, PL_FA_VARARGS),

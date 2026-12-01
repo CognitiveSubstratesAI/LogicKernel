@@ -2853,6 +2853,18 @@ function _manifest_index(T)
         (LK.pl_current_output1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.getStreamWithPosition, Tuple{LD, Int64}, false),
         (LK.pl_line_count2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.getRepositionableStream, Tuple{LD, Int64}, false),
+        (
+            LK.pl_set_stream_position2_va,
+            Tuple{LD, Int64, Int64, LK.foreign_context{T}},
+            false
+        ),
+        (LK.pl_seek4_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (
+            LK.pl_set_end_of_stream1_va,
+            Tuple{LD, Int64, Int64, LK.foreign_context{T}},
+            false
+        ),
         (LK.pl_line_position2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.tab, Tuple{LD, Int64, Int64}, false),
         (LK.pl_tab2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
