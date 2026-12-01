@@ -1,6 +1,7 @@
 # ORIGINAL: a differential of put_byte/1,2, get_byte/1,2 and peek_byte/1,2 (os/pl-file.c) against swipl at the pin;
 # rows t38 on call get_char/2, get_code/2, get_byte/2, the peeks, put_code/2 and skip/2 with a bound character
-# argument, -1 and `end_of_file` included (PL_get_char's `eof`, pl-privitf.c)
+# argument, -1 and `end_of_file` included (PL_get_char's `eof`, pl-privitf.c); rows t69 on call peek_code/2; each row
+# `cN` calls get_char/1, peek_char/1 or peek_code/1 with the current input open on the file `lk_cur`, which holds `AB`
 # test/files/test_byteio_swipl.jl — test_byteio_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it
 # and enumerates every solution of every tN/1, and its lines are compared with test_byteio_swipl.out, swipl 10.1.20's own
 # (18168e62). When `swipl` is on PATH the .out is checked against a live run as well. The driver and the row runner are
@@ -44,18 +45,42 @@ const _BYTEIO_OUT = joinpath(@__DIR__, "test_byteio_swipl.out")
 
 _byteio_names() =
     unique([String(m[1]) for m in eachmatch(r"^(t\d+)\(R\) :-"m, read(_BYTEIO_PL, String))])
+_byteio_cur_names() =
+    unique([String(m[1]) for m in eachmatch(r"^(c\d+)\(R\) :-"m, read(_BYTEIO_PL, String))])
+
+# run the row `name`/1 with the current input open on `lk_cur`, a fresh file holding `AB` (never the process's input);
+# the current input before it is restored (swipl's side: set_input/1 in the driver)
+function _byteio_cur_row(gd, ld, name::String)::Vector{String}
+    write("lk_cur", "AB")
+    s, errno = LK.Sopen_file("lk_cur", "r")
+    s === nothing && error("lk_cur not opened: errno $errno")
+    s.encoding = LK.ENC_UTF8
+    old = ld.IO_streams[LK.SNO_CURRENT_INPUT + 1]
+    ld.IO_streams[LK.SNO_CURRENT_INPUT + 1] = s
+    try
+        return _byteio_row(gd, ld, name)
+    finally
+        ld.IO_streams[LK.SNO_CURRENT_INPUT + 1] = old
+        LK.Sclose(s)
+    end
+end
 
 # run `f` in a fresh directory: the rows create their one file, `lk_bytes`, there
 _byteio_in_fixture_dir(f::Function) = mktempdir(d -> cd(() -> f(d), d))
 
-# the kernel's lines: `ok` (the program loaded), then each row's name and solutions
-function _byteio_kernel_lines(path::String, names::Vector{String})::Vector{String}
+# the kernel's lines: `ok` (the program loaded), then each row's name and solutions, the current-input rows last
+function _byteio_kernel_lines(
+    path::String, names::Vector{String}, cur_names::Vector{String}
+)::Vector{String}
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     st, ball = LK.load_file!(gd, ld, path)
     out = [st === :ok ? "ok" : "exc " * _byteio_enc(ball::_TL)]
     for name in names
         append!(out, _byteio_row(gd, ld, name))
+    end
+    for name in cur_names
+        append!(out, _byteio_cur_row(gd, ld, name))
     end
     return out
 end
@@ -125,38 +150,51 @@ fz_pred(N) :-
     format("~w", [N]), functor(G, N, 1),
     catch(findnsols(100, G, G, Gs), _, Gs = [exception]),
     forall(member(S, Gs), ( S == exception -> write(' exception') ; write(' '), enc(S) )), nl.
-fz_run(File, Ns) :-
+fz_cur(N) :-
+    setup_call_cleanup(open(lk_cur, write, W), write(W, 'AB'), close(W)),
+    current_input(Old),
+    setup_call_cleanup(open(lk_cur, read, In),
+        setup_call_cleanup(set_input(In), fz_pred(N), set_input(Old)),
+        close(In)).
+fz_run(File, Ns, Cs) :-
     catch(( consult(File), S = ok ), E, S = exc(E)),
     ( S == ok -> writeln(ok) ; S = exc(B), write('exc '), enc(B), nl ),
-    forall(member(N, Ns), fz_pred(N)).
+    forall(member(N, Ns), fz_pred(N)),
+    forall(member(C, Cs), fz_cur(C)).
 """
-function _byteio_swipl_lines(path::String, names::Vector{String})::Vector{String}
+function _byteio_swipl_lines(
+    path::String, names::Vector{String}, cur_names::Vector{String}
+)::Vector{String}
     out = mktempdir() do d
         f = joinpath(d, "drv.pl")
         write(
             f,
             _BYTEIO_DRIVER * ":- initialization((fz_run('$path', [" * join(names, ",") *
-            "]), halt)).\n"
+            "], [" * join(cur_names, ",") * "]), halt)).\n"
         )
         read(pipeline(`swipl -q $f`; stdin=devnull, stderr=devnull), String)
     end
     return String.(split(chomp(out), '\n'; keepempty=false))
 end
 
-@testset "BYTEIO: byte I/O and bound character arguments == swipl's answers (the .out)" begin
+@testset "BYTEIO: byte and character input == swipl's answers (the .out)" begin
     @test filesize(_BYTEIO_PL) > 0
     names = _byteio_names()
+    cur_names = _byteio_cur_names()
+    all_names = vcat(names, cur_names)
     expected = String.(readlines(_BYTEIO_OUT))
     # not a vacuous agreement: the .out has a line per row, and the error terms are in it
-    @test length(names) == 68
-    @test length(expected) == length(names) + 1 && expected[1] == "ok"
-    @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
+    @test length(names) == 82 && length(cur_names) == 18
+    @test length(expected) == length(all_names) + 1 && expected[1] == "ok"
+    @test all(i -> startswith(expected[i + 1], all_names[i] * " "), eachindex(all_names))
     for w in ("raised", "type_error", "instantiation_error", "permission_error", "byte",
         "character", "character_code")
         @test (w, any(l -> occursin(_byteio_codes(w), l), expected)) == (w, true)
     end
 
-    kl = _byteio_in_fixture_dir(_ -> _byteio_kernel_lines(_BYTEIO_PL, names))
+    kl = _byteio_in_fixture_dir(
+        _ -> _byteio_kernel_lines(_BYTEIO_PL, names, cur_names)
+    )
     @test length(kl) == length(expected)
     for i in eachindex(kl)
         @test (i, kl[i]) == (i, get(expected, i, ""))
@@ -166,7 +204,9 @@ end
     if swipl === nothing
         @info "BYTEIO DIFFERENTIAL NOT RUN LIVE: `swipl` is not on PATH here (the .out was checked). It runs in tools/run_tests.sh and CI."
     else
-        sw = _byteio_in_fixture_dir(d -> _byteio_swipl_lines(_BYTEIO_PL, names))
+        sw = _byteio_in_fixture_dir(
+            _ -> _byteio_swipl_lines(_BYTEIO_PL, names, cur_names)
+        )
         @test sw == expected                                       # the .out is swipl's, still
     end
 end

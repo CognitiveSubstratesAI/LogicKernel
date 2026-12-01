@@ -1,4 +1,6 @@
-% ORIGINAL: rows for put_byte/1,2, get_byte/1,2, peek_byte/1,2 and bound character arguments (os/pl-file.c); test_byteio_swipl.jl runs them
+% ORIGINAL: rows for put_byte/1,2, get_byte/1,2, peek_byte/1,2, peek_code/2, get_char/1, peek_char/1, peek_code/1 and
+% bound character arguments (os/pl-file.c); test_byteio_swipl.jl runs them. Each `cN(R)` row runs with the current
+% input open on a file holding `AB`
 r(G, T, R) :- catch(( G -> R = yes(T) ; R = no ), error(F, _), R = raised(F)).
 bin(Mode, S, G) :- open(lk_bytes, Mode, S, [type(binary)]),
     ( catch(G, E, true) -> Ok = yes ; Ok = no ), close(S), ( nonvar(E) -> throw(E) ; Ok == yes ).
@@ -81,3 +83,37 @@ t65(R) :- txt([65], S, r(put_code(S,-1), x, R)).
 t66(R) :- txt([65], S, r(put_code(S,end_of_file), x, R)).
 t67(R) :- txt([65], S, r(skip(S,-1), x, R)).
 t68(R) :- txt([65], S, r(skip(S,end_of_file), x, R)).
+after1(G, R0-Next) :- r(G, x, R0), get_code(Next).
+t69(R) :- txt([65,66], S, r(( peek_code(S,A), peek_code(S,B), get_code(S,C), peek_code(S,D) ), [A,B,C,D], R)).
+t70(R) :- txt([], S, r(( peek_code(S,A), get_code(S,B) ), [A,B], R)).
+t71(R) :- txt([65,66], S, after(S, peek_code(S,-1), R)).
+t72(R) :- txt([], S, after(S, peek_code(S,-1), R)).
+t73(R) :- txt([], S, after(S, peek_code(S,end_of_file), R)).
+t74(R) :- txt([65,66], S, after(S, peek_code(S,end_of_file), R)).
+t75(R) :- txt([65,66], S, after(S, peek_code(S,65), R)).
+t76(R) :- txt([65,66], S, after(S, peek_code(S,'A'), R)).
+t77(R) :- txt([65,66], S, after(S, peek_code(S,foo), R)).
+t78(R) :- txt([65,66], S, after(S, peek_code(S,-2), R)).
+t79(R) :- r(peek_code(_,_), x, R).
+t80(R) :- r(peek_code(lk_no_such_stream,_), x, R).
+t81(R) :- open(lk_bytes, write, S), r(peek_code(S,_), x, R0), close(S), ( R0 = raised(permission_error(A,B,_)) -> R = p(A,B) ; R = R0 ).
+t82(R) :- in([65], S, ( r(peek_code(S,_), x, R0), ( R0 = raised(permission_error(A,B,_)) -> R = p(A,B) ; R = R0 ) )).
+% --- rows on the current input
+c1(R) :- r(( get_char(A), get_char(B), get_char(C) ), [A,B,C], R).
+c2(R) :- r(( peek_char(A), peek_char(B), get_char(C), peek_char(D) ), [A,B,C,D], R).
+c3(R) :- r(( peek_code(A), peek_code(B), get_code(C), peek_code(D) ), [A,B,C,D], R).
+c4(R) :- r(( get_char(_), get_char(_), peek_char(A), get_char(B) ), [A,B], R).
+c5(R) :- r(( get_char(_), get_char(_), peek_code(A), get_code(B) ), [A,B], R).
+c6(R) :- after1(get_char('A'), R).
+c7(R) :- after1(get_char('Z'), R).
+c8(R) :- after1(get_char(foo), R).
+c9(R) :- after1(get_char(-1), R).
+c10(R) :- after1(peek_char('A'), R).
+c11(R) :- after1(peek_char('Z'), R).
+c12(R) :- after1(peek_char(1.5), R).
+c13(R) :- after1(peek_char(end_of_file), R).
+c14(R) :- after1(peek_code(65), R).
+c15(R) :- after1(peek_code('A'), R).
+c16(R) :- after1(peek_code(66), R).
+c17(R) :- after1(peek_code(foo), R).
+c18(R) :- after1(peek_code(-2), R).
