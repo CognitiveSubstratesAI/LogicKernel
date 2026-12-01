@@ -39,7 +39,7 @@
 #     read = false (the wrap test's `s3`) is never read; a row reading it would kill it (a gap).
 #   * D10 closeWrappedIO `rval = S_close_wrapped(s)` -> `rval = 0` (:3045): Sclose sets the stream's magic itself, so no named row shows that the
 #     underlying IO was not closed (the e10 pin reads -1 after the close in both cases): no kill claimed.
-#   * D11 Swrite_stderr `Sputc(...) < 0 && break` removed (:3090): a failing write is never driven (the buffers do not fail).
+#   * D11 Swrite_stderr `Sputc(...) < 0 && break` removed (:3090; the line is `Sfwrite`'s, pl-stream.jl): a failing write is never driven (the buffers do not fail).
 #   * D12 the `io === nothing && return FFALSE` line of pl_set_prolog_IO3_va and the `in/out/err/e === nothing && return nothing` lines of getIOStreams
 #     (:3110, :3113, :3118, :3122, :3145): removed they raise a Julia error instead of failing, which e11a/e11d would show as an error row; not worth
 #     a battery slot each, the SH_* mutants P38/P39 stand for the error paths.
@@ -329,12 +329,12 @@ MUTANTS = [
          new="(rc >= 0 && Sflush(org) == 0)"),
     dict(id="TOP1B-P30 Swrite_stderr counts two for each byte (KILL test_top1b_wrap_swipl.jl:496, :498)",
          file=PFI, targets=TARGETS_EF,
-         old="Sputc(Int(mem[i]), org) < 0 && break\n        rc += 1",
-         new="Sputc(Int(mem[i]), org) < 0 && break\n        rc += 2"),
+         old="rc = Sfwrite(mem, from, 1, size, org)",
+         new="rc = 2 * Sfwrite(mem, from, 1, size, org)"),
     dict(id="TOP1B-P31 Swrite_stderr writes from index 1, not from `from` (KILL test_top1b_wrap_swipl.jl:496-497: `x` instead of `E`)",
          file=PFI, targets=TARGETS_EF,
-         old="for i in from:(from + size - 1)\n        Sputc(Int(mem[i]), org)",
-         new="for i in 1:size\n        Sputc(Int(mem[i]), org)"),
+         old="Sfwrite(mem, from, 1, size, org)",
+         new="Sfwrite(mem, 1, 1, size, org)"),
     # ── pl-file.c getIOStreams ──
     dict(id="TOP1B-P32 getIOStreams makes a separate error stream when Out and Error differ (negated) (KILL test_top1b_wrap_swipl.jl:435-436, :470; e07, e08)",
          file=PFI, targets=TARGETS_EF,

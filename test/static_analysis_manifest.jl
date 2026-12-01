@@ -5648,6 +5648,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sopen_julia_io, Tuple{Base.PipeEndpoint, String, Bool}, false),
     # BLOCKIO — fread, fwrite, string I/O (pl-stream.c)
     (LK.Sfread, Tuple{Vector{UInt8}, Int64, Int64, LK.IOSTREAM}, false),
+    (LK.Sfwrite, Tuple{Vector{UInt8}, Int64, Int64, LK.IOSTREAM}, false),
+    (LK.Sfwrite, Tuple{Vector{UInt8}, Int64, Int64, Int64, LK.IOSTREAM}, false),
     # SEEK — pending input (pl-stream.c)
     (LK.Sread_pending, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, false),
     (LK.Spending, Tuple{LK.IOSTREAM}, false),

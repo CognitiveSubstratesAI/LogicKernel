@@ -3336,14 +3336,10 @@ end
 
 # PORT: pl-file.c Swrite_stderr
 # (swipl-devel cbf4e189, src/os/pl-file.c:6071-6079)
-# DIVERGES: `buf` is `mem` from `from`; `Sfwrite` is its loop over `Sputc` (pl-stream.c:1577-1587, the count of bytes written).
+# DIVERGES: `buf` is `mem` from `from`, so the call is `Sfwrite`'s method with a start index.
 "Write to the stream `org` the error stream copies, and flush it (pl-file.c): the count, or -1."
 function Swrite_stderr(org::IOSTREAM, mem::Vector{UInt8}, from::Int, size::Int)::Int
-    rc = 0
-    for i in from:(from + size - 1)
-        Sputc(Int(mem[i]), org) < 0 && break
-        rc += 1
-    end
+    rc = Sfwrite(mem, from, 1, size, org)
 
     return (rc > 0 && Sflush(org) == 0) ? rc : -1
 end

@@ -1425,6 +1425,24 @@ function Sfread(data::Vector{UInt8}, size::Int, elms::Int, s::IOSTREAM)::Int
     return (size * elms - chars) ÷ size
 end
 
+# PORT: pl-stream.c Sfwrite
+# DIVERGES: `data` is a byte vector (upstream's `void *`); the method with `from` reads it from that index, for a caller
+# that has a position in a buffer (upstream passes a pointer into it), and the form without reads from index 1; `size`
+# and `elms` are `Int` (upstream's `size_t`).
+"Write `elms` elements of `size` bytes of `data` from index `from` to `s`: the number of whole elements written (pl-stream.c)."
+function Sfwrite(data::Vector{UInt8}, from::Int, size::Int, elms::Int, s::IOSTREAM)::Int
+    chars = size * elms
+    bi = from                                   # `buf`: the next index of `data`
+    while chars > 0
+        Sputc(Int(data[bi]), s) < 0 && break
+        bi += 1
+        chars -= 1
+    end
+    return (size * elms - chars) ÷ size
+end
+Sfwrite(data::Vector{UInt8}, size::Int, elms::Int, s::IOSTREAM)::Int =
+    Sfwrite(data, 1, size, elms, s)
+
 # ── pending input (pl-stream.c) ─────────────────────────────────────────────────────────────────
 
 # PORT: SWI-Stream.h SIO_RP_BLOCK
