@@ -544,7 +544,7 @@ const _RT_CASES = [
     ),
     # the read option unicode_atoms(Mode) (pl-read.c pl_read_term, atom_to_unicode_atoms_ex, get_token's policy at `functor:`), honoured since
     # READ-OPTIONS-1: accept and error read the term, `bogus` is a domain error, `reject` refuses a non-ASCII unquoted atom (syntax_error(non_ascii_atom)),
-    # `error` one with a combining mark (syntax_error(non_nfc_atom)), a precomposed one is read; a quoted atom is never checked. The pins of rt304, rt324-rt332 are swipl 10.1.20's.
+    # `error` one with a combining mark (syntax_error(non_nfc_atom)), a precomposed one is read; a quoted atom is never checked. The pins of rt304, rt324-rt338 are swipl 10.1.20's.
     # Non-ASCII text comes through `rt_u8/2` (a UTF-8 file stream; swipl's `open_string/2` under LC_ALL=C cannot carry it), as codes (no non-ASCII in this file).
     (
         "rt304",
@@ -585,6 +585,31 @@ const _RT_CASES = [
     (
         "rt332",
         raw"""atom_codes(A, [102,40,99,97,102,233,41,46]), rt_u8(A, S), read_term(S,T,[unicode_atoms(reject)]), R = T"""
+    ),
+    # read_clause/3's unicode_atoms option (the same policy; swipl prints the syntax error and answers end_of_file, as for its blob rows rt318, rt319)
+    (
+        "rt333",
+        raw"""atom_codes(A, [99,97,102,101,768,46]), rt_u8(A, S), read_term(S,T,[unicode_atoms(error)]), R = T"""
+    ),
+    (
+        "rt334",
+        raw"""atom_codes(A, [99,97,102,233,46]), rt_u8(A, S), read_clause(S,T,[unicode_atoms(reject)]), R = T"""
+    ),
+    (
+        "rt335",
+        raw"""atom_codes(A, [99,97,102,101,769,46]), rt_u8(A, S), read_clause(S,T,[unicode_atoms(error)]), R = T"""
+    ),
+    (
+        "rt336",
+        raw"""rt_str('f(X).', S), read_clause(S,T,[unicode_atoms(bogus)]), R = T"""
+    ),
+    (
+        "rt337",
+        raw"""atom_codes(A, [99,97,102,101,769,46]), rt_u8(A, S), read_clause(S,T,[unicode_atoms(accept)]), R = T"""
+    ),
+    (
+        "rt338",
+        raw"""atom_codes(A, [99,97,102,233,46]), rt_u8(A, S), read_clause(S,T,[unicode_atoms(error)]), R = T"""
     )
 ]
 
@@ -828,6 +853,12 @@ const _RT_PINNED = [
     "t_rt330 c[116,95,114,116,51,51,48]/1(a[99,97,102,101,769])",
     "t_rt331 c[116,95,114,116,51,51,49]/1(a[99,97,102,233])",
     "t_rt332 c[116,95,114,116,51,51,50]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[110,111,110,95,97,115,99,105,105,95,97,116,111,109])))",
+    "t_rt333 c[116,95,114,116,51,51,51]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[110,111,110,95,110,102,99,95,97,116,111,109])))",
+    "t_rt334 c[116,95,114,116,51,51,52]/1(a[101,110,100,95,111,102,95,102,105,108,101])",
+    "t_rt335 c[116,95,114,116,51,51,53]/1(a[101,110,100,95,111,102,95,102,105,108,101])",
+    "t_rt336 c[116,95,114,116,51,51,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[117,110,105,99,111,100,101,95,97,116,111,109,115],a[98,111,103,117,115])))",
+    "t_rt337 c[116,95,114,116,51,51,55]/1(a[99,97,102,101,769])",
+    "t_rt338 c[116,95,114,116,51,51,56]/1(a[99,97,102,233])",
     "t_rt302 c[116,95,114,116,51,48,50]/1(c[45]/2(c[102]/1(V0),nil))",
     "t_rt320 c[116,95,114,116,51,50,48]/1(a[97,45,98])",
     "t_rt321 c[116,95,114,116,51,50,49]/1(a[97,45,98])"
@@ -899,7 +930,7 @@ function _rt_kernel(path::String, names::Vector{String})
     return out
 end
 
-@testset "read/1,2, read_term/2,3, \$raw_read/1,2, \$is_named_var/1 as swipl's (rt01-rt332)" begin
+@testset "read/1,2, read_term/2,3, \$raw_read/1,2, \$is_named_var/1 as swipl's (rt01-rt338)" begin
     mktempdir() do dir
         f, names = _rt_file(dir)
         kl = _rt_kernel(f, names)
