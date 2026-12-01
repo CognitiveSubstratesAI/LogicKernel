@@ -801,6 +801,52 @@ end
     _wk_check_rows(_WK_VM, "VM ROWS")
 end
 
+# AV3-C2 (AV3's battery, run 46736801872): B_EQ_VC / B_NEQ_VC (`_identical_atomic`, src/pl-prims.jl) on an attributed
+# variable. The rows hk17 and nw03 above reach it with a SMALL global stack and did not kill the mutant: without the DU_ATTVAR check the identity
+# reads the attributed variable's word as an ATOM word — index = the position of its attribute list (`consPtr`),
+# `_atom_value(ld, w)` — and, when an atom happens to live at that index, compares it with the constant: false, as
+# the right answer. Only an index with NO recorded symbol shows the read (the `_atom_value` error). So the clauses
+# push 100000 list cells first (`big/2`, kept alive by the `L = [_|_]` after the test so a collection cannot give the
+# cells back): the attributed variable's attribute list then sits above every atom index. swipl 10.1.20 compiles
+# each clause with b_eq_vc / b_neq_vc (its vm_list: `b_eq_vc(2,a)`, `b_neq_vc(2,2)`, the constant first or second)
+# and answers `neq` for all five.
+const _WK_C2_FIXTURE = raw"""
+big(0, []) :- !.
+big(N, [N|T]) :- N1 is N-1, big(N1, T).
+"""
+const _WK_C2 = [
+    (
+        "c2a",
+        "big(100000, L), put_attr(X,user,no), (X == a -> R0 = eq ; R0 = neq), L = [_|_], R = R0",
+        _ea("neq")
+    ),
+    (
+        "c2b",
+        "big(100000, L), put_attr(X,user,no), (a == X -> R0 = eq ; R0 = neq), L = [_|_], R = R0",
+        _ea("neq")
+    ),
+    (
+        "c2c",
+        "big(100000, L), put_attr(X,user,no), (X \\== a -> R0 = neq ; R0 = eq), L = [_|_], R = R0",
+        _ea("neq")
+    ),
+    (
+        "c2d",
+        "big(100000, L), put_attr(X,user,no), (2 \\== X -> R0 = neq ; R0 = eq), L = [_|_], R = R0",
+        _ea("neq")
+    ),
+    (
+        "c2e",
+        "big(100000, L), put_attr(X,user,no), (X == 2 -> R0 = eq ; R0 = neq), L = [_|_], R = R0",
+        _ea("neq")
+    )
+]
+
+@testset "B_EQ_VC / B_NEQ_VC: an attributed variable is never identical to a constant (AV3-C2)" begin
+    @test length(_WK_C2) == 5
+    _wk_check_rows(_WK_C2, "C2 ROWS"; extra=_WK_C2_FIXTURE)
+end
+
 # AV3-W4 (AV3's battery, CI run 40257336728): B_UNIFY_VC's second success path — `_unify_const_loc`
 # (src/pl-wam.jl) — binds an attributed variable only for a constant WITHOUT a word. A float or a string never
 # gets there (the compiler emits B_UNIFY_VC for an atom or a small integer only: `is_portable_constant`,

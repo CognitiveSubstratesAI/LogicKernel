@@ -8,6 +8,10 @@
 # branch, per registerWakeup / trail decision, per refusal; killed by test/core_lang/test_attvar_wakeup.jl (the
 # white-box testsets, the hk rows and the VM-site rows — whose goals are followed by a FOREIGN call so that a hook run
 # late shows in the log's order) — and, for the unify_simple_cells branches, by test_attvar_store.jl.
+# AV3-C2 (survived run 46736801872, so LISTED) is NOT equivalent: without its DU_ATTVAR check `_identical_atomic` reads the
+#   attributed variable's word as an atom word (index = its attribute list's position, `_atom_value`), which differs
+#   from the constant (answer unchanged) unless no symbol is recorded at that index (the `_atom_value` error); killed
+#   by the rows c2a-c2e of test_attvar_wakeup.jl (100000 list cells first, so the index has no symbol).
 # NOT LISTED (equivalent, with the code reason):
 #   * dropping the `ld.alerted &= ~ALERT_WAKEUP` of `check_wakeup` or of `exit_checking_wakeup`: a stale bit with an
 #     empty list is harmless — every check point tests the head cell before it wakes (src/pl-wam.jl `check_wakeup`,
