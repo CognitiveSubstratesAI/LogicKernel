@@ -451,7 +451,10 @@ end
     # the global spare released (room 10 < 512); the trail's then has 522 words of room (>= 256): kept
     @test ld.global_spare == 0 && ld.trail_spare == 256 && ld.exception_processing
     LK.PL_clear_exception(ld)
-    @test ld.global_spare == 512 && ld.trail_spare == 256 && !ld.exception_processing
+    # 503 = 10 + 512 - 19: the limit is 10 cells above the use, the released global spare gives 512 more, and
+    # the overflow ball takes 19 cells (14 for the context dict, 5 for error/2). pl-setup.c trim_stack at the
+    # pin then reserves min(room, 512) for this room above 0
+    @test ld.global_spare == 503 && ld.trail_spare == 256 && !ld.exception_processing
     # upstream's trim_stack: a reserve the room cannot hold is kept WHOLE (`room > 0 && room < reduce`) —
     # room 100 takes 100, no room (past the limit) takes the whole spare back (D-0049: as upstream)
     ld.global_spare = 0
