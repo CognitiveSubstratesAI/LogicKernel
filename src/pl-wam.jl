@@ -5593,12 +5593,28 @@ function PL_next_solution_guarded(
     @goto depart_or_retry_continue
 
     # PORT: pl-vmi.c I_TCALL
-    # DIVERGES: NOT PORTED: `FR_WATCHED` (asserted absent) and so its helper `tcall_watched`,
-    # `HIDE_CHILDS` (see `I_DEPART`).
+    # (pl-vmi.c:2604-2615 at the pin.) Since FRAMEWATCH a watched frame goes to `tcall_watched`, and `HIDE_CHILDS`.
     @label I_TCALL
-    @assert (ld.frames[FR].flags & FR_WATCHED) == 0
+    (ld.frames[FR].flags & FR_WATCHED) != 0 && @goto tcall_watched     # if ( unlikely(ison(FR, FR_WATCHED)) )
     tcallSetNextFrameFlags(ld.frames[FR])
     ld.frames[FR].clause = nothing
+    if (DEF.flags & HIDE_CHILDS) != 0               # if ( ison(DEF, HIDE_CHILDS) )
+        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);
+    end
+    @goto depart_or_retry_continue
+
+    # PORT: pl-vmi.c tcall_watched
+    # (pl-vmi.c:2617-2631 at the pin.) The exit of a watched frame is reported BEFORE its flags are reset for the next run.
+    @label tcall_watched
+    @SAVE_REGISTERS(QID)
+    frameFinished(ld, FR, FINISH_EXIT)              # frameFinished(FR, FINISH_EXIT);
+    @LOAD_REGISTERS(QID)
+    ld.exception_term != 0 && @goto b_throw         # if ( exception_term ) THROW_EXCEPTION;
+    tcallSetNextFrameFlags(ld.frames[FR])
+    ld.frames[FR].clause = nothing
+    if (DEF.flags & HIDE_CHILDS) != 0               # if ( ison(DEF, HIDE_CHILDS) )
+        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);
+    end
     @goto depart_or_retry_continue
 
     # PORT: pl-vmi.c I_DET
