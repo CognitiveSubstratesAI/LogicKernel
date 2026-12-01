@@ -7721,6 +7721,12 @@ os/pl-file.c (`seek/4` :5613, `set_stream_position/2` :5569, `setStandardStream`
   `Siofunctions`), `Sseek64`/`Stell64`/`Sunit_size`, `seek/4`, `set_stream_position/2`, the write_size/4 custom write function, and `restoreStandardStream` (a captured
   standard stream that is closed: the kernel leaves the standard slot as it is; upstream restores the saved original at the next lookup, pl-file.c:898).
 - **Until then**: LB5's rows that restore a standard alias do so inside the row and cite S2b in their comment; write_size/4 measures after the write (the DIVERGES above).
+- **SEEK (wip/seek-r1; unrun when this was written)**: `Sunit_size`, `Sseek64`, `Sseek`, `Stell64`, `Stell`, `Sread_pending`,
+  `Spending`, `seek/4`, `set_stream_position/2` and `set_end_of_stream/1` are ported ahead of S2b over the function sets the kernel
+  has (`S_seek64` dispatches on them; a Julia IO seeks with Julia's `seek`). S2b keeps the custom function sets, `Swrite_lss` with
+  `write_size/4`'s write function, and `restoreStandardStream`. Tests: `test/files/test_seek_swipl.jl`; mutants:
+  `tools/mutants/SEEK.py`. Known difference, pinned there: `set_end_of_stream/1` on a pipe raises
+  `permission_error(set_end_of_stream, stream, S)` (swipl: `existence_error(stream, S)`, from `ftruncate`).
 
 ## TAB1-min — the load-time slice of tabling: pl-tabling.c's reserved node and attributes, pl-wrap.c's closure and `'$c_wrap_predicate'/5`, pl-supervisor.c's wrapper branch (R2, swipl-devel cbf4e189)
 
