@@ -10,8 +10,9 @@
 #   (the listener log of each case is compared with swipl 10.1.20's pin); `ev14`, `ev15` = the cases of the same testset that read `'$tbl_scc'/1` after the event inside an evaluation; `ev01` = "ev01: the upstream test mono_abstract/new_answer"; `wb` = the testset
 #   "atrie_answer_event sends nothing and answers true when it cannot (wb)" (rows `r_novariant`, `r_nopred`, the no-listener call); `wbstatus` = the testset "the tabling status
 #   is back after the hook, also after a raising listener (wb)"; `wbstack` = the testset "atrie_answer_event without a listener takes no
-#   stack cell (wbstack)" (audit D-1165 (1), added edit-only on wip/ev1t-row, unrun: its kill of T1-guard is expected from a probe that
-#   made the same calls with and without the guard, not an observed verdict).
+#   stack cell (wbstack)" (audit D-1165 (1)). OBSERVED 2026-12-01 on wip/ev1t-row, all three term types: with the guard the events
+#   test passes (72/72 per type); with T1-guard alone applied exactly its three `==` assertions fail (one call outside a frame, 1000
+#   inside one, and after the close), every other row passing (69/72 per type).
 # TARGETS (audit D-0238): EV (the step's own file); TM (test_tabling_monotonic_swipl.jl: every monotonic table that adds an answer runs `$tbl_monotonic_add_answer/2`, hence
 # `atrie_answer_event`, with and without listeners); W2 (test_tabling_w2_swipl.jl: its `save_tabling_status` / `restore_tabling_status` rows and the monotonic units).
 # Every `old` was counted EXACTLY once in its file at wip/ev1e by python3 -I ~/code/lk-t27-scratch/oldscan.py EV1T (the scan runs Python only). RE-FIT any `old` that `tools/warm.sh fmt` rewraps.
