@@ -909,7 +909,7 @@ fixed it or a public issue exists.
 | `test/charset/test_umap_swipl.jl` | R1c's map gate: the generated tables are pl-umap.c's (where a checkout is found); every code point's 20 `code_type/2` classes, width and bracket and quote mates against swipl | — |
 | `test/core_lang/test_exception.jl` | SWI's own `throw` unit (test_exception.pl): `throw/1` through the query API — a variable, a ground, an unbound and a CYCLIC ball, which keeps its cycle after the undo (since V5d) | `tests/core_lang/test_exception.pl` |
 | `test/core_lang/test_resource_error.jl` | SWI's own `local` unit (test_resource_error.pl): the local stack's overflow under upstream's small limit (since V5d) | `tests/core_lang/test_resource_error.pl` |
-| `test/core_lang/test_stack_overflow_swipl.jl` | V5d's differential: three overflowing programs; the formal, the context dict's tag, its fixed keys and `stack_limit` identical to swipl's (KNOWN DIFFERENCE, pinned: swipl's dict has one more key, `cycle`, `non_terminating` or `stack`); recovery and the spare; a second overflow making the local data unusable, later queries refused | — |
+| `test/core_lang/test_stack_overflow_swipl.jl` | V5d's differential: three overflowing programs; the formal, the context dict's tag, its keys (the optional `cycle`, `non_terminating` or `stack` among them) and `stack_limit` identical to swipl's; recovery and the spare; a second overflow making the local data unusable, later queries refused | — |
 | `test/rational/test_ieee754.jl` | SWI's identity and standard-order assertions on IEEE floats (`0.0 \== -0.0`, `nan == nan`, the order of NaN, ±Inf, ±0.0) | `tests/rational/test_ieee754.pl` |
 | `test/core_lang/test_bindings.jl` | the trail on the cells (`Mark`/`Undo!`, marks nest, a failed unification's partial bindings undone); the keyed store's testsets went in L1f f3 | — |
 | `test/core_lang/test_unify_swipl.jl` | live differential: `=/2` on 1500 hard random pairs in each `occurs_check` mode, outcomes and bindings identical to swipl's | — |
@@ -4126,8 +4126,8 @@ local data unusable; (3) the spare stacks ported. Research: the workspace's
   * test/core_lang/test_exception.jl (new): SWI's `throw` unit — error, ground, unbound, cyclic.
   * test/core_lang/test_resource_error.jl (new): SWI's `local` unit under its small limit.
   * test/core_lang/test_stack_overflow_swipl.jl (new at V5d): three overflowing programs; the
-    formal, the context dict's tag, its fixed keys and `stack_limit` identical to swipl's (KNOWN
-    DIFFERENCE, pinned: swipl's dict has one more key, `cycle`, `non_terminating` or `stack`);
+    formal, the context dict's tag, its keys (the optional `cycle`, `non_terminating` or `stack`
+    among them) and `stack_limit` identical to swipl's;
     recovery with the spare reserved again; a second overflow before recovery making the local data
     unusable, the next query refused, a fresh one running.
   * test/core_lang/test_overflow_context_swipl.jl (OVFCTX-1): the context read in Prolog by both
