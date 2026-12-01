@@ -1,6 +1,7 @@
 # ORIGINAL: PLFILE1's mutant list - a test tool with no twin in swipl-devel.
 # tools/mutants/PLFILE1.py - the mutation battery of put_byte/1,2, get_byte/1,2 and peek_byte/1,2 with
-# getBinaryOutputStream and getBinaryInputStream (pl-file.c: src/os/pl-file.jl). Format: tools/mutate_drive.py's: `id`,
+# getBinaryOutputStream and getBinaryInputStream (pl-file.c: src/os/pl-file.jl), and of PL_get_char's `eof` (pl-privitf.c:
+# src/pl-string.jl) with the callers that pass it. Format: tools/mutate_drive.py's: `id`,
 # `file`, `old` (must occur EXACTLY once), `new`, `targets`. KILL names the rows (tN) of
 # test/files/test_byteio_swipl.jl EXPECTED to fail: nothing was compiled or run, the verdicts are the battery's. Every
 # `old` was counted to occur exactly once in its file.
@@ -11,22 +12,41 @@ PEEK = T + [
     "test/core_lang/test_s2a_swipl.jl",
     "test/files/test_stream_swipl.jl",
 ]
-TARGETS = PEEK                                 # the baseline's (mutate_ci.py plan reads TARGETS)
+# get_char/2 (get_char2); PL_unify_char (the peeks, and char_type/2's character arguments)
+GETCHAR = T + [
+    "test/core_lang/test_lb5_swipl.jl",
+    "test/core_lang/test_s2a_swipl.jl",
+    "test/core_lang/test_top1b_wrap_swipl.jl",
+    "test/files/test_open_close_swipl.jl",
+    "test/files/test_stream_swipl.jl",
+]
+CTYPE = [
+    "test/core_text/test_char_type_swipl.jl",
+    "test/charset/test_umap_swipl.jl",
+]
+UNIFYCHAR = PEEK + CTYPE + ["test/core_lang/test_lb5_swipl.jl"]
+# PL_get_char itself: every caller's tests (put_code/2, skip/2, string_code/3, format_predicate/2, char_type/2, get, peek)
+PGC = GETCHAR + CTYPE + [
+    "test/core_lang/test_q10_swipl.jl",
+    "test/core_lang/test_string_swipl.jl",
+    "test/core_lang/test_format_predicate_swipl.jl",
+    "test/files/test_seek_swipl.jl",
+]
+TARGETS = PGC                                  # the baseline's (mutate_ci.py plan reads TARGETS): the union
 F = "src/os/pl-file.jl"
+S = "src/pl-string.jl"
+C = "src/os/pl-ctype-pred.jl"
 
 
 def m(i, file, old, new, targets=T):
     return dict(id=i, file=file, targets=targets, old=old, new=new)
 
 
-# get_byte2 from its stream-error test to its type error: get_code2 has the same last lines, so `old` starts above them
+# get_byte2 from its stream-error test to its type error: get_code2 and get_char2 have the same last line, so `old`
+# starts above it
 GET_BYTE2_TAIL = (
     "        Sferror(s) != 0 && return streamStatus(ld, s)\n\n"
-    "        i = PL_get_integer(ld, chr)\n"
-    "        a = PL_get_atom(ld, chr)\n"
-    "        (i == -1 || (a !== nothing && sym_key(a) == sym_key(mk_sym(T, :end_of_file)))) &&\n"
-    "            return false\n"
-    "        PL_get_char(ld, chr)                        # set type-error\n"
+    "        PL_get_char(ld, chr, true)                  # set type-error\n"
 )
 
 MUTANTS = [
@@ -42,10 +62,11 @@ MUTANTS = [
     m("PLFILE1-binary-input-dontcare (KILL t29, t35)", F,
       "getBinaryInputStream(ld::PL_local_data{T}, t::term_t) where {T} =\n    getInputStream(ld, t, S_BINARY)",
       "getBinaryInputStream(ld::PL_local_data{T}, t::term_t) where {T} =\n    getInputStream(ld, t, S_DONTCARE)"),
-    m("PLFILE1-get-byte-minus-one (KILL t8)", F,
-      GET_BYTE2_TAIL, GET_BYTE2_TAIL.replace("(i == -1 ||", "(i == -3 ||")),
+    m("PLFILE1-get-byte-no-eof (KILL t8, t61, t62)", F,
+      GET_BYTE2_TAIL, GET_BYTE2_TAIL.replace("chr, true)", "chr, false)")),
     m("PLFILE1-get-byte-no-type-error (KILL t10, t12, t13)", F,
-      GET_BYTE2_TAIL, GET_BYTE2_TAIL.replace("        PL_get_char(ld, chr)                        # set type-error\n", "")),
+      GET_BYTE2_TAIL,
+      GET_BYTE2_TAIL.replace("        PL_get_char(ld, chr, true)                  # set type-error\n", "")),
     m("PLFILE1-peek-byte-text (KILL t2, t3, t30)", F,
       "    s = getInputStream(ld, stream, how === :byte ? S_BINARY : S_TEXT)\n",
       "    s = getInputStream(ld, stream, S_TEXT)\n", PEEK),
@@ -60,4 +81,23 @@ MUTANTS = [
       "        p.byteno, p.charno = byteno, charno   # s->posbuf = pos\n", PEEK),
     m("PLFILE1-peek-byte-linepos (KILL t5)", F,
       "        p.linepos, p.esc_state = linepos, esc_state\n", "        p.esc_state = esc_state\n", PEEK),
+    # ── PL_get_char's eof (pl-privitf.c) and the callers that pass it; get_code2's is LB5-F1 (tools/mutants/LB5.py) ──
+    m("PLFILE1-get-char-no-eof (KILL t38, t39, t40)", F,
+      "# (c == -1: ATOM_end_of_file)\n\n        PL_get_char(ld, chr, true)",
+      "# (c == -1: ATOM_end_of_file)\n\n        PL_get_char(ld, chr, false)", GETCHAR),
+    m("PLFILE1-unify-char-no-eof (KILL t55, t56, t57, t58)", F,
+      "    c2 = PL_get_char(ld, chr, true)\n", "    c2 = PL_get_char(ld, chr, false)\n", UNIFYCHAR),
+    m("PLFILE1-eof-integer-unguarded (KILL t65, t67)", S,
+      "        eof && chr == -1 && return chr\n", "        chr == -1 && return chr\n", PGC),
+    m("PLFILE1-eof-any-negative (KILL t42, t53, t59)", S,
+      "        eof && chr == -1 && return chr\n", "        eof && chr < 0 && return chr\n", PGC),
+    m("PLFILE1-eof-atom-unguarded (KILL t66, t68)", S,
+      "        eof && sym_key(name) == sym_key(mk_sym(T, :end_of_file)) && return -1\n",
+      "        sym_key(name) == sym_key(mk_sym(T, :end_of_file)) && return -1\n", PGC),
+    m("PLFILE1-eof-any-atom (KILL t43, t54, t60)", S,
+      "        eof && sym_key(name) == sym_key(mk_sym(T, :end_of_file)) && return -1\n",
+      "        eof && return -1\n", PGC),
+    # KILL names rows of test/core_text/test_char_type_swipl.pl here
+    m("PLFILE1-ctype-get-char-ex-no-eof (KILL t11, t12, t13)", C,
+      "    return PL_get_char(ld, t, true)\n", "    return PL_get_char(ld, t, false)\n", CTYPE),
 ]

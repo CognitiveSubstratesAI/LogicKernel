@@ -19,7 +19,8 @@
 TS = ["test/core_lang/test_s2a_swipl.jl"]
 TF = ["test/files/test_open_close_swipl.jl", "test/files/test_stream_swipl.jl"]
 ALL = TS + TF
-TARGETS = ALL                                        # the baseline's targets (mutate_ci.py plan reads TARGETS; pre-push check 5)
+BY = ["test/files/test_byteio_swipl.jl"]             # get_char/2 with a bound argument (rows t38-t48)
+TARGETS = ALL + BY                                   # the baseline's targets (mutate_ci.py plan reads TARGETS; pre-push check 5)
 F = "src/os/pl-file.jl"
 S = "src/os/pl-stream.jl"
 MUTANTS = [
@@ -64,8 +65,8 @@ MUTANTS = [
     dict(id="S2A-C2 peek_char/2 consumes the character (KILL s038, s058, s059)", file=F, targets=TS,
          old="    else\n        Speekcode(s)\n    end\n",
          new="    else\n        Sgetcode(s)\n    end\n"),
-    dict(id="S2A-C3 get_char/2 raises no type error for a non-character (KILL s047)", file=F, targets=TS,
-         old="        PL_unify_atom(ld, chr, codeToAtom(T, c)) && return true     # (c == -1: ATOM_end_of_file)\n\n        PL_get_char(ld, chr)                        # set type-error\n",
+    dict(id="S2A-C3 get_char/2 raises no type error for a non-character (KILL s047)", file=F, targets=TS + BY,
+         old="        PL_unify_atom(ld, chr, codeToAtom(T, c)) && return true     # (c == -1: ATOM_end_of_file)\n\n        PL_get_char(ld, chr, true)                  # set type-error\n",
          new="        PL_unify_atom(ld, chr, codeToAtom(T, c)) && return true     # (c == -1: ATOM_end_of_file)\n\n        nothing\n"),
     dict(id="S2A-C4 get_char/2 skips the stream's error status: no past-end error (KILL s044)", file=F, targets=TS,
          old="        streamStatus(ld, s) || return false         # I/O error\n\n        PL_unify_atom(ld, chr, codeToAtom(T, c))",

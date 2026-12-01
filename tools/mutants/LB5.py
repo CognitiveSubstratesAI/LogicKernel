@@ -35,6 +35,7 @@ CR = "test/core_text/test_canonical_readatom_swipl.jl"
 S2A = "test/core_lang/test_s2a_swipl.jl"
 OC = "test/files/test_open_close_swipl.jl"
 IO = "test/core_text/test_io.jl"
+BYTEIO = "test/files/test_byteio_swipl.jl"       # get_code/2 with a bound argument (rows t49-t54)
 BRIEF = [WF, CR, S2A, OC]
 PF = LB5T + BRIEF
 CUR = LB5T + [IO, WF, CR, S2A, OC, "test/core_lang/test_compare_swipl.jl", "test/core_lang/test_blob.jl"]
@@ -54,6 +55,7 @@ TARGETS = [
     "test/files/test_open_close_swipl.jl",
     "test/files/test_stream_swipl.jl",
     "test/files/test_qlf_swipl.jl",
+    "test/files/test_byteio_swipl.jl",
 ]   # the baseline's (mutate_ci.py plan reads TARGETS): the union of the lists above
 F = "src/os/pl-file.jl"
 A = "src/pl-arith.jl"
@@ -101,9 +103,9 @@ MUTANTS = [
          new="    if rval > 0\n"),
     # ── pl-file.c get_code2, put_code ──
     dict(id="LB5-F1 get_code(S, end_of_file) raises the type error: the end_of_file test is dropped (KILL lb050)",
-         file=F, targets=PF,
-         old="        PL_unify_integer(ld, chr, c) && return true\n\n        i = PL_get_integer(ld, chr)\n        a = PL_get_atom(ld, chr)\n        (i == -1 || (a !== nothing && sym_key(a) == sym_key(mk_sym(T, :end_of_file)))) &&\n",
-         new="        PL_unify_integer(ld, chr, c) && return true\n\n        i = PL_get_integer(ld, chr)\n        a = PL_get_atom(ld, chr)\n        false &&\n"),
+         file=F, targets=PF + [BYTEIO],
+         old="        PL_unify_integer(ld, chr, c) && return true\n\n        PL_get_char(ld, chr, true)                  # set type-error\n",
+         new="        PL_unify_integer(ld, chr, c) && return true\n\n        PL_get_char(ld, chr, false)                 # set type-error\n"),
     dict(id="LB5-F2 put_code writes nothing (KILL lb057, lb064, lb065, lb067, lb071, lb073)", file=F, targets=PUT,
          old="    Sputcode(c, s)\n",
          new="    nothing\n"),
