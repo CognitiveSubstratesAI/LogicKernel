@@ -1,6 +1,7 @@
 # ORIGINAL: a differential of put_byte/1,2, get_byte/1,2 and peek_byte/1,2 (os/pl-file.c) against swipl at the pin;
 # rows t38 on call get_char/2, get_code/2, get_byte/2, the peeks, put_code/2 and skip/2 with a bound character
-# argument, -1 and `end_of_file` included (PL_get_char's `eof`, pl-privitf.c); rows t69 on call peek_code/2; each row
+# argument, -1 and `end_of_file` included (PL_get_char's `eof`, pl-privitf.c); rows t69-t82 call peek_code/2; row t83
+# peeks a byte inside an ANSI escape sequence and reads the position; each row
 # `cN` calls get_char/1, peek_char/1 or peek_code/1 with the current input open on the file `lk_cur`, which holds `AB`
 # test/files/test_byteio_swipl.jl — test_byteio_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it
 # and enumerates every solution of every tN/1, and its lines are compared with test_byteio_swipl.out, swipl 10.1.20's own
@@ -185,7 +186,7 @@ end
     all_names = vcat(names, cur_names)
     expected = String.(readlines(_BYTEIO_OUT))
     # not a vacuous agreement: the .out has a line per row, and the error terms are in it
-    @test length(names) == 82 && length(cur_names) == 18
+    @test length(names) == 83 && length(cur_names) == 18
     @test length(expected) == length(all_names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], all_names[i] * " "), eachindex(all_names))
     for w in ("raised", "type_error", "instantiation_error", "permission_error", "byte",

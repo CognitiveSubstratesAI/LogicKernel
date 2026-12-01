@@ -3,8 +3,8 @@
 # getBinaryOutputStream and getBinaryInputStream (pl-file.c: src/os/pl-file.jl), and of PL_get_char's `eof` (pl-privitf.c:
 # src/pl-string.jl) with the callers that pass it. Format: tools/mutate_drive.py's: `id`,
 # `file`, `old` (must occur EXACTLY once), `new`, `targets`. KILL names the rows (tN) of
-# test/files/test_byteio_swipl.jl EXPECTED to fail: nothing was compiled or run, the verdicts are the battery's. Every
-# `old` was counted to occur exactly once in its file.
+# test/files/test_byteio_swipl.jl (eN: of test/core_lang/test_top1b_wrap_swipl.jl) EXPECTED to fail: nothing was compiled
+# or run, the verdicts are the battery's. Every `old` was counted to occur exactly once in its file.
 # TARGETS (audit D-0238): the mutated code is reached by test_byteio_swipl.jl; the mutants of `peek`'s byte branch also
 # name the character peek tests, which run the same function.
 T = ["test/files/test_byteio_swipl.jl"]
@@ -12,6 +12,8 @@ PEEK = T + [
     "test/core_lang/test_s2a_swipl.jl",
     "test/files/test_stream_swipl.jl",
 ]
+# the position restore after a byte peek: e18 of test_top1b_wrap_swipl.jl, a peek whose buffer fill writes the prompt
+RESTORE = PEEK + ["test/core_lang/test_top1b_wrap_swipl.jl"]
 # get_char/2 (get_char2); PL_unify_char (the peeks, and char_type/2's character arguments)
 GETCHAR = T + [
     "test/core_lang/test_lb5_swipl.jl",
@@ -73,14 +75,24 @@ MUTANTS = [
     # t4 reads one byte's peek and the position, which the restore below puts back: t2 and t7 read the stream again
     m("PLFILE1-peek-byte-no-ungetc (KILL t2, t7)", F,
       "        b != EOF && Sungetc(b, s)\n", "", PEEK),
-    # By reading, expected to survive (equivalent): the only byte that moves lineno in Supdatepos is '\n' (a pending
-    # escape sequence is aborted by it, Supdateesc), and unget_byte (pl-stream.jl) takes that line back itself; after a
-    # byte was read from the buffer Sungetc has room for it. t4 is the row that reads lineno after a peeked '\n'.
-    m("PLFILE1-peek-byte-lineno (KILL t4)", F,
+    # For byteno, charno and lineno, unget_byte (pl-stream.jl) takes back what Sgetc counted for the peeked byte, so
+    # reading that byte alone cannot show their restore (t2-t5 do not). What shows it: the buffer fill inside Sgetc of a
+    # stream set_prolog_IO/3 wrapped writes the prompt to user_output (Sread_user, pl-file.jl), and the three user
+    # streams share one position record, so the prompt moves the record being peeked: e18.
+    m("PLFILE1-peek-byte-byteno (KILL e18)", F,
       "        p.byteno, p.charno, p.lineno = byteno, charno, lineno   # s->posbuf = pos\n",
-      "        p.byteno, p.charno = byteno, charno   # s->posbuf = pos\n", PEEK),
-    m("PLFILE1-peek-byte-linepos (KILL t5)", F,
-      "        p.linepos, p.esc_state = linepos, esc_state\n", "        p.esc_state = esc_state\n", PEEK),
+      "        p.charno, p.lineno = charno, lineno   # s->posbuf = pos\n", RESTORE),
+    m("PLFILE1-peek-byte-charno (KILL e18)", F,
+      "        p.byteno, p.charno, p.lineno = byteno, charno, lineno   # s->posbuf = pos\n",
+      "        p.byteno, p.lineno = byteno, lineno   # s->posbuf = pos\n", RESTORE),
+    m("PLFILE1-peek-byte-lineno (KILL e18)", F,
+      "        p.byteno, p.charno, p.lineno = byteno, charno, lineno   # s->posbuf = pos\n",
+      "        p.byteno, p.charno = byteno, charno   # s->posbuf = pos\n", RESTORE),
+    m("PLFILE1-peek-byte-linepos (KILL t5, e18)", F,
+      "        p.linepos, p.esc_state = linepos, esc_state\n", "        p.esc_state = esc_state\n", RESTORE),
+    # unget_byte discards a partly seen escape sequence (Sresetesc): the restore gives the state before the peek back
+    m("PLFILE1-peek-byte-esc-state (KILL t83)", F,
+      "        p.linepos, p.esc_state = linepos, esc_state\n", "        p.linepos = linepos\n", PEEK),
     # ── PL_get_char's eof (pl-privitf.c) and the callers that pass it; get_code2's is LB5-F1 (tools/mutants/LB5.py) ──
     m("PLFILE1-get-char-no-eof (KILL t38, t39, t40)", F,
       "# (c == -1: ATOM_end_of_file)\n\n        PL_get_char(ld, chr, true)",

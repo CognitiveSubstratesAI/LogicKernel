@@ -98,6 +98,8 @@ t79(R) :- r(peek_code(_,_), x, R).
 t80(R) :- r(peek_code(lk_no_such_stream,_), x, R).
 t81(R) :- open(lk_bytes, write, S), r(peek_code(S,_), x, R0), close(S), ( R0 = raised(permission_error(A,B,_)) -> R = p(A,B) ; R = R0 ).
 t82(R) :- in([65], S, ( r(peek_code(S,_), x, R0), ( R0 = raised(permission_error(A,B,_)) -> R = p(A,B) ; R = R0 ) )).
+% t83: a byte peeked inside the escape sequence ESC [ A: the line position after it shows the sequence was kept
+t83(R) :- in([27,91,65], S, r(( get_byte(S,A), peek_byte(S,B), get_byte(S,C), get_byte(S,D), pos(S,P) ), [A,B,C,D,P], R)).
 % --- rows on the current input
 c1(R) :- r(( get_char(A), get_char(B), get_char(C) ), [A,B,C], R).
 c2(R) :- r(( peek_char(A), peek_char(B), get_char(C), peek_char(D) ), [A,B,C,D], R).
