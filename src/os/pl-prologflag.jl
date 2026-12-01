@@ -166,6 +166,50 @@ function getVarTagFlag(::Type{T}, flags::UInt32)::T where {T}
     error("getVarTagFlag: the VARTAG bits $(m) name no mode")   # assert(0)
 end
 
+# PORT: pl-prologflag.c ensure_unicode_normalize_hook
+# DIVERGES: the kernel has no normalisation hook (`GD->atoms.normalize_hook`, which library(unicode)'s foreign
+# code registers through `$install_unicode_normalize_hook/0`, a boot predicate): a mandatory request is REFUSED
+# (`NotPortedError`) where upstream loads the library, and a request that is not mandatory answers false (the
+# hook is not there), as upstream does once its load attempt failed.
+"Whether the normalisation hook is available (pl-prologflag.c); a mandatory request the kernel cannot meet is refused."
+function ensure_unicode_normalize_hook(
+    ld::PL_local_data{T}, mandatory::Bool
+)::Bool where {T}
+    mandatory || return false
+    throw(
+        NotPortedError{T}(
+            mk_sym(T, :unicode_normalize), "the unicode normalisation hook (unicode_atoms(nfc))",
+            "none: no normaliser (library(unicode)'s foreign hook)"
+        )
+    )
+end
+
+# PORT: pl-prologflag.c atom_to_unicode_atoms_ex
+# DIVERGES: the local data is an argument; the answer is the mode, or `nothing` after `domain_error(unicode_atoms, A)`
+# (upstream's `false` with the mode in `*m`); `nfc` ends in `ensure_unicode_normalize_hook`'s refusal.
+"The `Sunicode_atoms_t` the atom `a` names, or `nothing` after `domain_error(unicode_atoms, A)` (pl-prologflag.c)."
+function atom_to_unicode_atoms_ex(
+    ld::PL_local_data{T}, a::T, ensure_hook::Bool
+)::Union{Nothing, Sunicode_atoms_t} where {T}
+    k = sym_key(a)
+    if k == sym_key(mk_sym(T, :accept))
+        m = S_UATOMS_ACCEPT
+    elseif k == sym_key(mk_sym(T, :nfc))
+        m = S_UATOMS_NFC
+    elseif k == sym_key(mk_sym(T, :error))
+        m = S_UATOMS_ERROR
+    elseif k == sym_key(mk_sym(T, :reject))
+        m = S_UATOMS_REJECT
+    else
+        v = PL_new_term_ref(ld)
+        setSlotValue!(ld, v + 1, a)                         # PL_put_atom(v, a)
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :unicode_atoms), v)
+        return nothing
+    end
+    ensure_hook && m == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true) && return nothing
+    return m
+end
+
 # ── the mask (pl-incl.h) ─────────────────────────────────────────────────────────────────────────
 # PORT: pl-incl.h truePrologFlag
 # DIVERGES: the local data is an argument (upstream's `LD`); the mask is one 64-bit word (see src/pl-incl.jl).
