@@ -574,9 +574,11 @@ end
     # MEASURED 144 on wip/integ-2 at 3cb5cb99 with the generator's own r2_collect (the warm daemon, tools/r2_status.jl):
     # 840 rows, 144 owned, 39 NO OWNER; this file passed 128/128 there (local warm run). The floor sits AT that count
     # (audit D-0736 (1)): 146 on the TH1-AB tree, less the FILESEX row of the INTEG2-A block and succ/2 of INTEG2-B.
+    # FRAMEWATCH-1: prolog_frame_attribute/3 is registered and its DBG1 owner row is removed: 144 - 1 = 143, derived, not
+    # measured (D-0083: the ratchet moves with the one owned row that closed).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 144
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 143
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
