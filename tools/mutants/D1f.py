@@ -8,14 +8,14 @@
 # NOT RUN YET (written edit-only, 2026-10-29): the verdict column below is what the rows are DESIGNED to kill; the first hand-run
 # (tools/mutate.sh, one tree each) replaces this header with the true result. EQUIVALENT, each with its reason:
 #   * the name atom of the registration (D1-4): `PL_register_blob_type` looks `type.name` up when the name atom is 0
-#     (pl-atom.jl:2312), and "clause" is the built-in ATOM_clause either way;
+#     (pl-atom.jl:2359-2360), and "clause" is the built-in ATOM_clause either way;
 #   * `record_clause`'s assertion that the clause is not erased (D1-37): the clause was added by the call before it;
 # (D1-54, erase/1 ignoring `retractClauseDefinition!`'s result, was declared equivalent and was NOT: the result is also false when an event listener
 # vetoes the retract (src/pl-proc.jl:756-758); row ev1v07 of test_event_swipl.jl tells it apart, and that file is in the mutant's targets since MUTREFIT D1f, D-0452 item 4a.)
 # D1-56 (erase/1's test of the reference type) is killed since D2: `PL_get_dbref` answers a record reference too, rows r65 and r67 of
 # test/db/test_record_swipl.jl run the record branch of erase/1 (D-0252).
 # D-0230 item 1 adds D1-70…D1-98 (clause/3, '$clause'/4, '$rule'/3: unify_definition's bound branch, decompile_bindings!, clause_ndet's
-# by-reference branch and the loop). Declared EQUIVALENT with their code reasons: D1-96 (the CLAUSE_TYPE_MASK test; row c37 decided). D1-95
+# by-reference branch and the loop). Declared EQUIVALENT with their code reasons: D1-96 was (the CLAUSE_TYPE_MASK test) and is KILLED since D1F-KILL-1: a unit clause whose head is itself a `:-`/`=>`/`?=>` compound, rows c39-c43. D1-95
 # (protected_predicate in the by-reference branch) was declared equivalent while protect_static_code and iso were constant false; since R2 F1b they
 # are settable and row sf80 of test/core_lang/test_set_flag_swipl.jl kills it (D-0291 item 2c). D1-90/D1-91 (the garbage third/fourth argument of clause/2) may
 # survive in a quiet test: a survivor is then reported, not declared equivalent.
@@ -59,8 +59,9 @@ MUTANTS = [
     dict(id="D1-4 the registration is given no name atom", file=B, targets=T,
          old='''    PL_register_blob_type(atoms, clause_blob, builtin_atom("clause"))''',
          new='''    PL_register_blob_type(atoms, clause_blob, UInt64(0))''',
-         equivalent="PL_register_blob_type looks type.name up when the name atom is 0 (src/pl-atom.jl:2312), and \"clause\" is the "
-                    "built-in ATOM_clause either way"),
+         equivalent="PL_register_blob_type looks type.name up when the name atom is 0 (src/pl-atom.jl:2359-2360, lookupAtom :2506 -> the unique-chain "
+                    "scan :2462-2469 finds the built-in \"clause\" atom registerBuiltinAtoms stored, :2555-2575), and \"clause\" is the built-in "
+                    "ATOM_clause either way; atom_name is read by no code in src/, only by the two asserts of test_clause_ref_swipl.jl's blob-type testset, which compare it with builtin_atom(\"clause\") (so does the mutant)"),
     dict(id="D1-60 the database does not call initDBRef!", file="src/pl-setup.jl", targets=T,
          old='''    initDBRef!(atoms)                          # initDBRef (setup:146): the clause blob type (D1)
 ''',
@@ -377,16 +378,11 @@ end
          old='''                protected_predicate(gd, ld, rcl.predicate) && return FFALSE
 ''',
          new=''''''),
-    dict(id="D1-96 the by-reference clause type is not compared with the term's", file=K, targets=T8,
+    dict(id="D1-96 the by-reference clause type is not compared with the term's (KILL c39-c43 of test_clause_ref_swipl.jl: a unit clause whose head is a doubly nested `:-`/`=>`/`?=>` compound)",
+         file=K, targets=T8,
          old='''                (rcl.flags & CLAUSE_TYPE_MASK) != hflags && return FFALSE
 ''',
-         new='''''',
-         equivalent="the term is built by _rule_term from the clause's own flags (src/pl-comp.jl:3786-3790): UNIT_CLAUSE gives the bare "
-                    "head (get_head_and_body_clause answers UNIT_CLAUSE for a non-neck, :3981), otherwise the neck of clause_functor "
-                    "(:3770-3777), whose SSU bits is_neck reads back (:3948-3952); the compiler sets UNIT_CLAUSE only for a clause without "
-                    "an SSU neck (:3205-3209, row c37: `e(1) => true` is SSU_COMMIT without UNIT_CLAUSE), so hflags == (flags & CLAUSE_TYPE_MASK) "
-                    "always. No flag F1b made settable (iso, protect_static_code) enters this path: they decide protected_predicate "
-                    "(:3564-3572), the line before"),
+         new=''''''),
     dict(id="D1-97 clause/3's reference is its body argument", file=K, targets=T8,
          old='''    A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
     return clause_ndet(ld, A1, A2, A3, A4, PL__ac, PL__ctx, IS_CLAUSE)''',
@@ -465,14 +461,16 @@ end'''),
     dict(id="D1-117 instance/2 answers a goal clause", file=R, targets=T,
          old='''    if (clause.flags & GOAL_CLAUSE) != 0 || !visibleClause(ld, clause, generation)''',
          new='''    if !visibleClause(ld, clause, generation)''',
-         equivalent="no goal clause reaches instance/2: the only reader that hands out a goal clause's blob is put_environment (src/pl-cont.jl:132, "
-                    "lookup_clref of the frame's clause, the `$cont$` of shift/1), and every frame between shift/1 and its reset/3 has FR_INRESET (set by "
-                    "reset/3 at src/pl-wam.jl:3353; setNextFrameFlags, src/pl-incl.jl:1761, FR_CLEAR_FLAGS does not clear it), so a control construct or "
-                    "call/N (N > 8) there runs through '$meta_call'/1, never a goal clause (src/pl-wam.jl:3761-3763, pl-vmi.c:5529-5535); a callback "
-                    "clears the flag (src/pl-wam.jl:2086) but shift/1 cannot pass a callback. The other PL_unify_clref/PL_put_clref callers hand out "
-                    "only the clauses assert/2, asserta/2, assertz/2, '$record_clause'/4 and clause/3 make (src/pl-comp.jl:3445, 3719, 3793, 3807, 3845). "
-                    "Probed against swipl 10.1.20 and the kernel, rows n21, n22 of test_clause_ref_swipl.jl and 16 variants (call/1 of a conjunction, a disjunction, "
-                    "an if-then-else, catch/3, forall/2, \\+, in a predicate body): the same answers, the continuation holds a '$meta_call'/3 system clause, never a goal clause"),
+         equivalent="no goal clause reaches instance/2: a goal clause (flags GOAL_CLAUSE, src/pl-comp.jl:3480, made only by i_metacall_clause, src/pl-wam.jl:4900) "
+                    "belongs to no definition, so the only reader that hands out its blob is put_environment (src/pl-cont.jl:123, :132, lookup_clref of the "
+                    "frame's clause, the `$cont$` of shift/1), and every frame between shift/1 and its reset/3 has FR_INRESET (set by reset/3 at "
+                    "src/pl-wam.jl:3988; setNextFrameFlags, src/pl-incl.jl:2220-2224, does not clear it), so a control construct or call/N (N > 8) there "
+                    "runs through '$meta_call'/1, never a goal clause (src/pl-wam.jl:4872-4875, pl-vmi.c:5529-5535); a callback clears the flag "
+                    "(src/pl-wam.jl:2684) but shift/1 cannot pass a callback. The other PL_unify_clref/PL_put_clref callers hand out only clauses of a "
+                    "definition (assert/2, asserta/2, assertz/2, '$record_clause'/4: src/pl-comp.jl:4261, :4275, :4313; clause/3 and the event, "
+                    "transaction, wrap, trie and tabling producers). Probed against swipl 10.1.20 and the kernel, rows n21, n22 of test_clause_ref_swipl.jl "
+                    "and 16 variants: the same answers, the continuation holds a '$meta_call'/3 system clause, never a goal clause. A reading argument "
+                    "(D1F-EQUIV-1), not a row: no path puts a goal-clause blob in a term"),
     dict(id="D1-118 instance/2 does not test that the clause is visible (KILL the D1-118 testset of test_clause_ref_swipl.jl: a reload has erased the old clause)",
          file=R, targets=T,
          old='''    if (clause.flags & GOAL_CLAUSE) != 0 || !visibleClause(ld, clause, generation)''',

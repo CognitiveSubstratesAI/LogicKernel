@@ -299,6 +299,31 @@ const _CASES = [
         "n22",
         "reset((shift(x), true), B, C), C = call_continuation(L), findall(I, (member(K, L), arg(2, K, Ref), ( instance(Ref, T) -> I = T ; I = no )), R0), R = B-R0"
     ),
+    # D1-96 (D1F-KILL-1): a UNIT clause whose head is itself a `:-/2`, `=>/2` or `?=>/2` compound is stored with UNIT_CLAUSE, but
+    # get_head_and_body_clause reads such a head as a neck and answers the neck's flag, so the clause-type test of clause_ndet's
+    # by-reference branch (`(rcl.flags & CLAUSE_TYPE_MASK) != hflags`, upstream pl-comp.c:7561) turns it away. Only a DOUBLY nested head
+    # gets past unify_head with the template, so the mutant without the test answers H = (r:-s), B = q where swipl 10.1.20 fails.
+    # `blob(Ref, T)` is the non-vacuity: the clause was stored (T = clause), the `no` is clause/3's or '$rule'/3's own refusal.
+    (
+        "c39",
+        "assertz((((r:-s):-q) :- true), Ref), blob(Ref, T), ( clause(H, B, Ref) -> R = T-yes(H-B) ; R = T-no )"
+    ),
+    (
+        "c40",
+        "assertz((((r:-s):-q) :- true), Ref), blob(Ref, T), ( '\$rule'(H, Rl, Ref) -> R = T-yes(H-Rl) ; R = T-no )"
+    ),
+    (
+        "c41",
+        "assertz((((r=>s)=>q) :- true), Ref), blob(Ref, T), ( clause(H, B, Ref) -> R = T-yes(H-B) ; R = T-no )"
+    ),
+    (
+        "c42",
+        "assertz(('?=>'('?=>'(r, s), q) :- true), Ref), blob(Ref, T), ( clause(H, B, Ref) -> R = T-yes(H-B) ; R = T-no )"
+    ),
+    (
+        "c43",
+        "assertz((((r=>s)=>q) :- true), Ref), blob(Ref, T), ( '\$rule'(H, Rl, Ref) -> R = T-yes(H-Rl) ; R = T-no )"
+    ),
     # LAST: nothing follows (the program's last row)
     ("z01", "assertz(d(1), Ref), blob(Ref, T), R = T")
 ]
@@ -463,6 +488,13 @@ _swipl() = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("sw
         @test any(l -> startswith(l, "t_c07 ") && occursin(_codes("m1"), l), sw)   # a qualified head back from a reference
         @test any(l -> startswith(l, "t_c21 ") && occursin(_codes("=>"), l), sw)   # '$rule'/3 by reference: the neck
         @test any(l -> l == "t_c32", sw)                                         # a row that FAILS has a line with no answer
+        # D1-96 (c39-c43): swipl's own lines say the clause was stored (the blob type `clause`) and the by-reference read is refused (`no`)
+        # for each doubly nested head; a line with an answer `yes(` would be the mutant's
+        for n in 39:43
+            ls = filter(l -> startswith(l, "t_c$n "), sw)
+            @test length(ls) == 1 && occursin(_codes("clause"), only(ls)) && occursin(_codes("no"), only(ls))
+            @test !any(l -> occursin(_codes("yes"), l), ls)
+        end
         @test count(
             l -> any(
                 startswith(l, "t_c$n ") && occursin(_codes("no"), l) for n in (33, 35, 36)
