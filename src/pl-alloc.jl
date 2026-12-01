@@ -244,6 +244,118 @@ function top_of_stack(
     return depth
 end
 
+# Push a goal to the stack. This code uses low-level primitives to avoid stack shifts. The goal is a
+# term `Module:Head`, where each Head argument is a primitive (var, atom, number, string), a term
+# `'[|]'(Length, Tail)` for a list of length Length, a term `'[|]'(cyclic_term, [])` if the list is
+# cyclic, otherwise a term `Name/Arity` to indicate the principal functor.
+
+# PORT: pl-alloc.c size_frame_term
+# DIVERGES: a frame is a pool index; `deRef(p)` and `isTerm(*p)` are `_deref_loc`'s answer for the
+# argument slot's location. The room test that reads the sum upstream is described at
+# `push_overflow_context` below; the kernel's `push_goal` allocates by it.
+"An upper bound of the global cells `push_goal` lays for frame `fr` (pl-alloc.c)."
+function size_frame_term(ld::PL_local_data{T}, fr::Int)::Int where {T}
+    f = ld.frames[fr]
+    arity = (f.predicate::Definition{T}).arity
+    size = 4 + 3 + arity + 1
+
+    for i in 0:(arity - 1)
+        k, w, _ = _deref_loc(ld, -(argFrameP(f.base, i) + 1))
+        if k == DU_WORD && _is_gcompound(w)         # isTerm(*p)
+            size += 3                               # one of f/n, [Len] or [c]
+        end
+    end
+
+    return size
+end
+
+# ORIGINAL: upstream's `*p++ = *a` and `*ad++ = *tail` on a dereferenced term that is no compound,
+# from `_deref_loc`'s answer: the cell `p`, fresh from `allocGlobalCells!`, already is the variable
+# upstream's copy of an unbound cell makes (`setVar`); a slot's side value gets a word of its own
+# (`_value_word!`); every other word, an attributed variable's too, is copied.
+"Copy into the fresh global cell `p` the dereferenced non-compound `(k, w)`."
+function _push_deref_cell!(ld::PL_local_data{T}, p::Int, k::UInt8, w::word)::Nothing where {T}
+    if k == DU_VALUE
+        ld.gstack[p] = _value_word!(ld, w)
+    elseif k != DU_CELL
+        ld.gstack[p] = w
+    end
+    return nothing
+end
+
+# PORT: pl-alloc.c push_goal
+# DIVERGES: a frame is a pool index; the module is read from the database's table by its index
+# (`definition.module_`), the functor and name words are looked up from the definition's symbol. The
+# cells are allocated at once, before they are written (`allocGlobalCells!` moves `gTop`; upstream
+# writes above `gTop` and moves it afterwards): their number is `size_frame_term`'s, one less for
+# arity 0, where upstream's `gTop` ends one cell below its sum.
+"Lay `frame(Level, Module:Goal, [])` for frame `fr` on the global stack; its compound word (pl-alloc.c)."
+function push_goal(ld::PL_local_data{T}, fr::Int)::word where {T}
+    f = ld.frames[fr]
+    def = f.predicate::Definition{T}
+    arity = def.arity
+    p = allocGlobalCells!(ld, size_frame_term(ld, fr) - (arity > 0 ? 0 : 1))    # Word p = gTop
+    r = consPtr(p, TAG_COMPOUND | STG_GLOBAL)       # consCompound(p)
+
+    ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :frame)), 3)   # FUNCTOR_frame3
+    ld.gstack[p + 1] = consInt(Int64(levelFrame(f)))
+    ld.gstack[p + 2] = consPtr(p + 4, TAG_COMPOUND | STG_GLOBAL)    # consCompound(&p[4])
+    ld.gstack[p + 3] = ld.atom_nil_w                # reserved
+    p += 4
+
+    ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :(:))), 2)     # FUNCTOR_colon2
+    ld.gstack[p + 1] = _atom_word!(ld, _query_gd(ld).modules[def.module_].atom)   # predicate->module->name
+    if arity > 0
+        ld.gstack[p + 2] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)    # consCompound(&p[3])
+        p += 3
+        ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), arity)  # functor->functor
+        p += 1
+        ad = p + arity                              # argument descriptions
+        for i in 0:(arity - 1)
+            a = -(argFrameP(f.base, i) + 1)         # argFrameP(fr, i)
+
+            k, w, _ = _deref_loc(ld, a)             # deRef(a)
+            if k == DU_WORD && _is_gcompound(w)     # isTerm(*a)
+                ld.gstack[p] = consPtr(ad, TAG_COMPOUND | STG_GLOBAL)  # *p++ = consCompound(ad)
+                p += 1
+
+                if _is_list_word(ld, k, w)          # isList(*a)
+                    len, tk, tw, _ = skip_list_cells(ld, a)     # skip_list(a, &tail), deRef(tail)
+
+                    ld.gstack[ad] = ld.functor_dot2             # FUNCTOR_dot2
+                    if _is_list_word(ld, tk, tw)    # isList(*tail)
+                        ld.gstack[ad + 1] = _atom_word!(ld, mk_sym(T, :cyclic_term))
+                        ld.gstack[ad + 2] = ld.atom_nil_w
+                    else
+                        ld.gstack[ad + 1] = consInt(len)
+                        if tk == DU_WORD && _is_gcompound(tw)       # isTerm(*tail)
+                            ld.gstack[ad + 2] = _atom_word!(ld, mk_sym(T, :compound))
+                        else
+                            _push_deref_cell!(ld, ad + 2, tk, tw)   # *ad++ = *tail
+                        end
+                    end
+                else
+                    fd = valueFunctor(ld.functors, ld.gstack[valPtr(w)])    # valueFunctor(functorTerm(*a))
+
+                    ld.gstack[ad] = lookupFunctorDef(                       # FUNCTOR_divide2
+                        ld.functors, _atom_word!(ld, mk_sym(T, :/)), 2
+                    )
+                    ld.gstack[ad + 1] = fd.name
+                    ld.gstack[ad + 2] = consInt(fd.arity)
+                end
+                ad += 3
+            else
+                _push_deref_cell!(ld, p, k, w)      # *p++ = *a
+                p += 1
+            end
+        end
+    else
+        ld.gstack[p + 2] = _atom_word!(ld, def.name)    # functor->name
+    end
+
+    return r
+end
+
 # ORIGINAL: upstream writes each pair of the context in line (`*p++ = value; *p++ = ATOM_key;`); the
 # atom word of a key is looked up here, so the two statements are one function.
 "Lay the dict pair `value`, `key` at the cells `p`, `p+1`; the position after it."
@@ -260,7 +372,8 @@ end
 # DIVERGES (PARTIAL; audit D-1168 (1), step 2 in progress): the dict this function lays has the fixed
 # keys (`stack_limit`, `localused`, `globalused`, `trailused`, `depth`, `environments`, `choicepoints`).
 # `find_non_terminating_recursion` and `top_of_stack` above find the frames of upstream's one optional
-# key (`cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`).
+# key (`cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`);
+# `push_goal` above lays one element of that list.
 #   * The cells are allocated at once (`allocGlobalCells!`), which moves `gTop`; upstream writes above
 #     `gTop` and moves it afterwards. So `globalused` is read BEFORE the allocation, to count what
 #     upstream's counts: the stack without the dict.
