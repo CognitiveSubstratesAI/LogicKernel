@@ -151,7 +151,11 @@ end
 # `fatalError("Could not allocate memory: %s", OsError())`: the process ends and Prolog sees nothing, no
 # exception and nothing for catch/3. In the kernel an allocation Julia cannot make is its `OutOfMemoryError`.
 # `PL_next_solution` (pl-wam.jl) takes only a `PrologThrow` into Prolog's exception handling: for any other
-# exception it closes the query (`_abandon_query`) and rethrows, so the HOST gets a step's `OutOfMemoryError`.
+# exception it closes the query (`_abandon_query`) and rethrows, so a step's `OutOfMemoryError` that gets that far
+# goes to the HOST. Not every one gets that far: four bare `catch` blocks in src/ return a value and do not
+# rethrow, so an `OutOfMemoryError` raised inside their `try` stops there: `leapsecs_read` (src/os/pl-libtai.jl),
+# `_timezone_seconds` (src/os/pl-prologflag.jl), the `ispath` call of `_open_julia_file` (src/os/pl-stream.jl)
+# and `_functor_arity_checked` (src/pl-gc.jl).
 # Test: test/foreign/test_query_out_of_memory.jl; it raises the error at ONE point of a step (a host value's
 # equality, during head unification), not by exhausting memory.
 

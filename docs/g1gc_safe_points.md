@@ -85,7 +85,7 @@ Upstream rows: `ensureGlobalSpace`/`ensureStackSpace`/`ensureTrailSpace`/ENSURE_
 
 | upstream | function | text | kernel place | held across the call | verdict | action |
 |---|---|---|---|---|---|---|
-| pl-alloc.c:811 | allocGlobal | `if ( !ensureGlobalSpace(n, ALLOW_GC) )` | src/pl-alloc.jl:236 allocGlobalCells! (grows on demand); the one caller that has a check: copy_term_refs (site above) | every builtin calls it holding positions | **NOT-A-SAFE-POINT** | BY DESIGN: allocGlobalCells! is not a safe point (called with positions held, and growth never fails here) |
+| pl-alloc.c:811 | allocGlobal | `if ( !ensureGlobalSpace(n, ALLOW_GC) )` | src/pl-alloc.jl:240 allocGlobalCells! (grows on demand); the one caller that has a check: copy_term_refs (site above) | every builtin calls it holding positions | **NOT-A-SAFE-POINT** | BY DESIGN: allocGlobalCells! is not a safe point (called with positions held, and growth never fails here) |
 | pl-alloc.c:1013 | put_double | `if ( !ensureGlobalSpace(2+WORDS_PER_DOUBLE, ALLOW_GC) )` | no kernel counterpart (put_double: a float is a value-table word, D1) | (n/a) | **NO-COUNTERPART** | as pl-gmp.c |
 | pl-arith.c:4778 | is/2 | `if ( !ensureGlobalSpace(0, ALLOW_GC) )	/* see (*) */` | no ensureGlobalSpace in pl-arith.jl is/2 | (n/a) | **NO-COUNTERPART** | left to the arithmetic owner (R2 ARITH) |
 | pl-attvar.c:212 | bind_attvar_const | `bool rc = ensureGlobalSpace(0, ALLOW_GC);` | src/pl-attvar.jl:267 bind_attvar_const | `p` (global position of the attvar) and `c` (a word) held ACROSS the call; upstream pushes both (PushPtr(p), PushVal(c)) | **SAFE** | site `bind_attvar_const` (G1-B): `PushPtr!`/`PushVal!` and `PopVal!`/`PopPtr!` (src/pl-fli.jl, the tmp.h handles) around the call, ALLOW_GC passed only when the CALLER passes it (`flags`, default 0): `functor/3` and `compound_name_arity/3` through `PL_unify_functor`/`PL_unify_compound`; the run-loop callers (H_RFUNCTOR, H_RLIST, H_LIST_FF, `_unify_const_loc`) and the Julia helpers that hold positions pass 0 until G1-D |
@@ -244,13 +244,13 @@ Upstream rows: `ensureGlobalSpace`/`ensureStackSpace`/`ensureTrailSpace`/ENSURE_
 | pl-vmi.c:6935 deep_backtrack CHP_CLAUSE `handleSignals()` | a pending signal at a clause retry | src/pl-wam.jl:6748 `# GC-POINT pl-vmi.c:6932-6939` | the registers | SAFE-REGISTERS | wired G1-C |
 | pl-gc.c:4583 pl_garbage_collect (GC_USER) | `garbage_collect/0` | src/pl-gc.jl:382 pl_garbage_collect: `garbageCollect(ld, GC_USER; vmi_state_of=get_vmi_state)` | term_t only (foreign call from the VM) | SAFE | collects since G1-2b; no ensure site |
 | pl-setup.c:1868 set_stack_limit (GC_USER) | garbageCollect(GC_USER) before trimStacks(true), when the new limit is below the use | src/pl-setup.jl:877 set_stack_limit!: garbageCollect(ld, Int(GC_USER); vmi_state_of=get_vmi_state) (G1 chunk 10a) | term_t only | SAFE | wired |
-| pl-alloc.c:1880 the idle hook (`LD->trim_stack_requested`) | | src/pl-alloc.jl:292 thread_idle(long): the trim only (`trimStacks!(ld, true)`), no `garbageCollect(GC_USER)` | | NO-COUNTERPART | DIVERGES (G1), dispatcher's ruling: a declined collection would otherwise stop trimming |
+| pl-alloc.c:1880 the idle hook (`LD->trim_stack_requested`) | | src/pl-alloc.jl:304 thread_idle(long): the trim only (`trimStacks!(ld, true)`), no `garbageCollect(GC_USER)` | | NO-COUNTERPART | DIVERGES (G1), dispatcher's ruling: a declined collection would otherwise stop trimming |
 | pl-gc.c:4646 makeMoreStackSpace (`LD->gc.inferences != statistics.inferences`) | `garbageCollect(gc_reason)` with ALLOW_GC | src/pl-gc.jl:79 makeMoreStackSpace (G1-C4, eadce8f8), the test as written | the caller's: see Table B and Table A pl-copyterm.c:847 | SAFE | ported; collects only for a caller passing ALLOW_GC |
 
 ## Table D: places that never collect upstream (not safe points)
 
 `growLocalSpace(.., ALLOW_SHIFT)` everywhere (pl-vmi.c:145, 296, 1911, 2712, 5568, pl-wam.c:388); `makeMoreStackSpace(.., ALLOW_SHIFT)` without ALLOW_GC
-(pl-prims.c:3689, 3917, 4080); `allocGlobalNoShift` (pl-alloc.c; kernel pl-alloc.jl:209); `ensureTrailSpace`/`grow_trail_ptr` (the kernel's trail grows on demand: BY DESIGN no safe point).
+(pl-prims.c:3689, 3917, 4080); `allocGlobalNoShift` (pl-alloc.c; kernel pl-alloc.jl:213); `ensureTrailSpace`/`grow_trail_ptr` (the kernel's trail grows on demand: BY DESIGN no safe point).
 
 ## Counts (Table A, 129 rows at this commit)
 
