@@ -94,8 +94,14 @@ function _c4_swipl_lines(path::String, names::Vector{String})::Vector{String}
 end
 
 const _C4_CASES = [
-    ("c01", raw"copy_term([X], f(X,Y), Vs, T), Vs = [V], T = f(V2, Z), V == V2, V \== X, Z == Y, R = yes"),
-    ("c02", raw"copy_term([X], f(X,Y,X), Vs, T), T = f(A,B,C), A == C, B == Y, A \== X, Vs = [A], R = yes"),
+    (
+        "c01",
+        raw"copy_term([X], f(X,Y), Vs, T), Vs = [V], T = f(V2, Z), V == V2, V \== X, Z == Y, R = yes"
+    ),
+    (
+        "c02",
+        raw"copy_term([X], f(X,Y,X), Vs, T), T = f(A,B,C), A == C, B == Y, A \== X, Vs = [A], R = yes"
+    ),
     ("c03", raw"copy_term([], f(X), Vs, T), Vs = [], T = f(Z), Z == X, R = yes"),
     ("c04", raw"size_abstract_term(1, f(g(h(a)),b), T), R = T"),
     ("c05", raw"size_abstract_term(0, f(a,b), T), R = T"),
@@ -106,22 +112,52 @@ const _C4_CASES = [
     ("c10", raw"copy_term([a,X], f(X), Vs, T), R = Vs-T"),
     ("c11", raw"copy_term(g(X,h(Y)), f(X,Y,Z), Vs, T), R = Vs-T"),
     ("c12", raw"copy_term(V, f(X), Vs, T), Vs \== V, T = f(Z), Z == X, R = yes"),
-    ("c13", raw"put_attr(X, a, 1), copy_term([X], f(X), Vs, T), Vs = [V], get_attr(V, a, A), R = A"),
-    ("c14", raw"put_attr(X, a, 1), copy_term_nat([X], f(X), Vs, T), Vs = [V], ( get_attr(V, a, _) -> R = attr ; R = noattr )"),
-    ("c15", raw"put_attr(X, a, 1), copy_term([], f(X), Vs, T), T = f(Z), ( Z == X -> R = same ; R = differ )"),
-    ("c16", raw"put_attr(X, a, g(Y)), copy_term([X], f(X), Vs, T), Vs = [V], get_attr(V, a, g(W)), ( W == Y -> R = same ; R = differ )"),
-    ("c17", raw"copy_term_nat([X], f(X,Y), Vs, T), Vs = [V], T = f(V2, Z), V == V2, V \== X, Z == Y, R = yes"),
-    ("c18", raw"put_attr(X, a, 1), copy_term_nat([], f(X), Vs, T), T = f(Z), ( Z == X -> R = same ; R = differ )"),
-    ("c19", raw"S = h(X), copy_term([X], f(S,S), Vs, T), T = f(A,B), ( same_term(A, B) -> R = shared ; R = apart )"),
-    ("c20", raw"S = h(a), copy_term([X], f(X,S,S), Vs, T), T = f(_,A,B), ( same_term(A, S), same_term(B, S) -> R = shared ; R = apart )"),
-    ("c21", raw"copy_term([X], f(X,X), Vs, T), T = f(A,B), A == B, Vs = [V], V == A, R = yes"),
+    (
+        "c13",
+        raw"put_attr(X, a, 1), copy_term([X], f(X), Vs, T), Vs = [V], get_attr(V, a, A), R = A"
+    ),
+    (
+        "c14",
+        raw"put_attr(X, a, 1), copy_term_nat([X], f(X), Vs, T), Vs = [V], ( get_attr(V, a, _) -> R = attr ; R = noattr )"
+    ),
+    (
+        "c15",
+        raw"put_attr(X, a, 1), copy_term([], f(X), Vs, T), T = f(Z), ( Z == X -> R = same ; R = differ )"
+    ),
+    (
+        "c16",
+        raw"put_attr(X, a, g(Y)), copy_term([X], f(X), Vs, T), Vs = [V], get_attr(V, a, g(W)), ( W == Y -> R = same ; R = differ )"
+    ),
+    (
+        "c17",
+        raw"copy_term_nat([X], f(X,Y), Vs, T), Vs = [V], T = f(V2, Z), V == V2, V \== X, Z == Y, R = yes"
+    ),
+    (
+        "c18",
+        raw"put_attr(X, a, 1), copy_term_nat([], f(X), Vs, T), T = f(Z), ( Z == X -> R = same ; R = differ )"
+    ),
+    (
+        "c19",
+        raw"S = h(X), copy_term([X], f(S,S), Vs, T), T = f(A,B), ( same_term(A, B) -> R = shared ; R = apart )"
+    ),
+    (
+        "c20",
+        raw"S = h(a), copy_term([X], f(X,S,S), Vs, T), T = f(_,A,B), ( same_term(A, S), same_term(B, S) -> R = shared ; R = apart )"
+    ),
+    (
+        "c21",
+        raw"copy_term([X], f(X,X), Vs, T), T = f(A,B), A == B, Vs = [V], V == A, R = yes"
+    ),
     ("c22", raw"copy_term_nat([X,Y], f(X,Y), Vs, T), R = Vs-T"),
     ("c23", raw"copy_term([X], f(Y), Vs, T), R = Vs-T"),
     ("c24", raw"copy_term(foo, bar, Vs, T), R = Vs-T"),
     ("c25", raw"copy_term([X], X, Vs, T), Vs = [V], T == V, V \== X, R = yes"),
     ("c26", raw"copy_term([X], f(X), [a], T), R = T"),
     ("c30", raw"size_abstract_term(2, f(g(h(a)),b), T), R = T"),
-    ("c31", raw"put_attr(X, a, 1), size_abstract_term(5, f(X), T), T = f(V), get_attr(V, a, A), R = A"),
+    (
+        "c31",
+        raw"put_attr(X, a, 1), size_abstract_term(5, f(X), T), T = f(V), get_attr(V, a, A), R = A"
+    ),
     ("c32", raw"size_abstract_term(2, f(X,Y,X), T), R = T"),
     ("c33", raw"size_abstract_term(0, a, T), R = T"),
     ("c34", raw"size_abstract_term(0, X, T), R = T"),
@@ -131,9 +167,15 @@ const _C4_CASES = [
     ("c38", raw"S = g(h(a)), size_abstract_term(2, f(S,S), T), R = T"),
     ("c39", raw"size_abstract_term(1, f(a), T), R = T"),
     ("c40", raw"size_abstract_term(2, f(g(a,b),h(c)), T), R = T"),
-    ("c41", raw"size_abstract_term(4, f(g(X),h(X)), T), T = f(g(A),h(B)), ( A == B -> R = same ; R = differ )"),
+    (
+        "c41",
+        raw"size_abstract_term(4, f(g(X),h(X)), T), T = f(g(A),h(B)), ( A == B -> R = same ; R = differ )"
+    ),
     ("c42", raw"size_abstract_term(1, f(g(X)), T), R = T"),
-    ("c43", raw"size_abstract_term(1, f(g(X)), T), T = f(A), ( A == X -> R = same ; R = fresh )"),
+    (
+        "c43",
+        raw"size_abstract_term(1, f(g(X)), T), T = f(A), ( A == X -> R = same ; R = fresh )"
+    ),
     ("b43", raw"size_abstract_term(foo, a, _)"),
     ("b44", raw"size_abstract_term(-1, a, _)"),
     ("b45", raw"size_abstract_term(_, a, _)"),
@@ -198,7 +240,8 @@ const _C4_PINNED = [
 "The program's text for `cases`, each wrapped as the driver expects."
 _c4_text(cases) =
     join([
-        "t_$(id)(R) :- catch(($g), error(SsuE, _), R = raised(SsuE)).\n" for (id, g) in cases
+        "t_$(id)(R) :- catch(($g), error(SsuE, _), R = raised(SsuE)).\n" for
+        (id, g) in cases
     ])
 
 function _c4_file(cases)::Tuple{String, Vector{String}}
@@ -296,8 +339,14 @@ end
     # the size error rows: type_error(integer, foo), domain_error(not_less_than_zero, -1), instantiation_error, representation_error(size_t)
     @test occursin("[116,121,112,101,95,101,114,114,111,114]", rp("b43"))
     @test occursin("[100,111,109,97,105,110,95,101,114,114,111,114]", rp("b44"))
-    @test occursin("[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]", rp("b45"))
-    @test occursin("[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]", rp("c46"))
+    @test occursin(
+        "[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]",
+        rp("b45")
+    )
+    @test occursin(
+        "[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]",
+        rp("c46")
+    )
     @test occursin("[115,105,122,101,95,116]", rp("c46"))
     # a size past typemax(Int) up to 2^64-1 abstracts nothing the term has
     for id in ("c44", "c45", "c47")

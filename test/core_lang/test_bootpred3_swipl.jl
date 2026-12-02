@@ -378,7 +378,7 @@ const _B3_KNOWN = Dict{String, String}(
     # no event `this_thread_exit` in the kernel's build ENGINES=OFF (pl-event.c:208-238 ends in domain_error(event, this_thread_exit) for a name without a row; src/pl-event.jl
     # DIVERGES; audit D-0716 Q2/Q3): the threaded oracle answers yes (the pin above), the second oracle is MULTI_THREADED=OFF ENGINES=OFF
     # (test/core_lang/test_event_threads_off_swipl.jl, checklist item)
-    "t_bp3l26" => "t_bp3l26 c[116,95,98,112,51,108,50,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,105,115,95,116,104,114,101,97,100,95,101,120,105,116])))",
+    "t_bp3l26" => "t_bp3l26 c[116,95,98,112,51,108,50,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,105,115,95,116,104,114,101,97,100,95,101,120,105,116])))"
 )
 
 function _b3_file()::Tuple{String, Vector{String}}
