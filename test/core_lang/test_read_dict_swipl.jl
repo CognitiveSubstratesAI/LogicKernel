@@ -615,9 +615,7 @@ function _rdd_file(
 end
 
 "The kernel's lines for `names` after consulting `path`, as the driver writes swipl's; the database, for the white-box tests."
-function _rdd_kernel(
-    path::String, names::Vector{String}; mode::Union{Nothing, String}=nothing
-)
+function _rdd_kernel(path::String, names::Vector{String})
     gd = LK.PL_global_data{_RDD}()
     ld = LK.PL_local_data{_RDD}(gd)
     # the module's var_tag is set by the file's own directive atop (`:- set_prolog_flag(var_tag, Mode).`, as swipl's): the flag's write arm
@@ -681,8 +679,8 @@ end
     "attvar" => _RDD_MODE_ATTVAR,
     "#" => _RDD_MODE_DYNDICT
 )
-    f, names = _rdd_file(_RDD_MODE_CASES, false)
-    kl, _, _ = _rdd_kernel(f, names; mode=m)
+    f, names = _rdd_file(_RDD_MODE_CASES, false; mode=m)    # the directive atop is the only way the mode reaches the kernel
+    kl, _, _ = _rdd_kernel(f, names)
     @test length(kl) == length(pins)
     for (k, p) in zip(kl, pins)
         k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
