@@ -25,7 +25,7 @@
 # write/1,2, writeq/1,2, writeln/1,2, print/1,2, write_term/2,3 and their options, nl/0,1, over
 # the standard streams (src/os/pl-file.jl); since R1e's canonical write_canonical/1,2
 # (`numberVars`). Since WR2: write_term/2,3's `integer_format`/`float_format` (through `do_format`) and
-# `blobs(portray)` (`writeAtom`). Never: attributed variables, dicts, blobs other than the reserved symbols.
+# `blobs(portray)` (`writeAtom`). Since PORT-F4: dicts (`writeDictStart`). Never: attributed variables, blobs other than the reserved symbols.
 
 # PORT: pl-write.c NaN_value
 # DIVERGES: the exponent field is replaced on the bits (`reinterpret`), where upstream writes it
@@ -377,6 +377,15 @@ const W_COMPOUND_ARG = 0
 # PORT: pl-write.c W_BLOCK_OP
 "writeTerm()'s location of a term: the block of a `{}` or `[]` block operator (pl-write.c)."
 const W_BLOCK_OP = 0
+# PORT: pl-write.c W_KEY
+"writeTerm()'s location of a term: a dict's key (pl-write.c)."
+const W_KEY = 0
+# PORT: pl-write.c W_VALUE
+"writeTerm()'s location of a term: a dict's value (pl-write.c)."
+const W_VALUE = 0
+# PORT: pl-write.c W_TAG
+"writeTerm()'s location of a term: a dict's tag (pl-write.c)."
+const W_TAG = 0
 # PORT: pl-write.c W_PREFIX_ARG
 "writeTerm()'s location of a term: `f arg` (pl-write.c)."
 const W_PREFIX_ARG = W_OP_ARG
@@ -426,11 +435,11 @@ mutable struct wsub
 end
 
 # PORT: pl-write.c wframe
-# DIVERGES: the union's members are fields (`bclose`, `list`, `head`, `parens`); the functor is the
-# atom's symbol (upstream: an `atom_t`). Since L1d step 7b the level holds TERM REFERENCES, as
-# upstream (`t`, `arg`, the list's `list` and `head`), in a foreign frame of the level (`fid`),
-# which `writeTerm` closes when the level is done. NOT PORTED: the dict fields (`u.dict`: the kernel
-# has no dicts).
+# DIVERGES: the union's members are fields (`bclose`, `list`, `head`, `parens`, and `u.dict`'s `order`, `pairs`,
+# `av` as `dict_order`, `dict_pairs`, `dict_av`); the functor is the atom's symbol (upstream: an `atom_t`). Since
+# L1d step 7b the level holds TERM REFERENCES, as upstream (`t`, `arg`, the list's `list` and `head`), in a foreign
+# frame of the level (`fid`), which `writeTerm` closes when the level is done. `dict_order` is a Julia vector the
+# collector frees, where upstream `malloc`s it and `discard_wframe` frees it.
 "A level of `writeTerm`: what remains to be written when its subterm is done (pl-write.c)."
 mutable struct wframe{T}
     fid::Int                        # foreign frame of the level
@@ -448,10 +457,13 @@ mutable struct wframe{T}
     list::term_t                    # WF_LIST_*, WF_DOT_*: remainder of the list
     head::term_t
     parens::Int                     # WF_DOT_*: parens to close
+    dict_order::Vector{Int}         # WF_DICT_*: the pair indexes in key order (`u.dict.order`)
+    dict_pairs::Int                 # WF_DICT_*: the number of pairs (`u.dict.pairs`)
+    dict_av::term_t                 # WF_DICT_*: two references, the key and the value of the pair (`u.dict.av`)
 end
 
 wframe{T}(z::T) where {T} =
-    wframe{T}(0, 0, 0, 0, z, 0, 0, 0, 0x00, WF_LEAF, false, 0, 0, 0, 0)
+    wframe{T}(0, 0, 0, 0, z, 0, 0, 0, 0x00, WF_LEAF, false, 0, 0, 0, 0, Int[], 0, 0)
 
 # PORT: pl-write.c write_options
 # DIVERGES: the writer's database (`gd`: the operator table, `user:portray/1`) and local data (`ld`:
@@ -1676,6 +1688,44 @@ function writeListElemDone(
     return sub_term(f, WF_LIST_ELEM, sub, head, 999, W_LIST_ARG)
 end
 
+# ── dicts (pl-write.c) ────────────────────────────────────────────────────────────
+
+# PORT: pl-write.c writeDictKey
+"Write `}` when the pairs are done, else ask for the key of the pair `f.n` (in key order) (pl-write.c)."
+function writeDictKey(
+    options::write_options{T}, f::wframe{T}, sub::wsub
+)::Int where {T}
+    f.n >= f.dict_pairs && return Putc(Int('}'), options.out) ? 1 : 0
+
+    pl_dict_pair(options.ld, f.t, f.dict_order, f.n, f.dict_av)
+
+    return sub_term(f, WF_DICT_KEY, sub, f.dict_av + 0, 1200, W_KEY)
+end
+
+# PORT: pl-write.c writeDictStart
+# DIVERGES: the order of the pairs is the vector `pl_dict_sort_indexes` returns (no `malloc`, so no `PL_no_memory`).
+"Start the dict term reference `t` holds: ask for its tag, then `{` and the pairs in key order follow (pl-write.c)."
+function writeDictStart(
+    t::term_t, options::write_options{T}, f::wframe{T}, sub::wsub
+)::Int where {T}
+    ld = options.ld
+    pairs = pl_dict_pairs(ld, t)
+
+    f.kind = WF_DICT_TAG
+    f.dict_pairs = pairs
+    f.dict_order = pl_dict_sort_indexes(ld, t, pairs)
+    f.n = 0
+
+    av = PL_new_term_refs(ld, 2)
+    av == 0 && return 0
+    f.dict_av = av
+    class = PL_new_term_ref(ld)
+    class == 0 && return 0
+    _PL_get_arg(ld, 1, t, class) || return 0
+
+    return sub_term(f, WF_DICT_TAG, sub, class, 1200, W_TAG)
+end
+
 # PORT: pl-write.c writeCloseParens
 "Close the dotted notation's parentheses (pl-write.c)."
 function writeCloseParens(options::write_options, f::wframe)::Bool
@@ -1832,8 +1882,8 @@ end
 # DIVERGES: an atom that is an operator, written between parentheses as an operator's argument,
 # returns false if a write fails, where upstream goes on to write it as a compound of no arguments
 # into the failed stream (false all the same). A compound with no symbol head (`$expr/n`) is
-# written `'$expr'(Child, …)` (`PL_get_name_arity`'s DIVERGES). NOT PORTED: dicts (the kernel has
-# none).
+# written `'$expr'(Child, …)` (`PL_get_name_arity`'s DIVERGES). The dict branch leaves
+# the comparison of the functor with `ATOM_dict` to `PL_is_dict` (its `is_dict_functor`: `dict`/odd), after `isodd(arity)`.
 """
 Write the term term reference `t` holds at priority `prec` completely (1; 0 on error), or up to
 its first subterm, filling `f` and `sub` (`WF_SUB`) (pl-write.c).
@@ -1912,6 +1962,10 @@ function writeTerm2(
     # handle lists
     _is_text_atom_key(functor, options.k_dot) && arity == 2 &&
         return writeListStart(t, options, f, sub)
+
+    # handle dicts
+    !_ison(options, PL_WRT_NODICT) && isodd(arity) && PL_is_dict(ld, t) &&
+        return writeDictStart(t, options, f, sub)
 
     # operators
     if !_ison(options, PL_WRT_IGNOREOPS) ||
@@ -2009,6 +2063,22 @@ function writeTermResume(
     k == WF_LIST_TAIL && return Putc(Int(']'), out) ? 1 : 0
     k == WF_DOT_HEAD && return writeDotHeadDone(options, f, sub)
     k == WF_DOT_TAIL && return writeCloseParens(options, f) ? 1 : 0
+    if k == WF_DICT_TAG
+        Putc(Int('{'), out) || return 0
+
+        return writeDictKey(options, f, sub)
+    end
+    if k == WF_DICT_KEY
+        PutToken(":", out, options.flags, out_var_prefix(options)) != 0 || return 0
+
+        return sub_term(f, WF_DICT_VALUE, sub, f.dict_av + 1, 999, W_VALUE)
+    end
+    if k == WF_DICT_VALUE
+        f.n += 1
+        f.n < f.dict_pairs && !PutComma(options) && return 0
+
+        return writeDictKey(options, f, sub)
+    end
     k == WF_PREFIX_BLOCK && return writePrefixArg(options, f, sub)
     k == WF_POSTFIX_ARG && return writePostfixOp(options, f, sub)
     k == WF_INFIX_ARG1 && return writeInfixOp(options, f, sub)
@@ -2018,7 +2088,7 @@ function writeTermResume(
     end
     k == WF_CANON_ARG && return writeCanonArg(options, f, sub)
 
-    # WF_LEAF, and the dict kinds (no dicts)
+    # WF_LEAF
     error("writeTermResume: a level of kind $k")    # assert(0)
 end
 
@@ -2027,7 +2097,7 @@ end
 # pushes a copy of a local frame onto a segstack, which cannot fail here: no `PL_no_memory`); a
 # call nested in a level (writeAttributes) uses the pool above that level (`options.fbase`), as
 # upstream's segstack is a local of each call; no
-# `discard_wframe` (it frees a dict's order: no dicts); no signals (`PL_handle_signals`).
+# `discard_wframe` (it frees a dict's order, which the collector frees here); no signals (`PL_handle_signals`).
 "Write the term term reference `t` holds at priority `prec`, depth by depth on an explicit stack — no recursion (pl-write.c)."
 function writeTerm(
     t::term_t, prec::Int, options::write_options{T}, flags::Int

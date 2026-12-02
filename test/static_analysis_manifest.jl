@@ -1294,6 +1294,12 @@ function _manifest_index(T)
             false
         ),
         (LK.writeListElemDone, Tuple{LK.write_options{T}, LK.wframe{T}, LK.wsub}, false),
+        (LK.writeDictKey, Tuple{LK.write_options{T}, LK.wframe{T}, LK.wsub}, false),
+        (
+            LK.writeDictStart,
+            Tuple{Int64, LK.write_options{T}, LK.wframe{T}, LK.wsub},
+            false
+        ),
         (LK.writeCloseParens, Tuple{LK.write_options{T}, LK.wframe{T}}, false),
         (LK.writeDotHeadDone, Tuple{LK.write_options{T}, LK.wframe{T}, LK.wsub}, false),
         (LK.writePrefixArg, Tuple{LK.write_options{T}, LK.wframe{T}, LK.wsub}, false),
