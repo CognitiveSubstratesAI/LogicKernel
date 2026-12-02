@@ -37,4 +37,6 @@ CASES = [
  ("fw36", "fw_run(none, t17(true), R)"),
  ("fw37", "fw_run(none, t18, R)"),
  ("fw38", "fw_run(none, t18bad, R)"),
+ ("fw39", "fw_run(none, t39, R)"),
+ ("fw40", "fw_run(none, t40, R)"),
 ]
