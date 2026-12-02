@@ -436,9 +436,17 @@ function prolog_frame_attribute(
     if kk == sym_key(mk_sym(T, :level))
         PL_put_integer(ld, result, Int(levelFrame(f)))
     elseif kk == sym_key(mk_sym(T, :has_alternatives))
-        PL_put_atom(ld, result, mk_sym(T, hasAlternativesFrame(ld, fr) ? :true : :false))
+        PL_put_atom(
+            ld,
+            result,
+            mk_sym(T, hasAlternativesFrame(ld, fr) ? Symbol("true") : Symbol("false"))
+        )
     elseif kk == sym_key(mk_sym(T, :skipped))
-        PL_put_atom(ld, result, mk_sym(T, (f.flags & FR_SKIPPED) != 0 ? :true : :false))
+        PL_put_atom(
+            ld,
+            result,
+            mk_sym(T, (f.flags & FR_SKIPPED) != 0 ? Symbol("true") : Symbol("false"))
+        )
     elseif kk == sym_key(mk_sym(T, :alternative))
         alt = alternativeFrame(ld, fr)
         alt != 0 || return false
@@ -449,7 +457,7 @@ function prolog_frame_attribute(
         clear_frame_vars(ld, parent)
         PL_put_frame(ld, result, parent)
     elseif kk == sym_key(mk_sym(T, :top))
-        PL_put_atom(ld, result, mk_sym(T, f.parent != 0 ? :false : :true))
+        PL_put_atom(ld, result, mk_sym(T, f.parent != 0 ? Symbol("false") : Symbol("true")))
     elseif kk == sym_key(mk_sym(T, :context_module))
         PL_put_atom(ld, result, gd.modules[contextModule(gd, ld, fr)].atom)
     elseif kk == sym_key(mk_sym(T, :clause))
@@ -534,17 +542,17 @@ function prolog_frame_attribute(
         end
     elseif kk == sym_key(mk_sym(T, :hidden))
         hv = if SYSTEM_MODE(ld)
-            :true
+            Symbol("true")
         else
-            isDebugFrame(ld, fr, 0) ? :false : :true
+            isDebugFrame(ld, fr, 0) ? Symbol("false") : Symbol("true")
         end
         PL_put_atom(ld, result, mk_sym(T, hv))
     elseif kk == sym_key(mk_sym(T, :depth_limit_exceeded))
         qi = findQuery(ld, ld.environment_frame)        # get limit from saved query
         dv = if qi != 0 && Int(levelFrame(f)) > ld.queries[qi].saved_depth_limit
-            :true
+            Symbol("true")
         else
-            :false
+            Symbol("false")
         end
         PL_put_atom(ld, result, mk_sym(T, dv))
     else
