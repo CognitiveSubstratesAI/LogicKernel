@@ -623,6 +623,9 @@ end
     # INTEG5-2 (the quasi-quotation port, batch-b, PORT-BATCH-B-2): both refusal sites are gone from src/pl-read.jl (start_pframe's "read: a quasi-quotation {|Syntax||Quotation|}" and
     # read_term_from_stream's "read_term's quasi_quotations option": the option is honoured, `rd.quasi_quotations = qq`), so their two owner lines (RD2) left docs/r2_owners.tsv, else
     # R2-OWNER-STALE: -2. 113 - 2 = 111, DERIVED; MEASURED 111 on wip/integ-5s (INTEG5-J2, the generator's own r2_collect in the warm daemon: 830 rows, 111 owned, 33 NO OWNER; this file passed 128/128 there). The step brief named only the start_pframe row; the second is stale the same way, and 112 would have meant a surviving site.
+    # MEASURE-3 (INTEG6 picks on this line): six predicates become registered (fast_term_serialized/2, open_null_stream/1, fast_write/2, fast_read/2, noprotocol/0, protocolling/1); each is a
+    # `pred` row of docs/r2_upstream.tsv and none has a line in docs/r2_owners.tsv (counted by reading both files), so no owner line goes stale and the owed-with-owner count does not move:
+    # the floor stays 114, UNMEASURED on this combined line (the six rows leave NO OWNER, which stays non-empty); the picks add no owner line either.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
         count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 114    # UNMEASURED on this combined line (larger side kept; the blob pick's own derived 113 and the arithmetic candidate 105 = 106 - 1 are not measured either; the integ-5s line alone derives 111)
