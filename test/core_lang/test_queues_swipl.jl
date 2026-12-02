@@ -11,9 +11,9 @@
 #   * QUIRK (qp03, qp05): a thread's queue has no name (q->id is 0), yet `message_queue_property(main, alias(A))` SUCCEEDS with A unbound.
 #   * DIVERGES, rows run only on the kernel (`_TQ_KD`): the queue properties of `message_queue_property(Q, P)` with Q unbound come in CREATION
 #     order (upstream: hash order); no row pins that order (every enumerating row is sorted or has one answer).
-#   * THE BLOCKING WAITS (THR-C1 piece 3, qr01-qr12 and qw01-qw04): a wait is released by a second thread (or a short timeout), the way swipl's
+#   * THE BLOCKING WAITS (THR-C1 piece 3, qr01-qr12 and qw01-qw07): a wait is released by a second thread (or a short timeout), the way swipl's
 #     are. The kernel's `thread_create/3` is not a Prolog predicate until THR-FLIP, so the releasers are made from Julia (`pl_thread_create`)
-#     before the rows run; the rows were run in swipl 10.1.20 with the same program (the threads made by `thread_create/3`): all 16 answers equal.
+#     before the rows run; the rows were run in swipl 10.1.20 with the same program (the threads made by `thread_create/3`): all 19 answers equal.
 #     The queues are NAMED (alias), the releaser thread existing before the row's queue; qr10's engine too (alias).
 #   * With a deadline the kernel WAITS until it, as swipl does: the rows use `timeout(0)`, `timeout(0.01)`, a past deadline, and ns1/qw02/qw03 `timeout(0.1)`.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
@@ -794,8 +794,11 @@ end
 # and `w_end` checks that at least 0.25 s passed and that the releaser finished (S = true; `timedout` after 5 s). qw01 reads `waiting(N)` while a
 # thread waits; qw02/qw03 are the deadline of a send to a full queue and of a get (0.1 s: `waited` = at least 0.1 s passed); qw04 destroys the queue
 # a thread waits on: the thread's get raises existence_error(message_queue, Q) with the context thread_get_message/2.
+# qw05-qw07: the same with `signals(30)` (a retry slice of 30 s): the wake must come from the notify of the sender, the reader or the destroyer, not
+# from a slice end, so `prompt` (< 5 s) kills a mutant that drops or misdirects a notify.
 const _TQ_WAIT_PROGRAM = raw"""
 waited(T0, W) :- get_time(T1), D is T1 - T0, ( D >= 0.25 -> W = waited ; W = early ).
+prompt(T0, W) :- get_time(T1), D is T1 - T0, ( D < 5 -> W = prompt ; W = late ).
 elapsed(T0, W) :- get_time(T1), D is T1 - T0, ( D >= 0.1 -> W = waited ; W = early ).
 w_go(Th, T0) :- thread_send_message(Th, go), get_time(T0).
 w_end(T0, Id, W, S) :- waited(T0, W), ( thread_get_message(main, done(Id, _), [timeout(5)]) -> S = true ; S = timedout ).
@@ -812,6 +815,9 @@ rel_qr09 :- rel(qr09, thread_get_message(qr09q, a)).
 rel_qr10 :- rel(qr10, thread_send_message(qr10e, x)).
 rel_qr11 :- rel(qr11, thread_send_message(qr11q, x)).
 rel_qr12 :- rel(qr12, thread_get_message(qr12q, a)).
+rel_qw05 :- rel(qw05, thread_send_message(qw05q, x)).
+rel_qw06 :- rel(qw06, thread_get_message(qw06q, a)).
+wt_qw07 :- thread_get_message(go), catch(thread_get_message(qw07q, _, [signals(30)]), E, true), thread_send_message(main, done(qw07, E)).
 wt_qw01 :- thread_get_message(go), thread_get_message(qw01q, _), thread_send_message(main, done(qw01, ok)).
 wt_qw04 :- thread_get_message(go), catch(thread_get_message(qw04q, _), E, true), thread_send_message(main, done(qw04, E)).
 t_qr01(R) :- message_queue_create(_, [alias(qr01q)]), w_go(rel_qr01, T0), thread_get_message(qr01q, x), w_end(T0, qr01, W, S), R = r(W, S).
@@ -830,9 +836,12 @@ t_qw01(R) :- message_queue_create(Q, [alias(qw01q)]), thread_send_message(wt_qw0
 t_qw02(R) :- message_queue_create(Q, [max_size(1)]), thread_send_message(Q, a), get_time(T0), ( thread_send_message(Q, b, [timeout(0.1)]) -> X = sent ; X = timedout ), elapsed(T0, W), drain(Q, L), R = r(X, W, L).
 t_qw03(R) :- message_queue_create(Q), get_time(T0), ( thread_get_message(Q, x, [timeout(0.1)]) -> X = got ; X = timedout ), elapsed(T0, W), R = r(X, W).
 t_qw04(R) :- message_queue_create(Q, [alias(qw04q)]), thread_send_message(wt_qw04, go), sleep(0.3), message_queue_destroy(Q), thread_get_message(main, done(qw04, E), [timeout(5)]), ( E = error(existence_error(message_queue, qw04q), context(system:thread_get_message/2, _)) -> R = destroyed ; R = E ).
+t_qw05(R) :- message_queue_create(_, [alias(qw05q)]), w_go(rel_qw05, T0), thread_get_message(qw05q, x, [signals(30)]), prompt(T0, P), w_end(T0, qw05, W, S), R = r(W, P, S).
+t_qw06(R) :- message_queue_create(_, [alias(qw06q), max_size(1)]), thread_send_message(qw06q, a), w_go(rel_qw06, T0), thread_send_message(qw06q, b, [signals(30)]), prompt(T0, P), w_end(T0, qw06, W, S), drain(qw06q, L), R = r(W, P, S, L).
+t_qw07(R) :- message_queue_create(Q, [alias(qw07q)]), thread_send_message(wt_qw07, go), sleep(0.3), get_time(T0), message_queue_destroy(Q), thread_get_message(main, done(qw07, E), [timeout(5)]), prompt(T0, P), ( E = error(existence_error(message_queue, qw07q), context(system:thread_get_message/3, _)) -> R = r(destroyed, P) ; R = E ).
 """
-const _TQ_WAIT_IDS = ["qr01", "qr02", "qr03", "qr04", "qr05", "qr06", "qr07", "qr08", "qr09", "qr10", "qr11", "qr12", "qw01", "qw02", "qw03", "qw04"]
-const _TQ_WAIT_THREADS = ["rel_qr01", "rel_qr02", "rel_qr03", "rel_qr04", "rel_qr05", "rel_qr06", "rel_qr07", "rel_qr08", "rel_qr09", "rel_qr10", "rel_qr11", "rel_qr12", "wt_qw01", "wt_qw04"]
+const _TQ_WAIT_IDS = ["qr01", "qr02", "qr03", "qr04", "qr05", "qr06", "qr07", "qr08", "qr09", "qr10", "qr11", "qr12", "qw01", "qw02", "qw03", "qw04", "qw05", "qw06", "qw07"]
+const _TQ_WAIT_THREADS = ["rel_qr01", "rel_qr02", "rel_qr03", "rel_qr04", "rel_qr05", "rel_qr06", "rel_qr07", "rel_qr08", "rel_qr09", "rel_qr10", "rel_qr11", "rel_qr12", "wt_qw01", "wt_qw04", "rel_qw05", "rel_qw06", "wt_qw07"]
 _tq_row(id, r) = "t_$id " * _tq_c("t_$id", r)
 _tq_r(args...) = _tq_c("r", args...)
 const _TQ_WAIT_WANT = Dict{String, String}(
@@ -852,10 +861,14 @@ const _TQ_WAIT_WANT = Dict{String, String}(
     "qw01" => _tq_row("qw01", _tq_r("i1", _tq_a("true"), _tq_a("none"))),
     "qw02" => _tq_row("qw02", _tq_r(_tq_a("timedout"), _tq_a("waited"), _tq_list([_tq_a("a")]))),
     "qw03" => _tq_row("qw03", _tq_r(_tq_a("timedout"), _tq_a("waited"))),
-    "qw04" => _tq_row("qw04", _tq_a("destroyed"))
+    "qw04" => _tq_row("qw04", _tq_a("destroyed")),
+    # the prompt wake: the retry slice is 30 s (signals(30)), so only the notify of the sender/reader/destroyer can wake the wait within 5 s
+    "qw05" => _tq_row("qw05", _tq_r(_tq_a("waited"), _tq_a("prompt"), _tq_a("true"))),
+    "qw06" => _tq_row("qw06", _tq_r(_tq_a("waited"), _tq_a("prompt"), _tq_a("true"), _tq_list([_tq_a("b")]))),
+    "qw07" => _tq_row("qw07", _tq_r(_tq_a("destroyed"), _tq_a("prompt")))
 )
 
-@testset "the blocking waits, released by a second thread or a deadline (qr01-qr12, qw01-qw04; swipl's answers)" begin
+@testset "the blocking waits, released by a second thread or a deadline (qr01-qr12, qw01-qw07; swipl's answers)" begin
     f = joinpath(mktempdir(), "queues_waits.pl")
     write(f, _TQ_PRELUDE * _TQ_WAIT_PROGRAM)
     kl, gd, ld, e = _tq_kernel(f, ["t_$id" for id in _TQ_WAIT_IDS]; threads=_TQ_WAIT_THREADS)
@@ -866,7 +879,7 @@ const _TQ_WAIT_WANT = Dict{String, String}(
         k == _TQ_WAIT_WANT[id] || println(stderr, "  ours  ", k, "\n  want  ", _TQ_WAIT_WANT[id])
         @test k == _TQ_WAIT_WANT[id]
     end
-    @test length(_TQ_WAIT_IDS) == 16 && length(_TQ_WAIT_WANT) == 16 && length(_TQ_WAIT_THREADS) == 14
+    @test length(_TQ_WAIT_IDS) == 19 && length(_TQ_WAIT_WANT) == 19 && length(_TQ_WAIT_THREADS) == 17
     @test count(startswith("qr"), _TQ_WAIT_IDS) == 12
     # white box: no waiter is left, qw04's queue is gone from the table
     for (_, q) in gd.message_queues
