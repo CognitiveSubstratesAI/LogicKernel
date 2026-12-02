@@ -2562,22 +2562,53 @@ end
 lookupAtom(atoms::atoms_t, s::AbstractVector{UInt8}, length::Int=Base.length(s))::UInt64 =
     first(lookupBlob(atoms, s, length, text_atom))
 
+# PORT: pl-atom.c blob_address
+# DIVERGES: the text is a byte vector and `len` its length; the answer is the address as a `UInt64` or `nothing`
+# where upstream returns `bool` and writes `*addrp`. The address a kernel blob writes is its atom word
+# (`<type>(0x<word>)`, `writeAtom`): the kernel has no C addresses (see `lookupLiveBlob`).
+"""
+    blob_address(text, len) -> Union{Nothing, UInt64}
+
+The pointer that is the first argument of `<type>(Arg, ...)`, e.g. `0x63c0850` of `<clause>(0x63c0850)`; `nothing`
+if the first argument is no hexadecimal number, or is 0 (pl-atom.c).
+"""
+function blob_address(text::AbstractVector{UInt8}, len::Int)::Union{Nothing, UInt64}
+    s = findfirst(==(UInt8('(')), view(text, 1:len))             # memchr(text, '(', len)
+    s === nothing && return nothing
+    len - s + 1 < 4 && return nothing                            # e-s < 4
+    (text[s + 1] == UInt8('0') && text[s + 2] == UInt8('x')) || return nothing
+    addr = UInt64(0)
+    d = s + 3
+    while d <= len
+        c = text[d]
+        if UInt8('0') <= c <= UInt8('9')
+            addr = addr << 4 | UInt64(c - UInt8('0'))
+        elseif UInt8('a') <= c <= UInt8('f')
+            addr = addr << 4 | UInt64(c - UInt8('a') + 10)
+        else
+            break
+        end
+        d += 1
+    end
+    (d == s + 3 || d == len + 1 || (text[d] != UInt8(',') && text[d] != UInt8(')')) || addr == 0) &&
+        return nothing
+    return addr
+end
+
 # PORT: pl-atom.c newDeadBlob
 # DIVERGES: returns the atom word where upstream returns the `atom_t` (the same value here); `type_name` is
-# the type's name as text (upstream's `atom_t`). `resolve` (look for a live blob that writes as this text,
-# `lookupLiveBlob`) finds none: the kernel has no `lookupLiveBlob` yet (owner: BLOB-READ-2, the live blobs
-# stream and clause reference), so a `blob(resolve)` read makes a dead blob, as upstream's when no live blob
-# matches.
+# the type's name as text (upstream's `atom_t`). This is the creating half: the `resolve` half
+# (`lookupLiveBlob`) needs the writer and the interface symbols of an engine, which this file is loaded
+# before, so `newDeadBlob(ld, ...)` of src/pl-write.jl asks for the live blob first and then calls this.
 """
-    newDeadBlob(atoms, type_name, text, len, resolve) -> atom_t
+    newDeadBlob(atoms, type_name, text, len) -> atom_t
 
 The dead blob for `read_term/2,3` reading `<type>(...)` (pl-atom.c): a new atom of `unavailable_blob`
 whose name is the `len` bytes of `text` (UTF-8). Not unique: each call makes a new atom.
 """
 function newDeadBlob(
-    atoms::atoms_t, type_name::String, text::AbstractVector{UInt8}, len::Int, resolve::Bool
+    atoms::atoms_t, type_name::String, text::AbstractVector{UInt8}, len::Int
 )::UInt64
-    # resolve: lookupLiveBlob(type_name, text, len) finds no live blob here (see DIVERGES)
     return first(lookupBlob(atoms, text, len, unavailable_blob))
 end
 

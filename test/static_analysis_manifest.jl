@@ -1247,6 +1247,11 @@ function _manifest_index(T)
         (LK.writeReservedSymbol, Tuple{LK.IOSTREAM, T, Int64}, false),
         (LK.writeUCSAtom, Tuple{String, LK.write_options{T}}, false),
         (LK.writeAtom, Tuple{T, LK.write_options{T}}, false),
+        # BLOB-READ-2: the live-blob scan of blob(resolve) (src/pl-write.jl)
+        (LK._live_blob_writes_as, Tuple{GD, LD, T, Vector{UInt8}, Int64}, false),
+        (LK.scanLiveBlobs, Tuple{GD, LD, String, UInt64, Bool, Vector{UInt8}, Int64}, false),
+        (LK.lookupLiveBlob, Tuple{GD, LD, String, Vector{UInt8}, Int64}, false),
+        (LK.newDeadBlob, Tuple{GD, LD, String, Vector{UInt8}, Int64, Bool}, false),
         (LK._wr_value, Tuple{LD, Int64}, false),         # L1d step 7b: a value read on its word
         (LK.writeString, Tuple{Int64, LK.write_options{T}}, false),
         (LK.writeMPZ, Tuple{BigInt, LK.write_options{T}}, false),
@@ -6583,7 +6588,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.lookupBlob, Tuple{LK.atoms_t, Vector{UInt8}, Int, LK.PL_blob_t}, false),
     (LK.lookupAtom, Tuple{LK.atoms_t, Vector{UInt8}}, false),
     (LK.lookupAtom, Tuple{LK.atoms_t, Vector{UInt8}, Int}, false),
-    (LK.newDeadBlob, Tuple{LK.atoms_t, String, Vector{UInt8}, Int, Bool}, false),   # BLOB-READ-1
+    (LK.newDeadBlob, Tuple{LK.atoms_t, String, Vector{UInt8}, Int}, false),   # BLOB-READ-1
+    (LK.blob_address, Tuple{Vector{UInt8}, Int}, false),   # BLOB-READ-2
     (LK.deadBlobType, Tuple{LK.atoms_t, UInt64}, false),
     (LK.rehashAtoms, Tuple{LK.atoms_t}, false),
     (LK.registerBuiltinAtoms, Tuple{LK.atoms_t}, false),

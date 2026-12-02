@@ -3960,7 +3960,8 @@ end
 
 # PORT: pl-read.c read_blob_end
 # DIVERGES: no atom locks (`unlock`, `PL_unregister_atom`); the text is the buffer's bytes from the `<` up
-# to the position after the `)` (`rdhere - start`). `blob(resolve)` makes a dead blob too (`newDeadBlob`).
+# to the position after the `)` (`rdhere - start`). With `blob(resolve)`, `newDeadBlob` answers the live blob that writes as
+# the text (`lookupLiveBlob`), else the dead one.
 "Build the dead blob of the text read, replacing the arguments on the term stack (pl-read.c)."
 function read_blob_end(f::pframe{T}, token::token{T}, rd::read_data{T})::Int where {T}
     name = f.blob_name
@@ -3972,7 +3973,7 @@ function read_blob_end(f::pframe{T}, token::token{T}, rd::read_data{T})::Int whe
     b = rd._rb.base
     len = rd.here - f.blob_start
     text = b[(f.blob_start):(rd.here - 1)]
-    w = newDeadBlob(ld.atoms, sym_text(name), text, len, rd.blobs === :resolve)
+    w = newDeadBlob(_query_gd(ld), ld, sym_text(name), text, len, rd.blobs === :resolve)
     _setHandle!(t, _blob_term!(ld.atoms, ld.atom_symbols, T, w), rd)   # PL_put_atom(t, blob)
 
     if f.pin != 0
@@ -5002,8 +5003,8 @@ const read_term_options = (
 # PORT: pl-read.c atom_to_blob_mode_ex
 # DIVERGES: stores the mode in `rd.blobs` (a Symbol), where upstream writes the enum through a pointer.
 # `dead` and `resolve` make the tokeniser claim `<type>(…)`, which `read_blob_end` reads as a dead blob; with
-# `resolve` upstream first looks for a live blob that writes as the text (`lookupLiveBlob`): the kernel makes a
-# dead blob also then. Owner: BLOB-READ-2 (the live blobs: stream, clause reference).
+# `resolve` it first looks for a live blob that writes as the text (`lookupLiveBlob`, src/pl-write.jl: a scan of the
+# atom table; the address is the atom word, see there).
 """
 Validate the atom `a` as `blob(Mode)` and store the mode in `rd` (pl-read.c); `domain_error(blob, a)`
 and `false` for another atom.
@@ -5029,7 +5030,7 @@ end
 # DIVERGES: the options the kernel cannot honour are REFUSED (`NotPortedError`) where upstream
 # honours them: `quasi_quotations` (none are read), and `unicode_atoms(nfc)` (no normalisation hook:
 # `ensure_unicode_normalize_hook`; `accept`, `error` and `reject` are honoured since READ-OPTIONS-1); `blob(dead|resolve)` is
-# accepted, `<type>(…)` is then read as a dead blob (`read_blob_end`; `resolve` finds no live blob, owner BLOB-READ-2);
+# accepted, `<type>(…)` is then read as a dead blob (`read_blob_end`; `resolve` answers the live blob that writes as the text first);
 # `term_position` and `subterm_positions` are honoured since LB1, `comments` and `var_prefix` since RD2a.
 # The module is the kernel's table's; a syntax error is reported through `printMessage` (`reportReadError`); the retry on a
 # `dec10` error re-reads from the same stream, as upstream. No `free_read_data` (Julia's GC).

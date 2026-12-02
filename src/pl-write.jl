@@ -983,6 +983,125 @@ function writeAtomToStream(
     return writeAtom(atom, options) != 0
 end
 
+# ORIGINAL: the body of scanLiveBlobs' loop that writes one candidate blob to a memory stream (`Sopenmem`, UTF-8,
+# `PL_WRT_QUOTED`: its `write` hook, here `writeAtom`) and compares the bytes with the text read.
+"Whether the blob `sym` writes (quoted, UTF-8) as the first `len` bytes of `text`."
+function _live_blob_writes_as(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sym::T, text::AbstractVector{UInt8}, len::Int
+)::Bool where {T}
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    outlen = Ref(0)
+    s = Sopenmem(bufp, outlen, "w")
+    s === nothing && return false
+    s.encoding = ENC_UTF8
+    options = write_options(gd, ld, s)
+    options.flags = PL_WRT_QUOTED
+    eq = writeAtom(sym, options) != 0
+    Sflush(s)
+    b = bufp[]
+    eq = eq && b !== nothing && outlen[] == len && view(b, 1:len) == view(text, 1:len)
+    return Sclose(s) == 0 && eq
+end
+
+# PORT: pl-atom.c scanLiveBlobs
+# DIVERGES: placed after `writeAtom` (the `write` hook of every blob type here is a branch of it; pl-atom.jl is loaded
+# before it) and takes the database and the engine (the interface symbols of the atoms, `atomSymbol`: an atom that
+# has none is no term a program can hold and is skipped, as `current_blob/2` skips it). The "data pointer" of a blob
+# (`atom->name`) is its atom word here (the kernel has no C addresses), the number its writer prints
+# (`<type>(0x<word>)`). The `btype->write` test is dropped (every type is written by `writeAtom`), and so are
+# the atom GC's tests (`ATOM_garbage_collected`, `bump_atom_references`, `PL_unregister_atom`, `atom->name` NULL:
+# no atom is released here). The answer is `(found, ambiguous)`.
+"""
+    scanLiveBlobs(gd, ld, type_name, addr, by_addr, text, len) -> (found, ambiguous)
+
+The blob that writes as the first `len` bytes of `text`, found by scanning the atom table: the candidates are the
+atoms whose word is `addr` if `by_addr`, else those of the blob type named `type_name`. `found` is an atom word, or
+0 if there is no match or more than one (`ambiguous`) (pl-atom.c).
+"""
+function scanLiveBlobs(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String, addr::UInt64, by_addr::Bool,
+    text::AbstractVector{UInt8}, len::Int
+)::Tuple{UInt64, Bool} where {T}
+    atoms = ld.atoms
+    found = UInt64(0)
+    index = 1
+    i = MSB(index)
+    last = false
+    while !last
+        upto = 2 << i
+        high = atoms.highest
+        b = atoms.array[i + 1]
+        if upto >= high
+            upto = high
+            last = true
+        end
+
+        if b === nothing
+            index = max(index, upto)
+        else
+            while index < upto
+                at = b[index - (1 << i) + 1]
+                btype = at.type
+                if ATOM_IS_VALID(at.references) && btype !== ATOM_TYPE_INVALID &&
+                    (by_addr ? at.atom == addr : btype.name == type_name)
+                    sym = atomSymbol(ld.atom_symbols, index)
+                    if sym !== nothing && _live_blob_writes_as(gd, ld, sym, text, len)
+                        found != 0 && return (UInt64(0), true)      # ambiguous: refuse to guess
+                        found = at.atom
+                    end
+                end
+                index += 1
+            end
+        end
+        i += 1
+    end
+    return (found, false)
+end
+
+# PORT: pl-atom.c lookupLiveBlob
+# DIVERGES: the database and the engine are arguments, the answer is an atom word (0: none), and the address that
+# selects the candidates is the atom word (see `scanLiveBlobs`): the form `<type>(0x<atom word>)` a kernel blob
+# writes is the named divergence (upstream prints a C address); close: a blob type with a payload address, with the
+# term interface's atom-table link (D-0200). Pinned in test_blob_dead_swipl.jl (bd45-bd52).
+"""
+    lookupLiveBlob(gd, ld, type_name, text, len) -> atom_t
+
+The blob of type `type_name` that writes as `text`, or 0 if there is no match or more than one (pl-atom.c). Used for
+`read_term/2,3` with `blob(resolve)`: first the atom whose address is the first argument, else every blob of the type.
+The printed form is not an identity: resolving is best-effort.
+"""
+function lookupLiveBlob(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String, text::AbstractVector{UInt8}, len::Int
+)::UInt64 where {T}
+    addr = blob_address(text, len)
+    if addr !== nothing
+        found, ambiguous = scanLiveBlobs(gd, ld, "", addr, true, text, len)
+        (found != 0 || ambiguous) && return found
+    end
+    return first(scanLiveBlobs(gd, ld, type_name, UInt64(0), false, text, len))
+end
+
+# PORT: pl-atom.c newDeadBlob
+# DIVERGES: the database and the engine are arguments (`GET_LD`); the answer is the atom word. With `resolve` a
+# live blob that writes as this text is answered first; else the dead blob of `newDeadBlob(atoms, ...)`
+# (src/pl-atom.jl).
+"""
+    newDeadBlob(gd, ld, type_name, text, len, resolve) -> atom_t
+
+The blob for `read_term/2,3` reading `<type>(...)`: if `resolve`, a live blob that writes as this text, else a new dead
+blob (pl-atom.c).
+"""
+function newDeadBlob(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String, text::AbstractVector{UInt8}, len::Int,
+    resolve::Bool
+)::UInt64 where {T}
+    if resolve
+        live = lookupLiveBlob(gd, ld, type_name, text, len)
+        live != 0 && return live
+    end
+    return newDeadBlob(ld.atoms, type_name, text, len)
+end
+
 # ORIGINAL: the VALUE a number's or a string's term reference holds, read once on its word (L1d step
 # 7b) — where upstream's `PL_get_number` and `PL_get_text` read the indirect: a value word's value
 # (`_value_term`: a tagged integer's term, or the value-table entry, a slot's side value too).
