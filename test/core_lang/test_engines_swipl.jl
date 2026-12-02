@@ -1097,6 +1097,33 @@ end
     end
 end
 
+# `$engine_create/3` when the thread system is off (THR-K1b): PL_create_engine -> PL_thread_attach_engine returns -1 at its first test
+# (`!GD->thread.enabled || GD->halt.cleaning != CLN_NORMAL`, pl-thread.c:6944-6951) and engine_create ends with PL_no_memory() =
+# PL_error(ERR_RESOURCE, memory) (pl-thread.c:6944-6951 via PL_create_engine; pl-error.c:929). Hand-written: a thread system that is off cannot be asked of
+# the oracle in these rows (its threads are on). No engine is made: the counters and the handles stay as of a database with no engine.
+const _EN_NOTHR_PRELUDE =
+    _EN_AE_PRELUDE * raw"""
+ck_nothr(ok) :- catch(engine_create(X, member(X,[a,b]), _), error(resource_error(R), _), true), R == memory.
+"""
+
+@testset "engine_create/3 with the thread system off (white-box, read from the C)" begin
+    for (what, set!) in (
+        ("gd.thread_enabled = false", gd -> gd.thread_enabled = false),
+        ("gd.halt_cleaning != CLN_NORMAL", gd -> gd.halt_cleaning = LK.CLN_PROLOG),
+    )
+        f = joinpath(mktempdir(), "nothr.pl")
+        write(f, _EN_NOTHR_PRELUDE)
+        gd, ld, st = _en_load(f)
+        @test st == "ok"
+        @test gd.thread_enabled && gd.halt_cleaning == LK.CLN_NORMAL    # the loaded database starts as the C's normal state
+        set!(gd)
+        @test _en_ask(gd, ld, "ck_nothr") == _en_ok_line("nothr")
+        @test gd.thread.engines_created == 0 && length(gd.thread.handles) == 1
+        @test length(gd.thread.infos) == 0 || all(isnothing, gd.thread.infos)
+        @test LK.PL_exception(ld, 0) == 0
+    end
+end
+
 @testset "the engine rows are not vacuous" begin
     allc = vcat(_EN_CASES, _EN_YIELD_CASES, _EN_EV_CASES, _EN_TI_CASES)
     ids = [c[1] for c in allc]
