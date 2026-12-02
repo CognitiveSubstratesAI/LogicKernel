@@ -193,7 +193,7 @@ end
     @test readall(LK.ENC_UTF16BE, UInt8[0xdc, 0x00]) ==
         ([0xfffd], ["Lone UTF-16 trail surrogate"])
     @test readall(LK.ENC_UTF16BE, UInt8[0xd8, 0x3d, 0x00, 0x41]) ==
-        ([0xfffd, 0x41], ["Illegal UTF-16 continuation", nothing])
+        ([0xfffd], ["Illegal UTF-16 continuation"])      # the non-trail unit is consumed with the lead (get_utf16, pl-stream.c; swipl 10.1.20 reads one code)
     @test readall(LK.ENC_UTF16BE, UInt8[0xd8, 0x3d]) ==
         ([0xfffd], ["EOF in unicode character"])
     @test readall(LK.ENC_UTF16LE, UInt8[0x41, 0x00, 0x42]) ==
@@ -204,9 +204,9 @@ end
     for enc in (LK.ENC_UTF16LE, LK.ENC_UTF16BE, LK.ENC_WCHAR)
         s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
         s.encoding = enc
-        @test LK.Sputcode(0xd800, s) == -1 && LK.Sferror(s) == 1
-        @test LK.Scanrepresent(0xd800, s) == -1 || enc == LK.ENC_WCHAR
-        @test LK.Scanrepresent(0x1F600, s) == 0
+        @test LK.Sputcode(Int(0xd800), s) == -1 && LK.Sferror(s) == 1
+        @test LK.Scanrepresent(Int(0xd800), s) == -1 || enc == LK.ENC_WCHAR
+        @test LK.Scanrepresent(Int(0x1F600), s) == 0
     end
 end
 
