@@ -1,5 +1,34 @@
 # THR-C1 handoff
 
+## THR-C1f (2026-12-02, Sonnet, edit-only, no Julia run) — READ THIS FIRST
+DONE: steps 6, 7, 8 of THR-C1e's LEFT list (4 commits on wip/thr-c1; `git log -5`).
+- tools/mutants/QUEUES.py: 248 rows (was 226). 69 stale `old` strings RE-FITTED in place (chunks dddfa907: rows 10-164, 0a811124: rows 167-220); DELETED 184, 185, 210, 211
+  (the `d == 1` const/tern rows of send/3 and get/3: that argument no longer exists; the header says so); Q172 re-fitted (`&&` -> `||` of queue_message!'s max_size test) instead of deleted.
+  send/3 rows 177-183 and get/3 rows 203-209 now: option offset +3, `!ok`, `ok &&`, `deadline` -> `Inf`, `retry` -> `0.0`, message offset +2, tern. 26 NEW rows QUEUES-W1..W26
+  (cond wait loop: final, timedout, deadline-past shortcut, the two conditions; the notifies; waiter counts; sequence-id rescan; destroyed re-checks; woken-waiter errors; deadline arithmetic; message_queue_set/destroy wakes; waiting(0)).
+  TARGETS: every src/pl-queue.jl row = test_queues_swipl.jl + test_thread_create.jl (T); the union adds nothing else. Header: deleted rows, SURVIVE BY DESIGN
+  (broadcast-vs-signal, `api_timeout = deadline`, retry constants 0.25 and 60.0, the CV_INTR return before SIG1), BLOCKS-FOREVER ROWS.
+  16 rows declare `expect="hang", site="cv_timedwait"` (163, 167, 168, 170, 172, 180, 196, 199, 206, W1, W2, W3, W4, W13, W14, W17): a mutant that never times out, or a send to an
+  unbounded queue that waits for a drain, blocks forever instead of failing a row. If the stack dump at the cut does not show `cv_timedwait` the verdict is the blocking TIMEOUT: the dispatcher decides
+  (the site string is a guess from reading; the wait frame is in cv_timedwait's `wait(cond)`). Verdicts: NOT RUN. Checked: python3 -I count script (every `old` once), `python3 -I tools/test_mutate_ci.py` OK.
+- docs/architecture.md QUEUES: TIMED-WAIT, BLOCKING-REFUSED, WAITING-ZERO are closed (real behaviour); named and open: ENUM-ORDER, TIMER-BROADCAST, DESTROYED-FRAME, WAKE-LATER (signal/exit/cancel wake: THR-SIG1, THR-C2). Status line updated; the 248.
+  docs/r2_owners.tsv has no queue refusal rows any more (the diff against fafe85ad shows the two deleted).
+- Scans: `git diff --check` clean; pubscan fafe85ad..HEAD (before this commit): private ids 0, wording 0, 3 scan-term lines, none of them mine: THC1.py (tolerated), one identifier in src/pl-thread.jl (tolerated),
+  one prose line of this file in bdc59651 (reworded in the working file; the history keeps it).
+  No one-line `)::T where {..} =` method and no forward type reference in src/pl-global.jl, pl-incl.jl, pl-queue.jl, pl-thread.jl (struct field types, the two const tables: every name defined above its use).
+FINDINGS by reading (nothing run):
+ (a) qr10 sends to an engine by ALIAS (`thread_send_message(qr10e, x)`): get_message_queue (src/pl-queue.jl:165-215) takes the atom branch: `symbol_thread_handle` is nil for a plain atom (blobs only), so `id = name`;
+     no queue of that name; `gd.thread.thread_table[alias]` (aliasThread! stores it, called by engine_create/4 at src/pl-thread.jl:719) gives the serial, `handles[serial].engine_id` the tid;
+     `_thread_slot_valid` holds (the engine's info is made with status PL_THREAD_RUNNING, src/pl-thread.jl:552); `_thread_queue(gd, tid)` is the engine's queue. The reader `thread_get_message(E, x)` with the engine BLOB goes the other
+     branch (`symbol_thread_handle` -> `th.info !== nothing` -> `tid = th.engine_id`): same tid, same queue. So an engine alias resolves; both sides reach the same queue IF `engine_id` is `info.pl_tid` (create_thread_handle sets it from the info: read, not run).
+ (b) qw07/qw09 contexts: `thread_get_message` (destroyed) and `wait_queue_message` (destroyed) call `PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), queue/qterm)` with no pred string: `_PL_error_open` takes
+     `caller = ld.frames[ld.environment_frame].predicate` (src/pl-error.jl:80) and `_PL_error_close!` builds `Name/Arity` of that definition (the caller branch, line 109): the context is the running foreign predicate,
+     `thread_get_message/3` or `thread_send_message/3` (system hidden, as upstream's GP_HIDESYSTEM does) = swipl's answer, PROVIDED the waiter's environment_frame is its foreign call frame when the wait ends (the wait opens and discards
+     its own foreign frame but does not touch environment_frame; qe18's pinned `context(message_queue_create/1, _)` shows the mechanism works for a foreign predicate). The error object is the queue term as given (alias atom or blob), as swipl's.
+ (c) pl_sleep yields: `sleep/1` (src/pl-sys.jl:84) calls `Pause` -> Julia `sleep(t)` (src/os/pl-os.jl:133, a Timer on the scheduler), `sleep(0)` calls `yield()`; the main task's `wait(cond)` in cv_timedwait also yields. So a Timer and the other tasks run
+     while the main task sleeps or waits. No code change.
+LEFT: THR-C2 (exit/cancel wake a waiter), SIG1, TL1 (reload_generation move, bench), FLIP, the Julia gate (warm.sh fmt+check, test files on three term types, test/test_type_discipline.jl, tools/pkgtest_way.sh one file at a time, mutants/THR-C1 push at the WIP SHA once TARGETS exist, the pubscan, gate/ push).
+
 ## THR-C1e (2026-12-02, Sonnet, edit-only; forced hand-back at the 150k cap) — READ THIS FIRST
 DONE: step 5 (tests). Commits 32b992de (qr01-qr12, qw01-qw04, ns1 timeout(0.1), tc01 comment), a62ca131 (qw05-qw07), and a commit with
 qw08/qw09 (21 wait rows in all; check `git log -3`: if that commit is missing the test file is staged, commit it).
@@ -44,7 +73,7 @@ each `old` in its `file`). Plan worked out, NOT applied:
    Update the header comment (refusal rows qr01-qr12 are now wait rows; `Verdicts: not yet run`). Then `python3 -I tools/test_mutate_ci.py`; QUEUES-H2's `old` still matches once.
  (7) docs/architecture.md QUEUES ledger: QUEUES-TIMED-WAIT, QUEUES-BLOCKING-REFUSED, QUEUES-WAITING-ZERO become real behaviour; still named: QUEUES-ENUM-ORDER; a waiter is not unblocked
    by thread_signal/exit until THR-SIG1/THR-C2; DIVERGES: the Timer broadcast (spurious wakes), the destroyed-path frame discard, named queues in the rows. Generated blocks are not hand-edited.
- (8) end checks: `git diff --check`; `bash ~/backups/lk-tools/pubscan.sh fafe85ad..HEAD` (one tolerated crash-term line: the identifier EXCEPT_ABORT);
+ (8) end checks: `git diff --check`; `bash ~/backups/lk-tools/pubscan.sh fafe85ad..HEAD` (one tolerated scan line: the identifier named in the brief);
    `python3 -I tools/test_mutate_ci.py`; scan for one-line `)::T where {...} =` methods and forward type references in every changed src file.
 After: THR-C2 exit/cancel, SIG1, TL1 (reload_generation move, bench), FLIP, the Julia gate (warm.sh check, test files on three term types, test_type_discipline.jl, pkgtest_way.sh one file at a time).
 
