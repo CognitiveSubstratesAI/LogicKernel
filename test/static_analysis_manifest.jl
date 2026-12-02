@@ -92,13 +92,10 @@ _manifest_per_type(T) = (
     (LK.termHashValue, Tuple{T}, false), (LK.pl_term_hash, Tuple{T}, false),
     (LK.termHashValue4, Tuple{T, Int}, false),   # term_hash/4 (src/pl-prims.jl)
     (LK.variant_sha1_walk!, Tuple{LK.ac_term_agenda{T}, LK.sha1_state}, false),
-    (LK.hash_prefix!, Tuple{LK.sha1_state, String}, false),
     (LK.variant_hash_walk, Tuple{T, LK.hash_algo}, false),
     (LK.variant_hash, Tuple{T, LK.hash_algo}, false),
     (LK.pl_variant_sha1, Tuple{T}, false), (LK.pl_variant_hash, Tuple{T}, false),
     (LK.th_cell_start, Tuple{LK.PL_local_data{T}, Int, Int}, false),
-    (LK.th_cell_next_arg!, Tuple{Vector{LK.th_cell_data}, Base.RefValue{Int}}, false),
-    (LK.th_update_cycle!, Tuple{Vector{LK.th_cell_data}, Int, Int}, false),
     (LK.termHashValue_cells, Tuple{LK.PL_local_data{T}, Int}, false),   # term_hash/2 of a cyclic term
     (LK.termHashValue4_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),   # term_hash/4 of a cyclic term (src/pl-prims.jl)
     (LK._variant_arg, Tuple{LK.PL_local_data{T}, Int, Bool}, false),
@@ -5607,6 +5604,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._HASH_word!, Tuple{LK.sha1_state, UInt64}, false),
     (LK._HASH_str!, Tuple{LK.sha1_state, String}, false),
     (LK._HASH_bytes!, Tuple{LK.sha1_state, Vector{UInt8}}, false),
+    (LK.hash_prefix!, Tuple{LK.sha1_state, String}, false),   # the canonical-form prefix of a cyclic digest
+    # term_hash/2 of a cyclic term: the walk on the cells (type-independent helpers)
+    (LK.th_cell_next_arg!, Tuple{Vector{LK.th_cell_data}, Base.RefValue{Int}}, false),
+    (LK.th_update_cycle!, Tuple{Vector{LK.th_cell_data}, Int, Int}, false),
     (LK._atom_hash, Tuple{Any}, false), (LK._atom_payload, Tuple{Any}, false),
     (LK._atom_text_bytes, Tuple{AbstractString}, false),
     (LK._gnd_data, Tuple{Any, Bool}, false),
