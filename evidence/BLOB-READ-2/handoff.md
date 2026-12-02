@@ -15,24 +15,12 @@ Worktree ~/code/lk-blobread2, branch wip/blob-read2 (from wip/blob-read1 9fa9382
 ## UNCOMMITTED in the worktree
 * docs/architecture.md: RD1b DIVERGES item (3) rewritten (the address of a live blob is the atom word; path to close D-0200) and a new "BLOB-READ-2" bullet before the "Tier 3" bullet. Needs `git add docs/architecture.md` then a SEPARATE commit call.
 
-## STILL TO DO (next agent, edit-only)
-1. Commit docs/architecture.md (subject `UPSTREAM: ... (swipl-devel 18168e62)`, body `[WIP, unrun]`).
-2. Two more rows, answers already queried from swipl 10.1.20 (the generator file /tmp/claude-1000/br2/newcases.py holds all 14 NEW rows, bd45-bd58, and /tmp/claude-1000/br2/out.txt the driver lines; re-run `LC_ALL=C python3 -I /tmp/claude-1000/br2/run2.py` if the scratch is gone; it reads the driver and program out of the test file):
-   * bd57 `bd_dead('<stream>(0x1234)', D), bd_res('<stream>(0x1234)', B), ( D == B -> R = same ; R = fresh )` -> swipl `fresh` (a dead blob of another type is no candidate: kills a scan that drops the type filter).
-   * bd58 `A = '<text>(0x1)', bd_res(A, B), ( A == B -> R = same ; blob(B, Ty), R = Ty )` -> swipl `text` (a text atom writes quoted, so no match; kills a scan that writes unquoted).
-   Pin lines: t_bd57 .../1(a[102,114,101,115,104]), t_bd58 .../1(a[116,101,120,116]) with the `t_bdNN` codes as the other pins (take them from out.txt). Insert the cases after bd56 in `_BD_CASES`, the pins after the t_bd56 pin (before t_bd90), `length(_BD_CASES) == 58`, headers "bd01-bd58".
-3. White-box row to add for the address path (mutants L1/L2 below): make a dead blob whose text embeds its OWN word: create `<foo>(0x000..)` with newDeadBlob(atoms,...), compute `string(word; base=16)`, retry until the digit count equals the placeholder's zero count, overwrite `LK.atomValue(at, w).name[1:len]` in place with `<foo>(0x<hex>)`, give it a symbol (`LK._blob_term!`), then `lookupLiveBlob(gd, ld, "foo", text, n) == w` (by address; no atom of type `foo` exists, so the type scan alone finds nothing).
-4. tools/mutants/BLOB1.py: E7 becomes a real mutant (remove its `equivalent=`, kill rows: bd45, bd46, bd47, bd48, the white-box `newDeadBlob(gd, ld, ..., true)`); fix the header lines 12-14 (the EQUIVALENT note about resolve). Additions (file W = src/pl-write.jl, A = src/pl-atom.jl; each `old` exactly once, check with a python3 -I count; TARGETS unchanged):
-   * L1 lookupLiveBlob: `    if addr !== nothing\n` -> `    if false\n` (KILL the item-3 row).
-   * L2 `(found != 0 || ambiguous) && return found` -> `ambiguous && return found` (KILL the item-3 row).
-   * S1 `found != 0 && return (UInt64(0), true)` -> `found != 0 && return (found, false)` (KILL bd53, white-box ambiguity).
-   * S2 swap `(by_addr ? at.atom == addr : btype.name == type_name)` (KILL bd47, white-box).
-   * S3 drop the type filter in the type branch: `: btype.name == type_name)` -> `: true)` (KILL bd57).
-   * W1 `view(b, 1:len) == view(text, 1:len)` -> `true` (KILL `!_live_blob_writes_as(.., s1, t2, ..)` of the white-box); W2 drop `outlen[] == len &&` (ADD a white-box row: `!_live_blob_writes_as(gd, ld, s1, t1[1:end-1], length(t1)-1)`); W3 `options.flags = PL_WRT_QUOTED` -> `options.flags = 0` (KILL bd58).
-   * N6 newDeadBlob(gd, ld, ...) `if resolve` -> `if false` (KILL bd45); N7 `live != 0 && return live` -> `false && return live` (KILL bd45).
-   * blob_address in A: `addr << 4` -> `addr << 3` (KILL 0x63c0850), `UInt8('a') <= c <= UInt8('f')` -> `<= UInt8('g')` (KILL `0xg`), `|| addr == 0)` dropped (KILL `0x0`), `text[d] != UInt8(',') && text[d] != UInt8(')')` -> `text[d] != UInt8(',')` (KILL `0x1f,x` is a comma: it is `<clause>(0x..)` with `)` that dies: the row `addr("<clause>(0x63c0850)")`).
-   Equivalent to RECORD (reason): `len - s + 1 < 4` boundary (the next test of the digits fails the same way).
-5. Final: `python3 -I tools/test_mutate_ci.py`; `bash ~/backups/lk-tools/pubscan.sh 9fa93828..HEAD` (0/0/0); write ~/backups/lk-reports/blob_read_2.md (opening with the prediction above and the Julia steps).
+## DONE IN BLOB-READ-2b (edit-only)
+* 9c0e391e DOC architecture.md + this handoff; cfe5f8b7 TEST rows bd57, bd58 (swipl pins from the generator output), white-box rows: `_live_blob_writes_as` prefix and longer text, the address path (a dead blob whose text embeds its own word, type `foo`);
+  1d7fc6e2 TEST tools/mutants/BLOB1.py: 51 mutants (E7 now real; new ids L1 L2 X1-X3 Y1-Y3 N6 N7 Z1-Z6; Z6 EQUIVALENT with its reason). Each `old` counted exactly once.
+* `python3 -I tools/test_mutate_ci.py` OK (25 tests); pubscan 9fa93828..HEAD 0/0/0.
+* New white-box row is UNVERIFIED on the kernel: it overwrites `atomValue(..).name[1:n]` in place (needs a mutable Vector{UInt8} name) and retries the placeholder's digit count up to 8 times.
+* Nothing left to write in this step; what remains is the Julia steps below.
 
 ## JULIA STEPS OWED (a free daemon)
 `tools/warm.sh fmt` (re-fit the mutant `old` strings after it), `tools/warm.sh check` (Pkg.test-way run, D-0222); test_blob_dead_swipl.jl and test_read_stream_swipl.jl on all three term types (`warm.sh file <f>`); test_type_discipline.jl; `tools/pkgtest_way.sh <file>` one at a time; the upstream harness on test_blob.pl (expect stream and clause_ref green, the three zipper rows red); the mutants/BLOB1 + gate pushes at the SAME SHA with BLOB-READ-1 (this branch is stacked on wip/blob-read1: the BLOB-READ-1 owed steps come first).
