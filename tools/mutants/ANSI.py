@@ -1,0 +1,70 @@
+# ORIGINAL: ANSI's mutant list — no swipl-devel counterpart.
+# tools/mutants/ANSI.py — the mutation battery of PORT-F3: the ENC_ANSI write side of src/os/pl-stream.jl (put_code's ENC_ANSI branch,
+# Scanrepresent's, ansi_wcrtomb, ansi_locale_init). Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run).
+# Format: tools/mutate_drive.py's (as ARLIM.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, `targets`, optional `equivalent`.
+# NOT RUN YET: written edit-only on wip/port-f3, nothing compiled; every `old` was counted once in its file (python3 -I text count, no Julia).
+# Rows tN are those of test/files/test_ansi_swipl.pl; "memory testset" is the Sputcode/Scanrepresent testset of test/files/test_ansi_swipl.jl.
+# TARGETS (audit D-0238): the new test/files/test_ansi_swipl.jl plus every test file that runs the changed stream code: the open/close
+# (test_open_close_swipl: encoding(text) refusals), stream (test_stream_swipl: the ENC_ANSI row), seek (test_seek_swipl), S2A
+# (test/core_lang/test_s2a_swipl.jl: stream properties and set_stream/2, `encoding(text)`) and the null-stream rows (test_nullstream_swipl).
+TARGETS = [
+    "test/files/test_ansi_swipl.jl",
+    "test/files/test_open_close_swipl.jl",
+    "test/files/test_stream_swipl.jl",
+    "test/files/test_seek_swipl.jl",
+    "test/files/test_nullstream_swipl.jl",
+    "test/core_lang/test_s2a_swipl.jl",
+]
+PS = "src/os/pl-stream.jl"
+MUTANTS = [
+    dict(id='ANSI-1 ansi_wcrtomb: an unrepresentable code counts as zero bytes, not an error (aimed by t1, t2, t7, t10)', file=PS, targets=TARGETS,
+         old='    return n == typemax(Csize_t) ? -1 : Int(n)',
+         new='    return n == typemax(Csize_t) ? 0 : Int(n)'),
+    dict(id='ANSI-2 ansi_wcrtomb: every sequence is one byte (aimed by t0, t5, the memory testset)', file=PS, targets=TARGETS,
+         old='    return n == typemax(Csize_t) ? -1 : Int(n)',
+         new='    return n == typemax(Csize_t) ? -1 : 1'),
+    dict(id='ANSI-3 ansi_wcrtomb: the code is shifted by one (aimed by the memory testset: the bytes)', file=PS, targets=TARGETS,
+         old='b, c % Cint, state',
+         new='b, (c + 1) % Cint, state'),
+    dict(id='ANSI-4 put_code: the last byte of a sequence is not written (aimed by t0, t5)', file=PS, targets=TARGETS,
+         old='            for i in 1:n\n                put_byte(Int(b[i]), s) < 0 && return -1',
+         new='            for i in 1:(n - 1)\n                put_byte(Int(b[i]), s) < 0 && return -1'),
+    dict(id='ANSI-5 put_code: every byte is the first (aimed by the memory testset: the bytes)', file=PS, targets=TARGETS,
+         old='                put_byte(Int(b[i]), s) < 0 && return -1',
+         new='                put_byte(Int(b[1]), s) < 0 && return -1'),
+    dict(id='ANSI-6 put_code: an unrepresentable code fails without reperror (no escape, no error flag; aimed by t1, t2, t3)', file=PS, targets=TARGETS,
+         old='        if n < 0\n            reperror(c, s) < 0 && return -1\n        else',
+         new='        if n < 0\n            return -1\n        else'),
+    dict(id='ANSI-7 put_code: a zero-length sequence is an error',  file=PS, targets=TARGETS,
+         old='        if n < 0\n            reperror(c, s) < 0 && return -1\n        else',
+         new='        if n <= 0\n            reperror(c, s) < 0 && return -1\n        else',
+         equivalent='wcrtomb answers at least 1 for every representable code, L\'\\0\' included (a zero-length answer is only the shift-state reset of wcrtomb(NULL, ...)), so `n == 0` never occurs'),
+    dict(id='ANSI-8 put_code: the stream never keeps its mbstate (aimed by the memory testset: `mbstate` is set after the first write)', file=PS, targets=TARGETS,
+         old='            st = zeros(UInt8, MBSTATE_BYTES)\n            s.mbstate = st\n        end\n        b = zeros',
+         new='            st = zeros(UInt8, MBSTATE_BYTES)\n        end\n        b = zeros'),
+    dict(id='ANSI-9 put_code: a fresh mbstate for every code (aimed by the memory testset: the same vector after two writes)', file=PS, targets=TARGETS,
+         old='        if st === nothing\n            st = zeros(UInt8, MBSTATE_BYTES)\n            s.mbstate = st',
+         new='        if true\n            st = zeros(UInt8, MBSTATE_BYTES)\n            s.mbstate = st'),
+    dict(id='ANSI-10 put_code: the first ENC_ANSI write does not take LC_CTYPE from the environment (aimed by the first-use testset)', file=PS, targets=TARGETS,
+         old='    elseif enc == ENC_ANSI\n        ansi_locale_init()\n        st = s.mbstate',
+         new='    elseif enc == ENC_ANSI\n        st = s.mbstate'),
+    dict(id='ANSI-11 Scanrepresent: ENC_ANSI does not take LC_CTYPE from the environment first (aimed by the first-use testset)', file=PS, targets=TARGETS,
+         old='    elseif enc == ENC_ANSI\n        ansi_locale_init()\n        n = ansi_wcrtomb(',
+         new='    elseif enc == ENC_ANSI\n        n = ansi_wcrtomb('),
+    dict(id='ANSI-12 Scanrepresent: the answer is inverted (aimed by t6-t10, the memory testset)', file=PS, targets=TARGETS,
+         old='        return n >= 0 ? 0 : -1',
+         new='        return n >= 0 ? -1 : 0'),
+    dict(id='ANSI-13 Scanrepresent: a zero-length sequence is not representable',  file=PS, targets=TARGETS,
+         old='        return n >= 0 ? 0 : -1',
+         new='        return n > 0 ? 0 : -1',
+         equivalent='wcrtomb answers at least 1 for every representable code (see ANSI-7), so `n >= 0` and `n > 0` agree'),
+    dict(id='ANSI-14 ansi_locale_init: LC_CTYPE is never taken from the environment (aimed by the first-use testset)', file=PS, targets=TARGETS,
+         old='    if !_ANSI_LOCALE_READY[]\n        _ANSI_LOCALE_READY[] = true',
+         new='    if false\n        _ANSI_LOCALE_READY[] = true'),
+    dict(id='ANSI-15 ansi_locale_init: taken from the environment at every use, not once (aimed by the first-use testset: the locale a test set stays)', file=PS, targets=TARGETS,
+         old='        _ANSI_LOCALE_READY[] = true\n        _libc_setlocale(LC_CTYPE, "")',
+         new='        _libc_setlocale(LC_CTYPE, "")'),
+    dict(id='ANSI-16 ansi_locale_init: the setlocale call takes the C locale, not the environment (aimed by the first-use testset)', file=PS, targets=TARGETS,
+         old='        _libc_setlocale(LC_CTYPE, "")\n    end\n    return nothing',
+         new='        _libc_setlocale(LC_CTYPE, "C")\n    end\n    return nothing'),
+]

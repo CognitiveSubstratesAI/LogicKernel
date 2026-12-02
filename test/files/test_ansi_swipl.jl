@@ -193,7 +193,9 @@ end
         w.encoding = LK.ENC_ANSI
         @test w.mbstate === nothing
         @test LK.Sputcode(Int(0x3b1), w) == 0x3b1 && w.mbstate !== nothing
+        st1 = w.mbstate
         @test LK.Sputcode(Int('a'), w) == Int('a')
+        @test w.mbstate === st1                         # made once, kept
         @test LK.Scanrepresent(Int(0x1f600), w) == 0
         @test LK.Sclose(w) == 0
         @test bufp[][1:sizep[]] == UInt8[0xce, 0xb1, 0x61]
@@ -204,5 +206,36 @@ end
         @test LK.Sputcode(Int(0x3b1), w2) == -1 && LK.Sferror(w2) == 1
     finally
         old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
+    end
+end
+
+# ansi_locale_init: the process LC_CTYPE comes from the environment ("") once, at the first ENC_ANSI use, and is then left
+# alone (the environment's LC_ALL is set here so the answer does not depend on the host)
+@testset "ANSI: the first ENC_ANSI use takes LC_CTYPE from the environment, once" begin
+    old, _ = LK._libc_setlocale(LK.LC_CTYPE, nothing)
+    oldall = get(ENV, "LC_ALL", nothing)
+    ready = LK._ANSI_LOCALE_READY[]
+    try
+        ENV["LC_ALL"] = "C.utf8"
+        LK._libc_setlocale(LK.LC_CTYPE, "C")
+        LK._ANSI_LOCALE_READY[] = false
+        LK.ansi_locale_init()
+        @test first(LK._libc_setlocale(LK.LC_CTYPE, nothing)) == "C.utf8" && LK._ANSI_LOCALE_READY[]
+        LK._libc_setlocale(LK.LC_CTYPE, "C")
+        LK.ansi_locale_init()                           # not again
+        @test first(LK._libc_setlocale(LK.LC_CTYPE, nothing)) == "C"
+        # put_code and Scanrepresent are the first use
+        for use in (:put, :canrep)
+            LK._libc_setlocale(LK.LC_CTYPE, "C")
+            LK._ANSI_LOCALE_READY[] = false
+            w = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
+            w.encoding = LK.ENC_ANSI
+            r = use === :put ? LK.Sputcode(Int(0x3b1), w) : LK.Scanrepresent(Int(0x3b1), w)
+            @test r == (use === :put ? 0x3b1 : 0)
+        end
+    finally
+        oldall === nothing ? delete!(ENV, "LC_ALL") : (ENV["LC_ALL"] = oldall)
+        old === nothing || LK._libc_setlocale(LK.LC_CTYPE, old)
+        LK._ANSI_LOCALE_READY[] = ready
     end
 end
