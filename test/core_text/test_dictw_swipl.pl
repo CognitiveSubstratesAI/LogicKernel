@@ -67,6 +67,8 @@ t27(R) :- out(writeq(dict(a, 1, b)), R).
 t28(R) :- out(writeq(#{dict:dict(a), a:dict}), R).
 % the same dict twice in one term, and as a list's tail
 t29(R) :- D = #{a:1}, out(writeq(f(D, D, [D|D])), R).
+% keys that are operators or negative integers: the key is written as an atom or an integer, never as an operator's argument
+t30(R) :- out(writeq(#{dynamic:1, is:2, '-':3, mod:4, -1:neg, 0:z}), R).
 
 % the NODICT testset's dicts (not rows: the harness takes the `tN(R)` clauses only): one pair each, so the layout has no order
 nd(#{a:1}).

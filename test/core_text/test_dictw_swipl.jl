@@ -7,7 +7,7 @@
 # variable tag under numbervars/3 and empty and nested dicts, t11-t15 values of every shape (shared variables, operators, quoted
 # keys, strings, big numbers), t16 a dict inside other terms, t17 the key order, t18 tags that need quotes, t19-t20 write_term
 # options and max_depth, t21-t23 portray/1 on a dict and its values, t24-t25 a write/read round trip, t26-t29 compounds that are
-# not dicts and a dict written twice. UNTESTED when written (PORT-F4, edit-only): the .out is swipl's, the kernel's side was
+# not dicts and a dict written twice, t30 keys that are operators or negative integers. UNTESTED when written (PORT-F4, edit-only): the .out is swipl's, the kernel's side was
 # never run.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -166,7 +166,7 @@ _dw_count(lines, word) = sum(l -> count(word, _dw_decode(l)), lines; init=0)
     names = _dw_names()
     expected = String.(readlines(_DW_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 30 && names == ["t$i" for i in 0:29]
+    @test length(names) == 31 && names == ["t$i" for i in 0:30]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]
