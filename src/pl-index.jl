@@ -2790,7 +2790,7 @@ function put_args(ld, t::term_t, args::Vector{Int})::Bool
     return true
 end
 
-# PORT: pl-index.c unify_clause_index
+# PORT: pl-index.c unify_clause_index as unify_index_property
 # DIVERGES: `ip` is the `index_property` `unify_clause_index(ci)` made; the term is built from it.
 "Unify the term reference `t` with the dict of the index property `ip`: `hash{arguments:…, position:…, …}` (pl-index.c)."
 function unify_index_property(
