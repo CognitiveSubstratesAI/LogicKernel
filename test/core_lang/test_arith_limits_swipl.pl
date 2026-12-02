@@ -64,3 +64,23 @@ t34(R) :- lim(max_integer_size, 1016, ( X is 1<<8063, integer(X) ), R).
 t35(R) :- lim(max_integer_size, 1015, ( X is 1<<8063, integer(X) ), R).
 t36(R) :- lim(max_integer_size, 1016, ( X is (1<<4000)^2, integer(X) ), R).
 t37(R) :- lim(max_integer_size, 1007, ( X is (1<<4000)^2, integer(X) ), R).
+
+% the integer results of +, - (binary), << and >> are one limb larger than they are; other results (a product, a negation) and the
+% parts of a rational are their limbs: a 126-limb product passes 1008 bytes, raises 1007; the same plus 1, minus 1, or shifted right raises 1008/1015
+t38(R) :- lim(max_integer_size, 1008, ( X is (1<<4000)*(1<<4000), integer(X) ), R).
+t39(R) :- lim(max_integer_size, 1007, ( X is (1<<4000)*(1<<4000), integer(X) ), R).
+t40(R) :- lim(max_integer_size, 1008, ( X is (1<<4000)*(1<<4000)+1, integer(X) ), R).
+t41(R) :- lim(max_integer_size, 1016, ( X is (1<<4000)*(1<<4000)+1, integer(X) ), R).
+t42(R) :- lim(max_integer_size, 1015, ( X is (1<<4000)*(1<<4000)-1, integer(X) ), R).
+t43(R) :- lim(max_integer_size, 1008, ( X is ((1<<4000)*(1<<4000)) >> 1, integer(X) ), R).
+t44(R) :- lim(max_integer_size, 1008, ( X is -((1<<4000)*(1<<4000)), integer(X) ), R).
+% a rational result: the numerator and the denominator against the limit, each as its limbs
+t45(R) :- lim(max_integer_size, 1000, ( X is rdiv(1<<7000, 3) * rdiv(1<<7000, 5), rational(X) ), R).
+t46(R) :- lim(max_integer_size, 1000, ( X is rdiv(3, 1<<7000) * rdiv(5, 1<<7000), rational(X) ), R).
+t47(R) :- lim(max_integer_size, 100 000, ( X is rdiv(1<<7000, 3) * rdiv(1<<7000, 5), rational(X) ), R).
+t48(R) :- lim(max_integer_size, 1008, ( X is rdiv(1<<4000, 3) * rdiv(1<<4000, 3), rational(X) ), R).
+t49(R) :- lim(max_integer_size, 1007, ( X is rdiv(1<<4000, 3) * rdiv(1<<4000, 3), rational(X) ), R).
+t50(R) :- lim(max_integer_size, 1008, ( X is rdiv(3, 1<<4000) * rdiv(3, 1<<4000), rational(X) ), R).
+t51(R) :- lim(max_integer_size, 1007, ( X is rdiv(3, 1<<4000) * rdiv(3, 1<<4000), rational(X) ), R).
+t52(R) :- lim(max_integer_size, 1015, ( X is rdiv(1<<4000, 3) * rdiv(1<<4064, 3), rational(X) ), R).
+t53(R) :- lim(max_integer_size, 1016, ( X is rdiv(1<<4000, 3) * rdiv(1<<4064, 3), rational(X) ), R).

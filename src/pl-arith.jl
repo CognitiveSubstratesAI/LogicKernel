@@ -2801,7 +2801,8 @@ end
 # upstream's check is GMP's allocator, see `gmp_check_size_limit`).
 function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)::Bool
     _ar_call2_dispatch(ld, k, a0, a1, r) || return false
-    return gmp_check_number(ld, r)
+    f = ar_funcdefs[k][1]
+    return gmp_check_number(ld, r, (f === :+ || f === :- || f === :<< || f === :>>) ? UInt64(1) : UInt64(0))
 end
 function _ar_call1(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
     _ar_call1_dispatch(ld, k, a0, r) || return false
