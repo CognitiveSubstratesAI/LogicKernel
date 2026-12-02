@@ -813,6 +813,8 @@ function _manifest_index(T)
         # TH1-B — the lock table of the database (src/pl-thread.jl): PL_LOCK/PL_UNLOCK, holdsLock, enableThreads
         (LK.PL_LOCK, Tuple{GD, Int}, false), (LK.PL_UNLOCK, Tuple{GD, Int}, false),
         (LK.holdsLock, Tuple{GD, Int}, false), (LK.enableThreads, Tuple{LD, Bool}, false),
+        # THR-LS1 — LOCKMODULE/UNLOCKMODULE (pl-thread.h:332-333): the module's own mutex (they take a lock: allocating, as PL_LOCK)
+        (LK.LOCKMODULE, Tuple{MOD}, false), (LK.UNLOCKMODULE, Tuple{MOD}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -834,9 +836,11 @@ function _manifest_index(T)
         # V5c — the module path (src/pl-modul.jl, pl-proc.jl, pl-wam.jl, pl-comp.jl, pl-fli.jl,
         # pl-supervisor.jl)
         (LK.isCurrentModule, Tuple{MT, T}, false),
+        (LK._lookupHTable_modules, Tuple{MT, T}, false),     # THR-LS1: the unlocked read of a caller holding L_MODULE
         (LK._lookupModule!, Tuple{MT, LK.PL_code_data, T}, false),
         # MOD1 — the module table, the super modules, set_module/1, '$module_property'/2 (src/pl-modul.jl)
-        (LK.module_table{T}, Tuple{}, false), (Base.size, Tuple{MT}, false),
+        (LK.module_table{T}, Tuple{}, false), (LK.module_table{T}, Tuple{LK.counting_mutex}, false),   # THR-LS1: the database's L_MODULE
+        (Base.size, Tuple{MT}, false),
         (Base.getindex, Tuple{MT, Int}, true),
         (Base.IndexStyle, Tuple{Type{MT}}, false),
         (LK.ReadingSource, Tuple{LD}, true), (LK.MODULE_parse, Tuple{LD}, true),
@@ -6659,7 +6663,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._ndet_leaf, Tuple{Int}, false), (LK._frg_ndet, Tuple{Int}, false),
     # the atom table (L1b stage A: src/pl-atom.jl; pl-data.h's indexAtom/atomValue, pl-inline.h's
     # fetchAtomArray, pl-ressymbol.c's initReservedSymbols, pl-fli.c's lookupUCSAtom, pl-text.c)
-    (LK.atoms_t, Tuple{}, false),
+    (LK.atoms_t, Tuple{}, false), (LK.atoms_t, Tuple{LK.counting_mutex}, false),    # THR-LS1: the table's L_REHASH_ATOMS
     (LK._blob_registration, Tuple{LK.atoms_t, LK.PL_blob_t}, false),
     (LK.PL_register_blob_type, Tuple{LK.atoms_t, LK.PL_blob_t}, false),
     (LK.PL_register_blob_type, Tuple{LK.atoms_t, LK.PL_blob_t, UInt64}, false),
@@ -6698,12 +6702,13 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # the functor table (L1b stage B: src/pl-funct.jl; pl-data.h's indexFunctor/valueFunctor/
     # arityFunctor/isAtomFunctor/nameFunctor, pl-inline.h's fetchFunctorArray, os/pl-table.h's
     # pointerHashValue)
-    (LK.functors_t, Tuple{}, false),
+    (LK.functors_t, Tuple{}, false), (LK.functors_t, Tuple{LK.counting_mutex}, false),   # THR-LS1: the table's L_FUNCTOR
     (LK.FUNCTOR_IS_VALID, Tuple{UInt32}, true),
     (LK.pointerHashValue, Tuple{UInt64, Int}, true),
     (LK.allocateFunctorBlock, Tuple{LK.functors_t, Int}, false),
     (LK.registerFunctor, Tuple{LK.functors_t, LK.functorDef}, false),
     (LK.lookupFunctorDef, Tuple{LK.functors_t, UInt64, Int}, false),
+    (LK._lookupFunctorDef_locked, Tuple{LK.functors_t, UInt64, Int}, false),   # THR-LS1: the body, L_FUNCTOR held by the caller
     (LK.rehashFunctors, Tuple{LK.functors_t}, false),
     (LK.isCurrentFunctor, Tuple{LK.functors_t, UInt64, Int}, false),
     (LK.allocFunctorTable, Tuple{LK.functors_t}, false),

@@ -326,4 +326,5 @@ test_standalone_consumer.jl	2.3
 test_type_discipline.jl	6.4
 test_vendored_plunit.jl	0.6
 test_vendored_swipl.jl	1.0
+thread/test_lock_sites.jl	30.0
 thread/test_th1b_locks.jl	3.9

@@ -1,0 +1,286 @@
+# ORIGINAL: LK-ONLY — the stress rows of the hot lock sites (THR-LS1): raw Julia Tasks call the kernel's table functions; the expected values are the invariants of a table written by several tasks (one entry per key, no lost insert, one answer per key), not swipl-devel's output.
+# test/thread/test_lock_sites.jl — the lock sites of step THR-LS1 (design evidence/DISPATCH/threads_design.md §0 step 5; evidence/THR-LS1/handoff.md).
+# The kernel runs no Prolog thread yet; these rows need none: they start Julia tasks (`Threads.@spawn`) that call the functions that take the
+# new locks directly. Upstream's reads of these tables are lock-free (pl-table.c, `COMPARE_AND_SWAP_PTR`); a Julia `Dict` or vector element has
+# no compare-and-swap, so the kernel holds the lock (each site's DIVERGES names it). The rows:
+#   * ls01 `lookupProcedure`: N tasks look up the same (name, arity) pairs of one module in different orders: one procedure per pair, the same for every task;
+#   * ls02 `isCurrentProcedure` read while a writer adds: a reader sees `nothing` or a complete procedure of its key, and every pair is there at the end;
+#   * ls03 `lookupModule`: N tasks create the same module names: one module per name, one own mutex each;
+#   * ls04 `isCurrentModule` read while a writer creates modules;
+#   * ls05 / ls06 `lookupBlob` through `lookupAtom`: the same texts from N tasks (one atom per text, one word), distinct texts (every insert kept, the table rehashes);
+#   * ls07 `lookupFunctorDef`: the same (atom, arity) pairs from N tasks: one functor per pair;
+#   * ls08 the lock hygiene: a lock held through every row is released, `isCurrentModule` under a held L_MODULE is the relock error and `_lookupHTable_modules` the read for it;
+#   * ls09 `LOCKMODULE`/`UNLOCKMODULE` (pl-thread.h:332-333) count and refuse a relock;
+#   * ls10 an uncontended lock/unlock pair allocates nothing (the pattern of test/core_lang/test_local_stack.jl: a warm call, then `@allocated(f(x)) == 0`).
+# With one Julia thread (`Threads.nthreads() == 1`) the tasks interleave at yield points only: the rows hold, but they stress less.
+# NOT RUN when written (edit-only, 2026-12-02): every row is "UNVERIFIED on the kernel: the gate decides".
+using Test, LogicKernel
+const LK = LogicKernel
+# TERM TYPES PER CHUNK: REFERENCE — the database is built on the term layer; every type in CI and at milestones
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+
+const _P = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+
+# one booted database for the rows (each row names its own modules, texts and atoms: no row reads another's)
+const LSGD = LK.PL_global_data{_P}()
+const LSNT = 8                                                        # tasks per row
+
+"Run `f(i)` for i in 1:n in `n` tasks and collect the results (a task that throws rethrows here)."
+_tasks(f, n::Int=LSNT) = fetch.([Threads.@spawn(f(i)) for i in 1:n])
+
+_nm(pre::AbstractString, k::Integer) = lk_sym(_P, Symbol(pre, k))
+_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
+
+# ROW ls01: the procedure table of a module, written by N tasks
+@testset "ls01 lookupProcedure: N tasks, the same pairs in other orders: one procedure per pair, the same for all (THR-LS1)" begin
+    K = 150
+    m = LK.lookupModule(LSGD, lk_sym(_P, :ls01_mod))
+    names = [_nm("ls01_p", k) for k in 1:K]
+    pairs = [(j, a) for j in 1:K for a in (0, 2)]
+    n0 = length(m.procedures)
+    got = _tasks() do i
+        d = Dict{Tuple{Int, Int}, Any}()
+        for (j, a) in circshift(pairs, 37 * i)
+            d[(j, a)] = LK.lookupProcedure(names[j], a, m)
+        end
+        d
+    end
+    @test length(m.procedures) == n0 + 2K                           # no lost insert, no second entry for a pair
+    for (j, a) in pairs
+        p = got[1][(j, a)]
+        @test all(d -> d[(j, a)] === p, got)                        # one answer per pair
+        @test LK.isCurrentProcedure(LK.sym_key(names[j]), a, m) === p
+        @test p.definition.arity == a && p.definition.functor_name == LK.sym_key(names[j])
+    end
+end
+
+# ROW ls02: a reader against a writer
+@testset "ls02 isCurrentProcedure while another task adds: nothing or a complete procedure (THR-LS1)" begin
+    K = 300
+    m = LK.lookupModule(LSGD, lk_sym(_P, :ls02_mod))
+    names = [_nm("ls02_p", k) for k in 1:K]
+    ks = [LK.sym_key(n) for n in names]
+    done = Threads.Atomic{Bool}(false)
+    writer = Threads.@spawn begin
+        for k in 1:K
+            LK.lookupProcedure(names[k], 0, m)
+            k % 16 == 0 && yield()
+        end
+        done[] = true
+    end
+    readers = [
+        Threads.@spawn(
+            begin
+                bad = 0
+                while !done[]
+                    for k in 1:K
+                        p = LK.isCurrentProcedure(ks[k], 0, m)
+                        p === nothing && continue
+                        (p.definition.arity == 0 && p.definition.functor_name == ks[k]) || (bad += 1)
+                    end
+                    yield()
+                end
+                bad
+            end
+        ) for _ in 1:4
+    ]
+    wait(writer)
+    @test all(==(0), fetch.(readers))
+    @test length(m.procedures) == K
+    @test all(k -> LK.isCurrentProcedure(ks[k], 0, m) !== nothing, 1:K)
+end
+
+# ROW ls03/ls04: the module table (L_MODULE)
+@testset "ls03 lookupModule: N tasks, the same names: one module per name, one mutex of its own each (THR-LS1)" begin
+    K = 100
+    names = [_nm("ls03_m", k) for k in 1:K]
+    n0 = length(LSGD.modules)
+    got = _tasks() do i
+        d = Vector{Any}(undef, K)
+        for k in circshift(1:K, 11 * i)
+            d[k] = LK.lookupModule(LSGD, names[k])
+        end
+        d
+    end
+    @test length(LSGD.modules) == n0 + K
+    @test all(k -> all(d -> d[k] === got[1][k], got), 1:K)          # one module per name for every task
+    @test all(k -> LK.isCurrentModule(LSGD.modules, names[k]) === got[1][k], 1:K)
+    mods = got[1]
+    @test allunique(objectid(m) for m in mods)
+    @test allunique(objectid(m.mutex) for m in mods)                # a mutex of its own each (pl-modul.c: `m->mutex`)
+    @test all(m.mutex.name == LK.sym_text(m.atom) for m in mods)
+    @test all(m.mutex !== LSGD.modules.mutex for m in mods)           # not the table's L_MODULE
+end
+
+@testset "ls04 isCurrentModule while another task creates modules: nothing or the module of that name (THR-LS1)" begin
+    K = 150
+    names = [_nm("ls04_m", k) for k in 1:K]
+    ks = [LK.sym_key(n) for n in names]
+    done = Threads.Atomic{Bool}(false)
+    writer = Threads.@spawn begin
+        for k in 1:K
+            LK.lookupModule(LSGD, names[k])
+            k % 8 == 0 && yield()
+        end
+        done[] = true
+    end
+    readers = [
+        Threads.@spawn(
+            begin
+                bad = 0
+                while !done[]
+                    for k in 1:K
+                        m = LK.isCurrentModule(LSGD.modules, names[k])
+                        m === nothing && continue
+                        LK.sym_key(m.atom) == ks[k] || (bad += 1)
+                    end
+                    yield()
+                end
+                bad
+            end
+        ) for _ in 1:4
+    ]
+    wait(writer)
+    @test all(==(0), fetch.(readers))
+    @test all(k -> LK.isCurrentModule(LSGD.modules, names[k]) !== nothing, 1:K)
+end
+
+# ROW ls05/ls06: the atom table (L_REHASH_ATOMS)
+@testset "ls05 lookupBlob (lookupAtom): the same texts from N tasks: one atom per text, one word (THR-LS1)" begin
+    K = 1000
+    texts = [_bytes("ls05_t$(k)") for k in 1:K]
+    atoms = LSGD.atoms
+    s0 = atoms.statistics_atoms
+    got = _tasks() do i
+        w = Vector{UInt64}(undef, K)
+        for k in circshift(1:K, 131 * i)
+            w[k] = LK.lookupAtom(atoms, texts[k])
+        end
+        w
+    end
+    @test atoms.statistics_atoms == s0 + K                          # every text inserted once
+    @test all(w -> w == got[1], got)                                # the same word for every task
+    @test allunique(got[1])
+    @test [LK.lookupAtom(atoms, t) for t in texts] == got[1]        # a lookup finds what the tasks inserted
+    @test atoms.statistics_atoms == s0 + K
+end
+
+@testset "ls06 lookupBlob (lookupAtom): distinct texts from N tasks: every insert kept, through the rehash (THR-LS1)" begin
+    K = 1500
+    atoms = LSGD.atoms
+    s0 = atoms.statistics_atoms
+    b0 = atoms.table.buckets
+    texts = [[_bytes("ls06_t$(i)_$(k)") for k in 1:K] for i in 1:LSNT]
+    got = _tasks() do i
+        UInt64[LK.lookupAtom(atoms, t) for t in texts[i]]
+    end
+    @test atoms.statistics_atoms == s0 + LSNT * K
+    @test allunique(vcat(got...))                                   # no two texts share an atom, none lost
+    @test atoms.table.buckets >= b0
+    for i in 1:LSNT
+        @test UInt64[LK.lookupAtom(atoms, t) for t in texts[i]] == got[i]
+    end
+    @test atoms.statistics_atoms == s0 + LSNT * K                     # the second pass inserted nothing
+end
+
+# ROW ls07: the functor table (L_FUNCTOR)
+@testset "ls07 lookupFunctorDef: N tasks, the same (atom, arity) pairs: one functor per pair (THR-LS1)" begin
+    K = 300
+    atoms = LSGD.atoms
+    functors = LSGD.functors
+    aw = UInt64[LK.lookupAtom(atoms, _bytes("ls07_a$(k)")) for k in 1:K]
+    pairs = [(j, a) for j in 1:K for a in 1:3]
+    f0 = functors.statistics_functors
+    got = _tasks() do i
+        d = Dict{Tuple{Int, Int}, UInt64}()
+        for (j, a) in circshift(pairs, 53 * i)
+            d[(j, a)] = LK.lookupFunctorDef(functors, aw[j], a)
+        end
+        d
+    end
+    @test functors.statistics_functors == f0 + 3K                   # every pair inserted once
+    @test all(d -> d == got[1], got)                                # the same word for every task and pair
+    @test allunique(values(got[1]))
+    for (j, a) in pairs
+        @test LK.isCurrentFunctor(functors, aw[j], a) == got[1][(j, a)]
+    end
+    @test functors.statistics_functors == f0 + 3K
+end
+
+# ROW ls08: the lock hygiene
+@testset "ls08 every lock the sites take is released; a held L_MODULE refuses isCurrentModule and allows _lookupHTable_modules (THR-LS1)" begin
+    for id in (LK.L_MODULE, LK.L_REHASH_ATOMS, LK.L_FUNCTOR)
+        cm = LSGD.mutexes[id + 1]
+        @test cm.lock_count == 0 && !islocked(cm.mutex) && (@atomic cm.owner) === nothing
+        @test cm.count > 0                                          # the rows above and the boot took it
+    end
+    @test LSGD.modules.mutex === LSGD.mutexes[LK.L_MODULE + 1]
+    @test LSGD.atoms.mutex === LSGD.mutexes[LK.L_REHASH_ATOMS + 1]
+    @test LSGD.functors.mutex === LSGD.mutexes[LK.L_FUNCTOR + 1]
+    @test all(m.mutex.lock_count == 0 && !islocked(m.mutex.mutex) for m in LSGD.modules)
+    user = lk_sym(_P, :user)
+    LK.PL_LOCK(LSGD, LK.L_MODULE)
+    try
+        @test_throws ErrorException LK.isCurrentModule(LSGD.modules, user)    # a relock is an error (the risk of every later site)
+        @test LK._lookupHTable_modules(LSGD.modules, user) === LK.MODULE_user(LSGD)
+    finally
+        LK.PL_UNLOCK(LSGD, LK.L_MODULE)
+    end
+    @test LK.isCurrentModule(LSGD.modules, user) === LK.MODULE_user(LSGD)
+    @test !islocked(LSGD.modules.mutex.mutex) && LSGD.modules.mutex.lock_count == 0
+end
+
+# ROW ls09: LOCKMODULE / UNLOCKMODULE
+@testset "ls09 LOCKMODULE/UNLOCKMODULE take the module's own mutex, count, and refuse a relock (pl-thread.h:332-333)" begin
+    m = LK.lookupModule(LSGD, lk_sym(_P, :ls09_mod))
+    cm = m.mutex
+    c0 = cm.count
+    @test LK.LOCKMODULE(m) === nothing
+    @test cm.lock_count == 1 && cm.count == c0 + 1 && islocked(cm.mutex) && (@atomic cm.owner) === current_task()
+    @test_throws ErrorException LK.LOCKMODULE(m)
+    @test cm.count == c0 + 1 && cm.lock_count == 1
+    @test LK.UNLOCKMODULE(m) === nothing
+    @test cm.lock_count == 0 && !islocked(cm.mutex) && (@atomic cm.owner) === nothing
+    # another module's mutex is free while this one is held, and a lookup of procedures in it takes it
+    other = LK.lookupModule(LSGD, lk_sym(_P, :ls09_other))
+    LK.LOCKMODULE(m)
+    try
+        @test LK.lookupProcedure(lk_sym(_P, :ls09_p), 0, other) isa LK.Procedure
+        @test other.mutex.count > 0 && other.mutex.lock_count == 0
+    finally
+        LK.UNLOCKMODULE(m)
+    end
+    # the module's lock is held by another task: a lookup waits, counts a collision and then answers
+    held = Base.Event()
+    release = Base.Event()
+    t1 = Threads.@spawn begin
+        LK.LOCKMODULE(m)
+        notify(held)
+        wait(release)
+        LK.UNLOCKMODULE(m)
+    end
+    wait(held)
+    k0 = cm.collisions
+    t2 = Threads.@spawn LK.lookupProcedure(lk_sym(_P, :ls09_q), 0, m)
+    @test timedwait(() -> cm.collisions == k0 + 1, 30.0) === :ok
+    @test !istaskdone(t2)                                           # waits for t1's hold
+    notify(release)
+    wait(t1)
+    @test fetch(t2) isa LK.Procedure
+    @test cm.lock_count == 0 && !islocked(cm.mutex)
+end
+
+# ROW ls10: an uncontended pair allocates nothing
+_ls_pair!(cm::LK.counting_mutex) = (LK.countingMutexLock(cm); LK.countingMutexUnlock(cm); nothing)
+_ls_pl!(gd) = (LK.PL_LOCK(gd, LK.L_FLAG); LK.PL_UNLOCK(gd, LK.L_FLAG); nothing)
+_ls_lm!(m) = (LK.LOCKMODULE(m); LK.UNLOCKMODULE(m); nothing)
+
+@testset "ls10 an uncontended lock/unlock pair allocates nothing: countingMutexLock, PL_LOCK, LOCKMODULE (THR-LS1)" begin
+    cm = LK.counting_mutex("L_ALLOC_ROW")
+    m = LK.lookupModule(LSGD, lk_sym(_P, :ls10_mod))
+    _ls_pair!(cm); _ls_pl!(LSGD); _ls_lm!(m)                          # warm: compile before measuring
+    @test @allocated(_ls_pair!(cm)) == 0
+    @test @allocated(_ls_pl!(LSGD)) == 0
+    @test @allocated(_ls_lm!(m)) == 0
+    @test cm.lock_count == 0 && m.mutex.lock_count == 0
+end

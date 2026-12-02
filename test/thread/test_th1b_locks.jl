@@ -1,7 +1,7 @@
 # ORIGINAL: LK-ONLY — the rows of the kernel's L_* lock table (TH1-B): the expected values are the numbers, names and rules of swipl-devel 18168e62's pl-thread.c, pl-thread.h and pl-mutex.h, each testset naming its lines.
 # test/thread/test_th1b_locks.jl — the lock table of step TH1-B (design evidence/TH1/design.md §1b, §3, §6.B; ruled D-0789). The kernel
 # runs ONE thread; the table is the database's (`gd.mutexes`, DIVERGES: upstream's is the process-wide `_PL_mutexes[]`), and no call site
-# takes a lock yet (TH1-C places them). The rows:
+# takes a lock yet (TH1-C places them; since THR-LS1 the boot takes L_MODULE, L_REHASH_ATOMS and L_FUNCTOR, uncontended). The rows:
 #   * the 30 names in upstream's order, the ids (L_MUTEX = 7, L_UMUTEX = 23), the fresh state of a table (pl-thread.c:302-337, pl-thread.h:242-271);
 #   * a new database: the table, `thread_enabled` true, the thread counters 1 and 0 (pl-init.c:1609, pl-thread.c:952-953);
 #   * lock/unlock pairing and the counters (pl-thread.h:288-309, 325-326), the relock error and the unlock that requires an open hold
@@ -114,9 +114,13 @@ end
         @test gd.statistics_threads_created == 1
         @test gd.statistics_threads_finished == 0
     end
-    for cm in TMPL.mutexes
-        @test cm.count == 0 && cm.lock_count == 0 && cm.collisions == 0 &&
-            !islocked(cm.mutex)
+    for cm in TMPL.mutexes                                          # THR-LS1: the boot takes L_MODULE, L_REHASH_ATOMS, L_FUNCTOR (count > 0, uncontended)
+        @test cm.lock_count == 0 && cm.collisions == 0 && !islocked(cm.mutex) && _owner(cm) === nothing
+    end
+    for gd in (TMPL, GDT)                                           # THR-LS1: the three tables hold the database's own entries
+        @test gd.modules.mutex === gd.mutexes[LK.L_MODULE + 1]
+        @test gd.atoms.mutex === gd.mutexes[LK.L_REHASH_ATOMS + 1]
+        @test gd.functors.mutex === gd.mutexes[LK.L_FUNCTOR + 1]
     end
     @test TMPL.mutexes[1] !== GDT.mutexes[1]                        # two databases: two tables
     @test TMPL.mutexes[1].mutex !== GDT.mutexes[1].mutex
