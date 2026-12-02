@@ -1186,6 +1186,14 @@ function _manifest_index(T)
             false
         ),
         (LK.read_bracket_resume, Tuple{LK.pframe{T}, LK.read_data{T}}, false),
+        (LK.read_blob_end, Tuple{LK.pframe{T}, LK.token{T}, LK.read_data{T}}, false),
+        (LK.read_blob_arg, Tuple{LK.pframe{T}, LK.ct_request, LK.read_data{T}}, false),
+        (
+            LK.read_blob_start,
+            Tuple{LK.pframe{T}, LK.token{T}, LK.ct_request, LK.read_data{T}},
+            false
+        ),
+        (LK.read_blob_resume, Tuple{LK.pframe{T}, LK.ct_request, LK.read_data{T}}, false),
         (LK.read_compound_end, Tuple{LK.pframe{T}, LK.token{T}, LK.read_data{T}}, false),
         (LK.read_compound_arg, Tuple{LK.pframe{T}, LK.ct_request, LK.read_data{T}}, false),
         (

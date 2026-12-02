@@ -357,8 +357,7 @@ const RD_MAGIC = 0xefebe128
 # DIVERGES: positions in the buffer are indices into `_rb.base`; `module_` is the module's index;
 # `gd` and `ld` are the database and the engine's local data, which upstream reaches through `GD`
 # and `LD`. NOT PORTED: quasi-quotations (`quasi_quotations`, `qq`, `qq_tail`: a quasi-quotation
-# is refused, R1's decision); blobs (`blobs`, `blob_start`: read only with the blob option); atom
-# GC (`locked`); the character conversion table (`char_conversion/2`).
+# is refused, R1's decision); atom GC (`locked`); the character conversion table (`char_conversion/2`).
 "Everything a read of one term needs (pl-read.c `read_data`)."
 mutable struct read_data{T}
     here::Int                       # current character
@@ -388,6 +387,7 @@ mutable struct read_data{T}
     unicode_atoms::Sunicode_atoms_t # per-stream/per-call atom-content policy
     strictness::Int                 # Strictness level
     blobs::Symbol                   # How to read <type>(...): :error, :dead or :resolve (blob_mode)
+    blob_start::Int                 # Start of the <type>( of a blob (index into the buffer)
     _rb::read_buffer                # keep read characters here
     vt::var_table                   # Data about variables
     term_stack::term_stack{T}       # Stack for creating output term
@@ -2193,8 +2193,8 @@ blob_name_char(c::Int)::Bool =
 
 # PORT: pl-read.c scan_blob_name
 # DIVERGES: returns `(position of the "(", the type name atom)` or `nothing`, where upstream returns
-# the pointer and fills `name`; no atom lock (`PL_new_atom_mbchars`, `rd->locked`), and `rd->blob_start`
-# is not recorded (read_blob_end, which builds the dead blob, is deferred to the blob step).
+# the pointer and fills `name`; no atom lock (`PL_new_atom_mbchars`, `rd->locked`: no atom GC). The caller
+# records `rd->blob_start` (get_token).
 """
 `in` is just after the `<`: when the text is `<name>(` return the position of `(` and the atom
 `name`, else `nothing` (pl-read.c).
@@ -2351,6 +2351,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         if c == Int('<') && !must_be_op && rd.blobs !== :error && blob_syntax_available(rd)
             blob = scan_blob_name(T, b, rd.here)      # <type>(...): a blob
             if blob !== nothing
+                rd.blob_start = start               # the text of a dead blob starts at the `<`
                 rd.here = blob[1]                   # points at the `(`
                 tok.atom = blob[2]
                 tok.type = TK_BLOB
@@ -2495,7 +2496,7 @@ function init_read_data(
         :error, false, PL_new_term_ref(ld),         # on_error, has_exception, exception
         0, 0, 0, 0, 0,                              # variables, varnames, singles, subtpos, comments
         false, false, inp.unicode_atoms, 0,          # cycles, dotlists, unicode_atoms, strictness
-        :error,                                     # blobs (RD_BLOB_ERROR)
+        :error, 0,                                  # blobs (RD_BLOB_ERROR), blob_start
         read_buffer(0, UInt8[], 0, 0, inp), var_table(), term_stack{T}(), op_queues{T}(),
         gd, ld
     )
@@ -3072,8 +3073,9 @@ end
 # DIVERGES: the union's members are fields (since LB1 the positions' too: `compound_pv`,
 # `list_pv`). A LIST is extended cell by cell as upstream (L1e e6), its tail kept as
 # `list_term` (the term-stack entry, until the first element) and then `list_tail` (the global cell of
-# the tail) — upstream's `tail` references the entry first, which no global cell may do here. Blobs
-# and quasi-quotations are refused (R1's decision): their members are absent.
+# the tail) — upstream's `tail` references the entry first, which no global cell may do here. A blob's
+# members are `blob_*` (no `unlock`: no atom GC); quasi-quotations are refused (R1's decision): their
+# members are absent.
 "A suspended level of `complex_term` (pl-read.c): its arguments, queue state and construct."
 mutable struct pframe{T}
     stop::Union{Nothing, String}    # complex_term() arguments
@@ -3089,6 +3091,10 @@ mutable struct pframe{T}
     compound_pv::term_t                     # u.compound.pv: positions: P_HEAD and P_ARG
     compound_functor::Union{Nothing, T}     # u.compound.functor
     compound_arity::Int                     # u.compound.arity
+    blob_start::Int                         # u.blob.start: start of the blob text (buffer index)
+    blob_argv0::Int                         # u.blob.argv0: term stack index of the args
+    blob_name::Union{Nothing, T}            # u.blob.name: the type name
+    blob_pos_start::Int                     # u.blob.pos_start
     list_pv::term_t                         # u.list.pv: P_ELEM, P_LIST and P_TAIL
     list_term::Int                          # u.list.tail: the list's term-stack entry…
     list_tail::Int                          # …until the first element: then the global cell of the tail
@@ -3407,7 +3413,7 @@ end
 # PORT: pl-read.c complex_term
 # DIVERGES: the segstack is a vector of frames; returns upstream's codes as an Int — 1 (true) or
 # 0 (false): no stack-overflow codes (no global stack);
-# no atom locks to release (`discard_pframe`). A blob or a quasi-quotation raises
+# no atom locks to release (`discard_pframe`). A quasi-quotation raises
 # `NotPortedError` (`start_pframe`): refused, R1's decision.
 """
 Read a term up to a character of `stop` (`nothing`: up to the full stop) with priority at most
@@ -3568,7 +3574,7 @@ function complex_term(
         stack,
         pframe{T}(
             stop, positions, pin, copy_cterm_state(cstate), copy_op_entry(in_op), maxpri,
-            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, 0, nothing, 0, 0, "", 0, 0
+            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, nothing, 0, 0, 0, 0, nothing, 0, 0, "", 0, 0
         )
     )
     rc = start_pframe(stack[end], token, req, rd)
@@ -3947,6 +3953,75 @@ function read_compound_resume(
     return read_compound_arg(f, req, rd)
 end
 
+# <type>(Arg, ...) is read into a blob that has no foreign object behind it (pl-read.c): the arguments are
+# read as ordinary terms and discarded, what is kept is the source text, so that writing the result
+# reproduces the input. Parsing them locates the closing bracket (quotes, comments, nesting) and rejects
+# text a blob's write callback never produced.
+
+# PORT: pl-read.c read_blob_end
+# DIVERGES: no atom locks (`unlock`, `PL_unregister_atom`); the text is the buffer's bytes from the `<` up
+# to the position after the `)` (`rdhere - start`). `blob(resolve)` makes a dead blob too (`newDeadBlob`).
+"Build the dead blob of the text read, replacing the arguments on the term stack (pl-read.c)."
+function read_blob_end(f::pframe{T}, token::token{T}, rd::read_data{T})::Int where {T}
+    name = f.blob_name
+    name === nothing && error("read/1: a blob without its type name")
+    ld = rd.ld
+    rd.term_stack.top = f.blob_argv0                # discard the arguments
+
+    t = alloc_term(rd)
+    b = rd._rb.base
+    len = rd.here - f.blob_start
+    text = b[(f.blob_start):(rd.here - 1)]
+    w = newDeadBlob(ld.atoms, sym_text(name), text, len, rd.blobs === :resolve)
+    _setHandle!(t, _blob_term!(ld.atoms, ld.atom_symbols, T, w), rd)   # PL_put_atom(t, blob)
+
+    if f.pin != 0
+        return _unify_position!(ld, f.pin, :-, (f.blob_pos_start, token.end_), ()) ? 1 : 0
+    end
+    return 1
+end
+
+# PORT: pl-read.c read_blob_arg
+"Request a blob's argument (pl-read.c); its positions are not wanted."
+function read_blob_arg(f::pframe{T}, req::ct_request, rd::read_data{T})::Int where {T}
+    req.stop = ",)"
+    req.maxpri = 999
+    req.positions = 0
+    return CTR_SUB
+end
+
+# PORT: pl-read.c read_blob_start
+# DIVERGES: no atom lock (`unlock`, `rd->locked`).
+"Start reading `<type>(…)` at its name: `<type>()` ends at once (pl-read.c)."
+function read_blob_start(
+    f::pframe{T}, token::token{T}, req::ct_request, rd::read_data{T}
+)::Int where {T}
+    f.blob_start = rd.blob_start
+    f.blob_name = _token_atom(token)
+    f.blob_pos_start = token.start
+    f.blob_argv0 = rd.term_stack.top
+
+    get_token(false, rd) === nothing && return 0    # gets '('
+    tk = get_token(false, rd)                       # first token
+    tk === nothing && return 0
+
+    if tk.type == TK_PUNCTUATION && tk.character == Int(')')
+        return read_blob_end(f, tk, rd)
+    end
+
+    rd._unget = true                                # unget_token()
+    return read_blob_arg(f, req, rd)
+end
+
+# PORT: pl-read.c read_blob_resume
+"After a blob's argument: `)` ends the blob, `,` requests another (pl-read.c)."
+function read_blob_resume(f::pframe{T}, req::ct_request, rd::read_data{T})::Int where {T}
+    tk = get_token(false, rd)                       # `,' or `)'
+    tk === nothing && return 0
+    tk.character == Int(')') && return read_blob_end(f, tk, rd)
+    return read_blob_arg(f, req, rd)
+end
+
 # PORT: pl-read.c is_key_token
 # DIVERGES: a token's atom is a field (`atom`), where upstream reads the value union; see `_key_atom`.
 "Can `token` be a dict key, or the `:` after it (pl-read.c): a name, a quoted name, a functor or dict name, or a punctuation character other than the paired brackets, `|` and `,`."
@@ -4198,11 +4273,10 @@ function simple_term(
 end
 
 # PORT: pl-read.c start_pframe
-# DIVERGES: a blob (`<type>(…)`, read only with blob(dead) or blob(resolve): the dead blob needs an
-# atom object the kernel has not got, `read_blob_start`/`read_blob_end`: the blob step) or a
-# quasi-quotation (`{|Syntax||Quotation|}`) raises `NotPortedError`: refused, R1's decision (user,
-# 2026-10-07: an explicit error, never a misread). Where swipl raises a SYNTAX error inside one of
-# them, the kernel's refusal comes first. A dict (`Tag{…}`) is read as upstream reads it (`read_dict_start`).
+# DIVERGES: a quasi-quotation (`{|Syntax||Quotation|}`) raises `NotPortedError`: refused, R1's decision (user,
+# 2026-10-07: an explicit error, never a misread). Where swipl raises a SYNTAX error inside one, the
+# kernel's refusal comes first. A blob (`<type>(…)`, `read_blob_start`) and a dict (`Tag{…}`,
+# `read_dict_start`) are read as upstream reads them.
 "Start reading the construct `f.kind` (pl-read.c): `CTR_SUB` for a subterm, 1 if complete, 0 on an error."
 function start_pframe(
     f::pframe{T}, token::token{T}, req::ct_request, rd::read_data{T}
@@ -4215,11 +4289,7 @@ function start_pframe(
     elseif k == PF_BRACKET
         return read_bracket_start(f, token, req, rd)
     elseif k == PF_BLOB
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "read: a blob <type>(…)", "the blob step"
-            )
-        )
+        return read_blob_start(f, token, req, rd)
     elseif k == PF_DICT
         return read_dict_start(f, token, req, rd)
     elseif k == PF_QQ
@@ -4246,6 +4316,8 @@ function resume_pframe(f::pframe{T}, req::ct_request, rd::read_data{T})::Int whe
         return read_list_resume_tail(f, rd)
     elseif k == PF_BRACKET
         return read_bracket_resume(f, rd)
+    elseif k == PF_BLOB
+        return read_blob_resume(f, req, rd)
     elseif k == PF_DICT
         return read_dict_resume(f, req, rd)
     end
@@ -4929,9 +5001,9 @@ const read_term_options = (
 
 # PORT: pl-read.c atom_to_blob_mode_ex
 # DIVERGES: stores the mode in `rd.blobs` (a Symbol), where upstream writes the enum through a pointer.
-# `dead` and `resolve` make the tokeniser claim `<type>(…)`, which is then REFUSED (`start_pframe`):
-# the kernel has no blob object to build (upstream `read_blob_end`: `newDeadBlob`, `lookupLiveBlob`).
-# Owner: the blob step.
+# `dead` and `resolve` make the tokeniser claim `<type>(…)`, which `read_blob_end` reads as a dead blob; with
+# `resolve` upstream first looks for a live blob that writes as the text (`lookupLiveBlob`): the kernel makes a
+# dead blob also then. Owner: BLOB-READ-2 (the live blobs: stream, clause reference).
 """
 Validate the atom `a` as `blob(Mode)` and store the mode in `rd` (pl-read.c); `domain_error(blob, a)`
 and `false` for another atom.
@@ -4957,7 +5029,7 @@ end
 # DIVERGES: the options the kernel cannot honour are REFUSED (`NotPortedError`) where upstream
 # honours them: `quasi_quotations` (none are read), and `unicode_atoms(nfc)` (no normalisation hook:
 # `ensure_unicode_normalize_hook`; `accept`, `error` and `reject` are honoured since READ-OPTIONS-1); `blob(dead|resolve)` is
-# accepted but `<type>(…)` is then refused when read (`atom_to_blob_mode_ex`; owner: the blob step);
+# accepted, `<type>(…)` is then read as a dead blob (`read_blob_end`; `resolve` finds no live blob, owner BLOB-READ-2);
 # `term_position` and `subterm_positions` are honoured since LB1, `comments` and `var_prefix` since RD2a.
 # The module is the kernel's table's; a syntax error is reported through `printMessage` (`reportReadError`); the retry on a
 # `dec10` error re-reads from the same stream, as upstream. No `free_read_data` (Julia's GC).
