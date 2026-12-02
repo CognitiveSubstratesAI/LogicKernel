@@ -7,7 +7,7 @@
 #     with `swipl` on PATH the live answers are compared with the pins too.
 #   * KNOWN DIFFERENCES, each a row whose pin is swipl's answer and whose kernel answer is pinned too (`_B3_KNOWN`, with swipl's in
 #     a comment). The message counters are kernel state (rows bp3i11 and bp3i12 are swipl's answers); so is the debugger state since
-#     DBG1-SMALL (rows bp3n01, bp3n07, bp3n18 are swipl's answers); the listeners of prolog_listen/2,3 are kept since EV1: row bp3l33 is swipl's answer; the three thread events have no event in the ENGINES=OFF kernel since TH1a, D-0716: rows bp3l24, bp3l25, bp3l26), and variant_sha1's digest of `foo` (row bp3v15) is swipl's value on every term type since the replay of pl-termhash.jl (DIVERGES 1: atomic data are swipl's; the other v-rows compare lengths,
+#     DBG1-SMALL (rows bp3n01, bp3n07, bp3n18 are swipl's answers); the listeners of prolog_listen/2,3 are kept since EV1: row bp3l33 is swipl's answer), and variant_sha1's digest of `foo` (row bp3v15) is swipl's value on every term type since the replay of pl-termhash.jl (DIVERGES 1: atomic data are swipl's; the other v-rows compare lengths,
 #     alphabet and variant equality, never a digest). A known row stops being one when its kernel line equals swipl's.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -367,18 +367,6 @@ const _B3_PINNED = [
 # KNOWN DIFFERENCE rows: the id of the driver line -> the kernel's exact line (swipl's is the pin above). Each swipl answer is quoted
 # in the comment (EV1 retired row bp3l33, DBG1-SMALL rows bp3n01, bp3n07, bp3n18, the message counters rows bp3i11, bp3i12).
 const _B3_KNOWN = Dict{String, String}(
-    # no event `thread_start` in the kernel's build ENGINES=OFF (pl-event.c:208-238 ends in domain_error(event, thread_start) for a name without a row; src/pl-event.jl
-    # DIVERGES; audit D-0716 Q2/Q3): the threaded oracle answers yes (the pin above), the second oracle is MULTI_THREADED=OFF ENGINES=OFF
-    # (test/core_lang/test_event_threads_off_swipl.jl, checklist item)
-    "t_bp3l24" => "t_bp3l24 c[116,95,98,112,51,108,50,52]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,115,116,97,114,116])))",
-    # no event `thread_exit` in the kernel's build ENGINES=OFF (pl-event.c:208-238 ends in domain_error(event, thread_exit) for a name without a row; src/pl-event.jl
-    # DIVERGES; audit D-0716 Q2/Q3): the threaded oracle answers yes (the pin above), the second oracle is MULTI_THREADED=OFF ENGINES=OFF
-    # (test/core_lang/test_event_threads_off_swipl.jl, checklist item)
-    "t_bp3l25" => "t_bp3l25 c[116,95,98,112,51,108,50,53]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,101,120,105,116])))",
-    # no event `this_thread_exit` in the kernel's build ENGINES=OFF (pl-event.c:208-238 ends in domain_error(event, this_thread_exit) for a name without a row; src/pl-event.jl
-    # DIVERGES; audit D-0716 Q2/Q3): the threaded oracle answers yes (the pin above), the second oracle is MULTI_THREADED=OFF ENGINES=OFF
-    # (test/core_lang/test_event_threads_off_swipl.jl, checklist item)
-    "t_bp3l26" => "t_bp3l26 c[116,95,98,112,51,108,50,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,105,115,95,116,104,114,101,97,100,95,101,120,105,116])))"
 )
 
 function _b3_file()::Tuple{String, Vector{String}}

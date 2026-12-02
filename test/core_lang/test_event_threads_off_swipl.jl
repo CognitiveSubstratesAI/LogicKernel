@@ -1,26 +1,19 @@
-# ORIGINAL: a differential of the event table of pl-event.c under the kernel's configuration MULTI_THREADED=OFF, ENGINES=OFF
-# (audit D-0716 item 7, Q3 (a); scope: lk-channel evidence/TH1/th1_scope.md). With `O_ENGINES` unset upstream's `PL_events` has NINE rows
-# (pl-event.c:81-89); the three thread events `thread_start`, `thread_exit` and `this_thread_exit` are rows 90-93 inside `#ifdef O_ENGINES`
-# (swipl-devel 18168e62). `prolog_listen/2,3` and `prolog_unlisten/2` find an event by NAME in that table (`get_event_listp`,
-# pl-event.c:208-238: for an arity-0 name that is no row, the fall-through `return PL_domain_error("event", type)` at :235), so in this
-# build `prolog_listen(thread_start, G)` raises `domain_error(event, thread_start)`, as `prolog_listen(nosuchevent, G)` does.
-#   * The pinned swipl (10.1.20 at ~/.local/swipl-pin1-18168e62) is a THREADED build (flags threads=true, engines=true): it accepts the
-#     three events. So the oracle's answer differs from the kernel's intended one: a KNOWN DIFFERENCE (D-0716 Q2 (a)), the same
-#     situation as test_bootpred3_swipl.jl's `_B3_KNOWN`. This file pins BOTH answers per row: `_TH_KERNEL` (what the kernel is meant to
-#     answer, with the upstream line above) and `_TH_SWIPL` (the oracle's answer, written by the driver below; the live check with `swipl`
-#     on PATH compares the oracle's answers with it). A row whose two lines are equal is a CONTROL (the table's other rows, the unknown
-#     event, `as(middle)`, `thread_self/1`, `with_mutex/2`: the two single-thread predicates upstream's non-PLMT build keeps); a row whose
-#     lines differ must be listed in `_TH_DIVERGES` (a difference cannot be silent) and the other way round.
-#   * Rows th20-th21 are the existence_error side of the same ruling: pl-thread.c registers no `is_engine/1` or
-#     `thread_property/2` without O_PLMT/O_ENGINES (BeginPredDefs(thread) pl-thread.c:8847-8906), so the kernel's call is an unknown procedure;
-#     the threaded oracle answers (failure; id 1). Row th19 is a CONTROL since the kernel ports `thread_exit/1` (src/pl-thread.jl
-#     pl_thread_exit1_va, THREAD-EXIT): in a query that handles no unwind both sides raise permission_error(exit, thread, main).
-#   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides. The swipl
-#     lines are written by `swipl` 10.1.20 (the driver in this file, `LC_ALL=C`, `swipl -q`).
-#   * CHECKLIST (D-0716 Q2 (b)): after Phase 1 coding the second oracle (`-DMULTI_THREADED=OFF -DENGINES=OFF`, tools/build_oracle.sh FLAGS)
-#     is built; then `_TH_SWIPL` is regenerated from it, every row of `_TH_DIVERGES` becomes an exact row (kernel == oracle), the set empties,
-#     and the `@test` that it is not empty is deleted with it. Until then the rows stay as they are.
-#   * No row for the DELIVERY of a thread event (no thread exists: `callEventHook` is only called from pl-thread.c under O_PLMT).
+# ORIGINAL: a differential of the event table of pl-event.c under the kernel's engine build (THR-K1, audit Q1 (a): O_ENGINES ON; O_ENGINES
+# is implied by O_PLMT, pl-incl.h:92-94, and the engine code of pl-thread.c sits inside the O_PLMT block). `PL_events` has the TWELVE rows
+# of pl-event.c:81-94 (swipl-devel 18168e62): the nine of :81-89 and, inside `#ifdef O_ENGINES`, `thread_start`, `thread_exit` and the LOCAL
+# row `this_thread_exit`. `prolog_listen/2,3` and `prolog_unlisten/2` find an event by NAME in that table (`get_event_listp`,
+# pl-event.c:208-238: an arity-0 name that is no row falls through to `return PL_domain_error("event", type)` at :235), so the three thread
+# events are accepted and `prolog_listen(nosuchevent, G)` raises `domain_error(event, nosuchevent)`.
+#   * The pinned swipl (10.1.20 at ~/.local/swipl-pin1-18168e62) is a THREADED build (flags threads=true, engines=true): the kernel and the
+#     oracle now answer ALIKE on every row. `_TH_SWIPL` holds the oracle's answers, written by the driver below (`LC_ALL=C`, `swipl -q`,
+#     re-measured at THR-K1b: byte-equal to the 9-row-era file's oracle lines); the kernel's lines are compared with it row by row, and the
+#     live check with `swipl` on PATH compares the oracle's answers with it. This file replaces the ENGINES=OFF era's two-column pins
+#     (`_TH_KERNEL`/`_TH_DIVERGES`, audit D-0716 item 7): no known difference is left in it.
+#   * Rows th20-th21: `is_engine/1` and `thread_property/2` exist (pl-thread.c BeginPredDefs, :8847-8906); the oracle's answers are failure
+#     (`is_engine(_)`, an unbound argument is no engine) and `id(1)` (the main thread). th19 `thread_exit(x)` raises permission_error(exit,
+#     thread, main) in a query that handles no unwind.
+#   * UNVERIFIED on the kernel (nothing was compiled when these rows were rewritten): every kernel answer; the gate decides.
+#   * No row for the DELIVERY of a thread event: the white-boxes ev01-ev13 of test_engines_swipl.jl pin the table and the raise path.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -158,46 +151,6 @@ const _TH_SWIPL = [
     "t_th21 c[116,95,116,104,50,49]/1(i1)"
 ]
 
-const _TH_KERNEL = [
-    "ok",
-    "t_th01 c[116,95,116,104,48,49]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,115,116,97,114,116])))",
-    "t_th02 c[116,95,116,104,48,50]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,101,120,105,116])))",
-    "t_th03 c[116,95,116,104,48,51]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,105,115,95,116,104,114,101,97,100,95,101,120,105,116])))",
-    "t_th04 c[116,95,116,104,48,52]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,115,116,97,114,116])))",
-    "t_th05 c[116,95,116,104,48,53]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,101,120,105,116])))",
-    "t_th06 c[116,95,116,104,48,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,115,116,97,114,116])))",
-    "t_th07 c[116,95,116,104,48,55]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,105,115,95,116,104,114,101,97,100,95,101,120,105,116])))",
-    "t_th08 c[116,95,116,104,48,56]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,101,120,105,116])))",
-    "t_th09 c[116,95,116,104,48,57]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,115,116,97,114,116])))",
-    "t_th10 c[116,95,116,104,49,48]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[97,115],a[109,105,100,100,108,101])))",
-    "t_th11 c[116,95,116,104,49,49]/1(a[121,101,115])",
-    "t_th12 c[116,95,116,104,49,50]/1(a[121,101,115])",
-    "t_th13 c[116,95,116,104,49,51]/1(a[121,101,115])",
-    "t_th14 c[116,95,116,104,49,52]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[110,111,115,117,99,104,101,118,101,110,116])))",
-    "t_th15 c[116,95,116,104,49,53]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[110,111,115,117,99,104,101,118,101,110,116])))",
-    "t_th16 c[116,95,116,104,49,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,114,101,97,100,95,115,116,97,114,116])))",
-    "t_th17 c[116,95,116,104,49,55]/1(a[109,97,105,110])",
-    "t_th18 c[116,95,116,104,49,56]/1(a[121,101,115])",
-    "t_th19 c[116,95,116,104,49,57]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[101,120,105,116],a[116,104,114,101,97,100],a[109,97,105,110])))",
-    "t_th20 c[116,95,116,104,50,48]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[112,114,111,99,101,100,117,114,101],c[47]/2(a[105,115,95,101,110,103,105,110,101],i1))))",
-    "t_th21 c[116,95,116,104,50,49]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[112,114,111,99,101,100,117,114,101],c[47]/2(a[116,104,114,101,97,100,95,112,114,111,112,101,114,116,121],i2))))"
-]
-
-const _TH_DIVERGES = [
-    "th01",
-    "th02",
-    "th03",
-    "th04",
-    "th05",
-    "th06",
-    "th07",
-    "th08",
-    "th09",
-    "th16",
-    "th20",
-    "th21"
-]
-
 function _th_file()::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in _TH_CASES]
     text =
@@ -259,43 +212,28 @@ function _th_kernel(path::String, names::Vector{String})
     return out, gd, ld
 end
 
-@testset "the event table of the ENGINES=OFF build: the kernel's answers" begin
+@testset "the event table of the engine build: the kernel answers as the oracle does" begin
     f, names = _th_file()
     kl, _, _ = _th_kernel(f, names)
-    @test length(kl) == length(_TH_KERNEL)
-    for (k, p) in zip(kl, _TH_KERNEL)
-        k == p || println(stderr, "  ours   ", k, "\n  pinned ", p)
+    @test length(kl) == length(_TH_SWIPL) == length(_TH_CASES) + 1
+    @test kl[1] == _TH_SWIPL[1] == "ok"
+    for (k, p) in zip(kl, _TH_SWIPL)
+        k == p || println(stderr, "  ours   ", k, "\n  oracle ", p)
         @test k == p
     end
 end
 
-@testset "KNOWN DIFFERENCES: the oracle (threads=true, engines=true) answers otherwise" begin
-    @test length(_TH_SWIPL) == length(_TH_KERNEL) == length(_TH_CASES) + 1
-    @test _TH_SWIPL[1] == _TH_KERNEL[1] == "ok"
-    differ = String[]
-    for (id, _) in _TH_CASES
-        s = only(filter(l -> startswith(l, "t_$id"), _TH_SWIPL))
-        k = only(filter(l -> startswith(l, "t_$id"), _TH_KERNEL))
-        s == k || push!(differ, id)
-    end
-    @test differ == _TH_DIVERGES
-    @test length(_TH_DIVERGES) == 12                    # th01-th09, th16 (the three events) and th20-th21 (absent predicates)
-    for id in ("th10", "th11", "th12", "th13", "th14", "th15", "th17", "th18", "th19")
-        @test !(id in _TH_DIVERGES)                     # the controls: the same answer on both sides
-    end
-end
-
-@testset "the table has nine rows (pl-event.c:81-89), the thread events are not rows" begin
+@testset "the table has twelve rows (pl-event.c:81-94), the thread events are rows" begin
     names = [String(et.name) for et in LK.PL_events]
-    @test length(LK.PL_events) == 9
+    @test length(LK.PL_events) == 12
     @test names == [
         "abort", "erase", "erase", "break", "break", "break", "break", "frame_finished",
-        "untable"
+        "untable", "thread_start", "thread_exit", "this_thread_exit"
     ]
-    @test all(i -> LK.PL_events[i + 1].id == i, 0:8)    # upstream's `assert(et->id == et-PL_events)`
-    @test !any(et -> et.local_, LK.PL_events)            # the only local row was this_thread_exit
+    @test all(i -> LK.PL_events[i + 1].id == i, 0:11)   # upstream's `assert(et->id == et-PL_events)`
+    @test [et.local_ for et in LK.PL_events] == [i == 12 for i in 1:12]   # the only LEVENT row is this_thread_exit
     @test LK.PLEV_THREAD_START == 9 && LK.PLEV_THREAD_EXIT == 10 &&
-        LK.PLEV_THIS_THREAD_EXIT == 11   # the enum keeps them (pl-event.h:52-54)
+        LK.PLEV_THIS_THREAD_EXIT == 11   # the enum ids (pl-event.h:52-54)
 end
 
 @testset "the oracle's lines are swipl's (live, when swipl is on PATH)" begin
