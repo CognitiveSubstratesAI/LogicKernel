@@ -796,8 +796,11 @@ end
 # PORT: pl-copyterm.c size_abstract_term as pl_size_abstract_term3_va
 # (PRED_IMPL("size_abstract_term", 3, size_abstract_term, 0)): `PL_get_size_ex(A1, &abstract)` first, so a bad size
 # raises its error.
-# DIVERGES: `cp_options.abstract` is an Int and `typemax(Int)` is "no limit" (`(size_t)-1` upstream): a size past it is clamped
-# to it, which no term can tell apart (a term of 2^63 compounds does not exist).
+# DIVERGES (representation only, audit D-1186): the kernel's `cp_options.abstract` is an Int, swipl's is a `size_t`
+# (`(size_t)-1` is "no limit" upstream, `typemax(Int)` here). A size from 2^63 to 2^64-1 is clamped to `typemax(Int)`, so every
+# size in that range behaves as no limit, which no term can tell apart (a term of 2^63 compounds does not exist). A negative size
+# and a size above 2^64-1 still raise swipl's errors (`PL_get_size_ex`). Path to close: a UInt-wide limit in the copy engine,
+# not planned. Rows c44 (2^63) and c45 (2^64-1) are plain equal-to-swipl rows; b44 (-1) and c46 (2^64) pin the errors.
 "`size_abstract_term(+Size, +Term, -Abstract)`: `Abstract` is `Term` with the compounds beyond `Size` replaced by variables."
 function pl_size_abstract_term3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
