@@ -259,6 +259,7 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # a foreign row of `system`, one row, line 1407 of test_boot_image_swipl_rows.out): -1. 155 - 1 - 2 - 1 = 151, DERIVED, not measured (D-0083: a count of a registration table).
 # MEASURE-2 (wip/measure-2 = measure-1 + the integ-5s stack): the two lines meet here. UNMEASURED on this combined line: the value below is the larger side's (152, the
 # integ-5s line's); the arithmetic of the two comments above would read 143 (TH1 line) - 1 (flush_output/0) - 2 (fps-settings) = 140, not measured either.
+# MEASURE-3: wip/integ-5s measured 151 on its own line (INTEG5-J3, tools/pkgtest_way.sh with LOGICKERNEL_PKGTEST_WAY_NO_STALE=1, 60 passed: 155 - 1 (flush_output/0) - 2 (fps-settings) - 1 ('$qq_open'/2); a run on a stale-loaded image read 155). That number does not carry to this combined line.
 const _BI_KERNEL_MISSING_FOREIGN = 152    # UNMEASURED on this combined line (larger side kept; derived candidates: 139 = 140 - 1 ('$qq_open'/2); the integ-5s line alone: 151), see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
