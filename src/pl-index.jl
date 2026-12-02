@@ -2763,9 +2763,10 @@ const NUM_INDEX_KEYS = 8
 
 # PORT: pl-index.c init_index_keys
 # DIVERGES: the keys are looked up in the engine's atom table every time (no static atom array); the order is upstream's
-# `i_index_keys` (the dict sorts them by key word).
+# `i_index_keys` (the dict sorts them by key word). `ld` is untyped, with the term type `T` passed, because `PL_local_data` is
+# defined after this file (as `firstClause!`'s `ld`).
 "The atom words of the keys of an index dict, in the order of `unify_clause_index`'s values, and of its tag `hash` (pl-index.c)."
-function init_index_keys(ld::PL_local_data{T})::Tuple{Vector{word}, word} where {T}
+function init_index_keys(ld, ::Type{T})::Tuple{Vector{word}, word} where {T}
     keys = word[
         _atom_word!(ld, mk_sym(T, :arguments)), _atom_word!(ld, mk_sym(T, :position)),
         _atom_word!(ld, mk_sym(T, :buckets)), _atom_word!(ld, mk_sym(T, :speedup)),
@@ -2778,7 +2779,7 @@ end
 # PORT: pl-index.c put_args
 # DIVERGES: the arguments are `Vector{Int}` (`unify_clause_index`'s `arguments`), not the `iarg_t` array.
 "Put the list of the integers `args` into the term reference `t` (pl-index.c)."
-function put_args(ld::PL_local_data{T}, t::term_t, args::Vector{Int})::Bool where {T}
+function put_args(ld, t::term_t, args::Vector{Int})::Bool
     PL_put_nil(ld, t)
     el = PL_new_term_ref(ld)
     el == 0 && return false
@@ -2793,7 +2794,7 @@ end
 # DIVERGES: `ip` is the `index_property` `unify_clause_index(ci)` made; the term is built from it.
 "Unify the term reference `t` with the dict of the index property `ip`: `hash{arguments:…, position:…, …}` (pl-index.c)."
 function unify_index_property(
-    ld::PL_local_data{T}, t::term_t, ip::index_property
+    ld, ::Type{T}, t::term_t, ip::index_property
 )::Bool where {T}
     values = PL_new_term_refs(ld, NUM_INDEX_KEYS)
     tmp = PL_new_term_ref(ld)
@@ -2817,7 +2818,7 @@ function unify_index_property(
             PL_unify_int64(ld, values + 7, ip.collisions)
     ) || return false
 
-    keys, tag = init_index_keys(ld)
+    keys, tag = init_index_keys(ld, T)
     rc = PL_put_dict(ld, tmp, tag, NUM_INDEX_KEYS, keys, values) && PL_unify(ld, t, tmp)
     PL_reset_term_refs(ld, values)
     return rc
@@ -2827,14 +2828,14 @@ end
 # DIVERGES: the traversal is `unify_index_pattern(def)`'s (the dicts' data in upstream's order); this method makes the list.
 "`'\$get_predicate_attribute'(P, indexed, L)`: unify `value` with the list of the dicts of the indexes of `def`; false if it has none (pl-index.c)."
 function unify_index_pattern(
-    ld::PL_local_data{T}, def::Definition{T}, value::term_t
+    ld, def::Definition{T}, value::term_t
 )::Bool where {T}
     props = unify_index_pattern(def)
     props === nothing && return false
     tail = PL_copy_term_ref(ld, value)
     head = PL_new_term_ref(ld)
     for ip in props
-        (PL_unify_list(ld, tail, head, tail) && unify_index_property(ld, head, ip)) ||
+        (PL_unify_list(ld, tail, head, tail) && unify_index_property(ld, T, head, ip)) ||
             return false
     end
     return PL_unify_nil(ld, tail)

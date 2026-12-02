@@ -3967,8 +3967,8 @@ _index_entry_points(T) = (
     (LK.unify_index_pattern, Tuple{LK.Definition{T}}, false),
     # the `indexed(L)` dicts (src/pl-index.jl) and PL_put_dict (src/pl-dict.jl)
     (LK.unify_index_pattern, Tuple{LK.PL_local_data{T}, LK.Definition{T}, Int}, false),
-    (LK.unify_index_property, Tuple{LK.PL_local_data{T}, Int, LK.index_property}, false),
-    (LK.init_index_keys, Tuple{LK.PL_local_data{T}}, false),
+    (LK.unify_index_property, Tuple{LK.PL_local_data{T}, Type{T}, Int, LK.index_property}, false),
+    (LK.init_index_keys, Tuple{LK.PL_local_data{T}, Type{T}}, false),
     (LK.put_args, Tuple{LK.PL_local_data{T}, Int, Vector{Int}}, false),
     (
         LK.PL_put_dict,
