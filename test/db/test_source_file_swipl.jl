@@ -597,15 +597,19 @@ end
     @test st === :false
 end
 
-@testset "'\$start_consult'/2 refuses a reconsult by name (LB6)" begin
+@testset "'\$start_consult'/2 on a loaded file starts a reload, '\$end_consult'/1 ends it (PORT-D1)" begin
+    # swipl 10.1.20: `'$start_consult'(F, 0)` on a loaded file succeeds; the clauses of foo/1 stay until the end, and `'$end_consult'(F)`
+    # without a clause for foo/1 removes them (foo/1 is no longer defined).
     gd, ld, f = _loaded("foo(1).\n")
-    e = try
-        kcall(gd, ld, "\$start_consult", _TL[_tls(f), lk_gnd(_TL, 0)])
-        nothing
-    catch ex
-        ex
-    end
-    @test e isa LK.NotPortedError && e.step == "LB6"
+    st, _ = kcall(gd, ld, "\$start_consult", _TL[_tls(f), lk_gnd(_TL, 0)])
+    @test st === :true
+    sf = LK.lookupSourceFile(gd, _tls(f), false)::LK.SourceFile{_TL}
+    @test sf.count == 2 && sf.reload !== nothing
+    LK.releaseSourceFile(sf)
+    st, _ = kcall(gd, ld, "\$end_consult", _TL[_tls(f)])
+    @test st === :true
+    @test sf.reload === nothing
+    @test isempty(sf.procedures)                                              # foo/1 left the file's procedures
 end
 
 @testset "system mode (H5): access_level, the lock of a predicate defined in it, isStaticSystemProcedure" begin

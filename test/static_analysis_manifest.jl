@@ -2632,8 +2632,17 @@ function _manifest_index(T)
         (LK.equal_meta, Tuple{D, Union{Nothing, Vector{LK.arg_info}}}, false),
         (LK.fix_metapredicate, Tuple{GD, LK.p_reload{T}}, false),
         (LK.clear_meta_declaration, Tuple{D}, false),
-        (LK.startConsult, Tuple{LK.SourceFile{T}}, false),
-        (LK.endConsult, Tuple{LK.SourceFile{T}}, false),
+        (LK.startConsult, Tuple{GD, LD, LK.SourceFile{T}}, false),
+        (LK.endConsult, Tuple{GD, LD, LK.SourceFile{T}}, false),
+        # PORT-D1 — the end of a reload (pl-srcfile.c endReconsult and the functions it runs)
+        (LK.registerReloadModule, Tuple{LK.SourceFile{T}, MOD}, false),
+        (LK.fix_module, Tuple{MOD, LK.m_reload{T}}, false),
+        (LK.delete_old_predicate, Tuple{GD, LD, LK.SourceFile{T}, PR}, false),
+        (LK.delete_old_predicates, Tuple{GD, LD, LK.SourceFile{T}}, false),
+        (LK.delete_pending_clauses, Tuple{GD, LD, LK.SourceFile{T}, D, LK.p_reload{T}}, false),
+        (LK.end_reconsult_proc, Tuple{GD, LD, LK.SourceFile{T}, PR, LK.p_reload{T}}, false),
+        (LK.endReconsult, Tuple{GD, LD, LK.SourceFile{T}}, false),
+        (LK.reconsultFinalizePredicate, Tuple{GD, LD, LK.sf_reload{T}, D, LK.p_reload{T}}, false),
         (LK.highSourceFileIndex, Tuple{GD}, false),
         (LK.addModuleSourceFile, Tuple{LK.SourceFile{T}, MOD}, false),
         (LK._atom_is, Tuple{LD, T, Symbol}, false),
@@ -3751,6 +3760,7 @@ function _manifest_index(T)
         (LK.clearThreadTablingData, Tuple{LD, Bool}, false),
         (LK.untable_from_clause, Tuple{GD, LD, C}, false),
         (LK.untable_definition_clauses, Tuple{GD, LD, D}, false),
+        (LK.isTabled2Definition, Tuple{D}, false),
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for
             f in (LK.pl_tbl_destroy_table1_va, LK.pl_tbl_abolish_local_tables0_va)
