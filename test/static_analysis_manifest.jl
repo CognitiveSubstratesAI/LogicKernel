@@ -6088,6 +6088,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._sym_encode_text, Tuple{String}, false), (LK._sym_decode_text, Tuple{String}, false),   # NUL-ATOM-1: the NUL escape
     (LK._sym_of_text, Tuple{String}, false),
     (LK.compareAtoms, Tuple{Symbol, Symbol}, true),
+    (LK._compare_nul_atoms, Tuple{Ptr{UInt8}, Ptr{UInt8}}, true),   # NUL-ATOM-1: the byte loop of a name holding `C0 80`
     (LK.compareAtoms, Tuple{Symbol, Bool, Symbol, Bool}, true),
     (LK.compareReservedSymbol, Tuple{Symbol, Symbol}, true),
     (LK._reserved_sym_key, Tuple{Symbol}, true),
