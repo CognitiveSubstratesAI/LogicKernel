@@ -6,7 +6,6 @@
 # `Q10 stubs … rest NEW D3` → D3; `DEFER to LB5-LB7` → LB5-LB7; NONE → no owner); VM instructions by family; the QLF refusal sites → LB3; table_* flags → TAB1.
 pred:$call_no_catch/1	DBG1	seed: missing_c_preds.tsv
 pred:$clause_term_position/3	LB5-LB7	seed: missing_c_preds.tsv
-pred:$foreign_predicate_source/2	PR1	seed: missing_c_preds.tsv
 pred:$leash/2	DBG1	seed: missing_c_preds.tsv
 pred:$sig_unblock/0	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:$unload_file/1	SRC2	seed: missing_c_preds.tsv
