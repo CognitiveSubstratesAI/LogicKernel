@@ -3237,6 +3237,17 @@ function _manifest_index(T)
             false
         ),
         (LK.read_dict_resume, Tuple{LK.pframe{T}, LK.ct_request, LK.read_data{T}}, false),
+        # QQ1 (PORT-BATCH-B-2): the reader's quasi-quotations (src/pl-read.jl) and their handle table (src/pl-global.jl)
+        (LK.is_quasi_quotation_syntax, Tuple{Int, LK.read_data{T}}, false),
+        (LK.get_quasi_quotation, Tuple{Int, LK.read_data{T}}, false),
+        (LK.parse_quasi_quotations, Tuple{LK.read_data{T}}, false),
+        (
+            LK.read_qq_start,
+            Tuple{LK.pframe{T}, LK.token{T}, LK.ct_request, LK.read_data{T}},
+            false
+        ),
+        (LK.read_qq_resume, Tuple{LK.pframe{T}, LK.read_data{T}}, false),
+        (LK.pl_qq_open2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.end_range, Tuple{LD, Int}, false),
         (LK.setVarTagFlag, Tuple{LD, T, UInt32}, false),
         (LK.getVarTagFlag, Tuple{Type{T}, UInt32}, false),
@@ -5365,6 +5376,8 @@ const _MANIFEST_G1GC1_FREE = (
     (LK._stack_code, Tuple{Union{Nothing, Symbol}}, false),
     (LK._stack_name, Tuple{UInt8}, false),
     (LK.ld_gc, Tuple{}, false),
+    (LK.ld_qq{T}, Tuple{}, false),
+    (LK.qq_range{T}, Tuple{Vector{UInt8}, LK.source_location{T}}, false),
     (LK.STAT_NEXT_INDEX, Tuple{Int}, true),
     (LK.STAT_PREV_INDEX, Tuple{Int}, true),
     (LK.gc_percentage, Tuple{LK.gc_stat}, true),
