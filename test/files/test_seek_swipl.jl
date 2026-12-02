@@ -1,7 +1,7 @@
 # ORIGINAL: a differential of seek/4, set_stream_position/2 and set_end_of_stream/1 (os/pl-file.c) against swipl at the pin
 # test/files/test_seek_swipl.jl — test_seek_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it and
-# enumerates every solution of every tN/1, and its lines are compared with test_seek_swipl.out (two rows pin the
-# kernel's refusal instead, `_SEEK_REFUSED`). The .out is swipl 10.1.20's own
+# enumerates every solution of every tN/1, and its lines are compared with test_seek_swipl.out (no row pins a refusal
+# now: `_SEEK_REFUSED` is empty; t35 and t90 compare since NUL-ATOM-1, an atom holds the character 0). The .out is swipl 10.1.20's own
 # (18168e62: two byte-identical runs from fresh directories). When `swipl` is on PATH the .out is checked against a live
 # run as well. The driver and the row runner are those of test_lb2b_swipl.jl. Below the differential: what a Prolog
 # program cannot see (pl-stream.c: the stream's fields, errno, the buffer), and the streams a program cannot make here.
@@ -152,18 +152,11 @@ function _seek_swipl_lines(path::String, names::Vector{String})::Vector{String}
 end
 
 # KNOWN DIFFERENCE, pinned (checklist item: docs/architecture.md, the SEEK block, "Known-difference checklist item
-# (SEEK rows)"): the kernel refuses these two rows by name. Each pin is the row and the `(what, step)` of the
+# (SEEK rows)"): the kernel refuses these rows by name (none left). Each pin is the row and the `(what, step)` of the
 # NotPortedError it raises; the culprit is `nothing`. swipl's answer to each row is its line of the .out, which the live
 # run below still checks.
-const _SEEK_NUL = (
-    "an atom containing the character 0 (a Symbol cannot hold it)", "the term interface"
-)
-const _SEEK_REFUSED = [
-    # swipl: 4-'ab\0\0c'                                  (the file's text, with the character 0, as an atom)
-    ("t35", _SEEK_NUL),
-    # swipl: 'ab\0\0'                                     (the file's text, with the character 0, as an atom)
-    ("t90", _SEEK_NUL)
-]
+# MEASURE-4: both sides changed this list (the UTF-16 rows left it on the base line, t35/t90 on the NUL line): it is empty.
+const _SEEK_REFUSED = Tuple{String,Tuple{String,String}}[]
 
 # the NotPortedError the row `name`/1 raises, as `(culprit, what, step)`, in a database of its own; a row that raises
 # none gives its lines, and any other exception is thrown
@@ -193,9 +186,9 @@ end
     end
 
     refused = first.(_SEEK_REFUSED)
-    @test length(unique(refused)) == 2 && all(n -> n in names, refused)
+    @test isempty(refused) && all(n -> n in names, refused)
     compared = filter(n -> !(n in refused), names)
-    @test length(compared) == 97
+    @test length(compared) == 99 && compared == names
     keep = vcat(1, [i + 1 for i in eachindex(names) if !(names[i] in refused)])
     kl = _seek_in_fixture_dir(_ -> _seek_kernel_lines(_SEEK_PL, compared))
     @test length(kl) == length(keep)

@@ -224,10 +224,11 @@ end
         "NAME('!')"]
     # Unicode: an uppercase letter starts a variable, a lowercase one an atom
     @test _rd_tokens("Ébc ébc.")[1:2] == ["VARIABLE(Ébc)", "NAME('ébc')"]
-    # an atom holding the character 0: swipl reads `'a\0\b'` as [97,0,98]; a Symbol cannot hold
-    # it, so the kernel refuses it explicitly (DIVERGES, src/pl-read.jl `_atom_from_text`) — this
-    # pin fails when the term interface can represent it
-    @test_throws LK.NotPortedError _rd_tokens("'a\\0\\b'.")
+    # an atom holding the character 0: swipl reads `'a\0\b'` as [97,0,98]; the kernel's atom carries
+    # the 0 as `C0 80` in its Symbol (NUL-ATOM-1, DIVERGES(representation), src/pl-read.jl
+    # `_atom_from_text`) and reads back as its text (three characters, the middle one 0)
+    toks = _rd_tokens("'a\\0\\b'.")
+    @test length(toks) == 2 && occursin("'a\\0\\b'", toks[1])   # lk_atom_text writes the 0 as `\0\`, as swipl reads it
 end
 
 const _RD_SWIPL = (

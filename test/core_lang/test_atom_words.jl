@@ -6,9 +6,9 @@
 #   * a symbol above Latin-1 is a wide (`ucs_atom`) atom, read back unchanged;
 #   * other values still go to the value table (small integers too, until the instructions read
 #     words: building a term from `consInt` would allocate on every read);
-#   * an atom holding the character 0 cannot be a `Symbol`: planted by hand (no binding can make
-#     one yet — every atom in the engine comes from a symbol), its read raises
-#     `AtomNotRepresentableError` with the atom's code points (the L1 plan §2c; user, 2026-10-14);
+#   * an atom holding the character 0 is a `Symbol` carrying `C0 80` for the 0 (NUL-ATOM-1): it is
+#     its own word, its text is the atom table's `a\0b`, and it reads back as the same atom; an atom
+#     planted by hand in the table with no recorded symbol is the broken invariant (`ErrorException`);
 #   * `Undo!` unbinds an atom-bound cell like any other;
 #   * the atom table is the DATABASE's (`GD->atoms`, before C6b: user, 2026-10-15): two engines on
 #     one database share their atom words — an atom one of them made is the same word in the other
@@ -82,18 +82,32 @@ end
     @test lk_eq(_aw_read(ld, y), lk_gnd(_AW, Int64(7)))
 end
 
-@testset "an atom holding the character 0 raises AtomNotRepresentableError on its read" begin
+@testset "an atom holding the character 0 is its own word and reads back as the same atom (NUL-ATOM-1)" begin
+    ld = LK.PL_local_data{_AW}(LK.PL_global_data{_AW}())
+    x, y = LK.allocGlobalCells!(ld, 1), LK.allocGlobalCells!(ld, 1)
+    a0b = LK._atom_from_text(_AW, "a\0b")                      # the funnel: the Symbol carries C0 80 for the 0
+    @test LK.sym_text(a0b) == "a\0b" && LK.sym_first_byte(a0b) == 0x61
+    _aw_bind!(ld, x, a0b)
+    w = _aw_word(ld, x)
+    @test LK.isAtomW(w)
+    @test LK.atomValue(ld.atoms, w).length == 3                 # the table holds the text, NUL included
+    @test LK.atomValue(ld.atoms, w).name[1:3] == UInt8[0x61, 0x00, 0x62]
+    @test lk_eq(_aw_read(ld, x), a0b) && LK.sym_text(_aw_read(ld, x)) == "a\0b"
+    _aw_bind!(ld, y, LK._atom_from_text(_AW, "a"))              # `a` and `a\0b` are two atoms
+    @test _aw_word(ld, y) != w
+end
+
+@testset "an atom planted in the table with no recorded symbol is the broken invariant" begin
     ld = LK.PL_local_data{_AW}(LK.PL_global_data{_AW}())
     x = LK.allocGlobalCells!(ld, 1)
-    a0b = LK.lookupAtom(ld.atoms, UInt8[0x61, 0x00, 0x62])      # 'a\0b', planted by hand
-    ld.gstack[x] = a0b
+    ld.gstack[x] = LK.lookupAtom(ld.atoms, UInt8[0x61, 0x00, 0x62])   # 'a\0b', planted by hand
     err = try
         _aw_read(ld, x)
         nothing
     catch e
         e
     end
-    @test err isa LK.AtomNotRepresentableError && err.codes == UInt32[0x61, 0x00, 0x62]
+    @test err isa ErrorException && occursin("no recorded symbol", err.msg)
     ld.gstack[x] = UInt64(0)
 end
 
