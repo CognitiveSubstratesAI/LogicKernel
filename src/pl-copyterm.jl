@@ -141,7 +141,7 @@ function mark_vars(ld::PL_local_data{T}, t::term_t, set::Bool)::Bool where {T}
     return true
 end
 
-# PORT: pl-copyterm.c must_copy
+# PORT: pl-copyterm.c must_copy as _cp_must_copy
 "Whether the marks `w` carries say `FIRST` only (pl-copyterm.c `must_copy`; `is_ground` is the same test on a functor word)."
 @inline _cp_must_copy(w::word)::Bool = (w & BOTH_MASK) == FIRST_MASK
 
@@ -199,10 +199,14 @@ function unshare_attvar_cells(ld::PL_local_data{T}, p::Int)::Nothing where {T}
     end
 end
 
-# PORT: pl-copyterm.c MC_MASK MC_WALK_REF MC_WALK_COPY
-"The mode bits of `mark_for_copy`'s walk (pl-copyterm.c): `MC_WALK_REF` (below a reference or an attvar), `MC_WALK_COPY` (inside an attvar's attributes)."
+# PORT: pl-copyterm.c MC_MASK
+"The mask of the mode bits of `mark_for_copy`'s walk (pl-copyterm.c)."
 const MC_MASK = 0x3
+# PORT: pl-copyterm.c MC_WALK_REF
+"The walk mode below a reference or an attvar (pl-copyterm.c `MC_WALK_REF`)."
 const MC_WALK_REF = 0x1
+# PORT: pl-copyterm.c MC_WALK_COPY
+"The walk mode inside an attvar's attributes (pl-copyterm.c `MC_WALK_COPY`)."
 const MC_WALK_COPY = 0x2
 
 # PORT: pl-copyterm.c must_copy_attvar
