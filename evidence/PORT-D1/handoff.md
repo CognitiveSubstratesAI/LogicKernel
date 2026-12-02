@@ -34,3 +34,12 @@ Worktree ~/code/lk-portd1, branch wip/port-d1, base 93982a65.
   (d/1 still `dynamic`, 0 clauses): delete_old_predicate leaves P_DYNAMIC, only FILE_ASSIGNED and meta are cleared.
 - Final gates not run: git diff --check on the uncommitted files, pubscan 93982a65..HEAD, python3 -I tools/test_mutate_ci.py,
   fmt, check, the three term types.
+
+## PORT-D1b (later agent, edit-only)
+- 56ab23ff test rows t0-t16 + this file; 3687095d tools/mutants/RELOAD.py (20 mutants, TARGETS the four test files);
+  911316e9 stale comments (pl-proc.jl header, pl-srcfile.jl LB6b notes, test_sys_swipl.jl:204) fixed.
+- Forward-type scan of pl-modul, pl-proc, pl-qlf, pl-srcfile, pl-tabling: no struct/enum defined in them is named before its
+  definition; the reload structs (p_reload, m_reload, sf_reload) are in pl-incl.jl, included first. Nothing found.
+- pubscan 93982a65..911316e9: 0/0/0; git diff --check clean; python3 -I tools/test_mutate_ci.py OK.
+- STILL NOT RUN: the four test files x three term types, tests/unprotected/test_reload.pl, fmt, check.
+- Oracle fact (supersedes the claim that d/1 is dropped): a dynamic predicate of the old file stays dynamic and defined, no clauses.
