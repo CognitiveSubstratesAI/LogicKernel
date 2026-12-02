@@ -65,6 +65,13 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "_sha1_memcpy!: upstream's memcpy into `wbuf`'s bytes (4 ns against 15 ns, measured); " *
         "its byte range is CHECKED first, so it cannot write outside `wbuf` or read outside `data`"
     ),
+    "pl-prims.jl ccall" => (
+        1,
+        "pl_collation_key2_va (pl-prims.c collation_key): the C library's wcsxfrm, as upstream calls it; it is " *
+        "handed a NUL-ended Vector{Cwchar_t} copy of the text and an output Vector{Cwchar_t} of the length it is " *
+        "told (`buflen`), writes at most that many wide characters and returns a size_t that is compared with " *
+        "`buflen` before any read (the buffer grows when it is not smaller, as upstream's loop)"
+    ),
     "pl-arith.jl ccall" => (
         20,
         "the C library's libm (arith-b; arith-c adds sinh, cosh, tanh, asinh, acosh, atanh, erf, " *
