@@ -179,22 +179,15 @@ _slc_locales() = String[first(LK._libc_setlocale(c, nothing)) for c in _SLC_CATS
     end
 
     before = _slc_locales()
-    main = filter(n -> !(n in _SLC_NUL_ROWS), names)
-    keep = [1; [i + 1 for i in eachindex(names) if !(names[i] in _SLC_NUL_ROWS)]]
-    kl = kernel_lines(_TL, _SLC_PL, main)
-    @test length(kl) == length(keep) &&
-        length(kl) == length(expected) - length(_SLC_NUL_ROWS)
+    # t25, t26 and t31 build an atom holding the character 0 with `atom_codes/2`: the kernel refused it before NUL-ATOM-1
+    # (`<row> notported`, a pin); its atoms hold the character 0 now, so every row compares to the .out (swipl's answers:
+    # t25 'C' (the text ends at its NUL), t26 ok, t31 the representation_error(encoding) of the 0x20AC after the NUL).
+    kl = kernel_lines(_TL, _SLC_PL, names)
+    @test length(kl) == length(expected)
     for i in eachindex(kl)
-        @test (i, kl[i]) == (i, expected[keep[i]])
+        @test (i, kl[i]) == (i, expected[i])
     end
     @test _slc_locales() == before                                            # the rows put the locales back
-    # KNOWN DIFFERENCE (pinned): the kernel's atoms are Symbols and cannot hold the character 0, so `atom_codes/2` in these
-    # three rows raises the kernel's NotPortedError ("an atom containing the character 0", the term interface) before
-    # setlocale/3 is reached. swipl's answers (the .out): t25 'C' (the text ends at its NUL), t26 ok, t31 the
-    # representation_error(encoding) of the 0x20AC after the NUL. Each row runs in its own database (the run is cut short).
-    for n in _SLC_NUL_ROWS
-        @test kernel_lines(_TL, _SLC_PL, [n]) == ["ok", n * " notported"]
-    end
     @test length(_SLC_NUL_ROWS) == 3 && all(n -> n in names, _SLC_NUL_ROWS)
     @test all(!isempty, before)
 

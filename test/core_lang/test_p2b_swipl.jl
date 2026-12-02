@@ -94,12 +94,10 @@ p2_wide(A) :- atom_codes(A, [945, 98, 233]).
 p2_ty(X, T) :- ( atom(X) -> T = atom ; string(X) -> T = string ; T = other ).
 """
 
-# KNOWN DIFFERENCE (DIVERGES, settled, user 2026-10-10: src/pl-read.jl:2061-2064 `_atom_from_text`): swipl's atoms hold the
-# character 0, the kernel's do not and it REFUSES one (`NotPortedError`: "an atom containing the character 0 (a Symbol cannot
-# hold it)"), here from atom_codes/2 in q17's goal; the refusal is a Julia exception, not a Prolog error, so the row's own
-# catch/3 does not see it. The kernel's line for q17 is `t_q17 notported` (a refused row ends one run: `_p2b_kernel_all`
-# runs the rows after it on a fresh engine, so no other row is lost); swipl's pinned answer (`i0`) stays in _P2B_PINNED.
-const _P2B_NUL_ROWS = ("t_q17",)
+# q17's goal makes the atom of the code [0] (`atom_codes(N, [0])`): swipl's atoms hold the character 0 and since NUL-ATOM-1
+# the kernel's do too (`C0 80` in the Symbol), so q17 compares to swipl's pinned answer (`i0`) like every other row. Until
+# then it was a refusal row (`t_q17 notported`).
+const _P2B_NUL_ROWS = ()
 
 const _P2B_CASES = [
     ("q01", raw"sub_atom_icasechk('Hello World', S, world), R = S"),
@@ -320,14 +318,8 @@ end
     kl, _, _ = _p2b_kernel_all(f, names)
     @test length(kl) == length(_P2B_PINNED)
     for (k, p) in zip(kl, _P2B_PINNED)
-        row = first(split(p, ' '))
-        if row in _P2B_NUL_ROWS
-            @test k == row * " notported"                  # the refusal, by name
-            @test_broken k == p                            # swipl's pinned line
-        else
-            k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
-            @test k == p
-        end
+        k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
+        @test k == p
     end
 end
 
