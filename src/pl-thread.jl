@@ -1496,3 +1496,400 @@ end
 function pl_gc_stop(ld::PL_local_data{T})::foreign_t where {T}
     return FFALSE
 end
+
+# ---- THREADS: thread_create/3, start_thread, join, detach, is_thread (THR-C1a, pl-thread.c at 18168e62) ----
+# Not registered as built-ins yet: the Prolog flag `threads` stays false until THR-FLIP, and the entries of
+# `PL_predicates_from_thread_create` (below) join `_PRED_TABLES` there. The rows (test/thread/test_thread_create.jl) call the
+# functions directly. A Prolog thread runs on a Julia Task (`Threads.@spawn`), its local data is its own (`alloc_thread`).
+
+# PORT: pl-thread.c alloc_thread
+# DIVERGES (THR-C1a): no free list: the ids count up and are never reused, as `_create_engine`'s (upstream pops `GD->thread.free`,
+# reuses the slot and lowers `highest_id` in `free_thread_info`; path: one allocator with the free stack under L_THREAD for threads
+# and engines, then a row that joins a thread and checks the next id). `ATOMIC_INC(&GD->statistics.threads_created)` is made under
+# L_THREAD (the counter is a plain field). The local data is `_bare_local_data` (upstream: a zeroed `PL_local_data_t`, the stacks
+# made by `initialise_thread` in the child).
+"A new thread record, status RESERVED, with a local data of its own (pl-thread.c `alloc_thread`)."
+function alloc_thread(gd::PL_global_data{T})::PL_thread_info{T} where {T}
+    ld = _bare_local_data(gd)
+    PL_LOCK(gd, L_THREAD)
+    gd.thread.highest_id += 1
+    info = PL_thread_info{T}(
+        gd.thread.highest_id, 0, false, true, false, false, 0, PL_THREAD_RESERVED,
+        ld, nothing, :user, nothing, nothing, 0, 0, false, nothing
+    )                                                   # info->status = PL_THREAD_RESERVED; info->debug = true
+    push!(gd.thread.infos, info)                        # GD->thread.threads[i] = info (index = pl_tid)
+    ld.thread_info = info                               # ld->thread.info = info
+    gd.statistics_threads_created += 1
+    ld.thread_seq_id = gd.statistics_threads_created    # ld->thread.seq_id = ATOMIC_INC(&GD->statistics.threads_created)
+    PL_UNLOCK(gd, L_THREAD)
+    return info
+end
+
+# PORT: pl-thread.c free_thread_info
+# DIVERGES (THR-C1a): the slot becomes `nothing` (as `_destroy_engine!`; upstream: status UNUSED, pushed on the free list, and
+# `highest_id` lowered: see `alloc_thread`). `free_prolog_thread` of a thread that never ran (an option error after `alloc_thread`)
+# drops the local data without the exit events (path: read freePrologThread's guard, pl-thread.c:723-760, and call
+# `freePrologThread!` there). No atom reference counts (no atom GC): `PL_unregister_atom` is left out.
+"Release the thread record `info`: unalias its handle, drop its goal and result, free its slot (pl-thread.c `free_thread_info`)."
+function free_thread_info(gd::PL_global_data{T}, info::PL_thread_info{T})::Nothing where {T}
+    info.status = PL_THREAD_UNUSED
+    info.thread_data = nothing                          # free_prolog_thread(info->thread_data)
+    PL_LOCK(gd, L_THREAD)
+    if info.symbol !== nothing
+        th = symbol_thread_handle(gd, info.symbol)
+        if th !== nothing
+            th.info = nothing
+            (th.alias !== nothing && !info.is_engine) && unalias_thread!(gd, th)
+        end
+    end
+    info.return_value = nothing                         # (the records are dropped by the garbage collector: PL_erase)
+    info.goal = nothing
+    gd.thread.infos[info.pl_tid] = nothing
+    PL_UNLOCK(gd, L_THREAD)
+    return nothing
+end
+
+# PORT: pl-thread.c make_thread_options
+const make_thread_options = (
+    PL_option_t(:alias, OPT_ATOM),
+    PL_option_t(:debug, OPT_BOOL),
+    PL_option_t(:detached, OPT_BOOL),
+    PL_option_t(:stack_limit, OPT_SIZE),
+    PL_option_t(:c_stack, OPT_SIZE),
+    PL_option_t(:at_exit, OPT_TERM),
+    PL_option_t(:inherit_from, OPT_TERM),
+    PL_option_t(:affinity, OPT_TERM),
+    PL_option_t(:queue_max_size, OPT_SIZE),
+    PL_option_t(:class, OPT_ATOM)
+)
+
+# PORT: pl-thread.c set_thread_completion
+# DIVERGES: the exception is the term reference `ex` (0: none) in the thread's local data `ld`.
+"Record how the thread `info` ended: SUCCEEDED, FAILED, EXCEPTION or EXITED with its result (pl-thread.c)."
+function set_thread_completion(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, info::PL_thread_info{T}, rc::Bool, ex::term_t
+)::Nothing where {T}
+    PL_LOCK(gd, L_THREAD)
+    if rc
+        info.status = PL_THREAD_SUCCEEDED
+    elseif ex != 0
+        a = PL_new_term_ref(ld)
+        b = PL_new_term_ref(ld)
+        if info.detached
+            info.return_value = nothing
+            info.status = PL_THREAD_EXCEPTION
+        elseif classify_exception(ld, ex) == EXCEPT_THREAD_EXIT &&
+               _PL_get_arg(ld, 1, ex, a) &&             # get rid of unwind()
+               _PL_get_arg(ld, 1, a, b)                 # get rid of thread_exit()
+            info.return_value = PL_record(ld, b)
+            info.status = PL_THREAD_EXITED
+        else
+            info.return_value = PL_record(ld, ex)
+            info.status = PL_THREAD_EXCEPTION
+        end
+    else
+        info.status = PL_THREAD_FAILED
+    end
+    PL_UNLOCK(gd, L_THREAD)
+    return nothing
+end
+
+# PORT: pl-thread.c start_thread
+# DIVERGES (THR-C1a): the body of a Julia Task, not a pthread: no `blockSignal(SIGINT)`, `set_system_thread_id`, `CStackSize` or
+# `set_os_thread_name`; `initialise_thread` is `alloc_thread`'s `_bare_local_data` (the stacks exist). `update_debug_mode_from_class`
+# is left out (no `GD->thread.debug_classes`). The cleanup handler (`pthread_cleanup_push(free_prolog_thread)`) is the `finally`:
+# `freePrologThread!` (the exit events, the thread's queue), then the part of upstream's freePrologThread the engine form leaves out:
+# `threads_finished++` under L_THREAD and `free_thread_info` of a detached thread. A Julia error escapes to the Task (thread_join
+# rethrows it): a kernel fault is not turned into a Prolog status.
+"Run the thread `info`: `\$thread_init`, the `thread_start` event, its goal; record the completion (pl-thread.c `start_thread`)."
+function start_thread(gd::PL_global_data{T}, info::PL_thread_info{T})::Bool where {T}
+    ld = info.thread_data::PL_local_data{T}
+    try
+        PL_LOCK(gd, L_THREAD)
+        info.status = PL_THREAD_RUNNING
+        PL_UNLOCK(gd, L_THREAD)
+
+        fid = PL_open_foreign_frame(ld)
+        goal = PL_new_term_ref(ld)
+        PL_put_atom(ld, goal, mk_sym(T, Symbol("\$thread_init")))
+        exr = Ref(0)
+        rval = callProlog(gd, ld, MODULE_system(gd).index, goal, PL_Q_CATCH_EXCEPTION, exr)
+        if rval
+            rval = callEventHook(gd, ld, PLEV_THREAD_START, info)
+        end
+        if rval
+            g = info.goal
+            if g === nothing || !PL_recorded(ld, g, goal)
+                rval = raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+                exr[] = ld.exception_term
+            else
+                rval = callProlog(
+                    gd, ld, info.module_, goal, PL_Q_CATCH_EXCEPTION | PL_Q_EXCEPT_THREAD_EXIT, exr
+                )
+            end
+        end
+        ex = exr[]
+
+        if !rval && info.detached
+            fid2 = PL_open_foreign_frame(ld)
+            if ex != 0
+                doprint = true
+                if ld.thread_exit_requested != 0
+                    classify_exception(ld, ex) >= EXCEPT_ABORT && (doprint = false)
+                end
+                if doprint
+                    msg = _message_term(
+                        ld, :abnormal_thread_completion, goal, _message_term(ld, :exception, ex)
+                    )
+                    printMessage(ld, :warning, msg) || PL_clear_exception(ld)   # the thread is dead anyway
+                end
+            else
+                f = PL_new_term_ref(ld)
+                PL_put_atom(ld, f, mk_sym(T, :fail))
+                msg = _message_term(ld, :abnormal_thread_completion, goal, f)
+                printMessage(ld, :warning, msg) || PL_clear_exception(ld)
+            end
+            PL_close_foreign_frame(ld, fid2)
+        end
+
+        set_thread_completion(gd, ld, info, rval, ex)
+        PL_close_foreign_frame(ld, fid)
+    finally
+        freePrologThread!(gd, ld, info)                 # pthread_cleanup_pop(1): free_prolog_thread
+        PL_LOCK(gd, L_THREAD)
+        gd.statistics_threads_finished += 1             # GD->statistics.threads_finished++ (freePrologThread, pl-thread.c:816-818)
+        release = info.detached
+        PL_UNLOCK(gd, L_THREAD)
+        release && free_thread_info(gd, info)           # if ( info->detached ) free_thread_info(info)
+    end
+    return true
+end
+
+# PORT: pl-thread.c pl_thread_create
+# (FRG("thread_create", 3, pl_thread_create, META|ISO), pl-ext.c:183; pl-thread.c:2397-2562 at the pin)
+# DIVERGES (THR-C1a): the thread is a Julia Task (`Threads.@spawn`; upstream: `pthread_create` under L_THREAD). Read and left out:
+# `c_stack` (a Task's stack is Julia's), `affinity` (a Task cannot be pinned to a CPU), `queue_max_size` (the thread's queue is made on
+# first use by src/pl-queue.jl: THR-C1 piece 3). `stack_limit` is in bytes and the limit in positions (words), as `$engine_create`.
+# The goal's module is the context module of the calling frame (`PL_context()`); the goal is NOT qualified by the `0?+` meta
+# specification (foreign built-ins get no S_MQUAL, src/pl-ext.jl). `inherit_from` the main thread from another thread uses the
+# caller's local data (the main thread's is not kept in the database: `ld.thread_info === nothing` there); `PL_THREAD_CUR_STREAMS`
+# has no flag: `copy_local_data!` always shares the creator's streams. The thread's local data is copied from `ldold` BEFORE the
+# Task starts, so the child never reads the creator's local data.
+"`thread_create(:Goal, -Id, +Options)`: run `Goal` in a new thread (pl-thread.c `pl_thread_create`)."
+function pl_thread_create(
+    ld::PL_local_data{T}, goal::term_t, id::term_t, options::term_t
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    ldold = ld
+    PL_is_callable(ld, goal) ||
+        return PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :callable), goal) ? FTRUE : FFALSE
+    if !gd.thread_enabled || gd.halt_cleaning != CLN_NORMAL
+        return PL_error(
+            ld, "", 0, "threading disabled", ERR_PERMISSION, mk_sym(T, :create),
+            mk_sym(T, :thread), goal
+        ) ? FTRUE : FFALSE
+    end
+
+    info = alloc_thread(gd)
+    ldnew = info.thread_data::PL_local_data{T}
+    vals = PL_scan_options(ld, options, 0, "thread_option", make_thread_options)
+    if vals === nothing
+        free_thread_info(gd, info)
+        return FFALSE
+    end
+    alias = vals[1] === nothing ? nothing : vals[1]::T
+    debug = vals[2] === nothing ? 2 : (vals[2]::Bool ? 1 : 0)
+    info.detached = vals[3] === nothing ? false : vals[3]::Bool
+    stack = vals[4] === nothing ? 0 : vals[4]::Int
+    at_exit = vals[6] === nothing ? 0 : vals[6]::Int
+    inherit_from = vals[7] === nothing ? 0 : vals[7]::Int
+    class = vals[10] === nothing ? :user : Symbol(sym_text(vals[10]::T))
+
+    if at_exit != 0 && !PL_is_callable(ld, at_exit)
+        free_thread_info(gd, info)
+        return PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :callable), at_exit) ? FTRUE : FFALSE
+    end
+    if inherit_from != 0
+        tid = get_thread(gd, ld, inherit_from, true)
+        if tid == 0
+            free_thread_info(gd, info)
+            return FFALSE
+        end
+        oinfo = tid == 1 ? nothing : gd.thread.infos[tid]
+        if oinfo !== nothing && oinfo.thread_data !== nothing
+            ldold = oinfo.thread_data::PL_local_data{T}     # ldold = oinfo->thread_data
+        end
+    end
+    if debug < 2
+        info.debug = debug == 1
+    else
+        oi = ldold.thread_info                          # ldold->thread.info->debug (the main thread: true, as alloc_thread sets it)
+        info.debug = oi === nothing ? true : oi.debug
+    end
+
+    if !PL_is_variable(ld, id)
+        idname = PL_get_atom(ld, id)
+        if idname === nothing || alias === nothing || sym_key(idname) != sym_key(alias::T)
+            free_thread_info(gd, info)
+            return PL_error(ld, "thread_create", 3, "", ERR_UNINSTANTIATION, 2, id) ? FTRUE : FFALSE
+        end
+    end
+
+    info.stack_limit = stack != 0 ? min(stack ÷ 8, typemax(Int) >> 8) : ldold.stacks_limit
+
+    create_thread_handle(gd, info)
+    if alias !== nothing
+        if !aliasThread!(gd, ld, info, mk_sym(T, :thread), alias)
+            free_thread_info(gd, info)
+            return FFALSE
+        end
+    end
+    if !unify_thread_id(gd, ld, id, info)
+        free_thread_info(gd, info)
+        PL_exception(ld, 0) == 0 &&
+            return PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 0, id) ? FTRUE : FFALSE
+        return FFALSE
+    end
+
+    info.goal = PL_record(ld, goal)                     # info->goal = PL_record(goal)
+    info.module_ = contextModule(gd, ld, ld.environment_frame)   # info->module = PL_context()
+    copy_local_data!(ldnew, ldold, info)
+    ldnew.thread_creator = ldold.thread_info            # ldnew->thread.creator = ldold->thread.info
+    ldnew.thread_creator_seq_id = ldold.thread_seq_id
+    if at_exit != 0                                     # register_event_hook(&ldnew->event.hook.onthreadexit, 0, false, at_exit, 0)
+        r = PL_record(ld, at_exit)
+        t = PL_new_term_ref(ldnew)
+        PL_recorded(ldnew, r, t)
+        register_event_hook(
+            gd, ldnew, event_location{T}(PLEV_THIS_THREAD_EXIT, nothing), nothing, false, t, 0
+        )
+    end
+    info.class = class
+
+    PL_LOCK(gd, L_THREAD)
+    info.status = PL_THREAD_CREATED
+    info.task = Threads.@spawn start_thread(gd, info)   # pthread_create(&info->tid, &pattr, start_thread, info)
+    PL_UNLOCK(gd, L_THREAD)
+    info.open_count = 1
+    return FTRUE
+end
+
+# PORT: pl-thread.c pthread_join_interruptible
+# DIVERGES (THR-C1a): the thread is a Task: `timedwait` on `istaskdone` in 250 ms slices (upstream: `pthread_timedjoin_np`), the
+# signals handled between slices; returns 0 (joined) or -1 for `EINTR` (a signal handler failed or raised).
+"Wait for the Task `task` to end, handling signals every 250 ms; 0 when joined, -1 (EINTR) when interrupted (pl-thread.c)."
+function pthread_join_interruptible(ld::PL_local_data{T}, task::Task)::Int where {T}
+    while true
+        if timedwait(() -> istaskdone(task), 0.25; pollint=0.01) === :timed_out
+            PL_handle_signals(ld) < 0 && return -1          # EINTR
+        else
+            return 0
+        end
+    end
+end
+
+# PORT: pl-thread.c thread_join as pl_thread_join
+# (PRED_IMPL("thread_join", 2, thread_join, 0), pl-thread.c:2913-2986 at the pin)
+# DIVERGES (THR-C1a): the CAS on `joining_by` and on `status` are made under L_THREAD (the fields are plain). The main thread has no
+# record (`nothing`) and no Task: a join of it from another thread is the permission error (upstream waits for the main thread's end,
+# that is the process's). `info->statistics` has no field: `joined_by_creator` adds nothing to `child_cputime`/`child_inferences`
+# (path: THR-SIG1's thread statistics). A Task that ended by a Julia error rethrows it here (`wait`).
+"`thread_join(+Id, -Status)`: wait for the thread `Id` and unify its status (pl-thread.c)."
+function pl_thread_join(ld::PL_local_data{T}, A1::term_t, A2::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_THREAD)
+    tid = get_thread(gd, ld, A1, true)
+    if tid == 0
+        PL_UNLOCK(gd, L_THREAD)
+        return FFALSE
+    end
+    info = tid == 1 ? nothing : gd.thread.infos[tid]
+    self = PL_thread_self(ld)
+    if info === nothing || info === ld.thread_info || info.detached || info.joining_by != 0
+        PL_UNLOCK(gd, L_THREAD)
+        msg = info !== nothing && info.joining_by != 0 ? "Already being joined" :
+              info !== nothing && info.detached ? "Cannot join detached thread" :
+              tid == self ? "Cannot join self" : ""
+        return PL_error(
+            ld, "thread_join", 2, msg, ERR_PERMISSION, mk_sym(T, :join), mk_sym(T, :thread), A1
+        ) ? FTRUE : FFALSE
+    end
+    info.joining_by = self                              # COMPARE_AND_SWAP_INT(&info->joining_by, 0, PL_thread_self())
+    PL_UNLOCK(gd, L_THREAD)
+
+    task = info.task::Task
+    rc = pthread_join_interruptible(ld, task)
+    if rc != 0
+        info.joining_by = 0
+        return FFALSE                                   # case EINTR
+    end
+    wait(task)                                          # (a Julia error of the thread is rethrown)
+
+    PL_LOCK(gd, L_THREAD)
+    status = info.status
+    ok = !THREAD_STATUS_INVALID(status)
+    ok && (info.status = PL_THREAD_JOINED)              # COMPARE_AND_SWAP_INT(&info->status, status, PL_THREAD_JOINED)
+    PL_UNLOCK(gd, L_THREAD)
+    if ok
+        rval = unify_thread_status(gd, ld, A2, info, status)
+        info.joining_by = 0
+        free_thread_info(gd, info)
+    else
+        info.joining_by = 0
+        rval = PL_error(ld, "", 0, "already joined", ERR_EXISTENCE, mk_sym(T, :thread), A1)
+    end
+    return rval ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c thread_detach as pl_thread_detach
+# (PRED_IMPL("thread_detach", 1, thread_detach, PL_FA_ISO), pl-thread.c:2989-3025 at the pin)
+# DIVERGES (THR-C1a): a Task needs no `pthread_detach`; the call always succeeds (upstream's ESRCH branch, a thread whose pthread is
+# gone, cannot happen: a finished Task is still an object), so `release` stays empty. The main thread (no record) is not detached.
+"`thread_detach(+Id)`: the thread's record is released when it ends; it can no longer be joined (pl-thread.c)."
+function pl_thread_detach(ld::PL_local_data{T}, A1::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_THREAD)
+    tid = get_thread(gd, ld, A1, true)
+    if tid == 0
+        PL_UNLOCK(gd, L_THREAD)
+        return FFALSE
+    end
+    info = tid == 1 ? nothing : gd.thread.infos[tid]
+    if info !== nothing && !info.detached
+        if info.joining_by != 0
+            PL_UNLOCK(gd, L_THREAD)
+            return PL_error(
+                ld, "", 0, "Thread is being joined", ERR_PERMISSION, mk_sym(T, :detach),
+                mk_sym(T, :thread), A1
+            ) ? FTRUE : FFALSE
+        end
+        info.detached = true
+    end
+    PL_UNLOCK(gd, L_THREAD)
+    return FTRUE
+end
+
+# PORT: pl-thread.c is_thread as pl_is_thread
+"`is_thread(@Term)`: `Term` names a thread or engine that exists (pl-thread.c)."
+function pl_is_thread(ld::PL_local_data{T}, A1::term_t)::foreign_t where {T}
+    return get_thread(_query_gd(ld), ld, A1, false) != 0 ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c thread_setconcurrency as pl_thread_setconcurrency
+# DIVERGES (THR-C1a): the `#else` branch of `HAVE_PTHREAD_SETCONCURRENCY` (unify 0): Julia has no concurrency level to read or set
+# (glibc's `pthread_getconcurrency` answers 0 until set; the set value is a hint glibc ignores).
+"`thread_setconcurrency(-Old, +New)`: unify `Old` with 0 (pl-thread.c)."
+function pl_thread_setconcurrency(ld::PL_local_data{T}, A1::term_t, A2::term_t)::foreign_t where {T}
+    return PL_unify_integer(ld, A1, 0) ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread_create
+# DIVERGES (THR-C1a): the O_PLMT entries ported here, in a table of their own that `_PRED_TABLES` does NOT list until THR-FLIP (the
+# flag `threads` stays false; `thread_create/3` is pl-ext.c's FRG entry, META|ISO, upstream).
+const PL_predicates_from_thread_create = (
+    PL_extension("thread_create", 3, pl_thread_create, PL_FA_TRANSPARENT | PL_FA_ISO),
+    PL_extension("thread_detach", 1, pl_thread_detach, PL_FA_ISO),
+    PL_extension("thread_join", 2, pl_thread_join, 0x00),
+    PL_extension("is_thread", 1, pl_is_thread, 0x00),
+    PL_extension("thread_setconcurrency", 2, pl_thread_setconcurrency, 0x00)
+)
