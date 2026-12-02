@@ -1,4 +1,35 @@
-# THR-C1 handoff (THR-C1a agent, 2026-12-02; forced hand-back at the 150k cap)
+# THR-C1 handoff
+
+## THR-C1b (2026-12-02, Opus, edit-only; hand-back at ~110k context) — READ THIS FIRST
+Commits on wip/thr-c1: 8417c6c0 piece 2 (as below), bbf1b4f8 FIXED locks, a1c9a89b manifest rows, 8ad9cd0b test file.
+The seven checks (by reading):
+a. OK: PL_unify_integer(ld, t, i::Int) -> Bool (src/pl-fli.jl:1641).
+b. OK: ERR_TYPE/ERR_EXISTENCE -> pl-error.jl:404, ERR_PERMISSION -> :699, ERR_UNINSTANTIATION -> :451.
+c. OK: every return of callProlog ends in PL_reset_term_refs (pl-fli.jl:116), which recomputes the frame size from lTop.
+d. OK: '$thread_init'/0 is boot/toplevel.pl:281 at the pin; the engines' ti01-ti07 rows run it in system (test_engines_swipl.jl:607).
+e. OK: equivalent to pl-thread.c:2463-2467.
+f. FIXED bbf1b4f8: _create_engine takes its slot under L_THREAD.
+g. Upstream does NOT lock the thread_property walk or get_thread's alias read (pl-thread.c:2603, 3470). It locks aliasThread
+   (1404), thread_debug_mode_property (3259), thread_size_property (3330): taken in bbf1b4f8. create_thread_handle now pushes
+   gd.thread.handles under L_THREAD (named DIVERGES), so aliasThread! makes the handle BEFORE it locks (the lock is NOT
+   reentrant: countingMutexLock errors on a relock, pl-thread.jl:376). RISK: Julia Dict/Vector reads (alias table, infos)
+   racing a write stay lock-free as at the pin: a THR-LS item.
+Test rows (test/thread/test_thread_create.jl, tc01-tc11, oracle values in its header; raw probe outputs in
+~/backups/lk-reports/thr_c1b/probes.out, d2.out, q1.out). tc01 (4 threads x 50 sends to main's queue) NEEDS piece 3's queue
+lock: src/pl-queue.jl keeps no mutex (line 15-18), and the runners use 4 Julia threads.
+NEXT (in order, a new agent each as context allows):
+1. tools/mutants/THC1.py (format of tools/mutants/LS1.py; each `old` once; TARGETS test/thread/test_thread_create.jl,
+   test/core_lang/test_engines_swipl.jl, test/thread/test_lock_sites.jl, test/thread/test_th1b_locks.jl); candidates: the
+   status branches of set_thread_completion, the `info.detached` / `joining_by` / self tests of pl_thread_join, the alias
+   check, the `rc` of start_thread's `$thread_init` call, free_thread_info's unalias, pl_is_thread's `!= 0`, the L_THREAD
+   lines added in bbf1b4f8 (a dropped lock is visible only to a stress row: add one or record it as not killable here).
+   `python3 -I tools/test_mutate_ci.py`.
+2. Piece 3: the queue mutex and condition-variable waits in src/pl-queue.jl (queue_message / get_message with a deadline,
+   pl-thread.c), replacing the NotPortedError refusals; `queue_max_size` of thread_create; rows; mutants.
+3. The Julia gate: warm.sh check, the new file on all three term types, test_type_discipline.jl, pkgtest_way.sh on the file.
+Unchanged by design: gd.ld_table stays (stream registry); gd.reload_generation -> LD is THR-TL1 or C1c with a bench.
+
+## THR-C1a (2026-12-02; forced hand-back at the 150k cap)
 
 Worktree ~/code/lk-thrc1, branch wip/thr-c1, base fafe85ad (wip/measure-10). Edit-only: nothing run, nothing pushed.
 
