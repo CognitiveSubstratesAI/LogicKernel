@@ -10,6 +10,8 @@
 #     the rows below are the proof. Path to close: a term type whose atom value is not a Symbol (Phase 2).
 #   * every row fails without the change: the kernel's line for it is a refusal (`jlerr NotPortedError ...`) or, for the order rows, the
 #     byte order of the encoded names (`C0` above every ASCII character). The rows are NOT hand-written answers: swipl's own.
+#   * rows t44-t51: U+00C0 against the character 0 (D-1201 (1)); t52-t55: a variable named `_` + the character 0 (AT1-V1, D-1201 (2)): swipl
+#     refuses to READ such a name (syntax_error(illegal_character)), so the rows go through `$variable_names` and `$record_clause/3`.
 #   * UNTESTED when written (NUL-ATOM-1, edit-only): the .out is swipl's, the kernel's side was never run.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -148,12 +150,14 @@ end
 
 # a code list holding the code 0 (a row's answer that holds the character 0)
 _has0(l::String) = occursin(r"[\[,]0[\],]", l)
+# a code list holding the code 192 (U+00C0: stored `C3 80`, where the character 0 is `C0 80`)
+_has192(l::String) = occursin(r"[\[,]192[\],]", l)
 
 @testset "NUL-ATOM-1: atoms holding the character 0 == swipl's answers (the .out), through a program" begin
     names = _na_names()
     expected = String.(readlines(_NA_OUT))
     # not a vacuous agreement: the .out has a line per row, every row answers, and the rows' evidence is in it
-    @test length(names) == 43
+    @test length(names) == 55
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     @test all(l -> !endswith(l, " "), expected)                               # every row has at least one answer
@@ -162,6 +166,18 @@ _has0(l::String) = occursin(r"[\[,]0[\],]", l)
     @test count(l -> occursin("c[45]/2(", l), expected) >= 20                 # the order rows and pairs
     t29 = expected[findfirst(startswith("t29 "), expected)]
     @test occursin("a[60])", t29) && occursin("a[62])", t29) && occursin("a[61])", t29)   # `<`, `>` and `=` all occur
+    # NUL-ATOM-1d (D-1201 (1)): the character U+00C0 against the character 0 (`C0` is a kernel atom's first byte ONLY inside `C0 80`:
+    # compareAtoms' loop relies on it). Both sides non-empty, one extractor: the rows hold code 192 AND code 0, in both orders
+    @test count(_has192, expected) >= 8 && count(l -> _has192(l) && _has0(l), expected) >= 8
+    t44 = expected[findfirst(startswith("t44 "), expected)]
+    @test occursin("a[0],a[192])", t44) && occursin("a[192],a[0])", t44) && occursin("a[192],a[192])", t44)
+    @test occursin("a[60])", t44) && occursin("a[62])", t44) && occursin("a[61])", t44)
+    # AT1-V1 (D-1201 (2)): swipl's compiler warnings for a variable named by `_` + the character 0: anonymous (no branch singleton, a
+    # multiton one when it occurs twice); the controls (`Y`, `_a`) are the other two answers. A warning is in t52 and t54, none in t53, t55
+    @test occursin("c[98,114,97,110,99,104", expected[findfirst(startswith("t52 "), expected)])
+    @test endswith(expected[findfirst(startswith("t53 "), expected)], "(nil)")
+    @test occursin("c[109,117,108,116,105,116,111,110]/1(V0)", expected[findfirst(startswith("t54 "), expected)])
+    @test endswith(expected[findfirst(startswith("t55 "), expected)], "(nil)")
 
     kl = kernel_lines(_TL, _NA_PL, names)
     @test length(kl) == length(expected)
@@ -170,6 +186,7 @@ _has0(l::String) = occursin(r"[\[,]0[\],]", l)
     end
     @test !any(l -> occursin("jlerr", l), kl)                                 # no refusal, no Julia exception
     @test count(_has0, kl) == count(_has0, expected)                          # one extractor: the same rows hold the code 0
+    @test count(_has192, kl) == count(_has192, expected)                      # ... and the code 192
 
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     if swipl === nothing

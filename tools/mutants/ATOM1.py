@@ -2,7 +2,7 @@
 # tools/mutants/ATOM1.py — the mutation battery of NUL-ATOM-1, run ONCE, in CI (.github/workflows/mutation.yml). Format: tools/mutate_drive.py's
 # (as LOCALE.py): `id`, `file`, `old` (must occur EXACTLY once in its file), `new`, optional `targets`. Not yet run (an edit-only step, no Julia):
 # every `old` was counted once in its file by a script, and the `old` strings are in the repo's style BEFORE `tools/warm.sh fmt`: RE-FIT any that
-# fmt rewraps. The rows that aim at each mutant: test/core_text/test_atom_nul_swipl.jl (43 rows, answers from swipl 10.1.20: the .out), the
+# fmt rewraps. The rows that aim at each mutant: test/core_text/test_atom_nul_swipl.jl (55 rows, answers from swipl 10.1.20: the .out), the
 # conformance testset of test/core_lang/term_interface_testlib.jl (via test_term_interface.jl and test_default_term.jl, all term types), and the
 # lifted exclusions of test_roundtrip_swipl.jl, test_canonical_readatom_swipl.jl, test_write_family_swipl.jl.
 # TARGETS (audit D-0238): every test file that exercises an atom holding the character 0 or the atom text of a mutated function: the files below
@@ -118,9 +118,10 @@ MUTANTS = [
          new='    yv = y === 0xc0 ? 0 : (y === 0x00 ? 0 : Int(y))'),
     # ---- the variable name of the compiler (pl-comp.jl)
     # atom_is_named_var (src/pl-read.jl:4480) of the name `_` + the character 0: decoded, byte 2 is 0 -> -1 (anonymous); encoded, byte 2 is C0 -> 1
-    # (a named variable, a singleton warning). NOT equivalent; a row for it is owed if it survives (the variable-name reader reaches it through
-    # the style check of a clause whose variable is named by an atom holding the character 0).
-    dict(id="AT1-V1 the singleton check reads the encoded name, not the atom's text (KILL: a variable named `_\\0\\`; no such row is known, a survivor owes one)",
+    # (a named variable, a singleton warning). NOT equivalent: rows t53 (no branch-singleton warning) and t54 (the multiton warning) of
+    # test_atom_nul_swipl.jl, swipl 10.1.20's answers; swipl's reader refuses such a name, so the rows go through `$variable_names` and
+    # `$record_clause/3` (D-1201 (2)). A survivor at the gate is a blocker.
+    dict(id="AT1-V1 the singleton check reads the encoded name, not the atom's text (KILL t53, t54: a variable named `_\\0\\`, compiled through $variable_names)",
          file=CP, targets=TS_STYLE,
          old='            named = atom_is_named_var(codeunits(_sym_decode_text(String(name))))',
          new='            named = atom_is_named_var(codeunits(String(name)))'),
