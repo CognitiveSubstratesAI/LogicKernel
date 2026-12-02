@@ -163,7 +163,12 @@ MUTANTS = [
          new="e = UInt64(0x40118125)"),
     dict(id="AR1-R10 mangle: the product is not reduced (KILL every stream row)", file=A, targets=TR,
          old="r = _mt_reduce(r * b)",
-         new="r = r * b"),
+         new="r = r * b",
+         equivalent="src/pl-arith.jl:1469 (_mt_mangle_seed): the unreduced product is only ever the operand of the next `_mt_reduce(r * r)` "
+                    "(line 1466; e = 0x40118124 has bit 0 clear, so the LAST operation is a squaring), which restores the residue; the "
+                    "output differs only if the two representatives of one residue straddle 2^19937 - 20023 (probability about 2^-19921 per "
+                    "seed); 42 seeds (12 fixed, among them the .pl's 0, 1, 2, 12345, -1, -3, 2^32, 2^63-1, 2^64, -(2^64+1), 10^100, and 30 random up to 19937 bits) gave identical mangled values in a Python port of both; "
+                    "no swipl-measured stream row can tell them apart, only the cost"),
     dict(id="AR1-R11 randget: the high word of a partial limb keeps one bit too many (KILL random(10**30), random(2**70) rows)", file=A, targets=TR,
          old="hi = UInt64(_mt_getnext!(mt)) & ((UInt64(1) << (rbits - 32)) - 1)",
          new="hi = UInt64(_mt_getnext!(mt)) & ((UInt64(1) << (rbits - 31)) - 1)"),
