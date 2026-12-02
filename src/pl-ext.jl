@@ -30,7 +30,7 @@
 # PORT: pl-ext.c foreigns
 # DIVERGES: the ported entries only, in upstream's order (upstream's table has 56, pl-ext.c:98-190);
 # since R1e's write/1 family, write/1,2, writeq/1,2, writeln/1,2, print/1,2 and write_canonical/1,2;
-# since V9f fail/0, true/0 and `$fail/0` (pl-prims.c; `!/0`, pl-pro.c's `pl_metacut`, is not yet); since NF4
+# since V9f fail/0, true/0 and `$fail/0` (pl-prims.c; since PORT-C2 `!/0`, pl-pro.c's `pl_metacut`, before abolish/1 as pl-ext.c:123); since NF4
 # repeat/0 (pl-prims.c), the first NDET entry, before fail/0 as upstream's (pl-ext.c:135); since MOD2
 # context_module/1 (pl-modul.c; `META` is `PL_FA_TRANSPARENT`, pl-ext.c:90), after prolog_current_frame/1; since BOOTPRED
 # `$garbage_collect/1` (pl-gc.c, after context_module/1 as pl-ext.c:168), thread_self/1 (pl-thread.c) and with_mutex/2
@@ -50,6 +50,7 @@ const foreigns = (
     PL_extension("read", 1, pl_read, PL_FA_ISO),                    # RD1 (pl-ext.c:116)
     PL_extension("\$raw_read", 1, pl_raw_read, 0x00),                # RD1 (pl-ext.c:117)
     PL_extension("\$raw_read", 2, pl_raw_read2, 0x00),               # RD1 (pl-ext.c:118)
+    PL_extension("!", 0, pl_metacut, PL_FA_ISO),                    # PORT-C2 (pl-ext.c:123)
     PL_extension("abolish", 1, pl_abolish1, PL_FA_TRANSPARENT | PL_FA_ISO),     # META|ISO (PR1, pl-ext.c:125)
     PL_extension("abolish", 2, pl_abolish, PL_FA_TRANSPARENT),                  # META (PR1, pl-ext.c:126)
     PL_extension(                                                               # NDET|META (PR1, pl-ext.c:132)

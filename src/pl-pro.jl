@@ -20,10 +20,10 @@
 # `restore_after_exception`, `halt_from_exception` and `query_loop`. Since R2 TOP1b: `currentBreakLevel` (`LD->break_level`, -1
 # outside a toplevel); `prologToplevel`, `pl_break1`, `pl_break` (`break/0`) and, from pl-fli.c, `PL_toplevel`.
 #
-# Since TH1: `'$can_yield'/0`.
+# Since TH1: `'$can_yield'/0`. Since PORT-C2: the metacut `!/0` (`pl_metacut`), registered from pl-ext.c's `foreigns`.
 #
 # LEFT OUT: the rest of pl-pro.c — `'$notrace'/1`, `'$call_no_catch'/1`, the other entries of the table (pl-pro.c:1060-1069),
-# `'$trap_gdb'/0`, the metacut `!/0` (`pl_metacut`), `checkStacks` and the C-stack queries.
+# `'$trap_gdb'/0`, `checkStacks` and the C-stack queries.
 
 # PORT: pl-pro.c callProlog
 # DIVERGES: the database `gd` is an argument; `module` is an index into its module table (0 for
@@ -631,6 +631,14 @@ function pl_can_yield0_va(
 )::foreign_t where {T}
     return PL_can_yield(ld) ? FTRUE : FFALSE
 end
+
+# PORT: pl-pro.c pl_metacut
+# (pl-pro.c:678-685 at the pin 18168e62: "Cut (!) as called via the meta-call mechanism has no effect"; `FRG("!", 0, pl_metacut, ISO)`
+# in pl-ext.c:123, registered from the `foreigns` table of src/pl-ext.jl, before abolish/1 as upstream's)
+# DIVERGES: none. In a clause body `!` compiles to `I_CUT`; this entry is the predicate `system:!/0` a meta-called or reflected
+# `!` resolves (`predicate_property(M:!, iso)`, library(sandbox)'s walk over the body of `time/1`).
+"`!/0` as a predicate (pl-pro.c): succeeds; a cut called as a term has no effect."
+pl_metacut(ld::PL_local_data{T}) where {T} = FTRUE
 
 # PORT: pl-pro.c BeginPredDefs as PL_predicates_from_pro
 # DIVERGES: the registered entries only (upstream's table has nine, pl-pro.c:1055-1065). `break/0` is registered here, where

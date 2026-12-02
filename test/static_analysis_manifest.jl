@@ -2101,6 +2101,7 @@ function _manifest_index(T)
         (LK.initBuildIns!, Tuple{GD}, false),
         (LK.setBuiltinPredicateProperties!, Tuple{GD}, false),
         (LK.pl_true, Tuple{LD}, true), (LK.pl_fail, Tuple{LD}, true),   # V9f: true/0, fail/0, $fail/0
+        (LK.pl_metacut, Tuple{LD}, true),   # PORT-C2: !/0
         (LK._fcall_va, Tuple{Int, LD, Int, Int, LK.foreign_context{T}}, false),
         (LK._fcall_det, Tuple{Int, LD, Int}, false),
         (LK._fcall_ndet, Tuple{Int, LD, Int, LK.foreign_context{T}}, false),   # NF4
