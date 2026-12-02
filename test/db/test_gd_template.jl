@@ -303,6 +303,27 @@ end
     @test all(k in fieldnames(typeof(TMPL)) for k in keys(LK.GD_COPY_RESET))
 end
 
+# THR-Q1: `thread_queues` (the queue each thread owns, by its `pl_tid`; policy `:reset`). A template whose main thread has used its queue holds an
+# entry; the copy must hold NONE (a copy has no engine: a stale entry would hand the next thread of that tid the old messages), and the template
+# keeps its own. The `message_queues` of the user queues are database state and are copied DEEP (a copy shares no queue with the template).
+# What lets the row fail: (1) the template's table is read back non-empty before the copy (a template that never made a queue would make the
+# keep-the-field mutant invisible); (2) the copy's table is empty and a fresh object (not the template's), and equal to the constructor's value.
+@testset "the thread queues are start-up state: a copy holds none, the template keeps its own" begin
+    tmpl = LK.copy_global_data(TMPL)                                # a stand-in template: the registry's own stays untouched
+    q = LK._thread_queue(tmpl, 1)                                   # the main thread's queue, made at its first use
+    @test length(tmpl.thread_queues) == 1 && haskey(tmpl.thread_queues, 1)
+    @test q === tmpl.thread_queues[1]
+    c = LK.copy_global_data(tmpl)
+    @test isempty(c.thread_queues)                                  # the start-up value
+    @test c.thread_queues !== tmpl.thread_queues
+    @test typeof(c.thread_queues) === typeof(LK.setupProlog(_P).thread_queues)
+    @test isempty(LK.setupProlog(_P).thread_queues)
+    @test length(tmpl.thread_queues) == 1                           # the template keeps its own
+    @test LK.GD_COPY_POLICY.thread_queues === :reset
+    @test haskey(LK.GD_COPY_RESET, :thread_queues)
+    @test c.message_queues !== tmpl.message_queues                  # database state: a table of the copy's own
+end
+
 @testset "the registry builds once per process and term type" begin
     LK.reset_gd_templates!()
     n1, n2 = Ref(0), Ref(0)

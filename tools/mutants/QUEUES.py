@@ -8,12 +8,14 @@
 # `PL__t0 + k` argument offsets of the predicate wrappers, and three registration-flag `|` -> `&` rows; `old` checked once per file by --check-existing).
 # NOT KEPT of the T3 candidates (dropped by class, unreviewed one by one): cond (subsumed by branch), the other const bumps, stmt, stmt-assign, bool, table, ret-literal.
 # TARGETS (audit D-0238): src/pl-queue.jl is exercised by test/core_lang/test_queues_swipl.jl only (no other test file names a queue predicate: counted);
-# the two hand rows on src/pl-thread.jl (aliasThread!, freePrologThread!) add test_thread_ops_swipl.jl, test_engines_swipl.jl and test_mutex_swipl.jl, which exercise them.
+# the two hand rows on src/pl-thread.jl (aliasThread!, freePrologThread!) add test_engines_swipl.jl, which exercises them (an engine's alias and its destruction);
+# the three registration-flag rows add test_boot_image_swipl.jl (the registered foreign rows are counted there, THR-Q1 replay: test_thread_ops_swipl.jl and test_mutex_swipl.jl are not on this base).
 # EQUIVALENT: none declared; no T3 row carried a code reason for one (the two EQUIV-HINT rows, process_deadline_options k == :timeout / k == :signals, are killed by qo rows).
-# KNOWN GAP (no row kills it): `thread_queues=:reset` in GD_COPY_POLICY (src/gd_template.jl): test/db/test_gd_template.jl has no row on the thread queues.
+# `thread_queues=:reset` in GD_COPY_POLICY (src/gd_template.jl) is killed by the testset "the thread queues are start-up state" of test/db/test_gd_template.jl (row QUEUES-H3).
 T = ["test/core_lang/test_queues_swipl.jl"]
-TA = T + ["test/core_lang/test_thread_ops_swipl.jl", "test/core_lang/test_engines_swipl.jl", "test/core_lang/test_mutex_swipl.jl"]
-TARGETS = T
+TA = T + ["test/core_lang/test_engines_swipl.jl"]
+TR = T + ["test/db/test_boot_image_swipl.jl"]
+TARGETS = sorted(set(T + TA + TR + ["test/db/test_gd_template.jl"]))   # the union of every row's targets: the baseline runs each of them
 P = "src/pl-queue.jl"
 TH = "src/pl-thread.jl"
 MUTANTS = [
@@ -677,13 +679,13 @@ MUTANTS = [
     dict(id='QUEUES-220 tern: `FTRUE : FFALSE` -> `FFALSE : FTRUE` (aimed by qm01-qm50)', file=P, targets=T,
          old='+ 1) ? FTRUE : FFALSE',
          new='+ 1) ? FFALSE : FTRUE'),
-    dict(id='QUEUES-221 bit: `|` -> `&` (aimed by the flags testset (13 predicates))', file=P, targets=T,
+    dict(id='QUEUES-221 bit: `|` -> `&` (aimed by the flags testset (13 predicates))', file=P, targets=TR,
          old='pl_message_queue_destroy1_va, PL_FA_ISO | PL_FA_VARARGS)',
          new='pl_message_queue_destroy1_va, PL_FA_ISO & PL_FA_VARARGS)'),
-    dict(id='QUEUES-222 bit: `|` -> `&` (aimed by the flags testset (13 predicates))', file=P, targets=T,
+    dict(id='QUEUES-222 bit: `|` -> `&` (aimed by the flags testset (13 predicates))', file=P, targets=TR,
          old='pl_thread_send_message2_va, PL_FA_ISO | PL_FA_VARARGS)',
          new='pl_thread_send_message2_va, PL_FA_ISO & PL_FA_VARARGS)'),
-    dict(id='QUEUES-223 bit: `|` -> `&` (aimed by the flags testset (13 predicates))', file=P, targets=T,
+    dict(id='QUEUES-223 bit: `|` -> `&` (aimed by the flags testset (13 predicates))', file=P, targets=TR,
          old='pl_thread_peek_message2_va, PL_FA_ISO | PL_FA_VARARGS)',
          new='pl_thread_peek_message2_va, PL_FA_ISO & PL_FA_VARARGS)'),
     # ---- hand rows: the side edits of src/pl-thread.jl
@@ -693,4 +695,7 @@ MUTANTS = [
     dict(id="QUEUES-H2 freePrologThread! keeps the thread's queue (aimed by the white-box testset: length(gd.thread_queues) == 1, qe13)", file=TH, targets=TA,
          old="    delete!(gd.thread_queues, info.pl_tid)",
          new="    nothing"),
+    dict(id="QUEUES-H3 thread_queues is deep-copied, not reset (aimed by the thread queues testset of test_gd_template.jl)", file="src/gd_template.jl", targets=["test/db/test_gd_template.jl"],
+         old="    thread=:main_thread,             # only the main thread's handle is copied (`_copy_main_thread`; TH1 engines)\n    thread_queues=:reset             # the queue of each thread, by its `pl_tid`: a copy has no engine, and a stale entry would hand the next engine of that tid the old messages (QUEUES)\n)",
+         new="    thread=:main_thread\n)"),
 ]
