@@ -11,6 +11,7 @@
 #   * ls07 `lookupFunctorDef`: the same (atom, arity) pairs from N tasks: one functor per pair;
 #   * ls08 the lock hygiene: a lock held through every row is released, `isCurrentModule` under a held L_MODULE is the relock error and `_lookupHTable_modules` the read for it;
 #   * ls09 `LOCKMODULE`/`UNLOCKMODULE` (pl-thread.h:332-333) count and refuse a relock;
+#   * ls11 how often each site takes its lock on one task (a dropped lock changes the count); ls12 each site waits for a held lock (a collision is counted);
 #   * ls10 an uncontended lock/unlock pair allocates nothing (the pattern of test/core_lang/test_local_stack.jl: a warm call, then `@allocated(f(x)) == 0`).
 # With one Julia thread (`Threads.nthreads() == 1`) the tasks interleave at yield points only: the rows hold, but they stress less.
 # NOT RUN when written (edit-only, 2026-12-02): every row is "UNVERIFIED on the kernel: the gate decides".
@@ -283,4 +284,89 @@ _ls_lm!(m) = (LK.LOCKMODULE(m); LK.UNLOCKMODULE(m); nothing)
     @test @allocated(_ls_pl!(LSGD)) == 0
     @test @allocated(_ls_lm!(m)) == 0
     @test cm.lock_count == 0 && m.mutex.lock_count == 0
+end
+
+# ROW ls11: how often each site takes its lock, on one task (deterministic: no race needed). A "drop the lock" mutant changes the count.
+@testset "ls11 the lock count of a site, one task: lookupProcedure 2 new / 1 known, isCurrentProcedure 1, isCurrentModule 1, lookupModule 2 new / 1 known, lookupAtom 1, lookupFunctorDef 1 (THR-LS1)" begin
+    m = LK.lookupModule(LSGD, lk_sym(_P, :ls11_mod))
+    cm = m.mutex
+    n = _nm("ls11_p", 1)
+    c0 = cm.count
+    p = LK.lookupProcedure(n, 0, m)                                 # new: the read, then the add
+    @test cm.count == c0 + 2
+    @test LK.lookupProcedure(n, 0, m) === p                         # known: the read only
+    @test cm.count == c0 + 3
+    @test LK.isCurrentProcedure(LK.sym_key(n), 0, m) === p
+    @test cm.count == c0 + 4
+    @test LK.isCurrentProcedure(LK.sym_key(n), 7, m) === nothing    # no such pair: still the read
+    @test cm.count == c0 + 5
+    @test cm.lock_count == 0
+    mt = LSGD.modules.mutex
+    nm = _nm("ls11_m", 1)
+    c0 = mt.count
+    @test LK.isCurrentModule(LSGD.modules, nm) === nothing
+    @test mt.count == c0 + 1
+    m2 = LK.lookupModule(LSGD, nm)                                  # new: isCurrentModule, then PL_LOCK(L_MODULE)
+    @test mt.count == c0 + 3
+    @test LK.lookupModule(LSGD, nm) === m2                          # known: isCurrentModule only
+    @test mt.count == c0 + 4
+    @test mt.lock_count == 0
+    at = LSGD.atoms.mutex
+    c0 = at.count
+    w = LK.lookupAtom(LSGD.atoms, _bytes("ls11_atom"))              # new
+    @test at.count == c0 + 1
+    @test LK.lookupAtom(LSGD.atoms, _bytes("ls11_atom")) == w       # known: the lookup is under the lock too
+    @test at.count == c0 + 2
+    @test at.lock_count == 0
+    ft = LSGD.functors.mutex
+    c0 = ft.count
+    f = LK.lookupFunctorDef(LSGD.functors, w, 2)                    # new
+    @test ft.count == c0 + 1
+    @test LK.lookupFunctorDef(LSGD.functors, w, 2) == f             # known
+    @test ft.count == c0 + 2
+    @test ft.lock_count == 0
+end
+
+# ROW ls12: the lock excludes. Hold the lock in one task, call the site in another: it waits (a collision is counted) and answers once the lock is free.
+"Hold `cm` in a task, run `f()` in another: `(waited, result)`; `waited` is true when `f` was still waiting after it counted a collision."
+function _blocked_by(cm::LK.counting_mutex, f)
+    held = Base.Event()
+    release = Base.Event()
+    t1 = Threads.@spawn begin
+        LK.countingMutexLock(cm)
+        notify(held)
+        wait(release)
+        LK.countingMutexUnlock(cm)
+    end
+    wait(held)
+    k0 = cm.collisions
+    t2 = Threads.@spawn f()
+    timedwait(() -> istaskdone(t2) || cm.collisions == k0 + 1, 30.0)
+    waited = !istaskdone(t2) && cm.collisions == k0 + 1
+    notify(release)
+    wait(t1)
+    return waited, fetch(t2)
+end
+
+@testset "ls12 a site waits for its lock: isCurrentProcedure, isCurrentModule, lookupModule, lookupAtom, lookupFunctorDef (THR-LS1)" begin
+    m = LK.lookupModule(LSGD, lk_sym(_P, :ls12_mod))
+    n = _nm("ls12_p", 1)
+    p = LK.lookupProcedure(n, 0, m)
+    waited, r = _blocked_by(m.mutex, () -> LK.isCurrentProcedure(LK.sym_key(n), 0, m))
+    @test waited && r === p
+    waited, r = _blocked_by(m.mutex, () -> LK.lookupProcedure(n, 0, m))
+    @test waited && r === p
+    waited, r = _blocked_by(LSGD.modules.mutex, () -> LK.isCurrentModule(LSGD.modules, lk_sym(_P, :ls12_mod)))
+    @test waited && r === m
+    waited, r = _blocked_by(LSGD.modules.mutex, () -> LK.lookupModule(LSGD, lk_sym(_P, :ls12_mod2)))
+    @test waited && r === LK.isCurrentModule(LSGD.modules, lk_sym(_P, :ls12_mod2))
+    w = LK.lookupAtom(LSGD.atoms, _bytes("ls12_atom"))
+    waited, r = _blocked_by(LSGD.atoms.mutex, () -> LK.lookupAtom(LSGD.atoms, _bytes("ls12_atom")))
+    @test waited && r == w
+    f = LK.lookupFunctorDef(LSGD.functors, w, 1)
+    waited, r = _blocked_by(LSGD.functors.mutex, () -> LK.lookupFunctorDef(LSGD.functors, w, 1))
+    @test waited && r == f
+    for cm in (m.mutex, LSGD.modules.mutex, LSGD.atoms.mutex, LSGD.functors.mutex)
+        @test cm.lock_count == 0 && !islocked(cm.mutex)
+    end
 end
