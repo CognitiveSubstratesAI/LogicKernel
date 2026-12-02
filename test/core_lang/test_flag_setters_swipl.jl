@@ -299,6 +299,28 @@ end
     @test ld.prolog_flag_incomparable_error
 end
 
+# LK-ONLY: the `agc_margin` flag stores `GD->atoms.margin` (pl-prologflag.c:1439-1442); nothing reads it in the kernel (no atom-GC), so only the field
+# can say it was stored. A negative value raises representation_error(size_t) and leaves the field.
+@testset "LK-ONLY: agc_margin stores GD->atoms.margin, a negative value is representation_error(size_t)" begin
+    # UNVERIFIED on the kernel: gate decides
+    path = joinpath(mktempdir(), "agc.pl")
+    write(
+        path,
+        "w_agc(R) :- set_prolog_flag(agc_margin, 7), R = ok.\n" *
+        "w_neg(R) :- catch(set_prolog_flag(agc_margin, -1), error(E, _), R = raised(E)).\n"
+    )
+    gd = LK.PL_global_data{_FS}()
+    ld = LK.PL_local_data{_FS}(gd)
+    st, _ = LK.load_file!(gd, ld, path)
+    @test st === :ok
+    @test gd.atoms.margin == 10000                       # upstream's default (setPrologFlag "agc_margin")
+    @test endswith(_fs_query(gd, ld, "w_agc"), "a" * _fs_codes("ok") * ")")
+    @test gd.atoms.margin == 7
+    line = _fs_query(gd, ld, "w_neg")
+    @test occursin("c" * _fs_codes("representation_error") * "/1(a" * _fs_codes("size_t") * ")", line)
+    @test gd.atoms.margin == 7
+end
+
 # LK-ONLY: the file-name case mask (pl-prologflag.c setFileNameCaseHandlingName): case_sensitive sets both bits, case_preserving only the
 # preserving one, case_insensitive neither; any other name is refused with false (setFileNameCaseHandling raises domain_error)
 @testset "LK-ONLY: setFileNameCaseHandlingName sets the PLFLAG_FILE_CASE bits" begin

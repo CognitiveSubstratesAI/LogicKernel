@@ -787,11 +787,11 @@ end
 # (`initPrologFlags!`) and SETTING it raises `NotPortedError` naming the side effect: loud and grep-able, and
 # no answer swipl gives is changed. The flags (`debug` and `debugger_show_context` are accepted since R2 F1c): `tty_control`, `debug_on_interrupt`,
 # `table_space`, `table_compile_threshold`, `table_drop_intermediate`,
-# `table_monotonic`, `agc_margin`, `string_stack_tripwire`, `heartbeat`, `encoding`, `unicode_atoms`,
+# `table_monotonic`, `string_stack_tripwire`, `heartbeat`, `encoding`, `unicode_atoms`,
 # the ci_* and tabling restraint flags (pseudo-flags of pl-index.c and pl-tabling.c, whose state is
 # constants here) and the arithmetic LIMITS (`max_rational_size`, `max_integer_size`: set_arith_flag refuses a value other than
 # `infinite`, AR1). `incomparable`, `file_name_case_handling` and
-# `theme` have their setters (`setIncomparable`, `setFileNameCaseHandling`, `setTheme`).
+# `theme` have their setters (`setIncomparable`, `setFileNameCaseHandling`, `setTheme`); `agc_margin` stores `GD->atoms.margin`.
 # `on_error`/`on_warning` are checked and stored (the `halt`/`status` actions belong to the toplevel).
 "Refuse setting the flag `key`: its upstream side effect `effect` is not ported (design D4; R2 F1b)."
 function _flag_not_ported(key::T, effect::String) where {T}
@@ -1388,7 +1388,7 @@ end
 # PORT: pl-prologflag.c set_flag_value
 # DIVERGES: the database and the local data are arguments, the module is its record, and the key an atom. The side
 # effects the kernel has none for are refused by name (design D4): `tty_control` (changed), `debug_on_interrupt`, `encoding`,
-# `unicode_atoms`, `table_monotonic`, `agc_margin`, `table_space`,
+# `unicode_atoms`, `table_monotonic`, `table_space`,
 # `table_compile_threshold`, `table_drop_intermediate`, `string_stack_tripwire` and `heartbeat`.
 # Since R2 F1c `debug` and `debugger_show_context` are accepted: `debug` calls `debugmode` and `tracemode` (src/pl-trace.jl) and
 # `rval` is their answer, as upstream's (pl-prologflag.c:1317-1326); the value goes to the table as upstream does, the mask bit only if `rval`.
@@ -1514,7 +1514,12 @@ function set_flag_value(
         i === nothing && return false
 
         if name == "agc_margin"
-            _flag_not_ported(k, "GD->atoms.margin (atom garbage collection)")
+            # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`; nothing reads `atoms.margin` yet (no atom-GC), the flag only holds it.
+            if i < 0
+                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :size_t))
+                return false
+            end
+            gd.atoms.margin = Int(i)                        # GD->atoms.margin = (size_t)i
         elseif name == "table_space"
             # DIVERGES: `i > SIZE_MAX` cannot happen for an `Int64`; `shared_table_space` is TH1's (the kernel has no such flag).
             if i < 0
