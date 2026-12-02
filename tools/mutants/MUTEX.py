@@ -4,18 +4,29 @@
 # single-thread form; DIVERGES owner TH1). Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run).
 # Format: tools/mutate_drive.py's (as BOOTPRED3.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional
 # `equivalent` and `targets`. Each id names the rows that aim at it ("aimed by m17, m37": rows of test/core_lang/test_mutex_swipl.jl,
-# m01-m56). Verdicts: written by the battery, not yet run.
+# m01-m56; the with_mutex mutants W1-W6: rows t_w01-t_w16). Verdicts: written by the battery, not yet run.
 # The `old` strings are written in the repo's formatted style BEFORE `tools/warm.sh fmt` ran (the coding agent had no
 # daemon): RE-FIT any that fmt rewraps (mutate_drive.py refuses a string that does not occur exactly once). Every `old`
 # was checked to occur exactly once in src/pl-mutex.jl at the commit that adds this list (python3 -I text count, no Julia).
-# TARGETS (audit D-0238): test_mutex_swipl.jl names every predicate here. The blob-making mutants (anonymous mutexes) also list
+# TARGETS (audit D-0238): test_mutex_swipl.jl names every predicate here; with_mutex/2 also runs in test_bootpred_swipl.jl (rows
+# bp09-bp19) and the get_mutex/lock/unlock path in test_event_threads_off_swipl.jl (th18), so TM lists all three. The blob-making mutants (anonymous mutexes) also list
 # test/core_lang/test_blob.jl and test/core_lang/test_compare_swipl.jl, which call mutex_create(M) for the blob's type and its
 # standard-order rank; the registration mutants also list test/foreign/test_builtins_swipl.jl, the file that walks the
 # dispatch tables (_FOREIGN_VA).
-TM = ["test/core_lang/test_mutex_swipl.jl"]
-TARGETS = TM
+TM = [
+    "test/core_lang/test_mutex_swipl.jl",
+    "test/core_lang/test_bootpred_swipl.jl",
+    "test/core_lang/test_event_threads_off_swipl.jl",
+]
+# each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
+TARGETS = TM + [
+    "test/core_lang/test_blob.jl",
+    "test/core_lang/test_compare_swipl.jl",
+    "test/foreign/test_builtins_swipl.jl",
+]
 MX = "src/pl-mutex.jl"
 TB = TM + ["test/core_lang/test_blob.jl", "test/core_lang/test_compare_swipl.jl"]
+TW = TM
 TX = TM + ["test/foreign/test_builtins_swipl.jl"]
 MUTANTS = [
     # ── create ──
@@ -175,6 +186,25 @@ MUTANTS = [
          # candidate equivalent: src/pl-mutex.jl:pl_mutex_property2_va — upstream enumerates in hash order, which no row can pin; m32 sorts its answers with msort/2 (see the file header: the DIVERGES of the enumeration order); needs the widened run and the audit's ruling
          old="sort!(state.mutexes; by = x -> x.serial)",
          new="sort!(state.mutexes; by = x -> -x.serial)"),
+    # ── with_mutex/2 (pl_with_mutex, the O_PLMT branch; rows t_w01-t_w16) ──
+    dict(id="MUTEX-W1 with_mutex/2 does not create the mutex it does not find: an existence error (aimed by t_w04, t_w05, t_w06, t_w09)", file=MX, targets=TW,
+         old="    m = get_mutex(ld, mutex, true)\n    m === nothing && return FFALSE\n    PL_mutex_lock(m) || return FFALSE\n    rval = callProlog(",
+         new="    m = get_mutex(ld, mutex, false)\n    m === nothing && return FFALSE\n    PL_mutex_lock(m) || return FFALSE\n    rval = callProlog("),
+    dict(id="MUTEX-W2 with_mutex/2 does not lock the mutex for the goal (aimed by t_w05, t_w08, t_w10, t_w12)", file=MX, targets=TW,
+         old="    PL_mutex_lock(m) || return FFALSE\n    rval = callProlog(",
+         new="    rval = callProlog("),
+    dict(id="MUTEX-W3 with_mutex/2 never unlocks the mutex (aimed by t_w04, t_w07, t_w09, t_w11, t_w16)", file=MX, targets=TW,
+         old="    PL_mutex_unlock(m)\n\n    return rval ? FTRUE : FFALSE",
+         new="    return rval ? FTRUE : FFALSE"),
+    dict(id="MUTEX-W4 with_mutex/2 unlocks only when the goal succeeded: a failure or an exception leaves it locked (aimed by t_w07, t_w09)", file=MX, targets=TW,
+         old="    PL_mutex_unlock(m)\n\n    return rval ? FTRUE : FFALSE",
+         new="    rval && PL_mutex_unlock(m)\n\n    return rval ? FTRUE : FFALSE"),
+    dict(id="MUTEX-W5 with_mutex/2 clears the lock instead of counting it down: an outer lock of the same mutex is lost (aimed by t_w08, t_w10, t_w11)", file=MX, targets=TW,
+         old="    PL_mutex_unlock(m)\n\n    return rval ? FTRUE : FFALSE",
+         new="    m.count = 0\n    m.owner = 0\n\n    return rval ? FTRUE : FFALSE"),
+    dict(id="MUTEX-W6 with_mutex/2 locks the mutex twice: one count too many while the goal runs and after it (aimed by t_w05, t_w04, t_w10)", file=MX, targets=TW,
+         old="    PL_mutex_lock(m) || return FFALSE\n    rval = callProlog(",
+         new="    PL_mutex_lock(m) || return FFALSE\n    PL_mutex_lock(m) || return FFALSE\n    rval = callProlog("),
     # ── registration ──
     dict(id="MUTEX-R1 mutex_unlock_all/0 is registered under another name (aimed by m33, m34, m56)", file=MX, targets=TX,
          old='PL_extension("mutex_unlock_all", 0,',

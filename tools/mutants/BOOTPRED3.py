@@ -17,6 +17,8 @@ TARGETS = TB
 # each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
 TARGETS = TARGETS + [
     "test/foreign/test_builtins_swipl.jl",
+    "test/core_lang/test_mutex_swipl.jl",
+    "test/core_lang/test_event_threads_off_swipl.jl",
 ]
 GC = "src/pl-gc.jl"
 TH = "src/pl-thread.jl"
@@ -24,6 +26,8 @@ MX = "src/pl-mutex.jl"
 EXT = "src/pl-ext.jl"
 DI = "src/pl-dict.jl"
 TX = TB + ["test/foreign/test_builtins_swipl.jl"]
+# the with_mutex mutants M1-M3: with_mutex/2 also runs in the mutex rows t_w01-t_w16 and in the thread-system-off file (th18)
+TMX = TB + ["test/core_lang/test_mutex_swipl.jl", "test/core_lang/test_event_threads_off_swipl.jl"]
 MUTANTS = [
     # ── pl-gc.c pl_garbage_collect ──
     dict(id="BOOTPRED-G1 '$garbage_collect'/1 fails (KILL bp20-bp26)", file=GC, targets=TB,
@@ -44,13 +48,13 @@ MUTANTS = [
          old="    return unify_thread_id(_query_gd(ld), ld, self, ld.thread_info) ? FTRUE : FFALSE\n",
          new="    return FTRUE\n"),
     # ── pl-mutex.c pl_with_mutex ──
-    dict(id="BOOTPRED-M1 with_mutex/2 calls the mutex term instead of the goal (KILL bp09-bp16, bp19)", file=MX, targets=TB,
+    dict(id="BOOTPRED-M1 with_mutex/2 calls the mutex term instead of the goal (KILL bp09-bp16, bp19)", file=MX, targets=TMX,
          old="    rval = callProlog(_query_gd(ld), ld, 0, goal, PL_Q_PASS_EXCEPTION)\n",
          new="    rval = callProlog(_query_gd(ld), ld, 0, mutex, PL_Q_PASS_EXCEPTION)\n"),
-    dict(id="BOOTPRED-M2 with_mutex/2 does not pass the goal's exception on (KILL bp12, bp18)", file=MX, targets=TB,
+    dict(id="BOOTPRED-M2 with_mutex/2 does not pass the goal's exception on (KILL bp12, bp18)", file=MX, targets=TMX,
          old="    rval = callProlog(_query_gd(ld), ld, 0, goal, PL_Q_PASS_EXCEPTION)\n",
          new="    rval = callProlog(_query_gd(ld), ld, 0, goal, 0)\n"),
-    dict(id="BOOTPRED-M3 with_mutex/2 always succeeds (KILL bp11, bp15)", file=MX, targets=TB,
+    dict(id="BOOTPRED-M3 with_mutex/2 always succeeds (KILL bp11, bp15)", file=MX, targets=TMX,
          old="    return rval ? FTRUE : FFALSE\n",
          new="    return FTRUE\n"),
     # The registration flag alone is not the mutation: PL_meta_predicate(with_mutex/2, "+0") (pl-ext.jl, the meta table; pl-proc.jl
