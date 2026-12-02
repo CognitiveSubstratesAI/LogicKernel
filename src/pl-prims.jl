@@ -5617,8 +5617,8 @@ end
 # ── term_hash/4 ─────────────────────────────────────────────────────────────────────────────────
 # PORT: pl-prims.c termHashValue as termHashValue4
 # DIVERGES: an explicit walk (five parallel stacks: the compound, the child index of its argument 0, its arity, its next
-# argument, the depth its arguments are hashed at) instead of C recursion; a CYCLIC term never reaches it (`_term_hash_arg`
-# refuses it, where upstream's `visited()` folds the running hash into itself and goes on); atomic data are those of
+# argument, the depth its arguments are hashed at) instead of C recursion; a CYCLIC term never reaches it
+# (`termHashValue4_cells` walks it); atomic data are those of
 # term_hash/2 (`primitiveHashValue`), so a string with a code above 0xff hashes as UTF-8 where swipl's `getCharsString`
 # reads a wide string as bytes (no value to pin).
 """
@@ -5676,10 +5676,79 @@ function termHashValue4(t, depth::Int)::Union{Nothing, UInt32}
     end
 end
 
+# PORT: pl-prims.c termHashValue as termHashValue4_cells
+# DIVERGES: on the cells of the term at location `loc`, for a CYCLIC term (an acyclic one takes `termHashValue4`): the
+# explicit walk of `termHashValue4` with a Set of the compounds on the path where upstream's `visited()` marks their
+# functor cells and `popVisited()` unmarks them. A compound on the path folds the running hash into itself (4 bytes,
+# seeded by itself) and nothing else. Representation only.
+"""
+    termHashValue4_cells(ld, loc, depth) -> Union{UInt32, Nothing}
+
+`termHashValue4` of the term at location `loc`, read off the cells (pl-prims.c `termHashValue`): a compound met again
+below itself adds `Murmur(hval, 4, hval)` instead of being entered.
+"""
+function termHashValue4_cells(
+    ld::PL_local_data{T}, loc::Int, depth::Int
+)::Union{Nothing, UInt32} where {T}
+    ex = cell_export{T}()
+    hval = MURMUR_SEED
+    qs = Int[]
+    arities = Int[]
+    nexts = Int[]
+    depths = Int[]
+    path = Set{Int}()
+    d = depth
+    da = _deref_loc(ld, loc)
+    while true
+        a = _export_leaf!(ld, ex, da)
+        if a === nothing
+            q = valPtr(da[2])
+            if q in path                                    # visited(t)
+                hval = MurmurHashAligned2((UInt64(hval),), 4, hval)
+            else
+                fd = ld.gstack[q]
+                name = nameFunctor(ld.functors, fd)
+                arity = arityFunctor(ld.functors, fd)
+                nh = name == ld.atom_dexpr ? UInt64(0) : UInt64(_atom_hash(_atom_value(ld, name)))
+                hval = MurmurHashAligned2((nh + UInt64(arity),), 8, hval)
+                d -= 1
+                if d != 0                                   # -1 keeps on going
+                    push!(qs, q)
+                    push!(arities, arity)
+                    push!(nexts, 0)
+                    push!(depths, d)
+                    push!(path, q)
+                end
+            end
+        else
+            h = primitiveHashValue(a, hval)
+            h === nothing && return nothing                 # a variable: no hash
+            hval = h
+        end
+        found = false
+        while !isempty(qs)
+            i = length(qs)
+            if nexts[i] < arities[i]
+                da = _deref_loc(ld, qs[i] + 1 + nexts[i])
+                d = depths[i]
+                nexts[i] += 1
+                found = true
+                break
+            end
+            delete!(path, pop!(qs))                         # popVisited()
+            pop!(arities)
+            pop!(nexts)
+            pop!(depths)
+        end
+        found || return hval
+    end
+end
+
 # PORT: pl-prims.c term_hash4 as pl_term_hash_4_va
 # (PRED_IMPL("term_hash", 4, term_hash4, 0), pl-prims.c:1616-1647 at the pin)
-# DIVERGES: a cyclic argument is refused (`_term_hash_arg`), and only when the depth is not 0 (upstream reads the term
-# only then); `range` is a C int, so a range above 2^31-1 is `representation_error(int)`.
+# DIVERGES: an acyclic argument is exported from its cells and takes the value path (`termHashValue4`), a cyclic one the
+# walk on the cells (`termHashValue4_cells`), and only when the depth is not 0 (upstream reads the term only then);
+# `range` is a C int, so a range above 2^31-1 is `representation_error(int)`.
 """
 `term_hash(+Term, +Depth, +Range, -HashKey)`: a hash of `Term` down to `Depth` levels (`-1`: all), modulo `Range`;
 `HashKey` stays unbound when a variable is reached within the depth (pl-prims.c).
@@ -5704,7 +5773,12 @@ function pl_term_hash_4_va(
     end
 
     if depth != 0
-        h = termHashValue4(_term_hash_arg(ld, A1), depth)
+        loc = -(A1 + 1)
+        h = if is_acyclic_cells(ld, loc)
+            termHashValue4(export_cells(ld, cell_export{T}(), loc), depth)
+        else
+            termHashValue4_cells(ld, loc, depth)
+        end
         h === nothing && return FTRUE                       # non-ground within the depth
         hraw = h
     end

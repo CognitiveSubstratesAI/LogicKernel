@@ -36,17 +36,18 @@
 #      variable is then a plain variable (term_hash/2 leaves A2 unbound for it, variant_hash/2 numbers it, and
 #      variant_sha1/2 raises `type_error(free_of_attvar, T)` after a `TV_ATTVAR` scan, as upstream's E_ATTVAR). A CYCLIC
 #      argument of variant_hash/2 and variant_sha1/2 is hashed as upstream does, through its canonical form
-#      (`_variant_arg`: `term_canonical_form` of pl-bisim.c, prefix `C`, `hash_prefix`); a cyclic argument of term_hash
-#      is refused by name (`_term_hash_arg`: the `CYCLE_CONST` path of term_hash), owner R2. The walks see
-#      finite trees: no `in_cycle`, no reuse of a shared subterm's hash (a finite shared subterm rehashes to the same
-#      value), no `E_CYCLE`/`E_RESOURCE`. Variables are numbered in a map where upstream overwrites their cells and
-#      restores them afterwards.
+#      (`_variant_arg`: `term_canonical_form` of pl-bisim.c, prefix `C`, `hash_prefix`); a cyclic argument of term_hash/2
+#      and term_hash/4 is walked on the cells as upstream does (`termHashValue_cells`, `termHashValue4_cells`). The
+#      walks of an ACYCLIC term see finite trees: no `in_cycle`, no reuse of a shared subterm's hash (a finite shared
+#      subterm rehashes to the same value), no `E_CYCLE`/`E_RESOURCE`. Variables are numbered in
+#      a map where upstream overwrites their cells and restores them afterwards.
 #   4. BYTE ORDER. A word goes into the digest as its little-endian bytes — what upstream hashes
 #      on the machines it runs on — on every host.
 
 # ── term_hash/2 ─────────────────────────────────────────────────────────────────────────────────
 # PORT: pl-termhash.c th_data
-# DIVERGES: no `in_cycle` (see the file header); the functor is `(off, arity)` from `_comp_shape`.
+# DIVERGES: no `in_cycle` (the value path sees finite trees, file header 3; the cell walk's node is `th_cell_data`); the
+# functor is `(off, arity)` from `_comp_shape`.
 "A compound being hashed (pl-termhash.c `th_data`)."
 mutable struct th_data{T}
     parent_offset::Int      # my parent: its index in the buffer; 0 for none (upstream (size_t)-1)
@@ -301,6 +302,135 @@ function termHashValue(p)::Union{Nothing, UInt32}
         end
     end
     return b[1].hash
+end
+
+# PORT: pl-termhash.c CYCLE_CONST
+"The hash a node on a cycle contributes to its parent, in place of its own (pl-termhash.c `CYCLE_CONST`)."
+const CYCLE_CONST = UInt32(123456)
+
+# PORT: pl-termhash.c th_data as th_cell_data
+# DIVERGES: the walk of a CYCLIC term on the cells (a value cannot hold a cycle): the compound is its functor position
+# `q` on the global stack, its arguments the cells `q+1:q+arity` (`arity` is the functor's, `$expr/n` included); `hash`,
+# `arg` and `in_cycle` are upstream's. Representation only.
+"A compound being hashed on the cells (pl-termhash.c `th_data`, with `in_cycle`)."
+mutable struct th_cell_data
+    parent_offset::Int      # my parent: its index in the buffer; 0 for none (upstream (size_t)-1)
+    q::Int                  # position of the compound's functor cell
+    arity::Int              # its number of arguments
+    hash::UInt32            # hash collected so far
+    arg::Int                # current argument (0-based)
+    in_cycle::Bool          # we are part of a cycle
+end
+
+# PORT: pl-termhash.c start_term as th_cell_start
+"""
+A node for the compound whose functor cell is at `q`, below node `parent`: its hash starts from `MURMUR_SEED` and its
+name's hash — 0 for the head-less `\$expr/n` (pl-termhash.c `start_term`).
+"""
+function th_cell_start(ld::PL_local_data{T}, q::Int, parent::Int) where {T}
+    fd = ld.gstack[q]
+    name = nameFunctor(ld.functors, fd)
+    nh = name == ld.atom_dexpr ? UInt64(0) : UInt64(_atom_hash(_atom_value(ld, name)))
+    hash = MurmurHashAligned2((nh,), 4, MURMUR_SEED)
+    return th_cell_data(parent, q, arityFunctor(ld.functors, fd), hash, 0, false)
+end
+
+# PORT: pl-termhash.c next_arg as th_cell_next_arg!
+"""
+The location of the next argument to hash, or `nothing` when the root is done; a finished node folds its hash (the
+constant of a node on a cycle) into its parent's and marks the parent as on a cycle when it is, and `cur` moves up to
+the parent (pl-termhash.c `next_arg`, with its `(*)` rule: every parent of a cyclic node is a cycle).
+"""
+function th_cell_next_arg!(
+    nodes::Vector{th_cell_data}, cur::Base.RefValue{Int}
+)::Union{Nothing, Int}
+    work = nodes[cur[]]
+    while true
+        if work.arg < work.arity
+            return work.q + 1 + work.arg
+        elseif work.parent_offset != 0
+            parent = nodes[work.parent_offset]
+            myhash = work.in_cycle ? CYCLE_CONST : work.hash
+            parent.hash = MurmurHashAligned2((UInt64(myhash),), 4, parent.hash)
+            work.in_cycle && (parent.in_cycle = true)
+            cur[] = work.parent_offset
+            work = parent
+            work.arg += 1
+        else
+            return nothing
+        end
+    end
+end
+
+# PORT: pl-termhash.c update_cycle as th_update_cycle!
+"""
+`here` has met node `start` still being hashed: fold `CYCLE_CONST` into `here`'s hash and mark every node from `here` up
+to `start` as on a cycle (pl-termhash.c `update_cycle`).
+"""
+function th_update_cycle!(nodes::Vector{th_cell_data}, here::Int, start::Int)
+    h = nodes[here]
+    h.hash = MurmurHashAligned2((UInt64(CYCLE_CONST),), 4, h.hash)
+    while true
+        nodes[here].in_cycle = true
+        here == start && break
+        here = nodes[here].parent_offset
+    end
+    return nothing
+end
+
+# PORT: pl-termhash.c termHashValue as termHashValue_cells
+# DIVERGES: on the cells of the term at location `loc`, for a CYCLIC term (an acyclic one takes the value path,
+# `termHashValue`): a Dict from a compound's functor position to its node's index holds what upstream writes into the
+# functor cell (`consInt(nodeID)`), so there is nothing to restore. Representation only.
+"""
+    termHashValue_cells(ld, loc) -> Union{UInt32, Nothing}
+
+The hash of the (cyclic) term at location `loc`, or `nothing` when it has a variable (pl-termhash.c `termHashValue`):
+a compound met again while its arguments are still being hashed makes a cycle (`th_update_cycle!`), one met again after
+it is done reuses its hash.
+"""
+function termHashValue_cells(ld::PL_local_data{T}, loc::Int)::Union{Nothing, UInt32} where {T}
+    ex = cell_export{T}()
+    d0 = _deref_loc(ld, loc)
+    leaf = _export_leaf!(ld, ex, d0)
+    leaf === nothing || return primitiveHashValue(leaf, MURMUR_SEED)
+    q0 = valPtr(d0[2])
+    nodes = th_cell_data[]
+    push!(nodes, th_cell_start(ld, q0, 0))
+    seen = Dict{Int, Int}(q0 => 1)
+    cur = Ref(1)
+    while true
+        p = th_cell_next_arg!(nodes, cur)
+        p === nothing && break
+        work = nodes[cur[]]
+        da = _deref_loc(ld, p)
+        a = _export_leaf!(ld, ex, da)
+        if a !== nothing
+            h = primitiveHashValue(a, work.hash)
+            h === nothing && return nothing                 # rc = false: non-ground
+            work.hash = h
+            work.arg += 1
+        else
+            q = valPtr(da[2])
+            s = get(seen, q, 0)
+            if s == 0
+                push!(nodes, th_cell_start(ld, q, cur[]))
+                seen[q] = length(nodes)
+                cur[] = length(nodes)
+            else
+                sn = nodes[s]
+                if sn.arg < sn.arity
+                    th_update_cycle!(nodes, cur[], s)
+                else
+                    shash = sn.in_cycle ? CYCLE_CONST : sn.hash
+                    work.hash = MurmurHashAligned2((UInt64(shash),), 4, work.hash)
+                    sn.in_cycle && (work.in_cycle = true)
+                end
+                work.arg += 1
+            end
+        end
+    end
+    return nodes[1].hash
 end
 
 # PORT: pl-termhash.c term_hash as pl_term_hash
@@ -848,22 +978,6 @@ function _variant_arg(
     return (export_cells(ld, cell_export{T}(), -(A1 + 1)), "")
 end
 
-# PORT: pl-termhash.c term_hash as _term_hash_arg
-# (the cyclic-term branch of term_hash)
-# DIVERGES: a cyclic argument is refused by name (upstream's `CYCLE_CONST` path of pl-termhash.c, the `visited()` path
-# of pl-prims.c term_hash/4, R2); an attributed variable is a plain variable after the export, as upstream's tag test.
-"The term `A1` holds, exported from its cells, for term_hash/2 and term_hash/4; a cyclic term is refused."
-function _term_hash_arg(ld::PL_local_data{T}, A1::term_t)::T where {T}
-    is_acyclic_cells(ld, -(A1 + 1)) || throw(
-        NotPortedError{T}(
-            mk_sym(T, :term_hash),
-            "the hash of a cyclic term (pl-termhash.c CYCLE_CONST, pl-prims.c visited)",
-            "R2 (cyclic terms)"
-        )
-    )
-    return export_cells(ld, cell_export{T}(), -(A1 + 1))
-end
-
 # PORT: pl-termhash.c variant_sha1 as pl_variant_sha1_2_va
 # (PRED_IMPL("variant_sha1", 2, variant_sha1, 0), pl-termhash.c:659-681 at the pin)
 # DIVERGES: the registration wraps `pl_variant_sha1` (BOOTPRED3): the term is exported from its cells first
@@ -897,13 +1011,20 @@ end
 
 # PORT: pl-termhash.c term_hash as pl_term_hash_2_va
 # (PRED_IMPL("term_hash", 2, term_hash, 0), pl-termhash.c:306-319 at the pin)
-# DIVERGES: a cyclic argument is refused (`_term_hash_arg`).
+# DIVERGES: an acyclic argument is exported from its cells and takes the value path (`pl_term_hash`); a cyclic one takes
+# the walk on the cells (`termHashValue_cells`: its marks in a Dict, not in the functor cells). An attributed variable is a
+# plain variable after the export, as upstream's tag test.
 "`term_hash(+Term, -HashKey)`: a 32-bit hash of the ground `Term`; `HashKey` stays unbound when `Term` has a variable (pl-termhash.c)."
 function pl_term_hash_2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
-    h = pl_term_hash(_term_hash_arg(ld, A1))
+    loc = -(A1 + 1)
+    h = if is_acyclic_cells(ld, loc)
+        pl_term_hash(export_cells(ld, cell_export{T}(), loc))
+    else
+        termHashValue_cells(ld, loc)
+    end
     h === nothing && return FTRUE                       # term is non-ground
 
     return PL_unify_integer(ld, A2, Int(h)) ? FTRUE : FFALSE
