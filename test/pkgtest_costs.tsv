@@ -103,6 +103,7 @@ core_lang/test_hash.jl	1.2
 core_lang/test_head_unify_swipl.jl	23.6
 core_lang/test_htable.jl	2.0
 core_lang/test_index_words.jl	5.9
+core_lang/test_incomparable_swipl.jl	4.0
 core_lang/test_lb5_swipl.jl	2.9
 core_lang/test_lb5b_prompt.jl	1.2
 core_lang/test_lb7_swipl.jl	18.9
