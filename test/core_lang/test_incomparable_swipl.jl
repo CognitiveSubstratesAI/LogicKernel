@@ -8,7 +8,8 @@
 # predicate's context; ==/2, \==/2 and compare(=, _, _) never raise), t10-t14 the default and the flag read at each call, t15-t20 the
 # culprit pair, t21-t28 pairs the fast walk orders or equates, t29-t50 sort/2, msort/2, sort/4, keysort/2, setof/3 (the raise and the
 # comparable cases), t51-t55 acyclic terms and shared acyclic lists under the flag, t56-t58 partial_compare/3, t59-t62 the flag itself,
-# t63-t69 variables, nested raise, dicts, t70-t74 an engine inherits the flag (copy_local_data).
+# t63-t69 variables, nested raise, dicts, t70-t74 an engine inherits the flag (copy_local_data), t75-t78 msort/2 on [A,B], [a,A,B],
+# [a,A,a,B], [a,b,a,A,a,B] (the four comparison sites of pl-list.c nat_sort), t79-t85 the culprit pair of each sort (culp/4: always `ab`).
 # The LK-ONLY testset states what swipl cannot: the walk's results on cells (CMP_ERROR with the exception pending, CMP_INCOMPARABLE
 # with the culprit pair for compareStandardOrder_cells). UNTESTED when written: nothing compiled (PORT-G1; the rows are swipl's answers).
 using Test, LogicKernel
@@ -174,7 +175,7 @@ const _IC_WORDS = (
     names = _ic_names()
     expected = String.(readlines(_IC_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 75 && names == ["t$i" for i in 0:74]
+    @test length(names) == 86 && names == ["t$i" for i in 0:85]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]
