@@ -247,8 +247,9 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # TH1 (2026-11-27, audit D-1071; replayed onto integ-4 by THR-K1, 2026-12-02): the kernel registers twelve more foreign rows of `system` that swipl's boot list has:
 # thread_property/2, is_engine/1, '$engine_create'/3, engine_destroy/1, engine_post/2 and /3, engine_fetch/1, engine_next/2, '$gc_wait'/1, '$gc_clear'/1,
 # '$gc_stop'/0 (the pl-ext.jl tables) and '$can_yield'/0 (pl-pro.jl:647). The pick's own diff moved the constant 209 -> 197 on its base; on integ-4:
-# 155 - 12 = 143, DERIVED, NOT measured (D-0083, internal identity: a count of a registration table; the next local run of this file prints the PIN line).
-const _BI_KERNEL_MISSING_FOREIGN = 143    # DERIVED 143 = 155 (integ-4, MEASURED) - 12 (TH1), unmeasured; 163 is integ-3's own measured count, 192 AR1's, see the lines above
+# 155 - 12 = 143, MEASURED 143 on wip/thr-k1 at 37ece6ef (THR-K1-J1, local warm run of this file, 228 passed: `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` on all three
+# term types; D-0083, internal identity: a count of a registration table): exactly the derived number.
+const _BI_KERNEL_MISSING_FOREIGN = 143    # MEASURED 143 (= 155 integ-4 - 12 TH1); 163 is integ-3's own measured count, 192 AR1's, see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave

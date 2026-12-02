@@ -104,6 +104,10 @@ function event_list_set!(
             h.onbreak = list
         elseif loc_ === :onframefinish
             h.onframefinish = list
+        elseif loc_ === :onthreadstart
+            h.onthreadstart = list
+        elseif loc_ === :onthreadexit
+            h.onthreadexit = list
         else
             h.onuntable = list
         end

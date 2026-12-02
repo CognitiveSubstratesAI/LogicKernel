@@ -605,11 +605,11 @@ end
     # 118 on wip/integ-4 at 00fd43eb (INTEG4-J1, the generator's own r2_collect in the warm daemon, tools/r2_status.jl: 838 rows, 118 owned, 37 NO OWNER,
     # 0 owner violations), exactly the derived number although docs/r2_owners.tsv was merged by hand: the merge lost no row. The floor sits AT the
     # measured count (audit D-0736 (1)).
-    # TH1 engines replayed onto integ-4 (THR-K1, 2026-12-02): 118 -> 110, DERIVED, NOT measured. The pick's own count was 151 - 8 - 2 + 1 = 142 on its base
+    # TH1 engines replayed onto integ-4 (THR-K1, 2026-12-02): 118 -> 110, DERIVED 110, then MEASURED 110 (THR-K1-J1, wip/thr-k1 37ece6ef, the generator's own r2_collect in the warm daemon: 838 rows, 110 owned, 37 NO OWNER, 0 owner violations). The pick's own count was 151 - 8 - 2 + 1 = 142 on its base
     # (TH1, 2026-11-27, audit D-1071: eight `pred:` owner rows removed, '$can_yield', '$engine_create', '$gc_clear', '$gc_stop', '$gc_wait', engine_next,
     # is_engine, thread_property; two refusal rows removed (I_YIELD in an engine; thread events, unify_thread_id) and one added (pl_gc_wait)). On integ-4
     # the diff of docs/r2_owners.tsv shows 8 `pred:` rows and 1 refusal row removed and 1 refusal row added (the other removed refusal row was already gone
-    # on integ-4): 118 - 8 - 1 + 1 = 110. The next measurement of the generator's own r2_collect replaces this derived number.
+    # on integ-4): 118 - 8 - 1 + 1 = 110. The measurement above equals the derived number.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
         count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 110
