@@ -6,7 +6,7 @@
 #   * Every answer line is swipl's, PINNED (swipl 10.1.19-1-gcbf4e189, 2026-10-31, lk-channel evidence/BOOTPRED/bootpred_rows.out in the
 #     BOOTPRED branch); with `swipl` on PATH the live answers are compared with the pins too.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
-#   * KNOWN DIFFERENCES (single-thread forms, pinned separately below): with_mutex/2 does not examine its mutex.
+#   * with_mutex/2 is the O_PLMT form (THR-M1): its rows with a mutex argument that is no mutex are pinned separately below.
 #   * Dicts are built by dict_create/3 and put_dict/3 only (the reader refuses dicts, the writer has no dict arm) and never appear in an
 #     answer: the kernel orders the pairs by its own key words, swipl by its atom handles, so every order-dependent row observes a dict
 #     through `dpairs/2` (get_dict/3 findall, msort) or a single get_dict/3, is_dict/2 or `==` between two dicts built here.
@@ -579,17 +579,38 @@ end
     @test any(l -> startswith(l, "t_bp107 ") && endswith(l, "(a[35])"), _BP_PINNED)
 end
 
-# KNOWN DIFFERENCE (single-thread form, pl-mutex.c:768-772): swipl 10.1.19 examines the mutex argument (`get_mutex`); the kernel does not.
-@testset "with_mutex/2 does not examine its mutex (the single-thread form; swipl's answers in the comments)" begin
-    # swipl: with_mutex(_, true) raises instantiation_error; with_mutex(1.5, true) raises type_error(mutex, 1.5)
-    f = joinpath(mktempdir(), "bootpred_diff.pl")
-    write(
-        f,
-        "t_d1(R) :- with_mutex(_, R = z).\nt_d2(R) :- with_mutex(1.5, R = z).\n"
-    )
-    kl, _, _ = _bp_kernel(f, ["t_d1", "t_d2"])
-    @test kl[2] == "t_d1 c[116,95,100,49]/1(a[122])"
-    @test kl[3] == "t_d2 c[116,95,100,50]/1(a[122])"
+# with_mutex/2 in the O_PLMT form (pl-mutex.c:758-777, THR-M1): it examines, creates, locks and unlocks its mutex. The expected
+# answers are swipl 10.1.20's (the pin binary, 2026-12-02, this driver on this program); the first row of the previous
+# KNOWN DIFFERENCE (a mutex argument that is no mutex answered `z`) is the exception swipl raises.
+const _BP_WM_PROGRAM = raw"""
+t_d1(R) :- with_mutex(_, R = z).
+t_d2(R) :- with_mutex(1.5, R = z).
+t_d3(R) :- with_mutex(f(x), R = z).
+t_d4(R) :- with_mutex(mnew, true), mutex_property(mnew, status(R)).
+t_d5(R) :- with_mutex(mnew2, mutex_property(mnew2, status(R))).
+t_d6(R) :- catch(with_mutex(mnew3, throw(oops)), E, R = caught(E)).
+t_d7(R) :- catch(with_mutex(mnew3, throw(oops)), _, true), mutex_property(mnew3, status(R)).
+t_d8(R) :- with_mutex(mn8, with_mutex(mn8, mutex_property(mn8, status(R)))).
+"""
+const _BP_WM_NAMES = ["t_d1", "t_d2", "t_d3", "t_d4", "t_d5", "t_d6", "t_d7", "t_d8"]
+const _BP_WM_PINNED = [
+    "ok",
+    "t_d1 exception",
+    "t_d2 exception",
+    "t_d3 exception",
+    "t_d4 c[116,95,100,52]/1(a[117,110,108,111,99,107,101,100])",
+    "t_d5 c[116,95,100,53]/1(c[108,111,99,107,101,100]/2(a[109,97,105,110],i1))",
+    "t_d6 c[116,95,100,54]/1(c[99,97,117,103,104,116]/1(a[111,111,112,115]))",
+    "t_d7 c[116,95,100,55]/1(a[117,110,108,111,99,107,101,100])",
+    "t_d8 c[116,95,100,56]/1(c[108,111,99,107,101,100]/2(a[109,97,105,110],i2))"
+]
+@testset "with_mutex/2 examines, creates, locks and unlocks its mutex (swipl 10.1.20's answers)" begin
+    f = joinpath(mktempdir(), "bootpred_wm.pl")
+    write(f, _BP_WM_PROGRAM)
+    kl, _, _ = _bp_kernel(f, _BP_WM_NAMES)
+    @test kl == _BP_WM_PINNED
+    swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+    swipl === nothing || @test _bp_swipl_lines(f, _BP_WM_NAMES) == _BP_WM_PINNED
 end
 
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin
