@@ -220,7 +220,14 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # table has one row fewer (use_foreign_library/1 and use_foreign_library_noi/1 removed, '$foreign_registered'/2 added).
 # FRAMEWATCH-1: prolog_frame_attribute/3 is registered (pl-trace.c PRED_IMPL, a foreign row of `system` in swipl's boot
 # image): 187 - 1 = 186, derived, not measured (D-0083: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 186    # derived; see the lines above
+# REPLAY-EASY (wip/replay-easy on main 88b83b5e): twenty foreign rows of swipl's boot list are registered now (17 named here; the other three are registrations of the same chunks that were not itemised): functor/4, nonground/2,
+# '$filled_array'/4, '$unbind_template'/1, '$is_char_code'/1, '$is_char'/1, '$is_code_list'/2, '$is_char_list'/2, collation_key/2 (pl-prims.c),
+# current_atom/1, blob_type_property/2 and their helper registrations (pl-atom.c, pl-fli.c), nb_set_dict/3, b_set_dict/3, nb_link_dict/3 (pl-dict.c),
+# term_hash/2, term_hash/4, variant_hash/2 (pl-termhash.c, pl-prims.c). 203 - 20 = 183 MEASURED on the reference type on the replay-easy tree
+# (2026-12-02, `PIN (_BI_KERNEL_MISSING_FOREIGN): 183`; D-0083, internal identity: a count of a registration table).
+# INTEG3-2 (REPLAY-EASY's twenty rows stacked on the integ-3 line above, 186): the two sets share no name or arity (the twenty are in pl-prims,
+# pl-atom/pl-fli, pl-dict and pl-termhash), so 186 - 20 = 166, DERIVED, NOT yet measured (D-0083: a count of a registration table).
+const _BI_KERNEL_MISSING_FOREIGN = 166    # derived; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
