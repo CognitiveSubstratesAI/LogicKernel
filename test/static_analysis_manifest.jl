@@ -1326,6 +1326,28 @@ function _manifest_index(T)
         ),
         (LK.get_optval, Tuple{LD, LK.PL_option_t, Int64}, false),
         (LK.PL_is_inf, Tuple{LD, Int}, false),
+        # PORT-SORT-NUMVARS-1 — option dicts (pl-option.c `dict_options`): the one callback is dict_option over a DictoptCtx
+        (
+            LK.dict_options,
+            Tuple{
+                LD, Int64, Int64, String, typeof(LK.numbervar_options),
+                Vector{Union{Nothing, Bool, Int64, T}}
+            },
+            false
+        ),
+        (
+            LK.dict_option,
+            Tuple{Int64, Int64, LK.DictoptCtx{T, typeof(LK.numbervar_options)}, Bool},
+            false
+        ),
+        (
+            LK.pl_for_dict,
+            Tuple{
+                LD, Int, typeof(LK.dict_option),
+                LK.DictoptCtx{T, typeof(LK.numbervar_options)}, Int
+            },
+            false
+        ),
         (LK.setBackQuotes, Tuple{LD, T, UInt32}, false),
         # R2 F1a — the Prolog flags (src/os/pl-prologflag.jl, the table's types in src/pl-incl.jl)
         (LK.truePrologFlag, Tuple{LD, Int}, true),     # in ar_divide/ar_pow and the reader's token loop

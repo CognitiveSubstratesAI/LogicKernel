@@ -10,9 +10,9 @@
 # table of specifications (`PL_option_t`, src/SWI-Prolog.jl), with upstream's errors: a non-list
 # `type_error(list, L)`, a bad item `type_error(option, O)`, a bad value its type's error, an
 # unknown option ignored, warned about or a `domain_error`, as the flags or the `unknown_option`
-# flag say (swipl 10.1.16's default: `ignore`). NOT PORTED: option DICTS (`dict_options`: the kernel
-# reads no dicts, R1d), the option types no specification uses yet (`OPT_UINT64`,
-# `OPT_DOUBLE`, `OPT_STRING`, `OPT_LOCALE`) — reaching one is an assertion, as upstream's
+# flag say (swipl 10.1.16's default: `ignore`). An option DICT (`dict_options`, `dict_option`: `Name: Value`
+# pairs, over `pl_for_dict`) is read as a list is. NOT PORTED: the option types no specification uses yet
+# (`OPT_UINT64`, `OPT_DOUBLE`, `OPT_STRING`, `OPT_LOCALE`) — reaching one is an assertion, as upstream's
 # `assert(0)` for an unknown type. `OPT_SIZE` (with `OPT_INF`: the atoms `inf` and `infinite`) since
 # TH1: `engine_create/3,4`'s `stack_limit`.
 
@@ -65,12 +65,71 @@ function get_optval(
     return (false, nothing)
 end
 
+# ORIGINAL (PORT-SORT-NUMVARS-1): pl-option.c `dictopt_ctx`, as a concrete type for `pl_for_dict`.
+"The closure `dict_options` hands to `pl_for_dict` (pl-option.c `dictopt_ctx`): the local data, the specifications, the values written, the option type's name and the flags."
+struct DictoptCtx{T, S <: Tuple{Vararg{PL_option_t}}}
+    ld::PL_local_data{T}
+    specs::S
+    values::Vector{Union{Nothing, Bool, Int, T}}
+    opttype::String
+    flags::Int
+end
+
+# PORT: pl-option.c dict_option
+# DIVERGES: `last` is passed by `pl_for_dict` as a `Bool`; the local data is in the closure (`pl_for_dict`'s callback
+# takes none); the value is stored into `ctx.values` (see `PL_scan_options`).
+"The callback of `dict_options`: option `key` with value `value` of an option dict, stored or the unknown-option mode applied (pl-option.c)."
+function dict_option(
+    key::term_t, value::term_t, ctx::DictoptCtx{T, S}, last::Bool
+)::Int where {T, S}
+    ld = ctx.ld
+    name = PL_get_atom_ex(ld, key)
+    name === nothing && return -1
+
+    for (n, s) in enumerate(ctx.specs)
+        if sym_key(mk_sym(T, s.name)) == sym_key(name)
+            ok, v = get_optval(ld, s, value)
+            ok || return -1
+            ctx.values[n] = v
+            return 0
+        end
+    end
+
+    if !HAS_OPT_MODE(ctx.flags, OPT_UNKNOWN_IGNORE)
+        kv = PL_new_term_ref(ld)
+        PL_cons_functor(ld, kv, _err_functor(ld, :(:), 2), key, value) || return -1
+
+        if HAS_OPT_MODE(ctx.flags, OPT_UNKNOWN_ERROR)
+            PL_error(ld, ERR_DOMAIN, mk_sym(T, Symbol(ctx.opttype)), kv)
+            return -1
+        end
+        msg = _message_term(                        # PL_FUNCTOR, FUNCTOR_unknown_option2,
+            ld, :unknown_option, _err_atom(ld, mk_sym(T, Symbol(ctx.opttype))), kv
+        )                                           #   PL_CHARS, opttype, PL_TERM, kv
+        printMessage(ld, :warning, msg) || return -1
+    end
+
+    return 0                                        # unprocessed key
+end
+
+# PORT: pl-option.c dict_options
+# DIVERGES: returns the values (`nothing`: upstream's false, with the error raised) where upstream writes them through
+# `values`.
+"The values of the options the dict term reference `dict` holds for the specifications `specs` (pl-option.c)."
+function dict_options(
+    ld::PL_local_data{T}, dict::term_t, flags::Int, opttype::String, specs::S,
+    values::Vector{Union{Nothing, Bool, Int, T}}
+)::Union{Nothing, Vector{Union{Nothing, Bool, Int, T}}} where {T, S <: Tuple{Vararg{PL_option_t}}}
+    ctx = DictoptCtx{T, S}(ld, specs, values, opttype, flags)
+    rc = pl_for_dict(ld, dict, dict_option, ctx, 0)
+    return rc == 0 ? values : nothing
+end
+
 # PORT: pl-option.c vscan_options as PL_scan_options
 # DIVERGES: `PL_scan_options` and `vscan_options` are one function, which RETURNS the values — one
 # per specification, `nothing` for an option the list does not give — where upstream writes each
 # through a pointer passed in its variable arguments (the caller's defaults stay where nothing was
-# written: the caller applies them to `nothing`); `nothing` for upstream's false. No dicts (see the
-# file's header). ISO mode is off (the `iso` flag's default; the kernel has no `set_prolog_flag`).
+# written: the caller applies them to `nothing`); `nothing` for upstream's false. ISO mode is off (the `iso` flag's default; the kernel has no `set_prolog_flag`).
 """
     PL_scan_options(ld, options, flags, opttype, specs) -> values or nothing
 
@@ -93,6 +152,10 @@ function PL_scan_options(
     end
 
     length(specs) > MAXOPTIONS && error("PL_scan_options(): too many options")   # fatalError
+
+    if PL_is_dict(ld, options)
+        return dict_options(ld, options, flags, opttype, specs, values)
+    end
 
     list = PL_copy_term_ref(ld, options)
     av = PL_new_term_refs(ld, 3)
