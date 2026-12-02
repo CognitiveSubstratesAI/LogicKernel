@@ -593,9 +593,20 @@ end
     # r2_collect (the warm daemon, tools/r2_status.jl): 838 rows, 142 owned, 38 NO OWNER. The derived 148 was 6 too high: the stack closed more owner rows
     # than the derivation counted (observed in the regenerated R2 table against the stale block: RD2 8 -> 3 rows, ENC1 16 -> 15, DBG1 11 -> 10).
     # The floor sits AT the measured count (the ratchet moves with the owned rows).
+    # 146 -> 121 on the AR1 line rebased onto main 88b83b5e (AR1-REBASE-2; D-0083, internal identity: a count of owed rows with an owner).
+    # AR1's own change to the count, from its landing-line note: it closes 26 missing rows it owned (succ/2 and 25 A_* instructions of pl-vmi.c)
+    # and 1 refusal it owned (compileSubClause!: compileArith under the optimise flag); it adds 2 owned refusals in set_arith_flag (a size for
+    # the rational/integer limits, the action `float`); vmi:A_INTEGERW stays owed, its owner now REFUSED: 146 - 26 - 1 + 2 = 121. MEASURED
+    # 121 on wip/ar1-r6 (AR1-J1, the generator's own r2_collect in the warm daemon: 841 rows, 121 owned, 38 NO OWNER), exactly the derived number: the
+    # AR1 line alone measured 151 -> 126, the base's five lost owner lines and AR1's are different keys.
+    # INTEG4-1 (the AR1 line, wip/ar1-r8, merged into the integ-3 line above, which measured 142): the AR1 comment lines above count from main's 146. Both lines
+    # closed succ/2 (integ-3 through SUCC2, AR1 as its own port): one row, taken once, already inside the 142. What AR1 adds on the merged tree: it closes the 25
+    # A_* vmi rows and the refusal compileSubClause!::compileArith (optimise), and adds 2 owned refusals in set_arith_flag: 142 - 25 - 1 + 2 = 118. DERIVED, NOT
+    # MEASURED (docs/r2_owners.tsv was merged by hand; the generator's own r2_collect has not run on this tree): to be re-measured by the one combined Julia
+    # step after INTEG4-1, the floor then sits AT the measured count (audit D-0736 (1)). If the measure is higher, the floor moves up to it; lower, the merge lost a row.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 142
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 118
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

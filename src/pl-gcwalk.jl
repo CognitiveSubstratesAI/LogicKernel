@@ -83,8 +83,9 @@ end
 # PORT: pl-gc.c walk_and_mark as walk_and_mark_gc
 # DIVERGES: `pc` and the result are the INDEX of an opcode in `codes` (the operand `PC[k]` is
 # `codes[pc + 1 + k]`), as `walk_and_mark` of pl-gc.jl; the instructions are those the kernel declares
-# (`H_SMALLINTW`, `A_VAR`, `A_VAR0`-`A_VAR2`, `A_FIRSTVAR_IS`, `A_MPZ`, `A_MPQ` and `D_BREAK` have no
-# counterpart: the kernel declares none of them), a literal operand is the table's `arguments`
+# (`H_SMALLINTW` and `D_BREAK` have no counterpart: the kernel declares neither; `A_VAR`, `A_VAR0`-`A_VAR2`
+# and `A_FIRSTVAR_IS` are declared since AR1 and have their arms, shared with the `B_*` ones as in the C;
+# the pin's walk names no `A_MPZ`/`A_MPQ`), a literal operand is the table's `arguments`
 # (`code_get_indirect` is not needed), and the `assert`s on `adepth` at `B_UNIFY_EXIT`/`I_ENTER`/
 # `I_SSU_*` are not carried. `COUNT(...)` statistics are not kept. `I_RATIONAL` has no variable operand
 # to mark, as upstream's list of the type tests has no `I_RATIONAL`.
@@ -149,7 +150,8 @@ function walk_and_mark_gc(
         elseif op == B_UNIFY_FIRSTVAR
             ws.adepth = GC_NO_ADEPTH                # never need to mark over ARGP
             clear_frame_var_gc(ld, ws, codes[pc + 1])
-        elseif op == B_FIRSTVAR || op == B_ARGFIRSTVAR || op == B_UNIFY_FC || op == C_VAR
+        elseif op == B_FIRSTVAR || op == B_ARGFIRSTVAR || op == B_UNIFY_FC || op == C_VAR ||
+            op == A_FIRSTVAR_IS
             clear_frame_var_gc(ld, ws, codes[pc + 1])
         elseif op == C_VAR_N
             var = codes[pc + 1]
@@ -177,13 +179,13 @@ function walk_and_mark_gc(
             op == I_SHIFTCP
             mark_frame_var_gc(ld, st, ws, codes[pc + 1])
         elseif op == B_UNIFY_VC || op == B_EQ_VC || op == B_NEQ_VC || op == B_ARGVAR ||
-            op == B_VAR
+            op == B_VAR || op == A_VAR
             mark_frame_var_gc(ld, st, ws, codes[pc + 1])        # index = *PC; var_common
-        elseif op == B_VAR0
+        elseif op == B_VAR0 || op == A_VAR0
             mark_frame_var_gc(ld, st, ws, VAROFFSET(0))
-        elseif op == B_VAR1
+        elseif op == B_VAR1 || op == A_VAR1
             mark_frame_var_gc(ld, st, ws, VAROFFSET(1))
-        elseif op == B_VAR2
+        elseif op == B_VAR2 || op == A_VAR2
             mark_frame_var_gc(ld, st, ws, VAROFFSET(2))
         elseif op == I_CALLCLEANUP
             arg_goal = ws.arity == 2 ? 1 : 2
