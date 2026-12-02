@@ -2240,8 +2240,8 @@ end
 
 # PORT: pl-read.c get_token
 # DIVERGES: a string token's value is the term (`term_value`), where upstream holds a term
-# reference; a variable token's is the variable's index. NOT PORTED: blobs (`<type>(…)`, SWI-7
-# reads them only with the `blobs` read option), the `charset` style check, the NFC normalisation of
+# reference; a variable token's is the variable's index. A blob (`<type>(…)`, read only with the `blob`
+# read option) is claimed as TK_BLOB and read by `read_blob_start`. NOT PORTED: the `charset` style check, the NFC normalisation of
 # an atom under `unicode_atoms(nfc)` (no hook: the text is kept; the `error` and `reject` policies are
 # honoured since READ-OPTIONS-1). The `quasi_quotations` flag is
 # `truePrologFlag(rd.ld, PLFLAG_QUASI_QUOTES)` (since R2 F1a; ON, SWI-7's default, until then without the
