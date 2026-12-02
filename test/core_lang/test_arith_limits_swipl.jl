@@ -8,7 +8,8 @@
 # t17-t22 max_rational_size (the flag, an rdiv result past the limit), t23-t28 max_rational_size_action (float turns the result into a float,
 # error raises the tripwire), t29-t37 the boundaries (a result's limbs plus one limb against the limit: 125 limbs raise under 1000 bytes,
 # 126 limbs raise under 1015 and 1007 and pass under 1016), t38-t53 which results are one limb larger (+, -, <<, >>) than their limbs and the
-# rational parts (numerator and denominator, their limbs). UNTESTED when written: nothing compiled (lane F, PORT-F1).
+# rational parts (numerator and denominator, their limbs), t54-t57 the limit is on the result, not on the estimate of the bits (a huge shift is
+# the stack's resource error; 2**8000 passes under 1100). UNTESTED when written: nothing compiled (lane F, PORT-F1).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -157,7 +158,7 @@ _al_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     names = _al_names()
     expected = String.(readlines(_AL_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 54 && names == ["t$i" for i in 0:53]
+    @test length(names) == 58 && names == ["t$i" for i in 0:57]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]
@@ -165,7 +166,7 @@ _al_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     for w in words
         @test _al_count(body, w) >= 1
     end
-    @test _al_count(body, "tripwire") == 24 && _al_count(body, "resource_error") == 24
+    @test _al_count(body, "tripwire") == 25 && _al_count(body, "resource_error") == 26
     kl = kernel_lines(_TL, _AL_PL, names)
     @test length(kl) == length(expected)
     for w in words

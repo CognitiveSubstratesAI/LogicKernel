@@ -189,13 +189,12 @@ int_bits_ok(ld::PL_local_data, bits::UInt64)::Bool =
     bits <= 10000 || bits ÷ 8 <= maxBigIntSize(ld)
 
 # PORT: pl-arith.c check_int_bits
-# DIVERGES: the `max_integer_size` limit is checked first, as `gmp_check_size` does before the stack limit (pl-gmp.c):
-# a size of more than 1000 bytes and past the limit raises `resource_error(tripwire(max_integer_size, Max))`.
-"The limit `max_integer_size`, then `int_bits_ok`, else `int_too_big` (pl-arith.c)."
-function check_int_bits(ld::PL_local_data, bits::UInt64)::Bool
-    gmp_check_size_limit(ld, bits ÷ 8) || return false
-    return int_bits_ok(ld, bits) ? true : int_too_big(ld)
-end
+# The size is an upper bound of the result's bits; `max_integer_size` is checked on the result (`gmp_check_number`), as GMP's
+# allocator checks the block it allocates, not this estimate (swipl 10.1.20: `2**8000`, estimated at 2000 bytes, passes under 1100;
+# `1<<100000000000` under a limit of 1000 raises the stack's resource error, not the tripwire).
+"`int_bits_ok`, else `int_too_big` (pl-arith.c)."
+check_int_bits(ld::PL_local_data, bits::UInt64)::Bool =
+    int_bits_ok(ld, bits) ? true : int_too_big(ld)
 
 # ── the functions (pl-arith.c) ──────────────────────────────────────────────────────────────────
 # PORT: pl-arith.c promoteIntNumber

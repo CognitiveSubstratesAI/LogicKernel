@@ -84,3 +84,9 @@ t50(R) :- lim(max_integer_size, 1008, ( X is rdiv(3, 1<<4000) * rdiv(3, 1<<4000)
 t51(R) :- lim(max_integer_size, 1007, ( X is rdiv(3, 1<<4000) * rdiv(3, 1<<4000), rational(X) ), R).
 t52(R) :- lim(max_integer_size, 1015, ( X is rdiv(1<<4000, 3) * rdiv(1<<4064, 3), rational(X) ), R).
 t53(R) :- lim(max_integer_size, 1016, ( X is rdiv(1<<4000, 3) * rdiv(1<<4064, 3), rational(X) ), R).
+
+% the limit is checked on the result, not on the estimate of the bits: a huge shift is the stack's error, `2**8000` (estimated at 2000 bytes) passes
+t54(R) :- lim(max_integer_size, 1000, ( X is 1<<100000000000, integer(X) ), R).
+t55(R) :- lim(max_integer_size, 1100, ( X is 2**8000, integer(X) ), R).
+t56(R) :- lim(max_integer_size, 1999, ( X is 2**8000, integer(X) ), R).
+t57(R) :- lim(max_integer_size, 2000, ( X is (1<<4000)*(1<<4000)*(1<<4000)*(1<<4000), integer(X) ), R).
