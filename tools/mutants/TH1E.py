@@ -343,8 +343,8 @@ MUTANTS = [
          new="        info.thread_data = nothing\n"),
     dict(id="TH1E-Q10 a hook's exception is not cleared (KILL the white-box evs3b: eld.exception_term)",
          file=T, targets=ENG,
-         old="        PL_clear_exception(ld)\n    end\n    info.thread_data = nothing",
-         new="    end\n    info.thread_data = nothing"),
+         old="        PL_clear_exception(ld)\n    end\n    PL_LOCK(gd, L_THREAD)",
+         new="    end\n    PL_LOCK(gd, L_THREAD)"),
     # ---- the thread initialisation goals of a new engine
     dict(id="TH1E-TI1 an engine does not run the thread initialisation goals (KILL ti01-ti05, ti07)",
          file=T, targets=ENG,

@@ -262,6 +262,29 @@ function destroy_message_queue!(q::message_queue)::Nothing
     return nothing
 end
 
+# PORT: pl-thread.c destroy_thread_message_queue
+# DIVERGES: the queue is the thread's entry of `gd.thread_queues` (the caller, `freePrologThread!`, holds `L_THREAD` and deletes the entry;
+# a thread that never used its queue has none: upstream's `!q->initialized`). A `yield()` between the rounds lets a woken waiter take the
+# queue's lock (upstream's waiters run on other OS threads while it spins).
+"Destroy the queue of an ending thread: flag it, wake its waiters until none is left, then delete its contents (pl-thread.c)."
+function destroy_thread_message_queue(q::message_queue)::Nothing
+    done = false
+    while !done
+        lock(q.mutex)                                   # simpleMutexLock(&q->mutex)
+        q.destroyed = true
+        if q.waiting > 0 || q.wait_for_drain > 0
+            q.waiting > 0 && notify(q.cond_var; all = true)            # cv_broadcast(&q->cond_var)
+            q.wait_for_drain > 0 && notify(q.drain_var; all = true)    # cv_broadcast(&q->drain_var)
+        else
+            done = true
+        end
+        unlock(q.mutex)
+        done || yield()
+    end
+    destroy_message_queue!(q)
+    return nothing
+end
+
 # PORT: pl-thread.c release_message_queue
 # DIVERGES: the queue is not freed (`PL_free`): it is dropped with the last reference.
 "Unlock the queue `queue`; delete its contents when it is destroyed, nobody waits on it and it is not a thread's (pl-thread.c)."

@@ -3072,6 +3072,7 @@ function _manifest_index(T)
         (LK.get_message_queue_unlocked, Tuple{LD, Int}, false),
         (LK.get_message_queue, Tuple{LD, Int}, false),
         (LK.destroy_message_queue!, Tuple{LK.message_queue{T}}, false),
+        (LK.destroy_thread_message_queue, Tuple{LK.message_queue{T}}, false),
         (LK.release_message_queue, Tuple{LK.message_queue{T}}, false),
         (LK.message_queue_property_value, Tuple{LD, LK.message_queue{T}, Int, Int}, false),
         (LK.advance_qstate!, Tuple{LK.qprop_enum{T}}, false),

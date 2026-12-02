@@ -597,7 +597,8 @@ end
 # PORT: pl-thread.c freePrologThread
 # (the exit hooks and the release of the thread record; `after_fork` is false)
 # DIVERGES: the engine's local data is dropped by the garbage collector (`freeStacks`, `freePrologLocalData`, `cleanupLocalDefinitions`,
-# the message queue and the thread's statistics are not kept: no pool); `startCritical`/`endCritical` block signals (none here) and
+# the thread's statistics are not kept: no pool; the message queue is destroyed and its entry of `gd.thread_queues` deleted under
+# L_THREAD, as upstream); `startCritical`/`endCritical` block signals (none here) and
 # the test `ld->stacks.argument.base` (stacks initialised) is always true: `_bare_local_data` makes them; `info->in_exit_hooks` has no field
 # (nothing reads it). What upstream writes to
 # `Serror` is collected on the local data's `messages` (`_qlf_Sdprintf!`, `_qlf_pl_write!`: the term unquoted, no newline flag).
@@ -616,9 +617,13 @@ function freePrologThread!(
         _qlf_pl_write!(ld, ld.exception_term)               # PL_write_term(Serror, exception_term, 1200, PL_WRT_QUOTED|PL_WRT_NEWLINE)
         PL_clear_exception(ld)
     end
-    delete!(gd.thread_queues, info.pl_tid)                  # destroy_thread_message_queue (the thread's queue and its messages go)
+    PL_LOCK(gd, L_THREAD)                                   # the !after_fork branch
+    q = get(gd.thread_queues, info.pl_tid, nothing)
+    q === nothing || destroy_thread_message_queue(q)        # destroy_thread_message_queue(&ld->thread.messages)
+    delete!(gd.thread_queues, info.pl_tid)
     info.thread_data = nothing                              # avoid a loop
     info.has_tid = false                                    # needed?
+    PL_UNLOCK(gd, L_THREAD)
     return nothing
 end
 
