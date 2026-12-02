@@ -31,8 +31,13 @@
 #              boot has no cached directory yet, and the template's (the directory the boot ran in) must not reach it.
 #              `statistics_errors` and `statistics_warnings` are the others: `GD->statistics` counts the messages THIS
 #              process printed (pl-error.c:1463-1467), so a new database starts both at 0, whatever the boot printed.
+#   :main_thread — a copied database starts with no engine (the handles name local data of the template's process; TH1 engines): the
+#              copy gets a fresh `thread_state` that holds only a copy of the template's main-thread handle (`register_main_thread!`)
+#              and its `thread_table` entry, and a template with any other handle or a thread record is REFUSED. The handle is copied
+#              through the shared `IdDict`, not made again after the copy: a term made then would hold the term type's one shared
+#              empty child vector, which the template's terms hold too.
 # Any field not named here is :deep.
-"How `copy_global_data` copies a `PL_global_data` field, when it is not a deep copy (`:streams`, `:reset`: see the comment above)."
+"How `copy_global_data` copies a `PL_global_data` field, when it is not a deep copy (`:streams`, `:reset`, `:main_thread`: see the comment above)."
 const GD_COPY_POLICY = (
     stream_filenames=:streams,
     stream_aliases=:streams,
@@ -41,14 +46,13 @@ const GD_COPY_POLICY = (
     statistics_errors=:reset,        # GD->statistics: this process's printed messages
     statistics_warnings=:reset,
     paths_CWDdir=:reset,             # pl-os.c:989, :1864-1866 at cbf4e189
-    thread=:reset                    # a copied database starts with no engine (the handles name local data of the template's process; TH1 engines); `copy_global_data` then registers the main thread
+    thread=:main_thread              # only the main thread's handle is copied (`_copy_main_thread`; TH1 engines)
 )
 
 "The start-up value of each `:reset` field of `GD_COPY_POLICY`, as `setupProlog` (src/pl-setup.jl) passes it to the constructor."
 # paths_CWDdir "" = none (src/pl-setup.jl `paths.CWDdir: none until the first PL_cwd`); the message counts 0.
-# `thread` is an Expr, evaluated in the body of `copy_global_data` (`T` is its type parameter): a fresh `thread_state{T}()`, as the
-# constructor gives it (a mutable value must not be one literal shared by every copy).
-const GD_COPY_RESET = (paths_CWDdir="", statistics_errors=0, statistics_warnings=0, thread=:(thread_state{T}()))
+# `thread` is no :reset field: it is `:main_thread` (`_copy_main_thread`), so it has no entry here.
+const GD_COPY_RESET = (paths_CWDdir="", statistics_errors=0, statistics_warnings=0)
 
 # The copy of one stream table: empty, and the same shape. `x` is the template's field.
 function _copy_stream_free(x::AbstractVector)
@@ -61,6 +65,23 @@ end
 function _copy_stream_free(x::AbstractDict)
     isempty(x) || error("copy_global_data: the template holds an open stream")
     return typeof(x)()
+end
+
+# The thread state of a copy (policy `:main_thread`): `stay` is the one dictionary of the whole copy.
+function _copy_main_thread(
+    state::thread_state{T}, stay::IdDict
+)::thread_state{T} where {T}
+    length(state.handles) == 1 && all(isnothing, state.infos) ||
+        error("copy_global_data: the template holds a thread or engine handle")
+    main = Base.deepcopy_internal(state.handles[1], stay)::thread_handle{T}
+    copied = thread_state{T}()
+    push!(copied.handles, main)
+    for (alias, serial) in state.thread_table
+        serial == main.serial ||
+            error("copy_global_data: the template's thread table names another handle")
+        copied.thread_table[alias] = serial
+    end
+    return copied
 end
 
 """
@@ -80,6 +101,8 @@ field in the struct's order, each by its policy, so the copy follows the struct.
             push!(args, :(_copy_stream_free(getfield(gd, $(QuoteNode(f))))::$ft))
         elseif policy === :reset
             push!(args, :($(getfield(GD_COPY_RESET, f))::$ft))     # the start-up value, a literal of the field's type
+        elseif policy === :main_thread
+            push!(args, :(_copy_main_thread(getfield(gd, $(QuoteNode(f))), stay)::$ft))
         elseif policy === :deep
             push!(args, :(Base.deepcopy_internal(getfield(gd, $(QuoteNode(f))), stay)::$ft))
         else
@@ -88,9 +111,7 @@ field in the struct's order, each by its policy, so the copy follows the struct.
     end
     return quote
         stay = IdDict()   # deepcopy_internal's own stack-dict type (`deepcopy` makes it so)
-        gd2 = PL_global_data{T}($(args...))
-        register_main_thread!(gd2)   # the fresh `thread_state` holds no handle: the main thread's is the first (src/pl-thread.jl)
-        gd2
+        PL_global_data{T}($(args...))
     end
 end
 
