@@ -610,9 +610,17 @@ end
     # is_engine, thread_property; two refusal rows removed (I_YIELD in an engine; thread events, unify_thread_id) and one added (pl_gc_wait)). On integ-4
     # the diff of docs/r2_owners.tsv shows 8 `pred:` rows and 1 refusal row removed and 1 refusal row added (the other removed refusal row was already gone
     # on integ-4): 118 - 8 - 1 + 1 = 110. The measurement above equals the derived number.
+    # RESTACK-1 (wip/fps-settings-r2 on wip/integ-4): the stack ports '$foreign_predicate_source'/2 (owner PR1) and '$unload_file'/1 (owner SRC2) and their two
+    # owner lines in docs/r2_owners.tsv went with them (both were owed rows, seeded from missing_c_preds.tsv): 118 - 2 = 116, DERIVED, not measured (D-0083: a count
+    # of owed rows with an owner; the floor test measures it). If the measure is higher the floor moves up to it; if lower a row lost its owner.
+    # INTEG5-1 (cumulative over wip/integ-4's measured 118; one owner line of docs/r2_owners.tsv less = one owed row less): batch-c's two removed refusal owner lines
+    # (set_module(program_space(N)) REFUSED, indexed(L) PR1b): -2; this stack's two lines above: -2. 118 - 2 - 2 = 114, DERIVED, not measured (the floor test measures it; the
+    # tsv diff against 5323c781 has exactly those four removed keys and no added one). Batch-a, batch-c's other picks and sort-numvars remove no owner line.
+    # MEASURE-2 (wip/measure-2 = measure-1 + the integ-5s stack): UNMEASURED on this combined line. The floor below is the larger side's (114, the integ-5s line's);
+    # the arithmetic of the comments above would read 110 (TH1 line) - 2 - 2 = 106 (the removed owner lines are different keys on the two lines), not measured either.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 110
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 114
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
