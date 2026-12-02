@@ -64,6 +64,7 @@
     ERR_PERMISSION_SSU_DEF          # Definition def (SSU1: add_ssu_clause)
     ERR_IMPORT_PROC                 # Procedure proc, atom_t dest, atom_t old (MOD5a: import/1)
     ERR_PERMISSION_VMI              # const char *vmi (CONT1: I_YIELD outside an engine)
+    ERR_INCOMPARABLE                # Word, Word (the compared pair; the flag `incomparable` = error)
 end
 
 # The head of upstream's `PL_error`: nothing if an exception is pending ("do not overrule older
@@ -218,10 +219,12 @@ function PL_error(ld::PL_local_data{T}, id::PL_error_code, p1::T, p2::T)::Bool w
 end
 
 """
-    PL_error(ld, ERR_OCCURS_CHECK, var::loc, term::loc) -> false
+    PL_error(ld, ERR_OCCURS_CHECK | ERR_INCOMPARABLE, var::loc, term::loc) -> false
 
 As the form on terms, the two terms DEREFERENCED locations `(k, w, p)` (upstream's `Word`s), the
-error built on the cells through `pushWordAsTermRef` (pl-error.c; f3b-4).
+error built on the cells through `pushWordAsTermRef` (pl-error.c; f3b-4). `ERR_INCOMPARABLE` raises
+`error(representation_error(standard_order(P1, P2)), context(Name/Arity, _))` for the pair
+`compareStandard` found no order for (pl-error.c).
 """
 function PL_error(
     ld::PL_local_data{T}, id::PL_error_code, p1::Tuple{UInt8, word, Int},
@@ -230,11 +233,20 @@ function PL_error(
     h = _PL_error_open(ld)
     h === nothing && return false
     caller, fid, except, formal, swi = h
-    @assert id == ERR_OCCURS_CHECK
-    PL_cons_functor(                                    # PL_unify_term(formal, …occurs_check2,
-        ld, formal, _err_functor(ld, :occurs_check, 2),
-        pushWordAsTermRef(ld, p1), pushWordAsTermRef(ld, p2)
-    )
+    @assert id == ERR_OCCURS_CHECK || id == ERR_INCOMPARABLE
+    if id == ERR_OCCURS_CHECK
+        PL_cons_functor(                                # PL_unify_term(formal, …occurs_check2,
+            ld, formal, _err_functor(ld, :occurs_check, 2),
+            pushWordAsTermRef(ld, p1), pushWordAsTermRef(ld, p2)
+        )
+    else                                                # ERR_INCOMPARABLE: representation_error(standard_order(P1, P2))
+        inner = new_term_ref(ld)
+        PL_cons_functor(
+            ld, inner, _err_functor(ld, :standard_order, 2),
+            pushWordAsTermRef(ld, p1), pushWordAsTermRef(ld, p2)
+        )
+        PL_cons_functor(ld, formal, _err_functor(ld, :representation_error, 1), inner)
+    end
     popTermRef(ld)
     popTermRef(ld)
     return _PL_error_close!(ld, caller, fid, except, formal, swi)

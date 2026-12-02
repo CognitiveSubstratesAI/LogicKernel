@@ -265,6 +265,8 @@ _manifest_per_type(T) = (
         false
     ),
     (LK.compareStandard_cells, Tuple{LK.PL_local_data{T}, Int, Int, Bool}, false),
+    (LK.compareStandardOrder_cells, Tuple{LK.PL_local_data{T}, Int, Int, Vector{Int}}, false),
+    (LK.raiseIncomparable, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK._identical_atomic, Tuple{LK.PL_local_data{T}, Int, T}, false),
     # the occurs check on cells (L1d step 2): the visited stack may grow; the boundary allocates
     (LK.var_occurs_in_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),
@@ -1878,8 +1880,13 @@ function _manifest_index(T)
         # the sort family on cells (L1d step 9)
         (LK.skip_list_cells, Tuple{LD, Int}, false),
         (LK._is_list_word, Tuple{LD, UInt8, UInt64}, true),
-        (LK._sort_compare, Tuple{LD, LK.List_Record_cells, Int, Int, LK.sort_order}, false),
+        (LK._sort_compare, Tuple{LD, LK.List_Record_cells, Int, Int, LK.sort_order, Vector{Int}}, false),
         (LK.nat_sort, Tuple{LD, LK.List_Record_cells, Int, Bool, LK.sort_order}, false),
+        (
+            LK.nat_sort,
+            Tuple{LD, LK.List_Record_cells, Int, Bool, LK.sort_order, Vector{Int}, Base.RefValue{Int}},
+            false
+        ),
         (
             LK.prolog_list_to_sort_list_cells,
             Tuple{LD, Int, Bool, Bool, Vector{Union{Int, T}}},

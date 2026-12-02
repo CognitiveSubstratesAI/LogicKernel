@@ -3499,7 +3499,7 @@ end
 # (swipl-devel cbf4e189, src/os/pl-file.c:6093-6122)
 # DIVERGES: the streams are the result (upstream: three out parameters and `bool`), `nothing` with the error raised;
 # `PL_get_stream(t, &s, SIO_INPUT)` is `term_stream_handle(SH_ERRORS|SH_ALIAS|SH_INPUT)` (pl-file.c:973-986), no lock to
-# release; `PL_compare` raises nothing here (no `CMP_ERROR`); `SIO_ABUF` is `SIO_FBUF|SIO_LBUF|SIO_NBUF`.
+# release; `PL_compare` raises nothing on these atomic arguments (`CMP_ERROR` needs a cyclic pair); `SIO_ABUF` is `SIO_FBUF|SIO_LBUF|SIO_NBUF`.
 "The input, output and error streams `set_prolog_IO/3` names; a separate error stream if Out == Error (pl-file.c)."
 function getIOStreams(
     ld::PL_local_data{T}, tin::term_t, tout::term_t, terror::term_t

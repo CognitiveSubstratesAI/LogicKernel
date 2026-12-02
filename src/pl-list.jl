@@ -10,8 +10,8 @@
 # sorted list costs one pass, and it is stable, which keysort/2 requires.
 #
 # LEFT OUT: dicts (`extract_key`'s `dict_lookup_ptr`: a compound is never a dict, so an
-# atom key on one is `type_error(dict, …)`); `CMP_ERROR` and `CMP_INCOMPARABLE` from a comparison (the kernel's
-# standard order raises neither: src/pl-prims.jl `compare_std_cells`).
+# atom key on one is `type_error(dict, …)`). A comparison's `CMP_ERROR` and `CMP_INCOMPARABLE` (the flag `incomparable`
+# set to `error`, src/pl-prims.jl `compare_std_cells`) end the sort and `pl_nat_sort` raises `raiseIncomparable`, as upstream.
 
 # PORT: pl-list.c is_list as pl_is_list1_va
 # (PRED_IMPL("is_list", 1, is_list, 0))
@@ -96,31 +96,38 @@ struct List_Record_cells
 end
 
 # The `compare(c, x, y)` macro of pl-list.c: the order of two records' keys, reversed for a
-# descending sort. Upstream's returns from `nat_sort` on `CMP_ERROR`/`CMP_INCOMPARABLE`; the
-# kernel's standard order returns neither.
+# descending sort. A result outside `CMPEX_LESS:CMPEX_GREATER` (`CMP_INCOMPARABLE`, its pair in `culprit`) is
+# returned as it is, for `nat_sort` to return on: the `if` of upstream's macro, which is not negated.
+# DIVERGES: `COMPARE_KEY` is `compareStandardOrder_cells` on the keys' global positions.
 function _sort_compare(
-    ld::PL_local_data{T}, L::List_Record_cells, x::Int, y::Int, order::sort_order
+    ld::PL_local_data{T}, L::List_Record_cells, x::Int, y::Int, order::sort_order,
+    culprit::Vector{Int}
 )::Int where {T}
-    c = compareStandard_cells(ld, L.key[x], L.key[y], false)    # COMPARE_KEY, on the cells
+    c = compareStandardOrder_cells(ld, L.key[x], L.key[y], culprit)    # COMPARE_KEY, on the cells
+    (c < CMPEX_LESS || c > CMPEX_GREATER) && return c
     order == SORT_DESC && (c = -c)
     return c
 end
 
 # PORT: pl-list.c nat_sort
 # DIVERGES: records are indices into `L` (see `List_Record_cells`); `FREE` — which leaves a dropped
-# record as three variables on the global stack — has nothing to do; no `culprit`, no `err` (see
-# `_sort_compare`). The run stack is upstream's 64 entries.
+# record as three variables on the global stack — has nothing to do; `culprit` holds two LOCATIONS and `err` is a
+# `Ref` (upstream's `cmpex_t *`), both defaulted so that a caller that does not want them is not asked for them.
+# The run stack is upstream's 64 entries.
 """
-    nat_sort(ld, L, data, remove_dups, order) -> Int
+    nat_sort(ld, L, data, remove_dups, order[, culprit, err]) -> Int
 
 Sort the records chained from `data` by their keys (pl-list.c `nat_sort`: a bottom-up natural
 merge sort, stable); drop a record whose key equals an earlier one's when `remove_dups`. The
-first record of the sorted chain, 0 for none.
+first record of the sorted chain, 0 for none; 0 too, with `err[]` the comparison's result (`CMP_INCOMPARABLE`,
+the pair in `culprit`) and the chain unusable, when a comparison found no order.
 """
 function nat_sort(
     ld::PL_local_data{T}, L::List_Record_cells, data::Int,
     remove_dups::Bool,
-    order::sort_order
+    order::sort_order,
+    culprit::Vector{Int}=Int[0, 0],
+    err::Base.RefValue{Int}=Ref(CMPEX_EQUAL)
 )::Int where {T}
     stack = Vector{Int}(undef, 64)              # enough for biggest machine
     sp = 0
@@ -134,7 +141,11 @@ function nat_sort(
         # pick up a run from the front of data, setting
         # p = (pointer to beginning of run), data = (rest of data)
         if (q = next[p]) != 0
-            c = _sort_compare(ld, L, p, q, order)
+            c = _sort_compare(ld, L, p, q, order, culprit)
+            if c < CMPEX_LESS || c > CMPEX_GREATER
+                err[] = c
+                return 0
+            end
 
             data = next[q]
             if c > 0
@@ -150,7 +161,11 @@ function nat_sort(
 
             r = data
             while r != 0
-                c = _sort_compare(ld, L, q, r, order)
+                c = _sort_compare(ld, L, q, r, order, culprit)
+                if c < CMPEX_LESS || c > CMPEX_GREATER
+                    err[] = c
+                    return 0
+                end
 
                 if c > 0
                     break
@@ -180,7 +195,11 @@ function nat_sort(
             r = header
             while q != 0 && p != 0
                 # q precedes p
-                c = _sort_compare(ld, L, q, p, order)
+                c = _sort_compare(ld, L, q, p, order, culprit)
+                if c < CMPEX_LESS || c > CMPEX_GREATER
+                    err[] = c
+                    return 0
+                end
 
                 if c <= 0
                     next[r] = q
@@ -219,7 +238,11 @@ function nat_sort(
         r = header
         while q != 0 && p != 0
             # q precedes p
-            c = _sort_compare(ld, L, q, p, order)
+            c = _sort_compare(ld, L, q, p, order, culprit)
+            if c < CMPEX_LESS || c > CMPEX_GREATER
+                err[] = c
+                return 0
+            end
 
             if c <= 0
                 next[r] = q
@@ -403,7 +426,13 @@ function pl_nat_sort(
     end
     tmp = new_term_ref(ld)                              # a fresh global cell, referenced
     recs = L::List_Record_cells
-    l = nat_sort(ld, recs, 1, remove_dups, order)
+    culprit = Int[0, 0]
+    err = Ref(CMPEX_EQUAL)
+    l = nat_sort(ld, recs, 1, remove_dups, order, culprit, err)
+    if err[] != CMPEX_EQUAL
+        err[] == CMP_INCOMPARABLE && raiseIncomparable(ld, culprit[1], culprit[2])
+        return false
+    end
     put_sort_list_cells(ld, tmp, recs, l)
     return PL_unify(ld, out, tmp)
 end

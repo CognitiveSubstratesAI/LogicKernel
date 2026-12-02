@@ -171,8 +171,8 @@ end
 
 # PORT: pl-ctype.c setlocale as pl_setlocale3_va
 # (PRED_IMPL("setlocale", 3, setlocale, 0))
-# DIVERGES: the old locale is an atom of its UTF-8 text; no `CMP_ERROR` from the comparison (the kernel's compare
-# raises nothing, src/pl-prims.jl); a failed query (libc answers NULL) fails. `updateLocale` (src/os/pl-locale.jl) is
+# DIVERGES: the old locale is an atom of its UTF-8 text; no `CMP_ERROR` from the comparison (it raises only on a cyclic pair under the flag
+# `incomparable` = `error`, src/pl-prims.jl; these atomic arguments never reach it); a failed query (libc answers NULL) fails. `updateLocale` (src/os/pl-locale.jl) is
 # called as upstream does, with the gd of the local data.
 "`setlocale(+Category, -Old, +New)`: unify `Old` with the locale of `Category` and set it to `New` unless `Old` equals `New`; an unbound `New` only queries (pl-ctype.c)."
 function pl_setlocale3_va(

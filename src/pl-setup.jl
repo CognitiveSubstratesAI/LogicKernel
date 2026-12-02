@@ -741,7 +741,8 @@ end
 # DIVERGES (TH1): no OS handler is installed and no signal is delivered (`prepareSignal!`: the handler table records the Prolog-visible
 # state). A handler FUNCTION is a token: `'$foreign_function'(Token)` reports one of the kernel's handler tokens (`SIGH_*`, src/pl-setup.jl)
 # and re-installs it; a pointer upstream would get from C (another integer) is refused by name. `PL_compare` returns only -1/0/1
-# here: upstream's `CMP_ERROR` (a comparison that raised) has no twin, so that test is left out.
+# here: upstream's `CMP_ERROR` (a comparison that raised: only a cyclic pair under the flag `incomparable` = `error`; the atomic
+# arguments here never reach it) has no twin, so that test is left out.
 "`'\$on_signal'(?SigNum, ?SigName, :Old, :New)`: report and set how a signal is handled (pl-setup.c)."
 function pl_on_signal4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1035,7 +1036,7 @@ end
 # PORT: pl-setup.c prolog_alert_signal as pl_prolog_alert_signal2_va
 # (PRED_IMPL("prolog_alert_signal", 2, prolog_alert_signal, 0), pl-setup.c:1274-1310 at the pin, under `SIG_ALERT`)
 # DIVERGES: the old signal is read with `_sig_alert` (above); `PL_signal(sig|PL_SIGNOFRAME, alert_handler)` is `_signal_install!`
-# on the alert token (no OS handler: `prepareSignal!`). `PL_compare` answers only -1/0/1 here: upstream's `CMP_ERROR` arm has
+# on the alert token (no OS handler: `prepareSignal!`). `PL_compare` answers only -1/0/1 on these atomic arguments (`CMP_ERROR` needs a cyclic pair): upstream's `CMP_ERROR` arm has
 # no twin; the arm for a build without `SIG_ALERT` (the predicate is then undefined) is left out.
 "`prolog_alert_signal(-Old, +New)`: unify `Old` with the signal that wakes a thread (name, or number when unnamed) and set it to `New` (pl-setup.c)."
 function pl_prolog_alert_signal2_va(

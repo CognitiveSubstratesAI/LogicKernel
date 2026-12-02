@@ -38,8 +38,8 @@
 # upstream's `c1`/`c2`): the value-level walk of this section decides finite resolved trees and never
 # answers `CMP_UNDECIDED`.
 #
-# NOT PORTED, deliberately: the `incomparable` flag's `error` value (`compare_std`), and the
-# stack-overflow retry loops. (An attributed variable orders as a variable — `compare_primitives`, AV3, row av18; unification binds it and wakes its hooks — AV3/AV4.)
+# NOT PORTED, deliberately: the stack-overflow retry loops. The `incomparable` flag's `error` value is ported
+# (`compare_std_cells`, `compareStandard_cells`, `raiseIncomparable`; the sorts of src/pl-list.jl). (An attributed variable orders as a variable — `compare_primitives`, AV3, row av18; unification binds it and wakes its hooks — AV3/AV4.)
 
 # ── results and modes (pl-incl.h `cmp_t`/`cmpex_t`, pl-prims.c `cmp_mode`) ───────────────────────
 "Standard-order result: the first term sorts before the second (pl-incl.h `CMP_LESS`)."
@@ -63,6 +63,8 @@ const CMP_NOTEQ = 2
 const CMP_UNDECIDED = 3
 "`compare_primitives` result: both terms are compound — descend (pl-incl.h `CMP_COMPOUND`)."
 const CMP_COMPOUND = -3
+"Comparison result: an exception is pending (pl-incl.h `CMP_ERROR`; here only `raiseIncomparable`'s)."
+const CMP_ERROR = -2
 "Mode: only decide equal / not equal (`==/2`) — pl-prims.c `CMP_MODE_EQUAL`."
 const CMP_MODE_EQUAL = 0
 "Mode: the full standard order (`compare/3`, `@</2`) — pl-prims.c `CMP_MODE_ORDER`."
@@ -1616,12 +1618,11 @@ function compare_descend_cells(
 end
 
 # PORT: pl-prims.c compare_std as compare_std_cells
-# DIVERGES: NOT PORTED: the `incomparable` flag's
-# `error` value (`raiseIncomparable`: its ball holds the cyclic pair, which `PL_raise_exception`'s
-# copy cannot resolve) — an incomparable pair keeps the fast result, as swipl's default
-# `incomparable=arbitrary` does, except in partial mode, where (as upstream) both `CMP_UNDECIDED`
-# and `CMP_INCOMPARABLE` of the slow walk replace the fast result. The culprit pair (upstream's `c1`,
-# `c2`) is two LOCATIONS in `cul[1]`, `cul[2]` (a `Vector{Int}`; `nothing` outside partial mode).
+# DIVERGES: the culprit pair (upstream's `c1`, `c2`) is two LOCATIONS in `cul[1]`, `cul[2]` (a `Vector{Int}`;
+# `nothing` where the caller wants none: equality mode, and an order comparison while the flag `incomparable` is
+# `arbitrary`, where the pair is never used). An incomparable pair keeps the fast result under
+# `incomparable=arbitrary`, as upstream's default does; in partial mode both `CMP_UNDECIDED` and
+# `CMP_INCOMPARABLE` of the slow walk replace the fast result, and with the flag `error` `CMP_INCOMPARABLE` does.
 "The standard order of the terms at locations `l1`, `l2` in `mode` (pl-prims.c `compare_std`)."
 function compare_std_cells(
     ld::PL_local_data{T}, l1::Int, l2::Int, mode::Int,
@@ -1632,9 +1633,12 @@ function compare_std_cells(
         !(is_acyclic_cells(ld, l1) && is_acyclic_cells(ld, l2))   # upstream's shortcut (L1d step 3)
         rc2, i1, i2 = compare_descend_cells(ld, l1, l2, mode)
         if rc2 == CMP_UNDECIDED || rc2 == CMP_INCOMPARABLE
-            if mode == CMP_MODE_PARTIAL && cul isa Vector{Int}
-                (cul::Vector{Int})[1] = i1                 # *c1 = i1
-                cul[2] = i2                                # *c2 = i2
+            if mode == CMP_MODE_PARTIAL ||
+                (rc2 == CMP_INCOMPARABLE && ld.prolog_flag_incomparable_error)
+                if cul isa Vector{Int}
+                    (cul::Vector{Int})[1] = i1             # *c1 = i1
+                    cul[2] = i2                            # *c2 = i2
+                end
                 rc = rc2
             end                                            # else keep the fast result
         else
@@ -1651,8 +1655,33 @@ end
 The standard order of the terms at locations `l1`, `l2` (pl-prims.c `compareStandard`): `-1`, `0`,
 `1`; with `eq` `0` or `CMP_NOTEQ`.
 """
-compareStandard_cells(ld::PL_local_data{T}, l1::Int, l2::Int, eq::Bool) where {T} =
-    compare_std_cells(ld, l1, l2, eq ? CMP_MODE_EQUAL : CMP_MODE_ORDER)
+function compareStandard_cells(
+    ld::PL_local_data{T}, l1::Int, l2::Int, eq::Bool
+)::Int where {T}
+    eq && return compare_std_cells(ld, l1, l2, CMP_MODE_EQUAL)
+    # Word c1, c2: the pair is only read for `CMP_INCOMPARABLE`, which the walk answers only while the flag is `error`
+    cul = ld.prolog_flag_incomparable_error ? Int[0, 0] : nothing
+    rc = compare_std_cells(ld, l1, l2, CMP_MODE_ORDER, cul)
+    if rc == CMP_INCOMPARABLE
+        return raiseIncomparable(ld, (cul::Vector{Int})[1], cul[2])
+    end
+    return rc
+end
+
+# PORT: pl-prims.c compareStandardOrder as compareStandardOrder_cells
+# DIVERGES: the culprit pair is two LOCATIONS in `cul[1]`, `cul[2]`.
+"The standard order of the terms at locations `l1`, `l2` for callers that cannot raise during the comparison (sorting): `CMP_INCOMPARABLE` with the pair in `cul`, for `raiseIncomparable` (pl-prims.c)."
+compareStandardOrder_cells(
+    ld::PL_local_data{T}, l1::Int, l2::Int, cul::Vector{Int}
+) where {T} = compare_std_cells(ld, l1, l2, CMP_MODE_ORDER, cul)
+
+# PORT: pl-prims.c raiseIncomparable as raiseIncomparable
+# DIVERGES: the pair is two LOCATIONS (the culprit of `compare_std_cells`), dereferenced for `PL_error`.
+"Raise `representation_error(standard_order(C1, C2))` for the pair of locations `l1`, `l2`; `CMP_ERROR` (pl-prims.c)."
+function raiseIncomparable(ld::PL_local_data{T}, l1::Int, l2::Int)::Int where {T}
+    PL_error(ld, ERR_INCOMPARABLE, _deref_loc(ld, l1), _deref_loc(ld, l2))
+    return CMP_ERROR
+end
 
 # ORIGINAL: pl-vmi.c B_EQ_VC's `*v1 == c` on a location: the atomic constant `c` (a clause literal,
 # a term) against what the location holds — an unbound cell or a compound is never identical to it;
@@ -2072,7 +2101,7 @@ end
 
 # PORT: pl-prims.c equal as pl_equal2_va
 # (PRED_IMPL("==", 2, equal, 0))
-# DIVERGES: no `CMP_ERROR` (the kernel's compare raises nothing; see `compare_std`).
+# (equality mode: no `CMP_ERROR`)
 "`==/2` (pl-prims.c): the arguments are identical."
 function pl_equal2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2087,7 +2116,6 @@ end
 
 # PORT: pl-prims.c nonequal as pl_nonequal2_va
 # (PRED_IMPL("\\==", 2, nonequal, 0))
-# DIVERGES: no `CMP_ERROR` (see `pl_equal2_va`).
 "`\\==/2` (pl-prims.c): the arguments are not identical."
 function pl_nonequal2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2130,7 +2158,7 @@ end
 
 # PORT: pl-prims.c compare as pl_compare3_va
 # (PRED_IMPL("compare", 3, compare, PL_FA_ISO))
-# DIVERGES: no `CMP_ERROR` (see `pl_equal2_va`). An atom is any symbol, `[]` included (`isAtom`:
+# DIVERGES: An atom is any symbol, `[]` included (`isAtom`:
 # SWI-7's `[]` is an atom to it).
 "`compare/3` (pl-prims.c): the order of the second and third arguments, unified with or checked against the first."
 function pl_compare3_va(
@@ -2162,6 +2190,7 @@ function pl_compare3_va(
         end
     end
     val = compareStandard_cells(ld, p1, p2, false)
+    val == CMP_ERROR && return FFALSE
     if given                                                 # diff is given
         return (smaller ? val < 0 : val > 0) ? FTRUE : FFALSE
     end
@@ -2240,13 +2269,14 @@ end
 
 # PORT: pl-prims.c std_lt as pl_std_lt2_va
 # (PRED_IMPL("@<", 2, std_lt, 0)) — on the CELLS (L1d step 1)
-# DIVERGES: no `CMP_ERROR` (see `pl_equal2_va`); the three below likewise.
 "`@</2` (pl-prims.c `std_lt`): the first argument before the second in the standard order."
 function pl_std_lt2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)                    # Word p1 = valTermRef(A1); p2 = p1+1
-    return compareStandard_cells(ld, p1, p2, false) < 0 ? FTRUE : FFALSE   # rc < 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc < 0 ? FTRUE : FFALSE   # rc < 0
 end
 
 # PORT: pl-prims.c std_leq as pl_std_leq2_va
@@ -2255,7 +2285,9 @@ function pl_std_leq2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)
-    return compareStandard_cells(ld, p1, p2, false) <= 0 ? FTRUE : FFALSE  # rc <= 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc <= 0 ? FTRUE : FFALSE   # rc <= 0
 end
 
 # PORT: pl-prims.c std_gt as pl_std_gt2_va
@@ -2264,7 +2296,9 @@ function pl_std_gt2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)
-    return compareStandard_cells(ld, p1, p2, false) > 0 ? FTRUE : FFALSE   # rc > 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc > 0 ? FTRUE : FFALSE   # rc > 0
 end
 
 # PORT: pl-prims.c std_geq as pl_std_geq2_va
@@ -2273,7 +2307,9 @@ function pl_std_geq2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)
-    return compareStandard_cells(ld, p1, p2, false) >= 0 ? FTRUE : FFALSE  # rc >= 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc >= 0 ? FTRUE : FFALSE   # rc >= 0
 end
 
 # PORT: pl-prims.c can_compare as pl_can_compare2_va
