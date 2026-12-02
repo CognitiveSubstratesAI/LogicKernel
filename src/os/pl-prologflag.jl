@@ -178,7 +178,8 @@ function ensure_unicode_normalize_hook(
     mandatory || return false
     throw(
         NotPortedError{T}(
-            mk_sym(T, :unicode_normalize), "the unicode normalisation hook (unicode_atoms(nfc))",
+            mk_sym(T, :unicode_normalize),
+            "the unicode normalisation hook (unicode_atoms(nfc))",
             "none: no normaliser (library(unicode)'s foreign hook)"
         )
     )
@@ -206,7 +207,8 @@ function atom_to_unicode_atoms_ex(
         PL_error(ld, ERR_DOMAIN, mk_sym(T, :unicode_atoms), v)
         return nothing
     end
-    ensure_hook && m == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true) && return nothing
+    ensure_hook && m == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true) &&
+        return nothing
     return m
 end
 

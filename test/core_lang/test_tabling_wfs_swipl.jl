@@ -360,9 +360,9 @@ end
 # changed across the call, and no environment frame lies inside a foreign frame's references.
 const _WF_GC_CASES = [
     (
-        "wf46",
-        raw"call_delays(ya, _), '$tbl_set_delay_list'([]), ya, garbage_collect, '$tbl_delay_list'(DL), '$tbl_set_delay_list'([]), length(DL, N), R = N"
-    )
+    "wf46",
+    raw"call_delays(ya, _), '$tbl_set_delay_list'([]), ya, garbage_collect, '$tbl_delay_list'(DL), '$tbl_set_delay_list'([]), length(DL, N), R = N"
+)
 ]
 
 "The foreign-frame chain from the innermost one: `(base, size)` of each."
