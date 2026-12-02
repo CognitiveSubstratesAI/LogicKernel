@@ -48,3 +48,18 @@ file's tests, group#11 = `~:d` of 1000):
 ## Final checks still to run when coding ends
 `git diff --check`; `bash ~/backups/lk-tools/pubscan.sh 93982a65..HEAD` (0/0/0); `python3 -I tools/test_mutate_ci.py`. NOT RUN yet.
 Nothing run, nothing pushed, no daemon used.
+
+## PORT-D3 (continuation of item 2; commits abcdea52 note, be580fa3 code, 9bdd195d rows, then the mutants commit)
+- Item 2 causes 1 (per-stream locale) CODED, never run: IOSTREAM.locale (`PL_locale` snapshot moved to src/os/pl-stream.jl), `Ssetlocale`
+  (pl-stream.jl), `initStreamLocale`/`initDefaultsStreamsLocale`/`_locale_snapshot` (pl-locale.jl), set_locale/1 loops `ld.IO_streams[1:5]`,
+  `initIO` gives user_input/user_output the default locale, creators call initStreamLocale: setupOutputRedirect (format(atom(_)),
+  with_output_to), open/4, open_null_stream/1, tellString, set_standard_stream!. `~:d`/`~:f` read `fd.locale` (pl-fmt.jl). Manifest rows added.
+- Rows: test/core_text/test_locale_stream_swipl.{pl,out,jl} (9 oracle rows, 2 white-box testsets + the snapshot divergence pinned);
+  tools/mutants/LOCALE2.py (14 mutants, each `old` occurs once; the `locale` field of IOSTREAM means a changed struct: the warm daemon restarts itself).
+- Cause 2 `collation_key/2`: NOT a gap at this base: pl_collation_key2_va is ported (3f103fee) and registered (1d1b3f02, 2026-12-02), after the
+  2026-11-29 measure at 36f900e1; the existence_error there is stale. Re-measure test_locale to see if `collation_key:WCSXFRM_BUFFER_OVERRUN` passes.
+- Left: (d) stream_property(S, locale(L)) (pl-file.c:5071), open/4 and set_stream/2 `locale(L)` (refusals in pl-file.jl; pl-file.c:2398, 4336);
+  the default-locale update does not reach a stream made earlier (named DIVERGES). Still never run: first run = `warm.sh check`, then the new test file
+  on all three term types, test_format_swipl.jl, test_locale_swipl.jl, test_setlocale_swipl.jl, test_var_prefix_swipl.jl, test/test_type_discipline.jl.
+- Risk to read first if a run fails: (1) `IOSTREAM` positional constructor (only the zero-argument one exists; checked); (2) a test that reads `~:d` on
+  a stream made WITHOUT an engine (Sopen_string, library helpers) gets the C locale, as before; (3) the new `PL_locale` home is before IOSTREAM.
