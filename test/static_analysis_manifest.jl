@@ -2926,6 +2926,21 @@ function _manifest_index(T)
         ),
         (LK.pl_engine_next, Tuple{LD, Int, Int}, false),
         (LK.pl_engine_post3, Tuple{LD, Int, Int, Int}, false),
+        # THR-C1 — pl-thread.c thread_create/3, start_thread, thread_join/2, thread_detach/1, is_thread/1 (src/pl-thread.jl)
+        (LK.alloc_thread, Tuple{LK.PL_global_data{T}}, false),
+        (LK.free_thread_info, Tuple{LK.PL_global_data{T}, LK.PL_thread_info{T}}, false),
+        (
+            LK.set_thread_completion,
+            Tuple{LK.PL_global_data{T}, LD, LK.PL_thread_info{T}, Bool, Int},
+            false
+        ),
+        (LK.start_thread, Tuple{LK.PL_global_data{T}, LK.PL_thread_info{T}}, false),
+        (LK.pl_thread_create, Tuple{LD, Int, Int, Int}, false),
+        (LK.pthread_join_interruptible, Tuple{LD, Task}, false),
+        (LK.pl_thread_join, Tuple{LD, Int, Int}, false),
+        (LK.pl_thread_detach, Tuple{LD, Int}, false),
+        (LK.pl_is_thread, Tuple{LD, Int}, false),
+        (LK.pl_thread_setconcurrency, Tuple{LD, Int, Int}, false),
         # TH1: thread_property/2 (pl-thread.c)
         (LK.get_prop_def, Tuple{LD, Int, Symbol, NTuple{11, Symbol}}, false),
         (LK.get_thread, Tuple{LK.PL_global_data{T}, LD, Int, Bool}, false),
@@ -4910,7 +4925,8 @@ const _MANIFEST_TX1_FREE = (
     (LK.initUndo!, Tuple{LK.atoms_t}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_transaction)}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_undo)}, false),
-    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_thread)}, false)
+    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_thread)}, false),
+    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_thread_create)}, false)   # THR-C1
 )
 
 # LANE F — os/pl-cstack.c (src/os/pl-cstack.jl): the C-stack fallbacks. The functions that print or raise take the local data or the
