@@ -1352,6 +1352,7 @@ graph LR
     pl_termhash --> SWI_Prolog
     pl_termhash --> pl_termwalk
     pl_termhash --> pl_global
+    pl_termhash --> pl_inline
     pl_termhash --> pl_prims
     pl_termhash --> pl_comp
     pl_termhash --> pl_variant
@@ -2652,7 +2653,6 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | S2b | 4 | 0 | 4 | `refusal a stream pair`, `refusal open(pipe(Command), …)`, `refusal open/4's lock(Lock) option (advisory fil…`, `refusal closing a stream pair` |
 | CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
 | LB5-LB7 | 2 | 1 | 1 | `$clause_term_position/3`, `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
-| R2 | 2 | 0 | 2 | `refusal the hash of a cyclic term (pl-termhash.c…`, `refusal the digest of a cyclic term (its canonic…` |
 | ATOM1 | 1 | 0 | 1 | `refusal an atom containing the character 0 (a Sy…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
