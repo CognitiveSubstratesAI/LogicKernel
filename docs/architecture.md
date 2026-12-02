@@ -7515,12 +7515,22 @@ stream, over the reader R1 built (`read_term_from_stream`); the pin tree is swip
   **DIVERGES, named (paths to close):** (1) `compare/3` and the standard order of two dead blobs go by creation handle
   (`compareAtomsBlob`), upstream's `compare_unavailable` by text, then length, then address: the term interface has no atom-table
   link (D-0200); rows bd90 and bd91 pin both answers; close: that link. (2) No atom lock (`rd->locked`, `unlock`): the kernel has no
-  atom GC; close: an atom GC. (3) `blob(resolve)` makes a dead blob where upstream first looks for a live blob that writes as the text
-  (`lookupLiveBlob`, `scanLiveBlobs`): the `resolve` flag of `newDeadBlob` has no effect yet; close: BLOB-READ-2 (the live blobs, stream and
-  clause reference; the three zipper rows of test_blob.pl wait for ZIP1). Text with no `<type>(` reads as upstream's in every mode (the
+  atom GC; close: an atom GC. (3) The address of a live blob: upstream's `lookupLiveBlob` selects a candidate on the C address its `write` prints (`%p`)
+  and falls back to the type name; the kernel has no C addresses, so the number a kernel blob writes is its atom word,
+  `<type>(0x<word>)` (`writeAtom`), and `blob_address` reads that number back; close: a blob type with a payload address, with the
+  term interface's atom-table link (D-0200). Pinned in the white-box testset of test_blob_dead_swipl.jl. Text with no `<type>(` reads as upstream's in every mode (the
   toplevel's `blob(resolve)` reads), rows rt303 and rt305-rt319 pin this. The blob refusal's owner line left docs/r2_owners.tsv and the owned-row
   floor of test/test_r2_status.jl goes 118 -> 117 (derived); the generated R2 table (the RD2 row, 3 refusals -> 2) is a regeneration step (tools/r2_status.jl), not
   hand-edited here.
+* **BLOB-READ-2 (swipl-devel 18168e62): `blob(resolve)` names a live blob.** `read_blob_end` calls `newDeadBlob(gd, ld, type, text, len,
+  resolve)` (src/pl-write.jl): with `resolve`, `lookupLiveBlob` first scans the atom table (`scanLiveBlobs`) for the atom whose
+  address is the first argument (`blob_address`), then for the atoms of the blob type the text names, each candidate written
+  (`writeAtom`, quoted, UTF-8) into a memory stream and compared byte for byte with the text; two matches are refused (ambiguous),
+  none falls back to the dead blob, as upstream. The rows `stream` and `clause_ref` of test_blob.pl pass as bd45 and bd48; bd46, bd47,
+  bd49-bd56 pin the rest of the lookup against swipl 10.1.20. The atoms-only `newDeadBlob(atoms, ...)` of src/pl-atom.jl is the
+  creating half. DIVERGES, named: the live-blob address is the atom word (see (3) above); a scan skips an atom that has no interface
+  symbol (no program can hold it); no `btype->write` test and no atom-GC tests (every type is written by `writeAtom`; no atom is
+  released). The three zipper rows (`address`, `address_other_type`, `address_other_args`) wait for ZIP1 (`zip_open/4`).
 * **Tier 3:** no Tier-1 file changed and no enum, so no `_enum_hash` entry and no allocation pins (RD1b adds the field `blobs` to
   `read_data`); the manifest gets eleven entries (test/static_analysis_manifest.jl). No battery.
 * **RD2a, the comments collector, `eof_action(error)`, `var_prefix` and the comment hook (pl-read.c at 18168e62: `add_comment` 1626-1661,
