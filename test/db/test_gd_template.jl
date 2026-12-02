@@ -31,6 +31,10 @@ _alias_skip(x) =
     isbits(x) ||
     x isa Union{Symbol, String, Module, DataType, Union, UnionAll, Core.SimpleVector}
 
+# A field read that names its order on an `@atomic` field (THR-LS1c: `gd._generation`, `ld.alerted`), a plain one elsewhere.
+_getf(x, i::Int) = Base.isfieldatomic(typeof(x), i) ? getfield(x, i, :acquire) : getfield(x, i)
+_getf(x, f::Symbol) = _getf(x, Base.fieldindex(typeof(x), f))
+
 # Every mutable object reachable from `root` through fields and array elements (strings, symbols and types left out).
 # Explicit stack: a clause list is a linked list as long as the predicate.
 function _reachable_mutables(root)
@@ -51,7 +55,7 @@ function _reachable_mutables(root)
             end
         else
             for i in 1:nfields(x)
-                isdefined(x, i) && push!(stack, getfield(x, i))
+                isdefined(x, i) && push!(stack, _getf(x, i))
             end
         end
     end
@@ -152,7 +156,7 @@ const D0 = gd_digest(TMPL)
     @test length(D0) > 100                                          # non-vacuous: hundreds of built-in procedures
     nmut = 0
     for f in fieldnames(typeof(TMPL))
-        a, b = getfield(TMPL, f), getfield(c, f)
+        a, b = _getf(TMPL, f), _getf(c, f)
         al = _aliased_objects(a, b)
         @test isempty(al)                                           # field $f shares no mutable object
         isempty(_reachable_mutables(a)) || (nmut += 1)
@@ -167,14 +171,14 @@ end
 
 @testset "the alias check catches a shared table (negative control)" begin
     n = nfields(TMPL)
-    fields = Any[getfield(TMPL, i) for i in 1:n]
+    fields = Any[_getf(TMPL, i) for i in 1:n]
     shallow = typeof(TMPL)(fields...)                               # every field the template's own
     al = _aliased_objects(TMPL, shallow)
     # everything reachable from the template except the template object itself (`shallow` is a new object)
     @test length(al) == length(_reachable_mutables(TMPL)) - 1
     @test !any(x -> x === TMPL, al)
     c = LK.copy_global_data(TMPL)
-    cf = Any[getfield(c, i) for i in 1:n]
+    cf = Any[_getf(c, i) for i in 1:n]
     cf[Base.fieldindex(typeof(TMPL), :atoms)] = TMPL.atoms
     half = typeof(TMPL)(cf...)                                      # a copy that shares only the atom table
     al = _aliased_objects(TMPL, half)

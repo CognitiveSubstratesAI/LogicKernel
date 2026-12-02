@@ -795,11 +795,11 @@ function _manifest_index(T)
         (LK.GLOBALLY_VISIBLE_CLAUSE, Tuple{C, UInt64}, true),
         (LK.global_generation, Tuple{GD}, true),
         (LK.current_generation, Tuple{GD, D}, true),
-        (LK.next_generation!, Tuple{GD, D}, true), (LK.max_generation, Tuple{D}, true),
+        (LK.next_generation!, Tuple{GD, D}, false), (LK.max_generation, Tuple{D}, true),   # THR-LS1c: takes L_GENERATION (PL_LOCK: allocating)
         (LK.setGenerationFrame, Tuple{GD, D}, true),
         # TX1c: the forms with the transaction state (pl-inline.h)
         (LK.current_generation, Tuple{GD, LD, D}, true),
-        (LK.next_generation!, Tuple{GD, LD, D}, true),
+        (LK.next_generation!, Tuple{GD, LD, D}, false),                                    # THR-LS1c: as above
         (LK.max_generation, Tuple{LD, D}, true),
         (LK.setGenerationFrame, Tuple{GD, LD, D}, true),
         # src/pl-thread.jl, src/pl-gc.jl

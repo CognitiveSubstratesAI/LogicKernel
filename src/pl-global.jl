@@ -285,7 +285,8 @@ and the `user` module, whose procedure table holds the database's predicates. Fi
 upstream's, nesting flattened (`procedures.dirty` is `procedures_dirty`).
 """
 mutable struct PL_global_data{T}
-    _generation::gen_t                                          # generation of the database
+    @atomic _generation::gen_t                                  # generation of the database (`volatile gen_t`, pl-global.h:122:
+                                                                # Julia has no volatile; @atomic, acquire loads and release stores)
     procedures_dirty::Dict{Definition{T}, dirty_def_info{T}}    # procedures.dirty
     clauses_cgc_active::Bool                                    # clauses.cgc_active: CGC running
     const functors_control::ControlFunctors                     # functors.array's CONTROL_F
@@ -1261,7 +1262,7 @@ end
 # and `sourceFile` (src/pl-incl.jl).
 function Base.show(io::IO, gd::PL_global_data{T}) where {T}
     print(io, "PL_global_data{", T, "}(modules=", length(gd.modules.modules))
-    print(io, ", files=", length(gd.files_array), ", generation=", gd._generation)
+    print(io, ", files=", length(gd.files_array), ", generation=", (@atomic :acquire gd._generation))
     print(io, ", bootsession=", gd.bootsession, ")")
     return nothing
 end

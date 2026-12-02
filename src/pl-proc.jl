@@ -738,10 +738,13 @@ function _assertDefinition!(
             return nothing
         end
     else
-        gd._generation += 1                             # PL_LOCK(L_GENERATION)
-        clause.generation_created = gd._generation
+        PL_LOCK(gd, L_GENERATION)                       # pl-proc.c:1474-1477
+        gen = (@atomic :monotonic gd._generation) + gen_t(1)
+        @atomic :release gd._generation = gen
+        clause.generation_created = gen                 # clause->generation.created = ++GD->_generation
         clause.generation_erased =
             ld === nothing ? max_generation(def) : max_generation(ld, def)
+        PL_UNLOCK(gd, L_GENERATION)
     end
     if ld === nothing
         setLastModifiedPredicate!(gd, def, clause.generation_created)   # setLastModifiedPredicate(def, …created, TWF_ASSERT)
@@ -809,11 +812,14 @@ function retract_clause!(
             return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :transaction_generations))
         end
     else
-        if clause.generation_erased >= gd._generation  # PL_LOCK(L_GENERATION)
-            egen = gd._generation + 1
+        PL_LOCK(gd, L_GENERATION)                       # pl-proc.c:1663-1670
+        gen = @atomic :monotonic gd._generation
+        if clause.generation_erased >= gen
+            egen = gen + gen_t(1)
             clause.generation_erased = egen
-            gd._generation = egen
+            @atomic :release gd._generation = egen      # MEMORY_RELEASE(); GD->_generation = egen
         end
+        PL_UNLOCK(gd, L_GENERATION)
     end
     if (clause.flags & CL_ERASED) != 0
         return false
@@ -1229,42 +1235,50 @@ function _resetProcedure!(
 end
 
 # PORT: pl-proc.c removeClausesPredicate
-# DIVERGES: no threads, statistics (`erased_size`, `erased`, `dirty`, `code_size`), debug registration (`registerRetracted`)
-# or final-cleanup branch (`CLN_DATA`); the database `gd` is an argument.
+# (pl-proc.c:1568-1633 at the pin) The marking runs under `L_GENERATION` as upstream's; the region is a try/finally (DIVERGES,
+# forced: a Julia exception inside it would leave the C lock held; path to close: none needed, the C cannot raise there).
+# DIVERGES: no `acquire_def`/`release_def`, statistics (`erased_size`, `erased`, `dirty`, `code_size`), debug registration
+# (`registerRetracted`) or final-cleanup branch (`CLN_DATA`); the database `gd` is an argument.
 "Mark every clause of `def` that comes from source file `sfindex` (0: any) erased; the number marked (pl-proc.c)."
 function removeClausesPredicate!(
     gd::PL_global_data{T}, def::Definition{T}, sfindex::Integer, fromfile::Bool
 )::Int where {T}
     (def.flags & P_THREAD_LOCAL) != 0 && return 0
     deleted = 0
-    update = global_generation(gd) + 1
-    c = def.impl_clauses.first_clause
-    while c !== nothing
-        cl = c.clause::Clause{T}
-        next = c.next
-        if (sfindex == 0 || sfindex == cl.owner_no) &&
-            (!fromfile || cl.line_no > 0) &&
-            (cl.flags & CL_ERASED) == 0
-            cl.flags |= CL_ERASED
-            cl.generation_erased = update
-            deleted += 1
-            def.impl_clauses.number_of_clauses -= 0x00000001
-            def.impl_clauses.erased_clauses += 1
-            if (cl.flags & UNIT_CLAUSE) == 0
-                def.impl_clauses.number_of_rules -= 0x00000001
+    PL_LOCK(gd, L_GENERATION)
+    try
+        update = global_generation(gd) + 1
+        c = def.impl_clauses.first_clause
+        while c !== nothing
+            cl = c.clause::Clause{T}
+            next = c.next
+            if (sfindex == 0 || sfindex == cl.owner_no) &&
+                (!fromfile || cl.line_no > 0) &&
+                (cl.flags & CL_ERASED) == 0
+                cl.flags |= CL_ERASED
+                cl.generation_erased = update
+                deleted += 1
+                def.impl_clauses.number_of_clauses -= 0x00000001
+                def.impl_clauses.erased_clauses += 1
+                if (cl.flags & UNIT_CLAUSE) == 0
+                    def.impl_clauses.number_of_rules -= 0x00000001
+                end
+                deleteActiveClauseFromIndexes!(def, cl)
             end
-            deleteActiveClauseFromIndexes!(def, cl)
+            c = next
         end
-        c = next
+        @atomic :release gd._generation = update
+    finally
+        PL_UNLOCK(gd, L_GENERATION)
     end
-    gd._generation = update
     deleted > 0 && registerDirtyDefinition!(gd, def)
     return deleted
 end
 
 # PORT: pl-proc.c reconsultFinalizePredicate
 # (swipl-devel 18168e62, src/pl-proc.c:1914-1976)
-# DIVERGES: no threads or locks (`PL_LOCK(L_GENERATION)`, `acquire_def`), no statistics (`code_size`, `erased_size`, `erased`, `dirty`), no
+# The marking runs under `L_GENERATION` (pl-proc.c:1922-1948), a try/finally as `removeClausesPredicate!` (DIVERGES, forced, named there).
+# DIVERGES: no `acquire_def`/`release_def`, no statistics (`code_size`, `erased_size`, `erased`, `dirty`), no
 # `registerRetracted` and no `clearBreakPointsClause` (no debugger registry, as `removeClausesPredicate!`), no debug messages; the database
 # and the local data are arguments (`setLastModifiedPredicate!` takes `ld`).
 "Finalize a reloaded predicate: the clauses the reload left at its magic generation are erased and the new ones created, at one new generation (pl-proc.c)."
@@ -1276,28 +1290,34 @@ function reconsultFinalizePredicate(
         deleted = 0
         added = 0
 
-        update = global_generation(gd) + gen_t(1)
-        cref = def.impl_clauses.first_clause
-        while cref !== nothing
-            cl = cref.clause::Clause{T}
+        PL_LOCK(gd, L_GENERATION)
+        update = gen_t(0)
+        try
+            update = global_generation(gd) + gen_t(1)
+            cref = def.impl_clauses.first_clause
+            while cref !== nothing
+                cl = cref.clause::Clause{T}
 
-            if cl.generation_erased == rl.reload_gen && (cl.flags & CL_ERASED) == 0
-                cl.flags |= CL_ERASED
-                cl.generation_erased = update
-                deleted += 1
-                def.impl_clauses.number_of_clauses -= 0x00000001
-                def.impl_clauses.erased_clauses += 1
-                if (cl.flags & UNIT_CLAUSE) == 0
-                    def.impl_clauses.number_of_rules -= 0x00000001
+                if cl.generation_erased == rl.reload_gen && (cl.flags & CL_ERASED) == 0
+                    cl.flags |= CL_ERASED
+                    cl.generation_erased = update
+                    deleted += 1
+                    def.impl_clauses.number_of_clauses -= 0x00000001
+                    def.impl_clauses.erased_clauses += 1
+                    if (cl.flags & UNIT_CLAUSE) == 0
+                        def.impl_clauses.number_of_rules -= 0x00000001
+                    end
+                    deleteActiveClauseFromIndexes!(def, cl)
+                elseif cl.generation_created == rl.reload_gen
+                    cl.generation_created = update
+                    added += 1
                 end
-                deleteActiveClauseFromIndexes!(def, cl)
-            elseif cl.generation_created == rl.reload_gen
-                cl.generation_created = update
-                added += 1
+                cref = cref.next
             end
-            cref = cref.next
+            @atomic :release gd._generation = update
+        finally
+            PL_UNLOCK(gd, L_GENERATION)
         end
-        gd._generation = update
 
         if added != 0 || deleted != 0
             flags = UInt32(0)

@@ -132,8 +132,9 @@ function visibleClauseCNT(ld, cl::Clause{T}, gen::gen_t)::Bool where {T}
 end
 
 # PORT: pl-inline.h global_generation
+# (pl-inline.h:692-695 at the pin: a read of the `volatile` field; here an acquire load, a plain load on x86-64)
 "The generation of the database (pl-inline.h)."
-global_generation(gd::PL_global_data)::gen_t = gd._generation
+global_generation(gd::PL_global_data)::gen_t = @atomic :acquire gd._generation
 
 # PORT: pl-inline.h current_generation
 # DIVERGES: two forms. With `ld` upstream's (pl-inline.h:690-697): the transaction's generation for a predicate with P_TRANSACT while a
@@ -152,15 +153,18 @@ function current_generation(
 end
 
 # PORT: pl-inline.h next_generation
-# DIVERGES: two forms; no `L_GENERATION` lock (no threads). Without `ld` the next global generation. With `ld` upstream's
+# DIVERGES: two forms. Without `ld` the next global generation, under `L_GENERATION` (pl-inline.h:717-719). With `ld` upstream's
 # (pl-inline.h:706-722): inside a transaction, for a predicate with P_TRANSACT, the transaction's next generation, 0 when its space
 # (`gen_max`) is used up. Upstream's database starts at generation 1 (`setupProlog` calls it), the kernel's at 0
 # (`gen_t(0)`, src/pl-global.jl): not observable from Prolog. (The assert and retract paths increment
 # the generation inline, as upstream's do.)
 "Advance the database generation; the new generation (pl-inline.h)."
 function next_generation!(gd::PL_global_data{T}, def::Definition{T})::gen_t where {T}
-    gd._generation += 1
-    return gd._generation
+    PL_LOCK(gd, L_GENERATION)
+    gen = (@atomic :monotonic gd._generation) + gen_t(1)        # gen = ++GD->_generation (read and store under the lock)
+    @atomic :release gd._generation = gen
+    PL_UNLOCK(gd, L_GENERATION)
+    return gen
 end
 function next_generation!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}

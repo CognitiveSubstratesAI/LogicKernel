@@ -12,7 +12,11 @@
 #   * ls08 the lock hygiene: a lock held through every row is released, `isCurrentModule` under a held L_MODULE is the relock error and `_lookupHTable_modules` the read for it;
 #   * ls09 `LOCKMODULE`/`UNLOCKMODULE` (pl-thread.h:332-333) count and refuse a relock;
 #   * ls11 how often each site takes its lock on one task (a dropped lock changes the count); ls12 each site waits for a held lock (a collision is counted);
-#   * ls10 an uncontended lock/unlock pair allocates nothing (the pattern of test/core_lang/test_local_stack.jl: a warm call, then `@allocated(f(x)) == 0`).
+#   * ls10 an uncontended lock/unlock pair allocates nothing (the pattern of test/core_lang/test_local_stack.jl: a warm call, then `@allocated(f(x)) == 0`);
+#   * THR-LS1c, the generation of the database (`gd._generation`, `@atomic`; `L_GENERATION` at pl-inline.h:717-719, pl-proc.c:1474-1477, 1580-1607,
+#     1663-1670, 1922-1948, pl-transaction.c:308-343): ls13 N tasks bump it K times each (the total is exact, each generation handed out once);
+#     ls14 one task, each site takes the lock once and advances the generation by one; ls15 a site waits for a held L_GENERATION and builds on the
+#     holder's update (a site that read before the lock, or took none, answers the stale generation); ls16 an uncontended bump allocates nothing.
 # With one Julia thread (`Threads.nthreads() == 1`) the tasks interleave at yield points only: the rows hold, but they stress less.
 # NOT RUN when written (edit-only, 2026-12-02): every row is "UNVERIFIED on the kernel: the gate decides".
 using Test, LogicKernel
@@ -369,4 +373,126 @@ end
     for cm in (m.mutex, LSGD.modules.mutex, LSGD.atoms.mutex, LSGD.functors.mutex)
         @test cm.lock_count == 0 && !islocked(cm.mutex)
     end
+end
+
+# ── THR-LS1c: the generation of the database ─────────────────────────────────────────────────────
+_ls_gm() = LSGD.mutexes[LK.L_GENERATION + 1]
+
+"The fact `name(k)` compiled for `user:name/1` on this task (not asserted): `(procedure, clause)`."
+function _ls_fact(ld, name::Symbol, k::Int)
+    m = LK.MODULE_user(LSGD)
+    proc = LK.lookupProcedure(lk_sym(_P, name), 1, m)
+    head = mk_expr(_P, _P[lk_sym(_P, name), lk_gnd(_P, k)])
+    cl = LK.compileClause(LSGD, ld, head, nothing, proc, m)
+    return proc, cl::LK.Clause{_P}
+end
+
+# ROW ls13: the counter under N tasks
+@testset "ls13 next_generation!: N tasks bump K times each: the total is exact, each generation handed out once, L_GENERATION per bump (THR-LS1c)" begin
+    K = 2000
+    cm = _ls_gm()
+    def = LK.lookupProcedure(lk_sym(_P, :ls13_p), 0, LK.MODULE_user(LSGD)).definition
+    g0 = LK.global_generation(LSGD)
+    c0 = cm.count
+    got = _tasks() do i
+        v = Vector{LK.gen_t}(undef, K)
+        for j in 1:K
+            v[j] = LK.next_generation!(LSGD, def)
+            j % 64 == 0 && yield()
+        end
+        v
+    end
+    gens = reduce(vcat, got)
+    @test LK.global_generation(LSGD) == g0 + LSNT * K                # no lost update
+    @test length(gens) == LSNT * K && allunique(gens)                # gen = ++GD->_generation under the lock: one task per generation
+    @test minimum(gens) == g0 + 1 && maximum(gens) == g0 + LSNT * K
+    @test all(issorted, got)                                         # a task's own generations rise
+    @test cm.count == c0 + LSNT * K                                  # one hold per bump (pl-inline.h:717-719)
+    @test cm.lock_count == 0 && !islocked(cm.mutex)
+end
+
+# ROW ls14: one task, every site: the lock once, the generation one up
+@testset "ls14 one task: assert, retract, removeClausesPredicate!, transaction_commit take L_GENERATION once and advance the generation by one (THR-LS1c)" begin
+    ld = LK.PL_local_data{_P}(LSGD)
+    cm = _ls_gm()
+    proc, cl = _ls_fact(ld, :ls14_f, 1)
+    def = proc.definition
+    g0, c0 = LK.global_generation(LSGD), cm.count
+    LK.assertDefinition!(LSGD, def, cl, LK.CL_END)                   # pl-proc.c:1474-1477
+    @test cl.generation_created == g0 + 1 && LK.global_generation(LSGD) == g0 + 1
+    @test cm.count == c0 + 1
+    @test LK.retract_clause!(LSGD, nothing, cl, LK.gen_t(0))         # pl-proc.c:1663-1670
+    @test cl.generation_erased == g0 + 2 && LK.global_generation(LSGD) == g0 + 2
+    @test cm.count == c0 + 2
+    _, cl2 = _ls_fact(ld, :ls14_f, 2)
+    LK.assertDefinition!(LSGD, def, cl2, LK.CL_END)
+    @test cm.count == c0 + 3
+    @test LK.removeClausesPredicate!(LSGD, def, 0, false) == 1       # pl-proc.c:1580-1607 (the clause retracted above is not counted)
+    @test cl2.generation_erased == g0 + 4 && LK.global_generation(LSGD) == g0 + 4
+    @test cm.count == c0 + 4
+    _, cl3 = _ls_fact(ld, :ls14_g, 1)
+    LK.tr_clause_table(ld.transaction)[cl3] = LK.GEN_ASSERTZ
+    @test LK.transaction_commit(LSGD, ld)                            # pl-transaction.c:308-343
+    @test cl3.generation_created == g0 + 5 && LK.global_generation(LSGD) == g0 + 5
+    @test cm.count == c0 + 5
+    @test cm.lock_count == 0 && !islocked(cm.mutex)
+end
+
+# ROW ls15: a site waits for the held lock and builds on the holder's update
+"Hold L_GENERATION in a task, run `f()` in another, raise the generation by 5 under the hold, release: `(waited, g0, result)`."
+function _ls_gen_blocked(f)
+    cm = _ls_gm()
+    held = Base.Event()
+    release = Base.Event()
+    t1 = Threads.@spawn begin
+        LK.PL_LOCK(LSGD, LK.L_GENERATION)
+        notify(held)
+        wait(release)
+        @atomic LSGD._generation = (@atomic LSGD._generation) + LK.gen_t(5)    # the holder's own update
+        LK.PL_UNLOCK(LSGD, LK.L_GENERATION)
+    end
+    wait(held)
+    g0 = LK.global_generation(LSGD)
+    k0 = cm.collisions
+    t2 = Threads.@spawn f()
+    timedwait(() -> istaskdone(t2) || cm.collisions == k0 + 1, 30.0)
+    waited = !istaskdone(t2) && cm.collisions == k0 + 1
+    notify(release)
+    wait(t1)
+    return waited, g0, fetch(t2)
+end
+
+@testset "ls15 a generation site waits for L_GENERATION and builds on the holder's update: next_generation!, assert, retract, removeClausesPredicate!, transaction_commit (THR-LS1c)" begin
+    ld = LK.PL_local_data{_P}(LSGD)
+    def0 = LK.lookupProcedure(lk_sym(_P, :ls15_p), 0, LK.MODULE_user(LSGD)).definition
+    waited, g0, r = _ls_gen_blocked(() -> LK.next_generation!(LSGD, def0))
+    @test waited && r == g0 + 6 && LK.global_generation(LSGD) == g0 + 6
+    proc, cl = _ls_fact(ld, :ls15_f, 1)
+    def = proc.definition
+    waited, g0, r = _ls_gen_blocked(() -> (LK.assertDefinition!(LSGD, def, cl, LK.CL_END); cl.generation_created))
+    @test waited && r == g0 + 6 && LK.global_generation(LSGD) == g0 + 6
+    waited, g0, r = _ls_gen_blocked(() -> (LK.retract_clause!(LSGD, nothing, cl, LK.gen_t(0)); cl.generation_erased))
+    @test waited && r == g0 + 6 && LK.global_generation(LSGD) == g0 + 6
+    _, cl2 = _ls_fact(ld, :ls15_f, 2)
+    LK.assertDefinition!(LSGD, def, cl2, LK.CL_END)
+    waited, g0, r = _ls_gen_blocked(() -> (LK.removeClausesPredicate!(LSGD, def, 0, false); cl2.generation_erased))
+    @test waited && r == g0 + 6 && LK.global_generation(LSGD) == g0 + 6
+    _, cl3 = _ls_fact(ld, :ls15_g, 1)
+    LK.tr_clause_table(ld.transaction)[cl3] = LK.GEN_ASSERTZ
+    waited, g0, r = _ls_gen_blocked(() -> (LK.transaction_commit(LSGD, ld); cl3.generation_created))
+    @test waited && r == g0 + 6 && LK.global_generation(LSGD) == g0 + 6
+    cm = _ls_gm()
+    @test cm.lock_count == 0 && !islocked(cm.mutex)
+end
+
+# ROW ls16: the hot path allocates nothing
+_ls_gen!(def) = (LK.next_generation!(LSGD, def); nothing)
+_ls_gget() = (LK.global_generation(LSGD); nothing)
+
+@testset "ls16 an uncontended next_generation! and a global_generation read allocate nothing (THR-LS1c)" begin
+    def = LK.lookupProcedure(lk_sym(_P, :ls16_p), 0, LK.MODULE_user(LSGD)).definition
+    _ls_gen!(def); _ls_gget()                                        # warm: compile before measuring
+    @test @allocated(_ls_gen!(def)) == 0
+    @test @allocated(_ls_gget()) == 0
+    @test _ls_gm().lock_count == 0
 end

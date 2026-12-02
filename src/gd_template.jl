@@ -98,16 +98,19 @@ field in the struct's order, each by its policy, so the copy follows the struct.
     names = fieldnames(gd)
     types = fieldtypes(gd)
     args = Expr[]
-    for (f, ft) in zip(names, types)
+    for (i, (f, ft)) in enumerate(zip(names, types))
         policy = get(GD_COPY_POLICY, f, :deep)
+        # an `@atomic` field (THR-LS1c: `_generation`) is read with an explicit order
+        field_read = Base.isfieldatomic(gd, i) ? :(getfield(gd, $(QuoteNode(f)), :acquire)) :
+            :(getfield(gd, $(QuoteNode(f))))
         if policy === :streams
-            push!(args, :(_copy_stream_free(getfield(gd, $(QuoteNode(f))))::$ft))
+            push!(args, :(_copy_stream_free($field_read)::$ft))
         elseif policy === :reset
             push!(args, :($(getfield(GD_COPY_RESET, f))::$ft))     # the start-up value, a literal of the field's type
         elseif policy === :main_thread
-            push!(args, :(_copy_main_thread(getfield(gd, $(QuoteNode(f))), stay)::$ft))
+            push!(args, :(_copy_main_thread($field_read, stay)::$ft))
         elseif policy === :deep
-            push!(args, :(Base.deepcopy_internal(getfield(gd, $(QuoteNode(f))), stay)::$ft))
+            push!(args, :(Base.deepcopy_internal($field_read, stay)::$ft))
         else
             error("copy_global_data: field $f has the unknown policy $policy")
         end
