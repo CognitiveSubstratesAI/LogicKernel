@@ -350,7 +350,7 @@ end
 # atom word that reaches a cell or a clause's code comes from `_atom_word!`, which records the
 # symbol, so a miss is a broken invariant. An atom holding the character 0 is no exception since
 # NUL-ATOM-1: its `Symbol` carries the character as `C0 80` (term_interface.jl `_sym_encode_text`), and
-# `_atom_word!` records it like any other (the former `AtomNotRepresentableError` is gone). The miss
+# `_atom_word!` records it like any other (no atom is refused at the symbol store any more). The miss
 # builds its error inside the `throw`, so the read itself allocates nothing (`deRef` stays
 # allocation-free).
 "The interface symbol of the atom word `w`."
