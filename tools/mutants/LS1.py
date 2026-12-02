@@ -17,7 +17,7 @@
 # test_procedures), `current_predicate` (test_assert_swipl, test_clause_swipl, test_pr1_swipl, test_autoload_swipl, test_boot_image_swipl) and '$dwim_predicate' (test_dwim_swipl).
 # THR-LS1c (LS1-G1 to LS1-G6): `L_GENERATION` at the generation sites, killed BY COUNT (ls14, ls13) and by a held lock whose holder raises the generation
 # (ls15: a site that took no lock, or read before it, answers the stale generation); targets GN adds test_transaction_swipl and test_generation_swipl.
-# reconsultFinalizePredicate's region (pl-proc.c:1922-1948) has no mutant yet: no row reaches it with a held lock (left for the next piece).
+# LS1-G7: reconsultFinalizePredicate's region (pl-proc.c:1922-1948), killed by ls17 (the hold count and a held lock); targets GR adds the reload files.
 TARGETS = [
     "test/thread/test_lock_sites.jl",
     "test/thread/test_th1b_locks.jl",
@@ -39,6 +39,8 @@ TARGETS = [
     "test/core_lang/test_dwim_swipl.jl",
     "test/core_lang/test_transaction_swipl.jl",
     "test/core_lang/test_generation_swipl.jl",
+    "test/db/test_reload_blocks_swipl.jl",
+    "test/files/test_reload_swipl.jl",
 ]
 # the rows that run on every site (the first four) and the Prolog-level ones
 LS = ["test/thread/test_lock_sites.jl", "test/thread/test_th1b_locks.jl"]
@@ -58,6 +60,7 @@ GN = LS + [
     "test/core_lang/test_pr1_swipl.jl", "test/core_lang/test_transaction_swipl.jl", "test/core_lang/test_generation_swipl.jl",
     "test/db/test_assert_swipl.jl",
 ]
+GR = GN + ["test/db/test_reload_blocks_swipl.jl", "test/files/test_reload_swipl.jl"]
 P = "src/pl-proc.jl"
 W = "src/pl-dwim.jl"
 M = "src/pl-modul.jl"
@@ -215,4 +218,8 @@ MUTANTS = [
          file=PT, targets=GN,
          old='        PL_LOCK(gd, L_GENERATION)\n        gen_commit = gen_t(0)\n        try\n            gen_commit = global_generation(gd) + 1\n            for (cl, lgen) in clauses\n                if IS_ASSERT_GEN(lgen)\n                    if (cl.flags & CL_ERASED) == 0\n                        cl.generation_erased = GEN_MAX\n                        cl.generation_created = gen_commit\n                    else\n                        cl.generation_erased = GEN_TR_ASSERT_ERASE\n                        cl.generation_created = GEN_TR_ASSERT_ERASE\n                    end\n                else\n                    retract_clause_gen(cl, gen_commit)\n                end\n            end\n            @atomic :release gd._generation = gen_commit\n        finally\n            PL_UNLOCK(gd, L_GENERATION)\n        end\n',
          new='        nothing\n        gen_commit = gen_t(0)\n        try\n            gen_commit = global_generation(gd) + 1\n            for (cl, lgen) in clauses\n                if IS_ASSERT_GEN(lgen)\n                    if (cl.flags & CL_ERASED) == 0\n                        cl.generation_erased = GEN_MAX\n                        cl.generation_created = gen_commit\n                    else\n                        cl.generation_erased = GEN_TR_ASSERT_ERASE\n                        cl.generation_created = GEN_TR_ASSERT_ERASE\n                    end\n                else\n                    retract_clause_gen(cl, gen_commit)\n                end\n            end\n            @atomic :release gd._generation = gen_commit\n        finally\n            nothing\n        end\n'),
+    dict(id='LS1-G7 reconsultFinalizePredicate takes no L_GENERATION (pl-proc.c:1922-1948) (aimed by ls17: the hold count; the stale generation)',
+         file=P, targets=GR,
+         old='        PL_LOCK(gd, L_GENERATION)\n        update = gen_t(0)\n        try\n            update = global_generation(gd) + gen_t(1)\n            cref = def.impl_clauses.first_clause\n            while cref !== nothing\n                cl = cref.clause::Clause{T}\n\n                if cl.generation_erased == rl.reload_gen && (cl.flags & CL_ERASED) == 0\n                    cl.flags |= CL_ERASED\n                    cl.generation_erased = update\n                    deleted += 1\n                    def.impl_clauses.number_of_clauses -= 0x00000001\n                    def.impl_clauses.erased_clauses += 1\n                    if (cl.flags & UNIT_CLAUSE) == 0\n                        def.impl_clauses.number_of_rules -= 0x00000001\n                    end\n                    deleteActiveClauseFromIndexes!(def, cl)\n                elseif cl.generation_created == rl.reload_gen\n                    cl.generation_created = update\n                    added += 1\n                end\n                cref = cref.next\n            end\n            @atomic :release gd._generation = update\n        finally\n            PL_UNLOCK(gd, L_GENERATION)\n        end\n',
+         new='        nothing\n        update = gen_t(0)\n        try\n            update = global_generation(gd) + gen_t(1)\n            cref = def.impl_clauses.first_clause\n            while cref !== nothing\n                cl = cref.clause::Clause{T}\n\n                if cl.generation_erased == rl.reload_gen && (cl.flags & CL_ERASED) == 0\n                    cl.flags |= CL_ERASED\n                    cl.generation_erased = update\n                    deleted += 1\n                    def.impl_clauses.number_of_clauses -= 0x00000001\n                    def.impl_clauses.erased_clauses += 1\n                    if (cl.flags & UNIT_CLAUSE) == 0\n                        def.impl_clauses.number_of_rules -= 0x00000001\n                    end\n                    deleteActiveClauseFromIndexes!(def, cl)\n                elseif cl.generation_created == rl.reload_gen\n                    cl.generation_created = update\n                    added += 1\n                end\n                cref = cref.next\n            end\n            @atomic :release gd._generation = update\n        finally\n            nothing\n        end\n'),
 ]

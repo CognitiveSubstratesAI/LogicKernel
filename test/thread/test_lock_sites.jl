@@ -496,3 +496,36 @@ _ls_gget() = (LK.global_generation(LSGD); nothing)
     @test @allocated(_ls_gget()) == 0
     @test _ls_gm().lock_count == 0
 end
+
+# ROW ls17: reconsultFinalizePredicate's region (pl-proc.c:1922-1948): the lock once, and a held lock makes it wait
+"A reload of `user:name/1` with the fact `name(1)` left at the reload generation and `name(2)` created at it: `(rl, def, r, old, new)`."
+function _ls_reload(ld, name::Symbol)
+    proc, cl1 = _ls_fact(ld, name, 1)
+    def = proc.definition
+    LK.assertDefinition!(LSGD, def, cl1, LK.CL_END)
+    _, cl2 = _ls_fact(ld, name, 2)
+    LK.assertDefinition!(LSGD, def, cl2, LK.CL_END)
+    rl = LK.sf_reload{_P}(
+        IdDict{LK.Procedure{_P}, LK.p_reload{_P}}(), LK.GEN_RELOAD, 0, IdDict{LK.module_t{_P}, LK.m_reload{_P}}(), UInt32(0)
+    )
+    cl1.generation_erased = rl.reload_gen                            # what the reload left (delete_pending_clauses)
+    cl2.generation_created = rl.reload_gen                           # what the reload added (assertProcedureSource)
+    r = LK.p_reload{_P}(def, LK.gen_t(0), nothing, nothing, UInt64(LK.P_MODIFIED), UInt32(0))
+    return rl, def, r, cl1, cl2
+end
+
+@testset "ls17 reconsultFinalizePredicate takes L_GENERATION once, moves both clauses to one new generation, waits for a held lock (THR-LS1c)" begin
+    ld = LK.PL_local_data{_P}(LSGD)
+    cm = _ls_gm()
+    rl, def, r, cl1, cl2 = _ls_reload(ld, :ls17_f)
+    g0, c0 = LK.global_generation(LSGD), cm.count
+    LK.reconsultFinalizePredicate(LSGD, ld, rl, def, r)
+    @test cm.count == c0 + 1
+    @test cl1.generation_erased == g0 + 1 && (cl1.flags & LK.CL_ERASED) != 0
+    @test cl2.generation_created == g0 + 1 && LK.global_generation(LSGD) == g0 + 1
+    rl, def, r, cl1, cl2 = _ls_reload(ld, :ls17_g)
+    waited, g0, gen = _ls_gen_blocked(() -> (LK.reconsultFinalizePredicate(LSGD, ld, rl, def, r); cl2.generation_created))
+    @test waited && gen == g0 + 6 && LK.global_generation(LSGD) == g0 + 6
+    @test cl1.generation_erased == g0 + 6
+    @test cm.lock_count == 0 && !islocked(cm.mutex)
+end
