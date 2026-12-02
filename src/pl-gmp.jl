@@ -323,16 +323,17 @@ function gmp_check_size_limit(ld::PL_local_data, bytes::UInt64)::Bool
 end
 
 # ORIGINAL: the size of a function's result against `max_integer_size`: the bytes of the limbs of an integer, or of a
-# rational's numerator and denominator (GMP's `mpz_alloc` of the result is these, up to one limb): see `gmp_check_size_limit`.
+# rational's numerator and denominator, plus one limb (swipl 10.1.20's measured allocation: `1<<7999`, 125 limbs, raises
+# under a limit of 1000 bytes): see `gmp_check_size_limit`.
 "Whether the integer or rational `r` is within `max_integer_size` (the tripwire is raised otherwise); true for any other type."
 function gmp_check_number(ld::PL_local_data, r::number)::Bool
     ld.gmp_max_integer_size == typemax(UInt64) && return true
     t = r.type
     if t === V_MPZ
-        return gmp_check_size_limit(ld, _mpz_limbs(r.mpz) * 8)
+        return gmp_check_size_limit(ld, (_mpz_limbs(r.mpz) + 1) * 8)
     elseif t === V_MPQ
-        gmp_check_size_limit(ld, _mpz_limbs(r.mpq.num) * 8) || return false
-        return gmp_check_size_limit(ld, _mpz_limbs(r.mpq.den) * 8)
+        gmp_check_size_limit(ld, (_mpz_limbs(r.mpq.num) + 1) * 8) || return false
+        return gmp_check_size_limit(ld, (_mpz_limbs(r.mpq.den) + 1) * 8)
     end
     return true
 end

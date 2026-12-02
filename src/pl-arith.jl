@@ -3954,9 +3954,9 @@ function set_arith_restraint(
     if inf !== nothing && sym_key(inf) == sym_key(mk_sym(T, :infinite))
         return typemax(UInt64)
     end
-    v = PL_get_size_ex(ld, t)
+    v = PL_get_size_ex(ld, t, UInt64)
     v === nothing && return nothing
-    return UInt64(max(v, min))
+    return max(v, UInt64(min))
 end
 
 # PORT: pl-arith.c set_restraint_action as set_arith_restraint_action
