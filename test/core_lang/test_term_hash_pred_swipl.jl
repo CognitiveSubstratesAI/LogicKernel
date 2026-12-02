@@ -1,7 +1,7 @@
 # ORIGINAL: a LIVE differential of term_hash/2 (pl-termhash.c:306-319), term_hash/4 (pl-prims.c termHashValue4) and
 # variant_hash/2, variant_sha1/2 (pl-termhash.c:659-692) against swipl at the pin (18168e62, 10.1.20); audit D-0894. Rows:
 #   th01-th50 term_hash/2 (atoms, every number class, strings, compounds, non-ground: the key stays unbound), tq01-tq42
-#   term_hash/4 (depth, range, every error), vh01-vh24 variant_hash/2, vs01-vs26 variant_sha1/2; cy01-cy35 a CYCLIC argument (term_hash/2, term_hash/4: cy01, cy04, cy20-cy35; cy02, cy03, cy06-cy19: variant_hash/2 and variant_sha1/2 hash its canonical form with the prefix `C`).
+#   term_hash/4 (depth, range, every error), vh01-vh24 variant_hash/2, vs01-vs26 variant_sha1/2; cy01-cy40 a CYCLIC argument (term_hash/2, term_hash/4: cy01, cy04, cy20-cy40; cy02, cy03, cy06-cy19: variant_hash/2 and variant_sha1/2 hash its canonical form with the prefix `C`).
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run in order in one database, each wrapped in
 #     `catch(Goal, error(SsuE, _), R = raised(SsuE))`; the driver is test_bootpred3_swipl.jl's (`enc`oded answers).
 #   * Every answer line is swipl's, PINNED (the pinned swipl, run twice, byte-identical output); with `swipl` on PATH the
@@ -9,8 +9,8 @@
 #     40 hex digits (src/pl-termhash.jl header, DIVERGES 1).
 #   * No row hashes a string with a code above 0xff by term_hash (swipl leaves that undefined, the kernel hashes its UTF-8
 #     bytes); variant_hash and variant_sha1 of one (rows vh20, vs04) are swipl's UCS-4 bytes.
-#   * A CYCLIC argument (cy01-cy35): every row runs in a FRESH database and its kernel answer is swipl's pin, term_hash/2 and
-#     term_hash/4 (cy01, cy04, cy20-cy35: the cell walk, pl-termhash.c CYCLE_CONST and pl-prims.c visited) and the variant digests
+#   * A CYCLIC argument (cy01-cy40): every row runs in a FRESH database and its kernel answer is swipl's pin, term_hash/2 and
+#     term_hash/4 (cy01, cy04, cy20-cy40: the cell walk, pl-termhash.c CYCLE_CONST and pl-prims.c visited) and the variant digests
 #     (cy02, cy03, cy06-cy19) alike; no known difference is left. Row cy05 (term_hash/4 with depth 0 never descends) is the kernel's too.
 #   * Row vs16: a bare attributed variable to variant_sha1/2 is swipl's `instantiation_error` (type_error on an unbound term).
 using Test, LogicKernel
@@ -328,7 +328,12 @@ const _TH_CYCLIC = [
     ("cy32", raw"""X = [1,"s",2.5|X], thx_h(X, R)"""),
     ("cy33", raw"""X = f(Y,a), Y = g(X,b), thx_h4(X, 3, 1000000, R)"""),
     ("cy34", raw"""Y = h(X), X = f(X,a), thx_h(Y, R)"""),
-    ("cy35", raw"""Y = h(X), X = f(X,a), thx_h4(Y, -1, 1000000, R)""")
+    ("cy35", raw"""Y = h(X), X = f(X,a), thx_h4(Y, -1, 1000000, R)"""),
+    ("cy36", raw"""Y = k(h(X)), X = f(X,a), thx_h(Y, R)"""),
+    ("cy37", raw"""X = f(X,a), Y = r(X, g(X)), thx_h(Y, R)"""),
+    ("cy38", raw"""X = f(Z,Z,X), Z = g(a), thx_h4(X, -1, 1000000, R)"""),
+    ("cy39", raw"""X = [a,b,c,d|X], thx_h4(X, 3, 1000000, R)"""),
+    ("cy40", raw"""X = [a,b,c,d|X], thx_h4(X, 5, 1000000, R)""")
 ]
 
 # the driver's whole output, one line per case after `ok`: the PINNED swipl at 18168e62, two runs, byte-identical
@@ -513,7 +518,12 @@ const _TH_CY_PINNED = [
     "t_cy32 c[116,95,99,121,51,50]/1(i1720866694)",
     "t_cy33 c[116,95,99,121,51,51]/1(i81160)",
     "t_cy34 c[116,95,99,121,51,52]/1(i3463268058)",
-    "t_cy35 c[116,95,99,121,51,53]/1(i295022)"
+    "t_cy35 c[116,95,99,121,51,53]/1(i295022)",
+    "t_cy36 c[116,95,99,121,51,54]/1(i2840199678)",
+    "t_cy37 c[116,95,99,121,51,55]/1(i1683390873)",
+    "t_cy38 c[116,95,99,121,51,56]/1(i955485)",
+    "t_cy39 c[116,95,99,121,51,57]/1(i619841)",
+    "t_cy40 c[116,95,99,121,52,48]/1(i232414)"
 ]
 
 function _th_file(cs)::Tuple{String, Vector{String}}
@@ -602,7 +612,7 @@ _th_cypin(id::String) = only(filter(l -> startswith(l, "t_$id ") || l == "t_$id"
     end
 end
 
-@testset "a CYCLIC argument: swipl's answer (cy01-cy35)" begin
+@testset "a CYCLIC argument: swipl's answer (cy01-cy40)" begin
     for (i, (id, g)) in enumerate(_TH_CYCLIC)
         f, names = _th_file([(id, g)])
         kl = _th_kernel(f, names)
@@ -739,11 +749,12 @@ end
     @test _th_atom(_th_cypin("cy12")) == "free_of_attvar"                         # variant_sha1 of an attributed variable in a cyclic term
     @test _th_cypin("cy19") == "t_cy19"                                           # a bound wrong digest fails
     # term_hash/2 and term_hash/4 of a cyclic term: an integer when ground within the depth, the key unbound for a variable
-    for id in ("cy20", "cy21", "cy22", "cy23", "cy29", "cy32", "cy34")
+    for id in ("cy20", "cy21", "cy22", "cy23", "cy29", "cy32", "cy34", "cy36", "cy37")
         @test 0 <= _th_int(_th_cypin(id)) < 2^32
     end
     for (id, r) in
-        ("cy24" => 10^6, "cy25" => 10^6, "cy28" => 1000, "cy31" => 10^6, "cy33" => 10^6, "cy35" => 10^6)
+        ("cy24" => 10^6, "cy25" => 10^6, "cy28" => 1000, "cy31" => 10^6, "cy33" => 10^6, "cy35" => 10^6,
+        "cy38" => 10^6, "cy39" => 10^6, "cy40" => 10^6)
         @test 0 <= _th_int(_th_cypin(id)) < r
     end
     @test _th_atom(_th_cypin("cy26")) == "unbound" && _th_atom(_th_cypin("cy27")) == "unbound"   # a variable within the depth
