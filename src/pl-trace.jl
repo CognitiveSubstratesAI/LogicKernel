@@ -158,7 +158,8 @@ function is_meta_call(ld::PL_local_data{T}, fr::Int)::Bool where {T}
     parent = f.parent
     if parent != 0
         pf = ld.frames[parent]
-        if levelFrame(f) == levelFrame(pf) + 1 && ((f.predicate::Definition{T}).flags & P_FOREIGN) == 0
+        if levelFrame(f) == levelFrame(pf) + 1 &&
+            ((f.predicate::Definition{T}).flags & P_FOREIGN) == 0
             pcr = pf.clause
             pcr === nothing && return false
             cl = pcr.clause
@@ -196,7 +197,8 @@ function isDebugFrame(ld::PL_local_data{T}, FR::Int, port::Int)::Bool where {T}
             return false                                # noprof system-system
         end
 
-        while parent != 0 && (((ld.frames[parent].predicate::Definition{T}).flags & P_NOPROFILE) != 0)
+        while parent != 0 &&
+              (((ld.frames[parent].predicate::Definition{T}).flags & P_NOPROFILE) != 0)
             parent = ld.frames[parent].parent           # parent=parent->parent
         end
     end
@@ -335,7 +337,9 @@ function clear_frame_vars(ld::PL_local_data{T}, target::Int)::Nothing where {T}
                     PC = nothing
                     ch = qf.saved_bfr
                 else
-                    error("clear_frame_vars: frame to clear not found on the environment chain")    # (upstream spins)
+                    error(
+                        "clear_frame_vars: frame to clear not found on the environment chain"
+                    )    # (upstream spins)
                 end
             end
         end
@@ -461,7 +465,8 @@ function prolog_frame_attribute(
     elseif kk == sym_key(mk_sym(T, :goal))
         put_frame_goal(ld, result, fr) || return false
     elseif kk == sym_key(mk_sym(T, :predicate_indicator))
-        unify_definition(gd, ld, gd.modules[m], result, def, 0, GP_NAMEARITY) || return false
+        unify_definition(gd, ld, gd.modules[m], result, def, 0, GP_NAMEARITY) ||
+            return false
     elseif kk == sym_key(mk_sym(T, :parent_goal))
         head = PL_new_term_ref(ld)
         a = PL_new_term_ref(ld)
@@ -575,7 +580,7 @@ const PL_predicates_from_trace = (
     PL_extension(                                   # (pl-trace.c:2706 at the pin 18168e62, since DBG1's first piece)
         "prolog_frame_attribute", 3, pl_prolog_frame_attribute3_va,
         PL_FA_TRANSPARENT | PL_FA_VARARGS
-    ),
+    )
 )
 
 # PORT: pl-trace.h DBG_ALL

@@ -460,7 +460,7 @@ function existingFrame(ld::PL_local_data{T}, off::Int)::Int where {T}
     start = 0
     for i in ld.nframes:-1:1                        # the pool is ordered by `base`
         b = ld.frames[i].base
-        b == off && (start = i; break)
+        b == off && (start=i; break)
         b < off && return 0
     end
     start == 0 && return 0

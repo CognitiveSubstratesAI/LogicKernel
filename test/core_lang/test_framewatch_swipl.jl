@@ -391,11 +391,14 @@ end
 @testset "the frame-watch rows are not vacuous" begin
     @test _FW_PINNED[1] == "ok"
     @test length(_FW_PINNED) == length(_FW_CASES) + 1
-    @test [id for (id, _) in _FW_CASES] == ["fw" * lpad(i, 2, '0') for i in 1:length(_FW_CASES)]
+    @test [id for (id, _) in _FW_CASES] ==
+        ["fw" * lpad(i, 2, '0') for i in 1:length(_FW_CASES)]
     ev(id) = _fw_nevents(_fw_row(_FW_PINNED, id))
     @test ev("fw01") == 1 && ev("fw02") == 1 && ev("fw03") == 0                # read, blind, no listener
     @test ev("fw04") == 1 && ev("fw05") == 1 && ev("fw07") == 3 && ev("fw08") == 3   # arguments, gc in the hook, three iterations
-    @test all(id -> ev(id) >= 1, ("fw06", "fw09", "fw12", "fw14", "fw16", "fw17", "fw18", "fw34"))
+    @test all(
+        id -> ev(id) >= 1, ("fw06", "fw09", "fw12", "fw14", "fw16", "fw17", "fw18", "fw34")
+    )
     @test ev("fw19") == 2 && ev("fw20") == 2 && ev("fw23") == 2 && ev("fw25") == 2   # act/1 and catch/3 or setup_call_cleanup/3
     @test ev("fw22") == 3                                                      # blind: the walked frames
     @test count(id -> ev(id) > 0, [id for (id, _) in _FW_CASES]) >= 25
@@ -414,8 +417,11 @@ end
     @test count("c[114,97,105,115,101,100]/1", _fw_row(_FW_PINNED, "fw37")) >= 5
     @test count("c[114,97,105,115,101,100]/1", _fw_row(_FW_PINNED, "fw38")) >= 5
     # T19: fw39 reads the clause reference of its own frame and instance/2 answers `inst(Head :- Body)`; fw40 pins `noclause` for the goal-clause frame
-    @test occursin("c[105,110,115,116]/1(c[58,45]/2(a[105,51,57]", _fw_row(_FW_PINNED, "fw39"))
-    @test occursin("a[110,111,99,108,97,117,115,101]", _fw_row(_FW_PINNED, "fw40")) && !occursin("c[105,110,115,116]/1", _fw_row(_FW_PINNED, "fw40"))
+    @test occursin(
+        "c[105,110,115,116]/1(c[58,45]/2(a[105,51,57]", _fw_row(_FW_PINNED, "fw39")
+    )
+    @test occursin("a[110,111,99,108,97,117,115,101]", _fw_row(_FW_PINNED, "fw40")) &&
+        !occursin("c[105,110,115,116]/1", _fw_row(_FW_PINNED, "fw40"))
 end
 
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin
