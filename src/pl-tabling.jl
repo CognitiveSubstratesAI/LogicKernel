@@ -10109,13 +10109,18 @@ function untable_from_clause(
     return nothing
 end
 
-# ORIGINAL (TAB1 TB5): the loop of pl-srcfile.c:1460-1478 (`unloadFile`): `untable_from_clause` for each visible, not erased clause
+# ORIGINAL (PORT-D1): the test `def->functor->functor == FUNCTOR_dtabled2` of pl-srcfile.c (`delete_old_predicate`, `delete_pending_clauses`).
+"Is `def` the predicate `'\$tabled'/2`?"
+isTabled2Definition(def::Definition{T}) where {T} =
+    def.arity == 2 && def.functor_name == sym_key(mk_sym(T, Symbol("\$tabled")))
+
+# ORIGINAL (TAB1 TB5): the loop of pl-srcfile.c:1460-1478 (`delete_old_predicate`):`untable_from_clause` for each visible, not erased clause
 # of a `'$tabled'/2` definition; the kernel's `unloadFile` (LB6b) calls this where upstream has the loop.
-"Raise the `untable` event for each live clause of `def` if `def` is `'\$tabled'/2` (pl-srcfile.c `unloadFile`'s loop)."
+"Raise the `untable` event for each live clause of `def` if `def` is `'\$tabled'/2` (pl-srcfile.c `delete_old_predicate`'s loop)."
 function untable_definition_clauses(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
 )::Nothing where {T}
-    if def.arity == 2 && def.functor_name == sym_key(mk_sym(T, Symbol("\$tabled")))
+    if isTabled2Definition(def)
         c = def.impl_clauses.first_clause
         while c !== nothing
             cl = c.clause::Clause{T}

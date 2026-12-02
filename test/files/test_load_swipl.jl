@@ -739,17 +739,9 @@ end
         gd = LK.PL_global_data{_TL}()
         ld = LK.PL_local_data{_TL}(gd)
         @test LK.load_file!(gd, ld, path) === (:ok, nothing)
-        # KNOWN DIFFERENCE L6, pinned (LB4 b2 first boot; docs/architecture.md, LB4 b2 checklist): swipl reconsults the
-        # file (`(:ok, nothing)`, as the row expected); the kernel refuses, the reconsult is deferred (owner LB6;
-        # NotPortedError raised at src/pl-srcfile.jl:181, startConsult)
-        err6 = try
-            LK.load_file!(gd, ld, path)
-            nothing
-        catch e
-            e
-        end
-        @test err6 isa LK.NotPortedError && sym_text(err6.culprit) == abspath(path) &&
-            err6.what == "consulting a file again (reconsult)" && err6.step == "LB6"
+        # swipl 10.1.20: `load_files(F, [])` a second time reconsults the file and succeeds, the file loaded once
+        # (the former KNOWN DIFFERENCE L6, where the kernel refused: `startConsult` now starts the reload, PORT-D1)
+        @test LK.load_file!(gd, ld, path) === (:ok, nothing)
         p1, p2 = joinpath(d, "one.pl"), joinpath(d, "two.pl")
         write(p1, "s(1).\n")
         write(p2, "s(2).\n")
