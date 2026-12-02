@@ -1,6 +1,6 @@
 # UPSTREAM-CI-1 handoff (state at the 150k context cap, 2026-12-02)
 
-Worktree ~/code/lk-upci, branch wip/upstream-ci (base 88b83b5e). NOTHING IS COMMITTED YET (the cap hook blocked the commit).
+Worktree ~/code/lk-upci, branch wip/upstream-ci (base 88b83b5e). UPSTREAM-CI-2 (2026-12-02) committed everything in three pieces (tools+baseline, upstream.yml, test+fixtures); test 22/22, YAML parses, pubscan 0/0/0. Not pushed (waits for Shivaji's word). Report: ~/backups/lk-reports/upstream_ci_1.md. The 'Left' list below is DONE except the push.
 Untracked, written, all python-validated except where noted:
 - tools/upstream_measure.py (plan | run | rows | gather; the VM's compare/fails/classify logic; reproduces 191/179/77/4642/2820)
 - tools/upstream_worker.jl (Julia worker, NOT RUN: no Julia allowed; fmt not run)
