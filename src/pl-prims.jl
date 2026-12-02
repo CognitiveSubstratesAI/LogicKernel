@@ -5615,7 +5615,7 @@ function pl_halt1_va(
 end
 
 # ── term_hash/4 ─────────────────────────────────────────────────────────────────────────────────
-# PORT: pl-prims.c termHashValue
+# PORT: pl-prims.c termHashValue as termHashValue4
 # DIVERGES: an explicit walk (five parallel stacks: the compound, the child index of its argument 0, its arity, its next
 # argument, the depth its arguments are hashed at) instead of C recursion; a CYCLIC term never reaches it (`_term_hash_arg`
 # refuses it, where upstream's `visited()` folds the running hash into itself and goes on); atomic data are those of
