@@ -31,6 +31,23 @@ mutable struct source_location{T}
     position::IOPOS             # Line, line pos, char and byte
 end
 
+# ORIGINAL (QQ1): upstream's `'$quasi_quotation'(ReadData, Start, Length)` names the text of a quasi-quotation by the
+# address of the read data, the start and the length. The read data is a type defined after the LD, so the kernel's
+# handle (an integer, as every "pointer" it passes to Prolog) names a copy of that text and of where it starts.
+"The text of a quasi-quotation and where it starts, as `'\$qq_open'/2` opens it (QQ1)."
+mutable struct qq_range{T}
+    text::Vector{UInt8}             # UTF-8 text of the quotation
+    start::source_location{T}       # file and position of its first character (`ptr_to_location`)
+end
+
+# ORIGINAL (QQ1): the quasi-quotation texts of the reads in progress, by handle; a handle is not reused.
+"The quasi-quotation ranges a read has handed to Prolog (QQ1): the `RD_MAGIC` check of `'\$qq_open'/2` is membership."
+mutable struct ld_qq{T}
+    ranges::Dict{Int, qq_range{T}}  # handle -> range
+    serial::Int                     # the last handle made
+end
+ld_qq{T}() where {T} = ld_qq{T}(Dict{Int, qq_range{T}}(), 0)
+
 # PORT: pl-global.h hook as event_hooks
 # DIVERGES: GD's `event.hook` struct as a mutable struct of its own (a list is created at its first listener, as
 # `get_event_list` does); the thread events' lists exist in every build (O_ENGINES). The LD's `onthreadexit` is a field
@@ -1077,6 +1094,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     shift_status::pl_shift_status_t                             # shift_status: the shifter's counters (G1-1)
     trail_size::Int                                             # ORIGINAL stacks.trail's size in entries, MODELLED: the trail vector has no capacity; only `_growTrail!`'s shift count reads it (G1, D-0966)
     thread_info::Union{Nothing, PL_thread_info{T}}              # thread.info: the thread record (nothing: the main thread, the kernel's single-thread view; TH1 engines)
+    qq::ld_qq{T}                                                # ORIGINAL: the quasi-quotation ranges of the reads in progress (QQ1)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1211,7 +1229,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         ld_gc(),                                # gc: nothing collected, policies at init_stack's (G1-1)
         pl_shift_status_t(),                    # shift_status: nothing shifted (G1-1)
         0,                                      # trail_size: set by allocStacks! (G1, D-0966)
-        nothing                                 # thread_info: the main thread (an engine's is set by `_create_engine`; TH1 engines)
+        nothing,                                 # thread_info: the main thread (an engine's is set by `_create_engine`; TH1 engines)
+        ld_qq{T}()                              # qq: no range handed out (QQ1)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)

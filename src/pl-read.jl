@@ -356,8 +356,7 @@ const RD_MAGIC = 0xefebe128
 # PORT: pl-read.c read_data
 # DIVERGES: positions in the buffer are indices into `_rb.base`; `module_` is the module's index;
 # `gd` and `ld` are the database and the engine's local data, which upstream reaches through `GD`
-# and `LD`. NOT PORTED: quasi-quotations (`quasi_quotations`, `qq`, `qq_tail`: a quasi-quotation
-# is refused, R1's decision); atom GC (`locked`); the character conversion table (`char_conversion/2`).
+# and `LD`. NOT PORTED: atom GC (`locked`); the character conversion table (`char_conversion/2`).
 "Everything a read of one term needs (pl-read.c `read_data`)."
 mutable struct read_data{T}
     here::Int                       # current character
@@ -388,6 +387,10 @@ mutable struct read_data{T}
     strictness::Int                 # Strictness level
     blobs::Symbol                   # How to read <type>(...): :error, :dead or :resolve (blob_mode)
     blob_start::Int                 # Start of the <type>( of a blob (index into the buffer)
+    quasi_quotations::term_t        # User option quasi_quotations(QQ) (0: none)
+    qq::term_t                      # Quasi quoted list (0: none)
+    qq_tail::term_t                 # Tail of the quoted stuff (0: none)
+    qq_handles::Vector{Int}         # the handles of `ld.qq` this read made (dropped when the read ends)
     _rb::read_buffer                # keep read characters here
     vt::var_table                   # Data about variables
     term_stack::term_stack{T}       # Stack for creating output term
@@ -2497,6 +2500,7 @@ function init_read_data(
         0, 0, 0, 0, 0,                              # variables, varnames, singles, subtpos, comments
         false, false, inp.unicode_atoms, 0,          # cycles, dotlists, unicode_atoms, strictness
         :error, 0,                                  # blobs (RD_BLOB_ERROR), blob_start
+        0, 0, 0, Int[],                             # quasi_quotations, qq, qq_tail, qq_handles
         read_buffer(0, UInt8[], 0, 0, inp), var_table(), term_stack{T}(), op_queues{T}(),
         gd, ld
     )
@@ -3074,8 +3078,7 @@ end
 # `list_pv`). A LIST is extended cell by cell as upstream (L1e e6), its tail kept as
 # `list_term` (the term-stack entry, until the first element) and then `list_tail` (the global cell of
 # the tail) — upstream's `tail` references the entry first, which no global cell may do here. A blob's
-# members are `blob_*` (no `unlock`: no atom GC); quasi-quotations are refused (R1's decision): their
-# members are absent.
+# members are `blob_*` (no `unlock`: no atom GC); quasi-quotations' members are `qq_*` (`qq_result` is the result's term-stack entry).
 "A suspended level of `complex_term` (pl-read.c): its arguments, queue state and construct."
 mutable struct pframe{T}
     stop::Union{Nothing, String}    # complex_term() arguments
@@ -3104,6 +3107,9 @@ mutable struct pframe{T}
     bracket_stop::String                    # UTF-8 of close; see ct_request
     dict_pv::term_t                         # u.dict.pv: positions: P_HEAD, P_ARG and P_VALUE
     dict_pairs::Int                         # u.dict.pairs: the key-value pairs read
+    qq_av::term_t                           # u.qq.av: the 4 arguments of quasi_quotation/4
+    qq_pv::term_t                           # u.qq.pv: the 3 position arguments (0: none)
+    qq_result::Int                          # u.qq.result: the term-stack entry of the result
 end
 
 # PORT: pl-read.c CTR_SUB
@@ -3574,7 +3580,8 @@ function complex_term(
         stack,
         pframe{T}(
             stop, positions, pin, copy_cterm_state(cstate), copy_op_entry(in_op), maxpri,
-            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, nothing, 0, 0, 0, 0, nothing, 0, 0, "", 0, 0
+            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, nothing, 0, 0, 0, 0, nothing, 0, 0, "", 0, 0,
+            0, 0, 0                                         # qq_av, qq_pv, qq_result
         )
     )
     rc = start_pframe(stack[end], token, req, rd)
