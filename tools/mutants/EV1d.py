@@ -34,7 +34,7 @@
 # list: named here so the audit can widen them; none of them raises a rollback event). `TARGETS` is the union (mutate_ci.py plan reads it).
 EVT = ["test/core_lang/test_event_swipl.jl", "test/core_lang/test_bootpred3_swipl.jl"]
 TN = "test/core_lang/test_tabling_transaction_nested_swipl.jl"
-TARGETS = EVT + [TN]
+TARGETS = EVT + [TN, "test/core_lang/test_framewatch_swipl.jl"]    # the last: EV1-C10's kill file (FRAMEWATCH)
 V = "src/pl-event.jl"
 P = "src/pl-proc.jl"
 R = "src/pl-rec.jl"
