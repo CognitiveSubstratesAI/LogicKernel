@@ -2107,6 +2107,9 @@ function _manifest_index(T)
         (LK.setBuiltinPredicateProperties!, Tuple{GD}, false),
         (LK.pl_true, Tuple{LD}, true), (LK.pl_fail, Tuple{LD}, true),   # V9f: true/0, fail/0, $fail/0
         (LK.pl_metacut, Tuple{LD}, true),   # PORT-C2: !/0
+        (LK.pl_trace, Tuple{LD}, false),    # PORT-E1: trace/0, notrace/0, tracing/0
+        (LK.pl_notrace, Tuple{LD}, false),
+        (LK.pl_tracing, Tuple{LD}, true),
         (LK._fcall_va, Tuple{Int, LD, Int, Int, LK.foreign_context{T}}, false),
         (LK._fcall_det, Tuple{Int, LD, Int}, false),
         (LK._fcall_ndet, Tuple{Int, LD, Int, LK.foreign_context{T}}, false),   # NF4
@@ -3252,6 +3255,7 @@ function _manifest_index(T)
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_memberchk3_va, LK.pl_inc_message_count1_va, LK.pl_notrace2_va,
                 LK.pl_restore_trace2_va, LK.pl_prolog_listen2_va, LK.pl_prolog_listen3_va,
+                LK.pl_notrace1_va,      # PORT-E1
                 LK.pl_variant_sha1_2_va, LK.pl_prolog_unlisten2_va, LK.pl_can_yield0_va,
                 LK.pl_variant_hash_2_va, LK.pl_term_hash_2_va, LK.pl_term_hash_4_va     # THASH1 (pl-termhash.jl, pl-prims.jl)
             )

@@ -22,7 +22,9 @@
 #
 # Since TH1: `'$can_yield'/0`. Since PORT-C2: the metacut `!/0` (`pl_metacut`), registered from pl-ext.c's `foreigns`.
 #
-# LEFT OUT: the rest of pl-pro.c — `'$notrace'/1`, `'$call_no_catch'/1`, the other entries of the table (pl-pro.c:1060-1069),
+# Since PORT-E1: `'$notrace'/1` (library(prolog_debug), library(pure_input)).
+#
+# LEFT OUT: the rest of pl-pro.c — `'$call_no_catch'/1`, the other entries of the table (pl-pro.c:1060-1069),
 # `'$trap_gdb'/0`, `checkStacks` and the C-stack queries.
 
 # PORT: pl-pro.c callProlog
@@ -307,6 +309,40 @@ function pl_restore_trace2_va(
     updateAlerted(ld)
 
     return FTRUE
+end
+
+# PORT: pl-pro.c notrace as pl_notrace1_va
+# (PRED_IMPL("$notrace", 1, notrace, PL_FA_TRANSPARENT|PL_FA_NOTRACE), pl-pro.c:392-410 at the pin 18168e62)
+# DIVERGES: `callProlog` takes the database and a module index (0 for NULL: the context module of the transparent predicate, as
+# `pl_sig_atomic1_va`); `ex` is a `Ref` of a term reference (upstream: `term_t ex`). `debugstatus.skiplevel` and
+# `debugstatus.tracing` are the local data's fields (as `pl_notrace2_va`).
+"""
+    '\$notrace'(:Goal)
+
+Run `Goal` once, in a query with `PL_Q_NODEBUG` that catches an exception, and restore the debugger's skip level and tracing
+status afterwards; a caught exception is raised again (pl-pro.c). library(prolog_debug) and library(pure_input) call it.
+"""
+function pl_notrace1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    ex = Ref(0)
+
+    skipSave = ld.debugstatus_skiplevel
+    traceSave = ld.debugstatus_tracing
+
+    rval = callProlog(
+        _query_gd(ld), ld, 0, A1, PL_Q_CATCH_EXCEPTION | PL_Q_NODEBUG, ex
+    )
+
+    ld.debugstatus_skiplevel = skipSave
+    ld.debugstatus_tracing = traceSave
+
+    if !rval && ex[] != 0
+        return PL_raise_exception(ld, ex[]) ? FTRUE : FFALSE
+    end
+
+    return rval ? FTRUE : FFALSE
 end
 
 # PORT: pl-pro.c resetProlog
@@ -652,6 +688,10 @@ const PL_predicates_from_pro = (
     ),
     PL_extension("\$notrace", 2, pl_notrace2_va, PL_FA_VARARGS | PL_FA_NOTRACE),
     PL_extension("\$restore_trace", 2, pl_restore_trace2_va, PL_FA_VARARGS | PL_FA_NOTRACE),
+    PL_extension(
+        "\$notrace", 1, pl_notrace1_va,
+        PL_FA_VARARGS | PL_FA_TRANSPARENT | PL_FA_NOTRACE
+    ),
     PL_extension("\$can_yield", 0, pl_can_yield0_va, PL_FA_VARARGS),
     PL_extension("break", 0, pl_break_va, PL_FA_VARARGS)
 )

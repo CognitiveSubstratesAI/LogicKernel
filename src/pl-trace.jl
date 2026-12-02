@@ -676,6 +676,24 @@ function tracemode(
     return true
 end
 
+# PORT: pl-trace.c pl_trace
+# (FRG("trace", 0, pl_trace, NOTRACE), pl-ext.c:140 at the pin 18168e62; registered from the `foreigns` table of src/pl-ext.jl)
+# DIVERGES: as `tracemode` (the tracer that acts on the status is DBG1's).
+"`trace/0` (pl-trace.c): switch the trace mode of the engine on."
+pl_trace(ld::PL_local_data{T}) where {T} = tracemode(ld, true, nothing) ? FTRUE : FFALSE
+
+# PORT: pl-trace.c pl_notrace
+# (FRG("notrace", 0, pl_notrace, NOTRACE), pl-ext.c:141 at the pin 18168e62; library(edinburgh)'s `nodebug/0` calls it)
+# DIVERGES: none.
+"`notrace/0` (pl-trace.c): switch the trace mode of the engine off."
+pl_notrace(ld::PL_local_data{T}) where {T} = tracemode(ld, false, nothing) ? FTRUE : FFALSE
+
+# PORT: pl-trace.c pl_tracing
+# (FRG("tracing", 0, pl_tracing, NOTRACE), pl-ext.c:142 at the pin 18168e62)
+# DIVERGES: none.
+"`tracing/0` (pl-trace.c): true while the engine is in trace mode."
+pl_tracing(ld::PL_local_data{T}) where {T} = ld.debugstatus_tracing ? FTRUE : FFALSE
+
 # PORT: pl-trace.c resetTracer
 # DIVERGES: the local data is an argument (upstream's `LD`). `debugstatus.suspendTrace` and `debugstatus.retryFrame` are the
 # tracer's (DBG1) and the local data holds no field for them; the other three fields and the run mode are reset as upstream.

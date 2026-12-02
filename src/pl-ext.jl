@@ -39,6 +39,7 @@
 # Since DWIM1 dwim_match/3 and `$dwim_predicate`/2 (pl-dwim.c) between prolog_current_frame/1 and context_module/1, pl-ext.c:155-156.
 # Since RD1 read/1 and `$raw_read/1,2` (pl-read.c) after print/1 and read/2 after `$garbage_collect/1`, at upstream's places (pl-ext.c:116-118, 175).
 # Since TH1 `$gc_wait/1`, `$gc_clear/1` and `$gc_stop/0` (pl-thread.c:8899-8901, the GC thread's predicates) after engine_post/3, in the engine group (upstream's table is pl-thread.c's own).
+# Since PORT-E1 trace/0, notrace/0 and tracing/0 (pl-trace.c) after `$fail/0`, pl-ext.c:140-142.
 # Since Q10 garbage_collect_atoms/0 (pl-atom.c) between `$garbage_collect/1` and garbage_collect_clauses/0, pl-ext.c:170.
 "pl-ext.c's own registration table of FRG built-ins (`foreigns[]`): the ported entries."
 const foreigns = (
@@ -61,6 +62,9 @@ const foreigns = (
     PL_extension("fail", 0, pl_fail, PL_FA_ISO),
     PL_extension("true", 0, pl_true, PL_FA_ISO),
     PL_extension("\$fail", 0, pl_fail, PL_FA_NOTRACE),
+    PL_extension("trace", 0, pl_trace, PL_FA_NOTRACE),                          # PORT-E1 (pl-ext.c:140)
+    PL_extension("notrace", 0, pl_notrace, PL_FA_NOTRACE),                      # PORT-E1 (pl-ext.c:141)
+    PL_extension("tracing", 0, pl_tracing, PL_FA_NOTRACE),                      # PORT-E1 (pl-ext.c:142)
     PL_extension("prolog_current_frame", 1, pl_prolog_current_frame, 0x00),
     PL_extension("dwim_match", 3, pl_dwim_match, 0x00),                         # DWIM1 (pl-ext.c:155)
     PL_extension("\$dwim_predicate", 2, pl_dwim_predicate, PL_FA_NONDETERMINISTIC),   # DWIM1 (pl-ext.c:156)
