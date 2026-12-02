@@ -251,6 +251,7 @@ core_text/test_atom_text_swipl.jl	0.8
 core_text/test_canonical_readatom_swipl.jl	2.5
 core_text/test_char_type_swipl.jl	10.9
 core_text/test_ctype_text_swipl.jl	2.2
+core_text/test_dictw_swipl.jl	1.5
 core_text/test_float_write_swipl.jl	3.3
 core_text/test_io.jl	0.7
 core_text/test_libtai.jl	0.4
