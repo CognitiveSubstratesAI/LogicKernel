@@ -5,7 +5,7 @@
 # own (the pin's), printed by the driver below. When `swipl` is on PATH the .out is checked against a live run as well.
 # Rows t0-t3 are the plunit_stream_pair block of tests/core_text/test_io.pl, t4-t10 making and taking apart a pair, t11-t25 the errors, t26-t30
 # the side a pair gives to read/write calls, t31-t46 close/1,2 of a pair and of its sides, t47-t55 SH_NOPAIR (flag error_ambiguous_stream_pair
-# false and true), t56-t58 a single stream as the pair, t59-t62 the side that answers and '$put_token'/2. UNTESTED when written: nothing compiled.
+# false and true), t56-t58 a single stream as the pair, t59-t65 the side that answers, '$put_token'/2 and '$stream_property'/2. UNTESTED when written: nothing compiled.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -148,7 +148,7 @@ const _SP_WORDS = (
     names = _sp_names()
     expected = String.(readlines(_SP_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test length(names) == 63 && names == ["t$i" for i in 0:62]
+    @test length(names) == 66 && names == ["t$i" for i in 0:65]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]

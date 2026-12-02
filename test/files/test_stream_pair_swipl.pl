@@ -143,3 +143,11 @@ t61(R) :- open('/dev/null', read, In), open_null_stream(Out), stream_pair(P, In,
                        set_prolog_flag(error_ambiguous_stream_pair, false)),
     close(P).
 t62(R) :- open_null_stream(Out), '$put_token'(Out, x), close(Out), R = ok.
+
+% a lookup that asks for no side and no SH_NOPAIR ("dubious") takes the read side: '$stream_property'/2 (SH_ERRORS|SH_UNLOCKED)
+t63(R) :- open('/dev/null', read, In), open_null_stream(Out), stream_pair(P, In, Out),
+    '$stream_property'(P, mode(M)), close(P), R = M.
+t64(R) :- open('/dev/null', read, In), open_null_stream(Out), stream_pair(P, In, Out),
+    ( '$stream_property'(P, input) -> R = input ; R = not_input ), close(P).
+t65(R) :- open('/dev/null', read, In), open_null_stream(Out), stream_pair(P, In, Out),
+    ( '$stream_property'(P, output) -> R = output ; R = not_output ), close(P).
