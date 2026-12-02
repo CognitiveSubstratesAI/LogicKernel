@@ -9127,3 +9127,12 @@ Ported edit-only on wip/read-opts: pl-prologflag.c `atom_to_unicode_atoms_ex` an
 
 Tests: rows rt304 and rt324-rt338 of test/core_text/test_read_stream_swipl.jl (values queried from swipl 10.1.20; non-ASCII text through `rt_u8/2`, as code lists); tools/mutants/READOPTS.py
 (25 mutants, 2 declared equivalent; TARGETS every reader test file). The generated ENC1 and RD2 owner blocks and the R2 owned-row floor are to be re-measured by a Julia step.
+
+## COPYTERM4 — DIVERGES ledger (copy_term/4, copy_term_nat/4, size_abstract_term/3: pl-copyterm.c, R2, swipl-devel 18168e62; audit D-1186)
+
+- **COPYTERM4-SIZE-CLAMP (representation only; accepted by D-1186 item 1).** The kernel's `cp_options.abstract` is an `Int`, swipl's is a `size_t`.
+  `pl_size_abstract_term3_va` reads the size as `UInt64` (`PL_get_size_ex`, so a negative size and a size above 2^64-1 raise swipl's errors) and clamps it to
+  `typemax(Int)`, which the copy engine already takes as "no limit" (`(size_t)-1` upstream). Every size from 2^63 to 2^64-1 therefore behaves as no limit; no term has
+  2^63 compounds, so no answer differs. PATH TO CLOSE: a UInt-wide limit in the copy engine, not planned. Site: the DIVERGES comment above `pl_size_abstract_term3_va` in
+  src/pl-copyterm.jl (commit 82670eb2). Rows of test/core_lang/test_copy_term4_swipl.jl, all plain equal-to-swipl rows (no known-difference row): c44 (2^63), c45 (2^64-1),
+  c47 (typemax(Int)), b44 (-1: `domain_error(not_less_than_zero, -1)`), c46 (2^64: `representation_error(size_t)`); pins from swipl 10.1.20.
