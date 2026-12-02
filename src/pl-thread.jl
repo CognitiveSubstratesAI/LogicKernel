@@ -486,13 +486,15 @@ end
 
 # PORT: pl-thread.c PL_create_engine as _create_engine
 # DIVERGES: the engine is a second local data over the database `gd` (`_bare_local_data`: no `initIO`; the creator's streams are copied by
-# `copy_local_data!`); there is no pthread, no `PL_set_engine` (the local data is an argument everywhere) and no `$thread_init`
-# (pl-thread.c:7006: the hook runs the thread initialisation goals and the thread events, owner TH1: the event table). The thread ids
+# `copy_local_data!`); there is no pthread and no `PL_set_engine` (the local data is an argument everywhere). The thread
+# initialisation goals run (`thread_init_goals!`, pl-thread.c:7003) and no event is raised (pl-thread.c:6927-7010 raises none). The thread ids
 # count up from 2 and are never reused (upstream reuses a free slot). NOT PORTED: the creator's `inherit_from`.
+# The test of `PL_thread_attach_engine` at pl-thread.c:6944-6951 (`!GD->thread.enabled || GD->halt.cleaning != CLN_NORMAL`: `-1`, so `NULL` here) is made first.
 "A new engine, created from `ld`, whose stacks may grow to `stack_limit` positions (pl-thread.c `PL_create_engine`)."
 function _create_engine(
     gd::PL_global_data{T}, ld::PL_local_data{T}, stack_limit::Int
-)::PL_local_data{T} where {T}
+)::Union{Nothing, PL_local_data{T}} where {T}
+    (!gd.thread_enabled || gd.halt_cleaning != CLN_NORMAL) && return nothing   # PL_thread_attach_engine: `return -1` (pl-thread.c:6944-6951), PL_create_engine: NULL
     eld = _bare_local_data(gd)
     gd.thread.highest_id += 1
     info = PL_thread_info{T}(
@@ -502,7 +504,20 @@ function _create_engine(
     push!(gd.thread.infos, info)                    # index = pl_tid
     eld.thread_info = info
     copy_local_data!(eld, ld, info)
+    thread_init_goals!(gd, eld)
     return eld
+end
+
+# PORT: pl-thread.c PL_thread_attach_engine (the call of `PROCEDURE_dthread_init0`, pl-thread.c:7003)
+# DIVERGES: the procedure is looked up in `system` at each call (`lookupProcedure`), where upstream keeps it in
+# `GD->procedures.dthread_init0` (`LOOKUPPROC(dthread_init0)`, pl-ext.c:374): no database field, the same procedure. `PL_thread_attach_engine`
+# has no function of its own here (there is no pthread to attach: `_create_engine` is the part of it an engine needs); the call is made in the
+# engine's own local data `eld` (upstream: `LD` is the new engine at that point) after `copy_local_data!` and the thread record are in place.
+"Run the thread initialisation goals (`'\$thread_init'/0`, boot/toplevel.pl) for the new engine `eld`; the result is ignored (pl-thread.c:7003)."
+function thread_init_goals!(gd::PL_global_data{T}, eld::PL_local_data{T})::Nothing where {T}
+    pred = lookupProcedure(mk_sym(T, Symbol("\$thread_init")), 0, MODULE_system(gd))
+    PL_call_predicate(gd, eld, MODULE_system(gd), PL_Q_NORMAL, pred, 0)    # (void)PL_call_predicate(MODULE_system, PL_Q_NORMAL, ...)
+    return nothing
 end
 
 # PORT: pl-thread.c freePrologThread (the exit hooks and the release of the thread record; `after_fork` is false)
@@ -615,6 +630,7 @@ function pl_engine_create(
     limit = stack != 0 ? min(stack ÷ 8, typemax(Int) >> 8) : ld.stacks_limit   # attrs.stack_limit
 
     eld = _create_engine(gd, ld, limit)
+    eld === nothing && return PL_error(ld, "", 0, "", ERR_RESOURCE, mk_sym(T, :memory)) ? FTRUE : FFALSE   # PL_no_memory() (the end of engine_create, pl-error.c:929)
     info = eld.thread_info::PL_thread_info{T}
     info.is_engine = true
     th = create_thread_handle(gd, info)
