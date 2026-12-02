@@ -15,7 +15,6 @@ pred:$leash/2	DBG1	seed: missing_c_preds.tsv
 pred:$sig_unblock/0	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:$unload_file/1	SRC2	seed: missing_c_preds.tsv
 pred:$visible/2	DBG1	seed: missing_c_preds.tsv
-pred:engine_next/2	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:get/1	S2a	seed: missing_c_preds.tsv
 pred:get/2	S2a	seed: missing_c_preds.tsv
 pred:message_queue_create/1	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
@@ -51,6 +50,7 @@ refusal:src/pl-fli.jl::_PL_debug_register_atom::_PL_debug_register_atom (pl-atom
 refusal:src/pl-fli.jl::_PL_debug_unregister_atom::_PL_debug_unregister_atom (pl-atom.c:1090)	REFUSED	atom GC family, D-0634 D5; the reference counts of an atom have no reader while no atom is collected
 refusal:src/pl-tabling.jl::tbl_refuse::what	TB5-TB9	the named refusal of a branch whose body is a later step's (`tbl_refuse(T, fname, what, owner)`: the argument `owner` names the step: TB5 the worklist branch of `reset_answer_table` (its calls to `destroy_depending_worklists` and `free_worklist` need an engine: `ld`, or a GD-to-LD reference; wip/tb5 calls `reset_answer_table(atrie, flags)` with two arguments, the stack's is `(gd, atrie, flags)`: batch-4 carry list, evidence/TAB1/stack4_handoff5.md), TB6 IDG, TB7 monotonic, TB8 tripwires, TB9 tracked tables (wip/tb9 ports the transaction tables and the eight sites call `tt_*`: the three refusal sites of TB9 are gone; the one refusal that still names TB9 is the tracked branch of `reset_answer_table`, whose callers `destroy_answer_trie`, `abolish_table` and `reset_table_bulk` run `reset_answer_table_tracked` first), TH1 shared tables, which stay named)
 refusal:src/pl-wam.jl::PL_next_solution_guarded::the VM instruction I_YIELD in an engine (pl-vmi.c:2419)	TH1	the named refusal of the branch (its body is the owner's step)
+refusal:src/pl-thread.jl::interactor_post_answer_nolock::PL_yielded (pl-wam.c:3331), the VM yield	TH1	the named refusal of the branch `rc == YIELD_ENGINE_YIELD` of engine_next/2 and engine_post/3 (its body is the VM yield, its own engine-core step)
 refusal:src/os/pl-files.jl::get_file_name::PL_get_file_name flag PL_FILE_SEARCH (system:absolute_file_n	LB4	the first boot: absolute_file_name/3 of init.pl runs through PL_get_file_name(PL_FILE_SEARCH)
 refusal:src/os/pl-files.jl::_iri_hook_refused::iri_hook $what (`\$iri`:iri_hook/4 of init.pl)	LB5-LB7	off the load path: serves http:// style IRIs; the library ring
 # refusal sites, assignments settled by an existing step list (D-0408 item 5, D-0414 item 3f): evidence/R2/refusal_owners.md has the upstream function of each
