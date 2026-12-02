@@ -542,6 +542,11 @@ const _RT_CASES = [
         "rt301",
         raw"""rt_str('f(X).', S), read_term(S,T,[var_prefix(true)]), R = T"""
     ),
+    # quasi_quotations(Q) is honoured since the quasi-quotation port (PORT-BATCH-B-2; it was a known difference, R1's refusal): no quotation, Q is []
+    (
+        "rt302",
+        raw"""rt_str('f(X).', S), read_term(S,T,[quasi_quotations(Q)]), R = T-Q"""
+    ),
     # the read option unicode_atoms(Mode) (pl-read.c pl_read_term, atom_to_unicode_atoms_ex, get_token's policy at `functor:`), honoured since
     # READ-OPTIONS-1: accept and error read the term, `bogus` is a domain error, `reject` refuses a non-ASCII unquoted atom (syntax_error(non_ascii_atom)),
     # `error` one with a combining mark (syntax_error(non_nfc_atom)), a precomposed one is read; a quoted atom is never checked. The pins of rt304, rt324-rt338 are swipl 10.1.20's.
@@ -623,17 +628,10 @@ const _RT_CASES = [
 ]
 
 # KNOWN DIFFERENCE rows: (id, goal, the kernel's exact answer). swipl's answer is in `_RT_PINNED` (the rows after the cases), compared live too.
-#   rt302: the read_term/3 option quasi_quotations, which the kernel REFUSES with a `NotPortedError` (src/pl-read.jl `read_term_from_stream`, R1's decision;
+#   (rt302, the read_term/3 option quasi_quotations, moved to the cases when quasi-quotations were ported: PORT-BATCH-B-2, UNRUN;
 #   rt300 comments(C) and rt301 var_prefix(true) are honoured since RD2a, rt304 unicode_atoms(accept) since READ-OPTIONS-1: cases above); swipl answers the term and the list.
-#   rt320, rt321 (a blob `<type>(...)`) are cases since BLOB-READ-1.
-const _RT_KNOWN = [
-    (
-        "rt302",
-        raw"""rt_str('f(X).', S), read_term(S,T,[quasi_quotations(Q)]), R = T-Q""",
-        "t_rt302 jlerr NotPortedError read_term's quasi_quotations option"
-    ),
-    # (rt320, rt321: a blob `<type>(…)` read with blob(dead|resolve) are cases since BLOB-READ-1: `read_blob_end`.)
-]
+#   rt320, rt321 (a blob `<type>(...)`) are cases since BLOB-READ-1. No row is a known difference now: the list stays, empty, for the next refusal.)
+const _RT_KNOWN = Tuple{String, String, String}[]
 
 const _RT_PINNED = [
     "ok",
@@ -842,6 +840,7 @@ const _RT_PINNED = [
     "t_rt187 c[116,95,114,116,49,56,55]/1(c[114,97,105,115,101,100]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[101,110,100,95,111,102,95,102,105,108,101,95,105,110,95,98,108,111,99,107,95,99,111,109,109,101,110,116]),c[115,116,114,101,97,109]/3(i1,i0,i0)))",
     "t_rt300 c[116,95,114,116,51,48,48]/1(c[45]/2(c[102]/1(V0),nil))",
     "t_rt301 c[116,95,114,116,51,48,49]/1(c[102]/1(a[88]))",
+    "t_rt302 c[116,95,114,116,51,48,50]/1(c[45]/2(c[102]/1(V0),nil))",
     "t_rt304 c[116,95,114,116,51,48,52]/1(c[102]/1(V0))",
     "t_rt324 c[116,95,114,116,51,50,52]/1(c[102]/1(V0))",
     "t_rt325 c[116,95,114,116,51,50,53]/1(c[102]/1(V0))",
@@ -859,8 +858,7 @@ const _RT_PINNED = [
     "t_rt337 c[116,95,114,116,51,51,55]/1(a[99,97,102,101,769])",
     "t_rt338 c[116,95,114,116,51,51,56]/1(a[99,97,102,233])",
     "t_rt320 c[116,95,114,116,51,50,48]/1(a[97,45,98])",
-    "t_rt321 c[116,95,114,116,51,50,49]/1(a[97,45,98])",
-    "t_rt302 c[116,95,114,116,51,48,50]/1(c[45]/2(c[102]/1(V0),nil))"
+    "t_rt321 c[116,95,114,116,51,50,49]/1(a[97,45,98])"
 ]
 
 "The program and cases as one file (in `dir`); the case predicates' names."

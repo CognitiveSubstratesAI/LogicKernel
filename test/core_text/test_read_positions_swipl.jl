@@ -486,7 +486,7 @@ end
     )
 end
 
-@testset "the refusals that stay: unicode_atoms (read_clause/3), quasi_quotations (read_term_from_atom/3)" begin
+@testset "the refusals that stay: unicode_atoms (read_clause/3); quasi_quotations (read_term_from_atom/3) is honoured" begin
     db = _rp_db()
     # comments(C) and var_prefix are honoured since RD2a (test_read_comments_swipl.jl)
     LK.set_standard_stream!(db[2], LK.SNO_USER_INPUT, IOBuffer("a."))
@@ -495,9 +495,10 @@ end
         _RP[_rps("user_input"), _rp_var(), _rp_opts([("unicode_atoms", Symbol("nfc"))])]
     )
     @test rc === :notported
+    # quasi_quotations(Q) is honoured since the quasi-quotation port (PORT-BATCH-B-2): `a` holds none, Q is [] (UNRUN)
     rc, _ = _rp_call(
         db, "read_term_from_atom",
         _RP[_rps("a"), _rp_var(), _rp_opts([("quasi_quotations", nothing)])]
     )
-    @test rc === :notported
+    @test rc !== :notported
 end

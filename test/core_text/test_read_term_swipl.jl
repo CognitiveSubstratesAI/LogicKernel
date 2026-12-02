@@ -295,11 +295,13 @@ if _TR_SWIPL !== nothing
             split(chomp(read(pipeline(`swipl -q $f`; stderr=devnull), String)), '\n')
         end
         @test theirs_d == fill("dict", length(dicts))
-        texts = ["{|a}", "{|x||y|}", "f({|x||y|})"]
+        # since the quasi-quotation port (PORT-BATCH-B-2, UNRUN: the run decides) these are read as swipl reads
+        # them: an undeclared syntax `x` is `syntax_error(unknown_quasi_quotation_syntax(x, user))`
+        texts = ["{|a}", "{|x||y|}", "f({|x||y|})", "{|a||}"]
         ours = [_tr_read(t) for t in texts]
         theirs = _tr_swipl_read(texts)
-        @test all(==("NOTPORTED"), ours)
-        @test all(s -> s != "NOTPORTED", theirs)
+        @test all(s -> s != "NOTPORTED", ours)
+        _tr_compare(texts, ours, theirs)
     end
 
     @testset "`\$` is an operator: boot/topvars.pl's op(1, fx, \$) in `user` is loaded" begin
