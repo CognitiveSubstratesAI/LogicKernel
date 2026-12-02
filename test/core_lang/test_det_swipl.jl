@@ -216,7 +216,8 @@ user:message_hook(error(determinism_error(A, B, C, D), _), warning, _) :-
     end
 end
 
-# MD22's kill rows (V9f, `frameFailed`'s `setLTop!` over the failed frame's arguments). A guarded frame REUSED by a
+# MD22's rows (V9f, `frameFailed`'s `setLTop!` over the failed frame's arguments; the mutant SURVIVES them, recorded equivalent in
+# V9f.py: the foreign frame of the error covers positions, no argument slot is written). A guarded frame REUSED by a
 # last call whose callee has MORE arguments than the clause's frame holds: `I_DEPART` copies the arguments and does
 # not set `lTop` (`I_LCALL` does), so the supervisor of q6/6 — `S_LIST`, the `[]` / `[_|_]` pair, for an atom first
 # argument — fails the frame with `lTop` below its six arguments, and `frameFailed` must raise it before
@@ -250,7 +251,13 @@ end
 
 @testset "a guarded frame reused by a last call with more arguments, failing in S_LIST: guard_in_caller (MD22)" begin
     clauses = _rdt_md22_clauses()
-    goals = _R[_rf("t39", _rv(51), _rv(52)), _rf("t40", _rv(51), _rv(52))]
+    # ORDER MATTERS: the FIRST call of a predicate runs `S_VIRGIN`, which raises `lTop` over the callee's arguments
+    # (src/pl-wam.jl, `setLTop!` at its start; pl-vmi.c S_VIRGIN) BEFORE the supervisor `S_LIST` is installed, so
+    # d39 as the first call of q6/6 reaches `S_LIST` with `lTop` already above the arguments (measured with a probe,
+    # 2026-12-02: `lTop` 95 -> 100 between `I_DEPART` and `S_LIST`, `frameFailed` saw 100 = base+arity) and
+    # `frameFailed`'s own `setLTop!` was a no-op. t40 runs first: its call installs q6/6's supervisor, so t39's
+    # `I_DEPART` reaches the installed `S_LIST` with `lTop` still below the six arguments.
+    goals = _R[_rf("t40", _rv(51), _rv(52)), _rf("t39", _rv(51), _rv(52))]
     ours, db, msgs = _rdt_ours(clauses, goals, :error)
     @test length(ours) == 4 && count(==("end"), ours) == 2
     # both sides non-empty through the one extractor: each goal's answer is the caught ball
