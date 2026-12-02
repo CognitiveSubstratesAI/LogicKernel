@@ -2954,7 +2954,7 @@ const QTYPE_QUEUE = 0
 const QTYPE_THREAD = 1
 
 # PORT: pl-thread.c qprop_enum
-# DIVERGES: a record of the local data's pool (`ld.queue_enums`, a `foreign_state_pool`), its index the `REDO_PTR` context, as `mutex_prop_enum`.
+# DIVERGES: a record of the local data's pool (`ld.queue_enums`, a `foreign_state_pool`), its index the `REDO_PTR` context (the pools of `foreign_state_pool`, as `gvar_enum`'s).
 # `queues` are the queues of the table at the first call, in creation order, `next` the one handed out next (`enumerating`: `e` is not NULL);
 # `p` is the property being tried, an index (from 1) into `qprop_list`. A pool record is REUSED: every field is set again by the first call.
 "The state of `message_queue_property/2` between answers (pl-thread.c `qprop_enum`)."

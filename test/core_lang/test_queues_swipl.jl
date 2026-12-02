@@ -3,7 +3,7 @@
 # thread_get_message/1,2,3 and thread_peek_message/1,2 (src/pl-queue.jl); rows qa (no queue yet), qc (create), qp (property), qd (destroy),
 # qs (set), qm (send, get, peek), qo (the deadline options of /3), qe (engines), qz (the table at the end).
 #   * A PROGRAM of cases `t_<id>(R)` run in order in one database, each wrapped in `catch(Goal, error(E, _), R = raised(E))`; the driver is
-#     test_thread_ops_swipl.jl's (`enc`oded answers). A row that wants the error's CONTEXT catches it itself (`cx/2`: `R = Formal-Context`).
+#     defined below, `_TQ_DRIVER` (`enc`oded answers). A row that wants the error's CONTEXT catches it itself (`cx/2`: `R = Formal-Context`).
 #     A queue blob and an engine handle are never printed (they carry an address): such rows compare or print a kind.
 #   * Every swipl answer line is swipl's, PINNED (swipl 10.1.20, the pin binary, two runs byte-identical, `queues_gen_rows.py --fill`); with
 #     `swipl` on PATH the live answers are compared with the pins too.
@@ -11,8 +11,8 @@
 #   * QUIRK (qp03, qp05): a thread's queue has no name (q->id is 0), yet `message_queue_property(main, alias(A))` SUCCEEDS with A unbound.
 #   * DIVERGES, rows run only on the kernel (`_TQ_KD`): the queue properties of `message_queue_property(Q, P)` with Q unbound come in CREATION
 #     order (upstream: hash order); no row pins that order (every enumerating row is sorted or has one answer).
-#   * REFUSED by name (TH1), kernel only (never run in swipl: it would wait for ever): qr01-qr09, each its own database (a NotPortedError ends
-#     the run); each asserts the exception's step, culprit and `what`. pin swipl cannot answer (it waits forever).
+#   * REFUSED by name (TH1), kernel only (never run in swipl: it would wait for ever): qr01-qr12, each its own database (a NotPortedError ends
+#     the run); each asserts the exception's step, culprit and `what`.
 #   * With a deadline the kernel fails AT ONCE where swipl sleeps until it: the rows use `timeout(0)`, `timeout(0.01)` and a past deadline.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
 using Test, LogicKernel
@@ -54,7 +54,7 @@ _tq_a(s) = "a" * _tq_codes(s)
 _tq_c(name, args...) = "c" * _tq_codes(name) * "/$(length(args))(" * join(args, ",") * ")"
 _tq_list(xs) = isempty(xs) ? "nil" : _tq_c("[|]", xs[1], _tq_list(xs[2:end]))
 
-# the swipl side: test/core_lang/test_mutex_swipl.jl's driver (consult, then every answer of each t_<id>/1, `enc`oded)
+# the swipl side: a driver that consults the program, then writes every answer of each t_<id>/1, `enc`oded
 const _TQ_DRIVER = raw"""
 enc(T) :- enc(T, [], _).
 enc(V, S0, S) :- var(V), !, ( vidx(S0, V, 0, I) -> S = S0 ; length(S0, I), append(S0, [V], S) ), format("V~w", [I]).

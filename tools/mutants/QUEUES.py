@@ -9,7 +9,7 @@
 # NOT KEPT of the T3 candidates (dropped by class, unreviewed one by one): cond (subsumed by branch), the other const bumps, stmt, stmt-assign, bool, table, ret-literal.
 # TARGETS (audit D-0238): src/pl-queue.jl is exercised by test/core_lang/test_queues_swipl.jl only (no other test file names a queue predicate: counted);
 # the two hand rows on src/pl-thread.jl (aliasThread!, freePrologThread!) add test_engines_swipl.jl, which exercises them (an engine's alias and its destruction);
-# the three registration-flag rows add test_boot_image_swipl.jl (the registered foreign rows are counted there, THR-Q1 replay: test_thread_ops_swipl.jl and test_mutex_swipl.jl are not on this base).
+# the three registration-flag rows add test_boot_image_swipl.jl (the registered foreign rows are counted there, THR-Q1 replay).
 # EQUIVALENT: none declared; no T3 row carried a code reason for one (the two EQUIV-HINT rows, process_deadline_options k == :timeout / k == :signals, are killed by qo rows).
 # `thread_queues=:reset` in GD_COPY_POLICY (src/gd_template.jl) is killed by the testset "the thread queues are start-up state" of test/db/test_gd_template.jl (row QUEUES-H3).
 T = ["test/core_lang/test_queues_swipl.jl"]

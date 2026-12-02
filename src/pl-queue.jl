@@ -254,7 +254,7 @@ end
 # PORT: pl-thread.c message_queue_alias_property, message_queue_size_property, message_queue_max_size_property,
 # message_queue_waiting_property
 # DIVERGES: the four property functions are one function of the property's number (`qprop_list`, 1: alias, 2: size, 3: max_size,
-# 4: waiting), as `mutex_property_value` (src/pl-mutex.jl) does. QUIRK: a thread's queue has `id` 0 (not anonymous), so
+# 4: waiting). QUIRK: a thread's queue has `id` 0 (not anonymous), so
 # upstream's `PL_unify_atom(prop, 0)` succeeds and leaves the argument unbound: `message_queue_property(main, alias(_))` is true, and so
 # here (`id === nothing` succeeds with nothing unified). `waiting` is never above 0 (see the file header).
 "Unify `prop` with the argument of property number `p` of the queue `q`: `alias(Name)`, `size(N)`, `max_size(N)` or `waiting(N)` (pl-thread.c)."
@@ -307,7 +307,7 @@ end
 
 # PORT: pl-thread.c message_property
 # (PRED_IMPL("message_queue_property", 2, message_property, PL_FA_NONDETERMINISTIC), pl-thread.c:5964 at the pin; PRED_DEF flags `NDET|PL_FA_ISO`)
-# DIVERGES: as `pl_mutex_property2_va` (src/pl-mutex.jl): the state is a record of `ld.queue_enums` from the first call on, its pool index the
+# DIVERGES: the state is a record of `ld.queue_enums` from the first call on, its pool index the
 # `REDO_PTR` context; the table enumerator is a snapshot of the user queues in creation order (the thread queues are not in the table). With
 # no queue ever made (`message_queue_serial == 0`: `queueTable` is NULL) an unbound `Queue` fails.
 "`message_queue_property(?Queue, ?Property)`: `alias(Name)`, `size(N)`, `max_size(N)` and `waiting(N)` of a queue, enumerating (pl-thread.c)."
