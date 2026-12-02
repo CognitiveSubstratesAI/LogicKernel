@@ -208,3 +208,27 @@ end
         end
     end
 end
+
+# AR1-N4: `_mpz_rootrem`'s short-cut `k >= bits` (a root index at least the bit length of n has the root 1). The VALUE of the short-cut
+# equals Newton's from the start `2` (checked by hand, 180180 pairs (n, k >= bits)): the mutant `if false` answers the same root and
+# remainder, and a row that compares the answer cannot tell it apart (t149, t150, t175-t180 reach it and pass under it). What the
+# short-cut saves is `x^(k-1)` with x = 2, a 2^(k-1)-bit number: so the guard is the COST, measured in allocated bytes (GMP's
+# allocations are counted by the GC). swipl: nth_integer_root_and_remainder(2147483648, 123456789, 1, 123456788), measured.
+_rr_alloc(n::BigInt, k::Int) = @allocated LK._mpz_rootrem(n, k)
+@testset "AR1: _mpz_rootrem short-cuts a root index at least the bit length (no 2^(k-1) intermediate)" begin
+    n = big(123456789)                                       # 27 bits
+    # the values (swipl, measured): the last iterating index 26, the short-cut's 27, 28 and 2^31
+    @test LK._mpz_rootrem(n, 26) == (2, 56347925)
+    for k in (27, 28, 100, 1_000_000, 2^31)
+        @test LK._mpz_rootrem(n, k) == (1, 123456788)
+    end
+    @test LK._mpz_rootrem(big(3), 2) == (1, 2) && LK._mpz_rootrem(big(2), 2) == (1, 1)
+    # non-vacuity: this extractor sees a GMP allocation (a 2^24-bit number is 2 MiB), else the bound below could never fail
+    probe_n = 2^24
+    @test (@allocated big(2)^probe_n) >= 2^20
+    _rr_alloc(n, 2^31)                                       # compiled before it is measured
+    for k in (2^31, 2^30)
+        # the original allocates a few small BigInts; the mutant builds 2^(k-1) (256 MiB for k = 2^31)
+        @test _rr_alloc(n, k) < 2^16
+    end
+end

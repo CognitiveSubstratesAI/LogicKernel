@@ -91,6 +91,8 @@ MUTANTS = [
     dict(id="AR1-N3 nth root: the domain error is a failure (KILL t144, t145)", file=A, targets=TL,
          old="rc = PL_domain_error(ld, \"not_less_than_one\", A1)",
          new="rc = false"),
+    # AR1-N4 is VALUE-equivalent (Newton from x = 2 also gives 1 for k >= bits); the kill is the COST row of the white-box testset
+    # "AR1: _mpz_rootrem short-cuts a root index at least the bit length" in test_arith_preds_swipl.jl (allocated bytes with k = 2^31, 2^30)
     dict(id="AR1-N4 _mpz_rootrem: a root index at least the bit length is not short-cut (KILL t149, t150)", file=A, targets=TL,
          old="if k >= bits",
          new="if false"),

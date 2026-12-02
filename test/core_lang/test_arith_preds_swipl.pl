@@ -187,3 +187,11 @@ t171(R) :- ans(N-D, rational(1r3,1,2), R).
 t172(R) :- ans(N-D, rational(5,5,1), R).
 t173(R) :- ans(N-D, rational(5,5,2), R).
 t174(R) :- ans(N-D, rational(5,4,1), R).
+% --- nth_integer_root_and_remainder/4, the root index at the bit length of N (AR1-N4: `_mpz_rootrem`'s short-cut `k >= bits`):
+% 123456789 has 27 bits, so 26 is the last index that iterates and 27, 28, 2^31 are the short-cut's; 3 and 2 have 2 bits
+t175(R) :- ans(Q-Rm, nth_integer_root_and_remainder(26,123456789,Q,Rm), R).
+t176(R) :- ans(Q-Rm, nth_integer_root_and_remainder(27,123456789,Q,Rm), R).
+t177(R) :- ans(Q-Rm, nth_integer_root_and_remainder(28,123456789,Q,Rm), R).
+t178(R) :- ans(Q-Rm, nth_integer_root_and_remainder(2147483648,123456789,Q,Rm), R).
+t179(R) :- ans(Q-Rm, nth_integer_root_and_remainder(2,3,Q,Rm), R).
+t180(R) :- ans(Q-Rm, nth_integer_root_and_remainder(2,2,Q,Rm), R).
