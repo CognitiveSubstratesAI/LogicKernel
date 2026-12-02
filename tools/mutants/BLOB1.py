@@ -9,8 +9,10 @@
 # occur exactly once in its file with a python3 -I checker (a text count, no Julia).
 # TARGETS (audit D-0238): the dead blob is read by the shared reader and is an atom of the table, so every reader test file that reads a blob form or the
 # blob option is named, the atom-API and blob files (blob/2, current_blob/2, the ranks of the non-text types) and the syntax file.
-# EQUIVALENT: `resolve` of newDeadBlob has no effect until BLOB-READ-2 (no `lookupLiveBlob`): the mutants of `rd.blobs === :resolve` and of
-#   the `type_name` argument are recorded with that reason. NOT LISTED: the `maxpri = 999` of read_blob_arg (swipl reads `<t>(a :- b)` without an
+# BLOB-READ-2 adds the mutants of the live-blob resolve: pl-write.jl `lookupLiveBlob` (L1, L2), `scanLiveBlobs` (X1-X3), `_live_blob_writes_as`
+#   (Y1-Y3), `newDeadBlob(gd, ld, ..., resolve)` (N6, N7) and pl-atom.jl `blob_address` (Z1-Z6); E7 (`rd.blobs === :resolve`) is a real mutant now,
+#   killed by bd45-bd48 and the white-box testset of the address path and the scan (rows bd01-bd58).
+# EQUIVALENT: Z6 (the `len - s + 1 < 4` bound of blob_address). NOT LISTED: the `maxpri = 999` of read_blob_arg (swipl reads `<t>(a :- b)` without an
 #   error, row bd43, so a priority bound is not observable on a row); the `Sputcode` failure return of the writer branch (no row makes the output
 #   stream fail); `req.positions = 0`.
 TARGETS = [
@@ -55,10 +57,9 @@ MUTANTS = [
     m("BLOB1-E6 read_blob_end: no subterm position is unified (KILL bd37, bd38, bd39)",
       "    if f.pin != 0\n        return _unify_position!(ld, f.pin, :-, (f.blob_pos_start, token.end_), ()) ? 1 : 0\n    end\n    return 1\n",
       "    if false\n        return _unify_position!(ld, f.pin, :-, (f.blob_pos_start, token.end_), ()) ? 1 : 0\n    end\n    return 1\n"),
-    m("BLOB1-E7 read_blob_end: the resolve mode is never asked for (EQUIVALENT: newDeadBlob ignores `resolve` until BLOB-READ-2)",
+    m("BLOB1-E7 read_blob_end: the resolve mode is never asked for (KILL bd45-bd48, the white-box `newDeadBlob(gd, ld, ..., true)`: a live blob is not answered)",
       "rd.blobs === :resolve)\n",
-      "false)\n",
-      equivalent="src/pl-atom.jl newDeadBlob never reads its `resolve` argument (no lookupLiveBlob until BLOB-READ-2), so a dead blob is made for any value"),
+      "false)\n"),
     # ── pl-read.c read_blob_start ──
     m("BLOB1-S1 read_blob_start: the text starts at the buffer's start (KILL bd02, bd35: a blob inside a compound)",
       "    f.blob_start = rd.blob_start\n",
@@ -150,4 +151,55 @@ MUTANTS = [
     m("BLOB1-F2 blob/2: a dead blob answers the name of its text's type with the `unavailable` type (KILL bd08, bd10)",
       "            dead === nothing || return PL_unify_atom(ld, A2, mk_sym(T, Symbol(dead))) ? FTRUE : FFALSE\n",
       "            dead === nothing || return PL_unify_atom(ld, A2, mk_sym(T, Symbol(name))) ? FTRUE : FFALSE\n", file=F),
+    # ── pl-atom.c blob_address ──
+    m("BLOB1-Z1 blob_address: a hexadecimal digit shifts by three bits (KILL the white-box `0x63c0850`: the address differs)",
+      "            addr = addr << 4 | UInt64(c - UInt8('0'))\n",
+      "            addr = addr << 3 | UInt64(c - UInt8('0'))\n", file=A),
+    m("BLOB1-Z2 blob_address: the digits run to `g` (KILL the white-box `<t>(0xg)`)",
+      "        elseif UInt8('a') <= c <= UInt8('f')\n",
+      "        elseif UInt8('a') <= c <= UInt8('g')\n", file=A),
+    m("BLOB1-Z3 blob_address: a null address is an address (KILL the white-box `<t>(0x0)`)",
+      "|| addr == 0) &&\n",
+      ") &&\n", file=A),
+    m("BLOB1-Z4 blob_address: the number may be followed by `)` only after a comma (KILL the white-box `<clause>(0x63c0850)`)",
+      "(text[d] != UInt8(',') && text[d] != UInt8(')'))",
+      "(text[d] != UInt8(','))", file=A),
+    m("BLOB1-Z5 blob_address: the letter digits shift by three bits (KILL the white-box `0x63c0850`: it holds `c`)",
+      "            addr = addr << 4 | UInt64(c - UInt8('a') + 10)\n",
+      "            addr = addr << 3 | UInt64(c - UInt8('a') + 10)\n", file=A),
+    m("BLOB1-Z6 blob_address: the length bound is one looser (EQUIVALENT: `(0x` with no digit fails the next test, `d == s + 3`)",
+      "    len - s + 1 < 4 && return nothing ",
+      "    len - s + 1 < 3 && return nothing ", file=A,
+      equivalent="src/pl-atom.jl blob_address: for len == s + 2 the digit loop does not run, d == s + 3 and the condition `d == s + 3 || ...` returns nothing, the answer of the tighter bound"),
+    # ── pl-atom.c lookupLiveBlob, scanLiveBlobs, the write of a candidate; newDeadBlob(resolve) ──
+    m("BLOB1-L1 lookupLiveBlob: the address is never tried (KILL the white-box address-path row: a blob of no atom of its type)",
+      "    if addr !== nothing\n",
+      "    if false\n", file=W),
+    m("BLOB1-L2 lookupLiveBlob: a blob found by its address falls through to the type scan (KILL the white-box address-path row)",
+      "(found != 0 || ambiguous) && return found\n",
+      "ambiguous && return found\n", file=W),
+    m("BLOB1-X1 scanLiveBlobs: a second match answers the first (KILL bd53, the white-box ambiguity row)",
+      "found != 0 && return (UInt64(0), true)",
+      "found != 0 && return (found, false)", file=W),
+    m("BLOB1-X2 scanLiveBlobs: the candidate selectors are swapped (KILL bd47, the white-box scan rows)",
+      "(by_addr ? at.atom == addr : btype.name == type_name)",
+      "(by_addr ? btype.name == type_name : at.atom == addr)", file=W),
+    m("BLOB1-X3 scanLiveBlobs: the type scan takes every atom, whatever its type (KILL bd57: a dead blob of another type is no candidate)",
+      ": btype.name == type_name)",
+      ": true)", file=W),
+    m("BLOB1-Y1 _live_blob_writes_as: the written bytes are not compared (KILL the white-box `!_live_blob_writes_as(.., s1, t2, ..)`, bd47)",
+      "view(b, 1:len) == view(text, 1:len)",
+      "true", file=W),
+    m("BLOB1-Y2 _live_blob_writes_as: the written length is not compared (KILL the white-box prefix row `t1[1:end-1]`)",
+      "outlen[] == len && ",
+      "", file=W),
+    m("BLOB1-Y3 _live_blob_writes_as: the blob is written unquoted (KILL bd58: a text atom writes quoted, so it does not match)",
+      "    options.flags = PL_WRT_QUOTED\n    eq = writeAtom(sym, options) != 0\n",
+      "    options.flags = 0\n    eq = writeAtom(sym, options) != 0\n", file=W),
+    m("BLOB1-N6 newDeadBlob(gd, ld, ...): resolve is ignored (KILL bd45, bd46, bd48)",
+      "    if resolve\n        live = lookupLiveBlob(gd, ld, type_name, text, len)\n",
+      "    if false\n        live = lookupLiveBlob(gd, ld, type_name, text, len)\n", file=W),
+    m("BLOB1-N7 newDeadBlob(gd, ld, ...): the live blob found is not answered (KILL bd45, bd46, bd48)",
+      "live != 0 && return live",
+      "false && return live", file=W),
 ]
