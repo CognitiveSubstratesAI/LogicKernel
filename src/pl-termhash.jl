@@ -23,7 +23,7 @@
 #      term interface does not give keep the term TYPE's own keys (src/term_interface.jl): a BLOB atom contributes
 #      its `sym_hash` (a variant digest: its 8 bytes as the name bytes, then the blob type's name), and a grounded
 #      value of kind NUM_OTHER its `gnd_key` (a constant when it has none); for those the digest differs between the
-#      term implementations (test_bootpred3_swipl.jl compares row bp3v15 by shape on the alt types), and "the same
+#      term implementations (a blob's key is the term type's own; no row of test_bootpred3_swipl.jl reads one), and "the same
 #      digest IFF variant" holds in one direction there: variants => the same digest. Assumes, as every key function
 #      does, that identical grounded values have the same `gnd_key`. The variant hash of a trie blob is identity-based in the
 #      kernel; lazy monotonic body re-run counts can differ from swipl 10.1.20 (kernel 22, swipl 30 in FIND/fn04 of

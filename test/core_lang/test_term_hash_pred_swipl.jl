@@ -621,7 +621,7 @@ end
         f, names = _th_file([(id, g)])
         kl = _th_kernel(f, names)
         pin = _TH_CY_PINNED[i + 1]
-        @test startswith(pin, "t_$id ")
+        @test startswith(pin, "t_$id ") || pin == "t_$id"          # a bound wrong digest fails: the line is the name alone
         @test length(kl) == 2 && kl[1] == "ok"
         @test kl[2] == pin
     end
@@ -742,7 +742,7 @@ end
     # the digests of a cyclic term: 40 hex digits, a 24-bit hash; the prefix `C` makes it differ from the digest of its own
     # canonical form (cy09, cy10); the same form, the same digest (cy13); the order and the sharing are read (cy14/cy15, cy18)
     for id in ("cy08", "cy14", "cy15", "cy16")
-        a = _th_atom(_th_pin(id))
+        a = _th_atom(_th_cypin(id))
         @test a !== nothing && length(a) == 40 && all(c -> c in "0123456789abcdef", a)
     end
     @test _th_int(_th_cypin("cy07")) == _th_int(_th_cypin("cy11")) &&
