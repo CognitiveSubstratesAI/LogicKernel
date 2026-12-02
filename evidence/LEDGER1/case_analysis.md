@@ -121,7 +121,8 @@ After :5206:
    catch frame (catch/3 is boot/init.pl:564 `catch(_Goal,_Catcher,_Recover) :- '$catch'.`, compiled to I_ENTER I_CATCH I_EXITCATCH
    I_EXIT, src/pl-comp.jl:2483-2486), so choices[BFR].base <= the frame base: the deterministic exit branch (:5293).
 2. The FR_WATCHED test (:5294) is not taken (catch/3's frame carries FR_CLEANUP only for call_cleanup frames; FR_NOTIFY is set nowhere in
-   src/); the taken variant (:5330ff) also lowers lTop.
+   this tree's src/, but src/pl-trace.jl:403 sets it at wip/framewatch b6e95de7; D-1184 (2) amendment: with it the taken variant (exit_watched :5343) runs,
+   and it also lowers lTop, at :5349 before frameFinished :5358 (b6e95de7: :5411, :5420); lowerLTop! :156 reads no `unlinked`, so the conclusion stands).
 3. lowerLTop!(ld, ec_f.base) (:5299 -> :156 -> dropRecords! :122) drops every record with base >= the frame base, the CHP_CATCH record
    (base = argFrameP(FR, 3)) included, without reading `unlinked`.
 So the mark is read by nothing before the record is gone: readers (a)-(c) are unreachable between :5206 and :5299. The exit cannot
