@@ -1561,6 +1561,7 @@ function _manifest_index(T)
         (LK.pl_open3_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_close1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_close2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_stream_pair3_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),   # PORT-E2
         (LK.pl_open_null_stream1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_source_location2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),   # R2 LB2
         (

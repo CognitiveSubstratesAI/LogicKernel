@@ -26,8 +26,9 @@
 # `stream` (`stream_blob`, the BLOB commit's interface: `lookupBlob` + `_blob_term!`), whose payload is
 # a `stream_ref` (the stream's number in the table), written `<stream>(0x…)`; `close/1,2`
 # (`pl_close`) closes a stream by blob or alias; closing frees the stream's table entry and aliases
-# (`freeStream`, which upstream runs as the close hook). NOT PORTED: the rest of the stream table —
-# input streams for read/1, `stream_pair/3` (a pair blob), the
+# (`freeStream`, which upstream runs as the close hook). A pair blob (`stream_ref` with both numbers) is made
+# and taken apart by `stream_pair/3` (`pl_stream_pair3_va`). NOT PORTED: the rest of the stream table —
+# input streams for read/1, the
 # current-stream predicates, `see/tell`, `with_output_to/2` and the output
 # redirection (O1); no locks (no threads), no atom/stream garbage collection (a blob is never
 # freed: a closed stream's blob stays a blob, its stream gone from the table).
@@ -100,6 +101,9 @@ const SH_OUTPUT = Int(0x08)
 # PORT: pl-file.c SH_INPUT
 "Stream lookup flag: an input stream is wanted (pl-file.c)."
 const SH_INPUT = Int(0x10)
+# PORT: pl-file.c SH_NOPAIR
+"Stream lookup flag: a stream pair is ambiguous here: refuse it, or warn (pl-file.c; `SH_TRYLOCK`, 0x40, is left out: no locks)."
+const SH_NOPAIR = Int(0x20)
 
 # PORT: pl-file.c S_DONTCARE
 "Stream type wanted: any (pl-file.c `s_type`)."
@@ -312,8 +316,10 @@ end
 # PORT: pl-file.c get_stream_handle
 # DIVERGES: a stream blob's payload names the stream by its number in the database's stream table (see
 # the file's header); a blob of a stream closed meanwhile is no stream (`existence_error`), its entry
-# being gone from the table (upstream: `s->erased`). A pair (both `read` and `write`) is NOT PORTED
-# (`stream_pair/3`). The alias table is the standard streams' names and the user aliases; returns the
+# being gone from the table (upstream: `s->erased`). A pair (both `read` and `write`) takes the side
+# `SH_OUTPUT`/`SH_INPUT` ask for; with `SH_NOPAIR` it is refused (flag `error_ambiguous_stream_pair`) or
+# warned about, and its read side is used. The alias table is the standard streams' names and the user
+# aliases; returns the
 # stream or `nothing`; no locks, so `SH_UNLOCKED` and `SH_TRYLOCK` are all one. NOT PORTED: the
 # standard stream restored when its stream was closed (`restoreStandardStream` — the closers keep
 # the standard streams open, see `closeStream`). A standard name whose stream is NULL is
@@ -326,10 +332,33 @@ function get_stream_handle(
     gd = _query_gd(ld)
     ref = _stream_ref_of(ld, a)
     if ref !== nothing                              # type == &stream_blob
-        (ref.read != 0 && ref.write != 0) && throw(
-            NotPortedError{T}(a, "a stream pair", "stream_pair/3 (not ported)")
-        )
-        s = _stream_of(gd, ref.read != 0 ? ref.read : ref.write)
+        local sid::Int
+        if ref.read != 0
+            if ref.write != 0
+                if (flags & SH_OUTPUT) != 0
+                    sid = ref.write
+                elseif (flags & SH_INPUT) != 0
+                    sid = ref.read
+                elseif (flags & SH_NOPAIR) != 0
+                    if truePrologFlag(ld, PLFLAG_ERROR_AMBIGUOUS_STREAM_PAIR)
+                        symbol_stream_pair_not_allowed(ld, a)       # raises, false
+                        return nothing
+                    else
+                        printMessage(
+                            ld, :warning, _message_term(ld, :ambiguous_stream_pair, _err_atom(ld, a))
+                        ) || return nothing
+                        sid = ref.read
+                    end
+                else
+                    sid = ref.read                  # dubious
+                end
+            else
+                sid = ref.read
+            end
+        else
+            sid = ref.write
+        end
+        s = _stream_of(gd, sid)
         if s === nothing || s.erased                # if ( s->erased ) goto noent
             (flags & SH_ERRORS) != 0 && symbol_no_stream(ld, a)
             return nothing
@@ -598,7 +627,7 @@ end
 # PORT: pl-file.c stream_ref
 # DIVERGES: `read` and `write` are the NUMBERS of the streams in the database's stream table
 # (`getStreamContext`; 0 for NULL), where upstream holds the `IOSTREAM *`s: a Julia stream is no
-# pointer. A pair (both set) is NOT PORTED.
+# pointer. A pair is a payload with both set (`stream_pair/3`).
 "The data of a stream blob (pl-file.c `stream_ref`): the streams it reads and writes, by table number (0: none)."
 struct stream_ref
     read::Int
@@ -1279,7 +1308,7 @@ function do_close(
 end
 
 # PORT: pl-file.c pl_close
-# DIVERGES: a pair is NOT PORTED.
+# DIVERGES: a side of a pair that is `erased` upstream is gone from the table here (`_stream_of` is `nothing`).
 "Close the stream (blob or alias) term reference `stream` holds (pl-file.c)."
 function pl_close(ld::PL_local_data{T}, stream::term_t, force::Bool)::Bool where {T}
     a = PL_get_atom(ld, stream)
@@ -1288,11 +1317,20 @@ function pl_close(ld::PL_local_data{T}, stream::term_t, force::Bool)::Bool where
     gd = _query_gd(ld)
     ref = _stream_ref_of(ld, a)
     if ref !== nothing                                          # close(Stream[pair], ...)
-        (ref.read != 0 && ref.write != 0) && throw(
-            NotPortedError{T}(a, "closing a stream pair", "stream_pair/3 (not ported)")
-        )
-        s = _stream_of(gd, ref.read != 0 ? ref.read : ref.write)
-        rc = do_close(ld, s === nothing ? nothing : getStream(s), force)
+        rc = true
+        if ref.read != 0 && ref.write != 0
+            ws = _stream_of(gd, ref.write)
+            if ws !== nothing && !ws.erased
+                rc = do_close(ld, getStream(ws), force)
+            end
+            rs = _stream_of(gd, ref.read)
+            if rs !== nothing && !rs.erased
+                rc = do_close(ld, getStream(rs), force) && rc
+            end
+        else
+            s = _stream_of(gd, ref.read != 0 ? ref.read : ref.write)
+            rc = do_close(ld, s === nothing ? nothing : getStream(s), force)
+        end
 
         if !rc && ld.exception_term == 0
             rc = PL_error(
@@ -1328,6 +1366,62 @@ function pl_close2_va(
     vals === nothing && return FFALSE
     force = vals[1] === true
     return pl_close(ld, A1, force) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c stream_pair as pl_stream_pair3_va
+# (PRED_IMPL("stream_pair", 3, stream_pair, 0)) — swipl-devel 18168e62, src/os/pl-file.c:1231-1290
+# DIVERGES: a side's `erased` flag is its entry gone from the table (`_stream_of` is `nothing`); no locks, so the
+# `assert`s on `references` are left out and `releaseStream` is the release-time step only.
+"`stream_pair(?Pair, ?Read, ?Write)`: make a pair blob of two streams, or take a pair (or a single stream) apart (pl-file.c)."
+function pl_stream_pair3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    gd = _query_gd(ld)
+    in = nothing
+    out = nothing
+    rc = false
+
+    if !PL_is_variable(ld, A1)
+        rc = true
+        a = PL_get_atom(ld, A1)
+        ref = a === nothing ? nothing : _stream_ref_of(ld, a)
+        if ref !== nothing
+            rs = ref.read != 0 ? _stream_of(gd, ref.read) : nothing
+            if rs !== nothing && !rs.erased
+                rc = rc && PL_unify_stream_or_alias(ld, A2, rs)
+            end
+            ws = ref.write != 0 ? _stream_of(gd, ref.write) : nothing
+            if ws !== nothing && !ws.erased
+                rc = rc && PL_unify_stream_or_alias(ld, A3, ws)
+            end
+            return rc ? FTRUE : FFALSE
+        else
+            s = a === nothing ? nothing : get_stream_handle(ld, a, SH_ERRORS | SH_ALIAS | SH_UNLOCKED)
+            if s !== nothing
+                if (s.flags & SIO_INPUT) != 0
+                    rc = PL_unify_stream_or_alias(ld, A2, s)
+                else
+                    rc = PL_unify_stream_or_alias(ld, A3, s)
+                end
+                return rc ? FTRUE : FFALSE
+            end
+            PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :stream_pair), A1)
+            return FFALSE
+        end
+    end
+
+    in = getInputStream(ld, A2, S_DONTCARE)
+    out = in === nothing ? nothing : getOutputStream(ld, A3, S_DONTCARE)
+    if in !== nothing && out !== nothing
+        ref = stream_ref(getStreamContext(gd, in), getStreamContext(gd, out))
+        rc = PL_unify_atom(ld, A1, _stream_blob_term(ld, ref))      # PL_unify_blob(A1, &ref, …)
+    end
+
+    in === nothing || (rc = releaseStream(in) && rc)
+    out === nothing || (rc = releaseStream(out) && rc)
+
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: pl-file.c source_location as pl_source_location2_va
@@ -1760,14 +1854,15 @@ end
 
 # PORT: pl-file.c getStreamWithPosition
 # DIVERGES: returns the stream or `nothing` (upstream: `bool` and `IOSTREAM **sp`); `PL_get_stream(stream, &s, 0)` is
-# `term_stream_handle(SH_ERRORS)` (no `SH_NOPAIR`: a stream pair is refused by name); no lock to release. `PL_get_stream`
+# `term_stream_handle(SH_ERRORS|SH_NOPAIR)` (`PL_get_stream_from_blob` adds `SH_NOPAIR` when neither `SIO_INPUT` nor `SIO_OUTPUT` is
+# asked: a pair is refused or warned about); no lock to release. `PL_get_stream`
 # passes its own flags (0) to `not_a_stream`, so a non-atom argument is `domain_error(stream, X)`, not `stream_or_alias`
 # (swipl 10.1.19: `line_count(1, N)`); `get_stream_handle` never reads `SH_ALIAS` for an atom's lookup.
 "The stream `stream` names if it records a position, else `permission_error(property, position, Stream)` (pl-file.c)."
 function getStreamWithPosition(
     ld::PL_local_data{T}, stream::term_t
 )::Union{Nothing, IOSTREAM} where {T}
-    s = term_stream_handle(ld, stream, SH_ERRORS)
+    s = term_stream_handle(ld, stream, SH_ERRORS | SH_NOPAIR)
     s === nothing && return nothing
     if s.position === nothing
         _PL_permission_error(ld, :property, :position, stream)     # non-ISO
@@ -1911,8 +2006,8 @@ end
 # (PRED_IMPL("seek", 4, seek, 0))
 # DIVERGES: the errno of a failed seek comes back from `Sseek64_errno` (upstream: the global `errno`), and the
 # permission error's message is `strerror` of it (the sentinel `MSG_ERRNO` is only understood by
-# `ERR_FILE_OPERATION` and `ERR_SYSCALL`). No `SH_NOPAIR` (a stream pair is refused by `get_stream_handle`) and no
-# lock to release.
+# `ERR_FILE_OPERATION` and `ERR_SYSCALL`). `PL_get_stream_handle` takes `SH_NOPAIR` (a stream pair is refused or warned
+# about by `get_stream_handle`) and no lock to release.
 "`seek(+Stream, +Offset, +Method, -NewLocation)`: move `Stream`'s position (`bof`, `current`, `eof`), in units of its encoding (pl-file.c)."
 function pl_seek4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -1939,7 +2034,7 @@ function pl_seek4_va(
         return FFALSE
     end
 
-    s = term_stream_handle(ld, stream, SH_ERRORS | SH_ALIAS)        # PL_get_stream_handle
+    s = term_stream_handle(ld, stream, SH_ERRORS | SH_ALIAS | SH_NOPAIR)    # PL_get_stream_handle
     s === nothing && return FFALSE
 
     unit = Sunit_size(s)
@@ -3276,8 +3371,7 @@ end
 
 # PORT: pl-file.c set_stream as pl_set_stream2_va
 # (PRED_IMPL("set_stream", 2, set_stream, 0)) — pl-file.c:2520-2594
-# DIVERGES: a stream pair is NOT PORTED (`get_stream_handle` refuses it by name); `PL_get_stream_handle` is
-# `term_stream_handle(SH_ERRORS|SH_ALIAS)` (no `SH_NOPAIR`); no lock to release.
+# DIVERGES: `PL_get_stream_handle` is `term_stream_handle(SH_ERRORS|SH_ALIAS|SH_NOPAIR)`; no lock to release.
 "`set_stream(+Stream, +Attribute)`: set the attribute of the stream (pl-file.c)."
 function pl_set_stream2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3329,7 +3423,7 @@ function pl_set_stream2_va(
             rc = set_stream(ld, s, stream, aname, aval)
         end
     else
-        s = term_stream_handle(ld, stream, SH_ERRORS | SH_ALIAS)    # PL_get_stream_handle
+        s = term_stream_handle(ld, stream, SH_ERRORS | SH_ALIAS | SH_NOPAIR)    # PL_get_stream_handle
         rc = s !== nothing && set_stream(ld, s, stream, aname, aval)
     end
 
@@ -3387,7 +3481,7 @@ end
 # PORT: pl-file.c BeginPredDefs as PL_predicates_from_file
 # DIVERGES: the entries of the predicates the kernel has ported (LB5: current_input/1, current_output/1, line_count/2,
 # line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, get_char/1, peek_char/1, peek_code/1,2, flush_output/0,1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; SKIP1: noprotocol/0 and protocolling/1 (protocol/1 and protocola/1 write through `tee`, which the stream layer has not); LB2:
-# source_location/2 and '$set_source_location'/2, upstream's order file:6396-6397); `PRED_DEF` ors in `PL_FA_VARARGS`.
+# source_location/2 and '$set_source_location'/2, upstream's order file:6396-6397; PORT-E2: stream_pair/3, file:6400); `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-file.c's registration table (`BeginPredDefs(file)`): the ported entries."
 const PL_predicates_from_file = (
     PL_extension("open", 4, pl_open4_va, PL_FA_ISO | PL_FA_VARARGS),
@@ -3441,6 +3535,7 @@ const PL_predicates_from_file = (
     PL_extension("set_stream", 2, pl_set_stream2_va, PL_FA_VARARGS),
     PL_extension("seek", 4, pl_seek4_va, PL_FA_VARARGS),
     PL_extension("set_end_of_stream", 1, pl_set_end_of_stream1_va, PL_FA_VARARGS),
+    PL_extension("stream_pair", 3, pl_stream_pair3_va, PL_FA_VARARGS),
     PL_extension("set_prolog_IO", 3, pl_set_prolog_IO3_va, PL_FA_VARARGS),
     PL_extension("noprotocol", 0, pl_noprotocol0_va, PL_FA_VARARGS),
     PL_extension("protocolling", 1, pl_protocolling1_va, PL_FA_VARARGS),
