@@ -377,6 +377,36 @@ class Gather(unittest.TestCase):
         r, md = self.gather(d)
         self.assertEqual(r.returncode, 1)
 
+    def test_a_run_where_swipl_passes_no_file_is_red_and_prints_both_counts_and_the_raw_list(self):
+        # D-1194 (3)(a): every file has a row, the kernel side is non-empty, the oracle side is empty: red, never a comparison with nothing
+        def raw(rows):  # ONE extractor for the expected raw list: the same fields the tool prints, from the rows under test
+            return ["| %s | %s/%s | %s/%s |" % (r["file"], r["sw_passed"], r["sw_total"], r["k_passed"], r["k_total"]) for r in rows]
+
+        for how in ("no-summary", "failing"):
+            new = [dict(r) for r in self.rows]
+            for r in new:
+                if how == "no-summary":
+                    r["sw_total"] = r["sw_passed"] = "-"
+                else:  # swipl ran tests but fails one in every file
+                    r["sw_total"], r["sw_passed"] = "5", "4"
+            self.assertEqual(um.totals(new)["sw_all"], 0, how)
+            self.assertTrue(any(r["k_passed"] != "-" for r in new), how)  # the kernel side is NOT empty
+            r, md = self.gather(self.shards(new))
+            self.assertEqual(r.returncode, 1, how + r.stdout + r.stderr)
+            self.assertIn("files where swipl passes every test: 0; kernel passes every test too: 0", r.stdout)
+            self.assertIn("ORACLE-EMPTY", r.stdout)
+            self.assertIn("`files where swipl passes every test: 0; kernel passes every test too: 0`", md)
+            for line in raw(new):
+                self.assertIn(line, r.stdout.splitlines(), how)
+                self.assertIn(line, md.splitlines(), how)
+        # the other side: swipl passing in 6 of the 7 files is green, and the raw list is there too
+        r, md = self.gather(self.shards(self.rows))
+        self.assertEqual(r.returncode, 0)
+        self.assertNotIn("ORACLE-EMPTY", r.stdout)
+        self.assertIn("raw per-file list (7 files)", md)
+        for line in raw(self.rows):
+            self.assertIn(line, md.splitlines())
+
     def test_without_a_baseline_the_run_still_reports(self):
         r, md = self.gather(self.shards(self.rows), base=os.path.join(self.tmp, "none.tsv"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

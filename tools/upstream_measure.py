@@ -478,6 +478,13 @@ def delta(new, base):
     return gained, lost, changed, [f for f in n if f not in b], [f for f in b if f not in n]
 
 
+RAW_HEADER = "| file | swipl passed/total | kernel passed/total |"
+
+
+def raw_line(r):
+    return "| %s | %s/%s | %s/%s |" % (r["file"], r["sw_passed"], r["sw_total"], r["k_passed"], r["k_total"])
+
+
 def cmd_gather(a):
     plan = json.load(open(a.plan_json))
     rows = []
@@ -524,12 +531,21 @@ def cmd_gather(a):
     nosw = [r for r in rows if not sw_all(r)]
     if nosw:
         md += ["", "Files where swipl itself does not pass every test (not counted above): %d" % len(nosw)]
+    md += ["", "<details><summary>raw per-file list (%d files)</summary>" % len(rows), "", RAW_HEADER, "|---|---|---|"]
+    md += [raw_line(r) for r in rows]
+    md += ["", "</details>"]
     text = "\n".join(md) + "\n"
     open(a.summary, "a").write(text)
     write_rows(a.new_baseline, rows, [a.meta] if a.meta else [])
     print(head)
     if missing or not rows:
         print("INCOMPLETE: %d files without a row" % len(missing))
+        sys.exit(1)
+    if not t["sw_all"]:  # the oracle side is empty: a measure that compares against nothing is red (D-1194 (3)(a))
+        print("ORACLE-EMPTY: swipl passes every test in 0 of %d files, so the kernel side is compared with nothing; raw list:" % len(rows))
+        print(RAW_HEADER)
+        for r in rows:
+            print(raw_line(r))
         sys.exit(1)
 
 
