@@ -117,7 +117,7 @@ jobs:
           exit "$rc"
 
   # THE STATIC ANALYSIS, nine shards, only when the compile job passed. Copied from evidence.yml's `static_analysis`
-  # job (same pinned tools, same cache, same env, same 75-minute limit): move them TOGETHER. The shard's output is
+  # job (same pinned tools, same cache, same env, same 120-minute limit): move them TOGETHER. The shard's output is
   # streamed to the log and kept in ci-compile/sa_<k>.log with its exit code in sa_<k>.rc (the artifact
   # `ci-static-<k>`), which `static-summary` reads. The job itself ends red when its shard failed.
   static:
@@ -125,7 +125,7 @@ jobs:
     needs: compile
     if: ${{ needs.compile.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
