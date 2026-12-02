@@ -2,7 +2,7 @@
 # `unavailable` blob type, blob/2 of a dead blob, `write_unavailable`) against swipl 10.1.20.
 # test/core_text/test_blob_dead_swipl.jl — the dead-blob forms of swipl's tests/core_text/test_blob.pl (pin 18168e62) as answers of a consulted program:
 #   * rows bd01-bd25: the 22 `blob_dead` rows and the `blob_resolve` rows stale_falls_back (bd23), dead_does_not_resolve (bd25) and null_address (bd24),
-#     each row's pass condition as an answer (`yes`/`no`, the type, the written text); bd26-bd42: the writer (write, print, write_canonical, writeq),
+#     each row's pass condition as an answer (`yes`/`no`, the type, the written text); bd26-bd44: the writer (write, print, write_canonical, writeq),
 #     arguments (empty, variables, a comment, unicode text), positions (`subterm_positions`: `From-To` of the blob) and the type profile.
 #   * every answer line is swipl's, PINNED (swipl 10.1.20, LC_ALL=C); with `swipl` on PATH the live answers are compared with the pins too.
 #   * KNOWN DIFFERENCE rows (`_BD_KNOWN`): `compare/3` and the standard order of dead blobs: swipl orders them by their text, the kernel by creation
@@ -266,6 +266,14 @@ const _BD_CASES = [
     (
         "bd42",
         raw"""bd_dead('<t>(1)', B), bd_yn(B == B, R)"""
+    ),
+    (
+        "bd43",
+        raw"""bd_dead('<t>(a :- b)', _), R = no_error"""
+    ),
+    (
+        "bd44",
+        raw"""bd_dead('<t>(f(a, b), [1, 2], "s")', B), bd_q(B, R)"""
     )
 ]
 
@@ -330,6 +338,8 @@ const _BD_PINNED = [
     "t_bd40 c[116,95,98,100,52,48]/1(a[110,111])",
     "t_bd41 c[116,95,98,100,52,49]/1(c[45]/2(a[110,111],a[110,111]))",
     "t_bd42 c[116,95,98,100,52,50]/1(a[121,101,115])",
+    "t_bd43 c[116,95,98,100,52,51]/1(a[110,111,95,101,114,114,111,114])",
+    "t_bd44 c[116,95,98,100,52,52]/1(a[60,116,62,40,102,40,97,44,32,98,41,44,32,91,49,44,32,50,93,44,32,34,115,34,41])",
     "t_bd90 c[116,95,98,100,57,48]/1(a[62])",
     "t_bd91 c[116,95,98,100,57,49]/1(c[91,124,93]/2(a[60,97,62,40,49,41],c[91,124,93]/2(a[60,97,62,40,49,41],c[91,124,93]/2(a[60,98,62,40,49,41],nil))))"
 ]
@@ -400,7 +410,7 @@ function _bd_kernel(path::String, names::Vector{String})
     return out
 end
 
-@testset "dead blobs: the rows of test_blob.pl as swipl's (bd01-bd42)" begin
+@testset "dead blobs: the rows of test_blob.pl as swipl's (bd01-bd44)" begin
     mktempdir() do dir
         f, names = _bd_file(dir)
         kl = _bd_kernel(f, names)
@@ -432,7 +442,7 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     # the pinned table is the driver's whole output (the inert-testset guard: an assertion either way)
     @test length(_BD_PINNED) == length(_BD_CASES) + length(_BD_KNOWN) + 1
-    @test length(_BD_CASES) == 42
+    @test length(_BD_CASES) == 44
     if swipl === nothing
         @info "BLOB-READ-1 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
