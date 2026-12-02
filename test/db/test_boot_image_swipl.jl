@@ -227,7 +227,11 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # (2026-12-02, `PIN (_BI_KERNEL_MISSING_FOREIGN): 183`; D-0083, internal identity: a count of a registration table).
 # INTEG3-2 (REPLAY-EASY's twenty rows stacked on the integ-3 line above, 186): the two sets share no name or arity (the twenty are in pl-prims,
 # pl-atom/pl-fli, pl-dict and pl-termhash), so 186 - 20 = 166, DERIVED, NOT yet measured (D-0083: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 166    # derived; see the lines above
+# INTEG3-J1: MEASURED 163 on wip/integ-3 at dcb882e0 (local warm run of this file, the merged stack, all three term types identically:
+# `PIN (_BI_KERNEL_MISSING_FOREIGN): 163`, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 163 == 166 failed). The derived 166 was 3 too high: three
+# more foreign rows are registered on the stack than the two lists above counted (candidates, not verified here: copy_term/4, copy_term_nat/4 and
+# size_abstract_term/3 of the copy_term/4 branch; D-0083, internal identity: a count of a registration table).
+const _BI_KERNEL_MISSING_FOREIGN = 163    # MEASURED; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave

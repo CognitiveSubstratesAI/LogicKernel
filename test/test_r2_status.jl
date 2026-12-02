@@ -589,9 +589,13 @@ end
     # a cyclic term, owner R2) was closed with the port of the cell walk (pl-termhash.c CYCLE_CONST, pl-prims.c visited).
     # MEASURED on the replay line (REPLAY-CYCLIC, the warm daemon, generator's own r2_collect): 846 rows, 151 owned, 39 NO OWNER, 0 owner violations.
     # INTEG3-2: stacked on the integ-3 line (149 above), the same closed row: 149 - 1 = 148, derived, not measured.
+    # INTEG3-J1: MEASURED 142 on wip/integ-3 at dcb882e0 (the merged stack: integ-3 plus replay-easy plus replay-cyclic) with the generator's own
+    # r2_collect (the warm daemon, tools/r2_status.jl): 838 rows, 142 owned, 38 NO OWNER. The derived 148 was 6 too high: the stack closed more owner rows
+    # than the derivation counted (observed in the regenerated R2 table against the stale block: RD2 8 -> 3 rows, ENC1 16 -> 15, DBG1 11 -> 10).
+    # The floor sits AT the measured count (the ratchet moves with the owned rows).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 148
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 142
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
