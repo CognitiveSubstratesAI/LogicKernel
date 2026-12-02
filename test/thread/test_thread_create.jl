@@ -9,7 +9,10 @@
 #   * tc06 detach a finished thread, then join: permission_error(join, thread, Id), "Cannot join detached thread", is_thread stays true;
 #   * tc07 a thread created detached(true), ended, then joined: existence_error(thread, Id); tc08 join self (main): "Cannot join self";
 #   * tc09 is_thread(main) true, an unknown name false; tc10 a bound id that is not the alias: uninstantiation_error(Id); a goal 1:
-#     type_error(callable, 1); tc11 thread_setconcurrency(Old, 0): Old = 0.
+#     type_error(callable, 1); tc11 thread_setconcurrency(Old, 0): Old = 0;
+#   * tc12 (THC1 mutants, kernel-only, no swipl value) alloc_thread, set_thread_completion and free_thread_info wait for a held
+#     L_THREAD (the pattern of test_lock_sites.jl ls12); tc02 also counts threads_created/threads_finished (+5 each) and tc03 takes the
+#     alias again after the join (free_thread_info's unalias; swipl: the alias is free once the thread is joined).
 # The probes (swipl 10.1.20, 2026-12-02, `swipl probes.pl`): j1 true, j2 false, j3 exception(foo), j4 exited(bar),
 # j5 exception(error(instantiation_error,context(system:atom_length/2,_))), a1 error(permission_error(create,thread,tc_a),
 # context(system:thread_create/3,'Alias name already taken')), s1 true, d2 permission_error(join,thread,<thread>) context(thread_join/2,
@@ -127,8 +130,11 @@ const (TCGD, TCLD) = _tc_kernel()
 end
 
 @testset "tc02 the join statuses (swipl j1-j5)" begin
+    gd = TCGD
     ld = TCLD
     fid = LK.PL_open_foreign_frame(ld)
+    c0 = gd.statistics_threads_created
+    f0 = gd.statistics_threads_finished
     v() = mk_var(_P, LK.fresh_var_keys!(1))
     for (goal, want) in (
         (_s(true), _s(true)),                                               # j1
@@ -148,6 +154,7 @@ end
     f = LK.PL_new_term_ref(ld)
     @test LK._PL_get_arg(ld, 1, sr, e) && LK._PL_get_arg(ld, 1, e, f)
     @test lk_eq(lk_answer(ld, f), _s(:instantiation_error))
+    @test gd.statistics_threads_created - c0 == 5 && gd.statistics_threads_finished - f0 == 5   # (each joined thread has ended)
     LK.PL_close_foreign_frame(ld, fid)
 end
 
@@ -160,6 +167,10 @@ end
     @test rc == LK.FFALSE
     @test _is_err(ld, _c(:permission_error, _s(:create), _s(:thread), _s(:tc_a)), "Alias name already taken")
     rc, st = _join(ld, ida)
+    @test rc == LK.FTRUE && lk_eq(st, _s(true))
+    rc, idb = _create(ld, _s(true), _c(:alias, _s(:tc_a)))                 # the join released the alias
+    @test rc == LK.FTRUE && lk_eq(lk_answer(ld, idb), _s(:tc_a))
+    rc, st = _join(ld, idb)
     @test rc == LK.FTRUE && lk_eq(st, _s(true))
     LK.PL_close_foreign_frame(ld, fid)
 end
@@ -224,4 +235,36 @@ end
     @test LK.pl_thread_setconcurrency(ld, o, _ref(ld, _i(0))) == LK.FTRUE
     @test lk_eq(lk_answer(ld, o), _i(0))                                    # z1
     LK.PL_close_foreign_frame(ld, fid)
+end
+
+"Hold `cm` in a task, run `f()` in another: `(waited, result)` (test_lock_sites.jl `_blocked_by`)."
+function _tc_blocked_by(cm::LK.counting_mutex, f)
+    held = Base.Event()
+    release = Base.Event()
+    t1 = Threads.@spawn begin
+        LK.countingMutexLock(cm)
+        notify(held)
+        wait(release)
+        LK.countingMutexUnlock(cm)
+    end
+    wait(held)
+    k0 = cm.collisions
+    t2 = Threads.@spawn f()
+    timedwait(() -> istaskdone(t2) || cm.collisions == k0 + 1, 30.0)
+    waited = !istaskdone(t2) && cm.collisions == k0 + 1
+    notify(release)
+    wait(t1)
+    return waited, fetch(t2)
+end
+
+@testset "tc12 alloc_thread, set_thread_completion, free_thread_info wait for L_THREAD (THC1; pl-thread.c alloc_thread, set_thread_completion, free_thread_info)" begin
+    gd = TCGD
+    cm = gd.mutexes[LK.L_THREAD + 1]
+    waited, info = _tc_blocked_by(cm, () -> LK.alloc_thread(gd))
+    @test waited && info isa LK.PL_thread_info && info.status == LK.PL_THREAD_RESERVED
+    ild = info.thread_data
+    waited, _ = _tc_blocked_by(cm, () -> LK.set_thread_completion(gd, ild, info, true, 0))
+    @test waited && info.status == LK.PL_THREAD_SUCCEEDED
+    waited, _ = _tc_blocked_by(cm, () -> LK.free_thread_info(gd, info))
+    @test waited && gd.thread.infos[info.pl_tid] === nothing
 end
