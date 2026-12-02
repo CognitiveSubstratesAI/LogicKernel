@@ -4666,7 +4666,9 @@ function callCommentHook(
             PL_put_nil(ld, av + 3)
         end
 
-        qid = PL_open_query(gd, ld, nothing, PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION, comment_hook, av)
+        qid = PL_open_query(
+            gd, ld, nothing, PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION, comment_hook, av
+        )
         if qid != 0
             if PL_next_solution(gd, ld, qid) == 0 && PL_exception(ld, qid) != 0
                 rc = false
