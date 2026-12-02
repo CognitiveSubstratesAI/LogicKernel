@@ -31,18 +31,28 @@
 # `pl_garbage_collect_clauses!` is called), memory accounting and reclamation (the garbage
 # collector's), statistics and the debug checks.
 
+# ORIGINAL (TRACEME): the `userpred` test of pl-proc.c `resetProcedure` and pl-ext.c `registerBuiltins`
+# (`stringAtom(name)[0] != '$'`) as one function: `TRACE_ME` for a name that does not start with `\$`, else 0.
+# `''` (first byte NUL) is a user name, as in C; a blob has no text: it counts as a user name (no caller names a
+# procedure by one; `sym_first_byte` throws on it).
+"The `TRACE_ME` flag a predicate named `name` starts with: set unless the name starts with `\$` (pl-proc.c `resetProcedure`)."
+function traceMeFlag(name::T)::UInt64 where {T}
+    return (is_blob(name) || sym_first_byte(name) != UInt8('$')) ? TRACE_ME : UInt64(0)
+end
+
 # PORT: pl-proc.c lookupProcedure
 # DIVERGES: the functor is its parts: the name symbol `name` and the arity (there is no functor
-# table); the procedure table is keyed by the name's `sym_key`. No `resetProcedure`: for a NEW
-# procedure it sets the debugger's `TRACE_ME`, which the kernel has no debugger for (`resetProcedure!`, since PR1, omits it
-# too), and `SUPERVISOR(virgin)`, which the new definition starts with. No
+# table); the procedure table is keyed by the name's `sym_key`. No `resetProcedure` call: its one flag
+# effect on a NEW definition, `TRACE_ME` for a name not starting with `\$` (`userpred`), is `traceMeFlag`
+# in the constructor; the rest (the dirty count, events, tabling, the indexes and codes) has nothing to reset.
+# The new definition starts with `SUPERVISOR(virgin)`. No
 # program-space limit, statistics or lock: there are no threads, so the table cannot gain the
 # functor between the lookup and the add.
 """
     lookupProcedure(name, arity, m) -> Procedure{T}
 
 The procedure `name/arity` (`name` a symbol) of module `m`: the one in its procedure table, or a new
-one with a new predicate — no clauses, flags 0, its per-argument information allocated (zeroed) when
+one with a new predicate — no clauses, flags `TRACE_ME` unless the name starts with `\$` (`traceMeFlag`), its per-argument information allocated (zeroed) when
 it has arguments, its supervisor `S_VIRGIN` — added to the table (pl-proc.c).
 """
 function lookupProcedure(name::T, arity::Int, m::module_t{T})::Procedure{T} where {T}
@@ -57,7 +67,7 @@ function lookupProcedure(name::T, arity::Int, m::module_t{T})::Procedure{T} wher
     end
     cd = m.code_data
     def = Definition{T}(
-        key, arity, clauses, UInt64(0), name, cd.virgin, ClauseRef{T}[], cd, 0, m.index, 1   # def->shared = 1
+        key, arity, clauses, traceMeFlag(name), name, cd.virgin, ClauseRef{T}[], cd, 0, m.index, 1   # def->shared = 1; resetProcedure: userpred => TRACE_ME
     )
     proc = Procedure{T}(def, UInt32(0), UInt32(0))
     m.procedures[(key, arity)] = proc
@@ -1164,7 +1174,8 @@ end
 
 # PORT: pl-proc.c resetProcedure
 # DIVERGES: no statistics (`GD->clauses.dirty`); the tabling attributes are cleared and the update listeners destroyed
-# (EV1); the debugger's `TRACE_ME` is not set for a user predicate (no debugger, as in `lookupProcedure`). Upstream's
+# (EV1); `TRACE_ME` is set for a name not starting with `\$` by `traceMeFlag` (upstream's `userpred`); the debugger that tests
+# it (`tracePort`, spy, the backtraces) is not ported: `prolog_frame_attribute(hidden)` and `$get_predicate_attribute(trace)` read it. Upstream's
 # `def->impl.any.defined` (the union member overlaying the first clause or the foreign function) is the first clause or
 # the foreign function index.
 "Reset `proc`'s definition to a pristine one but for `SPY_ME` and `P_DIRTYREG`; `isnew`: drop the indexes at once (pl-proc.c)."
@@ -1192,6 +1203,7 @@ function _resetProcedure!(
         isnew = true
     end
     def.flags &= (SPY_ME | P_DIRTYREG)                  # flags0 ^ (flags0 & ~(SPY_ME|P_DIRTYREG))
+    def.flags |= traceMeFlag(def.name)                  # if ( userpred ) flags |= TRACE_ME
     def.impl_clauses.number_of_clauses = 0x00000000
     destroy_event_list!(def)                            # if ( def->events ) destroy_event_list(&def->events) (EV1)
     def.tabling === nothing || tbl_reset_tabling_attributes!(def)   # if ( def->tabling ) tbl_reset_tabling_attributes(def)

@@ -192,17 +192,17 @@ function builtin_pred_flags(regflags::UInt8, defflags::UInt64)::UInt64
 end
 
 # PORT: pl-ext.c registerBuiltins as registerBuiltins!
-# DIVERGES: no `signonly` (no saved-state signatures). `defflags` is 0 for every predicate:
-# `TRACE_ME` is the debugger's, and `lookupProcedure` does not set it (src/pl-proc.jl), so a new
-# procedure's flags are 0 — upstream asserts they equal `defflags`. `impl.foreign.function` and the
+# DIVERGES: no `signonly` (no saved-state signatures). `impl.foreign.function` and the
 # supervisor's operand are the entry's index in its dispatch table, `first + k` for entry `k`.
+# `userpred` is `traceMeFlag`'s test (the name's first byte is not `\$`): `lookupProcedure` gives a new procedure
+# that flag, so upstream's assert (flags equal `defflags`) holds.
 "Register the entries `sigs` of a table, the first at dispatch index `first + 1`, in the `system` module (pl-ext.c)."
 function registerBuiltins!(
     gd::PL_global_data{T}, sigs::Vector{Tuple{String, Int, UInt8}}, first::Int
 )::Nothing where {T}
     m = MODULE_system(gd)
     for (k, (name, arity, regflags)) in enumerate(sigs)
-        defflags = UInt64(0)                    # userpred ? TRACE_ME : 0 (see above)
+        defflags = startswith(name, '\$') ? UInt64(0) : TRACE_ME   # bool userpred = f->predicate_name[0] != '$'; defflags = userpred ? TRACE_ME : 0
         flags = builtin_pred_flags(regflags, defflags)
         proc = lookupProcedure(mk_sym(T, Symbol(name)), arity, m)
         def = proc.definition

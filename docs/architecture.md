@@ -7188,7 +7188,7 @@ What PR1 adds (written edit-only; nothing was compiled or run when this was writ
 - **The attribute reader.** `'$get_predicate_attribute'/3` with `unify_meta_argument`, `unify_meta_pattern`, `num_visible_clauses`, `sizeof_predicate` and the flag keys.
 - **DIVERGES (each in a comment at its site; the audit decides the behaviour-visible ones):** the key `indexed` raises `NotPortedError` (its value is a dict per index);
   the tabling keys FAIL, as upstream does for a definition whose `tabling` is NULL (no predicate is tabled until TAB1); `last_modified_generation` is the module's value
-  and `size` the kernel's own count; `num_visible_clauses` ignores a reload; `resetProcedure!` does not set `TRACE_ME` (as `lookupProcedure`); the enumerations walk the keys
+  and `size` the kernel's own count; `num_visible_clauses` ignores a reload; `resetProcedure!` and `lookupProcedure` set `TRACE_ME` for a name not starting with `$` (`traceMeFlag`, upstream's `userpred`; TRACEME), but the debugger that tests it (`tracePort`, spy, the backtraces) is not ported; the enumerations walk the keys
   of the table at their first call, in its order.
 - **The three abolish refusals are re-pointed at `abolishProcedure!`** (PR1b; boot/load.pl:47,49 abolish predicates that have clauses): `declareModule` (pl-modul.c:1338), `overruleImportedProcedure`
   (pl-proc.c:515-529, the `ignored_weak_import` warning under `warn_override_implicit_import`, then the abolish of the link) and `redefineProcedure` (pl-proc.c:4003-4040, the foreign and the other-file branches).

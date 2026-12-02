@@ -830,6 +830,7 @@ function _manifest_index(T)
         # src/pl-proc.jl
         (LK.MODULE_user, Tuple{GD}, true),
         (LK.lookupProcedure, Tuple{T, Int, MOD}, false),
+        (LK.traceMeFlag, Tuple{T}, true),          # TRACEME: the `userpred` test, allocation-free (is_blob, sym_first_byte)
         # V5c — the module path (src/pl-modul.jl, pl-proc.jl, pl-wam.jl, pl-comp.jl, pl-fli.jl,
         # pl-supervisor.jl)
         (LK.isCurrentModule, Tuple{MT, T}, false),
