@@ -1023,7 +1023,10 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     attvar_tail::Int                                            # attvar.tail: its tail
     attvar_attvars::Int                                         # attvar.attvars: the newest link cell (0: NULL)
     attvar_call_residue_vars_count::Int                         # attvar.call_residue_vars_count (AV9)
-    alerted::Int32                                              # alerted: ALERT_* (ALERT_WAKEUP, AV3; the two limit bits, P3)
+    @atomic alerted::Int32                                      # alerted: ALERT_* (ALERT_WAKEUP, AV3; the two limit bits, P3)
+    # (THR-LS1c) `@atomic` where upstream's is a plain `int` (pl-global.h:520) that `updateAlerted` and `raiseSignal` swap with
+    # COMPARE_AND_SWAP_INT: Julia swaps only a field declared `@atomic` (DIVERGES, forced). Every access names its order: `:monotonic`
+    # for upstream's plain reads and the owner's `|=`/`&= ~` (a load and a store, upstream's plain read-modify-write), the swap seq_cst.
     depth_info_limit::Int                                       # depth_info.limit (P3): DEPTH_NO_LIMIT when none
     depth_info_reached::Int                                     # depth_info.reached
     inference_limit_limit::Int                                  # inference_limit.limit (LD, P3): INFERENCE_NO_LIMIT when none

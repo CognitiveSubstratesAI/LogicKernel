@@ -84,7 +84,7 @@ MUTANTS = [
       VM, WAM),
     # ---- the signals (pl-fli.c PL_raise, pl-setup.c handleSignals / PL_handle_signals / gc_handler / dispatch_signal)
     m("G1C-S1 raiseGcSignal! sets no ALERT_SIGNAL (KILL W S: alerted & ALERT_SIGNAL after the raise)",
-      "    ld.alerted |= ALERT_SIGNAL                                  # ... alerted|ALERT_SIGNAL\n", "",
+      "    while true                                                  # do { alerted = ld->alerted; }\n        alerted = @atomic :monotonic ld.alerted\n        # while ( !COMPARE_AND_SWAP_INT(&ld->alerted, alerted, alerted|ALERT_SIGNAL) )\n        (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break\n    end\n", "",
       SIG, GC),
     m("G1C-S2 handleSignals serves a signal while an exception is pending (KILL W S: -1 and the signal kept)",
       "    ld.exception_term != 0 && return -1             # if ( exception_term ) return -1;\n", "",
@@ -148,7 +148,7 @@ MUTANTS = [
       "        if false",
       VMSIG, WAM),
     m("G1C-A2 I_FREDO serves no signal (KILL W A: the a_btw row raised before the redo of between/3 keeps SIG_GC pending, no collection)",
-      "    if ld.alerted != 0 && is_signalled(ld)",
+      "    if (@atomic :monotonic ld.alerted) != 0 && is_signalled(ld)",
       "    if false",
       VMSIG, WAM),
     m("G1C-A3 deep_backtrack's clause retry serves no signal (KILL W A: the a_wrap row raised before the retry keeps SIG_GC pending)",

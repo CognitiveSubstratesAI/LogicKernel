@@ -200,21 +200,26 @@ end
 end
 
 # PORT: pl-wam.c updateAlerted
+# (swipl-devel 18168e62, src/pl-wam.c:207-247) Since THR-LS1c the store is upstream's compare-and-swap loop on the `@atomic` field (a raise
+# from another thread between the read and the store makes it recompute).
 # DIVERGES: the signal, the wakeup, the undo and, since P3, the depth and inference limit bits — `alerted` carries no other (src/pl-incl.jl);
-# `is_signalled` reads the collector's virtual signals (G1-C); no compare-and-swap (one engine per thread). `slow_unify` is not a field
+# `is_signalled` reads the collector's virtual signals (G1-C). `slow_unify` is not a field
 # here (`_slow_unify` reads the flag, src/pl-wam.jl), so it is not refreshed.
 # Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits.
 # NOT PORTED: the other masks (profiling, exit requests, the debugger, string buffers, coverage).
 "Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set (pl-wam.c)."
 function updateAlerted(ld::PL_local_data)::Nothing
-    mask = Int32(0)
-    is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
-    ld.depth_info_limit != DEPTH_NO_LIMIT && (mask |= ALERT_DEPTHLIMIT)         # if ( ld->depth_info.limit != DEPTH_NO_LIMIT )
-    ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)   # inference_limit.limit != INFERENCE_NO_LIMIT
-    # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up
-    (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) && (mask |= ALERT_WAKEUP)
-    UNDO_SCHEDULED(ld) && (mask |= ALERT_UNDO)      # if ( UNDO_SCHEDULED(ld) ) mask |= ALERT_UNDO
-    ld.alerted = mask
+    while true                                      # do { ... } while ( !COMPARE_AND_SWAP_INT(&ld->alerted, old, mask) )
+        mask = Int32(0)
+        old = @atomic :monotonic ld.alerted         # old = ld->alerted
+        is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
+        ld.depth_info_limit != DEPTH_NO_LIMIT && (mask |= ALERT_DEPTHLIMIT)         # if ( ld->depth_info.limit != DEPTH_NO_LIMIT )
+        ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)   # inference_limit.limit != INFERENCE_NO_LIMIT
+        # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up
+        (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) && (mask |= ALERT_WAKEUP)
+        UNDO_SCHEDULED(ld) && (mask |= ALERT_UNDO)      # if ( UNDO_SCHEDULED(ld) ) mask |= ALERT_UNDO
+        (@atomicreplace ld.alerted old => mask).success && break   # seq_cst both ways (pl-inline.h:199-201)
+    end
     return nothing
 end
 
@@ -641,8 +646,8 @@ or raise — then `ex` gets the exception (pl-wam.c). Its callers are implicit c
 `findCatcher` (catch/3's catcher).
 """
 function foreignWakeup(ld::PL_local_data{T}, ex::term_t)::Bool where {T}
-    if (ld.alerted & ALERT_WAKEUP) != 0                     # if ( unlikely(LD->alerted & ALERT_WAKEUP) )
-        ld.alerted &= ~ALERT_WAKEUP                         #   LD->alerted &= ~ALERT_WAKEUP
+    if ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0   # if ( unlikely(LD->alerted & ALERT_WAKEUP) )
+        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   #   LD->alerted &= ~ALERT_WAKEUP
         h = _attvar_head_cell(ld)
         if ld.gstack[h] != 0                                #   if ( *valTermRef(LD->attvar.head) )
             fid = PL_open_foreign_frame(ld)
@@ -2605,7 +2610,7 @@ end
     _number_free!(ld, 1)                                # popArgvArithStack(1)
     fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()
     if _unify_const_loc(ld, -(ais_pos + 1), ais_c)      # deRef2(ARGP, k); canBind(*k): bindConst(k, c)
-        (ld.alerted & ALERT_WAKEUP) != 0 && return _TS_CHECK_WAKEUP   # CHECK_WAKEUP
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && return _TS_CHECK_WAKEUP   # CHECK_WAKEUP
         return _TS_NEXT                                 # (next_instruction)
     end
     return _TS_BODY_FAILED                              # BODY_FAILED
@@ -4006,7 +4011,7 @@ function PL_next_solution_guarded(
         setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
         @goto normal_call
     end
-    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP: only for non-first-var
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP: only for non-first-var
     @goto next_instruction
 
     # PORT: pl-vmi.c B_UNIFY_FF
@@ -4072,7 +4077,7 @@ function PL_next_solution_guarded(
     buvv_rc = unify_ptrs_cells(ld, -(buvv_1 + 1), -(buvv_2 + 1))   # on the cells (L1c-4)
     @LOAD_REGISTERS(QID)
     if buvv_rc
-        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
         @goto next_instruction
     end
     ld.exception_term != 0 && @goto b_throw         # THROW_EXCEPTION
@@ -4084,7 +4089,7 @@ function PL_next_solution_guarded(
     # `i_enter_alerted`); each continues at the next instruction, as the macro falls through to the
     # site's `NEXT_INSTRUCTION`. `exit_checking_wakeup` has its own block.
     @label check_wakeup
-    ld.alerted &= ~ALERT_WAKEUP                     # LD->alerted &= ~ALERT_WAKEUP
+    @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   # LD->alerted &= ~ALERT_WAKEUP
     ld.gstack[_attvar_head_cell(ld)] != 0 && @goto wakeup   # if ( *valTermRef(LD->attvar.head) ) ATTVAR_WAKEUP
     @goto next_instruction
 
@@ -4154,12 +4159,12 @@ function PL_next_solution_guarded(
     buvc_w = kind(buvc_c) === SYM ? _atom_word!(ld, buvc_c) : _tagged_int_word(T, buvc_c)
     buvc_r = buvc_w == 0 ? H_CONST_TERMS : _h_const_word!(ld, buvc_k + 1, buvc_w)  # deRef(k)
     if buvc_r == H_CONST_MATCH                      # *k == c, or bindConst(k, c)
-        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
         @goto next_instruction
     end
     buvc_r == H_CONST_FAIL && @goto unify_backtrack     # CLAUSE_FAILED
     if _unify_const_loc(ld, -(buvc_k + 1), buvc_c)
-        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
         @goto next_instruction
     end
     @goto unify_backtrack                           # CLAUSE_FAILED
@@ -4817,7 +4822,7 @@ function PL_next_solution_guarded(
     # PORT: pl-vmi.c T_CHECKWAKEUP
     # (pl-vmi.c:6657-6662 at the pin.) `CHECK_WAKEUP` before the clause's exit.
     @label T_CHECKWAKEUP
-    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup     # CHECK_WAKEUP
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
     @goto next_instruction
 
     # ORIGINAL (T27): the exit an outlined T_* body took (`_TS_*`, see `_vmi_t_try!`), to the label upstream's macro names.
@@ -4873,14 +4878,14 @@ function PL_next_solution_guarded(
     # the limits are handled in `depart_alerted`; `i_enter_alerted` tests the wakeup bit only).
     @label I_ENTER
     ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
-    ld.alerted != 0 && @goto i_enter_alerted        # if ( unlikely(LD->alerted) )
+    (@atomic :monotonic ld.alerted) != 0 && @goto i_enter_alerted   # if ( unlikely(LD->alerted) )
     @goto next_instruction
 
     # PORT: pl-vmi.c i_enter_alerted
     # NOT PORTED: coverage (`Coverage(FR, UNIFY_PORT)`) and the debugger's unify port
     # (`debug_unify_continue`).
     @label i_enter_alerted
-    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
     @goto next_instruction
 
     # PORT: pl-vmi.c I_CONTEXT
@@ -4962,7 +4967,7 @@ function PL_next_solution_guarded(
     end
     setGenerationFrame(gd, ld, FR)
     ld.statistics.inferences += 1                   # LD->statistics.inferences++ (Y1)
-    (ld.alerted & (ALERT_SIGNAL | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)) !=
+    ((@atomic :monotonic ld.alerted) & (ALERT_SIGNAL | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)) !=
     0 &&
         @goto depart_alerted   # if ( unlikely(LD->alerted) )
     PCc = DEF.codes
@@ -5044,7 +5049,7 @@ function PL_next_solution_guarded(
             end
         end
     end
-    if (ld.alerted & ALERT_UNDO) != 0 && UNDO_SCHEDULED(ld)     # if ( UNDO_SCHEDULED(LD) ) (TX1e; lTop is set above)
+    if ((@atomic :monotonic ld.alerted) & ALERT_UNDO) != 0 && UNDO_SCHEDULED(ld)   # if ( UNDO_SCHEDULED(LD) ) (TX1e; lTop is set above)
         @SAVE_REGISTERS(QID)
         da_rc = run_undo_hooks(gd, ld)              # rc = run_undo_hooks()
         @LOAD_REGISTERS(QID)
@@ -5763,8 +5768,8 @@ function PL_next_solution_guarded(
     # DIVERGES: `PC = SUPERVISOR(exit)` is the exit supervisor's code (`gd.code_data.exit`) from its
     # first instruction. NOT PORTED: the heartbeat (`LD->yield.frequency`: no `heartbeat/0`).
     @label exit_checking_wakeup
-    if (ld.alerted & ALERT_WAKEUP) != 0             # if ( LD->alerted & ALERT_WAKEUP )
-        ld.alerted &= ~ALERT_WAKEUP                 #   LD->alerted &= ~ALERT_WAKEUP
+    if ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0   # if ( LD->alerted & ALERT_WAKEUP )
+        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   #   LD->alerted &= ~ALERT_WAKEUP
         if ld.gstack[_attvar_head_cell(ld)] != 0    #   if ( *valTermRef(LD->attvar.head) )
             PCc = gd.code_data.exit                 #     PC = SUPERVISOR(exit)
             PCl = gd.no_literals
@@ -7198,7 +7203,7 @@ function PL_next_solution_guarded(
     #         THROW_EXCEPTION;
     #     }
     #   }
-    if ld.alerted != 0 && is_signalled(ld)
+    if (@atomic :monotonic ld.alerted) != 0 && is_signalled(ld)
         if (DEF.flags & P_SIG_ATOMIC) == 0
             @SAVE_REGISTERS(QID)
             handleSignals(ld)
@@ -7367,7 +7372,7 @@ function PL_next_solution_guarded(
     # From pl-vmi.c b_failed, the `LD->alerted` block (pl-vmi.c:6840-6856 at the pin), its undo branch only (since TX1e): the
     # scheduled undo goals run above the choice point (`lTop = BFR+1`, `mark_bar` at `gTop`), then it is `db_c` that is resumed.
     # DIVERGES: upstream also handles the `ALERT_BUFFER` branch (string buffers) and the profiler here; the kernel leaves both out.
-    if ld.alerted != 0 && UNDO_SCHEDULED(ld)
+    if (@atomic :monotonic ld.alerted) != 0 && UNDO_SCHEDULED(ld)
         ld.lTop > db_c.base + SIZEOF_CHOICE && lowerLTop!(ld, db_c.base + SIZEOF_CHOICE)   # lTop = (LocalFrame)(BFR+1)
         ld.mark_bar != NO_MARK_BAR && (ld.mark_bar = ld.gTop)   # if ( LD->mark_bar != NO_MARK_BAR ) LD->mark_bar = gTop
         @SAVE_REGISTERS(QID)
@@ -7435,7 +7440,7 @@ function PL_next_solution_guarded(
         # reuses when it backtracks, so its two fields are kept in locals around the call. NOT PORTED: the block's other arms,
         # `O_INFERENCE_LIMIT` (call_with_inference_limit/3's owner) and the debugger's redo port with its `clearLocalVariablesFrame(FR)`
         # (pl-vmi.c:6959; DBG1).
-        if ld.alerted != 0
+        if (@atomic :monotonic ld.alerted) != 0
             if is_signalled(ld)
                 db_sig_cref = db_chp.cref
                 db_sig_key = db_chp.key

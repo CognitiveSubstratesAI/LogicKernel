@@ -529,3 +529,86 @@ end
     @test cl1.generation_erased == g0 + 6
     @test cm.lock_count == 0 && !islocked(cm.mutex)
 end
+
+# ── THR-LS1c: `LD->alerted` (pl-global.h:520), `@atomic`; upstream swaps it in updateAlerted and raiseSignal (pl-wam.c:207-273) ─────────
+# ROW ls18: a raise from another task while the owner polls the field, as the VM's I_ENTER test does (pl-vmi.c:1798)
+"Poll `ld.alerted` (monotonic, as the VM) until `ALERT_SIGNAL` shows or 10 s pass: the value seen last."
+function _ls_poll_signal(ld)
+    t0 = time()
+    a = @atomic :monotonic ld.alerted
+    while (a & LK.ALERT_SIGNAL) == 0 && time() - t0 < 10.0
+        yield()
+        a = @atomic :monotonic ld.alerted
+    end
+    return a
+end
+
+@testset "ls18 raiseGcSignal! in another task: the owner's poll sees ALERT_SIGNAL every round, its own limit bit kept; clearGcSignal! clears it (THR-LS1c)" begin
+    K = 500
+    ld = LK.PL_local_data{_P}(LSGD)
+    ld.depth_info_limit = 1000                                       # an owner's bit the raise must keep (ALERT_DEPTHLIMIT)
+    LK.updateAlerted(ld)
+    a0 = @atomic :monotonic ld.alerted
+    @test (a0 & LK.ALERT_DEPTHLIMIT) != 0 && (a0 & LK.ALERT_SIGNAL) == 0
+    go = Channel{Int}(1)
+    done = Channel{Int}(1)
+    t = Threads.@spawn for i in go                                   # the raiser: one raise per round
+        LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC)
+        put!(done, i)
+    end
+    seen = kept = cleared = 0
+    for i in 1:K
+        put!(go, i)
+        a = _ls_poll_signal(ld)
+        (a & LK.ALERT_SIGNAL) != 0 || break                          # a raise the owner never sees
+        seen += 1
+        (a & LK.ALERT_DEPTHLIMIT) != 0 && (kept += 1)
+        take!(done) == i || break                                    # the raise of this round is complete
+        LK.clearGcSignal!(ld, LK.SIG_TUNE_GC)                        # PL_clearsig: updateAlerted's recompute
+        a = @atomic :monotonic ld.alerted
+        a == a0 && (cleared += 1)
+    end
+    close(go)
+    wait(t)
+    @test seen == K && kept == K && cleared == K
+    @test (@atomic :monotonic ld.alerted) == a0 && !LK.is_signalled(ld)
+end
+
+# ROW ls19: one task, deterministic: the raise keeps every other bit, twice is once; the recompute follows the state
+@testset "ls19 raiseGcSignal! ors ALERT_SIGNAL into the bits it finds (twice: both signals pending, one bit); updateAlerted recomputes them (THR-LS1c)" begin
+    ld = LK.PL_local_data{_P}(LSGD)
+    LK.updateAlerted(ld)
+    a0 = @atomic :monotonic ld.alerted
+    @test (a0 & (LK.ALERT_SIGNAL | LK.ALERT_DEPTHLIMIT)) == 0
+    ld.depth_info_limit = 5
+    LK.updateAlerted(ld)
+    @test (@atomic :monotonic ld.alerted) == a0 | LK.ALERT_DEPTHLIMIT
+    @test LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC)
+    @test (@atomic :monotonic ld.alerted) == a0 | LK.ALERT_DEPTHLIMIT | LK.ALERT_SIGNAL   # alerted|ALERT_SIGNAL
+    @test LK.raiseGcSignal!(ld, LK.SIG_GC)
+    @test (@atomic :monotonic ld.alerted) == a0 | LK.ALERT_DEPTHLIMIT | LK.ALERT_SIGNAL
+    @test LK.pendingGcSignal(ld, LK.SIG_GC) && LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
+    @test LK.clearGcSignal!(ld, LK.SIG_GC)                           # SIG_TUNE_GC still pending: the bit stays
+    @test (@atomic :monotonic ld.alerted) == a0 | LK.ALERT_DEPTHLIMIT | LK.ALERT_SIGNAL
+    @test LK.clearGcSignal!(ld, LK.SIG_TUNE_GC)
+    @test (@atomic :monotonic ld.alerted) == a0 | LK.ALERT_DEPTHLIMIT
+    ld.depth_info_limit = LK.DEPTH_NO_LIMIT
+    LK.updateAlerted(ld)
+    @test (@atomic :monotonic ld.alerted) == a0
+end
+
+# ROW ls20: the hot read and the two swaps allocate nothing
+_ls_alert_poll(ld) = (@atomic :monotonic ld.alerted) != 0            # the I_ENTER test (pl-vmi.c:1798)
+_ls_upd!(ld) = (LK.updateAlerted(ld); nothing)
+_ls_raise!(ld) = (LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC); nothing)
+_ls_clear!(ld) = (LK.clearGcSignal!(ld, LK.SIG_TUNE_GC); nothing)
+
+@testset "ls20 the alerted poll, updateAlerted, raiseGcSignal! and clearGcSignal! allocate nothing (THR-LS1c)" begin
+    ld = LK.PL_local_data{_P}(LSGD)
+    _ls_alert_poll(ld); _ls_upd!(ld); _ls_raise!(ld); _ls_clear!(ld)   # warm: compile before measuring
+    @test @allocated(_ls_alert_poll(ld)) == 0
+    @test @allocated(_ls_upd!(ld)) == 0
+    @test @allocated(_ls_raise!(ld)) == 0
+    @test @allocated(_ls_clear!(ld)) == 0
+    @test !LK.is_signalled(ld)
+end

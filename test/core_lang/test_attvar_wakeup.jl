@@ -75,7 +75,7 @@ end
     ld, _ = _wk_engine()
     _, av = _wk_attvar!(ld)
     h = LK._attvar_head_cell(ld)
-    @test ld.gstack[h] == 0 && ld.gstack[h + 1] == 0 && ld.alerted == 0      # the empty list
+    @test ld.gstack[h] == 0 && ld.gstack[h + 1] == 0 && (@atomic :monotonic ld.alerted) == 0   # the empty list
     five = LK.consInt(Int64(5))
     m = LK.Mark(ld)                                         # the attvar and the list lie below the mark: trailed
     n0 = length(ld.trail)
@@ -88,7 +88,7 @@ end
     @test ld.gstack[wake + 2] == five                       # the value
     @test ld.gstack[wake + 3] == ld.atom_nil_w              # the closing []
     @test ld.gstack[h + 1] == LK.makeRefG(wake + 3)         # *tail = makeRefG(wake+3)
-    @test (ld.alerted & LK.ALERT_WAKEUP) != 0
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_WAKEUP) != 0
     cells, vals = _wk_trail_since(ld, n0)
     @test cells == [h, h + 1, av] && vals                    # head, tail, the attvar; each an address + a value entry
     @test length(ld.trail) - n0 == 6
@@ -96,7 +96,7 @@ end
     @test ld.gstack[av] == LK.consPtr(av + 1, LK.TAG_ATTVAR | LK.STG_GLOBAL)   # the attvar again
     @test ld.gstack[h] == 0 && ld.gstack[h + 1] == 0        # the list empty again
     LK.updateAlerted(ld)
-    @test ld.alerted == 0
+    @test (@atomic :monotonic ld.alerted) == 0
 end
 
 @testset "registerWakeup: the next wakeup is APPENDED through the old closing cell; the bit is set by the empty branch only" begin
@@ -109,9 +109,9 @@ end
     w1 = LK.valPtr(ld.gstack[h])
     m2 = LK.Mark(ld)                                        # the first wakeup's cells lie below this mark now
     n1 = length(ld.trail)
-    ld.alerted = Int32(0)                                   # the second registration must NOT set it again
+    @atomic :monotonic ld.alerted = Int32(0)   # the second registration must NOT set it again
     LK.assignAttVar(ld, av2, (LK.DU_WORD, a, 0))
-    @test ld.alerted == 0                                   # `LD->alerted |= ALERT_WAKEUP` is the empty branch's
+    @test (@atomic :monotonic ld.alerted) == 0   # `LD->alerted |= ALERT_WAKEUP` is the empty branch's
     w2 = LK.valPtr(ld.gstack[w1 + 3])
     @test ld.gstack[w1 + 3] == LK.consPtr(w2, LK.TAG_COMPOUND | LK.STG_GLOBAL)   # *t = consPtr(wake, …)
     @test ld.gstack[h] == LK.consPtr(w1, LK.TAG_COMPOUND | LK.STG_GLOBAL)         # the head is the first one
@@ -152,7 +152,7 @@ end
     n0 = length(ld.trail)
     LK.assignAttVar(ld, a1, _wk_loc(ld, a1))                # av == value: return
     @test ld.gstack[LK._attvar_head_cell(ld)] == 0 && length(ld.trail) == n0 &&
-        ld.alerted == 0
+        (@atomic :monotonic ld.alerted) == 0
 end
 
 @testset "bind_attvar_const, bindConst: an attributed variable is assigned with a wakeup; an unbound cell is not" begin
@@ -163,7 +163,7 @@ end
     @test LK.bind_attvar_const(ld, av, a) === true
     @test ld.gstack[av] == a
     wake = LK.valPtr(ld.gstack[h])
-    @test ld.gstack[wake + 2] == a && (ld.alerted & LK.ALERT_WAKEUP) != 0
+    @test ld.gstack[wake + 2] == a && ((@atomic :monotonic ld.alerted) & LK.ALERT_WAKEUP) != 0
     # bindConst takes the same road for an attributed variable (the cell `isVar` is false)
     ld, _ = _wk_engine()
     _, av = _wk_attvar!(ld)
@@ -173,27 +173,27 @@ end
     ld, _ = _wk_engine()
     x = LK.unRef(ld.slots[LK.PL_new_term_ref(ld) + 1])
     LK.bindConst(ld, x, a)
-    @test ld.gstack[x] == a && ld.gstack[LK._attvar_head_cell(ld)] == 0 && ld.alerted == 0
+    @test ld.gstack[x] == a && ld.gstack[LK._attvar_head_cell(ld)] == 0 && (@atomic :monotonic ld.alerted) == 0
 end
 
 @testset "updateAlerted: ALERT_WAKEUP while the list is not empty, and nothing else" begin
     ld, _ = _wk_engine()
     h = LK._attvar_head_cell(ld)
     LK.updateAlerted(ld)
-    @test ld.alerted == 0
-    ld.alerted = LK.ALERT_WAKEUP                            # a stale bit with an empty list: cleared
+    @test (@atomic :monotonic ld.alerted) == 0
+    @atomic :monotonic ld.alerted = LK.ALERT_WAKEUP   # a stale bit with an empty list: cleared
     LK.updateAlerted(ld)
-    @test ld.alerted == 0
+    @test (@atomic :monotonic ld.alerted) == 0
     _, av = _wk_attvar!(ld)
     LK.assignAttVar(ld, av, _wk_int(1))
-    ld.alerted = Int32(0)                                   # a list without the bit: set
+    @atomic :monotonic ld.alerted = Int32(0)   # a list without the bit: set
     LK.updateAlerted(ld)
-    @test ld.alerted == LK.ALERT_WAKEUP
+    @test (@atomic :monotonic ld.alerted) == LK.ALERT_WAKEUP
     LK.updateAlerted(ld)
-    @test ld.alerted == LK.ALERT_WAKEUP                     # idempotent
+    @test (@atomic :monotonic ld.alerted) == LK.ALERT_WAKEUP   # idempotent
     ld.gstack[h] = LK.word(0)
     LK.updateAlerted(ld)
-    @test ld.alerted == 0
+    @test (@atomic :monotonic ld.alerted) == 0
 end
 
 @testset "saveWakeup / restoreWakeup: the wakeup list set aside, cleared, and put back (with an exception: the slot after it)" begin
@@ -216,10 +216,10 @@ end
     p = ld.fliframes[LK.fliFrameOfFid(ld, st.fid)].base + LK.SIZEOF_FLIFRAME
     @test ld.slots[p + 1] == w1 && ld.slots[p + 2] == w2    # the head's and the tail's words, in the frame
     LK.updateAlerted(ld)
-    @test ld.alerted == 0                                   # nothing pending while it is aside
+    @test (@atomic :monotonic ld.alerted) == 0   # nothing pending while it is aside
     LK.restoreWakeup(ld, st)
     @test ld.gstack[h] == w1 && ld.gstack[h + 1] == w2
-    @test (ld.alerted & LK.ALERT_WAKEUP) != 0               # updateAlerted after the discard
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_WAKEUP) != 0   # updateAlerted after the discard
     # a pending exception AND a pending wakeup
     ex = LK.PL_new_term_ref(ld)
     @test LK.PL_unify_atomic(ld, ex, _rs("boom"))
@@ -242,14 +242,14 @@ end
     u1, u2 = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
     @test LK.can_unify_cells(ld, -(u1 + 1), -(u2 + 1), 0) === true
     # a stale bit with an empty list (unifiable/3 and ?=/2 leave one): no refusal
-    ld.alerted |= LK.ALERT_WAKEUP
+    @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | LK.ALERT_WAKEUP
     v1, v2 = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
     @test LK.can_unify_cells(ld, -(v1 + 1), -(v2 + 1), 0) === true
     # a list without the bit: no refusal either (upstream's foreignWakeup tests the bit first)
     ld, _ = _wk_engine()
     _, av = _wk_attvar!(ld)
     LK.assignAttVar(ld, av, _wk_int(5))
-    ld.alerted = Int32(0)
+    @atomic :monotonic ld.alerted = Int32(0)
     w1, w2 = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
     @test LK.can_unify_cells(ld, -(w1 + 1), -(w2 + 1), 0) === true
 end
@@ -1851,8 +1851,8 @@ end
     ld, _ = _wk_engine()
     ex = LK.PL_new_term_ref(ld)
     @test LK.foreignWakeup(ld, ex) === true && LK.PL_is_variable(ld, ex)
-    ld.alerted |= LK.ALERT_WAKEUP
-    @test LK.foreignWakeup(ld, ex) === true && (ld.alerted & LK.ALERT_WAKEUP) == 0
+    @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | LK.ALERT_WAKEUP
+    @test LK.foreignWakeup(ld, ex) === true && ((@atomic :monotonic ld.alerted) & LK.ALERT_WAKEUP) == 0
     @test LK.PL_is_variable(ld, ex)
 end
 

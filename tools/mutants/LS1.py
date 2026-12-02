@@ -17,6 +17,11 @@
 # test_procedures), `current_predicate` (test_assert_swipl, test_clause_swipl, test_pr1_swipl, test_autoload_swipl, test_boot_image_swipl) and '$dwim_predicate' (test_dwim_swipl).
 # THR-LS1c (LS1-G1 to LS1-G6): `L_GENERATION` at the generation sites, killed BY COUNT (ls14, ls13) and by a held lock whose holder raises the generation
 # (ls15: a site that took no lock, or read before it, answers the stale generation); targets GN adds test_transaction_swipl and test_generation_swipl.
+# THR-LS1c (B) (LS1-A1 to LS1-A3): `ld.alerted` `@atomic`, the swaps of updateAlerted and raiseGcSignal! (pl-wam.c:207-273), killed on ONE
+# task by ls19 (the raise keeps the bits it finds, the recompute follows the state) and ls18's counts; targets AL (D-0238). Dropping the raise
+# loop is G1C-S1 (re-fitted). LEFT OUT of the list, with the reason: a plain load and store in place of either swap differs only when a raise
+# from another thread falls between the recompute's read and its store; no row makes that overlap (ls18 hands off by channel), so such a
+# mutant cannot be told apart on any run of the rows; a row that overlaps them is the next piece's.
 # LS1-G7: reconsultFinalizePredicate's region (pl-proc.c:1922-1948), killed by ls17 (the hold count and a held lock); targets GR adds the reload files.
 TARGETS = [
     "test/thread/test_lock_sites.jl",
@@ -41,6 +46,12 @@ TARGETS = [
     "test/core_lang/test_generation_swipl.jl",
     "test/db/test_reload_blocks_swipl.jl",
     "test/files/test_reload_swipl.jl",
+    "test/core_lang/test_g1c_wiring_swipl.jl",
+    "test/core_lang/test_attvar_wakeup.jl",
+    "test/core_lang/test_attvar_words.jl",
+    "test/core_lang/test_attvar_store.jl",
+    "test/core_lang/test_depth_limit_swipl.jl",
+    "test/core_lang/test_depth_limit_undo_swipl.jl",
 ]
 # the rows that run on every site (the first four) and the Prolog-level ones
 LS = ["test/thread/test_lock_sites.jl", "test/thread/test_th1b_locks.jl"]
@@ -61,6 +72,12 @@ GN = LS + [
     "test/db/test_assert_swipl.jl",
 ]
 GR = GN + ["test/db/test_reload_blocks_swipl.jl", "test/files/test_reload_swipl.jl"]
+# THR-LS1c (B), `alerted`: the rows ls18-ls20 and the files that raise, clear or recompute it (D-0238)
+AL = LS + [
+    "test/core_lang/test_g1c_wiring_swipl.jl", "test/core_lang/test_attvar_wakeup.jl", "test/core_lang/test_attvar_words.jl",
+    "test/core_lang/test_attvar_store.jl", "test/core_lang/test_depth_limit_swipl.jl", "test/core_lang/test_depth_limit_undo_swipl.jl",
+    "test/core_lang/test_transaction_swipl.jl",
+]
 P = "src/pl-proc.jl"
 W = "src/pl-dwim.jl"
 M = "src/pl-modul.jl"
@@ -71,6 +88,8 @@ S = "src/pl-setup.jl"
 I = "src/pl-incl.jl"
 I2 = "src/pl-inline.jl"
 PT = "src/pl-transaction.jl"
+GC = "src/pl-gc.jl"
+WM = "src/pl-wam.jl"
 
 LM = "LOCKMODULE(m)                                   # PORT: pl-thread.h LOCKMODULE (DIVERGES, THR-LS1: see lookupProcedure)\n"
 MUTANTS = [
@@ -222,4 +241,16 @@ MUTANTS = [
          file=P, targets=GR,
          old='        PL_LOCK(gd, L_GENERATION)\n        update = gen_t(0)\n        try\n            update = global_generation(gd) + gen_t(1)\n            cref = def.impl_clauses.first_clause\n            while cref !== nothing\n                cl = cref.clause::Clause{T}\n\n                if cl.generation_erased == rl.reload_gen && (cl.flags & CL_ERASED) == 0\n                    cl.flags |= CL_ERASED\n                    cl.generation_erased = update\n                    deleted += 1\n                    def.impl_clauses.number_of_clauses -= 0x00000001\n                    def.impl_clauses.erased_clauses += 1\n                    if (cl.flags & UNIT_CLAUSE) == 0\n                        def.impl_clauses.number_of_rules -= 0x00000001\n                    end\n                    deleteActiveClauseFromIndexes!(def, cl)\n                elseif cl.generation_created == rl.reload_gen\n                    cl.generation_created = update\n                    added += 1\n                end\n                cref = cref.next\n            end\n            @atomic :release gd._generation = update\n        finally\n            PL_UNLOCK(gd, L_GENERATION)\n        end\n',
          new='        nothing\n        update = gen_t(0)\n        try\n            update = global_generation(gd) + gen_t(1)\n            cref = def.impl_clauses.first_clause\n            while cref !== nothing\n                cl = cref.clause::Clause{T}\n\n                if cl.generation_erased == rl.reload_gen && (cl.flags & CL_ERASED) == 0\n                    cl.flags |= CL_ERASED\n                    cl.generation_erased = update\n                    deleted += 1\n                    def.impl_clauses.number_of_clauses -= 0x00000001\n                    def.impl_clauses.erased_clauses += 1\n                    if (cl.flags & UNIT_CLAUSE) == 0\n                        def.impl_clauses.number_of_rules -= 0x00000001\n                    end\n                    deleteActiveClauseFromIndexes!(def, cl)\n                elseif cl.generation_created == rl.reload_gen\n                    cl.generation_created = update\n                    added += 1\n                end\n                cref = cref.next\n            end\n            @atomic :release gd._generation = update\n        finally\n            nothing\n        end\n'),
+    dict(id='LS1-A1 raiseGcSignal! swaps in ALERT_SIGNAL alone: the bits it found are lost (aimed by ls19: ALERT_DEPTHLIMIT gone after the raise; ls18: the kept count)',
+         file=GC, targets=AL,
+         old='        (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break\n',
+         new='        (@atomicreplace ld.alerted alerted => ALERT_SIGNAL).success && break\n'),
+    dict(id='LS1-A2 updateAlerted stores nothing (the swap is gone, the loop ends) (aimed by ls19: the bits stay after the clears; ls18: the cleared count; test_g1c_wiring_swipl S rows)',
+         file=WM, targets=AL,
+         old='        (@atomicreplace ld.alerted old => mask).success && break   # seq_cst both ways (pl-inline.h:199-201)\n',
+         new='        break\n'),
+    dict(id='LS1-A3 updateAlerted keeps the bits it found (old | mask): a cleared signal stays (aimed by ls19, ls18: the cleared count)',
+         file=WM, targets=AL,
+         old='        (@atomicreplace ld.alerted old => mask).success && break   # seq_cst both ways (pl-inline.h:199-201)\n',
+         new='        (@atomicreplace ld.alerted old => old | mask).success && break   # seq_cst both ways (pl-inline.h:199-201)\n'),
 ]

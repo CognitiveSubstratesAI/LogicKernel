@@ -1300,11 +1300,17 @@ end
 # PORT: pl-fli.c PL_raise as raiseGcSignal!
 # DIVERGES: the pending virtual signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`), and only the two collector
 # signals (`SIG_GC`, `SIG_TUNE_GC`) are ever raised; `PL_raise` is `raiseSignal(LD, sig)` (pl-wam.c:258-273), whose `WSIGMASK_SET` is the bit
-# and whose compare-and-swap loop sets `ALERT_SIGNAL` in `alerted` (G1-C; one engine per thread: a plain or). True, as upstream's.
+# and whose compare-and-swap loop sets `ALERT_SIGNAL` in `alerted` (G1-C). True, as upstream's.
+# (swipl-devel 18168e62, src/pl-wam.c:258-273) Since THR-LS1c the loop is upstream's on the `@atomic` field. `sig_pending` stays a plain
+# field and a plain or, where upstream's `WSIGMASK_SET` is an `ATOMIC_OR` (pl-incl.h:2455): DIVERGES, left for a later THR step.
 "Raise the virtual signal `sig` (`SIG_GC` or `SIG_TUNE_GC`): its bit of `ld.gc.sig_pending` and `ALERT_SIGNAL` (pl-fli.c `PL_raise`, pl-wam.c `raiseSignal`)."
 function raiseGcSignal!(ld::PL_local_data, sig::Int)::Bool
     ld.gc.sig_pending |= UInt64(1) << (sig - SIG_PROLOG_OFFSET)  # WSIGMASK_SET(ld->signal.pending, sig)
-    ld.alerted |= ALERT_SIGNAL                                  # ... alerted|ALERT_SIGNAL
+    while true                                                  # do { alerted = ld->alerted; }
+        alerted = @atomic :monotonic ld.alerted
+        # while ( !COMPARE_AND_SWAP_INT(&ld->alerted, alerted, alerted|ALERT_SIGNAL) )
+        (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break
+    end
     return true
 end
 
