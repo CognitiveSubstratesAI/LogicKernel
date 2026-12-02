@@ -440,6 +440,103 @@ end
 
 # ── SENDING AND READING (pl-thread.c:4580-5470 and :6130-6210 at the pin) ──────────────────────────────────────────────────
 
+# PORT: pl-thread.c queue_wait_type
+# DIVERGES: two constants where upstream has a C enum (no `_enum_hash` entry needed).
+"`queue_wait_type`: wait for a message (pl-thread.c)."
+const QUEUE_WAIT_READ = 0
+"`queue_wait_type`: wait for the queue to drain (pl-thread.c)."
+const QUEUE_WAIT_DRAIN = 1
+
+# PORT: pl-thread.c MSG_WAIT_INTR, MSG_WAIT_TIMEOUT, MSG_WAIT_DESTROYED
+"`get_message`/`queue_message`: got a signal while waiting (pl-thread.c)."
+const MSG_WAIT_INTR = -1
+"`get_message`/`queue_message`: got a timeout while waiting (pl-thread.c)."
+const MSG_WAIT_TIMEOUT = -2
+"`get_message`/`queue_message`: the queue was destroyed while waiting (pl-thread.c)."
+const MSG_WAIT_DESTROYED = -3
+
+# PORT: pl-thread.h CV_READY, CV_MAYBE, CV_TIMEDOUT, CV_INTR
+"`cv_timedwait`: was signalled (pl-thread.h)."
+const CV_READY = 0
+"`cv_timedwait`: might be signalled (pl-thread.h)."
+const CV_MAYBE = 1
+"`cv_timedwait`: timed out (pl-thread.h)."
+const CV_TIMEDOUT = 2
+"`cv_timedwait`: interrupted (pl-thread.h)."
+const CV_INTR = 3
+
+# PORT: pl-thread.c RETRY_BLOCK
+# DIVERGES: the retry interval is a `Float64` of seconds where upstream passes a `struct timespec *`: 0.0 is upstream's NULL (the
+# default, 0.25 s), `RETRY_BLOCK` (-1.0) its `(struct timespec *)1` (60 s); a value above 0 is the interval of `signals(F)`.
+"`retry_every` of `cv_timedwait`: wait in slices of 60 s (`signals(false)`) (pl-thread.c)."
+const RETRY_BLOCK = -1.0
+
+# PORT: pl-thread.c cv_timedwait
+# (the POSIX branch, pl-thread.c:4838-4888 at the pin)
+# DIVERGES: Julia's `wait(::Threads.Condition)` takes no timeout, so `pthread_cond_timedwait` is a `Timer` that broadcasts on `cond` at
+# `api_timeout` and a `wait(cond)`: the wait timed out iff the wall clock has reached `api_timeout` when it ends. The broadcast also wakes
+# the other waiters of `cond` (a spurious wake: each rescans and waits again, as after upstream's `CV_MAYBE`). An `api_timeout` already
+# past returns at once, without releasing `cond` (`pthread_cond_timedwait` with a past `abstime`). `deadline` is a `WallTime` (`Inf`:
+# NULL). `is_signalled_unblocked()` is `is_signalled(ld)`: no blocked-signal mask until the signals step. The caller holds `cond`'s lock.
+"Wait on `cond` (its lock held) until notified, `deadline` (a `WallTime`, `Inf`: none) or the next retry slice; a `CV_*` code (pl-thread.c)."
+function cv_timedwait(
+    ld::PL_local_data{T}, queue::message_queue{T}, cond::Threads.Condition, deadline::Float64, retry_every::Float64
+)::Int where {T}
+    retry = retry_every
+    if retry_every == 0.0                               # !retry_every
+        retry = 0.25
+    elseif retry_every == RETRY_BLOCK
+        retry = 60.0
+    end
+
+    while true
+        now = WallTime()
+        api_timeout = now + retry                       # get_current_timespec(&tmp_timeout); timespec_add(&tmp_timeout, retry_every)
+        final = false
+        if api_timeout >= deadline                      # deadline && timespec_cmp(&tmp_timeout, deadline) >= 0
+            api_timeout = deadline
+            final = true
+        end
+
+        timedout = true                                 # rc = pthread_cond_timedwait(cond, mutex, api_timeout)
+        if api_timeout > now
+            timer = Timer(api_timeout - now) do _
+                lock(cond)
+                try
+                    notify(cond; all = true)
+                finally
+                    unlock(cond)
+                end
+            end
+            try
+                wait(cond)
+            finally
+                close(timer)
+            end
+            timedout = WallTime() >= api_timeout
+        end
+
+        if timedout                                     # case ETIMEDOUT
+            is_signalled(ld) && return CV_INTR
+            final && return CV_TIMEDOUT
+            return CV_MAYBE
+        end
+        is_signalled(ld) && return CV_INTR              # case 0
+        return CV_READY
+    end
+end
+
+# PORT: pl-thread.c dispatch_cond_wait
+# DIVERGES: no `LD->thread.alert` (the object a signal would wake the thread from): left out until the signals step.
+"Wait on the queue's `cond_var` (`QUEUE_WAIT_READ`) or `drain_var` (`QUEUE_WAIT_DRAIN`); a `CV_*` code (pl-thread.c)."
+function dispatch_cond_wait(
+    ld::PL_local_data{T}, queue::message_queue{T}, wait::Int, deadline::Float64, retry_every::Float64
+)::Int where {T}
+    return cv_timedwait(
+        ld, queue, wait == QUEUE_WAIT_READ ? queue.cond_var : queue.drain_var, deadline, retry_every
+    )
+end
+
 # PORT: pl-thread.c timeout_options
 # DIVERGES: `PL_scan_options` has no `OPT_DOUBLE` (src/os/pl-option.jl): `process_deadline_options` scans the list itself, for these three
 # names. An option no name matches is ignored (the `unknown_option` flag is not read: swipl's default is `ignore`).
