@@ -988,8 +988,7 @@ function setOccursCheck(ld::PL_local_data{T}, a::T)::Bool where {T}
 end
 
 # PORT: pl-prologflag.c setIncomparable
-# DIVERGES: the field is stored and read by no kernel code yet: `compareStandard`'s partial mode (`CMP_MODE_PARTIAL`) is unwritten
-# (src/pl-prims.jl), so the flag changes no answer of the kernel's compare.
+# (the field is read by `compare_std_cells` and `compareStandard_cells`, src/pl-prims.jl, and copied to an engine by `copy_local_data!`)
 "Set the `incomparable` flag from the atom `a` (`arbitrary`, `error`); else `domain_error(incomparable, A)` (pl-prologflag.c)."
 function setIncomparable(ld::PL_local_data{T}, a::T)::Bool where {T}
     k = sym_key(a)

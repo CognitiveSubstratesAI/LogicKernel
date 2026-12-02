@@ -474,7 +474,7 @@ end
 
 # PORT: pl-thread.c copy_local_data
 # DIVERGES: the fields the kernel's local data has (the rest of upstream's list has no counterpart: `encoding`, `arith.rat`,
-# `gmp.max_integer_size`, `prolog_flag.incomparable_error`, the thread-local flag table (the flags are the database's, ONE copy: `prolog_flag`
+# `gmp.max_integer_size`, the thread-local flag table (the flags are the database's, ONE copy: `prolog_flag`
 # of `GD`), `fli.string_buffers`, the locale (`locale.current` is in the database), `tabling.node_pool`, the message queue, the
 # predicate references and the coverage data are not per local data here). `copyStandardStreams` shares the standard streams: the
 # creator's `IO_streams` entries are the engine's. `statistics.start_time` is the engine's own (`ld_statistics()` of `_bare_local_data`).
@@ -500,6 +500,7 @@ function copy_local_data!(
     end
     ldnew.prolog_flag_mask = ldold.prolog_flag_mask
     ldnew.prolog_flag_occurs_check = ldold.prolog_flag_occurs_check
+    ldnew.prolog_flag_incomparable_error = ldold.prolog_flag_incomparable_error
     ldnew.prolog_flag_access_level = ldold.prolog_flag_access_level
     ldnew.prolog_flag_unknown_option = ldold.prolog_flag_unknown_option
     ldnew.prolog_flag_write_attributes = ldold.prolog_flag_write_attributes
