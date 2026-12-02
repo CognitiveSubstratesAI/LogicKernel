@@ -43,10 +43,14 @@ end
 # PORT: pl-thread.c init_message_queue
 # DIVERGES: the queue is the record `message_queue{T}`; `id` is `nothing` until the caller gives it a name or a blob (upstream: 0).
 "A new empty queue with the size limit `max_size` (0: none), of type `QTYPE_QUEUE` (pl-thread.c)."
-init_message_queue(
-    ::Type{T}, max_size::Int, serial::Int
-) where {T} =
-    message_queue{T}(nothing, record{T}[], max_size, false, QTYPE_QUEUE, 0, serial, false)
+function init_message_queue(::Type{T}, max_size::Int, serial::Int)::message_queue{T} where {T}
+    mutex = ReentrantLock()                             # simpleMutexInit(&queue->mutex)
+    return message_queue{T}(
+        nothing, record{T}[], max_size, false, QTYPE_QUEUE, 0, serial, false,
+        mutex, Threads.Condition(mutex), Threads.Condition(mutex),     # cond_init(&queue->cond_var), cond_init(&queue->drain_var)
+        0, 0, 0, UInt64(0), UInt64[]
+    )
+end
 
 # PORT: pl-thread.c unlocked_message_queue_create
 # DIVERGES: the queue is `nothing` where upstream returns NULL; `gd.message_queue_serial` models `queueTable != NULL` (it is raised at the
@@ -134,7 +138,9 @@ end
 function _thread_queue(gd::PL_global_data{T}, tid::Int)::message_queue{T} where {T}
     q = get(gd.thread_queues, tid, nothing)
     if q === nothing
-        q = message_queue{T}(nothing, record{T}[], 0, false, QTYPE_THREAD, tid, 0, false)
+        q = init_message_queue(T, 0, 0)                 # init_message_queue(&info->thread_data->thread.messages, -1)
+        q.type = QTYPE_THREAD
+        q.tid = tid
         gd.thread_queues[tid] = q
     end
     return q

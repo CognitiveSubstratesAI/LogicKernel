@@ -2931,12 +2931,13 @@ mutable struct mutex_prop_enum{T}
 end
 mutex_prop_enum{T}() where {T} = mutex_prop_enum{T}(pl_mutex{T}[], 1, nothing, 1, false, false)
 # PORT: pl-thread.c message_queue
-# DIVERGES: the kernel runs one thread, so no `pthread_mutex_t`/`pthread_cond_t` (`mutex`, `cond_var`, `wait_for_cond`, `cond_var_sleeping`) and
-# no `waiting`/`waiting_var`/`getters` counts (nobody can wait while another thread sends: `waiting` is always 0). The messages are
-# `record{T}`s (`PL_record`) in arrival order; upstream's `key`/`sequence_id` only order a skip/wait loop and are omitted. `id` is the atom (a
-# term of type `T`) the queue is known by: a name, or the `message_queue` blob of an anonymous one (`nothing`: a thread's queue, upstream's `id == 0`);
-# `serial` numbers the queues in creation order (upstream enumerates its hash table in hash order, the kernel in this one).
-"A message queue (pl-thread.c `struct message_queue`): its messages, size limit, identifier and type."
+# DIVERGES: `mutex` is a `ReentrantLock` (upstream: `simpleMutex`), `cond_var` and `drain_var` are `Threads.Condition`s on it (upstream:
+# `pthread_cond_t`; `drain_var` is always made, upstream only with `max_size > 0`); no `gc_mutex` (the kernel has no atom GC), no `key`
+# (upstream's fast search of a message's key) and no `getters` list. The messages are `record{T}`s (`PL_record`) in arrival order,
+# `sequence_ids` the `sequence_id` of each, parallel to `messages` (upstream keeps it in the `thread_message`). `id` is the atom (a term of
+# type `T`) the queue is known by: a name, or the `message_queue` blob of an anonymous one (`nothing`: a thread's queue, upstream's
+# `id == 0`); `serial` numbers the queues in creation order (upstream enumerates its hash table in hash order, the kernel in this one).
+"A message queue (pl-thread.c `struct message_queue`): its messages, size limit, identifier, type, lock and the waiters' counts."
 mutable struct message_queue{T}
     id::Union{Nothing, T}                           # id of the queue (nothing: a thread's queue)
     messages::Vector{record{T}}                     # the messages, in arrival order
@@ -2946,6 +2947,14 @@ mutable struct message_queue{T}
     tid::Int                                        # the owning thread (QTYPE_THREAD), else 0
     serial::Int                                     # the creation number (see above)
     destroyed::Bool                                 # queue is destroyed
+    const mutex::ReentrantLock                      # mutex: the queue's lock
+    const cond_var::Threads.Condition               # cond_var: a reader waits on it (on `mutex`)
+    const drain_var::Threads.Condition              # drain_var: a writer waits on it for a drain (on `mutex`)
+    waiting::Int                                    # # waiting threads
+    waiting_var::Int                                # # waiting with unbound message
+    wait_for_drain::Int                             # # threads waiting for drain
+    sequence_next::UInt64                           # next for sequence id
+    const sequence_ids::Vector{UInt64}              # the sequence_id of each message, parallel to `messages`
 end
 
 "`message_queue.type`: a queue made by `message_queue_create` (pl-thread.c)."
