@@ -1831,9 +1831,10 @@ end
 
 # PORT: pl-proc.c setThreadLocalDefinition
 # DIVERGES: `ld` stays an argument (the caller `setAttrDefinition` passes it; the `#else` branch has no `PL_error`, so it is unused), and
-# `setDynamicDefinition!` takes no lock and does not read `protect_static_code` (see there). Nothing else: the kernel is the build
-# MULTI_THREADED=OFF ENGINES=OFF (TH1a, D-0716), whose `setThreadLocalDefinition` is the `#else` branch of pl-proc.c:3829-3838, ported
-# here as written: `setDynamicDefinition(def, val)`, then `P_VOLATILE|P_THREAD_LOCAL` set (val) or cleared, the result always true. There is
+# `setDynamicDefinition!` takes no lock and does not read `protect_static_code` (see there). Nothing else: this is the `#else` branch
+# of pl-proc.c:3829-3838, the build MULTI_THREADED=OFF ENGINES=OFF (TH1a, D-0716). Since THR-K1 the kernel has engines (`O_ENGINES`:
+# the twelve-row event table, src/pl-event.jl), so this branch is a named mixed state until THR-TL1 ports the `O_ENGINES` branch
+# (`S_THREAD_LOCAL` on the call path); ported here as written: `setDynamicDefinition(def, val)`, then `P_VOLATILE|P_THREAD_LOCAL` set (val) or cleared, the result always true. There is
 # no refusal, no early return, no per-thread clause vector and no `S_THREAD_LOCAL` supervisor: the predicate's own clause list is the
 # (only) thread's. The pinned oracle is a THREADED build and takes the `O_ENGINES` branch (pl-proc.c:3799-3828), so these answers differ
 # from swipl's (KNOWN DIFFERENCES pinned with both sides in test/db/test_thread_local_off_swipl.jl and test_nth_clause_swipl.jl `_NTH_OFF`):
