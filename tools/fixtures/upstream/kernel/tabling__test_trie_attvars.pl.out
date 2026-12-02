@@ -1,0 +1,1 @@
+LK-RESULT load-error error(existence_error(procedure,'$syspreds':'$foreign_predicate_source'/2),context('$syspreds':'$foreign_source_location'/3,_26854))
