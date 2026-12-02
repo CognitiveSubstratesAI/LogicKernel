@@ -406,11 +406,26 @@ const _PR_CASES = [
     ("pr132", raw"pr_try(predicate_property(system:notrace, notrace), R)"),
     ("pr133", raw"pr_try(predicate_property(system:'$set_source_module'(_), notrace), R)"),
     ("pr134", raw"assertz(pr_tm1(1)), pr_try(predicate_property(pr_tm1(_), notrace), R)"),
-    ("pr135", raw"assertz(pr_tm2(1)), '$hide'(pr_tm2/1), pr_try(predicate_property(pr_tm2(_), notrace), R)"),
-    ("pr136", raw"assertz(pr_tm3(1)), '$hide'(pr_tm3/1), abolish(pr_tm3/1), assertz(pr_tm3(2)), pr_try(predicate_property(pr_tm3(_), notrace), R)"),
-    ("pr137", raw"assertz(pr_tm4(1)), abolish(pr_tm4/1), '$get_predicate_attribute'(pr_tm4(_), trace, V), R = V"),
-    ("pr138", raw"assertz('$pr_tm5'(1)), pr_try(predicate_property('$pr_tm5'(_), notrace), R)"),
-    ("pr139", raw"assertz('$pr_tm6'(1)), abolish('$pr_tm6'/1), pr_try('$get_predicate_attribute'('$pr_tm6'(_), trace, _), R)")
+    (
+        "pr135",
+        raw"assertz(pr_tm2(1)), '$hide'(pr_tm2/1), pr_try(predicate_property(pr_tm2(_), notrace), R)"
+    ),
+    (
+        "pr136",
+        raw"assertz(pr_tm3(1)), '$hide'(pr_tm3/1), abolish(pr_tm3/1), assertz(pr_tm3(2)), pr_try(predicate_property(pr_tm3(_), notrace), R)"
+    ),
+    (
+        "pr137",
+        raw"assertz(pr_tm4(1)), abolish(pr_tm4/1), '$get_predicate_attribute'(pr_tm4(_), trace, V), R = V"
+    ),
+    (
+        "pr138",
+        raw"assertz('$pr_tm5'(1)), pr_try(predicate_property('$pr_tm5'(_), notrace), R)"
+    ),
+    (
+        "pr139",
+        raw"assertz('$pr_tm6'(1)), abolish('$pr_tm6'/1), pr_try('$get_predicate_attribute'('$pr_tm6'(_), trace, _), R)"
+    )
 ]
 
 # the driver's whole output, one line per case after `ok`, filled by evidence/PR1/gen_rows.py --fill from swipl 10.1.19

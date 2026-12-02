@@ -69,7 +69,7 @@ end
     # a new procedure (lookupProcedure): TRACE_ME unless the name's first byte is `$`; `''` (first byte NUL) and `[]` are user names
     for (n, want) in (
         ("p", LK.TRACE_ME), ("\$p", UInt64(0)), ("a\$", LK.TRACE_ME), ("", LK.TRACE_ME),
-        ("[]", LK.TRACE_ME), ("\$", UInt64(0)),
+        ("[]", LK.TRACE_ME), ("\$", UInt64(0))
     )
         @test LK.lookupProcedure(_ps(n), 1, user).definition.flags == want
     end

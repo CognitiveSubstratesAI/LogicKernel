@@ -67,7 +67,8 @@ function lookupProcedure(name::T, arity::Int, m::module_t{T})::Procedure{T} wher
     end
     cd = m.code_data
     def = Definition{T}(
-        key, arity, clauses, traceMeFlag(name), name, cd.virgin, ClauseRef{T}[], cd, 0, m.index, 1   # def->shared = 1; resetProcedure: userpred => TRACE_ME
+        key, arity, clauses, traceMeFlag(name), name, cd.virgin, ClauseRef{T}[], cd, 0,
+        m.index, 1   # def->shared = 1; resetProcedure: userpred => TRACE_ME
     )
     proc = Procedure{T}(def, UInt32(0), UInt32(0))
     m.procedures[(key, arity)] = proc
