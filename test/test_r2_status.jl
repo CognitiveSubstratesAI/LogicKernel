@@ -585,9 +585,13 @@ end
     # term, owner R2) was closed with the port of its canonical-form path (variant_hash/2, variant_sha1/2 of a cyclic term, pl-termhash.c
     # variant_hash). DERIVED, to measure: no run here (edit-only); the generator's own r2_collect on the tree decides.
     # INTEG3-2: stacked on the integ-3 line (150 above), the same closed row: 150 - 1 = 149, derived, not measured.
+    # 152 -> 151 on the replay line (REPLAY-CYCLIC part 2, 2026-12-02): the owner row of the `_term_hash_arg` refusal (term_hash/2 and term_hash/4 of
+    # a cyclic term, owner R2) was closed with the port of the cell walk (pl-termhash.c CYCLE_CONST, pl-prims.c visited).
+    # DERIVED, to measure: no run here (edit-only); the generator's own r2_collect on the tree decides.
+    # INTEG3-2: stacked on the integ-3 line (149 above), the same closed row: 149 - 1 = 148, derived, not measured.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 149
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 148
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
