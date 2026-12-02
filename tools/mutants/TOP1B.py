@@ -131,13 +131,10 @@ MUTANTS = [
          file=PP, targets=TARGETS,
          old="debugmode(ld, debugSave[], nothing, UInt32(0))",
          new="debugmode(ld, false, nothing, UInt32(0))"),
-    dict(id="TOP1B-E1 pl_break1 does not set the current input to user_input on the way in (EQUIVALENT)",
+    dict(id="TOP1B-E1 pl_break1 does not set the current input to user_input on the way in (KILL test_top1b_swipl.jl:318-350 tb05: the break(begin, _) message hook sees the caller's string stream, hook_in(none), swipl 10.1.20 gives hook_in(user_input))",
          file=PP, targets=TARGETS,
          old="ld.IO_streams[SNO_CURRENT_INPUT + 1] = Suser_input(ld)          # Scurin  = Sinput",
-         new="nothing",
-         equivalent="src/pl-pro.jl:312 — query_loop's first resetProlog (:412) sets Scurin to Suser_input(ld) before the goal runs, and between the line and "
-                    "that call only printMessage(begin) (pl-pro.jl:501-504) runs, which reads no current input; inside the break the rows read Scurin only "
-                    "after resetProlog (tb04 `inside`), so the line has no observable effect"),
+         new="nothing"),
     # ── pl-pro.c pl_break (break/0) ──
     dict(id="TOP1B-N09 break/0 (pl_break_va) answers the opposite of pl_break (KILL test_top1b_swipl.jl:197 tb02: the conjunction `break, lvl(3)` fails)",
          file=PP, targets=TARGETS,
@@ -413,8 +410,9 @@ MUTANTS = [
          file=PFI, targets=TARGETS_EF,
          old="elseif rc > 0 && mem[from + rc - 1]",
          new="elseif rc >= 0 && mem[from + rc - 1]",
-         equivalent="src/os/pl-file.jl:3021-3027 — the branch `rc == 0` (end of file) is tested first and returns through the same if-chain, so an `elseif` "
-                    "never sees rc == 0; for rc < 0 both tests are false; and for rc > 0 they agree"),
+         equivalent="src/os/pl-file.jl:3426 (the third arm of the if/elseif chain at :3419-:3426) — the arm `rc == 0` (end of file, :3420) is tested first and "
+                    "ends the chain, so the third test never sees rc == 0; for rc < 0 both tests are false (the index is short-circuited); and for rc > 0 they "
+                    "agree (the second arm :3424 takes rc == 1 with ^D first in both versions)"),
 ]
 
 # each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
