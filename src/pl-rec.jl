@@ -686,6 +686,181 @@ function pl_fast_term_serialized2_va(
     return PL_unify(ld, term, tmp) ? FTRUE : FFALSE
 end
 
+# PORT: pl-error.c PL_syntax_error
+# (the form with a stream)
+# DIVERGES: the stream is `in`'s alias or blob (`PL_unify_stream_or_alias`); the location is `stream(S, Line, LinePos, CharNo)`
+# for a stream with a position and `stream(S)` for one without, as upstream; kept in pl-rec.jl, its only caller.
+"Raise `error(syntax_error(Msg), stream(S, Line, LinePos, CharNo))` for the stream `in` (pl-error.c `PL_syntax_error(msg, in)`); false."
+function _fastrw_syntax_error(ld::PL_local_data{T}, msg::String, istr)::Bool where {T}
+    ex = PL_new_term_ref(ld)
+    formal = PL_new_term_ref(ld)
+    loc = PL_new_term_ref(ld)
+    s = PL_new_term_ref(ld)
+    PL_cons_functor(
+        ld, formal, _err_functor(ld, :syntax_error, 1), _err_atom(ld, mk_sym(T, Symbol(msg)))
+    )
+    PL_unify_stream_or_alias(ld, s, istr) || return false
+    pos = istr.position
+    if pos !== nothing
+        PL_cons_functor(
+            ld, loc, _err_functor(ld, :stream, 4), s,
+            _err_int(ld, Int(pos.lineno)), _err_int(ld, Int(pos.linepos)), _err_int(ld, Int(pos.charno))
+        )
+    else
+        PL_cons_functor(ld, loc, _err_functor(ld, :stream, 1), s)
+    end
+    PL_cons_functor(ld, ex, _err_functor(ld, :error, 2), formal, loc)
+    return PL_raise_exception(ld, ex)
+end
+
+# PORT: pl-rec.c fast_write as pl_fast_write2_va
+# (PRED_IMPL("fast_write", 2, fast_write, 0))
+# DIVERGES: no stream lock; `PL_get_stream(A1, &out, SIO_OUTPUT)` is `term_stream_handle` with `SH_ERRORS|SH_ALIAS|SH_OUTPUT`
+# (the flags `PL_get_stream_from_blob` makes of `SIO_OUTPUT`); `PL_release_stream` is `streamStatus`. The record's bytes are one
+# vector (a simple record has no header), written by `Sfwrite` and counted as upstream's `Sfwrite(...) == len`.
+"`fast_write(+Stream, +Term)` (pl-rec.c): write the external record of `Term` to the octet-encoded stream `Stream`."
+function pl_fast_write2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    out = term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS | SH_OUTPUT)
+    out === nothing && return FFALSE
+
+    rc = false
+    if out.encoding == ENC_OCTET
+        data = record_data(T)
+        if compile_external_record(ld, A2, data)
+            bytes = data.simple ? data.info.code : vcat(data.hdr, data.info.code)
+            rc = Sfwrite(bytes, 1, length(bytes), out) == length(bytes)
+        end
+    else
+        rc = _PL_permission_error(ld, :fast_write, :stream, A1)
+    end
+
+    return (streamStatus(ld, out) && rc) ? FTRUE : FFALSE      # PL_release_stream(out) && rc
+end
+
+# PORT: pl-rec.c readSizeInt
+# DIVERGES: the bytes read are appended to the vector `rec` (upstream stores them at `to`); the answer is the size, or
+# `nothing` for upstream's NULL: at the end of the input with the syntax error raised, and after more than ten bytes
+# without it. The size wraps in `UInt` as upstream's `size_t` does.
+"Read a 7-bit group encoded size from `in` into `rec` and return it (pl-rec.c `readSizeInt`); `nothing` for NULL."
+function readSizeInt(ld::PL_local_data, istr, rec::Vector{UInt8})::Union{Nothing, UInt}
+    r = UInt(0)
+    n = 0                                                   # t - to
+    while true
+        d = Sgetc(istr)
+        if d == -1
+            _fastrw_syntax_error(ld, "fastrw_size", istr)
+            return nothing
+        end
+        push!(rec, d % UInt8)
+        n += 1
+        n > 10 && return nothing
+        r = (r << 7) | UInt(d & 0x7f)
+        (d & 0x80) == 0 && break
+    end
+    return r
+end
+
+# PORT: pl-rec.c realloc_record
+# DIVERGES: the record is a growable vector, so only the allocation of the `size` bytes that follow is made, as the
+# ones `Sfread` fills: `nothing` with `resource_error(memory)` (`PL_no_memory`) when the size cannot be allocated.
+"A vector for the `size` bytes that follow the header of a record being read (pl-rec.c `realloc_record`); `nothing` with the error raised."
+function realloc_record(ld::PL_local_data, size::UInt)::Union{Nothing, Vector{UInt8}}
+    size > UInt(typemax(Int32)) * 1024 && (PL_resource_error(ld, "memory"); return nothing)
+    try
+        return Vector{UInt8}(undef, Int(size))
+    catch e
+        (e isa OutOfMemoryError || e isa ArgumentError) || rethrow()
+        PL_resource_error(ld, "memory")
+        return nothing
+    end
+end
+
+# ORIGINAL: pl-rec.c `fast_read`'s `Sfread(np, 1, n, in) == n` over the vector `tail`, appended to `rec` after.
+"Read `size` bytes from `in` and append them to `rec`: whether all were read (the `Sfread(..) == size` test of `fast_read`)."
+function _fastrw_read_tail!(
+    ld::PL_local_data, istr, rec::Vector{UInt8}, size::UInt
+)::Bool
+    tail = realloc_record(ld, size)
+    tail === nothing && return false
+    Sfread(tail, 1, length(tail), istr) == length(tail) || return false
+    append!(rec, tail)
+    return true
+end
+
+# PORT: pl-rec.c fast_read as pl_fast_read2_va
+# (PRED_IMPL("fast_read", 2, fast_read, 0))
+# DIVERGES: no stream lock (`PL_get_stream(A1, &in, SIO_INPUT)` is `term_stream_handle` with `SH_ERRORS|SH_ALIAS|SH_INPUT`;
+# `PL_release_stream` is `streamStatus`); the record is one vector (upstream: a 512-byte stack buffer, `realloc_record` for a
+# longer one); a failing `readSizeInt` or `Sfread` raises the syntax error of the case, as upstream, after any error that
+# `readSizeInt` raised (the later one stands, as `PL_raise_exception` replaces a pending exception).
+"`fast_read(+Stream, -Term)` (pl-rec.c): read an external record from the octet-encoded stream `Stream`; `end_of_file` at its end."
+function pl_fast_read2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    istr = term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS | SH_INPUT)
+    istr === nothing && return FFALSE
+
+    rc = false
+    done = false                                            # `goto out`
+    if istr.encoding == ENC_OCTET
+        m = Sgetc(istr)
+        rec = UInt8[]
+        if m == -1
+            rc = PL_unify_atom(ld, A2, mk_sym(T, :end_of_file))
+            done = true
+        elseif m == (Int(REC_HDR) | Int(REC_INT) | Int(REC_GROUND))
+            size = Sgetc(istr) & 0xff
+            if size <= 8
+                push!(rec, m % UInt8, size % UInt8)
+                rc = _fastrw_read_tail!(ld, istr, rec, UInt(size)) ? true :
+                     _fastrw_syntax_error(ld, "fastrw_integer", istr)
+            else
+                rc = _fastrw_syntax_error(ld, "fastrw_integer", istr)
+            end
+        elseif m == (Int(REC_HDR) | Int(REC_ATOM) | Int(REC_GROUND))
+            op = Sgetc(istr)
+            if op == Int(PL_TYPE_NIL)
+                rc = PL_unify_nil(ld, A2)
+                done = true
+            elseif op == Int(PL_TYPE_DICT)
+                rc = PL_unify_atom(ld, A2, mk_sym(T, :dict))
+                done = true
+            elseif op == Int(PL_TYPE_EXT_WATOM) || op == Int(PL_TYPE_EXT_ATOM)
+                push!(rec, m % UInt8, op % UInt8)
+                bytes = readSizeInt(ld, istr, rec)
+                rc = (bytes !== nothing && _fastrw_read_tail!(ld, istr, rec, bytes)) ? true :
+                     _fastrw_syntax_error(ld, "fastrw_atom", istr)
+            else
+                rc = _fastrw_syntax_error(ld, "fastrw_atom_type", istr)
+            end
+        elseif m == (Int(REC_HDR) | Int(REC_GROUND)) || m == Int(REC_HDR)
+            push!(rec, m % UInt8)
+            ok = false
+            codes = readSizeInt(ld, istr, rec)
+            if codes !== nothing && readSizeInt(ld, istr, rec) !== nothing &&
+               ((m & Int(REC_GROUND)) != 0 || readSizeInt(ld, istr, rec) !== nothing)
+                ok = _fastrw_read_tail!(ld, istr, rec, codes)
+            end
+            rc = ok ? true : _fastrw_syntax_error(ld, "fastrw_term", istr)
+        else
+            rc = _fastrw_syntax_error(ld, "fastrw_magic_expected", istr)
+        end
+
+        if rc && !done
+            tmp = PL_new_term_ref(ld)
+            rc = tmp != 0 && PL_recorded_external(ld, rec, tmp) && PL_unify(ld, A2, tmp)
+        end
+    else
+        rc = _PL_permission_error(ld, :fast_read, :stream, A1)
+    end
+
+    return (streamStatus(ld, istr) && rc) ? FTRUE : FFALSE    # out: PL_release_stream(istr) && rc
+end
+
 # PORT: pl-rec.c copy_info
 # DIVERGES: `data` an index into the record's code; `vars` the variable cells' positions, 0 for not
 # met yet. NOT KEPT: `base`, `version_map`, `dicts`, `avars`, `vars_buf` (no external records, no
@@ -1810,7 +1985,7 @@ end
 
 # PORT: pl-rec.c BeginPredDefs as PL_predicates_from_rec
 # DIVERGES: the entries of the predicates the kernel has ported (of the fast-term family only
-# `fast_term_serialized/2`, the term to the string; `fast_write/2` and `fast_read/2` are left out); `PRED_DEF` and `PRED_SHARE` or in `PL_FA_VARARGS` (the arity is
+# `fast_term_serialized/2`, the term to the string; `fast_write/2` and `fast_read/2`: the term to a stream and back); `PRED_DEF` and `PRED_SHARE` or in `PL_FA_VARARGS` (the arity is
 # the call's `PL__ac`: recorded/2,3, recordz/2,3 and recorda/2,3 each share ONE function over both arities).
 "pl-rec.c's registration table (`BeginPredDefs(rec)`), in upstream's order: the ported entries."
 const PL_predicates_from_rec = (
@@ -1825,5 +2000,7 @@ const PL_predicates_from_rec = (
     PL_extension(
         "current_key", 1, pl_current_key1_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     ),
-    PL_extension("fast_term_serialized", 2, pl_fast_term_serialized2_va, PL_FA_VARARGS)
+    PL_extension("fast_term_serialized", 2, pl_fast_term_serialized2_va, PL_FA_VARARGS),
+    PL_extension("fast_write", 2, pl_fast_write2_va, PL_FA_VARARGS),
+    PL_extension("fast_read", 2, pl_fast_read2_va, PL_FA_VARARGS)
 )

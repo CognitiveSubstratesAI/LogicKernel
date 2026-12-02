@@ -1911,6 +1911,13 @@ function _manifest_index(T)
         (LK.rec_error, Tuple{LD, LK.compile_info{T}}, false),
         (LK.compile_external_record, Tuple{LD, Int, LK.record_data{T}}, false),
         (LK.pl_fast_term_serialized2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        # REPLAY-2 — fast_write/2, fast_read/2 (src/pl-rec.jl)
+        (LK._fastrw_syntax_error, Tuple{LD, String, LK.IOSTREAM}, false),
+        (LK.pl_fast_write2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.readSizeInt, Tuple{LD, LK.IOSTREAM, Vector{UInt8}}, false),
+        (LK.realloc_record, Tuple{LD, UInt}, false),
+        (LK._fastrw_read_tail!, Tuple{LD, LK.IOSTREAM, Vector{UInt8}, UInt}, false),
+        (LK.pl_fast_read2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
         # FAST-2a — the external record's atoms (src/pl-rec.jl)
         (LK.fetchAtom, Tuple{Type{T}, Vector{UInt8}, LK.copy_info}, false),
         (LK.fetchAtomW, Tuple{Type{T}, Vector{UInt8}, LK.copy_info}, false),
