@@ -1,4 +1,14 @@
-# PORT-BATCH-B handoff (worktree ~/code/lk-batchB, branch wip/batch-b at 50620581)
+# PORT-BATCH-B handoff (worktree ~/code/lk-batchB, branch wip/batch-b)
+
+STATE AFTER PORT-BATCH-B-2 (2026-12-02): target 1 (quasi-quotations) is CODE-COMPLETE and COMMITTED, UNRUN:
+975729d7 (structs/state), 8447e3e5 (read_qq_start/resume, is_quasi_quotation_syntax, get_quasi_quotation in the later
+upstream form, parse_quasi_quotations, read_term hook, is_singleton scan, quasi_quotations option, '$qq_open'/2,
+manifest rows), b6e50a74 (three read tests that pinned the refusal). pubscan 50620581..b6e50a74: 0/0/0.
+This port REVERSES R1 (user, 2026-10-07); LANDING NEEDS SHIVAJI'S WORD. The later-upstream form of get_quasi_quotation is named
+only "the later upstream form": pubscan counts the brief's SHA as a private id.
+Julia steps owed: see ~/backups/lk-reports/port_batch_b.md (opening). Targets 2 (blob) and 3 (NUL in atoms) are
+PARKED as design decisions for Shivaji (options in that report); do not start them.
+The "To do for target 1" list below is DONE; kept as the recipe record.
 
 State: NOTHING COMMITTED (the cap hook stopped the agent at 152k before the first commit). Two files hold
 UNCOMMITTED edits in the worktree (git diff shows them): src/pl-global.jl and src/pl-read.jl. Nothing was run
