@@ -108,7 +108,7 @@ function kernel_lines(
     return out
 end
 
-# t12 (swipl 10.1.20's own answer, evidence 2026-11-19; LC-C2 of tools/mutants/LOCALE.py waits on it): swipl ACCEPTS the atom
+# t12 (swipl 10.1.20's own answer, evidence 2026-11-19; LC-C2 of tools/mutants/LOCALE.py is killed by it, measured after): swipl ACCEPTS the atom
 # of length 3, [0'a, 0, 0'b]: `locale_create(L, "C", [decimal_point(A)])` stores `a` (the string is cut at the first NUL;
 # locale_property gives decimal_point(a), atom_length 1), the same for thousands_sep. Until NUL-ATOM-1 the kernel refused the atom
 # (`t12 notported`); its atoms hold the character 0 now (`C0 80` in the Symbol), so t12 compares to the .out like every row.
