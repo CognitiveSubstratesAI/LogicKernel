@@ -5709,7 +5709,11 @@ function termHashValue4_cells(
                 fd = ld.gstack[q]
                 name = nameFunctor(ld.functors, fd)
                 arity = arityFunctor(ld.functors, fd)
-                nh = name == ld.atom_dexpr ? UInt64(0) : UInt64(_atom_hash(_atom_value(ld, name)))
+                nh = if name == ld.atom_dexpr
+                    UInt64(0)
+                else
+                    UInt64(_atom_hash(_atom_value(ld, name)))
+                end
                 hval = MurmurHashAligned2((nh + UInt64(arity),), 8, hval)
                 d -= 1
                 if d != 0                                   # -1 keeps on going
