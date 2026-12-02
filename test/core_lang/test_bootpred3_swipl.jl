@@ -7,7 +7,7 @@
 #     with `swipl` on PATH the live answers are compared with the pins too.
 #   * KNOWN DIFFERENCES, each a row whose pin is swipl's answer and whose kernel answer is pinned too (`_B3_KNOWN`, with swipl's in
 #     a comment). The message counters are kernel state (rows bp3i11 and bp3i12 are swipl's answers); so is the debugger state since
-#     DBG1-SMALL (rows bp3n01, bp3n07, bp3n18 are swipl's answers); the listeners of prolog_listen/2,3 are kept since EV1: row bp3l33 is swipl's answer; the three thread events have no event in the ENGINES=OFF kernel since TH1a, D-0716: rows bp3l24, bp3l25, bp3l26), and variant_sha1's DIGEST VALUES are not swipl's (pl-termhash.jl DIVERGES 1-2: row bp3v15; the other v-rows compare lengths,
+#     DBG1-SMALL (rows bp3n01, bp3n07, bp3n18 are swipl's answers); the listeners of prolog_listen/2,3 are kept since EV1: row bp3l33 is swipl's answer; the three thread events have no event in the ENGINES=OFF kernel since TH1a, D-0716: rows bp3l24, bp3l25, bp3l26), and variant_sha1's digest of `foo` (row bp3v15) is swipl's value on every term type since the replay of pl-termhash.jl (DIVERGES 1: atomic data are swipl's; the other v-rows compare lengths,
 #     alphabet and variant equality, never a digest). A known row stops being one when its kernel line equals swipl's.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -379,8 +379,6 @@ const _B3_KNOWN = Dict{String, String}(
     # DIVERGES; audit D-0716 Q2/Q3): the threaded oracle answers yes (the pin above), the second oracle is MULTI_THREADED=OFF ENGINES=OFF
     # (test/core_lang/test_event_threads_off_swipl.jl, checklist item)
     "t_bp3l26" => "t_bp3l26 c[116,95,98,112,51,108,50,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[101,118,101,110,116],a[116,104,105,115,95,116,104,114,101,97,100,95,101,120,105,116])))",
-    # the digest values are not swipl's (src/pl-termhash.jl DIVERGES 1-2): swipl's is cee71ebc1d023af131e3461b322e4251b2e5a510
-    "t_bp3v15" => "t_bp3v15 c[116,95,98,112,51,118,49,53]/1(a[53,100,97,52,50,51,51,48,52,100,101,50,50,97,101,53,97,49,52,102,56,54,49,57,55,55,53,99,98,49,53,49,99,97,54,55,102,100,55,53])"
 )
 
 function _b3_file()::Tuple{String, Vector{String}}
@@ -438,24 +436,12 @@ function _b3_kernel(path::String, names::Vector{String})
 end
 
 
-# a digest atom's 40 character codes replaced by a shape (one atom of exactly 40 codes), for the alt term types' bp3v15
-_b3_digest_shape(l::AbstractString) = replace(l, r"a\[(?:\d+,){39}\d+\]" => "a[40 codes]")
-
 @testset "BOOTPRED3's five predicates as swipl's (bp3m, bp3i, bp3n, bp3l, bp3v)" begin
     f, names = _b3_file()
     kl, _, _ = _b3_kernel(f, names)
     @test length(kl) == length(_B3_PINNED)
     for (k, p) in zip(kl, _B3_PINNED)
         want = get(_B3_KNOWN, first(split(p, ' ')), p)
-        if LK_TERM_IMPL != "reference" && first(split(p, ' ')) == "t_bp3v15"
-            # variant_sha1's digest hashes the term type's own `sym_hash` (RECORDED OWNER: src/pl-termhash.jl file-wide
-            # DIVERGES 1, "ATOMIC DATA", and the pl-termhash.jl row of docs/architecture.md: "not SWI's values"; the
-            # `sym_hash` contract is src/term_interface.jl's): the value is type-dependent and not swipl's, so the alt
-            # types are compared by SHAPE (one atom of 40 codes); the reference type keeps the exact pin.
-            k = _b3_digest_shape(k)
-            want = _b3_digest_shape(want)
-            @test k == "t_bp3v15 c[116,95,98,112,51,118,49,53]/1(a[40 codes])"
-        end
         k == want || println(stderr, "  ours  ", k, "\\n  swipl ", p)
         @test k == want
     end

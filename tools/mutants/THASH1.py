@@ -26,7 +26,7 @@
 # the error's type only).
 # NOT MUTATED, with the reason: (a) `_atom_hash`'s blob branch, `_atom_payload`'s blob branch and the NUM_OTHER `gnd_key` branches:
 # the term types' own keys, which differ between the term implementations (header 1 of src/pl-termhash.jl); test_blob.jl and
-# test_bootpred3_swipl.jl (row bp3v15, by shape on the alt types) read them. (b) `off == 2 ? ... : 0` in th_start_term and
+# test_bootpred3_swipl.jl (row bp3v15, swipl's digest of `foo` on every type) read them. (b) `off == 2 ? ... : 0` in th_start_term and
 # termHashValue4, and the `C` branch of the variant walk: a compound whose head is not a symbol cannot be written in Prolog text
 # (the heads of MeTTa, Q2), so no row of the new test reaches them; test_termhash.jl's `_ke` builds such terms, so a mutant of the `off == 2` tests would be for the battery to name, not assumed equivalent. (c)
 # `_string_hash_bytes`' UTF-8 branch: swipl leaves term_hash of a wide string undefined, there is no pin.
