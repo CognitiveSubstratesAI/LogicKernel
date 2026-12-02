@@ -6500,6 +6500,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.pl_totitle, Tuple{Int64}, true),
     (LK.points_at_decimal, Tuple{Vector{UInt8}, Int64, Int64}, true),
     (LK.prev_code, Tuple{Vector{UInt8}, Int64, Int64}, true),
+    (LK.ansi_locale_init, Tuple{}, false),
+    (LK.ansi_wcrtomb, Tuple{Int64, Vector{UInt8}, Vector{UInt8}}, false),
     (LK.put_byte, Tuple{Int64, LK.IOSTREAM}, false),
     (LK.put_code, Tuple{Int64, LK.IOSTREAM}, false),
     (LK.put_usc2, Tuple{Int64, LK.IOSTREAM, Bool}, false),

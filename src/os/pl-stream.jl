@@ -19,8 +19,8 @@
 # `mem` (`buffer == 0` for upstream's NULL buffer); the function table is `functions`, an enum over
 # the three function sets, and `handle` their record, where upstream holds function pointers and a
 # `void *`. NOT PORTED: locks and threads, timeouts, `tee`, filter streams (`upstream`,
-# `downstream`), the locale's reference count (a stream holds a snapshot, see `PL_locale`), ENC_ANSI (refused where a stream would use
-# it; UTF-16 and ENC_WCHAR since PORT-BATCH-C), the pending exception (`Sset_exception`), close hooks (pl-file.c's `freeStream`, the one
+# `downstream`), the locale's reference count (a stream holds a snapshot, see `PL_locale`), ENC_ANSI on the read side (refused; written by
+# `put_code` and `Scanrepresent` since PORT-F3; UTF-16 and ENC_WCHAR since PORT-BATCH-C), the pending exception (`Sset_exception`), close hooks (pl-file.c's `freeStream`, the one
 # hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl), `Sfprintf`
 # and the other formatted output. Since R2's S1: the stream's `context` (an index into the
 # database's table of the streams Prolog knows, 0: none) and `erased` (closed while a reference is
@@ -320,10 +320,12 @@ mutable struct IOSTREAM
     erased::Bool                        # closed while a reference is held
     wrapped::Union{Nothing, wrappedIO}  # what wrapIO() replaced the read of (pl-file.c: `handle` is the wrappedIO)
     locale::Union{Nothing, PL_locale}   # the stream's locale (`s->locale`; `nothing`: NULL), a snapshot, see PL_locale
+    mbstate::Union{Nothing, Vector{UInt8}}  # ENC_ANSI conversion state (`s->mbstate`; `nothing`: NULL), the bytes of a `mbstate_t`
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
-        ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing, nothing
+        ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing, nothing,
+        nothing
     )
 end
 
@@ -888,9 +890,45 @@ function put_utf16(c::Int, s::IOSTREAM, be::Bool)::Int
     return 0
 end
 
+# ORIGINAL (PORT-F3): upstream's `PL_MB_LEN_MAX` (pl-utf8.h): the longest multibyte sequence `wcrtomb` writes.
+"The longest multibyte sequence of a character (pl-utf8.h `PL_MB_LEN_MAX`)."
+const PL_MB_LEN_MAX = 16
+
+# ORIGINAL (PORT-F3): the size of the zeroed byte vector that stands for a C `mbstate_t`.
+# DIVERGES: Julia does not know `sizeof(mbstate_t)` (8 bytes on glibc); the vector is 64 bytes, so a larger libc type fits.
+"The bytes reserved for a `mbstate_t` (opaque to Julia)."
+const MBSTATE_BYTES = 64
+
+# ORIGINAL (PORT-F3): whether the process LC_CTYPE was taken from the environment, once.
+"Whether `ansi_locale_init` has run (the process locale is shared by every kernel instance)."
+const _ANSI_LOCALE_READY = Ref(false)
+
+# ORIGINAL (PORT-F3): the counterpart of pl-ctype.c `init_locale`'s `setlocale(LC_CTYPE, "")`, run at the first ENC_ANSI use.
+# DIVERGES: upstream calls `init_locale()` at start-up, which also sets LC_TIME and LC_COLLATE; this kernel does not call it
+# at boot (a text stream is UTF-8, src/os/pl-ctype-pred.jl `init_locale`), so the first ENC_ANSI conversion takes LC_CTYPE
+# from the environment, once, and leaves LC_TIME and LC_COLLATE alone (path to close: call `init_locale()` at boot once the
+# collation and time users are measured against it).
+"Take the process LC_CTYPE from the environment, once, before the first ENC_ANSI conversion."
+function ansi_locale_init()::Nothing
+    if !_ANSI_LOCALE_READY[]
+        _ANSI_LOCALE_READY[] = true
+        _libc_setlocale(LC_CTYPE, "")
+    end
+    return nothing
+end
+
+# ORIGINAL (PORT-F3): libc's `wcrtomb(b, (wchar_t)c, state)` through `ccall`; `wchar_t` is a 32-bit int on Linux.
+"The bytes of the multibyte sequence of `c` under the process LC_CTYPE, written to `b`: their count, or -1 (`(size_t)-1`)."
+function ansi_wcrtomb(c::Int, state::Vector{UInt8}, b::Vector{UInt8})::Int
+    n = ccall(
+        (:wcrtomb, LIBC), Csize_t, (Ptr{UInt8}, Cint, Ptr{UInt8}), b, c % Cint, state
+    )
+    return n == typemax(Csize_t) ? -1 : Int(n)
+end
+
 # PORT: pl-stream.c put_code
-# DIVERGES: ENC_ANSI is refused (not ported: the C library's multibyte state); ENC_WCHAR is `sizeof(wchar_t) == 4`
-# native (little endian) bytes.
+# DIVERGES: ENC_WCHAR is `sizeof(wchar_t) == 4` native (little endian) bytes; ENC_ANSI converts through libc's `wcrtomb`
+# under the process LC_CTYPE (`ansi_locale_init`), the `mbstate_t` a byte vector in the stream (`mbstate`), freed by the GC.
 "Write character `c` to `s` in its encoding: `c`, or -1 on error (pl-stream.c)."
 function put_code(c::Int, s::IOSTREAM)::Int
     IS_UTF16_SURROGATE(c) && return reperror(c, s)
@@ -906,6 +944,22 @@ function put_code(c::Int, s::IOSTREAM)::Int
             reperror(c, s) < 0 && return -1
         else
             put_byte(c, s) < 0 && return -1
+        end
+    elseif enc == ENC_ANSI
+        ansi_locale_init()
+        st = s.mbstate
+        if st === nothing
+            st = zeros(UInt8, MBSTATE_BYTES)
+            s.mbstate = st
+        end
+        b = zeros(UInt8, PL_MB_LEN_MAX)
+        n = ansi_wcrtomb(c, st, b)
+        if n < 0
+            reperror(c, s) < 0 && return -1
+        else
+            for i in 1:n
+                put_byte(Int(b[i]), s) < 0 && return -1
+            end
         end
     elseif enc == ENC_UTF8
         if c < 128
@@ -925,15 +979,8 @@ function put_code(c::Int, s::IOSTREAM)::Int
         for sh in (0, 8, 16, 24)                # `pl_wchar_t chr = c`: its native (little endian) bytes
             put_byte((c >> sh) & 0xff, s) < 0 && return -1
         end
-    elseif enc == ENC_UNKNOWN
+    else                                        # ENC_UNKNOWN: every other IOENC is handled above
         return -1
-    else
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "put_code: encoding $enc",
-                "UTF-8, UTF-16 and wchar only (ENC_ANSI, R1)"
-            )
-        )
     end
     s.lastc = c
     if c == Int('\n') && (s.flags & SIO_LBUF) != 0
@@ -955,6 +1002,8 @@ function Sputcode(c::Int, s::IOSTREAM)::Int
 end
 
 # PORT: pl-stream.c Scanrepresent
+# DIVERGES: ENC_ANSI asks libc's `wcrtomb` under the process LC_CTYPE (`ansi_locale_init`); upstream's `assert(0)` for
+# ENC_UNKNOWN is a -1.
 "0 if `s`'s encoding can represent `c`, else -1 (pl-stream.c)."
 function Scanrepresent(c::Int, s::IOSTREAM)::Int
     enc = s.encoding
@@ -964,15 +1013,14 @@ function Scanrepresent(c::Int, s::IOSTREAM)::Int
         return c < 0x7f ? 0 : -1
     elseif enc == ENC_UTF16BE || enc == ENC_UTF16LE
         return IS_UTF16_SURROGATE(c) ? -1 : 0      # SIZEOF_WCHAR_T > 2
+    elseif enc == ENC_ANSI
+        ansi_locale_init()
+        n = ansi_wcrtomb(c, zeros(UInt8, MBSTATE_BYTES), zeros(UInt8, PL_MB_LEN_MAX))
+        return n >= 0 ? 0 : -1
     elseif enc == ENC_WCHAR || enc == ENC_UTF8
         return 0
     end
-    throw(
-        NotPortedError{Nothing}(
-            nothing, "Scanrepresent: encoding $enc",
-            "UTF-8, UTF-16 and wchar only (ENC_ANSI, R1)"
-        )
-    )
+    return -1                                   # ENC_UNKNOWN (upstream: `assert(0)`)
 end
 
 # PORT: pl-stream.c get_ucs2
@@ -1012,7 +1060,8 @@ function get_utf16(s::IOSTREAM, be::Bool)::Int
 end
 
 # PORT: pl-stream.c Sgetcode
-# DIVERGES: ENC_ANSI is refused (not ported: the C library's multibyte state); ENC_WCHAR is `sizeof(wchar_t) == 4`
+# DIVERGES: ENC_ANSI is refused on the read side (`mbrtowc` is left out: no test reads a text-encoded stream; path to close:
+# the `mbrtowc` loop of pl-stream.c on the stream's `mbstate`, as `put_code` writes it); ENC_WCHAR is `sizeof(wchar_t) == 4`
 # native (little endian) bytes; no `tee`.
 "The next character of `s` in its encoding, or -1 at end of file (pl-stream.c)."
 function Sgetcode(s::IOSTREAM)::Int

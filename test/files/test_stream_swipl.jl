@@ -144,8 +144,8 @@ end
     @test LK.Sputcode(Int(0x263a), s) == -1 && LK.Sferror(s) == 1   # reperror: no SIO_REP* flag
     @test LK.Scanrepresent(Int(0x263a), s) == -1 && LK.Scanrepresent(Int(0xe9), s) == 0
     s.encoding = LK.ENC_ANSI
-    @test_throws LK.NotPortedError LK.Sputcode(Int('a'), s)    # the C library's multibyte state is not ported
-    @test_throws LK.NotPortedError LK.Sgetcode(s)
+    @test LK.Sputcode(Int('a'), s) == Int('a')                 # PORT-F3: put_code goes through wcrtomb (ASCII in every locale)
+    @test_throws LK.NotPortedError LK.Sgetcode(s)              # the read side (mbrtowc) is left out
 end
 
 # pl-stream.c put_usc2/put_utf16 and get_ucs2/get_utf16, and the ENC_WCHAR bytes (4 bytes, native little endian)
