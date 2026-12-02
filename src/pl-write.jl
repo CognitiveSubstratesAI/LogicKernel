@@ -911,6 +911,16 @@ function writeAtom(a::T, options::write_options{T})::Int where {T}
             str = write_closure(options.gd, wc)
             return PutToken(str, options.out, 0) != 0 && Sferror(options.out) == 0 ? 1 : 0
         end
+        # PORT: pl-atom.c write_unavailable (the `unavailable` type's `write` hook)
+        # DIVERGES: a branch here, no per-type hook; the stored UTF-8 text is emitted code point by code point
+        # (`Sputcode`), no token separation, as upstream's.
+        at = atomValue(options.gd.atoms, blob_handle(a))
+        if at.type === unavailable_blob
+            for c in String(at.name[1:(at.length)])
+                Sputcode(Int(c), options.out) < 0 && return 0
+            end
+            return 1
+        end
         # DIVERGES: no payload and no per-type `write` hook: `<type>(0x<handle>)`, the shape of a
         # stream's `write` (pl-file.c `write_stream_ref`); upstream's default (`writeBlob`) prints the
         # payload as `<#hex>`.

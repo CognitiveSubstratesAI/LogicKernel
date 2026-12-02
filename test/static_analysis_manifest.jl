@@ -6575,6 +6575,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.lookupBlob, Tuple{LK.atoms_t, Vector{UInt8}, Int, LK.PL_blob_t}, false),
     (LK.lookupAtom, Tuple{LK.atoms_t, Vector{UInt8}}, false),
     (LK.lookupAtom, Tuple{LK.atoms_t, Vector{UInt8}, Int}, false),
+    (LK.newDeadBlob, Tuple{LK.atoms_t, String, Vector{UInt8}, Int, Bool}, false),   # BLOB-READ-1
+    (LK.deadBlobType, Tuple{LK.atoms_t, UInt64}, false),
     (LK.rehashAtoms, Tuple{LK.atoms_t}, false),
     (LK.registerBuiltinAtoms, Tuple{LK.atoms_t}, false),
     (LK.lockAtoms, Tuple{LK.atoms_t}, true),

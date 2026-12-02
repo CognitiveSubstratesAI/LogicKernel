@@ -1146,15 +1146,25 @@ end
 
 # ORIGINAL: pl-atom.c blob/2 as pl_blob2_va
 # (PRED_IMPL("blob", 2, blob, 0))
-# DIVERGES: placed after the FLI it calls (pl-atom.jl is loaded before `PL_local_data`); NOT PORTED: a
-# dead blob's type (`deadBlobType`: no released blobs).
-"`blob(@Term, ?Type)` (pl-atom.c): `Term` is an atom of blob type `Type`."
+# DIVERGES: placed after the FLI it calls (pl-atom.jl is loaded before `PL_local_data`); the type name is
+# unified as the symbol of its text (upstream: `bt->atom_name`).
+"""
+`blob(@Term, ?Type)` (pl-atom.c): `Term` is an atom of blob type `Type`; a dead blob (`read_term/2,3` of
+`<type>(...)` with `blob(dead)`) answers the type its text names, not `unavailable`.
+"""
 function pl_blob2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
     name = PL_is_blob(ld, A1)
     name === nothing && return FFALSE
+    if name == "unavailable"                                # PL_get_atom(A1, &a) && (a=deadBlobType(a))
+        a = PL_get_atom(ld, A1)
+        if a !== nothing && is_blob(a)
+            dead = deadBlobType(ld.atoms, blob_handle(a))
+            dead === nothing || return PL_unify_atom(ld, A2, mk_sym(T, Symbol(dead))) ? FTRUE : FFALSE
+        end
+    end
     return PL_unify_atom(ld, A2, mk_sym(T, Symbol(name))) ? FTRUE : FFALSE
 end
 

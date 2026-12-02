@@ -2223,6 +2223,20 @@ const ATOMHASHSIZE = 4096
 "The blob type of an ISO Latin-1 text atom (pl-atom.c)."
 const text_atom = PL_blob_t(PL_BLOB_UNIQUE | PL_BLOB_TEXT, "text")
 
+# PORT: pl-atom.c unavailable_blob
+# DIVERGES: the type carries no `compare` and `write` hooks (a `PL_blob_t` has none here): `write_unavailable`
+# is the `unavailable` branch of `writeAtom` (src/pl-write.jl, the source text by code points, no token
+# separation); `compare_unavailable` (the text, then the length, then the address) is the kernel's
+# `compareAtomsBlob` by creation handle (src/pl-prims.jl; the term interface has no link to the atom
+# table; owner: BLOB-READ-1, pinned in the known-difference row of test_blob_dead_swipl.jl).
+"""
+The blob type of a blob that has no foreign object: what `read_term/2,3` makes of `<type>(...)` with
+`blob(dead)` (pl-atom.c). Its content is the source text, so that writing it reproduces the input. Not
+`PL_BLOB_TEXT` (`atom/1` fails on it) and not `PL_BLOB_UNIQUE` (two blobs that write the same text are not
+necessarily the same object).
+"""
+const unavailable_blob = PL_blob_t(UInt32(0), "unavailable")
+
 # PORT: pl-incl.h atom_table
 # DIVERGES: no `prev` — the previous table is kept for concurrent readers only.
 "The atom hash table (pl-incl.h `struct atom_table`): `buckets` chains."
@@ -2547,6 +2561,43 @@ end
 "The text atom whose name is the ISO Latin-1 bytes `s` (pl-atom.c), created if new."
 lookupAtom(atoms::atoms_t, s::AbstractVector{UInt8}, length::Int=Base.length(s))::UInt64 =
     first(lookupBlob(atoms, s, length, text_atom))
+
+# PORT: pl-atom.c newDeadBlob
+# DIVERGES: returns the atom word where upstream returns the `atom_t` (the same value here); `type_name` is
+# the type's name as text (upstream's `atom_t`). `resolve` (look for a live blob that writes as this text,
+# `lookupLiveBlob`) finds none: the kernel has no `lookupLiveBlob` yet (owner: BLOB-READ-2, the live blobs
+# stream and clause reference), so a `blob(resolve)` read makes a dead blob, as upstream's when no live blob
+# matches.
+"""
+    newDeadBlob(atoms, type_name, text, len, resolve) -> atom_t
+
+The dead blob for `read_term/2,3` reading `<type>(...)` (pl-atom.c): a new atom of `unavailable_blob`
+whose name is the `len` bytes of `text` (UTF-8). Not unique: each call makes a new atom.
+"""
+function newDeadBlob(
+    atoms::atoms_t, type_name::String, text::AbstractVector{UInt8}, len::Int, resolve::Bool
+)::UInt64
+    # resolve: lookupLiveBlob(type_name, text, len) finds no live blob here (see DIVERGES)
+    return first(lookupBlob(atoms, text, len, unavailable_blob))
+end
+
+# PORT: pl-atom.c deadBlobType
+# DIVERGES: returns the type name as text, or `nothing` where upstream returns the `atom_t` or 0 (`PL_blob_data`
+# is the atom's `name` bytes, `length` of them).
+"""
+    deadBlobType(atoms, a) -> Union{Nothing, String}
+
+The type name recorded in the text of the dead blob `a`, i.e. `stream` for `<stream>(0x55c1e0)`; `nothing`
+if `a` is not a dead blob (pl-atom.c).
+"""
+function deadBlobType(atoms::atoms_t, a::UInt64)::Union{Nothing, String}
+    at = atomValue(atoms, a)
+    len = at.length
+    (at.type === unavailable_blob && len >= 2 && at.name[1] == UInt8('<')) || return nothing
+    e = findnext(==(UInt8('>')), at.name, 2)                     # memchr(text+1, '>', len-1)
+    (e === nothing || e > len) && return nothing
+    return String(at.name[2:(e - 1)])
+end
 
 # PORT: pl-atom.c global_atom
 "Whether `a` can be part of the program (pl-atom.c): it has references, or is a built-in atom."
