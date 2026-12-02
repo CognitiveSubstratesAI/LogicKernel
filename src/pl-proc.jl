@@ -45,9 +45,12 @@ end
 # table); the procedure table is keyed by the name's `sym_key`. No `resetProcedure` call: its one flag
 # effect on a NEW definition, `TRACE_ME` for a name not starting with `\$` (`userpred`), is `traceMeFlag`
 # in the constructor; the rest (the dirty count, events, tabling, the indexes and codes) has nothing to reset.
-# The new definition starts with `SUPERVISOR(virgin)`. No
-# program-space limit, statistics or lock: there are no threads, so the table cannot gain the
-# functor between the lookup and the add.
+# The new definition starts with `SUPERVISOR(virgin)`. No program-space limit or statistics.
+# DIVERGES (THR-LS1, forced by Julia): upstream's procedure table is a lock-free hash table (`lookupHTableWP`, `addHTableWP`, whose
+# compare-and-swap gives the racing thread the procedure that won); a Julia `Dict` read during a write gives wrong answers, so the lookup
+# and the add each hold the module's mutex (`LOCKMODULE`, the lock upstream's `fixExportModule` holds over the same table). The add is
+# `get!`: a procedure added by another thread between the two wins, as `addHTableWP`'s `oproc`. Path to close: a lock-free table
+# (Phase 2). Rows: test/thread/test_lock_sites.jl ls01-ls03.
 """
     lookupProcedure(name, arity, m) -> Procedure{T}
 
@@ -57,7 +60,9 @@ it has arguments, its supervisor `S_VIRGIN` — added to the table (pl-proc.c).
 """
 function lookupProcedure(name::T, arity::Int, m::module_t{T})::Procedure{T} where {T}
     key = sym_key(name)
-    proc = get(m.procedures, (key, arity), nothing)
+    LOCKMODULE(m)                                       # PORT: pl-thread.h LOCKMODULE (DIVERGES: see above)
+    proc = get(m.procedures, (key, arity), nothing)     # lookupHTableWP(m->procedures, f)
+    UNLOCKMODULE(m)
     proc === nothing || return proc
     clauses = ClauseList{T}()
     if arity > 0
@@ -71,17 +76,23 @@ function lookupProcedure(name::T, arity::Int, m::module_t{T})::Procedure{T} wher
         m.index, 1   # def->shared = 1; resetProcedure: userpred => TRACE_ME
     )
     proc = Procedure{T}(def, UInt32(0), UInt32(0))
-    m.procedures[(key, arity)] = proc
-    return proc
+    LOCKMODULE(m)                                       # PORT: pl-thread.h LOCKMODULE (DIVERGES: see above)
+    oproc = get!(m.procedures, (key, arity), proc)      # addHTableWP(m->procedures, f, proc)
+    UNLOCKMODULE(m)
+    return oproc                                        # oproc !== proc: unallocProcedure(proc) is the GC's
 end
 
 # PORT: pl-proc.c isCurrentProcedure
-# DIVERGES: the functor is its name's `sym_key` and its arity.
+# DIVERGES: the functor is its name's `sym_key` and its arity. DIVERGES (THR-LS1, forced by Julia): the read holds the module's mutex
+# (`LOCKMODULE`), see `lookupProcedure`; a caller that holds it already reads the table itself. Row: test/thread/test_lock_sites.jl ls02.
 "The procedure `name/arity` of module `m`, or `nothing` if `m` has none (pl-proc.c)."
 function isCurrentProcedure(
     name::UInt64, arity::Int, m::module_t{T}
 )::Union{Nothing, Procedure{T}} where {T}
-    return get(m.procedures, (name, arity), nothing)
+    LOCKMODULE(m)                                       # PORT: pl-thread.h LOCKMODULE (DIVERGES: see above)
+    proc = get(m.procedures, (name, arity), nothing)    # lookupHTableWP(m->procedures, f)
+    UNLOCKMODULE(m)
+    return proc
 end
 
 # PORT: pl-proc.c isStaticSystemProcedure
@@ -2762,7 +2773,9 @@ function pl_current_predicate(
         idx = alloc_foreign_state!(pool)                    # e = newTableEnumWP(m->procedures)
         e = pool.states[idx]
         resize!(e.keys, 0)
+        LOCKMODULE(m)                                   # PORT: pl-thread.h LOCKMODULE (DIVERGES, THR-LS1: see lookupProcedure)
         append!(e.keys, keys(m.procedures))
+        UNLOCKMODULE(m)
         e.next = 1
     else                                                    # FRG_REDO: e = ForeignContextPtr(h)
         idx = PL_foreign_context_address(ctx)
@@ -2772,7 +2785,9 @@ function pl_current_predicate(
     while e.next <= length(e.keys)                          # advanceTableEnum(e, NULL, &tv)
         key = e.keys[e.next]
         e.next += 1
+        LOCKMODULE(m)                                   # PORT: pl-thread.h LOCKMODULE (DIVERGES, THR-LS1: see lookupProcedure)
         proc = get(m.procedures, key, nothing)
+        UNLOCKMODULE(m)
         proc === nothing && continue
         fname = proc.definition.name                        # fdef->name
         (n !== nothing && sym_key(n) != sym_key(fname)) && continue
@@ -2924,7 +2939,10 @@ function pl_current_predicate1_va(
             end
         else
             e.has_epred = true                              # e->epred = newTableEnumWP(e->module->procedures)
-            append!(e.epred_keys, keys(gd.modules[e.module_].procedures))
+            em = gd.modules[e.module_]
+            LOCKMODULE(em)                                  # PORT: pl-thread.h LOCKMODULE (DIVERGES, THR-LS1: see lookupProcedure)
+            append!(e.epred_keys, keys(em.procedures))
+            UNLOCKMODULE(em)
         end
     elseif ctl == FRG_REDO
         idx = PL_foreign_context_address(PL__ctx)           # e = CTX_PTR
@@ -2954,7 +2972,9 @@ function pl_current_predicate1_va(
             # e->epred enumerates the table of `e->super` once the walk moved to a super module (else of `e->module`)
             tmod = e.super != 0 ? gd.modules[e.super] : mod
             while e.epred_next <= length(e.epred_keys)      # advanceTableEnum(e->epred, &tk, &tv)
+                LOCKMODULE(tmod)                                # PORT: pl-thread.h LOCKMODULE (DIVERGES, THR-LS1: see lookupProcedure)
                 proc = get(tmod.procedures, e.epred_keys[e.epred_next], nothing)
+                UNLOCKMODULE(tmod)
                 e.epred_next += 1
                 proc === nothing && continue
                 fdname = proc.definition.name               # fd = valueFunctor(f)
@@ -2994,7 +3014,10 @@ function pl_current_predicate1_va(
 
         if !e.has_functor
             resize!(e.epred_keys, 0)                        # freeTableEnum; newTableEnumWP(e->super->procedures)
-            append!(e.epred_keys, keys(gd.modules[e.super].procedures))
+            em = gd.modules[e.super]
+            LOCKMODULE(em)                                  # PORT: pl-thread.h LOCKMODULE (DIVERGES, THR-LS1: see lookupProcedure)
+            append!(e.epred_keys, keys(em.procedures))
+            UNLOCKMODULE(em)
             e.epred_next = 1
         end
     end

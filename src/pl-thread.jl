@@ -13,7 +13,9 @@
 # calling thread, which statistics/2 reads; the single-thread form of thread_exit/1; since TH1 engines (O_ENGINES, THREADS off)
 # the thread blob, the handle, `get_interactor` and the engine predicates (an engine is a second local data over the same database).
 # Since TH1-B the lock table: the L_* mutexes of the database (`new_PL_mutexes`), `PL_LOCK`/`PL_UNLOCK` (pl-thread.h),
-# `holdsLock` and `enableThreads`; no call site takes a lock yet (the sites are placed by TH1-C).
+# `holdsLock` and `enableThreads`. Since THR-LS1 `LOCKMODULE`/`UNLOCKMODULE` and the hot lock sites: the procedure table of a
+# module (src/pl-proc.jl), the module table (src/pl-modul.jl), the atom and functor tables (src/pl-atom.jl, src/pl-funct.jl),
+# the database generation (src/pl-inline.jl, src/pl-proc.jl, src/pl-transaction.jl).
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -409,6 +411,22 @@ end
 "`PL_UNLOCK(id)`: release the L_* mutex `id` under the same condition as `PL_LOCK` (pl-thread.h)."
 function PL_UNLOCK(gd::PL_global_data, id::Int)::Nothing
     (id == L_THREAD || gd.thread_enabled) && countingMutexUnlock(gd.mutexes[id + 1])
+    return nothing
+end
+
+# PORT: pl-thread.h LOCKMODULE
+# (pl-thread.h:332 at the pin: `countingMutexLock((module)->mutex)`, no `IF_MT` condition)
+"`LOCKMODULE(m)`: take the module's own mutex (pl-thread.h)."
+function LOCKMODULE(m::module_t)::Nothing
+    countingMutexLock(m.mutex)
+    return nothing
+end
+
+# PORT: pl-thread.h UNLOCKMODULE
+# (pl-thread.h:333 at the pin)
+"`UNLOCKMODULE(m)`: release the module's own mutex (pl-thread.h)."
+function UNLOCKMODULE(m::module_t)::Nothing
+    countingMutexUnlock(m.mutex)
     return nothing
 end
 

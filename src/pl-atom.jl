@@ -2289,13 +2289,16 @@ mutable struct atoms_t
     initialised::Bool                                   # atom table is initialised
     rehashing::Bool                                     # Atom mark/sweep or rehash in progress
     statistics_atoms::Int                               # GD->statistics.atoms
+    const mutex::counting_mutex                         # the database's L_REHASH_ATOMS (THR-LS1)
 end
 
-"An empty atom table, before `do_init_atoms!`."
-atoms_t() = atoms_t(
+# THR-LS1: `mutex` is the database's L_REHASH_ATOMS entry (`gd.mutexes[L_REHASH_ATOMS + 1]`, the same object: `setupProlog`
+# makes the table with it). The no-argument form (a table on its own, the unit rows) makes a mutex of its own.
+"An empty atom table, before `do_init_atoms!`; `mutex` is its L_REHASH_ATOMS."
+atoms_t(mutex::counting_mutex=counting_mutex("L_REHASH_ATOMS")) = atoms_t(
     atom_table(0, Union{Nothing, atom}[]),
     Union{Nothing, Vector{atom}}[nothing for _ in 1:64],
-    0, 0, 0, 0, 0, blob_registration[], 0, 0, false, false, 0
+    0, 0, 0, 0, 0, blob_registration[], 0, 0, false, false, 0, mutex
 )
 
 # ORIGINAL: the interface symbol of each atom (L1b stage C6b; user, 2026-10-15), held by the
@@ -2492,11 +2495,16 @@ function same_name(a::atom, s::AbstractVector{UInt8}, length::Int, type::PL_blob
 end
 
 # PORT: pl-atom.c lookupBlob
-# DIVERGES: single-threaded (see the file header); returns `(atom_t, new)` where upstream writes
+# DIVERGES: the lock, see below (THR-LS1); returns `(atom_t, new)` where upstream writes
 # `*new`; `PL_BLOB_NOCOPY` types hash the bytes too (the kernel has no pointer to hash; NOCOPY
 # types are left out). LEFT OUT: `considerAGC` every 128th atom, the type's `acquire` hook
 # (text types have none). `add_type_live` counts the new atom in its type's registration (the built-in
 # atoms of `registerBuiltinAtoms` are not counted, as upstream's).
+# DIVERGES (THR-LS1, forced by Julia): upstream's lookup and insert are lock-free (`acquire_atom_table`, the bucket
+# `COMPARE_AND_SWAP_PTR`, `goto redo`), and only `rehashAtoms` holds L_REHASH_ATOMS; Julia has no compare-and-swap on a
+# vector element, so the lookup, the rehash and the insert all hold L_REHASH_ATOMS (`atoms.mutex`, taken without
+# upstream's `IF_MT` test: the table does not reach the database's `thread_enabled`), released when the body raises.
+# Path to close: an atomic bucket array (Phase 2). Row: test/thread/test_lock_sites.jl ls05.
 """
     lookupBlob(atoms, s, length, type) -> (atom_t, new)
 
@@ -2508,53 +2516,57 @@ function lookupBlob(
 )::Tuple{UInt64, Bool}
     reg = _blob_registration(atoms, type)
     reg === nothing && (reg = PL_register_blob_type(atoms, type))   # avoid deadlock
-
-    v0 = MurmurHashAligned2(s, length, MURMUR_SEED)
-    table, buckets = atoms.table.table, atoms.table.buckets           # acquire_atom_table
-    v = (v0 & UInt32(buckets - 1)) + 1
-    head = table[v]
-
-    if type.flags & PL_BLOB_UNIQUE != 0
-        a = table[v]
-        while a !== nothing
-            ref = a.references
-            if ATOM_IS_RESERVED(ref) && length == a.length && type === a.type &&
-                same_name(a, s, length, type)
-                @assert ATOM_IS_VALID(ref)              # !ATOM_IS_VALID: goto redo (threads)
-                return a.atom, false
-            end
-            a = a.next
-        end
-    end
-
-    if atoms.table.buckets * 2 < atoms.statistics_atoms
-        rehashAtoms(atoms)
-        table = atoms.table.table                       # goto redo: the new table
-        v = (v0 & UInt32(atoms.table.buckets - 1)) + 1
+    countingMutexLock(atoms.mutex)                      # PORT: pl-thread.h PL_LOCK(L_REHASH_ATOMS) (DIVERGES: see above)
+    try
+        v0 = MurmurHashAligned2(s, length, MURMUR_SEED)
+        table, buckets = atoms.table.table, atoms.table.buckets           # acquire_atom_table
+        v = (v0 & UInt32(buckets - 1)) + 1
         head = table[v]
-    end
 
-    a = reserveAtom(atoms)
-    a.length = length
-    a.type = type
-    if type.flags & PL_BLOB_NOCOPY == 0
-        pad = reg.padding
-        name = zeros(UInt8, length + pad)               # memcpy, then memset(pad)
-        copyto!(name, 1, s, 1, length)
-        a.name = name
-    else
-        a.name = s isa Vector{UInt8} ? s : Vector{UInt8}(s)
-    end
-    a.hash_value = v0                                   # O_TERMHASH
+        if type.flags & PL_BLOB_UNIQUE != 0
+            a = table[v]
+            while a !== nothing
+                ref = a.references
+                if ATOM_IS_RESERVED(ref) && length == a.length && type === a.type &&
+                    same_name(a, s, length, type)
+                    @assert ATOM_IS_VALID(ref)              # !ATOM_IS_VALID: goto redo (threads)
+                    return a.atom, false
+                end
+                a = a.next
+            end
+        end
 
-    if type.flags & PL_BLOB_UNIQUE != 0
-        a.next = head
-        table[v] = a                                    # COMPARE_AND_SWAP_PTR
+        if atoms.table.buckets * 2 < atoms.statistics_atoms
+            rehashAtoms(atoms)
+            table = atoms.table.table                       # goto redo: the new table
+            v = (v0 & UInt32(atoms.table.buckets - 1)) + 1
+            head = table[v]
+        end
+
+        a = reserveAtom(atoms)
+        a.length = length
+        a.type = type
+        if type.flags & PL_BLOB_NOCOPY == 0
+            pad = reg.padding
+            name = zeros(UInt8, length + pad)               # memcpy, then memset(pad)
+            copyto!(name, 1, s, 1, length)
+            a.name = name
+        else
+            a.name = s isa Vector{UInt8} ? s : Vector{UInt8}(s)
+        end
+        a.hash_value = v0                                   # O_TERMHASH
+
+        if type.flags & PL_BLOB_UNIQUE != 0
+            a.next = head
+            table[v] = a                                    # COMPARE_AND_SWAP_PTR
+        end
+        a.references = UInt32(1) | ATOM_VALID_REFERENCE | ATOM_RESERVED_REFERENCE   # O_ATOMGC
+        add_type_live(reg, a)
+        atoms.statistics_atoms += 1
+        return a.atom, true
+    finally
+        countingMutexUnlock(atoms.mutex)                # PORT: pl-thread.h PL_UNLOCK(L_REHASH_ATOMS)
     end
-    a.references = UInt32(1) | ATOM_VALID_REFERENCE | ATOM_RESERVED_REFERENCE   # O_ATOMGC
-    add_type_live(reg, a)
-    atoms.statistics_atoms += 1
-    return a.atom, true
 end
 
 # PORT: pl-atom.c lookupAtom

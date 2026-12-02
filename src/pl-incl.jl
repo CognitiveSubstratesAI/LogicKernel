@@ -1012,6 +1012,33 @@ definition{T}(
     module_, shared, nothing, nothing
 )
 
+# PORT: pl-mutex.h counting_mutex
+# (pl-mutex.h:151-159 at the pin)
+# DIVERGES (TH1-B, representation only): (1) the type is declared here, not in src/pl-thread.jl, because the field types of
+# `module_t.mutex` (THR-LS1: before `module_t`), `module_table.mutex`, `atoms_t.mutex`, `functors_t.mutex` and
+# `PL_global_data.mutexes` must exist before them. (2) `mutex` is a `ReentrantLock` (upstream: a `simpleMutex`);
+# `owner` is the task that holds it (`nothing`: free), which `PL_LOCK` reads to turn a relock into an error. (3) `next` and
+# `prev` (the chain of allocated mutexes) are not kept: the table is a vector. (4) `Base.deepcopy_internal` gives a copy of the
+# database its own unlocked mutex of the same name and the counters at 0: a lock object is never shared between two databases.
+"A counted mutex (pl-mutex.h `struct counting_mutex`): the lock, its name, how often it was taken, how many holds are open and how often taking it collided."
+mutable struct counting_mutex
+    const mutex::ReentrantLock                          # mutex itself
+    const name::String                                  # name of the mutex
+    count::UInt64                                       # # times locked
+    lock_count::UInt32                                  # # holds open (upstream's comment reads "times unlocked")
+    collisions::UInt32                                  # # contentions
+    @atomic owner::Union{Nothing, Task}                 # the task holding the lock
+end
+counting_mutex(name::AbstractString) =
+    counting_mutex(ReentrantLock(), String(name), UInt64(0), UInt32(0), UInt32(0), nothing)
+
+function Base.deepcopy_internal(cm::counting_mutex, stay::IdDict)
+    haskey(stay, cm) && return stay[cm]::counting_mutex
+    y = counting_mutex(cm.name)
+    stay[cm] = y
+    return y
+end
+
 # PORT: pl-incl.h module as module_t
 # DIVERGES: a MUTABLE struct with upstream's fields (MOD1; audit D-0149, MQ1: `set_module/1`,
 # `add_import_module/3` and the flags of `set_prolog_flag/2` write a module after it is made). Per field:
@@ -1029,8 +1056,9 @@ definition{T}(
 # src/pl-op.jl); it is created with the module, where upstream allocates it at the first `op/3`;
 # `code_data` (no upstream field) is the database's shared supervisors, which a new procedure starts with
 # (`SUPERVISOR(virgin)`). `line_no` is an `Int` (upstream: `unsigned int`).
-# NOT PORTED: `lingering` (a replaced definition is left to Julia's garbage collector), `mutex` and `wait`
-# (no threads), `hook` (`O_PROLOG_HOOK`). `code_size` is not kept up to date as clauses come and go (that is
+# `mutex` (since THR-LS1) is the module's own counting mutex (pl-modul.c `_lookupModule`: `m->mutex = allocSimpleMutex(name)`),
+# taken by `LOCKMODULE`. LEFT OUT: `lingering` (a replaced definition is left to Julia's garbage collector), `wait`
+# (no thread waits on a module yet), `hook` (`O_PROLOG_HOOK`). `code_size` is not kept up to date as clauses come and go (that is
 # the hot path of assert and retract, bench H1): `\$module_property/2` computes the kernel's own count
 # (src/pl-modul.jl `sizeof_module`), and so do `set_module(program_space(N))` and `compileClause` for a module with a
 # `code_limit` (D-0149 MQ3; BATCH-C). Named `module_t` (SWI-Prolog.h's own name for a module): `module` is a Julia keyword
@@ -1056,6 +1084,7 @@ mutable struct module_t{T}
     references::Int                                             # see acquireModule()
     last_modified::gen_t                                        # Generation I was last modified
     const code_data::PL_code_data                               # the database's shared supervisors
+    const mutex::counting_mutex                                 # Mutex for the module (LOCKMODULE)
 end
 
 # PORT: pl-global.h modules as module_table
@@ -1066,12 +1095,19 @@ end
 # and iteration are the vector's, and nothing that read the vector changed; the name lookup (src/pl-modul.jl
 # `isCurrentModule`) reads `names`. Enumeration is in creation order, where upstream's follows its hash
 # table (D-0149 item 1).
+# THR-LS1: `mutex` is the database's L_MODULE entry (`gd.mutexes[L_MODULE + 1]`, the same object: `setupProlog`
+# makes the table with it; a copy of the database keeps the two one object, `copy_global_data` copies with one `stay`).
+# The no-argument constructor (a table on its own, the unit rows) makes a mutex of its own.
 "The modules of a database (pl-modul.c `GD->tables.modules`): in creation order, and by name."
 struct module_table{T} <: AbstractVector{module_t{T}}
     modules::Vector{module_t{T}}                                # (in creation order)
     names::Dict{UInt64, Int}                                    # name (a sym_key) → the module's index
+    mutex::counting_mutex                                       # the database's L_MODULE (THR-LS1)
 end
-module_table{T}() where {T} = module_table{T}(module_t{T}[], Dict{UInt64, Int}())
+module_table{T}() where {T} =
+    module_table{T}(module_t{T}[], Dict{UInt64, Int}(), counting_mutex("L_MODULE"))
+module_table{T}(mutex::counting_mutex) where {T} =
+    module_table{T}(module_t{T}[], Dict{UInt64, Int}(), mutex)
 Base.size(t::module_table) = size(t.modules)
 Base.IndexStyle(::Type{<:module_table}) = IndexLinear()
 Base.getindex(t::module_table, i::Int) = t.modules[i]
@@ -3859,29 +3895,3 @@ const L_EVHOOK = 26
 const L_OSDIR = 27
 const L_ALERT = 28
 const L_GENERATION = 29
-
-# PORT: pl-mutex.h counting_mutex
-# (pl-mutex.h:151-159 at the pin)
-# DIVERGES (TH1-B, representation only): (1) the type is declared here, not in src/pl-thread.jl, because the field type of
-# `PL_global_data.mutexes` must exist before src/pl-global.jl. (2) `mutex` is a `ReentrantLock` (upstream: a `simpleMutex`);
-# `owner` is the task that holds it (`nothing`: free), which `PL_LOCK` reads to turn a relock into an error. (3) `next` and
-# `prev` (the chain of allocated mutexes) are not kept: the table is a vector. (4) `Base.deepcopy_internal` gives a copy of the
-# database its own unlocked mutex of the same name and the counters at 0: a lock object is never shared between two databases.
-"A counted mutex (pl-mutex.h `struct counting_mutex`): the lock, its name, how often it was taken, how many holds are open and how often taking it collided."
-mutable struct counting_mutex
-    const mutex::ReentrantLock                          # mutex itself
-    const name::String                                  # name of the mutex
-    count::UInt64                                       # # times locked
-    lock_count::UInt32                                  # # holds open (upstream's comment reads "times unlocked")
-    collisions::UInt32                                  # # contentions
-    @atomic owner::Union{Nothing, Task}                 # the task holding the lock
-end
-counting_mutex(name::AbstractString) =
-    counting_mutex(ReentrantLock(), String(name), UInt64(0), UInt32(0), UInt32(0), nothing)
-
-function Base.deepcopy_internal(cm::counting_mutex, stay::IdDict)
-    haskey(stay, cm) && return stay[cm]::counting_mutex
-    y = counting_mutex(cm.name)
-    stay[cm] = y
-    return y
-end

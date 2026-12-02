@@ -325,7 +325,9 @@ function pl_dwim_predicate(
         idx = alloc_foreign_state!(pool)                    # e = newTableEnumWP(module->procedures)
         e = pool.states[idx]
         resize!(e.keys, 0)
+        LOCKMODULE(m)                                   # PORT: pl-thread.h LOCKMODULE (DIVERGES, THR-LS1: see lookupProcedure)
         append!(e.keys, keys(m.procedures))
+        UNLOCKMODULE(m)
         e.next = 1
     else                                                    # FRG_REDO: e = ForeignContextPtr(h)
         idx = PL_foreign_context_address(ctx)
@@ -335,7 +337,9 @@ function pl_dwim_predicate(
     while e.next <= length(e.keys)                          # advanceTableEnum(e, NULL, &val)
         key = e.keys[e.next]
         e.next += 1
+        LOCKMODULE(m)                                   # PORT: pl-thread.h LOCKMODULE (DIVERGES, THR-LS1: see lookupProcedure)
         proc = get(m.procedures, key, nothing)
+        UNLOCKMODULE(m)
         proc === nothing && continue
         def = proc.definition
         name = _dwim_stringAtom(def.name)                   # name = stringAtom(def->functor->name)

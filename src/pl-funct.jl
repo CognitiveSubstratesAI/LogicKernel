@@ -564,13 +564,16 @@ mutable struct functors_t
     highest::Int                                                # Highest index + 1
     rehashing::Bool                                             # Table is rehashing
     statistics_functors::Int                                    # GD->statistics.functors
+    const mutex::counting_mutex                                 # the database's L_FUNCTOR (THR-LS1)
 end
 
-"An empty functor table, before `initFunctors!`."
-functors_t() = functors_t(
+# THR-LS1: `mutex` is the database's L_FUNCTOR entry (`gd.mutexes[L_FUNCTOR + 1]`, the same object: `setupProlog` makes the
+# table with it). The no-argument form (a table on its own, the unit rows) makes a mutex of its own.
+"An empty functor table, before `initFunctors!`; `mutex` is its L_FUNCTOR."
+functors_t(mutex::counting_mutex=counting_mutex("L_FUNCTOR")) = functors_t(
     functor_table(0, Union{Nothing, functorDef}[]),
     Union{Nothing, Vector{Union{Nothing, functorDef}}}[nothing for _ in 1:64], 0, false,
-    0
+    0, mutex
 )
 
 # PORT: pl-table.h pointerHashValue
@@ -604,9 +607,24 @@ function registerFunctor(functors::functors_t, fd::functorDef)::Nothing
 end
 
 # PORT: pl-funct.c lookupFunctorDef
-# DIVERGES: single-threaded (see the file header). NOT PORTED: `PL_register_atom(atom)` (AGC).
+# LEFT OUT: `PL_register_atom(atom)` (AGC).
+# DIVERGES (THR-LS1, forced by Julia): upstream's lookup and insert are lock-free (`acquire_functor_table`, the bucket
+# `COMPARE_AND_SWAP_PTR`, `goto redo`), and only `rehashFunctors` holds L_FUNCTOR; Julia has no compare-and-swap on a vector
+# element, so the lookup, the rehash and the insert all hold L_FUNCTOR (`functors.mutex`, taken without upstream's `IF_MT`
+# test), released when the body raises. Path to close: an atomic bucket array (Phase 2). Row: test/thread/test_lock_sites.jl ls06.
 "The functor word of `atom/arity` (pl-funct.c), created if new; `atom` is an atom word."
 function lookupFunctorDef(functors::functors_t, atom::UInt64, arity::Int)::UInt64
+    countingMutexLock(functors.mutex)                   # PORT: pl-thread.h PL_LOCK(L_FUNCTOR) (DIVERGES: see above)
+    try
+        return _lookupFunctorDef_locked(functors, atom, arity)
+    finally
+        countingMutexUnlock(functors.mutex)             # PORT: pl-thread.h PL_UNLOCK(L_FUNCTOR)
+    end
+end
+
+# ORIGINAL: the body of pl-funct.c `lookupFunctorDef` (above) run while L_FUNCTOR is held: the lookup, the rehash, the insert.
+"`lookupFunctorDef`'s lookup and insert; the caller holds L_FUNCTOR (pl-funct.c)."
+function _lookupFunctorDef_locked(functors::functors_t, atom::UInt64, arity::Int)::UInt64
     table, buckets = functors.table.table, functors.table.buckets     # acquire_functor_table
     v = pointerHashValue(atom, buckets) + 1
     f = table[v]

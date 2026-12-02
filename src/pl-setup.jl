@@ -599,7 +599,8 @@ end
 "The database state before the boot: modules, supervisors, atoms, functors, flags, built-ins, operators (pl-setup.c)."
 function setupProlog(::Type{T})::PL_global_data{T} where {T}
     cd = initSupervisors()
-    modules = module_table{T}()                 # initModules: system, then user
+    mutexes = new_PL_mutexes()                  # the L_* table (TH1-B); three tables hold their entry (THR-LS1)
+    modules = module_table{T}(mutexes[L_MODULE + 1])    # initModules: system, then user
     system = _lookupModule!(modules, cd, mk_sym(T, :system))
     user = _lookupModule!(modules, cd, mk_sym(T, :user))
     dc = mk_sym(T, Symbol("\$c_call_prolog"))
@@ -610,10 +611,10 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
     dc_proc = Procedure{T}(dc_def, UInt32(0), UInt32(0))
     top_clause, top_cref = initVM(dc_proc)
     system.procedures[(sym_key(dc), 0)] = dc_proc
-    atoms = do_init_atoms!(atoms_t())          # initAtoms (setup: before everything here)
+    atoms = do_init_atoms!(atoms_t(mutexes[L_REHASH_ATOMS + 1]))   # initAtoms (setup: before everything here)
     syms = atom_symbols{T}()                   # (the atoms' symbols: filled as words are made)
     registerBuiltinAtomSymbols!(atoms, syms)   # (the built-in atoms' symbols: upstream's a->name, pl-atom.c:1977)
-    functors = initFunctors!(functors_t())     # initFunctors (after the atoms, as upstream's)
+    functors = initFunctors!(functors_t(mutexes[L_FUNCTOR + 1]))   # initFunctors (after the atoms, as upstream's)
     initDBRef!(atoms)                          # initDBRef (setup:146): the clause blob type (D1)
     initTries!(atoms)                          # initTries (setup:149): the trie blob type (TAB1 TR1)
     initUndo!(atoms)                           # initUndo (setup:151): the undo blob type (TX1e)
@@ -708,7 +709,7 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         true,                                   # thread_enabled: enableThreads(!GD->options.nothreads), pl-init.c:1609 (TH1-B)
         1,                                      # statistics_threads_created: the main thread, pl-thread.c:952 (TH1-B)
         0,                                      # statistics_threads_finished: pl-thread.c:953 (TH1-B)
-        new_PL_mutexes(),                       # mutexes: the L_* table, unlocked (TH1-B)
+        mutexes,                                # mutexes: the L_* table (TH1-B)
         thread_state{T}()                       # thread: no engine yet (TH1 engines)
     )
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask
