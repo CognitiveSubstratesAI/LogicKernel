@@ -292,6 +292,7 @@ db/test_retractall_swipl.jl	0.3
 db/test_source_file_swipl.jl	106.3
 db/test_thread_local_off_swipl.jl	2.4
 db/test_update_view_gc.jl	2.2
+files/test_ansi_swipl.jl	1.5
 files/test_blockio.jl	2.1
 files/test_byteio_swipl.jl	2.7
 files/test_expand_user_swipl.jl	1.1
