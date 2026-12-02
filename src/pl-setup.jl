@@ -618,6 +618,7 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
     initTries!(atoms)                          # initTries (setup:149): the trie blob type (TAB1 TR1)
     initUndo!(atoms)                           # initUndo (setup:151): the undo blob type (TX1e)
     initWrap!(atoms)                           # initWrap (setup:152): the closure blob type (TAB1-min)
+    initThreads!(atoms)                        # initThreads (setup): the thread blob type (TH1 engines)
     dexpr = first(lookupBlob(atoms, Vector{UInt8}(codeunits("\$expr")), 5, reserved_symbol))
     dot2 = lookupFunctorDef(functors, _atom_word!(atoms, syms, mk_sym(T, Symbol("[|]"))), 2)
     nilw = _atom_word!(atoms, syms, mk_nil(T))  # ATOM_nil's word, once (L1c-6)
@@ -707,7 +708,8 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         true,                                   # thread_enabled: enableThreads(!GD->options.nothreads), pl-init.c:1609 (TH1-B)
         1,                                      # statistics_threads_created: the main thread, pl-thread.c:952 (TH1-B)
         0,                                      # statistics_threads_finished: pl-thread.c:953 (TH1-B)
-        new_PL_mutexes()                        # mutexes: the L_* table, unlocked (TH1-B)
+        new_PL_mutexes(),                       # mutexes: the L_* table, unlocked (TH1-B)
+        thread_state{T}()                       # thread: no engine yet (TH1 engines)
     )
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask
     initTries!(gd)                              # initTries (setup:149), its tail: trie_gen_compiled/2,3 (TR4, src/pl-trie.jl)

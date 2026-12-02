@@ -19,7 +19,6 @@ pred:$visible/2	DBG1	seed: missing_c_preds.tsv
 pred:engine_next/2	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:get/1	S2a	seed: missing_c_preds.tsv
 pred:get/2	S2a	seed: missing_c_preds.tsv
-pred:is_engine/1	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:message_queue_create/1	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:message_queue_destroy/1	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:notrace/0	DBG1	seed: missing_c_preds.tsv

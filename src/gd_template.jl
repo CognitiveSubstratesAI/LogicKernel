@@ -40,12 +40,15 @@ const GD_COPY_POLICY = (
     ld_table=:streams,
     statistics_errors=:reset,        # GD->statistics: this process's printed messages
     statistics_warnings=:reset,
-    paths_CWDdir=:reset              # pl-os.c:989, :1864-1866 at cbf4e189
+    paths_CWDdir=:reset,             # pl-os.c:989, :1864-1866 at cbf4e189
+    thread=:reset                    # a copied database starts with no engine (the handles name local data of the template's process; TH1 engines)
 )
 
 "The start-up value of each `:reset` field of `GD_COPY_POLICY`, as `setupProlog` (src/pl-setup.jl) passes it to the constructor."
-# paths_CWDdir "" = none (src/pl-setup.jl `paths.CWDdir: none until the first PL_cwd`); the message counts 0
-const GD_COPY_RESET = (paths_CWDdir="", statistics_errors=0, statistics_warnings=0)
+# paths_CWDdir "" = none (src/pl-setup.jl `paths.CWDdir: none until the first PL_cwd`); the message counts 0.
+# `thread` is an Expr, evaluated in the body of `copy_global_data` (`T` is its type parameter): a fresh `thread_state{T}()`, as the
+# constructor gives it (a mutable value must not be one literal shared by every copy).
+const GD_COPY_RESET = (paths_CWDdir="", statistics_errors=0, statistics_warnings=0, thread=:(thread_state{T}()))
 
 # The copy of one stream table: empty, and the same shape. `x` is the template's field.
 function _copy_stream_free(x::AbstractVector)
