@@ -13,26 +13,18 @@ Source branch wip/mutex-replay (4a931591); only its mutex commits are replayed. 
 3. TEST: test/core_lang/test_mutex_swipl.{pl,out,jl} (the triple, modeled on test_bisim_swipl): rows t_m01-t_m56 (m rows equal the earlier
    pins of wip/mutex-replay line by line, 0 mismatches) and t_w01-t_w16 for with_mutex/2; .out printed by swipl 10.1.20, two runs identical.
 
-## UNCOMMITTED in the worktree
-tools/mutants/MUTEX.py (from ccd07107, `gd.mutexes` -> `gd.user_mutexes`; all 53 `old` strings occur exactly once in src/pl-mutex.jl).
-STILL TO DO to it (the python edit was blocked by the cap; redo): (a) add six with_mutex mutants W1-W6 before `# ── registration ──`
-(W1 get_mutex(..., true)->false; W2 drop `    PL_mutex_lock(m) || return FFALSE\n`; W3 drop `    PL_mutex_unlock(m)\n\n    return rval` (use the
-context: `PL_mutex_unlock(m)` also occurs indented in try_really_destroy_mutex); W4 unlock only `rval &&`; W5 `m.count = 0; m.owner = 0`
-in place of the unlock; W6 lock twice); (b) TM = [test_mutex_swipl.jl, test_bootpred_swipl.jl, test_event_threads_off_swipl.jl] (D-0238:
-with_mutex's get_mutex/lock/unlock run in those files too); the header says rows `t_m01-t_m56` and `t_w01-t_w16`;
-(c) tools/mutants/BOOTPRED3.py M1-M3 (with_mutex mutants) TARGETS: add test/core_lang/test_mutex_swipl.jl and
-test_event_threads_off_swipl.jl; (d) re-count that every `old` occurs exactly once (python3 -I).
+## THR-M1b (second agent): DONE, all committed (tip below)
+4. cea9a8af ADDED: MUTEX.py (53 mutants) + this handoff.
+5. c96550cc ADDED: with_mutex mutants W1-W6 (59 in all, each `old` once in src/pl-mutex.jl), TARGETS = test_mutex_swipl, test_bootpred_swipl,
+   test_event_threads_off_swipl (+ test_blob/test_compare_swipl/test_builtins_swipl for the blob/registration mutants); BOOTPRED3.py M1-M3 and its
+   TARGETS gain the mutex and thread-off files. `python3 -I tools/test_mutate_ci.py`: OK (25 tests).
+6. ad0d6ffa DOC: architecture.md file-table row, BOOTPRED with_mutex text, the MUTEX section (ff046c50 fixed for gd.user_mutexes and O_PLMT).
+`pubscan.sh 90f3006a..HEAD`: 6 commits, 0/0/0. `git diff --check` clean. docs/r2_upstream.tsv `pred with_mutex/2 src/pl-ext.c` row left as is (registration file).
 
-## Still to do after the mutants
-* DOC commit: docs/architecture.md line ~823 (file table: pl-mutex.jl row says "no threads form, mutex argument not examined") and the
-  MUTEX architecture section (ff046c50 on wip/mutex-replay: cherry-pick it and fix: `gd.user_mutexes`, with_mutex now O_PLMT) and the
-  BOOTPRED section ~6833 (KNOWN DIFFERENCE with_mutex examines the mutex: closed). docs/r2_upstream.tsv row `pred with_mutex/2` check.
-* Manifest: all new functions already have rows (test/static_analysis_manifest.jl, MUTEX block, from e9904302); `pl_with_mutex` row
-  `Tuple{LD, Int, Int}` existed. Nothing new needs a row since with_mutex kept its signature.
-* Final gates (the brief): `bash ~/backups/lk-tools/pubscan.sh 90f3006a..HEAD` must read 0/0/0; `python3 -I tools/test_mutate_ci.py`.
-  NOT RUN yet (no Julia, no scans: the agent hit the cap first).
-* tools/test_warm_shards.tsv does not list test files (discovered by glob); test/pkgtest_costs.tsv is never hand-edited.
-* This handoff file itself is uncommitted (the cap hook blocks git commit): commit it with the mutants.
+## LEFT (Julia steps, none run yet; a new agent with a daemon)
+tools/warm.sh fmt + check (the `old` strings of MUTEX.py may need re-fitting if fmt rewraps src/pl-mutex.jl); per-file runs x3 term types of
+test_mutex_swipl.jl, test_bootpred_swipl.jl, test_event_threads_off_swipl.jl (+ test_type_discipline.jl); tools/pkgtest_way.sh on each changed test
+file, one at a time; push mutants/MUTEX then gate/ at the same SHA after the D-0164 word scan; the mutants battery on GitHub.
 
 ## 11.1.0 vs the pin (10.1.20, what the kernel mirrors)
 11.1.0 (af9e2e7e) adds `users` counting (`get_mutex` takes `m->users++`, every success paired with `put_mutex`; try_really_destroy_mutex
