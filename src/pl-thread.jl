@@ -504,6 +504,9 @@ function copy_local_data!(
     ldnew.prolog_flag_unknown_option = ldold.prolog_flag_unknown_option
     ldnew.prolog_flag_write_attributes = ldold.prolog_flag_write_attributes
     ldnew.arith_f_flags = ldold.arith_f_flags
+    ldnew.arith_rat_max_size = ldold.arith_rat_max_size             # ldnew->arith.rat = ldold->arith.rat
+    ldnew.arith_rat_action_float = ldold.arith_rat_action_float
+    ldnew.gmp_max_integer_size = ldold.gmp_max_integer_size
     ldnew.stacks_limit = info.stack_limit                       # (`attr->stack_limit`, in positions)
     rnew = ldnew.tabling.restraint                              # ldnew->tabling.restraint = ldold->tabling.restraint
     rold = ldold.tabling.restraint

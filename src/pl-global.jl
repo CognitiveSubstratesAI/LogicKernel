@@ -963,6 +963,9 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     mark_bar::Int                                               # mark_bar
     prolog_flag_occurs_check::occurs_check_t                    # prolog_flag.occurs_check
     arith_f_flags::UInt32                                       # arith.f.flags (V6c)
+    arith_rat_max_size::UInt64                                  # arith.rat.max_rational_size ((size_t)-1: unlimited)
+    arith_rat_action_float::Bool                                # arith.rat.max_rational_size_action: `float` (false: `error`)
+    gmp_max_integer_size::UInt64                                # gmp.max_integer_size ((size_t)-1: unlimited)
     arith_numbers::Vector{number}                               # (the numbers' C stack, pooled)
     arith_top::Int                                              # (how many of them are in use)
     arith_cells::Vector{Int}                                    # evalExpression_cells' term_stack (L1d)
@@ -1134,6 +1137,9 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0,                                      # mark_bar: gTop, set by emptyStacks!
         OCCURS_CHECK_FALSE,
         UInt32(0x0081),                         # FLT_ROUND_NEAREST|FLT_UNDERFLOW (initArith)
+        typemax(UInt64),                        # arith.rat.max_rational_size = (size_t)-1 (initArith)
+        false,                                  # arith.rat.max_rational_size_action = ATOM_error
+        typemax(UInt64),                        # gmp.max_integer_size = (size_t)-1
         number[], 0, Int[],
         cell_agendaLR(0, 0, 0, 0, NTuple{4, Int}[]),               # do_unify_cells (L1c-4)
         cell_agendaLR(0, 0, 0, 0, NTuple{4, Int}[]),               # compare on cells (L1d)

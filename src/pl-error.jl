@@ -65,6 +65,7 @@
     ERR_IMPORT_PROC                 # Procedure proc, atom_t dest, atom_t old (MOD5a: import/1)
     ERR_PERMISSION_VMI              # const char *vmi (CONT1: I_YIELD outside an engine)
     ERR_INCOMPARABLE                # Word, Word (the compared pair; the flag `incomparable` = error)
+    ERR_AR_TRIPWIRE                 # atom_t tripwire, Number value (PORT-F1: max_integer_size, max_rational_size)
 end
 
 # The head of upstream's `PL_error`: nothing if an exception is pending ("do not overrule older
@@ -287,11 +288,12 @@ function PL_error(ld::PL_local_data{T}, id::PL_error_code)::Bool where {T}
 end
 
 """
-    PL_error(ld, pred, arity, msg, ERR_AR_TYPE | ERR_AR_DOMAIN, expected, num::number) -> false
+    PL_error(ld, pred, arity, msg, ERR_AR_TYPE | ERR_AR_DOMAIN | ERR_AR_TRIPWIRE, expected, num::number) -> false
 
 Raise `error(type_error(Expected, Num), context(pred/arity, …))`, or for `ERR_AR_DOMAIN`
 `error(domain_error(Domain, Num), …)`, for the number `num` an arithmetic function cannot take
-(pl-error.c `ERR_AR_TYPE`, `ERR_AR_DOMAIN`).
+(pl-error.c `ERR_AR_TYPE`, `ERR_AR_DOMAIN`); for `ERR_AR_TRIPWIRE` `error(resource_error(tripwire(Which, Num)), …)`
+with `Which` the atom `expected` (a limit `max_integer_size` or `max_rational_size` crossed).
 """
 function PL_error(
     ld::PL_local_data{T}, pred::String, arity::Int, msg::String, id::PL_error_code,
@@ -300,13 +302,19 @@ function PL_error(
     h = _PL_error_open(ld)
     h === nothing && return false
     caller, fid, except, formal, swi = h
-    @assert id == ERR_AR_TYPE || id == ERR_AR_DOMAIN
+    @assert id == ERR_AR_TYPE || id == ERR_AR_DOMAIN || id == ERR_AR_TRIPWIRE
     actual = new_term_ref(ld)
     _PL_put_number(ld, actual, num)                                 # _PL_put_number(actual, num)
-    PL_cons_functor(
-        ld, formal, _err_functor(ld, id == ERR_AR_TYPE ? :type_error : :domain_error, 2),
-        _err_atom(ld, expected), actual
-    )
+    if id == ERR_AR_TRIPWIRE                                        # resource_error(tripwire(Which, Actual))
+        trip = new_term_ref(ld)
+        PL_cons_functor(ld, trip, _err_functor(ld, :tripwire, 2), _err_atom(ld, expected), actual)
+        PL_cons_functor(ld, formal, _err_functor(ld, :resource_error, 1), trip)
+    else
+        PL_cons_functor(
+            ld, formal, _err_functor(ld, id == ERR_AR_TYPE ? :type_error : :domain_error, 2),
+            _err_atom(ld, expected), actual
+        )
+    end
     return _PL_error_close!(ld, caller, fid, except, formal, swi, pred, arity, msg)
 end
 

@@ -1429,6 +1429,7 @@ function _manifest_index(T)
         (LK.initArith!, Tuple{GD}, false),
         (LK.is_arith_flag, Tuple{T}, false),
         (LK.get_arith_flag, Tuple{LD, Int64, T}, false),
+        (LK._unify_size, Tuple{LD, Int64, UInt64}, false),
         # arith-c (AR1): set_arith_flag and its helpers, the rounding-mode tables
         (LK.set_arith_flag, Tuple{LD, Int64, T}, false),
         (LK._set_float_flag, Tuple{LD, T, UInt32, Symbol}, false),
@@ -2215,7 +2216,14 @@ function _manifest_index(T)
         (LK.cpNumber, Tuple{LK.number, LK.number}, true),
         (LK.moveNumber, Tuple{LK.number, LK.number}, true),
         (LK.check_float, Tuple{LD, LK.number}, false),
-        (LK.check_mpq, Tuple{LK.number}, true),
+        (LK.check_mpq, Tuple{LD, LK.number}, false),      # PORT-F1: the tripwire raises
+        (LK.ar_rdiv_mpz, Tuple{LD, LK.number, LK.number, LK.number}, false),     # (moved here: it takes the local data since PORT-F1)
+        (LK.gmp_too_big, Tuple{LD}, false),
+        (LK._mpz_limbs, Tuple{BigInt}, false),
+        (LK.gmp_check_size_limit, Tuple{LD, UInt64}, false),
+        (LK.gmp_check_number, Tuple{LD, LK.number}, false),
+        (LK._ar_call2_dispatch, Tuple{LD, Int, LK.number, LK.number, LK.number}, false),
+        (LK._ar_call1_dispatch, Tuple{LD, Int, LK.number, LK.number}, false),
         # L1f f2: its error path raises the global overflow (int_too_big builds the ball), as check_float's
         (LK.check_int_bits, Tuple{LD, UInt64}, false),
         # V8 — the integer size checks (GMP aborts where upstream does not check), A_ADD_FC's slow
@@ -2248,7 +2256,7 @@ function _manifest_index(T)
             f in (LK.pl_ar_add, LK.ar_minus, LK.ar_mul)
         ]...,
         (LK.mul64, Tuple{Int64, Int64}, true),
-        (LK.ar_u_minus, Tuple{LK.number, LK.number}, false),
+        (LK.ar_u_minus, Tuple{LD, LK.number, LK.number}, false),
         (LK.ar_u_plus, Tuple{LK.number, LK.number}, true),
         # arith-a (arith_funcs_design.md §2): division, sign and order, integer, bitwise, rounding
         (LK.sign_f, Tuple{Float64}, true),
@@ -6344,7 +6352,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._same_bytes, Tuple{Vector{UInt8}, Int64, Vector{UInt8}, Int64}, false),
     (LK._strtod, Tuple{Vector{UInt8}, Int64}, false),
     (LK.addUTF8Buffer, Tuple{Vector{UInt8}, Int64}, false),
-    (LK.ar_rdiv_mpz, Tuple{LK.number, LK.number, LK.number}, false),
     # arith-b (arith_funcs_design.md §2): the C library's functions, the constants, the integer powers
     [
         (f, Tuple{Float64}, true) for f in (

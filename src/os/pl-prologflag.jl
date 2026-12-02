@@ -789,8 +789,7 @@ end
 # `table_space`, `table_compile_threshold`, `table_drop_intermediate`,
 # `table_monotonic`, `string_stack_tripwire`, `heartbeat`, `encoding`, `unicode_atoms`,
 # the ci_* and tabling restraint flags (pseudo-flags of pl-index.c and pl-tabling.c, whose state is
-# constants here) and the arithmetic LIMITS (`max_rational_size`, `max_integer_size`: set_arith_flag refuses a value other than
-# `infinite`, AR1). `incomparable`, `file_name_case_handling` and
+# constants here). `incomparable`, `file_name_case_handling` and
 # `theme` have their setters (`setIncomparable`, `setFileNameCaseHandling`, `setTheme`); `agc_margin` stores `GD->atoms.margin`.
 # `on_error`/`on_warning` are checked and stored (the `halt`/`status` actions belong to the toplevel).
 "Refuse setting the flag `key`: its upstream side effect `effect` is not ported (design D4; R2 F1b)."

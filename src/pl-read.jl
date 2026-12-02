@@ -1972,7 +1972,7 @@ function str_number(
         promoteToMPZNumber(num)
         promoteToMPZNumber(den)
         clearNumber(value)
-        ar_rdiv_mpz(num, den, value)
+        ar_rdiv_mpz(ld, num, den, value)
         return (NUM_OK, inp)
     end
     grouped && return (NUM_OK, inp)

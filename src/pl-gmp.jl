@@ -287,6 +287,56 @@ const MPZ_MAX_BYTES = typemax(UInt64) ÷ 8 - 1024
 "The largest big integer, in bytes, the kernel creates (pl-gmp.h): the stack limit or GMP's."
 maxBigIntSize(ld::PL_local_data)::UInt64 = min(UInt64(ld.stacks_limit) * 8, MPZ_MAX_BYTES)
 
+# ── max_integer_size (pl-gmp.c) ──────────────────────────────────────────────────────────────────
+# PORT: pl-gmp.h MPZ_LIMB_SIZE
+# DIVERGES: the limbs of the magnitude from its bit length (`mpz_sizeinbase`), where upstream reads `abs(_mp_size)`: the same
+# count for a nonzero integer (a zero is one limb here, none there; no limit compares to it).
+"The number of 64-bit limbs of the magnitude of `x` (pl-gmp.h `MPZ_LIMB_SIZE`, unsigned)."
+_mpz_limbs(x::BigInt)::UInt64 = UInt64(cld(ndigits(x; base = 2), 64))
+
+# PORT: pl-gmp.c gmp_too_big
+# DIVERGES: only the case `GMP_TB_RESTRAINT`, the flag `max_integer_size` crossed; the case `GMP_TB_STACK` is
+# `int_too_big` (pl-arith.jl) and `GMP_TB_MALLOC` has no counterpart (Julia's allocator raises its own error). Upstream
+# longjmps out of GMP's allocator; here the caller returns false. The value in the ball is the limit as the C's implicit
+# `size_t` to `int64_t` conversion gives it (a limit past 2^63 wraps, as there).
+"Raise `resource_error(tripwire(max_integer_size, Max))` (pl-gmp.c `gmp_too_big(GMP_TB_RESTRAINT)`); false."
+function gmp_too_big(ld::PL_local_data{T})::Bool where {T}
+    max = number()
+    max.type = V_INTEGER
+    max.i = reinterpret(Int64, ld.gmp_max_integer_size)
+    return PL_error(
+        ld, "", 0, "requires more than max_integer_size bytes", ERR_AR_TRIPWIRE,
+        mk_sym(T, :max_integer_size), max
+    )
+end
+
+# PORT: pl-gmp.c gmp_check_size
+# DIVERGES: the part of `gmp_check_size` that tests `LD->gmp.max_integer_size`; its second test, the global stack limit,
+# is `int_bits_ok`/`int_too_big` in pl-arith.jl. Upstream calls it from `mp_alloc`, GMP's allocator, for every block GMP
+# asks for; Julia's BigInt allocates by itself, so the callers are the integer size checks (`check_int_bits`) and
+# `gmp_check_number` on the result of a function. The path to close it: a BigInt-free number layer that allocates through the engine.
+"Whether a block of `bytes` is within `max_integer_size` (pl-gmp.c `gmp_check_size`): at most 1000 bytes always is; else raise the tripwire and return false."
+function gmp_check_size_limit(ld::PL_local_data, bytes::UInt64)::Bool
+    bytes <= 1000 && return true
+    bytes > ld.gmp_max_integer_size && return gmp_too_big(ld)
+    return true
+end
+
+# ORIGINAL: the size of a function's result against `max_integer_size`: the bytes of the limbs of an integer, or of a
+# rational's numerator and denominator (GMP's `mpz_alloc` of the result is these, up to one limb): see `gmp_check_size_limit`.
+"Whether the integer or rational `r` is within `max_integer_size` (the tripwire is raised otherwise); true for any other type."
+function gmp_check_number(ld::PL_local_data, r::number)::Bool
+    ld.gmp_max_integer_size == typemax(UInt64) && return true
+    t = r.type
+    if t === V_MPZ
+        return gmp_check_size_limit(ld, _mpz_limbs(r.mpz) * 8)
+    elseif t === V_MPQ
+        gmp_check_size_limit(ld, _mpz_limbs(r.mpq.num) * 8) || return false
+        return gmp_check_size_limit(ld, _mpz_limbs(r.mpq.den) * 8)
+    end
+    return true
+end
+
 # ── the rounding mode (<fenv.h>) ─────────────────────────────────────────────────────────────────
 # ORIGINAL: C's `FE_TONEAREST`, `FE_UPWARD`, `FE_DOWNWARD`, `FE_TOWARDZERO`, `fegetround()` and `fesetround()`, which
 # the rounding code of pl-gmp.c and pl-arith.c calls. The constants are Julia's own of the running platform
