@@ -6,7 +6,8 @@
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # PIN1 ledger (V10.1.20): structure only, d755bdc4 — pl-read.c (also the backport 7f8024cc, already ported): cell-tag access behind pl-data.h macros, no change of value, order, error or side effect.
 # THE READER (R1; decided by the user, 2026-10-07: SWI-7's default syntax only, refused constructs
-# an explicit error). Since R1c the SCANNER: the Unicode classifiers over the map (src/pl-umap.jl),
+# an explicit error; the blob and quasi-quotation refusals are lifted by the ports of BLOB-READ-1 and PORT-BATCH-B-2,
+# which reverse R1's decision for those two constructs: the quasi-quotation port is ported, UNRUN, and LANDING NEEDS SHIVAJI'S WORD). Since R1c the SCANNER: the Unicode classifiers over the map (src/pl-umap.jl),
 # the raw read of one term's text from a stream (comments dropped, positions kept, `raw_read`), the
 # syntax errors with their location, numbers (`str_number`: every base syntax, digit groups,
 # `1r3` rationals, floats with `Inf` and `NaN`), escapes and quoted text, the variable table, and

@@ -3516,7 +3516,7 @@ src/pl-write.jl, src/pl-read.jl, src/os/pl-prologflag.jl, pl-ext.jl, pl-global.j
   2026-10-23 (audit D-0115); no attributed
   variables, no signals, no stack growth. `read_term_from_stream` REFUSES (`NotPortedError`) the
   options it cannot honour: `comments`, `var_prefix`,
-  `quasi_quotations` (`term_position`, `subterm_positions` were refused until LB1), `unicode_atoms` (the NFC hook), `blob` (no blobs);
+  (`quasi_quotations` is honoured since PORT-BATCH-B-2: the reader reads quasi-quotations, `rd.quasi_quotations`; `term_position`, `subterm_positions` were refused until LB1), `unicode_atoms` (the NFC hook), `blob` (read as dead blobs since BLOB-READ-1);
   `cycles(true)` was accepted and did nothing (no `@(T, B)` was read into a cycle: decision 4a)
   until group F (D-0123), which ports `instantiate_template`: the template unified with the term,
   then each `Var = Value` of the list (`type_error(list|equal, …)`, "invalid template", as upstream).
@@ -3907,16 +3907,17 @@ explicit error, term positions refused until needed.
   wide character — the same for every ASCII name); `bind_variable_names` builds the list and
   unifies it once; an atom's or a string's text is UTF-8 in `PL_chars_t`, where upstream's is
   Latin-1 or `wchar_t`.
-* **Refused, explicitly (`NotPortedError`):** a quasi-quotation (`{|Syntax||Text|}`) — at `start_pframe`, where swipl raises a
-  syntax error inside one (pinned); a blob (`<type>(…)`, read only with the blob option) is read as a dead blob since BLOB-READ-1
+* **Refused, explicitly (`NotPortedError`):** a quasi-quotation (`{|Syntax||Text|}`) is read since PORT-BATCH-B-2 (`read_qq_start`,
+  `get_quasi_quotation`, `parse_quasi_quotations`, `$qq_open/2`; UNRUN, the Julia step decides); it was refused at `start_pframe` under R1's decision
+  (user, 2026-10-07), which that port reverses: the port is on wip/integ-5 and LANDING NEEDS SHIVAJI'S WORD; a blob (`<type>(…)`, read only with the blob option) is read as a dead blob since BLOB-READ-1
   (`read_blob_start`, section RD1b); a dict (`Tag{…}`, `-{a}`, `X{…}`) is read since RDDICT (`read_dict_start`; section RDDICT); term-to-text
   (`term_to_atom(+T, -A)`, `term_string(+T, -S)`: `PL_write_term`, R1e) and a float's text
   (`PL_get_text`'s `format_float`, R1e) — both ported since, R1e's core and R1e (floats).
 * **NOT PORTED:** read_term/2,3 and read_clause/3 (a stream argument: the stream table, R2),
   read_term_from_atom/3 (its options need `PL_scan_options`, which write_term/2,3 needs too: R1e),
   so `bind_variables`, `check_singletons`, `instantiate_template` (their options) and
-  `parse_quasi_quotations` (none is ever collected); term positions; atom locks (`Unlock`,
-  `rd->locked`: no atom GC); `$code_class/2`, `$is_named_var/1`, `$qq_open/2`; `PL_get_text`'s
+  `parse_quasi_quotations` (none was ever collected; they are read since PORT-BATCH-B-2); term positions; atom locks (`Unlock`,
+  `rd->locked`: no atom GC); `$code_class/2`, `$is_named_var/1` (`$qq_open/2` since PORT-BATCH-B-2); `PL_get_text`'s
   `CVT_VARIABLE`, `CVT_VARNOFAIL` (`CVT_WRITE*`: ported since WR2). `$` is no operator: swipl's `op(1, fx, $)` comes
   from boot/topvars.pl (R1b noted it, as boot/init.pl's), which the kernel does not load until R2
   — never a misread: without it a `$` that takes an operand is two operands in a row (pinned).
@@ -7490,7 +7491,8 @@ stream, over the reader R1 built (`read_term_from_stream`); the pin tree is swip
     The kernel has no home for it short of a `PL_global_data` field (a Tier-1 file), and the reader does no conversion (`read_data`
     has no table). Left to a step that owns the field together with the conversion in `getchr__`; a half port is not made.
   * `$qq_open/2` (pl-read.c:2425-2468, `O_QUASIQUOTATIONS`): its argument is built by the parser's quasi-quotation reader, which
-    the kernel's reader refuses (R1's decision), so no term of that shape exists. Deferred with the quasi-quotation step.
+    the kernel's reader refused (R1's decision), so no term of that shape existed. Ported with the quasi-quotation reader (PORT-BATCH-B-2, UNRUN;
+    the port reverses R1: landing needs Shivaji's word).
   * `$code_class/2` (pl-read.c:7402, in the table at 7451): not in the sizing's RD1 list; library/prolog_colour.pl is its one
     caller. Deferred to the library step.
   * The `unify_location` refusal (src/pl-read.jl:1087, the reader's refusal exception, "a stream's location, `stream(S, L, LP, C)`"): a syntax
@@ -7498,8 +7500,8 @@ stream, over the reader R1 built (`read_term_from_stream`); the pin tree is swip
     it is the reader's internals, so it waits for a step of its own (question to the audit, flag 4 of evidence/RD1/handoff.md).
     Rows over `open_string/2` streams that end in a syntax error hit it and are the KNOWN ones.
   * The read_term options the reader refuses: `comments`, `var_prefix`, `quasi_quotations` and `unicode_atoms`
-    (the refusal exception in `read_term_from_stream`, existing since R1; rows rt300-rt302 and rt304 pin the refusal). Each waits for the
-    reader feature behind it (comment collection, the variable-prefix flag, quasi-quotations, Unicode atoms).
+    (the refusal exception in `read_term_from_stream`, existing since R1; rows rt300-rt302 and rt304 pinned the refusal; `quasi_quotations` is honoured since
+    PORT-BATCH-B-2, rt302 is a case). Each waited for the reader feature behind it (comment collection, the variable-prefix flag, quasi-quotations, Unicode atoms).
 * **RD1b, the `blob(Mode)` read option (pl-read.c:669-677, 3605-3670, 3905-3921, 5940-6010, 6771-6790, 6801, 6988; the
   option the toplevel passes, toplevel.pl:1327 and history.pl:80):** ported as upstream has it in `read_term/2,3` and `read_clause/3`:
   `atom_to_blob_mode_ex` takes `error`, `dead` and `resolve` (`rd.blobs`, one new field of `read_data`) and raises
@@ -7544,7 +7546,7 @@ stream, over the reader R1 built (`read_term_from_stream`); the pin tree is swip
   `callCommentHook` discards its foreign frame also when the term references could not be made; a syntax error retried by `read_clause`
   with a hook defined: swipl 10.1.20 FAILS the read (observed on `% c\nf(a b).\n% d\ng(_).`, cause not traced), the kernel resets
   `tpos` at each retry and goes on. **Still refused, owners unchanged:** a blob `<type>(...)` (PF_BLOB), quasi-quotations, read_term's
-  `quasi_quotations` option (RD2), `unicode_atoms` of `read_clause`/`read_term` (ENC1). New helpers `add_comment`, `callCommentHook`
+  `quasi_quotations` option (RD2; the blob is read since BLOB-READ-1, the quotations and the option since PORT-BATCH-B-2), `unicode_atoms` of `read_clause`/`read_term` (ENC1). New helpers `add_comment`, `callCommentHook`
   (manifest entries added). Rows: test/core_text/test_read_comments_swipl.jl (new, pinned from swipl 10.1.20); rt300 and rt301 of
   test_read_stream_swipl.jl moved from the known rows to the cases. The generated R2 status block (the RD2 row, line ~2103) is
   regenerated with `tools/r2_status.jl` at the gate, never by hand.
@@ -7739,7 +7741,7 @@ remaining pl-dict.c predicates), which was not on main and rides in the same gat
 Tests: test/core_lang/test_read_dict_swipl.jl (152 main rows rd01-rd152 and the mode rows rm01-rm24 over the five modes, generated by evidence/RDDICT/mk_rows.py from cases.py; swipl 10.1.19
 pins from two byte-identical runs; a testset for the setter and getter as functions); tools/mutants/RDDICT.py (52 mutants; omissions declared in its header: `maxpri = 999`, the warning
 message, `_key_atom`'s punctuation arm; TARGETS the new rows file, test_read_swipl.jl and test_read_term_swipl.jl (or, for the flag mutants, test_prolog_flag_swipl.jl, test_set_flag_swipl.jl and test_push_flag_swipl.jl), and test_type_discipline.jl).
-The gate flipped the dict refusal: test_read_term_swipl.jl's refusal testset now compares the dict syntax errors with swipl and checks that the dict texts read; the quasi-quotations stay refused.
+The gate flipped the dict refusal: test_read_term_swipl.jl's refusal testset now compares the dict syntax errors with swipl and checks that the dict texts read; the quasi-quotations stayed refused then (they are read since PORT-BATCH-B-2, which reverses R1's decision: landing needs Shivaji's word).
 
 ## ENG3 — the foreign-environment check of `PL_new_term_ref(s)` moves to the API stubs (R2, audit D-0379)
 
