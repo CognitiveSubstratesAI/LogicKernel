@@ -626,9 +626,16 @@ end
     # MEASURE-3 (INTEG6 picks on this line): six predicates become registered (fast_term_serialized/2, open_null_stream/1, fast_write/2, fast_read/2, noprotocol/0, protocolling/1); each is a
     # `pred` row of docs/r2_upstream.tsv and none has a line in docs/r2_owners.tsv (counted by reading both files), so no owner line goes stale and the owed-with-owner count does not move:
     # the floor stays 114, UNMEASURED on this combined line (the six rows leave NO OWNER, which stays non-empty); the picks add no owner line either.
+    # NUL-ATOM-1 (wip/nul-atom1 on integ-4 5323c781): `_atom_from_text` no longer raises NotPortedError for an atom holding the character 0, so
+    # the owned refusal row `an atom containing the character 0 (a Symbol cannot hold it)` (owner ATOM1) is gone (f4bb4ef4 dropped it from
+    # docs/r2_owners.tsv): 118 - 1 = 117 on integ-4 alone. DERIVED, not measured.
+    # MEASURE-4 (wip/measure-4 = measure-3 + port-c2 + the NUL-ATOM-1 line): UNMEASURED on this combined line. The NUL line's -1 is a key neither other line removed, so it
+    # applies to the combined count: 114 (the floor above) - 1 = 113, DERIVED (the literal larger side, 117, is integ-4's 118 minus only this one row and cannot hold on a line
+    # that also lost the TH1, fps-settings, batch-c, blob and quasi-quotation owner lines; the arithmetic candidate for the combined line is 105 = 106 - 1, also unmeasured).
+    # The first run on GitHub measures the number; if it is lower the floor moves down to it.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 114    # UNMEASURED on this combined line (larger side kept; the blob pick's own derived 113 and the arithmetic candidate 105 = 106 - 1 are not measured either; the integ-5s line alone derives 111)
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 113    # UNMEASURED on this combined line (114 - 1 for the NUL-ATOM-1 owner line; the arithmetic candidate 105 = 106 - 1 is not measured either; the integ-5s line alone derives 111)
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

@@ -562,7 +562,7 @@ ported files' headers to either.
     differential compares every predicate in full (its carve-out for predicates with an
     `H_VOID_N` is removed). The canonical differential's two named exclusions STAY, measured
     (50 balls a run are still named and counted): a ball holding a cut UTF-8 sequence (not
-    compared; register Q1) and a string holding the character 0 (the term interface's gap).
+    compared; register Q1); the second exclusion, a string holding the character 0, was LIFTED by NUL-ATOM-1.
 * **The 2026-10-13 mini-sync: `ac807ba8` → `8609e216`** (10.1.18; 26 upstream commits, 10 of them
   in `src/` or `boot/`; the pin was frozen at upstream's head when the sync started). ONE commit
   here, so no `sync-from:` line and no expected-mismatch list were needed: the pin, the oracle,
@@ -3529,8 +3529,8 @@ src/pl-write.jl, src/pl-read.jl, src/os/pl-prologflag.jl, pl-ext.jl, pl-global.j
   factorises it, `@(_, [=(_, f(_))])`) until group F (D-0123), which writes it as swipl does.
 * **Named, counted exclusions (the gate):** a syntax error whose culprit holds a CUT UTF-8 byte
   (`«x`: swipl names the quote's first byte, `string("Â", 0)`, and so does the kernel; its writer
-  cannot write that string); a STRING holding the character 0 (readable; no atom can be made of it:
-  R1f's gap).
+  cannot write that string); a STRING holding the character 0 was the second one (R1f's gap), LIFTED by
+  NUL-ATOM-1: an atom holds the character 0 now, and its rows compare to swipl.
 * **Gates:** test/core_text/test_canonical_readatom_swipl.jl (new): write_canonical/1 and /2 on
   the reader's and writer's hand corpora (400 lines) and 1,000 random terms, compared LITERALLY
   with swipl (both sides number the variables: `A`, `B`, `_`), and read back; read_term_from_atom/3
@@ -3709,7 +3709,8 @@ pl-incl.jl, pl-global.jl, pl-ext.jl; tools/bench.jl). Decided by the user, 2026-
 * **The round trip's exclusions, each with its cause:** a float — the writer's floats were R1e's
   rest (LIFTED since R1e (floats)); #11, #12 — upstream defects, ported as is (LIFTED at the 2026-10-11 sync: fixed upstream in `765ef01`, `b0eadba`); a text holding the character 0 — a KERNEL GAP in
   the term interface (an atom is named by a Julia `Symbol`, which cannot hold `\0`; swipl writes
-  and reads it back unchanged, so no report), planned in the R1 row.
+  and reads it back unchanged, so no report), LIFTED by NUL-ATOM-1 (the `Symbol` holds it as `C0 80`, see the
+  DIVERGES(representation) entry under the pl-read.c section).
 * **Gates:** test/files/test_load_swipl.jl (new): 12 case files consulted by the kernel and by
   swipl — messages (as terms), status, every solution and the dynamic flag of each case predicate;
   the four bench programs' answers vs swipl; a loaded predicate's source record (static, file,
@@ -3790,8 +3791,8 @@ IO (with the rest of R1e); 3a — print/1 as swipl's with portray/1 undefined, p
   pl-wam.c's `TrailAssignment`, `restore_shared_functors`, `reunify_acyclic_substitutions`), tested
   first, so no write walks a cycle — `X = f(X)`, a cycle through two lists, a cyclic exception
   ball (V5d); with `cycles(false)` the domain error, as upstream; user:portray/1 defined (above;
-  called since group F, D-0123); an atom holding the character 0 (term_to_atom/2 of a string with one: the
-  term interface's atoms cannot hold it; term_string/2 can); a grounded value SWI has no type for.
+  called since group F, D-0123); an atom holding the character 0 (term_to_atom/2 of a string with one: LIFTED by
+  NUL-ATOM-1, the atom holds it and the row compares to swipl); a grounded value SWI has no type for.
 * **DIVERGES (WR2, src/os/pl-text.jl:62 `_get_text_write`, PL_get_text's `case_write`):** the stream layer
   writes UTF-8 only (ENC1 refusals in src/os/pl-stream.jl), so the `CVT_WRITE*` text is written as UTF-8
   and returned as a non-canonical `PL_chars_t` (as an atom's text is); upstream tries ISO Latin-1, then
@@ -3972,14 +3973,21 @@ constructs an explicit error.
   (a truncated sequence gives two U+FFFD: `Sungetc` pushes EOF back as `0xff`, upstream and here);
   the global-state lint found the tables `Vector`s — the map's pages and indexes are Strings now,
   the small tables tuples.
+* **DIVERGES (representation; NUL-ATOM-1, src/pl-read.jl `_atom_from_text`, src/term_interface.jl
+  `_sym_encode_text`/`_sym_decode_text`):** an atom holding the character 0 is stored in its Julia `Symbol` with the
+  two bytes `C0 80` (a `Symbol` cannot hold a NUL byte), where upstream's atom is a blob that keeps its length and its
+  bytes; `sym_text` and `sym_first_byte` decode it back so no caller sees `C0 80`, and `compareAtoms` finds the first
+  differing byte of the two names and decodes only when either is `C0` (the character 0 below every other character,
+  above the end of the text, as upstream's `memcmp` then the lengths). The behaviour is identical on every row of
+  test/core_text/test_atom_nul_swipl.jl (the row that carries the divergence); a reader of a `Symbol` name through
+  `sym_name` or the host sees the escape. Path to close: a term type whose atom value is not a `Symbol` (Phase 2).
 * **DIVERGES:** a C pointer into a buffer is an index into a byte vector (the streams, the read
   buffer, every scanner function, which return the moved index); a stream's function table is an
   enum over three function sets and a typed handle; `Sopen_julia_io` in place of the OS file
   functions; a text stream is UTF-8 (`initEncoding`: no locale); the read buffer is zeroed
   (`clearBuffer`) and, until the 2026-10-11 sync, `pl_atom_number2_va` had one more end test
-  (docs/upstream_reports.md #8 and #9, fixed upstream in `5f50eb2` and `baf5745`); an atom holding the
-  character 0 is refused (`NotPortedError`):
-  the term interface's atoms are Julia Symbols; the `swi_backslash_newline` warning is not printed
+  (docs/upstream_reports.md #8 and #9, fixed upstream in `5f50eb2` and `baf5745`); the
+  `swi_backslash_newline` warning is not printed
   (no message system); `nan15()` is a constant.
 * **NOT PORTED (explicit errors where reachable):** ENC_ANSI (UTF-8, UTF-16 and wchar are ported)
   ; a non-file, non-string stream's error location (it names a stream: the stream table, R2;
@@ -7837,11 +7845,10 @@ os/pl-file.c (`seek/4` :5613, `set_stream_position/2` :5569, `setStandardStream`
   `tools/mutants/SEEK.py`. Known difference, pinned there: `set_end_of_stream/1` on a pipe raises
   `permission_error(set_end_of_stream, stream, S)` (swipl: `existence_error(stream, S)`, from `ftruncate`).
 
-Known-difference checklist item (SEEK rows): test/files/test_seek_swipl.jl compares 97 of its 99 rows with swipl's answers and pins the
-kernel's refusal of the other two (`_SEEK_REFUSED`), swipl's answer in a comment beside each pin and in the .out. **t35, t90** (owner:
-ATOM1) read a file's text holding the character 0 into an atom: `NotPortedError`, "an atom containing the character 0 (a Symbol cannot
-hold it)" (swipl: `4-'ab\0\0c'` and `'ab\0\0'`). Each pin is replaced by swipl's row when its owner step lands. (t21 and t22, `get_code/2`
-on a UTF-16BE stream, were pinned until the stream layer ported UTF-16 and wchar, PORT-BATCH-C.)
+Known-difference checklist item (SEEK rows): test/files/test_seek_swipl.jl compares all 99 of its rows with swipl's answers; no row pins the
+kernel's refusal now (`_SEEK_REFUSED` is empty). **t35, t90** read a file's text holding the character 0 into an atom and compare to swipl's
+answer (`4-'ab\0\0c'` and `'ab\0\0'`) since NUL-ATOM-1 (formerly owner ATOM1). (t21 and t22, `get_code/2` on a UTF-16BE stream, were pinned
+until the stream layer ported UTF-16 and wchar, PORT-BATCH-C.) <!-- MEASURE-4: both sides edited this paragraph; the two lists are merged -->
 
 ## TAB1-min — the load-time slice of tabling: pl-tabling.c's reserved node and attributes, pl-wrap.c's closure and `'$c_wrap_predicate'/5`, pl-supervisor.c's wrapper branch (R2, swipl-devel cbf4e189)
 
@@ -8755,11 +8762,10 @@ setlocale, 0)`, with `lccats`) is ported ahead of the rest of that file.
   `existence_error(locale, Name)` every time because its `errno` stays ENOENT by accident. The kernel clears `errno` before
   the call (`_libc_setlocale`) and reads a failure that left it 0 as ENOENT; another errno (EINVAL for a name of 5000
   characters, row t24) stays `system_error`. Mutants CT1a-A3, A3b, A4.
-- **KNOWN DIFFERENCE (the character 0; owner: ATOM1, PROPOSED on the status board (atoms holding the character 0), src/pl-read.jl:2005):** the kernel's atoms are Symbols and cannot hold the character 0 (`NotPortedError`, 'the
-  term interface', src/pl-read.jl:2005), so rows t25, t26 and t31, which build such an atom with `atom_codes/2`, raise it
-  before `setlocale/3` is reached; the test pins that and carries swipl's answers (t25 `'C'`, t26 `ok`, t31
-  `representation_error(encoding)`). The cut of the name at its NUL stays in `_ctype_chars` (mutant B2, declared
-  equivalent) for the day atoms can hold it.
+- **Rows t25, t26, t31 (the character 0; formerly a KNOWN DIFFERENCE, owner ATOM1, LIFTED by NUL-ATOM-1):** an atom holds the
+  character 0, so the rows that build one with `atom_codes/2` reach `setlocale/3` and compare to swipl's answers (t25 `'C'`,
+  t26 `ok`, t31 `representation_error(encoding)`). The cut of the name at its NUL stays in `_ctype_chars` (upstream reads a
+  C string), now live: mutant CT1a-B2 (formerly declared equivalent) is re-fitted to a KILL on rows t25, t26 (measured after).
 - **LEFT to the port of pl-locale.c, owner CT1:** `updateLocale(category, locale)` (`#ifdef O_LOCALE`), the update of the
   default locale object after a successful set. It shows in `locale_property/2`, `current_locale/1` and `format/2`'s
   grouping, whose rows are `pred:locale_create/3` and its neighbours in docs/r2_upstream.tsv (class `other`). The gate
