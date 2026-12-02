@@ -63,7 +63,7 @@ MUTANTS = [
          file=E, targets=TARGETS,
          old="defflags = startswith(name, '\\$') ? UInt64(0) : TRACE_ME",
          new="defflags = startswith(name, '\\$') ? TRACE_ME : UInt64(0)"),
-    dict(id="TRACEME-B3 builtin_pred_flags ignores PL_FA_NOTRACE: notrace/0 and the other NOTRACE entries keep the bit (KILL pr132)",
+    dict(id="TRACEME-B3 builtin_pred_flags ignores PL_FA_NOTRACE: notrace/0 and the other NOTRACE entries keep the bit (EQUIVALENT today, by reading: every ported PL_FA_NOTRACE entry, `$fail`, `$notrace/2`, `$restore_trace/2`, is `$`-named so defflags is already 0; swipl's non-`$` NOTRACE entries notrace/0, trace/0, tracing/0 are not ported; killable by a row once one is)",
          file=E, targets=TARGETS,
          old="    (regflags & PL_FA_NOTRACE) != 0 && (flags &= ~TRACE_ME)\n",
          new=""),

@@ -145,6 +145,8 @@ mrq:qs(2).
 #       (pl-proc.c resetProcedure `userpred`, pl-ext.c registerBuiltins): a user predicate and a built-in carry it (notrace fails),
 #       a `$`-named predicate and a PL_FA_NOTRACE built-in do not, `'$hide'` clears it, an abolish sets it again for a name not
 #       starting with `$`; these rows are pinned from swipl 10.1.20 (the earlier ones from 10.1.19)
+#       pr132 reads `$notrace/2` (PL_FA_NOTRACE, a `$` name): swipl's `notrace/0`, `trace/0`, `tracing/0` (the NOTRACE ones without `$`) are not ported, so
+#       no ported predicate shows the PL_FA_NOTRACE clear apart from its `$` name (row gap, said in tools/mutants/TRACEME.py B3)
 # pr127 the rule count of an abolished predicate that held a rule and two facts (removeClausesPredicate): 0 after a fact is added, 1 after
 #       a rule is added (num_visible_clauses walks a dynamic predicate's clauses once the stored count is above 0, so a wrong stored
 #       count shows only as 0 where a rule is visible)
@@ -403,7 +405,7 @@ const _PR_CASES = [
     ("pr129", raw"'$get_predicate_attribute'(pr_s1(_), trace, V), R = V"),
     ("pr130", raw"pr_try(predicate_property(pr_s1(_), notrace), R)"),
     ("pr131", raw"pr_try(predicate_property(system:atom_length(_, _), notrace), R)"),
-    ("pr132", raw"pr_try(predicate_property(system:notrace, notrace), R)"),
+    ("pr132", raw"pr_try(predicate_property(system:'$notrace'(_, _), notrace), R)"),
     ("pr133", raw"pr_try(predicate_property(system:'$set_source_module'(_), notrace), R)"),
     ("pr134", raw"assertz(pr_tm1(1)), pr_try(predicate_property(pr_tm1(_), notrace), R)"),
     (
