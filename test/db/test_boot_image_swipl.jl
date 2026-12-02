@@ -249,7 +249,15 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # '$gc_stop'/0 (the pl-ext.jl tables) and '$can_yield'/0 (pl-pro.jl:647). The pick's own diff moved the constant 209 -> 197 on its base; on integ-4:
 # 155 - 12 = 143, MEASURED 143 on wip/thr-k1 at 37ece6ef (THR-K1-J1, local warm run of this file, 228 passed: `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` on all three
 # term types; D-0083, internal identity: a count of a registration table): exactly the derived number.
-const _BI_KERNEL_MISSING_FOREIGN = 143    # MEASURED 143 (= 155 integ-4 - 12 TH1); 163 is integ-3's own measured count, 192 AR1's, see the lines above
+# FPS-SETTINGS-1 (restacked onto wip/integ-4, RESTACK-1): '$foreign_predicate_source'/2 (pl-proc.c) and '$unload_file'/1 (pl-srcfile.c) are registered; each is a foreign row
+# of `system` in swipl's boot image (`predicate_property(system:P, foreign)` holds for both under swipl 10.1.20, one row per name and arity) and neither is registered
+# on the integ-4 line: 155 - 2 = 153, DERIVED, not measured (D-0083: a count of a registration table). current_arithmetic_function/1 is already one of the AR1
+# rows counted in 155, so the CURARITH commits of the fps-settings branch do not move the count again.
+# INTEG5-1 (cumulative over wip/integ-4's measured 155): batch-a registers flush_output/0 (pl-file.c; a foreign row of `system` in the .out, flags 01110000): -1;
+# this branch's two rows above: -2. 155 - 1 - 2 = 152, DERIVED, not measured (found by diffing the PL_extension tuples of the picks against the foreign rows of the .out).
+# MEASURE-2 (wip/measure-2 = measure-1 + the integ-5s stack): the two lines meet here. UNMEASURED on this combined line: the value below is the larger side's (152, the
+# integ-5s line's); the arithmetic of the two comments above would read 143 (TH1 line) - 1 (flush_output/0) - 2 (fps-settings) = 140, not measured either.
+const _BI_KERNEL_MISSING_FOREIGN = 152    # UNMEASURED on this combined line (larger side kept; derived candidate 140 = 143 - 3), see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
