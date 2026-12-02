@@ -11,8 +11,10 @@
 #     Upstream's two writer defects (#11: a prefix operator named by letters before an atom
 #     starting with a Latin-1 letter; #12: `'[]'(X)`, `'()'(X)`) were excluded until upstream
 #     fixed them (765ef01, b0eadba): LIFTED at the 2026-10-11 sync, those terms round-trip. Texts
-#     either side cannot read (the R1d corpus's syntax errors and refusals) are counted, and a
-#     text holding the character 0 (an atom cannot hold it: R1e's refusal). A FLOAT was excluded
+#     either side cannot read (the R1d corpus's syntax errors and refusals) are counted. A text
+#     holding the character 0 was excluded too (an atom could not hold it: R1e's refusal); LIFTED by
+#     NUL-ATOM-1 (the atom's text goes into its Symbol with the 0 as `C0 80`): those texts round-trip,
+#     counted below (`_rt_nul`, a guard that they are in the corpora). A FLOAT was excluded
 #     until R1e's floats (format_float); lifted, the corpora's floats must round-trip, and a set of
 #     floats in operator contexts (`- 1.0`, `a- -0.0`, `1.5NaN`, …) is checked on its own.
 using Test, LogicKernel, Random
@@ -103,13 +105,10 @@ _rt_has(p, t) =
 
 _rt_float(t) = kind(t) === GND && lk_value(t) isa AbstractFloat
 
-# a text holding the character 0. CAUSE (probed 2026-10-08): a KERNEL GAP in the term interface —
-# an atom is named by a Julia `Symbol` (`mk_sym(T, ::Symbol)`), which cannot hold `\0`, so
-# term_to_atom/2 cannot make the atom of the written text (R1e's named refusal; the reader refuses
-# such an atom too, R1d). Not the writer (it writes the 0 raw inside the quotes, as swipl does),
-# not the stream layer, not the harness, not a swipl defect: swipl writes `'a\0b'` and
-# `"a\0b"` raw and reads both back unchanged. term_string/2 round-trips them (a string can hold
-# 0). Lifted when the interface's atoms can hold any text (docs/port_inventory.md, R1 row).
+# a text holding the character 0: an atom or a string. EXCLUDED until NUL-ATOM-1 (CAUSE, probed 2026-10-08: an atom is named
+# by a Julia `Symbol`, which cannot hold `\0`, so term_to_atom/2 could not make the atom of the written text); LIFTED: the
+# kernel's atoms hold the character 0 (`C0 80` in the Symbol, DIVERGES(representation), test_atom_nul_swipl.jl) and these
+# items round-trip like any other. The extractor stays as the guard that the corpora hold such items.
 _rt_nul(t) =
     (
         kind(t) === GND && lk_value(t) isa AbstractString &&
@@ -117,13 +116,14 @@ _rt_nul(t) =
     ) ||
     (kind(t) === SYM && occursin('\0', sym_text(t)))
 
-"The reason `t` is excluded, or `nothing`."
-_rt_exclusion(t::_RT) =
-    if _rt_has(_rt_nul, t)
-        :nul
-    else
-        nothing
-    end
+# texts of atoms (quoted, in a compound, as a functor, an operator operand) and strings holding the character 0, read by both sides
+const _RT_NUL_TEXTS = [
+    "'a\\0\\b'", "'\\0\\'", "f('\\0\\', \"a\\0\\b\")", "'\\x0\\'(1)", "a- '\\0\\'", "['x\\0\\y', '\\0\\']",
+    "'a\\u0000b':- 'c\\0\\'", "[a|'\\0\\']", "- '\\0\\'", "'\\0\\' = '\\0\\'"
+]
+
+"The reason `t` is excluded, or `nothing` (no exclusion is left: the character 0 was the last)."
+_rt_exclusion(::_RT) = nothing
 
 # ── swipl's side ────────────────────────────────────────────────────────────────────────────────
 
@@ -232,7 +232,7 @@ end
 
 if _RT_SWIPL !== nothing
     @testset "the hand corpora (R1d, R1e): both directions" begin
-        texts = unique(vcat(_TR_CORPUS, _TW_CORPUS))
+        texts = unique(vcat(_TR_CORPUS, _TW_CORPUS, _RT_NUL_TEXTS))
         items = [(repr(s), "rt(" * _tc_codes(s) * ", ", _rt_read(s)) for s in texts]
         passed, excluded = _rt_run(items)
         println(stderr, "  hand corpora: $passed round-tripped; excluded: $excluded")
@@ -245,6 +245,12 @@ if _RT_SWIPL !== nothing
         # and round-trip like any other
         @test all(s -> s in texts, ("dynamic é", "'[]'(a)", "'()'(a)", "- '()'(a)"))
         @test !haskey(excluded, :issue11) && !haskey(excluded, :issue12)
+        # the character-0 exclusion is LIFTED (NUL-ATOM-1): the corpora hold such items (atoms and strings), none is excluded
+        nnul = count(it -> it[3] !== nothing && _rt_has(_rt_nul, it[3]), items)
+        println(stderr, "  hand corpora: $nnul items hold the character 0")
+        @test nnul >= 10 && !haskey(excluded, :nul)
+        @test all(s -> s in texts, _RT_NUL_TEXTS)
+        @test count(it -> it[3] !== nothing && _rt_has(it2 -> kind(it2) === SYM && occursin('\0', sym_text(it2)), it[3]), items) >= 8   # atoms
     end
 
     @testset "the four bench programs' clauses: both directions" begin
