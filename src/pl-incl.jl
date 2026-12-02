@@ -1032,8 +1032,8 @@ definition{T}(
 # NOT PORTED: `lingering` (a replaced definition is left to Julia's garbage collector), `mutex` and `wait`
 # (no threads), `hook` (`O_PROLOG_HOOK`). `code_size` is not kept up to date as clauses come and go (that is
 # the hot path of assert and retract, bench H1): `\$module_property/2` computes the kernel's own count
-# (src/pl-modul.jl `sizeof_module`), and `code_limit` stays 0 (`set_module(program_space(N))` refuses
-# N > 0: D-0149 MQ3). Named `module_t` (SWI-Prolog.h's own name for a module): `module` is a Julia keyword
+# (src/pl-modul.jl `sizeof_module`), and so do `set_module(program_space(N))` and `compileClause` for a module with a
+# `code_limit` (D-0149 MQ3; BATCH-C). Named `module_t` (SWI-Prolog.h's own name for a module): `module` is a Julia keyword
 # and `Module` Core's.
 "A module (pl-incl.h `struct module`): its name, class, file, procedures, exports, supers and flags."
 mutable struct module_t{T}

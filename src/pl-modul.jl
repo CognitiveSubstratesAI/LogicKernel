@@ -351,11 +351,10 @@ end
 # ── the Prolog connection (pl-modul.c) ──────────────────────────────────────────────────────────
 
 # PORT: pl-modul.c set_module
-# DIVERGES: the database and the local data are arguments. `program_space(N)` with N > 0 raises
-# `NotPortedError`: the kernel does not keep `m->code_size` up to date (bench H1; D-0149 MQ3), so the
-# limit could be neither checked nor enforced — it is never stored silently. `program_space(0)` (no
-# limit) is stored, as upstream (`code_limit` 0).
-# Refused by design, no step ports it (docs/r2_owners.tsv); the pin's tests need no `program_space`.
+# DIVERGES: the database and the local data are arguments. `m->code_size` is not kept (bench H1; D-0149 MQ3): `program_space(N)`
+# compares `N` with `sizeof_module(m)`, the kernel's own count of the module (its clauses and 16 bytes a procedure), computed
+# when asked; compileClause (src/pl-comp.jl) makes the same comparison for a new clause, and only for a module with a limit, so
+# the assert path of a module without one pays a field read. `program_space(0)` (no limit) is stored, as upstream.
 """
     set_module(gd, ld, m, prop) -> Bool
 
@@ -406,12 +405,14 @@ function set_module(
         elseif sym_key(pname) == sym_key(mk_sym(T, :program_space))
             limit = PL_get_size_ex(ld, arg)
             limit === nothing && return false
-            limit != 0 && throw(
-                NotPortedError{T}(
-                    m.atom,
-                    "set_module(program_space(N)): the module's code accounting", "R2"
+            if limit != 0 && limit < sizeof_module(m)               # limit && limit < m->code_size
+                ex = PL_new_term_ref(ld)
+                PL_put_atom(ld, ex, m.atom)
+                return PL_error(
+                    ld, "", 0, "Used exceeds limit", ERR_PERMISSION, mk_sym(T, :limit),
+                    mk_sym(T, :program_space), ex
                 )
-            )
+            end
             m.code_limit = limit
             return true
         else
@@ -1445,8 +1446,8 @@ end
 # (PRED_IMPL("$module_property", 2, module_property, 0))
 # DIVERGES: `size(_)` and `program_size(_)` answer the kernel's own count (`sizeof_module`,
 # `module_code_size`), not upstream's, which depends on the machine (D-0149 MQ3); `exports(L)` lists the
-# public table in the order added. `program_space(_)` fails without a limit, as upstream, and the kernel
-# stores none (`set_module/1`). `file(_)` is the module's source file's name.
+# public table in the order added. `program_space(_)` fails without a limit, as upstream, and answers
+# the limit `set_module/1` stored. `file(_)` is the module's source file's name.
 "`'\$module_property'(+Module, ?Property)`: a property of an existing module, deterministically (pl-modul.c)."
 function pl_module_property2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}

@@ -6121,7 +6121,7 @@ pl-modul.c at the pin, the module record and table of pl-incl.h. Decisions (D-01
 * **`size(_)` and `program_size(_)` answer the kernel's own byte count** (MQ3), computed by walking the module's clauses
   (no incremental `code_size`, so compileClause/assert/retract stay untouched); compared with swipl by TYPE. `last_modified_generation`
   is ported: `setLastModifiedPredicate!` (pl-proc.jl) is called from `assertDefinition!` and `retract_clause!`.
-* **`set_module(program_space(N))`**: 0 is stored; N > 0 raises `NotPortedError` naming the accounting (MQ3). Answer differs from swipl.
+* **`set_module(program_space(N))`**: 0 is stored; N > 0 is compared with `sizeof_module(m)` (the kernel's own use, computed when asked) and refused as `permission_error(limit, program_space, M)` below it; `compileClause` refuses a clause past the limit as `resource_error(program_space)`, only for a module with a limit (BATCH-C, for core_lang/test_limit.pl). The limit is in the kernel's bytes, not swipl's.
 * **`ReadingSource(ld)`** is the test the source-file reads already made (line above 0 and a file set); upstream's is `source_line_no >= 0`.
 * The `module` PRED_DEF table is registered between `list` and `prims` (pl-ext.c order); 8 entries.
 * Not in MOD1: `import_module/2`, `'$current_module'/2` (MOD6), `strip_module/3` and the context module (MOD2),

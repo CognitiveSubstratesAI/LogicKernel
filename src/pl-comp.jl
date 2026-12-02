@@ -3589,6 +3589,17 @@ function compileClause(
         return nothing                                         # goto exit_fail
     end
     flags |= ci.flags                                          # CL_HEAD_TERMS, set on ci->clause
+    # pl-comp.c:2192-2199: `m->code_limit && clsize + m->code_size > m->code_limit` is `resource_error(program_space)`.
+    # DIVERGES: `m->code_size` is not kept: `sizeof_module(mod)` is the kernel's own count, computed here only for a module
+    # with a limit (`set_module(program_space(N))`, src/pl-modul.jl); `clsize` is the bytes `module_code_size` counts a clause.
+    mod = gd.modules[def.module_]                              # proc->definition->module
+    if mod.code_limit != 0
+        clsize = 8 * (sizeofClause(length(ci.codes)) + SIZEOF_CREF_CLAUSE)
+        if clsize + sizeof_module(mod) > mod.code_limit
+            PL_error(ld, "", 0, "", ERR_RESOURCE, mk_sym(T, :program_space))
+            return nothing                                     # goto exit_fail
+        end
+    end
     return Clause{T}(
         def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(nv), flags, ci.codes,
         ci.literals,

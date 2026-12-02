@@ -578,34 +578,39 @@ end
     @test LK.module_code_size(m) == 112
 end
 
-@testset "what the kernel refuses by name: set_module(program_space(N)) with N > 0 (D-0149 MQ3)" begin
-    # swipl stores the limit (and refuses one below the module's use: permission_error(limit, program_space, M), 'Used
-    # exceeds limit'); the kernel does not keep the module's code size up to date, so it raises, naming the accounting. In a
-    # database of its own: a refusal abandons the query.
+@testset "set_module(program_space(N)): the limit is checked against the module's use, and a new clause past it is refused (core_lang/test_limit.pl)" begin
+    # swipl (pl-modul.c): a limit below the module's use is permission_error(limit, program_space, M), 'Used exceeds limit'; a
+    # clause that would pass the limit is resource_error(program_space) (pl-comp.c:2196). The kernel's use is `sizeof_module`
+    # (HAND-WRITTEN: a clause f(1) is 112 bytes, a procedure 16: the counts above). In a database of its own per refusal.
     gd, ld = _db()
-    err = try
-        _call(
-            gd,
-            ld,
-            "set_module",
-            [_tlf(":", _tls(:ps_m), _tlf("program_space", lk_gnd(_TL, 1000)))]
-        )
-        nothing
-    catch e
-        e
+    m = LK.lookupModule(gd, _tls(:ps_m))
+    ps(n) = _tlf(":", _tls(:ps_m), _tlf("program_space", lk_gnd(_TL, n)))
+    @test _call(gd, ld, "set_module", [ps(1000)])[1] === :true          # an empty module: below no use
+    @test m.code_limit == 1000
+    pr = LK.lookupProcedure(_tls(:f), 1, m)
+    made = 0
+    for i in 1:20
+        cl = LK.compileClause(gd, ld, _tlf("f", lk_gnd(_TL, i)), nothing, pr, m)
+        cl === nothing && break
+        LK.assertDefinition!(gd, pr.definition, cl::LK.Clause{_TL}, LK.CL_END)
+        made += 1
     end
-    @test err isa LK.NotPortedError{_TL} && err.step == "R2" &&
-        occursin("program_space", err.what)
-    @test lk_eq(err.culprit, _tls(:ps_m)) && ld.query == 0
-    # the limit 0 (no limit) is stored as upstream stores it
-    gd, ld = _db()
-    @test _call(
-        gd,
-        ld,
-        "set_module",
-        [_tlf(":", _tls(:ps_m), _tlf("program_space", lk_gnd(_TL, 0)))]
-    )[1] === :true
-    @test LK.isCurrentModule(gd.modules, _tls(:ps_m)).code_limit == 0
+    @test made == 7                                  # 16 + 7 * 112 = 800; an eighth clause would make 1024 > 1000
+    @test LK.sizeof_module(m) == 16 + 7 * 112
+    LK.PL_clear_exception(ld)
+    # a limit below the module's use is refused and not stored
+    rc, ans = _call(gd, ld, "set_module", [ps(100)])
+    @test rc === :exception
+    @test lk_eq(
+        child(ans[1], 2),
+        _tlf("permission_error", _tls(:limit), _tls(:program_space), _tls(:ps_m))
+    )
+    @test m.code_limit == 1000
+    # the limit 0 (no limit) is always stored, and a clause is then accepted
+    @test _call(gd, ld, "set_module", [ps(0)])[1] === :true
+    @test m.code_limit == 0
+    @test LK.compileClause(gd, ld, _tlf("f", lk_gnd(_TL, 99)), nothing, pr, m) isa
+          LK.Clause{_TL}
 end
 
 @testset "MODULE_parse: the source module while loading, else the typein module" begin
