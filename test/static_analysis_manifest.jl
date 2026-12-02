@@ -154,7 +154,7 @@ _manifest_per_type(T) = (
     # only builds its error, inside the throw)
     (LK._atom_word!, Tuple{LK.PL_local_data{T}, T}, false),
     (LK._atom_value, Tuple{LK.PL_local_data{T}, UInt64}, true),
-    (LK._atom_value_error, Tuple{LK.PL_local_data{T}, UInt64}, false),
+    (LK._atom_value_error, Tuple{UInt64}, false),
     (LK._word_of!, Tuple{LK.PL_local_data{T}, T}, false),
     # f3-2 (audit D-0111, f3's Q3): a writer's variable — a fresh cell per variable per write (the
     # stack may grow; the write-local map is a Dict)
