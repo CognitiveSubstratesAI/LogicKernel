@@ -10,6 +10,18 @@ get_message! -> Int codes, thread_send/get_message(.., deadline::Float64, retry:
 TH1 lines of docs/r2_owners.tsv gone (test_r2_status floor 111 -> 109, derived); d10ab6ba destroy_thread_message_queue in
 freePrologThread! under L_THREAD (TH1E-Q10 old re-fitted). Manifest rows added for every new function.
 LEFT in this piece: (5) test rows qr01-qr12 / ns1 / waiting(N) / tc01 4x50; (6) QUEUES.py re-fit + new rows; (7) architecture.md ledger.
+(5) IS DESIGNED, NOT APPLIED (the cap hook blocked the edit): evidence/THR-C1/qr_oracle.pl holds the 16 rows (qr01-qr12 each released
+by a second thread `after(0.3, Send/Drain, Id)` + `waited(T0, W)` >= 0.25 s; qw01 waiting(N); qw02 send to a full queue timeout(0.1);
+qw03 get timeout(0.1); qw04 destroy wakes the waiter with existence_error) and swipl 10.1.20's answers (run 2026-12-02, run the file:
+`~/.local/bin/swipl -q evidence/THR-C1/qr_oracle.pl`): qr01,03,04,05,08,10,11 r(waited,true); qr02 r(waited,true,[a]); qr06,07,09,12
+r(waited,true,[b]); qw01 r(1,true,none); qw02 r(timedout,waited,[a]); qw03 r(timedout,waited); qw04 destroyed. Apply in
+test/core_lang/test_queues_swipl.jl: replace the block from `# REFUSED by name, owner TH1` up to the testset `with a deadline the same
+waits FAIL at once` with `_TQ_WAIT_HELPERS` (after/3, waited/2; drain/2 is in _TQ_PRELUDE), `_TQ_WAITS` (id, body) and the expected
+`"t_$id " * _tq_c("t_$id", _tq_c("r", _tq_a("waited"), _tq_a("true"), ...))` lines (qw01's 1 is "i1"), all 16 in ONE kernel file,
+`@test line in kl`. Rename that next testset (no longer "FAIL at once"), ns1 timeout(30) -> timeout(0.1) with `time() - t0 >= 0.1`.
+Then tc01 of test/thread/test_thread_create.jl (4 x 50 sends), QUEUES.py (old strings changed in src/pl-queue.jl: every
+get_message_queue/destroy/set/send/get/peek body; count each `old` once with python3 -I), docs/architecture.md QUEUES ledger.
+Report file ~/backups/lk-reports/thr_c1d.md lacks the last lines (hook): commits 9586ac3b cf19650e a932a949 cac0f299 d10ab6ba 99a96037.
 RISKS by reading: freePrologThread! now takes L_THREAD: a caller already holding it raises (countingMutexLock is not reentrant);
 PL_error under L_THREAD in get_message_queue_unlocked/unlocked_message_queue_create as upstream.
 
