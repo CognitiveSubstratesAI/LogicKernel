@@ -8,8 +8,8 @@
 #   * Rows over unordered answers (enumeration of modules or predicates) compare msort-ed lists, filtered by a name.
 #   * Each row works on predicates of its own (the database is shared by the rows).
 #   * UNVERIFIED on the kernel: gate decides — nothing was compiled when these rows were written: every kernel answer;
-#     `size` and `last_modified_generation` are the kernel's own counts (checked by type, pr99/pr100), `indexed` raises
-#     NotPortedError (left out of the rows).
+#     `size` and `last_modified_generation` are the kernel's own counts (checked by type, pr99/pr100), `indexed` is read by pr128 (arguments, position,
+#     realised: swipl 10.1.20's answer, pinned by hand as the generator was not re-run).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -388,6 +388,13 @@ const _PR_CASES = [
     (
         "pr127",
         raw"assertz((pr_a12(X) :- X > 0)), assertz(pr_a12(1)), assertz(pr_a12(2)), abolish(pr_a12/1), assertz(pr_a12(5)), '$get_predicate_attribute'(pr_a12(_), number_of_rules, V0), assertz((pr_a12(Y) :- Y > 1)), '$get_predicate_attribute'(pr_a12(_), number_of_rules, V1), R = [V0, V1]"
+    ),
+    # pr128 `indexed`: the list of index dicts (pl-index.c unify_index_pattern, pl-fli.c PL_put_dict), read with get_dict/3: one
+    # realised hash on argument 1 after 20 calls with it bound (swipl 10.1.20: [[1],[],true]); `buckets`, `size` and `speedup`
+    # are not read (the kernel's own counts or hash-value dependent)
+    (
+        "pr128",
+        raw"forall(between(1, 20, N), assertz(pr_ix(N, N))), forall(between(1, 20, N), pr_ix(N, _)), '$get_predicate_attribute'(pr_ix(_, _), indexed, L), L = [D|_], get_dict(arguments, D, A), get_dict(position, D, P), get_dict(realised, D, Re), R = [A, P, Re]"
     )
 ]
 
@@ -520,7 +527,8 @@ const _PR_PINNED = [
     "t_pr124 c[116,95,112,114,49,50,52]/1(a[110,111])",
     "t_pr125 c[116,95,112,114,49,50,53]/1(c[101,114,114]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[112,114,111,99,101,100,117,114,101],c[58]/2(a[109,114,113],c[47]/2(a[113,115],i1)))))",
     "t_pr126 c[116,95,112,114,49,50,54]/1(a[121,101,115])",
-    "t_pr127 c[116,95,112,114,49,50,55]/1(c[91,124,93]/2(i0,c[91,124,93]/2(i1,nil)))"
+    "t_pr127 c[116,95,112,114,49,50,55]/1(c[91,124,93]/2(i0,c[91,124,93]/2(i1,nil)))",
+    "t_pr128 c[116,95,112,114,49,50,56]/1(c[91,124,93]/2(c[91,124,93]/2(i1,nil),c[91,124,93]/2(nil,c[91,124,93]/2(a[116,114,117,101],nil))))"
 ]
 
 function _pr_file()::Tuple{String, Vector{String}}
@@ -785,6 +793,7 @@ end
         "pr108",
         "pr115",
         "pr127",
+        "pr128",
         "pr117"
     )
         @test any(l -> startswith(l, "t_$id "), _PR_PINNED)                           # an attribute was read

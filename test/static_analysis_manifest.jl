@@ -778,6 +778,7 @@ function _manifest_index(T)
         (LK.unify_clause_index, Tuple{CI}, false),
         (LK.add_deep_indexes!, Tuple{Vector{LK.index_property}, CI}, false),
         (LK.unify_index_pattern, Tuple{D}, false),
+        (LK.sizeofClauseIndex, Tuple{CI}, false),
         # removing clauses from indexes, clause GC of index buckets (src/pl-index.jl)
         (LK.shrunkpow2!, Tuple{D}, true), (LK.gcClauseList!, Tuple{CL, DDI, UInt64}, true),
         (LK.gcClauseBucket!, Tuple{D, CB, UInt32, Bool, DDI, UInt64}, true),
@@ -3913,6 +3914,16 @@ _index_entry_points(T) = (
         true
     ),
     (LK.unify_index_pattern, Tuple{LK.Definition{T}}, false),
+    # the `indexed(L)` dicts (src/pl-index.jl) and PL_put_dict (src/pl-dict.jl)
+    (LK.unify_index_pattern, Tuple{LK.PL_local_data{T}, LK.Definition{T}, Int}, false),
+    (LK.unify_index_property, Tuple{LK.PL_local_data{T}, Int, LK.index_property}, false),
+    (LK.init_index_keys, Tuple{LK.PL_local_data{T}}, false),
+    (LK.put_args, Tuple{LK.PL_local_data{T}, Int, Vector{Int}}, false),
+    (
+        LK.PL_put_dict,
+        Tuple{LK.PL_local_data{T}, Int, Union{Nothing, UInt64}, Int, Vector{UInt64}, Int},
+        false
+    ),
     # T2: the string predicates (src/pl-string.jl; pl-string.c and the string family of pl-prims.c)
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false) for

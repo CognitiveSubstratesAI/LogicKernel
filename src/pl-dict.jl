@@ -476,6 +476,42 @@ function get_create_dict_ex(ld::PL_local_data{T}, t::term_t, dt::term_t)::Bool w
     return PL_type_error(ld, "dict", t)
 end
 
+# PORT: pl-fli.c PL_put_dict
+# DIVERGES: `tag` is the tag's atom word (`nothing`: upstream's 0, an unbound tag) and `keys` the key words (atoms or small
+# integers); `values` is the first of `len` consecutive term references, as upstream's. The checks `valid_user_term_t`,
+# `valid_atom_t` and `globalizeTermRef` are not made (a slot holds no unbound word, L1c; as `PL_copy_term_ref`); the cells are made at
+# their exact size and `gTop` is lowered by `size` on a duplicate key, as upstream's `gTop -= size`.
+"Make the term reference `t` hold the dict of tag `tag` with the `len` key words `keys` and the values the references `values`... hold (pl-fli.c)."
+function PL_put_dict(
+    ld::PL_local_data{T}, t::term_t, tag::Union{Nothing, word}, len::Int, keys::Vector{word},
+    values::term_t
+)::Bool where {T}
+    size = len * 2 + 2
+    ensureGlobalSpace(ld, size) || return false
+    p0 = allocGlobalCells!(ld, size)
+    p = p0
+    ld.gstack[p] = dict_functor(ld, len)            # *p++ = dict_functor(len)
+    p += 1
+    ld.gstack[p] = tag === nothing ? word(0) : tag  # *p++ = tag, or setVar(*p++)
+    p += 1
+    for i in 0:(len - 1)
+        _cell_link!(ld, p, values + i + 1)          # *p++ = linkValI(valTermRef(values))
+        ld.gstack[p + 1] = keys[i + 1]              # *p++ = *keys
+        p += 2
+    end
+
+    rc, dupl = dict_order(ld, p0)
+    if rc == PL_DICT_TRUE
+        ld.slots[t + 1] = consPtr(p0, TAG_COMPOUND | STG_GLOBAL)    # setHandle(t, consCompound(p0))
+        return true
+    end
+
+    ld.gTop -= size                                 # gTop -= size
+    ex = PL_new_term_ref(ld)                        # throw error(duplicate_key(Key), _)
+    ld.slots[ex + 1] = dupl
+    return PL_duplicate_key_error(ld, ex)
+end
+
 # PORT: pl-dict.c dict_create as pl_dict_create3_va
 # (PRED_IMPL("dict_create", 3, dict_create, 0))
 "`dict_create(-Dict, +Tag, +Pairs)`: `Dict` is the dict of tag `Tag` made of the list of pairs `Pairs` (pl-dict.c)."
