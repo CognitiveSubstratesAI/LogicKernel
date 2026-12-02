@@ -1,5 +1,48 @@
 # THR-C1 handoff
 
+## THR-C1c (2026-12-02, Opus, edit-only; forced hand-back at the 150k cap) — READ THIS FIRST
+Committed: 286d30fa tools/mutants/THC1.py (25 mutants; each `old` counted once with python3 -I; `python3 -I tools/test_mutate_ci.py`
+25 OK) + rows: tc12 (alloc_thread/set_thread_completion/free_thread_info wait for a held L_THREAD), tc02 counts threads_created/
+finished (+5), tc03 takes the alias again after the join. Drop-the-lock mutants are whole regions (`_nolock(_A1/_F3/_C5)`).
+PIECE 3 NOT STARTED in the tree (nothing uncommitted). The design, worked out from pl-thread.c at 18168e62 (lines cited), for the next agent:
+1. src/pl-incl.jl `message_queue{T}` (line ~2940): append LAST `const mutex::ReentrantLock`, `const cond_var::Threads.Condition`,
+   `const drain_var::Threads.Condition` (both on `mutex`), `waiting::Int`, `waiting_var::Int`, `wait_for_drain::Int`,
+   `sequence_next::UInt64`, `sequence_ids::Vector{UInt64}` (parallel to `messages`); rewrite the DIVERGES comment above it
+   (gc_mutex left out: no atom GC; drain_var always made; `key` left out). Positional sites: ONLY src/pl-queue.jl:49
+   (init_message_queue, a one-line `=` method: make it a `function` body with `mutex = ReentrantLock()`) and :137 (_thread_queue).
+   gd_template deep-copies `message_queues` (ReentrantLock already deep-copied in `mutexes`: fine).
+2. Julia 1.13.4 `wait(::GenericCondition)` has NO timeout (base/condition.jl:136). cv_timedwait (pl-thread.c:4841): slice =
+   retry (default 0.25 s, RETRY_BLOCK 60 s, signals(F) F s); api = min(now+slice, deadline); if api <= now: timed out without
+   waiting (pthread with a past abstime); else `Timer(api-now) do _; lock(cond); notify(cond; all=true); unlock end`, `wait(cond)`,
+   `close(timer)`; timed out iff `WallTime() >= api`: then `is_signalled(ld)` -> CV_INTR, api == deadline -> CV_TIMEDOUT, else
+   CV_MAYBE; woken: is_signalled -> CV_INTR else CV_READY (pl-thread.h:346-349: READY 0, MAYBE 1, TIMEDOUT 2, INTR 3). The timer's
+   broadcast is a named DIVERGES (spurious wakes; waiters rescan). `is_signalled_unblocked` = `is_signalled(ld)` (pl-inline.jl:1195;
+   no blocked mask until THR-SIG1). MSG_WAIT_INTR -1, TIMEOUT -2, DESTROYED -3 (pl-thread.c:4522).
+3. queue_message! (4600-4671), get_message! (4963-5112, with `seen`/sequence_ids skip, waiting/waiting_var counts, cv_signal of
+   drain_var on a take when wait_for_drain), dispatch_cond_wait (4896; the alert fields left out: THR-SIG1), wait_queue_message (5349),
+   thread_send_message (5388), thread_get_message loop (6140-6175: release, INTR -> PL_handle_signals >= 0 continue, DESTROYED ->
+   existence_error(message_queue, Q), TIMEOUT false), thread_get_message/1 + peek/1 lock the own queue (5431-5463; `_thread_queue`
+   needs L_THREAD around it: the Dict), peek/2 + set (signal drain when mx > omax) + destroy (5795-5830: broadcast both) release.
+   process_deadline_options (5280-5343) returns `(rc, deadline::Float64 (Inf none), retry::Float64)`: tmo 0 -> deadline = now
+   ("scan once"), tmo > 0 -> min(now+tmo, dlo); manifest row test/static_analysis_manifest.jl:3075 changes with it (and :3077 get_message!).
+4. get_message_queue returns the queue LOCKED (5698-5730); split the body into get_message_queue_unlocked (under L_THREAD) + the
+   blob path; the Julia blob path reads the Dict: take L_THREAD around it (named). release_message_queue (5738): unlock, then
+   destroy_message_queue! when destroyed && no waiters && not QTYPE_THREAD. LOCK ORDER: get takes L_THREAD then q.mutex, so
+   message_queue_destroy must NOT take L_THREAD while holding q.mutex (upstream uses queueTable_mutex): unlock q, delete! under
+   L_THREAD, relock, re-check `destroyed` (existence error if a second destroyer won) — a named DIVERGES. L_THREAD is NOT reentrant
+   (countingMutexLock errors on a relock): PL_error under L_THREAD must not reach a thread lock (upstream does the same; RISK).
+   message_queue_create/1,2 take L_THREAD around unlocked_message_queue_create (5752); the property enumeration snapshot under L_THREAD.
+5. freePrologThread! (src/pl-thread.jl:615) `delete!(gd.thread_queues, ...)`: port destroy_thread_message_queue (5180: lock,
+   destroyed = true, broadcast while waiters, `yield()` between rounds: named) then delete! under L_THREAD.
+6. waiting property: `q.waiting > 0 && PL_unify_integer(ld, prop, q.waiting)` (5903).
+7. Tests: test/core_lang/test_queues_swipl.jl qr01-qr12 (lines 762-796, NotPortedError rows) must become rows where the wait runs in a
+   Task and is released by a send/get from another Task (check it has NOT ended after ~0.3 s first); ns1 (line 808, timeout(30)) ->
+   timeout(0.1) and elapsed >= 0.1; qo02/qo33 (timeout(0.01)) and qo03/qo35 (deadline in the past) pins stay. Oracle ~/.local/bin/swipl
+   for the waiting(N) row. docs/architecture.md QUEUES ledger: QUEUES-TIMED-WAIT, QUEUES-BLOCKING-REFUSED, QUEUES-WAITING-ZERO become
+   real; QUEUES-ENUM-ORDER stays. tools/mutants/QUEUES.py: re-fit `old`s of changed lines, add wait/notify/max_size rows.
+Left after piece 3: THR-C2 exit/cancel, SIG1, TL1 (incl. reload_generation move with a bench), FLIP, the Julia gate (warm.sh check,
+both new/changed test files on three term types, test_type_discipline.jl, pkgtest_way.sh one file at a time).
+
 ## THR-C1b (2026-12-02, Opus, edit-only; hand-back at ~110k context) — READ THIS FIRST
 Commits on wip/thr-c1: 8417c6c0 piece 2 (as below), bbf1b4f8 FIXED locks, a1c9a89b manifest rows, 8ad9cd0b test file.
 The seven checks (by reading):
