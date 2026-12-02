@@ -1457,7 +1457,7 @@ end
 function pl_gc_clear(ld::PL_local_data{T}, A1::term_t)::foreign_t where {T}
     a = PL_get_atom_ex(ld, A1)
     a === nothing && return FFALSE
-    act = Symbol(sym_text(a))
+    act = _sym_of_text(sym_text(a))
     if act !== :garbage_collect_atoms && act !== :garbage_collect_clauses
         PL_domain_error(ld, "action", A1)
         return FFALSE
