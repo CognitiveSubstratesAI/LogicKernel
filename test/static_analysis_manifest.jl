@@ -4017,7 +4017,7 @@ _index_entry_points(T) = (
         f in (
             LK.pl_prompt2_va, LK.pl_prompt1_1_va, LK.pl_push_input_context1_va,
             LK.pl_pop_input_context0_va, LK.pl_input_context1_va, LK.pl_ttyflush0_va,
-            LK.pl_is_stream1_va, LK.pl_dalias_stream2_va, LK.pl_flush_output1_va,
+            LK.pl_is_stream1_va, LK.pl_dalias_stream2_va, LK.pl_flush_output0_va, LK.pl_flush_output1_va,
             LK.pl_get_char2_va, LK.pl_peek_char2_va, LK.pl_skip2_va,
             LK.pl_get_char1_va, LK.pl_peek_char1_va, LK.pl_peek_code1_va,
             LK.pl_peek_code2_va,
