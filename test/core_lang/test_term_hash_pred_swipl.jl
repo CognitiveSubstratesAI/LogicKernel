@@ -323,7 +323,10 @@ const _TH_CYCLIC = [
     ("cy27", raw"""X = f(X,Y), thx_h4(X, -1, 1000, R)"""),
     ("cy28", raw"""X = f(X,Y), thx_h4(X, 1, 1000, R)"""),
     ("cy29", raw"""X = f(Z,Z,X), Z = g(a), thx_h(X, R)"""),
-    ("cy30", raw"""X = [a|X], Y = [a,a|Y], thx_h(X, H1), thx_h(Y, H2), thx_same(H1, H2, R)"""),
+    (
+        "cy30",
+        raw"""X = [a|X], Y = [a,a|Y], thx_h(X, H1), thx_h(Y, H2), thx_same(H1, H2, R)"""
+    ),
     ("cy31", raw"""X = f(Y), Y = g(X), thx_h4(X, -1, 1000000, R)"""),
     ("cy32", raw"""X = [1,"s",2.5|X], thx_h(X, R)"""),
     ("cy33", raw"""X = f(Y,a), Y = g(X,b), thx_h4(X, 3, 1000000, R)"""),
@@ -600,7 +603,8 @@ function _th_atom(l::String)
     return m === nothing ? nothing : String(Char.(parse.(Int, split(m[1], ','))))
 end
 _th_pin(id::String) = only(filter(l -> startswith(l, "t_$id ") || l == "t_$id", _TH_PINNED))
-_th_cypin(id::String) = only(filter(l -> startswith(l, "t_$id ") || l == "t_$id", _TH_CY_PINNED))
+_th_cypin(id::String) =
+    only(filter(l -> startswith(l, "t_$id ") || l == "t_$id", _TH_CY_PINNED))
 
 @testset "term_hash/2, term_hash/4, variant_hash/2, variant_sha1/2 as swipl's (th, tq, vh, vs)" begin
     f, names = _th_file(_TH_CASES)
@@ -741,9 +745,12 @@ end
         a = _th_atom(_th_pin(id))
         @test a !== nothing && length(a) == 40 && all(c -> c in "0123456789abcdef", a)
     end
-    @test _th_int(_th_cypin("cy07")) == _th_int(_th_cypin("cy11")) && 0 <= _th_int(_th_cypin("cy07")) < 2^24   # an attvar is a variable
-    @test 0 <= _th_int(_th_cypin("cy17")) < 2^24 && _th_int(_th_cypin("cy17")) != _th_int(_th_cypin("cy07"))
-    @test _th_atom(_th_cypin("cy09")) == "diff" && _th_atom(_th_cypin("cy10")) == "diff" && _th_atom(_th_cypin("cy18")) == "diff"
+    @test _th_int(_th_cypin("cy07")) == _th_int(_th_cypin("cy11")) &&
+        0 <= _th_int(_th_cypin("cy07")) < 2^24   # an attvar is a variable
+    @test 0 <= _th_int(_th_cypin("cy17")) < 2^24 &&
+        _th_int(_th_cypin("cy17")) != _th_int(_th_cypin("cy07"))
+    @test _th_atom(_th_cypin("cy09")) == "diff" && _th_atom(_th_cypin("cy10")) == "diff" &&
+        _th_atom(_th_cypin("cy18")) == "diff"
     @test _th_atom(_th_cypin("cy13")) == "same"
     @test _th_atom(_th_cypin("cy14")) != _th_atom(_th_cypin("cy15"))
     @test _th_atom(_th_cypin("cy12")) == "free_of_attvar"                         # variant_sha1 of an attributed variable in a cyclic term
@@ -753,11 +760,13 @@ end
         @test 0 <= _th_int(_th_cypin(id)) < 2^32
     end
     for (id, r) in
-        ("cy24" => 10^6, "cy25" => 10^6, "cy28" => 1000, "cy31" => 10^6, "cy33" => 10^6, "cy35" => 10^6,
+        ("cy24" => 10^6, "cy25" => 10^6, "cy28" => 1000, "cy31" => 10^6, "cy33" => 10^6,
+        "cy35" => 10^6,
         "cy38" => 10^6, "cy39" => 10^6, "cy40" => 10^6)
         @test 0 <= _th_int(_th_cypin(id)) < r
     end
-    @test _th_atom(_th_cypin("cy26")) == "unbound" && _th_atom(_th_cypin("cy27")) == "unbound"   # a variable within the depth
+    @test _th_atom(_th_cypin("cy26")) == "unbound" &&
+        _th_atom(_th_cypin("cy27")) == "unbound"   # a variable within the depth
     @test _th_atom(_th_cypin("cy30")) == "same"                         # X=[a|X] and Y=[a,a|Y] (the cycle constant, not the length)
     @test _th_int(_th_cypin("cy21")) == _th_int(_th_cypin("cy01"))      # f(g(f(...))) and f(f(...)): every node of a cycle adds CYCLE_CONST
     @test _th_int(_th_cypin("cy20")) != _th_int(_th_cypin("cy01"))
