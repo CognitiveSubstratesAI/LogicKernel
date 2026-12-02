@@ -4322,6 +4322,54 @@ function pl_nth_clause3_va(
     return FTRUE
 end
 
+# PORT: pl-comp.c break_pc as pl_break_pc3_va
+# (PRED_IMPL("$break_pc", 3, break_pc, PL_FA_NONDETERMINISTIC); the table's PRED_DEF flags NDET, pl-comp.c:9268)
+# (pl-comp.c:8864-8905 at the pin 18168e62: the offsets are the OFFSETS in the clause's code, 0-based, as upstream
+# reports them; `PC` here is a 1-based `Code` position, so offset = `PC.pc - 1`, and the redo context is the offset
+# of the NEXT instruction)
+# DIVERGES: none in the walk. The kernel has no `D_BREAK` instruction (no `'$break_at'/3`, which swaps an instruction for
+# `D_BREAK`), so `fetchop(PC)` is `decode(PC)` and the walk never meets a replaced instruction; closing it means porting
+# `'$break_at'/3` and `'$current_break'/2` (left for), test rows t0-t29 in test/db/test_break_pc_swipl.jl.
+"`'\$break_pc'(+ClauseRef, -StartPC, -EndPC)` (pl-comp.c): one answer per instruction of the clause that can hold a break-point (`VIF_BREAK`); a unification `B_UNIFY_*VAR` runs to its `B_UNIFY_EXIT`."
+function pl_break_pc3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    ctl = PL_foreign_control(PL__ctx)
+    if ctl == FRG_CUTTED                                    # case FRG_CUTTED: succeed
+        return FTRUE
+    elseif ctl == FRG_FIRST_CALL
+        offset = 0
+    else                                                    # FRG_REDO
+        offset = PL_foreign_context(PL__ctx)                # CTX_INT
+    end
+
+    rc, clause = PL_get_clref(gd, ld, A1)
+    rc == 1 || return FFALSE                                # PL_get_clref(A1, &clause) != true
+    clause = clause::Clause{T}
+    PC = Code(clause, 1 + offset)                           # PC = clause->codes + offset
+    last = length(clause.codes)                             # end = clause->codes + clause->code_size
+    while PC.pc <= last                                     # PC < end
+        op = decode(PC)                                     # fetchop(PC)
+        nextpc = stepPC(PC)
+        if (codeTable(op).flags & VIF_BREAK) != 0
+            if op == B_UNIFY_FIRSTVAR || op == B_UNIFY_VAR
+                while true                                  # do { … } while(op != B_UNIFY_EXIT)
+                    op = decode(nextpc)
+                    nextpc = stepPC(nextpc)
+                    op == B_UNIFY_EXIT && break
+                end
+            end
+            if PL_unify_integer(ld, A2, PC.pc - 1) && PL_unify_integer(ld, A3, nextpc.pc - 1)
+                return PL_retry(nextpc.pc - 1)              # ForeignRedoInt(nextpc - clause->codes)
+            end
+        end
+        PC = nextpc
+    end
+    return FFALSE
+end
+
 # ── assert/1, assertz/1, asserta/1 (pl-comp.c) ───────────────────────────────────────────────
 # PORT: pl-comp.c is_neck
 # DIVERGES: returns `(neck, flags)` where upstream returns the Boolean and writes `*flags` through a
@@ -4813,6 +4861,9 @@ const PL_predicates_from_comp = (
     PL_extension(                                   # PRED_DEF("nth_clause", 3, nth_clause, META|NDET)
         "nth_clause", 3, pl_nth_clause3_va,
         PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # PRED_DEF("$break_pc", 3, break_pc, NDET) (O_DEBUGGER)
+        "\$break_pc", 3, pl_break_pc3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     )
 )
 
