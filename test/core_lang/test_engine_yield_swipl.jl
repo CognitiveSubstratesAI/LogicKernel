@@ -459,3 +459,30 @@ end
     LK.PL_close_query(ld, qid2)
     LK.PL_close_foreign_frame(ld, fid2)
 end
+
+# `$engine_create/3` when the thread system is off (THR-K1-CLEAN, D-0238: the refusal in `_create_engine` is global, so the file that also
+# creates engines carries the rows too; the same testset as in test_engines_swipl.jl): PL_create_engine -> PL_thread_attach_engine returns -1 at
+# its first test (`!GD->thread.enabled || GD->halt.cleaning != CLN_NORMAL`, pl-thread.c:6944-6951) and engine_create ends with PL_no_memory() =
+# PL_error(ERR_RESOURCE, memory) (pl-error.c:929). Hand-written: a thread system that is off cannot be asked of the oracle in these rows (its
+# threads are on). No engine is made: the counters and the handles stay as of a database with no engine.
+const _EY_NOTHR_PRELUDE = raw"""
+ck_nothr(ok) :- catch(engine_create(X, member(X,[a,b]), _), error(resource_error(R), _), true), R == memory.
+"""
+
+@testset "engine_create/3 with the thread system off (white-box, read from the C)" begin
+    for (what, set!) in (
+        ("gd.thread_enabled = false", gd -> gd.thread_enabled = false),
+        ("gd.halt_cleaning != CLN_NORMAL", gd -> gd.halt_cleaning = LK.CLN_PROLOG)
+    )
+        f = joinpath(mktempdir(), "nothr.pl")
+        write(f, _EY_NOTHR_PRELUDE)
+        gd, ld, st = _ey_load(f)
+        @test st == "ok"
+        @test gd.thread_enabled && gd.halt_cleaning == LK.CLN_NORMAL    # the loaded database starts as the C's normal state
+        set!(gd)
+        @test _ey_ask(gd, ld, "ck_nothr") == _ey_ok_line("nothr")
+        @test gd.thread.engines_created == 0 && length(gd.thread.handles) == 1
+        @test length(gd.thread.infos) == 0 || all(isnothing, gd.thread.infos)
+        @test LK.PL_exception(ld, 0) == 0
+    end
+end

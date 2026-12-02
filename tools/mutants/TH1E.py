@@ -45,7 +45,8 @@
 # of `thread_tid_property` and the non-Linux `-1` of `system_thread_id` (the Linux lane never sees -1), the `rc || return raiseStackOverflow` of
 # `unify_thread_status` (PL_recorded of a record made in the same database cannot fail), the argument stack/message queue terms of `sizeof_thread` (not counted).
 ENG = ["test/core_lang/test_engines_swipl.jl"]
-TARGETS = ENG + ["test/db/test_gd_template.jl"]    # the list's baseline: every file a mutant of it names (TM6 names the template test too)
+TARGETS = ENG + ["test/db/test_gd_template.jl", "test/core_lang/test_engine_yield_swipl.jl"]    # the list's baseline: every file a mutant of it names (TM6 names the template test, NT1-NT3 the yield test)
+NT_TARGETS = ENG + ["test/core_lang/test_engine_yield_swipl.jl"]    # NT1-NT3: the refusal in `_create_engine` is global, the yield test creates engines too (D-0238)
 T = "src/pl-thread.jl"
 O = "src/os/pl-option.jl"
 EV = "src/pl-event.jl"
@@ -523,15 +524,15 @@ MUTANTS = [
          new=""),
     # ---- PL_create_engine's first test (pl-thread.c:6944-6951), the white-box testset "engine_create/3 with the thread system off"
     dict(id="TH1E-NT1 an engine is created with the thread system off: the gd.thread_enabled test is dropped (KILL the white-box testset of engine_create/3 with the thread system off)",
-         file=T, targets=ENG,
+         file=T, targets=NT_TARGETS,
          old="    (!gd.thread_enabled || gd.halt_cleaning != CLN_NORMAL) && return nothing",
          new="    (gd.halt_cleaning != CLN_NORMAL) && return nothing"),
     dict(id="TH1E-NT2 an engine is created while the halt is cleaning up: the halt_cleaning test is dropped (KILL the same testset, its second row)",
-         file=T, targets=ENG,
+         file=T, targets=NT_TARGETS,
          old="    (!gd.thread_enabled || gd.halt_cleaning != CLN_NORMAL) && return nothing",
          new="    (!gd.thread_enabled) && return nothing"),
     dict(id="TH1E-NT3 engine_create/3 does not raise when the engine cannot be made (KILL the same testset)",
-         file=T, targets=ENG,
+         file=T, targets=NT_TARGETS,
          old="    eld === nothing && return PL_error(ld, \"\", 0, \"\", ERR_RESOURCE, mk_sym(T, :memory)) ? FTRUE : FFALSE",
          new="    eld === nothing && return FFALSE"),
 ]
