@@ -786,15 +786,18 @@ end
 # PORT: pl-copyterm.c size_abstract_term as pl_size_abstract_term3_va
 # (PRED_IMPL("size_abstract_term", 3, size_abstract_term, 0)): `PL_get_size_ex(A1, &abstract)` first, so a bad size
 # raises its error.
+# DIVERGES: `cp_options.abstract` is an Int and `typemax(Int)` is "no limit" (`(size_t)-1` upstream): a size past it is clamped
+# to it, which no term can tell apart (a term of 2^63 compounds does not exist).
 "`size_abstract_term(+Size, +Term, -Abstract)`: `Abstract` is `Term` with the compounds beyond `Size` replaced by variables."
 function pl_size_abstract_term3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
-    abstract = PL_get_size_ex(ld, A1)
+    abstract = PL_get_size_ex(ld, A1, UInt64)               # a size_t: any value up to 2^64-1 is accepted, as upstream
     abstract === nothing && return FFALSE                   # the error is raised
     copy = PL_new_term_ref(ld)
-    size_abstract_term(ld, A2, copy, abstract) || return FFALSE
+    size = Int(min(abstract, UInt64(typemax(Int))))
+    size_abstract_term(ld, A2, copy, size) || return FFALSE
     return PL_unify(ld, copy, A3) ? FTRUE : FFALSE
 end
 
