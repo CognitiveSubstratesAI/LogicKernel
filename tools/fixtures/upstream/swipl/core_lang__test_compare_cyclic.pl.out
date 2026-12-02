@@ -1,0 +1,23 @@
+TEST compare_cyclic:shared#1 passed -
+TEST compare_cyclic:copied#2 passed -
+TEST compare_cyclic:mixed#3 passed -
+TEST compare_cyclic:sort#4 passed -
+TEST compare_cyclic:sort_reverse#5 passed -
+TEST compare_cyclic:partial#6 passed -
+TEST compare_cyclic:no_order#7 passed -
+TEST compare_cyclic:partial_incomparable#8 passed -
+TEST compare_cyclic:partial_incomparable_nested#9 passed -
+TEST compare_cyclic:partial_incomparable_skip#10 passed -
+TEST compare_cyclic:partial_incomparable_check#11 passed -
+TEST compare_cyclic:flag_default#12 passed -
+TEST compare_cyclic:flag_compare#13 passed -
+TEST compare_cyclic:flag_sort#14 passed -
+TEST compare_cyclic:flag_sort4#15 passed -
+TEST compare_cyclic:flag_comparable#16 passed -
+TEST compare_cyclic:flag_issue_1529#17 passed -
+TEST compare_cyclic:flag_thread#18 passed -
+TEST compare_cyclic:flag_domain#19 passed -
+TEST compare_cyclic:shared_acyclic#20 passed -
+SUMMARY passed 20 failed 0 blocked 0 skipped 0 fixme 0
+LK-RESULT script passed
+LK-RESULT summary total=20 passed=20 failed=0 timeout=0 blocked=0 fixme=0 skipped=0
