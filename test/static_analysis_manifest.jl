@@ -96,7 +96,11 @@ _manifest_per_type(T) = (
     (LK.variant_hash_walk, Tuple{T, LK.hash_algo}, false),
     (LK.variant_hash, Tuple{T, LK.hash_algo}, false),
     (LK.pl_variant_sha1, Tuple{T}, false), (LK.pl_variant_hash, Tuple{T}, false),
-    (LK._term_hash_arg, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.th_cell_start, Tuple{LK.PL_local_data{T}, Int, Int}, false),
+    (LK.th_cell_next_arg!, Tuple{Vector{LK.th_cell_data}, Base.RefValue{Int}}, false),
+    (LK.th_update_cycle!, Tuple{Vector{LK.th_cell_data}, Int, Int}, false),
+    (LK.termHashValue_cells, Tuple{LK.PL_local_data{T}, Int}, false),   # term_hash/2 of a cyclic term
+    (LK.termHashValue4_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),   # term_hash/4 of a cyclic term (src/pl-prims.jl)
     (LK._variant_arg, Tuple{LK.PL_local_data{T}, Int, Bool}, false),
     # bindings (src/pl-inline.jl) and unification (src/pl-prims.jl)
     (LK.PL_local_data{T}, Tuple{LK.PL_global_data{T}}, false),
