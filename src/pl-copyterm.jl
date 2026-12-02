@@ -733,6 +733,61 @@ function put_fastheap(
     return copyRecordToGlobal(ld, t, record{T}(fht.gsize, fht.nvars, fht.code, fht.values))
 end
 
+# PORT: pl-copyterm.c copy_term_4
+# DIVERGES: `PL_new_term_ref`'s results are not tested for 0 (it is a valid term reference here; as `pl_copy_term2_va`'s).
+"`copy_term_4(vs0, t0, vs, t, flags)`: `t` is `t0` copied, only the variables of `vs0` copied (pl-copyterm.c); `vs` their copies."
+function copy_term_4(
+    ld::PL_local_data{T}, vs0::term_t, t0::term_t, vs::term_t, t::term_t, flags::Int
+)::Bool where {T}
+    opts = cp_options(COPY_SHARE | COPY_MARKED | flags)
+    term = PL_new_term_ref(ld)
+    copy = PL_new_term_ref(ld)
+    return PL_cons_functor(ld, term, _functor_minus2(ld), vs0, t0) &&
+           copy_term_refs(ld, term, copy, vs0, opts) &&
+           _PL_get_arg(ld, 1, copy, term) &&
+           PL_unify(ld, vs, term) &&
+           _PL_get_arg(ld, 2, copy, term) &&
+           PL_unify(ld, t, term)
+end
+
+# ORIGINAL: pl-copyterm.c's `FUNCTOR_minus2` — the functor word of `-/2` in the engine's table.
+"The functor word of `-/2` (pl-copyterm.c `copy_term_4` builds `Vs0-T0` with it)."
+@inline _functor_minus2(ld::PL_local_data{T}) where {T} =
+    lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, Symbol("-"))), 2)
+
+# PORT: pl-copyterm.c copy_term as pl_copy_term4_va
+# (PRED_IMPL("copy_term", 4, copy_term, 0)): `copy_term_4(A1, A2, A3, A4, COPY_ATTRS)`.
+"`copy_term(+VarsIn, +Term, -VarsOut, -Copy)`: `Copy` is `Term` with only the variables of `VarsIn` renamed, `VarsOut` their copies."
+function pl_copy_term4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+    return copy_term_4(ld, A1, A2, A3, A4, Int(COPY_ATTRS)) ? FTRUE : FFALSE
+end
+
+# PORT: pl-copyterm.c size_abstract_term
+"Make `copy` a copy of `in` whose compounds beyond `abstract` are variables (pl-copyterm.c `size_abstract_term`); false, the overflow raised, when it does not fit."
+function size_abstract_term(
+    ld::PL_local_data{T}, in::term_t, copy::term_t, abstract::Int
+)::Bool where {T}
+    return copy_term_refs(ld, in, copy, cp_options(Int(COPY_ATTRS | COPY_ABSTRACT), 0, 0, abstract))
+end
+
+# PORT: pl-copyterm.c size_abstract_term as pl_size_abstract_term3_va
+# (PRED_IMPL("size_abstract_term", 3, size_abstract_term, 0)): `PL_get_size_ex(A1, &abstract)` first, so a bad size
+# raises its error.
+"`size_abstract_term(+Size, +Term, -Abstract)`: `Abstract` is `Term` with the compounds beyond `Size` replaced by variables."
+function pl_size_abstract_term3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    abstract = PL_get_size_ex(ld, A1)
+    abstract === nothing && return FFALSE                   # the error is raised
+    copy = PL_new_term_ref(ld)
+    size_abstract_term(ld, A2, copy, abstract) || return FFALSE
+    return PL_unify(ld, copy, A3) ? FTRUE : FFALSE
+end
+
 # PORT: pl-copyterm.c fast_record as pl_fast_record2_va
 # (PRED_IMPL("$fast_record", 2, fast_record, 0), pl-copyterm.c:894-899 at the pin; "for testing purposes only")
 # DIVERGES: the pointer `PL_unify_pointer` makes of the `fastheap_term *` is the term's number in `gd.fastheap_refs`
@@ -773,11 +828,12 @@ function pl_fast_recorded2_va(
 end
 
 # PORT: pl-copyterm.c BeginPredDefs as PL_predicates_from_copyterm
-# DIVERGES: the ported entries only (upstream's table also has `copy_term/4`, `copy_term_nat/4`,
-# `size_abstract_term/3`), in upstream's order.
+# DIVERGES: the ported entries only (upstream's table also has `copy_term_nat/4`, `size_abstract_term/3`), in upstream's
+# order.
 "pl-copyterm.c's registration table (`BeginPredDefs(copyterm)`): the ported entries."
 const PL_predicates_from_copyterm = (
     PL_extension("copy_term", 2, pl_copy_term2_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("copy_term", 4, pl_copy_term4_va, PL_FA_VARARGS),
     PL_extension("duplicate_term", 2, pl_duplicate_term2_va, PL_FA_VARARGS),
     PL_extension("copy_term_nat", 2, pl_copy_term_nat2_va, PL_FA_VARARGS),
     PL_extension("\$fast_record", 2, pl_fast_record2_va, PL_FA_VARARGS),
