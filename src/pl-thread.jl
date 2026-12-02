@@ -674,7 +674,8 @@ function pl_engine_create(
     limit = stack != 0 ? min(stack ÷ 8, typemax(Int) >> 8) : ld.stacks_limit   # attrs.stack_limit
 
     eld = _create_engine(gd, ld, limit)
-    eld === nothing && return PL_error(ld, "", 0, "", ERR_RESOURCE, mk_sym(T, :memory)) ? FTRUE : FFALSE   # PL_no_memory() (the end of engine_create, pl-error.c:929)
+    eld === nothing &&
+        return PL_error(ld, "", 0, "", ERR_RESOURCE, mk_sym(T, :memory)) ? FTRUE : FFALSE   # PL_no_memory() (the end of engine_create, pl-error.c:929)
     info = eld.thread_info::PL_thread_info{T}
     info.is_engine = true
     th = create_thread_handle(gd, info)

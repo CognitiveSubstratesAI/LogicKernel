@@ -1109,7 +1109,7 @@ ck_nothr(ok) :- catch(engine_create(X, member(X,[a,b]), _), error(resource_error
 @testset "engine_create/3 with the thread system off (white-box, read from the C)" begin
     for (what, set!) in (
         ("gd.thread_enabled = false", gd -> gd.thread_enabled = false),
-        ("gd.halt_cleaning != CLN_NORMAL", gd -> gd.halt_cleaning = LK.CLN_PROLOG),
+        ("gd.halt_cleaning != CLN_NORMAL", gd -> gd.halt_cleaning = LK.CLN_PROLOG)
     )
         f = joinpath(mktempdir(), "nothr.pl")
         write(f, _EN_NOTHR_PRELUDE)
