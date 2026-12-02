@@ -196,7 +196,7 @@ end
 function _dw_write_first(::Type{T}, pred::String, flags::Int)::String where {T}
     gd = LK.PL_global_data{T}()
     ld = LK.PL_local_data{T}(gd)
-    st, ball = LK.load_file!(gd, ld, _DW_PL)
+    st, _ = LK.load_file!(gd, ld, _DW_PL)
     st === :ok || return "load failed"
     proc = LK.isCurrentProcedure(sym_key(_tls(T, pred)), 1, LK.MODULE_user(gd))
     fid = LK.PL_open_foreign_frame(ld)

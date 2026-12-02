@@ -11,7 +11,7 @@
 #     program, the kernel on the module's flags before the load (the `set_prolog_flag/2` arm writes the module's flags): pins rdd_mode_rows_<mode>.out.
 #   * The program's own clauses hold dict syntax (the boot lines of init.pl:1297, autoload.pl:889): the loader reads them with this parser.
 #   * RUN at the gate (2026-11-03): the first parse and run on `reference` passed, 357 assertions; the kernel's answers are swipl's pins.
-#   * A dict never appears in an answer (the writer has no dict arm): a row observes it through dict_pairs/3.
+#   * A dict never appears in an answer (written before the writer had a dict arm: test_dictw_swipl pins the writer): a row observes it through dict_pairs/3.
 # rd01-rd37: dicts: reads, tags, keys, values
 # rd38-rd54: dicts: nested, in arguments, with operators
 # rd55-rd92: syntax errors (syn(Id, CharNo))
