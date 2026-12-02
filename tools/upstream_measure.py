@@ -11,6 +11,8 @@
 #   run     --repo DIR --upstream DIR --out DIR --files "f:limit f:limit"  one shard: swipl per file, then the kernel per file
 #                                                                          through ONE supervised Julia process (tools/upstream_worker.jl)
 #   rows    --files FILE --swipl-dir D --kernel-dir D [--notes F] [--times F] --out FILE    rows from finished outputs (the baseline)
+#   compare-runs --a ROWS --b ROWS [--baseline FILE] [--summary FILE]   two kernel runs of ONE SHA: files whose kernel pass/fail
+#                                                                          differs are UNSTABLE and stay out of gained/lost
 #   gather  --rows-dir DIR --plan-json FILE --baseline FILE --summary FILE --new-baseline FILE    the headline, the tables, the diff
 #
 # ROWS (TSV, one per file): file, sw_total, sw_passed, k_total, k_passed, note, k_s, sw_s ('-' = none). `note` is what the table
@@ -549,6 +551,64 @@ def cmd_gather(a):
         sys.exit(1)
 
 
+# ---------------------------------------------------------------------------------------------- compare-runs
+def rows_of(path):
+    """Rows of one run: a rows.tsv file, or a directory of shard outputs (rows.tsv anywhere below it), as gather reads them."""
+    if os.path.isdir(path):
+        out = []
+        for d, _, names in os.walk(path):
+            if "rows.tsv" in names:
+                out += read_rows(os.path.join(d, "rows.tsv"))[0]
+        return sorted(out, key=lambda r: r["file"])
+    return read_rows(path)[0]
+
+
+def unstable_files(rows_a, rows_b):
+    """(unstable, count_drift, only_a, only_b): files whose kernel verdict (k_all) differs between two runs of ONE SHA;
+    files with the same verdict but other kernel counts; files present in one run only."""
+    a = {r["file"]: r for r in rows_a}
+    b = {r["file"]: r for r in rows_b}
+    both = sorted(f for f in a if f in b)
+    unstable = [f for f in both if k_all(a[f]) != k_all(b[f])]
+    drift = [f for f in both if k_all(a[f]) == k_all(b[f]) and (a[f]["k_passed"], a[f]["k_total"]) != (b[f]["k_passed"], b[f]["k_total"])]
+    return unstable, drift, sorted(f for f in a if f not in b), sorted(f for f in b if f not in a)
+
+
+def cmd_compare_runs(a):
+    ra, rb = rows_of(a.a), rows_of(a.b)
+    if not ra or not rb:  # both sides must be non-empty: a comparison with nothing says nothing
+        print("EMPTY: run a has %d rows, run b has %d rows" % (len(ra), len(rb)))
+        sys.exit(1)
+    unstable, drift, only_a, only_b = unstable_files(ra, rb)
+    bad = set(unstable)
+    name = lambda f: f[6:] if f.startswith("tests/") else f
+    ka = {r["file"]: r for r in ra}
+    kb = {r["file"]: r for r in rb}
+    md = ["", "### Two kernel runs of one SHA", "",
+          "files compared: %d; UNSTABLE (kernel pass/fail differs between the runs): %d" % (len(ka.keys() & kb.keys()), len(unstable))]
+    if unstable:
+        md += ["", "| file | run a kernel | run b kernel |", "|---|---|---|"]
+        md += ["| %s | %s/%s | %s/%s |" % (name(f), ka[f]["k_passed"], ka[f]["k_total"], kb[f]["k_passed"], kb[f]["k_total"]) for f in unstable]
+    md += ["", "same verdict, other kernel counts: %d%s" % (len(drift), "" if not drift else " — " + ", ".join(name(f) for f in drift))]
+    if only_a or only_b:
+        md += ["", "**UNCOMPARED: %d files only in run a, %d only in run b**" % (len(only_a), len(only_b))]
+    if a.baseline:
+        base = read_rows(a.baseline)[0]
+        stable_b = [r for r in rb if r["file"] not in bad]  # UNSTABLE files stay out of the gained/lost counts
+        gained, lost, _, _, _ = delta(stable_b, base)
+        md += ["", "against the baseline, UNSTABLE files left out: now passing %d%s; no longer passing %d%s" % (
+            len(gained), "" if not gained else " — " + ", ".join(name(g) for g in gained),
+            len(lost), "" if not lost else " — " + ", ".join(name(g) for g in lost))]
+    text = "\n".join(md) + "\n"
+    if a.summary:
+        open(a.summary, "a").write(text)
+    print("UNSTABLE: %d%s" % (len(unstable), "" if not unstable else " — " + ", ".join(unstable)))
+    print("count drift (same verdict): %d" % len(drift))
+    if only_a or only_b:
+        print("UNCOMPARED: %d only in a, %d only in b" % (len(only_a), len(only_b)))
+        sys.exit(1)
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="the upstream test-file measure (the file header says how)")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -585,6 +645,12 @@ def main(argv):
     p.add_argument("--new-baseline", required=True)
     p.add_argument("--meta", default="")
     p.set_defaults(fn=cmd_gather)
+    p = sub.add_parser("compare-runs")
+    p.add_argument("--a", required=True)
+    p.add_argument("--b", required=True)
+    p.add_argument("--baseline", default="")
+    p.add_argument("--summary", default="")
+    p.set_defaults(fn=cmd_compare_runs)
     a = ap.parse_args(argv)
     a.fn(a)
 

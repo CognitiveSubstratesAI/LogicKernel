@@ -420,6 +420,95 @@ class Gather(unittest.TestCase):
         self.assertIn("a &#124; b", md)
 
 
+class CompareRuns(unittest.TestCase):
+    """D-1195 (3): two kernel runs of ONE SHA; a file whose kernel pass/fail differs is UNSTABLE and is never a gained/lost file.
+    The real case: tests/tabling/test_reeval_wfs.pl is `no summary: run-error BoundsError` in the VM baseline (the committed
+    evidence/upstream_baseline.tsv, 88b83b5e) and 6/6 in CI run 46867178856 of the same source (fixtures/upstream/runs: that one row)."""
+
+    REEVAL = "tests/tabling/test_reeval_wfs.pl"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.base_rows = um.read_rows(BASELINE)[0]
+        self.ci_row = um.read_rows(os.path.join(FIX, "runs", "ci_46867178856_reeval.tsv"))[0][0]
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_b(self, edit=None, name="b.tsv"):
+        """The second run: the baseline's rows with the CI run's row for the reeval file (and `edit` applied to the rest)."""
+        rows = [dict(self.ci_row) if r["file"] == self.REEVAL else dict(r) for r in self.base_rows]
+        for r in rows:
+            if edit:
+                edit(r)
+        path = os.path.join(self.tmp, name)
+        um.write_rows(path, rows)
+        return path
+
+    def compare(self, b, a=BASELINE, base=BASELINE):
+        summ_path = os.path.join(self.tmp, "summary.md")
+        r = tool("compare-runs", "--a", a, "--b", b, "--baseline", base, "--summary", summ_path)
+        return r, slurp(summ_path) if os.path.exists(summ_path) else ""
+
+    def test_the_fixture_is_the_real_case(self):
+        base = {r["file"]: r for r in self.base_rows}[self.REEVAL]
+        self.assertEqual((base["k_total"], base["k_passed"], base["note"]), ("-", "-", "no summary: run-error BoundsError"))
+        self.assertTrue(um.k_all(self.ci_row) and um.sw_all(self.ci_row))
+        self.assertFalse(um.k_all(base))
+
+    def test_the_reeval_file_is_unstable_and_not_a_gained_file(self):
+        r, md = self.compare(self.run_b())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("UNSTABLE: 1 — " + self.REEVAL, r.stdout)
+        self.assertIn("UNSTABLE (kernel pass/fail differs between the runs): 1", md)
+        self.assertIn("| tabling/test_reeval_wfs.pl | -/- | 6/6 |", md)
+        # the other side of the same file: run b alone would count it as GAINED against the baseline, so the exclusion is what hides it
+        gained = um.delta(um.read_rows(self.run_b())[0], self.base_rows)[0]
+        self.assertEqual(gained, [self.REEVAL])
+        self.assertIn("now passing 0; no longer passing 0", md)
+        self.assertEqual(len(um.read_rows(self.run_b())[0]), 191)
+
+    def test_identical_runs_have_no_unstable_file(self):
+        r, md = self.compare(BASELINE)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("UNSTABLE: 0\n", r.stdout)
+        self.assertIn("files compared: 191; UNSTABLE (kernel pass/fail differs between the runs): 0", md)
+
+    def test_a_stable_gain_is_still_counted_next_to_an_unstable_file(self):
+        def edit(r):
+            if r["file"].endswith("test_cleanup_shift.pl"):  # fails in the baseline, passes in b only; a == baseline fails it too
+                r["k_total"], r["k_passed"], r["note"] = r["sw_total"], r["sw_total"], "-"
+        r, md = self.compare(self.run_b(edit), a=self.run_b(edit, "a.tsv"))
+        # run a here is the same as run b (both carry the gains), so nothing is unstable and BOTH gains are counted
+        self.assertIn("UNSTABLE: 0\n", r.stdout)
+        self.assertIn("now passing 2", md)
+        r, md = self.compare(self.run_b(edit))  # a = baseline: reeval AND cleanup_shift differ: both unstable, none gained
+        self.assertIn("UNSTABLE: 2", r.stdout)
+        self.assertIn("now passing 0", md)
+
+    def test_same_verdict_other_counts_is_drift_not_unstable(self):
+        def edit(r):
+            if r["file"].endswith("test_cleanup_shift.pl"):  # 9/12 in the baseline, 8/12 here: both fail
+                r["k_passed"] = "8"
+        r, md = self.compare(self.run_b(edit))
+        self.assertIn("UNSTABLE: 1 — " + self.REEVAL, r.stdout)
+        self.assertIn("count drift (same verdict): 1", r.stdout)
+
+    def test_an_empty_side_or_an_uncompared_file_is_red(self):
+        empty = os.path.join(self.tmp, "empty.tsv")
+        um.write_rows(empty, [])
+        r, _ = self.compare(empty)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("EMPTY", r.stdout)
+        short = os.path.join(self.tmp, "short.tsv")
+        um.write_rows(short, self.base_rows[:-1])
+        r, _ = self.compare(short)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("UNCOMPARED: 1 only in a, 0 only in b", r.stdout)
+        r, _ = self.compare(BASELINE, a=BASELINE)  # the green side of the same two guards
+        self.assertEqual(r.returncode, 0)
+
+
 class Wiring(unittest.TestCase):
     """What the Julia worker and the workflow must agree on with the supervisor (neither runs here)."""
 
