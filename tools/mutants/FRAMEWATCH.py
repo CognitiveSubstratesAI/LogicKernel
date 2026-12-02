@@ -4,7 +4,7 @@
 # (src/pl-wam.jl), their THROW tests, the `lTop`/`next_environment` bracket of I_DEPART, the `HIDE_CHILDS` lines, the exit_watched assert of 0c5db819, the
 # `FR_NOTIFY` that `prolog_frame_attribute/3` sets (src/pl-trace.jl) and some of that predicate's keys. Run ONCE, in CI (.github/workflows/mutation.yml).
 # Format: tools/mutate_drive.py's (as EV1d.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
-# NOTHING was run when this list was drafted: the kills named below are read off the rows fw01-fw38 of test/core_lang/test_framewatch_swipl.jl (FW); the
+# NOTHING was run when this list was drafted: the kills named below are read off the rows fw01-fw40 of test/core_lang/test_framewatch_swipl.jl (FW); the
 # CI battery's verdicts are authoritative. Every `old` was counted exactly once in its file with a throwaway `python3 -I` script (a text count, no
 # Julia); RE-FIT any `old` that `tools/warm.sh fmt` rewrapped.
 # The rows by watched path: I_LCALL = fw01-fw03, fw13 (p1, p3, p16: the watched frame ends in a call), I_DEPART = fw04-fw05 (p2, s_depart: the call has
@@ -121,5 +121,10 @@ MUTANTS = [
       "if i == garity ", "if true ", file=T, targets=TARGETS_ATTR),
     e("FW-A8 prolog_frame_attribute: the parent key does not clear the frame's variables (KILL by fw37 or SURVIVES: the writer expects a survivor only if no row reads a parent's void variables)",
       "        clear_frame_vars(ld, parent)\n        PL_put_frame(ld, result, parent)\n",
-      "        PL_put_frame(ld, result, parent)\n", file=T, targets=TARGETS_ATTR),
+      "        PL_put_frame(ld, result, parent)\n", file=T, targets=TARGETS_ATTR),    e("FW-A9 prolog_frame_attribute: the `clause` key also hands out the clause of a goal-clause frame (KILL fw40: the frame of a meta-called control goal answers `noclause` in swipl; here instance/2 on that reference answers `inst_failed`)",
+      "def !== gd.procedures_dc_call_prolog0.definition &&\n            def !== gd.procedures_dcall1.definition\n",
+      "def !== gd.procedures_dc_call_prolog0.definition\n", file=T, targets=TARGETS_ATTR),
+    e("FW-A10 prolog_frame_attribute: the `clause` key always fails (KILL fw39: the frame of a user clause hands out a reference, instance/2 answers its clause)",
+      "if (def.flags & P_FOREIGN) == 0 && cl !== nothing &&\n",
+      "if false && cl !== nothing &&\n", file=T, targets=TARGETS_ATTR),
 ]

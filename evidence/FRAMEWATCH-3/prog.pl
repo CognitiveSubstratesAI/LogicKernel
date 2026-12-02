@@ -106,3 +106,13 @@ probe18(_, _) :- prolog_current_frame(Me), prolog_frame_attribute(Me, parent, F)
 k18(A, B) :- c(_), probe18(A, B), true.
 t18 :- k18(arg_one, g(x)), true.
 t18bad :- forall(member(Fr, [foo, 0, -1, 1.5, "x", f(x), _, none]), ( att2(Fr, level, V), m(Fr-V) )).
+ins(F, X) :- att(F, clause, R),
+    ( R == failed -> X = noclause ; R == unreadable -> X = unreadable ; R = raised(_) -> X = R
+    ; catch(instance(R, T), error(E, _), T = raised(E)) -> X = inst(T) ; X = inst_failed ).
+i39 :- prolog_current_frame(F), ins(F, X), m(clause_of_self-X), m(done39).
+t39 :- i39, m(after_i39).
+gc40(F) :- att(F, predicate_indicator, PI), ins(F, X), att(F, goal, Gl),
+    ( Gl == failed -> GC = Gl ; Gl = _:G1 -> functor(G1, N, A), GC = q(N/A) ; functor(Gl, N, A), GC = N/A ),
+    m(PI-X-GC).
+g40 :- G = (prolog_current_frame(F), gc40(F), true), call(G), m(done40).
+t40 :- g40, m(after40).
