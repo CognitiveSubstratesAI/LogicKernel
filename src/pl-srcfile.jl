@@ -257,8 +257,8 @@ end
 
 # PORT: pl-srcfile.c startReconsultFile
 # (swipl-devel cbf4e189, src/pl-srcfile.c:900-953)
-# DIVERGES: no `acquire_def`/`release_def`, no allocation failure (`PL_no_memory`); the database and the local data are arguments. Dead until LB6b
-# re-points `startConsult` (R2 LB6a): the rows call it directly.
+# DIVERGES: no `acquire_def`/`release_def`, no allocation failure (`PL_no_memory`); the database and the local data are arguments. `startConsult` calls it for a
+# second consult (PORT-D1); test/db/test_reload_blocks_swipl.jl calls it directly.
 "Start reloading `sf`: its clauses are marked erased at the reload generation, a reload context is made (pl-srcfile.c)."
 function startReconsultFile(
     gd::PL_global_data{T}, ld::PL_local_data{T}, sf::SourceFile{T}
@@ -408,7 +408,7 @@ function assertProcedureSource(
                     (c2.flags & CL_ERASED) == 0 &&
                     !((def.flags & P_MULTIFILE) != 0 && c2.owner_no != sf.index) &&
                     equal_clause(c2, clause)
-                    # the clauses from `cref` up to `cref2` stay at GEN_RELOAD: `endReconsult` (LB6b) deletes them
+                    # the clauses from `cref` up to `cref2` stay at GEN_RELOAD: `endReconsult` deletes them
                     reload.current_clause = cref2
                     return keep_clause(gd, reload, clause)
                 end

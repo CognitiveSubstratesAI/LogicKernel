@@ -26,7 +26,7 @@
 # predicate (`pl_retract1_va`, its state in a pool, docs/architecture.md "Non-deterministic built-ins");
 # the sink `pl_retract!` stays for its Julia callers until they are re-pointed (audit D-0136 Q3).
 #
-# NOT PORTED: reload (the `fromfile` use of `removeClausesPredicate!`), transactions, update
+# LEFT OUT: transactions, update
 # events, the clause GC thread and its trigger (`considerClauseGC`: clause GC runs when
 # `pl_garbage_collect_clauses!` is called), memory accounting and reclamation (the garbage
 # collector's), statistics and the debug checks.
