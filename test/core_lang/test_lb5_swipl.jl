@@ -578,7 +578,11 @@ end
     @test any(
         l ->
             startswith(l, "t_lb112 ") &&
-            occursin("c" * _lb5_codes("ex") * "/1(c" * _lb5_codes("type_error") * "/2(a" * _lb5_codes("string") * ",i123))", l) &&
+            occursin(
+                "c" * _lb5_codes("ex") * "/1(c" * _lb5_codes("type_error") * "/2(a" *
+                _lb5_codes("string") * ",i123))",
+                l
+            ) &&
             endswith(l, ",f2.0))"),
         _LB5_PINNED
     )

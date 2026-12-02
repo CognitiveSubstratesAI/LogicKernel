@@ -492,7 +492,8 @@ _swipl() = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("sw
         # for each doubly nested head; a line with an answer `yes(` would be the mutant's
         for n in 39:43
             ls = filter(l -> startswith(l, "t_c$n "), sw)
-            @test length(ls) == 1 && occursin(_codes("clause"), only(ls)) && occursin(_codes("no"), only(ls))
+            @test length(ls) == 1 && occursin(_codes("clause"), only(ls)) &&
+                occursin(_codes("no"), only(ls))
             @test !any(l -> occursin(_codes("yes"), l), ls)
         end
         @test count(
