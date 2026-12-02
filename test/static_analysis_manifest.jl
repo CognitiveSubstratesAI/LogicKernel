@@ -95,6 +95,37 @@ _manifest_per_type(T) = (
     (LK.variant_hash_walk, Tuple{T, LK.hash_algo}, false),
     (LK.variant_hash, Tuple{T, LK.hash_algo}, false),
     (LK.pl_variant_sha1, Tuple{T}, false), (LK.pl_variant_hash, Tuple{T}, false),
+    # the `prefix=` keyword methods of the digest walk (the canonical form of a cyclic term hashes with prefix `C`)
+    (
+        Core.kwcall,
+        Tuple{
+            NamedTuple{(:prefix,), Tuple{String}},
+            typeof(LK.variant_hash_walk),
+            T,
+            LK.hash_algo
+        },
+        false
+    ),
+    (
+        Core.kwcall,
+        Tuple{
+            NamedTuple{(:prefix,), Tuple{String}},
+            typeof(LK.variant_hash),
+            T,
+            LK.hash_algo
+        },
+        false
+    ),
+    (
+        Core.kwcall,
+        Tuple{NamedTuple{(:prefix,), Tuple{String}}, typeof(LK.pl_variant_sha1), T},
+        false
+    ),
+    (
+        Core.kwcall,
+        Tuple{NamedTuple{(:prefix,), Tuple{String}}, typeof(LK.pl_variant_hash), T},
+        false
+    ),
     (LK.th_cell_start, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.termHashValue_cells, Tuple{LK.PL_local_data{T}, Int}, false),   # term_hash/2 of a cyclic term
     (LK.termHashValue4_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),   # term_hash/4 of a cyclic term (src/pl-prims.jl)
