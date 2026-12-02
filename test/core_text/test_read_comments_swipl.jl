@@ -478,23 +478,37 @@ function _rc_kernel(path::String, names::Vector{String})
 end
 
 
+"How many of `lines` hold `needle`: the one extractor of the non-vacuity guards, for the kernel's lines and the pins alike."
+function _rc_count(lines::Vector{String}, needle::String)::Int
+    return count(l -> occursin(needle, l), lines)
+end
+
 @testset "comments(C), eof_action(error), var_prefix, prolog:comment_hook/4 as swipl's (rc01-rh11)" begin
+    kl = String[]
     mktempdir() do dir
         f, names = _rc_file(dir)
-        kl = _rc_kernel(f, names)
+        append!(kl, _rc_kernel(f, names))
         @test length(kl) == length(_RC_PINNED)
         for (k, p) in zip(kl, _RC_PINNED)
             k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
             @test k == p
         end
     end
-    # not vacuous: the pins hold collected comments with and without a position, the hook's records, the errors and the failures
-    sp = "c[36,115,116,114,101,97,109,95,112,111,115,105,116,105,111,110]/4("    # '$stream_position'/4
-    @test count(l -> occursin(sp, l), _RC_PINNED) >= 24      # measured: 24 pin lines carry a position
+    # not vacuous: the pins hold collected comments with and without a position, the hook's records, the errors and the failures.
+    # ONE extractor, `_rc_count`, reads the kernel's lines and the pins in the form the driver prints (`_rc_enc`: an atom is `a` and its
+    # code list, a functor `c`, its code list and `/N(`); the names below are built with `_rc_codes`, never typed as plain text.
+    sp = "c" * _rc_codes("\$stream_position") * "/4("    # '$stream_position'/4
+    pe = "a" * _rc_codes("past_end_of_stream")
+    # 24 = the pin lines that hold '$stream_position'/4, counted with grep -c on the pins (swipl 10.1.20, a live run of the cases gives the same
+    # 59 lines); it is the pins' count, not a round number: both sides must reach it and agree
+    @test _rc_count(_RC_PINNED, sp) >= 24
+    @test _rc_count(kl, sp) >= 24
+    @test _rc_count(kl, sp) == _rc_count(_RC_PINNED, sp)
     @test count(l -> occursin("c[45]/2(a[45],s[", l), _RC_PINNED) >= 3             # the `-`-Str of a stream without positions
-    # the pins print an atom as its code list: the name is not plain text in a pin
-    pe = "a[112,97,115,116,95,101,110,100,95,111,102,95,115,116,114,101,97,109]"    # past_end_of_stream
-    @test count(l -> occursin(pe, l), _RC_PINNED) >= 5
+    # past_end_of_stream: rc31, rc32, rc34, rc35 and rc36 raise it, on both sides
+    @test _rc_count(_RC_PINNED, pe) >= 5
+    @test _rc_count(kl, pe) >= 5
+    @test _rc_count(kl, pe) == _rc_count(_RC_PINNED, pe)
     @test count(
         l -> occursin("var_prefix", l) || occursin("c[100,111,109,97,105,110", l),
         _RC_PINNED
