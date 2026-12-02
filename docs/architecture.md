@@ -1213,6 +1213,7 @@ graph LR
     pl_inline --> pl_undo
     pl_prims --> term_interface
     pl_prims --> default_term
+    pl_prims --> pl_hash
     pl_prims --> os_pl_utf8
     pl_prims --> os_pl_ctype
     pl_prims --> pl_incl
@@ -1226,6 +1227,7 @@ graph LR
     pl_prims --> pl_comp
     pl_prims --> pl_variant
     pl_prims --> pl_copyterm
+    pl_prims --> pl_termhash
     pl_prims --> pl_thread
     pl_prims --> pl_gc
     pl_prims --> pl_alloc
@@ -1350,8 +1352,16 @@ graph LR
     pl_termhash --> SWI_Prolog
     pl_termhash --> pl_termwalk
     pl_termhash --> pl_global
+    pl_termhash --> pl_prims
     pl_termhash --> pl_comp
+    pl_termhash --> pl_variant
+    pl_termhash --> pl_bisim
+    pl_termhash --> pl_wam
     pl_termhash --> pl_fli
+    pl_termhash --> pl_error
+    pl_termhash --> pl_tabling
+    pl_termhash --> pl_trie
+    pl_termhash --> pl_read
     pl_bisim --> term_interface
     pl_bisim --> default_term
     pl_bisim --> pl_incl
@@ -1591,6 +1601,7 @@ graph LR
     pl_fli --> pl_modul
     pl_fli --> pl_inline
     pl_fli --> pl_prims
+    pl_fli --> pl_comp
     pl_fli --> pl_copyterm
     pl_fli --> pl_rec
     pl_fli --> pl_gc
@@ -1608,8 +1619,11 @@ graph LR
     pl_fli --> pl_supervisor
     pl_fli --> pl_pro
     pl_fli --> pl_init
+    pl_fli --> pl_tabling
+    pl_fli --> pl_trie
     pl_fli --> pl_write
     pl_fli --> pl_read
+    pl_fli --> pl_string
     pl_attvar --> term_interface
     pl_attvar --> default_term
     pl_attvar --> pl_incl
@@ -2630,14 +2644,15 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | TH1 | 20 | 17 | 3 | `$engine_create/3`, `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `$sig_unblock/0`, `engine_next/2`, `is_engine/1`, `message_queue_create/1`, … +12 |
 | ENC1 | 16 | 0 | 16 | `refusal set_stream/2's unicode_atoms(nfc)`, `refusal open/4's unicode_atoms(Mode) option`, `refusal string("open/4 with the stream encoding …`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, `refusal PL_mb_text of $(text.encoding)`, … +8 |
 | LB3 | 14 | 0 | 14 | `refusal QLF predicate $close_wic/0`, `refusal QLF predicate $file_hash/2`, `refusal QLF predicate $map_id/2`, `refusal QLF predicate $open_wic/2`, `refusal QLF predicate $qlf_close/0`, `refusal QLF predicate $qlf_current_source/1`, `refusal QLF predicate $qlf_dependency/1`, `refusal QLF predicate $qlf_is_compatible/1`, … +6 |
+| REFUSED | 14 | 6 | 8 | `B_SMALLINTW`, `B_THROW`, `H_SMALLINTW`, `L_SMALLINTW`, `T_SMALLINTW`, `T_TRY_SMALLINTW`, `refusal the size and base of the C stack ('getrl…`, `refusal the fatal-signal handler of os/pl-cstack…`, … +6 |
 | ZIP1 | 13 | 0 | 13 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal zipClose and unzClose of a zipper (pl-zi…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal unzOpen2_64: a zip reader needs minizip …`, `refusal zipOpen2_64: a zip writer needs minizip …`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, … +5 |
 | DBG1 | 11 | 10 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `notrace/0`, `prolog_choice_attribute/3`, `prolog_frame_attribute/3`, `trace/0`, … +3 |
-| REFUSED | 10 | 6 | 4 | `B_SMALLINTW`, `B_THROW`, `H_SMALLINTW`, `L_SMALLINTW`, `T_SMALLINTW`, `T_TRY_SMALLINTW`, `refusal the size and base of the C stack ('getrl…`, `refusal the fatal-signal handler of os/pl-cstack…`, … +2 |
 | RD2 | 8 | 0 | 8 | `refusal raw_read2: reading past the end of a str…`, `refusal raw_read2: the comments(C) read option`, `refusal raw_read2: the comments(C) read option`, `refusal read_clause's $what option`, `refusal read_clause's process_comment(true) or u…`, `refusal read_term's $what option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
 | S2a | 4 | 4 | 0 | `get/1`, `get/2`, `put/1`, `put/2` |
 | S2b | 4 | 0 | 4 | `refusal a stream pair`, `refusal open(pipe(Command), …)`, `refusal open/4's lock(Lock) option (advisory fil…`, `refusal closing a stream pair` |
-| CT1 | 2 | 0 | 2 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)` |
+| CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
 | LB5-LB7 | 2 | 1 | 1 | `$clause_term_position/3`, `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
+| R2 | 2 | 0 | 2 | `refusal the hash of a cyclic term (pl-termhash.c…`, `refusal the digest of a cyclic term (its canonic…` |
 | ATOM1 | 1 | 0 | 1 | `refusal an atom containing the character 0 (a Sy…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
