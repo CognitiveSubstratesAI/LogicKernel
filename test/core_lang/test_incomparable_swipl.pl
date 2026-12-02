@@ -124,3 +124,19 @@ t71(R) :- noord(A, B), engine_create(X, res(compare(_, A, B), X), E), engine_nex
 t72(R) :- noord(A, B), engine_create(X, ( set_prolog_flag(incomparable, error), res(compare(_, A, B), X) ), E), engine_next(E, R0), engine_destroy(E), compare(O, A, B), R = r(R0, O).
 t73(R) :- noord(A, B), with_flag(error, ( engine_create(X, ( set_prolog_flag(incomparable, arbitrary), res(compare(_, A, B), X) ), E), engine_next(E, R0), engine_destroy(E), res(compare(_, A, B), R1) )), R = r(R0, R1).
 t74(R) :- noord(A, B), with_flag(error, ( engine_create(X, res(sort([A, B], _), X), E), engine_next(E, R0), engine_destroy(E) )), R = R0.
+% the sorts' four comparison sites of nat_sort (pl-list.c): a run's first pair, a run's continuation, the merge after two runs, the
+% final merge of the runs left on the stack; and the culprit pair each reports
+t75(R) :- noord(A, B), res(with_flag(error, msort([A, B], _)), R).
+t76(R) :- noord(A, B), res(with_flag(error, msort([a, A, B], _)), R).
+t77(R) :- noord(A, B), res(with_flag(error, msort([a, A, a, B], _)), R).
+t78(R) :- noord(A, B), res(with_flag(error, msort([a, b, a, A, a, B], _)), R).
+culp(A, B, G, R) :-
+    with_flag(error, catch(G, error(representation_error(standard_order(C1, C2)), _), true)),
+    ( C1 == A, C2 == B -> R = ab ; C1 == B, C2 == A -> R = ba ; R = other ).
+t79(R) :- noord(A, B), culp(A, B, msort([a, A, B], _), R).
+t80(R) :- noord(A, B), culp(A, B, msort([a, A, a, B], _), R).
+t81(R) :- noord(A, B), culp(A, B, msort([a, b, a, A, a, B], _), R).
+t82(R) :- noord(A, B), culp(A, B, sort([A, B], _), R).
+t83(R) :- noord(A, B), culp(A, B, sort(1, @>=, [k(A), k(B)], _), R).
+t84(R) :- noord(A, B), culp(A, B, keysort([A-1, B-2], _), R).
+t85(R) :- noord(A, B), culp(A, B, msort([A, B], _), R).
