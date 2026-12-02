@@ -3976,8 +3976,8 @@ constructs an explicit error.
   character 0 is refused (`NotPortedError`):
   the term interface's atoms are Julia Symbols; the `swi_backslash_newline` warning is not printed
   (no message system); `nan15()` is a constant.
-* **NOT PORTED (explicit errors where reachable):** ENC_ANSI, UTF-16 and wchar encodings (UTF-8
-  only); a non-file, non-string stream's error location (it names a stream: the stream table, R2;
+* **NOT PORTED (explicit errors where reachable):** ENC_ANSI (UTF-8, UTF-16 and wchar are ported)
+  ; a non-file, non-string stream's error location (it names a stream: the stream table, R2;
   `comments(C)` and reading past the end of a stream that raises it are RD2a's); blobs,
   the NFC and non-ASCII atom policies, `dot_in_atom`, `char_conversion/2` (SWI-7's defaults: off);
   the case tables of pl-umap.c; the parser (R1d). CORRECTED in R1d: R1c listed quasi-quotations
@@ -7809,12 +7809,11 @@ os/pl-file.c (`seek/4` :5613, `set_stream_position/2` :5569, `setStandardStream`
   `tools/mutants/SEEK.py`. Known difference, pinned there: `set_end_of_stream/1` on a pipe raises
   `permission_error(set_end_of_stream, stream, S)` (swipl: `existence_error(stream, S)`, from `ftruncate`).
 
-Known-difference checklist item (SEEK rows): test/files/test_seek_swipl.jl compares 95 of its 99 rows with swipl's answers and pins the
-kernel's refusal of the other four (`_SEEK_REFUSED`), swipl's answer in a comment beside each pin and in the .out. **t21, t22** (owner:
-ENC1) call `get_code/2` on a UTF-16BE stream: `NotPortedError`, "Sgetcode: encoding ENC_UTF16BE" (swipl: `r(2,
-'$stream_position'(2,1,0,4), 25958)` and `2-25958`). **t35, t90** (owner: ATOM1) read a file's text holding the character 0 into an atom:
-`NotPortedError`, "an atom containing the character 0 (a Symbol cannot hold it)" (swipl: `4-'ab\0\0c'` and `'ab\0\0'`). Each pin is
-replaced by swipl's row when its owner step lands.
+Known-difference checklist item (SEEK rows): test/files/test_seek_swipl.jl compares 97 of its 99 rows with swipl's answers and pins the
+kernel's refusal of the other two (`_SEEK_REFUSED`), swipl's answer in a comment beside each pin and in the .out. **t35, t90** (owner:
+ATOM1) read a file's text holding the character 0 into an atom: `NotPortedError`, "an atom containing the character 0 (a Symbol cannot
+hold it)" (swipl: `4-'ab\0\0c'` and `'ab\0\0'`). Each pin is replaced by swipl's row when its owner step lands. (t21 and t22, `get_code/2`
+on a UTF-16BE stream, were pinned until the stream layer ported UTF-16 and wchar, PORT-BATCH-C.)
 
 ## TAB1-min — the load-time slice of tabling: pl-tabling.c's reserved node and attributes, pl-wrap.c's closure and `'$c_wrap_predicate'/5`, pl-supervisor.c's wrapper branch (R2, swipl-devel cbf4e189)
 

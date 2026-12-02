@@ -1042,11 +1042,11 @@ function openStream(
     ebom = stream_encoding_options(ld, type, encoding, bom)
     ebom === nothing && return nothing
     enc, bom = ebom
-    if enc == ENC_ANSI || enc == ENC_UTF16BE || enc == ENC_UTF16LE || enc == ENC_WCHAR
+    if enc == ENC_ANSI
         throw(
             NotPortedError{T}(
                 type, string("open/4 with the stream encoding ", enc),
-                "UTF-8 only (R1, user 2026-10-07)"
+                "UTF-8, UTF-16 and wchar only (ENC_ANSI, R1)"
             )
         )
     end

@@ -143,8 +143,63 @@ end
     s.encoding = LK.ENC_ISO_LATIN_1
     @test LK.Sputcode(Int(0x263a), s) == -1 && LK.Sferror(s) == 1   # reperror: no SIO_REP* flag
     @test LK.Scanrepresent(Int(0x263a), s) == -1 && LK.Scanrepresent(Int(0xe9), s) == 0
-    s.encoding = LK.ENC_UTF16LE
-    @test_throws LK.NotPortedError LK.Sputcode(Int('a'), s)    # UTF-8 only (user, 2026-10-07)
+    s.encoding = LK.ENC_ANSI
+    @test_throws LK.NotPortedError LK.Sputcode(Int('a'), s)    # the C library's multibyte state is not ported
+    @test_throws LK.NotPortedError LK.Sgetcode(s)
+end
+
+# pl-stream.c put_usc2/put_utf16 and get_ucs2/get_utf16, and the ENC_WCHAR bytes (4 bytes, native little endian)
+@testset "UTF-16 (both byte orders) and wchar: the bytes written and the codes read back" begin
+    function written(enc, text)
+        bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+        sizep = Ref(0)
+        w = LK.Sopenmem(bufp, sizep, "w")
+        w.encoding = enc
+        for ch in text
+            @test LK.Sputcode(Int(ch), w) == Int(ch)
+        end
+        @test LK.Sclose(w) == 0
+        return sizep[] == 0 ? UInt8[] : bufp[][1:sizep[]]
+    end
+    function readall(enc, bytes)
+        r = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r")
+        r.encoding = enc
+        out = Int[]
+        msgs = Union{Nothing, String}[]
+        while (c = LK.Sgetcode(r)) != LK.EOF
+            push!(out, c)
+            push!(msgs, (r.flags & LK.SIO_WARN) != 0 ? r.message : nothing)
+            LK.Sclearerr(r)
+        end
+        LK.Sclose(r)
+        return out, msgs
+    end
+    text = "a\u00e9\u20ac\U0001F600"
+    codes = Int.(collect(text))
+    le = UInt8[0x61, 0x00, 0xe9, 0x00, 0xac, 0x20, 0x3d, 0xd8, 0x00, 0xde]
+    be = UInt8[0x00, 0x61, 0x00, 0xe9, 0x20, 0xac, 0xd8, 0x3d, 0xde, 0x00]
+    wc = UInt8[0x61, 0, 0, 0, 0xe9, 0, 0, 0, 0xac, 0x20, 0, 0, 0x00, 0xf6, 0x01, 0x00]
+    @test written(LK.ENC_UTF16LE, text) == le
+    @test written(LK.ENC_UTF16BE, text) == be
+    @test written(LK.ENC_WCHAR, text) == wc
+    @test readall(LK.ENC_UTF16LE, le) == (codes, fill(nothing, 4))
+    @test readall(LK.ENC_UTF16BE, be) == (codes, fill(nothing, 4))
+    @test readall(LK.ENC_WCHAR, wc) == (codes, fill(nothing, 4))
+    # a lone trail surrogate, a lead without its trail, a lead at the end, an odd byte at the end
+    @test readall(LK.ENC_UTF16LE, UInt8[0x00, 0xdc]) == ([0xfffd], ["Lone UTF-16 trail surrogate"])
+    @test readall(LK.ENC_UTF16BE, UInt8[0xdc, 0x00]) == ([0xfffd], ["Lone UTF-16 trail surrogate"])
+    @test readall(LK.ENC_UTF16BE, UInt8[0xd8, 0x3d, 0x00, 0x41]) == ([0xfffd, 0x41], ["Illegal UTF-16 continuation", nothing])
+    @test readall(LK.ENC_UTF16BE, UInt8[0xd8, 0x3d]) == ([0xfffd], ["EOF in unicode character"])
+    @test readall(LK.ENC_UTF16LE, UInt8[0x41, 0x00, 0x42]) == ([0x41, 0xfffd], [nothing, "EOF in unicode character"])
+    @test readall(LK.ENC_WCHAR, UInt8[0x41, 0x00, 0x00]) == ([0xfffd], ["EOF in UCS character"])
+    # a surrogate code point is not written in any encoding
+    for enc in (LK.ENC_UTF16LE, LK.ENC_UTF16BE, LK.ENC_WCHAR)
+        s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")
+        s.encoding = enc
+        @test LK.Sputcode(0xd800, s) == -1 && LK.Sferror(s) == 1
+        @test LK.Scanrepresent(0xd800, s) == -1 || enc == LK.ENC_WCHAR
+        @test LK.Scanrepresent(0x1F600, s) == 0
+    end
 end
 
 const _ST_SWIPL = (

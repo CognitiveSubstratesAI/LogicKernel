@@ -1,6 +1,6 @@
 # ORIGINAL: a differential of seek/4, set_stream_position/2 and set_end_of_stream/1 (os/pl-file.c) against swipl at the pin
 # test/files/test_seek_swipl.jl — test_seek_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it and
-# enumerates every solution of every tN/1, and its lines are compared with test_seek_swipl.out (four rows pin the
+# enumerates every solution of every tN/1, and its lines are compared with test_seek_swipl.out (two rows pin the
 # kernel's refusal instead, `_SEEK_REFUSED`). The .out is swipl 10.1.20's own
 # (18168e62: two byte-identical runs from fresh directories). When `swipl` is on PATH the .out is checked against a live
 # run as well. The driver and the row runner are those of test_lb2b_swipl.jl. Below the differential: what a Prolog
@@ -152,18 +152,13 @@ function _seek_swipl_lines(path::String, names::Vector{String})::Vector{String}
 end
 
 # KNOWN DIFFERENCE, pinned (checklist item: docs/architecture.md, the SEEK block, "Known-difference checklist item
-# (SEEK rows)"): the kernel refuses these four rows by name. Each pin is the row and the `(what, step)` of the
+# (SEEK rows)"): the kernel refuses these two rows by name. Each pin is the row and the `(what, step)` of the
 # NotPortedError it raises; the culprit is `nothing`. swipl's answer to each row is its line of the .out, which the live
 # run below still checks.
-const _SEEK_UTF16 = ("Sgetcode: encoding ENC_UTF16BE", "UTF-8 only (R1, user 2026-10-07)")
 const _SEEK_NUL = (
     "an atom containing the character 0 (a Symbol cannot hold it)", "the term interface"
 )
 const _SEEK_REFUSED = [
-    # swipl: r(2, '$stream_position'(2,1,0,4), 25958)    (get_code/2 of a UTF-16BE stream)
-    ("t21", _SEEK_UTF16),
-    # swipl: 2-25958                                     (get_code/2 of a UTF-16BE stream)
-    ("t22", _SEEK_UTF16),
     # swipl: 4-'ab\0\0c'                                  (the file's text, with the character 0, as an atom)
     ("t35", _SEEK_NUL),
     # swipl: 'ab\0\0'                                     (the file's text, with the character 0, as an atom)
@@ -198,9 +193,9 @@ end
     end
 
     refused = first.(_SEEK_REFUSED)
-    @test length(unique(refused)) == 4 && all(n -> n in names, refused)
+    @test length(unique(refused)) == 2 && all(n -> n in names, refused)
     compared = filter(n -> !(n in refused), names)
-    @test length(compared) == 95
+    @test length(compared) == 97
     keep = vcat(1, [i + 1 for i in eachindex(names) if !(names[i] in refused)])
     kl = _seek_in_fixture_dir(_ -> _seek_kernel_lines(_SEEK_PL, compared))
     @test length(kl) == length(keep)
