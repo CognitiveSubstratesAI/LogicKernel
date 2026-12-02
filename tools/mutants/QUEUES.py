@@ -1,18 +1,38 @@
 # ORIGINAL: QUEUES's mutant list — no swipl-devel counterpart.
-# tools/mutants/QUEUES.py — the mutation battery of the USER MESSAGE QUEUES of TH1 (pl-thread.c at 18168e62, src/pl-queue.jl: message_queue_create/1,2,
-# destroy, property, set, is_message_queue, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2 and their helpers, the registration
-# table), run ONCE, in CI (.github/workflows/mutation.yml; locally one mutant under debug is fine, no local list: D-0220). Format: tools/mutate_drive.py's
-# (as THREADOPS.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`. Each id names the rows that aim at it (rows of
-# test/core_lang/test_queues_swipl.jl: qa, qc, qp, qd, qs, qm, qo, qe, qz, the refusal rows qr01-qr12 and its testsets). Verdicts: written by the battery, not yet run.
-# Written by a coding agent with NO Julia process. Rows QUEUES-1..QUEUES-222 are T3 candidates (t3_mutant_rows.py, classes cmp, logic, drop, tern, ret, assign, branch, the
-# `PL__t0 + k` argument offsets of the predicate wrappers, and three registration-flag `|` -> `&` rows; `old` checked once per file by --check-existing).
+# tools/mutants/QUEUES.py — the mutation battery of the USER MESSAGE QUEUES of TH1 and of their real WAITS (THR-C1: cv_timedwait, the blocking
+# thread_get_message/thread_send_message with timeout/deadline/signals, max_size, the destroy wake-up; pl-thread.c at 18168e62, src/pl-queue.jl:
+# message_queue_create/1,2, destroy, property, set, is_message_queue, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2 and
+# their helpers, the registration table), run ONCE, in CI (.github/workflows/mutation.yml; locally one mutant under debug is fine, no local list:
+# D-0220). Format: tools/mutate_drive.py's (as THREADOPS.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent`, `targets`,
+# `expect`/`site`. Each id names the rows that aim at it (rows of test/core_lang/test_queues_swipl.jl: qa, qc, qp, qd, qs, qm, qo, qe, qz, the wait
+# rows qr01-qr12 (the answers swipl gives for the real waits: before THR-C1 they pinned the refusals) and qw01-qw09 (a waiter woken by a notify, with
+# the 30 s retry slice, so only a notify wakes it), ns1, and its testsets; test/thread/test_thread_create.jl tc01). Verdicts: written by the battery,
+# NOT YET RUN. Written by a coding agent with NO Julia process.
+# Rows QUEUES-1..QUEUES-223 are T3 candidates (t3_mutant_rows.py, classes cmp, logic, drop, tern, ret, assign, branch, the `PL__t0 + k` argument offsets
+# of the predicate wrappers, and three registration-flag `|` -> `&` rows). THR-C1f RE-FITTED 69 of them to the wait code (their `old` no longer
+# occurred exactly once: the Boolean `deadline` / `d == 1` shape became `(ok, deadline, retry)`), by the same idea (Q172 now `&&` -> `||` of
+# queue_message!'s max_size test). DELETED, with the reason: QUEUES-184, 185 (send/3 `d == 1` const and tern) and 210, 211 (get/3 `d == 1` const and
+# tern): the `d == 1` argument no longer exists, the send/3 and get/3 wrapper rows (177-183, 203-209) now carry the `ok`, `deadline`, `retry` and
+# argument-offset mutants. Rows QUEUES-W1..W26 are NEW: the cv wait loop (final, the timeout test, the deadline-past shortcut), the two conditions, the
+# notifies (reader signal, drain signal, destroy broadcasts, message_queue_set), the waiter counts, the sequence-id rescan, the destroyed re-check,
+# the existence errors of a woken waiter, the deadline arithmetic. `old` checked once per file by a text count (python3 -I, no Julia).
 # NOT KEPT of the T3 candidates (dropped by class, unreviewed one by one): cond (subsumed by branch), the other const bumps, stmt, stmt-assign, bool, table, ret-literal.
-# TARGETS (audit D-0238): src/pl-queue.jl is exercised by test/core_lang/test_queues_swipl.jl only (no other test file names a queue predicate: counted);
+# SURVIVE BY DESIGN (no row; a survivor of these would be a claim about the DIVERGES, not a test gap): (1) the broadcast-vs-signal choice of
+# queue_message! (`queue.waiting > queue.waiting_var && queue.waiting > 1`): a broadcast wakes every reader and each rescans, a signal wakes one, the
+# results differ only in the number of spurious wakes, which cv_timedwait's Timer broadcast makes unavoidable anyway (DIVERGES in its header);
+# (2) `api_timeout = deadline` in cv_timedwait (the upper bound of one slice): without it a wait overshoots its deadline by up to one retry slice,
+# a timing property no row pins; (3) the retry constants 0.25 and 60.0 (upstream's defaults): a slice length is not observable except as time;
+# (4) `is_signalled(ld) && return CV_INTR` (no row before THR-SIG1: a waiter is not unblocked by thread_signal/exit until THR-SIG1/THR-C2).
+# BLOCKS-FOREVER ROWS: a mutant that makes a wait never time out, or that makes a send to an unbounded queue wait for a drain, BLOCKS FOREVER in the file instead
+# of failing a row: QUEUES-163, 167, 168, 170, 172, 180, 196, 199, 206, W1, W2, W3, W4, W13, W14, W17 declare `expect="hang", site="cv_timedwait"`
+# (D-0935 (2) form); if the stack dump at the cut does not show the site the verdict is the blocking `TIMEOUT (hang declared, site not shown)`.
+# TARGETS (audit D-0238): src/pl-queue.jl is exercised by test/core_lang/test_queues_swipl.jl and, through the thread_create-made waiters of the wait
+# rows and the thread exit that destroys a queue, by test/thread/test_thread_create.jl: EVERY src/pl-queue.jl row names both (`T`);
 # the two hand rows on src/pl-thread.jl (aliasThread!, freePrologThread!) add test_engines_swipl.jl, which exercises them (an engine's alias and its destruction);
 # the three registration-flag rows add test_boot_image_swipl.jl (the registered foreign rows are counted there, THR-Q1 replay).
-# EQUIVALENT: none declared; no T3 row carried a code reason for one (the two EQUIV-HINT rows, process_deadline_options k == :timeout / k == :signals, are killed by qo rows).
+# EQUIVALENT: none declared; no row carried a code reason for one (process_deadline_options k == :timeout / k == :signals are killed by qo rows).
 # `thread_queues=:reset` in GD_COPY_POLICY (src/gd_template.jl) is killed by the testset "the thread queues are start-up state" of test/db/test_gd_template.jl (row QUEUES-H3).
-T = ["test/core_lang/test_queues_swipl.jl"]
+T = ["test/core_lang/test_queues_swipl.jl", "test/thread/test_thread_create.jl"]
 TA = T + ["test/core_lang/test_engines_swipl.jl"]
 TR = T + ["test/db/test_boot_image_swipl.jl"]
 TARGETS = sorted(set(T + TA + TR + ["test/db/test_gd_template.jl"]))   # the union of every row's targets: the baseline runs each of them
@@ -505,7 +525,7 @@ MUTANTS = [
     dict(id='QUEUES-162 cmp: `tmo == 0.0` -> `tmo != 0.0` (a negative timeout then scans once instead of failing) (aimed by qo01-qo60)', file=P, targets=T,
          old='elseif tmo == 0.0',
          new='elseif tmo != 0.0'),
-    dict(id='QUEUES-163 logic: `&&` -> `||` (aimed by qo01-qo60)', file=P, targets=T,
+    dict(id='QUEUES-163 logic: `&&` -> `||` (aimed by qo01-qo60)', file=P, targets=T, expect="hang", site="cv_timedwait",
          old='if dlop == Inf || timeout < dlop',
          new='if dlop == Inf && timeout < dlop'),
     dict(id='QUEUES-164 tern: `1 : 0` -> `0 : 1` (aimed by qo01-qo60)', file=P, targets=T,
@@ -517,22 +537,22 @@ MUTANTS = [
     dict(id='QUEUES-166 logic: `&&` -> `||` (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T,
          old='    msg = PL_record(ld, msgterm)                        # create_thread_message\n    q = get_message_queue(ld, queue)\n    q === nothing && return false\n',
          new='    msg = PL_record(ld, msgterm)                        # create_thread_message\n    q = get_message_queue(ld, queue)\n    q === nothing || return false\n'),
-    dict(id='QUEUES-167 branch: the `queue.max_size > 0 && length(...) >= queue.max_size` test of queue_message! negated (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T,
+    dict(id='QUEUES-167 branch: the `queue.max_size > 0 && length(...) >= queue.max_size` test of queue_message! negated (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T, expect="hang", site="cv_timedwait",
          old='    if queue.max_size > 0 && length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1',
          new='    if !(queue.max_size > 0 && length(queue.messages) >= queue.max_size)\n        queue.wait_for_drain += 1'),
-    dict(id='QUEUES-168 drop: `queue.max_size > 0 &&` of queue_message! -> `(removed)` (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T,
+    dict(id='QUEUES-168 drop: `queue.max_size > 0 &&` of queue_message! -> `(removed)` (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T, expect="hang", site="cv_timedwait",
          old='    if queue.max_size > 0 && length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1',
          new='    if length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1'),
     dict(id='QUEUES-169 drop: `&& length(queue.messages) >= queue.max_size` of queue_message! -> `(removed)` (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T,
          old='    if queue.max_size > 0 && length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1',
          new='    if queue.max_size > 0\n        queue.wait_for_drain += 1'),
-    dict(id='QUEUES-170 cmp: `>` -> `>=` (queue_message!) (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T,
+    dict(id='QUEUES-170 cmp: `>` -> `>=` (queue_message!) (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T, expect="hang", site="cv_timedwait",
          old='    if queue.max_size > 0 && length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1',
          new='    if queue.max_size >= 0 && length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1'),
     dict(id='QUEUES-171 cmp: `>=` -> `>` (queue_message!) (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T,
          old='    if queue.max_size > 0 && length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1',
          new='    if queue.max_size > 0 && length(queue.messages) > queue.max_size\n        queue.wait_for_drain += 1'),
-    dict(id='QUEUES-172 logic: `&&` -> `||` (queue_message!) (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T,
+    dict(id='QUEUES-172 logic: `&&` -> `||` (queue_message!) (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T, expect="hang", site="cv_timedwait",
          old='    if queue.max_size > 0 && length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1',
          new='    if queue.max_size > 0 || length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1'),
     dict(id='QUEUES-173 cmp: `rc == CV_TIMEDOUT` -> `!=` (queue_message!) (aimed by qm01-qm50, qo01-qo60, qr06-qr09)', file=P, targets=T,
@@ -556,7 +576,7 @@ MUTANTS = [
     dict(id='QUEUES-179 logic: `ok || return FFALSE` -> `ok && return FFALSE` (aimed by qo01-qo60)', file=P, targets=T,
          old='    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)\n    ok || return FFALSE\n    return thread_send_message(ld, PL__t0, PL__t0 + 1, deadline, retry) ? FTRUE : FFALSE',
          new='    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)\n    ok && return FFALSE\n    return thread_send_message(ld, PL__t0, PL__t0 + 1, deadline, retry) ? FTRUE : FFALSE'),
-    dict(id='QUEUES-180 drop: the `deadline` -> `Inf` (a timeout or deadline option is ignored) (aimed by qo01-qo60)', file=P, targets=T,
+    dict(id='QUEUES-180 drop: the `deadline` -> `Inf` (a timeout or deadline option is ignored) (aimed by qo01-qo60)', file=P, targets=T, expect="hang", site="cv_timedwait",
          old='    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)\n    ok || return FFALSE\n    return thread_send_message(ld, PL__t0, PL__t0 + 1, deadline, retry) ? FTRUE : FFALSE',
          new='    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)\n    ok || return FFALSE\n    return thread_send_message(ld, PL__t0, PL__t0 + 1, Inf, retry) ? FTRUE : FFALSE'),
     dict(id='QUEUES-181 drop: the `retry` -> `0.0` (a signals option is ignored) (aimed by qo01-qo60)', file=P, targets=T,
@@ -598,7 +618,7 @@ MUTANTS = [
     dict(id='QUEUES-195 branch: `queue.destroyed` -> `!queue.destroyed` (get_message! entry check) (aimed by qm01-qm50, qo01-qo60, qr01-qr05)', file=P, targets=T,
          old='if queue.destroyed\n            PL_discard_foreign_frame(ld, fid)\n            return MSG_WAIT_DESTROYED',
          new='if !queue.destroyed\n            PL_discard_foreign_frame(ld, fid)\n            return MSG_WAIT_DESTROYED'),
-    dict(id='QUEUES-196 drop: the `queue.destroyed` check of get_message! -> `if false` (aimed by qm01-qm50, qo01-qo60, qr01-qr05)', file=P, targets=T,
+    dict(id='QUEUES-196 drop: the `queue.destroyed` check of get_message! -> `if false` (aimed by qm01-qm50, qo01-qo60, qr01-qr05)', file=P, targets=T, expect="hang", site="cv_timedwait",
          old='if queue.destroyed\n            PL_discard_foreign_frame(ld, fid)\n            return MSG_WAIT_DESTROYED',
          new='if false\n            PL_discard_foreign_frame(ld, fid)\n            return MSG_WAIT_DESTROYED'),
     dict(id='QUEUES-197 cmp: `===` -> `!==` (aimed by qm01-qm50, qr01-qr12)', file=P, targets=T,
@@ -607,7 +627,7 @@ MUTANTS = [
     dict(id='QUEUES-198 logic: `&&` -> `||` (aimed by qm01-qm50, qr01-qr12)', file=P, targets=T,
          old='q === nothing && return false\n\n        rc = try',
          new='q === nothing || return false\n\n        rc = try'),
-    dict(id='QUEUES-199 drop: `deadline` -> `Inf` (thread_get_message) (aimed by qm01-qm50, qr01-qr12)', file=P, targets=T,
+    dict(id='QUEUES-199 drop: `deadline` -> `Inf` (thread_get_message) (aimed by qm01-qm50, qr01-qr12)', file=P, targets=T, expect="hang", site="cv_timedwait",
          old='get_message!(ld, q, msg, deadline, retry)',
          new='get_message!(ld, q, msg, Inf, retry)'),
     dict(id='QUEUES-200 tern: `FTRUE : FFALSE` -> `FFALSE : FTRUE` (aimed by qm01-qm50)', file=P, targets=T,
@@ -628,7 +648,7 @@ MUTANTS = [
     dict(id='QUEUES-205 logic: `ok || return FFALSE` -> `ok && return FFALSE` (aimed by qo01-qo60)', file=P, targets=T,
          old='    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)\n    ok || return FFALSE\n    return thread_get_message(ld, PL__t0, PL__t0 + 1, deadline, retry) ? FTRUE : FFALSE',
          new='    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)\n    ok && return FFALSE\n    return thread_get_message(ld, PL__t0, PL__t0 + 1, deadline, retry) ? FTRUE : FFALSE'),
-    dict(id='QUEUES-206 drop: the `deadline` -> `Inf` (a timeout or deadline option is ignored) (aimed by qo01-qo60)', file=P, targets=T,
+    dict(id='QUEUES-206 drop: the `deadline` -> `Inf` (a timeout or deadline option is ignored) (aimed by qo01-qo60)', file=P, targets=T, expect="hang", site="cv_timedwait",
          old='    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)\n    ok || return FFALSE\n    return thread_get_message(ld, PL__t0, PL__t0 + 1, deadline, retry) ? FTRUE : FFALSE',
          new='    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)\n    ok || return FFALSE\n    return thread_get_message(ld, PL__t0, PL__t0 + 1, Inf, retry) ? FTRUE : FFALSE'),
     dict(id='QUEUES-207 drop: the `retry` -> `0.0` (a signals option is ignored) (aimed by qo01-qo60)', file=P, targets=T,
@@ -676,6 +696,85 @@ MUTANTS = [
     dict(id='QUEUES-223 bit: `|` -> `&` (aimed by the flags testset (13 predicates))', file=P, targets=TR,
          old='pl_thread_peek_message2_va, PL_FA_ISO | PL_FA_VARARGS)',
          new='pl_thread_peek_message2_va, PL_FA_ISO & PL_FA_VARARGS)'),
+    # ---- wait rows (THR-C1f): the cond wait loop, the notifies, the waiter counts, the deadline code, the destroy wake-up
+    dict(id='QUEUES-W1 cv_timedwait: the last slice is not `final` (`final = true` -> `final = false`; the wait then never reports CV_TIMEDOUT) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T, expect="hang", site="cv_timedwait",
+         old='            final = true\n',
+         new='            final = false\n'),
+    dict(id='QUEUES-W2 cv_timedwait: `timedout = WallTime() >= api_timeout` -> `timedout = false` (a wake past the deadline is read as a notify) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T, expect="hang", site="cv_timedwait",
+         old='timedout = WallTime() >= api_timeout',
+         new='timedout = false'),
+    dict(id='QUEUES-W3 cv_timedwait: `final && return CV_TIMEDOUT` -> `final || return CV_TIMEDOUT` (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T, expect="hang", site="cv_timedwait",
+         old='final && return CV_TIMEDOUT',
+         new='final || return CV_TIMEDOUT'),
+    dict(id='QUEUES-W4 cv_timedwait: the deadline-past shortcut `timedout = true` -> `timedout = false` (an api_timeout already past is read as a wake) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T, expect="hang", site="cv_timedwait",
+         old='timedout = true                                 # rc = pthread_cond_timedwait',
+         new='timedout = false                                # rc = pthread_cond_timedwait'),
+    dict(id='QUEUES-W5 dispatch_cond_wait: the two conditions swapped (`queue.cond_var : queue.drain_var` -> `queue.drain_var : queue.cond_var`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='wait == QUEUE_WAIT_READ ? queue.cond_var : queue.drain_var',
+         new='wait == QUEUE_WAIT_READ ? queue.drain_var : queue.cond_var'),
+    dict(id='QUEUES-W6 queue_message!: the signal of a reader is dropped (`notify(queue.cond_var)` -> `nothing`: a prompt wake with a 30 s retry slice never comes) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='            notify(queue.cond_var)                      # cv_signal(&queue->cond_var)',
+         new='            nothing                                     # cv_signal(&queue->cond_var)'),
+    dict(id='QUEUES-W7 get_message!: the signal of a blocked sender is dropped (`notify(queue.drain_var)` -> `nothing`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='                    notify(queue.drain_var)             # cv_signal(&queue->drain_var)',
+         new='                    nothing                             # cv_signal(&queue->drain_var)'),
+    dict(id='QUEUES-W8 get_message!: `queue.wait_for_drain > 0` -> `> 1` (the drain notify needs two blocked senders) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='if queue.wait_for_drain > 0             # Queue drained',
+         new='if queue.wait_for_drain > 1             # Queue drained'),
+    dict(id='QUEUES-W9 get_message!: the waiting count grows by 2 (`queue.waiting += 1` -> `+= 2`: property waiting(N) reports 2 for one reader) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='queue.waiting += 1\n        queue.waiting_var += isvar',
+         new='queue.waiting += 2\n        queue.waiting_var += isvar'),
+    dict(id='QUEUES-W10 get_message!: the `queue.waiting` decrement of a woken reader is dropped (waiting never returns to 0) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='        end                                             # CV_READY, CV_MAYBE\n        queue.waiting -= 1\n',
+         new='        end                                             # CV_READY, CV_MAYBE\n'),
+    dict(id='QUEUES-W11 get_message!: the `queue.waiting_var` decrement of a woken reader is dropped (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='        queue.waiting -= 1\n        queue.waiting_var -= isvar\n    end\nend',
+         new='        queue.waiting -= 1\n    end\nend'),
+    dict(id='QUEUES-W12 get_message!: the `queue.waiting` decrement on the timeout exit is dropped (a timed out reader stays counted) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='        elseif rc == CV_TIMEDOUT\n            queue.waiting -= 1\n',
+         new='        elseif rc == CV_TIMEDOUT\n'),
+    dict(id='QUEUES-W13 get_message!: the rescan skips the unseen messages (`queue.sequence_ids[i] < seen` -> `>`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T, expect="hang", site="cv_timedwait",
+         old='if queue.sequence_ids[i] < seen',
+         new='if queue.sequence_ids[i] > seen'),
+    dict(id='QUEUES-W14 queue_message!: the destroyed re-check after a drain wait is dropped (`if queue.destroyed` -> `if false`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T, expect="hang", site="cv_timedwait",
+         old='            if queue.destroyed\n                queue.wait_for_drain -= 1\n                return MSG_WAIT_DESTROYED',
+         new='            if false\n                queue.wait_for_drain -= 1\n                return MSG_WAIT_DESTROYED'),
+    dict(id='QUEUES-W15 wait_queue_message: a sender woken by a destroy raises no existence error (the PL_error is dropped) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='            qterm != 0 && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), qterm)',
+         new='            nothing'),
+    dict(id='QUEUES-W16 thread_get_message: a reader woken by a destroy fails silently (`return PL_error(...)` -> `return false`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), queue)\n        elseif rc == MSG_WAIT_TIMEOUT',
+         new='return false\n        elseif rc == MSG_WAIT_TIMEOUT'),
+    dict(id='QUEUES-W17 process_deadline_options: timeout(0) scans no longer once (`dlop = now` -> `dlop = Inf`: the call then blocks) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T, expect="hang", site="cv_timedwait",
+         old='            dlop = now                                  # scan once',
+         new='            dlop = Inf                                  # scan once'),
+    dict(id='QUEUES-W18 process_deadline_options: `timeout = now + tmo` -> `now - tmo` (a timeout in the past) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='timeout = now + tmo',
+         new='timeout = now - tmo'),
+    dict(id='QUEUES-W19 message_queue_set: the writer wake-up on a raised max_size is dropped (`notify(q.drain_var)` -> `nothing`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='                    notify(q.drain_var)                 # cv_signal(&q->drain_var)',
+         new='                    nothing                             # cv_signal(&q->drain_var)'),
+    dict(id='QUEUES-W20 message_queue_destroy: the reader broadcast is dropped (`notify(q.cond_var; all = true)` -> `nothing`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='    q.waiting > 0 && notify(q.cond_var; all = true)    # cv_broadcast(&q->cond_var)',
+         new='    q.waiting > 0 && nothing                           # cv_broadcast(&q->cond_var)'),
+    dict(id='QUEUES-W21 message_queue_destroy: the sender broadcast is dropped (`notify(q.drain_var; all = true)` -> `nothing`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='    q.wait_for_drain > 0 && notify(q.drain_var; all = true)\n    release_message_queue(q)',
+         new='    q.wait_for_drain > 0 && nothing\n    release_message_queue(q)'),
+    dict(id='QUEUES-W22 queue_message!: the notify guard `queue.waiting > 0` -> `> 1` (a single blocked reader is not woken) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='    if queue.waiting > 0\n        if queue.waiting > queue.waiting_var',
+         new='    if queue.waiting > 1\n        if queue.waiting > queue.waiting_var'),
+    dict(id='QUEUES-W23 get_message!: a reader waits on the drain condition (`QUEUE_WAIT_READ` -> `QUEUE_WAIT_DRAIN`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='dispatch_cond_wait(ld, queue, QUEUE_WAIT_READ, deadline, retry)',
+         new='dispatch_cond_wait(ld, queue, QUEUE_WAIT_DRAIN, deadline, retry)'),
+    dict(id='QUEUES-W24 queue_message!: a sender waits on the read condition (`QUEUE_WAIT_DRAIN` -> `QUEUE_WAIT_READ`) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='dispatch_cond_wait(ld, queue, QUEUE_WAIT_DRAIN, deadline, retry)',
+         new='dispatch_cond_wait(ld, queue, QUEUE_WAIT_READ, deadline, retry)'),
+    dict(id='QUEUES-W25 message_queue_property: waiting(0) is reported (`q.waiting > 0` -> `>= 0`, QUEUES-WAITING-ZERO) (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='return q.waiting > 0 && PL_unify_integer(ld, prop, q.waiting)',
+         new='return q.waiting >= 0 && PL_unify_integer(ld, prop, q.waiting)'),
+    dict(id='QUEUES-W26 message_queue_property: `q.waiting > 0 &&` -> `||` (aimed by qw01-qw09, qr01-qr12)', file=P, targets=T,
+         old='return q.waiting > 0 && PL_unify_integer(ld, prop, q.waiting)',
+         new='return q.waiting > 0 || PL_unify_integer(ld, prop, q.waiting)'),
     # ---- hand rows: the side edits of src/pl-thread.jl
     dict(id="QUEUES-H1 aliasThread! no longer refuses a name of the queue table (aimed by qe15, qe16 and the white-box testset t_w1)", file=TH, targets=TA,
          old="    if haskey(gd.thread.thread_table, sym_key(name)) || haskey(gd.message_queues, sym_key(name))",
