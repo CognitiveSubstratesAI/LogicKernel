@@ -19,7 +19,7 @@
 # `mem` (`buffer == 0` for upstream's NULL buffer); the function table is `functions`, an enum over
 # the three function sets, and `handle` their record, where upstream holds function pointers and a
 # `void *`. NOT PORTED: locks and threads, timeouts, `tee`, filter streams (`upstream`,
-# `downstream`), locales, ENC_ANSI (refused where a stream would use
+# `downstream`), the locale's reference count (a stream holds a snapshot, see `PL_locale`), ENC_ANSI (refused where a stream would use
 # it; UTF-16 and ENC_WCHAR since PORT-BATCH-C), the pending exception (`Sset_exception`), close hooks (pl-file.c's `freeStream`, the one
 # hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl), `Sfprintf`
 # and the other formatted output. Since R2's S1: the stream's `context` (an index into the
@@ -276,6 +276,20 @@ mutable struct wrappedIO
     saved_flags::UInt32                 # SIO_flags we must restore
 end
 
+# PORT: pl-locale.h PL_locale as PL_locale
+# DIVERGES: a locale is its three strings (upstream's has more fields and a reference count). `grouping` is
+# upstream's `char*`: the group sizes, ended by 0 (`CHAR_MAX`: no more groups), `nothing` for NULL. It is the
+# snapshot of a locale object (`PL_locale_rec`, src/pl-global.jl, defined after the stream and parametric) that a
+# stream holds: upstream's stream shares the object, so `setlocale/3`'s `update_locale` of the default locale
+# does not reach a stream made before it (path to close: make `PL_locale_rec` non-parametric and define it
+# before `IOSTREAM`). The row of test/core_text/test_locale_stream_swipl.* pins the difference.
+"The part of a `PL_locale` that format/2 reads: decimal point, thousands separator, grouping (pl-locale.h)."
+struct PL_locale
+    decimal_point::Union{Nothing, String}
+    thousands_sep::Union{Nothing, String}
+    grouping::Union{Nothing, Vector{Int}}
+end
+
 # PORT: SWI-Stream.h io_stream as IOSTREAM
 # DIVERGES: see the file's header — the buffer pointers are indices into `mem`, `functions` names a
 # function set; the fields of the parts not ported are absent. `context` is upstream's `void
@@ -305,10 +319,11 @@ mutable struct IOSTREAM
     context::Int                        # the stream's entry in the database's stream table (0: none)
     erased::Bool                        # closed while a reference is held
     wrapped::Union{Nothing, wrappedIO}  # what wrapIO() replaced the read of (pl-file.c: `handle` is the wrappedIO)
+    locale::Union{Nothing, PL_locale}   # the stream's locale (`s->locale`; `nothing`: NULL), a snapshot, see PL_locale
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
-        ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing
+        ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing, nothing
     )
 end
 
@@ -417,6 +432,16 @@ end
 function Ssetbuffer(s::IOSTREAM, buffer::Union{Nothing, Vector{UInt8}}, size::Int)::Nothing
     S__setbuf(s, buffer, size) != -1 && (s.flags &= ~SIO_USERBUF)
     return nothing
+end
+
+# PORT: pl-stream.c Ssetlocale
+# DIVERGES: the locale is the snapshot `PL_locale` (see there), not a reference-counted object, so there is no
+# `acquireLocale`/`releaseLocale`; the old locale is the return value (upstream's `old` out argument).
+"Make `new` the locale of `s` (`nothing`: none); the old locale of `s` (pl-stream.c)."
+function Ssetlocale(s::IOSTREAM, new::Union{Nothing, PL_locale})::Union{Nothing, PL_locale}
+    old = s.locale
+    s.locale = new
+    return old
 end
 
 # PORT: pl-stream.c Ssetenc
@@ -1209,7 +1234,7 @@ end
 
 # PORT: pl-stream.c Snew
 # DIVERGES: a text stream's encoding is UTF-8 (`initEncoding`: no locale); no mutex, no file
-# number, no locale.
+# number; no `initStreamLocale` (it needs the engine: the stream's creators with an engine at hand call it, src/os/pl-locale.jl).
 "A new stream over `handle` with `functions`, its flags `flags` (pl-stream.c)."
 function Snew(
     handle::Union{Nothing, memfile, IOSTREAM, Sjulia_io}, flags::UInt32,

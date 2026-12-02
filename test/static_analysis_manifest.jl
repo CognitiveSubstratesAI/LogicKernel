@@ -2498,6 +2498,12 @@ function _manifest_index(T)
         ]...,
         (LK._locale_text_string, Tuple{LK.PL_chars_t}, false),
         (LK.initLocale!, Tuple{LK.PL_global_data{T}}, false),
+        (LK._locale_snapshot, Tuple{LK.PL_locale_rec{T}}, false),
+        (LK.initStreamLocale, Tuple{LK.PL_global_data{T}, LK.IOSTREAM}, false),
+        (
+            LK.initDefaultsStreamsLocale,
+            Tuple{LK.PL_global_data{T}, LK.IOSTREAM, LK.IOSTREAM}, false,
+        ),
         (LK.updateLocale, Tuple{LK.PL_global_data{T}, Cint, Nothing}, false),
         (LK.updateLocale, Tuple{LK.PL_global_data{T}, Cint, String}, false),
         (LK.cleanupLocale, Tuple{LK.PL_global_data{T}}, false),
@@ -5936,6 +5942,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sgetcode_intr, Tuple{LK.IOSTREAM}, false),
     (LK.Ssetbuffer, Tuple{LK.IOSTREAM, Union{Nothing, Vector{UInt8}}, Int}, false),
     (LK.Ssetenc, Tuple{LK.IOSTREAM, LK.IOENC}, false),
+    (LK.Ssetlocale, Tuple{LK.IOSTREAM, Nothing}, false),
+    (LK.Ssetlocale, Tuple{LK.IOSTREAM, LK.PL_locale}, false),
     # P1: the limb count of a big integer (type-independent)
     (LK._limbs64, Tuple{BigInt}, false),
     _manifest_lb2b(_M1)...,

@@ -15,9 +15,13 @@
 #     enumerates several locales is NOT upstream's (rows must not enumerate more than one locale).
 #   * The strings are `String`s (upstream `wchar_t *`). `ls_to_wcs` reads the bytes of `localeconv()` as UTF-8: invalid UTF-8,
 #     or 16 or more characters (`LSTR_MAX`), print "Illegal locale string: ..." on stderr (`Sdprintf`) and give the fallback.
-#   * The kernel's streams carry no locale (`IOSTREAM` has no `locale` field): `Ssetlocale` in `set_locale/1`,
-#     `initDefaultsStreamsLocale` and `initStreamLocale` are NOT PORTED, and `locale(L)` of open/4 and set_stream/2 stays the
-#     refusal of src/os/pl-file.jl.
+#   * A stream holds a SNAPSHOT of its locale's three strings (`IOSTREAM.locale`, a `PL_locale`, src/os/pl-stream.jl), not the
+#     shared object: `setlocale/3`'s `update_locale` of the default locale does not reach a stream made before it (path to
+#     close: `PL_locale_rec` non-parametric and defined before `IOSTREAM`). `Snew` has no engine, so `initStreamLocale` is called
+#     by the creators that have one (`setupOutputRedirect`, `tellString`, `open/4`, `open_null_stream/1`,
+#     `set_standard_stream!`), and `initDefaultsStreamsLocale` by `initIO`; a stream made elsewhere (`Sopen_string`, the
+#     `Sopen_file`/`Sopenmem` of a library helper) has no locale (`nothing`: the C locale in format/2). `locale(L)` of open/4 and
+#     set_stream/2 and `stream_property(S, locale(L))` stay the refusal of src/os/pl-file.jl.
 #   * The blob type has no hook slots (`PL_blob_t` has none, as src/pl-dbref.jl): `acquire_locale_ref` is called by
 #     `unifyLocale` for an atom it has just made; `release_locale_ref`, `write_locale_ref`, `save_locale_ref` and
 #     `load_locale_ref` are NOT PORTED (no atom GC: a blob keeps its locale for ever). The blob's payload is the number of the
@@ -832,8 +836,8 @@ end
 
 # PORT: pl-locale.c set_locale as pl_set_locale1_va
 # (PRED_IMPL("set_locale", 1, set_locale, 0))
-# DIVERGES: the loop that sets the locale of the five standard streams (`Ssetlocale`) is NOT PORTED (see the header). As
-# upstream, the reference `getLocaleEx` acquired is not released when `l` is the current locale already.
+# DIVERGES: the standard streams are the five first of `ld.IO_streams` (`_PL_streams()`); `Ssetlocale` sets a snapshot (see the
+# header). As upstream, the reference `getLocaleEx` acquired is not released when `l` is the current locale already.
 "`set_locale(+Locale)`: make `Locale` the current locale (pl-locale.c)."
 function pl_set_locale1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -845,6 +849,11 @@ function pl_set_locale1_va(
     if l !== ol
         gd.locale.current = l                                   # already acquired
         ol === nothing || releaseLocale(ol)
+        snap = _locale_snapshot(l)
+        for i in 1:5                                            # set locale of standard streams
+            st = ld.IO_streams[i]
+            st === nothing || Ssetlocale(st, snap)
+        end
     end
     return FTRUE
 end
@@ -863,9 +872,43 @@ end
 
 # ── the C interface ──────────────────────────────────────────────────────────────────────────────────
 
+# ORIGINAL: the three strings of the locale object `l`, the snapshot a stream holds (src/os/pl-stream.jl `PL_locale`); the
+# grouping is copied, so a later change of `l` does not reach it.
+"The `PL_locale` view of `l`: its decimal point, thousands separator and (a copy of) its grouping."
+function _locale_snapshot(l::PL_locale_rec{T})::PL_locale where {T}
+    return PL_locale(l.decimal_point, l.thousands_sep, copy(l.grouping))
+end
+
+# PORT: pl-locale.c initStreamLocale
+# DIVERGES: the database is the argument and the stream gets a snapshot (see the header); `HAS_LD` is always true (one
+# thread): the current locale, the default locale if there is none yet.
+"Give the new stream `s` the current locale (pl-locale.c); `true`."
+function initStreamLocale(gd::PL_global_data{T}, s::IOSTREAM)::Bool where {T}
+    l = gd.locale.current
+    l === nothing && (l = gd.locale.default_locale)
+    l === nothing || Ssetlocale(s, _locale_snapshot(l))
+    return true
+end
+
+# PORT: pl-locale.c initDefaultsStreamsLocale
+# DIVERGES: the two streams are the arguments (upstream: the first two of `S__iob`, `Sinput` and `Soutput`), the locale the
+# database's default locale; a snapshot (see the header). Called by `initIO`, src/os/pl-file.jl.
+"Give `sin` and `sout` the default locale when they have none (pl-locale.c)."
+function initDefaultsStreamsLocale(
+    gd::PL_global_data{T}, sin::IOSTREAM, sout::IOSTREAM
+)::Nothing where {T}
+    l = gd.locale.default_locale
+    if l !== nothing
+        for s in (sin, sout)
+            s.locale === nothing && Ssetlocale(s, _locale_snapshot(l))
+        end
+    end
+    return nothing
+end
+
 # PORT: pl-locale.c initLocale
-# DIVERGES: the database is the argument (called by `setupProlog`, src/pl-setup.jl, where pl-setup.c:176 calls it);
-# `initDefaultsStreamsLocale` is NOT PORTED (see the header).
+# DIVERGES: the database is the argument (called by `setupProlog`, src/pl-setup.jl, where pl-setup.c:176 calls it); the
+# standard streams do not exist yet (`initIO` makes them per engine), `initDefaultsStreamsLocale` is called by it.
 "Register the locale blob type and make the default locale `default`, the system default and the current locale (pl-locale.c)."
 function initLocale!(gd::PL_global_data{T})::Nothing where {T}
     PL_register_blob_type(gd.atoms, locale_blob, builtin_atom("locale"))

@@ -192,6 +192,7 @@ function initIO(ld::PL_local_data)::Nothing
     serr = _std_stream(
         _std_io(Base.stderr, 2), SIO_STDIO | SIO_NBUF | SIO_OUTPUT | SIO_REPPLU
     )
+    initDefaultsStreamsLocale(_query_gd(ld), sin, sout)     # pl-locale.c initLocale: the first two streams get the default locale
     sin.position = sin.posbuf                       # position logging
     sout.position = sin.posbuf
     serr.position = sin.posbuf
@@ -233,6 +234,7 @@ function set_standard_stream!(
         SIO_STDIO | SIO_NBUF | SIO_OUTPUT | SIO_REPPLU
     end
     s = _std_stream(io, flags)::IOSTREAM
+    initStreamLocale(_query_gd(ld), s)              # pl-stream.c Snew: a new stream gets the current locale
     s.position = s.posbuf
     old = ld.IO_streams[which + 1]
     old === nothing || (old.flags & SIO_OUTPUT) == 0 || Sflush(old)
@@ -1106,6 +1108,7 @@ function openStream(
         )
         return nothing
     end
+    initStreamLocale(gd, s)                                     # pl-stream.c Snew
     setFileNameStream(gd, s, mk_sym(T, Symbol(path)))
 
     s.encoding = enc
@@ -1202,6 +1205,7 @@ function pl_open_null_stream1_va(
 )::foreign_t where {T}
     sflags = SIO_NBUF | SIO_RECORDPOS | SIO_OUTPUT | SIO_TEXT
     s = Snew(nothing, sflags, Snullfunctions)
+    initStreamLocale(_query_gd(ld), s)                      # pl-stream.c Snew
     s.encoding = ENC_UTF8
     return PL_unify_stream_or_alias(ld, PL__t0, s) ? FTRUE : FFALSE
 end
@@ -3748,6 +3752,7 @@ function setupOutputRedirect(
         ctx.size[] = 0
         stream = Sopenmem(ctx.data, ctx.size, "w")
         stream === nothing && error("setupOutputRedirect: Sopenmem")
+        initStreamLocale(_query_gd(ld), stream)         # pl-stream.c Snew
         stream.encoding = ENC_UTF8
         ctx.stream = stream
     end
@@ -3876,6 +3881,7 @@ function tellString(
 )::Bool
     stream = Sopenmem(bufp, sizep, "w")
     stream === nothing && error("tellString: Sopenmem")
+    initStreamLocale(_query_gd(ld), stream)                     # pl-stream.c Snew
     stream.encoding = enc
     pushOutputContext(ld, stream)
 
