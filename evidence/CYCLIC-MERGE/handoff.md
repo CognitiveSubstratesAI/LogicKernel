@@ -29,3 +29,5 @@ Plan (acyclic terms keep the value path, so only cyclic ones use the new code):
 ## Julia step list (nothing run)
 fmt (`tools/warm.sh fmt`: the replayed cy rows in test_term_hash_pred_swipl.jl were wrapped by hand); `tools/warm.sh check` (manifest: hash_prefix! row; kwarg methods are excluded from owned_methods); per-file runs on all three term types: test_term_hash_pred_swipl.jl, test_variant_swipl.jl, test_bootpred3_swipl.jl, test_termhash.jl, test_hash.jl; test_type_discipline.jl; r2 floor measure (r2_collect: 152 expected after part 1, 151 after part 2); upstream files test_hash, test_acyclic, test_factorize re-measured; then mutants THASH1.py + BOOTPREDSUB.py.
 Daemon: not used by this agent; I do not know lanes.conf state (dispatcher's).
+
+## PART 2 DONE (CYCLIC-MERGE-2, edit-only, nothing run): commits 38d9226a (code + manifest + owner row + floor 151), 32026116 and 4d7a1422 (rows cy20-cy40, `_TH_CY_KNOWN` gone), 267fe720 (THASH1 M93-M127). The TO DO list above is DONE except the Julia steps; the full mapping, the DIVERGES, the not-mutated reasons and the Julia step list are in ~/backups/lk-reports/cyclic_merge.md (section Part 2).
