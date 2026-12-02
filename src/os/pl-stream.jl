@@ -901,7 +901,8 @@ function put_code(c::Int, s::IOSTREAM)::Int
     else
         throw(
             NotPortedError{Nothing}(
-                nothing, "put_code: encoding $enc", "UTF-8, UTF-16 and wchar only (ENC_ANSI, R1)"
+                nothing, "put_code: encoding $enc",
+                "UTF-8, UTF-16 and wchar only (ENC_ANSI, R1)"
             )
         )
     end
@@ -939,7 +940,8 @@ function Scanrepresent(c::Int, s::IOSTREAM)::Int
     end
     throw(
         NotPortedError{Nothing}(
-            nothing, "Scanrepresent: encoding $enc", "UTF-8, UTF-16 and wchar only (ENC_ANSI, R1)"
+            nothing, "Scanrepresent: encoding $enc",
+            "UTF-8, UTF-16 and wchar only (ENC_ANSI, R1)"
         )
     )
 end
@@ -1051,7 +1053,8 @@ function Sgetcode(s::IOSTREAM)::Int
         else
             throw(
                 NotPortedError{Nothing}(
-                    nothing, "Sgetcode: encoding $enc", "UTF-8, UTF-16 and wchar only (ENC_ANSI, R1)"
+                    nothing, "Sgetcode: encoding $enc",
+                    "UTF-8, UTF-16 and wchar only (ENC_ANSI, R1)"
                 )
             )
         end

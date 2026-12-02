@@ -987,7 +987,8 @@ end
 # `PL_WRT_QUOTED`: its `write` hook, here `writeAtom`) and compares the bytes with the text read.
 "Whether the blob `sym` writes (quoted, UTF-8) as the first `len` bytes of `text`."
 function _live_blob_writes_as(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, sym::T, text::AbstractVector{UInt8}, len::Int
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sym::T, text::AbstractVector{UInt8},
+    len::Int
 )::Bool where {T}
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     outlen = Ref(0)
@@ -1019,7 +1020,8 @@ atoms whose word is `addr` if `by_addr`, else those of the blob type named `type
 0 if there is no match or more than one (`ambiguous`) (pl-atom.c).
 """
 function scanLiveBlobs(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String, addr::UInt64, by_addr::Bool,
+    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String, addr::UInt64,
+    by_addr::Bool,
     text::AbstractVector{UInt8}, len::Int
 )::Tuple{UInt64, Bool} where {T}
     atoms = ld.atoms
@@ -1071,7 +1073,8 @@ The blob of type `type_name` that writes as `text`, or 0 if there is no match or
 The printed form is not an identity: resolving is best-effort.
 """
 function lookupLiveBlob(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String, text::AbstractVector{UInt8}, len::Int
+    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String,
+    text::AbstractVector{UInt8}, len::Int
 )::UInt64 where {T}
     addr = blob_address(text, len)
     if addr !== nothing
@@ -1092,7 +1095,8 @@ The blob for `read_term/2,3` reading `<type>(...)`: if `resolve`, a live blob th
 blob (pl-atom.c).
 """
 function newDeadBlob(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String, text::AbstractVector{UInt8}, len::Int,
+    gd::PL_global_data{T}, ld::PL_local_data{T}, type_name::String,
+    text::AbstractVector{UInt8}, len::Int,
     resolve::Bool
 )::UInt64 where {T}
     if resolve

@@ -3582,7 +3582,8 @@ function complex_term(
         stack,
         pframe{T}(
             stop, positions, pin, copy_cterm_state(cstate), copy_op_entry(in_op), maxpri,
-            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, nothing, 0, 0, 0, 0, nothing, 0, 0, "", 0, 0,
+            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, nothing, 0, 0, 0, 0,
+            nothing, 0, 0, "", 0, 0,
             0, 0, 0                                         # qq_av, qq_pv, qq_result
         )
     )
@@ -4318,7 +4319,9 @@ function parse_quasi_quotations(rd::read_data{T})::Bool where {T}
                     av
                 )
                 ex = Ref(0)
-                rc = callProlog(gd, ld, MODULE_system(gd).index, av, PL_Q_CATCH_EXCEPTION, ex)
+                rc = callProlog(
+                    gd, ld, MODULE_system(gd).index, av, PL_Q_CATCH_EXCEPTION, ex
+                )
                 rc && return true
                 if ex[] != 0
                     PL_put_term(ld, rd.exception, ex[])
@@ -4802,10 +4805,10 @@ function is_singleton(var::variable, type::Int, rd::read_data{T})::Bool where {T
     name = view(var.name, 1:(var.namelen))
     if var.times == 1 &&
         (
-            (type == IS_SINGLETON && warn_singleton(name)) ||
-            type == LIST_SINGLETONS ||
-            (type == IS_MULTITON && warn_multiton(name))
-        )
+        (type == IS_SINGLETON && warn_singleton(name)) ||
+        type == LIST_SINGLETONS ||
+        (type == IS_MULTITON && warn_multiton(name))
+    )
         if rd.qq != 0
             ld = rd.ld
             tail = PL_copy_term_ref(ld, rd.qq)

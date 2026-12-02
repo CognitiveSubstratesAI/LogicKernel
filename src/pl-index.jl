@@ -2811,11 +2811,11 @@ function unify_index_property(
 
     (
         PL_unify_int64(ld, values + 2, ip.buckets) &&
-            PL_unify_float(ld, values + 3, Float64(ip.speedup)) &&
-            PL_unify_bool(ld, values + 4, ip.list) &&
-            PL_unify_int64(ld, values + 5, ip.size) &&
-            PL_unify_bool(ld, values + 6, ip.realised) &&
-            PL_unify_int64(ld, values + 7, ip.collisions)
+        PL_unify_float(ld, values + 3, Float64(ip.speedup)) &&
+        PL_unify_bool(ld, values + 4, ip.list) &&
+        PL_unify_int64(ld, values + 5, ip.size) &&
+        PL_unify_bool(ld, values + 6, ip.realised) &&
+        PL_unify_int64(ld, values + 7, ip.collisions)
     ) || return false
 
     keys, tag = init_index_keys(ld, T)

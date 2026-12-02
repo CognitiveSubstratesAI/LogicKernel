@@ -1162,7 +1162,8 @@ function pl_blob2_va(
         a = PL_get_atom(ld, A1)
         if a !== nothing && is_blob(a)
             dead = deadBlobType(ld.atoms, blob_handle(a))
-            dead === nothing || return PL_unify_atom(ld, A2, mk_sym(T, Symbol(dead))) ? FTRUE : FFALSE
+            dead === nothing ||
+                return PL_unify_atom(ld, A2, mk_sym(T, Symbol(dead))) ? FTRUE : FFALSE
         end
     end
     return PL_unify_atom(ld, A2, mk_sym(T, Symbol(name))) ? FTRUE : FFALSE

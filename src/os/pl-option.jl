@@ -119,7 +119,9 @@ end
 function dict_options(
     ld::PL_local_data{T}, dict::term_t, flags::Int, opttype::String, specs::S,
     values::Vector{Union{Nothing, Bool, Int, T}}
-)::Union{Nothing, Vector{Union{Nothing, Bool, Int, T}}} where {T, S <: Tuple{Vararg{PL_option_t}}}
+)::Union{
+    Nothing, Vector{Union{Nothing, Bool, Int, T}}
+} where {T, S <: Tuple{Vararg{PL_option_t}}}
     ctx = DictoptCtx{T, S}(ld, specs, values, opttype, flags)
     rc = pl_for_dict(ld, dict, dict_option, ctx, 0)
     return rc == 0 ? values : nothing

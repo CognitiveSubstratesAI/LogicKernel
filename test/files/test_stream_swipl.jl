@@ -162,7 +162,9 @@ end
         return sizep[] == 0 ? UInt8[] : bufp[][1:sizep[]]
     end
     function readall(enc, bytes)
-        r = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r")
+        r = LK.Sopenmem(
+            Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r"
+        )
         r.encoding = enc
         out = Int[]
         msgs = Union{Nothing, String}[]
@@ -186,12 +188,18 @@ end
     @test readall(LK.ENC_UTF16BE, be) == (codes, fill(nothing, 4))
     @test readall(LK.ENC_WCHAR, wc) == (codes, fill(nothing, 4))
     # a lone trail surrogate, a lead without its trail, a lead at the end, an odd byte at the end
-    @test readall(LK.ENC_UTF16LE, UInt8[0x00, 0xdc]) == ([0xfffd], ["Lone UTF-16 trail surrogate"])
-    @test readall(LK.ENC_UTF16BE, UInt8[0xdc, 0x00]) == ([0xfffd], ["Lone UTF-16 trail surrogate"])
-    @test readall(LK.ENC_UTF16BE, UInt8[0xd8, 0x3d, 0x00, 0x41]) == ([0xfffd, 0x41], ["Illegal UTF-16 continuation", nothing])
-    @test readall(LK.ENC_UTF16BE, UInt8[0xd8, 0x3d]) == ([0xfffd], ["EOF in unicode character"])
-    @test readall(LK.ENC_UTF16LE, UInt8[0x41, 0x00, 0x42]) == ([0x41, 0xfffd], [nothing, "EOF in unicode character"])
-    @test readall(LK.ENC_WCHAR, UInt8[0x41, 0x00, 0x00]) == ([0xfffd], ["EOF in UCS character"])
+    @test readall(LK.ENC_UTF16LE, UInt8[0x00, 0xdc]) ==
+        ([0xfffd], ["Lone UTF-16 trail surrogate"])
+    @test readall(LK.ENC_UTF16BE, UInt8[0xdc, 0x00]) ==
+        ([0xfffd], ["Lone UTF-16 trail surrogate"])
+    @test readall(LK.ENC_UTF16BE, UInt8[0xd8, 0x3d, 0x00, 0x41]) ==
+        ([0xfffd, 0x41], ["Illegal UTF-16 continuation", nothing])
+    @test readall(LK.ENC_UTF16BE, UInt8[0xd8, 0x3d]) ==
+        ([0xfffd], ["EOF in unicode character"])
+    @test readall(LK.ENC_UTF16LE, UInt8[0x41, 0x00, 0x42]) ==
+        ([0x41, 0xfffd], [nothing, "EOF in unicode character"])
+    @test readall(LK.ENC_WCHAR, UInt8[0x41, 0x00, 0x00]) ==
+        ([0xfffd], ["EOF in UCS character"])
     # a surrogate code point is not written in any encoding
     for enc in (LK.ENC_UTF16LE, LK.ENC_UTF16BE, LK.ENC_WCHAR)
         s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(nothing), Ref(0), "w")

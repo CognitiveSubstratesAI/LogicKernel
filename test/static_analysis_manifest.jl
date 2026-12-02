@@ -265,7 +265,11 @@ _manifest_per_type(T) = (
         false
     ),
     (LK.compareStandard_cells, Tuple{LK.PL_local_data{T}, Int, Int, Bool}, false),
-    (LK.compareStandardOrder_cells, Tuple{LK.PL_local_data{T}, Int, Int, Vector{Int}}, false),
+    (
+        LK.compareStandardOrder_cells,
+        Tuple{LK.PL_local_data{T}, Int, Int, Vector{Int}},
+        false
+    ),
     (LK.raiseIncomparable, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK._identical_atomic, Tuple{LK.PL_local_data{T}, Int, T}, false),
     # the occurs check on cells (L1d step 2): the visited stack may grow; the boundary allocates
@@ -1249,7 +1253,11 @@ function _manifest_index(T)
         (LK.writeAtom, Tuple{T, LK.write_options{T}}, false),
         # BLOB-READ-2: the live-blob scan of blob(resolve) (src/pl-write.jl)
         (LK._live_blob_writes_as, Tuple{GD, LD, T, Vector{UInt8}, Int64}, false),
-        (LK.scanLiveBlobs, Tuple{GD, LD, String, UInt64, Bool, Vector{UInt8}, Int64}, false),
+        (
+            LK.scanLiveBlobs,
+            Tuple{GD, LD, String, UInt64, Bool, Vector{UInt8}, Int64},
+            false
+        ),
         (LK.lookupLiveBlob, Tuple{GD, LD, String, Vector{UInt8}, Int64}, false),
         (LK.newDeadBlob, Tuple{GD, LD, String, Vector{UInt8}, Int64, Bool}, false),
         (LK._wr_value, Tuple{LD, Int64}, false),         # L1d step 7b: a value read on its word
@@ -1916,11 +1924,23 @@ function _manifest_index(T)
         # the sort family on cells (L1d step 9)
         (LK.skip_list_cells, Tuple{LD, Int}, false),
         (LK._is_list_word, Tuple{LD, UInt8, UInt64}, true),
-        (LK._sort_compare, Tuple{LD, LK.List_Record_cells, Int, Int, LK.sort_order, Vector{Int}}, false),
+        (
+            LK._sort_compare,
+            Tuple{LD, LK.List_Record_cells, Int, Int, LK.sort_order, Vector{Int}},
+            false
+        ),
         (LK.nat_sort, Tuple{LD, LK.List_Record_cells, Int, Bool, LK.sort_order}, false),
         (
             LK.nat_sort,
-            Tuple{LD, LK.List_Record_cells, Int, Bool, LK.sort_order, Vector{Int}, Base.RefValue{Int}},
+            Tuple{
+                LD,
+                LK.List_Record_cells,
+                Int,
+                Bool,
+                LK.sort_order,
+                Vector{Int},
+                Base.RefValue{Int}
+            },
             false
         ),
         (
@@ -2694,7 +2714,11 @@ function _manifest_index(T)
         (LK.pl_current_predicate, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
         (LK._cur_enum_clean!, Tuple{GD, LD, Int}, false),
         (LK.pl_current_predicate1_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
-        (LK.pl_foreign_predicate_source2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # PR1
+        (
+            LK.pl_foreign_predicate_source2_va,
+            Tuple{LD, Int, Int, LK.foreign_context{T}},
+            false
+        ),   # PR1
         (LK.unify_meta_argument, Tuple{LD, Int, D, Int}, false),
         (LK.unify_meta_pattern, Tuple{LD, PR, Int}, false),
         (LK.num_visible_clauses, Tuple{GD, D, Bool}, false),
@@ -3967,7 +3991,11 @@ _index_entry_points(T) = (
     (LK.unify_index_pattern, Tuple{LK.Definition{T}}, false),
     # the `indexed(L)` dicts (src/pl-index.jl) and PL_put_dict (src/pl-dict.jl)
     (LK.unify_index_pattern, Tuple{LK.PL_local_data{T}, LK.Definition{T}, Int}, false),
-    (LK.unify_index_property, Tuple{LK.PL_local_data{T}, Type{T}, Int, LK.index_property}, false),
+    (
+        LK.unify_index_property,
+        Tuple{LK.PL_local_data{T}, Type{T}, Int, LK.index_property},
+        false
+    ),
     (LK.init_index_keys, Tuple{LK.PL_local_data{T}, Type{T}}, false),
     (LK.put_args, Tuple{LK.PL_local_data{T}, Int, Vector{Int}}, false),
     (
@@ -4079,7 +4107,8 @@ _index_entry_points(T) = (
         f in (
             LK.pl_prompt2_va, LK.pl_prompt1_1_va, LK.pl_push_input_context1_va,
             LK.pl_pop_input_context0_va, LK.pl_input_context1_va, LK.pl_ttyflush0_va,
-            LK.pl_is_stream1_va, LK.pl_dalias_stream2_va, LK.pl_flush_output0_va, LK.pl_flush_output1_va,
+            LK.pl_is_stream1_va, LK.pl_dalias_stream2_va, LK.pl_flush_output0_va,
+            LK.pl_flush_output1_va,
             LK.pl_get_char2_va, LK.pl_peek_char2_va, LK.pl_skip2_va,
             LK.pl_get_char1_va, LK.pl_peek_char1_va, LK.pl_peek_code1_va,
             LK.pl_peek_code2_va,

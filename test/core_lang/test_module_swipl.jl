@@ -610,7 +610,7 @@ end
     @test _call(gd, ld, "set_module", [ps(0)])[1] === :true
     @test m.code_limit == 0
     @test LK.compileClause(gd, ld, _tlf("f", lk_gnd(_TL, 99)), nothing, pr, m) isa
-          LK.Clause{_TL}
+        LK.Clause{_TL}
 end
 
 @testset "MODULE_parse: the source module while loading, else the typein module" begin

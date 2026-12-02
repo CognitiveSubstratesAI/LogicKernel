@@ -509,7 +509,10 @@ end
     # not vacuous: the pins hold answers of every kind the comparison can fail on
     @test count(l -> occursin("a[121,101,115]", l), _BD_PINNED) >= 6      # yes
     @test count(l -> occursin("a[110,111]", l), _BD_PINNED) >= 5          # no
-    @test count(l -> occursin("a[60,115,116,114,101,97,109,62,40,48,120,49,50,51,52,41]", l), _BD_PINNED) >= 5   # <stream>(0x1234) written back
+    @test count(
+        l -> occursin("a[60,115,116,114,101,97,109,62,40,48,120,49,50,51,52,41]", l),
+        _BD_PINNED
+    ) >= 5   # <stream>(0x1234) written back
     @test count(l -> occursin("c[114,97,105,115,101,100]", l), _BD_PINNED) >= 1     # raised(...)
     @test count(l -> occursin("c[45]/2(", l), _BD_PINNED) >= 3                      # positions
 end
@@ -548,7 +551,7 @@ end
     ld = LK.PL_local_data{_BD}(gd)
     @test LK.newDeadBlob(gd, ld, "stream", t, length(t), true) != a   # resolve: no live blob writes as this text, so a dead one, a new atom
     for (txt, want) in (("<no_such_blob_type>(0x1)", "no_such_blob_type"), ("<t>()", "t"),
-                        ("<>(x)", ""), ("<ab", nothing), ("x<a>", nothing), ("<", nothing))
+        ("<>(x)", ""), ("<ab", nothing), ("x<a>", nothing), ("<", nothing))
         w = LK.newDeadBlob(at, "", bytes(txt), ncodeunits(txt))
         @test LK.deadBlobType(at, w) == want
     end
@@ -589,7 +592,8 @@ end
     @test LK.lookupLiveBlob(gd, ld, "stream", t1, length(t1)) == w1
     @test LK.lookupLiveBlob(gd, ld, "stream", t2, length(t2)) == w2
     @test LK.scanLiveBlobs(gd, ld, "", w1, true, t1, length(t1)) == (w1, false)
-    @test LK.scanLiveBlobs(gd, ld, "stream", UInt64(0), false, t2, length(t2)) == (w2, false)
+    @test LK.scanLiveBlobs(gd, ld, "stream", UInt64(0), false, t2, length(t2)) ==
+        (w2, false)
     # a candidate of another address or another type is not the blob
     @test LK.scanLiveBlobs(gd, ld, "", w1, true, t2, length(t2)) == (0, false)
     @test LK.scanLiveBlobs(gd, ld, "clause", UInt64(0), false, t1, length(t1)) == (0, false)
@@ -613,7 +617,8 @@ end
     @test LK.lookupLiveBlob(gd, ld, "unavailable", u, length(u)) == a
     b = LK.newDeadBlob(gd.atoms, "", u, length(u))
     LK._blob_term!(gd.atoms, ld.atom_symbols, _BD, b)
-    @test LK.scanLiveBlobs(gd, ld, "unavailable", UInt64(0), false, u, length(u)) == (0, true)
+    @test LK.scanLiveBlobs(gd, ld, "unavailable", UInt64(0), false, u, length(u)) ==
+        (0, true)
     @test LK.lookupLiveBlob(gd, ld, "unavailable", u, length(u)) == 0
     c = LK.newDeadBlob(gd, ld, "unavailable", u, length(u), true)
     @test c != a && c != b
@@ -645,6 +650,7 @@ end
     ow, otxt = own
     @test LK.blob_address(otxt, length(otxt)) == ow
     @test LK.lookupLiveBlob(gd, ld, "foo", otxt, length(otxt)) == ow
-    @test LK.scanLiveBlobs(gd, ld, "foo", UInt64(0), false, otxt, length(otxt)) == (0, false)   # by type: no atom has the type `foo`
+    @test LK.scanLiveBlobs(gd, ld, "foo", UInt64(0), false, otxt, length(otxt)) ==
+        (0, false)   # by type: no atom has the type `foo`
     @test LK.scanLiveBlobs(gd, ld, "", ow, true, otxt, length(otxt)) == (ow, false)
 end

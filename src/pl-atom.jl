@@ -2590,7 +2590,10 @@ function blob_address(text::AbstractVector{UInt8}, len::Int)::Union{Nothing, UIn
         end
         d += 1
     end
-    (d == s + 3 || d == len + 1 || (text[d] != UInt8(',') && text[d] != UInt8(')')) || addr == 0) &&
+    (
+        d == s + 3 || d == len + 1 || (text[d] != UInt8(',') && text[d] != UInt8(')')) ||
+        addr == 0
+    ) &&
         return nothing
     return addr
 end

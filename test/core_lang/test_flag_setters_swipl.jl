@@ -317,7 +317,9 @@ end
     @test endswith(_fs_query(gd, ld, "w_agc"), "a" * _fs_codes("ok") * ")")
     @test gd.atoms.margin == 7
     line = _fs_query(gd, ld, "w_neg")
-    @test occursin("c" * _fs_codes("representation_error") * "/1(a" * _fs_codes("size_t") * ")", line)
+    @test occursin(
+        "c" * _fs_codes("representation_error") * "/1(a" * _fs_codes("size_t") * ")", line
+    )
     @test gd.atoms.margin == 7
 end
 

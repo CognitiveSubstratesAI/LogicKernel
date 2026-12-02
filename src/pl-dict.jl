@@ -483,7 +483,8 @@ end
 # their exact size and `gTop` is lowered by `size` on a duplicate key, as upstream's `gTop -= size`.
 "Make the term reference `t` hold the dict of tag `tag` with the `len` key words `keys` and the values the references `values`... hold (pl-fli.c)."
 function PL_put_dict(
-    ld::PL_local_data{T}, t::term_t, tag::Union{Nothing, word}, len::Int, keys::Vector{word},
+    ld::PL_local_data{T}, t::term_t, tag::Union{Nothing, word}, len::Int,
+    keys::Vector{word},
     values::term_t
 )::Bool where {T}
     size = len * 2 + 2
