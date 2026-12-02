@@ -19,7 +19,8 @@
 # 'Cannot join detached thread') with is_thread true, d3 existence_error(thread,<thread>) with is_thread false, m1 permission_error(join,
 # thread,main) context(thread_join/2,'Cannot join self'), i1 true, i2 false, i3 false, x1 existence_error(thread,<thread>),
 # c1 uninstantiation_error(foo) context(thread_create/3,'2-nd argument'), c2 type_error(callable,1), z1 0, q1 200 200.
-# tc01 needs the queue's lock (THR-C1 piece 3: src/pl-queue.jl drops the queue mutex): with 4 Julia threads it is a stress row of that lock.
+# tc01 runs on the queue's own lock (THR-C1 piece 3: `message_queue.mutex` of src/pl-incl.jl, taken by get_message_queue and held across queue_message!/
+# get_message!): with 4 Julia threads it is a stress row of that lock; tc_get reads the 200 messages with timeout(0) (one scan, no wait).
 # NOT RUN when written (edit-only, 2026-12-02): every row is "UNVERIFIED on the kernel: the gate decides".
 using Test, LogicKernel
 const LK = LogicKernel

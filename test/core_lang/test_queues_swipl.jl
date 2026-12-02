@@ -11,9 +11,11 @@
 #   * QUIRK (qp03, qp05): a thread's queue has no name (q->id is 0), yet `message_queue_property(main, alias(A))` SUCCEEDS with A unbound.
 #   * DIVERGES, rows run only on the kernel (`_TQ_KD`): the queue properties of `message_queue_property(Q, P)` with Q unbound come in CREATION
 #     order (upstream: hash order); no row pins that order (every enumerating row is sorted or has one answer).
-#   * REFUSED by name (TH1), kernel only (never run in swipl: it would wait for ever): qr01-qr12, each its own database (a NotPortedError ends
-#     the run); each asserts the exception's step, culprit and `what`.
-#   * With a deadline the kernel fails AT ONCE where swipl sleeps until it: the rows use `timeout(0)`, `timeout(0.01)` and a past deadline.
+#   * THE BLOCKING WAITS (THR-C1 piece 3, qr01-qr12 and qw01-qw04): a wait is released by a second thread (or a short timeout), the way swipl's
+#     are. The kernel's `thread_create/3` is not a Prolog predicate until THR-FLIP, so the releasers are made from Julia (`pl_thread_create`)
+#     before the rows run; the rows were run in swipl 10.1.20 with the same program (the threads made by `thread_create/3`): all 16 answers equal.
+#     The queues are NAMED (alias), the releaser thread existing before the row's queue; qr10's engine too (alias).
+#   * With a deadline the kernel WAITS until it, as swipl does: the rows use `timeout(0)`, `timeout(0.01)`, a past deadline, and ns1/qw02/qw03 `timeout(0.1)`.
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -663,14 +665,42 @@ function _tq_file()::Tuple{String, Vector{String}}
     return f, ["t_$id" for id in _TQ_IDS]
 end
 
+"A new term reference holding `t`."
+function _tq_ref(ld, t)
+    r = LK.PL_new_term_ref(ld)
+    LK.putSlotValue!(ld, r + 1, t, LK.PutVarMap())
+    return r
+end
+
+"`thread_create(Name, _, [alias(Name), detached(true)])`: a thread running the atom `Name` as its goal, made from Julia (see the header)."
+function _tq_spawn(ld, name::String)::Bool
+    fid = LK.PL_open_foreign_frame(ld)
+    opts = LK.PL_new_term_ref(ld)
+    LK.PL_put_nil(ld, opts)
+    for o in (mk_expr(_TQ, _TQ[_tqs("detached"), _tqs("true")]), mk_expr(_TQ, _TQ[_tqs("alias"), _tqs(name)]))
+        LK.PL_cons_list(ld, opts, _tq_ref(ld, o), opts)
+    end
+    idr = LK.PL_new_term_ref(ld)
+    rc = LK.pl_thread_create(ld, _tq_ref(ld, _tqs(name)), idr, opts)
+    LK.PL_close_foreign_frame(ld, fid)
+    return rc == LK.FTRUE
+end
+
 """
-The kernel's lines for `names` after consulting `path`, as the driver writes swipl's, in a FRESH database. A NotPortedError ends
-the run with the line `<name> notported <step> <what>` (the query is abandoned with the database).
+The kernel's lines for `names` after consulting `path`, as the driver writes swipl's, in a FRESH database; `threads` are started from Julia
+after the load (goal and alias = the name). A NotPortedError ends the run with the line `<name> notported <step> <what>` (the query is
+abandoned with the database).
 """
-function _tq_kernel(path::String, names::Vector{String})
+function _tq_kernel(path::String, names::Vector{String}; threads::Vector{String}=String[])
     gd = LK.PL_global_data{_TQ}()
     ld = LK.PL_local_data{_TQ}(gd)
     st, ball = LK.load_file!(gd, ld, path)
+    if !isempty(threads)
+        ld.GD = gd                                                  # (the thread functions run outside a query)
+        for th in threads
+            _tq_spawn(ld, th) || error("thread_create($th) failed")
+        end
+    end
     out = [st === :ok ? "ok" : "exc " * _tq_enc(ball::_TQ)]
     for name in names
         proc = LK.isCurrentProcedure(sym_key(_tqs(name)), 1, LK.MODULE_user(gd))
@@ -759,44 +789,96 @@ end
     @test sort(collect(keys(_TQ_KD))) == ["qa01", "qa02"]
 end
 
-# REFUSED by name, owner TH1, kernel only (id, goal, culprit, `what`): swipl WAITS for a message (or a drain) that no other thread can send:
-# pin swipl cannot answer (it waits forever). The kernel refuses with a NotPortedError of step TH1.
-const _TQ_WAIT_GET = "thread_get_message/N: an empty queue, or one with no matching message, and no other thread to send (blocking wait)"
-const _TQ_WAIT_SEND = "thread_send_message/N: a full queue with no other thread to drain it (blocking send)"
-const _TQ_REFUSED = [
-    ("qr01", raw"message_queue_create(Q), thread_get_message(Q, x)", "thread_get_message", _TQ_WAIT_GET),
-    ("qr02", raw"message_queue_create(Q), thread_send_message(Q, a), thread_get_message(Q, b)", "thread_get_message", _TQ_WAIT_GET),
-    ("qr03", raw"message_queue_create(Q), thread_get_message(Q, x, [])", "thread_get_message", _TQ_WAIT_GET),
-    ("qr04", raw"message_queue_create(Q), thread_get_message(Q, x, [signals(true)])", "thread_get_message", _TQ_WAIT_GET),
-    ("qr05", raw"thread_get_message(qr05_nothing)", "thread_get_message", _TQ_WAIT_GET),
-    ("qr06", raw"message_queue_create(Q, [max_size(1)]), thread_send_message(Q, a), thread_send_message(Q, b)", "thread_send_message", _TQ_WAIT_SEND),
-    ("qr07", raw"message_queue_create(Q, [max_size(1)]), thread_send_message(Q, a), thread_send_message(Q, b, [])", "thread_send_message", _TQ_WAIT_SEND),
-    ("qr08", raw"thread_get_message(main, qr08_nothing)", "thread_get_message", _TQ_WAIT_GET),
-    ("qr09", raw"message_queue_create(Q), thread_send_message(Q, a), message_queue_set(Q, max_size(1)), thread_send_message(Q, b)", "thread_send_message", _TQ_WAIT_SEND),
-    ("qr10", raw"engine_create(x, true, E), thread_get_message(E, x)", "thread_get_message", _TQ_WAIT_GET),
-    ("qr11", raw"message_queue_create(Q), thread_get_message(Q, x, [signals(0.5)])", "thread_get_message", _TQ_WAIT_GET),
-    ("qr12", raw"message_queue_create(Q, [max_size(1)]), thread_send_message(Q, a), thread_send_message(Q, b, [signals(false)])", "thread_send_message", _TQ_WAIT_SEND)
-]
+# THE BLOCKING WAITS (THR-C1 piece 3). The program (swipl 10.1.20 ran it with the threads made by `thread_create/3`): `rel_<id>` waits for `go` in
+# its own queue, sleeps 0.3 s, does the act that releases the row's wait, then tells main `done(<id>, ok)`; the row sends `go`, starts the clock, waits,
+# and `w_end` checks that at least 0.25 s passed and that the releaser finished (S = true; `timedout` after 5 s). qw01 reads `waiting(N)` while a
+# thread waits; qw02/qw03 are the deadline of a send to a full queue and of a get (0.1 s: `waited` = at least 0.1 s passed); qw04 destroys the queue
+# a thread waits on: the thread's get raises existence_error(message_queue, Q) with the context thread_get_message/2.
+const _TQ_WAIT_PROGRAM = raw"""
+waited(T0, W) :- get_time(T1), D is T1 - T0, ( D >= 0.25 -> W = waited ; W = early ).
+elapsed(T0, W) :- get_time(T1), D is T1 - T0, ( D >= 0.1 -> W = waited ; W = early ).
+w_go(Th, T0) :- thread_send_message(Th, go), get_time(T0).
+w_end(T0, Id, W, S) :- waited(T0, W), ( thread_get_message(main, done(Id, _), [timeout(5)]) -> S = true ; S = timedout ).
+rel(Id, Act) :- thread_get_message(go), sleep(0.3), call(Act), thread_send_message(main, done(Id, ok)).
+rel_qr01 :- rel(qr01, thread_send_message(qr01q, x)).
+rel_qr02 :- rel(qr02, thread_send_message(qr02q, b)).
+rel_qr03 :- rel(qr03, thread_send_message(qr03q, x)).
+rel_qr04 :- rel(qr04, thread_send_message(qr04q, x)).
+rel_qr05 :- rel(qr05, thread_send_message(main, qr05_nothing)).
+rel_qr06 :- rel(qr06, thread_get_message(qr06q, a)).
+rel_qr07 :- rel(qr07, thread_get_message(qr07q, a)).
+rel_qr08 :- rel(qr08, thread_send_message(main, qr08_nothing)).
+rel_qr09 :- rel(qr09, thread_get_message(qr09q, a)).
+rel_qr10 :- rel(qr10, thread_send_message(qr10e, x)).
+rel_qr11 :- rel(qr11, thread_send_message(qr11q, x)).
+rel_qr12 :- rel(qr12, thread_get_message(qr12q, a)).
+wt_qw01 :- thread_get_message(go), thread_get_message(qw01q, _), thread_send_message(main, done(qw01, ok)).
+wt_qw04 :- thread_get_message(go), catch(thread_get_message(qw04q, _), E, true), thread_send_message(main, done(qw04, E)).
+t_qr01(R) :- message_queue_create(_, [alias(qr01q)]), w_go(rel_qr01, T0), thread_get_message(qr01q, x), w_end(T0, qr01, W, S), R = r(W, S).
+t_qr02(R) :- message_queue_create(_, [alias(qr02q)]), thread_send_message(qr02q, a), w_go(rel_qr02, T0), thread_get_message(qr02q, b), w_end(T0, qr02, W, S), drain(qr02q, L), R = r(W, S, L).
+t_qr03(R) :- message_queue_create(_, [alias(qr03q)]), w_go(rel_qr03, T0), thread_get_message(qr03q, x, []), w_end(T0, qr03, W, S), R = r(W, S).
+t_qr04(R) :- message_queue_create(_, [alias(qr04q)]), w_go(rel_qr04, T0), thread_get_message(qr04q, x, [signals(true)]), w_end(T0, qr04, W, S), R = r(W, S).
+t_qr05(R) :- w_go(rel_qr05, T0), thread_self(Me), thread_get_message(qr05_nothing), w_end(T0, qr05, W, S), Me == main, R = r(W, S).
+t_qr06(R) :- message_queue_create(_, [alias(qr06q), max_size(1)]), thread_send_message(qr06q, a), w_go(rel_qr06, T0), thread_send_message(qr06q, b), w_end(T0, qr06, W, S), drain(qr06q, L), R = r(W, S, L).
+t_qr07(R) :- message_queue_create(_, [alias(qr07q), max_size(1)]), thread_send_message(qr07q, a), w_go(rel_qr07, T0), thread_send_message(qr07q, b, []), w_end(T0, qr07, W, S), drain(qr07q, L), R = r(W, S, L).
+t_qr08(R) :- w_go(rel_qr08, T0), thread_get_message(main, qr08_nothing), w_end(T0, qr08, W, S), R = r(W, S).
+t_qr09(R) :- message_queue_create(_, [alias(qr09q)]), thread_send_message(qr09q, a), message_queue_set(qr09q, max_size(1)), w_go(rel_qr09, T0), thread_send_message(qr09q, b), w_end(T0, qr09, W, S), drain(qr09q, L), R = r(W, S, L).
+t_qr10(R) :- engine_create(x, true, E, [alias(qr10e)]), w_go(rel_qr10, T0), thread_get_message(E, x), w_end(T0, qr10, W, S), engine_destroy(E), R = r(W, S).
+t_qr11(R) :- message_queue_create(_, [alias(qr11q)]), w_go(rel_qr11, T0), thread_get_message(qr11q, x, [signals(0.5)]), w_end(T0, qr11, W, S), R = r(W, S).
+t_qr12(R) :- message_queue_create(_, [alias(qr12q), max_size(1)]), thread_send_message(qr12q, a), w_go(rel_qr12, T0), thread_send_message(qr12q, b, [signals(false)]), w_end(T0, qr12, W, S), drain(qr12q, L), R = r(W, S, L).
+t_qw01(R) :- message_queue_create(Q, [alias(qw01q)]), thread_send_message(wt_qw01, go), sleep(0.3), message_queue_property(Q, waiting(N)), thread_send_message(Q, go), thread_get_message(main, done(qw01, _), [timeout(5)]), ( message_queue_property(Q, waiting(N1)) -> true ; N1 = none ), R = r(N, true, N1).
+t_qw02(R) :- message_queue_create(Q, [max_size(1)]), thread_send_message(Q, a), get_time(T0), ( thread_send_message(Q, b, [timeout(0.1)]) -> X = sent ; X = timedout ), elapsed(T0, W), drain(Q, L), R = r(X, W, L).
+t_qw03(R) :- message_queue_create(Q), get_time(T0), ( thread_get_message(Q, x, [timeout(0.1)]) -> X = got ; X = timedout ), elapsed(T0, W), R = r(X, W).
+t_qw04(R) :- message_queue_create(Q, [alias(qw04q)]), thread_send_message(wt_qw04, go), sleep(0.3), message_queue_destroy(Q), thread_get_message(main, done(qw04, E), [timeout(5)]), ( E = error(existence_error(message_queue, qw04q), context(system:thread_get_message/2, _)) -> R = destroyed ; R = E ).
+"""
+const _TQ_WAIT_IDS = ["qr01", "qr02", "qr03", "qr04", "qr05", "qr06", "qr07", "qr08", "qr09", "qr10", "qr11", "qr12", "qw01", "qw02", "qw03", "qw04"]
+const _TQ_WAIT_THREADS = ["rel_qr01", "rel_qr02", "rel_qr03", "rel_qr04", "rel_qr05", "rel_qr06", "rel_qr07", "rel_qr08", "rel_qr09", "rel_qr10", "rel_qr11", "rel_qr12", "wt_qw01", "wt_qw04"]
+_tq_row(id, r) = "t_$id " * _tq_c("t_$id", r)
+_tq_r(args...) = _tq_c("r", args...)
+const _TQ_WAIT_WANT = Dict{String, String}(
+    # the answers of swipl 10.1.20 (run 2026-12-02 on this program)
+    "qr01" => _tq_row("qr01", _tq_r(_tq_a("waited"), _tq_a("true"))),
+    "qr02" => _tq_row("qr02", _tq_r(_tq_a("waited"), _tq_a("true"), _tq_list([_tq_a("a")]))),
+    "qr03" => _tq_row("qr03", _tq_r(_tq_a("waited"), _tq_a("true"))),
+    "qr04" => _tq_row("qr04", _tq_r(_tq_a("waited"), _tq_a("true"))),
+    "qr05" => _tq_row("qr05", _tq_r(_tq_a("waited"), _tq_a("true"))),
+    "qr06" => _tq_row("qr06", _tq_r(_tq_a("waited"), _tq_a("true"), _tq_list([_tq_a("b")]))),
+    "qr07" => _tq_row("qr07", _tq_r(_tq_a("waited"), _tq_a("true"), _tq_list([_tq_a("b")]))),
+    "qr08" => _tq_row("qr08", _tq_r(_tq_a("waited"), _tq_a("true"))),
+    "qr09" => _tq_row("qr09", _tq_r(_tq_a("waited"), _tq_a("true"), _tq_list([_tq_a("b")]))),
+    "qr10" => _tq_row("qr10", _tq_r(_tq_a("waited"), _tq_a("true"))),
+    "qr11" => _tq_row("qr11", _tq_r(_tq_a("waited"), _tq_a("true"))),
+    "qr12" => _tq_row("qr12", _tq_r(_tq_a("waited"), _tq_a("true"), _tq_list([_tq_a("b")]))),
+    "qw01" => _tq_row("qw01", _tq_r("i1", _tq_a("true"), _tq_a("none"))),
+    "qw02" => _tq_row("qw02", _tq_r(_tq_a("timedout"), _tq_a("waited"), _tq_list([_tq_a("a")]))),
+    "qw03" => _tq_row("qw03", _tq_r(_tq_a("timedout"), _tq_a("waited"))),
+    "qw04" => _tq_row("qw04", _tq_a("destroyed"))
+)
 
-@testset "the twelve named refusals of the blocking waits, owner TH1 (qr01-qr12)" begin
-    for (id, g, culprit, what) in _TQ_REFUSED
-        f = joinpath(mktempdir(), "queues_refused.pl")
-        write(f, _TQ_PRELUDE * "t_$(id)(R) :- $(g), R = ok.\n")   # no catch/3: a NotPortedError is a Julia exception
-        kl, _, _, e = _tq_kernel(f, ["t_$id"])
-        @test e isa LK.NotPortedError
-        e isa LK.NotPortedError || continue
-        @test e.step == "TH1"
-        @test e.what == what
-        @test sym_text(e.culprit) == culprit
-        @test kl[end] == "t_$id notported TH1 $what"
+@testset "the blocking waits, released by a second thread or a deadline (qr01-qr12, qw01-qw04; swipl's answers)" begin
+    f = joinpath(mktempdir(), "queues_waits.pl")
+    write(f, _TQ_PRELUDE * _TQ_WAIT_PROGRAM)
+    kl, gd, ld, e = _tq_kernel(f, ["t_$id" for id in _TQ_WAIT_IDS]; threads=_TQ_WAIT_THREADS)
+    @test e === nothing
+    @test kl[1] == "ok"
+    @test length(kl) == length(_TQ_WAIT_IDS) + 1
+    for (k, id) in zip(kl[2:end], _TQ_WAIT_IDS)
+        k == _TQ_WAIT_WANT[id] || println(stderr, "  ours  ", k, "\n  want  ", _TQ_WAIT_WANT[id])
+        @test k == _TQ_WAIT_WANT[id]
     end
-    @test length(_TQ_REFUSED) == 12
-    @test count(r -> r[3] == "thread_get_message", _TQ_REFUSED) == 8
-    @test count(r -> r[3] == "thread_send_message", _TQ_REFUSED) == 4
+    @test length(_TQ_WAIT_IDS) == 16 && length(_TQ_WAIT_WANT) == 16 && length(_TQ_WAIT_THREADS) == 14
+    @test count(startswith("qr"), _TQ_WAIT_IDS) == 12
+    # white box: no waiter is left, qw04's queue is gone from the table
+    for (_, q) in gd.message_queues
+        @test q.waiting == 0
+        @test !q.destroyed
+    end
+    @test !haskey(gd.message_queues, sym_key(_tqs("qw04q")))
+    @test haskey(gd.message_queues, sym_key(_tqs("qw01q")))
 end
 
-@testset "with a deadline the same waits FAIL at once, no sleep (the DIVERGES of the one-thread form)" begin
-    # swipl waits until the deadline here; the kernel answers `false` immediately. Both rows ran in the main testset (qo01-qo04, qo32-qo35, qo57):
+@testset "with a deadline the same waits FAIL after it, as swipl's (the pins of the qo rows; ns1 waits 0.1 s)" begin
+    # swipl waits until the deadline here and the kernel now waits too; these rows ran in the main testset (qo01-qo04, qo32-qo35, qo57):
     # their pins are the failing line (the id alone), the kernel's line is the same.
     for id in ("qo01", "qo02", "qo03", "qo04", "qo32", "qo33", "qo34", "qo35", "qo57", "qm44")
         @test haskey(_TQ_PIN, id)
@@ -805,12 +887,14 @@ end
         @test _TQ_PIN[id] == "t_$id"
     end
     f = joinpath(mktempdir(), "queues_nosleep.pl")
-    write(f, "t_ns1(R) :- message_queue_create(Q), thread_get_message(Q, x, [timeout(30)]) -> R = got ; R = timedout.\n")
+    write(f, "t_ns1(R) :- message_queue_create(Q), thread_get_message(Q, x, [timeout(0.1)]) -> R = got ; R = timedout.\n")
     t0 = time()
     kl, _, _, e = _tq_kernel(f, ["t_ns1"])
+    t1 = time()
     @test e === nothing
     @test kl[end] == "t_ns1 " * _tq_c("t_ns1", _tq_a("timedout"))
-    @test time() - t0 < 20                                          # a wait of 30 s would show here
+    @test t1 - t0 >= 0.1                                            # the wait ran to its deadline
+    @test t1 - t0 < 20
 end
 
 @testset "the thirteen queue predicates are registered with upstream's flags (pl-thread.c:8870-8893)" begin
