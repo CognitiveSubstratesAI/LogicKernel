@@ -93,7 +93,9 @@ as the FIRST clause of `user:message_hook/3` (`CL_START`): the message_hook coll
 succeeds after it records, so a clause added behind it (`CL_END`) would never run. This clause records and fails, so the collector still sees the message.
 """
 function _tb_front_hook!(db::_RDB)
-    head = _rf("message_hook", _rf("break", _rs(:begin), _rv(1)), _rs(:informational), _rv(2))
+    head = _rf(
+        "message_hook", _rf("break", _rs(:begin), _rv(1)), _rs(:informational), _rv(2)
+    )
     body = _rconj(
         _rf("current_input", _rv(3)),
         _rite(
@@ -346,7 +348,8 @@ end
     @test LK.Scurin(ld) === other                                   # restored: the caller's stream
     @test ld.break_level == 0
     # the front clause failed, so the collector behind it saw both messages
-    @test _tb_breaks(ld; kinds=true) == ["m(informational,begin,1)", "m(informational,end,1)"]
+    @test _tb_breaks(ld; kinds=true) ==
+        ["m(informational,begin,1)", "m(informational,end,1)"]
 end
 
 @testset "pl_break1: the debugger is off inside and back afterwards (pl-pro.c:239-241, :259-260, :283-284; hand-written)" begin
