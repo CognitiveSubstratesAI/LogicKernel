@@ -323,7 +323,7 @@ const _CR_GOALS = [
     "read_term_from_atom('f(X)', T, [blob(_)])",
     "read_term_from_atom('f(X)', T, [blob(1)])",
     "read_term_from_atom('f(X)', T, [blob(\"dead\")])",
-    # (`<a>(f)` read in dead/resolve mode is the DIVERGES of RD1b: upstream builds a dead blob, the kernel refuses; rows rt320/rt321)
+    # (`<a>(f)` read in dead/resolve mode is a dead blob since BLOB-READ-1: rows rt320/rt321 of test_read_stream_swipl.jl, test_blob_dead_swipl.jl)
     "read_term_from_atom('<a>(f)', T, [blob(error)])"
 ]
 
