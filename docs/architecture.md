@@ -3569,7 +3569,7 @@ with `numberVars`, read_term_from_atom/3) is the next commit.
   interface), current input/output following; no locks (stream blobs and user aliases: since S1, below);
   `Sjulia_io` holds four concrete IO types (no dynamic dispatch) and a throwing IO is a write error
   (`io_error(write, Alias)`, message "I/O error": a Julia IO has no `errno`); `PL_scan_options`
-  returns the values (`nothing` where the list gives none); option dicts not ported (no dicts);
+  returns the values (`nothing` where the list gives none); option dicts are read as lists are (`dict_options`, PORT-SORT-NUMVARS-1);
   print/2 always reads the `print_write_options` flag's default, `[portray(true), quoted(true),
   numbervars(true)]` (boot/toplevel.pl; no flag table to change it).
 * **A standard alias with no stream** (docs/upstream_reports.md #13): at `get_stream_handle` the
