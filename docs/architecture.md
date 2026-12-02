@@ -824,7 +824,7 @@ fixed it or a public issue exists.
 | `src/pl-init.jl` | since HALT1, `PL_cleanup`, the clean-up `halt/1` ends with, in a reduced form (`exit_status` flag, `'$run_at_halt'/0` as one query, flush of the standard streams; the command line, the saved states and the foreign hook lists are left out), `_query_run_at_halt`, `MAX_HALT_CANCELLED`; `PL_halt`, `haltProlog` and `PL_abort_process` stay in `src/pl-fli.jl` (pl-fli.c), `signal_index` and `PL_get_signum_ex` in `src/pl-setup.jl`, `halt/1` in `src/pl-prims.jl`; see the HALT1 block | `src/pl-init.c` |
 | `src/pl-load.jl` | since FILESEX-1, the static-extension route of pl-load.c only (`activate_static_extension`, `'$activate_static_extension'/1`, the table `static_extensions`): how `use_foreign_library/1` reaches a library whose foreign half is ported to Julia (packages/clib/files.jl), the binding of its predicates being `bindForeign` in src/pl-fli.jl; the shared-object loader of pl-load.c is not ported | `src/pl-load.c` |
 | `src/pl-qlf.jl` | since LB3 (R2), the boot loop of pl-qlf.c with no state file (LD2): `compileFile` (see the file, read terms, `:- if`/`else`/`endif`, directives, clauses), `compileFileList`, `boot_from_source!` (pl-init.c's `bootsession` branch), `directiveClause`, `update_conditional_compilation`, the 8 write-side shells and the 14 predicates refused by name (`PL_predicates_from_wic`, src/pl-ext.jl) | `src/pl-qlf.c` |
-| `src/pl-dict.jl` | since BOOTPRED, dicts as pl-dict.c lays them out (`dict`/(2N+1), tag then value/key pairs sorted by the key word): `is_dict/1,2`, `dict_create/3`, `put_dict/3,4`, `select_dict/3`, `get_dict/3,5`, `dict_pairs/3`, `del_dict/4`, `:</2`, `>:</2`, `dict_same_keys/2`, `$get_dict_ex/3`, `$get_dict_kv/4,6,8` (`PL_predicates_from_dict`) with `dict_lookup_ptr`, `dict_order`, `dict_order_term_refs`, `PL_get_dict_ex`, `pl_for_dict` and their helpers; the reader reads dict syntax since RDDICT (src/pl-read.jl), the writer's dict arm, `is_most_general_dict/1`, the public `PL_for_dict`, `b_set_dict/3`, `nb_set_dict/3`, `nb_link_dict/3` and the functional notation's `./3` wait for their steps | `src/pl-dict.c`, `src/pl-dict.h`, `src/SWI-Prolog.h` |
+| `src/pl-dict.jl` | since BOOTPRED, dicts as pl-dict.c lays them out (`dict`/(2N+1), tag then value/key pairs sorted by the key word): `is_dict/1,2`, `dict_create/3`, `put_dict/3,4`, `select_dict/3`, `get_dict/3,5`, `dict_pairs/3`, `del_dict/4`, `:</2`, `>:</2`, `dict_same_keys/2`, `$get_dict_ex/3`, `$get_dict_kv/4,6,8` (`PL_predicates_from_dict`) with `dict_lookup_ptr`, `dict_order`, `dict_order_term_refs`, `PL_get_dict_ex`, `pl_for_dict` and their helpers; the reader reads dict syntax since RDDICT (src/pl-read.jl), the writer's dict arm, `is_most_general_dict/1`, the public `PL_for_dict`, `b_set_dict/3`, `nb_set_dict/3`, `nb_link_dict/3` and the functional notation's `./3` wait for their steps | `src/pl-dict.c`, `src/pl-dict.h`, `src/SWI-Prolog.h`, `src/pl-fli.c` |
 | `src/pl-rec.jl` | recorded terms (since V9g-b): `compileTermToHeap` — a term taken off the stacks, as a copy whose cyclic references are kept beside it instead of in the binding store — and `copyRecordToGlobal`, which puts it back with fresh variables whose standard order is the order of upstream's cells; `erase/1` and `instance/2` (with `fixup_ssu`) of a clause reference (since D1); the recorded database (`recorda/3`, `recorded/3`, `erase/1` and `instance/2` of a record) is not ported | `src/pl-rec.c` |
 | `src/pl-dbref.jl` | since R2 D1, database references: the clause blob type (`clause_blob`, registered by the database, `initDBRef!`), `lookup_clref`, `clause_clref`, `PL_unify_clref`, `PL_put_clref`, `PL_is_dbref`, `PL_get_dbref`, `PL_get_clref`, `acquire_clause_blob`/`release_clause_blob` (the `DBREF_CLAUSE` mark); the payload is the clause's number in `gd.clause_refs` (upstream: the pointer); the record blob is D2's | `src/pl-dbref.c`, `src/pl-dbref.h` |
 | `src/pl-rec.jl` | recorded terms (since V9g-b): `compileTermToHeap` — a term taken off the stacks, as a copy whose cyclic references are kept beside it instead of in the binding store — and `copyRecordToGlobal`, which puts it back with fresh variables whose standard order is the order of upstream's cells; `erase/1` and `instance/2` (with `fixup_ssu`) of a clause reference (since D1); since D2 the recorded database (`recorda/2,3`, `recordz/2,3`, `recorded/2,3`, `current_key/1`, the record branches of `erase/1` and `instance/2`: lists, keys, the `recorded` state, section D2 below) | `src/pl-rec.c` |
@@ -837,7 +837,7 @@ fixed it or a public issue exists.
 | `src/pl-arith.jl` | evaluation (`valueExpression`, `evalExpression`), the functions ported (`+`, `-`, `*`, unary `-`/`+`), `check_float`, `compareNumbers`, and the built-ins `is/2`, `</2`, `>/2`, `=</2`, `>=/2`, `=\=/2`, `=:=/2` (V6c1); since V8 `>>` and `<<` (`ar_shift`), `A_ADD_FC`'s `ar_add_si`, and the integer size checks (`int_bits_ok`, `check_int_bits`); since R1a `[Atom]` (`arithChar` through `charCode`); since R1c `ar_rdiv_mpz` (a rational read) and `PL_nan`; since arith-a and arith-b the functions of arith_funcs_design.md §2 (`ar_pow`, the libm functions, `pi`/`e`/`cputime`/`random`) | `src/pl-arith.c`, `src/pl-arith.h`, `src/pl-incl.h`, `src/pl-inline.h`, `src/os/pl-os.c` |
 | `src/pl-modul.jl` | the module table (`module_table`, a vector with a name index) and any module of it, created on its first name — `system`, `user`, `$`-modules, classes, flags, the super modules (`_lookupModule!`, `lookupModule`, `isCurrentModule`, `setSuperModule` and its helpers; since V5c, MOD1) — stripping `Module:` (`stripModuleName`, `stripModule`), and what a call of an undefined predicate reads: the `unknown` flag, inherited through the supers (`getUnknownModule`, `inheritUnknown`); since R1c the syntax flags a module is created with (SWI-7's); since MOD1 `set_module/1`, `'$module_property'/2`, `'$current_source_module'/1`, `'$current_typein_module'/1` and their setters, `add_import_module/3`, `delete_import_module/2`, `ReadingSource`, `MODULE_parse` | `src/pl-modul.c`, `src/pl-incl.h` |
 | `src/pl-op.jl` | the operator tables (since R1b): each module's table, `system`'s holding SWI's defaults (`initOperators!`), defining an operator (`defOperator!`, `op/3`) and looking one up through the supers (`currentOperator`, `priorityOperator`); what `current_op/3` enumerates (`scanVisibleOperators!`); since NF3 `current_op/3` and `'$local_op'/3` themselves, upstream's non-deterministic foreign predicates (`current_op_ndet`, `get_op_module`, their states a pool of the local data) | `src/pl-op.c` |
-| `src/pl-write.jl` | the writer: since R1c the NaN helpers the reader needs (`NaN_value`, `make_nan`: `1.5NaN`); since R1d the quoting rules the parser asks of a quoted name (`unquoted_atom`); since R1e's core the WRITER — the quoting rules with write options (`atomType`, `unquoted_text`, `bracketPairAtom`, …), the token layer (`needSpace`, `PutOpenToken`, `PutToken`, `putQuoted`), atoms, strings, integers, rationals and `'$VAR'`, `writeTerm2`'s state machine over an explicit stack (operators, block operators, lists and the dotted notation, `{}`, bracket pairs), `writeTopTerm` (a cyclic term refused; since group F, D-0123, written `@(Template, Substitutions)`) and `PL_write_term`; since group F `callPortray` calls user:portray/1 and write_term's `portray_goal`; since AV10 `writeAttVar`'s `attributes(portray)` calls `'$attvar':portray_attvar/1`; since R1e's floats `format_float` (Ryu's digits in pl-write.c's layout), `format_special_float`, `writeNaN`, `writeINF`; since R1e's write/1 family nl/0,1, write_term/2,3 (`pl_write_term3`, `bind_varnames`), write/writeq/writeln/print /1,2 (`do_write2`), since R1e's canonical write_canonical/1,2 | `src/pl-write.c`, `src/pl-incl.h` |
+| `src/pl-write.jl` | the writer: since R1c the NaN helpers the reader needs (`NaN_value`, `make_nan`: `1.5NaN`); since R1d the quoting rules the parser asks of a quoted name (`unquoted_atom`); since R1e's core the WRITER — the quoting rules with write options (`atomType`, `unquoted_text`, `bracketPairAtom`, …), the token layer (`needSpace`, `PutOpenToken`, `PutToken`, `putQuoted`), atoms, strings, integers, rationals and `'$VAR'`, `writeTerm2`'s state machine over an explicit stack (operators, block operators, lists and the dotted notation, `{}`, bracket pairs), `writeTopTerm` (a cyclic term refused; since group F, D-0123, written `@(Template, Substitutions)`) and `PL_write_term`; since group F `callPortray` calls user:portray/1 and write_term's `portray_goal`; since AV10 `writeAttVar`'s `attributes(portray)` calls `'$attvar':portray_attvar/1`; since R1e's floats `format_float` (Ryu's digits in pl-write.c's layout), `format_special_float`, `writeNaN`, `writeINF`; since R1e's write/1 family nl/0,1, write_term/2,3 (`pl_write_term3`, `bind_varnames`), write/writeq/writeln/print /1,2 (`do_write2`), since R1e's canonical write_canonical/1,2 | `src/pl-write.c`, `src/pl-incl.h`, `src/pl-atom.c` |
 | `src/pl-read.jl` | the reader (R1); since R1c its SCANNER: the Unicode classifiers over the map (`PlBlankW`, `PlIdContW`, …), the read buffer, `raw_read` (one term's text from a stream: comments dropped, positions kept, quoted items as written, the full stop), syntax errors with their location (`string(Text, CharNo)`, `file(…)`), numbers (`str_number`: every base syntax, digit groups, `1r3`, floats with `Inf`/`NaN`, other scripts' digits), escapes and quoted text (`escape_char`, `get_string`), the variable table (`lookupVariable`), the tokeniser (`get_token`); since R1d the PARSER — the term stack and `readValHandle` (the variables' order is swipl's), the operator queues and their resolution (`isOp`, `modify_op`, `can_reduce`, `must_reduce`, `reduce_op`, `build_op_term` with block operators), `complex_term`'s state machine, the list, bracket and compound readers, `read_term` — and `atom_to_term/3`, `term_to_atom/2`, `term_string/2` (both directions since R1e: the write through `PL_write_term`); since R1f `read_clause` (the consult's read: singletons reported, a syntax error reported and the next clause read), `check_singletons` and its kin, `reportReadError`, `LD->read_source`; since R1e's canonical `read_term_from_stream` with `read_term_options` (read_term_from_atom/3), `bind_variables`, `check_singletons`' list | `src/pl-read.c` |
 | `src/pl-umap.jl` | the Unicode map (since R1c): the syntax category and display width of every code point (`uflags_map`), its POSIX class (`uctype_map`, `ctype_to_flags`), the decimal digit runs, the paired brackets and quotes — data GENERATED from pl-umap.c by `tools/gen_umap.jl`, byte for byte — and their lookups (`uflagsRaw`, `uctypeRaw`, `pl_pair_lookup`) | `src/pl-umap.c`, `src/Unicode/prolog_syntax_map.pl` |
 | `src/os/pl-utf8.jl` | UTF-8 over a byte buffer (since R1c): decoding (`utf8_get_char`, `_PL__utf8_code_point`), encoding (`utf8_put_char`), skipping | `src/os/pl-utf8.c`, `src/os/pl-utf8.h` |
@@ -1100,6 +1100,7 @@ graph LR
     os_pl_stream --> pl_arith
     os_pl_stream --> os_pl_file
     os_pl_stream --> pl_read
+    os_pl_stream --> pl_string
     pl_incl --> term_interface
     pl_incl --> default_term
     pl_incl --> pl_atom
@@ -1123,6 +1124,7 @@ graph LR
     pl_atom --> pl_inline
     pl_atom --> pl_ressymbol
     pl_atom --> pl_tabling
+    pl_atom --> pl_write
     pl_termwalk --> term_interface
     pl_termwalk --> default_term
     pl_termwalk --> pl_incl
@@ -1135,6 +1137,7 @@ graph LR
     pl_index --> default_term
     pl_index --> pl_hash
     pl_index --> pl_incl
+    pl_index --> SWI_Prolog
     pl_index --> pl_vmi
     pl_index --> pl_global
     pl_index --> pl_inline
@@ -1143,10 +1146,12 @@ graph LR
     pl_index --> pl_comp
     pl_index --> pl_cont
     pl_index --> pl_wam
+    pl_index --> pl_fli
     pl_index --> pl_arith
     pl_index --> os_pl_text
     pl_index --> pl_proc
     pl_index --> pl_transaction
+    pl_index --> pl_dict
     pl_index --> pl_tabling
     pl_index --> pl_trie
     pl_index --> pl_read
@@ -1741,6 +1746,7 @@ graph LR
     os_pl_option --> os_pl_prologflag
     os_pl_option --> os_pl_text
     os_pl_option --> pl_init
+    os_pl_option --> pl_dict
     os_pl_option --> pl_string
     os_pl_prologflag --> term_interface
     os_pl_prologflag --> default_term
@@ -1970,6 +1976,7 @@ graph LR
     pl_srcfile --> os_pl_text
     pl_srcfile --> pl_proc
     pl_srcfile --> pl_supervisor
+    pl_srcfile --> pl_event
     pl_srcfile --> pl_tabling
     pl_srcfile --> pl_qlf
     pl_srcfile --> os_pl_tai
@@ -2148,6 +2155,7 @@ graph LR
     pl_list --> pl_fli
     pl_list --> pl_error
     pl_list --> pl_arith
+    pl_list --> pl_dict
     pl_list --> pl_tabling
     pl_list --> pl_trie
     pl_list --> pl_read
@@ -2340,6 +2348,7 @@ graph LR
     pl_read --> os_pl_text
     pl_read --> os_pl_file
     pl_read --> pl_proc
+    pl_read --> pl_pro
     pl_read --> pl_init
     pl_read --> pl_dict
     pl_read --> pl_tabling
@@ -2619,11 +2628,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 398 | 0 | 24 | 3 | 1 |
-| refusal sites | 0 | 83 | 0 | 0 | 5 |
-| Prolog flags | 66 | 11 | 20 | 0 | 31 |
+| predicates (C-defined, reached by the boot) | 392 | 0 | 30 | 3 | 1 |
+| refusal sites | 0 | 78 | 0 | 0 | 5 |
+| Prolog flags | 67 | 7 | 20 | 0 | 27 |
 | VM instructions | 224 | 0 | 9 | 0 | 0 |
-| **total** | 688 | 94 | 53 | 3 | 37 |
+| **total** | 683 | 85 | 59 | 3 | 33 |
 
 #### The boot and library files
 
@@ -2637,9 +2646,9 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/expand.pl` | loaded | 55 | 0 | 0 |
 | `boot/dcg.pl` | loaded | 20 | 0 | 0 |
 | `boot/license.pl` | loaded | 5 | 0 | 0 |
-| `boot/syspred.pl` | loaded | 106 | 7 | 0 |
-| `boot/messages.pl` | loaded | 84 | 1 | 1 |
-| `boot/toplevel.pl` | loaded | 91 | 8 | 2 |
+| `boot/syspred.pl` | loaded | 107 | 6 | 0 |
+| `boot/messages.pl` | loaded | 83 | 2 | 1 |
+| `boot/toplevel.pl` | loaded | 90 | 9 | 2 |
 | `boot/attvar.pl` | loaded | 29 | 0 | 0 |
 | `boot/bags.pl` | loaded | 22 | 0 | 0 |
 | `boot/apply.pl` | loaded | 4 | 0 | 0 |
@@ -2667,15 +2676,13 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
 | ENC1 | 15 | 0 | 15 | `refusal set_stream/2's unicode_atoms(nfc)`, `refusal open/4's unicode_atoms(Mode) option`, `refusal string("open/4 with the stream encoding …`, `refusal the unicode normalisation hook (unicode_…`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, … +7 |
-| REFUSED | 15 | 7 | 8 | `A_INTEGERW`, `B_SMALLINTW`, `B_THROW`, `H_SMALLINTW`, `L_SMALLINTW`, `T_SMALLINTW`, `T_TRY_SMALLINTW`, `refusal the size and base of the C stack ('getrl…`, … +7 |
 | LB3 | 14 | 0 | 14 | `refusal QLF predicate $close_wic/0`, `refusal QLF predicate $file_hash/2`, `refusal QLF predicate $map_id/2`, `refusal QLF predicate $open_wic/2`, `refusal QLF predicate $qlf_close/0`, `refusal QLF predicate $qlf_current_source/1`, `refusal QLF predicate $qlf_dependency/1`, `refusal QLF predicate $qlf_is_compatible/1`, … +6 |
-| TH1 | 13 | 10 | 3 | `$sig_unblock/0`, `message_queue_create/1`, `message_queue_destroy/1`, `set_thread/2`, `thread_create/3`, `thread_get_message/2`, `thread_join/2`, `thread_send_message/2`, … +5 |
+| REFUSED | 14 | 7 | 7 | `A_INTEGERW`, `B_SMALLINTW`, `B_THROW`, `H_SMALLINTW`, `L_SMALLINTW`, `T_SMALLINTW`, `T_TRY_SMALLINTW`, `refusal the size and base of the C stack ('getrl…`, … +6 |
 | ZIP1 | 13 | 0 | 13 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal zipClose and unzClose of a zipper (pl-zi…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal unzOpen2_64: a zip reader needs minizip …`, `refusal zipOpen2_64: a zip writer needs minizip …`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, … +5 |
 | DBG1 | 9 | 8 | 1 | `$call_no_catch/1`, `$leash/2`, `$visible/2`, `notrace/0`, `prolog_choice_attribute/3`, `trace/0`, `tracing/0`, `D_BREAK`, … +1 |
 | S2a | 4 | 4 | 0 | `get/1`, `get/2`, `put/1`, `put/2` |
 | S2b | 4 | 0 | 4 | `refusal a stream pair`, `refusal open(pipe(Command), …)`, `refusal open/4's lock(Lock) option (advisory fil…`, `refusal closing a stream pair` |
 | CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
-| RD2 | 3 | 0 | 3 | `refusal read_term's quasi_quotations option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
 | AR1 | 2 | 0 | 2 | `refusal LD->arith.rat / LD->gmp.max_integer_size…`, `refusal LD->arith.rat.max_rational_size_action: …` |
 | LB5-LB7 | 2 | 1 | 1 | `$clause_term_position/3`, `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
 | ATOM1 | 1 | 0 | 1 | `refusal an atom containing the character 0 (a Sy…` |
@@ -2683,15 +2690,12 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
 | LB4 | 1 | 0 | 1 | `refusal PL_get_file_name flag PL_FILE_SEARCH (sy…` |
 | LB6 | 1 | 0 | 1 | `refusal consulting a file again (reconsult)` |
-| PR1 | 1 | 1 | 0 | `$foreign_predicate_source/2` |
-| PR1b | 1 | 0 | 1 | `refusal indexed(L): the Prolog dict of an index …` |
 | PROF1 | 1 | 0 | 1 | `refusal what` |
-| SRC2 | 1 | 1 | 0 | `$unload_file/1` |
 | TAB1 | 1 | 0 | 1 | `refusal the VM instruction $(codeTable(thiscode)…` |
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
 | WRAP1 | 1 | 0 | 1 | `refusal freeCodesDefinition! of a wrapped predic…` |
-| NO OWNER | 37 | 21 | 16 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, … +29 |
+| NO OWNER | 33 | 21 | 12 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, `flag bundle`, … +25 |
 
 #### Missing and refused per category
 
@@ -2700,8 +2704,8 @@ xychart-beta
     title "R2: missing (bars) and refused (line) rows"
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
-    bar [24, 0, 20, 9]
-    line [0, 83, 11, 0]
+    bar [30, 0, 20, 9]
+    line [0, 78, 7, 0]
 ```
 
 <!-- END GENERATED R2 status -->
