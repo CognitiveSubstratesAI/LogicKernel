@@ -1,5 +1,53 @@
 # THR-C1 handoff
 
+## THR-C1e (2026-12-02, Sonnet, edit-only; forced hand-back at the 150k cap) — READ THIS FIRST
+DONE: step 5 (tests). Commits 32b992de (qr01-qr12, qw01-qw04, ns1 timeout(0.1), tc01 comment), a62ca131 (qw05-qw07), and a commit with
+qw08/qw09 (21 wait rows in all; check `git log -3`: if that commit is missing the test file is staged, commit it).
+DESIGN CHANGE vs qr_oracle.pl: `thread_create/3` is NOT a Prolog predicate before THR-FLIP (PL_predicates_from_thread_create is outside
+_PRED_TABLES), so the rows cannot call after/3. The kernel test creates the releaser/waiter threads UP FRONT from Julia (`_tq_spawn`:
+pl_thread_create, alias(Name)+detached(true), goal = the atom Name; `_tq_kernel(...; threads=...)` sets ld.GD). Each thread blocks on `go`
+in its own queue; the row sends `go`, takes T0, waits; `w_end` checks >= 0.25 s and `done(Id,_)` in main's queue (timeout 5). Queues are
+NAMED (alias). qw05-qw09 use signals(30) (retry slice 30 s) + `prompt` (< 5 s): only a notify can wake them (kills dropped/misdirected
+notify mutants). The program (`_TQ_WAIT_PROGRAM` in test/core_lang/test_queues_swipl.jl) was run in swipl 10.1.20 with the threads made by
+thread_create/3: all 21 answers = the expected lines (scratchpad driver: .../scratchpad/c1e/prog.pl + run_swi.pl; if the scratchpad is gone,
+rebuild: `main` creates the 19 threads rel_*/wt_* with alias(G), detached(true), then prints each t_<id>). Never run on the kernel.
+RISKS by reading: the kernel's `thread_get_message(main,..)` from the main Julia task blocks in `wait(cond)`: needs the Timer/other tasks to run
+(sleep in pl_sleep must yield); qr10 sends to the engine by ALIAS (engine_create/4 alias(qr10e)): assumes get_message_queue resolves an engine alias
+(qe17/qe18 only register one); the context of qw07/qw09 errors (thread_get_message/3, thread_send_message/3) is what swipl gives, the kernel's
+wait_queue_message / thread_get_message use PL_error with the pred's own context: check.
+LEFT: (6) tools/mutants/QUEUES.py re-fit: 69 of 226 `old` strings no longer occur exactly once (python3 -I count script: load the file with exec, count
+each `old` in its `file`). Plan worked out, NOT applied:
+ - refit in place (new `old`): Q10 `unlocked_message_queue_create(ld, PL__t0, 0) !== nothing`; Q11 `return rval ? FTRUE : FFALSE`; Q18 `ERR_TYPE,
+   mk_sym(T, :variable), A1) ? FTRUE : FFALSE`; Q19/20 `return q === nothing ? FFALSE : FTRUE`; Q30/31 `q === nothing || lock(q.mutex)`; Q48 `q === nothing
+   || return q`; Q64 `        if q !== nothing\n            q.destroyed || return q`; Q66 `live ? FTRUE : FFALSE`; Q77 `return q.max_size > 0 && PL_unify_integer`
+   (+ new row for q.waiting > 0); Q89 `state.next += 1`; Q100/101 the 3 lines from `release_message_queue(q)  # FIXME` through `rc == -1 && return FFALSE`;
+   Q120 `if mx !== nothing`; Q121 `if mx > omax &&` -> `<`; Q122 the end of pl_message_queue_set2_va (`release_message_queue(q)\n    return rc ? FTRUE : FFALSE\nend\n\n# ── SENDING`);
+   Q123 `rc = PL_type_error(ld, "compound", A2)`; Q144-146 `d === nothing && return (false` (new `d !== nothing &&`, `||`, and the `if k == ...timeout` != row);
+   Q151 `if sigb !== nothing`; Q157/159 `dlo < now && return (false, Inf, 0.0)`; Q161/162 `        if tmo > 0.0\n`; Q163 `if dlop == Inf || timeout < dlop`; Q164 `retry = sigb ? 0.0 : RETRY_BLOCK`;
+   Q167-171 the full line `    if queue.max_size > 0 && length(queue.messages) >= queue.max_size\n        queue.wait_for_drain += 1` (negate / drop each half / `>= 0` / `>`);
+   Q173 `elseif rc == CV_TIMEDOUT\n                queue.wait_for_drain -= 1` (`!=`), Q174 drop the decrement before `return MSG_WAIT_TIMEOUT`;
+   Q175/176 `thread_send_message(ld, PL__t0, PL__t0 + 1, Inf, 0.0) ? FTRUE : FFALSE`; Q177-183 send3 (`PL__t0 + 2` -> 3, `ok ||` negations, `deadline, retry)` -> `Inf, retry)`, retry -> 0.0, `+ 1` -> `+ 2`, tern);
+   Q187 `return raiseStackOverflow(ld, GLOBAL_OVERFLOW) ? 1 : 0` (swap); Q188/193 `rc = PL_unify(ld, msg, tmp)\n            if rc\n` / `            if rc\n                deleteat!`; Q194 `elseif ld.exception_term != 0\n                PL_close_foreign_frame(ld, fid)\n                return 0`;
+   Q195/196 `if queue.destroyed\n            PL_discard_foreign_frame(ld, fid)\n            return MSG_WAIT_DESTROYED` (negate / `if false`); Q197-199 thread_get_message (`q === nothing && return false\n\n        rc = try`, `get_message!(ld, q, msg, deadline, retry)` -> `Inf`); Q200/201 get2 `thread_get_message(ld, PL__t0, PL__t0 + 1, Inf, 0.0)`; Q203-209 get3 as send3;
+   Q216/220 peek1 `rc = peek_message(ld, q, PL__t0)\n    unlock(q.mutex)\n    return rc ? FTRUE : FFALSE`, peek2 `rc = peek_message(ld, q, PL__t0 + 1)\n    release_message_queue(q)\n    return rc ? FTRUE : FFALSE`.
+   DELETE dead ids: 172, 184, 185, 210, 211 if they still do not occur once.
+ - NEW rows (ids QUEUES-W1..): cv_timedwait `            final = true\n` -> false; `timedout = WallTime() >= api_timeout` -> `timedout = false`; `final && return CV_TIMEDOUT` -> `||`;
+   `timedout = true                                 # rc = pthread_cond_timedwait` -> false (the deadline-past shortcut); dispatch_cond_wait swap `queue.cond_var : queue.drain_var`;
+   queue_message! drop `notify(queue.cond_var)                      # cv_signal`; get_message! drop `notify(queue.drain_var)             # cv_signal`, `queue.wait_for_drain > 0             # Queue drained` -> `> 1`;
+   `queue.waiting += 1\n        queue.waiting_var += isvar` -> `+= 2`; drop the two decrements at the loop end and the one before `return MSG_WAIT_TIMEOUT` in get_message!;
+   `if queue.sequence_ids[i] < seen` -> `>`; queue_message! `if queue.destroyed\n                queue.wait_for_drain -= 1\n                return MSG_WAIT_DESTROYED` -> `if false`;
+   wait_queue_message `qterm != 0 && PL_error(...)` -> `nothing`; thread_get_message `return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), queue)\n        elseif rc == MSG_WAIT_TIMEOUT` -> `return false`;
+   process_deadline_options `dlop = now                                  # scan once` -> `dlop = Inf`; `timeout = now + tmo` -> `now - tmo`;
+   message_queue_set `notify(q.drain_var)`-line / destroy `notify(q.cond_var; all = true)` / `notify(q.drain_var; all = true)` drops (killed by qw07-qw09).
+   Not kept (survive by design, say so in the header): broadcast-vs-signal choice (`waiting > 1`), `api_timeout = deadline` (no upper bound on a wait), `retry` constants.
+ - TARGETS: every src/pl-queue.jl row: T = ["test/core_lang/test_queues_swipl.jl", "test/thread/test_thread_create.jl"] (D-0238); keep TA/TR; the union TARGETS adds test_thread_create.jl.
+   Update the header comment (refusal rows qr01-qr12 are now wait rows; `Verdicts: not yet run`). Then `python3 -I tools/test_mutate_ci.py`; QUEUES-H2's `old` still matches once.
+ (7) docs/architecture.md QUEUES ledger: QUEUES-TIMED-WAIT, QUEUES-BLOCKING-REFUSED, QUEUES-WAITING-ZERO become real behaviour; still named: QUEUES-ENUM-ORDER; a waiter is not unblocked
+   by thread_signal/exit until THR-SIG1/THR-C2; DIVERGES: the Timer broadcast (spurious wakes), the destroyed-path frame discard, named queues in the rows. Generated blocks are not hand-edited.
+ (8) end checks: `git diff --check`; `bash ~/backups/lk-tools/pubscan.sh fafe85ad..HEAD` (one tolerated crash-term line: the identifier EXCEPT_ABORT);
+   `python3 -I tools/test_mutate_ci.py`; scan for one-line `)::T where {...} =` methods and forward type references in every changed src file.
+After: THR-C2 exit/cancel, SIG1, TL1 (reload_generation move, bench), FLIP, the Julia gate (warm.sh check, test files on three term types, test_type_discipline.jl, pkgtest_way.sh one file at a time).
+
 ## THR-C1d (2026-12-02, Opus, edit-only) — READ THIS FIRST
 Piece 3 code is COMMITTED (never run): 9586ac3b struct (mutex, cond_var, drain_var, waiting, waiting_var, wait_for_drain,
 sequence_next, sequence_ids); cf19650e cv_timedwait (Timer broadcast at the slice end; retry 0.0 = NULL 0.25 s, RETRY_BLOCK -1.0 = 60 s)
