@@ -618,9 +618,11 @@ end
     # tsv diff against 5323c781 has exactly those four removed keys and no added one). Batch-a, batch-c's other picks and sort-numvars remove no owner line.
     # MEASURE-2 (wip/measure-2 = measure-1 + the integ-5s stack): UNMEASURED on this combined line. The floor below is the larger side's (114, the integ-5s line's);
     # the arithmetic of the comments above would read 110 (TH1 line) - 2 - 2 = 106 (the removed owner lines are different keys on the two lines), not measured either.
+    # BLOB-READ-1 (wip/blob-read1): a blob `<type>(...)` is read as a dead blob, the refusal site of `start_pframe` is gone and its owner line (RD2) left docs/r2_owners.tsv: -1.
+    # INTEG5-1 total over wip/integ-4's measured 118: 118 - 2 (batch-c) - 2 (fps-settings) - 1 (blob) = 113, DERIVED, not measured (the floor test measures it).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 114
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 114    # UNMEASURED on this combined line (larger side kept; the blob pick's own derived 113 and the arithmetic candidate 105 = 106 - 1 are not measured either)
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

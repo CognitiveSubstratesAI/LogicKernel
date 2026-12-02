@@ -3907,9 +3907,9 @@ explicit error, term positions refused until needed.
   wide character — the same for every ASCII name); `bind_variable_names` builds the list and
   unifies it once; an atom's or a string's text is UTF-8 in `PL_chars_t`, where upstream's is
   Latin-1 or `wchar_t`.
-* **Refused, explicitly (`NotPortedError`):** a blob (`<type>(…)`, read only with the blob option), a
-  quasi-quotation (`{|Syntax||Text|}`) — at `start_pframe`, where swipl raises a syntax error
-  inside one (pinned); a dict (`Tag{…}`, `-{a}`, `X{…}`) is read since RDDICT (`read_dict_start`; section RDDICT); term-to-text
+* **Refused, explicitly (`NotPortedError`):** a quasi-quotation (`{|Syntax||Text|}`) — at `start_pframe`, where swipl raises a
+  syntax error inside one (pinned); a blob (`<type>(…)`, read only with the blob option) is read as a dead blob since BLOB-READ-1
+  (`read_blob_start`, section RD1b); a dict (`Tag{…}`, `-{a}`, `X{…}`) is read since RDDICT (`read_dict_start`; section RDDICT); term-to-text
   (`term_to_atom(+T, -A)`, `term_string(+T, -S)`: `PL_write_term`, R1e) and a float's text
   (`PL_get_text`'s `format_float`, R1e) — both ported since, R1e's core and R1e (floats).
 * **NOT PORTED:** read_term/2,3 and read_clause/3 (a stream argument: the stream table, R2),
@@ -7505,10 +7505,22 @@ stream, over the reader R1 built (`read_term_from_stream`); the pin tree is swip
   `atom_to_blob_mode_ex` takes `error`, `dead` and `resolve` (`rd.blobs`, one new field of `read_data`) and raises
   `domain_error(blob, Atom)` for another atom; the tokeniser claims `<type>(` (`blob_syntax_available`, `blob_name_char`,
   `scan_blob_name`) only in `dead` and `resolve` mode, where an operator is not expected and `<` is no prefix operator of the module.
-  **DIVERGES (owner: the blob step):** a claimed `<type>(` is refused when read (`start_pframe`, the refusal exception), where upstream
-  builds a dead blob (`read_blob_start`, `read_blob_end`, `newDeadBlob`, `lookupLiveBlob`): the kernel has no blob object without a
-  foreign object behind it, and no `rd->blob_start`/atom lock is kept. Text with no `<type>(` reads as upstream's in every mode (the
-  toplevel's `blob(resolve)` reads), rows rt303 and rt305-rt319 pin this; rt320 and rt321 are the KNOWN rows of the refusal.
+  **Since BLOB-READ-1 (swipl-devel 18168e62):** a claimed `<type>(` is read as a dead blob: `read_blob_start`, `read_blob_arg`,
+  `read_blob_resume` and `read_blob_end` as upstream's (the arguments are read as terms and dropped from the term stack, the buffer
+  text from the `<` to after the `)` is kept), `newDeadBlob` makes a new atom of the `unavailable` blob type (flags 0: not text, not
+  unique; the text is the atom's name bytes), `blob/2` answers the type the text names (`deadBlobType`), `writeAtom` writes the text
+  by code points (`write_unavailable`), `-(From, To)` is the subterm position. New fields: `read_data.blob_start`, `pframe`
+  `blob_start`, `blob_argv0`, `blob_name`, `blob_pos_start`. Rows rt320 and rt321 are cases now; test_blob_dead_swipl.jl holds the 25
+  dead rows of test_blob.pl and the writer and edge rows.
+  **DIVERGES, named (paths to close):** (1) `compare/3` and the standard order of two dead blobs go by creation handle
+  (`compareAtomsBlob`), upstream's `compare_unavailable` by text, then length, then address: the term interface has no atom-table
+  link (D-0200); rows bd90 and bd91 pin both answers; close: that link. (2) No atom lock (`rd->locked`, `unlock`): the kernel has no
+  atom GC; close: an atom GC. (3) `blob(resolve)` makes a dead blob where upstream first looks for a live blob that writes as the text
+  (`lookupLiveBlob`, `scanLiveBlobs`): the `resolve` flag of `newDeadBlob` has no effect yet; close: BLOB-READ-2 (the live blobs, stream and
+  clause reference; the three zipper rows of test_blob.pl wait for ZIP1). Text with no `<type>(` reads as upstream's in every mode (the
+  toplevel's `blob(resolve)` reads), rows rt303 and rt305-rt319 pin this. The blob refusal's owner line left docs/r2_owners.tsv and the owned-row
+  floor of test/test_r2_status.jl goes 118 -> 117 (derived); the generated R2 table (the RD2 row, 3 refusals -> 2) is a regeneration step (tools/r2_status.jl), not
+  hand-edited here.
 * **Tier 3:** no Tier-1 file changed and no enum, so no `_enum_hash` entry and no allocation pins (RD1b adds the field `blobs` to
   `read_data`); the manifest gets eleven entries (test/static_analysis_manifest.jl). No battery.
 * **RD2a, the comments collector, `eof_action(error)`, `var_prefix` and the comment hook (pl-read.c at 18168e62: `add_comment` 1626-1661,

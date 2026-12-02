@@ -82,7 +82,6 @@ refusal:src/os/pl-text.jl::PL_mb_text::PL_mb_text of $(text.encoding)	ENC1	PL_mb
 refusal:src/os/pl-text.jl::_text_string::the string of a text in $(text.encoding)	ENC1	string of a text in another encoding (pl-text.c); branch without a kernel caller
 refusal:src/os/pl-text.jl::_text_code_points::the code points of a text in $(text.encoding)	ENC1	code points of a text in another encoding (pl-text.c); branch without a kernel caller
 refusal:src/pl-comp.jl::assert_term!::assert_term: PL_CREATE_THREAD_LOCAL	TH1	assert_term PL_CREATE_THREAD_LOCAL (pl-comp.c assert_term, thread-local predicates are TH1's); PL_CREATE_INCREMENTAL is ported by TAB1 TB6 (tbl_set_incremental_predicate)
-refusal:src/pl-read.jl::start_pframe::read: a blob <type>(…)	RD2	reading a blob <type>(...) (pl-read.c PF_BLOB); the blob lookup
 refusal:src/pl-read.jl::start_pframe::read: a quasi-quotation {|Syntax||Quotation|}	RD2	quasi-quotation {|Syntax||Text|} (pl-read.c); refused by the R1 decision, lifted only if the user lifts it
 refusal:src/pl-read.jl::read_term_from_stream::read_term's quasi_quotations option	RD2	quasi_quotations option of read_term (pl-read.c pl_read_term); refused by the R1 decision
 refusal:src/pl-string.jl::PL_text_recode::PL_text_recode to $encoding	ENC1	PL_text_recode to ENC_ANSI, the locale encoding (pl-string.c); with CT1's locale
