@@ -233,6 +233,11 @@ mutable struct PL_thread_info{T}
     symbol::Union{Nothing, T}                   # symbol: the thread_handle blob (nothing: 0)
     class::Symbol                               # class: `user` or `system`
     return_value::Union{Nothing, record{T}}     # return_value: the recorded result of a thread that ended (`nothing` for an engine)
+    goal::Union{Nothing, record{T}}             # goal: the goal of a thread made by thread_create/3 (THR-C1a)
+    module_::Int                                # module: the goal's context module, an index into the database's table (0: none; THR-C1a)
+    joining_by::Int                             # joining_by: the id of the thread in thread_join/2 on this one (0: none; THR-C1a)
+    joined_by_creator::Bool                     # joined_by_creator: the creator joined it (THR-C1a)
+    task::Union{Nothing, Task}                  # tid: DIVERGES (THR-C1a) the Julia Task that runs the thread (upstream: the pthread_t)
 end
 
 # PORT: pl-thread.h thread_handle
@@ -1115,6 +1120,12 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     trail_size::Int                                             # ORIGINAL stacks.trail's size in entries, MODELLED: the trail vector has no capacity; only `_growTrail!`'s shift count reads it (G1, D-0966)
     thread_info::Union{Nothing, PL_thread_info{T}}              # thread.info: the thread record (nothing: the main thread, the kernel's single-thread view; TH1 engines)
     qq::ld_qq{T}                                                # ORIGINAL: the quasi-quotation ranges of the reads in progress (QQ1)
+    thread_seq_id::Int                                          # thread.seq_id: the thread's sequence id, unique (THR-C1a; 0: the main thread)
+    thread_exit_requested::Int                                  # thread.exit_requested: the thread is asked to exit (THR-C1a; EXIT_REQ_*)
+    thread_creator::Union{Nothing, PL_thread_info{T}}           # thread.creator: the record of the thread that created this one (nothing: none, or the main thread; THR-C1a)
+    thread_creator_seq_id::Int                                  # thread.creator_seq_id: the creator's seq id (THR-C1a)
+    thread_child_cputime::Float64                               # thread.child_cputime: the time of the joined children (THR-C1a)
+    thread_child_inferences::Int                                # thread.child_inferences: the inferences of the joined children (THR-C1a)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1255,7 +1266,13 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         pl_shift_status_t(),                    # shift_status: nothing shifted (G1-1)
         0,                                      # trail_size: set by allocStacks! (G1, D-0966)
         nothing,                                 # thread_info: the main thread (an engine's is set by `_create_engine`; TH1 engines)
-        ld_qq{T}()                              # qq: no range handed out (QQ1)
+        ld_qq{T}(),                             # qq: no range handed out (QQ1)
+        0,                                      # thread.seq_id: alloc_thread sets it (THR-C1a)
+        0,                                      # thread.exit_requested: EXIT_REQ_NONE (THR-C1a)
+        nothing,                                # thread.creator: none (THR-C1a)
+        0,                                      # thread.creator_seq_id (THR-C1a)
+        0.0,                                    # thread.child_cputime (THR-C1a)
+        0                                       # thread.child_inferences (THR-C1a)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)

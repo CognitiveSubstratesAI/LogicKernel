@@ -547,7 +547,7 @@ function _create_engine(
     gd.thread.highest_id += 1
     info = PL_thread_info{T}(
         gd.thread.highest_id, 1, true, true, false, false, stack_limit, PL_THREAD_RUNNING,
-        eld, nothing, :user, nothing
+        eld, nothing, :user, nothing, nothing, 0, 0, false, nothing
     )                                               # detached: `attrs = {0}` has no PL_THREAD_NOT_DETACHED (pl-thread.c:6967, 4101)
     push!(gd.thread.infos, info)                    # index = pl_tid
     eld.thread_info = info
