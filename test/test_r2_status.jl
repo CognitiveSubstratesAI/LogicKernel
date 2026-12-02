@@ -601,9 +601,10 @@ end
     # AR1 line alone measured 151 -> 126, the base's five lost owner lines and AR1's are different keys.
     # INTEG4-1 (the AR1 line, wip/ar1-r8, merged into the integ-3 line above, which measured 142): the AR1 comment lines above count from main's 146. Both lines
     # closed succ/2 (integ-3 through SUCC2, AR1 as its own port): one row, taken once, already inside the 142. What AR1 adds on the merged tree: it closes the 25
-    # A_* vmi rows and the refusal compileSubClause!::compileArith (optimise), and adds 2 owned refusals in set_arith_flag: 142 - 25 - 1 + 2 = 118. DERIVED, NOT
-    # MEASURED (docs/r2_owners.tsv was merged by hand; the generator's own r2_collect has not run on this tree): to be re-measured by the one combined Julia
-    # step after INTEG4-1, the floor then sits AT the measured count (audit D-0736 (1)). If the measure is higher, the floor moves up to it; lower, the merge lost a row.
+    # A_* vmi rows and the refusal compileSubClause!::compileArith (optimise), and adds 2 owned refusals in set_arith_flag: 142 - 25 - 1 + 2 = 118. MEASURED
+    # 118 on wip/integ-4 at 00fd43eb (INTEG4-J1, the generator's own r2_collect in the warm daemon, tools/r2_status.jl: 838 rows, 118 owned, 37 NO OWNER,
+    # 0 owner violations), exactly the derived number although docs/r2_owners.tsv was merged by hand: the merge lost no row. The floor sits AT the
+    # measured count (audit D-0736 (1)).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
         count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 118

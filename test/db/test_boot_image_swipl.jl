@@ -242,9 +242,9 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # types; D-0083, internal identity: a count of a registration table).
 # INTEG4-1: the two lines on one tree. integ-3 measured 163 (= 203 - 40) with succ/2, set_random/1 and random_property/1 registered; AR1 measured 192 (= 203 - 11).
 # The two sets overlap in exactly those three names (SUCC2 and SETRANDOM carried them from the AR1 line), so the merge registers 40 + 11 - 3 = 48 rows of the
-# .out that main did not: 203 - 48 = 155. DERIVED, NOT MEASURED (a count of a registration table, D-0083): to be re-measured by the one combined Julia
-# step after INTEG4-1 (the first run's PIN line gives the number; this file's own test then holds it on all three term types).
-const _BI_KERNEL_MISSING_FOREIGN = 155    # DERIVED, to be re-measured; 163 is integ-3's own measured count, 192 AR1's, see the lines above
+# .out that main did not: 203 - 48 = 155. MEASURED 155 on wip/integ-4 at 00fd43eb (INTEG4-J1, local warm run of this file, 228 passed,
+# `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` on all three term types; D-0083, a count of a registration table): exactly the derived number.
+const _BI_KERNEL_MISSING_FOREIGN = 155    # MEASURED 155 on the merged tree; 163 is integ-3's own measured count, 192 AR1's, see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
