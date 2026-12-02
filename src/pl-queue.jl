@@ -11,15 +11,15 @@
 # part of this file, thread_send_message/2,3, thread_get_message/1,2,3 and thread_peek_message/1,2, over the queue table of the database
 # (`gd.message_queues`, upstream `queueTable`) and the queue every thread owns (`gd.thread_queues`).
 #
-# THE ONE-THREAD FORM (QUEUES; DIVERGES for the whole file): no thread can send a message while another waits for one: an engine runs only
-# inside `engine_next` of the thread that calls it. So no `pthread_mutex_t`/`pthread_cond_t` is kept, `waiting` is always 0, and every wait of
-# upstream (`dispatch_cond_wait`) is one of two cases. With a deadline (`timeout(T)`, `deadline(D)`) the wait can only end in the timeout, so
-# the call FAILS AT ONCE, without sleeping until the deadline (named DIVERGES); with none the wait would never end, which the kernel refuses
-# with a `NotPortedError` for step TH1 (`thread_get_message` on a queue with no matching message, `thread_send_message` on a full queue).
+# LOCKING AND WAITS (QUEUES): every queue has its `mutex` (a `ReentrantLock`) with two conditions, `cond_var` (readers) and `drain_var`
+# (writers of a full queue); the tables (`gd.message_queues`, `gd.thread_queues`) are `Dict`s guarded by `L_THREAD`, taken BEFORE a queue's
+# lock. `get_message_queue` returns the queue locked, `release_message_queue` unlocks it. A wait is `cv_timedwait`: a `Timer` broadcasts on
+# the condition at the end of each slice, as `pthread_cond_timedwait` returns (named DIVERGES). No signal can interrupt a wait yet: a
+# thread waiting with no deadline waits until a message arrives or the queue is destroyed.
 # An anonymous queue is a blob of type `message_queue` (`PL_BLOB_UNIQUE`) whose payload is the queue's creation number (upstream: the
 # pointer); it is never reclaimed by a garbage collector and leaves the table with message_queue_destroy/1. The queues are enumerated in
-# creation order (upstream: hash order). The messages are records (`PL_record`), in arrival order: upstream's `key` (a fast search) and
-# `sequence_id` (a skip order for a wait loop) are omitted.
+# creation order (upstream: hash order). The messages are records (`PL_record`), in arrival order, their `sequence_id`s in `sequence_ids`;
+# upstream's `key` (a fast search) is left out.
 
 # PORT: pl-thread.c message_queue_blob
 # DIVERGES: no `release`, `write`, `acquire`, `save` or `load` slots (`PL_blob_t` has none): see the file header.
@@ -629,12 +629,11 @@ end
 const _DEADLINE_OPTION_NAMES = (:timeout, :deadline, :signals)
 
 # PORT: pl-thread.c process_deadline_options
-# DIVERGES: returns -1 for upstream's `false` (an error raised, or the call fails: a deadline in the past, a negative timeout), 0 when the
-# options give no deadline and 1 when they give one (`*pts` set): the deadline itself is not needed, a wait with one fails at once (see
-# the file header). `signals` is checked as upstream does (a Boolean, or a float above 0, else `domain_error(signal_option, S)`), before the
-# deadline; its value, the retry interval, is not kept: no signal arrives while the kernel waits. The wall clock is `WallTime`.
-"Scan the options of thread_send_message/3 and thread_get_message/3: -1 to fail, 0 for no deadline, 1 for a deadline (pl-thread.c)."
-function process_deadline_options(ld::PL_local_data{T}, options::term_t)::Int where {T}
+# DIVERGES: returns `(ok, deadline, retry)` where upstream returns a Boolean and writes `*pts` and `*prs`: `deadline` is a `WallTime`
+# (`Inf`: no deadline, upstream's NULL), `retry` the retry interval of `cv_timedwait` (0.0: NULL, `RETRY_BLOCK`, or the float of
+# `signals(F)`). The wall clock is `WallTime`.
+"Scan the options of thread_send_message/3 and thread_get_message/3: `(ok, deadline, retry)`, `ok` false to fail (pl-thread.c)."
+function process_deadline_options(ld::PL_local_data{T}, options::term_t)::Tuple{Bool, Float64, Float64} where {T}
     tmo = Inf
     dlo = Inf
     sigo = 0
@@ -646,7 +645,7 @@ function process_deadline_options(ld::PL_local_data{T}, options::term_t)::Int wh
         if count == 1000
             if !is_acyclic_cells(ld, -(list + 1))
                 PL_error(ld, ERR_TYPE, mk_sym(T, :list), options)
-                return -1
+                return (false, Inf, 0.0)
             end
         end
         count += 1
@@ -675,13 +674,13 @@ function process_deadline_options(ld::PL_local_data{T}, options::term_t)::Int wh
         end
         if itemerror
             PL_error(ld, ERR_TYPE, mk_sym(T, :option), head)
-            return -1
+            return (false, Inf, 0.0)
         end
 
         k = sym_key(name)
         if k == sym_key(mk_sym(T, :timeout)) || k == sym_key(mk_sym(T, :deadline))
             d = PL_get_float_ex(ld, val)
-            d === nothing && return -1
+            d === nothing && return (false, Inf, 0.0)
             if k == sym_key(mk_sym(T, :timeout))
                 tmo = d
             else
@@ -691,57 +690,123 @@ function process_deadline_options(ld::PL_local_data{T}, options::term_t)::Int wh
             sigo = PL_copy_term_ref(ld, val)                # can't reuse anymore
         end
     end
-    PL_get_nil_ex(ld, list) || return -1
+    PL_get_nil_ex(ld, list) || return (false, Inf, 0.0)
 
+    retry = 0.0                                         # *prs = NULL
     if sigo != 0
-        if PL_get_bool(ld, sigo) === nothing
+        sigb = PL_get_bool(ld, sigo)
+        if sigb !== nothing
+            retry = sigb ? 0.0 : RETRY_BLOCK
+        else
             sigf = PL_get_float(ld, sigo)
             if !(sigf !== nothing && sigf > 0.0)
                 PL_domain_error(ld, "signal_option", sigo)
-                return -1
+                return (false, Inf, 0.0)
             end
+            retry = sigf                                # timespec_set_dbl(rs, sigf)
         end
     end
 
-    has_deadline = false
+    now = WallTime()                                    # get_current_timespec(&now)
+
+    dlop = Inf
     if dlo != Inf
-        dlo < WallTime() && return -1                       # deadline in the past: FAIL
-        has_deadline = true
+        dlo < now && return (false, Inf, 0.0)           # deadline in the past: FAIL
+        dlop = dlo
     end
-    if tmo != Inf
-        tmo < 0.0 && return -1                              # negative timeout: FAIL
-        has_deadline = true                                 # 0: scan once, > 0: now + timeout
+
+    if tmo != Inf                                       # as if the deadline was set to now + timeout
+        if tmo > 0.0
+            timeout = now + tmo
+            if dlop == Inf || timeout < dlop
+                dlop = timeout
+            end
+        elseif tmo == 0.0
+            dlop = now                                  # scan once
+        else
+            return (false, Inf, 0.0)                    # negative timeout: FAIL
+        end
     end
-    return has_deadline ? 1 : 0
+    return (true, dlop, retry)
+end
+
+# PORT: pl-thread.c queue_message
+# DIVERGES: the message goes to the tail of `messages`, its sequence id to `sequence_ids` (upstream: the linked list); true is 1.
+# `is_signalled_unblocked()` is `is_signalled(ld)`; the `!LD` exit is left out (a Julia task always has its local data).
+"Add the record `msgp` to `queue` (its lock held), waiting while the queue is full: 1, or a `MSG_WAIT_*` code (pl-thread.c)."
+function queue_message!(
+    ld::PL_local_data{T}, queue::message_queue{T}, msgp::record{T}, deadline::Float64, retry::Float64
+)::Int where {T}
+    if queue.max_size > 0 && length(queue.messages) >= queue.max_size
+        queue.wait_for_drain += 1
+        while length(queue.messages) >= queue.max_size
+            rc = dispatch_cond_wait(ld, queue, QUEUE_WAIT_DRAIN, deadline, retry)
+            if rc == CV_INTR
+                if is_signalled(ld)                     # thread-signal
+                    queue.wait_for_drain -= 1
+                    return MSG_WAIT_INTR
+                end
+            elseif rc == CV_TIMEDOUT
+                queue.wait_for_drain -= 1
+                return MSG_WAIT_TIMEOUT
+            end                                         # CV_READY, CV_MAYBE
+            if queue.destroyed
+                queue.wait_for_drain -= 1
+                return MSG_WAIT_DESTROYED
+            end
+        end
+        queue.wait_for_drain -= 1
+    end
+
+    queue.sequence_next += UInt64(1)                    # msgp->sequence_id = ++queue->sequence_next
+    push!(queue.messages, msgp)
+    push!(queue.sequence_ids, queue.sequence_next)
+
+    if queue.waiting > 0
+        if queue.waiting > queue.waiting_var && queue.waiting > 1
+            notify(queue.cond_var; all = true)          # cv_broadcast(&queue->cond_var)
+        else
+            notify(queue.cond_var)                      # cv_signal(&queue->cond_var)
+        end
+    end
+    return 1
+end
+
+# PORT: pl-thread.c wait_queue_message
+"Queue `msg` on `q` (its lock held), handling a signal and a destroyed queue; whether it was queued (pl-thread.c)."
+function wait_queue_message(
+    ld::PL_local_data{T}, qterm::term_t, q::message_queue{T}, msg::record{T}, deadline::Float64, retry::Float64
+)::Bool where {T}
+    while true
+        rc = queue_message!(ld, q, msg, deadline, retry)
+        if rc == MSG_WAIT_INTR
+            PL_handle_signals(ld) >= 0 && continue
+            return false
+        elseif rc == MSG_WAIT_DESTROYED
+            qterm != 0 && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), qterm)
+            return false
+        elseif rc == MSG_WAIT_TIMEOUT
+            return false
+        end
+        return true
+    end
 end
 
 # PORT: pl-thread.c thread_send_message
-# DIVERGES: see the file header: a full queue (`max_size > 0 && size >= max_size`) with a deadline fails at once, without one it is the
-# blocking send of upstream's `dispatch_cond_wait(queue, QUEUE_WAIT_DRAIN, ...)`, which the kernel refuses (no other thread can drain it).
-# The message is recorded before the queue is looked up, as upstream's `create_thread_message` is.
-"Send the term `msgterm` to the queue `queue` (a queue, thread name or id); a deadline fails a send to a full queue at once (pl-thread.c)."
+# DIVERGES: the queue is released in a `finally` (a Julia exception leaves through it too). The message is recorded before the queue is
+# looked up, as upstream's `create_thread_message` is; a record that is not queued is dropped with its last reference.
+"Send the term `msgterm` to the queue `queue` (a queue, thread name or id), waiting while it is full until `deadline` (pl-thread.c)."
 function thread_send_message(
-    ld::PL_local_data{T}, queue::term_t, msgterm::term_t, deadline::Bool
+    ld::PL_local_data{T}, queue::term_t, msgterm::term_t, deadline::Float64, retry::Float64
 )::Bool where {T}
     msg = PL_record(ld, msgterm)                        # create_thread_message
     q = get_message_queue(ld, queue)
     q === nothing && return false
-
-    if q.max_size > 0 && length(q.messages) >= q.max_size
+    try
+        return wait_queue_message(ld, queue, q, msg, deadline, retry)
+    finally
         release_message_queue(q)
-        deadline && return false                        # MSG_WAIT_TIMEOUT
-        throw(
-            NotPortedError{T}(
-                mk_sym(T, :thread_send_message),
-                "thread_send_message/N: a full queue with no other thread to drain it (blocking send)", "TH1"
-            )
-        )
     end
-    push!(q.messages, msg)                              # queue_message: the message goes to the tail
-    q.sequence_next += UInt64(1)
-    push!(q.sequence_ids, q.sequence_next)
-    release_message_queue(q)
-    return true
 end
 
 # PORT: pl-thread.c thread_send_message
@@ -750,7 +815,7 @@ end
 function pl_thread_send_message2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return thread_send_message(ld, PL__t0, PL__t0 + 1, false) ? FTRUE : FFALSE
+    return thread_send_message(ld, PL__t0, PL__t0 + 1, Inf, 0.0) ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c thread_send_message
@@ -759,80 +824,123 @@ end
 function pl_thread_send_message3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    d = process_deadline_options(ld, PL__t0 + 2)
-    d < 0 && return FFALSE
-    return thread_send_message(ld, PL__t0, PL__t0 + 1, d == 1) ? FTRUE : FFALSE
+    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)
+    ok || return FFALSE
+    return thread_send_message(ld, PL__t0, PL__t0 + 1, deadline, retry) ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c get_message
-# DIVERGES: see the file header: ONE pass over the messages, in arrival order, of which the first that unifies with `msg` is taken out; the
-# end of the pass is upstream's `dispatch_cond_wait(queue, QUEUE_WAIT_READ, ...)`: with a deadline it times out at once (false, the frame
-# discarded: `MSG_WAIT_TIMEOUT`), without one it never ends, which the kernel refuses (a refusal, step TH1). `key` and `sequence_id` are omitted. A queue is never
-# `destroyed` here (`get_message_queue` raises for one).
-"Take the first message of `queue` that unifies with `msg`; false when there is none (and a deadline), an exception stops the pass (pl-thread.c)."
+# DIVERGES: the messages are scanned by index, in arrival order, their sequence ids in `sequence_ids`; no `key` fast search (the kernel
+# keeps no index key of a record); no `gc_mutex` and no `markAtomsRecord` (no atom GC). The foreign frame is discarded on the
+# `MSG_WAIT_DESTROYED` exit too (upstream leaves it to the caller's frame). True is 1, false 0. `is_signalled_unblocked()` is
+# `is_signalled(ld)`; the `!LD` exit is left out.
+"Take the first message of `queue` (its lock held) that unifies with `msg`, waiting until `deadline`: 1, 0 or a `MSG_WAIT_*` code (pl-thread.c)."
 function get_message!(
-    ld::PL_local_data{T}, queue::message_queue{T}, msg::term_t, deadline::Bool
-)::Bool where {T}
+    ld::PL_local_data{T}, queue::message_queue{T}, msg::term_t, deadline::Float64, retry::Float64
+)::Int where {T}
+    isvar = PL_is_variable(ld, msg) ? 1 : 0
     fid = PL_open_foreign_frame(ld)
-    i = 1
-    while i <= length(queue.messages)
-        tmp = PL_new_term_ref(ld)
-        if !PL_recorded(ld, queue.messages[i], tmp)
+    seen = UInt64(0)
+
+    while true
+        if queue.destroyed
             PL_discard_foreign_frame(ld, fid)
-            return raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+            return MSG_WAIT_DESTROYED
         end
 
-        rc = PL_unify(ld, msg, tmp)
-        if rc
-            ex = PL_new_term_ref(ld)
-            rc = foreignWakeup(ld, ex)
-            if !rc && !PL_is_variable(ld, ex)
-                PL_raise_exception(ld, ex)
+        i = 1
+        while i <= length(queue.messages)
+            if queue.sequence_ids[i] < seen             # already seen
+                i += 1
+                continue
             end
+            seen = queue.sequence_ids[i]
+
+            tmp = PL_new_term_ref(ld)
+            if !PL_recorded(ld, queue.messages[i], tmp)
+                PL_discard_foreign_frame(ld, fid)
+                return raiseStackOverflow(ld, GLOBAL_OVERFLOW) ? 1 : 0
+            end
+
+            rc = PL_unify(ld, msg, tmp)
+            if rc
+                ex = PL_new_term_ref(ld)
+                rc = foreignWakeup(ld, ex)
+                if !rc && !PL_is_variable(ld, ex)
+                    PL_raise_exception(ld, ex)
+                end
+            end
+
+            if rc
+                deleteat!(queue.messages, i)            # the message leaves the queue
+                deleteat!(queue.sequence_ids, i)
+                if queue.wait_for_drain > 0             # Queue drained. wakeup writers
+                    notify(queue.drain_var)             # cv_signal(&queue->drain_var)
+                end
+                PL_close_foreign_frame(ld, fid)
+                return 1
+            elseif ld.exception_term != 0
+                PL_close_foreign_frame(ld, fid)
+                return 0
+            end
+
+            PL_rewind_foreign_frame(ld, fid)
+            i += 1
         end
 
-        if rc
-            deleteat!(queue.messages, i)                # the message leaves the queue
-            deleteat!(queue.sequence_ids, i)
-            PL_close_foreign_frame(ld, fid)
-            return true
-        elseif ld.exception_term != 0
-            PL_close_foreign_frame(ld, fid)
-            return false
-        end
-
-        PL_rewind_foreign_frame(ld, fid)
-        i += 1
+        queue.waiting += 1
+        queue.waiting_var += isvar
+        rc = dispatch_cond_wait(ld, queue, QUEUE_WAIT_READ, deadline, retry)
+        if rc == CV_INTR
+            if is_signalled(ld)                         # thread-signal
+                queue.waiting -= 1
+                queue.waiting_var -= isvar
+                PL_discard_foreign_frame(ld, fid)
+                return MSG_WAIT_INTR
+            end
+        elseif rc == CV_TIMEDOUT
+            queue.waiting -= 1
+            queue.waiting_var -= isvar
+            PL_discard_foreign_frame(ld, fid)
+            return MSG_WAIT_TIMEOUT
+        end                                             # CV_READY, CV_MAYBE
+        queue.waiting -= 1
+        queue.waiting_var -= isvar
     end
-
-    PL_discard_foreign_frame(ld, fid)
-    deadline && return false                            # MSG_WAIT_TIMEOUT
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :thread_get_message),
-            "thread_get_message/N: an empty queue, or one with no matching message, and no other thread to send (blocking wait)",
-            "TH1"
-        )
-    )
 end
 
 # PORT: pl-thread.c thread_get_message
-# DIVERGES: the queue is looked up once (no `MSG_WAIT_INTR` retry: no signal arrives while the kernel waits).
-"Take the first message of the queue `queue` names that unifies with `msg` (pl-thread.c)."
+# DIVERGES: the queue is released in a `finally` (a Julia exception leaves through it too).
+"Take the first message of the queue `queue` names that unifies with `msg`, waiting until `deadline` (pl-thread.c)."
 function thread_get_message(
-    ld::PL_local_data{T}, queue::term_t, msg::term_t, deadline::Bool
+    ld::PL_local_data{T}, queue::term_t, msg::term_t, deadline::Float64, retry::Float64
 )::Bool where {T}
-    q = get_message_queue(ld, queue)
-    q === nothing && return false
-    try
-        return get_message!(ld, q, msg, deadline)
-    finally
-        release_message_queue(q)
+    while true
+        q = get_message_queue(ld, queue)
+        q === nothing && return false
+
+        rc = try
+            get_message!(ld, q, msg, deadline, retry)
+        finally
+            release_message_queue(q)
+        end
+
+        if rc == MSG_WAIT_INTR
+            PL_handle_signals(ld) >= 0 && continue
+            return false
+        elseif rc == MSG_WAIT_DESTROYED
+            return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), queue)
+        elseif rc == MSG_WAIT_TIMEOUT
+            return false
+        end
+        return rc != 0
     end
 end
 
 # PORT: pl-thread.c thread_get_message
 # (PRED_IMPL("thread_get_message", 1, thread_get_message, PL_FA_ISO))
+# DIVERGES: the thread's queue is found in `gd.thread_queues` under `L_THREAD` (upstream: `LD->thread.messages`); its lock is released in a
+# `finally`. Upstream returns `rc`, so a nonzero code succeeds (a thread's own queue is destroyed only when the thread is freed).
 "`thread_get_message(?Term)`: take the first message of the calling thread's queue that unifies with `Term` (pl-thread.c)."
 function pl_thread_get_message1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -841,12 +949,22 @@ function pl_thread_get_message1_va(
     PL_LOCK(gd, L_THREAD)
     q = _thread_queue(gd, PL_thread_self(ld))           # LD->thread.messages
     PL_UNLOCK(gd, L_THREAD)
-    lock(q.mutex)
-    try
-        return get_message!(ld, q, PL__t0, false) ? FTRUE : FFALSE
-    finally
-        unlock(q.mutex)
+    rc = 0
+    while true
+        lock(q.mutex)                                   # simpleMutexLock(&LD->thread.messages.mutex)
+        rc = try
+            get_message!(ld, q, PL__t0, Inf, 0.0)
+        finally
+            unlock(q.mutex)
+        end
+
+        if rc == MSG_WAIT_INTR
+            PL_handle_signals(ld) >= 0 && continue
+            rc = 0
+        end
+        break
     end
+    return rc != 0 ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c thread_get_message
@@ -855,7 +973,7 @@ end
 function pl_thread_get_message2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return thread_get_message(ld, PL__t0, PL__t0 + 1, false) ? FTRUE : FFALSE
+    return thread_get_message(ld, PL__t0, PL__t0 + 1, Inf, 0.0) ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c thread_get_message
@@ -864,9 +982,9 @@ end
 function pl_thread_get_message3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    d = process_deadline_options(ld, PL__t0 + 2)
-    d < 0 && return FFALSE
-    return thread_get_message(ld, PL__t0, PL__t0 + 1, d == 1) ? FTRUE : FFALSE
+    ok, deadline, retry = process_deadline_options(ld, PL__t0 + 2)
+    ok || return FFALSE
+    return thread_get_message(ld, PL__t0, PL__t0 + 1, deadline, retry) ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c peek_message

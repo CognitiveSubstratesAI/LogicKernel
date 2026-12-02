@@ -640,9 +640,11 @@ end
     # DERIVED, not measured (thr-m1 removes no owner line of docs/r2_owners.tsv: none names a mutex predicate). The first run measures the number; if it is lower the floor moves down to it.
     # PORT-E2 (wip/port-e1, stream_pair/3): both refusal sites that named it are gone (get_stream_handle's `a stream pair` and pl_close's `closing a stream pair`, owner S2b),
     # and their two owner lines left docs/r2_owners.tsv: -2. The floor below is 111 = 113 - 2, DERIVED, NOT measured (the floor test measures it; a count of owed rows with an owner).
+    # THR-C1 piece 3 (wip/thr-c1, 2026-12-02): the two blocking-wait refusal sites of src/pl-queue.jl (get_message! and thread_send_message) are gone (real
+    # waits), and their two owner lines (TH1) left docs/r2_owners.tsv: -2. The floor below is 109 = 111 - 2, DERIVED, NOT measured (edit-only step).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 111    # UNMEASURED on this combined line (114 - 1 for the NUL-ATOM-1 owner line; the arithmetic candidate 105 = 106 - 1 is not measured either; the integ-5s line alone derives 111)
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 109    # UNMEASURED on this combined line (114 - 1 for the NUL-ATOM-1 owner line; the arithmetic candidate 105 = 106 - 1 is not measured either; the integ-5s line alone derives 111)
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
