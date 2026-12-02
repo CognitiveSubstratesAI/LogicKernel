@@ -55,8 +55,8 @@ end
 # PORT: pl-thread.c unlocked_message_queue_create
 # DIVERGES: the queue is `nothing` where upstream returns NULL; `gd.message_queue_serial` models `queueTable != NULL` (it is raised at the
 # entry, as the table is made there) and numbers every queue; the entry is taken out of the table again when the final unify fails
-# (upstream keeps the queue for the GC); `PL_register_atom` and `PL_unregister_atom` are dropped: the kernel has no atom GC. `L_THREAD` is
-# dropped: one thread.
+# (upstream keeps the queue for the GC); `PL_register_atom` and `PL_unregister_atom` are dropped: the kernel has no atom GC. The caller
+# holds `L_THREAD`, as upstream's does.
 "Create the queue the term `queue` names (a variable: an anonymous one) and unify it with `queue`; `nothing` after an error (pl-thread.c)."
 function unlocked_message_queue_create(
     ld::PL_local_data{T}, queue::term_t, max_size::Int
@@ -106,7 +106,11 @@ end
 function pl_message_queue_create1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return unlocked_message_queue_create(ld, PL__t0, 0) === nothing ? FFALSE : FTRUE
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_THREAD)
+    rval = unlocked_message_queue_create(ld, PL__t0, 0) !== nothing
+    PL_UNLOCK(gd, L_THREAD)
+    return rval ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c message_queue_options
@@ -130,11 +134,16 @@ function pl_message_queue_create2_va(
         end
     end
 
-    return unlocked_message_queue_create(ld, A1, max_size) === nothing ? FFALSE : FTRUE
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_THREAD)
+    q = unlocked_message_queue_create(ld, A1, max_size)
+    PL_UNLOCK(gd, L_THREAD)
+    return q === nothing ? FFALSE : FTRUE
 end
 
 # ORIGINAL (QUEUES): the queue every thread owns, made at its first use (upstream: `LD->thread.messages`, made with the local data).
-"The queue of the thread `tid` (`QTYPE_THREAD`), made on first use."
+# The caller holds `L_THREAD` (the table is a `Dict`).
+"The queue of the thread `tid` (`QTYPE_THREAD`), made on first use; the caller holds `L_THREAD`."
 function _thread_queue(gd::PL_global_data{T}, tid::Int)::message_queue{T} where {T}
     q = get(gd.thread_queues, tid, nothing)
     if q === nothing
@@ -146,23 +155,16 @@ function _thread_queue(gd::PL_global_data{T}, tid::Int)::message_queue{T} where 
     return q
 end
 
-# PORT: pl-thread.c get_message_queue_unlocked, get_message_queue
-# DIVERGES: the queue (or `nothing`, with the error raised) is the result where upstream writes `*queue`; the table lookup of a queue blob
-# finds the queue in `gd.message_queues` (upstream follows the pointer of the payload), and a destroyed one is no longer in the table: it
-# raises the existence error as upstream's `q->destroyed` does. The main thread has no record (`handle.info === nothing`, engine id 1).
-# The queue of a thread is the one of `gd.thread_queues`, made at the first use (`_thread_queue`). `L_THREAD` and the queue's mutex are dropped.
-"The queue the term `t` names: a queue blob or name, a thread's alias, handle or id; `nothing` after raising (pl-thread.c)."
-function get_message_queue(
+# PORT: pl-thread.c get_message_queue_unlocked
+# DIVERGES: the queue (or `nothing`, with the error raised) is the result where upstream writes `*queue`. The main thread has no record
+# (`handle.info === nothing`, engine id 1). The queue of a thread is the one of `gd.thread_queues`, made at the first use (`_thread_queue`).
+# The caller holds `L_THREAD`; the errors are raised under it, as upstream's are.
+"The queue the term `t` names: a queue name, a thread's alias, handle or id; `nothing` after raising; the caller holds `L_THREAD` (pl-thread.c)."
+function get_message_queue_unlocked(
     ld::PL_local_data{T}, t::term_t
 )::Union{Nothing, message_queue{T}} where {T}
     gd = _query_gd(ld)
     name = PL_get_atom(ld, t)
-    if name !== nothing && is_blob(name) && atomValue(gd.atoms, blob_handle(name)).type === message_queue_blob
-        q = get(gd.message_queues, sym_key(name), nothing)
-        q === nothing && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), t)   # q->destroyed
-        return q
-    end
-
     tid = 0
     id::Union{Nothing, T} = nothing
     if name !== nothing
@@ -213,17 +215,68 @@ function get_message_queue(
     return nothing
 end
 
+# PORT: pl-thread.c get_message_queue
+# DIVERGES: the queue (or `nothing`, with the error raised) is the result where upstream writes `*queue`. A queue blob's payload is the
+# creation number, not a pointer: the queue is found in `gd.message_queues` under `L_THREAD` (a `Dict`), and a destroyed one is no longer
+# there, which raises the existence error as upstream's `q->destroyed` does (after `L_THREAD` is released). Lock order: `L_THREAD`, then
+# the queue's `mutex`. The queue is returned LOCKED; the caller ends with `release_message_queue`.
+"The queue the term `t` names, LOCKED: a queue blob or name, a thread's alias, handle or id; `nothing` after raising (pl-thread.c)."
+function get_message_queue(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, message_queue{T}} where {T}
+    gd = _query_gd(ld)
+    name = PL_get_atom(ld, t)
+    if name !== nothing && is_blob(name) && atomValue(gd.atoms, blob_handle(name)).type === message_queue_blob
+        PL_LOCK(gd, L_THREAD)
+        q = get(gd.message_queues, sym_key(name), nothing)  # q = ref->queue
+        q === nothing || lock(q.mutex)                      # simpleMutexLock(&q->mutex)
+        PL_UNLOCK(gd, L_THREAD)
+        if q !== nothing
+            q.destroyed || return q
+            unlock(q.mutex)
+        end
+        PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), t)
+        return nothing
+    end
+
+    PL_LOCK(gd, L_THREAD)
+    q = get_message_queue_unlocked(ld, t)
+    if q !== nothing
+        lock(q.mutex)                                   # simpleMutexLock(&q->mutex)
+        if q.destroyed
+            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), t)
+            unlock(q.mutex)
+            q = nothing
+        end
+    end
+    PL_UNLOCK(gd, L_THREAD)
+    return q
+end
+
 # PORT: pl-thread.c destroy_message_queue
-# DIVERGES: the messages are records of the heap and are dropped with the vector; no condition variable to broadcast.
+# DIVERGES: the messages are records of the heap and are dropped with the vectors; the lock and the conditions need no delete.
 "Delete the contents of the queue `q` (pl-thread.c)."
 function destroy_message_queue!(q::message_queue)::Nothing
     empty!(q.messages)
+    empty!(q.sequence_ids)
+    return nothing
+end
+
+# PORT: pl-thread.c release_message_queue
+# DIVERGES: the queue is not freed (`PL_free`): it is dropped with the last reference.
+"Unlock the queue `queue`; delete its contents when it is destroyed, nobody waits on it and it is not a thread's (pl-thread.c)."
+function release_message_queue(queue::message_queue)::Nothing
+    del = queue.destroyed && !(queue.waiting > 0 || queue.wait_for_drain > 0) && queue.type != QTYPE_THREAD
+    unlock(queue.mutex)                                 # simpleMutexUnlock(&queue->mutex)
+    del && destroy_message_queue!(queue)
     return nothing
 end
 
 # PORT: pl-thread.c message_queue_destroy
 # (PRED_IMPL("message_queue_destroy", 1, message_queue_destroy, 0); PRED_DEF flags `PL_FA_ISO`)
-# DIVERGES: the destroyed queue leaves the table at once and is flagged; `release_message_queue` has nothing to delete late (no waiters).
+# DIVERGES: the table is guarded by `L_THREAD` (upstream: `queueTable_mutex`), which is taken BEFORE a queue's lock (`get_message_queue`):
+# the queue is unlocked, its entry deleted under `L_THREAD` (only if the entry is still this queue), and the queue locked again; a
+# second destroyer that won meanwhile has set `destroyed`: the existence error, as its `get_message_queue` would have raised.
 "`message_queue_destroy(+Queue)`: destroy the queue and its messages (pl-thread.c)."
 function pl_message_queue_destroy1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -233,15 +286,29 @@ function pl_message_queue_destroy1_va(
     q === nothing && return FFALSE
 
     if q.type == QTYPE_THREAD
+        release_message_queue(q)
         return PL_error(
             ld, "", 0, "is a thread-queue", ERR_PERMISSION, mk_sym(T, :destroy),
             mk_sym(T, :message_queue), A1
         ) ? FTRUE : FFALSE
     end
 
-    delete!(_query_gd(ld).message_queues, sym_key(q.id::T))     # deleteHTableWP(queueTable, q->id)
+    gd = _query_gd(ld)
+    key = sym_key(q.id::T)
+    unlock(q.mutex)                                     # the lock order: L_THREAD before the queue's lock
+    PL_LOCK(gd, L_THREAD)
+    get(gd.message_queues, key, nothing) === q && delete!(gd.message_queues, key)  # deleteHTableWP(queueTable, q->id)
+    PL_UNLOCK(gd, L_THREAD)
+    lock(q.mutex)
+    if q.destroyed                                      # a second destroyer won
+        unlock(q.mutex)
+        return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), A1) ? FTRUE : FFALSE
+    end
+
     q.destroyed = true
-    destroy_message_queue!(q)
+    q.waiting > 0 && notify(q.cond_var; all = true)    # cv_broadcast(&q->cond_var)
+    q.wait_for_drain > 0 && notify(q.drain_var; all = true)
+    release_message_queue(q)
     return FTRUE
 end
 
@@ -254,8 +321,11 @@ function pl_is_message_queue1_va(
     gd = _query_gd(ld)
     id = PL_get_atom(ld, PL__t0)
     id === nothing && return FFALSE
+    PL_LOCK(gd, L_THREAD)                                       # the table is a Dict (upstream: a lock-free table)
     q = get(gd.message_queues, sym_key(id), nothing)            # a blob: ref->queue, a name: queueTable
-    return (q !== nothing && !q.destroyed) ? FTRUE : FFALSE
+    live = q !== nothing && !q.destroyed
+    PL_UNLOCK(gd, L_THREAD)
+    return live ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c message_queue_alias_property, message_queue_size_property, message_queue_max_size_property,
@@ -263,7 +333,7 @@ end
 # DIVERGES: the four property functions are one function of the property's number (`qprop_list`, 1: alias, 2: size, 3: max_size,
 # 4: waiting). QUIRK: a thread's queue has `id` 0 (not anonymous), so
 # upstream's `PL_unify_atom(prop, 0)` succeeds and leaves the argument unbound: `message_queue_property(main, alias(_))` is true, and so
-# here (`id === nothing` succeeds with nothing unified). `waiting` is never above 0 (see the file header).
+# here (`id === nothing` succeeds with nothing unified).
 "Unify `prop` with the argument of property number `p` of the queue `q`: `alias(Name)`, `size(N)`, `max_size(N)` or `waiting(N)` (pl-thread.c)."
 function message_queue_property_value(
     ld::PL_local_data{T}, q::message_queue{T}, p::Int, prop::term_t
@@ -276,7 +346,7 @@ function message_queue_property_value(
     elseif p == 3                                       # message_queue_max_size_property
         return q.max_size > 0 && PL_unify_integer(ld, prop, q.max_size)
     end
-    return false                                        # message_queue_waiting_property: nobody waits
+    return q.waiting > 0 && PL_unify_integer(ld, prop, q.waiting)  # message_queue_waiting_property
 end
 
 # PORT: pl-thread.c advance_qstate
@@ -315,8 +385,9 @@ end
 # PORT: pl-thread.c message_property
 # (PRED_IMPL("message_queue_property", 2, message_property, PL_FA_NONDETERMINISTIC), pl-thread.c:5964 at the pin; PRED_DEF flags `NDET|PL_FA_ISO`)
 # DIVERGES: the state is a record of `ld.queue_enums` from the first call on, its pool index the
-# `REDO_PTR` context; the table enumerator is a snapshot of the user queues in creation order (the thread queues are not in the table). With
-# no queue ever made (`message_queue_serial == 0`: `queueTable` is NULL) an unbound `Queue` fails.
+# `REDO_PTR` context; the table enumerator is a snapshot of the user queues in creation order (the thread queues are not in the table),
+# taken under `L_THREAD` (the table is a Dict). With no queue ever made (`message_queue_serial == 0`: `queueTable` is NULL) an unbound
+# `Queue` fails. A given queue is released at once, as upstream does (its FIXME: the properties are read unlocked).
 "`message_queue_property(?Queue, ?Property)`: `alias(Name)`, `size(N)`, `max_size(N)` and `waiting(N)` of a queue, enumerating (pl-thread.c)."
 function pl_message_queue_property2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -337,7 +408,10 @@ function pl_message_queue_property2_va(
             state.next = 1
             state.enumerating = true                    # state->e = newTableEnumWP(queueTable)
             empty!(state.queues)
-            append!(state.queues, values(_query_gd(ld).message_queues))
+            gd = _query_gd(ld)
+            PL_LOCK(gd, L_THREAD)
+            append!(state.queues, values(gd.message_queues))
+            PL_UNLOCK(gd, L_THREAD)
             sort!(state.queues; by = x -> x.serial)
             if rc == 1
                 state.p = p
@@ -349,6 +423,7 @@ function pl_message_queue_property2_va(
         else
             q = get_message_queue(ld, queue)
             q === nothing && return FFALSE
+            release_message_queue(q)                    # FIXME upstream: we need some form of locking!
             rc, p = get_prop_def(ld, property, :message_queue_property, _QUEUE_PROPERTIES)
             rc == -1 && return FFALSE
             idx = alloc_foreign_state!(pool)
@@ -423,19 +498,30 @@ function pl_message_queue_set2_va(
     q = get_message_queue(ld, A1)
     q === nothing && return FFALSE
 
+    rc = false
     na = PL_get_name_arity(ld, A2)
     if na !== nothing && na[2] == 1
         a = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, A2, a)
         if sym_key(na[1]) == sym_key(mk_sym(T, :max_size))
             mx = PL_get_size_ex(ld, a)
-            mx === nothing && return FFALSE
-            q.max_size = mx                             # no writer waits for a drain here
-            return FTRUE
+            if mx !== nothing
+                omax = q.max_size
+                q.max_size = mx
+                if mx > omax && q.wait_for_drain > 0     # Queue drained. wakeup writers
+                    notify(q.drain_var)                 # cv_signal(&q->drain_var)
+                end
+                rc = true
+            end
+        else
+            rc = PL_domain_error(ld, "message_queue_property", A2)
         end
-        return PL_domain_error(ld, "message_queue_property", A2) ? FTRUE : FFALSE
+    else
+        rc = PL_type_error(ld, "compound", A2)
     end
-    return PL_type_error(ld, "compound", A2) ? FTRUE : FFALSE
+
+    release_message_queue(q)
+    return rc ? FTRUE : FFALSE
 end
 
 # ── SENDING AND READING (pl-thread.c:4580-5470 and :6130-6210 at the pin) ──────────────────────────────────────────────────
@@ -642,6 +728,7 @@ function thread_send_message(
     q === nothing && return false
 
     if q.max_size > 0 && length(q.messages) >= q.max_size
+        release_message_queue(q)
         deadline && return false                        # MSG_WAIT_TIMEOUT
         throw(
             NotPortedError{T}(
@@ -651,6 +738,9 @@ function thread_send_message(
         )
     end
     push!(q.messages, msg)                              # queue_message: the message goes to the tail
+    q.sequence_next += UInt64(1)
+    push!(q.sequence_ids, q.sequence_next)
+    release_message_queue(q)
     return true
 end
 
@@ -703,6 +793,7 @@ function get_message!(
 
         if rc
             deleteat!(queue.messages, i)                # the message leaves the queue
+            deleteat!(queue.sequence_ids, i)
             PL_close_foreign_frame(ld, fid)
             return true
         elseif ld.exception_term != 0
@@ -733,7 +824,11 @@ function thread_get_message(
 )::Bool where {T}
     q = get_message_queue(ld, queue)
     q === nothing && return false
-    return get_message!(ld, q, msg, deadline)
+    try
+        return get_message!(ld, q, msg, deadline)
+    finally
+        release_message_queue(q)
+    end
 end
 
 # PORT: pl-thread.c thread_get_message
@@ -742,8 +837,16 @@ end
 function pl_thread_get_message1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    q = _thread_queue(_query_gd(ld), PL_thread_self(ld))    # LD->thread.messages
-    return get_message!(ld, q, PL__t0, false) ? FTRUE : FFALSE
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_THREAD)
+    q = _thread_queue(gd, PL_thread_self(ld))           # LD->thread.messages
+    PL_UNLOCK(gd, L_THREAD)
+    lock(q.mutex)
+    try
+        return get_message!(ld, q, PL__t0, false) ? FTRUE : FFALSE
+    finally
+        unlock(q.mutex)
+    end
 end
 
 # PORT: pl-thread.c thread_get_message
@@ -798,8 +901,14 @@ end
 function pl_thread_peek_message1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    q = _thread_queue(_query_gd(ld), PL_thread_self(ld))
-    return peek_message(ld, q, PL__t0) ? FTRUE : FFALSE
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_THREAD)
+    q = _thread_queue(gd, PL_thread_self(ld))           # LD->thread.messages
+    PL_UNLOCK(gd, L_THREAD)
+    lock(q.mutex)                                       # simpleMutexLock(&LD->thread.messages.mutex)
+    rc = peek_message(ld, q, PL__t0)
+    unlock(q.mutex)
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c thread_peek_message_2
@@ -810,7 +919,9 @@ function pl_thread_peek_message2_va(
 )::foreign_t where {T}
     q = get_message_queue(ld, PL__t0)
     q === nothing && return FFALSE
-    return peek_message(ld, q, PL__t0 + 1) ? FTRUE : FFALSE
+    rc = peek_message(ld, q, PL__t0 + 1)
+    release_message_queue(q)
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_queue (the message queue entries of pl-thread.c's table, pl-thread.c:8870-8893)
