@@ -576,9 +576,14 @@ end
     # (audit D-0736 (1)): 146 on the TH1-AB tree, less the FILESEX row of the INTEG2-A block and succ/2 of INTEG2-B.
     # FRAMEWATCH-1: prolog_frame_attribute/3 is registered and its DBG1 owner row is removed: 144 - 1 = 143, derived, not
     # measured (D-0083: the ratchet moves with the one owned row that closed).
+    # 146 -> 153 (REPLAY-EASY, wip/replay-easy on main 88b83b5e, 2026-12-02): seven owner rows were added with the replayed ports (docs/r2_owners.tsv:
+    # the CT1 refusal of collation_key/2, four REFUSED rows of the PL_register_atom family, two R2 refusals of the cyclic term_hash/variant_hash walk)
+    # and none was closed. MEASURED with the generator's own r2_collect on the tree (the warm daemon): 848 rows, 153 owned, 39 NO OWNER, 0 owner violations.
+    # INTEG3-2 (REPLAY-EASY's seven owner rows stacked on the integ-3 line, 143): the seven rows are added and none closes the
+    # integ-3 owned rows, so 143 + 7 = 150, derived, not measured (the ratchet moves with the owned rows).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 143
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 150
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
