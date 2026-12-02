@@ -1932,6 +1932,11 @@ function _manifest_index(T)
         (LK.nat_sort, Tuple{LD, LK.List_Record_cells, Int, Bool, LK.sort_order}, false),
         (
             LK.nat_sort,
+            Tuple{LD, LK.List_Record_cells, Int, Bool, LK.sort_order, Vector{Int}},
+            false
+        ),
+        (
+            LK.nat_sort,
             Tuple{
                 LD,
                 LK.List_Record_cells,
@@ -3272,6 +3277,8 @@ function _manifest_index(T)
         ),
         (LK.read_qq_resume, Tuple{LK.pframe{T}, LK.read_data{T}}, false),
         (LK.pl_qq_open2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.ld_qq{T}, Tuple{}, false),
+        (LK.qq_range{T}, Tuple{Vector{UInt8}, LK.source_location{T}}, false),
         (LK.end_range, Tuple{LD, Int}, false),
         (LK.setVarTagFlag, Tuple{LD, T, UInt32}, false),
         (LK.getVarTagFlag, Tuple{Type{T}, UInt32}, false),
@@ -5405,8 +5412,6 @@ const _MANIFEST_G1GC1_FREE = (
     (LK._stack_code, Tuple{Union{Nothing, Symbol}}, false),
     (LK._stack_name, Tuple{UInt8}, false),
     (LK.ld_gc, Tuple{}, false),
-    (LK.ld_qq{T}, Tuple{}, false),
-    (LK.qq_range{T}, Tuple{Vector{UInt8}, LK.source_location{T}}, false),
     (LK.STAT_NEXT_INDEX, Tuple{Int}, true),
     (LK.STAT_PREV_INDEX, Tuple{Int}, true),
     (LK.gc_percentage, Tuple{LK.gc_stat}, true),
