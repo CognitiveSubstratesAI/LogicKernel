@@ -16,7 +16,8 @@ TC = ["test/core_lang/test_arith_curfn_swipl.jl"]  # group (c): current_arithmet
 TD1 = TC  # group (d1): the function-index helpers: the white-box testset of the curfn test; (d2/d3) add the compile test below
 TRO = ['test/core_lang/test_arith_roundopt_swipl.jl', 'test/core_lang/test_arith_vmi_swipl.jl', 'test/core_lang/test_arith_wakeup_swipl.jl']  # the rounding mode of the A_* arms under optimise: the roundopt rows (+ the VMI and wakeup rows that run the same arms)
 TD3 = ["test/compile/test_body_code_swipl.jl", "test/core_lang/test_arith_vmi_swipl.jl", "test/compile/test_decompile.jl"]  # d3 (compileArith!/compileArithArgument!): the clause-code rows, the VMI rows, and the decompile test (D-0238)
-TARGETS = list(dict.fromkeys(TL + TR + TBF + TC + TD3 + TV2 + TRO))  # every file a mutant above targets (the test files the list can run)
+TCB = ["test/core_lang/test_cont_boot_swipl.jl"]  # AR1-D8/D9: the opcode-order testset and the code-table rows (it reads the pinned swipl-devel checkout)
+TARGETS = list(dict.fromkeys(TL + TR + TBF + TC + TD3 + TV2 + TRO + TCB))  # every file a mutant above targets (the test files the list can run)
 A = "src/pl-arith.jl"
 MUTANTS = [
     dict(id="AR1-S1 succ: the tagged fast path answers one too many (KILL t0, t17)", file=A, targets=TL,
