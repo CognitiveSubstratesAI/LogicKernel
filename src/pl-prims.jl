@@ -88,53 +88,46 @@ _sign(x::Integer)::Int =
     compareAtoms(a::Symbol, b::Symbol) -> Int
 
 Atoms by their text: byte-wise, then shorter first (pl-prims.c `compareAtoms`, the text-blob
-branch). `Base.cmp` on two `Symbol`s is `strcmp`, which is exactly that order for text without NUL.
-An atom whose text holds the character 0 is stored with `C0 80` in its `Symbol` (NUL-ATOM-1,
-term_interface.jl): compared byte by byte on the names, with a `C0 80` pair read as the character 0
-(below every other character, above the end of the text), so the order is the text's, as upstream's
-`memcmp` of the bytes then the lengths (test_bips.pl `zero_codes`). Text without the character 0 stays on the SIMD
-`strcmp` (after one `strchr` for the byte `C0` in each name); a name holding `C0 80` takes the byte loop
-`_compare_nul_atoms`. Allocation-free: the names are read in place (`jl_symbol_name`, NUL-terminated), no decoded
-`String` is built. A bench of the guard against the plain `strcmp` is owed (a Julia step).
+branch). The order of the two names' bytes is that order for text without NUL (`Base.cmp` on two
+`Symbol`s is `strcmp`). An atom whose text holds the character 0 is stored with `C0 80` in its
+`Symbol` (NUL-ATOM-1, term_interface.jl), and the byte `C0` is not in valid UTF-8 text, so the byte
+order is wrong only where the first differing byte of the two names is `C0`: there the two
+characters are decoded (`_compare_nul_atoms`: the character 0 is below every other character,
+above the end of the text), so the order is the text's, as upstream's `memcmp` of the bytes then
+the lengths (test_bips.pl `zero_codes`). The form is the audit's (D-1200 (2)): find the FIRST
+DIFFERING BYTE, and only when either differing byte is `C0` decode; else the byte order stands, so
+text without the character 0 costs one extra byte test. (The audit's second case, an equal prefix
+that ends inside a `C0 80` pair, cannot differ at the next byte: both names hold `80` after a `C0`.)
+Allocation-free: the names are read in place (`jl_symbol_name`, NUL-terminated), no `String` is built.
+A bench against the plain `strcmp` is owed (a Julia step).
 """
 function compareAtoms(a::Symbol, b::Symbol)::Int
     a === b && return CMP_EQUAL
     pa = Base.unsafe_convert(Ptr{UInt8}, a)
     pb = Base.unsafe_convert(Ptr{UInt8}, b)
     GC.@preserve a b begin
-        # The common case, text without the character 0: no name holds the byte C0 (it is not in valid UTF-8), so the SIMD
-        # `strcmp` of the names is the text's order. `strchr` stops at the name's terminator: one SIMD pass per name.
-        if ccall(:strchr, Ptr{UInt8}, (Ptr{UInt8}, Cint), pa, 0xc0) == C_NULL &&
-           ccall(:strchr, Ptr{UInt8}, (Ptr{UInt8}, Cint), pb, 0xc0) == C_NULL
-            return _sign(ccall(:strcmp, Cint, (Ptr{UInt8}, Ptr{UInt8}), pa, pb))
+        i = 1
+        while true                                      # the first differing byte; the names end in a 0 byte
+            x = unsafe_load(pa, i)
+            y = unsafe_load(pb, i)
+            if x !== y
+                (x === 0xc0 || y === 0xc0) && return _compare_nul_atoms(x, y)
+                return x < y ? CMP_LESS : CMP_GREATER   # a name's terminator (0) is below every byte
+            end
+            x === 0x00 && return CMP_EQUAL
+            i += 1
         end
-        return _compare_nul_atoms(pa, pb)
     end
 end
 
-# The slow path of `compareAtoms`: a name holds `C0 80`. Byte by byte; a `C0 80` pair is the character 0 (below every other
-# character, above the end of the text). The names are NUL-terminated, so a byte after a `C0` is always readable.
-function _compare_nul_atoms(pa::Ptr{UInt8}, pb::Ptr{UInt8})::Int
-    i = 1
-    j = 1
-    while true
-        x = unsafe_load(pa, i)
-        y = unsafe_load(pb, j)
-        if x !== 0xc0 && y !== 0xc0                    # plain bytes
-            x === y || return x < y ? CMP_LESS : CMP_GREATER   # a name's terminator (0) is below every byte
-            x === 0x00 && return CMP_EQUAL
-            i += 1
-            j += 1
-        else                                           # a `C0 80` may be the character 0
-            xn = x === 0xc0 && unsafe_load(pa, i + 1) === 0x80
-            yn = y === 0xc0 && unsafe_load(pb, j + 1) === 0x80
-            xv = xn ? 0 : (x === 0x00 ? -1 : Int(x))   # -1: the end of the text, below the character 0
-            yv = yn ? 0 : (y === 0x00 ? -1 : Int(y))
-            xv == yv || return xv < yv ? CMP_LESS : CMP_GREATER
-            i += xn ? 2 : 1
-            j += yn ? 2 : 1
-        end
-    end
+# The decode path of `compareAtoms`: the first differing bytes `x`, `y` of two names, one of them `C0` (the first byte of a
+# `C0 80` pair, the character 0). The character at that place is read from its first byte: `C0` is the character 0, the
+# terminator (0) is the end of the text, below the character 0, any other byte is a character above it (x != y and one is `C0`, so xv != yv; UTF-8's lead-byte
+# order is the code point order, the equal prefix ends on a character boundary).
+function _compare_nul_atoms(x::UInt8, y::UInt8)::Int
+    xv = x === 0xc0 ? 0 : (x === 0x00 ? -1 : Int(x))
+    yv = y === 0xc0 ? 0 : (y === 0x00 ? -1 : Int(y))
+    return xv < yv ? CMP_LESS : CMP_GREATER
 end
 
 # The whole of pl-prims.c `compareAtoms`, for an implementation's `atomic_compare` (Q1, 2026-10-03):
