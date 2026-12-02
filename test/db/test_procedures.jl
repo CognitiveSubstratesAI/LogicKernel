@@ -51,7 +51,9 @@ end
     @test length(user.procedures) == length(boot) + 2
     @test setdiff(Set(keys(user.procedures)), boot) == Set([(p, 1), (p, 2)])
     d = p2.definition                                           # a new predicate
-    @test d.functor_name == p && d.arity == 2 && d.flags == 0 && p2.flags == 0
+    # a name not starting with `$` starts with TRACE_ME (pl-proc.c resetProcedure `userpred`, via lookupProcedure); the PROCEDURE's flags stay 0
+    @test d.functor_name == p && d.arity == 2 && d.flags == LK.TRACE_ME && p2.flags == 0
+    @test LK.lookupProcedure(_ps("\$q"), 0, user).definition.flags == 0     # a `\$` name: no TRACE_ME
     @test lk_eq(d.name, _ps(:p))                                # the name itself, for error terms
     @test d.impl_clauses.first_clause === nothing && d.impl_clauses.number_of_clauses == 0
     @test length(d.impl_clauses.args::Vector{LK.arg_info}) == 2
@@ -60,6 +62,34 @@ end
     other = LK.MODULE_user(LK.PL_global_data{_P}())             # another database, another table
     @test LK.lookupProcedure(_ps(:p), 1, other) !== p1
     @test LK.isCurrentProcedure(p, 2, other) === nothing
+end
+
+@testset "TRACE_ME: set for a name that does not start with \$ — a new procedure and a reset one (TRACEME)" begin
+    user = LK.MODULE_user(LK.PL_global_data{_P}())
+    # a new procedure (lookupProcedure): TRACE_ME unless the name's first byte is `$`; `''` (first byte NUL) and `[]` are user names
+    for (n, want) in (
+        ("p", LK.TRACE_ME), ("\$p", UInt64(0)), ("a\$", LK.TRACE_ME), ("", LK.TRACE_ME),
+        ("[]", LK.TRACE_ME), ("\$", UInt64(0)),
+    )
+        @test LK.lookupProcedure(_ps(n), 1, user).definition.flags == want
+    end
+    @test LK.lookupProcedure(mk_nil(_P), 1, user).definition.flags == LK.TRACE_ME
+    # a blob has no text (`sym_first_byte` throws on it): upstream reads the blob's data; here it counts as a user name
+    blob = mk_blob(_P, UInt64(5), :stream, -3)
+    bp = LK.lookupProcedure(blob, 0, user)
+    @test bp.definition.flags == LK.TRACE_ME
+    bp.definition.flags = UInt64(0)
+    LK.resetProcedure!(bp, true)
+    @test bp.definition.flags == LK.TRACE_ME
+    # a reset one (resetProcedure!, as abolish): it keeps SPY_ME and P_DIRTYREG, drops every other bit (P_DYNAMIC, P_LOCKED, a hidden
+    # predicate's cleared TRACE_ME) and sets TRACE_ME again for a name not starting with `$`
+    keep = LK.SPY_ME | LK.P_DIRTYREG
+    for (n, want) in (("rp", LK.TRACE_ME | keep), ("\$rp", keep))
+        proc = LK.lookupProcedure(_ps(n), 0, user)
+        proc.definition.flags = LK.P_DYNAMIC | LK.P_LOCKED | keep       # TRACE_ME off, as `'\$hide'` leaves it
+        LK.resetProcedure!(proc, true)
+        @test proc.definition.flags == want
+    end
 end
 
 @testset "the functor's name is the symbol's identity: [] is not '[]'" begin
