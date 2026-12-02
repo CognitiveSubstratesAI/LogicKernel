@@ -289,10 +289,9 @@ The TEXT of the [`SYM`](@ref) `t` (pl-atom.c, an atom's `name`, decoded): `"foo"
 ([`is_reserved_symbol`](@ref)), not by their text (user, 2026-10-06, Q-AR7). The reader, the writer
 and `charCode` need it (R1).
 
-CONTRACT (NUL-ATOM-1): an atom whose text holds the character 0 is stored in its `Symbol` with each 0
-written as the two bytes `C0 80` (a Julia `Symbol` cannot hold 0); `sym_text` DECODES that escape, so
-`sym_text(mk_sym(T, _sym_of_text(s))) == s` for every `s` that is valid UTF-8 (the escape cannot occur
-in valid UTF-8). A caller that reads a `Symbol` name directly (`sym_name`) sees the escape.
+CONTRACT (NUL-ATOM-1, one sentence): sym_text(atom) returns the atom's text; a NUL character is stored as the two bytes C0 80 inside the Symbol and sym_text decodes it back; no caller sees C0 80.
+Hence `sym_text(mk_sym(T, _sym_of_text(s))) == s` for every `s` that is valid UTF-8 (the escape cannot
+occur in valid UTF-8). Only code that reads the `Symbol` name directly (`sym_name`) meets the escape.
 """
 function sym_text end
 
