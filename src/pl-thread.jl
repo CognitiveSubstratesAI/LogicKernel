@@ -158,7 +158,9 @@ end
 
 # PORT: pl-thread.c create_thread_handle
 # DIVERGES: the handle is a Julia object numbered in `gd.thread.handles`; no mutex is allocated for an engine (no OS thread), and
-# `info->symbol` is the blob atom.
+# `info->symbol` is the blob atom. A new handle is numbered and pushed on `gd.thread.handles` under L_THREAD (THR-C1b: a Julia Vector
+# cannot take a concurrent push; upstream mallocs the handle and takes no lock here). So no caller may hold L_THREAD when the handle is
+# still to be made: `aliasThread!` makes it before it locks.
 "The handle of the thread record `info`, made with its blob on first use (pl-thread.c)."
 function create_thread_handle(
     gd::PL_global_data{T}, info::PL_thread_info{T}
@@ -167,6 +169,7 @@ function create_thread_handle(
     if symbol !== nothing
         return symbol_thread_handle(gd, symbol)::thread_handle{T}
     end
+    PL_LOCK(gd, L_THREAD)
     th = thread_handle{T}(
         info, nothing, nothing, info.pl_tid, UInt32(0), length(gd.thread.handles) + 1,
         0, 0, nothing, nothing, false
@@ -174,6 +177,7 @@ function create_thread_handle(
     push!(gd.thread.handles, th)
     th.symbol = _thread_handle_blob!(gd, th)
     info.symbol = th.symbol
+    PL_UNLOCK(gd, L_THREAD)
     return th
 end
 
@@ -227,7 +231,10 @@ end
 function aliasThread!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, info::PL_thread_info{T}, type::T, name::T
 )::Bool where {T}
+    th = create_thread_handle(gd, info)                 # (made before the lock: see create_thread_handle; both callers made it already)
+    PL_LOCK(gd, L_THREAD)
     if haskey(gd.thread.thread_table, sym_key(name)) || haskey(gd.message_queues, sym_key(name))   # queueTable && lookupHTableWP(queueTable, name)
+        PL_UNLOCK(gd, L_THREAD)
         obj = PL_new_term_ref(ld)
         PL_put_atom(ld, obj, name)
         return PL_error(
@@ -235,9 +242,9 @@ function aliasThread!(
             type, obj
         )
     end
-    th = create_thread_handle(gd, info)
     th.alias = name
     gd.thread.thread_table[sym_key(name)] = th.serial     # addNewHTable(threadTable, name, info->symbol)
+    PL_UNLOCK(gd, L_THREAD)
     return true
 end
 
@@ -544,12 +551,14 @@ function _create_engine(
 )::Union{Nothing, PL_local_data{T}} where {T}
     (!gd.thread_enabled || gd.halt_cleaning != CLN_NORMAL) && return nothing   # PL_thread_attach_engine: `return -1` (pl-thread.c:6944-6951), PL_create_engine: NULL
     eld = _bare_local_data(gd)
+    PL_LOCK(gd, L_THREAD)                           # alloc_thread: the slot is taken under L_THREAD (pl-thread.c:1004-1060)
     gd.thread.highest_id += 1
     info = PL_thread_info{T}(
         gd.thread.highest_id, 1, true, true, false, false, stack_limit, PL_THREAD_RUNNING,
         eld, nothing, :user, nothing, nothing, 0, 0, false, nothing
     )                                               # detached: `attrs = {0}` has no PL_THREAD_NOT_DETACHED (pl-thread.c:6967, 4101)
     push!(gd.thread.infos, info)                    # index = pl_tid
+    PL_UNLOCK(gd, L_THREAD)
     eld.thread_info = info
     copy_local_data!(eld, ld, info)
     thread_init_goals!(gd, eld)
@@ -1233,12 +1242,15 @@ end
 function thread_debug_mode_property(
     ld::PL_local_data{T}, info::Union{Nothing, PL_thread_info{T}}, prop::term_t
 )::Bool where {T}
+    gd = _query_gd(ld)
     dbgmode = nothing
+    PL_LOCK(gd, L_THREAD)                               # (pl-thread.c:3259 at the pin)
     if info === nothing
         ld.thread_info === nothing && (dbgmode = ld.debugstatus_debugging)
     elseif info.thread_data !== nothing
         dbgmode = (info.thread_data::PL_local_data{T}).debugstatus_debugging
     end
+    PL_UNLOCK(gd, L_THREAD)
     dbgmode === nothing && return false
     return PL_unify_bool_ex(ld, prop, dbgmode)
 end
@@ -1321,7 +1333,10 @@ end
 function thread_size_property(
     ld::PL_local_data{T}, info::Union{Nothing, PL_thread_info{T}}, prop::term_t
 )::Bool where {T}
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_THREAD)                               # (pl-thread.c:3330 at the pin)
     size = sizeof_thread(ld, info)
+    PL_UNLOCK(gd, L_THREAD)
     size != 0 && return PL_unify_int64(ld, prop, size)
     return false
 end
