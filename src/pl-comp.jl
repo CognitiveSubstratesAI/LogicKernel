@@ -1282,7 +1282,9 @@ function analyse_variables!(
         vd = ci.vardefs[key]
         name = vd.name
         if name !== nothing && (ci.styleCheck & SEMSINGLETON_CHECK) != 0
-            named = atom_is_named_var(codeunits(String(name)))
+            # the stored name is the ENCODED Symbol (line 636): decode it to the atom's text, as upstream's
+            # `atom_is_named_var(vd->name)` reads the atom's own bytes (a NUL ends the name there)
+            named = atom_is_named_var(codeunits(_sym_decode_text(String(name))))
             if (vd.flags & (VD_MAYBE_SINGLETON | VD_SINGLETON)) != 0 && named > 0
                 type = if (vd.flags & VD_MAYBE_SINGLETON) != 0
                     :branch_singleton
