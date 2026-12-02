@@ -620,9 +620,12 @@ end
     # the arithmetic of the comments above would read 110 (TH1 line) - 2 - 2 = 106 (the removed owner lines are different keys on the two lines), not measured either.
     # BLOB-READ-1 (wip/blob-read1): a blob `<type>(...)` is read as a dead blob, the refusal site of `start_pframe` is gone and its owner line (RD2) left docs/r2_owners.tsv: -1.
     # INTEG5-1 total over wip/integ-4's measured 118: 118 - 2 (batch-c) - 2 (fps-settings) - 1 (blob) = 113, DERIVED, not measured (the floor test measures it).
+    # INTEG5-2 (the quasi-quotation port, batch-b, PORT-BATCH-B-2): both refusal sites are gone from src/pl-read.jl (start_pframe's "read: a quasi-quotation {|Syntax||Quotation|}" and
+    # read_term_from_stream's "read_term's quasi_quotations option": the option is honoured, `rd.quasi_quotations = qq`), so their two owner lines (RD2) left docs/r2_owners.tsv, else
+    # R2-OWNER-STALE: -2. 113 - 2 = 111, DERIVED, not measured (the floor test measures it). The step brief named only the start_pframe row; the second is stale the same way.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 114    # UNMEASURED on this combined line (larger side kept; the blob pick's own derived 113 and the arithmetic candidate 105 = 106 - 1 are not measured either)
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 114    # UNMEASURED on this combined line (larger side kept; the blob pick's own derived 113 and the arithmetic candidate 105 = 106 - 1 are not measured either; the integ-5s line alone derives 111)
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
