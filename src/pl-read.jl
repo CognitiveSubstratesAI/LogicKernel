@@ -2126,18 +2126,16 @@ end
 # ── the tokeniser (pl-read.c) ───────────────────────────────────────────────────────────────────
 
 # The atom whose text is `str` (upstream's `textToAtom`). An atom is a Julia `Symbol` in the term
-# interface, which cannot hold the character 0; upstream's atoms can (`'a\0\b'` reads as
-# `[97,0,98]` in swipl 10.1.16): refused explicitly here, never misread.
+# interface, which cannot hold the character 0; upstream's atoms can (`'a\0\b'` reads as `[97,0,98]`
+# in swipl 10.1.20): the character 0 is written `C0 80` in the `Symbol` (NUL-ATOM-1) and decoded by
+# `sym_text` / `sym_first_byte`, so the atom reads back as its text. This is the funnel of every
+# text-to-atom conversion.
 function _atom_from_text(::Type{T}, str::String)::T where {T}
-    # DIVERGES (settled, user 2026-10-10: keep refusing): upstream's atoms hold the character 0,
-    # the kernel's do not; the point to revisit is phase 2's atom table.
-    occursin('\0', str) && throw(
-        NotPortedError{Nothing}(
-            nothing, "an atom containing the character 0 (a Symbol cannot hold it)",
-            "the term interface"
-        )
-    )
-    return mk_sym(T, Symbol(str))
+    # DIVERGES (representation, Julia forces it: `Symbol("a\0b")` throws): the `Symbol` carries the
+    # character 0 as `C0 80` (term_interface.jl `_sym_encode_text`); invisible at Prolog level, row
+    # test/core_text/test_atom_nul_swipl.jl. The path to close: a term type whose atom value is not a
+    # `Symbol` (phase 2).
+    return mk_sym(T, _sym_of_text(str))
 end
 
 # The atom whose text is the `len` UTF-8 bytes at index `s` of `b` (upstream's `textToAtom`).
@@ -5057,7 +5055,7 @@ function read_clause(
             rd.subtpos = something(vals[3], 0)::Int
             vals[4] === nothing || (process_comment = vals[4]::Bool)
             opt_comments = something(vals[5], 0)::Int
-            vals[6] === nothing || (syntax_errors = Symbol(sym_text(vals[6]::T)))
+            vals[6] === nothing || (syntax_errors = _sym_of_text(sym_text(vals[6]::T)))
             opt_unicode_atoms = vals[7]
             opt_blobs = vals[8]
             varprefix = something(vals[9], 0)::Int
@@ -5310,7 +5308,7 @@ function read_term_from_stream(
     varprefix = something(vals[7], 0)::Int
     dq = vals[8]
     mname = vals[9]
-    vals[10] === nothing || (rd.on_error = Symbol(sym_text(vals[10]::T)))
+    vals[10] === nothing || (rd.on_error = _sym_of_text(sym_text(vals[10]::T)))
     bq = vals[11]
     tcomments = something(vals[12], 0)::Int
     qq = something(vals[13], 0)::Int

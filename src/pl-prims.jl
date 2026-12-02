@@ -88,11 +88,40 @@ _sign(x::Integer)::Int =
     compareAtoms(a::Symbol, b::Symbol) -> Int
 
 Atoms by their text: byte-wise, then shorter first (pl-prims.c `compareAtoms`, the text-blob
-branch). `Base.cmp` on two `Symbol`s is `strcmp`, which is exactly that order for text without NUL
-— and a Julia `Symbol` cannot contain NUL, so an upstream atom with an embedded NUL (test_bips.pl
-`zero_codes`) has no counterpart in the reference type.
+branch). `Base.cmp` on two `Symbol`s is `strcmp`, which is exactly that order for text without NUL.
+An atom whose text holds the character 0 is stored with `C0 80` in its `Symbol` (NUL-ATOM-1,
+term_interface.jl): compared byte by byte on the names, with a `C0 80` pair read as the character 0
+(below every other character, above the end of the text), so the order is the text's, as upstream's
+`memcmp` of the bytes then the lengths (test_bips.pl `zero_codes`). Allocation-free: the names are
+read in place (`jl_symbol_name`, NUL-terminated), no decoded `String` is built.
 """
-compareAtoms(a::Symbol, b::Symbol)::Int = a === b ? CMP_EQUAL : _sign(cmp(a, b))
+function compareAtoms(a::Symbol, b::Symbol)::Int
+    a === b && return CMP_EQUAL
+    pa = Base.unsafe_convert(Ptr{UInt8}, a)
+    pb = Base.unsafe_convert(Ptr{UInt8}, b)
+    GC.@preserve a b begin
+        i = 1
+        j = 1
+        while true
+            x = unsafe_load(pa, i)
+            y = unsafe_load(pb, j)
+            if x !== 0xc0 && y !== 0xc0                    # the common case: plain bytes
+                x === y || return x < y ? CMP_LESS : CMP_GREATER   # a name's terminator (0) is below every byte
+                x === 0x00 && return CMP_EQUAL
+                i += 1
+                j += 1
+            else                                           # a `C0 80` may be the character 0
+                xn = x === 0xc0 && unsafe_load(pa, i + 1) === 0x80
+                yn = y === 0xc0 && unsafe_load(pb, j + 1) === 0x80
+                xv = xn ? 0 : (x === 0x00 ? -1 : Int(x))   # -1: the end of the text, below the character 0
+                yv = yn ? 0 : (y === 0x00 ? -1 : Int(y))
+                xv == yv || return xv < yv ? CMP_LESS : CMP_GREATER
+                i += xn ? 2 : 1
+                j += yn ? 2 : 1
+            end
+        end
+    end
+end
 
 # The whole of pl-prims.c `compareAtoms`, for an implementation's `atomic_compare` (Q1, 2026-10-03):
 # an atom is its name and whether it is a reserved symbol — the two blob types a kernel term can
@@ -4885,7 +4914,7 @@ end
 function pl_statistics_ld(ld::PL_local_data{T}, k::term_t, value::term_t)::Bool where {T}
     a = PL_get_atom_ex(ld, k)
     a === nothing && return false
-    key = Symbol(sym_text(a))
+    key = _sym_of_text(sym_text(a))
 
     if !PL_is_list(ld, value)
         result = number()
@@ -4923,7 +4952,7 @@ function pl_statistics2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     a = PL_get_atom(ld, A1)
     if a !== nothing
-        k = Symbol(sym_text(a))
+        k = _sym_of_text(sym_text(a))
         st = ld.statistics
         k === :process_cputime && (st.process_cputime = CpuTime(CPU_USER))
         if k === :cputime || k === :runtime

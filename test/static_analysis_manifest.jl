@@ -6085,6 +6085,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # leaf comparisons and helpers
     (LK._sign, Tuple{Int}, true), (LK._tag_rank, Tuple{Kind}, true),
     (LK._sym_key, Tuple{Symbol}, true),
+    (LK._sym_encode_text, Tuple{String}, false), (LK._sym_decode_text, Tuple{String}, false),   # NUL-ATOM-1: the NUL escape
+    (LK._sym_of_text, Tuple{String}, false),
     (LK.compareAtoms, Tuple{Symbol, Symbol}, true),
     (LK.compareAtoms, Tuple{Symbol, Bool, Symbol, Bool}, true),
     (LK.compareReservedSymbol, Tuple{Symbol, Symbol}, true),

@@ -633,7 +633,7 @@ function get_variable_names(ci::compileInfo{T})::Int where {T}
             if kind(n) === SYM && kind(v) === VAR               # isAtom(*n) && isVarInfo(*v)
                 vd = get(ci.vardefs, var_key(v), nothing)
                 if vd !== nothing
-                    vd.name = Symbol(sym_text(n))
+                    vd.name = _sym_of_text(sym_text(n))
                     found += 1
                 end
             end
