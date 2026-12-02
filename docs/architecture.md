@@ -9250,4 +9250,19 @@ Messages are `record{T}` (`PL_record`/`PL_recorded`) in arrival order; `key`/`se
 `aliasThread!` also refuses a name of the queue table. Single-thread semantics (named DIVERGES): a wait can only time out, so a call with `timeout`/`deadline` fails at once (no sleep); `thread_get_message` on a queue with no matching message and
 `thread_send_message` on a full queue, with no deadline, raise the refusal for TH1 (two rows in docs/r2_owners.tsv). `waiting` is always 0 (the property fails). `process_deadline_options` is a private scanner (`PL_scan_options` has no `OPT_DOUBLE`).
 QUIRK kept: `message_queue_property(main, alias(_))` succeeds with the argument unbound (a thread queue's `id` is 0). Unbound `Queue` enumerates only user queues, in creation order (upstream: hash order).
-Not run here; tests and mutants are the next step's (evidence/R2/queues1_handoff.md, B4-2 note).
+**QUEUES DIVERGES ledger (owner TH1; all four have the same PATH TO CLOSE: threads (THR-C1) and the flip that runs more than one OS thread; the one-thread form goes then).**
+CHECKLIST: close a DIVERGES = make the kernel wait as upstream does and delete its row.
+Rows are in test/core_lang/test_queues_swipl.jl (kernel and swipl 10.1.20 pins, a differential; swipl answers from the pin binary).
+
+- **QUEUES-TIMED-WAIT (time only; no answer differs).** `thread_get_message/3` and `thread_send_message/3` with `timeout(T)` or `deadline(D)` on an empty
+  (or full) queue FAIL AT ONCE; swipl sleeps until the deadline and then fails. No thread can deliver in between, so the answer is swipl's.
+  Rows qo01-qo04, qo32-qo35, qo57, qm44 (pins: the failing line, kernel line equal) and the testset "with a deadline the same waits FAIL at once" (a wait of 30 s must not show in the clock).
+- **QUEUES-BLOCKING-REFUSED (REFUSED, named).** `thread_get_message/1,2,3` with no matching message and no deadline, and `thread_send_message/2,3` on a queue at `max_size`
+  with no deadline, would wait for ever (swipl does too: no pin exists). The kernel raises `NotPortedError` (step TH1, culprit the predicate, a named `what`).
+  Rows qr01-qr12 (kernel only; each its own database) and two rows in docs/r2_owners.tsv (`refusal:src/pl-queue.jl::get_message!`, `::thread_send_message`).
+- **QUEUES-WAITING-ZERO (representation).** `waiting` of `message_queue_property/2` is always 0, so the property FAILS, as upstream does for a queue nobody waits on; it differs
+  only while another thread waits, which the one-thread form never has. Row qp18 (pin: fails).
+- **QUEUES-ENUM-ORDER (representation; no row pins the order).** An unbound `Queue` in `message_queue_property/2` enumerates the user queues in creation order (upstream: hash-table order);
+  every enumerating row is sorted or has one answer, so no row compares the order. Also: with no queue ever made, the unbound `Queue` fails; swipl's driver has made one already (rows qa01, qa02, in `_TQ_KD`, kernel and swipl answers both pinned).
+
+Status: written against the old base and replayed; mutants of tools/mutants/QUEUES.py (226 rows) not run yet (the step's GitHub battery); the kernel answers of test_queues_swipl.jl are not yet measured.
