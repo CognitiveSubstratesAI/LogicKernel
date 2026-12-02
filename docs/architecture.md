@@ -7601,7 +7601,7 @@ What BOOTPRED3 adds (swipl-devel pin `cbf4e1896275`, oracle swipl 10.1.19; writt
 - **`prolog_listen/2,3`** (src/pl-event.jl, pl-event.c:241-290; table `PL_predicates_from_event`): options, event name and closure are
   checked here; EV1 (section EV1 below) keeps the hook and raises the events, so row bp3l33 is swipl's answer now.
 - **`variant_sha1/2`** (`pl_variant_sha1_2_va`, src/pl-termhash.jl, pl-termhash.c:659-681; table `PL_predicates_from_termhash`): the 40 hex digits
-  as an atom. KNOWN DIFFERENCE: the digest VALUES are not swipl's (src/pl-termhash.jl DIVERGES 1-2; row bp3v15 pins both).
+  as an atom. The digest VALUES are swipl's (src/pl-termhash.jl DIVERGES 1; row bp3v15 pins swipl's digest of `foo` on every term type).
 
 Tests: test/core_lang/test_bootpred3_swipl.jl (rows bp3m, bp3i, bp3n, bp3l, bp3v; pins from swipl 10.1.19, two byte-identical runs; generator
 evidence/BOOTPRED3/gen_rows.py). Mutants: tools/mutants/BOOTPREDSUB.py. Left to others: `'$notrace'/1`, the rest of pl-pro.c, `variant_hash/2`,
