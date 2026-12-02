@@ -1,5 +1,18 @@
 # THR-C1 handoff
 
+## THR-C1d (2026-12-02, Opus, edit-only) — READ THIS FIRST
+Piece 3 code is COMMITTED (never run): 9586ac3b struct (mutex, cond_var, drain_var, waiting, waiting_var, wait_for_drain,
+sequence_next, sequence_ids); cf19650e cv_timedwait (Timer broadcast at the slice end; retry 0.0 = NULL 0.25 s, RETRY_BLOCK -1.0 = 60 s)
++ dispatch_cond_wait + MSG_WAIT_*/CV_*/QUEUE_WAIT_*; a932a949 get_message_queue returns LOCKED (get_message_queue_unlocked under
+L_THREAD), release_message_queue, destroy (unlock/delete-if-same under L_THREAD/relock/re-check), create under L_THREAD, set signals
+drain_var, waiting(N) real; cac0f299 process_deadline_options -> (ok, deadline, retry), queue_message!, wait_queue_message,
+get_message! -> Int codes, thread_send/get_message(.., deadline::Float64, retry::Float64), the two NotPortedError refusals and their
+TH1 lines of docs/r2_owners.tsv gone (test_r2_status floor 111 -> 109, derived); d10ab6ba destroy_thread_message_queue in
+freePrologThread! under L_THREAD (TH1E-Q10 old re-fitted). Manifest rows added for every new function.
+LEFT in this piece: (5) test rows qr01-qr12 / ns1 / waiting(N) / tc01 4x50; (6) QUEUES.py re-fit + new rows; (7) architecture.md ledger.
+RISKS by reading: freePrologThread! now takes L_THREAD: a caller already holding it raises (countingMutexLock is not reentrant);
+PL_error under L_THREAD in get_message_queue_unlocked/unlocked_message_queue_create as upstream.
+
 ## THR-C1c (2026-12-02, Opus, edit-only; forced hand-back at the 150k cap) — READ THIS FIRST
 Committed: 286d30fa tools/mutants/THC1.py (25 mutants; each `old` counted once with python3 -I; `python3 -I tools/test_mutate_ci.py`
 25 OK) + rows: tc12 (alloc_thread/set_thread_completion/free_thread_info wait for a held L_THREAD), tc02 counts threads_created/
