@@ -126,6 +126,9 @@ Scurin(ld::PL_local_data) = ld.IO_streams[SNO_CURRENT_INPUT + 1]
 # PORT: pl-global.h Scurout
 "The current output stream, or `nothing` (pl-global.h)."
 Scurout(ld::PL_local_data) = ld.IO_streams[SNO_CURRENT_OUTPUT + 1]
+# PORT: pl-global.h Sprotocol
+"The protocol stream, or `nothing` (pl-global.h)."
+Sprotocol(ld::PL_local_data) = ld.IO_streams[SNO_PROTOCOL + 1]
 
 # PORT: pl-file.c standardStreams
 # DIVERGES: the atoms' texts, a tuple (upstream: a NULL-terminated array of `atom_t`).
@@ -1611,6 +1614,44 @@ function pl_ttyflush0_va(
         return streamStatus(ld, s) ? FTRUE : FFALSE
     end
     return symbol_no_stream(ld, mk_sym(T, :user_output)) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c noprotocol
+# (swipl-devel 18168e62, src/os/pl-file.c:2102-2125)
+# DIVERGES: no `tee` on a stream (src/os/pl-stream.jl), so the loop that resets the `tee` of every stream
+# to the protocol stream is not there; no lock (`getStream` is the magic check).
+"Close the protocol stream, if any, and forget it (pl-file.c)."
+function noprotocol(ld::PL_local_data)::Bool
+    s = Sprotocol(ld)
+    if s !== nothing && s.magic == SIO_MAGIC                    # getStream(Sprotocol)
+        closeStream(ld, s)
+        ld.IO_streams[SNO_PROTOCOL + 1] = nothing               # Sprotocol = NULL
+    end
+    return true
+end
+
+# PORT: pl-file.c noprotocol as pl_noprotocol0_va
+# (PRED_IMPL("noprotocol", 0, noprotocol, 0)) — pl-file.c:2128-2130
+"`noprotocol`: stop protocolling (pl-file.c)."
+function pl_noprotocol0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return noprotocol(ld) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c protocolling as pl_protocolling1_va
+# (PRED_IMPL("protocolling", 1, protocolling, 0)) — pl-file.c:3759-3772
+"`protocolling(-File)`: the file the protocol is written to, if protocolling (pl-file.c)."
+function pl_protocolling1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    s = Sprotocol(ld)
+    if s !== nothing
+        a = fileNameStream(_query_gd(ld), s)
+        a === nothing && return PL_unify_stream_or_alias(ld, PL__t0, s) ? FTRUE : FFALSE
+        return PL_unify_atom(ld, PL__t0, a) ? FTRUE : FFALSE
+    end
+    return FFALSE
 end
 
 # PORT: pl-file.c is_stream as pl_is_stream1_va
@@ -3341,7 +3382,7 @@ end
 
 # PORT: pl-file.c BeginPredDefs as PL_predicates_from_file
 # DIVERGES: the entries of the predicates the kernel has ported (LB5: current_input/1, current_output/1, line_count/2,
-# line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, get_char/1, peek_char/1, peek_code/1,2, flush_output/0,1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; LB2:
+# line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, get_char/1, peek_char/1, peek_code/1,2, flush_output/0,1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; SKIP1: noprotocol/0 and protocolling/1 (protocol/1 and protocola/1 write through `tee`, which the stream layer has not); LB2:
 # source_location/2 and '$set_source_location'/2, upstream's order file:6396-6397); `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-file.c's registration table (`BeginPredDefs(file)`): the ported entries."
 const PL_predicates_from_file = (
@@ -3397,6 +3438,8 @@ const PL_predicates_from_file = (
     PL_extension("seek", 4, pl_seek4_va, PL_FA_VARARGS),
     PL_extension("set_end_of_stream", 1, pl_set_end_of_stream1_va, PL_FA_VARARGS),
     PL_extension("set_prolog_IO", 3, pl_set_prolog_IO3_va, PL_FA_VARARGS),
+    PL_extension("noprotocol", 0, pl_noprotocol0_va, PL_FA_VARARGS),
+    PL_extension("protocolling", 1, pl_protocolling1_va, PL_FA_VARARGS),
     PL_extension("\$push_input_context", 1, pl_push_input_context1_va, PL_FA_VARARGS),
     PL_extension("\$pop_input_context", 0, pl_pop_input_context0_va, PL_FA_VARARGS),
     PL_extension("\$input_context", 1, pl_input_context1_va, PL_FA_VARARGS)

@@ -1454,6 +1454,8 @@ function _manifest_index(T)
         (LK.Suser_error, Tuple{LD}, false),
         (LK.Scurin, Tuple{LD}, false),
         (LK.Scurout, Tuple{LD}, false),
+        (LK.Sprotocol, Tuple{LD}, false),
+        (LK.noprotocol, Tuple{LD}, false),
         (LK.isSinput, Tuple{LK.IOSTREAM}, false),         # CLOSESTREAM (pl-file.c closeStream's `s == Sinput`)
         (LK.isSoutputOrSerror, Tuple{LK.IOSTREAM}, false),
         (LK.standardStreamIndexFromName, Tuple{LD, T}, false),
@@ -4141,7 +4143,8 @@ _index_entry_points(T) = (
             LK.pl_peek_code2_va,
             LK.pl_get_single_char1_va, LK.pl_dstream_property2_va,
             LK.pl_dstream_properties2_va, LK.pl_dstreams_properties2_va,
-            LK.pl_set_stream2_va, LK.pl_set_prolog_IO3_va
+            LK.pl_set_stream2_va, LK.pl_set_prolog_IO3_va,
+            LK.pl_noprotocol0_va, LK.pl_protocolling1_va                # SKIP1
         )
     ]...,
     (LK.prompt1, Tuple{LK.PL_local_data{T}, T}, false),
