@@ -8,6 +8,11 @@
 #   * KNOWN DIFFERENCE rows (`_BD_KNOWN`): `compare/3` and the standard order of dead blobs: swipl orders them by their text, the kernel by creation
 #     handle (the term interface has no atom-table link: `compareAtomsBlob`, DIVERGES D-0200); the kernel's exact answer is pinned beside swipl's.
 #   * white-box rows: `newDeadBlob`, `deadBlobType` and the `unavailable_blob` type on the atom table.
+#   * BLOB-READ-2: bd45-bd56, `blob(resolve)` names a LIVE blob (the `stream` and `clause_ref` rows of swipl's test_blob.pl:
+#     a stream, a clause reference, a closure, a trie; the right one of two; the text must be the whole written form; ambiguity falls back to
+#     a dead blob) and the white-box testset of `blob_address`, `scanLiveBlobs`, `lookupLiveBlob` and `newDeadBlob(gd, ld, ..., resolve)`.
+#     DIVERGES (named, with the path to close): the address a kernel blob writes is its atom word, `<type>(0x<word>)`, not a C address: the
+#     pins hold because the written text is read back by the same writer; the zipper rows (`address`, `address_other_*`) stay with ZIP1.
 # UNVERIFIED on the kernel when written (no Julia in the writing step): the gate decides.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -95,6 +100,7 @@ bd_q(B, A) :- format(atom(A), '~q', [B]).
 bd_err(G, R) :- catch((G, R = no_error), error(_, _), R = error).
 bd_yn(G, R) :- ( call(G) -> R = yes ; R = no ).
 bd_w(G, A) :- with_output_to(atom(A), G).
+bd_wr(1).
 """
 
 # (id, goal), run IN ORDER; `R` is the answer
@@ -274,6 +280,54 @@ const _BD_CASES = [
     (
         "bd44",
         raw"""bd_dead('<t>(f(a, b), [1, 2], "s")', B), bd_q(B, R)"""
+    ),
+    (
+        "bd45",
+        raw"""open_null_stream(S), bd_q(S, Text), bd_res(Text, S2), ( S == S2 -> R = same ; R = other ), close(S)"""
+    ),
+    (
+        "bd46",
+        raw"""open_null_stream(S), bd_q(S, Text), bd_res(Text, S2), blob(S2, Ty), ( is_stream(S2) -> R = Ty ; R = not_a_stream ), close(S)"""
+    ),
+    (
+        "bd47",
+        raw"""open_null_stream(S1), open_null_stream(S2), bd_q(S1, T1), bd_q(S2, T2), bd_res(T1, X1), bd_res(T2, X2), ( X1 == S1, X2 == S2, X1 \== X2 -> R = right ; R = wrong ), close(S1), close(S2)"""
+    ),
+    (
+        "bd48",
+        raw"""assertz(bd_fact(1), Ref), bd_q(Ref, Text), bd_res(Text, Ref2), ( Ref == Ref2 -> R = same ; R = other ), erase(Ref)"""
+    ),
+    (
+        "bd49",
+        raw"""assertz(bd_fact2(7), Ref), bd_q(Ref, Text), bd_res(Text, Ref2), clause(bd_fact2(X), true, Ref2), erase(Ref), R = X"""
+    ),
+    (
+        "bd50",
+        raw"""open_null_stream(S), bd_q(S, Text), once(sub_atom(Text, Before, _, _, '(')), sub_atom(Text, Before, _, 0, Args), format(atom(Text2), '<no_such_blob_type>~w', [Args]), bd_res(Text2, B), blob(B, R), close(S)"""
+    ),
+    (
+        "bd51",
+        raw"""open_null_stream(S), bd_q(S, Text), sub_atom(Text, 0, _, 1, Head), format(atom(Text2), '~w,x)', [Head]), bd_res(Text2, B), blob(B, Ty), ( B \== S -> R = Ty-distinct ; R = Ty-same ), close(S)"""
+    ),
+    (
+        "bd52",
+        raw"""wrap_predicate(bd_wr(_), bd_tst, Cl, true), Cl = call(C), C =.. [B|_], bd_q(B, Text), bd_res(Text, B2), ( B == B2 -> R = same ; R = other )"""
+    ),
+    (
+        "bd53",
+        raw"""Text = '<unavailable>(1)', bd_dead(Text, A), bd_dead(Text, B), bd_res(Text, C), ( C == A -> R = a ; C == B -> R = b ; R = fresh )"""
+    ),
+    (
+        "bd54",
+        raw"""bd_dead('<unavailable>(2)', A), bd_res('<unavailable>(2)', B), ( A == B -> R = same ; R = other )"""
+    ),
+    (
+        "bd55",
+        raw"""trie_new(T), bd_q(T, Text), bd_res(Text, T2), ( T == T2 -> R = same ; R = other )"""
+    ),
+    (
+        "bd56",
+        raw"""open_null_stream(S), bd_q(S, T), format(atom(Text), 'f(~w)', [T]), bd_res(Text, f(S2)), ( S == S2 -> R = same ; R = other ), close(S)"""
     )
 ]
 
@@ -340,6 +394,18 @@ const _BD_PINNED = [
     "t_bd42 c[116,95,98,100,52,50]/1(a[121,101,115])",
     "t_bd43 c[116,95,98,100,52,51]/1(a[110,111,95,101,114,114,111,114])",
     "t_bd44 c[116,95,98,100,52,52]/1(a[60,116,62,40,102,40,97,44,32,98,41,44,32,91,49,44,32,50,93,44,32,34,115,34,41])",
+    "t_bd45 c[116,95,98,100,52,53]/1(a[115,97,109,101])",
+    "t_bd46 c[116,95,98,100,52,54]/1(a[115,116,114,101,97,109])",
+    "t_bd47 c[116,95,98,100,52,55]/1(a[114,105,103,104,116])",
+    "t_bd48 c[116,95,98,100,52,56]/1(a[115,97,109,101])",
+    "t_bd49 c[116,95,98,100,52,57]/1(i7)",
+    "t_bd50 c[116,95,98,100,53,48]/1(a[110,111,95,115,117,99,104,95,98,108,111,98,95,116,121,112,101])",
+    "t_bd51 c[116,95,98,100,53,49]/1(c[45]/2(a[115,116,114,101,97,109],a[100,105,115,116,105,110,99,116]))",
+    "t_bd52 c[116,95,98,100,53,50]/1(a[115,97,109,101])",
+    "t_bd53 c[116,95,98,100,53,51]/1(a[102,114,101,115,104])",
+    "t_bd54 c[116,95,98,100,53,52]/1(a[115,97,109,101])",
+    "t_bd55 c[116,95,98,100,53,53]/1(a[115,97,109,101])",
+    "t_bd56 c[116,95,98,100,53,54]/1(a[115,97,109,101])",
     "t_bd90 c[116,95,98,100,57,48]/1(a[62])",
     "t_bd91 c[116,95,98,100,57,49]/1(c[91,124,93]/2(a[60,97,62,40,49,41],c[91,124,93]/2(a[60,97,62,40,49,41],c[91,124,93]/2(a[60,98,62,40,49,41],nil))))"
 ]
@@ -410,7 +476,7 @@ function _bd_kernel(path::String, names::Vector{String})
     return out
 end
 
-@testset "dead blobs: the rows of test_blob.pl as swipl's (bd01-bd44)" begin
+@testset "dead blobs and blob(resolve): the rows of test_blob.pl as swipl's (bd01-bd56)" begin
     mktempdir() do dir
         f, names = _bd_file(dir)
         kl = _bd_kernel(f, names)
@@ -442,7 +508,7 @@ end
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
     # the pinned table is the driver's whole output (the inert-testset guard: an assertion either way)
     @test length(_BD_PINNED) == length(_BD_CASES) + length(_BD_KNOWN) + 1
-    @test length(_BD_CASES) == 44
+    @test length(_BD_CASES) == 56
     if swipl === nothing
         @info "BLOB-READ-1 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
@@ -461,20 +527,88 @@ end
     @test LK.unavailable_blob.flags & LK.PL_BLOB_TEXT == 0       # `atom/1` fails on it
     @test LK.unavailable_blob.flags & LK.PL_BLOB_UNIQUE == 0     # two equal texts are two blobs
     t = bytes("<stream>(0x1234)")
-    a = LK.newDeadBlob(at, "stream", t, length(t), false)
-    b = LK.newDeadBlob(at, "stream", t, length(t), false)
+    a = LK.newDeadBlob(at, "stream", t, length(t))
+    b = LK.newDeadBlob(at, "stream", t, length(t))
     @test a != b                                                  # not unique: a new atom each time
     @test LK.atomValue(at, a).type === LK.unavailable_blob
     @test LK.atomValue(at, a).length == length(t)
     @test LK.atomValue(at, a).name[1:length(t)] == t              # the text is the atom's name bytes (then the type's padding byte)
     @test LK.deadBlobType(at, a) == "stream"
     @test LK.deadBlobType(at, b) == "stream"
-    @test LK.newDeadBlob(at, "stream", t, length(t), true) != a   # resolve finds no live blob: a dead one, a new atom
+    ld = LK.PL_local_data{_BD}(gd)
+    @test LK.newDeadBlob(gd, ld, "stream", t, length(t), true) != a   # resolve: no live blob writes as this text, so a dead one, a new atom
     for (txt, want) in (("<no_such_blob_type>(0x1)", "no_such_blob_type"), ("<t>()", "t"),
                         ("<>(x)", ""), ("<ab", nothing), ("x<a>", nothing), ("<", nothing))
-        w = LK.newDeadBlob(at, "", bytes(txt), ncodeunits(txt), false)
+        w = LK.newDeadBlob(at, "", bytes(txt), ncodeunits(txt))
         @test LK.deadBlobType(at, w) == want
     end
     # a text atom is no dead blob, whatever it looks like
     @test LK.deadBlobType(at, LK.lookupAtom(at, bytes("<stream>(0x1)"))) === nothing
+end
+
+# BLOB-READ-2: blob_address, scanLiveBlobs, lookupLiveBlob and newDeadBlob's resolve on the atom table. The text a kernel blob writes is
+# `<type>(0x<atom word>)` (DIVERGES from swipl's C address: the kernel has no addresses; pinned here, close with the term interface's
+# atom-table link, D-0200), so the white-box rows build the text from the word of a stream blob.
+@testset "blob_address, the live-blob scan and newDeadBlob(resolve) on the atom table" begin
+    bytes(s) = Vector{UInt8}(codeunits(s))
+    addr(s) = LK.blob_address(bytes(s), ncodeunits(s))
+    @test addr("<clause>(0x63c0850)") == UInt64(0x63c0850)
+    @test addr("<t>(0x1f,x)") == UInt64(0x1f)
+    @test addr("<t>(0xDEADbeef)") === nothing                 # upper case is no digit of the written form
+    @test addr("<t>(0x0)") === nothing                       # a null address
+    @test addr("<t>(0x)") === nothing                        # no digits
+    @test addr("<t>(0xg)") === nothing
+    @test addr("<t>(0x12") === nothing                       # the text ends inside the number
+    @test addr("<t>(0x1 )") === nothing                      # the number is followed by neither `,` nor `)`
+    @test addr("<t>(12)") === nothing                        # not hexadecimal
+    @test addr("<t>()") === nothing
+    @test addr("<t>(0") === nothing                          # too short
+    @test addr("<t>") === nothing                            # no argument
+    gd = LK.PL_global_data{_BD}()
+    ld = LK.PL_local_data{_BD}(gd)
+    s1 = LK._stream_blob_term(ld, LK.stream_ref(900001, 0))
+    s2 = LK._stream_blob_term(ld, LK.stream_ref(900002, 0))
+    w1, w2 = LK.blob_handle(s1), LK.blob_handle(s2)
+    @test w1 != w2
+    hex(w) = string(w; base=16)
+    t1 = bytes("<stream>(0x$(hex(w1)))")
+    t2 = bytes("<stream>(0x$(hex(w2)))")
+    @test LK._live_blob_writes_as(gd, ld, s1, t1, length(t1))      # the written form IS `<stream>(0x<atom word>)`
+    @test !LK._live_blob_writes_as(gd, ld, s1, t2, length(t2))
+    # the address selects the candidate, the type name finds it without an address: both find the one blob
+    @test LK.lookupLiveBlob(gd, ld, "stream", t1, length(t1)) == w1
+    @test LK.lookupLiveBlob(gd, ld, "stream", t2, length(t2)) == w2
+    @test LK.scanLiveBlobs(gd, ld, "", w1, true, t1, length(t1)) == (w1, false)
+    @test LK.scanLiveBlobs(gd, ld, "stream", UInt64(0), false, t2, length(t2)) == (w2, false)
+    # a candidate of another address or another type is not the blob
+    @test LK.scanLiveBlobs(gd, ld, "", w1, true, t2, length(t2)) == (0, false)
+    @test LK.scanLiveBlobs(gd, ld, "clause", UInt64(0), false, t1, length(t1)) == (0, false)
+    # the text must be the whole written form (the address only selects the candidate)
+    t3 = bytes("<stream>(0x$(hex(w1)),x)")
+    @test LK.lookupLiveBlob(gd, ld, "stream", t3, length(t3)) == 0
+    t4 = bytes("<no_such_blob_type>(0x$(hex(w1)))")
+    @test LK.lookupLiveBlob(gd, ld, "no_such_blob_type", t4, length(t4)) == 0
+    t5 = bytes("<stream>(0xdeadbeef)")
+    @test LK.lookupLiveBlob(gd, ld, "stream", t5, length(t5)) == 0
+    # newDeadBlob: resolve answers the live blob, no resolve a dead one
+    @test LK.newDeadBlob(gd, ld, "stream", t1, length(t1), true) == w1
+    d1 = LK.newDeadBlob(gd, ld, "stream", t1, length(t1), false)
+    @test d1 != w1 && LK.atomValue(gd.atoms, d1).type === LK.unavailable_blob
+    d2 = LK.newDeadBlob(gd, ld, "stream", t5, length(t5), true)
+    @test LK.atomValue(gd.atoms, d2).type === LK.unavailable_blob
+    # a dead blob that writes as the text is found by its type name (`unavailable`): one is the answer, two are ambiguous
+    u = bytes("<unavailable>(1)")
+    a = LK.newDeadBlob(gd.atoms, "", u, length(u))
+    LK._blob_term!(gd.atoms, ld.atom_symbols, _BD, a)
+    @test LK.lookupLiveBlob(gd, ld, "unavailable", u, length(u)) == a
+    b = LK.newDeadBlob(gd.atoms, "", u, length(u))
+    LK._blob_term!(gd.atoms, ld.atom_symbols, _BD, b)
+    @test LK.scanLiveBlobs(gd, ld, "unavailable", UInt64(0), false, u, length(u)) == (0, true)
+    @test LK.lookupLiveBlob(gd, ld, "unavailable", u, length(u)) == 0
+    c = LK.newDeadBlob(gd, ld, "unavailable", u, length(u), true)
+    @test c != a && c != b
+    # an atom that has no interface symbol is no candidate
+    z = bytes("<unavailable>(2)")
+    LK.newDeadBlob(gd.atoms, "", z, length(z))
+    @test LK.lookupLiveBlob(gd, ld, "unavailable", z, length(z)) == 0
 end

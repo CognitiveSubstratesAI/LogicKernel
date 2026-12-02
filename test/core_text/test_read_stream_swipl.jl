@@ -611,7 +611,7 @@ const _RT_CASES = [
         "rt338",
         raw"""atom_codes(A, [99,97,102,233,46]), rt_u8(A, S), read_clause(S,T,[unicode_atoms(error)]), R = T"""
     ),
-    # blob(dead|resolve) on `<type>(…)`: a dead blob, whose type is the answer (BLOB-READ-1; with resolve no live blob matches, so a dead one)
+    # blob(dead|resolve) on `<type>(…)`: a dead blob, whose type is the answer (BLOB-READ-1; with resolve and no live blob that writes as the text, a dead one; BLOB-READ-2)
     (
         "rt320",
         raw"""rt_str('<a-b>(x, "y").', S), read_term(S,T,[blob(dead)]), blob(T, Ty), R = Ty"""
