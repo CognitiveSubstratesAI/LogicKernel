@@ -2589,6 +2589,15 @@ function _manifest_index(T)
         (LK.pl_ruleva_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
         (LK.pl_nth_clause3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # LB2
         (LK.pl_break_pc3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # PORT-C2
+        (LK.pl_clause_term_position3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # PORT-I1
+        (LK.find_code1, Tuple{LK.Code{T}, UInt64, UInt64}, false),   # PORT-I1
+        (LK.find_if_then_end, Tuple{LK.Code{T}}, false),   # PORT-I1
+        (LK.add_node, Tuple{LD, Int, Int}, false),   # PORT-I1
+        (LK.add_1_if_not_at_end, Tuple{LD, LK.Code{T}, Int, Int}, false),   # PORT-I1
+        (LK.lookup_vmi, Tuple{T}, false),   # PORT-I1
+        (LK.pl_vmi_property2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # PORT-I1
+        (LK.unify_vmi, Tuple{GD, LD, Int, PCd, Vector{PR}}, false),   # PORT-I1
+        (LK.pl_fetch_vm4_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # PORT-I1
         (LK.clause_functor, Tuple{LD, UInt32}, false),
         (LK._rule_term, Tuple{LD, C, Int, Int}, false),
         (LK.alloc_foreign_state!, Tuple{LK.foreign_state_pool{CH}}, false),
