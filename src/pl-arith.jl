@@ -763,7 +763,7 @@ end
 
 # PORT: pl-arith.c ar_copysign
 "`copysign/2` (pl-arith.c `ar_copysign`): the magnitude of `n1` with the sign of `n2`."
-function ar_copysign(n1::number, n2::number, r::number)::Bool
+function ar_copysign(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     if n1.type === V_FLOAT && n2.type === V_FLOAT
         if isnan(n1.f)
             r.f = const_nan
@@ -2743,7 +2743,7 @@ function _ar_call2_dispatch(ld::PL_local_data, k::Int, a0::number, a1::number, r
     f === :xor && return ar_xor(ld, a0, a1, r)
     (f === :^ || f === _AR_POW) && return ar_pow(ld, a0, a1, r)
     (f === :atan || f === :atan2) && return ar_atan2(ld, a0, a1, r)
-    f === :copysign && return ar_copysign(a0, a1, r)
+    f === :copysign && return ar_copysign(ld, a0, a1, r)
     f === :rdiv && return ar_rdiv(ld, a0, a1, r)                # arith-c
     f === :cmpr && return ar_cmpr(ld, a0, a1, r)
     f === :maxr && return ar_maxr(a0, a1, r)
