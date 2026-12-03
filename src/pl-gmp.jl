@@ -289,13 +289,17 @@ maxBigIntSize(ld::PL_local_data)::UInt64 = min(UInt64(ld.stacks_limit) * 8, MPZ_
 
 # ── the rounding mode (<fenv.h>) ─────────────────────────────────────────────────────────────────
 # ORIGINAL: C's `FE_TONEAREST`, `FE_UPWARD`, `FE_DOWNWARD`, `FE_TOWARDZERO`, `fegetround()` and `fesetround()`, which
-# the rounding code of pl-gmp.c and pl-arith.c calls. Julia's own constants of the running platform
-# (`Base.Rounding.JL_FE_*`, from `jl_get_fenv_consts`), `Int`s.
-# DIVERGES: the mode is read and written through `Base.Rounding.rounding_raw`/`setrounding_raw` (`jl_get_fenv_rounding`,
-# `jl_set_fenv_rounding`: the C library's `fegetround`/`fesetround` on the calling thread), the only entry Julia has to
-# the Float64 mode (`setrounding(Float64, ...)` is a MethodError: only BigFloat has one). A mode other than to nearest
+# the rounding code of pl-gmp.c and pl-arith.c calls. The constants are Julia's own of the running platform
+# (`Base.Rounding.JL_FE_*`, from `jl_get_fenv_consts`: the libm values), `Int`s; the two functions are DIRECT ccalls to
+# libm's `fegetround` and `fesetround` (`Cint` in and out), the C's calls: `Base.Rounding.rounding_raw`/`setrounding_raw`
+# reach the same libm through `jl_get_fenv_rounding`/`jl_set_fenv_rounding`, which AllocCheck reports as allocating.
+# DIVERGES: the kernel's mode is an `Int` (the `Cint` is widened, and narrowed with `%`, a truncation that never throws);
+# Julia has no other entry to the Float64 mode (`setrounding(Float64, ...)` is a MethodError: only BigFloat has one). A mode other than to nearest
 # is held ONLY for the duration of an arithmetic evaluation (`evalExpression_cells`, pl-arith.jl, restores it in a
 # `finally`), never across calls: swipl leaves the hardware mode set, and the rest of the Julia runtime would run in it.
+# Julia's compiler does not model the mode: a float operation with literal (constant) operands may be folded in to_nearest at
+# compile time, and operations are not ordered against `fesetround`; the walk's operands are run-time values, so each `+ - * /`
+# and `sqrt` reaches the hardware at its place (what the rows of test_arith_round_swipl.jl check).
 "The C `FE_TONEAREST` of this platform (<fenv.h>): round to nearest."
 const FE_TONEAREST = Int(Base.Rounding.JL_FE_TONEAREST)
 "The C `FE_UPWARD` of this platform (<fenv.h>): round toward positive infinity."
@@ -306,10 +310,10 @@ const FE_DOWNWARD = Int(Base.Rounding.JL_FE_DOWNWARD)
 const FE_TOWARDZERO = Int(Base.Rounding.JL_FE_TOWARDZERO)
 
 "The floating point rounding mode in effect, one of the `FE_*` (`fegetround()` of <fenv.h>)."
-fegetround()::Int = Int(Base.Rounding.rounding_raw(Float64))
+fegetround()::Int = Int(ccall(:fegetround, Cint, ()))
 
 "Set the floating point rounding mode to the `FE_*` `mode` (`fesetround()` of <fenv.h>); 0 on success."
-fesetround(mode::Int)::Int = Int(Base.Rounding.setrounding_raw(Float64, mode))
+fesetround(mode::Int)::Int = Int(ccall(:fesetround, Cint, (Cint,), mode % Cint))
 
 # ORIGINAL: `nexttoward(x, y)` of <math.h> for doubles: `y` when `x == y`, a NaN when either is one, else the neighbour of `x`
 # towards `y` (`nextfloat` and `prevfloat` are integer operations: the rounding mode does not touch them).
@@ -373,6 +377,30 @@ function mpz_to_double(a::BigInt)::Float64
     return d
 end
 
+# ORIGINAL: C's `ldexp(d, e)` (glibc `scalbn`) in a rounding mode, for a finite non-zero `d`. Julia's `ldexp` answers the
+# signed infinity for an overflow and the signed zero for an underflow in EVERY mode; glibc answers `huge*copysign(huge, d)`
+# and `tiny*copysign(tiny, d)`, which the mode decides: an overflow is `floatmax` when the mode rounds toward zero (to_zero,
+# or to_positive for a negative `d`, to_negative for a positive one), an underflow is the smallest subnormal when the mode
+# rounds away from zero (to_positive for a positive `d`, to_negative for a negative one). A result in range, or a subnormal
+# one (rounded by Julia's own multiplication, which the hardware mode reaches), is `ldexp`'s.
+"`ldexp(d, e)` as C's does in the rounding mode in effect (glibc `scalbn`): the overflow and underflow answers follow the mode."
+function _ldexp_mode(d::Float64, e::Int)::Float64
+    r = ldexp(d, e)
+    if isinf(r)                                             # overflow
+        mode = fegetround()
+        if mode == FE_TOWARDZERO || (mode == FE_UPWARD && d < 0) ||
+            (mode == FE_DOWNWARD && d > 0)
+            return copysign(floatmax(Float64), d)
+        end
+    elseif iszero(r)                                        # underflow (d is not 0)
+        mode = fegetround()
+        if (mode == FE_UPWARD && d > 0) || (mode == FE_DOWNWARD && d < 0)
+            return copysign(nextfloat(0.0), d)
+        end
+    end
+    return r
+end
+
 # PORT: pl-gmp.c mpz_fdiv
 "`a / b` as a double rounded as the rounding mode says (pl-gmp.c), from the gmp-devel list's algorithm."
 function mpz_fdiv(a::BigInt, b::BigInt)::Float64
@@ -422,7 +450,7 @@ function mpz_fdiv(a::BigInt, b::BigInt)::Float64
         end
     end                                                     # FE_TOWARDZERO: truncation performed by mpz_get_d
     d = _mpz_get_d(aa)                                      # exact
-    return ldexp(d, sa - sb)
+    return _ldexp_mode(d, sa - sb)
 end
 
 # PORT: pl-gmp.c mpq_to_double
