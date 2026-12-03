@@ -1532,7 +1532,7 @@ function _mt_getnext!(mt::Vector{UInt32})::UInt32
 end
 
 # GMP source (not swipl-devel): randmt.c randget_mt
-"`nbits` random bits as an integer (GMP `_gmp_rand` on the twister: whole limbs as two words, low word first; a partial limb keeps its low bits)."
+"`nbits` random bits as an integer (GMP `_gmp_rand` on the twister: whole limbs as two words, low word first; a partial limb draws one word up to 32 bits, two above, and keeps its low bits)."
 function _mt_randget!(mt::Vector{UInt32}, nbits::Int)::BigInt
     nlimbs, rbits = divrem(nbits, 64)
     limbs = Vector{UInt64}(undef, nlimbs)
@@ -1545,9 +1545,11 @@ function _mt_randget!(mt::Vector{UInt32}, nbits::Int)::BigInt
         if rbits < 32
             top = UInt64(_mt_getnext!(mt)) & ((UInt64(1) << rbits) - 1)
         else
-            lo = UInt64(_mt_getnext!(mt))
-            hi = UInt64(_mt_getnext!(mt)) & ((UInt64(1) << (rbits - 32)) - 1)
-            top = lo | (hi << 32)
+            top = UInt64(_mt_getnext!(mt))
+            if rbits > 32                                   # 32 bits draw one word
+                hi = UInt64(_mt_getnext!(mt)) & ((UInt64(1) << (rbits - 32)) - 1)
+                top |= hi << 32
+            end
         end
     end
     # the limbs were drawn low limb first, the partial limb last (GMP fills dest[0..] upwards)
@@ -3079,9 +3081,11 @@ function _evalExpression_walk(
                     @goto error
                 end
             end
+            # term->definition == FUNCTOR_roundtoward2: the name by its KEY, as `isCurrentArithFunction` reads it (a
+            # name's text is a decoded `String` on a term type that does not read it in place: one per compound, AR1)
             if arity == 2 &&
-                sym_first_byte(_atom_value(ld, nameFunctor(ld.functors, f))) == 0x72 &&
-                sym_text(_atom_value(ld, nameFunctor(ld.functors, f))) == "roundtoward"
+                sym_key(_atom_value(ld, nameFunctor(ld.functors, f))) ==
+               sym_key(mk_sym(T, :roundtoward))
                 crnd = _number_alloc!(ld)                   # number crnd, pushed on arg_stack
                 set_roundtoward(ld, c + 2, crnd) || @goto error
                 p = c + 1                                   # p = &term->arguments[0]
@@ -3864,9 +3868,9 @@ const rounding_mode = (FE_TONEAREST, FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO)
 
 # PORT: pl-arith.c atom_to_rounding
 # DIVERGES: returns the mode, 0 for an atom that names none (upstream: a Boolean and `int *m`); the atom
-# is compared by its key.
+# is compared by its key, the term type is an argument (since R1c: the atom's own type may be a subtype of it).
 "The `FLT_ROUND_*` value the atom `a` names, 0 if it names none (pl-arith.c)."
-function atom_to_rounding(a::T)::Int where {T}
+function atom_to_rounding(::Type{T}, a::T)::Int where {T}
     key = sym_key(a)
     for i in 1:4
         key == sym_key(mk_sym(T, float_rounding_names[i])) && return i
@@ -3889,11 +3893,11 @@ function set_rounding(mode::Int)::Nothing
     return nothing
 end
 
-# PORT: pl-arith.c set_restraint
+# PORT: pl-arith.c set_restraint as set_arith_restraint
 # DIVERGES: returns the value or `nothing` after raising (upstream: `size_t *valp` and an int); the
 # value is a `UInt64`, `typemax(UInt64)` for `infinite` (upstream's `(size_t)-1`).
-"The limit `t` holds, `infinite` or a size not below `min` (pl-arith.c); `nothing` after raising."
-function set_restraint(
+"The limit `t` holds, `infinite` or a size not below `min` (pl-arith.c); `nothing` after raising. pl-tabling.c has a function of the same C name, ported as pl-tabling.jl's `set_restraint` (arity 2); the arith one has its own Julia name."
+function set_arith_restraint(
     ld::PL_local_data{T}, t::term_t, min::Int
 )::Union{Nothing, UInt64} where {T}
     inf = PL_get_atom(ld, t)
@@ -3905,10 +3909,10 @@ function set_restraint(
     return UInt64(max(v, min))
 end
 
-# PORT: pl-arith.c set_restraint_action
+# PORT: pl-arith.c set_restraint_action as set_arith_restraint_action
 # DIVERGES: returns the atom or `nothing` after raising (upstream: `atom_t *valp` and an int).
-"The action atom `t` holds for `key` (pl-arith.c): `error`, and `float` for `max_rational_size_action`; `nothing` after raising."
-function set_restraint_action(
+"The action atom `t` holds for `key` (pl-arith.c): `error`, and `float` for `max_rational_size_action`; `nothing` after raising. pl-tabling.c has a function of the same C name, ported as pl-tabling.jl's `set_restraint_action`; the arith one has its own Julia name."
+function set_arith_restraint_action(
     ld::PL_local_data{T}, t::term_t, key::T
 )::Union{Nothing, T} where {T}
     act = PL_get_atom_ex(ld, t)
@@ -3955,7 +3959,7 @@ end
 function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {T}
     name = sym_text(key)
     if name == "max_rational_size" || name == "max_integer_size"
-        v = set_restraint(ld, val, name == "max_integer_size" ? 1000 : 0)
+        v = set_arith_restraint(ld, val, name == "max_integer_size" ? 1000 : 0)
         v === nothing && return false
         v == typemax(UInt64) && return true                 # unlimited: the state it has
         throw(
@@ -3967,7 +3971,7 @@ function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {
         )
     end
     if name == "max_rational_size_action"
-        act = set_restraint_action(ld, val, key)
+        act = set_arith_restraint_action(ld, val, key)
         act === nothing && return false
         sym_key(act) == sym_key(mk_sym(T, :error)) && return true      # the state it has
         throw(
@@ -3989,7 +3993,7 @@ function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {
         _set_float_flag(ld, a, FLT_UNDERFLOW, :ignore) ||
             return PL_domain_error(ld, "flag_value", val)
     elseif name == "float_rounding"
-        i = atom_to_rounding(a)
+        i = atom_to_rounding(T, a)
         i == 0 && return PL_domain_error(ld, "flag_value", val)
         ld.arith_f_flags = (ld.arith_f_flags & ~FLT_ROUND_MASK) | UInt32(i)
     else

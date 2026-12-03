@@ -20,7 +20,6 @@
 #     units of test_gc.pl (its upstream lines 141-218) stay held out as in test_gc_leak_reset_upstream_swipl.jl (the D-0164 term class).
 #   * Pins: swipl 10.1.20 (the pinned build ~/.local/swipl-pin1-18168e62), two byte-identical runs of the driver below with LC_ALL=C (stdout AND stderr identical, stderr
 #     empty). A row's pin is `ok` for every test: each passes at swipl.
-#   * t_cg01 calls succ/2 and expects swipl's `ok` (SUCC2; unrun on the kernel).
 #   * UNVERIFIED on the kernel (pinned from swipl twice; not run on the kernel): every kernel answer. The kernel may lack `stack_limit` handling, `garbage_collect_atoms/0`,
 #     `atomics_to_string/3` or `statistics(globalused|trailused, _)`: a row then fails alone and the line says which.
 
@@ -413,10 +412,9 @@ const _GU_PINNED = [
 ]
 
 """
-Rows whose kernel answer differs from swipl's pin, each pinned at the kernel's exact current answer: none. `t_cg01` (pu_clause_gc:test_clause_gc, whose
-`run/4` calls `succ/2`) was here until `succ/2` (SUCC2); it is compared with swipl's pin `ok` now (`=@=`, `clause/2` on `cl/8` and the 2 MB stack limit run
-after the first `succ/2`: unrun on the kernel).
-The swipl pins in `_GU_PINNED` stay swipl's (the live check compares them to swipl); only the kernel comparison reads this table.
+The known-difference table is EMPTY: `t_cg01` (pu_clause_gc:test_clause_gc; its `run/4` calls `succ/2`, which the kernel lacked until AR1) was its only entry, so every
+row is compared with swipl's pin. The swipl pins in `_GU_PINNED` are swipl's (the live check compares them to swipl). A row that differs again is added here at the
+kernel's EXACT answer, with swipl's in a comment and a checklist item.
 """
 const _GU_KNOWN_DIFF = Dict{String, String}()
 

@@ -189,9 +189,9 @@ end
     @test LK.nexttoward(1.0, 2.0) == nextfloat(1.0) &&
         LK.nexttoward(1.0, 0.0) == prevfloat(1.0)
     @test LK.nexttoward(1.0, 1.0) == 1.0
-    @test LK.atom_to_rounding(_tls("to_zero")) == Int(LK.FLT_ROUND_TO_ZERO)
-    @test LK.atom_to_rounding(_tls("to_nearest")) == Int(LK.FLT_ROUND_NEAREST)
-    @test LK.atom_to_rounding(_tls("foo")) == 0
+    @test LK.atom_to_rounding(_TL, _tls("to_zero")) == Int(LK.FLT_ROUND_TO_ZERO)
+    @test LK.atom_to_rounding(_TL, _tls("to_nearest")) == Int(LK.FLT_ROUND_NEAREST)
+    @test LK.atom_to_rounding(_TL, _tls("foo")) == 0
     @test sym_text(LK.float_rounding_name(_TL, Int(LK.FLT_ROUND_TO_POS))) == "to_positive"
     LK.set_rounding(Int(LK.FLT_ROUND_TO_NEG))
     @test LK.fegetround() == LK.FE_DOWNWARD
