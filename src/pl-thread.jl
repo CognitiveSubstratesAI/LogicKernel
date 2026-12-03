@@ -1852,6 +1852,125 @@ function pthread_join_interruptible(ld::PL_local_data{T}, task::Task)::Int where
     end
 end
 
+# PORT: pl-thread.c halt_grace_time
+# (swipl-devel 18168e62, src/pl-thread.c:1142-1159) The database is an argument (`GET_LD`'s `GD`).
+"The seconds a halt waits for the other threads to end: the flag `halt_grace_time`, else 1.0 (pl-thread.c `halt_grace_time`)."
+function halt_grace_time(gd::PL_global_data{T}, ld::PL_local_data{T})::Float64 where {T}
+    fid = PL_open_foreign_frame(ld)
+    tmp = PL_new_term_ref(ld)
+    t = nothing
+    if PL_get_prolog_flag(gd, ld, mk_sym(T, :halt_grace_time), tmp)
+        t = PL_get_float(ld, tmp)
+    end
+    PL_discard_foreign_frame(ld, fid)
+    return t === nothing ? 1.0 : Float64(t)
+end
+
+# PORT: pl-thread.c exitPrologThreads
+# (swipl-devel 18168e62, src/pl-thread.c:1161-1390; the Linux build's HAVE_SEM_TIMEDWAIT branch, 1297-1314) Ask every other running
+# thread to end (`EXIT_REQ_PROCESS` and `SIG_PLHALT`), wait up to `halt_grace_time` for their acknowledgement (`sem_canceled`, posted by
+# `freePrologThread!`) and report those still running (`threads_not_died`). THE SEMAPHORE (DIVERGES): `sem_init(0)` drains
+# `gd.thread.sem_canceled`, `sem_timedwait` is a `timedwait` on `isready` up to the deadline and a `take!` (no EINTR: a Task gets no OS
+# signal). No `info->cancel` (no foreign cancel hook: the field is left out), so a running thread is raised `SIG_PLHALT`. The join of a
+# thread that has ended but not yet freed its record (`!COMPARE_AND_SWAP(&joining_by, 0, me) && pthread_join`, as upstream: only when
+# another thread is joining it) waits on its Task, the CAS made under L_THREAD (as `pl_thread_join`); an engine has no Task and is not
+# joined. The foreign frame is left open, as upstream (the process ends). `threads_ready = false` has no field (nothing reads it).
+# What upstream writes to `Serror` is collected on the local data's `messages` (`_qlf_Sdprintf!`).
+"Ask the other threads to end and wait `halt_grace_time` for them; false when some still run (pl-thread.c `exitPrologThreads`)."
+function exitPrologThreads(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
+    rc = true
+    me = PL_thread_self(ld)
+    canceled = 0
+    sem = gd.thread.sem_canceled
+
+    while isready(sem)                                      # sem_init(sem_canceled_ptr, USYNC_THREAD, 0)
+        take!(sem)
+    end
+
+    for i in 1:gd.thread.highest_id
+        info = gd.thread.infos[i]
+        if info !== nothing && info.thread_data !== nothing && i != me
+            status = info.status
+            if status == PL_THREAD_FAILED || status == PL_THREAD_EXITED || status == PL_THREAD_EXCEPTION
+                PL_LOCK(gd, L_THREAD)
+                swapped = info.joining_by == 0              # COMPARE_AND_SWAP_INT(&info->joining_by, 0, me)
+                swapped && (info.joining_by = me)
+                PL_UNLOCK(gd, L_THREAD)
+                task = info.task
+                if !swapped && task !== nothing             # pthread_join(info->tid, &r)
+                    try
+                        wait(task)
+                    catch e
+                        e isa TaskFailedException || rethrow()
+                        _qlf_Sdprintf!(ld, "Failed to join thread $i: $(e.task.exception)\n")
+                    end
+                end
+            elseif status == PL_THREAD_RUNNING
+                if !info.is_engine
+                    tld = info.thread_data
+                    tld isa PL_local_data{T} && (tld.thread_exit_requested = EXIT_REQ_PROCESS)
+                    if PL_thread_raise(gd, i, SIG_PLHALT)
+                        canceled += 1
+                    end
+                end
+            end
+        end
+    end
+
+    if canceled > 0                                         # the HAVE_SEM_TIMEDWAIT branch
+        deadline = WallTime() + halt_grace_time(gd, ld)     # get_current_timespec(&deadline); timespec_add_double(...)
+        while canceled > 0
+            remaining = deadline - WallTime()
+            if isready(sem) || (remaining > 0.0 && timedwait(() -> isready(sem), remaining; pollint = 0.01) === :ok)
+                take!(sem)                                  # sem_timedwait(sem_canceled_ptr, &deadline) == 0
+                canceled -= 1
+            else
+                break                                       # ETIMEDOUT
+            end
+        end
+    end
+
+    if canceled != 0
+        PL_open_foreign_frame(ld)                           # (left open, as upstream)
+        head = PL_new_term_ref(ld)
+        running = PL_new_term_ref(ld)
+        tail = PL_copy_term_ref(ld, running)
+        found = 0
+
+        rc = true
+        for i in 1:gd.thread.highest_id
+            info = gd.thread.infos[i]
+            if info !== nothing && info.thread_data !== nothing && i != me
+                if info.status == PL_THREAD_RUNNING
+                    found += 1
+                    if !PL_unify_list(ld, tail, head, tail) || !unify_thread_id(gd, ld, head, info)
+                        rc = false
+                        break
+                    end
+                end
+            end
+        end
+
+        if rc
+            if found != 0
+                rc = PL_unify_nil(ld, tail) &&
+                    printMessage(ld, :informational, _message_term(ld, :threads_not_died, running))
+            else
+                canceled = 0
+            end
+        end
+
+        if !rc
+            _qlf_Sdprintf!(ld, "$canceled threads wouldn't die\n")
+        end
+        rc = canceled == 0
+    else
+        rc = true                                           # (sem_destroy: the Channel stays, drained by the next call)
+    end
+
+    return rc                                               # (threads_ready = false: no field)
+end
+
 # PORT: pl-thread.c alertThread
 # (swipl-devel 18168e62, src/pl-thread.c:1832-1890; the O_PLMT branch, without STDC_CV_ALERT)
 # THE BROADCAST AFTER L_ALERT (DIVERGES): Julia's `notify` needs the condition's lock, the queue's mutex. The waiter holds that mutex

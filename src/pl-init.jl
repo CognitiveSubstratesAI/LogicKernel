@@ -26,7 +26,7 @@ const MAX_HALT_CANCELLED = 10
 # where the loader has defined it; the toplevel step ports `query_loop`. A raised exception is cleared and
 # does not cancel the halt (the hooks `'$call_at_halt'/2` runs catch their own). (2) Left out: the debug-mode
 # switch, `emptyStacks` on an overflow, the foreign hook list (`run_on_halt(&GD->os.on_halt_list)`: the kernel
-# has none), `exitPrologThreads` (one thread), `qlfCleanup`, `unload_all_foreign_libraries`,
+# has none), `qlfCleanup`, `unload_all_foreign_libraries`,
 # `cleanupSignals` and the reclaim of memory (`reclaim_memory`: `PL_halt` passes
 # `PL_CLEANUP_NO_RECLAIM_MEMORY`). (3) `dieIO` is the flush of the standard output and error streams. (4) The
 # stages `CLN_PROLOG`, `CLN_FOREIGN`, `CLN_IO`, `CLN_SHARED` and `CLN_DATA` are passed in upstream's order and the
@@ -59,6 +59,10 @@ function PL_cleanup(gd::PL_global_data{T}, ld::PL_local_data{T}, status::Int)::I
     end
 
     gd.halt_cleaning = CLN_FOREIGN                      # (run_on_halt(&GD->os.on_halt_list): the kernel has none)
+
+    # if ( !exitPrologThreads() ) { if ( reclaim_memory ) ... }: the other threads are asked to end (pl-init.c:1989, THR-C2); the
+    # warning and `reclaim_memory = false` are the reclaim's, left out (see (2))
+    exitPrologThreads(gd, ld)
 
     gd.halt_cleaning = CLN_IO
     for s in (Suser_output(ld), Suser_error(ld))        # dieIO(): standard I/O is only flushed
