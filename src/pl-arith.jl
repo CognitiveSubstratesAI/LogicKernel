@@ -1446,7 +1446,7 @@ const MT_MATRIX_A = 0x9908b0df
 const MT_WARM_UP = 2000                                     # randmt.c WARM_UP
 const MT_LIMBS = 313                                        # the struct's size in 64-bit limbs
 
-# PORT: randmt.c mangle_seed (GMP)
+# GMP source (not swipl-devel): randmt.c mangle_seed
 # One reduction step of GMP's `mangle_seed`: `r` modulo 2^19937 - 20023, as upstream's inner loop.
 function _mt_reduce(r::BigInt)::BigInt
     while true
@@ -1456,7 +1456,7 @@ function _mt_reduce(r::BigInt)::BigInt
     end
 end
 
-# PORT: randmt.c mangle_seed (GMP)
+# GMP source (not swipl-devel): randmt.c mangle_seed
 "`b^1074888996` modulo 2^19937 - 20023, GMP's mangling of a seed (randmt.c `mangle_seed`)."
 function _mt_mangle_seed(b::BigInt)::BigInt
     r = b
@@ -1473,7 +1473,7 @@ function _mt_mangle_seed(b::BigInt)::BigInt
     end
 end
 
-# PORT: randmt.c __gmp_mt_recalc_buffer (GMP)
+# GMP source (not swipl-devel): randmt.c __gmp_mt_recalc_buffer
 "Refill the twister's 624 words (`__gmp_mt_recalc_buffer`); `mt` is 1-based here."
 function _mt_recalc_buffer!(mt::Vector{UInt32})::Nothing
     for kk in 0:(MT_N - MT_M - 1)
@@ -1482,7 +1482,8 @@ function _mt_recalc_buffer!(mt::Vector{UInt32})::Nothing
     end
     for kk in (MT_N - MT_M):(MT_N - 2)
         y = (mt[kk + 1] & 0x80000000) | (mt[kk + 2] & 0x7fffffff)
-        mt[kk + 1] = mt[kk + (MT_M - MT_N) + 1] ⊻ (y >> 1) ⊻
+        mt[kk + 1] =
+            mt[kk + (MT_M - MT_N) + 1] ⊻ (y >> 1) ⊻
             ((y & 1) != 0 ? MT_MATRIX_A : UInt32(0))
     end
     y = (mt[MT_N] & 0x80000000) | (mt[1] & 0x7fffffff)
@@ -1490,7 +1491,7 @@ function _mt_recalc_buffer!(mt::Vector{UInt32})::Nothing
     return nothing
 end
 
-# PORT: randmt.c randseed_mt (GMP)
+# GMP source (not swipl-devel): randmt.c randseed_mt
 "`gmp_randseed` on the twister (randmt.c `randseed_mt`): `mt` is reseeded from the integer `seed`."
 function _mt_randseed!(mt::Vector{UInt32}, seed::BigInt)::Nothing
     length(mt) == MT_N + 1 || resize!(mt, MT_N + 1)
@@ -1514,7 +1515,7 @@ function _mt_randseed!(mt::Vector{UInt32}, seed::BigInt)::Nothing
     return nothing
 end
 
-# PORT: randmt.c __gmp_mt_getnext (GMP)
+# GMP source (not swipl-devel): randmt.c __gmp_mt_getnext
 "The next tempered 32 bits of the twister (`__gmp_mt_getnext`)."
 function _mt_getnext!(mt::Vector{UInt32})::UInt32
     if mt[MT_N + 1] >= MT_N
@@ -1530,7 +1531,7 @@ function _mt_getnext!(mt::Vector{UInt32})::UInt32
     return y
 end
 
-# PORT: randmt.c randget_mt (GMP)
+# GMP source (not swipl-devel): randmt.c randget_mt
 "`nbits` random bits as an integer (GMP `_gmp_rand` on the twister: whole limbs as two words, low word first; a partial limb keeps its low bits)."
 function _mt_randget!(mt::Vector{UInt32}, nbits::Int)::BigInt
     nlimbs, rbits = divrem(nbits, 64)
@@ -1563,6 +1564,10 @@ end
 _ulong_seed(i::Int64)::BigInt = BigInt(reinterpret(UInt64, i))
 
 # PORT: pl-arith.c seed_from_dev
+# DIVERGES: the read is `readbytes!` up to 128 bytes (it returns at 128 bytes or at the end of the file), where upstream's loop reads
+# until 16 bytes are in and takes whatever the last `read` returned (up to 128): on a device that hands out fewer than 128 bytes per
+# read the seed is longer here, and a device that blocks after 16 bytes blocks here (`/dev/urandom`, `/dev/random` of a current kernel
+# give 128 at once). An error from `open` (`SystemError`) is a false return, as `open() == -1`.
 "Seed the generator from a character device (`/dev/urandom`, `/dev/random`): true when 16 bytes or more were read."
 function seed_from_dev(ld::PL_local_data, dev::String)::Bool
     io = try
@@ -1613,7 +1618,7 @@ function init_random(ld::PL_local_data)::Nothing
     return nothing
 end
 
-# PORT: mpz/urandomm.c mpz_urandomm (GMP)
+# GMP source (not swipl-devel): mpz/urandomm.c mpz_urandomm
 "A random integer in `[0, n)` for `n > 0` (GMP `mpz_urandomm`): `nbits` random bits until below `n`, 80 tries at most."
 function _mpz_urandomm(ld::PL_local_data, n::BigInt)::BigInt
     pow2 = count_ones(n) == 1                               # POW2_P of the limbs
@@ -1629,6 +1634,8 @@ function _mpz_urandomm(ld::PL_local_data, n::BigInt)::BigInt
 end
 
 # PORT: pl-arith.c ar_random
+# DIVERGES: the pin's `#if O_BF` arm (a libbf build: it draws with `mt_rand_u32`) is not this one: the kernel ports the arm of the
+# pin's own build (GMP, `mpz_urandomm`), whose stream test_arith_random_swipl.out pins.
 # DIVERGES: the argument is not promoted in place (`promoteToMPZNumber(n1)`): a `V_INTEGER` takes the
 # `V_MPZ` branch with its value as a `BigInt`; the result is `V_MPZ` as upstream's.
 "`random/1` (pl-arith.c `ar_random`): a random integer in `[0, n)`."
@@ -1670,18 +1677,22 @@ function pl_set_random1_va(
         name = na[1]
         arg = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, A1, arg)
-        if name == mk_sym(T, :seed)
+        if sym_key(name) == sym_key(mk_sym(T, :seed))
             a = PL_get_atom(ld, arg)
-            if a !== nothing && a == mk_sym(T, :random)
+            if a !== nothing && sym_key(a) == sym_key(mk_sym(T, :random))
                 seed_random(ld)
                 return FTRUE
             end
             n = _number_alloc!(ld)
             if !PL_get_number(ld, arg, n)
                 _number_free!(ld, 1)
-                return PL_error(
+                return if PL_error(
                     ld, "", 0, "integer or 'random'", ERR_TYPE, mk_sym(T, :seed), arg
-                ) ? FTRUE : FFALSE
+                )
+                    FTRUE
+                else
+                    FFALSE
+                end
             end
             rc = if n.type === V_INTEGER && PLMINTAGGEDINT <= n.i <= PLMAXTAGGEDINT
                 _mt_randseed!(ld.random_state, _ulong_seed(n.i))    # gmp_randseed_ui
@@ -1694,7 +1705,7 @@ function pl_set_random1_va(
             end
             _number_free!(ld, 1)
             return rc ? FTRUE : FFALSE
-        elseif name == mk_sym(T, :state)
+        elseif sym_key(name) == sym_key(mk_sym(T, :state))
             n = _number_alloc!(ld)
             if !PL_get_number(ld, arg, n) || !(n.type === V_MPZ || _is_big_int64(n))
                 _number_free!(ld, 1)
@@ -1745,7 +1756,7 @@ function pl_random_property1_va(
     if na !== nothing && na[2] == 1
         arg = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, A1, arg)
-        if na[1] == mk_sym(T, :state)
+        if sym_key(na[1]) == sym_key(mk_sym(T, :state))
             seed = _number_alloc!(ld)
             seed.type = V_MPZ
             seed.mpz = _mt_get_state(ld.random_state)
@@ -2780,6 +2791,68 @@ function _ar_call3(
     return ar_powm(ld, a0, a1, a2, r)
 end
 
+# ── virtual machine support (pl-arith.c, `#if O_COMPILE_ARITH`) ──────────────────────────────────
+# PORT: pl-arith.c indexArithFunction
+# DIVERGES: the function is `name/arity` (the name's key and the arity), as `isCurrentArithFunction`'s;
+# the index is the 0-based position in `ar_funcdefs` (what the code word of `A_FUNC0` .. `A_FUNC` holds),
+# -1 when there is no such function, as upstream's.
+"The index of the arithmetic function `name/arity` in `ar_funcdefs`, 0-based, -1 for none (pl-arith.c)."
+function indexArithFunction(::Type{T}, name::UInt64, arity::Int)::Int where {T}
+    return isCurrentArithFunction(T, name, arity) - 1
+end
+
+# PORT: pl-arith.c functorArithFunction
+# DIVERGES: the functor is `(name, arity)` (the kernel has no functor table), the entry at the 0-based
+# index `i` of `ar_funcdefs` (`fetchFunctorArray(i)->functor` upstream).
+"The functor `(name, arity)` of the arithmetic function at 0-based index `i` (pl-arith.c)."
+function functorArithFunction(i::Int)::Tuple{Symbol, Int}
+    return ar_funcdefs[i + 1]
+end
+
+# PORT: pl-arith.c FunctionFromIndex
+# DIVERGES: upstream returns the function pointer `GD->arith.functions[index]`; here the entry's 1-based
+# position in `ar_funcdefs`, which `_ar_call0` .. `_ar_call3` call by the entry's name.
+"The `ar_funcdefs` entry of the 0-based function index `index` (pl-arith.c)."
+function FunctionFromIndex(index::Int)::Int
+    return index + 1
+end
+
+# PORT: pl-arith.c ar_func_n
+# DIVERGES: the arithmetic stack is the local data's pool of numbers (`_number_alloc!`; the arguments
+# are the top `argc` of it, the LAST one pushed is the first argument: `a0 = arith_numbers[arith_top]`
+# as `_evalExpression_walk`'s). The result is computed in a pool record above the arguments, then moved
+# to the place of the first one (`popArgvArithStack`, `pushArithStack`). `sysError` is a Julia `error`.
+# `clearNumber` has nothing to clear: the values are immutable.
+"`A_FUNC0` .. `A_FUNC`: run function `findex` on the top `argc` numbers of the arithmetic stack, push the result (pl-arith.c)."
+function ar_func_n(ld::PL_local_data, findex::Int, argc::Int)::Bool
+    k = FunctionFromIndex(findex)
+    r = _number_alloc!(ld)                                  # number result
+    top = ld.arith_top - 1                                  # the last argument pushed
+    rval = false
+    if argc > 0
+        a0 = ld.arith_numbers[top]
+        if argc == 1
+            rval = _ar_call1(ld, k, a0, r)
+        elseif argc == 2
+            rval = _ar_call2(ld, k, a0, ld.arith_numbers[top - 1], r)
+        elseif argc == 3
+            rval = _ar_call3(
+                ld, k, a0, ld.arith_numbers[top - 1], ld.arith_numbers[top - 2], r
+            )
+        else
+            error("Too many arguments to arithmetic function")    # sysError
+        end
+    else
+        rval = _ar_call0(ld, k, r)
+    end
+    ld.arith_top -= argc + 1                                # popArgvArithStack(argc), and `result`
+    if rval
+        dst = _number_alloc!(ld)                            # pushArithStack(&result)
+        dst === r || moveNumber(dst, r)
+    end
+    return rval
+end
+
 # ── characters (pl-arith.c) ──────────────────────────────────────────────────────────────────────
 # PORT: pl-arith.c getCharExpression
 # DIVERGES: the `TAG_STRING` branch, on a value-table string's stored value `p` (its one caller,
@@ -2899,7 +2972,7 @@ function ar_roundtoward(ld::PL_local_data, n1::number, n2::number, r::number)::B
     return true
 end
 
-# PORT: pl-arith.c evalExpression as evalExpression_cells
+# The WORD walk of pl-arith.c `evalExpression` (`evalExpression_cells` below carries the PORT marker).
 # DIVERGES (L1d; the workspace's L1_plan/stageL1d_design.md §3e): upstream's WORD walk on LOCATIONS
 # (`_deref_loc`'s: a global position, or `-i` for slot `i`) — `term_stack` holds them with the
 # `walk_ref` bit (`(loc << 1) | wr`, `ld.arith_cells`); a compound is pushed and the walk goes to its
@@ -3006,8 +3079,9 @@ function _evalExpression_walk(
                     @goto error
                 end
             end
-            if arity == 2 && sym_first_byte(_atom_value(ld, nameFunctor(ld.functors, f))) == 0x72 &&
-               sym_text(_atom_value(ld, nameFunctor(ld.functors, f))) == "roundtoward"
+            if arity == 2 &&
+                sym_first_byte(_atom_value(ld, nameFunctor(ld.functors, f))) == 0x72 &&
+                sym_text(_atom_value(ld, nameFunctor(ld.functors, f))) == "roundtoward"
                 crnd = _number_alloc!(ld)                   # number crnd, pushed on arg_stack
                 set_roundtoward(ld, c + 2, crnd) || @goto error
                 p = c + 1                                   # p = &term->arguments[0]
@@ -3081,7 +3155,7 @@ function _evalExpression_walk(
     return false
 end
 
-# PORT: pl-arith.c evalExpression
+# PORT: pl-arith.c evalExpression as evalExpression_cells
 # DIVERGES: the rounding mode is scoped to ONE evaluation (see the file header): the mode the
 # `float_rounding` flag names is set for the walk, and the mode found at the entry is put back in a
 # `finally`, also after an error (upstream leaves the hardware mode set by `roundtoward/2` after an
@@ -3501,11 +3575,17 @@ function pl_bounded_number3_va(
 
         rc =
             (
-                PL_get_number(ld, A1, lo) ? cmpNumbers(ld, lo, n) == CMPEX_LESS :
-                PL_unify_number(ld, A1, lo)
+                if PL_get_number(ld, A1, lo)
+                    cmpNumbers(ld, lo, n) == CMPEX_LESS
+                else
+                    PL_unify_number(ld, A1, lo)
+                end
             ) && (
-                PL_get_number(ld, A2, hi) ? cmpNumbers(ld, n, hi) == CMPEX_LESS :
-                PL_unify_number(ld, A2, hi)
+                if PL_get_number(ld, A2, hi)
+                    cmpNumbers(ld, n, hi) == CMPEX_LESS
+                else
+                    PL_unify_number(ld, A2, hi)
+                end
             )
     else
         rc = PL_error(ld, ERR_TYPE, mk_sym(T, :number), A1)
@@ -3554,7 +3634,7 @@ function pl_divmod4_va(
     return rc ? FTRUE : FFALSE
 end
 
-# PORT: pl-gmp.c mpz_rootrem as _mpz_rootrem
+# Ported from pl-gmp.c `mpz_rootrem` (pl-gmp.c is not one of this file's UPSTREAM files), as `_mpz_rootrem`.
 # DIVERGES: GMP's `mpz_rootrem` has no Julia wrapper: the truncated `k`-th root by Newton's
 # iteration on `BigInt` (the root of a negative `n` is the negated root of `-n`, GMP's sign rule),
 # the remainder `n - root^k`. A `k` at least the bit length of `n` gives the root 1 (or 0) at once.
@@ -3565,7 +3645,7 @@ function _mpz_rootrem(n::BigInt, k::Int)::Tuple{BigInt, BigInt}
     root = if a < 2 || k == 1
         a
     else
-        bits = ndigits(a; base = 2)
+        bits = ndigits(a; base=2)
         if k >= bits                                        # a < 2^bits <= 2^k
             BigInt(1)
         else
@@ -3658,7 +3738,8 @@ function pl_float_parts4_va(
     d = PL_get_float_ex(ld, A1)
     if d !== nothing
         m, e = frexp(d)
-        rc = PL_unify_float(ld, A2, m) && PL_unify_integer(ld, A3, 2) &&
+        rc =
+            PL_unify_float(ld, A2, m) && PL_unify_integer(ld, A3, 2) &&
             PL_unify_integer(ld, A4, Int(e))
         return rc ? FTRUE : FFALSE
     end
@@ -3812,7 +3893,9 @@ end
 # DIVERGES: returns the value or `nothing` after raising (upstream: `size_t *valp` and an int); the
 # value is a `UInt64`, `typemax(UInt64)` for `infinite` (upstream's `(size_t)-1`).
 "The limit `t` holds, `infinite` or a size not below `min` (pl-arith.c); `nothing` after raising."
-function set_restraint(ld::PL_local_data{T}, t::term_t, min::Int)::Union{Nothing, UInt64} where {T}
+function set_restraint(
+    ld::PL_local_data{T}, t::term_t, min::Int
+)::Union{Nothing, UInt64} where {T}
     inf = PL_get_atom(ld, t)
     if inf !== nothing && sym_key(inf) == sym_key(mk_sym(T, :infinite))
         return typemax(UInt64)
@@ -3825,12 +3908,14 @@ end
 # PORT: pl-arith.c set_restraint_action
 # DIVERGES: returns the atom or `nothing` after raising (upstream: `atom_t *valp` and an int).
 "The action atom `t` holds for `key` (pl-arith.c): `error`, and `float` for `max_rational_size_action`; `nothing` after raising."
-function set_restraint_action(ld::PL_local_data{T}, t::term_t, key::T)::Union{Nothing, T} where {T}
+function set_restraint_action(
+    ld::PL_local_data{T}, t::term_t, key::T
+)::Union{Nothing, T} where {T}
     act = PL_get_atom_ex(ld, t)
     act === nothing && return nothing
     sym_key(act) == sym_key(mk_sym(T, :error)) && return act
     if sym_key(key) == sym_key(mk_sym(T, :max_rational_size_action)) &&
-       sym_key(act) == sym_key(mk_sym(T, :float))
+        sym_key(act) == sym_key(mk_sym(T, :float))
         return act
     end
     PL_domain_error(ld, "max_rational_size_action", t)
@@ -3839,7 +3924,9 @@ end
 
 # The float flag `bit` of `arith_f_flags`: cleared by `error`, set by the atom `on` (set_arith_flag's `clear`/`set`);
 # false for any other atom (upstream's `goto dom`).
-function _set_float_flag(ld::PL_local_data{T}, a::T, bit::UInt32, on::Symbol)::Bool where {T}
+function _set_float_flag(
+    ld::PL_local_data{T}, a::T, bit::UInt32, on::Symbol
+)::Bool where {T}
     key = sym_key(a)
     if key == sym_key(mk_sym(T, :error))
         ld.arith_f_flags &= ~bit
@@ -3854,6 +3941,8 @@ end
 # PORT: pl-arith.c set_arith_flag
 # DIVERGES: (1) `float_rounding` sets the bits of `arith_f_flags` and NOT the hardware (upstream's
 # `set_rounding(i)`): `evalExpression_cells` applies the mode for one evaluation (see the file header).
+# So every float computation outside an arithmetic evaluation (`strtod` in `atom_number/2`, `read/1` of a float) runs in
+# `to_nearest` here and in the flag's mode in the pin (the pin's `set_arith_flag` calls `set_rounding`).
 # (2) The three limits (`max_rational_size`, `max_rational_size_action`, `max_integer_size`) are validated as
 # upstream does; the number layer is unbounded, so `infinite` and `error` (the state it has) are accepted and any
 # other value is a named refusal (`NotPortedError`) — upstream keeps it in `LD->arith.rat` and `LD->gmp`.
@@ -3869,24 +3958,36 @@ function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {
         v = set_restraint(ld, val, name == "max_integer_size" ? 1000 : 0)
         v === nothing && return false
         v == typemax(UInt64) && return true                 # unlimited: the state it has
-        throw(NotPortedError{T}(key, "LD->arith.rat / LD->gmp.max_integer_size: a limit on the numbers", "AR1"))
+        throw(
+            NotPortedError{T}(
+                key,
+                "LD->arith.rat / LD->gmp.max_integer_size: a limit on the numbers",
+                "AR1"
+            )
+        )
     end
     if name == "max_rational_size_action"
         act = set_restraint_action(ld, val, key)
         act === nothing && return false
         sym_key(act) == sym_key(mk_sym(T, :error)) && return true      # the state it has
-        throw(NotPortedError{T}(key, "LD->arith.rat.max_rational_size_action: float", "AR1"))
+        throw(
+            NotPortedError{T}(key, "LD->arith.rat.max_rational_size_action: float", "AR1")
+        )
     end
     a = PL_get_atom_ex(ld, val)
     a === nothing && return false
     if name == "float_overflow"
-        _set_float_flag(ld, a, FLT_OVERFLOW, :infinity) || return PL_domain_error(ld, "flag_value", val)
+        _set_float_flag(ld, a, FLT_OVERFLOW, :infinity) ||
+            return PL_domain_error(ld, "flag_value", val)
     elseif name == "float_zero_div"
-        _set_float_flag(ld, a, FLT_ZERO_DIV, :infinity) || return PL_domain_error(ld, "flag_value", val)
+        _set_float_flag(ld, a, FLT_ZERO_DIV, :infinity) ||
+            return PL_domain_error(ld, "flag_value", val)
     elseif name == "float_undefined"
-        _set_float_flag(ld, a, FLT_UNDEFINED, :nan) || return PL_domain_error(ld, "flag_value", val)
+        _set_float_flag(ld, a, FLT_UNDEFINED, :nan) ||
+            return PL_domain_error(ld, "flag_value", val)
     elseif name == "float_underflow"
-        _set_float_flag(ld, a, FLT_UNDERFLOW, :ignore) || return PL_domain_error(ld, "flag_value", val)
+        _set_float_flag(ld, a, FLT_UNDERFLOW, :ignore) ||
+            return PL_domain_error(ld, "flag_value", val)
     elseif name == "float_rounding"
         i = atom_to_rounding(a)
         i == 0 && return PL_domain_error(ld, "flag_value", val)
@@ -3901,7 +4002,7 @@ end
 # DIVERGES: the functor is `(name, arity)` and the table is `ar_funcdefs` (its entries are ported ones, in the
 # kernel's order, where upstream's `GD->arith.functions` is indexed by the functor's index: the ORDER of the
 # solutions differs, the SET is the same); `i` is the 0-based position in the table, `functorArithFunction(i)`
-# is `ar_funcdefs[i+1]`, and `GD->arith.functions[i]` being set is every position (no empty slot). The redo
+# is the function of that name, and `GD->arith.functions[i]` being set is every position (no empty slot). The redo
 # context is `PL_retry` (`ForeignRedoInt`).
 # (PRED_IMPL("current_arithmetic_function", 1, current_arithmetic_function, PL_FA_NONDETERMINISTIC))
 "`current_arithmetic_function/1` (pl-arith.c): true if `Term` is evaluable; enumerates the evaluable functors for a variable."
@@ -3927,7 +4028,7 @@ function pl_current_arithmetic_function1_va(
     end
 
     while i < length(ar_funcdefs)
-        f, a = ar_funcdefs[i + 1]                       # functorArithFunction(i)
+        f, a = functorArithFunction(i)
         if PL_unify_functor(ld, head, mk_sym(T, f), a)
             return PL_retry(i + 1)                      # ForeignRedoInt(i+1)
         end

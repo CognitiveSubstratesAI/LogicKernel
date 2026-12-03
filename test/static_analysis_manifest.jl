@@ -555,6 +555,7 @@ function _manifest_index(T)
         (LK.build_term!, Tuple{LK.decompileInfo{T}, T, Int}, false),
         (LK.decompileBodyNoShift!, Tuple{LK.decompileInfo{T}, UInt64, Int}, false),
         (LK._type_test_name, Tuple{UInt64}, false),
+        (LK._arith_goal_name, Tuple{UInt64}, false),
         (LK.decompileBody!, Tuple{LD, LK.decompileInfo{T}, Int, UInt64, Int}, false),
         (LK.decompile!, Tuple{LD, C, Int, Int}, false),
         (LK.decompile!, Tuple{LD, C, Int, Int, Int}, false),   # D1: bindings
@@ -595,6 +596,13 @@ function _manifest_index(T)
         (LK.isAtom, Tuple{T}, true), (LK.isTaggedInt, Tuple{T}, true),
         # V6c2 — arithmetic in a body (src/pl-comp.jl, pl-funct.jl)
         (LK.compileSimpleAddition, Tuple{LD, LK.SubClauseNames, T, CInfo}, false),
+        # AR1 d3 — arithmetic compiled inline under `optimise` (src/pl-comp.jl)
+        (LK.compileArith!, Tuple{LD, LK.SubClauseNames, CInfo, T}, false),
+        (LK.compileArithArgument!, Tuple{LD, LK.SubClauseNames, CInfo, T}, false),
+        (LK.arithVarOffset, Tuple{LD, CInfo, T}, false),
+        (LK._arith_type_error!, Tuple{LD, CInfo, String, Symbol, T}, false),
+        (LK._arith_char, Tuple{LD, CInfo, T}, false),
+        (LK._arith_char_constant, Tuple{LD, CInfo, T}, false),
         (LK.canBind, Tuple{T}, true), (LK.isTextAtom, Tuple{T}, true),
         (LK.isCallableAtom, Tuple{T}, true),
         (LK.isRational, Tuple{T}, true), (LK.isFloat, Tuple{T}, true),
@@ -2193,6 +2201,31 @@ function _manifest_index(T)
             Tuple{LD, Int, LK.number, LK.number, LK.number, LK.number},
             false
         ),
+        (LK.indexArithFunction, Tuple{Type{T}, UInt64, Int}, false),
+        (LK.functorArithFunction, Tuple{Int}, false),
+        (LK.FunctionFromIndex, Tuple{Int}, false),
+        (LK.ar_func_n, Tuple{LD, Int, Int}, false),
+        # the A_* bodies outlined from the run loop (AR1, on T27's pattern): each called by its label of PL_next_solution_guarded
+        (
+            LK._vmi_a_var!,
+            Tuple{LD, Int, Int, ARGP, Vector{LK.code}, Vector{T}, Int, Int},
+            false
+        ),
+        (
+            LK._vmi_a_func!,
+            Tuple{LD, Int, Int, ARGP, Vector{LK.code}, Vector{T}, Int, Int, Int},
+            false
+        ),
+        (
+            LK._vmi_a_roundtowards_v!,
+            Tuple{LD, Int, Int, ARGP, Vector{LK.code}, Vector{T}, Int, Int},
+            false
+        ),
+        (LK._vmi_a_add!, Tuple{LD, Int, Int, ARGP, Vector{LK.code}, Vector{T}, Int}, false),
+        (LK._vmi_a_mul!, Tuple{LD, Int, Int, ARGP, Vector{LK.code}, Vector{T}, Int}, false),
+        (LK._vmi_a_cmp!, Tuple{LD, Int, Int}, false),
+        (LK._vmi_a_is!, Tuple{LD, Int, Int}, false),
+        (LK._vmi_a_firstvar_is!, Tuple{LD, Int, Int, Int}, false),
         (LK.getCharExpression, Tuple{LD, T, LK.number}, false),
         (LK._len_not_one, Tuple{LD, T}, false),
         (LK._len_not_one_cells, Tuple{LD, Tuple{UInt8, LK.word, Int}}, false),
@@ -2212,6 +2245,7 @@ function _manifest_index(T)
                 LK.pl_neq2_va, LK.pl_eq2_va, LK.pl_between3_va, LK.pl_succ2_va,
                 LK.pl_set_random1_va, LK.pl_random_property1_va
                 LK.pl_neq2_va, LK.pl_eq2_va, LK.pl_between3_va, LK.pl_succ2_va, LK.pl_plus3_va,
+                LK.pl_plus3_va,
                 LK.pl_bounded_number3_va, LK.pl_divmod4_va,
                 LK.pl_nth_integer_root_and_remainder4_va, LK.pl_rational3_va,
                 LK.pl_float_parts4_va, LK.pl_float_class2_va, LK.pl_set_random1_va,
@@ -5915,13 +5949,16 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # arith-c (AR1): the hardware rounding mode, the libm calls and the cr_* macros over them
     (LK.fegetround, Tuple{}, true), (LK.fesetround, Tuple{Int}, true),
     (LK.nexttoward, Tuple{Float64, Float64}, true),
+    (LK._ldexp_mode, Tuple{Float64, Int}, true),
     [
         (f, Tuple{Float64}, true) for f in (
             LK._c_sin, LK._c_cos, LK._c_tan, LK._c_asin, LK._c_acos, LK._c_atan, LK._c_exp,
-            LK._c_log, LK._c_sinh, LK._c_cosh, LK._c_tanh, LK._c_erf, LK._c_log10, LK._c_lgamma
+            LK._c_log, LK._c_sinh, LK._c_cosh, LK._c_tanh, LK._c_erf, LK._c_log10,
+            LK._c_lgamma
         )
     ]...,
-    (LK._c_atan2, Tuple{Float64, Float64}, true), (LK._c_pow, Tuple{Float64, Float64}, true),
+    (LK._c_atan2, Tuple{Float64, Float64}, true),
+    (LK._c_pow, Tuple{Float64, Float64}, true),
     [
         (LK.CR_FUNC, Tuple{typeof(f), Float64}, true) for f in (
             LK._c_log, LK._c_log10, LK._c_tan, LK._c_asin, LK._c_acos, LK._c_atan,
@@ -5929,7 +5966,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
         )
     ]...,
     [
-        (LK.CR_FUNC_1, Tuple{typeof(f), Float64}, true) for f in (LK._c_sin, LK._c_cos, LK._c_tanh)
+        (LK.CR_FUNC_1, Tuple{typeof(f), Float64}, true) for
+        f in (LK._c_sin, LK._c_cos, LK._c_tanh)
     ]...,
     (LK.ar_cputime, Tuple{LK.number}, false), (LK.CpuTime, Tuple{Int}, false),
     # Y1 — the OS layer (src/os/pl-os.jl, src/os/pl-files.jl, src/pl-thread.jl), the text helper, the counters

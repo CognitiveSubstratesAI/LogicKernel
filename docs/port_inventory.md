@@ -680,33 +680,33 @@ marker exists in `src/pl-vmi.jl` (declaration only — no instruction executes y
 
 | instruction | pl-vmi.c | operands | needed by | kernel |
 |---|---|---|---|---|
-| `A_ENTER` | 3791 | — |  |  |
-| `A_INTEGER` | 3803 | CA1_INTEGER |  |  |
+| `A_ENTER` | 3791 | — |  | declared |
+| `A_INTEGER` | 3803 | CA1_INTEGER |  | declared |
 | `A_INTEGERW` | 3812 | CA1_WORD |  |  |
-| `A_MPZ` | 3832 | CA1_MPZ |  |  |
-| `A_MPQ` | 3848 | CA1_MPQ |  |  |
-| `A_DOUBLE` | 3865 | CA1_FLOAT |  |  |
-| `A_VAR` | 3881 | CA1_VAR |  |  |
-| `A_VAR0` | 3939 | — |  |  |
-| `A_VAR1` | 3944 | — |  |  |
-| `A_VAR2` | 3949 | — |  |  |
-| `A_FUNC0` | 3966 | CA1_AFUNC |  |  |
-| `A_FUNC1` | 3971 | CA1_AFUNC |  |  |
-| `A_FUNC2` | 3976 | CA1_AFUNC |  |  |
-| `A_FUNC` | 3981 | CA1_AFUNC, CA1_INTEGER |  |  |
-| `A_ROUNDTOWARDS_A` | 3999 | CA1_INTEGER |  |  |
-| `A_ROUNDTOWARDS_V` | 4012 | CA1_VAR |  |  |
-| `A_ADD` | 4036 | — |  |  |
-| `A_MUL` | 4059 | — |  |  |
+| `A_MPZ` | 3832 | CA1_MPZ |  | declared |
+| `A_MPQ` | 3848 | CA1_MPQ |  | declared |
+| `A_DOUBLE` | 3865 | CA1_FLOAT |  | declared |
+| `A_VAR` | 3881 | CA1_VAR |  | declared |
+| `A_VAR0` | 3939 | — |  | declared |
+| `A_VAR1` | 3944 | — |  | declared |
+| `A_VAR2` | 3949 | — |  | declared |
+| `A_FUNC0` | 3966 | CA1_AFUNC |  | declared |
+| `A_FUNC1` | 3971 | CA1_AFUNC |  | declared |
+| `A_FUNC2` | 3976 | CA1_AFUNC |  | declared |
+| `A_FUNC` | 3981 | CA1_AFUNC, CA1_INTEGER |  | declared |
+| `A_ROUNDTOWARDS_A` | 3999 | CA1_INTEGER |  | declared |
+| `A_ROUNDTOWARDS_V` | 4012 | CA1_VAR |  | declared |
+| `A_ADD` | 4036 | — |  | declared |
+| `A_MUL` | 4059 | — |  | declared |
 | `A_ADD_FC` | 4084 | CA1_FVAR, CA1_VAR, CA1_INTEGER | P | declared |
-| `A_LT` | 4201 | — |  |  |
-| `A_LE` | 4215 | — |  |  |
-| `A_GT` | 4220 | — |  |  |
-| `A_GE` | 4225 | — |  |  |
-| `A_EQ` | 4230 | — |  |  |
-| `A_NE` | 4235 | — |  |  |
-| `A_IS` | 4255 | — |  |  |
-| `A_FIRSTVAR_IS` | 4346 | CA1_FVAR |  |  |
+| `A_LT` | 4201 | — |  | declared |
+| `A_LE` | 4215 | — |  | declared |
+| `A_GT` | 4220 | — |  | declared |
+| `A_GE` | 4225 | — |  | declared |
+| `A_EQ` | 4230 | — |  | declared |
+| `A_NE` | 4235 | — |  | declared |
+| `A_IS` | 4255 | — |  | declared |
+| `A_FIRSTVAR_IS` | 4346 | CA1_FVAR |  | declared |
 
 </details>
 
