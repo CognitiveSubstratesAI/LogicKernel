@@ -2947,6 +2947,11 @@ function _manifest_index(T)
         (LK.pl_thread_detach, Tuple{LD, Int}, false),
         (LK.pl_is_thread, Tuple{LD, Int}, false),
         (LK.pl_thread_setconcurrency, Tuple{LD, Int, Int}, false),
+        # THR-C2 — pl-thread.c halt_grace_time, exitPrologThreads, alertThread, PL_thread_raise (src/pl-thread.jl); they take and wait on locks
+        (LK.halt_grace_time, Tuple{LK.PL_global_data{T}, LD}, false),
+        (LK.exitPrologThreads, Tuple{LK.PL_global_data{T}, LD}, false),
+        (LK.alertThread, Tuple{LK.PL_global_data{T}, LK.PL_thread_info{T}}, false),
+        (LK.PL_thread_raise, Tuple{LK.PL_global_data{T}, Int, Int}, false),
         # TH1: thread_property/2 (pl-thread.c)
         (LK.get_prop_def, Tuple{LD, Int, Symbol, NTuple{11, Symbol}}, false),
         (LK.get_thread, Tuple{LK.PL_global_data{T}, LD, Int, Bool}, false),
@@ -5887,6 +5892,7 @@ _manifest_g1c(::Type{T}) where {T} = (
     (LK.is_signalled, Tuple{LK.PL_local_data{T}}, true),
     (LK.gc_handler, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.gc_tune_handler, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.halt_handler, Tuple{LK.PL_local_data{T}, Int}, false),   # THR-C2: SIG_PLHALT's handler (pl-setup.c)
     (LK._dispatch_gc_signal, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.handleSignals, Tuple{LK.PL_local_data{T}}, false),
     (LK.PL_handle_signals, Tuple{LK.PL_local_data{T}}, false),

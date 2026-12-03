@@ -207,7 +207,7 @@ end
 # here (`_slow_unify` reads the flag, src/pl-wam.jl), so it is not refreshed.
 # Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits; since THR-C2
 # `ALERT_EXITREQ` while an exit is requested (pl-wam.c:226; the exit requests leave the list below).
-# NOT PORTED: the other masks (profiling, exit requests, the debugger, string buffers, coverage).
+# Left out: the other masks (profiling, the debugger, string buffers, coverage).
 "Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set (pl-wam.c)."
 function updateAlerted(ld::PL_local_data)::Nothing
     while true                                      # do { ... } while ( !COMPARE_AND_SWAP_INT(&ld->alerted, old, mask) )
