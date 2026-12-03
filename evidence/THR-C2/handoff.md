@@ -117,5 +117,48 @@ move + bench), FLIP, WAIT1, GC1, the Julia gate. No daemon was used by this agen
 
 ## THR-C2b (2026-12-03, Opus, edit-only) progress
 Pieces done, one commit each on wip/thr-c1: 1 4ed51c1f (constants, alert fields, sem_canceled), 2 e47e21f4 (alertThread, PL_thread_raise,
-dispatch_cond_wait), 3 d6aa530a (halt_handler + SIG_PLHALT arm), 4 6b8128ae (freePrologThread! completed). Next: piece 5 (halt_grace_time,
-exitPrologThreads, PL_cleanup call), then 6 rows, 7 THC2.py + manifest, 8 end scans. Report: ~/backups/lk-reports/thr_c2b.md.
+dispatch_cond_wait), 3 d6aa530a (halt_handler + SIG_PLHALT arm), 4 6b8128ae (freePrologThread! completed), 5 158b7610 (halt_grace_time,
+exitPrologThreads, PL_cleanup call). FORCED HAND-BACK by the 150k cap hook at the start of piece 6. Report: ~/backups/lk-reports/thr_c2b.md
+(pieces 1-5 listed there; the cap hook blocks writes outside /evidence/: the dispatcher copies this block there).
+
+### Sites (file, C name)
+- src/pl-incl.jl ALERT_EXITREQ (after ALERT_INFERENCELIMIT); src/pl-wam.jl updateAlerted (+ ALERT_EXITREQ line).
+- src/pl-thread.jl: EXIT_REQ_PROCESS, EXIT_REQ_THREAD, ALERT_QUEUE_RD, ALERT_QUEUE_WR (after holdsLock); freePrologThread! (completed);
+  start_thread's finally = the call only; halt_grace_time, exitPrologThreads, alertThread, PL_thread_raise (in that order, just before
+  `# PORT: pl-thread.c thread_join as pl_thread_join`).
+- src/pl-global.jl: PL_local_data.thread_alert_type / thread_alert_queue (+ _bare_local_data; 171 = 171 by measure14_fieldcount.py);
+  thread_state.sem_canceled::Channel{Int} (+ thread_state{T}()).
+- src/pl-queue.jl dispatch_cond_wait (alert fields; gd = _query_gd(ld) taken before the wait).
+- src/pl-setup.jl halt_handler (before _dispatch_gc_signal) + the SIG_PLHALT arm; the other signal's handler NOT written (decision 2).
+- src/pl-init.jl PL_cleanup: exitPrologThreads(gd, ld) after CLN_FOREIGN; DIVERGES (2) no longer lists it.
+
+### LEFT for the next agent (THR-C2c, edit-only)
+6. Rows in test/thread/test_thread_create.jl (tc13...). Helpers there: _tc_kernel, _create(ld, goal, opts...), _join, _ref, _c, _s, _i,
+   _wait_done, _tc_blocked_by; TCGD/TCLD. tc02 already has true/fail/throw(foo)/thread_exit(bar). TO CHECK FIRST (one grep): whether
+   thread_property/2 and thread_at_exit/1 are registered predicates (PL_predicates_from_thread* in src/pl-thread.jl, src/pl-event.jl);
+   if not, the at_exit rows use only the `at_exit(G)` option of thread_create (p2's order row then needs two hooks: the option plus
+   LK.PL_thread_at_exit from Julia is NOT Prolog: pin one hook). Rows planned: (a) at_exit option sees status exited(foo) (p6) via
+   thread_send_message(main, ...) in the hook; (b) PL_thread_raise(gd, tid, LK.SIG_PLHALT) with gd.halt_status = 3 on a thread blocked
+   in thread_get_message(tc_q, _) under catch(..., E, true) that sends E to main: E = unwind(halt(3)) (p3); (c) exitPrologThreads(TCGD,
+   TCLD) with one blocked thread: returns true, the thread's record freed (gd.thread.infos[tid] === nothing: acknowledge), its
+   thread_exit_requested was EXIT_REQ_PROCESS, gd.thread.sem_canceled drained; (d) the mutex row (m1, decision 1): mutex_lock in a thread,
+   join true, mutex still locked by it, trylock from main fails; 11.1.0 answer (unlocked, trylock succeeds) in a comment; (e) a joiner
+   blocked on a blocked thread: raise SIG_PLHALT on both. Reset gd.halt_status = 0 after rows (b)/(c). Header line: add tc13.. to the row list.
+7. tools/mutants/THC2.py (format of tools/mutants/THC1.py; each `old` EXACTLY ONCE, python3 -I count; TARGETS test/thread/test_thread_create.jl,
+   test/core_lang/test_queues_swipl.jl, test/core_lang/test_engines_swipl.jl, test_thread_exit_swipl.jl (find its path)); candidate
+   mutants: updateAlerted ALERT_EXITREQ line; dispatch_cond_wait clear; alertThread RD/WR swap and `done && return 1`; PL_thread_raise
+   `!= 0`; halt_handler arm; freePrologThread! `acknowledge` test, `!info.is_engine` count, `put!`; exitPrologThreads `canceled += 1`,
+   EXIT_REQ_PROCESS set, the drain loop. Manifest rows (test/static_analysis_manifest.jl) for alertThread, PL_thread_raise, halt_handler,
+   halt_grace_time, exitPrologThreads. `python3 -I tools/test_mutate_ci.py`. docs/architecture.md QUEUES WAKE-LATER: the exit/cancel half closed.
+8. End scans: git diff --check; bash ~/backups/lk-tools/pubscan.sh fafe85ad..HEAD; forward-type and one-line-`where` scans over
+   src/pl-thread.jl, pl-queue.jl, pl-setup.jl, pl-init.jl, pl-global.jl, pl-incl.jl, pl-wam.jl.
+
+### Risks by reading (unrun)
+- exitPrologThreads leaves its foreign frame open when a thread did not end (as upstream; the process ends there): with the halt seam
+  off (tests) the frame stays open on the caller's local data. Only on the timeout path.
+- exitPrologThreads's join case sets joining_by = me on an ended-but-unfreed thread (CAS as upstream): a later thread_join from a test that
+  halted through the seam would see "Already being joined". Race window only.
+- alertThread's broadcast after L_ALERT: a spurious wake of a later waiter is possible (rescans); the waiter set alert fields before the
+  wait while holding the queue mutex, so a raise between set and wait reaches it once the mutex is released in wait().
+- halt_handler and dispatch_cond_wait use _query_gd(ld): an error if ld.GD is nothing (a wait outside a query).
+- The engine path of freePrologThread! now takes L_THREAD for the status change and reads thread_creator (nothing for engines).
