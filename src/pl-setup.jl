@@ -225,17 +225,36 @@ function gc_tune_handler(ld::PL_local_data, sig::Int)::Nothing
     return nothing
 end
 
+# PORT: pl-setup.c halt_handler
+# (swipl-devel 18168e62, src/pl-setup.c:858-867; registered `PL_SIGSYNC` for `SIG_PLHALT` at pl-setup.c:935) The signal another thread
+# raises (`PL_thread_raise`, exitPrologThreads in src/pl-thread.jl) to make this one leave with `unwind(halt(Status))`.
+# THE FALLBACK RAISE (DIVERGES): when the raise fails upstream prints the line below and raises the unwind to the top level; that raise
+# is THR-SIG1's (with the handler of the other signal of pl-setup.c:934). Here the raise cannot fail: `force` is true and
+# `raise_halt_exception` (src/pl-pro.jl) answers true whenever `force` is set, so the branch only prints. What upstream writes to
+# `Serror` is collected on the local data's `messages` (`_qlf_Sdprintf!`), as in `freePrologThread!`.
+"The handler of `SIG_PLHALT`: raise `unwind(halt(Status))` with the database's halt status (pl-setup.c `halt_handler`)."
+function halt_handler(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
+    gd = _query_gd(ld)
+    if !raise_halt_exception(ld, gd.halt_status, true)  # if ( !raise_halt_exception(GD->halt.status, true) )
+        _qlf_Sdprintf!(ld, "Failed to raise unwind(halt($(gd.halt_status & PL_CLEANUP_STATUS_MASK)))\n")
+    end
+    return nothing
+end
+
 # PORT: pl-setup.c dispatch_signal as _dispatch_gc_signal
 # DIVERGES (G1-C, dispatcher decision 1): only the two collector signals have a handler (`PL_signal(SIG_GC|PL_SIGSYNC, gc_handler)` and
-# `SIG_TUNE_GC`'s, pl-setup.c:931-932, both C handlers: `dispatch_signal` calls `sh->handler(sig)` for them). The rest of `dispatch_signal`
+# `SIG_TUNE_GC`'s, pl-setup.c:931-932, both C handlers: `dispatch_signal` calls `sh->handler(sig)` for them); since THR-C2 also
+# `SIG_PLHALT`'s, `halt_handler` (pl-setup.c:935). The rest of `dispatch_signal`
 # (Prolog handlers, `PLSIG_THROW`, the frame it opens, the OS signals) is the signal owner's (`on_signal/4`, Q10/TH1); no other bit is raised
 # here, so another number is refused by name.
-"Run the handler of the virtual signal `sig` (pl-setup.c `dispatch_signal`, the collector's two)."
+"Run the handler of the virtual signal `sig` (pl-setup.c `dispatch_signal`, the collector's two and `SIG_PLHALT`)."
 function _dispatch_gc_signal(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
     if sig == SIG_GC
         gc_handler(ld, sig)
     elseif sig == SIG_TUNE_GC
         gc_tune_handler(ld, sig)
+    elseif sig == SIG_PLHALT
+        halt_handler(ld, sig)
     else
         throw(
             NotPortedError{T}(
