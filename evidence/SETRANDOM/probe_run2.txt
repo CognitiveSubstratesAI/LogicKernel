@@ -1,0 +1,85 @@
+SETRANDOM-PROBE ALL: === term type reference ===
+SETRANDOM-PROBE ID[reference]: OK    identity: the original text defined again agrees with the real _mt_randseed! on 91 seeds (state diffs 0, draw diffs 0)
+SETRANDOM-PROBE CTRL-R8[reference]: OK    control AR1-R8 differs through the same path: 44 of 91 seeds change the state, 44 change the first 1000 draws (first: 0)
+SETRANDOM-PROBE CTRL-R9[reference]: OK    control AR1-R9 (exponent) differs on 91 of 91 seeds, draws on 91
+SETRANDOM-PROBE R7[reference]: OK    mutant vs original on 91 seeds: state vectors differing 0, first-1000-draw vectors differing 0
+SETRANDOM-PROBE R7[reference]: OK    mangled value has bit 19936 set for 44 and clear for 47 of 91 seeds (both sides non-empty)
+SETRANDOM-PROBE R10: gcd(e, P-1) = 12, P mod 4 = 1
+SETRANDOM-PROBE R10[reference]: OK    special seeds (b^e a small class) constructed: 8: ["ord|g,base2", "ord|g,base3", "ord|g,base4", "ord|g,base5", "ord|g,base7", "ord|g,base9", "ord|g,base11", "ord|g,base12"]
+SETRANDOM-PROBE R10[reference]: mutant vs original on the 91 generic seeds (the stream-row seeds, boundary seeds, 60 random sizes): state diffs 0, draw diffs 0
+SETRANDOM-PROBE R10[reference]: mutant vs original on the 8 SPECIAL seeds: state diffs 0, draw diffs 0 (first: )
+SETRANDOM-PROBE R10[reference]: mutant vs original on the 18 stream-row seeds: state diffs 0, draw diffs 0
+SETRANDOM-PROBE R10[reference]: reach: 546 executions of the mutated line for 91 seeds = 6.0 per seeded stream; unreduced product bit length min/max = (1026, 39874); products above 19937 bits: 517 of 546; above 2*19937-20 bits: 47
+SETRANDOM-PROBE R10[reference]: mangle_seed output (the integer) differs for 0 of 99 b values
+SETRANDOM-PROBE R10[reference]: special ord|g,base2: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[reference]: special ord|g,base3: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[reference]: special ord|g,base4: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[reference]: special ord|g,base5: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[reference]: OK    random(10**30)-shape draws (30 each) on 5 seeds through ld{reference}: 0 differ
+SETRANDOM-PROBE ALL: === term type alt ===
+SETRANDOM-PROBE ID[alt]: OK    identity: the original text defined again agrees with the real _mt_randseed! on 91 seeds (state diffs 0, draw diffs 0)
+SETRANDOM-PROBE CTRL-R8[alt]: OK    control AR1-R8 differs through the same path: 44 of 91 seeds change the state, 44 change the first 1000 draws (first: 0)
+SETRANDOM-PROBE CTRL-R9[alt]: OK    control AR1-R9 (exponent) differs on 91 of 91 seeds, draws on 91
+SETRANDOM-PROBE R7[alt]: OK    mutant vs original on 91 seeds: state vectors differing 0, first-1000-draw vectors differing 0
+SETRANDOM-PROBE R7[alt]: OK    mangled value has bit 19936 set for 44 and clear for 47 of 91 seeds (both sides non-empty)
+SETRANDOM-PROBE R10: gcd(e, P-1) = 12, P mod 4 = 1
+SETRANDOM-PROBE R10[alt]: OK    special seeds (b^e a small class) constructed: 8: ["ord|g,base2", "ord|g,base3", "ord|g,base4", "ord|g,base5", "ord|g,base7", "ord|g,base9", "ord|g,base11", "ord|g,base12"]
+SETRANDOM-PROBE R10[alt]: mutant vs original on the 91 generic seeds (the stream-row seeds, boundary seeds, 60 random sizes): state diffs 0, draw diffs 0
+SETRANDOM-PROBE R10[alt]: mutant vs original on the 8 SPECIAL seeds: state diffs 0, draw diffs 0 (first: )
+SETRANDOM-PROBE R10[alt]: mutant vs original on the 18 stream-row seeds: state diffs 0, draw diffs 0
+SETRANDOM-PROBE R10[alt]: reach: 546 executions of the mutated line for 91 seeds = 6.0 per seeded stream; unreduced product bit length min/max = (1026, 39874); products above 19937 bits: 517 of 546; above 2*19937-20 bits: 47
+SETRANDOM-PROBE R10[alt]: mangle_seed output (the integer) differs for 0 of 99 b values
+SETRANDOM-PROBE R10[alt]: special ord|g,base2: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[alt]: special ord|g,base3: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[alt]: special ord|g,base4: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[alt]: special ord|g,base5: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[alt]: OK    random(10**30)-shape draws (30 each) on 5 seeds through ld{alt}: 0 differ
+SETRANDOM-PROBE ALL: === term type alt_interned ===
+SETRANDOM-PROBE ID[alt_interned]: OK    identity: the original text defined again agrees with the real _mt_randseed! on 91 seeds (state diffs 0, draw diffs 0)
+SETRANDOM-PROBE CTRL-R8[alt_interned]: OK    control AR1-R8 differs through the same path: 44 of 91 seeds change the state, 44 change the first 1000 draws (first: 0)
+SETRANDOM-PROBE CTRL-R9[alt_interned]: OK    control AR1-R9 (exponent) differs on 91 of 91 seeds, draws on 91
+SETRANDOM-PROBE R7[alt_interned]: OK    mutant vs original on 91 seeds: state vectors differing 0, first-1000-draw vectors differing 0
+SETRANDOM-PROBE R7[alt_interned]: OK    mangled value has bit 19936 set for 44 and clear for 47 of 91 seeds (both sides non-empty)
+SETRANDOM-PROBE R10: gcd(e, P-1) = 12, P mod 4 = 1
+SETRANDOM-PROBE R10[alt_interned]: OK    special seeds (b^e a small class) constructed: 8: ["ord|g,base2", "ord|g,base3", "ord|g,base4", "ord|g,base5", "ord|g,base7", "ord|g,base9", "ord|g,base11", "ord|g,base12"]
+SETRANDOM-PROBE R10[alt_interned]: mutant vs original on the 91 generic seeds (the stream-row seeds, boundary seeds, 60 random sizes): state diffs 0, draw diffs 0
+SETRANDOM-PROBE R10[alt_interned]: mutant vs original on the 8 SPECIAL seeds: state diffs 0, draw diffs 0 (first: )
+SETRANDOM-PROBE R10[alt_interned]: mutant vs original on the 18 stream-row seeds: state diffs 0, draw diffs 0
+SETRANDOM-PROBE R10[alt_interned]: reach: 546 executions of the mutated line for 91 seeds = 6.0 per seeded stream; unreduced product bit length min/max = (1026, 39874); products above 19937 bits: 517 of 546; above 2*19937-20 bits: 47
+SETRANDOM-PROBE R10[alt_interned]: mangle_seed output (the integer) differs for 0 of 99 b values
+SETRANDOM-PROBE R10[alt_interned]: special ord|g,base2: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[alt_interned]: special ord|g,base3: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[alt_interned]: special ord|g,base4: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[alt_interned]: special ord|g,base5: original mangle = bits=19937 ; mutant = bits=19937; mutant - original = 0
+SETRANDOM-PROBE R10[alt_interned]: OK    random(10**30)-shape draws (30 each) on 5 seeds through ld{alt_interned}: 0 differ
+SETRANDOM-PROBE R10: OK    _mt_reduce on 380 inputs >= 2^19937 (edge cases and random up to 79748 bits): every output in [20023, 2^19937) and congruent mod P; smallest output 20023
+SETRANDOM-PROBE R10: OK    the interval [20023, 2^19937) holds exactly P integers: one representative per class
+SETRANDOM-PROBE RA3[reference]: OK    init_random original vs mutant (seed_random replaced by a seed-S reseed, the ONE substitution), 91 seeds, state + first 1000 draws: 0 differ
+SETRANDOM-PROBE RA3[reference]: OK    init_random with the REAL seed_from_dev on /dev/zero (fixed 128 bytes): states equal, 625 words, non-zero
+SETRANDOM-PROBE CTRL-RA3[reference]: OK    control: with NO reseed after (seed_random removed) the 5489 and 5490 states differ (624 of 625 words): the probe sees the mutated constant
+SETRANDOM-PROBE RA3[reference]: EXCEPTIONAL path (seed_random throws after the 5489 seeding): orig threw, mutant threw; state left non-empty: 625 words; the states differ: true; a later init_random call sees isempty=false and does not reseed
+SETRANDOM-PROBE RA3[reference]: real init_random x3: sizes [625, 625, 625], pairwise different: true, equal to the 5489 state: false
+SETRANDOM-PROBE RA3[alt]: OK    init_random original vs mutant (seed_random replaced by a seed-S reseed, the ONE substitution), 91 seeds, state + first 1000 draws: 0 differ
+SETRANDOM-PROBE RA3[alt]: OK    init_random with the REAL seed_from_dev on /dev/zero (fixed 128 bytes): states equal, 625 words, non-zero
+SETRANDOM-PROBE CTRL-RA3[alt]: OK    control: with NO reseed after (seed_random removed) the 5489 and 5490 states differ (624 of 625 words): the probe sees the mutated constant
+SETRANDOM-PROBE RA3[alt]: EXCEPTIONAL path (seed_random throws after the 5489 seeding): orig threw, mutant threw; state left non-empty: 625 words; the states differ: true; a later init_random call sees isempty=false and does not reseed
+SETRANDOM-PROBE RA3[alt]: real init_random x3: sizes [625, 625, 625], pairwise different: true, equal to the 5489 state: false
+SETRANDOM-PROBE RA3[alt_interned]: OK    init_random original vs mutant (seed_random replaced by a seed-S reseed, the ONE substitution), 91 seeds, state + first 1000 draws: 0 differ
+SETRANDOM-PROBE RA3[alt_interned]: OK    init_random with the REAL seed_from_dev on /dev/zero (fixed 128 bytes): states equal, 625 words, non-zero
+SETRANDOM-PROBE CTRL-RA3[alt_interned]: OK    control: with NO reseed after (seed_random removed) the 5489 and 5490 states differ (624 of 625 words): the probe sees the mutated constant
+SETRANDOM-PROBE RA3[alt_interned]: EXCEPTIONAL path (seed_random throws after the 5489 seeding): orig threw, mutant threw; state left non-empty: 625 words; the states differ: true; a later init_random call sees isempty=false and does not reseed
+SETRANDOM-PROBE RA3[alt_interned]: real init_random x3: sizes [625, 625, 625], pairwise different: true, equal to the 5489 state: false
+SETRANDOM-PROBE R29[reference]: OK    results equal on 106 calls (devices zero 1, urandom 100, random 3, null 1, missing 1); recorded rd values: [0, 128]
+SETRANDOM-PROBE R29[reference]: OK    non-empty both sides: 104 true (128 bytes), 2 false (null, missing)
+SETRANDOM-PROBE CTRL-R29[reference]: OK    control, rd forced: Dict{Int64, Tuple{Bool, Bool}}(17 => (1, 1), 16 => (1, 0), 15 => (0, 0), 128 => (1, 1)) (the two differ at rd == 16 only)
+SETRANDOM-PROBE R29[alt]: OK    results equal on 106 calls (devices zero 1, urandom 100, random 3, null 1, missing 1); recorded rd values: [0, 128]
+SETRANDOM-PROBE R29[alt]: OK    non-empty both sides: 104 true (128 bytes), 2 false (null, missing)
+SETRANDOM-PROBE CTRL-R29[alt]: OK    control, rd forced: Dict{Int64, Tuple{Bool, Bool}}(17 => (1, 1), 16 => (1, 0), 15 => (0, 0), 128 => (1, 1)) (the two differ at rd == 16 only)
+SETRANDOM-PROBE R29[alt_interned]: OK    results equal on 106 calls (devices zero 1, urandom 100, random 3, null 1, missing 1); recorded rd values: [0, 128]
+SETRANDOM-PROBE R29[alt_interned]: OK    non-empty both sides: 104 true (128 bytes), 2 false (null, missing)
+SETRANDOM-PROBE CTRL-R29[alt_interned]: OK    control, rd forced: Dict{Int64, Tuple{Bool, Bool}}(17 => (1, 1), 16 => (1, 0), 15 => (0, 0), 128 => (1, 1)) (the two differ at rd == 16 only)
+SETRANDOM-PROBE R29: pty slave /dev/pts/1, 16 bytes then hang-up: original returned false, recorded rd = Int64[]
+SETRANDOM-PROBE R29: pty slave /dev/pts/2, 16 bytes then hang-up: mutant returned false, recorded rd = Int64[]
+SETRANDOM-PROBE R29: the real LK.seed_from_dev on a third such pty: false
+SETRANDOM-PROBE SUMMARY: 0 FAIL lines
+SETRANDOM-PROBE VERDICT-MECHANISM OK

@@ -1,0 +1,1 @@
+warm lane: the daemon DIED during seq=10 — /home/shivaji1012/code/lk-evshard/.warm/session.log
