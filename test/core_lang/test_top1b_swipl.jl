@@ -7,6 +7,7 @@
 #     toplevel, `end_of_file.` to leave it, helper goals that print `R:<event>`; two runs byte-identical): tb01 the flag fails outside a toplevel; tb02
 #     the levels 0, 1, 2, 1, 0 of two nested breaks; tb03 the two informational messages `break(begin, 1)` and `break(end, 1)` of one break (with the
 #     kind); tb03n the message terms of two nested breaks; tb04 the current input and output (replaced, user streams inside the break, restored);
+#     tb05 the current input a `break(begin, _)` message hook sees when the caller's current input is a string stream (user_input: kills TOP1B-E1);
 #     tb06a/tb06b the level seen around a raising goal, at the first toplevel and inside a break. ONE extractor per side: the events are joined by `,`.
 #   * HAND-WRITTEN rows (swipl has no Prolog-visible `Sttymode`, `PL_ttymode`, `PL_prompt_*`, `PL_dispatch`, and its `$query_loop` plumbing decides the
 #     `debug` flag inside a break): the expected values are the C at the pin, each testset names the lines. The prompt TEXTS (`|: `, `P1> `, `P2> `) are
@@ -33,6 +34,7 @@ const _TB_PINNED = [
     "tb03 m(informational,begin,1),m(informational,end,1)",
     "tb03n begin(1),begin(2),end(2),end(1)",
     "tb04 in(rowin),out(rowout),in(user_input),out(user_output),in(rowin),out(rowout)",
+    "tb05 hook_in(user_input)",
     "tb06a lvl(0),lvl(0)",
     "tb06b lvl(1),lvl(1)"
     # PINS-END
@@ -82,6 +84,31 @@ function _tb_sys!(db::_RDB, name::Symbol, body::Union{Nothing, _R}=nothing)
     pr = LK.lookupProcedure(head, 0, sys)
     cl = LK.compileClause(db.gd, db.ld, head, body, pr, sys)
     LK.assertDefinition!(db.gd, pr.definition, cl, LK.CL_END)
+    return nothing
+end
+
+"""
+`user:message_hook(break(begin, _), informational, _) :- current_input(S), (stream_property(S, alias(A)) -> true ; A = none), assertz(user:tp_ev(hook_in(A))), fail`
+as the FIRST clause of `user:message_hook/3` (`CL_START`): the message_hook collector of `_tb_db` (loaded from a file by `lk_install_message_collector!`)
+succeeds after it records, so a clause added behind it (`CL_END`) would never run. This clause records and fails, so the collector still sees the message.
+"""
+function _tb_front_hook!(db::_RDB)
+    head = _rf(
+        "message_hook", _rf("break", _rs(:begin), _rv(1)), _rs(:informational), _rv(2)
+    )
+    body = _rconj(
+        _rf("current_input", _rv(3)),
+        _rite(
+            _rf("stream_property", _rv(3), _rf("alias", _rv(4))),
+            _rs(:true),
+            _rf("=", _rv(4), _rs(:none))
+        ),
+        _tb_ev(_rf("hook_in", _rv(4))),
+        _rs(:fail)
+    )
+    pr = _rproc(db, head)
+    cl = LK.compileClause(db.gd, db.ld, head, body, pr, db.user)
+    LK.assertDefinition!(db.gd, pr.definition, cl, LK.CL_START)
     return nothing
 end
 
@@ -290,6 +317,41 @@ end
     @test after == before                                           # restored to the saved streams, not to the user streams
 end
 
+@testset "pl_break1: the break(begin, _) message runs with the user input as the current input, not the caller's (tb05; pl-pro.c pl_break1 `Scurin = Sinput` before printMessage; kills TOP1B-E1)" begin
+    # UNVERIFIED on the kernel: gate decides
+    # the guard: the front hook's extractor tells a string stream (`none`) from user_input, through the same message_hook call the break makes
+    db0, (ui0, uo0, ue0) = _tb_db(; booted=true)
+    _tb_front_hook!(db0)
+    other0 = LK.Sopen_string(UInt8[0x78], 1, "r")
+    hookcall(db) = _rcall(
+        db,
+        _rf("message_hook", _rf("break", _rs(:begin), _rg(1)), _rs(:informational), _rv(1))
+    )
+    db0.ld.IO_streams[LK.SNO_CURRENT_INPUT + 1] = other0
+    @test !isempty(hookcall(db0))                                    # the collector behind the front clause still answers
+    db0.ld.IO_streams[LK.SNO_CURRENT_INPUT + 1] = ui0
+    @test !isempty(hookcall(db0))
+    @test _tb_events(db0) == ["hook_in(none)", "hook_in(user_input)"]
+    # the row: the caller's current input is a string stream, the new level is 1 (a begin message is printed), swipl's hook sees user_input
+    db, (ui, uo, ue) = _tb_db(; booted=true)
+    gd, ld = db.gd, db.ld
+    _tb_front_hook!(db)
+    _tb_sys!(db, :tp_ok)
+    lk_take_messages!(ld)
+    other = LK.Sopen_string(UInt8[0x78], 1, "r")
+    ld.IO_streams[LK.SNO_CURRENT_INPUT + 1] = other
+    ld.break_level = 0
+    @test LK.pl_break1(gd, ld, _rs(:tp_ok))
+    evs = _tb_events(db)
+    _tb_check("tb05", evs)
+    @test length(evs) == 1
+    @test LK.Scurin(ld) === other                                   # restored: the caller's stream
+    @test ld.break_level == 0
+    # the front clause failed, so the collector behind it saw both messages
+    @test _tb_breaks(ld; kinds=true) ==
+        ["m(informational,begin,1)", "m(informational,end,1)"]
+end
+
 @testset "pl_break1: the debugger is off inside and back afterwards (pl-pro.c:239-241, :259-260, :283-284; hand-written)" begin
     # UNVERIFIED on the kernel: gate decides
     # swipl's `$query_loop` plumbing (boot/toplevel.pl) decides what the flag reads inside (measured, swipl 10.1.19: true), so the C effect is
@@ -439,7 +501,7 @@ end
 
 @testset "the pins are all used, none vacuous: one extractor, both sides non-empty" begin
     ids = sort!(String[first(split(l, " ")) for l in _TB_PINNED])
-    @test ids == ["tb01", "tb02", "tb03", "tb03n", "tb04", "tb06a", "tb06b"]
+    @test ids == ["tb01", "tb02", "tb03", "tb03n", "tb04", "tb05", "tb06a", "tb06b"]
     @test sort!(collect(keys(_TB_GOT))) == ids                       # every pin was compared with a kernel transcript
     @test all(!isempty, values(_TB_GOT))
     pins = [String(last(split(l, " "; limit=2))) for l in _TB_PINNED]
