@@ -1,6 +1,6 @@
 # SETRANDOM-PROBE-1 report (audit D-1221 (1)(2)); branch wip/evlimit2, src identical to 81487abe (git diff 81487abe HEAD -- src is empty)
 
-Method (all four rows): `evidence/SETRANDOM/probe_setrandom.jl`, run in the warm daemon of this worktree (default slot, Julia 1.13.4; the daemon is dead now, see the end).
+Method (all four rows): the probe script `probe_setrandom.jl` (kept in the private audit channel, evidence/SETRANDOM/, not in this repository: it carried a personal path and is not Blue-formatted), run in a warm daemon (Julia 1.13.4). The recorded run is `probe_run2.txt`.
 The ORIGINAL and each MUTANT are the SOURCE TEXT of `src/pl-arith.jl` (`fn_text`: from `function NAME(` to the next line `end`); the mutant is that text with the
 battery's own old -> new (tools/mutants/SETRANDOM.py; `old` must occur exactly once in the text and in the file), `include_string`'d into the LogicKernel module
 UNDER ANOTHER NAME (`_mt_randseed_R7!`, `_mt_mangle_R10`, `init_mut_*`, `sfd_mut`); src/ is never edited and no existing method is overwritten.

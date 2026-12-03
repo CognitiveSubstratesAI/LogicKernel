@@ -2,14 +2,12 @@
 battery	mutant	owner	status	d_entry	first_seen	last_seen
 BISIM	BISIM-13	PROBE-2	fresh proof		seed	seed
 BISIM	BISIM-24	probe2	accepted equivalent	D-0919	seed	seed
-CONT1	CONT1-R3		accepted equivalent	D-0920	81487abe	81487abe
 CT1B	CT1b-A11	TAB1	accepted equivalent	D-0906	seed	seed
 CT1B	CT1b-A12	TAB1	accepted equivalent	D-0906	seed	seed
 CT1C	CT1c-A7	R2	accepted equivalent	D-0919	seed	seed
 CT1C	CT1c-A8	MEMCAP	open		seed	seed
 CT1C	CT1c-B1	MEMCAP	open		seed	seed
 CT1C	CT1c-B2	MEMCAP	open		seed	seed
-ENG1	ENG1-D4		accepted equivalent	D-0919	81487abe	81487abe
 ENG1D4	ENG1-D4	TAB1	accepted equivalent	D-0919	seed	seed
 EV1T	EV1T-T9-save	S3x	fresh proof		seed	seed
 G1GC6C	G1GC6C-B1	LEDGER-3	open	D-0997	2026-11-23	2026-11-23
@@ -35,19 +33,12 @@ Q10B	Q10B-B4	probe3	candidate equivalent		seed	seed
 Q10C	Q10-33	R2	fresh proof		seed	seed
 Q10C	Q10-34	R2	candidate equivalent		seed	seed
 Q10C	Q10-42	R2-PORT	fresh proof	D-0903	seed	seed
-SETRANDOM	SETRANDOM-R10		open		81487abe	81487abe
-SETRANDOM	SETRANDOM-R29		open		81487abe	81487abe
-SETRANDOM	SETRANDOM-R7		open		81487abe	81487abe
-SETRANDOM	SETRANDOM-RA3		open		81487abe	81487abe
 TAI1	TAI1-L1	TAB1	accepted equivalent	D-0906	seed	seed
 TAI1	TAI1-L4	TAB1	accepted equivalent	D-0906	seed	seed
-TB1	TB1-L3		accepted equivalent	D-1011	81487abe	81487abe
-TB1	TB1-R5		accepted equivalent	D-1011	81487abe	81487abe
 TB3	TB3-C8	TAB1	accepted equivalent	D-0906	seed	81487abe
 TB3	TB3-D3	TAB1	accepted equivalent	D-0906	seed	81487abe
 TB3	TB3-U2	S3t	row committed		seed	seed
 TB3	TB3-W1	S3y	fresh proof	D-0910	seed	seed
-TB4	TB4-D6		accepted equivalent	D-0705	81487abe	81487abe
 TB4	TB4-S4	S3z-2	fresh proof		seed	seed
 TB5	TB5-A9	TH1	accepted equivalent	D-0906	seed	81487abe
 TB5	TB5-C7	TAB1	accepted equivalent	D-0906	seed	81487abe
@@ -72,26 +63,12 @@ TB7	TB7-invalid-deps-count	S3m-S3n	fresh proof	D-0906	seed	seed
 TB7	TB7-invalid-deps-queued	S3m-S3n	fresh proof	D-0906	seed	seed
 TB7	TB7-scc-complete-mono	tabling-lane	open	D-1165	81487abe	81487abe
 TB7	TB7-scc-complete-queue	tabling-lane	open	D-1165	81487abe	81487abe
-TB8	TB8-E1		accepted equivalent	D-1011	81487abe	81487abe
-TB8	TB8-E3		accepted equivalent	D-1011	81487abe	81487abe
-TB8	TB8-T8		accepted equivalent	D-1011	81487abe	81487abe
 TB9	TB9-abolish-serial	TAB1	accepted equivalent	D-0906	seed	81487abe
 TB9	TB9-hasmod-break	TAB1	accepted equivalent	D-0906	seed	81487abe
 TB9	TB9-site-done	S3q-3	fresh proof		seed	seed
 TB9	TB9-site-newdep	S3q-3	fresh proof		seed	seed
 TB9	TB9-site-prepare-new	S3q-3	fresh proof		seed	seed
 TB9	TB9-site-prepare-old	S3q-3	fresh proof		seed	seed
-TRIE1	TR1-A4		accepted equivalent	D-1028	81487abe	81487abe
-TRIE1	TR1-D2		accepted equivalent	D-1028	81487abe	81487abe
-TRIE1	TR1-S4		accepted equivalent	D-1028	81487abe	81487abe
-TRIE1	TR1-V22		accepted equivalent	D-1028	81487abe	81487abe
-TRIE1	TR1-W2b		accepted equivalent	D-1028	81487abe	81487abe
-TRIE2	TR2-Q1		accepted equivalent	D-1014	81487abe	81487abe
-TRIE2	TR2-Q6		accepted equivalent	D-1014	81487abe	81487abe
-TRIE2	TR2-Q7		accepted equivalent	D-1013	81487abe	81487abe
-TRIE2	TR2-Q8		accepted equivalent	D-1013	81487abe	81487abe
-TRIE4	TR4-D6		accepted equivalent	D-1017	81487abe	81487abe
-TRIE4	TR4-E9		accepted equivalent	D-1017	81487abe	81487abe
 W3BAV10	W3B-M3	S3v	fresh proof		seed	seed
 W3BAV10	W3B-M4	S3v	fresh proof		seed	seed
 W5LB	W5LB-25	S3w	fresh proof		seed	seed
