@@ -971,8 +971,9 @@ end
 # DIVERGES: returns the stream, or `nothing` with the error raised; the file is opened by Julia
 # (`Sopen_file`), a failure's error from its errno (`ERR_FILE_OPERATION`). NOT PORTED, each raising
 # `NotPortedError` BEFORE a file is opened: `pipe(Command)` files (`Sopen_pipe`), IRIs (`iri_hook`),
-# the `lock` option (no `flock`), the `locale` option (`PL_locale`), the `unicode_atoms` option
+# the `locale` option (`PL_locale`), the `unicode_atoms` option
 # (`atom_to_unicode_atoms_ex`, F1's) and the encodings the stream layer refuses (ANSI, UTF-16, wchar_t).
+# The `lock(Lock)` and `wait(Bool)` options are `Sopen_file`'s `l`/`L` letters (pl-stream.jl: `fcntl` record locks).
 # `locale`'s default is the `encoding` flag's (`LD->encoding`): UTF-8.
 "Open the file `file` as `mode` and `options` say (pl-file.c); the stream, or `nothing` after raising the error."
 function openStream(
@@ -985,6 +986,7 @@ function openStream(
     eof_action = mk_sym(T, :eof_code)
     buffer = mk_sym(T, :full)
     lock = mk_sym(T, :none)
+    wait = true
     newline = nothing
     encoding = nothing
     close_on_abort = true
@@ -1007,6 +1009,8 @@ function openStream(
         v === nothing || (buffer = v)
         v = _opt_atom(T, vals[7])
         v === nothing || (lock = v)
+        b8 = vals[8]
+        b8 isa Bool && (wait = b8)
         encoding = _opt_atom(T, vals[9])
         newline = _opt_atom(T, vals[10])
         b11 = vals[11]
@@ -1095,20 +1099,17 @@ function openStream(
     _sym_is(type, :binary) && push!(how, 'b')
 
     if !_sym_is(lock, :none)                                    # File locking
-        if !(
-            _sym_is(lock, :read) || _sym_is(lock, :shared) || _sym_is(lock, :write) ||
-            _sym_is(lock, :exclusive)
-        )
+        push!(how, wait ? 'l' : 'L')
+        if _sym_is(lock, :read) || _sym_is(lock, :shared)
+            push!(how, 'r')
+        elseif _sym_is(lock, :write) || _sym_is(lock, :exclusive)
+            push!(how, 'w')
+        else
             l = PL_new_term_ref(ld)
             PL_put_atom(ld, l, lock)
             PL_error(ld, ERR_DOMAIN, mk_sym(T, :lock), l)
             return nothing
         end
-        throw(
-            NotPortedError{T}(
-                lock, "open/4's lock(Lock) option (advisory file locks)", "no flock"
-            )
-        )
     end
 
     if alias !== nothing &&

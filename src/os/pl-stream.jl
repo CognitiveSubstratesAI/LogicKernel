@@ -2051,6 +2051,47 @@ end
 # (a comment, not a docstring, for each constant)
 const ENOENT = 2
 const EINVAL = 22
+# `EINTR` (Linux's value), the third this file adds: `Sopen_file`'s lock loop retries on it.
+const EINTR = 4
+
+# PORT: SWI-Stream.h SIO_ADVLOCK
+"The file is locked with an advisory lock (SWI-Stream.h): set by `Sopen_file`'s lock option; the descriptor's close releases the lock."
+const SIO_ADVLOCK = UInt32(1) << 25
+
+# DIVERGES: `fcntl(2)`'s commands and lock types are Linux's (asm-generic, 64-bit: `F_RDLCK` 0, `F_WRLCK` 1, `F_SETLK` 6,
+# `F_SETLKW` 7), where upstream uses the C library's names; `_fcntl_locks_available` says whether this build can issue them.
+# Upstream's other branches of `Sopen_file` (`!FCNTL_LOCKS`: `LockFileEx` on Windows, else EINVAL) are left out:
+# a build that is not 64-bit little-endian Linux takes the final EINVAL branch. Path to close: the Windows branch.
+const F_RDLCK = 0
+const F_WRLCK = 1
+const F_SETLK = 6
+const F_SETLKW = 7
+
+# ORIGINAL: whether `fcntl(F_SETLK)` with the layout of `struct flock` written by `_fcntl_lock_file` can be issued here (the
+# C's `FCNTL_LOCKS`, a configure test): 64-bit little-endian Linux, where `struct flock` is `short l_type, short l_whence,
+# off_t l_start, off_t l_len, pid_t l_pid` in four 64-bit words.
+"True where `Sopen_file`'s lock option can use `fcntl` record locks (the C's `FCNTL_LOCKS`)."
+function _fcntl_locks_available()::Bool
+    return Sys.islinux() && Sys.WORD_SIZE == 64 && ENDIAN_BOM == 0x04030201
+end
+
+# PORT: pl-stream.c Sopen_file as _fcntl_lock_file
+# DIVERGES: the `fcntl` branch of upstream's lock block: the `struct flock` is zeroed (`memset`), `l_whence` `SEEK_SET` (0), `l_type`
+# `F_RDLCK` for a read lock and `F_WRLCK` for a write lock, then `fcntl(fd, wait ? F_SETLKW : F_SETLK, &buf)` through
+# `@ccall`, retried on EINTR (upstream calls `PL_handle_signals` there: `Sopen_file` has no local data in this port, so a
+# pending signal is left to the next safe point; path to close: pass `ld`). Returns 0, or the errno of the failed call.
+"Take the advisory record lock of the whole file on `io`'s descriptor: a write lock if `wrlock`, waiting for it if `wait`; 0, or the errno (pl-stream.c)."
+function _fcntl_lock_file(io::IOStream, wrlock::Bool, wait::Bool)::Int
+    buf = zeros(Int64, 4)                                   # memset(&buf, 0, sizeof(buf)): l_whence SEEK_SET
+    buf[1] = wrlock ? F_WRLCK : F_RDLCK                      # l_type, the low 16 bits of word 1
+    cmd = wait ? F_SETLKW : F_SETLK
+    while true
+        rc = @ccall fcntl(Base.fd(io)::Cint, cmd::Cint; buf::Ptr{Int64})::Cint
+        rc == 0 && return 0
+        err = Int(Libc.errno())
+        err == EINTR || return err
+    end
+end
 
 "The process's file creation mask (`umask(2)`, read by setting it and putting it back)."
 function _current_umask()::Int
@@ -2098,8 +2139,10 @@ end
 # DIVERGES: returns `(stream, errno)` — the stream, or `nothing` and the errno that upstream leaves
 # in `errno`; the file is Julia's (`open`, an `IOStream`), so a failure's errno is what Julia's
 # `SystemError` carries; a new file gets `mode` less the umask by a `chmod` after the open, and
-# upstream's advisory locks (`l`, `L`: `fcntl`) are refused as upstream's own no-locking branch
-# does (EINVAL). `how`: `r`, `w`, `a` or `u`, then `b` (binary), `r` (no position), `m` and three
+# upstream's advisory locks (`l`, `L`) are `fcntl` record locks through `_fcntl_lock_file` where
+# `_fcntl_locks_available` (64-bit little-endian Linux, the C's `FCNTL_LOCKS`), else the C's final
+# no-locking branch (the file is closed again, EINVAL). `how`: `r`, `w`, `a` or `u`, then `b` (binary), `r` (no position),
+# `l` or `L` and `r` or `w` (a read or write lock; `L`: fail with EAGAIN instead of waiting), `m` and three
 # octal digits (the mode of a new file).
 "Open the file `path` as `how` says: the stream and 0, or `nothing` and the errno (pl-stream.c)."
 function Sopen_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, Int}
@@ -2107,6 +2150,8 @@ function Sopen_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, 
     op = how[1]
     flags = SIO_FILE | SIO_TEXT | SIO_RECORDPOS | SIO_FBUF
     enc = ENC_UNKNOWN
+    lock = 0                                                # lnone = 0, lread = 1, lwrite = 2
+    wait = true
     mode = Int(0o666)
     i = 2
     while i <= lastindex(how)
@@ -2116,12 +2161,23 @@ function Sopen_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, 
             enc = ENC_OCTET
         elseif c == 'r'                                     # no record
             flags &= ~SIO_RECORDPOS
+        elseif c == 'l' || c == 'L'                         # lock r: read, w: write
+            c == 'L' && (wait = false)
+            i += 1
+            lc = i <= lastindex(how) ? how[i] : '\0'
+            if lc == 'r'
+                lock = 1
+            elseif lc == 'w'
+                lock = 2
+            else
+                return (nothing, EINVAL)
+            end
         elseif c == 'm'
             (i + 3 <= lastindex(how) && all(d -> '0' <= d <= '7', how[(i + 1):(i + 3)])) ||
                 return (nothing, EINVAL)
             mode = parse(Int, how[(i + 1):(i + 3)]; base=8)
             i += 3
-        else                                                # 'l', 'L' (locks: none) and the rest
+        else
             return (nothing, EINVAL)
         end
         i += 1
@@ -2141,8 +2197,21 @@ function Sopen_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, 
 
     io = _open_julia_file(path, op, mode)
     io isa Int && return (nothing, io)
+    if lock != 0
+        err = EINVAL                                        # no locking here: close and EINVAL
+        _fcntl_locks_available() && (err = _fcntl_lock_file(io, lock == 2, wait))
+        if err != 0
+            try
+                close(io)
+            catch e
+                e isa Union{SystemError, Base.IOError} || rethrow()
+            end
+            return (nothing, err)
+        end
+    end
     s = Snew(Sjulia_io(io, true), flags, Siofunctions)
     enc != ENC_UNKNOWN && (s.encoding = enc)
+    lock != 0 && (s.flags |= SIO_ADVLOCK)
     return (s, 0)
 end
 

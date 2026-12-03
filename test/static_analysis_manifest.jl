@@ -6388,6 +6388,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._current_umask, Tuple{}, false),
     (LK._open_julia_file, Tuple{String, Char, Int64}, false),
     (LK.Sopen_file, Tuple{String, String}, false),
+    (LK._fcntl_locks_available, Tuple{}, false),
+    (LK._fcntl_lock_file, Tuple{IOStream, Bool, Bool}, false),
     (LK.Sfdopen, Tuple{Int64, String}, false),
     (LK.getStream, Tuple{LK.IOSTREAM}, false),
     (LK.stream_ref, Tuple{Int64, Int64}, false),
