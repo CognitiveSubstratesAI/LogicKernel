@@ -24,6 +24,8 @@ s15(f(a, "x", 1.5)).
 s17(X) :- ( X = 1 *-> true ; fail ).
 s18(X) :- ( X = 1 -> true ).
 s19(X) :- lists:append(X, [], _).
+s22(X, Y) :- ( ( X = 1 -> Y = a ; Y = b ) -> true ; fail ).
+s23(X, Y) :- ( X = 1 -> ( Y = a ; Y = b ), \+ Y = c, ( Y = d -> true ; true ), ( Y = e -> true ) ).
 :- set_prolog_flag(optimise, true).
 s20(X, Y) :- Y is X * 2 + 1.
 s21(7).
@@ -103,3 +105,8 @@ t36(R) :- ctpall(s17(_), R).
 t37(R) :- ctpall(s18(_), R).
 t38(R) :- nth_clause(s7(_), 1, Ref), ctp1(Ref, 1000, R).
 t39(R) :- ctp1(_, 0, R).
+t40(R) :- ctpall(s22(_, _), R).
+t41(R) :- ctpall(s23(_, _), R).
+t42(R) :- ctpall(s5(_), R).
+t43(R) :- ctpall(s9(_), R).
+t44(R) :- ctpall(dy2(_), R).
