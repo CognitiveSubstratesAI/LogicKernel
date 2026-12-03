@@ -231,7 +231,20 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # `PIN (_BI_KERNEL_MISSING_FOREIGN): 163`, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 163 == 166 failed). The derived 166 was 3 too high: three
 # more foreign rows are registered on the stack than the two lists above counted (candidates, not verified here: copy_term/4, copy_term_nat/4 and
 # size_abstract_term/3 of the copy_term/4 branch; D-0083, internal identity: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 163    # MEASURED; see the lines above
+# INTEG4 (the AR1 line, wip/ar1-r8, merged into the integ-3 line): the lines below are the AR1 line's own history, each counted from the base 203 of
+# main 88b83b5e (203; its first line counts from 209, the base before STACK-1130's six rows).
+# AR1 landing line: 209 - 11 = 198, MEASURED in CI (the probed tip 171498cc; D-0083, internal identity: a registration
+# count). AR1 registers eleven foreign rows of `system` from pl-arith.c (`PL_predicates_from_arith`, the one table the AR1
+# diff of src/ registers in; between/3 was there before): succ/2, plus/3, bounded_number/3, float_class/2, float_parts/4,
+# current_arithmetic_function/1, divmod/4, nth_integer_root_and_remainder/4, rational/3, set_random/1, random_property/1.
+# AR1 on STACK-1130 (the rebase onto main 88b83b5e, AR1-REBASE-2): the two sets are disjoint tables, so the sum is 209 - 6 - 11 = 192:
+# MEASURED 192 on wip/ar1-r6 f1a6e296 (AR1-J1, local warm run, 228 passed, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` on all three term
+# types; D-0083, internal identity: a count of a registration table).
+# INTEG4-1: the two lines on one tree. integ-3 measured 163 (= 203 - 40) with succ/2, set_random/1 and random_property/1 registered; AR1 measured 192 (= 203 - 11).
+# The two sets overlap in exactly those three names (SUCC2 and SETRANDOM carried them from the AR1 line), so the merge registers 40 + 11 - 3 = 48 rows of the
+# .out that main did not: 203 - 48 = 155. MEASURED 155 on wip/integ-4 at 00fd43eb (INTEG4-J1, local warm run of this file, 228 passed,
+# `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` on all three term types; D-0083, a count of a registration table): exactly the derived number.
+const _BI_KERNEL_MISSING_FOREIGN = 155    # MEASURED 155 on the merged tree; 163 is integ-3's own measured count, 192 AR1's, see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave

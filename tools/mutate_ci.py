@@ -78,6 +78,7 @@ SAMPLE_WAIT_S = 3.0                       # SIGQUIT to the stack dump
 LOG_CAP = 16 << 20                        # a longer log is kept as its first and its last LOG_KEEP bytes
 LOG_KEEP = 4 << 20
 CUTS = []                                 # the cuts of the targets run since the last reset, in order
+MATRIX_MAX = 256                          # GitHub Actions: a matrix holds at most 256 jobs; a longer one creates NONE (AR1, run 46848581644: 261 mutants, no leg, every row NO VERDICT)
 BLOCKING = ("SURVIVED", "TIMEOUT", "INVALID", "BADMATCH", "EQUIVALENT REFUTED", "NO VERDICT")
 
 
@@ -396,6 +397,9 @@ def plan(argv):
         sys.exit("mutate_ci: the plan is empty")
     # the WHOLE list, whatever the IDS select, and before any output line
     targets = covered_list(argv[0])[1]
+    if len(mutants) > MATRIX_MAX:
+        sys.exit("mutate_ci: %d mutants in the matrix, GitHub Actions allows at most %d jobs in one matrix (it creates none): "
+                 "split the list in two (tools/mutants/<step>.py and <step>B.py) or select with IDS" % (len(mutants), MATRIX_MAX))
     matrix = {"include": [{"name": m["id"].split()[0]} for m in mutants]}
     print("matrix=" + json.dumps(matrix))
     print("count=%d" % len(mutants))

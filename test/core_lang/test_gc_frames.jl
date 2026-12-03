@@ -11,7 +11,6 @@
 #   * `trim_stack_requested` (pl-alloc.c:695, pl-setup.c:1715, pl-gc.c:4549): set by an overflow, cleared by `trimStacks!`, read by the driver, where a
 #     set flag shrinks a grown local stack and a clear one leaves it;
 #   * the upstream rows (below): `t_<id>(R)`, R = ok / failed / raised(E), each pinned on the pinned swipl AND equal to the plunit expectation.
-#     t_gc12-t_gc14 (gexcept, lexcept, texcept) call succ(_, -1) inside setup_call_cleanup and expect swipl's `ok` (SUCC2; unrun on the kernel).
 # Every comparison reads both sides through ONE extractor, both non-empty; every must-fail arm is a corrupted pin or a changed premise.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -559,10 +558,10 @@ const _UP_PINNED = [
 ]
 
 """
-Rows whose kernel answer differs from swipl's pin, each pinned at the kernel's exact current answer: none. `t_gc12`-`t_gc14` (the `gexcept`, `lexcept`,
-`texcept` tests of test_cleanup_shift.pl: `catch(setup_call_cleanup(true, succ(_, -1), Cleanup), E, true)` after `garbage_collect` and `trim_stacks`, with `E`
-subsumed by `error(domain_error(not_less_than_zero, -1), _)`) were here until `succ/2` (SUCC2); they are compared with swipl's pins now.
-The swipl pins in `_UP_PINNED` stay swipl's (the live check compares them to swipl); only the kernel comparison reads this table.
+The known-difference table is EMPTY: `t_gc12`, `t_gc13`, `t_gc14` (the `gexcept`, `lexcept`, `texcept` tests of test_cleanup_shift.pl; each runs `t_except(Cleanup)`
+with `catch(setup_call_cleanup(true, succ(_, -1), Cleanup), E, true)`, which needs `succ/2` to raise `domain_error(not_less_than_zero, -1)`) were its only entries until
+AR1 landed `succ/2`, so every row is compared with swipl's pin (`_UP_PINNED`, the live check compares them to swipl). A row that differs again is added here at the
+kernel's EXACT answer, with swipl's in a comment and a checklist item.
 """
 const _UP_KNOWN_DIFF = Dict{String, String}()
 

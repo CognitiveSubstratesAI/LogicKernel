@@ -98,18 +98,6 @@ function kernel_lines(path::String, names::Vector{String})::Vector{String}
     end
     return out
 end
-
-# the kernel's lines: `ok` (the program loaded), then each row's name and solutions
-function kernel_lines(path::String, names::Vector{String})::Vector{String}
-    gd = LK.PL_global_data{_TL}()
-    ld = LK.PL_local_data{_TL}(gd)
-    st, ball = LK.load_file!(gd, ld, path)
-    out = [st === :ok ? "ok" : "exc " * enc(ball::_TL)]
-    for name in names
-        append!(out, _ap_row(gd, ld, name))
-    end
-    return out
-end
 # the driver swipl runs to print its lines (the .out is its output)
 const DRIVER = raw"""
 enc(T) :- enc(T, [], _).
@@ -164,7 +152,8 @@ end
         l -> occursin(_codes("domain_error") * "/2(a" * _codes("random_option"), l),
         expected
     )
-    @test any(l -> occursin("i315,i206,i978", l), expected)             # seed(1), random(1000): the twister's stream
+    cons = "c" * _codes("[|]") * "/2("                                  # a list cell, as `enc` writes it
+    @test any(l -> occursin("i315,$(cons)i206,$(cons)i978,nil))", l), expected)  # seed(1), random(1000): the twister's stream
     @test any(l -> occursin("i19975", l), expected)                      # the state's msb after a seed
     @test count(l -> occursin("a" * _codes("same"), l), expected) >= 4   # the state round-trips
 

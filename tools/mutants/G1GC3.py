@@ -50,12 +50,14 @@ GS = "test/core_lang/test_gc_sweep.jl"              # D-0238 (E1, audit D-0966 (
 SP = "test/core_lang/test_g1gc_safe_points.jl"      # D-0238 (E1): G1-B runs garbageCollect over PushPtr!/PushVal! cells of the base prefix
 # D-0238 (chunk 10): the upstream GC programs run whole collections of the mutated code, so UP is a target; it only adds a test that can kill.
 UP = "test/core_lang/test_gc_upstream_swipl.jl"
-TARGETS = [GM, GC, GD, GV, GS, SP, UP]
+AG = "test/core_lang/test_arith_gc_swipl.jl"        # AR1-GCWALK-1: a collection inside a clause compiled under optimise (the A_* arms of walk_and_mark_gc)
+TARGETS0 = [GM, GC, GD, GV, GS, SP, UP]  # the default targets of a mutant
+TARGETS = TARGETS0 + [AG]  # every file a mutant targets (G1GC3-AG1 adds AG)
 M = "src/pl-gcmark.jl"
 W = "src/pl-gcwalk.jl"
 
 def m(id, old, new, file=M, eq=None, **extra):
-    d = dict(id=id, file=file, old=old, new=new, targets=TARGETS)
+    d = dict(id=id, file=file, old=old, new=new, targets=TARGETS0)
     if eq:
         d["equivalent"] = eq
     d.update(extra)                              # expect= / site= (a mutant that must hang, tools/mutate_ci.py)
@@ -200,6 +202,11 @@ MUTANTS = [
     m("G1GC3-S5 mark_phase: the base prefix is not a root (KILL GD's base-prefix testset: the bin and tmp slots relocate below the cached exception_cells/tmp_cells, gstack[undo_list] is not []; GM, GC, GS: cells 1, 8, 9 are unmarked but the models root them)",
       "    mark_base_cells(ld, st)                             # DIVERGES (G1): the base prefix is a root (pl-gcmark.jl)\n",
       "", file=W),
+    # ---- AR1-GCWALK-1 (the A_VAR family in the G1 walk; the kill is read off test_arith_gc_swipl.jl, UNRUN until the lane shows it)
+    m("G1GC3-AG1 walk_and_mark_gc: A_VAR no longer marks its variable (KILL AG rows t1, t5: the big integer Y, read only by the A_VAR after garbage_collect, is not marked, its cell is freed and the list built above it slides over it)",
+      "            op == B_VAR || op == A_VAR\n            mark_frame_var_gc",
+      "            op == B_VAR\n            mark_frame_var_gc",
+      file=W, targets=TARGETS0 + [AG]),
     # ---- EQUIVALENT
     m("G1GC3-E1 mark_environments: a frame is not flagged FR_MARKED (TO READ ON THE LANE: the EQUIVALENT declaration is WITHDRAWN, D-0971 (6); the mutant was killed BY AN ERROR in test_gc_driver.jl:365 testset 'a live query: the decline without a callback...' and its exception was not read; a thrown error is not a verdict-level kill, so read it and name a comparison row that also fails, or add one)",
       "            f.flags |= FR_MARKED\n            ws.flags = GCM_CLEAR",

@@ -149,6 +149,18 @@ class BaselineCoversEveryTarget(unittest.TestCase):
         self.assertIn("count=3\n", r.stdout)
         self.assertIn("targets=a.jl b.jl\n", r.stdout)
 
+    def test_plan_refuses_a_matrix_over_256_and_passes_256(self):
+        planted(self.d, [("M%d" % i, None) for i in range(mutate_ci.MATRIX_MAX + 1)])
+        r = cli(self.d, "mutate_ci.py", "plan", "m.py")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("257 mutants in the matrix", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(r.stdout, "")
+        planted(self.d, [("M%d" % i, None) for i in range(mutate_ci.MATRIX_MAX)])
+        r = cli(self.d, "mutate_ci.py", "plan", "m.py")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("count=256\n", r.stdout)
+
     def test_plan_passes_no_TARGETS_and_no_own_targets(self):
         planted(self.d, [("M1", None), ("M2", None)])
         r = cli(self.d, "mutate_ci.py", "plan", "m.py")
@@ -256,6 +268,9 @@ def check_lists(directory):
         if not rows:
             failures.append("%s: no mutant" % path)
             continue
+        if len(rows) > mutate_ci.MATRIX_MAX:
+            failures.append("%s: %d mutants, a matrix holds at most %d jobs" % (path, len(rows), mutate_ci.MATRIX_MAX))
+            continue
         lists += 1
         mutants += len(rows)
         own += sum(1 for m in rows if "targets" in m)
@@ -293,6 +308,7 @@ class EveryListHoldsToTheTargetRule(unittest.TestCase):
         "nomutants": ('TARGETS = []\n', "KeyError: 'MUTANTS'"),
         "exits": ('raise SystemExit(0)\n', "SystemExit: 0"),
         "nothing": ('MUTANTS = []\n', "no mutant"),
+        "toomany": ('MUTANTS = [%s]\nTARGETS = []\n' % ", ".join('{"id": "T%d x"}' % i for i in range(257)), "257 mutants, a matrix holds at most 256 jobs"),
     }
 
     def test_a_planted_bad_list_fails_it_naming_list_mutant_and_file(self):
