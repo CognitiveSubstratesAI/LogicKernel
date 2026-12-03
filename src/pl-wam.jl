@@ -205,7 +205,8 @@ end
 # DIVERGES: the signal, the wakeup, the undo and, since P3, the depth and inference limit bits — `alerted` carries no other (src/pl-incl.jl);
 # `is_signalled` reads the collector's virtual signals (G1-C). `slow_unify` is not a field
 # here (`_slow_unify` reads the flag, src/pl-wam.jl), so it is not refreshed.
-# Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits.
+# Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits; since THR-C2
+# `ALERT_EXITREQ` while an exit is requested (pl-wam.c:226; the exit requests leave the list below).
 # NOT PORTED: the other masks (profiling, exit requests, the debugger, string buffers, coverage).
 "Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set (pl-wam.c)."
 function updateAlerted(ld::PL_local_data)::Nothing
@@ -213,6 +214,7 @@ function updateAlerted(ld::PL_local_data)::Nothing
         mask = Int32(0)
         old = @atomic :monotonic ld.alerted         # old = ld->alerted
         is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
+        ld.thread_exit_requested != 0 && (mask |= ALERT_EXITREQ)     # if ( ld->thread.exit_requested ) mask |= ALERT_EXITREQ;
         ld.depth_info_limit != DEPTH_NO_LIMIT && (mask |= ALERT_DEPTHLIMIT)         # if ( ld->depth_info.limit != DEPTH_NO_LIMIT )
         ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)   # inference_limit.limit != INFERENCE_NO_LIMIT
         # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up

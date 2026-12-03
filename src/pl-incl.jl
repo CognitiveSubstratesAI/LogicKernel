@@ -2009,7 +2009,8 @@ const ALERT_SIGNAL = Int32(0x001)
 
 # PORT: pl-incl.h ALERT_WAKEUP
 # NOT PORTED: the other `ALERT_*` bits (profiling, the debugger, buffered output, exit requests, coverage, …) — nothing here
-# sets them; `LD->alerted` carries the signal and the wakeup bits (G1-C), since TX1e the undo bit and, since P3, the two limit bits.
+# sets them; `LD->alerted` carries the signal and the wakeup bits (G1-C), since TX1e the undo bit, since P3 the two limit bits
+# and since THR-C2 the exit-request bit (`ALERT_EXITREQ` below: the exit requests leave that list).
 "Alert bit: the wakeup list is not empty (pl-incl.h `ALERT_WAKEUP`)."
 const ALERT_WAKEUP = Int32(0x040)
 
@@ -2024,6 +2025,11 @@ const ALERT_DEPTHLIMIT = Int32(0x010)
 # PORT: pl-incl.h ALERT_INFERENCELIMIT
 "Alert bit: an inference limit is set (pl-incl.h `ALERT_INFERENCELIMIT`; P3, `call_with_inference_limit/3`)."
 const ALERT_INFERENCELIMIT = Int32(0x020)
+
+# PORT: pl-incl.h ALERT_EXITREQ
+# At the pin (18168e62) `updateAlerted` sets this bit and nothing reads it (pl-incl.h:1041, pl-wam.c:226; THR-C2).
+"Alert bit: the thread is asked to exit (pl-incl.h `ALERT_EXITREQ`; THR-C2)."
+const ALERT_EXITREQ = Int32(0x008)
 
 # PORT: pl-incl.h DEPTH_NO_LIMIT
 # DIVERGES: upstream's is `(size_t)-1`; the kernel's depth fields are `Int` (a frame's level is far below `typemax(Int)`), so

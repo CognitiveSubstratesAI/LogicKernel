@@ -272,10 +272,11 @@ mutable struct thread_state{T}
     highest_id::Int                             # thread.highest_id
     engines_created::Int                        # statistics.engines_created
     engines_finished::Int                       # statistics.engines_finished
+    const sem_canceled::Channel{Int}            # sem_canceled (pl-thread.c, a static sem_t): one item per sem_post (THR-C2)
 end
 thread_state{T}() where {T} = thread_state{T}(
     thread_handle{T}[], Union{Nothing, PL_thread_info{T}}[nothing],
-    Dict{UInt64, Int}(), 1, 0, 0
+    Dict{UInt64, Int}(), 1, 0, 0, Channel{Int}(typemax(Int))
 )
 
 # PORT: pl-global.h PL_global_data
@@ -1126,6 +1127,8 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     thread_creator_seq_id::Int                                  # thread.creator_seq_id: the creator's seq id (THR-C1a)
     thread_child_cputime::Float64                               # thread.child_cputime: the time of the joined children (THR-C1a)
     thread_child_inferences::Int                                # thread.child_inferences: the inferences of the joined children (THR-C1a)
+    thread_alert_type::Int                                      # thread.alert.type: what the thread waits on (0: nothing; ALERT_QUEUE_RD/WR; THR-C2)
+    thread_alert_queue::Union{Nothing, message_queue{T}}        # thread.alert.obj.queue: the queue it waits on (nothing: none; THR-C2)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1272,7 +1275,9 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         nothing,                                # thread.creator: none (THR-C1a)
         0,                                      # thread.creator_seq_id (THR-C1a)
         0.0,                                    # thread.child_cputime (THR-C1a)
-        0                                       # thread.child_inferences (THR-C1a)
+        0,                                      # thread.child_inferences (THR-C1a)
+        0,                                      # thread.alert.type: no wait (THR-C2)
+        nothing                                 # thread.alert.obj.queue: none (THR-C2)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)

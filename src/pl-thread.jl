@@ -445,6 +445,26 @@ function holdsLock(gd::PL_global_data, id::Int)::Bool
     return gd.mutexes[id + 1].lock_count > 0
 end
 
+# PORT: pl-thread.h EXIT_REQ_PROCESS
+# (pl-thread.h:75 at the pin) `ld.thread_exit_requested`: the process halts (exitPrologThreads; THR-C2).
+"Exit request: the process halts (pl-thread.h `EXIT_REQ_PROCESS`)."
+const EXIT_REQ_PROCESS = 1
+
+# PORT: pl-thread.h EXIT_REQ_THREAD
+# (pl-thread.h:76 at the pin) `ld.thread_exit_requested`: the thread is asked to end (THR-C2).
+"Exit request: the thread ends (pl-thread.h `EXIT_REQ_THREAD`)."
+const EXIT_REQ_THREAD = 2
+
+# PORT: pl-thread.h ALERT_QUEUE_RD
+# (pl-thread.h:212 at the pin) `ld.thread_alert_type`: the thread waits to read a queue (dispatch_cond_wait; THR-C2).
+"Alert type: the thread waits on a queue's `cond_var` (pl-thread.h `ALERT_QUEUE_RD`)."
+const ALERT_QUEUE_RD = 1
+
+# PORT: pl-thread.h ALERT_QUEUE_WR
+# (pl-thread.h:213 at the pin) `ld.thread_alert_type`: the thread waits to write a full queue (THR-C2).
+"Alert type: the thread waits on a queue's `drain_var` (pl-thread.h `ALERT_QUEUE_WR`)."
+const ALERT_QUEUE_WR = 2
+
 # PORT: pl-thread.c enableThreads
 # (pl-thread.c:606-634 at the pin)
 # DIVERGES (TH1-B): takes the engine `ld` (upstream reads the global GD and calls `PL_error(NULL, ...)` on the calling thread's
