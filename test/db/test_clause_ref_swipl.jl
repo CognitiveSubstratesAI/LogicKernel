@@ -812,12 +812,12 @@ main(F) :-
     @test LK.startReconsultFile(gd, ld, sf)
     st_during = :unset
     try
-        @test gd.reload_generation != LK.GEN_INVALID &&
-            old.generation_erased == gd.reload_generation
+        @test ld.reload_generation != LK.GEN_INVALID &&
+            old.generation_erased == ld.reload_generation
         @test (old.flags & LK.CL_ERASED) == 0
         st_during, _ = kcall(gd, ld, "instance", _TL[ref, v()])
     finally
-        gd.reload_generation = LK.GEN_INVALID      # what endReconsult (LB6b) does to the two values startReconsultFile writes
+        ld.reload_generation = LK.GEN_INVALID      # what endReconsult (LB6b) does to the two values startReconsultFile writes
         ld.reload_nesting = 0
     end
     @test st_during === :false

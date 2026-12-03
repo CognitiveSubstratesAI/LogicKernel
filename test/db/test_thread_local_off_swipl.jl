@@ -1,27 +1,22 @@
-# ORIGINAL: a differential of setThreadLocalDefinition (pl-proc.c:3790-3840) under the kernel's configuration MULTI_THREADED=OFF, ENGINES=OFF
-# (audit D-0740 item 2, D-0716 item 7 Q1(a), Q2(a): the kernel's `threads` flag stays false; scope: lk-channel evidence/TH1/th1_scope.md).
-# pl-proc.c (swipl-devel 18168e62) writes `setThreadLocalDefinition(def, val)` in two preprocessor branches:
-#   `#ifdef O_ENGINES`  (pl-proc.c:3799-3828): a predicate that already has the attribute (or lacks it, for val false) answers true; static -> local is
-#                       REFUSED while the predicate has clauses (`ERR_MODIFY_STATIC_PREDICATE`); local -> static is REFUSED with the context
-#                       `predicate is thread-local`; else the per-thread vector, `P_DYNAMIC|P_TRANSACT|P_VOLATILE|P_THREAD_LOCAL`, `S_THREAD_LOCAL`;
-#   `#else`             (pl-proc.c:3829-3838): `setDynamicDefinition(def, val);` then `if ( val ) set(def, P_VOLATILE|P_THREAD_LOCAL); else
-#                       clear(def, P_VOLATILE|P_THREAD_LOCAL); return true;` : no refusal, no early return.
-# The kernel is the `#else` build, and the pinned swipl (10.1.20 at ~/.local/swipl-pin1-18168e62) is a THREADED build (threads=true, engines=true) that takes
-# the first body. Where the two bodies differ, the oracle's answer differs from the kernel's intended one: a KNOWN DIFFERENCE (D-0716 Q2 (a)), the situation of
-# test_event_threads_off_swipl.jl. This file pins BOTH answers per row: `_TLO_KERNEL` (what the `#else` body answers, with its line above) and `_TLO_SWIPL`
-# (the oracle's answer, written by the driver below with `LC_ALL=C`, twice, byte-identical; the live check with `swipl` on PATH compares the oracle's answers with it).
-# A row whose two lines are equal is a CONTROL; a row whose lines differ must be listed in `_TLO_DIVERGES` and the other way round.
-#   * Controls: declaring and using a thread-local predicate (assert, retract, retractall, clause, the properties `thread_local`, `dynamic`, `volatile`, a module
+# ORIGINAL: a differential of setThreadLocalDefinition (pl-proc.c:3797-3828) and `'$local_definitions'/2` (pl-proc.c:4230-4290), the O_ENGINES bodies
+# (swipl-devel 18168e62), on one thread. History: TH1a ported the `#else` body (pl-proc.c:3829-3838: `setDynamicDefinition(def, val)` then the flags, no refusal,
+# no early return) under the D-0716 Q1(a) ruling (the kernel's `threads` flag false); THR-TL1 retired it: the kernel now runs the O_ENGINES body, as the pinned
+# swipl (10.1.20 at ~/.local/swipl-pin1-18168e62, a threaded build, threads=true, engines=true) does:
+#   a predicate that already has the attribute (or lacks it, for val false) answers true; static -> local is REFUSED while the predicate has clauses
+#   (`ERR_MODIFY_STATIC_PREDICATE`); local -> static is REFUSED with the context `predicate is thread-local`; else the per-thread vector,
+#   `P_DYNAMIC|P_TRANSACT|P_VOLATILE|P_THREAD_LOCAL`, `S_THREAD_LOCAL`.
+# This file pins BOTH answers per row: `_TLO_KERNEL` (the kernel's, the oracle's line unless `_TLO_KERNEL_DIFF` names the row) and `_TLO_SWIPL` (the oracle's,
+# written by the driver below with `LC_ALL=C`, twice, byte-identical; the live check with `swipl` on PATH compares the oracle's answers with it).
+# A row whose two lines are equal is a CONTROL; a row whose lines differ must be listed in `_TLO_DIVERGES` and the other way round. Since THR-TL1c both are empty.
+#   * Declaring and using a thread-local predicate (assert, retract, retractall, clause, the properties `thread_local`, `dynamic`, `volatile`, a module
 #     qualification, a repeated declaration, `dynamic` and `thread_local` in either order, a non-boolean value, `thread_local` false on a predicate that has no clauses
-#     or is static): the two bodies agree.
-#   * Differences (tl13-tl19): `thread_local` on a predicate WITH clauses (dynamic and not thread-local, static, an erased clause still in the list: the `#else` body
-#     calls `setDynamicDefinition` first and never looks at the clauses), `thread_local` false on a thread-local predicate (the `#else` body makes it static, clears
-#     the flags, answers true) and on a dynamic predicate that is not thread-local (it makes it static; the other body returns at its first test).
-#   * `'$local_definitions'/2` is registered only under O_ENGINES (pl-proc.c:4426-4428): the kernel has no such predicate (tl20).
-#   * UNVERIFIED on the kernel (nothing was compiled when these rows were written, edit-only step): every kernel answer; the gate decides. The swipl lines are
-#     written by swipl 10.1.20.
-#   * CHECKLIST (D-0716 Q2 (b)): after Phase 1 coding the second oracle (`-DMULTI_THREADED=OFF -DENGINES=OFF`, tools/build_oracle.sh FLAGS) is built; then `_TLO_SWIPL`
-#     is regenerated from it, every row of `_TLO_DIVERGES` becomes an exact row (kernel == oracle), the set empties, and the `@test` that it is not empty is deleted.
+#     or is static): tl01-tl12, tl21-tl24.
+#   * The refusals and early returns of the O_ENGINES body (tl13-tl19): `thread_local` on a predicate WITH clauses (dynamic and not thread-local, static, an erased
+#     clause still in the list), `thread_local` false on a thread-local predicate (refused) and on a dynamic predicate that is not thread-local (the early return).
+#   * `'$local_definitions'/2` (tl20, tl25-tl29): an unbound head fails, `Thread-Count` per thread holding clauses (the main thread: `main`), a thread-local
+#     predicate with no clauses or whose clauses were retracted answers `[]`, a dynamic one that is not thread-local fails, a module-qualified head.
+#   * UNVERIFIED on the kernel (nothing was compiled when these rows were written, edit-only steps THR-TL1b/c): every kernel answer; the gate decides. The swipl lines
+#     are written by swipl 10.1.20.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -63,10 +58,8 @@ _ec(name::String, args::String...) =
     "c" * _tlo_codes(name) * "/$(length(args))(" * join(args, ",") * ")"
 _el(xs::String...) = foldr((x, acc) -> _ec("[|]", x, acc), xs; init="nil")
 _epi(name::String, arity::Integer) = _ec("/", _ea(name), _ei(arity))
-_eraised(formal::String) = _ec("raised", formal)
 _eperm_static(name::String, arity::Integer) =
     _ec("permission_error", _ea("modify"), _ea("static_procedure"), _epi(name, arity))
-_eline(id::String, answer::String) = "t_$id " * _ec("t_$id", answer)
 
 const _TLO_DRIVER = raw"""
 enc(T) :- enc(T, [], _).
@@ -195,6 +188,23 @@ const _TLO_CASES = [
     (
         "tl24",
         raw"'$set_predicate_attribute'(tl24(_), thread_local, false), findall(X, tl24(X), R)"
+    ),
+    (
+        "tl25",
+        raw"thread_local(tl25/1), assertz(tl25(1)), assertz(tl25(2)), '$local_definitions'(tl25(_), L), R = L"
+    ),
+    ("tl26", raw"thread_local(tl26/1), '$local_definitions'(tl26(_), L), R = L"),
+    (
+        "tl27",
+        raw"dynamic(tl27/1), assertz(tl27(1)), ( '$local_definitions'(tl27(_), _) -> R = yes ; R = no )"
+    ),
+    (
+        "tl28",
+        raw"thread_local(tl28/1), assertz(tl28(1)), retract(tl28(1)), '$local_definitions'(tl28(_), L), R = L"
+    ),
+    (
+        "tl29",
+        raw"thread_local(tm:tl29/1), assertz(tm:tl29(1)), '$local_definitions'(tm:tl29(_), L), R = L"
     )
 ]
 
@@ -223,32 +233,18 @@ const _TLO_SWIPL = [
     "t_tl21 c[116,95,116,108,50,49]/1(c[91,124,93]/2(i1,nil))",
     "t_tl22 c[116,95,116,108,50,50]/1(a[111,107])",
     "t_tl23 c[116,95,116,108,50,51]/1(c[91,124,93]/2(i1,c[91,124,93]/2(i2,nil)))",
-    "t_tl24 c[116,95,116,108,50,52]/1(c[91,124,93]/2(i1,nil))"
+    "t_tl24 c[116,95,116,108,50,52]/1(c[91,124,93]/2(i1,nil))",
+    "t_tl25 c[116,95,116,108,50,53]/1(c[91,124,93]/2(c[45]/2(a[109,97,105,110],i2),nil))",
+    "t_tl26 c[116,95,116,108,50,54]/1(nil)",
+    "t_tl27 c[116,95,116,108,50,55]/1(a[110,111])",
+    "t_tl28 c[116,95,116,108,50,56]/1(nil)",
+    "t_tl29 c[116,95,116,108,50,57]/1(c[91,124,93]/2(c[45]/2(a[109,97,105,110],i1),nil))"
 ]
 
 
-# what the `#else` body answers (pl-proc.c:3829-3838) where it differs from the oracle; every other row's kernel answer is the oracle's line
-const _TLO_KERNEL_DIFF = Dict(
-    # tl13: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): `thread_local` on a dynamic predicate with a clause: `setDynamicDefinition` is a no-op, the flags are set, true (the oracle refuses: a clause, no P_THREAD_LOCAL yet)
-    "tl13" => _eline("tl13", _el(_ei(1))),
-    # tl14: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): a static predicate with a clause becomes dynamic (protect_static_code is false) and thread-local, the clause stays
-    "tl14" => _eline("tl14", _el(_ei(1), _ei(2))),
-    # tl15: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): the erased clause still in the list does not matter: only the flags are set
-    "tl15" => _eline("tl15", _el(_ei(2))),
-    # tl16: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): thread_local false on a thread-local predicate: setDynamicDefinition(def, false), both flags cleared, true (the oracle: permission_error, still thread-local)
-    "tl16" => _eline("tl16", _ea("no")),
-    # tl17: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): thread_local false on a dynamic predicate that is not thread-local makes it static (the oracle returns at its first test: still dynamic)
-    "tl17" => _eline("tl17", _ea("no")),
-    # tl18: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): the predicate is static and has a clause: assertz is refused as for any static predicate
-    "tl18" => _eline("tl18", _eraised(_eperm_static("tl18", 1))),
-    # tl19: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): thread_local false leaves the clause in a static predicate
-    "tl19" => _eline("tl19", _el(_ei(1))),
-    # tl20: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): `$local_definitions/2` is registered only under O_ENGINES (pl-proc.c:4426-4428): an unknown procedure (the oracle's call fails)
-    "tl20" => _eline(
-        "tl20",
-        _eraised(_ec("existence_error", _ea("procedure"), _epi("\$local_definitions", 2)))
-    )
-)
+# what the kernel answers where it differs from the oracle; every other row's kernel answer is the oracle's line
+# (tl13-tl19 since THR-TL1b, tl20 since THR-TL1c: the O_ENGINES bodies, pl-proc.c:3797-3828 and 4230-4290; every row is exact)
+const _TLO_KERNEL_DIFF = Dict{String, String}()
 const _TLO_KERNEL = String[
     (
         m=match(r"^t_(tl\d+)", l);
@@ -256,7 +252,7 @@ const _TLO_KERNEL = String[
     ) for l in _TLO_SWIPL
 ]
 
-const _TLO_DIVERGES = ["tl13", "tl14", "tl15", "tl16", "tl17", "tl18", "tl19", "tl20"]
+const _TLO_DIVERGES = String[]
 
 function _tlo_file()::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in _TLO_CASES]
@@ -310,7 +306,7 @@ function _tlo_ask(gd, ld, pred::String)::String
     return pred * join(" " .* sols)
 end
 
-@testset "thread_local in the ENGINES=OFF build: the kernel's answers" begin
+@testset "thread_local, the O_ENGINES bodies: the kernel's answers" begin
     f, names = _tlo_file()
     gd, ld, st = _tlo_load(f)
     kl = String[st]
@@ -324,7 +320,7 @@ end
     end
 end
 
-@testset "KNOWN DIFFERENCES: the oracle (threads=true, engines=true) takes the O_ENGINES body" begin
+@testset "the kernel's lines are the oracle's (threads=true, engines=true): no known difference" begin
     @test length(_TLO_SWIPL) == length(_TLO_KERNEL) == length(_TLO_CASES) + 1
     @test _TLO_SWIPL[1] == _TLO_KERNEL[1] == "ok"
     differ = String[]
@@ -334,38 +330,41 @@ end
         s == k || push!(differ, id)
     end
     @test differ == _TLO_DIVERGES
-    @test length(_TLO_DIVERGES) == 8                    # tl13-tl19 (the body) and tl20 (the O_ENGINES-only predicate)
-    for id in
-        ("tl01", "tl02", "tl05", "tl08", "tl09", "tl10", "tl21", "tl22", "tl23", "tl24")
+    @test isempty(_TLO_DIVERGES) && isempty(_TLO_KERNEL_DIFF)   # tl13-tl19 exact since THR-TL1b, tl20 since THR-TL1c
+    for id in (
+        "tl01", "tl02", "tl05", "tl08", "tl09", "tl10", "tl13", "tl14", "tl15", "tl16", "tl17",
+        "tl18", "tl19", "tl20", "tl21", "tl22", "tl23", "tl24", "tl25", "tl26", "tl27", "tl28", "tl29"
+    )
         @test !(id in _TLO_DIVERGES)                    # the controls: the same answer on both sides
     end
 end
 
-@testset "setThreadLocalDefinition!: the `#else` body called directly (pl-proc.c:3829-3838)" begin
+@testset "setThreadLocalDefinition!: the O_ENGINES body called directly (pl-proc.c:3797-3828, THR-TL1)" begin
     f = joinpath(mktempdir(), "wb.pl")
-    write(f, "wb_s(1).\n:- dynamic wb_d/1.\nwb_d(1).\n")
+    write(f, "wb_s(1).\n:- dynamic wb_d/1.\nwb_d(1).\n:- dynamic wb_e/1.\n")
     gd, ld, st = _tlo_load(f)
     @test st == "ok"
-    both = LK.P_DYNAMIC | LK.P_TRANSACT
-    tl = LK.P_VOLATILE | LK.P_THREAD_LOCAL
+    tl = LK.P_DYNAMIC | LK.P_TRANSACT | LK.P_VOLATILE | LK.P_THREAD_LOCAL
     s = LK.isCurrentProcedure(sym_key(_tlos("wb_s")), 1, LK.MODULE_user(gd))
     d = LK.isCurrentProcedure(sym_key(_tlos("wb_d")), 1, LK.MODULE_user(gd))
-    @test s !== nothing && d !== nothing
-    sd, dd = s.definition, d.definition
-    @test (sd.flags & (both | tl)) == 0                 # static, one clause
-    @test (dd.flags & both) == both && (dd.flags & tl) == 0
-    @test LK.setThreadLocalDefinition!(ld, sd, true) === true    # a clause does not refuse it
-    @test (sd.flags & (both | tl)) == (both | tl)       # setDynamicDefinition's two bits, then the two thread-local bits
-    @test LK.setThreadLocalDefinition!(ld, sd, true) === true    # again: no early return needed, the same flags
-    @test (sd.flags & (both | tl)) == (both | tl)
-    @test LK.setThreadLocalDefinition!(ld, sd, false) === true   # local --> static: accepted
-    @test (sd.flags & (both | tl)) == 0                 # all four bits cleared
-    @test LK.setAttrDefinition(ld, dd, LK.P_THREAD_LOCAL, true) === true  # dynamic with a clause: accepted
-    @test (dd.flags & (both | tl)) == (both | tl)
-    @test LK.setAttrDefinition(ld, dd, LK.P_THREAD_LOCAL, false) === true
-    @test (dd.flags & (both | tl)) == 0                 # the predicate is static now
-    @test LK.setAttrDefinition(ld, dd, LK.P_THREAD_LOCAL, false) === true  # false on a static predicate: no change
-    @test (dd.flags & (both | tl)) == 0
+    e = LK.isCurrentProcedure(sym_key(_tlos("wb_e")), 1, LK.MODULE_user(gd))
+    @test s !== nothing && d !== nothing && e !== nothing
+    sd, dd, ed = s.definition, d.definition, e.definition
+    @test (sd.flags & LK.P_THREAD_LOCAL) == 0 && sd.impl_local === nothing
+    @test LK.setThreadLocalDefinition!(ld, sd, true) === false   # a clause refuses it
+    @test (sd.flags & LK.P_THREAD_LOCAL) == 0 && sd.impl_local === nothing
+    LK.PL_clear_exception(ld)
+    @test LK.setAttrDefinition(ld, dd, LK.P_THREAD_LOCAL, true) === false  # dynamic with a clause: refused
+    LK.PL_clear_exception(ld)
+    @test LK.setThreadLocalDefinition!(ld, ed, true) === true    # dynamic, no clause: accepted
+    @test (ed.flags & tl) == tl && ed.impl_local !== nothing
+    @test ed.codes === ed.code_data.thread_local              # SUPERVISOR(thread_local)
+    @test LK.setThreadLocalDefinition!(ld, ed, true) === true    # again: the early return
+    @test LK.setThreadLocalDefinition!(ld, ed, false) === false  # local --> static: refused
+    LK.PL_clear_exception(ld)
+    @test (ed.flags & tl) == tl                                # still thread-local
+    @test LK.setAttrDefinition(ld, dd, LK.P_THREAD_LOCAL, false) === true  # false, not thread-local: the early return
+    @test (dd.flags & LK.P_DYNAMIC) != 0                       # still dynamic
 end
 
 @testset "the oracle's lines are swipl's (live, when swipl is on PATH)" begin

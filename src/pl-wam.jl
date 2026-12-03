@@ -2709,7 +2709,8 @@ const VMI_RUN = (
     :T_TRY_FLOAT, :T_FLOAT, :T_TRY_MPZ, :T_MPZ, :T_TRY_STRING, :T_STRING, :T_TRY_ATOM,
     :T_ATOM,
     :T_TRY_SMALLINT, :T_SMALLINT, :T_CHECKWAKEUP,
-    :S_INCR_DYNAMIC                                 # TAB1 TB6
+    :S_INCR_DYNAMIC,                                # TAB1 TB6
+    :S_THREAD_LOCAL                                 # THR-TL1
 )
 
 "Jump to the label named after instruction `x`, one of those `table` names (a balanced tree of compares)."
@@ -2721,16 +2722,87 @@ end
 
 # PORT: pl-wam.c getProcDefinedDefinition
 # DIVERGES: the database `gd` is an argument (`trapUndefined` reads its modules), and the local data `ld`
-# as upstream's `DECL_LD`.
-# NOT PORTED: thread-local predicates (`getLocalProcDefinition`: no threads).
-"`def`, or the definition `trapUndefined` resolves it to when it is not defined (pl-wam.c)."
+# as upstream's `DECL_LD`. The thread-local branch (`O_PLMT`) since THR-TL1.
+"`def`, or the definition `trapUndefined` resolves it to when it is not defined; a thread-local one's is the calling thread's own (pl-wam.c)."
 function getProcDefinedDefinition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
 )::Definition{T} where {T}
     if !_impl_any_defined(def) && (def.flags & PROC_DEFINED) == 0
         def = trapUndefined(gd, ld, def)
     end
+    if (def.flags & P_THREAD_LOCAL) != 0            # #ifdef O_PLMT
+        return getLocalProcDefinition(gd, ld, def)
+    end
     return def
+end
+
+# ---- THREAD-LOCAL PREDICATES (THR-TL1, pl-wam.c:1663-1730 at 18168e629eab, the O_ENGINES code) ----
+# A thread-local predicate (`P_THREAD_LOCAL`) has no clauses of its own: each thread that calls it gets its own definition
+# (`localiseDefinition`, src/pl-thread.jl), kept in the predicate's `impl_local` table by thread id. The call path: the
+# `S_THREAD_LOCAL` supervisor `setThreadLocalDefinition!` installs, `S_VIRGIN` and `getProcDefinedDefinition`; the database
+# predicates through `getLocalProcDefinition` (upstream's `getProcDefinition(proc)`).
+
+# PORT: pl-wam.c localDefinition
+# DIVERGES: the database `gd` and the local data `ld` are arguments (`DECL_LD`); a new block is installed under the table's `lock`
+# where upstream uses COMPARE_AND_SWAP_PTR (see `local_definitions`, src/pl-incl.jl); the block is a Julia vector (no
+# `PL_malloc_uncollectable`/`outOfCore`/`PL_free`).
+"The definition of the thread-local `def` for the thread of `ld`, made by `localiseDefinition` at its first use (pl-wam.c)."
+function localDefinition(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Definition{T} where {T}
+    tid = PL_thread_self(ld)                                # LD->thread.info->pl_tid
+    idx = MSB(tid)
+    v = def.impl_local::local_definitions{Definition{T}}
+    if v.blocks[idx + 1] === nothing
+        bs = 1 << idx
+        newblock = Vector{Union{Nothing, Definition{T}}}(nothing, bs)   # memset(newblock, 0, bs*sizeof(Definition))
+        Base.@lock v.lock begin                             # COMPARE_AND_SWAP_PTR(&v->blocks[idx], NULL, newblock-bs)
+            v.blocks[idx + 1] === nothing && (v.blocks[idx + 1] = newblock)
+        end
+    end
+    block = v.blocks[idx + 1]::Vector{Union{Nothing, Definition{T}}}
+    slot = tid - (1 << idx) + 1                             # v->blocks[idx][tid]
+    if block[slot] === nothing
+        block[slot] = localiseDefinition(gd, ld, def)
+    end
+    return block[slot]::Definition{T}
+end
+
+# PORT: pl-wam.c destroyLocalDefinition
+# DIVERGES: `destroyDefinition(local)` is the slot emptied: the kernel has no `destroyDefinition` (its definitions and their clauses
+# are Julia's memory, freed when nothing references them; `unallocDefinition`'s counts are not kept, see `localiseDefinition`).
+"Drop the definition thread `tid` made of the thread-local `def` (pl-wam.c)."
+function destroyLocalDefinition(def::Definition{T}, tid::Int)::Nothing where {T}
+    idx = MSB(tid)
+    v = def.impl_local::local_definitions{Definition{T}}
+    block = v.blocks[idx + 1]::Vector{Union{Nothing, Definition{T}}}
+    block[tid - (1 << idx) + 1] = nothing                   # local = v->blocks[idx][tid]; v->blocks[idx][tid] = NULL; destroyDefinition(local)
+    return nothing
+end
+
+# PORT: pl-wam.c getLocalProcDefinition
+# DIVERGES: the database `gd` and the local data `ld` are arguments (`DECL_LD`); MEMORY_ACQUIRE() is left out (the table's
+# fields are read as written; see `local_definitions`).
+"`def`, or the calling thread's own definition of it when `def` is thread-local (pl-wam.c)."
+function getLocalProcDefinition(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Definition{T} where {T}
+    if (def.flags & P_THREAD_LOCAL) != 0
+        return localDefinition(gd, ld, def)
+    end
+    return def
+end
+
+# PORT: pl-wam.c getProcDefinitionForThread
+"The definition thread `tid` made of the thread-local `def`, `nothing` when it made none (pl-wam.c)."
+function getProcDefinitionForThread(
+    def::Definition{T}, tid::Int
+)::Union{Nothing, Definition{T}} where {T}
+    idx = MSB(tid)
+    v = def.impl_local::local_definitions{Definition{T}}
+    block = v.blocks[idx + 1]
+    block === nothing && return nothing
+    return block[tid - (1 << idx) + 1]
 end
 
 # PORT: pl-wam.c contextModule
@@ -3221,7 +3293,8 @@ end
 # outside, and re-enters the loop at its single entry with `except` set — upstream's re-entry after
 # `PL_throw`'s `longjmp` (`jc == 1`). The kernel's `PL_throw` is a `PrologThrow` (raised by nothing
 # yet). Any other Julia exception — a bug, an interrupt, a stack-limit overflow — ends the query
-# (closed, as `PL_close_query` would) and is rethrown, never swallowed (decision 1).
+# (closed, as `PL_close_query` would) and is rethrown, never swallowed (decision 1). The query runs with `ld` as the calling task's
+# current local data (`TLD_set_LD`, src/pl-thread.jl; THR-TL1): upstream's engine binding, put back on every return.
 """
     PL_next_solution(gd, ld, qid) -> Int
 
@@ -3233,18 +3306,24 @@ bindings are in `ld`.
 function PL_next_solution(
     gd::PL_global_data{T}, ld::PL_local_data{T}, qid::Int
 )::Int where {T}
-    except = false
-    while true
-        try
-            return PL_next_solution_guarded(gd, ld, qid, except)
-        catch e
-            if e isa PrologThrow
-                except = true
-            else
-                _abandon_query(ld, qid)
-                rethrow()
+    saved = GLOBAL_LD()                             # (THR-TL1) PL_set_engine(ld): the task's current local data, put back below
+    TLD_set_LD(ld)
+    try
+        except = false
+        while true
+            try
+                return PL_next_solution_guarded(gd, ld, qid, except)
+            catch e
+                if e isa PrologThrow
+                    except = true
+                else
+                    _abandon_query(ld, qid)
+                    rethrow()
+                end
             end
         end
+    finally
+        TLD_set_LD(saved)                           # PL_set_engine(old)
     end
 end
 
@@ -6672,7 +6751,7 @@ function PL_next_solution_guarded(
 
     # ── supervisors (pl-vmi.c) ────────────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c S_VIRGIN
-    # NOT PORTED: the profiler; thread-local predicates (no threads).
+    # DIVERGES: the profiler (`O_PROFILE`) is left out. The thread-local branch (`O_PLMT`) since THR-TL1.
     @label S_VIRGIN
     setLTop!(
         ld, argFrameP(ld.frames[FR].base, (ld.frames[FR].predicate::Definition{T}).arity)
@@ -6687,6 +6766,10 @@ function PL_next_solution_guarded(
         if _impl_any_defined(DEF)
             @goto depart_or_retry_continue
         end
+    elseif (DEF.flags & P_THREAD_LOCAL) != 0        # #ifdef O_PLMT
+        DEF = getLocalProcDefinition(gd, ld, DEF)
+        setFramePredicate(ld.frames[FR], DEF)
+        setGenerationFrame(gd, ld, FR)
     end
 
     if setDefaultSupervisor(gd, DEF)
@@ -6796,6 +6879,20 @@ function PL_next_solution_guarded(
     @label S_DYNAMIC
     # enterDefinition(DEF): (void)0 upstream (pl-incl.h:1347)
     @goto S_STATIC                                  # SEPARATE_VMI1; VMI_GOTO(S_STATIC)
+
+    # PORT: pl-vmi.c S_THREAD_LOCAL
+    # (pl-vmi.c:3496-3508 at 18168e629eab; THR-TL1.) The calling thread's own definition of the thread-local predicate, made at its
+    # first use (`localDefinition`); its supervisor runs next. The supervisor's code has no literals (`gd.no_literals`, as S_VIRGIN).
+    @label S_THREAD_LOCAL
+    DEF = getLocalProcDefinition(gd, ld, DEF)
+    setFramePredicate(ld.frames[FR], DEF)
+    setGenerationFrame(gd, ld, FR)
+
+    @assert !isempty(DEF.codes)                     # assert(DEF->codes)
+    PCc = DEF.codes
+    PCl = gd.no_literals
+    PC = 1
+    @goto next_instruction
 
     # PORT: pl-vmi.c S_INCR_DYNAMIC
     # (pl-vmi.c:3522-3553 at 18168e629eab; TAB1 TB6.) The supervisor of an incremental dynamic predicate: while a table with an

@@ -187,10 +187,10 @@ end
 
 # PORT: pl-proc.c hasClausesDefinition
 # DIVERGES: no `acquire_def`/`release_def` around the walk — with no threads, clause GC cannot run
-# during it. DIVERGES (representation): global field standing in for LD->reload.generation, owner TH1 (the function has the database
-# only: `gd.reload_generation`, written by `startReconsultFile`). The `P_FOREIGN|P_THREAD_LOCAL` test is upstream's: a built-in is foreign since V5a2, so
-# it has no clauses here, as upstream; a thread-local definition (since LB2) answers `nothing` (its clauses are the
-# local definition's: `_hasLocalClausesDefinition`).
+# during it. The database is an argument (upstream's `DECL_LD`): `LD->reload.generation` is read through `GET_LD` (THR-TL1;
+# GEN_INVALID outside a query). The `P_FOREIGN|P_THREAD_LOCAL` test is upstream's: a built-in is foreign since V5a2, so
+# it has no clauses here, as upstream; a thread-local definition answers `nothing` (its clauses are each thread's own definition's,
+# `getLocalProcDefinition`, which has P_THREAD_LOCAL cleared).
 """
 The first clause reference of `def` whose clause is visible in the current generation of the
 database `gd` — the first clause at all for a static predicate not registered as dirty — or
@@ -202,36 +202,21 @@ function hasClausesDefinition(
     if (def.flags & (P_FOREIGN | P_THREAD_LOCAL)) == 0 &&
         def.impl_clauses.first_clause !== nothing
         if (def.flags & P_DIRTYREG) == 0 && (def.flags & P_DYNAMIC) == 0 &&
-            gd.reload_generation == GEN_INVALID
+            _ld_reload_generation(gd) == GEN_INVALID       # LD->reload.generation (GET_LD)
             return def.impl_clauses.first_clause
         else
+            rgen = _ld_reload_generation(gd)                # LD->reload.generation, which visibleClauseCNT reads
             generation = global_generation(gd)
             c = def.impl_clauses.first_clause
             while c !== nothing
                 cl = c.clause::Clause{T}
-                visibleClauseCNT(cl, generation, gd.reload_generation) && break
+                visibleClauseCNT(cl, generation, rgen) && break
                 c = c.next
             end
             return c
         end
     end
     return nothing
-end
-
-# The clauses of a thread-local definition as the thread's LOCAL definition has them (upstream's local definition has P_THREAD_LOCAL cleared,
-# pl-proc.c:8102, so `hasClausesDefinition` walks its list): the first clause visible in the current generation. A thread-local
-# definition is always P_DYNAMIC, so the walk is upstream's `else` branch. DIVERGES (representation): global field standing in for
-# LD->reload.generation, owner TH1 (`gd.reload_generation`).
-function _hasLocalClausesDefinition(
-    gd::PL_global_data{T}, def::Definition{T}
-)::Union{Nothing, ClauseRef{T}} where {T}
-    generation = global_generation(gd)
-    c = def.impl_clauses.first_clause
-    while c !== nothing
-        visibleClauseCNT(c.clause::Clause{T}, generation, gd.reload_generation) && break
-        c = c.next
-    end
-    return c
 end
 
 # PORT: pl-proc.c isDefinedProcedure
@@ -772,13 +757,14 @@ end
 
 # PORT: pl-proc.c assertProcedure as assertProcedure!
 # DIVERGES: the database `gd` is an argument (upstream: GD), and the local data `ld` (since SSU1:
-# `assertDefinition!` may raise); `getProcDefinition(proc)` is `proc.definition` (no thread-local
-# predicates).
+# `assertDefinition!` may raise); `getProcDefinition(proc)` is `getLocalProcDefinition` (since THR-TL1).
 "Add `clause` to procedure `proc` at `where_` (pl-proc.c): see [`assertDefinition!`](@ref); `nothing` when refused."
 assertProcedure!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, proc::Procedure{T}, clause::Clause{T},
     where_::Union{Int, ClauseRef{T}}
-) where {T} = assertDefinition!(gd, ld, proc.definition, clause, where_)
+) where {T} = assertDefinition!(
+    gd, ld, getLocalProcDefinition(gd, ld, proc.definition), clause, where_
+)
 
 # PORT: pl-proc.c retract_clause
 # DIVERGES: no statistics, breakpoints or incremental-tabling notification. `ld` is `nothing` where there is no local data (the
@@ -1630,13 +1616,8 @@ function redefineProcedure(
         # ... then abolish
         return abolishProcedure!(gd, ld, proc, gd.modules[def.module_])
     elseif (def.flags & P_MULTIFILE) == 0
-        # def = getLocalProcDefinition(def): one thread, so the thread-local definition IS the local one (its own clause list), which
-        # upstream's local definition holds WITHOUT P_THREAD_LOCAL (pl-proc.c:8102); hasClausesDefinition() answers nothing for the flag
-        first = if (def.flags & P_THREAD_LOCAL) != 0
-            _hasLocalClausesDefinition(gd, def)
-        else
-            hasClausesDefinition(gd, def)
-        end
+        def = getLocalProcDefinition(gd, ld, def)
+        first = hasClausesDefinition(gd, def)
         first === nothing && return true            # (*) see above
 
         cl = first.clause::Clause{T}
@@ -1662,8 +1643,9 @@ function redefineProcedure(
                 )
             ) || return false
             # again, _after_ the printMessage()
-            # pl-proc.c:4014 (`ison(def, P_THREAD_LOCAL)` -> ERR_MODIFY_THREAD_LOCAL_PROC) is dead upstream: `def` is the local
-            # definition there, which has P_THREAD_LOCAL cleared (pl-proc.c:8102); measured on swipl 10.1.19: the warning
+            # pl-proc.c:4056 (`ison(def, P_THREAD_LOCAL)` -> ERR_MODIFY_THREAD_LOCAL_PROC) is dead upstream: `def` is the local
+            # definition there (`getLocalProcDefinition` above), which has P_THREAD_LOCAL cleared (`localiseDefinition`, pl-thread.c);
+            # the branch is left out. Measured on swipl 10.1.19: the warning
             # `Redefined static procedure`, then abolishProcedure()'s permission_error (pl-proc.c:1537), here `abolishProcedure!`'s.
             return abolishProcedure!(gd, ld, proc, gd.modules[def.module_])
         end
@@ -1924,29 +1906,31 @@ function pl_get_clause_attribute3_va(
 end
 
 # PORT: pl-proc.c setThreadLocalDefinition
-# DIVERGES: `ld` stays an argument (the caller `setAttrDefinition` passes it; the `#else` branch has no `PL_error`, so it is unused), and
-# `setDynamicDefinition!` takes no lock and does not read `protect_static_code` (see there). Nothing else: this is the `#else` branch
-# of pl-proc.c:3829-3838, the build MULTI_THREADED=OFF ENGINES=OFF (TH1a, D-0716). Since THR-K1 the kernel has engines (`O_ENGINES`:
-# the twelve-row event table, src/pl-event.jl), so this branch is a named mixed state until THR-TL1 ports the `O_ENGINES` branch
-# (`S_THREAD_LOCAL` on the call path); ported here as written: `setDynamicDefinition(def, val)`, then `P_VOLATILE|P_THREAD_LOCAL` set (val) or cleared, the result always true. There is
-# no refusal, no early return, no per-thread clause vector and no `S_THREAD_LOCAL` supervisor: the predicate's own clause list is the
-# (only) thread's. The pinned oracle is a THREADED build and takes the `O_ENGINES` branch (pl-proc.c:3799-3828), so these answers differ
-# from swipl's (KNOWN DIFFERENCES pinned with both sides in test/db/test_thread_local_off_swipl.jl and test_nth_clause_swipl.jl `_NTH_OFF`):
-# thread-local declared on a predicate WITH clauses (static, or dynamic and not yet thread-local, or with an erased clause still in the list) is
-# accepted here, refused there (`permission_error(modify, static_procedure, PI)`); `thread_local` false on a thread-local predicate
-# makes it static here, is refused there (`predicate is thread-local`); `thread_local` false on a dynamic predicate that is not thread-local makes it
-# static here, is a no-op there. `$local_definitions/2` (pl-proc.c:4426-4428, O_ENGINES only) stays unwritten.
-"Make `def` dynamic (`val`) or static through `setDynamicDefinition!`, then set or clear `P_VOLATILE|P_THREAD_LOCAL`; always true (pl-proc.c, the ENGINES=OFF branch)."
+# (pl-proc.c:3797-3828 at 18168e629eab, the `O_ENGINES` branch; THR-TL1: the `#else` branch of TH1a is retired.) `ld` stays an
+# argument (the caller `setAttrDefinition` passes it) for the two refusals. DIVERGES: `LOCKDEF`/`UNLOCKDEF` and `MEMORY_RELEASE()` are
+# left out, as at the kernel's other definition sites (the lock sites are THR-FLIP's); the static -> local refusal is
+# `PL_error(ld, ERR_MODIFY_STATIC_PROC, def, msg)` (upstream's `ERR_MODIFY_STATIC_PREDICATE`, the same `modify_static` branch).
+# `$local_definitions/2` (pl-proc.c:4230-4290, O_ENGINES only) reads the per-thread table: `pl_local_definitions2_va`.
+"Make `def` thread-local (`val`): refused when it has clauses; dynamic, transactional, volatile, with a per-thread table and the `S_THREAD_LOCAL` supervisor. Clearing it is refused (pl-proc.c)."
 function setThreadLocalDefinition!(
     ld::PL_local_data{T}, def::Definition{T}, val::Bool
 )::Bool where {T}
-    setDynamicDefinition!(def, val)
-    if val
-        def.flags |= P_VOLATILE | P_THREAD_LOCAL
-    else
-        def.flags &= ~(P_VOLATILE | P_THREAD_LOCAL)
+    if (val && (def.flags & P_THREAD_LOCAL) != 0) ||
+        (!val && (def.flags & P_THREAD_LOCAL) == 0)
+        return true
     end
-    return true
+
+    if val                                          # static --> local
+        if def.impl_clauses.first_clause !== nothing
+            return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "")
+        end
+        def.impl_local = new_ldef_vector(T)         # def->impl.local.local = new_ldef_vector()
+        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL
+        def.codes = def.code_data.thread_local      # SUPERVISOR(thread_local)
+        return true
+    else                                            # local --> static
+        return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "predicate is thread-local")
+    end
 end
 
 # PORT: pl-proc.c setClausableDefinition
@@ -2481,7 +2465,7 @@ function pl_retract1_va(
             return FFALSE
         end
 
-        def = proc.definition                           # getProcDefinition(proc)
+        def = getLocalProcDefinition(gd, ld, proc.definition) # getProcDefinition(proc)
 
         if (def.flags & P_FOREIGN) != 0
             return PL_error(ld, ERR_MODIFY_STATIC_PROC, proc) ? FTRUE : FFALSE
@@ -2599,7 +2583,7 @@ function pl_retractall1_va(
     thehead = PL_new_term_ref(ld)
     proc = get_procedure_create(gd, ld, head, thehead)
     proc === nothing && return FFALSE
-    def = proc.definition
+    def = getLocalProcDefinition(gd, ld, proc.definition)   # getProcDefinition(proc)
     if (def.flags & P_FOREIGN) != 0
         PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)
         return FFALSE
@@ -3094,8 +3078,8 @@ function unify_meta_pattern(
 end
 
 # PORT: pl-proc.c num_visible_clauses
-# DIVERGES: the database is an argument and `rules` is `key == ATOM_number_of_rules`. DIVERGES (representation): global field standing in for
-# LD->reload.generation, owner TH1 (`gd.reload_generation`: the function has the database only).
+# DIVERGES: the database is an argument and `rules` is `key == ATOM_number_of_rules`; `LD->reload.generation` is read through `GET_LD`
+# (THR-TL1; GEN_INVALID outside a query).
 "The number of clauses (or of rules) of `def` the current generation sees (pl-proc.c)."
 function num_visible_clauses(
     gd::PL_global_data{T}, def::Definition{T}, rules::Bool
@@ -3104,7 +3088,8 @@ function num_visible_clauses(
         rules ? def.impl_clauses.number_of_rules : def.impl_clauses.number_of_clauses
     )
 
-    if count > 0 && (gd.reload_generation != GEN_INVALID || (def.flags & P_DYNAMIC) != 0)
+    rgen = _ld_reload_generation(gd)                    # LD->reload.generation (GET_LD)
+    if count > 0 && (rgen != GEN_INVALID || (def.flags & P_DYNAMIC) != 0)
         gen = current_generation(gd, def)
 
         count = 0
@@ -3112,7 +3097,7 @@ function num_visible_clauses(
         while c !== nothing
             cl = c.clause::Clause{T}
             if !(rules && (cl.flags & UNIT_CLAUSE) != 0) &&
-                visibleClause(cl, gen, gd.reload_generation)
+                visibleClause(cl, gen, rgen)
                 count += 1
             end
             c = c.next
@@ -3129,7 +3114,7 @@ function num_visible_clauses(
         rules ? def.impl_clauses.number_of_rules : def.impl_clauses.number_of_clauses
     )
 
-    if count > 0 && (gd.reload_generation != GEN_INVALID || (def.flags & P_DYNAMIC) != 0)
+    if count > 0 && (ld.reload_generation != GEN_INVALID || (def.flags & P_DYNAMIC) != 0)
         gen = current_generation(gd, ld, def)
 
         count = 0
@@ -3220,7 +3205,8 @@ function pl_get_predicate_attribute3_va(
         module_.index == def.module_ && return FFALSE
         return PL_unify_atom(ld, value, gd.modules[def.module_].atom) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :indexed))
-        return unify_index_pattern(ld, def, value) ? FTRUE : FFALSE
+        # unify_index_pattern(proc, value) reads getProcDefinition(proc) (pl-index.c:3985; THR-TL1)
+        return unify_index_pattern(ld, getLocalProcDefinition(gd, ld, proc.definition), value) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :meta_predicate))
         (def.flags & P_META) == 0 && return FFALSE
         return unify_meta_pattern(ld, proc, value) ? FTRUE : FFALSE
@@ -3258,11 +3244,13 @@ function pl_get_predicate_attribute3_va(
         end
     elseif k == sym_key(mk_sym(T, :number_of_clauses))
         (def.flags & P_FOREIGN) != 0 && return FFALSE
+        def = getLocalProcDefinition(gd, ld, proc.definition) # def = getProcDefinition(proc) (THR-TL1)
         num_clauses = num_visible_clauses(gd, ld, def, false)
         num_clauses == 0 && (def.flags & P_DYNAMIC) == 0 && return FFALSE
         return PL_unify_int64(ld, value, num_clauses) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :last_modified_generation))
         (def.flags & P_FOREIGN) != 0 && return FFALSE
+        def = getLocalProcDefinition(gd, ld, proc.definition) # def = getProcDefinition(proc) (THR-TL1)
         g = if (def.flags & P_TRANSACT) != 0 && ld.transaction.generation != 0     # pl-proc.c:3696-3697
             Int(
                 transaction_last_modified_predicate(
@@ -3275,24 +3263,27 @@ function pl_get_predicate_attribute3_va(
         return PL_unify_int64(ld, value, g) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :number_of_rules))
         (def.flags & P_FOREIGN) != 0 && return FFALSE
-        clist.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 && return FFALSE
+        def = getLocalProcDefinition(gd, ld, proc.definition) # def = getProcDefinition(proc) (THR-TL1)
+        def.impl_clauses.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 && return FFALSE
         return if PL_unify_integer(ld, value, num_visible_clauses(gd, ld, def, true))
             FTRUE
         else
             FFALSE
         end
     elseif k == sym_key(mk_sym(T, :size))
+        def = getLocalProcDefinition(gd, ld, proc.definition) # def = getProcDefinition(proc) (THR-TL1)
         return PL_unify_integer(ld, value, sizeof_predicate(def)) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :erased_clauses)) ||
         k == sym_key(mk_sym(T, :erased_clause_space))
         (def.flags & P_FOREIGN) != 0 && return FFALSE
-        clist.erased_clauses == 0 && return FFALSE
+        def = getLocalProcDefinition(gd, ld, proc.definition) # def = getProcDefinition(proc) (THR-TL1)
+        def.impl_clauses.erased_clauses == 0 && return FFALSE
         if k == sym_key(mk_sym(T, :erased_clauses))
-            return PL_unify_int64(ld, value, Int(clist.erased_clauses)) ? FTRUE : FFALSE
+            return PL_unify_int64(ld, value, Int(def.impl_clauses.erased_clauses)) ? FTRUE : FFALSE
         end
         return PL_unify_int64(ld, value, sizeof_erased_clauses(def)) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :primary_index))
-        clist.pindex_verified || update_primary_index!(def, gd.reload_generation)
+        clist.pindex_verified || update_primary_index!(def, ld.reload_generation)
         if !clist.unindexed
             return if PL_unify_integer(ld, value, Int(clist.primary_index) + 1)
                 FTRUE
@@ -3327,12 +3318,15 @@ end
 # (swipl-devel cbf4e189, src/pl-proc.c:3648-3657, the ATOM_number_of_clauses branch of PRED_IMPL
 # `'$get_predicate_attribute'`/3 :3577)
 # DIVERGES: that one key, as a function of the definition (the T1 reader of src/boot_image.jl calls it); the predicate
-# itself is not registered here.
+# itself is not registered here. `def = getProcDefinition(proc)` (THR-TL1) takes the local data from `GET_LD`: outside a query
+# (no local data) the definition stays the master one.
 "The `number_of_clauses` attribute of `def`, or `nothing` where upstream's attribute fails (pl-proc.c:3648-3658)."
 function _predicate_number_of_clauses(
     gd::PL_global_data{T}, def::Definition{T}
 )::Union{Nothing, Int} where {T}
     (def.flags & P_FOREIGN) != 0 && return nothing
+    ld = GET_LD(gd)
+    ld === nothing || (def = getLocalProcDefinition(gd, ld, def))  # def = getProcDefinition(proc)
     n = num_visible_clauses(gd, def, false)
     (n == 0 && (def.flags & P_DYNAMIC) == 0) && return nothing
     return n
@@ -3362,12 +3356,77 @@ function pl_foreign_predicate_source2_va(
     proc = visibleProcedure(gd, fd[1], fd[2], module_)  # visibleProcedure(fd, module)
     proc === nothing && return FFALSE
 
-    def = proc.definition                               # getProcDefinition(proc)
+    def = getLocalProcDefinition(gd, ld, proc.definition) # getProcDefinition(proc)
     if (def.flags & P_FOREIGN) != 0                     # ison(def, P_FOREIGN)
         return FFALSE                                   # addr2line(f, buf, sizeof(buf)) fails: no address (DIVERGES above)
     end
 
     return FFALSE
+end
+
+# PORT: pl-proc.c local_definitions as pl_local_definitions2_va
+# (PRED_IMPL("$local_definitions", 2, local_definitions, PL_FA_TRANSPARENT), pl-proc.c:4230-4290 at 18168e629eab, `O_ENGINES`;
+# registered at pl-proc.c:4426-4428.) THR-TL1.
+# DIVERGES: block `b` of the per-thread table is a vector indexed from 1 (`d0[tid - bs + 1]`, upstream's `d0[tid]` on a block stored
+# at `newblock - bs`, see `local_definitions`); the thread record of `tid` is `gd.thread.infos[tid]`, `nothing` for the main thread
+# (no record here), which `unify_thread_id` answers as `main`. `PL_unify_term(pair, PL_FUNCTOR, FUNCTOR_minus2, PL_TERM, tit,
+# PL_INT, cc)` is `PL_unify_functor` of `-/2` and its two arguments.
+"`'\$local_definitions'(:Head, -Pairs)`: `Thread-Count` for every thread holding clauses of the thread-local `Head`; fails when `Head` is no thread-local predicate (pl-proc.c)."
+function pl_local_definitions2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    head = PL_new_term_ref(ld)
+
+    ok, mi = PL_strip_module(gd, ld, PL__t0, 0, head)  # PL_strip_module(A1, &module, head), module = NULL
+    ok || return FFALSE
+    module_ = gd.modules[mi]
+    fd = _cp_get_functor(ld, head)                      # PL_get_functor(head, &fd)
+    fd === nothing && return FFALSE
+    proc = visibleProcedure(gd, fd[1], fd[2], module_)  # visibleProcedure(fd, module)
+    proc === nothing && (proc = isCurrentProcedure(sym_key(fd[1]), fd[2], module_))  # isCurrentProcedure(fd, module)
+    proc === nothing && return FFALSE
+
+    def = proc.definition
+    (def.flags & P_THREAD_LOCAL) == 0 && return FFALSE  # if ( !ison(def, P_THREAD_LOCAL) ) return false
+
+    tit = PL_new_term_ref(ld)
+    pair = PL_new_term_ref(ld)
+    list = PL_copy_term_ref(ld, PL__t0 + 1)             # PL_copy_term_ref(A2)
+
+    ldefs = def.impl_local::local_definitions{Definition{T}}   # def->impl.local.local
+    for b in 0:(MAX_BLOCKS - 1)
+        d0 = ldefs.blocks[b + 1]
+
+        if d0 !== nothing
+            bs = 1 << b
+            for tid in bs:(2 * bs - 1)                  # for(tid=bs; tid<end; tid++)
+                if d0[tid - bs + 1] !== nothing
+                    rc = true
+
+                    PL_LOCK(gd, L_THREAD)
+                    ldef = d0[tid - bs + 1]
+                    if ldef !== nothing
+                        cc = Int(ldef.impl_clauses.number_of_clauses)
+                        if cc != 0 && (rc = PL_unify_list(ld, list, pair, list))
+                            info = tid <= length(gd.thread.infos) ? gd.thread.infos[tid] : nothing  # GD->thread.threads[tid]
+                            cnt = PL_new_term_ref(ld)
+                            rc = PL_put_variable(ld, tit) &&
+                                unify_thread_id(gd, ld, tit, info) &&
+                                PL_put_integer(ld, cnt, cc) &&
+                                PL_unify_functor(ld, pair, mk_sym(T, :-), 2) &&    # PL_FUNCTOR, FUNCTOR_minus2
+                                PL_unify_arg(ld, 1, pair, tit) &&                  # PL_TERM, tit
+                                PL_unify_arg(ld, 2, pair, cnt)                     # PL_INT, cc
+                        end
+                    end
+                    PL_UNLOCK(gd, L_THREAD)
+                    rc || return FFALSE
+                end
+            end
+        end
+    end
+
+    return PL_unify_nil(ld, list) ? FTRUE : FFALSE
 end
 
 # PORT: pl-proc.c BeginPredDefs as PL_predicates_from_proc
@@ -3399,5 +3458,8 @@ const PL_predicates_from_proc = (
     PL_extension(                                   # (pl-proc.c:4423 at the pin, PR1; after copy_predicate_clauses/2 and $cgc_params/6)
         "\$foreign_predicate_source", 2, pl_foreign_predicate_source2_va,
         PL_FA_TRANSPARENT | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # (pl-proc.c:4426-4428 at the pin, `O_ENGINES`; THR-TL1)
+        "\$local_definitions", 2, pl_local_definitions2_va, PL_FA_TRANSPARENT | PL_FA_VARARGS
     )
 )

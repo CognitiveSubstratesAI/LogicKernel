@@ -17,16 +17,16 @@
 # is passed in where upstream reads `global_generation()`.
 #
 # Since V5a2, the deterministic foreign supervisors (`createForeignSupervisor`). Left out: the
-# non-deterministic ones (`I_FOPENNDET` …, V9) and `S_THREAD_LOCAL` — neither subsystem exists (`S_TRIE_GEN`, compiled tries, is in since TR4,
-# `S_INCR_DYNAMIC` since TB6 (`dynamicSupervisor`)). Since TAB1-min (T3/T4/T5) the wrapper supervisors
+# non-deterministic ones (`I_FOPENNDET` …, V9) (`S_TRIE_GEN`, compiled tries, is in since TR4,
+# `S_INCR_DYNAMIC` since TB6 (`dynamicSupervisor`), `S_THREAD_LOCAL` since THR-TL1 (`setDefaultSupervisor`)). Since TAB1-min (T3/T4/T5) the wrapper supervisors
 # (`S_CALLWRAPPER`, `S_TABLED`; src/pl-wrap.jl) are installed by `'$c_wrap_predicate'/5` and kept by `freeCodesDefinition!`;
 # `S_WRAP` and the shared `wrapper` block (`PL_code_data.wrapper`) belong to the closure's copy of the wrapped predicate;
 # since WRAP1 the run loop runs `S_WRAP` and `S_CALLWRAPPER`, and refuses `S_TABLED` by name (TAB1).
 
 # PORT: pl-supervisor.c initSupervisors
 # DIVERGES: returns the database's shared blocks (one `PL_code_data` per database). Each is
-# upstream's `[I, I_EXIT]` without the length word; `thread_local` is left out (see above);
-# `wrapper` is TAB1-min's (T3), `trie_gen` TR4's (the supervisor of trie_gen_compiled/2,3), `incr_dynamic` TB6's.
+# upstream's `[I, I_EXIT]` without the length word; `wrapper` is TAB1-min's (T3), `trie_gen` TR4's (the supervisor of
+# trie_gen_compiled/2,3), `incr_dynamic` TB6's, `thread_local` THR-TL1's.
 "The shared supervisor code blocks, each `[I, I_EXIT]` (pl-supervisor.c `initSupervisors`)."
 function initSupervisors()::PL_code_data
     return PL_code_data(
@@ -35,6 +35,7 @@ function initSupervisors()::PL_code_data
         code[S_UNDEF, I_EXIT],              # MAKE_SV1(undef, S_UNDEF)
         code[S_DYNAMIC, I_EXIT],            # MAKE_SV1(dynamic, S_DYNAMIC)
         code[S_INCR_DYNAMIC, I_EXIT],       # MAKE_SV1(incr_dynamic, S_INCR_DYNAMIC) (TAB1 TB6)
+        code[S_THREAD_LOCAL, I_EXIT],       # MAKE_SV1(thread_local, S_THREAD_LOCAL) (THR-TL1)
         code[S_MULTIFILE, I_EXIT],          # MAKE_SV1(multifile, S_MULTIFILE)
         code[S_STATIC, I_EXIT],             # MAKE_SV1(staticp, S_STATIC)
         code[S_WRAP, I_EXIT],               # MAKE_SV1(wrapper, S_WRAP)
@@ -45,7 +46,8 @@ end
 # Whether `codes` is one of the database's shared blocks (upstream: its length word is 0).
 function _shared_supervisor(cd::PL_code_data, codes::Vector{code})::Bool
     return codes === cd.exit || codes === cd.virgin || codes === cd.undef ||
-           codes === cd.dynamic || codes === cd.incr_dynamic || codes === cd.multifile ||
+           codes === cd.dynamic || codes === cd.incr_dynamic || codes === cd.thread_local ||
+           codes === cd.multifile ||
            codes === cd.staticp ||
            codes === cd.wrapper || codes === cd.trie_gen
 end
@@ -121,18 +123,19 @@ end
 
 # PORT: pl-supervisor.c getClauses
 # DIVERGES: fills `refp` (emptied first) with up to `max` clause references; no reference count on
-# the predicate (`acquire_def`) — that serves clause GC across threads. DIVERGES (representation): global field standing in for
-# LD->reload.generation, owner TH1 (`gd.reload_generation`: the function has the database only).
+# the predicate (`acquire_def`) — that serves clause GC across threads. `LD->reload.generation` is read through `GET_LD`
+# (THR-TL1; GEN_INVALID outside a query), once before the walk.
 "Collect up to `max` clauses of `def` visible now into `refp`; the number visible (pl-supervisor.c)."
 function getClauses(
     gd::PL_global_data{T}, def::Definition{T}, refp::Vector{ClauseRef{T}}, max::Int
 )::Int where {T}
     found = 0
     empty!(refp)
+    rgen = _ld_reload_generation(gd)                    # GET_LD: LD->reload.generation, which visibleClause reads
     cref = def.impl_clauses.first_clause
     while cref !== nothing
         if visibleClause(
-            cref.clause::Clause{T}, global_generation(gd), gd.reload_generation
+            cref.clause::Clause{T}, global_generation(gd), rgen
         )
             if found < max
                 push!(refp, cref)
@@ -311,8 +314,8 @@ function createSupervisor(
 end
 
 # PORT: pl-supervisor.c setDefaultSupervisor
-# DIVERGES: no lock or memory barrier (no threads). DIVERGES (representation): global field standing in for LD->reload.generation, owner TH1
-# (`gd.reload_generation`, read by `update_primary_index!`).
+# DIVERGES: no lock or memory barrier (no threads). `LD->reload.generation`, which `update_primary_index!` reads, comes from `GET_LD`
+# (THR-TL1; GEN_INVALID outside a query).
 """
     setDefaultSupervisor(gd, def) -> Bool
 
@@ -325,10 +328,10 @@ function setDefaultSupervisor(gd::PL_global_data{T}, def::Definition{T})::Bool w
         codes, crefs = createSupervisor(gd, def)
         if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)
             freeSupervisor(def, codes, false)
-            update_primary_index!(def, gd.reload_generation)
+            update_primary_index!(def, _ld_reload_generation(gd))
         else
             reconsiderIndexes!(def)                 # clause shape changed; re-decide
-            update_primary_index!(def, gd.reload_generation)
+            update_primary_index!(def, _ld_reload_generation(gd))
             def.codes = codes
             def.codes_crefs = crefs
             freeSupervisor(def, old, true)

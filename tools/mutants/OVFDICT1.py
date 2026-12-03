@@ -8,7 +8,7 @@
 T = "test/foreign/test_query_out_of_memory.jl"
 TARGETS = [T]
 
-OLD = "                _abandon_query(ld, qid)\n                rethrow()\n"
+OLD = "                    _abandon_query(ld, qid)\n                    rethrow()\n"
 
 
 def m(id, new):
@@ -17,9 +17,9 @@ def m(id, new):
 
 MUTANTS = [
     m("OVFDICT1-M1 PL_next_solution: the query closed, then 0 returned for an OutOfMemoryError (EXPECTED KILL: the row `got isa OutOfMemoryError`)",
-      "                _abandon_query(ld, qid)\n                e isa OutOfMemoryError && return 0\n                rethrow()\n"),
+      "                    _abandon_query(ld, qid)\n                    e isa OutOfMemoryError && return 0\n                    rethrow()\n"),
     m("OVFDICT1-M2 PL_next_solution: an OutOfMemoryError rethrown with the query left open (EXPECTED KILL: the row `ld.query == 0 && ld.nqueries == 0 && ld.lTop == qid`)",
-      "                e isa OutOfMemoryError || _abandon_query(ld, qid)\n                rethrow()\n"),
+      "                    e isa OutOfMemoryError || _abandon_query(ld, qid)\n                    rethrow()\n"),
     m("OVFDICT1-M3 PL_next_solution: the query closed, then an ErrorException raised in place of the OutOfMemoryError (EXPECTED KILL: the row `got isa OutOfMemoryError`)",
-      "                _abandon_query(ld, qid)\n                e isa OutOfMemoryError && error(\"out of memory\")\n                rethrow()\n"),
+      "                    _abandon_query(ld, qid)\n                    e isa OutOfMemoryError && error(\"out of memory\")\n                    rethrow()\n"),
 ]

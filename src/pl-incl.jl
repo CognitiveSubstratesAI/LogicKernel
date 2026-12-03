@@ -218,6 +218,9 @@ const P_DYNAMIC = FLAG64(10)
 # PORT: pl-incl.h P_THREAD_LOCAL
 "Predicate flag: thread-local predicate (pl-incl.h)."
 const P_THREAD_LOCAL = FLAG64(11)
+# PORT: pl-incl.h P_LOCALISED
+"Predicate flag: the thread-local instance of a thread-local predicate (pl-incl.h)."
+const P_LOCALISED = FLAG64(12)
 # PORT: pl-incl.h P_DISCONTIGUOUS
 "Predicate flag: clauses are not together (pl-incl.h)."
 const P_DISCONTIGUOUS = FLAG64(14)
@@ -833,6 +836,7 @@ struct PL_code_data
     undef::Vector{code}         # S_UNDEF
     dynamic::Vector{code}       # S_DYNAMIC
     incr_dynamic::Vector{code}  # S_INCR_DYNAMIC (TAB1 TB6)
+    thread_local::Vector{code}  # S_THREAD_LOCAL (THR-TL1)
     multifile::Vector{code}     # S_MULTIFILE
     staticp::Vector{code}       # S_STATIC
     wrapper::Vector{code}       # S_WRAP: the supervisor of a closure's copy of a wrapped predicate (TAB1-min)
@@ -982,6 +986,23 @@ table_props() = table_props(UInt32(0), -1, -1, -1, -1, UInt32(0))
 # procedures, hence their definitions, and Julia cannot declare two mutually recursive struct
 # types. An index is as cheap to follow as the pointer on the hot paths that read it; the module's
 # name stays on its record, for error contexts.
+# PORT: pl-incl.h MAX_BLOCKS
+"The number of blocks of a per-thread table (`local_definitions`): block `b` holds the thread ids `2^b .. 2^(b+1)-1` (pl-incl.h; allows for 2M threads)."
+const MAX_BLOCKS = 20
+
+# PORT: pl-incl.h local_definitions
+# (pl-incl.h:1754-1759 at 18168e629eab: `Definition *blocks[MAX_BLOCKS]; Definition preallocated[7];`)
+# THE BLOCK REPRESENTATION (DIVERGES): a block is a Julia vector of its own `2^b` slots, slot `tid - 2^b + 1` for thread `tid`
+# (upstream stores `newblock - bs` so `blocks[b][tid]` indexes it directly); `preallocated` is blocks 0-2 made by `new_ldef_vector`
+# (INIT_DYN_ARRAY points them into it). `D` is `definition{T}`, a parameter because the type is declared before `definition`.
+# `lock` stands for the COMPARE_AND_SWAP_PTR that installs a new block (pl-wam.c `localDefinition`): Julia has no CAS on a vector
+# slot in the kernel's toolset (path to close: `AtomicMemory` with `@atomicreplace` once the probes of THR-PROBES measure it).
+"The per-thread definitions of a thread-local predicate, by thread id (pl-incl.h `struct local_definitions`)."
+mutable struct local_definitions{D}
+    const blocks::Vector{Union{Nothing, Vector{Union{Nothing, D}}}}  # blocks[MAX_BLOCKS]
+    const lock::ReentrantLock                                           # (the block install's CAS, see above)
+end
+
 "A predicate (pl-incl.h `struct definition`)."
 mutable struct definition{T}
     functor_name::UInt64                                    # functor->name, as a sym_key
@@ -999,9 +1020,12 @@ mutable struct definition{T}
     shared::Int                                             # #procedures sharing this def
     events::Union{Nothing, event_list{T, definition{T}}}    # Forward update events (EV1; nothing: NULL)
     tabling::Union{Nothing, table_props}                    # Extended properties for tabling (TAB1-min; nothing: NULL)
+    impl_local::Union{Nothing, local_definitions{definition{T}}}    # impl.local.local: P_THREAD_LOCAL predicates (THR-TL1; nothing: NULL)
 end
-# DIVERGES (no upstream function): `events` and `tabling` are NULL in a new definition, as upstream's memset: the
-# constructors of the definition's other fields do not name them.
+# DIVERGES (no upstream function): `events`, `tabling` and `impl_local` are NULL in a new definition, as upstream's memset: the
+# constructors of the definition's other fields do not name them. `impl_local` is a field of its own where upstream's is a
+# member of the `impl` union (`impl.local.local`, beside `impl.clauses`): Julia has no union, and a thread-local predicate keeps
+# its (empty) clause list as upstream's `args` member is shared by both union members.
 definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
     impl_foreign_function,
@@ -1009,7 +1033,7 @@ definition{T}(
 ) where {T} = definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
     impl_foreign_function,
-    module_, shared, nothing, nothing
+    module_, shared, nothing, nothing, nothing
 )
 
 # PORT: pl-mutex.h counting_mutex

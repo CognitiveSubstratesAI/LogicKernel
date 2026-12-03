@@ -9273,3 +9273,47 @@ Ported in src/pl-thread.jl (the table `PL_predicates_from_thread_create` lists t
 - **THE GC SAFEPOINT.** The poll of `depart_alerted`, `I_FREDO` and the clause retry calls `GC.safepoint()` when `Threads.nthreads() > 1`, because Julia's stop-the-world collector needs a safepoint in a loop that does not allocate (a busy `loop :- loop.` thread). One thread leaves the code as it was; nothing is allocated. Path: none in Phase 1.
 - **THE INTEGER SIGNAL.** `thread_signal(Thread, N)` accepts 1..31 as upstream and raises it through the kernel's one-word mask, which has no bit below 32: no handler runs (the OS signals are the signal owner's, `on_signal/4`, Q10/TH1).
 - **THE PROCEDURE CACHE and THE FREEING.** `signal_is_blocked/1` is looked up at each call (no `GD->procedures` field); `freeThreadSignals` drops the queue (Julia's collector frees the nodes). The other unwind handler of pl-setup.c is left out (its signal is never raised here).
+
+## THREAD-LOCAL — thread-local predicates: the per-thread definition, `GET_LD` as the task's current local data, the exit cleanup (swipl-devel 18168e62; THR-TL1, edit-only: nothing was compiled or run when this was written, the gate decides)
+
+Ported from pl-wam.c (`localDefinition`, `getLocalProcDefinition`, `getProcDefinitionForThread`, `destroyLocalDefinition`, the thread-local branch of
+`getProcDefinedDefinition`), pl-thread.c (`localiseDefinition`, `registerLocalDefinition`, `cleanupLocalDefinitions`, `destroyLocalDefinitions`,
+`sizeof_local_definitions`, `thread_local_clause_count`, `thread_local_predicate_size`), pl-proc.c (`setThreadLocalDefinition`, the `$local_definitions/2`
+predicate), pl-vmi.c (`S_THREAD_LOCAL`) and the macros of pl-thread.h and pl-builtin.h (`GLOBAL_LD`, `TLD_set_LD`, `GET_LD`). Files: src/pl-wam.jl, src/pl-thread.jl,
+src/pl-proc.jl, src/pl-incl.jl (`local_definitions`), src/pl-global.jl (`PL_local_data.reload_generation`). Tests: test/thread/test_thread_local.jl (rows tl01-tl08),
+test/db/test_thread_local_off_swipl.jl (the oracle rows of the O_ENGINES body), test/db/test_reload_blocks_swipl.jl (Q6, Q6b). Mutants: tools/mutants/TL1.py and
+tools/mutants/TH1AA.py (E1-E7). The two count predicates are not registered until THR-FLIP (the flag `threads` stays false); the rows call them from Julia.
+
+THE CALL PATH. A thread-local predicate has no clauses of its own: `setThreadLocalDefinition!` gives it a per-thread table (`impl_local`, blocks by thread id) and the
+`S_THREAD_LOCAL` supervisor. A call reaches the calling thread's own definition through `getProcDefinedDefinition` (a first call) or `S_THREAD_LOCAL` (every later one);
+`localDefinition` makes the copy at the thread's first use (`localiseDefinition`: a `Definition` with every field of the master, no clauses, not thread-local, `P_LOCALISED`, its
+own supervisor) and `registerLocalDefinition` lists the master in the thread's local data. At the thread's exit `cleanupLocalDefinitions` empties each slot
+(`destroyLocalDefinition`); when a module is destroyed `unallocModule` drops the per-thread definitions of its thread-local predicates (`destroyLocalDefinitions`).
+`GET_LD`: upstream's `LD` is the thread's local data wherever a function has no `DECL_LD`; here a function that has the database only (`hasClausesDefinition`, `num_visible_clauses`,
+`getClauses`, `setDefaultSupervisor`, `_predicate_number_of_clauses`) reads the calling task's current local data. `LD->reload.generation` is a field of the local data (as upstream's
+`reload.generation`); the readers with `ld` read it there, the gd-only ones through `_ld_reload_generation(gd)` (GEN_INVALID outside a query: no reload runs there).
+
+**THREAD-LOCAL DIVERGES ledger (owner THR-TL1).**
+- **TL-BLOCKS (representation).** The per-thread table's blocks are Julia vectors (`local_definitions`, src/pl-incl.jl): block `b` holds the thread ids `2^b .. 2^(b+1)-1` at slot
+  `tid - 2^b + 1` (upstream stores `newblock - bs` and indexes `blocks[b][tid]`); a new block is installed under the table's `ReentrantLock` where upstream uses `COMPARE_AND_SWAP_PTR`.
+  Julia has no compare-and-swap on a vector slot in the kernel's toolset; path to close: `AtomicMemory` with `@atomicreplace` once THR-PROBES measures it. Blocks 0-2 are made by
+  `new_ldef_vector` (upstream's `preallocated[7]`). The reads of `blocks` are not fenced (`MEMORY_ACQUIRE()` is left out), as the kernel's other definition sites.
+- **TL-GET-LD (representation, one rule).** `GLOBAL_LD()` reads `current_task().storage` (src/pl-thread.jl: the slot `PL_ldata`, read without creating the storage, so a task that never bound a
+  local data reads `nothing` and allocates nothing); `TLD_set_LD(ld)` writes it; `GET_LD(gd)` answers the current local data only when it is a `PL_local_data` whose `GD === gd` (a process may hold
+  several databases, upstream one `GD`). `PL_next_solution` binds `ld` for the query and puts the previous binding back on every return (upstream's `PL_set_engine`). A gd-only reader called
+  outside any query sees GEN_INVALID; a caller that starts a reload (`startReconsultFile`) and reads outside a query must bind the local data itself (test_reload_blocks Q6 does).
+- **TL-GEN-COPY (as the pin, named so it is not read as a gap).** `copy_local_data!` does not copy `reload_generation`: upstream's `copy_local_data` (pl-thread.c:2263-2330) does not copy `reload.generation`,
+  so a thread created inside a reload starts at GEN_INVALID, as at the pin.
+- **TL-UNALLOC (hook).** The kernel has no `destroyDefinition` (its definitions and clauses are Julia's memory, `GD->statistics.predicates` and `code_size` are not kept for a definition): `destroyLocalDefinition`
+  empties the slot, and the one visible effect of `destroyDefinition` that remains, the drop of a thread-local predicate's per-thread definitions, is called from `unallocModule` (src/pl-modul.jl)
+  where the share count reads 1 or less (the count is read, not decremented).
+- **TL-TH1AA (retired rows).** TH1AA-M1 .. M10 mutated the `#else` body of `setThreadLocalDefinition!` (TH1a's one-thread branch); the kernel runs the O_ENGINES body (pl-proc.c:3797-3828) since THR-TL1,
+  and tools/mutants/TH1AA.py holds the successors E1-E7; the rest of THR-TL1's mutants are tools/mutants/TL1.py.
+- **TL-ALLOC (risk named, not yet measured).** `GLOBAL_LD` is an `IdDict` read (`jl_eqtable_get`): AllocCheck's classifier counts it as a runtime call that may allocate, so `hasClausesDefinition`,
+  `isDefinedProcedure` and `isDefinedOrAutoloadProcedure` are manifest rows with `noalloc` false (test/static_analysis_manifest.jl). The run loop's callee pass (test/static_analysis_body.jl, the `call_path` testset, over
+  `span_callees` and `SPAN_CALLEE_EXEMPT`) may report the callee the loop's `depart_alerted` and `I_LCALL` reach through `getProcDefinedDefinition`'s thread-local branch (`getLocalProcDefinition`,
+  `localDefinition`: a copy made once per predicate and thread): see evidence/THR-TL1/handoff.md for the entry the Julia gate adds. Every `PL_next_solution` call does one `IdDict` read and two writes now:
+  the bench is tools/bench_tl1.jl (written, not run; thresholds 1.10 per group, 1.30 per row).
+
+Status: written against the pin and NOT YET RUN: rows tl01-tl08, r04/r04b/r07/Q1/Q6/Q6b of test_reload_blocks and the manifest rows are for the Julia gate (fmt, check, per-file runs on all three term types, the inventory
+regeneration); the bench and the mutant battery follow. Left for later steps: THR-FLIP (registration of the two count predicates and the thread predicates), THR-WAIT1, THR-GC1.

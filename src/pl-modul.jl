@@ -1129,11 +1129,20 @@ end
 # PORT: pl-modul.c unallocModule
 # DIVERGES: the memory (the tables, the super list, the lingering definitions) is Julia's garbage collector's: a destroyed module
 # keeps its record, its procedures and its index, as definitions hold the index (D-0149 M2, H3); what is done is the one
-# visible effect, the source and typein modules go back to `user`.
-"Free a destroyed module: the source and typein modules that are `m` become `user` (pl-modul.c)."
+# visible effect, the source and typein modules go back to `user`. Since THR-TL1 one more: upstream's `unallocProcedure` of each
+# procedure ends in `destroyDefinition` when the module's procedure was the definition's last sharer (`unshareDefinition(def) == 0`),
+# and `destroyDefinition` drops a thread-local predicate's per-thread definitions (`destroyLocalDefinitions`, pl-proc.c:233-237);
+# here the share count is read, not decremented (the records stay, see above).
+"Free a destroyed module: the per-thread definitions of its thread-local predicates are dropped; the source and typein modules that are `m` become `user` (pl-modul.c)."
 function unallocModule(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
+    for proc in values(m.procedures)                # for_table(m->procedures, ...) unallocProcedure(proc)
+        def = proc.definition
+        if def.shared <= 1 && (def.flags & P_THREAD_LOCAL) != 0 && def.impl_local !== nothing
+            destroyLocalDefinitions(gd, ld, def)    # destroyDefinition(def): if ( ison(def, P_THREAD_LOCAL) ) ...
+        end
+    end
     user = MODULE_user(gd)
     ld.modules_source == m.index && (ld.modules_source = user.index)
     ld.modules_typein == m.index && (ld.modules_typein = user.index)

@@ -730,7 +730,6 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         dc_proc,                                # procedures_findall_loop4: set by findReset
         dc_proc,                                # procedures_trie_gen_compiled2: set by initTries!(gd) (TR4)
         dc_proc,                                # procedures_trie_gen_compiled3: set by initTries!(gd) (TR4)
-        GEN_INVALID,                            # reload_generation: no file is being reloaded (R2 LB6a)
         initDefaultOptions!(pl_options_t()),    # options: pl-init.c initDefaultOptions, before the command line is read (R2 LB7)
         pl_cmdline_t(),                         # cmdline: no arguments, packs on, no -O (R2 LB7)
         nothing,                                # defaults_home: set with the `home` flag by initPrologFlags!

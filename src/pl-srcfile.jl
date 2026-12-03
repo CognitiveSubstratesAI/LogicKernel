@@ -269,7 +269,7 @@ function startReconsultFile(
     )
     sf.reload = r
 
-    gd.reload_generation = r.reload_gen                 # DIVERGES (representation): the global field standing in for LD->reload.generation, owner TH1; the ONE copy
+    ld.reload_generation = r.reload_gen                 # LD->reload.generation (THR-TL1: the local data's, as upstream)
     ld.reload_nesting += 1
 
     for proc in sf.procedures
@@ -802,7 +802,7 @@ function endReconsult(
         sf.reload = nothing
 
         if (ld.reload_nesting -= 1) == 0
-            gd.reload_generation = GEN_INVALID
+            ld.reload_generation = GEN_INVALID
         end
 
         pl_garbage_collect_clauses!(gd, ld)

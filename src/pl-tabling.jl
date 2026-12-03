@@ -4143,8 +4143,8 @@ function tbl_implementation(
     f === nothing && return PL_type_error(ld, "callable", g0)
     proc = resolveProcedure(gd, f[1], f[2], gd.modules[mi])
 
-    isDefinedProcedure(gd, proc) || trapUndefined(gd, ld, proc.definition)
-    def = proc.definition
+    isDefinedProcedure(gd, proc) || trapUndefined(gd, ld, getLocalProcDefinition(gd, ld, proc.definition))  # trapUndefined(getProcDefinition(proc))
+    def = getLocalProcDefinition(gd, ld, proc.definition)   # def = getProcDefinition(proc) (pl-tabling.c:7327; THR-TL1)
 
     if must_be_tabled && !is_tabled(def)
         return PL_error(

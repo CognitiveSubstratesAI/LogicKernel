@@ -142,7 +142,7 @@ sig_handler{T}() where {T} = sig_handler{T}(0, 0, nothing, 0)
 
 # PORT: pl-incl.h Stack as stack_params_t
 # DIVERGES (representation, owner TH1): upstream keeps these per stack in `LD->stacks.<stack>`; the kernel has one engine, so ONE
-# record per stack lives in the database (`GD.stacks_params`: local, global, trail, argument), as `reload_generation` does.
+# record per stack lives in the database (`GD.stacks_params`: local, global, trail, argument).
 # `small`, `factor` and `min_free` (here in WORDS, upstream's bytes divided by `sizeof(word)`, what `$set_prolog_stack/4` reports)
 # are recorded and reported; the kernel's stacks grow by doubling (src/pl-gc.jl) and do not read them. `def_spare` is the
 # argument stack's only: the other three stacks' is in the local data (`local_def_spare`, `global_def_spare`, `trail_def_spare`).
@@ -179,8 +179,7 @@ end
 # PORT: pl-global.h locale as locale_state
 # DIVERGES: `GD->locale.localeTable` is a vector of the aliased locales in creation order (upstream's hash table has no
 # order the rows can rely on); `refs` has no upstream twin (the locales a locale blob names, by number); `current` is
-# `LD->locale.current` (pl-global.h:906) kept in the database, as `reload_generation` is (the kernel runs one thread, owner
-# TH1 moves it into the local data).
+# `LD->locale.current` (pl-global.h:906) kept in the database (owner TH1 moves it into the local data).
 "The locale state of the database: the locale table, the system default and the current locale (pl-global.h)."
 mutable struct locale_state{T}
     const refs::Vector{PL_locale_rec{T}}        # (the locales a locale blob names)
@@ -352,7 +351,6 @@ mutable struct PL_global_data{T}
     procedures_findall_loop4::Procedure{T}                      # procedures.findall_loop4: '$bags':findall_loop/4, looked up by findReset (R2 CONT1)
     procedures_trie_gen_compiled2::Procedure{T}                 # procedures.trie_gen_compiled2: system:trie_gen_compiled/2, set by initTries! (TR4)
     procedures_trie_gen_compiled3::Procedure{T}                 # procedures.trie_gen_compiled3: system:trie_gen_compiled/3, set by initTries! (TR4)
-    reload_generation::gen_t                                    # reload.generation: GEN_INVALID (0) unless a file is being reloaded (R2 LB6a; DIVERGES, owner TH1: LD->reload.generation, kept here)
     const options::pl_options_t                                 # options: the command-line options, `$cmd_option_val/2`'s table (R2 LB7)
     const cmdline::pl_cmdline_t                                 # cmdline: the arguments and the -O/--no-packs switches (R2 LB7)
     defaults_home::Union{Nothing, String}                       # defaults.home: the home directory, `$cmd_option_val(home, _)` (R2 LB7; nothing = NULL)
@@ -427,11 +425,9 @@ end
 # Since CT1 LOCALE: `locale`, `GD->locale` (pl-global.h:482-484: the locale table and the default locale; `current` is `LD->locale.current`,
 # pl-global.h:906, kept here, see `locale_state`), appended LAST; filled by `initLocale!` (src/os/pl-locale.jl).
 # Since R2's LB2b: `paths_CWDdir`, `GD->paths.CWDdir` (pl-global.h), the working directory `PL_cwd` caches and `ChDir` sets (src/os/pl-os.jl).
-# Since R2 LB6a: `reload_generation`, DIVERGES (representation, owner TH1): upstream's `LD->reload.generation` is per thread; the kernel has one thread,
-# so ONE copy lives here and nothing keeps a second in the local data (audit D-0416 item 3). `startReconsultFile` writes it and `endReconsult` (LB6b)
-# clears it; every reader takes it from the database: the functions that have `gd` (`hasClausesDefinition` and what calls it, `num_visible_clauses`,
-# `getClauses`, `setDefaultSupervisor`) directly, the ones that have `ld` (`visibleClause`/`visibleClauseCNT` with `ld`, `firstClause!`, `nextClause!`)
-# through `ld.GD`. TH1 moves the field into the local data when a thread has a local data of its own.
+# R2 LB6a's `reload_generation` (upstream's `LD->reload.generation`) was kept here until THR-TL1 moved it into the local data
+# (`PL_local_data`, as upstream): the readers with `ld` read `ld.reload_generation`, the ones with the database only read it through
+# `GET_LD` (src/pl-thread.jl), GEN_INVALID outside a query.
 # Since R2's LB7: `options` and `cmdline`, `GD->options` and `GD->cmdline` (pl-global.h, the records above), and `defaults_home`,
 # `GD->defaults.home` (`systemDefaults.home`, pl-init.c); the other members of `GD->defaults` are build constants (pl-init.c `initDefaults`).
 # Since Q10: `signals_handlers` (`GD->signals.handlers`, the handler records `$on_signal/4` reads and writes) and `stacks_params` (the stacks'
@@ -943,8 +939,9 @@ ld_tabling{T}() where {T} = ld_tabling{T}(
 # Since THR-SIG1: `critical` (`LD->critical`, pl-global.h:522; `startCritical`/`endCritical`, src/pl-setup.jl) and `thread_sig_head`,
 # `thread_sig_tail` (`LD->thread.sig_head`/`sig_tail`: the queued `thread_signal/2` goals, `thread_sig` above), appended last.
 # Since R2 LB6a: `reload_nesting`, upstream's `LD->reload.nesting` (pl-global.h:892-894), appended last: how deeply reconsult is nested, written by
-# `startReconsultFile` (src/pl-srcfile.jl). Upstream's `.generation` is NOT a field of this struct: `gd.reload_generation` is its single copy (see
-# `PL_global_data`; audit D-0416 item 3).
+# `startReconsultFile` (src/pl-srcfile.jl). Since THR-TL1: `reload_generation`, upstream's `LD->reload.generation`, before `reload_nesting`
+# as in upstream's `reload` struct (moved from the database: each thread reloads with its own generation); `startReconsultFile` writes it,
+# `endReconsult` clears it; a new local data starts at GEN_INVALID (`copy_local_data` does not copy it, pl-thread.c).
 # PORT: pl-thread.c thread_sig
 # (swipl-devel 18168e62, src/pl-thread.c:3624-3630) One queued `thread_signal/2` goal of a thread (`LD->thread.sig_head`/`sig_tail`).
 # DIVERGES: the module is an index into the database's table (0: none), as `PL_strip_module` returns it; the goal's record is
@@ -1119,6 +1116,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     autoload_nesting::Vector{definition{T}}                     # autoload.nesting: the autoloader's chain, the innermost last (R2 AUTOLOAD1 A2)
     autoload_loop::Union{Nothing, definition{T}}                # autoload.loop: we are looping on this def (nothing: NULL)
     in_print_message::Int                                       # in_print_message: inside printMessage() (R2 LB4 b2)
+    reload_generation::gen_t                                    # reload.generation: GEN_INVALID (0) unless this thread reloads a file (R2 LB6a; THR-TL1)
     reload_nesting::Int                                         # reload.nesting: how deeply is reconsult nested
     break_level::Int                                            # break_level: the toplevel's nesting, -1 outside one (R2 TOP1b)
     tabling::ld_tabling{T}                                      # tabling: the tabling state of this thread (TAB1 TB0)
@@ -1150,6 +1148,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     critical::Int                                               # critical: signals are not handled while non-zero (startCritical; THR-SIG1)
     thread_sig_head::Union{Nothing, thread_sig{T}}              # thread.sig_head: the first queued thread signal (nothing: none; THR-SIG1)
     thread_sig_tail::Union{Nothing, thread_sig{T}}              # thread.sig_tail: the last queued thread signal (THR-SIG1)
+    thread_local_definitions::Vector{Union{Nothing, definition{T}}}  # thread.local_definitions: the thread-local predicates this thread localised (THR-TL1)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1192,7 +1191,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
             Definition{T}(
                 UInt64(0), 0, ClauseList{T}(), UInt64(0), e, code[], ClauseRef{T}[],
                 PL_code_data(
-                    code[], code[], code[], code[], code[], code[], code[], code[], code[]
+                    code[], code[], code[], code[], code[], code[], code[], code[], code[], code[]
                 ), 0, 0,
                 0
             ),
@@ -1271,7 +1270,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         definition{T}[],                        # autoload.nesting: NULL (R2 AUTOLOAD1 A2)
         nothing,                                # autoload.loop: NULL
         0,                                      # in_print_message: not inside printMessage() (pl-pro.c:82)
-        0,                                      # reload.nesting (the generation is gd.reload_generation)
+        GEN_INVALID,                            # reload.generation: no file is being reloaded (R2 LB6a; THR-TL1)
+        0,                                      # reload.nesting
         -1,                                     # break_level: no toplevel runs (pl-setup.c:199)
         ld_tabling{T}(),                        # tabling: no component, no pool; the restraints at initTabling's defaults (TAB1 TB0)
         TABLE_COMPILE_THRESHOLD,                # table_flags.compile_threshold (pl-prologflag.c:2587)
@@ -1301,7 +1301,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         nothing,                                # thread.alert.obj.queue: none (THR-C2)
         0,                                      # critical: zero (pl-setup.c:109; THR-SIG1)
         nothing,                                # thread.sig_head: no queued signal (THR-SIG1)
-        nothing                                 # thread.sig_tail (THR-SIG1)
+        nothing,                                # thread.sig_tail (THR-SIG1)
+        Union{Nothing, definition{T}}[]         # thread.local_definitions: NULL, none localised yet (THR-TL1)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)

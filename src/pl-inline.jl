@@ -69,7 +69,7 @@ end
 # PORT: pl-inline.h visibleClause
 # (swipl-devel cbf4e189, src/pl-inline.h:655-680; TX1c: the pin 18168e629eab, src/pl-inline.h:655-680 with the transaction test)
 # DIVERGES: upstream reads `LD->reload.generation` and `LD->transaction`; this core takes the value as `rgen` and the transaction state as
-# `tr`, and the form with `ld` below passes `ld.GD.reload_generation`, the one copy, and `ld.transaction` (R2 LB6a, QUESTION 1 option B: a
+# `tr`, and the form with `ld` below passes `ld.reload_generation` (THR-TL1) and `ld.transaction` (R2 LB6a, QUESTION 1 option B: a
 # search holds both in its `index_context`). The form without `tr` (and so without a transaction) is for the callers that have no local data
 # (the first-clause search of pl-proc.jl, pl-supervisor.jl, pl-wrap.jl): inside a transaction they see the global generations only.
 # `rgen` is GEN_INVALID (0) outside a reload, and then the two tests are skipped: the kernel's generations start at 0, where upstream's start at 1, so a clause of generation 0 must not match.
@@ -104,10 +104,10 @@ function visibleClause(cl::Clause{T}, gen::gen_t, rgen::gen_t)::Bool where {T}
     return visibleClause(cl, gen, rgen, nothing)
 end
 
-"`visibleClause` for the local data `ld`: `rgen` is `ld.GD.reload_generation` (pl-inline.h `LD->reload.generation`; the one copy is the database's, audit D-0416 item 3), `tr` is `ld.transaction`."
+"`visibleClause` for the local data `ld`: `rgen` is `ld.reload_generation` (pl-inline.h `LD->reload.generation`, THR-TL1), `tr` is `ld.transaction`."
 function visibleClause(ld, cl::Clause{T}, gen::gen_t)::Bool where {T}
     return visibleClause(
-        cl, gen, (ld.GD::PL_global_data).reload_generation,
+        cl, gen, ld.reload_generation::gen_t,
         ld.transaction::ld_transaction{T}
     )
 end

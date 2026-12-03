@@ -1607,10 +1607,11 @@ function _manifest_index(T)
             false
         ),
         (LK.isCurrentProcedure, Tuple{UInt64, Int, MOD}, false),
-        (LK.hasClausesDefinition, Tuple{GD, D}, true),
-        (LK._hasLocalClausesDefinition, Tuple{GD, D}, true),   # LB2
-        (LK.isDefinedProcedure, Tuple{GD, PR}, true),
-        (LK.isDefinedOrAutoloadProcedure, Tuple{GD, PR}, true),
+        # THR-TL1: the three read `LD->reload.generation` through GLOBAL_LD (an IdDict `jl_eqtable_get`, a runtime call
+        # AllocCheck counts as a possible allocation), so they are `false`; before THR-TL1 they read a database field.
+        (LK.hasClausesDefinition, Tuple{GD, D}, false),
+        (LK.isDefinedProcedure, Tuple{GD, PR}, false),
+        (LK.isDefinedOrAutoloadProcedure, Tuple{GD, PR}, false),
         (LK.visibleProcedure, Tuple{GD, T, Int, MOD}, false),
         (LK.resolveProcedure, Tuple{GD, T, Int, MOD}, false),
         (LK.setDynamicDefinition!, Tuple{D, Bool}, true),
@@ -2888,6 +2889,30 @@ function _manifest_index(T)
             Tuple{LD, LD, LK.PL_thread_info{T}},
             false
         ),
+        # THR-TL1 — the current local data (pl-thread.h GLOBAL_LD/TLD_set_LD, pl-builtin.h GET_LD) and the thread-local
+        # definitions (pl-thread.c, pl-wam.c, pl-proc.c; src/pl-thread.jl, src/pl-wam.jl, src/pl-proc.jl). GLOBAL_LD's
+        # IdDict read is `jl_eqtable_get`, a runtime call AllocCheck counts as a possible allocation (it classifies every
+        # `jl_` runtime function outside its never-allocates list that way): the rows that reach it are `false`.
+        (LK.GLOBAL_LD, Tuple{}, false),
+        (LK.TLD_set_LD, Tuple{LD}, false),
+        (LK.TLD_set_LD, Tuple{Nothing}, false),
+        (LK.GET_LD, Tuple{GD}, false),
+        (LK._ld_reload_generation, Tuple{GD}, false),
+        (LK.registerLocalDefinition, Tuple{LD, D}, false),
+        (LK.unregisterLocalDefinition, Tuple{D, LD}, false),
+        (LK.new_ldef_vector, Tuple{Type{T}}, false),
+        (LK.destroyLocalDefinitions, Tuple{GD, LD, D}, false),
+        (LK.free_ldef_vector, Tuple{LK.local_definitions{D}}, false),
+        (LK.localiseDefinition, Tuple{GD, LD, D}, false),
+        (LK.cleanupLocalDefinitions, Tuple{LD}, false),
+        (LK.sizeof_local_definitions, Tuple{LD}, false),
+        (LK.pl_thread_local_clause_count, Tuple{LD, Int, Int, Int}, false),
+        (LK.pl_thread_local_predicate_size, Tuple{LD, Int, Int, Int}, false),
+        (LK.localDefinition, Tuple{GD, LD, D}, false),
+        (LK.destroyLocalDefinition, Tuple{D, Int}, false),
+        (LK.getLocalProcDefinition, Tuple{GD, LD, D}, false),
+        (LK.getProcDefinitionForThread, Tuple{D, Int}, false),
+        (LK.pl_local_definitions2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK._create_engine, Tuple{LK.PL_global_data{T}, LD, Int}, false),
         (LK.thread_init_goals!, Tuple{LK.PL_global_data{T}, LD}, false),
         (

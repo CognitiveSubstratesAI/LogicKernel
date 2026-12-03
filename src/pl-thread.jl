@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-builtin.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1999-2026, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam
@@ -116,11 +117,60 @@ function ThreadCPUTime(which::Int)::Float64
     return t === nothing ? 0.0 : t
 end
 
+# ---- THE CURRENT LOCAL DATA: `GLOBAL_LD`, `TLD_set_LD` AND `GET_LD` (THR-TL1, pl-thread.h / pl-builtin.h at 18168e62) ----
+# Upstream keeps the engine a thread runs in a thread-local slot (`TLD_KEY PL_ldata`, pl-thread.h:423-426) that `PL_set_engine` and
+# `TLD_set_LD` write and every `GET_LD` reads. Here the slot is the calling Julia task's (task-local storage under `PL_ldata`):
+# `PL_next_solution` (src/pl-wam.jl) binds its `ld` there and puts the previous value back when it returns (upstream's
+# `PL_set_engine` in and back out), so every Prolog run (a load through `query_answers`, a thread's goal through `callProlog`, an
+# engine's resume) has its local data in the slot. A task that runs no query has `nothing` there (a thread with no engine: NULL).
+
+"The task-local storage key of the current local data (pl-thread.h `TLD_KEY PL_ldata`)."
+const PL_ldata = :LogicKernel_PL_ldata
+
+# PORT: pl-thread.h GLOBAL_LD
+# DIVERGES: a function of the calling Julia task (`TLD_get(PL_ldata)`): the task's storage is read without creating it, so a
+# task that never bound a local data reads `nothing` without allocating.
+"The local data the calling Julia task runs a query in, or `nothing` (pl-thread.h `GLOBAL_LD`)."
+function GLOBAL_LD()::Union{Nothing, AbstractLocalData}
+    s = current_task().storage
+    s === nothing && return nothing
+    ld = get(s::IdDict{Any, Any}, PL_ldata, nothing)
+    return ld isa AbstractLocalData ? ld : nothing
+end
+
+# PORT: pl-thread.h TLD_set_LD
+# DIVERGES: the slot is the calling Julia task's (see `GLOBAL_LD`); `nothing` clears it.
+"Make `ld` the calling Julia task's current local data (pl-thread.h `TLD_set_LD`)."
+function TLD_set_LD(ld::Union{Nothing, AbstractLocalData})::Nothing
+    task_local_storage()[PL_ldata] = ld
+    return nothing
+end
+
+# PORT: pl-builtin.h GET_LD
+# DIVERGES: a function of the database `gd`: the current local data counts only when it is `gd`'s (a process may hold several
+# databases, upstream one `GD`); otherwise, and outside any query, it is `nothing`.
+"The local data of `gd` the calling Julia task runs a query in, or `nothing` (pl-builtin.h `GET_LD`)."
+function GET_LD(gd::PL_global_data{T})::Union{Nothing, PL_local_data{T}} where {T}
+    ld = GLOBAL_LD()
+    ld isa PL_local_data{T} || return nothing
+    ld.GD === gd || return nothing
+    return ld
+end
+
+# ORIGINAL: `LD->reload.generation` for the functions that have the database only (`hasClausesDefinition`, `num_visible_clauses`,
+# `getClauses`, `setDefaultSupervisor`): the current local data's, GEN_INVALID outside a query (no reload runs there).
+"`LD->reload.generation` of `GET_LD(gd)`, or GEN_INVALID when the calling task runs no query of `gd`."
+function _ld_reload_generation(gd::PL_global_data{T})::gen_t where {T}
+    ld = GET_LD(gd)
+    ld === nothing && return GEN_INVALID
+    return ld.reload_generation
+end
+
 # ---- ENGINES: THE THREAD BLOB, THE HANDLE AND `get_interactor` (TH1 engines, pl-thread.c at 18168e62) ----
 # An engine is a second local data over the same database (`_create_engine`, below): the kernel has ONE OS thread, so the engine is entered
 # on the caller's Julia task and a query is tied to the explicit `ld` argument (upstream: `PL_set_engine`/`TLD_set_LD`, the interactor
 # mutex and the engine's own pthread identity have no counterpart). DIVERGES (TH1): the per-thread state the kernel keeps in the database
-# (`reload_generation`, `locale.current`, `stacks_params`, `signals_handlers`, `halt_thread`, `paths_CWDdir`, `ld_table`) is ONE process copy
+# (`locale.current`, `stacks_params`, `signals_handlers`, `halt_thread`, `paths_CWDdir`, `ld_table`) is ONE process copy
 # that the engine shares: an engine runs interleaved, never concurrently, so nothing observes the difference until a thread has a
 # local data of its own (the existing owner-TH1 notes on those fields).
 
@@ -550,6 +600,7 @@ function copy_local_data!(
     rnew.max_scc_subgoals = rold.max_scc_subgoals
     ldnew.table_flags_compile_threshold = ldold.table_flags_compile_threshold
     ldnew.table_flags_drop_intermediate = ldold.table_flags_drop_intermediate
+    # (`reload.generation` is not copied, as upstream: the new local data keeps GEN_INVALID, THR-TL1)
     if !info.debug
         ldnew.debugstatus_tracing = false
         ldnew.debugstatus_debugging = false
@@ -616,8 +667,8 @@ end
 
 # PORT: pl-thread.c freePrologThread
 # (swipl-devel 18168e62, src/pl-thread.c:722-868; `after_fork` is false, `threads_ready` holds: no post-mortem call)
-# DIVERGES: the engine's local data is dropped by the garbage collector (`freeStacks`, `freePrologLocalData`, `cleanupLocalDefinitions`,
-# `releaseReservedAtoms`, `maybe_free_local_data`; since THR-SIG1 `freeThreadSignals` is called, at upstream's place); the thread's statistics are not kept (`info->statistics` and
+# DIVERGES: the engine's local data is dropped by the garbage collector (`freeStacks`, `freePrologLocalData`,
+# `releaseReservedAtoms`, `maybe_free_local_data`; `freeThreadSignals` (THR-SIG1) and `cleanupLocalDefinitions` (THR-TL1) are called, at upstream's places); the thread's statistics are not kept (`info->statistics` and
 # `GD->statistics.thread_cputime` have no field); the message queue is destroyed and its entry of `gd.thread_queues` deleted under
 # L_THREAD, as upstream; `startCritical`/`endCritical` block signals (none here) and
 # the test `ld->stacks.argument.base` (stacks initialised) is always true: `_bare_local_data` makes them; `info->in_exit_hooks` has no field
@@ -648,7 +699,7 @@ function freePrologThread!(
         _qlf_pl_write!(ld, ld.exception_term)               # PL_write_term(Serror, exception_term, 1200, PL_WRT_QUOTED|PL_WRT_NEWLINE)
         PL_clear_exception(ld)
     end
-
+    cleanupLocalDefinitions(ld)                             # (THR-TL1) the thread's copies of thread-local predicates
     freeThreadSignals(ld)                                   # freeThreadSignals(ld)  (THR-SIG1)
     creator = ld.thread_creator                             # if ( ld->thread.creator && (ldcreator = acquire_ldata(ld->thread.creator)) )
     if creator !== nothing
@@ -1360,8 +1411,8 @@ end
 # PORT: pl-thread.c sizeof_thread
 # DIVERGES: the kernel's own count in bytes, not upstream's (the C structs `sizeof(*info)` and `sizeof(*ld)` have no Julia value: the
 # sizes of the record's fields, 8 bytes a word); the global, local and trail stacks and their spares as the kernel measures them
-# (`_size_stack`). NOT counted, named: the argument stack (the kernel has none), the message queue (no queue exists), the thread-local
-# definitions (no per-thread clause vector, src/pl-proc.jl `new_ldef_vector` note) and the tabling node pool. The main thread has no record
+# (`_size_stack`); the thread-local definitions as `sizeof_local_definitions` counts them. NOT counted, named: the argument stack (the
+# kernel has none), the message queue (no queue exists) and the tabling node pool. The main thread has no record
 # or kept local data: `ld` counts when it IS the main thread's, else 0 (upstream: `info->thread_data`, which main has).
 "The bytes the thread `info` uses, 0 when it is not running (pl-thread.c)."
 function sizeof_thread(
@@ -1381,6 +1432,7 @@ function sizeof_thread(
         size += _size_stack(eld, :global) + 8 * eld.global_spare
         size += _size_stack(eld, :local) + 8 * eld.local_spare
         size += _size_stack(eld, :trail) + 8 * eld.trail_spare
+        size += sizeof_local_definitions(eld)               # size += sizeof_local_definitions(ld) (pl-thread.c:3170)
     end
     return size
 end
@@ -2538,6 +2590,192 @@ function pl_thread_setconcurrency(ld::PL_local_data{T}, A1::term_t, A2::term_t):
     return PL_unify_integer(ld, A1, 0) ? FTRUE : FFALSE
 end
 
+# ---- THREAD-LOCAL PREDICATES (THR-TL1a, pl-thread.c:7983-8260 at 18168e629eab) ----
+# The per-thread definitions of a `thread_local` predicate: `localiseDefinition` makes the calling thread's copy at its first use
+# (`localDefinition`, src/pl-wam.jl), `registerLocalDefinition` lists the predicate in the thread's `thread_local_definitions`, and
+# `cleanupLocalDefinitions` drops every copy at thread exit (`freePrologThread!`). The chain (`DefinitionChain`, a cell per predicate,
+# the newest first) is a vector here, the newest LAST, as `autoload_nesting`: `cleanupLocalDefinitions` walks it from the end, the
+# chain's order. The call path: src/pl-wam.jl `localDefinition`.
+
+# PORT: pl-thread.c registerLocalDefinition
+# DIVERGES: the local data `ld` is an argument (`DECL_LD`); the cell is a vector entry (see above).
+"List the thread-local `def` among the predicates the thread of `ld` localised (pl-thread.c)."
+function registerLocalDefinition(ld::PL_local_data{T}, def::Definition{T})::Nothing where {T}
+    push!(ld.thread_local_definitions, def)                 # cell->next = LD->thread.local_definitions; LD->... = cell
+    return nothing
+end
+
+# PORT: pl-thread.c unregisterLocalDefinition
+"Empty the cell of `def` in the thread-local list of `ld`, the first one from the chain's head (pl-thread.c)."
+function unregisterLocalDefinition(def::Definition{T}, ld::PL_local_data{T})::Nothing where {T}
+    v = ld.thread_local_definitions
+    for i in length(v):-1:1                                 # for(cell = ld->thread.local_definitions; cell; cell = cell->next)
+        if v[i] === def
+            v[i] = nothing                                  # cell->definition = NULL
+            return nothing
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c new_ldef_vector
+# DIVERGES: INIT_DYN_ARRAY's blocks 0-2 (`preallocated[7]`) are three vectors of 1, 2 and 4 slots (see `local_definitions`).
+"A new, empty per-thread definition table (pl-thread.c)."
+function new_ldef_vector(::Type{T})::local_definitions{Definition{T}} where {T}
+    blocks = Vector{Union{Nothing, Vector{Union{Nothing, Definition{T}}}}}(nothing, MAX_BLOCKS)
+    for b in 0:2                                            # INIT_DYN_ARRAY(f)
+        blocks[b + 1] = Vector{Union{Nothing, Definition{T}}}(nothing, 1 << b)
+    end
+    return local_definitions{Definition{T}}(blocks, ReentrantLock())
+end
+
+# PORT: pl-thread.c destroyLocalDefinitions
+# DIVERGES: the database `gd` is an argument (GET_LD's thread table); a thread's local data is its record's `thread_data` (the main
+# thread, id 1, has no record: `ld` is its local data), read under `L_THREAD` where upstream's `acquire_ldata` pins it.
+"Drop every thread's definition of the thread-local `def`, and its table: called when `def` is destroyed (pl-thread.c)."
+function destroyLocalDefinitions(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Nothing where {T}
+    ldefs = def.impl_local::local_definitions{Definition{T}}
+    for b in 0:(MAX_BLOCKS - 1)
+        d0 = ldefs.blocks[b + 1]
+        d0 === nothing && continue
+        bs = 1 << b
+        for tid in bs:(2 * bs - 1)
+            d0[tid - bs + 1] === nothing && continue
+            if tid == PL_thread_self(ld)                    # ld = acquire_ldata(info), the calling thread's own
+                tld = ld
+            else
+                info = tid <= length(gd.thread.infos) ? gd.thread.infos[tid] : nothing
+                tld = info === nothing ? nothing : info.thread_data
+            end
+            tld isa PL_local_data{T} && unregisterLocalDefinition(def, tld)   # (the main thread has no record: its cell stays
+                                                                                # unless it is the caller; path: a main-thread record)
+            destroyLocalDefinition(def, tid)
+        end
+    end
+    free_ldef_vector(ldefs)
+    def.impl_local = nothing                                # def->impl.local.local = NULL
+    return nothing
+end
+
+# PORT: pl-thread.c free_ldef_vector
+# DIVERGES: the blocks are Julia's memory: emptied, not freed (blocks 0-2 are `preallocated` upstream and never freed).
+"Release the blocks of the per-thread definition table `ldefs` (pl-thread.c)."
+function free_ldef_vector(ldefs::local_definitions{D})::Nothing where {D}
+    for i in 3:(MAX_BLOCKS - 1)                             # for(i=3; i<MAX_BLOCKS; i++)
+        ldefs.blocks[i + 1] = nothing                       # freeHeap(d0+bs, bs*sizeof(Definition))
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c localiseDefinition
+# DIVERGES: the database `gd` and the local data `ld` are arguments (`DECL_LD`). `*local = *def` is a new `Definition` with every
+# field of `def` (the clause list a copy with no clauses and no indexes, its `args` a copy of each `arg_info`, as the memcpy; the
+# supervisor's side table a copy). `GD->statistics.predicates` and the module's `code_size` are not counted: the kernel keeps
+# neither for a definition (src/pl-incl.jl `module_t`: `code_size` is not kept up to date).
+"The calling thread's own definition of the thread-local `def`: a copy with no clauses, not thread-local, `P_LOCALISED` (pl-thread.c)."
+function localiseDefinition(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Definition{T} where {T}
+    cl = def.impl_clauses
+    args = cl.args === nothing ? nothing :
+        arg_info[arg_info(a.speedup, a.list, a.ln_buckets, a.assessed, a.meta) for a in cl.args]
+    clauses = ClauseList{T}(
+        args, nothing, cl.last_clause, nothing,             # first_clause = NULL, clause_indexes = NULL
+        cl.number_of_clauses, cl.erased_clauses, cl.number_of_rules, cl.unindexed,
+        cl.fixed_indexes, cl.pindex_verified, cl.jiti_tried, cl.primary_index
+    )
+    local_ = Definition{T}(                                 # *local = *def
+        def.functor_name, def.arity, clauses, def.flags, def.name, def.codes,
+        copy(def.codes_crefs), def.code_data, def.impl_foreign_function, def.module_, def.shared,
+        def.events, def.tabling, def.impl_local
+    )
+    local_.flags &= ~(P_THREAD_LOCAL | P_DIRTYREG)          # remains P_DYNAMIC
+    local_.flags |= P_LOCALISED
+    setDefaultSupervisor(gd, local_)
+    registerLocalDefinition(ld, def)
+    return local_
+end
+
+# PORT: pl-thread.c cleanupLocalDefinitions
+# DIVERGES: the cells are the vector's entries, walked from the end (the chain's order), and the vector is emptied (`freeHeap(ch)`).
+"Drop the definitions the thread of `ld` made of thread-local predicates: at thread exit (pl-thread.c)."
+function cleanupLocalDefinitions(ld::PL_local_data{T})::Nothing where {T}
+    v = ld.thread_local_definitions
+    id = PL_thread_self(ld)                                 # ld->thread.info->pl_tid
+    for i in length(v):-1:1
+        def = v[i]
+        if def !== nothing
+            @assert (def.flags & P_THREAD_LOCAL) != 0
+            destroyLocalDefinition(def, id)
+        end
+    end
+    empty!(v)
+    return nothing
+end
+
+# PORT: pl-thread.c sizeof_local_definitions
+"The bytes of the definitions the thread of `ld` made of thread-local predicates, as `sizeof_predicate` counts them (pl-thread.c)."
+function sizeof_local_definitions(ld::PL_local_data{T})::Int where {T}
+    size = 0
+    tid = PL_thread_self(ld)
+    v = ld.thread_local_definitions
+    for i in length(v):-1:1
+        def = v[i]
+        def === nothing && continue                         # (upstream reads the cell's definition unguarded; an emptied cell
+        @assert (def.flags & P_THREAD_LOCAL) != 0           #  only follows a destroyed predicate, see destroyLocalDefinitions)
+        local_ = getProcDefinitionForThread(def, tid)
+        local_ === nothing || (size += sizeof_predicate(local_))
+    end
+    return size
+end
+
+# PORT: pl-thread.c thread_local_clause_count as pl_thread_local_clause_count
+# DIVERGES: the local data is an argument; `get_thread` answers the thread id (0: none), see there.
+"`'\$thread_local_clause_count'(:Head, +Thread, -Count)`: the clauses of the thread-local `Head` in `Thread`; fails when it names no thread-local predicate or no thread, and answers 0 for a thread that never used it (pl-thread.c)."
+function pl_thread_local_clause_count(
+    ld::PL_local_data{T}, A1::term_t, A2::term_t, A3::term_t
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    number_of_clauses = 0
+    proc = get_procedure(gd, ld, A1, GP_RESOLVE)
+    proc === nothing && return FFALSE
+    def = proc.definition
+    (def.flags & P_THREAD_LOCAL) == 0 && return FFALSE
+    tid = get_thread(gd, ld, A2, false)
+    tid == 0 && return FFALSE
+    PL_LOCK(gd, L_THREAD)
+    def = getProcDefinitionForThread(proc.definition, tid)
+    if def !== nothing
+        number_of_clauses = Int(def.impl_clauses.number_of_clauses)
+    end
+    PL_UNLOCK(gd, L_THREAD)
+    return PL_unify_integer(ld, A3, number_of_clauses) ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c thread_local_predicate_size as pl_thread_local_predicate_size
+# DIVERGES: the local data is an argument; `get_thread` answers the thread id (0: none); the size is `sizeof_predicate`'s count (see there).
+"`'\$thread_local_predicate_size'(:Head, +Thread, -Bytes)`: the size of the copy of the thread-local `Head` in `Thread`; fails as `'\$thread_local_clause_count'/3` and when the thread never used it (pl-thread.c)."
+function pl_thread_local_predicate_size(
+    ld::PL_local_data{T}, A1::term_t, A2::term_t, A3::term_t
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    size = 0
+    proc = get_procedure(gd, ld, A1, GP_RESOLVE)
+    proc === nothing && return FFALSE
+    def = proc.definition
+    (def.flags & P_THREAD_LOCAL) == 0 && return FFALSE
+    tid = get_thread(gd, ld, A2, false)
+    tid == 0 && return FFALSE
+    PL_LOCK(gd, L_THREAD)
+    def = getProcDefinitionForThread(proc.definition, tid)
+    found = def !== nothing
+    found && (size = sizeof_predicate(def))
+    PL_UNLOCK(gd, L_THREAD)
+    return found && PL_unify_int64(ld, A3, size) ? FTRUE : FFALSE
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread_create
 # DIVERGES (THR-C1a): the O_PLMT entries ported here, in a table of their own that `_PRED_TABLES` does NOT list until THR-FLIP (the
 # flag `threads` stays false; `thread_create/3` is pl-ext.c's FRG entry, META|ISO, upstream).
@@ -2550,5 +2788,7 @@ const PL_predicates_from_thread_create = (
     PL_extension("thread_signal", 2, pl_thread_signal, PL_FA_TRANSPARENT | PL_FA_ISO),
     PL_extension("sig_pending", 1, pl_sig_pending, PL_FA_TRANSPARENT),
     PL_extension("sig_remove", 2, pl_sig_remove, PL_FA_TRANSPARENT),
-    PL_extension("\$sig_unblock", 0, pl_sig_unblock, 0x00)
+    PL_extension("\$sig_unblock", 0, pl_sig_unblock, 0x00),
+    PL_extension("\$thread_local_clause_count", 3, pl_thread_local_clause_count, 0x00),     # THR-TL1 (pl-thread.c:8857)
+    PL_extension("\$thread_local_predicate_size", 3, pl_thread_local_predicate_size, 0x00)  # THR-TL1 (pl-thread.c:8858)
 )

@@ -66,7 +66,7 @@ const MIN_CLAUSES_FOR_INDEX = 10
 # `active` is set on entry, cleared on exit and asserted clear on entry, so a violation — the VM,
 # nested queries, deeper indexing may one day cause one — fails loudly, never corrupting a search.
 # `reload_generation` (R2 LB6a) is upstream's `LD->reload.generation`, which `visibleClause` and `STATIC_RELOADING` read for every
-# clause: representation only, it is copied from the database (`ld.GD.reload_generation`, the one copy) at EVERY entry into a search (`_index_context!`: the first call and
+# clause: representation only, it is copied from the local data (`ld.reload_generation`, THR-TL1) at EVERY entry into a search (`_index_context!`: the first call and
 # each redo/resume, as a choice point resumes the search), not at every clause.
 # `transaction` (TX1c) is upstream's `LD->transaction`, which `visibleClause` reads (pl-inline.h:673-675): the thread's transaction state,
 # `nothing` where a search has no local data. Inside a transaction a clause of the global generations is visible to the transaction's
@@ -104,7 +104,7 @@ end
 hash_hints() = hash_hints(0.0f0, false, 0x00, (0x00, 0x00, 0x00, 0x00))
 
 # PORT: pl-index.c STATIC_RELOADING
-# DIVERGES: `rgen` is `LD->reload.generation` (see `index_context`): the search's `ctx.reload_generation`, or the database's.
+# DIVERGES: `rgen` is `LD->reload.generation` (see `index_context`): the search's `ctx.reload_generation`, or the caller's.
 "True while a static predicate is being reloaded: a reload is running (`rgen`) and `def` is not dynamic (pl-index.c)."
 STATIC_RELOADING(rgen::gen_t, def::definition)::Bool =
     rgen != GEN_INVALID && (def.flags & P_DYNAMIC) == 0
@@ -668,7 +668,7 @@ function firstClause!(
         generation,
         def,
         chp,
-        (ld.GD::PL_global_data{T}).reload_generation,
+        ld.reload_generation::gen_t,
         ld.transaction::ld_transaction{T}
     )
     try
@@ -694,7 +694,7 @@ function nextClause!(
         generation,
         def,
         chp,
-        (ld.GD::PL_global_data{T}).reload_generation,
+        ld.reload_generation::gen_t,
         ld.transaction::ld_transaction{T}
     )
     try
@@ -2619,7 +2619,7 @@ function update_primary_index!(def::Definition{T}, rgen::gen_t)::Nothing where {
     return nothing
 end
 
-# DIVERGES (no upstream function): a caller outside any reload — the tests' database builders — has no database to read
+# DIVERGES (no upstream function): a caller outside any reload — the tests' database builders — has no local data to read
 # `reload_generation` from; the value is GEN_INVALID.
 "`update_primary_index!` for a caller outside a reload (R2 LB6a)."
 update_primary_index!(def::Definition) = update_primary_index!(def, GEN_INVALID)

@@ -3492,7 +3492,7 @@ end
 # `CONTROL_F` flags the analysis reads — as a global (src/pl-global.jl); so is the compiling
 # thread's local data `ld` (since V6b), where upstream's `DECL_LD` functions reach LD: its flags
 # (`optimise`, `portable_vmi`) decide how a body goal compiles.
-# `getProcDefinition(proc)` is `proc.definition`: no thread-local predicates.
+# `getProcDefinition(proc)` is `getLocalProcDefinition(gd, ld, proc.definition)` (since THR-TL1).
 """
     compileClause(gd, ld, head, body, proc, m) -> Clause, or nothing
     compileClause(gd, ld, head, body, proc, m, warnings) -> Clause, or nothing
@@ -3518,7 +3518,7 @@ function compileClause(
     proc::Procedure{T}, m::module_t{T}, warnings::term_t, flags::UInt32=UInt32(0);
     ex::Union{Nothing, cell_export{T}}=nothing
 )::Union{Nothing, Clause{T}, boolex_t} where {T}
-    def = proc.definition                                      # getProcDefinition(proc)
+    def = getLocalProcDefinition(gd, ld, proc.definition)      # getProcDefinition(proc)
     ci = compileInfo{T}(gd, def.arity, m, proc)
     ci.ld = ld                                                 # (LD: the analysis' signal test, G1-C)
     ci.styleCheck = ld.debugstatus_styleCheck                  # (debugstatus.styleCheck)
@@ -4048,7 +4048,7 @@ function clause_ndet(
         end
         proc = get_procedure_find(gd, ld, head)             # get_procedure(head, &proc, 0, GP_FIND)
         proc === nothing && return FFALSE
-        def = proc.definition                               # getProcDefinition(proc)
+        def = getLocalProcDefinition(gd, ld, proc.definition) # getProcDefinition(proc)
         if !isDefinedProcedure(gd, proc) && (def.flags & P_AUTOLOAD) != 0
             def = trapUndefined(gd, ld, def)
         end
@@ -4265,7 +4265,7 @@ function pl_nth_clause3_va(
     if ctl == FRG_FIRST_CALL
         proc = get_procedure_find(gd, ld, p)                # get_procedure(p, &proc, 0, GP_FIND)
         (proc === nothing || (proc.definition.flags & P_FOREIGN) != 0) && return FFALSE
-        def = proc.definition                               # getProcDefinition(proc)
+        def = getLocalProcDefinition(gd, ld, proc.definition) # getProcDefinition(proc)
         dref = pushPredicateAccessObj!(ld, gd, def)
         generation = dref.generation
         cref = def.impl_clauses.first_clause
@@ -4533,7 +4533,7 @@ function assert_term!(
         clause = rc
         break
     end
-    def = proc.definition                                       # getProcDefinition(proc)
+    def = getLocalProcDefinition(gd, ld, proc.definition)       # getProcDefinition(proc)
 
     # If loc is defined, we are called from '$record_clause'/2. This code takes care of
     # reconsult, redefinition, etc.
@@ -4550,7 +4550,7 @@ function assert_term!(
         clause.owner_no = UInt32(of.index)
 
         overruleImportedProcedure(gd, ld, proc, mhead) || return nothing   # error: freeClause
-        def = proc.definition                                   # may be changed
+        def = getLocalProcDefinition(gd, ld, proc.definition)   # def = getProcDefinition(proc), read again (THR-TL1)
 
         if proc !== of.current_procedure
             if _impl_any_defined(def)

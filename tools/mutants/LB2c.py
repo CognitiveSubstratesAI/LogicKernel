@@ -351,11 +351,8 @@ end
 ''',
          new=''''''),
     dict(id="LB2-85 redefineProcedure: a thread-local predicate has no clauses (the local definition is not looked at)", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''        first = if (def.flags & P_THREAD_LOCAL) != 0
-            _hasLocalClausesDefinition(gd, def)
-        else
-            hasClausesDefinition(gd, def)
-        end''',
+         old='''        def = getLocalProcDefinition(gd, ld, def)
+        first = hasClausesDefinition(gd, def)''',
          new='''        first = hasClausesDefinition(gd, def)'''),
     dict(id="LB2-86 redefineProcedure: a thread-local predicate another file defines is not refused", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
          old='''    elseif (def.flags & P_THREAD_LOCAL) != 0
