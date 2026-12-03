@@ -15,7 +15,8 @@
 #     alias again after the join (free_thread_info's unalias; swipl: the alias is free once the thread is joined);
 #   * tc13 (THR-C2, swipl p6) the at_exit(Goal) option runs with the status already set: thread_property(Me, status(S)) in the hook is exited(foo);
 #     tc14 (p2) the exit hooks run newest first (the option's hook, registered at the creation, last); tc15 (p3) SIG_PLHALT raised in a thread
-#     blocked in thread_get_message/1 under catch/3: the recovery sees unwind(halt(3)); tc16 exitPrologThreads with one blocked thread: true, the
+#     blocked in thread_get_message/1 under catch/3: the recovery sees unwind(halt(3)), alertThread answers 1 (a queue wait) or -1 (tc17);
+#     tc16 exitPrologThreads with one blocked thread (and an engine, left alone; a stale acknowledgement dropped; halt_grace_time): true, the
 #     thread's record freed, exit_requested EXIT_REQ_PROCESS, the semaphore drained; tc17 (p5) a joiner of a blocked thread: both end, true;
 #     tc18 (m1) a mutex locked by a thread that ended stays locked by it (10.1.20) and mutex_trylock fails; tc19 (p1, p7) the status of
 #     thread_exit(foo), throw(bar), fail, true.
@@ -54,6 +55,9 @@ tc_go(T) :- thread_send_message(T, go).
 tc_lock :- mutex_lock(tc_m).
 tc_mutex_count(N) :- mutex_property(tc_m, status(locked(_, N))).
 tc_trylock :- mutex_trylock(tc_m).
+tc_engine :- engine_create(X, member(X, [a, b]), E), assertz(tc_ev(E)).
+tc_engine_done :- retract(tc_ev(E)), engine_destroy(E).
+:- dynamic tc_ev/1.
 """
 
 "A booted kernel with the prelude consulted: `(gd, ld)`, `ld.GD` set (the functions run outside a query)."
@@ -351,6 +355,8 @@ end
     rc, idr = _create(ld, _c(:tc_wait_catch, _s(:main)), _c(:alias, _s(:tc_h2)))
     @test rc == LK.FTRUE
     tid, _ = _tc_wait_blocked(gd, ld, idr)
+    task = gd.thread.infos[tid].task::Task
+    @test LK.alertThread(gd, gd.thread.infos[tid]) == 1                     # a reader of a queue is woken (it rescans and waits again)
     gd.halt_status = 3
     @test LK.PL_thread_raise(gd, tid, LK.SIG_PLHALT)
     @test lk_eq(
@@ -358,8 +364,14 @@ end
         _c(:tc_take, _s(:main), _c(:caught, _c(:unwind, _c(:halt, _i(3)))))
     )
     gd.halt_status = 0
-    rc, _ = _join(ld, idr)
-    @test rc == LK.FTRUE
+    @test timedwait(() -> istaskdone(task), 10.0) === :ok
+    if istaskdone(task)
+        rc, _ = _join(ld, idr)
+        @test rc == LK.FTRUE
+    end
+    resv = LK.alloc_thread(gd)                                              # a RESERVED record has a local data but no thread yet
+    @test !LK.PL_thread_raise(gd, resv.pl_tid, LK.SIG_PLHALT)
+    LK.free_thread_info(gd, resv)
     @test !LK.PL_thread_raise(gd, 0, LK.SIG_PLHALT)                         # no thread 0
     @test !LK.PL_thread_raise(gd, gd.thread.highest_id + 1, LK.SIG_PLHALT)  # no such thread
     LK.PL_close_foreign_frame(ld, fid)
@@ -372,12 +384,22 @@ end
     rc, idr = _create(ld, _c(:tc_wait_catch, _s(:main)), _c(:alias, _s(:tc_h3)))
     @test rc == LK.FTRUE
     tid, cld = _tc_wait_blocked(gd, ld, idr)
+    @test LK.halt_grace_time(gd, ld) == 1.0                                 # the flag halt_grace_time (swipl: 1.0)
+    @test _tc_ask(ld, _c(:set_prolog_flag, _s(:halt_grace_time), lk_gnd(_P, 2.5))) !== nothing
+    @test LK.halt_grace_time(gd, ld) == 2.5
+    @test _tc_ask(ld, _c(:set_prolog_flag, _s(:halt_grace_time), lk_gnd(_P, 1.0))) !== nothing
+    @test _tc_ask(ld, _s(:tc_engine)) !== nothing                           # an engine is no thread: exitPrologThreads leaves it alone
+    put!(gd.thread.sem_canceled, 1)                                         # a stale acknowledgement: sem_init(0) drops it
     gd.halt_status = 3
-    @test LK.exitPrologThreads(gd, ld)
+    t = @elapsed ok = LK.exitPrologThreads(gd, ld)
     gd.halt_status = 0
+    @test ok
+    @test t < 0.9                                                           # the acknowledgement ends the wait, not the grace time
     @test gd.thread.infos[tid] === nothing                                  # acknowledged: the thread freed its own record
     @test cld.thread_exit_requested == LK.EXIT_REQ_PROCESS
+    @test cld.thread_alert_type == 0                                        # dispatch_cond_wait cleared the alert fields
     @test !isready(gd.thread.sem_canceled)
+    @test _tc_ask(ld, _s(:tc_engine_done)) !== nothing
     @test lk_eq(
         _tc_take(ld, _c(:caught, _tcv())),
         _c(:tc_take, _s(:main), _c(:caught, _c(:unwind, _c(:halt, _i(3)))))
@@ -397,6 +419,7 @@ end
     ta, _ = _tc_wait_blocked(gd, ld, ida)
     tb = LK.get_thread(gd, ld, idb, false)
     @test timedwait(() -> gd.thread.infos[ta].joining_by != 0, 30.0) === :ok   # the joiner holds the join
+    @test LK.alertThread(gd, gd.thread.infos[tb]) == -1                     # the joiner waits on no queue: nothing to alert
     gd.halt_status = 3
     @test LK.exitPrologThreads(gd, ld)
     gd.halt_status = 0
