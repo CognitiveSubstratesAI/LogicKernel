@@ -1828,6 +1828,64 @@ function pthread_join_interruptible(ld::PL_local_data{T}, task::Task)::Int where
     end
 end
 
+# PORT: pl-thread.c alertThread
+# (swipl-devel 18168e62, src/pl-thread.c:1832-1890; the O_PLMT branch, without STDC_CV_ALERT)
+# THE BROADCAST AFTER L_ALERT (DIVERGES): Julia's `notify` needs the condition's lock, the queue's mutex. The waiter holds that mutex
+# when it takes L_ALERT (the tail of `dispatch_cond_wait`), so taking it under L_ALERT would block forever by lock order: the condition
+# is read under L_ALERT and broadcast after L_ALERT is released, holding the queue's mutex. A broadcast that reaches a waiter which has
+# left (or a later waiter of the same queue) is a spurious wake: each rescans and waits again, as upstream's ALERT_LOCK_CV comment
+# accepts for its own race. The tail has no `pthread_kill(SIG_ALERT)` (no OS signal reaches a Julia Task): -1, upstream's answer when
+# no alert can be sent, which `PL_thread_raise` counts as success (`!= false`). `ld` is the record's local data (the caller checks it).
+"Wake the thread of `info` from the queue wait it is in: 1 (`true`) when woken, -1 when it waits on nothing (pl-thread.c `alertThread`)."
+function alertThread(gd::PL_global_data{T}, info::PL_thread_info{T})::Int where {T}
+    ld = info.thread_data::PL_local_data{T}         # PL_local_data_t *ld = info->thread_data
+    if ld.thread_alert_type != 0                    # if ( ld->thread.alert.type )
+        done = false
+        cond = nothing
+        PL_LOCK(gd, L_ALERT)
+        if ld.thread_alert_type == ALERT_QUEUE_RD   # case ALERT_QUEUE_RD: cv_broadcast(&ld->thread.alert.obj.queue->cond_var)
+            cond = (ld.thread_alert_queue::message_queue{T}).cond_var
+            done = true
+        elseif ld.thread_alert_type == ALERT_QUEUE_WR   # case ALERT_QUEUE_WR: cv_broadcast(&...->drain_var)
+            cond = (ld.thread_alert_queue::message_queue{T}).drain_var
+            done = true
+        end
+        PL_UNLOCK(gd, L_ALERT)
+        if cond !== nothing                         # the broadcast, after L_ALERT (see above)
+            lock(cond)
+            try
+                notify(cond; all = true)
+            finally
+                unlock(cond)
+            end
+        end
+        done && return 1                            # if ( done ) return true
+    end
+    return -1
+end
+
+# PORT: pl-thread.c PL_thread_raise
+# (swipl-devel 18168e62, src/pl-thread.c:1907-1937)
+# THE LOCAL DATA HOLD (DIVERGES): no `acquire_ldata`/`release_ldata` (upstream's (*) hack against the local data being freed meanwhile):
+# the local data read once is kept alive by Julia's collector. No `ld->magic` (the kernel's local data has no magic word: the type test
+# is the check). `raiseSignal` is `raiseGcSignal!` (src/pl-gc.jl: the pending bit and ALERT_SIGNAL, any signal). The main thread has
+# no record here (`gd.thread.infos[1]` stays `nothing`): a signal to thread 1 answers false (left to THR-SIG1).
+"Raise the signal `sig` in thread `tid` and wake it from a queue wait; false when `tid` names no live thread (pl-thread.c)."
+function PL_thread_raise(gd::PL_global_data{T}, tid::Int, sig::Int)::Bool where {T}
+    if tid >= 1 && tid <= gd.thread.highest_id
+        info = gd.thread.infos[tid]                 # PL_thread_info_t *info = GD->thread.threads[tid]
+        if info !== nothing && info.status != PL_THREAD_UNUSED && info.status != PL_THREAD_RESERVED
+            ld = info.thread_data
+            return ld isa PL_local_data{T} &&       # rc = ( ld && ld->magic == LD_MAGIC &&
+                raiseGcSignal!(ld, sig) &&          #        raiseSignal(ld, sig) &&
+                alertThread(gd, info) != 0          #        (alertThread(info) != false) )
+        else
+            return false
+        end
+    end
+    return false
+end
+
 # PORT: pl-thread.c thread_join as pl_thread_join
 # (PRED_IMPL("thread_join", 2, thread_join, 0), pl-thread.c:2913-2986 at the pin)
 # DIVERGES (THR-C1a): the CAS on `joining_by` and on `status` are made under L_THREAD (the fields are plain). The main thread has no

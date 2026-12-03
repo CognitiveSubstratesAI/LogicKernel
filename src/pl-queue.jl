@@ -636,14 +636,23 @@ function cv_timedwait(
 end
 
 # PORT: pl-thread.c dispatch_cond_wait
-# DIVERGES: no `LD->thread.alert` (the object a signal would wake the thread from): left out until the signals step.
+# (swipl-devel 18168e62, src/pl-thread.c:4895-4916) Since THR-C2 `LD->thread.alert` names the queue and the condition the thread waits
+# on, so that `alertThread` (src/pl-thread.jl) can wake it; both are cleared under L_ALERT after the wait.
 "Wait on the queue's `cond_var` (`QUEUE_WAIT_READ`) or `drain_var` (`QUEUE_WAIT_DRAIN`); a `CV_*` code (pl-thread.c)."
 function dispatch_cond_wait(
     ld::PL_local_data{T}, queue::message_queue{T}, wait::Int, deadline::Float64, retry_every::Float64
 )::Int where {T}
-    return cv_timedwait(
+    gd = _query_gd(ld)
+    ld.thread_alert_queue = queue                                       # LD->thread.alert.obj.queue = queue
+    ld.thread_alert_type = wait == QUEUE_WAIT_READ ? ALERT_QUEUE_RD : ALERT_QUEUE_WR
+    rc = cv_timedwait(
         ld, queue, wait == QUEUE_WAIT_READ ? queue.cond_var : queue.drain_var, deadline, retry_every
     )
+    PL_LOCK(gd, L_ALERT)
+    ld.thread_alert_type = 0
+    ld.thread_alert_queue = nothing
+    PL_UNLOCK(gd, L_ALERT)
+    return rc
 end
 
 # PORT: pl-thread.c timeout_options
