@@ -4326,6 +4326,13 @@ _index_entry_points(T) = (
     (LK.get_char2, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.peek, Tuple{LK.PL_local_data{T}, Int, Int, Symbol}, false),
     (LK.skip, Tuple{LK.PL_local_data{T}, Int, Int}, false),
+    # PORT-H1 — pending input (pl-file.c): fill_buffer/1, read_pending_codes/3, read_pending_chars/3, peek_string/3
+    (LK.unifyDiffList, Tuple{LK.PL_local_data{T}, Int, Int, Vector{Int}, Bool}, false),
+    (LK.read_pending_input, Tuple{LK.PL_local_data{T}, Int, Int, Int, Bool}, false),
+    (LK.pl_read_pending_codes3_va, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false),
+    (LK.pl_read_pending_chars3_va, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false),
+    (LK.pl_peek_string3_va, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false),
+    (LK.pl_fill_buffer1_va, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false),
     (LK.getSingleChar, Tuple{LK.PL_local_data{T}, LK.IOSTREAM, Bool}, false),
     (LK.PL_encoding_to_atom, Tuple{Type{T}, LK.IOENC}, false),
     (LK.unicode_atoms_to_atom, Tuple{Type{T}, LK.Sunicode_atoms_t}, false),
@@ -6352,6 +6359,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # SEEK — pending input (pl-stream.c)
     (LK.Sread_pending, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, false),
     (LK.Spending, Tuple{LK.IOSTREAM}, false),
+    # PORT-H1 — the helpers of read_pending_input and peek_string (pl-file.c)
+    (LK.re_buffer, Tuple{LK.IOSTREAM, Vector{UInt8}, Int, Int}, false),
+    (LK.skip_cr, Tuple{LK.IOSTREAM}, false),
+    (LK.get_ucs2_buf, Tuple{Vector{UInt8}, Int, Bool}, false),
+    (LK.peek_string_text, Tuple{LK.IOSTREAM}, false),
     # SEEK — the seek layer (pl-stream.c)
     (LK.Sunit_size, Tuple{LK.IOSTREAM}, false),
     (LK.S_has_seek, Tuple{LK.IOSTREAM}, false),
