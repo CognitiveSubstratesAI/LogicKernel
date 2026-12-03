@@ -615,21 +615,32 @@ function PL_thread_at_exit(
 end
 
 # PORT: pl-thread.c freePrologThread
-# (the exit hooks and the release of the thread record; `after_fork` is false)
+# (swipl-devel 18168e62, src/pl-thread.c:722-868; `after_fork` is false, `threads_ready` holds: no post-mortem call)
 # DIVERGES: the engine's local data is dropped by the garbage collector (`freeStacks`, `freePrologLocalData`, `cleanupLocalDefinitions`,
-# the thread's statistics are not kept: no pool; the message queue is destroyed and its entry of `gd.thread_queues` deleted under
-# L_THREAD, as upstream); `startCritical`/`endCritical` block signals (none here) and
+# `releaseReservedAtoms`, `freeThreadSignals`, `maybe_free_local_data`); the thread's statistics are not kept (`info->statistics` and
+# `GD->statistics.thread_cputime` have no field); the message queue is destroyed and its entry of `gd.thread_queues` deleted under
+# L_THREAD, as upstream; `startCritical`/`endCritical` block signals (none here) and
 # the test `ld->stacks.argument.base` (stacks initialised) is always true: `_bare_local_data` makes them; `info->in_exit_hooks` has no field
 # (nothing reads it). What upstream writes to
 # `Serror` is collected on the local data's `messages` (`_qlf_Sdprintf!`, `_qlf_pl_write!`: the term unquoted, no newline flag).
-# The thread is an engine: `ld` is `LD` at the call (`PL_destroy_engine` sets the engine), so `this_thread_exit` is raised.
-"Run the exit events of the engine `ld` (`this_thread_exit`, `thread_exit`) and release its thread record (pl-thread.c `freePrologThread`)."
+# `ld` is `LD` at the call (a thread calls it from `start_thread`, `PL_destroy_engine` sets the engine), so `this_thread_exit` is raised.
+# `acquire_ldata(creator)` is a single read of the creator's local data (kept alive by Julia's collector). An acknowledged exit
+# (`EXIT_REQ_PROCESS`, set by exitPrologThreads) has no `pthread_detach` (a Task needs none); `sem_post` is a `put!` on
+# `gd.thread.sem_canceled`. THE ENGINE TAIL (DIVERGES): `_create_engine` does not count `threads_created` and `_destroy_engine!`
+# drops the record itself, so for an engine `threads_finished++`, `free_thread_info` and `ld->thread.info = NULL` are left out (path:
+# count engines in `_create_engine` and let this function free them; row: statistics after engine_destroy). THE MUTEX RELEASE: as at
+# the pin, a mutex the thread holds stays locked by it (oracle 10.1.20: `locked(<thread>,1)`); 11.1.0 unlocks them here
+# (af9e2e7e pl-thread.c:782-786 calling pl-mutex.c:493-520), for the af9e2e7e sync.
+"Run the exit events of the thread or engine `ld` (`this_thread_exit`, `thread_exit`) and release its thread record (pl-thread.c `freePrologThread`)."
 function freePrologThread!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, info::PL_thread_info{T}
 )::Nothing where {T}
+    PL_LOCK(gd, L_THREAD)                                   # the !after_fork branch
     if info.status == PL_THREAD_RUNNING
         info.status = PL_THREAD_EXITED                      # foreign pthread_exit()
     end
+    acknowledge = ld.thread_exit_requested == EXIT_REQ_PROCESS
+    PL_UNLOCK(gd, L_THREAD)
     rc1 = callEventHook(gd, ld, PLEV_THIS_THREAD_EXIT)      # `LD == ld`
     rc2 = callEventHook(gd, ld, PLEV_THREAD_EXIT, info)
     if (!rc1 || !rc2) && ld.exception_term != 0
@@ -637,13 +648,31 @@ function freePrologThread!(
         _qlf_pl_write!(ld, ld.exception_term)               # PL_write_term(Serror, exception_term, 1200, PL_WRT_QUOTED|PL_WRT_NEWLINE)
         PL_clear_exception(ld)
     end
-    PL_LOCK(gd, L_THREAD)                                   # the !after_fork branch
+
+    creator = ld.thread_creator                             # if ( ld->thread.creator && (ldcreator = acquire_ldata(ld->thread.creator)) )
+    if creator !== nothing
+        ldcreator = creator.thread_data
+        if ldcreator isa PL_local_data{T} && ldcreator.thread_seq_id == ld.thread_creator_seq_id
+            info.joined_by_creator = true
+        end
+    end
+
+    PL_LOCK(gd, L_THREAD)
+    if !info.is_engine                                      # THE ENGINE TAIL (DIVERGES), see above
+        gd.statistics_threads_finished += 1                 # GD->statistics.threads_finished++
+    end
     q = get(gd.thread_queues, info.pl_tid, nothing)
     q === nothing || destroy_thread_message_queue(q)        # destroy_thread_message_queue(&ld->thread.messages)
     delete!(gd.thread_queues, info.pl_tid)
     info.thread_data = nothing                              # avoid a loop
     info.has_tid = false                                    # needed?
     PL_UNLOCK(gd, L_THREAD)
+
+    if !info.is_engine                                      # THE ENGINE TAIL (DIVERGES)
+        (info.detached || acknowledge) && free_thread_info(gd, info)
+        ld.thread_info = nothing                            # ld->thread.info = NULL
+    end
+    acknowledge && put!(gd.thread.sem_canceled, 1)          # sem_post(sem_canceled_ptr)
     return nothing
 end
 
@@ -1638,8 +1667,8 @@ end
 # DIVERGES (THR-C1a): the body of a Julia Task, not a pthread: no `blockSignal(SIGINT)`, `set_system_thread_id`, `CStackSize` or
 # `set_os_thread_name`; `initialise_thread` is `alloc_thread`'s `_bare_local_data` (the stacks exist). `update_debug_mode_from_class`
 # is left out (no `GD->thread.debug_classes`). The cleanup handler (`pthread_cleanup_push(free_prolog_thread)`) is the `finally`:
-# `freePrologThread!` (the exit events, the thread's queue), then the part of upstream's freePrologThread the engine form leaves out:
-# `threads_finished++` under L_THREAD and `free_thread_info` of a detached thread. A Julia error escapes to the Task (thread_join
+# `freePrologThread!` (the exit events, the thread's queue, `threads_finished++`, `free_thread_info` of a detached or acknowledged
+# thread; since THR-C2 all in freePrologThread!, as upstream). A Julia error escapes to the Task (thread_join
 # rethrows it): a kernel fault is not turned into a Prolog status.
 "Run the thread `info`: `\$thread_init`, the `thread_start` event, its goal; record the completion (pl-thread.c `start_thread`)."
 function start_thread(gd::PL_global_data{T}, info::PL_thread_info{T})::Bool where {T}
@@ -1696,11 +1725,6 @@ function start_thread(gd::PL_global_data{T}, info::PL_thread_info{T})::Bool wher
         PL_close_foreign_frame(ld, fid)
     finally
         freePrologThread!(gd, ld, info)                 # pthread_cleanup_pop(1): free_prolog_thread
-        PL_LOCK(gd, L_THREAD)
-        gd.statistics_threads_finished += 1             # GD->statistics.threads_finished++ (freePrologThread, pl-thread.c:816-818)
-        release = info.detached
-        PL_UNLOCK(gd, L_THREAD)
-        release && free_thread_info(gd, info)           # if ( info->detached ) free_thread_info(info)
     end
     return true
 end
