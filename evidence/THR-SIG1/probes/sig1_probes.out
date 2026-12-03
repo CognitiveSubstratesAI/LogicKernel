@@ -1,0 +1,19 @@
+s1: sig_ran got(hello) true
+s2: exception(stop)
+s3: a b c true
+s4: caught(boom) true
+s5: caught error(existence_error(thread,<thread>(2,0x5cf542edc7f0)),context(system:thread_signal/2,_6714))
+s5 status: true
+s6a: caught error(existence_error(thread,nosuchthread),context(system:thread_signal/2,_6842))
+s6b: caught error(existence_error(thread,99999),context(system:thread_signal/2,_6958))
+s6c: caught error(existence_error(thread,<thread>(2,0x5cf542edc870)),context(system:thread_signal/2,_7076))
+s7a: caught error(instantiation_error,context(system:thread_signal/2,_7190))
+s7b: caught error(type_error(thread,f(x)),context(system:thread_signal/2,_7314))
+s7c: caught error(domain_error(signal,0),context(system:thread_signal/2,_7436))
+s7d: caught error(domain_error(signal,99),context(system:thread_signal/2,_7552))
+s7f: caught error(domain_error(signal,42),context(system:thread_signal/2,_7716))
+s7 status: exception(error(instantiation_error,context(system:thread_get_message/1,_7746)))
+s8: got(x) true
+s9: not ran
+foo(2) ran
+s10: pending([foo(1)]) removed([foo(1)]) pending2([]) true

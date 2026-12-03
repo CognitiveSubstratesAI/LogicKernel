@@ -617,7 +617,7 @@ end
 # PORT: pl-thread.c freePrologThread
 # (swipl-devel 18168e62, src/pl-thread.c:722-868; `after_fork` is false, `threads_ready` holds: no post-mortem call)
 # DIVERGES: the engine's local data is dropped by the garbage collector (`freeStacks`, `freePrologLocalData`, `cleanupLocalDefinitions`,
-# `releaseReservedAtoms`, `freeThreadSignals`, `maybe_free_local_data`); the thread's statistics are not kept (`info->statistics` and
+# `releaseReservedAtoms`, `maybe_free_local_data`; since THR-SIG1 `freeThreadSignals` is called, at upstream's place); the thread's statistics are not kept (`info->statistics` and
 # `GD->statistics.thread_cputime` have no field); the message queue is destroyed and its entry of `gd.thread_queues` deleted under
 # L_THREAD, as upstream; `startCritical`/`endCritical` block signals (none here) and
 # the test `ld->stacks.argument.base` (stacks initialised) is always true: `_bare_local_data` makes them; `info->in_exit_hooks` has no field
@@ -649,6 +649,7 @@ function freePrologThread!(
         PL_clear_exception(ld)
     end
 
+    freeThreadSignals(ld)                                   # freeThreadSignals(ld)  (THR-SIG1)
     creator = ld.thread_creator                             # if ( ld->thread.creator && (ldcreator = acquire_ldata(ld->thread.creator)) )
     if creator !== nothing
         ldcreator = creator.thread_data
@@ -1343,11 +1344,13 @@ end
 # PORT: pl-thread.c thread_tid_property
 # DIVERGES: an engine runs on the thread that entered it, so its id is that of the calling thread (upstream records it when the engine is
 # entered: `set_system_thread_id`, activate_interactor); the main thread (no record) always has one, as upstream's `has_tid` of main.
+# THE THREAD'S OWN ID (DIVERGES, THR-SIG1): `start_thread` sets `has_tid` (set_system_thread_id) but the record keeps no `pid`, so only
+# the calling thread's own record (and an engine's) answers; another running thread's property fails, as before `has_tid` was set.
 "`system_thread_id(Id)`: the operating system's id of the thread, while it is entered (pl-thread.c)."
 function thread_tid_property(
     ld::PL_local_data{T}, info::Union{Nothing, PL_thread_info{T}}, prop::term_t
 )::Bool where {T}
-    if info === nothing || info.has_tid
+    if info === nothing || (info.has_tid && (info.is_engine || info === ld.thread_info))
         tid = system_thread_id()
         tid != -1 && return PL_unify_integer(ld, prop, tid)
     end
@@ -1664,7 +1667,8 @@ function set_thread_completion(
 end
 
 # PORT: pl-thread.c start_thread
-# DIVERGES (THR-C1a): the body of a Julia Task, not a pthread: no `blockSignal(SIGINT)`, `set_system_thread_id`, `CStackSize` or
+# DIVERGES (THR-C1a): the body of a Julia Task, not a pthread: no `blockSignal(SIGINT)`, `CStackSize` or
+# `set_system_thread_id` beyond its `has_tid = true` (THR-SIG1: thread_signal/2 wakes a waiting thread only when it is set), no
 # `set_os_thread_name`; `initialise_thread` is `alloc_thread`'s `_bare_local_data` (the stacks exist). `update_debug_mode_from_class`
 # is left out (no `GD->thread.debug_classes`). The cleanup handler (`pthread_cleanup_push(free_prolog_thread)`) is the `finally`:
 # `freePrologThread!` (the exit events, the thread's queue, `threads_finished++`, `free_thread_info` of a detached or acknowledged
@@ -1673,6 +1677,7 @@ end
 "Run the thread `info`: `\$thread_init`, the `thread_start` event, its goal; record the completion (pl-thread.c `start_thread`)."
 function start_thread(gd::PL_global_data{T}, info::PL_thread_info{T})::Bool where {T}
     ld = info.thread_data::PL_local_data{T}
+    info.has_tid = true                                 # set_system_thread_id(info): info->has_tid = true (THR-SIG1)
     try
         PL_LOCK(gd, L_THREAD)
         info.status = PL_THREAD_RUNNING
@@ -2029,6 +2034,415 @@ function PL_thread_raise(gd::PL_global_data{T}, tid::Int, sig::Int)::Bool where 
     return false
 end
 
+# ── THREAD SIGNALS (pl-thread.c:3619-4038 at the pin 18168e62, O_PLMT; THR-SIG1) ─────────────────────────────────────────────────
+# The queue of `thread_signal/2` goals of a thread is `ld.thread_sig_head`/`thread_sig_tail` (`thread_sig`, src/pl-global.jl). Another
+# thread appends under L_THREAD and raises `SIG_THREAD_SIGNAL`; the owner runs the goals at its next safe point (`handleSignals`,
+# src/pl-setup.jl, dispatching to `executeThreadSignals`). THE MAIN THREAD (DIVERGES): the main thread has no record and its local data
+# is kept nowhere (`gd.thread.infos[1]` is `nothing`), so a signal to it is delivered only when the caller IS the main thread (to the
+# caller's local data); from another thread it is refused by name (NotPortedError), path: THR-FLIP (the main thread's record).
+
+# PORT: pl-thread.c is_alive
+# (swipl-devel 18168e62, src/pl-thread.c:3632-3641)
+"Whether a thread of status `status` can still receive a signal: created or running (pl-thread.c `is_alive`)."
+function is_alive(status::Int)::Bool
+    if status == PL_THREAD_CREATED || status == PL_THREAD_RUNNING   # case PL_THREAD_CREATED: case PL_THREAD_RUNNING:
+        return true
+    else
+        return false
+    end
+end
+
+# ORIGINAL (THR-SIG1, THE MAIN THREAD above): the local data of the alive thread `tid` names, for `thread_signal/2`: the record's, or
+# for the main thread (id 1, no record) the caller's own when the caller is the main thread. `nothing` when the thread is not alive
+# (the caller raises the existence error); the refusal by name when another thread signals the main thread. Call under L_THREAD.
+"The local data a signal to thread `tid` goes to, `nothing` when it is not alive (THR-SIG1; see THE MAIN THREAD)."
+function _thread_signal_target(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, tid::Int
+)::Union{Nothing, PL_local_data{T}} where {T}
+    if tid == 1
+        PL_thread_self(ld) == 1 && return ld
+        PL_UNLOCK(gd, L_THREAD)
+        throw(
+            NotPortedError{T}(
+                mk_sym(T, :thread_signal), "a signal to the main thread from another thread",
+                "THR-FLIP (the main thread's record)"
+            )
+        )
+    end
+    info = gd.thread.infos[tid]
+    info === nothing && return nothing
+    is_alive(info.status) || return nothing
+    return info.thread_data::PL_local_data{T}
+end
+
+# PORT: pl-thread.c thread_signal as pl_thread_signal
+# (swipl-devel 18168e62, src/pl-thread.c:3643-3705; PRED_IMPL("thread_signal", 2, thread_signal, META|PL_FA_ISO))
+# THE INTEGER SIGNAL: follows upstream as is (see the private register). An OS signal number has no bit in the kernel's one-word mask (`raiseGcSignal!` sets only
+# `ALERT_SIGNAL` for it) and no handler runs: the OS signals are the signal owner's (`on_signal/4`, Q10/TH1) (DIVERGES). The record of
+# the goal is made before L_THREAD and dropped when it is not queued (`PL_erase`: Julia's collector frees it). The main thread: see above.
+"`thread_signal(+Thread, :Goal)`: make `Thread` run `Goal` at its next safe point (pl-thread.c)."
+function pl_thread_signal(ld::PL_local_data{T}, A1::term_t, A2::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    thread = A1
+    goal = A2
+
+    ok, m = PL_strip_module(gd, ld, goal, 0, goal)       # if ( !PL_strip_module(goal, &m, goal) ) return false;
+    ok || return FFALSE
+
+    sig = PL_get_integer(ld, goal)
+    if sig !== nothing                                  # if ( PL_get_integer(goal, &sig) )
+        if sig >= 1 && sig < SIG_ATOM_GC
+            PL_LOCK(gd, L_THREAD)
+            tid = get_thread(gd, ld, thread, true)      # rc = get_thread(thread, &info, true);
+            if tid != 0
+                tld = _thread_signal_target(gd, ld, tid)
+                if tld === nothing                      # if ( rc && !(rc=is_alive(info->status)) )
+                    PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
+                end
+                if tid == 1
+                    raiseGcSignal!(ld, sig)             # (the main thread, the caller: PL_thread_raise of its own local data)
+                else
+                    PL_thread_raise(gd, tid, sig)       # PL_thread_raise(info->pl_tid, sig);
+                end
+            end
+            PL_UNLOCK(gd, L_THREAD)
+            return FTRUE                                # return true;
+        else
+            return PL_domain_error(ld, "signal", goal) ? FTRUE : FFALSE
+        end
+    end
+
+    sg = thread_sig{T}(nothing, m, PL_record(ld, goal), false)  # sg = allocHeapOrHalt(...); sg->goal = PL_record(goal)
+    queued = false
+
+    PL_LOCK(gd, L_THREAD)
+    tid = get_thread(gd, ld, thread, true)              # rc = get_thread(thread, &info, true);
+    rc = tid != 0
+    tld = nothing
+    if rc
+        tld = _thread_signal_target(gd, ld, tid)
+        if tld === nothing                              # if ( rc && !(rc=is_alive(info->status)) )
+            rc = PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
+        end
+    end
+
+    if rc && tld !== nothing
+        tail = tld.thread_sig_tail
+        if tld.thread_sig_head === nothing || tail === nothing   # if ( !ld->thread.sig_head )
+            tld.thread_sig_head = sg
+            tld.thread_sig_tail = sg
+        else
+            tail.next = sg                              # ld->thread.sig_tail->next = sg;
+            tld.thread_sig_tail = sg
+        end
+        queued = true                                   # sg = NULL;
+        raiseGcSignal!(tld, SIG_THREAD_SIGNAL)          # raiseSignal(ld, SIG_THREAD_SIGNAL);
+        if tid != 1
+            info = gd.thread.infos[tid]::PL_thread_info{T}
+            if info.has_tid && alertThread(gd, info) == 0   # if ( info->has_tid && !alertThread(info) )
+                rc = PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), thread)
+            end
+        end
+    end
+
+    if !queued                                          # if ( sg ) { PL_erase(sg->goal); freeHeap(sg, ...) }
+        PL_erase(sg.goal::record{T})
+    end
+    PL_UNLOCK(gd, L_THREAD)
+
+    return rc ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c updatePendingThreadSignals
+# (swipl-devel 18168e62, src/pl-thread.c:3707-3717; called at the end of resumeAfterException, pl-wam.c:1984, src/pl-wam.jl)
+"Raise `SIG_THREAD_SIGNAL` again when a queued signal is not blocked (pl-thread.c `updatePendingThreadSignals`)."
+function updatePendingThreadSignals(ld::PL_local_data{T})::Nothing where {T}
+    sg = ld.thread_sig_head
+    while sg !== nothing                                # for(sg=LD->thread.sig_head; sg; sg=sg->next)
+        if !sg.blocked
+            raiseGcSignal!(ld, SIG_THREAD_SIGNAL)       # raiseSignal(LD, SIG_THREAD_SIGNAL);
+            break
+        end
+        sg = sg.next
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c siglist
+# (swipl-devel 18168e62, src/pl-thread.c:3720-3727) The list `sig_pending/1` and `sig_remove/2` build: term references (0: not yet
+# made) and the module of the list's context (0: none yet).
+"The state of a list of signal goals being built (pl-thread.c `struct siglist`)."
+mutable struct siglist
+    list::Int                                           # term_t list
+    tail::Int                                           # term_t tail
+    head::Int                                           # term_t head
+    goal::Int                                           # term_t goal
+    m::Int                                              # Module m (an index; 0: NULL)
+end
+
+# PORT: pl-thread.c append_signal
+# (swipl-devel 18168e62, src/pl-thread.c:3730-3755)
+"Append the goal of `sg` to the list of `sl`, qualified when its module is not the list's (pl-thread.c `append_signal`)."
+function append_signal(ld::PL_local_data{T}, sg::thread_sig{T}, sl::siglist)::Bool where {T}
+    gd = _query_gd(ld)
+    if sl.tail == 0
+        sl.tail = PL_copy_term_ref(ld, sl.list)
+        sl.tail == 0 && return false
+        sl.head = PL_new_term_ref(ld)
+        sl.head == 0 && return false
+        sl.goal = PL_new_term_ref(ld)
+        sl.goal == 0 && return false
+        ok, m = PL_strip_module(gd, ld, sl.tail, sl.m, sl.tail)   # PL_strip_module(sl->tail, &sl->m, sl->tail)
+        sl.m = m
+        ok || return false
+    end
+
+    if sg.module_ == sl.m
+        return PL_unify_list(ld, sl.tail, sl.head, sl.tail) &&
+            PL_recorded(ld, sg.goal::record{T}, sl.goal) &&
+            PL_unify(ld, sl.goal, sl.head)
+    else
+        return PL_put_atom(ld, sl.head, gd.modules[sg.module_].atom) &&    # PL_put_atom(sl->head, sg->module->name)
+            PL_recorded(ld, sg.goal::record{T}, sl.goal) &&
+            PL_cons_functor(ld, sl.goal, FUNCTOR_colon2, sl.head, sl.goal) &&
+            PL_unify_list(ld, sl.tail, sl.head, sl.tail) &&
+            PL_unify(ld, sl.goal, sl.head)
+    end
+end
+
+# PORT: pl-thread.c close_signals
+# (swipl-devel 18168e62, src/pl-thread.c:3758-3762)
+"Close the list of `sl` with `[]` (pl-thread.c `close_signals`)."
+function close_signals(ld::PL_local_data{T}, sl::siglist)::Bool where {T}
+    return PL_unify_nil(ld, sl.tail != 0 ? sl.tail : sl.list)
+end
+
+# PORT: pl-thread.c sig_pending as pl_sig_pending
+# (swipl-devel 18168e62, src/pl-thread.c:3764-3787; PRED_IMPL("sig_pending", 1, sig_pending, META))
+"`sig_pending(-List)`: the goals of the signals queued for the calling thread and not yet run (pl-thread.c)."
+function pl_sig_pending(ld::PL_local_data{T}, A1::term_t)::foreign_t where {T}
+    if ld.thread_sig_head !== nothing
+        sl = siglist(A1, 0, 0, 0, 0)                    # struct siglist sl = {0}; sl.list = A1;
+        rc = true
+        sg = ld.thread_sig_head
+        while sg !== nothing
+            if sg.goal !== nothing
+                rc = append_signal(ld, sg, sl)
+                rc || break
+            end
+            sg = sg.next
+        end
+        return rc && close_signals(ld, sl) ? FTRUE : FFALSE
+    else
+        return PL_unify_nil(ld, A1) ? FTRUE : FFALSE
+    end
+end
+
+# PORT: pl-thread.c sig_remove as pl_sig_remove
+# (swipl-devel 18168e62, src/pl-thread.c:3789-3831; PRED_IMPL("sig_remove", 2, sig_remove, META)) The term locations are `-(t + 1)`
+# for a term reference (`valTermRef`, L1e e4).
+"`sig_remove(:Pattern, -List)`: remove the queued signals whose goal unifies with `Pattern`; `List` holds them (pl-thread.c)."
+function pl_sig_remove(ld::PL_local_data{T}, A1::term_t, A2::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    pattern = PL_new_term_ref(ld)
+    ex = PL_new_term_ref(ld)
+    tmp = 0
+    rc = true
+    sl = siglist(0, 0, 0, 0, 0)                         # struct siglist sl = {0};
+
+    ok, m = PL_strip_module(gd, ld, A1, 0, pattern)     # if ( !PL_strip_module(A1, &m, pattern) ) return false;
+    ok || return FFALSE
+    sl.list = A2
+
+    sg = ld.thread_sig_head
+    while sg !== nothing
+        rec = sg.goal
+        if rec !== nothing && sg.module_ == m
+            if tmp == 0
+                tmp = PL_new_term_ref(ld)
+                if tmp == 0
+                    rc = false
+                    break
+                end
+            end
+            if PL_recorded(ld, rec, tmp) && can_unify_cells(ld, -(pattern + 1), -(tmp + 1), ex)
+                rc = append_signal(ld, sg, sl)
+                rc || break
+
+                sg.goal = nothing
+                PL_erase(rec)
+            elseif PL_exception(ld, 0) != 0
+                rc = false
+                break
+            elseif !PL_is_variable(ld, ex)
+                rc = PL_raise_exception(ld, ex)
+                break
+            end
+        end
+        sg = sg.next
+    end
+
+    return rc && close_signals(ld, sl) ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c unblock_signals
+# (swipl-devel 18168e62, src/pl-thread.c:3836-3857; the DEBUG line left out)
+"Mark every queued signal unblocked and raise `SIG_THREAD_SIGNAL` when one was blocked (pl-thread.c `unblock_signals`)."
+function unblock_signals(ld::PL_local_data{T})::Nothing where {T}
+    unblocked = 0
+    sg = ld.thread_sig_head
+    while sg !== nothing
+        if sg.blocked
+            sg.blocked = false
+            unblocked += 1
+        end
+        sg = sg.next
+    end
+    unblocked != 0 && raiseGcSignal!(ld, SIG_THREAD_SIGNAL)  # if ( unblocked ) raiseSignal(LD, SIG_THREAD_SIGNAL);
+    return nothing
+end
+
+# PORT: pl-thread.c signal_is_blocked
+# (swipl-devel 18168e62, src/pl-thread.c:3860-3893; the DEBUG lines left out) THE PROCEDURE CACHE (DIVERGES): upstream keeps
+# `$syspreds:signal_is_blocked/1` in `GD->procedures.signal_is_blocked1` (`_PL_predicate`); here it is looked up at each call
+# (`lookupProcedure` in `lookupModule`, as src/pl-ext.jl's `procedures_tune_gc3`), no database field. The predicate is the booted
+# boot/syspred.pl's (vendor/swipl-devel/boot/syspred.pl:1600-1603).
+"Whether `sig_block/1` blocks the goal of `sg` (calls `\$syspreds:signal_is_blocked/1`); marks it blocked (pl-thread.c)."
+function signal_is_blocked(gd::PL_global_data{T}, ld::PL_local_data{T}, sg::thread_sig{T})::Bool where {T}
+    rc = false
+    pred = lookupProcedure(                             # _PL_predicate("signal_is_blocked", 1, "$syspreds", ...)
+        mk_sym(T, :signal_is_blocked), 1, lookupModule(gd, mk_sym(T, Symbol("\$syspreds")))
+    )
+
+    fid = PL_open_foreign_frame(ld)
+    if fid != 0
+        av = PL_new_term_refs(ld, 1)
+        m = PL_new_term_ref(ld)
+
+        startCritical(ld)                               # do not handle signals
+        rc = PL_put_atom(ld, m, gd.modules[sg.module_].atom) &&
+            PL_recorded(ld, sg.goal::record{T}, av) &&
+            PL_cons_functor(ld, av, FUNCTOR_colon2, m, av) &&
+            PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION | PL_Q_NODEBUG, pred, av)
+        rc = endCritical(ld) && rc
+
+        rc && (sg.blocked = true)
+        PL_discard_foreign_frame(ld, fid)
+    end
+    return rc
+end
+
+# PORT: pl-thread.c sig_unblock as pl_sig_unblock
+# (swipl-devel 18168e62, src/pl-thread.c:3895-3902; PRED_IMPL("$sig_unblock", 0, sig_unblock, 0))
+"`\$sig_unblock`: unblock the queued signals (pl-thread.c; called by `sig_unblock/1`, boot/syspred.pl)."
+function pl_sig_unblock(ld::PL_local_data{T})::foreign_t where {T}
+    unblock_signals(ld)
+    return FTRUE
+end
+
+# PORT: pl-thread.c cleanThreadSignals
+# (swipl-devel 18168e62, src/pl-thread.c:3906-3928) An erased signal (goal `nothing`) is unlinked; Julia's collector frees it.
+"Unlink the run or removed signals from the calling thread's queue, under L_THREAD (pl-thread.c `cleanThreadSignals`)."
+function cleanThreadSignals(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
+    prev = nothing
+    PL_LOCK(gd, L_THREAD)
+    sg = ld.thread_sig_head
+    while sg !== nothing
+        next = sg.next
+        if sg.goal === nothing
+            if prev === nothing
+                ld.thread_sig_head = sg.next            # if ( !(LD->thread.sig_head = sg->next) )
+                sg.next === nothing && (ld.thread_sig_tail = nothing)   # LD->thread.sig_tail = NULL;
+            else
+                prev.next = sg.next                     # if ( !(prev->next = sg->next) )
+                sg.next === nothing && (ld.thread_sig_tail = prev)      # LD->thread.sig_tail = prev;
+            end
+        else
+            prev = sg
+        end
+        sg = next
+    end
+    PL_UNLOCK(gd, L_THREAD)
+    return nothing
+end
+
+# PORT: pl-thread.c executeThreadSignals
+# (swipl-devel 18168e62, src/pl-thread.c:3931-4018; the handler of `SIG_THREAD_SIGNAL`, pl-setup.c:937, called by `_dispatch_gc_signal`,
+# src/pl-setup.jl; the DEBUG lines left out) It opens its own foreign frame first, as upstream: `callProlog` (src/pl-pro.jl) wants
+# `lTop` at that frame's top. The main thread has no record: its local data is alive (THE MAIN THREAD above). A goal runs with the
+# depth limit off and the signals blocked (`startCritical`); an exception it raises is raised again here and ends the loop.
+"Run the calling thread's queued signal goals, up to the last one queued at entry (pl-thread.c `executeThreadSignals`)."
+function executeThreadSignals(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
+    gd = _query_gd(ld)
+    erased = 0
+
+    info = ld.thread_info
+    (info === nothing || is_alive(info.status)) || return nothing  # if ( !is_alive(LD->thread.info->status) ||
+    sg = ld.thread_sig_head                                         #      !(sg=LD->thread.sig_head) ||
+    sg === nothing && return nothing
+    fid = PL_open_foreign_frame(ld)                                 #      !(fid=PL_open_foreign_frame()) ||
+    fid == 0 && return nothing
+    goal = PL_new_term_ref(ld)                                      #      !(goal=PL_new_term_ref()) ) return;
+    goal == 0 && return nothing
+
+    tail = ld.thread_sig_tail
+    while sg !== nothing
+        if sg.blocked ||
+                sg.goal === nothing ||                              # erased
+                signal_is_blocked(gd, ld, sg)
+            sg === tail && break
+            sg = sg.next
+            continue
+        end
+
+        gm = sg.module_
+        rec = sg.goal::record{T}
+        sg.goal = nothing
+        erased += 1
+        rval = PL_recorded(ld, rec, goal)
+        PL_erase(rec)
+
+        rval || break                                   # No signal or no space to handle
+
+        olimit = ld.depth_info_limit                    # size_t olimit = LD->depth_info.limit;
+        ld.depth_info_limit = DEPTH_NO_LIMIT
+        startCritical(ld)
+        exr = Ref(0)
+        rval = callProlog(gd, ld, gm, goal, PL_Q_CATCH_EXCEPTION, exr)
+        rval = endCritical(ld) && rval
+        ld.depth_info_limit = olimit
+        ex = exr[]
+
+        if !rval && ex != 0
+            PL_raise_exception(ld, ex)
+            break
+        end
+
+        sg === tail && break                            # do not process newly added signals
+        sg = sg.next
+    end
+
+    PL_close_foreign_frame(ld, fid)
+    erased != 0 && cleanThreadSignals(gd, ld)
+    return nothing
+end
+
+# PORT: pl-thread.c freeThreadSignals
+# (swipl-devel 18168e62, src/pl-thread.c:4020-4033; called by freePrologThread, pl-thread.c:806) THE FREEING (DIVERGES): `freeHeap` is
+# dropping the queue (head and tail `nothing`): Julia's collector frees the nodes; `PL_erase` frees nothing (src/pl-fli.jl).
+"Erase the queued signals of the local data `ld`, which is being freed (pl-thread.c `freeThreadSignals`)."
+function freeThreadSignals(ld::PL_local_data{T})::Nothing where {T}
+    sg = ld.thread_sig_head
+    while sg !== nothing
+        next = sg.next
+        sg.goal === nothing || PL_erase(sg.goal::record{T})
+        sg = next
+    end
+    ld.thread_sig_head = nothing
+    ld.thread_sig_tail = nothing
+    return nothing
+end
+
 # PORT: pl-thread.c thread_join as pl_thread_join
 # (PRED_IMPL("thread_join", 2, thread_join, 0), pl-thread.c:2913-2986 at the pin)
 # DIVERGES (THR-C1a): the CAS on `joining_by` and on `status` are made under L_THREAD (the fields are plain). The main thread has no
@@ -2132,5 +2546,9 @@ const PL_predicates_from_thread_create = (
     PL_extension("thread_detach", 1, pl_thread_detach, PL_FA_ISO),
     PL_extension("thread_join", 2, pl_thread_join, 0x00),
     PL_extension("is_thread", 1, pl_is_thread, 0x00),
-    PL_extension("thread_setconcurrency", 2, pl_thread_setconcurrency, 0x00)
+    PL_extension("thread_setconcurrency", 2, pl_thread_setconcurrency, 0x00),
+    PL_extension("thread_signal", 2, pl_thread_signal, PL_FA_TRANSPARENT | PL_FA_ISO),
+    PL_extension("sig_pending", 1, pl_sig_pending, PL_FA_TRANSPARENT),
+    PL_extension("sig_remove", 2, pl_sig_remove, PL_FA_TRANSPARENT),
+    PL_extension("\$sig_unblock", 0, pl_sig_unblock, 0x00)
 )

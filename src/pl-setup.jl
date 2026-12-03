@@ -244,10 +244,13 @@ end
 # PORT: pl-setup.c dispatch_signal as _dispatch_gc_signal
 # DIVERGES (G1-C, dispatcher decision 1): only the two collector signals have a handler (`PL_signal(SIG_GC|PL_SIGSYNC, gc_handler)` and
 # `SIG_TUNE_GC`'s, pl-setup.c:931-932, both C handlers: `dispatch_signal` calls `sh->handler(sig)` for them); since THR-C2 also
-# `SIG_PLHALT`'s, `halt_handler` (pl-setup.c:935). The rest of `dispatch_signal`
+# `SIG_PLHALT`'s, `halt_handler` (pl-setup.c:935); since THR-SIG1 `SIG_THREAD_SIGNAL`'s, `executeThreadSignals` (pl-setup.c:937,
+# src/pl-thread.jl), which opens its own foreign frame (upstream's `PL_open_signal_foreign_frame` here is left out: no handler of these
+# reads the frame). THE OTHER UNWIND HANDLER (DIVERGES): the handler at pl-setup.c:852, registered for the other unwind signal at
+# pl-setup.c:934, has no arm and its signal is never raised here; path: the signal owner (Q10/TH1). The rest of `dispatch_signal`
 # (Prolog handlers, `PLSIG_THROW`, the frame it opens, the OS signals) is the signal owner's (`on_signal/4`, Q10/TH1); no other bit is raised
 # here, so another number is refused by name.
-"Run the handler of the virtual signal `sig` (pl-setup.c `dispatch_signal`, the collector's two and `SIG_PLHALT`)."
+"Run the handler of the virtual signal `sig` (pl-setup.c `dispatch_signal`: the collector's two, `SIG_PLHALT`, `SIG_THREAD_SIGNAL`)."
 function _dispatch_gc_signal(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
     if sig == SIG_GC
         gc_handler(ld, sig)
@@ -255,6 +258,8 @@ function _dispatch_gc_signal(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
         gc_tune_handler(ld, sig)
     elseif sig == SIG_PLHALT
         halt_handler(ld, sig)
+    elseif sig == SIG_THREAD_SIGNAL
+        executeThreadSignals(ld, sig)
     else
         throw(
             NotPortedError{T}(
@@ -271,20 +276,22 @@ end
 # (pl-setup.c:1225-1270 at the pin)
 # DIVERGES (G1-C, dispatcher decision 1): the pending signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`: one word,
 # `SIGMASK_WORDS` 1, the first signal `SIG_PROLOG_OFFSET`), dispatched by `_dispatch_gc_signal`. `HAS_LD` always holds; `handleSigInt` is not
-# Unix's. `LD->critical` is not kept: its writers (`startCritical`: sig_atomic/1, src/pl-pro.jl; the cleanup handler, src/pl-wam.jl) are
-# themselves left to the signal owner, so a pending collection is served inside such a region where upstream serves it at the next safe
-# point after it; the collector keeps every reachable term, so only the moment of the collection differs.
+# Unix's. `LD->critical` is kept since THR-SIG1 (`ld.critical`, `startCritical`/`endCritical` below): its writers here are the thread
+# signals (`executeThreadSignals`, `signal_is_blocked`, src/pl-thread.jl); sig_atomic/1 (src/pl-pro.jl) and the cleanup handler
+# (src/pl-wam.jl) keep their own DIVERGES lines until they call the pair.
 "Run the handlers of the pending signals; the number handled, or -1 when an exception is pending (pl-setup.c `handleSignals`)."
 function handleSignals(ld::PL_local_data)::Int
     done = 0
     is_signalled(ld) || return 0                    # if ( !is_signalled() ) return 0;
     ld.exception_term != 0 && return -1             # if ( exception_term ) return -1;
-    while ld.gc.sig_pending != 0                    # while( LD->signal.pending[i] )
+    ld.critical != 0 && return 0                    # if ( LD->critical ) return 0;  (THR-SIG1)
+    while (@atomic :monotonic ld.gc.sig_pending) != 0   # while( LD->signal.pending[i] )
         sig = SIG_PROLOG_OFFSET                     # int sig = MINSIGNAL+SIGMASK_WIDTH*i;
         mask = UInt64(1)                            # sigmask_t mask = 1;
         while mask != 0                             # for( ; mask ; mask <<= 1, sig++ )
-            if (ld.gc.sig_pending & mask) != 0
-                ld.gc.sig_pending &= ~mask          # ATOMIC_AND(&LD->signal.pending[i], ~mask);
+            if ((@atomic :monotonic ld.gc.sig_pending) & mask) != 0
+                # ATOMIC_AND(&LD->signal.pending[i], ~mask);
+                modifyproperty!(ld.gc, :sig_pending, &, ~mask, :sequentially_consistent)
                 done += 1
                 _dispatch_gc_signal(ld, sig)        # dispatch_signal(sig, true);
                 ld.exception_term != 0 && return -1 # if ( exception_term ) return -1;
@@ -295,6 +302,24 @@ function handleSignals(ld::PL_local_data)::Int
     end
     done != 0 && updateAlerted(ld)                  # if ( done ) updateAlerted(LD);
     return done
+end
+
+# PORT: pl-setup.c startCritical
+# (swipl-devel 18168e62, src/pl-setup.c:1313-1316) While `ld.critical` is non-zero `handleSignals` handles no signal.
+"Enter a region in which no signal is handled (pl-setup.c `startCritical`)."
+function startCritical(ld::PL_local_data)::Nothing
+    ld.critical += 1                                # LD->critical++;
+    return nothing
+end
+
+# PORT: pl-setup.c endCritical
+# (swipl-devel 18168e62, src/pl-setup.c:1319-1325)
+"Leave a `startCritical` region; false when it was the outermost, a signal is pending and an exception is raised (pl-setup.c `endCritical`)."
+function endCritical(ld::PL_local_data)::Bool
+    ld.critical -= 1                                # --LD->critical
+    # if ( --LD->critical == 0 && LD->alerted && exception_term ) return false;
+    ld.critical == 0 && (@atomic :monotonic ld.alerted) != 0 && ld.exception_term != 0 && return false
+    return true
 end
 
 # PORT: pl-setup.c PL_handle_signals

@@ -3865,6 +3865,17 @@ const SIG_PROLOG_OFFSET = 32
 "The virtual signal asking the run loop to collect (`SIG_PROLOG_OFFSET + VSIG_GC`, pl-incl.h)."
 const SIG_GC = SIG_PROLOG_OFFSET + 1
 
+# PORT: pl-incl.h SIG_ATOM_GC
+# (swipl-devel 18168e62, src/pl-incl.h:2402) The first virtual signal: `thread_signal/2` accepts an integer signal below it (THR-SIG1).
+"The virtual signal of the atom collector, the first one (`SIG_PROLOG_OFFSET + VSIG_ATOM_GC`, pl-incl.h)."
+const SIG_ATOM_GC = SIG_PROLOG_OFFSET + 0
+
+# PORT: pl-incl.h SIG_THREAD_SIGNAL
+# (swipl-devel 18168e62, src/pl-incl.h:2406) Raised by `thread_signal/2` in the target thread; its handler is `executeThreadSignals`
+# (src/pl-thread.jl), dispatched by `_dispatch_gc_signal` (src/pl-setup.jl; THR-SIG1).
+"The virtual signal asking the thread to run its queued `thread_signal/2` goals (`SIG_PROLOG_OFFSET + VSIG_THREAD_SIGNAL`, pl-incl.h)."
+const SIG_THREAD_SIGNAL = SIG_PROLOG_OFFSET + 2
+
 # PORT: pl-incl.h SIG_TUNE_GC
 "The virtual signal asking for the `prolog:tune_gc/3` hook (`SIG_PROLOG_OFFSET + VSIG_TUNE_GC`, pl-incl.h)."
 const SIG_TUNE_GC = SIG_PROLOG_OFFSET + 6

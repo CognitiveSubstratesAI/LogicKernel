@@ -1192,4 +1192,4 @@ end
 # DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (the collector's virtual signals, src/pl-gc.jl `raiseGcSignal!`; G1-C);
 # `HAS_LD` always holds.
 "Is a signal pending (pl-inline.h `is_signalled`)?"
-is_signalled(ld::PL_local_data)::Bool = ld.gc.sig_pending != 0
+is_signalled(ld::PL_local_data)::Bool = (@atomic :monotonic ld.gc.sig_pending) != 0

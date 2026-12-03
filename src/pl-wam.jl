@@ -2809,7 +2809,7 @@ end
 # PORT: pl-wam.c resumeAfterException
 # DIVERGES: `outofstack` is the overflowing stack's name or `nothing` (NULL), `outofstack->gc` its policy's `gc` (`_outofstack_gc`; G1-C decision 2);
 # the `gced_size`s are `ld.gc.global_policy`/`trail_policy`'s; `fr_rewritten` is not kept.
-# NOT PORTED: `clear_low_c_stack` (no C stack) and `updatePendingThreadSignals` (no threads).
+# LEFT OUT: `clear_low_c_stack` (no C stack). Since THR-SIG1 the tail calls `updatePendingThreadSignals` (src/pl-thread.jl).
 """
     resumeAfterException(ld, clear, outofstack)
 
@@ -2851,6 +2851,7 @@ function resumeAfterException(
     end
     ld.exception_processing = false
     ld.outofstack = nothing                         # LD->outofstack = NULL
+    updatePendingThreadSignals(ld)                  # updatePendingThreadSignals()  (O_PLMT; THR-SIG1)
     return nothing
 end
 
@@ -5007,6 +5008,11 @@ function PL_next_solution_guarded(
     if PCc[1] == S_VIRGIN && !_impl_any_defined(DEF) && (DEF.flags & PROC_DEFINED) == 0
         @goto next_instruction                      # we need the autoloader and get back
     end
+    # THE GC SAFEPOINT (DIVERGES, THR-SIG1): Julia's stop-the-world collector needs a safepoint in a loop that does not allocate (a
+    # thread that runs `loop :- loop.` and is signalled by `thread_signal/2` reaches here through `ALERT_SIGNAL`); the poll is
+    # `GC.safepoint()`, taken only when another Julia thread can exist (`Threads.nthreads() > 1`: one thread leaves this code as it was),
+    # allocates nothing. The same line is at the polls of `I_FREDO` and of the clause retry below. Path to close: none in Phase 1.
+    Threads.nthreads() > 1 && GC.safepoint()
     # GC-POINT pl-vmi.c:1958-1984
     #   if ( is_signalled() )
     #   { SAVE_REGISTERS(QID);
@@ -7205,6 +7211,7 @@ function PL_next_solution_guarded(
     #         THROW_EXCEPTION;
     #     }
     #   }
+    Threads.nthreads() > 1 && GC.safepoint()   # THE GC SAFEPOINT (DIVERGES, THR-SIG1; see depart_alerted)
     if (@atomic :monotonic ld.alerted) != 0 && is_signalled(ld)
         if (DEF.flags & P_SIG_ATOMIC) == 0
             @SAVE_REGISTERS(QID)
@@ -7442,6 +7449,7 @@ function PL_next_solution_guarded(
         # reuses when it backtracks, so its two fields are kept in locals around the call. NOT PORTED: the block's other arms,
         # `O_INFERENCE_LIMIT` (call_with_inference_limit/3's owner) and the debugger's redo port with its `clearLocalVariablesFrame(FR)`
         # (pl-vmi.c:6959; DBG1).
+        Threads.nthreads() > 1 && GC.safepoint()   # THE GC SAFEPOINT (DIVERGES, THR-SIG1; see depart_alerted)
         if (@atomic :monotonic ld.alerted) != 0
             if is_signalled(ld)
                 db_sig_cref = db_chp.cref

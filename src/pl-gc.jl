@@ -1301,11 +1301,12 @@ end
 # DIVERGES: the pending virtual signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`), and only the two collector
 # signals (`SIG_GC`, `SIG_TUNE_GC`) are ever raised; `PL_raise` is `raiseSignal(LD, sig)` (pl-wam.c:258-273), whose `WSIGMASK_SET` is the bit
 # and whose compare-and-swap loop sets `ALERT_SIGNAL` in `alerted` (G1-C). True, as upstream's.
-# (swipl-devel 18168e62, src/pl-wam.c:258-273) Since THR-LS1c the loop is upstream's on the `@atomic` field. `sig_pending` stays a plain
-# field and a plain or, where upstream's `WSIGMASK_SET` is an `ATOMIC_OR` (pl-incl.h:2455): DIVERGES, left for a later THR step.
+# (swipl-devel 18168e62, src/pl-wam.c:258-273) Since THR-LS1c the loop is upstream's on the `@atomic` field. Since THR-SIG1 the bit is
+# set by an atomic or on the `@atomic` field `sig_pending`, upstream's `WSIGMASK_SET` (`ATOMIC_OR`, pl-incl.h:2455, sequentially consistent).
 "Raise the virtual signal `sig` (`SIG_GC` or `SIG_TUNE_GC`): its bit of `ld.gc.sig_pending` and `ALERT_SIGNAL` (pl-fli.c `PL_raise`, pl-wam.c `raiseSignal`)."
 function raiseGcSignal!(ld::PL_local_data, sig::Int)::Bool
-    ld.gc.sig_pending |= UInt64(1) << (sig - SIG_PROLOG_OFFSET)  # WSIGMASK_SET(ld->signal.pending, sig)
+    # WSIGMASK_SET(ld->signal.pending, sig): ATOMIC_OR
+    modifyproperty!(ld.gc, :sig_pending, |, UInt64(1) << (sig - SIG_PROLOG_OFFSET), :sequentially_consistent)
     while true                                                  # do { alerted = ld->alerted; }
         alerted = @atomic :monotonic ld.alerted
         # while ( !COMPARE_AND_SWAP_INT(&ld->alerted, alerted, alerted|ALERT_SIGNAL) )
@@ -1318,13 +1319,14 @@ end
 # DIVERGES: see `raiseGcSignal!`.
 "Is the virtual signal `sig` pending (pl-fli.h `PL_pending`)?"
 pendingGcSignal(ld::PL_local_data, sig::Int)::Bool =
-    (ld.gc.sig_pending & (UInt64(1) << (sig - SIG_PROLOG_OFFSET))) != 0
+    ((@atomic :monotonic ld.gc.sig_pending) & (UInt64(1) << (sig - SIG_PROLOG_OFFSET))) != 0
 
 # PORT: pl-fli.c PL_clearsig as clearGcSignal!
 # DIVERGES: see `raiseGcSignal!`. True, as upstream's for a valid signal.
 "Clear the virtual signal `sig` and recompute `alerted` (pl-fli.c `PL_clearsig`)."
 function clearGcSignal!(ld::PL_local_data, sig::Int)::Bool
-    ld.gc.sig_pending &= ~(UInt64(1) << (sig - SIG_PROLOG_OFFSET))  # WSIGMASK_CLEAR(LD->signal.pending, sig)
+    # WSIGMASK_CLEAR(LD->signal.pending, sig): ATOMIC_AND
+    modifyproperty!(ld.gc, :sig_pending, &, ~(UInt64(1) << (sig - SIG_PROLOG_OFFSET)), :sequentially_consistent)
     updateAlerted(ld)                                               # updateAlerted(LD)
     return true
 end

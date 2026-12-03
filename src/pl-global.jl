@@ -6,6 +6,7 @@
 # UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -699,7 +700,10 @@ mutable struct ld_gc
     global_policy::gc_stack_policy                              # ORIGINAL: `LD->stacks.global`'s policy
     trail_policy::gc_stack_policy                               # ORIGINAL: `LD->stacks.trail`'s policy
     local_policy::gc_stack_policy                               # ORIGINAL: `LD->stacks.local`'s policy
-    sig_pending::UInt64                                         # ORIGINAL: the pending virtual signals, bit `sig - SIG_PROLOG_OFFSET`
+    # ORIGINAL: the pending virtual signals, bit `sig - SIG_PROLOG_OFFSET`. `@atomic` since THR-SIG1 (swipl-devel 18168e62,
+    # pl-incl.h:2455 `WSIGMASK_SET` is an `ATOMIC_OR`, pl-setup.c:1253 the clear an `ATOMIC_AND`): another thread raises a bit
+    # (`thread_signal/2`, `PL_thread_raise`) while the owner clears one, and a plain or/and pair would lose one of them.
+    @atomic sig_pending::UInt64
     # ORIGINAL (ALLOC-FIX d, audit D-0971 (4)): the records of ONE collection, kept here and RESET at each use, so a
     # collection allocates nothing. Upstream keeps the counters in `LD->gc` (pl-gc.c:132-151 at the pin 18168e62:
     # `_total_marked`, `_needs_relocation`, `_local_marked`, `_trailcells_deleted`, `_relocation_*`, ...); `vm_state`,
@@ -936,9 +940,23 @@ ld_tabling{T}() where {T} = ld_tabling{T}(
 # (src/pl-proc.jl `autoLoader`, `test_autoload_loop`). Upstream sets both to NULL in `resetProlog` (pl-pro.c:89-90); since R2 TOP1
 # `resetProlog` (src/pl-pro.jl) empties the vector and sets the loop mark to `nothing`, and `query_loop` calls it before every run
 # (this A2 DIVERGES is resolved); a new local data starts empty.
+# Since THR-SIG1: `critical` (`LD->critical`, pl-global.h:522; `startCritical`/`endCritical`, src/pl-setup.jl) and `thread_sig_head`,
+# `thread_sig_tail` (`LD->thread.sig_head`/`sig_tail`: the queued `thread_signal/2` goals, `thread_sig` above), appended last.
 # Since R2 LB6a: `reload_nesting`, upstream's `LD->reload.nesting` (pl-global.h:892-894), appended last: how deeply reconsult is nested, written by
 # `startReconsultFile` (src/pl-srcfile.jl). Upstream's `.generation` is NOT a field of this struct: `gd.reload_generation` is its single copy (see
 # `PL_global_data`; audit D-0416 item 3).
+# PORT: pl-thread.c thread_sig
+# (swipl-devel 18168e62, src/pl-thread.c:3624-3630) One queued `thread_signal/2` goal of a thread (`LD->thread.sig_head`/`sig_tail`).
+# DIVERGES: the module is an index into the database's table (0: none), as `PL_strip_module` returns it; the goal's record is
+# `nothing` where upstream's is NULL (erased: `sig_remove/2`, `executeThreadSignals`).
+"A queued thread signal: the next one, the goal's module and record, and whether it is blocked (pl-thread.c `thread_sig`)."
+mutable struct thread_sig{T}
+    next::Union{Nothing, thread_sig{T}}                         # Next in queue
+    module_::Int                                                # Module for running goal
+    goal::Union{Nothing, record{T}}                             # Goal to run
+    blocked::Bool                                               # Signal is blocked
+end
+
 """
     PL_local_data{T}(gd)
 
@@ -1129,6 +1147,9 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     thread_child_inferences::Int                                # thread.child_inferences: the inferences of the joined children (THR-C1a)
     thread_alert_type::Int                                      # thread.alert.type: what the thread waits on (0: nothing; ALERT_QUEUE_RD/WR; THR-C2)
     thread_alert_queue::Union{Nothing, message_queue{T}}        # thread.alert.obj.queue: the queue it waits on (nothing: none; THR-C2)
+    critical::Int                                               # critical: signals are not handled while non-zero (startCritical; THR-SIG1)
+    thread_sig_head::Union{Nothing, thread_sig{T}}              # thread.sig_head: the first queued thread signal (nothing: none; THR-SIG1)
+    thread_sig_tail::Union{Nothing, thread_sig{T}}              # thread.sig_tail: the last queued thread signal (THR-SIG1)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1277,7 +1298,10 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0.0,                                    # thread.child_cputime (THR-C1a)
         0,                                      # thread.child_inferences (THR-C1a)
         0,                                      # thread.alert.type: no wait (THR-C2)
-        nothing                                 # thread.alert.obj.queue: none (THR-C2)
+        nothing,                                # thread.alert.obj.queue: none (THR-C2)
+        0,                                      # critical: zero (pl-setup.c:109; THR-SIG1)
+        nothing,                                # thread.sig_head: no queued signal (THR-SIG1)
+        nothing                                 # thread.sig_tail (THR-SIG1)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)
