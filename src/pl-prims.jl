@@ -764,6 +764,10 @@ const DU_ATTVAR = 0x04
         elseif isAttVar(c)                          # an attributed variable (AV1)
             return (DU_ATTVAR, c, p)
         else                                        # a value-table word, asserted (AV1)
+            # PORT: pl-trie.c trie_lookup_abstract (`consTagged(var_number, TAGEX_VAR)` in a variable
+            # cell) read by pl-prims.c ph_acyclic_mark (`deRef(p); isTerm(*p)`, via is_acyclic, pl-trie.c:1822)
+            # and pl-data.h deRef (only a reference is followed): a numbered trie variable is not a term.
+            tagex(c) == TAGEX_VAR && return (DU_CELL, word(0), p)
             _is_vword(c) || throw(_cell_word_error(p, c))
             return (DU_VALUE, c, p)
         end
