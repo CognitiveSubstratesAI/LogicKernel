@@ -15,36 +15,39 @@
 #     implementation, ported below) or an incremental MurmurHash masked to 24 bits.
 #
 # DIVERGES (file-wide):
-#   1. ATOMIC DATA. The term interface hides names and payloads, so an atom contributes its
-#      process-independent `sym_hash` where upstream contributes its name (term_hash: the name's
-#      32-bit hash; variant_sha1: length, name and blob type), and a grounded value contributes its
-#      `gnd_key` where upstream contributes the number's or string's bytes; a value with no key
-#      contributes a constant. `sym_hash` and `gnd_key` are the term TYPE's own (src/term_interface.jl), so the
-#      digest of one term differs between the term implementations too (test_bootpred3_swipl.jl compares row bp3v15
-#      by shape on the alt types). So the VALUES are not SWI's (tests/core_lang/test_hash.jl asserts
-#      the properties upstream's pinned values stand for), and upstream's "same digest IFF variant"
-#      holds in one direction: variants ⇒ the same digest. The converse fails only where keys
-#      collide — by chance, for `sym_hash` and for `gnd_key`, which follows the term type's
-#      `gnd_equal` (SWI's identity in the reference type, so `1` and `1.0` hash apart as in SWI; a
-#      type matching by `==` would make them share a digest). Assumes, as every key function does,
-#      that identical grounded values have the same `gnd_key`. The variant hash of a trie blob is identity-based in the
+#   1. ATOMIC DATA is swipl's: an atom contributes its name's 32-bit MurmurHash (term_hash) or its length, name bytes
+#      and type name (variant digests); a number or string contributes its bytes as swipl lays them out (an integer
+#      from PLMINTAGGEDINT to PLMAXTAGGEDINT as one int64, any other integer and a rational as GMP words, a float as
+#      its double, a string as Latin-1 or, when a code exceeds 0xff, UTF-8 in term_hash and UCS-4 in a variant digest),
+#      so the VALUES equal swipl's (the pins of test/core_lang/test_term_hash_pred_swipl.jl). The terms whose bytes the
+#      term interface does not give keep the term TYPE's own keys (src/term_interface.jl): a BLOB atom contributes
+#      its `sym_hash` (a variant digest: its 8 bytes as the name bytes, then the blob type's name), and a grounded
+#      value of kind NUM_OTHER its `gnd_key` (a constant when it has none); for those the digest differs between the
+#      term implementations (a blob's key is the term type's own; no row of test_bootpred3_swipl.jl reads one), and "the same
+#      digest IFF variant" holds in one direction there: variants => the same digest. Assumes, as every key function
+#      does, that identical grounded values have the same `gnd_key`. The variant hash of a trie blob is identity-based in the
 #      kernel; lazy monotonic body re-run counts can differ from swipl 10.1.20 (kernel 22, swipl 30 in FIND/fn04 of
 #      test/core_lang/test_tabling_tb7rows_swipl.jl: a named consequence of this divergence, audit D-0894).
 #   2. HEADS. A compound whose first child is not a symbol has the functor `$expr/n` (Q2,
 #      src/pl-ressymbol.jl), every child an argument: term_hash hashes its name as 0, and
 #      variant_sha1 writes `C` and the child count where upstream writes `T`, name and arity (see
 #      `_comp_shape`).
-#   3. FINITE TREES. Interface terms have no cycles and no attributed variables, and no cells to
-#      mark: no `CYCLE_CONST`/`in_cycle`, no reuse of a shared subterm's hash (a finite shared
-#      subterm rehashes to the same value), no canonical-form rehash of a cyclic term
-#      (`hash_prefix`), no `E_ATTVAR`/`E_CYCLE`/`E_RESOURCE`. Variables are numbered in a map
-#      where upstream overwrites their cells and restores them afterwards.
+#   3. FINITE TREES. The registrations export their argument from its cells first (`export_cells`): an attributed
+#      variable is then a plain variable (term_hash/2 leaves A2 unbound for it, variant_hash/2 numbers it, and
+#      variant_sha1/2 raises `type_error(free_of_attvar, T)` after a `TV_ATTVAR` scan, as upstream's E_ATTVAR). A CYCLIC
+#      argument of variant_hash/2 and variant_sha1/2 is hashed as upstream does, through its canonical form
+#      (`_variant_arg`: `term_canonical_form` of pl-bisim.c, prefix `C`, `hash_prefix`); a cyclic argument of term_hash/2
+#      and term_hash/4 is walked on the cells as upstream does (`termHashValue_cells`, `termHashValue4_cells`). The
+#      walks of an ACYCLIC term see finite trees: no `in_cycle`, no reuse of a shared subterm's hash (a finite shared
+#      subterm rehashes to the same value), no `E_CYCLE`/`E_RESOURCE`. Variables are numbered in
+#      a map where upstream overwrites their cells and restores them afterwards.
 #   4. BYTE ORDER. A word goes into the digest as its little-endian bytes — what upstream hashes
 #      on the machines it runs on — on every host.
 
 # ── term_hash/2 ─────────────────────────────────────────────────────────────────────────────────
 # PORT: pl-termhash.c th_data
-# DIVERGES: no `in_cycle` (see the file header); the functor is `(off, arity)` from `_comp_shape`.
+# DIVERGES: no `in_cycle` (the value path sees finite trees, file header 3; the cell walk's node is `th_cell_data`); the
+# functor is `(off, arity)` from `_comp_shape`.
 "A compound being hashed (pl-termhash.c `th_data`)."
 mutable struct th_data{T}
     parent_offset::Int      # my parent: its index in the buffer; 0 for none (upstream (size_t)-1)
@@ -55,34 +58,195 @@ mutable struct th_data{T}
     arg::Int                # current argument (0-based)
 end
 
+# ── atomic data as swipl lays it out ────────────────────────────────────────────────────────────
+# The helpers below read the bytes pl-termhash.c hashes through the term interface (src/term_interface.jl).
+"Whether every code point of `s` is at most `0xff`: an ISO Latin-1 text (pl-text.c `PL_chars_t` ENC_ISO_LATIN_1)."
+_text_is_latin1(s::AbstractString)::Bool = all(c -> UInt32(c) <= 0xff, s)
+
+"Append the `n` low bytes of `x` to `b`, little-endian (what upstream hashes on the machines it runs on)."
+function _push_le!(b::Vector{UInt8}, x::Unsigned, n::Int)::Nothing
+    for j in 0:(n - 1)
+        push!(b, (x >> (8 * j)) % UInt8)
+    end
+    return nothing
+end
+
+"""
+The bytes swipl stores and hashes for the text `s`: its ISO Latin-1 bytes, or UCS-4 little-endian
+(4 bytes a code) when a code exceeds `0xff`; and whether the text is wide.
+"""
+function _atom_text_bytes(s::AbstractString)::Tuple{Vector{UInt8}, Bool}
+    wide = !_text_is_latin1(s)
+    b = UInt8[]
+    for c in s
+        if wide
+            _push_le!(b, UInt32(c), 4)
+        else
+            push!(b, UInt8(UInt32(c)))
+        end
+    end
+    return (b, wide)
+end
+
+"""
+An atom's `hash_value` (pl-atom.c): the MurmurHash of its text bytes from `MURMUR_SEED`; a blob atom
+contributes the low 32 bits of its `sym_hash`.
+"""
+function _atom_hash(p)::UInt32
+    is_blob(p) && return sym_hash(p) % UInt32
+    b, _ = _atom_text_bytes(sym_text(p))
+    return MurmurHashAligned2(b, length(b), MURMUR_SEED)
+end
+
+"""
+What a variant digest writes after `A` for the atom `p` (pl-termhash.c `variant_sha1`): its name bytes
+and its type's name — `text`, `ucs_text` (a wide text) or `reserved_symbol` (`[]`); a blob atom: the 8
+bytes of its `sym_hash` and its blob type's name.
+"""
+function _atom_payload(p)::Tuple{Vector{UInt8}, String}
+    if is_blob(p)
+        b = UInt8[]
+        _push_le!(b, sym_hash(p), 8)
+        return (b, string(blob_type(p)))
+    end
+    b, wide = _atom_text_bytes(sym_text(p))
+    return (b, is_reserved_symbol(p) ? "reserved_symbol" : (wide ? "ucs_text" : "text"))
+end
+
+"The 64-bit limbs of `|v|`, least significant first (GMP's `mpz_t` limbs)."
+function _limbs(v::BigInt)::Vector{UInt64}
+    a = abs(v)
+    out = UInt64[]
+    while !iszero(a)
+        push!(out, a % UInt64)
+        a >>= 64
+    end
+    return out
+end
+
+"The int64 `i` as an unsigned word (two's complement)."
+_signed_word(i::Int)::UInt64 = reinterpret(UInt64, Int64(i))
+
+"The words swipl stores for an integer outside the inline range: `2*s` for the signed limb count `s`, then the limbs."
+function _mpz_words(v::BigInt)::Vector{UInt64}
+    l = _limbs(v)
+    s = v < 0 ? -length(l) : length(l)
+    return vcat(UInt64[_signed_word(2 * s)], l)
+end
+
+"The words swipl stores for a rational: `(2*sn)|1` and `(2*sd)|1` for the signed numerator and the denominator's limb counts, then both limb lists."
+function _mpq_words(q::Rational{BigInt})::Vector{UInt64}
+    ln = _limbs(numerator(q))
+    ld = _limbs(denominator(q))
+    sn = numerator(q) < 0 ? -length(ln) : length(ln)
+    return vcat(
+        UInt64[_signed_word((2 * sn) | 1), _signed_word((2 * length(ld)) | 1)], ln, ld
+    )
+end
+
+"The little-endian bytes of the words `w`."
+function _words_bytes(w::Vector{UInt64})::Vector{UInt8}
+    b = UInt8[]
+    for x in w
+        _push_le!(b, x, 8)
+    end
+    return b
+end
+
+"""
+The data of a string in a variant digest (pl-termhash.c `variant_sha1`, a `TAG_STRING` indirect): `B` and the
+Latin-1 bytes, or `W`, three zero bytes and the UCS-4 codes, zero-padded to a whole number of words — `(len+8)÷8` of
+them, `len` the bytes before the padding, so there is always at least one zero byte.
+"""
+function _string_data(s::AbstractString)::Vector{UInt8}
+    if _text_is_latin1(s)
+        b = UInt8[0x42]
+        for c in s
+            push!(b, UInt8(UInt32(c)))
+        end
+    else
+        b = UInt8[0x57, 0x00, 0x00, 0x00]
+        for c in s
+            _push_le!(b, UInt32(c), 4)
+        end
+    end
+    lw = (length(b) + 8) ÷ 8
+    append!(b, zeros(UInt8, lw * 8 - length(b)))
+    return b
+end
+
+"The bytes term_hash hashes for a string: its Latin-1 bytes, or UTF-8 when a code exceeds `0xff` (pl-termhash.c `primitiveHashValue`)."
+function _string_hash_bytes(s::AbstractString)::Vector{UInt8}
+    if _text_is_latin1(s)
+        return UInt8[UInt8(UInt32(c)) for c in s]
+    end
+    return Vector{UInt8}(codeunits(s))
+end
+
+"""
+The tag and bytes swipl hashes for the grounded value `p`: `i` and the int64 for an integer from `PLMINTAGGEDINT`
+to `PLMAXTAGGEDINT`, `I` and GMP words for any other integer and for a rational, `F` and the double, `S` and the
+string's data — the variant form (`_string_data`) when `variant`, else term_hash's (`_string_hash_bytes`). `nothing`
+for a value of kind NUM_OTHER (the term type's `gnd_key` stands for it).
+"""
+function _gnd_data(p, variant::Bool)::Union{Nothing, Tuple{Char, Vector{UInt8}}}
+    nk = number_kind(p)
+    if nk === NUM_INTEGER
+        if integer_is_int64(p)
+            v = int64_value(p)
+            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT
+                b = UInt8[]
+                _push_le!(b, reinterpret(UInt64, v), 8)
+                return ('i', b)
+            end
+        end
+        return ('I', _words_bytes(_mpz_words(bigint_value(p))))
+    elseif nk === NUM_RATIONAL
+        return ('I', _words_bytes(_mpq_words(rational_value(p))))
+    elseif nk === NUM_FLOAT
+        b = UInt8[]
+        _push_le!(b, reinterpret(UInt64, float_value(p)), 8)
+        return ('F', b)
+    elseif nk === NUM_STRING
+        s = string_value(p)
+        return ('S', variant ? _string_data(s) : _string_hash_bytes(s))
+    end
+    return nothing
+end
 # PORT: pl-termhash.c primitiveHashValue
+# DIVERGES: a blob atom adds the 4 low bytes of its `sym_hash`, and a grounded value of kind NUM_OTHER the 8
+# bytes of its `gnd_key` (0 when it has none): the term interface gives neither's bytes (file header 1).
 """
 Fold the atomic term `term` into `hval`; `nothing` for a variable (pl-termhash.c). An atom adds the
-4 low bytes of its `sym_hash` (upstream: its `unsigned int` name hash), a grounded value the 8
-bytes of its `gnd_key`, 0 when it has none (upstream: the integer's, float's or string's bytes).
+4 bytes of its name's hash (`_atom_hash`), a number or string its bytes (`_gnd_data`).
 """
 function primitiveHashValue(term, hval::UInt32)::Union{Nothing, UInt32}
     k = kind(term)
     if k === VAR
         return nothing
     elseif k === SYM
-        return MurmurHashAligned2((sym_hash(term),), 4, hval)
+        return MurmurHashAligned2((UInt64(_atom_hash(term)),), 4, hval)
     end
     @assert k === GND                       # upstream: default: assert(0)
-    g = gnd_key(term)
-    return MurmurHashAligned2((g === nothing ? UInt64(0) : g,), 8, hval)
+    d = _gnd_data(term, false)
+    if d === nothing
+        g = gnd_key(term)
+        return MurmurHashAligned2((g === nothing ? UInt64(0) : g,), 8, hval)
+    end
+    b = d[2]
+    return MurmurHashAligned2(b, length(b), hval)
 end
 
 # PORT: pl-termhash.c start_term as th_start_term
 """
 A node for compound `t` below node `parent`: its hash starts from `MURMUR_SEED` and its name's
-hash — `sym_hash` of a symbol head, 0 for any other head (pl-termhash.c `start_term`).
+hash — `_atom_hash` of a symbol head, 0 for any other head (pl-termhash.c `start_term`).
 """
 function th_start_term(t, parent::Int)
     T = term_type(t)
     off, arity = _comp_shape(t)
     hash = MURMUR_SEED
-    name = off == 2 ? sym_hash(child(t, 1)) : UInt64(0)
+    name = off == 2 ? UInt64(_atom_hash(child(t, 1))) : UInt64(0)
     hash = MurmurHashAligned2((name,), 4, hash)
     return th_data{T}(parent, t, off, arity, hash, 0)
 end
@@ -138,6 +302,137 @@ function termHashValue(p)::Union{Nothing, UInt32}
         end
     end
     return b[1].hash
+end
+
+# PORT: pl-termhash.c CYCLE_CONST
+"The hash a node on a cycle contributes to its parent, in place of its own (pl-termhash.c `CYCLE_CONST`)."
+const CYCLE_CONST = UInt32(123456)
+
+# PORT: pl-termhash.c th_data as th_cell_data
+# DIVERGES: the walk of a CYCLIC term on the cells (a value cannot hold a cycle): the compound is its functor position
+# `q` on the global stack, its arguments the cells `q+1:q+arity` (`arity` is the functor's, `$expr/n` included); `hash`,
+# `arg` and `in_cycle` are upstream's. Representation only.
+"A compound being hashed on the cells (pl-termhash.c `th_data`, with `in_cycle`)."
+mutable struct th_cell_data
+    parent_offset::Int      # my parent: its index in the buffer; 0 for none (upstream (size_t)-1)
+    q::Int                  # position of the compound's functor cell
+    arity::Int              # its number of arguments
+    hash::UInt32            # hash collected so far
+    arg::Int                # current argument (0-based)
+    in_cycle::Bool          # we are part of a cycle
+end
+
+# PORT: pl-termhash.c start_term as th_cell_start
+"""
+A node for the compound whose functor cell is at `q`, below node `parent`: its hash starts from `MURMUR_SEED` and its
+name's hash — 0 for the head-less `\$expr/n` (pl-termhash.c `start_term`).
+"""
+function th_cell_start(ld::PL_local_data{T}, q::Int, parent::Int) where {T}
+    fd = ld.gstack[q]
+    name = nameFunctor(ld.functors, fd)
+    nh = name == ld.atom_dexpr ? UInt64(0) : UInt64(_atom_hash(_atom_value(ld, name)))
+    hash = MurmurHashAligned2((nh,), 4, MURMUR_SEED)
+    return th_cell_data(parent, q, arityFunctor(ld.functors, fd), hash, 0, false)
+end
+
+# PORT: pl-termhash.c next_arg as th_cell_next_arg!
+"""
+The location of the next argument to hash, or `nothing` when the root is done; a finished node folds its hash (the
+constant of a node on a cycle) into its parent's and marks the parent as on a cycle when it is, and `cur` moves up to
+the parent (pl-termhash.c `next_arg`, with its `(*)` rule: every parent of a cyclic node is a cycle).
+"""
+function th_cell_next_arg!(
+    nodes::Vector{th_cell_data}, cur::Base.RefValue{Int}
+)::Union{Nothing, Int}
+    work = nodes[cur[]]
+    while true
+        if work.arg < work.arity
+            return work.q + 1 + work.arg
+        elseif work.parent_offset != 0
+            parent = nodes[work.parent_offset]
+            myhash = work.in_cycle ? CYCLE_CONST : work.hash
+            parent.hash = MurmurHashAligned2((UInt64(myhash),), 4, parent.hash)
+            work.in_cycle && (parent.in_cycle = true)
+            cur[] = work.parent_offset
+            work = parent
+            work.arg += 1
+        else
+            return nothing
+        end
+    end
+end
+
+# PORT: pl-termhash.c update_cycle as th_update_cycle!
+"""
+`here` has met node `start` still being hashed: fold `CYCLE_CONST` into `here`'s hash and mark every node from `here` up
+to `start` as on a cycle (pl-termhash.c `update_cycle`).
+"""
+function th_update_cycle!(nodes::Vector{th_cell_data}, here::Int, start::Int)
+    h = nodes[here]
+    h.hash = MurmurHashAligned2((UInt64(CYCLE_CONST),), 4, h.hash)
+    while true
+        nodes[here].in_cycle = true
+        here == start && break
+        here = nodes[here].parent_offset
+    end
+    return nothing
+end
+
+# PORT: pl-termhash.c termHashValue as termHashValue_cells
+# DIVERGES: on the cells of the term at location `loc`, for a CYCLIC term (an acyclic one takes the value path,
+# `termHashValue`): a Dict from a compound's functor position to its node's index holds what upstream writes into the
+# functor cell (`consInt(nodeID)`), so there is nothing to restore. Representation only.
+"""
+    termHashValue_cells(ld, loc) -> Union{UInt32, Nothing}
+
+The hash of the (cyclic) term at location `loc`, or `nothing` when it has a variable (pl-termhash.c `termHashValue`):
+a compound met again while its arguments are still being hashed makes a cycle (`th_update_cycle!`), one met again after
+it is done reuses its hash.
+"""
+function termHashValue_cells(
+    ld::PL_local_data{T}, loc::Int
+)::Union{Nothing, UInt32} where {T}
+    ex = cell_export{T}()
+    d0 = _deref_loc(ld, loc)
+    leaf = _export_leaf!(ld, ex, d0)
+    leaf === nothing || return primitiveHashValue(leaf, MURMUR_SEED)
+    q0 = valPtr(d0[2])
+    nodes = th_cell_data[]
+    push!(nodes, th_cell_start(ld, q0, 0))
+    seen = Dict{Int, Int}(q0 => 1)
+    cur = Ref(1)
+    while true
+        p = th_cell_next_arg!(nodes, cur)
+        p === nothing && break
+        work = nodes[cur[]]
+        da = _deref_loc(ld, p)
+        a = _export_leaf!(ld, ex, da)
+        if a !== nothing
+            h = primitiveHashValue(a, work.hash)
+            h === nothing && return nothing                 # rc = false: non-ground
+            work.hash = h
+            work.arg += 1
+        else
+            q = valPtr(da[2])
+            s = get(seen, q, 0)
+            if s == 0
+                push!(nodes, th_cell_start(ld, q, cur[]))
+                seen[q] = length(nodes)
+                cur[] = length(nodes)
+            else
+                sn = nodes[s]
+                if sn.arg < sn.arity
+                    th_update_cycle!(nodes, cur[], s)
+                else
+                    shash = sn.in_cycle ? CYCLE_CONST : sn.hash
+                    work.hash = MurmurHashAligned2((UInt64(shash),), 4, work.hash)
+                    sn.in_cycle && (work.in_cycle = true)
+                end
+                work.arg += 1
+            end
+        end
+    end
+    return nodes[1].hash
 end
 
 # PORT: pl-termhash.c term_hash as pl_term_hash
@@ -500,19 +795,14 @@ function _HASH_char!(state::sha1_state, c::Char)::Nothing
     return HASH!(state, state.word, 1)
 end
 
-"`HASH(s, strlen(s))`: the bytes of `s`, through the 8-byte scratch word — one `HASH` per 8 bytes."
-function _HASH_str!(state::sha1_state, s::String)::Nothing
-    n, i = ncodeunits(s), 0
-    while i < n
-        m = min(8, n - i)
-        for j in 1:m
-            state.word[j] = codeunit(s, i + j)
-        end
-        HASH!(state, state.word, m)
-        i += m
-    end
-    return nothing
+"`HASH(p, l)` for a whole byte vector."
+function _HASH_bytes!(state::sha1_state, b::Vector{UInt8})::Nothing
+    return HASH!(state, b, length(b))
 end
+
+"`HASH(s, strlen(s))`: the bytes of `s`."
+_HASH_str!(state::sha1_state, s::String)::Nothing =
+    _HASH_bytes!(state, Vector{UInt8}(codeunits(s)))
 
 "`HASH(&w, sizeof(w))`: the 8 bytes of a word, little-endian."
 function _HASH_word!(state::sha1_state, w::UInt64)::Nothing
@@ -523,12 +813,11 @@ function _HASH_word!(state::sha1_state, w::UInt64)::Nothing
 end
 
 # PORT: pl-termhash.c variant_sha1 as variant_sha1_walk
-# DIVERGES: what each kind of subterm writes (see the file header): a variable `V` and its numbered
-# word, as upstream; an atom `A`, its `sym_hash` and — as upstream — its blob type's name, `text`
-# or `reserved_symbol`; a grounded value `G` and its `gnd_key`, or `g` alone when it has none; a
-# compound `T`, its head's `sym_hash` and its arity, or `C` and its child count when its head is
-# not a symbol. What follows each letter is self-delimiting (fixed widths; the type names begin
-# `t`/`r`, no tag letter), so different terms never write the same bytes by running into each other.
+# DIVERGES: a blob atom writes the 8 bytes of its `sym_hash` as its name bytes, and a grounded value of kind NUM_OTHER
+# `G` and its `gnd_key` (or `g` alone when it has none); a compound whose head is not a symbol writes `C` and its child
+# count where upstream writes `T`, name and arity. Everything else is upstream's bytes: a variable `V` and its numbered
+# word; an atom `A`, its length, name bytes and type name; an integer `i` + int64 or `I` + GMP words; a float `F` +
+# double; a string `S` + data; a compound `T`, its name's length and bytes, and its arity (as a word).
 "Write the serialisation of every subterm the agenda walks into the digest (pl-termhash.c)."
 function variant_sha1_walk!(agenda::ac_term_agenda{T}, state::sha1_state)::Nothing where {T}
     while true
@@ -544,32 +833,33 @@ function variant_sha1_walk!(agenda::ac_term_agenda{T}, state::sha1_state)::Nothi
             _HASH_word!(state, (UInt64(i) << LMASK_BITS) | TAG_VAR | MARK_MASK)
         elseif k === SYM
             _HASH_char!(state, 'A')
-            _HASH_word!(state, sym_hash(p))
+            bytes, tname = _atom_payload(p)
+            _HASH_word!(state, UInt64(length(bytes)))       # av->length
+            _HASH_bytes!(state, bytes)                      # av->name
             # HASH(av->type->name, strlen(…)): the blob type's name, so `[]` (reserved_symbol)
-            # and `'[]'` (text) — one text hash — still hash apart, as in swipl
-            _HASH_str!(
-                state,
-                if is_blob(p)
-                    string(blob_type(p))
-                elseif is_reserved_symbol(p)
-                    "reserved_symbol"
-                else
-                    "text"
-                end
-            )
+            # and `'[]'` (text) — one text — still hash apart, as in swipl
+            _HASH_str!(state, tname)
         elseif k === GND
-            g = gnd_key(p)
-            if g === nothing
-                _HASH_char!(state, 'g')
+            d = _gnd_data(p, true)
+            if d !== nothing
+                _HASH_char!(state, d[1])
+                _HASH_bytes!(state, d[2])
             else
-                _HASH_char!(state, 'G')
-                _HASH_word!(state, g)
+                g = gnd_key(p)
+                if g === nothing
+                    _HASH_char!(state, 'g')
+                else
+                    _HASH_char!(state, 'G')
+                    _HASH_word!(state, g)
+                end
             end
         else
             off, arity = ac_pushTermAgenda(agenda, p)
             if off == 2
+                bytes, _ = _atom_payload(child(p, 1))
                 _HASH_char!(state, 'T')
-                _HASH_word!(state, sym_hash(child(p, 1)))
+                _HASH_word!(state, UInt64(length(bytes)))   # fn->length
+                _HASH_bytes!(state, bytes)                  # fn->name
             else
                 _HASH_char!(state, 'C')
             end
@@ -578,15 +868,23 @@ function variant_sha1_walk!(agenda::ac_term_agenda{T}, state::sha1_state)::Nothi
     end
 end
 
+# PORT: pl-termhash.c hash_prefix
+"Mix `prefix` into the digest before the term (pl-termhash.c `hash_prefix`): `HASH(prefix, strlen(prefix))`."
+hash_prefix!(state::sha1_state, prefix::String)::Nothing = _HASH_str!(state, prefix)
+
 # PORT: pl-termhash.c variant_hash_walk
-"The digest of `term`'s variant class under `algorithm` (pl-termhash.c)."
-function variant_hash_walk(term, algorithm::hash_algo)::termhash_t
+"""
+The digest of `term`'s variant class under `algorithm` (pl-termhash.c); a non-empty `prefix` is mixed in before the term
+(upstream's `prefix` argument, NULL for the acyclic path).
+"""
+function variant_hash_walk(term, algorithm::hash_algo; prefix::String="")::termhash_t
     state = sha1_state(algorithm)
     if algorithm == HASH_SHA1
         sha1_begin!(state.sha1)
     else
         hash_init!(state.murmur)
     end
+    isempty(prefix) || hash_prefix!(state, prefix)
     agenda = ac_initTermAgenda(term)
     variant_sha1_walk!(agenda, state)
     if state.algorithm == HASH_SHA1
@@ -598,24 +896,27 @@ function variant_hash_walk(term, algorithm::hash_algo)::termhash_t
 end
 
 # PORT: pl-termhash.c variant_hash
-# DIVERGES: no cyclic terms and no attributed variables, so no canonical-form rehash and no
-# errors — the walk's digest is the answer.
+# DIVERGES: the walk's digest is the answer: a cyclic argument and an attributed variable are dealt with by the
+# registrations before the walk (`_variant_arg`, file header 3: the canonical form of a cyclic argument is hashed there,
+# with the prefix `C`), so no `E_CYCLE` rehash and no `E_ATTVAR` here.
 """
-    variant_hash(term, algorithm) -> termhash_t
+    variant_hash(term, algorithm; prefix="") -> termhash_t
 
-The digest of `term`'s variant class: equal for `=@=` terms (pl-termhash.c).
+The digest of `term`'s variant class: equal for `=@=` terms (pl-termhash.c). `prefix` is what upstream passes for the
+canonical form of a cyclic term, `"C"`.
 """
-variant_hash(term, algorithm::hash_algo) = variant_hash_walk(term, algorithm)
+variant_hash(term, algorithm::hash_algo; prefix::String="") =
+    variant_hash_walk(term, algorithm; prefix)
 
 # PORT: pl-termhash.c variant_sha1 as pl_variant_sha1
 """
-    pl_variant_sha1(t) -> String
+    pl_variant_sha1(t; prefix="") -> String
 
 `variant_sha1/2`: the SHA-1 digest of `t`'s variant class, as 40 lowercase hex digits; the same
 for `=@=` terms (pl-termhash.c).
 """
-function pl_variant_sha1(t)::String
-    hash = variant_hash(t, HASH_SHA1)
+function pl_variant_sha1(t; prefix::String="")::String
+    hash = variant_hash(t, HASH_SHA1; prefix)
     hexd = "0123456789abcdef"
     o = Vector{UInt8}(undef, SHA1_DIGEST_SIZE * 2)
     for n in 1:SHA1_DIGEST_SIZE
@@ -628,32 +929,121 @@ end
 
 # PORT: pl-termhash.c variant_hash as pl_variant_hash
 """
-    pl_variant_hash(t) -> Int
+    pl_variant_hash(t; prefix="") -> Int
 
 `variant_hash/2`: the MurmurHash of `t`'s variant class, masked to `PLMAXTAGGEDINT32`; the same
 for `=@=` terms (pl-termhash.c).
 """
-pl_variant_hash(t)::Int = Int(variant_hash(t, HASH_MURMUR).murmur & PLMAXTAGGEDINT32)
+pl_variant_hash(t; prefix::String="")::Int =
+    Int(variant_hash(t, HASH_MURMUR; prefix).murmur & PLMAXTAGGEDINT32)
+
+# PORT: pl-termhash.c variant_hash as _variant_arg
+# (the `E_CYCLE` branch of variant_hash: the digest of a cyclic term is that of its canonical form, with the prefix `C`)
+# DIVERGES: a cyclic argument is detected by `is_acyclic_cells` before the walk, where upstream walks first and meets
+# `E_CYCLE`; the canonical form (pl-bisim.c `term_canonical_form`, in a foreign frame of its own, discarded after the
+# export) is exported and hashed with the prefix `C` as upstream does. The `E_ATTVAR` error of variant_sha1/2 is a
+# `TV_ATTVAR` scan of the cells before the export (the exported term holds an attributed variable as a plain one, as
+# upstream's canonical form does for variant_hash/2); for a cyclic argument it is the `attvars` flag of
+# `term_canonical_form`.
+"""
+The term `A1` holds, exported from its cells, for a variant digest (pl-termhash.c `variant_hash`), with the prefix to mix
+in: `""` for a finite term, `"C"` for the canonical form of a cyclic one. With `sha1`, an attributed variable raises
+`type_error(free_of_attvar, A1)` and the result is `nothing`.
+"""
+function _variant_arg(
+    ld::PL_local_data{T}, A1::term_t, sha1::Bool
+)::Union{Nothing, Tuple{T, String}} where {T}
+    if !is_acyclic_cells(ld, -(A1 + 1))
+        fid = PL_open_foreign_frame(ld)
+        fid == 0 && return nothing
+        form = PL_new_term_ref(ld)
+        ok, attvars = term_canonical_form(ld, A1, form)
+        t = if ok && !(attvars && sha1)
+            export_cells(ld, cell_export{T}(), -(form + 1))
+        else
+            nothing
+        end
+        PL_discard_foreign_frame(ld, fid)         # the form was only needed here
+        ok || return nothing                      # exception already raised
+        if attvars && sha1
+            PL_error(ld, ERR_TYPE, mk_sym(T, :free_of_attvar), A1)
+            return nothing
+        end
+        return (t, "C")
+    end
+    if sha1
+        fid = PL_open_foreign_frame(ld)
+        fid == 0 && return nothing
+        n, _ = term_variables_to_termv_cells(ld, A1, 1, TV_ATTVAR)
+        PL_discard_foreign_frame(ld, fid)
+        if n > 0
+            PL_error(ld, ERR_TYPE, mk_sym(T, :free_of_attvar), A1)
+            return nothing
+        end
+    end
+    return (export_cells(ld, cell_export{T}(), -(A1 + 1)), "")
+end
 
 # PORT: pl-termhash.c variant_sha1 as pl_variant_sha1_2_va
 # (PRED_IMPL("variant_sha1", 2, variant_sha1, 0), pl-termhash.c:659-681 at the pin)
 # DIVERGES: the registration wraps `pl_variant_sha1` (BOOTPRED3): the term is exported from its cells first
-# (`export_cells`), and the digest's 40 hex digits are unified as an ATOM (upstream: `PL_unify_chars(A2,
-# PL_ATOM|REP_ISO_LATIN_1, …)`, whatever its documentation says). The walk's own DIVERGES (no cyclic terms, no
-# attributed variables) stands.
+# (`_variant_arg`), and the digest's 40 hex digits are unified as an ATOM (upstream: `PL_unify_chars(A2,
+# PL_ATOM|REP_ISO_LATIN_1, …)`, whatever its documentation says).
 "`variant_sha1(@Term, -SHA1)`: the SHA-1 digest of `Term`'s variant class as an atom of 40 hex digits (pl-termhash.c)."
 function pl_variant_sha1_2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
-    t = export_cells(ld, cell_export{T}(), -(A1 + 1))
+    r = _variant_arg(ld, A1, true)
+    r === nothing && return FFALSE
+    t, prefix = r
 
-    return PL_unify_atom(ld, A2, mk_sym(T, Symbol(pl_variant_sha1(t)))) ? FTRUE : FFALSE
+    return if PL_unify_atom(ld, A2, mk_sym(T, Symbol(pl_variant_sha1(t; prefix))))
+        FTRUE
+    else
+        FFALSE
+    end
+end
+
+# PORT: pl-termhash.c variant_hash as pl_variant_hash_2_va
+# (PRED_IMPL("variant_hash", 2, variant_hash, 0), pl-termhash.c:684-692 at the pin)
+"`variant_hash(@Term, -Hash)`: the MurmurHash of `Term`'s variant class, masked to 24 bits; an attributed variable counts as a plain one (pl-termhash.c)."
+function pl_variant_hash_2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    r = _variant_arg(ld, A1, false)
+    r === nothing && return FFALSE
+    t, prefix = r
+
+    return PL_unify_integer(ld, A2, pl_variant_hash(t; prefix)) ? FTRUE : FFALSE
+end
+
+# PORT: pl-termhash.c term_hash as pl_term_hash_2_va
+# (PRED_IMPL("term_hash", 2, term_hash, 0), pl-termhash.c:306-319 at the pin)
+# DIVERGES: an acyclic argument is exported from its cells and takes the value path (`pl_term_hash`); a cyclic one takes
+# the walk on the cells (`termHashValue_cells`: its marks in a Dict, not in the functor cells). An attributed variable is a
+# plain variable after the export, as upstream's tag test.
+"`term_hash(+Term, -HashKey)`: a 32-bit hash of the ground `Term`; `HashKey` stays unbound when `Term` has a variable (pl-termhash.c)."
+function pl_term_hash_2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    loc = -(A1 + 1)
+    h = if is_acyclic_cells(ld, loc)
+        pl_term_hash(export_cells(ld, cell_export{T}(), loc))
+    else
+        termHashValue_cells(ld, loc)
+    end
+    h === nothing && return FTRUE                       # term is non-ground
+
+    return PL_unify_integer(ld, A2, Int(h)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-termhash.c BeginPredDefs as PL_predicates_from_termhash
-# DIVERGES: variant_sha1/2 only (upstream's table: pl-termhash.c:698-701 also has variant_hash/2 and term_hash/2).
-"pl-termhash.c's registration table (`BeginPredDefs(termhash)`): variant_sha1/2."
+"pl-termhash.c's registration table (`BeginPredDefs(termhash)`): variant_sha1/2, variant_hash/2, term_hash/2."
 const PL_predicates_from_termhash = (
     PL_extension("variant_sha1", 2, pl_variant_sha1_2_va, PL_FA_VARARGS),
+    PL_extension("variant_hash", 2, pl_variant_hash_2_va, PL_FA_VARARGS),
+    PL_extension("term_hash", 2, pl_term_hash_2_va, PL_FA_VARARGS)
 )

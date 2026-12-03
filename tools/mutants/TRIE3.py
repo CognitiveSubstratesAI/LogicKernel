@@ -10,10 +10,11 @@
 #   lookup: an attributed variable (TR3)", TW:1046-1159), TP = test/core_lang/test_trie_preds_swipl.jl (rows t77-t86, answers swipl's, from its .out;
 #   kill rows `row("t77")`.. TP:331-340), TA = test/core_lang/test_trie_attvar_swipl.jl (rows a1-a17 and the kill rows `row("aN")` TA:184-189; the g rows
 #   run once TR2 is stacked), TM = test/core_lang/test_tabling_min_swipl.jl (the lookup is on the tabling path; audit D-0238).
-# TARGETS (audit D-0238): the trie_lookup_abstract mutants: TW, TP, TA, TM; the unify_key mutants: TP, TA, TM (TW's unify rows have no attvar key, except `_tr_unify_attvar_write_rows`, which TR3-U6 needs: U6 runs TT),
+# TARGETS (audit D-0238): the trie_lookup_abstract mutants: TW, TP, TA, TM; the unify_key mutants: TP, TA, TM (TW's unify rows have no attvar key, except `_tr_unify_attvar_write_rows`, which TR3-U6 needs, and `_tr_unify_attvar_read_rows`, which TR3-U1 and TR3-U2 need: U1, U2 and U6 run TT),
 #   (each mutant carries its own `targets`). The `TARGETS` variable is the union (mutate_ci.py plan reads it).
 # TIMEOUT: none of these can loop: each mutates a key, a counter or an index inside a walk bounded by the term.
-# EQUIVALENT mutants (declared with their reason, file:line in the `equivalent` text): TR3-U1 and TR3-U2 (the write mode of an attvar's fresh cells).
+# EQUIVALENT mutants: none. TR3-U1 and TR3-U2 (the write mode of an attvar's fresh cells) were declared EQUIVALENT at the gate; audit D-1178 (2) asked for a kill
+#   row: both have one now, `_tr_unify_attvar_read_rows` (TW), the one place the read-mode variants differ (the box of an indirect, the trail). See evidence/TRIE3/.
 # NOT HERE: the pl-trie.c trie_gen branches (owner TR2), the compiled-trie keys T_ATTVARA/Z/ZT (owner TR4), unify_trie_ret (owner TB).
 # Every `old` was counted EXACTLY once in src/pl-trie.jl by a python3 -I script (the working tree of wip/tr3 after the TR3 commits; no Julia ran);
 #   `new` != `old`; no duplicate id. RE-FIT any `old` that `tools/warm.sh fmt` rewraps.
@@ -36,7 +37,7 @@ def m(id, old, new, targets=TT, file=F, eq=None):
 
 
 END_INNER = "                    w = consTagged(\n                        valTagged(ld.gstack[attvars[end][2]]), TAGEX_TRIE_ATTVAR_END\n                    )\n                    pop!(attvars)\n"
-END_TOP = "                    w = consTagged(\n                        valTagged(ld.gstack[attvars[end][2]]), TAGEX_TRIE_ATTVAR_END\n                    )\n                    node = follow_node(tr, node, TRIE_KEY_POP(popn), add)\n"
+END_TOP = "                    w = consTagged(\n                        valTagged(ld.gstack[attvars[end][2]]), TAGEX_TRIE_ATTVAR_END\n                    )\n                    node = follow_node(tr, node, TRIE_KEY_POP(popn), add, ld)\n"
 
 MUTANTS = [
     # ---- trie_lookup_abstract (TW _tr_lookup_attvar_rows 1046, _value_rows 1079, _shared_rows 1102, _more_rows 1123; TP t77-t86; TA a1-a17)
@@ -55,20 +56,20 @@ MUTANTS = [
     m("TR3-L6 the attvar's end is not popped from `attvars` (KILL TW:1134: f(Y{a}, g(b), c) gets a second END key at the POP(1) of g)",
       "                    pop!(attvars)\n", "                    nothing\n"),
     m("TR3-L7 the toplevel POP key of an attvar term is omitted (KILL TW:1147)",
-      "                    node = follow_node(tr, node, TRIE_KEY_POP(popn), add)\n                    node == 0 || (node = follow_node(tr, node, w, add))\n",
-      "                    node == 0 || (node = follow_node(tr, node, w, add))\n"),
+      "                    node = follow_node(tr, node, TRIE_KEY_POP(popn), add, ld)\n                    node == 0 || (node = follow_node(tr, node, w, add, ld))\n",
+      "                    node == 0 || (node = follow_node(tr, node, w, add, ld))\n"),
     m("TR3-L8 the toplevel END key of an attvar term is omitted (KILL TW:1147)",
-      "                    node == 0 || (node = follow_node(tr, node, w, add))\n", "                    nothing\n"),
+      "                    node == 0 || (node = follow_node(tr, node, w, add, ld))\n", "                    nothing\n"),
     m("TR3-L9 an attvar takes no number (KILL TW:1062: ATTVAR 1 instead of 2 after V1; TW:1066)",
       "                var_number += 1\n                push!(vl, p)\n", "                push!(vl, p)\n"),
     m("TR3-L10 the attribute list's location is not in vars (KILL TW:1066, 1119: vars == [.., ap]; the restore reads past the pair)",
       "                push!(vl, ap)\n", "                nothing\n"),
     m("TR3-L11 the attvar's cell keeps its word (KILL TW:1114: the second occurrence of f(Y, Y) opens it again; TP t82; TA a5)",
-      "                ld.gstack[p] = w\n                node = follow_node(tr, node, w, add)\n", "                node = follow_node(tr, node, w, add)\n"),
+      "                ld.gstack[p] = w\n                node = follow_node(tr, node, w, add, ld)\n", "                node = follow_node(tr, node, w, add, ld)\n"),
     m("TR3-L12 the attvar is registered at the wrong depth (KILL TW:1062: no END key at all)",
       "                    push!(attvars, (compounds, p))\n", "                    push!(attvars, (compounds + 1, p))\n"),
     m("TR3-L13 a shared attvar's number is not followed (KILL TW:1114: the key after the END is missing; TP t82; TA a5, a15)",
-      "            else                                                # a shared attvar\n                node = follow_node(tr, node, w, add)\n",
+      "            else                                                # a shared attvar\n                node = follow_node(tr, node, w, add, ld)\n",
       "            else                                                # a shared attvar\n                nothing\n"),
     m("TR3-L14 the restore does not give the attvar's cell back (KILL TW:1067, 1075, 1119: ld.gstack[yp] == yw; TP t77 after the first lookup)",
       "            elseif tagex(c) == TAGEX_TRIE_ATTVAR\n                i += 1\n                ld.gstack[vp] = consPtr(vl[i], TAG_ATTVAR",
@@ -76,16 +77,14 @@ MUTANTS = [
     m("TR3-L15 the restore does not skip the attribute list's entry (KILL TW:1067: the attvar cell is rebuilt from the wrong location)",
       "                i += 1\n                ld.gstack[vp] = consPtr(vl[i], TAG_ATTVAR | STG_GLOBAL)", "                ld.gstack[vp] = consPtr(vl[i], TAG_ATTVAR | STG_GLOBAL)"),
     m("TR3-L16 an attvar opens its attribute list only without `add` (KILL TW:1062: the keys after ATTVAR are missing on an adding lookup)",
-      "                node = follow_node(tr, node, w, add)\n                if node != 0\n                    attvars === nothing",
-      "                node = follow_node(tr, node, w, add)\n                if node != 0 && !add\n                    attvars === nothing"),
+      "                node = follow_node(tr, node, w, add, ld)\n                if node != 0\n                    attvars === nothing",
+      "                node = follow_node(tr, node, w, add, ld)\n                if node != 0 && !add\n                    attvars === nothing"),
     # ---- unify_key (TP t77-t86, TA a1-a17; no TW row has an attvar key: the oracle rows are the kill)
-    m("TR3-U1 an attvar's first occurrence in read mode stays in read mode (EQUIVALENT)",
+    m("TR3-U1 an attvar's first occurrence in read mode stays in read mode (KILL TW `_tr_unify_attvar_read_rows` (2): with the bar off the attribute list's fresh cells are trailed, att/3's cell above the heap top the unification started from; no Prolog row sees a trail entry)",
       "                st.write = true                                 # wait for the TAGEX_TRIE_ATTVAR_END key\n",
-      "                nothing                                         # wait for the TAGEX_TRIE_ATTVAR_END key\n", targets=UT,
-      eq="src/pl-trie.jl:1827-1836 (unify_key): the cells after the attvar key are the attribute list's, made fresh by allocGlobalCells! (:1827, every cell 0, an unbound variable), so a read-mode functor key meets an unbound variable (the `isVar` branch :1764-1771: write mode set there, `_bind_const!` of an untrailed fresh cell), an atom or integer key binds it (:1816-1818), an indirect key unifies it (:1810), a variable key records it (:1798-1803) and a repeated one unifies it with the recorded location (:1802), as write mode would write it; the mode returns to the saved one at the POP key (:1748-1751); only the trail differs (nothing is trailed: the cells are above the mark bar)"),
-    m("TR3-U2 a functor key meeting an attvar does not enter write mode (EQUIVALENT)",
-      "        elseif isAttVar(w)\n            st.write = true\n", "        elseif isAttVar(w)\n            nothing\n", targets=UT,
-      eq="src/pl-trie.jl:1772-1779 (unify_key): the arguments of the new compound are fresh unbound cells (`allocGlobalNoShift` :1774 -> allocGlobalCells! src/pl-alloc.jl:166-169, setVar :193), so read-mode keys on them take the same bindings write mode writes, as TR3-U1 (:1764-1771 is the plain variable's branch, which sets write only for the same reason); the saved mode is restored at the POP key"),
+      "                nothing                                         # wait for the TAGEX_TRIE_ATTVAR_END key\n", targets=TT),
+    m("TR3-U2 a functor key meeting an attvar does not enter write mode (KILL TW `_tr_unify_attvar_read_rows` (1): the indirect arguments of g(\"abc\", 2.5, 2^100) built into Z are no longer their own boxes, `_unify_const_loc` boxes them at the next heap word; the values are the same, so no Prolog row sees it)",
+      "        elseif isAttVar(w)\n            st.write = true\n", "        elseif isAttVar(w)\n            nothing\n", targets=TT),
     m("TR3-U3 a functor key meeting an attvar binds it without the wakeup (KILL TP:333 t79: the hook does not run; TA a1-a16 where an attvar is met)",
       "            assignAttVar(ld, pp, (DU_WORD, consPtr(t, TAG_COMPOUND | STG_GLOBAL), 0))\n",
       "            _bind_const!(ld, pp, consPtr(t, TAG_COMPOUND | STG_GLOBAL))\n", targets=UT),

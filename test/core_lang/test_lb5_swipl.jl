@@ -1,6 +1,6 @@
 # ORIGINAL: a LIVE differential of LB5's stream predicates against swipl at the pin (src/os/pl-file.c, src/pl-write.c, src/pl-arith.c)
 # test/core_lang/test_lb5_swipl.jl — set_stream/2 alias(user_output|user_error|user_input), current_input/1, current_output/1,
-# line_count/2, line_position/2, tab/1,2, at_end_of_stream/1, get_code/2, put_code/2, put_char/1,2 and write_size/4 (lb001-lb110):
+# line_count/2, line_position/2, tab/1,2, at_end_of_stream/1, get_code/2, put_code/2, put_char/1,2 and write_size/4 (lb001-lb113):
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run in order in one database, each wrapped in
 #     `catch(Goal, error(SsuE, _), R = raised(SsuE))`; the driver is test_style_check_swipl.jl's (`enc`oded answers).
 #     A stream in an error term would not encode: the rows that raise a permission_error or existence_error on a stream catch it
@@ -96,12 +96,15 @@ function _lb5_swipl_lines(path::String, names::Vector{String})::Vector{String}
 end
 
 # the program: a fact, so the consult has a clause to compile (the rows read the streams, not the program)
+# plus user:portray/1, the hook lb111 and lb113 run (it reads the ISO bit through `/`: 4/2 is the integer 2, or 2.0 under iso)
 const _LB5_PROGRAM = raw"""
+:- dynamic user:portray/1.
+user:portray(foo) :- X is 4/2, write(X).
 lb5_p(1).
 """
 
 # the cases, in groups: lb001-011 line_position/line_count; lb012-021 current_input/current_output; lb022-035 tab;
-# lb036-043 at_end_of_stream; lb044-056 get_code; lb057-073 put_code/put_char; lb074-096 write_size; lb097-106 set_stream alias; lb107-110 write_size widest line, line_count of an alias, the non-stream argument of line_count/line_position
+# lb036-043 at_end_of_stream; lb044-056 get_code; lb057-073 put_code/put_char; lb074-096 write_size; lb097-106 set_stream alias; lb107-110 write_size widest line, line_count of an alias, the non-stream argument of line_count/line_position; lb111-113 write_size and the ISO mask (a portray hook and atom_length/`/` read it)
 # (the group boundaries are the generator's: evidence/LB5/gen_rows.py reads these tuples, nothing else)
 const _LB5_CASES = [
     (
@@ -309,7 +312,19 @@ const _LB5_CASES = [
     ("lb107", raw"write_size('abcd\nx', W, H, []), R = W-H"),   # ws_widest: the widest line is not the last
     ("lb108", raw"line_count(user_output, N), integer(N), R = yes"),   # lc_alias: an alias names the stream
     ("lb109", raw"line_count(1, _)"),   # lc_int: a non-atom is domain_error(stream, 1), not stream_or_alias (PL_get_stream flags 0)
-    ("lb110", raw"line_position(foo(a), _)")   # lp_cmp: a compound, the same domain_error(stream, foo(a))
+    ("lb110", raw"line_position(foo(a), _)"),   # lp_cmp: a compound, the same domain_error(stream, foo(a))
+    (
+        "lb111",
+        raw"setup_call_cleanup(set_prolog_flag(iso, true), write_size(foo, W, H, [portray(true)]), set_prolog_flag(iso, false)), R = W-H"
+    ),   # ws_iso_hook: write_size clears the ISO bit while writing, so the portray hook's 4/2 is the integer 2 (text "2": 1-1; with the bit kept: "2.0", 3-1)
+    (
+        "lb112",
+        raw"setup_call_cleanup(set_prolog_flag(iso, true), (write_size(a, _, _, []), catch(atom_length(123, L), error(E, _), L = ex(E)), X is 4/2), set_prolog_flag(iso, false)), R = L-X"
+    ),   # ws_iso_restore: write_size gives the mask back, so under iso atom_length(123, _) is still the type error and 4/2 is 2.0 (a lost restore: 3 and 2)
+    (
+        "lb113",
+        raw"setup_call_cleanup(set_prolog_flag(iso, true), with_output_to(string(S), write_term(foo, [portray(true)])), set_prolog_flag(iso, false)), R = S"
+    )   # ws_iso_control: the same hook under iso WITHOUT write_size writes "2.0" (the hook is reached and reads the bit: lb111's 1-1 is not an accident)
 ]
 
 # the driver's whole output, one line per case after `ok`, filled by evidence/LB5/gen_rows.py --fill from swipl 10.1.19
@@ -424,7 +439,11 @@ const _LB5_PINNED = [
     "t_lb107 c[116,95,108,98,49,48,55]/1(c[45]/2(i4,i2))",
     "t_lb108 c[116,95,108,98,49,48,56]/1(a[121,101,115])",
     "t_lb109 c[116,95,108,98,49,48,57]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[115,116,114,101,97,109],i1)))",
-    "t_lb110 c[116,95,108,98,49,49,48]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[115,116,114,101,97,109],c[102,111,111]/1(a[97]))))"
+    "t_lb110 c[116,95,108,98,49,49,48]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[115,116,114,101,97,109],c[102,111,111]/1(a[97]))))",
+    # lb111-lb113: swipl 10.1.20 (PATH), LC_ALL=C.UTF-8, the driver's output (the probe ~/backups/lk-reports/eq2_probe_lb5.pl, t2/t3)
+    "t_lb111 c[116,95,108,98,49,49,49]/1(c[45]/2(i1,i1))",
+    "t_lb112 c[116,95,108,98,49,49,50]/1(c[45]/2(c[101,120]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[115,116,114,105,110,103],i123)),f2.0))",
+    "t_lb113 c[116,95,108,98,49,49,51]/1(s[50,46,48])"
 ]
 
 function _lb5_file()::Tuple{String, Vector{String}}
@@ -481,7 +500,7 @@ function _lb5_kernel(path::String, names::Vector{String})
     return out, gd, ld
 end
 
-@testset "the LB5 stream predicates as swipl's (lb001-lb110)" begin
+@testset "the LB5 stream predicates as swipl's (lb001-lb113)" begin
     f, names = _lb5_file()
     kl, _, _ = _lb5_kernel(f, names)
     @test length(kl) == length(_LB5_PINNED)
@@ -545,6 +564,31 @@ end
     )
     @test any(
         l -> startswith(l, "t_lb097 ") && occursin("s" * _lb5_codes("hi"), l), _LB5_PINNED
+    )
+    # the ISO rows (lb111-lb113). Three failure modes, each answered: lb111's pin "1-1" is the answer WITHOUT iso too, so what makes it
+    # decide is the control lb113 (the same hook under iso, no write_size, writes "2.0": the hook is reached and reads the bit, and
+    # the width 1 of lb111 can only come from write_size's clear); lb112 carries both the type_error (iso is live in the mask) and
+    # the float 2.0; and each pin differs from the answer of the kept-bit / lost-restore mutant (3-1; 3-2, which the pins below exclude).
+    @test any(
+        l ->
+            startswith(l, "t_lb111 ") && endswith(l, "(c" * _lb5_codes("-") * "/2(i1,i1))"),
+        _LB5_PINNED
+    )
+    @test !any(l -> startswith(l, "t_lb111 ") && occursin("i3,", l), _LB5_PINNED)
+    @test any(
+        l ->
+            startswith(l, "t_lb112 ") &&
+            occursin(
+                "c" * _lb5_codes("ex") * "/1(c" * _lb5_codes("type_error") * "/2(a" *
+                _lb5_codes("string") * ",i123))",
+                l
+            ) &&
+            endswith(l, ",f2.0))"),
+        _LB5_PINNED
+    )
+    @test any(
+        l -> startswith(l, "t_lb113 ") && endswith(l, "(s" * _lb5_codes("2.0") * ")"),
+        _LB5_PINNED
     )
 end
 

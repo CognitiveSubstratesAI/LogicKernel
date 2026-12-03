@@ -463,10 +463,11 @@ end
     @test rc === :true && sym_text(ans[2]) == "f(1.5)"
     @test _tw_write(lk_gnd(_TW, -0.0), _TW_WRITE) == "-0.0"
     @test _tw_write(_twf("-", lk_gnd(_TW, 1.0)), _TW_WRITEQ) == "- 1.0"
-    # an atom holding the character 0 (a string written quoted keeps it raw, as upstream): the
-    # term interface's atoms cannot hold it; term_string/2's string can
+    # an atom holding the character 0 (a string written quoted keeps it raw, as upstream): term_to_atom/2's
+    # atom holds it since NUL-ATOM-1 (`C0 80` in its Symbol), as term_string/2's string does
     s0 = lk_gnd(_TW, "a\0b")
-    @test _tw_call("term_to_atom", _TW[s0, _tw_var()])[1] === :notported
+    rc0, ans0 = _tw_call("term_to_atom", _TW[s0, _tw_var()])
+    @test rc0 === :true && sym_text(ans0[2]) == "\"a\0b\""
     rc, ans = _tw_call("term_string", _TW[s0, _tw_var()])
     @test rc === :true && lk_value(ans[2]) == "\"a\0b\""
 end

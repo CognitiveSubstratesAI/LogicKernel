@@ -1,0 +1,47 @@
+# PORT-H2 handoff (open/4 lock(Lock) and wait(Bool)): state after PORT-H2b, edit-only, nothing run
+
+Branch wip/port-h2 in ~/code/lk-porth2. Base 1adf1eca (measure-19). Nothing pushed, no Julia process started.
+
+## Commits (on top of 1adf1eca)
+- b887adae  src: openStream's `l`/`L` + `r`/`w` letters, `Sopen_file`'s parse, `_fcntl_lock_file`, SIO_ADVLOCK; manifest rows, r2_owners row, test_open_close_swipl.jl pins removed
+- 5cae325e  test/files/test_open_lock_swipl.pl and .out (44 rows t0-t43, swipl 10.1.20)
+- 6dd4a859  test/files/test_open_lock_swipl.jl (rows vs .out and live swipl, white box, named cross-process gap)
+- a7c8d662  tools/mutants/LOCK1.py (19 mutants, each `old` once)
+- 3df69524  the test header names `wait` ignored and the `L` parse among the cross-process gap
+- (this handoff commit follows)
+
+## What the test file checks (test/files/test_open_lock_swipl.jl)
+- Header `TERM TYPES PER CHUNK: ALL — ...: src/os/pl-file.jl, src/os/pl-stream.jl`, one term type per chunk through `lk_term_type`.
+- The fixture is a fresh `mktempdir` + `cd` holding `lk_lock_dir` (t27 opens a directory); the rows delete/create `lk_lock_f1` themselves.
+- Not vacuous: 44 rows, `ok` first, `existence_error` >= 8 lines (8: t14-t17, t26, t27, t38, t42), `domain_error` >= 7 (t18, t21-t23, t28, t29, t43), `type_error` >= 3 (t19, t24, t25), `Bad file descriptor` >= 6 (t14-t17, t38, t42).
+- White box on `LK.Sopen_file(path, how)`: nine lock modes give `(stream, 0)` with SIO_ADVLOCK set (the plain modes have it clear); EBADF for "rlw","rLw","wlr","alr","ulr","wLr" (the file is created and stays for the write modes); EINVAL with no file created for "wl","wL","wlx","wLx","wlrl"; descriptor count (`readdir("/proc/self/fd")`) equal before and after 60 failing and 20 closed opens; `_fcntl_locks_available() == (Sys.islinux() && Sys.WORD_SIZE == 64)`. Where the locks are unavailable (not 64-bit Linux) the expected answer is EINVAL for each lock mode.
+- NAMED TEST GAP (header of the test and of LOCK1.py): a lock held by ANOTHER process cannot be made in the harness; EAGAIN from `wait(false)`, `lock(none)` opening, a blocked `wait(true)` open. Mutants only that tells apart: F_SETLK against F_SETLKW, the `wait ? 'l' : 'L'` flip, `L` not setting `wait = false`, `wait` ignored in openStream (vals[8]), the EINTR retry. NOTE: the brief listed "vals[8] ignored" as killable in one process; by reading it is not (t34/t35/t36/t39 give the same answers with the original), so it is in the gap list, not in LOCK1.py.
+
+## What is left (the Julia gate, one agent, a free daemon)
+1. `tools/warm.sh fmt` (the new .jl and LOCK1.py are not formatted; files on the branch need the formatter once), `tools/warm.sh check` (includes the Pkg.test-way run).
+2. Every changed or new test file on all three term types: test_open_lock_swipl.jl (new) and test_open_close_swipl.jl (changed by b887adae); then test/test_type_discipline.jl; `tools/pkgtest_way.sh <file>` for each of the two, one at a time.
+3. Expect first-run surprises in the new .jl: it is UNVERIFIED. Things to read first if it fails: the row runner is a copy of test_seek_swipl.jl's; `s isa LK.IOSTREAM` (non-parametric by the signature of `Sopen_file`); the descriptor-count testset (runtime-opened descriptors would show as a difference; the warm-up lines before `n0` are there for that).
+4. `warm.sh inventory` (docs/port_inventory.md, architecture.md generated blocks, docs/r2_owners.tsv drift), manifest rows of b887adae (two) checked by `check`.
+5. Push `mutants/LOCK1` at the WIP SHA once the list exists; branch-gate; the D-0164 grep; then `gate/port-h2` and `mutants/LOCK1` at the SAME SHA. The dispatcher lands.
+
+## set_stream's `lock` arm, read against the C (step 4 of the brief)
+The text near src/os/pl-file.jl:3359 is `prop_get_stream(ld, blob, s, lock::Bool)`, the port of pl-file.c `prop_get_stream` (swipl-devel pl-file.c:2723). Its `lock` is the STREAM MUTEX flag (`getStream(s)`, which locks the stream, against the bare `s->magic == SIO_MAGIC` test), not the file lock of open/4. The C has `set_stream/2` and `stream_property/2` call it with `lock` true or false; the Julia port has one thread of control and no stream mutex, so both branches are the same test. Reading pl-file.c `set_stream` (line 2433) and `pl_set_stream2_va`: no attribute of set_stream/2 handles a file lock; the only places upstream touches the advisory lock are `Sopen_file` (takes it, pl-stream.c:3781 sets SIO_ADVLOCK) and, on Windows only, `Sclose` (pl-stream.c:2314: UnlockFileEx). On Linux the close of the descriptor releases the lock, which is what `Sclose_julia_io` does through Julia's `close`. So there is nothing to change in that arm for locks. (Threads: when a second thread exists the `lock` branch must take the stream's mutex, THR steps; not an H2 matter.)
+
+## What test_persistency (library(persistency)) still needs, by reading library/persistency.pl and tests/library/test_persistency.pl
+- `db_open_file/3` (called by db_attach/2 and db_detach): `open(File, Mode, Stream, [the option that keeps the stream open when the goal is interrupted (set false), encoding(utf8), newline(posix), lock(write)])`, Mode `append` or `write`. After b887adae and its gate the `lock(write)` option is accepted and takes an fcntl write lock (a write-only descriptor: fine). That option, `encoding` and `newline` are read by openStream already (vals[11], [9], [10]); the gate shows whether they pass through.
+- Then `size_file(File, 0)`, `get_time/1`, `write_action` (format with `~q`/`portray_clause`, flush when Sync is `flush`: `flush_output/1`), `stream_property(Out, position(EndPos))`.
+- `truncate_db_file/2` (the persistency_recover tests, db truncated): `open(File, update, Out, [type(binary), lock(write)])`, `seek/4` bof, `put_byte/2`, `set_end_of_stream/1`: all of these exist (SEEK step); "update" mode with a lock is a white-box row ("ulw").
+- `db_load/2`: `open(File, read, In, [encoding(utf8), newline(posix)])`, `stream_property(In, position(P))`, `set_stream_position/2` (db_load_incremental), `time_file/2`, `rename_file/2`.
+- Left to check by running (not decided by reading): library(plunit) itself, `tmp_file_stream/3` (the test at line 148), `at_halt/1` (close_dbs), `with_mutex/2` (the library's sync), the `persistent` declaration expansion (term_expansion in module persistency), and the terms' read with `read_term` options. The per-file run of tests/library/test_persistency.pl names the first blocker; it is not an open/4 lock one unless a row reports `lock`.
+- The truncation test writes a damaged db and reopens it twice in one process: both opens take `lock(write)` on one file in one process (POSIX record locks of one process do not conflict; closing either descriptor drops the process's locks on the file, which t12 pins).
+
+## The two items the previous agent could not verify (read in Julia 1.13.4's base/c.jl and libc.jl)
+1. `@ccall fcntl(Base.fd(io)::Cint, cmd::Cint; buf::Ptr{Int64})::Cint`: correct form. base/c.jl `@ccall` doc (line ~411): `@ccall printf("%s = %d"::Cstring ; "foo"::Cstring, foo::Cint)::Cint`, "The semicolon is used to separate required arguments (of which there must be at least one) from variadic arguments"; the macro code (c.jl:330-362) puts the `;` arguments after the required ones and counts `nreq` for the variadic calling convention. `fcntl(int fd, int cmd, ...)` has two required arguments, one variadic: matches. `Base.fd(io)` returns a `RawFD` (iostream.jl:74); `Base.cconvert(::Type{Cint}, fd::RawFD) = bitcast(Cint, fd)` (libc.jl:37) makes the `::Cint` annotation legal. `cmd` is an `Int` constant: converted to Cint by `convert`. `buf::Ptr{Int64}` with a `Vector{Int64}`: the array is GC-preserved by `@ccall` and converted through `unsafe_convert`.
+2. `Sys.islinux() && Sys.WORD_SIZE == 64 && ENDIAN_BOM == 0x04030201`: `ENDIAN_BOM` is exported by Base (exports.jl:190); io.jl:735-750 sets it to 0x04030201 on little-endian hosts (and 0x01020304 on big-endian), so the guard reads as written. The `struct flock` of 64-bit Linux (x86-64 and aarch64, asm-generic): `short l_type; short l_whence; off_t l_start; off_t l_len; pid_t l_pid` = 32 bytes with padding; four Int64 words; `buf[1] = type` sets `l_type` in the low 16 bits and `l_whence` (SEEK_SET, 0) stays zero on a little-endian host; F_SETLK 6 / F_SETLKW 7 are the asm-generic values of those two. Both facts are read, not run.
+
+## Risks by reading (for the Julia gate)
+- `Libc.errno()` is read right after the `@ccall` (as `Base.systemerror` does); a task switch between them would be the only way to lose it.
+- `wait` as a local variable in openStream shadows `Base.wait` in that method: harmless unless a later edit calls `wait(task)` there.
+- The descriptor-count testset compares counts of `/proc/self/fd`: a descriptor the runtime opens lazily inside the loop would show as a false difference (the warm-up lines are before the first count); a flaky difference means read the listing, not loosen the test.
+- A failed lock closes the file with `close(io)` but a file the open created stays (t42 expects a count of 0 streams and the file left behind is swipl's behaviour too: pl-stream.c closes the descriptor only).
+- Mutant 9 (no close after a failed lock) is killed only by the descriptor-count testset: a stream that is not closed holds its descriptor until the finalizer runs. 60 failing opens in a row make an equal count unlikely if the close is left out; if the battery reports a survivor, enlarge the loop.

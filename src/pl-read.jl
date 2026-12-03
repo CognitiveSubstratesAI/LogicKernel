@@ -6,7 +6,8 @@
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # PIN1 ledger (V10.1.20): structure only, d755bdc4 — pl-read.c (also the backport 7f8024cc, already ported): cell-tag access behind pl-data.h macros, no change of value, order, error or side effect.
 # THE READER (R1; decided by the user, 2026-10-07: SWI-7's default syntax only, refused constructs
-# an explicit error). Since R1c the SCANNER: the Unicode classifiers over the map (src/pl-umap.jl),
+# an explicit error; the blob and quasi-quotation refusals are lifted by the ports of BLOB-READ-1 and PORT-BATCH-B-2,
+# which reverse R1's decision for those two constructs: the quasi-quotation port is ported, UNRUN, and LANDING NEEDS SHIVAJI'S WORD). Since R1c the SCANNER: the Unicode classifiers over the map (src/pl-umap.jl),
 # the raw read of one term's text from a stream (comments dropped, positions kept, `raw_read`), the
 # syntax errors with their location, numbers (`str_number`: every base syntax, digit groups,
 # `1r3` rationals, floats with `Inf` and `NaN`), escapes and quoted text, the variable table, and
@@ -356,9 +357,7 @@ const RD_MAGIC = 0xefebe128
 # PORT: pl-read.c read_data
 # DIVERGES: positions in the buffer are indices into `_rb.base`; `module_` is the module's index;
 # `gd` and `ld` are the database and the engine's local data, which upstream reaches through `GD`
-# and `LD`. NOT PORTED: quasi-quotations (`quasi_quotations`, `qq`, `qq_tail`: a quasi-quotation
-# is refused, R1's decision); blobs (`blobs`, `blob_start`: read only with the blob option); atom
-# GC (`locked`); the character conversion table (`char_conversion/2`).
+# and `LD`. NOT PORTED: atom GC (`locked`); the character conversion table (`char_conversion/2`).
 "Everything a read of one term needs (pl-read.c `read_data`)."
 mutable struct read_data{T}
     here::Int                       # current character
@@ -388,6 +387,11 @@ mutable struct read_data{T}
     unicode_atoms::Sunicode_atoms_t # per-stream/per-call atom-content policy
     strictness::Int                 # Strictness level
     blobs::Symbol                   # How to read <type>(...): :error, :dead or :resolve (blob_mode)
+    blob_start::Int                 # Start of the <type>( of a blob (index into the buffer)
+    quasi_quotations::term_t        # User option quasi_quotations(QQ) (0: none)
+    qq::term_t                      # Quasi quoted list (0: none)
+    qq_tail::term_t                 # Tail of the quoted stuff (0: none)
+    qq_handles::Vector{Int}         # the handles of `ld.qq` this read made (dropped when the read ends)
     _rb::read_buffer                # keep read characters here
     vt::var_table                   # Data about variables
     term_stack::term_stack{T}       # Stack for creating output term
@@ -745,18 +749,52 @@ end
     return nothing
 end
 
+# PORT: pl-read.c add_comment
+# (18168e62 src/pl-read.c:1626-1661)
+# DIVERGES: the text is a byte vector (UTF-8), made a string term as `PL_unify_chars(PL_STRING|REP_UTF8)`
+# does; the comment's position and the `-` head are laid out by `_unify_position!` (`PL_unify_term` is not ported).
+"Append the comment `b` (UTF-8 text) that began at `pos` (`nothing`: unknown) as `Pos-String` to the list `rd.comments` (pl-read.c)."
+function add_comment(
+    b::Vector{UInt8}, pos::Union{Nothing, IOPOS}, rd::read_data{T}
+)::Bool where {T}
+    ld = rd.ld
+    head = PL_new_term_ref(ld)
+    str = PL_new_term_ref(ld)
+    (head == 0 || str == 0) && return false
+    PL_unify_atomic(ld, str, mk_gnd(T, String(copy(b)))) || return false
+
+    @assert rd.comments != 0
+    PL_unify_list(ld, rd.comments, head, rd.comments) || return false
+    if pos !== nothing
+        sp = PL_new_term_ref(ld)
+        _unify_position!(                           # PL_FUNCTOR, FUNCTOR_dstream_position4,
+            ld, sp, Symbol("\$stream_position"),    #   PL_INT64 charno, PL_INT lineno, PL_INT linepos, PL_INT 0
+            (Int64(pos.charno), Int64(pos.lineno), Int64(pos.linepos), Int64(0)), ()
+        ) || return false
+        _unify_position!(ld, head, :-, (), (sp, str)) || return false   # PL_FUNCTOR, FUNCTOR_minus2, …, PL_TERM, str
+    else
+        m = PL_new_term_ref(ld)
+        PL_put_atom(ld, m, mk_sym(T, :-))           # PL_ATOM, ATOM_minus
+        _unify_position!(ld, head, :-, (), (m, str)) || return false
+    end
+
+    PL_reset_term_refs(ld, head)
+    return true
+end
+
 # PORT: pl-read.c raw_read2
-# DIVERGES: no `comments(C)` read option (`_PL_rd->comments`: refused, NOT PORTED until a step
-# needs it); reading past the end of a stream that raises it (`Sfpasteof`) is refused: its error
-# names the stream, and there is no stream table. The `quasi_quotations` flag is ON (SWI-7's
-# default, as swipl 10.1.16's), so `||` reads a quasi-quotation's raw text, which the parser then
-# refuses (R1's decision).
+# (18168e62 src/pl-read.c:1664; EOF 1679-1708, `/*` 1709-1805, `%` 1806-1864)
+# DIVERGES: the comments of a `comments(C)` read are collected in a byte vector, where upstream
+# uses a `tmp_buffer` and `addUTF8Buffer`; the discards of it are the garbage collector's. The
+# `quasi_quotations` flag is ON (SWI-7's default, as swipl 10.1.16's), so `||` reads a
+# quasi-quotation's raw text, which the parser then reads (`read_qq_start`; it refused it under R1's decision,
+# which the quasi-quotation port, PORT-BATCH-B-2, reverses: landing needs Shivaji's word).
 """
 Read the text of one term from the stream into the buffer (pl-read.c): layout and comments
 dropped (inside the term replaced by blanks, so positions stay right), quoted items kept as written,
 up to the full stop. At end of file before a term the text is `end_of_file. `. False on an error.
 """
-function raw_read2(rd::read_data)::Bool
+function raw_read2(rd::read_data{T})::Bool where {T}
     something_read = false
     clearBuffer(rd)                                 # clear input buffer
     rd.strictness = truePrologFlag(rd.ld, PLFLAG_ISO) ? 1 : 0   # _PL_rd->strictness = truePrologFlag(PLFLAG_ISO)
@@ -766,14 +804,17 @@ function raw_read2(rd::read_data)::Bool
         # handle_c:
         if c == EOF
             Sferror(s) != 0 && return false
-            Sfpasteof(s) == 1 &&
-                throw(
-                    NotPortedError{Nothing}(
-                        nothing,
-                        "raw_read2: reading past the end of a stream (its error names the stream)",
-                        "the stream table (R2)"
-                    )
+            if Sfpasteof(s) != 0
+                ld = rd.ld
+                ld.exception_processing = true      # LD->exception.processing = true
+                stream = PL_new_term_ref(ld)
+                PL_unify_stream_or_alias(ld, stream, s)
+                PL_error(
+                    ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :input),
+                    mk_sym(T, :past_end_of_stream), stream
                 )
+                return false
+            end
             if something_read
                 if isStringStream(s)
                     ensure_space(Int(' '), rd, something_read)
@@ -805,14 +846,12 @@ function raw_read2(rd::read_data)::Bool
             c = getchr__(rd)
             if c == Int('*')
                 start = rd._rb.here - 1             # size_t start = rb.here - rb.base
-                rd.comments != 0 &&
-                    throw(
-                        NotPortedError{Nothing}(
-                            nothing,
-                            "raw_read2: the comments(C) read option",
-                            "read_term options beyond R1d's"
-                        )
-                    )
+                cbuf = UInt8[]                      # the comment's text (UTF-8), if comments are asked for
+                collecting = rd.comments != 0          # cbuf != NULL
+                if collecting
+                    utf8_put_char(cbuf, Int('/'))
+                    utf8_put_char(cbuf, Int('*'))
+                end
                 last = getchr__(rd)
                 if last == EOF
                     start = setErrorLocation(pos, start, rd)
@@ -821,6 +860,7 @@ function raw_read2(rd::read_data)::Bool
                         "end_of_file_in_block_comment", nothing, start, rd
                     )
                 end
+                collecting && utf8_put_char(cbuf, last)
                 if something_read
                     addToBuffer(Int(' '), rd)       # positions
                     addToBuffer(Int(' '), rd)
@@ -829,6 +869,7 @@ function raw_read2(rd::read_data)::Bool
                 level = 1
                 while true
                     c = getchr__(rd)
+                    collecting && c != EOF && utf8_put_char(cbuf, c)   # (EOF: the buffer is discarded)
                     is_bidi_override(c) && return bidi_override_error(c, rd)
                     if c == EOF
                         start = setErrorLocation(pos, start, rd)
@@ -842,6 +883,7 @@ function raw_read2(rd::read_data)::Bool
                         if last == Int('*')
                             level -= 1
                             if level == 0 || rd.strictness != 0
+                                collecting && (add_comment(cbuf, pos, rd) || return false)
                                 break
                             end
                         end
@@ -865,19 +907,47 @@ function raw_read2(rd::read_data)::Bool
             end
         elseif c == Int('%')
             something_read && addToBuffer(Int(' '), rd)
-            rd.comments != 0 &&
-                throw(
-                    NotPortedError{Nothing}(
-                        nothing,
-                        "raw_read2: the comments(C) read option",
-                        "read_term options beyond R1d's"
-                    )
-                )
-            c = getchr__(rd)
-            while c != EOF && !is_eol_char(c)
-                is_bidi_override(c) && return bidi_override_error(c, rd)
-                something_read && addToBuffer(Int(' '), rd)     # record positions
+            if rd.comments != 0
+                p = s.position
+                pos = if p !== nothing
+                    IOPOS(p.byteno, p.charno - 1, p.lineno, p.linepos - 1, 0)
+                else
+                    nothing
+                end
+                cbuf = UInt8[]
+                utf8_put_char(cbuf, Int('%'))
+                while true
+                    c = getchr__(rd)
+                    while c != EOF && !is_eol_char(c)
+                        is_bidi_override(c) && return bidi_override_error(c, rd)
+                        utf8_put_char(cbuf, c)
+                        something_read && addToBuffer(Int(' '), rd)     # record positions
+                        c = getchr__(rd)
+                    end
+                    if is_eol_char(c)
+                        c2 = Speekcode(s)
+                        if c2 == Int('%')           # a run of %-lines is one comment
+                            if something_read
+                                addToBuffer(c, rd)
+                                addToBuffer(Int(' '), rd)
+                            end
+                            utf8_put_char(cbuf, c)
+                            c = Sgetcode(s)
+                            @assert c == c2
+                            utf8_put_char(cbuf, c)
+                            continue
+                        end
+                    end
+                    break
+                end
+                add_comment(cbuf, pos, rd) || return false
+            else
                 c = getchr__(rd)
+                while c != EOF && !is_eol_char(c)
+                    is_bidi_override(c) && return bidi_override_error(c, rd)
+                    something_read && addToBuffer(Int(' '), rd)     # record positions
+                    c = getchr__(rd)
+                end
             end
             continue                                # goto handle_c: is the newline
         elseif c == Int('\'')
@@ -1902,7 +1972,7 @@ function str_number(
         promoteToMPZNumber(num)
         promoteToMPZNumber(den)
         clearNumber(value)
-        ar_rdiv_mpz(num, den, value)
+        ar_rdiv_mpz(ld, num, den, value)
         return (NUM_OK, inp)
     end
     grouped && return (NUM_OK, inp)
@@ -2056,18 +2126,16 @@ end
 # ── the tokeniser (pl-read.c) ───────────────────────────────────────────────────────────────────
 
 # The atom whose text is `str` (upstream's `textToAtom`). An atom is a Julia `Symbol` in the term
-# interface, which cannot hold the character 0; upstream's atoms can (`'a\0\b'` reads as
-# `[97,0,98]` in swipl 10.1.16): refused explicitly here, never misread.
+# interface, which cannot hold the character 0; upstream's atoms can (`'a\0\b'` reads as `[97,0,98]`
+# in swipl 10.1.20): the character 0 is written `C0 80` in the `Symbol` (NUL-ATOM-1) and decoded by
+# `sym_text` / `sym_first_byte`, so the atom reads back as its text. This is the funnel of every
+# text-to-atom conversion.
 function _atom_from_text(::Type{T}, str::String)::T where {T}
-    # DIVERGES (settled, user 2026-10-10: keep refusing): upstream's atoms hold the character 0,
-    # the kernel's do not; the point to revisit is phase 2's atom table.
-    occursin('\0', str) && throw(
-        NotPortedError{Nothing}(
-            nothing, "an atom containing the character 0 (a Symbol cannot hold it)",
-            "the term interface"
-        )
-    )
-    return mk_sym(T, Symbol(str))
+    # DIVERGES (representation, Julia forces it: `Symbol("a\0b")` throws): the `Symbol` carries the
+    # character 0 as `C0 80` (term_interface.jl `_sym_encode_text`); invisible at Prolog level, row
+    # test/core_text/test_atom_nul_swipl.jl. The path to close: a term type whose atom value is not a
+    # `Symbol` (phase 2).
+    return mk_sym(T, _sym_of_text(str))
 end
 
 # The atom whose text is the `len` UTF-8 bytes at index `s` of `b` (upstream's `textToAtom`).
@@ -2128,8 +2196,8 @@ blob_name_char(c::Int)::Bool =
 
 # PORT: pl-read.c scan_blob_name
 # DIVERGES: returns `(position of the "(", the type name atom)` or `nothing`, where upstream returns
-# the pointer and fills `name`; no atom lock (`PL_new_atom_mbchars`, `rd->locked`), and `rd->blob_start`
-# is not recorded (read_blob_end, which builds the dead blob, is deferred to the blob step).
+# the pointer and fills `name`; no atom lock (`PL_new_atom_mbchars`, `rd->locked`: no atom GC). The caller
+# records `rd->blob_start` (get_token).
 """
 `in` is just after the `<`: when the text is `<name>(` return the position of `(` and the atom
 `name`, else `nothing` (pl-read.c).
@@ -2149,11 +2217,36 @@ function scan_blob_name(
 end
 
 
+# PORT: pl-read.c atom_text_has_non_ascii
+"Does the UTF-8 text of `len` bytes at index `s` of `b` carry any byte at or above 0x80? (pl-read.c)"
+function atom_text_has_non_ascii(b::AbstractVector{UInt8}, s::Int, len::Int)::Bool
+    for i in s:(s + len - 1)
+        b[i] >= 0x80 && return true
+    end
+    return false
+end
+
+# PORT: pl-read.c atom_text_not_in_nfc
+# DIVERGES: the kernel has no normalisation hook (`GD->atoms.normalize_hook` is NULL, see
+# `ensure_unicode_normalize_hook`), so only upstream's no-hook ending is here: the presence of a
+# combining mark (a code point at or above U+0300 with `wcwidth < 1`) answers "not in NFC".
+"Is the UTF-8 text of `len` bytes at index `s` of `b` definitely not in NFC (a combining mark in it)? (pl-read.c)"
+function atom_text_not_in_nfc(b::AbstractVector{UInt8}, s::Int, len::Int)::Bool
+    p = s
+    e = s + len
+    while p < e
+        p, c = utf8_get_char(b, p)
+        c >= 0x300 && PL_wcwidth(c) < 1 && return true
+    end
+    return false
+end
+
 # PORT: pl-read.c get_token
 # DIVERGES: a string token's value is the term (`term_value`), where upstream holds a term
-# reference; a variable token's is the variable's index. NOT PORTED: blobs (`<type>(…)`, SWI-7
-# reads them only with the `blobs` read option), the `charset` style check, NFC and non-ASCII atom
-# policies other than accept (S_UATOMS_ACCEPT, SWI-7's default). The `quasi_quotations` flag is
+# reference; a variable token's is the variable's index. A blob (`<type>(…)`, read only with the `blob`
+# read option) is claimed as TK_BLOB and read by `read_blob_start`. NOT PORTED: the `charset` style check, the NFC normalisation of
+# an atom under `unicode_atoms(nfc)` (no hook: the text is kept; the `error` and `reject` policies are
+# honoured since READ-OPTIONS-1). The `quasi_quotations` flag is
 # `truePrologFlag(rd.ld, PLFLAG_QUASI_QUOTES)` (since R2 F1a; ON, SWI-7's default, until then without the
 # test): `{|` is TK_QQ_OPEN and `||` TK_QQ_BAR.
 """
@@ -2261,6 +2354,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
         if c == Int('<') && !must_be_op && rd.blobs !== :error && blob_syntax_available(rd)
             blob = scan_blob_name(T, b, rd.here)      # <type>(...): a blob
             if blob !== nothing
+                rd.blob_start = start               # the text of a dead blob starts at the `<`
                 rd.here = blob[1]                   # points at the `(`
                 tok.atom = blob[2]
                 tok.type = TK_BLOB
@@ -2363,6 +2457,17 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
     error("read/1: tokeniser internal error")       # sysError
 
     @label functor                                  # symbol: functor: (lower)
+    if rd.unicode_atoms == S_UATOMS_ERROR           # switch (_PL_rd->unicode_atoms); ACCEPT and NFC (no hook) keep the text
+        if atom_text_not_in_nfc(b, start, rd.here - start)
+            errorWarning("non_nfc_atom", nothing, rd)
+            return nothing
+        end
+    elseif rd.unicode_atoms == S_UATOMS_REJECT
+        if atom_text_has_non_ascii(b, start, rd.here - start)
+            errorWarning("non_ascii_atom", nothing, rd)
+            return nothing
+        end
+    end
     tok.atom = _text_atom(T, b, start, rd.here - start)
     nx = _byte(b, rd.here)
     tok.type = if nx == Int('(')
@@ -2394,7 +2499,8 @@ function init_read_data(
         :error, false, PL_new_term_ref(ld),         # on_error, has_exception, exception
         0, 0, 0, 0, 0,                              # variables, varnames, singles, subtpos, comments
         false, false, inp.unicode_atoms, 0,          # cycles, dotlists, unicode_atoms, strictness
-        :error,                                     # blobs (RD_BLOB_ERROR)
+        :error, 0,                                  # blobs (RD_BLOB_ERROR), blob_start
+        0, 0, 0, Int[],                             # quasi_quotations, qq, qq_tail, qq_handles
         read_buffer(0, UInt8[], 0, 0, inp), var_table(), term_stack{T}(), op_queues{T}(),
         gd, ld
     )
@@ -2971,8 +3077,8 @@ end
 # DIVERGES: the union's members are fields (since LB1 the positions' too: `compound_pv`,
 # `list_pv`). A LIST is extended cell by cell as upstream (L1e e6), its tail kept as
 # `list_term` (the term-stack entry, until the first element) and then `list_tail` (the global cell of
-# the tail) — upstream's `tail` references the entry first, which no global cell may do here. Blobs
-# and quasi-quotations are refused (R1's decision): their members are absent.
+# the tail) — upstream's `tail` references the entry first, which no global cell may do here. A blob's
+# members are `blob_*` (no `unlock`: no atom GC); quasi-quotations' members are `qq_*` (`qq_result` is the result's term-stack entry).
 "A suspended level of `complex_term` (pl-read.c): its arguments, queue state and construct."
 mutable struct pframe{T}
     stop::Union{Nothing, String}    # complex_term() arguments
@@ -2988,6 +3094,10 @@ mutable struct pframe{T}
     compound_pv::term_t                     # u.compound.pv: positions: P_HEAD and P_ARG
     compound_functor::Union{Nothing, T}     # u.compound.functor
     compound_arity::Int                     # u.compound.arity
+    blob_start::Int                         # u.blob.start: start of the blob text (buffer index)
+    blob_argv0::Int                         # u.blob.argv0: term stack index of the args
+    blob_name::Union{Nothing, T}            # u.blob.name: the type name
+    blob_pos_start::Int                     # u.blob.pos_start
     list_pv::term_t                         # u.list.pv: P_ELEM, P_LIST and P_TAIL
     list_term::Int                          # u.list.tail: the list's term-stack entry…
     list_tail::Int                          # …until the first element: then the global cell of the tail
@@ -2997,6 +3107,9 @@ mutable struct pframe{T}
     bracket_stop::String                    # UTF-8 of close; see ct_request
     dict_pv::term_t                         # u.dict.pv: positions: P_HEAD, P_ARG and P_VALUE
     dict_pairs::Int                         # u.dict.pairs: the key-value pairs read
+    qq_av::term_t                           # u.qq.av: the 4 arguments of quasi_quotation/4
+    qq_pv::term_t                           # u.qq.pv: the 3 position arguments (0: none)
+    qq_result::Int                          # u.qq.result: the term-stack entry of the result
 end
 
 # PORT: pl-read.c CTR_SUB
@@ -3306,8 +3419,8 @@ end
 # PORT: pl-read.c complex_term
 # DIVERGES: the segstack is a vector of frames; returns upstream's codes as an Int — 1 (true) or
 # 0 (false): no stack-overflow codes (no global stack);
-# no atom locks to release (`discard_pframe`). A blob or a quasi-quotation raises
-# `NotPortedError` (`start_pframe`): refused, R1's decision.
+# no atom locks to release (`discard_pframe`). A blob (`read_blob_start`) and a quasi-quotation (`read_qq_start`,
+# PORT-BATCH-B-2) are read as upstream reads them.
 """
 Read a term up to a character of `stop` (`nothing`: up to the full stop) with priority at most
 `maxpri`, resolving its operators, and leave it on the term stack (pl-read.c); `positions` (0:
@@ -3467,7 +3580,9 @@ function complex_term(
         stack,
         pframe{T}(
             stop, positions, pin, copy_cterm_state(cstate), copy_op_entry(in_op), maxpri,
-            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, 0, nothing, 0, 0, "", 0, 0
+            red_op, kind, after, red_side, 0, nothing, 0, 0, 0, nothing, 0, 0, 0, 0,
+            nothing, 0, 0, "", 0, 0,
+            0, 0, 0                                         # qq_av, qq_pv, qq_result
         )
     )
     rc = start_pframe(stack[end], token, req, rd)
@@ -3846,6 +3961,76 @@ function read_compound_resume(
     return read_compound_arg(f, req, rd)
 end
 
+# <type>(Arg, ...) is read into a blob that has no foreign object behind it (pl-read.c): the arguments are
+# read as ordinary terms and discarded, what is kept is the source text, so that writing the result
+# reproduces the input. Parsing them locates the closing bracket (quotes, comments, nesting) and rejects
+# text a blob's write callback never produced.
+
+# PORT: pl-read.c read_blob_end
+# DIVERGES: no atom locks (`unlock`, `PL_unregister_atom`); the text is the buffer's bytes from the `<` up
+# to the position after the `)` (`rdhere - start`). With `blob(resolve)`, `newDeadBlob` answers the live blob that writes as
+# the text (`lookupLiveBlob`), else the dead one.
+"Build the dead blob of the text read, replacing the arguments on the term stack (pl-read.c)."
+function read_blob_end(f::pframe{T}, token::token{T}, rd::read_data{T})::Int where {T}
+    name = f.blob_name
+    name === nothing && error("read/1: a blob without its type name")
+    ld = rd.ld
+    rd.term_stack.top = f.blob_argv0                # discard the arguments
+
+    t = alloc_term(rd)
+    b = rd._rb.base
+    len = rd.here - f.blob_start
+    text = b[(f.blob_start):(rd.here - 1)]
+    w = newDeadBlob(_query_gd(ld), ld, sym_text(name), text, len, rd.blobs === :resolve)
+    _setHandle!(t, _blob_term!(ld.atoms, ld.atom_symbols, T, w), rd)   # PL_put_atom(t, blob)
+
+    if f.pin != 0
+        return _unify_position!(ld, f.pin, :-, (f.blob_pos_start, token.end_), ()) ? 1 : 0
+    end
+    return 1
+end
+
+# PORT: pl-read.c read_blob_arg
+"Request a blob's argument (pl-read.c); its positions are not wanted."
+function read_blob_arg(f::pframe{T}, req::ct_request, rd::read_data{T})::Int where {T}
+    req.stop = ",)"
+    req.maxpri = 999
+    req.positions = 0
+    return CTR_SUB
+end
+
+# PORT: pl-read.c read_blob_start
+# DIVERGES: no atom lock (`unlock`, `rd->locked`).
+"Start reading `<type>(…)` at its name: `<type>()` ends at once (pl-read.c)."
+function read_blob_start(
+    f::pframe{T}, token::token{T}, req::ct_request, rd::read_data{T}
+)::Int where {T}
+    f.blob_start = rd.blob_start
+    f.blob_name = _token_atom(token)
+    f.blob_pos_start = token.start
+    f.blob_argv0 = rd.term_stack.top
+
+    get_token(false, rd) === nothing && return 0    # gets '('
+    tk = get_token(false, rd)                       # first token
+    tk === nothing && return 0
+
+    if tk.type == TK_PUNCTUATION && tk.character == Int(')')
+        return read_blob_end(f, tk, rd)
+    end
+
+    rd._unget = true                                # unget_token()
+    return read_blob_arg(f, req, rd)
+end
+
+# PORT: pl-read.c read_blob_resume
+"After a blob's argument: `)` ends the blob, `,` requests another (pl-read.c)."
+function read_blob_resume(f::pframe{T}, req::ct_request, rd::read_data{T})::Int where {T}
+    tk = get_token(false, rd)                       # `,' or `)'
+    tk === nothing && return 0
+    tk.character == Int(')') && return read_blob_end(f, tk, rd)
+    return read_blob_arg(f, req, rd)
+end
+
 # PORT: pl-read.c is_key_token
 # DIVERGES: a token's atom is a field (`atom`), where upstream reads the value union; see `_key_atom`.
 "Can `token` be a dict key, or the `:` after it (pl-read.c): a name, a quoted name, a functor or dict name, or a punctuation character other than the paired brackets, `|` and `,`."
@@ -4031,6 +4216,225 @@ function read_dict_resume(f::pframe{T}, req::ct_request, rd::read_data{T})::Int 
     return read_dict_end(f, tk, rd)
 end
 
+# ── quasi-quotations (pl-read.c O_QUASIQUOTATIONS) ──────────────────────────────────────────────
+# R1 (user, 2026-10-07) refused quasi-quotations; this port (PORT-BATCH-B-2) reverses that recorded decision
+# (the record stays in the audit channel and the handoff). LANDING IT NEEDS SHIVAJI'S WORD.
+
+# PORT: pl-read.c is_quasi_quotation_syntax
+# DIVERGES: `plain` and the module are the read data's (`rd.module_` is the module's index); the error
+# term's pieces are built as terms (`mk_expr`, the type exported from its cells by `export_cells`), where
+# upstream's `PL_unify_term` builds them on the global stack.
+"Is the quasi-quotation type in `type` the name of a declared syntax (pl-read.c)? False, with the syntax error in `rd`, if not."
+function is_quasi_quotation_syntax(type::term_t, rd::read_data{T})::Bool where {T}
+    ld = rd.ld
+    gd = rd.gd
+    plain = PL_new_term_ref(ld)
+    ok, m = PL_strip_module(gd, ld, type, rd.module_, plain)
+    ok || return false
+
+    na = PL_get_name_arity(ld, plain)
+    if na !== nothing
+        name = na[1]
+        rd.quasi_quotations != 0 && return true
+        proc = resolveProcedure(gd, name, 4, gd.modules[m])
+        (proc.definition.flags & P_QUASI_QUOTATION_SYNTAX) != 0 && return true
+
+        tt = export_cells(ld, cell_export{T}(), -(type + 1))
+        ex = mk_expr(
+            T, T[mk_sym(T, :unknown_quasi_quotation_syntax), tt, gd.modules[m].atom]
+        )
+        return errorWarning("", ex, rd)
+    else
+        tt = export_cells(ld, cell_export{T}(), -(type + 1))
+        ex = mk_expr(T, T[mk_sym(T, :invalid_quasi_quotation_syntax), tt])
+        return errorWarning("", ex, rd)
+    end
+end
+
+# PORT: pl-read.c get_quasi_quotation
+# DIVERGES: (1) the later upstream form (a fix after the pin, named in the private register): the search for `|}` starts one character after the
+# start, so the `|` that ends the `||` token is not the bar of `|}`: `{|a||}` is the syntax error
+# `end_of_file_in_quasi_quotation`, as swipl's test_qq.pl `bars_are_not_closing` expects. (2) The text is
+# named by a HANDLE (an integer, as every "pointer" the kernel passes to Prolog) of `ld.qq`, which holds a copy
+# of the text and where it starts, where upstream's `'$quasi_quotation'(ReadData, Start, Length)` carries the
+# address of the read data; the second and third arguments are as upstream's (start from the clause's base, length).
+"Read the text of a quasi-quotation up to `|}` and unify `t` with its description, or with its code list with the `quasi_quotations(QQ)` option (pl-read.c)."
+function get_quasi_quotation(t::term_t, rd::read_data{T})::Bool where {T}
+    ld = rd.ld
+    b = rd._rb.base
+    start = rd.here
+    ein = min(rd.end_, length(b))
+    for in_ in (start + 1):ein
+        if b[in_] == UInt8('}') && b[in_ - 1] == UInt8('|')
+            rd.here = in_ + 1                       # after }
+            bar = in_ - 1                           # the | before }
+            text = b[start:(bar - 1)]
+
+            if rd.quasi_quotations != 0             # option; must return strings
+                l = PL_copy_term_ref(ld, t)
+                h = PL_new_term_ref(ld)
+                for ch in String(copy(text))        # PL_unify_text(t, 0, &txt, PL_CODE_LIST), UTF-8
+                    (PL_unify_list(ld, l, h, l) && PL_unify_int64(ld, h, Int(ch))) ||
+                        return false
+                end
+                return PL_unify_nil(ld, l)
+            else
+                ld.qq.serial += 1
+                handle = ld.qq.serial
+                ld.qq.ranges[handle] = qq_range{T}(text, ptr_to_location(start, rd))
+                push!(rd.qq_handles, handle)
+                return _unify_position!(
+                    ld, t, Symbol("\$quasi_quotation"),
+                    (Int64(handle), Int64(start - rd.base), Int64(bar - start)), ()
+                )
+            end
+        end
+    end
+    return errorWarning("end_of_file_in_quasi_quotation", nothing, rd)
+end
+
+# PORT: pl-read.c parse_quasi_quotations
+# DIVERGES: the module is `rd.module_`'s atom; `callProlog` takes the system module's index and the exception
+# in `ex[]` (0: none).
+"Parse the quasi-quotations collected: unify the list's tail, then call `system:'\$parse_quasi_quotations'(QQ, Module)` (pl-read.c)."
+function parse_quasi_quotations(rd::read_data{T})::Bool where {T}
+    ld = rd.ld
+    gd = rd.gd
+    if rd.qq_tail != 0
+        PL_unify_nil(ld, rd.qq_tail) || return false
+
+        if rd.quasi_quotations == 0
+            av = PL_new_term_refs(ld, 2)
+            if av != 0 &&
+                PL_put_term(ld, av, rd.qq) &&
+                PL_put_atom(ld, av + 1, gd.modules[rd.module_].atom) &&
+                PL_cons_functor_v(
+                    ld, av,
+                    lookupFunctorDef(
+                        ld.functors,
+                        _atom_word!(ld, mk_sym(T, Symbol("\$parse_quasi_quotations"))), 2
+                    ),
+                    av
+                )
+                ex = Ref(0)
+                rc = callProlog(
+                    gd, ld, MODULE_system(gd).index, av, PL_Q_CATCH_EXCEPTION, ex
+                )
+                rc && return true
+                if ex[] != 0
+                    PL_put_term(ld, rd.exception, ex[])
+                    rd.has_exception = true
+                end
+            end
+            return false
+        else
+            return true
+        end
+    elseif rd.quasi_quotations != 0                 # user option, but no quotes
+        return PL_unify_nil(ld, rd.quasi_quotations)
+    else
+        return true
+    end
+end
+
+# PORT: pl-read.c read_qq_start
+# DIVERGES: `PL_unify_term` of the position is `_unify_position!`; the result is the term-stack entry
+# `result` (see `pframe`), not a term reference.
+"""
+Start reading `{|Type||Quotation|}` at its `{|` (pl-read.c): the type is the subterm; with positions,
+`quasi_quotation_position(From, To, SyntaxTerm, SyntaxPos, ContentPos)`.
+"""
+function read_qq_start(
+    f::pframe{T}, token::token{T}, req::ct_request, rd::read_data{T}
+)::Int where {T}
+    ld = rd.ld
+    result = alloc_term(rd)
+
+    # prepare (if we are the first in term)
+    rd.varnames == 0 && (rd.varnames = PL_new_term_ref(ld))
+    if rd.qq == 0
+        rd.qq = rd.quasi_quotations != 0 ? rd.quasi_quotations : PL_new_term_ref(ld)
+        rd.qq_tail = PL_copy_term_ref(ld, rd.qq)
+    end
+
+    av = PL_new_term_refs(ld, 4)                    # allocate for quasi_quotation/4
+
+    if f.pin != 0
+        pv = PL_new_term_refs(ld, 3)
+        _unify_position!(
+            ld, f.pin, :quasi_quotation_position,    # PL_FUNCTOR, FUNCTOR_quasi_quotation_position5,
+            (token.start, _POS_VARIABLE),           #   PL_INT64, token->start, PL_VARIABLE,
+            (pv, pv + 1, pv + 2)                    #   PL_TERM, pv+0, pv+1, pv+2
+        ) || return 0
+    else
+        pv = 0
+    end
+
+    f.qq_result = result
+    f.qq_av = av
+    f.qq_pv = pv
+    # push type
+    req.stop = "|"
+    req.maxpri = OP_MAXPRIORITY + 1
+    req.positions = pv != 0 ? pv + 1 : 0
+
+    return CTR_SUB
+end
+
+# PORT: pl-read.c read_qq_resume
+# DIVERGES: arg 0 is put from the type's term-stack entry as a word (`_ts_link_word!`); `PL_unify(av+3,
+# result)` binds the result entry to a fresh global cell that `av+3` references (the entry is a term-stack
+# entry, not a term reference).
+"Finish `{|Type||Quotation|}` (pl-read.c): the `||`, the quoted text, and the `quasi_quotation(Type, Text, Vars, Result)` the QQ list collects."
+function read_qq_resume(f::pframe{T}, rd::read_data{T})::Int where {T}
+    ld = rd.ld
+    av = f.qq_av
+    pv = f.qq_pv
+
+    tk = get_token(false, rd)                       # get the '|'
+    tk === nothing && return 0
+    tend = tk.end_
+    tk.type != TK_QQ_BAR && return Int(syntaxError("double_bar_expected", rd))
+
+    argv = term_av(-1, rd)
+    ld.slots[av + 1] = _ts_link_word!(argv, rd)     # PL_put_term(av+0, argv[0]): Arg 0: the type
+    truncate_term_stack(argv, rd)
+    is_quasi_quotation_syntax(av, rd) || return 0
+    # Arg 1: the content
+    get_quasi_quotation(av + 1, rd) || return 0
+
+    if pv != 0
+        qqend = rd.start_of_term.position.charno + ptr_to_pos(rd.here, rd)   # source_char_no + ptr_to_pos()
+
+        PL_unify(ld, pv, av) || return 0
+        set_range_position(ld, f.pin, Int64(-1), Int64(qqend))
+        _unify_position!(
+            ld, pv + 2, :-,                         # PL_FUNCTOR, FUNCTOR_minus2,
+            (Int64(tend), Int64(qqend - 2)), ()     #   PL_INT64, token->end, PL_INT64, qqend-2
+        ) || return 0
+    end
+
+    PL_put_term(ld, av + 2, rd.varnames)            # Arg 2: the var dictionary
+    c = allocGlobalCells!(ld, 1)                    # Arg 3: the result: PL_unify(av+3, f->u.qq.result)
+    ld.gstack[c] = word(0)
+    w = makeRefG(c)
+    ld.slots[av + 3 + 1] = w
+    _setHandle_w!(f.qq_result, w, rd)
+
+    PL_cons_functor_v(
+        ld, av,
+        lookupFunctorDef(
+            ld.functors, _atom_word!(ld, mk_sym(T, :quasi_quotation)), 4
+        ),
+        av
+    ) || return 0
+
+    t = PL_new_term_ref(ld)
+    (PL_unify_list(ld, rd.qq_tail, t, rd.qq_tail) && PL_unify(ld, t, av)) || return 0
+
+    return 1
+end
+
 # PORT: pl-read.c simple_term
 # DIVERGES: returns the result and the construct to read (`*kind`); no atom locks.
 """
@@ -4097,11 +4501,9 @@ function simple_term(
 end
 
 # PORT: pl-read.c start_pframe
-# DIVERGES: a blob (`<type>(…)`, read only with blob(dead) or blob(resolve): the dead blob needs an
-# atom object the kernel has not got, `read_blob_start`/`read_blob_end`: the blob step) or a
-# quasi-quotation (`{|Syntax||Quotation|}`) raises `NotPortedError`: refused, R1's decision (user,
-# 2026-10-07: an explicit error, never a misread). Where swipl raises a SYNTAX error inside one of
-# them, the kernel's refusal comes first. A dict (`Tag{…}`) is read as upstream reads it (`read_dict_start`).
+# DIVERGES: a blob (`<type>(…)`, `read_blob_start`), a quasi-quotation (`{|Syntax||Quotation|}`, `read_qq_start`) and a dict (`Tag{…}`,
+# `read_dict_start`) are read as upstream reads them. The quasi-quotation was refused under R1's decision (user, 2026-10-07), which the quasi-quotation
+# port (PORT-BATCH-B-2) reverses; LANDING IT NEEDS SHIVAJI'S WORD.
 "Start reading the construct `f.kind` (pl-read.c): `CTR_SUB` for a subterm, 1 if complete, 0 on an error."
 function start_pframe(
     f::pframe{T}, token::token{T}, req::ct_request, rd::read_data{T}
@@ -4114,20 +4516,11 @@ function start_pframe(
     elseif k == PF_BRACKET
         return read_bracket_start(f, token, req, rd)
     elseif k == PF_BLOB
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "read: a blob <type>(…)", "the blob step"
-            )
-        )
+        return read_blob_start(f, token, req, rd)
     elseif k == PF_DICT
         return read_dict_start(f, token, req, rd)
     elseif k == PF_QQ
-        throw(
-            NotPortedError{Nothing}(
-                nothing, "read: a quasi-quotation {|Syntax||Quotation|}",
-                "none: quasi-quotations are refused (R1's decision)"
-            )
-        )
+        return read_qq_start(f, token, req, rd)
     end
     @assert false "start_pframe: no construct"
     return 0
@@ -4145,8 +4538,12 @@ function resume_pframe(f::pframe{T}, req::ct_request, rd::read_data{T})::Int whe
         return read_list_resume_tail(f, rd)
     elseif k == PF_BRACKET
         return read_bracket_resume(f, rd)
+    elseif k == PF_BLOB
+        return read_blob_resume(f, req, rd)
     elseif k == PF_DICT
         return read_dict_resume(f, req, rd)
+    elseif k == PF_QQ
+        return read_qq_resume(f, rd)
     end
     @assert false "resume_pframe: a construct that was refused at its start"
     return 0
@@ -4238,8 +4635,9 @@ function instantiate_template(
 end
 
 # PORT: pl-read.c read_term
-# DIVERGES: no quasi-quotations to parse (`parse_quasi_quotations`: one is refused before it is
-# collected); no overflow codes (`raiseStackOverflow`). `cycles(true)` builds the cyclic term from
+# DIVERGES: the quasi-quotations are parsed (`parse_quasi_quotations`) since PORT-BATCH-B-2, which reverses R1's
+# refusal (landing needs Shivaji's word); the handles of `ld.qq` this read made are dropped at `out` (upstream's
+# `RD_MAGIC` check of `'$qq_open'/2` lasts as long as the read data); no overflow codes (`raiseStackOverflow`). `cycles(true)` builds the cyclic term from
 # `@(Template, Substitutions)` (`instantiate_template`) since group F (D-0123); until then the
 # option was accepted and did nothing (R1e decision 4a).
 """
@@ -4293,6 +4691,8 @@ function read_term(term::term_t, rd::read_data{T})::Bool where {T}
         rc = bind_variable_names(rd)
         rc || @goto out
     end
+    rc = parse_quasi_quotations(rd)
+    rc || @goto out
     if rd.variables != 0
         rc = bind_variables(rd)
         rc || @goto out
@@ -4305,6 +4705,10 @@ function read_term(term::term_t, rd::read_data{T})::Bool where {T}
     rc = true
 
     @label out
+    for h in rd.qq_handles                          # the handles die with the read
+        delete!(ld.qq.ranges, h)
+    end
+    empty!(rd.qq_handles)
     PL_close_foreign_frame(ld, fid)
     return rc
 end
@@ -4392,10 +4796,33 @@ function atom_is_named_var(name::AbstractVector{UInt8})::Int       # see warn_si
 end
 
 # PORT: pl-read.c is_singleton
-# DIVERGES: no quasi-quotation scan (a quasi-quotation is refused before it is collected).
+# DIVERGES: the local data is the read data's; the scan of the quasi-quotations (a variable used in one is no
+# singleton) is upstream's, since PORT-BATCH-B-2.
 "Is `var` a singleton (or multiton) of the kind `type` asks (pl-read.c)?"
-function is_singleton(var::variable, type::Int, rd::read_data)::Bool
+function is_singleton(var::variable, type::Int, rd::read_data{T})::Bool where {T}
     name = view(var.name, 1:(var.namelen))
+    if var.times == 1 &&
+        (
+        (type == IS_SINGLETON && warn_singleton(name)) ||
+        type == LIST_SINGLETONS ||
+        (type == IS_MULTITON && warn_multiton(name))
+    )
+        if rd.qq != 0
+            ld = rd.ld
+            tail = PL_copy_term_ref(ld, rd.qq)
+            head = PL_new_term_ref(ld)
+            result = PL_new_term_ref(ld)
+
+            # FIXME (upstream): PL_var_occurs_in() may raise exception
+            while PL_get_list(ld, tail, head, tail)
+                if _PL_get_arg(ld, 4, head, result) &&
+                    var.variable != 0 && PL_var_occurs_in(ld, var.variable, result)
+                    var.times += 1                  # avoid a second scan
+                    break
+                end
+            end
+        end
+    end
     if type == IS_SINGLETON
         return var.times == 1 && warn_singleton(name)
     elseif type == LIST_SINGLETONS
@@ -4540,14 +4967,58 @@ const read_clause_options = (
     PL_option_t(:var_prefix, OPT_TERM)
 )
 
+# PORT: pl-read.c callCommentHook
+# (18168e62 src/pl-read.c:6828-6862)
+# DIVERGES: the hook is the procedure itself (looked up by `read_clause`), the database and the local data are arguments; the foreign
+# frame is discarded also when the term references could not be made, where upstream leaves it open.
+"""
+Call `prolog:comment_hook(Comments, TermPos, Term, VarNames)` (pl-read.c); `varnames` (0: not asked for) is
+`[]` for the hook then. False when the hook raised an exception, which stays pending (`PL_Q_PASS_EXCEPTION`).
+"""
+function callCommentHook(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, comment_hook::Procedure{T},
+    comments::term_t, tpos::term_t, term::term_t, varnames::term_t
+)::Bool where {T}
+    rc = true
+    fid = PL_open_foreign_frame(ld)
+    av = fid == 0 ? 0 : PL_new_term_refs(ld, 4)
+    if fid != 0 && av != 0
+        PL_put_term(ld, av + 0, comments)
+        PL_put_term(ld, av + 1, tpos)
+        PL_put_term(ld, av + 2, term)
+        if varnames != 0
+            PL_put_term(ld, av + 3, varnames)
+        else
+            PL_put_nil(ld, av + 3)
+        end
+
+        qid = PL_open_query(
+            gd, ld, nothing, PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION, comment_hook, av
+        )
+        if qid != 0
+            if PL_next_solution(gd, ld, qid) == 0 && PL_exception(ld, qid) != 0
+                rc = false
+            end
+            PL_close_query(ld, qid)
+        end
+
+        PL_discard_foreign_frame(ld, fid)
+    else
+        fid != 0 && PL_discard_foreign_frame(ld, fid)
+        rc = false
+    end
+
+    return rc
+end
+
 # PORT: pl-read.c read_clause
+# (18168e62 src/pl-read.c:6871-6954)
 # DIVERGES: of the read options (`PL_scan_options`), `variable_names` and `syntax_errors` are
-# honoured (since R1g), `term_position` and `subterm_positions` since LB1; the others the kernel
-# cannot honour are REFUSED (`NotPortedError`), as `read_term_from_stream`'s: `comments`,
-# `process_comment(true)` (the comment hook: R2 — `prolog:comment_hook/4` is not defined, so
-# `process_comment` is false), `var_prefix` (the module flag, R2), `unicode_atoms` (the NFC hook);
-# `blob(Mode)` is accepted as read_term's (`atom_to_blob_mode_ex`); a stream whose unquoted atoms must be NFC is refused
-# (`ensure_unicode_normalize_hook`: no normalizer). The foreign frame is closed before returning,
+# honoured (since R1g), `term_position` and `subterm_positions` since LB1, `comments`, `var_prefix` and
+# `process_comment` (the hook `prolog:comment_hook/4`, looked up at each call: upstream caches the procedure, and boot/init.pl declares it multifile, which `read_clause` does here) since RD2a; the
+# one the kernel cannot honour is REFUSED (`NotPortedError`), as `read_term_from_stream`'s: `unicode_atoms(nfc)`, in the option or
+# the stream's mode (`ensure_unicode_normalize_hook`: no normalizer; `accept`, `error` and `reject` are honoured since READ-OPTIONS-1);
+# `blob(Mode)` is accepted as read_term's (`atom_to_blob_mode_ex`). The foreign frame is closed before returning,
 # where upstream leaves it to its caller's.
 """
 Read a clause from `s` into term reference `term`, as consulting a file does (pl-read.c): in the
@@ -4556,6 +5027,12 @@ source module, its singletons reported, a syntax error reported and the next cla
 function read_clause(
     gd::PL_global_data{T}, ld::PL_local_data{T}, s::IOSTREAM, term::term_t, options::term_t
 )::Bool where {T}
+    comment_hook = lookupProcedure(                 # _PL_predicate("comment_hook", 4, "prolog", …)
+        mk_sym(T, :comment_hook), 4, lookupModule(gd, mk_sym(T, :prolog))
+    )
+    comment_hook.definition.flags |= P_MULTIFILE   # boot/init.pl: `:- multifile prolog:comment_hook/4` (no boot file here)
+    process_comment = _impl_any_defined(comment_hook.definition)
+
     fid = PL_open_foreign_frame(ld)
     fid == 0 && return false
 
@@ -4563,6 +5040,9 @@ function read_clause(
         rd = init_read_data(gd, ld, s)
         syntax_errors = :dec10                      # ATOM_dec10
         tpos = 0
+        opt_comments = 0
+        varprefix = 0
+        opt_unicode_atoms = nothing
 
         if options != 0
             vals = PL_scan_options(ld, options, 0, "read_option", read_clause_options)
@@ -4573,56 +5053,67 @@ function read_clause(
             rd.varnames = something(vals[1], 0)::Int
             tpos = something(vals[2], 0)::Int
             rd.subtpos = something(vals[3], 0)::Int
-            process_comment = vals[4] === nothing ? false : vals[4]::Bool
+            vals[4] === nothing || (process_comment = vals[4]::Bool)
             opt_comments = something(vals[5], 0)::Int
-            vals[6] === nothing || (syntax_errors = Symbol(sym_text(vals[6]::T)))
+            vals[6] === nothing || (syntax_errors = _sym_of_text(sym_text(vals[6]::T)))
             opt_unicode_atoms = vals[7]
             opt_blobs = vals[8]
             varprefix = something(vals[9], 0)::Int
 
-            for (v, what) in ((opt_comments, "comments"), (varprefix, "var_prefix"))
-                if v != 0                           # (the culprit leaves the engine: exported once)
-                    c = export_cells(ld, cell_export{T}(), -(v + 1))
-                    PL_close_foreign_frame(ld, fid)
-                    throw(
-                        NotPortedError{T}(
-                            c, "read_clause's $what option",
-                            "R2 (the comments collector, the var_prefix module flag)"
-                        )
-                    )
-                end
-            end
-            if process_comment || opt_unicode_atoms !== nothing
-                PL_close_foreign_frame(ld, fid)
-                throw(
-                    NotPortedError{T}(
-                        mk_sym(T, :read_clause),
-                        "read_clause's process_comment(true) or unicode_atoms option",
-                        "R2 (the comment hook, the NFC hook)"
-                    )
-                )
-            end
             if opt_blobs !== nothing && !atom_to_blob_mode_ex(ld, rd, opt_blobs::T)
                 PL_close_foreign_frame(ld, fid)
                 return false
             end
         end
 
-        if rd.unicode_atoms == S_UATOMS_NFC
+        if opt_unicode_atoms !== nothing
+            mode = atom_to_unicode_atoms_ex(ld, opt_unicode_atoms::T, true)
+            if mode === nothing
+                PL_close_foreign_frame(ld, fid)
+                return false
+            end
+            rd.unicode_atoms = mode
+        elseif rd.unicode_atoms == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true)
             PL_close_foreign_frame(ld, fid)
-            throw(
-                NotPortedError{T}(
-                    mk_sym(T, :read_clause), "unicode_atoms(nfc)", "no normalizer"
-                )
-            )
+            return false
+        end
+
+        comments = 0
+        if opt_comments != 0
+            comments = PL_new_term_ref(ld)
+        elseif process_comment
+            tpos == 0 && (tpos = PL_new_term_ref(ld))
+            comments = PL_new_term_ref(ld)
         end
 
         set_module_read_data(rd, ld.modules_source)
+        if varprefix != 0
+            c = get_var_prefix_ex(ld, varprefix)    # !get_var_prefix_ex(varprefix, &rd.var_prefix)
+            if c === nothing
+                PL_close_foreign_frame(ld, fid)
+                return false
+            end
+            rd.var_prefix = c
+        end
+        comments != 0 && (rd.comments = PL_copy_term_ref(ld, comments))
         rd.on_error = syntax_errors
         rd.singles = (rd.styleCheck & SINGLETON_CHECK) != 0 ? _SINGLES_REPORT : 0
         rval = read_term(term, rd)
         rval && tpos != 0 && (rval = unify_read_term_position(ld, tpos))
-        if !rval && rd.has_exception && reportReadError(rd)
+        if rval
+            if rd.comments != 0
+                rval = PL_unify_nil(ld, rd.comments)
+                if rval
+                    if opt_comments != 0
+                        rval = PL_unify(ld, opt_comments, comments)
+                    elseif !PL_get_nil(ld, comments)
+                        rval = callCommentHook(
+                            gd, ld, comment_hook, comments, tpos, term, rd.varnames
+                        )
+                    end
+                end
+            end
+        elseif rd.has_exception && reportReadError(rd)
             ld.exception_processing = false
             PL_rewind_foreign_frame(ld, fid)
             continue                                # goto retry (free_read_data: GC)
@@ -4764,9 +5255,9 @@ const read_term_options = (
 
 # PORT: pl-read.c atom_to_blob_mode_ex
 # DIVERGES: stores the mode in `rd.blobs` (a Symbol), where upstream writes the enum through a pointer.
-# `dead` and `resolve` make the tokeniser claim `<type>(…)`, which is then REFUSED (`start_pframe`):
-# the kernel has no blob object to build (upstream `read_blob_end`: `newDeadBlob`, `lookupLiveBlob`).
-# Owner: the blob step.
+# `dead` and `resolve` make the tokeniser claim `<type>(…)`, which `read_blob_end` reads as a dead blob; with
+# `resolve` it first looks for a live blob that writes as the text (`lookupLiveBlob`, src/pl-write.jl: a scan of the
+# atom table; the address is the atom word, see there).
 """
 Validate the atom `a` as `blob(Mode)` and store the mode in `rd` (pl-read.c); `domain_error(blob, a)`
 and `false` for another atom.
@@ -4790,11 +5281,11 @@ end
 
 # PORT: pl-read.c read_term_from_stream
 # DIVERGES: the options the kernel cannot honour are REFUSED (`NotPortedError`) where upstream
-# honours them: `comments` (the comments collector, R2), `var_prefix` (the module flag, R2),
-# `unicode_atoms` (the NFC hook), `quasi_quotations` (none are read); `blob(dead|resolve)` is
-# accepted but `<type>(…)` is then refused when read (`atom_to_blob_mode_ex`; owner: the blob step);
-# `term_position` and `subterm_positions` are honoured since LB1. The module is the kernel's
-# table's; a syntax error is reported through `printMessage` (`reportReadError`); the retry on a
+# honours them: `unicode_atoms(nfc)` (no normalisation hook:
+# `ensure_unicode_normalize_hook`; `accept`, `error` and `reject` are honoured since READ-OPTIONS-1); `blob(dead|resolve)` is
+# accepted, `<type>(…)` is then read as a dead blob (`read_blob_end`; `resolve` answers the live blob that writes as the text first);
+# `term_position` and `subterm_positions` are honoured since LB1, `comments` and `var_prefix` since RD2a.
+# The module is the kernel's table's; a syntax error is reported through `printMessage` (`reportReadError`); the retry on a
 # `dec10` error re-reads from the same stream, as upstream. No `free_read_data` (Julia's GC).
 "Read a term from `s` into term reference `term` with the read options list `options` holds (pl-read.c)."
 function read_term_from_stream(
@@ -4817,7 +5308,7 @@ function read_term_from_stream(
     varprefix = something(vals[7], 0)::Int
     dq = vals[8]
     mname = vals[9]
-    vals[10] === nothing || (rd.on_error = Symbol(sym_text(vals[10]::T)))
+    vals[10] === nothing || (rd.on_error = _sym_of_text(sym_text(vals[10]::T)))
     bq = vals[11]
     tcomments = something(vals[12], 0)::Int
     qq = something(vals[13], 0)::Int
@@ -4826,24 +5317,8 @@ function read_term_from_stream(
     opt_unicode_atoms = vals[16]
     opt_blobs = vals[17]
 
-    for (v, what) in
-        ((tcomments, "comments"), (varprefix, "var_prefix"), (qq, "quasi_quotations"))
-        v != 0 && throw(                            # (the culprit leaves the engine: exported once)
-            NotPortedError{T}(
-                export_cells(ld, cell_export{T}(), -(v + 1)),
-                "read_term's $what option",
-                "R2 (the comments collector, the var_prefix module flag); " *
-                "no quasi-quotations"
-            )
-        )
-    end
+    rd.quasi_quotations = qq                        # quasi_quotations(QQ): the quotations as code lists
     opt_blobs !== nothing && !atom_to_blob_mode_ex(ld, rd, opt_blobs::T) && return false
-    opt_unicode_atoms === nothing || throw(
-        NotPortedError{T}(
-            opt_unicode_atoms::T, "read_term's unicode_atoms option",
-            "R2 (the NFC hook)"
-        )
-    )
 
     if mname !== nothing
         m = isCurrentModule(gd.modules, mname::T)
@@ -4857,6 +5332,18 @@ function read_term_from_stream(
         else
             rd.flags &= ~M_CHARESCAPE
         end
+    end
+    if varprefix != 0
+        c = get_var_prefix_ex(ld, varprefix)        # !get_var_prefix_ex(varprefix, &rd.var_prefix)
+        c === nothing && return false
+        rd.var_prefix = c
+    end
+    if opt_unicode_atoms !== nothing
+        mode = atom_to_unicode_atoms_ex(ld, opt_unicode_atoms::T, true)
+        mode === nothing && return false
+        rd.unicode_atoms = mode
+    elseif rd.unicode_atoms == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true)
+        return false
     end
     if dq !== nothing
         f = setDoubleQuotes(ld, dq::T, rd.flags)
@@ -4875,6 +5362,7 @@ function read_term_from_stream(
         end
     end
 
+    tcomments != 0 && (rd.comments = PL_copy_term_ref(ld, tcomments))
     rd.subtpos != 0 && (s.position = s.posbuf)     # s->position = &s->posbuf
 
     rval = read_term(term, rd)
@@ -4882,6 +5370,9 @@ function read_term_from_stream(
 
     if rval
         tpos != 0 && (rval = unify_read_term_position(ld, tpos))
+        if rval && tcomments != 0
+            PL_unify_nil(ld, rd.comments) || (rval = false)
+        end
     else
         if rd.has_exception && reportReadError(rd)
             PL_rewind_foreign_frame(ld, fid)
@@ -5038,12 +5529,70 @@ end
 "`read(-Term)` (pl-read.c): `read/2` on the current input."
 pl_read(ld::PL_local_data{T}, term::term_t) where {T} = pl_read2(ld, 0, term)
 
+# PORT: pl-read.c qq_open as pl_qq_open2_va
+# (PRED_IMPL("$qq_open", 2, qq_open, 0))
+# DIVERGES: `QQRange` is `'$quasi_quotation'(Handle, Start, Length)` with a HANDLE of `ld.qq` (see
+# `get_quasi_quotation`) where upstream's first argument is the address of the read data (`RD_MAGIC` checked):
+# a handle that is no longer in the table (its read has ended) is `existence_error(read_context, QQRange)`;
+# the stream reads a copy of the quotation's text, its position that of the text in the file (`ptr_to_location`).
+# `Start` is read and validated as upstream does, and is otherwise not needed (the text is the copy).
+"""
+`'\$qq_open'(+QQRange, -Stream)` (pl-read.c): open the quasi-quoted text `QQRange` names as a UTF-8
+stream whose position indication reflects the location in the real file.
+"""
+function pl_qq_open2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+
+    if PL_is_functor(ld, A1, mk_sym(T, Symbol("\$quasi_quotation")), 3)    # FUNCTOR_dquasi_quotation3
+        arg = PL_new_term_ref(ld)
+        if _PL_get_arg(ld, 1, A1, arg)
+            handle = PL_get_pointer_ex(ld, arg)
+            handle === nothing && return FFALSE
+            _PL_get_arg(ld, 2, A1, arg)
+            start = PL_get_size_ex(ld, arg)
+            start === nothing && return FFALSE
+            _PL_get_arg(ld, 3, A1, arg)
+            len = PL_get_size_ex(ld, arg)
+            len === nothing && return FFALSE
+
+            r = get(ld.qq.ranges, handle, nothing)  # _PL_rd->magic == RD_MAGIC
+            if r === nothing
+                PL_error(ld, ERR_EXISTENCE, mk_sym(T, :read_context), A1)
+                return FFALSE
+            end
+            bufp = Ref{Union{Nothing, Vector{UInt8}}}(copy(r.text))
+            s = Sopenmem(bufp, Ref(length(r.text)), "rF")
+            s === nothing && return FFALSE
+            s.encoding = ENC_UTF8
+            r.start.file !== nothing && setFileNameStream(gd, s, r.start.file)
+            if r.start.position.lineno > 0
+                p = r.start.position
+                s.position = s.posbuf
+                s.posbuf.byteno = p.byteno
+                s.posbuf.charno = p.charno
+                s.posbuf.lineno = p.lineno
+                s.posbuf.linepos = p.linepos
+                s.posbuf.esc_state = p.esc_state
+            end
+            PL_unify_stream(ld, A2, s) && return FTRUE
+            Sclose(s)
+            return FFALSE
+        end
+    else
+        PL_type_error(ld, "read_context", A1)
+    end
+    return FFALSE
+end
+
 # PORT: pl-read.c BeginPredDefs as PL_predicates_from_read
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
 # (read:7443-7456 at cbf4e189); read_clause/3 since LB1; read_term/3,2 and `$is_named_var/1` since RD1.
 # `read/1,2` and `$raw_read/1,2` are pl-ext.c's FRG entries (`foreigns`, src/pl-ext.jl; pl-ext.c:116-118, 175).
 # LEFT TO A LATER STEP, in the audit's hands (RD1 handoff): `$code_class/2` (no boot file calls it; grep at
-# cbf4e189: library/prolog_colour.pl does), `$qq_open/2` (the kernel's reader refuses quasi-quotations),
+# cbf4e189: library/prolog_colour.pl does), `$qq_open/2` is ported (PORT-BATCH-B-2: the reader reads quasi-quotations),
 # char_conversion/2 and current_char_conversion/2 (pl-read.c:552-620; the table is state).
 "pl-read.c's registration table (`BeginPredDefs(read)`): the ported entries."
 const PL_predicates_from_read = (
@@ -5054,5 +5603,6 @@ const PL_predicates_from_read = (
     PL_extension("atom_to_term", 3, pl_atom_to_term3_va, PL_FA_VARARGS),
     PL_extension("term_to_atom", 2, pl_term_to_atom2_va, PL_FA_VARARGS),
     PL_extension("term_string", 2, pl_term_string2_va, PL_FA_VARARGS),
-    PL_extension("\$is_named_var", 1, pl_is_named_var1_va, PL_FA_VARARGS)
+    PL_extension("\$is_named_var", 1, pl_is_named_var1_va, PL_FA_VARARGS),
+    PL_extension("\$qq_open", 2, pl_qq_open2_va, PL_FA_VARARGS)
 )

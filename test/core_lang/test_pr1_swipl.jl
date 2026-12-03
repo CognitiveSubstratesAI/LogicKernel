@@ -8,8 +8,8 @@
 #   * Rows over unordered answers (enumeration of modules or predicates) compare msort-ed lists, filtered by a name.
 #   * Each row works on predicates of its own (the database is shared by the rows).
 #   * UNVERIFIED on the kernel: gate decides — nothing was compiled when these rows were written: every kernel answer;
-#     `size` and `last_modified_generation` are the kernel's own counts (checked by type, pr99/pr100), `indexed` raises
-#     NotPortedError (left out of the rows).
+#     `size` and `last_modified_generation` are the kernel's own counts (checked by type, pr99/pr100), `indexed` is read by pr128 (arguments, position,
+#     realised: swipl 10.1.20's answer, pinned by hand as the generator was not re-run).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -141,6 +141,12 @@ mrq:qs(2).
 # pr118-pr124 abolish/1,2 as a DIRECTIVE of the file that defined the predicate (boot/load.pl:47-49: abolish, then asserta), a
 #             weak import overruled by a definition (overruleImportedProcedure -> abolishProcedure)
 # pr125-pr126 a module redeclared whose static predicate has clauses (declareModule -> abolishProcedure)
+# pr129-pr139 TRACEME: the debugger's TRACE_ME flag, read by `$get_predicate_attribute(trace)` and `predicate_property(_, notrace)`
+#       (pl-proc.c resetProcedure `userpred`, pl-ext.c registerBuiltins): a user predicate and a built-in carry it (notrace fails),
+#       a `$`-named predicate and a PL_FA_NOTRACE built-in do not, `'$hide'` clears it, an abolish sets it again for a name not
+#       starting with `$`; these rows are pinned from swipl 10.1.20 (the earlier ones from 10.1.19)
+#       pr132 reads `$notrace/2` (PL_FA_NOTRACE, a `$` name): swipl's `notrace/0`, `trace/0`, `tracing/0` (the NOTRACE ones without `$`) are not ported, so
+#       no ported predicate shows the PL_FA_NOTRACE clear apart from its `$` name (row gap, said in tools/mutants/TRACEME.py B3)
 # pr127 the rule count of an abolished predicate that held a rule and two facts (removeClausesPredicate): 0 after a fact is added, 1 after
 #       a rule is added (num_visible_clauses walks a dynamic predicate's clauses once the stored count is above 0, so a wrong stored
 #       count shows only as 0 where a rule is visible)
@@ -388,6 +394,39 @@ const _PR_CASES = [
     (
         "pr127",
         raw"assertz((pr_a12(X) :- X > 0)), assertz(pr_a12(1)), assertz(pr_a12(2)), abolish(pr_a12/1), assertz(pr_a12(5)), '$get_predicate_attribute'(pr_a12(_), number_of_rules, V0), assertz((pr_a12(Y) :- Y > 1)), '$get_predicate_attribute'(pr_a12(_), number_of_rules, V1), R = [V0, V1]"
+    ),
+    # pr128 `indexed`: the list of index dicts (pl-index.c unify_index_pattern, pl-fli.c PL_put_dict), read with get_dict/3: one
+    # realised hash on argument 1 after 20 calls with it bound (swipl 10.1.20: [[1],[],true]); `buckets`, `size` and `speedup`
+    # are not read (the kernel's own counts or hash-value dependent)
+    (
+        "pr128",
+        raw"forall(between(1, 20, N), assertz(pr_ix(N, N))), forall(between(1, 20, N), pr_ix(N, _)), '$get_predicate_attribute'(pr_ix(_, _), indexed, L), L = [D|_], get_dict(arguments, D, A), get_dict(position, D, P), get_dict(realised, D, Re), R = [A, P, Re]"
+    ),
+    ("pr129", raw"'$get_predicate_attribute'(pr_s1(_), trace, V), R = V"),
+    ("pr130", raw"pr_try(predicate_property(pr_s1(_), notrace), R)"),
+    ("pr131", raw"pr_try(predicate_property(system:atom_length(_, _), notrace), R)"),
+    ("pr132", raw"pr_try(predicate_property(system:'$notrace'(_, _), notrace), R)"),
+    ("pr133", raw"pr_try(predicate_property(system:'$set_source_module'(_), notrace), R)"),
+    ("pr134", raw"assertz(pr_tm1(1)), pr_try(predicate_property(pr_tm1(_), notrace), R)"),
+    (
+        "pr135",
+        raw"assertz(pr_tm2(1)), '$hide'(pr_tm2/1), pr_try(predicate_property(pr_tm2(_), notrace), R)"
+    ),
+    (
+        "pr136",
+        raw"assertz(pr_tm3(1)), '$hide'(pr_tm3/1), abolish(pr_tm3/1), assertz(pr_tm3(2)), pr_try(predicate_property(pr_tm3(_), notrace), R)"
+    ),
+    (
+        "pr137",
+        raw"assertz(pr_tm4(1)), abolish(pr_tm4/1), '$get_predicate_attribute'(pr_tm4(_), trace, V), R = V"
+    ),
+    (
+        "pr138",
+        raw"assertz('$pr_tm5'(1)), pr_try(predicate_property('$pr_tm5'(_), notrace), R)"
+    ),
+    (
+        "pr139",
+        raw"assertz('$pr_tm6'(1)), abolish('$pr_tm6'/1), pr_try('$get_predicate_attribute'('$pr_tm6'(_), trace, _), R)"
     )
 ]
 
@@ -520,7 +559,19 @@ const _PR_PINNED = [
     "t_pr124 c[116,95,112,114,49,50,52]/1(a[110,111])",
     "t_pr125 c[116,95,112,114,49,50,53]/1(c[101,114,114]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[112,114,111,99,101,100,117,114,101],c[58]/2(a[109,114,113],c[47]/2(a[113,115],i1)))))",
     "t_pr126 c[116,95,112,114,49,50,54]/1(a[121,101,115])",
-    "t_pr127 c[116,95,112,114,49,50,55]/1(c[91,124,93]/2(i0,c[91,124,93]/2(i1,nil)))"
+    "t_pr127 c[116,95,112,114,49,50,55]/1(c[91,124,93]/2(i0,c[91,124,93]/2(i1,nil)))",
+    "t_pr128 c[116,95,112,114,49,50,56]/1(c[91,124,93]/2(c[91,124,93]/2(i1,nil),c[91,124,93]/2(nil,c[91,124,93]/2(a[116,114,117,101],nil))))",
+    "t_pr129 c[116,95,112,114,49,50,57]/1(i1)",
+    "t_pr130 c[116,95,112,114,49,51,48]/1(a[110,111])",
+    "t_pr131 c[116,95,112,114,49,51,49]/1(a[110,111])",
+    "t_pr132 c[116,95,112,114,49,51,50]/1(a[121,101,115])",
+    "t_pr133 c[116,95,112,114,49,51,51]/1(a[121,101,115])",
+    "t_pr134 c[116,95,112,114,49,51,52]/1(a[110,111])",
+    "t_pr135 c[116,95,112,114,49,51,53]/1(a[121,101,115])",
+    "t_pr136 c[116,95,112,114,49,51,54]/1(a[110,111])",
+    "t_pr137 c[116,95,112,114,49,51,55]/1(i1)",
+    "t_pr138 c[116,95,112,114,49,51,56]/1(a[121,101,115])",
+    "t_pr139 c[116,95,112,114,49,51,57]/1(a[121,101,115])"
 ]
 
 function _pr_file()::Tuple{String, Vector{String}}
@@ -705,6 +756,19 @@ end
     cons = "c[91,124,93]/2("
     @test _PR_PINNED[1] == "ok"
     @test count(l -> occursin(raised, l), _PR_PINNED) >= 14
+    # TRACEME (pr129-pr139): both sides of the `notrace` guard are non-empty: a row that answers `no` (the flag is set: a user
+    # predicate, a built-in, a hidden one abolished) and a row that answers `yes` (a `$` name, PL_FA_NOTRACE, `'$hide'`), and the
+    # `trace` attribute reads 1 for a user predicate and for an abolished one
+    yes, no = "a[121,101,115])", "a[110,111])"
+    for id in ("pr130", "pr131", "pr134", "pr136")
+        @test any(l -> startswith(l, "t_$id ") && endswith(l, no), _PR_PINNED)
+    end
+    for id in ("pr132", "pr133", "pr135", "pr138", "pr139")
+        @test any(l -> startswith(l, "t_$id ") && endswith(l, yes), _PR_PINNED)
+    end
+    for id in ("pr129", "pr137")
+        @test any(l -> startswith(l, "t_$id ") && endswith(l, "/1(i1)"), _PR_PINNED)
+    end
     for id in ("pr118", "pr121", "pr122", "pr123")        # the directive-abolish and weak-import rows answer with a list
         @test any(l -> startswith(l, "t_$id ") && occursin(cons, l), _PR_PINNED)
     end
@@ -785,6 +849,7 @@ end
         "pr108",
         "pr115",
         "pr127",
+        "pr128",
         "pr117"
     )
         @test any(l -> startswith(l, "t_$id "), _PR_PINNED)                           # an attribute was read

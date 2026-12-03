@@ -101,3 +101,45 @@ end
     @test first(LK.compare_descend_cells(ld, -(t + 1), -(t + 2), LK.CMP_MODE_ORDER)) ==
         LK.CMP_LESS
 end
+
+# TRIE-CELL-FIX-1: a variable cell holding a numbered trie variable (pl-trie.c trie_lookup_abstract writes `consTagged(n, TAGEX_VAR)` into
+# each variable cell while it walks a key; the depth check `++compounds == 1000 && add && !is_acyclic(p)` runs then). Upstream's
+# ph_acyclic_mark reads such a cell through `deRef(p); isTerm(*p)`: not a term. `_deref_loc` answers it as a variable cell, where it threw
+# the "holds a word of no known kind" error before.
+@testset "is_acyclic_cells over variable cells holding numbered trie variables" begin
+    X, Y, Z = _rv(1), _rv(2), _rv(3)
+    # f(X, g(Y, X), Z) and the palindromic list [X, Y, X] (test_trie.pl shared_list/2: the shape the depth check meets)
+    ld, t = _ac_engine(_R[_rf("f", X, _rf("g", Y, X), Z), _rcons(X, _rcons(Y, _rcons(X, _rs("a"))))])
+    cells = Set{Int}()
+    function _arg_cells(loc::Int)
+        k, w, _ = LK._deref_loc(ld, loc)
+        k == LK.DU_WORD || return nothing
+        q = LK.valPtr(w)
+        for i in 1:LK.arityFunctor(ld.functors, ld.gstack[q])
+            ka, wa, pa = LK._deref_loc(ld, q + i)
+            ka == LK.DU_CELL && push!(cells, pa)
+            ka == LK.DU_WORD && _arg_cells(q + i)
+        end
+    end
+    _arg_cells(-(t + 1))
+    _arg_cells(-(t + 2))
+    @test length(cells) == 3                      # X, Y, Z: each one variable cell, however often it occurs
+    for (n, p) in enumerate(sort!(collect(cells)))
+        @test ld.gstack[p] == 0
+        ld.gstack[p] = LK.consTagged(n, LK.TAGEX_VAR)   # as trie_lookup_abstract numbers the variables
+    end
+    for p in cells
+        k, w, q = LK._deref_loc(ld, p)
+        @test k == LK.DU_CELL && w == 0 && q == p          # a variable cell, not "no known kind"
+        @test LK.tag(ld.gstack[p]) == LK.TAG_VAR && !LK.isVar(ld.gstack[p])
+    end
+    for i in 1:2
+        @test LK.is_acyclic_cells(ld, -(t + i))            # threw before the fix
+        @test _ac_marks(ld) == 0
+    end
+    @test sort!([LK.valTagged(ld.gstack[p]) for p in cells]) == [1, 2, 3]   # the numbers are left as they were
+    # a word of no known kind still throws (the assertion stays for every other word)
+    p0 = first(cells)
+    ld.gstack[p0] = LK.consTagged(1, LK.TAGEX_TRIE_RESERVED)
+    @test_throws ErrorException LK._deref_loc(ld, p0)
+end

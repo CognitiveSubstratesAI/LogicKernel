@@ -64,7 +64,7 @@ MUTANTS = [
     dict(id="LB2-30 a cut $time_source_file call fails", file=SF, targets=S,
          old='''        return FTRUE                                    # FRG_CUTTED''',
          new='''        return FFALSE                                   # FRG_CUTTED''',
-         equivalent="src/pl-wam.jl:1166 — read, not run: discardForeignFrame calls `_fcall_ndet(func, ld, 0, context)` (pl-wam.c CALL_FCUTTED) as a statement and drops the returned foreign_t, so the FRG_CUTTED answer of any non-deterministic foreign predicate is never read; the dispatch (src/pl-ext.jl:990) has no other FRG_CUTTED caller."),
+         equivalent="Ratified, audit D-0280 (3). src/pl-wam.jl:1166 — read, not run: discardForeignFrame calls `_fcall_ndet(func, ld, 0, context)` (pl-wam.c CALL_FCUTTED) as a statement and drops the returned foreign_t, so the FRG_CUTTED answer of any non-deterministic foreign predicate is never read; the dispatch (src/pl-ext.jl:990) has no other FRG_CUTTED caller."),
     # ---- '$source_file_property'/3, '$set_source_file'/3
     dict(id="LB2-10 reloading is true", file=SF, targets=S,
          old='''PL_unify_bool(ld, A3, false)''',
@@ -275,7 +275,7 @@ MUTANTS = [
     dict(id="LB2-63 nth_clause does not record the generation in the frame", file="src/pl-comp.jl", targets=N,
          old='''ld.frames[fr].generation = generation               # setGenerationFrameVal(environment_frame, generation)''',
          new='''nothing''',
-         equivalent="src/pl-comp.jl:3836 vs src/pl-wam.jl:2040,3258 — read, not run: the foreign frame's generation is already `global_generation(gd)` from setGenerationFrame at the call, and `dref.generation` (pushPredicateAccessObj!, src/pl-thread.jl:41 -> current_generation, src/pl-inline.jl:94) is the same value (no transactions) with no Prolog run and no database change between the two (get_procedure_find GP_FIND creates nothing); the same invariant clause/2 asserts at src/pl-comp.jl:3592 (D-0147/D-0100) on every call. Reading the frame at redo is therefore the same number. Revisit with transactions."),
+         equivalent="Ratified as TEMPORARY, audit D-0280 (4), revisit with transactions. src/pl-comp.jl:3836 vs src/pl-wam.jl:2040,3258 — read, not run: the foreign frame's generation is already `global_generation(gd)` from setGenerationFrame at the call, and `dref.generation` (pushPredicateAccessObj!, src/pl-thread.jl:41 -> current_generation, src/pl-inline.jl:94) is the same value (no transactions) with no Prolog run and no database change between the two (get_procedure_find GP_FIND creates nothing); the same invariant clause/2 asserts at src/pl-comp.jl:3592 (D-0147/D-0100) on every call. Reading the frame at redo is therefore the same number. Revisit with transactions."),
     dict(id="LB2-64 nth_clause by reference, a module that is no super module is accepted", file="src/pl-comp.jl", targets=N,
          old='''(mm === nothing || !isSuperModule(gd.modules, m, mm)) && return false''',
          new='''mm === nothing && return false'''),
@@ -343,39 +343,16 @@ end
 
 # PORT: pl-proc.c setThreadLocalDefinition'''),
     # ---- thread_local (pl-proc.c:3755 setThreadLocalDefinition; rows t01-t17; the redefine path t16)
-    dict(id="LB2-78 thread_local on a predicate WITH clauses is allowed", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''        def.impl_clauses.first_clause !== nothing &&
-            return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "")''',
-         new='''        nothing'''),
-    dict(id="LB2-79 thread_local does not make the predicate dynamic", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL''',
-         new='''def.flags |= P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL'''),
-    dict(id="LB2-80 thread_local false on a thread-local predicate succeeds", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''    return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "predicate is thread-local")   # local --> static''',
-         new='''    return true   # local --> static'''),
-    dict(id="LB2-81 thread_local: no early return when the attribute already has the value", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''    if (val && (def.flags & P_THREAD_LOCAL) != 0) ||
-        (!val && (def.flags & P_THREAD_LOCAL) == 0)
-        return true
-    end
-    if val ''',
-         new='''    if val '''),
-    dict(id="LB2-82 thread_local false: the context message is missing", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''def, "predicate is thread-local")''',
-         new='''def, "")'''),
-    dict(id="LB2-83 thread_local false on a predicate that is not thread-local is refused", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''(!val && (def.flags & P_THREAD_LOCAL) == 0)''',
-         new='''false'''),
+    # LB2-78 .. LB2-83 RETIRED (TH1-A, audit D-0740 item 2): they mutated the refusal, the early return and the flag bits of the O_ENGINES body of
+    # setThreadLocalDefinition!; the kernel runs the `#else` body (pl-proc.c:3829-3838) now, which has none of that text. Their successors, on the `#else`
+    # body, are in tools/mutants/TH1AA.py.
     dict(id="LB2-84 setAttrDefinition sets the thread_local bit as any other", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
          old='''    attr == P_THREAD_LOCAL && return setThreadLocalDefinition!(ld, def, val)
 ''',
          new=''''''),
     dict(id="LB2-85 redefineProcedure: a thread-local predicate has no clauses (the local definition is not looked at)", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
-         old='''        first = if (def.flags & P_THREAD_LOCAL) != 0
-            _hasLocalClausesDefinition(gd, def)
-        else
-            hasClausesDefinition(gd, def)
-        end''',
+         old='''        def = getLocalProcDefinition(gd, ld, def)
+        first = hasClausesDefinition(gd, def)''',
          new='''        first = hasClausesDefinition(gd, def)'''),
     dict(id="LB2-86 redefineProcedure: a thread-local predicate another file defines is not refused", file=PR, targets=N + ["test/files/test_load_swipl.jl"],
          old='''    elseif (def.flags & P_THREAD_LOCAL) != 0

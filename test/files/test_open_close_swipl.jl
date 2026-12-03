@@ -13,7 +13,7 @@
 #     without a byte order mark are opened with the options the rows list and read through the kernel's
 #     own `Sgetcode` on the stream the blob names; swipl's driver prints the same codes with get_code/2;
 #     the encoding and the BOM flag are compared too;
-#   * WHITE-BOX: the refusals by name (pipe, lock, locale, unicode_atoms, an encoding the stream layer
+#   * WHITE-BOX: the refusals by name (pipe, locale, unicode_atoms, an encoding the stream layer
 #     lacks, a newline mode swipl answers unstably), the blob form on a term type with a
 #     small payload (a blob is an atom: no payload needed), the stream table's accounting, the blob's
 #     identity (a unique atom per stream), and `PL_get_file_name`.
@@ -633,7 +633,7 @@ end
                 drv *= "t_$id :- fz_read('$id', '$p', $opts).\n"
                 push!(ids, id)
             end
-            # a UTF-16 BOM is recognised and its encoding taken (the stream layer then refuses to read: NotPortedError)
+            # a UTF-16 BOM is recognised and its encoding taken
             for (id, bytes) in (
                 ("r13", UInt8[0xff, 0xfe, 0x61, 0x00]),
                 ("r14", UInt8[0xfe, 0xff, 0x00, 0x61])
@@ -680,7 +680,7 @@ end
 end
 
 # ---- WHITE-BOX: what has no swipl row, each with its reason
-@testset "refusals by name: pipes, locks, locales, unicode_atoms and encodings the kernel lacks" begin
+@testset "refusals by name: pipes, locales, unicode_atoms and the encoding text" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     dir = mktempdir()
@@ -692,13 +692,12 @@ end
             @assert st === :true
             return a[1]
         end
-        # swipl opens these (a pipe, a lock, a locale, utf16le, `text`); the kernel
+        # swipl opens these (a pipe, a locale, `text`); the kernel
         # refuses them BY NAME, before it opens a file (nothing is created)
         for (mode, o) in (
-            (:write, "[lock(write)]"), (:write, "[lock(shared)]"),
             (:write, "[locale(foo)]"),
-            (:write, "[unicode_atoms(nfc)]"), (:write, "[encoding(utf16le)]"),
-            (:write, "[encoding(text)]"), (:write, "[encoding(wchar_t)]")
+            (:write, "[unicode_atoms(nfc)]"),
+            (:write, "[encoding(text)]")
         )
             ldx = LK.PL_local_data{_TL}(gd)             # a refusal leaves its query open: a local data each
             st, _ = kcall(gd, ldx, "open", _TL[f, _tls(mode), v(), opts(o)])

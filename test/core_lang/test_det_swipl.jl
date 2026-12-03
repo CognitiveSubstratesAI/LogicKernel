@@ -216,6 +216,65 @@ user:message_hook(error(determinism_error(A, B, C, D), _), warning, _) :-
     end
 end
 
+# MD22's rows (V9f, `frameFailed`'s `setLTop!` over the failed frame's arguments; the mutant SURVIVES them, recorded equivalent in
+# V9f.py: the foreign frame of the error covers positions, no argument slot is written). A guarded frame REUSED by a
+# last call whose callee has MORE arguments than the clause's frame holds: `I_DEPART` copies the arguments and does
+# not set `lTop` (`I_LCALL` does), so the supervisor of q6/6 — `S_LIST`, the `[]` / `[_|_]` pair, for an atom first
+# argument — fails the frame with `lTop` below its six arguments, and `frameFailed` must raise it before
+# `determinism_error` opens its foreign frame there (pl-wam.c:966-979). d39's compound argument keeps the
+# arguments out of `L_NOLCO`'s block (swipl 10.1.20 vm_list/1: i_det, b_atom, b_functor, ..., i_depart(q6/6)); d40's
+# are all atomic: `L_NOLCO` and `I_LCALL`, which sets `lTop` itself (the control). swipl 10.1.20 answers, both:
+#   t39(_,error(determinism_error(/(q6,6),det,fail,guard_in_caller),context(/(q6,6),_))) det
+function _rdt_md22_clauses()
+    X, E = _rv(1), _rv(2)
+    anon(k) = _rv(10 + k)
+    q6(a) = _rf("q6", a, anon(2), anon(3), anon(4), anon(5), anon(6))
+    return Tuple{_R, Union{Nothing, _R}}[
+        (q6(_rcons(_rs("a"), anon(1))), nothing), (q6(_rnil()), nothing),
+        (
+            _rf("d39", X),
+            _rconj(
+                _rs("\$"),
+                _rf("q6", _rs("foo"), _rf("f", _rg(1)), _rg(2), _rg(3), _rg(4), _rg(5))
+            )
+        ),
+        (
+            _rf("d40", X),
+            _rconj(
+                _rs("\$"), _rf("q6", _rs("foo"), _rg(1), _rg(2), _rg(3), _rg(4), _rg(5))
+            )
+        ),
+        (_rf("t39", X, E), _rf("catch", _rf("d39", X), E, _rs("true"))),
+        (_rf("t40", X, E), _rf("catch", _rf("d40", X), E, _rs("true")))
+    ]
+end
+
+@testset "a guarded frame reused by a last call with more arguments, failing in S_LIST: guard_in_caller (MD22)" begin
+    clauses = _rdt_md22_clauses()
+    # ORDER MATTERS: the FIRST call of a predicate runs `S_VIRGIN`, which raises `lTop` over the callee's arguments
+    # (src/pl-wam.jl, `setLTop!` at its start; pl-vmi.c S_VIRGIN) BEFORE the supervisor `S_LIST` is installed, so
+    # d39 as the first call of q6/6 reaches `S_LIST` with `lTop` already above the arguments (measured with a probe,
+    # 2026-12-02: `lTop` 95 -> 100 between `I_DEPART` and `S_LIST`, `frameFailed` saw 100 = base+arity) and
+    # `frameFailed`'s own `setLTop!` was a no-op. t40 runs first: its call installs q6/6's supervisor, so t39's
+    # `I_DEPART` reaches the installed `S_LIST` with `lTop` still below the six arguments.
+    goals = _R[_rf("t40", _rv(51), _rv(52)), _rf("t39", _rv(51), _rv(52))]
+    ours, db, msgs = _rdt_ours(clauses, goals, :error)
+    @test length(ours) == 4 && count(==("end"), ours) == 2
+    # both sides non-empty through the one extractor: each goal's answer is the caught ball
+    for k in (1, 3)
+        @test occursin("determinism_error(", ours[k]) && occursin("q6", ours[k])
+        @test occursin(",det,fail,guard_in_caller)", ours[k])
+    end
+    @test isempty(msgs)
+    if _R_SWIPL
+        theirs = _rswipl(clauses, goals)
+        @test length(theirs) == 4 && occursin(",det,fail,guard_in_caller)", theirs[1])
+        _rdt_compare(ours, theirs)
+    elseif _R_SWIPL_REQUIRED
+        @test false
+    end
+end
+
 "The positions in `cl`'s code that hold an instruction (not an operand)."
 function _rdt_op_positions(cl)::Vector{Int}
     out = Int[]

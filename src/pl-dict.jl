@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-dict.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-dict.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2026, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -17,8 +18,7 @@
 # nothing here depends on it except the order `get_dict/3` enumerates in (upstream: undefined).
 #
 # WAITING for their steps: the writer's dict arm (src/pl-write.jl), `is_most_general_dict/1`, the public `PL_for_dict` (its core
-# `pl_for_dict` is here), the functional notation's `./3` (boot/dicts.pl defines it); `b_set_dict/3`, `nb_set_dict/3`
-# and `nb_link_dict/3` wait for `setarg` (pl-prims.c: NOT STARTED); the `dict_functors` cache (`lookupFunctorDef` is
+# `pl_for_dict` is here), the functional notation's `./3` (boot/dicts.pl defines it); the `dict_functors` cache (`lookupFunctorDef` is
 # called each time). The reader reads dict syntax since RDDICT (src/pl-read.jl `read_dict_start` and the rest).
 # Since BOOTPRED-dict the rest of pl-dict.c's table is here too (`dict_pairs/3`, `put_dict/4`, `del_dict/4`, `get_dict/5`, `:</2`,
 # `>:</2`, `$get_dict_ex/3`, `dict_same_keys/2`, `$get_dict_kv/4,6,8`), for R2b (boot/dicts.pl, library/dicts.pl).
@@ -210,10 +210,14 @@ end
 # PORT: pl-dict.c dict_ordered
 # DIVERGES: `data` is the position of the first VALUE cell, the pairs follow; the result is `(status, dupl)`, `dupl` the
 # duplicate key's word when `want_dupl` (upstream's `dupl` pointer is not NULL) and else the error is raised here.
+# `want_dupl` is passed as a `Val` (upstream: whether `dupl` is NULL, fixed at each call site), so that a method for
+# `Val(true)` does not contain the raising arm. With a `Bool` it did: from `push_overflow_context`, through
+# `dict_order`, inference followed `PL_duplicate_key_error` back to `bindConst`, whose `ensureGlobalSpace` leads to
+# `outOfStack!` and `push_overflow_context` again, and JET reported "failed to optimize due to recursion: bindConst".
 "Whether the `count` pairs at `data` have proper keys in order: `(status, duplicate key word)` (pl-dict.c)."
 function dict_ordered(
-    ld::PL_local_data{T}, data::Int, count::Int, want_dupl::Bool
-)::Tuple{_PL_dict_status_t, word} where {T}
+    ld::PL_local_data{T}, data::Int, count::Int, ::Val{want_dupl}
+)::Tuple{_PL_dict_status_t, word} where {T, want_dupl}
     ordered = PL_DICT_TRUE
 
     if count > 0
@@ -258,6 +262,9 @@ end
 # DIVERGES: the pairs are sorted by their key WORDS (`SCALAR_TO_CMP` on the dereferenced key cells) with Julia's
 # `sortperm` on the keys read out, the cells written back in the new order (upstream: `sort_r` over the cells in
 # place); `dict` is the position of the functor cell; the result is `(status, dupl)` as `dict_ordered`'s.
+# DIVERGES: no `dupl` argument: the duplicate key is always returned and nothing is raised here. Upstream's one caller
+# that passes NULL is `push_overflow_context` (pl-alloc.c:633 at 18168e62), whose dict's keys are distinct atoms, so
+# the raise it asks for cannot happen; the others pass `&dupl` (`PL_get_dict_ex`'s raises the error itself).
 "Sort the pairs of the dict at `dict` by key and check them: `(status, duplicate key word)` (pl-dict.c)."
 function dict_order(
     ld::PL_local_data{T}, dict::Int
@@ -275,7 +282,7 @@ function dict_order(
         ld.gstack[dict + 2 * j + 1] = keys[i]
     end
 
-    return dict_ordered(ld, dict + 2, n, true)
+    return dict_ordered(ld, dict + 2, n, Val(true))
 end
 
 # PORT: pl-dict.c dict_order_term_refs
@@ -301,6 +308,24 @@ function dict_order_term_refs(
     end
 
     return 0
+end
+
+# PORT: pl-dict.c resortDictsInTerm (resort_dicts_in_term)
+# DIVERGES: `dicts` are the positions of the functor cells of the dict compounds the external record's copy met
+# (`copy_external_record`; upstream counts them and walks the whole term from `t`, which may not be cyclic): each is
+# checked as upstream checks a compound it reaches (the name `dict`, an odd arity above 1, `dict_ordered` FALSE) and
+# re-sorted by `dict_order`. A key is an atom or a tagged integer, which no sort moves: the order of the positions does not matter.
+"Re-sort the dicts at the functor cells `dicts` whose keys are not in order (pl-dict.c)."
+function resortDictsInTerm(ld::PL_local_data{T}, dicts::Vector{Int})::Nothing where {T}
+    for c in dicts
+        fd = ld.gstack[c]
+        arity = arityFunctor(ld.functors, fd)
+        if nameFunctor(ld.functors, fd) == ATOM_dict && arity > 1 && arity % 2 == 1 &&
+           dict_ordered(ld, c + 2, arity ÷ 2, true)[1] == PL_DICT_FALSE
+            dict_order(ld, c)                               # the status is not used, as upstream's
+        end
+    end
+    return nothing
 end
 
 # PORT: pl-dict.c get_name_ex
@@ -376,7 +401,7 @@ function PL_is_dict(ld::PL_local_data{T}, t::term_t)::Bool where {T}
         f = valPtr(w)
         if is_dict_functor(ld, ld.gstack[f])
             arity = arityFunctor(ld.functors, ld.gstack[f])
-            return dict_ordered(ld, f + 2, arity ÷ 2, true)[1] == PL_DICT_TRUE   # f->arguments+1
+            return dict_ordered(ld, f + 2, arity ÷ 2, Val(true))[1] == PL_DICT_TRUE   # f->arguments+1
         end
     end
 
@@ -468,6 +493,43 @@ function get_create_dict_ex(ld::PL_local_data{T}, t::term_t, dt::term_t)::Bool w
     end
 
     return PL_type_error(ld, "dict", t)
+end
+
+# PORT: pl-fli.c PL_put_dict
+# DIVERGES: `tag` is the tag's atom word (`nothing`: upstream's 0, an unbound tag) and `keys` the key words (atoms or small
+# integers); `values` is the first of `len` consecutive term references, as upstream's. The checks `valid_user_term_t`,
+# `valid_atom_t` and `globalizeTermRef` are not made (a slot holds no unbound word, L1c; as `PL_copy_term_ref`); the cells are made at
+# their exact size and `gTop` is lowered by `size` on a duplicate key, as upstream's `gTop -= size`.
+"Make the term reference `t` hold the dict of tag `tag` with the `len` key words `keys` and the values the references `values`... hold (pl-fli.c)."
+function PL_put_dict(
+    ld::PL_local_data{T}, t::term_t, tag::Union{Nothing, word}, len::Int,
+    keys::Vector{word},
+    values::term_t
+)::Bool where {T}
+    size = len * 2 + 2
+    ensureGlobalSpace(ld, size) || return false
+    p0 = allocGlobalCells!(ld, size)
+    p = p0
+    ld.gstack[p] = dict_functor(ld, len)            # *p++ = dict_functor(len)
+    p += 1
+    ld.gstack[p] = tag === nothing ? word(0) : tag  # *p++ = tag, or setVar(*p++)
+    p += 1
+    for i in 0:(len - 1)
+        _cell_link!(ld, p, values + i + 1)          # *p++ = linkValI(valTermRef(values))
+        ld.gstack[p + 1] = keys[i + 1]              # *p++ = *keys
+        p += 2
+    end
+
+    rc, dupl = dict_order(ld, p0)
+    if rc == PL_DICT_TRUE
+        ld.slots[t + 1] = consPtr(p0, TAG_COMPOUND | STG_GLOBAL)    # setHandle(t, consCompound(p0))
+        return true
+    end
+
+    ld.gTop -= size                                 # gTop -= size
+    ex = PL_new_term_ref(ld)                        # throw error(duplicate_key(Key), _)
+    ld.slots[ex + 1] = dupl
+    return PL_duplicate_key_error(ld, ex)
 end
 
 # PORT: pl-dict.c dict_create as pl_dict_create3_va
@@ -971,6 +1033,56 @@ function pl_put_dict4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     return put_dict4(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3)
+end
+
+# PORT: pl-dict.c setdict
+# DIVERGES: `dict_lookup_ptr` returns the pair's index `m` (1-based) beside the value position; the value is argument
+# `2*m` of the dict compound (upstream's `arg*2`), the argument number `setarg` takes. The type check of the dict comes
+# before the check of the key, as upstream's `&&` order.
+"The body of `b_set_dict/3`, `nb_set_dict/3` and `nb_link_dict/3`: assign `value` to the value cell of `key` in `dict`, as `flags` say (pl-dict.c)."
+function setdict(
+    ld::PL_local_data{T}, key::term_t, dict::term_t, value::term_t, flags::UInt32
+)::Bool where {T}
+    m = get_dict_ex(ld, dict, true)
+    m === nothing && return false
+    k = get_name_ex(ld, key)
+    k === nothing && return false
+
+    r = dict_lookup_ptr(ld, m, k)
+    if r !== nothing
+        return setarg(ld, r[2] * 2, dict, value, flags)
+    end
+
+    PL_existence_error3(ld, mk_sym(T, :key), key, dict)
+    return false
+end
+
+# PORT: pl-dict.c b_set_dict as pl_b_set_dict3_va
+# (PRED_IMPL("b_set_dict", 3, b_set_dict, 0))
+"`b_set_dict(+Key, !Dict, +Value)`: backtrackable destructive assignment of the value of `Key`, similar to `setarg/3` (pl-dict.c)."
+function pl_b_set_dict3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    ok = setdict(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, SETARG_BACKTRACKABLE)
+    return ok ? FTRUE : FFALSE
+end
+
+# PORT: pl-dict.c nb_set_dict as pl_nb_set_dict3_va
+# (PRED_IMPL("nb_set_dict", 3, nb_set_dict, 0))
+"`nb_set_dict(+Key, !Dict, +Value)`: destructive assignment of a duplicate of `Value`, NOT undone on backtracking (pl-dict.c)."
+function pl_nb_set_dict3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return setdict(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, UInt32(0)) ? FTRUE : FFALSE
+end
+
+# PORT: pl-dict.c nb_link_dict as pl_nb_link_dict3_va
+# (PRED_IMPL("nb_link_dict", 3, nb_link_dict, 0))
+"`nb_link_dict(+Key, !Dict, +Value)`: as `nb_set_dict/3` without duplicating `Value` (pl-dict.c)."
+function pl_nb_link_dict3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return setdict(ld, PL__t0, PL__t0 + 1, PL__t0 + 2, SETARG_LINK) ? FTRUE : FFALSE
 end
 
 # PORT: SWI-Prolog.h PL_FOR_DICT_SORTED
@@ -1512,7 +1624,7 @@ end
 
 # PORT: pl-dict.c BeginPredDefs as PL_predicates_from_dict
 # DIVERGES: the entries in the order they were written (upstream's table is `is_dict`, `dict_create`, `dict_pairs`,
-# `dict_same_keys`, `put_dict`, …); `b_set_dict/3`, `nb_set_dict/3` and `nb_link_dict/3` follow `setarg`.
+# `dict_same_keys`, `put_dict`, …); `b_set_dict/3`, `nb_set_dict/3` and `nb_link_dict/3` follow `put_dict/4`, as upstream.
 "pl-dict.c's registration table (`BeginPredDefs(dict)`): the ported entries."
 const PL_predicates_from_dict = (
     PL_extension("is_dict", 1, pl_is_dict1_va, PL_FA_VARARGS),
@@ -1526,6 +1638,9 @@ const PL_predicates_from_dict = (
     ),
     PL_extension("get_dict", 5, pl_get_dict5_va, PL_FA_VARARGS),
     PL_extension("put_dict", 4, pl_put_dict4_va, PL_FA_VARARGS),
+    PL_extension("b_set_dict", 3, pl_b_set_dict3_va, PL_FA_VARARGS),
+    PL_extension("nb_set_dict", 3, pl_nb_set_dict3_va, PL_FA_VARARGS),
+    PL_extension("nb_link_dict", 3, pl_nb_link_dict3_va, PL_FA_VARARGS),
     PL_extension("dict_pairs", 3, pl_dict_pairs3_va, PL_FA_VARARGS),
     PL_extension("del_dict", 4, pl_del_dict4_va, PL_FA_VARARGS),
     PL_extension(":<", 2, pl_unify_left_dict2_va, PL_FA_VARARGS),

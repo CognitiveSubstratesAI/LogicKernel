@@ -4033,9 +4033,10 @@ function pl_tbl_global_variant_table1_va(
 end
 
 # PORT: pl-tabling.c tbl_variant_table as pl_tbl_variant_table1_va
-# (PRED_IMPL("$tbl_variant_table", 1, tbl_variant_table, PL_FA_NONDETERMINISTIC), `O_PLMT` only)
-# DIVERGES: deterministic: upstream returns the local table, then the shared one; there is no shared one (TH1), so there is at
-# most one answer and no choice point is left.
+# (PRED_DEF("$tbl_variant_table", 1, …): `tbl_variant_table`, NDET, under `O_PLMT`; `tbl_local_variant_table`, 0, in the
+# `#else`. This function does what the `#else` body `tbl_local_variant_table` does, and is registered without NONDETERMINISTIC.)
+# DIVERGES: from the `O_PLMT` build only: at most one answer, the local table, and no choice point; the `O_PLMT` body answers
+# with the local table, then with the shared one (`GD->tabling.variant_table`, TH1) once a shared table has made it.
 "`'\$tbl_variant_table'(?Table)`: true when `Table` is a variant table (pl-tabling.c)."
 function pl_tbl_variant_table1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -4142,8 +4143,8 @@ function tbl_implementation(
     f === nothing && return PL_type_error(ld, "callable", g0)
     proc = resolveProcedure(gd, f[1], f[2], gd.modules[mi])
 
-    isDefinedProcedure(gd, proc) || trapUndefined(gd, ld, proc.definition)
-    def = proc.definition
+    isDefinedProcedure(gd, proc) || trapUndefined(gd, ld, getLocalProcDefinition(gd, ld, proc.definition))  # trapUndefined(getProcDefinition(proc))
+    def = getLocalProcDefinition(gd, ld, proc.definition)   # def = getProcDefinition(proc) (pl-tabling.c:7327; THR-TL1)
 
     if must_be_tabled && !is_tabled(def)
         return PL_error(
@@ -5795,7 +5796,9 @@ end
 # PORT: pl-tabling.c tbl_push_delay
 # (pl-tabling.c:1696 at the pin)
 # DIVERGES: `atrie` is the answer trie's symbol word with the trie `at` beside it; `wrapper` a term reference; the term
-# `atrie+Data` is built with the FLI (upstream: six cells from allocGlobalNoShift).
+# `atrie+Data` is built with the FLI (upstream: six cells from allocGlobalNoShift). The references this makes are confined to a
+# foreign frame (`t_delay!`'s, the only caller from the VM): the representation substitution is kept, its refs no longer
+# outlive the call or stretch the outer foreign frame over the environment frames.
 "Push `atrie+Data` (the positive delay of `answer`) on the global delay list (pl-tabling.c)."
 function tbl_push_delay(
     ld::PL_local_data{T}, atrie::word, at::Union{Nothing, trie{T}}, wrapper::term_t,
@@ -5822,6 +5825,8 @@ end
 # STACK EDIT (TR4, recorded in evidence/TB4/handoff2.md): `:T_DELAY` joins the run loop's dispatch tuple and the run loop
 # gains, beside TR4's T_* arms: `@label T_DELAY` / UnwindTrieArgP (TR4's form) / `t_delay!(ld, FR, Int(PCc[PC]))` /
 # `PC += 1` / the next instruction (the FLI allocates as it goes: no ENSURE_STACK_SPACE).
+# DIVERGES (FIX-REEVAL-1): the term references the FLI makes live in a foreign frame opened and closed here (upstream: no term
+# references, `tbl_push_delay` uses allocGlobalNoShift); see the note in the body.
 "Push the delay of the answer `h` of a compiled trie's clause on the global delay list; nothing if it lost its delay info (pl-vmi.c `T_DELAY`)."
 function t_delay!(ld::PL_local_data{T}, fr::Int, h::Int)::Nothing where {T}
     gd = _query_gd(ld)
@@ -5835,11 +5840,20 @@ function t_delay!(ld::PL_local_data{T}, fr::Int, h::Int)::Nothing where {T}
         nid = 0
         atrie = ld.atom_nil_w
     end
-    tt = PL_new_term_ref(ld)
-    ld.slots[tt + 1] = makeRefG(_trie_state_cell(ld, fr, 0))           # *TrieTermP
-    wrapper = PL_new_term_ref(ld)
-    _PL_get_arg(ld, 1, tt, wrapper)                                     # argTermP(*TrieTermP, 0)
-    tbl_push_delay(ld, atrie, at, wrapper, nid)
+    # The term references below are made INSIDE the VM, with `fli_context` still the outer foreign frame: without a frame of their
+    # own they land at lTop, above the live environment frames, and stretch that frame's `size` over them (a collection then
+    # counts the environments' variable slots as term references: `GC: sweep_stacks: local_marked`). The frame confines them
+    # (upstream has none: it builds the cells with allocGlobalNoShift); closing keeps the bindings and the trailed assignment.
+    fid = PL_open_foreign_frame(ld)
+    try
+        tt = PL_new_term_ref(ld)
+        ld.slots[tt + 1] = makeRefG(_trie_state_cell(ld, fr, 0))       # *TrieTermP
+        wrapper = PL_new_term_ref(ld)
+        _PL_get_arg(ld, 1, tt, wrapper)                                 # argTermP(*TrieTermP, 0)
+        tbl_push_delay(ld, atrie, at, wrapper, nid)
+    finally
+        fid != 0 && PL_close_foreign_frame(ld, fid)                     # 0: no room, nothing was opened
+    end
     return nothing
 end
 
@@ -10095,13 +10109,18 @@ function untable_from_clause(
     return nothing
 end
 
-# ORIGINAL (TAB1 TB5): the loop of pl-srcfile.c:1460-1478 (`unloadFile`): `untable_from_clause` for each visible, not erased clause
+# ORIGINAL (PORT-D1): the test `def->functor->functor == FUNCTOR_dtabled2` of pl-srcfile.c (`delete_old_predicate`, `delete_pending_clauses`).
+"Is `def` the predicate `'\$tabled'/2`?"
+isTabled2Definition(def::Definition{T}) where {T} =
+    def.arity == 2 && def.functor_name == sym_key(mk_sym(T, Symbol("\$tabled")))
+
+# ORIGINAL (TAB1 TB5): the loop of pl-srcfile.c:1460-1478 (`delete_old_predicate`):`untable_from_clause` for each visible, not erased clause
 # of a `'$tabled'/2` definition; the kernel's `unloadFile` (LB6b) calls this where upstream has the loop.
-"Raise the `untable` event for each live clause of `def` if `def` is `'\$tabled'/2` (pl-srcfile.c `unloadFile`'s loop)."
+"Raise the `untable` event for each live clause of `def` if `def` is `'\$tabled'/2` (pl-srcfile.c `delete_old_predicate`'s loop)."
 function untable_definition_clauses(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
 )::Nothing where {T}
-    if def.arity == 2 && def.functor_name == sym_key(mk_sym(T, Symbol("\$tabled")))
+    if isTabled2Definition(def)
         c = def.impl_clauses.first_clause
         while c !== nothing
             cl = c.clause::Clause{T}

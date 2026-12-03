@@ -558,9 +558,93 @@ end
     # activate_static_extension/1 (its name starts with a dollar; library(filesex), src/pl-load.jl). MEASURED with the
     # generator's own r2_collect: 841 rows on both trees, 147 owned on base adf05556 and 146 here, 39 NO OWNER on both;
     # that row is the only owned key of the base that is not owned here, and no key is newly owned.
+    # 147 -> 146 carrying TH1a onto the stack: the one owned row TH1a closes is
+    # `refusal:src/pl-event.jl::PL_call_event_hook_va::the thread events` (owner TH1; th13 ports the thread events); the other TH1
+    # owner lines only change their wording and stay owned (audit D-0734; pred:thread_exit/1 was already closed on the stack).
+    # MEASURED with the generator's own r2_collect on the TH1-AB tree (base adf05556 plus the 15 replayed commits): 840 rows,
+    # 146 owned, 39 NO OWNER.
+    # 146 -> 145 with both blocks above on one tree (INTEG2-A): each takes one different owned row from base adf05556's
+    # 147 (docs/r2_owners.tsv: FILESEX `pred:$activate_static_extension/1`, TH1a the PL_call_event_hook_va refusal row
+    # of the second block). 145 is derived, not measured.
+    # 145 -> 144 (INTEG2-B, the integ-1, ovfctx-2 and chario-r1 lines appended): one more owned row goes with its owner
+    # line, the predicate row succ/2 of owner AR1 (SUCC2 registers it; docs/r2_owners.tsv). The three lines leave the
+    # refusal call sites under src/ with the same text per file (85 before and after each, compared by a script), no
+    # owner line besides that one goes, and no other owner key names a predicate they register. 145 - 1 = 144,
+    # derived. The integ-1 line kept floor 147 in this file while removing that owner line.
+    # MEASURED 144 on wip/integ-2 at 3cb5cb99 with the generator's own r2_collect (the warm daemon, tools/r2_status.jl):
+    # 840 rows, 144 owned, 39 NO OWNER; this file passed 128/128 there (local warm run). The floor sits AT that count
+    # (audit D-0736 (1)): 146 on the TH1-AB tree, less the FILESEX row of the INTEG2-A block and succ/2 of INTEG2-B.
+    # FRAMEWATCH-1: prolog_frame_attribute/3 is registered and its DBG1 owner row is removed: 144 - 1 = 143, derived, not
+    # measured (D-0083: the ratchet moves with the one owned row that closed).
+    # 146 -> 153 (REPLAY-EASY, wip/replay-easy on main 88b83b5e, 2026-12-02): seven owner rows were added with the replayed ports (docs/r2_owners.tsv:
+    # the CT1 refusal of collation_key/2, four REFUSED rows of the PL_register_atom family, two R2 refusals of the cyclic term_hash/variant_hash walk)
+    # and none was closed. MEASURED with the generator's own r2_collect on the tree (the warm daemon): 848 rows, 153 owned, 39 NO OWNER, 0 owner violations.
+    # INTEG3-2 (REPLAY-EASY's seven owner rows stacked on the integ-3 line, 143): the seven rows are added and none closes the
+    # integ-3 owned rows, so 143 + 7 = 150, derived, not measured (the ratchet moves with the owned rows).
+    # 153 -> 152 on the replay line (REPLAY-CYCLIC, wip/replay-cyclic, 2026-12-02): the owner row of the `_variant_arg` refusal (the digest of a cyclic
+    # term, owner R2) was closed with the port of its canonical-form path (variant_hash/2, variant_sha1/2 of a cyclic term, pl-termhash.c
+    # variant_hash). Derived 152 on the replay line; see the next lines for its measured count.
+    # INTEG3-2: stacked on the integ-3 line (150 above), the same closed row: 150 - 1 = 149, derived, not measured.
+    # 152 -> 151 on the replay line (REPLAY-CYCLIC part 2, 2026-12-02): the owner row of the `_term_hash_arg` refusal (term_hash/2 and term_hash/4 of
+    # a cyclic term, owner R2) was closed with the port of the cell walk (pl-termhash.c CYCLE_CONST, pl-prims.c visited).
+    # MEASURED on the replay line (REPLAY-CYCLIC, the warm daemon, generator's own r2_collect): 846 rows, 151 owned, 39 NO OWNER, 0 owner violations.
+    # INTEG3-2: stacked on the integ-3 line (149 above), the same closed row: 149 - 1 = 148, derived, not measured.
+    # INTEG3-J1: MEASURED 142 on wip/integ-3 at dcb882e0 (the merged stack: integ-3 plus replay-easy plus replay-cyclic) with the generator's own
+    # r2_collect (the warm daemon, tools/r2_status.jl): 838 rows, 142 owned, 38 NO OWNER. The derived 148 was 6 too high: the stack closed more owner rows
+    # than the derivation counted (observed in the regenerated R2 table against the stale block: RD2 8 -> 3 rows, ENC1 16 -> 15, DBG1 11 -> 10).
+    # The floor sits AT the measured count (the ratchet moves with the owned rows).
+    # 146 -> 121 on the AR1 line rebased onto main 88b83b5e (AR1-REBASE-2; D-0083, internal identity: a count of owed rows with an owner).
+    # AR1's own change to the count, from its landing-line note: it closes 26 missing rows it owned (succ/2 and 25 A_* instructions of pl-vmi.c)
+    # and 1 refusal it owned (compileSubClause!: compileArith under the optimise flag); it adds 2 owned refusals in set_arith_flag (a size for
+    # the rational/integer limits, the action `float`); vmi:A_INTEGERW stays owed, its owner now REFUSED: 146 - 26 - 1 + 2 = 121. MEASURED
+    # 121 on wip/ar1-r6 (AR1-J1, the generator's own r2_collect in the warm daemon: 841 rows, 121 owned, 38 NO OWNER), exactly the derived number: the
+    # AR1 line alone measured 151 -> 126, the base's five lost owner lines and AR1's are different keys.
+    # INTEG4-1 (the AR1 line, wip/ar1-r8, merged into the integ-3 line above, which measured 142): the AR1 comment lines above count from main's 146. Both lines
+    # closed succ/2 (integ-3 through SUCC2, AR1 as its own port): one row, taken once, already inside the 142. What AR1 adds on the merged tree: it closes the 25
+    # A_* vmi rows and the refusal compileSubClause!::compileArith (optimise), and adds 2 owned refusals in set_arith_flag: 142 - 25 - 1 + 2 = 118. MEASURED
+    # 118 on wip/integ-4 at 00fd43eb (INTEG4-J1, the generator's own r2_collect in the warm daemon, tools/r2_status.jl: 838 rows, 118 owned, 37 NO OWNER,
+    # 0 owner violations), exactly the derived number although docs/r2_owners.tsv was merged by hand: the merge lost no row. The floor sits AT the
+    # measured count (audit D-0736 (1)).
+    # TH1 engines replayed onto integ-4 (THR-K1, 2026-12-02): 118 -> 110, DERIVED 110, then MEASURED 110 (THR-K1-J1, wip/thr-k1 37ece6ef, the generator's own r2_collect in the warm daemon: 838 rows, 110 owned, 37 NO OWNER, 0 owner violations). The pick's own count was 151 - 8 - 2 + 1 = 142 on its base
+    # (TH1, 2026-11-27, audit D-1071: eight `pred:` owner rows removed, '$can_yield', '$engine_create', '$gc_clear', '$gc_stop', '$gc_wait', engine_next,
+    # is_engine, thread_property; two refusal rows removed (I_YIELD in an engine; thread events, unify_thread_id) and one added (pl_gc_wait)). On integ-4
+    # the diff of docs/r2_owners.tsv shows 8 `pred:` rows and 1 refusal row removed and 1 refusal row added (the other removed refusal row was already gone
+    # on integ-4): 118 - 8 - 1 + 1 = 110. The measurement above equals the derived number.
+    # RESTACK-1 (wip/fps-settings-r2 on wip/integ-4): the stack ports '$foreign_predicate_source'/2 (owner PR1) and '$unload_file'/1 (owner SRC2) and their two
+    # owner lines in docs/r2_owners.tsv went with them (both were owed rows, seeded from missing_c_preds.tsv): 118 - 2 = 116, DERIVED, not measured (D-0083: a count
+    # of owed rows with an owner; the floor test measures it). If the measure is higher the floor moves up to it; if lower a row lost its owner.
+    # INTEG5-1 (cumulative over wip/integ-4's measured 118; one owner line of docs/r2_owners.tsv less = one owed row less): batch-c's two removed refusal owner lines
+    # (set_module(program_space(N)) REFUSED, indexed(L) PR1b): -2; this stack's two lines above: -2. 118 - 2 - 2 = 114, DERIVED, not measured (the floor test measures it; the
+    # tsv diff against 5323c781 has exactly those four removed keys and no added one). Batch-a, batch-c's other picks and sort-numvars remove no owner line.
+    # MEASURE-2 (wip/measure-2 = measure-1 + the integ-5s stack): UNMEASURED on this combined line. The floor below is the larger side's (114, the integ-5s line's);
+    # the arithmetic of the comments above would read 110 (TH1 line) - 2 - 2 = 106 (the removed owner lines are different keys on the two lines), not measured either.
+    # BLOB-READ-1 (wip/blob-read1): a blob `<type>(...)` is read as a dead blob, the refusal site of `start_pframe` is gone and its owner line (RD2) left docs/r2_owners.tsv: -1.
+    # INTEG5-1 total over wip/integ-4's measured 118: 118 - 2 (batch-c) - 2 (fps-settings) - 1 (blob) = 113, DERIVED, not measured (the floor test measures it).
+    # INTEG5-2 (the quasi-quotation port, batch-b, PORT-BATCH-B-2): both refusal sites are gone from src/pl-read.jl (start_pframe's "read: a quasi-quotation {|Syntax||Quotation|}" and
+    # read_term_from_stream's "read_term's quasi_quotations option": the option is honoured, `rd.quasi_quotations = qq`), so their two owner lines (RD2) left docs/r2_owners.tsv, else
+    # R2-OWNER-STALE: -2. 113 - 2 = 111, DERIVED; MEASURED 111 on wip/integ-5s (INTEG5-J2, the generator's own r2_collect in the warm daemon: 830 rows, 111 owned, 33 NO OWNER; this file passed 128/128 there). The step brief named only the start_pframe row; the second is stale the same way, and 112 would have meant a surviving site.
+    # MEASURE-3 (INTEG6 picks on this line): six predicates become registered (fast_term_serialized/2, open_null_stream/1, fast_write/2, fast_read/2, noprotocol/0, protocolling/1); each is a
+    # `pred` row of docs/r2_upstream.tsv and none has a line in docs/r2_owners.tsv (counted by reading both files), so no owner line goes stale and the owed-with-owner count does not move:
+    # the floor stays 114, UNMEASURED on this combined line (the six rows leave NO OWNER, which stays non-empty); the picks add no owner line either.
+    # NUL-ATOM-1 (wip/nul-atom1 on integ-4 5323c781): `_atom_from_text` no longer raises NotPortedError for an atom holding the character 0, so
+    # the owned refusal row `an atom containing the character 0 (a Symbol cannot hold it)` (owner ATOM1) is gone (f4bb4ef4 dropped it from
+    # docs/r2_owners.tsv): 118 - 1 = 117 on integ-4 alone. DERIVED, not measured.
+    # MEASURE-4 (wip/measure-4 = measure-3 + port-c2 + the NUL-ATOM-1 line): UNMEASURED on this combined line. The NUL line's -1 is a key neither other line removed, so it
+    # applies to the combined count: 114 (the floor above) - 1 = 113, DERIVED (the literal larger side, 117, is integ-4's 118 minus only this one row and cannot hold on a line
+    # that also lost the TH1, fps-settings, batch-c, blob and quasi-quotation owner lines; the arithmetic candidate for the combined line is 105 = 106 - 1, also unmeasured).
+    # The first run on GitHub measures the number; if it is lower the floor moves down to it.
+    # QUEUES (THR-Q1, 2026-12-02): 110 -> 108, DERIVED from the diff of docs/r2_owners.tsv, NOT RUN (the gate's generator measures): four `pred:` owner lines went
+    # (message_queue_create/1, message_queue_destroy/1, thread_get_message/2, thread_send_message/2: ported) and two refusal rows with an owner were added (the two
+    # blocking-wait refusals of src/pl-queue.jl: get_message! and thread_send_message): -4 +2 = -2.
+    # MEASURE-8 (wip/thr-q1 on the measure-7 line): UNMEASURED on this combined line. The floor below is the larger side's (113); the QUEUES arithmetic above (-2) applied to it reads 111,
+    # DERIVED, not measured (thr-m1 removes no owner line of docs/r2_owners.tsv: none names a mutex predicate). The first run measures the number; if it is lower the floor moves down to it.
+    # PORT-E2 (wip/port-e1, stream_pair/3): both refusal sites that named it are gone (get_stream_handle's `a stream pair` and pl_close's `closing a stream pair`, owner S2b),
+    # and their two owner lines left docs/r2_owners.tsv: -2. The floor below is 111 = 113 - 2, DERIVED, NOT measured (the floor test measures it; a count of owed rows with an owner).
+    # THR-C1 piece 3 (wip/thr-c1, 2026-12-02): the two blocking-wait refusal sites of src/pl-queue.jl (get_message! and thread_send_message) are gone (real
+    # waits), and their two owner lines (TH1) left docs/r2_owners.tsv: -2. The floor below is 109 = 111 - 2, DERIVED, NOT measured (edit-only step).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 146
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 109    # UNMEASURED on this combined line (114 - 1 for the NUL-ATOM-1 owner line; the arithmetic candidate 105 = 106 - 1 is not measured either; the integ-5s line alone derives 111)
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

@@ -114,7 +114,7 @@ end
 
 "What `endReconsult` (LB6b) does to the two values `startReconsultFile` writes."
 function _rb_end!(db::IxDB)::Nothing
-    db.gd.reload_generation = LK.GEN_INVALID
+    db.ld.reload_generation = LK.GEN_INVALID
     db.ld.reload_nesting = 0
     return nothing
 end
@@ -187,7 +187,7 @@ end
     @test s1 in sfA.procedures && s2 in sfA.procedures && mf in sfA.procedures &&
         dy in sfA.procedures && q in sfA.procedures
     @test sfA.index != sfB.index && sfA.reload === nothing
-    @test gd.reload_generation == LK.GEN_INVALID && ld.reload_nesting == 0
+    @test ld.reload_generation == LK.GEN_INVALID && ld.reload_nesting == 0
     for proc in sfA.procedures
         proc.definition.flags |= LK.P_DISCONTIGUOUS | LK.P_AUTOLOAD
     end
@@ -233,7 +233,7 @@ end
     rl = sfA.reload
     @test rl !== nothing && rl.reload_gen == LK.GEN_RELOAD && isempty(rl.procedures) &&
         isempty(rl.modules) && rl.number_of_clauses == 0
-    @test gd.reload_generation == LK.GEN_RELOAD
+    @test ld.reload_generation == LK.GEN_RELOAD
     @test ld.reload_nesting == 1
     # nesting 2 after a second start (another file; the C counter, `endReconsult` decrements it in LB6b)
     @test LK.startReconsultFile(gd, ld, sfB)
@@ -247,20 +247,19 @@ end
     _rb_end!(db)
 end
 
-# r04b (audit D-0416 item 3, LB6a Q6): two files reloading IN TURN: the generation after each. ONE source of truth: `gd.reload_generation`. `startReconsultFile` writes it
-# (it stands in for `LD->reload.generation`, owner TH1) and `endReconsult` (LB6b; here `_rb_end!`, the same write) clears it; the local data keeps NO copy (it has no such field),
-# and its readers (`visibleClause` with `ld`, `firstClause!`, `nextClause!`) reach the value through `ld.GD`. `endReconsult` does not exist before LB6b, so the row calls
-# `_rb_end!`, the helper that does what it does to these values.
+# r04b (audit D-0416 item 3, LB6a Q6): two files reloading IN TURN: the generation after each. Since THR-TL1 the generation is the local data's,
+# `ld.reload_generation` (upstream's `LD->reload.generation`); the database keeps NO copy (it has no such field). `startReconsultFile` writes it and
+# `endReconsult` (here `_rb_end!`, the same write) clears it; its readers (`visibleClause` with `ld`, `firstClause!`, `nextClause!`) read it from `ld`.
 @testset "r04b two files reloading in turn: the reload generation after each start and each end" begin
     db = IxDB{_RB}()
     gd, ld = db.gd, db.ld
     sfA = _rb_sf(db, "/lb6a/turn_a.pl")
     sfB = _rb_sf(db, "/lb6a/turn_b.pl")
     @test sfA.index != sfB.index && sfA.reload === nothing && sfB.reload === nothing
-    @test !hasfield(typeof(ld), :reload_generation) && hasfield(typeof(ld), :reload_nesting)    # no second copy in the local data
-    @test ld.GD === gd                                                                            # the local data's readers reach the one copy through it
-    @test gd.reload_generation == LK.GEN_INVALID && ld.reload_nesting == 0
-    # a clause no file owns, erased at the reload generation: the `ld` forms of the visibility test read the one copy, so they follow it start and end
+    @test hasfield(typeof(ld), :reload_generation) && hasfield(typeof(ld), :reload_nesting)     # the local data's (THR-TL1)
+    @test !hasfield(typeof(gd), :reload_generation)                                               # no copy in the database
+    @test ld.reload_generation == LK.GEN_INVALID && ld.reload_nesting == 0
+    # a clause no file owns, erased at the reload generation: the `ld` forms of the visibility test read `ld.reload_generation`, so they follow it start and end
     tv = _rb_proc(db, :tv, 1)
     cl = _rb_clause(db, sfA, tv, _rb_p(_RB, :tv, 1))               # compiled, not asserted: `startReconsultFile` does not mark it
     g = LK.gen_t(20)
@@ -269,20 +268,20 @@ end
     @test LK.visibleClause(ld, cl, g) && LK.visibleClauseCNT(ld, cl, g)               # outside a reload: the plain rule
     # file A: started, the generation is the reload generation; ended, it is gone
     @test LK.startReconsultFile(gd, ld, sfA)
-    @test gd.reload_generation == LK.GEN_RELOAD && ld.reload_nesting == 1
-    @test sfA.reload !== nothing && sfA.reload.reload_gen == gd.reload_generation
+    @test ld.reload_generation == LK.GEN_RELOAD && ld.reload_nesting == 1
+    @test sfA.reload !== nothing && sfA.reload.reload_gen == ld.reload_generation
     @test !LK.visibleClause(ld, cl, g) && !LK.visibleClauseCNT(ld, cl, g)             # during A: the reload rule
     _rb_end!(db)
-    @test gd.reload_generation == LK.GEN_INVALID && ld.reload_nesting == 0
+    @test ld.reload_generation == LK.GEN_INVALID && ld.reload_nesting == 0
     @test LK.visibleClause(ld, cl, g) && LK.visibleClauseCNT(ld, cl, g)               # after A: the plain rule again
     # file B in turn: its own reload context, the generation is the reload generation again; ended, it is gone
     @test LK.startReconsultFile(gd, ld, sfB)
-    @test gd.reload_generation == LK.GEN_RELOAD && ld.reload_nesting == 1
+    @test ld.reload_generation == LK.GEN_RELOAD && ld.reload_nesting == 1
     @test sfB.reload !== nothing && sfB.reload !== sfA.reload &&
-        sfB.reload.reload_gen == gd.reload_generation
+        sfB.reload.reload_gen == ld.reload_generation
     @test !LK.visibleClause(ld, cl, g) && !LK.visibleClauseCNT(ld, cl, g)             # during B: the reload rule
     _rb_end!(db)
-    @test gd.reload_generation == LK.GEN_INVALID && ld.reload_nesting == 0
+    @test ld.reload_generation == LK.GEN_INVALID && ld.reload_nesting == 0
     @test LK.visibleClause(ld, cl, g) && LK.visibleClauseCNT(ld, cl, g)
 end
 
@@ -320,14 +319,14 @@ end
     cl.generation_created = LK.gen_t(30)
     cl.generation_erased = LK.GEN_MAX
     @test !LK.visibleClause(cl, g, R) && !LK.visibleClause(cl, g, LK.GEN_INVALID)
-    # r07: the `ld` form reads gd.reload_generation (through ld.GD): outside a reload it is the plain rule, inside it the reload rule
+    # r07: the `ld` form reads ld.reload_generation (THR-TL1): outside a reload it is the plain rule, inside it the reload rule
     cl.generation_created = LK.gen_t(3)
     cl.generation_erased = R
-    @test db.gd.reload_generation == LK.GEN_INVALID
+    @test db.ld.reload_generation == LK.GEN_INVALID
     @test LK.visibleClause(ld, cl, g) && LK.visibleClauseCNT(ld, cl, g)
-    db.gd.reload_generation = R
+    db.ld.reload_generation = R
     @test !LK.visibleClause(ld, cl, g) && !LK.visibleClauseCNT(ld, cl, g)
-    db.gd.reload_generation = LK.GEN_INVALID
+    db.ld.reload_generation = LK.GEN_INVALID
     # STATIC_RELOADING (pl-index.c:159-160): static and reloading only
     dyn = _rb_proc(db, :vd, 1)
     LK.setDynamicDefinition!(dyn.definition, true)
@@ -368,7 +367,7 @@ end
         c = LK.firstClause!(ld, argv, gen, def, chp)
         first_found[] = c !== nothing
         more_before[] = chp.cref !== nothing
-        @test gd.reload_generation == LK.GEN_INVALID                 # the first call ran with no reload
+        @test ld.reload_generation == LK.GEN_INVALID                 # the first call ran with no reload
         LK.startReconsultFile(gd, ld, sfA)                           # q's clauses are now erased at the reload generation
         second[] = LK.nextClause!(ld, chp, argv, gen, def)           # redo: the value is read again at this entry (A21)
     end
@@ -379,7 +378,9 @@ end
 end
 
 # ========================================================================================================
-# Q6 (D-0415, handoff QUESTION 6): the database-only functions read the reload generation through `gd`
+# Q6 (D-0415, handoff QUESTION 6): the database-only functions read the reload generation of the current local data (`GET_LD`, THR-TL1).
+# The rows call them from Julia, outside a query: the testset binds `ld` as the task's current local data, as `PL_next_solution` does for
+# every query (`TLD_set_LD`), and puts the previous binding back at its end.
 # ========================================================================================================
 @testset "Q6 hasClausesDefinition, num_visible_clauses, getClauses and isDefinedProcedure during a reload" begin
     db, sfA, sfB = _rb_loaded(_RB)
@@ -387,37 +388,87 @@ end
     q = _rb_cur(db, :q, 1)
     def = q.definition
     refs = LK.ClauseRef{_RB}[]
-    # outside a reload: the clean fast path / the flag count (A10, A10b, A10c: the other side)
-    @test LK.hasClausesDefinition(gd, def) === def.impl_clauses.first_clause
-    @test LK.num_visible_clauses(gd, def, false) == 3
-    @test LK.num_visible_clauses(gd, ld, def, false) == 3                           # the method with the local data (the one the attribute calls)
-    @test LK.getClauses(gd, def, refs, 10) == 3 && length(refs) == 3
-    @test LK.isDefinedProcedure(gd, q)
-    LK.startReconsultFile(gd, ld, sfA)
-    @test all(cl -> cl.generation_erased == LK.GEN_RELOAD, _rb_list(def))          # precondition: every clause of q is marked
-    # during: a static predicate whose clauses are all erased at the reload generation has none visible
-    @test LK.hasClausesDefinition(gd, def) === nothing                              # A10
-    @test LK.num_visible_clauses(gd, def, false) == 0                                # A10b
-    @test LK.num_visible_clauses(gd, def, true) == 0
-    @test LK.num_visible_clauses(gd, ld, def, false) == 0                            # A10b: the method with `ld` walks a STATIC predicate while a reload runs (the stored count is 3)
-    @test LK.num_visible_clauses(gd, ld, def, true) == 0
-    @test def.impl_clauses.number_of_clauses == 3                                    # non-vacuity: the stored count it would return without the walk
-    @test (def.flags & LK.P_DYNAMIC) == 0
-    @test LK.getClauses(gd, def, refs, 10) == 0 && isempty(refs)                    # A10c
-    @test !LK.isDefinedProcedure(gd, q)
-    # a clause created at the reload generation IS visible: hand-made, in a predicate of the file
-    sf = sfA
-    cl = _rb_clause(db, sf, q, _rb_p(_RB, :q, 4))
-    cref = LK.assertProcedure!(gd, ld, q, cl, LK.CL_END)
-    cl.generation_created = LK.GEN_RELOAD                                            # what assertProcedureSource does for an inserted clause
-    @test cref !== nothing
-    @test LK.hasClausesDefinition(gd, def) === cref
-    @test LK.num_visible_clauses(gd, def, false) == 1
-    @test LK.num_visible_clauses(gd, ld, def, false) == 1
-    @test LK.getClauses(gd, def, refs, 10) == 1 && refs[1] === cref
-    _rb_end!(db)
-    # after the end: the marks are gone with the generation, the other clauses are live again (the flag count is 4: the hand-made clause counts)
-    @test LK.getClauses(gd, def, refs, 10) == 3
+    saved = LK.GLOBAL_LD()
+    LK.TLD_set_LD(ld)
+    @test LK.GET_LD(gd) === ld
+    try
+        # outside a reload: the clean fast path / the flag count (A10, A10b, A10c: the other side)
+        @test LK.hasClausesDefinition(gd, def) === def.impl_clauses.first_clause
+        @test LK.num_visible_clauses(gd, def, false) == 3
+        @test LK.num_visible_clauses(gd, ld, def, false) == 3                           # the method with the local data (the one the attribute calls)
+        @test LK.getClauses(gd, def, refs, 10) == 3 && length(refs) == 3
+        @test LK.isDefinedProcedure(gd, q)
+        LK.startReconsultFile(gd, ld, sfA)
+        @test all(cl -> cl.generation_erased == LK.GEN_RELOAD, _rb_list(def))          # precondition: every clause of q is marked
+        # during: a static predicate whose clauses are all erased at the reload generation has none visible
+        @test LK.hasClausesDefinition(gd, def) === nothing                              # A10
+        @test LK.num_visible_clauses(gd, def, false) == 0                                # A10b
+        @test LK.num_visible_clauses(gd, def, true) == 0
+        @test LK.num_visible_clauses(gd, ld, def, false) == 0                            # A10b: the method with `ld` walks a STATIC predicate while a reload runs (the stored count is 3)
+        @test LK.num_visible_clauses(gd, ld, def, true) == 0
+        @test def.impl_clauses.number_of_clauses == 3                                    # non-vacuity: the stored count it would return without the walk
+        @test (def.flags & LK.P_DYNAMIC) == 0
+        @test LK.getClauses(gd, def, refs, 10) == 0 && isempty(refs)                    # A10c
+        @test !LK.isDefinedProcedure(gd, q)
+        # a clause created at the reload generation IS visible: hand-made, in a predicate of the file
+        sf = sfA
+        cl = _rb_clause(db, sf, q, _rb_p(_RB, :q, 4))
+        cref = LK.assertProcedure!(gd, ld, q, cl, LK.CL_END)
+        cl.generation_created = LK.GEN_RELOAD                                            # what assertProcedureSource does for an inserted clause
+        @test cref !== nothing
+        @test LK.hasClausesDefinition(gd, def) === cref
+        @test LK.num_visible_clauses(gd, def, false) == 1
+        @test LK.num_visible_clauses(gd, ld, def, false) == 1
+        @test LK.getClauses(gd, def, refs, 10) == 1 && refs[1] === cref
+        _rb_end!(db)
+        # after the end: the marks are gone with the generation, the other clauses are live again (the flag count is 4: the hand-made clause counts)
+        @test LK.getClauses(gd, def, refs, 10) == 3
+    finally
+        LK.TLD_set_LD(saved)
+    end
+end
+
+# Q6b (THR-TL1): the reload generation is the local data's. With no current local data (a Julia caller outside any query) and with ANOTHER
+# local data of the same database current, the database-only functions do not see the reload `ld` runs: the clean answers, as for a thread
+# that reloads nothing while another one does (upstream: each thread's `LD->reload.generation`).
+@testset "Q6b the database-only functions read the CURRENT local data's reload generation, not another's" begin
+    db, sfA, sfB = _rb_loaded(_RB)
+    gd, ld = db.gd, db.ld
+    q = _rb_cur(db, :q, 1)
+    def = q.definition
+    refs = LK.ClauseRef{_RB}[]
+    saved = LK.GLOBAL_LD()
+    LK.TLD_set_LD(nothing)
+    try
+        LK.startReconsultFile(gd, ld, sfA)
+        @test ld.reload_generation == LK.GEN_RELOAD &&
+            all(cl -> cl.generation_erased == LK.GEN_RELOAD, _rb_list(def))
+        # no current local data: GET_LD is nothing, the generation GEN_INVALID: the clean fast path and the plain visibility
+        @test LK.GET_LD(gd) === nothing && LK._ld_reload_generation(gd) == LK.GEN_INVALID
+        @test LK.hasClausesDefinition(gd, def) === def.impl_clauses.first_clause
+        @test LK.num_visible_clauses(gd, def, false) == 3
+        @test LK.getClauses(gd, def, refs, 10) == 3
+        # another local data of the same database is current: its own generation (GEN_INVALID), not ld's
+        ld2 = LK.PL_local_data{_RB}(gd)
+        @test ld2.reload_generation == LK.GEN_INVALID
+        LK.TLD_set_LD(ld2)
+        @test LK.GET_LD(gd) === ld2 && LK._ld_reload_generation(gd) == LK.GEN_INVALID
+        @test LK.hasClausesDefinition(gd, def) === def.impl_clauses.first_clause
+        @test LK.num_visible_clauses(gd, def, false) == 3
+        # a local data of ANOTHER database is not this one's: GET_LD answers nothing for it
+        db3 = IxDB{_RB}()
+        LK.TLD_set_LD(db3.ld)
+        @test LK.GET_LD(gd) === nothing && LK.GET_LD(db3.gd) === db3.ld
+        # the reload's own local data current: the reload rule (the control: the rows above can fail)
+        LK.TLD_set_LD(ld)
+        @test LK._ld_reload_generation(gd) == LK.GEN_RELOAD
+        @test LK.hasClausesDefinition(gd, def) === nothing
+        @test LK.num_visible_clauses(gd, def, false) == 0
+        @test LK.getClauses(gd, def, refs, 10) == 0 && isempty(refs)
+        _rb_end!(db)
+    finally
+        LK.TLD_set_LD(saved)
+    end
 end
 
 # ========================================================================================================

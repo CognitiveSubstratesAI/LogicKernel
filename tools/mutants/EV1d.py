@@ -14,7 +14,7 @@
 # The table-name mutants of prolog_listen (the event's NAME, the registration entry) are BOOTPREDSUB.py's BP3-L7..L11; here the
 # `location` column (the list a raise looks in) is mutated.
 # EQUIVALENT (declared in the dicts, with file:line): the `break` after a listener's exception (the `rc = rc &&` forms already stop the
-# later listeners), the frameFinished raise (nothing sets FR_NOTIFY before DBG1), the `function_ == 0` test of add_event_hook (every
+# later listeners), (EV1-C10, the frameFinished raise, is a KILL since FRAMEWATCH), the `function_ == 0` test of add_event_hook (every
 # callback has function_ 0: no register_event_function before TH1).
 # NOT LISTED (with its reason):
 #   * the snapshot `copy(list.callbacks)` of call_event_list: it matters only for a listener that unlistens itself, and no row
@@ -34,7 +34,7 @@
 # list: named here so the audit can widen them; none of them raises a rollback event). `TARGETS` is the union (mutate_ci.py plan reads it).
 EVT = ["test/core_lang/test_event_swipl.jl", "test/core_lang/test_bootpred3_swipl.jl"]
 TN = "test/core_lang/test_tabling_transaction_nested_swipl.jl"
-TARGETS = EVT + [TN]
+TARGETS = EVT + [TN, "test/core_lang/test_framewatch_swipl.jl"]    # the last: EV1-C10's kill file (FRAMEWATCH)
 V = "src/pl-event.jl"
 P = "src/pl-proc.jl"
 R = "src/pl-rec.jl"
@@ -140,7 +140,7 @@ MUTANTS = [
          file=V, targets=EVT,
          old="            if !rc && PL_exception(ld, 0) != 0\n                break\n            end\n",
          new="            if false\n                break\n            end\n",
-         equivalent="src/pl-event.jl:471 — the `break` only skips what follows, and what follows a listener that left rc false is nothing: every later listener is a term closure (`rc = rc && (` at src/pl-event.jl:453-454) or a named one (`rc = rc && PL_call_predicate(` at src/pl-event.jl:464-465), both written `rc = rc && …`, so with rc false their call is never evaluated (a sole `@assert ev.argc == argc` at :463 runs and holds); the only writer of rc that is not short-circuited is the C-function branch (:450-451), which sets rc false and is dead anyway (function_ is 0 for every callback, see EV1-C9, src/pl-event.jl:164 and :173). pl-event.c:456 and :462 are the same `rc = rc &&` forms; upstream needs its break (pl-event.c:465-466) only because its C-function branch (pl-event.c:420-454) assigns rc without the `&&`, a branch the kernel has no listener for: C-function listeners are TH1's and do not exist here, so every callback has function_ 0 (EV1-C9). READ, not run; in-tree run: SURVIVED against test_event_swipl.jl, as an equivalent must (evidence/EV1/g5/mut_c3c5.log)."),
+         equivalent="Ratified, audit D-0384 (2). src/pl-event.jl:471 — the `break` only skips what follows, and what follows a listener that left rc false is nothing: every later listener is a term closure (`rc = rc && (` at src/pl-event.jl:453-454) or a named one (`rc = rc && PL_call_predicate(` at src/pl-event.jl:464-465), both written `rc = rc && …`, so with rc false their call is never evaluated (a sole `@assert ev.argc == argc` at :463 runs and holds); the only writer of rc that is not short-circuited is the C-function branch (:450-451), which sets rc false and is dead anyway (function_ is 0 for every callback, see EV1-C9, src/pl-event.jl:164 and :173). pl-event.c:456 and :462 are the same `rc = rc &&` forms; upstream needs its break (pl-event.c:465-466) only because its C-function branch (pl-event.c:420-454) assigns rc without the `&&`, a branch the kernel has no listener for: C-function listeners are TH1's and do not exist here, so every callback has function_ 0 (EV1-C9). READ, not run; in-tree run: SURVIVED against test_event_swipl.jl, as an equivalent must (evidence/EV1/g5/mut_c3c5.log)."),
     dict(id="EV1-C4 a failing listener leaves the event false: the record erase fails (KILL ev1r04, ev1r08)",
          file=V, targets=EVT,
          old="        else\n            rc = true                                           # only false on error\n",
@@ -165,12 +165,11 @@ MUTANTS = [
          file=V, targets=EVT,
          old="event_name_is(ev.name, name) && ev.function_ == 0",
          new="event_name_is(ev.name, name)",
-         equivalent="src/pl-event.jl:164 (add_event_hook :148-180) — every event_callback is built in ONE place with function_ 0 (src/pl-event.jl:173, the constructor's fourth argument) and `function_` is never written again; a nonzero function_ comes from register_event_function (pl-event.c:355-365, TH1), not ported; the C test `!ev->function` (pl-event.c:148) is redundant even upstream (ratified EQUIVALENT, audit D-1017 Q5)."),
-    dict(id="EV1-C10 the frameFinished raise is dropped (EQUIVALENT)",
-         file=W, targets=EVT,
+         equivalent="Ratified, audit D-1017 (Q5). src/pl-event.jl:164 (add_event_hook :148-180) — every event_callback is built in ONE place with function_ 0 (src/pl-event.jl:173, the constructor's fourth argument) and `function_` is never written again; a nonzero function_ comes from register_event_function (pl-event.c:355-365, TH1), not ported; the C test `!ev->function` (pl-event.c:148) is redundant even upstream (ratified EQUIVALENT, audit D-1017 Q5)."),
+    dict(id="EV1-C10 the frameFinished raise is dropped (KILL test_framewatch_swipl.jl fw01, fw02, fw04-fw25: since FRAMEWATCH prolog_frame_attribute/3 sets FR_NOTIFY)",
+         file=W, targets=EVT + ["test/core_lang/test_framewatch_swipl.jl"],
          old="        return callEventHook(_query_gd(ld), ld, PLEV_FRAMEFINISHED, fr)\n",
-         new="        return true\n",
-         equivalent="src/pl-wam.jl:1329-1331 (frameFinished, :1319-1335) — the raise sits behind the FR_NOTIFY test, and nothing in the kernel sets FR_NOTIFY: upstream sets it ONLY in prolog_frame_attribute/3 (pl-trace.c:2509; the raise is pl-wam.c:958), and the kernel has no such predicate (src/pl-trace.jl:130 says so); src/pl-incl.jl defines FR_NOTIFY and folds it into FR_WATCHED. EQUIVALENT UNTIL THE DEBUGGER STEP DBG1, which must add its kill row (ledger note, audit D-1017 Q5; trace evidence/R2/eight_equiv_trace.md)."),
+         new="        return true\n"),
     # ---- predicate_update_event / retractall_event
     dict(id="EV1-P1 the retractall action is announced as `retract` (KILL ev1p09, ev1p10, ev1p12)",
          file=V, targets=EVT,

@@ -461,6 +461,14 @@ struct SubClauseNames
     atom_dshift::UInt64                         # FUNCTOR_dshift1's name
     atom_dshift_for_copy::UInt64                # FUNCTOR_dshift_for_copy1's name
     atom_arg::UInt64                            # FUNCTOR_arg3's name
+    atom_star::UInt64                           # FUNCTOR_star2's name: `*` (compileArithArgument)
+    atom_roundtoward::UInt64                    # FUNCTOR_roundtoward2's name
+    atom_ar_equals::UInt64                      # FUNCTOR_ar_equals2's name: `=:=`
+    atom_ar_not_equal::UInt64                   # FUNCTOR_ar_not_equal2's name: `=\=`
+    atom_smaller::UInt64                        # FUNCTOR_smaller2's name: `<`
+    atom_larger::UInt64                         # FUNCTOR_larger2's name: `>`
+    atom_smaller_equal::UInt64                  # FUNCTOR_smaller_equal2's name: `=<`
+    atom_larger_equal::UInt64                   # FUNCTOR_larger_equal2's name: `>=`
 end
 
 "The names compileSubClause treats specially, for term type `T` (see `SubClauseNames`)."
@@ -490,7 +498,10 @@ function _subclause_names(::Type{T})::SubClauseNames where {T}
         _arith_functors(T), _name_key(T, "is"), _name_key(T, "+"), _name_key(T, "-"),
         _name_key(T, "="), _name_key(T, "=="), _name_key(T, "\\=="),
         _name_key(T, "\$call_continuation"), _name_key(T, "\$shift"),
-        _name_key(T, "\$shift_for_copy"), _name_key(T, "arg")
+        _name_key(T, "\$shift_for_copy"), _name_key(T, "arg"),
+        _name_key(T, "*"), _name_key(T, "roundtoward"), _name_key(T, "=:="),
+        _name_key(T, "=\\="), _name_key(T, "<"), _name_key(T, ">"), _name_key(T, "=<"),
+        _name_key(T, ">=")
     )
 end
 
@@ -553,13 +564,16 @@ mutable struct functors_t
     highest::Int                                                # Highest index + 1
     rehashing::Bool                                             # Table is rehashing
     statistics_functors::Int                                    # GD->statistics.functors
+    const mutex::counting_mutex                                 # the database's L_FUNCTOR (THR-LS1)
 end
 
-"An empty functor table, before `initFunctors!`."
-functors_t() = functors_t(
+# THR-LS1: `mutex` is the database's L_FUNCTOR entry (`gd.mutexes[L_FUNCTOR + 1]`, the same object: `setupProlog` makes the
+# table with it). The no-argument form (a table on its own, the unit rows) makes a mutex of its own.
+"An empty functor table, before `initFunctors!`; `mutex` is its L_FUNCTOR."
+functors_t(mutex::counting_mutex=counting_mutex("L_FUNCTOR")) = functors_t(
     functor_table(0, Union{Nothing, functorDef}[]),
     Union{Nothing, Vector{Union{Nothing, functorDef}}}[nothing for _ in 1:64], 0, false,
-    0
+    0, mutex
 )
 
 # PORT: pl-table.h pointerHashValue
@@ -593,9 +607,24 @@ function registerFunctor(functors::functors_t, fd::functorDef)::Nothing
 end
 
 # PORT: pl-funct.c lookupFunctorDef
-# DIVERGES: single-threaded (see the file header). NOT PORTED: `PL_register_atom(atom)` (AGC).
+# LEFT OUT: `PL_register_atom(atom)` (AGC).
+# DIVERGES (THR-LS1, forced by Julia): upstream's lookup and insert are lock-free (`acquire_functor_table`, the bucket
+# `COMPARE_AND_SWAP_PTR`, `goto redo`), and only `rehashFunctors` holds L_FUNCTOR; Julia has no compare-and-swap on a vector
+# element, so the lookup, the rehash and the insert all hold L_FUNCTOR (`functors.mutex`, taken without upstream's `IF_MT`
+# test), released when the body raises. Path to close: an atomic bucket array (Phase 2). Row: test/thread/test_lock_sites.jl ls06.
 "The functor word of `atom/arity` (pl-funct.c), created if new; `atom` is an atom word."
 function lookupFunctorDef(functors::functors_t, atom::UInt64, arity::Int)::UInt64
+    countingMutexLock(functors.mutex)                   # PORT: pl-thread.h PL_LOCK(L_FUNCTOR) (DIVERGES: see above)
+    try
+        return _lookupFunctorDef_locked(functors, atom, arity)
+    finally
+        countingMutexUnlock(functors.mutex)             # PORT: pl-thread.h PL_UNLOCK(L_FUNCTOR)
+    end
+end
+
+# ORIGINAL: the body of pl-funct.c `lookupFunctorDef` (above) run while L_FUNCTOR is held: the lookup, the rehash, the insert.
+"`lookupFunctorDef`'s lookup and insert; the caller holds L_FUNCTOR (pl-funct.c)."
+function _lookupFunctorDef_locked(functors::functors_t, atom::UInt64, arity::Int)::UInt64
     table, buckets = functors.table.table, functors.table.buckets     # acquire_functor_table
     v = pointerHashValue(atom, buckets) + 1
     f = table[v]

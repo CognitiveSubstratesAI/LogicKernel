@@ -26,7 +26,7 @@
 #
 # NOT PORTED: deleteClauseList, deleteClauseBucket and delClauseFromIndex (nothing calls
 # delClauseFromIndex upstream), deleteIndexesDefinition (halt — not
-# ported; deleteIndexes is, since PR1), the memory reports sizeofClauseIndex/sizeofClauseIndexes, the debug checks
+# ported; deleteIndexes is, since PR1), the memory report sizeofClauseIndexes (sizeofClauseIndex is the kernel's own count, for the `size` of an index dict), the debug checks
 # checkClauseIndexSizes/checkClauseIndexes/listIndexGenerations, and the `$candidate_indexes` and
 # `$set_candidate_indexes` predicates. Threads (index locks, waiting for another thread's index) do
 # not exist in the kernel.
@@ -66,7 +66,7 @@ const MIN_CLAUSES_FOR_INDEX = 10
 # `active` is set on entry, cleared on exit and asserted clear on entry, so a violation — the VM,
 # nested queries, deeper indexing may one day cause one — fails loudly, never corrupting a search.
 # `reload_generation` (R2 LB6a) is upstream's `LD->reload.generation`, which `visibleClause` and `STATIC_RELOADING` read for every
-# clause: representation only, it is copied from the database (`ld.GD.reload_generation`, the one copy) at EVERY entry into a search (`_index_context!`: the first call and
+# clause: representation only, it is copied from the local data (`ld.reload_generation`, THR-TL1) at EVERY entry into a search (`_index_context!`: the first call and
 # each redo/resume, as a choice point resumes the search), not at every clause.
 # `transaction` (TX1c) is upstream's `LD->transaction`, which `visibleClause` reads (pl-inline.h:673-675): the thread's transaction state,
 # `nothing` where a search has no local data. Inside a transaction a clause of the global generations is visible to the transaction's
@@ -104,7 +104,7 @@ end
 hash_hints() = hash_hints(0.0f0, false, 0x00, (0x00, 0x00, 0x00, 0x00))
 
 # PORT: pl-index.c STATIC_RELOADING
-# DIVERGES: `rgen` is `LD->reload.generation` (see `index_context`): the search's `ctx.reload_generation`, or the database's.
+# DIVERGES: `rgen` is `LD->reload.generation` (see `index_context`): the search's `ctx.reload_generation`, or the caller's.
 "True while a static predicate is being reloaded: a reload is running (`rgen`) and `def` is not dynamic (pl-index.c)."
 STATIC_RELOADING(rgen::gen_t, def::definition)::Bool =
     rgen != GEN_INVALID && (def.flags & P_DYNAMIC) == 0
@@ -668,7 +668,7 @@ function firstClause!(
         generation,
         def,
         chp,
-        (ld.GD::PL_global_data{T}).reload_generation,
+        ld.reload_generation::gen_t,
         ld.transaction::ld_transaction{T}
     )
     try
@@ -694,7 +694,7 @@ function nextClause!(
         generation,
         def,
         chp,
-        (ld.GD::PL_global_data{T}).reload_generation,
+        ld.reload_generation::gen_t,
         ld.transaction::ld_transaction{T}
     )
     try
@@ -2619,7 +2619,7 @@ function update_primary_index!(def::Definition{T}, rgen::gen_t)::Nothing where {
     return nothing
 end
 
-# DIVERGES (no upstream function): a caller outside any reload — the tests' database builders — has no database to read
+# DIVERGES (no upstream function): a caller outside any reload — the tests' database builders — has no local data to read
 # `reload_generation` from; the value is GEN_INVALID.
 "`update_primary_index!` for a caller outside a reload (R2 LB6a)."
 update_primary_index!(def::Definition) = update_primary_index!(def, GEN_INVALID)
@@ -2627,7 +2627,7 @@ update_primary_index!(def::Definition) = update_primary_index!(def, GEN_INVALID)
 # ── PREDICATE PROPERTY SUPPORT: `indexed(L)` ────────────────────────────────────────────────────
 """
 One element of `predicate_property(P, indexed(L))` — the keys of the dict upstream's
-`unify_clause_index` builds, but `size` (bytes of C structs, meaningless here).
+`unify_clause_index` builds; `size` is the kernel's own count (`sizeofClauseIndex`).
 """
 struct index_property
     arguments::Vector{Int}      # list of arguments hashed
@@ -2637,6 +2637,31 @@ struct index_property
     list::Bool                  # has sub indexes
     realised::Bool              # the index is realised
     collisions::Int             # buckets that represent multiple keys
+    size::Int                   # bytes used for the index, the kernel's own count
+end
+
+# PORT: pl-index.c sizeofClauseIndex
+# DIVERGES: the kernel's own count, as `sizeof_predicate`'s (src/pl-proc.jl): 8 bytes a word, in the words the C structs would
+# take: the index itself 12 (`sizeof(*ci)` is not a Julia value), a bucket 4 (`head`, `tail`, `key`, `dirty`), a clause
+# reference 3 (`SIZEOF_CREF_CLAUSE`) and a clause reference of a list index 11 (`SIZEOF_CREF_LIST`: a clause list is
+# 8 words). The shape of upstream's sum is kept: the buckets, the `ci->size` references, and one more set for every
+# reference of the first bucket whose key is 0 (a clause that matches every key).
+"The bytes the index `ci` takes, as the kernel counts them (pl-index.c)."
+function sizeofClauseIndex(ci::clause_index)::Int
+    words = 12
+    if ci.entries !== nothing
+        usize = ci.is_list ? 11 : SIZEOF_CREF_CLAUSE
+        words += Int(ci.buckets) * 4
+        words += Int(ci.size) * usize
+        vars = 0
+        cref = ci.entries[1].head
+        while cref !== nothing
+            cref.key == 0 && (vars += 1)
+            cref = cref.next
+        end
+        words += vars * Int(ci.buckets) * usize
+    end
+    return 8 * words
 end
 
 # PORT: pl-index.c collisionCount
@@ -2654,7 +2679,7 @@ function collisionCount(ci::clause_index)::Int
 end
 
 # PORT: pl-index.c unify_clause_index
-# DIVERGES: returns the dict's values as an `index_property` instead of unifying a Prolog dict.
+# DIVERGES: returns the dict's values as an `index_property`; `unify_index_property` makes the Prolog dict of it.
 "The `indexed` property entry of index `ci` (pl-index.c)."
 function unify_clause_index(ci::clause_index)::index_property
     arguments = Int[]
@@ -2669,7 +2694,7 @@ function unify_clause_index(ci::clause_index)::index_property
     end
     return index_property(
         arguments, position, Int(ci.buckets), ci.speedup, ci.is_list,
-        ci.entries !== nothing, collisionCount(ci)
+        ci.entries !== nothing, collisionCount(ci), sizeofClauseIndex(ci)
     )
 end
 
@@ -2730,4 +2755,88 @@ function unify_index_pattern(
         end
     end
     return found != 0 ? out : nothing
+end
+
+# PORT: pl-index.c NUM_INDEX_KEYS
+"The number of keys of an index dict (pl-index.c)."
+const NUM_INDEX_KEYS = 8
+
+# PORT: pl-index.c init_index_keys
+# DIVERGES: the keys are looked up in the engine's atom table every time (no static atom array); the order is upstream's
+# `i_index_keys` (the dict sorts them by key word). `ld` is untyped, with the term type `T` passed, because `PL_local_data` is
+# defined after this file (as `firstClause!`'s `ld`).
+"The atom words of the keys of an index dict, in the order of `unify_clause_index`'s values, and of its tag `hash` (pl-index.c)."
+function init_index_keys(ld, ::Type{T})::Tuple{Vector{word}, word} where {T}
+    keys = word[
+        _atom_word!(ld, mk_sym(T, :arguments)), _atom_word!(ld, mk_sym(T, :position)),
+        _atom_word!(ld, mk_sym(T, :buckets)), _atom_word!(ld, mk_sym(T, :speedup)),
+        _atom_word!(ld, mk_sym(T, :list)), _atom_word!(ld, mk_sym(T, :size)),
+        _atom_word!(ld, mk_sym(T, :realised)), _atom_word!(ld, mk_sym(T, :collisions))
+    ]
+    return keys, _atom_word!(ld, mk_sym(T, :hash))
+end
+
+# PORT: pl-index.c put_args
+# DIVERGES: the arguments are `Vector{Int}` (`unify_clause_index`'s `arguments`), not the `iarg_t` array.
+"Put the list of the integers `args` into the term reference `t` (pl-index.c)."
+function put_args(ld, t::term_t, args::Vector{Int})::Bool
+    PL_put_nil(ld, t)
+    el = PL_new_term_ref(ld)
+    el == 0 && return false
+    for i in length(args):-1:1
+        (PL_put_integer(ld, el, args[i]) && PL_cons_list(ld, t, el, t)) || return false
+    end
+    PL_reset_term_refs(ld, el)
+    return true
+end
+
+# PORT: pl-index.c unify_clause_index as unify_index_property
+# DIVERGES: `ip` is the `index_property` `unify_clause_index(ci)` made; the term is built from it.
+"Unify the term reference `t` with the dict of the index property `ip`: `hash{arguments:…, position:…, …}` (pl-index.c)."
+function unify_index_property(
+    ld, ::Type{T}, t::term_t, ip::index_property
+)::Bool where {T}
+    values = PL_new_term_refs(ld, NUM_INDEX_KEYS)
+    tmp = PL_new_term_ref(ld)
+    (values == 0 || tmp == 0) && return false
+
+    put_args(ld, values + 0, ip.arguments) || return false
+
+    pos = values + 1
+    PL_put_nil(ld, pos)
+    for i in length(ip.position):-1:1
+        (PL_put_integer(ld, tmp, ip.position[i]) && PL_cons_list(ld, pos, tmp, pos)) ||
+            return false
+    end
+
+    (
+        PL_unify_int64(ld, values + 2, ip.buckets) &&
+        PL_unify_float(ld, values + 3, Float64(ip.speedup)) &&
+        PL_unify_bool(ld, values + 4, ip.list) &&
+        PL_unify_int64(ld, values + 5, ip.size) &&
+        PL_unify_bool(ld, values + 6, ip.realised) &&
+        PL_unify_int64(ld, values + 7, ip.collisions)
+    ) || return false
+
+    keys, tag = init_index_keys(ld, T)
+    rc = PL_put_dict(ld, tmp, tag, NUM_INDEX_KEYS, keys, values) && PL_unify(ld, t, tmp)
+    PL_reset_term_refs(ld, values)
+    return rc
+end
+
+# PORT: pl-index.c unify_index_pattern
+# DIVERGES: the traversal is `unify_index_pattern(def)`'s (the dicts' data in upstream's order); this method makes the list.
+"`'\$get_predicate_attribute'(P, indexed, L)`: unify `value` with the list of the dicts of the indexes of `def`; false if it has none (pl-index.c)."
+function unify_index_pattern(
+    ld, def::Definition{T}, value::term_t
+)::Bool where {T}
+    props = unify_index_pattern(def)
+    props === nothing && return false
+    tail = PL_copy_term_ref(ld, value)
+    head = PL_new_term_ref(ld)
+    for ip in props
+        (PL_unify_list(ld, tail, head, tail) && unify_index_property(ld, T, head, ip)) ||
+            return false
+    end
+    return PL_unify_nil(ld, tail)
 end

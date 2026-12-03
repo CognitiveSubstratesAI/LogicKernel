@@ -232,6 +232,45 @@ function run_term_conformance(
             @test sym_first_byte(mk_reserved_symbol(T, :dict)) == UInt8('d')
         end
 
+        # NUL-ATOM-1: a Julia Symbol cannot hold the character 0, so the atom's text goes into its Symbol through
+        # `_sym_of_text` (each 0 as the two bytes `C0 80`) and `sym_text` / `sym_first_byte` read it back. The contract
+        # of `sym_text`: `sym_text(mk_sym(T, _sym_of_text(s))) == s` for every s that is valid UTF-8. The judge is the
+        # TEXT `s`, never the Symbol's bytes; the order is `compareStandard`'s (text order: 0 below every character).
+        @testset "an atom whose text holds the character 0: sym_text, sym_first_byte, identity, order" begin
+            nul(s) = mk_sym(T, LogicKernel._sym_of_text(s))::T
+            texts = ("\0", "a\0b", "\0a", "a\0", "\0\0", "a\0\0b", "é\0", "\U0001D11E\0x", "\0\u0080")
+            for s in texts
+                t = nul(s)
+                @test kind(t) === SYM && !is_reserved_symbol(t) && !is_nil(t)
+                @test sym_text(t)::String == s
+                @test length(sym_text(t)) == length(s) && ncodeunits(sym_text(t)) == ncodeunits(s)
+                @test sym_first_byte(t)::UInt8 == codeunit(s, 1)
+            end
+            @test sym_first_byte(nul("\0")) == 0x00 != sym_first_byte(nul("a\0"))   # a NUL-first atom answers 0x00
+            @test sym_first_byte(nul("\0a")) == 0x00 == sym_first_byte(mk_sym(T, Symbol("")))
+            # identity: one text, one atom; two texts, two atoms (and no clash with the plain texts)
+            @test compareStandard(nul("a\0b"), nul("a\0b")) == 0 && sym_key(nul("a\0b")) == sym_key(nul("a\0b"))
+            for (x, y) in (("a\0b", "ab"), ("\0", ""), ("a\0b", "a"), ("\0", "\0\0"), ("a\0b", "a\0c"))
+                @test compareStandard(nul(x), nul(y)) != 0 && sym_key(nul(x)) != sym_key(nul(y))
+            end
+            # the order is the TEXT's: 0 is below every character and above the end of the text. Under the byte order
+            # of the encoded names (`C0 80`) the first four would be wrong, the fifth right by luck
+            @test compareStandard(nul("\0"), sy(:a)) < 0
+            @test compareStandard(nul("a\0"), sy(:ab)) < 0
+            @test compareStandard(nul("a\0"), nul("a\x01")) < 0
+            @test compareStandard(nul("\0"), nul("\u0080")) < 0
+            @test compareStandard(nul("a\0"), sy(:a)) > 0                       # the end of the text is below 0
+            @test compareStandard(nul("a\0b"), nul("a\0c")) < 0
+            @test compareStandard(nul("\0"), nul("")) > 0
+            @test compareStandard(sy(:a), nul("a\0")) < 0 && compareStandard(nul("a\x01"), nul("a\0")) > 0
+            # the codec itself, both ways, on texts with and without the character 0
+            for s in ("", "a", "é", "\U0001D11E", "a\0b", "\0", "\0\0", "\0a\0")
+                @test LogicKernel._sym_decode_text(LogicKernel._sym_encode_text(s)) == s
+                @test (LogicKernel._sym_encode_text(s) == s) == !occursin('\0', s)   # NUL-free texts pass unchanged
+                @test !occursin('\0', LogicKernel._sym_encode_text(s))               # a Symbol cannot hold one
+            end
+        end
+
         # SWI's list cell (pl-fli.c `PL_is_pair`; user, 2026-10-04): a compound whose head is the
         # TEXT atom '[|]' with exactly two arguments — `[H|T]` and '[|]'(H, T) are one term. Not:
         # another arity, a `[]` or `'[]'` head, a reserved '[|]', a non-symbol head (`$expr/n`).

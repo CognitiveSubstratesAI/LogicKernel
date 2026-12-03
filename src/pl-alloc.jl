@@ -59,15 +59,420 @@ function enableSpareStacks!(ld::PL_local_data{T})::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-alloc.c env_frames
+# DIVERGES: a frame is a pool index (0 = NULL) and its parent is `parentFrame`'s (src/pl-wam.jl), which
+# reads the parent of a query's top frame from the query record.
+"The number of frames from frame `fr` out to the outermost one, over every open query (pl-alloc.c `env_frames`)."
+function env_frames(ld::PL_local_data{T}, fr::Int)::Int where {T}
+    count = 0
+    while fr != 0
+        count += 1
+        fr = parentFrame(ld, fr)
+    end
+    return count
+end
+
+# PORT: pl-alloc.c choice_points
+# DIVERGES: choice points and queries are pool indices (0 = NULL). As upstream, a chain that ends with
+# no query left to continue in is not tested for: each query's first choice point is the one with no
+# parent, so there is a query record for every such end.
+"The number of choice points from `chp` on, over every open query (pl-alloc.c `choice_points`)."
+function choice_points(ld::PL_local_data{T}, chp::Int)::Int where {T}
+    count = 0
+    qfr = ld.query                                  # QueryFrame qfr = LD->query
+    while chp != 0
+        count += 1
+        if ld.choices[chp].parent != 0
+            chp = ld.choices[chp].parent
+        elseif qfr != 0
+            q = ld.queries[qfr]
+            @assert q.magic == QID_MAGIC
+            chp = q.saved_bfr
+            qfr = q.parent
+        end
+    end
+    return count
+end
+
+# PORT: pl-alloc.c MAX_CYCLE
+"The longest cycle of frames a stack overflow's context looks for (pl-alloc.c)."
+const MAX_CYCLE = 20
+# PORT: pl-alloc.c CYCLE_CTX
+"The frames kept after a cycle, as its context (pl-alloc.c)."
+const CYCLE_CTX = 1
+# PORT: pl-alloc.c MAX_PRE_LOOP
+"The frames a cycle may be preceded by: the frames tried as its start (pl-alloc.c)."
+const MAX_PRE_LOOP = 20
+# PORT: pl-alloc.c MIN_REPEAT
+"The repetitions that make a cycle: one more than the walks compared (pl-alloc.c)."
+const MIN_REPEAT = 100
+
+# PORT: pl-alloc.c cycle_entry
+# DIVERGES: the frame is a pool index (0 = NULL).
+"One frame of the list a stack overflow's context shows (pl-alloc.c `cycle_entry`)."
+struct cycle_entry
+    frame::Int
+end
+
+# PORT: pl-alloc.c is_variant_frame
+# (Its C type is `int` at 18168e62 and `bool` at af9e2e7e; the body is the same.)
+# DIVERGES: frames are pool indices; `argFrameP(fr, i)` is the argument slot's LOCATION, so the test
+# is `is_variant_ptr_cells` (src/pl-variant.jl, pl-variant.c `is_variant_ptr` on the cells).
+"Whether frames `fr1` and `fr2` run one predicate with arguments that are pairwise variants (pl-alloc.c)."
+function is_variant_frame(ld::PL_local_data{T}, fr1::Int, fr2::Int)::Bool where {T}
+    f1 = ld.frames[fr1]
+    f2 = ld.frames[fr2]
+    if f1.predicate === f2.predicate
+        arity = (f1.predicate::Definition{T}).arity    # fr1->predicate->functor->arity
+        for i in 0:(arity - 1)
+            is_variant_ptr_cells(
+                ld, -(argFrameP(f1.base, i) + 1), -(argFrameP(f2.base, i) + 1)
+            ) || return false
+        end
+        return true
+    end
+    return false
+end
+
+# PORT: pl-alloc.c non_terminating_recursion
+# DIVERGES: frames are pool indices; `ce` is 1-based, so upstream's `ce[d]` is `ce[d+1]`; returns
+# `(depth, is_cycle)`, where upstream sets `*is_cycle` (read only when the depth is not 0).
+"""
+The length of the recursion that starts at frame `fr0` and repeats, with its context frames laid in
+`ce`, and whether it is a cycle: its two first frames are variants. `(0, false)` when there is none
+(pl-alloc.c).
+"""
+function non_terminating_recursion(
+    ld::PL_local_data{T}, fr0::Int, ce::Vector{cycle_entry}
+)::Tuple{Int, Bool} where {T}
+    mindepth = 1
+
+    ce[1] = cycle_entry(fr0)
+
+    @label again
+    fr = parentFrame(ld, fr0)
+    depth = 1
+    while fr != 0 && depth < MAX_CYCLE
+        if ld.frames[fr].predicate === ld.frames[fr0].predicate && depth >= mindepth
+            break
+        end
+        ce[depth + 1] = cycle_entry(fr)
+        depth += 1
+        fr = parentFrame(ld, fr)
+    end
+
+    if fr == 0 || depth >= MAX_CYCLE
+        return (0, false)
+    end
+
+    is_cycle = is_variant_frame(ld, fr0, fr)
+    ctx = fr
+
+    rep = MIN_REPEAT                                # repeat
+    while fr != 0
+        rep -= 1                                    # --repeat > 0
+        rep > 0 || break
+        i = 0
+        while fr != 0 && i < depth
+            if ld.frames[fr].predicate !== ld.frames[ce[i + 1].frame].predicate
+                mindepth = depth + 1
+                if mindepth > MAX_CYCLE
+                    return (0, false)
+                end
+                # Sdprintf("Cycle not repeated at %d\n", i);
+                @goto again
+            end
+            i += 1
+            fr = parentFrame(ld, fr)
+        end
+    end
+
+    if rep == 0
+        nctx = CYCLE_CTX
+
+        fr = ctx
+        while fr != 0 && nctx > 0                   # fr && nctx-- > 0
+            nctx -= 1
+            ce[depth + 1] = cycle_entry(fr)
+            depth += 1
+            fr = parentFrame(ld, fr)
+        end
+
+        return (depth, is_cycle)
+    end
+
+    return (0, false)
+end
+
+# PORT: pl-alloc.c find_non_terminating_recursion
+# DIVERGES: as `non_terminating_recursion`: returns `(length, is_cycle)`.
+"""
+The first recursion that repeats and starts at frame `fr` or at one of the `MAX_PRE_LOOP - 1` frames
+below it, laid in `ce`: its length and whether it is a cycle; `(0, false)` when there is none
+(pl-alloc.c).
+"""
+function find_non_terminating_recursion(
+    ld::PL_local_data{T}, fr::Int, ce::Vector{cycle_entry}
+)::Tuple{Int, Bool} where {T}
+    max_pre_loop = MAX_PRE_LOOP
+
+    while fr != 0 && max_pre_loop != 0
+        len, is_cycle = non_terminating_recursion(ld, fr, ce)
+        if len != 0
+            return (len, is_cycle)
+        end
+        fr = parentFrame(ld, fr)
+        max_pre_loop -= 1
+    end
+
+    return (0, false)
+end
+
+# PORT: pl-alloc.c top_of_stack
+# DIVERGES: frames are pool indices; `ce` is 1-based.
+"Lay in `ce` frame `fr` and the frames below it, at most `maxdepth` of them; their number (pl-alloc.c)."
+function top_of_stack(
+    ld::PL_local_data{T}, fr::Int, ce::Vector{cycle_entry}, maxdepth::Int
+)::Int where {T}
+    depth = 0
+    while fr != 0 && depth < maxdepth
+        ce[depth + 1] = cycle_entry(fr)
+        fr = parentFrame(ld, fr)
+        depth += 1
+    end
+
+    return depth
+end
+
+# Push a goal to the stack. This code uses low-level primitives to avoid stack shifts. The goal is a
+# term `Module:Head`, where each Head argument is a primitive (var, atom, number, string), a term
+# `'[|]'(Length, Tail)` for a list of length Length, a term `'[|]'(cyclic_term, [])` if the list is
+# cyclic, otherwise a term `Name/Arity` to indicate the principal functor.
+
+# PORT: pl-alloc.c size_frame_term
+# DIVERGES: a frame is a pool index; `deRef(p)` and `isTerm(*p)` are `_deref_loc`'s answer for the
+# argument slot's location. The room test that reads the sum upstream is described at
+# `push_overflow_context` below; the kernel's `push_goal` allocates by it.
+"An upper bound of the global cells `push_goal` lays for frame `fr` (pl-alloc.c)."
+function size_frame_term(ld::PL_local_data{T}, fr::Int)::Int where {T}
+    f = ld.frames[fr]
+    arity = (f.predicate::Definition{T}).arity
+    size = 4 + 3 + arity + 1
+
+    for i in 0:(arity - 1)
+        k, w, _ = _deref_loc(ld, -(argFrameP(f.base, i) + 1))
+        if k == DU_WORD && _is_gcompound(w)         # isTerm(*p)
+            size += 3                               # one of f/n, [Len] or [c]
+        end
+    end
+
+    return size
+end
+
+# ORIGINAL: upstream's `*p++ = *a` and `*ad++ = *tail` on a dereferenced term that is no compound,
+# from `_deref_loc`'s answer: the cell `p`, fresh from `allocGlobalCells!`, already is the variable
+# upstream's copy of an unbound cell makes (`setVar`); a slot's side value gets a word of its own
+# (`_value_word!`); every other word, an attributed variable's too, is copied.
+"Copy into the fresh global cell `p` the dereferenced non-compound `(k, w)`."
+function _push_deref_cell!(
+    ld::PL_local_data{T}, p::Int, k::UInt8, w::word
+)::Nothing where {T}
+    if k == DU_VALUE
+        ld.gstack[p] = _value_word!(ld, w)
+    elseif k != DU_CELL
+        ld.gstack[p] = w
+    end
+    return nothing
+end
+
+# PORT: pl-alloc.c push_goal
+# DIVERGES: a frame is a pool index; the module is read from the database's table by its index
+# (`definition.module_`), the functor and name words are looked up from the definition's symbol. The
+# cells are allocated at once, before they are written (`allocGlobalCells!` moves `gTop`; upstream
+# writes above `gTop` and moves it afterwards): their number is `size_frame_term`'s, one less for
+# arity 0, where upstream's `gTop` ends one cell below its sum.
+"Lay `frame(Level, Module:Goal, [])` for frame `fr` on the global stack; its compound word (pl-alloc.c)."
+function push_goal(ld::PL_local_data{T}, fr::Int)::word where {T}
+    f = ld.frames[fr]
+    def = f.predicate::Definition{T}
+    arity = def.arity
+    p = allocGlobalCells!(ld, size_frame_term(ld, fr) - (arity > 0 ? 0 : 1))    # Word p = gTop
+    r = consPtr(p, TAG_COMPOUND | STG_GLOBAL)       # consCompound(p)
+
+    ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :frame)), 3)   # FUNCTOR_frame3
+    ld.gstack[p + 1] = consInt(Int64(levelFrame(f)))
+    ld.gstack[p + 2] = consPtr(p + 4, TAG_COMPOUND | STG_GLOBAL)    # consCompound(&p[4])
+    ld.gstack[p + 3] = ld.atom_nil_w                # reserved
+    p += 4
+
+    ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :(:))), 2)     # FUNCTOR_colon2
+    ld.gstack[p + 1] = _atom_word!(ld, _query_gd(ld).modules[def.module_].atom)   # predicate->module->name
+    if arity > 0
+        ld.gstack[p + 2] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)    # consCompound(&p[3])
+        p += 3
+        ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), arity)  # functor->functor
+        p += 1
+        ad = p + arity                              # argument descriptions
+        for i in 0:(arity - 1)
+            a = -(argFrameP(f.base, i) + 1)         # argFrameP(fr, i)
+
+            k, w, _ = _deref_loc(ld, a)             # deRef(a)
+            if k == DU_WORD && _is_gcompound(w)     # isTerm(*a)
+                ld.gstack[p] = consPtr(ad, TAG_COMPOUND | STG_GLOBAL)  # *p++ = consCompound(ad)
+                p += 1
+
+                if _is_list_word(ld, k, w)          # isList(*a)
+                    len, tk, tw, _ = skip_list_cells(ld, a)     # skip_list(a, &tail), deRef(tail)
+
+                    ld.gstack[ad] = ld.functor_dot2             # FUNCTOR_dot2
+                    if _is_list_word(ld, tk, tw)    # isList(*tail)
+                        ld.gstack[ad + 1] = _atom_word!(ld, mk_sym(T, :cyclic_term))
+                        ld.gstack[ad + 2] = ld.atom_nil_w
+                    else
+                        ld.gstack[ad + 1] = consInt(len)
+                        if tk == DU_WORD && _is_gcompound(tw)       # isTerm(*tail)
+                            ld.gstack[ad + 2] = _atom_word!(ld, mk_sym(T, :compound))
+                        else
+                            _push_deref_cell!(ld, ad + 2, tk, tw)   # *ad++ = *tail
+                        end
+                    end
+                else
+                    fd = valueFunctor(ld.functors, ld.gstack[valPtr(w)])    # valueFunctor(functorTerm(*a))
+
+                    ld.gstack[ad] = lookupFunctorDef(                       # FUNCTOR_divide2
+                        ld.functors, _atom_word!(ld, mk_sym(T, :/)), 2
+                    )
+                    ld.gstack[ad + 1] = fd.name
+                    ld.gstack[ad + 2] = consInt(fd.arity)
+                end
+                ad += 3
+            else
+                _push_deref_cell!(ld, p, k, w)      # *p++ = *a
+                p += 1
+            end
+        end
+    else
+        ld.gstack[p + 2] = _atom_word!(ld, def.name)    # functor->name
+    end
+
+    return r
+end
+
+# PORT: pl-alloc.c push_cycle
+# DIVERGES: `ce` is 1-based. The test of the global stack's room is left out (ROOM TESTS, at
+# `push_overflow_context` below), so the list is always laid, where upstream returns 0 without it.
+"Lay the list of the goals of the first `depth` frames of `ce` on the global stack; its compound word (pl-alloc.c)."
+function push_cycle(
+    ld::PL_local_data{T}, ce::Vector{cycle_entry}, depth::Int
+)::word where {T}
+    p = allocGlobalCells!(ld, depth * 3)            # Word p = gTop; … gTop = p+depth*3
+    r = consPtr(p, TAG_COMPOUND | STG_GLOBAL)       # consCompound(p)
+
+    for i in 0:(depth - 1)
+        ld.gstack[p] = ld.functor_dot2              # FUNCTOR_dot2
+        goal = push_goal(ld, ce[i + 1].frame)
+        ld.gstack[p + 1] = goal
+        if i + 1 < depth
+            ld.gstack[p + 2] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)   # consCompound(&p[3])
+        else
+            ld.gstack[p + 2] = ld.atom_nil_w
+        end
+        p += 3
+    end
+
+    return r
+end
+
+# PORT: pl-alloc.c push_stack
+# DIVERGES: returns the position after the pair, where upstream advances `*pp`; `name` is the key's
+# name. `p` is the cell above the dict's last pair, the next one `allocGlobalCells!` gives
+# (upstream: `gTop = p+2`). `push_cycle` always lays the list (see there), so upstream's arm that
+# gives the pair's two cells back (`gTop = p`) has no trigger and is left out.
+"Add to the dict being laid at `p` the pair of the key `name` and the goals of `ce`; the position after it (pl-alloc.c)."
+function push_stack(
+    ld::PL_local_data{T}, ce::Vector{cycle_entry}, depth::Int, name::Symbol, p::Int
+)::Int where {T}
+    pair = allocGlobalCells!(ld, 2)                 # gTop = p+2
+    @assert pair == p "push_stack: the pair is not above the dict's last pair"
+    w = push_cycle(ld, ce, depth)
+    return _push_context_pair!(ld, p, w, name)      # *p++ = w; *p++ = name
+end
+
+# ORIGINAL: upstream writes each pair of the context in line (`*p++ = value; *p++ = ATOM_key;`); the
+# atom word of a key is looked up here, so the two statements are one function.
+"Lay the dict pair `value`, `key` at the cells `p`, `p+1`; the position after it."
+function _push_context_pair!(
+    ld::PL_local_data{T}, p::Int, value::word, key::Symbol
+)::Int where {T}
+    ld.gstack[p] = value
+    ld.gstack[p + 1] = _atom_word!(ld, mk_sym(T, key))
+    return p + 2
+end
+
 # PORT: pl-alloc.c push_overflow_context
-# DIVERGES (since L1f f2, audit D-0029 D2 (a); the local stack's since D-0040): the context of an overflow of
-# EITHER stack is the atom `stack_overflow`, the tag of swipl's dict (`stack_overflow{choicepoints:…,
-# depth:…, globalused:…, stack:[…]}`), which the kernel cannot build — on the divergence list.
-# NOT PORTED: the dict itself (the stack sizes, the depth, the environments and choice points, the
-# recursion found by `find_non_terminating_recursion` or the top of the stack): the kernel has no
-# dicts; and the stack's name atom, upstream's fallback when the dict cannot be built.
-"The context of a stack overflow's error: the atom `stack_overflow` (swipl: a dict of that tag)."
-push_overflow_context(::Type{T}, stack::Symbol) where {T} = mk_sym(T, :stack_overflow)
+# (The same at 18168e62 and at af9e2e7e, as `env_frames` and `choice_points` are.)
+# DIVERGES (audit D-1168 (1)): the dict has the fixed keys (`stack_limit`, `localused`, `globalused`,
+# `trailused`, `depth`, `environments`, `choicepoints`) and, when there is an environment frame, one of
+# `cycle`, `non_terminating` or `stack`, a list of `frame(Level, Module:Goal, [])`, as upstream's.
+#   * The cells are allocated at once (`allocGlobalCells!`), which moves `gTop`; upstream writes above
+#     `gTop` and moves it afterwards. So `globalused` is read BEFORE the allocation, to count what
+#     upstream's counts: the stack without the dict. `push_stack` allocates the optional pair's cells,
+#     directly above the fixed pairs'.
+#   * `ce` is a Julia vector made for the call (upstream: an array on the C stack).
+#   * The values are the kernel's own sizes and counts: bytes of 8 per position (`_used_stack`,
+#     src/pl-prims.jl), the frames and choice points this engine has. They need not equal swipl's.
+#   * The pairs are in the order of the kernel's key words (`dict_order`, src/pl-dict.jl), not swipl's.
+#   * NOT PORTED: the writer's dict arm (src/pl-write.jl), its own step.
+#   * ROOM TESTS. The test of the LOCAL stack's room, which chooses how the optional key's frames are
+#     found (a recursion is looked for when the room is below the spare's size and `LOCAL_MARGIN`), is
+#     upstream's, in positions: `roomStack(local)` is `lMax - lTop`.
+#     The two of the GLOBAL stack's room are left out — DIVERGES (Julia forces it; path to close: the one at
+#     `outOfCore`, below; audit D-1160 (3)): upstream's `push_overflow_context` tests `gTop+2*keys+extra < gMax`
+#     (else the context is the stack's name atom, so `stack` is not read here) and `push_cycle` tests
+#     `gTop+size < gMax` (else the dict gets no `cycle`, `non_terminating` or `stack` key; `size_frame_term`,
+#     whose sum that test reads, gives `push_goal`'s allocation here). The kernel has no `gMax`: the global
+#     stack grows on demand and no request is refused while an exception is processed (`ensureGlobalSpace`),
+#     so there is no bound to test and neither fallback has a trigger. An allocation Julia cannot make is
+#     its `OutOfMemoryError`.
+"The context of a stack overflow's error: a `stack_overflow` dict on the global stack, as a compound word (pl-alloc.c `push_overflow_context`)."
+function push_overflow_context(ld::PL_local_data{T}, stack::Symbol)::word where {T}
+    fr = ld.environment_frame                       # environment_frame
+    globalused = _used_stack(ld, :global)           # usedStack(global): before the dict's cells
+    pairs = fr != 0 ? 7 : 6
+    dict = allocGlobalCells!(ld, 2 + 2 * pairs)     # Word p = gTop; Word dict = p; … gTop = p
+    ld.gstack[dict] = dict_functor(ld, 1)           # *p++ = dict_functor(1): replaced below
+    ld.gstack[dict + 1] = _atom_word!(ld, mk_sym(T, :stack_overflow))     # the dict's tag
+    p = dict + 2
+    p = _push_context_pair!(ld, p, consInt(8 * ld.stacks_limit ÷ 1024), :stack_limit)
+    p = _push_context_pair!(ld, p, consInt(_used_stack(ld, :local) ÷ 1024), :localused)
+    p = _push_context_pair!(ld, p, consInt(globalused ÷ 1024), :globalused)
+    p = _push_context_pair!(ld, p, consInt(_used_stack(ld, :trail) ÷ 1024), :trailused)
+    if fr != 0
+        level = UInt64(levelFrame(ld.frames[fr]))   # environment_frame->level
+        p = _push_context_pair!(ld, p, consUInt(level), :depth)
+    end
+    p = _push_context_pair!(ld, p, consInt(env_frames(ld, fr)), :environments)
+    p = _push_context_pair!(ld, p, consInt(choice_points(ld, ld.BFR)), :choicepoints)
+
+    ce = Vector{cycle_entry}(undef, MAX_CYCLE + CYCLE_CTX)  # cycle_entry ce[MAX_CYCLE+CYCLE_CTX]
+    if ld.lMax - ld.lTop < ld.local_def_spare + LOCAL_MARGIN    # roomStack(local) < def_spare + LOCAL_MARGIN
+        depth, is_cycle = find_non_terminating_recursion(ld, fr, ce)
+        if depth != 0
+            p = push_stack(ld, ce, depth, is_cycle ? :cycle : :non_terminating, p)
+        elseif (depth = top_of_stack(ld, fr, ce, 5)) != 0
+            p = push_stack(ld, ce, depth, :stack, p)
+        end
+    else
+        depth = top_of_stack(ld, fr, ce, 5)
+        if depth != 0
+            p = push_stack(ld, ce, depth, :stack, p)
+        end
+    end
+
+    ld.gstack[dict] = dict_functor(ld, (p - dict - 2) ÷ 2)                # final functor
+    dict_order(ld, dict)                            # dict_order(dict, NULL)
+    return consPtr(dict, TAG_COMPOUND | STG_GLOBAL) # consCompound(dict)
+end
 
 # PORT: pl-alloc.c outOfStack as outOfStack!
 # DIVERGES: the stacks that overflow here are the local and the global one (`stack`, the name `LD->outofstack` keeps since G1-C).
@@ -90,8 +495,8 @@ push_overflow_context(::Type{T}, stack::Symbol) where {T} = mk_sym(T, :stack_ove
 """
     outOfStack!(ld, how) -> false
 
-Raise `error(resource_error(stack), stack_overflow)` for an overflow of the local stack: enable its spare,
-mark the exception processed and the stack out of room (pl-alloc.c). A second overflow before the
+Raise `error(resource_error(stack), Ctx)`, `Ctx` the `stack_overflow` dict, for an overflow of the stack
+`stack`: enable the spares, mark the exception processed and the stack out of room (pl-alloc.c). A second overflow before the
 first is recovered from makes `ld` unusable and throws.
 """
 function outOfStack!(
@@ -109,11 +514,11 @@ function outOfStack!(
     ld.trim_stack_requested = true                  # LD->trim_stack_requested = true (pl-alloc.c:695)
     ld.exception_processing = true
     ld.outofstack = stack                           # LD->outofstack = stack
-    ctx = push_overflow_context(T, stack)           # word ctx = push_overflow_context(s, 6)
+    ctx = push_overflow_context(ld, stack)          # word ctx = push_overflow_context(s, 6)
     p = allocGlobalCells!(ld, 5)                    # Word p = gTop; … gTop += 5 (see (*) upstream)
     ld.gstack[p] = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 2)   # p[0] = FUNCTOR_error2
     ld.gstack[p + 1] = consPtr(p + 3, TAG_COMPOUND | STG_GLOBAL)  # p[1] = consPtr(&p[3], TAG_COMPOUND|STG_GLOBAL)
-    ld.gstack[p + 2] = _atom_word!(ld, ctx)                       # p[2] = ctx
+    ld.gstack[p + 2] = ctx                                        # p[2] = ctx
     ld.gstack[p + 3] = lookupFunctorDef(                          # p[3] = FUNCTOR_resource_error1
         ld.functors, _atom_word!(ld, mk_sym(T, :resource_error)), 1
     )
@@ -138,6 +543,19 @@ function raiseStackOverflow(ld::PL_local_data{T}, overflow::boolex_t)::Bool wher
     @assert overflow == BOOLEX_FALSE "raiseStackOverflow: not an overflow: $overflow"
     return false
 end
+
+# DIVERGES: pl-alloc.c `outOfCore` has no twin — Julia forces it: the host owns the process; path to close: a host
+# hook that ends the process on request (audit D-1160 (3)). Upstream's is
+# `fatalError("Could not allocate memory: %s", OsError())`: the process ends and Prolog sees nothing, no
+# exception and nothing for catch/3. In the kernel an allocation Julia cannot make is its `OutOfMemoryError`.
+# `PL_next_solution` (pl-wam.jl) takes only a `PrologThrow` into Prolog's exception handling: for any other
+# exception it closes the query (`_abandon_query`) and rethrows, so a step's `OutOfMemoryError` that gets that far
+# goes to the HOST. Not every one gets that far: four bare `catch` blocks in src/ return a value and do not
+# rethrow, so an `OutOfMemoryError` raised inside their `try` stops there: `leapsecs_read` (src/os/pl-libtai.jl),
+# `_timezone_seconds` (src/os/pl-prologflag.jl), the `ispath` call of `_open_julia_file` (src/os/pl-stream.jl)
+# and `_functor_arity_checked` (src/pl-gc.jl).
+# Test: test/foreign/test_query_out_of_memory.jl; it raises the error at ONE point of a step (a host value's
+# equality, during head unification), not by exhausting memory.
 
 # ORIGINAL (L1f f2, audit D-0036; pl-gc.c grow_stacks: `tsize + gsize + lsize > LD->stacks.limit`): what
 # the ONE limit over the three stacks is measured against. DIVERGES: in words; the local stack by its size

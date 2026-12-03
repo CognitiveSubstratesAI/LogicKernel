@@ -4,10 +4,12 @@
 #     `local_overflow`), a non-tail recursion that builds a term, and one that does not — run through
 #     the query API under a limit of 1 000 000 bytes (the kernel's: 125 000 positions of the local
 #     stack alone) and consulted by swipl under `stack_limit` 1 000 000: the FORMAL identical,
-#     `resource_error(stack)`, and the context compared BY KIND, as decided since Q-B — swipl's a
-#     `stack_overflow{…}` dict, the kernel's the atom `stack_overflow` — the dict's tag, for both stacks
-#     since D-0040 (the stack's name atom `local` before) — an interim until dicts, so this pin fails when
-#     the dict is built;
+#     `resource_error(stack)`, and the context: in both a `stack_overflow{…}` dict; its fixed keys the same
+#     set (the optional one, `cycle`, `non_terminating` or `stack`, among them), `stack_limit` the same
+#     value. The other
+#     values are each system's own sizes and counts (test_overflow_context_swipl.jl compares their relations).
+#     KNOWN DIFFERENCE, the row r(a) alone (audit D-1172 (3); closer G1-D; checklist item in docs/architecture.md):
+#     its optional key is `stack` in the kernel and `non_terminating` in swipl;
 #   * recovery: after the error the same local data runs the next query, its spare reserved again;
 #   * a SECOND overflow before the first is recovered from: upstream ends the process; the kernel
 #     throws upstream's message and marks the local data unusable — every later query on it is
@@ -17,6 +19,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+include(joinpath(@__DIR__, "overflow_ctx_common.jl"))
 const _SO = lk_term_type(Union{Int64, Float64, String})
 _sos(x) = lk_sym(_SO, Symbol(x))
 _sof(f, xs::_SO...) = mk_expr(_SO, _SO[_sos(f), xs...])
@@ -78,15 +81,22 @@ function _sorun(gd, ld, name::String, arg)
     return (rc, child(ball, 2), child(ball, 3))
 end
 
-"A context's kind, as the swipl side writes it: `dict(Tag)`, `atom(Name)` or `other`."
-_sokind(c::_SO) = kind(c) === SYM ? "atom($(lk_name(c)))" : "other"
+"A context as the swipl side writes it: `dict(Tag) | stack_limit | keys`, sorted; `other` for no such dict."
+function _sokind(c::_SO)::String
+    d = ovf_ctx(_SO, c)
+    d === nothing && return "other"
+    ks = collect(keys(d.values))
+    d.optional === nothing || push!(ks, d.optional.key)
+    sort!(ks)
+    return "dict($(d.tag)) | $(get(d.values, "stack_limit", -1)) | $(join(ks, ','))"
+end
 
 const _SO_SWIPL = (
     get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
 )
 const _SO_SWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
 
-"swipl's outcome of each goal under the limit: `formal | context kind`, one line each."
+"swipl's outcome of each goal under the limit: `formal | dict(Tag) | stack_limit | keys`, one line each."
 function _soswipl()::Vector{String}
     prog = IOBuffer()
     println(prog, ":- initialization(main, main).")
@@ -94,8 +104,9 @@ function _soswipl()::Vector{String}
     print(
         prog,
         raw"""
-        kind(C, K) :- ( is_dict(C, T) -> format(atom(K), "dict(~w)", [T])
-                      ; atom(C) -> format(atom(K), "atom(~w)", [C])
+        kind(C, K) :- ( is_dict(C, T), dict_pairs(C, _, Ps), forall(member(_-V, Ps), (V = [_|_] ; integer(V))),
+                        pairs_keys(Ps, Ks), atomic_list_concat(Ks, ',', KA), get_dict(stack_limit, C, L)
+                      -> format(atom(K), "dict(~w) | ~w | ~w", [T, L, KA])
                       ; K = other ).
         r1(G) :- catch(( G -> writeln(no_error) ; writeln(no_error) ), error(F, C),
                        ( kind(C, K), write_canonical(F), write(' | '), writeln(K) )).
@@ -113,7 +124,7 @@ function _soswipl()::Vector{String}
     return split(chomp(out), '\n')
 end
 
-@testset "the stack limit's error, against swipl (formal exact, context by kind; Q-B)" begin
+@testset "the stack limit's error, against swipl (formal, dict tag, keys and stack_limit; r(a)'s optional key a known difference)" begin
     ours = String[]
     for (_, name, arg) in _SO_GOALS
         gd, ld = _sodb()
@@ -124,21 +135,32 @@ end
             "$(lk_name(child(formal, 1)))($(lk_name(child(formal, 2)))) | $(_sokind(ctx))"
         )
     end
-    # pinned: the interim, the atom `stack_overflow` for a local and a global overflow alike (D-0040; r(a),
-    # which lays out a term, meets the one limit at a global site — D-0036); swipl's is the stack_overflow{…}
-    # dict for every goal (below), and the atom is its tag
-    want = fill("resource_error(stack) | atom(stack_overflow)", 3)
+    # pinned: the `stack_overflow` dict for a local and a global overflow alike (r(a), which lays out a term,
+    # meets the one limit at a global site — D-0036), its eight keys, and stack_limit 976 (1 000 000 bytes in
+    # KiB; swipl 10.1.20 answers 976 too). The optional key as swipl 10.1.20 chose it, measured 2026-12-01:
+    # local_overflow `cycle`, r(a) `non_terminating`, s(a) `cycle`. KNOWN DIFFERENCE for r(a) alone (audit
+    # D-1172 (3); closer G1-D; checklist item in docs/architecture.md): the kernel's answer there is `stack`
+    want = String[
+        "resource_error(stack) | dict(stack_overflow) | 976 | " *
+        join(sort!([OVF_KEYS; k]), ',') for k in ("cycle", "stack", "cycle")
+    ]
     @test ours == want
     if _SO_SWIPL !== nothing
         theirs = _soswipl()
         @test length(theirs) == length(_SO_GOALS)
-        for (o, t, w) in zip(ours, theirs, want)
-            of, oc = split(o, " | ")
-            tf, tc = split(t, " | ")
+        for ((goal, _, _), o, t) in zip(_SO_GOALS, ours, theirs)
+            of, od, ol, oks = split(o, " | ")
+            tf, td, tl, tks = split(t, " | ")
             @test of == tf                          # the formal, exactly
-            # the context by kind (Q-B): the dict, until the kernel builds it; the kernel's atom is its tag
-            @test tc == "dict(stack_overflow)" &&
-                oc == split(w, " | ")[2] == "atom(stack_overflow)"
+            @test od == td                          # the tag
+            @test ol == tl                          # stack_limit, the same KiB
+            if goal == "r(a)"                       # the known difference, this row BY NAME: swipl 10.1.20
+                # answers `non_terminating` where the kernel answers `stack`; the other keys are compared
+                @test sort(replace(split(oks, ','), "stack" => "non_terminating")) ==
+                    split(tks, ',')
+            else
+                @test oks == tks                    # the keys, the optional one too
+            end
         end
     elseif _SO_SWIPL_REQUIRED
         @test _SO_SWIPL !== nothing                 # LOGICKERNEL_REQUIRE_SWIPL=1

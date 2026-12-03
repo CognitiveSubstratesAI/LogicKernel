@@ -200,21 +200,28 @@ end
 end
 
 # PORT: pl-wam.c updateAlerted
+# (swipl-devel 18168e62, src/pl-wam.c:207-247) Since THR-LS1c the store is upstream's compare-and-swap loop on the `@atomic` field (a raise
+# from another thread between the read and the store makes it recompute).
 # DIVERGES: the signal, the wakeup, the undo and, since P3, the depth and inference limit bits — `alerted` carries no other (src/pl-incl.jl);
-# `is_signalled` reads the collector's virtual signals (G1-C); no compare-and-swap (one engine per thread). `slow_unify` is not a field
+# `is_signalled` reads the collector's virtual signals (G1-C). `slow_unify` is not a field
 # here (`_slow_unify` reads the flag, src/pl-wam.jl), so it is not refreshed.
-# Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits.
-# NOT PORTED: the other masks (profiling, exit requests, the debugger, string buffers, coverage).
+# Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits; since THR-C2
+# `ALERT_EXITREQ` while an exit is requested (pl-wam.c:226; the exit requests leave the list below).
+# Left out: the other masks (profiling, the debugger, string buffers, coverage).
 "Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set (pl-wam.c)."
 function updateAlerted(ld::PL_local_data)::Nothing
-    mask = Int32(0)
-    is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
-    ld.depth_info_limit != DEPTH_NO_LIMIT && (mask |= ALERT_DEPTHLIMIT)         # if ( ld->depth_info.limit != DEPTH_NO_LIMIT )
-    ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)   # inference_limit.limit != INFERENCE_NO_LIMIT
-    # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up
-    (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) && (mask |= ALERT_WAKEUP)
-    UNDO_SCHEDULED(ld) && (mask |= ALERT_UNDO)      # if ( UNDO_SCHEDULED(ld) ) mask |= ALERT_UNDO
-    ld.alerted = mask
+    while true                                      # do { ... } while ( !COMPARE_AND_SWAP_INT(&ld->alerted, old, mask) )
+        mask = Int32(0)
+        old = @atomic :monotonic ld.alerted         # old = ld->alerted
+        is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
+        ld.thread_exit_requested != 0 && (mask |= ALERT_EXITREQ)     # if ( ld->thread.exit_requested ) mask |= ALERT_EXITREQ;
+        ld.depth_info_limit != DEPTH_NO_LIMIT && (mask |= ALERT_DEPTHLIMIT)         # if ( ld->depth_info.limit != DEPTH_NO_LIMIT )
+        ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)   # inference_limit.limit != INFERENCE_NO_LIMIT
+        # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up
+        (ld.attvar_head != 0 && ld.gstack[_attvar_head_cell(ld)] != 0) && (mask |= ALERT_WAKEUP)
+        UNDO_SCHEDULED(ld) && (mask |= ALERT_UNDO)      # if ( UNDO_SCHEDULED(ld) ) mask |= ALERT_UNDO
+        (@atomicreplace ld.alerted old => mask).success && break   # seq_cst both ways (pl-inline.h:199-201)
+    end
     return nothing
 end
 
@@ -446,6 +453,44 @@ function existingChoice(ld::PL_local_data{T}, off::Int)::Int where {T}
     return ch2
 end
 
+# PORT: pl-wam.c existingFrame
+# (pl-wam.c:2655 at the pin 18168e62; unchanged at af9e2e7e)
+# DIVERGES: takes the frame's local-stack POSITION `off` (upstream's `(LocalFrame)((Word)lBase+i)`, as `PL_unify_frame` gives it,
+# src/pl-trace.jl) and returns the index of the record at that position, 0 for upstream's false; `onStack(local, fr)` is "a live
+# record has this position" (`off < lTop`, found by `base`: the pool is ordered by `base`), and for each parent of the walk "a live
+# record (index `<= nframes`) whose `base` lies below `lTop`", as `existingChoice` tests `ch->frame`. The parent walk is upstream's; a top
+# frame is checked against its query record (`queryOfFrame`'s arithmetic, without its error: no record is false) and
+# `qf->magic == QID_MAGIC`.
+"The frame at local-stack position `off` if it is a live frame of a live query, else 0 (pl-wam.c)."
+function existingFrame(ld::PL_local_data{T}, off::Int)::Int where {T}
+    0 <= off < ld.lTop || return 0                  # onStack(local, fr)
+    start = 0
+    for i in ld.nframes:-1:1                        # the pool is ordered by `base`
+        b = ld.frames[i].base
+        b == off && (start=i; break)
+        b < off && return 0
+    end
+    start == 0 && return 0
+    fr = start
+    while true                                      # for(;;)
+        1 <= fr <= ld.nframes || return 0           # onStack(local, fr), for every frame of the walk
+        f = ld.frames[fr]
+        0 <= f.base < ld.lTop || return 0
+        isFrame(f) || return 0                      # !isFrame(fr)
+        if f.parent != 0                            # if ( fr->parent )
+            fr = f.parent
+        else
+            qb = f.base - QF_TOP_FRAME              # QueryFrame qf = queryOfFrame(fr)
+            for i in ld.nqueries:-1:1
+                if ld.queries[i].base == qb
+                    return ld.queries[i].magic == QID_MAGIC ? start : 0   # qf->magic == QID_MAGIC
+                end
+            end
+            return 0
+        end
+    end
+end
+
 # ── the overwrite points: never below the newest choice point ───────────────────────────────────
 # ORIGINAL (L1e e1's assertion; audit D-0029, narrowed in D-0031): a slot has ONE side entry and
 # nothing restores a slot word, so no VM writer may OVERWRITE a slot still live below a choice point
@@ -603,8 +648,8 @@ or raise — then `ex` gets the exception (pl-wam.c). Its callers are implicit c
 `findCatcher` (catch/3's catcher).
 """
 function foreignWakeup(ld::PL_local_data{T}, ex::term_t)::Bool where {T}
-    if (ld.alerted & ALERT_WAKEUP) != 0                     # if ( unlikely(LD->alerted & ALERT_WAKEUP) )
-        ld.alerted &= ~ALERT_WAKEUP                         #   LD->alerted &= ~ALERT_WAKEUP
+    if ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0   # if ( unlikely(LD->alerted & ALERT_WAKEUP) )
+        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   #   LD->alerted &= ~ALERT_WAKEUP
         h = _attvar_head_cell(ld)
         if ld.gstack[h] != 0                                #   if ( *valTermRef(LD->attvar.head) )
             fid = PL_open_foreign_frame(ld)
@@ -2330,6 +2375,265 @@ end
     return _TS_UNIFY_BACKTRACK                      # CLAUSE_FAILED
 end
 
+# ── the A_* instruction bodies, outlined from the run loop (AR1, on T27's pattern) ────────────────
+# ORIGINAL (AR1): the same measure as T27 (audit D-0563) applies to the arithmetic instructions: the code of the A_* labels
+# that call out (`a_var_n`, `common_an`, `A_ROUNDTOWARDS_V`, `A_ADD`, `A_MUL`, `a_cmp`, `A_IS`, `A_FIRSTVAR_IS`) are `@noinline`
+# functions, each called from its own label of `PL_next_solution_guarded`; the labels, their `# PORT:` markers and the operand
+# reads (`*PC++`) stay in the run loop, the bodies are moved as they were (their statements, their variable names, the run loop's
+# register names as arguments where a macro reads them). Each returns the exit it took as a status, the `_TS_*` values of the T_*
+# bodies and four of its own, which the loop's `a_status` label dispatches on: `_TS_AR_THROW` (`AR_THROW_EXCEPTION`),
+# `_TS_FASTCOND_FAILED` (`FASTCOND_FAILED`), `_TS_BODY_FAILED` (`BODY_FAILED`), `_TS_CHECK_WAKEUP` (`CHECK_WAKEUP`).
+# DIVERGES (representation): as the T_* bodies: `@LOAD_REGISTERS` inside a body loads the registers into the body's arguments, not
+# the loop's locals; they are the values saved (positions are indices: an evaluation that grows a stack moves none).
+const _TS_AR_THROW = 3
+const _TS_FASTCOND_FAILED = 4
+const _TS_BODY_FAILED = 5
+const _TS_CHECK_WAKEUP = 6
+
+# ORIGINAL (AR1): pl-vmi.c a_var_n (:3892-3943 at 18168e62), outlined. `av_off` is the operand's offset, read by the label.
+"The body of `A_VAR`, `A_VAR0`, `A_VAR1`, `A_VAR2` (a_var_n): push the value of the variable at `av_off`; a `_TS_*` status."
+@noinline Base.@constprop :none function _vmi_a_var!(
+    ld::PL_local_data{T},
+    @nospecialize(QID::Int),
+    @nospecialize(FR::Int),
+    ARGP::argp_t{T},
+    @nospecialize(PCc::Vector{code}),
+    PCl::Vector{T},
+    @nospecialize(PC::Int),
+    @nospecialize(av_off::Int)
+)::Int where {T}
+    av_vi = varFrameP(ld.frames[FR].base, av_off) + 1
+    av_k, av_w, _ = _deref_loc(ld, -av_vi)              # deRef2(p, p2)
+    if av_k == DU_VALUE
+        if isTaggedIntW(av_w)                           # isTaggedInt(*p2): speedup common case a bit
+            av_n = _number_alloc!(ld)
+            av_n.i = valInt(av_w)
+            av_n.type = V_INTEGER
+            return _TS_NEXT                             # (next_instruction)
+        end
+        av_v = _indirect_value(ld, av_w)
+        av_nk = number_kind(av_v)
+        if av_nk === NUM_INTEGER || av_nk === NUM_RATIONAL   # TAG_INTEGER
+            get_rational(av_v, _number_alloc!(ld))
+            return _TS_NEXT                             # (next_instruction)
+        elseif av_nk === NUM_FLOAT                      # TAG_FLOAT
+            av_n = _number_alloc!(ld)
+            av_n.f = float_value(av_v)
+            av_n.type = V_FLOAT
+            return _TS_NEXT                             # (next_instruction)
+        end
+    end
+    av_lsafe = ld.lTop                                  # intptr_t lsafe
+    @SAVE_REGISTERS(QID)
+    setLTop!(ld, argFrameP(ld.lTop, 1))                 # for is/2
+    av_rc = false
+    av_n = _number_alloc!(ld)                           # the result, pushed (pushArithStack(&result))
+    av_fid = PL_open_foreign_frame(ld)
+    if av_fid != 0
+        av_t = new_term_ref(ld)                         # consTermRef(p)
+        _slot_copy!(ld, av_t + 1, av_vi)
+        # the pin's a_var_n calls evalExpression, which never touches the hardware mode (A_ENTER set the
+        # flag's mode, a roundtoward set its own): the walk WITHOUT the mode scope, not
+        # `evalExpression_cells` (it would put the flag's mode back inside a roundtoward).
+        av_rc = _evalExpression_walk(ld, av_t, av_n)
+        PL_close_foreign_frame(ld, av_fid)
+    end
+    setLTop!(ld, av_lsafe)
+    @LOAD_REGISTERS(QID)
+    av_rc || return _TS_AR_THROW                        # AR_THROW_EXCEPTION
+    return _TS_NEXT                                     # (next_instruction)
+end
+
+# ORIGINAL (AR1): pl-vmi.c common_an (:3993-4003 at 18168e62), outlined; `afn_fn`/`afn_an` as the labels of A_FUNC* set them.
+"The body of `A_FUNC0`, `A_FUNC1`, `A_FUNC2`, `A_FUNC` (common_an): run function `afn_fn` on `afn_an` numbers of the stack; a `_TS_*` status."
+@noinline Base.@constprop :none function _vmi_a_func!(
+    ld::PL_local_data{T},
+    @nospecialize(QID::Int),
+    @nospecialize(FR::Int),
+    ARGP::argp_t{T},
+    @nospecialize(PCc::Vector{code}),
+    PCl::Vector{T},
+    @nospecialize(PC::Int),
+    @nospecialize(afn_fn::Int),
+    @nospecialize(afn_an::Int)
+)::Int where {T}
+    @SAVE_REGISTERS(QID)
+    afn_rc = ar_func_n(ld, afn_fn, afn_an)
+    @LOAD_REGISTERS(QID)
+    afn_rc || return _TS_AR_THROW                       # AR_THROW_EXCEPTION
+    return _TS_NEXT                                     # (next_instruction)
+end
+
+# ORIGINAL (AR1): pl-vmi.c A_ROUNDTOWARDS_V (:4018-4035 at 18168e62), outlined; `arv_slot` is the operand, read by the label.
+"The body of `A_ROUNDTOWARDS_V`: push the rounding mode found, set the mode the variable at `arv_slot` holds; a `_TS_*` status."
+@noinline Base.@constprop :none function _vmi_a_roundtowards_v!(
+    ld::PL_local_data{T},
+    @nospecialize(QID::Int),
+    @nospecialize(FR::Int),
+    ARGP::argp_t{T},
+    @nospecialize(PCc::Vector{code}),
+    PCl::Vector{T},
+    @nospecialize(PC::Int),
+    @nospecialize(arv_slot::Int)
+)::Int where {T}
+    arv_loc = _deref_loc(ld, -(varFrameP(ld.frames[FR].base, arv_slot) + 1))   # deRef(p)
+    arv_atom = arv_loc[1] == DU_WORD && isAtomW(arv_loc[2])
+    arv_m = arv_atom ? atom_to_rounding(T, _atom_value(ld, arv_loc[2])) : 0   # atom_to_rounding(word2atom(*p), &rm)
+    if arv_m != 0
+        art_n = _number_alloc!(ld)
+        art_n.i = Int64(fegetround())                   # n->value.i = ctx.femode = fegetround()
+        art_n.type = V_INTEGER
+        set_rounding(arv_m)
+        return _TS_NEXT                                 # (next_instruction)
+    end
+    @SAVE_REGISTERS(QID)                                # the error's context is this frame's predicate
+    if arv_atom
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :round), pushWordAsTermRef(ld, arv_loc))
+    else
+        PL_error(ld, ERR_TYPE, mk_sym(T, :atom), pushWordAsTermRef(ld, arv_loc))
+    end
+    popTermRef(ld)
+    @LOAD_REGISTERS(QID)
+    return _TS_AR_THROW                                 # resetArithStack(); THROW_EXCEPTION
+end
+
+# ORIGINAL (AR1): pl-vmi.c A_ADD (:4042-4058 at 18168e62), outlined.
+"The body of `A_ADD`: add the top two numbers of the arithmetic stack; a `_TS_*` status."
+@noinline Base.@constprop :none function _vmi_a_add!(
+    ld::PL_local_data{T},
+    @nospecialize(QID::Int),
+    @nospecialize(FR::Int),
+    ARGP::argp_t{T},
+    @nospecialize(PCc::Vector{code}),
+    PCl::Vector{T},
+    @nospecialize(PC::Int)
+)::Int where {T}
+    aa_top = ld.arith_top                               # argvArithStack(2) + 1
+    @SAVE_REGISTERS(QID)
+    aa_r = _number_alloc!(ld)                           # number r
+    aa_rc = pl_ar_add(ld, ld.arith_numbers[aa_top], ld.arith_numbers[aa_top - 1], aa_r)
+    @LOAD_REGISTERS(QID)
+    if aa_rc
+        moveNumber(ld.arith_numbers[aa_top - 1], aa_r)  # popArgvArithStack(2); pushArithStack(&r)
+        ld.arith_top = aa_top - 1
+        return _TS_NEXT                                 # (next_instruction)
+    end
+    return _TS_AR_THROW                                 # AR_THROW_EXCEPTION
+end
+
+# ORIGINAL (AR1): pl-vmi.c A_MUL (:4065-4081 at 18168e62), outlined.
+"The body of `A_MUL`: multiply the top two numbers of the arithmetic stack; a `_TS_*` status."
+@noinline Base.@constprop :none function _vmi_a_mul!(
+    ld::PL_local_data{T},
+    @nospecialize(QID::Int),
+    @nospecialize(FR::Int),
+    ARGP::argp_t{T},
+    @nospecialize(PCc::Vector{code}),
+    PCl::Vector{T},
+    @nospecialize(PC::Int)
+)::Int where {T}
+    am_top = ld.arith_top                               # argvArithStack(2) + 1
+    @SAVE_REGISTERS(QID)
+    am_r = _number_alloc!(ld)                           # number r
+    am_rc = ar_mul(ld, ld.arith_numbers[am_top], ld.arith_numbers[am_top - 1], am_r)
+    @LOAD_REGISTERS(QID)
+    if am_rc
+        moveNumber(ld.arith_numbers[am_top - 1], am_r)  # popArgvArithStack(2); pushArithStack(&r)
+        ld.arith_top = am_top - 1
+        return _TS_NEXT                                 # (next_instruction)
+    end
+    return _TS_AR_THROW                                 # AR_THROW_EXCEPTION
+end
+
+# ORIGINAL (AR1): pl-vmi.c CMP_FAST / CMP / a_cmp_out (:4187-4219 at 18168e62), outlined; `ac_what` is the comparison the label set,
+# `ar_femode` the mode `A_ENTER` kept. `_TS_FASTCOND_FAILED` is `FASTCOND_FAILED`, which the loop's `a_status` label runs.
+"The body of `A_LT` .. `A_NE` (a_cmp): compare the top two numbers, pop both, put the rounding mode back; a `_TS_*` status."
+@noinline Base.@constprop :none function _vmi_a_cmp!(
+    ld::PL_local_data{T}, @nospecialize(ac_what::Int), @nospecialize(ar_femode::Int)
+)::Int where {T}
+    ac_top = ld.arith_top                               # argvArithStack(2) + 1
+    ac_n1 = ld.arith_numbers[ac_top - 1]                # Number n1 = argvArithStack(2)
+    ac_n2 = ld.arith_numbers[ac_top]                    # Number n2 = n1 + 1
+    if ac_n1.type === V_INTEGER && ac_n2.type === V_INTEGER
+        ac_i1 = ac_n1.i
+        ac_i2 = ac_n2.i
+        ac_rc =
+            if ac_what == LT
+                ac_i1 < ac_i2
+            elseif ac_what == LE
+                ac_i1 <= ac_i2
+            elseif ac_what == GT
+                ac_i1 > ac_i2
+            elseif ac_what == GE
+                ac_i1 >= ac_i2
+            elseif ac_what == EQ
+                ac_i1 == ac_i2
+            else
+                ac_i1 != ac_i2
+            end
+    elseif ac_n1.type === V_FLOAT && ac_n2.type === V_FLOAT
+        ac_f1 = ac_n1.f
+        ac_f2 = ac_n2.f
+        ac_rc =
+            if ac_what == LT
+                ac_f1 < ac_f2
+            elseif ac_what == LE
+                ac_f1 <= ac_f2
+            elseif ac_what == GT
+                ac_f1 > ac_f2
+            elseif ac_what == GE
+                ac_f1 >= ac_f2
+            elseif ac_what == EQ
+                ac_f1 == ac_f2
+            else
+                ac_f1 != ac_f2
+            end
+    else
+        ac_rc = ar_compare(ld, ac_n1, ac_n2, ac_what)
+    end
+    _number_free!(ld, 2)                                # popArgvArithStack(2)
+    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()
+    ac_rc && return _TS_NEXT                            # (next_instruction)
+    return _TS_FASTCOND_FAILED                          # FASTCOND_FAILED
+end
+
+# ORIGINAL (AR1): pl-vmi.c A_IS (:4261-4339 at 18168e62), outlined; `ais_pos` is `argFrameP(lTop, 0)`, which the label also
+# makes `ARGP`.
+# DIVERGES: the wakeup check follows EVERY successful unify here; the pin runs CHECK_WAKEUP only on the bindable-left path
+# (pl-vmi.c:4302-4303, `a_is_ok`), the bound-left compare goes to next_instruction or BODY_FAILED with none. It differs only when a
+# wakeup was already pending before A_IS and the left side was already bound: the kernel runs it at this instruction, the pin
+# at its next wakeup check.
+"The body of `A_IS`: unify the argument at `ais_pos` with the number on top of the arithmetic stack; a `_TS_*` status."
+@noinline Base.@constprop :none function _vmi_a_is!(
+    ld::PL_local_data{T}, @nospecialize(ais_pos::Int), @nospecialize(ar_femode::Int)
+)::Int where {T}
+    ais_n = ld.arith_numbers[ld.arith_top]              # Number n = argvArithStack(1)
+    ais_c = put_number(T, ais_n)                        # put_number(&c, n)
+    _number_free!(ld, 1)                                # popArgvArithStack(1)
+    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()
+    if _unify_const_loc(ld, -(ais_pos + 1), ais_c)      # deRef2(ARGP, k); canBind(*k): bindConst(k, c)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && return _TS_CHECK_WAKEUP   # CHECK_WAKEUP
+        return _TS_NEXT                                 # (next_instruction)
+    end
+    return _TS_BODY_FAILED                              # BODY_FAILED
+end
+
+# ORIGINAL (AR1): pl-vmi.c A_FIRSTVAR_IS (:4352-4370 at 18168e62), outlined; `afv_slot` is the operand, read by the label.
+"The body of `A_FIRSTVAR_IS`: the slot `afv_slot` gets the number on top of the arithmetic stack; a `_TS_*` status."
+@noinline Base.@constprop :none function _vmi_a_firstvar_is!(
+    ld::PL_local_data{T},
+    @nospecialize(FR::Int),
+    @nospecialize(afv_slot::Int),
+    @nospecialize(ar_femode::Int)
+)::Int where {T}
+    afv_n = ld.arith_numbers[ld.arith_top]              # Number n = argvArithStack(1)
+    afv_w = put_number(T, afv_n)                        # put_number(&w, n)
+    _number_free!(ld, 1)                                # popArgvArithStack(1)
+    fegetround() != ar_femode && fesetround(ar_femode)  # AR_END()
+    setSlotValue!(ld, varFrameP(ld.frames[FR].base, afv_slot) + 1, afv_w)   # *varFrameP(FR, *PC++) = w
+    return _TS_NEXT                                     # (next_instruction)
+end
+
 # The run loop's dispatch (ORIGINAL), as a SORTED BRANCH TREE over the opcodes — decision 1's
 # fallback. MEASURED 2026-10-05: LLVM makes no single jump table of an if/elseif chain over them; it
 # makes four partial ones, broken wherever neighbouring arms share a target, so `S_LIST` was reached
@@ -2378,7 +2682,12 @@ const VMI_RUN = (
     :I_FCALLDET2, :I_FCALLDET3, :I_FCALLDET4, :I_FCALLDET5, :I_FCALLDET6, :I_FCALLDET7,
     :I_FCALLDET8, :I_FCALLDET9, :I_FCALLDET10, :I_FEXITDET, :I_VAR, :I_NONVAR, :I_INTEGER,
     :I_RATIONAL, :I_FLOAT, :I_NUMBER, :I_ATOMIC, :I_ATOM, :I_STRING, :I_COMPOUND,
-    :I_CALLABLE, :A_ADD_FC, :B_UNIFY_FIRSTVAR, :B_UNIFY_VAR, :B_UNIFY_EXIT, :B_UNIFY_FF,
+    :I_CALLABLE, :A_ADD_FC, :A_ENTER, :A_INTEGER, :A_MPZ, :A_MPQ, :A_DOUBLE, :A_VAR,
+    :A_VAR0,
+    :A_VAR1, :A_VAR2, :A_FUNC0, :A_FUNC1, :A_FUNC2, :A_FUNC, :A_ROUNDTOWARDS_A,
+    :A_ROUNDTOWARDS_V,
+    :A_ADD, :A_MUL, :A_LT, :A_LE, :A_GT, :A_GE, :A_EQ, :A_NE, :A_IS, :A_FIRSTVAR_IS,
+    :B_UNIFY_FIRSTVAR, :B_UNIFY_VAR, :B_UNIFY_EXIT, :B_UNIFY_FF,
     :B_UNIFY_VF, :B_UNIFY_FV, :B_UNIFY_VV, :B_UNIFY_FC, :B_UNIFY_VC, :B_EQ_VV, :B_EQ_VC,
     :B_NEQ_VV, :B_NEQ_VC, :C_VAR, :I_FAIL, :I_TRUE, :C_JMP, :C_OR, :C_VAR_N,
     :C_IFTHENELSE, :C_IFTHEN, :C_CUT, :C_FASTCOND, :C_FASTCUT, :C_END, :C_NOT, :C_FAIL,
@@ -2400,7 +2709,8 @@ const VMI_RUN = (
     :T_TRY_FLOAT, :T_FLOAT, :T_TRY_MPZ, :T_MPZ, :T_TRY_STRING, :T_STRING, :T_TRY_ATOM,
     :T_ATOM,
     :T_TRY_SMALLINT, :T_SMALLINT, :T_CHECKWAKEUP,
-    :S_INCR_DYNAMIC                                 # TAB1 TB6
+    :S_INCR_DYNAMIC,                                # TAB1 TB6
+    :S_THREAD_LOCAL                                 # THR-TL1
 )
 
 "Jump to the label named after instruction `x`, one of those `table` names (a balanced tree of compares)."
@@ -2412,16 +2722,87 @@ end
 
 # PORT: pl-wam.c getProcDefinedDefinition
 # DIVERGES: the database `gd` is an argument (`trapUndefined` reads its modules), and the local data `ld`
-# as upstream's `DECL_LD`.
-# NOT PORTED: thread-local predicates (`getLocalProcDefinition`: no threads).
-"`def`, or the definition `trapUndefined` resolves it to when it is not defined (pl-wam.c)."
+# as upstream's `DECL_LD`. The thread-local branch (`O_PLMT`) since THR-TL1.
+"`def`, or the definition `trapUndefined` resolves it to when it is not defined; a thread-local one's is the calling thread's own (pl-wam.c)."
 function getProcDefinedDefinition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
 )::Definition{T} where {T}
     if !_impl_any_defined(def) && (def.flags & PROC_DEFINED) == 0
         def = trapUndefined(gd, ld, def)
     end
+    if (def.flags & P_THREAD_LOCAL) != 0            # #ifdef O_PLMT
+        return getLocalProcDefinition(gd, ld, def)
+    end
     return def
+end
+
+# ---- THREAD-LOCAL PREDICATES (THR-TL1, pl-wam.c:1663-1730 at 18168e629eab, the O_ENGINES code) ----
+# A thread-local predicate (`P_THREAD_LOCAL`) has no clauses of its own: each thread that calls it gets its own definition
+# (`localiseDefinition`, src/pl-thread.jl), kept in the predicate's `impl_local` table by thread id. The call path: the
+# `S_THREAD_LOCAL` supervisor `setThreadLocalDefinition!` installs, `S_VIRGIN` and `getProcDefinedDefinition`; the database
+# predicates through `getLocalProcDefinition` (upstream's `getProcDefinition(proc)`).
+
+# PORT: pl-wam.c localDefinition
+# DIVERGES: the database `gd` and the local data `ld` are arguments (`DECL_LD`); a new block is installed under the table's `lock`
+# where upstream uses COMPARE_AND_SWAP_PTR (see `local_definitions`, src/pl-incl.jl); the block is a Julia vector (no
+# `PL_malloc_uncollectable`/`outOfCore`/`PL_free`).
+"The definition of the thread-local `def` for the thread of `ld`, made by `localiseDefinition` at its first use (pl-wam.c)."
+function localDefinition(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Definition{T} where {T}
+    tid = PL_thread_self(ld)                                # LD->thread.info->pl_tid
+    idx = MSB(tid)
+    v = def.impl_local::local_definitions{Definition{T}}
+    if v.blocks[idx + 1] === nothing
+        bs = 1 << idx
+        newblock = Vector{Union{Nothing, Definition{T}}}(nothing, bs)   # memset(newblock, 0, bs*sizeof(Definition))
+        Base.@lock v.lock begin                             # COMPARE_AND_SWAP_PTR(&v->blocks[idx], NULL, newblock-bs)
+            v.blocks[idx + 1] === nothing && (v.blocks[idx + 1] = newblock)
+        end
+    end
+    block = v.blocks[idx + 1]::Vector{Union{Nothing, Definition{T}}}
+    slot = tid - (1 << idx) + 1                             # v->blocks[idx][tid]
+    if block[slot] === nothing
+        block[slot] = localiseDefinition(gd, ld, def)
+    end
+    return block[slot]::Definition{T}
+end
+
+# PORT: pl-wam.c destroyLocalDefinition
+# DIVERGES: `destroyDefinition(local)` is the slot emptied: the kernel has no `destroyDefinition` (its definitions and their clauses
+# are Julia's memory, freed when nothing references them; `unallocDefinition`'s counts are not kept, see `localiseDefinition`).
+"Drop the definition thread `tid` made of the thread-local `def` (pl-wam.c)."
+function destroyLocalDefinition(def::Definition{T}, tid::Int)::Nothing where {T}
+    idx = MSB(tid)
+    v = def.impl_local::local_definitions{Definition{T}}
+    block = v.blocks[idx + 1]::Vector{Union{Nothing, Definition{T}}}
+    block[tid - (1 << idx) + 1] = nothing                   # local = v->blocks[idx][tid]; v->blocks[idx][tid] = NULL; destroyDefinition(local)
+    return nothing
+end
+
+# PORT: pl-wam.c getLocalProcDefinition
+# DIVERGES: the database `gd` and the local data `ld` are arguments (`DECL_LD`); MEMORY_ACQUIRE() is left out (the table's
+# fields are read as written; see `local_definitions`).
+"`def`, or the calling thread's own definition of it when `def` is thread-local (pl-wam.c)."
+function getLocalProcDefinition(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Definition{T} where {T}
+    if (def.flags & P_THREAD_LOCAL) != 0
+        return localDefinition(gd, ld, def)
+    end
+    return def
+end
+
+# PORT: pl-wam.c getProcDefinitionForThread
+"The definition thread `tid` made of the thread-local `def`, `nothing` when it made none (pl-wam.c)."
+function getProcDefinitionForThread(
+    def::Definition{T}, tid::Int
+)::Union{Nothing, Definition{T}} where {T}
+    idx = MSB(tid)
+    v = def.impl_local::local_definitions{Definition{T}}
+    block = v.blocks[idx + 1]
+    block === nothing && return nothing
+    return block[tid - (1 << idx) + 1]
 end
 
 # PORT: pl-wam.c contextModule
@@ -2500,7 +2881,7 @@ end
 # PORT: pl-wam.c resumeAfterException
 # DIVERGES: `outofstack` is the overflowing stack's name or `nothing` (NULL), `outofstack->gc` its policy's `gc` (`_outofstack_gc`; G1-C decision 2);
 # the `gced_size`s are `ld.gc.global_policy`/`trail_policy`'s; `fr_rewritten` is not kept.
-# NOT PORTED: `clear_low_c_stack` (no C stack) and `updatePendingThreadSignals` (no threads).
+# LEFT OUT: `clear_low_c_stack` (no C stack). Since THR-SIG1 the tail calls `updatePendingThreadSignals` (src/pl-thread.jl).
 """
     resumeAfterException(ld, clear, outofstack)
 
@@ -2542,6 +2923,7 @@ function resumeAfterException(
     end
     ld.exception_processing = false
     ld.outofstack = nothing                         # LD->outofstack = NULL
+    updatePendingThreadSignals(ld)                  # updatePendingThreadSignals()  (O_PLMT; THR-SIG1)
     return nothing
 end
 
@@ -2708,6 +3090,7 @@ function PL_open_query(
     q.aSave = ld.aTop
     q.solutions = 0
     q.exception = 0
+    q.yield_term = 0                            # qf->yield.term = 0
     q.registers_fr = 0                          # invalid
     q.next_environment = 0                      # see D_BREAK
     # fill frame arguments
@@ -2873,6 +3256,23 @@ function PL_current_query(ld::PL_local_data{T})::Int where {T}
     return 0
 end
 
+# PORT: pl-wam.c PL_can_yield
+# DIVERGES: `HAS_LD` is always true here (the local data is an argument).
+"Whether the innermost query was opened with `PL_Q_ALLOW_YIELD`, so the VM may yield from it (pl-wam.c)."
+function PL_can_yield(ld::PL_local_data{T})::Bool where {T}
+    return ld.query != 0 &&                         # LD->query
+           ld.queries[ld.query].magic == QID_MAGIC &&   # LD->query->magic == QID_MAGIC
+           (ld.queries[ld.query].flags & PL_Q_ALLOW_YIELD) != 0     # ison(LD->query, PL_Q_ALLOW_YIELD)
+end
+
+# PORT: pl-wam.c PL_yielded
+# DIVERGES: `qid` is the query's handle (a position, decision 1); the term reference is an `Int` (0 = none).
+"The term reference an engine's `I_YIELD` left in query `qid`, to be read after `PL_next_solution` returned the yield code (pl-wam.c)."
+function PL_yielded(ld::PL_local_data{T}, qid::Int)::Int where {T}
+    qf = ld.queries[QueryFromQid(ld, qid)]          # QueryFrame qf = QueryFromQid(qid)
+    return qf.yield_term                            # return qf->yield.term
+end
+
 # PORT: pl-wam.c handles_unwind
 # DIVERGES: `qid` 0 stands for upstream's null handle (the running query: `LD->query->qid`); `HAS_LD` is always true here,
 # and a database with no open query handles none (upstream reads `LD->query->qid` of a running query only).
@@ -2893,7 +3293,8 @@ end
 # outside, and re-enters the loop at its single entry with `except` set — upstream's re-entry after
 # `PL_throw`'s `longjmp` (`jc == 1`). The kernel's `PL_throw` is a `PrologThrow` (raised by nothing
 # yet). Any other Julia exception — a bug, an interrupt, a stack-limit overflow — ends the query
-# (closed, as `PL_close_query` would) and is rethrown, never swallowed (decision 1).
+# (closed, as `PL_close_query` would) and is rethrown, never swallowed (decision 1). The query runs with `ld` as the calling task's
+# current local data (`TLD_set_LD`, src/pl-thread.jl; THR-TL1): upstream's engine binding, put back on every return.
 """
     PL_next_solution(gd, ld, qid) -> Int
 
@@ -2905,18 +3306,24 @@ bindings are in `ld`.
 function PL_next_solution(
     gd::PL_global_data{T}, ld::PL_local_data{T}, qid::Int
 )::Int where {T}
-    except = false
-    while true
-        try
-            return PL_next_solution_guarded(gd, ld, qid, except)
-        catch e
-            if e isa PrologThrow
-                except = true
-            else
-                _abandon_query(ld, qid)
-                rethrow()
+    saved = GLOBAL_LD()                             # (THR-TL1) PL_set_engine(ld): the task's current local data, put back below
+    TLD_set_LD(ld)
+    try
+        except = false
+        while true
+            try
+                return PL_next_solution_guarded(gd, ld, qid, except)
+            catch e
+                if e isa PrologThrow
+                    except = true
+                else
+                    _abandon_query(ld, qid)
+                    rethrow()
+                end
             end
         end
+    finally
+        TLD_set_LD(saved)                           # PL_set_engine(old)
     end
 end
 
@@ -2952,7 +3359,7 @@ const FUNCTOR_drecover_and_rethrow2 = builtin_functor("drecover_and_rethrow", 2)
 # port_inventory). Blocks for subsystems not ported are marked `NOT PORTED` where they stand: the
 # signals, debugger, profiler, depth and inference limits of `LD->alerted`; `FR_NOTIFY` (the
 # debugger's half of `FR_WATCHED`: `frameFinished` runs the cleanup handler of an `FR_CLEANUP`
-# frame since V9g); yield.
+# frame since V9g); the debugger's yield (`YIELD_TERM_DEBUG`) and the foreign one (`PL_yield_address`).
 """
     PL_next_solution_guarded(gd, ld, qid, except) -> Int
 
@@ -2994,6 +3401,15 @@ function PL_next_solution_guarded(
     tz_table::Bool = false                          # t_attvarz's istable (TR4)
     tk_c::word = word(0)                            # t_const's constant word (TR4)
     ts_st::Int = _TS_NEXT                           # the status an outlined T_* body returned (T27)
+    ar_base::Int = 0                                # A_ENTER's top of the arithmetic stack (AR_THROW_EXCEPTION's base)
+    ar_femode::Int = FE_TONEAREST                   # A_ENTER's rounding mode (AR_END, AR_THROW_EXCEPTION put it back)
+    av_off::Int = 0                                 # a_var_n's offset
+    afn_fn::Int = 0                                 # common_an's function index
+    afn_an::Int = 0                                 # common_an's argument count
+    ac_what::Int = 0                                # a_cmp's comparison (LT .. EQ)
+    arv_slot::Int = 0                               # A_ROUNDTOWARDS_V's operand (the variable's slot)
+    ais_pos::Int = 0                                # A_IS's argFrameP(lTop, 0)
+    afv_slot::Int = 0                               # A_FIRSTVAR_IS's operand (the variable's slot)
 
     if qid == 0                                    # PL_open_query() failed
         return 0
@@ -3035,8 +3451,18 @@ function PL_next_solution_guarded(
     end
 
     DEF = ld.frames[FR].predicate::Definition{T}
-    # NOT PORTED: resuming after a yield (decision 1)
-    if q.solutions != 0                             # retry
+    # pl-wam.c `PL_next_solution`: the resume after a yield (pl-wam.c:3874-3905 at the pin)
+    # DIVERGES (TH1): only the branch "Engine yield using I_YIELD" runs: `YIELD_TERM_FOREIGN` (`PL_yield_address()`) and
+    # `YIELD_TERM_DEBUG` (the debugger) are never set here, so `yield_term` is 0 or a term reference.
+    if q.yield_term != 0                            # resume after yield
+        q.yield_term = 0                            # QF->yield.term = 0
+        fid = q.foreign_frame
+        q.foreign_frame = 0
+        PL_close_foreign_frame(ld, fid)
+        @LOAD_REGISTERS(QID)
+        DEF = ld.frames[FR].predicate::Definition{T}
+        @goto next_instruction                      # NEXT_INSTRUCTION
+    elseif q.solutions != 0                         # retry
         fid = q.foreign_frame
         q.foreign_frame = 0
         PL_close_foreign_frame(ld, fid)
@@ -3667,7 +4093,7 @@ function PL_next_solution_guarded(
         setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
         @goto normal_call
     end
-    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP: only for non-first-var
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP: only for non-first-var
     @goto next_instruction
 
     # PORT: pl-vmi.c B_UNIFY_FF
@@ -3733,7 +4159,7 @@ function PL_next_solution_guarded(
     buvv_rc = unify_ptrs_cells(ld, -(buvv_1 + 1), -(buvv_2 + 1))   # on the cells (L1c-4)
     @LOAD_REGISTERS(QID)
     if buvv_rc
-        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
         @goto next_instruction
     end
     ld.exception_term != 0 && @goto b_throw         # THROW_EXCEPTION
@@ -3745,7 +4171,7 @@ function PL_next_solution_guarded(
     # `i_enter_alerted`); each continues at the next instruction, as the macro falls through to the
     # site's `NEXT_INSTRUCTION`. `exit_checking_wakeup` has its own block.
     @label check_wakeup
-    ld.alerted &= ~ALERT_WAKEUP                     # LD->alerted &= ~ALERT_WAKEUP
+    @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   # LD->alerted &= ~ALERT_WAKEUP
     ld.gstack[_attvar_head_cell(ld)] != 0 && @goto wakeup   # if ( *valTermRef(LD->attvar.head) ) ATTVAR_WAKEUP
     @goto next_instruction
 
@@ -3815,12 +4241,12 @@ function PL_next_solution_guarded(
     buvc_w = kind(buvc_c) === SYM ? _atom_word!(ld, buvc_c) : _tagged_int_word(T, buvc_c)
     buvc_r = buvc_w == 0 ? H_CONST_TERMS : _h_const_word!(ld, buvc_k + 1, buvc_w)  # deRef(k)
     if buvc_r == H_CONST_MATCH                      # *k == c, or bindConst(k, c)
-        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
         @goto next_instruction
     end
     buvc_r == H_CONST_FAIL && @goto unify_backtrack     # CLAUSE_FAILED
     if _unify_const_loc(ld, -(buvc_k + 1), buvc_c)
-        (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
+        ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP (AV3)
         @goto next_instruction
     end
     @goto unify_backtrack                           # CLAUSE_FAILED
@@ -3950,12 +4376,19 @@ function PL_next_solution_guarded(
     # The clauses of reset/3, '$tbl_reset'/6, shift/1, shift_for_copy/1, call_continuation/1 and
     # '$engine_yield'/2 compile to these instructions as upstream's (LB4 b2, audit D-0363 item 2), so
     # listing, decompile and clause shape are swipl's; CONT1 runs them (C2, C4, C5, C6). The tabled
-    # branches of I_RESET / I_EXITRESET run since TB2c; the engine branch of I_YIELD is deferred to TH1 (below).
+    # branches of I_RESET / I_EXITRESET run since TB2c; the engine branch of I_YIELD runs since TH1 (below).
     # PORT: pl-vmi.c I_YIELD
-    # (pl-vmi.c:2410-2418 at the pin; CONT1 C6) The branch of a query opened without `PL_Q_ALLOW_YIELD`
-    # (every query here): `permission_error(execute, vmi, 'I_YIELD')`, context message "not an engine".
-    # DIVERGES: the branch of an engine's query (pl-vmi.c:2419-2447: `lTop`, the foreign frame, the
-    # yielded term and code, `SOLUTION_RETURN`) is deferred, owner TH1: it raises `NotPortedError`.
+    # (pl-vmi.c:2410-2448 at the pin; CONT1 C6, TH1) The branch of a query opened without `PL_Q_ALLOW_YIELD`
+    # (every query but an engine's): `permission_error(execute, vmi, 'I_YIELD')`, context message "not an engine".
+    # An engine's query: `lTop` above the frame's arguments when no choice point is younger, `ARGP`, the registers
+    # saved (past this operand-less instruction), a foreign frame and the term reference `yield_term` holding
+    # argument 1, then `SOLUTION_RETURN(code)`: `PL_next_solution` returns the integer in argument 2; the next call
+    # resumes at the entry of the run loop (`QF->yield.term`, there).
+    # DIVERGES: no `ENSURE_GLOBAL_SPACE(1)` and `globaliseVar`: a slot's variable is a cell already (decision 2),
+    # so `linkValI(p)` is `_slot_link!` of the argument's slot. DIVERGES: in the type-error branch (argument 2 is no small integer)
+    # the foreign frame is closed and `yield_term` and `foreign_frame` are reset before the throw (as I_RESET closes
+    # its frame): upstream leaves both set, and a caught error would make the next `PL_next_solution` read the stale
+    # `yield.term` as a yield; the answer of the throw itself is upstream's `type_error(integer, Code)`.
     @label I_YIELD
     @SAVE_REGISTERS(QID)
     if (ld.queries[QueryFromQid(ld, QID)].flags & PL_Q_ALLOW_YIELD) == 0    # !(QF->flags&PL_Q_ALLOW_YIELD)
@@ -3963,11 +4396,33 @@ function PL_next_solution_guarded(
         @LOAD_REGISTERS(QID)
         @goto b_throw                               # THROW_EXCEPTION
     end
-    throw(
-        NotPortedError{T}(
-            DEF.name, "the VM instruction I_YIELD in an engine (pl-vmi.c:2419)", "TH1"
-        )
-    )
+    if ld.BFR == 0 || ld.choices[ld.BFR].base < ld.frames[FR].base      # (void*)BFR < (void*)FR
+        setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))          # lTop = argFrameP(FR, DEF->functor->arity)
+    end
+    ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)             # ARGP = argFrameP(lTop, 0)
+    @SAVE_REGISTERS(QID)
+
+    iy_q = ld.queries[QueryFromQid(ld, QID)]
+    iy_q.foreign_frame = PL_open_foreign_frame(ld)  # QF->foreign_frame = PL_open_foreign_frame()
+    iy_q.yield_term = PL_new_term_ref(ld)           # QF->yield.term = PL_new_term_ref()
+    _slot_link!(ld, iy_q.yield_term + 1, argFrameP(ld.frames[FR].base, 0) + 1)   # *valTermRef(QF->yield.term) = linkValI(p)
+
+    iy_k, iy_w, iy_p = _deref_loc(ld, -(argFrameP(ld.frames[FR].base, 1) + 1))   # p = argFrameP(FR, 1); deRef(p)
+    if iy_k == DU_VALUE && isTaggedIntW(iy_w)       # isTaggedInt(*p)
+        iy_code = Int(valInt(iy_w))                 # sword code = valInt(*p)
+        @assert iy_code >= typemin(Int32) && iy_code <= typemax(Int32)  # assert(code >= INT_MIN && code <= INT_MAX)
+        return iy_code                              # SOLUTION_RETURN((int)code)
+    else
+        iy_t = pushWordAsTermRef(ld, (iy_k, iy_w, iy_p))
+        PL_error(ld, ERR_TYPE, mk_sym(T, :integer), iy_t)   # PL_error(NULL, 0, NULL, ERR_TYPE, ATOM_integer, pushWordAsTermRef(...))
+        popTermRef(ld)
+        iy_fid = iy_q.foreign_frame                 # (DIVERGES, above)
+        iy_q.foreign_frame = 0
+        iy_q.yield_term = 0
+        PL_close_foreign_frame(ld, iy_fid)
+        @LOAD_REGISTERS(QID)
+        @goto b_throw                               # THROW_EXCEPTION
+    end
 
     # PORT: pl-vmi.c I_RESET
     # (pl-vmi.c:5760-5804 at the pin; CONT1 C2, the `dtbl_reset6` branch pl-vmi.c:5768-5798, TB2c)
@@ -4449,7 +4904,7 @@ function PL_next_solution_guarded(
     # PORT: pl-vmi.c T_CHECKWAKEUP
     # (pl-vmi.c:6657-6662 at the pin.) `CHECK_WAKEUP` before the clause's exit.
     @label T_CHECKWAKEUP
-    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup     # CHECK_WAKEUP
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
     @goto next_instruction
 
     # ORIGINAL (T27): the exit an outlined T_* body took (`_TS_*`, see `_vmi_t_try!`), to the label upstream's macro names.
@@ -4505,14 +4960,14 @@ function PL_next_solution_guarded(
     # the limits are handled in `depart_alerted`; `i_enter_alerted` tests the wakeup bit only).
     @label I_ENTER
     ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
-    ld.alerted != 0 && @goto i_enter_alerted        # if ( unlikely(LD->alerted) )
+    (@atomic :monotonic ld.alerted) != 0 && @goto i_enter_alerted   # if ( unlikely(LD->alerted) )
     @goto next_instruction
 
     # PORT: pl-vmi.c i_enter_alerted
     # NOT PORTED: coverage (`Coverage(FR, UNIFY_PORT)`) and the debugger's unify port
     # (`debug_unify_continue`).
     @label i_enter_alerted
-    (ld.alerted & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
+    ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0 && @goto check_wakeup   # CHECK_WAKEUP
     @goto next_instruction
 
     # PORT: pl-vmi.c I_CONTEXT
@@ -4594,7 +5049,7 @@ function PL_next_solution_guarded(
     end
     setGenerationFrame(gd, ld, FR)
     ld.statistics.inferences += 1                   # LD->statistics.inferences++ (Y1)
-    (ld.alerted & (ALERT_SIGNAL | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)) !=
+    ((@atomic :monotonic ld.alerted) & (ALERT_SIGNAL | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)) !=
     0 &&
         @goto depart_alerted   # if ( unlikely(LD->alerted) )
     PCc = DEF.codes
@@ -4632,6 +5087,11 @@ function PL_next_solution_guarded(
     if PCc[1] == S_VIRGIN && !_impl_any_defined(DEF) && (DEF.flags & PROC_DEFINED) == 0
         @goto next_instruction                      # we need the autoloader and get back
     end
+    # THE GC SAFEPOINT (DIVERGES, THR-SIG1): Julia's stop-the-world collector needs a safepoint in a loop that does not allocate (a
+    # thread that runs `loop :- loop.` and is signalled by `thread_signal/2` reaches here through `ALERT_SIGNAL`); the poll is
+    # `GC.safepoint()`, taken only when another Julia thread can exist (`Threads.nthreads() > 1`: one thread leaves this code as it was),
+    # allocates nothing. The same line is at the polls of `I_FREDO` and of the clause retry below. Path to close: none in Phase 1.
+    Threads.nthreads() > 1 && GC.safepoint()
     # GC-POINT pl-vmi.c:1958-1984
     #   if ( is_signalled() )
     #   { SAVE_REGISTERS(QID);
@@ -4676,7 +5136,7 @@ function PL_next_solution_guarded(
             end
         end
     end
-    if (ld.alerted & ALERT_UNDO) != 0 && UNDO_SCHEDULED(ld)     # if ( UNDO_SCHEDULED(LD) ) (TX1e; lTop is set above)
+    if ((@atomic :monotonic ld.alerted) & ALERT_UNDO) != 0 && UNDO_SCHEDULED(ld)   # if ( UNDO_SCHEDULED(LD) ) (TX1e; lTop is set above)
         @SAVE_REGISTERS(QID)
         da_rc = run_undo_hooks(gd, ld)              # rc = run_undo_hooks()
         @LOAD_REGISTERS(QID)
@@ -4714,11 +5174,11 @@ function PL_next_solution_guarded(
     # PORT: pl-vmi.c I_DEPART
     # DIVERGES: the operand as `I_CALL`'s; `BFR <= FR` compares positions (decision 3). Last-call reuse
     # ASSERTS that FR is the newest live record (user, 2026-10-05), which upstream's reuse relies on.
-    # NOT PORTED: `frameFinished` on an `FR_WATCHED` frame — a cleanup frame's clause ends in
-    # `I_CALLCLEANUP I_EXITCLEANUP I_EXIT` and makes no last call, so only the debugger's
-    # `FR_NOTIFY` could be set here (asserted absent; so too at `I_LCALL` and `I_TCALL`);
-    # `HIDE_CHILDS` (only the debugger reads it; port_inventory § "Not ported: nothing here can set or
-    # observe it"). Since MOD2 the transparent branch (pl-vmi.c:2088-2096 at the pin):
+    # Since FRAMEWATCH the `FR_WATCHED` block (pl-vmi.c:2074-2084 at the pin): a frame `prolog_frame_attribute/3`
+    # set `FR_NOTIFY` on reports its exit before the reuse (a cleanup frame's clause ends in
+    # `I_CALLCLEANUP I_EXITCLEANUP I_EXIT` and makes no last call), `lTop` raised over the just-pushed arguments
+    # (`ARGP`, a slot position) and `LD->query->next_environment` the old `lTop` (a position, GC's `qlTop`); and the
+    # `HIDE_CHILDS` line (:2096-2097). Since MOD2 the transparent branch (pl-vmi.c:2088-2096 at the pin):
     #     DEF = proc->definition;
     #     if ( ison(DEF, P_TRANSPARENT) )
     #     { FR->context = contextModule(FR); /* must be  before setting FR_CONTEXT */
@@ -4736,7 +5196,20 @@ function PL_next_solution_guarded(
         truePrologFlag(ld, PLFLAG_LASTCALL) &&
         (id_def.impl_clauses.first_clause !== nothing || (id_def.flags & PROC_DEFINED) != 0)
         id_f = ld.frames[FR]
-        @assert (id_f.flags & FR_WATCHED) == 0
+        if (id_f.flags & FR_WATCHED) != 0           # if ( ison(FR, FR_WATCHED) )
+            idw_q = ld.queries[QueryFromQid(ld, QID)]
+            @assert ARGP.form == ARGP_SLOT "I_DEPART: the arguments are pushed on the local stack"
+            idw_q.next_environment = ld.lTop        # LD->query->next_environment = lTop;
+            setLTop!(ld, ARGP.pos)                  # lTop = (LocalFrame)ARGP;
+            @SAVE_REGISTERS(QID)
+            frameFinished(ld, FR, FINISH_EXIT)      # frameFinished(FR, FINISH_EXIT);
+            @LOAD_REGISTERS(QID)
+            setLTop!(ld, idw_q.next_environment)    # lTop = LD->query->next_environment;
+            idw_q.next_environment = 0              # LD->query->next_environment = NULL;
+            ld.exception_term != 0 && @goto b_throw # if ( exception_term ) THROW_EXCEPTION;
+            id_f = ld.frames[FR]
+            id_def = id_proc.definition             # (DEF = proc->definition below reads it after the hook)
+        end
         _assert_frame_above_choice(ld, id_f.base, :I_DEPART)   # (L1e e1 assertion) its arguments
         _no_record_above(ld, id_f.base) || dropDeadRecords!(ld, id_f.base)  # (the region above is reused)
         @assert _is_newest_live_frame(ld, FR) "I_DEPART: last-call reuse of a frame that is not the newest live record"
@@ -4749,6 +5222,9 @@ function PL_next_solution_guarded(
             id_f.flags = (id_f.flags & ~(FR_LCO_CLEAR | FR_CLEAR_ALWAYS)) | FR_CONTEXT
         else
             lcoSetNextFrameFlags(id_f)
+        end
+        if (DEF.flags & HIDE_CHILDS) != 0           # if ( ison(DEF, HIDE_CHILDS) )
+            id_f.flags |= FR_HIDE_CHILDS            #   setLocal(FR, FR_HIDE_CHILDS);
         end
         setFramePredicate(id_f, DEF)
         copyFrameArguments(ld, ld.lTop, id_f.base, DEF.arity)
@@ -4940,7 +5416,7 @@ function PL_next_solution_guarded(
         @assert mc_cl == CHECK_INTERRUPT
         mc_lTopH = ld.lTop                          # term_t lTopH = consTermRef(lTop);
         mc_q = ld.queries[QueryFromQid(ld, QID)]
-        mc_q.next_environment = NFR                 # LD->query->next_environment = NFR;
+        mc_q.next_environment = mc_nb               # LD->query->next_environment = NFR; (NFR's position)
         setLTop!(ld, argFrameP(mc_nb, 1))           # lTop = (LocalFrame)argFrameP(NFR, 1);
         ARGP = argp_t{T}(ARGP_SLOT, ld.lTop, ph)    # ARGP = (Word)lTop;
         @SAVE_REGISTERS(QID)
@@ -5338,11 +5814,19 @@ function PL_next_solution_guarded(
     # PORT: pl-vmi.c exit_watched
     # DIVERGES: lowering `lTop` drops the record, which is still read after (see `exit_continue`).
     # `leave` (since V9g): a cleanup frame that exits deterministically has run its handler at
-    # `I_EXITCLEANUP` (`FR_CAUGHT`; asserted), so `frameFinished` finds nothing to do — it reads the
-    # dropped record's flags only. NOT PORTED: the profiler (`profResumeParent`).
+    # `I_EXITCLEANUP` (`FR_CAUGHT`), so `frameFinished` runs no handler for it. A frame watched through
+    # `FR_NOTIFY` (pl-trace.c:2509: `prolog_frame_attribute/3` sets it on the frame it reads) exits here
+    # too, with or without `FR_CLEANUP`: `frameFinished` raises its `frame_finished` event, whose
+    # `PL_put_frame` reads the dropped record's `base` after `saveWakeup`/`PL_new_term_refs` raised `lTop`
+    # over it (no frame record is pushed in between). The value names no live frame, so the hook's
+    # `prolog_frame_attribute/3` raises `type_error(frame_reference, _)`, as swipl's `existingFrame` fails
+    # on the overwritten frame (probe T5 at the pin). NOT PORTED: the profiler (`profResumeParent`).
+    # DIVERGES: the C's exit_watched has no assertion here (it calls `frameFinished(leave, FINISH_EXIT)`
+    # directly); kept as a Julia-side check for CLEANUP frames only (from 0c5db819).
     @label exit_watched
     ew_f = ld.frames[FR]
-    @assert (ew_f.flags & FR_CAUGHT) != 0 "exit_watched: a cleanup frame exits before its handler ran"
+    @assert (ew_f.flags & FR_CLEANUP) == 0 ||
+        (ew_f.flags & FR_CAUGHT) != 0 "exit_watched: a cleanup frame exits before its handler ran"
     ew_leave = FR                                   # LocalFrame leave = FR
     ew_f.clause = nothing                           # leaveDefinition() destroys clause
     # leaveDefinition(DEF): (void)0 upstream
@@ -5371,8 +5855,8 @@ function PL_next_solution_guarded(
     # DIVERGES: `PC = SUPERVISOR(exit)` is the exit supervisor's code (`gd.code_data.exit`) from its
     # first instruction. NOT PORTED: the heartbeat (`LD->yield.frequency`: no `heartbeat/0`).
     @label exit_checking_wakeup
-    if (ld.alerted & ALERT_WAKEUP) != 0             # if ( LD->alerted & ALERT_WAKEUP )
-        ld.alerted &= ~ALERT_WAKEUP                 #   LD->alerted &= ~ALERT_WAKEUP
+    if ((@atomic :monotonic ld.alerted) & ALERT_WAKEUP) != 0   # if ( LD->alerted & ALERT_WAKEUP )
+        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) & ~ALERT_WAKEUP   #   LD->alerted &= ~ALERT_WAKEUP
         if ld.gstack[_attvar_head_cell(ld)] != 0    #   if ( *valTermRef(LD->attvar.head) )
             PCc = gd.code_data.exit                 #     PC = SUPERVISOR(exit)
             PCl = gd.no_literals
@@ -5384,8 +5868,9 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c I_EXITQUERY
     # DIVERGES: `QueryFromQid` is recomputed as upstream does ("may be shifted"), though positions never
-    # move. NOT PORTED: the profiler; `frameFinished` on the query's TOP frame — only the debugger
-    # watches it (`FR_NOTIFY`): the frame of the goal is `qf->frame`, below it (asserted absent).
+    # move. The profiler block is refused (no profiler). Since FRAMEWATCH the `FR_WATCHED` block (pl-vmi.c:2373-2377 at the pin): the
+    # query's TOP frame watched (`FR_NOTIFY` set by `prolog_frame_attribute/3`) reports its exit; as upstream no exception
+    # test follows the hook.
     @label I_EXITQUERY
     @assert ld.frames[FR].parent == 0
     QF = QueryFromQid(ld, QID)                      # may be shifted: recompute
@@ -5398,7 +5883,12 @@ function PL_next_solution_guarded(
         eq_q.flags |= PL_Q_DETERMINISTIC
         setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))
         ld.frames[FR].clause = nothing
-        @assert (ld.frames[FR].flags & FR_WATCHED) == 0
+
+        if (ld.frames[FR].flags & FR_WATCHED) != 0  # if ( ison(FR, FR_WATCHED) )
+            @SAVE_REGISTERS(QID)
+            frameFinished(ld, FR, FINISH_EXIT)      # frameFinished(FR, FINISH_EXIT);
+            @LOAD_REGISTERS(QID)
+        end
     end
 
     eq_q.foreign_frame = PL_open_foreign_frame(ld)
@@ -5473,7 +5963,8 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c I_LCALL
     # DIVERGES: the operand as `I_CALL`'s. QUIRK kept: `setFramePredicate` twice (vmi:2571, 2599).
-    # NOT PORTED: `FR_WATCHED` (asserted absent: see `I_DEPART`), `HIDE_CHILDS`. Since MOD2 the
+    # Since FRAMEWATCH the `FR_WATCHED` block (pl-vmi.c:2574-2580 at the pin: the hook runs with the frame already
+    # carrying the NEW predicate, `lTop` at its arguments' end) and the `HIDE_CHILDS` line (:2596-2597). Since MOD2 the
     # context module (pl-vmi.c:2565-2566, 2588-2595 at the pin):
     #     Module ctx0 = contextModule(FR);                 (before the predicate is replaced: H4)
     #     ...
@@ -5495,7 +5986,15 @@ function PL_next_solution_guarded(
     DEF = il_proc.definition
     setFramePredicate(il_f, DEF)
     setLTop!(ld, argFrameP(il_f.base, DEF.arity))
-    @assert (il_f.flags & FR_WATCHED) == 0
+
+    if (il_f.flags & FR_WATCHED) != 0               # if ( ison(FR, FR_WATCHED) )
+        @SAVE_REGISTERS(QID)
+        frameFinished(ld, FR, FINISH_EXIT)          # frameFinished(FR, FINISH_EXIT);
+        @LOAD_REGISTERS(QID)
+        ld.exception_term != 0 && @goto b_throw     # if ( exception_term ) THROW_EXCEPTION;
+        il_f = ld.frames[FR]
+    end
+
     if !_impl_any_defined(DEF) && (DEF.flags & PROC_DEFINED) == 0
         @SAVE_REGISTERS(QID)
         DEF = getProcDefinedDefinition(gd, ld, DEF)
@@ -5509,16 +6008,35 @@ function PL_next_solution_guarded(
     else
         lcoSetNextFrameFlags(il_f)
     end
+    if (DEF.flags & HIDE_CHILDS) != 0               # if ( ison(DEF, HIDE_CHILDS) )
+        il_f.flags |= FR_HIDE_CHILDS                #   setLocal(FR, FR_HIDE_CHILDS);
+    end
     setFramePredicate(il_f, DEF)
     @goto depart_or_retry_continue
 
     # PORT: pl-vmi.c I_TCALL
-    # DIVERGES: NOT PORTED: `FR_WATCHED` (asserted absent) and so its helper `tcall_watched`,
-    # `HIDE_CHILDS` (see `I_DEPART`).
+    # (pl-vmi.c:2604-2615 at the pin.) Since FRAMEWATCH a watched frame goes to `tcall_watched`, and `HIDE_CHILDS`.
     @label I_TCALL
-    @assert (ld.frames[FR].flags & FR_WATCHED) == 0
+    (ld.frames[FR].flags & FR_WATCHED) != 0 && @goto tcall_watched     # if ( unlikely(ison(FR, FR_WATCHED)) )
     tcallSetNextFrameFlags(ld.frames[FR])
     ld.frames[FR].clause = nothing
+    if (DEF.flags & HIDE_CHILDS) != 0               # if ( ison(DEF, HIDE_CHILDS) )
+        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);
+    end
+    @goto depart_or_retry_continue
+
+    # PORT: pl-vmi.c tcall_watched
+    # (pl-vmi.c:2617-2631 at the pin.) The exit of a watched frame is reported BEFORE its flags are reset for the next run.
+    @label tcall_watched
+    @SAVE_REGISTERS(QID)
+    frameFinished(ld, FR, FINISH_EXIT)              # frameFinished(FR, FINISH_EXIT);
+    @LOAD_REGISTERS(QID)
+    ld.exception_term != 0 && @goto b_throw         # if ( exception_term ) THROW_EXCEPTION;
+    tcallSetNextFrameFlags(ld.frames[FR])
+    ld.frames[FR].clause = nothing
+    if (DEF.flags & HIDE_CHILDS) != 0               # if ( ison(DEF, HIDE_CHILDS) )
+        ld.frames[FR].flags |= FR_HIDE_CHILDS       #   setLocal(FR, FR_HIDE_CHILDS);
+    end
     @goto depart_or_retry_continue
 
     # PORT: pl-vmi.c I_DET
@@ -5978,9 +6496,262 @@ function PL_next_solution_guarded(
     setSlotValue!(ld, varFrameP(ld.frames[FR].base, Int(PCc[PC - 3])) + 1, af_w)  # rp: may have shifted
     @goto next_instruction
 
+    # ── arithmetic on the arithmetic stack (pl-vmi.c A_*), V8/AR1 ────────────────────────────────
+    # The arithmetic stack is the local data's pool of numbers (`_number_alloc!`, pl-arith.jl); the
+    # last number pushed is `ld.arith_numbers[ld.arith_top]`. DIVERGES (file-wide for these arms):
+    # `AR_BEGIN`/`AR_END`/`AR_CLEANUP` hold no GMP context (Julia's GC frees a `BigInt`); what is left
+    # of them is the rounding mode (the header of pl-arith.jl): `A_ENTER` keeps the mode found in
+    # `ar_femode` and the top of the stack in `ar_base`, every end of an evaluation (`a_cmp`, `A_IS`,
+    # `A_FIRSTVAR_IS`, `ar_throw`) puts the mode back, `ar_throw` also cuts the stack to `ar_base`
+    # (upstream's `resetArithStack()` cuts it to the stack's base, below a caller's numbers too).
+    # NOT PORTED: `A_INTEGERW` (`CODES_PER_WORD` is 1 here: upstream asserts it is not executed).
+    # ORIGINAL (AR1): the bodies that call out are `@noinline` functions (`_vmi_a_var!` .. `_vmi_a_firstvar_is!`, above the dispatch
+    # tree), as T27's T_* bodies: the label reads its operand and calls its body, the `a_status` label takes the exit it returned.
+
+    # PORT: pl-vmi.c AR_THROW_EXCEPTION as ar_throw
+    # DIVERGES: a shared label (upstream's macro): stack and rounding mode as above, then `b_throw`.
+    # DIVERGES (behavioural, corner case; assumed until Shivaji rules; dispatcher decision of 2026-11-13): the pin's AR_CLEANUP (pl-gmp.h
+    # :281-286 and :312-315 at 18168e62) puts back `__PL_ar_ctx.femode` when it is not FE_NOTSET, and `A_ROUNDTOWARDS_A/V` (pl-vmi.c
+    # :4009, :4026) store `fegetround()` into that field, the mode BEFORE the roundtoward that ran last; AR_END (:276-280, a no-op
+    # for the mode) restores nothing. So after an error thrown inside a NESTED roundtoward the pin leaves the OUTER roundtoward's
+    # mode set (probed: `_ is roundtoward(roundtoward(1/0, to_zero), to_positive)` caught, then `Y is 1/3.0` with the flag at
+    # to_nearest prints 0.33333333333333337; a single roundtoward, or an error before the inner one ran, leaks nothing). The kernel
+    # keeps the ENTRY mode in `ar_femode` (A_ENTER) and puts it back at every end, and A_ENTER sets the flag's mode per evaluation
+    # (the model of pl-arith.jl's header), so that leak is not reproduced: its answer is 0.3333333333333333. Pinned both ways by
+    # the rows k0/k1 of test/core_lang/test_arith_roundopt_swipl.jl; no change of the model.
+    @label ar_throw
+    ld.arith_top = ar_base                              # resetArithStack()
+    fegetround() != ar_femode && fesetround(ar_femode)  # AR_CLEANUP()
+    @goto b_throw                                       # THROW_EXCEPTION
+
+    # PORT: pl-vmi.c A_ENTER
+    # DIVERGES: the mode the `float_rounding` flag names is set here, where `evalExpression` sets it
+    # (pl-arith.jl `evalExpression_cells`); `AR_END` puts the mode found back.
+    # DIVERGES (a Julia exception, corner case): an exception that is not a Prolog error (a `BoundsError`, an `InterruptException`, a
+    # `NotPortedError` raised inside `ar_func_n`) between this label and the end of the A_* sequence leaves a non-nearest hardware mode
+    # set until the next `A_ENTER` or `evalExpression_cells` scope (that one has a `finally`); only `ar_throw` and the ends of
+    # `a_cmp`, `A_IS`, `A_FIRSTVAR_IS` put the mode back. The pin has no such exception: its error paths are `ar_throw`'s.
+    @label A_ENTER
+    ar_base = ld.arith_top
+    ar_femode = fegetround()                            # __PL_ar_ctx.femode, kept
+    ar_mode = Int(ld.arith_f_flags & FLT_ROUND_MASK)
+    ar_mode != Int(FLT_ROUND_NEAREST) && set_rounding(ar_mode)
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_INTEGER
+    @label A_INTEGER
+    ai_n = _number_alloc!(ld)                           # allocArithStack()
+    ai_n.i = reinterpret(Int64, PCc[PC])                # (scode) *PC++
+    ai_n.type = V_INTEGER
+    PC += 1
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_MPZ
+    # DIVERGES: the operand is a literal (src/pl-vmi.jl), the integer as a value term: `get_rational`.
+    @label A_MPZ
+    get_rational(PCl[PCc[PC]], _number_alloc!(ld))      # get_mpz_from_code()
+    PC += 1
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_MPQ
+    # DIVERGES: as `A_MPZ`: the rational as a value term.
+    @label A_MPQ
+    get_rational(PCl[PCc[PC]], _number_alloc!(ld))      # get_mpq_from_code()
+    PC += 1
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_DOUBLE
+    # DIVERGES: the operand is a literal, the float as a value term: `get_number` (`cpDoubleData`).
+    @label A_DOUBLE
+    get_number(PCl[PCc[PC]], _number_alloc!(ld))
+    PC += 1
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_VAR
+    @label A_VAR
+    av_off = Int(PCc[PC])
+    PC += 1
+    @goto a_var_n
+
+    # PORT: pl-vmi.c A_VAR0
+    @label A_VAR0
+    av_off = Int(VAROFFSET(0))
+    @goto a_var_n
+
+    # PORT: pl-vmi.c A_VAR1
+    @label A_VAR1
+    av_off = Int(VAROFFSET(1))
+    @goto a_var_n
+
+    # PORT: pl-vmi.c A_VAR2
+    @label A_VAR2
+    av_off = Int(VAROFFSET(2))
+    @goto a_var_n
+
+    # PORT: pl-vmi.c a_var_n
+    # DIVERGES: on the WORDS (`_deref_loc`): a tagged integer, a value-table integer or rational and a float are
+    # pushed without a term (`get_rational`); anything else is evaluated (`evalExpression_cells` on a
+    # fresh term reference, as `A_ADD_FC`'s slow path) into the number pushed. `lTop` is raised past
+    # the argument `is/2` has written (`B_VAR`), as upstream's `argFrameP(lTop, 1)`, so the term
+    # reference does not overwrite it.
+    @label a_var_n
+    ts_st = _vmi_a_var!(ld, QID, FR, ARGP, PCc, PCl, PC, av_off)   # outlined (AR1)
+    ts_st == _TS_NEXT || @goto a_status
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_FUNC0
+    @label A_FUNC0
+    afn_fn = Int(PCc[PC])
+    PC += 1
+    afn_an = 0
+    @goto common_an
+
+    # PORT: pl-vmi.c A_FUNC1
+    @label A_FUNC1
+    afn_fn = Int(PCc[PC])
+    PC += 1
+    afn_an = 1
+    @goto common_an
+
+    # PORT: pl-vmi.c A_FUNC2
+    @label A_FUNC2
+    afn_fn = Int(PCc[PC])
+    PC += 1
+    afn_an = 2
+    @goto common_an
+
+    # PORT: pl-vmi.c A_FUNC
+    @label A_FUNC
+    afn_fn = Int(PCc[PC])                               # the function's index (`indexArithFunction`)
+    afn_an = Int(PCc[PC + 1])                           # #args
+    PC += 2
+    @goto common_an
+
+    # PORT: pl-vmi.c common_an
+    # DIVERGES: `ar_func_n` (pl-arith.jl) works on the pooled stack and moves the result to the place
+    # of the first argument.
+    @label common_an
+    ts_st = _vmi_a_func!(ld, QID, FR, ARGP, PCc, PCl, PC, afn_fn, afn_an)   # outlined (AR1)
+    ts_st == _TS_NEXT || @goto a_status
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_ROUNDTOWARDS_A
+    # DIVERGES: the mode found is the number pushed (`fegetround()`, a raw `FE_*` value `ar_roundtoward`
+    # puts back); the operand is the `FLT_ROUND_*` value `set_rounding` takes.
+    @label A_ROUNDTOWARDS_A
+    art_n = _number_alloc!(ld)
+    art_n.i = Int64(fegetround())                       # n->value.i = ctx.femode = fegetround()
+    art_n.type = V_INTEGER
+    set_rounding(Int(PCc[PC]))                          # set_rounding(mode)
+    PC += 1
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_ROUNDTOWARDS_V
+    # DIVERGES: the variable is read on the words. Where upstream throws with no exception pending
+    # (an assertion fails in the pin, 18168e62: `roundtoward(E, M)` compiled with `optimise`, `M` bound to
+    # a non-mode), the error is raised as `set_roundtoward` raises it: `domain_error(round, M)` for an
+    # atom, else `type_error(atom, M)` (an unbound `M`: instantiation).
+    @label A_ROUNDTOWARDS_V
+    arv_slot = Int(PCc[PC])
+    PC += 1
+    ts_st = _vmi_a_roundtowards_v!(ld, QID, FR, ARGP, PCc, PCl, PC, arv_slot)   # outlined (AR1)
+    ts_st == _TS_NEXT || @goto a_status
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_ADD
+    # DIVERGES: the operands are the top two of the pool: `argv+1` the last pushed, `argv` below it; the
+    # result is computed in a record above them, then moved to the place of `argv`.
+    @label A_ADD
+    ts_st = _vmi_a_add!(ld, QID, FR, ARGP, PCc, PCl, PC)   # outlined (AR1)
+    ts_st == _TS_NEXT || @goto a_status
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_MUL
+    # DIVERGES: as `A_ADD`.
+    @label A_MUL
+    ts_st = _vmi_a_mul!(ld, QID, FR, ARGP, PCc, PCl, PC)   # outlined (AR1)
+    ts_st == _TS_NEXT || @goto a_status
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_LT
+    @label A_LT
+    ac_what = LT
+    @goto a_cmp
+
+    # PORT: pl-vmi.c A_LE
+    @label A_LE
+    ac_what = LE
+    @goto a_cmp
+
+    # PORT: pl-vmi.c A_GT
+    @label A_GT
+    ac_what = GT
+    @goto a_cmp
+
+    # PORT: pl-vmi.c A_GE
+    @label A_GE
+    ac_what = GE
+    @goto a_cmp
+
+    # PORT: pl-vmi.c A_EQ
+    @label A_EQ
+    ac_what = EQ
+    @goto a_cmp
+
+    # PORT: pl-vmi.c A_NE
+    @label A_NE
+    ac_what = NE
+    @goto a_cmp
+
+    # The macros `CMP_FAST` and `CMP` of pl-vmi.c are this label too.
+    # PORT: pl-vmi.c a_cmp_out as a_cmp
+    # DIVERGES: the macros `CMP`/`CMP_FAST` are one shared label with the comparison in `ac_what`
+    # (the `LT .. NE` of pl-arith.jl): equal types `V_INTEGER`/`V_FLOAT` compare directly (a NaN: `<`, `==`
+    # false, `!=` true, as C's), anything else through `ar_compare`; the two numbers are the top two of
+    # the pool, `n1` below `n2` (`n1` was pushed first, the left operand). `a_cmp_out`: pop both,
+    # `AR_END` puts the rounding mode back, success goes on, failure is `FASTCOND_FAILED`.
+    @label a_cmp
+    ts_st = _vmi_a_cmp!(ld, ac_what, ar_femode)         # outlined (AR1)
+    ts_st == _TS_NEXT || @goto a_status
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_IS
+    # DIVERGES: the left operand's cell is the slot `B_VAR` wrote (`argFrameP(lTop, 0)`), read on the
+    # WORDS: the number is made a term (`put_number`, no global stack to ensure) and unified with it by
+    # `_unify_const_loc`, which binds an unbound or attributed variable and compares anything else by SWI's
+    # identity (a compound fails); upstream's own branches for a bound left operand (`get_rational`
+    # and `cmpNumbers` for a rational, the bit comparison of a float, else false) are that comparison.
+    # `put_number` cannot fail or raise here (no `rc`, no `THROW_EXCEPTION`).
+    @label A_IS
+    ais_pos = argFrameP(ld.lTop, 0)
+    ARGP = argp_t{T}(ARGP_SLOT, ais_pos, ph)            # ARGP = argFrameP(lTop, 0)
+    ts_st = _vmi_a_is!(ld, ais_pos, ar_femode)          # outlined (AR1)
+    ts_st == _TS_NEXT || @goto a_status
+    @goto next_instruction
+
+    # PORT: pl-vmi.c A_FIRSTVAR_IS
+    # DIVERGES: `put_number` returns the term (as `A_IS`: no `rc`, no `THROW_EXCEPTION`); the first
+    # variable's slot is set (`*varFrameP(FR, *PC++) = w`).
+    @label A_FIRSTVAR_IS
+    afv_slot = Int(PCc[PC])
+    PC += 1
+    ts_st = _vmi_a_firstvar_is!(ld, FR, afv_slot, ar_femode)   # outlined (AR1)
+    ts_st == _TS_NEXT || @goto a_status
+    @goto next_instruction
+
+    # ORIGINAL (AR1): the exit an outlined A_* body took (`_TS_*`, see `_vmi_a_var!`), to the label upstream's macro names.
+    @label a_status
+    ts_st == _TS_AR_THROW && @goto ar_throw             # AR_THROW_EXCEPTION
+    ts_st == _TS_BODY_FAILED && @goto shallow_backtrack  # BODY_FAILED
+    ts_st == _TS_CHECK_WAKEUP && @goto check_wakeup     # CHECK_WAKEUP
+    if ts_st == _TS_FASTCOND_FAILED
+        @FASTCOND_FAILED
+    end
+    @goto next_instruction
+
     # ── supervisors (pl-vmi.c) ────────────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c S_VIRGIN
-    # NOT PORTED: the profiler; thread-local predicates (no threads).
+    # DIVERGES: the profiler (`O_PROFILE`) is left out. The thread-local branch (`O_PLMT`) since THR-TL1.
     @label S_VIRGIN
     setLTop!(
         ld, argFrameP(ld.frames[FR].base, (ld.frames[FR].predicate::Definition{T}).arity)
@@ -5995,6 +6766,10 @@ function PL_next_solution_guarded(
         if _impl_any_defined(DEF)
             @goto depart_or_retry_continue
         end
+    elseif (DEF.flags & P_THREAD_LOCAL) != 0        # #ifdef O_PLMT
+        DEF = getLocalProcDefinition(gd, ld, DEF)
+        setFramePredicate(ld.frames[FR], DEF)
+        setGenerationFrame(gd, ld, FR)
     end
 
     if setDefaultSupervisor(gd, DEF)
@@ -6104,6 +6879,20 @@ function PL_next_solution_guarded(
     @label S_DYNAMIC
     # enterDefinition(DEF): (void)0 upstream (pl-incl.h:1347)
     @goto S_STATIC                                  # SEPARATE_VMI1; VMI_GOTO(S_STATIC)
+
+    # PORT: pl-vmi.c S_THREAD_LOCAL
+    # (pl-vmi.c:3496-3508 at 18168e629eab; THR-TL1.) The calling thread's own definition of the thread-local predicate, made at its
+    # first use (`localDefinition`); its supervisor runs next. The supervisor's code has no literals (`gd.no_literals`, as S_VIRGIN).
+    @label S_THREAD_LOCAL
+    DEF = getLocalProcDefinition(gd, ld, DEF)
+    setFramePredicate(ld.frames[FR], DEF)
+    setGenerationFrame(gd, ld, FR)
+
+    @assert !isempty(DEF.codes)                     # assert(DEF->codes)
+    PCc = DEF.codes
+    PCl = gd.no_literals
+    PC = 1
+    @goto next_instruction
 
     # PORT: pl-vmi.c S_INCR_DYNAMIC
     # (pl-vmi.c:3522-3553 at 18168e629eab; TAB1 TB6.) The supervisor of an incremental dynamic predicate: while a table with an
@@ -6519,7 +7308,8 @@ function PL_next_solution_guarded(
     #         THROW_EXCEPTION;
     #     }
     #   }
-    if ld.alerted != 0 && is_signalled(ld)
+    Threads.nthreads() > 1 && GC.safepoint()   # THE GC SAFEPOINT (DIVERGES, THR-SIG1; see depart_alerted)
+    if (@atomic :monotonic ld.alerted) != 0 && is_signalled(ld)
         if (DEF.flags & P_SIG_ATOMIC) == 0
             @SAVE_REGISTERS(QID)
             handleSignals(ld)
@@ -6688,7 +7478,7 @@ function PL_next_solution_guarded(
     # From pl-vmi.c b_failed, the `LD->alerted` block (pl-vmi.c:6840-6856 at the pin), its undo branch only (since TX1e): the
     # scheduled undo goals run above the choice point (`lTop = BFR+1`, `mark_bar` at `gTop`), then it is `db_c` that is resumed.
     # DIVERGES: upstream also handles the `ALERT_BUFFER` branch (string buffers) and the profiler here; the kernel leaves both out.
-    if ld.alerted != 0 && UNDO_SCHEDULED(ld)
+    if (@atomic :monotonic ld.alerted) != 0 && UNDO_SCHEDULED(ld)
         ld.lTop > db_c.base + SIZEOF_CHOICE && lowerLTop!(ld, db_c.base + SIZEOF_CHOICE)   # lTop = (LocalFrame)(BFR+1)
         ld.mark_bar != NO_MARK_BAR && (ld.mark_bar = ld.gTop)   # if ( LD->mark_bar != NO_MARK_BAR ) LD->mark_bar = gTop
         @SAVE_REGISTERS(QID)
@@ -6756,7 +7546,8 @@ function PL_next_solution_guarded(
         # reuses when it backtracks, so its two fields are kept in locals around the call. NOT PORTED: the block's other arms,
         # `O_INFERENCE_LIMIT` (call_with_inference_limit/3's owner) and the debugger's redo port with its `clearLocalVariablesFrame(FR)`
         # (pl-vmi.c:6959; DBG1).
-        if ld.alerted != 0
+        Threads.nthreads() > 1 && GC.safepoint()   # THE GC SAFEPOINT (DIVERGES, THR-SIG1; see depart_alerted)
+        if (@atomic :monotonic ld.alerted) != 0
             if is_signalled(ld)
                 db_sig_cref = db_chp.cref
                 db_sig_key = db_chp.key

@@ -11,8 +11,9 @@
 # and `formatFloat` write the numbers into a byte buffer first. The redirect part (`setupOutputRedirect`,
 # `closeOutputRedirect`, `discardOutputRedirect`, `tellString`, `toldString`) is pl-file.c's: O1B.
 #
-# DIVERGES (D9): the default C locale only. `~:d` and `~:f` take the C locale (`.` as decimal point, no
-# grouping) because a stream here has no locale (`fd->locale`); `~D` and `~I` build their own, as upstream does.
+# DIVERGES: `~:d` and `~:f` read the output stream's locale (`fd->locale`), a snapshot of the locale object taken when the
+# stream was made (src/os/pl-stream.jl `PL_locale`); a stream without one (`nothing`) takes the C locale (`.`, no
+# grouping), as `prolog_locale`. `~D` and `~I` build their own, as upstream does.
 # The user-defined directives: `format_predicate/2` fills `gd.format_predicates` (upstream's `GD->format.predicates`, a hash table;
 # here a vector in insertion order), `current_format_predicate/2` reads it, and `do_format` looks a directive up in it before
 # the built-in ones. The arithmetic and the stream lock calls (`AR_BEGIN`, `Slock`) are left out: a single
@@ -51,17 +52,8 @@ mutable struct format_state
     rub::Vector{rubber}
 end
 
-# PORT: pl-fmt.c PL_locale
-# (`prolog_locale` and `PL_locale` of pl-locale.h)
-# DIVERGES: a locale is its three strings (upstream's has more fields and a reference count). `grouping` is
-# upstream's `char*`: the group sizes, ended by 0 (`CHAR_MAX`: no more groups), `nothing` for NULL.
-"The part of a `PL_locale` that format/2 reads: decimal point, thousands separator, grouping (pl-locale.h)."
-struct PL_locale
-    decimal_point::Union{Nothing, String}
-    thousands_sep::Union{Nothing, String}
-    grouping::Union{Nothing, Vector{Int}}
-end
-
+# PORT: pl-fmt.c prolog_locale
+# (`PL_locale`, the three strings of a locale that format/2 reads, is defined with the stream that holds it: src/os/pl-stream.jl)
 "The locale of format/2 when no stream locale is asked for: `.` and no grouping (pl-fmt.c `prolog_locale`)."
 const prolog_locale = PL_locale(".", nothing, nothing)
 
@@ -204,7 +196,7 @@ function pl_format_predicate2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     gd = _query_gd(ld)
 
-    c = PL_get_char(ld, A1)
+    c = PL_get_char(ld, A1, false)
     c === nothing && return FFALSE
     proc = get_procedure_create(gd, ld, A2, PL_new_term_ref(ld))
     proc === nothing && return FFALSE
@@ -611,8 +603,12 @@ function do_format(
                 end
                 argc -= 1
                 argv += 1
-                # `l = fd->locale` for `~:f`: the stream has no locale, D9
-                l = prolog_locale
+                # pl-fmt.c:689-692: `~:f` reads the stream's locale; `nothing` (NULL upstream) takes the C locale here
+                l = if (c == Int('f') || c == Int('F')) && mod_colon
+                    fd.locale === nothing ? prolog_locale : fd.locale
+                else
+                    prolog_locale
+                end
                 b = UInt8[]
                 rc = formatFloat(ld, l, c, arg, n, b)
                 rc && (rc = oututf80(state, b))
@@ -633,7 +629,7 @@ function do_format(
                         # pl-fmt.c do_format: `static char grouping[] = {3,0}`, a local per call, so a fresh vector here
                         l = PL_locale(".", mod_colon ? "_" : ",", Int[3, 0])
                     elseif mod_colon
-                        l = prolog_locale       # fd->locale, D9
+                        l = fd.locale === nothing ? prolog_locale : fd.locale   # pl-fmt.c:741-742: `fd->locale`
                     else
                         l = nothing
                     end

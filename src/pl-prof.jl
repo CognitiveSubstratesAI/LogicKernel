@@ -652,7 +652,8 @@ end
 
 # PORT: pl-prof.c profiler as pl_profiler2_va
 # (PRED_IMPL("profiler", 2, profiler, 0))
-# DIVERGES: `PL_compare` has no `CMP_ERROR` result here (src/pl-list.jl: the comparison cannot fail), so that test is unwritten.
+# DIVERGES: `PL_compare` can answer `CMP_ERROR` (src/pl-prims.jl `raiseIncomparable`, the flag `incomparable` = `error` on a cyclic pair); the
+# arguments here are atomic, which never reach it, so that test is unwritten.
 "`profiler(-Old, +New)`: unify Old with the state of the profiler and set it to New (pl-prof.c)."
 function pl_profiler2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}

@@ -14,6 +14,8 @@
 # stack). The debugger itself is deferred (DBG1). Since R2 F1c: `debugmode` and `tracemode`, the two functions the flag `debug` calls
 # (pl-prologflag.c set_flag_value), over the debugger-status fields of the local data (`ld.debugstatus_*`, src/pl-global.jl).
 # Since R2 TOP1: `resetTracer` and `enable_debug_on_interrupt`, which `resetProlog` and `query_loop` (src/pl-pro.jl) call.
+# Since DBG1's first piece: `prolog_frame_attribute/3` and its helpers (`PL_get_frame`, `isDebugFrame`, `alternativeFrame`, …), over the
+# kernel's frame, choice-point and query pools.
 
 # PORT: pl-trace.c PL_unify_frame
 "Unify `t` with frame `fr`'s position, or `none` for no frame (pl-trace.c)."
@@ -126,12 +128,467 @@ function pl_prolog_current_choice1_va(
     return FFALSE
 end
 
+# PORT: pl-trace.c PL_get_frame
+# (pl-trace.c:115 at the pin 18168e62; `static int PL_get_frame` in the pin, unchanged in substance at af9e2e7e)
+# DIVERGES: returns `(ok, fr)` where upstream writes `*fr` and returns a bool: `fr` is the pool INDEX of the frame (`existingFrame`,
+# src/pl-wam.jl, which takes the position `PL_unify_frame` hands out), 0 for upstream's NULL (the atom `none`). `PL_get_intptr` is
+# `PL_get_long` (a `long` is 64 bits).
+"The frame term reference `t` holds — a position or `none` — as `(true, index)` (0 for `none`), else `(false, 0)` (pl-trace.c)."
+function PL_get_frame(ld::PL_local_data{T}, t::term_t)::Tuple{Bool, Int} where {T}
+    i = PL_get_long(ld, t)                              # PL_get_intptr(r, &i)
+    if i !== nothing
+        f = existingFrame(ld, i)                        # existingFrame((LocalFrame)((Word)lBase + i))
+        f != 0 && return (true, f)
+    else
+        a = PL_get_atom(ld, t)
+        if a !== nothing && isTextAtom(a) && sym_key(a) == sym_key(mk_sym(T, :none))     # a == ATOM_none
+            return (true, 0)                            # *fr = NULL
+        end
+    end
+    return (false, 0)
+end
+
+# PORT: pl-trace.c is_meta_call
+# (pl-trace.c:200 at the pin 18168e62: "True when `FR` is created through a meta-call"; unchanged at af9e2e7e)
+# DIVERGES: the frames are indices; `parent->clause->value.clause` is the parent's `ClauseRef`'s clause, and a parent without one (a
+# foreign frame: upstream reads its `clause` word, which is the redo context) is no meta-call (false), not a read through a NULL.
+"Whether frame `fr` was created through a meta-call: its parent's clause called it by `I_CALL1`, `I_CALLATM`, … (pl-trace.c)."
+function is_meta_call(ld::PL_local_data{T}, fr::Int)::Bool where {T}
+    f = ld.frames[fr]
+    parent = f.parent
+    if parent != 0
+        pf = ld.frames[parent]
+        if levelFrame(f) == levelFrame(pf) + 1 &&
+            ((f.predicate::Definition{T}).flags & P_FOREIGN) == 0
+            pcr = pf.clause
+            pcr === nothing && return false
+            cl = pcr.clause
+            cl === nothing && return false
+            pc = prevPC(cl, f.programPointer)           # prevPC(cl, fr->programPointer)
+            if pc !== nothing
+                op = decode(pc)                         # fetchop(pc)
+                if op == I_CALL1 || op == I_CALLATM || op == I_DEPARTATMV ||
+                    op == I_CALLATMV || op == I_CALLM || op == I_CALLN
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+# PORT: pl-trace.c isDebugFrame
+# (pl-trace.c:242 at the pin 18168e62; af9e2e7e changes only the callers' neighbourhood)
+# DIVERGES: the frame is an index; the `DEBUG(MSG_TRACE_FRAME, ...)` diagnostics are not ported (no debug-message channel keyed by
+# topic); `ison(parent, FR_HIDE_CHILDS)` is the parent FRAME's flag, as upstream. `queryOfFrame(FR)` of a top frame is the
+# query's record. `port` is not read (as upstream).
+"Whether the call of frame `FR` must be visible in the tracer: user code, user hooks of system code, real meta-calls (pl-trace.c)."
+function isDebugFrame(ld::PL_local_data{T}, FR::Int, port::Int)::Bool where {T}
+    f = ld.frames[FR]
+    def = f.predicate::Definition{T}
+    (def.flags & TRACE_ME) == 0 && return false         # hidden predicate
+    (def.flags & HIDE_CHILDS) == 0 && return true       # user pred
+
+    parent = f.parent
+    if parent != 0
+        pdef = ld.frames[parent].predicate::Definition{T}
+        mask = P_NOPROFILE | HIDE_CHILDS
+        if (def.flags & mask) == mask && (pdef.flags & mask) == mask
+            return false                                # noprof system-system
+        end
+
+        while parent != 0 &&
+              (((ld.frames[parent].predicate::Definition{T}).flags & P_NOPROFILE) != 0)
+            parent = ld.frames[parent].parent           # parent=parent->parent
+        end
+    end
+
+    if parent != 0
+        pf = ld.frames[parent]
+        if levelFrame(f) == levelFrame(pf) + 1
+            # not last-call optimized
+            if (((pf.predicate::Definition{T}).flags & HIDE_CHILDS) == 0)
+                return true                             # user calls system
+            end
+            return false                               # system calls system
+        else
+            if (pf.flags & FR_HIDE_CHILDS) == 0 && is_meta_call(ld, FR)
+                return true
+            end
+            return false
+        end
+    else
+        qf = ld.queries[queryOfFrame(ld, FR)]
+        return (qf.flags & PL_Q_NODEBUG) == 0
+    end
+end
+
+# PORT: pl-trace.c findQuery
+# (pl-trace.c:1779 at the pin 18168e62; unchanged at af9e2e7e)
+# DIVERGES: the frame and the query are indices (0 = NULL).
+"The query (an index) whose top frame is the oldest ancestor of `fr`, 0 for no frame (pl-trace.c)."
+function findQuery(ld::PL_local_data{T}, fr::Int)::Int where {T}
+    while fr != 0 && ld.frames[fr].parent != 0
+        fr = ld.frames[fr].parent
+    end
+    fr != 0 && return queryOfFrame(ld, fr)
+    return 0
+end
+
+# PORT: pl-trace.c hasAlternativesFrame
+# (pl-trace.c:1790 at the pin 18168e62; unchanged at af9e2e7e)
+# DIVERGES: frames, choice points and queries are indices; `(void *)ch < (void *)frame` compares their positions (`base`);
+# `LD->choicepoints` is `ld.BFR`.
+"Whether frame `frame` has a clause or jump choice point left, looking through the queries' saved states (pl-trace.c)."
+function hasAlternativesFrame(ld::PL_local_data{T}, frame::Int)::Bool where {T}
+    fr = ld.environment_frame
+    ch = ld.BFR                                         # LD->choicepoints
+    fbase = ld.frames[frame].base
+
+    while true
+        while ch != 0
+            c = ld.choices[ch]
+            c.base < fbase && return false              # (void *)ch < (void *)frame
+            if c.frame == frame
+                if c.type == CHP_CLAUSE || c.type == CHP_JUMP
+                    return true
+                end                                     # CHP_TOP, CHP_CATCH, CHP_DEBUG: continue
+            end
+            ch = c.parent
+        end
+        qi = findQuery(ld, fr)
+        if qi != 0
+            fr = ld.queries[qi].saved_environment
+            ch = ld.queries[qi].saved_bfr
+        else
+            return false
+        end
+    end
+end
+
+# PORT: pl-trace.c alternativeFrame
+# (pl-trace.c:1836 at the pin 18168e62; unchanged at af9e2e7e)
+# DIVERGES: as `hasAlternativesFrame`; 0 is upstream's NULL. The `DEBUG(3, ...)` traces (`loffset`, `chp_chars`) are not ported.
+"The frame of the first clause or jump choice point after those of `frame` (an index), 0 for none (pl-trace.c)."
+function alternativeFrame(ld::PL_local_data{T}, frame::Int)::Int where {T}
+    fr = ld.environment_frame
+    ch = ld.BFR                                         # LD->choicepoints
+    fbase = ld.frames[frame].base
+
+    while true
+        while ch != 0
+            c = ld.choices[ch]
+            c.base < fbase && return 0                  # (void *)ch < (void *)frame
+            if c.frame == frame
+                ch = c.parent                           # for(ch = ch->parent; ch; ch = ch->parent )
+                while ch != 0
+                    c2 = ld.choices[ch]
+                    if c2.frame != frame && (c2.type == CHP_CLAUSE || c2.type == CHP_JUMP)
+                        return c2.frame
+                    end                                 # a choice of `frame` itself: skipped; the others: default: break
+                    ch = c2.parent
+                end
+                return 0
+            end
+            ch = c.parent
+        end
+        qi = findQuery(ld, fr)
+        if qi != 0
+            fr = ld.queries[qi].saved_environment
+            ch = ld.queries[qi].saved_bfr
+        else
+            return 0
+        end
+    end
+end
+
+# PORT: pl-trace.c clear_frame_vars
+# (pl-trace.c:2433 at the pin 18168e62; unchanged at af9e2e7e)
+# DIVERGES: frames, choice points and queries are indices, `(fr >= target)` a comparison of positions. `PC` is a `Code` (a code
+# vector and an index) or `nothing` for NULL, and a JUMP choice's `value.pc` is `value_pc`, an index into its frame's clause code;
+# `clearUninitialisedVarsFrame` is not called for a NULL or position-0 `PC` (upstream's own no-op). The function returns upstream's
+# NULL (`QueryFrame`) as `nothing`. Upstream spins forever where it prints "FAILED to find frame (...) to clear!?" under
+# `DEBUG(0, ...)` (the target is not on the chain walked), and where a top frame of the outermost query is still at or above the
+# target; here that is an `error`. The `DEBUG` diagnostics and assertion are not ported.
+"Clear (make variables) the uninitialised variables of frame `target` for the code position its newest callee returns to (pl-trace.c)."
+function clear_frame_vars(ld::PL_local_data{T}, target::Int)::Nothing where {T}
+    fr = ld.environment_frame
+    ch = ld.BFR                                         # LD->choicepoints
+    PC = nothing                                        # Code PC = NULL
+    tbase = ld.frames[target].base
+
+    while true
+        while fr != 0 && ld.frames[fr].base >= tbase    # fr && fr >= target
+            f = ld.frames[fr]
+            if fr == target
+                if PC !== nothing && PC.pc != 0
+                    clearUninitialisedVarsFrame(ld, fr, PC.codes, PC.pc)
+                end
+                return nothing
+            end
+
+            PC = f.programPointer
+            if f.parent != 0
+                fr = f.parent
+            else
+                qf = ld.queries[queryOfFrame(ld, fr)]
+                if qf.parent != 0
+                    fr = qf.saved_environment
+                    PC = nothing
+                    ch = qf.saved_bfr
+                else
+                    error(
+                        "clear_frame_vars: frame to clear not found on the environment chain"
+                    )    # (upstream spins)
+                end
+            end
+        end
+
+        if ch != 0
+            ch = ld.choices[ch].parent
+            if ch != 0
+                c = ld.choices[ch]
+                fr = c.frame
+                PC = nothing
+                if c.type == CHP_JUMP
+                    cr = fr != 0 ? ld.frames[fr].clause : nothing
+                    cl = cr === nothing ? nothing : cr.clause
+                    if cl !== nothing
+                        PC = Code(cl, c.value_pc)       # PC = ch->value.pc
+                    end
+                end
+                continue
+            end
+        end
+        error("clear_frame_vars: FAILED to find frame to clear")    # (DEBUG(0, ...); upstream then loops)
+    end
+end
+
+# PORT: pl-trace.c prolog_frame_attribute
+# (pl-trace.c:2490 at the pin 18168e62: `static bool prolog_frame_attribute(term_t frame, term_t what, term_t value)`; the function
+# and every helper it calls are unchanged at af9e2e7e)
+# DIVERGES: frames are indices of the frame pool (`PL_get_frame`); the module is an index into `gd`'s table (`PL_strip_module`).
+# `fref` (upstream saves and restores `fr` as a term reference over possible stack shifts) is not needed: a pool index is stable.
+# `PL_get_arg_ex(1, what, arg)` is `_PL_get_arg`: the compound check is made already (`what` has arity 1 there). The
+# `ensureGlobalSpace(0, ALLOW_GC)` retry before `PL_unify` in `argument(N)` has no counterpart (docs/g1gc_safe_points.md, row
+# pl-trace.c:2534, NO-COUNTERPART): the global stack is a vector. `O_DEBUGLOCAL`'s assert and `checkData` are not ported.
+# `unknown_key:` (a `goto`) is `_frame_attribute_unknown`. A frame whose `ClauseRef` holds no clause (upstream would read a NULL)
+# counts as having none: `argument(N)` is then bounded by the predicate's arity, and `clause` fails. `pc`: upstream's
+# `fr->programPointer - clause->codes` is the 0-BASED offset in code words; the kernel's `Code.pc` is a 1-based index into the
+# parent clause's code vector, so it is `pc - 1` (an offset in the kernel's code words). `depth_limit_exceeded`: `O_LIMIT_DEPTH`'s
+# branch, over the query's `saved_depth_limit` (`DEPTH_NO_LIMIT` never exceeded). `parent_goal` falls out of its loop with
+# `fr` NULL to the final `PL_unify(value, result)` with `result` unbound, as upstream's structure does. `set(fr, FR_NOTIFY)`
+# watches the frame: `frameFinished` and `frameFailed` (src/pl-wam.jl) raise the `frame_finished` event for it, and the VM's
+# FR_WATCHED branches (I_DEPART, I_EXITQUERY, I_LCALL, I_TCALL, exit_watched, c_cut, ...) call them, as upstream.
+# `DEBUG(CHK_SECURE, scan_global(0))` of the PRED_IMPL wrapper is dropped.
+"""
+    prolog_frame_attribute(ld, frame, what, value) -> Bool
+
+`prolog_frame_attribute(+Frame, +Key, -Value)` (pl-trace.c): the value of attribute `Key` (`level`, `parent`, `predicate_indicator`,
+`clause`, `pc`, `goal`, `hidden`, `context_module`, `depth_limit_exceeded`, `parent_goal`, `argument(N)`, `alternative`,
+`has_alternatives`, `skipped`, `top`) of the frame `frame` names.
+"""
+function prolog_frame_attribute(
+    ld::PL_local_data{T}, frame::term_t, what::term_t, value::term_t
+)::Bool where {T}
+    gd = _query_gd(ld)
+    result = PL_new_term_ref(ld)
+
+    ok, fr = PL_get_frame(ld, frame)
+    ok || return PL_error(ld, ERR_TYPE, mk_sym(T, :frame_reference), frame)
+    fr == 0 && return false                             # frame == 'none'
+    nm = PL_get_name_arity(ld, what)
+    nm === nothing && return PL_error(ld, ERR_TYPE, mk_sym(T, :callable), what)
+    key, arity = nm
+    kk = sym_key(key)
+    ok, m = PL_strip_module(gd, ld, value, 0, value)    # PL_strip_module(value, &m, value)
+    ok || return false
+
+    ld.frames[fr].flags |= FR_NOTIFY                    # set(fr, FR_NOTIFY)
+
+    if kk == sym_key(mk_sym(T, :argument)) && arity == 1
+        arg = PL_new_term_ref(ld)
+
+        _PL_get_arg(ld, 1, what, arg)                   # PL_get_arg_ex(1, what, arg)
+        argn = PL_get_size_ex(ld, arg)
+        argn === nothing && return false
+        argn < 1 && return PL_error(ld, ERR_DOMAIN, mk_sym(T, :natural), arg)
+
+        f = ld.frames[fr]
+        def = f.predicate::Definition{T}
+        cr = f.clause
+        cl = cr === nothing ? nothing : cr.clause
+        if (def.flags & P_FOREIGN) != 0 || cl === nothing
+            argn > def.arity && return false
+        else
+            argn > cl.prolog_vars && return false
+        end
+
+        return PL_unify(ld, value, argFrameP(f.base, argn - 1)) # PL_unify(value, consTermRef(argFrameP(fr, argn-1)))
+    end
+
+    if !(arity == 0 || (arity == 1 && kk == sym_key(mk_sym(T, :parent_goal))))
+        return _frame_attribute_unknown(ld, what)       # unknown_key:
+    end
+
+    f = ld.frames[fr]
+    def = f.predicate::Definition{T}
+    if kk == sym_key(mk_sym(T, :level))
+        PL_put_integer(ld, result, Int(levelFrame(f)))
+    elseif kk == sym_key(mk_sym(T, :has_alternatives))
+        PL_put_atom(
+            ld,
+            result,
+            mk_sym(T, hasAlternativesFrame(ld, fr) ? Symbol("true") : Symbol("false"))
+        )
+    elseif kk == sym_key(mk_sym(T, :skipped))
+        PL_put_atom(
+            ld,
+            result,
+            mk_sym(T, (f.flags & FR_SKIPPED) != 0 ? Symbol("true") : Symbol("false"))
+        )
+    elseif kk == sym_key(mk_sym(T, :alternative))
+        alt = alternativeFrame(ld, fr)
+        alt != 0 || return false
+        PL_put_frame(ld, result, alt)
+    elseif kk == sym_key(mk_sym(T, :parent))
+        parent = parentFrame(ld, fr)
+        parent != 0 || return false
+        clear_frame_vars(ld, parent)
+        PL_put_frame(ld, result, parent)
+    elseif kk == sym_key(mk_sym(T, :top))
+        PL_put_atom(ld, result, mk_sym(T, f.parent != 0 ? Symbol("false") : Symbol("true")))
+    elseif kk == sym_key(mk_sym(T, :context_module))
+        PL_put_atom(ld, result, gd.modules[contextModule(gd, ld, fr)].atom)
+    elseif kk == sym_key(mk_sym(T, :clause))
+        cr = f.clause
+        cl = cr === nothing ? nothing : cr.clause
+        if (def.flags & P_FOREIGN) == 0 && cl !== nothing &&
+            def !== gd.procedures_dc_call_prolog0.definition &&
+            def !== gd.procedures_dcall1.definition
+            PL_unify_clref(gd, ld, result, cl) || return false
+        else
+            return false
+        end
+    elseif kk == sym_key(mk_sym(T, :goal))
+        put_frame_goal(ld, result, fr) || return false
+    elseif kk == sym_key(mk_sym(T, :predicate_indicator))
+        unify_definition(gd, ld, gd.modules[m], result, def, 0, GP_NAMEARITY) ||
+            return false
+    elseif kk == sym_key(mk_sym(T, :parent_goal))
+        head = PL_new_term_ref(ld)
+        a = PL_new_term_ref(ld)
+
+        proc = get_procedure(gd, ld, value, GP_FIND, head)
+        proc === nothing && return false
+
+        fid = PL_open_foreign_frame(ld)
+        cur = fr
+        while cur != 0
+            while cur != 0 && ld.frames[cur].predicate !== proc.definition
+                cur = parentFrame(ld, cur)
+            end
+
+            if cur != 0
+                garity = (ld.frames[cur].predicate::Definition{T}).arity
+                i = 0
+                while i < garity
+                    fa = argFrameP(ld.frames[cur].base, i)  # consTermRef(argFrameP(fr, i))
+                    _PL_get_arg(ld, i + 1, head, a)
+                    PL_unify(ld, a, fa) || break                # Argument does not unify
+                    i += 1
+                end
+                if i == garity                                  # All arguments unified: found a match
+                    if arity == 1                               # parent_frame(Next)
+                        arg = PL_new_term_ref(ld)
+
+                        _PL_get_arg(ld, 1, what, arg)
+                        parent = parentFrame(ld, cur)
+                        if parent != 0
+                            PL_unify_frame(ld, arg, parent) && return true
+                        else
+                            PL_unify_atom(ld, arg, mk_sym(T, :none)) && return true
+                        end
+                    else
+                        return true
+                    end
+                end
+
+                if PL_exception(ld, 0) != 0
+                    return false
+                else
+                    PL_rewind_foreign_frame(ld, fid)
+                    cur = parentFrame(ld, cur)
+                end
+            else
+                PL_close_foreign_frame(ld, fid)
+                return false                                    # No frame running this predicate
+            end
+        end
+    elseif kk == sym_key(mk_sym(T, :pc))
+        pp = f.programPointer
+        parent = f.parent
+        if pp.pc != 0 && parent != 0
+            pf = ld.frames[parent]
+            pcr = pf.clause
+            if ((pf.predicate::Definition{T}).flags & P_FOREIGN) == 0 && pcr !== nothing &&
+                pf.predicate !== gd.procedures_dcall1.definition
+                PL_put_intptr(ld, result, pp.pc - 1)    # fr->programPointer - clause->codes (0-based)
+            else
+                return false
+            end
+        else
+            return false
+        end
+    elseif kk == sym_key(mk_sym(T, :hidden))
+        hv = if SYSTEM_MODE(ld)
+            Symbol("true")
+        else
+            isDebugFrame(ld, fr, 0) ? Symbol("false") : Symbol("true")
+        end
+        PL_put_atom(ld, result, mk_sym(T, hv))
+    elseif kk == sym_key(mk_sym(T, :depth_limit_exceeded))
+        qi = findQuery(ld, ld.environment_frame)        # get limit from saved query
+        dv = if qi != 0 && Int(levelFrame(f)) > ld.queries[qi].saved_depth_limit
+            Symbol("true")
+        else
+            Symbol("false")
+        end
+        PL_put_atom(ld, result, mk_sym(T, dv))
+    else
+        return _frame_attribute_unknown(ld, what)       # goto unknown_key
+    end
+
+    return PL_unify(ld, value, result)
+end
+
+# ORIGINAL (DBG1): the `unknown_key:` label of `prolog_frame_attribute` (pl-trace.c), which C reaches by `goto`.
+"Raise `domain_error(frame_attribute, What)` (the label `unknown_key` of `prolog_frame_attribute`, pl-trace.c)."
+function _frame_attribute_unknown(ld::PL_local_data{T}, what::term_t)::Bool where {T}
+    return PL_error(ld, ERR_DOMAIN, mk_sym(T, :frame_attribute), what)
+end
+
+# PORT: pl-trace.c prolog_frame_attribute as pl_prolog_frame_attribute3_va
+# (PRED_IMPL("prolog_frame_attribute", 3, prolog_frame_attribute, PL_FA_TRANSPARENT), pl-trace.c:2706 at the pin 18168e62)
+"`prolog_frame_attribute(+Frame, +Key, -Value)` (pl-trace.c): the registered entry of `prolog_frame_attribute/3`."
+function pl_prolog_frame_attribute3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    A3 = PL__t0 + 2
+    return prolog_frame_attribute(ld, A1, A2, A3) ? FTRUE : FFALSE
+end
+
 # PORT: pl-trace.c BeginPredDefs as PL_predicates_from_trace
-# DIVERGES: the ported entry only (upstream's table also has `prolog_frame_attribute/3` and the
-# other debugger predicates, pl-trace.c:2830-2840).
-"pl-trace.c's registration table (`BeginPredDefs(trace)`): the ported entry."
+# DIVERGES: the ported entries only (upstream's table also has the other debugger predicates, pl-trace.c:2830-2840).
+"pl-trace.c's registration table (`BeginPredDefs(trace)`): the ported entries."
 const PL_predicates_from_trace = (
     PL_extension("prolog_current_choice", 1, pl_prolog_current_choice1_va, PL_FA_VARARGS),
+    PL_extension(                                   # (pl-trace.c:2706 at the pin 18168e62, since DBG1's first piece)
+        "prolog_frame_attribute", 3, pl_prolog_frame_attribute3_va,
+        PL_FA_TRANSPARENT | PL_FA_VARARGS
+    )
 )
 
 # PORT: pl-trace.h DBG_ALL
@@ -218,6 +675,24 @@ function tracemode(
 
     return true
 end
+
+# PORT: pl-trace.c pl_trace
+# (FRG("trace", 0, pl_trace, NOTRACE), pl-ext.c:140 at the pin 18168e62; registered from the `foreigns` table of src/pl-ext.jl)
+# DIVERGES: as `tracemode` (the tracer that acts on the status is DBG1's).
+"`trace/0` (pl-trace.c): switch the trace mode of the engine on."
+pl_trace(ld::PL_local_data{T}) where {T} = tracemode(ld, true, nothing) ? FTRUE : FFALSE
+
+# PORT: pl-trace.c pl_notrace
+# (FRG("notrace", 0, pl_notrace, NOTRACE), pl-ext.c:141 at the pin 18168e62; library(edinburgh)'s `nodebug/0` calls it)
+# DIVERGES: none.
+"`notrace/0` (pl-trace.c): switch the trace mode of the engine off."
+pl_notrace(ld::PL_local_data{T}) where {T} = tracemode(ld, false, nothing) ? FTRUE : FFALSE
+
+# PORT: pl-trace.c pl_tracing
+# (FRG("tracing", 0, pl_tracing, NOTRACE), pl-ext.c:142 at the pin 18168e62)
+# DIVERGES: none.
+"`tracing/0` (pl-trace.c): true while the engine is in trace mode."
+pl_tracing(ld::PL_local_data{T}) where {T} = ld.debugstatus_tracing ? FTRUE : FFALSE
 
 # PORT: pl-trace.c resetTracer
 # DIVERGES: the local data is an argument (upstream's `LD`). `debugstatus.suspendTrace` and `debugstatus.retryFrame` are the

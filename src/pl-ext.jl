@@ -30,7 +30,7 @@
 # PORT: pl-ext.c foreigns
 # DIVERGES: the ported entries only, in upstream's order (upstream's table has 56, pl-ext.c:98-190);
 # since R1e's write/1 family, write/1,2, writeq/1,2, writeln/1,2, print/1,2 and write_canonical/1,2;
-# since V9f fail/0, true/0 and `$fail/0` (pl-prims.c; `!/0`, pl-pro.c's `pl_metacut`, is not yet); since NF4
+# since V9f fail/0, true/0 and `$fail/0` (pl-prims.c; since PORT-C2 `!/0`, pl-pro.c's `pl_metacut`, before abolish/1 as pl-ext.c:123); since NF4
 # repeat/0 (pl-prims.c), the first NDET entry, before fail/0 as upstream's (pl-ext.c:135); since MOD2
 # context_module/1 (pl-modul.c; `META` is `PL_FA_TRANSPARENT`, pl-ext.c:90), after prolog_current_frame/1; since BOOTPRED
 # `$garbage_collect/1` (pl-gc.c, after context_module/1 as pl-ext.c:168), thread_self/1 (pl-thread.c) and with_mutex/2
@@ -38,6 +38,8 @@
 # repeat/0 as pl-ext.c:125-126), `$c_current_predicate`/2 (pl-ext.c:132, after them) and garbage_collect_clauses/0 (after `$garbage_collect/1` as pl-ext.c:171).
 # Since DWIM1 dwim_match/3 and `$dwim_predicate`/2 (pl-dwim.c) between prolog_current_frame/1 and context_module/1, pl-ext.c:155-156.
 # Since RD1 read/1 and `$raw_read/1,2` (pl-read.c) after print/1 and read/2 after `$garbage_collect/1`, at upstream's places (pl-ext.c:116-118, 175).
+# Since TH1 `$gc_wait/1`, `$gc_clear/1` and `$gc_stop/0` (pl-thread.c:8899-8901, the GC thread's predicates) after engine_post/3, in the engine group (upstream's table is pl-thread.c's own).
+# Since PORT-E1 trace/0, notrace/0 and tracing/0 (pl-trace.c) after `$fail/0`, pl-ext.c:140-142.
 # Since Q10 garbage_collect_atoms/0 (pl-atom.c) between `$garbage_collect/1` and garbage_collect_clauses/0, pl-ext.c:170.
 "pl-ext.c's own registration table of FRG built-ins (`foreigns[]`): the ported entries."
 const foreigns = (
@@ -49,6 +51,7 @@ const foreigns = (
     PL_extension("read", 1, pl_read, PL_FA_ISO),                    # RD1 (pl-ext.c:116)
     PL_extension("\$raw_read", 1, pl_raw_read, 0x00),                # RD1 (pl-ext.c:117)
     PL_extension("\$raw_read", 2, pl_raw_read2, 0x00),               # RD1 (pl-ext.c:118)
+    PL_extension("!", 0, pl_metacut, PL_FA_ISO),                    # PORT-C2 (pl-ext.c:123)
     PL_extension("abolish", 1, pl_abolish1, PL_FA_TRANSPARENT | PL_FA_ISO),     # META|ISO (PR1, pl-ext.c:125)
     PL_extension("abolish", 2, pl_abolish, PL_FA_TRANSPARENT),                  # META (PR1, pl-ext.c:126)
     PL_extension(                                                               # NDET|META (PR1, pl-ext.c:132)
@@ -59,6 +62,9 @@ const foreigns = (
     PL_extension("fail", 0, pl_fail, PL_FA_ISO),
     PL_extension("true", 0, pl_true, PL_FA_ISO),
     PL_extension("\$fail", 0, pl_fail, PL_FA_NOTRACE),
+    PL_extension("trace", 0, pl_trace, PL_FA_NOTRACE),                          # PORT-E1 (pl-ext.c:140)
+    PL_extension("notrace", 0, pl_notrace, PL_FA_NOTRACE),                      # PORT-E1 (pl-ext.c:141)
+    PL_extension("tracing", 0, pl_tracing, PL_FA_NOTRACE),                      # PORT-E1 (pl-ext.c:142)
     PL_extension("prolog_current_frame", 1, pl_prolog_current_frame, 0x00),
     PL_extension("dwim_match", 3, pl_dwim_match, 0x00),                         # DWIM1 (pl-ext.c:155)
     PL_extension("\$dwim_predicate", 2, pl_dwim_predicate, PL_FA_NONDETERMINISTIC),   # DWIM1 (pl-ext.c:156)
@@ -73,6 +79,19 @@ const foreigns = (
     PL_extension("print", 2, pl_print2, 0x00),
     PL_extension("write_canonical", 2, pl_write_canonical2, PL_FA_ISO),
     PL_extension("thread_self", 1, pl_thread_self, PL_FA_ISO),      # BOOTPRED (pl-ext.c:186)
+    PL_extension(
+        "thread_property", 2, pl_thread_property, PL_FA_NONDETERMINISTIC | PL_FA_ISO
+    ),   # TH1 (pl-thread.c:3404; NDET|ISO :8849)
+    PL_extension("is_engine", 1, pl_is_engine, 0x00),               # TH1 engines (pl-thread.c:4504; O_ENGINES: BeginPredDefs :8849)
+    PL_extension("\$engine_create", 3, pl_engine_create, 0x00),       # TH1 engines (pl-thread.c:4098)
+    PL_extension("engine_destroy", 1, pl_engine_destroy, 0x00),     # TH1 engines (pl-thread.c:4233)
+    PL_extension("engine_post", 2, pl_engine_post2, 0x00),          # TH1 engines (pl-thread.c:4438)
+    PL_extension("engine_fetch", 1, pl_engine_fetch, 0x00),         # TH1 engines (pl-thread.c:4474)
+    PL_extension("engine_next", 2, pl_engine_next, 0x00),           # TH1 engines (pl-thread.c:4429)
+    PL_extension("engine_post", 3, pl_engine_post3, 0x00),          # TH1 engines (pl-thread.c:4466)
+    PL_extension("\$gc_wait", 1, pl_gc_wait, 0x00),                  # TH1 GC thread (pl-thread.c:8899; O_PLMT)
+    PL_extension("\$gc_clear", 1, pl_gc_clear, 0x00),                # TH1 GC thread (pl-thread.c:8900)
+    PL_extension("\$gc_stop", 0, pl_gc_stop, 0x00),                  # TH1 GC thread (pl-thread.c:8901)
     PL_extension("with_mutex", 2, pl_with_mutex, PL_FA_TRANSPARENT | PL_FA_ISO)   # META|ISO (pl-ext.c:187)
 )
 
@@ -80,6 +99,8 @@ const foreigns = (
 # copyterm, prologflag, trace, pro, read, thread (THREAD-EXIT), wic (LB3), file (S1), files, glob (LB2b), ctype (CT1a: setlocale/3), setup (pl-setup.c: $set_prolog_stack/4, trim_stacks/0, $on_signal/4, prolog_alert_signal/2; TRIMST and R2), proc, srcfile (LB2), write, system, op, rec (D1: erase/1; D2: the recorded database), attvar — AV2, Y1; gvar — G1; dict — BOOTPRED (pl-ext.c:536-574: locale and debug, between gvar and dict, are left out); term,
 # termhash and bisim (lane F), between op and attvar upstream, sit after error/event here; strings (T2), tabling and wrap, then ctype_pred (CT1b: char_type/2, code_type/2, in src/os/pl-ctype-pred.jl), then tai (TAI1: stamp_date_time/3, date_time_stamp/2, format_time/3,4, in src/os/pl-tai.jl), then locale (CT1 LOCALE: locale_property/2, locale_create/3, locale_destroy/1, set_locale/1, current_locale/1, in src/os/pl-locale.jl) then coverage (lane F: the $cov_* predicates, in src/pl-coverage.jl), then profile (lane F: pl-prof.c, in src/pl-prof.jl) then zip (ZIP1: the zip predicates, in src/pl-zip.jl), gc, then flag (FL1: get_flag/2, set_flag/2, in src/pl-flag.jl; upstream's place is between comp and init), then load (FILESEX-1: `$activate_static_extension`/1, in src/pl-load.jl; upstream's list is pl-load.c's dlopen, whose place in pl-ext.c initBuildIns is between format and system) are appended last); and the two dispatch tables. A comment, not a docstring,
 # as for every module-level constant the global-state lint reads.
+# MUTEX: `PL_predicates_from_mutex` (pl-mutex.c) sits between tabling and wrap, as REG_PLIST(mutex) does (pl-ext.c:561).
+# QUEUES: `PL_predicates_from_queue` (the message queue predicates of pl-thread.c, src/pl-queue.jl) follows it.
 const _PRED_TABLES = (
     PL_predicates_from_atom, PL_predicates_from_arith, PL_predicates_from_bag,
     PL_predicates_from_comp, PL_predicates_from_init, PL_predicates_from_list,
@@ -100,6 +121,8 @@ const _PRED_TABLES = (
     PL_predicates_from_error, PL_predicates_from_event,
     PL_predicates_from_termhash, PL_predicates_from_bisim, PL_predicates_from_trie,
     PL_predicates_from_tabling,
+    PL_predicates_from_mutex,
+    PL_predicates_from_queue,
     PL_predicates_from_wrap, PL_predicates_from_transaction, PL_predicates_from_undo,
     PL_predicates_from_alloc,
     PL_predicates_from_ctype_pred,
@@ -132,6 +155,8 @@ const _FOREIGN_VA = (
     PL_predicates_from_error..., PL_predicates_from_event...,
     PL_predicates_from_termhash..., PL_predicates_from_bisim..., PL_predicates_from_trie...,
     PL_predicates_from_tabling...,
+    PL_predicates_from_mutex...,
+    PL_predicates_from_queue...,
     PL_predicates_from_wrap..., PL_predicates_from_transaction...,
     PL_predicates_from_undo..., PL_predicates_from_alloc...,
     PL_predicates_from_ctype_pred...,
@@ -178,17 +203,17 @@ function builtin_pred_flags(regflags::UInt8, defflags::UInt64)::UInt64
 end
 
 # PORT: pl-ext.c registerBuiltins as registerBuiltins!
-# DIVERGES: no `signonly` (no saved-state signatures). `defflags` is 0 for every predicate:
-# `TRACE_ME` is the debugger's, and `lookupProcedure` does not set it (src/pl-proc.jl), so a new
-# procedure's flags are 0 — upstream asserts they equal `defflags`. `impl.foreign.function` and the
+# DIVERGES: no `signonly` (no saved-state signatures). `impl.foreign.function` and the
 # supervisor's operand are the entry's index in its dispatch table, `first + k` for entry `k`.
+# `userpred` is `traceMeFlag`'s test (the name's first byte is not `\$`): `lookupProcedure` gives a new procedure
+# that flag, so upstream's assert (flags equal `defflags`) holds.
 "Register the entries `sigs` of a table, the first at dispatch index `first + 1`, in the `system` module (pl-ext.c)."
 function registerBuiltins!(
     gd::PL_global_data{T}, sigs::Vector{Tuple{String, Int, UInt8}}, first::Int
 )::Nothing where {T}
     m = MODULE_system(gd)
     for (k, (name, arity, regflags)) in enumerate(sigs)
-        defflags = UInt64(0)                    # userpred ? TRACE_ME : 0 (see above)
+        defflags = startswith(name, '\$') ? UInt64(0) : TRACE_ME   # bool userpred = f->predicate_name[0] != '$'; defflags = userpred ? TRACE_ME : 0
         flags = builtin_pred_flags(regflags, defflags)
         proc = lookupProcedure(mk_sym(T, Symbol(name)), arity, m)
         def = proc.definition

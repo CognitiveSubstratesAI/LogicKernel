@@ -106,11 +106,9 @@ function kernel_lines(
     return out
 end
 
-# KNOWN DIFFERENCE (DIVERGES, settled, user 2026-10-10: src/pl-read.jl:2061-2064 `_atom_from_text`): swipl's atoms hold the
-# character 0, the kernel's do not and it REFUSES one (`NotPortedError`: "an atom containing the character 0"). t42 and t43
-# are t1 and t3 for the character 0 (char_code/2 makes that atom); swipl's answer is in the .out, the kernel's line is
-# `<row> notported`. They come after t0-t41, and a refused row ends one run (its ld is thrown away): the
-# rows after it are run again on a fresh engine, so no other row is lost.
+# t42 and t43 are t1 and t3 for the character 0 (char_code/2 makes that atom); swipl's answer is in the .out. They were
+# KNOWN-DIFFERENCE rows (`<row> notported`) until NUL-ATOM-1: the kernel's atoms hold the character 0 now (`C0 80` in the
+# Symbol), so they compare to the .out like every row. The rows stay named: swipl answers for 0 (checked below).
 const _CT_NUL_ROWS = ("t42", "t43")
 
 # `kernel_lines`, continued after every refused row on a fresh engine (the lines of the rows that follow)
@@ -191,13 +189,7 @@ end
     kl = kernel_lines_all(_TL, _CT_PL, names)
     @test length(kl) == length(expected)
     for i in eachindex(kl)
-        row = i == 1 ? "ok" : names[i - 1]
-        if row in _CT_NUL_ROWS
-            @test kl[i] == row * " notported"                                 # the refusal, by name
-            @test_broken kl[i] == expected[i]                                 # swipl answers (the .out)
-        else
-            @test (i, kl[i]) == (i, expected[i])
-        end
+        @test (i, kl[i]) == (i, expected[i])
     end
 
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")

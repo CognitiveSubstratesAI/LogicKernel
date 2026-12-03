@@ -20,8 +20,12 @@
 # `restore_after_exception`, `halt_from_exception` and `query_loop`. Since R2 TOP1b: `currentBreakLevel` (`LD->break_level`, -1
 # outside a toplevel); `prologToplevel`, `pl_break1`, `pl_break` (`break/0`) and, from pl-fli.c, `PL_toplevel`.
 #
-# LEFT OUT: the rest of pl-pro.c — `'$notrace'/1`, `'$call_no_catch'/1`, `'$can_yield'/0`, the other entries of the table (pl-pro.c:1060-1069),
-# `'$trap_gdb'/0`, the metacut `!/0` (`pl_metacut`), `checkStacks` and the C-stack queries.
+# Since TH1: `'$can_yield'/0`. Since PORT-C2: the metacut `!/0` (`pl_metacut`), registered from pl-ext.c's `foreigns`.
+#
+# Since PORT-E1: `'$notrace'/1` (library(prolog_debug), library(pure_input)).
+#
+# LEFT OUT: the rest of pl-pro.c — `'$call_no_catch'/1`, the other entries of the table (pl-pro.c:1060-1069),
+# `'$trap_gdb'/0`, `checkStacks` and the C-stack queries.
 
 # PORT: pl-pro.c callProlog
 # DIVERGES: the database `gd` is an argument; `module` is an index into its module table (0 for
@@ -305,6 +309,40 @@ function pl_restore_trace2_va(
     updateAlerted(ld)
 
     return FTRUE
+end
+
+# PORT: pl-pro.c notrace as pl_notrace1_va
+# (PRED_IMPL("$notrace", 1, notrace, PL_FA_TRANSPARENT|PL_FA_NOTRACE), pl-pro.c:392-410 at the pin 18168e62)
+# DIVERGES: `callProlog` takes the database and a module index (0 for NULL: the context module of the transparent predicate, as
+# `pl_sig_atomic1_va`); `ex` is a `Ref` of a term reference (upstream: `term_t ex`). `debugstatus.skiplevel` and
+# `debugstatus.tracing` are the local data's fields (as `pl_notrace2_va`).
+"""
+    '\$notrace'(:Goal)
+
+Run `Goal` once, in a query with `PL_Q_NODEBUG` that catches an exception, and restore the debugger's skip level and tracing
+status afterwards; a caught exception is raised again (pl-pro.c). library(prolog_debug) and library(pure_input) call it.
+"""
+function pl_notrace1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    ex = Ref(0)
+
+    skipSave = ld.debugstatus_skiplevel
+    traceSave = ld.debugstatus_tracing
+
+    rval = callProlog(
+        _query_gd(ld), ld, 0, A1, PL_Q_CATCH_EXCEPTION | PL_Q_NODEBUG, ex
+    )
+
+    ld.debugstatus_skiplevel = skipSave
+    ld.debugstatus_tracing = traceSave
+
+    if !rval && ex[] != 0
+        return PL_raise_exception(ld, ex[]) ? FTRUE : FFALSE
+    end
+
+    return rval ? FTRUE : FFALSE
 end
 
 # PORT: pl-pro.c resetProlog
@@ -619,8 +657,27 @@ end
 PL_toplevel(gd::PL_global_data{T}, ld::PL_local_data{T}) where {T} =
     prologToplevel(gd, ld, mk_sym(T, Symbol("\$toplevel")))::Bool
 
+# PORT: pl-pro.c can_yield as pl_can_yield0_va
+# (PRED_IMPL("$can_yield", 0, can_yield, 0), pl-pro.c:455-464 at the pin: `return !!ison(LD->query, PL_Q_ALLOW_YIELD);`)
+# DIVERGES: it asks `PL_can_yield` (pl-wam.c:3254), which also tests that `LD->query` is a query and the magic of its frame; where a query
+# runs this is the same answer (`LD->query` is an index here, 0 for NULL: upstream would read a NULL frame outside a query).
+"`\$can_yield`: true if the current query can use foreign yielding, i.e. was opened with `PL_Q_ALLOW_YIELD` (pl-pro.c)."
+function pl_can_yield0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return PL_can_yield(ld) ? FTRUE : FFALSE
+end
+
+# PORT: pl-pro.c pl_metacut
+# (pl-pro.c:678-685 at the pin 18168e62: "Cut (!) as called via the meta-call mechanism has no effect"; `FRG("!", 0, pl_metacut, ISO)`
+# in pl-ext.c:123, registered from the `foreigns` table of src/pl-ext.jl, before abolish/1 as upstream's)
+# DIVERGES: none. In a clause body `!` compiles to `I_CUT`; this entry is the predicate `system:!/0` a meta-called or reflected
+# `!` resolves (`predicate_property(M:!, iso)`, library(sandbox)'s walk over the body of `time/1`).
+"`!/0` as a predicate (pl-pro.c): succeeds; a cut called as a term has no effect."
+pl_metacut(ld::PL_local_data{T}) where {T} = FTRUE
+
 # PORT: pl-pro.c BeginPredDefs as PL_predicates_from_pro
-# DIVERGES: the registered entries only (upstream's table has eight, pl-pro.c:1060-1069). `break/0` is registered here, where
+# DIVERGES: the registered entries only (upstream's table has nine, pl-pro.c:1055-1065). `break/0` is registered here, where
 # upstream's pl-ext.c has it (`FRG("break", 0, pl_break, 0)`, pl-ext.c:108), next to the function it calls.
 "pl-pro.c's registration table (`BeginPredDefs(pro)`): the registered entries."
 const PL_predicates_from_pro = (
@@ -631,5 +688,10 @@ const PL_predicates_from_pro = (
     ),
     PL_extension("\$notrace", 2, pl_notrace2_va, PL_FA_VARARGS | PL_FA_NOTRACE),
     PL_extension("\$restore_trace", 2, pl_restore_trace2_va, PL_FA_VARARGS | PL_FA_NOTRACE),
+    PL_extension(
+        "\$notrace", 1, pl_notrace1_va,
+        PL_FA_VARARGS | PL_FA_TRANSPARENT | PL_FA_NOTRACE
+    ),
+    PL_extension("\$can_yield", 0, pl_can_yield0_va, PL_FA_VARARGS),
     PL_extension("break", 0, pl_break_va, PL_FA_VARARGS)
 )

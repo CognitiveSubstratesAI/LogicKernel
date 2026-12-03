@@ -147,8 +147,8 @@ end
     a < b ? CMP_LESS : (a > b ? CMP_GREATER : CMP_EQUAL)
 
 # PORT: pl-bisim.c cmp_leaf
-# DIVERGES: `a`, `b` are locations of the leaf cells; the standard order is `compareStandard_cells`, which cannot
-# fail (no CMP_ERROR case).
+# DIVERGES: `a`, `b` are locations of the leaf cells; the standard order is `compareStandard_cells`, which answers
+# `CMP_ERROR` only for a cyclic pair under the flag `incomparable` = `error`: a leaf is no compound, so never here.
 "Order two leaves: variables first, by address, then by `compareStandard` (pl-bisim.c)."
 function cmp_leaf(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int where {T}
     wa, wb = ld.gstack[a], ld.gstack[b]

@@ -66,8 +66,9 @@ SPEC=(
     'abo''rted'
     '"abo''rt"'
     'separate seg''ments in the path'
+    'EXCEPT_ABO''RT'
 )
-SPEC_N=13
+SPEC_N=14
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -159,6 +160,14 @@ done
 refused "the goal with a glued letter is not the goal" "${ABO}/0x"
 refused "the goal with a second digit is not the goal" "${ABO}/00"
 refused "a token beside a glued one: the glued one stays" "${D0164_ALLOW[0]} x${D0164_ALLOW[0]}y"
+# the upstream exception-class enum value (pl-thread.jl, the THC1 mutant list): allowed as a whole token, refused when glued
+EXA="EXCEPT_${ABO^^}"
+allowed "the enum value in a comparison" "classify_exception(ld, ex) >= ${EXA} && (doprint = false)"
+allowed "the enum value in an equality test" "elseif classify_exception(ld, ex) == ${EXA} &&"
+refused "the enum value with a glued suffix is not the token" "classify_exception(ld, ex) >= ${EXA}ED"
+refused "the enum value with a glued prefix is not the token" "classify_exception(ld, ex) >= NO_${EXA}"
+refused "the enum value beside a strong term" "${EXA} and the ${CRA} of the stack"
+refused "a prose word without the prefix is not the token" "the ${ABO^^} class"
 
 # --- 6b. the `ABOed` ADD variant (audit D-0656 item 1: token ADDED beside the phrase, list not shortened) -------
 # The phrase entry and the token entry are BOTH on the list (entries 9 and 10). A pure add would let the token delete

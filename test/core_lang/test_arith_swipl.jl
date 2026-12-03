@@ -1576,14 +1576,15 @@ const _A_TOOBIG = Any[
     end
 end
 
-# random/1: swipl's generator is not reproducible (no set_random/1 yet), so only the range, the
-# spread and the shape of the answer are checked; the errors are in the pinned table above.
+# random/1, unseeded: only the range, the spread and the shape of the answer are checked here (the
+# stream after set_random(seed(N)) is compared with swipl's in test_arith_random_swipl.jl); the errors
+# are in the pinned table above.
 @testset "arith-b: random/1 — the range, every value, a big bound" begin
     draw(n, k) = [lk_value(_ais(_af(:random, _ag(n)))) for _ in 1:k]
     d = draw(10, 400)
     @test all(v -> 0 <= v < 10, d) && Set(d) == Set(0:9)
     @test Set(draw(2, 100)) == Set(0:1) && Set(draw(3, 200)) == Set(0:2)
-    d = draw(2^62 + 1, 100)                              # the mask is 63 bits: redraws are rare
+    d = draw(2^62 + 1, 100)                              # 63 bits, redrawn while not below it
     @test all(v -> 0 <= v <= 2^62, d) && length(Set(d)) > 90
     d = draw(2^40, 100)
     @test all(v -> 0 <= v < 2^40, d) && any(v -> v >= 2^32, d) && length(Set(d)) > 90
@@ -1623,8 +1624,8 @@ end
 # `float_overflow`; `nexttoward(inf, inf)` is `float_overflow`; `acosh(0.5)` and `atanh(2)` are
 # `undefined`, `atanh(1)` is `float_overflow`; `tanh(nan)` is `undefined`; `rdiv/2`'s zero divisor
 # is named `(/)/2`, its type error `rdiv/2`.
-# NOT in this table: `random_float/0` (not reproducible: its own testset) and `roundtoward/2` (NOT
-# PORTED, below). `powm/3` with a float argument is in it since BP2 (upstream 1582e8b37): the error.
+# NOT in this table: `random_float/0` (not reproducible: its own testset) and `roundtoward/2` (AR1:
+# its own testset, below). `powm/3` with a float argument is in it since BP2 (upstream 1582e8b37): the error.
 const _A_ARITHC_CASES = Any[
     # rational/1
     (:rational, 0), (:rational, 5), (:rational, -3), (:rational, typemin(Int64)),
@@ -2973,8 +2974,8 @@ const _A_ARITHC_FUNCS = (
         count(startswith("err:"), _A_ARITHC_EXPECT) > 200
 end
 
-# random_float/0: swipl's generator is not reproducible (no set_random/1 yet), so only the range, the
-# spread, the 53-bit fraction and the two forms (an atom, and a compound with no arguments) are checked.
+# random_float/0, unseeded: only the range, the spread, the 53-bit fraction and the two forms (an atom,
+# and a compound with no arguments) are checked here (seeded streams: test_arith_random_swipl.jl).
 @testset "arith-c: random_float/0 — in (0.0, 1.0), spread, a 53-bit fraction" begin
     draw(k) = [lk_value(_ais(_as(:random_float))) for _ in 1:k]
     d = draw(400)
@@ -2982,7 +2983,19 @@ end
     @test length(Set(d)) > 395
     @test 0.4 < sum(d) / length(d) < 0.6
     @test count(<(0.5), d) in 150:250
-    @test count(v -> (v * 2.0^53) % 2.0 == 1.0, d) > 100       # the lowest of 53 bits is used
+    # the lowest of 53 bits is used. `mpf_get_d` keeps 53 SIGNIFICANT bits of x * 2^-64, so a draw
+    # of at least 0.5 has the bit at 2^-53 set half the time: a quarter of ALL draws are both at
+    # least 0.5 and have it set (derived 1/4; swipl 10.1.20, set_random(seed(20261130)), 3000000
+    # draws: 0.2501). More than 50 of 400 fails by chance with probability 4.3e-10.
+    lowbit_used(ds) = count(v -> v >= 0.5 && (v * 2.0^53) % 2.0 == 1.0, ds) > 50
+    # the counter-check: the same draws from a generator that never sets that bit, made without
+    # the predicate above (each draw truncated to the 2^-52 grid). The copy keeps every draw on
+    # its side of 0.5, so only the bit can turn the verdict
+    cleared = [trunc(v * 2.0^52) / 2.0^52 for v in d]
+    @test !isempty(d) && length(cleared) == length(d) && cleared != d
+    @test count(>=(0.5), d) > 50 && count(>=(0.5), cleared) == count(>=(0.5), d)
+    @test lowbit_used(d)
+    @test !lowbit_used(cleared)
     @test all(
         v -> 0.0 < v < 1.0, [lk_value(_ais(_af(:random_float))) for _ in 1:50]
     )
@@ -2992,20 +3005,18 @@ end
     )
 end
 
-# roundtoward/2 is NOT PORTED: the kernel has no rounding mode but to nearest, so a call is not
-# evaluable (swipl evaluates it, `X is roundtoward(2.5, to_nearest)` is 2.5, and sets the hardware mode
-# for its first argument). The arguments are evaluated first, the last one first: an atom mode is
-# `to_nearest/0`, not evaluable, a number reaches the function itself. A KNOWN DIFFERENCE, pinned to
-# the kernel's answer; the live testset at the end of this file pins swipl's. Checklist: when the
-# rounding modes land (a subsystem of its own), port `ar_roundtoward` and `set_roundtoward` and move
-# these rows to `_A_ARITHC_CASES`.
-@testset "arith-c: roundtoward/2 is not evaluable (NOT PORTED, known difference)" begin
+# roundtoward/2 (AR1, ar_roundtoward and set_roundtoward): the first argument is evaluated in the mode the
+# second names. A number is no mode: type_error(atom, 3); an atom that names none:
+# domain_error(round, foo); both with the context of is/2. The expected terms are swipl's at the pin
+# (10.1.20, 18168e62); the live testset at the end of this file asks swipl again for the first two rows.
+# The directed rounding itself is test_arith_round_swipl.jl's.
+@testset "arith-c: roundtoward/2 — swipl's answers" begin
     isctx = _aenc(_af(:(:), _as(:system), _af(:/, _as(:is), _ag(2))))
-    ev(f, n) = _aenc(_af(:type_error, _as(:evaluable), _af(:/, _as(f), _ag(n))))
     @test _aoutcome_of((:roundtoward, 2.5, 3)) ==
-        "err:" * ev(:roundtoward, 2) * "@" * isctx * "@_"
-    @test _aoutcome_of((:roundtoward, 2.5, :to_nearest)) ==
-        "err:" * ev(:to_nearest, 0) * "@" * isctx * "@_"
+        "err:" * _aenc(_af(:type_error, _as(:atom), _ag(3))) * "@" * isctx * "@_"
+    @test _aoutcome_of((:roundtoward, 2.5, :to_nearest)) == "ok:F4004000000000000"
+    @test _aoutcome_of((:roundtoward, 2.5, :foo)) ==
+        "err:" * _aenc(_af(:domain_error, _as(:round), _as(:foo))) * "@" * isctx * "@_"
 end
 
 # ── the live differential ────────────────────────────────────────────────────────────────────────

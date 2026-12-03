@@ -18,8 +18,9 @@
 #     tag, and written with `mk_gnd`; the V_INTEGER/V_MPZ split is `Int64`, where upstream's is the
 #     tagged range (±2^56). That changes the storage only: the values, and every operation on them,
 #     are the same.
-#   * The rounding mode is always to nearest: nothing sets another (`roundtoward/2` is not ported),
-#     so only `FE_TONEAREST`'s branch of a `fegetround()` switch is kept.
+#   * The rounding mode is the hardware's, as upstream's (`fegetround`/`fesetround`, below): `roundtoward/2` and the
+#     `float_rounding` flag set it for the duration of an evaluation (`evalExpression_cells`'s scope, pl-arith.jl), so
+#     the `fegetround()` switches of `mpz_to_double` and `mpz_fdiv` keep all four branches.
 
 # ── reading a term (pl-gmp.h, pl-gmp.c) ──────────────────────────────────────────────────────────
 # PORT: pl-gmp.h get_rational
@@ -286,6 +287,97 @@ const MPZ_MAX_BYTES = typemax(UInt64) ÷ 8 - 1024
 "The largest big integer, in bytes, the kernel creates (pl-gmp.h): the stack limit or GMP's."
 maxBigIntSize(ld::PL_local_data)::UInt64 = min(UInt64(ld.stacks_limit) * 8, MPZ_MAX_BYTES)
 
+# ── max_integer_size (pl-gmp.c) ──────────────────────────────────────────────────────────────────
+# PORT: pl-gmp.h MPZ_LIMB_SIZE
+# DIVERGES: the limbs of the magnitude from its bit length (`mpz_sizeinbase`), where upstream reads `abs(_mp_size)`: the same
+# count for a nonzero integer (a zero is one limb here, none there; no limit compares to it).
+"The number of 64-bit limbs of the magnitude of `x` (pl-gmp.h `MPZ_LIMB_SIZE`, unsigned)."
+_mpz_limbs(x::BigInt)::UInt64 = UInt64(cld(ndigits(x; base = 2), 64))
+
+# PORT: pl-gmp.c gmp_too_big
+# DIVERGES: only the case `GMP_TB_RESTRAINT`, the flag `max_integer_size` crossed; the case `GMP_TB_STACK` is
+# `int_too_big` (pl-arith.jl) and `GMP_TB_MALLOC` has no counterpart (Julia's allocator raises its own error). Upstream
+# longjmps out of GMP's allocator; here the caller returns false. The value in the ball is the limit as the C's implicit
+# `size_t` to `int64_t` conversion gives it (a limit past 2^63 wraps, as there).
+"Raise `resource_error(tripwire(max_integer_size, Max))` (pl-gmp.c `gmp_too_big(GMP_TB_RESTRAINT)`); false."
+function gmp_too_big(ld::PL_local_data{T})::Bool where {T}
+    max = number()
+    max.type = V_INTEGER
+    max.i = reinterpret(Int64, ld.gmp_max_integer_size)
+    return PL_error(
+        ld, "", 0, "requires more than max_integer_size bytes", ERR_AR_TRIPWIRE,
+        mk_sym(T, :max_integer_size), max
+    )
+end
+
+# PORT: pl-gmp.c gmp_check_size
+# DIVERGES: the part of `gmp_check_size` that tests `LD->gmp.max_integer_size`; its second test, the global stack limit,
+# is `int_bits_ok`/`int_too_big` in pl-arith.jl. Upstream calls it from `mp_alloc`, GMP's allocator, for every block GMP
+# asks for; Julia's BigInt allocates by itself, so the callers are the integer size checks (`check_int_bits`) and
+# `gmp_check_number` on the result of a function. The path to close it: a BigInt-free number layer that allocates through the engine.
+"Whether a block of `bytes` is within `max_integer_size` (pl-gmp.c `gmp_check_size`): at most 1000 bytes always is; else raise the tripwire and return false."
+function gmp_check_size_limit(ld::PL_local_data, bytes::UInt64)::Bool
+    bytes <= 1000 && return true
+    bytes > ld.gmp_max_integer_size && return gmp_too_big(ld)
+    return true
+end
+
+# ORIGINAL: the size of a function's result against `max_integer_size`: the bytes of the limbs of an integer plus `extra`
+# limbs, or of a rational's numerator and denominator. Measured on swipl 10.1.20 (GMP's allocation of the result): an integer
+# result of `+`, `-` (binary), `<<` and `>>` is allocated one limb larger than it is (`extra` = 1: `1<<7999`, 125 limbs, raises
+# under 1000 bytes; `(1<<4000)*(1<<4000)+1` raises under 1008, the product alone does not), every other function's result and
+# each part of a rational are their limbs (`rdiv(1<<4000,3)*rdiv(1<<4000,3)`, a numerator of 126 limbs: raises under 1007, passes
+# under 1008). The intermediate blocks of a function (`2**8000` raises under 1024) are not modelled: see `gmp_check_size_limit`.
+"Whether the integer or rational `r` is within `max_integer_size` (the tripwire is raised otherwise); true for any other type."
+function gmp_check_number(ld::PL_local_data, r::number, extra::UInt64 = UInt64(0))::Bool
+    ld.gmp_max_integer_size == typemax(UInt64) && return true
+    t = r.type
+    if t === V_MPZ
+        return gmp_check_size_limit(ld, (_mpz_limbs(r.mpz) + extra) * 8)
+    elseif t === V_MPQ
+        gmp_check_size_limit(ld, _mpz_limbs(r.mpq.num) * 8) || return false
+        return gmp_check_size_limit(ld, _mpz_limbs(r.mpq.den) * 8)
+    end
+    return true
+end
+
+# ── the rounding mode (<fenv.h>) ─────────────────────────────────────────────────────────────────
+# ORIGINAL: C's `FE_TONEAREST`, `FE_UPWARD`, `FE_DOWNWARD`, `FE_TOWARDZERO`, `fegetround()` and `fesetround()`, which
+# the rounding code of pl-gmp.c and pl-arith.c calls. The constants are Julia's own of the running platform
+# (`Base.Rounding.JL_FE_*`, from `jl_get_fenv_consts`: the libm values), `Int`s; the two functions are DIRECT ccalls to
+# libm's `fegetround` and `fesetround` (`Cint` in and out), the C's calls: `Base.Rounding.rounding_raw`/`setrounding_raw`
+# reach the same libm through `jl_get_fenv_rounding`/`jl_set_fenv_rounding`, which AllocCheck reports as allocating.
+# DIVERGES: the kernel's mode is an `Int` (the `Cint` is widened, and narrowed with `%`, a truncation that never throws);
+# Julia has no other entry to the Float64 mode (`setrounding(Float64, ...)` is a MethodError: only BigFloat has one). A mode other than to nearest
+# is held ONLY for the duration of an arithmetic evaluation (`evalExpression_cells`, pl-arith.jl, restores it in a
+# `finally`), never across calls: swipl leaves the hardware mode set, and the rest of the Julia runtime would run in it.
+# Julia's compiler does not model the mode: a float operation with literal (constant) operands may be folded in to_nearest at
+# compile time, and operations are not ordered against `fesetround`; the walk's operands are run-time values, so each `+ - * /`
+# and `sqrt` reaches the hardware at its place (what the rows of test_arith_round_swipl.jl check).
+"The C `FE_TONEAREST` of this platform (<fenv.h>): round to nearest."
+const FE_TONEAREST = Int(Base.Rounding.JL_FE_TONEAREST)
+"The C `FE_UPWARD` of this platform (<fenv.h>): round toward positive infinity."
+const FE_UPWARD = Int(Base.Rounding.JL_FE_UPWARD)
+"The C `FE_DOWNWARD` of this platform (<fenv.h>): round toward negative infinity."
+const FE_DOWNWARD = Int(Base.Rounding.JL_FE_DOWNWARD)
+"The C `FE_TOWARDZERO` of this platform (<fenv.h>): round toward zero."
+const FE_TOWARDZERO = Int(Base.Rounding.JL_FE_TOWARDZERO)
+
+"The floating point rounding mode in effect, one of the `FE_*` (`fegetround()` of <fenv.h>)."
+fegetround()::Int = Int(ccall(:fegetround, Cint, ()))
+
+"Set the floating point rounding mode to the `FE_*` `mode` (`fesetround()` of <fenv.h>); 0 on success."
+fesetround(mode::Int)::Int = Int(ccall(:fesetround, Cint, (Cint,), mode % Cint))
+
+# ORIGINAL: `nexttoward(x, y)` of <math.h> for doubles: `y` when `x == y`, a NaN when either is one, else the neighbour of `x`
+# towards `y` (`nextfloat` and `prevfloat` are integer operations: the rounding mode does not touch them).
+"C's `nexttoward(x, y)` on doubles: the float next to `x` in the direction of `y`."
+function nexttoward(x::Float64, y::Float64)::Float64
+    (isnan(x) || isnan(y)) && return x + y
+    x == y && return y
+    return y > x ? nextfloat(x) : prevfloat(x)
+end
+
 # ── to double (pl-gmp.c) ─────────────────────────────────────────────────────────────────────────
 # GMP's `mpz_get_d` truncates; `mpz_tstbit` reads two's complement — Julia's `>>` on a BigInt is
 # arithmetic, so `isodd(a >> i)` is that bit. `mpz_sizeinbase(a, 2)` is `ndigits(a; base=2)`,
@@ -305,7 +397,7 @@ _mpz_tstbit(a::BigInt, i::Integer)::Bool = isodd(a >> i)
 _sa_minus_scan1(a::BigInt, sa::Int)::Int = iszero(a) ? 2 : sa - trailing_zeros(a)
 
 # PORT: pl-gmp.c mpz_to_double
-"`a` (not 0) as the nearest double (pl-gmp.c): `mpz_get_d`'s truncation corrected."
+"`a` (not 0) as a double rounded as the rounding mode says (pl-gmp.c): `mpz_get_d`'s truncation corrected."
 function mpz_to_double(a::BigInt)::Float64
     d = _mpz_get_d(a)                                       # truncated, note: a != 0
     sa = ndigits(a; base=2)
@@ -314,22 +406,57 @@ function mpz_to_double(a::BigInt)::Float64
     na = trailing_zeros(a)
     bit54 = _mpz_tstbit(a, sa - 54)
     trailing = na >= sa - 54                                # trailing_zeros
-    if d > 0                                                # FE_TONEAREST
-        if !bit54
-        elseif !trailing || _mpz_tstbit(a, sa - 53)
-            d = nextfloat(d)                                # nexttoward(d, INFINITY)
+    mode = fegetround()                                     # all uses of nexttoward can overflow
+    if mode == FE_TONEAREST
+        if d > 0
+            if !bit54
+            elseif !trailing || _mpz_tstbit(a, sa - 53)
+                d = nextfloat(d)                            # nexttoward(d, INFINITY)
+            end
+        else
+            if bit54 && !trailing                           # d is negative
+            elseif !trailing || !_mpz_tstbit(a, sa - 53)
+                d = prevfloat(d)                            # nexttoward(d, -INFINITY)
+            end
         end
-    else
-        if bit54 && !trailing                               # d is negative
-        elseif !trailing || !_mpz_tstbit(a, sa - 53)
-            d = prevfloat(d)                                # nexttoward(d, -INFINITY)
+    elseif mode == FE_UPWARD
+        if d > 0 && (!trailing || bit54)
+            d = nextfloat(d)
         end
-    end
+    elseif mode == FE_DOWNWARD
+        if d < 0 && (!trailing || bit54)
+            d = prevfloat(d)
+        end
+    end                                                     # FE_TOWARDZERO: truncated by mpz_get_d
     return d
 end
 
+# ORIGINAL: C's `ldexp(d, e)` (glibc `scalbn`) in a rounding mode, for a finite non-zero `d`. Julia's `ldexp` answers the
+# signed infinity for an overflow and the signed zero for an underflow in EVERY mode; glibc answers `huge*copysign(huge, d)`
+# and `tiny*copysign(tiny, d)`, which the mode decides: an overflow is `floatmax` when the mode rounds toward zero (to_zero,
+# or to_positive for a negative `d`, to_negative for a positive one), an underflow is the smallest subnormal when the mode
+# rounds away from zero (to_positive for a positive `d`, to_negative for a negative one). A result in range, or a subnormal
+# one (rounded by Julia's own multiplication, which the hardware mode reaches), is `ldexp`'s.
+"`ldexp(d, e)` as C's does in the rounding mode in effect (glibc `scalbn`): the overflow and underflow answers follow the mode."
+function _ldexp_mode(d::Float64, e::Int)::Float64
+    r = ldexp(d, e)
+    if isinf(r)                                             # overflow
+        mode = fegetround()
+        if mode == FE_TOWARDZERO || (mode == FE_UPWARD && d < 0) ||
+            (mode == FE_DOWNWARD && d > 0)
+            return copysign(floatmax(Float64), d)
+        end
+    elseif iszero(r)                                        # underflow (d is not 0)
+        mode = fegetround()
+        if (mode == FE_UPWARD && d > 0) || (mode == FE_DOWNWARD && d < 0)
+            return copysign(nextfloat(0.0), d)
+        end
+    end
+    return r
+end
+
 # PORT: pl-gmp.c mpz_fdiv
-"`a / b` as the nearest double (pl-gmp.c), from the gmp-devel list's algorithm."
+"`a / b` as a double rounded as the rounding mode says (pl-gmp.c), from the gmp-devel list's algorithm."
 function mpz_fdiv(a::BigInt, b::BigInt)::Float64
     sa = ndigits(a; base=2)
     sb = ndigits(b; base=2)
@@ -355,18 +482,29 @@ function mpz_fdiv(a::BigInt, b::BigInt)::Float64
     aa = aa << 54
     sb += 54
     aa, bb = divrem(aa, bb)                                 # mpz_tdiv_qr
-    if !isodd(aa)                                           # FE_TONEAREST
-    elseif !iszero(bb)
-        aa = aa > 0 ? aa + 1 : aa - 1
-    else                                                    # mid case: round to even
-        if !_mpz_tstbit(aa, 1)
-            aa = aa > 0 ? aa - 1 : aa + 1
-        else
+    mode = fegetround()
+    if mode == FE_TONEAREST
+        if !isodd(aa)
+        elseif !iszero(bb)
             aa = aa > 0 ? aa + 1 : aa - 1
+        else                                                # mid case: round to even
+            if !_mpz_tstbit(aa, 1)
+                aa = aa > 0 ? aa - 1 : aa + 1
+            else
+                aa = aa > 0 ? aa + 1 : aa - 1
+            end
         end
-    end
+    elseif mode == FE_UPWARD                                # negative aa defers to truncate (mpz_get_d)
+        if aa > 0 && (!iszero(bb) || isodd(aa))
+            aa += 2
+        end
+    elseif mode == FE_DOWNWARD                              # positive aa defers to truncate (mpz_get_d)
+        if aa < 0 && (!iszero(bb) || isodd(aa))
+            aa -= 2
+        end
+    end                                                     # FE_TOWARDZERO: truncation performed by mpz_get_d
     d = _mpz_get_d(aa)                                      # exact
-    return ldexp(d, sa - sb)
+    return _ldexp_mode(d, sa - sb)
 end
 
 # PORT: pl-gmp.c mpq_to_double
@@ -615,4 +753,120 @@ function mpz_root(x::BigInt, n::UInt64)::Tuple{BigInt, Bool}
         y = t
     end
     return (y, y^k == x)
+end
+
+# ── export (pl-gmp.c, FAST-1b: the byte form of an external record) ──────────────────────────────
+# PORT: pl-gmp.h MPZ_STACK_EXTRA
+# DIVERGES: the GMP build's value (`O_GMP`: 1, the oracle swipl has `gmp_version` 6 and no `libbf_version`; `O_BF`'s is 2); the kernel has no stack form,
+# the constant only counts the global-stack cells an external record's header states (`compile_info.size`).
+"The extra cells an mpz takes on upstream's global stack, over its limbs (pl-gmp.c, `O_GMP`)."
+const MPZ_STACK_EXTRA = 1
+
+# PORT: pl-gmp.c mpz_wsize
+# DIVERGES: the value's limb count (GMP's `abs(_mp_size)`, 64-bit limbs) times 8 bytes over 8: the limbs, in
+# words; no `s` out-parameter (the byte size).
+"The words an integer's limbs take on upstream's global stack (pl-gmp.c): its 64-bit limbs."
+mpz_wsize(mpz::BigInt)::Int = iszero(mpz) ? 0 : (ndigits(abs(mpz); base=2) + 63) ÷ 64
+
+# PORT: pl-gmp.c add_mpz_size_buffer
+# DIVERGES: the bytes go to a `Vector{UInt8}` (upstream: `*b->top++`).
+"Add the 4-byte big-endian header of `±size` (negative iff `mpz` is) to `b` (pl-gmp.c)."
+function add_mpz_size_buffer(b::Vector{UInt8}, mpz::BigInt, size::Int)::Nothing
+    hdrsize = mpz < 0 ? -size : size
+    push!(b, ((hdrsize >> 24) & 0xff) % UInt8)
+    push!(b, ((hdrsize >> 16) & 0xff) % UInt8)
+    push!(b, ((hdrsize >> 8) & 0xff) % UInt8)
+    push!(b, (hdrsize & 0xff) % UInt8)
+    return nothing
+end
+
+# PORT: pl-gmp.c add_mpz_bits_buffer
+# DIVERGES: `mpz_export(…, 1, 1, 1, 0, …)` (most significant first, 1-byte units, big-endian) is the
+# big-endian digits of the magnitude, `size` of them.
+"Add the `size` bytes of `|mpz|`, most significant first, to `b` (pl-gmp.c)."
+function add_mpz_bits_buffer(b::Vector{UInt8}, mpz::BigInt, size::Int)::Nothing
+    append!(b, UInt8.(reverse(digits(abs(mpz); base=256, pad=size))))
+    return nothing
+end
+
+# PORT: pl-gmp.c addMPZToBuffer
+"Add `mpz` in a machine independent form to `b`: the byte count as a 4-byte big-endian header, then the bytes (pl-gmp.c)."
+function addMPZToBuffer(b::Vector{UInt8}, mpz::BigInt)::Nothing
+    size = (ndigits(abs(mpz); base=2) + 7) ÷ 8              # (mpz_sizeinbase(mpz, 2)+7)/8
+    add_mpz_size_buffer(b, mpz, size)
+    add_mpz_bits_buffer(b, mpz, size)
+    return nothing
+end
+
+# PORT: pl-gmp.c addMPQToBuffer
+"Add `mpq` in a machine independent form to `b`: the two headers, then the two bit patterns (pl-gmp.c)."
+function addMPQToBuffer(b::Vector{UInt8}, mpq::Rational{BigInt})::Nothing
+    num = numerator(mpq)
+    den = denominator(mpq)
+    num_size = (ndigits(abs(num); base=2) + 7) ÷ 8
+    den_size = (ndigits(abs(den); base=2) + 7) ÷ 8
+    add_mpz_size_buffer(b, num, num_size)
+    add_mpz_size_buffer(b, den, den_size)
+    add_mpz_bits_buffer(b, num, num_size)
+    add_mpz_bits_buffer(b, den, den_size)
+    return nothing
+end
+
+# ── import (pl-gmp.c, FAST-2: an integer or rational read from an external record's bytes) ───────
+# PORT: pl-gmp.c load_mpz_size
+# DIVERGES: the record is a `Vector{UInt8}` read at the 1-based index `pos`; the position after the header is
+# returned with the size, a read past the end is a `BoundsError` (the caller's `PL_recorded_external` fails on it).
+"The signed size in the 4-byte big-endian header at `pos` of `data`, and the position after it (pl-gmp.c)."
+function load_mpz_size(data::Vector{UInt8}, pos::Int)::Tuple{Int,Int}
+    usize =
+        (UInt32(data[pos]) << 24) | (UInt32(data[pos + 1]) << 16) |
+        (UInt32(data[pos + 2]) << 8) | UInt32(data[pos + 3])
+    return (Int(reinterpret(Int32, usize)), pos + 4)
+end
+
+# PORT: pl-gmp.c load_abs_mpz_size
+# DIVERGES: the sign is returned as a `Bool`; the position after the header is the third value.
+"The byte count and sign of the header at `pos` of `data`, and the position after it (pl-gmp.c)."
+function load_abs_mpz_size(data::Vector{UInt8}, pos::Int)::Tuple{Int,Bool,Int}
+    size, next = load_mpz_size(data, pos)
+    return size < 0 ? (-size, true, next) : (size, false, next)
+end
+
+# PORT: pl-gmp.c load_mpz_bits
+# DIVERGES: the big-endian bytes are the magnitude of the result (`mpz_import(…, 1, 1, 1, 0, …)` inverse of
+# `add_mpz_bits_buffer`), whose sign the caller applies; the cells upstream fills with the limbs are the caller's
+# layout. A record shorter than `size` bytes is a `BoundsError`.
+"The `size` bytes at `pos` of `data` as a non-negative integer, and the position after them (pl-gmp.c)."
+function load_mpz_bits(data::Vector{UInt8}, pos::Int, size::Int)::Tuple{BigInt,Int}
+    size == 0 && return (BigInt(0), pos)
+    stop = pos + size - 1
+    stop <= length(data) || throw(BoundsError(data, stop))
+    return (parse(BigInt, bytes2hex(view(data, pos:stop)); base=16), pos + size)
+end
+
+# PORT: pl-gmp.c loadMPZFromCharp
+# DIVERGES: the VALUE is returned, with the position after the integer and the number of global-stack cells it takes on
+# upstream's stack (limbs in words, header and trailer, `MPZ_STACK_EXTRA`); the caller lays the cells out. Upstream's
+# `O_BF` limb count is the GMP build's (64-bit limbs).
+"The integer stored at `pos` of `data`: its value, the position after it and its cells (pl-gmp.c)."
+function loadMPZFromCharp(data::Vector{UInt8}, pos::Int)::Tuple{BigInt,Int,Int}
+    size, neg, next = load_abs_mpz_size(data, pos)
+    limbsize = (size + 7) ÷ 8                               # (size+sizeof(mp_limb_t)-1)/sizeof(mp_limb_t)
+    wsize = limbsize                                        # a limb is a word
+    mag, next = load_mpz_bits(data, next, size)
+    return (neg ? -mag : mag, next, wsize + 2 + MPZ_STACK_EXTRA)
+end
+
+# PORT: pl-gmp.c loadMPQFromCharp
+# DIVERGES: as `loadMPZFromCharp`: the numerator and the denominator are returned apart (a denominator of 0 is the
+# caller's to refuse), with the position after them and the cells the pair takes on upstream's stack.
+"The rational stored at `pos` of `data`: numerator, denominator, the position after it and its cells (pl-gmp.c)."
+function loadMPQFromCharp(data::Vector{UInt8}, pos::Int)::Tuple{BigInt,BigInt,Int,Int}
+    num_size, num_neg, next = load_abs_mpz_size(data, pos)
+    den_size, den_neg, next = load_abs_mpz_size(data, next)
+    num_wsize = (num_size + 7) ÷ 8
+    den_wsize = (den_size + 7) ÷ 8
+    num, next = load_mpz_bits(data, next, num_size)
+    den, next = load_mpz_bits(data, next, den_size)
+    return (num_neg ? -num : num, den_neg ? -den : den, next, num_wsize + den_wsize + 2 + 2 * MPZ_STACK_EXTRA)
 end

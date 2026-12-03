@@ -673,3 +673,31 @@ end
     @test _s2_kcall(gd, ld, "flush_output", _S2[blob])[1] === :true              # a second flush is clean
     @test _s2_kcall(gd, ld, "close", _S2[blob])[1] === :true
 end
+
+# ---- white-box: protocolling/1 and noprotocol/0 (pl-file.c:3759 and :2128, SKIP1). A fresh swipl is not protocolling: protocolling(_) fails,
+# noprotocol succeeds, and write(protocol, x) raises existence_error(stream, protocol) (test_io.pl's no_protocol_out). The stream layer has no
+# protocol/1 (it writes through the stream's `tee`), so the protocol stream is put in its slot as pl-file.c openProtocol does (`Sprotocol = s`).
+@testset "protocolling/1 and noprotocol/0 (SKIP1)" begin
+    gd = LK.PL_global_data{_S2}()
+    ld = LK.PL_local_data{_S2}(gd)
+    unbound() = mk_var(_S2, LK.fresh_var_keys!(1))
+    @test _s2_kcall(gd, ld, "protocolling", _S2[unbound()])[1] === :false
+    @test _s2_kcall(gd, ld, "noprotocol", _S2[])[1] === :true
+    @test _s2_kcall(gd, ld, "protocolling", _S2[unbound()])[1] === :false
+    st, ball = _s2_kcall(gd, ld, "write", _S2[_s2s(:protocol), _s2s(:x)])
+    @test st === :exception
+    @test sym_text(child(ball[1], 1)) == "error"
+    path = joinpath(mktempdir(), "protocol.txt")
+    st, a = _s2_kcall(gd, ld, "open", _S2[_s2s(path), _s2s(:write), unbound()])
+    @test st === :true
+    s = LK.get_stream_handle(ld, a[3], LK.SH_ALIAS | LK.SH_OUTPUT)
+    @test s isa LK.IOSTREAM
+    LK.setFileNameStream(gd, s, _s2s(path))
+    ld.IO_streams[LK.SNO_PROTOCOL + 1] = s                      # Sprotocol = s
+    st, b = _s2_kcall(gd, ld, "protocolling", _S2[unbound()])
+    @test st === :true
+    @test sym_text(b[1]) == path                                # the file's name (fileNameStream)
+    @test _s2_kcall(gd, ld, "noprotocol", _S2[])[1] === :true   # closes the protocol stream
+    @test LK.Sprotocol(ld) === nothing
+    @test _s2_kcall(gd, ld, "protocolling", _S2[unbound()])[1] === :false
+end

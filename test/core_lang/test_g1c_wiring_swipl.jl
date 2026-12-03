@@ -241,7 +241,7 @@ end
 # `handled == (the signals pending BEFORE the call) + (1 when that collection's gc_percentage > 0.2)`. When the count differs from the
 # pending number the pending bits and the percentage are printed (the diagnostic that rides on the fix tip).
 function _handled_signals_exact(ld, call)
-    pending = ld.gc.sig_pending
+    pending = (@atomic :monotonic ld.gc.sig_pending)
     n_pending = count_ones(pending)
     c0 = Int(ld.gc.stats.totals.collections)
     handled = call()
@@ -259,37 +259,37 @@ end
     gd = LK.PL_global_data{_GP}()
     ld = LK.PL_local_data{_GP}(gd)
     LK.allocGlobalCells!(ld, 4)                                       # garbage for the collection
-    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)
+    @test (@atomic :monotonic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld)
     @test LK.PL_handle_signals(ld) == 0                               # nothing pending: 0, nothing runs
     @test LK.handleSignals(ld) == 0
     c0 = Int(ld.gc.stats.totals.collections)
     @test LK.raiseGcSignal!(ld, LK.SIG_GC)
-    @test ld.gc.sig_pending == UInt64(1) << (LK.SIG_GC - LK.SIG_PROLOG_OFFSET)
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld) &&
+    @test (@atomic :monotonic ld.gc.sig_pending) == UInt64(1) << (LK.SIG_GC - LK.SIG_PROLOG_OFFSET)
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld) &&
         LK.pendingGcSignal(ld, LK.SIG_GC)
     handled, want = _handled_signals_exact(ld, () -> LK.handleSignals(ld))
     @test handled == want && handled >= 1                             # one signal handled (+ SIG_TUNE_GC when the collection took > 20%)
-    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)
-    @test (ld.alerted & LK.ALERT_SIGNAL) == 0                         # updateAlerted after `done`
+    @test (@atomic :monotonic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld)
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0   # updateAlerted after `done`
     @test Int(ld.gc.stats.totals.collections) == c0 + 1               # gc_handler ran the collector once
     # through PL_handle_signals
     @test LK.raiseGcSignal!(ld, LK.SIG_GC)
     handled, want = _handled_signals_exact(ld, () -> LK.PL_handle_signals(ld))
     @test handled == want && handled >= 1
-    @test ld.gc.sig_pending == 0 && (ld.alerted & LK.ALERT_SIGNAL) == 0
+    @test (@atomic :monotonic ld.gc.sig_pending) == 0 && ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0
     @test Int(ld.gc.stats.totals.collections) == c0 + 2
     # G1C-S3 (D-0994): garbageCollect's own PL_clearsig(SIG_GC) (src/pl-gcdriver.jl:409) recomputes `alerted`, so the SIG_GC rows above cannot
     # see handleSignals' `if ( done ) updateAlerted(LD)`. The signals whose handler clears nothing can: (a) the LAST pending signal served ->
     # `alerted` and ALERT_SIGNAL are cleared. SIG_TUNE_GC (no prolog:tune_gc/3 defined: its handler is a no-op) and SIG_GC with the collector
     # blocked (garbageCollect returns before its clearsig) both leave the bit set when handleSignals does not recompute.
-    @test LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC) && (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC) && ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) != 0
     @test LK.handleSignals(ld) == 1
-    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld) &&
-        (ld.alerted & LK.ALERT_SIGNAL) == 0
+    @test (@atomic :monotonic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld) &&
+        ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0
     ld.gc.status.blocked += 1
-    @test LK.raiseGcSignal!(ld, LK.SIG_GC) && (ld.alerted & LK.ALERT_SIGNAL) != 0
+    @test LK.raiseGcSignal!(ld, LK.SIG_GC) && ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) != 0
     @test LK.PL_handle_signals(ld) == 1
-    @test ld.gc.sig_pending == 0 && ld.alerted == 0
+    @test (@atomic :monotonic ld.gc.sig_pending) == 0 && (@atomic :monotonic ld.alerted) == 0
     @test Int(ld.gc.stats.totals.collections) == c0 + 2                 # blocked: the handler ran, nothing was collected
     ld.gc.status.blocked -= 1
     # an exception pending: -1, the signal kept
@@ -297,7 +297,7 @@ end
     ld.exception_term = ld.exception_bin
     @test LK.handleSignals(ld) == -1
     @test LK.pendingGcSignal(ld, LK.SIG_GC)
-    @test (ld.alerted & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld)   # (b) a signal still pending: ALERT_SIGNAL stays set (no recompute on -1 either)
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld)   # (b) a signal still pending: ALERT_SIGNAL stays set (no recompute on -1 either)
     @test Int(ld.gc.stats.totals.collections) == c0 + 2
     ld.exception_term = 0
     @test LK.clearGcSignal!(ld, LK.SIG_GC) && !LK.is_signalled(ld)
@@ -459,8 +459,8 @@ end
     @test LK.raiseGcSignal!(ld, LK.SIG_GC) && LK.is_signalled(ld)
     c0 = Int(ld.gc.stats.totals.collections)
     @test LK.assert_term!(gd, ld, t, LK.CL_END) !== nothing
-    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)              # served inside assert_term!
-    @test (ld.alerted & LK.ALERT_SIGNAL) == 0
+    @test (@atomic :monotonic ld.gc.sig_pending) == 0 && !LK.is_signalled(ld)              # served inside assert_term!
+    @test ((@atomic :monotonic ld.alerted) & LK.ALERT_SIGNAL) == 0
     @test Int(ld.gc.stats.totals.collections) == c0 + 1               # PL_handle_signals' collection, once
 end
 
@@ -496,7 +496,7 @@ function _a_query(path::String, name::String, raise_at::Int, nsol::Int)
     for i in 1:nsol
         i == raise_at && LK.raiseGcSignal!(ld, LK.SIG_GC)
         rc = LK.PL_next_solution(gd, ld, qid)
-        push!(out, (Int(rc), ld.gc.sig_pending, Int(ld.gc.stats.totals.collections) - c0))
+        push!(out, (Int(rc), (@atomic :monotonic ld.gc.sig_pending), Int(ld.gc.stats.totals.collections) - c0))
     end
     LK.PL_close_query(ld, qid)
     LK.PL_close_foreign_frame(ld, fid)

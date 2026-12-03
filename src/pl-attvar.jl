@@ -211,7 +211,7 @@ function registerWakeup(ld::PL_local_data{T}, name::Int, vw::word)::Nothing wher
         ld.gstack[h] = consPtr(wake, TAG_COMPOUND | STG_GLOBAL)  # *head = consPtr(wake, …)
         TrailAssignment!(ld, tail)                          #   TrailAssignment(tail)
         ld.gstack[tail] = makeRefG(wake + 3)                #   *tail = makeRefG(wake+3)
-        ld.alerted |= ALERT_WAKEUP                          #   LD->alerted |= ALERT_WAKEUP
+        @atomic :monotonic ld.alerted = (@atomic :monotonic ld.alerted) | ALERT_WAKEUP   #   LD->alerted |= ALERT_WAKEUP
     end
     return nothing
 end

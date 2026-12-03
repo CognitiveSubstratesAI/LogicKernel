@@ -1,0 +1,36 @@
+TEST glob_match:glob#1 passed -
+TEST glob_match:glob#2 passed -
+TEST glob_match:glob#3 passed -
+TEST glob_match:glob#4 passed -
+TEST glob_match:glob#5 passed -
+TEST glob_match:glob#6 passed -
+TEST glob_match:glob#7 passed -
+TEST glob_match:glob#8 passed -
+TEST glob_match:glob#9 passed -
+TEST glob_match:glob#10 passed -
+TEST glob_match:glob#11 passed -
+TEST glob_match:glob#12 passed -
+TEST glob_match:glob#13 passed -
+TEST glob_match:glob#14 passed -
+TEST glob_match:glob#15 passed -
+TEST glob_match:glob#16 passed -
+TEST glob_match:glob#17 passed -
+TEST glob_match:glob#18 passed -
+TEST glob_match:glob#19 passed -
+TEST glob_match:glob#20 passed -
+TEST glob_match:glob#21 passed -
+TEST glob_match:glob#22 passed -
+TEST glob_match:glob#23 passed -
+TEST glob_match:glob#24 passed -
+TEST glob_match:glob#25 passed -
+TEST glob_match:glob#26 passed -
+TEST glob_match:glob#27 passed -
+TEST glob_match:glob#28 passed -
+TEST glob_match:glob#29 passed -
+TEST glob_expand:glob#1 passed -
+TEST glob_expand:cyrillic#2 passed -
+TEST glob_expand:cyrillic#3 passed -
+TEST glob_expand:cyrillic#4 passed -
+SUMMARY passed 33 failed 0 blocked 0 skipped 0 fixme 0
+LK-RESULT script passed
+LK-RESULT summary total=33 passed=33 failed=0 timeout=0 blocked=0 fixme=0 skipped=0

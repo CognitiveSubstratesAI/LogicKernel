@@ -64,6 +64,8 @@
     ERR_PERMISSION_SSU_DEF          # Definition def (SSU1: add_ssu_clause)
     ERR_IMPORT_PROC                 # Procedure proc, atom_t dest, atom_t old (MOD5a: import/1)
     ERR_PERMISSION_VMI              # const char *vmi (CONT1: I_YIELD outside an engine)
+    ERR_INCOMPARABLE                # Word, Word (the compared pair; the flag `incomparable` = error)
+    ERR_AR_TRIPWIRE                 # atom_t tripwire, Number value (PORT-F1: max_integer_size, max_rational_size)
 end
 
 # The head of upstream's `PL_error`: nothing if an exception is pending ("do not overrule older
@@ -128,11 +130,18 @@ end
 
 # PORT: pl-error.c PL_error as PL_existence_error3
 # (the `ERR_EXISTENCE3` branch)
-# DIVERGES: a function of its own, not a `PL_error` code (no `ERR_EXISTENCE3` in the enum: one caller, sort/4's key
-# path, src/pl-list.jl) — the branch's `PL_unify_term(formal, existence_error3(type, obj, in))`.
-"Raise `error(existence_error(Type, Obj, In), …)` (pl-error.c `ERR_EXISTENCE3`); `false`."
+# DIVERGES: a function of its own, not a `PL_error` code (no `ERR_EXISTENCE3` in the enum: two callers, sort/4's key
+# path, src/pl-list.jl, and `engine_fetch/1`, src/pl-thread.jl) — the branch's `PL_unify_term(formal, existence_error3(type, obj, in))`.
+"""
+    PL_existence_error3(ld, type, obj, in[, pred, arity, msg]) -> false
+
+Raise `error(existence_error(Type, Obj, In), context(pred/arity, Msg))` (pl-error.c `ERR_EXISTENCE3`); the
+optional `pred`, `arity` and `msg` are upstream's leading arguments of `PL_error` (empty: not given), as `engine_fetch/1`
+passes them.
+"""
 function PL_existence_error3(
-    ld::PL_local_data{T}, type::T, obj::term_t, in::term_t
+    ld::PL_local_data{T}, type::T, obj::term_t, in::term_t, pred::String="",
+    arity::Int=0, msg::String=""
 )::Bool where {T}
     h = _PL_error_open(ld)
     h === nothing && return false
@@ -140,7 +149,7 @@ function PL_existence_error3(
     PL_cons_functor(
         ld, formal, _err_functor(ld, :existence_error, 3), _err_atom(ld, type), obj, in
     )
-    return _PL_error_close!(ld, caller, fid, except, formal, swi, "", 0, "")
+    return _PL_error_close!(ld, caller, fid, except, formal, swi, pred, arity, msg)
 end
 
 # PORT: pl-error.c PL_error as PL_shell_signalled_error
@@ -211,10 +220,12 @@ function PL_error(ld::PL_local_data{T}, id::PL_error_code, p1::T, p2::T)::Bool w
 end
 
 """
-    PL_error(ld, ERR_OCCURS_CHECK, var::loc, term::loc) -> false
+    PL_error(ld, ERR_OCCURS_CHECK | ERR_INCOMPARABLE, var::loc, term::loc) -> false
 
 As the form on terms, the two terms DEREFERENCED locations `(k, w, p)` (upstream's `Word`s), the
-error built on the cells through `pushWordAsTermRef` (pl-error.c; f3b-4).
+error built on the cells through `pushWordAsTermRef` (pl-error.c; f3b-4). `ERR_INCOMPARABLE` raises
+`error(representation_error(standard_order(P1, P2)), context(Name/Arity, _))` for the pair
+`compareStandard` found no order for (pl-error.c).
 """
 function PL_error(
     ld::PL_local_data{T}, id::PL_error_code, p1::Tuple{UInt8, word, Int},
@@ -223,11 +234,20 @@ function PL_error(
     h = _PL_error_open(ld)
     h === nothing && return false
     caller, fid, except, formal, swi = h
-    @assert id == ERR_OCCURS_CHECK
-    PL_cons_functor(                                    # PL_unify_term(formal, …occurs_check2,
-        ld, formal, _err_functor(ld, :occurs_check, 2),
-        pushWordAsTermRef(ld, p1), pushWordAsTermRef(ld, p2)
-    )
+    @assert id == ERR_OCCURS_CHECK || id == ERR_INCOMPARABLE
+    if id == ERR_OCCURS_CHECK
+        PL_cons_functor(                                # PL_unify_term(formal, …occurs_check2,
+            ld, formal, _err_functor(ld, :occurs_check, 2),
+            pushWordAsTermRef(ld, p1), pushWordAsTermRef(ld, p2)
+        )
+    else                                                # ERR_INCOMPARABLE: representation_error(standard_order(P1, P2))
+        inner = new_term_ref(ld)
+        PL_cons_functor(
+            ld, inner, _err_functor(ld, :standard_order, 2),
+            pushWordAsTermRef(ld, p1), pushWordAsTermRef(ld, p2)
+        )
+        PL_cons_functor(ld, formal, _err_functor(ld, :representation_error, 1), inner)
+    end
     popTermRef(ld)
     popTermRef(ld)
     return _PL_error_close!(ld, caller, fid, except, formal, swi)
@@ -268,11 +288,12 @@ function PL_error(ld::PL_local_data{T}, id::PL_error_code)::Bool where {T}
 end
 
 """
-    PL_error(ld, pred, arity, msg, ERR_AR_TYPE | ERR_AR_DOMAIN, expected, num::number) -> false
+    PL_error(ld, pred, arity, msg, ERR_AR_TYPE | ERR_AR_DOMAIN | ERR_AR_TRIPWIRE, expected, num::number) -> false
 
 Raise `error(type_error(Expected, Num), context(pred/arity, …))`, or for `ERR_AR_DOMAIN`
 `error(domain_error(Domain, Num), …)`, for the number `num` an arithmetic function cannot take
-(pl-error.c `ERR_AR_TYPE`, `ERR_AR_DOMAIN`).
+(pl-error.c `ERR_AR_TYPE`, `ERR_AR_DOMAIN`); for `ERR_AR_TRIPWIRE` `error(resource_error(tripwire(Which, Num)), …)`
+with `Which` the atom `expected` (a limit `max_integer_size` or `max_rational_size` crossed).
 """
 function PL_error(
     ld::PL_local_data{T}, pred::String, arity::Int, msg::String, id::PL_error_code,
@@ -281,13 +302,19 @@ function PL_error(
     h = _PL_error_open(ld)
     h === nothing && return false
     caller, fid, except, formal, swi = h
-    @assert id == ERR_AR_TYPE || id == ERR_AR_DOMAIN
+    @assert id == ERR_AR_TYPE || id == ERR_AR_DOMAIN || id == ERR_AR_TRIPWIRE
     actual = new_term_ref(ld)
     _PL_put_number(ld, actual, num)                                 # _PL_put_number(actual, num)
-    PL_cons_functor(
-        ld, formal, _err_functor(ld, id == ERR_AR_TYPE ? :type_error : :domain_error, 2),
-        _err_atom(ld, expected), actual
-    )
+    if id == ERR_AR_TRIPWIRE                                        # resource_error(tripwire(Which, Actual))
+        trip = new_term_ref(ld)
+        PL_cons_functor(ld, trip, _err_functor(ld, :tripwire, 2), _err_atom(ld, expected), actual)
+        PL_cons_functor(ld, formal, _err_functor(ld, :resource_error, 1), trip)
+    else
+        PL_cons_functor(
+            ld, formal, _err_functor(ld, id == ERR_AR_TYPE ? :type_error : :domain_error, 2),
+            _err_atom(ld, expected), actual
+        )
+    end
     return _PL_error_close!(ld, caller, fid, except, formal, swi, pred, arity, msg)
 end
 

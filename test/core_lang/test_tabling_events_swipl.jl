@@ -9,7 +9,8 @@
 # `as(first)` / `as(last)` order, a failing listener is ignored, a raising one makes the predicate raise, a listener that calls a
 # tabled predicate works also while a tabling evaluation is active (the tabling status is saved around the hook), the event of a
 # ground variant. wb = LK-only white-box rows of `atrie_answer_event` (a trie without a variant or without a predicate sends nothing
-# and answers true; the tabling status is back after the hook, also after a raising listener).
+# and answers true; the tabling status is back after the hook, also after a raising listener; with no listener the call takes no
+# stack cell).
 #   * Every pinned line is swipl's (swipl 10.1.20, two byte-identical runs, 2026-11-14: command and output in
 #     evidence/TAB1/ev1_verify.md of the channel); with `swipl` on PATH the live answers are compared with the pins too.
 #   * NOT ROWS (with the reason): the answer-subsumption branch of `'$tbl_monotonic_add_answer'/2` (an answer of a moded table raises
@@ -253,4 +254,72 @@ end
     @test !(tb.saved_status === nothing)
     LK.restore_tabling_status(ld, s)
     @test tb.saved_status === nothing
+end
+
+"The stack tops and the lengths of the stack and record vectors of `ld`: the one extractor of every side of the stack rows."
+function _ti_stacks(ld::LK.PL_local_data{_TI})::NamedTuple
+    return (
+        gTop=ld.gTop, lTop=ld.lTop, lMax=ld.lMax, gstack=length(ld.gstack),
+        slots=length(ld.slots), slot_values=length(ld.slot_values),
+        frames=length(ld.frames), choices=length(ld.choices),
+        fliframes=length(ld.fliframes), queries=length(ld.queries)
+    )
+end
+
+# LK-only white-box rows of the stacks around `atrie_answer_event` with NO listener (audit D-1165 (1), mutant EV1T-T1-guard): the
+# call moves no stack top and lengthens no stack vector, in one call outside a foreign frame, in 1000 calls inside one, and after
+# that frame's close (a foreign frame's close does not give global cells back, as the must-fail rows show).
+@testset "atrie_answer_event without a listener takes no stack cell (wbstack)" begin
+    gd, ld, st = _ti_load(_TI_PROGRAM)
+    @test st === :ok
+    @test _ti_ask(gd, ld, "t_wb0") == "yes"
+    cands = [
+        tr for
+        tr in gd.tries if tr.predicate !== nothing && tr.variant != 0 && tr.value_count >= 1
+    ]
+    @test length(cands) == 1
+    tr = cands[1]
+    nid = findfirst(i -> i > 1 && tr.nodes[i].value != 0, eachindex(tr.nodes))
+    @test nid !== nothing
+    def = tr.predicate
+    @test def !== nothing           # reached: the guard's first test holds, so `def.events` alone decides
+    @test def.events === nothing    # no listener
+
+    one0 = _ti_stacks(ld)           # one call outside a foreign frame
+    r_one = LK.atrie_answer_event(ld, tr, nid)
+    one1 = _ti_stacks(ld)
+    @test r_one === true
+    @test all(>(0), values(one0)) && all(>(0), values(one1))    # both sides non-empty
+    @test one1 == one0
+
+    closed0 = _ti_stacks(ld)        # 1000 calls inside one foreign frame, then its close
+    fid = LK.PL_open_foreign_frame(ld)
+    in0 = _ti_stacks(ld)
+    rs = unique([LK.atrie_answer_event(ld, tr, nid) for _ in 1:1000])
+    in1 = _ti_stacks(ld)
+    LK.PL_close_foreign_frame(ld, fid)
+    closed1 = _ti_stacks(ld)
+    @test rs == [true]
+    @test all(>(0), values(in0)) && all(>(0), values(in1))
+    @test in1 == in0
+    @test all(>(0), values(closed0)) && all(>(0), values(closed1))
+    @test closed1 == closed0
+    @test _ti_ask(gd, ld, "t_wblog") == "[]"
+
+    # must-fail rows: the same extractor sees one new term reference (a slot and a global cell, the cell still there after the
+    # close), and 10000 more of them lengthen the stacks
+    before = _ti_stacks(ld)
+    fid = LK.PL_open_foreign_frame(ld)
+    c0 = _ti_stacks(ld)
+    @test LK.PL_new_term_ref(ld) != 0
+    c1 = _ti_stacks(ld)
+    @test c1 != c0
+    @test (c1.gTop, c1.lTop) == (c0.gTop + 1, c0.lTop + 1)
+    @test all(_ -> LK.PL_new_term_ref(ld) != 0, 1:10_000)
+    c2 = _ti_stacks(ld)
+    @test c2.lMax > c0.lMax && c2.gstack > c0.gstack && c2.slots > c0.slots
+    LK.PL_close_foreign_frame(ld, fid)
+    after = _ti_stacks(ld)
+    @test after != before
+    @test after.gTop == before.gTop + 10_001 && after.lTop == before.lTop
 end

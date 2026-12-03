@@ -168,6 +168,16 @@ A marker's reason rots when the code around it moves on.
    `# NOT PORTED`, and 14 `# DIVERGES` lines still saying NOT PORTED.
 5. **S10** goes in the next chunk, with the moved head unifications.
 
+## Markers added after the sample
+
+* **NUL-ATOM-1 (2026-12-02), `src/pl-read.jl` `_atom_from_text` (and `src/term_interface.jl`
+  `_sym_encode_text`/`_sym_decode_text`):** DIVERGES(representation), class FORCED (a `Symbol`
+  cannot hold a NUL byte). An atom holding the character 0 is stored with `C0 80`, decoded by
+  `sym_text` and `sym_first_byte`, and ordered by `compareAtoms` as the text (first differing
+  byte, decode only on `C0`). Behaviour is identical on the rows of
+  `test/core_text/test_atom_nul_swipl.jl`; the path to close is a term type whose atom value is not a
+  `Symbol` (Phase 2). Verdict pending the measured run.
+
 ## The sample
 
 Line numbers are as sampled, before this audit's rewrites.

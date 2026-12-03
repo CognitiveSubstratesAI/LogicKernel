@@ -38,8 +38,8 @@
 # upstream's `c1`/`c2`): the value-level walk of this section decides finite resolved trees and never
 # answers `CMP_UNDECIDED`.
 #
-# NOT PORTED, deliberately: the `incomparable` flag's `error` value (`compare_std`), and the
-# stack-overflow retry loops. (An attributed variable orders as a variable — `compare_primitives`, AV3, row av18; unification binds it and wakes its hooks — AV3/AV4.)
+# NOT PORTED, deliberately: the stack-overflow retry loops. The `incomparable` flag's `error` value is ported
+# (`compare_std_cells`, `compareStandard_cells`, `raiseIncomparable`; the sorts of src/pl-list.jl). (An attributed variable orders as a variable — `compare_primitives`, AV3, row av18; unification binds it and wakes its hooks — AV3/AV4.)
 
 # ── results and modes (pl-incl.h `cmp_t`/`cmpex_t`, pl-prims.c `cmp_mode`) ───────────────────────
 "Standard-order result: the first term sorts before the second (pl-incl.h `CMP_LESS`)."
@@ -63,6 +63,8 @@ const CMP_NOTEQ = 2
 const CMP_UNDECIDED = 3
 "`compare_primitives` result: both terms are compound — descend (pl-incl.h `CMP_COMPOUND`)."
 const CMP_COMPOUND = -3
+"Comparison result: an exception is pending (pl-incl.h `CMP_ERROR`; here only `raiseIncomparable`'s)."
+const CMP_ERROR = -2
 "Mode: only decide equal / not equal (`==/2`) — pl-prims.c `CMP_MODE_EQUAL`."
 const CMP_MODE_EQUAL = 0
 "Mode: the full standard order (`compare/3`, `@</2`) — pl-prims.c `CMP_MODE_ORDER`."
@@ -86,11 +88,47 @@ _sign(x::Integer)::Int =
     compareAtoms(a::Symbol, b::Symbol) -> Int
 
 Atoms by their text: byte-wise, then shorter first (pl-prims.c `compareAtoms`, the text-blob
-branch). `Base.cmp` on two `Symbol`s is `strcmp`, which is exactly that order for text without NUL
-— and a Julia `Symbol` cannot contain NUL, so an upstream atom with an embedded NUL (test_bips.pl
-`zero_codes`) has no counterpart in the reference type.
+branch). The order of the two names' bytes is that order for text without NUL (`Base.cmp` on two
+`Symbol`s is `strcmp`). An atom whose text holds the character 0 is stored with `C0 80` in its
+`Symbol` (NUL-ATOM-1, term_interface.jl), and the byte `C0` is not in valid UTF-8 text, so the byte
+order is wrong only where the first differing byte of the two names is `C0`: there the two
+characters are decoded (`_compare_nul_atoms`: the character 0 is below every other character,
+above the end of the text), so the order is the text's, as upstream's `memcmp` of the bytes then
+the lengths (test_bips.pl `zero_codes`). The form is the audit's (D-1200 (2)): find the FIRST
+DIFFERING BYTE, and only when either differing byte is `C0` decode; else the byte order stands, so
+text without the character 0 costs one extra byte test. (The audit's second case, an equal prefix
+that ends inside a `C0 80` pair, cannot differ at the next byte: both names hold `80` after a `C0`.)
+Allocation-free: the names are read in place (`jl_symbol_name`, NUL-terminated), no `String` is built.
+A bench against the plain `strcmp` is owed (a Julia step).
 """
-compareAtoms(a::Symbol, b::Symbol)::Int = a === b ? CMP_EQUAL : _sign(cmp(a, b))
+function compareAtoms(a::Symbol, b::Symbol)::Int
+    a === b && return CMP_EQUAL
+    pa = Base.unsafe_convert(Ptr{UInt8}, a)
+    pb = Base.unsafe_convert(Ptr{UInt8}, b)
+    GC.@preserve a b begin
+        i = 1
+        while true                                      # the first differing byte; the names end in a 0 byte
+            x = unsafe_load(pa, i)
+            y = unsafe_load(pb, i)
+            if x !== y
+                (x === 0xc0 || y === 0xc0) && return _compare_nul_atoms(x, y)
+                return x < y ? CMP_LESS : CMP_GREATER   # a name's terminator (0) is below every byte
+            end
+            x === 0x00 && return CMP_EQUAL
+            i += 1
+        end
+    end
+end
+
+# The decode path of `compareAtoms`: the first differing bytes `x`, `y` of two names, one of them `C0` (the first byte of a
+# `C0 80` pair, the character 0). The character at that place is read from its first byte: `C0` is the character 0, the
+# terminator (0) is the end of the text, below the character 0, any other byte is a character above it (x != y and one is `C0`, so xv != yv; UTF-8's lead-byte
+# order is the code point order, the equal prefix ends on a character boundary).
+function _compare_nul_atoms(x::UInt8, y::UInt8)::Int
+    xv = x === 0xc0 ? 0 : (x === 0x00 ? -1 : Int(x))
+    yv = y === 0xc0 ? 0 : (y === 0x00 ? -1 : Int(y))
+    return xv < yv ? CMP_LESS : CMP_GREATER
+end
 
 # The whole of pl-prims.c `compareAtoms`, for an implementation's `atomic_compare` (Q1, 2026-10-03):
 # an atom is its name and whether it is a reserved symbol — the two blob types a kernel term can
@@ -726,6 +764,10 @@ const DU_ATTVAR = 0x04
         elseif isAttVar(c)                          # an attributed variable (AV1)
             return (DU_ATTVAR, c, p)
         else                                        # a value-table word, asserted (AV1)
+            # PORT: pl-trie.c trie_lookup_abstract (`consTagged(var_number, TAGEX_VAR)` in a variable
+            # cell) read by pl-prims.c ph_acyclic_mark (`deRef(p); isTerm(*p)`, via is_acyclic, pl-trie.c:1822)
+            # and pl-data.h deRef (only a reference is followed): a numbered trie variable is not a term.
+            tagex(c) == TAGEX_VAR && return (DU_CELL, word(0), p)
             _is_vword(c) || throw(_cell_word_error(p, c))
             return (DU_VALUE, c, p)
         end
@@ -1616,12 +1658,11 @@ function compare_descend_cells(
 end
 
 # PORT: pl-prims.c compare_std as compare_std_cells
-# DIVERGES: NOT PORTED: the `incomparable` flag's
-# `error` value (`raiseIncomparable`: its ball holds the cyclic pair, which `PL_raise_exception`'s
-# copy cannot resolve) — an incomparable pair keeps the fast result, as swipl's default
-# `incomparable=arbitrary` does, except in partial mode, where (as upstream) both `CMP_UNDECIDED`
-# and `CMP_INCOMPARABLE` of the slow walk replace the fast result. The culprit pair (upstream's `c1`,
-# `c2`) is two LOCATIONS in `cul[1]`, `cul[2]` (a `Vector{Int}`; `nothing` outside partial mode).
+# DIVERGES: the culprit pair (upstream's `c1`, `c2`) is two LOCATIONS in `cul[1]`, `cul[2]` (a `Vector{Int}`;
+# `nothing` where the caller wants none: equality mode, and an order comparison while the flag `incomparable` is
+# `arbitrary`, where the pair is never used). An incomparable pair keeps the fast result under
+# `incomparable=arbitrary`, as upstream's default does; in partial mode both `CMP_UNDECIDED` and
+# `CMP_INCOMPARABLE` of the slow walk replace the fast result, and with the flag `error` `CMP_INCOMPARABLE` does.
 "The standard order of the terms at locations `l1`, `l2` in `mode` (pl-prims.c `compare_std`)."
 function compare_std_cells(
     ld::PL_local_data{T}, l1::Int, l2::Int, mode::Int,
@@ -1632,9 +1673,12 @@ function compare_std_cells(
         !(is_acyclic_cells(ld, l1) && is_acyclic_cells(ld, l2))   # upstream's shortcut (L1d step 3)
         rc2, i1, i2 = compare_descend_cells(ld, l1, l2, mode)
         if rc2 == CMP_UNDECIDED || rc2 == CMP_INCOMPARABLE
-            if mode == CMP_MODE_PARTIAL && cul isa Vector{Int}
-                (cul::Vector{Int})[1] = i1                 # *c1 = i1
-                cul[2] = i2                                # *c2 = i2
+            if mode == CMP_MODE_PARTIAL ||
+                (rc2 == CMP_INCOMPARABLE && ld.prolog_flag_incomparable_error)
+                if cul isa Vector{Int}
+                    (cul::Vector{Int})[1] = i1             # *c1 = i1
+                    cul[2] = i2                            # *c2 = i2
+                end
                 rc = rc2
             end                                            # else keep the fast result
         else
@@ -1651,8 +1695,33 @@ end
 The standard order of the terms at locations `l1`, `l2` (pl-prims.c `compareStandard`): `-1`, `0`,
 `1`; with `eq` `0` or `CMP_NOTEQ`.
 """
-compareStandard_cells(ld::PL_local_data{T}, l1::Int, l2::Int, eq::Bool) where {T} =
-    compare_std_cells(ld, l1, l2, eq ? CMP_MODE_EQUAL : CMP_MODE_ORDER)
+function compareStandard_cells(
+    ld::PL_local_data{T}, l1::Int, l2::Int, eq::Bool
+)::Int where {T}
+    eq && return compare_std_cells(ld, l1, l2, CMP_MODE_EQUAL)
+    # Word c1, c2: the pair is only read for `CMP_INCOMPARABLE`, which the walk answers only while the flag is `error`
+    cul = ld.prolog_flag_incomparable_error ? Int[0, 0] : nothing
+    rc = compare_std_cells(ld, l1, l2, CMP_MODE_ORDER, cul)
+    if rc == CMP_INCOMPARABLE
+        return raiseIncomparable(ld, (cul::Vector{Int})[1], cul[2])
+    end
+    return rc
+end
+
+# PORT: pl-prims.c compareStandardOrder as compareStandardOrder_cells
+# DIVERGES: the culprit pair is two LOCATIONS in `cul[1]`, `cul[2]`.
+"The standard order of the terms at locations `l1`, `l2` for callers that cannot raise during the comparison (sorting): `CMP_INCOMPARABLE` with the pair in `cul`, for `raiseIncomparable` (pl-prims.c)."
+compareStandardOrder_cells(
+    ld::PL_local_data{T}, l1::Int, l2::Int, cul::Vector{Int}
+) where {T} = compare_std_cells(ld, l1, l2, CMP_MODE_ORDER, cul)
+
+# PORT: pl-prims.c raiseIncomparable as raiseIncomparable
+# DIVERGES: the pair is two LOCATIONS (the culprit of `compare_std_cells`), dereferenced for `PL_error`.
+"Raise `representation_error(standard_order(C1, C2))` for the pair of locations `l1`, `l2`; `CMP_ERROR` (pl-prims.c)."
+function raiseIncomparable(ld::PL_local_data{T}, l1::Int, l2::Int)::Int where {T}
+    PL_error(ld, ERR_INCOMPARABLE, _deref_loc(ld, l1), _deref_loc(ld, l2))
+    return CMP_ERROR
+end
 
 # ORIGINAL: pl-vmi.c B_EQ_VC's `*v1 == c` on a location: the atomic constant `c` (a clause literal,
 # a term) against what the location holds — an unbound cell or a compound is never identical to it;
@@ -2072,7 +2141,7 @@ end
 
 # PORT: pl-prims.c equal as pl_equal2_va
 # (PRED_IMPL("==", 2, equal, 0))
-# DIVERGES: no `CMP_ERROR` (the kernel's compare raises nothing; see `compare_std`).
+# (equality mode: no `CMP_ERROR`)
 "`==/2` (pl-prims.c): the arguments are identical."
 function pl_equal2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2087,7 +2156,6 @@ end
 
 # PORT: pl-prims.c nonequal as pl_nonequal2_va
 # (PRED_IMPL("\\==", 2, nonequal, 0))
-# DIVERGES: no `CMP_ERROR` (see `pl_equal2_va`).
 "`\\==/2` (pl-prims.c): the arguments are not identical."
 function pl_nonequal2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -2130,7 +2198,7 @@ end
 
 # PORT: pl-prims.c compare as pl_compare3_va
 # (PRED_IMPL("compare", 3, compare, PL_FA_ISO))
-# DIVERGES: no `CMP_ERROR` (see `pl_equal2_va`). An atom is any symbol, `[]` included (`isAtom`:
+# DIVERGES: An atom is any symbol, `[]` included (`isAtom`:
 # SWI-7's `[]` is an atom to it).
 "`compare/3` (pl-prims.c): the order of the second and third arguments, unified with or checked against the first."
 function pl_compare3_va(
@@ -2162,6 +2230,7 @@ function pl_compare3_va(
         end
     end
     val = compareStandard_cells(ld, p1, p2, false)
+    val == CMP_ERROR && return FFALSE
     if given                                                 # diff is given
         return (smaller ? val < 0 : val > 0) ? FTRUE : FFALSE
     end
@@ -2240,13 +2309,14 @@ end
 
 # PORT: pl-prims.c std_lt as pl_std_lt2_va
 # (PRED_IMPL("@<", 2, std_lt, 0)) — on the CELLS (L1d step 1)
-# DIVERGES: no `CMP_ERROR` (see `pl_equal2_va`); the three below likewise.
 "`@</2` (pl-prims.c `std_lt`): the first argument before the second in the standard order."
 function pl_std_lt2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)                    # Word p1 = valTermRef(A1); p2 = p1+1
-    return compareStandard_cells(ld, p1, p2, false) < 0 ? FTRUE : FFALSE   # rc < 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc < 0 ? FTRUE : FFALSE   # rc < 0
 end
 
 # PORT: pl-prims.c std_leq as pl_std_leq2_va
@@ -2255,7 +2325,9 @@ function pl_std_leq2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)
-    return compareStandard_cells(ld, p1, p2, false) <= 0 ? FTRUE : FFALSE  # rc <= 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc <= 0 ? FTRUE : FFALSE   # rc <= 0
 end
 
 # PORT: pl-prims.c std_gt as pl_std_gt2_va
@@ -2264,7 +2336,9 @@ function pl_std_gt2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)
-    return compareStandard_cells(ld, p1, p2, false) > 0 ? FTRUE : FFALSE   # rc > 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc > 0 ? FTRUE : FFALSE   # rc > 0
 end
 
 # PORT: pl-prims.c std_geq as pl_std_geq2_va
@@ -2273,7 +2347,9 @@ function pl_std_geq2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     p1, p2 = -(PL__t0 + 1), -(PL__t0 + 2)
-    return compareStandard_cells(ld, p1, p2, false) >= 0 ? FTRUE : FFALSE  # rc >= 0
+    rc = compareStandard_cells(ld, p1, p2, false)
+    rc == CMP_ERROR && return FFALSE
+    return rc >= 0 ? FTRUE : FFALSE   # rc >= 0
 end
 
 # PORT: pl-prims.c can_compare as pl_can_compare2_va
@@ -2766,6 +2842,87 @@ function pl_char_code2_va(
     end
 end
 
+# PORT: pl-prims.c is_code
+# DIVERGES: on a dereferenced location's `(kind, word)`; a small integer is a tagged one (`isTaggedInt`), or on a
+# term type that tags no integer its value-table word's (`_untagged_int`, as `get_arg_integer_ex` reads it).
+"Whether the dereferenced `(k, w)` is an integer that is a code point (pl-prims.c)."
+function is_code(ld::PL_local_data{T}, k::UInt8, w::word)::Bool where {T}
+    k == DU_VALUE || return false
+    v = isTaggedIntW(w) ? valInt(w) : _untagged_int(ld, w)    # isTaggedInt(w): valInt(w)
+    return v !== nothing && VALID_CODE_POINT(Int(v))
+end
+
+# PORT: pl-prims.c is_char
+# DIVERGES: on a dereferenced location's `(kind, word)`; `charCode` is the one-character test (a text atom of one
+# character: `[]` and a blob are no text), where upstream takes the atom's text and its `PL_text_length`.
+"Whether the dereferenced `(k, w)` is an atom of one character (pl-prims.c)."
+function is_char(ld::PL_local_data{T}, k::UInt8, w::word)::Bool where {T}
+    (k == DU_WORD && isAtomW(w)) || return false
+    return charCode(_atom_value(ld, w)) != -1
+end
+
+# PORT: pl-prims.c is_char_code as pl_is_char_code1_va
+# (PRED_IMPL("$is_char_code", 1, is_char_code, 0))
+"`'\$is_char_code'(@Term)`: `Term` is an integer that is a code point (pl-prims.c)."
+function pl_is_char_code1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    k, w, _ = _deref_loc(ld, -(PL__t0 + 1))             # p = valTermRef(A1); deRef(p)
+    return is_code(ld, k, w) ? FTRUE : FFALSE
+end
+
+# PORT: pl-prims.c is_char as pl_is_char1_va
+# (PRED_IMPL("$is_char", 1, is_char, 0))
+"`'\$is_char'(@Term)`: `Term` is an atom of one character (pl-prims.c)."
+function pl_is_char1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    k, w, _ = _deref_loc(ld, -(PL__t0 + 1))             # p = valTermRef(A1); deRef(p)
+    return is_char(ld, k, w) ? FTRUE : FFALSE
+end
+
+# PORT: pl-prims.c is_text_list
+# DIVERGES: the test is a flag, `chars` (upstream's function pointer `test`: `is_char` when true, else `is_code`);
+# `skip_list(p, &tail)` at the 1000th element is `skip_list_cells` on the position `p`.
+"Whether the list `text` holds is a proper list of codes (`chars` false) or characters, and unify `lent` with its length (pl-prims.c)."
+function is_text_list(
+    ld::PL_local_data{T}, text::term_t, lent::term_t, chars::Bool
+)::Bool where {T}
+    k, w, p = _deref_loc(ld, -(text + 1))               # p = valTermRef(text); deRef(p)
+    len = 0
+
+    while _is_list_word(ld, k, w)                       # isList(*p)
+        hk, hw, _ = _deref_loc(ld, valPtr(w) + 1)       # av = HeadList(p); deRef2(av, h)
+        (chars ? is_char(ld, hk, hw) : is_code(ld, hk, hw)) || return false
+        k, w, p = _deref_loc(ld, valPtr(w) + 2)         # deRef2(av+1, p)
+
+        if (len += 1) == 1000
+            _, tk, tw, _ = skip_list_cells(ld, p)       # skip_list(p, &tail)
+            (tk == DU_WORD && tw == ld.atom_nil_w) || return false   # !isNil(*tail)
+        end
+    end
+
+    return k == DU_WORD && w == ld.atom_nil_w && PL_unify_integer(ld, lent, len)   # isNil(*p) && PL_unify_int64(lent, len)
+end
+
+# PORT: pl-prims.c is_code_list as pl_is_code_list2_va
+# (PRED_IMPL("$is_code_list", 2, is_code_list, 0))
+"`'\$is_code_list'(@Term, -Length)`: `Term` is a proper list of code points, `Length` its length (pl-prims.c)."
+function pl_is_code_list2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return is_text_list(ld, PL__t0, PL__t0 + 1, false) ? FTRUE : FFALSE
+end
+
+# PORT: pl-prims.c is_char_list as pl_is_char_list2_va
+# (PRED_IMPL("$is_char_list", 2, is_char_list, 0))
+"`'\$is_char_list'(@Term, -Length)`: `Term` is a proper list of one-character atoms, `Length` its length (pl-prims.c)."
+function pl_is_char_list2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return is_text_list(ld, PL__t0, PL__t0 + 1, true) ? FTRUE : FFALSE
+end
+
 # PORT: pl-prims.c atom_number as pl_atom_number2_va
 # (PRED_IMPL("atom_number", 2, atom_number, 0))
 # DIVERGES: `PL_get_nchars` is `PL_get_text` (no `PL_mb_text`/`PL_save_text`: an atom's or a
@@ -2805,6 +2962,55 @@ function pl_atom_number2_va(
         return PL_error(ld, ERR_TYPE, mk_sym(T, :atom), A1) ? FTRUE : FFALSE
     end
     return FFALSE
+end
+
+# PORT: pl-prims.c collation_key as pl_collation_key2_va
+# (PRED_IMPL("collation_key", 2, collation_key, 0))
+# DIVERGES: the locale is libc's current `LC_COLLATE` (`setlocale/3` sets it; the kernel's locale handling is owner CT1);
+# the text is `PL_get_text`'s code points in a NUL-ended `Vector{Cwchar_t}` (`PL_get_wchars`), and a NUL in it ends the
+# string for `wcsxfrm` as in C; the key is built as UTF-8 bytes (`PL_unify_wchars(A2, PL_STRING, …)`); a `wcsxfrm` return
+# of `(size_t)-1` (a text the locale cannot transform) fails where upstream's loop would grow its buffer without end; a key
+# character that is no code point (`VALID_CODE_POINT`: a weight of a locale's collation table) is refused by name,
+# `NotPortedError`, owner CT1. The buffer grows as upstream's: 256, then n+1, then doubled (see (*) in pl-prims.c).
+"`collation_key(+Atom, -Key)` (pl-prims.c): `Key` is a string that sorts as `Atom` does in the collation locale (`wcsxfrm`)."
+function pl_collation_key2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    t = PL_get_text(ld, A1, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)
+    t === nothing && return FFALSE
+    s = Cwchar_t[Cwchar_t.(_text_code_points(t)); Cwchar_t(0)]      # wchar_t *s, NUL-ended
+    buflen = 256                                        # sizeof(buf)/sizeof(wchar_t) - WCSXFRM_BUFFER_OVERRUN (0 here)
+    inbuf = true                                        # o == buf
+    while true
+        o = Vector{Cwchar_t}(undef, buflen)
+        nraw = ccall(
+            (:wcsxfrm, LIBC), Csize_t, (Ptr{Cwchar_t}, Ptr{Cwchar_t}, Csize_t), o, s, buflen
+        )
+        nraw == typemax(Csize_t) && return FFALSE       # (size_t)-1: see DIVERGES
+        n = Int(nraw)
+        if n < buflen
+            b = UInt8[]
+            for i in 1:n
+                c = Int(o[i])
+                VALID_CODE_POINT(c) || throw(
+                    NotPortedError{Nothing}(
+                        nothing, "collation_key/2 with a key that is no code point",
+                        "owner CT1: the locale step"
+                    )
+                )
+                utf8_put_char(b, c)
+            end
+            key = PL_chars_t(b, n, ENC_UTF8, false)
+            return PL_unify_text(ld, A2, 0, key, PL_STRING) ? FTRUE : FFALSE
+        end
+        if inbuf                                        # o == buf: see (*)
+            buflen = n + 1
+            inbuf = false
+        else
+            buflen *= 2                                 # we get a nonsense return, so double
+        end
+    end
 end
 
 # PORT: pl-prims.c concat
@@ -3127,6 +3333,21 @@ function pl_ground1_va(
     return ground_cells(ld, -(A1 + 1)) == 0 ? FTRUE : FFALSE    # ground(valTermRef(A1)) == NULL
 end
 
+# PORT: pl-prims.c nonground as pl_nonground2_va
+# (PRED_IMPL("nonground", 2, nonground, 0))
+# DIVERGES: no `ALLOW_GC|ALLOW_SHIFT` (the stacks grow on demand, as `arg/3` below); `ground_cells` gives the first
+# variable's POSITION where upstream's `ground` gives its address (0 for NULL).
+"`nonground(@Term, -V)`: `V` is the first variable of `Term`, as `ground/1` finds it; fails when `Term` is ground (pl-prims.c)."
+function pl_nonground2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    p = ground_cells(ld, -(A1 + 1))                 # p = ground(valTermRef(A1))
+    p != 0 && return unify_ptrs_cells(ld, -(A2 + 1), p) ? FTRUE : FFALSE
+
+    return FFALSE
+end
+
 # PORT: pl-prims.c acyclic_term as pl_acyclic_term1_va
 # (PRED_IMPL("acyclic_term", 1, acyclic_term, PL_FA_ISO))
 # DIVERGES: `PL_is_acyclic` on the cells (`is_acyclic_cells`); no MEMORY_OVERFLOW.
@@ -3205,6 +3426,118 @@ function pl_functor3_va(
     end
 
     return FFALSE
+end
+
+# PORT: pl-prims.c match_functor_type
+# DIVERGES: `atype` is the WORD of the atom the caller's type holds (0: an unbound type, upstream's 0 atom) and `type`
+# the symbol it is matched against; the atoms are compared by their words.
+"Whether the type `atype` of `functor/4`'s caller names `type` — an unbound `Type` is unified with it; `callable` also names `atom` and `compound` (pl-prims.c)."
+function match_functor_type(
+    ld::PL_local_data{T}, Type::term_t, atype::word, type::T
+)::Bool where {T}
+    if atype == word(0)                                 # !atype
+        return PL_unify_atom(ld, Type, type)
+    end
+    tw = _atom_word!(ld, type)
+    atype == tw && return true
+    if atype == _atom_word!(ld, mk_sym(T, :callable)) &&
+        (
+        tw == _atom_word!(ld, mk_sym(T, :atom)) ||
+        tw == _atom_word!(ld, mk_sym(T, :compound))
+    )
+        return true
+    end
+
+    return false
+end
+
+# PORT: pl-prims.c functor as pl_functor4_va
+# (PRED_IMPL("functor", 4, functor, 0))
+# DIVERGES: as `functor/3` above: a compound whose head is no symbol is named `$expr`, its arity the number of its
+# children (`PL_get_name_arity`); a compound too large for the global stack gives a failure (`ensureGlobalSpace`).
+"`functor(?Callable, ?Name, ?Arity, ?Type)` (pl-prims.c): the name, arity and type (`atom`, `compound` or `atomic`) of `Callable`, or the term of that name, arity and type."
+function pl_functor4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+    atype = word(0)                                     # atom_t type
+    type = PL_get_atom(ld, A4)
+    if type === nothing
+        if !PL_is_variable(ld, A4)
+            return PL_type_error(ld, "atom", A4) ? FTRUE : FFALSE
+        end
+    else
+        atype = _atom_word!(ld, type)
+    end
+
+    k, w, _ = _deref_loc(ld, -(A1 + 1))                 # p = valTermRef(A1); deRef(p)
+    if k == DU_WORD && _is_gcompound(w)                 # isTerm(*p)
+        na = PL_get_name_arity(ld, A1)::Tuple{T, Int}   # fd = valueFunctor(functorTerm(*p))
+
+        return if (
+            PL_unify_atom(ld, A2, na[1]) && PL_unify_integer(ld, A3, na[2]) &&
+            match_functor_type(ld, A4, atype, mk_sym(T, :compound))
+        )
+            FTRUE
+        else
+            FFALSE
+        end
+    elseif k == DU_WORD && isAtomW(w)                   # isAtom(*p)
+        return if (
+            PL_unify_atom(ld, A2, _atom_value(ld, w)) && PL_unify_integer(ld, A3, 0) &&
+            match_functor_type(ld, A4, atype, mk_sym(T, :atom))
+        )
+            FTRUE
+        else
+            FFALSE
+        end
+    elseif !(k == DU_CELL || k == DU_ATTVAR)            # !canBind(*p)
+        return if (
+            PL_unify(ld, A2, A1) && PL_unify_integer(ld, A3, 0) &&
+            match_functor_type(ld, A4, atype, mk_sym(T, :atomic))
+        )
+            FTRUE
+        else
+            FFALSE
+        end
+    end
+
+    arity = PL_get_size_ex(ld, A3)
+    arity === nothing && return FFALSE
+
+    if arity > 0
+        name = PL_get_atom_ex(ld, A2)
+        name === nothing && return FFALSE
+        match_functor_type(ld, A4, atype, mk_sym(T, :compound)) || return FFALSE
+        ensureGlobalSpace(ld, 1 + arity) || return FFALSE
+        f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # PL_new_functor(name, arity)
+        return PL_unify_compound(ld, A1, f) ? FTRUE : FFALSE
+    end
+
+    name = PL_get_atom(ld, A2)
+    if name !== nothing
+        if atype == _atom_word!(ld, mk_sym(T, :compound))
+            f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), 0)
+            return PL_unify_compound(ld, A1, f) ? FTRUE : FFALSE
+        elseif atype == _atom_word!(ld, mk_sym(T, :callable)) ||
+            atype == _atom_word!(ld, mk_sym(T, :atom))
+            return PL_unify_atom(ld, A1, name) ? FTRUE : FFALSE
+        elseif atype == _atom_word!(ld, mk_sym(T, :atomic))
+            return FFALSE
+        else
+            return PL_domain_error(ld, "functor_type", A4) ? FTRUE : FFALSE
+        end
+    elseif PL_is_atomic(ld, A2)
+        return if (
+            PL_unify(ld, A2, A1) && match_functor_type(ld, A4, atype, mk_sym(T, :atomic))
+        )
+            FTRUE
+        else
+            FFALSE
+        end
+    end
+
+    return PL_type_error(ld, "atomic", A2) ? FTRUE : FFALSE
 end
 
 # PORT: pl-prims.c compound_name_arity as pl_compound_name_arity3_va
@@ -3480,6 +3813,65 @@ function pl_compound_name_arguments3_va(
     return PL_error(ld, ERR_TYPE, mk_sym(T, :compound), t) ? FTRUE : FFALSE
 end
 
+# PORT: pl-prims.c filled_array as pl_filled_array4_va
+# (PRED_IMPL("$filled_array", 4, filled_array, 0))
+# DIVERGES: `allocGlobal(arity+1)` is `ensureGlobalSpace` and the compound's cells laid out on the cells
+# (`_alloc_compound!`); a failed check gives a failure after the overflow is raised. `bArgVar(&p[1], v)` is
+# `_cell_link_lower!` of the slot of `A4` (term reference `t` is slot `t + 1`).
+"`'\$filled_array'(-Compound, +Name, +Arity, +Value)`: `Compound` is the term `Name(Value, …, Value)` of `Arity` arguments, all the one `Value` (pl-prims.c)."
+function pl_filled_array4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+    name = PL_get_atom_ex(ld, A2)
+    name === nothing && return FFALSE
+    arity = PL_get_size_ex(ld, A3)
+    arity === nothing && return FFALSE
+    compound = PL_new_term_ref(ld)
+
+    f = lookupFunctorDef(ld.functors, _atom_word!(ld, name), arity)   # PL_new_functor(name, arity)
+    ensureGlobalSpace(ld, 1 + arity) || return FFALSE   # !(p = allocGlobal(arity+1))
+    p = _alloc_compound!(ld, f, arity)                  # p[0] = f
+    if arity > 0
+        _cell_link_lower!(ld, p + 1, A4 + 1)            # v = valTermRef(A4); deRef(v); bArgVar(&p[1], v)
+        c = ld.gstack[p + 1]
+        wv = isVar(c) ? makeRefG(p + 1) : c             # w = isVar(p[1]) ? makeRefG(&p[1]) : p[1]
+        for i in 2:arity
+            ld.gstack[p + i] = wv
+        end
+    end
+
+    ld.slots[compound + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)   # *valTermRef(compound) = consCompound(p)
+    return PL_unify(ld, A1, compound) ? FTRUE : FFALSE
+end
+
+# PORT: pl-prims.c unbind_template as pl_unbind_template1_va
+# (PRED_IMPL("$unbind_template", 1, unbind_template, 0))
+# DIVERGES: on the cells: an argument that is a reference (`isRef`) is the cell it references, set unbound
+# (`setVar`) with no trail entry, as upstream's.
+"`'\$unbind_template'(+Template)`: `Template` is `v(A1, …)`, each `Ai` a reference into another term; every referenced cell is made unbound again (pl-prims.c)."
+function pl_unbind_template1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    k, w, _ = _deref_loc(ld, -(A1 + 1))                 # p = valTermRef(A1); deRef(p)
+    if k == DU_WORD && _is_gcompound(w)                 # isTerm(*p)
+        q = valPtr(w)
+        arity = arityFunctor(ld.functors, ld.gstack[q])
+        for i in 1:arity
+            c = ld.gstack[q + i]                        # w = f->arguments[i]
+            if isRef(c)
+                ld.gstack[unRef(c)] = word(0)           # setVar(*tp)
+            else
+                return PL_type_error(ld, "template", A1) ? FTRUE : FFALSE
+            end
+        end
+    elseif !(k == DU_WORD && isAtomW(w))                # !isAtom(*p)
+        return PL_type_error(ld, "template", A1) ? FTRUE : FFALSE
+    end
+
+    return FTRUE
+end
 
 
 # PORT: pl-prims.c term_variables
@@ -4533,7 +4925,7 @@ end
 function pl_statistics_ld(ld::PL_local_data{T}, k::term_t, value::term_t)::Bool where {T}
     a = PL_get_atom_ex(ld, k)
     a === nothing && return false
-    key = Symbol(sym_text(a))
+    key = _sym_of_text(sym_text(a))
 
     if !PL_is_list(ld, value)
         result = number()
@@ -4571,7 +4963,7 @@ function pl_statistics2_va(
     A1, A2 = PL__t0, PL__t0 + 1
     a = PL_get_atom(ld, A1)
     if a !== nothing
-        k = Symbol(sym_text(a))
+        k = _sym_of_text(sym_text(a))
         st = ld.statistics
         k === :process_cputime && (st.process_cputime = CpuTime(CPU_USER))
         if k === :cputime || k === :runtime
@@ -5298,6 +5690,182 @@ function pl_halt1_va(
     return PL_halt(gd, ld, status | PL_HALT_WITH_EXCEPTION) ? FTRUE : FFALSE
 end
 
+# ── term_hash/4 ─────────────────────────────────────────────────────────────────────────────────
+# PORT: pl-prims.c termHashValue as termHashValue4
+# DIVERGES: an explicit walk (five parallel stacks: the compound, the child index of its argument 0, its arity, its next
+# argument, the depth its arguments are hashed at) instead of C recursion; a CYCLIC term never reaches it
+# (`termHashValue4_cells` walks it); atomic data are those of
+# term_hash/2 (`primitiveHashValue`), so a string with a code above 0xff hashes as UTF-8 where swipl's `getCharsString`
+# reads a wide string as bytes (no value to pin).
+"""
+    termHashValue4(t, depth) -> Union{UInt32, Nothing}
+
+The hash of `t` down to `depth` levels (`-1`: all of them) from `MURMUR_SEED` (pl-prims.c `termHashValue`): an atom or
+a number adds what term_hash/2 does, a compound its functor name's hash plus its arity as 8 bytes and then, while
+`--depth != 0`, its arguments. `nothing` when a variable is reached.
+"""
+function termHashValue4(t, depth::Int)::Union{Nothing, UInt32}
+    T = term_type(t)
+    hval = MURMUR_SEED
+    terms = T[]
+    offs = Int[]
+    arities = Int[]
+    nexts = Int[]
+    depths = Int[]
+    cur = t
+    d = depth
+    while true
+        if kind(cur) === EXPR
+            off, arity = _comp_shape(cur)
+            name = off == 2 ? UInt64(_atom_hash(child(cur, 1))) : UInt64(0)
+            hval = MurmurHashAligned2((name + UInt64(arity),), 8, hval)
+            d -= 1
+            if d != 0                                       # -1 keeps on going
+                push!(terms, cur)
+                push!(offs, off)
+                push!(arities, arity)
+                push!(nexts, 0)
+                push!(depths, d)
+            end
+        else
+            h = primitiveHashValue(cur, hval)
+            h === nothing && return nothing                 # a variable: no hash
+            hval = h
+        end
+        found = false
+        while !isempty(terms)
+            i = length(terms)
+            if nexts[i] < arities[i]
+                cur = child(terms[i], offs[i] + nexts[i])
+                d = depths[i]
+                nexts[i] += 1
+                found = true
+                break
+            end
+            pop!(terms)
+            pop!(offs)
+            pop!(arities)
+            pop!(nexts)
+            pop!(depths)
+        end
+        found || return hval
+    end
+end
+
+# PORT: pl-prims.c termHashValue as termHashValue4_cells
+# DIVERGES: on the cells of the term at location `loc`, for a CYCLIC term (an acyclic one takes `termHashValue4`): the
+# explicit walk of `termHashValue4` with a Set of the compounds on the path where upstream's `visited()` marks their
+# functor cells and `popVisited()` unmarks them. A compound on the path folds the running hash into itself (4 bytes,
+# seeded by itself) and nothing else. Representation only.
+"""
+    termHashValue4_cells(ld, loc, depth) -> Union{UInt32, Nothing}
+
+`termHashValue4` of the term at location `loc`, read off the cells (pl-prims.c `termHashValue`): a compound met again
+below itself adds `Murmur(hval, 4, hval)` instead of being entered.
+"""
+function termHashValue4_cells(
+    ld::PL_local_data{T}, loc::Int, depth::Int
+)::Union{Nothing, UInt32} where {T}
+    ex = cell_export{T}()
+    hval = MURMUR_SEED
+    qs = Int[]
+    arities = Int[]
+    nexts = Int[]
+    depths = Int[]
+    path = Set{Int}()
+    d = depth
+    da = _deref_loc(ld, loc)
+    while true
+        a = _export_leaf!(ld, ex, da)
+        if a === nothing
+            q = valPtr(da[2])
+            if q in path                                    # visited(t)
+                hval = MurmurHashAligned2((UInt64(hval),), 4, hval)
+            else
+                fd = ld.gstack[q]
+                name = nameFunctor(ld.functors, fd)
+                arity = arityFunctor(ld.functors, fd)
+                nh = if name == ld.atom_dexpr
+                    UInt64(0)
+                else
+                    UInt64(_atom_hash(_atom_value(ld, name)))
+                end
+                hval = MurmurHashAligned2((nh + UInt64(arity),), 8, hval)
+                d -= 1
+                if d != 0                                   # -1 keeps on going
+                    push!(qs, q)
+                    push!(arities, arity)
+                    push!(nexts, 0)
+                    push!(depths, d)
+                    push!(path, q)
+                end
+            end
+        else
+            h = primitiveHashValue(a, hval)
+            h === nothing && return nothing                 # a variable: no hash
+            hval = h
+        end
+        found = false
+        while !isempty(qs)
+            i = length(qs)
+            if nexts[i] < arities[i]
+                da = _deref_loc(ld, qs[i] + 1 + nexts[i])
+                d = depths[i]
+                nexts[i] += 1
+                found = true
+                break
+            end
+            delete!(path, pop!(qs))                         # popVisited()
+            pop!(arities)
+            pop!(nexts)
+            pop!(depths)
+        end
+        found || return hval
+    end
+end
+
+# PORT: pl-prims.c term_hash4 as pl_term_hash_4_va
+# (PRED_IMPL("term_hash", 4, term_hash4, 0), pl-prims.c:1616-1647 at the pin)
+# DIVERGES: an acyclic argument is exported from its cells and takes the value path (`termHashValue4`), a cyclic one the
+# walk on the cells (`termHashValue4_cells`), and only when the depth is not 0 (upstream reads the term only then);
+# `range` is a C int, so a range above 2^31-1 is `representation_error(int)`.
+"""
+`term_hash(+Term, +Depth, +Range, -HashKey)`: a hash of `Term` down to `Depth` levels (`-1`: all), modulo `Range`;
+`HashKey` stays unbound when a variable is reached within the depth (pl-prims.c).
+"""
+function pl_term_hash_4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+    hraw = MURMUR_SEED
+
+    depth = PL_get_int64_ex(ld, A2)
+    depth === nothing && return FFALSE
+    if depth < -1
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), A2)
+        return FFALSE
+    end
+    range = PL_get_integer_ex(ld, A3)
+    range === nothing && return FFALSE
+    if range < 1
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_one), A2)     # sic: the culprit is A2, as upstream's
+        return FFALSE
+    end
+
+    if depth != 0
+        loc = -(A1 + 1)
+        h = if is_acyclic_cells(ld, loc)
+            termHashValue4(export_cells(ld, cell_export{T}(), loc), depth)
+        else
+            termHashValue4_cells(ld, loc, depth)
+        end
+        h === nothing && return FTRUE                       # non-ground within the depth
+        hraw = h
+    end
+
+    return PL_unify_integer(ld, A4, Int(hraw % UInt32(range))) ? FTRUE : FFALSE
+end
+
 # PORT: pl-prims.c BeginPredDefs as PL_predicates_from_prims
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order (prims:6570-6677);
 # `PRED_DEF` ors in `PL_FA_VARARGS`. The others of upstream's table arrive with their ports.
@@ -5323,6 +5891,7 @@ const PL_predicates_from_prims = (
     PL_extension("atom", 1, pl_atom1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("string", 1, pl_string1_va, PL_FA_VARARGS),
     PL_extension("ground", 1, pl_ground1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("nonground", 2, pl_nonground2_va, PL_FA_VARARGS),
     PL_extension("\$term_size", 3, pl_term_size3_va, PL_FA_VARARGS),
     PL_extension("acyclic_term", 1, pl_acyclic_term1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("cyclic_term", 1, pl_cyclic_term1_va, PL_FA_VARARGS),
@@ -5340,11 +5909,14 @@ const PL_predicates_from_prims = (
     PL_extension("@>", 2, pl_std_gt2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("@>=", 2, pl_std_geq2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("functor", 3, pl_functor3_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("functor", 4, pl_functor4_va, PL_FA_VARARGS),
     PL_extension("=..", 2, pl_univ2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("compound_name_arity", 3, pl_compound_name_arity3_va, PL_FA_VARARGS),
     PL_extension(
         "compound_name_arguments", 3, pl_compound_name_arguments3_va, PL_FA_VARARGS
     ),
+    PL_extension("\$filled_array", 4, pl_filled_array4_va, PL_FA_VARARGS),
+    PL_extension("\$unbind_template", 1, pl_unbind_template1_va, PL_FA_VARARGS),
     PL_extension("numbervars", 4, pl_numbervars4_va, PL_FA_VARARGS),     # (L1d step 7a, D-0016)
     PL_extension("term_variables", 2, pl_term_variables2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("term_variables", 3, pl_term_variables3_va, PL_FA_VARARGS),
@@ -5356,6 +5928,7 @@ const PL_predicates_from_prims = (
     PL_extension("deterministic", 1, pl_deterministic1_va, PL_FA_VARARGS),   # (AV9)
     PL_extension("\$free_variable_set", 3, pl_free_variable_set3_va, PL_FA_VARARGS),
     PL_extension("unifiable", 3, pl_unifiable3_va, PL_FA_VARARGS),
+    PL_extension("term_hash", 4, pl_term_hash_4_va, PL_FA_VARARGS),
     PL_extension("atom_length", 2, pl_atom_length2_va, PL_FA_ISO | PL_FA_VARARGS),       # (T1)
     PL_extension("name", 2, pl_name2_va, PL_FA_VARARGS),
     PL_extension("atom_chars", 2, pl_atom_chars2_va, PL_FA_ISO | PL_FA_VARARGS),
@@ -5369,7 +5942,12 @@ const PL_predicates_from_prims = (
     PL_extension("number_codes", 2, pl_number_codes2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("number_string", 2, pl_number_string2_va, PL_FA_VARARGS),
     PL_extension("char_code", 2, pl_char_code2_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("\$is_char_code", 1, pl_is_char_code1_va, PL_FA_VARARGS),
+    PL_extension("\$is_char", 1, pl_is_char1_va, PL_FA_VARARGS),
+    PL_extension("\$is_code_list", 2, pl_is_code_list2_va, PL_FA_VARARGS),
+    PL_extension("\$is_char_list", 2, pl_is_char_list2_va, PL_FA_VARARGS),
     PL_extension("atom_number", 2, pl_atom_number2_va, PL_FA_VARARGS),
+    PL_extension("collation_key", 2, pl_collation_key2_va, PL_FA_VARARGS),
     PL_extension("statistics", 2, pl_statistics2_va, PL_FA_VARARGS),
     PL_extension("\$cmd_option_val", 2, pl_cmd_option_val2_va, PL_FA_VARARGS),     # (LB7)
     PL_extension("\$cmd_option_set", 2, pl_cmd_option_set2_va, PL_FA_VARARGS),

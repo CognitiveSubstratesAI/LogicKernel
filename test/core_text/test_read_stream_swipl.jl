@@ -94,6 +94,7 @@ const _RT_PROGRAM = raw"""
 rt_path(P) :- atom_concat('@RTDIR@', '/rt.txt', P).
 rt_str(Text, S) :- open_string(Text, S).
 rt_file(Text, S) :- rt_path(P), open(P, write, O), write(O, Text), close(O), open(P, read, S).
+rt_u8(Text, S) :- rt_path(P), open(P, write, O, [encoding(utf8)]), write(O, Text), close(O), open(P, read, S, [encoding(utf8)]).
 rt_bin(Text, S) :- rt_path(P), open(P, write, O), write(O, Text), close(O), open(P, read, S, [type(binary)]).
 rt_out(S) :- rt_path(P), open(P, write, S).
 rt_ctx(file(_, L, LP, C), file(L, LP, C)) :- !.
@@ -532,46 +533,105 @@ const _RT_CASES = [
     (
         "rt187",
         raw"""rt_serr((rt_file('/* abc', S), '$raw_read'(S, _)), R)"""
+    ),
+    (
+        "rt300",
+        raw"""rt_str('f(X).', S), read_term(S,T,[comments(C)]), R = T-C"""
+    ),
+    (
+        "rt301",
+        raw"""rt_str('f(X).', S), read_term(S,T,[var_prefix(true)]), R = T"""
+    ),
+    # quasi_quotations(Q) is honoured since the quasi-quotation port (PORT-BATCH-B-2; it was a known difference, R1's refusal): no quotation, Q is []
+    (
+        "rt302",
+        raw"""rt_str('f(X).', S), read_term(S,T,[quasi_quotations(Q)]), R = T-Q"""
+    ),
+    # the read option unicode_atoms(Mode) (pl-read.c pl_read_term, atom_to_unicode_atoms_ex, get_token's policy at `functor:`), honoured since
+    # READ-OPTIONS-1: accept and error read the term, `bogus` is a domain error, `reject` refuses a non-ASCII unquoted atom (syntax_error(non_ascii_atom)),
+    # `error` one with a combining mark (syntax_error(non_nfc_atom)), a precomposed one is read; a quoted atom is never checked. The pins of rt304, rt324-rt338 are swipl 10.1.20's.
+    # Non-ASCII text comes through `rt_u8/2` (a UTF-8 file stream; swipl's `open_string/2` under LC_ALL=C cannot carry it), as codes (no non-ASCII in this file).
+    (
+        "rt304",
+        raw"""rt_str('f(X).', S), read_term(S,T,[unicode_atoms(accept)]), R = T"""
+    ),
+    (
+        "rt324",
+        raw"""rt_str('f(X).', S), read_term(S,T,[unicode_atoms(error)]), R = T"""
+    ),
+    (
+        "rt325",
+        raw"""rt_str('f(X).', S), read_term(S,T,[unicode_atoms(reject)]), R = T"""
+    ),
+    (
+        "rt326",
+        raw"""rt_str('f(X).', S), read_term(S,T,[unicode_atoms(bogus)]), R = T"""
+    ),
+    (
+        "rt327",
+        raw"""atom_codes(A, [99,97,102,233,46]), rt_u8(A, S), read_term(S,T,[unicode_atoms(reject)]), R = T"""
+    ),
+    (
+        "rt328",
+        raw"""atom_codes(A, [99,97,102,233,46]), rt_u8(A, S), read_term(S,T,[unicode_atoms(error)]), R = T"""
+    ),
+    (
+        "rt329",
+        raw"""atom_codes(A, [99,97,102,101,769,46]), rt_u8(A, S), read_term(S,T,[unicode_atoms(error)]), R = T"""
+    ),
+    (
+        "rt330",
+        raw"""atom_codes(A, [99,97,102,101,769,46]), rt_u8(A, S), read_term(S,T,[unicode_atoms(accept)]), R = T"""
+    ),
+    (
+        "rt331",
+        raw"""atom_codes(A, [39,99,97,102,233,39,46]), rt_u8(A, S), read_term(S,T,[unicode_atoms(reject)]), R = T"""
+    ),
+    (
+        "rt332",
+        raw"""atom_codes(A, [102,40,99,97,102,233,41,46]), rt_u8(A, S), read_term(S,T,[unicode_atoms(reject)]), R = T"""
+    ),
+    # read_clause/3's unicode_atoms option (the same policy; swipl prints the syntax error and answers end_of_file, as for its blob rows rt318, rt319)
+    (
+        "rt333",
+        raw"""atom_codes(A, [99,97,102,101,768,46]), rt_u8(A, S), read_term(S,T,[unicode_atoms(error)]), R = T"""
+    ),
+    (
+        "rt334",
+        raw"""atom_codes(A, [99,97,102,233,46]), rt_u8(A, S), read_clause(S,T,[unicode_atoms(reject)]), R = T"""
+    ),
+    (
+        "rt335",
+        raw"""atom_codes(A, [99,97,102,101,769,46]), rt_u8(A, S), read_clause(S,T,[unicode_atoms(error)]), R = T"""
+    ),
+    (
+        "rt336",
+        raw"""rt_str('f(X).', S), read_clause(S,T,[unicode_atoms(bogus)]), R = T"""
+    ),
+    (
+        "rt337",
+        raw"""atom_codes(A, [99,97,102,101,769,46]), rt_u8(A, S), read_clause(S,T,[unicode_atoms(accept)]), R = T"""
+    ),
+    (
+        "rt338",
+        raw"""atom_codes(A, [99,97,102,233,46]), rt_u8(A, S), read_clause(S,T,[unicode_atoms(error)]), R = T"""
+    ),
+    # blob(dead|resolve) on `<type>(…)`: a dead blob, whose type is the answer (BLOB-READ-1; with resolve and no live blob that writes as the text, a dead one; BLOB-READ-2)
+    (
+        "rt320",
+        raw"""rt_str('<a-b>(x, "y").', S), read_term(S,T,[blob(dead)]), blob(T, Ty), R = Ty"""
+    ),
+    (
+        "rt321",
+        raw"""rt_str('<a-b>(x).', S), read_term(S,T,[blob(resolve)]), blob(T, Ty), R = Ty"""
     )
 ]
 
 # KNOWN DIFFERENCE rows: (id, goal, the kernel's exact answer). swipl's answer is in `_RT_PINNED` (the rows after the cases), compared live too.
-#   rt300-rt302, rt304: read_term/3 options the kernel REFUSES with a `NotPortedError` (src/pl-read.jl `read_term_from_stream`, R1's decision);
-#   swipl answers the term (and for comments/quasi_quotations the collected lists). rt320, rt321: a blob `<type>(...)`, below.
-const _RT_KNOWN = [
-    (
-        "rt300",
-        raw"""rt_str('f(X).', S), read_term(S,T,[comments(C)]), R = T-C""",
-        "t_rt300 jlerr NotPortedError read_term's comments option"
-    ),
-    (
-        "rt301",
-        raw"""rt_str('f(X).', S), read_term(S,T,[var_prefix(true)]), R = T""",
-        "t_rt301 jlerr NotPortedError read_term's var_prefix option"
-    ),
-    (
-        "rt302",
-        raw"""rt_str('f(X).', S), read_term(S,T,[quasi_quotations(Q)]), R = T-Q""",
-        "t_rt302 jlerr NotPortedError read_term's quasi_quotations option"
-    ),
-    (
-        "rt304",
-        raw"""rt_str('f(X).', S), read_term(S,T,[unicode_atoms(accept)]), R = T""",
-        "t_rt304 jlerr NotPortedError read_term's unicode_atoms option"
-    ),
-    # blob(dead|resolve) on `<type>(…)`: swipl reads a dead blob (its type is the answer); the kernel has no blob object: refused when read
-    # (DIVERGES in src/pl-read.jl `atom_to_blob_mode_ex`; owner: the blob step). UNVERIFIED on the kernel: gate decides.
-    (
-        "rt320",
-        raw"""rt_str('<a-b>(x, "y").', S), read_term(S,T,[blob(dead)]), blob(T, Ty), R = Ty""",
-        "t_rt320 jlerr NotPortedError read: a blob <type>(…)"
-    ),
-    (
-        "rt321",
-        raw"""rt_str('<a-b>(x).', S), read_term(S,T,[blob(resolve)]), blob(T, Ty), R = Ty""",
-        "t_rt321 jlerr NotPortedError read: a blob <type>(…)"
-    )
-]
+#   (rt302, the read_term/3 option quasi_quotations, moved to the cases when quasi-quotations were ported: PORT-BATCH-B-2, UNRUN;
+#   rt300 comments(C) and rt301 var_prefix(true) are honoured since RD2a, rt304 unicode_atoms(accept) since READ-OPTIONS-1: cases above); swipl answers the term and the list.
+#   rt320, rt321 (a blob `<type>(...)`) are cases since BLOB-READ-1. No row is a known difference now: the list stays, empty, for the next refusal.)
+const _RT_KNOWN = Tuple{String, String, String}[]
 
 const _RT_PINNED = [
     "ok",
@@ -782,6 +842,21 @@ const _RT_PINNED = [
     "t_rt301 c[116,95,114,116,51,48,49]/1(c[102]/1(a[88]))",
     "t_rt302 c[116,95,114,116,51,48,50]/1(c[45]/2(c[102]/1(V0),nil))",
     "t_rt304 c[116,95,114,116,51,48,52]/1(c[102]/1(V0))",
+    "t_rt324 c[116,95,114,116,51,50,52]/1(c[102]/1(V0))",
+    "t_rt325 c[116,95,114,116,51,50,53]/1(c[102]/1(V0))",
+    "t_rt326 c[116,95,114,116,51,50,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[117,110,105,99,111,100,101,95,97,116,111,109,115],a[98,111,103,117,115])))",
+    "t_rt327 c[116,95,114,116,51,50,55]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[110,111,110,95,97,115,99,105,105,95,97,116,111,109])))",
+    "t_rt328 c[116,95,114,116,51,50,56]/1(a[99,97,102,233])",
+    "t_rt329 c[116,95,114,116,51,50,57]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[110,111,110,95,110,102,99,95,97,116,111,109])))",
+    "t_rt330 c[116,95,114,116,51,51,48]/1(a[99,97,102,101,769])",
+    "t_rt331 c[116,95,114,116,51,51,49]/1(a[99,97,102,233])",
+    "t_rt332 c[116,95,114,116,51,51,50]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[110,111,110,95,97,115,99,105,105,95,97,116,111,109])))",
+    "t_rt333 c[116,95,114,116,51,51,51]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[110,111,110,95,110,102,99,95,97,116,111,109])))",
+    "t_rt334 c[116,95,114,116,51,51,52]/1(a[101,110,100,95,111,102,95,102,105,108,101])",
+    "t_rt335 c[116,95,114,116,51,51,53]/1(a[101,110,100,95,111,102,95,102,105,108,101])",
+    "t_rt336 c[116,95,114,116,51,51,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[117,110,105,99,111,100,101,95,97,116,111,109,115],a[98,111,103,117,115])))",
+    "t_rt337 c[116,95,114,116,51,51,55]/1(a[99,97,102,101,769])",
+    "t_rt338 c[116,95,114,116,51,51,56]/1(a[99,97,102,233])",
     "t_rt320 c[116,95,114,116,51,50,48]/1(a[97,45,98])",
     "t_rt321 c[116,95,114,116,51,50,49]/1(a[97,45,98])"
 ]
@@ -852,7 +927,7 @@ function _rt_kernel(path::String, names::Vector{String})
     return out
 end
 
-@testset "read/1,2, read_term/2,3, \$raw_read/1,2, \$is_named_var/1 as swipl's (rt01-rt323)" begin
+@testset "read/1,2, read_term/2,3, \$raw_read/1,2, \$is_named_var/1 as swipl's (rt01-rt338)" begin
     mktempdir() do dir
         f, names = _rt_file(dir)
         kl = _rt_kernel(f, names)

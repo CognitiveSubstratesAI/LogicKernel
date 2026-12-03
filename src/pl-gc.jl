@@ -158,8 +158,12 @@ end
 # moves the overflow points test_stack_limit.jl and test_stack_overflow_swipl.jl pin: left to the stack shifter (G1-D). In the error
 # condition the caps part by how much of the 1 MiB (131 072 positions) the local stack may take: upstream's takes its share (`ulocal * f`),
 # the global stack and the trail the rest; here the local stack may take it whole, while the global stack and the trail are held by no
-# limit during exception processing (`hasStackSpace` / `ensureGlobalSpace`, src/pl-alloc.jl:160/178). Kept: the split exists only where
+# limit during exception processing (`hasStackSpace` / `ensureGlobalSpace`, src/pl-alloc.jl:577/594). Kept: the split exists only where
 # upstream sizes three stacks at once, which this kernel's on-demand global stack and trail leave to the local stack alone.
+# The row it names: r(a) of test/core_lang/test_stack_overflow_swipl.jl, where the optional key of the overflow context is `stack` in the
+# kernel and `non_terminating` in swipl 10.1.20 (`push_overflow_context` picks the key from the local room at the overflow). A known
+# difference for that row alone (audit D-1172 (3)); its closer is G1-D, the sharing of `nextStackSize` and `grow_stacks` (checklist
+# item in docs/architecture.md).
 # DIVERGES (G1, audit D-0966 (2): the shift counters, pl-gc.c:5419-5421, :5472, :5496-5499 at 18168e62): `shift_status.local_shifts`
 # ticks when the local stack's size changes here or in `growStacks_trim!`; `global_shifts` in `_growGlobalStack!` (src/pl-alloc.jl)
 # past the initial size, `trail_shifts` in `_growTrail!` (src/pl-inline.jl, a modelled trail size). The counts follow the kernel's
@@ -284,7 +288,7 @@ function _grow_pool!(
             pool,
             queryFrame{T}(
                 0, UInt(0), 0, argp_t{T}(ARGP_SLOT, 0, ld.placeholder), ld.null_code, 0, 0,
-                0,
+                0, 0,
                 UInt32(0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                 foreign_context{T}(FRG_FIRST_CALL, UInt(0), nothing)
             )
@@ -340,7 +344,7 @@ end
 # PORT: pl-gc.c clearUninitialisedVarsFrame
 # DIVERGES: `PC` is the clause's code and an index into it; a cell is set to a FRESH variable, where
 # upstream's `setVar` makes the cell itself the variable (decision 2). The instructions walked are
-# the ones the kernel declares — not `I_FEXITNDET`, `I_FREDO`, `A_FIRSTVAR_IS` (`I_EXITRESET` since LB4 b2).
+# the ones the kernel declares — not `I_FEXITNDET`, `I_FREDO` (`I_EXITRESET` since LB4 b2, `A_FIRSTVAR_IS` since AR1 (d)).
 """
     clearUninitialisedVarsFrame(ld, fr, codes, pc)
 
@@ -363,7 +367,7 @@ function clearUninitialisedVarsFrame(
             c == I_FEXITDET || c == I_FCALLDETVA || c == S_TRUSTME || c == S_LIST
             return nothing                                      # terminate code list
         elseif c == H_FIRSTVAR || c == B_FIRSTVAR || c == B_ARGFIRSTVAR ||
-            c == B_UNIFY_FIRSTVAR || c == C_VAR                 # Firstvar assignments
+            c == B_UNIFY_FIRSTVAR || c == C_VAR || c == A_FIRSTVAR_IS   # Firstvar assignments
             _setVar!(ld, base, Int(codes[pc + 1]))
         elseif c == C_VAR_N
             var = Int(codes[pc + 1])
@@ -498,7 +502,7 @@ function walk_and_mark(state::walk_state, codes::Vector{code}, pc::Int, end_op::
         elseif op == B_UNIFY_VAR                    # Var = Term
             mark_frame_var(state, codes[pc + 1])
         elseif op == B_UNIFY_FIRSTVAR || op == B_FIRSTVAR || op == B_ARGFIRSTVAR ||
-            op == B_UNIFY_FC || op == C_VAR || op == H_FIRSTVAR
+            op == B_UNIFY_FC || op == C_VAR || op == H_FIRSTVAR || op == A_FIRSTVAR_IS
             clear_frame_var(state, codes[pc + 1])
         elseif op == C_VAR_N
             var = codes[pc + 1]
@@ -523,13 +527,13 @@ function walk_and_mark(state::walk_state, codes::Vector{code}, pc::Int, end_op::
             op == I_NUMBER || op == I_ATOMIC || op == I_ATOM || op == I_STRING ||
             op == I_COMPOUND || op == I_CALLABLE || op == I_CALLCONT || op == I_SHIFT ||
             op == I_SHIFTCP || op == H_VAR || op == B_UNIFY_VC || op == B_EQ_VC ||
-            op == B_NEQ_VC || op == B_ARGVAR || op == B_VAR
+            op == B_NEQ_VC || op == B_ARGVAR || op == B_VAR || op == A_VAR
             mark_frame_var(state, codes[pc + 1])
-        elseif op == B_VAR0
+        elseif op == B_VAR0 || op == A_VAR0
             mark_frame_var(state, VAROFFSET(0))
-        elseif op == B_VAR1
+        elseif op == B_VAR1 || op == A_VAR1
             mark_frame_var(state, VAROFFSET(1))
-        elseif op == B_VAR2
+        elseif op == B_VAR2 || op == A_VAR2
             mark_frame_var(state, VAROFFSET(2))
         elseif op == I_CALLCLEANUP
             arg_goal = state.arity == 2 ? 1 : 2
@@ -1296,11 +1300,18 @@ end
 # PORT: pl-fli.c PL_raise as raiseGcSignal!
 # DIVERGES: the pending virtual signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`), and only the two collector
 # signals (`SIG_GC`, `SIG_TUNE_GC`) are ever raised; `PL_raise` is `raiseSignal(LD, sig)` (pl-wam.c:258-273), whose `WSIGMASK_SET` is the bit
-# and whose compare-and-swap loop sets `ALERT_SIGNAL` in `alerted` (G1-C; one engine per thread: a plain or). True, as upstream's.
+# and whose compare-and-swap loop sets `ALERT_SIGNAL` in `alerted` (G1-C). True, as upstream's.
+# (swipl-devel 18168e62, src/pl-wam.c:258-273) Since THR-LS1c the loop is upstream's on the `@atomic` field. Since THR-SIG1 the bit is
+# set by an atomic or on the `@atomic` field `sig_pending`, upstream's `WSIGMASK_SET` (`ATOMIC_OR`, pl-incl.h:2455, sequentially consistent).
 "Raise the virtual signal `sig` (`SIG_GC` or `SIG_TUNE_GC`): its bit of `ld.gc.sig_pending` and `ALERT_SIGNAL` (pl-fli.c `PL_raise`, pl-wam.c `raiseSignal`)."
 function raiseGcSignal!(ld::PL_local_data, sig::Int)::Bool
-    ld.gc.sig_pending |= UInt64(1) << (sig - SIG_PROLOG_OFFSET)  # WSIGMASK_SET(ld->signal.pending, sig)
-    ld.alerted |= ALERT_SIGNAL                                  # ... alerted|ALERT_SIGNAL
+    # WSIGMASK_SET(ld->signal.pending, sig): ATOMIC_OR
+    modifyproperty!(ld.gc, :sig_pending, |, UInt64(1) << (sig - SIG_PROLOG_OFFSET), :sequentially_consistent)
+    while true                                                  # do { alerted = ld->alerted; }
+        alerted = @atomic :monotonic ld.alerted
+        # while ( !COMPARE_AND_SWAP_INT(&ld->alerted, alerted, alerted|ALERT_SIGNAL) )
+        (@atomicreplace ld.alerted alerted => alerted | ALERT_SIGNAL).success && break
+    end
     return true
 end
 
@@ -1308,13 +1319,14 @@ end
 # DIVERGES: see `raiseGcSignal!`.
 "Is the virtual signal `sig` pending (pl-fli.h `PL_pending`)?"
 pendingGcSignal(ld::PL_local_data, sig::Int)::Bool =
-    (ld.gc.sig_pending & (UInt64(1) << (sig - SIG_PROLOG_OFFSET))) != 0
+    ((@atomic :monotonic ld.gc.sig_pending) & (UInt64(1) << (sig - SIG_PROLOG_OFFSET))) != 0
 
 # PORT: pl-fli.c PL_clearsig as clearGcSignal!
 # DIVERGES: see `raiseGcSignal!`. True, as upstream's for a valid signal.
 "Clear the virtual signal `sig` and recompute `alerted` (pl-fli.c `PL_clearsig`)."
 function clearGcSignal!(ld::PL_local_data, sig::Int)::Bool
-    ld.gc.sig_pending &= ~(UInt64(1) << (sig - SIG_PROLOG_OFFSET))  # WSIGMASK_CLEAR(LD->signal.pending, sig)
+    # WSIGMASK_CLEAR(LD->signal.pending, sig): ATOMIC_AND
+    modifyproperty!(ld.gc, :sig_pending, &, ~(UInt64(1) << (sig - SIG_PROLOG_OFFSET)), :sequentially_consistent)
     updateAlerted(ld)                                               # updateAlerted(LD)
     return true
 end

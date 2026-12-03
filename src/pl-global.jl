@@ -5,6 +5,8 @@
 # UPSTREAM: swipl-devel src/pl-variant.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -30,6 +32,23 @@ mutable struct source_location{T}
     position::IOPOS             # Line, line pos, char and byte
 end
 
+# ORIGINAL (QQ1): upstream's `'$quasi_quotation'(ReadData, Start, Length)` names the text of a quasi-quotation by the
+# address of the read data, the start and the length. The read data is a type defined after the LD, so the kernel's
+# handle (an integer, as every "pointer" it passes to Prolog) names a copy of that text and of where it starts.
+"The text of a quasi-quotation and where it starts, as `'\$qq_open'/2` opens it (QQ1)."
+mutable struct qq_range{T}
+    text::Vector{UInt8}             # UTF-8 text of the quotation
+    start::source_location{T}       # file and position of its first character (`ptr_to_location`)
+end
+
+# ORIGINAL (QQ1): the quasi-quotation texts of the reads in progress, by handle; a handle is not reused.
+"The quasi-quotation ranges a read has handed to Prolog (QQ1): the `RD_MAGIC` check of `'\$qq_open'/2` is membership."
+mutable struct ld_qq{T}
+    ranges::Dict{Int, qq_range{T}}  # handle -> range
+    serial::Int                     # the last handle made
+end
+ld_qq{T}() where {T} = ld_qq{T}(Dict{Int, qq_range{T}}(), 0)
+
 # PORT: pl-global.h hook as event_hooks
 # DIVERGES: GD's `event.hook` struct as a mutable struct of its own (a list is created at its first listener, as
 # `get_event_list` does); the thread events' lists exist in every build (O_ENGINES). The LD's `onthreadexit` is a field
@@ -43,9 +62,12 @@ mutable struct event_hooks{T}
     onthreadstart::Union{Nothing, event_list{T, definition{T}}}     # thread start hook
     onthreadexit::Union{Nothing, event_list{T, definition{T}}}      # thread exit hook
     onuntable::Union{Nothing, event_list{T, definition{T}}}         # Untable after reload
+    const functions::Vector{event_function}                         # (the C functions the lists' callbacks name by index: `register_event_function`, TH1)
 end
 event_hooks{T}() where {T} =
-    event_hooks{T}(nothing, nothing, nothing, nothing, nothing, nothing, nothing)
+    event_hooks{T}(
+        nothing, nothing, nothing, nothing, nothing, nothing, nothing, event_function[]
+    )
 
 # PORT: pl-init.h pl_options_t
 # (swipl-devel cbf4e189, src/pl-init.h:61-95; `GD->options`, filled by pl-init.c `initDefaultOptions` and
@@ -120,7 +142,7 @@ sig_handler{T}() where {T} = sig_handler{T}(0, 0, nothing, 0)
 
 # PORT: pl-incl.h Stack as stack_params_t
 # DIVERGES (representation, owner TH1): upstream keeps these per stack in `LD->stacks.<stack>`; the kernel has one engine, so ONE
-# record per stack lives in the database (`GD.stacks_params`: local, global, trail, argument), as `reload_generation` does.
+# record per stack lives in the database (`GD.stacks_params`: local, global, trail, argument).
 # `small`, `factor` and `min_free` (here in WORDS, upstream's bytes divided by `sizeof(word)`, what `$set_prolog_stack/4` reports)
 # are recorded and reported; the kernel's stacks grow by doubling (src/pl-gc.jl) and do not read them. `def_spare` is the
 # argument stack's only: the other three stacks' is in the local data (`local_def_spare`, `global_def_spare`, `trail_def_spare`).
@@ -157,8 +179,7 @@ end
 # PORT: pl-global.h locale as locale_state
 # DIVERGES: `GD->locale.localeTable` is a vector of the aliased locales in creation order (upstream's hash table has no
 # order the rows can rely on); `refs` has no upstream twin (the locales a locale blob names, by number); `current` is
-# `LD->locale.current` (pl-global.h:906) kept in the database, as `reload_generation` is (the kernel runs one thread, owner
-# TH1 moves it into the local data).
+# `LD->locale.current` (pl-global.h:906) kept in the database (owner TH1 moves it into the local data).
 "The locale state of the database: the locale table, the system default and the current locale (pl-global.h)."
 mutable struct locale_state{T}
     const refs::Vector{PL_locale_rec{T}}        # (the locales a locale blob names)
@@ -168,6 +189,95 @@ mutable struct locale_state{T}
 end
 locale_state{T}() where {T} =
     locale_state{T}(PL_locale_rec{T}[], PL_locale_rec{T}[], nothing, nothing)
+
+# PORT: pl-thread.h thread_status as PL_THREAD_UNUSED
+# (swipl-devel 18168e62, src/pl-thread.h: the enum, in its order; the engines read `RUNNING` and the `THREAD_STATUS_INVALID` test)
+"The states of a thread slot (pl-thread.h `thread_status`)."
+const PL_THREAD_UNUSED = 0
+const PL_THREAD_RESERVED = 1
+const PL_THREAD_JOINED = 2
+const PL_THREAD_RUNNING = 3
+const PL_THREAD_EXITED = 4
+const PL_THREAD_SUCCEEDED = 5
+const PL_THREAD_FAILED = 6
+const PL_THREAD_EXCEPTION = 7
+const PL_THREAD_NOMEM = 8
+const PL_THREAD_CREATED = 9
+
+# PORT: pl-thread.h THREAD_STATUS_INVALID
+"Whether the thread status `s` is invalid, that is below `PL_THREAD_RUNNING` (pl-thread.h)."
+THREAD_STATUS_INVALID(s::Int)::Bool = s < PL_THREAD_RUNNING
+
+# PORT: pl-thread.h TH_IS_INTERACTOR
+# (the three flags of `thread_handle.flags`: interactor, no more answers, answered last)
+const TH_IS_INTERACTOR = UInt32(0x0001)
+const TH_INTERACTOR_NOMORE = UInt32(0x0002)
+const TH_INTERACTOR_DONE = UInt32(0x0004)
+
+# PORT: pl-thread.h PL_thread_info_t as PL_thread_info
+# DIVERGES: only the members the engines read: `pl_tid`, `open_count`, `detached`, `debug`, `has_tid`, `is_engine`, `stack_limit`,
+# `status`, `thread_data` (the local data, an `AbstractLocalData`: the type is defined later), `symbol` (the handle blob, `nothing`
+# = 0), `class` and `return_value` (read by thread_property's `status`; no engine sets it); no pthread, no c_stack, no `module`/`goal`, no lock-free `access`, no free list (the kernel runs
+# one OS thread: owner TH1-threads). `class` is the atom's name (`user`, as `PL_thread_attach_engine` sets it).
+"The record of one thread or engine (pl-thread.h `PL_thread_info_t`)."
+mutable struct PL_thread_info{T}
+    pl_tid::Int                                 # pl_tid: Prolog thread id
+    open_count::Int                             # open_count: for PL_thread_detach_engine()
+    detached::Bool                              # detached
+    debug::Bool                                 # debug: thread can be debugged
+    has_tid::Bool                               # has_tid: true while the engine is entered by a caller
+    is_engine::Bool                             # is_engine: created as engine
+    stack_limit::Int                            # stack_limit: in positions (words; upstream bytes)
+    status::Int                                 # status: PL_THREAD_*
+    thread_data::Union{Nothing, AbstractLocalData}    # thread_data: the local data of the engine
+    symbol::Union{Nothing, T}                   # symbol: the thread_handle blob (nothing: 0)
+    class::Symbol                               # class: `user` or `system`
+    return_value::Union{Nothing, record{T}}     # return_value: the recorded result of a thread that ended (`nothing` for an engine)
+    goal::Union{Nothing, record{T}}             # goal: the goal of a thread made by thread_create/3 (THR-C1a)
+    module_::Int                                # module: the goal's context module, an index into the database's table (0: none; THR-C1a)
+    joining_by::Int                             # joining_by: the id of the thread in thread_join/2 on this one (0: none; THR-C1a)
+    joined_by_creator::Bool                     # joined_by_creator: the creator joined it (THR-C1a)
+    task::Union{Nothing, Task}                  # tid: DIVERGES (THR-C1a) the Julia Task that runs the thread (upstream: the pthread_t)
+end
+
+# PORT: pl-thread.h thread_handle
+# DIVERGES: `interactor` is flattened (`interactor_query` ...); `symbol` and `alias` are atoms (`nothing` = NULL_ATOM); `serial` has no
+# upstream twin: the number of the handle in `gd.thread.handles`, the 8 payload bytes of its blob (upstream: the pointer); `package` is a
+# record; no `mutex` (no OS thread: `running` is the kernel's answer to a re-entrant call, DIVERGES (TH1) in `interactor_post_answer`),
+# no `next_free` (no atom GC).
+"The handle of a thread or engine: what its blob names (pl-thread.h `thread_handle`)."
+mutable struct thread_handle{T}
+    info::Union{Nothing, PL_thread_info{T}}     # info: represented engine
+    symbol::Union{Nothing, T}                   # symbol: associated symbol
+    alias::Union{Nothing, T}                    # alias: alias name of the thread
+    engine_id::Int                              # engine_id: numeric engine id
+    flags::UInt32                               # flags: TH_*
+    serial::Int                                 # (the number in gd.thread.handles, the blob's payload)
+    interactor_query::Int                       # interactor.query: query handle in the engine's local data (0: none)
+    interactor_argv::Int                        # interactor.argv: the 2 argument references, in the engine's local data
+    interactor_package::Union{Nothing, record{T}}    # interactor.package: exchanged term
+    interactor_thread::Union{Nothing, T}        # interactor.thread: associated thread
+    running::Bool                               # (the engine's query is running: engine_next re-entered it)
+end
+
+# PORT: pl-global.h thread as thread_state
+# DIVERGES: the members of `GD->thread` the engines read, plus `GD->statistics.engines_created/finished`: `handles` (every handle, by
+# `thread_handle.serial`), `infos` (`GD->thread.threads`, by `pl_tid`; 0: the main thread is not kept, its slot 1 stays `nothing`),
+# `thread_table` (`threadTable`: the alias atom's `sym_key` --> the handle's serial; upstream: alias --> symbol), `highest_id`.
+"The thread state of the database: the handles, the thread records, the alias table and the engine counters (pl-global.h)."
+mutable struct thread_state{T}
+    const handles::Vector{thread_handle{T}}     # (the handles a thread blob names)
+    const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid
+    const thread_table::Dict{UInt64, Int}       # threadTable: alias --> handle serial
+    highest_id::Int                             # thread.highest_id
+    engines_created::Int                        # statistics.engines_created
+    engines_finished::Int                       # statistics.engines_finished
+    const sem_canceled::Channel{Int}            # sem_canceled (pl-thread.c, a static sem_t): one item per sem_post (THR-C2)
+end
+thread_state{T}() where {T} = thread_state{T}(
+    thread_handle{T}[], Union{Nothing, PL_thread_info{T}}[nothing],
+    Dict{UInt64, Int}(), 1, 0, 0, Channel{Int}(typemax(Int))
+)
 
 # PORT: pl-global.h PL_global_data
 """
@@ -181,7 +291,8 @@ and the `user` module, whose procedure table holds the database's predicates. Fi
 upstream's, nesting flattened (`procedures.dirty` is `procedures_dirty`).
 """
 mutable struct PL_global_data{T}
-    _generation::gen_t                                          # generation of the database
+    @atomic _generation::gen_t                                  # generation of the database (`volatile gen_t`, pl-global.h:122:
+                                                                # Julia has no volatile; @atomic, acquire loads and release stores)
     procedures_dirty::Dict{Definition{T}, dirty_def_info{T}}    # procedures.dirty
     clauses_cgc_active::Bool                                    # clauses.cgc_active: CGC running
     const functors_control::ControlFunctors                     # functors.array's CONTROL_F
@@ -240,7 +351,6 @@ mutable struct PL_global_data{T}
     procedures_findall_loop4::Procedure{T}                      # procedures.findall_loop4: '$bags':findall_loop/4, looked up by findReset (R2 CONT1)
     procedures_trie_gen_compiled2::Procedure{T}                 # procedures.trie_gen_compiled2: system:trie_gen_compiled/2, set by initTries! (TR4)
     procedures_trie_gen_compiled3::Procedure{T}                 # procedures.trie_gen_compiled3: system:trie_gen_compiled/3, set by initTries! (TR4)
-    reload_generation::gen_t                                    # reload.generation: GEN_INVALID (0) unless a file is being reloaded (R2 LB6a; DIVERGES, owner TH1: LD->reload.generation, kept here)
     const options::pl_options_t                                 # options: the command-line options, `$cmd_option_val/2`'s table (R2 LB7)
     const cmdline::pl_cmdline_t                                 # cmdline: the arguments and the -O/--no-packs switches (R2 LB7)
     defaults_home::Union{Nothing, String}                       # defaults.home: the home directory, `$cmd_option_val(home, _)` (R2 LB7; nothing = NULL)
@@ -260,6 +370,16 @@ mutable struct PL_global_data{T}
     os_temp_counter::Int                                        # (pl-os.c static `temp_counter`: the last number in a temporary name; W12-TMPFILES)
     const fastheap_refs::Vector{fastheap_term{T}}               # (the fast heap terms `$fast_record/2` hands out, by number: its pointer; pl-copyterm.c; FAST-RECORD)
     const flags_table::Dict{word, flag{T}}                      # flags.table: the key's word -> its `flag` (pl-flag.c get_flag/2, set_flag/2; FL1)
+    thread_enabled::Bool                                        # thread.enabled: PL_LOCK takes a mutex only while true (pl-global.h; pl-thread.c enableThreads; TH1-B)
+    statistics_threads_created::Int                             # statistics.threads_created: starts at 1, the main thread (pl-thread.c:952; TH1-B)
+    statistics_threads_finished::Int                            # statistics.threads_finished: starts at 0 (pl-thread.c:953; TH1-B)
+    const mutexes::Vector{counting_mutex}                       # _PL_mutexes[]: the L_* lock table, indexed by id + 1 (pl-thread.c:302; DIVERGES, TH1-B: one table per database)
+    const thread::thread_state{T}                               # thread: the handles, the thread records, the alias table, the engine counters (pl-thread.c; TH1 engines)
+    const user_mutexes::Dict{UInt64, pl_mutex{T}}               # thread.mutexTable: the user mutexes by the `sym_key` of their id (pl-mutex.c; MUTEX)
+    mutex_serial::Int                                           # the last creation number handed out to a mutex (MUTEX; the payload of an anonymous mutex's blob)
+    const message_queues::Dict{UInt64, message_queue{T}}        # thread.queueTable: the user message queues by the `sym_key` of their id (pl-thread.c; QUEUES; `message_queue_serial > 0` models `queueTable != NULL`)
+    message_queue_serial::Int                                   # the last creation number handed out to a queue (QUEUES; the payload of an anonymous queue's blob)
+    const thread_queues::Dict{Int, message_queue{T}}            # the queue every thread owns, by its `pl_tid` (QUEUES; upstream's `LD->thread.messages`, which an engine cannot reach for the main thread)
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with
@@ -305,11 +425,9 @@ end
 # Since CT1 LOCALE: `locale`, `GD->locale` (pl-global.h:482-484: the locale table and the default locale; `current` is `LD->locale.current`,
 # pl-global.h:906, kept here, see `locale_state`), appended LAST; filled by `initLocale!` (src/os/pl-locale.jl).
 # Since R2's LB2b: `paths_CWDdir`, `GD->paths.CWDdir` (pl-global.h), the working directory `PL_cwd` caches and `ChDir` sets (src/os/pl-os.jl).
-# Since R2 LB6a: `reload_generation`, DIVERGES (representation, owner TH1): upstream's `LD->reload.generation` is per thread; the kernel has one thread,
-# so ONE copy lives here and nothing keeps a second in the local data (audit D-0416 item 3). `startReconsultFile` writes it and `endReconsult` (LB6b)
-# clears it; every reader takes it from the database: the functions that have `gd` (`hasClausesDefinition` and what calls it, `num_visible_clauses`,
-# `getClauses`, `setDefaultSupervisor`) directly, the ones that have `ld` (`visibleClause`/`visibleClauseCNT` with `ld`, `firstClause!`, `nextClause!`)
-# through `ld.GD`. TH1 moves the field into the local data when a thread has a local data of its own.
+# R2 LB6a's `reload_generation` (upstream's `LD->reload.generation`) was kept here until THR-TL1 moved it into the local data
+# (`PL_local_data`, as upstream): the readers with `ld` read `ld.reload_generation`, the ones with the database only read it through
+# `GET_LD` (src/pl-thread.jl), GEN_INVALID outside a query.
 # Since R2's LB7: `options` and `cmdline`, `GD->options` and `GD->cmdline` (pl-global.h, the records above), and `defaults_home`,
 # `GD->defaults.home` (`systemDefaults.home`, pl-init.c); the other members of `GD->defaults` are build constants (pl-init.c `initDefaults`).
 # Since Q10: `signals_handlers` (`GD->signals.handlers`, the handler records `$on_signal/4` reads and writes) and `stacks_params` (the stacks'
@@ -317,6 +435,14 @@ end
 # Since W12-TMPFILES: `os_tmp_files` (`GD->os.tmp_files`, the names `TemporaryFile` handed out; `DeleteTemporaryFile`, `RemoveTemporaryFiles`,
 # src/os/pl-os.jl; its callers tmp_file/2, `$tmp_file_stream`/4) and `os_temp_counter`, pl-os.c's `static int temp_counter`
 # (one per database here: the kernel keeps no module-level mutable state).
+# Since TH1 engines: `thread`, `GD->thread` and the engine counters `GD->statistics.engines_created/finished` (`thread_state`), appended LAST; the
+# local data gets `thread_info`, `LD->thread.info`, appended LAST (`nothing`: the main thread). `GD_COPY_POLICY`: `:reset` (a copy has no engine).
+# Since MUTEX: `user_mutexes` and `mutex_serial` (the user mutexes of pl-mutex.c). `user_mutexes` is `GD->thread.mutexTable`, keyed by the `sym_key` of the
+# mutex's id (a name, or the `mutex` blob of an anonymous one); `mutex_serial` is the last creation number handed out (the payload of an anonymous
+# mutex's blob, and the order `mutex_property/2` enumerates in); the local data holds `mutex_enums`, the pool of its REDO_PTR states.
+# Since QUEUES: `message_queues` and `message_queue_serial` (`GD->thread.queueTable` of pl-thread.c, the user queues), and `thread_queues` (the queue each
+# thread owns, by its `pl_tid`, made at its first use: DIVERGES, upstream keeps it in `LD->thread.messages` and an engine cannot reach the main
+# thread's local data); the local data holds `queue_enums`, the pool of `message_queue_property/2`'s REDO_PTR states.
 
 # PORT: pl-incl.h cleanup_status as CLN_NORMAL
 # DIVERGES: the enum's values as `Int` constants (`halt_cleaning` is an `Int`), pl-incl.h:1054-1060.
@@ -570,7 +696,10 @@ mutable struct ld_gc
     global_policy::gc_stack_policy                              # ORIGINAL: `LD->stacks.global`'s policy
     trail_policy::gc_stack_policy                               # ORIGINAL: `LD->stacks.trail`'s policy
     local_policy::gc_stack_policy                               # ORIGINAL: `LD->stacks.local`'s policy
-    sig_pending::UInt64                                         # ORIGINAL: the pending virtual signals, bit `sig - SIG_PROLOG_OFFSET`
+    # ORIGINAL: the pending virtual signals, bit `sig - SIG_PROLOG_OFFSET`. `@atomic` since THR-SIG1 (swipl-devel 18168e62,
+    # pl-incl.h:2455 `WSIGMASK_SET` is an `ATOMIC_OR`, pl-setup.c:1253 the clear an `ATOMIC_AND`): another thread raises a bit
+    # (`thread_signal/2`, `PL_thread_raise`) while the owner clears one, and a plain or/and pair would lose one of them.
+    @atomic sig_pending::UInt64
     # ORIGINAL (ALLOC-FIX d, audit D-0971 (4)): the records of ONE collection, kept here and RESET at each use, so a
     # collection allocates nothing. Upstream keeps the counters in `LD->gc` (pl-gc.c:132-151 at the pin 18168e62:
     # `_total_marked`, `_needs_relocation`, `_local_marked`, `_trailcells_deleted`, `_relocation_*`, ...); `vm_state`,
@@ -807,9 +936,24 @@ ld_tabling{T}() where {T} = ld_tabling{T}(
 # (src/pl-proc.jl `autoLoader`, `test_autoload_loop`). Upstream sets both to NULL in `resetProlog` (pl-pro.c:89-90); since R2 TOP1
 # `resetProlog` (src/pl-pro.jl) empties the vector and sets the loop mark to `nothing`, and `query_loop` calls it before every run
 # (this A2 DIVERGES is resolved); a new local data starts empty.
+# Since THR-SIG1: `critical` (`LD->critical`, pl-global.h:522; `startCritical`/`endCritical`, src/pl-setup.jl) and `thread_sig_head`,
+# `thread_sig_tail` (`LD->thread.sig_head`/`sig_tail`: the queued `thread_signal/2` goals, `thread_sig` above), appended last.
 # Since R2 LB6a: `reload_nesting`, upstream's `LD->reload.nesting` (pl-global.h:892-894), appended last: how deeply reconsult is nested, written by
-# `startReconsultFile` (src/pl-srcfile.jl). Upstream's `.generation` is NOT a field of this struct: `gd.reload_generation` is its single copy (see
-# `PL_global_data`; audit D-0416 item 3).
+# `startReconsultFile` (src/pl-srcfile.jl). Since THR-TL1: `reload_generation`, upstream's `LD->reload.generation`, before `reload_nesting`
+# as in upstream's `reload` struct (moved from the database: each thread reloads with its own generation); `startReconsultFile` writes it,
+# `endReconsult` clears it; a new local data starts at GEN_INVALID (`copy_local_data` does not copy it, pl-thread.c).
+# PORT: pl-thread.c thread_sig
+# (swipl-devel 18168e62, src/pl-thread.c:3624-3630) One queued `thread_signal/2` goal of a thread (`LD->thread.sig_head`/`sig_tail`).
+# DIVERGES: the module is an index into the database's table (0: none), as `PL_strip_module` returns it; the goal's record is
+# `nothing` where upstream's is NULL (erased: `sig_remove/2`, `executeThreadSignals`).
+"A queued thread signal: the next one, the goal's module and record, and whether it is blocked (pl-thread.c `thread_sig`)."
+mutable struct thread_sig{T}
+    next::Union{Nothing, thread_sig{T}}                         # Next in queue
+    module_::Int                                                # Module for running goal
+    goal::Union{Nothing, record{T}}                             # Goal to run
+    blocked::Bool                                               # Signal is blocked
+end
+
 """
     PL_local_data{T}(gd)
 
@@ -840,6 +984,9 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     mark_bar::Int                                               # mark_bar
     prolog_flag_occurs_check::occurs_check_t                    # prolog_flag.occurs_check
     arith_f_flags::UInt32                                       # arith.f.flags (V6c)
+    arith_rat_max_size::UInt64                                  # arith.rat.max_rational_size ((size_t)-1: unlimited)
+    arith_rat_action_float::Bool                                # arith.rat.max_rational_size_action: `float` (false: `error`)
+    gmp_max_integer_size::UInt64                                # gmp.max_integer_size ((size_t)-1: unlimited)
     arith_numbers::Vector{number}                               # (the numbers' C stack, pooled)
     arith_top::Int                                              # (how many of them are in use)
     arith_cells::Vector{Int}                                    # evalExpression_cells' term_stack (L1d)
@@ -857,11 +1004,11 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     cp_vmarks::Vector{UInt8}                                    # copy_term's variable-cell marks, by position (L1d step 6)
     cp_lstack::Vector{Int}                                      # … the cells it forwarded (TrailCyclic)
     cp_stack::Vector{Int}                                       # … mark_for_copy's segstack
-    cp_agenda::cell_agendaLR                                    # … copy_term's agenda (term_agendaLRD)
+    cp_agenda::cell_agendaLRD                                   # … copy_term's agenda (term_agendaLRD)
     vt_ids::Vector{Int32}                                       # =@='s node numbers, by position (L1d step 8a)
     vt_nodes::Vector{vt_node}                                   # … its node buffer (VARIANT_BUFFER)
     vt_agenda::vt_pairs                                         # … its argPairs
-    random_state::UInt64                                        # LD->arith.random: the generator (0: not seeded; arith-b)
+    random_state::Vector{UInt32}                                # LD->arith.random: GMP's Mersenne twister, mt[624] then mti (empty: not initialised; arith-c)
     frozen_bar::Int                                             # LD->frozen_bar: the frozen part of the global stack (0: none; e5)
     index_ctx::index_context{T}                                 # firstClause/nextClause scratch
     slots::Vector{word}                                         # stacks.local: the cells' WORDS
@@ -900,7 +1047,10 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     attvar_tail::Int                                            # attvar.tail: its tail
     attvar_attvars::Int                                         # attvar.attvars: the newest link cell (0: NULL)
     attvar_call_residue_vars_count::Int                         # attvar.call_residue_vars_count (AV9)
-    alerted::Int32                                              # alerted: ALERT_* (ALERT_WAKEUP, AV3; the two limit bits, P3)
+    @atomic alerted::Int32                                      # alerted: ALERT_* (ALERT_WAKEUP, AV3; the two limit bits, P3)
+    # (THR-LS1c) `@atomic` where upstream's is a plain `int` (pl-global.h:520) that `updateAlerted` and `raiseSignal` swap with
+    # COMPARE_AND_SWAP_INT: Julia swaps only a field declared `@atomic` (DIVERGES, forced). Every access names its order: `:monotonic`
+    # for upstream's plain reads and the owner's `|=`/`&= ~` (a load and a store, upstream's plain read-modify-write), the swap seq_cst.
     depth_info_limit::Int                                       # depth_info.limit (P3): DEPTH_NO_LIMIT when none
     depth_info_reached::Int                                     # depth_info.reached
     inference_limit_limit::Int                                  # inference_limit.limit (LD, P3): INFERENCE_NO_LIMIT when none
@@ -927,6 +1077,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     var_names_numbervars_frame::Int                             # var_names.numbervars_frame
     prolog_flag_unknown_option::Int                             # prolog_flag.unknown_option
     prolog_flag_write_attributes::Int                           # prolog_flag.write_attributes
+    prolog_flag_incomparable_error::Bool                        # prolog_flag.incomparable_error (FL1: `setIncomparable`)
     bags::Vector{findall_bag{T}}                                # bags: findall/3's (pl-bag.c)
     between_states::foreign_state_pool{between_state}           # (between/3's REDO_PTR states, NF1)
     retract_contexts::foreign_state_pool{retract_context{T}}    # (retract/1's REDO_PTR states, NF2)
@@ -945,6 +1096,8 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     recorded_states::foreign_state_pool{recorded_state{T}}      # (recorded/2,3's REDO_PTR states, R2 D2)
     cur_pred_enums::foreign_state_pool{cur_pred_enum}           # ('$c_current_predicate'/2's REDO_PTR states, R2 PR1)
     cur_enums::foreign_state_pool{cur_enum{T}}                  # (current_predicate/1's REDO_PTR states, R2 PR1)
+    mutex_enums::foreign_state_pool{mutex_prop_enum{T}}         # (mutex_property/2's REDO_PTR states, MUTEX)
+    queue_enums::foreign_state_pool{qprop_enum{T}}              # (message_queue_property/2's REDO_PTR states, QUEUES)
     input_context_stack::Vector{input_context{T}}               # input_context_stack: see/seen's (R2 LB3)
     qlf_write_state::Nothing                                    # qlf.write_state: always NULL, no state file (R2 LB3, LD2)
     IO_output_stack::Vector{IOSTREAM}                           # IO.output_stack: the streams current_output was before each redirect (R2 O1B)
@@ -963,6 +1116,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     autoload_nesting::Vector{definition{T}}                     # autoload.nesting: the autoloader's chain, the innermost last (R2 AUTOLOAD1 A2)
     autoload_loop::Union{Nothing, definition{T}}                # autoload.loop: we are looping on this def (nothing: NULL)
     in_print_message::Int                                       # in_print_message: inside printMessage() (R2 LB4 b2)
+    reload_generation::gen_t                                    # reload.generation: GEN_INVALID (0) unless this thread reloads a file (R2 LB6a; THR-TL1)
     reload_nesting::Int                                         # reload.nesting: how deeply is reconsult nested
     break_level::Int                                            # break_level: the toplevel's nesting, -1 outside one (R2 TOP1b)
     tabling::ld_tabling{T}                                      # tabling: the tabling state of this thread (TAB1 TB0)
@@ -981,6 +1135,20 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     gc::ld_gc                                                   # gc: the stack collector's state (G1-1)
     shift_status::pl_shift_status_t                             # shift_status: the shifter's counters (G1-1)
     trail_size::Int                                             # ORIGINAL stacks.trail's size in entries, MODELLED: the trail vector has no capacity; only `_growTrail!`'s shift count reads it (G1, D-0966)
+    thread_info::Union{Nothing, PL_thread_info{T}}              # thread.info: the thread record (nothing: the main thread, the kernel's single-thread view; TH1 engines)
+    qq::ld_qq{T}                                                # ORIGINAL: the quasi-quotation ranges of the reads in progress (QQ1)
+    thread_seq_id::Int                                          # thread.seq_id: the thread's sequence id, unique (THR-C1a; 0: the main thread)
+    thread_exit_requested::Int                                  # thread.exit_requested: the thread is asked to exit (THR-C1a; EXIT_REQ_*)
+    thread_creator::Union{Nothing, PL_thread_info{T}}           # thread.creator: the record of the thread that created this one (nothing: none, or the main thread; THR-C1a)
+    thread_creator_seq_id::Int                                  # thread.creator_seq_id: the creator's seq id (THR-C1a)
+    thread_child_cputime::Float64                               # thread.child_cputime: the time of the joined children (THR-C1a)
+    thread_child_inferences::Int                                # thread.child_inferences: the inferences of the joined children (THR-C1a)
+    thread_alert_type::Int                                      # thread.alert.type: what the thread waits on (0: nothing; ALERT_QUEUE_RD/WR; THR-C2)
+    thread_alert_queue::Union{Nothing, message_queue{T}}        # thread.alert.obj.queue: the queue it waits on (nothing: none; THR-C2)
+    critical::Int                                               # critical: signals are not handled while non-zero (startCritical; THR-SIG1)
+    thread_sig_head::Union{Nothing, thread_sig{T}}              # thread.sig_head: the first queued thread signal (nothing: none; THR-SIG1)
+    thread_sig_tail::Union{Nothing, thread_sig{T}}              # thread.sig_tail: the last queued thread signal (THR-SIG1)
+    thread_local_definitions::Vector{Union{Nothing, definition{T}}}  # thread.local_definitions: the thread-local predicates this thread localised (THR-TL1)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1003,6 +1171,9 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0,                                      # mark_bar: gTop, set by emptyStacks!
         OCCURS_CHECK_FALSE,
         UInt32(0x0081),                         # FLT_ROUND_NEAREST|FLT_UNDERFLOW (initArith)
+        typemax(UInt64),                        # arith.rat.max_rational_size = (size_t)-1 (initArith)
+        false,                                  # arith.rat.max_rational_size_action = ATOM_error
+        typemax(UInt64),                        # gmp.max_integer_size = (size_t)-1
         number[], 0, Int[],
         cell_agendaLR(0, 0, 0, 0, NTuple{4, Int}[]),               # do_unify_cells (L1c-4)
         cell_agendaLR(0, 0, 0, 0, NTuple{4, Int}[]),               # compare on cells (L1d)
@@ -1010,9 +1181,9 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         cell_agendaLR(0, 0, 0, 0, NTuple{4, Int}[]), NTuple{3, Int}[],   # is_acyclic on cells (L1d)
         Int[], word[],                                             # (the cycle links' cells and words)
         cell_agenda(0, 0, NTuple{2, Int}[]), Bool[], Int[],      # the walks on cells (L1d step 5)
-        UInt8[], Int[], Int[], cell_agendaLR(0, 0, 0, 0, NTuple{4, Int}[]),   # copy_term on cells (L1d step 6)
+        UInt8[], Int[], Int[], cell_agendaLRD(0, 0, 0, 0, 0, NTuple{5, Int}[]),   # copy_term on cells (L1d step 6)
         Int32[], vt_node[], vt_pairs(0, 0, 0, 0, NTuple{4, Int}[]),        # =@= on cells (L1d step 8a)
-        UInt64(0),                                                 # random/1's state (arith-b)
+        UInt32[],                                                  # random/1's state: gmp_randstate_t (arith-c)
         0,                                                         # frozen_bar (e5)
         # idle until a search resets it (`_index_context!`): any predicate will do
         index_context{T}(
@@ -1020,7 +1191,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
             Definition{T}(
                 UInt64(0), 0, ClauseList{T}(), UInt64(0), e, code[], ClauseRef{T}[],
                 PL_code_data(
-                    code[], code[], code[], code[], code[], code[], code[], code[], code[]
+                    code[], code[], code[], code[], code[], code[], code[], code[], code[], code[]
                 ), 0, 0,
                 0
             ),
@@ -1061,6 +1232,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0,                                      # no numbervars frame
         0x2,                                    # unknown_option: ignore (OPT_UNKNOWN_IGNORE)
         0x040,                                  # write_attributes: ignore (PL_WRT_ATTVAR_IGNORE)
+        false,                                  # incomparable_error: the flag `incomparable` is `arbitrary`
         findall_bag{T}[],                       # bags: none (pl-bag.c: `LD->bags` is NULL)
         foreign_state_pool{between_state}(),    # between/3's states: none
         foreign_state_pool{retract_context{T}}(),   # retract/1's states: none
@@ -1079,6 +1251,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         foreign_state_pool{recorded_state{T}}(), # recorded/2,3's states: none
         foreign_state_pool{cur_pred_enum}(),    # '$c_current_predicate'/2's states: none
         foreign_state_pool{cur_enum{T}}(),      # current_predicate/1's states: none
+        foreign_state_pool{mutex_prop_enum{T}}(),  # mutex_property/2's states: none
+        foreign_state_pool{qprop_enum{T}}(),    # message_queue_property/2's states: none
         input_context{T}[],                     # input_context_stack: empty (NULL)
         nothing,                                # qlf.write_state: NULL (LD2: the state is never written)
         IOSTREAM[],                             # output_stack: no redirect (R2 O1B)
@@ -1096,7 +1270,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         definition{T}[],                        # autoload.nesting: NULL (R2 AUTOLOAD1 A2)
         nothing,                                # autoload.loop: NULL
         0,                                      # in_print_message: not inside printMessage() (pl-pro.c:82)
-        0,                                      # reload.nesting (the generation is gd.reload_generation)
+        GEN_INVALID,                            # reload.generation: no file is being reloaded (R2 LB6a; THR-TL1)
+        0,                                      # reload.nesting
         -1,                                     # break_level: no toplevel runs (pl-setup.c:199)
         ld_tabling{T}(),                        # tabling: no component, no pool; the restraints at initTabling's defaults (TAB1 TB0)
         TABLE_COMPILE_THRESHOLD,                # table_flags.compile_threshold (pl-prologflag.c:2587)
@@ -1113,7 +1288,21 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         Symbol[],                               # gc_safe_hits: none (G1-2)
         ld_gc(),                                # gc: nothing collected, policies at init_stack's (G1-1)
         pl_shift_status_t(),                    # shift_status: nothing shifted (G1-1)
-        0                                       # trail_size: set by allocStacks! (G1, D-0966)
+        0,                                      # trail_size: set by allocStacks! (G1, D-0966)
+        nothing,                                 # thread_info: the main thread (an engine's is set by `_create_engine`; TH1 engines)
+        ld_qq{T}(),                             # qq: no range handed out (QQ1)
+        0,                                      # thread.seq_id: alloc_thread sets it (THR-C1a)
+        0,                                      # thread.exit_requested: EXIT_REQ_NONE (THR-C1a)
+        nothing,                                # thread.creator: none (THR-C1a)
+        0,                                      # thread.creator_seq_id (THR-C1a)
+        0.0,                                    # thread.child_cputime (THR-C1a)
+        0,                                      # thread.child_inferences (THR-C1a)
+        0,                                      # thread.alert.type: no wait (THR-C2)
+        nothing,                                # thread.alert.obj.queue: none (THR-C2)
+        0,                                      # critical: zero (pl-setup.c:109; THR-SIG1)
+        nothing,                                # thread.sig_head: no queued signal (THR-SIG1)
+        nothing,                                # thread.sig_tail (THR-SIG1)
+        Union{Nothing, definition{T}}[]         # thread.local_definitions: NULL, none localised yet (THR-TL1)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)
@@ -1129,7 +1318,7 @@ end
 # and `sourceFile` (src/pl-incl.jl).
 function Base.show(io::IO, gd::PL_global_data{T}) where {T}
     print(io, "PL_global_data{", T, "}(modules=", length(gd.modules.modules))
-    print(io, ", files=", length(gd.files_array), ", generation=", gd._generation)
+    print(io, ", files=", length(gd.files_array), ", generation=", (@atomic :acquire gd._generation))
     print(io, ", bootsession=", gd.bootsession, ")")
     return nothing
 end

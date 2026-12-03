@@ -39,7 +39,7 @@
 #     read = false (the wrap test's `s3`) is never read; a row reading it would kill it (a gap).
 #   * D10 closeWrappedIO `rval = S_close_wrapped(s)` -> `rval = 0` (:3045): Sclose sets the stream's magic itself, so no named row shows that the
 #     underlying IO was not closed (the e10 pin reads -1 after the close in both cases): no kill claimed.
-#   * D11 Swrite_stderr `Sputc(...) < 0 && break` removed (:3090): a failing write is never driven (the buffers do not fail).
+#   * D11 Swrite_stderr `Sputc(...) < 0 && break` removed (:3090; the line is `Sfwrite`'s, pl-stream.jl): a failing write is never driven (the buffers do not fail).
 #   * D12 the `io === nothing && return FFALSE` line of pl_set_prolog_IO3_va and the `in/out/err/e === nothing && return nothing` lines of getIOStreams
 #     (:3110, :3113, :3118, :3122, :3145): removed they raise a Julia error instead of failing, which e11a/e11d would show as an error row; not worth
 #     a battery slot each, the SH_* mutants P38/P39 stand for the error paths.
@@ -131,13 +131,10 @@ MUTANTS = [
          file=PP, targets=TARGETS,
          old="debugmode(ld, debugSave[], nothing, UInt32(0))",
          new="debugmode(ld, false, nothing, UInt32(0))"),
-    dict(id="TOP1B-E1 pl_break1 does not set the current input to user_input on the way in (EQUIVALENT)",
+    dict(id="TOP1B-E1 pl_break1 does not set the current input to user_input on the way in (KILL test_top1b_swipl.jl:318-350 tb05: the break(begin, _) message hook sees the caller's string stream, hook_in(none), swipl 10.1.20 gives hook_in(user_input))",
          file=PP, targets=TARGETS,
          old="ld.IO_streams[SNO_CURRENT_INPUT + 1] = Suser_input(ld)          # Scurin  = Sinput",
-         new="nothing",
-         equivalent="src/pl-pro.jl:312 — query_loop's first resetProlog (:412) sets Scurin to Suser_input(ld) before the goal runs, and between the line and "
-                    "that call only printMessage(begin) (pl-pro.jl:501-504) runs, which reads no current input; inside the break the rows read Scurin only "
-                    "after resetProlog (tb04 `inside`), so the line has no observable effect"),
+         new="nothing"),
     # ── pl-pro.c pl_break (break/0) ──
     dict(id="TOP1B-N09 break/0 (pl_break_va) answers the opposite of pl_break (KILL test_top1b_swipl.jl:197 tb02: the conjunction `break, lvl(3)` fails)",
          file=PP, targets=TARGETS,
@@ -329,12 +326,12 @@ MUTANTS = [
          new="(rc >= 0 && Sflush(org) == 0)"),
     dict(id="TOP1B-P30 Swrite_stderr counts two for each byte (KILL test_top1b_wrap_swipl.jl:496, :498)",
          file=PFI, targets=TARGETS_EF,
-         old="Sputc(Int(mem[i]), org) < 0 && break\n        rc += 1",
-         new="Sputc(Int(mem[i]), org) < 0 && break\n        rc += 2"),
+         old="rc = Sfwrite(mem, from, 1, size, org)",
+         new="rc = 2 * Sfwrite(mem, from, 1, size, org)"),
     dict(id="TOP1B-P31 Swrite_stderr writes from index 1, not from `from` (KILL test_top1b_wrap_swipl.jl:496-497: `x` instead of `E`)",
          file=PFI, targets=TARGETS_EF,
-         old="for i in from:(from + size - 1)\n        Sputc(Int(mem[i]), org)",
-         new="for i in 1:size\n        Sputc(Int(mem[i]), org)"),
+         old="Sfwrite(mem, from, 1, size, org)",
+         new="Sfwrite(mem, 1, 1, size, org)"),
     # ── pl-file.c getIOStreams ──
     dict(id="TOP1B-P32 getIOStreams makes a separate error stream when Out and Error differ (negated) (KILL test_top1b_wrap_swipl.jl:435-436, :470; e07, e08)",
          file=PFI, targets=TARGETS_EF,
@@ -413,8 +410,9 @@ MUTANTS = [
          file=PFI, targets=TARGETS_EF,
          old="elseif rc > 0 && mem[from + rc - 1]",
          new="elseif rc >= 0 && mem[from + rc - 1]",
-         equivalent="src/os/pl-file.jl:3021-3027 — the branch `rc == 0` (end of file) is tested first and returns through the same if-chain, so an `elseif` "
-                    "never sees rc == 0; for rc < 0 both tests are false; and for rc > 0 they agree"),
+         equivalent="src/os/pl-file.jl:3426 (the third arm of the if/elseif chain at :3419-:3426) — the arm `rc == 0` (end of file, :3420) is tested first and "
+                    "ends the chain, so the third test never sees rc == 0; for rc < 0 both tests are false (the index is short-circuited); and for rc > 0 they "
+                    "agree (the second arm :3424 takes rc == 1 with ^D first in both versions)"),
 ]
 
 # each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)

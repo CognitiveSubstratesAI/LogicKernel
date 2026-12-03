@@ -203,12 +203,12 @@ blob_handle(::AltTerm) = throw(ArgumentError("blob_handle: not a blob"))
 blob_rank(::AltTerm) = throw(ArgumentError("blob_rank: not a blob"))
 is_nil(::AltTerm) = false
 is_nil(t::AltRSym) = alt_name(t) === Symbol("[]")
-sym_text(t::Union{AltSym, AltRSym}) = String(alt_name(t))
+sym_text(t::Union{AltSym, AltRSym}) = LogicKernel._sym_decode_text(String(alt_name(t)))   # NUL-ATOM-1: `C0 80` -> NUL
 sym_text(::AltBlob) = throw(ArgumentError("sym_text: a blob has no text"))
 sym_first_byte(::AltBlob) = throw(ArgumentError("sym_first_byte: a blob has no text"))
 # Through the decoded text, not in place (the reference type's way): it allocates, and must agree.
 function sym_first_byte(t::Union{AltSym, AltRSym})::UInt8
-    s = String(alt_name(t))
+    s = sym_text(t)                      # the decoded text: a text starting with NUL answers 0x00 (NUL-ATOM-1)
     return isempty(s) ? 0x00 : codeunit(s, 1)
 end
 is_pair(::AltTerm) = false
@@ -408,7 +408,7 @@ Base.hash(::AltTerm, ::UInt) =
 # ── printing, for failure messages only ──────────────────────────────────────────────────────────
 Base.show(io::IO, t::AltVar) = print(io, "_A", t.key)
 Base.show(io::IO, t::AltSym) =
-    alt_name(t) === Symbol("[]") ? print(io, "'[]'") : print(io, alt_name(t))
+    alt_name(t) === Symbol("[]") ? print(io, "'[]'") : print(io, sym_text(t))   # decoded: NUL-ATOM-1
 Base.show(io::IO, t::AltRSym) = print(io, alt_name(t))
 Base.show(io::IO, t::AltBlob) =
     print(io, "<", t.type, ">(0x", string(t.handle; base=16), ")")

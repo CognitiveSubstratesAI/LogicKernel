@@ -76,10 +76,10 @@ function _aw_binds(ld, f)::Bool
     ok =
         r === true && ld.gstack[av] != w && !LK.isAttVar(ld.gstack[av]) &&
         ld.gstack[h] != 0 &&
-        (ld.alerted & LK.ALERT_WAKEUP) != 0 && ld.exception_term == 0
+        ((@atomic :monotonic ld.alerted) & LK.ALERT_WAKEUP) != 0 && ld.exception_term == 0
     LK.Undo!(ld, m)
     LK.updateAlerted(ld)
-    return ok && ld.gstack[h] == 0 && ld.gstack[h + 1] == 0 && ld.alerted == 0
+    return ok && ld.gstack[h] == 0 && ld.gstack[h + 1] == 0 && (@atomic :monotonic ld.alerted) == 0
 end
 
 "A new term reference whose cell is turned into an attributed variable: `(t, attvar position)`."

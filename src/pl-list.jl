@@ -9,9 +9,9 @@
 # merge sort (`nat_sort`), ported line for line: it takes the runs the list already has, so a
 # sorted list costs one pass, and it is stable, which keysort/2 requires.
 #
-# LEFT OUT: dicts (`extract_key`'s `dict_lookup_ptr`: a compound is never a dict, so an
-# atom key on one is `type_error(dict, …)`); `CMP_ERROR` and `CMP_INCOMPARABLE` from a comparison (the kernel's
-# standard order raises neither: src/pl-prims.jl `compare_std_cells`).
+# COMPARISON ERRORS: a comparison's `CMP_ERROR` and `CMP_INCOMPARABLE` (the flag `incomparable`
+# set to `error`, src/pl-prims.jl `compare_std_cells`) end the sort and `pl_nat_sort` raises `raiseIncomparable`, as upstream.
+# Dicts are read by `extract_key` (`dict_lookup_ptr`).
 
 # PORT: pl-list.c is_list as pl_is_list1_va
 # (PRED_IMPL("is_list", 1, is_list, 0))
@@ -96,31 +96,38 @@ struct List_Record_cells
 end
 
 # The `compare(c, x, y)` macro of pl-list.c: the order of two records' keys, reversed for a
-# descending sort. Upstream's returns from `nat_sort` on `CMP_ERROR`/`CMP_INCOMPARABLE`; the
-# kernel's standard order returns neither.
+# descending sort. A result outside `CMPEX_LESS:CMPEX_GREATER` (`CMP_INCOMPARABLE`, its pair in `culprit`) is
+# returned as it is, for `nat_sort` to return on: the `if` of upstream's macro, which is not negated.
+# DIVERGES: `COMPARE_KEY` is `compareStandardOrder_cells` on the keys' global positions.
 function _sort_compare(
-    ld::PL_local_data{T}, L::List_Record_cells, x::Int, y::Int, order::sort_order
+    ld::PL_local_data{T}, L::List_Record_cells, x::Int, y::Int, order::sort_order,
+    culprit::Vector{Int}
 )::Int where {T}
-    c = compareStandard_cells(ld, L.key[x], L.key[y], false)    # COMPARE_KEY, on the cells
+    c = compareStandardOrder_cells(ld, L.key[x], L.key[y], culprit)    # COMPARE_KEY, on the cells
+    (c < CMPEX_LESS || c > CMPEX_GREATER) && return c
     order == SORT_DESC && (c = -c)
     return c
 end
 
 # PORT: pl-list.c nat_sort
 # DIVERGES: records are indices into `L` (see `List_Record_cells`); `FREE` — which leaves a dropped
-# record as three variables on the global stack — has nothing to do; no `culprit`, no `err` (see
-# `_sort_compare`). The run stack is upstream's 64 entries.
+# record as three variables on the global stack — has nothing to do; `culprit` holds two LOCATIONS and `err` is a
+# `Ref` (upstream's `cmpex_t *`), both defaulted so that a caller that does not want them is not asked for them.
+# The run stack is upstream's 64 entries.
 """
-    nat_sort(ld, L, data, remove_dups, order) -> Int
+    nat_sort(ld, L, data, remove_dups, order[, culprit, err]) -> Int
 
 Sort the records chained from `data` by their keys (pl-list.c `nat_sort`: a bottom-up natural
 merge sort, stable); drop a record whose key equals an earlier one's when `remove_dups`. The
-first record of the sorted chain, 0 for none.
+first record of the sorted chain, 0 for none; 0 too, with `err[]` the comparison's result (`CMP_INCOMPARABLE`,
+the pair in `culprit`) and the chain unusable, when a comparison found no order.
 """
 function nat_sort(
     ld::PL_local_data{T}, L::List_Record_cells, data::Int,
     remove_dups::Bool,
-    order::sort_order
+    order::sort_order,
+    culprit::Vector{Int}=Int[0, 0],
+    err::Base.RefValue{Int}=Ref(CMPEX_EQUAL)
 )::Int where {T}
     stack = Vector{Int}(undef, 64)              # enough for biggest machine
     sp = 0
@@ -134,7 +141,11 @@ function nat_sort(
         # pick up a run from the front of data, setting
         # p = (pointer to beginning of run), data = (rest of data)
         if (q = next[p]) != 0
-            c = _sort_compare(ld, L, p, q, order)
+            c = _sort_compare(ld, L, p, q, order, culprit)
+            if c < CMPEX_LESS || c > CMPEX_GREATER
+                err[] = c
+                return 0
+            end
 
             data = next[q]
             if c > 0
@@ -150,7 +161,11 @@ function nat_sort(
 
             r = data
             while r != 0
-                c = _sort_compare(ld, L, q, r, order)
+                c = _sort_compare(ld, L, q, r, order, culprit)
+                if c < CMPEX_LESS || c > CMPEX_GREATER
+                    err[] = c
+                    return 0
+                end
 
                 if c > 0
                     break
@@ -180,7 +195,11 @@ function nat_sort(
             r = header
             while q != 0 && p != 0
                 # q precedes p
-                c = _sort_compare(ld, L, q, p, order)
+                c = _sort_compare(ld, L, q, p, order, culprit)
+                if c < CMPEX_LESS || c > CMPEX_GREATER
+                    err[] = c
+                    return 0
+                end
 
                 if c <= 0
                     next[r] = q
@@ -219,7 +238,11 @@ function nat_sort(
         r = header
         while q != 0 && p != 0
             # q precedes p
-            c = _sort_compare(ld, L, q, p, order)
+            c = _sort_compare(ld, L, q, p, order, culprit)
+            if c < CMPEX_LESS || c > CMPEX_GREATER
+                err[] = c
+                return 0
+            end
 
             if c <= 0
                 next[r] = q
@@ -261,8 +284,8 @@ end
 # (the non-pair path)
 # DIVERGES: on the cells: `p1` and the result are DEREFERENCED global positions; `argv` is a `Vector` of keys (an `Int`:
 # the argument's number; an atom: a dict key — upstream's tagged-integer and atom WORDS, which an integer is not in
-# every term type); the error cases leave their error raised and return `nothing`. NOT PORTED: dicts (`termIsDict`/`dict_lookup_ptr`): an atom key on a compound is
-# `type_error(dict, …)`, as for a compound that is no dict.
+# every term type); the error cases leave their error raised and return `nothing`. A dict is searched with
+# `dict_lookup_ptr` (the key's word: `consInt` of an `Int`, the atom's word), as upstream does before the argument path.
 "The position of the key of the item at `p1`: the argument path `argv` followed (pl-list.c `extract_key`)."
 function extract_key_cells(
     ld::PL_local_data{T}, p1::Int, argv::Vector{Union{Int, T}}
@@ -270,23 +293,42 @@ function extract_key_cells(
     for key in argv
         k, w, _ = _deref_loc(ld, p1)
         expected = "compound"
+        existence = :argument
         if k == DU_WORD && _is_gcompound(w)
-            if key isa Int                              # isInteger(argv[0])
+            fail_exists = false
+            if is_dict_functor(ld, ld.gstack[valPtr(w)])   # termIsDict(*p1)
+                kw = key isa Int ? consInt(Int64(key)) : _atom_word!(ld, key)
+                found = dict_lookup_ptr(ld, w, kw)
+                if found !== nothing
+                    _, _, p1 = _deref_loc(ld, found[1])    # p1 = vp; deRef
+                    continue
+                end
+                existence = :key
+                fail_exists = true
+            elseif key isa Int                          # isInteger(argv[0])
                 arity = arityFunctor(ld.functors, ld.gstack[valPtr(w)])
                 an = key
                 if an <= arity
                     _, _, p1 = _deref_loc(ld, valPtr(w) + an)   # argTermP(*p1, an-1); deRef
                     continue
                 end
+                fail_exists = true
+            else
+                expected = "dict"                       # no dict, atom key
+            end
+            if fail_exists                              # err_exists
                 err_t = PL_new_term_ref(ld)             # pushWordAsTermRef(p1)
                 ld.slots[err_t + 1] = makeRefG(p1)
                 ant = PL_new_term_ref(ld)
-                PL_put_integer(ld, ant, an)             # *valTermRef(ant) = argv[0]
-                PL_existence_error3(ld, mk_sym(T, :argument), ant, err_t)
+                if key isa Int
+                    PL_put_integer(ld, ant, key)        # *valTermRef(ant) = argv[0]
+                else
+                    PL_put_atom(ld, ant, key)
+                end
+                PL_existence_error3(ld, mk_sym(T, existence), ant, err_t)
                 PL_reset_term_refs(ld, err_t)           # popTermRef()
                 return nothing
             end
-            expected = "dict"                           # no dict, atom key
         end
         err_t = PL_new_term_ref(ld)
         ld.slots[err_t + 1] = makeRefG(p1)
@@ -403,7 +445,13 @@ function pl_nat_sort(
     end
     tmp = new_term_ref(ld)                              # a fresh global cell, referenced
     recs = L::List_Record_cells
-    l = nat_sort(ld, recs, 1, remove_dups, order)
+    culprit = Int[0, 0]
+    err = Ref(CMPEX_EQUAL)
+    l = nat_sort(ld, recs, 1, remove_dups, order, culprit, err)
+    if err[] != CMPEX_EQUAL
+        err[] == CMP_INCOMPARABLE && raiseIncomparable(ld, culprit[1], culprit[2])
+        return false
+    end
     put_sort_list_cells(ld, tmp, recs, l)
     return PL_unify(ld, out, tmp)
 end

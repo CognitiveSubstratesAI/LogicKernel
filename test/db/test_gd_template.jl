@@ -31,6 +31,10 @@ _alias_skip(x) =
     isbits(x) ||
     x isa Union{Symbol, String, Module, DataType, Union, UnionAll, Core.SimpleVector}
 
+# A field read that names its order on an `@atomic` field (THR-LS1c: `gd._generation`, `ld.alerted`), a plain one elsewhere.
+_getf(x, i::Int) = Base.isfieldatomic(typeof(x), i) ? getfield(x, i, :acquire) : getfield(x, i)
+_getf(x, f::Symbol) = _getf(x, Base.fieldindex(typeof(x), f))
+
 # Every mutable object reachable from `root` through fields and array elements (strings, symbols and types left out).
 # Explicit stack: a clause list is a linked list as long as the predicate.
 function _reachable_mutables(root)
@@ -51,7 +55,7 @@ function _reachable_mutables(root)
             end
         else
             for i in 1:nfields(x)
-                isdefined(x, i) && push!(stack, getfield(x, i))
+                isdefined(x, i) && push!(stack, _getf(x, i))
             end
         end
     end
@@ -152,7 +156,7 @@ const D0 = gd_digest(TMPL)
     @test length(D0) > 100                                          # non-vacuous: hundreds of built-in procedures
     nmut = 0
     for f in fieldnames(typeof(TMPL))
-        a, b = getfield(TMPL, f), getfield(c, f)
+        a, b = _getf(TMPL, f), _getf(c, f)
         al = _aliased_objects(a, b)
         @test isempty(al)                                           # field $f shares no mutable object
         isempty(_reachable_mutables(a)) || (nmut += 1)
@@ -167,14 +171,14 @@ end
 
 @testset "the alias check catches a shared table (negative control)" begin
     n = nfields(TMPL)
-    fields = Any[getfield(TMPL, i) for i in 1:n]
+    fields = Any[_getf(TMPL, i) for i in 1:n]
     shallow = typeof(TMPL)(fields...)                               # every field the template's own
     al = _aliased_objects(TMPL, shallow)
     # everything reachable from the template except the template object itself (`shallow` is a new object)
     @test length(al) == length(_reachable_mutables(TMPL)) - 1
     @test !any(x -> x === TMPL, al)
     c = LK.copy_global_data(TMPL)
-    cf = Any[getfield(c, i) for i in 1:n]
+    cf = Any[_getf(c, i) for i in 1:n]
     cf[Base.fieldindex(typeof(TMPL), :atoms)] = TMPL.atoms
     half = typeof(TMPL)(cf...)                                      # a copy that shares only the atom table
     al = _aliased_objects(TMPL, half)
@@ -301,6 +305,27 @@ end
         k in keys(LK.GD_COPY_POLICY) if LK.GD_COPY_POLICY[k] === :reset
     )
     @test all(k in fieldnames(typeof(TMPL)) for k in keys(LK.GD_COPY_RESET))
+end
+
+# THR-Q1: `thread_queues` (the queue each thread owns, by its `pl_tid`; policy `:reset`). A template whose main thread has used its queue holds an
+# entry; the copy must hold NONE (a copy has no engine: a stale entry would hand the next thread of that tid the old messages), and the template
+# keeps its own. The `message_queues` of the user queues are database state and are copied DEEP (a copy shares no queue with the template).
+# What lets the row fail: (1) the template's table is read back non-empty before the copy (a template that never made a queue would make the
+# keep-the-field mutant invisible); (2) the copy's table is empty and a fresh object (not the template's), and equal to the constructor's value.
+@testset "the thread queues are start-up state: a copy holds none, the template keeps its own" begin
+    tmpl = LK.copy_global_data(TMPL)                                # a stand-in template: the registry's own stays untouched
+    q = LK._thread_queue(tmpl, 1)                                   # the main thread's queue, made at its first use
+    @test length(tmpl.thread_queues) == 1 && haskey(tmpl.thread_queues, 1)
+    @test q === tmpl.thread_queues[1]
+    c = LK.copy_global_data(tmpl)
+    @test isempty(c.thread_queues)                                  # the start-up value
+    @test c.thread_queues !== tmpl.thread_queues
+    @test typeof(c.thread_queues) === typeof(LK.setupProlog(_P).thread_queues)
+    @test isempty(LK.setupProlog(_P).thread_queues)
+    @test length(tmpl.thread_queues) == 1                           # the template keeps its own
+    @test LK.GD_COPY_POLICY.thread_queues === :reset
+    @test haskey(LK.GD_COPY_RESET, :thread_queues)
+    @test c.message_queues !== tmpl.message_queues                  # database state: a table of the copy's own
 end
 
 @testset "the registry builds once per process and term type" begin

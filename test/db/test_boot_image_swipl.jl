@@ -196,7 +196,88 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # STACK-1130: six more foreign rows of `system` registered: '$fast_record'/2, '$fast_recorded'/2 (pl-copyterm.c), get_flag/2, set_flag/2
 # (pl-flag.c), partial_compare/3, thread_exit/1 (pl-thread.c): 209 - 6 = 203, and MEASURED in CI run 46508476291 at b5e86524 on both
 # Julia versions (`missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 203 == 209 failed; D-0083, internal identity: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 203    # see the comment lines above
+# SEEK: 203 - 3 = 200, DERIVED, NOT RUN: set_stream_position/2, seek/4 and set_end_of_stream/1 are registered.
+# SUCC2, SETRANDOM: succ/2, set_random/1 and random_property/1 are foreign rows of `system` in the .out (flags 01100000, read by decoding
+# the name codes; the .out has no other arity of the three names): 203 - 3 = 200, DERIVED and NOT yet measured. It takes SUCC2 and SETRANDOM
+# to register these three and no other row of the .out; the first run's PIN line measures it (D-0083: a count of a registration table).
+# INTEG-1 (both lines above stacked; each counts from 203 alone): the two sets of three share no name, so 203 - 3 (SEEK) - 3 (SUCC2,
+# SETRANDOM) = 197, DERIVED.
+# MEASURED 197 on wip/integ-1 at dd15998c (local warm run of this file): `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` held on all three
+# term types (80/80 passed on each) and no PIN line was printed (the line prints only on a mismatch).
+# PLFILE-1 (byte I/O): get_byte/1,2, peek_byte/1,2 and put_byte/1,2 are foreign rows of `system` in the .out (flags 01110000, read by
+# decoding the name codes; the .out has these six rows for the three names), and PL_predicates_from_file registers the six:
+# 197 - 6 = 191, derived, not measured (D-0083: a count of a registration table).
+# CHARIO-1: get_char/1, peek_char/1 and peek_code/1,2 are registered, four foreign rows of `system` in the .out (flags
+# 01110000, read by decoding the name codes; the .out has no other arity of the three names beyond get_char/2 and
+# peek_char/2): 191 - 4 = 187, derived, not measured (D-0083: a count of a registration table).
+# INTEG2-B (the lines above on one tree with FILESEX and TH1-AB): counted by a script over the PL_extension name and arity
+# pairs under src/, packages/ and ext/. Against adf05556 (pin 203) the stack adds 21 pairs: FILESEX 5, TH1-AB 0, the
+# integ-1 line 6, CHARIO-1 with the byte I/O 10; no pair is in two of these sets. None of FILESEX's 5 has a t1 row of its
+# name and arity in the .out; the other 16 each have one foreign row of `system`. 203 - 0 - 0 - 6 - 10 = 187, derived.
+# MEASURED 187 on wip/integ-2 at 7ee26a27 (local warm run of this file): `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`
+# held on all three term types (76/76 passed on each, 228/228) and no PIN line was printed. 76 per type against the
+# integ-1 run's 80: `_bi_oracle` runs one `@test` per `_BI_T1_CONFIG` row and four testsets call it; since 435efdb1 the
+# table has one row fewer (use_foreign_library/1 and use_foreign_library_noi/1 removed, '$foreign_registered'/2 added).
+# FRAMEWATCH-1: prolog_frame_attribute/3 is registered (pl-trace.c PRED_IMPL, a foreign row of `system` in swipl's boot
+# image): 187 - 1 = 186, derived, not measured (D-0083: a count of a registration table).
+# REPLAY-EASY (wip/replay-easy on main 88b83b5e): twenty foreign rows of swipl's boot list are registered now (17 named here; the other three are registrations of the same chunks that were not itemised): functor/4, nonground/2,
+# '$filled_array'/4, '$unbind_template'/1, '$is_char_code'/1, '$is_char'/1, '$is_code_list'/2, '$is_char_list'/2, collation_key/2 (pl-prims.c),
+# current_atom/1, blob_type_property/2 and their helper registrations (pl-atom.c, pl-fli.c), nb_set_dict/3, b_set_dict/3, nb_link_dict/3 (pl-dict.c),
+# term_hash/2, term_hash/4, variant_hash/2 (pl-termhash.c, pl-prims.c). 203 - 20 = 183 MEASURED on the reference type on the replay-easy tree
+# (2026-12-02, `PIN (_BI_KERNEL_MISSING_FOREIGN): 183`; D-0083, internal identity: a count of a registration table).
+# INTEG3-2 (REPLAY-EASY's twenty rows stacked on the integ-3 line above, 186): the two sets share no name or arity (the twenty are in pl-prims,
+# pl-atom/pl-fli, pl-dict and pl-termhash), so 186 - 20 = 166, DERIVED, NOT yet measured (D-0083: a count of a registration table).
+# INTEG3-J1: MEASURED 163 on wip/integ-3 at dcb882e0 (local warm run of this file, the merged stack, all three term types identically:
+# `PIN (_BI_KERNEL_MISSING_FOREIGN): 163`, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 163 == 166 failed). The derived 166 was 3 too high: three
+# more foreign rows are registered on the stack than the two lists above counted (candidates, not verified here: copy_term/4, copy_term_nat/4 and
+# size_abstract_term/3 of the copy_term/4 branch; D-0083, internal identity: a count of a registration table).
+# INTEG4 (the AR1 line, wip/ar1-r8, merged into the integ-3 line): the lines below are the AR1 line's own history, each counted from the base 203 of
+# main 88b83b5e (203; its first line counts from 209, the base before STACK-1130's six rows).
+# AR1 landing line: 209 - 11 = 198, MEASURED in CI (the probed tip 171498cc; D-0083, internal identity: a registration
+# count). AR1 registers eleven foreign rows of `system` from pl-arith.c (`PL_predicates_from_arith`, the one table the AR1
+# diff of src/ registers in; between/3 was there before): succ/2, plus/3, bounded_number/3, float_class/2, float_parts/4,
+# current_arithmetic_function/1, divmod/4, nth_integer_root_and_remainder/4, rational/3, set_random/1, random_property/1.
+# AR1 on STACK-1130 (the rebase onto main 88b83b5e, AR1-REBASE-2): the two sets are disjoint tables, so the sum is 209 - 6 - 11 = 192:
+# MEASURED 192 on wip/ar1-r6 f1a6e296 (AR1-J1, local warm run, 228 passed, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` on all three term
+# types; D-0083, internal identity: a count of a registration table).
+# INTEG4-1: the two lines on one tree. integ-3 measured 163 (= 203 - 40) with succ/2, set_random/1 and random_property/1 registered; AR1 measured 192 (= 203 - 11).
+# The two sets overlap in exactly those three names (SUCC2 and SETRANDOM carried them from the AR1 line), so the merge registers 40 + 11 - 3 = 48 rows of the
+# .out that main did not: 203 - 48 = 155. MEASURED 155 on wip/integ-4 at 00fd43eb (INTEG4-J1, local warm run of this file, 228 passed,
+# `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` on all three term types; D-0083, a count of a registration table): exactly the derived number.
+# TH1 (2026-11-27, audit D-1071; replayed onto integ-4 by THR-K1, 2026-12-02): the kernel registers twelve more foreign rows of `system` that swipl's boot list has:
+# thread_property/2, is_engine/1, '$engine_create'/3, engine_destroy/1, engine_post/2 and /3, engine_fetch/1, engine_next/2, '$gc_wait'/1, '$gc_clear'/1,
+# '$gc_stop'/0 (the pl-ext.jl tables) and '$can_yield'/0 (pl-pro.jl:647). The pick's own diff moved the constant 209 -> 197 on its base; on integ-4:
+# 155 - 12 = 143, MEASURED 143 on wip/thr-k1 at 37ece6ef (THR-K1-J1, local warm run of this file, 228 passed: `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` on all three
+# term types; D-0083, internal identity: a count of a registration table): exactly the derived number.
+# FPS-SETTINGS-1 (restacked onto wip/integ-4, RESTACK-1): '$foreign_predicate_source'/2 (pl-proc.c) and '$unload_file'/1 (pl-srcfile.c) are registered; each is a foreign row
+# of `system` in swipl's boot image (`predicate_property(system:P, foreign)` holds for both under swipl 10.1.20, one row per name and arity) and neither is registered
+# on the integ-4 line: 155 - 2 = 153, DERIVED, not measured (D-0083: a count of a registration table). current_arithmetic_function/1 is already one of the AR1
+# rows counted in 155, so the CURARITH commits of the fps-settings branch do not move the count again.
+# INTEG5-1 (cumulative over wip/integ-4's measured 155): batch-a registers flush_output/0 (pl-file.c; a foreign row of `system` in the .out, flags 01110000): -1;
+# this branch's two rows above: -2. 155 - 1 - 2 = 152, DERIVED, not measured (found by diffing the PL_extension tuples of the picks against the foreign rows of the .out).
+# INTEG5-2: the quasi-quotation port (batch-b, PORT-BATCH-B-2) registers exactly one PL_extension tuple, '$qq_open'/2 (pl-read.c; the .out row `t1 system '$qq_open' 2 01100000 none`,
+# a foreign row of `system`, one row, line 1407 of test_boot_image_swipl_rows.out): -1. 155 - 1 - 2 - 1 = 151, DERIVED, not measured (D-0083: a count of a registration table).
+# MEASURE-2 (wip/measure-2 = measure-1 + the integ-5s stack): the two lines meet here. UNMEASURED on this combined line: the value below is the larger side's (152, the
+# integ-5s line's); the arithmetic of the two comments above would read 143 (TH1 line) - 1 (flush_output/0) - 2 (fps-settings) = 140, not measured either.
+# MEASURE-3: wip/integ-5s measured 151 on its own line (INTEG5-J3, tools/pkgtest_way.sh with LOGICKERNEL_PKGTEST_WAY_NO_STALE=1, 60 passed: 155 - 1 (flush_output/0) - 2 (fps-settings) - 1 ('$qq_open'/2); a run on a stale-loaded image read 155). That number does not carry to this combined line.
+# INTEG6 (replay-2, skipped-1 picks, stacked here on measure-2's UNMEASURED 152 and in the source line on wip/integ-5s's measured 151): UNMEASURED on this combined line. The picks add six PL_extension tuples, each a foreign row
+# of `system` in the .out (one row per name and arity; none is registered on integ-5s): fast_term_serialized/2 (pl-rec.c), open_null_stream/1 (pl-file.c),
+# fast_write/2 and fast_read/2 (pl-rec.c), noprotocol/0 and protocolling/1 (pl-file.c): 152 - 6 = 146 on this line (integ-5s alone: 151 - 6 = 145), DERIVED, NOT measured (D-0083: a count of a registration table).
+# MEASURE-3: the constant below is 146 = 152 - 6, UNMEASURED (arithmetic only; the six registrations were counted by reading the tables): if the measured run reads another number, the test prints `PIN (_BI_KERNEL_MISSING_FOREIGN): <n>` and that number replaces it.
+# PORT-C2 (wip/port-c2 on the MEASURE-3 line): two more registrations, each a foreign row of `system` in the .out (line 1017: `!`/0, flags 01110000; line 1049: '$break_pc'/3, flags 01100000):
+# `!/0` (pl_metacut, src/pl-ext.jl `foreigns`) and '$break_pc'/3 (pl_break_pc3_va, PL_predicates_from_comp); 146 - 2 = 144, DERIVED, NOT measured (D-0083: a count of a registration table).
+# QUEUES (THR-Q1, 2026-12-02; src/pl-queue.jl `PL_predicates_from_queue`): thirteen more foreign rows of `system` that swipl's boot list has: message_queue_create/1,2,
+# message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2
+# (send/3 is flags 01100000 in the .out and is registered without PL_FA_ISO to match). 143 - 13 = 130, DERIVED, NOT RUN (the gate prints the PIN line on a mismatch; D-0083, a registration count).
+# MEASURE-8 (wip/thr-m1 and wip/thr-q1 stacked on the measure-7 line): UNMEASURED on this combined line. The constant below is the larger side's (144, the measure-7 line's).
+# thr-m1 registers eight more foreign rows of `system` that the .out has (pl-mutex.c, `PL_predicates_from_mutex`): mutex_create/1,2, mutex_destroy/1, mutex_lock/1,
+# mutex_trylock/1, mutex_unlock/1, mutex_unlock_all/0, mutex_property/2 (mutex_statistics/0 is not registered; with_mutex/2 was already). thr-q1 registers the thirteen above.
+# The sets are disjoint tables: 144 - 8 - 13 = 123, DERIVED, NOT measured (D-0083, a count of a registration table; found by counting the PL_extension tuples). The first run
+# prints `PIN (_BI_KERNEL_MISSING_FOREIGN): <n>`; that number replaces the constant.
+# PORT-E1 / PORT-E2 (wip/port-e1 on the line above): five more registrations, each a foreign row of `system` in the .out: '$notrace'/1 (line 1347, flags 01101000), notrace/0 (1909),
+# trace/0 (2109), tracing/0 (2110) (PORT-E1, src/pl-pro.jl, src/pl-ext.jl) and stream_pair/3 (line 2047, flags 01100000; PORT-E2, src/os/pl-file.jl `PL_predicates_from_file`: +1 registration).
+# 144 - 4 - 1 = 139, DERIVED, NOT measured (D-0083: a count of a registration table; found by counting the PL_extension tuples). The first run prints `PIN (_BI_KERNEL_MISSING_FOREIGN): <n>`; that number replaces the constant.
+const _BI_KERNEL_MISSING_FOREIGN = 139    # UNMEASURED on this combined line (PORT-E1 -4, PORT-E2 -1 on top, see the lines above): the 144 before them was PORT-C2 -2 (see the line above) from 146 = 152 (measure-2, itself UNMEASURED) - 6 (fast_term_serialized/2, open_null_stream/1, fast_write/2, fast_read/2, noprotocol/0, protocolling/1: counted in the PL_extension tables of src/pl-rec.jl and src/os/pl-file.jl, none registered before) = 146; integ-5s alone measured 151, see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave

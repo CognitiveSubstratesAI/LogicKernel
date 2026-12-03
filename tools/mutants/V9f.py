@@ -31,9 +31,7 @@ MUTANTS = [
          new='''            true &&'''),                    # kill: t22 (rg/2's clause choice keeps `fr <= ch` true)
     dict(id="MK2 findCatcher ignores `fr <= ch` (the call port of catch/3)", file=W,
          old='''            f.base <= chpos                              # not call-port of catch/3''',
-         new='''            true''',
-         # SURVIVED the battery of 2026-10-13 (run 38441762084); recorded equivalent:
-         equivalent="src/pl-wam.jl findCatcher: the test excludes a catch/3 frame whose CHP_CATCH does not exist yet — its call port. Between the frame becoming the environment (I_ENTER) and I_CATCH's newChoice nothing can raise (the debugger's call port is not ported); after it the CHP_CATCH at argFrameP(FR, 3) lies above the frame until findCatcher itself has set FR_CAUGHT, I_EXITCATCH has dropped it (FR_CAUGHT set) or deep_backtrack has popped it (the frame is left). So `fr <= ch` holds for every frame the other two tests let through."),
+         new='''            true'''),   # kill: test_catch_swipl.jl `mk2` (prolog_cut_to/1 cuts the inner CHP_CATCH while its frame is an ancestor; the outer catch/3 answers outer(x), the mutant caught(x)) and the named testset (MK2). SURVIVED the battery of 2026-10-13: its equivalence text predated '$cut' (LB4 b2).
     dict(id="MK3 findCatcher does not set FR_CAUGHT on a match", file=W,
          old='''                PL_put_term(ld, ld.exception_term, ex)
                 f.flags |= FR_CAUGHT
@@ -90,7 +88,7 @@ MUTANTS = [
         ld.choices[iec_b].unlinked = true''',
          new='''        ld.BFR = ld.choices[iec_b].parent''',
          # SURVIVED the battery of 2026-10-13; recorded equivalent:
-         equivalent="src/pl-wam.jl I_EXITCATCH: the record is taken out of the chain only when it is the newest choice point, and catch/3's one clause is `I_ENTER I_CATCH I_EXITCATCH I_EXIT`: the next instruction is the frame's deterministic exit, whose lowerLTop!(frame base) drops the record (it lies at argFrameP(FR, 3)). No instruction and no answer comes between, so nothing can read the mark; it is kept for the pools' invariant (a record off the chain is marked)."),
+         equivalent="src/pl-wam.jl:5206 (I_EXITCATCH): the record is taken out of the chain only when it is the newest choice point, and catch/3's one clause is `I_ENTER I_CATCH I_EXITCATCH I_EXIT`: the next instruction is the frame's deterministic exit, whose lowerLTop!(frame base) drops the record (it lies at argFrameP(FR, 3)). No instruction and no answer comes between, so nothing can read the mark; it is kept for the pools' invariant (a record off the chain is marked)."),
     dict(id="MK14 deep_backtrack has no CHP_CATCH case", file=W,
          old='''    elseif db_c.type == CHP_CATCH                   # catch/3 & setup_call_cleanup/3''',
          new='''    elseif false'''),
@@ -144,7 +142,7 @@ MUTANTS = [
          old='''            frameFailed(ld, FR)''',
          new='''            nothing'''),
     dict(id="MD9 S_STATIC pushes no CHP_DEBUG for a guarded frame no clause matches", file=W,
-         old='''            newChoice(ld, CHP_DEBUG, FR)            # (`debugstatus.debugging`: no debugger)''',
+         old='''            newChoice(ld, CHP_DEBUG, FR)            # (`debugstatus.debugging` is read only in S_TABLED: no debugger CHP_DEBUG branches)''',
          new='''            nothing'''),             # kill: `warning` — t21(c) reports twice
     dict(id="MD10 backtracking into a guarded frame's CHP_DEBUG reports nothing", file=W,
          old='''            db_rc = ssu_or_det_failed(ld, FR)''',
@@ -205,8 +203,8 @@ MUTANTS = [
 
     if (f.flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0''',
          new='''    if (f.flags & (FR_SSU_DET | FR_DET | FR_DETGUARD)) != 0''',
-         # SURVIVED the battery of 2026-10-13; recorded equivalent:
-         equivalent="src/pl-wam.jl frameFailed: upstream sets lTop so that the foreign frame the error opens cannot overwrite the failed frame's arguments. A guarded frame is always filled (`$` runs in a clause; I_DEPART keeps the guard on a frame it has filled), so lTop is never below its arguments; determinism_error opens its foreign frame at lTop wherever that is and closes it before returning; and both ways on set lTop themselves — b_throw (setLTop! in b_throw_unwind and b_throw_resume) and deep_backtrack's choice-point branch (dropRecords! and lTop from the choice point)."),
+         # SURVIVED the battery of 2026-10-13; the row t39/t40 (V9f-kill, case B reached) does not kill it either; recorded equivalent:
+         equivalent="src/pl-wam.jl:1368 (frameFailed): upstream sets lTop over the failed frame's arguments before ssu_or_det_failed/determinism_error opens its foreign frame. Case A (the frame's arguments are above lTop already: a normal call whose supervisor sets lTop, S_STATIC :6068, S_VIRGIN :5984 on a predicate's FIRST call, I_LCALL :5488-5497, depart_alerted :4628): the raise is a no-op, lTop == argFrameP(base, arity) (measured with a probe 2026-12-02 for d40 and for d39 as the first call of q6/6). Case B (REACHED, measured: an I_DEPART-reused guarded frame whose callee, q6/6, has more arguments than the clause frame holds and already has its supervisor installed, S_LIST :6156 failing without setting lTop; test_det_swipl.jl t39 after t40, mutant frameFailed saw lTop 95 = base 86 + 8 header + 1 < argend 100): the foreign frame determinism_error opens (open_foreign_frame :551, SIZEOF_FLIFRAME 6, PL_close_foreign_frame :547-559) takes POSITIONS 95..100 over the failed frame's argument slots 2..6, but a foreign frame is a record in ld.fliframes, not a slot: its term references begin above it (fli_base+6 = 101 > argend), so no argument slot is written; a probe over the whole ssu_or_det_failed (determinism_error, PL_error, the close) found ld.slots and ld.slot_values at argFrameP(base,0)+1..6 UNCHANGED, and the close restores lTop (lowerLTop!(f.base)); the unwind sets lTop per frame (b_throw_unwind :6895). Nothing observable differs: the mutant passes test_det_swipl.jl (t39/t40) 272/272. The old text's 'lTop is never below its arguments' was false for Case B (I_DEPART copies the arguments and does not set lTop). Re-open when: a term or frame reference position is pinned from inside determinism_error/PL_error after a failed S_LIST frame, or a local-stack boundary row covers the foreign frame of a determinism error (the position caveat shared with MC19)."),
     # ── carried from V9e-1 ──
     dict(id="MC17 mcall_cont does not set the next frame's flags", file=W,
          old='''    @label mcall_cont
@@ -225,5 +223,5 @@ MUTANTS = [
     end''',
          # SURVIVED the battery of 2026-10-13 — `cp5` (test_catch_swipl.jl) does not kill it, as
          # was claimed at V9f-a; recorded equivalent:
-         equivalent="src/pl-wam.jl b_throw: the raise moves only where b_throw opens the foreign frame of the catcher search, closed before the unwind (PL_close_foreign_frame after findCatcher). Every way out then sets lTop itself: b_throw_unwind per frame left (argFrameP(FR, arity)), b_throw_resume to argFrameP(catch/3's frame, 3) for a caught ball, or to the query's top frame's arguments. No frame position after the exception depends on lTop at the raise."),
+         equivalent="src/pl-wam.jl:4833 (i_metacall_common), then b_throw: the raise moves only where b_throw opens the foreign frame of the catcher search, closed before the unwind (PL_close_foreign_frame after findCatcher). Every way out then sets lTop itself: b_throw_unwind per frame left (argFrameP(FR, arity)), b_throw_resume to argFrameP(catch/3's frame, 3) for a caught ball, or to the query's top frame's arguments. No frame position after the exception depends on lTop at the raise."),
 ]

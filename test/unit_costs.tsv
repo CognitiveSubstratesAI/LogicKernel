@@ -14,6 +14,7 @@ core_lang/test_acyclic_cells.jl	5.9
 core_lang/test_arith_cells.jl	105.2
 core_lang/test_arith_swipl.jl	194.0
 core_lang/test_assert_cells.jl	97.1
+core_lang/test_atom_api_swipl.jl	3.0
 core_lang/test_atom_table.jl	3.0
 core_lang/test_atom_words.jl	0.7
 core_lang/test_bagof_swipl.jl	10.4
@@ -31,6 +32,7 @@ core_lang/test_copyterm_cells.jl	5.3
 core_lang/test_copyterm_swipl.jl	8.9
 core_lang/test_default_term.jl	2.1
 core_lang/test_det_swipl.jl	9.1
+core_lang/test_dict_set_swipl.jl	9.1
 core_lang/test_exception.jl	0.9
 core_lang/test_expr_functor.jl	8.8
 core_lang/test_findall_swipl.jl	8.8
@@ -51,6 +53,7 @@ core_lang/test_numbervars_cells.jl	9.9
 core_lang/test_occurs_cells.jl	3.6
 core_lang/test_occurs_check.jl	1.6
 core_lang/test_op_swipl.jl	5.1
+core_lang/test_prims_c_swipl.jl	5.1
 core_lang/test_read_swipl.jl	38.0
 core_lang/test_resource_error.jl	0.4
 core_lang/test_rules_swipl.jl	65.5
@@ -120,3 +123,5 @@ test_port_check.jl	19.4
 test_standalone_consumer.jl	2.0
 test_type_discipline.jl	2.8
 test_vendored_plunit.jl	0.5
+thread/test_lock_sites.jl	30.0
+thread/test_th1b_locks.jl	20.0

@@ -54,8 +54,24 @@ MODULE_parse(ld::PL_local_data{T}) where {T} =
 # upstream's is a hash table by atom. NOT PORTED: the per-thread cache of the 8 most recent lookups,
 # flushed by `GD->modules.generation` (new at cbf4e189): it returns what the table returns, so it is
 # representation only (D-0149 MQ2); re-open if `M:G` metacalls show the lookup above a few percent.
+# DIVERGES (THR-LS1, forced by Julia): upstream's `lookupHTableWP(GD->tables.modules, name)` is lock-free; a Julia `Dict` read
+# during a write gives wrong answers, so the read holds the table's mutex, the database's L_MODULE (`modules.mutex`, taken
+# without upstream's `IF_MT` test: the table does not reach the database's `thread_enabled`). A caller that holds L_MODULE reads
+# with `_lookupHTable_modules`. Path to close: a lock-free table (Phase 2). Row: test/thread/test_lock_sites.jl ls04.
 "The module named `name` (a symbol) in `modules`, or `nothing` (pl-modul.c)."
 function isCurrentModule(
+    modules::module_table{T}, name::T
+)::Union{Nothing, module_t{T}} where {T}
+    countingMutexLock(modules.mutex)                # PORT: pl-thread.h PL_LOCK(L_MODULE) (DIVERGES: see above)
+    m = _lookupHTable_modules(modules, name)
+    countingMutexUnlock(modules.mutex)              # PORT: pl-thread.h PL_UNLOCK(L_MODULE)
+    return m
+end
+
+# ORIGINAL: upstream's `lookupHTableWP(GD->tables.modules, name)` (pl-modul.c `_lookupModule`, `acquireModule`) for a caller
+# that holds L_MODULE: the name index read without the lock `isCurrentModule` takes (a second take would be a relock).
+"The module named `name` in `modules`, or `nothing`, read without a lock: the caller holds L_MODULE (pl-modul.c `lookupHTableWP`)."
+function _lookupHTable_modules(
     modules::module_table{T}, name::T
 )::Union{Nothing, module_t{T}} where {T}
     i = get(modules.names, sym_key(name), 0)
@@ -215,14 +231,14 @@ system module whose `unknown` flag is `error`; `user`'s super module is `system`
 function _lookupModule!(
     modules::module_table{T}, cd::PL_code_data, name::T
 )::module_t{T} where {T}
-    m0 = isCurrentModule(modules, name)             # lookupHTableWP(GD->tables.modules, name)
+    m0 = _lookupHTable_modules(modules, name)       # lookupHTableWP(GD->tables.modules, name)
     m0 === nothing || return m0
     flags = M_CHARESCAPE                            # set(m, M_CHARESCAPE)
     flags |= DBLQ_STRING | BQ_CODES | O_RATIONAL_SYNTAX     # !GD->options.traditional
     class = mk_sym(T, :user)                        # m->class = ATOM_user
     super = nothing
     if sym_key(name) == sym_key(mk_sym(T, :user))
-        super = isCurrentModule(modules, mk_sym(T, :system))
+        super = _lookupHTable_modules(modules, mk_sym(T, :system))     # MODULE_system
         super === nothing && error("_lookupModule: `user` before `system`")
     elseif sym_key(name) == sym_key(mk_sym(T, :system))
         flags |= M_SYSTEM | UInt32(UNKNOWN_ERROR)   # set(m, M_SYSTEM|UNKNOWN_ERROR)
@@ -230,10 +246,10 @@ function _lookupModule!(
     elseif sym_first_byte(name) == 0x24             # stringAtom(name)[0] == '$'
         flags |= M_SYSTEM
         class = mk_sym(T, :system)
-        super = isCurrentModule(modules, mk_sym(T, :system))
+        super = _lookupHTable_modules(modules, mk_sym(T, :system))     # MODULE_system
         super === nothing && error("_lookupModule: `\$`-module before `system`")
     else
-        super = isCurrentModule(modules, mk_sym(T, :user))
+        super = _lookupHTable_modules(modules, mk_sym(T, :user))       # MODULE_user
         super === nothing && error("_lookupModule: a module before `user`")
     end
     m = module_t{T}(
@@ -241,7 +257,8 @@ function _lookupModule!(
         Dict{Tuple{UInt64, Int}, procedure{definition{T}}}(),
         Dict{Tuple{UInt64, Int}, procedure{definition{T}}}(), Tuple{UInt64, Int}[],
         Dict{UInt64, Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}}(), Int[],
-        0, 0, 0, 0, flags, 0, 0, gen_t(0), cd
+        0, 0, 0, 0, flags, 0, 0, gen_t(0), cd,
+        counting_mutex(sym_text(name))              # m->mutex = allocSimpleMutex(PL_atom_chars(m->name))
     )
     if super !== nothing                            # TBD: Better error-handling
         addSuperModule_no_lock(modules, nothing, m, super, 'A') ||
@@ -253,9 +270,20 @@ function _lookupModule!(
 end
 
 # PORT: pl-modul.c lookupModule
+# (pl-modul.c:136-147 at the pin; THR-LS1: the L_MODULE pair around `_lookupModule`, upstream's.) The lock is released when
+# `_lookupModule!` raises (no super module: an `error`), which upstream's `PL_warning` path does not need.
 "The module named `name` of the database `gd`, created if there is none (pl-modul.c)."
-lookupModule(gd::PL_global_data{T}, name::T) where {T} =
-    _lookupModule!(gd.modules, gd.code_data, name)
+function lookupModule(gd::PL_global_data{T}, name::T)::module_t{T} where {T}
+    m = isCurrentModule(gd.modules, name)
+    m === nothing || return m
+    PL_LOCK(gd, L_MODULE)                           # PORT: pl-thread.h PL_LOCK(L_MODULE)
+    try
+        m = _lookupModule!(gd.modules, gd.code_data, name)
+    finally
+        PL_UNLOCK(gd, L_MODULE)                     # PORT: pl-thread.h PL_UNLOCK(L_MODULE)
+    end
+    return m
+end
 
 # PORT: pl-modul.c get_module
 # DIVERGES: the module, or `nothing` (with the error raised, or none by that name), where upstream
@@ -351,11 +379,10 @@ end
 # ── the Prolog connection (pl-modul.c) ──────────────────────────────────────────────────────────
 
 # PORT: pl-modul.c set_module
-# DIVERGES: the database and the local data are arguments. `program_space(N)` with N > 0 raises
-# `NotPortedError`: the kernel does not keep `m->code_size` up to date (bench H1; D-0149 MQ3), so the
-# limit could be neither checked nor enforced — it is never stored silently. `program_space(0)` (no
-# limit) is stored, as upstream (`code_limit` 0).
-# Refused by design, no step ports it (docs/r2_owners.tsv); the pin's tests need no `program_space`.
+# DIVERGES: the database and the local data are arguments. `m->code_size` is not kept (bench H1; D-0149 MQ3): `program_space(N)`
+# compares `N` with `sizeof_module(m)`, the kernel's own count of the module (its clauses and 16 bytes a procedure), computed
+# when asked; compileClause (src/pl-comp.jl) makes the same comparison for a new clause, and only for a module with a limit, so
+# the assert path of a module without one pays a field read. `program_space(0)` (no limit) is stored, as upstream.
 """
     set_module(gd, ld, m, prop) -> Bool
 
@@ -406,12 +433,14 @@ function set_module(
         elseif sym_key(pname) == sym_key(mk_sym(T, :program_space))
             limit = PL_get_size_ex(ld, arg)
             limit === nothing && return false
-            limit != 0 && throw(
-                NotPortedError{T}(
-                    m.atom,
-                    "set_module(program_space(N)): the module's code accounting", "R2"
+            if limit != 0 && limit < sizeof_module(m)               # limit && limit < m->code_size
+                ex = PL_new_term_ref(ld)
+                PL_put_atom(ld, ex, m.atom)
+                return PL_error(
+                    ld, "", 0, "Used exceeds limit", ERR_PERMISSION, mk_sym(T, :limit),
+                    mk_sym(T, :program_space), ex
                 )
-            )
+            end
             m.code_limit = limit
             return true
         else
@@ -858,8 +887,9 @@ end
 # PORT: pl-modul.c import as import_
 # DIVERGES: the database `gd` is an argument; modules are indices (`strength` 0: upstream's NULL). The definition
 # nothing shares any more is left to the garbage collector (`lingerDefinition`). `sysError` ("Unknown problem
-# importing") is an `error`. `retry` is a loop, as `goto retry` (a lost race for the table entry cannot happen
-# without threads, so the loop runs once).
+# importing") is an `error`. THR-LS1: the add is upstream's `addHTableWP` (`get!` under the module's mutex); a lost race
+# for the table entry is upstream's `goto retry`, here a tail call of `import_` (DIVERGES: the steps before the label, the
+# argument checks, `lookupProcedure` and `autoImport` of an undefined predicate, are done again; each gives the same answer).
 "Import the predicate `pred` names into the context module with strength `strength` (0: strong) (pl-modul.c)."
 function import_(
     gd::PL_global_data{T}, ld::PL_local_data{T}, pred::term_t, strength::term_t
@@ -949,7 +979,14 @@ function import_(
 
     nproc = Procedure{T}(proc.definition, pflags, UInt32(0))    # nproc->flags = pflags; source_no = 0
     shareDefinition(proc.definition)
-    destination.procedures[(proc.definition.functor_name, proc.definition.arity)] = nproc
+    LOCKMODULE(destination)     # PORT: pl-thread.h LOCKMODULE (DIVERGES, THR-LS1: a Julia Dict write holds the module's mutex)
+    old = get!(destination.procedures, (proc.definition.functor_name, proc.definition.arity), nproc)    # addHTableWP
+    UNLOCKMODULE(destination)
+    if old !== nproc
+        shared = unshareDefinition(proc.definition)
+        @assert shared > 0
+        return import_(gd, ld, pred, strength)                  # goto retry (DIVERGES: from the top, see above)
+    end
     return true
 end
 
@@ -1092,11 +1129,20 @@ end
 # PORT: pl-modul.c unallocModule
 # DIVERGES: the memory (the tables, the super list, the lingering definitions) is Julia's garbage collector's: a destroyed module
 # keeps its record, its procedures and its index, as definitions hold the index (D-0149 M2, H3); what is done is the one
-# visible effect, the source and typein modules go back to `user`.
-"Free a destroyed module: the source and typein modules that are `m` become `user` (pl-modul.c)."
+# visible effect, the source and typein modules go back to `user`. Since THR-TL1 one more: upstream's `unallocProcedure` of each
+# procedure ends in `destroyDefinition` when the module's procedure was the definition's last sharer (`unshareDefinition(def) == 0`),
+# and `destroyDefinition` drops a thread-local predicate's per-thread definitions (`destroyLocalDefinitions`, pl-proc.c:233-237);
+# here the share count is read, not decremented (the records stay, see above).
+"Free a destroyed module: the per-thread definitions of its thread-local predicates are dropped; the source and typein modules that are `m` become `user` (pl-modul.c)."
 function unallocModule(
     gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
 )::Nothing where {T}
+    for proc in values(m.procedures)                # for_table(m->procedures, ...) unallocProcedure(proc)
+        def = proc.definition
+        if def.shared <= 1 && (def.flags & P_THREAD_LOCAL) != 0 && def.impl_local !== nothing
+            destroyLocalDefinitions(gd, ld, def)    # destroyDefinition(def): if ( ison(def, P_THREAD_LOCAL) ) ...
+        end
+    end
     user = MODULE_user(gd)
     ld.modules_source == m.index && (ld.modules_source = user.index)
     ld.modules_typein == m.index && (ld.modules_typein = user.index)
@@ -1298,8 +1344,7 @@ function _text_summary(s::AbstractString, maxlen::Int)::String
 end
 
 # PORT: pl-modul.c declareModule
-# DIVERGES: `class` and `super` are atoms (the one caller, `'$declare_module'/6`, gets them with `PL_get_atom_ex`); the source file has no
-# `reload` (reconsult is not ported: `registerReloadModule` is not reached); the module's file is the source file's INDEX (0: none); the
+# DIVERGES: `class` and `super` are atoms (the one caller, `'$declare_module'/6`, gets them with `PL_get_atom_ex`); the module's file is the source file's INDEX (0: none); the
 # procedures are walked in the order of the module's table (Julia's), where upstream's follows its hash table (D-0149 item 1); the
 # procedures are abolished by `abolishProcedure!` (pl-proc.jl; PR1), as upstream's `abolishProcedure(proc, module)` (pl-modul.c:1338),
 # its result ignored there too; the warning `declare_module(M, abolish(PIs))` below names those that had clauses.
@@ -1339,25 +1384,29 @@ function declareModule(
     module_.line_no = line
     ld.modules_source = module_.index
 
-    for proc in values(module_.procedures)
-        def = proc.definition
+    if sf.reload !== nothing
+        registerReloadModule(sf, module_)
+    else
+        for proc in values(module_.procedures)
+            def = proc.definition
 
-        if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0
-            if def.module_ == module_.index && hasClausesDefinition(gd, def) !== nothing
-                if rdef == 0
-                    rdef = PL_new_term_ref(ld)
-                    rtail = PL_copy_term_ref(ld, rdef)
-                    tmp = PL_new_term_ref(ld)
+            if (def.flags & (P_DYNAMIC | P_MULTIFILE | P_FOREIGN)) == 0
+                if def.module_ == module_.index && hasClausesDefinition(gd, def) !== nothing
+                    if rdef == 0
+                        rdef = PL_new_term_ref(ld)
+                        rtail = PL_copy_term_ref(ld, rdef)
+                        tmp = PL_new_term_ref(ld)
+                    end
+
+                    PL_unify_list(ld, rtail, tmp, rtail)
+                    unify_definition(gd, ld, MODULE_user(gd), tmp, def, 0, GP_NAMEARITY)
                 end
-
-                PL_unify_list(ld, rtail, tmp, rtail)
-                unify_definition(gd, ld, MODULE_user(gd), tmp, def, 0, GP_NAMEARITY)
+                abolishProcedure!(gd, ld, proc, module_)
             end
-            abolishProcedure!(gd, ld, proc, module_)
         end
+        empty!(module_.public_)                             # clearHTableWP(module->public)
+        empty!(module_.public_order)
     end
-    empty!(module_.public_)                             # clearHTableWP(module->public)
-    empty!(module_.public_order)
     rc = setSuperModule(gd.modules, ld, module_, lookupModule(gd, super))
 
     if rdef != 0
@@ -1445,8 +1494,8 @@ end
 # (PRED_IMPL("$module_property", 2, module_property, 0))
 # DIVERGES: `size(_)` and `program_size(_)` answer the kernel's own count (`sizeof_module`,
 # `module_code_size`), not upstream's, which depends on the machine (D-0149 MQ3); `exports(L)` lists the
-# public table in the order added. `program_space(_)` fails without a limit, as upstream, and the kernel
-# stores none (`set_module/1`). `file(_)` is the module's source file's name.
+# public table in the order added. `program_space(_)` fails without a limit, as upstream, and answers
+# the limit `set_module/1` stored. `file(_)` is the module's source file's name.
 "`'\$module_property'(+Module, ?Property)`: a property of an existing module, deterministically (pl-modul.c)."
 function pl_module_property2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}

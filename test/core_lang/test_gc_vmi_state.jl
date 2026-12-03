@@ -354,7 +354,7 @@ function _gv_provider_rows(db)
         # (d2) next_environment is the frame itself: qlTop is not above the frame, so it is the end of the frame's arguments
         q.registers_argp = slot(newbase)
         q.registers_pc = LK.Code(bcl, pc)
-        q.next_environment = bfr
+        q.next_environment = ld.frames[bfr].base                     # a position, as upstream's LocalFrame
         bar = LK.argFrameP(ld.frames[bfr].base, bdef.arity)           # qlTop = argFrameP(frame, arity)
         q.registers_argp = slot(LK.argFrameP(bar, 0) + 1)
         vm2 = LK.get_vmi_state(ld, ld.query)
@@ -363,8 +363,8 @@ function _gv_provider_rows(db)
         LK.gc_restore_vmi_state(ld, vm2)
 
         # (d3) next_environment is a frame above: qlTop is its base
-        q.next_environment = nfr
         nb = ld.frames[nfr].base
+        q.next_environment = nb
         q.registers_argp = slot(LK.argFrameP(nb, 0) + 2)
         vm3 = LK.get_vmi_state(ld, ld.query)
         chk!("next_environment above: qlTop is that frame's base",

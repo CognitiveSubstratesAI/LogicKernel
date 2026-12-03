@@ -29,6 +29,7 @@ using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "db", "index_testlib.jl"))
+include(joinpath(@__DIR__, "..", "core_lang", "overflow_ctx_common.jl"))
 
 const _Y = lk_term_type(Union{Int64, Float64, String})
 _ys(x) = lk_sym(_Y, Symbol(x))
@@ -288,8 +289,8 @@ end
     LK.PL_close_foreign_frame(ld, fid0)
 end
 
-# Since V5d the stack limit raises `error(resource_error(stack), Ctx)` — Ctx the atom `stack_overflow`
-# since D-0040 (`local` as decided since Q-B before; swipl: a `stack_overflow{…}` dict) — and the query ends at its boundary, where it threw a Julia exception before; a Julia
+# Since V5d the stack limit raises `error(resource_error(stack), Ctx)` — Ctx a `stack_overflow` dict, as
+# swipl's is — and the query ends at its boundary, where it threw a Julia exception before; a Julia
 # exception's own path stays covered by the refusal testset below.
 @testset "the stack limit: resource_error(stack) at the query boundary; the query recovers" begin
     db, p = _ydb()
@@ -305,13 +306,16 @@ end
     @test qid != 0
     @test LK.PL_next_solution(db.gd, ld, qid) == LK.PL_S_FALSE  # S_STATIC's space; no EXT_STATUS
     ex = LK.PL_exception(ld, qid)
-    # (since f3b-1 the ball is five cells on the global stack: its slot exports the compound one level
+    # (since f3b-1 the ball is cells on the global stack: its slot exports the compound one level
     # deep, so it is read resolved, as the occurs-check ball above is)
-    @test ex != 0 &&
-        lk_eq(
-        lk_answer(ld, ex),
-        _yf(:error, _yf(:resource_error, _ys(:stack)), _ys(:stack_overflow))
-    )
+    # raised in the query: seven keys, `depth` among them. The depth and the two counts are the kernel's
+    # own (its frames and choice points), so each is held to at least 1; `stack_limit` is exact, in KiB
+    @test ex != 0
+    if ex != 0
+        ball = lk_answer(ld, ex)
+        @test ovf_is_query_ball(ball, ld)
+        @test ovf_ball(_Y, ball) !== nothing && ovf_ball(_Y, ball).values["depth"] >= 1
+    end
     @test ld.outofstack === nothing && !ld.exception_processing   # recovered at the boundary
     @test ld.local_spare == ld.local_def_spare                  # the spare reserved again
     LK.PL_close_query(ld, qid)

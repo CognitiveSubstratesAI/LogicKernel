@@ -189,28 +189,37 @@ function retract_clause_gen(clause::Clause{T}, generation::gen_t)::Nothing where
 end
 
 # PORT: pl-transaction.c transaction_commit
-# DIVERGES: no `L_GENERATION` lock and no `MEMORY_RELEASE` (one thread); the debug messages are not kept; the branches
-# for `GEN_NESTED_RETRACT` and the erased clause do the same here (no `tr_erased_no` to decrement).
+# (pl-transaction.c:302-359 at the pin) The commit runs under `L_GENERATION` (pl-transaction.c:308-343), a try/finally (DIVERGES,
+# forced: a Julia exception inside it would leave the C lock held); the final `MEMORY_RELEASE(); GD->_generation = ...` is a
+# release store. DIVERGES: the two `MEMORY_RELEASE()` between a clause's `erased` and `created` writes are left out (the clause
+# generations are plain fields; path to close: atomic clause generations, a later THR step); the debug messages are not kept;
+# the branches for `GEN_NESTED_RETRACT` and the erased clause do the same here (no `tr_erased_no` to decrement).
 "Make the changes of the outermost transaction global, from one new generation of the database on (pl-transaction.c)."
 function transaction_commit(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
     tr = ld.transaction
     clauses = tr.clauses
     if clauses !== nothing
-        gen_commit = global_generation(gd) + 1
-        for (cl, lgen) in clauses
-            if IS_ASSERT_GEN(lgen)
-                if (cl.flags & CL_ERASED) == 0
-                    cl.generation_erased = GEN_MAX
-                    cl.generation_created = gen_commit
+        PL_LOCK(gd, L_GENERATION)
+        gen_commit = gen_t(0)
+        try
+            gen_commit = global_generation(gd) + 1
+            for (cl, lgen) in clauses
+                if IS_ASSERT_GEN(lgen)
+                    if (cl.flags & CL_ERASED) == 0
+                        cl.generation_erased = GEN_MAX
+                        cl.generation_created = gen_commit
+                    else
+                        cl.generation_erased = GEN_TR_ASSERT_ERASE
+                        cl.generation_created = GEN_TR_ASSERT_ERASE
+                    end
                 else
-                    cl.generation_erased = GEN_TR_ASSERT_ERASE
-                    cl.generation_created = GEN_TR_ASSERT_ERASE
+                    retract_clause_gen(cl, gen_commit)
                 end
-            else
-                retract_clause_gen(cl, gen_commit)
             end
+            @atomic :release gd._generation = gen_commit
+        finally
+            PL_UNLOCK(gd, L_GENERATION)
         end
-        gd._generation = gen_commit
 
         for (cl, lgen) in clauses
             if !IS_ASSERT_GEN(lgen)

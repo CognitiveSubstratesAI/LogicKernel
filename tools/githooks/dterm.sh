@@ -33,6 +33,7 @@ D0164_ALLOW=(
     '"abo''rt"'
     # upstream's wording about file paths in packages/clib/filesex.pl (a vendored library, copied byte for byte)
     'separate seg''ments in the path'
+    'EXCEPT_ABO''RT'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent

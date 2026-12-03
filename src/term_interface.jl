@@ -288,6 +288,10 @@ The TEXT of the [`SYM`](@ref) `t` (pl-atom.c, an atom's `name`, decoded): `"foo"
 `"[]"` for SWI-7's `[]` and for the text atom `'[]'` alike — the two differ by their blob type
 ([`is_reserved_symbol`](@ref)), not by their text (user, 2026-10-06, Q-AR7). The reader, the writer
 and `charCode` need it (R1).
+
+CONTRACT (NUL-ATOM-1, one sentence): sym_text(atom) returns the atom's text; a NUL character is stored as the two bytes C0 80 inside the Symbol and sym_text decodes it back; no caller sees C0 80.
+Hence `sym_text(mk_sym(T, _sym_of_text(s))) == s` for every `s` that is valid UTF-8 (the escape cannot
+occur in valid UTF-8). Only code that reads the `Symbol` name directly (`sym_name`) meets the escape.
 """
 function sym_text end
 
@@ -300,8 +304,78 @@ empty atom `''` — the C string's terminator, which upstream reads there. It re
 allocation-free on the reference type, where [`sym_text`](@ref) builds a `String` (D-0140, 2026-10-24:
 pl-wam.c `call_internal_det_foreign` tests a predicate name's first byte on every setup and cleanup
 goal, twice per findall/3). Its judge in the conformance suite is the host name's first code unit.
+For an atom whose text STARTS with the character 0 it answers `0x00` (the decoded text's first byte, as
+upstream's `stringAtom(a)[0]`), not the escape's `0xc0` (NUL-ATOM-1).
 """
 function sym_first_byte end
+
+# ORIGINAL: the NUL escape of an atom's `Symbol` (NUL-ATOM-1; swipl-devel 18168e62 atoms carry a
+# length, so `'a\0\b'` is one atom of three characters; a Julia `Symbol` cannot hold NUL:
+# `Symbol("a\0b")` throws, measured 1.13.4).
+# DIVERGES (representation, Julia forces it): the character 0 of an atom's text is written `C0 80` (the
+# overlong NUL of Java's modified UTF-8) in the interface `Symbol`. EXACT: valid UTF-8 never holds `C0`.
+# `sym_text` / `sym_first_byte` of both term types decode it, so no reader of an atom's text is
+# aware of it. Invisible at Prolog level; the row: test/core_text/test_atom_nul_swipl.jl. The path
+# to close: a term type whose atom value is not a `Symbol` (phase 2).
+"The `Symbol` name of the atom whose text is `s`: each character 0 becomes the bytes `C0 80`."
+function _sym_encode_text(s::String)::String
+    cu = codeunits(s)
+    n0 = 0
+    for b in cu
+        b === 0x00 && (n0 += 1)
+    end
+    n0 == 0 && return s                    # the common case: no copy
+    out = Vector{UInt8}(undef, length(cu) + n0)
+    j = 0
+    for b in cu
+        if b === 0x00
+            out[j + 1] = 0xc0
+            out[j + 2] = 0x80
+            j += 2
+        else
+            j += 1
+            out[j] = b
+        end
+    end
+    return String(out)
+end
+
+# ORIGINAL: the NUL escape (NUL-ATOM-1), see `_sym_encode_text`.
+"The text of the atom whose `Symbol` name is `s`: each `C0 80` becomes the character 0 (the inverse of `_sym_encode_text`)."
+function _sym_decode_text(s::String)::String
+    cu = codeunits(s)
+    n = length(cu)
+    n0 = 0
+    i = 1
+    while i <= n
+        if cu[i] === 0xc0 && i < n && cu[i + 1] === 0x80
+            n0 += 1
+            i += 2
+        else
+            i += 1
+        end
+    end
+    n0 == 0 && return s                    # the common case: no copy
+    out = Vector{UInt8}(undef, n - n0)
+    j = 0
+    i = 1
+    while i <= n
+        if cu[i] === 0xc0 && i < n && cu[i + 1] === 0x80
+            j += 1
+            out[j] = 0x00
+            i += 2
+        else
+            j += 1
+            out[j] = cu[i]
+            i += 1
+        end
+    end
+    return String(out)
+end
+
+# ORIGINAL: the NUL escape (NUL-ATOM-1), see `_sym_encode_text`.
+"The `Symbol` of the atom whose text is `s` (`mk_sym(T, _sym_of_text(s))`)."
+_sym_of_text(s::String)::Symbol = Symbol(_sym_encode_text(s))
 
 """
     is_reserved_symbol(t) -> Bool

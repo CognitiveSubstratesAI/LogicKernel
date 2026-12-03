@@ -159,7 +159,7 @@ function push_undo(ld::PL_local_data, p::Int)::Nothing
             a = ld.gstack[f + 1]                    # word w = f->arguments[0]
             isAtomW(a) || return nothing            # if ( !isAtom(w) ) return
             push!(ld.undo_scheduled, a)             # PL_register_atom(u); addBuffer(LD->undo.scheduled, u, atom_t)
-            if (ld.alerted & ALERT_UNDO) == 0       # if ( !(LD->alerted&ALERT_UNDO) )
+            if ((@atomic :monotonic ld.alerted) & ALERT_UNDO) == 0   # if ( !(LD->alerted&ALERT_UNDO) )
                 updateAlerted(ld)
             end
         end

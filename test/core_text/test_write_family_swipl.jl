@@ -480,16 +480,15 @@ if _WF_SWIPL !== nothing
         theirs = _wf_swipl([
             "wf(" * _wf_codes(s) * ", " * _WF_OPS_TEXT * ")" for s in texts
         ])
-        # what the kernel cannot read is what the reader refuses: an atom holding the character 0
-        # (the term interface's named gap, R1f's review); swipl reads it — so its lines differ
-        nul = [k for k in eachindex(ours) if ours[k][1] == "unreadable"]
-        @test all(s -> occursin('\0', s), unread)
-        for k in nul
-            theirs[k] = ours[k]
-        end
+        # an atom holding the character 0 reads and writes like any other atom (the exclusion of
+        # the term interface's named gap is lifted by NUL-ATOM-1): nothing is unreadable, and
+        # every row, those with a character 0 included, compares to swipl's own line
+        @test isempty(unread)
         println(stderr, "  hand corpus: $(length(texts)) terms × $(length(ops)) calls; ",
-            "$(length(unread)) unreadable here (the character 0)")
+            "$(length(unread)) unreadable here")
         @test _wf_compare(labels, ours, theirs) == 0
+        # not vacuous: swipl's own lines carry the character 0 (assumes it stays raw after _wf_norm)
+        @test count(r -> any(x -> occursin('\0', x), r), theirs) >= 40
         # not vacuous: texts on both streams, and swipl's own lines carry them
         @test count(r -> !isempty(r[1]), theirs) > 0.7 * length(theirs)
         @test count(r -> !isempty(r[2]), theirs) > 0.08 * length(theirs)   # 4 of 40 calls

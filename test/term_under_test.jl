@@ -67,12 +67,13 @@ reads the two apart. Every swipl differential writes symbols through this.
 """
 function lk_atom_text(t)::String
     n = String(lk_name(t))
+    is_reserved_symbol(t) || (n = LogicKernel._sym_decode_text(n))   # a Symbol carries the character 0 as `C0 80` (NUL-ATOM-1)
     if is_reserved_symbol(t)
         is_nil(t) || error("lk_atom_text: no Prolog text for the reserved symbol $n")
         return "[]"
     end
     occursin(r"^[a-z][A-Za-z0-9_]*$", n) && return n
-    return "'" * replace(n, "\\" => "\\\\", "'" => "\\'") * "'"
+    return "'" * replace(n, "\\" => "\\\\", "'" => "\\'", "\0" => "\\0\\") * "'"   # swipl reads `\0\` as the character 0
 end
 
 """

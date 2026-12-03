@@ -20,6 +20,8 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _BT = lk_term_type(Union{Int64, Float64, String})
 _ba(x::Symbol) = lk_sym(_BT, x)
 _bg(x) = lk_gnd(_BT, x)
+"The atom whose text is `s`, which may hold the character 0 (NUL-ATOM-1)."
+_bn(s) = _ba(LogicKernel._sym_of_text(s))
 _bc(xs::_BT...) = mk_expr(_BT, _BT[xs...])
 _bv(k) = mk_var(_BT, UInt64(k))
 # Prolog's order atom from our -1/0/1, so each case reads like upstream's `Order == (<)`.
@@ -104,9 +106,21 @@ end
     end
 
     # PORT: test_bips.pl zero_codes
-    # DIVERGES: upstream compares two ATOMS containing NUL; a Julia Symbol cannot contain NUL, so the case is ported on STRINGS, which SWI orders by the same character-code rule — the point (a NUL code does not end the comparison) is the same.
+    # DIVERGES (representation, NUL-ATOM-1): the atom's Symbol carries the character 0 as `C0 80`
+    # (`_sym_of_text`), the order is the TEXT's (compareAtoms reads the pair as the character 0).
     @testset "zero_codes" begin
-        @test _border(_bg("ကhello\0world"), _bg("ကhello")) === :>
+        @test _border(_bn("ကhello\0world"), _bn("ကhello")) === :>
+        # the character 0 is below every other character and above the end of the text; the raw
+        # bytes `C0 80` would sort between ASCII and U+0080
+        z, a, e, c1, u80 = ("\0", "a", "", "\x01", "\u80")
+        @test _border(_bn(z), _bn(a)) === :<
+        @test _border(_bn(z), _bn(c1)) === :<
+        @test _border(_bn(z), _bn(u80)) === :<
+        @test _border(_bn(z), _bn(e)) === :>
+        @test _border(_bn("a\0"), _bn(a)) === :>
+        @test _border(_bn("a\0"), _bn("a\0")) === :(=)
+        @test _border(_bn("a\0b"), _bn("a\0c")) === :<
+        @test _border(_bn("a\0b"), _bn("ab")) === :<
     end
 end
 
