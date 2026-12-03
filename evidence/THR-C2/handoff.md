@@ -162,3 +162,16 @@ exitPrologThreads, PL_cleanup call). FORCED HAND-BACK by the 150k cap hook at th
   wait while holding the queue mutex, so a raise between set and wait reaches it once the mutex is released in wait().
 - halt_handler and dispatch_cond_wait use _query_gd(ld): an error if ld.GD is nothing (a wait outside a query).
 - The engine path of freePrologThread! now takes L_THREAD for the status change and reads thread_creator (nothing for engines).
+
+## THR-C2c (2026-12-03, Sonnet, edit-only) progress: pieces 6-8 done, nothing run
+Commits on wip/thr-c1: 709f291e rows tc13-tc19 (test/thread/test_thread_create.jl), b192b1c1 rows strengthened for the mutants (alertThread 1 / -1,
+a RESERVED record raised, a stale sem_canceled token, elapsed < 0.9 s, halt_grace_time 1.0 / 2.5, an engine left alone), a9ae6b49 tools/mutants/THC2.py
+(28 mutants, 3 declared equivalent: FP1 the status lock, FP6 joined_by_creator, WA1 ALERT_EXITREQ), manifest rows (alertThread, PL_thread_raise,
+halt_grace_time, exitPrologThreads in _manifest_index; halt_handler in _manifest_g1c), the QUEUES-WAKE-LATER note, updateAlerted's comment.
+Probes: evidence/THR-C2/probes/c2c_probes.pl and c2c_halt.pl (swipl 10.1.20: p6, p2 c,b,a, p7, m1 locked(1) trylock false, p3 caught(unwind(halt(3))), exit 3).
+Facts: thread_at_exit/1 is NOT a registered predicate (tc14 uses PL_thread_at_exit on the blocked thread's local data); thread_property/2 is.
+Both test files' term-scope headers now read `ALL — ... src/x.jl`.
+RISKS BY READING (the gate decides): tc17's joiner may finish its join normally when tc_h4 frees its record first (the same race as upstream);
+tc18 assumes mutex_property status(locked(_, 1)) and a failing mutex_trylock from main (src/pl-mutex.jl is THR-M1's single-thread form);
+tc16's engine row needs engines enabled in the booted kernel; ALERT_EXITREQ is not asserted (handleSignals returns before updateAlerted when the unwind is raised).
+LEFT: THR-SIG1, TL1 (reload_generation move + bench), FLIP, WAIT1, GC1, the Julia gate (fmt, check, per-file x3, pkgtest_way, type discipline, inventory regen).
