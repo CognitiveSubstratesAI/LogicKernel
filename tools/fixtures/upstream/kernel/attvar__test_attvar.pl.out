@@ -1,0 +1,12 @@
+TEST attvar:s_list#1 passed -
+TEST attvar:true_ndet#2 passed -
+TEST attvar:attv_unify_self#3 passed -
+TEST freeze:freeze_and#1 passed -
+TEST freeze:freeze_memberchk#2 passed -
+TEST freeze:freeze_memberchk#3 passed -
+TEST freeze:freeze_memberchk#4 passed -
+TEST freeze:freeze_memberchk#5 passed -
+TEST attvar_with_occurs_check:occurs_check#1 passed -
+SUMMARY passed 9 failed 0 blocked 0 skipped 0 fixme 0
+LK-RESULT script passed
+LK-RESULT summary total=9 passed=9 failed=0 timeout=0 blocked=0 fixme=0 skipped=0
