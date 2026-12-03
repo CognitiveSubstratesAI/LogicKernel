@@ -969,7 +969,7 @@ function _variant_arg(
             PL_error(ld, ERR_TYPE, mk_sym(T, :free_of_attvar), A1)
             return nothing
         end
-        return (t, "C")
+        return (t::T, "C")        # `t` is `nothing` only on the two returns above (`ok` false, or attvars with sha1)
     end
     if sha1
         fid = PL_open_foreign_frame(ld)
