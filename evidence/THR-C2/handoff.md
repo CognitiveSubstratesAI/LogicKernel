@@ -114,3 +114,8 @@ created at the start (cap hook now blocks writes outside /evidence/: the dispatc
 
 LEFT after THR-C2: SIG1 (VM polls so a busy thread sees SIG_PLHALT: p4; thread_signal/2; PL_halt from a non-main thread), TL1 (reload_generation
 move + bench), FLIP, WAIT1, GC1, the Julia gate. No daemon was used by this agent.
+
+## THR-C2b (2026-12-03, Opus, edit-only) progress
+Pieces done, one commit each on wip/thr-c1: 1 4ed51c1f (constants, alert fields, sem_canceled), 2 e47e21f4 (alertThread, PL_thread_raise,
+dispatch_cond_wait), 3 d6aa530a (halt_handler + SIG_PLHALT arm), 4 6b8128ae (freePrologThread! completed). Next: piece 5 (halt_grace_time,
+exitPrologThreads, PL_cleanup call), then 6 rows, 7 THC2.py + manifest, 8 end scans. Report: ~/backups/lk-reports/thr_c2b.md.
