@@ -12,19 +12,28 @@
 #     type_error(callable, 1); tc11 thread_setconcurrency(Old, 0): Old = 0;
 #   * tc12 (THC1 mutants, kernel-only, no swipl value) alloc_thread, set_thread_completion and free_thread_info wait for a held
 #     L_THREAD (the pattern of test_lock_sites.jl ls12); tc02 also counts threads_created/threads_finished (+5 each) and tc03 takes the
-#     alias again after the join (free_thread_info's unalias; swipl: the alias is free once the thread is joined).
+#     alias again after the join (free_thread_info's unalias; swipl: the alias is free once the thread is joined);
+#   * tc13 (THR-C2, swipl p6) the at_exit(Goal) option runs with the status already set: thread_property(Me, status(S)) in the hook is exited(foo);
+#     tc14 (p2) the exit hooks run newest first (the option's hook, registered at the creation, last); tc15 (p3) SIG_PLHALT raised in a thread
+#     blocked in thread_get_message/1 under catch/3: the recovery sees unwind(halt(3)); tc16 exitPrologThreads with one blocked thread: true, the
+#     thread's record freed, exit_requested EXIT_REQ_PROCESS, the semaphore drained; tc17 (p5) a joiner of a blocked thread: both end, true;
+#     tc18 (m1) a mutex locked by a thread that ended stays locked by it (10.1.20) and mutex_trylock fails; tc19 (p1, p7) the status of
+#     thread_exit(foo), throw(bar), fail, true.
 # The probes (swipl 10.1.20, 2026-12-02, `swipl probes.pl`): j1 true, j2 false, j3 exception(foo), j4 exited(bar),
 # j5 exception(error(instantiation_error,context(system:atom_length/2,_))), a1 error(permission_error(create,thread,tc_a),
 # context(system:thread_create/3,'Alias name already taken')), s1 true, d2 permission_error(join,thread,<thread>) context(thread_join/2,
 # 'Cannot join detached thread') with is_thread true, d3 existence_error(thread,<thread>) with is_thread false, m1 permission_error(join,
 # thread,main) context(thread_join/2,'Cannot join self'), i1 true, i2 false, i3 false, x1 existence_error(thread,<thread>),
-# c1 uninstantiation_error(foo) context(thread_create/3,'2-nd argument'), c2 type_error(callable,1), z1 0, q1 200 200.
+# c1 uninstantiation_error(foo) context(thread_create/3,'2-nd argument'), c2 type_error(callable,1), z1 0, q1 200 200;
+# THR-C2 (swipl 10.1.20, evidence/THR-C2/probes/c2c_probes.pl and c2c_halt.pl, 2026-12-03): p6 p6(exited(foo),exited(foo)), p2 the hooks c, b, a,
+# p7 exited(foo), exception(bar), false, true, m1 m1(true,locked(1),false), p3 caught(unwind(halt(3))) and exit code 3, p5 no catch in the
+# joiner (swipl: nothing printed; the rows pin only that both leave).
 # tc01 runs on the queue's own lock (THR-C1 piece 3: `message_queue.mutex` of src/pl-incl.jl, taken by get_message_queue and held across queue_message!/
 # get_message!): with 4 Julia threads it is a stress row of that lock; tc_get reads the 200 messages with timeout(0) (one scan, no wait).
 # NOT RUN when written (edit-only, 2026-12-02): every row is "UNVERIFIED on the kernel: the gate decides".
 using Test, LogicKernel
 const LK = LogicKernel
-# TERM TYPES PER CHUNK: REFERENCE — the rows build goals and read statuses through the FLI on the term layer
+# TERM TYPES PER CHUNK: ALL — the rows build goals and read statuses through the FLI on the term layer: src/pl-thread.jl, src/pl-queue.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
 const _P = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
@@ -36,6 +45,15 @@ const _TC_PRELUDE = """
 tc_send(Q, T, K) :- forall(between(1, K, I), thread_send_message(Q, m(T, I))).
 tc_get(Q, M) :- repeat, ( thread_get_message(Q, M0, [timeout(0)]) -> M = M0 ; !, fail ).
 tc_count(Q, N, D) :- findall(M, tc_get(Q, M), L), length(L, N), sort(L, S), length(S, D).
+tc_take(Q, M) :- thread_get_message(Q, M, [timeout(30)]).
+tc_report(Q) :- thread_self(Me), thread_property(Me, status(S)), thread_send_message(Q, st(S)).
+tc_wait_catch(Q) :- catch(thread_get_message(_), E, thread_send_message(Q, caught(E))).
+tc_wait_quiet :- catch(thread_get_message(_), _, true).
+tc_join_quiet(T) :- catch(thread_join(T, _), _, true).
+tc_go(T) :- thread_send_message(T, go).
+tc_lock :- mutex_lock(tc_m).
+tc_mutex_count(N) :- mutex_property(tc_m, status(locked(_, N))).
+tc_trylock :- mutex_trylock(tc_m).
 """
 
 "A booted kernel with the prelude consulted: `(gd, ld)`, `ld.GD` set (the functions run outside a query)."
@@ -268,4 +286,152 @@ end
     @test waited && info.status == LK.PL_THREAD_SUCCEEDED
     waited, _ = _tc_blocked_by(cm, () -> LK.free_thread_info(gd, info))
     @test waited && gd.thread.infos[info.pl_tid] === nothing
+end
+
+# ---- THR-C2 rows: exit hooks, halt and cancel (pl-thread.c freePrologThread, exitPrologThreads, PL_thread_raise, alertThread; pl-setup.c halt_handler) ----
+
+"A fresh variable term."
+_tcv() = mk_var(_P, LK.fresh_var_keys!(1))
+
+"`goal` called once from the main thread: its answer term, or `nothing` when it fails or raises."
+function _tc_ask(ld, goal)
+    q = _ref(ld, goal)
+    ok = LK.callProlog(TCGD, ld, LK.MODULE_user(TCGD).index, q, LK.PL_Q_CATCH_EXCEPTION, nothing)
+    return ok ? lk_answer(ld, q) : nothing
+end
+
+"The first message matching `pat` on the main thread's queue, as `tc_take(main, pat)` answers it (`nothing` after 30 s)."
+_tc_take(ld, pat) = _tc_ask(ld, _c(:tc_take, _s(:main), pat))
+
+"Wait until the thread `idr` names is blocked in a queue wait (its alert type is set); `(tid, the thread's local data)`."
+function _tc_wait_blocked(gd, ld, idr)
+    tid = LK.get_thread(gd, ld, idr, false)
+    cld = gd.thread.infos[tid].thread_data
+    @assert timedwait(() -> cld.thread_alert_type != 0, 30.0) === :ok
+    return tid, cld
+end
+
+@testset "tc13 the at_exit option sees the status already set: exited(foo) (swipl p6)" begin
+    gd = TCGD
+    ld = TCLD
+    fid = LK.PL_open_foreign_frame(ld)
+    rc, idr = _create(ld, _c(:thread_exit, _s(:foo)), _c(:at_exit, _c(:tc_report, _s(:main))))
+    @test rc == LK.FTRUE
+    rc, st = _join(ld, idr)
+    @test rc == LK.FTRUE && lk_eq(st, _c(:exited, _s(:foo)))
+    @test lk_eq(_tc_take(ld, _c(:st, _tcv())), _c(:tc_take, _s(:main), _c(:st, _c(:exited, _s(:foo)))))
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+@testset "tc14 the exit hooks run newest first (swipl p2: the output c, b, a)" begin
+    # thread_at_exit/1 is no registered predicate until THR-FLIP: the two later hooks are made with PL_thread_at_exit on the blocked thread's
+    # local data (a local one, the list `this_thread_exit`, at the head), the first with the at_exit(Goal) option at the creation.
+    gd = TCGD
+    ld = TCLD
+    fid = LK.PL_open_foreign_frame(ld)
+    rc, idr = _create(ld, _c(:thread_get_message, _s(:go)), _c(:at_exit, _c(:thread_send_message, _s(:main), _c(:h, _s(:a)))), _c(:alias, _s(:tc_h1)))
+    @test rc == LK.FTRUE
+    _, cld = _tc_wait_blocked(gd, ld, idr)
+    order = Symbol[]
+    hook = (g, l, c) -> (push!(order, c); nothing)                         # the closure names the hook
+    @test LK.PL_thread_at_exit(gd, cld, hook, :b, false)
+    @test LK.PL_thread_at_exit(gd, cld, hook, :c, false)
+    @test _tc_ask(ld, _c(:tc_go, _s(:tc_h1))) !== nothing
+    rc, st = _join(ld, idr)
+    @test rc == LK.FTRUE && lk_eq(st, _s(true))
+    @test order == [:c, :b]                                                 # swipl: c, b, then the option's hook (a)
+    @test lk_eq(_tc_take(ld, _c(:h, _tcv())), _c(:tc_take, _s(:main), _c(:h, _s(:a))))
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+@testset "tc15 SIG_PLHALT in a thread blocked in thread_get_message: the recovery sees unwind(halt(3)) (swipl p3)" begin
+    gd = TCGD
+    ld = TCLD
+    fid = LK.PL_open_foreign_frame(ld)
+    rc, idr = _create(ld, _c(:tc_wait_catch, _s(:main)), _c(:alias, _s(:tc_h2)))
+    @test rc == LK.FTRUE
+    tid, _ = _tc_wait_blocked(gd, ld, idr)
+    gd.halt_status = 3
+    @test LK.PL_thread_raise(gd, tid, LK.SIG_PLHALT)
+    @test lk_eq(
+        _tc_take(ld, _c(:caught, _tcv())),
+        _c(:tc_take, _s(:main), _c(:caught, _c(:unwind, _c(:halt, _i(3)))))
+    )
+    gd.halt_status = 0
+    rc, _ = _join(ld, idr)
+    @test rc == LK.FTRUE
+    @test !LK.PL_thread_raise(gd, 0, LK.SIG_PLHALT)                         # no thread 0
+    @test !LK.PL_thread_raise(gd, gd.thread.highest_id + 1, LK.SIG_PLHALT)  # no such thread
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+@testset "tc16 exitPrologThreads with one blocked thread: true, its record freed, the semaphore drained (swipl p3: exit code 3)" begin
+    gd = TCGD
+    ld = TCLD
+    fid = LK.PL_open_foreign_frame(ld)
+    rc, idr = _create(ld, _c(:tc_wait_catch, _s(:main)), _c(:alias, _s(:tc_h3)))
+    @test rc == LK.FTRUE
+    tid, cld = _tc_wait_blocked(gd, ld, idr)
+    gd.halt_status = 3
+    @test LK.exitPrologThreads(gd, ld)
+    gd.halt_status = 0
+    @test gd.thread.infos[tid] === nothing                                  # acknowledged: the thread freed its own record
+    @test cld.thread_exit_requested == LK.EXIT_REQ_PROCESS
+    @test !isready(gd.thread.sem_canceled)
+    @test lk_eq(
+        _tc_take(ld, _c(:caught, _tcv())),
+        _c(:tc_take, _s(:main), _c(:caught, _c(:unwind, _c(:halt, _i(3)))))
+    )
+    @test LK.exitPrologThreads(gd, ld)                                      # no thread left: true at once
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+@testset "tc17 a joiner blocked on a blocked thread: exitPrologThreads ends both (swipl p5: exit 0, no message)" begin
+    gd = TCGD
+    ld = TCLD
+    fid = LK.PL_open_foreign_frame(ld)
+    rc, ida = _create(ld, _s(:tc_wait_quiet), _c(:alias, _s(:tc_h4)))
+    @test rc == LK.FTRUE
+    rc, idb = _create(ld, _c(:tc_join_quiet, _s(:tc_h4)), _c(:alias, _s(:tc_h5)))
+    @test rc == LK.FTRUE
+    ta, _ = _tc_wait_blocked(gd, ld, ida)
+    tb = LK.get_thread(gd, ld, idb, false)
+    @test timedwait(() -> gd.thread.infos[ta].joining_by != 0, 30.0) === :ok   # the joiner holds the join
+    gd.halt_status = 3
+    @test LK.exitPrologThreads(gd, ld)
+    gd.halt_status = 0
+    @test gd.thread.infos[ta] === nothing && gd.thread.infos[tb] === nothing
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+@testset "tc18 a mutex locked by a thread that ended stays locked by it; mutex_trylock fails (swipl 10.1.20 m1)" begin
+    # 11.1.0 (af9e2e7e pl-thread.c:782-786 calling unlock_mutexes_of_thread) answers `unlocked` and mutex_trylock succeeds: that is the
+    # af9e2e7e sync's row, this one pins the pin's answer (oracle 10.1.20: m1(true,locked(1),false)).
+    gd = TCGD
+    ld = TCLD
+    fid = LK.PL_open_foreign_frame(ld)
+    rc, idr = _create(ld, _s(:tc_lock))
+    @test rc == LK.FTRUE
+    rc, st = _join(ld, idr)
+    @test rc == LK.FTRUE && lk_eq(st, _s(true))
+    @test lk_eq(_tc_ask(ld, _c(:tc_mutex_count, _tcv())), _c(:tc_mutex_count, _i(1)))
+    @test _tc_ask(ld, _s(:tc_trylock)) === nothing
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+@testset "tc19 the statuses thread_exit(foo), throw(bar), fail, true (swipl p1, p7)" begin
+    ld = TCLD
+    fid = LK.PL_open_foreign_frame(ld)
+    for (goal, want) in (
+        (_c(:thread_exit, _s(:foo)), _c(:exited, _s(:foo))),
+        (_c(:throw, _s(:bar)), _c(:exception, _s(:bar))),
+        (_s(:fail), _s(false)),
+        (_s(true), _s(true))
+    )
+        rc, idr = _create(ld, goal)
+        @test rc == LK.FTRUE
+        rc, st = _join(ld, idr)
+        @test rc == LK.FTRUE && lk_eq(st, want)
+    end
+    LK.PL_close_foreign_frame(ld, fid)
 end
