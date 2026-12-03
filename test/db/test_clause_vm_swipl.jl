@@ -6,7 +6,7 @@
 # Rows t0-t8 are '$fetch_vm'/4's errors and bound arguments (a bad PC, the code length, an erased clause, a non-clause), t9-t17
 # '$vmi_property'/2 (break and argv of seven instructions, an unknown instruction, an unknown property), t18-t31 the instructions of
 # one clause each (a constant, if-then-else, calls, the head's string, big integer, compound, soft-cut, if-then, a qualified call, an
-# optimised `is`, a small integer, a dynamic predicate's supervisor), t32-t39 '$clause_term_position'/3 on every boundary of six clauses
+# optimised `is`, a small integer, a dynamic predicate's supervisor), t32-t44 '$clause_term_position'/3 on every boundary of eleven clauses
 # and its errors. No row is made on a clause with setup_call_cleanup/3 (the position walk of the exit instructions; see the private
 # register). UNTESTED when written: nothing compiled (PORT-I1c).
 using Test, LogicKernel
@@ -157,14 +157,14 @@ _cv_count(lines, word) = sum(l -> length(findall(word, l)), lines; init=0)
     names = _cv_names()
     expected = String.(readlines(_CV_OUT))
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
-    @test names == ["t$i" for i in 0:39]
+    @test names == ["t$i" for i in 0:44]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " ") || expected[i + 1] == names[i], eachindex(names))
     body = expected[2:end]
     # `c[45]/2` is `PC-Instruction` and `Boundary-Position`; the error kinds, once or twice each; the instructions the rows list
     @test _cv_count(body, "c[45]/2") >= 100
     @test _cv_count(body, _cv_codes("instantiation_error")) == 1 && _cv_count(body, _cv_codes("type_error")) == 2
-    @test _cv_count(body, _cv_codes("domain_error")) == 6 && _cv_count(body, _cv_codes("existence_error")) == 1
+    @test _cv_count(body, _cv_codes("domain_error")) == 12 && _cv_count(body, _cv_codes("existence_error")) == 1
     @test _cv_count(body, _cv_codes("i_call")) == 3 && _cv_count(body, _cv_codes("i_depart")) == 2
     @test _cv_count(body, _cv_codes("i_exitfact")) >= 5 && _cv_count(body, _cv_codes("h_mpz")) == 1
     @test _cv_count(body, _cv_codes("h_float")) == 1 && _cv_count(body, _cv_codes("h_string")) == 2
