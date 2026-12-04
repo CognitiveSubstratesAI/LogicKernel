@@ -85,6 +85,9 @@ _sa_dispatches(v::Vector{Real}) = v[1] + 1
 _sa_stable(v::Vector{Int}) = v[1] + 1
 _sa_allocates(n::Int) = zeros(n)
 _sa_no_alloc(x::Int) = x + 1
+"A `false` allocation claim is pinned on purpose only while the function still allocates (it goes red at 0)."
+_sa_residue_pinned(f, tt, noalloc_claim::Bool) =
+    !noalloc_claim && !isempty(check_allocs(f, tt))
 # the span checks' fixture (D-0142): `shared` allocates and has two call sites, `quiet` does not
 const _SA_SPAN_FIXTURE = """
 module SASpan
@@ -258,17 +261,38 @@ end
     # A leaf's children are the shared empty vector (`_no_children`; user, 2026-10-05), so no leaf
     # constructor allocates a child vector. Each still allocates the term itself — DefaultTerm is not
     # stored inline, its `value` a Union holding a String — so this cannot pass by seeing nothing.
-    _sa_part("leaf_alloc") && @testset "AllocCheck: a leaf allocates no child vector" begin
-        LK = LogicKernel
-        for (f, tt) in (
-            (LK.mk_var, (Type{_M2}, UInt64)), (LK.var_term, (Type{_M2}, UInt64)),
-            (LK.sym_term, (Type{_M2}, Symbol)),
-            (LK.mk_reserved_symbol, (Type{_M2}, Symbol)),
-            (LK.gnd_term, (Type{_M2}, Int64)), (LK.gnd_term, (Type{_M2}, String))
-        )
-            allocs = check_allocs(f, tt)
-            @test any(a -> a.type === _M2, allocs)                 # the term itself is seen
-            @test !any(a -> a.type === Vector{_M2}, allocs)        # …and no child vector
+    _sa_part("leaf_alloc") && begin
+        @testset "AllocCheck: a leaf allocates no child vector" begin
+            LK = LogicKernel
+            for (f, tt) in (
+                (LK.mk_var, (Type{_M2}, UInt64)), (LK.var_term, (Type{_M2}, UInt64)),
+                (LK.sym_term, (Type{_M2}, Symbol)),
+                (LK.mk_reserved_symbol, (Type{_M2}, Symbol)),
+                (LK.gnd_term, (Type{_M2}, Int64)), (LK.gnd_term, (Type{_M2}, String))
+            )
+                allocs = check_allocs(f, tt)
+                @test any(a -> a.type === _M2, allocs)                 # the term itself is seen
+                @test !any(a -> a.type === Vector{_M2}, allocs)        # …and no child vector
+            end
+        end
+
+        # THE DEFAULTTERM RESIDUE OF term_hash's PRIMITIVE (audit D-1240 (4)): `primitiveHashValue` is allocation-free
+        # for Term{Float64} and Term{Vector{Float64}} (manifest `true`, AllocChecked above) and `false` for DefaultTerm
+        # ON PURPOSE: 16 sites, the big integer/rational GMP words and the String payload. This pins the `false`
+        # and goes RED when the count reaches 0 (then the row must become `true`: RE-OPEN IF a faithful
+        # allocation-free path exists). The decision is `_sa_residue_pinned`, shown below to be able to fail.
+        @testset "AllocCheck: primitiveHashValue's DefaultTerm residue is pinned, and flips red at 0" begin
+            LK = LogicKernel
+            claim(T) = only(
+                e[3] for e in DISPATCH_MANIFEST
+                if e[1] === LK.primitiveHashValue && e[2] == Tuple{T, UInt32}
+            )
+            @test !claim(_M2) && claim(_M1) && claim(_M3)
+            @test _sa_residue_pinned(LK.primitiveHashValue, Tuple{_M2, UInt32}, claim(_M2))
+            # the guard can fail: a claim `true` (not pinned), or a function that does not allocate, is red
+            @test !_sa_residue_pinned(LK.primitiveHashValue, Tuple{_M2, UInt32}, true)
+            @test !_sa_residue_pinned(_sa_no_alloc, (Int,), false)
+            @test _sa_residue_pinned(_sa_allocates, (Int,), false)
         end
     end
 

@@ -84,6 +84,21 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "(Base.Rounding's raw functions reach the same libm through calls AllocCheck reports as allocating); " *
         "each passes at most one Cint and returns a Cint, no pointer, no buffer"
     ),
+    "pl-termhash.jl unsafe_convert" => (
+        1,
+        "_sym_text_murmur: the interned Symbol's name pointer, as sym_first_byte does (default_term.jl), held by " *
+        "GC.@preserve: term_hash hashes an atom's text without building the String of sym_text (no allocation)"
+    ),
+    "pl-termhash.jl ccall" => (
+        1,
+        "_sym_text_murmur: strlen of that Symbol's NUL-terminated name, the length every later read is bounded by " *
+        "(`_byte_at`); it is handed the pointer of a Symbol that GC.@preserve holds, and returns a size_t"
+    ),
+    "pl-termhash.jl unsafe_load" => (
+        1,
+        "_byte_at: the one raw read of the streaming text hashes (_text_murmur, _bytes_murmur), guarded by its own " *
+        "`i <= n` range (0x00 past the end), n being the text's ncodeunits or its Symbol name's strlen"
+    ),
     "default_term.jl unsafe_convert" => (
         1,
         "sym_first_byte (D-0140): the interned Symbol's name pointer (jl_symbol_name), as upstream's " *
