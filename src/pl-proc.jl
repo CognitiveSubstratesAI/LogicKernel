@@ -31,11 +31,18 @@
 # `pl_garbage_collect_clauses!` is called), memory accounting and reclamation (the garbage
 # collector's), statistics and the debug checks.
 
+# PORT: pl-proc.c resetProcedure as _userpred
+# DIVERGES: only `bool userpred = stringAtom(def->functor->name)[0] != '$'`: the name is a symbol; an empty name text is a user predicate (C reads its terminating NUL).
+"Whether a predicate named `name` is a user predicate: its name text does not start with `\$` (pl-proc.c resetProcedure, pl-ext.c registerBuiltins)."
+function _userpred(name::T)::Bool where {T}
+    return sym_first_byte(name) != UInt8('$')
+end
+
 # PORT: pl-proc.c lookupProcedure
 # DIVERGES: the functor is its parts: the name symbol `name` and the arity (there is no functor
-# table); the procedure table is keyed by the name's `sym_key`. No `resetProcedure`: for a NEW
-# procedure it sets the debugger's `TRACE_ME`, which the kernel has no debugger for (`resetProcedure!`, since PR1, omits it
-# too), and `SUPERVISOR(virgin)`, which the new definition starts with. No
+# table); the procedure table is keyed by the name's `sym_key`. No `resetProcedure` call: its effect on a NEW
+# procedure is written inline: the debugger's `TRACE_ME` for a predicate whose name does not start with `$` (`_userpred`),
+# and `SUPERVISOR(virgin)`, which the new definition starts with. No
 # program-space limit, statistics or lock: there are no threads, so the table cannot gain the
 # functor between the lookup and the add.
 """
@@ -57,7 +64,8 @@ function lookupProcedure(name::T, arity::Int, m::module_t{T})::Procedure{T} wher
     end
     cd = m.code_data
     def = Definition{T}(
-        key, arity, clauses, UInt64(0), name, cd.virgin, ClauseRef{T}[], cd, 0, m.index, 1   # def->shared = 1
+        key, arity, clauses, _userpred(name) ? TRACE_ME : UInt64(0), name, cd.virgin,
+        ClauseRef{T}[], cd, 0, m.index, 1   # def->shared = 1
     )
     proc = Procedure{T}(def, UInt32(0), UInt32(0))
     m.procedures[(key, arity)] = proc
@@ -1164,7 +1172,7 @@ end
 
 # PORT: pl-proc.c resetProcedure
 # DIVERGES: no statistics (`GD->clauses.dirty`); the tabling attributes are cleared and the update listeners destroyed
-# (EV1); the debugger's `TRACE_ME` is not set for a user predicate (no debugger, as in `lookupProcedure`). Upstream's
+# (EV1). Upstream's
 # `def->impl.any.defined` (the union member overlaying the first clause or the foreign function) is the first clause or
 # the foreign function index.
 "Reset `proc`'s definition to a pristine one but for `SPY_ME` and `P_DIRTYREG`; `isnew`: drop the indexes at once (pl-proc.c)."
@@ -1192,6 +1200,7 @@ function _resetProcedure!(
         isnew = true
     end
     def.flags &= (SPY_ME | P_DIRTYREG)                  # flags0 ^ (flags0 & ~(SPY_ME|P_DIRTYREG))
+    _userpred(def.name) && (def.flags |= TRACE_ME)      # if ( userpred ) flags |= TRACE_ME
     def.impl_clauses.number_of_clauses = 0x00000000
     destroy_event_list!(def)                            # if ( def->events ) destroy_event_list(&def->events) (EV1)
     def.tabling === nothing || tbl_reset_tabling_attributes!(def)   # if ( def->tabling ) tbl_reset_tabling_attributes(def)
