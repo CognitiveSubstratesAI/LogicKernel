@@ -152,7 +152,7 @@ jobs:
   static_analysis:
     name: static analysis ${{ matrix.shard }}/9
     runs-on: ubuntu-24.04   # pinned: CI.yml's note above `jobs:`
-    timeout-minutes: 120    # audit D-0597: Aqua and jet_allowlist, parts 1 and 9 of _SA_PARTS, no longer share shard 1. 75 -> 120 (2026-12-02): a shard's JET time is ~2700 s +- 700 s whatever its entry count (corr -0.03 over 16 runs), the same shard on the same code varies 1.5-1.8x between runs, and 3 of 9 hit 75.3 min at c832b31e (runs 46728841053, 46786017977)
+    timeout-minutes: 180    # Shivaji 2026-12-04 (typed in the dispatcher's session): 120 -> 180, shards 6/9 and 8/9 hit 120 min in three runs of the stack (b) chain (runs 47350353798, 47388732992). audit D-0597: Aqua and jet_allowlist, parts 1 and 9 of _SA_PARTS, no longer share shard 1. 75 -> 120 (2026-12-02): a shard's JET time is ~2700 s +- 700 s whatever its entry count (corr -0.03 over 16 runs), the same shard on the same code varies 1.5-1.8x between runs, and 3 of 9 hit 75.3 min at c832b31e (runs 46728841053, 46786017977)
     strategy:
       fail-fast: false
       matrix:
