@@ -135,9 +135,9 @@ MUTANTS = [
          file=FLI, targets=TH,
          old="    status &= ~PL_HALT_WITH_EXCEPTION\n",
          new="    status &= ~0\n",
-         equivalent="PL_cleanup reads only `status & PL_CLEANUP_STATUS_MASK` (src/pl-init.jl:40) and `status & PL_CLEANUP_NO_CANCEL` "
-                    "(src/pl-init.jl:47); PL_HALT_WITH_EXCEPTION (0x40000) is outside the mask and is not NO_CANCEL (0x20000), and "
-                    "haltProlog passes the status to nothing else (src/pl-fli.jl:1351-1362)"),
+         equivalent="PL_cleanup reads only `status & PL_CLEANUP_STATUS_MASK` (src/pl-init.jl:44) and `status & PL_CLEANUP_NO_CANCEL` "
+                    "(src/pl-init.jl:53); PL_HALT_WITH_EXCEPTION (0x40000) is outside the mask and is not NO_CANCEL (0x20000), and "
+                    "haltProlog passes the status to nothing else (src/pl-fli.jl:1873-1884); RE-OPEN IF PL_cleanup or haltProlog reads another bit of `status`"),
     # ── pl-init.c PL_cleanup, MAX_HALT_CANCELLED, the $run_at_halt query ──
     dict(id="HALT1-I1 MAX_HALT_CANCELLED is 11: the tenth halt is still cancelled (KILL testset 4)",
          file=INI, targets=TH,
@@ -331,17 +331,17 @@ MUTANTS = [
     dict(id="F1C-EQ1 the mask bit is set whatever debugmode answered", file=P, targets=TF,
          old="        if f.index != 0 && rval\n",
          new="        if f.index != 0\n",
-         equivalent="src/os/pl-prologflag.jl:1255: `rval` is false only if debugmode or tracemode answered false, and they answer printMessage's result (src/pl-error.jl:1025-1028 always returns true) or true (src/pl-trace.jl debugmode and tracemode returns); and the flag `debug`, the only one whose branch assigns `rval` (:1231, :1233), has index 0 (:1985 `setPrologFlag(gd, \"debug\", FT_BOOL, false, 0)`), so the conjunct is not even reached for it."),
+         equivalent="src/os/pl-prologflag.jl:1374: `rval` is assigned only by the `debug` branch (:1350, :1352), and the flag `debug` has index 0 (:2206 `setPrologFlag(gd, \"debug\", FT_BOOL, false, 0)`), so the conjunct `f.index != 0 && rval` is decided by the index for it and by the initial `rval = true` (:1335) for every other flag; RE-OPEN IF debugmode/tracemode or printMessage can return false and a flag with a non-zero index then assigns rval (the `have_space_for_debugging`/`validUserStreams` port, DBG1)."),
     dict(id="F1C-EQ2 set_flag_value answers true whatever debugmode answered", file=P, targets=TF,
          old="        error(\"set_flag_value: the flag $name has the type $type\")\n    end\n\n    return rval\n",
          new="        error(\"set_flag_value: the flag $name has the type $type\")\n    end\n\n    return true\n",
-         equivalent="src/os/pl-prologflag.jl:1349: `rval` starts true (:1216) and only :1231 and :1233 assign it, with debugmode's and tracemode's answers, which are always true (src/pl-error.jl:1025-1028 printMessage returns true; src/pl-trace.jl debugmode and tracemode return it or true). No kernel path makes the C `have_space_for_debugging`/`validUserStreams` false (DBG1, comments at the sites)."),
+         equivalent="src/os/pl-prologflag.jl:1491 (`return rval`): `rval` starts true (:1335) and only :1350 and :1352 assign it, with debugmode's and tracemode's answers, which the list takes as always true (premise: printMessage's answer, src/pl-error.jl:1098-1159, and the `true` returns of src/pl-trace.jl:615-654); no kernel path makes the C `have_space_for_debugging`/`validUserStreams` false (DBG1, comments at the sites); RE-OPEN IF debugmode/tracemode or printMessage can return false (printMessage returns false where print_message/2 raised, src/pl-error.jl:1107-1109, :1148-1159)."),
     dict(id="F1C-EQ3 DBG_ALL has another value", file=TR, targets=TF,
          old="const DBG_ALL = UInt32(0x1)\n",
          new="const DBG_ALL = UInt32(0x2)\n",
-         equivalent="src/pl-trace.jl:142-172: `flags` is never read by debugmode (upstream reads it for `qf->debugSave`, pl-trace.c:2246-2249, which the kernel's query frame has no slot for: DBG1), and DBG_ALL is used only as the argument at src/os/pl-prologflag.jl:1231."),
+         equivalent="src/pl-trace.jl:615-648 (debugmode): `flags` is never read by debugmode (upstream reads it for `qf->debugSave`, pl-trace.c:2246-2249, which the kernel's query frame has no slot for: DBG1), and DBG_ALL is used only as the argument at src/os/pl-prologflag.jl:1350; RE-OPEN IF debugmode reads `flags` (the qf->debugSave port, DBG1)."),
     dict(id="F1C-EQ4 debugmode does not recompute the alert mask", file=TR, targets=TF,
          old="        updateAlerted(ld)\n        set = true\n",
          new="        set = true\n",
-         equivalent="src/pl-wam.jl:209-216: updateAlerted recomputes `ld.alerted` from the wakeup list alone (ALERT_WAKEUP from attvar_head), and nothing here changes it; the debugger's alert bits are not ported (the comment above the function, :205-207), so the call is a no-op in the kernel."),
+         equivalent="src/pl-wam.jl:209-219 (updateAlerted, the recomputation :210-217): it recomputes `ld.alerted` from the pending signal, the depth/inference limits, the attvar head and the undo state, none of which debugmode changes; the debugger's alert bits are not ported (the comment above the function, :205-207), so the call is a no-op in the kernel; RE-OPEN IF a debugger alert bit is ported OR any setter of those inputs stops calling updateAlerted itself."),
 ]

@@ -51,7 +51,7 @@ MUTANTS = [
     m("RDOPT-A3 atom_text_has_non_ascii compares `> 0x80` (EQUIVALENT: a UTF-8 text with a non-ASCII character has a lead byte of 0xC2 or more, so some byte exceeds 0x80)",
       "        b[i] >= 0x80 && return true\n",
       "        b[i] > 0x80 && return true\n",
-      equivalent="every non-ASCII UTF-8 sequence starts with a byte of at least 0xC2 (src/os/pl-utf8.jl), which `> 0x80` also catches"),
+      equivalent="src/os/pl-utf8.jl, src/pl-read.jl:2221: every non-ASCII UTF-8 sequence starts with a byte of at least 0xC2, which `> 0x80` also catches (0x80 alone is a continuation byte); RE-OPEN IF atom text can hold bytes that are not well-formed UTF-8"),
     # ── pl-read.c atom_text_not_in_nfc ──
     m("RDOPT-N1 atom_text_not_in_nfc starts at U+0301 (KILL rt333: U+0300)",
       "        c >= 0x300 && PL_wcwidth(c) < 1 && return true\n",
@@ -102,13 +102,13 @@ MUTANTS = [
       "        PL_error(ld, ERR_DOMAIN, mk_sym(T, :unicode_atoms), v)\n        return nothing\n",
       "        PL_error(ld, ERR_DOMAIN, mk_sym(T, :unicode_atoms), v)\n        return S_UATOMS_ACCEPT\n", file=P),
     m("RDOPT-U6 atom_to_unicode_atoms_ex: nfc does not ask for the hook (KILL the nfc refusals: test_canonical_readatom_swipl.jl, test_read_positions_swipl.jl)",
-      "    ensure_hook && m == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true) && return nothing\n",
-      "    ensure_hook && false && !ensure_unicode_normalize_hook(ld, true) && return nothing\n", file=P),
+      "    ensure_hook && m == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true) &&\n        return nothing\n",
+      "    ensure_hook && false && !ensure_unicode_normalize_hook(ld, true) &&\n        return nothing\n", file=P),
     # ── pl-prologflag.c ensure_unicode_normalize_hook ──
     m("RDOPT-H1 ensure_unicode_normalize_hook: a non-mandatory request is refused too (EQUIVALENT: every call site passes mandatory = true)",
       "    mandatory || return false\n",
       "    nothing\n", file=P,
-      equivalent="all callers (atom_to_unicode_atoms_ex with ensure_hook, read_term_from_stream, read_clause) pass `true`; the `false` branch has no caller (src/os/pl-prologflag.jl, src/pl-read.jl)"),
+      equivalent="all callers (atom_to_unicode_atoms_ex with ensure_hook, src/os/pl-prologflag.jl:210; read_term_from_stream, src/pl-read.jl:4750; read_clause, src/pl-read.jl:5025) pass `true`; the `mandatory = false` path (:181) has no caller; RE-OPEN IF a caller passes false"),
     # ── the option's arm in read_term_from_stream and read_clause ──
     m("RDOPT-O1 read_term_from_stream: the option's mode is not applied (KILL rt327, rt329)",
       TM, "        nothing\n    elseif rd.unicode_atoms == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true)\n"),

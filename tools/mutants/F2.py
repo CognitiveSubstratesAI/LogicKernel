@@ -107,5 +107,5 @@ MUTANTS = [
     dict(id="F2-EQ1 the pop of an absent flag does not clean the removed flag", file=P, targets=TP,
          old="        clean_prolog_flag(f)\n        return true\n",
          new="        return true\n",
-         equivalent="src/os/pl-prologflag.jl:176-180: after deletePrologFlag! the table slot is emptied and not reused, so the flag `f` is unreachable; the flag was made by new_prolog_flag in push (no oneof, no record), so clean_prolog_flag(f) has nothing to release that a later row can read."),
+         equivalent="src/os/pl-prologflag.jl:1884-1893 (deletePrologFlag! :1891, clean_prolog_flag :1892): after deletePrologFlag! the table slot is emptied and not reused, so the flag `f` is unreachable; clean_prolog_flag(f) resets only f's own fields (:1148-1152) and drops its oneof reference (:1154-1160); RE-OPEN IF push of an absent flag can attach a oneof, or if the table reuses the slot."),
 ]
