@@ -82,3 +82,7 @@ READOPTS	RDOPT-A1	readopts lane	open	D-1236	2026-12-03	2026-12-03
 READOPTS	RDOPT-N4	readopts lane	open	D-1236	2026-12-03	2026-12-03
 ENG3d	ENG3-9	ENG3 lane	open	D-1236	2026-12-03	2026-12-03
 HF1	F1C-EQ2	dispatcher	row committed	D-1244	2026-12-04	2026-12-04
+THASH1	THASH1-M73	dispatcher	candidate equivalent	D-1247	2026-12-04	2026-12-04
+THASH1	THASH1-M74	dispatcher	candidate equivalent	D-1247	2026-12-04	2026-12-04
+THASH1	THASH1-M58	dispatcher	candidate equivalent	D-1247	2026-12-04	2026-12-04
+THASH1	THASH1-M110	dispatcher	candidate equivalent	D-1247	2026-12-04	2026-12-04
