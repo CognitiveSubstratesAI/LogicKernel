@@ -88,14 +88,136 @@ function _atom_text_bytes(s::AbstractString)::Tuple{Vector{UInt8}, Bool}
     return (b, wide)
 end
 
+# ── allocation-free text hashing (the streaming form of `MurmurHashAligned2` over swipl's byte layout) ──
+"""
+The state of a MurmurHash2 fed one byte at a time: the running hash, the partial word `k` and the number
+of bytes `nb` (0..3) it holds. isbits, so a hash over a text allocates nothing.
+"""
+struct _MurmurStream
+    h::UInt32
+    k::UInt32
+    nb::Int
+end
+
+"Feed the byte `b` to `s` (the body of `MurmurHashAligned2`'s loop, one byte at a time)."
+@inline function _murmur_feed(s::_MurmurStream, b::UInt32)::_MurmurStream
+    m = 0x5bd1e995
+    k = s.k | (b << (8 * s.nb))
+    nb = s.nb + 1
+    if nb == 4
+        k *= m                                  # MIX(h,k,m)
+        k ⊻= k >> 24
+        k *= m
+        return _MurmurStream((s.h * m) ⊻ k, 0x00000000, 0)
+    end
+    return _MurmurStream(s.h, k, nb)
+end
+
+"The hash `MurmurHashAligned2` ends with: the tail bytes (`1 <= nb <= 3`) folded in, then the final mixing."
+@inline function _murmur_finish(s::_MurmurStream)::UInt32
+    m = 0x5bd1e995
+    h = s.h
+    if s.nb >= 1
+        h ⊻= s.k
+        h *= m
+    end
+    h ⊻= h >> 13
+    h *= m
+    h ⊻= h >> 15
+    return h
+end
+
+"""
+Byte `i` (1-based) of the `n` bytes at `p`, `0x00` past the end: the one raw memory read of the text hashes, bounded by
+`n`, which the callers take from the text's own length (a `String`'s `ncodeunits`, a Symbol name's `strlen`).
+"""
+@inline _byte_at(p::Ptr{UInt8}, n::Int, i::Int)::UInt32 =
+    i >= 1 && i <= n ? UInt32(unsafe_load(p, i)) : 0x00000000
+
+"Decode the UTF-8 sequence of the `n` bytes at `p` that starts at byte `i` (1-based): the code point and the next index."
+@inline function _utf8_next(p::Ptr{UInt8}, n::Int, i::Int)::Tuple{UInt32, Int}
+    b0 = _byte_at(p, n, i)
+    b0 < 0x80 && return (b0, i + 1)
+    b1 = _byte_at(p, n, i + 1) & 0x3f
+    b0 < 0xe0 && return (((b0 & 0x1f) << 6) | b1, i + 2)
+    b2 = _byte_at(p, n, i + 2) & 0x3f
+    b0 < 0xf0 && return (((b0 & 0x0f) << 12) | (b1 << 6) | b2, i + 3)
+    b3 = _byte_at(p, n, i + 3) & 0x3f
+    return (((b0 & 0x07) << 18) | (b1 << 12) | (b2 << 6) | b3, i + 4)
+end
+
+"""
+The MurmurHash2 from `seed` of the bytes swipl stores for the text of `n` UTF-8 bytes at `p`: its ISO Latin-1
+bytes, or UCS-4 little-endian (4 bytes a code) when a code exceeds `0xff` (what `_atom_text_bytes` returns),
+without building them: the length first, then the bytes streamed.
+"""
+function _text_murmur(p::Ptr{UInt8}, n::Int, seed::UInt32)::UInt32
+    i = 1
+    count = 0
+    wide = false
+    while i <= n
+        c, i = _utf8_next(p, n, i)
+        count += 1
+        wide |= c > 0xff
+    end
+    s = _MurmurStream(seed ⊻ ((wide ? 4 * count : count) % UInt32), 0x00000000, 0)
+    i = 1
+    while i <= n
+        c, i = _utf8_next(p, n, i)
+        s = _murmur_feed(s, wide ? c & 0xff : c)
+        if wide
+            s = _murmur_feed(s, (c >> 8) & 0xff)
+            s = _murmur_feed(s, (c >> 16) & 0xff)
+            s = _murmur_feed(s, c >> 24)
+        end
+    end
+    return _murmur_finish(s)
+end
+
+"The MurmurHash2 from `seed` of the `n` bytes at `p`, as they are (`MurmurHashAligned2` of a byte buffer, streamed)."
+function _bytes_murmur(p::Ptr{UInt8}, n::Int, seed::UInt32)::UInt32
+    s = _MurmurStream(seed ⊻ (n % UInt32), 0x00000000, 0)
+    for i in 1:n
+        s = _murmur_feed(s, _byte_at(p, n, i))
+    end
+    return _murmur_finish(s)
+end
+
+"""
+The MurmurHash2 from `seed` of the text bytes swipl stores (`_atom_text_bytes`) for the atom `p`, built without
+the bytes: the reference type reads the interned name in place (`sym_text` builds a `String`, as `sym_first_byte`
+documents), every other type through `sym_text`.
+"""
+function _sym_text_murmur(p, seed::UInt32)::UInt32
+    if p isa Term
+        s = p.name
+        GC.@preserve s begin
+            q = Base.unsafe_convert(Ptr{UInt8}, s)
+            return _text_murmur(q, Int(ccall(:strlen, Csize_t, (Ptr{UInt8},), q)), seed)
+        end
+    end
+    t = sym_text(p)
+    return GC.@preserve t _text_murmur(pointer(t), ncodeunits(t), seed)
+end
+
+"""
+The MurmurHash2 from `hval` of the bytes term_hash hashes for the string `s` (`_string_hash_bytes`): its Latin-1
+bytes streamed, or its UTF-8 code units when a code exceeds `0xff`.
+"""
+function _string_murmur(s::String, hval::UInt32)::UInt32
+    GC.@preserve s begin
+        _text_is_latin1(s) || return _bytes_murmur(pointer(s), ncodeunits(s), hval)
+        return _text_murmur(pointer(s), ncodeunits(s), hval)
+    end
+end
+
 """
 An atom's `hash_value` (pl-atom.c): the MurmurHash of its text bytes from `MURMUR_SEED`; a blob atom
 contributes the low 32 bits of its `sym_hash`.
 """
 function _atom_hash(p)::UInt32
     is_blob(p) && return sym_hash(p) % UInt32
-    b, _ = _atom_text_bytes(sym_text(p))
-    return MurmurHashAligned2(b, length(b), MURMUR_SEED)
+    return _sym_text_murmur(p, MURMUR_SEED)
 end
 
 """
@@ -183,6 +305,12 @@ function _string_hash_bytes(s::AbstractString)::Vector{UInt8}
     return Vector{UInt8}(codeunits(s))
 end
 
+"The tag `I` and the GMP words swipl hashes for an integer outside the inline range (`nk` NUM_INTEGER) or a rational."
+function _gnd_big_data(p, nk::NumKind)::Tuple{Char, Vector{UInt8}}
+    nk === NUM_RATIONAL && return ('I', _words_bytes(_mpq_words(rational_value(p))))
+    return ('I', _words_bytes(_mpz_words(bigint_value(p))))
+end
+
 """
 The tag and bytes swipl hashes for the grounded value `p`: `i` and the int64 for an integer from `PLMINTAGGEDINT`
 to `PLMAXTAGGEDINT`, `I` and GMP words for any other integer and for a rational, `F` and the double, `S` and the
@@ -200,9 +328,9 @@ function _gnd_data(p, variant::Bool)::Union{Nothing, Tuple{Char, Vector{UInt8}}}
                 return ('i', b)
             end
         end
-        return ('I', _words_bytes(_mpz_words(bigint_value(p))))
+        return _gnd_big_data(p, nk)
     elseif nk === NUM_RATIONAL
-        return ('I', _words_bytes(_mpq_words(rational_value(p))))
+        return _gnd_big_data(p, nk)
     elseif nk === NUM_FLOAT
         b = UInt8[]
         _push_le!(b, reinterpret(UInt64, float_value(p)), 8)
@@ -228,13 +356,25 @@ function primitiveHashValue(term, hval::UInt32)::Union{Nothing, UInt32}
         return MurmurHashAligned2((UInt64(_atom_hash(term)),), 4, hval)
     end
     @assert k === GND                       # upstream: default: assert(0)
-    d = _gnd_data(term, false)
-    if d === nothing
-        g = gnd_key(term)
-        return MurmurHashAligned2((g === nothing ? UInt64(0) : g,), 8, hval)
+    # The bytes of `_gnd_data(term, false)` hashed WITHOUT building them (allocation-free): a tagged integer and a
+    # float are one word, a string is streamed; the GMP words of a big integer or a rational are built (they allocate).
+    nk = number_kind(term)
+    if nk === NUM_FLOAT
+        return MurmurHashAligned2((reinterpret(UInt64, float_value(term)),), 8, hval)
+    elseif nk === NUM_STRING
+        return _string_murmur(string_value(term), hval)
+    elseif nk === NUM_INTEGER || nk === NUM_RATIONAL
+        if nk === NUM_INTEGER && integer_is_int64(term)
+            v = int64_value(term)
+            if PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT
+                return MurmurHashAligned2((reinterpret(UInt64, v),), 8, hval)
+            end
+        end
+        b = _gnd_big_data(term, nk)[2]
+        return MurmurHashAligned2(b, length(b), hval)
     end
-    b = d[2]
-    return MurmurHashAligned2(b, length(b), hval)
+    g = gnd_key(term)
+    return MurmurHashAligned2((g === nothing ? UInt64(0) : g,), 8, hval)
 end
 
 # PORT: pl-termhash.c start_term as th_start_term

@@ -51,7 +51,9 @@ end
     @test length(user.procedures) == length(boot) + 2
     @test setdiff(Set(keys(user.procedures)), boot) == Set([(p, 1), (p, 2)])
     d = p2.definition                                           # a new predicate
-    @test d.functor_name == p && d.arity == 2 && d.flags == 0 && p2.flags == 0
+    # a fresh user predicate's DEFINITION starts with TRACE_ME: resetProcedure (pl-proc.c:399-406) sets it for every
+    # name not starting with '$' (the pin recorded the old default, 0); the Procedure's own flags stay 0
+    @test d.functor_name == p && d.arity == 2 && d.flags == LK.TRACE_ME && p2.flags == 0
     @test lk_eq(d.name, _ps(:p))                                # the name itself, for error terms
     @test d.impl_clauses.first_clause === nothing && d.impl_clauses.number_of_clauses == 0
     @test length(d.impl_clauses.args::Vector{LK.arg_info}) == 2

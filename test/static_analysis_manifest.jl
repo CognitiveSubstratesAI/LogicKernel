@@ -86,7 +86,14 @@ _manifest_per_type(T) = (
     (LK.ac_nextTermAgenda, Tuple{LK.ac_term_agenda{T}}, false),
     (LK.ac_pushTermAgenda, Tuple{LK.ac_term_agenda{T}, T}, false),
     # term_hash, variant_sha1, variant_hash (src/pl-termhash.jl)
-    (LK.primitiveHashValue, Tuple{T, UInt32}, true),
+    # term_hash's primitive: streams the text, floats, tagged integers and strings with no allocation (M1 and M3: 0
+    # sites measured). The row is `false` ONLY for DefaultTerm (audit D-1240 (4)), by a measured residue of 16 sites:
+    # a big integer or rational is hashed from its GMP words (bigint_value/set_si/BigInt(v), _limbs, _mpz_words,
+    # _mpq_words, _words_bytes, vcat, Memory growth, the BigInt finalizer) and the String payload read through the
+    # term interface. No fixed-limb buffer (a hash that differed beyond N limbs is not swipl's term_hash).
+    # RE-OPEN IF a faithful allocation-free path exists. The guard `primitiveHashValue's DefaultTerm residue` in
+    # static_analysis_body.jl (part leaf_alloc) pins this `false` and goes red when the count reaches 0.
+    (LK.primitiveHashValue, Tuple{T, UInt32}, T !== _M2),
     (LK.th_start_term, Tuple{T, Int}, false),
     (LK.th_next_arg!, Tuple{Base.RefValue{Int}, Vector{LK.th_data{T}}}, true),
     (LK.termHashValue, Tuple{T}, false), (LK.pl_term_hash, Tuple{T}, false),
@@ -5565,6 +5572,12 @@ _manifest_g1gc3b(::Type{T}) where {T} = (
     (LK.unmark_environments, Tuple{LK.PL_local_data{T}, Int, UInt32}, false),
     (LK.unmark_choicepoints, Tuple{LK.PL_local_data{T}, Int, UInt32}, false),
     (LK.unmark_stacks, Tuple{LK.PL_local_data{T}, Int, Int, UInt32}, false),
+    # term_hash/2: the hash of an atom or a ground value (the text and the payload are per type)
+    (LK._atom_hash, Tuple{T}, false),
+    (LK._atom_payload, Tuple{T}, false),
+    (LK._gnd_data, Tuple{T, Bool}, false),
+    (LK._sym_text_murmur, Tuple{T, UInt32}, false),
+    (LK._gnd_big_data, Tuple{T, LK.NumKind}, false),
     (LK._userpred, Tuple{T}, true)   # pl-proc.c resetProcedure's `userpred` (the name's first byte, in place)
 )
 
@@ -5702,14 +5715,20 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # term_hash/2 of a cyclic term: the walk on the cells (type-independent helpers)
     (LK.th_cell_next_arg!, Tuple{Vector{LK.th_cell_data}, Base.RefValue{Int}}, false),
     (LK.th_update_cycle!, Tuple{Vector{LK.th_cell_data}, Int, Int}, false),
-    (LK._atom_hash, Tuple{Any}, false), (LK._atom_payload, Tuple{Any}, false),
-    (LK._atom_text_bytes, Tuple{AbstractString}, false),
-    (LK._gnd_data, Tuple{Any, Bool}, false),
+    (LK._atom_text_bytes, Tuple{String}, false),
     (LK._limbs, Tuple{BigInt}, false), (LK._mpq_words, Tuple{Rational{BigInt}}, false),
     (LK._mpz_words, Tuple{BigInt}, false), (LK._signed_word, Tuple{Int}, false),
-    (LK._string_data, Tuple{AbstractString}, false),
-    (LK._string_hash_bytes, Tuple{AbstractString}, false),
-    (LK._text_is_latin1, Tuple{AbstractString}, false),
+    (LK._string_data, Tuple{String}, false),
+    (LK._string_hash_bytes, Tuple{String}, false),
+    (LK._text_is_latin1, Tuple{String}, false),
+    # the streaming text hash (src/pl-termhash.jl): isbits state, no allocation
+    (LK._text_murmur, Tuple{Ptr{UInt8}, Int, UInt32}, true),
+    (LK._byte_at, Tuple{Ptr{UInt8}, Int, Int}, true),
+    (LK._utf8_next, Tuple{Ptr{UInt8}, Int, Int}, true),
+    (LK._bytes_murmur, Tuple{Ptr{UInt8}, Int, UInt32}, true),
+    (LK._murmur_feed, Tuple{LK._MurmurStream, UInt32}, true),
+    (LK._murmur_finish, Tuple{LK._MurmurStream}, true),
+    (LK._string_murmur, Tuple{String, UInt32}, false),
     (LK._push_le!, Tuple{Vector{UInt8}, Unsigned, Int}, false),
     (LK._words_bytes, Tuple{Vector{UInt64}}, false),
     (LK._precompile_workload, Tuple{}, false),
