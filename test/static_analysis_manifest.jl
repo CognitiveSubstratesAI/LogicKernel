@@ -6883,6 +6883,26 @@ const SPAN_CALLEE_EXEMPT = [
         "(proof: a mutant that adds an allocation in `depart_alerted` on a line other than the raise call still fails shard 7/9, " *
         "lk-channel evidence/R2/engine_static_mutant_proof.md)"
     ),
+    (
+        LK.callCleanupHandler,
+        :cold,
+        "FR_WATCHED frames: `frameFinished` (pl-wam.c:949, called from the `if ( ison(FR, FR_WATCHED) )` blocks of pl-vmi.c at the pin " *
+        "18168e62: I_DEPART :2074, I_EXIT :2373, the I_LCALL/I_TCALL/I_EXITQUERY ones) runs it for an FR_CLEANUP frame only; " *
+        "FR_WATCHED = FR_CLEANUP|FR_NOTIFY (pl-incl.h:1228). The run loop inlines `frameFinished` (pl-wam.jl), so its callees " *
+        "are span callees; the guard is the kernel's as upstream's (`(il_f.flags & FR_WATCHED) != 0` at the same places). " *
+        "The handler is a GOAL (`call_term`) and can never be allocation-free. Only the callee is excused: the inlined body of " *
+        "`frameFinished` and the guards stay under the direct-site check of this part. Precedent: discardChoicesAfter (V9g, a cut " *
+        "that runs a cleanup handler)"
+    ),
+    (
+        LK.PL_call_event_hook_va,
+        :cold,
+        "FR_WATCHED frames: `frameFinished` raises `frame_finished` for an FR_NOTIFY frame through `callEventHook` " *
+        "(pl-wam.c:958, pl-event.h:134-146), which calls `PL_call_event_hook_va` only when the event has a listener " *
+        "(`event_list_at` non-empty, upstream's `*listp`); it puts the event's arguments and calls the listeners' goals, so " *
+        "it allocates by nature. Guard chain as `callCleanupHandler`'s (FR_WATCHED, FR_NOTIFY, a listener): a run with no " *
+        "watched frame never reaches it"
+    ),
     (LK.error_foreign_return_code, :error, "a built-in returned a bad value"),
     (LK.outOfStack!, :error, "a stack overflow raises"),
     (LK.resumeAfterException, :error, "an exception unwinds the frames"),
