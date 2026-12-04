@@ -5564,7 +5564,8 @@ _manifest_g1gc3b(::Type{T}) where {T} = (
     ),
     (LK.unmark_environments, Tuple{LK.PL_local_data{T}, Int, UInt32}, false),
     (LK.unmark_choicepoints, Tuple{LK.PL_local_data{T}, Int, UInt32}, false),
-    (LK.unmark_stacks, Tuple{LK.PL_local_data{T}, Int, Int, UInt32}, false)
+    (LK.unmark_stacks, Tuple{LK.PL_local_data{T}, Int, Int, UInt32}, false),
+    (LK._userpred, Tuple{T}, true)   # pl-proc.c resetProcedure's `userpred` (the name's first byte, in place)
 )
 
 const _DISPATCH_MANIFEST_TUPLE = (
