@@ -497,3 +497,70 @@ _db_atom_list_enc(xs::Vector{String})::String =
     @test length(debug_msgs()) >= 2
     @test length(trace_msgs()) >= 2
 end
+
+# A RAISING `user:message_hook/3` while the debug mode changes (audit D-1244 (3): the kill of mutant F1C-EQ2, `set_flag_value` answering `true` whatever
+# `debugmode`/`tracemode` answered). The `silent` message `debug_mode(V)` / `trace_mode(V)` goes through `printMessage`, which answers false when
+# print_message/2 raised, so the flag setter fails and the exception reaches the caller. SWIPL'S ANSWERS (swipl 10.1.20, `catch(set_prolog_flag(debug, V), E, ..)`
+# with a hook `message_hook(M, silent, _) :- armed, throw(boom(M))`, then `current_prolog_flag(debug, D)`, run on the oracle for this test):
+#   * debug off -> true:                    caught boom(debug_mode(true)),  the flag reads true (the mode was set before the message);
+#   * debug true -> false:                  caught boom(debug_mode(false)), the flag reads false;
+#   * debug false while already false:      succeeded (no change, no message);
+#   * tracing on, then debug -> false:      caught boom(trace_mode(false)), the flag STILL reads true (`tracemode(false) && debugmode(false)` stops at the first false).
+# The mutant answers `true` there: the setter would succeed and no exception would be raised by it (the four rows below read the caller's result).
+@testset "a raising message hook while the debug flag changes (F1C-EQ2)" begin
+    text = raw"""
+    :- dynamic raise_on/0.
+    user:message_hook(M, silent, _) :- raise_on, ( M = debug_mode(_) ; M = trace_mode(_) ), throw(boom(M)).
+    out(Goal, R) :-
+        assertz(raise_on),
+        catch(( call(Goal) -> O0 = succeeded ; O0 = failed ), E, true),
+        retractall(raise_on),
+        (   nonvar(E) -> E = boom(Msg), Msg =.. [N, A], O = caught
+        ;   N = none, A = none, O = O0
+        ),
+        current_prolog_flag(debug, D),
+        R = res(O, N, A, D).
+    rh_on(R) :- out(set_prolog_flag(debug, true), R).
+    rh_off(R) :- out(set_prolog_flag(debug, false), R).
+    rh_off_again(R) :- out(set_prolog_flag(debug, false), R).
+    rh_clean(R) :- set_prolog_flag(debug, false), R = ok.
+    """
+    path = joinpath(mktempdir(), "raising.pl")
+    write(path, text)
+    gd = LK.PL_global_data{_DB}()
+    ld = LK.PL_local_data{_DB}(gd)
+    st, _ = LK.load_file!(gd, ld, path)
+    @test st === :ok
+    res(o, n, a, d) =
+        "c" * _db_codes("res") * "/4(" *
+        join([_db_enc(_dbs(x)) for x in (o, n, a, d)], ",") * ")"
+    row(name, args...) = name * " c" * _db_codes(name) * "/1(" * res(args...) * ")"
+    @test !ld.debugstatus_debugging
+    # off -> on: the mode is set, the message raised, the setter answers false and the exception reaches the caller
+    @test _db_query(gd, ld, "rh_on") == row("rh_on", "caught", "debug_mode", "true", "true")
+    @test ld.debugstatus_debugging
+    # on -> off
+    @test _db_query(gd, ld, "rh_off") ==
+        row("rh_off", "caught", "debug_mode", "false", "false")
+    @test !ld.debugstatus_debugging
+    # already off: no change, no message, the setter succeeds
+    @test _db_query(gd, ld, "rh_off_again") ==
+        row("rh_off_again", "succeeded", "none", "none", "false")
+    # tracing on (hook not armed), then the flag false: `tracemode(false)` fails first and `debugmode(false)` is not reached: the flag stays true
+    @test LK.tracemode(ld, true, nothing)
+    @test ld.debugstatus_tracing && ld.debugstatus_debugging
+    @test _db_query(gd, ld, "rh_off") ==
+        row("rh_off", "caught", "trace_mode", "false", "true")
+    @test ld.debugstatus_debugging
+    @test !ld.debugstatus_tracing
+    @test _db_query(gd, ld, "rh_clean") ==
+        "rh_clean c" * _db_codes("rh_clean") * "/1(" * _db_enc(_dbs("ok")) * ")"
+    @test !ld.debugstatus_debugging
+    # not vacuous: the rows' encodings are non-empty and differ from each other
+    @test length(
+        unique([
+            res("caught", "debug_mode", "true", "true"),
+            res("succeeded", "none", "none", "false")
+        ])
+    ) == 2
+end

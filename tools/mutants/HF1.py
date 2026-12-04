@@ -38,7 +38,7 @@
 # test_query.jl (comments: the C library, not the flag).
 # Verdicts: written by the battery, not yet run. Every `old` was counted EXACTLY once in its file at wip/f1c by a throwaway
 # python3 -I script (no Julia ran): the count is in the commit message. RE-FIT any `old` that `tools/warm.sh fmt` rewraps.
-# EQUIVALENT (four, each with its file:line reason): F1C-EQ1 the `&& rval` mask guard, F1C-EQ2 `return rval`, F1C-EQ3 the DBG_ALL
+# EQUIVALENT (three, each with its file:line reason): F1C-EQ1 the `&& rval` mask guard, F1C-EQ3 the DBG_ALL
 # value, F1C-EQ4 `updateAlerted` in debugmode.
 TH = ["test/core_lang/test_halt_swipl.jl"]
 TREG = TH + ["test/foreign/test_builtins_swipl.jl", "test/core_lang/test_cleanup_swipl.jl"]
@@ -327,15 +327,14 @@ MUTANTS = [
     dict(id="F1C-E7 libswipl is read-only, as the oracle's (KILL white-box: access write, the known difference's pin)", file=P, targets=TF,
          old="        \"libswipl\",\n        FT_ATOM,\n",
          new="        \"libswipl\",\n        FT_ATOM | FF_READONLY,\n"),
-    # ── equivalent (four) ──
+    # ── equivalent (three) and F1C-EQ2, a KILL (D-1244 (3)) ──
     dict(id="F1C-EQ1 the mask bit is set whatever debugmode answered", file=P, targets=TF,
          old="        if f.index != 0 && rval\n",
          new="        if f.index != 0\n",
          equivalent="src/os/pl-prologflag.jl:1374: `rval` is assigned only by the `debug` branch (:1350, :1352), and the flag `debug` has index 0 (:2206 `setPrologFlag(gd, \"debug\", FT_BOOL, false, 0)`), so the conjunct `f.index != 0 && rval` is decided by the index for it and by the initial `rval = true` (:1335) for every other flag; RE-OPEN IF debugmode/tracemode or printMessage can return false and a flag with a non-zero index then assigns rval (the `have_space_for_debugging`/`validUserStreams` port, DBG1)."),
-    dict(id="F1C-EQ2 set_flag_value answers true whatever debugmode answered", file=P, targets=TF,
+    dict(id="F1C-EQ2 set_flag_value answers true whatever debugmode answered (KILL: a raising message hook while the debug flag changes, D-1244 (3))", file=P, targets=TF,
          old="        error(\"set_flag_value: the flag $name has the type $type\")\n    end\n\n    return rval\n",
-         new="        error(\"set_flag_value: the flag $name has the type $type\")\n    end\n\n    return true\n",
-         equivalent="src/os/pl-prologflag.jl:1491 (`return rval`): `rval` starts true (:1335) and only :1350 and :1352 assign it, with debugmode's and tracemode's answers, which the list takes as always true (premise: printMessage's answer, src/pl-error.jl:1098-1159, and the `true` returns of src/pl-trace.jl:615-654); no kernel path makes the C `have_space_for_debugging`/`validUserStreams` false (DBG1, comments at the sites); RE-OPEN IF debugmode/tracemode or printMessage can return false (printMessage returns false where print_message/2 raised, src/pl-error.jl:1107-1109, :1148-1159)."),
+         new="        error(\"set_flag_value: the flag $name has the type $type\")\n    end\n\n    return true\n"),
     dict(id="F1C-EQ3 DBG_ALL has another value", file=TR, targets=TF,
          old="const DBG_ALL = UInt32(0x1)\n",
          new="const DBG_ALL = UInt32(0x2)\n",
