@@ -39,18 +39,28 @@
 fileNameStream(gd::PL_global_data{T}, s::IOSTREAM) where {T} =
     get(gd.stream_filenames, s, nothing)::Union{Nothing, T}
 
+# PORT: pl-file.c setFileNameStream_unlocked
+# DIVERGES: as `fileNameStream`, so no `getStreamContext` call (the name table needs no context entry);
+# `nothing` is upstream's NULL_ATOM — it, or `''`, forgets the stream's name; no atom registration
+# (`PL_unregister_atom`: no atom garbage collection).
+"Record, for the caller that holds the file lock, that `s` reads the file named `name` (pl-file.c)."
+function setFileNameStream_unlocked(
+    gd::PL_global_data{T}, s::IOSTREAM, name::Union{Nothing, T}
+)::Nothing where {T}
+    delete!(gd.stream_filenames, s)                 # if ( ctx->filename ) ... ctx->filename = NULL_ATOM
+    if !(name === nothing || sym_text(name) == "")
+        gd.stream_filenames[s] = name
+    end
+    return nothing
+end
+
 # PORT: pl-file.c setFileNameStream
-# DIVERGES: as `fileNameStream`; `nothing` is upstream's NULL_ATOM — it, or `''`, forgets the
-# stream's name (`setFileNameStream_unlocked`); no lock.
+# DIVERGES: as `setFileNameStream_unlocked`; no lock.
 "Record that `s` reads the file named `name` (pl-file.c)."
 function setFileNameStream(
     gd::PL_global_data{T}, s::IOSTREAM, name::Union{Nothing, T}
 )::Bool where {T}
-    if name === nothing || sym_text(name) == ""
-        delete!(gd.stream_filenames, s)
-    else
-        gd.stream_filenames[s] = name
-    end
+    setFileNameStream_unlocked(gd, s, name)
     return true
 end
 
@@ -100,6 +110,12 @@ const SH_OUTPUT = Int(0x08)
 # PORT: pl-file.c SH_INPUT
 "Stream lookup flag: an input stream is wanted (pl-file.c)."
 const SH_INPUT = Int(0x10)
+# PORT: pl-file.c SH_NOPAIR
+"Stream lookup flag: do not allow a stream pair (pl-file.c)."
+const SH_NOPAIR = Int(0x20)
+# PORT: pl-file.c SH_TRYLOCK
+"Stream lookup flag: fail if the stream cannot be locked (pl-file.c)."
+const SH_TRYLOCK = Int(0x40)
 
 # PORT: pl-file.c S_DONTCARE
 "Stream type wanted: any (pl-file.c `s_type`)."
@@ -266,6 +282,14 @@ function symbol_no_stream(ld::PL_local_data{T}, symbol::T)::Bool where {T}
     t = PL_new_term_ref(ld)
     setSlotValue!(ld, t + 1, symbol)                        # PL_put_atom(t, symbol)
     return no_stream(ld, t, :stream)
+end
+
+# PORT: pl-file.c symbol_not_a_stream
+"Raise `domain_error(stream_or_alias, Symbol)` (pl-file.c); false."
+function symbol_not_a_stream(ld::PL_local_data{T}, symbol::T)::Bool where {T}
+    t = PL_new_term_ref(ld)
+    setSlotValue!(ld, t + 1, symbol)                        # PL_put_atom(t, symbol)
+    return not_a_stream(ld, t, SH_ALIAS)
 end
 
 # PORT: pl-file.c symbol_stream_wrong_mode
@@ -522,6 +546,20 @@ function PL_unify_stream(ld::PL_local_data, t::term_t, s::IOSTREAM)::Bool
     return unify_stream_ref(ld, t, s)
 end
 
+# PORT: pl-file.c _PL_streams
+# DIVERGES: the vector of the standard streams of `ld` by `SNO_*` index (+1), where upstream returns the address
+# of `Suser_input` (the three of `user_input`, `user_output` and `user_error` follow it).
+"The standard streams of `ld`, `user_input` first (pl-file.c)."
+function _PL_streams(ld::PL_local_data)::Vector{Union{Nothing, IOSTREAM}}
+    return ld.IO_streams
+end
+
+# PORT: pl-file.c _PL_stream
+"The standard stream number `which` (`SNO_*`) of `ld`, or `nothing` (pl-file.c)."
+function _PL_stream(ld::PL_local_data, which::Int)::Union{Nothing, IOSTREAM}
+    return ld.IO_streams[which + 1]
+end
+
 # PORT: pl-file.c reportStreamError
 # DIVERGES: no halt state, no console streams (Windows), no recorded exception (`s->exception`), no
 # timeouts (`SIO_TIMEOUT`); the message of an error without one is "I/O error", where upstream
@@ -588,6 +626,20 @@ function streamStatus(ld::PL_local_data, s::IOSTREAM)::Bool
     return releaseStream(s)
 end
 
+# PORT: pl-file.c PL_release_stream_noerror
+"Release `s`; an exception the release raised is dropped, the answer is true (pl-file.c)."
+function PL_release_stream_noerror(ld::PL_local_data, s::IOSTREAM)::Bool
+    releaseStream(s) || PL_clear_exception(ld)
+    return true
+end
+
+# PORT: pl-file.c PL_acquire_stream
+# DIVERGES: no lock (`getStream`).
+"The stream `s` if it is open, else `nothing` (pl-file.c)."
+function PL_acquire_stream(s::IOSTREAM)::Union{Nothing, IOSTREAM}
+    return getStream(s)
+end
+
 # ── stream blobs (pl-file.c), since R2's S1 ─────────────────────────────────────────────────────
 
 # PORT: pl-file.c stream_ref
@@ -649,6 +701,14 @@ function getStreamContext(gd::PL_global_data, s::IOSTREAM)::Int
         s.context = length(gd.stream_table)         # addNewHTablePP(streamContext, s, ctx)
     end
     return s.context
+end
+
+# PORT: pl-file.c getExistingStreamContext
+# DIVERGES: as `getStreamContext`: the stream's number in the table, or `nothing` (upstream's NULL) when
+# Prolog does not know the stream.
+"The table number of the context of `s`, or `nothing` when it has none (pl-file.c)."
+function getExistingStreamContext(s::IOSTREAM)::Union{Nothing, Int}
+    return s.context == 0 ? nothing : s.context
 end
 
 # PORT: pl-file.c aliasStream
@@ -901,8 +961,10 @@ function _opt_atom(::Type{T}, v)::Union{Nothing, T} where {T}
     return v isa T ? v : nothing
 end
 
-# ORIGINAL (BP2): pl-file.c `newline_domain_error`, a function upstream fix cd67bb35e added to the pin cbf4e189 (a
-# named backport): the culprit of the domain error is a term reference holding the atom.
+# PORT: pl-file.c newline_domain_error
+# (BP2) a function upstream fix cd67bb35e added to the pin cbf4e189 (a named backport): the culprit of the domain
+# error is a term reference holding the atom.
+# DIVERGES: the message `msg` is a `String`, empty for none (upstream: a `const char *`).
 "Raise `domain_error(newline, Val)` with the message `msg` (empty: none) — the culprit a term reference holding the atom; false (pl-file.c)."
 function newline_domain_error(ld::PL_local_data{T}, val::T, msg::String)::Bool where {T}
     t = PL_new_term_ref(ld)
@@ -1666,6 +1728,20 @@ function pl_current_output1_va(
     return current_io(ld, PL__t0, Scurout(ld), :current_output) ? FTRUE : FFALSE
 end
 
+# PORT: pl-file.c PL_current_input
+"The current input stream if it is open, else `nothing` (pl-file.c)."
+function PL_current_input(ld::PL_local_data)::Union{Nothing, IOSTREAM}
+    s = Scurin(ld)
+    return s === nothing ? nothing : getStream(s)
+end
+
+# PORT: pl-file.c PL_current_output
+"The current output stream if it is open, else `nothing` (pl-file.c)."
+function PL_current_output(ld::PL_local_data)::Union{Nothing, IOSTREAM}
+    s = Scurout(ld)
+    return s === nothing ? nothing : getStream(s)
+end
+
 # PORT: pl-file.c getStreamWithPosition
 # DIVERGES: returns the stream or `nothing` (upstream: `bool` and `IOSTREAM **sp`); `PL_get_stream(stream, &s, 0)` is
 # `term_stream_handle(SH_ERRORS)` (no `SH_NOPAIR`: a stream pair is refused by name); no lock to release. `PL_get_stream`
@@ -2065,6 +2141,24 @@ function pl_put_code1_va(
     return put_code(ld, 0, PL__t0) ? FTRUE : FFALSE
 end
 
+# PORT: pl-file.c put2 as pl_put2_va
+# (PRED_IMPL("put", 2, put2, 0)) — pl-file.c:3680-3684
+"`put(+Stream, +Code)`: as `put_code/2` (pl-file.c)."
+function pl_put2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return put_code(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c put1 as pl_put1_va
+# (PRED_IMPL("put", 1, put1, 0)) — pl-file.c:3688-3692
+"`put(+Code)`: as `put_code/1` (pl-file.c)."
+function pl_put1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return put_code(ld, 0, PL__t0) ? FTRUE : FFALSE
+end
+
 # ── byte output (pl-file.c): put_byte/1,2 ───────────────────────────────────────────────────────
 
 # PORT: pl-file.c put_byte
@@ -2362,6 +2456,30 @@ function term_stream_handle(
         return nothing
     end
     return get_stream_handle(ld, a, flags)
+end
+
+# PORT: pl-file.c PL_get_stream_handle
+# DIVERGES: returns the stream or `nothing` (upstream: `bool` and `IOSTREAM **s`); no lock to release.
+"The stream the alias or blob in `t` names, or `nothing` with the error raised (pl-file.c)."
+function PL_get_stream_handle(ld::PL_local_data, t::term_t)::Union{Nothing, IOSTREAM}
+    return term_stream_handle(ld, t, SH_ERRORS | SH_ALIAS | SH_NOPAIR)
+end
+
+# PORT: pl-file.c PL_get_stream_from_blob
+# DIVERGES: returns the stream or `nothing` (upstream: `bool` and `IOSTREAM **s`); `flags` are the `SIO_*` bits
+# (`SIO_INPUT`, `SIO_OUTPUT`, `SIO_TRYLOCK`, `SIO_NOERROR`) as upstream's, a `UInt32` or an `Int`.
+"The stream the blob or atom `a` names, as the `SIO_*` `flags` ask, or `nothing` (pl-file.c)."
+function PL_get_stream_from_blob(
+    ld::PL_local_data{T}, a::T, flags::Integer
+)::Union{Nothing, IOSTREAM} where {T}
+    f = flags % UInt32
+    myflags = SH_ERRORS | SH_ALIAS
+    (f & SIO_INPUT) != 0 && (myflags |= SH_INPUT)
+    (f & SIO_OUTPUT) != 0 && (myflags |= SH_OUTPUT)
+    (f & SIO_TRYLOCK) != 0 && (myflags |= SH_TRYLOCK)
+    (f & SIO_NOERROR) != 0 && (myflags &= ~SH_ERRORS)
+    (f & (SIO_INPUT | SIO_OUTPUT)) == 0 && (myflags |= SH_NOPAIR)
+    return get_stream_handle(ld, a, myflags)
 end
 
 # ORIGINAL: pl-fli.c `PL_put_functor`, which the Julia FLI has not: a fresh variable, then `PL_unify_functor`.
@@ -3332,6 +3450,8 @@ const PL_predicates_from_file = (
     PL_extension("put_code", 1, pl_put_code1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_char", 2, pl_put_code2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("put_char", 1, pl_put_code1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("put", 2, pl_put2_va, PL_FA_VARARGS),
+    PL_extension("put", 1, pl_put1_va, PL_FA_VARARGS),
     PL_extension("skip", 2, pl_skip2_va, PL_FA_VARARGS),
     PL_extension("ttyflush", 0, pl_ttyflush0_va, PL_FA_VARARGS),
     PL_extension("prompt", 2, pl_prompt2_va, PL_FA_VARARGS),
@@ -3365,6 +3485,26 @@ const PL_predicates_from_file = (
 #
 # NOT PORTED: the locks of the stream layer (`Sacquire` counts only), `Sdprintf`'s message when a
 # redirected current output was closed meanwhile.
+
+# PORT: pl-file.c referenceStandardStreams
+"Take a reference to every standard stream of `ld` that is set (pl-file.c)."
+function referenceStandardStreams(ld::PL_local_data)::Nothing
+    for i in 0:(length(standardStreams) - 1)
+        s = ld.IO_streams[i + 1]
+        s === nothing || Sacquire(s)
+    end
+    return nothing
+end
+
+# PORT: pl-file.c unreferenceStandardStreams
+"Release the reference to every standard stream of `ld` that is set (pl-file.c)."
+function unreferenceStandardStreams(ld::PL_local_data)::Nothing
+    for i in 0:(length(standardStreams) - 1)
+        s = ld.IO_streams[i + 1]
+        s === nothing || Srelease(s)
+    end
+    return nothing
+end
 
 # PORT: pl-file.c setStandardStream
 "Make `s` standard stream number `i` of `ld`, taking a reference to it and releasing the old one (pl-file.c)."
