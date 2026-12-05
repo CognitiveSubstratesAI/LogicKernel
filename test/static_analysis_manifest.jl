@@ -4795,6 +4795,7 @@ _manifest_lb7(T) = begin
         (LK.PL_initialise_tail!, Tuple{GD, LD}, false),
         (LK.PL_initialise!, Tuple{GD, LD, Vector{String}}, false),
         (LK.PL_initialise!, Tuple{Type{T}, Vector{String}}, false),
+        (LK.PL_is_initialised, Tuple{GD}, false),                       # SURGE-S3
         (LK._optdef_get, Tuple{GD, Symbol}, false),
         (LK.pl_cmd_option_val2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.set_pl_option, Tuple{GD, LD, String, String}, false),
@@ -4812,6 +4813,14 @@ const _MANIFEST_LB7_FREE = (
     (LK.on_error_style, Tuple{String}, false),
     (LK.is_early_define, Tuple{String}, false),
     (LK.find_define, Tuple{String, Vector{String}}, false),
+    # SURGE-S3: the class-A helpers of pl-init.c
+    (LK.find_longopt, Tuple{String, Vector{String}}, false),
+    (LK.is_boot_session, Tuple{Vector{String}}, false),
+    (LK.remove_trailing_whitespace, Tuple{String}, false),
+    (LK.match_abi_version, Tuple{String, String}, false),
+    (LK.is_hash_bang_file, Tuple{String}, false),
+    (LK.replace_extension, Tuple{String, String}, false),
+    (LK.getVarFromStream, Tuple{LK.IOSTREAM}, false),
     (LK.initDefaultOptions!, Tuple{LK.pl_options_t}, false),
     # (its keyword method: the build's `systemDefaults` as keywords, setupProlog and the tail of PL_initialise! call it with none)
     (

@@ -92,6 +92,7 @@ end
 # (swipl-devel cbf4e189, src/pl-global.h, the `cmdline` member of `PL_global_data`: `os_argc`, `os_argv`, `appl_argc`,
 # `appl_argv`, `packs`, `optimise`, `appl_malloc`)
 # DIVERGES (representation only): the `argc`/`argv` pairs are `Vector{String}`; `appl_malloc` (a C allocation note) is left out.
+# `initialised` is `GD->initialised` (pl-init.c): kept here, as the one flag the start-up sets (SURGE-S3).
 """
     pl_cmdline_t(; kw...)
 
@@ -103,6 +104,7 @@ Base.@kwdef mutable struct pl_cmdline_t
     appl_argv::Vector{String} = String[]         # appl_argc, appl_argv
     packs::Bool = true                           # packs: attach packs (--no-packs)
     optimise::Bool = false                       # optimise: -O
+    initialised::Bool = false                    # GD->initialised (a member of GD itself upstream; set by PL_initialise_tail!, read by PL_is_initialised)
 end
 
 # PORT: pl-incl.h sig_handler

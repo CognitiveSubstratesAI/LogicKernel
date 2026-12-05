@@ -15,6 +15,9 @@
 # init file name, `giveVersionInfo`, `run_on_halt` and the foreign hook lists (`PL_on_halt`, `PL_exit_hook`: the
 # kernel has none), `qlfCleanup`, `cleanupSignals` and the memory reclaim of
 # `cleanupProlog` (the host process's memory is the host's).
+# SURGE-S3 (class A, edit-only): `find_longopt`, `is_boot_session`, `remove_trailing_whitespace`, `match_abi_version` (with the
+# `BAD_HOME_*` answers), `is_hash_bang_file`, `replace_extension`, `getVarFromStream`, `PL_is_initialised`. Still to port: `abi_version`
+# (needs `GD->foreign.signature` and `VM_SIGNATURE`) and `PL_set_resource_db_mem` (needs a zip reader), see evidence/SURGE-S3/handoff.md.
 
 # PORT: pl-init.c MAX_HALT_CANCELLED
 "The number of times a halt may be cancelled by `cancel_halt/1`, before it goes ahead regardless (pl-init.c)."
@@ -320,6 +323,147 @@ function find_define(
         k += 1
     end
     return value
+end
+
+# ----- SURGE-S3: the small static helpers of pl-init.c (class A): `find_longopt`, `is_boot_session`, `remove_trailing_whitespace`,
+# `match_abi_version`, `is_hash_bang_file`, `replace_extension`, `getVarFromStream`; and `PL_is_initialised` (below, after the start-up) -----
+
+# PORT: pl-init.c find_longopt
+# (swipl-devel 18168e629eab, src/pl-init.c:147-161)
+# DIVERGES (representation only): `argc`/`argv` are one vector; the answer is the text after `--` (a `String`), `nothing` for NULL.
+"""
+    find_longopt(opt, argv) -> Union{Nothing, String}
+
+The first long option of `argv` (an argument that starts with `--`) that is `opt` (`optcmp`): its text after the `--`, as it stands
+(`home=/x` for `--home=/x`); `nothing` where there is none or the arguments end with `--` (pl-init.c).
+"""
+function find_longopt(
+    opt::AbstractString, argv::AbstractVector{<:AbstractString}
+)::Union{Nothing, String}
+    for a in argv
+        if startswith(a, "--")                          # *a++ == '-' && *a++ == '-'
+            r = SubString(a, 3)
+            isempty(r) && return nothing                # --: end of args
+            optcmp(r, opt) !== nothing && return String(r)
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-init.c is_boot_session
+# (swipl-devel 18168e629eab, src/pl-init.c:661-671)
+# DIVERGES (representation only): `argc`/`argv` are one vector (upstream's `argv[i]` NULL test is the end of the vector).
+"Whether the arguments `argv` hold `-b` before a `--`: the program runs as a boot session (pl-init.c)."
+function is_boot_session(argv::AbstractVector{<:AbstractString})::Bool
+    for a in argv
+        a == "-b" && return true
+        a == "--" && break
+    end
+    return false
+end
+
+# PORT: pl-init.c remove_trailing_whitespace
+# (swipl-devel 18168e629eab, src/pl-init.c:322-328)
+# DIVERGES (representation only): returns the cut string, where upstream writes the terminator into its argument. The test
+# `e[-1] <= ' '` is on a `char`, which is signed on the pin's x86-64 build: a byte of 0x80 or more is cut too, as there.
+# The text ends at its first NUL, as `strlen` ends it.
+"`s` without its trailing bytes `<= ' '` (white space and control bytes) (pl-init.c)."
+function remove_trailing_whitespace(s::AbstractString)::String
+    b = Vector{UInt8}(codeunits(s))
+    z = findfirst(==(0x00), b)
+    e = z === nothing ? length(b) : z - 1               # e = s + strlen(s)
+    while e > 0 && reinterpret(Int8, b[e]) <= Int8(32)  # e > s && e[-1] <= ' '
+        e -= 1
+    end
+    return String(b[1:e])
+end
+
+# PORT: pl-init.c BAD_HOME_NO_ABI
+"The answer of `check_home` for a directory with no `ABI` file (pl-init.c)."
+const BAD_HOME_NO_ABI = -1
+# PORT: pl-init.c BAD_HOME_BAD_ABI
+"The answer of `check_home` for an `ABI` file that holds no text (pl-init.c)."
+const BAD_HOME_BAD_ABI = -2
+# PORT: pl-init.c BAD_HOME_ABI_MISMATCH
+"The answer of `match_abi_version` for two different ABI keys (pl-init.c)."
+const BAD_HOME_ABI_MISMATCH = -3
+# PORT: pl-init.c BAD_HOME_NO_DIR
+"The answer of `check_home` for a name that is no directory (pl-init.c)."
+const BAD_HOME_NO_DIR = -4
+
+# PORT: pl-init.c match_abi_version
+# (swipl-devel 18168e629eab, src/pl-init.c:336-339)
+"`1` where the ABI key `match` of a home is the `required` one, `BAD_HOME_ABI_MISMATCH` where they differ (pl-init.c)."
+match_abi_version(required::AbstractString, match::AbstractString)::Int =
+    required == match ? 1 : BAD_HOME_ABI_MISMATCH       # strcmp(required, match) == 0
+
+# PORT: pl-init.c is_hash_bang_file
+# (swipl-devel 18168e629eab, src/pl-init.c:759-777)
+# DIVERGES (representation only): the answer is a `Bool` (upstream's `int` holds `true`/`false`); `PrologPath` answers `nothing`
+# for a name of `PATH_MAX` bytes or more, as it answers NULL.
+"Whether the file `s` opens and starts with `#!` (pl-init.c)."
+function is_hash_bang_file(s::AbstractString)::Bool
+    rc = false
+    fn = PrologPath(String(s))
+    if fn !== nothing
+        fd, _ = Sopen_file(fn, "r")
+        if fd !== nothing
+            rc = Sgetc(fd) == Int('#') && Sgetc(fd) == Int('!')
+            Sclose(fd)
+        end
+    end
+    return rc
+end
+
+# PORT: pl-init.c replace_extension
+# (swipl-devel 18168e629eab, src/pl-init.c:1323-1339)
+# DIVERGES (representation only): returns the new name, where upstream edits `path` in place.
+"""
+    replace_extension(path, ext) -> String
+
+`path` with the text after its last `.` (in its last component) replaced by `ext`, or `.ext` appended where it has no extension
+(pl-init.c).
+"""
+function replace_extension(path::AbstractString, ext::AbstractString)::String
+    b = codeunits(path)
+    for k in length(b):-1:1                             # s > path; s[-1] is b[k]
+        b[k] == UInt8('.') && return String(b[1:k]) * ext
+        b[k] == UInt8('/') && break
+    end
+    return String(path) * "." * ext
+end
+
+# PORT: pl-init.c getVarFromStream
+# (swipl-devel 18168e629eab, src/pl-init.c:1018-1052)
+# DIVERGES (representation only): the two `tmp_buffer`s are the answer, `(name, value)` as `String`s with no terminator, and `nothing`
+# is upstream's `false` (end of file before the `=`; a name cut by a newline is dropped and the read starts again, as `goto again`).
+# A byte is kept as the `char` it is (`(char)c`).
+"""
+    getVarFromStream(s) -> Union{Nothing, Tuple{String, String}}
+
+Read one `name=value` line of the stream `s`: the name up to the `=` (a line without one is skipped) and the value up to the end of
+the line or of the file; `nothing` where the file ends before an `=` (pl-init.c).
+"""
+function getVarFromStream(s::IOSTREAM)::Union{Nothing, Tuple{String, String}}
+    name = UInt8[]
+    while true
+        c = Sgetc(s)
+        c == EOF && return nothing
+        if c == Int('=')
+            break
+        elseif c == Int('\n')
+            empty!(name)                                # discardBuffer(name); goto again
+        else
+            push!(name, UInt8(c & 0xff))
+        end
+    end
+    value = UInt8[]
+    while true
+        c = Sgetc(s)
+        (c == EOF || c == Int('\n')) && break
+        push!(value, UInt8(c & 0xff))
+    end
+    return (String(name), String(value))
 end
 
 # PORT: pl-init.c initDefaultOptions
@@ -779,8 +923,8 @@ end
 # DIVERGES: (1) the database is the booted template's copy: `setupProlog` and the loading of the boot state (`zip_open_archive`,
 # `SopenZIP`, `loadWicFromStream`) have been done by the build of the template, so this runs the command-line part (:1501-1597,
 # without `initOs`, `initDefaults`, `setEarlyDefines`, `initPaths`' paths, `giveVersionInfo`, the saved-state options), then
-# `apply_options_to_flags!` where upstream's `initPrologFlags` read the options, then the tail. (2) `GD->initialised` is not stored
-# (the database is new at each call, the early return `if GD->initialised` has no case). (3) `-c` (`GD->options.compile`) and
+# `apply_options_to_flags!` where upstream's `initPrologFlags` read the options, then the tail. (2) `GD->initialised` is `gd.cmdline.initialised` (set at :1667, read by `PL_is_initialised`); the
+# early return `if GD->initialised` has no case (the database is new at each call). (3) `-c` (`GD->options.compile`) and
 # `--config` (`$compile`, `$config`) raise `NotPortedError` by name. (4) `query_loop(goal, false)` is upstream's own path (`prologToplevel`, pl-pro.c:663-676, its `loop == false`
 # branch: `$initialise` is neither `$query_loop` nor `$toplevel`, so `break_level` is not touched); owner TOP1b only for what the kernel's
 # reduced `query_loop` leaves out of it (audit D-0416 item 4). (5) `initialiseForeign`, `registerForeignLicenses`, the resource
@@ -799,6 +943,7 @@ function PL_initialise_tail!(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool 
     ld.debugstatus_styleCheck =                                    # :1663
         SINGLETON_CHECK | SEMSINGLETON_CHECK | DISCONTIGUOUS_STYLE | NOEFFECT_CHECK
     setAccessLevel!(ld, ACCESS_LEVEL_USER)                         # :1666
+    gd.cmdline.initialised = true                                  # GD->initialised = true, :1667
 
     if o.config !== nothing
         throw(NotPortedError{T}(mk_sym(T, :config), "--config (\$config)", "R2 LB7"))
@@ -847,4 +992,20 @@ function PL_initialise!(::Type{T}, argv::AbstractVector{<:AbstractString}) where
     ld = PL_local_data{T}(gd)
     ok = PL_initialise!(gd, ld, argv)
     return (gd, ld, ok)
+end
+
+# PORT: pl-init.c PL_is_initialised
+# (swipl-devel 18168e629eab, src/pl-init.c:1393-1405)
+# DIVERGES: `GD->initialised` has no field in the kernel's database record; it is `gd.cmdline.initialised`, next to the arguments it
+# guards (set by `PL_initialise_tail!` where :1667 sets it). Upstream writes `*argc` and `*argv` through its two pointers (either may be
+# NULL); the answer is `(initialised, argc, argv)`, `(false, 0, String[])` before the start-up.
+"""
+    PL_is_initialised(gd) -> (initialised, argc, argv)
+
+Whether the start-up of the Prolog part has run (`PL_initialise!`); then `argv` are the arguments the process was started with
+(`gd.cmdline.os_argv`) and `argc` their number (pl-init.c).
+"""
+function PL_is_initialised(gd::PL_global_data)::Tuple{Bool, Int, Vector{String}}
+    gd.cmdline.initialised || return (false, 0, String[])
+    return (true, length(gd.cmdline.os_argv), gd.cmdline.os_argv)
 end
