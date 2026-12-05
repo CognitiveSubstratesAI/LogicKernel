@@ -188,6 +188,17 @@ function _argv_key(v::Union{argv_frame, argv_cells}, i::Int)::word
     return _index_key_loc(v.ld, k, w, p)
 end
 
+# PORT: pl-index.c getIndexOfTerm
+# (pl-index.c:259-263 at the pin: `word w = *valTermRef(t); return indexOfWord(w);`)
+# DIVERGES: the key is `_index_key_loc` at the location the term reference dereferences to (upstream's
+# `indexOfWord` follows `TAG_REFERENCE` itself, `w = *unRef(w); continue`), so it has `_index_key_loc`'s
+# differences; `ld` is untyped as in the rest of this file (it loads before pl-global.jl).
+"The index key of the term the term reference `t` holds (pl-index.c `getIndexOfTerm`)."
+function getIndexOfTerm(ld, t::Int)::word
+    k, w, p = _deref_loc(ld, -(t + 1))                      # w = *valTermRef(t), then the references
+    return _index_key_loc(ld, k, w, p)
+end
+
 # PORT: pl-index.c is_var as _argv_is_var
 # DIVERGES: takes an argv view and a position (`is_var(&argv[i])`); the location is dereferenced on
 # the words (`_deref_loc`, L1c sub-commit 5) and an unbound cell is a variable — or, since AV1, an
