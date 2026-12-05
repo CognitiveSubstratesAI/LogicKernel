@@ -1,4 +1,4 @@
-# ORIGINAL: PORT-Q5's gate — the PL_cvt_* converters and PL_same_compound of pl-fli.c (src/pl-fli.jl) on term references; upstream has no such test.
+# ORIGINAL: PORT-Q5's and PORT-Q5b's gate — the PL_cvt_* converters, PL_same_compound and the accessors of pl-fli.c (src/pl-fli.jl) on term references; upstream has no such test.
 # test/foreign/test_fli_class_a_swipl.jl — on every term type (it builds its values with term_under_test.jl's
 # interface and the shared rules helpers, whose engine `_rdb` is generic over the term type).
 #
@@ -9,6 +9,10 @@
 # unsigned, `float` is a narrowed double. The error a failed converter leaves pending is read as its
 # formal term (`type_error(integer, a)`, `representation_error(int)`, `domain_error(not_less_than_zero, -1)`,
 # `instantiation_error`).
+# PORT-Q5b's rows (PL_get_head ... PL_foreign_context_predicate) are written from pl-fli.c at the pin 18168e62: lines
+# 692-701 (PL_new_atom_nchars), 745 (PL_atom_index/from_index), 791 (_PL_cons_small_int), 1017 (PL_utf8_strlen),
+# 1137 (PL_cvt_set_encoding), 1413 (PL_cvt_o_address), 2054 (PL_get_atom_nchars), 2703-2730 (PL_get_head/tail),
+# 3810 (PL_unify_pointer), 4700 (PL_module_name), 4873 (PL_foreign_context_predicate).
 # UNVERIFIED on the kernel (nothing was run when the file was written): the gate decides.
 using Test, LogicKernel
 const LK = LogicKernel
@@ -204,4 +208,156 @@ end
     end
     @test !LK.PL_same_compound(ld, t + 5, t + 2)
     @test !LK.PL_same_compound(ld, t + 2, t + 5)
+end
+
+@testset "PL_get_head / PL_get_tail: the two cells of a list cell, and nothing from a non-list" begin
+    ld, t = _q5_engine(_R[_rlist(_rg(1), _rs("b")), _rs("a"), _rg(42), _rf("f", _rs("x"))])
+    h = LK.PL_new_term_ref(ld)
+    tl = LK.PL_new_term_ref(ld)
+    @test LK.PL_get_head(ld, t, h)
+    @test LK.PL_get_integer(ld, h) == 1
+    @test LK.PL_get_tail(ld, t, tl)
+    @test LK.PL_is_list(ld, tl) && !LK.PL_get_nil(ld, tl)
+    # the tail is itself a list cell: its head is b, its tail []
+    @test LK.PL_get_head(ld, tl, h)
+    a = LK.PL_get_atom(ld, h)
+    @test a !== nothing && lk_name(a) == :b
+    @test LK.PL_get_tail(ld, tl, tl)                      # the reference is read first, then written
+    @test LK.PL_get_nil(ld, tl)
+    # [] and the other non-list terms (an atom, an integer, a compound of another functor) hold no head or tail
+    @test !LK.PL_get_head(ld, tl, h) && !LK.PL_get_tail(ld, tl, h)
+    for i in (1, 2, 3)
+        @test !LK.PL_get_head(ld, t + i, h)
+        @test !LK.PL_get_tail(ld, t + i, tl)
+    end
+    @test ld.exception_term == 0
+end
+
+@testset "PL_get_atom_nchars / PL_new_atom_nchars / PL_atom_index / PL_atom_from_index" begin
+    ld, t = _q5_engine(_R[_rs("a"), _rs("hello"), _rg(42), _rf("f", _rs("x")), _rv(1), _rs("\u00e9")])
+    # a text atom: its length and its ISO Latin-1 bytes (pl-fli.c:2054: `*s = a->name; *len = a->length`)
+    r = LK.PL_get_atom_nchars(ld, t)
+    @test r !== nothing && r[1] == 1 && r[2][1:1] == UInt8['a']
+    r = LK.PL_get_atom_nchars(ld, t + 1)
+    @test r !== nothing && r[1] == 5 && r[2][1:5] == Vector{UInt8}("hello")
+    # canonical text of "é" is the one ISO Latin-1 byte 0xe9 (UNVERIFIED on the kernel)
+    r = LK.PL_get_atom_nchars(ld, t + 5)
+    @test r !== nothing && r[1] == 1 && r[2][1:1] == UInt8[0xe9]
+    # not an atom: nothing, no error
+    for i in (2, 3, 4)
+        @test LK.PL_get_atom_nchars(ld, t + i) === nothing
+    end
+    @test ld.exception_term == 0
+
+    # PL_new_atom_nchars: the first `len` bytes, or all of `s` for (size_t)-1
+    abc = LK.PL_new_atom_nchars(ld, 3, Vector{UInt8}("abcdef"))
+    @test lk_name(abc) == :abc
+    all6 = LK.PL_new_atom_nchars(ld, -1, Vector{UInt8}("abcdef"))
+    @test lk_name(all6) == :abcdef
+    @test LK.PL_atom_index(ld, abc) == LK.PL_atom_index(ld, LK.PL_new_atom_nchars(ld, 3, Vector{UInt8}("abcxyz")))
+    @test LK.PL_atom_index(ld, abc) != LK.PL_atom_index(ld, all6)
+    # the atom is the very atom of the same text made another way (one atom per text)
+    @test LK.PL_atom_index(ld, LK.PL_new_atom_nchars(ld, 1, UInt8[UInt8('a')])) == LK.PL_atom_index(ld, _rs("a"))
+    e = LK.PL_new_atom_nchars(ld, 1, UInt8[0xe9])
+    @test lk_name(e) == Symbol("\u00e9")
+    @test LK.PL_atom_index(ld, e) == LK.PL_atom_index(ld, _rs("\u00e9"))
+    # a new atom unifies as any atom, and reads back through PL_get_atom_nchars
+    v = LK.PL_new_term_ref(ld)
+    @test LK.PL_unify_atom(ld, v, abc)
+    r = LK.PL_get_atom_nchars(ld, v)
+    @test r !== nothing && r[1] == 3 && r[2][1:3] == Vector{UInt8}("abc")
+    # the empty text
+    z = LK.PL_new_atom_nchars(ld, 0, UInt8[])
+    @test lk_name(z) == Symbol("")
+
+    # PL_atom_from_index inverts PL_atom_index
+    i = LK.PL_atom_index(ld, abc)
+    @test i >= 1
+    back = LK.PL_atom_from_index(ld, i)
+    @test back !== nothing && lk_name(back) == :abc
+    @test LK.PL_atom_index(ld, back) == i
+    first_atom = LK.PL_atom_from_index(ld, 1)          # a built-in atom has its symbol from the start
+    @test first_atom !== nothing
+    @test LK.PL_atom_index(ld, first_atom) == 1
+end
+
+@testset "PL_unify_pointer / PL_cvt_o_address: a pointer is an int64" begin
+    ld, t = _q5_engine(_Q5_VALS)
+    v = LK.PL_new_term_ref(ld)
+    @test LK.PL_unify_pointer(ld, v, Int64(1) << 40)
+    @test LK.PL_cvt_i_address(ld, v) == Int64(1) << 40
+    @test LK.PL_unify_pointer(ld, v, Int64(1) << 40)           # equal: succeeds
+    @test !LK.PL_unify_pointer(ld, v, 7) && ld.exception_term == 0   # different: fails, no error
+    @test LK.PL_unify_pointer(ld, t, 42)                       # value 0 is the integer 42
+    @test !LK.PL_unify_pointer(ld, t + 2, 42) && ld.exception_term == 0   # unify_int64_ex(t, i, false): an atom fails, no error
+    @test !LK.PL_unify_pointer(ld, t + 4, 42) && ld.exception_term == 0   # a float too
+    # a negative pointer is an integer like any other (pl-fli.c:3810: `(int64_t)i`, no sign test)
+    w = LK.PL_new_term_ref(ld)
+    @test LK.PL_unify_pointer(ld, w, -5)
+    @test LK.PL_cvt_i_address(ld, w) == -5
+
+    # PL_cvt_o_address(address, p) = PL_unify_pointer(p, address)
+    x = LK.PL_new_term_ref(ld)
+    @test LK.PL_cvt_o_address(ld, 12345, x)
+    @test LK.PL_cvt_i_address(ld, x) == 12345
+    @test LK.PL_cvt_o_address(ld, 12345, x)
+    @test !LK.PL_cvt_o_address(ld, 1, x) && ld.exception_term == 0
+    @test !LK.PL_cvt_o_address(ld, 12345, t + 2) && ld.exception_term == 0
+end
+
+@testset "_PL_cons_small_int / PL_utf8_strlen / PL_cvt_set_encoding" begin
+    # _PL_cons_small_int: the tagged word of a small integer, 0 past the tag's range
+    for v in (Int64(0), Int64(5), Int64(-7), LK.PLMAXTAGGEDINT, LK.PLMINTAGGEDINT)
+        w = LK._PL_cons_small_int(v)
+        @test w == LK.consInt(v) && w != 0 && LK.valInt(w) == v
+    end
+    @test LK._PL_cons_small_int(LK.PLMAXTAGGEDINT + 1) == 0
+    @test LK._PL_cons_small_int(LK.PLMINTAGGEDINT - 1) == 0
+    @test LK._PL_cons_small_int(typemax(Int64)) == 0
+    @test LK._PL_cons_small_int(typemin(Int64)) == 0
+
+    # PL_utf8_strlen: the characters in the first `len` bytes: a (1 byte), é (2), € (3), U+1F600 (4)
+    b = Vector{UInt8}(codeunits("a\u00e9\u20ac\U0001f600"))
+    @test length(b) == 10
+    @test LK.PL_utf8_strlen(b, 10) == 4
+    @test LK.PL_utf8_strlen(b, 3) == 2
+    @test LK.PL_utf8_strlen(b, 1) == 1
+    @test LK.PL_utf8_strlen(b, 0) == 0
+    @test LK.PL_utf8_strlen(UInt8[], 0) == 0
+
+    # PL_cvt_set_encoding: REP_ISO_LATIN_1, REP_UTF8 and REP_MB are accepted and kept, any other value refused
+    @test LK.PL_cvt_encoding() == LK.REP_UTF8                  # `static int sp_encoding = REP_UTF8`
+    try
+        @test LK.PL_cvt_set_encoding(LK.REP_MB)
+        @test LK.PL_cvt_encoding() == LK.REP_MB
+        @test LK.PL_cvt_set_encoding(LK.REP_ISO_LATIN_1)
+        @test LK.PL_cvt_encoding() == LK.REP_ISO_LATIN_1 == 0
+        @test !LK.PL_cvt_set_encoding(LK.REP_UTF8 | LK.REP_MB)
+        @test !LK.PL_cvt_set_encoding(0x1234)
+        @test !LK.PL_cvt_set_encoding(-1)
+        @test LK.PL_cvt_encoding() == LK.REP_ISO_LATIN_1          # a refused value changes nothing
+    finally
+        @test LK.PL_cvt_set_encoding(LK.REP_UTF8)
+    end
+    @test LK.PL_cvt_encoding() == LK.REP_UTF8
+end
+
+@testset "PL_module_name / PL_foreign_context_predicate" begin
+    db = _rdb(Tuple{_R, Union{Nothing, _R}}[])
+    ld = db.ld
+    gd = LK._query_gd(ld)
+    # PL_module_name(m) = m->name
+    m = LK.lookupModule(gd, _rs("q5b_mod"))
+    @test lk_name(LK.PL_module_name(m)) == :q5b_mod
+    @test LK.PL_module_name(m) === m.atom
+
+    # PL_foreign_context_predicate(h) = isCurrentProcedure(def->functor->functor, def->module)
+    proc = LK.lookupProcedure(_rs("q5b_pred"), 2, m)
+    h = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), proc.definition)
+    @test LK.PL_foreign_context_predicate(ld, h) === proc
+    # the control word does not matter
+    h.control = LK.FRG_REDO
+    @test LK.PL_foreign_context_predicate(ld, h) === proc
+    # a call that set no predicate (upstream reads a null `h->predicate`): nothing
+    @test LK.PL_foreign_context_predicate(ld, LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)) === nothing
 end
