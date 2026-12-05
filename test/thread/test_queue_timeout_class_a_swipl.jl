@@ -15,7 +15,7 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 
-"An engine with the values of `vs` put into term references; `(ld, t)` — the value `i` is term reference `t + i - 1`."
+"An engine with the values of `vs` put into term references; `(ld, t)` — the value `i` is term reference `t + i` (a term reference `r` is the slot `r + 1`)."
 function _qt_engine(vs::Vector{_R})
     db = _rdb(Tuple{_R, Union{Nothing, _R}}[])
     ld = db.ld
@@ -25,7 +25,7 @@ function _qt_engine(vs::Vector{_R})
     for (i, v) in enumerate(vs)
         LK.putSlotValue!(ld, t + i, v, pvm)
     end
-    return ld, t
+    return ld, t - 1
 end
 
 @testset "THR-QTS timespec helpers (pl-thread.c, Float64 fold)" begin

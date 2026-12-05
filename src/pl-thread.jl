@@ -942,7 +942,7 @@ end
 # its `pthread_cond_t` / `CONDITION_VARIABLE` is a `Threads.Condition` over the queue's lock (`cond_var` for readers, `drain_var`
 # for writers); `cv_init`, `cv_destroy` and `simpleMutexInit/Delete` have nothing to free (the garbage collector owns them).
 # `pthread_cond_timedwait` has no Julia form: `cv_timedwait` starts a `Timer` that broadcasts on the condition at the end of the
-# slice and waits; the wait timed out iff the wall clock has reached the slice's end when it returns. The broadcast also wakes the
+# slice and waits; the wait timed out iff that `Timer` ran or the wall clock has reached the slice's end when it returns. The broadcast also wakes the
 # other waiters of that condition (a spurious wake: each rescans its queue and waits again, as after upstream's `CV_MAYBE`). A
 # timespec is the Float64 of seconds (see the timespec helpers above); `struct timespec *deadline` / `*retry` are
 # `Union{Nothing, Float64}` (`nothing`: NULL); `RETRY_BLOCK`, upstream's `(struct timespec *)1`, is the Float64 sentinel -1.0 (a
@@ -1119,9 +1119,11 @@ function cv_timedwait(
 
     timedout = true                                     # rc = pthread_cond_timedwait(cond, mutex, api_timeout)
     if timespec_cmp(api_timeout, now) > 0
+        fired = Ref(false)                              # the Timer ran: the slice is over
         timer = Timer(timespec_diff(api_timeout, now)) do _
             lock(cond)
             try
+                fired[] = true
                 notify(cond; all = true)
             finally
                 unlock(cond)
@@ -1132,7 +1134,7 @@ function cv_timedwait(
         finally
             close(timer)
         end
-        timedout = timespec_cmp(get_current_timespec(), api_timeout) >= 0
+        timedout = fired[] || timespec_cmp(get_current_timespec(), api_timeout) >= 0
     end
 
     if timedout                                         # case ETIMEDOUT
