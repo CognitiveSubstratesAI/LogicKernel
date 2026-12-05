@@ -855,6 +855,7 @@ function _manifest_index(T)
         (LK.acquireModule, Tuple{GD, T}, false),
         (LK.acquireModulePtr, Tuple{MOD}, false),
         (LK.unallocModule, Tuple{GD, LD, MOD}, false),
+        (LK.empty_module, Tuple{GD, LD, UInt64, Int}, false),
         (LK.markSourceFilesProcedure, Tuple{PR, BitVector}, false),
         (LK.unlinkSourceFilesModule, Tuple{GD, MOD}, false),
         (LK.unlinkSourceFileModule, Tuple{LK.SourceFile{T}, MOD}, false),

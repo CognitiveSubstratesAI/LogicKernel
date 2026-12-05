@@ -1103,6 +1103,20 @@ function unallocModule(
     return nothing
 end
 
+# PORT: pl-modul.c empty_module
+# DIVERGES: upstream is the `free_symbol` hook of the module table, called with the entry's key and value (the name and the
+# module's pointer) once for each entry when `cleanupModules` empties the table at halt. The hook of a `module_table` is not a
+# field (the table is a vector with a name index): the function takes the database and the local data `unallocModule` needs,
+# and the entry's value is the module's index in the table (`val2ptr(value)`), its key is the name's `sym_key` (unused, as upstream).
+"The module table's entry release at halt: `unallocModule` of the module whose index is `value` (pl-modul.c)."
+function empty_module(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, key::UInt64, value::Int
+)::Nothing where {T}
+    m = gd.modules[value]                       # Module m = val2ptr(value);
+    unallocModule(gd, ld, m)
+    return nothing
+end
+
 # PORT: pl-modul.c markSourceFilesProcedure
 # DIVERGES: the bit vector is a `BitVector` indexed from 0 (element `i + 1`).
 "Mark the source files `proc` was defined in: its one file, or all when it has several (pl-modul.c)."
