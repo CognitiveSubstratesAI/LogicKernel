@@ -1134,8 +1134,8 @@ end
 
 # PORT: pl-proc.c activePredicate
 # DIVERGES: the NULL-terminated array `defs` that `predicates_in_use()` returns (NULL when none) is a vector or `nothing`;
-# definitions are compared by identity (`===`), as the pointers are. Its one upstream caller, `gcClauseRefs`, is not ported:
-# a clause reference the clause GC unlinks is left to Julia's garbage collector (no `lingering` list, src/pl-incl.jl).
+# definitions are compared by identity (`===`), as the pointers are. Its one upstream caller, `gcClauseRefs`, waits for a `lingering` list
+# (src/pl-incl.jl keeps none): a clause reference the clause GC unlinks is left to Julia's garbage collector.
 "Whether `def` is one of `defs`, the predicates some thread runs (pl-proc.c)."
 function activePredicate(
     defs::Union{Nothing, AbstractVector{Definition{T}}}, def::Definition{T}
