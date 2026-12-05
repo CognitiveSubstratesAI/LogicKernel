@@ -142,6 +142,24 @@ function addWord(info::compile_info, w::word)::Nothing
     return nothing
 end
 
+# PORT: pl-rec.c addChars
+# DIVERGES: `addMultipleBuffer(&info->code, data, len, char)` is an `append!` of the first `len` bytes of `data`.
+"Add `len` bytes of text to the code: the size, then the bytes (pl-rec.c)."
+function addChars(info::compile_info{T}, len::Int, data::Vector{UInt8})::Nothing where {T}
+    addSizeInt(info, len)
+    append!(info.code, view(data, 1:len))
+    return nothing
+end
+
+# PORT: pl-rec.c addAtomValue
+# DIVERGES: the text of the atom `a` is `a.name`, its first `a.length` bytes (see `struct atom`).
+"Add the text of the atom `a` to the code: its length, then its bytes (pl-rec.c)."
+function addAtomValue(info::compile_info{T}, a::atom)::Nothing where {T}
+    addSizeInt(info, a.length)
+    append!(info.code, view(a.name, 1:a.length))
+    return nothing
+end
+
 # PORT: pl-rec.c compile_term_to_heap
 # DIVERGES: on locations (`ld.walk_agenda`, dereferenced here); the cases of the kernel's words (see
 # the file header); always true (upstream fails only for an external record's blob: not ported). An
@@ -234,6 +252,16 @@ function compile_term_to_heap(
     end
 end
 
+# PORT: pl-rec.c init_cycle
+# DIVERGES: `LD->cycle.lstack.unit_size = sizeof(cycle_mark)` fixes the element size of a stack of fixed-size units
+# that `compileTermToHeap`'s caller shares; here the stack is `info.marks`, a typed vector with no
+# element size to set, so the call leaves it empty.
+"Prepare the stack of visited compounds of a compilation (pl-rec.c)."
+function init_cycle(info::compile_info{T})::Nothing where {T}
+    empty!(info.marks)
+    return nothing
+end
+
 # PORT: pl-rec.c unvisit
 # DIVERGES: the marks are `info`'s (upstream: `LD->cycle.lstack`).
 "Give every compound `compile_term_to_heap` visited its functor back (pl-rec.c)."
@@ -274,7 +302,8 @@ Record the term `t` references (pl-rec.c): a byte code that no longer needs the 
 undoing the bindings it was made under does not change.
 """
 function compileTermToHeap(ld::PL_local_data{T}, t::term_t)::record{T} where {T}
-    info = compile_info{T}(UInt8[], Int[], T[], Tuple{Int, word}[], 0, 0)    # init_cycle, initBuffer
+    info = compile_info{T}(UInt8[], Int[], T[], Tuple{Int, word}[], 0, 0)    # initBuffer
+    init_cycle(info)
     a = ld.walk_agenda
     initCellAgenda!(a, 1, -(t + 1))                         # initTermAgenda(&agenda, 1, valTermRef(t))
     rc = compile_term_to_heap(ld, a, info)
@@ -286,6 +315,56 @@ function compileTermToHeap(ld::PL_local_data{T}, t::term_t)::record{T} where {T}
     return record{T}(info.size, info.nvars, info.code, info.values)
 end
 
+# PORT: pl-rec.c record_data
+# DIVERGES: `hdr` is a byte vector (upstream: a `tmp_buffer`); `simple` a `Bool` (upstream: an `int`).
+"The code of a record being written, with its header unless `simple` (pl-rec.c `record_data`)."
+mutable struct record_data{T}
+    simple::Bool                        # no header
+    const info::compile_info{T}
+    const hdr::Vector{UInt8}
+end
+
+# PORT: pl-rec.c discard_record_data
+# DIVERGES: `discardBuffer` is `empty!`: the vectors are the garbage collector's.
+"Drop the buffers of `data`: the code, and the header unless it is simple (pl-rec.c)."
+function discard_record_data(data::record_data{T})::Nothing where {T}
+    empty!(data.info.code)
+    !data.simple && empty!(data.hdr)
+    return nothing
+end
+
+# PORT: pl-rec.c readSizeInt
+# DIVERGES: `to` is a byte vector of at least 11 bytes (upstream: a `char *`) and the answer is the index
+# after the last byte written, 1-based (upstream: the pointer `t`), `nothing` for NULL; `sz` is a `Ref`;
+# the syntax error is `PL_syntax_error(msg, NULL)`'s (src/pl-string.jl has only that form): the location
+# of the stream `s` is left unbound.
+"""
+    readSizeInt(ld, s, to, sz) -> Union{Nothing, Int}
+
+Read a size (`addSizeInt`'s bytes) from the stream `s` into `to`, its value in `sz[]` (pl-rec.c). The
+syntax error `fastrw_size` at the end of the stream; `nothing` for a size of more than 10 bytes.
+"""
+function readSizeInt(
+    ld::PL_local_data{T}, s::IOSTREAM, to::Vector{UInt8}, sz::Base.RefValue{Int}
+)::Union{Nothing, Int} where {T}
+    r = UInt(0)
+    t = 1                                                   # char *t = to
+    while true
+        d = Sgetc(s)
+        if d == -1
+            PL_syntax_error(ld, "fastrw_size", nothing)
+            return nothing
+        end
+        to[t] = d % UInt8                                   # *t++ = (char)d
+        t += 1
+        t - 1 > 10 && return nothing                        # t-to > 10
+        r = (r << 7) | UInt(d & 0x7f)
+        (d & 0x80) == 0 && break
+    end
+    sz[] = r % Int
+    return t
+end
+
 # PORT: pl-rec.c copy_info
 # DIVERGES: `data` an index into the record's code; `vars` the variable cells' positions, 0 for not
 # met yet. NOT KEPT: `base`, `version_map`, `dicts`, `avars`, `vars_buf` (no external records, no
@@ -293,9 +372,29 @@ end
 "The state of one `copy_record` (pl-rec.c `copy_info`)."
 mutable struct copy_info
     data::Int                           # the next byte of the code
-    const vars::Vector{Int}             # variable cells (0: not met)
+    vars::Vector{Int}                   # variable cells (0: not met), `init_copy_vars` makes them
     gbase::Int                          # base of term on global stack
     gstore::Int                         # current storage location
+end
+
+# ORIGINAL: `copy_info.vars` of a `copy_info` before `init_copy_vars` (upstream: uninitialised).
+const _NO_COPY_VARS = Int[]
+
+# PORT: pl-rec.c init_copy_vars
+# DIVERGES: `vars_buf` and `malloc` are one `zeros`; `MEMORY_OVERFLOW` is Julia's `OutOfMemoryError`, so the
+# answer is always true.
+"Make the table of `n` variable cells of `info`, none met yet (pl-rec.c)."
+function init_copy_vars(info::copy_info, n::Int)::Bool
+    info.vars = n > 0 ? zeros(Int, n) : _NO_COPY_VARS         # *p++ = NULL
+    return true
+end
+
+# PORT: pl-rec.c free_copy_vars
+# DIVERGES: `free(info->vars)` is the garbage collector's; the table is dropped.
+"Free the table of variable cells of `info` (pl-rec.c)."
+function free_copy_vars(info::copy_info)::Nothing
+    info.vars = _NO_COPY_VARS
+    return nothing
 end
 
 # PORT: pl-rec.c fetchSizeInt
@@ -333,6 +432,45 @@ function fetchWord(code::Vector{UInt8}, b::copy_info)::word
     end
     b.data += 8
     return w
+end
+
+# PORT: pl-rec.c fetchFloat
+# DIVERGES: the float is the answer (upstream: written to `f`); its bytes least significant first, as
+# `addWord`'s (upstream: `memcpy`, the machine's order).
+"The float at the copy's position, advanced past it (pl-rec.c)."
+function fetchFloat(code::Vector{UInt8}, b::copy_info)::Float64
+    return reinterpret(Float64, fetchWord(code, b))
+end
+
+# PORT: pl-rec.c fetchChars
+# DIVERGES: `to` is a byte vector, written from its first byte (upstream: a `Word`).
+"Copy `len` bytes at the copy's position to `to`, advanced past them (pl-rec.c)."
+function fetchChars(code::Vector{UInt8}, b::copy_info, len::Int, to::Vector{UInt8})::Nothing
+    len > 0 && copyto!(to, 1, code, b.data, len)
+    b.data += len
+    return nothing
+end
+
+# PORT: pl-rec.c skipAtom
+"Skip an atom's text at the copy's position (pl-rec.c)."
+function skipAtom(code::Vector{UInt8}, b::copy_info)::Nothing
+    len = fetchSizeInt(code, b)
+    b.data += len
+    return nothing
+end
+
+# PORT: pl-rec.c skipLong
+"Skip a long (`addInt64`'s byte count, then its bytes) at the copy's position (pl-rec.c)."
+function skipLong(code::Vector{UInt8}, b::copy_info)::Nothing
+    b.data += Int(code[b.data]) + 1
+    return nothing
+end
+
+# PORT: pl-rec.c unregister_atom_rec
+# DIVERGES: `PL_unregister_atom(a)` (its reference count: no atom garbage collection) leaves nothing to do.
+"Drop the reference to the atom `a` of a record (pl-rec.c, `O_DEBUG_ATOMGC`)."
+function unregister_atom_rec(a::word)::Nothing
+    return nothing
 end
 
 # ORIGINAL: `_vword!` with its box at position `p` of the block `copy_record` lays out (upstream lays
@@ -481,9 +619,11 @@ function copyRecordToGlobal(
 )::Bool where {T}
     ensureGlobalSpace(ld, r.gsize, flags, :copyRecordToGlobal) || return false   # G1-GC safe point: copyRecordToGlobal (flags from the caller, as upstream)
     gbase = r.gsize > 0 ? allocGlobalCells!(ld, r.gsize) : ld.gTop + 1   # gTop += r->gsize
-    b = copy_info(1, zeros(Int, r.nvars), gbase, gbase)     # init_copy_vars
+    b = copy_info(1, _NO_COPY_VARS, gbase, gbase)
+    init_copy_vars(b, r.nvars)
     copy_record(ld, copy + 1, r, b)
     @assert b.gstore == ld.gTop + 1                         # assert(b.gstore == gTop)
+    free_copy_vars(b)
     return true
 end
 
@@ -492,8 +632,28 @@ end
 # (upstream's `GD->recorded_db.record_lists`, a hash table) and enumerated in `gd.record_lists_order`.
 # DIVERGES, representation only: the enumeration is by creation of the key's list, upstream's by the hash
 # table (FLG H1; the rows compare sorted answers for an unbound key). No `PL_LOCK(L_RECORD)` (one thread);
-# no `free_recordlist_symbol`, `cleanupRecords` or `unallocRecordList` (`PL_cleanup`); no atom references
-# for a key (no atom GC: `PL_register_atom`).
+# no `free_recordlist_symbol` or `unallocRecordList` (a list is freed by the garbage collector); no atom
+# references for a key (no atom GC: `PL_register_atom`).
+
+# PORT: pl-rec.c initRecords
+# DIVERGES: the tables are fixed fields of the global data, made by its constructor (src/pl-setup.jl): a
+# new table is an emptied one. `free_symbol = free_recordlist_symbol` is the garbage collector's.
+"Start the recorded database with no key (pl-rec.c)."
+function initRecords(gd::PL_global_data{T})::Nothing where {T}
+    empty!(gd.record_lists)
+    empty!(gd.record_lists_order)
+    return nothing
+end
+
+# PORT: pl-rec.c cleanupRecords
+# DIVERGES: the table stays (upstream: `record_lists = NULL`), emptied; `destroyHTableWP` runs no
+# `free_symbol` (`unallocRecordList`): the lists are the garbage collector's.
+"Drop every record list of the recorded database (pl-rec.c, `PL_cleanup`)."
+function cleanupRecords(gd::PL_global_data{T})::Nothing where {T}
+    empty!(gd.record_lists)
+    empty!(gd.record_lists_order)
+    return nothing
+end
 
 # PORT: pl-rec.c lookupRecordList
 # DIVERGES: the database is the argument; a new list is appended to `gd.record_lists_order` too.

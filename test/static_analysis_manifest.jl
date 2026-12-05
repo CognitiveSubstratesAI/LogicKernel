@@ -1646,6 +1646,8 @@ function _manifest_index(T)
         ]...,
         # D2 — the recorded database (src/pl-rec.jl, src/pl-dbref.jl): the lists and their keys, the records and the `recorded/3` state
         (LK.lookupRecordList, Tuple{GD, UInt64}, false),
+        (LK.initRecords, Tuple{GD}, false),                                       # PORT-Q4
+        (LK.cleanupRecords, Tuple{GD}, false),
         (LK.isCurrentRecordList, Tuple{GD, UInt64, Bool}, false),
         (LK.firstRecordRecordList, Tuple{LK.recordList{T}}, false),
         (LK.cleanRecordList, Tuple{LK.recordList{T}}, false),
@@ -1774,6 +1776,11 @@ function _manifest_index(T)
         (LK.addSizeInt, Tuple{LK.compile_info{T}, Int}, false),
         (LK.addInt64, Tuple{LK.compile_info{T}, Int64}, false),
         (LK.addWord, Tuple{LK.compile_info{T}, UInt64}, false),
+        (LK.addChars, Tuple{LK.compile_info{T}, Int, Vector{UInt8}}, false),     # PORT-Q4
+        (LK.addAtomValue, Tuple{LK.compile_info{T}, LK.atom}, false),
+        (LK.init_cycle, Tuple{LK.compile_info{T}}, false),
+        (LK.discard_record_data, Tuple{LK.record_data{T}}, false),
+        (LK.readSizeInt, Tuple{LD, LK.IOSTREAM, Vector{UInt8}, Base.RefValue{Int}}, false),
         (LK.unvisit, Tuple{LD, LK.compile_info{T}}, true),
         (LK.restoreVars, Tuple{LD, LK.compile_info{T}}, true),
         (LK.copy_record, Tuple{LD, Int, LK.record{T}, LK.copy_info}, false),
@@ -6216,6 +6223,13 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.fetchSizeInt, Tuple{Vector{UInt8}, LK.copy_info}, true),
     (LK.fetchInt64, Tuple{Vector{UInt8}, LK.copy_info}, true),
     (LK.fetchWord, Tuple{Vector{UInt8}, LK.copy_info}, true),
+    (LK.fetchFloat, Tuple{Vector{UInt8}, LK.copy_info}, true),                  # PORT-Q4
+    (LK.fetchChars, Tuple{Vector{UInt8}, LK.copy_info, Int, Vector{UInt8}}, false),
+    (LK.skipAtom, Tuple{Vector{UInt8}, LK.copy_info}, true),
+    (LK.skipLong, Tuple{Vector{UInt8}, LK.copy_info}, true),
+    (LK.init_copy_vars, Tuple{LK.copy_info, Int}, false),
+    (LK.free_copy_vars, Tuple{LK.copy_info}, true),
+    (LK.unregister_atom_rec, Tuple{UInt64}, true),
     (LK.clearCellAgenda!, Tuple{LK.cell_agenda}, true),
     (LK.nextCellAgendaNoDeRef!, Tuple{LK.cell_agenda}, true),
     (LK.pushWorkCellAgenda!, Tuple{LK.cell_agenda, Int, Int}, false),
