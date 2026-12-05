@@ -26,6 +26,9 @@
 # database's table of the streams Prolog knows, 0: none) and `erased` (closed while a reference is
 # held), reference counting (`Sacquire`, `Srelease`), `Sopen_file`, the BOM (`ScheckBOM`,
 # `SwriteBOM`) and `Ssize`.
+# PORT-Q6 adds the fields `locks`, `timeout`, `tty_size`, `upstream` and `downstream` (`S__lock`, `Sset_timeout`,
+# `Ssetttysize`), the buffer streams (`Sbufferfunctions`, `Sopen_buffer`), the close hooks list (`Sclosehook`), the
+# `control` actions as constants, and the terminal and pipe functions over a Julia IO (`Sread_tty`, `Sclose_pipe`, ...).
 
 # PORT: SWI-Stream.h EOF
 "End of file, as the character functions return it (SWI-Stream.h)."
@@ -205,6 +208,7 @@ IOPOS() = IOPOS(0, 0, 0, 0, 0)
     Sstringfunctions
     Siofunctions
     Sstderrfunctions       # pl-file.c's: write to the stream it copies and flush it (R2 TOP1b F)
+    Sbufferfunctions       # pl-stream.c's: the buffer stream (`Sopen_buffer`), whose write always fails
 end
 
 # PORT: pl-stream.c memfile
@@ -304,10 +308,16 @@ mutable struct IOSTREAM
     context::Int                        # the stream's entry in the database's stream table (0: none)
     erased::Bool                        # closed while a reference is held
     wrapped::Union{Nothing, wrappedIO}  # what wrapIO() replaced the read of (pl-file.c: `handle` is the wrappedIO)
+    locks::Int                          # lock/unlock count (`S__lock`)
+    timeout::Int                        # timeout in milliseconds, -1 for none (`Sset_timeout`)
+    tty_size::Int32                     # cols << 16 + rows (`Ssetttysize`)
+    upstream::Union{Nothing, IOSTREAM}  # stream providing our input / the filter above us
+    downstream::Union{Nothing, IOSTREAM}  # stream providing our output / the filter below us
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
-        ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing
+        ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing,
+        0, -1, Int32(0), nothing, nothing
     )
 end
 
@@ -343,6 +353,8 @@ function S_write(s::IOSTREAM, mem::Vector{UInt8}, from::Int, size::Int)::Int
         return Swrite_julia_io(h, mem, from, size)
     s.functions == Sstderrfunctions && h isa IOSTREAM &&
         return Swrite_stderr(h, mem, from, size)
+    s.functions == Sbufferfunctions && h === nothing &&
+        return Swrite_buffer(h, mem, from, size)
     return Swrite_string(s, mem, from, size)
 end
 
@@ -359,6 +371,7 @@ function S_close_wrapped(s::IOSTREAM)::Int
     s.functions == Smemfunctions && h isa memfile && return Sclose_memfile(h)
     s.functions == Siofunctions && h isa Sjulia_io && return Sclose_julia_io(h)
     s.functions == Sstderrfunctions && return 0                 # (`close` is NULL)
+    s.functions == Sbufferfunctions && return 0                 # (`close` is NULL)
     h isa IOSTREAM && return Sclose_string(h)
     return -1
 end
@@ -1209,6 +1222,211 @@ function Sfputs(q::AbstractVector{UInt8}, s::IOSTREAM)::Int
 end
 Sfputs(q::String, s::IOSTREAM)::Int = Sfputs(codeunits(q), s)
 
+# ── PORT-Q6: putw/getw, timeouts, tty size, locks, close hooks, buffer streams (pl-stream.c) ─────
+
+# PORT: pl-stream.c TMPBUFSIZE
+"The size of the temporary buffer an unbuffered output stream has while it is locked, for `Svfprintf` (pl-stream.c)."
+const TMPBUFSIZE = 256
+
+# PORT: SWI-Stream.h SIO_LINESIZE
+"The default size of the buffer `Sgets` reads a line into (SWI-Stream.h)."
+const SIO_LINESIZE = 1024
+
+# PORT: pl-stream.c Slinesize
+"The size of the buffer `Sgets` reads a line into (pl-stream.c: `int Slinesize = SIO_LINESIZE`)."
+const Slinesize = SIO_LINESIZE
+
+# PORT: SWI-Stream.h SIO_CLOSE_TRYLOCK
+"`Sgcclose` flag: fail if the stream cannot be locked (SWI-Stream.h)."
+const SIO_CLOSE_TRYLOCK = 1
+# PORT: SWI-Stream.h SIO_CLOSE_FORCE
+"`Sgcclose` flag: close whether or not the lock is held (SWI-Stream.h)."
+const SIO_CLOSE_FORCE = 2
+# PORT: pl-stream.c SIO_CLOSE_GC
+"`Sgcclose` flag, used internally: the close is the stream garbage collector's (pl-stream.c)."
+const SIO_CLOSE_GC = 4
+
+# PORT: SWI-Stream.h SIO_GETSIZE
+"`control` action: the size of the underlying object (SWI-Stream.h)."
+const SIO_GETSIZE = 1
+# PORT: SWI-Stream.h SIO_GETFILENO
+"`control` action: the underlying file descriptor, if any (SWI-Stream.h)."
+const SIO_GETFILENO = 2
+# PORT: SWI-Stream.h SIO_SETENCODING
+"`control` action: modify the stream's encoding (SWI-Stream.h)."
+const SIO_SETENCODING = 3
+# PORT: SWI-Stream.h SIO_FLUSHOUTPUT
+"`control` action: flush the output (SWI-Stream.h)."
+const SIO_FLUSHOUTPUT = 4
+# PORT: SWI-Stream.h SIO_GETREPOSITION
+"`control` action: ask whether the stream is repositionable (SWI-Stream.h)."
+const SIO_GETREPOSITION = 8
+
+# PORT: pl-stream.c Sputw
+# DIVERGES: `w` is an `Int32` (C `int`); the bytes go out in the machine's byte order, as C writes `sizeof(w)`
+# bytes from the address of `w`.
+"Write the four bytes of `w` to `s`: `w`, or -1 on error (pl-stream.c)."
+function Sputw(w::Int32, s::IOSTREAM)::Int32
+    q = reinterpret(NTuple{4, UInt8}, w)
+    for n in 1:4
+        Sputc(Int(q[n]), s) < 0 && return Int32(-1)
+    end
+    return w
+end
+
+# PORT: pl-stream.c Sgetw
+# DIVERGES: `Int32` as `Sputw`; -1 also stands for the word whose four bytes are all 0xff, as in C.
+"Read four bytes of `s` as an `Int32`: the word, or -1 on error or at the end of file (pl-stream.c)."
+function Sgetw(s::IOSTREAM)::Int32
+    q = (0x00, 0x00, 0x00, 0x00)
+    for n in 1:4
+        c = Sgetc(s)
+        c < 0 && return Int32(-1)
+        q = Base.setindex(q, c % UInt8, n)
+    end
+    return reinterpret(Int32, q)
+end
+
+# PORT: pl-stream.c Sset_timeout
+# DIVERGES: 0, or -1 (the one errno upstream leaves, EINVAL, is the only way to fail); the filter chain is the
+# fields `upstream` and `downstream`, which nothing in the kernel sets yet.
+"Set the timeout of `s` and of the filters up and down from it, `tmo` milliseconds (-1: none): 0, or -1 on a closed stream (pl-stream.c)."
+function Sset_timeout(s::IOSTREAM, tmo::Int)::Int
+    us = s
+    while us !== nothing
+        us.magic != SIO_MAGIC && return -1          # errno = EINVAL
+        us.timeout = tmo
+        us = us.upstream
+    end
+    us = s
+    while us !== nothing
+        us.magic != SIO_MAGIC && return -1          # errno = EINVAL
+        us.timeout = tmo
+        us = us.downstream
+    end
+    return 0
+end
+
+# PORT: pl-stream.c Ssetttysize
+# DIVERGES: 0, or -1 with errno EINVAL as the only failure; `(cols<<16) + rows` is computed in `Int32`.
+"Record the terminal size `cols` by `rows` of `s`: 0, or -1 if `s` is not a stream (pl-stream.c)."
+function Ssetttysize(s::IOSTREAM, cols::Int16, rows::Int16)::Int
+    s.magic != SIO_MAGIC && return -1               # errno = EINVAL
+    s.tty_size = (Int32(cols) << 16) + Int32(rows)
+    return 0
+end
+
+# PORT: pl-stream.c Sgetttysize
+# DIVERGES: the sizes are the value (`cols`, `rows`), `nothing` where C returns -1 with errno EINVAL; the
+# narrowing casts wrap as C's `(short)` does.
+"The terminal size of `s` as `(cols, rows)` that `Ssetttysize` recorded, or `nothing` if `s` is not a stream (pl-stream.c)."
+function Sgetttysize(s::IOSTREAM)::Union{Nothing, Tuple{Int16, Int16}}
+    s.magic != SIO_MAGIC && return nothing          # errno = EINVAL
+    return ((s.tty_size >> 16) % Int16, (s.tty_size & 0xffff) % Int16)
+end
+
+# PORT: pl-stream.c Sgcclose
+# DIVERGES: the kernel's `S__close` has no locks, so `SIO_CLOSE_TRYLOCK` and `SIO_CLOSE_FORCE` change nothing, and
+# a failed close is reported by the closer, whichever of `SIO_CLOSE_GC` says so (see `S__close`).
+"Close `s` as the stream garbage collector does, `flags` as `SIO_CLOSE_*` say: 0, or -1 on error (pl-stream.c)."
+Sgcclose(s::IOSTREAM, flags::Int)::Int = S__close(s)
+
+# PORT: pl-stream.c S__lock
+# DIVERGES: no mutex (`SUNLOCK` is empty); `Sunlock` is the release-time step of the kernel and does not count
+# `locks` down, so a caller that locks writes the unbuffered stream out by calling `Sunlock` as before.
+"Count a lock on `s`; an unbuffered output stream gets a `TMPBUFSIZE` buffer at the first: 0, or -1 for an erased stream or no buffer (pl-stream.c)."
+function S__lock(s::IOSTREAM)::Int
+    s.erased && return -1
+    if s.locks == 0
+        if (s.flags & (SIO_NBUF | SIO_OUTPUT)) == (SIO_NBUF | SIO_OUTPUT) &&
+           S__setbuf(s, nothing, TMPBUFSIZE) == -1
+            return -1
+        end
+    end
+    s.locks += 1
+    Sreference(s)
+    return 0
+end
+
+# PORT: pl-stream.c close_hooks
+# DIVERGES: a vector, the newest first, of functions taking the stream, where upstream has a linked list of
+# function pointers; `S__close` does not run it (pl-file.c's `freeStream` is called by the closers).
+"The close hooks `Sclosehook` registered, the newest first (pl-stream.c)."
+const close_hooks = Function[]
+
+# PORT: pl-stream.c Sclosehook
+"Register `hook`, a function taking the closed stream, to be run on every close: 0 (pl-stream.c)."
+function Sclosehook(hook::Function)::Int
+    pushfirst!(close_hooks, hook)
+    return 0
+end
+
+# PORT: pl-stream.c get_mode
+# DIVERGES: the mode is the value, `nothing` where C returns false. The loop reads the byte at `s` for each of its
+# three rounds without moving on, as pl-stream.c's does; the end of the string reads as the 0 byte.
+"The mode `s` gives as octal digits: a number of at most 0o777, or `nothing` if the byte at `s` is no octal digit (pl-stream.c)."
+function get_mode(s::AbstractString)::Union{Nothing, Int}
+    m = 0
+    c = isempty(s) ? 0x00 : codeunit(s, 1)
+    for _ in 1:3
+        if c >= UInt8('0') && c <= UInt8('7')
+            m = (m << 3) + Int(c) - Int('0')
+        else
+            return nothing
+        end
+    end
+    return m
+end
+
+# PORT: pl-stream.c Swrite_buffer
+# DIVERGES: the handle is `nothing` (upstream's `handle` is unused); `from` and `size` are the bytes it would write.
+"The write function of a buffer stream: every write fails, -1 (pl-stream.c)."
+Swrite_buffer(handle::Nothing, buf::Vector{UInt8}, from::Int, size::Int)::Int = -1
+
+# PORT: pl-stream.c Sopen_buffer
+# DIVERGES: the stream `s` is reset field by field where upstream `memset`s it to 0 (the kernel's fields that
+# upstream does not have are zero too); `buf` is a byte vector the stream writes into from its index 1, and
+# `size` is its length: the limit is `size - 1`, the last byte being the terminator `Sclose_buffer` adds.
+"Make `s` an output stream writing into `buf`, `size` bytes, that fails when `size - 1` bytes are written: `s` (pl-stream.c)."
+function Sopen_buffer(s::IOSTREAM, buf::Vector{UInt8}, size::Int)::IOSTREAM
+    s.mem = buf
+    s.bufp = 1
+    s.limitp = size
+    s.buffer = 1
+    s.unbuffer = 0
+    s.lastc = 0
+    s.magic = SIO_MAGIC
+    s.bufsize = 0
+    s.flags = SIO_FBUF | SIO_OUTPUT
+    s.posbuf = IOPOS(0, 0, 0, 0, 0)
+    s.position = nothing
+    s.handle = nothing
+    s.functions = Sbufferfunctions
+    s.encoding = ENC_UTF8
+    s.references = 0
+    s.newline = SIO_NL_POSIX
+    s.io_errno = 0
+    s.message = nothing
+    s.unicode_atoms = S_UATOMS_ACCEPT
+    s.context = 0
+    s.erased = false
+    s.wrapped = nothing
+    s.locks = 0
+    s.timeout = 0
+    s.tty_size = Int32(0)
+    s.upstream = nothing
+    s.downstream = nothing
+    return s
+end
+
+# PORT: pl-stream.c Sclose_buffer
+"Terminate what the buffer stream `s` wrote with a 0 byte (pl-stream.c)."
+function Sclose_buffer(s::IOSTREAM)::Nothing
+    s.mem[s.bufp] = 0x00
+    s.bufp += 1
+    return nothing
+end
+
 # ── seek (pl-stream.c) ──────────────────────────────────────────────────────────────────────────
 
 # DIVERGES: Linux's values, as `ENOENT` and `EINVAL` below.
@@ -1661,6 +1879,43 @@ function Sclose_memfile(mf::memfile)::Int
     return 0
 end
 
+# PORT: pl-stream.c Sseek_memfile
+# DIVERGES: the errno of a failure (EINVAL) is not returned; `Sseek_memfile64`'s -1 and this are the same failure.
+"Move the memory file's position with a `long` offset; a result that does not fit a `long` restores the position: -1 (pl-stream.c)."
+function Sseek_memfile(mf::memfile, offset::Int, whence::Int)::Int
+    old = mf.here
+    rval = Sseek_memfile64(mf, Int64(offset), whence)
+    rc = rval % Clong
+    if rval == rc
+        return Int(rc)
+    end
+    mf.here = old
+    return -1                                       # errno = EINVAL
+end
+
+# PORT: pl-stream.c Scontrol_memfile
+# DIVERGES: returns `(rc, errno)`; `arg` is a reference to the `int64_t` or `int` upstream writes through its
+# pointer (an `Int` here), `nothing` for the actions that take none.
+"The control function of a memory file: the size (the position `here`), whether it can be repositioned, flush and encoding; `(rc, errno)` (pl-stream.c)."
+function Scontrol_memfile(
+    mf::memfile, action::Int, arg::Union{Nothing, Base.RefValue{Int}}
+)::Tuple{Int, Int}
+    if action == SIO_SETENCODING
+        return (-1, EPERM)
+    elseif action == SIO_FLUSHOUTPUT
+        return (0, 0)
+    elseif action == SIO_GETSIZE
+        arg === nothing && return (-1, EINVAL)
+        arg[] = mf.here
+        return (0, 0)
+    elseif action == SIO_GETREPOSITION
+        arg === nothing && return (-1, EINVAL)
+        arg[] = 1                                   # true
+        return (0, 0)
+    end
+    return (-1, EINVAL)
+end
+
 # PORT: pl-stream.c Sopenmem
 # DIVERGES: `bufp` and `sizep` are references (a `nothing` buffer for NULL; `nothing` for no size
 # reference); the buffer read in mode "r" is `bufp[]`.
@@ -1838,6 +2093,71 @@ function Sclose_julia_io(h::Sjulia_io)::Int
         end
     end
     return 0
+end
+
+# PORT: pl-stream.c Sseek_file
+# DIVERGES: seeks the Julia IO as `Sseek_julia_io` does; the position and the errno are returned as there. The
+# `long` of upstream is 64 bits here (Linux), so `rc > LONG_MAX` cannot hold; it is tested all the same.
+"Seek the Julia IO of `h` with a `long` offset: the new position and 0, or -1 and the errno (pl-stream.c)."
+function Sseek_file(h::Sjulia_io, pos::Int, whence::Int)::Tuple{Int, Int}
+    rc, errnum = Sseek_julia_io(h, Int64(pos), whence)
+    rc > typemax(Clong) && return (-1, EINVAL)
+    return (Int(rc), errnum)
+end
+
+# PORT: pl-stream.c Sread_tty
+# DIVERGES: a Julia IO that is closed is the descriptor that is not open (`read` fails with EBADF in C).
+"Read from a terminal's Julia IO as `Sread_julia_io`; a closed one reads as the end of file, 0 (pl-stream.c)."
+function Sread_tty(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int)::Int
+    isopen(h.io) || return 0                        # EBADF: errno = 0
+    return Sread_julia_io(h, buf, from, size)
+end
+
+# PORT: pl-stream.c Swrite_tty
+# DIVERGES: as `Sread_tty`: a closed Julia IO is the descriptor that is not open (EBADF in C).
+"Write to a terminal's Julia IO as `Swrite_julia_io`; a closed one takes the bytes and drops them, `size` (pl-stream.c)."
+function Swrite_tty(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int)::Int
+    bytes = Swrite_julia_io(h, buf, from, size)
+    bytes == -1 && !isopen(h.io) && return size     # EBADF: errno = 0
+    return bytes
+end
+
+# PORT: pl-stream.c Sclose_tty
+# DIVERGES: Julia's `close` of an IO that is closed already is not an error, where C's `close` of such a
+# descriptor fails with EBADF; the answer is 0 in both.
+"Close the Julia IO of a terminal stream as `Sclose_julia_io`; one closed already is 0 (pl-stream.c)."
+function Sclose_tty(h::Sjulia_io)::Int
+    h.close_io && !isopen(h.io) && return 0         # EBADF: errno = 0
+    return Sclose_julia_io(h)
+end
+
+# PORT: pl-stream.c Sclose_pipe
+# DIVERGES: closes the pipe's Julia IO (a `PipeEndpoint`) where upstream `pclose`s a `FILE *`; the result of
+# `pclose` is dropped there, so a failing close is dropped here.
+"Close the pipe of `h`: 0 (pl-stream.c)."
+function Sclose_pipe(h::Sjulia_io)::Int
+    try
+        close(h.io)
+    catch e
+        e isa Union{Base.IOError, SystemError, ArgumentError, EOFError} || rethrow()
+    end
+    return 0
+end
+
+# PORT: pl-stream.c Scontrol_pipe
+# DIVERGES: `arg` is a reference to the `int` upstream writes through its pointer; the descriptor of an IO
+# without one (an `IOBuffer`) is -1.
+"The control function of a pipe: `SIO_GETFILENO` stores the descriptor in `arg[]`; `SIO_FLUSHOUTPUT` and `SIO_SETENCODING` are accepted: 0, else -1 (pl-stream.c)."
+function Scontrol_pipe(h::Sjulia_io, action::Int, arg::Union{Nothing, Base.RefValue{Int}})::Int
+    if action == SIO_GETFILENO
+        io = h.io
+        arg === nothing && return -1
+        arg[] = io isa IOBuffer ? -1 : Int(Base._fd(io).fd)
+        return 0
+    elseif action == SIO_FLUSHOUTPUT || action == SIO_SETENCODING
+        return 0
+    end
+    return -1
 end
 
 # PORT: pl-stream.c Sopen_file as Sopen_julia_io

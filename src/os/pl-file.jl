@@ -127,6 +127,84 @@ Scurin(ld::PL_local_data) = ld.IO_streams[SNO_CURRENT_INPUT + 1]
 "The current output stream, or `nothing` (pl-global.h)."
 Scurout(ld::PL_local_data) = ld.IO_streams[SNO_CURRENT_OUTPUT + 1]
 
+# PORT-Q6: the stream layer's functions on the process's standard streams (pl-stream.c `S__iob`). Upstream's
+# `Sinput`, `Soutput` and `Serror` are `&S__iob[0..2]`, one set per process; the kernel keeps them in the
+# engine's `IO_streams` (`initIO`), where `user_input`, `user_output` and `user_error` are the same streams
+# until `set_standard_stream!` replaces one.
+
+# PORT: SWI-Stream.h Sinput
+"The standard input stream of `ld`, or `nothing` (SWI-Stream.h)."
+Sinput(ld::PL_local_data) = ld.IO_streams[SNO_USER_INPUT + 1]
+# PORT: SWI-Stream.h Soutput
+"The standard output stream of `ld`, or `nothing` (SWI-Stream.h)."
+Soutput(ld::PL_local_data) = ld.IO_streams[SNO_USER_OUTPUT + 1]
+# PORT: SWI-Stream.h Serror
+"The standard error stream of `ld`, or `nothing` (SWI-Stream.h)."
+Serror(ld::PL_local_data) = ld.IO_streams[SNO_USER_ERROR + 1]
+
+# PORT: pl-stream.c S__getiob
+# DIVERGES: the three streams as a tuple `(Sinput, Soutput, Serror)` of `ld`, where upstream returns the address of
+# the array `S__iob`.
+"The standard streams of `ld` in the order of `S__iob`: input, output, error (pl-stream.c)."
+S__getiob(ld::PL_local_data) = (Sinput(ld), Soutput(ld), Serror(ld))
+
+# PORT: pl-stream.c Sname
+# DIVERGES: compares with the standard streams of `ld`; upstream defines it under `DEBUG_IO_LOCKS` only.
+"The name of the standard stream `s` of `ld` — \"error\", \"input\", \"output\" — or \"?\" (pl-stream.c)."
+function Sname(ld::PL_local_data, s::IOSTREAM)::String
+    s === Serror(ld) && return "error"
+    s === Sinput(ld) && return "input"
+    s === Soutput(ld) && return "output"
+    return "?"
+end
+
+# PORT: pl-stream.c Sgets
+# DIVERGES: `buf` is a byte vector of at least `Slinesize` bytes; the result is `buf` or `nothing` (NULL). Like C's
+# loop, it looks at the first `Slinesize` bytes of `buf` for the newline, also past the terminator.
+"Read a line of the standard input of `ld` into `buf` without its newline: `buf`, or `nothing` at the end of file (pl-stream.c)."
+function Sgets(ld::PL_local_data, buf::Vector{UInt8})::Union{Nothing, Vector{UInt8}}
+    sin = Sinput(ld)
+    sin === nothing && return nothing
+    s = Sfgets(buf, Slinesize, sin)
+    if s !== nothing                                # delete trailing \n
+        for q in 1:Slinesize
+            if s[q] == UInt8('\n')
+                s[q] = 0x00
+                break
+            end
+        end
+    end
+    return s
+end
+
+# PORT: pl-stream.c Sputs
+# DIVERGES: a byte vector or a `String`, as `Sfputs`.
+"Write the C string `q` to the standard output of `ld`: 0, or -1 (EOF) on error (pl-stream.c)."
+function Sputs(ld::PL_local_data, q::AbstractVector{UInt8})::Int
+    sout = Soutput(ld)
+    sout === nothing && return EOF
+    return Sfputs(q, sout)
+end
+Sputs(ld::PL_local_data, q::String)::Int = Sputs(ld, codeunits(q))
+
+# PORT: pl-stream.c Sreset
+"Drop what the standard streams of `ld` have buffered: the input's read buffer, the outputs' write buffers (pl-stream.c)."
+function Sreset(ld::PL_local_data)::Nothing
+    s = Sinput(ld)
+    if s !== nothing && s.magic == SIO_MAGIC
+        s.bufp = s.limitp = s.buffer
+    end
+    s = Soutput(ld)
+    if s !== nothing && s.magic == SIO_MAGIC
+        s.bufp = s.buffer
+    end
+    s = Serror(ld)
+    if s !== nothing && s.magic == SIO_MAGIC
+        s.bufp = s.buffer
+    end
+    return nothing
+end
+
 # PORT: pl-file.c standardStreams
 # DIVERGES: the atoms' texts, a tuple (upstream: a NULL-terminated array of `atom_t`).
 "The names of the standard streams, by `SNO_*` index (pl-file.c)."
