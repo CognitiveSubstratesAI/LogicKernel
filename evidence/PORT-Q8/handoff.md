@@ -1,7 +1,10 @@
 # PORT-Q8 handoff (src/pl-write.c class A, 13 queue entries)
 
 Branch wip/port-q8 off origin/main 6ef672048. Edit-only: nothing was run. Piece 1 (code + manifest + architecture row) is
-committed (28477138f); the test file (piece 2) is NOT written yet.
+committed; PORT-Q8b wrote the test file (piece 2): test/core_text/test_write_class_a_swipl.jl, every row below, expected values
+from swipl 10.1.20 (probed again 2026-12-05) except the hand-written ones named in its header. Nothing was run.
+The manifest rows were re-read against the constructors: `limit_size_stream` follows the `qcursor`/`trie_choice` rows (`Tuple{}` only),
+`wframe{T}` keeps its `Tuple{T}` row, `LD` and `foreign_context{T}` are the names the neighbouring rows use: no change needed.
 
 ## Ported (src/pl-write.jl)
 - `$needs_quotes/1`: `needs_quotes(ld, A1)` + `pl_needs_quotes1_va`, entry added to `PL_predicates_from_write` (after `$put_token`).
@@ -25,7 +28,7 @@ committed (28477138f); the test file (piece 2) is NOT written yet.
 test/static_analysis_manifest.jl: block after `PutOpenBrace` (T-dependent rows) and after `PutStringN` (non-T rows), comment `PORT-Q8`.
 docs/architecture.md pl-write row extended.
 
-## Left for piece 2 (the test) — write test/core_text/test_write_class_a_swipl.jl
+## Piece 2 (the test), written by PORT-Q8b — rows: test/core_text/test_write_class_a_swipl.jl
 Header `# ORIGINAL: ...` and `# TERM TYPES PER CHUNK: ALL — src/pl-write.jl`; model: ~/code/lk-portq5/test/foreign/test_fli_class_a_swipl.jl
 (`_q5_engine`, `_q5_formal`, `_q5_is`; includes term_under_test.jl and core_lang/rules_common.jl). Planned rows with expected values:
 - `needs_quotes(ld, t)` on atoms; swipl 10.1.20 answers (`'$needs_quotes'(A)`): abc no; 'A b' yes; [] yes (use `LK.mk_nil(_R)`); {} no; + no;
