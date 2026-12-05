@@ -10,10 +10,11 @@
 # what `term_to_atom/2`, `term_string/2` and `atom_to_term/3` read a term from; since T1 (R2) also
 # unifying a term with a text (`PL_unify_text`, `PL_unify_text_range`), comparing (`PL_cmp_text`),
 # concatenating (`PL_concat_text`), and `CVT_VARNOFAIL`, for atom_length/2, the `x_chars` family and
-# atom_concat/3 (src/pl-prims.jl). NOT PORTED: the rest of pl-text.c (`PL_unify_text_units`,
-# `PL_text_unit_offset`, `PL_demote_text`, `PL_text_recode`, `PL_save_text`, `PL_from_stack_text`,
-# `PL_free_text`: Julia's GC owns the bytes; the encodings other than ISO Latin-1, UTF-8 and
-# `ENC_WCHAR`).
+# atom_concat/3 (src/pl-prims.jl); since SURGE-S6 the small helpers `bufsize_text`, `globalSpaceRequirement`,
+# `ui64toa`, `utf8tobuffer`, `wctobuffer`, `flip_shorts`, `native_byte_order`, `utf16_text_length` and
+# `PL_unify_text_units`, `PL_text_unit_offset`. NOT PORTED: the rest of pl-text.c (`PL_demote_text`,
+# `PL_text_recode`, `PL_save_text`, `PL_from_stack_text`, `PL_free_text`: Julia's GC owns the bytes; the
+# encodings other than ISO Latin-1, UTF-8 and `ENC_WCHAR`).
 
 # PORT: pl-text.h PL_chars_t
 # DIVERGES: the text is a byte vector in its encoding — ISO Latin-1, or UTF-8 (ENC_UTF8) where
@@ -684,4 +685,164 @@ function text_string(txt::PL_chars_t)::String
         return String(Char[Char(b) for b in txt.text])
     end
     throw(ArgumentError("text_string: a text in $(txt.encoding) is not converted"))
+end
+
+# PORT: pl-text.c bufsize_text
+# DIVERGES: `len` units as a count of bytes of the byte vector; the unit of `ENC_WCHAR` is the 4 bytes of
+# `pl_wchar_t` (`SIZEOF_WCHAR_T` 4); upstream's `assert(0)` for any other encoding is an `error`.
+"The size in bytes of `len` units of `text`: one byte, or four for `ENC_WCHAR` (pl-text.c)."
+function bufsize_text(text::PL_chars_t, len::Int)::Int
+    enc = text.encoding
+    unit = if enc === ENC_ISO_LATIN_1 || enc === ENC_ASCII || enc === ENC_UTF8 ||
+              enc === ENC_UTF16BE || enc === ENC_UTF16LE || enc === ENC_ANSI
+        1                                               # sizeof(char)
+    elseif enc === ENC_WCHAR
+        4                                               # sizeof(pl_wchar_t)
+    else
+        error("bufsize_text: unknown encoding $enc")    # assert(0)
+    end
+    return len * unit
+end
+
+# PORT: pl-text.c utf16_text_length
+# DIVERGES: upstream builds it only where `SIZEOF_WCHAR_T == 2` (Windows); here `pl_wchar_t` is 4 bytes, so
+# the function reads the native 16-bit units of an `ENC_WCHAR` text's byte vector, `length` of them: the
+# kernel's own texts (4-byte units) are not its argument.
+"The number of code points of the `ENC_WCHAR` UTF-16 `text`, a surrogate pair counted once (pl-text.c)."
+function utf16_text_length(text::PL_chars_t)::Int
+    @assert text.encoding === ENC_WCHAR "utf16_text_length: not an ENC_WCHAR text"
+    s = 0                                               # unit index; upstream's `s`
+    e = text.length                                     # upstream's `e`
+    count = 0
+    while s < e
+        c = Int(text.text[2s + 1]) | (Int(text.text[2s + 2]) << 8)      # native (little endian) unit
+        s += 1
+        count += 1
+        if IS_UTF16_LEAD(c)
+            s += 1
+        end
+    end
+    return count
+end
+
+# PORT: pl-text.c ui64toa
+# DIVERGES: the digits are written into the byte vector `out` from the 1-based index `pos` (grown when too short,
+# upstream trusts the caller's buffer) and the result is the index of the terminating NUL, upstream's pointer to
+# the END. The temporary buffer is upstream's 21 bytes (`INT64_DIGITS` 20): a value of more digits (base below 10)
+# raises a `BoundsError`, where upstream writes before `tmpBuf`.
+"Write `val` in `base` (at most 16) at `out[pos]`, then a NUL; the index of the NUL (pl-text.c)."
+function ui64toa(val::UInt64, out::Vector{UInt8}, pos::Int, base::Int)::Int
+    INT64_DIGITS = 20
+    digits = b"0123456789abcdef"
+    tmpBuf = Vector{UInt8}(undef, INT64_DIGITS + 1)
+    ptrOrg = INT64_DIGITS + 1                           # tmpBuf + INT64_DIGITS
+    ptr = ptrOrg
+
+    while true
+        rem = Int(val % UInt64(base))
+        ptr -= 1
+        tmpBuf[ptr] = digits[rem + 1]
+        val = val ÷ UInt64(base)
+        val == 0 && break
+    end
+
+    nbDigs = ptrOrg - ptr
+    length(out) < pos + nbDigs && resize!(out, pos + nbDigs)
+    for i in 0:(nbDigs - 1)                             # memcpy(out, ptr, nbDigs)
+        out[pos + i] = tmpBuf[ptr + i]
+    end
+    pos += nbDigs
+    out[pos] = 0x00
+    return pos
+end
+
+# PORT: pl-text.c globalSpaceRequirement
+# DIVERGES: `sizeof(word)` is 8 and `sizeof(pl_wchar_t)` is 4 (the kernel's words are 64 bits).
+"The number of words a string of `text` takes on the global stack, header and padding included (pl-text.c)."
+function globalSpaceRequirement(text::PL_chars_t)::Int
+    if text.encoding === ENC_ISO_LATIN_1
+        len = text.length + 1
+    else
+        len = (text.length + 1) * 4                     # sizeof(pl_wchar_t)
+    end
+
+    return 2 + (len + 8) ÷ 8                            # sizeof(word)
+end
+
+# PORT: pl-text.c wctobuffer
+# DIVERGES: the multibyte locale is UTF-8 and has no shift state (`mbs` is dropped): the bytes are
+# `utf8_put_char`'s, appended to the `Vector{UInt8}` that is `Buffer`; a code point glibc's `wcrtomb` refuses in a
+# UTF-8 locale (a surrogate, a negative value or one above 0x10ffff) is false and appends nothing.
+"Append the multibyte (UTF-8) form of the wide character `c` to `buf`; false when it cannot be represented (pl-text.c)."
+function wctobuffer(c::Int, buf::Vector{UInt8})::Bool
+    (c < 0 || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) && return false     # cannot represent
+    utf8_put_char(buf, c)
+    return true
+end
+
+# PORT: pl-text.c utf8tobuffer
+# DIVERGES: `Buffer` is a `Vector{UInt8}`; the bytes are pushed onto it.
+"Append the UTF-8 bytes of the code point `c` to `buf` (pl-text.c)."
+function utf8tobuffer(c::Int, buf::Vector{UInt8})::Nothing
+    if c <= 0x7f
+        push!(buf, c % UInt8)
+    else
+        b = UInt8[]                                     # char b[6]
+        utf8_put_char(b, c)
+        for s in b
+            push!(buf, s)
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-text.c flip_shorts
+# DIVERGES: `s` is a byte vector and the swap starts at its first element; `len` is a count of bytes, as upstream
+# (an odd `len` reaches past it: a `BoundsError` where upstream swaps the next byte).
+"Swap the two bytes of each 16-bit unit in the first `len` bytes of `s`, in place (pl-text.c)."
+function flip_shorts(s::AbstractVector{UInt8}, len::Int)::Nothing
+    i = 1
+    while i <= len                                      # s < e
+        t = s[i]
+        s[i] = s[i + 1]
+        s[i + 1] = t
+        i += 2
+    end
+    return nothing
+end
+
+# PORT: pl-text.c native_byte_order
+# DIVERGES: a `Bool`; `WORDS_BIGENDIAN` is the host's `ENDIAN_BOM`.
+"True if the UTF-16 encoding `enc` is the host's byte order (pl-text.c)."
+function native_byte_order(enc::IOENC)::Bool
+    if Base.ENDIAN_BOM == 0x01020304                    # WORDS_BIGENDIAN
+        return enc === ENC_UTF16BE
+    else
+        return enc === ENC_UTF16LE
+    end
+end
+
+# PORT: pl-text.c PL_unify_text_units
+# DIVERGES: `offset` and `len` count the units of the vector (a byte for ISO Latin-1, four for `ENC_WCHAR`:
+# a code point each, as `SIZEOF_WCHAR_T` is 4), the term reference is the second argument after `ld`, and the
+# sub-text is made by `unify_text_between`, 0-based offsets.
+"Unify `term` with `len` units of the canonical `text` from the unit `offset`, made a `type`; false when beyond its end (pl-text.c)."
+function PL_unify_text_units(
+    ld::PL_local_data{T}, term::term_t, text::PL_chars_t, offset::Int, len::Int, type::Int
+)::Bool where {T}
+    @assert text.canonical "PL_unify_text_units: a text that is not canonical"
+
+    offset + len > text.length && return false
+    return unify_text_between(ld, term, text, offset, offset + len, type)
+end
+
+# PORT: pl-text.c PL_text_unit_offset
+# DIVERGES: the unit offset is the 0-based offset `PL_seek_text` returns (a unit is a code point); -1 stands
+# for upstream's `(size_t)-1`.
+"The unit offset of the code point `index` of `text`, or -1 when `index` is beyond the end (pl-text.c)."
+function PL_text_unit_offset(text::PL_chars_t, index::Int)::Int
+    p = PL_seek_text(text, index)
+
+    p == -1 && return -1
+    return p                                            # (p - text->text.t) or (p - text->text.w)
 end
