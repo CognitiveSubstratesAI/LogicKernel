@@ -392,11 +392,12 @@ mutable struct IOSTREAM
     filter::Union{Nothing, Base.RefValue{AbstractSfilter}}  # the functions and context of a `Sfilterfunctions` stream
     fileno::Int                         # the cached file number (`Sfileno`), -1: none
     exception::Union{Nothing, Base.RefValue{AbstractStreamException}}  # the recorded exception (`Sset_exception`)
+    locks::Int                          # lock count (`S__lock`)
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
         ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing,
-        -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing
+        -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0
     )
 end
 
@@ -1572,6 +1573,23 @@ Sclose(s::IOSTREAM)::Int = S__close(s, 0)
 # PORT: pl-stream.c Sgcclose
 "Close `s` as the garbage collector does, `flags` as `S__close` takes them: 0, or -1 on error (pl-stream.c)."
 Sgcclose(s::IOSTREAM, flags::Int)::Int = S__close(s, SIO_CLOSE_GC | flags)
+
+# PORT: pl-stream.c S__lock
+# DIVERGES: no mutex (`SUNLOCK` is empty); `Sunlock` is the release-time step of the kernel and does not count
+# `locks` down, so a caller that locks writes the unbuffered stream out by calling `Sunlock` as before.
+"Count a lock on `s`; an unbuffered output stream gets a `TMPBUFSIZE` buffer at the first: 0, or -1 for an erased stream or no buffer (pl-stream.c)."
+function S__lock(s::IOSTREAM)::Int
+    s.erased && return -1
+    if s.locks == 0
+        if (s.flags & (SIO_NBUF | SIO_OUTPUT)) == (SIO_NBUF | SIO_OUTPUT) &&
+           S__setbuf(s, nothing, TMPBUFSIZE) == -1
+            return -1
+        end
+    end
+    s.locks += 1
+    Sreference(s)
+    return 0
+end
 
 # PORT: pl-stream.c unallocStream
 # DIVERGES: nothing is freed (Julia's GC owns the stream, there is no mutex, no pending exception): the result says
