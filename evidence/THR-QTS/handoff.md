@@ -25,21 +25,53 @@ src/pl-thread.jl:2004), so the Float64 fold here matches it. j1 has `queue_messa
 `Threads.Condition`, with the messages as `record{T}` in a Vector (no `thread_message` list). create_thread_message there is
 `PL_record(ld, msgterm)`; this piece keeps upstream's struct and calls compileTermToHeap.
 
-## Blocked on the thread core (written down, not invented)
-- free_queue_symbol (pl-thread.c:5559): the value is a `message_queue*` and the body is `destroy_message_queue(q); PL_free(q)`; main has
-  no `message_queue` struct, no `destroy_message_queue`, no queue table with a `free_symbol` hook (`queueTable`, a pl-table `Table`
-  of the database).
-- queue_message (4600): reads and writes `queue->{max_size,size,head,tail,sequence_next,waiting,waiting_var,wait_for_drain,destroyed,
-  cond_var}`; needs `dispatch_cond_wait` / `cv_timedwait` (4841, 4896), the wait types `QUEUE_WAIT_DRAIN`, the `CV_*` and `MSG_WAIT_*`
-  codes, `cv_signal`/`cv_broadcast` and `is_signalled_unblocked`.
-- wait_queue_message (5349): needs queue_message, `PL_handle_signals` (thread-signal side) and the queue term for the existence error.
-- The five J functions of the map's row 1 (cv_timedwait, dispatch_cond_wait, get_message_queue, get_message_queue_unlocked,
-  release_message_queue) need the same core plus the queue table and `L_THREAD` use on the queue lookup.
-Design question for the dispatcher: the message_queue struct and its waits are the design of the thread line (ReentrantLock +
-Condition, a `Timer` for the timed wait); a faithful struct (head/tail linked list of `thread_message`) differs from j1's Vector. The
-next piece needs a ruling on which one main takes.
+## Piece 2 (THR-QMQ, audit ruling D-1268 (1)): the queue as upstream has it
+Commits cd31c691f (src, manifest, architecture row) and 23324e482 (test). Upstream's linked list (head/tail of `thread_message`), NOT j1's
+Vector of records; j1 (src/pl-queue.jl, src/pl-incl.jl:2987) was read, nothing taken from it. All in src/pl-thread.jl, appended.
+Ported, each `# PORT: pl-thread.c <name>` (`as <julia name>` where it differs):
+- `message_queue{T}` (pl-thread.h:187): head, tail, sequence_next, id (`Union{Nothing,T}`), size, max_size, waiting, waiting_var,
+  wait_for_drain, anonymous/initialized/destroyed/type, mutex (ReentrantLock), cond_var, drain_var (`nothing` unless max_size != 0),
+  gc_mutex. Zero-state constructor `message_queue{T}()` (ORIGINAL) then `init_message_queue!(q, max_size)`.
+- constants QTYPE_THREAD/QTYPE_QUEUE, QUEUE_WAIT_READ/DRAIN (Int, not an @enum), MSG_WAIT_INTR/TIMEOUT/DESTROYED, CV_READY/MAYBE/
+  TIMEDOUT/INTR, RETRY_BLOCK (Float64 sentinel -1.0).
+- `queue_message!`, `wait_queue_message`, `get_message!` (needed: the mid-queue unlink; the scan, the key skip, the `seen` sequence
+  check, unify + foreignWakeup, unlink under gc_mutex, drain signal), `destroy_message_queue!`, `free_queue_symbol`.
+- `cv_timedwait` (POSIX branch, a Timer + `wait(cond)`; the `fired` flag counts a Timer wake as timed out), `dispatch_cond_wait`,
+  `cv_signal`, `cv_broadcast`, `cv_destroy` (no-op). One DIVERGES block states the synchronisation fold (lock/condition/timespec as
+  Float64 / `Union{Nothing,Float64}` deadlines / Int results); each function's marker names it.
+- Manifest rows (test/static_analysis_manifest.jl, `must_not_allocate = false`), docs/architecture.md pl-thread row.
+- Test: test/thread/test_message_queue_class_a_swipl.jl (`TERM TYPES PER CHUNK: ALL`, single-threaded; swipl cannot be asked for
+  internals, said in the header). Also fixed the older test's helper: `_qt_engine` returned the first term reference, the file indexes
+  `t + i`; it returns `t - 1` now (a term reference r is the slot r + 1).
+Left for the next piece (outside the brief): `destroy_thread_message_queue`, `peek_message`, `sizeof_message_queue`, `thread_send_message`, the
+thread_get_message predicates, `process_deadline_options` (j1 has a Float64 form), `unify_queue`, `unlocked_message_queue_create`.
 
-## First-run risks
+## Blocked on the thread core (stubs named in src/pl-thread.jl; nothing invented beyond them)
+- `is_signalled_unblocked(ld)` is THR-T1's (src/pl-inline.jl, `is_signalled(ld) && ld.critical == 0`), no stub here. Used by cv_timedwait, queue_message!, get_message!.
+- `_set_thread_alert!(ld, queue, wait)` and `_clear_thread_alert!(ld)`: no-ops standing for `LD->thread.alert.obj.queue/type`
+  (alert_channel is not in PL_local_data on main), so `alertThread` could not find a waiting thread.
+- The queue table (`queueTable`, a pl-table with a `free_symbol` hook, `queueTable_mutex`): `free_queue_symbol` exists, nothing registers
+  it. `get_message_queue`, `get_message_queue_unlocked`, `release_message_queue`, `unlocked_message_queue_create`, `unify_queue` need
+  the table and the `L_THREAD`-held lookup.
+- `PL_handle_signals` exists (a signal-side stand-in); with no signal source a wait never returns `CV_INTR` here.
+- A wait that needs a second thread (a notifier on another OS thread, `alertThread` interrupting a wait) is the thread core's test.
+
+## First-run risks (piece 2)
+- `Threads.Condition` over a `ReentrantLock`: `notify` and `wait` need the lock held by the calling task; every call site holds
+  `queue.mutex`. The test takes it with `lock(q.mutex) do ... end`.
+- `cv_timedwait`'s closure over `cond`, `fired` and the Timer allocates; the manifest row says `false`. JET may flag the
+  `Union{Nothing,Float64}` arguments or `queue.drain_var::Threads.Condition`; the type assertion is the upstream invariant (drain_var is
+  made when max_size != 0 and `wait_for_drain` / the drain branch only run then).
+- `get_message!` assumes `PL_open_foreign_frame` returns the id the other `PL_*_foreign_frame` calls take (pl-wam.jl:551-580) and that
+  `PL_recorded` fills a fresh `PL_new_term_ref`. `ld.exception_term` is an Int (0: none).
+- `PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), qterm)` in `wait_queue_message`: tested with `ld2.exception_term != 0` only.
+- Test timings: three rows wait real time (0.05 s deadline, 0.01 s retry slices, a 0.05 s notifier task). The deadline row asserts
+  `time() - t0 >= 0.04` (the timespec fold is Float64 of the wall clock; a clock step could break it).
+- `message_queue{T}()` is an external constructor with `where`; `id::Union{Nothing,T}`.
+- Test: the term-ref indexes (`_mq_ref`: `PL_new_term_ref` then slot `r + 1`) and `LK._PL_get_arg(ld, 1, r, x)` are read from the source,
+  never run. If `_mq_engine`'s frame is not enough room for ~30 refs, the first row fails at `PL_new_term_ref`.
+
+## First-run risks (piece 1)
 - `_timespec_split` returns a tuple and the manifest rows say `false` for allocation; AllocCheck may flag `get_current_timespec`
   (WallTime's Ref) and nothing else.
 - `Int64 % UInt32` in timespec_msecs wraps as intended; `_deref_loc(ld, -(t+1))` as pl-fli.jl:233 does it.
@@ -53,6 +85,7 @@ next piece needs a ruling on which one main takes.
   pl-thread.jl and pl-index.jl's getIndexOfTerm).
 
 ## First-run order
-tools/warm.sh fmt; tools/warm.sh check; tools/warm.sh file test/thread/test_queue_timeout_class_a_swipl.jl on the three term types
-(LOGICKERNEL_TERM=reference|alt|alt_interned); test/test_type_discipline.jl; JET via test/test_static_analysis.jl (the manifest);
-port_check --write-inventory; tools/pkgtest_way.sh test/thread/test_queue_timeout_class_a_swipl.jl.
+tools/warm.sh fmt; tools/warm.sh check; tools/warm.sh file test/thread/test_queue_timeout_class_a_swipl.jl AND test/thread/test_message_queue_class_a_swipl.jl, each on the three
+term types (LOGICKERNEL_TERM=reference|alt|alt_interned); test/test_type_discipline.jl; JET via test/test_static_analysis.jl (the manifest);
+port_check --write-inventory; tools/pkgtest_way.sh on each of the two thread test files, one at a time.
+Mutants (gate step): TARGETS list both thread test files and every file that reaches the queue code (pl-thread.jl, pl-index.jl getIndexOfTerm).
