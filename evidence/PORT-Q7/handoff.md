@@ -1,6 +1,6 @@
 # PORT-Q7 handoff (src/os/pl-file.c class A)
 
-Branch wip/port-q7 off origin/main 6ef672048. Edit-only: nothing was run (no Julia). Code commit 27cc6f2fb.
+Branch wip/port-q7 off origin/main 6ef672048. Edit-only: nothing was run (no Julia). Code commit 87f18d43c (was 27cc6f2fb before its message was rewritten).
 The code commit's message was rewritten in PORT-Q7b (subject + body + trailer); the branch is unpushed.
 
 ## Ported (src/os/pl-file.jl; SIO_TRYLOCK in src/os/pl-stream.jl)
