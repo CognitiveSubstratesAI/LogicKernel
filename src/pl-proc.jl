@@ -510,6 +510,9 @@ function setDynamicDefinition!(
     return _setDynamicDefinition!(gd, def, isdyn)
 end
 
+# PORT: pl-proc.c setDynamicDefinition_unlocked as _setDynamicDefinition!
+# DIVERGES: the `PLFLAG_PROTECT_STATIC_CODE` refusal (`ERR_MODIFY_STATIC_PREDICATE` when a static predicate with clauses is made
+# dynamic) is not here: this function has no `ld` to raise the error in, and the flag is false by default.
 # ORIGINAL (TAB1 TB5): the body of both `setDynamicDefinition!` methods; `gd === nothing` selects the 2-argument `freeCodesDefinition!`.
 function _setDynamicDefinition!(
     gd::Union{Nothing, PL_global_data{T}}, def::Definition{T}, isdyn::Bool
@@ -1127,6 +1130,22 @@ function maybeUnregisterDirtyDefinition!(
         unregisterDirtyDefinition!(gd, def)
     end
     return nothing
+end
+
+# PORT: pl-proc.c activePredicate
+# DIVERGES: the NULL-terminated array `defs` that `predicates_in_use()` returns (NULL when none) is a vector or `nothing`;
+# definitions are compared by identity (`===`), as the pointers are. Its one upstream caller, `gcClauseRefs`, is not ported:
+# a clause reference the clause GC unlinks is left to Julia's garbage collector (no `lingering` list, src/pl-incl.jl).
+"Whether `def` is one of `defs`, the predicates some thread runs (pl-proc.c)."
+function activePredicate(
+    defs::Union{Nothing, AbstractVector{Definition{T}}}, def::Definition{T}
+)::Bool where {T}
+    if defs !== nothing
+        for d in defs
+            d === def && return true
+        end
+    end
+    return false
 end
 
 # PORT: pl-proc.c pl_garbage_collect_clauses
@@ -2602,6 +2621,18 @@ function pl_abolish1(ld::PL_local_data{T}, spec::term_t)::foreign_t where {T}
     _PL_get_arg(ld, 2, plain, arity)
 
     return do_abolish(gd, ld, gd.modules[m], name, arity)
+end
+
+# PORT: pl-proc.c pl_require
+# (FRG("$require", 1, pl_require, META), pl-ext.c:133)
+# DIVERGES: the database is the query's (`_query_gd`); `get_procedure` returns the procedure or `nothing`.
+"`'\$require'(:Spec)`: resolve the predicate `Spec` names, else define it (pl-proc.c)."
+function pl_require(ld::PL_local_data{T}, pred::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    if get_procedure(gd, ld, pred, GP_RESOLVE) === nothing
+        return get_procedure(gd, ld, pred, GP_DEFINE) === nothing ? FFALSE : FTRUE
+    end
+    return FTRUE
 end
 
 # PORT: pl-proc.c pl_garbage_collect_clauses as pl_garbage_collect_clauses0

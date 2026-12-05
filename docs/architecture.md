@@ -7133,6 +7133,8 @@ What PR1 adds (written edit-only; nothing was compiled or run when this was writ
   branches (an imported link is replaced by a fresh definition, a foreign predicate is made normal, a thread-local one is refused with `permission_error`, a normal one has its
   clauses erased and its flags reset), then `get_arity`, `do_abolish`, `pl_abolish`, `pl_abolish1`; the entries `abolish/1` (META|ISO), `abolish/2` (META) and
   `garbage_collect_clauses/0` (pl-ext.c:125, 126, 171; the Julia function `pl_garbage_collect_clauses!` was there already) are in the `foreigns` table of src/pl-ext.jl.
+- **SURGE-S11 (pl-proc.c).** `pl_require` (`'$require'/1`, META, pl-ext.c:133: `get_procedure` with `GP_RESOLVE`, else `GP_DEFINE`; entry in the `foreigns` table after `$c_current_predicate`/2) and `activePredicate`
+  (a vector of definitions or `nothing`; its caller `gcClauseRefs` and the `lingering` list are not ported). `setDynamicDefinition_unlocked` is `_setDynamicDefinition!` (marker added; the `protect_static_code` refusal is left out, no `ld`).
 - **Two enumerations.** `'$c_current_predicate'/2` (non-deterministic, module-sensitive; `PL_strip_module_nocreate`: a qualifier that names no module makes the strip FAIL,
   pl-modul.c SM_NOCREATE) and `current_predicate/1` (the module and predicate enumerations, `Name/Arity` and `Name//Arity`, the super chain of a bound module). Their state is a
   record in a pool of the local data (`cur_pred_enum`, `cur_enum{T}`; `ld.cur_pred_enums`, `ld.cur_enums`, counted by `live_states`), the redo context its index; a cut frees it.

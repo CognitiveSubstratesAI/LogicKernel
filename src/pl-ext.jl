@@ -55,6 +55,7 @@ const foreigns = (
         "\$c_current_predicate", 2, pl_current_predicate,
         PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC
     ),
+    PL_extension("\$require", 1, pl_require, PL_FA_TRANSPARENT),               # META (pl-ext.c:133)
     PL_extension("repeat", 0, pl_repeat, PL_FA_NONDETERMINISTIC | PL_FA_ISO),
     PL_extension("fail", 0, pl_fail, PL_FA_ISO),
     PL_extension("true", 0, pl_true, PL_FA_ISO),

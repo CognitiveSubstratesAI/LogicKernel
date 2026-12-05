@@ -1500,6 +1500,7 @@ function _manifest_index(T)
         (LK.ddi_add_access_gen!, Tuple{DDI, UInt64}, true),
         (LK.ddi_is_garbage, Tuple{DDI, UInt64, C}, true),
         (LK.ddi_oldest_generation, Tuple{DDI}, true),
+        (LK.activePredicate, Tuple{Nothing, D}, true), (LK.activePredicate, Tuple{Vector{D}, D}, true),   # SURGE-S11
         (LK.registerDirtyDefinition!, Tuple{GD, D}, false),
         (LK.unregisterDirtyDefinition!, Tuple{GD, D}, false),
         (LK.maybeUnregisterDirtyDefinition!, Tuple{GD, D}, false),
@@ -2491,6 +2492,7 @@ function _manifest_index(T)
         (LK.do_abolish, Tuple{GD, LD, MOD, Int, Int}, false),
         (LK.pl_abolish, Tuple{LD, Int, Int}, false),
         (LK.pl_abolish1, Tuple{LD, Int}, false),
+        (LK.pl_require, Tuple{LD, Int}, false),                                         # SURGE-S11
         (LK.pl_garbage_collect_clauses0, Tuple{LD}, false),
         (LK.PL_strip_module_nocreate, Tuple{GD, LD, Int, Int}, false),
         (LK._cp_get_functor, Tuple{LD, Int}, false),
