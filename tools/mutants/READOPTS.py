@@ -25,10 +25,12 @@ TARGETS = [
     "test/core_lang/test_push_flag_swipl.jl",
     "test/test_type_discipline.jl",
 ]
-# NARROWED (audit D-1248 (2)): RDOPT-A3 (declared equivalent: it must survive, and a survivor's run is doubled by the reach pass, so its
+# NARROWED (audit D-1248 (2), D-1250 (3)): RDOPT-A3 (declared equivalent: it must survive, and a survivor's run is doubled by the reach pass, so its
 # six read files ran 42 minutes) names the one file that reaches atom_text_has_non_ascii: unicode_atoms(reject) is read only there
-# (rt325, rt327, rt331, rt332, rt334). RDOPT-A1 and RDOPT-N4 keep TARGETS: in that file they do not fail a test, they never end
-# (read_clause's retry after the refused end token, pl-read.jl read_clause), see evidence/READOPTS-NARROW/loop.txt.
+# (rt325, rt327, rt331, rt332, rt334). RDOPT-A1 and RDOPT-N4 (the answer "true for every text") are narrowed to the same file and declare
+# `expect="hang", site="read_clause"` (the G1GC1 precedent, tools/mutants/G1GC1.py G1GC1-K12): in that file they do not fail a test, they never
+# end (read_clause refuses the end token after a refused atom and retries it, pl-read.jl read_clause). The cut reads "caught (hang)" only when
+# the SIGQUIT stack tail of the cut shows read_clause; a bare cut stays a blocking TIMEOUT.
 NARROW = [TS]
 R = "src/pl-read.jl"
 P = "src/os/pl-prologflag.jl"
@@ -38,10 +40,11 @@ TM = "        rd.unicode_atoms = mode\n    elseif rd.unicode_atoms == S_UATOMS_N
 CM = "            rd.unicode_atoms = mode\n        elseif rd.unicode_atoms == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true)\n"
 
 
-def m(id, old, new, file=R, equivalent=None, targets=None):
+def m(id, old, new, file=R, equivalent=None, targets=None, **extra):
     d = dict(id=id, file=file, old=old, new=new, targets=targets or TARGETS)
     if equivalent is not None:
         d["equivalent"] = equivalent
+    d.update(extra)                              # expect= / site= (a mutant that must hang, tools/mutate_ci.py)
     return d
 
 
@@ -49,7 +52,8 @@ MUTANTS = [
     # ── pl-read.c atom_text_has_non_ascii ──
     m("RDOPT-A1 atom_text_has_non_ascii answers true for every text (KILL rt325: reject on f(X))",
       "        b[i] >= 0x80 && return true\n    end\n    return false\n",
-      "        b[i] >= 0x80 && return true\n    end\n    return true\n"),
+      "        b[i] >= 0x80 && return true\n    end\n    return true\n",
+      targets=NARROW, expect="hang", site="read_clause"),
     m("RDOPT-A2 atom_text_has_non_ascii answers false for every text (KILL rt327, rt332, rt334)",
       "        b[i] >= 0x80 && return true\n    end\n    return false\n",
       "        b[i] >= 0x80 && return false\n    end\n    return false\n"),
@@ -69,7 +73,8 @@ MUTANTS = [
       "        c >= 0x300 && PL_wcwidth(c) < 0 && return true\n"),
     m("RDOPT-N4 atom_text_not_in_nfc answers true for every text (KILL rt324, rt328, rt338: error reads f(X) and a precomposed atom)",
       "        c >= 0x300 && PL_wcwidth(c) < 1 && return true\n    end\n    return false\n",
-      "        c >= 0x300 && PL_wcwidth(c) < 1 && return true\n    end\n    return true\n"),
+      "        c >= 0x300 && PL_wcwidth(c) < 1 && return true\n    end\n    return true\n",
+      targets=NARROW, expect="hang", site="read_clause"),
     # ── pl-read.c get_token, the policy at `functor:` ──
     m("RDOPT-G1 get_token: the error mode checks nothing (KILL rt329, rt333, rt335)",
       "    if rd.unicode_atoms == S_UATOMS_ERROR           # switch",
