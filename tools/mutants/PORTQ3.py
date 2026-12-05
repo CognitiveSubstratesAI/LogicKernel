@@ -1,0 +1,43 @@
+# ORIGINAL: PORT-Q3's mutant list; swipl-devel has no mutant list.
+# tools/mutants/PORTQ3.py - the mutation battery of the class-A ports of pl-trie.c (release_trie_value, gen_state_leaf, clear_trie_gen_state, destroy_ukey_state, block_index). Run ONCE, in CI (.github/workflows/mutation.yml). NOT RUN, written edit-only on wip/port-q3 (nothing compiled): no verdict is known, no mutant is declared equivalent. Format: tools/mutate_drive.py's: id, file, old (EXACTLY once, counted by a python3 script), new, targets.
+# NOT MUTATED, with the reason: the call of destroy_ukey_state! at the end of unify_trie_path! and unify_trie_term: the state is local to the caller and unread after it, so dropping the call changes no verdict (an equivalent mutant by construction).
+# TARGETS (audit D-0238): every test file that mentions a trie predicate, a table or release_value (git grep over test/, the manifest excluded), plus test_trie_class_a_swipl.jl.
+TARGETS = ['test/core_lang/test_det_ssu_swipl.jl', 'test/core_lang/test_g1c_wiring_swipl.jl', 'test/core_lang/test_g1gc_safe_points.jl', 'test/core_lang/test_q10b_swipl.jl', 'test/core_lang/test_tabling_abolish_bulk_upstream_swipl.jl', 'test/core_lang/test_tabling_abolish_delay_deps_upstream_swipl.jl', 'test/core_lang/test_tabling_abolish_depending_table_upstream_swipl.jl', 'test/core_lang/test_tabling_abolish_swipl.jl', 'test/core_lang/test_tabling_abstract_completion_upstream_swipl.jl', 'test/core_lang/test_tabling_answer_insert_upstream_swipl.jl', 'test/core_lang/test_tabling_answer_subsumption_upstream_swipl.jl', 'test/core_lang/test_tabling_answers_swipl.jl', 'test/core_lang/test_tabling_delay_after_simplify_upstream_swipl.jl', 'test/core_lang/test_tabling_drop_intermediate_upstream_swipl.jl', 'test/core_lang/test_tabling_events_swipl.jl', 'test/core_lang/test_tabling_idg_sets_upstream_swipl.jl', 'test/core_lang/test_tabling_idg_swipl.jl', 'test/core_lang/test_tabling_incr_answer_subsumption_upstream_swipl.jl', 'test/core_lang/test_tabling_incr_dyn_nodes_upstream_swipl.jl', 'test/core_lang/test_tabling_incr_retractall_upstream_swipl.jl', 'test/core_lang/test_tabling_incr_subsumptive_upstream_swipl.jl', 'test/core_lang/test_tabling_mono_reuse_upstream_swipl.jl', 'test/core_lang/test_tabling_mono_subsumptive_upstream_swipl.jl', 'test/core_lang/test_tabling_monotonic_lazy_upstream_swipl.jl', 'test/core_lang/test_tabling_monotonic_swipl.jl', 'test/core_lang/test_tabling_monotonic_upstream_swipl.jl', 'test/core_lang/test_tabling_reeval_exceptions_upstream_swipl.jl', 'test/core_lang/test_tabling_reeval_upstream_swipl.jl', 'test/core_lang/test_tabling_reeval_wfs_upstream_swipl.jl', 'test/core_lang/test_tabling_restraint_wb_swipl.jl', 'test/core_lang/test_tabling_simplify_completed_upstream_swipl.jl', 'test/core_lang/test_tabling_tabled_shortest_path_upstream_swipl.jl', 'test/core_lang/test_tabling_tabling_upstream_a_swipl.jl', 'test/core_lang/test_tabling_tabling_upstream_c_swipl.jl', 'test/core_lang/test_tabling_tb4rows2_swipl.jl', 'test/core_lang/test_tabling_tb4rows_swipl.jl', 'test/core_lang/test_tabling_tb5rows_swipl.jl', 'test/core_lang/test_tabling_tb6rows_swipl.jl', 'test/core_lang/test_tabling_tb7_wb.jl', 'test/core_lang/test_tabling_tb7rows_swipl.jl', 'test/core_lang/test_tabling_tb8rows_swipl.jl', 'test/core_lang/test_tabling_tb9rows_swipl.jl', 'test/core_lang/test_tabling_tbl_sdg_upstream_swipl.jl', 'test/core_lang/test_tabling_transaction_nested_swipl.jl', 'test/core_lang/test_tabling_transaction_swipl.jl', 'test/core_lang/test_tabling_transaction_wb_swipl.jl', 'test/core_lang/test_tabling_triech_swipl.jl', 'test/core_lang/test_tabling_variant_swipl.jl', 'test/core_lang/test_tabling_w2_swipl.jl', 'test/core_lang/test_tabling_wfs_swipl.jl', 'test/core_lang/test_tabling_wfs_upstream_swipl.jl', 'test/core_lang/test_trie_attvar_swipl.jl', 'test/core_lang/test_trie_class_a_swipl.jl', 'test/core_lang/test_trie_compiled_swipl.jl', 'test/core_lang/test_trie_gen_swipl.jl', 'test/core_lang/test_trie_preds_swipl.jl', 'test/core_lang/test_trie_property_idg_swipl.jl', 'test/core_lang/test_trie_swipl.jl', 'test/db/test_boot_image_swipl.jl']
+MUTANTS = [
+    dict(id='PORTQ3-A release_trie_value destroys a trie that has a symbol (pl-trie.c release_trie_value: the symbol keeps it) [row: release_trie_value, test_trie_class_a_swipl.jl]',
+         file='src/pl-trie.jl', targets=TARGETS,
+         old='    if symbol != 0\n        # PL_unregister_atom(symbol): no atom reference counts\n    else\n        trie_destroy(gd, t)\n    end\n',
+         new='    trie_destroy(gd, t)\n'),
+    dict(id='PORTQ3-B release_trie_value never destroys a trie without a symbol (pl-trie.c release_trie_value: trie_destroy) [row: release_trie_value, test_trie_class_a_swipl.jl]',
+         file='src/pl-trie.jl', targets=TARGETS,
+         old='    else\n        trie_destroy(gd, t)\n    end\n    return nothing\nend\n\n# PORT: pl-trie.c release_value',
+         new='    else\n        nothing\n    end\n    return nothing\nend\n\n# PORT: pl-trie.c release_value'),
+    dict(id='PORTQ3-C release_value does not release the answer trie of a trie pointer value (pl-trie.c release_value: release_trie_value) [row: release_trie_value, test_trie_class_a_swipl.jl]',
+         file='src/pl-trie.jl', targets=TARGETS,
+         old='        release_trie_value(gd, valueTriePtr(tr.registry, value))\n',
+         new='        nothing\n'),
+    dict(id='PORTQ3-D gen_state_leaf reads the choice below the top (pl-trie.c gen_state_leaf: top[-1]) [row: gen_state_leaf, test_trie_class_a_swipl.jl]',
+         file='src/pl-trie.jl', targets=TARGETS,
+         old='@inline gen_state_leaf(st::trie_gen_state)::Int = st.choices[st.nch].child\n',
+         new='@inline gen_state_leaf(st::trie_gen_state)::Int = st.choices[max(st.nch - 1, 1)].child\n'),
+    dict(id='PORTQ3-E clear_trie_gen_state does not clear the state (pl-trie.c clear_trie_gen_state: clear_trie_state) [row: clear_trie_gen_state, test_trie_class_a_swipl.jl]',
+         file='src/pl-trie.jl', targets=TARGETS,
+         old='    clear_trie_state!(gd, pool, k)\n    return FTRUE\nend\n',
+         new='    return FTRUE\nend\n'),
+    dict(id='PORTQ3-F clear_trie_gen_state answers false (pl-trie.c clear_trie_gen_state: return true) [row: clear_trie_gen_state, test_trie_class_a_swipl.jl]',
+         file='src/pl-trie.jl', targets=TARGETS,
+         old='    clear_trie_state!(gd, pool, k)\n    return FTRUE\nend\n',
+         new='    clear_trie_state!(gd, pool, k)\n    return FFALSE\nend\n'),
+    dict(id='PORTQ3-G destroy_ukey_state! keeps the variables (pl-trie.c destroy_ukey_state: discardBuffer(&state->vars)) [row: destroy_ukey_state, test_trie_class_a_swipl.jl]',
+         file='src/pl-trie.jl', targets=TARGETS,
+         old='    empty!(st.vars)\n    empty!(st.attrs)\n    empty!(st.astack)\n',
+         new='    empty!(st.attrs)\n    empty!(st.astack)\n'),
+    dict(id='PORTQ3-H destroy_ukey_state! keeps the argument stack (pl-trie.c destroy_ukey_state: aTop restored) [row: destroy_ukey_state, test_trie_class_a_swipl.jl]',
+         file='src/pl-trie.jl', targets=TARGETS,
+         old='    empty!(st.vars)\n    empty!(st.attrs)\n    empty!(st.astack)\n',
+         new='    empty!(st.vars)\n    empty!(st.attrs)\n'),
+    dict(id="PORTQ3-I block_index returns a copy of the index (pl-trie.c block_index: the block's own words; index_entry would write into the copy) [row: block_index, test_trie_class_a_swipl.jl and test_trie_swipl.jl]",
+         file='src/pl-trie.jl', targets=TARGETS,
+         old='@inline block_index(b::trie_children_block)::Vector{UInt32} = b.index\n',
+         new='@inline block_index(b::trie_children_block)::Vector{UInt32} = copy(b.index)\n'),
+]
