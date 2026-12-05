@@ -1990,6 +1990,11 @@ function _manifest_index(T)
         (LK.Suser_error, Tuple{LD}, false),
         (LK.Scurin, Tuple{LD}, false),
         (LK.Scurout, Tuple{LD}, false),
+        (LK.Sinput, Tuple{LD}, false),                    # PORT-Q6: pl-stream.c S__iob on the engine's standard streams
+        (LK.Soutput, Tuple{LD}, false),
+        (LK.Serror, Tuple{LD}, false),
+        (LK.S__getiob, Tuple{LD}, false),
+        (LK.Sname, Tuple{LD, LK.IOSTREAM}, false),
         (LK.isSinput, Tuple{LK.IOSTREAM}, false),         # CLOSESTREAM (pl-file.c closeStream's `s == Sinput`)
         (LK.isSoutputOrSerror, Tuple{LK.IOSTREAM}, false),
         (LK.standardStreamIndexFromName, Tuple{LD, T}, false),
@@ -7402,6 +7407,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Swrite_buffer, Tuple{Nothing, Vector{UInt8}, Int64, Int64}, false),
     (LK.Swrite_tty, Tuple{LK.Sjulia_io, Vector{UInt8}, Int64, Int64}, false),
     (LK.Sseek_memfile64, Tuple{LK.memfile, Int64, Int64}, false),
+    # PORT-Q6: pl-stream.c S__lock (the rest of the class A rows are STREAM2's)
+    (LK.S__lock, Tuple{LK.IOSTREAM}, false),
     (LK.Sseterr, Tuple{LK.IOSTREAM, UInt32, Nothing}, false),
     (LK.Sseterr, Tuple{LK.IOSTREAM, UInt32, String}, false),
     (LK.Sungetc, Tuple{Int64, LK.IOSTREAM}, false),
