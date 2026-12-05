@@ -9,7 +9,7 @@ None of the 14 rows had a marker or another implementation (`git grep -w` over s
 no row). Two were used inline without their own function: `init_copy_vars` (copyRecordToGlobal built the
 copy_info with `zeros`) and `init_cycle` (a comment in compileTermToHeap). Nothing "already ported under another name".
 
-## Ported (src/pl-rec.jl, commit 487b69509), 14 functions + 1 struct
+## Ported (src/pl-rec.jl, commit 6af7eaefd (code, manifest, test and this file in one commit)), 14 functions + 1 struct
 addChars, addAtomValue (after addWord), init_cycle (before unvisit), record_data (struct) + discard_record_data +
 readSizeInt (after compileTermToHeap), init_copy_vars + free_copy_vars (after copy_info), fetchFloat, fetchChars,
 skipAtom, skipLong, unregister_atom_rec (after fetchWord's neighbours), initRecords + cleanupRecords (before
