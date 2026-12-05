@@ -225,6 +225,7 @@ _manifest_per_type(T) = (
         false
     ),
     (LK.compareStandard_cells, Tuple{LK.PL_local_data{T}, Int, Int, Bool}, false),
+    (LK.compareStandardOrder_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),   # PORT-Q1
     (LK._identical_atomic, Tuple{LK.PL_local_data{T}, Int, T}, false),
     # the occurs check on cells (L1d step 2): the visited stack may grow; the boundary allocates
     (LK.var_occurs_in_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),
@@ -249,6 +250,13 @@ _manifest_per_type(T) = (
     (LK.ph_ground_cells, Tuple{LK.PL_local_data{T}, Int, Bool}, false),
     (LK.ground_cells, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.visitedWord_cells, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.visited_cells, Tuple{LK.PL_local_data{T}, Int}, false),                     # PORT-Q1
+    (LK.initvisited, Tuple{LK.PL_local_data{T}}, false),
+    (LK.empty_visited, Tuple{LK.PL_local_data{T}}, false),
+    (LK.initCyclic, Tuple{LK.PL_local_data{T}}, false),
+    (LK.ph_visited_functor_cells, Tuple{LK.PL_local_data{T}, Int, Bool}, false),
+    (LK.PL_is_ground, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.PL_is_acyclic, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK._grow_tv_seen!, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.unvisit_cells, Tuple{LK.PL_local_data{T}}, true),
     (LK._new_term_ref_word!, Tuple{LK.PL_local_data{T}, UInt64}, false),
@@ -1939,6 +1947,7 @@ function _manifest_index(T)
             (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for f in (
                 LK.pl_unify2_va, LK.pl_not_unify2_va, LK.pl_unify_with_occurs_check2_va,
                 LK.pl_equal2_va, LK.pl_same_term2_va, LK.pl_compare3_va,
+                LK.pl_term_id2_va, LK.pl_unbind_template1_va, LK.pl_var_number2_va,   # PORT-Q1
                 LK.pl_partial_compare3_va,
                 LK.pl_can_compare2_va,
                 LK.pl_std_lt2_va, LK.pl_std_leq2_va, LK.pl_std_gt2_va, LK.pl_std_geq2_va,   # (L1d-1)

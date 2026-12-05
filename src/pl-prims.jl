@@ -633,6 +633,35 @@ function pl_numbervars4_va(
     return FFALSE
 end
 
+# PORT: pl-prims.c var_number as pl_var_number2_va
+# (PRED_IMPL("var_number", 2, var_number, 0))
+# DIVERGES: `FUNCTOR_isovar1` is looked up in the database's functor table (`'\$VAR'/1`); `isInteger(*a)` is a
+# value word of an integer — a tagged one or a stored one (`PL_is_integer`'s test) — and the atomic unified is its term.
+"`var_number(@Term, -Number)`: `Term` is `'\$VAR'(N)` with `N` an atom or an integer; `Number` is `N` (pl-prims.c)."
+function pl_var_number2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    k, w, _ = _deref_loc(ld, -(A1 + 1))                     # Word p = valTermRef(t); deRef(p)
+    if k == DU_WORD && _is_gcompound(w)                     # isTerm(*p)
+        f = valPtr(w)                                       # Functor f = valueTerm(*p)
+        isovar = _atom_word!(ld, mk_sym(T, Symbol("\$VAR")))
+        if ld.gstack[f] == lookupFunctorDef(ld.functors, isovar, 1)   # FUNCTOR_isovar1
+            ka, wa, _ = _deref_loc(ld, f + 1)               # Word a = &f->arguments[0]; deRef(a)
+            is_int = false                                  # isInteger(*a): tagged or stored
+            if ka == DU_VALUE
+                is_int = isTaggedIntW(wa) || isInteger(_indirect_value(ld, wa))
+            end
+            if (ka == DU_WORD && isAtomW(wa)) || is_int     # isAtom(*a) || isInteger(*a)
+                return PL_unify_atomic(ld, A2, _loc_atomic(ld, ka, wa)) ? FTRUE : FFALSE
+            end
+        end
+    end
+
+    return FFALSE
+end
+
 # ═════════════════════════════════════════════════════════════════════════════════════════════════
 # UNIFICATION (pl-prims.c)
 # ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -642,7 +671,7 @@ end
 # compounds, link the first to the second; a compound met again resolves through its link, and a
 # pair that resolves to ONE compound is already being unified — so `X = f(X), Y = f(Y), X = Y`
 # terminates. Links are reset whether the unification succeeds or fails. (`initCyclic` only sets a
-# segstack's unit size upstream; there is nothing to port.) On the cells: `_link_cells!`,
+# segstack's unit size upstream; ours is a no-op.) On the cells: `_link_cells!`,
 # `_exit_cycles!`, `_cycle_root` (below).
 
 # ── unify ────────────────────────────────────────────────────────────────────────────────────────
@@ -817,6 +846,14 @@ function unify_simple_cells(
     end
     (_is_gcompound(w1) && _is_gcompound(w2)) && return DO_COMPOUND   # tag(w1) == TAG_COMPOUND
     return BOOLEX_FALSE                             # two atoms, or an atom and a compound
+end
+
+# PORT: pl-prims.c initCyclic
+# DIVERGES: nothing to prepare: upstream sets the link stack's `unit_size` (`sizeof(Word)`); `ld.cycle_cells`
+# is a typed vector. The walks assert it empty at their start (`@assert isempty(ld.cycle_cells)`).
+"Prepare the cycle link stack of `ld` for a walk (pl-prims.c `initCyclic`): a no-op here."
+function initCyclic(ld::PL_local_data)::Nothing
+    return nothing
 end
 
 # PORT: pl-prims.c linkTermsCyclic as _link_cells!
@@ -1654,6 +1691,20 @@ The standard order of the terms at locations `l1`, `l2` (pl-prims.c `compareStan
 compareStandard_cells(ld::PL_local_data{T}, l1::Int, l2::Int, eq::Bool) where {T} =
     compare_std_cells(ld, l1, l2, eq ? CMP_MODE_EQUAL : CMP_MODE_ORDER)
 
+# PORT: pl-prims.c compareStandardOrder as compareStandardOrder_cells
+# DIVERGES: on locations; `compare_std_cells` never answers `CMP_INCOMPARABLE` in order mode (its own
+# DIVERGES: the `incomparable` flag's `error` value is not carried), so the pair `*c1`, `*c2` upstream fills
+# is never produced and is not returned.
+"""
+    compareStandardOrder_cells(ld, l1, l2) -> Int
+
+The standard order of the terms at locations `l1`, `l2` for callers that cannot raise an exception during
+the comparison, such as sorting (pl-prims.c `compareStandardOrder`).
+"""
+function compareStandardOrder_cells(ld::PL_local_data{T}, l1::Int, l2::Int)::Int where {T}
+    return compare_std_cells(ld, l1, l2, CMP_MODE_ORDER)    # compare_std(p1, p2, CMP_MODE_ORDER, c1, c2)
+end
+
 # ORIGINAL: pl-vmi.c B_EQ_VC's `*v1 == c` on a location: the atomic constant `c` (a clause literal,
 # a term) against what the location holds — an unbound cell or a compound is never identical to it;
 # an atom word or a stored value by `compare_primitives` in equality mode (SWI's identity).
@@ -2126,6 +2177,25 @@ function pl_same_term2_va(
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
     return PL_same_term(ld, A1, A2) ? FTRUE : FFALSE
+end
+
+# PORT: pl-prims.c term_id as pl_term_id2_va
+# (PRED_IMPL("$term_id", 2, term_id, 0))
+# DIVERGES: the id is the compound's POSITION on the global stack less one — upstream's `(Word)f-gBase`, the
+# offset of its functor cell from the stack's base, whose first cell is position 1 here.
+"`'\$term_id'(+Compound, -Id)`: `Id` identifies the compound by where it lives on the global stack (pl-prims.c)."
+function pl_term_id2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    k, w, _ = _deref_loc(ld, -(A1 + 1))                     # Word t1 = valTermRef(A1); deRef(t1)
+    if k == DU_WORD && _is_gcompound(w)                     # isTerm(*t1)
+        f = valPtr(w)                                       # Functor f = valueTerm(*t1)
+        return PL_unify_int64(ld, A2, f - 1) ? FTRUE : FFALSE   # (Word)f-gBase
+    end
+
+    return PL_type_error(ld, "compound", A1) ? FTRUE : FFALSE
 end
 
 # PORT: pl-prims.c compare as pl_compare3_va
@@ -3127,6 +3197,13 @@ function pl_ground1_va(
     return ground_cells(ld, -(A1 + 1)) == 0 ? FTRUE : FFALSE    # ground(valTermRef(A1)) == NULL
 end
 
+# PORT: pl-prims.c PL_is_acyclic
+# DIVERGES: on the cells (`is_acyclic_cells`), which returns a Bool: no MEMORY_OVERFLOW, so no ERR_NOMEM branch.
+"Whether term reference `t` holds an acyclic term (pl-prims.c)."
+function PL_is_acyclic(ld::PL_local_data{T}, t::term_t)::Bool where {T}
+    return is_acyclic_cells(ld, -(t + 1))                   # is_acyclic(valTermRef(t)) == true
+end
+
 # PORT: pl-prims.c acyclic_term as pl_acyclic_term1_va
 # (PRED_IMPL("acyclic_term", 1, acyclic_term, PL_FA_ISO))
 # DIVERGES: `PL_is_acyclic` on the cells (`is_acyclic_cells`); no MEMORY_OVERFLOW.
@@ -3480,7 +3557,37 @@ function pl_compound_name_arguments3_va(
     return PL_error(ld, ERR_TYPE, mk_sym(T, :compound), t) ? FTRUE : FFALSE
 end
 
+# PORT: pl-prims.c unbind_template as pl_unbind_template1_va
+# (PRED_IMPL("$unbind_template", 1, unbind_template, 0); used by foreach/2)
+# DIVERGES: the cell a template argument references is reset by writing the unbound word (`setVar`), on the
+# global stack's cells; an argument that is no reference — upstream's `isRef(w)` — is a `type_error(template, A1)`.
+"""
+`'\$unbind_template'(+Template)`: `Template` is `v(A1, A2, ...)` whose arguments reference the cells of another term
+(or an atom); make those cells unbound again, without trailing (pl-prims.c).
+"""
+function pl_unbind_template1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
 
+    k, w, _ = _deref_loc(ld, -(A1 + 1))                     # Word p = valTermRef(A1); deRef(p)
+    if k == DU_WORD && _is_gcompound(w)                     # isTerm(*p)
+        f = valPtr(w)                                       # Functor f = valueTerm(*p)
+        arity = arityFunctor(ld.functors, ld.gstack[f])
+        for i in 1:arity
+            c = ld.gstack[f + i]                            # word w = f->arguments[i]
+            if isRef(c)
+                ld.gstack[unRef(c)] = word(0)               # Word tp = unRef(w); setVar(*tp)
+            else
+                return PL_type_error(ld, "template", A1) ? FTRUE : FFALSE
+            end
+        end
+    elseif !(k == DU_WORD && isAtomW(w))                    # !isAtom(*p)
+        return PL_type_error(ld, "template", A1) ? FTRUE : FFALSE
+    end
+
+    return FTRUE
+end
 
 # PORT: pl-prims.c term_variables
 # DIVERGES: `tail` 0 is "no tail", as upstream's. `flags`: TV_ATTVAR, TV_ATTS (AV6), TV_SINGLETON, TV_SHARED
@@ -3738,6 +3845,13 @@ const FUNCTOR_colon2 = builtin_functor("colon", 2)
     return false
 end
 
+# PORT: pl-prims.c ph_visited as ph_visited_functor_cells
+# DIVERGES: on the functor cell at global position `c` (upstream: `&f->definition`); `ph_visited_cells` is
+# the one function of upstream's `ph_visited` and `ph_visitedWord`, so this is its other name.
+"Whether the compound whose functor cell is at global position `c` was visited in this phase (pl-prims.c)."
+function ph_visited_functor_cells(ld::PL_local_data, c::Int, mark::Bool)::Bool
+    return ph_visited_cells(ld, c, mark)                    # Word p = &f->definition; ph_visitedWord(p, ph)
+end
 
 # PORT: pl-prims.c ph_ground as ph_ground_cells
 # DIVERGES: on locations, the one-sided cell agenda (`ld.walk_agenda`); returns the first cell that
@@ -3777,6 +3891,28 @@ function ground_cells(ld::PL_local_data{T}, l::Int)::Int where {T}
     return rc1
 end
 
+# PORT: pl-prims.c PL_is_ground
+# DIVERGES: the local data is an argument (upstream's `GET_LD`); `valTermRef(t)` is the location `-(t + 1)`.
+"Whether term reference `t` holds a ground term: no unbound or attributed variable (pl-prims.c)."
+function PL_is_ground(ld::PL_local_data{T}, t::term_t)::Bool where {T}
+    return ground_cells(ld, -(t + 1)) == 0                  # ground(valTermRef(t)) == NULL
+end
+
+# PORT: pl-prims.c initvisited
+# DIVERGES: nothing to prepare: upstream sets the visit stack's `unit_size` (`sizeof(Word)`);
+# `ld.cycle_vstack` is a typed vector, empty between walks.
+"Prepare the visit stack of `ld` for a walk (pl-prims.c `initvisited`): a no-op here."
+function initvisited(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-prims.c empty_visited
+# (upstream's `O_DEBUG` check: `assert(empty_visited())`)
+"Whether the visit stack of `ld` is empty (pl-prims.c `empty_visited`)."
+function empty_visited(ld::PL_local_data)::Bool
+    return isempty(ld.cycle_vstack)                         # emptySegStack(&LD->cycle.vstack)
+end
+
 # PORT: pl-prims.c visitedWord as visitedWord_cells
 # DIVERGES: a FUNCTOR cell is marked in place (`set_marked`); a VARIABLE cell in `ld.tv_seen` (see the
 # section header). Both pushed on `ld.cycle_vstack`.
@@ -3794,6 +3930,13 @@ end
     end
     push!(ld.cycle_vstack, p)                               # pushSegStack(&LD->cycle.vstack, p)
     return false
+end
+
+# PORT: pl-prims.c visited as visited_cells
+# DIVERGES: on the functor cell at global position `f` (upstream: `&f->definition`, the word's address).
+"Whether the compound whose functor cell is at global position `f` was visited; marks it if not (pl-prims.c)."
+function visited_cells(ld::PL_local_data, f::Int)::Bool
+    return visitedWord_cells(ld, f)                         # Word p = &f->definition
 end
 
 # ORIGINAL: the side vector grows to cover position `p` (new entries false); it never shrinks.
@@ -5332,6 +5475,7 @@ const PL_predicates_from_prims = (
     PL_extension("==", 2, pl_equal2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("\\==", 2, pl_nonequal2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("same_term", 2, pl_same_term2_va, PL_FA_VARARGS),       # (L1f f1c)
+    PL_extension("\$term_id", 2, pl_term_id2_va, PL_FA_VARARGS),
     PL_extension("compare", 3, pl_compare3_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("partial_compare", 3, pl_partial_compare3_va, PL_FA_VARARGS),
     PL_extension("?=", 2, pl_can_compare2_va, PL_FA_VARARGS),
@@ -5345,7 +5489,9 @@ const PL_predicates_from_prims = (
     PL_extension(
         "compound_name_arguments", 3, pl_compound_name_arguments3_va, PL_FA_VARARGS
     ),
+    PL_extension("\$unbind_template", 1, pl_unbind_template1_va, PL_FA_VARARGS),
     PL_extension("numbervars", 4, pl_numbervars4_va, PL_FA_VARARGS),     # (L1d step 7a, D-0016)
+    PL_extension("var_number", 2, pl_var_number2_va, PL_FA_VARARGS),
     PL_extension("term_variables", 2, pl_term_variables2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("term_variables", 3, pl_term_variables3_va, PL_FA_VARARGS),
     PL_extension("\$term_attvar_variables", 2, pl_term_attvar_variables2_va, PL_FA_VARARGS),   # (AV6)
