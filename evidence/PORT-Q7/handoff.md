@@ -1,8 +1,7 @@
 # PORT-Q7 handoff (src/os/pl-file.c class A)
 
 Branch wip/port-q7 off origin/main 6ef672048. Edit-only: nothing was run (no Julia). Code commit 27cc6f2fb.
-NOTE: that commit's message came out as ONE long subject line (the heredoc had no blank line after the subject);
-the next agent should `git commit --amend` it to subject + blank + body + the Co-Authored-By line (branch is unpushed).
+The code commit's message was rewritten in PORT-Q7b (subject + body + trailer); the branch is unpushed.
 
 ## Ported (src/os/pl-file.jl; SIO_TRYLOCK in src/os/pl-stream.jl)
 setFileNameStream_unlocked (setFileNameStream now calls it; no getStreamContext call, the name table needs none),
@@ -22,25 +21,23 @@ $push_input_context (push_input_context / pl_push_input_context1_va), $pop_input
 $set_source_location (set_source_location / pl_set_source_location2_va), get_byte/1,2 (get_byte2, pl_get_byte*_va), get_char/1,2
 (get_char2), get_code/1,2 (get_code2), peek_byte/char/code 1,2 (peek, pl_peek_*_va), open/3,4 (openStream, pl_open3/4_va).
 
-## NOT done: the test file (owed)
-Write test/files/test_file_class_a_swipl.jl (header `TERM TYPES PER CHUNK: ALL` style as test/foreign/test_fli_class_a_swipl.jl in lk-portq5;
-engine from `_rdb(...)` in test/core_lang/rules_common.jl, db.ld has initIO'd streams). Plan, expected values already taken from swipl 10.1.20:
-- put/1,2 through `_rcall(db, goal)` with the current output a `Sopenmem(bufp, sizep, "w")` stream (encoding ENC_UTF8), alias via
-  `LK.aliasStream(gd, s, sym)`: put(97) -> "a"; put(233) -> bytes C3 A9; put(foo) -> exception type_error(character,foo);
-  put(-1) -> type_error(character_code,-1); put(_) -> instantiation_error; put(nostream,97) -> existence_error(stream,nostream);
-  put(1,97) -> domain_error(stream_or_alias,1); put(user_input,97) -> permission_error(write,stream,user_input);
-  put(alias, 98) writes "b".
-- PL_get_stream_handle: `user_output` -> Suser_output(ld); `foo` -> nothing + existence_error(stream,foo); integer 1 -> domain_error(stream_or_alias,1);
-  a blob from PL_unify_stream(ld, t, s) -> s. PL_get_stream_from_blob(ld, a, SIO_INPUT) on an output-only blob -> nothing +
-  permission_error(read,stream,<blob>) (swipl: get_char on a null stream); with SIO_NOERROR -> nothing and no exception.
-- symbol_not_a_stream -> false + domain_error(stream_or_alias, foo); newline_domain_error(ld, detect, "detect only allowed for input streams") ->
-  false + domain_error(newline, detect) (swipl: open(F,write,S,[newline(detect)])).
-- setFileNameStream_unlocked/fileNameStream round trip; `''` and `nothing` forget; getExistingStreamContext: nothing for a fresh Sopenmem,
-  the number after getStreamContext, non-nothing for the standard streams.
-- referenceStandardStreams/unreferenceStandardStreams: `.references` delta per distinct stream = number of SNO_* indices holding it.
-- PL_acquire_stream: s, then nothing after Sclose (magic SIO_CMAGIC); PL_current_input/output === Scurin/Scurout, nothing when unset or closed;
-  _PL_stream(ld, 1) === Suser_output(ld), _PL_stream(ld, SNO_PROTOCOL) === nothing; PL_release_stream_noerror true.
-Mutant rows: none written yet.
+## Test file and mutants (PORT-Q7b, edit-only, nothing run)
+test/files/test_file_class_a_swipl.jl is written (header `TERM TYPES PER CHUNK: ALL`, engine `_rdb` from rules_common.jl): put/1,2 rows through `_rcall`
+with the current output a UTF-8 `Sopenmem` stream (values and errors from swipl 10.1.20, in the file header), PL_get_stream_handle, PL_get_stream_from_blob
+(flags, SIO_NOERROR, alias atoms for the formals; a stream blob checks only "an exception is pending"), symbol_not_a_stream, newline_domain_error,
+setFileNameStream_unlocked / setFileNameStream, getExistingStreamContext, _PL_stream(s), PL_current_input/output, PL_acquire_stream,
+PL_release_stream_noerror, reference/unreferenceStandardStreams, the SH_NOPAIR / SH_TRYLOCK / SIO_TRYLOCK constants.
+tools/mutants/PORTQ7.py: 13 mutants (A-M), `old` counted exactly once in src/os/pl-file.jl by a python3 script, TARGETS listed in its header, with the
+reasons for what is NOT mutated (setFileNameStream_unlocked: every consulting test reaches it; the NOPAIR line; the clear-exception branch).
+
+## The boot-image count is DERIVED, not measured
+test/db/test_boot_image_swipl.jl `_BI_KERNEL_MISSING_FOREIGN` 187 -> 185 comes from reading the .out (put/1,2 are two foreign rows), not from a run: the first Julia
+run measures it and may correct it. Any parallel step that registers or removes foreign rows touches the same constant and will conflict on that line.
+
+## Possible first-run failures of the new test file
+- `_q7_row` expects the put/1,2 answer line to be `put(97)` etc. (the goal as `_rcanonical` writes it) and an error as `exception(<formal>)`.
+- Foreign-frame use: each direct-API testset opens one foreign frame (`PL_open_foreign_frame`) and never discards it (as test_fli_class_a_swipl.jl).
+- A test file that writes the standard streams' `references`: the deltas assume `IO_streams` holds the user streams in the current slots (the testset sets them).
 
 ## First-run risks
 - JuliaFormatter (margin 92) may reflow the new one-line forms; run tools/warm.sh fmt first.
