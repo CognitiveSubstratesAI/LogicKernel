@@ -2792,6 +2792,40 @@ function _manifest_index(T)
         # THR-QTS — pl-thread.c create_thread_message, free_thread_message (src/pl-thread.jl)
         (LK.create_thread_message, Tuple{LD, Int}, false),
         (LK.free_thread_message!, Tuple{LK.thread_message{T}}, false),
+        # THR-QTS — pl-thread.c message queue: struct, init/destroy, queue_message, wait_queue_message, get_message, waits (src/pl-thread.jl)
+        (LK.init_message_queue!, Tuple{LK.message_queue{T}, Int}, false),
+        (LK.destroy_message_queue!, Tuple{LK.message_queue{T}}, false),
+        (LK.free_queue_symbol, Tuple{Any, LK.message_queue{T}}, false),
+        (LK.cv_signal, Tuple{Threads.Condition}, false),
+        (LK.cv_broadcast, Tuple{Threads.Condition}, false),
+        (LK.cv_destroy, Tuple{Threads.Condition}, false),
+        (LK._set_thread_alert!, Tuple{LD, LK.message_queue{T}, Int}, false),
+        (LK._clear_thread_alert!, Tuple{LD}, false),
+        (
+            LK.cv_timedwait,
+            Tuple{LD, LK.message_queue{T}, Threads.Condition, Union{Nothing, Float64}, Union{Nothing, Float64}},
+            false,
+        ),
+        (
+            LK.dispatch_cond_wait,
+            Tuple{LD, LK.message_queue{T}, Int, Union{Nothing, Float64}, Union{Nothing, Float64}},
+            false,
+        ),
+        (
+            LK.queue_message!,
+            Tuple{LD, LK.message_queue{T}, LK.thread_message{T}, Union{Nothing, Float64}, Union{Nothing, Float64}},
+            false,
+        ),
+        (
+            LK.wait_queue_message,
+            Tuple{LD, Int, LK.message_queue{T}, LK.thread_message{T}, Union{Nothing, Float64}, Union{Nothing, Float64}},
+            false,
+        ),
+        (
+            LK.get_message!,
+            Tuple{LD, LK.message_queue{T}, Int, Union{Nothing, Float64}, Union{Nothing, Float64}},
+            false,
+        ),
         # BOOTPRED — pl-dict.c: representation, lookup, ordering, creation (src/pl-dict.jl)
         (LK.dict_functor, Tuple{LD, Int}, false),
         (LK.is_dict_functor, Tuple{LD, UInt64}, false),

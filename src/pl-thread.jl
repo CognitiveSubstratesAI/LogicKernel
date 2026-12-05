@@ -19,7 +19,10 @@
 # Since THR-T3 the current engine: the task-local slot (`GLOBAL_LD`, `TLD_set_LD`, `GET_LD`), `PL_thread_self()`, `PL_current_engine`, `PL_set_engine`, `_PL_switch_engine`, `_PL_reset_engine`, `PL_thread_attach_engine` and `PL_thread_destroy_engine`. `ld` stays an argument everywhere else; the slot is written only at attach, `PL_set_engine` and thread start, never by `PL_next_solution`.
 # Since THR-QTS the timespec helpers of the message-queue code (`timespec_*`, `get_current_timespec`,
 # `carry_timespec_nanos`) and the message record of a queue (`thread_message`, `create_thread_message`,
-# `free_thread_message`); the queue itself, its table and its waits are written by the thread core.
+# `free_thread_message`), the queue itself as upstream has it (`message_queue`, a linked list of `thread_message`s, with
+# `init_message_queue!`, `queue_message!`, `wait_queue_message`, `get_message!`, `destroy_message_queue!`, `free_queue_symbol`) over a
+# `ReentrantLock` and `Threads.Condition` (`cv_timedwait`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`). The queue table, the
+# thread struct, the alert channel and the predicates are written by the thread core (two stubs stand in for the alert record).
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -931,4 +934,468 @@ function timespec_add_double(ts::Float64, tmo::Float64)::Float64
     (isfinite(tmo) && abs(tmo) < 9.0e18) || return ts + tmo
     sec, nsec = _timespec_split(tmo)
     return carry_timespec_nanos(ts + (Float64(sec) + Float64(nsec) / 1000000000.0))
+end
+
+# ── the message queue (pl-thread.h:187-210 and pl-thread.c:4515-5260, 5349-5385, 5559-5566 at the pin) ─────────
+#
+# THE SYNCHRONISATION FOLD (every DIVERGES below names it): upstream's `simpleMutex` (a `pthread_mutex_t`) is a `ReentrantLock`, and
+# its `pthread_cond_t` / `CONDITION_VARIABLE` is a `Threads.Condition` over the queue's lock (`cond_var` for readers, `drain_var`
+# for writers); `cv_init`, `cv_destroy` and `simpleMutexInit/Delete` have nothing to free (the garbage collector owns them).
+# `pthread_cond_timedwait` has no Julia form: `cv_timedwait` starts a `Timer` that broadcasts on the condition at the end of the
+# slice and waits; the wait timed out iff the wall clock has reached the slice's end when it returns. The broadcast also wakes the
+# other waiters of that condition (a spurious wake: each rescans its queue and waits again, as after upstream's `CV_MAYBE`). A
+# timespec is the Float64 of seconds (see the timespec helpers above); `struct timespec *deadline` / `*retry` are
+# `Union{Nothing, Float64}` (`nothing`: NULL); `RETRY_BLOCK`, upstream's `(struct timespec *)1`, is the Float64 sentinel -1.0 (a
+# retry interval is never negative). A C `int` result that is `true`/`false` or a `MSG_WAIT_*` code is an `Int` (1, 0, -1 .. -3).
+# The pieces of the thread core that main does not have are the named stubs `_set_thread_alert!` and `_clear_thread_alert!`
+# below; `is_signalled_unblocked` is THR-T1's (src/pl-inline.jl) (handoff "Blocked on the thread core").
+
+# PORT: pl-thread.h QTYPE_THREAD as QTYPE_THREAD
+"`message_queue.type`: the input queue of a thread (pl-thread.h)."
+const QTYPE_THREAD = UInt8(0)
+# PORT: pl-thread.h QTYPE_QUEUE as QTYPE_QUEUE
+"`message_queue.type`: a message queue made by `message_queue_create/1,2` (pl-thread.h)."
+const QTYPE_QUEUE = UInt8(1)
+
+# PORT: pl-thread.c queue_wait_type as QUEUE_WAIT_READ
+# DIVERGES: the enum `queue_wait_type` is the two `Int` constants (no `@enum`: nothing hashes a wait type).
+"`dispatch_cond_wait`: wait for a message (pl-thread.c `QUEUE_WAIT_READ`)."
+const QUEUE_WAIT_READ = 0
+# PORT: pl-thread.c queue_wait_type as QUEUE_WAIT_DRAIN
+"`dispatch_cond_wait`: wait for the queue to drain (pl-thread.c `QUEUE_WAIT_DRAIN`)."
+const QUEUE_WAIT_DRAIN = 1
+
+# PORT: pl-thread.c MSG_WAIT_INTR as MSG_WAIT_INTR
+"`get_message`/`queue_message`: a thread-signal interrupted the wait (pl-thread.c)."
+const MSG_WAIT_INTR = -1
+# PORT: pl-thread.c MSG_WAIT_TIMEOUT as MSG_WAIT_TIMEOUT
+"`get_message`/`queue_message`: the deadline passed while waiting (pl-thread.c)."
+const MSG_WAIT_TIMEOUT = -2
+# PORT: pl-thread.c MSG_WAIT_DESTROYED as MSG_WAIT_DESTROYED
+"`get_message`/`queue_message`: the queue was destroyed while waiting (pl-thread.c)."
+const MSG_WAIT_DESTROYED = -3
+
+# PORT: pl-thread.h CV_READY as CV_READY
+"`cv_timedwait`: was signalled (pl-thread.h)."
+const CV_READY = 0
+# PORT: pl-thread.h CV_MAYBE as CV_MAYBE
+"`cv_timedwait`: might be signalled (pl-thread.h)."
+const CV_MAYBE = 1
+# PORT: pl-thread.h CV_TIMEDOUT as CV_TIMEDOUT
+"`cv_timedwait`: timed out (pl-thread.h)."
+const CV_TIMEDOUT = 2
+# PORT: pl-thread.h CV_INTR as CV_INTR
+"`cv_timedwait`: interrupted (pl-thread.h)."
+const CV_INTR = 3
+
+# PORT: pl-thread.c RETRY_BLOCK as RETRY_BLOCK
+# DIVERGES: the synchronisation fold (above): upstream's `((struct timespec *)1)`, wait in slices of 60 s, is the sentinel -1.0.
+"`retry_every` of `cv_timedwait`: wait in slices of 60 s (`signals(false)`) (pl-thread.c)."
+const RETRY_BLOCK = -1.0
+
+# PORT: pl-thread.h message_queue as message_queue
+# (pl-thread.h:187-210 at the pin: head, tail, sequence_next, id, size, max_size, waiting, waiting_var, wait_for_drain, the bit
+# fields anonymous / initialized / destroyed / type, mutex, cond_var, drain_var, gc_mutex)
+# DIVERGES: the synchronisation fold (above). `id` is the queue's atom (`nothing`: NULL_ATOM); `head`/`tail` are `thread_message`s
+# (`nothing`: NULL) of the linked list upstream has, NOT a vector of records; `size`, `max_size` and the three counts are `Int`
+# (`size_t`, `int`); `type` is a `UInt8` (the 2-bit field); `drain_var` is `nothing` until `init_message_queue!` is given a
+# `max_size` other than 0, as upstream. `gc_mutex` (`O_ATOMGC`) is kept: `get_message!` takes it around the unlink.
+"A message queue (pl-thread.h `struct message_queue`): a linked list of `thread_message`s from `head` to `tail`, its counts, its lock and conditions."
+mutable struct message_queue{T}
+    head::Union{Nothing, thread_message{T}}             # Head of message queue
+    tail::Union{Nothing, thread_message{T}}             # Tail of message queue
+    sequence_next::UInt64                               # next for sequence id
+    id::Union{Nothing, T}                               # Id of the queue
+    size::Int                                           # # terms in queue
+    max_size::Int                                       # Max # terms in queue
+    waiting::Int                                        # # waiting threads
+    waiting_var::Int                                    # # waiting with unbound
+    wait_for_drain::Int                                 # # threads waiting for write
+    anonymous::Bool                                     # <message_queue>(0x...)
+    initialized::Bool                                   # Queue is initialised
+    destroyed::Bool                                     # Thread is being destroyed
+    type::UInt8                                         # QTYPE_*
+    mutex::ReentrantLock                                # Message queue mutex
+    cond_var::Threads.Condition                         # condvar for reading
+    drain_var::Union{Nothing, Threads.Condition}        # condvar for writing
+    gc_mutex::ReentrantLock                             # Atom GC scanning synchronization
+end
+
+# ORIGINAL: the zeroed struct `memset(queue, 0, sizeof(*queue))` leaves, before `init_message_queue!` (C allocates the memory
+# apart from the initialisation; a Julia struct needs its lock and condition at construction).
+function message_queue{T}() where {T}
+    m = ReentrantLock()
+    return message_queue{T}(
+        nothing, nothing, UInt64(0), nothing, 0, 0, 0, 0, 0, false, false, false,
+        QTYPE_THREAD, m, Threads.Condition(m), nothing, ReentrantLock()
+    )
+end
+
+# PORT: pl-thread.c init_message_queue as init_message_queue!
+# (pl-thread.c:5206-5218 at the pin: memset 0, `max_size`, the two mutexes, `cv_init(cond_var)`, `cv_init(drain_var)` when
+# `max_size != 0`, `initialized = true`)
+# DIVERGES: the synchronisation fold (above); the struct exists already (`message_queue{T}()`), so the memset is a reset of every
+# field and the locks are new objects.
+"Reset `queue` to an empty initialised queue of capacity `max_size` (0: unbounded) (pl-thread.c `init_message_queue`)."
+function init_message_queue!(queue::message_queue, max_size::Int)::Nothing
+    queue.head = nothing
+    queue.tail = nothing
+    queue.sequence_next = UInt64(0)
+    queue.id = nothing
+    queue.size = 0
+    queue.max_size = max_size
+    queue.waiting = 0
+    queue.waiting_var = 0
+    queue.wait_for_drain = 0
+    queue.anonymous = false
+    queue.destroyed = false
+    queue.type = QTYPE_THREAD
+    queue.mutex = ReentrantLock()                       # simpleMutexInit(&queue->mutex)
+    queue.gc_mutex = ReentrantLock()                    # simpleMutexInit(&queue->gc_mutex)
+    queue.cond_var = Threads.Condition(queue.mutex)     # cv_init(&queue->cond_var, NULL)
+    queue.drain_var = max_size != 0 ? Threads.Condition(queue.mutex) : nothing
+    queue.initialized = true
+    return nothing
+end
+
+# PORT: pl-thread.h cv_signal as cv_signal
+# DIVERGES: the synchronisation fold (above): `notify` wakes one waiter; the queue's lock must be held (as the mutex of a pthread
+# condition is, by the callers).
+"Wake one thread waiting on `cv` (pl-thread.h `cv_signal`)."
+function cv_signal(cv::Threads.Condition)::Nothing
+    notify(cv)
+    return nothing
+end
+
+# PORT: pl-thread.h cv_broadcast as cv_broadcast
+# DIVERGES: the synchronisation fold (above).
+"Wake every thread waiting on `cv` (pl-thread.h `cv_broadcast`)."
+function cv_broadcast(cv::Threads.Condition)::Nothing
+    notify(cv; all = true)
+    return nothing
+end
+
+# PORT: pl-thread.h cv_destroy as cv_destroy
+# DIVERGES: the synchronisation fold (above): a `Threads.Condition` has nothing to destroy.
+"Destroy the condition `cv` (pl-thread.h `cv_destroy`): nothing to do."
+cv_destroy(cv::Threads.Condition)::Nothing = nothing
+
+# STUB (blocked on the thread core): `LD->thread.alert.obj.queue = queue; LD->thread.alert.type = ALERT_QUEUE_RD/WR` of
+# `dispatch_cond_wait`: main has no `alert_channel` in `PL_local_data`, so no other thread can find the wait to wake it.
+function _set_thread_alert!(ld::PL_local_data{T}, queue::message_queue{T}, wait::Int)::Nothing where {T}
+    return nothing
+end
+
+# STUB (blocked on the thread core): `LD->thread.alert.type = 0; LD->thread.alert.obj.queue = NULL` (see `_set_thread_alert!`).
+function _clear_thread_alert!(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-thread.c cv_timedwait as cv_timedwait
+# (the POSIX branch, pl-thread.c:4838-4888 at the pin; the `__WINDOWS__` branch differs only in the API it calls)
+# DIVERGES: the synchronisation fold (above). Every path of upstream's `for(;;)` returns, so the loop runs once and is left out.
+# A slice end already past returns at once, without releasing the lock (`pthread_cond_timedwait` with a past `abstime`). `queue`
+# is read only by upstream's DEBUG output. The caller holds `cond`'s lock.
+"Wait on `cond` (its lock held) until notified, `deadline` or the end of the next retry slice; a `CV_*` code (pl-thread.c `cv_timedwait`)."
+function cv_timedwait(
+    ld::PL_local_data{T}, queue::message_queue{T}, cond::Threads.Condition,
+    deadline::Union{Nothing, Float64}, retry_every::Union{Nothing, Float64}
+)::Int where {T}
+    retry = if retry_every === nothing
+        0.25                                            # !retry_every: 0.25 s
+    elseif retry_every == RETRY_BLOCK
+        60.0                                            # TBD upstream: use pthread_cond_wait()
+    else
+        retry_every
+    end
+
+    now = get_current_timespec()
+    api_timeout = timespec_add(now, retry)              # get_current_timespec(&tmp_timeout); timespec_add(&tmp_timeout, retry_every)
+    final = false
+    if deadline !== nothing && timespec_cmp(api_timeout, deadline) >= 0
+        api_timeout = deadline
+        final = true                                    # api_timeout == deadline
+    end
+
+    timedout = true                                     # rc = pthread_cond_timedwait(cond, mutex, api_timeout)
+    if timespec_cmp(api_timeout, now) > 0
+        timer = Timer(timespec_diff(api_timeout, now)) do _
+            lock(cond)
+            try
+                notify(cond; all = true)
+            finally
+                unlock(cond)
+            end
+        end
+        try
+            wait(cond)
+        finally
+            close(timer)
+        end
+        timedout = timespec_cmp(get_current_timespec(), api_timeout) >= 0
+    end
+
+    if timedout                                         # case ETIMEDOUT
+        is_signalled_unblocked(ld) && return CV_INTR
+        final && return CV_TIMEDOUT
+        return CV_MAYBE
+    end
+    is_signalled_unblocked(ld) && return CV_INTR        # case 0
+    return CV_READY
+end
+
+# PORT: pl-thread.c dispatch_cond_wait as dispatch_cond_wait
+# (pl-thread.c:4895-4916 at the pin)
+# DIVERGES: the synchronisation fold (above); the alert record is the stubs `_set_thread_alert!` and `_clear_thread_alert!`.
+"Wait on the queue's `cond_var` (`QUEUE_WAIT_READ`) or `drain_var` (`QUEUE_WAIT_DRAIN`); a `CV_*` code (pl-thread.c)."
+function dispatch_cond_wait(
+    ld::PL_local_data{T}, queue::message_queue{T}, wait::Int,
+    deadline::Union{Nothing, Float64}, retry_every::Union{Nothing, Float64}
+)::Int where {T}
+    gd = _query_gd(ld)
+    _set_thread_alert!(ld, queue, wait)
+    cond = wait == QUEUE_WAIT_READ ? queue.cond_var : queue.drain_var::Threads.Condition
+    rc = cv_timedwait(ld, queue, cond, deadline, retry_every)
+    PL_LOCK(gd, L_ALERT)
+    _clear_thread_alert!(ld)
+    PL_UNLOCK(gd, L_ALERT)
+    return rc
+end
+
+# PORT: pl-thread.c queue_message as queue_message!
+# (pl-thread.c:4600-4688 at the pin; the `#ifdef O_PLMT` branches only)
+# DIVERGES: the synchronisation fold (above); returns an `Int` (1: queued, or a `MSG_WAIT_*` code). Left out: the
+# `if ( !LD ) { Sdprintf("Forced exit ..."); exit(1); }` of the `CV_INTR` arm (an engine always exists here) and the DEBUG output.
+"""
+    queue_message!(ld, queue, msgp, deadline, retry) -> Int
+
+Append the message `msgp` to `queue` (its lock held), first waiting for it to drain while it is full; 1, or `MSG_WAIT_INTR`,
+`MSG_WAIT_TIMEOUT`, `MSG_WAIT_DESTROYED` (pl-thread.c `queue_message`).
+"""
+function queue_message!(
+    ld::PL_local_data{T}, queue::message_queue{T}, msgp::thread_message{T},
+    deadline::Union{Nothing, Float64}, retry::Union{Nothing, Float64}
+)::Int where {T}
+    if queue.max_size > 0 && queue.size >= queue.max_size
+        queue.wait_for_drain += 1
+        while queue.size >= queue.max_size
+            rc = dispatch_cond_wait(ld, queue, QUEUE_WAIT_DRAIN, deadline, retry)
+            if rc == CV_INTR
+                if is_signalled_unblocked(ld)           # thread-signal
+                    queue.wait_for_drain -= 1
+                    return MSG_WAIT_INTR
+                end
+            elseif rc == CV_TIMEDOUT
+                queue.wait_for_drain -= 1
+                return MSG_WAIT_TIMEOUT
+            else
+                @assert rc == CV_READY || rc == CV_MAYBE
+            end
+            if queue.destroyed
+                queue.wait_for_drain -= 1
+                return MSG_WAIT_DESTROYED
+            end
+        end
+        queue.wait_for_drain -= 1
+    end
+
+    queue.sequence_next += UInt64(1)
+    msgp.sequence_id = queue.sequence_next              # msgp->sequence_id = ++queue->sequence_next
+    if queue.head === nothing
+        queue.head = msgp
+        queue.tail = msgp
+    else
+        (queue.tail::thread_message{T}).next = msgp
+        queue.tail = msgp
+    end
+    queue.size += 1
+
+    if queue.waiting != 0
+        if queue.waiting > queue.waiting_var && queue.waiting > 1
+            cv_broadcast(queue.cond_var)
+        else
+            cv_signal(queue.cond_var)
+        end
+    end
+
+    return 1
+end
+
+# PORT: pl-thread.c wait_queue_message as wait_queue_message
+# (pl-thread.c:5349-5385 at the pin)
+# DIVERGES: `qterm` is a term reference, 0 for upstream's NULL (it names the queue in the existence error); returns a `Bool`.
+"Queue `msg` on `q` (its lock held), handling a thread-signal during the wait and a destroyed queue; true when queued (pl-thread.c)."
+function wait_queue_message(
+    ld::PL_local_data{T}, qterm::term_t, q::message_queue{T}, msg::thread_message{T},
+    deadline::Union{Nothing, Float64}, retry::Union{Nothing, Float64}
+)::Bool where {T}
+    while true
+        rc = queue_message!(ld, q, msg, deadline, retry)
+        if rc == MSG_WAIT_INTR
+            if PL_handle_signals(ld) >= 0
+                continue
+            end
+            return false
+        elseif rc == MSG_WAIT_DESTROYED
+            if qterm != 0
+                PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), qterm)
+            end
+            return false
+        elseif rc == MSG_WAIT_TIMEOUT
+            return false
+        end
+        @assert rc == 1
+        return true
+    end
+end
+
+# PORT: pl-thread.c get_message as get_message!
+# (pl-thread.c:4980-5113 at the pin; the `#ifdef O_PLMT` branches only)
+# DIVERGES: the synchronisation fold (above); returns an `Int` (1, 0 or a `MSG_WAIT_*` code). Left out: the QSTAT counters, the DEBUG
+# output, `markAtomsRecord` of an active atom GC (the kernel has no atom GC) and the `!LD` forced exit of the `CV_INTR` arm.
+# The queue's lock is held by the caller (it is released while the wait is in `cv_timedwait`).
+"""
+    get_message!(ld, queue, msg, deadline, retry) -> Int
+
+Unify `msg` with the first message of `queue` that unifies, unlinking that node from the list wherever it is, waiting for one
+while there is none; 1, 0 (failed, or an exception was raised), or `MSG_WAIT_INTR`, `MSG_WAIT_TIMEOUT`, `MSG_WAIT_DESTROYED`
+(pl-thread.c `get_message`).
+"""
+function get_message!(
+    ld::PL_local_data{T}, queue::message_queue{T}, msg::term_t,
+    deadline::Union{Nothing, Float64}, retry::Union{Nothing, Float64}
+)::Int where {T}
+    isvar = PL_is_variable(ld, msg) ? 1 : 0
+    key = isvar != 0 ? word(0) : getIndexOfTerm(ld, msg)
+    fid = PL_open_foreign_frame(ld)
+    seen = UInt64(0)
+
+    while true
+        msgp = queue.head
+        prev = nothing
+
+        queue.destroyed && return MSG_WAIT_DESTROYED
+
+        while msgp !== nothing
+            skip = false
+            if msgp.sequence_id < seen                  # Already seen
+                skip = true
+            else
+                seen = msgp.sequence_id
+                if key != 0 && msgp.key != 0 && key != msgp.key
+                    skip = true                         # fast search
+                end
+            end
+
+            if !skip
+                tmp = PL_new_term_ref(ld)
+                if !PL_recorded(ld, msgp.message::record{T}, tmp)
+                    PL_discard_foreign_frame(ld, fid)
+                    return raiseStackOverflow(ld, GLOBAL_OVERFLOW) ? 1 : 0
+                end
+
+                rc = PL_unify(ld, msg, tmp)
+                if rc
+                    ex = PL_new_term_ref(ld)
+                    rc = foreignWakeup(ld, ex)
+                    if !rc && !PL_is_variable(ld, ex)
+                        PL_raise_exception(ld, ex)
+                    end
+                end
+
+                if rc
+                    lock(queue.gc_mutex)                # see (*): AGC scanning
+                    try
+                        if prev !== nothing
+                            prev.next = msgp.next
+                            if prev.next === nothing
+                                queue.tail = prev
+                            end
+                        else
+                            queue.head = msgp.next
+                            if queue.head === nothing
+                                queue.tail = nothing
+                            end
+                        end
+                    finally
+                        unlock(queue.gc_mutex)
+                    end
+
+                    free_thread_message!(msgp)
+                    queue.size -= 1
+                    if queue.wait_for_drain != 0
+                        cv_signal(queue.drain_var::Threads.Condition)
+                    end
+
+                    PL_close_foreign_frame(ld, fid)
+                    return 1
+                elseif ld.exception_term != 0
+                    PL_close_foreign_frame(ld, fid)
+                    return 0
+                end
+
+                PL_rewind_foreign_frame(ld, fid)
+            end
+
+            prev = msgp
+            msgp = msgp.next
+        end
+
+        queue.waiting += 1
+        queue.waiting_var += isvar
+        rc = dispatch_cond_wait(ld, queue, QUEUE_WAIT_READ, deadline, retry)
+        if rc == CV_INTR
+            if is_signalled_unblocked(ld)               # thread-signal
+                queue.waiting -= 1
+                queue.waiting_var -= isvar
+                PL_discard_foreign_frame(ld, fid)
+                return MSG_WAIT_INTR
+            end
+        elseif rc == CV_TIMEDOUT
+            queue.waiting -= 1
+            queue.waiting_var -= isvar
+            PL_discard_foreign_frame(ld, fid)
+            return MSG_WAIT_TIMEOUT
+        else
+            @assert rc == CV_READY || rc == CV_MAYBE
+        end
+        queue.waiting -= 1
+        queue.waiting_var -= isvar
+    end
+end
+
+# PORT: pl-thread.c destroy_message_queue as destroy_message_queue!
+# (pl-thread.c:5148-5171 at the pin)
+# DIVERGES: the synchronisation fold (above): `simpleMutexDelete`, `cv_destroy` and the unlinking of the freed memory have nothing
+# to do; the `assert` is `@assert`. `head`, `tail` and `size` are left as they are (the memory of the queue is freed next).
+"Free the messages of `queue` and mark it uninitialised; the queue must have no waiting thread (pl-thread.c `destroy_message_queue`)."
+function destroy_message_queue!(queue::message_queue)::Nothing
+    if !queue.initialized
+        return nothing                                  # deallocation is centralised
+    end
+    queue.initialized = false
+
+    @assert queue.waiting == 0 && queue.wait_for_drain == 0
+
+    msgp = queue.head
+    while msgp !== nothing
+        nxt = msgp.next
+        free_thread_message!(msgp)
+        msgp = nxt
+    end
+
+    cv_destroy(queue.cond_var)
+    if queue.max_size > 0
+        cv_destroy(queue.drain_var::Threads.Condition)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c free_queue_symbol as free_queue_symbol
+# DIVERGES: the synchronisation fold (above); `PL_free(q)` is the garbage collector's; the key `name` is not read (upstream's
+# `(void)name`).
+"The `free_symbol` hook of the queue table: destroy the queue `q` its symbol held (pl-thread.c `free_queue_symbol`)."
+function free_queue_symbol(name, q::message_queue)::Nothing
+    destroy_message_queue!(q)                           # must this be synced?
+    return nothing
 end
