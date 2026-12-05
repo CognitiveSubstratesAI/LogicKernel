@@ -523,6 +523,69 @@ function PL_get_atom(ld::PL_local_data{T}, t::term_t)::Union{Nothing, T} where {
     return nothing
 end
 
+# PORT: pl-fli.c PL_get_atom_nchars
+# DIVERGES: returns the length and the text bytes of the atom (the atom record's own `length` and `name`: for a
+# text atom ISO Latin-1 bytes, for a wide atom `pl_wchar_t` units and the length in bytes, as upstream's
+# `a->length`), or `nothing`, where upstream writes them through `len` and `s` and returns a Bool; the bytes
+# are the atom's own vector (upstream's `a->name`), not a copy: read them to `length` only. On the WORDS
+# (`valHandle(t)`, `_deref_loc`).
+"The length and the text of the text atom term reference `t` holds, or `nothing` (an atom that is no text blob, or no atom) (pl-fli.c)."
+function PL_get_atom_nchars(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, Tuple{Int, Vector{UInt8}}} where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))                      # word w = valHandle(t)
+    if k == DU_WORD && isAtomW(w)                           # isAtom(w)
+        a = atomValue(ld.atoms, w)                          # Atom a = atomValue(w)
+        a.type.flags & PL_BLOB_TEXT != 0 && return (a.length, a.name)   # ison(a->type, PL_BLOB_TEXT)
+    end
+    return nothing
+end
+
+# ORIGINAL (PORT-Q5b): the interface symbol of the text atom `w` — the one `_atom_word!` recorded, else made from
+# the atom's ISO Latin-1 text and recorded (the atom was made by a C-style call, `lookupAtom` on bytes, that holds
+# no symbol yet; the symbol's text is read back to the same atom by `_atom_word!`, which stores its text canonical).
+"The interface symbol of the text atom word `w`, recorded in the database's store if it was none yet."
+function _text_atom_symbol!(ld::PL_local_data{T}, w::word)::T where {T}
+    i = indexAtom(w)
+    v = atomSymbol(ld.atom_symbols, i)
+    v === nothing || return v
+    a = atomValue(ld.atoms, w)
+    v = mk_sym(T, Symbol(join(Char(b) for b in view(a.name, 1:(a.length)))))
+    setAtomSymbol!(ld.atom_symbols, i, v)
+    return v
+end
+
+# PORT: pl-fli.c PL_new_atom_nchars
+# DIVERGES: the text is a byte vector of ISO Latin-1 text (upstream's `const char *s`), `len == -1` for
+# `(size_t)-1` (the length of `s`); returns the interface symbol of the atom (upstream's `atom_t` is the
+# atom's handle). NOT PORTED: the `initAtoms()` call (the table of `ld` is initialised with its database).
+"The atom whose text is the first `len` bytes of `s` (all of it for `len == -1`), made if there is none (pl-fli.c)."
+function PL_new_atom_nchars(
+    ld::PL_local_data{T}, len::Int, s::AbstractVector{UInt8}
+)::T where {T}
+    len == -1 && (len = length(s))                          # len == (size_t)-1: len = strlen(s)
+    w = lookupAtom(ld.atoms, s, len)                        # lookupAtom(s, len)
+    return _text_atom_symbol!(ld, w)
+end
+
+# PORT: pl-fli.c PL_atom_index
+# DIVERGES: the atom is its interface symbol (upstream: the handle), whose word `_atom_word!` makes.
+"The index of the atom `a` in the atom table (pl-fli.c; `indexAtom`)."
+PL_atom_index(ld::PL_local_data{T}, a::T) where {T} = indexAtom(_atom_word!(ld, a))
+
+# PORT: pl-fli.c PL_atom_from_index
+# DIVERGES: returns the atom's interface symbol (upstream: `a->atom`, the handle); a text atom with no symbol yet is
+# given one (`_text_atom_symbol!`); an atom that is no text atom, and has none recorded, is `nothing`. An index
+# with no atom is an error of `fetchAtomArray`, as upstream reads an unallocated block.
+"The atom at index `i` of the atom table (pl-fli.c; `fetchAtomArray`)."
+function PL_atom_from_index(ld::PL_local_data{T}, i::Int)::Union{Nothing, T} where {T}
+    a = fetchAtomArray(ld.atoms, i)                         # Atom a = fetchAtomArray(i)
+    v = atomSymbol(ld.atom_symbols, i)
+    v === nothing || return v                               # a->atom
+    a.type === text_atom && return _text_atom_symbol!(ld, a.atom)
+    return nothing
+end
+
 # ORIGINAL (R2 LB4 b2): the integer a `DU_VALUE` word that is not tagged holds, on a term type that tags no
 # integer. Upstream keeps every integer of the tagged range tagged, so its `int` and `unsigned int` readers
 # (swipl-devel cbf4e189 src/pl-fli.c:2004-2040) test the tag alone; a term type with no `Int64` payload
@@ -752,6 +815,35 @@ function PL_get_list(ld::PL_local_data{T}, l::term_t, h::term_t, t::term_t)::Boo
             a = valPtr(w) + 1                               # Word a = argTermP(w, 0)
             _slot_from_cell!(ld, h + 1, a)                  # setHandle(h, linkValI(a++))
             _slot_from_cell!(ld, t + 1, a + 1)              # setHandle(t, linkValI(a))
+            return true
+        end
+    end
+    return false
+end
+
+# PORT: pl-fli.c PL_get_head
+# DIVERGES: on the WORDS, as `PL_get_list` above: the head cell of the list cell `l` holds into `h` (`linkValI`
+# read by `_slot_from_cell!`).
+"Put the head of the list cell term reference `l` holds into `h` (pl-fli.c); false if it holds none."
+function PL_get_head(ld::PL_local_data{T}, l::term_t, h::term_t)::Bool where {T}
+    k, w, _ = _deref_loc(ld, -(l + 1))                      # word w = valHandle(l)
+    if k == DU_WORD
+        if _is_gcompound(w) && ld.gstack[valPtr(w)] == ld.functor_dot2   # isList(w)
+            _slot_from_cell!(ld, h + 1, valPtr(w) + 1)      # setHandle(h, linkValI(argTermP(w, 0)))
+            return true
+        end
+    end
+    return false
+end
+
+# PORT: pl-fli.c PL_get_tail
+# DIVERGES: on the WORDS, as `PL_get_list` above: the tail cell of the list cell `l` holds into `t`.
+"Put the tail of the list cell term reference `l` holds into `t` (pl-fli.c); false if it holds none."
+function PL_get_tail(ld::PL_local_data{T}, l::term_t, t::term_t)::Bool where {T}
+    k, w, _ = _deref_loc(ld, -(l + 1))                      # word w = valHandle(l)
+    if k == DU_WORD
+        if _is_gcompound(w) && ld.gstack[valPtr(w)] == ld.functor_dot2   # isList(w)
+            _slot_from_cell!(ld, t + 1, valPtr(w) + 2)      # setHandle(t, linkValI(argTermP(w, 1)))
             return true
         end
     end
@@ -1364,6 +1456,13 @@ PL_unify_float(ld::PL_local_data{T}, t::term_t, f::Float64) where {T} =
 PL_unify_integer(ld::PL_local_data{T}, t::term_t, i::Int) where {T} =
     unify_int64_ex(ld, t, i, false)
 
+# PORT: pl-fli.c PL_unify_pointer
+# DIVERGES: the kernel's "pointers" are integers (see `PL_get_pointer_ex`), so `pointerToInt(ptr)` is the identity and
+# `(int64_t)i` the integer itself; the answer is `unify_int64_ex(t, i, false)` as upstream: a non-integer `t` fails, no error.
+"Unify the term `t` references with the pointer `ptr` (an integer) (pl-fli.c)."
+PL_unify_pointer(ld::PL_local_data{T}, t::term_t, ptr::Int) where {T} =
+    unify_int64_ex(ld, t, ptr, false)
+
 # PORT: pl-fli.c unify_int64_ex
 # DIVERGES: on the WORDS (`valHandleP(t)`, `_deref_loc`, L1d step 7a): an integer past the tagged range
 # (or in a term type holding no `Int64`) is a value-table word (`put_int64`: upstream's indirect).
@@ -1518,6 +1617,52 @@ PL_cvt_o_single(ld::PL_local_data{T}, c::Float32, p::term_t) where {T} =
 "Unify the term `p` references with the atom `c` (pl-fli.c)."
 PL_cvt_o_atom(ld::PL_local_data{T}, c::T, p::term_t) where {T} = PL_unify_atom(ld, p, c)
 
+# PORT: pl-fli.c PL_cvt_o_address
+# (the argument order is upstream's: the address `address`, then the term reference `p`)
+# DIVERGES: the address is an integer (see `PL_unify_pointer`).
+"Unify the term `p` references with the pointer `address` (pl-fli.c)."
+PL_cvt_o_address(ld::PL_local_data{T}, address::Int, p::term_t) where {T} =
+    PL_unify_pointer(ld, p, address)
+
+# PORT: pl-fli.c PL_module_name
+# DIVERGES: the module's name is its symbol (`m.atom`; upstream's `atom_t` is its handle).
+"The name of the module `m` (pl-fli.c)."
+PL_module_name(m::module_t{T}) where {T} = m.atom
+
+# PORT: pl-fli.c _PL_cons_small_int
+# DIVERGES: returns the tagged word `consInt(v)` (upstream casts it to an `atom_t`, which a caller passes on as a
+# word); 0 when `v` is past the tagged range (`valInt(w) != v`), as upstream.
+"The tagged-integer word of `v`, or 0 if `v` does not fit the tag (pl-fli.c)."
+function _PL_cons_small_int(v::Int64)::word
+    w = consInt(v)
+    valInt(w) == v && return w
+    return word(0)
+end
+
+# PORT: pl-fli.c PL_utf8_strlen
+# DIVERGES: `s` is a byte vector and the count starts at its first byte (`utf8_strlen(s, 1, len)`).
+"The number of characters in the first `len` bytes of the UTF-8 text `s` (pl-fli.c)."
+PL_utf8_strlen(s::AbstractVector{UInt8}, len::Int)::Int = utf8_strlen(s, 1, len)
+
+# PORT: pl-fli.c sp_encoding
+# DIVERGES: a process-wide cell, as upstream's `static int` (not per database or engine); `Int` holds the `REP_*` flag.
+"The text representation `PL_cvt_*`'s Quintus/SICStus wrapper uses (pl-fli.c `sp_encoding`; starts as `REP_UTF8`)."
+const sp_encoding = Ref{Int}(Int(REP_UTF8))
+
+# PORT: pl-fli.c PL_cvt_encoding
+"The text representation of the Quintus/SICStus wrapper: a `REP_*` flag (pl-fli.c)."
+PL_cvt_encoding()::Int = sp_encoding[]
+
+# PORT: pl-fli.c PL_cvt_set_encoding
+"Set the wrapper's text representation to `enc` (`REP_ISO_LATIN_1`, `REP_UTF8` or `REP_MB`); false for any other value (pl-fli.c)."
+function PL_cvt_set_encoding(enc::Integer)::Bool
+    if enc == REP_ISO_LATIN_1 || enc == REP_UTF8 || enc == REP_MB
+        sp_encoding[] = Int(enc)                            # sp_encoding = enc
+        return true
+    end
+    return false
+end
+
 # PORT: pl-fli.c PL_compare
 "The standard order of the terms `t1` and `t2` reference: -1, 0 or 1 (pl-fli.c `PL_compare`)."
 PL_compare(ld::PL_local_data{T}, t1::term_t, t2::term_t) where {T} =
@@ -1579,6 +1724,21 @@ PL_foreign_context(h::control_t)::Int = reinterpret(Int, h.context)
 # DIVERGES: the pool index a `PL_retry_address` gave, where upstream's is the address.
 "The state index a `PL_retry_address` gave (pl-fli.c; `ForeignContextPtr`)."
 PL_foreign_context_address(h::control_t)::Int = Int(h.context >> FRG_REDO_BITS)
+
+# PORT: pl-fli.c PL_foreign_context_predicate
+# DIVERGES: the procedure (upstream's `predicate_t` is a `Procedure`), or `nothing` where the call set no predicate
+# (`h.predicate` is `nothing`: upstream reads a null `h->predicate`) or the module has no such procedure;
+# the functor is its name's `sym_key` and its arity, and the module is the database's (`gd.modules[def.module_]`).
+"The predicate a foreign predicate was called as (pl-fli.c; `isCurrentProcedure` of its definition's functor and module)."
+function PL_foreign_context_predicate(
+    ld::PL_local_data{T}, h::control_t{T}
+)::Union{Nothing, Procedure{T}} where {T}
+    def = h.predicate                                       # Definition def = h->predicate
+    def === nothing && return nothing
+    return isCurrentProcedure(                              # isCurrentProcedure(def->functor->functor, def->module)
+        def.functor_name, def.arity, _query_gd(ld).modules[def.module_]
+    )
+end
 
 # ORIGINAL (NF1, design D3): upstream's `allocForeignState`/`freeForeignState` on a typed pool.
 "A state record of `pool` for a new enumeration: its index (≥ 1); the record keeps its old values."

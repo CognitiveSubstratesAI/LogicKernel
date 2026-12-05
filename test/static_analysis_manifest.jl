@@ -937,6 +937,20 @@ function _manifest_index(T)
         (LK.PL_cvt_o_atom, Tuple{LD, T, Int}, false),
         (LK.PL_same_compound, Tuple{LD, Int, Int}, false),
         (LK.PL_get_list, Tuple{LD, Int, Int, Int}, false),
+        (LK.PL_get_head, Tuple{LD, Int, Int}, false),      # PORT-Q5b
+        (LK.PL_get_tail, Tuple{LD, Int, Int}, false),
+        (LK.PL_get_atom_nchars, Tuple{LD, Int}, false),
+        (LK.PL_new_atom_nchars, Tuple{LD, Int, Vector{UInt8}}, false),
+        (LK._text_atom_symbol!, Tuple{LD, UInt64}, false),
+        (LK.PL_atom_index, Tuple{LD, T}, false),
+        (LK.PL_atom_from_index, Tuple{LD, Int}, false),
+        (LK.PL_unify_pointer, Tuple{LD, Int, Int}, false),
+        (LK.PL_cvt_o_address, Tuple{LD, Int, Int}, false),
+        (LK.PL_module_name, Tuple{LK.module_t{T}}, false),
+        (LK._PL_cons_small_int, Tuple{Int64}, false),
+        (LK.PL_utf8_strlen, Tuple{Vector{UInt8}, Int}, false),
+        (LK.PL_cvt_encoding, Tuple{}, false),
+        (LK.PL_cvt_set_encoding, Tuple{Int}, false),
         (LK.PL_get_nil, Tuple{LD, Int}, false),
         (LK.PL_is_list, Tuple{LD, Int}, false),
         (LK.PL_strip_module, Tuple{GD, LD, Int, Int, Int}, false),
@@ -2141,6 +2155,7 @@ function _manifest_index(T)
         (LK.PL_foreign_control, Tuple{LK.foreign_context{T}}, true),
         (LK.PL_foreign_context, Tuple{LK.foreign_context{T}}, true),
         (LK.PL_foreign_context_address, Tuple{LK.foreign_context{T}}, true),
+        (LK.PL_foreign_context_predicate, Tuple{LK.PL_local_data{T}, LK.foreign_context{T}}, false),  # PORT-Q5b
         # Y1 — getenv/2, setenv/2, unsetenv/1, get_time/1, sleep/1, statistics/2, delete_file/1
         [
             (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for f in (
