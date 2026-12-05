@@ -17,6 +17,9 @@
 # `holdsLock` and `enableThreads`; no call site takes a lock yet (the sites are placed by TH1-C).
 # Since THR-T2 the thread table (`gd.thread`): the record of the main thread, the thread-id allocation and the alias table (`initPrologThreads!`, `alloc_thread`, `free_thread_info`, `aliasThread!`, `get_thread`).
 # Since THR-T3 the current engine: the task-local slot (`GLOBAL_LD`, `TLD_set_LD`, `GET_LD`), `PL_thread_self()`, `PL_current_engine`, `PL_set_engine`, `_PL_switch_engine`, `_PL_reset_engine`, `PL_thread_attach_engine` and `PL_thread_destroy_engine`. `ld` stays an argument everywhere else; the slot is written only at attach, `PL_set_engine` and thread start, never by `PL_next_solution`.
+# Since THR-QTS the timespec helpers of the message-queue code (`timespec_*`, `get_current_timespec`,
+# `carry_timespec_nanos`) and the message record of a queue (`thread_message`, `create_thread_message`,
+# `free_thread_message`); the queue itself, its table and its waits are written by the thread core.
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -800,4 +803,132 @@ function PL_thread_destroy_engine()::Bool
         TLD_set_LD(nothing)                         # TLD_set_LD(NULL)
     end
     return true
+end
+
+# ── the message of a queue (pl-thread.c:4542-4590 at the pin) ───────────────────────────────────────────────
+
+# PORT: pl-thread.c thread_message
+# DIVERGES: a mutable struct of the record `message` (`nothing` after `free_thread_message!`, upstream frees the struct) and `next`
+# the next message of the queue (`nothing`: NULL); `key` is the word `getIndexOfTerm` gives, `sequence_id` is set by `queue_message`.
+"A message in a queue (pl-thread.c `struct thread_message`): the recorded term, its index key and its sequence number."
+mutable struct thread_message{T}
+    next::Union{Nothing, thread_message{T}}                 # next in queue
+    message::Union{Nothing, record{T}}                      # message in queue
+    key::word                                               # Indexing key
+    sequence_id::UInt64                                     # Numbered sequence
+end
+
+# PORT: pl-thread.c create_thread_message
+# (pl-thread.c:4562-4579 at the pin: `compileTermToHeap(msg, R_NOLOCK)`, then `allocHeap`; `next = NULL`,
+# `message = rec`, `key = getIndexOfTerm(msg)`)
+# DIVERGES: the message is returned, never NULL: `compileTermToHeap` (src/pl-rec.jl) has no failing path and the
+# allocation of the struct cannot fail; `R_NOLOCK` (no record lock) and `freeRecord` on a failed allocation are
+# left out with them. `sequence_id` is 0 until `queue_message` numbers the message (upstream leaves it unset).
+"Record the term `msg` and make the queue message of it, with the index key of the term (pl-thread.c)."
+function create_thread_message(
+    ld::PL_local_data{T}, msg::term_t
+)::thread_message{T} where {T}
+    rec = compileTermToHeap(ld, msg)
+    return thread_message{T}(nothing, rec, getIndexOfTerm(ld, msg), UInt64(0))
+end
+
+# PORT: pl-thread.c free_thread_message
+# DIVERGES: `freeRecord` and `freeHeap` are the garbage collector's: the message drops its record (upstream tests
+# `msg->message` first and frees the struct, so the struct is not read again; here the field is the evidence).
+"Release the record of the queue message `msg` (pl-thread.c)."
+function free_thread_message!(msg::thread_message)::Nothing
+    if msg.message !== nothing
+        msg.message = nothing                               # freeRecord(msg->message)
+    end
+    return nothing
+end
+
+# ── timespec helpers (pl-thread.c:4690-4790 and 5268-5278 at the pin) ───────────────────────────────────────
+#
+# THE FLOAT64 FOLD (every DIVERGES below names it): upstream's `struct timespec` is the pair `tv_sec`, `tv_nsec` and
+# its helpers mutate through a pointer. Here a timespec is the Float64 count of seconds, as `WallTime()` (src/os/pl-os.jl)
+# gives the clock and as the deadlines of the queue code are held, and each helper returns the new value. The
+# difference is the resolution: a Float64 near 1.7e9 s, the Epoch time of today, holds 2.4e-7 s, so a sum or difference
+# of two stamps is rounded where the pair keeps every nanosecond; a duration below an hour keeps better than 1e-12 s.
+# The normalisation of `tv_nsec` into [0, 10^9) has nothing to do on a single number.
+
+"The whole seconds and the whole nanoseconds of the fraction of the seconds `x`, both cut towards zero (the casts of timespec_set_dbl)."
+function _timespec_split(x::Float64)::Tuple{Int64, Int64}
+    ip = trunc(x)                                           # fp = modf(x, &ip)
+    fp = x - ip
+    return (trunc(Int64, ip), trunc(Int64, fp * 1000000000.0))
+end
+
+# PORT: pl-thread.c carry_timespec_nanos
+# (pl-thread.c:4767-4774 at the pin: `while ( time->tv_nsec >= 1000000000 ) { tv_nsec -= 1000000000; tv_sec += 1; }`)
+# DIVERGES: the Float64 fold (see above): a number has no nanosecond field to overflow, so the carry is the value itself.
+"The timespec `time` with its nanoseconds carried into the seconds (pl-thread.c): the value itself, in the Float64 fold."
+carry_timespec_nanos(time::Float64)::Float64 = time
+
+# PORT: pl-thread.c get_current_timespec
+# (pl-thread.c:4744-4763 at the pin: the `HAVE_CLOCK_GETTIME` branch is `clock_gettime(CLOCK_REALTIME, time)`)
+# DIVERGES: the Float64 fold (see above): the stamp is returned, `WallTime()` of src/os/pl-os.jl.
+"The wall clock as a timespec (pl-thread.c)."
+get_current_timespec()::Float64 = WallTime()
+
+# PORT: pl-thread.c timespec_set_dbl
+# (pl-thread.c:4697-4703 at the pin: `fp = modf(stamp, &ip); tv_sec = (time_t)ip; tv_nsec = (long)(fp*1000000000.0);`)
+# DIVERGES: the Float64 fold (see above): the value is the whole seconds plus the whole nanoseconds, so a stamp keeps what
+# upstream's two casts keep (a fraction below one nanosecond is cut, towards zero). A stamp that is not finite, or past the
+# range of `time_t`, is returned as it is (the C cast is undefined there).
+"The timespec of the seconds `stamp` (pl-thread.c)."
+function timespec_set_dbl(stamp::Float64)::Float64
+    (isfinite(stamp) && abs(stamp) < 9.0e18) || return stamp
+    sec, nsec = _timespec_split(stamp)
+    return Float64(sec) + Float64(nsec) / 1000000000.0
+end
+
+# PORT: pl-thread.c timespec_diff
+# (pl-thread.c:4706-4714 at the pin: `diff = a - b` by fields, `tv_nsec` borrowed from `tv_sec` when negative)
+# DIVERGES: the Float64 fold (see above): `a - b`; the borrow has nothing to do on a single number.
+"The timespec `a - b` (pl-thread.c)."
+timespec_diff(a::Float64, b::Float64)::Float64 = a - b
+
+# PORT: pl-thread.c timespec_add
+# (pl-thread.c:4717-4722 at the pin: both fields added, then `carry_timespec_nanos(spec)`)
+# DIVERGES: the Float64 fold (see above): the sum is returned, `spec` is not mutated.
+"The timespec `spec + add` (pl-thread.c)."
+timespec_add(spec::Float64, add::Float64)::Float64 = carry_timespec_nanos(spec + add)
+
+# PORT: pl-thread.c timespec_sign
+# (pl-thread.c:4724-4730 at the pin: 1 for a positive `tv_sec`, -1 for a negative one, else 1 for a positive `tv_nsec`, else 0)
+# DIVERGES: the Float64 fold (see above): the sign of the number (a normalised timespec has the sign of `tv_sec`, and of
+# `tv_nsec` when `tv_sec` is 0, which is the sign of the value). `NaN` gives 0.
+"The sign of the timespec `t`: 1, 0 or -1 (pl-thread.c)."
+function timespec_sign(t::Float64)::Int
+    return t > 0.0 ? 1 : t < 0.0 ? -1 : 0
+end
+
+# PORT: pl-thread.c timespec_cmp
+# (pl-thread.c:4733-4741 at the pin: `timespec_diff(&diff, a, b); return timespec_sign(&diff);`)
+# DIVERGES: the Float64 fold (see above): the difference of two Epoch stamps is rounded to the resolution of the stamps.
+"Compare the timespecs `a` and `b`: -1, 0 or 1 as `a` is before, at or after `b` (pl-thread.c)."
+timespec_cmp(a::Float64, b::Float64)::Int = timespec_sign(timespec_diff(a, b))
+
+# PORT: pl-thread.c timespec_msecs
+# (pl-thread.c:4781-4784 at the pin, inside the `__WINDOWS__` branch of the file: `DWORD`,
+# `tv_sec*1000 + (tv_nsec + 1000000 - 1) / 1000000`)
+# DIVERGES: the Float64 fold (see above): the seconds and the nanoseconds are those of `timespec_set_dbl`'s split; the DWORD is
+# a `UInt32`, a negative timespec wraps as the C conversion does.
+"The timespec `spec` in milliseconds, rounded up (pl-thread.c)."
+function timespec_msecs(spec::Float64)::UInt32
+    sec, nsec = _timespec_split(spec)
+    return (sec * 1000 + (nsec + 1000000 - 1) ÷ 1000000) % UInt32
+end
+
+# PORT: pl-thread.c timespec_add_double
+# (pl-thread.c:5268-5275 at the pin: `fp = modf(tmo, &ip); tv_sec += (time_t)ip; tv_nsec += (long)(fp*1000000000.0); carry`)
+# DIVERGES: the Float64 fold (see above): `ts` plus the seconds and the whole nanoseconds of `tmo` (the same cut as
+# `timespec_set_dbl`), returned; `ts` is not mutated. A `tmo` that is not finite, or past the range of `time_t`, is added as it is
+# (the C cast is undefined there).
+"The timespec `ts` plus the duration `tmo` in seconds (pl-thread.c)."
+function timespec_add_double(ts::Float64, tmo::Float64)::Float64
+    (isfinite(tmo) && abs(tmo) < 9.0e18) || return ts + tmo
+    sec, nsec = _timespec_split(tmo)
+    return carry_timespec_nanos(ts + (Float64(sec) + Float64(nsec) / 1000000000.0))
 end
