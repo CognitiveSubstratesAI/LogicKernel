@@ -9,8 +9,9 @@
 # below 0x80, and the `is*` macros over it; `isBlankW`, which answers for every code point through
 # the Unicode map's classes (src/pl-umap.jl). `char_type/2` and `code_type/2` (CT1b) are written in
 # src/os/pl-ctype-pred.jl, which needs the FLI and so loads later, with the case predicates, `normalize_space/2` and
-# the locale's encoding (CT1c); `setlocale/3` is in src/pl-sys.jl. `initEncoding`, `initUnicodeAtoms` and `initCharTypes`
-# are not written (a text stream is UTF-8, src/os/pl-stream.jl; `init_locale` is in pl-ctype-pred.jl, not called at boot).
+# the locale's encoding (CT1c); `setlocale/3` is in src/pl-sys.jl. `initEncoding` and `initCharTypes` are
+# not written (a text stream is UTF-8, src/os/pl-stream.jl; `init_locale` is in pl-ctype-pred.jl, not called at boot);
+# `initUnicodeAtoms` is at the end of this file.
 
 # PORT: pl-ctype.h CT
 "Control character (pl-ctype.h)."
@@ -178,3 +179,94 @@ const lccats = (
     lccat(LC_NUMERIC, "numeric"),
     lccat(LC_TIME, "time")
 )
+
+# ── the class tests and the digit and bracket maps of pl-ctype.c (PORT-Q2) ──────────────────────────────────
+# These are the small functions of pl-ctype.c that need nothing but the character tables and the Unicode map; they were
+# written in src/os/pl-ctype-pred.jl (CT1b) and sit here, in the file that mirrors pl-ctype.c's path. `f_paren_close`,
+# `f_paren_open`, `PL_wcwidth`, `f_is_decimal` and `decimal_weight` are defined in src/pl-read.jl, which loads later:
+# a call resolves them when it runs.
+
+# PORT: pl-ctype.c mkctype
+# DIVERGES: the class tests `f_is_alnum` … `f_is_upper` that upstream's `mkctype(name, mask)` lines generate are
+# written out, each with its docstring, in src/os/pl-ctype-pred.jl; this macro has the same expansion
+# (`(PL_ctype_flags(chr) & mask) != 0`) and test/core_text/test_ctype_class_a_swipl.jl compares it with them.
+"`@mkctype(name, mask)` (pl-ctype.c): defines `f_is_<name>(chr)`, true when the Unicode flags of `chr` meet `mask`."
+macro mkctype(name, mask)
+    fname = Symbol(:f_is_, name)
+    return esc(
+        quote
+            function $fname(chr::Int)::Bool
+                return (Int(PL_ctype_flags(chr)) & Int($mask)) != 0
+            end
+        end
+    )
+end
+
+# PORT: pl-ctype.c f_is_ascii
+"Is `chr` an ASCII code (pl-ctype.c)?"
+f_is_ascii(chr::Int)::Bool = chr >= 0 && chr < 128
+
+# PORT: pl-ctype.c fiscsym
+"Is `chr` a C identifier character: ASCII letter, digit or `_` (pl-ctype.c)?"
+fiscsym(chr::Int)::Bool = isAlpha(chr) || chr == Int('_')
+
+# PORT: pl-ctype.c fiscsymf
+"Can `chr` start a C identifier: an ASCII letter or `_` (pl-ctype.c)?"
+fiscsymf(chr::Int)::Bool = isLetter(chr) || chr == Int('_')
+
+# PORT: pl-ctype.c iseof
+"Is `chr` end of file (pl-ctype.c)?"
+iseof(chr::Int)::Bool = chr == -1
+
+# PORT: pl-ctype.c isnl
+"Is `chr` a newline (pl-ctype.c)?"
+isnl(chr::Int)::Bool = chr == Int('\n')
+
+# PORT: pl-ctype.c fparen
+"The bracket that closes `chr`, else -1 (pl-ctype.c)."
+fparen(chr::Int)::Int = f_paren_close(chr)
+
+# PORT: pl-ctype.c rparen
+"The bracket that `chr` closes, else -1 (pl-ctype.c)."
+rparen(chr::Int)::Int = f_paren_open(chr)
+
+# PORT: pl-ctype.c fwidth
+"The display width of `chr` (pl-ctype.c)."
+fwidth(chr::Int)::Int = PL_wcwidth(chr)
+
+# PORT: pl-ctype.c fdigit
+"The weight of the ASCII digit `chr`, else -1 (pl-ctype.c; `chr <= 0xff && isdigit(chr)`)."
+fdigit(chr::Int)::Int = (chr >= Int('0') && chr <= Int('9')) ? chr - Int('0') : -1
+
+# PORT: pl-ctype.c rdigit
+"The ASCII digit with weight `d`, else -1 (pl-ctype.c)."
+rdigit(d::Int)::Int = (d >= 0 && d <= 9) ? d + Int('0') : -1
+
+# PORT: pl-ctype.c ff_decimal
+"The weight of the decimal digit `chr`, in any script, else -1 (pl-ctype.c)."
+ff_decimal(chr::Int)::Int = f_is_decimal(chr) ? decimal_weight(chr) : -1
+
+# PORT: pl-ctype.c fxdigit
+"The weight of the hexadecimal digit `chr`, else -1 (pl-ctype.c)."
+function fxdigit(chr::Int)::Int
+    chr > 0xff && return -1
+    (chr >= Int('0') && chr <= Int('9')) && return chr - Int('0')
+    (chr >= Int('a') && chr <= Int('f')) && return chr - Int('a') + 10
+    (chr >= Int('A') && chr <= Int('F')) && return chr - Int('A') + 10
+    return -1
+end
+
+# PORT: pl-ctype.c rxdigit
+"The lowercase hexadecimal digit with weight `d`, else -1 (pl-ctype.c)."
+function rxdigit(d::Int)::Int
+    (d >= 0 && d <= 9) && return d + Int('0')
+    (d >= 10 && d <= 15) && return d - 10 + Int('a')
+    return -1
+end
+
+# PORT: pl-ctype.c initUnicodeAtoms
+# DIVERGES: the local data has no `unicode_atoms` field (the flag of that name is `accept` and cannot be set,
+# src/os/pl-prologflag.jl), so the answer is the default upstream returns without local data (`S_UATOMS_ACCEPT`);
+# `HAS_LD` always holds here.
+"The default atom-content policy of a new stream (pl-ctype.c)."
+initUnicodeAtoms()::Sunicode_atoms_t = S_UATOMS_ACCEPT

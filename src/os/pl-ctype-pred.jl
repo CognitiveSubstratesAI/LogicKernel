@@ -82,26 +82,6 @@ f_is_sterm(chr::Int)::Bool = (Int(PL_ctype_flags(chr)) & PL_CTYPE_STERM) != 0
 "Is `chr` Unicode uppercase (pl-ctype.c)?"
 f_is_upper(chr::Int)::Bool = (Int(PL_ctype_flags(chr)) & PL_CTYPE_UPPER) != 0
 
-# PORT: pl-ctype.c f_is_ascii
-"Is `chr` an ASCII code (pl-ctype.c)?"
-f_is_ascii(chr::Int)::Bool = chr >= 0 && chr < 128
-
-# PORT: pl-ctype.c fiscsym
-"Is `chr` a C identifier character: ASCII letter, digit or `_` (pl-ctype.c)?"
-fiscsym(chr::Int)::Bool = isAlpha(chr) || chr == Int('_')
-
-# PORT: pl-ctype.c fiscsymf
-"Can `chr` start a C identifier: an ASCII letter or `_` (pl-ctype.c)?"
-fiscsymf(chr::Int)::Bool = isLetter(chr) || chr == Int('_')
-
-# PORT: pl-ctype.c iseof
-"Is `chr` end of file (pl-ctype.c)?"
-iseof(chr::Int)::Bool = chr == -1
-
-# PORT: pl-ctype.c isnl
-"Is `chr` a newline (pl-ctype.c)?"
-isnl(chr::Int)::Bool = chr == Int('\n')
-
 # ── the mappings (pl-ctype.c ftoupper and friends) ──────────────────────────────────────────────────
 
 # PORT: pl-ctype.c ftoupper
@@ -119,48 +99,6 @@ fupper(chr::Int)::Int = f_is_lower(chr) ? ftoupper(chr) : -1
 # PORT: pl-ctype.c flower
 "The lowercase of the uppercase letter `chr`, else -1 (pl-ctype.c)."
 flower(chr::Int)::Int = f_is_upper(chr) ? ftolower(chr) : -1
-
-# PORT: pl-ctype.c fparen
-"The bracket that closes `chr`, else -1 (pl-ctype.c)."
-fparen(chr::Int)::Int = f_paren_close(chr)
-
-# PORT: pl-ctype.c rparen
-"The bracket that `chr` closes, else -1 (pl-ctype.c)."
-rparen(chr::Int)::Int = f_paren_open(chr)
-
-# PORT: pl-ctype.c fwidth
-"The display width of `chr` (pl-ctype.c)."
-fwidth(chr::Int)::Int = PL_wcwidth(chr)
-
-# PORT: pl-ctype.c fdigit
-"The weight of the ASCII digit `chr`, else -1 (pl-ctype.c; `chr <= 0xff && isdigit(chr)`)."
-fdigit(chr::Int)::Int = (chr >= Int('0') && chr <= Int('9')) ? chr - Int('0') : -1
-
-# PORT: pl-ctype.c rdigit
-"The ASCII digit with weight `d`, else -1 (pl-ctype.c)."
-rdigit(d::Int)::Int = (d >= 0 && d <= 9) ? d + Int('0') : -1
-
-# PORT: pl-ctype.c ff_decimal
-"The weight of the decimal digit `chr`, in any script, else -1 (pl-ctype.c)."
-ff_decimal(chr::Int)::Int = f_is_decimal(chr) ? decimal_weight(chr) : -1
-
-# PORT: pl-ctype.c fxdigit
-"The weight of the hexadecimal digit `chr`, else -1 (pl-ctype.c)."
-function fxdigit(chr::Int)::Int
-    chr > 0xff && return -1
-    (chr >= Int('0') && chr <= Int('9')) && return chr - Int('0')
-    (chr >= Int('a') && chr <= Int('f')) && return chr - Int('a') + 10
-    (chr >= Int('A') && chr <= Int('F')) && return chr - Int('A') + 10
-    return -1
-end
-
-# PORT: pl-ctype.c rxdigit
-"The lowercase hexadecimal digit with weight `d`, else -1 (pl-ctype.c)."
-function rxdigit(d::Int)::Int
-    (d >= 0 && d <= 9) && return d + Int('0')
-    (d >= 10 && d <= 15) && return d - 10 + Int('a')
-    return -1
-end
 
 # ── the class table (pl-ctype.c char_types) ─────────────────────────────────────────────────────────
 

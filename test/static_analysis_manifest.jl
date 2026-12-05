@@ -6062,6 +6062,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.ff_decimal, Tuple{Int64}, true),
     (LK.fxdigit, Tuple{Int64}, true),
     (LK.rxdigit, Tuple{Int64}, true),
+    (LK.initUnicodeAtoms, Tuple{}, true),
     (LK._ct_test, Tuple{Int64, Int64}, true),
     (LK._ct_reverse, Tuple{Int64, Int64}, true),
     (LK.advanceGen, Tuple{LK.generator}, false),
@@ -6696,6 +6697,9 @@ const DISPATCH_EXEMPT = (
     ),
     (
         (LK.var"@five_cycle", Tuple{LineNumberNode, Module, Any, Any, Int}) => "a macro (pl-termhash.c five_cycle): it builds Exprs at load time; its expansion runs in sha1_compile!, which is checked"
+    ),
+    (
+        (LK.var"@mkctype", Tuple{LineNumberNode, Module, Any, Any}) => "a macro (pl-ctype.c mkctype): it builds the Expr of a class test at load time; test/core_text/test_ctype_class_a_swipl.jl compares its expansion with the written-out f_is_* it stands for"
     ),
     (
         (LK.var"@SAVE_REGISTERS", Tuple{LineNumberNode, Module, Any}) => "a macro (pl-wam.c SAVE_REGISTERS): it builds Exprs at load time; its expansion runs in PL_next_solution_guarded, which is checked, and its work is _save_registers!, which is checked"
