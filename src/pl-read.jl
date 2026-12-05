@@ -1153,6 +1153,14 @@ function unify_location(pos::source_location{T}, rd::read_data{T})::T where {T}
     )
 end
 
+# PORT: pl-read.c unify_ptr_location
+# DIVERGES: returns the location term, where upstream unifies a term reference with it (see `unify_location`).
+"The location term of the buffer index `here` (pl-read.c)."
+function unify_ptr_location(here::Int, rd::read_data{T})::T where {T}
+    pos = ptr_to_location(here, rd)
+    return unify_location(pos, rd)
+end
+
 # PORT: pl-read.c makeErrorTerm
 # DIVERGES: returns the term, where upstream returns a term reference to it.
 # The argument is UTF-8 text (`PL_UTF8_CHARS`; upstream defect, fixed in abdcf74: it was read as
@@ -1169,7 +1177,7 @@ function makeErrorTerm(
             mk_sym(T, Symbol(id_str))
         end
     end
-    loc = unify_location(ptr_to_location(rd.token_start, rd), rd)
+    loc = unify_ptr_location(rd.token_start, rd)
     return mk_expr(
         T, T[mk_sym(T, :error), mk_expr(T, T[mk_sym(T, :syntax_error), id_term]), loc]
     )
@@ -2004,6 +2012,21 @@ end
 "The variable with index `i` (pl-read.c)."
 var_from_index(i::Int, rd::read_data)::variable = rd.vt.var_buffer[i + 1]
 
+# PORT: pl-read.c save_var_name
+# DIVERGES: returns the name's own byte vector, where upstream appends the name and an EOS to `var_name_buffer`
+# and returns a pointer into it (after shifting the other variables' names when the buffer moved: no buffer, no shift).
+"A copy of the `len` bytes at index `name` of the read buffer, for a variable's record (pl-read.c)."
+function save_var_name(name::Int, len::Int, rd::read_data)::Vector{UInt8}
+    return rd._rb.base[name:(name + len - 1)]
+end
+
+# PORT: pl-read.c varInfo
+# DIVERGES: `tag` is the term-stack entry's `vars` value (see `term_stack`), where upstream tests the word `w` (`isVarInfo`);
+# returns `nothing` for upstream's NULL.
+"The variable record a term-stack entry names (`tag` >= 0), else `nothing` (pl-read.c)."
+varInfo(tag::Int, rd::read_data)::Union{Nothing, variable} =
+    tag >= 0 ? var_from_index(tag, rd) : nothing
+
 # PORT: pl-read.c lookupVariable
 # DIVERGES: returns the variable's index, where upstream returns a pointer to its record.
 """
@@ -2038,7 +2061,7 @@ function lookupVariable(name::Int, len::Int, rd::read_data)::Int
         end
     end
     nv = length(vt.var_buffer)
-    var = variable(b[name:(name + len - 1)], len, 0, 1, 0, nv, false)
+    var = variable(save_var_name(name, len, rd), len, 0, 1, 0, nv, false)
     push!(vt.var_buffer, var)
     nv >= 16 && hashVariable(var, rd)
     return nv
@@ -2416,6 +2439,18 @@ function init_term_stack(rd::read_data)::Nothing
     return nothing
 end
 
+# PORT: pl-read.c clear_term_stack
+# DIVERGES: the counters are reset too: the entries' term references end with the buffer upstream, no entry is valid here either.
+"Free the term stack's entries (pl-read.c)."
+function clear_term_stack(rd::read_data)::Nothing
+    ts = rd.term_stack
+    empty!(ts.words)
+    empty!(ts.vars)
+    ts.allocated = 0
+    ts.top = 0
+    return nothing
+end
+
 # PORT: pl-read.c alloc_term
 # DIVERGES: returns the new entry's index; it holds an unbound cell (`TS_UNBOUND`), where upstream
 # returns a term reference reset to a variable (`PL_put_variable`) or a new one (see `term_stack`).
@@ -2479,8 +2514,8 @@ function readValHandle!(term::Int, argp::Int, rd::read_data{T})::Nothing where {
     ts = rd.term_stack
     ld = rd.ld
     tag = ts.vars[term]
-    if tag >= 0                                     # var = varInfo(w)
-        var = var_from_index(tag, rd)
+    var = varInfo(tag, rd)
+    if var !== nothing                              # var = varInfo(w)
         if var.variable == 0                        # new variable
             var.variable = PL_new_term_ref(ld)
             @assert var.variable != 0
@@ -2497,6 +2532,22 @@ function readValHandle!(term::Int, argp::Int, rd::read_data{T})::Nothing where {
     ts.vars[term] = TS_UNBOUND                      # setVar(*valTermRef(term))
     return nothing
 end
+
+# PORT: pl-read.c readValHandleConst
+# DIVERGES: returns the entry's word, where upstream writes it to `*argp`; the entry holds a plain value (`TS_VALUE`: upstream's `isConst`).
+"Take term-stack entry `term`'s constant (an atom, a small integer), and clear the entry (pl-read.c)."
+function readValHandleConst!(term::Int, rd::read_data)::word
+    ts = rd.term_stack
+    w = ts.words[term]                              # upstream: assert(isConst(w)), a debug build's check
+    ts.vars[term] = TS_UNBOUND                      # setVar(*valTermRef(term))
+    return w
+end
+
+# PORT: pl-read.c ensureSpaceForTermRefs
+# DIVERGES: `n` counts positions (`ensureLocalSpace`), not bytes; no caller yet: the term references here are slots (`PL_new_term_ref`),
+# which take no local-stack space, so `build_term` and the others do not ask (see their note).
+"Room for `n` more term references (pl-read.c)."
+ensureSpaceForTermRefs(ld::PL_local_data, n::Int)::Bool = ensureLocalSpace(ld, n)
 
 # ORIGINAL (L1e e6): an entry's value as a word for a slot or a cell's link: the entry placed in a fresh
 # cell (`readValHandle!`), then that cell's linkValI word (a reference for an unbound cell).
@@ -2544,7 +2595,7 @@ function build_labeled_subterm(pairs::Int, rd::read_data{T})::Int where {T}
         if ts.vars[argv + 1] == TS_VALUE &&
             ts.words[argv + 1] == _atom_word!(ld, mk_sym(T, Symbol("=")))    # ATOM_equals
             tv = ts.vars[argv]
-            var = tv >= 0 ? var_from_index(tv, rd) : nothing    # varInfo(w)
+            var = varInfo(tv, rd)                   # varInfo(w)
 
             if var === nothing                      # `_`
                 _setHandle_w!(argv, _ts_link_word!(argv + 2, rd), rd)   # readValHandle(argv[2], valTermRef(argv[0]))
@@ -2593,7 +2644,7 @@ function build_attvar(pairs::Int, rd::read_data{T})::Bool where {T}
     arity = pairs * 2 + 1
     argv = term_av(-arity, rd)
     tv = ts.vars[argv]
-    var = tv >= 0 ? var_from_index(tv, rd) : nothing    # varInfo(w)
+    var = varInfo(tv, rd)                           # varInfo(w)
 
     if var !== nothing
         if var.variable != 0
@@ -2615,7 +2666,7 @@ function build_attvar(pairs::Int, rd::read_data{T})::Bool where {T}
 
     atom_equals = _atom_word!(ld, mk_sym(T, Symbol("=")))
     for i in 0:(pairs - 1)
-        name = ts.words[argv + 1 + 2 * i]           # readValHandleConst(argv[i*2+1], &name)
+        name = readValHandleConst!(argv + 1 + 2 * i, rd)    # readValHandleConst(argv[i*2+1], &name)
         value = allocGlobalCells!(ld, 1)
         readValHandle!(argv + 2 + 2 * i, value, rd)
 

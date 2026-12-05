@@ -975,6 +975,10 @@ function _manifest_index(T)
         ),
         (LK.linkVariable, Tuple{LK.variable, LK.read_data{T}}, false),
         (LK.lookupVariable, Tuple{Int64, Int64, LK.read_data{T}}, false),
+        # SURGE-S10 — pl-read.c class A (src/pl-read.jl)
+        (LK.save_var_name, Tuple{Int64, Int64, LK.read_data{T}}, false),
+        (LK.varInfo, Tuple{Int64, LK.read_data{T}}, false),
+        (LK.unify_ptr_location, Tuple{Int64, LK.read_data{T}}, false),
         (LK.makeErrorTerm, Tuple{String, Nothing, Nothing, LK.read_data{T}}, false),
         (LK.makeErrorTerm, Tuple{String, Nothing, T, LK.read_data{T}}, false),
         (LK.makeErrorTerm, Tuple{String, String, Nothing, LK.read_data{T}}, false),
@@ -1043,6 +1047,9 @@ function _manifest_index(T)
         (LK.copy_op_entry, Tuple{LK.op_entry{T}}, false),
         (LK.init_term_stack, Tuple{LK.read_data{T}}, false),
         (LK.alloc_term, Tuple{LK.read_data{T}}, false),
+        (LK.clear_term_stack, Tuple{LK.read_data{T}}, false),   # SURGE-S10
+        (LK.readValHandleConst!, Tuple{Int64, LK.read_data{T}}, false),   # SURGE-S10
+        (LK.ensureSpaceForTermRefs, Tuple{LK.PL_local_data{T}, Int64}, false),   # SURGE-S10
         (LK.term_av, Tuple{Int64, LK.read_data{T}}, true),
         (LK.truncate_term_stack, Tuple{Int64, LK.read_data{T}}, true),
         (LK._setHandle!, Tuple{Int64, T, LK.read_data{T}}, false),
