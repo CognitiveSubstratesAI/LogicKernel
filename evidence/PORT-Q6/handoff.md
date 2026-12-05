@@ -18,9 +18,16 @@ docs/architecture.md pl-stream row extended.
 
 ## Already ported under another name
 Sseek_memfile64 / Sseek_file64 (as Sseek_julia_io) / Sclose_file, Sread_file, Swrite_file (as *_julia_io) existed; none of the 25
-had a counterpart. `S__iob0` is pl-file.jl `_std_io`. run_close_hooks (class D) is not ported: `S__close` does not run `close_hooks`.
+had a counterpart. `S__iob0` is pl-file.jl `_std_io`. run_close_hooks is class D, left for its own step: `S__close` does not run `close_hooks`.
 
-## Not done
+## Test file written (PORT-Q6b, edit-only, NOT RUN)
+test/files/test_stream_class_a_swipl.jl: header `TERM TYPES PER CHUNK: ALL — src/os/pl-stream.jl, src/os/pl-file.jl`, 14 testsets over all 25
+functions, expected values hand-written from pl-stream.c (said in the file's header comment). First run decides (see risks).
+EXISTING STREAM TESTS NEED A RE-RUN: IOSTREAM gained five fields and `S_write` / `S_close_wrapped` gained the buffer function set, so
+test/files/test_stream_swipl.jl, test_blockio.jl, test_seek_swipl.jl, test_open_close_swipl.jl, test_byteio_swipl.jl,
+test_process_streams_swipl.jl and every file that builds an IOSTREAM must be run (all three term types where they are generic) before the gate push.
+
+## Was not done before PORT-Q6b (kept for the record)
 - test/files/test_stream_class_a_swipl.jl (the `# TERM TYPES PER CHUNK:` header, e.g. `ALL — src/os/pl-stream.jl, src/os/pl-file.jl`
   or REFERENCE as test/files/test_stream_swipl.jl; read test/term_scope.jl for what ALL asks). Engine for the ld functions: as the Q5
   test, `include(term_under_test.jl)`, `include(core_lang/rules_common.jl)`, `db = _rdb(Tuple{_R,Union{Nothing,_R}}[]); ld = db.ld`,
