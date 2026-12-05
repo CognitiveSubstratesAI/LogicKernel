@@ -2929,6 +2929,10 @@ function _manifest_index(T)
         (LK.pl_current_blob2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         # Q10B — garbage_collect_atoms/0 (src/pl-fli.jl), '$suspend_findall_bag'/0 (src/pl-bag.jl), prolog_alert_signal/2 (src/pl-setup.jl)
         (LK.pl_garbage_collect_atoms0, Tuple{LD}, false),
+        # SURGE-S7 — '$atom_references'/2, '$atom_hashstat'/2 (src/pl-fli.jl)
+        (LK.atom_references, Tuple{LD, Int64, Int64}, false),
+        (LK.pl_atom_references2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_atom_hashstat, Tuple{LD, Int64, Int64}, false),
         (
             LK.pl_suspend_findall_bag0_va,
             Tuple{LD, Int64, Int64, LK.foreign_context{T}},
@@ -6154,6 +6158,14 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.rehashAtoms, Tuple{LK.atoms_t}, false),
     (LK.registerBuiltinAtoms, Tuple{LK.atoms_t}, false),
     (LK.lockAtoms, Tuple{LK.atoms_t}, true),
+    # SURGE-S7 — pl-atom.c class A (src/pl-atom.jl)
+    (LK.ATOM_REF_COUNT, Tuple{UInt32}, true),
+    (LK._c_strcmp, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
+    (LK.tracking, Tuple{LK.atom, Vector{UInt8}}, false),
+    (LK.is_volatile_atom, Tuple{LK.atoms_t, UInt64}, true),
+    (LK.atom_space, Tuple{LK.atoms_t}, false),
+    (LK.stringMatch, Tuple{LK.Match}, false),
+    (LK.compareMatch, Tuple{LK.Match, LK.Match}, false),
     (LK.builtin_atom, Tuple{String}, false),
     (LK.do_init_atoms!, Tuple{LK.atoms_t}, false),
     (LK.indexAtom, Tuple{UInt64}, true),
@@ -6165,6 +6177,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.lookupUCSAtom, Tuple{LK.atoms_t, Vector{UInt32}}, false),
     (LK.lookupUCSAtom, Tuple{LK.atoms_t, Vector{UInt32}, Int}, false),
     (LK.PL_canonicalise_text, Tuple{LK.PL_chars_t}, false),
+    (LK.is_identifier_text, Tuple{LK.PL_chars_t}, false),
     (LK.textToAtom, Tuple{LK.atoms_t, LK.PL_chars_t}, false),
     # the functor table (L1b stage B: src/pl-funct.jl; pl-data.h's indexFunctor/valueFunctor/
     # arityFunctor/isAtomFunctor/nameFunctor, pl-inline.h's fetchFunctorArray, os/pl-table.h's
