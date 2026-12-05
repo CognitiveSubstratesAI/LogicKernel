@@ -220,7 +220,10 @@ MUTANTS = [
          new='''    t = PL_new_term_ref(db)''',
          equivalent="query_answers opens a foreign frame on the line before (src/pl-wam.jl query_answers, "
                     "`fid = PL_open_foreign_frame(db)`), so fli_context is newer than any running frame and the "
-                    "stub's check passes there always; the stub then calls the same LD form (read, not run)"),
+                    "stub's check passes there always; the stub then calls the same LD form (read, not run); "
+                    "foreign-env check mirror (pl-fli.c PL_new_term_ref fatalError); pure read; fli frame opened at pl-wam.jl:1140 is newer "
+                    "than the environment frame, so the check cannot fire; probe: 10046 reached per type, 0 raises, 3 types (D-1259 (1), "
+                    "evidence/GATE-B/stepC_eng3_11.md)"),
 ]
 
 # THE BASELINE (audit D-1250 (4), option (a)). The unmutated run starts a fresh process per file (package load ~105 s each): the 131 files of
