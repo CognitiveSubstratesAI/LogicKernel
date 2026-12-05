@@ -2710,6 +2710,40 @@ function _ar_type_error_cells(
     return rc
 end
 
+# PORT: pl-arith.c pushForMark
+# DIVERGES: a location (`_deref_loc`'s, global position or `-i`) where upstream has a `Word`; the
+# word is `(loc << 1) | wr`, `pushSegStack` is `push!` on `ld.arith_cells` (it cannot fail).
+"Push the location `p` and the `walk_ref` bit `wr` on `stack` (pl-arith.c `pushForMark`)."
+function pushForMark(stack::Vector{Int}, p::Int, wr::Bool)::Bool
+    push!(stack, (p << 1) | Int(wr))                        # ptr2word(p)|wr
+    return true
+end
+
+# PORT: pl-arith.c popForMark
+# DIVERGES: returns `(p, wr)`, where upstream writes `*pp` and `*wr`.
+"Pop the location and the `walk_ref` bit from `stack` (pl-arith.c `popForMark`)."
+function popForMark(stack::Vector{Int})::Tuple{Int, Bool}
+    w = pop!(stack)                                         # popSegStack(stack, &w, word)
+    return (w >> 1, (w & 1) != 0)                           # word2ptr(w & ~1), w & 1
+end
+
+# PORT: pl-arith.c nan15
+# DIVERGES: takes the local data `str_number` needs; `initArith` keeps `const_nan` as a constant
+# (see there), this function is what that constant is checked against.
+"The NaN `str_number` reads from `1.5NaN` (pl-arith.c `nan15`)."
+function nan15(ld::PL_local_data)::Float64
+    b = Vector{UInt8}(codeunits("1.5NaN"))
+    push!(b, 0x00)
+    n = number()
+    rc, _ = str_number(ld, b, 1, n, UInt32(0))
+    if rc == NUM_OK
+        @assert isnan(n.f)
+        return n.f
+    end
+    @assert false
+    return NaN
+end
+
 # PORT: pl-arith.c evalExpression as evalExpression_cells
 # DIVERGES (L1d; the workspace's L1_plan/stageL1d_design.md §3e): upstream's WORD walk on LOCATIONS
 # (`_deref_loc`'s: a global position, or `-i` for slot `i`) — `term_stack` holds them with the
@@ -2803,7 +2837,7 @@ function evalExpression_cells(
             PL_error(ld, ERR_NOT_EVALUABLE, (mk_sym(T, Symbol("\$expr")), arity - 1))
             @goto error
         else
-            push!(stack, (p << 1) | Int(walk_ref))          # pushForMark(&term_stack, p, walk_ref)
+            pushForMark(stack, p, walk_ref)                  # pushForMark(&term_stack, p, walk_ref)
             pushed += 1
             if pushed % 1024 == 0 && pushed > 1000 && !known_acyclic
                 if is_acyclic_cells(ld, start)
@@ -2823,8 +2857,7 @@ function evalExpression_cells(
     end
     p == start && @goto done                                # a leaf: n == result
     if walk_ref                                             # popForMark(&term_stack, &p, &walk_ref)
-        e = pop!(stack)
-        p, walk_ref = e >> 1, (e & 1) != 0
+        p, walk_ref = popForMark(stack)                     # popForMark(&term_stack, &p, &walk_ref)
     end
     cpNumber(_number_alloc!(ld), n_tmp)                     # pushSegStack(&arg_stack, n_tmp)
     @label step_back
@@ -2855,20 +2888,18 @@ function evalExpression_cells(
         ld.arith_top = top - 2                              # popTopOfSegStack, twice
         moveNumber(a2, n_tmp)                               # moveNumber(n2, n)
     end
-    e = pop!(stack)                                         # popForMark(&term_stack, &p, &walk_ref)
-    p, walk_ref = e >> 1, (e & 1) != 0
+    p, walk_ref = popForMark(stack)                         # popForMark(&term_stack, &p, &walk_ref)
     if p == start
         moveNumber(result, n_tmp)                           # moveNumber(result, n)
         @goto done
     end
     if walk_ref
-        e = pop!(stack)
-        p, walk_ref = e >> 1, (e & 1) != 0
+        p, walk_ref = popForMark(stack)                     # popForMark(&term_stack, &p, &walk_ref)
     end
     @goto step_back
     @label read_p                                           # an argument cell, not dereferenced
     if isRef(ld.gstack[p])                                  # TAG_REFERENCE
-        push!(stack, (p << 1) | Int(walk_ref))              # pushForMark(&term_stack, p, walk_ref)
+        pushForMark(stack, p, walk_ref)                      # pushForMark(&term_stack, p, walk_ref)
         walk_ref = true
     end
     k, w, p = _deref_loc(ld, p)                             # deRef(p)
