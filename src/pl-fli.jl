@@ -1435,10 +1435,103 @@ function PL_put_intptr(ld::PL_local_data{T}, t::term_t, i::Int)::Bool where {T}
     return true
 end
 
+# ── the PL_cvt_* conversions (pl-fli.c:1233-1420 at the pin): the argument converters of the foreign
+# interface's `PL_FA_*` / `PL_cvt_*` families, each a thin call of a `*_ex` reader or a unifier. ────────────
+
+# PORT: pl-fli.c PL_cvt_i_bool
+# DIVERGES: returns the Boolean, or `nothing` with the error raised, where upstream writes an `int` through `s`.
+"The Boolean term reference `p` holds, or `nothing` after raising `type_error(bool, T)` (pl-fli.c)."
+PL_cvt_i_bool(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_bool_ex(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_int
+# DIVERGES: returns the value, or `nothing` with the error raised, where upstream writes it through `c`.
+"The C `int` term reference `p` holds, or `nothing` after the error of `PL_get_integer_ex` (pl-fli.c)."
+PL_cvt_i_int(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_integer_ex(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_long
+# DIVERGES: returns the value, or `nothing` with the error raised, where upstream writes it through `c`.
+"The C `long` term reference `p` holds, or `nothing` after the error of `PL_get_long_ex` (pl-fli.c)."
+PL_cvt_i_long(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_long_ex(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_int32
+# DIVERGES: returns the value, or `nothing` with the error raised, where upstream writes it through `c`;
+# as upstream the reader is `PL_get_integer_ex` (a C `int` is 32 bits), so the error names `int`.
+"The `int32_t` term reference `p` holds, or `nothing` after the error of `PL_get_integer_ex` (pl-fli.c)."
+PL_cvt_i_int32(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_integer_ex(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_uint32
+# DIVERGES: returns the value, or `nothing` with the error raised, where upstream writes it through `c`.
+"The `uint32_t` term reference `p` holds, or `nothing` after the error of `PL_cvt_i_uint` (pl-fli.c)."
+PL_cvt_i_uint32(ld::PL_local_data{T}, p::term_t) where {T} = PL_cvt_i_uint(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_size_t
+# DIVERGES: returns the value as a `UInt64` (a `size_t`), or `nothing` with the error raised, where upstream
+# writes it through `c`.
+"The `size_t` term reference `p` holds, or `nothing` after the error of `PL_get_size_ex` (pl-fli.c)."
+PL_cvt_i_size_t(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_size_ex(ld, p, UInt64)
+
+# PORT: pl-fli.c PL_cvt_i_float
+# DIVERGES: returns the value, or `nothing` with the error raised, where upstream writes it through `c`.
+"The `double` term reference `p` holds, or `nothing` after the error of `PL_get_float_ex` (pl-fli.c)."
+PL_cvt_i_float(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_float_ex(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_single
+# DIVERGES: returns the value as a `Float32`, or `nothing` with the error raised, where upstream writes it
+# through `c`; `Float32(f)` rounds as the C cast `(float)f` does (a double past `float`'s range is infinite).
+"The C `float` term reference `p` holds (read as a double, then narrowed), or `nothing` after an error (pl-fli.c)."
+function PL_cvt_i_single(ld::PL_local_data{T}, p::term_t)::Union{Nothing, Float32} where {T}
+    f = PL_get_float_ex(ld, p)                              # double f; PL_get_float_ex(p, &f)
+    f === nothing && return nothing
+    return Float32(f)                                       # *c = (float)f
+end
+
+# PORT: pl-fli.c PL_cvt_i_atom
+# DIVERGES: returns the atom, or `nothing` with the error raised, where upstream writes it through `c`.
+"The atom term reference `p` holds, or `nothing` after raising `type_error(atom, T)` (pl-fli.c)."
+PL_cvt_i_atom(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_atom_ex(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_address
+# DIVERGES: returns the pointer (an integer: see `PL_get_pointer_ex`), or `nothing` with the error raised,
+# where upstream writes it through `address`.
+"The pointer term reference `p` holds, or `nothing` after raising `type_error(address, T)` (pl-fli.c)."
+PL_cvt_i_address(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_pointer_ex(ld, p)
+
+# PORT: pl-fli.c PL_cvt_o_int64
+# (the argument order is upstream's: the value `c`, then the term reference `p`)
+"Unify the term `p` references with the integer `c`; a non-integer `p` raises `type_error(integer, P)` (pl-fli.c)."
+PL_cvt_o_int64(ld::PL_local_data{T}, c::Int, p::term_t) where {T} = unify_int64_ex(ld, p, c, true)
+
+# PORT: pl-fli.c PL_cvt_o_float
+# (the argument order is upstream's: the value `c`, then the term reference `p`)
+"Unify the term `p` references with the float `c` (pl-fli.c)."
+PL_cvt_o_float(ld::PL_local_data{T}, c::Float64, p::term_t) where {T} = PL_unify_float(ld, p, c)
+
+# PORT: pl-fli.c PL_cvt_o_single
+# (the argument order is upstream's: the value `c`, then the term reference `p`)
+# DIVERGES: the `float` is widened to a `Float64` first, as C widens the argument of `PL_unify_float(double)`.
+"Unify the term `p` references with the C `float` `c`, widened to a double (pl-fli.c)."
+PL_cvt_o_single(ld::PL_local_data{T}, c::Float32, p::term_t) where {T} =
+    PL_unify_float(ld, p, Float64(c))
+
+# PORT: pl-fli.c PL_cvt_o_atom
+# (the argument order is upstream's: the atom `c`, then the term reference `p`)
+"Unify the term `p` references with the atom `c` (pl-fli.c)."
+PL_cvt_o_atom(ld::PL_local_data{T}, c::T, p::term_t) where {T} = PL_unify_atom(ld, p, c)
+
 # PORT: pl-fli.c PL_compare
 "The standard order of the terms `t1` and `t2` reference: -1, 0 or 1 (pl-fli.c `PL_compare`)."
 PL_compare(ld::PL_local_data{T}, t1::term_t, t2::term_t) where {T} =
     compareStandard_cells(ld, -(t1 + 1), -(t2 + 1), false)    # on the cells (L1d step 1)
+
+# PORT: pl-fli.c PL_same_compound
+# DIVERGES: on the WORDS (`valHandle(t)`, `_deref_loc`): a compound word, and the same word on both
+# references (a compound is its address), as `isTerm(w1) && w1 == w2`.
+"Whether term references `t1` and `t2` hold the very same compound, not merely equal ones (pl-fli.c)."
+function PL_same_compound(ld::PL_local_data{T}, t1::term_t, t2::term_t)::Bool where {T}
+    k1, w1, _ = _deref_loc(ld, -(t1 + 1))                   # word w1 = valHandle(t1)
+    k2, w2, _ = _deref_loc(ld, -(t2 + 1))                   # word w2 = valHandle(t2)
+    return k1 == DU_WORD && k2 == DU_WORD && _is_gcompound(w1) && w1 == w2   # isTerm(w1) && w1==w2
+end
 
 # PORT: pl-fli.c PL_clear_exception
 "Drop the pending exception, if any (pl-fli.c `PL_clear_exception`)."

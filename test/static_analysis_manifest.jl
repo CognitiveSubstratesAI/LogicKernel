@@ -921,6 +921,21 @@ function _manifest_index(T)
         (LK.PL_get_integer, Tuple{LD, Int}, false),
         (LK.PL_get_uint, Tuple{LD, Int}, false),           # MOD4
         (LK.PL_cvt_i_uint, Tuple{LD, Int}, false),         # MOD4
+        (LK.PL_cvt_i_bool, Tuple{LD, Int}, false),         # PORT-Q5: the PL_cvt_* converters
+        (LK.PL_cvt_i_int, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_long, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_int32, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_uint32, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_size_t, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_float, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_single, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_atom, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_address, Tuple{LD, Int}, false),
+        (LK.PL_cvt_o_int64, Tuple{LD, Int, Int}, false),
+        (LK.PL_cvt_o_float, Tuple{LD, Float64, Int}, false),
+        (LK.PL_cvt_o_single, Tuple{LD, Float32, Int}, false),
+        (LK.PL_cvt_o_atom, Tuple{LD, T, Int}, false),
+        (LK.PL_same_compound, Tuple{LD, Int, Int}, false),
         (LK.PL_get_list, Tuple{LD, Int, Int, Int}, false),
         (LK.PL_get_nil, Tuple{LD, Int}, false),
         (LK.PL_is_list, Tuple{LD, Int}, false),
