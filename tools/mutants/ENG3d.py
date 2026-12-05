@@ -154,7 +154,6 @@ TAPI = [
     "test/foreign/test_query_answers.jl",
     "test/foreign/test_readme_example.jl",
 ]
-TARGETS = TLD + [t for t in TAPI if t not in TLD]   # the baseline's (mutate_ci.py plan reads TARGETS; every mutant also names its own)
 F = "src/pl-fli.jl"
 W = "src/pl-wam.jl"
 MUTANTS = [
@@ -223,3 +222,21 @@ MUTANTS = [
                     "`fid = PL_open_foreign_frame(db)`), so fli_context is newer than any running frame and the "
                     "stub's check passes there always; the stub then calls the same LD form (read, not run)"),
 ]
+
+# THE BASELINE (audit D-1250 (4), option (a)). The unmutated run starts a fresh process per file (package load ~105 s each): the 131 files of
+# TLD alone are ~3.8 h against the baseline job's 100 minutes, so a baseline over TLD + TAPI can never finish (probe, 132/132 files exit 0
+# alone, 67.4 min warm: evidence/GATE-B/eng3d_probe_b7.tsv). `mutate_ci.py plan` refuses a mutant target outside TARGETS, so the rows that
+# named all of TLD name the files THEIR OWN ID calls the kill (`KILL test_x.jl`), looked up in TLD, and TARGETS is the union of every mutant's
+# own targets, in the order TLD + TAPI list them: computed here, none typed. The TAPI rows keep TAPI, ENG3-11 (declared equivalent) too.
+# D-1253 (2): if ENG3-1, -2, -8 or -9 does not read caught, it is judged at the FULL 131-file TLD set (per-file shards), never declared equivalent or open from this narrow run.
+import re as _re
+for _m in MUTANTS:
+    if _m["targets"] is TLD:
+        _k = _re.findall(r"test_\w+\.jl", _m["id"])
+        _m["targets"] = [t for t in TLD if t.rsplit("/", 1)[-1] in _k]
+        assert len(_m["targets"]) == len(set(_k)) > 0, _m["id"]
+_ALL = TLD + [t for t in TAPI if t not in TLD]
+TARGETS = [t for t in _ALL if any(t in _m["targets"] for _m in MUTANTS)]   # the baseline's (mutate_ci.py plan reads TARGETS)
+if __name__ == "__main__":
+    print("ENG3d baseline TARGETS: %d files (was %d)" % (len(TARGETS), len(_ALL)))
+    print("\n".join(TARGETS))
