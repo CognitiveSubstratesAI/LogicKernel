@@ -25,6 +25,11 @@ TARGETS = [
     "test/core_lang/test_push_flag_swipl.jl",
     "test/test_type_discipline.jl",
 ]
+# NARROWED (audit D-1248 (2)): RDOPT-A3 (declared equivalent: it must survive, and a survivor's run is doubled by the reach pass, so its
+# six read files ran 42 minutes) names the one file that reaches atom_text_has_non_ascii: unicode_atoms(reject) is read only there
+# (rt325, rt327, rt331, rt332, rt334). RDOPT-A1 and RDOPT-N4 keep TARGETS: in that file they do not fail a test, they never end
+# (read_clause's retry after the refused end token, pl-read.jl read_clause), see evidence/READOPTS-NARROW/loop.txt.
+NARROW = [TS]
 R = "src/pl-read.jl"
 P = "src/os/pl-prologflag.jl"
 NFC = "atom_text_not_in_nfc(b, start, rd.here - start)"
@@ -33,8 +38,8 @@ TM = "        rd.unicode_atoms = mode\n    elseif rd.unicode_atoms == S_UATOMS_N
 CM = "            rd.unicode_atoms = mode\n        elseif rd.unicode_atoms == S_UATOMS_NFC && !ensure_unicode_normalize_hook(ld, true)\n"
 
 
-def m(id, old, new, file=R, equivalent=None):
-    d = dict(id=id, file=file, old=old, new=new, targets=TARGETS)
+def m(id, old, new, file=R, equivalent=None, targets=None):
+    d = dict(id=id, file=file, old=old, new=new, targets=targets or TARGETS)
     if equivalent is not None:
         d["equivalent"] = equivalent
     return d
@@ -50,7 +55,7 @@ MUTANTS = [
       "        b[i] >= 0x80 && return false\n    end\n    return false\n"),
     m("RDOPT-A3 atom_text_has_non_ascii compares `> 0x80` (EQUIVALENT: a UTF-8 text with a non-ASCII character has a lead byte of 0xC2 or more, so some byte exceeds 0x80)",
       "        b[i] >= 0x80 && return true\n",
-      "        b[i] > 0x80 && return true\n",
+      "        b[i] > 0x80 && return true\n", targets=NARROW,
       equivalent="src/os/pl-utf8.jl, src/pl-read.jl:2221: every non-ASCII UTF-8 sequence starts with a byte of at least 0xC2, which `> 0x80` also catches (0x80 alone is a continuation byte); RE-OPEN IF atom text can hold bytes that are not well-formed UTF-8"),
     # ── pl-read.c atom_text_not_in_nfc ──
     m("RDOPT-N1 atom_text_not_in_nfc starts at U+0301 (KILL rt333: U+0300)",
