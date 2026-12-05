@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel src/os/pl-text.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-text.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -354,6 +355,39 @@ end
     @assert t.canonical "text_get_char: a text that is not canonical"
     t.encoding === ENC_ISO_LATIN_1 && return Int(t.text[i + 1])
     return _wchar_at(t, i)
+end
+
+# PORT: pl-atom.c is_identifier_text
+# DIVERGES: an `ENC_WCHAR` text's code points are read through `_wchar_at` (native 4-byte units); the `default:` case,
+# `assert(0)` upstream (a text that is neither ISO Latin-1 nor wide), is false, as a release build returns.
+"Is `txt` the text of an unquoted atom: an atom start, then identifier continuations (pl-atom.c)?"
+function is_identifier_text(txt::PL_chars_t)::Bool
+    txt.length == 0 && return false
+
+    if txt.encoding === ENC_ISO_LATIN_1
+        s = 1
+        e = txt.length
+        f_is_prolog_atom_start(Int(txt.text[s])) || return false
+
+        s += 1
+        while s <= e
+            f_is_prolog_identifier_continue(Int(txt.text[s])) || return false
+            s += 1
+        end
+        return true
+    elseif txt.encoding === ENC_WCHAR
+        s = 0
+        e = txt.length
+        f_is_prolog_atom_start(_wchar_at(txt, s)) || return false
+
+        s += 1
+        while s < e
+            f_is_prolog_identifier_continue(_wchar_at(txt, s)) || return false
+            s += 1
+        end
+        return true
+    end
+    return false                                        # assert(0)
 end
 
 # PORT: pl-text.c PL_seek_text_from

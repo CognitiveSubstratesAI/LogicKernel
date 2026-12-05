@@ -1263,14 +1263,66 @@ function pl_garbage_collect_atoms0(ld::PL_local_data{T})::foreign_t where {T}
     return FTRUE
 end
 
+# PORT: pl-atom.c atom_references
+# DIVERGES: placed after the FLI it calls (pl-atom.jl is loaded before `PL_local_data`); the atom the term holds is a
+# symbol, read to its word with `_atom_word!` (the table's entry). The count is `references` as the kernel sets it
+# (`lookupBlob`: 1 for a new atom, built-in atoms 0): nothing registers or unregisters an atom (no AGC).
+"`\$atom_references(+Atom, -Count)`: the reference count of `Atom` (pl-atom.c)."
+function atom_references(
+    ld::PL_local_data{T}, A1::term_t, A2::term_t
+)::Bool where {T}
+    atom = PL_get_atom_ex(ld, A1)
+
+    if atom !== nothing
+        av = atomValue(ld.atoms, _atom_word!(ld, atom))
+
+        return PL_unify_integer(ld, A2, Int(ATOM_REF_COUNT(av.references)))
+    end
+
+    return false
+end
+
+# PORT: pl-atom.c atom_references as pl_atom_references2_va
+# (PRED_IMPL("$atom_references", 2, atom_references, 0))
+function pl_atom_references2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    return atom_references(ld, A1, A2) ? FTRUE : FFALSE
+end
+
+# PORT: pl-atom.c pl_atom_hashstat
+# (FRG("$atom_hashstat", 2, pl_atom_hashstat, 0), pl-ext.c:167)
+# DIVERGES: bucket `i` (0-based, as the caller counts) is `table[i + 1]`; `acquire_atom_table` and
+# `release_atom_table` are plain reads (one thread, the file header of src/pl-atom.jl).
+"`\$atom_hashstat(+Index, -Count)`: the length of the chain in bucket `Index` of the atom hash table (pl-atom.c)."
+function pl_atom_hashstat(ld::PL_local_data{T}, idx::term_t, n::term_t)::foreign_t where {T}
+    table = ld.atoms.table.table
+    buckets = ld.atoms.table.buckets
+
+    i = PL_get_long(ld, idx)
+    if i === nothing || i < 0 || i >= buckets
+        return FFALSE
+    end
+    m = 0
+    a = table[i + 1]
+    while a !== nothing
+        m += 1
+        a = a.next
+    end
+
+    return PL_unify_integer(ld, n, m) ? FTRUE : FFALSE
+end
+
 # ORIGINAL: pl-atom.c BeginPredDefs(atom) as PL_predicates_from_atom
-# DIVERGES: the entries ported (`current_blob/2`, `blob/2`), in upstream's order.
+# DIVERGES: the entries ported (`current_blob/2`, `blob/2`, `$atom_references/2`), in upstream's order.
 "pl-atom.c's registration table (`BeginPredDefs(atom)`): the ported entries."
 const PL_predicates_from_atom = (
     PL_extension(
         "current_blob", 2, pl_current_blob2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     ),
-    PL_extension("blob", 2, pl_blob2_va, PL_FA_VARARGS)
+    PL_extension("blob", 2, pl_blob2_va, PL_FA_VARARGS),
+    PL_extension("\$atom_references", 2, pl_atom_references2_va, PL_FA_VARARGS)
 )
 
 # PORT: pl-fli.h PL_is_atomic
