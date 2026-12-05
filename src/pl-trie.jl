@@ -186,17 +186,30 @@ end
 
 # `tbl_release_node` (pl-tabling.c) is TB1's, src/pl-tabling.jl.
 
+# PORT: pl-trie.c release_trie_value
+# DIVERGES: the database is an argument (`trie_destroy` runs the trie's life); a trie with a symbol stays: its `PL_unregister_atom`
+# is not made (no atom reference counts and no atom-GC here, see the file header), so nothing destroys it.
+"Release the reference of a variant table node to the answer trie `t` (pl-trie.c `release_trie_value`): a trie with a symbol stays, else it is destroyed."
+function release_trie_value(gd::PL_global_data{T}, t::trie{T})::Nothing where {T}
+    symbol = t.symbol
+    if symbol != 0
+        # PL_unregister_atom(symbol): no atom reference counts
+    else
+        trie_destroy(gd, t)
+    end
+    return nothing
+end
+
 # PORT: pl-trie.c release_value
 # DIVERGES: the trie is an argument (a record is a slot of `tr.records`, see `isRecord`); upstream unregisters an atom (no atom
 # reference counts here: nothing to do), erases a record (`erase_value!`) and releases the answer trie of a variant table node
-# (`isTriePtrValue`, TB1: `release_trie_value`, the trie is found by number in `tr.registry`; no atom-GC, so a trie with a symbol stays).
-"Release the value `value` of a node of `tr` (pl-trie.c `release_value`): a record is erased, a trie pointer destroys a symbol-less answer trie, an atom or integer needs nothing."
+# (`isTriePtrValue`, TB1: `release_trie_value`, the trie is found by number in `tr.registry`).
+"Release the value `value` of a node of `tr` (pl-trie.c `release_value`): a record is erased, a trie pointer releases its answer trie, an atom or integer needs nothing."
 function release_value(gd::PL_global_data{T}, tr::trie{T}, value::word)::Nothing where {T}
     if isRecord(value)
         erase_value!(tr, value)
     elseif isTriePtrValue(value)
-        t = valueTriePtr(tr.registry, value)
-        t.symbol == 0 && trie_destroy(gd, t)
+        release_trie_value(gd, valueTriePtr(tr.registry, value))
     end
     return nothing
 end
@@ -433,6 +446,12 @@ end
 @inline child_hash(key::word, bits::Int)::Int =
     Int((UInt64(key) * 0x9e3779b97f4a7c15) >> (64 - bits))
 
+# PORT: pl-trie.c block_index
+# DIVERGES: the index is its own vector (`b.index`, `1<<index_bits` slots; empty for a block without an index), not the words that
+# follow the entries (`&b->entries[b->capacity]`).
+"The index of the children block `b` (pl-trie.c `block_index`)."
+@inline block_index(b::trie_children_block)::Vector{UInt32} = b.index
+
 # PORT: pl-trie.c block_size
 "The bytes upstream's block of `capacity` entries and `index_bits` index bits takes (pl-trie.c `block_size`)."
 function block_size(capacity::Int, index_bits::Int)::Int
@@ -456,8 +475,9 @@ function block_find(b::trie_children_block, key::word)::Int
     else
         mask = (1 << b.index_bits) - 1
         h = child_hash(key, b.index_bits)
+        index = block_index(b)
         while true
-            pos = Int(b.index[h + 1])
+            pos = Int(index[h + 1])
             pos == 0 && break
             b.entries[pos].key == key && return pos
             h = (h + 1) & mask
@@ -615,10 +635,11 @@ end
 function index_entry(b::trie_children_block, pos::Int)::Nothing
     mask = (1 << b.index_bits) - 1
     h = child_hash(b.entries[pos].key, b.index_bits)
-    while b.index[h + 1] != 0
+    index = block_index(b)
+    while index[h + 1] != 0
         h = (h + 1) & mask
     end
-    b.index[h + 1] = UInt32(pos)
+    index[h + 1] = UInt32(pos)
     return nothing
 end
 
@@ -1984,7 +2005,7 @@ trie_lookup(
 
 # ORIGINAL (pl-trie.c `ukey_state`, `varinfo`): the state `unify_key` steps. Upstream keeps the argument stack on the engine's
 # (`pushArgumentStack`, `aTop`, `a_offset`); the state OWNS its stack here (`astack`: the `(next location, write mode)` pairs upstream
-# packs into one word with the `uwrite` bit), so no `destroy_ukey_state` is needed. `ptr` is a location: a global position, or `-(t+1)`
+# packs into one word with the `uwrite` bit), so `destroy_ukey_state!` only empties the vectors. `ptr` is a location: a global position, or `-(t+1)`
 # for the slot of the term reference `t`; `vars` holds the location of numbered variable `i` at index `i` (0: not seen yet; upstream's
 # `varinfo.address`; `attrs` is upstream's `varinfo.attributes`, the location of the attributes of a `TAGEX_TRIE_ATTVAR` variable, TR3).
 "The state of unifying a term with a sequence of trie keys: the location in the term, the mode, the argument stack and the variables."
@@ -2002,6 +2023,17 @@ end
 "A new `ukey_state` for `tr` at location `p`, in read mode (pl-trie.c `init_ukey_state`)."
 ukey_state(tr::trie{T}, p::Int) where {T} =
     ukey_state{T}(tr, p, false, Tuple{Int, Bool}[], Int[], Int[])
+
+# PORT: pl-trie.c destroy_ukey_state
+# DIVERGES: the state owns its argument stack and its variable vectors (see `ukey_state`): `discardBuffer(&state->vars)` and the
+# restore of `aTop` are the emptying of the three vectors; the state is not used after it.
+"Release what the state `st` holds: the argument stack and the variables (pl-trie.c `destroy_ukey_state`)."
+function destroy_ukey_state!(st::ukey_state)::Nothing
+    empty!(st.vars)
+    empty!(st.attrs)
+    empty!(st.astack)
+    return nothing
+end
 
 # PORT: pl-trie.c find_var
 # DIVERGES: the index is a position in `vars` (and `attrs`), grown with 0 (an unseen variable) up to it; returned as the index.
@@ -2193,10 +2225,12 @@ function unify_trie_term(
     for i in length(keys):-1:1
         rcu = unify_key(ld, st, keys[i])
         if rcu != BOOLEX_TRUE
+            destroy_ukey_state!(st)
             rcu == BOOLEX_FALSE && return (false, parent)
             return (raiseStackOverflow(ld, rcu), parent)
         end
     end
+    destroy_ukey_state!(st)
     return (true, parent)
 end
 
@@ -2548,6 +2582,17 @@ function clear_trie_state!(
         release_trie(gd, tr)
     end
     return nothing
+end
+
+# PORT: pl-trie.c clear_trie_gen_state
+# DIVERGES: the state is named by its pool and its index `k` (upstream: the context pointer `ctx`); the database is an argument (see
+# `clear_trie_state!`); the result is `FTRUE` as upstream's `true`.
+"The cut handler of the trie enumerators: release the state at index `k` of `pool` (pl-trie.c `clear_trie_gen_state`)."
+function clear_trie_gen_state(
+    gd::PL_global_data{T}, pool::foreign_state_pool{trie_gen_state{T}}, k::Int
+)::foreign_t where {T}
+    clear_trie_state!(gd, pool, k)
+    return FTRUE
 end
 
 # PORT: pl-trie.c check_epoch
@@ -3005,18 +3050,25 @@ function next_choice!(
     return ch
 end
 
+# PORT: pl-trie.c gen_state_leaf
+# DIVERGES: the choice on top is `st.choices[st.nch]` (`top_choice(state)`, `top[-1]`) and its child is a node id.
+"The node of the choice on top of the stack of `st`, the leaf of the candidate path (pl-trie.c `gen_state_leaf`)."
+@inline gen_state_leaf(st::trie_gen_state)::Int = st.choices[st.nch].child
+
 # PORT: pl-trie.c unify_trie_path
 # DIVERGES: the state `ukey_state` is made, not initialised in place (see `unify_trie_term`); the result is the `boolex_t`.
 "Unify the term reference `term` with the term the keys of the choices on the path represent; `BOOLEX_TRUE`, `BOOLEX_FALSE` or an overflow (pl-trie.c)."
 function unify_trie_path!(
     ld::PL_local_data{T}, st::trie_gen_state{T}, term::term_t
 )::boolex_t where {T}
+    rc = BOOLEX_TRUE
     ustate = ukey_state(st.tr::trie{T}, -(term + 1))
     for i in 1:st.nch
         rc = unify_key(ld, ustate, st.choices[i].key)
-        rc != BOOLEX_TRUE && return rc
+        rc != BOOLEX_TRUE && break
     end
-    return BOOLEX_TRUE
+    destroy_ukey_state!(ustate)
+    return rc
 end
 
 # ORIGINAL: pl-trie.c `unify_data` (a function pointer and a context in upstream) as a data kind: 1 unifies `Data` with the node's
@@ -3091,15 +3143,14 @@ function trie_gen_raw(
             rethrow()
         end
     else                                                # FRG_CUTTED
-        clear_trie_state!(gd, pool, PL_foreign_context_address(PL__ctx))
-        return FTRUE
+        return clear_trie_gen_state(gd, pool, PL_foreign_context_address(PL__ctx))
     end
 
     trs = st.tr::trie{T}
     fid = PL_open_foreign_frame(ld)                     # Mark(fli_context->mark)
     try
         while st.nch != 0
-            nid = st.choices[st.nch].child              # gen_state_leaf
+            nid = gen_state_leaf(st)
             n = trs.nodes[nid]
             if (n.flags & st.vflags) == 0               # deleted after it was found
                 next_choice!(ld, st, false)

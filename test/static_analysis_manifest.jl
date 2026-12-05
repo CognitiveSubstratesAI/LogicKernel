@@ -3868,6 +3868,7 @@ _manifest_tr1(T) = begin
         (LK.trie_table_size, Tuple{TR}, false),
         # TR1 B1: the values of the nodes (`release_value` takes the trie since B1), the recorded value `variantRecords` compares
         (LK.release_value, Tuple{GD, TR, UInt64}, false),
+        (LK.release_trie_value, Tuple{GD, TR}, false),
         (LK.variantRecords, Tuple{LK.record{T}, LK.record{T}}, false),
         (LK.new_record_value!, Tuple{TR, LK.record{T}}, false),
         (LK.record_of_value, Tuple{TR, UInt64}, false),
@@ -3885,6 +3886,7 @@ _manifest_tr1(T) = begin
         # TR1 B2: unifying a term with the keys of a node
         (LK.ukey_state, Tuple{TR, Int}, false),
         (LK.find_var!, Tuple{LK.ukey_state{T}, Int}, false),
+        (LK.destroy_ukey_state!, Tuple{LK.ukey_state{T}}, false),
         (LK.unify_key, Tuple{LD, LK.ukey_state{T}, UInt64}, false),
         (LK.unify_trie_term, Tuple{LD, TR, Int, Int}, false),
         # TR1 B3: the predicates and the function trie_insert
@@ -3921,6 +3923,7 @@ _manifest_tr1(T) = begin
         (LK.push_choice!, Tuple{ST}, false),
         (LK.pop_choice!, Tuple{ST, Int}, false),
         (LK.clear_trie_state!, Tuple{GD, LK.foreign_state_pool{ST}, Int}, false),
+        (LK.clear_trie_gen_state, Tuple{GD, LK.foreign_state_pool{ST}, Int}, false),
         (LK.check_epoch!, Tuple{LD, ST}, false),
         (LK.drop_frames!, Tuple{ST, Int}, false),
         (LK.enter_query_compound!, Tuple{LD, ST, LK.qcursor, Int}, false),
@@ -3936,6 +3939,7 @@ _manifest_tr1(T) = begin
         (LK.restore_cursor!, Tuple{LD, ST, Int, LK.qcursor}, false),
         (LK.next_choice0!, Tuple{LD, ST, Bool}, false),
         (LK.next_choice!, Tuple{LD, ST, Bool}, false),
+        (LK.gen_state_leaf, Tuple{ST}, false),
         (LK.unify_trie_path!, Tuple{LD, ST, Int}, false),
         (LK.trie_gen_unify_data, Tuple{LD, TR, Int, Int, Int, Int}, false),
         (
@@ -6335,6 +6339,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.block_size, Tuple{Int, Int}, false),
     (LK.sizeof_block, Tuple{LK.trie_children_block}, false),
     (LK.block_find, Tuple{LK.trie_children_block, UInt64}, false),
+    (LK.block_index, Tuple{LK.trie_children_block}, false),
     (LK.init_child_iter, Tuple{Int}, false),
     (LK.update_var_mask, Tuple{LK.trie_children_block, UInt64}, false),
     (LK.index_entry, Tuple{LK.trie_children_block, Int}, false),
