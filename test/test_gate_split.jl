@@ -3372,12 +3372,12 @@ MUTANTS = [
         @test occursin(raw"LOGICKERNEL_SA_SHARD: ${{ matrix.shard }}/9", ci)
         m = match(r"SA_SHARDS: '(\d+)'", ev)
         @test m !== nothing && m.captures[1] == "9"       # the same shard count as Evidence
-        # audit D-0597: Evidence's static-analysis matrix lists the same nine, its time limit is 120 min (was 75: runner variance, 2026-12-02), and Aqua and
+        # audit D-0597: Evidence's static-analysis matrix lists the same nine, its time limit is 180 min (75 -> 120 runner variance 2026-12-02; 120 -> 180 Shivaji's word 2026-12-04), and Aqua and
         # jet_allowlist (parts 1 and 9 of `_SA_PARTS`, part j runs in shard (j-1)%N+1) no longer share a shard
         @test occursin("shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]", ev)
         @test occursin("name: static analysis \${{ matrix.shard }}/9", ev)
         @test occursin(raw"LOGICKERNEL_SA_SHARD: ${{ matrix.shard }}/9", ev)
-        @test occursin("timeout-minutes: 120    # audit D-0597", ev)
+        @test occursin("timeout-minutes: 180    # Shivaji 2026-12-04", ev)
         body = read(joinpath(_GS_ROOT, "test", "static_analysis_body.jl"), String)
         pm = match(r"const _SA_PARTS = \((.*?)\)\n"s, body)
         @test pm !== nothing
