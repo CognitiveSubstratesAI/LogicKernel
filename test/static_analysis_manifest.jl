@@ -645,6 +645,7 @@ function _manifest_index(T)
         (LK._index_key_loc, Tuple{LD, UInt8, UInt64, Int}, false),
         (LK._argv_key, Tuple{AF, Int}, false),
         (LK._argv_key, Tuple{AC, Int}, false),
+        (LK.getIndexOfTerm, Tuple{LD, Int}, false),        # THR-QTS (pl-index.c)
         (LK._argv_is_var, Tuple{AF, Int}, false),
         (LK._argv_is_var, Tuple{AC, Int}, false),
         (LK._descend_first_clause!, Tuple{AF, Int, CL, CTX}, false),
@@ -2571,6 +2572,9 @@ function _manifest_index(T)
         (LK.unify_thread_id, Tuple{LD, Int}, false),
         (LK.pl_thread_exit1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_with_mutex, Tuple{LD, Int, Int}, false),
+        # THR-QTS — pl-thread.c create_thread_message, free_thread_message (src/pl-thread.jl)
+        (LK.create_thread_message, Tuple{LD, Int}, false),
+        (LK.free_thread_message!, Tuple{LK.thread_message{T}}, false),
         # BOOTPRED — pl-dict.c: representation, lookup, ordering, creation (src/pl-dict.jl)
         (LK.dict_functor, Tuple{LD, Int}, false),
         (LK.is_dict_functor, Tuple{LD, UInt64}, false),
@@ -5788,6 +5792,12 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # Y1 — the OS layer (src/os/pl-os.jl, src/os/pl-files.jl, src/pl-thread.jl), the text helper, the counters
     (LK._clock_gettime, Tuple{Cint}, false), (LK.WallTime, Tuple{}, false),
     (LK.ThreadCPUTime, Tuple{Int}, false), (LK.getenv3, Tuple{String}, false),
+    # THR-QTS — pl-thread.c timespec helpers, in the Float64 fold (src/pl-thread.jl)
+    (LK._timespec_split, Tuple{Float64}, false), (LK.carry_timespec_nanos, Tuple{Float64}, false),
+    (LK.get_current_timespec, Tuple{}, false), (LK.timespec_set_dbl, Tuple{Float64}, false),
+    (LK.timespec_diff, Tuple{Float64, Float64}, false), (LK.timespec_add, Tuple{Float64, Float64}, false),
+    (LK.timespec_sign, Tuple{Float64}, false), (LK.timespec_cmp, Tuple{Float64, Float64}, false),
+    (LK.timespec_msecs, Tuple{Float64}, false), (LK.timespec_add_double, Tuple{Float64, Float64}, false),
     (LK.Pause, Tuple{Float64}, false), (LK.RemoveFile, Tuple{String}, false),
     (LK.text_string, Tuple{LK.PL_chars_t}, false), (LK.ld_statistics, Tuple{}, false),
     (LK._errno_msg, Tuple{String, Int}, false),
