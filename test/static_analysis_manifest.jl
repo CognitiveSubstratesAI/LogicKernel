@@ -1168,6 +1168,15 @@ function _manifest_index(T)
         (LK.PutVarName, Tuple{String, LK.write_options{T}}, false),
         (LK.PutElipsis, Tuple{Bool, LK.write_options{T}}, false),
         (LK.PutOpenBrace, Tuple{LK.write_options{T}}, false),
+        # PORT-Q8 — the class-A functions of pl-write.c
+        (LK.PutVarPrefix, Tuple{LK.write_options{T}}, false),
+        (LK.truePrologFlagNoLD, Tuple{LD, Int64}, false),
+        (LK.writeAtomText, Tuple{LK.IOSTREAM, String}, false),
+        (LK.writeReleasedBlob, Tuple{T, LK.write_options{T}}, false),
+        (LK.discard_wframe, Tuple{LK.wframe{T}}, false),
+        (LK.writeDictKey, Tuple{LK.write_options{T}, LK.wframe{T}, LK.wsub}, false),
+        (LK.needs_quotes, Tuple{LD, Int64}, false),
+        (LK.pl_needs_quotes1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (
             LK.write_chars,
             Tuple{Vector{Char}, Int64, Int64, Int64, LK.write_options{T}},
@@ -5971,6 +5980,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PutOpenToken, Tuple{Int64, LK.IOSTREAM, Int64}, false),
     (LK.PutToken, Tuple{String, LK.IOSTREAM, Int64}, false),
     (LK.PutStringN, Tuple{Vector{UInt8}, LK.IOSTREAM}, false),
+    (LK.PutWStringN, Tuple{Vector{UInt32}, Int64, Int64, LK.IOSTREAM}, false),   # PORT-Q8
+    (LK.wcs_backskip, Tuple{Int64, Int64}, true),
+    (LK.limit_size_stream, Tuple{}, false),
+    (LK.Swrite_lss, Tuple{LK.limit_size_stream, Vector{UInt8}, Int64}, false),
+    (LK.Sclose_lss, Tuple{LK.limit_size_stream}, true),
     (LK.PutTokenN, Tuple{Vector{UInt8}, LK.IOSTREAM, Int64}, false),
     (LK.PutCloseBrace, Tuple{LK.IOSTREAM}, false),
     (LK.unicode_quoted_escape, Tuple{Int64}, false),

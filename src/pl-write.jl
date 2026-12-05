@@ -167,6 +167,11 @@ const AT_SPECIAL = 5
 # Linux aarch64 (AAPCS64), signed on macOS arm64 (Apple's ABI departs here).
 _signed_char(c::Int)::Int = c >= 0x80 ? c - 0x100 : c
 
+# PORT: pl-write.c truePrologFlagNoLD
+# DIVERGES: the local data are the first argument (upstream's `GET_LD` takes them from the calling thread).
+"Whether the Prolog flag with mask bit `flag` is true: `truePrologFlag` for a caller that has no local data of its own (pl-write.c)."
+truePrologFlagNoLD(ld::PL_local_data, flag::Integer)::Bool = truePrologFlag(ld, flag)
+
 # PORT: pl-write.c wr_is_symbol
 # DIVERGES: the write options' flags, where upstream passes the options (NULL: no flags).
 "Is `c` a symbol character for the writer with `flags` (pl-write.c)?"
@@ -371,6 +376,15 @@ const W_LIST_TAIL = 0
 # PORT: pl-write.c W_COMPOUND_ARG
 "writeTerm()'s location of a term: `f(arg)` (pl-write.c)."
 const W_COMPOUND_ARG = 0
+# PORT: pl-write.c W_KEY
+"writeTerm()'s location of a term: a dict key (pl-write.c)."
+const W_KEY = 0
+# PORT: pl-write.c W_VALUE
+"writeTerm()'s location of a term: a dict value (pl-write.c)."
+const W_VALUE = 0
+# PORT: pl-write.c W_TAG
+"writeTerm()'s location of a term: a dict tag (pl-write.c)."
+const W_TAG = 0
 # PORT: pl-write.c W_BLOCK_OP
 "writeTerm()'s location of a term: the block of a `{}` or `[]` block operator (pl-write.c)."
 const W_BLOCK_OP = 0
@@ -426,8 +440,9 @@ end
 # DIVERGES: the union's members are fields (`bclose`, `list`, `head`, `parens`); the functor is the
 # atom's symbol (upstream: an `atom_t`). Since L1d step 7b the level holds TERM REFERENCES, as
 # upstream (`t`, `arg`, the list's `list` and `head`), in a foreign frame of the level (`fid`),
-# which `writeTerm` closes when the level is done. NOT PORTED: the dict fields (`u.dict`: the kernel
-# has no dicts).
+# which `writeTerm` closes when the level is done. The dict members (`u.dict`: `order`, `pairs`, `av`) are the
+# fields `dict_order` (the 0-based pair indexes `pl_dict_sort_indexes` gives, upstream's `size_t *`), `dict_pairs`
+# and `dict_av`.
 "A level of `writeTerm`: what remains to be written when its subterm is done (pl-write.c)."
 mutable struct wframe{T}
     fid::Int                        # foreign frame of the level
@@ -445,10 +460,13 @@ mutable struct wframe{T}
     list::term_t                    # WF_LIST_*, WF_DOT_*: remainder of the list
     head::term_t
     parens::Int                     # WF_DOT_*: parens to close
+    dict_order::Vector{Int}         # WF_DICT_*: order of the pairs
+    dict_pairs::Int                 # WF_DICT_*: the number of pairs
+    dict_av::term_t                 # WF_DICT_*: key and value
 end
 
 wframe{T}(z::T) where {T} =
-    wframe{T}(0, 0, 0, 0, z, 0, 0, 0, 0x00, WF_LEAF, false, 0, 0, 0, 0)
+    wframe{T}(0, 0, 0, 0, z, 0, 0, 0, 0x00, WF_LEAF, false, 0, 0, 0, 0, Int[], 0, 0)
 
 # PORT: pl-write.c write_options
 # DIVERGES: the writer's database (`gd`: the operator table, `user:portray/1`) and local data (`ld`:
@@ -654,6 +672,30 @@ function PutStringN(bytes::Vector{UInt8}, s::IOSTREAM)::Bool
     return true
 end
 
+# PORT: pl-write.c PutWStringN
+# DIVERGES: a vector of code points (`Integer` or `Char`) read from index `from` (1-based) where upstream
+# takes `const wchar_t *` and a length; `get_wchar` is the element itself, as `wchar_t` is 4 bytes here
+# (the UTF-16 branch, `SIZEOF_WCHAR_T == 2`, is not built).
+"Write `length` characters of `str` from index `from` to `s`; `length` counts characters, not `wchar_t` units (pl-write.c)."
+function PutWStringN(
+    str::AbstractVector{<:Union{Integer, Char}}, from::Int, length::Int, s::IOSTREAM
+)::Bool
+    i = from
+    while length > 0
+        length -= 1
+        c = Int(str[i])                             # str = get_wchar(str, &c)
+        i += 1
+        Putc(c, s) || return false
+    end
+    return true
+end
+
+# PORT: pl-write.c wcs_backskip
+# DIVERGES: `s` is an index into a vector of code points and the result is the index `len` characters before
+# it; `SIZEOF_WCHAR_T == 4` only (`s-len`), the UTF-16 branch is not built.
+"The index `len` characters before the index `s` of a vector of code points (pl-write.c)."
+wcs_backskip(s::Int, len::Int)::Int = s - len
+
 # PORT: pl-write.c PutTokenN
 # DIVERGES: the text is a byte vector, `options->out` and `options->flags` are the arguments (`$put_token/2`
 # makes its `write_options` with the stream only, so the flags are 0).
@@ -668,11 +710,31 @@ function PutTokenN(bytes::Vector{UInt8}, s::IOSTREAM, flags::Int)::Int
     return 1
 end
 
+# PORT: pl-write.c PutVarPrefix
+# Written before a variable name that does not start with the var_prefix character, as `?_123` for the prefix `?`.
+"Write the var_prefix character of the output module, no space after it (pl-write.c)."
+function PutVarPrefix(options::write_options)::Bool
+    prefix = out_var_prefix(options)
+
+    PutOpenToken(prefix, options.out, options.flags) != 0 || return false   # TRY(PutOpenToken(prefix, options))
+    Putc(prefix, options.out) || return false                               # TRY(Putc(prefix, options->out))
+    options.out.lastc = EOF                                                 # no space after the prefix
+
+    return true
+end
+
 # PORT: pl-write.c PutVarName
-# DIVERGES: no var_prefix (`out_var_prefix` is 0), so no `PutVarPrefix` before the name.
+# DIVERGES: `out_var_prefix` is 0 (no `var_prefix`), so no `PutVarPrefix` is written before the name.
 "Write the name of an unbound variable, `_123` (pl-write.c)."
-PutVarName(name::String, options::write_options)::Bool =
-    PutToken(name, options.out, options.flags) != 0
+function PutVarName(name::String, options::write_options)::Bool
+    prefix = out_var_prefix(options)
+
+    if prefix != 0 && (isempty(name) || Int(name[1]) != prefix)
+        PutVarPrefix(options) || return false                               # TRY(PutVarPrefix(options))
+    end
+
+    return PutToken(name, options.out, options.flags) != 0
+end
 
 # PORT: pl-write.c PutElipsis
 "Write `…` (`...` where the stream cannot represent it), a space before it if `first` (pl-write.c)."
@@ -882,6 +944,20 @@ function writeUCSAtom(name::String, options::write_options)::Bool
     end
 end
 
+# PORT: pl-write.c writeReleasedBlob
+# DIVERGES: the type's name is `blob_type(a)` for a blob, `reserved_symbol` for a reserved symbol and `text` for any other
+# atom (upstream's `atom->type->name`); `writeAtom` does not call it yet: the kernel keeps no released-blob state
+# (upstream tests `!atom->name`).
+# A blob whose data were released by `PL_free_blob()`: its type's `write` is not called, `<Type>(freed)` is written.
+"Write `<Type>(freed)` for the blob `a` whose data were released (pl-write.c)."
+function writeReleasedBlob(a::T, options::write_options{T})::Bool where {T}
+    tname = is_blob(a) ? string(blob_type(a)) : (is_reserved_symbol(a) ? "reserved_symbol" : "text")
+
+    return PutString("<", options.out) &&
+           PutString(tname, options.out) &&
+           PutString(">(freed)", options.out)
+end
+
 # PORT: pl-write.c writeAtom
 # DIVERGES: an atom is a symbol: a reserved symbol is written by its blob type's `write`
 # (`writeReservedSymbol`), a wide text atom by its `write_ex` (`writeUCSAtom`), a single-byte one
@@ -971,6 +1047,39 @@ function writeAtomToStream(
     options = write_options(gd, ld, s)
 
     return writeAtom(atom, options) != 0
+end
+
+# PORT: pl-write.c writeAtomText
+# DIVERGES: the text is a String, its characters taken in turn (`text_next_char`), where upstream takes a
+# buffer, its length (`(size_t)-1`: 0-terminated) and its encoding.
+# It is the `%As` of `Svfprintf` upstream: a name written so that it reads back, whatever the write options that got us here.
+"Write `text` to `s` as an atom, quoted and escaped where reading it back needs it: the characters written, or -1 (pl-write.c)."
+function writeAtomText(s::IOSTREAM, text::String)::Int
+    flags = PL_WRT_CHARESCAPES
+    printed = 0
+
+    if unquoted_text(text, s, flags) && !text_has_combining(text)
+        for ch in text
+            Putc(Int(ch), s) || return -1
+            printed += 1
+        end
+    else
+        qc = Int('\'')
+
+        Putc(qc, s) || return -1
+        printed += 1
+
+        for ch in text
+            n = putQuoted(Int(ch), qc, flags, s)
+            n < 0 && return -1
+            printed += n
+        end
+
+        Putc(qc, s) || return -1
+        printed += 1
+    end
+
+    return printed
 end
 
 # ORIGINAL: the VALUE a number's or a string's term reference holds, read once on its word (L1d step
@@ -1127,8 +1236,9 @@ function _wr_is_att3(ld::PL_local_data{T}, t::term_t, att3::word)::Bool where {T
     return k == DU_WORD && _is_gcompound(w) && ld.gstack[valPtr(w)] == att3
 end
 
-# ORIGINAL (BP2): pl-write.c `writing_attvar`, a function upstream fix ace539d7 added to the pin cbf4e189 (a named
-# backport): whether `av` is in the list `attvars` of the attributed variables whose attributes are being written.
+# PORT: pl-write.c writing_attvar
+# BP2: upstream fix ace539d7, added to the pin cbf4e189 (a named backport) and part of the pin 18168e62: whether `av` is
+# in the list `attvars` of the attributed variables whose attributes are being written.
 "True if we are writing the attributes of `av`, i.e., `av` is in the list `attvars` (0: none)."
 function writing_attvar(ld::PL_local_data, av::term_t, attvars::term_t)::Bool
     attvars == 0 && return false
@@ -1436,6 +1546,35 @@ function sub_term(
     sub.flags = flags
 
     return WF_SUB
+end
+
+# PORT: pl-write.c discard_wframe
+# DIVERGES: the order of a dict level is a Vector the garbage collector owns: it is replaced by an empty one
+# where upstream frees the `malloc`ed array and sets it to NULL.
+"Release the resources of the frame `f` that is removed from the stack: a dict level's order (pl-write.c)."
+function discard_wframe(f::wframe{T})::Nothing where {T}
+    k = f.kind
+    if k == WF_DICT_TAG || k == WF_DICT_KEY || k == WF_DICT_VALUE
+        if !isempty(f.dict_order)
+            f.dict_order = Int[]
+        end
+    end
+
+    return nothing
+end
+
+# ── dicts (pl-write.c) ──────────────────────────────────────────────────────────────────────────
+
+# PORT: pl-write.c writeDictKey
+"Write the closing `}` of a dict once its pairs are done, else ask for the key of pair `f.n` (pl-write.c)."
+function writeDictKey(options::write_options{T}, f::wframe{T}, sub::wsub)::Int where {T}
+    if f.n >= f.dict_pairs
+        return Putc(Int('}'), options.out) ? 1 : 0
+    end
+
+    pl_dict_pair(options.ld, f.t, f.dict_order, f.n, f.dict_av)
+
+    return sub_term(f, WF_DICT_KEY, sub, f.dict_av + 0, 1200, W_KEY)
 end
 
 # ── lists (pl-write.c) ──────────────────────────────────────────────────────────────────────────
@@ -1861,7 +2000,21 @@ function writeTermResume(
     end
     k == WF_CANON_ARG && return writeCanonArg(options, f, sub)
 
-    # WF_LEAF, and the dict kinds (no dicts)
+    if k == WF_DICT_TAG
+        Putc(Int('{'), out) || return 0
+        return writeDictKey(options, f, sub)
+    elseif k == WF_DICT_KEY
+        PutToken(":", options.out, options.flags) != 0 || return 0
+        return sub_term(f, WF_DICT_VALUE, sub, f.dict_av + 1, 999, W_VALUE)
+    elseif k == WF_DICT_VALUE
+        f.n += 1
+        if f.n < f.dict_pairs && !PutComma(options)
+            return 0
+        end
+        return writeDictKey(options, f, sub)
+    end
+
+    # WF_LEAF
     error("writeTermResume: a level of kind $k")    # assert(0)
 end
 
@@ -1870,7 +2023,7 @@ end
 # pushes a copy of a local frame onto a segstack, which cannot fail here: no `PL_no_memory`); a
 # call nested in a level (writeAttributes) uses the pool above that level (`options.fbase`), as
 # upstream's segstack is a local of each call; no
-# `discard_wframe` (it frees a dict's order: no dicts); no signals (`PL_handle_signals`).
+# no signals (`PL_handle_signals`).
 "Write the term term reference `t` holds at priority `prec`, depth by depth on an explicit stack — no recursion (pl-write.c)."
 function writeTerm(
     t::term_t, prec::Int, options::write_options{T}, flags::Int
@@ -1913,7 +2066,8 @@ function writeTerm(
         @goto new_level
     end
 
-    options.depth = frame.depth                     # the level is complete
+    discard_wframe(frame)                           # the level is complete
+    options.depth = frame.depth
     PL_close_foreign_frame(ld, frame.fid)
     rc == 0 && @goto unwind
 
@@ -1934,6 +2088,7 @@ function writeTerm(
 
         options.depth = fp.depth
         PL_close_foreign_frame(ld, fp.fid)
+        discard_wframe(fp)
         sp -= 1                                     # popSegStack(&stack, &frame, wframe)
         rc == 0 && @goto unwind
     end
@@ -1942,6 +2097,7 @@ function writeTerm(
     while sp > 0
         options.depth = frames[base + sp].depth
         PL_close_foreign_frame(ld, frames[base + sp].fid)
+        discard_wframe(frames[base + sp])
         sp -= 1
     end
 
@@ -2550,6 +2706,55 @@ pl_writeln(ld::PL_local_data{T}, term::term_t) where {T} =
 
 # ── write_size/4 (pl-write.c:3283-3380), since LB5 ─────────────────────────────────────────────
 
+# PORT: pl-write.c limit_size_stream
+# DIVERGES: the process's `errno` is the field `errno` (`Swrite_lss` sets `EINVAL` when a limit is passed); no `lead`
+# (`SIZEOF_WCHAR_T == 4` only).
+"The state of the stream `write_size` writes to: the limits, the widest line, the position (pl-write.c)."
+mutable struct limit_size_stream
+    stream::Union{Nothing, IOSTREAM}    # Limited stream
+    max_width::Int64                    # Max line pos
+    max_height::Int64                   # Max line count
+    width::Int64                        # Max width reached
+    position::IOPOS                     # Current position
+    errno::Int                          # what `Swrite_lss` leaves in `errno`
+end
+
+limit_size_stream() = limit_size_stream(nothing, typemax(Int64), typemax(Int64), 0, IOPOS(), 0)
+
+# PORT: pl-write.c Swrite_lss
+# DIVERGES: `buf` and `size` are the bytes of a native 4-byte `wchar_t` buffer, as upstream's ENC_WCHAR stream hands
+# them; `-1` is returned with `errno` in `lss.errno`. S2b (stream-layer function sets) owns the install: the stream layer has no function set of its own
+# for a stream, so `write_size` does not install it yet (see its DIVERGES); the UTF-16 lead surrogate branch is not built.
+"The write function of a `limit_size_stream`: advance the position over `size` bytes of wide characters; -1 once a limit is passed (pl-write.c)."
+function Swrite_lss(lss::limit_size_stream, buf::AbstractVector{UInt8}, size::Int)::Int
+    @assert size % sizeof(UInt32) == 0
+    n = size ÷ sizeof(UInt32)
+
+    for i in 0:(n - 1)
+        chr = Int(reinterpret(UInt32, view(buf, (4 * i + 1):(4 * i + 4)))[1])
+
+        Supdatepos(lss.position, chr)
+        if lss.position.linepos > lss.width
+            lss.width = lss.position.linepos
+        end
+    end
+
+    # Height is 0 when nothing was written, otherwise lineno + 1 (newlines seen plus the current line).
+    # Normal write_term output advances either width (via any printable char) or lineno (via a newline), so
+    # `width > 0 || lineno > 0` reliably detects "any output was produced".
+    height = (lss.width > 0 || lss.position.lineno > 0) ? lss.position.lineno + 1 : 0
+    if lss.width > lss.max_width || height > lss.max_height
+        lss.errno = EINVAL
+        return -1
+    end
+
+    return size
+end
+
+# PORT: pl-write.c Sclose_lss
+"The close function of a `limit_size_stream`: nothing to release (pl-write.c)."
+Sclose_lss(lss::limit_size_stream)::Int = 0
+
 # PORT: pl-write.c write_length_options
 "write_size/4's options, in upstream's order (pl-write.c)."
 const write_length_options = (
@@ -2653,9 +2858,27 @@ function pl_put_token2_va(
     return put_token(ld, A1, A2) ? FTRUE : FFALSE
 end
 
+# PORT: pl-write.c needs_quotes
+"`\$needs_quotes(+Atom)`: true when writing `Atom` with `quoted(true)` puts quotes around it, i.e. it is no identifier-form atom (pl-write.c)."
+function needs_quotes(ld::PL_local_data{T}, A1::term_t)::Bool where {T}
+    a = PL_get_atom_ex(ld, A1)
+    a === nothing && return false
+
+    return !unquoted_atom(a)
+end
+
+# PORT: pl-write.c needs_quotes as pl_needs_quotes1_va
+# (PRED_IMPL("$needs_quotes", 1, needs_quotes, 0))
+function pl_needs_quotes1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    return needs_quotes(ld, A1) ? FTRUE : FFALSE
+end
+
 # PORT: pl-write.c BeginPredDefs as PL_predicates_from_write
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
-# (write:3423-3432). Left to a later step: `$put_quoted/4`, `$needs_quotes/1`.
+# (write:3423-3432). Left to a later step: `$put_quoted/4`.
 "pl-write.c's registration table (`BeginPredDefs(write)`): the ported entries."
 const PL_predicates_from_write = (
     PL_extension(
@@ -2667,5 +2890,6 @@ const PL_predicates_from_write = (
     PL_extension("nl", 0, pl_nl0_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("nl", 1, pl_nl1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("\$put_token", 2, pl_put_token2_va, PL_FA_VARARGS),
+    PL_extension("\$needs_quotes", 1, pl_needs_quotes1_va, PL_FA_VARARGS),
     PL_extension("write_size", 4, pl_write_size4_va, PL_FA_TRANSPARENT | PL_FA_VARARGS)
 )
