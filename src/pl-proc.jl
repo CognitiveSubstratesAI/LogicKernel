@@ -167,8 +167,8 @@ end
 # DIVERGES: no `acquire_def`/`release_def` around the walk — with no threads, clause GC cannot run
 # during it. DIVERGES (representation): global field standing in for LD->reload.generation, owner TH1 (the function has the database
 # only: `gd.reload_generation`, written by `startReconsultFile`). The `P_FOREIGN|P_THREAD_LOCAL` test is upstream's: a built-in is foreign since V5a2, so
-# it has no clauses here, as upstream; a thread-local definition (since LB2) answers `nothing` (its clauses are the
-# local definition's: `_hasLocalClausesDefinition`).
+# it has no clauses here, as upstream; the shared definition of a thread-local predicate answers `nothing`: its clauses are
+# the thread's instance's (since THR-T15 a caller that wants them passes `getProcDefinition(gd, ld, proc)`).
 """
 The first clause reference of `def` whose clause is visible in the current generation of the
 database `gd` — the first clause at all for a static predicate not registered as dirty — or
@@ -194,22 +194,6 @@ function hasClausesDefinition(
         end
     end
     return nothing
-end
-
-# The clauses of a thread-local definition as the thread's LOCAL definition has them (upstream's local definition has P_THREAD_LOCAL cleared,
-# pl-proc.c:8102, so `hasClausesDefinition` walks its list): the first clause visible in the current generation. A thread-local
-# definition is always P_DYNAMIC, so the walk is upstream's `else` branch. DIVERGES (representation): global field standing in for
-# LD->reload.generation, owner TH1 (`gd.reload_generation`).
-function _hasLocalClausesDefinition(
-    gd::PL_global_data{T}, def::Definition{T}
-)::Union{Nothing, ClauseRef{T}} where {T}
-    generation = global_generation(gd)
-    c = def.impl_clauses.first_clause
-    while c !== nothing
-        visibleClauseCNT(c.clause::Clause{T}, generation, gd.reload_generation) && break
-        c = c.next
-    end
-    return c
 end
 
 # PORT: pl-proc.c isDefinedProcedure
@@ -747,13 +731,12 @@ end
 
 # PORT: pl-proc.c assertProcedure as assertProcedure!
 # DIVERGES: the database `gd` is an argument (upstream: GD), and the local data `ld` (since SSU1:
-# `assertDefinition!` may raise); `getProcDefinition(proc)` is `proc.definition` (no thread-local
-# predicates).
+# `assertDefinition!` may raise); `getProcDefinition(proc)` since THR-T15 (the calling thread's instance of a thread-local predicate).
 "Add `clause` to procedure `proc` at `where_` (pl-proc.c): see [`assertDefinition!`](@ref); `nothing` when refused."
 assertProcedure!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, proc::Procedure{T}, clause::Clause{T},
     where_::Union{Int, ClauseRef{T}}
-) where {T} = assertDefinition!(gd, ld, proc.definition, clause, where_)
+) where {T} = assertDefinition!(gd, ld, getProcDefinition(gd, ld, proc), clause, where_)
 
 # PORT: pl-proc.c retract_clause
 # DIVERGES: no statistics, breakpoints or incremental-tabling notification. `ld` is `nothing` where there is no local data (the
@@ -1536,13 +1519,8 @@ function redefineProcedure(
         # ... then abolish
         return abolishProcedure!(gd, ld, proc, gd.modules[def.module_])
     elseif (def.flags & P_MULTIFILE) == 0
-        # def = getLocalProcDefinition(def): one thread, so the thread-local definition IS the local one (its own clause list), which
-        # upstream's local definition holds WITHOUT P_THREAD_LOCAL (pl-proc.c:8102); hasClausesDefinition() answers nothing for the flag
-        first = if (def.flags & P_THREAD_LOCAL) != 0
-            _hasLocalClausesDefinition(gd, def)
-        else
-            hasClausesDefinition(gd, def)
-        end
+        def = getLocalProcDefinition(gd, ld, def)   # the calling thread's instance (THR-T15): its definition has P_THREAD_LOCAL cleared (pl-proc.c:8102)
+        first = hasClausesDefinition(gd, def)
         first === nothing && return true            # (*) see above
 
         cl = first.clause::Clause{T}
@@ -2406,7 +2384,7 @@ function pl_retract1_va(
             return FFALSE
         end
 
-        def = proc.definition                           # getProcDefinition(proc)
+        def = getProcDefinition(gd, ld, proc)
 
         if (def.flags & P_FOREIGN) != 0
             return PL_error(ld, ERR_MODIFY_STATIC_PROC, proc) ? FTRUE : FFALSE

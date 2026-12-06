@@ -914,6 +914,8 @@ function _manifest_index(T)
         (LK.destroyLocalDefinition, Tuple{GD, D, Int}, false),
         (LK.getLocalProcDefinition, Tuple{GD, LD, D}, false),
         (LK.getProcDefinitionForThread, Tuple{D, Int}, false),
+        # THR-T15 (pl-wam.h getProcDefinition)
+        (LK.getProcDefinition, Tuple{GD, LD, PR}, false),
         (LK.pl_local_definitions2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
@@ -1635,7 +1637,6 @@ function _manifest_index(T)
         ),
         (LK.isCurrentProcedure, Tuple{UInt64, Int, MOD}, false),
         (LK.hasClausesDefinition, Tuple{GD, D}, true),
-        (LK._hasLocalClausesDefinition, Tuple{GD, D}, true),   # LB2
         (LK.isDefinedProcedure, Tuple{GD, PR}, true),
         (LK.isDefinedOrAutoloadProcedure, Tuple{GD, PR}, true),
         (LK.visibleProcedure, Tuple{GD, T, Int, MOD}, false),

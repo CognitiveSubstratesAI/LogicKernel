@@ -2494,6 +2494,14 @@ function getLocalProcDefinition(
     return def
 end
 
+# PORT: pl-wam.h getProcDefinition
+# (pl-wam.h:92 at the pin: `#define getProcDefinition(proc) getLocalProcDefinition(proc->definition)`; THR-T15)
+# DIVERGES: a function, the macro's `DECL_LD` made the arguments `gd` and `ld`.
+"The calling thread's definition of the procedure `proc`: `getLocalProcDefinition` of `proc.definition` (pl-wam.h)."
+getProcDefinition(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, proc::Procedure{T}
+) where {T} = getLocalProcDefinition(gd, ld, proc.definition)
+
 # PORT: pl-wam.c getProcDefinitionForThread
 # (pl-wam.c:1719-1728 at the pin; THR-T14)
 # DIVERGES: `nothing` for NULL.
