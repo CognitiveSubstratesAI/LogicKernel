@@ -218,6 +218,23 @@ function updateAlerted(ld::PL_local_data)::Nothing
     return nothing
 end
 
+# THR-T11 (design row R6 (b)): the Julia collector's safepoint cadence. Julia-only: upstream's collector suspends a thread with a
+# signal, here a thread stops only at a safepoint, and a loop that neither allocates nor calls a runtime function has none, so every
+# other thread waits for it (measured in the threads scope, probe 2). The inference counter `ld.statistics.inferences` is bumped at every
+# call, so every 2^14th inference the machine loop calls `inference_safepoint`. The test on the common path is one mask and one compare.
+const INFERENCE_SAFEPOINT_MASK = 0x3fff     # 2^14 - 1
+
+# DIVERGES (THR-T11): another thread raises `ALERT_SIGNAL` with a plain read-modify-write of `alerted` (`raiseGcSignal!`; upstream's
+# `raiseSignal` is a compare-and-swap loop), so the owner's own `alerted &= ~..` can overwrite it. `sig_pending` keeps the pending bit; this
+# arm sets `ALERT_SIGNAL` again when a signal is pending, so a bit lost that way is back within one cadence. The atomic field is a design call
+# (every access site of `alerted` changes), see evidence/THR-T11/handoff.md.
+"The cold arm of the inference counter's test: a Julia safepoint (only with more than one Julia thread) and the re-arm of `ALERT_SIGNAL` for a pending signal (THR-T11)."
+@noinline function inference_safepoint(ld::PL_local_data)::Nothing
+    Threads.nthreads() > 1 && GC.safepoint()
+    is_signalled(ld) && (ld.alerted |= ALERT_SIGNAL)
+    return nothing
+end
+
 # ── choice points ────────────────────────────────────────────────────────────────────────────────
 # PORT: pl-wam.c newChoice
 # DIVERGES: returns the choice point's index. Its `value.clause` is RESET (no clause, key 0), where
@@ -4593,7 +4610,9 @@ function PL_next_solution_guarded(
         @goto b_throw                               # THROW_EXCEPTION
     end
     setGenerationFrame(gd, ld, FR)
-    ld.statistics.inferences += 1                   # LD->statistics.inferences++ (Y1)
+    dc_inf = ld.statistics.inferences + 1
+    ld.statistics.inferences = dc_inf               # LD->statistics.inferences++ (Y1)
+    (dc_inf & INFERENCE_SAFEPOINT_MASK) == 0 && inference_safepoint(ld)     # THR-T11: the safepoint cadence (cold arm)
     (ld.alerted & (ALERT_SIGNAL | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)) !=
     0 &&
         @goto depart_alerted   # if ( unlikely(LD->alerted) )
@@ -6717,7 +6736,9 @@ function PL_next_solution_guarded(
         dropRecords!(ld, db_jbase)                  # the popped choice point and all above it
         ld.lTop = db_jbase                          # lTop = (LocalFrame)(BFR)
         ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
-        ld.statistics.inferences += 1               # LD->statistics.inferences++ (Y1)
+        dj_inf = ld.statistics.inferences + 1
+        ld.statistics.inferences = dj_inf           # LD->statistics.inferences++ (Y1)
+        (dj_inf & INFERENCE_SAFEPOINT_MASK) == 0 && inference_safepoint(ld)     # THR-T11: the safepoint cadence (cold arm)
         @goto next_instruction
     elseif db_c.type == CHP_CLAUSE                  # try next clause
         db_chp = ld.chp_scratch                     # struct clause_choice chp = BFR->value.clause
