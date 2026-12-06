@@ -777,6 +777,14 @@ function _manifest_index(T)
         (LK.copy_local_data!, Tuple{LD, LD, LK.PL_thread_attr}, false),
         (LK.PL_thread_attach_engine, Tuple{LD, LK.PL_thread_attr}, false),
         (LK.PL_thread_destroy_engine, Tuple{}, false),
+        # THR-T4 — the queue table and the lookup of a queue (src/pl-thread.jl)
+        (LK.queue_of_blob, Tuple{GD, T}, false),
+        (LK.unify_queue, Tuple{LD, Int, LK.message_queue{T}}, false),
+        (LK.unlocked_message_queue_create, Tuple{LD, Int, Int}, false),
+        (LK._thread_message_queue, Tuple{LD, Int, Int}, false),
+        (LK.get_message_queue_unlocked, Tuple{LD, Int}, false),
+        (LK.get_message_queue, Tuple{LD, Int}, false),
+        (LK.release_message_queue, Tuple{LK.message_queue{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
