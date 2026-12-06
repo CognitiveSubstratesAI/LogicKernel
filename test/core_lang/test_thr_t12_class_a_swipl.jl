@@ -53,7 +53,7 @@ function _exc(ld)::Union{Nothing, Tuple{Vector{String}, String}}
     else
         for i in 1:LK.nchildren(f)
             c = LK.child(f, i)
-            push!(out, LK.kind(c) === LK.SYM ? LK.sym_text(c) : "<other>")
+            push!(out, LK.kind(c) === LK.SYM && !LK.is_blob(c) ? LK.sym_text(c) : "<other>")   # a blob (the destroyed mutex' handle) has no text
         end
     end
     msg = ""
