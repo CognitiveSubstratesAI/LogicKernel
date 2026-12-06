@@ -69,7 +69,9 @@ function _run(gd, ld, goal::_R)::Bool
     LK.putSlotValue!(ld, g + 1, goal)
     return LK.callProlog(gd, ld, LK.MODULE_user(gd).index, g, LK.PL_Q_PASS_EXCEPTION)
 end
-_ended(info)::Bool = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok && !istaskfailed(info.tid::Task)
+_ended(info)::Bool =
+    timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
+    !istaskfailed(info.tid::Task)
 
 function _spawn(gd, ld, goal::_R, alias::String)
     ok, _ = _call(ld, _CREATE3, goal, _ref_var(ld), _rlist(_rf("alias", _rs(alias))))
@@ -84,7 +86,9 @@ _pi(name::String, n::Int) = _rf("/", _rs(name), _rg(n))
     @test count(==(("thread_update", 2)), names) == 1
     e = first(e for e in LK.PL_predicates_from_thread if e.predicate_name == "thread_wait")
     @test (e.flags & LK.PL_FA_VARARGS) != 0 && (e.flags & LK.PL_FA_TRANSPARENT) == 0
-    e = first(e for e in LK.PL_predicates_from_thread if e.predicate_name == "thread_update")
+    e = first(
+        e for e in LK.PL_predicates_from_thread if e.predicate_name == "thread_update"
+    )
     @test (e.flags & LK.PL_FA_VARARGS) != 0 && (e.flags & LK.PL_FA_TRANSPARENT) != 0      # PRED_IMPL("thread_update", 2, thread_update, PL_FA_TRANSPARENT)
     @test LK.TWF_DB == 0 && LK.TWF_MODULE == 1 && LK.TWF_PREDICATE == 2
     @test LK.TWF_ASSERT == 0x0001 && LK.TWF_RETRACT == 0x0002
@@ -108,7 +112,8 @@ end
     LK.unregister_waiting(gd, m, ld)
     @test wa.w_head === nothing && wa.w_tail === nothing && twf.registered === nothing
     LK.add_wait_for_module(ld, m)
-    @test length(twf.channels) == 1 && twf.channels[1].type == LK.TWF_MODULE && twf.channels[1].module_ === m
+    @test length(twf.channels) == 1 && twf.channels[1].type == LK.TWF_MODULE &&
+        twf.channels[1].module_ === m
     @test (m.flags & LK.M_WAITED_FOR) != 0
     LK.free_thread_wait(ld)
     @test ld.waiting_for === nothing
@@ -120,41 +125,87 @@ end
     @test _run(gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("db", _rs("true")))))
     @test !_run(gd, ld, _rf("thread_wait", _rs("fail"), _rlist(_rf("timeout", _rg(0)))))
     @test LK.PL_exception(ld, 0) == 0
-    @test !_run(gd, ld, _rf("thread_wait", _rs("fail"), _rlist(_rf("retry_every", _rg(0.05)), _rf("timeout", _rg(0)))))
+    @test !_run(
+        gd,
+        ld,
+        _rf(
+            "thread_wait",
+            _rs("fail"),
+            _rlist(_rf("retry_every", _rg(0.05)), _rf("timeout", _rg(0)))
+        )
+    )
     # the record and the registration are cleaned up after a call
-    @test ld.waiting_for !== nothing && isempty(ld.waiting_for.channels) && ld.waiting_for.registered === nothing
+    @test ld.waiting_for !== nothing && isempty(ld.waiting_for.channels) &&
+        ld.waiting_for.registered === nothing
     # a negative timeout fails, as for thread_get_message/3
     @test !_run(gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("timeout", _rg(-1)))))
     # modified(L) on a predicate nobody changed
     @test _run(gd, ld, _rf("assertz", _rf("t16_p", _rg(0))))
     @test _run(gd, ld, _rf("retract", _rf("t16_p", _rg(0))))
     L = _vv()
-    @test _run(gd, ld, _rconj(
-        _rf("thread_wait", _rs("true"), _rlist(_rf("wait_preds", _rlist(_pi("t16_p", 1))), _rf("modified", L))),
-        _rf("=", L, _rnil()),
-    ))
+    @test _run(
+        gd,
+        ld,
+        _rconj(
+            _rf(
+                "thread_wait",
+                _rs("true"),
+                _rlist(_rf("wait_preds", _rlist(_pi("t16_p", 1))), _rf("modified", L))
+            ),
+            _rf("=", L, _rnil())
+        )
+    )
 end
 
 @testset "THR-T16 r04: the option errors (swipl 10.1.20)" begin
     gd, ld = _gd_ld()
     @test !_run(gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("db", _rs("x")))))
     @test _exc(ld) == ["type_error", "bool", "x"]
-    @test !_run(gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("modified", _rlist(_rs("a"))))))
+    @test !_run(
+        gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("modified", _rlist(_rs("a")))))
+    )
     @test _exc(ld) == ["uninstantiation_error", "<other>"]
-    @test !_run(gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("retry_every", _rs("x")))))
+    @test !_run(
+        gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("retry_every", _rs("x"))))
+    )
     @test _exc(ld) == ["type_error", "float", "x"]
     # swipl 10.1.20: `wait_preds(foo)` is NOT pinned: swipl answers true after "foreign predicate thread_wait/2 did not clear exception"
     # (thread_wait_preds returns true when PL_get_list_ex raised); `wait_preds([q/x])` and `wait_preds([foo(a)])` raise
-    @test !_run(gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("wait_preds", _rlist(_rf("/", _rs("t16_q"), _rs("x")))))))
+    @test !_run(
+        gd,
+        ld,
+        _rf(
+            "thread_wait",
+            _rs("true"),
+            _rlist(_rf("wait_preds", _rlist(_rf("/", _rs("t16_q"), _rs("x")))))
+        )
+    )
     @test _exc(ld) == ["type_error", "integer", "x"]
-    @test !_run(gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("wait_preds", _rlist(_rf("foo", _rs("a")))))))
+    @test !_run(
+        gd,
+        ld,
+        _rf(
+            "thread_wait",
+            _rs("true"),
+            _rlist(_rf("wait_preds", _rlist(_rf("foo", _rs("a")))))
+        )
+    )
     @test _exc(ld) == ["type_error", "predicate_indicator", "<other>"]
     # swipl 10.1.20 answers true (no error) for `wait_preds([p/1])` on a thread_local p/1: not pinned here (see the handoff)
     # a predicate of another module than the wait module
-    @test !_run(gd, ld, _rf("thread_wait", _rs("true"), _rlist(_rf("wait_preds", _rlist(_rf(":", _rs("lists"), _pi("t16_q", 1)))))))
+    @test !_run(
+        gd,
+        ld,
+        _rf(
+            "thread_wait",
+            _rs("true"),
+            _rlist(_rf("wait_preds", _rlist(_rf(":", _rs("lists"), _pi("t16_q", 1)))))
+        )
+    )
     @test _exc(ld) == ["permission_error", "thread_wait", "external_procedure", "<other>"]
     # the failed call leaves nothing registered
-    @test ld.waiting_for === nothing || (isempty(ld.waiting_for.channels) && ld.waiting_for.registered === nothing)
+    @test ld.waiting_for === nothing ||
+        (isempty(ld.waiting_for.channels) && ld.waiting_for.registered === nothing)
 end
 
 @testset "THR-T16 r05: another thread waits on t16_p/1 and the main thread makes the goal true (retry_every re-tests it)" begin
@@ -162,12 +213,29 @@ end
     @test _run(gd, ld, _rf("assertz", _rf("t16_p", _rg(0))))
     @test _run(gd, ld, _rf("retract", _rf("t16_p", _rg(0))))
     waiter = _rconj(
-        _rf("thread_wait", _rf("t16_p", _vv()), _rlist(_rf("wait_preds", _rlist(_pi("t16_p", 1))), _rf("retry_every", _rg(0.05)), _rf("timeout", _rg(60)))),
-        _rf("thread_send_message", _rs("main"), _rs("t16_done")),
+        _rf(
+            "thread_wait",
+            _rf("t16_p", _vv()),
+            _rlist(
+                _rf("wait_preds", _rlist(_pi("t16_p", 1))),
+                _rf("retry_every", _rg(0.05)),
+                _rf("timeout", _rg(60))
+            )
+        ),
+        _rf("thread_send_message", _rs("main"), _rs("t16_done"))
     )
     info = _spawn(gd, ld, waiter, "t16w1")
     @test _run(gd, ld, _rf("assertz", _rf("t16_p", _rg(1))))
-    @test _run(gd, ld, _rf("thread_get_message", _rs("main"), _rs("t16_done"), _rlist(_rf("timeout", _rg(60)))))
+    @test _run(
+        gd,
+        ld,
+        _rf(
+            "thread_get_message",
+            _rs("main"),
+            _rs("t16_done"),
+            _rlist(_rf("timeout", _rg(60)))
+        )
+    )
     @test _ended(info)
 end
 
@@ -191,7 +259,10 @@ function _wch_module(m, flags)
     w.module_ = m
     return w
 end
-_dynamic!(gd, ld, name::String) = (_run(gd, ld, _rf("assertz", _rf(name, _rg(0)))) && _run(gd, ld, _rf("retract", _rf(name, _rg(0)))))
+_dynamic!(gd, ld, name::String) = (
+    _run(gd, ld, _rf("assertz", _rf(name, _rg(0)))) &&
+    _run(gd, ld, _rf("retract", _rf(name, _rg(0))))
+)
 _reset_waiting!(ld) = (LK.free_thread_wait(ld); LK.ensure_waiting_for(ld); ld.waiting_for)
 
 @testset "THR-T16 r06: signal_waiting_thread and updating (hand-written: Julia structures; swipl cannot be asked for the channel records)" begin
@@ -203,14 +274,17 @@ _reset_waiting!(ld) = (LK.free_thread_wait(ld); LK.ensure_waiting_for(ld); ld.wa
     LK.free_thread_wait(ld)
     chs = _pred_channels(gd, ld, m, _pi("t16_s", 1))
     def = chs[1].predicate
-    @test chs[1].type == LK.TWF_PREDICATE && chs[1].flags == (LK.TWF_ASSERT | LK.TWF_RETRACT) && !chs[1].signalled
+    @test chs[1].type == LK.TWF_PREDICATE &&
+        chs[1].flags == (LK.TWF_ASSERT | LK.TWF_RETRACT) && !chs[1].signalled
     LK.free_thread_wait(ld)
     @test LK.signal_waiting_thread(ld, _wch_pred(def, LK.TWF_ASSERT)) == 0
     # a predicate channel: the flags must meet
     chs = _pred_channels(gd, ld, m, _pi("t16_s", 1))
     twf = ld.waiting_for
-    @test LK.signal_waiting_thread(ld, _wch_pred(def, UInt32(0))) == 0 && !twf.signalled && !chs[1].signalled
-    @test LK.signal_waiting_thread(ld, _wch_pred(def, LK.TWF_RETRACT)) == 1 && twf.signalled && chs[1].signalled
+    @test LK.signal_waiting_thread(ld, _wch_pred(def, UInt32(0))) == 0 && !twf.signalled &&
+        !chs[1].signalled
+    @test LK.signal_waiting_thread(ld, _wch_pred(def, LK.TWF_RETRACT)) == 1 &&
+        twf.signalled && chs[1].signalled
     @test LK.signal_waiting_thread(ld, _wch_pred(def, LK.TWF_ASSERT)) == 0          # the thread is signalled already
     # `+Pred` waits for an assert only, `-Pred` for a retract only
     twf = _reset_waiting!(ld)
@@ -277,13 +351,17 @@ end
     @test LK.signal_waiting_threads(gd, ld, m, _wch_pred(def, LK.TWF_ASSERT)) == 0
     # registered: signalled, with and without the local data of the caller
     LK.register_waiting(gd, m, ld)
-    @test LK.signal_waiting_threads(gd, nothing, m, _wch_pred(def, LK.TWF_ASSERT)) == 1 && twf.signalled && chs[1].signalled
-    twf.signalled = false; chs[1].signalled = false
+    @test LK.signal_waiting_threads(gd, nothing, m, _wch_pred(def, LK.TWF_ASSERT)) == 1 &&
+        twf.signalled && chs[1].signalled
+    twf.signalled = false
+    chs[1].signalled = false
     @test LK.signal_waiting_threads(gd, ld, m, _wch_pred(def, LK.TWF_ASSERT)) == 1
     # inside a thread_update of the module: not at all
-    twf.signalled = false; chs[1].signalled = false
+    twf.signalled = false
+    chs[1].signalled = false
     twf.updating = LK.module_cell{_R}(m, nothing)
-    @test LK.signal_waiting_threads(gd, ld, m, _wch_pred(def, LK.TWF_ASSERT)) == 0 && !twf.signalled
+    @test LK.signal_waiting_threads(gd, ld, m, _wch_pred(def, LK.TWF_ASSERT)) == 0 &&
+        !twf.signalled
     LK.wakeupThreads(gd, ld, def, LK.TWF_ASSERT)
     @test !twf.signalled
     # ... but the form without local data does not know it: the caller is another thread
@@ -291,10 +369,12 @@ end
     @test twf.signalled && chs[1].signalled
     twf.updating = nothing
     # the macros
-    twf.signalled = false; chs[1].signalled = false
+    twf.signalled = false
+    chs[1].signalled = false
     LK.wakeupThreads(gd, ld, def, LK.TWF_RETRACT)
     @test twf.signalled && chs[1].signalled
-    twf.signalled = false; chs[1].signalled = false
+    twf.signalled = false
+    chs[1].signalled = false
     LK.wakeupThreads(gd, ld, def, UInt32(0))
     @test !twf.signalled
     LK.wakeupThreadsModule(gd, ld, m, UInt32(0))
@@ -327,7 +407,8 @@ end
     @test twf.signalled && chs[1].signalled
     @test def.last_modified > g0 && m.last_modified >= def.last_modified
     g1 = def.last_modified
-    twf.signalled = false; chs[1].signalled = false
+    twf.signalled = false
+    chs[1].signalled = false
     @test _run(gd, ld, _rf("retract", _rf("t16_a", _rg(1))))
     @test twf.signalled && chs[1].signalled && def.last_modified > g1
     LK.unregister_waiting(gd, m, ld)
@@ -338,7 +419,8 @@ end
         LK.register_waiting(gd, m, ld)
         @test _run(gd, ld, _rf("assertz", _rf("t16_a", _rg(2))))
         @test twf.signalled == assert_wakes && chs[1].signalled == assert_wakes
-        twf.signalled = false; chs[1].signalled = false
+        twf.signalled = false
+        chs[1].signalled = false
         @test _run(gd, ld, _rf("retract", _rf("t16_a", _rg(2))))
         @test twf.signalled == !assert_wakes && chs[1].signalled == !assert_wakes
         LK.unregister_waiting(gd, m, ld)
@@ -360,11 +442,13 @@ end
     LK.setLastModifiedPredicate!(gd, ld, def, gen + LK.gen_t(1), LK.TWF_ASSERT)
     @test def.last_modified == gen + LK.gen_t(1) && twf.signalled
     # the form without local data: the same, for a caller that has none
-    twf.signalled = false; chs[1].signalled = false
+    twf.signalled = false
+    chs[1].signalled = false
     LK.setLastModifiedPredicate!(gd, def, gen + LK.gen_t(2), LK.TWF_RETRACT)
     @test def.last_modified == gen + LK.gen_t(2) && twf.signalled
     # a generation of the transaction's space is recorded in the transaction, not in the definition, and wakes nobody
-    twf.signalled = false; chs[1].signalled = false
+    twf.signalled = false
+    chs[1].signalled = false
     gl = def.last_modified
     LK.setLastModifiedPredicate!(gd, ld, def, LK.GEN_TRANSACTION_BASE, LK.TWF_ASSERT)
     @test def.last_modified == gl && !twf.signalled
@@ -390,7 +474,9 @@ end
     # the module option makes the wait area of that module
     foo = LK.lookupModule(gd, _rs("t16_foo"))
     @test (@atomic foo.wait) === nothing
-    @test ud(_rs("true"), _rlist(_rf("notify", _rs("broadcast")), _rf("module", _rs("t16_foo"))))
+    @test ud(
+        _rs("true"), _rlist(_rf("notify", _rs("broadcast")), _rf("module", _rs("t16_foo")))
+    )
     @test (@atomic foo.wait) isa LK.thread_wait_area
     # the errors
     @test !ud(_rs("true"), _rlist(_rf("notify", _rs("bad"))))
@@ -416,15 +502,32 @@ end
     m = LK.MODULE_user(gd)
     @test _dynamic!(gd, ld, "t16_w")
     waiter = _rconj(
-        _rf("thread_wait", _rf("t16_w", _vv()), _rlist(_rf("wait_preds", _rlist(_pi("t16_w", 1))), _rf("retry_every", _rg(60.0)), _rf("timeout", _rg(120)))),
-        _rf("thread_send_message", _rs("main"), _rs("t16_done")),
+        _rf(
+            "thread_wait",
+            _rf("t16_w", _vv()),
+            _rlist(
+                _rf("wait_preds", _rlist(_pi("t16_w", 1))),
+                _rf("retry_every", _rg(60.0)),
+                _rf("timeout", _rg(120))
+            )
+        ),
+        _rf("thread_send_message", _rs("main"), _rs("t16_done"))
     )
     info = _spawn(gd, ld, waiter, "t16w2")
-    registered() = (wa = @atomic m.wait; wa !== nothing && wa.w_head !== nothing)
+    registered() = (wa=@atomic m.wait; wa !== nothing && wa.w_head !== nothing)
     @test timedwait(registered, 60.0) === :ok
     t0 = time()
     @test _run(gd, ld, _rf("assertz", _rf("t16_w", _rg(1))))
-    @test _run(gd, ld, _rf("thread_get_message", _rs("main"), _rs("t16_done"), _rlist(_rf("timeout", _rg(40)))))
+    @test _run(
+        gd,
+        ld,
+        _rf(
+            "thread_get_message",
+            _rs("main"),
+            _rs("t16_done"),
+            _rlist(_rf("timeout", _rg(40)))
+        )
+    )
     @test time() - t0 < 30                                    # the retry slice is 60 s: only the signal of the assert can have woken it
     @test _ended(info)
     wa = @atomic m.wait
@@ -436,18 +539,56 @@ end
         gd, ld = _gd_ld()
         m = LK.MODULE_user(gd)
         @test _dynamic!(gd, ld, "t16_go")
-        mk(alias) = _spawn(gd, ld, _rf(";",
-            _rf("->", _rf("thread_wait", _rf("t16_go", _vv()), _rlist(_rf("retry_every", _rg(60.0)), _rf("timeout", _rg(20)))), _rf("thread_send_message", _rs("main"), _rf("ok", _rs(alias)))),
-            _rf("thread_send_message", _rs("main"), _rf("to", _rs(alias)))), alias)
+        mk(alias) = _spawn(gd, ld,
+            _rf(";",
+                _rf(
+                    "->",
+                    _rf(
+                        "thread_wait",
+                        _rf("t16_go", _vv()),
+                        _rlist(_rf("retry_every", _rg(60.0)), _rf("timeout", _rg(20)))
+                    ),
+                    _rf("thread_send_message", _rs("main"), _rf("ok", _rs(alias)))
+                ),
+                _rf("thread_send_message", _rs("main"), _rf("to", _rs(alias)))), alias)
         i1 = mk("t16wa" * mode)
         i2 = mk("t16wb" * mode)
-        two() = (wa = @atomic m.wait; wa !== nothing && wa.w_head !== nothing && wa.w_head.next !== nothing)
+        two() = (
+            wa=@atomic m.wait;
+            wa !== nothing && wa.w_head !== nothing && wa.w_head.next !== nothing
+        )
         @test timedwait(two, 60.0) === :ok
-        @test _run(gd, ld, _rf("thread_update", _rf("assertz", _rf("t16_go", _rg(1))), _rlist(_rf("notify", _rs(mode)))))
+        @test _run(
+            gd,
+            ld,
+            _rf(
+                "thread_update",
+                _rf("assertz", _rf("t16_go", _rg(1))),
+                _rlist(_rf("notify", _rs(mode)))
+            )
+        )
         # a message ok(_) within 15 s
-        @test _run(gd, ld, _rf("thread_get_message", _rs("main"), _rf("ok", _vv()), _rlist(_rf("timeout", _rg(15)))))
+        @test _run(
+            gd,
+            ld,
+            _rf(
+                "thread_get_message",
+                _rs("main"),
+                _rf("ok", _vv()),
+                _rlist(_rf("timeout", _rg(15)))
+            )
+        )
         if mode == "broadcast"
-            @test _run(gd, ld, _rf("thread_get_message", _rs("main"), _rf("ok", _vv()), _rlist(_rf("timeout", _rg(15)))))
+            @test _run(
+                gd,
+                ld,
+                _rf(
+                    "thread_get_message",
+                    _rs("main"),
+                    _rf("ok", _vv()),
+                    _rlist(_rf("timeout", _rg(15)))
+                )
+            )
         end
         @test _ended(i1) && _ended(i2)
     end
@@ -457,10 +598,27 @@ end
     gd, ld = _gd_ld()
     @test _dynamic!(gd, ld, "t16_m")
     L = _vv()
-    goal = _rf(";", _rf("->", _rf("t16_m", _vv()), _rs("true")), _rconj(_rf("assertz", _rf("t16_m", _rg(1))), _rs("fail")))
-    @test _run(gd, ld, _rconj(
-        _rf("thread_wait", goal, _rlist(_rf("wait_preds", _rlist(_pi("t16_m", 1))), _rf("modified", L), _rf("retry_every", _rg(0.05)), _rf("timeout", _rg(60)))),
-        _rf("=", L, _rlist(_pi("t16_m", 1))),
-    ))
+    goal = _rf(
+        ";",
+        _rf("->", _rf("t16_m", _vv()), _rs("true")),
+        _rconj(_rf("assertz", _rf("t16_m", _rg(1))), _rs("fail"))
+    )
+    @test _run(
+        gd,
+        ld,
+        _rconj(
+            _rf(
+                "thread_wait",
+                goal,
+                _rlist(
+                    _rf("wait_preds", _rlist(_pi("t16_m", 1))),
+                    _rf("modified", L),
+                    _rf("retry_every", _rg(0.05)),
+                    _rf("timeout", _rg(60))
+                )
+            ),
+            _rf("=", L, _rlist(_pi("t16_m", 1)))
+        )
+    )
     @test ld.waiting_for.registered === nothing && isempty(ld.waiting_for.channels)
 end

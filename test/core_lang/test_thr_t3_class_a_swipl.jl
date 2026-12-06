@@ -84,10 +84,12 @@ end
         @test !LK.holdsLock(gd, LK.L_THREAD)
         # attached already: the count is raised, no record is made
         @test LK.PL_thread_attach_engine(ld) == 2
-        @test info.open_count == 2 && length(gd.thread.infos) == 2 && LK.GLOBAL_LD() === ldnew
+        @test info.open_count == 2 && length(gd.thread.infos) == 2 &&
+            LK.GLOBAL_LD() === ldnew
         # destroy: the count falls; at 0 the record is freed and the slot cleared
         @test LK.PL_thread_destroy_engine()
-        @test info.open_count == 1 && LK.GLOBAL_LD() === ldnew && info.status == LK.PL_THREAD_RUNNING
+        @test info.open_count == 1 && LK.GLOBAL_LD() === ldnew &&
+            info.status == LK.PL_THREAD_RUNNING
         @test LK.PL_thread_destroy_engine()
         @test info.open_count == 0 && info.status == LK.PL_THREAD_UNUSED && !info.has_tid
         @test gd.thread.infos[2] === nothing && gd.thread.highest_id == 1
@@ -101,8 +103,8 @@ end
     _clean() do
         gd, ld = _gd_ld()
         attr = LK.PL_thread_attr(
-            stack_limit = 12345, alias = "worker", thread_class = "system",
-            flags = LK.PL_THREAD_NO_DEBUG | LK.PL_THREAD_NOT_DETACHED
+            stack_limit=12345, alias="worker", thread_class="system",
+            flags=LK.PL_THREAD_NO_DEBUG | LK.PL_THREAD_NOT_DETACHED
         )
         @test LK.PL_thread_attach_engine(ld, attr) == 2
         info = gd.thread.infos[2]
@@ -116,10 +118,13 @@ end
         @test LK.PL_thread_destroy_engine()
         @test !haskey(gd.thread.thread_table, _key(:worker))        # free_thread_info removes the alias
         # the flags are three distinct bits (SWI-Prolog.h:1402-1404)
-        @test (LK.PL_THREAD_NO_DEBUG, LK.PL_THREAD_NOT_DETACHED, LK.PL_THREAD_CUR_STREAMS) == (1, 2, 4)
+        @test (
+            LK.PL_THREAD_NO_DEBUG, LK.PL_THREAD_NOT_DETACHED, LK.PL_THREAD_CUR_STREAMS
+        ) == (1, 2, 4)
         # the defaults of an attribute record are upstream's zeroed one
         d = LK.PL_thread_attr()
-        @test d.stack_limit == 0 && d.alias === nothing && d.flags == 0 && d.thread_class === nothing
+        @test d.stack_limit == 0 && d.alias === nothing && d.flags == 0 &&
+            d.thread_class === nothing
     end
 end
 
@@ -127,9 +132,10 @@ end
     _clean() do
         gd, ld = _gd_ld()
         # a taken alias: -1, the slot is cleared, the record is freed
-        @test LK.PL_thread_attach_engine(ld, LK.PL_thread_attr(alias = "main")) == -1
+        @test LK.PL_thread_attach_engine(ld, LK.PL_thread_attr(alias="main")) == -1
         @test LK.GLOBAL_LD() === nothing && LK.PL_thread_self() == -1
-        @test length(gd.thread.infos) == 2 && gd.thread.infos[2] === nothing && gd.thread.highest_id == 1
+        @test length(gd.thread.infos) == 2 && gd.thread.infos[2] === nothing &&
+            gd.thread.highest_id == 1
         @test gd.thread.thread_table == Dict{UInt64, Int}(_key(:main) => 1)
         # threads disabled
         gd.thread_enabled = false
@@ -159,12 +165,16 @@ end
         ld.debugstatus_debugging = true
         @test LK.PL_thread_attach_engine(ld) == 2
         n = gd.thread.infos[2].thread_data
-        @test LK.sym_key(n.prompt_current) == _key(:foo) && LK.sym_key(n.prompt_first::_P) == _key(:bar)
-        @test n.modules_source == 7 && n.modules_typein == 8 && n.prolog_flag_mask == UInt64(0x1234)
-        @test n.prolog_flag_occurs_check == ld.prolog_flag_occurs_check && n.arith_f_flags == ld.arith_f_flags
+        @test LK.sym_key(n.prompt_current) == _key(:foo) &&
+            LK.sym_key(n.prompt_first::_P) == _key(:bar)
+        @test n.modules_source == 7 && n.modules_typein == 8 &&
+            n.prolog_flag_mask == UInt64(0x1234)
+        @test n.prolog_flag_occurs_check == ld.prolog_flag_occurs_check &&
+            n.arith_f_flags == ld.arith_f_flags
         @test n.debugstatus_skiplevel == LK.SKIP_VERY_DEEP          # a skip level of the parent is not inherited
         @test !n.debugstatus_tracing && !n.debugstatus_debugging
-        @test ld.debugstatus_tracing && ld.debugstatus_debugging && ld.debugstatus_skiplevel == UInt(5)   # the parent is unchanged
+        @test ld.debugstatus_tracing && ld.debugstatus_debugging &&
+            ld.debugstatus_skiplevel == UInt(5)   # the parent is unchanged
         @test LK.PL_thread_destroy_engine()
         # skip level SKIP_VERY_DEEP: the debug state is copied
         ld.debugstatus_skiplevel = LK.SKIP_VERY_DEEP
@@ -173,9 +183,12 @@ end
         @test n.debugstatus_tracing && n.debugstatus_debugging
         @test LK.PL_thread_destroy_engine()
         # a thread that cannot be debugged ends in nodebug mode whatever the parent has
-        @test LK.PL_thread_attach_engine(ld, LK.PL_thread_attr(flags = LK.PL_THREAD_NO_DEBUG)) == 4
+        @test LK.PL_thread_attach_engine(
+            ld, LK.PL_thread_attr(flags=LK.PL_THREAD_NO_DEBUG)
+        ) == 4
         n = gd.thread.infos[4].thread_data
-        @test !n.debugstatus_tracing && !n.debugstatus_debugging && !gd.thread.infos[4].debug
+        @test !n.debugstatus_tracing && !n.debugstatus_debugging &&
+            !gd.thread.infos[4].debug
     end
 end
 
@@ -188,7 +201,8 @@ end
         @test (LK.PL_ENGINE_SET, LK.PL_ENGINE_INVAL, LK.PL_ENGINE_INUSE) == (0, 2, 3)
         # CURRENT, and the engine it already is: nothing changes
         @test LK.PL_set_engine(LK.PL_ENGINE_CURRENT) == (LK.PL_ENGINE_SET, e)
-        @test LK.PL_set_engine(e) == (LK.PL_ENGINE_SET, e) && info.has_tid && LK.GLOBAL_LD() === e
+        @test LK.PL_set_engine(e) == (LK.PL_ENGINE_SET, e) && info.has_tid &&
+            LK.GLOBAL_LD() === e
         # no engine: the old one is detached
         @test LK.PL_set_engine(nothing) == (LK.PL_ENGINE_SET, e)
         @test LK.GLOBAL_LD() === nothing && !info.has_tid && LK.PL_thread_self() == -1
@@ -206,7 +220,8 @@ end
         # the main record released by its thread: the main engine can be set, the old engine is detached
         gd.thread.infos[1].has_tid = false
         @test LK.PL_set_engine(LK.PL_ENGINE_MAIN, ld) == (LK.PL_ENGINE_SET, e)
-        @test LK.GLOBAL_LD() === ld && !info.has_tid && gd.thread.infos[1].has_tid && LK.PL_thread_self() == 1
+        @test LK.GLOBAL_LD() === ld && !info.has_tid && gd.thread.infos[1].has_tid &&
+            LK.PL_thread_self() == 1
         # an engine that was destroyed is no engine; one with no database is none either
         LK.TLD_set_LD(e)
         info.has_tid = true

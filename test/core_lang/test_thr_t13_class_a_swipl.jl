@@ -51,7 +51,7 @@ function _exc(ld)::Union{Nothing, Tuple{Vector{String}, String}}
     LK.PL_clear_exception(ld)
     return out, msg
 end
-_formal(ld) = (r = _exc(ld); r === nothing ? nothing : r[1])
+_formal(ld) = (r=_exc(ld); r === nothing ? nothing : r[1])
 
 const _CTX = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
 _put!(ld, dst::Int, x::Int) = LK.PL_put_term(ld, dst, x)
@@ -100,7 +100,9 @@ function _run(gd, ld, goal::_R)::Bool
     LK.putSlotValue!(ld, g + 1, goal)
     return LK.callProlog(gd, ld, LK.MODULE_user(gd).index, g, LK.PL_Q_PASS_EXCEPTION)
 end
-_ended(info)::Bool = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok && !istaskfailed(info.tid::Task)
+_ended(info)::Bool =
+    timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
+    !istaskfailed(info.tid::Task)
 
 _opts(xs::_R...) = _rlist(xs...)
 function _spawn(gd, ld, goal::_R, alias::String)
@@ -114,75 +116,125 @@ function _named(ld, name::String)
     return LK.get_mutex(ld, r, false)
 end
 _props(res, k::Int) = _R[r[k] for r in res]
-_same(xs::Vector{_R}, ys::Vector{_R}) = length(xs) == length(ys) && all(i -> lk_eq(xs[i], ys[i]), eachindex(xs))
+_same(xs::Vector{_R}, ys::Vector{_R}) =
+    length(xs) == length(ys) && all(i -> lk_eq(xs[i], ys[i]), eachindex(xs))
 _has(xs::Vector{_R}, x::_R) = any(y -> lk_eq(y, x), xs)
 
 @testset "THR-T13 r01: registration table (pl-mutex.c:780-800), place in the dispatch tables, mutex_statistics/0 in the thread table" begin
     names = [(e.predicate_name, e.arity) for e in LK.PL_predicates_from_mutex]
-    for want in (("mutex_create", 1), ("mutex_create", 2), ("mutex_destroy", 1), ("mutex_lock", 1),
-                 ("mutex_trylock", 1), ("mutex_unlock", 1), ("mutex_unlock_all", 0), ("mutex_property", 2))
+    for want in
+        (("mutex_create", 1), ("mutex_create", 2), ("mutex_destroy", 1), ("mutex_lock", 1),
+        ("mutex_trylock", 1), ("mutex_unlock", 1), ("mutex_unlock_all", 0),
+        ("mutex_property", 2))
         @test count(==(want), names) == 1
     end
     @test length(names) == 8
     @test all(e -> (e.flags & LK.PL_FA_VARARGS) != 0, LK.PL_predicates_from_mutex)
-    iso = Set((e.predicate_name, e.arity) for e in LK.PL_predicates_from_mutex if (e.flags & LK.PL_FA_ISO) != 0)
-    @test iso == Set([("mutex_create", 2), ("mutex_destroy", 1), ("mutex_lock", 1), ("mutex_trylock", 1), ("mutex_unlock", 1), ("mutex_property", 2)])
-    nd = Set((e.predicate_name, e.arity) for e in LK.PL_predicates_from_mutex if (e.flags & LK.PL_FA_NONDETERMINISTIC) != 0)
+    iso = Set(
+        (e.predicate_name, e.arity) for
+        e in LK.PL_predicates_from_mutex if (e.flags & LK.PL_FA_ISO) != 0
+    )
+    @test iso == Set([
+        ("mutex_create", 2),
+        ("mutex_destroy", 1),
+        ("mutex_lock", 1),
+        ("mutex_trylock", 1),
+        ("mutex_unlock", 1),
+        ("mutex_property", 2)
+    ])
+    nd = Set(
+        (e.predicate_name, e.arity) for
+        e in LK.PL_predicates_from_mutex if (e.flags & LK.PL_FA_NONDETERMINISTIC) != 0
+    )
     @test nd == Set([("mutex_property", 2)])
     i = findfirst(t -> t === LK.PL_predicates_from_mutex, LK._PRED_TABLES)
-    @test i !== nothing && LK._PRED_TABLES[i - 1] === LK.PL_predicates_from_tabling && LK._PRED_TABLES[i + 1] === LK.PL_predicates_from_wrap
+    @test i !== nothing && LK._PRED_TABLES[i - 1] === LK.PL_predicates_from_tabling &&
+        LK._PRED_TABLES[i + 1] === LK.PL_predicates_from_wrap
     tn = [(e.predicate_name, e.arity) for e in LK.PL_predicates_from_thread]
-    @test count(==(("mutex_statistics", 0)), tn) == 1 && count(==(("mutex_statistics", 0)), names) == 0
+    @test count(==(("mutex_statistics", 0)), tn) == 1 &&
+        count(==(("mutex_statistics", 0)), names) == 0
 end
 
 @testset "THR-T13 r02: the mutex predicates as goals (swipl 10.1.20)" begin
     gd, ld = _gd_ld()
     me = ld.thread_info.pl_tid
     @test _run(gd, ld, _rf("mutex_create", _rs("t13a")))
-    @test !_run(gd, ld, _rf("mutex_create", _rs("t13a"))) && _formal(ld) == ["permission_error", "create", "mutex", "t13a"]
-    @test !_run(gd, ld, _rf("mutex_create", _rg(1))) && _formal(ld) == ["type_error", "mutex", "<other>"]
+    @test !_run(gd, ld, _rf("mutex_create", _rs("t13a"))) &&
+        _formal(ld) == ["permission_error", "create", "mutex", "t13a"]
+    @test !_run(gd, ld, _rf("mutex_create", _rg(1))) &&
+        _formal(ld) == ["type_error", "mutex", "<other>"]
     @test _run(gd, ld, _rf("mutex_create", _vv()))
     @test _run(gd, ld, _rf("mutex_create", _vv(), _opts(_rf("alias", _rs("t13b")))))
     @test _named(ld, "t13b") !== nothing
     a = _named(ld, "t13a")
     @test a !== nothing && a.owner == 0
-    @test _run(gd, ld, _rf("mutex_lock", _rs("t13a"))) && _run(gd, ld, _rf("mutex_lock", _rs("t13a")))
+    @test _run(gd, ld, _rf("mutex_lock", _rs("t13a"))) &&
+        _run(gd, ld, _rf("mutex_lock", _rs("t13a")))
     @test a.owner == me && a.count == 2
-    @test _run(gd, ld, _rf("mutex_property", _rs("t13a"), _rf("status", _rf("locked", _rs("main"), _rg(2)))))
-    @test !_run(gd, ld, _rf("mutex_property", _rs("t13a"), _rf("status", _rf("locked", _rs("main"), _rg(1)))))
+    @test _run(
+        gd,
+        ld,
+        _rf(
+            "mutex_property", _rs("t13a"), _rf("status", _rf("locked", _rs("main"), _rg(2)))
+        )
+    )
+    @test !_run(
+        gd,
+        ld,
+        _rf(
+            "mutex_property", _rs("t13a"), _rf("status", _rf("locked", _rs("main"), _rg(1)))
+        )
+    )
     @test _run(gd, ld, _rf("mutex_trylock", _rs("t13a"))) && a.count == 3
-    @test _run(gd, ld, _rf("mutex_unlock", _rs("t13a"))) && _run(gd, ld, _rf("mutex_unlock", _rs("t13a"))) && a.count == 1
-    @test _run(gd, ld, _rf("mutex_property", _rs("t13a"), _rf("status", _rf("locked", _rs("main"), _rg(1)))))
+    @test _run(gd, ld, _rf("mutex_unlock", _rs("t13a"))) &&
+        _run(gd, ld, _rf("mutex_unlock", _rs("t13a"))) && a.count == 1
+    @test _run(
+        gd,
+        ld,
+        _rf(
+            "mutex_property", _rs("t13a"), _rf("status", _rf("locked", _rs("main"), _rg(1)))
+        )
+    )
     @test _run(gd, ld, _rf("mutex_unlock", _rs("t13a"))) && a.owner == 0
     @test _run(gd, ld, _rf("mutex_property", _rs("t13a"), _rf("status", _rs("unlocked"))))
     @test !_run(gd, ld, _rf("mutex_unlock", _rs("t13a")))
     r = _exc(ld)
-    @test r !== nothing && r[1] == ["permission_error", "unlock", "mutex", "t13a"] && r[2] == "not locked"
-    @test !_run(gd, ld, _rf("mutex_unlock", _rs("t13nosuch"))) && _formal(ld) == ["existence_error", "mutex", "t13nosuch"]
-    @test !_run(gd, ld, _rf("mutex_destroy", _rs("t13nosuch"))) && _formal(ld) == ["existence_error", "mutex", "t13nosuch"]
-    @test !_run(gd, ld, _rf("mutex_lock", _rg(1))) && _formal(ld) == ["type_error", "mutex", "<other>"]
+    @test r !== nothing && r[1] == ["permission_error", "unlock", "mutex", "t13a"] &&
+        r[2] == "not locked"
+    @test !_run(gd, ld, _rf("mutex_unlock", _rs("t13nosuch"))) &&
+        _formal(ld) == ["existence_error", "mutex", "t13nosuch"]
+    @test !_run(gd, ld, _rf("mutex_destroy", _rs("t13nosuch"))) &&
+        _formal(ld) == ["existence_error", "mutex", "t13nosuch"]
+    @test !_run(gd, ld, _rf("mutex_lock", _rg(1))) &&
+        _formal(ld) == ["type_error", "mutex", "<other>"]
     @test all(_ -> _run(gd, ld, _rf("mutex_lock", _rs("t13a"))), 1:3) && a.count == 3
     @test _run(gd, ld, _rs("mutex_unlock_all")) && a.owner == 0 && a.count == 0
     @test _run(gd, ld, _rf("mutex_property", _rs("t13a"), _rf("status", _rs("unlocked"))))
     @test _run(gd, ld, _rf("mutex_destroy", _rs("t13a"))) && a.destroyed
-    @test !_run(gd, ld, _rf("mutex_property", _rs("t13a"), _rf("alias", _vv()))) && _formal(ld) == ["existence_error", "mutex", "t13a"]
+    @test !_run(gd, ld, _rf("mutex_property", _rs("t13a"), _rf("alias", _vv()))) &&
+        _formal(ld) == ["existence_error", "mutex", "t13a"]
 end
 
 @testset "THR-T13 r03: get_prop_def (pl-thread.c:8375)" begin
     gd, ld = _gd_ld()
-    prop(x::_R) = (r = _ref_var(ld); _put!(ld, r, x); r)
+    prop(x::_R) = (r=_ref_var(ld); _put!(ld, r, x); r)
     g(x::_R) = LK.get_prop_def(ld, prop(x), :mutex_property, LK.mprop_list)
     @test LK.mprop_list == (:alias, :status)
     @test g(_rf("alias", _vv())) == (1, 1)
     @test g(_rf("status", _rs("unlocked"))) == (1, 2)
     @test g(_vv()) == (0, 0) && LK.PL_exception(ld, 0) == 0
-    @test g(_rs("foo")) == (-1, 0) && _formal(ld) == ["domain_error", "mutex_property", "foo"]
-    @test g(_rf("foo", _vv())) == (-1, 0) && _formal(ld) == ["domain_error", "mutex_property", "<other>"]
-    @test g(_rs("alias")) == (-1, 0) && _formal(ld) == ["domain_error", "mutex_property", "alias"]
-    @test g(_rf("alias", _vv(), _vv())) == (-1, 0) && _formal(ld) == ["domain_error", "mutex_property", "<other>"]
+    @test g(_rs("foo")) == (-1, 0) &&
+        _formal(ld) == ["domain_error", "mutex_property", "foo"]
+    @test g(_rf("foo", _vv())) == (-1, 0) &&
+        _formal(ld) == ["domain_error", "mutex_property", "<other>"]
+    @test g(_rs("alias")) == (-1, 0) &&
+        _formal(ld) == ["domain_error", "mutex_property", "alias"]
+    @test g(_rf("alias", _vv(), _vv())) == (-1, 0) &&
+        _formal(ld) == ["domain_error", "mutex_property", "<other>"]
     @test g(_rg(1)) == (-1, 0) && _formal(ld) == ["type_error", "mutex_property", "<other>"]
     @test LK._queue_get_prop_def(ld, prop(_rf("alias", _vv()))) == (1, 1)
-    @test LK._queue_get_prop_def(ld, prop(_rs("zz"))) == (-1, 0) && _formal(ld) == ["domain_error", "message_queue_property", "zz"]
+    @test LK._queue_get_prop_def(ld, prop(_rs("zz"))) == (-1, 0) &&
+        _formal(ld) == ["domain_error", "message_queue_property", "zz"]
 end
 
 @testset "THR-T13 r04: mutex_property/2 of one mutex (swipl 10.1.20)" begin
@@ -195,10 +247,16 @@ end
     @test isempty(_all(ld, _MPROP, _rs("t13p"), _rf("alias", _rs("other"))))
     @test isempty(_all(ld, _MPROP, _rs("t13p"), _rf("status", _rf("locked", _vv(), _vv()))))
     res = _all(ld, _MPROP, _rs("t13p"), _vv())
-    @test _same(_props(res, 2), _R[_rf("alias", _rs("t13p")), _rf("status", _rs("unlocked"))])
-    @test _run(gd, ld, _rf("mutex_lock", _rs("t13p"))) && _run(gd, ld, _rf("mutex_lock", _rs("t13p")))
+    @test _same(
+        _props(res, 2), _R[_rf("alias", _rs("t13p")), _rf("status", _rs("unlocked"))]
+    )
+    @test _run(gd, ld, _rf("mutex_lock", _rs("t13p"))) &&
+        _run(gd, ld, _rf("mutex_lock", _rs("t13p")))
     res = _all(ld, _MPROP, _rs("t13p"), _vv())
-    @test _same(_props(res, 2), _R[_rf("alias", _rs("t13p")), _rf("status", _rf("locked", _rs("main"), _rg(2)))])
+    @test _same(
+        _props(res, 2),
+        _R[_rf("alias", _rs("t13p")), _rf("status", _rf("locked", _rs("main"), _rg(2)))]
+    )
     @test isempty(_all(ld, _MPROP, _rs("t13p"), _rf("status", _rs("unlocked"))))
     @test _run(gd, ld, _rs("mutex_unlock_all"))
     v = _ref_var(ld)
@@ -223,7 +281,8 @@ end
     @test LK.mutex_create1(ld, v)
     anon = _ans(ld, v)
     res = _all(ld, _MPROP, _vv(), _rf("alias", _vv()))
-    @test length(res) == base_alias + 2 && _has(_props(res, 1), _rs("t13x")) && _has(_props(res, 1), _rs("t13y"))
+    @test length(res) == base_alias + 2 && _has(_props(res, 1), _rs("t13x")) &&
+        _has(_props(res, 1), _rs("t13y"))
     @test !_has(_props(res, 1), anon)
     res = _all(ld, _MPROP, _vv(), _rf("status", _vv()))
     @test length(res) == base_status + 3 && _has(_props(res, 1), anon)
@@ -232,30 +291,39 @@ end
     @test length(res) == 1 && lk_eq(res[1][1], _rs("t13y"))
     res = _all(ld, _MPROP, _vv(), _vv())
     @test length(res) == 2 * base_status + 5          # t13x, t13y: two properties each; the anonymous one: one
-    @test count(r -> lk_eq(r[1], _rs("t13x")), res) == 2 && count(r -> lk_eq(r[1], anon), res) == 1
+    @test count(r -> lk_eq(r[1], _rs("t13x")), res) == 2 &&
+        count(r -> lk_eq(r[1], anon), res) == 1
     @test _run(gd, ld, _rf("mutex_destroy", _rs("t13x")))
     res = _all(ld, _MPROP, _vv(), _rf("alias", _vv()))
-    @test length(res) == base_alias + 1 && _has(_props(res, 1), _rs("t13y")) && !_has(_props(res, 1), _rs("t13x"))
+    @test length(res) == base_alias + 1 && _has(_props(res, 1), _rs("t13y")) &&
+        !_has(_props(res, 1), _rs("t13x"))
     @test _run(gd, ld, _rf("mutex_unlock", _rs("t13y")))
     @test _run(gd, ld, _rf("mutex_destroy", _rs("t13y")))
     @test LK.mutex_destroy(ld, v)
-    @test length(_all(ld, _MPROP, _vv(), _vv())) == base_status && LK.PL_exception(ld, 0) == 0
+    @test length(_all(ld, _MPROP, _vv(), _vv())) == base_status &&
+        LK.PL_exception(ld, 0) == 0
 end
 
 @testset "THR-T13 r06: mutex_property/2 errors (swipl 10.1.20)" begin
     gd, ld = _gd_ld()
     @test _run(gd, ld, _rf("mutex_create", _rs("t13e")))
     for p in (_rf("alias", _vv()), _vv())
-        @test !_run(gd, ld, _rf("mutex_property", _rs("t13nosuch"), p)) && _formal(ld) == ["existence_error", "mutex", "t13nosuch"]
+        @test !_run(gd, ld, _rf("mutex_property", _rs("t13nosuch"), p)) &&
+            _formal(ld) == ["existence_error", "mutex", "t13nosuch"]
     end
-    @test !_run(gd, ld, _rf("mutex_property", _rg(1), _rf("alias", _vv()))) && _formal(ld) == ["type_error", "mutex", "<other>"]
+    @test !_run(gd, ld, _rf("mutex_property", _rg(1), _rf("alias", _vv()))) &&
+        _formal(ld) == ["type_error", "mutex", "<other>"]
     for m in (_rs("t13e"), _vv())
-        @test !_run(gd, ld, _rf("mutex_property", m, _rf("foo", _vv()))) && _formal(ld) == ["domain_error", "mutex_property", "<other>"]
-        @test !_run(gd, ld, _rf("mutex_property", m, _rs("foo"))) && _formal(ld) == ["domain_error", "mutex_property", "foo"]
-        @test !_run(gd, ld, _rf("mutex_property", m, _rg(1))) && _formal(ld) == ["type_error", "mutex_property", "<other>"]
+        @test !_run(gd, ld, _rf("mutex_property", m, _rf("foo", _vv()))) &&
+            _formal(ld) == ["domain_error", "mutex_property", "<other>"]
+        @test !_run(gd, ld, _rf("mutex_property", m, _rs("foo"))) &&
+            _formal(ld) == ["domain_error", "mutex_property", "foo"]
+        @test !_run(gd, ld, _rf("mutex_property", m, _rg(1))) &&
+            _formal(ld) == ["type_error", "mutex_property", "<other>"]
     end
     @test _run(gd, ld, _rf("mutex_destroy", _rs("t13e")))
-    @test !_run(gd, ld, _rf("mutex_property", _rs("t13e"), _rf("alias", _vv()))) && _formal(ld) == ["existence_error", "mutex", "t13e"]
+    @test !_run(gd, ld, _rf("mutex_property", _rs("t13e"), _rf("alias", _vv()))) &&
+        _formal(ld) == ["existence_error", "mutex", "t13e"]
 end
 
 @testset "THR-T13 r07: the owner a thread holds is its alias (hand-written)" begin
@@ -266,9 +334,11 @@ end
     tld = LK._thread_ld(ld, info)
     @test LK.PL_mutex_lock(tld, m) && LK.PL_mutex_lock(tld, m) && LK.PL_mutex_lock(tld, m)
     res = _all(ld, _MPROP, _rs("t13o"), _rf("status", _vv()))
-    @test length(res) == 1 && lk_eq(res[1][2], _rf("status", _rf("locked", _rs("t13w1"), _rg(3))))
+    @test length(res) == 1 &&
+        lk_eq(res[1][2], _rf("status", _rf("locked", _rs("t13w1"), _rg(3))))
     @test !_run(gd, ld, _rf("mutex_trylock", _rs("t13o"))) && LK.PL_exception(ld, 0) == 0
-    @test LK.PL_mutex_unlock(tld, m) && LK.PL_mutex_unlock(tld, m) && LK.PL_mutex_unlock(tld, m)
+    @test LK.PL_mutex_unlock(tld, m) && LK.PL_mutex_unlock(tld, m) &&
+        LK.PL_mutex_unlock(tld, m)
     @test _run(gd, ld, _rf("mutex_property", _rs("t13o"), _rf("status", _rs("unlocked"))))
     ok, _ = _call(ld, _SEND2, _rs("t13w1"), _rs("t13_go"))
     @test ok && _ended(info)
@@ -280,7 +350,7 @@ end
     s = _vv()
     check = _rconj(
         _rf("with_output_to", _rf("string", s), _rs("mutex_statistics")),
-        _rf("sub_string", s, _rg(0), _rg(length(header)), _vv(), _rs(header)),
+        _rf("sub_string", s, _rg(0), _rg(length(header)), _vv(), _rs(header))
     )
     @test _run(gd, ld, check)
     @test !_run(gd, ld, _rf("mutex_statistics", _rg(1)))

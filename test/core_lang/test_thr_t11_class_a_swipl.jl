@@ -20,12 +20,30 @@ include(joinpath(@__DIR__, "rules_common.jl"))
 function _gd_ld()
     db = _RDB()
     gd, ld = db.gd, db.ld
-    _radd!(db, _rf("t11_loop", _rv(1)), _rconj(_rf("is", _rv(2), _rf("+", _rv(1), _rg(1))), _rf("t11_loop", _rv(2))))
-    _radd!(db, _rs("t11_run"), _rf("catch", _rf("t11_loop", _rg(0)), _rs("t11_stop"), _rs("true")))
-    _radd!(db, _rs("t11_wait"), _rf("catch", _rf("thread_get_message", _rs("t11_go")), _rs("t11_stop"), _rs("true")))
+    _radd!(
+        db,
+        _rf("t11_loop", _rv(1)),
+        _rconj(_rf("is", _rv(2), _rf("+", _rv(1), _rg(1))), _rf("t11_loop", _rv(2)))
+    )
+    _radd!(
+        db,
+        _rs("t11_run"),
+        _rf("catch", _rf("t11_loop", _rg(0)), _rs("t11_stop"), _rs("true"))
+    )
+    _radd!(
+        db,
+        _rs("t11_wait"),
+        _rf(
+            "catch", _rf("thread_get_message", _rs("t11_go")), _rs("t11_stop"), _rs("true")
+        )
+    )
     _radd!(db, _rf("t11_count", _rg(0)))
     _radd!(db, _rf("t11_count", _rv(1)),
-        _rconj(_rf(">", _rv(1), _rg(0)), _rf("is", _rv(2), _rf("-", _rv(1), _rg(1))), _rf("t11_count", _rv(2))))
+        _rconj(
+            _rf(">", _rv(1), _rg(0)),
+            _rf("is", _rv(2), _rf("-", _rv(1), _rg(1))),
+            _rf("t11_count", _rv(2))
+        ))
     ld.GD = gd
     LK.TLD_set_LD(ld)
     LK.PL_open_foreign_frame(ld)
@@ -58,11 +76,14 @@ const _PEEK2 = LK.pl_thread_peek_message2_va
 
 _opts(xs::_R...) = _rlist(xs...)
 # the signal goal: send `name` to main, then throw t11_stop (unwinds the target's catch/3)
-_stopgoal(name) = _rconj(_rf("thread_send_message", _rs("main"), _rs(name)), _rf("throw", _rs("t11_stop")))
+_stopgoal(name) = _rconj(
+    _rf("thread_send_message", _rs("main"), _rs(name)), _rf("throw", _rs("t11_stop"))
+)
 _sendgoal(name) = _rf("thread_send_message", _rs("main"), _rs(name))
 
 # thread_get_message(main, Name, [timeout(5)])
-_got(ld, name) = first(_call(ld, _GET3, _rs("main"), _rs(name), _opts(_rf("timeout", _rg(5.0)))))
+_got(ld, name) =
+    first(_call(ld, _GET3, _rs("main"), _rs(name), _opts(_rf("timeout", _rg(5.0)))))
 # thread_peek_message(main, Name)
 _peek(ld, name) = first(_call(ld, _PEEK2, _rs("main"), _rs(name)))
 
@@ -73,7 +94,9 @@ function _run(gd, ld, goal::_R)::Bool
     return LK.callProlog(gd, ld, LK.MODULE_user(gd).index, g, LK.PL_Q_PASS_EXCEPTION)
 end
 
-_ended(info)::Bool = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok && !istaskfailed(info.tid::Task)
+_ended(info)::Bool =
+    timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
+    !istaskfailed(info.tid::Task)
 
 # create a thread running `goal` with `alias`; its record
 function _spawn(gd, ld, goal::_R, alias::String)

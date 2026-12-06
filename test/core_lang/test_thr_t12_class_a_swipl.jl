@@ -24,7 +24,14 @@ function _gd_ld()
     _radd!(db, _rs("t12_two"))
     _radd!(db, _rs("t12_two"))
     _radd!(db, _rs("t12_hit"), _rf("thread_send_message", _rs("main"), _rs("t12_hit")))
-    _radd!(db, _rs("t12_in_wait"), _rconj(_rf("thread_send_message", _rs("main"), _rs("t12_in")), _rf("thread_get_message", _rs("t12_go"))))
+    _radd!(
+        db,
+        _rs("t12_in_wait"),
+        _rconj(
+            _rf("thread_send_message", _rs("main"), _rs("t12_in")),
+            _rf("thread_get_message", _rs("t12_go"))
+        )
+    )
     _radd!(db, _rs("t12_wait"), _rf("thread_get_message", _rs("t12_go")))
     ld.GD = gd
     LK.TLD_set_LD(ld)
@@ -60,7 +67,7 @@ function _exc(ld)::Union{Nothing, Tuple{Vector{String}, String}}
     LK.PL_clear_exception(ld)
     return out, msg
 end
-_formal(ld) = (r = _exc(ld); r === nothing ? nothing : r[1])
+_formal(ld) = (r=_exc(ld); r === nothing ? nothing : r[1])
 
 # the pending exception is the ball `b` (a plain throw/1), cleared
 function _ball_is(ld, b::_R)::Bool
@@ -104,7 +111,8 @@ const _SEND2 = LK.pl_thread_send_message2_va
 _opts(xs::_R...) = _rlist(xs...)
 
 # thread_get_message(main, Name, [timeout(20)]) and thread_peek_message(main, Name)
-_got(ld, name) = first(_call(ld, _GET3, _rs("main"), _rs(name), _opts(_rf("timeout", _rg(20.0)))))
+_got(ld, name) =
+    first(_call(ld, _GET3, _rs("main"), _rs(name), _opts(_rf("timeout", _rg(20.0)))))
 _peek(ld, name) = first(_call(ld, _PEEK2, _rs("main"), _rs(name)))
 
 # run a goal in user through callProlog (the exception stays pending when it raises)
@@ -114,7 +122,9 @@ function _run(gd, ld, goal::_R)::Bool
     return LK.callProlog(gd, ld, LK.MODULE_user(gd).index, g, LK.PL_Q_PASS_EXCEPTION)
 end
 
-_ended(info)::Bool = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok && !istaskfailed(info.tid::Task)
+_ended(info)::Bool =
+    timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
+    !istaskfailed(info.tid::Task)
 
 # create a thread running `goal` with `alias`: its record
 function _spawn(gd, ld, goal::_R, alias::String)
@@ -140,7 +150,8 @@ end
     ok, _ = _mc(ld, LK.mutex_create1, _rs("t12a"))
     @test ok && !LK.holdsLock(gd, LK.L_UMUTEX)
     m = _named(ld, "t12a")
-    @test m !== nothing && !m.anonymous && m.owner == 0 && m.count == 0 && !m.destroyed && !m.auto_destroy && m.initialized
+    @test m !== nothing && !m.anonymous && m.owner == 0 && m.count == 0 && !m.destroyed &&
+        !m.auto_destroy && m.initialized
     @test lk_eq(m.id, _rs("t12a"))                                 # the record's id is the name
     @test ts.mutex_refs[m.serial] === m
     @test LK.lookupHTable(ts.mutex_table, LK.sym_key(_rs("t12a"))) == UInt64(m.serial)
@@ -161,7 +172,8 @@ end
     v2 = _ref_var(ld)
     ok, _ = _mc(ld, LK.mutex_create1, v2)
     mb = _rec(ld, v2)
-    @test ok && mb !== nothing && mb !== ma && mb.serial != ma.serial && !lk_eq(_ans(ld, v1), _ans(ld, v2))
+    @test ok && mb !== nothing && mb !== ma && mb.serial != ma.serial &&
+        !lk_eq(_ans(ld, v1), _ans(ld, v2))
     @test lk_eq(_ans(ld, v1), _ans(ld, v1)) && _rec(ld, v1) === ma  # the blob finds its mutex again
     # mutex_create/2 with alias(Name): the id is unified with the alias, the mutex is entered under it
     v3 = _ref_var(ld)
@@ -209,7 +221,8 @@ end
     # an unknown mutex (get_mutex(create = false))
     ok, _ = _mc(ld, LK.mutex_unlock, _rs("t12nosuch"))
     @test !ok && _formal(ld) == ["existence_error", "mutex", "t12nosuch"]
-    @test _named(ld, "t12nosuch") === nothing && _formal(ld) == ["existence_error", "mutex", "t12nosuch"]
+    @test _named(ld, "t12nosuch") === nothing &&
+        _formal(ld) == ["existence_error", "mutex", "t12nosuch"]
     # an anonymous mutex locks and unlocks through its blob
     v = _ref_var(ld)
     ok, _ = _mc(ld, LK.mutex_create1, v)
@@ -297,12 +310,18 @@ end
     gd, ld = _gd_ld()
     me = ld.thread_info.pl_tid
     # success: once, the mutex is made, locked during the goal, unlocked after it
-    @test _run(gd, ld, _rf("with_mutex", _rs("t12m"), _rf(",", _rs("t12_two"), _rs("t12_hit"))))
+    @test _run(
+        gd, ld, _rf("with_mutex", _rs("t12m"), _rf(",", _rs("t12_two"), _rs("t12_hit")))
+    )
     m = _named(ld, "t12m")
     @test m !== nothing && m.owner == 0 && m.count == 0 && !m.mutex.locked
     @test _got(ld, "t12_hit") && !_peek(ld, "t12_hit")
     # the goal sees the mutex held by main: a nested with_mutex/2 on the same mutex counts 2 then 1 then 0
-    @test _run(gd, ld, _rf("with_mutex", _rs("t12m"), _rf("with_mutex", _rs("t12m"), _rs("t12_hit"))))
+    @test _run(
+        gd,
+        ld,
+        _rf("with_mutex", _rs("t12m"), _rf("with_mutex", _rs("t12m"), _rs("t12_hit")))
+    )
     @test m.owner == 0 && m.count == 0 && _got(ld, "t12_hit")
     # failure: false, unlocked
     @test !_run(gd, ld, _rf("with_mutex", _rs("t12m"), _rs("fail")))
@@ -331,9 +350,11 @@ end
     m1 = _named(ld, "t12d1")
     @test ok && m1 !== nothing
     ok, _ = _mc(ld, LK.mutex_destroy, _rs("t12d1"))
-    @test ok && m1.destroyed && !m1.initialized && !m1.auto_destroy && !m1.mutex.locked && m1.owner == 0
+    @test ok && m1.destroyed && !m1.initialized && !m1.auto_destroy && !m1.mutex.locked &&
+        m1.owner == 0
     @test LK.lookupHTable(ts.mutex_table, LK.sym_key(_rs("t12d1"))) == LK.NULL_VALUE
-    @test _named(ld, "t12d1") === nothing && _formal(ld) == ["existence_error", "mutex", "t12d1"]
+    @test _named(ld, "t12d1") === nothing &&
+        _formal(ld) == ["existence_error", "mutex", "t12d1"]
     ok, _ = _mc(ld, LK.mutex_destroy, _rs("t12d1"))
     @test !ok && _formal(ld) == ["existence_error", "mutex", "t12d1"]
     @test !LK.holdsLock(gd, LK.L_UMUTEX)
@@ -348,7 +369,8 @@ end
     @test ok && m2.count == 1 && !m2.destroyed
     ok, _ = _mc(ld, LK.mutex_unlock, _rs("t12d2"))
     @test ok && m2.destroyed && m2.count == 0 && m2.owner == 0 && !m2.mutex.locked
-    @test _named(ld, "t12d2") === nothing && _formal(ld) == ["existence_error", "mutex", "t12d2"]
+    @test _named(ld, "t12d2") === nothing &&
+        _formal(ld) == ["existence_error", "mutex", "t12d2"]
     # a name is free again: a lock makes a new mutex
     ok, _ = _mc(ld, LK.mutex_lock, _rs("t12d2"))
     m2b = _named(ld, "t12d2")

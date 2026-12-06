@@ -90,7 +90,8 @@ end
 
 @testset "THR-T2 r02: the status table and initPrologThreads! twice (pl-thread.h:85-98, pl-thread.c:1002)" begin
     @test (
-        LK.PL_THREAD_UNUSED, LK.PL_THREAD_RESERVED, LK.PL_THREAD_JOINED, LK.PL_THREAD_RUNNING,
+        LK.PL_THREAD_UNUSED, LK.PL_THREAD_RESERVED, LK.PL_THREAD_JOINED,
+        LK.PL_THREAD_RUNNING,
         LK.PL_THREAD_EXITED, LK.PL_THREAD_SUCCEEDED, LK.PL_THREAD_FAILED,
         LK.PL_THREAD_EXCEPTION, LK.PL_THREAD_NOMEM, LK.PL_THREAD_CREATED
     ) == (0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
@@ -143,8 +144,10 @@ end
     @test ts.infos[1] !== nothing                                   # thread 1 is never freed here
     # DIVERGES: the id of a freed slot is not handed out again
     i5 = LK.alloc_thread(gd)
-    @test i5.pl_tid == 5 && ts.highest_allocated == 5 && ts.highest_id == 5 && ts.peak_id == 5
-    @test ts.infos[2] === nothing && ts.infos[3] === nothing && ts.infos[4] === nothing && length(ts.infos) == 5
+    @test i5.pl_tid == 5 && ts.highest_allocated == 5 && ts.highest_id == 5 &&
+        ts.peak_id == 5
+    @test ts.infos[2] === nothing && ts.infos[3] === nothing && ts.infos[4] === nothing &&
+        length(ts.infos) == 5
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
 
@@ -197,11 +200,13 @@ end
         f = _formal(ld)
         @test f !== nothing && f[1] == "existence_error" && f[2] == "thread"
     end
-    @test LK.get_thread(ld, _ref_int(ld, 3), false) === nothing && LK.PL_exception(ld, 0) == 0
+    @test LK.get_thread(ld, _ref_int(ld, 3), false) === nothing &&
+        LK.PL_exception(ld, 0) == 0
     # not a thread name: type_error(thread, T)  (thread_property(1.5, id(_)))
     @test LK.get_thread(ld, _ref_float(ld, 1.5), true) === nothing
     @test _formal(ld) == ["type_error", "thread", "<other>"]
-    @test LK.get_thread(ld, _ref_float(ld, 1.5), false) === nothing && LK.PL_exception(ld, 0) == 0
+    @test LK.get_thread(ld, _ref_float(ld, 1.5), false) === nothing &&
+        LK.PL_exception(ld, 0) == 0
     # a freed thread is no thread, by integer or by alias
     LK.free_thread_info(gd, i2)
     @test LK.get_thread(ld, _ref_int(ld, 2), false) === nothing
@@ -248,7 +253,8 @@ end
     @test LK.sym_key(LK.PL_get_thread_alias(ld, 2)) == _key(:worker)
     @test LK.PL_get_thread_alias(i2.thread_data, 0) !== nothing &&
         LK.sym_key(LK.PL_get_thread_alias(i2.thread_data, 0)) == _key(:worker)
-    @test LK.PL_get_thread_alias(ld, -1) === nothing && LK.PL_get_thread_alias(ld, 9) === nothing
+    @test LK.PL_get_thread_alias(ld, -1) === nothing &&
+        LK.PL_get_thread_alias(ld, 9) === nothing
     LK.free_thread_info(gd, i2)
     @test LK.PL_get_thread_alias(ld, 2) === nothing
 end

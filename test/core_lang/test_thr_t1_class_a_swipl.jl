@@ -71,8 +71,9 @@ end
     @test ld.critical == 0
     # the truth table at the transition to 0: false only with `alerted` and an exception_term
     for (alerted, exc, want) in (
-            (Int32(0), 0, true), (Int32(0), 7, true), (LK.ALERT_SIGNAL, 0, true), (LK.ALERT_SIGNAL, 7, false),
-        )
+        (Int32(0), 0, true), (Int32(0), 7, true), (LK.ALERT_SIGNAL, 0, true),
+        (LK.ALERT_SIGNAL, 7, false)
+    )
         ld.alerted = alerted
         ld.exception_term = exc
         LK.startCritical(ld)
@@ -133,7 +134,8 @@ end
     ld.thread_alert_type = 0
 end
 
-for (name, type) in (("ALERT_QUEUE_RD", LK.ALERT_QUEUE_RD), ("ALERT_QUEUE_WR", LK.ALERT_QUEUE_WR))
+for (name, type) in
+    (("ALERT_QUEUE_RD", LK.ALERT_QUEUE_RD), ("ALERT_QUEUE_WR", LK.ALERT_QUEUE_WR))
     @testset "THR-T1 r06: alertThread wakes a waiter, $name (pl-thread.c:1840-1848)" begin
         gd, ld = _gd_ld()
         cond = Threads.Condition()

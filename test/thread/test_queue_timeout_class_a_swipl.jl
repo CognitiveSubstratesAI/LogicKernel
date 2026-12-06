@@ -110,7 +110,7 @@ end
         _rs("a"),               # 2: an atom
         _rv(7),                 # 3: an unbound variable
         _rf("f", _rs("y")),     # 4: another compound, the same functor
-        _rf("g", _rs("x")),     # 5: another functor
+        _rf("g", _rs("x"))     # 5: another functor
     ]
     ld, t = _qt_engine(vals)
 

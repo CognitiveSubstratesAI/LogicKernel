@@ -1358,7 +1358,8 @@ mutable struct thread_wait_for{T}
     registered::Union{Nothing, thread_dcell}                    # registered in the module's wait area
     updating::Union{Nothing, module_cell{T}}                    # modules being updated
 end
-thread_wait_for{T}() where {T} = thread_wait_for{T}(thread_wait_channel{T}[], false, nothing, nothing)
+thread_wait_for{T}() where {T} =
+    thread_wait_for{T}(thread_wait_channel{T}[], false, nothing, nothing)
 
 # PORT: pl-transaction.c tr_gen_t
 # DIVERGES: `UInt64`, upstream's `uintptr_t`: the value of an entry of the changed-clauses table (`GEN_ASSERTA`, `GEN_ASSERTZ`,
@@ -4040,9 +4041,11 @@ mutable struct PL_thread_info{T}
 end
 # The eleven-argument form of THR-T2 (the members the later ones leave at their start values).
 PL_thread_info{T}(
-    pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status, thread_data, class, alias
+    pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
+    thread_data, class, alias
 ) where {T} = PL_thread_info{T}(
-    pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status, thread_data, class, alias,
+    pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
+    thread_data, class, alias,
     nothing, nothing, 0, nothing, false, 0
 )
 

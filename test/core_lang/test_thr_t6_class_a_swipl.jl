@@ -32,8 +32,8 @@ _i(n::Int) = lk_gnd(_P, n)
 _f(x::Float64) = lk_gnd(_P, x)
 _s(x::String) = lk_gnd(_P, x)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
-_l(xs::_P...; tail::_P = LK.mk_nil(_P)) =
-    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init = tail)
+_l(xs::_P...; tail::_P=LK.mk_nil(_P)) =
+    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init=tail)
 
 # a term reference holding the term `x`, and a fresh variable
 function _ref(ld, x::_P)::Int
@@ -138,16 +138,17 @@ end
     @test qb.max_size == 2 && qb.drain_var isa Threads.Condition && qb.anonymous
     q = _ref_var(ld)
     ok, _ = _call(ld, _CREATE2, q, _l(_c(:max_size, _i(0))))
-    @test ok && (ts.queue_refs[end]::LK.message_queue{_P}).max_size == 0 && (ts.queue_refs[end]::LK.message_queue{_P}).drain_var === nothing
+    @test ok && (ts.queue_refs[end]::LK.message_queue{_P}).max_size == 0 &&
+        (ts.queue_refs[end]::LK.message_queue{_P}).drain_var === nothing
     # the option errors (swipl 10.1.20)
     n = length(ts.queue_refs)
     for (opts, want) in (
-            (_l(_c(:max_size, _a(:a))), ["type_error", "integer", "a"]),
-            (_l(_c(:max_size, _i(-1))), ["domain_error", "not_less_than_zero", "<other>"]),
-            (_l(_c(:max_size, _f(1.5))), ["type_error", "integer", "<other>"]),
-            (_a(:foo), ["type_error", "list", "foo"]),
-            (_l(_c(:alias, _i(1))), ["type_error", "atom", "<other>"]),
-        )
+        (_l(_c(:max_size, _a(:a))), ["type_error", "integer", "a"]),
+        (_l(_c(:max_size, _i(-1))), ["domain_error", "not_less_than_zero", "<other>"]),
+        (_l(_c(:max_size, _f(1.5))), ["type_error", "integer", "<other>"]),
+        (_a(:foo), ["type_error", "list", "foo"]),
+        (_l(_c(:alias, _i(1))), ["type_error", "atom", "<other>"])
+    )
         ok, _ = _call(ld, _CREATE2, _ref_var(ld), opts)
         @test !ok && _formal(ld) == want
     end
@@ -178,7 +179,8 @@ end
     seqs = UInt64[]
     m = q.head
     while m !== nothing
-        push!(seqs, m.sequence_id); m = m.next
+        push!(seqs, m.sequence_id)
+        m = m.next
     end
     @test seqs == UInt64[1, 2, 3] && q.tail.sequence_id == 3
     # peek: the first message that unifies, the message stays (swipl)
@@ -214,7 +216,8 @@ end
     ok, _ = _call(ld, _GET3, _a(:a), _ref_var(ld), _l(_c(:timeout, _i(0))))
     @test !ok && LK.PL_exception(ld, 0) == 0 && q.waiting == 0 && q.waiting_var == 0
     ok, _ = _call(ld, _GET3, _a(:a), _ref_var(ld), _l(_c(:timeout, _f(0.01))))
-    @test !ok && LK.PL_exception(ld, 0) == 0 && q.waiting == 0 && q.waiting_var == 0 && !islocked(q.mutex)
+    @test !ok && LK.PL_exception(ld, 0) == 0 && q.waiting == 0 && q.waiting_var == 0 &&
+        !islocked(q.mutex)
     ok, _ = _call(ld, _PEEK2, _a(:a), _ref_var(ld))
     @test !ok && LK.PL_exception(ld, 0) == 0
     # a compound with a string comes back whole (swipl: p(1, "s"))
@@ -236,19 +239,21 @@ end
     q = gd.thread.queue_refs[1]::LK.message_queue{_P}
     # a queue that does not exist: existence_error(message_queue, nosuch), for every predicate
     for (f, args) in (
-            (_SEND2, (_a(:nosuch), _a(:x))), (_SEND3, (_a(:nosuch), _a(:x), _l(_c(:timeout, _i(0))))),
-            (_GET2, (_a(:nosuch), _ref_var(ld))), (_GET3, (_a(:nosuch), _ref_var(ld), _l(_c(:timeout, _i(0))))),
-            (_PEEK2, (_a(:nosuch), _ref_var(ld))), (_DESTROY, (_a(:nosuch),)),
-        )
+        (_SEND2, (_a(:nosuch), _a(:x))),
+        (_SEND3, (_a(:nosuch), _a(:x), _l(_c(:timeout, _i(0))))),
+        (_GET2, (_a(:nosuch), _ref_var(ld))),
+        (_GET3, (_a(:nosuch), _ref_var(ld), _l(_c(:timeout, _i(0))))),
+        (_PEEK2, (_a(:nosuch), _ref_var(ld))), (_DESTROY, (_a(:nosuch),))
+    )
         ok, _ = _call(ld, f, args...)
         @test !ok && _formal(ld) == ["existence_error", "message_queue", "nosuch"]
         @test !LK.holdsLock(gd, LK.L_THREAD)
     end
     # an unbound queue: instantiation_error
     for (f, args) in (
-            (_SEND2, (_ref_var(ld), _a(:x))), (_GET2, (_ref_var(ld), _ref_var(ld))),
-            (_PEEK2, (_ref_var(ld), _ref_var(ld))), (_DESTROY, (_ref_var(ld),)),
-        )
+        (_SEND2, (_ref_var(ld), _a(:x))), (_GET2, (_ref_var(ld), _ref_var(ld))),
+        (_PEEK2, (_ref_var(ld), _ref_var(ld))), (_DESTROY, (_ref_var(ld),))
+    )
         ok, _ = _call(ld, f, args...)
         @test !ok && _formal(ld) == ["instantiation_error"]
     end
@@ -263,7 +268,9 @@ end
     @test !ok && _formal(ld) == ["type_error", "float", "a"] && q.size == 0
     ok, _ = _call(ld, _GET3, _a(:a), _ref_var(ld), _l(_c(:timeout, _a(:a))))
     @test !ok && _formal(ld) == ["type_error", "float", "a"]
-    ok, _ = _call(ld, _GET3, _a(:a), _ref_var(ld), _l(_c(:timeout, _i(0)), _c(:signals, _a(:x))))
+    ok, _ = _call(
+        ld, _GET3, _a(:a), _ref_var(ld), _l(_c(:timeout, _i(0)), _c(:signals, _a(:x)))
+    )
     @test !ok && _formal(ld) == ["domain_error", "signal_option", "x"]
     ok, _ = _call(ld, _GET3, _a(:a), _ref_var(ld), _l(_c(:deadline, _i(0))))          # a deadline in the past fails
     @test !ok && LK.PL_exception(ld, 0) == 0
@@ -287,9 +294,11 @@ end
     @test q.size == 2
     # a third send with timeout(0) or timeout(0.01) fails, without an exception, and waits for nobody (swipl)
     ok, _ = _call(ld, _SEND3, qv, _a(:c), _l(_c(:timeout, _i(0))))
-    @test !ok && LK.PL_exception(ld, 0) == 0 && q.size == 2 && q.wait_for_drain == 0 && !islocked(q.mutex)
+    @test !ok && LK.PL_exception(ld, 0) == 0 && q.size == 2 && q.wait_for_drain == 0 &&
+        !islocked(q.mutex)
     ok, _ = _call(ld, _SEND3, qv, _a(:c), _l(_c(:timeout, _f(0.01))))
-    @test !ok && LK.PL_exception(ld, 0) == 0 && q.size == 2 && q.wait_for_drain == 0 && !islocked(q.mutex)
+    @test !ok && LK.PL_exception(ld, 0) == 0 && q.size == 2 && q.wait_for_drain == 0 &&
+        !islocked(q.mutex)
     ok, t0 = _call(ld, _PEEK2, qv, _ref_var(ld))
     @test ok && lk_eq(_ans(ld, t0 + 1), _a(:a))                                      # the first message, not removed
     ok, _ = _call(ld, _GET2, qv, _a(:a))
@@ -317,15 +326,17 @@ end
     @test q.head !== nothing && q.head.message === nothing                           # the messages are freed
     # every use of the name now: existence_error (swipl)
     for (f, args) in (
-            (_DESTROY, (_a(:a),)), (_SEND2, (_a(:a), _a(:x))), (_GET3, (_a(:a), _ref_var(ld), _l(_c(:timeout, _i(0))))),
-            (_PEEK2, (_a(:a), _ref_var(ld))),
-        )
+        (_DESTROY, (_a(:a),)), (_SEND2, (_a(:a), _a(:x))),
+        (_GET3, (_a(:a), _ref_var(ld), _l(_c(:timeout, _i(0))))),
+        (_PEEK2, (_a(:a), _ref_var(ld)))
+    )
         ok, _ = _call(ld, f, args...)
         @test !ok && _formal(ld) == ["existence_error", "message_queue", "a"]
     end
     # the name is free again (swipl)
     ok, _ = _call(ld, _CREATE1, _a(:a))
-    @test ok && ts.queue_refs[end] !== q && LK.lookupHTable(ts.queue_table, _key(:a)) == length(ts.queue_refs)
+    @test ok && ts.queue_refs[end] !== q &&
+        LK.lookupHTable(ts.queue_table, _key(:a)) == length(ts.queue_refs)
     ok, _ = _call(ld, _DESTROY, _a(:a))
     @test ok
     # an anonymous queue: the blob stays, the queue is refused (swipl: existence_error(message_queue, Blob))
@@ -375,7 +386,8 @@ end
     @test !ok && _formal(ld) == ["permission_error", "destroy", "message_queue", "worker"]
     ok, _ = _call(ld, _DESTROY, _i(2))
     @test !ok && _formal(ld) == ["permission_error", "destroy", "message_queue", "<other>"]    # swipl: message_queue_destroy(1) names the culprit 1
-    @test !tq.destroyed && tq.initialized && !islocked(tq.mutex) && !LK.holdsLock(gd, LK.L_THREAD)
+    @test !tq.destroyed && tq.initialized && !islocked(tq.mutex) &&
+        !LK.holdsLock(gd, LK.L_THREAD)
     # send by alias, peek by id, get by alias
     ok, _ = _call(ld, _SEND2, _a(:worker), _c(:job, _i(1)))
     @test ok && tq.size == 1
@@ -458,19 +470,23 @@ end
 @testset "THR-T6 r10: the registration table (pl-thread.c:8873-8885)" begin
     names = [(e.name, e.arity) for e in LK.PL_predicates_from_thread]
     for want in (
-            ("thread_exit", 1), ("message_queue_create", 1), ("message_queue_create", 2),
-            ("thread_send_message", 2), ("thread_send_message", 3), ("thread_get_message", 1),
-            ("thread_get_message", 2), ("thread_get_message", 3), ("thread_peek_message", 1),
-            ("thread_peek_message", 2), ("message_queue_destroy", 1),
-        )
+        ("thread_exit", 1), ("message_queue_create", 1), ("message_queue_create", 2),
+        ("thread_send_message", 2), ("thread_send_message", 3), ("thread_get_message", 1),
+        ("thread_get_message", 2), ("thread_get_message", 3), ("thread_peek_message", 1),
+        ("thread_peek_message", 2), ("message_queue_destroy", 1)
+    )
         @test count(==(want), names) == 1
     end
     @test length(names) >= 11
     # every entry takes the variable-argument convention; the ISO flag is that of the PRED_DEF lines
     @test all(e -> (e.flags & LK.PL_FA_VARARGS) != 0, LK.PL_predicates_from_thread)
-    iso = Set((e.name, e.arity) for e in LK.PL_predicates_from_thread if (e.flags & LK.PL_FA_ISO) != 0)
+    iso = Set(
+        (e.name, e.arity) for
+        e in LK.PL_predicates_from_thread if (e.flags & LK.PL_FA_ISO) != 0
+    )
     @test ("message_queue_create", 1) ∉ iso && ("message_queue_create", 2) ∈ iso
     @test ("thread_send_message", 2) ∈ iso && ("thread_send_message", 3) ∉ iso
-    @test all(a -> ("thread_get_message", a) ∈ iso, 1:3) && all(a -> ("thread_peek_message", a) ∈ iso, 1:2)
+    @test all(a -> ("thread_get_message", a) ∈ iso, 1:3) &&
+        all(a -> ("thread_peek_message", a) ∈ iso, 1:2)
     @test ("message_queue_destroy", 1) ∈ iso
 end

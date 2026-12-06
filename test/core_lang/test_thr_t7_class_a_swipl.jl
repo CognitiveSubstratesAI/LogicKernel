@@ -28,8 +28,8 @@ _a(name::Symbol) = _sym(name)
 _i(n::Int) = lk_gnd(_P, n)
 _f(x::Float64) = lk_gnd(_P, x)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
-_l(xs::_P...; tail::_P = LK.mk_nil(_P)) =
-    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init = tail)
+_l(xs::_P...; tail::_P=LK.mk_nil(_P)) =
+    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init=tail)
 
 # a term reference holding the term `x`, and a fresh variable
 function _ref(ld, x::_P)::Int
@@ -97,7 +97,8 @@ function _all(ld, f, args...)::Vector{Vector{_P}}
 end
 
 # does the answer list hold the pair (the queue with id `qid`, the property `prop`)?
-_has(res, qid, prop) = any(r -> LK.sym_key(r[1]) == LK.sym_key(qid) && lk_eq(r[2], prop), res)
+_has(res, qid, prop) =
+    any(r -> LK.sym_key(r[1]) == LK.sym_key(qid) && lk_eq(r[2], prop), res)
 
 const _SEND2 = LK.pl_thread_send_message2_va
 const _GET2 = LK.pl_thread_get_message2_va
@@ -116,7 +117,7 @@ function _mkq(ld, name::Symbol)
 end
 
 # an anonymous queue made with the options `opts`: its id (the blob)
-function _mkanon(gd, ld, opts::_P = LK.mk_nil(_P))
+function _mkanon(gd, ld, opts::_P=LK.mk_nil(_P))
     q = _ref_var(ld)
     ok, _ = _call(ld, _CREATE2, q, opts)
     @assert ok
@@ -151,7 +152,8 @@ _qof(gd, i::Int) = gd.thread.queue_refs[i]::LK.message_queue{_P}
     _mkq(ld, :a)                                                                     # the name made again is a queue again
     ok, _ = _call(ld, _ISQ, _a(:a))
     @test ok
-    @test !LK.holdsLock(gd, LK.L_THREAD) && all(i -> !islocked(_qof(gd, i).mutex), 1:length(gd.thread.queue_refs))
+    @test !LK.holdsLock(gd, LK.L_THREAD) &&
+        all(i -> !islocked(_qof(gd, i).mutex), 1:length(gd.thread.queue_refs))
 end
 
 @testset "THR-T7 r02: message_queue_property/2 of one queue, one property (pl-thread.c:5863-5927, 5964-6085)" begin
@@ -211,18 +213,22 @@ end
     anon = _mkanon(gd, ld, _l(_c(:max_size, _i(3))))
     # swipl: a: alias(a), size(0); c: alias(c), size(0), max_size(2); the anonymous queue: size(0), max_size(3)
     res = _all(ld, _PROP, _a(:a), _v())
-    @test length(res) == 2 && lk_eq(res[1][2], _c(:alias, _a(:a))) && lk_eq(res[2][2], _c(:size, _i(0)))
+    @test length(res) == 2 && lk_eq(res[1][2], _c(:alias, _a(:a))) &&
+        lk_eq(res[2][2], _c(:size, _i(0)))
     res = _all(ld, _PROP, _a(:c), _v())
-    @test length(res) == 3 && lk_eq(res[1][2], _c(:alias, _a(:c))) && lk_eq(res[2][2], _c(:size, _i(0))) &&
+    @test length(res) == 3 && lk_eq(res[1][2], _c(:alias, _a(:c))) &&
+        lk_eq(res[2][2], _c(:size, _i(0))) &&
         lk_eq(res[3][2], _c(:max_size, _i(2)))
     res = _all(ld, _PROP, anon, _v())
-    @test length(res) == 2 && lk_eq(res[1][2], _c(:size, _i(0))) && lk_eq(res[2][2], _c(:max_size, _i(3)))
+    @test length(res) == 2 && lk_eq(res[1][2], _c(:size, _i(0))) &&
+        lk_eq(res[2][2], _c(:max_size, _i(3)))
     # a message and a waiter show in the list (waiting is the last property)
     ok, _ = _call(ld, _SEND2, _a(:a), _c(:f, _i(1)))
     @test ok
     _qof(gd, 1).waiting = 1
     res = _all(ld, _PROP, _a(:a), _v())
-    @test length(res) == 3 && lk_eq(res[2][2], _c(:size, _i(1))) && lk_eq(res[3][2], _c(:waiting, _i(1)))
+    @test length(res) == 3 && lk_eq(res[2][2], _c(:size, _i(1))) &&
+        lk_eq(res[3][2], _c(:waiting, _i(1)))
     _qof(gd, 1).waiting = 0
     # the answers are produced by redo: the first call of the two-answer queue returns a retry, the second the last answer
     ctx = LK.foreign_context{_P}(LK.FRG_FIRST_CALL, UInt(0), nothing)
@@ -232,11 +238,17 @@ end
     rc = _PROP(ld, t0, 2, ctx)
     @test (rc & LK.FRG_REDO_MASK) == LK.REDO_INT
     LK.PL_rewind_foreign_frame(ld, fid)
-    rc = _PROP(ld, t0, 2, LK.foreign_context{_P}(LK.FRG_REDO, UInt(rc >> LK.FRG_REDO_BITS), nothing))
+    rc = _PROP(
+        ld,
+        t0,
+        2,
+        LK.foreign_context{_P}(LK.FRG_REDO, UInt(rc >> LK.FRG_REDO_BITS), nothing)
+    )
     @test (rc & LK.FRG_REDO_MASK) == LK.REDO_INT                                     # size(0) answered; the later properties are tried on a redo
     LK.PL_close_foreign_frame(ld, fid)
     # a cut holds nothing to free
-    @test _PROP(ld, t0, 2, LK.foreign_context{_P}(LK.FRG_CUTTED, UInt(0), nothing)) == LK.FTRUE
+    @test _PROP(ld, t0, 2, LK.foreign_context{_P}(LK.FRG_CUTTED, UInt(0), nothing)) ==
+        LK.FTRUE
 end
 
 @testset "THR-T7 r04: message_queue_property/2 over every queue (pl-thread.c:5964-6085)" begin
@@ -267,11 +279,13 @@ end
     @test isempty(res)
     _qof(gd, 2).waiting = 3                                                          # the queue c
     res = _all(ld, _PROP, _v(), _c(:waiting, _v()))
-    @test length(res) == 1 && LK.sym_key(res[1][1]) == _key(:c) && lk_eq(res[1][2], _c(:waiting, _i(3)))
+    @test length(res) == 1 && LK.sym_key(res[1][1]) == _key(:c) &&
+        lk_eq(res[1][2], _c(:waiting, _i(3)))
     _qof(gd, 2).waiting = 0
     # a bound alias: the answers name the queue by the alias atom
     res = _all(ld, _PROP, _v(), _c(:alias, _v()))
-    @test length(res) == 2 && _has(res, _a(:a), _c(:alias, _a(:a))) && _has(res, _a(:c), _c(:alias, _a(:c)))
+    @test length(res) == 2 && _has(res, _a(:a), _c(:alias, _a(:a))) &&
+        _has(res, _a(:c), _c(:alias, _a(:c)))
     # queue and property both unbound: every property of every queue (swipl after the destroys below)
     ok, _ = _call(ld, _DESTROY, _a(:a))
     @test ok
@@ -281,28 +295,32 @@ end
     @test ok
     res = _all(ld, _PROP, _v(), _v())
     @test length(res) == 5                                                           # c: alias, size, max_size; anon: size, max_size
-    @test _has(res, _a(:c), _c(:alias, _a(:c))) && _has(res, _a(:c), _c(:size, _i(0))) && _has(res, _a(:c), _c(:max_size, _i(2)))
+    @test _has(res, _a(:c), _c(:alias, _a(:c))) && _has(res, _a(:c), _c(:size, _i(0))) &&
+        _has(res, _a(:c), _c(:max_size, _i(2)))
     @test _has(res, anon, _c(:size, _i(1))) && _has(res, anon, _c(:max_size, _i(3)))
-    @test !any(r -> LK.sym_key(r[1]) == _key(:a) || LK.sym_key(r[1]) == LK.sym_key(anon2), res)    # destroyed queues are not listed
+    @test !any(
+        r -> LK.sym_key(r[1]) == _key(:a) || LK.sym_key(r[1]) == LK.sym_key(anon2), res
+    )    # destroyed queues are not listed
     res = _all(ld, _PROP, _v(), _c(:size, _v()))
     @test length(res) == 2
     # a name made again after its destroy is listed once, by the number it was given
     _mkq(ld, :a)
     res = _all(ld, _PROP, _v(), _c(:alias, _a(:a)))
     @test length(res) == 1
-    @test !LK.holdsLock(gd, LK.L_THREAD) && all(i -> !islocked(_qof(gd, i).mutex), 1:length(gd.thread.queue_refs))
+    @test !LK.holdsLock(gd, LK.L_THREAD) &&
+        all(i -> !islocked(_qof(gd, i).mutex), 1:length(gd.thread.queue_refs))
 end
 
 @testset "THR-T7 r05: message_queue_property/2 errors (pl-thread.c:5964-6085, 8375-8399)" begin
     gd, ld = _gd_ld()
     _mkq(ld, :a)
     for (prop, want) in (
-            (_c(:foo, _v()), ["domain_error", "message_queue_property", "<other>"]),
-            (_a(:foo), ["domain_error", "message_queue_property", "foo"]),
-            (_a(:size), ["domain_error", "message_queue_property", "size"]),                 # an atom is the functor size/0
-            (_c(:size, _i(1), _i(2)), ["domain_error", "message_queue_property", "<other>"]),
-            (_i(1), ["type_error", "message_queue_property", "<other>"]),
-        )
+        (_c(:foo, _v()), ["domain_error", "message_queue_property", "<other>"]),
+        (_a(:foo), ["domain_error", "message_queue_property", "foo"]),
+        (_a(:size), ["domain_error", "message_queue_property", "size"]),                 # an atom is the functor size/0
+        (_c(:size, _i(1), _i(2)), ["domain_error", "message_queue_property", "<other>"]),
+        (_i(1), ["type_error", "message_queue_property", "<other>"])
+    )
         ok, _ = _call(ld, _PROP, _a(:a), prop)                                       # a bound queue
         @test !ok && _formal(ld) == want
         ok, _ = _call(ld, _PROP, _v(), prop)                                         # an unbound queue (the table exists now)
@@ -352,17 +370,17 @@ end
     @test ok && lk_eq(_ans(ld, t0 + 1), _c(:max_size, _i(7)))
     # the errors (swipl 10.1.20)
     for (prop, want) in (
-            (_c(:max_size, _i(-1)), ["domain_error", "not_less_than_zero", "<other>"]),
-            (_c(:max_size, _a(:foo)), ["type_error", "integer", "foo"]),
-            (_c(:max_size, _f(1.5)), ["type_error", "integer", "<other>"]),
-            (_c(:max_size, _v()), ["instantiation_error"]),
-            (_c(:alias, _a(:b)), ["domain_error", "message_queue_property", "<other>"]),
-            (_c(:size, _i(2)), ["domain_error", "message_queue_property", "<other>"]),
-            (_a(:foo), ["type_error", "compound", "foo"]),
-            (_c(:f, _i(1), _i(2)), ["type_error", "compound", "<other>"]),
-            (_v(), ["instantiation_error"]),
-            (_i(1), ["type_error", "compound", "<other>"]),
-        )
+        (_c(:max_size, _i(-1)), ["domain_error", "not_less_than_zero", "<other>"]),
+        (_c(:max_size, _a(:foo)), ["type_error", "integer", "foo"]),
+        (_c(:max_size, _f(1.5)), ["type_error", "integer", "<other>"]),
+        (_c(:max_size, _v()), ["instantiation_error"]),
+        (_c(:alias, _a(:b)), ["domain_error", "message_queue_property", "<other>"]),
+        (_c(:size, _i(2)), ["domain_error", "message_queue_property", "<other>"]),
+        (_a(:foo), ["type_error", "compound", "foo"]),
+        (_c(:f, _i(1), _i(2)), ["type_error", "compound", "<other>"]),
+        (_v(), ["instantiation_error"]),
+        (_i(1), ["type_error", "compound", "<other>"])
+    )
         ok, _ = _call(ld, _SET, _a(:a), prop)
         @test !ok && _formal(ld) == want
         @test !islocked(qa.mutex)                                                    # the queue is released on every error
@@ -423,14 +441,17 @@ end
     gd, ld = _gd_ld()
     ts = gd.thread
     # the state encoding round-trips
-    for (x, e, ep, p) in ((0, 0, 0, 1), (1, 1, 1, 4), (7, 1, 0, 3), (1000, 0, 1, 2), (123456, 1, 1, 1))
+    for (x, e, ep, p) in
+        ((0, 0, 0, 1), (1, 1, 1, 4), (7, 1, 0, 3), (1000, 0, 1, 2), (123456, 1, 1, 1))
         @test LK._qpdec(LK._qpenc(x, e, ep, p)) == (x, e, ep, p)
     end
     @test LK.qprop_list == (:alias, :size, :max_size, :waiting)
     # get_prop_def: (1, index) for a property, (0, 0) for a variable, (-1, 0) with the error
     r(t) = (LK._queue_get_prop_def(ld, _ref(ld, t)), _formal(ld))
-    @test r(_c(:alias, _v())) == ((1, 1), nothing) && r(_c(:size, _v())) == ((1, 2), nothing)
-    @test r(_c(:max_size, _v())) == ((1, 3), nothing) && r(_c(:waiting, _i(1))) == ((1, 4), nothing)
+    @test r(_c(:alias, _v())) == ((1, 1), nothing) &&
+        r(_c(:size, _v())) == ((1, 2), nothing)
+    @test r(_c(:max_size, _v())) == ((1, 3), nothing) &&
+        r(_c(:waiting, _i(1))) == ((1, 4), nothing)
     @test r(_v()) == ((0, 0), nothing)
     @test r(_a(:foo)) == ((-1, 0), ["domain_error", "message_queue_property", "foo"])
     @test r(_i(3)) == ((-1, 0), ["type_error", "message_queue_property", "<other>"])
@@ -439,12 +460,14 @@ end
     _mkq(ld, :a)                                                                     # 1
     _mkq(ld, :b)                                                                     # 2
     anon = _mkanon(gd, ld)                                                           # 3
-    @test LK._next_queue(ts, 0) == 1 && LK._next_queue(ts, 1) == 2 && LK._next_queue(ts, 2) == 3 && LK._next_queue(ts, 3) == 0
+    @test LK._next_queue(ts, 0) == 1 && LK._next_queue(ts, 1) == 2 &&
+        LK._next_queue(ts, 2) == 3 && LK._next_queue(ts, 3) == 0
     ok, _ = _call(ld, _DESTROY, _a(:b))
     @test ok
     @test LK._next_queue(ts, 1) == 3
     _mkq(ld, :b)                                                                     # 4: the new b
-    @test LK._next_queue(ts, 1) == 3 && LK._next_queue(ts, 3) == 4 && LK._next_queue(ts, 4) == 0
+    @test LK._next_queue(ts, 1) == 3 && LK._next_queue(ts, 3) == 4 &&
+        LK._next_queue(ts, 4) == 0
     # advance_qstate: properties first, then the queue
     @test LK.advance_qstate(ts, 1, 1, 1, 1) == (true, 1, 2)
     @test LK.advance_qstate(ts, 1, 1, 1, 4) == (true, 3, 1)                          # properties done: the next queue, first property
@@ -458,20 +481,31 @@ end
 @testset "THR-T7 r09: the registration table (pl-thread.c:8873-8885)" begin
     names = [(e.name, e.arity) for e in LK.PL_predicates_from_thread]
     for want in (
-            ("thread_exit", 1), ("message_queue_create", 1), ("message_queue_create", 2),
-            ("thread_send_message", 2), ("thread_send_message", 3), ("thread_get_message", 1),
-            ("thread_get_message", 2), ("thread_get_message", 3), ("thread_peek_message", 1),
-            ("thread_peek_message", 2), ("message_queue_destroy", 1), ("message_queue_property", 2),
-            ("message_queue_set", 2), ("is_message_queue", 1),
-        )
+        ("thread_exit", 1), ("message_queue_create", 1), ("message_queue_create", 2),
+        ("thread_send_message", 2), ("thread_send_message", 3), ("thread_get_message", 1),
+        ("thread_get_message", 2), ("thread_get_message", 3), ("thread_peek_message", 1),
+        ("thread_peek_message", 2), ("message_queue_destroy", 1),
+        ("message_queue_property", 2),
+        ("message_queue_set", 2), ("is_message_queue", 1)
+    )
         @test count(==(want), names) == 1
     end
     @test length(names) >= 14
     @test all(e -> (e.flags & LK.PL_FA_VARARGS) != 0, LK.PL_predicates_from_thread)
-    ext(n, a) = only(filter(e -> e.name == n && e.arity == a, collect(LK.PL_predicates_from_thread)))
+    ext(n, a) = only(
+        filter(e -> e.name == n && e.arity == a, collect(LK.PL_predicates_from_thread))
+    )
     @test (ext("message_queue_property", 2).flags & LK.PL_FA_NONDETERMINISTIC) != 0
     @test (ext("message_queue_property", 2).flags & LK.PL_FA_ISO) != 0                # NDET|PL_FA_ISO
-    @test (ext("message_queue_set", 2).flags & (LK.PL_FA_NONDETERMINISTIC | LK.PL_FA_ISO)) == 0
-    @test (ext("is_message_queue", 1).flags & (LK.PL_FA_NONDETERMINISTIC | LK.PL_FA_ISO)) == 0
-    @test all(e -> (e.flags & LK.PL_FA_NONDETERMINISTIC) == 0, filter(e -> e.name != "message_queue_property", collect(LK.PL_predicates_from_thread)))
+    @test (
+        ext("message_queue_set", 2).flags & (LK.PL_FA_NONDETERMINISTIC | LK.PL_FA_ISO)
+    ) == 0
+    @test (ext("is_message_queue", 1).flags & (LK.PL_FA_NONDETERMINISTIC | LK.PL_FA_ISO)) ==
+        0
+    @test all(
+        e -> (e.flags & LK.PL_FA_NONDETERMINISTIC) == 0,
+        filter(
+            e -> e.name != "message_queue_property", collect(LK.PL_predicates_from_thread)
+        )
+    )
 end

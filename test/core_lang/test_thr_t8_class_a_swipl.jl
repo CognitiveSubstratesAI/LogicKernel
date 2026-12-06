@@ -101,22 +101,48 @@ end
         (T, nothing, _opts(_rf("alias", _rg(1))), ["type_error", "atom", "<other>"]),
         (T, nothing, _opts(_rf("debug", _rs("maybe"))), ["type_error", "bool", "maybe"]),
         (T, nothing, _opts(_rf("stack_limit", _rs("a"))), ["type_error", "integer", "a"]),
-        (T, nothing, _opts(_rf("queue_max_size", _rg(-1))), ["domain_error", "not_less_than_zero", "<other>"]),
+        (
+            T,
+            nothing,
+            _opts(_rf("queue_max_size", _rg(-1))),
+            ["domain_error", "not_less_than_zero", "<other>"]
+        ),
         (T, nothing, _opts(_rf("at_exit", _rg(1))), ["type_error", "callable", "<other>"]),
         (T, nothing, _opts(_rf("class", _rg(1))), ["type_error", "atom", "<other>"]),
-        (T, nothing, _opts(_rf("inherit_from", _rs("nosuch"))), ["existence_error", "thread", "nosuch"]),
+        (
+            T,
+            nothing,
+            _opts(_rf("inherit_from", _rs("nosuch"))),
+            ["existence_error", "thread", "nosuch"]
+        ),
         (T, nothing, _rs("foo"), ["type_error", "list", "foo"]),
         (T, nothing, nothing, ["instantiation_error"]),
         (T, _rs("foo"), _rnil(), ["uninstantiation_error", "foo"]),
         (T, _rs("foo"), _opts(_rf("alias", _rs("bar"))), ["uninstantiation_error", "foo"]),
         (T, _rg(1), _opts(_rf("alias", _rs("bar"))), ["uninstantiation_error", "<other>"]),
-        (T, nothing, _opts(_rf("alias", _rs("main"))), ["permission_error", "create", "thread", "main"]),
-        (T, _rs("main"), _opts(_rf("alias", _rs("main"))), ["permission_error", "create", "thread", "main"]),
-        (T, nothing, _opts(_rf("alias", _rs("qq"))), ["permission_error", "create", "thread", "qq"])
+        (
+            T,
+            nothing,
+            _opts(_rf("alias", _rs("main"))),
+            ["permission_error", "create", "thread", "main"]
+        ),
+        (
+            T,
+            _rs("main"),
+            _opts(_rf("alias", _rs("main"))),
+            ["permission_error", "create", "thread", "main"]
+        ),
+        (
+            T,
+            nothing,
+            _opts(_rf("alias", _rs("qq"))),
+            ["permission_error", "create", "thread", "qq"]
+        )
     )
     for (g, id, o, formal) in rows
         ok, _ = _call(
-            ld, _CREATE3, g === nothing ? _ref_var(ld) : g, id === nothing ? _ref_var(ld) : id,
+            ld, _CREATE3, g === nothing ? _ref_var(ld) : g,
+            id === nothing ? _ref_var(ld) : id,
             o === nothing ? _ref_var(ld) : o
         )
         @test !ok && _formal(ld) == formal
@@ -131,23 +157,31 @@ end
     gd, ld = _gd_ld()
     ts = gd.thread
     X = _rv(1)
-    goal = _rf(",", _rf("thread_self", X), _rf("thread_send_message", _rs("main"), _rf("self", X)))
+    goal = _rf(
+        ",", _rf("thread_self", X), _rf("thread_send_message", _rs("main"), _rf("self", X))
+    )
     ok, idref, info = _create(gd, ld, goal, _opts(_rf("alias", _rs("worker"))))
     @test ok && LK.PL_exception(ld, 0) == 0
     @test lk_eq(_ans(ld, idref), _rs("worker"))
-    @test info.pl_tid == 2 && LK.sym_key(info.alias::_R) == LK.sym_key(_rs("worker")) && info.class === :user && info.open_count == 1
+    @test info.pl_tid == 2 && LK.sym_key(info.alias::_R) == LK.sym_key(_rs("worker")) &&
+        info.class === :user && info.open_count == 1
     @test info.goal !== nothing && info.tid isa Task
     ok, msg = _message(ld)
     @test ok && lk_eq(msg, _rf("self", _rs("worker")))
     @test _ended(info)
-    @test info.status == LK.PL_THREAD_SUCCEEDED && info.thread_data === nothing && !info.has_tid
+    @test info.status == LK.PL_THREAD_SUCCEEDED && info.thread_data === nothing &&
+        !info.has_tid
     @test info.return_value === nothing && !info.in_exit_hooks
-    @test gd.statistics_threads_finished == 1 && gd.thread.thread_table[LK.sym_key(_rs("worker"))] == 2
+    @test gd.statistics_threads_finished == 1 &&
+        gd.thread.thread_table[LK.sym_key(_rs("worker"))] == 2
     @test LK.GET_LD(gd) === ld                                  # the calling task's slot is its own
     @test !LK.holdsLock(gd, LK.L_THREAD)
     # no alias: the id is the integer
-    ok, idref, info = _create(gd, ld, _rf("thread_send_message", _rs("main"), _rs("hi")), _rnil())
-    @test ok && lk_eq(_ans(ld, idref), _rg(info.pl_tid)) && info.pl_tid == 3 && info.alias === nothing
+    ok, idref, info = _create(
+        gd, ld, _rf("thread_send_message", _rs("main"), _rs("hi")), _rnil()
+    )
+    @test ok && lk_eq(_ans(ld, idref), _rg(info.pl_tid)) && info.pl_tid == 3 &&
+        info.alias === nothing
     ok, msg = _message(ld)
     @test ok && lk_eq(msg, _rs("hi"))
     @test _ended(info) && info.status == LK.PL_THREAD_SUCCEEDED
@@ -209,9 +243,14 @@ end
     # class, debug, a stack limit
     ok, _, info = _create(
         gd, ld, _rs("true"),
-        _opts(_rf("class", _rs("system")), _rf("debug", _rs("false")), _rf("stack_limit", _rg(1000000)))
+        _opts(
+            _rf("class", _rs("system")),
+            _rf("debug", _rs("false")),
+            _rf("stack_limit", _rg(1000000))
+        )
     )
-    @test ok && info.class === :system && info.debug === false && info.stack_limit == 1000000 && !info.detached
+    @test ok && info.class === :system && info.debug === false &&
+        info.stack_limit == 1000000 && !info.detached
     @test _ended(info)
     ok, _, info = _create(gd, ld, _rs("true"), _rnil())               # debug: the calling thread's
     @test ok && info.debug == ld.thread_info.debug && info.stack_limit == 0
@@ -222,9 +261,10 @@ end
     # the thread's own queue: made by copy_local_data!, with queue_max_size
     ldnew = LK.alloc_thread(gd).thread_data::LK.PL_local_data{_R}
     ldnew.GD = gd
-    LK.copy_local_data!(ldnew, ld, LK.PL_thread_attr(max_queue_size = 3))
+    LK.copy_local_data!(ldnew, ld, LK.PL_thread_attr(max_queue_size=3))
     q = ldnew.thread_messages::LK.message_queue{_R}
-    @test q.initialized && q.max_size == 3 && q.type == LK.QTYPE_THREAD && q.size == 0 && q.drain_var !== nothing
+    @test q.initialized && q.max_size == 3 && q.type == LK.QTYPE_THREAD && q.size == 0 &&
+        q.drain_var !== nothing
     ldnew2 = LK.alloc_thread(gd).thread_data::LK.PL_local_data{_R}
     ldnew2.GD = gd
     LK.copy_local_data!(ldnew2, ld, LK.PL_thread_attr())

@@ -268,7 +268,7 @@ function sys_mutex_timedlock(sm::sys_mutex, deadline::Float64)::Bool
             timer = Timer(timespec_diff(deadline, now)) do _
                 lock(sm.cond)
                 try
-                    notify(sm.cond; all = true)
+                    notify(sm.cond; all=true)
                 finally
                     unlock(sm.cond)
                 end
@@ -307,7 +307,7 @@ function sys_mutex_unlock(sm::sys_mutex)::Nothing
     lock(sm.cond)
     try
         sm.locked = false
-        notify(sm.cond; all = false)
+        notify(sm.cond; all=false)
     finally
         unlock(sm.cond)
     end
@@ -594,7 +594,9 @@ end
 
 # PORT: pl-mutex.c mutex_alias_property
 "`mutex_property(Mutex, alias(Name))`: the name of a mutex that is not anonymous (pl-mutex.c)."
-function mutex_alias_property(ld::PL_local_data{T}, m::pl_mutex{T}, prop::term_t)::Bool where {T}
+function mutex_alias_property(
+    ld::PL_local_data{T}, m::pl_mutex{T}, prop::term_t
+)::Bool where {T}
     if !m.anonymous
         return PL_unify_atom(ld, prop, m.id)
     end
@@ -605,7 +607,9 @@ end
 # DIVERGES: the owner and the count are read first, as upstream; `PL_unify_term(prop, PL_FUNCTOR, FUNCTOR_locked2, PL_TERM, owner_term,
 # PL_INT, count)` is `PL_unify_functor` and the two arguments; `owner_term` is the first of them.
 "`mutex_property(Mutex, status(Status))`: `unlocked`, or `locked(Owner, Count)` (pl-mutex.c)."
-function mutex_status_property(ld::PL_local_data{T}, m::pl_mutex{T}, prop::term_t)::Bool where {T}
+function mutex_status_property(
+    ld::PL_local_data{T}, m::pl_mutex{T}, prop::term_t
+)::Bool where {T}
     if m.owner != 0
         owner = m.owner
         count = m.count
@@ -614,7 +618,8 @@ function mutex_status_property(ld::PL_local_data{T}, m::pl_mutex{T}, prop::term_
         count_term = PL_new_term_ref(ld)
         _PL_get_arg(ld, 1, prop, owner_term)
         _PL_get_arg(ld, 2, prop, count_term)
-        return PL_unify_integer(ld, count_term, count) && unify_mutex_owner(ld, owner_term, owner)
+        return PL_unify_integer(ld, count_term, count) &&
+               unify_mutex_owner(ld, owner_term, owner)
     else
         return PL_unify_atom(ld, prop, mk_sym(T, :unlocked))
     end
@@ -803,5 +808,10 @@ const PL_predicates_from_mutex = (
     PL_extension("mutex_trylock", 1, pl_mutex_trylock1_va, PL_FA_VARARGS | PL_FA_ISO),
     PL_extension("mutex_unlock", 1, pl_mutex_unlock1_va, PL_FA_VARARGS | PL_FA_ISO),
     PL_extension("mutex_unlock_all", 0, pl_mutex_unlock_all0_va, PL_FA_VARARGS),
-    PL_extension("mutex_property", 2, pl_mutex_property2_va, PL_FA_VARARGS | PL_FA_NONDETERMINISTIC | PL_FA_ISO),
+    PL_extension(
+        "mutex_property",
+        2,
+        pl_mutex_property2_va,
+        PL_FA_VARARGS | PL_FA_NONDETERMINISTIC | PL_FA_ISO
+    )
 )

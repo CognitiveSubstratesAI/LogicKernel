@@ -31,8 +31,8 @@ _i(n::Int) = lk_gnd(_P, n)
 _f(x::Float64) = lk_gnd(_P, x)
 _s(x::String) = lk_gnd(_P, x)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
-_l(xs::_P...; tail::_P = LK.mk_nil(_P)) =
-    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init = tail)
+_l(xs::_P...; tail::_P=LK.mk_nil(_P)) =
+    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init=tail)
 
 # a term reference holding the term `x`
 function _ref(ld, x::_P)::Int
@@ -60,7 +60,7 @@ function _formal(ld)::Union{Nothing, Vector{String}}
 end
 
 # `process_deadline_options` on the option list `opts`, with the clock read before and after
-function _pdo(ld, opts::_P, want_retry::Bool = true)
+function _pdo(ld, opts::_P, want_retry::Bool=true)
     t = _ref(ld, opts)
     t0 = LK.get_current_timespec()
     r = LK.process_deadline_options(ld, t, want_retry)
@@ -73,7 +73,8 @@ const _TOL = 1.0e-3                                 # the Float64 clock near 1.7
 @testset "THR-T5 r01: the OPT_DOUBLE branch of get_optval (pl-option.c:115-120)" begin
     ld = _ld()
     specs = (
-        LK.PL_option_t(:d, LK.OPT_DOUBLE), LK.PL_option_t(:b, LK.OPT_BOOL), LK.PL_option_t(:n, LK.OPT_INT),
+        LK.PL_option_t(:d, LK.OPT_DOUBLE), LK.PL_option_t(:b, LK.OPT_BOOL),
+        LK.PL_option_t(:n, LK.OPT_INT)
     )
     scan(opts) = LK.PL_scan_options(ld, _ref(ld, opts), 0, "x_option", specs)
     vals = scan(_l(_c(:d, _f(1.5)), _c(:b, _a(:true)), _c(:n, _i(3))))
@@ -115,7 +116,8 @@ end
 @testset "THR-T5 r02: timeout_options (pl-thread.c:5238-5243)" begin
     @test length(LK.timeout_options) == 3
     @test [s.name for s in LK.timeout_options] == [:timeout, :deadline, :signals]
-    @test [s.type for s in LK.timeout_options] == [LK.OPT_DOUBLE, LK.OPT_DOUBLE, LK.OPT_TERM]
+    @test [s.type for s in LK.timeout_options] ==
+        [LK.OPT_DOUBLE, LK.OPT_DOUBLE, LK.OPT_TERM]
     @test LK.DBL_MAX == 1.7976931348623157e308 && LK.DBL_MAX == floatmax(Float64)
 end
 
@@ -130,7 +132,9 @@ end
     @test ok === true && d === nothing && r === nothing
     @test LK.PL_exception(ld, 0) == 0
     # a timeout or a deadline that is DBL_MAX is the value of an option that was not given (upstream's sentinel; swipl waits for ever there, so this row is hand-written)
-    (ok, d, r), _, _ = _pdo(ld, _l(_c(:timeout, _f(LK.DBL_MAX)), _c(:deadline, _f(LK.DBL_MAX))))
+    (ok, d, r), _, _ = _pdo(
+        ld, _l(_c(:timeout, _f(LK.DBL_MAX)), _c(:deadline, _f(LK.DBL_MAX)))
+    )
     @test ok === true && d === nothing && r === nothing
 end
 
@@ -176,7 +180,7 @@ end
     @test ok === true && d isa Float64 && d < LK.timespec_set_dbl(dl2) - 1.0
     # a deadline in the past fails, without an exception (swipl: deadline(0), deadline(1.0), [deadline(0), timeout(5)] fail)
     for opts in (_l(_c(:deadline, _i(0))), _l(_c(:deadline, _f(1.0))),
-                 _l(_c(:deadline, _i(0)), _c(:timeout, _i(5))), _l(_c(:deadline, _f(now - 5.0))))
+        _l(_c(:deadline, _i(0)), _c(:timeout, _i(5))), _l(_c(:deadline, _f(now - 5.0))))
         (ok, d, r), _, _ = _pdo(ld, opts)
         @test ok === false && d === nothing && r === nothing
         @test LK.PL_exception(ld, 0) == 0
@@ -190,8 +194,8 @@ end
     ld = _ld()
     # the retry interval: true is NULL, false is RETRY_BLOCK, a positive number is that many seconds (hand-written: swipl does not show the interval)
     for (opt, want) in ((_a(:true), nothing), (_a(:on), nothing), (_i(1), nothing),
-                         (_a(:false), LK.RETRY_BLOCK), (_a(:off), LK.RETRY_BLOCK), (_i(0), LK.RETRY_BLOCK),
-                         (_f(0.5), 0.5), (_i(2), 2.0))
+        (_a(:false), LK.RETRY_BLOCK), (_a(:off), LK.RETRY_BLOCK), (_i(0), LK.RETRY_BLOCK),
+        (_f(0.5), 0.5), (_i(2), 2.0))
         (ok, d, r), _, _ = _pdo(ld, _l(_c(:timeout, _i(0)), _c(:signals, opt)))
         @test ok === true && d isa Float64 && r === want
     end
@@ -201,17 +205,20 @@ end
     @test ok === true && d === nothing && r === 0.5
     # a bad value: domain_error(signal_option, X) (swipl: signals(x), 0.0, -0.0, -1.0, f(x)); an unbound one is an instantiation error
     for (opt, formal) in ((_a(:x), ["domain_error", "signal_option", "x"]),
-                           (_f(0.0), ["domain_error", "signal_option", "<other>"]),
-                           (_f(-0.0), ["domain_error", "signal_option", "<other>"]),
-                           (_f(-1.0), ["domain_error", "signal_option", "<other>"]),
-                           (_c(:f, _a(:x)), ["domain_error", "signal_option", "<other>"]),
-                           (_v(), ["instantiation_error"]))
+        (_f(0.0), ["domain_error", "signal_option", "<other>"]),
+        (_f(-0.0), ["domain_error", "signal_option", "<other>"]),
+        (_f(-1.0), ["domain_error", "signal_option", "<other>"]),
+        (_c(:f, _a(:x)), ["domain_error", "signal_option", "<other>"]),
+        (_v(), ["instantiation_error"]))
         (ok, d, r), _, _ = _pdo(ld, _l(_c(:timeout, _i(0)), _c(:signals, opt)))
         @test ok === false && d === nothing && r === nothing
         @test _formal(ld) == formal
     end
     # the signals option is read before the deadline test: its error wins over a failure (swipl: [deadline(0), signals(x)] and [timeout(-1), signals(x)])
-    for opts in (_l(_c(:deadline, _i(0)), _c(:signals, _a(:x))), _l(_c(:timeout, _i(-1)), _c(:signals, _a(:x))))
+    for opts in (
+        _l(_c(:deadline, _i(0)), _c(:signals, _a(:x))),
+        _l(_c(:timeout, _i(-1)), _c(:signals, _a(:x)))
+    )
         (ok, d, r), _, _ = _pdo(ld, opts)
         @test ok === false
         @test _formal(ld) == ["domain_error", "signal_option", "x"]
@@ -246,11 +253,14 @@ end
         (_l(_i(1)), ["type_error", "option", "<other>"]),
         (_l(_c(:(=), _i(1), _i(2))), ["type_error", "option", "<other>"]),
         (_l(_c(:f, _i(1), _i(2))), ["type_error", "option", "<other>"]),
-        (_l(_c(:timeout, _i(0)), _c(:f, _i(1), _i(2))), ["type_error", "option", "<other>"]),
+        (
+            _l(_c(:timeout, _i(0)), _c(:f, _i(1), _i(2))),
+            ["type_error", "option", "<other>"]
+        ),
         (_a(:foo), ["type_error", "list", "foo"]),
-        (_l(_c(:timeout, _i(0)); tail = _a(:foo)), ["type_error", "list", "foo"]),                 # the culprit is the rest of the list
-        (_l(_c(:timeout, _i(0)); tail = _v()), ["instantiation_error"]),
-        (_v(), ["instantiation_error"]),
+        (_l(_c(:timeout, _i(0)); tail=_a(:foo)), ["type_error", "list", "foo"]),                 # the culprit is the rest of the list
+        (_l(_c(:timeout, _i(0)); tail=_v()), ["instantiation_error"]),
+        (_v(), ["instantiation_error"])
     )
     for (opts, formal) in cases
         (ok, d, r), _, _ = _pdo(ld, opts)

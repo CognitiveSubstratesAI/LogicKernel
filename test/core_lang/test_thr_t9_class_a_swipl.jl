@@ -86,7 +86,8 @@ function _join(ld, id)
 end
 
 # the record is released: its slot is empty and its status UNUSED
-_freed(gd, info, tid::Int) = gd.thread.infos[tid] === nothing && info.status == LK.PL_THREAD_UNUSED
+_freed(gd, info, tid::Int) =
+    gd.thread.infos[tid] === nothing && info.status == LK.PL_THREAD_UNUSED
 
 @testset "THR-T9 r01: thread_join/2 answers the status of the thread and frees it (pl-thread.c:2913-2986)" begin
     gd, ld = _gd_ld()
@@ -95,7 +96,11 @@ _freed(gd, info, tid::Int) = gd.thread.infos[tid] === nothing && info.status == 
         (_rs("true"), _rs("true"), LK.PL_THREAD_SUCCEEDED),
         (_rs("fail"), _rs("false"), LK.PL_THREAD_FAILED),
         (_rf("throw", _rs("oops")), _rf("exception", _rs("oops")), LK.PL_THREAD_EXCEPTION),
-        (_rf("thread_exit", _rf("done", _rg(1))), _rf("exited", _rf("done", _rg(1))), LK.PL_THREAD_EXITED)
+        (
+            _rf("thread_exit", _rf("done", _rg(1))),
+            _rf("exited", _rf("done", _rg(1))),
+            LK.PL_THREAD_EXITED
+        )
     )
     for (i, (goal, answer, status)) in enumerate(cases)
         ok, idref, info = _create(gd, ld, goal, _opts(_rf("alias", _rs("j$i"))))
@@ -122,7 +127,9 @@ _freed(gd, info, tid::Int) = gd.thread.infos[tid] === nothing && info.status == 
     ok, _ = _join(ld, idref)
     @test !ok && _formal(ld) == ["existence_error", "thread", "<other>"]
     # the join returns after the wait of a thread that is still running: `thread_get_message(main, never, [timeout(0.3)])` fails after 0.3 s
-    goal = _rf("thread_get_message", _rs("main"), _rs("never"), _opts(_rf("timeout", _rg(0.3))))
+    goal = _rf(
+        "thread_get_message", _rs("main"), _rs("never"), _opts(_rf("timeout", _rg(0.3)))
+    )
     t0 = time()
     ok, idref, info = _create(gd, ld, goal, _rnil())
     ok, st = _join(ld, idref)
@@ -149,7 +156,9 @@ end
     # the refusals leave nothing behind
     @test ts.infos[1].joining_by == 0 && !LK.holdsLock(gd, LK.L_THREAD)
     # a thread being joined by another (white-box: the member that the join sets)
-    ok, idref, info = _create(gd, ld, _rf("thread_get_message", _rs("go")), _opts(_rf("alias", _rs("w1"))))
+    ok, idref, info = _create(
+        gd, ld, _rf("thread_get_message", _rs("go")), _opts(_rf("alias", _rs("w1")))
+    )
     @test ok
     info.joining_by = 99
     ok, _ = _join(ld, idref)
@@ -177,7 +186,9 @@ end
     ok, _ = _call(ld, _DETACH, _rf("foo", _rg(1)))
     @test !ok && _formal(ld) == ["type_error", "thread", "<other>"]
     # a running thread detached: its record is freed when it ends
-    ok, idref, info = _create(gd, ld, _rf("thread_get_message", _rs("go")), _opts(_rf("alias", _rs("d1"))))
+    ok, idref, info = _create(
+        gd, ld, _rf("thread_get_message", _rs("go")), _opts(_rf("alias", _rs("d1")))
+    )
     tid = info.pl_tid
     ok, _ = _call(ld, _DETACH, idref)
     @test ok && info.detached && ts.infos[tid] === info
@@ -192,11 +203,14 @@ end
     ok, idref, info = _create(gd, ld, _rs("true"), _opts(_rf("alias", _rs("d2"))))
     @test _ended(info)
     ok, _ = _call(ld, _DETACH, idref)
-    @test ok && info.detached && ts.infos[info.pl_tid] === info && info.status == LK.PL_THREAD_SUCCEEDED
+    @test ok && info.detached && ts.infos[info.pl_tid] === info &&
+        info.status == LK.PL_THREAD_SUCCEEDED
     ok, _ = _join(ld, idref)
     @test !ok && _formal(ld) == ["permission_error", "join", "thread", "d2"]
     # the option detached(true) frees at the end: a join finds nothing
-    ok, idref, info = _create(gd, ld, _rs("true"), _opts(_rf("detached", _rs("true")), _rf("alias", _rs("d3"))))
+    ok, idref, info = _create(
+        gd, ld, _rs("true"), _opts(_rf("detached", _rs("true")), _rf("alias", _rs("d3")))
+    )
     @test _ended(info) && _freed(gd, info, info.pl_tid)
     ok, _ = _join(ld, idref)
     @test !ok && _formal(ld) == ["existence_error", "thread", "d3"]
@@ -242,7 +256,8 @@ end
     ok, a = st(LK.PL_THREAD_NOMEM)
     @test ok
     e = LK.child(a, 2)
-    @test LK.sym_text(LK.child(e, 1)) == "error" && LK.sym_text(LK.child(LK.child(e, 2), 1)) == "resource_error" &&
+    @test LK.sym_text(LK.child(e, 1)) == "error" &&
+        LK.sym_text(LK.child(LK.child(e, 2), 1)) == "resource_error" &&
         LK.sym_text(LK.child(LK.child(e, 2), 2)) == "memory"
     # any other status does not unify (it can reach current_thread/2)
     for s in (LK.PL_THREAD_UNUSED, LK.PL_THREAD_JOINED)
@@ -265,11 +280,19 @@ end
     slow = Threads.@spawn take!(ch)
     t0 = time()
     waker = Threads.@spawn (sleep(0.3); put!(ch, true))
-    @test LK.pthread_join_interruptible(ld, slow) == 0 && istaskdone(slow) && time() - t0 >= 0.25
+    @test LK.pthread_join_interruptible(ld, slow) == 0 && istaskdone(slow) &&
+        time() - t0 >= 0.25
     wait(waker)
     # a task that ended with a Julia error counts as ended
     bad = Threads.@spawn error("x")
-    @test (try wait(bad); false; catch; true; end)
+    @test (
+        try
+            wait(bad)
+            false
+        catch
+            true
+        end
+    )
     @test LK.pthread_join_interruptible(ld, bad) == 0
 end
 
@@ -303,7 +326,10 @@ end
     @test LK.exitPrologThreads!(gd, ld) && ts.infos[1].joining_by == 0
     ts.infos[1].status = LK.PL_THREAD_RUNNING
     @test length(LK.PL_predicates_from_thread) >= 17
-    ext(n, k) = only(filter(x -> x.name == n && x.arity == k, collect(LK.PL_predicates_from_thread)))
+    ext(n, k) = only(
+        filter(x -> x.name == n && x.arity == k, collect(LK.PL_predicates_from_thread))
+    )
     @test (ext("thread_join", 2).flags & LK.PL_FA_VARARGS) != 0
-    @test (ext("thread_detach", 1).flags & (LK.PL_FA_VARARGS | LK.PL_FA_ISO)) == (LK.PL_FA_VARARGS | LK.PL_FA_ISO)
+    @test (ext("thread_detach", 1).flags & (LK.PL_FA_VARARGS | LK.PL_FA_ISO)) ==
+        (LK.PL_FA_VARARGS | LK.PL_FA_ISO)
 end

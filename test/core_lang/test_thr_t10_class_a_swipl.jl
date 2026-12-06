@@ -70,7 +70,8 @@ _opts(xs::_R...) = _rlist(xs...)
 _sendgoal(name) = _rf("thread_send_message", _rs("main"), _rs(name))
 
 # thread_get_message(main, Name, [timeout(5)])
-_got(ld, name) = first(_call(ld, _GET3, _rs("main"), _rs(name), _opts(_rf("timeout", _rg(5.0)))))
+_got(ld, name) =
+    first(_call(ld, _GET3, _rs("main"), _rs(name), _opts(_rf("timeout", _rg(5.0)))))
 # thread_peek_message(main, Name)
 _peek(ld, name) = first(_call(ld, _PEEK2, _rs("main"), _rs(name)))
 
@@ -82,7 +83,7 @@ function _pending(ld)::_R
 end
 
 # the term `f(X)` with a fresh variable, and `m:f(X)`
-function _pat(ld, f::String; m::Union{Nothing, String} = nothing)::Int
+function _pat(ld, f::String; m::Union{Nothing, String}=nothing)::Int
     pat = LK.PL_new_term_ref(ld)
     x = LK.PL_new_term_ref(ld)
     fd = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, LK.mk_sym(_R, Symbol(f))), 1)
@@ -102,7 +103,9 @@ function _run(gd, ld, goal::_R)::Bool
     return LK.callProlog(gd, ld, LK.MODULE_user(gd).index, g, LK.PL_Q_PASS_EXCEPTION)
 end
 
-_ended(info)::Bool = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok && !istaskfailed(info.tid::Task)
+_ended(info)::Bool =
+    timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
+    !istaskfailed(info.tid::Task)
 
 @testset "THR-T10 r01: thread_signal/2 to the calling thread queues the goal, the handler runs it in order (pl-thread.c:3644-3731, 3944-4012)" begin
     gd, ld = _gd_ld()
@@ -112,8 +115,10 @@ _ended(info)::Bool = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok 
     ok, _ = _call(ld, _SIGNAL, _rg(1), _rf(":", _rs("user"), _sendgoal("r2")))   # by id, module-qualified
     @test ok
     @test LK.is_signalled(ld) && LK.pendingGcSignal(ld, LK.SIG_THREAD_SIGNAL)
-    @test ld.thread_sig_head !== nothing && ld.thread_sig_tail !== ld.thread_sig_head && ld.thread_sig_head.next === ld.thread_sig_tail
-    @test ld.thread_sig_head.module_ == LK.MODULE_user(gd).index && !ld.thread_sig_head.blocked
+    @test ld.thread_sig_head !== nothing && ld.thread_sig_tail !== ld.thread_sig_head &&
+        ld.thread_sig_head.next === ld.thread_sig_tail
+    @test ld.thread_sig_head.module_ == LK.MODULE_user(gd).index &&
+        !ld.thread_sig_head.blocked
     @test !_peek(ld, "r1") && !_peek(ld, "r2")                  # queued, not run
     @test !LK.holdsLock(gd, LK.L_THREAD)
     @test LK.PL_handle_signals(ld) == 1
@@ -128,7 +133,8 @@ _ended(info)::Bool = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok 
     @test LK.PL_handle_signals(ld) == 1 && ld.exception_term == 0
     # a goal that fails is dropped without an error
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _rs("fail"))
-    @test ok && LK.PL_handle_signals(ld) == 1 && ld.exception_term == 0 && ld.thread_sig_head === nothing
+    @test ok && LK.PL_handle_signals(ld) == 1 && ld.exception_term == 0 &&
+        ld.thread_sig_head === nothing
 end
 
 @testset "THR-T10 r02: sig_pending/1 and sig_remove/2 (pl-thread.c:3765-3832, 3905-3925)" begin
@@ -139,7 +145,12 @@ end
     ok &= first(_call(ld, _SIGNAL, _rs("main"), _rf("foo", _rg(3))))
     @test ok
     # the goals of the list's module are bare, the others are qualified
-    @test lk_eq(_pending(ld), _rlist(_rf("foo", _rg(1)), _rf(":", _rs("bar"), _rf("foo", _rg(5))), _rf("foo", _rg(3))))
+    @test lk_eq(
+        _pending(ld),
+        _rlist(
+            _rf("foo", _rg(1)), _rf(":", _rs("bar"), _rf("foo", _rg(5))), _rf("foo", _rg(3))
+        )
+    )
     # sig_remove(foo(_), L): the goals of the module of the pattern that unify; the others stay
     ok, t0 = _call(ld, _REMOVE, _pat(ld, "foo"), _ref_var(ld))
     @test ok && lk_eq(_ans(ld, t0 + 1), _rlist(_rf("foo", _rg(1)), _rf("foo", _rg(3))))
@@ -149,7 +160,7 @@ end
     # a pattern that matches nothing: the empty list
     ok, t0 = _call(ld, _REMOVE, _pat(ld, "baz"), _ref_var(ld))
     @test ok && lk_eq(_ans(ld, t0 + 1), _rnil())
-    ok, t0 = _call(ld, _REMOVE, _pat(ld, "foo", m = "bar"), _ref_var(ld))
+    ok, t0 = _call(ld, _REMOVE, _pat(ld, "foo", m="bar"), _ref_var(ld))
     @test ok && lk_eq(_ans(ld, t0 + 1), _rlist(_rf(":", _rs("bar"), _rf("foo", _rg(5)))))
     @test lk_eq(_pending(ld), _rnil())
     # the handler skips the erased entries; no goal ran, so no cleanup yet
@@ -217,7 +228,8 @@ end
     @test LK.PL_handle_signals(ld) == 1 && _got(ld, "b1")
     @test ld.thread_sig_head === nothing
     # unblocking nothing raises nothing
-    @test LK.pl_sig_unblock0_va(ld, _ref_var(ld), 0, _CTX) == LK.FTRUE && !LK.is_signalled(ld)
+    @test LK.pl_sig_unblock0_va(ld, _ref_var(ld), 0, _CTX) == LK.FTRUE &&
+        !LK.is_signalled(ld)
     # updatePendingThreadSignals raises when an unblocked signal is queued but its bit is gone
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _sendgoal("u1"))
     LK.clearGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
@@ -227,7 +239,8 @@ end
     # a blocked entry is skipped by executeThreadSignals
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _sendgoal("u2"))
     ld.thread_sig_head.blocked = true
-    @test LK.PL_handle_signals(ld) == 1 && !_peek(ld, "u2") && ld.thread_sig_head !== nothing
+    @test LK.PL_handle_signals(ld) == 1 && !_peek(ld, "u2") &&
+        ld.thread_sig_head !== nothing
     ld.thread_sig_head.blocked = false
     LK.updatePendingThreadSignals(ld)
     @test LK.PL_handle_signals(ld) == 1 && _got(ld, "u2")
@@ -252,14 +265,22 @@ end
     @test ld.thread_sig_head === nothing && ld.depth_info_limit == 77
     # a signal queued by a signal goal is not run by the pass that queued it (the tail at its start); the loop of handleSignals
     # sees the bit it raised and runs the handler once more, as upstream's does
-    ok, _ = _call(ld, _SIGNAL, _rs("main"), _rf("thread_signal", _rs("main"), _sendgoal("late")))
+    ok, _ = _call(
+        ld, _SIGNAL, _rs("main"), _rf("thread_signal", _rs("main"), _sendgoal("late"))
+    )
     @test ok && LK.PL_handle_signals(ld) == 2 && _got(ld, "late")
     @test ld.thread_sig_head === nothing && ld.critical == 0
 end
 
 @testset "THR-T10 r06: a thread waiting on a message runs a signal sent to it (pl-thread.c:3644-3731, 1831-1893)" begin
     gd, ld = _gd_ld()
-    ok, t0 = _call(ld, _CREATE3, _rf("thread_get_message", _rs("go")), _ref_var(ld), _opts(_rf("alias", _rs("s1"))))
+    ok, t0 = _call(
+        ld,
+        _CREATE3,
+        _rf("thread_get_message", _rs("go")),
+        _ref_var(ld),
+        _opts(_rf("alias", _rs("s1")))
+    )
     @test ok
     info = gd.thread.infos[gd.thread.highest_allocated]
     ok, _ = _call(ld, _SIGNAL, _rs("s1"), _sendgoal("from_s1"))
@@ -275,14 +296,18 @@ end
 @testset "THR-T10 r07: PL_thread_raise, freeThreadSignals, is_signalled_unblocked, the registration (pl-thread.c:1896, 4022; pl-inline.h:625-634)" begin
     gd, ld = _gd_ld()
     # PL_thread_raise: the calling thread by its id; out-of-range ids, OS signals and numbers above MAXSIGNAL answer false
-    @test LK.PL_thread_raise(ld, 1, LK.SIG_THREAD_SIGNAL) && LK.pendingGcSignal(ld, LK.SIG_THREAD_SIGNAL)
+    @test LK.PL_thread_raise(ld, 1, LK.SIG_THREAD_SIGNAL) &&
+        LK.pendingGcSignal(ld, LK.SIG_THREAD_SIGNAL)
     LK.clearGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
-    @test !LK.PL_thread_raise(ld, 0, LK.SIG_THREAD_SIGNAL) && !LK.PL_thread_raise(ld, 99, LK.SIG_THREAD_SIGNAL)
-    @test !LK.PL_thread_raise(ld, 1, 10) && !LK.PL_thread_raise(ld, 1, LK.MAXSIGNAL + 1) && !LK.is_signalled(ld)
+    @test !LK.PL_thread_raise(ld, 0, LK.SIG_THREAD_SIGNAL) &&
+        !LK.PL_thread_raise(ld, 99, LK.SIG_THREAD_SIGNAL)
+    @test !LK.PL_thread_raise(ld, 1, 10) && !LK.PL_thread_raise(ld, 1, LK.MAXSIGNAL + 1) &&
+        !LK.is_signalled(ld)
     # another thread's record: its own local data gets the bit; a record without a local data answers false
     info = LK.alloc_thread(gd)
     tld = info.thread_data
-    @test LK.PL_thread_raise(ld, info.pl_tid, LK.SIG_THREAD_SIGNAL) && LK.pendingGcSignal(tld, LK.SIG_THREAD_SIGNAL) && !LK.is_signalled(ld)
+    @test LK.PL_thread_raise(ld, info.pl_tid, LK.SIG_THREAD_SIGNAL) &&
+        LK.pendingGcSignal(tld, LK.SIG_THREAD_SIGNAL) && !LK.is_signalled(ld)
     info.thread_data = nothing
     @test !LK.PL_thread_raise(ld, info.pl_tid, LK.SIG_THREAD_SIGNAL)
     info.thread_data = tld
@@ -297,7 +322,8 @@ end
     LK.clearGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
     # is_alive
     @test LK.is_alive(LK.PL_THREAD_CREATED) && LK.is_alive(LK.PL_THREAD_RUNNING)
-    @test !LK.is_alive(LK.PL_THREAD_SUCCEEDED) && !LK.is_alive(LK.PL_THREAD_EXITED) && !LK.is_alive(LK.PL_THREAD_FAILED) && !LK.is_alive(LK.PL_THREAD_UNUSED)
+    @test !LK.is_alive(LK.PL_THREAD_SUCCEEDED) && !LK.is_alive(LK.PL_THREAD_EXITED) &&
+        !LK.is_alive(LK.PL_THREAD_FAILED) && !LK.is_alive(LK.PL_THREAD_UNUSED)
     # one definition of is_signalled_unblocked: `is_signalled() && !LD->critical`
     @test length(methods(LK.is_signalled_unblocked)) == 1
     LK.raiseGcSignal!(ld, LK.SIG_THREAD_SIGNAL)
@@ -309,9 +335,16 @@ end
     @test LK.PL_handle_signals(ld) == 1
     # the registration
     @test length(LK.PL_predicates_from_thread) >= 21
-    ext(n, k) = only(filter(x -> x.name == n && x.arity == k, collect(LK.PL_predicates_from_thread)))
-    @test (ext("thread_signal", 2).flags & (LK.PL_FA_VARARGS | LK.PL_FA_TRANSPARENT | LK.PL_FA_ISO)) == (LK.PL_FA_VARARGS | LK.PL_FA_TRANSPARENT | LK.PL_FA_ISO)
-    @test (ext("sig_pending", 1).flags & LK.PL_FA_TRANSPARENT) != 0 && (ext("sig_pending", 1).flags & LK.PL_FA_ISO) == 0
+    ext(n, k) = only(
+        filter(x -> x.name == n && x.arity == k, collect(LK.PL_predicates_from_thread))
+    )
+    @test (
+        ext("thread_signal", 2).flags &
+        (LK.PL_FA_VARARGS | LK.PL_FA_TRANSPARENT | LK.PL_FA_ISO)
+    ) == (LK.PL_FA_VARARGS | LK.PL_FA_TRANSPARENT | LK.PL_FA_ISO)
+    @test (ext("sig_pending", 1).flags & LK.PL_FA_TRANSPARENT) != 0 &&
+        (ext("sig_pending", 1).flags & LK.PL_FA_ISO) == 0
     @test (ext("sig_remove", 2).flags & LK.PL_FA_TRANSPARENT) != 0
-    @test (ext("\$sig_unblock", 0).flags & LK.PL_FA_VARARGS) != 0 && (ext("\$sig_unblock", 0).flags & LK.PL_FA_TRANSPARENT) == 0
+    @test (ext("\$sig_unblock", 0).flags & LK.PL_FA_VARARGS) != 0 &&
+        (ext("\$sig_unblock", 0).flags & LK.PL_FA_TRANSPARENT) == 0
 end

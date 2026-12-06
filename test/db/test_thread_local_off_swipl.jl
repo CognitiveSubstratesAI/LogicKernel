@@ -375,7 +375,8 @@ end
     @test kl[1] == _TLO_SWIPL[1] == "ok"
     for k in kl[2:end]
         id = _tlo_id(k)
-        k in _tlo_accept(id) || println(stderr, "  ours   ", k, "\n  oracle ", _tlo_accept(id)[1])
+        k in _tlo_accept(id) ||
+            println(stderr, "  ours   ", k, "\n  oracle ", _tlo_accept(id)[1])
         @test k in _tlo_accept(id)
     end
 end
@@ -385,7 +386,26 @@ end
     for (id, _) in _TLO_CASES
         @test length(_tlo_accept(id)) == (id in _TLO_VM_PENDING ? 2 : 1)
     end
-    for id in ["tl13", "tl14", "tl15", "tl16", "tl17", "tl18", "tl19", "tl25", "tl26", "tl27", "tl28", "tl29", "tl30", "tl31", "tl32", "tl33", "tl34", "tl35"]
+    for id in [
+        "tl13",
+        "tl14",
+        "tl15",
+        "tl16",
+        "tl17",
+        "tl18",
+        "tl19",
+        "tl25",
+        "tl26",
+        "tl27",
+        "tl28",
+        "tl29",
+        "tl30",
+        "tl31",
+        "tl32",
+        "tl33",
+        "tl34",
+        "tl35"
+    ]
         @test !(id in _TLO_VM_PENDING)                  # exact: no disjunction
     end
     for id in _TLO_VM_PENDING
@@ -417,9 +437,12 @@ end
         return p.definition
     end
     sd, dd, nd = _def("wb_s"), _def("wb_d"), _def("wb_n")
-    @test (sd.flags & (both | tl)) == 0 && sd.local_ === nothing && sd.impl_clauses.first_clause !== nothing
-    @test (dd.flags & both) == both && (dd.flags & tl) == 0 && dd.impl_clauses.first_clause !== nothing
-    @test (nd.flags & both) == both && (nd.flags & tl) == 0 && nd.impl_clauses.first_clause === nothing
+    @test (sd.flags & (both | tl)) == 0 && sd.local_ === nothing &&
+        sd.impl_clauses.first_clause !== nothing
+    @test (dd.flags & both) == both && (dd.flags & tl) == 0 &&
+        dd.impl_clauses.first_clause !== nothing
+    @test (nd.flags & both) == both && (nd.flags & tl) == 0 &&
+        nd.impl_clauses.first_clause === nothing
     # static with a clause: refused
     fl = sd.flags
     @test LK.setThreadLocalDefinition!(ld, sd, true) === false

@@ -24,7 +24,7 @@ function _mq_engine()
 end
 
 "A new initialised queue of capacity `max_size` (0: unbounded)."
-function _mq_new(max_size::Int = 0)
+function _mq_new(max_size::Int=0)
     q = LK.message_queue{_R}()
     LK.init_message_queue!(q, max_size)
     return q
@@ -38,7 +38,7 @@ function _mq_ref(ld, v::_R)
 end
 
 "Queue the term `v` on `q` under its lock; `(message, result)`."
-function _mq_send(ld, q, v::_R; deadline = nothing, retry = nothing)
+function _mq_send(ld, q, v::_R; deadline=nothing, retry=nothing)
     m = LK.create_thread_message(ld, _mq_ref(ld, v))
     rc = lock(q.mutex) do
         LK.queue_message!(ld, q, m, deadline, retry)
@@ -47,7 +47,7 @@ function _mq_send(ld, q, v::_R; deadline = nothing, retry = nothing)
 end
 
 "Get the first message of `q` that unifies with `pat` under the queue's lock; `(pattern reference, result)`."
-function _mq_get(ld, q, pat::_R; deadline = nothing, retry = nothing)
+function _mq_get(ld, q, pat::_R; deadline=nothing, retry=nothing)
     r = _mq_ref(ld, pat)
     rc = lock(q.mutex) do
         LK.get_message!(ld, q, r, deadline, retry)
@@ -100,7 +100,8 @@ end
     m2, r2 = _mq_send(ld, q, _rf("g", _rs("y")))
     m3, r3 = _mq_send(ld, q, _rf("h", _rs("z")))
     @test (r1, r2, r3) == (1, 1, 1)
-    @test (m1.sequence_id, m2.sequence_id, m3.sequence_id) == (UInt64(1), UInt64(2), UInt64(3))
+    @test (m1.sequence_id, m2.sequence_id, m3.sequence_id) ==
+        (UInt64(1), UInt64(2), UInt64(3))
     @test q.sequence_next == UInt64(3)
     @test q.size == 3
     @test q.head === m1 && q.tail === m3
@@ -188,13 +189,13 @@ end
     q = _mq_new()
     m1, _ = _mq_send(ld, q, _rf("f", _rs("x")))
     past = LK.get_current_timespec() - 1.0
-    r, rc = _mq_get(ld, q, _rf("g", _rv(1)); deadline = past)
+    r, rc = _mq_get(ld, q, _rf("g", _rv(1)); deadline=past)
     @test rc == LK.MSG_WAIT_TIMEOUT
     @test q.waiting == 0 && q.waiting_var == 0          # the counts of the wait are undone
     @test _mq_list(q) == [m1] && q.size == 1            # nothing was taken
-    r, rc = _mq_get(ld, q, _rv(1); deadline = past)     # a variable pattern finds f(x): no wait at all
+    r, rc = _mq_get(ld, q, _rv(1); deadline=past)     # a variable pattern finds f(x): no wait at all
     @test rc == 1
-    r, rc = _mq_get(ld, q, _rv(1); deadline = past)     # now the queue is empty: a waiting variable
+    r, rc = _mq_get(ld, q, _rv(1); deadline=past)     # now the queue is empty: a waiting variable
     @test rc == LK.MSG_WAIT_TIMEOUT
     @test q.waiting == 0 && q.waiting_var == 0
 end
@@ -218,14 +219,14 @@ end
     @test q.size == 2 && q.max_size == 2
 
     past = LK.get_current_timespec() - 1.0
-    m3, r3 = _mq_send(ld, q, _rs("c"); deadline = past)
+    m3, r3 = _mq_send(ld, q, _rs("c"); deadline=past)
     @test r3 == LK.MSG_WAIT_TIMEOUT
     @test q.size == 2 && q.wait_for_drain == 0          # undone
     @test q.sequence_next == UInt64(2)                  # the refused message took no number
     @test m3.sequence_id == UInt64(0)
 
     t0 = time()
-    m3, r3 = _mq_send(ld, q, _rs("c"); deadline = LK.get_current_timespec() + 0.05)
+    m3, r3 = _mq_send(ld, q, _rs("c"); deadline=LK.get_current_timespec() + 0.05)
     @test r3 == LK.MSG_WAIT_TIMEOUT                     # a real timed wait (a Timer), then the deadline
     @test time() - t0 >= 0.04
     @test q.wait_for_drain == 0 && q.size == 2
@@ -243,7 +244,7 @@ end
     _mq_send(ld, q, _rs("a"))
     q.destroyed = true
     # no deadline, a retry slice of 10 ms: cv_timedwait returns CV_MAYBE, the loop sees `destroyed`
-    m, rc = _mq_send(ld, q, _rs("b"); retry = 0.01)
+    m, rc = _mq_send(ld, q, _rs("b"); retry=0.01)
     @test rc == LK.MSG_WAIT_DESTROYED
     @test q.wait_for_drain == 0 && q.size == 1
 end
@@ -298,7 +299,8 @@ end
         # no deadline, a 10 ms slice: the slice ends first, CV_MAYBE
         @test LK.cv_timedwait(ld, q, c, nothing, 0.01) == LK.CV_MAYBE
         # a deadline before the end of the slice: the deadline is the end, CV_TIMEDOUT
-        @test LK.cv_timedwait(ld, q, c, LK.get_current_timespec() + 0.02, 5.0) == LK.CV_TIMEDOUT
+        @test LK.cv_timedwait(ld, q, c, LK.get_current_timespec() + 0.02, 5.0) ==
+            LK.CV_TIMEDOUT
         # no waiter: signal and broadcast do nothing
         @test LK.cv_signal(c) === nothing
         @test LK.cv_broadcast(c) === nothing
