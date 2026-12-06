@@ -4091,6 +4091,21 @@ end
 "The type of `queueTable` (pl-thread.c): queue key --> queue number, with the `free_queue_symbol` hook (of the database's term type `T`, so the hook's call on a queue is no runtime dispatch)."
 const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 
+# Since THR-T12 (R4): `mutex_table` (`GD->thread.mutexTable`, pl-global.h:458: name --> mutex, a `Table` with the `free_symbol` hook
+# `unalloc_mutex_symbol`, made by `initMutexes`) and `mutex_refs` (ORIGINAL, as `queue_refs`: the mutexes by number, the value of the table
+# and the payload of an anonymous mutex's blob). `AbstractUserMutex` is the supertype of `pl_mutex{T}` (src/pl-mutex.jl), `MutexFreeHook` the
+# hook of the table (its method is in src/pl-mutex.jl).
+"The supertype of `pl_mutex{T}` (src/pl-mutex.jl), here so that the database's structs can hold user mutexes."
+abstract type AbstractUserMutex end
+
+"The `free_symbol` hook of the mutex table: the mutex its value numbers in `refs` is handed to `unalloc_mutex_symbol` (src/pl-mutex.jl)."
+struct MutexFreeHook{T}
+    refs::Vector{Union{Nothing, AbstractUserMutex}}
+end
+
+"The type of `GD->thread.mutexTable` (pl-global.h): mutex key --> mutex number, with the `unalloc_mutex_symbol` hook."
+const MutexTable{T} = Table{Nothing, MutexFreeHook{T}}
+
 # PORT: pl-global.h thread as thread_state
 # (pl-global.h `GD->thread`: `threads`, `thread_max`, `highest_allocated`, `highest_id`, `peak_id`; and `threadTable`, pl-thread.c; THR-T2)
 # DIVERGES: (1) `infos` is a growable `Vector` indexed by `pl_tid` (slot 1 is the main thread, slot 0 of upstream is not kept):
@@ -4124,6 +4139,7 @@ const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 # Since THR-A24: `thread_max` (`GD->thread.thread_max`, 4 at `initPrologThreads!`, doubled by `resizeThreadMax!` when `alloc_thread` fills the last
 # slot) and `engines_finished` (`GD->statistics.engines_finished`, counted by `done_interactor!` and `destroy_interactor!`). DIVERGES
 # (representation only): `infos` is a growing `Vector` (see (1)), so `thread_max` only counts the capacity upstream's array would have.
+
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
@@ -4150,6 +4166,8 @@ mutable struct thread_state{T}
     thread_max::Int                                     # thread.thread_max: the capacity of upstream's thread array, doubled by `resizeThreadMax!` (THR-A24)
     engines_finished::Int                               # statistics.engines_finished: engines that have ended (THR-A24)
     main_messages::Union{Nothing, AbstractMessageQueue}   # ORIGINAL: the main thread's own queue (`PL_local_data.thread.messages` of thread 1; made by `initPrologThreads!`; THR-T8)
+    mutex_table::Union{Nothing, MutexTable{T}}             # mutexTable: mutex key --> number in mutex_refs (made by `initMutexes`; THR-T12)
+    const mutex_refs::Vector{Union{Nothing, AbstractUserMutex}}   # ORIGINAL: the user mutexes by number (a table value, the payload of a mutex blob; THR-T12)
 end
 function thread_state{T}() where {T}
     gc_lock = ReentrantLock()
@@ -4158,6 +4176,7 @@ function thread_state{T}() where {T}
         ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}(),
         AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock),
         counting_mutex[], Union{Nothing, AbstractThreadHandle}[], nothing, false, ReentrantLock(),
-        4, 0, nothing
+        4, 0, nothing,
+            nothing, Union{Nothing, AbstractUserMutex}[]
     )
 end
