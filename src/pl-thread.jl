@@ -3502,7 +3502,7 @@ function cleanupLocalDefinitions(gd::PL_global_data{T}, ld::PL_local_data{T})::N
         next = ch.next
         if def !== nothing
             @assert (def.flags & P_THREAD_LOCAL) != 0   # assert(ison(def, P_THREAD_LOCAL))
-            destroyLocalDefinition(gd, def, id)
+            def.local_ === nothing || destroyLocalDefinition(gd, def, id)   # DIVERGES: a predicate whose vector `destroyLocalDefinitions` dropped while the cell stayed (thread 1 has no `thread_data`, so its cell is not found there)
         end
         ch = next
     end

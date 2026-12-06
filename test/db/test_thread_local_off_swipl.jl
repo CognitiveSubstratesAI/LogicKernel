@@ -17,7 +17,7 @@
 #   * Differences (tl13-tl19): `thread_local` on a predicate WITH clauses (dynamic and not thread-local, static, an erased clause still in the list: the `#else` body
 #     calls `setDynamicDefinition` first and never looks at the clauses), `thread_local` false on a thread-local predicate (the `#else` body makes it static, clears
 #     the flags, answers true) and on a dynamic predicate that is not thread-local (it makes it static; the other body returns at its first test).
-#   * `'$local_definitions'/2` is registered only under O_ENGINES (pl-proc.c:4426-4428): the kernel has no such predicate (tl20).
+#   * `'$local_definitions'/2` is registered only under O_ENGINES (pl-proc.c:4426-4428); since THR-T14 the kernel registers it too, and a call with an unbound head fails as the oracle's does (tl20 is a control).
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written, edit-only step): every kernel answer; the gate decides. The swipl lines are
 #     written by swipl 10.1.20.
 #   * CHECKLIST (D-0716 Q2 (b)): after Phase 1 coding the second oracle (`-DMULTI_THREADED=OFF -DENGINES=OFF`, tools/build_oracle.sh FLAGS) is built; then `_TLO_SWIPL`
@@ -242,12 +242,7 @@ const _TLO_KERNEL_DIFF = Dict(
     # tl18: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): the predicate is static and has a clause: assertz is refused as for any static predicate
     "tl18" => _eline("tl18", _eraised(_eperm_static("tl18", 1))),
     # tl19: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): thread_local false leaves the clause in a static predicate
-    "tl19" => _eline("tl19", _el(_ei(1))),
-    # tl20: DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): `$local_definitions/2` is registered only under O_ENGINES (pl-proc.c:4426-4428): an unknown procedure (the oracle's call fails)
-    "tl20" => _eline(
-        "tl20",
-        _eraised(_ec("existence_error", _ea("procedure"), _epi("\$local_definitions", 2)))
-    )
+    "tl19" => _eline("tl19", _el(_ei(1)))
 )
 const _TLO_KERNEL = String[
     (
@@ -256,7 +251,7 @@ const _TLO_KERNEL = String[
     ) for l in _TLO_SWIPL
 ]
 
-const _TLO_DIVERGES = ["tl13", "tl14", "tl15", "tl16", "tl17", "tl18", "tl19", "tl20"]
+const _TLO_DIVERGES = ["tl13", "tl14", "tl15", "tl16", "tl17", "tl18", "tl19"]
 
 function _tlo_file()::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in _TLO_CASES]
@@ -334,9 +329,9 @@ end
         s == k || push!(differ, id)
     end
     @test differ == _TLO_DIVERGES
-    @test length(_TLO_DIVERGES) == 8                    # tl13-tl19 (the body) and tl20 (the O_ENGINES-only predicate)
+    @test length(_TLO_DIVERGES) == 7                    # tl13-tl19 (the body); tl20 is a control since THR-T14 registers `$local_definitions/2`
     for id in
-        ("tl01", "tl02", "tl05", "tl08", "tl09", "tl10", "tl21", "tl22", "tl23", "tl24")
+        ("tl01", "tl02", "tl05", "tl08", "tl09", "tl10", "tl20", "tl21", "tl22", "tl23", "tl24")
         @test !(id in _TLO_DIVERGES)                    # the controls: the same answer on both sides
     end
 end
