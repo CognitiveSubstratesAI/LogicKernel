@@ -889,6 +889,18 @@ function _manifest_index(T)
         (LK.pl_message_queue_create1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_message_queue_create2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_message_queue_destroy1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # THR-T7 — is_message_queue/1, message_queue_property/2, message_queue_set/2 (src/pl-thread.jl)
+        (LK.pl_is_message_queue1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_message_queue_property2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_message_queue_set2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.message_queue_alias_property, Tuple{LD, LK.message_queue{T}, Int}, false),
+        (LK.message_queue_size_property, Tuple{LD, LK.message_queue{T}, Int}, false),
+        (LK.message_queue_max_size_property, Tuple{LD, LK.message_queue{T}, Int}, false),
+        (LK.message_queue_waiting_property, Tuple{LD, LK.message_queue{T}, Int}, false),
+        (LK._queue_prop_call, Tuple{LD, Int, LK.message_queue{T}, Int}, false),
+        (LK._queue_get_prop_def, Tuple{LD, Int}, false),
+        (LK._next_queue, Tuple{LK.thread_state{T}, Int}, false),
+        (LK.advance_qstate, Tuple{LK.thread_state{T}, Int, Int, Int, Int}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -7103,9 +7115,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_g1gc3b(_M2)...,
     # G1-6a/6b: the compaction of the collector (src/pl-gccompact.jl)
     _manifest_g1gc6a(_M2)...,
-    # THR (src/pl-thread.jl): the keyword constructor of the thread attributes, the blob payload of a queue and the call method of the queue table's hook (AllocCheck-false)
+    # THR (src/pl-thread.jl): the keyword constructor of the thread attributes, the blob payload of a queue, the state codes of message_queue_property/2 and the call method of the queue table's hook (AllocCheck-false)
     (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PL_thread_attr}}, false),
     (LK._mqref_bytes, Tuple{Int}, false),
+    (LK._qpenc, Tuple{Int, Int, Int, Int}, false), (LK._qpdec, Tuple{Int}, false),
     (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M1}, UInt64, UInt64}, false),
     (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M2}, UInt64, UInt64}, false),
     (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M3}, UInt64, UInt64}, false),
