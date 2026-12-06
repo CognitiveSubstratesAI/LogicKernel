@@ -2589,7 +2589,7 @@ end
 # `callProlog` resolves by name, so no `GD->procedures` slot is needed). The query runs with a foreign frame of its own. With no `exit_requested`
 # member the abnormal-completion message of a detached thread is always printed. The member names of the message are the atoms
 # upstream's `PL_FUNCTOR_CHARS` makes.
-"The start routine of a thread: attach, run `$thread_init/0` and the goal, record the completion, free the thread (pl-thread.c)."
+"The start routine of a thread: attach, run `\$thread_init/0` and the goal, record the completion, free the thread (pl-thread.c)."
 function start_thread(gd::PL_global_data{T}, info::PL_thread_info{T})::Bool where {T}
     @assert info.goal !== nothing                       # assert(info->goal)
     set_system_thread_id(info)                          # early to get exit code ok
