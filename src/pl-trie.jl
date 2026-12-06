@@ -32,6 +32,9 @@
 # discipline and the sizes the oracle observes (`stat_trie`) need. No write locking: `lock_children` and `unlock_children`
 # are left out (single-threaded, owner TH1); the TRIE_CONCURRENT flag is kept because it decides how nodes are allocated
 # (individually, no chunks: `trie_new/1` sets it) and whether a replaced block lingers (`trie.lingering`).
+# SURGE-S14: `register_trie_clause_atom` (the clause's atom reference counts, `create_trie_clause`) is left out for the same reason; `move_buffer`
+# (a `trie_gen` state's buffers leave the C stack for the heap) is not needed, the state is a record of `ld.trie_gens` whose buffers are Vectors;
+# the three `O_NESTED_TRIES` predicates are not defined at the pin (see below); test/tabling/test_trie_class_a_swipl.jl.
 # Refused by name: O_PLMT regions (owner TH1). TAB1 batch 3 ported `trie_discard_nodes` (tabling calls it on every completed table) and with it
 # `trie_restore_nodes` (`get_trie_nodes` restores a discarded trie by running its clause). The compiled clause is TR4's
 # (`compile_trie`, `trie_discard_clause`, the database an argument of every function that can discard it).
