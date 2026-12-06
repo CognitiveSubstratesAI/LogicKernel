@@ -4714,7 +4714,7 @@ function mutex_statistics(gd::PL_global_data, s::IO)::Bool
 end
 
 # PORT: pl-thread.c mutex_statistics as pl_mutex_statistics0_va
-# DIVERGES: see `mutex_statistics`; not in `PL_predicates_from_thread`.
+# DIVERGES: see `mutex_statistics`; registered in `PL_predicates_from_thread` since THR-T13.
 "`mutex_statistics/0`: print the mutex statistics on the current output (pl-thread.c)."
 function pl_mutex_statistics0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -6429,9 +6429,9 @@ end
 
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
-# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3; THR-T9 adds thread_join/2 and thread_detach/1; THR-T10 adds thread_signal/2, sig_pending/1, sig_remove/2 and $sig_unblock/0).
+# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3; THR-T9 adds thread_join/2 and thread_detach/1; THR-T10 adds thread_signal/2, sig_pending/1, sig_remove/2 and $sig_unblock/0; THR-T13 adds mutex_statistics/0).
 # Since THR-A26: thread_wait/2 and thread_update/2 (`META`, i.e. PL_FA_TRANSPARENT, pl-thread.c:8893-8894).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, thread_wait/2, thread_update/2."
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, thread_wait/2, thread_update/2, mutex_statistics/0."
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
@@ -6482,5 +6482,6 @@ const PL_predicates_from_thread = (
     ),
     PL_extension("sig_pending", 1, pl_sig_pending1_va, PL_FA_VARARGS | PL_FA_TRANSPARENT),
     PL_extension("sig_remove", 2, pl_sig_remove2_va, PL_FA_VARARGS | PL_FA_TRANSPARENT),
-    PL_extension("\$sig_unblock", 0, pl_sig_unblock0_va, PL_FA_VARARGS)
+    PL_extension("\$sig_unblock", 0, pl_sig_unblock0_va, PL_FA_VARARGS),
+    PL_extension("mutex_statistics", 0, pl_mutex_statistics0_va, PL_FA_VARARGS),
 )
