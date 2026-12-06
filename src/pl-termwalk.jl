@@ -14,6 +14,8 @@
 #     pl-prims.c's `do_unify` walks: on the CELLS (`cell_agendaLR`, below);
 #   * `AC_TERM_WALK_POP` (`term_agenda_P`) — one-sided like the plain one, and it also reports where each compound
 #     ends (a pop count), which pl-trie.c's `trie_lookup_abstract` needs: on the CELLS (`cell_agenda_P`, last section).
+#   * `AC_TERM_WALK_LRS` (`term_agendaLRS`) — two compounds argument by argument, a pop function called as each ends:
+#     on the CELLS (`cell_agendaLRS`, after `cell_agendaLR`: its initialiser and its push).
 #
 # DIVERGES (`ac_term_agenda`, on terms): a C agenda walks a `Word*` into a compound's argument array;
 # here a node is the compound, the child index of its next argument and how many are left (see
@@ -140,6 +142,59 @@ function pushWorkCellAgendaLR!(
     return true
 end
 
+# PORT: pl-termwalk.c initTermAgendaLR0 as initCellAgendaLR0!
+# DIVERGES: re-initialises an existing agenda (as `initCellAgendaLR!`), whose `left`, `right` and `location` are left as they were
+# (the C struct is stack-allocated): the first work comes from `pushWorkCellAgendaLR!`.
+"Start an agenda with no pair to walk; the work comes from `pushWorkCellAgendaLR!` (pl-termwalk.c `initTermAgendaLR0`)."
+function initCellAgendaLR0!(a::cell_agendaLR)::Nothing
+    empty!(a.stack)
+    a.size = 0
+    return nothing
+end
+
+# ── the LRS agenda on CELLS (two compounds argument by argument, with a pop function) ─────────────
+
+# PORT: pl-termwalk.c aNodeLRS as cell_aNodeLRS
+# DIVERGES: `left` and `right` are POSITIONS (the functor cell of each compound), so its argument `arg` (0-based, as
+# upstream's) is the cell at `left + 1 + arg`; `data` is any value where upstream has a `void *`.
+"The work of a `cell_agendaLRS`: two compounds, the next argument and the arity (pl-termwalk.c `aNodeLRS`)."
+struct cell_aNodeLRS{D}
+    left::Int           # left term: the position of its functor cell
+    right::Int          # right term
+    arg::Int            # the next argument, 0-based; -1 once the pop function has run
+    arity::Int
+    data::D
+end
+
+# PORT: pl-termwalk.c term_agendaLRS as cell_agendaLRS
+# DIVERGES: `pop` is any callable `(left, right, data)` (upstream's `popLRS`); the segstack is a Vector.
+"The two-compound agenda with a pop function over the cells (pl-termwalk.c `term_agendaLRS`)."
+mutable struct cell_agendaLRS{P, D}
+    work::cell_aNodeLRS{D}              # current work
+    const pop::P
+    const stack::Vector{cell_aNodeLRS{D}}
+end
+
+# PORT: pl-termwalk.c initTermAgendaLRS as initCellAgendaLRS
+# DIVERGES: a function returning a new agenda (upstream initialises a struct in place); `ld` is the local data, which
+# holds the global stack and the functor table `arityFunctor` reads (left untyped: pl-global.jl is included later).
+"A new agenda over the compounds at the functor cells `left` and `right` (pl-termwalk.c `initTermAgendaLRS`)."
+function initCellAgendaLRS(ld, left::Int, right::Int, pop::P, data::D) where {P, D}
+    work = cell_aNodeLRS{D}(left, right, 0, arityFunctor(ld.functors, ld.gstack[left]), data)
+    return cell_agendaLRS{P, D}(work, pop, cell_aNodeLRS{D}[])
+end
+
+# PORT: pl-termwalk.c pushWorkAgendaLRS as pushWorkCellAgendaLRS!
+# DIVERGES: `ld` as `initCellAgendaLRS`; the push cannot fail (a Vector), so the result is always `true`.
+"Walk the compounds at `left` and `right` next, keeping the current work (pl-termwalk.c `pushWorkAgendaLRS`)."
+function pushWorkCellAgendaLRS!(
+    ld, a::cell_agendaLRS{P, D}, left::Int, right::Int, data::D
+)::Bool where {P, D}
+    push!(a.stack, a.work)
+    a.work = cell_aNodeLRS{D}(left, right, 0, arityFunctor(ld.functors, ld.gstack[left]), data)
+    return true
+end
+
 # PORT: pl-termwalk.c term_agenda as cell_agenda
 # DIVERGES: `work` is a LOCATION (`_deref_loc`'s: a global position, or `-i` for slot `i` — a slot
 # only as the one-cell start) and a count, advanced one cell per argument; the segstack a vector,
@@ -180,6 +235,16 @@ end
     l = a.loc
     a.loc = l + 1
     return l
+end
+
+# PORT: pl-termwalk.c nextTermAgenda as nextCellAgenda!
+# DIVERGES: `deRef(p)` is `_deref_loc`, whose `(kind, word, position)` is returned; `(0x00, 0, 0)` is upstream's NULL (no
+# `DU_*` kind is 0). `ld` is left untyped: pl-global.jl is included after this file.
+"The next location of agenda `a`, dereferenced: `_deref_loc`'s `(kind, word, position)`, or `(0x00, 0, 0)` when it is done (pl-termwalk.c)."
+@inline function nextCellAgenda!(ld, a::cell_agenda)::Tuple{UInt8, UInt64, Int}
+    l = nextCellAgendaNoDeRef!(a)
+    l == 0 && return (0x00, UInt64(0), 0)
+    return _deref_loc(ld, l)
 end
 
 # PORT: pl-termwalk.c pushWorkAgenda as pushWorkCellAgenda!

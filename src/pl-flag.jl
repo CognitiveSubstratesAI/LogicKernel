@@ -5,12 +5,12 @@
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 #
 # What the kernel takes from SWI-Prolog's flag database (pl-flag.c, owner FL1): `get_flag/2` and `set_flag/2`, the two
-# built-ins `flag/3` (boot/syspred.pl) is written over, and the table they read: `GD->flags.table`, a hash table of
+# built-ins `flag/3` (boot/syspred.pl) is written over, `current_flag/1`, and the table they read: `GD->flags.table`, a hash table of
 # the key's word to a `struct flag`, here `gd.flags_table` (src/pl-global.jl) of `flag{T}` (src/pl-incl.jl).
 #
 # NOT PORTED: `initFlags` and `cleanupFlags` (the table is made empty by the database's constructor, src/pl-setup.jl, and
 # dies with it), `freeFlagSymbol` and `freeFlagValue` (`PL_unregister_atom` of an atom value: the kernel has no atom GC),
-# `pl_current_flag` (`current_flag/1`, a `FRG` entry of pl-ext.c: not wanted yet).
+# `pl_current_flag` is ported (`current_flag/1`, an `FRG` entry of pl-ext.c's `foreigns`: src/pl-ext.jl).
 # DIVERGES (file-wide): the `PL_LOCK(L_FLAG)` pairs are left out (the kernel runs one thread); no `PL_register_atom`
 # (no atom GC).
 # Source at af9e2e7e (swipl 10.1.21 development) differs in two places, neither ported: `lookupFlag` also makes a
@@ -109,6 +109,39 @@ function _set_flag_number(
         end                                             # V_MPQ and default: goto type_error
     end
     return PL_error(ld, "flag", 3, "", ERR_TYPE, mk_sym(T, :flag_value), value)  # type_error:
+end
+
+# PORT: pl-flag.c pl_current_flag
+# (FRG("current_flag", 1, pl_current_flag, NDET), pl-ext.c:173; registered in `foreigns`, src/pl-ext.jl)
+# DIVERGES: the state between answers is the number of flags visited (`PL_retry`, an integer: upstream's `TableEnum` through
+# `ForeignRedoPtr`), so a cut has nothing to free; the table is a `Dict` flags are only ever added to, which keeps its
+# order from one call to the next, and the answers come in that order (upstream's hash order); no `PL_LOCK(L_FLAG)`.
+"`current_flag(?Key)`: `Key` is the key of a flag; with `Key` unbound, one flag per answer (pl-flag.c)."
+function pl_current_flag(
+    ld::PL_local_data{T}, k::term_t, h::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    ctl = PL_foreign_control(h)
+    e = 0
+    if ctl == FRG_FIRST_CALL
+        if !PL_is_variable(ld, k)                       # if ( PL_is_variable(k) ) e = newTableEnumWP(...); break
+            key = getKeyEx(ld, k)
+            return key !== nothing && haskey(gd.flags_table, key) ? FTRUE : FFALSE
+        end
+    elseif ctl == FRG_REDO
+        e = PL_foreign_context(h)                       # e = ForeignContextPtr(h)
+    else                                                # FRG_CUTTED: freeTableEnum(e)
+        return FTRUE
+    end
+
+    n = 0
+    for f in values(gd.flags_table)                     # while( advanceTableEnum(e, NULL, &v) )
+        n += 1
+        n <= e && continue
+        unifyKey(ld, k, f.key) || continue              # if ( !unifyKey(k, f->key) ) continue
+        return PL_retry(n)                              # ForeignRedoPtr(e)
+    end
+    return FFALSE                                       # freeTableEnum(e)
 end
 
 # PORT: pl-flag.c BeginPredDefs as PL_predicates_from_flag

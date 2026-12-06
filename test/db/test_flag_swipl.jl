@@ -2,8 +2,8 @@
 # test/db/test_flag_swipl.jl — the answers and errors of the global flags (`flag/3`'s table), as a PROGRAM consulted by the kernel's loader with cases
 # `t_<id>(R)` run IN ORDER in one database (the flags are global: each case names its own keys), each wrapped in `catch(Goal, error(E, _), R = raised(E))`.
 #   * Every answer line is swipl's, PINNED (the pin's swipl 10.1.20, one run of the driver below over the same program); with `swipl` on PATH the
-#     live answers are compared with the pins too. `current_flag/1` (pl-flag.c `pl_current_flag`) is not ported on this line (src/pl-flag.jl: not wanted
-#     yet), so the rows that enumerate it (the old fg21-fg26) are left out; the other ids keep their numbers.
+#     live answers are compared with the pins too. `current_flag/1` (pl-flag.c `pl_current_flag`) is tested in test/core_lang/test_termwalk_flag_copy_class_a_swipl.jl,
+#     so the rows that enumerate it (the old fg21-fg26) are left out here; the other ids keep their numbers.
 #   * The kernel's integers: V_INTEGER holds every Int64 where upstream's is the tagged range (+-2^56): fg18/fg19, fg28-fg31 pin the pin's
 #     `representation_error(int64_t)` at the boundary.
 #   * The LK-ONLY testset states what only the kernel can: the table (`gd.flags_table`) and the type each flag holds.

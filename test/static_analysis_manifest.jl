@@ -81,6 +81,14 @@ _manifest_per_type(T) = (
     (LK.ac_initTermAgenda, Tuple{T}, false),
     (LK.ac_nextTermAgenda, Tuple{LK.ac_term_agenda{T}}, false),
     (LK.ac_pushTermAgenda, Tuple{LK.ac_term_agenda{T}, T}, false),
+    # SURGE-S20: the LRS agenda (pop function `typeof(identity)`, data an Int) and the dereferencing next (src/pl-termwalk.jl)
+    (LK.initCellAgendaLRS, Tuple{LK.PL_local_data{T}, Int, Int, typeof(identity), Int}, false),
+    (
+        LK.pushWorkCellAgendaLRS!,
+        Tuple{LK.PL_local_data{T}, LK.cell_agendaLRS{typeof(identity), Int}, Int, Int, Int},
+        false
+    ),
+    (LK.nextCellAgenda!, Tuple{LK.PL_local_data{T}, LK.cell_agenda}, false),
     # term_hash, variant_sha1, variant_hash (src/pl-termhash.jl)
     (LK.primitiveHashValue, Tuple{T, UInt32}, true),
     (LK.th_start_term, Tuple{T, Int}, false),
@@ -1677,6 +1685,7 @@ function _manifest_index(T)
             (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for
             f in (LK.pl_get_flag2_va, LK.pl_set_flag2_va)
         ]...,
+        (LK.pl_current_flag, Tuple{LD, Int, LK.foreign_context{T}}, false),   # SURGE-S20 (src/pl-flag.jl)
         # AV9 — call_residue_vars/2's C half (src/pl-attvar.jl, src/pl-wam.jl)
         (LK.trail_new_attvar, Tuple{LD, Int}, false),
         (LK.get_value, Tuple{LD, Int}, false),
@@ -6210,6 +6219,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.vt_next_arg!, Tuple{LK.vt_pairs}, false),
     (LK._vt_loc, Tuple{Int, Int}, true),
     (LK.pushWorkCellAgendaLR!, Tuple{LK.cell_agendaLR, Int, Int, Int, Int}, false),
+    # SURGE-S20 (src/pl-termwalk.jl): the two-sided agenda's empty start (the LRS rows and the dereferencing next take the local data: with ac_pushTermAgenda)
+    (LK.initCellAgendaLR0!, Tuple{LK.cell_agendaLR}, true),
     # the one-sided cell agenda of the walks (L1d step 5): the push may grow its stack
     (LK.initCellAgenda!, Tuple{LK.cell_agenda, Int, Int}, true),
     # L1f f1a — reading a record's code (src/pl-rec.jl)
