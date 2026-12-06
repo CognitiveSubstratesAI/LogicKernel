@@ -3601,6 +3601,8 @@ _index_entry_points(T) = (
         false
     ),
     (LK._qlf_Sdprintf!, Tuple{LK.PL_local_data{T}, String}, false),
+    # SURGE-S21 (pl-qlf.c): the identifier of '$map_id'/2 and '$unmap_id'/1
+    (LK.get_id, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Int}, false),
     (LK._qlf_source_file_text, Tuple{LK.PL_local_data{T}}, false),
     (LK.qlfStartFile, Tuple{Nothing, LK.SourceFile{T}}, false),
     (
@@ -4768,6 +4770,12 @@ const _MANIFEST_LB2B_FREE = (
     (LK.un_escape, Tuple{Vector{UInt8}, Int, Int}, false),
     (LK.utf8_exists_file, Tuple{String}, false),
     (LK.utf8casecmp, Tuple{String, String}, false),
+    # SURGE-S21 (pl-glob.c): the pattern buffer, the peek, the names found
+    (LK.initPattern, Tuple{Vector{Int}}, false),
+    (LK.discardPattern, Tuple{Vector{Int}}, false),
+    (LK.utf8_peek, Tuple{Vector{Int}, Int, Int}, false),
+    (LK.utf8_add_path, Tuple{Vector{String}, String}, false),
+    (LK.expand_str, Tuple{Vector{String}, Int}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_glob)}, false)
 )
 

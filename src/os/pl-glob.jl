@@ -48,6 +48,12 @@ _glob_ubyte(b::Vector{UInt8}, i::Int)::UInt8 = (1 <= i <= length(b)) ? b[i] : 0x
 # (pl-umap.c), as in `utf8_path_lwr`.
 _glob_lower(c::Int)::Int = c == 0 ? 0 : Int(lowercase(Char(c)))
 
+# PORT: pl-glob.c utf8_peek
+# DIVERGES: `p` is the vector of code points of the pattern and `pos` the 1-based index of the next one (upstream's `p`):
+# the code point `n` places on, 0 beyond the end (the NUL of the C string).
+"The code point `n` places after the next one of the pattern `p` at `pos` (pl-glob.c)."
+utf8_peek(p::Vector{Int}, pos::Int, n::Int)::Int = _glob_at(p, pos + n)
+
 # PORT: pl-glob.c compile_pattern
 # DIVERGES: `p` is the vector of code points of the pattern and `pos` the 1-based index of the next one;
 # returns the index after the part compiled, or `nothing` after raising the syntax error. `Output` appends to
@@ -94,8 +100,8 @@ function compile_pattern(
                     out[mapsize_at + 1] = length(out) - (mapsize_at + 1)
                     break
                 else
-                    ce = _glob_at(p, pos + 1)
-                    if _glob_at(p, pos) == Int('-') && ce != Int(']')
+                    if utf8_peek(p, pos, 0) == Int('-') &&
+                        (ce = utf8_peek(p, pos, 1)) != Int(']')
                         push!(out, GLOB_ANYRANGE)
                         push!(out, c)
                         push!(out, ce)
@@ -149,6 +155,19 @@ function compile_pattern(
     end
 end
 
+# PORT: pl-glob.c initPattern
+# DIVERGES: the compiled pattern is a `Vector{Int}` of codes: `initBuffer` is an empty vector.
+"Make the compiled pattern `cbuf` empty (pl-glob.c)."
+initPattern(cbuf::Vector{Int})::Vector{Int} = empty!(cbuf)
+
+# PORT: pl-glob.c discardPattern
+# DIVERGES: `discardBuffer` is `empty!`, the vector is the Julia GC's to free; then `initPattern`, as upstream's `initBuffer`.
+"Throw the codes of the compiled pattern `cbuf` away and leave it empty (pl-glob.c)."
+function discardPattern(cbuf::Vector{Int})::Vector{Int}
+    empty!(cbuf)
+    return initPattern(cbuf)
+end
+
 # PORT: pl-glob.c compilePattern
 # DIVERGES: returns the compiled pattern, or `nothing` after raising the syntax error.
 "The compiled form of the wildcard pattern `p` (a vector of code points), or `nothing` (pl-glob.c)."
@@ -156,8 +175,10 @@ function compilePattern(
     ld::PL_local_data, p::Vector{Int}, flags::Int
 )::Union{Nothing, Vector{Int}}
     out = Int[]
-    compile_pattern(ld, out, p, 1, GLOB_NOCURL, flags) === nothing && return nothing
-    return out
+    initPattern(out)
+    compile_pattern(ld, out, p, 1, GLOB_NOCURL, flags) === nothing || return out
+    discardPattern(out)
+    return nothing
 end
 
 # PORT: pl-glob.c match_pattern
@@ -303,6 +324,20 @@ end
 "Does the file `name` exist (pl-glob.c)."
 utf8_exists_file(name::String)::Bool = AccessFile(name, ACCESS_EXIST)
 
+# PORT: pl-glob.c utf8_add_path
+# DIVERGES: the `strings` and `files` buffers of upstream's `glob_info` are one vector of `String`s; returns the new `end`
+# (the number of names in `files`).
+"Add the name `path` to the names found, `files` (pl-glob.c); returns the index after the last name."
+function utf8_add_path(files::Vector{String}, path::String)::Int
+    push!(files, path)
+    return length(files)
+end
+
+# PORT: pl-glob.c expand_str
+# DIVERGES: `at` is the 0-based index of the name in `files`; upstream's is the offset of the string in the `strings` buffer.
+"The name at the 0-based index `at` of the names found, `files` (pl-glob.c)."
+expand_str(files::Vector{String}, at::Int)::String = files[at + 1]
+
 # PORT: pl-glob.c expand
 # DIVERGES: returns the list of names found, or `nothing` after raising the syntax error of the pattern; the
 # `glob_info` buffers `files`/`strings` are one vector of `String`s, valid between `start` and `fend` as in
@@ -317,9 +352,9 @@ The files that match the wildcard `pattern`, directory segment by directory segm
 function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{String}}
     mflags = truePrologFlag(ld, PLFLAG_FILE_CASE) ? 0 : Int(M_IGNCASE)
     pat = Vector{UInt8}(codeunits(pattern))
-    files = String[""]                                          # utf8_add_path("", info)
+    files = String[]
     start = 0
-    fend = 1
+    fend = utf8_add_path(files, "")
     pos = 1
     while true
         s = pos
@@ -333,7 +368,7 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
                     prefix_len = ncodeunits(prefix)
                     last = fend
                     while start < last
-                        entry = files[start + 1]
+                        entry = expand_str(files, start)
                         plen = ncodeunits(entry)
                         if plen + prefix_len + 2 <= PATH_MAX
                             path = entry
@@ -343,8 +378,7 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
                             end
                             path *= prefix
                             if last == 1 || utf8_exists_file(path)
-                                push!(files, path)
-                                fend += 1
+                                fend = utf8_add_path(files, path)
                             end
                         end
                         start += 1
@@ -374,7 +408,7 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
         dot = startswith(patbuf, '.')                           # do dots as well
         last = fend
         while start < last
-            current = files[start + 1]
+            current = expand_str(files, start)
             clen = ncodeunits(current)
             start += 1
             clen + prefix_len + 1 > PATH_MAX && continue
@@ -393,8 +427,7 @@ function expand(ld::PL_local_data, pattern::String)::Union{Nothing, Vector{Strin
                 if (dot || codeunits(name)[1] != UInt8('.')) &&
                     matchPattern(_glob_codes(name), cp, mflags)
                     if ncodeunits(path) + ncodeunits(name) + 1 < PATH_MAX
-                        push!(files, path * name)
-                        fend += 1
+                        fend = utf8_add_path(files, path * name)
                     end
                 end
             end

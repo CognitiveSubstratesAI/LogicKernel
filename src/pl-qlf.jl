@@ -656,6 +656,31 @@ function pl_close_wic0_va(
     _qlf_refused(T, "\$close_wic", 0)
 end
 
+# PORT: pl-qlf.c get_id
+# DIVERGES: returns the id — the atom, or the functor as `(name, arity)` — or `nothing` (upstream's false, the error
+# raised); upstream writes a `word` through `id`. The existence check of the procedure named by `M:Head` is made
+# (`get_procedure` with `GP_FINDHERE|GP_EXISTENCE_ERROR`); the value stored last is the functor, as upstream's `*id = f`,
+# so the definition `proc.definition` is not returned.
+"The identifier `t` names for `'\$map_id'/2` and `'\$unmap_id'/1`: an atom or a functor, or `nothing` (pl-qlf.c)."
+function get_id(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, T, Tuple{T, Int}} where {T}
+    a = PL_get_atom(ld, t)
+    if a !== nothing
+        return a
+    end
+    f = PL_get_functor(ld, t)
+    if f !== nothing
+        if PL_is_functor(ld, t, mk_sym(T, :(:)), 2)      # f == FUNCTOR_colon2
+            proc = get_procedure(gd, ld, t, GP_FINDHERE | GP_EXISTENCE_ERROR)
+            proc === nothing && return nothing
+        end
+        return f
+    end
+    PL_type_error(ld, "identifier", t)
+    return nothing
+end
+
 # PORT: pl-qlf.c map_id as pl_map_id2_va
 # (PRED_IMPL("$map_id", 2, map_id, 0)) — refused by name
 function pl_map_id2_va(
