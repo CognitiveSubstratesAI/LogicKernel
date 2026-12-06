@@ -170,6 +170,27 @@ end
 locale_state{T}() where {T} =
     locale_state{T}(PL_locale_rec{T}[], PL_locale_rec{T}[], nothing, nothing)
 
+# ORIGINAL (S13): pl-os.c's `struct canonical_dir` (O_CANONICALISE_DIRS), one directory the file-name functions know by its
+# name, its canonical name and its device and inode (what `stat` answers); `next` is the chain of its hash bucket.
+# `device` and `inode` are `UInt64` (`dev_t`, `ino_t`), the names `Base.Filesystem.StatStruct` carries.
+"A directory of the canonical-directory table (pl-os.c `struct canonical_dir`)."
+mutable struct CanonicalDir
+    name::String                                # name of directory
+    canonical::String                           # canonical name of directory
+    device::UInt64                              # device number
+    inode::UInt64                               # inode number
+    next::Union{Nothing, CanonicalDir}          # next in chain
+end
+
+# ORIGINAL (S13): `GD->os.dir_table` (pl-global.h `os.dir_table`): the hash table of the canonical directories, `entries` the
+# buckets (empty: NULL, the table is made at the first `createCanonicalDir`), `size` their number (a power of two; 0: none).
+"The table of canonical directories (pl-global.h `GD->os.dir_table`)."
+mutable struct canonical_dir_table
+    entries::Vector{Union{Nothing, CanonicalDir}}   # entries: the buckets
+    size::Int                                       # size: the number of buckets
+end
+canonical_dir_table() = canonical_dir_table(Union{Nothing, CanonicalDir}[], 0)
+
 # PORT: pl-global.h PL_global_data
 """
     PL_global_data{T}()
@@ -259,6 +280,8 @@ mutable struct PL_global_data{T}
     statistics_warnings::Int                                    # statistics.warnings: printed warning messages
     const os_tmp_files::Set{String}                                   # os.tmp_files: the temporary files handed out, by name (pl-os.c TemporaryFile; W12-TMPFILES)
     os_temp_counter::Int                                        # (pl-os.c static `temp_counter`: the last number in a temporary name; W12-TMPFILES)
+    const os_dir_table::canonical_dir_table                     # os.dir_table: the canonical directories, by the key of their name (pl-os.c dir_key; S13)
+    os_org_terminal::Union{Nothing, IOFUNCTIONS}                # os.org_terminal: the function set Sinput had before the terminal's (pl-os.c ResetStdin; nothing = its read is NULL; S13)
     const fastheap_refs::Vector{fastheap_term{T}}               # (the fast heap terms `$fast_record/2` hands out, by number: its pointer; pl-copyterm.c; FAST-RECORD)
     const flags_table::Dict{word, flag{T}}                      # flags.table: the key's word -> its `flag` (pl-flag.c get_flag/2, set_flag/2; FL1)
     thread_enabled::Bool                                        # thread.enabled: PL_LOCK takes a mutex only while true (pl-global.h; pl-thread.c enableThreads; TH1-B)
@@ -322,6 +345,9 @@ end
 # Since W12-TMPFILES: `os_tmp_files` (`GD->os.tmp_files`, the names `TemporaryFile` handed out; `DeleteTemporaryFile`, `RemoveTemporaryFiles`,
 # src/os/pl-os.jl; its callers tmp_file/2, `$tmp_file_stream`/4) and `os_temp_counter`, pl-os.c's `static int temp_counter`
 # (one per database here: the kernel keeps no module-level mutable state).
+# Since S13: `os_dir_table` (`GD->os.dir_table`, the canonical-directory hash table of pl-os.c: `dir_key`, `lookupCanonicalDirFromId`; the
+# records are `CanonicalDir`, above) and `os_org_terminal` (`GD->os.org_terminal.read`'s state, `ResetStdin`'s: the function set of Sinput
+# saved the first time, `nothing` while upstream's read pointer is NULL).
 
 # PORT: pl-incl.h cleanup_status as CLN_NORMAL
 # DIVERGES: the enum's values as `Int` constants (`halt_cleaning` is an `Int`), pl-incl.h:1054-1060.

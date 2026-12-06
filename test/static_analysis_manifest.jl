@@ -4721,6 +4721,9 @@ _manifest_lb2b(T) = begin
         (LK.TemporaryFile, Tuple{LD, String, String, Bool}, false),
         (LK.DeleteTemporaryFile, Tuple{LK.PL_global_data{T}, String}, false),
         (LK.RemoveTemporaryFiles, Tuple{LK.PL_global_data{T}}, false),
+        # S13: pl-os.c class A rows that take the local data or the database
+        (LK.clock_jitter, Tuple{LD, Float64}, false), (LK.ResetStdin, Tuple{LD}, false),
+        (LK.lookupCanonicalDirFromId, Tuple{LK.PL_global_data{T}, Base.Filesystem.StatStruct}, false),
         (LK.has_extension, Tuple{LD, String, String}, false),
         (LK._unify_atom_chars, Tuple{LD, Int, String}, false),
         (LK._is_atom_named, Tuple{T, Type{T}, Symbol}, false),
@@ -4747,6 +4750,11 @@ const _MANIFEST_LB2B_FREE = (
     (LK.LastModifiedFile, Tuple{String}, false), (LK.SizeFile, Tuple{String}, false),
     (LK.access_mode, Tuple{Int}, false), (LK.AccessFile, Tuple{String, Int}, false),
     (LK.free_tmp_name, Tuple{String}, false),
+    # S13: pl-os.c class A rows without a term type
+    (LK.Getenv, Tuple{String, Int}, false), (LK.matchName, Tuple{String, String}, false),
+    (LK.free_tmp_symbol, Tuple{String, Bool}, false), (LK.dir_key, Tuple{String, Int}, false),
+    (LK.close_ctty, Tuple{Vector{LK.ctty_state}}, false), (LK.ctty_state, Tuple{}, false),
+    (LK.canonical_dir_table, Tuple{}, false),
     (LK.AccessDirectory, Tuple{String, Int}, false), (LK.ExistsFile, Tuple{String}, false),
     (LK.ExistsDirectory, Tuple{String}, false), (LK.ReadLink, Tuple{String}, false),
     (LK.DeRefLink1, Tuple{String}, false), (LK._ascii_lower, Tuple{Vector{UInt8}}, false),

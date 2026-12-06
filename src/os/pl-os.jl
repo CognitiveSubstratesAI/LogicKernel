@@ -19,8 +19,9 @@
 # Since R2 TOP1b: the terminal mode a stream records (`TTY_COOKED`, `TTY_RAW`, `TTY_SAVE`, `Sttymode`, `Sset_ttymode`); the kernel
 # has no ttys, so only the `SIO_RAW` flag moves (`PushTty`/`PopTty` stay out, see src/pl-read.jl's note).
 # Since W12-TMPFILES: the temporary-file registry at the end of the file (`TemporaryFile`, `DeleteTemporaryFile`, `RemoveTemporaryFiles`).
-# Unwritten: the rest of pl-os.c (the signals), the Windows and HAVE_TIMES branches, the
-# `mitigate_spectre` flag's `clock_jitter` (the flag table, F1).
+# Since S13 (class A rows): `Getenv`, `matchName`, `clock_jitter` (ported, not yet called: `CpuTime` and `WallTime` take no local data),
+# `ResetStdin`, `ctty_state`/`close_ctty`, `free_tmp_symbol`, and `dir_key`/`lookupCanonicalDirFromId` over the database's `os_dir_table`.
+# Unwritten: the rest of pl-os.c (the signals), the Windows and HAVE_TIMES branches.
 
 # ORIGINAL (Y1): the C library the clocks and the environment call (glibc's soname), as `LIBM` is libm's.
 "The C library the OS layer calls (glibc's soname)."
@@ -55,7 +56,7 @@ end
 # PORT: pl-os.c CpuTime
 # DIVERGES: the `CLOCK_PROCESS_CPUTIME_ID` branch only (the `times()` and wall-clock branches are for
 # platforms without it); the user and system time are one (the clock's: `which` is not read), as
-# upstream's. NOT PORTED: `clock_jitter` (the `mitigate_spectre` flag).
+# upstream's. `clock_jitter` (the `mitigate_spectre` flag) is ported below but not applied: there is no local data here.
 """
     CpuTime(which) -> Float64
 
@@ -68,7 +69,7 @@ function CpuTime(which::Int)::Float64
 end
 
 # PORT: pl-os.c WallTime
-# DIVERGES: NOT PORTED: `clock_jitter` (the `mitigate_spectre` flag).
+# DIVERGES: `clock_jitter` (the `mitigate_spectre` flag) is ported below but not applied: there is no local data here.
 "The seconds since the Epoch, to the nanosecond (`clock_gettime(CLOCK_REALTIME)`, pl-os.c)."
 function WallTime()::Float64
     t = _clock_gettime(CLOCK_REALTIME)
@@ -772,5 +773,145 @@ function RemoveTemporaryFiles(gd::PL_global_data)::Nothing
     for name in t
         free_tmp_name(name)
     end
+    return nothing
+end
+
+# ── the class A rows of pl-os.c, S13 ─────────────────────────────────────────────────────────────
+
+# PORT: pl-os.c Getenv
+# DIVERGES: returns the value, or `nothing` where upstream returns NULL; `len` is the size of the buffer upstream copies into
+# (the value's bytes and the terminating NUL must fit: `l < len`), the copy itself is the returned `String`.
+"""
+    Getenv(name, len) -> Union{Nothing, String}
+
+The value of the environment variable `name`, or `nothing` when it is not set or does not fit a buffer of `len` bytes (pl-os.c).
+"""
+function Getenv(name::String, len::Integer)::Union{Nothing, String}
+    v = getenv3(name)
+    v === nothing && return nothing                             # l == (size_t)-1
+    return ncodeunits(v) < len ? v : nothing                    # l != (size_t)-1 && l < len
+end
+
+# ORIGINAL (S13): the byte at 1-based index `k` of `b`, NUL past its end: what the C code reads through `*e` and `*name`.
+_c_at(b::Base.CodeUnits{UInt8, String}, k::Int)::UInt8 = k <= length(b) ? b[k] : 0x00
+
+# PORT: pl-os.c matchName
+# DIVERGES: strings, not pointers: returns the text `e` holds after the `=` (the empty string when `e` is the name alone, as
+# upstream's pointer to the terminating NUL), or `nothing` for NULL. A NUL inside either string ends it, as in C.
+"""
+    matchName(e, name) -> Union{Nothing, String}
+
+If the environment entry `e` (`NAME=value`, or `NAME`) is the variable `name`, its value; else `nothing` (pl-os.c).
+"""
+function matchName(e::String, name::String)::Union{Nothing, String}
+    eb = codeunits(e)
+    nb = codeunits(name)
+    i = 1
+    j = 1
+    while _c_at(nb, j) != 0x00 && _c_at(eb, i) == _c_at(nb, j)  # while( *name && *e == *name )
+        i += 1
+        j += 1
+    end
+    c = _c_at(eb, i)
+    if (c == UInt8('=') || c == 0x00) && _c_at(nb, j) == 0x00
+        c == 0x00 && return ""
+        i += 1
+        k = i
+        while _c_at(eb, k) != 0x00
+            k += 1
+        end
+        return String(eb[i:(k - 1)])
+    end
+    return nothing
+end
+
+# PORT: pl-os.c clock_jitter
+# DIVERGES: the local data is an argument (upstream's GET_LD); `modf(t*50000.0, &i)` takes the integral part `i` towards zero.
+"The time `t` rounded down to 20 microseconds when the flag `mitigate_spectre` is set, else `t` (pl-os.c)."
+function clock_jitter(ld::PL_local_data, t::Float64)::Float64
+    if truePrologFlag(ld, PLFLAG_MITIGATE_SPECTRE)
+        i = trunc(t * 50000.0)                                  # modf(t*50000.0, &i)
+        t = i / 50000.0
+    end
+
+    return t
+end
+
+# PORT: pl-os.c ResetStdin
+# DIVERGES: `Sinput` is `Suser_input(ld)` (src/os/pl-file.jl); the saved `GD->os.org_terminal` is the function set of that stream
+# (`gd.os_org_terminal`, `nothing` while upstream's `read` is NULL), the only part of the record the function sets of this
+# kernel have.
+"Clear the buffer of the standard input and remember its function set the first time (pl-os.c `ResetStdin`)."
+function ResetStdin(ld::PL_local_data)::Nothing
+    s = Suser_input(ld)
+    s.limitp = s.bufp = s.buffer
+    gd = _query_gd(ld)
+    gd.os_org_terminal === nothing && (gd.os_org_terminal = s.functions)
+    return nothing
+end
+
+# ORIGINAL (S13): pl-os.c's `ctty_state`: what `save_ctty` records of one of the three standard streams: its descriptor, the
+# duplicate `close_ctty` closes (-1: none), whether the stream is a terminal of another session, and the terminal's name.
+# NOT KEPT: `tio` (the `struct termios`), read only by `restore_ctty`, which stays unwritten (a terminal is not reachable here).
+"What `save_ctty` records of one standard stream (pl-os.c `ctty_state`)."
+mutable struct ctty_state
+    fd::Int                     # the stream's descriptor
+    dup::Int                    # its close-on-exec duplicate, -1: none
+    valid::Bool                 # a terminal we can restore
+    name::String                # ttyname_r()
+end
+ctty_state() = ctty_state(-1, -1, false, "")
+
+# PORT: pl-os.c close_ctty
+# DIVERGES: the three states are a vector of `ctty_state`, not a pointer to an array of three.
+"Close the duplicates of the three standard streams' terminals `save_ctty` made (pl-os.c)."
+function close_ctty(state::AbstractVector{ctty_state})::Nothing
+    for i in 1:3
+        if state[i].dup >= 0
+            ccall((:close, LIBC), Cint, (Cint,), Cint(state[i].dup))
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-os.c free_tmp_symbol
+# DIVERGES: the name is the registry's key (the file name's text, see `gd.os_tmp_files`), not an atom; `value` is the `true`
+# `addNewHTable` stored. `(void)value` and the cast of the result are upstream's.
+"The free function of the table of temporary files: remove the file `name` (pl-os.c)."
+function free_tmp_symbol(name::String, value::Bool)::Nothing
+    free_tmp_name(name)
+    return nothing
+end
+
+# PORT: pl-os.c dir_key
+# DIVERGES: the bytes of `name` up to a NUL are hashed; `size` must be a power of two.
+"The bucket (0-based) of the directory `name` in a table of `size` buckets: its MurmurHash2 masked by `size - 1` (pl-os.c)."
+function dir_key(name::String, size::Integer)::UInt32
+    b = codeunits(name)
+    n = something(findfirst(==(0x00), b), length(b) + 1) - 1    # strlen(name)
+    k = MurmurHashAligned2(b, n, MURMUR_SEED)
+    return k & UInt32(size - 1)
+end
+
+# PORT: pl-os.c lookupCanonicalDirFromId
+# DIVERGES: the database is an argument; `buf` is the `Base.Filesystem.StatStruct` of the directory (`st_ino` is its `inode`,
+# `st_dev` its `device`); the result is `nothing` for NULL.
+"The directory of the table with the device and inode of `buf`, or `nothing` (pl-os.c)."
+function lookupCanonicalDirFromId(
+        gd::PL_global_data, buf::Base.Filesystem.StatStruct
+    )::Union{Nothing, CanonicalDir}
+    tab = gd.os_dir_table
+    if tab.size != 0
+        for i in 1:tab.size
+            dn = tab.entries[i]
+            while dn !== nothing
+                if dn.inode == buf.inode && dn.device == buf.device
+                    return dn
+                end
+                dn = dn.next
+            end
+        end
+    end
+
     return nothing
 end

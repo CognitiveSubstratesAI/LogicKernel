@@ -83,8 +83,9 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "and the read never passes the name's end"
     ),
     "os/pl-os.jl ccall" => (
-        4,
-        "Y1: pl-os.c's three C-library calls, as upstream makes them: clock_gettime (CpuTime, WallTime, " *
+        5,
+        "S13: close_ctty (pl-os.c): close(2) of a descriptor `save_ctty` duplicated (a non-negative Int32 that the state alone " *
+        "holds), result ignored as upstream's; Y1: pl-os.c's three C-library calls, as upstream makes them: clock_gettime (CpuTime, WallTime, " *
         "ThreadCPUTime: the nanosecond clocks Julia does not give), setenv and unsetenv (the errno " *
         "setenv/2 and unsetenv/1 report, EINVAL for an empty name or one with `=`); each is handed " *
         "Cstring arguments (Julia's conversion refuses a NUL, the callers cut the name at one) or a " *

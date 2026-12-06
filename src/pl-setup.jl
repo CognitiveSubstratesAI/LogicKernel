@@ -702,6 +702,8 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         0,                                      # statistics_warnings
         Set{String}(),                          # os_tmp_files: no temporary file yet (pl-os.c TemporaryFile; W12-TMPFILES)
         0,                                      # os_temp_counter: no temporary name made (pl-os.c `temp_counter`; W12-TMPFILES)
+        canonical_dir_table(),                  # os_dir_table: no canonical directory yet (pl-os.c createCanonicalDir makes the buckets; S13)
+        nothing,                                # os_org_terminal: org_terminal.read is NULL until ResetStdin (pl-os.c; S13)
         fastheap_term{T}[],                     # fastheap_refs: no `$fast_record/2` yet (FAST-RECORD)
         Dict{word, flag{T}}(),                  # flags_table: initFlags's newHTableWP, empty (pl-flag.c; FL1)
         true,                                   # thread_enabled: enableThreads(!GD->options.nothreads), pl-init.c:1609 (TH1-B)
