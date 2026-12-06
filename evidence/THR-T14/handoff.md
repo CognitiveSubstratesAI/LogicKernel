@@ -1,6 +1,6 @@
 # THR-T14 handoff (R12 (a) first half; edit-only, nothing run)
 
-STATE: PARTIAL (2026-12-06). Rows 1, 2, 3, 4 of the brief are WRITTEN in src (one WIP commit, the one that carries this file). Left: manifest rows, the test file, the docs section, the cost line. Nothing was run in Julia, nothing pushed.
+STATE: DONE (2026-12-06). src in 93045b011; manifest rows 9836c7ffe; test file and the tl20 control 3e1cd9ad8; cost line 8acf9ec91; docs section in the DOC commit. Nothing was run in Julia, nothing pushed.
 
 Worktree ~/code/lk-thr-t14, branch wip/thr-t14 (off wip/thr-t13). Upstream text saved at ~/backups/lk-reports/_pl_r12.txt. j1 handoff read: ~/backups/lk-reports/_t14_tl1_handoff.md (the span-callee note, lines 19-29).
 
@@ -33,3 +33,9 @@ Worktree ~/code/lk-thr-t14, branch wip/thr-t14 (off wip/thr-t13). Upstream text 
 
 ## Mutants / TARGETS (to write with the test)
 TARGETS: the T14 file, T8 (freePrologThread!), the thread-local tests (test/db/test_thread_local_off_swipl.jl, test_nth_clause_swipl.jl) and the file(s) exercising `getProcDefinedDefinition`. Candidates: `localDefinition` returning `def`; block index `tid - bs` instead of `tid - bs + 1`; `localiseDefinition` not clearing P_THREAD_LOCAL; not setting P_LOCALISED; `registerLocalDefinition` not pushing; `cleanupLocalDefinitions` skipping the destroy; `unregisterLocalDefinition` clearing the first cell instead of the match; `getLocalProcDefinition` dropping the `local_ !== nothing` guard; `$local_definitions` counting clause-less instances; the `freePrologThread!` call removed.
+
+## Test file (written 2026-12-06, nothing run)
+test/core_lang/test_thr_t14_class_a_swipl.jl, 8 test sets (r01-r08), header TERM TYPES PER CHUNK: ALL. swipl 10.1.20 answered `'$local_definitions'(p(_), L)`: `[main-2,w1-1,w4-3]` (two clauses in main, one in w1, none in w2, an instance without clauses in w3 left out, three in w4); a dynamic non-thread-local predicate: the call fails; after retractall in main `[w1-1,w4-3]`; after the joins `[]`; unbound head: fails.
+- Also changed: test/db/test_thread_local_off_swipl.jl: `tl20` is a control now (the kernel registers `$local_definitions/2`; with an unbound head the call fails as the oracle's does): removed from `_TLO_KERNEL_DIFF` and `_TLO_DIVERGES` (length 7), added to the control list. Add this file to TARGETS.
+- Also changed (src, one line): `cleanupLocalDefinitions` skips a cell whose predicate has `local_ === nothing`; thread 1 has `thread_data === nothing`, so `destroyLocalDefinitions` cannot clear the main thread's cell (r08 pins both).
+- First-run risks of the test: the threads' instances are fetched from the main task with the thread's local data (`getLocalProcDefinition(gd, _thread_ld(ld, info), def)`) while the thread waits in thread_get_message; r06 spawns 7 threads and expects tid 8 to make block 3 lazily (the assertion tolerates other ids); clauses go into an instance with `assertDefinition!(gd, inst, clause, CL_END)` (the clause's `predicate` is the shared definition); `_ncl` reads `impl_clauses.number_of_clauses`; `setThreadLocalDefinition!` is called directly to set the flags.
