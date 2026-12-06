@@ -2781,7 +2781,6 @@ function _manifest_index(T)
         (LK.cv_signal, Tuple{Threads.Condition}, false),
         (LK.cv_broadcast, Tuple{Threads.Condition}, false),
         (LK.cv_destroy, Tuple{Threads.Condition}, false),
-        (LK.is_signalled_unblocked, Tuple{LD}, false),
         (LK._set_thread_alert!, Tuple{LD, LK.message_queue{T}, Int}, false),
         (LK._clear_thread_alert!, Tuple{LD}, false),
         (
