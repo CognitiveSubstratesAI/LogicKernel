@@ -227,6 +227,7 @@ core_lang/test_thr_t9_class_a_swipl.jl	6.0
 core_lang/test_thr_t10_class_a_swipl.jl	6.0
 core_lang/test_thr_t11_class_a_swipl.jl	6.0
 core_lang/test_thr_t12_class_a_swipl.jl	8.0
+core_lang/test_thr_t13_class_a_swipl.jl	8.0
 core_lang/test_thread_exit_swipl.jl	11.3
 core_lang/test_top1_pro.jl	8.8
 core_lang/test_top1_prompt_swipl.jl	5.3
