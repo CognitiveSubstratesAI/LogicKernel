@@ -1108,12 +1108,14 @@ graph LR
     pl_incl --> pl_comp
     pl_incl --> pl_variant
     pl_incl --> pl_coverage
+    pl_incl --> pl_thread
     pl_incl --> pl_arith
     pl_incl --> os_pl_text
     pl_incl --> pl_tabling
     pl_incl --> pl_wrap
     pl_incl --> pl_trie
     pl_incl --> pl_op
+    SWI_Prolog --> pl_incl
     pl_atom --> term_interface
     pl_atom --> default_term
     pl_atom --> pl_hash
@@ -1399,19 +1401,40 @@ graph LR
     pl_prof --> pl_tabling
     pl_thread --> term_interface
     pl_thread --> default_term
+    pl_thread --> os_pl_stream
     pl_thread --> pl_incl
     pl_thread --> SWI_Prolog
+    pl_thread --> pl_atom
+    pl_thread --> pl_index
     pl_thread --> pl_global
+    pl_thread --> pl_modul
     pl_thread --> pl_inline
+    pl_thread --> pl_prims
     pl_thread --> pl_comp
+    pl_thread --> pl_rec
+    pl_thread --> pl_gc
+    pl_thread --> pl_alloc
     pl_thread --> pl_wam
     pl_thread --> pl_fli
     pl_thread --> pl_error
     pl_thread --> pl_arith
+    pl_thread --> os_pl_option
+    pl_thread --> os_pl_prologflag
     pl_thread --> os_pl_text
     pl_thread --> os_pl_os
+    pl_thread --> os_pl_table
+    pl_thread --> os_pl_file
+    pl_thread --> pl_setup
     pl_thread --> pl_proc
+    pl_thread --> pl_supervisor
+    pl_thread --> pl_trace
+    pl_thread --> pl_pro
+    pl_thread --> pl_init
+    pl_thread --> pl_transaction
+    pl_thread --> pl_mutex
+    pl_thread --> pl_tabling
     pl_thread --> pl_write
+    pl_thread --> pl_read
     pl_gc --> term_interface
     pl_gc --> default_term
     pl_gc --> pl_incl
@@ -1555,6 +1578,7 @@ graph LR
     pl_wam --> pl_inline
     pl_wam --> pl_prims
     pl_wam --> pl_comp
+    pl_wam --> pl_thread
     pl_wam --> pl_gc
     pl_wam --> pl_gcdriver
     pl_wam --> pl_cont
@@ -2068,9 +2092,20 @@ graph LR
     pl_undo --> pl_attvar
     pl_undo --> pl_error
     pl_undo --> pl_proc
+    pl_mutex --> term_interface
+    pl_mutex --> default_term
+    pl_mutex --> pl_incl
     pl_mutex --> SWI_Prolog
+    pl_mutex --> pl_atom
     pl_mutex --> pl_global
+    pl_mutex --> pl_inline
     pl_mutex --> pl_comp
+    pl_mutex --> pl_thread
+    pl_mutex --> pl_fli
+    pl_mutex --> pl_error
+    pl_mutex --> os_pl_option
+    pl_mutex --> os_pl_table
+    pl_mutex --> pl_setup
     pl_mutex --> pl_pro
     pl_bag --> term_interface
     pl_bag --> default_term
@@ -2579,11 +2614,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 389 | 0 | 33 | 3 | 1 |
-| refusal sites | 0 | 83 | 0 | 0 | 5 |
+| predicates (C-defined, reached by the boot) | 396 | 0 | 26 | 3 | 1 |
+| refusal sites | 0 | 84 | 0 | 0 | 6 |
 | Prolog flags | 66 | 13 | 20 | 0 | 33 |
 | VM instructions | 199 | 0 | 34 | 0 | 0 |
-| **total** | 654 | 96 | 87 | 3 | 39 |
+| **total** | 661 | 97 | 80 | 3 | 40 |
 
 #### The boot and library files
 
@@ -2591,13 +2626,13 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 
 | file | state | done | missing | platform |
 |---|---|---:|---:|---:|
-| `boot/init.pl` | loaded | 156 | 5 | 1 |
+| `boot/init.pl` | loaded | 160 | 1 | 1 |
 | `boot/load.pl` | loaded | 5 | 0 | 0 |
 | `boot/gc.pl` | loaded | 7 | 2 | 0 |
 | `boot/expand.pl` | loaded | 55 | 0 | 0 |
 | `boot/dcg.pl` | loaded | 20 | 0 | 0 |
 | `boot/license.pl` | loaded | 5 | 0 | 0 |
-| `boot/syspred.pl` | loaded | 105 | 8 | 0 |
+| `boot/syspred.pl` | loaded | 108 | 5 | 0 |
 | `boot/messages.pl` | loaded | 82 | 3 | 1 |
 | `boot/toplevel.pl` | loaded | 90 | 9 | 2 |
 | `boot/attvar.pl` | loaded | 29 | 0 | 0 |
@@ -2627,9 +2662,9 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
 | AR1 | 27 | 26 | 1 | `A_ADD`, `A_DOUBLE`, `A_ENTER`, `A_EQ`, `A_FIRSTVAR_IS`, `A_FUNC`, `A_FUNC0`, `A_FUNC1`, … +19 |
-| TH1 | 20 | 17 | 3 | `$engine_create/3`, `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `$sig_unblock/0`, `engine_next/2`, `is_engine/1`, `message_queue_create/1`, … +12 |
 | ENC1 | 16 | 0 | 16 | `refusal set_stream/2's unicode_atoms(nfc)`, `refusal open/4's unicode_atoms(Mode) option`, `refusal string("open/4 with the stream encoding …`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, `refusal PL_mb_text of $(text.encoding)`, … +8 |
 | LB3 | 14 | 0 | 14 | `refusal QLF predicate $close_wic/0`, `refusal QLF predicate $file_hash/2`, `refusal QLF predicate $map_id/2`, `refusal QLF predicate $open_wic/2`, `refusal QLF predicate $qlf_close/0`, `refusal QLF predicate $qlf_current_source/1`, `refusal QLF predicate $qlf_dependency/1`, `refusal QLF predicate $qlf_is_compatible/1`, … +6 |
+| TH1 | 13 | 10 | 3 | `$engine_create/3`, `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `engine_next/2`, `is_engine/1`, `set_thread/2`, `thread_property/2`, … +5 |
 | ZIP1 | 13 | 0 | 13 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal zipClose and unzClose of a zipper (pl-zi…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal unzOpen2_64: a zip reader needs minizip …`, `refusal zipOpen2_64: a zip writer needs minizip …`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, … +5 |
 | DBG1 | 11 | 10 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `notrace/0`, `prolog_choice_attribute/3`, `prolog_frame_attribute/3`, `trace/0`, … +3 |
 | REFUSED | 10 | 6 | 4 | `B_SMALLINTW`, `B_THROW`, `H_SMALLINTW`, `L_SMALLINTW`, `T_SMALLINTW`, `T_TRY_SMALLINTW`, `refusal the size and base of the C stack ('getrl…`, `refusal the fatal-signal handler of os/pl-cstack…`, … +2 |
@@ -2651,7 +2686,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
 | WRAP1 | 1 | 0 | 1 | `refusal freeCodesDefinition! of a wrapped predic…` |
-| NO OWNER | 39 | 21 | 18 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag set_arith_flag (pl-arith.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, … +31 |
+| NO OWNER | 40 | 21 | 19 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag set_arith_flag (pl-arith.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, … +32 |
 
 #### Missing and refused per category
 
@@ -2660,8 +2695,8 @@ xychart-beta
     title "R2: missing (bars) and refused (line) rows"
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
-    bar [33, 0, 20, 34]
-    line [0, 83, 13, 0]
+    bar [26, 0, 20, 34]
+    line [0, 84, 13, 0]
 ```
 
 <!-- END GENERATED R2 status -->
