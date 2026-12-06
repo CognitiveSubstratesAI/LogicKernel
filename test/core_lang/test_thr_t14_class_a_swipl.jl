@@ -1,4 +1,4 @@
-# ORIGINAL: LK-ONLY — the per-thread definitions of THR-T14 (pl-thread.c new_ldef_vector/registerLocalDefinition/unregisterLocalDefinition/free_ldef_vector/destroyLocalDefinitions/localiseDefinition/cleanupLocalDefinitions, pl-wam.c localDefinition/destroyLocalDefinition/getLocalProcDefinition/getProcDefinitionForThread, pl-proc.c '$local_definitions'/2). The shape of the answers of '$local_definitions'/2 comes from swipl 10.1.20 (pin build, `swipl -q -g t -t halt`): a thread_local predicate p/1 with two clauses in the main thread, one in the thread w1, none in w2 (it called nothing), none in w3 (it called p(_), which failed: an instance without clauses), three in w4, answered `[main-2,w1-1,w4-3]` (ThreadId-ClauseCount, thread ids by number, an instance without clauses is left out); a dynamic predicate q/1 that is not thread-local made the call fail; after retractall(p(_)) in the main thread the answer was `[w1-1,w4-3]`, after the four threads were joined `[]`; with an unbound head the call fails. Hand-written (swipl cannot answer): the structure of the vector and the chain (kernel-internal), the cleanup at thread end seen through the kernel's records, the numbers of thread ids (the test derives them from the thread table). The predicate is made thread-local by `setThreadLocalDefinition!` and a hand-set `local_` vector: the switch of that function is THR-T15. Nothing prints in a thread.
+# ORIGINAL: LK-ONLY — the per-thread definitions of THR-T14 (pl-thread.c new_ldef_vector/registerLocalDefinition/unregisterLocalDefinition/free_ldef_vector/destroyLocalDefinitions/localiseDefinition/cleanupLocalDefinitions, pl-wam.c localDefinition/destroyLocalDefinition/getLocalProcDefinition/getProcDefinitionForThread, pl-proc.c '$local_definitions'/2). The shape of the answers of '$local_definitions'/2 comes from swipl 10.1.20 (pin build, `swipl -q -g t -t halt`): a thread_local predicate p/1 with two clauses in the main thread, one in the thread w1, none in w2 (it called nothing), none in w3 (it called p(_), which failed: an instance without clauses), three in w4, answered `[main-2,w1-1,w4-3]` (ThreadId-ClauseCount, thread ids by number, an instance without clauses is left out); a dynamic predicate q/1 that is not thread-local made the call fail; after retractall(p(_)) in the main thread the answer was `[w1-1,w4-3]`, after the four threads were joined `[]`; with an unbound head the call fails. Hand-written (swipl cannot answer): the structure of the vector and the chain (kernel-internal), the cleanup at thread end seen through the kernel's records, the numbers of thread ids (the test derives them from the thread table). The predicate is made thread-local by `setThreadLocalDefinition!` (since THR-T15 it makes the vector itself; the helper swaps in a fresh one or drops it). Nothing prints in a thread.
 # allow-new-artifact: THR-T14, the test of the per-thread definitions
 using Test, LogicKernel
 const LK = LogicKernel
@@ -6,7 +6,7 @@ const LK = LogicKernel
 # test/core_lang/test_thr_t14_class_a_swipl.jl — what THR-T14 checks on the code (pin 18168e62):
 #   * `new_ldef_vector` (blocks 0..2 made, the others made when a thread of that range localises), the registration of `$local_definitions/2`;
 #   * `getLocalProcDefinition`/`localDefinition`/`localiseDefinition`: the instance of a thread, its flags, its place in the vector and the chain;
-#     the guard of a predicate without a vector; `getProcDefinedDefinition` routes a thread-local predicate;
+#     the guard of a predicate without the flag (the guard on the vector is gone: upstream tests the flag); `getProcDefinedDefinition` routes a thread-local predicate;
 #   * two threads: each its own instance, its own clauses; `getProcDefinitionForThread`;
 #   * `$local_definitions/2`; the cleanup of a thread that ends (`cleanupLocalDefinitions` from `freePrologThread!`); `destroyLocalDefinitions`.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
@@ -60,11 +60,11 @@ function _release(ld, alias::String)
     return ok
 end
 
-"A dynamic, thread-local predicate `name/1` (the flags by `setThreadLocalDefinition!`), with its per-thread vector when `vec`."
+"A dynamic, thread-local predicate `name/1` (the flags and the vector by `setThreadLocalDefinition!`), a fresh vector when `vec`, none otherwise."
 function _tl_pred(db, ld, name::String; vec::Bool=true)
     pr = _rproc(db, _rf(name, _rg(1)))
     @assert LK.setThreadLocalDefinition!(ld, pr.definition, true)
-    vec && (pr.definition.local_ = LK.new_ldef_vector(_R))
+    pr.definition.local_ = vec ? LK.new_ldef_vector(_R) : nothing   # the switch made a vector already; `vec=false` drops it (a hand-built state)
     return pr
 end
 "A fact `name(n)` added to the list of the definition `inst` (an instance or the predicate's own)."
@@ -126,13 +126,15 @@ end
 
 @testset "THR-T14 r03: the guards of getLocalProcDefinition" begin
     db, gd, ld = _gd_ld()
-    # thread-local, but no vector (every predicate until THR-T15): its own definition
+    # since THR-T15 the test is `P_THREAD_LOCAL` alone (pl-wam.h getProcDefinition): `setThreadLocalDefinition!` makes the vector with the flag, so a
+    # thread-local predicate always has one; a predicate that is thread-local only by its flag has none and is not asked
     pr = _tl_pred(db, ld, "t14c"; vec=false)
     @test pr.definition.local_ === nothing && (pr.definition.flags & LK.P_THREAD_LOCAL) != 0
-    @test LK.getLocalProcDefinition(gd, ld, pr.definition) === pr.definition
-    @test LK.getProcDefinedDefinition(gd, ld, pr.definition) === pr.definition
-    @test ld.thread_local_definitions === nothing
     @test LK.getProcDefinitionForThread(pr.definition, ld.thread_info.pl_tid) === nothing
+    @test ld.thread_local_definitions === nothing
+    pm = _tl_pred(db, ld, "t14c2")                          # the switch makes the vector
+    @test pm.definition.local_ !== nothing && (pm.definition.flags & LK.P_THREAD_LOCAL) != 0
+    @test LK.getLocalProcDefinition(gd, ld, pm.definition) !== pm.definition
     # a vector, but not thread-local: its own definition
     pd = _rproc(db, _rf("t14d", _rg(1)))
     @test LK.setDynamicDefinition!(pd.definition, true)
