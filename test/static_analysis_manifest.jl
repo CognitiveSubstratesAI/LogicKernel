@@ -917,6 +917,20 @@ function _manifest_index(T)
         # THR-T15 (pl-wam.h getProcDefinition)
         (LK.getProcDefinition, Tuple{GD, LD, PR}, false),
         (LK.pl_local_definitions2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # THR-T16 — the wait area and thread_wait/2 (src/pl-thread.jl)
+        (LK.new_wait_area, Tuple{}, false),
+        (LK.free_wait_area, Tuple{LK.thread_wait_area}, false),
+        (LK.free_thread_wait, Tuple{LD}, false),
+        (LK.ensure_wait_area_module, Tuple{LK.module_t{T}}, false),
+        (LK.ensure_waiting_for, Tuple{LD}, false),
+        (LK.register_waiting, Tuple{GD, LK.module_t{T}, LD}, false),
+        (LK.unregister_waiting, Tuple{GD, LK.module_t{T}, LD}, false),
+        (LK.add_wch, Tuple{LD, LK.thread_wait_channel{T}}, false),
+        (LK.add_wait_for_module, Tuple{LD, LK.module_t{T}}, false),
+        (LK.thread_wait_preds, Tuple{GD, LD, LK.module_t{T}, Int}, false),
+        (LK.unify_modified, Tuple{GD, LD, Int}, false),
+        (LK.wait_filter_satisfied, Tuple{LD}, false),
+        (LK.pl_thread_wait2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -2750,7 +2764,7 @@ function _manifest_index(T)
         (LK._clear_thread_alert!, Tuple{LD}, false),
         (
             LK.cv_timedwait,
-            Tuple{LD, LK.message_queue{T}, Threads.Condition, Union{Nothing, Float64}, Union{Nothing, Float64}},
+            Tuple{LD, Union{Nothing, LK.message_queue{T}}, Threads.Condition, Union{Nothing, Float64}, Union{Nothing, Float64}},
             false,
         ),
         (

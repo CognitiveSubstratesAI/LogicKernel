@@ -277,7 +277,7 @@ function setBuiltinPredicateProperties!(gd::PL_global_data{T})::Nothing where {T
         ("retractall", 1, ":"),
         ("clause", 2, ":?"), ("format", 2, "+:"), ("format", 3, "++:"),
         ("format_predicate", 2, "+0"), ("notrace", 1, "0"), ("with_mutex", 2, "+0"),
-        ("with_output_to", 2, "+0"), ("thread_create", 3, "0?+"), ("thread_idle", 2, "0+"),
+        ("with_output_to", 2, "+0"), ("thread_create", 3, "0?+"), ("thread_idle", 2, "0+"), ("thread_wait", 2, "0:"), ("thread_update", 2, "0:"),
         ("prolog_frame_attribute", 3, "++:"), ("compile_predicates", 1, ":"),
         ("op", 3, "++:"),
         ("current_op", 3, "++:"), ("unwrap_predicate", 2, ":?"), ("prolog_listen", 2, "+:"),
