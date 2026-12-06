@@ -752,6 +752,9 @@ function _manifest_index(T)
         # TH1-B — the lock table of the database (src/pl-thread.jl): PL_LOCK/PL_UNLOCK, holdsLock, enableThreads
         (LK.PL_LOCK, Tuple{GD, Int}, false), (LK.PL_UNLOCK, Tuple{GD, Int}, false),
         (LK.holdsLock, Tuple{GD, Int}, false), (LK.enableThreads, Tuple{LD, Bool}, false),
+        # THR-T1 — the critical count and the thread alert (src/pl-inline.jl, pl-setup.jl, pl-thread.jl)
+        (LK.is_signalled_unblocked, Tuple{LD}, true), (LK.startCritical, Tuple{LD}, true),
+        (LK.endCritical, Tuple{LD}, true), (LK.alertThread, Tuple{GD, LD}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),

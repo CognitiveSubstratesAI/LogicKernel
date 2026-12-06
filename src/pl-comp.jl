@@ -982,15 +982,14 @@ function analyseVariables2!(
     if kind(head) === EXPR
         # GC-POINT pl-comp.c:971-974 (the signal test that lets i_metacall_common and assert_term
         # serve a pending SIG_GC; the cycle test before it, :966-970, is the callers', see above)
-        #   if ( (++ci->progress%32768) == 0 && is_signalled() && !LD->critical )
+        #   if ( (++ci->progress%32768) == 0 && is_signalled_unblocked() )
         #   { nvars = CHECK_INTERRUPT;
         #     goto error_unwind;
         #   }
-        # DIVERGES: no `LD->critical` (handleSignals' DIVERGES, src/pl-setup.jl); `ci.ld` is `nothing`
-        # in a compileInfo a test builds, which never interrupts; `error_unwind` drops nothing here
+        # DIVERGES: `ci.ld` is `nothing` in a compileInfo a test builds, which never interrupts; `error_unwind` drops nothing here
         # (`ci` is dropped by the caller, which compiles again).
         ci.progress += 1
-        if ci.progress % 32768 == 0 && (sl = ci.ld) !== nothing && is_signalled(sl)
+        if ci.progress % 32768 == 0 && (sl = ci.ld) !== nothing && is_signalled_unblocked(sl)
             return Int(CHECK_INTERRUPT)                         # nvars = CHECK_INTERRUPT
         end
         if ci.islocal

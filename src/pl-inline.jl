@@ -1208,3 +1208,9 @@ end
 # `HAS_LD` always holds.
 "Is a signal pending (pl-inline.h `is_signalled`)?"
 is_signalled(ld::PL_local_data)::Bool = ld.gc.sig_pending != 0
+
+# PORT: pl-inline.h is_signalled_unblocked
+# (pl-inline.h:625-634 at the pin; THR-T1)
+# DIVERGES: the local data is an argument (`ld`); the Unix branch only (`is_signalled() && !LD->critical`).
+"Is a signal pending while the thread is not in a critical region (pl-inline.h `is_signalled_unblocked`)?"
+is_signalled_unblocked(ld::PL_local_data)::Bool = is_signalled(ld) && ld.critical == 0

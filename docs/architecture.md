@@ -9071,3 +9071,14 @@ a comment in the `.pl` program naming both. CHECKLIST: close a DIVERGES = make t
 
 Not a TAI1 difference: `parse_time/2,3` (library(date)) needs `code_type/2`, which belongs to the ENGINE unit (CT1b/CT1c); without it the call is an existence_error. With a
 shim for `code_type/2` the fuzz found 0 `parse_time` differences in about 830 cases per seed.
+
+## THR-T1 — the critical count and the thread alert (pl-setup.c, pl-inline.h, pl-thread.c at swipl-devel 18168e62; design evidence/THREADS-SCOPE/core_design.md rows R7, R8)
+
+- **Fields (struct changed).** `PL_local_data` gains `critical` (`LD->critical`), `thread_alert_type` and `thread_alert_cond` (`LD->thread.alert.type`/`.obj`), `thread_sig_head`/`thread_sig_tail`
+  (`LD->thread.sig_head`/`sig_tail`, the queue of `thread_sig`, defined in src/pl-global.jl); `ALERT_QUEUE_RD`/`ALERT_QUEUE_WR` are in src/pl-incl.jl.
+- **Functions.** `is_signalled_unblocked` (src/pl-inline.jl), `startCritical`/`endCritical` (src/pl-setup.jl); `handleSignals` returns 0 while `critical` is non-zero and the compiler's signal
+  test (src/pl-comp.jl) reads `is_signalled_unblocked`; `alertThread(gd, ld)` (src/pl-thread.jl).
+- **DIVERGES.** `alertThread` takes the local data (the thread table is a later row) and broadcasts on the condition stored in `thread_alert_cond`, after L_ALERT is released (Julia's `notify`
+  needs the condition's lock); the signal-based and message-based wakeups are not part of it. The Unix branch of `is_signalled_unblocked` only.
+- **Left to later rows.** sig_atomic/1 (src/pl-pro.jl) and the cleanup handler (src/pl-wam.jl) do not call `startCritical`/`endCritical` yet (R6); `critical` has no writer in the engine until then.
+- **Rows.** test/core_lang/test_thr_t1_class_a_swipl.jl (hand-written expected values: no Prolog-level access to these fields).
