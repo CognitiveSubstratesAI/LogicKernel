@@ -772,12 +772,15 @@ function _manifest_index(T)
         (LK.PL_thread_self, Tuple{}, false), (LK.PL_current_engine, Tuple{}, false),
         (LK.set_system_thread_id, Tuple{LK.PL_thread_info{T}}, false),
         (LK.detach_engine!, Tuple{LD}, false),
-        (LK.PL_set_engine, Tuple{LD, Nothing}, false),
+        (LK.PL_set_engine, Tuple{LD, Nothing}, false), (LK.PL_set_engine, Tuple{LD}, false),
         (LK._PL_switch_engine, Tuple{LD, Nothing}, false),
+        (LK._PL_switch_engine, Tuple{LD}, false),
         (LK._PL_reset_engine, Tuple{LD}, false),
         (LK.initialise_thread, Tuple{LK.PL_thread_info{T}}, false),
         (LK.copy_local_data!, Tuple{LD, LD, LK.PL_thread_attr}, false),
         (LK.PL_thread_attach_engine, Tuple{LD, LK.PL_thread_attr}, false),
+        (LK.PL_thread_attach_engine, Tuple{LD}, false),
+        (LK._thread_queue, Tuple{LD}, false),
         (LK.PL_thread_destroy_engine, Tuple{}, false),
         # THR-T4 — the queue table and the lookup of a queue (src/pl-thread.jl)
         (LK.queue_of_blob, Tuple{GD, T}, false),
@@ -789,6 +792,7 @@ function _manifest_index(T)
         (LK.release_message_queue, Tuple{LK.message_queue{T}}, false),
         # THR-T5 — the deadline options (src/pl-thread.jl; OPT_DOUBLE in src/os/pl-option.jl)
         (LK.process_deadline_options, Tuple{LD, Int, Bool}, false),
+        (LK.process_deadline_options, Tuple{LD, Int}, false),
         (
             LK.PL_scan_options,
             Tuple{LD, Int64, Int64, String, typeof(LK.timeout_options)},
@@ -5461,6 +5465,10 @@ _manifest_g1gc5(::Type{T}) where {T} = (
     )
 )
 
+# THR: the `free_symbol` hooks of the queue and mutex tables (src/pl-incl.jl structs; call methods in src/pl-thread.jl, src/pl-mutex.jl) are callable
+# structs: as `gc_trail_chain` below, a manifest entry cannot name an instance, so the call method is analysed through this named function, and its
+# coverage is a DISPATCH_EXEMPT row (the instance, `which`).
+_manifest_call_hook(h, args...) = h(args...)
 # G1-6a/6b: the compaction of the collector (src/pl-gccompact.jl); every entry AllocCheck-false (they build vectors and error messages).
 # `gc_trail_chain` is a callable struct: its call method is reached through an INSTANCE, and `compact_trail` with it is its own specialisation.
 # A manifest entry's first element is a `Function` or a `Type` (`ManifestEntry`), never an instance: the call method is analysed
@@ -6705,6 +6713,14 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_g1gc3b(_M2)...,
     # G1-6a/6b: the compaction of the collector (src/pl-gccompact.jl)
     _manifest_g1gc6a(_M2)...,
+    # THR (src/pl-thread.jl, src/pl-mutex.jl, src/SWI-Prolog.jl): the keyword constructor of the thread attributes, the blob payloads of queues and
+    # mutexes, the state codes of message_queue_property/2 and mutex_property/2, and the call methods of the two table hooks (all AllocCheck-false)
+    (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PL_thread_attr}}, false),
+    (LK._mqref_bytes, Tuple{Int}, false), (LK._mutexref_bytes, Tuple{Int}, false),
+    (LK._qpenc, Tuple{Int, Int, Int, Int}, false), (LK._qpdec, Tuple{Int}, false),
+    (LK._mpenc, Tuple{Int, Int, Int, Int}, false), (LK._mpdec, Tuple{Int}, false),
+    (_manifest_call_hook, Tuple{LK.QueueFreeHook, UInt64, UInt64}, false),
+    (_manifest_call_hook, Tuple{LK.MutexFreeHook, UInt64, UInt64}, false),
     # CONT1: the continuations' run side (src/pl-cont.jl, src/pl-gc.jl, src/pl-fli.jl)
     _manifest_cont(_M2)...,
     # G1-3a: the mark phase (src/pl-gcmark.jl)
@@ -7011,6 +7027,18 @@ const DISPATCH_EXEMPT = (
     ),
     (
         (LK.var"@_fcall_ndet_body", Tuple{LineNumberNode, Module}) => "a macro (the non-deterministic FRG built-ins' dispatch tree, NF4): it builds Exprs at load time; its expansion is _fcall_ndet, which is checked"
+    ),
+    (
+        (
+            LK.QueueFreeHook(Union{Nothing, LK.AbstractMessageQueue}[]),
+            Tuple{UInt64, UInt64}
+        ) => "THR: the call method of the callable struct QueueFreeHook (src/pl-thread.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
+    ),
+    (
+        (
+            LK.MutexFreeHook(Union{Nothing, LK.AbstractUserMutex}[]),
+            Tuple{UInt64, UInt64}
+        ) => "THR: the call method of the callable struct MutexFreeHook (src/pl-mutex.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
     ),
     (
         (
