@@ -64,6 +64,7 @@
     ERR_PERMISSION_SSU_DEF          # Definition def (SSU1: add_ssu_clause)
     ERR_IMPORT_PROC                 # Procedure proc, atom_t dest, atom_t old (MOD5a: import/1)
     ERR_PERMISSION_VMI              # const char *vmi (CONT1: I_YIELD outside an engine)
+    ERR_NOT_IMPLEMENTED_PROC        # const char *name, int arity (pl-util.c notImplemented)
 end
 
 # The head of upstream's `PL_error`: nothing if an exception is pending ("do not overrule older
@@ -320,15 +321,54 @@ function PL_error(ld::PL_local_data{T}, id::PL_error_code, f::Tuple{T, Int})::Bo
     h === nothing && return false
     caller, fid, except, formal, swi = h
     @assert id == ERR_NOT_EVALUABLE
-    actual = new_term_ref(ld)                                       # put_name_arity(actual, f)
-    PL_cons_functor(
-        ld, actual, _err_functor(ld, :/, 2), _err_atom(ld, f[1]), _err_int(ld, f[2])
-    )
+    actual = new_term_ref(ld)
+    put_name_arity(ld, actual, f)
     PL_cons_functor(
         ld, formal, _err_functor(ld, :type_error, 2), _err_atom(ld, mk_sym(T, :evaluable)),
         actual
     )
     return _PL_error_close!(ld, caller, fid, except, formal, swi)
+end
+
+# PORT: pl-error.c ERR_NOT_IMPLEMENTED_PROC
+# DIVERGES: `(name, arity)` is one tuple argument: the form `(pred, arity, msg, id, name::String, arity::Int)` is the
+# `ERR_SYSCALL` method's signature.
+"""
+    PL_error(ld, ERR_NOT_IMPLEMENTED_PROC, (name, arity)) -> false
+
+Raise `error(not_implemented(procedure, Name/Arity), context(Caller, _))` for the procedure `name/arity` (pl-error.c
+`ERR_NOT_IMPLEMENTED_PROC`; the caller of `notImplemented`, pl-util.c).
+"""
+function PL_error(
+    ld::PL_local_data{T}, id::PL_error_code, f::Tuple{String, Int}
+)::Bool where {T}
+    h = _PL_error_open(ld)
+    h === nothing && return false
+    caller, fid, except, formal, swi = h
+    @assert id == ERR_NOT_IMPLEMENTED_PROC
+    na = new_term_ref(ld)                       # PL_FUNCTOR, FUNCTOR_divide2, PL_CHARS, name, PL_INT, arity
+    PL_cons_functor(
+        ld, na, _err_functor(ld, :/, 2), _err_atom(ld, mk_sym(T, Symbol(f[1]))),
+        _err_int(ld, f[2])
+    )
+    PL_cons_functor(                            # PL_FUNCTOR, FUNCTOR_not_implemented2, PL_ATOM, ATOM_procedure
+        ld, formal, _err_functor(ld, :not_implemented, 2),
+        _err_atom(ld, mk_sym(T, :procedure)), na
+    )
+    return _PL_error_close!(ld, caller, fid, except, formal, swi)
+end
+
+# PORT: pl-error.c put_name_arity
+# DIVERGES: the functor `f` is its name and arity, `(name, arity)`, as the `ERR_NOT_EVALUABLE` code takes it.
+"Make term reference `t` hold `Name/Arity` of the functor `f` (pl-error.c); false if the term references cannot be made."
+function put_name_arity(ld::PL_local_data{T}, t::term_t, f::Tuple{T, Int})::Bool where {T}
+    a = PL_new_term_refs(ld, 2)
+    if a != 0
+        PL_put_atom(ld, a, f[1])
+        return PL_put_integer(ld, a + 1, f[2]) &&
+            PL_cons_functor(ld, t, _err_functor(ld, :/, 2), a, a + 1)
+    end
+    return false
 end
 
 # PORT: pl-error.c rewrite_callable
@@ -940,6 +980,28 @@ PL_domain_error(ld::PL_local_data{T}, expected::String, actual::term_t) where {T
 "Raise `resource_error(Resource)` (pl-error.c `PL_resource_error`); false."
 PL_resource_error(ld::PL_local_data{T}, resource::String) where {T} =
     PL_error(ld, "", 0, "", ERR_RESOURCE, mk_sym(T, Symbol(resource)))
+
+# PORT: pl-error.c PL_instantiation_error
+# DIVERGES: `actual` is read by nothing, as upstream (`(void)actual`); `valid_term_t` is a debug check of the C API.
+"Raise `instantiation_error` (pl-error.c `PL_instantiation_error`); false."
+PL_instantiation_error(ld::PL_local_data{T}, actual::term_t) where {T} =
+    PL_error(ld, ERR_INSTANTIATION)
+
+# PORT: pl-error.c PL_uninstantiation_error
+"Raise `uninstantiation_error(Actual)` (pl-error.c `PL_uninstantiation_error`); false."
+PL_uninstantiation_error(ld::PL_local_data{T}, actual::term_t) where {T} =
+    PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 0, actual)
+
+# PORT: pl-error.c PL_no_memory
+"Raise `resource_error(memory)` (pl-error.c `PL_no_memory`); false."
+PL_no_memory(ld::PL_local_data{T}) where {T} =
+    PL_error(ld, "", 0, "", ERR_RESOURCE, mk_sym(T, :memory))
+
+# PORT: pl-error.c fits_size
+# DIVERGES: the 64-bit arm only (`#define fits_size(v) true`, pointers of 8 bytes); upstream's 32-bit function raises
+# `representation_error(size_t)` for a value past `UINTPTR_MAX`.
+"Whether the 64-bit value `val` fits a `size_t` (pl-error.c): always, where `size_t` has 64 bits."
+fits_size(val::Int64)::Bool = true
 
 # ── the errno-driven codes (Y1) ─────────────────────────────────────────────────────────────────
 # ORIGINAL (Y1): the Linux `errno` values that `ERR_FILE_OPERATION` and `ERR_SYSCALL` test (errno.h; the

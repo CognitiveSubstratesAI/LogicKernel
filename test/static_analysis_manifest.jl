@@ -1901,6 +1901,15 @@ function _manifest_index(T)
         (LK.PL_type_error, Tuple{LD, String, Int}, false),
         (LK.PL_domain_error, Tuple{LD, String, Int}, false),
         (LK.PL_resource_error, Tuple{LD, String}, false),   # group F (D-0123): enterPortray
+        # SURGE-S18 (pl-error.c, pl-util.c)
+        (LK.PL_instantiation_error, Tuple{LD, Int}, false),
+        (LK.PL_uninstantiation_error, Tuple{LD, Int}, false),
+        (LK.PL_no_memory, Tuple{LD}, false),
+        (LK.put_name_arity, Tuple{LD, Int, Tuple{T, Int}}, false),
+        (LK.PL_error, Tuple{LD, LK.PL_error_code, Tuple{String, Int}}, false),
+        (LK.notImplemented, Tuple{LD, String, Int}, false),
+        (LK.isUserSystemPredicate, Tuple{GD, D}, false),
+        (LK.fits_size, Tuple{Int64}, true),
         (LK.PL_is_variable, Tuple{LD, Int}, false),   # L1c: the cold export (words: L1d/L1e)
         (LK.PL_unify, Tuple{LD, Int, Int}, false),
         (LK.PL_unify_atomic, Tuple{LD, Int, T}, false),
