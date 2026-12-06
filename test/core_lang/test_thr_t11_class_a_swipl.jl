@@ -15,7 +15,8 @@ include(joinpath(@__DIR__, "rules_common.jl"))
 # a booted database with the test's predicates, its engine attached to the calling task as the main thread, with an open foreign frame
 #   t11_loop(N)  :- N1 is N+1, t11_loop(N1).          % an endless loop that allocates nothing that lasts
 #   t11_run      :- catch(t11_loop(0), t11_stop, true).
-#   t11_wait     :- catch(thread_get_message(t11_go), t11_stop, true).
+#   t11_wait     :- catch((thread_send_message(main, t11_ready), thread_get_message(t11_go)), t11_stop, true).
+#                   (the ready message: a signal that arrives before catch/3 is entered is served at its call, outside the catch)
 #   t11_count(0).  t11_count(N) :- N > 0, M is N-1, t11_count(M).
 function _gd_ld()
     db = _RDB()
@@ -34,7 +35,13 @@ function _gd_ld()
         db,
         _rs("t11_wait"),
         _rf(
-            "catch", _rf("thread_get_message", _rs("t11_go")), _rs("t11_stop"), _rs("true")
+            "catch",
+            _rconj(
+                _rf("thread_send_message", _rs("main"), _rs("t11_ready")),
+                _rf("thread_get_message", _rs("t11_go"))
+            ),
+            _rs("t11_stop"),
+            _rs("true")
         )
     )
     _radd!(db, _rf("t11_count", _rg(0)))
@@ -94,6 +101,27 @@ function _run(gd, ld, goal::_R)::Bool
     return LK.callProlog(gd, ld, LK.MODULE_user(gd).index, g, LK.PL_Q_PASS_EXCEPTION)
 end
 
+# the same, with `alerted` cleared AFTER the query is opened: PL_open_query ends in updateAlerted (pl-wam.c:3115), which would give a bit lost
+# before the call back; this is the lost update of another thread's read-modify-write, inside the run
+function _run_lost(gd, ld, goal::_R)::Bool
+    name, n = _rfunctor(goal)
+    proc = LK.lookupProcedure(name, n, LK.MODULE_user(gd))
+    fid = LK.PL_open_foreign_frame(ld)
+    args = LK.PL_new_term_refs(ld, n)
+    pvm = LK.PutVarMap()
+    for i in 1:n
+        LK.putSlotValue!(ld, args + i, child(goal, i + 1), pvm)
+    end
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, proc, args
+    )
+    ld.alerted = Int32(0)
+    rc = LK.PL_next_solution(gd, ld, qid)
+    LK.PL_close_query(ld, qid)
+    LK.PL_discard_foreign_frame(ld, fid)
+    return rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
+end
+
 _ended(info)::Bool =
     timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
     !istaskfailed(info.tid::Task)
@@ -119,6 +147,7 @@ end
 @testset "THR-T11 r02: a signal wakes a thread blocked in thread_get_message and the goal runs before the wait returns (pl-thread.c:1831-1893, 5081)" begin
     gd, ld = _gd_ld()
     info = _spawn(gd, ld, _rs("t11_wait"), "t11b")
+    @test _got(ld, "t11_ready")                                 # the catch/3 is installed and the thread is on its way to the wait
     ok, _ = _call(ld, _SIGNAL, _rs("t11b"), _stopgoal("t11_woke"))
     @test ok
     @test _got(ld, "t11_woke")
@@ -143,15 +172,13 @@ end
     # between the multiples: the bit is lost, a run of 10 calls from inference 0 never reaches 2^14, the signal stays queued
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _sendgoal("t11_heal"))
     @test ok && LK.is_signalled(ld)
-    ld.alerted = Int32(0)                                       # the lost update of another thread's read-modify-write
-    ld.statistics.inferences = 0
-    @test _run(gd, ld, _rf("t11_count", _rg(10)))
+    ld.statistics.inferences = 0                                # the bit is lost inside the run (`_run_lost`: another thread's read-modify-write)
+    @test _run_lost(gd, ld, _rf("t11_count", _rg(10)))
     @test ld.statistics.inferences >= 10 && ld.statistics.inferences < 16384
     @test LK.is_signalled(ld) && !_peek(ld, "t11_heal")
     # across a multiple: the same run starts 3 inferences below 2^14, the counter test fires, the poll serves the signal
-    ld.alerted = Int32(0)
     ld.statistics.inferences = 16384 - 3
-    @test _run(gd, ld, _rf("t11_count", _rg(10)))
+    @test _run_lost(gd, ld, _rf("t11_count", _rg(10)))
     @test ld.statistics.inferences >= 16384
     @test _got(ld, "t11_heal")
     @test ld.thread_sig_head === nothing && !LK.is_signalled(ld) && ld.critical == 0
@@ -162,9 +189,8 @@ end
     ok, _ = _call(ld, _SIGNAL, _rs("main"), _sendgoal("t11_crit"))
     @test ok
     ld.critical = 1
-    ld.alerted = Int32(0)
     ld.statistics.inferences = 16384 - 3
-    @test _run(gd, ld, _rf("t11_count", _rg(10)))
+    @test _run_lost(gd, ld, _rf("t11_count", _rg(10)))
     @test !_peek(ld, "t11_crit") && ld.thread_sig_head !== nothing    # handleSignals returned 0 and left the signal queued
     @test (ld.alerted & LK.ALERT_SIGNAL) != 0                   # the safepoint re-armed the bit
     ld.critical = 0
