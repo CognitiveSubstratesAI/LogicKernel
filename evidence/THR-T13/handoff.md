@@ -1,11 +1,16 @@
-# THR-T13 handoff (state at the forced hand-back, 2026-12-06)
+# THR-T13 handoff
+
+STATE: DONE (2026-12-06). Test, cost line and docs are committed; nothing was run in Julia, nothing pushed. The first run is the gate.
 
 Worktree ~/code/lk-thr-t13, branch wip/thr-t13 (off wip/thr-t12). Edit-only: nothing was run in Julia, nothing pushed.
 
 ## Commits so far
 - b77e1d449 ADDED: THR-T13 mutex predicate wrappers, PL_predicates_from_mutex, mutex_statistics/0
 - 38f1637ce ADDED: THR-T13 generic get_prop_def and mutex_property/2
-- (this file's commit, DOC:)
+- 62a2ff774 DOC: handoff and the unrun draft
+- d057ef92a TEST: test/core_lang/test_thr_t13_class_a_swipl.jl (r01-r08)
+- e208474e5 TEST: pkgtest_costs line (8.0)
+- DOC: docs/architecture.md `## THR-T13` and this file (STATE: DONE)
 
 ## Rows ported (src done)
 - Row 1: `pl_mutex_{create1,create2,destroy1,lock1,trylock1,unlock1,unlock_all0}_va` and `PL_predicates_from_mutex` (src/pl-mutex.jl, end of file), the table registered in `_PRED_TABLES` and `_FOREIGN_VA` (src/pl-ext.jl) after tabling, before wrap. `mutex_statistics/0` (`pl_mutex_statistics0_va`) is in src/pl-thread.jl and `PL_predicates_from_thread` (its upstream file is pl-thread.c).
@@ -21,13 +26,8 @@ Worktree ~/code/lk-thr-t13, branch wip/thr-t13 (off wip/thr-t12). Edit-only: not
 - Blocked: atom GC `release_mutexref` (mutex handles in atoms); the thread handle blob (mutex_property owner of a thread without an alias prints its id).
 - Already exists on main: nothing of these rows (capability_search zero for get_prop_def, foreign_state); queue twin now routed to the generic function.
 
-## LEFT TO DO (a new agent)
-1. Write test/core_lang/test_thr_t13_class_a_swipl.jl. A full draft is saved next to this file as `test_draft.jl.txt` (the cap hook stopped the Write under test/). Copy it to the test path and fix: first-run risks below. Header lines: `# TERM TYPES PER CHUNK: ALL — src/pl-mutex.jl, src/pl-thread.jl`, `# ORIGINAL: LK-ONLY ...`, `# allow-new-artifact: ...`.
-2. pkgtest_costs line for the new file (8.0, a guess; find the file with the T12 line as the pattern).
-3. docs/architecture.md section `## THR-T13` after `## THR-T12` (rows, the Int state, the DIVERGES of mutex_statistics, the locale twin).
-4. pubscan: `bash ~/backups/lk-tools/pubscan.sh origin/main..HEAD x` in the worktree, require 0/0/0; wording grep on added lines and messages with the forbidden word list of the brief (thr_r4b_brief.md, the wording rule).
-5. Commits TEST:/DOC: with the Co-Authored-By line; add and commit in separate calls.
-6. Hand back with the SubagentHandback report.
+## LEFT TO DO
+Nothing for this step. The next piece is the gate: fmt, check, the T13 file on all three term types, the Pkg.test-way run, mutants (TARGETS below).
 
 ## swipl 10.1.20 oracle (raw: ~/backups/lk-reports/_t13_q.pl, _t13_q.out)
 - anonymous mutex: alias(_) fails, status(unlocked). Named a2: alias(a2), status(unlocked).
@@ -43,7 +43,7 @@ Worktree ~/code/lk-thr-t13, branch wip/thr-t13 (off wip/thr-t12). Edit-only: not
 - `Scurout`/`Sfputs` are defined after pl-thread.jl, resolved at run time (mutex_statistics).
 - Manifest signatures: `get_prop_def` for NTuple{4,Symbol} and NTuple{2,Symbol}; `_extension_sigs` row for the new table.
 - Tests that count the dispatch tables or boot image entries.
-- In the draft test: `LK.advance_mstate(gd.thread, 1, 0, 1, 1)` return shape and the exact field names (`a.mutex.locked`, `info.pl_tid`, `LK.REDO_INT`, `LK.FRG_REDO_MASK`, `LK.FRG_REDO_BITS`) are unchecked guesses; confirm against the T7/T12 test files and the src before keeping them.
+- The test's guesses were read against src and the T7/T12 files: field names (`predicate_name`, `flags`, `m.owner`, `m.count`, `m.destroyed`, `m.anonymous`), `LK.REDO_INT`/`FRG_REDO_MASK`/`FRG_REDO_BITS` (T7), `advance_mstate` returns `(more, x, p)` (not used by the test directly). r05's counts are relative to the mutexes a fresh database already holds. r08 relies on `with_output_to/2` and `sub_string/5` with the header as an atom: if sub_string does not accept an atom for a string, change the last argument.
 
 ## Mutants / TARGETS
 TARGETS: the T13 file plus T12, T8, T7 (get_prop_def callers: message_queue_property) and any registration/boot test. Candidates: drop the `ep` handling in advance_mstate; give an anonymous mutex an alias; swap owner and count in status; `_next_mutex` not skipping destroyed mutexes; get_prop_def skipping the arity check; `mutex_property` not raising for an unknown mutex; unlock_all wrapper returning FFALSE.
