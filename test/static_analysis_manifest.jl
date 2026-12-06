@@ -902,6 +902,19 @@ function _manifest_index(T)
         (LK._next_mutex, Tuple{LK.thread_state{T}, Int}, false),
         (LK.advance_mstate, Tuple{LK.thread_state{T}, Int, Int, Int, Int}, false),
         (LK.pl_mutex_property2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # THR-T14 — per-thread definitions (src/pl-thread.jl, src/pl-wam.jl, src/pl-proc.jl)
+        (LK.new_ldef_vector, Tuple{Type{T}}, false),
+        (LK.registerLocalDefinition, Tuple{LD, D}, false),
+        (LK.unregisterLocalDefinition, Tuple{D, LD}, false),
+        (LK.free_ldef_vector, Tuple{LK.local_definitions{D}}, false),
+        (LK.destroyLocalDefinitions, Tuple{GD, D}, false),
+        (LK.localiseDefinition, Tuple{GD, LD, D}, false),
+        (LK.cleanupLocalDefinitions, Tuple{GD, LD}, false),
+        (LK.localDefinition, Tuple{GD, LD, D}, false),
+        (LK.destroyLocalDefinition, Tuple{GD, D, Int}, false),
+        (LK.getLocalProcDefinition, Tuple{GD, LD, D}, false),
+        (LK.getProcDefinitionForThread, Tuple{D, Int}, false),
+        (LK.pl_local_definitions2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -6827,6 +6840,12 @@ const SPAN_CALLEE_EXEMPT = [
         "V5c: the first call of an undefined predicate, once per predicate (pl-wam.c getProcDefinedDefinition, called from I_LCALL; " *
         "pl-proc.c trapUndefined: autoImport, since AUTOLOAD1 A3 the autoloader's query, the S_UNDEF supervisor); a call of the loop " *
         "since A3 (pl-wam.jl I_LCALL), where `autoImport` was one before"
+    ),
+    (
+        LK.localDefinition,
+        :cold,
+        "THR-T14 (R12 (a), D-1271): a thread's first call of a thread-local predicate, once per (predicate, thread), via getLocalProcDefinition " *
+        "in getProcDefinedDefinition (I_LCALL, depart_alerted); localiseDefinition allocates; the bench decides later"
     ),
     (
         LK.discardChoicesAfter,
