@@ -550,8 +550,8 @@ const PL_ldata = :LogicKernel_PL_ldata
 "The local data the calling Julia task is attached with, or `nothing` (pl-thread.h `GLOBAL_LD`)."
 function GLOBAL_LD()::Union{Nothing, AbstractLocalData}
     s = current_task().storage
-    s === nothing && return nothing
-    ld = get(s::IdDict{Any, Any}, PL_ldata, nothing)
+    s isa AbstractDict || return nothing
+    ld = get(s, PL_ldata, nothing)
     return ld isa AbstractLocalData ? ld : nothing
 end
 
