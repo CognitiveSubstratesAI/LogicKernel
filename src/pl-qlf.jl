@@ -456,6 +456,116 @@ function compileFile_leaves(at::NTuple{4, Int}, nfiles::Int)::NTuple{4, Int}
     )
 end
 
+# ── helpers of the state file's reader and writer (QLF-1; the state itself, `wic_state`, is not here) ──
+
+# PORT: pl-qlf.c freeXRSymbol
+# (swipl-devel 18168e629eab, src/pl-qlf.c:2407-2418)
+# DIVERGES: the kernel has no atom GC, so there is no reference count to release: `PL_unregister_atom` is left out and the
+# call only decodes the key as upstream does (an atom key is tagged with bit 0 in `savedXRTable`). Nothing is stored in a table
+# with a `free_symbol` callback here (src/os/pl-table.jl keeps none), so nothing calls this function yet.
+"The free callback of an entry of the saved-XR table (pl-qlf.c): an atom key (tag bit 0) would be unregistered; no atom GC, nothing to do."
+function freeXRSymbol(name::UInt64, value::UInt64)::Nothing
+    w = name
+    if (w & UInt64(0x1)) != 0
+        w &= ~UInt64(0x1)
+        isAtomW(w)          # PL_unregister_atom(word2atom(w)): no atom GC
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c freeMapping
+# (swipl-devel 18168e629eab, src/pl-qlf.c:4380-4386)
+# DIVERGES: as `freeXRSymbol`: `PL_unregister_atom` of an atom `id_from` and `id_to` is left out (no atom GC); nothing calls this
+# function until the `idMap` table of a state exists.
+"The free callback of an entry of a state's id mapping (pl-qlf.c): atom ids would be unregistered; no atom GC, nothing to do."
+function freeMapping(name::UInt64, value::UInt64)::Nothing
+    id_from = name
+    id_to = value
+    isAtomW(id_from)        # PL_unregister_atom(word2atom(id_from))
+    isAtomW(id_to)          # PL_unregister_atom(word2atom(id_to))
+    return nothing
+end
+
+# PORT: pl-qlf.c mp_cpsign
+# (swipl-devel 18168e629eab, src/pl-qlf.c:1196-1199)
+"`mpsize` with the sign of `hdrsize`: positive for a header size of 0 or more, negated otherwise (pl-qlf.c)."
+mp_cpsign(hdrsize::Int64, mpsize::Int32)::Int32 = hdrsize >= 0 ? mpsize : -mpsize
+
+# PORT: pl-qlf.c mpz_hdr_size
+# (swipl-devel 18168e629eab, src/pl-qlf.c:1175-1189)
+# DIVERGES: GMP's `mpz_t` is a Julia `BigInt`, built by value: the C sets `mpz->_mp_size` and `mpz->_mp_alloc` (both the limb
+# count) and returns the word count through `*wszp`; this returns the pair `(limpsize, wsize)` and the caller makes the number.
+# `sizeof(mp_limb_t)` and `sizeof(word)` are both 8 (a 64-bit build). `(int) limpsize` is kept as an `Int32`.
+"""
+    mpz_hdr_size(hdrsize) -> (limpsize, wsize)
+
+The number of GMP limbs (`limpsize`, what upstream stores in `_mp_size` and `_mp_alloc`) and of words (`wsize`) the `|hdrsize|`
+bytes of a saved big integer occupy (pl-qlf.c).
+"""
+function mpz_hdr_size(hdrsize::Int64)::Tuple{Int32, Int}
+    size = hdrsize >= 0 ? hdrsize : -hdrsize
+    limbsize = sizeof(UInt64)                                  # sizeof(mp_limb_t)
+    wordsize = sizeof(word)                                    # sizeof(word)
+    limpsize = fld(size + limbsize - 1, limbsize)
+    wsize = fld(limpsize * limbsize + wordsize - 1, wordsize)
+    return (Int32(limpsize), Int(wsize))
+end
+
+# PORT: pl-qlf.c qlfCleanup
+# (swipl-devel 18168e629eab, src/pl-qlf.c:4827-4852)
+# DIVERGES: `LD->qlf.write_state` is always NULL (LD2: `ld.qlf_write_state` is typed `Nothing`), so the loop that prints
+# `qlf(removed_after_error(File))`, removes the half-written file and frees each state never runs; the `getstr_buffer`
+# (a `malloc`ed buffer of `qlfGetString`) does not exist: strings are Julia's.
+"Release what an aborted state file leaves behind (pl-qlf.c): with no state and no string buffer, nothing."
+function qlfCleanup(ld::PL_local_data{T})::Nothing where {T}
+    ld.qlf_write_state === nothing || error("qlfCleanup: a QLF state cannot exist (LD2)")
+    return nothing
+end
+
+# ORIGINAL (QLF-1): the entry `loadWicFile` calls. Upstream's `loadWicFromStream` (pl-qlf.c:995-1010) builds a `wic_state`
+# (`pushXrIdTable`, `loadWicFd`, `popXrIdTable`), none of which this file has: the QLF reader is refused by name (LD2). It is
+# the same refusal as the predicates' (`_qlf_refused`); the full row is blocked on the reader chain (wip/qlf3: `wic_state`,
+# `pushXrIdTable`, `loadWicFd`).
+"Load the intermediate code state `fd` holds, `rcpath` its file name (pl-qlf.c `loadWicFromStream`): refused, the reader is not here."
+function loadWicFromStream(
+    ::Type{T}, rcpath::String, fd::IOSTREAM
+)::Bool where {T}
+    throw(
+        NotPortedError{T}(
+            mk_sym(T, :loadWicFromStream),
+            "loading the QLF file $rcpath",
+            "QLF-1: the reader is not ported"
+        )
+    )
+end
+
+# PORT: pl-qlf.c loadWicFile
+# (swipl-devel 18168e629eab, src/pl-qlf.c:1012-1027)
+# DIVERGES: `Sopen_file` returns `(stream, errno)`; `warning()` is `warning(gd, ld, text)` with the text formatted by the
+# caller and `OsError()` is `strerror(errno)`; the database and the local data are arguments. `loadWicFromStream` is the
+# refusal above.
+"""
+Open the QLF file `file` (binary) and load it through `loadWicFromStream`, closing it after; false, with a warning
+`Cannot open Quick Load File FILE: REASON`, when it cannot be opened (pl-qlf.c).
+"""
+function loadWicFile(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, file::String
+)::Bool where {T}
+    fd, errno = Sopen_file(file, "rb")                         # Sopen_file(file, "rb" TRACK_POS)
+    if fd === nothing
+        warning(gd, ld, "Cannot open Quick Load File $file: $(Base.Libc.strerror(errno))")
+        return false
+    end
+
+    rval = try
+        loadWicFromStream(T, file, fd)
+    finally
+        Sclose(fd)
+    end
+
+    return rval
+end
+
 # ── the predicates of pl-qlf.c (BeginPredDefs(wic), pl-qlf.c:4953-4976) ───────────────────────────────
 
 # The eight write-side predicates take upstream's NULL-state branch (`LD->qlf.write_state` is NULL: LD2). Each is

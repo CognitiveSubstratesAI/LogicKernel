@@ -3624,6 +3624,10 @@ _index_entry_points(T) = (
         false
     ),
     (LK._qlf_refused, Tuple{Type{T}, String, Int}, false),
+    # QLF-1: the state file's helpers (src/pl-qlf.jl)
+    (LK.qlfCleanup, Tuple{LK.PL_local_data{T}}, false),
+    (LK.loadWicFromStream, Tuple{Type{T}, String, LK.IOSTREAM}, false),
+    (LK.loadWicFile, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, String}, false),
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.control_t{T}}, false) for
         f in (
@@ -5447,6 +5451,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.condc, Tuple{}, false),
     (LK.qlfEndPart, Tuple{Nothing}, false),
     (LK.addDirectiveWic, Tuple{Nothing, Int}, false),
+    # QLF-1: the helpers of pl-qlf.c that name no term type (src/pl-qlf.jl)
+    (LK.freeXRSymbol, Tuple{UInt64, UInt64}, false),
+    (LK.freeMapping, Tuple{UInt64, UInt64}, false),
+    (LK.mp_cpsign, Tuple{Int64, Int32}, false),
+    (LK.mpz_hdr_size, Tuple{Int64}, false),
     # TABINT-STATIC1: the NULL methods of the TB6/TB7 chain walks (the Aqua unbound-parameter split; type-free, so listed once)
     (LK.idg_set_lingering_sizeof, Tuple{Nothing}, false),
     (LK.mdep_empty_queues, Tuple{Nothing}, false),
