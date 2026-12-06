@@ -12,9 +12,10 @@
 # unknown option ignored, warned about or a `domain_error`, as the flags or the `unknown_option`
 # flag say (swipl 10.1.16's default: `ignore`). NOT PORTED: option DICTS (`dict_options`: the kernel
 # reads no dicts, R1d), the option types no specification uses yet (`OPT_UINT64`,
-# `OPT_SIZE`, `OPT_STRING`, `OPT_LOCALE`) — reaching one is an assertion, as upstream's
+# `OPT_STRING`, `OPT_LOCALE`) — reaching one is an assertion, as upstream's
 # `assert(0)` for an unknown type. `OPT_DOUBLE` since THR-T5 (the `timeout` and `deadline` options of
-# thread_send_message/3 and thread_get_message/3, `timeout_options` in src/pl-thread.jl).
+# thread_send_message/3 and thread_get_message/3, `timeout_options` in src/pl-thread.jl); `OPT_SIZE` since THR-T6 (the
+# `max_size` option of message_queue_create/2).
 
 # PORT: pl-option.c MAXOPTIONS
 "The most specifications a table may hold (pl-option.c)."
@@ -27,7 +28,9 @@ HAS_OPT_MODE(f::Int, m::Int)::Bool = (f & OPT_UNKNOWN_MASK) == m
 # PORT: pl-option.c get_optval
 # DIVERGES: returns `(ok, value)` — a `Bool`, an `Int`, an atom or a term reference — where upstream
 # writes through the specification's pointer (`optvalue`); the types listed in the file's header
-# are left out (see there). An `OPT_DOUBLE` is a `Float64` (a rational or an integer is converted by `PL_get_float_ex`).
+# are left out (see there). An `OPT_DOUBLE` is a `Float64` (a rational or an integer is converted by `PL_get_float_ex`). An `OPT_SIZE`
+# is an `Int` (the `size_t` of upstream; `PL_get_size_ex` gives `representation_error(size_t)` past `typemax(Int)`), and `OPT_INF`
+# with `inf` is `typemax(Int)` where upstream has `(size_t)-1`.
 "The value of option `spec` in term reference `val`: `(true, value)`, or `(false, nothing)` with the error raised (pl-option.c)."
 function get_optval(
     ld::PL_local_data{T}, spec::PL_option_t, val::term_t
@@ -45,6 +48,13 @@ function get_optval(
         i = PL_get_int64_ex(ld, val)
         i === nothing && return (false, nothing)
         return (true, i)
+    elseif type == OPT_SIZE
+        if (spec.type & OPT_INF) != 0 && PL_is_inf(ld, val)
+            return (true, typemax(Int))                    # *valp.sz = (size_t)-1
+        end
+        sz = PL_get_size_ex(ld, val)
+        sz === nothing && return (false, nothing)
+        return (true, sz)
     elseif type == OPT_DOUBLE
         f = PL_get_float_ex(ld, val)
         f === nothing && return (false, nothing)

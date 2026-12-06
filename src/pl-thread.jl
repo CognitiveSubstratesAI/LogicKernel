@@ -24,6 +24,8 @@
 # `ReentrantLock` and `Threads.Condition` (`cv_timedwait`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`). The queue table, the
 # thread struct, the alert channel and the predicates are written by the thread core (two stubs stand in for the alert record).
 # Since THR-T4 the queue table (`gd.thread.queue_table`, `QueueFreeHook`, `unlocked_message_queue_create`, `get_message_queue_unlocked`, `get_message_queue`, `release_message_queue`, `unify_queue`, the message-queue blob) and the queue half of `aliasThread!`'s taken-name test.
+# Since THR-T5 the deadline options (`timeout_options`, `DBL_MAX`, `process_deadline_options`).
+# Since THR-T6 the message wrappers and predicates (`thread_send_message`, `thread_get_message`, `peek_message`, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_create/1,2, message_queue_destroy/1) and `PL_predicates_from_thread` at the end of the file.
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -376,12 +378,8 @@ function pl_thread_exit1_va(
     end
 end
 
-# PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
-# DIVERGES: the ported entry only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): `thread_exit/1`."
-const PL_predicates_from_thread = (
-    PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
-)
+# `PL_predicates_from_thread` (pl-thread.c `BeginPredDefs(thread)`) is at the end of this file since THR-T6: its entries name the
+# message-queue predicates, which are defined after the queue code.
 
 # PORT: pl-thread.c _PL_mutexes as new_PL_mutexes
 # (pl-thread.c:302-337 at the pin: 30 `COUNT_MUTEX_INITIALIZER` entries, ids 0-29 of pl-thread.h:242-271)
@@ -1717,3 +1715,362 @@ function process_deadline_options(
 
     return (true, dlop, prs)
 end
+
+# ── THR-T6 (R10, first half): the message wrappers and the predicates over the queue (pl-thread.c at swipl-devel 18168e62) ──────
+#
+# The wrappers are ported from upstream over the linked-list queue of THR-QTS (the decision R10 (a)); `message_queue_property/2`,
+# `message_queue_set/2` and `is_message_queue/1` are the next step. `thread_get_message/1` and `thread_peek_message/1` read the
+# calling thread's own queue, `ld.thread_messages`; it is made by thread creation (R5) and is `nothing` for the main thread until
+# then (see `_own_queue`).
+
+# PORT: pl-thread.c thread_send_message
+# (pl-thread.c:5388-5408 at the pin)
+# DIVERGES: `create_thread_message` never fails here (see there), so `PL_no_memory()` has no branch; the answer is a `Bool`.
+"Send the term `msgterm` to the queue `queue` names, waiting while a bounded queue is full; false after a failed deadline or an error (pl-thread.c)."
+function thread_send_message(
+    ld::PL_local_data{T}, queue::term_t, msgterm::term_t,
+    deadline::Union{Nothing, Float64}, retry::Union{Nothing, Float64}
+)::Bool where {T}
+    msg = create_thread_message(ld, msgterm)
+
+    q = get_message_queue(ld, queue)
+    if q === nothing
+        free_thread_message!(msg)
+        return false
+    end
+
+    rc = wait_queue_message(ld, queue, q, msg, deadline, retry)
+    release_message_queue(q)
+
+    if !rc
+        free_thread_message!(msg)
+    end
+
+    return rc
+end
+
+# PORT: pl-thread.c thread_send_message as pl_thread_send_message2_va
+# (PRED_IMPL("thread_send_message", 2, thread_send_message, PL_FA_ISO), pl-thread.c:5412)
+"`thread_send_message(+QueueOrThread, +Term)` (pl-thread.c)."
+function pl_thread_send_message2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    return thread_send_message(ld, A1, A2, nothing, nothing) ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c thread_send_message as pl_thread_send_message3_va
+# (PRED_IMPL("thread_send_message", 3, thread_send_message, 0), pl-thread.c:5419)
+# DIVERGES: the deadline and the retry interval are the tuple `process_deadline_options` returns (see there), not the `struct timespec`s.
+"`thread_send_message(+QueueOrThread, +Term, +Options)`: options `timeout(Secs)`, `deadline(Time)`, `signals(Bool or Secs)` (pl-thread.c)."
+function pl_thread_send_message3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+
+    ok, dlop, retry_every = process_deadline_options(ld, A3)
+    return (ok && thread_send_message(ld, A1, A2, dlop, retry_every)) ? FTRUE : FFALSE
+end
+
+# ORIGINAL: `&LD->thread.messages` of the calling thread (`thread_get_message/1`, `thread_peek_message/1`). The own queue of a thread
+# is made at thread creation (R5; `ld.thread_messages` is `nothing` until then, also for the main thread), so a caller finds `nothing`
+# and raises the existence error naming the calling thread, instead of waiting on a queue that does not exist.
+function _own_queue(ld::PL_local_data{T})::Union{Nothing, message_queue{T}} where {T}
+    msgs = ld.thread_messages
+    if msgs === nothing
+        tid = PL_new_term_ref(ld)
+        tid != 0 && unify_thread_id(ld, tid) &&
+            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), tid)
+        return nothing
+    end
+    return msgs::message_queue{T}
+end
+
+# PORT: pl-thread.c thread_get_message
+# (pl-thread.c:6144-6178 at the pin)
+# DIVERGES: the deadline and the retry interval as `Union{Nothing, Float64}` (see `process_deadline_options`); the answer is a `Bool`.
+"Get the first message of the queue `queue` names that unifies with `msg`, waiting for one; false after a timeout, a failed signal or an error (pl-thread.c)."
+function thread_get_message(
+    ld::PL_local_data{T}, queue::term_t, msg::term_t,
+    deadline::Union{Nothing, Float64}, retry::Union{Nothing, Float64}
+)::Bool where {T}
+    rc = 0
+    while true
+        q = get_message_queue(ld, queue)
+        q === nothing && return false
+
+        rc = get_message!(ld, q, msg, deadline, retry)
+        release_message_queue(q)
+
+        if rc == MSG_WAIT_INTR
+            if PL_handle_signals(ld) >= 0
+                continue
+            end
+            rc = 0
+        elseif rc == MSG_WAIT_DESTROYED
+            rc = PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), queue) ? 1 : 0
+        elseif rc == MSG_WAIT_TIMEOUT
+            rc = 0
+        end
+
+        break
+    end
+
+    return rc != 0
+end
+
+# PORT: pl-thread.c thread_get_message as pl_thread_get_message1_va
+# (PRED_IMPL("thread_get_message", 1, thread_get_message, PL_FA_ISO), pl-thread.c:5431-5450)
+# DIVERGES: the calling thread's own queue is `ld.thread_messages` (see `_own_queue`).
+"`thread_get_message(?Term)`: get a message from the calling thread's own queue (pl-thread.c)."
+function pl_thread_get_message1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+
+    q = _own_queue(ld)
+    q === nothing && return FFALSE
+    rc = 0
+    while true
+        lock(q.mutex)                                   # simpleMutexLock(&LD->thread.messages.mutex)
+        try
+            rc = get_message!(ld, q, A1, nothing, nothing)
+        finally
+            unlock(q.mutex)
+        end
+
+        if rc == MSG_WAIT_INTR
+            if PL_handle_signals(ld) >= 0
+                continue
+            end
+            rc = 0
+        end
+
+        break
+    end
+
+    return rc != 0 ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c thread_get_message as pl_thread_get_message2_va
+# (PRED_IMPL("thread_get_message", 2, thread_get_message, 0), pl-thread.c:6181)
+"`thread_get_message(+Queue, ?Term)` (pl-thread.c)."
+function pl_thread_get_message2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    return thread_get_message(ld, A1, A2, nothing, nothing) ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c thread_get_message as pl_thread_get_message3_va
+# (PRED_IMPL("thread_get_message", 3, thread_get_message, 0), pl-thread.c:6189)
+"`thread_get_message(+Queue, ?Term, +Options)`: options `timeout(Secs)`, `deadline(Time)`, `signals(Bool or Secs)` (pl-thread.c)."
+function pl_thread_get_message3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+
+    ok, dlop, retry_every = process_deadline_options(ld, A3)
+    return (ok && thread_get_message(ld, A1, A2, dlop, retry_every)) ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c peek_message
+# (pl-thread.c:5114-5143 at the pin: the foreign frame is opened and, as upstream, not closed on the true path)
+"Unify `msg` with the first message of `queue` that unifies, leaving it in the queue; false when there is none (pl-thread.c)."
+function peek_message(
+    ld::PL_local_data{T}, queue::message_queue{T}, msg::term_t
+)::Bool where {T}
+    tmp = PL_new_term_ref(ld)
+    key = getIndexOfTerm(ld, msg)
+    fid = PL_open_foreign_frame(ld)
+
+    msgp = queue.head
+
+    while msgp !== nothing
+        if key != 0 && msgp.key != 0 && key != msgp.key
+            msgp = msgp.next
+            continue
+        end
+
+        if !PL_recorded(ld, msgp.message::record{T}, tmp)
+            return raiseStackOverflow(ld, GLOBAL_OVERFLOW) ? true : false
+        end
+
+        if PL_unify(ld, msg, tmp)
+            return true
+        elseif ld.exception_term != 0
+            return false
+        end
+
+        PL_rewind_foreign_frame(ld, fid)
+        msgp = msgp.next
+    end
+
+    return false
+end
+
+# PORT: pl-thread.c thread_peek_message as pl_thread_peek_message1_va
+# (PRED_IMPL("thread_peek_message", 1, thread_peek_message_1, PL_FA_ISO), pl-thread.c:5454-5464)
+# DIVERGES: a thread whose own queue is not made (`_own_queue`: R5) has nothing to peek at, so the call fails; upstream's queue of such a
+# thread is an empty one.
+"`thread_peek_message(?Term)`: look at the first message of the calling thread's own queue that unifies, without removing it (pl-thread.c)."
+function pl_thread_peek_message1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+
+    q = ld.thread_messages
+    q === nothing && return FFALSE
+    q = q::message_queue{T}
+    rc = false
+    lock(q.mutex)                                       # simpleMutexLock(&LD->thread.messages.mutex)
+    try
+        rc = peek_message(ld, q, A1)
+    finally
+        unlock(q.mutex)
+    end
+
+    return rc ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c thread_peek_message as pl_thread_peek_message2_va
+# (PRED_IMPL("thread_peek_message", 2, thread_peek_message_2, 0), pl-thread.c:6200-6211)
+"`thread_peek_message(+Queue, ?Term)` (pl-thread.c)."
+function pl_thread_peek_message2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    q = get_message_queue(ld, A1)
+    q === nothing && return FFALSE
+
+    rc = false
+    try
+        rc = peek_message(ld, q, A2)
+    finally
+        release_message_queue(q)
+    end
+    return rc ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c message_queue_create as pl_message_queue_create1_va
+# (PRED_IMPL("message_queue_create", 1, message_queue_create, 0), pl-thread.c:5753-5762)
+"`message_queue_create(?Queue)`: make a message queue, named by the atom `Queue` or, when unbound, by a new blob (pl-thread.c)."
+function pl_message_queue_create1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    gd = _query_gd(ld)
+
+    PL_LOCK(gd, L_THREAD)
+    rval = unlocked_message_queue_create(ld, A1, 0) !== nothing
+    PL_UNLOCK(gd, L_THREAD)
+
+    return rval ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c message_queue_options
+# (pl-thread.c:5764-5768 at the pin)
+"The option table of message_queue_create/2: `alias(Atom)` and `max_size(Size)` (pl-thread.c)."
+const message_queue_options = (
+    PL_option_t(:alias, OPT_ATOM),
+    PL_option_t(:max_size, OPT_SIZE),
+)
+
+# PORT: pl-thread.c message_queue_create as pl_message_queue_create2_va
+# (PRED_IMPL("message_queue_create", 2, message_queue_create2, 0), pl-thread.c:5771-5793)
+# DIVERGES: the options are the vector `PL_scan_options` returns (see there); `alias` is an atom or `nothing` (upstream: 0), `max_size` an
+# `Int` or `nothing` (upstream: a `size_t`, 0).
+"`message_queue_create(-Queue, +Options)`: options `alias(Atom)` and `max_size(Size)` (pl-thread.c)."
+function pl_message_queue_create2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+
+    vals = PL_scan_options(ld, A2, 0, "queue_option", message_queue_options)
+    vals === nothing && return FFALSE
+    alias = vals[1]
+    max_size::Int = vals[2] === nothing ? 0 : vals[2]::Int
+
+    if alias !== nothing
+        if !PL_unify_atom(ld, A1, alias::T)
+            return PL_error(ld, ERR_TYPE, mk_sym(T, :variable), A1) ? FTRUE : FFALSE
+        end
+    end
+
+    PL_LOCK(gd, L_THREAD)
+    q = unlocked_message_queue_create(ld, A1, max_size)
+    PL_UNLOCK(gd, L_THREAD)
+
+    return q !== nothing ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c message_queue_destroy as pl_message_queue_destroy1_va
+# (PRED_IMPL("message_queue_destroy", 1, message_queue_destroy, 0), pl-thread.c:5796-5832)
+# DIVERGES: `PL_unregister_atom(q->id)` is left out (the kernel has no atom GC); the queue keeps its number in `gd.thread.queue_refs`
+# (the payload of an anonymous queue's blob names it), so a destroyed anonymous queue is found, locked and refused as upstream's is.
+"`message_queue_destroy(+Queue)`: delete the named or anonymous queue, waking its waiters, who find it destroyed (pl-thread.c)."
+function pl_message_queue_destroy1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    ts = _query_gd(ld).thread
+
+    q = get_message_queue(ld, A1)
+    q === nothing && return FFALSE
+
+    if q.type == QTYPE_THREAD
+        release_message_queue(q)
+
+        return PL_error(
+            ld, "", 0, "is a thread-queue", ERR_PERMISSION, mk_sym(T, :destroy),
+            mk_sym(T, :message_queue), A1
+        ) ? FTRUE : FFALSE
+    end
+
+    lock(ts.queueTable_mutex)                           # see markAtomsMessageQueues()
+    try
+        deleteHTable(ts.queue_table::QueueTable{T}, sym_key(q.id::T))
+    finally
+        unlock(ts.queueTable_mutex)
+    end
+
+    lock(q.gc_mutex)                                    # see markAtomsMessageQueues()
+    try
+        q.destroyed = true
+    finally
+        unlock(q.gc_mutex)
+    end
+
+    if q.waiting != 0
+        cv_broadcast(q.cond_var)
+    end
+    if q.wait_for_drain != 0
+        cv_broadcast(q.drain_var::Threads.Condition)
+    end
+
+    release_message_queue(q)
+
+    return FTRUE
+end
+
+# PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
+# DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
+# the message predicates (the flags of upstream's `PRED_DEF` lines).
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1."
+const PL_predicates_from_thread = (
+    PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
+    PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
+    PL_extension("message_queue_create", 2, pl_message_queue_create2_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("thread_send_message", 2, pl_thread_send_message2_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("thread_send_message", 3, pl_thread_send_message3_va, PL_FA_VARARGS),
+    PL_extension("thread_get_message", 1, pl_thread_get_message1_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("thread_get_message", 2, pl_thread_get_message2_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("thread_get_message", 3, pl_thread_get_message3_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("thread_peek_message", 1, pl_thread_peek_message1_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("thread_peek_message", 2, pl_thread_peek_message2_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("message_queue_destroy", 1, pl_message_queue_destroy1_va, PL_FA_VARARGS | PL_FA_ISO),
+)
