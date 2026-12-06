@@ -259,11 +259,15 @@ end
 # takes no timeout, so a `Timer` notifies the condition at the deadline, as `cv_timedwait` does.
 "Take the system lock `sm`, waiting for it until `deadline`; true when taken, false at the deadline (`ETIMEDOUT`)."
 function sys_mutex_timedlock(sm::sys_mutex, deadline::Float64)::Bool
+    taken = true
     lock(sm.cond)
     try
         while sm.locked
             now = get_current_timespec()
-            timespec_cmp(now, deadline) >= 0 && return false     # ETIMEDOUT
+            if timespec_cmp(now, deadline) >= 0                  # ETIMEDOUT
+                taken = false
+                break
+            end
             timer = Timer(timespec_diff(deadline, now)) do _
                 lock(sm.cond)
                 try
@@ -278,11 +282,11 @@ function sys_mutex_timedlock(sm::sys_mutex, deadline::Float64)::Bool
                 close(timer)
             end
         end
-        sm.locked = true
-        return true
+        taken && (sm.locked = true)
     finally
         unlock(sm.cond)
     end
+    return taken                                            # one exit after the `finally` (an early `return` inside it drew JET's convert(Bool, Nothing))
 end
 
 # ORIGINAL (design R4 (a)):

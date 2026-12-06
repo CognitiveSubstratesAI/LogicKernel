@@ -760,7 +760,7 @@ function end_reconsult_proc(
         fix_attributes(gd, sf, def, r)
         reconsultFinalizePredicate(gd, ld, sf.reload::sf_reload{T}, def, r)
         if (r.flags & P_CHECK_SSU) != 0
-            check_ssu(r)
+            check_ssu(gd, ld, r)
         end
     else
         dropped_access += 1

@@ -217,8 +217,23 @@ function _dirty_registration(gd)
     erased = 0
     unregistered = 0
     stale = 0
+    # a thread-local predicate's clauses live in the per-thread instances (`def.local_`, THR-T14), each its own definition with
+    # its own erased count: they are part of the sum (upstream's GD->clauses.erased counts every definition's)
+    defs = Any[]
     for m in gd.modules, (_, proc) in m.procedures
         def = proc.definition
+        push!(defs, def)
+        if def.local_ !== nothing
+            for b in def.local_.blocks
+                block = @atomic :acquire b.v
+                block === nothing && continue
+                for d in block
+                    d === nothing || push!(defs, d)
+                end
+            end
+        end
+    end
+    for def in defs
         def in seen && continue
         push!(seen, def)
         (def.flags & LK.P_FOREIGN) != 0 && continue

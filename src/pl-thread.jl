@@ -3430,8 +3430,9 @@ end
 function freeThreadSignals(ld::PL_local_data)::Nothing
     sg = ld.thread_sig_head
     while sg !== nothing                                # for( sg = ld->thread.sig_head; sg; sg = next )
-        if sg.goal !== nothing
-            PL_erase(sg.goal)
+        goal = sg.goal
+        if goal !== nothing
+            PL_erase(goal)
         end
         sg = sg.next
     end

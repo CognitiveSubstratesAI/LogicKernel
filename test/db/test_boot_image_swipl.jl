@@ -165,7 +165,15 @@ const _BI_KERNEL_ONLY = String[]          # rows the kernel defines that swipl's
 # swipl's Prolog (foreign 0) rows the kernel lacks after the config rewrite, sorted, as the guard compares: none since TR4 made
 # system:trie_gen_compiled/2,3 in `initTries!(gd)` (pl-trie.c:5233-5243, supervisor code, no clauses)
 const _BI_KERNEL_MISSING_PROLOG = String[]
-const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns differ: "KEY swipl-cols kernel-cols" (none)
+# rows on both sides whose columns differ: "KEY swipl-flags swipl-clauses kernel-flags kernel-clauses". THR-T15 (2026-12-06): three thread-local
+# predicates of init.pl keep their clauses in the main thread's instance (`def.local_`), which swipl's `$get_predicate_attribute` reads
+# (`getProcDefinition(proc)`, as pl-wam.h) and `boot_image_predicates(gd)` (no local data) does not: it reads the shared definition, 0 clauses.
+# DIVERGES (the reader, not the engine): swipl 1, the kernel 0. Checklist item: give `boot_image_predicates` the main thread's local data.
+const _BI_KERNEL_COLUMNS = String[
+    "system:\$autoload_nesting/1 10000000 1 10000000 0",
+    "system:\$compilation_mode_store/1 10000000 1 10000000 0",
+    "system:\$directive_mode_store/1 10000000 1 10000000 0"
+]
 # D-0083, internal identity (the count of a registration table, not a behaviour): the merge of TB6 and TB7 onto batch 3 is derived, not measured
 # (UNVERIFIED until the gate prints the PIN line). Batch 3's 323 already counts the two TB4 stubs '$idg_set_current'/2 and '$idg_add_edge'/1 as registered
 # (328 line below); TB6 registers 18 rows (14 IDG + 4 reeval) of which those two are the same names, so 16 are new; TB7 registers 16: 323 - 16 - 16 = 291
@@ -218,7 +226,9 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # held on all three term types (76/76 passed on each, 228/228) and no PIN line was printed. 76 per type against the
 # integ-1 run's 80: `_bi_oracle` runs one `@test` per `_BI_T1_CONFIG` row and four testsets call it; since 435efdb1 the
 # table has one row fewer (use_foreign_library/1 and use_foreign_library_noi/1 removed, '$foreign_registered'/2 added).
-const _BI_KERNEL_MISSING_FOREIGN = 187    # measured; see the lines above
+# 187 - 32 = 155, MEASURED on wip/thr-t18 (local warm run of this file, 2026-12-06: the `PIN (_BI_KERNEL_MISSING_FOREIGN): 155` line):
+# the THR chain registered foreign rows of the boot modules; the 32 are not itemised here (a count of a registration table, D-0083).
+const _BI_KERNEL_MISSING_FOREIGN = 155    # measured; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
