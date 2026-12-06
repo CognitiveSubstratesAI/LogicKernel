@@ -251,6 +251,9 @@ const HIDE_CHILDS = FLAG64(25)
 # PORT: pl-incl.h TRACE_ME
 "Predicate flag: can be debugged (pl-incl.h; the debugger's, never set here — see `registerBuiltins!`)."
 const TRACE_ME = FLAG64(27)
+# PORT: pl-incl.h P_WAITED_FOR
+"Predicate flag: some thread waits for a change of this predicate, `thread_wait/2` (pl-incl.h; THR-T16)."
+const P_WAITED_FOR = FLAG64(30)
 # PORT: pl-incl.h P_LOCKED_SUPERVISOR
 "Predicate flag: fixed supervisor (pl-incl.h)."
 const P_LOCKED_SUPERVISOR = FLAG64(31)
@@ -1019,9 +1022,11 @@ mutable struct definition{T}
     events::Union{Nothing, event_list{T, definition{T}}}    # Forward update events (EV1; nothing: NULL)
     tabling::Union{Nothing, table_props}                    # Extended properties for tabling (TAB1-min; nothing: NULL)
     local_::Union{Nothing, local_definitions{definition{T}}}    # impl.local.local: the localised instances of a P_THREAD_LOCAL predicate (THR-T14; nothing: NULL)
+    last_modified::gen_t                                    # Generation I was last modified (THR-T16; 0: never)
 end
-# DIVERGES (no upstream function): `events`, `tabling` and `local_` are NULL in a new definition, as upstream's memset: the
-# constructors of the definition's other fields do not name them.
+# DIVERGES (no upstream function): `events`, `tabling`, `local_` and `last_modified` are NULL or 0 in a new definition, as upstream's memset: the
+# constructors of the definition's other fields do not name them. Since THR-T16 the definition has upstream's `last_modified` (written by
+# `setLastModifiedPredicate!`, read by `thread_wait/2`'s `modified(List)`).
 definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
     impl_foreign_function,
@@ -1029,8 +1034,28 @@ definition{T}(
 ) where {T} = definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
     impl_foreign_function,
-    module_, shared, nothing, nothing, nothing
+    module_, shared, nothing, nothing, nothing, gen_t(0)
 )
+
+# PORT: pl-thread.h thread_dcell
+# DIVERGES: `ld` is the thread's local data as `AbstractLocalData` (defined before this file; `PL_local_data` comes after the module).
+"One cell of the doubly linked list of the threads registered in a module's wait area (pl-thread.h `thread_dcell`; THR-T16)."
+mutable struct thread_dcell
+    ld::AbstractLocalData                                       # The thread
+    next::Union{Nothing, thread_dcell}                          # next in chain
+    prev::Union{Nothing, thread_dcell}                          # previous in chain
+end
+
+# PORT: pl-thread.h thread_wait_area
+# DIVERGES: the synchronisation fold of src/pl-thread.jl: `mutex` is a `ReentrantLock` and `cond` a `Threads.Condition` over that lock
+# (upstream: a `simpleMutex` and a `pthread_cond_t`); `new_wait_area` makes both.
+"The data a module keeps for `thread_wait/2` and `thread_update/2` (pl-thread.h `thread_wait_area`; THR-T16)."
+mutable struct thread_wait_area
+    mutex::ReentrantLock                                        # mutex
+    cond::Threads.Condition                                     # cond (over `mutex`)
+    w_head::Union{Nothing, thread_dcell}                        # waiting thread head
+    w_tail::Union{Nothing, thread_dcell}                        # waiting thread tail
+end
 
 # PORT: pl-incl.h module as module_t
 # DIVERGES: a MUTABLE struct with upstream's fields (MOD1; audit D-0149, MQ1: `set_module/1`,
@@ -1049,7 +1074,8 @@ definition{T}(
 # src/pl-op.jl); it is created with the module, where upstream allocates it at the first `op/3`;
 # `code_data` (no upstream field) is the database's shared supervisors, which a new procedure starts with
 # (`SUPERVISOR(virgin)`). `line_no` is an `Int` (upstream: `unsigned int`).
-# NOT PORTED: `lingering` (a replaced definition is left to Julia's garbage collector), `mutex` and `wait`
+# Since THR-T16 `wait` is a field (an `@atomic` one: `ensure_wait_area_module` sets it once by compare-and-swap, as upstream).
+# NOT PORTED: `lingering` (a replaced definition is left to Julia's garbage collector), `mutex`
 # (no threads), `hook` (`O_PROLOG_HOOK`). `code_size` is not kept up to date as clauses come and go (that is
 # the hot path of assert and retract, bench H1): `\$module_property/2` computes the kernel's own count
 # (src/pl-modul.jl `sizeof_module`), and `code_limit` stays 0 (`set_module(program_space(N))` refuses
@@ -1076,6 +1102,7 @@ mutable struct module_t{T}
     references::Int                                             # see acquireModule()
     last_modified::gen_t                                        # Generation I was last modified
     const code_data::PL_code_data                               # the database's shared supervisors
+    @atomic wait::Union{Nothing, thread_wait_area}              # Manage waiting threads (THR-T16; nothing: NULL; set once, `ensure_wait_area_module`)
 end
 
 # PORT: pl-global.h modules as module_table
@@ -1210,6 +1237,9 @@ const VARTAG_MASK = UInt32(0x00000e00)
 # PORT: pl-incl.h O_RATIONAL_SYNTAX
 "The default rational syntax (pl-incl.h)."
 const O_RATIONAL_SYNTAX = RAT_COMPAT
+# PORT: pl-incl.h M_WAITED_FOR
+"Module flag: `thread_wait/2` waits on this module (pl-incl.h; THR-T16)."
+const M_WAITED_FOR = UInt32(0x00020000)
 # PORT: pl-incl.h M_DESTROYED
 "Module flag: the module was destroyed (`'\$destroy_module'/1`); its name left the table (pl-incl.h)."
 const M_DESTROYED = UInt32(0x00010000)

@@ -241,7 +241,7 @@ function _lookupModule!(
         Dict{Tuple{UInt64, Int}, procedure{definition{T}}}(),
         Dict{Tuple{UInt64, Int}, procedure{definition{T}}}(), Tuple{UInt64, Int}[],
         Dict{UInt64, Tuple{T, NTuple{3, UInt8}, NTuple{3, Int16}}}(), Int[],
-        0, 0, 0, 0, flags, 0, 0, gen_t(0), cd
+        0, 0, 0, 0, flags, 0, 0, gen_t(0), cd, nothing
     )
     if super !== nothing                            # TBD: Better error-handling
         addSuperModule_no_lock(modules, nothing, m, super, 'A') ||
