@@ -15,6 +15,7 @@
 # Since TH1-B the lock table: the L_* mutexes of the database (`new_PL_mutexes`), `PL_LOCK`/`PL_UNLOCK` (pl-thread.h),
 # `holdsLock` and `enableThreads`; no call site takes a lock yet (the sites are placed by TH1-C).
 # Since THR-T2 the thread table (`gd.thread`): the record of the main thread, the thread-id allocation and the alias table (`initPrologThreads!`, `alloc_thread`, `free_thread_info`, `aliasThread!`, `get_thread`).
+# Since THR-T3 the current engine: the task-local slot (`GLOBAL_LD`, `TLD_set_LD`, `GET_LD`), `PL_thread_self()`, `PL_current_engine`, `PL_set_engine`, `_PL_switch_engine`, `_PL_reset_engine`, `PL_thread_attach_engine` and `PL_thread_destroy_engine`. `ld` stays an argument everywhere else; the slot is written only at attach, `PL_set_engine` and thread start, never by `PL_next_solution`.
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -509,4 +510,290 @@ function alertThread(gd::PL_global_data, ld::PL_local_data)::Int
         done && return 1                            # if ( done ) return true;
     end
     return -1
+end
+
+# ---- THE CURRENT ENGINE: THE TASK-LOCAL SLOT, `PL_set_engine` AND ATTACH (THR-T3, pl-thread.c, pl-thread.h at 18168e62; design row R2 (c)) ----
+# Upstream keeps the engine a thread runs in a thread-local slot (`TLD_KEY PL_ldata`, pl-thread.h:423-426) that `PL_set_engine` and `TLD_set_LD`
+# write and every `GET_LD` reads. Here the slot is the calling Julia task's (task-local storage under `PL_ldata`). Decision R2 (c): the local
+# data stays an ARGUMENT everywhere the kernel runs; the slot is written ONLY at attach (`PL_thread_attach_engine`, through `copy_local_data!`
+# and `initialise_thread`), at `PL_set_engine` and when a thread starts, and read only by the entries that have no `ld` argument
+# (`PL_thread_self()`, `PL_current_engine`, attach, destroy). `PL_next_solution` does NOT bind or restore it (no store on the query hot path).
+
+"The task-local storage key of the current local data (pl-thread.h `TLD_KEY PL_ldata`)."
+const PL_ldata = :LogicKernel_PL_ldata
+
+# PORT: pl-thread.h GLOBAL_LD
+# DIVERGES: a function of the calling Julia task (`TLD_get(PL_ldata)`): the task's storage is read without creating it, so a task that
+# never wrote the slot reads `nothing` without allocating.
+"The local data the calling Julia task is attached with, or `nothing` (pl-thread.h `GLOBAL_LD`)."
+function GLOBAL_LD()::Union{Nothing, AbstractLocalData}
+    s = current_task().storage
+    s === nothing && return nothing
+    ld = get(s::IdDict{Any, Any}, PL_ldata, nothing)
+    return ld isa AbstractLocalData ? ld : nothing
+end
+
+# PORT: pl-thread.h TLD_set_LD
+# DIVERGES: the slot is the calling Julia task's (see `GLOBAL_LD`); `nothing` clears it (upstream: NULL).
+"Make `ld` the calling Julia task's current local data (pl-thread.h `TLD_set_LD`)."
+function TLD_set_LD(ld::Union{Nothing, AbstractLocalData})::Nothing
+    task_local_storage()[PL_ldata] = ld
+    return nothing
+end
+
+# PORT: pl-builtin.h GET_LD
+# DIVERGES: a function of the database `gd`: the slot counts only when its local data belongs to `gd` (a process may hold several
+# databases, upstream one `GD`); otherwise it is `nothing`.
+"The local data of `gd` the calling Julia task is attached with, or `nothing` (pl-builtin.h `GET_LD`)."
+function GET_LD(gd::PL_global_data{T})::Union{Nothing, PL_local_data{T}} where {T}
+    ld = GLOBAL_LD()
+    ld isa PL_local_data{T} || return nothing
+    ld.GD === gd || return nothing
+    return ld
+end
+
+# PORT: pl-thread.c PL_thread_self
+# (pl-thread.c:1745-1755 at the pin)
+# DIVERGES: the form without an argument, over the slot (`GET_LD`); the form `PL_thread_self(ld)` of THR-T2 is the call with the engine in hand.
+# The `-1` of upstream, "thread has no Prolog thread", is answered when the calling task is attached to no engine.
+"The Prolog id of the calling task's engine, -1 when it is attached to none (pl-thread.c)."
+function PL_thread_self()::Int
+    ld = GLOBAL_LD()                                # GET_LD; PL_local_data_t *ld = LD;
+    ld isa PL_local_data || return -1               # if ( ld && (info=ld->thread.info) )
+    return ld.thread_info.pl_tid                    # return info->pl_tid
+end
+
+# PORT: pl-thread.c PL_current_engine
+# (pl-thread.c:7034-7040 at the pin)
+"The engine the calling task is attached to, or `nothing` (pl-thread.c)."
+PL_current_engine()::Union{Nothing, AbstractLocalData} = GLOBAL_LD()
+
+# PORT: pl-thread.c set_system_thread_id
+# DIVERGES: `PL_thread_info` has no `tid`, `pid`, `w32id` or `mac_tid` (the OS thread of a Julia task is not named): only `has_tid` is
+# set.
+"Mark the record `info` as running on the calling thread: `has_tid` (pl-thread.c)."
+function set_system_thread_id(info::PL_thread_info)::Nothing
+    info.has_tid = true
+    return nothing
+end
+
+# PORT: pl-thread.c detach_engine
+# DIVERGES: the OS thread identity (`tid`, `pid`, `c_stack`) is not part of `PL_thread_info`: only `has_tid` is cleared.
+"Mark the engine `e` as running on no thread (pl-thread.c)."
+function detach_engine!(e::PL_local_data)::Nothing
+    e.thread_info.has_tid = false                   # info->has_tid = false
+    return nothing
+end
+
+# PORT: pl-thread.c PL_set_engine
+# DIVERGES: (1) returns `(code, old)` (upstream: the code, and `*old` through the pointer). (2) `PL_ENGINE_MAIN` names the main
+# engine, which the database does not hold (the record of thread 1 has no local data, `PL_thread_info`): the caller passes it as
+# `ldmain`, and `PL_ENGINE_MAIN` without it answers `PL_ENGINE_INVAL`; `PL_ENGINE_NONE` as the argument is `PL_ENGINE_INVAL` (upstream
+# reads through the pointer 0x3). (3) there is no `magic` (`LD_MAGIC`): an engine whose record has been freed (status UNUSED) is the
+# invalid one, as is one with no database (`GD` not set). (4) `new->thread.info->tid = pthread_self()` is `set_system_thread_id`.
+# The slot is the calling Julia task's. The main record's `has_tid` is true, so `PL_set_engine(PL_ENGINE_MAIN, ldmain)` answers
+# `PL_ENGINE_INUSE`, as upstream does while the main thread runs.
+"""
+    PL_set_engine(new, ldmain=nothing) -> (code, old)
+
+Attach the calling task to the engine `new` (a local data, `nothing` for none, `PL_ENGINE_MAIN` with `ldmain`, or `PL_ENGINE_CURRENT`
+to change nothing); `code` is `PL_ENGINE_SET`, `PL_ENGINE_INVAL` or `PL_ENGINE_INUSE`, `old` the engine it was attached to (pl-thread.c).
+"""
+function PL_set_engine(
+    new::Union{Nothing, AbstractLocalData, PL_engine_special},
+    ldmain::Union{Nothing, AbstractLocalData} = nothing
+)::Tuple{Int, Union{Nothing, AbstractLocalData}}
+    current = PL_current_engine()
+    if new !== current && new !== PL_ENGINE_CURRENT
+        if new === PL_ENGINE_MAIN                   # if ( new == PL_ENGINE_MAIN ) new = &PL_local_data;
+            new = ldmain === nothing ? PL_ENGINE_NONE : ldmain
+        end
+        new isa PL_engine_special && return (PL_ENGINE_INVAL, current)
+        src = new === nothing ? current : new
+        gd = (src::PL_local_data).GD
+        if new !== nothing && gd === nothing
+            return (PL_ENGINE_INVAL, current)
+        end
+        gd !== nothing && PL_LOCK(gd, L_THREAD)     # PL_LOCK(L_THREAD);
+        if new !== nothing
+            e = new::PL_local_data
+            if e.thread_info.status == PL_THREAD_UNUSED         # if ( new->magic != LD_MAGIC )
+                gd !== nothing && PL_UNLOCK(gd, L_THREAD)
+                return (PL_ENGINE_INVAL, current)
+            end
+            if e.thread_info.has_tid                            # if ( new->thread.info->has_tid )
+                gd !== nothing && PL_UNLOCK(gd, L_THREAD)
+                return (PL_ENGINE_INUSE, current)
+            end
+        end
+        current !== nothing && detach_engine!(current::PL_local_data)   # if ( current ) detach_engine(current);
+        if new !== nothing
+            TLD_set_LD(new)                                     # TLD_set_LD(new)
+            set_system_thread_id((new::PL_local_data).thread_info)
+        else
+            TLD_set_LD(nothing)                                 # TLD_set_LD(NULL)
+        end
+        gd !== nothing && PL_UNLOCK(gd, L_THREAD)               # PL_UNLOCK(L_THREAD);
+    end
+    return (PL_ENGINE_SET, current)
+end
+
+# PORT: pl-thread.c _PL_switch_engine
+# DIVERGES: `ldmain` as in `PL_set_engine`; returns the old engine, `PL_ENGINE_NONE` for none, `nothing` where upstream returns NULL.
+"Attach the calling task to `e` and return the engine it was attached to, `PL_ENGINE_NONE` for none; `nothing` when `e` cannot be set (pl-thread.c)."
+function _PL_switch_engine(
+    e::Union{Nothing, AbstractLocalData, PL_engine_special},
+    ldmain::Union{Nothing, AbstractLocalData} = nothing
+)::Union{Nothing, AbstractLocalData, PL_engine_special}
+    rc, old = PL_set_engine(e, ldmain)              # if ( PL_set_engine(e, &old) == PL_ENGINE_SET )
+    if rc == PL_ENGINE_SET
+        old === nothing && return PL_ENGINE_NONE    # if ( !old ) old = PL_ENGINE_NONE;
+        return old
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c _PL_reset_engine
+"Undo `_PL_switch_engine`: attach the calling task to `old`, `PL_ENGINE_NONE` for none (pl-thread.c)."
+function _PL_reset_engine(old::Union{Nothing, AbstractLocalData, PL_engine_special})::Nothing
+    old === PL_ENGINE_NONE && (old = nothing)       # if ( old == PL_ENGINE_NONE ) old = NULL;
+    PL_set_engine(old)
+    return nothing
+end
+
+# PORT: pl-thread.c initialise_thread
+# DIVERGES: `initPrologStacks`, `initPrologLocalData`, the `LD_MAGIC` and `initAltSignalStack` are done by `alloc_thread`'s
+# `_bare_local_data` (the stacks exist when the record is made); only the slot is written, the start of the thread (`stack_limit` and
+# `table_space` stay 0, the default, until the record keeps the options).
+"Start the thread `info`: its local data becomes the calling task's current one (pl-thread.c)."
+function initialise_thread(info::PL_thread_info)::Bool
+    @assert info.thread_data !== nothing "initialise_thread: no local data"      # assert(info->thread_data)
+    TLD_set_LD(info.thread_data)                    # TLD_set_LD(info->thread_data)
+    return true
+end
+
+# PORT: pl-thread.c copy_local_data
+# DIVERGES: only the members the kernel's `PL_local_data` has are copied: the prompts, the source and typein modules, the debug status
+# (`debugging`, `tracing`, `skiplevel`, `showContext`, `styleCheck`; `retryFrame`, `suspendTrace` have no field), the Prolog flags
+# `mask`, `occurs_check`, `access_level`, `unknown_option`, and `arith.f.flags`. NOT COPIED, left to the thread-create step (R5) and the
+# file step: the standard streams (`copyStandardStreams`), the locale, `encoding`, the flag table (`copyHTableWP`), the tabling
+# pool and restraint, `table_flags`, `prolog_flag.incomparable_error`, `arith.rat`, `gmp.max_integer_size`, the string-buffer tripwire,
+# the message queue (`init_message_queue`) and the predicate references. The first lines (`if ( !LD ) TLD_set_LD(ldnew)`) write the
+# slot as upstream.
+"Copy the settings a new thread inherits from `ldold` into `ldnew` (pl-thread.c)."
+function copy_local_data!(
+    ldnew::PL_local_data{T}, ldold::PL_local_data{T}, attr::PL_thread_attr
+)::Nothing where {T}
+    gd = _query_gd(ldold)
+    GET_LD(gd) === nothing && TLD_set_LD(ldnew)     # if ( !LD ) TLD_set_LD(ldnew);
+    ldnew.prompt_current = ldold.prompt_current     # ldnew->prompt = ldold->prompt;
+    ldnew.prompt_first = ldold.prompt_first
+    ldnew.prompt_first_used = ldold.prompt_first_used
+    ldnew.prompt_next = ldold.prompt_next
+    ldnew.modules_source = ldold.modules_source     # ldnew->modules = ldold->modules;
+    ldnew.modules_typein = ldold.modules_typein
+    ldnew.debugstatus_skiplevel = ldold.debugstatus_skiplevel   # ldnew->_debugstatus = ldold->_debugstatus;
+    ldnew.debugstatus_tracing = ldold.debugstatus_tracing
+    ldnew.debugstatus_debugging = ldold.debugstatus_debugging
+    ldnew.debugstatus_showContext = ldold.debugstatus_showContext
+    ldnew.debugstatus_styleCheck = ldold.debugstatus_styleCheck
+    if ldold.debugstatus_skiplevel != SKIP_VERY_DEEP
+        ldnew.debugstatus_debugging = false
+        ldnew.debugstatus_tracing = false
+        ldnew.debugstatus_skiplevel = SKIP_VERY_DEEP
+    end
+    ldnew.prolog_flag_mask = ldold.prolog_flag_mask
+    ldnew.prolog_flag_occurs_check = ldold.prolog_flag_occurs_check
+    ldnew.prolog_flag_access_level = ldold.prolog_flag_access_level
+    ldnew.prolog_flag_unknown_option = ldold.prolog_flag_unknown_option
+    ldnew.arith_f_flags = ldold.arith_f_flags       # ldnew->arith.f = ldold->arith.f;
+    if !ldnew.thread_info.debug                     # if ( !ldnew->thread.info->debug )
+        ldnew.debugstatus_tracing = false
+        ldnew.debugstatus_debugging = false
+        setPrologRunMode!(ldnew, RUN_MODE_NORMAL)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c PL_thread_attach_engine
+# DIVERGES: (1) `ldmain`, the engine the new one copies (`GD->thread.threads[1]->thread_data`), is an argument: the record of thread 1 holds
+# no local data, and the database is `ldmain`'s. (2) `errno` is not set: the refusals (`EINVAL`, `EPERM`, `ENOMEM`) answer -1 only.
+# (3) `alloc_thread` cannot fail (the table grows). (4) `info->cancel`, `info->goal` and `info->module` have no field in `PL_thread_info`
+# yet; `attr.table_space` and `attr.max_queue_size` are not kept. (5) NOT CALLED, blocked on a `GD->procedures` slot for `$thread_init/0`
+# (a struct change) and the boot text: `PL_call_predicate(MODULE_system, PL_Q_NORMAL, PROCEDURE_dthread_init0, 0)`. (6) the new
+# local data has no standard streams until `copyStandardStreams` is ported (see `copy_local_data!`). (7) the exception the alias test raises
+# stays on the new local data, which is freed. The slot is written by `copy_local_data!` and `initialise_thread`, as upstream.
+"""
+    PL_thread_attach_engine(ldmain, attr=nothing) -> Int
+
+Attach the calling task to a Prolog engine of the database of `ldmain`: when it already is attached the open count is raised, else a thread record is
+allocated and its local data made the current one. Returns the Prolog thread id, or -1 (pl-thread.c).
+"""
+function PL_thread_attach_engine(
+    ldmain::PL_local_data{T}, attr::Union{Nothing, PL_thread_attr} = nothing
+)::Int where {T}
+    gd = _query_gd(ldmain)
+    cur = GET_LD(gd)                                # GET_LD
+    if cur !== nothing                              # if ( LD )
+        if cur.thread_info.open_count + 1 == 0      # errno = EINVAL
+            return -1
+        end
+        cur.thread_info.open_count += 1             # LD->thread.info->open_count++
+        return cur.thread_info.pl_tid
+    end
+    if !gd.thread_enabled || gd.halt_cleaning != CLN_NORMAL     # if ( !GD->thread.enabled || GD->halt.cleaning != CLN_NORMAL )
+        return -1                                   # errno = EPERM
+    end
+    info = alloc_thread(gd)                         # if ( !(info = alloc_thread()) ) return -1;
+    ldnew = info.thread_data::PL_local_data{T}
+    ldnew.GD = gd
+    attr === nothing && (attr = PL_thread_attr())   # if ( !attr ) attr = &abuf;
+    attr.stack_limit != 0 && (info.stack_limit = attr.stack_limit)
+    info.detached = (attr.flags & PL_THREAD_NOT_DETACHED) == 0
+    info.open_count = 1
+    copy_local_data!(ldnew, ldmain, attr)
+    if !initialise_thread(info)
+        free_thread_info(gd, info)
+        return -1                                   # errno = ENOMEM
+    end
+    set_system_thread_id(info)
+    info.class = attr.thread_class === nothing ? :user : Symbol(attr.thread_class)   # info->class = ATOM_user
+    PL_LOCK(gd, L_THREAD)
+    info.status = PL_THREAD_RUNNING
+    PL_UNLOCK(gd, L_THREAD)
+    if attr.alias !== nothing                       # if ( attr->alias )
+        if !aliasThread!(ldnew, info.pl_tid, mk_sym(T, :thread), mk_sym(T, Symbol(attr.alias)))
+            free_thread_info(gd, info)
+            TLD_set_LD(nothing)                     # errno = EPERM; TLD_set_LD(NULL)
+            return -1
+        end
+    end
+    if (attr.flags & PL_THREAD_NO_DEBUG) != 0       # if ( ison(attr, PL_THREAD_NO_DEBUG) )
+        ldnew.debugstatus_tracing = false
+        ldnew.debugstatus_debugging = false
+        setPrologRunMode!(ldnew, RUN_MODE_NORMAL)
+        info.debug = false
+    end
+    updateAlerted(ldnew)
+    return info.pl_tid
+end
+
+# PORT: pl-thread.c PL_thread_destroy_engine
+# DIVERGES: `free_prolog_thread(LD)` (exit hooks, `$thread_exit`, the thread's message queue, the completion status: the step that ends
+# threads, R5) is `free_thread_info` here: the record is released and its local data dropped. A record that holds no local data (the main
+# thread's, see `PL_thread_info`) is not freed: only the slot is cleared.
+"Leave the engine the calling task is attached to: its open count falls, and at 0 the thread record is released and the slot cleared; false when attached to none (pl-thread.c)."
+function PL_thread_destroy_engine()::Bool
+    ld = GLOBAL_LD()                                # GET_LD
+    ld isa PL_local_data || return false            # return false: we had no thread
+    info = ld.thread_info
+    info.open_count -= 1                            # if ( --LD->thread.info->open_count == 0 )
+    if info.open_count == 0
+        info.has_tid = false
+        if info.thread_data !== nothing && ld.GD !== nothing    # free_prolog_thread(LD)
+            free_thread_info(ld.GD, info)
+        end
+        TLD_set_LD(nothing)                         # TLD_set_LD(NULL)
+    end
+    return true
 end

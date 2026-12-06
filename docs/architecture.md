@@ -9094,3 +9094,16 @@ shim for `code_type/2` the fuzz found 0 `parse_time` differences in about 830 ca
 - **Left to later rows.** The thread handle blob, `unify_thread_status` and the thread_property enumeration, `PL_get_thread_id_ex`, the queueTable half of aliasThread's taken-name test (R9), `seq_id` and `free_prolog_thread`
   (R5), the alertThread follow-up over the record (R8); R2, R5, R9, R10.
 - **Rows.** test/core_lang/test_thr_t2_class_a_swipl.jl (8 test sets; expected values from swipl 10.1.20 probes listed in its header).
+
+## THR-T3 — the current engine and attach (pl-thread.c, pl-thread.h, SWI-Prolog.h at swipl-devel 18168e62; design evidence/THREADS-SCOPE/core_design.md row R2 (c))
+
+- **No struct changed.** Decision R2 (c): `ld` stays an argument everywhere; a task-local slot (Julia task storage under `PL_ldata`) is written ONLY at attach, `PL_set_engine` and thread start; `PL_next_solution` does not bind or restore it (no store on the query hot path).
+- **Functions** (src/pl-thread.jl). `GLOBAL_LD`, `TLD_set_LD`, `GET_LD(gd)` (the slot counts only for `gd`'s own local data), `PL_thread_self()` (no argument: the id of the engine in the slot, -1 with none; the form with `ld` is THR-T2's),
+  `PL_current_engine`, `set_system_thread_id`, `detach_engine!`, `PL_set_engine(new, ldmain)` returning `(code, old)`, `_PL_switch_engine`, `_PL_reset_engine`, `initialise_thread`, `copy_local_data!`,
+  `PL_thread_attach_engine(ldmain, attr)`, `PL_thread_destroy_engine()`. In src/SWI-Prolog.jl: `PL_thread_attr` (a record with keyword defaults), `PL_THREAD_NO_DEBUG`/`NOT_DETACHED`/`CUR_STREAMS`, `PL_engine_special` with `PL_ENGINE_MAIN`/`CURRENT`/`NONE`, `PL_ENGINE_SET`/`INVAL`/`INUSE`.
+- **DIVERGES.** The main engine is not reachable from the database (the record of thread 1 holds no local data), so attach and `PL_set_engine(PL_ENGINE_MAIN, ldmain)` take it as an argument; there is no `LD_MAGIC` (a freed record, status UNUSED, is the invalid engine);
+  no `errno` (a refusal answers -1); `PL_thread_destroy_engine` releases the record with `free_thread_info` where upstream calls `free_prolog_thread`; the record of the main thread is never freed by it, only the slot is cleared;
+  `copy_local_data!` copies the members the kernel's local data has (prompts, source and typein modules, the debug status, the flag mask, occurs check, access level, unknown option, `arith.f.flags`).
+- **Left out, blocked on.** The call of `$thread_init/0` at the end of attach (needs a `GD->procedures` slot, a struct change); `copyStandardStreams`, the locale, the flag table, the tabling pool, the message queue and the predicate references of `copy_local_data`; `free_prolog_thread`/`freePrologThread` (thread exit, R5);
+  `PL_create_engine`, `PL_destroy_engine` (wrappers of these rows); `info->cancel`, `info->goal`, `info->module`.
+- **Rows.** test/core_lang/test_thr_t3_class_a_swipl.jl (9 test sets, hand-written expected values: the engine slot and the C interface cannot be asked from a Prolog goal).

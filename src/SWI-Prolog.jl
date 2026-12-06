@@ -484,3 +484,54 @@ const PL_CREATE_THREAD_LOCAL = 0x0010
 # PORT: SWI-Prolog.h PL_CREATE_INCREMENTAL
 "`PL_assert()` flag: create the predicate incremental, for incremental tabling (SWI-Prolog.h:499 at 18168e629eab)."
 const PL_CREATE_INCREMENTAL = 0x0020
+
+# Since THR-T3 (the current engine and attach): the thread attributes and the engine codes of the header (SWI-Prolog.h:1402-1462 at 18168e629eab).
+# PORT: SWI-Prolog.h PL_THREAD_NO_DEBUG
+"`PL_thread_attr_t.flags`: start the thread in nodebug mode (SWI-Prolog.h)."
+const PL_THREAD_NO_DEBUG = 0x01
+# PORT: SWI-Prolog.h PL_THREAD_NOT_DETACHED
+"`PL_thread_attr_t.flags`: allow Prolog to join the thread (SWI-Prolog.h)."
+const PL_THREAD_NOT_DETACHED = 0x02
+# PORT: SWI-Prolog.h PL_THREAD_CUR_STREAMS
+"`PL_thread_attr_t.flags`: copy the current input and output streams (SWI-Prolog.h)."
+const PL_THREAD_CUR_STREAMS = 0x04
+
+# PORT: SWI-Prolog.h PL_thread_attr_t as PL_thread_attr
+# DIVERGES: a mutable record with keyword defaults (upstream: a C struct a caller zeroes). `alias` and `thread_class` are Julia strings
+# (`char *`). The members `cancel` (a function pointer), `reserved` and the thread record's use of them are left out: the record
+# `PL_thread_info` has no `cancel` yet (a row of the thread-exit step).
+"The attributes a thread is attached or created with (SWI-Prolog.h `PL_thread_attr_t`)."
+Base.@kwdef mutable struct PL_thread_attr
+    stack_limit::Int = 0                                # stack_limit: total stack limit in bytes (0: the default)
+    table_space::Int = 0                                # table_space: total tabling space limit in bytes
+    alias::Union{Nothing, String} = nothing             # alias: alias name
+    flags::Int = 0                                      # flags: PL_THREAD_* flags
+    max_queue_size::Int = 0                             # max_queue_size: max size of the associated queue
+    thread_class::Union{Nothing, String} = nothing      # thread_class: thread class
+end
+
+# PORT: SWI-Prolog.h PL_engine_t as PL_engine_special
+# DIVERGES: an engine is a local data (`PL_local_data{T}`, upstream's `PL_local_data *`); upstream's three special pointers
+# `PL_ENGINE_MAIN` (0x1), `PL_ENGINE_CURRENT` (0x2) and `PL_ENGINE_NONE` (0x3) are values of this type.
+"The special engine arguments of `PL_set_engine` (SWI-Prolog.h `PL_ENGINE_MAIN`, `PL_ENGINE_CURRENT`, `PL_ENGINE_NONE`)."
+struct PL_engine_special
+    code::Int
+end
+# PORT: SWI-Prolog.h PL_ENGINE_MAIN
+"The main engine, as the argument of `PL_set_engine` (SWI-Prolog.h)."
+const PL_ENGINE_MAIN = PL_engine_special(1)
+# PORT: SWI-Prolog.h PL_ENGINE_CURRENT
+"The current engine: `PL_set_engine` changes nothing (SWI-Prolog.h)."
+const PL_ENGINE_CURRENT = PL_engine_special(2)
+# PORT: SWI-Prolog.h PL_ENGINE_NONE
+"No engine, as `_PL_switch_engine` reports an engine-less thread (SWI-Prolog.h)."
+const PL_ENGINE_NONE = PL_engine_special(3)
+# PORT: SWI-Prolog.h PL_ENGINE_SET
+"`PL_set_engine` result: the engine was set (SWI-Prolog.h)."
+const PL_ENGINE_SET = 0
+# PORT: SWI-Prolog.h PL_ENGINE_INVAL
+"`PL_set_engine` result: the engine does not exist (SWI-Prolog.h)."
+const PL_ENGINE_INVAL = 2
+# PORT: SWI-Prolog.h PL_ENGINE_INUSE
+"`PL_set_engine` result: the engine is in use (SWI-Prolog.h)."
+const PL_ENGINE_INUSE = 3
