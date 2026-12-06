@@ -197,7 +197,7 @@ end
     @test _ended(info) && !LK.is_alive(info.status)
     ok, _ = _call(ld, _SIGNAL, _rs("e1"), _rs("true"))
     @test !ok && _formal(ld) == ["existence_error", "thread", "e1"]
-    @test info.thread_data.thread_sig_head === nothing
+    @test info.thread_data === nothing                           # free_prolog_thread: an ended thread has no local data, so nothing is queued
     ok, _ = _call(ld, _JOIN, _rs("e1"), _ref_var(ld))
     @test ok && !LK.holdsLock(gd, LK.L_THREAD)
 end
@@ -306,6 +306,8 @@ end
     # another thread's record: its own local data gets the bit; a record without a local data answers false
     info = LK.alloc_thread(gd)
     tld = info.thread_data
+    @test !LK.PL_thread_raise(ld, info.pl_tid, LK.SIG_THREAD_SIGNAL)   # PL_THREAD_RESERVED is refused as upstream's
+    info.status = LK.PL_THREAD_RUNNING
     @test LK.PL_thread_raise(ld, info.pl_tid, LK.SIG_THREAD_SIGNAL) &&
         LK.pendingGcSignal(tld, LK.SIG_THREAD_SIGNAL) && !LK.is_signalled(ld)
     info.thread_data = nothing
@@ -336,7 +338,7 @@ end
     # the registration
     @test length(LK.PL_predicates_from_thread) >= 21
     ext(n, k) = only(
-        filter(x -> x.name == n && x.arity == k, collect(LK.PL_predicates_from_thread))
+        filter(x -> x.predicate_name == n && x.arity == k, collect(LK.PL_predicates_from_thread))
     )
     @test (
         ext("thread_signal", 2).flags &
