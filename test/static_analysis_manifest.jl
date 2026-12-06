@@ -884,6 +884,15 @@ function _manifest_index(T)
         (LK.mutex_unlock_all, Tuple{LD}, false),
         (LK.try_really_destroy_mutex, Tuple{LD, LK.pl_mutex{T}}, false),
         (LK.mutex_destroy, Tuple{LD, Int}, false),
+        # THR-T13 — the `_va` wrappers of the mutex predicates (src/pl-mutex.jl), mutex_statistics/0 (src/pl-thread.jl)
+        (LK.pl_mutex_create1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_mutex_create2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_mutex_destroy1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_mutex_lock1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_mutex_trylock1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_mutex_unlock1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_mutex_unlock_all0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_mutex_statistics0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -4526,7 +4535,8 @@ const _MANIFEST_TX1_FREE = (
     (LK.initUndo!, Tuple{LK.atoms_t}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_transaction)}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_undo)}, false),
-    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_thread)}, false)
+    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_thread)}, false),
+    (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_mutex)}, false)
 )
 
 # LANE F — os/pl-cstack.c (src/os/pl-cstack.jl): the C-stack fallbacks. The functions that print or raise take the local data or the

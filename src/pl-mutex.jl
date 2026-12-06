@@ -9,7 +9,8 @@
 # PORTED FROM pl-mutex.c (THR-T12, R4 (a)): the user mutexes, `with_mutex/2` in its `O_PLMT` form (pl-mutex.c:758-777: it
 # creates and locks the mutex around the call), and the implementations of the mutex predicates (`mutex_create/1,2`, `mutex_destroy/1`,
 # `mutex_lock/1`, `mutex_trylock/1`, `mutex_unlock/1`, `mutex_unlock_all/0`), written as Julia functions named as upstream's
-# `PRED_IMPL`s (`mutex_lock(ld, A1)`, ...). Their `PRED_DEF` registration and the `_va` wrappers are THR-T13's.
+# `PRED_IMPL`s (`mutex_lock(ld, A1)`, ...). Their `_va` wrappers and the `PRED_DEF` table `PL_predicates_from_mutex` are at the end of
+# this file (THR-T13), with `mutex_property/2` and its helpers.
 #
 # LOCKING: a mutex is held by a thread: `owner` is the holder's id (`PL_thread_self(ld)`), `count` its lock count, and the system
 # lock `mutex` (a `sys_mutex`, upstream's `pthread_mutex_t`) is held while `owner != 0`. A lock of a mutex another thread holds
@@ -507,3 +508,85 @@ function pl_with_mutex(
 
     return rval ? FTRUE : FFALSE
 end
+
+# ── THR-T13 (R4 (a), second half): the `_va` wrappers and the registration table of pl-mutex.c ──
+
+# PORT: pl-mutex.c mutex_create1 as pl_mutex_create1_va
+# (PRED_DEF("mutex_create", 1, mutex_create1, 0))
+# DIVERGES: the variable-argument wrapper (`PL_FA_VARARGS`) of the kernel's convention: the first argument term is `PL__t0`, the body is
+# `mutex_create1` above, the answer is `FTRUE` or `FFALSE`.
+"`mutex_create(?MutexId)`: the wrapper of `mutex_create1` (pl-mutex.c)."
+function pl_mutex_create1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return mutex_create1(ld, PL__t0) ? FTRUE : FFALSE
+end
+
+# PORT: pl-mutex.c mutex_create2 as pl_mutex_create2_va
+# (PRED_DEF("mutex_create", 2, mutex_create2, PL_FA_ISO))
+"`mutex_create(-MutexId, +Options)`: the wrapper of `mutex_create2` (pl-mutex.c)."
+function pl_mutex_create2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return mutex_create2(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-mutex.c mutex_destroy as pl_mutex_destroy1_va
+# (PRED_DEF("mutex_destroy", 1, mutex_destroy, PL_FA_ISO))
+"`mutex_destroy(+MutexId)`: the wrapper of `mutex_destroy` (pl-mutex.c)."
+function pl_mutex_destroy1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return mutex_destroy(ld, PL__t0) ? FTRUE : FFALSE
+end
+
+# PORT: pl-mutex.c mutex_lock as pl_mutex_lock1_va
+# (PRED_DEF("mutex_lock", 1, mutex_lock, PL_FA_ISO))
+"`mutex_lock(+MutexId)`: the wrapper of `mutex_lock` (pl-mutex.c)."
+function pl_mutex_lock1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return mutex_lock(ld, PL__t0) ? FTRUE : FFALSE
+end
+
+# PORT: pl-mutex.c mutex_trylock as pl_mutex_trylock1_va
+# (PRED_DEF("mutex_trylock", 1, mutex_trylock, PL_FA_ISO))
+"`mutex_trylock(+MutexId)`: the wrapper of `mutex_trylock` (pl-mutex.c)."
+function pl_mutex_trylock1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return mutex_trylock(ld, PL__t0) ? FTRUE : FFALSE
+end
+
+# PORT: pl-mutex.c mutex_unlock as pl_mutex_unlock1_va
+# (PRED_DEF("mutex_unlock", 1, mutex_unlock, PL_FA_ISO))
+"`mutex_unlock(+MutexId)`: the wrapper of `mutex_unlock` (pl-mutex.c)."
+function pl_mutex_unlock1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return mutex_unlock(ld, PL__t0) ? FTRUE : FFALSE
+end
+
+# PORT: pl-mutex.c mutex_unlock_all as pl_mutex_unlock_all0_va
+# (PRED_DEF("mutex_unlock_all", 0, mutex_unlock_all, 0))
+"`mutex_unlock_all`: the wrapper of `mutex_unlock_all` (pl-mutex.c)."
+function pl_mutex_unlock_all0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return mutex_unlock_all(ld) ? FTRUE : FFALSE
+end
+
+# PORT: pl-mutex.c BeginPredDefs as PL_predicates_from_mutex
+# (pl-mutex.c:780-800 at the pin: the `O_PLMT` entries; `mutex_property/2` is `NDET|PL_FA_ISO`)
+# DIVERGES: every entry takes the variable-argument convention (`PL_FA_VARARGS`), as `PL_predicates_from_thread`; registered after
+# tabling and before zip, upstream's place in `initBuildIns` (pl-ext.c:481-483).
+"pl-mutex.c's registration table (`BeginPredDefs(mutex)`): mutex_create/1,2, mutex_destroy/1, mutex_lock/1, mutex_trylock/1, mutex_unlock/1, mutex_unlock_all/0."
+const PL_predicates_from_mutex = (
+    PL_extension("mutex_create", 1, pl_mutex_create1_va, PL_FA_VARARGS),
+    PL_extension("mutex_create", 2, pl_mutex_create2_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("mutex_destroy", 1, pl_mutex_destroy1_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("mutex_lock", 1, pl_mutex_lock1_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("mutex_trylock", 1, pl_mutex_trylock1_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("mutex_unlock", 1, pl_mutex_unlock1_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("mutex_unlock_all", 0, pl_mutex_unlock_all0_va, PL_FA_VARARGS),
+)

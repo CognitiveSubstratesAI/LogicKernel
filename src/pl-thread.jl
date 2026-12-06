@@ -3234,6 +3234,36 @@ function pl_sig_unblock0_va(
     return FTRUE
 end
 
+# PORT: pl-thread.c mutex_statistics as pl_mutex_statistics0_va
+# (PRED_IMPL("mutex_statistics", 0, mutex_statistics, 0), pl-thread.c:413-445 at the pin: the `O_CONTENTION_STATISTICS` branch, the one
+# the kernel's `counting_mutex` counts for)
+# DIVERGES: the chain `GD->thread.mutexes` is not kept (`counting_mutex`, src/pl-incl.jl), so the mutexes come in the order of the
+# table `gd.mutexes` (upstream's order of the chain is that of `initPrologThreads`); the text is built as a `String` and written with
+# `Sfputs` (`SfprintfX(s, "%-56Us %8ld", ...)`: the name padded to 56 characters, the count to 8).
+"`mutex_statistics`: print, for every system mutex that was locked, its name, how often it was locked and collided, to the current output (pl-thread.c)."
+function pl_mutex_statistics0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    s = Scurout(ld)::IOSTREAM
+    Sfputs("Name" * " "^55 * "locked collisions\n", s)
+    Sfputs("-"^76 * "\n", s)
+    PL_LOCK(gd, L_MUTEX)
+    for cm in gd.mutexes
+        cm.count == 0 && continue
+
+        line = rpad(cm.name, 56) * " " * lpad(string(cm.count), 8) * " " * lpad(string(cm.collisions), 8)
+        lc = (cm === gd.mutexes[L_MUTEX + 1] ? 1 : 0)
+        if cm.lock_count > lc
+            line *= " LOCKS: " * string(Int(cm.lock_count) - lc)
+        end
+        Sfputs(line * "\n", s)
+    end
+    PL_UNLOCK(gd, L_MUTEX)
+
+    return FTRUE
+end
+
 # PORT: pl-thread.c cleanThreadSignals
 "Remove the queue entries whose goal has been erased (pl-thread.c)."
 function cleanThreadSignals(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
@@ -3334,8 +3364,8 @@ end
 
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
-# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3; THR-T9 adds thread_join/2 and thread_detach/1; THR-T10 adds thread_signal/2, sig_pending/1, sig_remove/2 and $sig_unblock/0).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0."
+# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3; THR-T9 adds thread_join/2 and thread_detach/1; THR-T10 adds thread_signal/2, sig_pending/1, sig_remove/2 and $sig_unblock/0; THR-T13 adds mutex_statistics/0).
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, mutex_statistics/0."
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
@@ -3358,4 +3388,5 @@ const PL_predicates_from_thread = (
     PL_extension("sig_pending", 1, pl_sig_pending1_va, PL_FA_VARARGS | PL_FA_TRANSPARENT),
     PL_extension("sig_remove", 2, pl_sig_remove2_va, PL_FA_VARARGS | PL_FA_TRANSPARENT),
     PL_extension("\$sig_unblock", 0, pl_sig_unblock0_va, PL_FA_VARARGS),
+    PL_extension("mutex_statistics", 0, pl_mutex_statistics0_va, PL_FA_VARARGS),
 )
