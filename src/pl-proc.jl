@@ -2502,7 +2502,7 @@ function pl_retractall1_va(
     thehead = PL_new_term_ref(ld)
     proc = get_procedure_create(gd, ld, head, thehead)
     proc === nothing && return FFALSE
-    def = proc.definition
+    def = getProcDefinition(gd, ld, proc)                           # THR-T15: the calling thread's instance
     if (def.flags & P_FOREIGN) != 0
         PL_error(ld, ERR_MODIFY_STATIC_PROC, proc)
         return FFALSE
@@ -3080,6 +3080,8 @@ end
 # `erased_clause_space` is `sizeof_erased_clauses`, the kernel's own bytes (swipl: 112 a clause);
 # the tabling keys (`tbl_is_predicate_attribute`) are `tbl_get_predicate_attribute`'s (src/pl-tabling.jl), which fails for a
 # definition without `tabling` properties, as upstream does; the `P_TRANSACT` branch (3639-3641) is left to a transactions step.
+# Since THR-T15 `number_of_clauses`, `last_modified_generation`, `number_of_rules`, `size` and `erased_clauses`/`erased_clause_space` read
+# `getProcDefinition(proc)` (the thread's instance of a thread-local predicate), as upstream does; the other keys read the shared definition.
 "`'\$get_predicate_attribute'(:Head, +Key, -Value)`: a property of the predicate `Head` names (pl-proc.c)."
 function pl_get_predicate_attribute3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3152,11 +3154,13 @@ function pl_get_predicate_attribute3_va(
         end
     elseif k == sym_key(mk_sym(T, :number_of_clauses))
         (def.flags & P_FOREIGN) != 0 && return FFALSE
+        def = getProcDefinition(gd, ld, proc)                   # THR-T15: the calling thread's instance
         num_clauses = num_visible_clauses(gd, ld, def, false)
         num_clauses == 0 && (def.flags & P_DYNAMIC) == 0 && return FFALSE
         return PL_unify_int64(ld, value, num_clauses) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :last_modified_generation))
         (def.flags & P_FOREIGN) != 0 && return FFALSE
+        def = getProcDefinition(gd, ld, proc)
         g = if (def.flags & P_TRANSACT) != 0 && ld.transaction.generation != 0     # pl-proc.c:3696-3697
             Int(
                 transaction_last_modified_predicate(
@@ -3169,17 +3173,21 @@ function pl_get_predicate_attribute3_va(
         return PL_unify_int64(ld, value, g) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :number_of_rules))
         (def.flags & P_FOREIGN) != 0 && return FFALSE
-        clist.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 && return FFALSE
+        def = getProcDefinition(gd, ld, proc)
+        def.impl_clauses.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 && return FFALSE
         return if PL_unify_integer(ld, value, num_visible_clauses(gd, ld, def, true))
             FTRUE
         else
             FFALSE
         end
     elseif k == sym_key(mk_sym(T, :size))
+        def = getProcDefinition(gd, ld, proc)
         return PL_unify_integer(ld, value, sizeof_predicate(def)) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :erased_clauses)) ||
         k == sym_key(mk_sym(T, :erased_clause_space))
         (def.flags & P_FOREIGN) != 0 && return FFALSE
+        def = getProcDefinition(gd, ld, proc)
+        clist = def.impl_clauses
         clist.erased_clauses == 0 && return FFALSE
         if k == sym_key(mk_sym(T, :erased_clauses))
             return PL_unify_int64(ld, value, Int(clist.erased_clauses)) ? FTRUE : FFALSE
