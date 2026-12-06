@@ -21,7 +21,10 @@
 # outside a toplevel); `prologToplevel`, `pl_break1`, `pl_break` (`break/0`) and, from pl-fli.c, `PL_toplevel`.
 #
 # LEFT OUT: the rest of pl-pro.c — `'$notrace'/1`, `'$call_no_catch'/1`, `'$can_yield'/0`, the other entries of the table (pl-pro.c:1060-1069),
-# `'$trap_gdb'/0`, the metacut `!/0` (`pl_metacut`), `checkStacks` and the C-stack queries.
+# the metacut `!/0` (`pl_metacut`), `checkStacks` and the C-stack queries.
+#
+# Since SURGE-S16: `setAccessLevel`, `getAccessLevelMask`, `accessLevel`, `trap_gdb` with `'$trap_gdb'/0`, `is_ht_capacity`
+# and `llvm_dummy`.
 
 # PORT: pl-pro.c callProlog
 # DIVERGES: the database `gd` is an argument; `module` is an index into its module table (0 for
@@ -619,6 +622,81 @@ end
 PL_toplevel(gd::PL_global_data{T}, ld::PL_local_data{T}) where {T} =
     prologToplevel(gd, ld, mk_sym(T, Symbol("\$toplevel")))::Bool
 
+# PORT: pl-pro.c setAccessLevel
+# DIVERGES: the local data `ld` is an argument; a level is an `Int` (`ACCESS_LEVEL_USER`, `ACCESS_LEVEL_SYSTEM`). Returns the
+# old level (upstream's `bool old` holds the same value).
+"Set the engine's access level to `accept` and return the old one (pl-pro.c)."
+function setAccessLevel(ld::PL_local_data{T}, accept::Int)::Int where {T}
+    old = ld.prolog_flag_access_level
+    ld.prolog_flag_access_level = accept
+    return old
+end
+
+# PORT: pl-pro.c getAccessLevelMask
+# DIVERGES: the local data `ld` binds the term type `T` (`a` may be a subtype of it); `val` is a reference (upstream: `access_level_t *val`).
+"""
+    getAccessLevelMask(ld, a, val) -> Bool
+
+The access level named by the atom `a` (`user`, `system`) goes into `val[]`; false, `val` untouched, for any other atom (pl-pro.c).
+"""
+function getAccessLevelMask(
+    ld::PL_local_data{T}, a::T, val::Base.RefValue{Int}
+)::Bool where {T}
+    k = sym_key(a)
+    if k == sym_key(mk_sym(T, :user))
+        val[] = ACCESS_LEVEL_USER
+    elseif k == sym_key(mk_sym(T, :system))
+        val[] = ACCESS_LEVEL_SYSTEM
+    else
+        return false
+    end
+
+    return true
+end
+
+# PORT: pl-pro.c accessLevel
+# DIVERGES: the local data `ld` is an argument; NULL_ATOM is `nothing`.
+"The atom naming the engine's access level, `user` or `system` (pl-pro.c); `nothing` for any other value."
+function accessLevel(ld::PL_local_data{T}) where {T}
+    lvl = ld.prolog_flag_access_level
+    lvl == ACCESS_LEVEL_USER && return mk_sym(T, :user)
+    lvl == ACCESS_LEVEL_SYSTEM && return mk_sym(T, :system)
+
+    return nothing
+end
+
+# PORT: pl-pro.c trap_gdb
+"A place to set a breakpoint; returns 0 (pl-pro.c)."
+trap_gdb() = 0
+
+# PORT: pl-pro.c trap_gdb as pl_trap_gdb0_va
+# (PRED_IMPL("$trap_gdb", 0, trap_gdb, 0))
+"`'\$trap_gdb'/0`: call `trap_gdb()` and succeed (pl-pro.c)."
+function pl_trap_gdb0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    trap_gdb()
+    return FTRUE
+end
+
+# PORT: pl-pro.c is_ht_capacity
+# (upstream compiles it under `O_DEBUG`; it is the check of `checkData`)
+"True when `arity` is a capacity the hash table of chr_hashtable_store.pl reaches from 89 by `cap*2+1` (pl-pro.c)."
+function is_ht_capacity(arity::Int)::Bool
+    cap = 89                                            # chr_hashtable_store.pl
+
+    while cap < arity
+        cap = cap * 2 + 1
+    end
+
+    return cap == arity
+end
+
+# PORT: pl-pro.c llvm_dummy
+# (upstream compiles it under `__llvm__` and `VMCODE_IS_ADDRESS`; called from pl-vmi.c I_EXITCLEANUP)
+"Returns 0 (pl-pro.c)."
+llvm_dummy() = 0
+
 # PORT: pl-pro.c BeginPredDefs as PL_predicates_from_pro
 # DIVERGES: the registered entries only (upstream's table has eight, pl-pro.c:1060-1069). `break/0` is registered here, where
 # upstream's pl-ext.c has it (`FRG("break", 0, pl_break, 0)`, pl-ext.c:108), next to the function it calls.
@@ -631,5 +709,6 @@ const PL_predicates_from_pro = (
     ),
     PL_extension("\$notrace", 2, pl_notrace2_va, PL_FA_VARARGS | PL_FA_NOTRACE),
     PL_extension("\$restore_trace", 2, pl_restore_trace2_va, PL_FA_VARARGS | PL_FA_NOTRACE),
+    PL_extension("\$trap_gdb", 0, pl_trap_gdb0_va, PL_FA_VARARGS),
     PL_extension("break", 0, pl_break_va, PL_FA_VARARGS)
 )

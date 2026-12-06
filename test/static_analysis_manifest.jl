@@ -2750,6 +2750,14 @@ function _manifest_index(T)
         (LK.abortProlog, Tuple{LD}, false),
         (LK.pl_abort0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.raise_halt_exception, Tuple{LD, Int, Bool}, false),
+        # SURGE-S16 — the access level, `'$trap_gdb'/0`, `is_ht_capacity`, `llvm_dummy` (pl-pro.c)
+        (LK.setAccessLevel, Tuple{LD, Int}, false),
+        (LK.getAccessLevelMask, Tuple{LD, T, Base.RefValue{Int}}, false),
+        (LK.accessLevel, Tuple{LD}, false),
+        (LK.trap_gdb, Tuple{}, true),
+        (LK.pl_trap_gdb0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.is_ht_capacity, Tuple{Int}, true),
+        (LK.llvm_dummy, Tuple{}, true),
         (LK.handles_unwind, Tuple{LD, Int, UInt32}, false),
         (LK._halt_exit!, Tuple{GD, Int}, false),
         # R2 F1c — the debug flag (pl-trace.c debugmode, tracemode; pl-incl.h run mode)
