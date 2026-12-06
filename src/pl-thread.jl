@@ -1719,7 +1719,7 @@ end
 # ── THR-T6 (R10, first half): the message wrappers and the predicates over the queue (pl-thread.c at swipl-devel 18168e62) ──────
 #
 # The wrappers are ported from upstream over the linked-list queue of THR-QTS (the decision R10 (a)); `message_queue_property/2`,
-# `message_queue_set/2` and `is_message_queue/1` are the next step. `thread_get_message/1` and `thread_peek_message/1` read the
+# `message_queue_set/2` and `is_message_queue/1` are the second half (THR-T7, below). `thread_get_message/1` and `thread_peek_message/1` read the
 # calling thread's own queue, `ld.thread_messages`; it is made by thread creation (R5) and is `nothing` for the main thread until
 # then (see `_own_queue`).
 
@@ -2057,10 +2057,343 @@ function pl_message_queue_destroy1_va(
     return FTRUE
 end
 
+# ── THR-T7 (R10, second half): is_message_queue/1, message_queue_property/2, message_queue_set/2 (pl-thread.c at swipl-devel 18168e62) ──
+
+# PORT: pl-thread.c is_message_queue as pl_is_message_queue1_va
+# (PRED_IMPL("is_message_queue", 1, is_message_queue, 0), pl-thread.c:5835-5853)
+# DIVERGES: a queue blob is found through `queue_of_blob` (upstream: `PL_get_blob` and `type == &message_queue_blob`, then `ref->queue`); a
+# queue name is looked up in the queue table, its value the queue's number in `queue_refs`.
+"`is_message_queue(@Term)`: true when `Term` names a message queue (a queue blob or the alias of a queue) that is not destroyed (pl-thread.c)."
+function pl_is_message_queue1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
+    id = PL_get_atom(ld, PL__t0)
+    id === nothing && return FFALSE
+
+    q = queue_of_blob(gd, id)
+    if q !== nothing
+        return !q.destroyed ? FTRUE : FFALSE            # return (q && !q->destroyed)
+    end
+
+    qt = ts.queue_table
+    if qt !== nothing                                    # queueTable && PL_get_atom(A1, &id)
+        v = lookupHTable(qt, sym_key(id))                # lookupHTableWP(queueTable, id)
+        if v != NULL_VALUE
+            q2 = ts.queue_refs[Int(v)]::message_queue{T}
+            return !q2.destroyed ? FTRUE : FFALSE
+        end
+    end
+
+    return FFALSE
+end
+
+# ── message_queue_property/2 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# PORT: pl-thread.c message_queue_alias_property
+"`message_queue_property(Queue, alias(Name))`: the id of a named queue (pl-thread.c)."
+function message_queue_alias_property(
+    ld::PL_local_data{T}, q::message_queue{T}, prop::term_t
+)::Bool where {T}
+    if !q.anonymous
+        return PL_unify_atomic(ld, prop, q.id::T)       # PL_unify_atom(prop, q->id)
+    end
+    return false
+end
+
+# PORT: pl-thread.c message_queue_size_property
+"`message_queue_property(Queue, size(Size))`: the number of messages in the queue (pl-thread.c)."
+function message_queue_size_property(
+    ld::PL_local_data{T}, q::message_queue{T}, prop::term_t
+)::Bool where {T}
+    return PL_unify_integer(ld, prop, q.size)
+end
+
+# PORT: pl-thread.c message_queue_max_size_property
+"`message_queue_property(Queue, max_size(Size))`: the capacity of a bounded queue (pl-thread.c)."
+function message_queue_max_size_property(
+    ld::PL_local_data{T}, q::message_queue{T}, prop::term_t
+)::Bool where {T}
+    ms = q.max_size
+    if ms > 0
+        return PL_unify_integer(ld, prop, ms)
+    end
+    return false
+end
+
+# PORT: pl-thread.c message_queue_waiting_property
+"`message_queue_property(Queue, waiting(Count))`: the number of threads waiting on a queue that has some (pl-thread.c)."
+function message_queue_waiting_property(
+    ld::PL_local_data{T}, q::message_queue{T}, prop::term_t
+)::Bool where {T}
+    waiting = q.waiting
+    if waiting > 0
+        return PL_unify_integer(ld, prop, waiting)
+    end
+    return false
+end
+
+# PORT: pl-thread.c qprop_list
+# DIVERGES: the functors' names only (arity 1 each, as upstream's FUNCTOR_alias1, FUNCTOR_size1, FUNCTOR_max_size1, FUNCTOR_waiting1); the
+# function of entry `i` is the `i`-th of `message_queue_*_property`, called through `_queue_prop_call` (`tprop` is defined with the
+# locale properties, after this file).
+"The properties of a message queue, in upstream's order (pl-thread.c `qprop_list`)."
+const qprop_list = (:alias, :size, :max_size, :waiting)
+
+# ORIGINAL: the call `LDFUNCP(*state->p->function)(state->q, a1)` on the function number `fn` of `qprop_list`.
+"Run the property function number `fn` of `qprop_list` on the queue `q` and the argument `arg`."
+function _queue_prop_call(
+    ld::PL_local_data{T}, fn::Int, q::message_queue{T}, arg::term_t
+)::Bool where {T}
+    fn == 1 && return message_queue_alias_property(ld, q, arg)
+    fn == 2 && return message_queue_size_property(ld, q, arg)
+    fn == 3 && return message_queue_max_size_property(ld, q, arg)
+    return message_queue_waiting_property(ld, q, arg)
+end
+
+# PORT: pl-thread.c get_prop_def as _queue_get_prop_def
+# DIVERGES: returns `(status, index)`: status 1 (found, the index in `qprop_list`), 0 (variable) or -1 (the error is raised); written for
+# `qprop_list` and the expected type `message_queue_property` (the other callers, the mutex and thread properties, are unwritten; the locale
+# properties have their twin in src/os/pl-locale.jl).
+"Find the property `t` names in `qprop_list` (pl-thread.c `get_prop_def`)."
+function _queue_get_prop_def(ld::PL_local_data{T}, t::term_t)::Tuple{Int, Int} where {T}
+    na = PL_get_name_arity(ld, t)                        # PL_get_functor(t, &f)
+    if na !== nothing
+        name, arity = na
+        if arity == 1
+            for i in 1:length(qprop_list)
+                if sym_key(name) == sym_key(mk_sym(T, qprop_list[i]))
+                    return (1, i)
+                end
+            end
+        end
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :message_queue_property), t)
+        return (-1, 0)
+    end
+    PL_is_variable(ld, t) && return (0, 0)
+    PL_error(ld, ERR_TYPE, mk_sym(T, :message_queue_property), t)
+    return (-1, 0)
+end
+
+# ORIGINAL: the state of `message_queue_property/2` (upstream `qprop_enum`) as one `Int`: `x` is the queue's number in `queue_refs`
+# (0: none yet, or a queue that is not in `queue_refs`, found again through the first argument), `e` (the queues are enumerated) and
+# `ep` (the properties are enumerated) are 0 or 1, `p` is the property index 1..4.
+"Encode the state of `message_queue_property/2`."
+_qpenc(x::Int, e::Int, ep::Int, p::Int)::Int = (((x * 2 + e) * 2 + ep) * 8) + p
+
+# ORIGINAL: the inverse of `_qpenc`: `(x, e, ep, p)`.
+"Decode the state of `message_queue_property/2`."
+function _qpdec(c::Int)::NTuple{4, Int}
+    p = c & 7
+    c >>= 3
+    ep = c & 1
+    c >>= 1
+    e = c & 1
+    c >>= 1
+    return (c, e, ep, p)
+end
+
+# ORIGINAL: `advanceTableEnum(state->e, NULL, &tv)` over the queue table: the number of the next live queue after `x`.
+# DIVERGES: the queues come in the order of their creation (upstream: the order of the table's buckets, which no answer relies on);
+# a queue is live when the table maps its id to its number (a destroyed queue was deleted from the table, a name made again has a new number).
+"The number of the first queue after number `x` that is in the queue table, or 0."
+function _next_queue(ts::thread_state{T}, x::Int)::Int where {T}
+    qt = ts.queue_table
+    qt === nothing && return 0
+    refs = ts.queue_refs
+    for s in (x + 1):length(refs)
+        r = refs[s]
+        if r !== nothing
+            q = r::message_queue{T}
+            if !q.destroyed && lookupHTable(qt, sym_key(q.id::T)) == UInt64(s)
+                return s
+            end
+        end
+    end
+    return 0
+end
+
+# PORT: pl-thread.c advance_qstate
+# DIVERGES: the state is `(x, e, ep, p)`, see `_qpenc`; returns `(more, x, p)`.
+"Step the state of `message_queue_property/2` to the next property, then to the next queue (pl-thread.c)."
+function advance_qstate(
+    ts::thread_state{T}, x::Int, e::Int, ep::Int, p::Int
+)::Tuple{Bool, Int, Int} where {T}
+    if ep != 0
+        p += 1
+        if p <= length(qprop_list)
+            return (true, x, p)
+        end
+        p = 1
+    end
+    if e != 0
+        nx = _next_queue(ts, x)
+        if nx != 0
+            return (true, nx, p)
+        end
+    end
+    return (false, x, p)
+end
+
+# PORT: pl-thread.c message_queue_property as pl_message_queue_property2_va
+# (PRED_IMPL("message_queue_property", 2, message_property, PL_FA_NONDETERMINISTIC), pl-thread.c:5964-6085)
+# DIVERGES: the retry state is an `Int` (`_qpenc`); there is no foreign state to free on a cut (`free_qstate`) and no table enumerator
+# to free: the table is read by `_next_queue`. For a queue given as the first argument the state names it by its number in `queue_refs`
+# (a queue that is not in `queue_refs`, a thread's own, is found again through the first argument on a redo). The control flow is
+# upstream's.
+"`message_queue_property(?Queue, ?Property)`, non-deterministic: `alias(Name)`, `size(N)`, `max_size(N)` and `waiting(N)` of one queue or of every queue (pl-thread.c)."
+function pl_message_queue_property2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    ts = _query_gd(ld).thread
+    queue = PL__t0
+    property = PL__t0 + 1
+    ctl = PL_foreign_control(PL__ctx)
+    x = 0
+    e = 0
+    ep = 0
+    p = 1
+
+    if ctl == FRG_FIRST_CALL
+        if PL_is_variable(ld, queue)
+            ts.queue_table === nothing && return FFALSE          # if ( !queueTable ) return false
+            st, pidx = _queue_get_prop_def(ld, property)
+            if st == 1
+                p = pidx
+                e = 1
+            elseif st == 0
+                e = 1
+                p = 1
+                ep = 1
+            else
+                return FFALSE
+            end
+        else
+            q0 = get_message_queue(ld, queue)
+            q0 === nothing && return FFALSE
+            release_message_queue(q0)                            # FIXME upstream: we need some form of locking!
+            st, pidx = _queue_get_prop_def(ld, property)
+            if st == 1
+                p = pidx
+            elseif st == 0
+                p = 1
+                ep = 1
+            else
+                return FFALSE
+            end
+            i = findfirst(r -> r === q0, ts.queue_refs)
+            x = i === nothing ? 0 : i
+        end
+    elseif ctl == FRG_REDO
+        x, e, ep, p = _qpdec(PL_foreign_context(PL__ctx))
+    elseif ctl == FRG_CUTTED
+        return FTRUE                                             # free_qstate(state): nothing is held
+    else
+        return FFALSE
+    end
+
+    # enumerate:
+    if e != 0 && x == 0                                          # first time, enumerating queues
+        x = _next_queue(ts, 0)
+        x == 0 && return FFALSE
+    end
+
+    local q::message_queue{T}
+    if x != 0
+        r = ts.queue_refs[x]
+        r === nothing && return FFALSE
+        q = r::message_queue{T}
+    else                                                         # a thread's queue: found again through `queue`
+        qt = get_message_queue(ld, queue)
+        qt === nothing && return FFALSE
+        release_message_queue(qt)
+        q = qt
+    end
+
+    a1 = PL_new_term_ref(ld)
+    if ep == 0
+        _PL_get_arg(ld, 1, property, a1)
+    end
+
+    while true
+        if _queue_prop_call(ld, p, q, a1)
+            if ep != 0
+                PL_unify_functor(ld, property, mk_sym(T, qprop_list[p]), 1) || return FFALSE
+                a = PL_new_term_ref(ld)
+                _PL_get_arg(ld, 1, property, a)                  # PL_unify_term(property, PL_FUNCTOR, f, PL_TERM, a1)
+                PL_unify(ld, a, a1) || return FFALSE
+            end
+            if e != 0
+                unify_queue(ld, queue, q) || return FFALSE
+            end
+
+            more, x, p = advance_qstate(ts, x, e, ep, p)
+            if more
+                return PL_retry(_qpenc(x, e, ep, p))             # ForeignRedoPtr(state)
+            end
+            return FTRUE
+        end
+
+        more, x, p = advance_qstate(ts, x, e, ep, p)
+        more || return FFALSE                                    # error:
+        if e != 0
+            q = ts.queue_refs[x]::message_queue{T}
+        end
+    end
+end
+
+# PORT: pl-thread.c message_queue_set as pl_message_queue_set2_va
+# (PRED_IMPL("message_queue_set", 2, message_queue_set, 0), pl-thread.c:6088-6132)
+# DIVERGES: a queue made without a bound has no drain condition (`init_message_queue!`); giving it a bound makes one, where upstream's
+# zeroed `drain_var` already works as a condition variable for the writers that then wait for room.
+"`message_queue_set(+Queue, +Property)`: `max_size(Size)` changes the capacity of the queue and wakes the writers waiting for room (pl-thread.c)."
+function pl_message_queue_set2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    q = get_message_queue(ld, A1)
+    q === nothing && return FFALSE
+
+    na = PL_get_name_arity(ld, A2)
+    if na !== nothing && na[2] == 1
+        a = PL_new_term_ref(ld)
+        _PL_get_arg(ld, 1, A2, a)
+        if sym_key(na[1]) == sym_key(mk_sym(T, :max_size))
+            mx = PL_get_size_ex(ld, a)
+            if mx !== nothing
+                omax = q.max_size
+
+                q.max_size = mx
+                if mx != 0 && q.drain_var === nothing        # DIVERGES: upstream's zeroed `drain_var` is a usable condition
+                    q.drain_var = Threads.Condition(q.mutex)
+                end
+
+                if mx > omax && q.wait_for_drain != 0
+                    cv_signal(q.drain_var::Threads.Condition)    # Queue drained. wakeup writers
+                end
+
+                rc = true
+            else
+                rc = false
+            end
+        else
+            rc = PL_domain_error(ld, "message_queue_property", A2)
+        end
+    else
+        rc = PL_type_error(ld, "compound", A2)
+    end
+
+    release_message_queue(q)
+
+    return rc ? FTRUE : FFALSE
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
-# the message predicates (the flags of upstream's `PRED_DEF` lines).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1."
+# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1."
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
@@ -2073,4 +2406,7 @@ const PL_predicates_from_thread = (
     PL_extension("thread_peek_message", 1, pl_thread_peek_message1_va, PL_FA_VARARGS | PL_FA_ISO),
     PL_extension("thread_peek_message", 2, pl_thread_peek_message2_va, PL_FA_VARARGS | PL_FA_ISO),
     PL_extension("message_queue_destroy", 1, pl_message_queue_destroy1_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension("message_queue_property", 2, pl_message_queue_property2_va, PL_FA_VARARGS | PL_FA_NONDETERMINISTIC | PL_FA_ISO),
+    PL_extension("message_queue_set", 2, pl_message_queue_set2_va, PL_FA_VARARGS),
+    PL_extension("is_message_queue", 1, pl_is_message_queue1_va, PL_FA_VARARGS),
 )
