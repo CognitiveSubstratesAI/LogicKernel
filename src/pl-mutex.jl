@@ -1,28 +1,509 @@
 # UPSTREAM: swipl-devel src/pl-mutex.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2017-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 #
-# PORTED FROM pl-mutex.c, exactly this: `with_mutex/2`, in the form pl-mutex.c itself has for a build
-# without threads (the `#else` of `#ifdef O_PLMT`, pl-mutex.c:768-772). NOT PORTED: the mutex table
-# (`initMutexes`, `get_mutex`, `PL_mutex_lock`) and the `mutex_*` predicates — the kernel has one
-# thread, and `BeginPredDefs(mutex)` is empty without O_PLMT.
+# PORTED FROM pl-mutex.c (THR-T12, R4 (a)): the user mutexes, `with_mutex/2` in its `O_PLMT` form (pl-mutex.c:758-777: it
+# creates and locks the mutex around the call), and the implementations of the mutex predicates (`mutex_create/1,2`, `mutex_destroy/1`,
+# `mutex_lock/1`, `mutex_trylock/1`, `mutex_unlock/1`, `mutex_unlock_all/0`), written as Julia functions named as upstream's
+# `PRED_IMPL`s (`mutex_lock(ld, A1)`, ...). Their `PRED_DEF` registration and the `_va` wrappers are THR-T13's.
+#
+# LOCKING: a mutex is held by a thread: `owner` is the holder's id (`PL_thread_self(ld)`), `count` its lock count, and the system
+# lock `mutex` (a `sys_mutex`, upstream's `pthread_mutex_t`) is held while `owner != 0`. A lock of a mutex another thread holds
+# waits for it in slices of 250 ms, handling the signals between them (`pthread_mutex_timedlock`), as upstream. A thread that
+# ends while it holds a mutex leaves it locked by it, as the pin does (the unlocking at thread exit is 11.1.0's `unlock_mutexes_of_thread`,
+# the pin sync's). The table (`gd.thread.mutex_table`, a `Table`) is changed under `L_UMUTEX`.
+# An anonymous mutex is a blob of type `mutex` (`PL_BLOB_UNIQUE`) whose payload is the mutex's number in `gd.thread.mutex_refs`
+# (upstream: the pointer). The kernel has no atom GC: `PL_register_atom`/`PL_unregister_atom` are left out, and the
+# blob is reclaimed with mutex_destroy/1 only (`release_mutexref`, `save_mutexref`, `load_mutexref` and `write_mutexref` have no slot in `PL_blob_t`).
+
+# ORIGINAL (design R4 (a)): the `pthread_mutex_t` of `pl_mutex`: a flag `locked` guarded by the condition `cond` (its own lock), on which a waiter for the held lock waits: a pthread mutex
+# has no owning task while a `ReentrantLock` does, and an engine may lock in one task and unlock in another (design R4 (a)).
+"The system lock of a user mutex (upstream `pthread_mutex_t`): `locked`, guarded by `cond`, on which a waiter for it waits."
+mutable struct sys_mutex
+    const cond::Threads.Condition                   # guards `locked`; waiters of a held lock wait on it
+    locked::Bool                                    # the lock is held
+end
+"A new, unlocked system lock (`pthread_mutex_init(&m->mutex, NULL)`)."
+sys_mutex() = sys_mutex(Threads.Condition(), false)
+
+# PORT: pl-thread.h pl_mutex
+# (pl-thread.h:229-238 at the pin)
+# DIVERGES: `mutex` is a `sys_mutex`. `id` is the atom (a term of type `T`) the mutex is known by: a name, or the `mutex` blob of an
+# anonymous one; `serial` is the mutex's number in `gd.thread.mutex_refs` (the value of the table, the payload of the blob).
+"A user mutex (pl-thread.h `struct pl_mutex`): its system lock, its lock count and owner, its identifier and its flags."
+mutable struct pl_mutex{T} <: AbstractUserMutex
+    const mutex::sys_mutex                          # the system mutex
+    count::Int                                      # lock count
+    owner::Int                                      # integer id of the owner (0: none)
+    id::T                                           # id of the mutex
+    const serial::Int                               # number in gd.thread.mutex_refs
+    const anonymous::Bool                           # <mutex>(0x...)
+    destroyed::Bool                                 # mutex is destroyed
+    auto_destroy::Bool                              # asked to destroy
+    initialized::Bool                               # the system mutex is initialised
+end
+
+# PORT: pl-mutex.c mutex_blob
+# DIVERGES: no `release`, `write`, `acquire`, `save` or `load` slots (`PL_blob_t` has none): see the file header.
+"The blob type of an anonymous mutex (pl-mutex.c `mutex_blob`): unique by payload, named `mutex`."
+const mutex_blob = PL_blob_t(PL_BLOB_UNIQUE, "mutex")
+
+# ORIGINAL: the payload of an anonymous mutex's blob (upstream: the 8 bytes of a `mutexref`, the mutex pointer), as `_mqref_bytes`.
+"The 8 bytes of a mutex blob: the mutex's number in `gd.thread.mutex_refs`, little-endian."
+_mutexref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))
+
+# PORT: pl-mutex.c unalloc_mutex
+# DIVERGES: the memory is the garbage collector's; the slot of the mutex in `mutex_refs` is emptied (the table value and the blob payload
+# find nothing there afterwards).
+"Release the record of `m`: its slot in `gd.thread.mutex_refs` is emptied (pl-mutex.c)."
+function unalloc_mutex(gd::PL_global_data, m::pl_mutex)::Nothing
+    gd.thread.mutex_refs[m.serial] = nothing           # freeHeap(m, sizeof(*m))
+    return nothing
+end
+
+# PORT: pl-mutex.c destroy_mutex
+# DIVERGES: `pthread_mutex_destroy` has nothing to do.
+"Mark the system mutex of `m` uninitialised and release a named mutex's record (pl-mutex.c)."
+function destroy_mutex(gd::PL_global_data, m::pl_mutex)::Nothing
+    if m.initialized
+        m.initialized = false
+    end
+    if !m.anonymous
+        unalloc_mutex(gd, m)
+    end
+    return nothing
+end
+
+# PORT: pl-mutex.c unalloc_mutex_symbol as MutexFreeHook
+# DIVERGES: the table passes the mutex's number; the mutex is found in `refs`, handed to `unalloc_mutex` (its slot emptied).
+"The `free_symbol` hook of the mutex table: release the record of the mutex the number `value` names (pl-mutex.c `unalloc_mutex_symbol`)."
+function (h::MutexFreeHook)(name::UInt64, value::UInt64)::Nothing
+    if h.refs[Int(value)] !== nothing
+        h.refs[Int(value)] = nothing                   # unalloc_mutex(val2ptr(value))
+    end
+    return nothing
+end
+
+# PORT: pl-mutex.c initMutexes
+# (pl-mutex.c:745-751 at the pin; called from `initPrologThreads`, pl-thread.c:1050)
+# DIVERGES: the hook is fixed when the table is made (`newHTable(16, nothing, MutexFreeHook(refs))`, see `Table`); `initMutexRef` is
+# `lookupBlob`'s registration of `mutex_blob` at the first anonymous mutex.
+"Make the mutex table of the database `gd` (pl-mutex.c)."
+function initMutexes(gd::PL_global_data)::Nothing
+    ts = gd.thread
+    ts.mutex_table = newHTable(16, nothing, MutexFreeHook(ts.mutex_refs))   # GD->thread.mutexTable = newHTableWP(16); free_symbol = ...
+    return nothing
+end
+
+# PORT: pl-mutex.c unify_mutex
+"Unify `t` with the identifier of the mutex `m`: its name or its blob (pl-mutex.c)."
+function unify_mutex(ld::PL_local_data{T}, t::term_t, m::pl_mutex{T})::Bool where {T}
+    return PL_unify_atom(ld, t, m.id)
+end
+
+# PORT: pl-mutex.c mutexCreate
+# DIVERGES: the mutex is the result (upstream's NULL for "no memory" cannot happen); the table value is the mutex's number in `mutex_refs`;
+# `PL_unregister_atom`/`PL_register_atom` (reclaiming an anonymous mutex on GC, locking a name) are left out: the kernel has no atom GC.
+"Make a mutex named `name` (`nothing`: an anonymous mutex, a blob) and enter it in the table (pl-mutex.c)."
+function mutexCreate(ld::PL_local_data{T}, name::Union{Nothing, T})::pl_mutex{T} where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
+    serial = length(ts.mutex_refs) + 1
+    anonymous = name === nothing                        # name == NULL_ATOM
+    if anonymous
+        bytes = _mutexref_bytes(serial)
+        w, _ = lookupBlob(gd.atoms, bytes, length(bytes), mutex_blob)   # lookupBlob(&ref, sizeof(ref), &mutex_blob, &new)
+        id = _blob_term!(gd.atoms, gd.atom_symbols, T, w)
+    else
+        id = name::T                                    # m->id = name
+    end
+    m = pl_mutex{T}(sys_mutex(), 0, 0, id, serial, anonymous, false, false, true)   # pthread_mutex_init; m->initialized = true
+    push!(ts.mutex_refs, m)
+    addNewHTable(ld, ts.mutex_table::MutexTable, sym_key(id), UInt64(serial))   # addNewHTableWP(GD->thread.mutexTable, m->id, m)
+    return m
+end
+
+# PORT: pl-mutex.c unlocked_pl_mutex_create
+# DIVERGES: the mutex is `nothing` where upstream returns NULL. The caller holds `L_UMUTEX`, as upstream's do. After a failed
+# unification the mutex stays in the table with its record released, as upstream's `destroy_mutex` leaves it.
+"Create the mutex the term `mutex` names (a variable: an anonymous one) and unify it with `mutex`; `nothing` after an error (pl-mutex.c)."
+function unlocked_pl_mutex_create(
+    ld::PL_local_data{T}, mutex::term_t
+)::Union{Nothing, pl_mutex{T}} where {T}
+    gd = _query_gd(ld)
+    name = PL_get_atom(ld, mutex)
+    id::Union{Nothing, T} = nothing
+    if name !== nothing
+        mt = gd.thread.mutex_table::MutexTable
+        if lookupHTable(mt, sym_key(name)) != NULL_VALUE                       # lookupHTableWP(GD->thread.mutexTable, name)
+            PL_error(
+                ld, "mutex_create", 1, "", ERR_PERMISSION, mk_sym(T, :create),
+                mk_sym(T, :mutex), mutex
+            )
+            return nothing
+        end
+        id = name
+    elseif PL_is_variable(ld, mutex)
+        id = nothing
+    else
+        PL_error(ld, "mutex_create", 1, "", ERR_TYPE, mk_sym(T, :mutex), mutex)
+        return nothing
+    end
+
+    m = mutexCreate(ld, id)
+    if !unify_mutex(ld, mutex, m)
+        destroy_mutex(gd, m)
+        return nothing
+    end
+    return m
+end
+
+# PORT: pl-mutex.c mutex_create1 as mutex_create1
+# (PRED_IMPL("mutex_create", 1, mutex_create1, 0); the body only: the `_va` wrapper and the PRED_DEF are THR-T13's)
+"The body of `mutex_create(?MutexId)`: create a mutex named by `MutexId`, or an anonymous one when it is unbound (pl-mutex.c)."
+function mutex_create1(ld::PL_local_data, A1::term_t)::Bool
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_UMUTEX)
+    rval = unlocked_pl_mutex_create(ld, A1) !== nothing
+    PL_UNLOCK(gd, L_UMUTEX)
+    return rval
+end
+
+# PORT: pl-mutex.c mutex_options as mutex_options
+"The option table of mutex_create/2: `alias(Atom)` (pl-mutex.c)."
+const mutex_options = (PL_option_t(:alias, OPT_ATOM),)
+
+# PORT: pl-mutex.c mutex_create2 as mutex_create2
+# (PRED_IMPL("mutex_create", 2, mutex_create2, 0); the body only)
+"The body of `mutex_create(-MutexId, +Options)`: as mutex_create/1, `alias(Name)` giving the name (pl-mutex.c)."
+function mutex_create2(ld::PL_local_data{T}, A1::term_t, A2::term_t)::Bool where {T}
+    vals = PL_scan_options(ld, A2, 0, "mutex_option", mutex_options)
+    vals === nothing && return false
+    alias = vals[1]::Union{Nothing, T}
+
+    if alias !== nothing
+        if !PL_unify_atom(ld, A1, alias)
+            return PL_error(ld, "mutex_create", 2, "", ERR_UNINSTANTIATION, 1, A1)
+        end
+    end
+
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_UMUTEX)
+    rval = unlocked_pl_mutex_create(ld, A1) !== nothing
+    PL_UNLOCK(gd, L_UMUTEX)
+    return rval
+end
+
+# PORT: pl-mutex.c get_mutex
+# DIVERGES: the mutex (or `nothing`, with the error raised) is the result where upstream writes `*mutex`; the blob's payload is the mutex's
+# number in `mutex_refs` (upstream: the pointer); a record released by `unalloc_mutex` answers `nothing` without an error, as a freed
+# pointer would be undefined. `isTextAtom` is `pl-incl.jl`'s.
+"The mutex the term `t` names, creating it when `create`; `nothing` after raising `type_error` or `existence_error` (pl-mutex.c)."
+function get_mutex(
+    ld::PL_local_data{T}, t::term_t, create::Bool
+)::Union{Nothing, pl_mutex{T}} where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
+    id::Union{Nothing, T} = nothing
+    m::Union{Nothing, pl_mutex{T}} = nothing
+    is_ref = false
+
+    name = PL_get_atom(ld, t)
+    if name !== nothing
+        if is_blob(name) && atomValue(gd.atoms, blob_handle(name)).type === mutex_blob
+            at = atomValue(gd.atoms, blob_handle(name))
+            serial = Int(reinterpret(Int64, at.name[1:8])[1])
+            m = ts.mutex_refs[serial]::Union{Nothing, pl_mutex{T}}    # m = ref->mutex
+            is_ref = true
+        elseif isTextAtom(name)
+            id = name
+        end
+    end
+
+    if !is_ref
+        if id === nothing
+            PL_error(ld, ERR_TYPE, mk_sym(T, :mutex), t)
+            return nothing
+        end
+
+        PL_LOCK(gd, L_UMUTEX)
+        mt = ts.mutex_table
+        v = mt === nothing ? NULL_VALUE : lookupHTable(mt, sym_key(id))   # lookupHTableWP(GD->thread.mutexTable, id)
+        if v != NULL_VALUE
+            m = ts.mutex_refs[Int(v)]::Union{Nothing, pl_mutex{T}}
+        elseif create
+            m = unlocked_pl_mutex_create(ld, t)
+        else
+            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :mutex), t)
+        end
+        PL_UNLOCK(gd, L_UMUTEX)
+    end
+
+    if m !== nothing
+        if !m.destroyed
+            return m
+        end
+        PL_error(ld, ERR_EXISTENCE, mk_sym(T, :mutex), t)
+    end
+
+    return nothing
+end
+
+# ORIGINAL (design R4 (a)):
+# (the call `pthread_mutex_timedlock(&m->mutex, &deadline)` of `PL_mutex_lock`)
+# Wait on the condition while the lock is held, until `deadline` (a `get_current_timespec()` value). Julia's `wait(::Threads.Condition)`
+# takes no timeout, so a `Timer` notifies the condition at the deadline, as `cv_timedwait` does.
+"Take the system lock `sm`, waiting for it until `deadline`; true when taken, false at the deadline (`ETIMEDOUT`)."
+function sys_mutex_timedlock(sm::sys_mutex, deadline::Float64)::Bool
+    lock(sm.cond)
+    try
+        while sm.locked
+            now = get_current_timespec()
+            timespec_cmp(now, deadline) >= 0 && return false     # ETIMEDOUT
+            timer = Timer(timespec_diff(deadline, now)) do _
+                lock(sm.cond)
+                try
+                    notify(sm.cond; all = true)
+                finally
+                    unlock(sm.cond)
+                end
+            end
+            try
+                wait(sm.cond)
+            finally
+                close(timer)
+            end
+        end
+        sm.locked = true
+        return true
+    finally
+        unlock(sm.cond)
+    end
+end
+
+# ORIGINAL (design R4 (a)):
+# (the call `pthread_mutex_trylock(&m->mutex)` of `PL_mutex_trylock`: 0 when taken, EBUSY when held)
+"Take the system lock `sm` when it is free; whether it was taken."
+function sys_mutex_trylock(sm::sys_mutex)::Bool
+    lock(sm.cond)
+    try
+        sm.locked && return false                       # EBUSY
+        sm.locked = true
+        return true
+    finally
+        unlock(sm.cond)
+    end
+end
+
+# ORIGINAL (design R4 (a)):
+# (the call `pthread_mutex_unlock(&m->mutex)`)
+"Release the system lock `sm` and wake one thread waiting for it."
+function sys_mutex_unlock(sm::sys_mutex)::Nothing
+    lock(sm.cond)
+    try
+        sm.locked = false
+        notify(sm.cond; all = false)
+    finally
+        unlock(sm.cond)
+    end
+    return nothing
+end
+
+# PORT: pl-mutex.c PL_mutex_lock
+# (pl-mutex.c:346-377 at the pin, the `HAVE_PTHREAD_MUTEX_TIMEDLOCK` branch)
+# DIVERGES: the local data is an argument (`PL_thread_self()` and `PL_handle_signals()` read `GET_LD`); the system lock is a `sys_mutex`
+# (`sys_mutex_timedlock`); the `assert(rc == 0)` has no return code to check.
+"Lock `m` for the calling thread: one more for its owner, else wait for the system lock in 250 ms slices, handling signals (pl-mutex.c)."
+function PL_mutex_lock(ld::PL_local_data, m::pl_mutex)::Bool
+    self = PL_thread_self(ld)
+
+    if self == m.owner
+        m.count += 1
+    else
+        while true
+            deadline = timespec_add(get_current_timespec(), 0.25)   # get_current_timespec(&deadline); deadline.tv_nsec += 250000000; carry
+            if !sys_mutex_timedlock(m.mutex, deadline)              # rc == ETIMEDOUT
+                if PL_handle_signals(ld) < 0
+                    return false
+                end
+            else
+                break
+            end
+        end
+        m.count = 1
+        m.owner = self
+    end
+
+    return true
+end
+
+# PORT: pl-mutex.c mutex_lock as mutex_lock
+# (PRED_IMPL("mutex_lock", 1, mutex_lock, 0); the body only)
+"The body of `mutex_lock(+MutexId)`: lock the mutex, creating it when it is not yet made (pl-mutex.c)."
+function mutex_lock(ld::PL_local_data, A1::term_t)::Bool
+    m = get_mutex(ld, A1, true)
+    m === nothing && return false
+    return PL_mutex_lock(ld, m)
+end
+
+# PORT: pl-mutex.c PL_mutex_trylock
+# (pl-mutex.c:392-408 at the pin)
+# DIVERGES: the local data is an argument (`PL_thread_self()`); the system lock is a `sys_mutex` (`sys_mutex_trylock`).
+"Lock `m` for the calling thread when no other thread holds it; whether it did (pl-mutex.c)."
+function PL_mutex_trylock(ld::PL_local_data, m::pl_mutex)::Bool
+    self = PL_thread_self(ld)
+
+    if self == m.owner
+        m.count += 1
+    elseif sys_mutex_trylock(m.mutex)                   # (rc = pthread_mutex_trylock(&m->mutex)) == 0
+        m.count = 1
+        m.owner = self
+    else
+        return false                                    # rc == EBUSY
+    end
+
+    return true
+end
+
+# PORT: pl-mutex.c mutex_trylock as mutex_trylock
+# (PRED_IMPL("mutex_trylock", 1, mutex_trylock, 0); the body only)
+"The body of `mutex_trylock(+MutexId)`: lock the mutex when no other thread holds it (pl-mutex.c)."
+function mutex_trylock(ld::PL_local_data, A1::term_t)::Bool
+    m = get_mutex(ld, A1, true)
+    m === nothing && return false
+    return PL_mutex_trylock(ld, m)
+end
+
+# PORT: pl-mutex.c PL_mutex_unlock
+# (pl-mutex.c:422-435 at the pin)
+# DIVERGES: the local data is an argument (`PL_thread_self()`); the system lock is a `sys_mutex` (`sys_mutex_unlock`).
+"Unlock `m` once for its owner, the calling thread; false when the calling thread is not the owner (pl-mutex.c)."
+function PL_mutex_unlock(ld::PL_local_data, m::pl_mutex)::Bool
+    self = PL_thread_self(ld)
+
+    if self == m.owner
+        m.count -= 1
+        if m.count == 0
+            m.owner = 0
+            sys_mutex_unlock(m.mutex)
+        end
+        return true
+    end
+
+    return false
+end
+
+# PORT: pl-mutex.c mutex_unlock as mutex_unlock
+# (PRED_IMPL("mutex_unlock", 1, mutex_unlock, 0); the body only. Upstream's note: the error message is not thread-safe, the owner may
+# change between the failed unlock and the test)
+"The body of `mutex_unlock(+MutexId)`: unlock the mutex once; a `permission_error` when the calling thread does not hold it (pl-mutex.c)."
+function mutex_unlock(ld::PL_local_data{T}, A1::term_t)::Bool where {T}
+    m = get_mutex(ld, A1, false)
+    m === nothing && return false
+
+    if PL_mutex_unlock(ld, m)
+        if m.auto_destroy
+            gd = _query_gd(ld)
+            PL_LOCK(gd, L_UMUTEX)
+            try_really_destroy_mutex(ld, m)
+            PL_UNLOCK(gd, L_UMUTEX)
+        end
+
+        return true
+    else
+        msg = m.owner != 0 ? "not owner" : "not locked"
+
+        return PL_error(
+            ld, "mutex_unlock", 1, msg, ERR_PERMISSION, mk_sym(T, :unlock),
+            mk_sym(T, :mutex), A1
+        )
+    end
+end
+
+# PORT: pl-mutex.c mutex_unlock_all as mutex_unlock_all
+# (PRED_IMPL("mutex_unlock_all", 0, mutex_unlock_all, 0); the body only)
+# DIVERGES: `e` walks the table in the order of its map; the enumerator is `newTableEnum`'s. The pin does not call it at thread exit.
+"The body of `mutex_unlock_all/0`: release every mutex the calling thread holds, whatever its count (pl-mutex.c)."
+function mutex_unlock_all(ld::PL_local_data)::Bool
+    ts = _query_gd(ld).thread
+    tid = PL_thread_self(ld)
+
+    mt = ts.mutex_table
+    mt === nothing && return true
+    e = newTableEnum(mt)
+    while true
+        found, _, tv = advanceTableEnum(e)
+        found || break
+        m = ts.mutex_refs[Int(tv)]
+        m === nothing && continue
+
+        if m.owner == tid
+            m.count = 0
+            m.owner = 0
+            sys_mutex_unlock(m.mutex)
+        end
+    end
+    freeTableEnum(e)
+    return true
+end
+
+# PORT: pl-mutex.c try_really_destroy_mutex
+# (pl-mutex.c:495-515 at the pin; the caller holds `L_UMUTEX`)
+# DIVERGES: the local data is an argument (`PL_atom` unregistering is left out: no atom GC).
+"Destroy `m` when the calling thread can lock it and holds it once; whether it was destroyed (pl-mutex.c)."
+function try_really_destroy_mutex(ld::PL_local_data, m::pl_mutex)::Bool
+    if PL_mutex_trylock(ld, m)
+        if m.count == 1
+            gd = _query_gd(ld)
+
+            m.destroyed = true
+            deleteHTable(gd.thread.mutex_table::MutexTable, sym_key(m.id))   # deleteHTableWP(GD->thread.mutexTable, m->id)
+            m.count = 0
+            m.owner = 0
+            sys_mutex_unlock(m.mutex)
+            destroy_mutex(gd, m)
+            return true
+        else
+            PL_mutex_unlock(ld, m)
+        end
+    end
+
+    return false
+end
+
+# PORT: pl-mutex.c mutex_destroy as mutex_destroy
+# (PRED_IMPL("mutex_destroy", 1, mutex_destroy, 0); the body only)
+"The body of `mutex_destroy(+MutexId)`: destroy the mutex now, or at its last unlock when it is held (pl-mutex.c)."
+function mutex_destroy(ld::PL_local_data, A1::term_t)::Bool
+    m = get_mutex(ld, A1, false)
+    m === nothing && return false
+
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_UMUTEX)
+    if !try_really_destroy_mutex(ld, m)
+        m.auto_destroy = true
+    end
+    PL_UNLOCK(gd, L_UMUTEX)
+
+    return true
+end
 
 # PORT: pl-mutex.c pl_with_mutex
-# (FRG("with_mutex", 2, pl_with_mutex, META|ISO), pl-ext.c:187; the meta declaration `+0`, pl-ext.c:406;
-# pl-mutex.c:758-773 at the pin. The `#else` branch:
-#     rval = callProlog(NULL, goal, PL_Q_PASS_EXCEPTION, NULL);       pl-mutex.c:771)
-# DIVERGES: swipl 10.1.19 is built with O_PLMT and runs `get_mutex(mutex, &m, true)`, which creates the
-# mutex when `mutex` names none and raises on a term that is no mutex name, then locks and unlocks `m`
-# around the call. The kernel takes upstream's own single-thread branch: `with_mutex(M, G)` is `once(G)`
-# and `mutex` is not examined. `NULL` for the module is `0`, as pl-pro.jl's `sig_atomic/1`.
-"`with_mutex(+Mutex, :Goal)`: run `Goal` as once/1 while holding `Mutex`; here without a mutex (pl-mutex.c)."
+# (FRG("with_mutex", 2, pl_with_mutex, META|ISO), pl-ext.c:187; pl-mutex.c:758-777 at the pin: the `O_PLMT` branch)
+# DIVERGES: `NULL` for the module is `0`, as pl-pro.jl's `sig_atomic/1`; the local data is an argument.
+"`with_mutex(+Mutex, :Goal)`: run `Goal` as once/1 while holding `Mutex`, creating it when it is not yet made (pl-mutex.c)."
 function pl_with_mutex(
     ld::PL_local_data{T}, mutex::term_t, goal::term_t
 )::foreign_t where {T}
+    m = get_mutex(ld, mutex, true)
+    m === nothing && return FFALSE
+    PL_mutex_lock(ld, m) || return FFALSE
     rval = callProlog(_query_gd(ld), ld, 0, goal, PL_Q_PASS_EXCEPTION)
+    PL_mutex_unlock(ld, m)
 
     return rval ? FTRUE : FFALSE
 end

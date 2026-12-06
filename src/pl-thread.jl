@@ -132,7 +132,7 @@ end
 # DIVERGES: a function of the database (upstream: the global GD and the static `PL_local_data`). The record of thread 1 is made with
 # the database and holds no local data (`thread_data` is `nothing`: see `PL_thread_info`); `ld.thread_info` names it. Since THR-T8 the
 # message queue of the thread is made here and kept in `gd.thread.main_messages` (`PL_local_data.thread.messages` of upstream's main thread; the
-# main thread's local data keeps `thread_messages` at `nothing`: `_thread_queue` reads the table). `init_predicate_references`, `thread_cputime`, the index mutexes, `initMutexes` and `pthread_atfork` of upstream's body are the
+# main thread's local data keeps `thread_messages` at `nothing`: `_thread_queue` reads the table). Since THR-T12 `initMutexes` makes the mutex table (src/pl-mutex.jl). `init_predicate_references`, `thread_cputime`, the index mutexes and `pthread_atfork` of upstream's body are the
 # rows of later steps or are covered elsewhere (the lock table is `new_PL_mutexes`; `threads_created` starts at 1 in the
 # constructor of the database). `has_tid` is true (`set_system_thread_id`). The alias is entered without the taken-name test: the table is empty.
 "Make thread 1, the main thread: a record with status RUNNING in `gd.thread`, alias `main`; does nothing a second time (pl-thread.c)."
@@ -155,6 +155,7 @@ function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
     mq = message_queue{T}()
     init_message_queue!(mq, 0)                      # init_message_queue(&PL_local_data.thread.messages, 0) (THR-T8; see `_thread_queue`)
     ts.main_messages = mq
+    initMutexes(gd)                                 # initMutexes() (THR-T12)
     PL_UNLOCK(gd, L_THREAD)
     return nothing
 end
@@ -2506,7 +2507,7 @@ end
 # DIVERGES: a function of the database `gd` and the thread's local data `ld`; `after_fork` and the `acknowledge` branch (exit requested by
 # `exitPrologThreads`, THR-T9) are left out, as are `threads_ready`, the exit hooks (`in_exit_hooks` is set around nothing: the thread
 # events are not in the kernel), `cleanupLocalDefinitions`, `releaseReservedAtoms`, `freeStacks`, `freePrologLocalData`,
-# the CPU time (`ThreadCPUTime`: R5 (a)) and the `joined_by_creator` test; the local data is dropped by the record. `ld.thread.info = NULL`
+# the CPU time (`ThreadCPUTime`: R5 (a)) and the `joined_by_creator` test; the user mutexes the thread holds stay locked by it, as at the pin (no `mutex_unlock_all` here; THR-T12); the local data is dropped by the record. `ld.thread.info = NULL`
 # stays: `ld.thread_info` has a record type. The slot of the calling task is restored last.
 "End the thread whose local data is `ld`: status EXITED when still RUNNING, its own queue destroyed, the record freed when detached (pl-thread.c)."
 function freePrologThread!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}

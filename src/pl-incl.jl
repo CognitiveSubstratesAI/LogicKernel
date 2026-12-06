@@ -3963,6 +3963,21 @@ end
 "The type of `queueTable` (pl-thread.c): queue key --> queue number, with the `free_queue_symbol` hook."
 const QueueTable = Table{Nothing, QueueFreeHook}
 
+# Since THR-T12 (R4): `mutex_table` (`GD->thread.mutexTable`, pl-global.h:458: name --> mutex, a `Table` with the `free_symbol` hook
+# `unalloc_mutex_symbol`, made by `initMutexes`) and `mutex_refs` (ORIGINAL, as `queue_refs`: the mutexes by number, the value of the table
+# and the payload of an anonymous mutex's blob). `AbstractUserMutex` is the supertype of `pl_mutex{T}` (src/pl-mutex.jl), `MutexFreeHook` the
+# hook of the table (its method is in src/pl-mutex.jl).
+"The supertype of `pl_mutex{T}` (src/pl-mutex.jl), here so that the database's structs can hold user mutexes."
+abstract type AbstractUserMutex end
+
+"The `free_symbol` hook of the mutex table: the mutex its value numbers in `refs` is handed to `unalloc_mutex_symbol` (src/pl-mutex.jl)."
+struct MutexFreeHook
+    refs::Vector{Union{Nothing, AbstractUserMutex}}
+end
+
+"The type of `GD->thread.mutexTable` (pl-global.h): mutex key --> mutex number, with the `unalloc_mutex_symbol` hook."
+const MutexTable = Table{Nothing, MutexFreeHook}
+
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
@@ -3974,9 +3989,12 @@ mutable struct thread_state{T}
     const queueTable_mutex::ReentrantLock               # queueTable_mutex: GC synchronisation (THR-T4)
     const queue_refs::Vector{Union{Nothing, AbstractMessageQueue}}   # ORIGINAL: the queues by number (a table value, the payload of a queue blob; THR-T4)
     main_messages::Union{Nothing, AbstractMessageQueue}   # ORIGINAL: the main thread's own queue (`PL_local_data.thread.messages` of thread 1; made by `initPrologThreads!`; THR-T8)
+    mutex_table::Union{Nothing, MutexTable}             # mutexTable: mutex key --> number in mutex_refs (made by `initMutexes`; THR-T12)
+    const mutex_refs::Vector{Union{Nothing, AbstractUserMutex}}   # ORIGINAL: the user mutexes by number (a table value, the payload of a mutex blob; THR-T12)
 end
 thread_state{T}() where {T} =
     thread_state{T}(
         Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
-        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], nothing
+        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], nothing,
+        nothing, Union{Nothing, AbstractUserMutex}[]
     )
