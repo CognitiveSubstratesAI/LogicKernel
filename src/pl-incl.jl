@@ -1316,6 +1316,50 @@ const TWF_ASSERT = UInt32(0x0001)
 "`setLastModifiedPredicate`'s flag: a clause was retracted (pl-thread.h)."
 const TWF_RETRACT = UInt32(0x0002)
 
+# PORT: pl-thread.h TWF_DB
+# DIVERGES: an `Int` constant; upstream's anonymous `enum` (`TWF_DB`, `TWF_MODULE`, `TWF_PREDICATE`) is the `type` of a `thread_wait_channel`.
+"`thread_wait_channel.type`: wait on any database change (pl-thread.h)."
+const TWF_DB = 0
+# PORT: pl-thread.h TWF_MODULE
+"`thread_wait_channel.type`: wait on a change of a module (pl-thread.h)."
+const TWF_MODULE = 1
+# PORT: pl-thread.h TWF_PREDICATE
+"`thread_wait_channel.type`: wait on a change of a predicate (pl-thread.h)."
+const TWF_PREDICATE = 2
+
+# PORT: pl-thread.h thread_wait_channel
+# DIVERGES: upstream's `obj` union (`module` / `predicate`) is two fields `module_` and `predicate`, one of which is `nothing`;
+# the C structure is built by `{0}` initialisation, the helper constructor `(type, flags)` is that.
+"One thing a thread waits on in `thread_wait/2`, or the thing `thread_update/2` and the database signal (pl-thread.h `thread_wait_channel`; THR-T16)."
+mutable struct thread_wait_channel{T}
+    type::Int                                                   # TWF_DB, TWF_MODULE or TWF_PREDICATE
+    signalled::Bool                                             # signalled
+    flags::UInt32                                               # TWF_ASSERT|TWF_RETRACT
+    generation::gen_t                                           # generation of the object when the wait began
+    module_::Union{Nothing, module_t{T}}                        # obj.module
+    predicate::Union{Nothing, definition{T}}                    # obj.predicate
+end
+thread_wait_channel{T}(type::Integer, flags::Integer) where {T} =
+    thread_wait_channel{T}(Int(type), false, UInt32(flags), gen_t(0), nothing, nothing)
+
+# PORT: pl-thread.c module_cell
+"One cell of the chain of the modules a thread is updating (`thread_update/2`; pl-thread.c `module_cell`; THR-T16)."
+mutable struct module_cell{T}
+    module_::module_t{T}                                        # module
+    prev::Union{Nothing, module_cell{T}}                        # prev
+end
+
+# PORT: pl-thread.h thread_wait_for
+# DIVERGES: `channels` is a `Vector` (upstream: a `tmp_buffer` of `thread_wait_channel`, emptied with `emptyBuffer`).
+"The per-thread record of what a thread waits for (pl-thread.h `thread_wait_for`; `LD->thread.waiting_for`; THR-T16)."
+mutable struct thread_wait_for{T}
+    channels::Vector{thread_wait_channel{T}}                    # channels
+    signalled::Bool                                             # signalled
+    registered::Union{Nothing, thread_dcell}                    # registered in the module's wait area
+    updating::Union{Nothing, module_cell{T}}                    # modules being updated
+end
+thread_wait_for{T}() where {T} = thread_wait_for{T}(thread_wait_channel{T}[], false, nothing, nothing)
+
 # PORT: pl-transaction.c tr_gen_t
 # DIVERGES: `UInt64`, upstream's `uintptr_t`: the value of an entry of the changed-clauses table (`GEN_ASSERTA`, `GEN_ASSERTZ`,
 # `GEN_NESTED_RETRACT`, or the local offset of the erased generation) and of the changed-predicates table (the local offset of
