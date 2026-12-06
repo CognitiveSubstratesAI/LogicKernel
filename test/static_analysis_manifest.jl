@@ -931,6 +931,16 @@ function _manifest_index(T)
         (LK.unify_modified, Tuple{GD, LD, Int}, false),
         (LK.wait_filter_satisfied, Tuple{LD}, false),
         (LK.pl_thread_wait2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # THR-T16c — signalling the waiting threads, thread_update/2 and the notify macro (src/pl-thread.jl)
+        (LK.signal_waiting_thread, Tuple{LD, LK.thread_wait_channel{T}}, false),
+        (LK.updating, Tuple{LD, LK.module_t{T}}, false),
+        (LK.signal_waiting_threads, Tuple{GD, LD, LK.module_t{T}, LK.thread_wait_channel{T}}, false),
+        (LK.signal_waiting_threads, Tuple{GD, Nothing, LK.module_t{T}, LK.thread_wait_channel{T}}, false),
+        (LK.wakeupThreads, Tuple{GD, LD, D, UInt32}, false),
+        (LK.wakeupThreads, Tuple{GD, Nothing, D, UInt32}, false),
+        (LK.wakeupThreadsModule, Tuple{GD, LD, LK.module_t{T}, UInt32}, false),
+        (LK.wakeupThreadsModule, Tuple{GD, Nothing, LK.module_t{T}, UInt32}, false),
+        (LK.pl_thread_update2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -974,8 +984,10 @@ function _manifest_index(T)
         (LK.set_module, Tuple{GD, LD, MOD, Int}, false),
         (LK.unify_export_list, Tuple{LD, Int, MOD}, false),
         (LK.module_code_size, Tuple{MOD}, false), (LK.sizeof_module, Tuple{MOD}, false),
-        (LK.setLastModifiedPredicate!, Tuple{GD, D, UInt64}, false),
+        (LK.setLastModifiedPredicate!, Tuple{GD, D, UInt64, UInt32}, false),
         (LK.setLastModifiedPredicate!, Tuple{GD, LD, D, UInt64, UInt32}, false),        # TX1c
+        (LK._setLastModifiedPredicate!, Tuple{GD, LD, D, UInt64, UInt32}, false),       # THR-T16
+        (LK._setLastModifiedPredicate!, Tuple{GD, Nothing, D, UInt64, UInt32}, false),
         (LK.lookupModule, Tuple{GD, T}, false),
         (LK.inheritUnknown, Tuple{GD, MOD}, true),
         (LK.stripModuleName_cells, Tuple{LD, Int}, false),        # L1e e2c: on the cells

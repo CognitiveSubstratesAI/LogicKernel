@@ -3843,10 +3843,206 @@ function pl_thread_wait2_va(
     return rc ? FTRUE : FFALSE
 end
 
+# ── THR-T16c (R13 (a), rows 3-4): signalling the waiting threads, thread_update/2 and the notify macro (pl-thread.c:6554-6740, pl-thread.h:478-500) ──
+
+# PORT: pl-thread.c signal_waiting_thread
+# DIVERGES: a channel of another thread is read while that thread may empty its channel vector (`unregister_waiting` runs after the waiter left
+# the lock, as upstream's `out_for_loop` before `out`): the loop reads by index and stops at the end it sees, where upstream reads a buffer that is
+# emptied (a size reset); the modules compare by `index` (a definition holds its module as an index). `DEBUG` output is not written.
+"Signal the thread `ld` when one of its channels matches `wch` (a TWF_PREDICATE or TWF_MODULE channel of a database change); the number of channels signalled (pl-thread.c)."
+function signal_waiting_thread(
+    ld::PL_local_data{T}, wch::thread_wait_channel{T}
+)::Int where {T}
+    done = 0
+    twf = ld.waiting_for
+    if twf !== nothing && !twf.signalled && ld.transaction.generation == 0
+        if wch.type == TWF_PREDICATE || wch.type == TWF_MODULE
+            chs = twf.channels
+            if wch.type == TWF_PREDICATE
+                def = wch.predicate::definition{T}
+                mi = def.module_                        # m = def->module
+            else
+                def = nothing
+                mi = (wch.module_::module_t{T}).index   # m = wch->obj.module
+            end
+
+            n = length(chs)
+            for i in 1:n
+                ch = get(chs, i, nothing)
+                ch === nothing && break
+                if ch.type == TWF_DB
+                    ch.signalled = true
+                    done += 1
+                elseif ch.type == TWF_MODULE
+                    if (ch.module_::module_t{T}).index == mi
+                        ch.signalled = true
+                        done += 1
+                    end
+                elseif ch.type == TWF_PREDICATE
+                    if ch.predicate === def && (ch.flags & wch.flags) != 0
+                        ch.signalled = true
+                        done += 1
+                    end
+                else
+                    @assert false                       # assert(0)
+                end
+            end
+        else
+            @assert false                               # assert(0): not yet used
+        end
+
+        if done != 0
+            twf.signalled = true
+        end
+    end
+
+    return done
+end
+
+# PORT: pl-thread.c updating
+"True when the calling thread is inside a `thread_update/2` of the module `m` (pl-thread.c)."
+function updating(ld::PL_local_data{T}, m::module_t{T})::Bool where {T}
+    twf = ld.waiting_for
+    if twf !== nothing
+        mc = twf.updating
+        while mc !== nothing                            # for(mc=...; mc; mc = mc->prev)
+            mc.module_ === m && return true
+            mc = mc.prev
+        end
+    end
+    return false
+end
+
+# PORT: pl-thread.c signal_waiting_threads
+# DIVERGES: `ld` is an argument (`GET_LD`) and is `nothing` for the form of `setLastModifiedPredicate!` without local data: then no thread of the
+# caller is registered or updating (upstream's `lock` is true and `updating(m)` false for a thread without `waiting_for`). The lock is taken in every
+# case: `notify` of a `Threads.Condition` needs its lock held by the caller, where `cv_broadcast` of a pthread condition does not; a `ReentrantLock`
+# the caller holds already (a thread inside `thread_wait/2` or `thread_update/2` of this module, upstream's `lock == 0`) is taken again.
+"Signal every thread registered in the wait area of the module `m` that waits on `wch`; wake them all when one was signalled; the number signalled (pl-thread.c)."
+function signal_waiting_threads(
+    gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, m::module_t{T}, wch::thread_wait_channel{T}
+)::Int where {T}
+    done = 0
+    if ld !== nothing && updating(ld, m)
+        return 0
+    end
+    wa = (@atomic :acquire m.wait)::thread_wait_area
+    lock(wa.mutex)                                      # if ( lock ) simpleMutexLock(&m->wait->mutex)
+    try
+        c = wa.w_head
+        while c !== nothing                             # for(c=m->wait->w_head; c; c = c->next)
+            done += signal_waiting_thread(c.ld::PL_local_data{T}, wch)
+            c = c.next
+        end
+        if done != 0
+            cv_broadcast(wa.cond)
+        end
+    finally
+        unlock(wa.mutex)
+    end
+    return done
+end
+
+# PORT: pl-thread.h wakeupThreads
+# DIVERGES: the C macro is a function of the database `gd` (the definition holds its module as an index), `ld` is `nothing` for the form without local data.
+"Wake the threads waiting on the predicate `def` (the macro `wakeupThreads`, pl-thread.h): when its module has a wait area with registered threads, signal a TWF_PREDICATE channel with `flags`."
+function wakeupThreads(
+    gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, def::definition{T}, flags::UInt32
+)::Nothing where {T}
+    m = gd.modules[def.module_]
+    wa = @atomic :acquire m.wait
+    if wa !== nothing && wa.w_head !== nothing
+        wch = thread_wait_channel{T}(TWF_PREDICATE, flags)
+        wch.predicate = def
+        signal_waiting_threads(gd, ld, m, wch)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.h wakeupThreadsModule
+# DIVERGES: a function of the database `gd` and the thread's local data (the macro reaches `GET_LD`).
+"Wake the threads waiting on the module `m` (the macro `wakeupThreadsModule`, pl-thread.h): when it has a wait area with registered threads, signal a TWF_MODULE channel with `flags`."
+function wakeupThreadsModule(
+    gd::PL_global_data{T}, ld::Union{Nothing, PL_local_data{T}}, m::module_t{T}, flags::UInt32
+)::Nothing where {T}
+    wa = @atomic :acquire m.wait
+    if wa !== nothing && wa.w_head !== nothing
+        wch = thread_wait_channel{T}(TWF_MODULE, flags)
+        wch.module_ = m
+        signal_waiting_threads(gd, ld, m, wch)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c thread_update_options
+"The option table of thread_update/2: `notify(broadcast|signal)`, `module(Atom)` (pl-thread.c)."
+const thread_update_options = (
+    PL_option_t(:notify, OPT_ATOM),
+    PL_option_t(:module, OPT_ATOM),
+)
+
+# PORT: pl-thread.c thread_update as pl_thread_update2_va
+# (PRED_IMPL("thread_update", 2, thread_update, PL_FA_TRANSPARENT), pl-thread.c:6695-6735; upstream's boot declares it `meta_predicate thread_update(0, :)`, src/pl-ext.jl)
+# DIVERGES: the `goto out` is the `try`/`finally`; the wait area's lock is taken in every case (`signal_waiting_threads`); the `module_cell` chain is
+# restored in a `finally`, where upstream restores it after `callProlog` returns.
+"`thread_update(:Goal, +Options)`: call `Goal` once, then wake the threads of `thread_wait/2` on the module: `notify(broadcast)` all, `notify(signal)` one; options notify, module (pl-thread.c)."
+function pl_thread_update2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+    options = PL_new_term_ref(ld)
+
+    ok, midx = PL_strip_module(gd, ld, A2, 0, options)
+    ok || return FFALSE
+    vals = PL_scan_options(ld, options, 0, "thread_update_options", thread_update_options)
+    vals === nothing && return FFALSE
+    bcast = mk_sym(T, :broadcast)
+    notify = vals[1] === nothing ? bcast : vals[1]::T
+    mname = vals[2]
+    if notify != bcast && notify != mk_sym(T, :signal)
+        ex = PL_new_term_ref(ld)
+        PL_put_atom(ld, ex, notify)
+        return PL_domain_error(ld, "notify_option", ex) ? FTRUE : FFALSE
+    end
+    module_ = mname === nothing ? gd.modules[midx] : lookupModule(gd, mname::T)
+
+    if !ensure_waiting_for(ld) || !ensure_wait_area_module(module_)
+        return FFALSE
+    end
+
+    wakeupThreadsModule(gd, ld, module_, UInt32(0))
+
+    twf = ld.waiting_for::thread_wait_for{T}
+    wa = (@atomic :acquire module_.wait)::thread_wait_area
+    rc = false
+    lock(wa.mutex)                                      # if ( lock ) simpleMutexLock(&module->wait->mutex)
+    try
+        mc = module_cell{T}(module_, twf.updating)
+        twf.updating = mc
+        try
+            rc = callProlog(gd, ld, 0, A1, PL_Q_PASS_EXCEPTION)
+        finally
+            twf.updating = mc.prev
+        end
+
+        if rc
+            if notify == bcast
+                cv_broadcast(wa.cond)
+            else
+                cv_signal(wa.cond)
+            end
+        end
+    finally
+        unlock(wa.mutex)
+    end
+    return rc ? FTRUE : FFALSE
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
-# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3; THR-T9 adds thread_join/2 and thread_detach/1; THR-T10 adds thread_signal/2, sig_pending/1, sig_remove/2 and $sig_unblock/0; THR-T13 adds mutex_statistics/0; THR-T16 adds thread_wait/2).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, mutex_statistics/0, thread_wait/2."
+# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3; THR-T9 adds thread_join/2 and thread_detach/1; THR-T10 adds thread_signal/2, sig_pending/1, sig_remove/2 and $sig_unblock/0; THR-T13 adds mutex_statistics/0; THR-T16 adds thread_wait/2 and thread_update/2).
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, mutex_statistics/0, thread_wait/2, thread_update/2."
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
@@ -3871,4 +4067,5 @@ const PL_predicates_from_thread = (
     PL_extension("\$sig_unblock", 0, pl_sig_unblock0_va, PL_FA_VARARGS),
     PL_extension("mutex_statistics", 0, pl_mutex_statistics0_va, PL_FA_VARARGS),
     PL_extension("thread_wait", 2, pl_thread_wait2_va, PL_FA_VARARGS),
+    PL_extension("thread_update", 2, pl_thread_update2_va, PL_FA_VARARGS | PL_FA_TRANSPARENT),
 )
