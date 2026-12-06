@@ -737,3 +737,53 @@ end
         @test _ql_call(gd2, ld2, n, args) === :notported
     end
 end
+
+# QLF-1 rows (pl-qlf.c helpers of the state file's reader and writer). swipl cannot be asked for these: they are internal C
+# functions with no Prolog face, so every expected value is HAND-WRITTEN from the C arithmetic (pl-qlf.c:1175-1199, written out
+# in the comment of each row), not taken from the oracle. UNVERIFIED on the kernel: gate decides.
+@testset "QLF-1: mp_cpsign copies the sign of the header size (pl-qlf.c:1196)" begin
+    @test LK.mp_cpsign(Int64(5), Int32(7)) == 7
+    @test LK.mp_cpsign(Int64(0), Int32(7)) == 7               # hdrsize >= 0
+    @test LK.mp_cpsign(Int64(-1), Int32(7)) == -7
+    @test LK.mp_cpsign(Int64(-5), Int32(-7)) == 7             # the sign flips, it is not made negative
+    @test LK.mp_cpsign(Int64(3), Int32(-7)) == -7
+end
+
+@testset "QLF-1: mpz_hdr_size counts limbs and words of |hdrsize| bytes (pl-qlf.c:1175)" begin
+    # limpsize = ceil(|h| / 8); wsize = ceil(limpsize * 8 / 8) = limpsize (a 64-bit build: limb and word are both 8 bytes)
+    for (h, limbs) in [(0, 0), (1, 1), (7, 1), (8, 1), (9, 2), (16, 2), (17, 3), (1000, 125), (1001, 126)]
+        @test LK.mpz_hdr_size(Int64(h)) == (Int32(limbs), limbs)
+        @test LK.mpz_hdr_size(Int64(-h)) == (Int32(limbs), limbs)        # the size is |hdrsize|
+    end
+end
+
+@testset "QLF-1: the free callbacks decode their keys and release nothing (no atom GC); qlfCleanup has no state" begin
+    # `freeXRSymbol`: a key with bit 0 set is an atom word to unregister; `freeMapping`: both words. Neither may raise.
+    for k in (UInt64(0), UInt64(1), UInt64(0x1234_5601), UInt64(0x1234_5600), typemax(UInt64))
+        @test LK.freeXRSymbol(k, UInt64(0)) === nothing
+        @test LK.freeMapping(k, k) === nothing
+    end
+    gd = LK.PL_global_data{_QL}()
+    ld = LK.PL_local_data{_QL}(gd)
+    @test ld.qlf_write_state === nothing
+    @test LK.qlfCleanup(ld) === nothing
+end
+
+@testset "QLF-1: loadWicFile opens the file in binary mode and refuses the reader; a missing file warns and fails (pl-qlf.c:1012)" begin
+    gd = LK.PL_global_data{_QL}()
+    ld = LK.PL_local_data{_QL}(gd)
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_REPORT_ERROR)             # `warning()` reports nothing: the row reads the answer
+    dir = mktempdir()
+    @test LK.loadWicFile(gd, ld, joinpath(dir, "absent.qlf")) === false
+    present = joinpath(dir, "present.qlf")
+    write(present, "not a state\n")
+    # the file opens, so `loadWicFromStream` is reached: the refusal names the file
+    ex = try
+        LK.loadWicFile(gd, ld, present)
+        nothing
+    catch e
+        e
+    end
+    @test ex isa LK.NotPortedError
+    @test ex isa LK.NotPortedError && occursin(present, ex.what)
+end
