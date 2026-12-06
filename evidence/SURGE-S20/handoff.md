@@ -1,9 +1,10 @@
 # SURGE-S20 handoff (pl-termwalk.c, pl-flag.c, pl-copyterm.c class A)
 
 Branch wip/surge-s20 off origin/main 6ef672048. Edit-only: nothing was run. Piece 1 (code + manifest + docs) is committed
-(9fa27f0c4). PIECE 2 (the test file) is NOT written into test/: the agent hit the context cap first. The next agent writes
-test/core_lang/test_termwalk_flag_copy_class_a_swipl.jl (name free), from the plan below (model: PORT-Q8's
-test/core_text/test_write_class_a_swipl.jl and test/db/test_flag_swipl.jl; header `# ORIGINAL:` and `# TERM TYPES PER CHUNK: ALL`).
+(4eab3b568). PIECE 2 (the test file) is WRITTEN, UNRUN: test/core_lang/test_termwalk_flag_copy_class_a_swipl.jl
+(`# TERM TYPES PER CHUNK: ALL`). Its testsets: initCellAgendaLR0!; nextCellAgenda! (with pushWorkCellAgenda!); initCellAgendaLRS and
+pushWorkCellAgendaLRS!; current_flag/1 cf01-cf10 against swipl (pins re-probed with swipl 10.1.20 on 2026-12-06, answers compared as a set);
+LK-ONLY enumeration order and table; LK-ONLY registration entry; the live-pins check. No test/pkgtest_costs.tsv row was added.
 
 ## Ported (piece 1)
 - src/pl-termwalk.jl: `initCellAgendaLR0!` (initTermAgendaLR0); `cell_aNodeLRS`, `cell_agendaLRS` (types aNodeLRS, term_agendaLRS,
@@ -25,31 +26,16 @@ test/core_text/test_write_class_a_swipl.jl and test/db/test_flag_swipl.jl; heade
 REGISTER: initTermAgendaLR0, src/pl-termwalk.c:324-330
 REGISTER: pl_current_flag, src/pl-flag.c:210-250
 
-## PIECE 2 PLAN (the test file, ~200 lines; the agent had written it in full and lost it at the cap)
-Includes: `test/term_under_test.jl` and `test/core_lang/rules_common.jl` (gives `_R`, `_rs`, `_rg`, `_rv`, `_rf`, `_rdb`).
-Engine helper `_s20_engine(vs)`: `db=_rdb(Tuple{_R,Union{Nothing,_R}}[])`, `ld=db.ld`, `PL_open_foreign_frame(ld)`, `t=PL_new_term_refs(ld,n)`,
-one `pvm=LK.PutVarMap()`, `putSlotValue!(ld, t+i, v, pvm)`. Position helper: `k,w,_ = LK._deref_loc(ld, -(t+1))`, `LK.valPtr(w)` = the functor cell.
-1. `initCellAgendaLR0!` (no engine): `cell_agendaLR(0,0,0,0,NTuple{4,Int}[])`; init(2,10,20,1), next == (true,11,21); push(1,50,60,1) -> stack length 1;
-   LR0 -> stack empty, size 0, next == (false,0,0); push(2,30,40,1) pushes nothing; next (31,41), (32,42), then (false,0,0). Hand-written (nextTermAgendaLR on size 0 and empty stack).
-2. `nextCellAgenda!`: X shared var (`_rv(1)`) and `f(X, a, g(b))`; `cell_agenda(0,0,NTuple{2,Int}[])`, `initCellAgenda!(a,3,q+1)`; each answer == `LK._deref_loc(ld, q+i)`
-   (kinds DU_CELL, DU_WORD atom, DU_WORD compound); then `(0x00, UInt64(0), 0)` twice; after `PL_unify_atom(ld, t, _rs("c"))` arg 1 is DU_WORD; pushWorkCellAgenda order.
-3. LRS: left f(a,g(b)), right f(c,g(d)), h(a,b,c); `a = LK.initCellAgendaLRS(ld, ql, qr, pop, :outer)`: work.left/right, arg 0, arity 2, data, `a.pop === pop`, empty stack;
-   `pushWorkCellAgendaLRS!(ld, a, qgl, qgr, :inner)`: stack length 1 holding the old work, arity 1; push with h: arity 3 (arity is the LEFT functor's); no pop call from init or push.
-4. `current_flag/1` against swipl: program cases cf01-cf10 run by the driver of test/db/test_flag_swipl.jl (`_FG_DRIVER`, `_fg_enc`, `_fg_query`, `_fg_kernel` copied with an `_s20` prefix),
-   answers compared as a SET (swipl answers in hash order: cf04 gives cf_b before cf_a). Goals (each wrapped `catch((G), error(E,_), R = raised(E))`):
-   cf01 `set_flag(cf_k1,1), current_flag(cf_k1), R = yes`; cf02 `current_flag(cf_nokey), R = yes`; cf03 `get_flag(cf_k3,_), current_flag(cf_k3), R = yes`;
-   cf04 `set_flag(cf_a,1), set_flag(cf_b,2), current_flag(K), ( K == cf_a ; K == cf_b ), R = K`; cf05 `set_flag(cf_f(1,2),1), current_flag(K), K = cf_f(_,_), R = K`;
-   cf06 `set_flag(7,x), current_flag(K), K == 7, R = K`; cf07 `current_flag(1.5), R = x`; cf08 `( current_flag(K), K == cf_a -> R = K ; R = none )`;
-   cf09 `set_flag(cf_g(x),1), current_flag(cf_g(y)), R = yes`; cf10 `current_flag(K), K == cf_a, R = K`.
-   PINS (swipl 10.1.20, probed 2026-12-06, `swipl -q` with the driver; the name codes of `t_cf01` are `[116,95,99,102,48,49]`):
-   `ok`; cf01 `...(a[121,101,115])`; cf02 (no answer, the bare name `t_cf02`); cf03 yes; cf04 `a[99,102,95,98]` then `a[99,102,95,97]`; cf05 `c[99,102,95,102]/2(V0,V1)`;
-   cf06 `i7`; cf07 `c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[107,101,121],f1.5))`; cf08 `a[99,102,95,97]`; cf09 yes; cf10 `a[99,102,95,97]`.
-   Re-probe with the driver if in doubt (a scratch file `cases.pl` of the ten clauses, `swipl -q drv.pl`).
-   LK-ONLY testset: program `t_set` (4 flags), `t_all(K) :- current_flag(K).` gives 4 distinct answers in creation order; `t_none` (`\+ current_flag(cfa_none)`) leaves the table at 4;
-   `t_cut` (`current_flag(K), !`) one answer; `t_add` (set_flag inside the enumeration) leaves 5 flags.
-   Registration testset: `LK.foreigns` entry names (`e.predicate_name`): `current_flag` directly after `garbage_collect_clauses`, `e.function_ === LK.pl_current_flag`, `PL_FA_NONDETERMINISTIC` set.
+## PIECE 2 (written, unrun)
+The plan of the first handoff was followed: `_s20_engine(vs)` puts the values into term references (value i = term reference t+i-1, slot t+i),
+the compound's functor cell is `LK.valPtr` of `_deref_loc`'s word. cf01-cf10 and their pins are in the file (`_S20_CASES`, `_S20_PINNED`).
 
 ## First-run risks
+- The test file is unrun: the nextCellAgenda! testset assumes that value 1 (`_rv(1)`) and the first argument of the compound in value 2
+  share one cell through the one `PutVarMap` (DU_CELL before the unify, DU_WORD after `PL_unify_atom(ld, t, ...)`); if the slot variable is
+  not the compound's cell, those two assertions are the ones to look at.
+- `_s20_sols` copies test/db/test_flag_swipl.jl's query loop on the `_R` type; the LK-ONLY testset expects `gd.flags_table` empty at the start
+  and the answer for a functor key as `cfa_f(V0)`.
 - `pl_current_flag` iterates `values(gd.flags_table)` per redo (O(n^2) over an enumeration; flags are few). It relies on the Dict only growing.
 - `current_flag` enters the FRG dispatch trees (`_fcall_ndet`) and `_extension_sigs`: a check of the tree build is needed (compile time of the tree is per entry).
 - `initCellAgendaLRS` reads `ld.functors` / `ld.gstack` on an UNTYPED `ld` (pl-termwalk.jl is included before pl-global.jl): JET/inference rows are typed `PL_local_data{T}` in the manifest.
