@@ -576,11 +576,225 @@ function pl_mutex_unlock_all0_va(
     return mutex_unlock_all(ld) ? FTRUE : FFALSE
 end
 
+# ── mutex_property/2 (pl-mutex.c:538-745) ──
+
+# PORT: pl-mutex.c unify_mutex_owner
+# DIVERGES: a thread whose record was freed (a slot of `infos` that is `nothing`) is unified with its integer id, the answer
+# `unify_thread_id` gives where no alias is known; upstream reads `GD->thread.threads[owner]`, whose record stays.
+"Unify `t` with the identifier of the thread `owner`, or `[]` for 0 (pl-mutex.c)."
+function unify_mutex_owner(ld::PL_local_data{T}, t::term_t, owner::Int)::Bool where {T}
+    if owner != 0
+        ts = _query_gd(ld).thread
+        info = (owner >= 1 && owner <= length(ts.infos)) ? ts.infos[owner] : nothing
+        info === nothing && return PL_unify_integer(ld, t, owner)
+        return unify_thread_id(ld, t, info)
+    end
+    return PL_unify_nil(ld, t)
+end
+
+# PORT: pl-mutex.c mutex_alias_property
+"`mutex_property(Mutex, alias(Name))`: the name of a mutex that is not anonymous (pl-mutex.c)."
+function mutex_alias_property(ld::PL_local_data{T}, m::pl_mutex{T}, prop::term_t)::Bool where {T}
+    if !m.anonymous
+        return PL_unify_atom(ld, prop, m.id)
+    end
+    return false
+end
+
+# PORT: pl-mutex.c mutex_status_property
+# DIVERGES: the owner and the count are read first, as upstream; `PL_unify_term(prop, PL_FUNCTOR, FUNCTOR_locked2, PL_TERM, owner_term,
+# PL_INT, count)` is `PL_unify_functor` and the two arguments; `owner_term` is the first of them.
+"`mutex_property(Mutex, status(Status))`: `unlocked`, or `locked(Owner, Count)` (pl-mutex.c)."
+function mutex_status_property(ld::PL_local_data{T}, m::pl_mutex{T}, prop::term_t)::Bool where {T}
+    if m.owner != 0
+        owner = m.owner
+        count = m.count
+        PL_unify_functor(ld, prop, mk_sym(T, :locked), 2) || return false
+        owner_term = PL_new_term_ref(ld)
+        count_term = PL_new_term_ref(ld)
+        _PL_get_arg(ld, 1, prop, owner_term)
+        _PL_get_arg(ld, 2, prop, count_term)
+        return PL_unify_integer(ld, count_term, count) && unify_mutex_owner(ld, owner_term, owner)
+    else
+        return PL_unify_atom(ld, prop, mk_sym(T, :unlocked))
+    end
+end
+
+# PORT: pl-mutex.c mprop_list
+# DIVERGES: the names of the functors (arity 1 each, FUNCTOR_alias1 and FUNCTOR_status1); the function of entry `i` is called
+# through `_mprop_call`.
+"The properties of a mutex, in upstream's order (pl-mutex.c `mprop_list`)."
+const mprop_list = (:alias, :status)
+
+# ORIGINAL: the call `LDFUNCP(*state->p->function)(state->m, arg)` on the function number `fn` of `mprop_list`.
+"Run the property function number `fn` of `mprop_list` on the mutex `m` and the argument `arg`."
+function _mprop_call(
+    ld::PL_local_data{T}, fn::Int, m::pl_mutex{T}, arg::term_t
+)::Bool where {T}
+    fn == 1 && return mutex_alias_property(ld, m, arg)
+    return mutex_status_property(ld, m, arg)
+end
+
+# ORIGINAL: the state of `mutex_property/2` (upstream `mprop_enum`) as one `Int`, the layout of `_qpenc`: `x` is the number of the mutex
+# in `mutex_refs` (0: none yet), `e` (the mutexes are enumerated) and `ep` (the properties are enumerated) are 0 or 1, `p` is the
+# property index 1..2.
+"Encode the state of `mutex_property/2`."
+_mpenc(x::Int, e::Int, ep::Int, p::Int)::Int = (((x * 2 + e) * 2 + ep) * 8) + p
+
+# ORIGINAL: the inverse of `_mpenc`: `(x, e, ep, p)`.
+"Decode the state of `mutex_property/2`."
+function _mpdec(c::Int)::NTuple{4, Int}
+    p = c & 7
+    c >>= 3
+    ep = c & 1
+    c >>= 1
+    e = c & 1
+    c >>= 1
+    return (c, e, ep, p)
+end
+
+# ORIGINAL: `advanceTableEnum(state->e, NULL, &tv)` over the mutex table: the number of the next live mutex after `x`.
+# DIVERGES: the mutexes come in the order of their creation (upstream: the order of the table's buckets, which no answer relies on); a
+# mutex is live when the table maps its id to its number (a destroyed one was deleted from the table, a name made again has a new number).
+"The number of the first mutex after number `x` that is in the mutex table, or 0."
+function _next_mutex(ts::thread_state{T}, x::Int)::Int where {T}
+    mt = ts.mutex_table
+    mt === nothing && return 0
+    refs = ts.mutex_refs
+    for s in (x + 1):length(refs)
+        r = refs[s]
+        if r !== nothing
+            m = r::pl_mutex{T}
+            if !m.destroyed && lookupHTable(mt, sym_key(m.id)) == UInt64(s)
+                return s
+            end
+        end
+    end
+    return 0
+end
+
+# PORT: pl-mutex.c advance_mstate
+# DIVERGES: the state is `(x, e, ep, p)`, see `_mpenc`; returns `(more, x, p)`.
+"Step the state of `mutex_property/2` to the next property, then to the next mutex (pl-mutex.c)."
+function advance_mstate(
+    ts::thread_state{T}, x::Int, e::Int, ep::Int, p::Int
+)::Tuple{Bool, Int, Int} where {T}
+    if ep != 0
+        p += 1
+        if p <= length(mprop_list)
+            return (true, x, p)
+        end
+        p = 1
+    end
+    if e != 0
+        nx = _next_mutex(ts, x)
+        if nx != 0
+            return (true, nx, p)
+        end
+    end
+    return (false, x, p)
+end
+
+# PORT: pl-mutex.c mutex_property as pl_mutex_property2_va
+# (PRED_IMPL("mutex_property", 2, mutex_property, PL_FA_NONDETERMINISTIC), pl-mutex.c:622-735)
+# DIVERGES: the retry state is an `Int` (`_mpenc`), as message_queue_property/2's (src/pl-thread.jl): there is no foreign state to free
+# on a cut (`free_mstate`) and no table enumerator to free. For a mutex given as the first argument the state names it by its number in
+# `mutex_refs`; `get_mutex(..., false)` raises `existence_error(mutex, M)` for an unknown mutex, as upstream. The control flow is upstream's.
+"`mutex_property(?Mutex, ?Property)`, non-deterministic: `alias(Name)` and `status(Status)` of one mutex or of every mutex (pl-mutex.c)."
+function pl_mutex_property2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    ts = _query_gd(ld).thread
+    mutex = PL__t0
+    property = PL__t0 + 1
+    ctl = PL_foreign_control(PL__ctx)
+    x = 0
+    e = 0
+    ep = 0
+    p = 1
+
+    if ctl == FRG_FIRST_CALL
+        if PL_is_variable(ld, mutex)
+            st, pidx = get_prop_def(ld, property, :mutex_property, mprop_list)
+            if st == 1
+                p = pidx
+                e = 1
+            elseif st == 0
+                e = 1
+                p = 1
+                ep = 1
+            else
+                return FFALSE
+            end
+        else
+            m0 = get_mutex(ld, mutex, false)
+            m0 === nothing && return FFALSE
+            st, pidx = get_prop_def(ld, property, :mutex_property, mprop_list)
+            if st == 1
+                p = pidx
+            elseif st == 0
+                p = 1
+                ep = 1
+            else
+                return FFALSE
+            end
+            x = m0.serial
+        end
+    elseif ctl == FRG_REDO
+        x, e, ep, p = _mpdec(PL_foreign_context(PL__ctx))
+    elseif ctl == FRG_CUTTED
+        return FTRUE                                             # free_mstate(state): nothing is held
+    else
+        return FFALSE
+    end
+
+    # enumerate:
+    if x == 0                                                    # first time, enumerating mutexes
+        x = _next_mutex(ts, 0)
+        x == 0 && return FFALSE
+    end
+
+    r = ts.mutex_refs[x]
+    r === nothing && return FFALSE
+    m = r::pl_mutex{T}
+
+    a1 = PL_new_term_ref(ld)
+    if ep == 0
+        _PL_get_arg(ld, 1, property, a1)
+    end
+
+    while true
+        if _mprop_call(ld, p, m, a1)
+            if ep != 0
+                PL_unify_functor(ld, property, mk_sym(T, mprop_list[p]), 1) || return FFALSE
+                a = PL_new_term_ref(ld)
+                _PL_get_arg(ld, 1, property, a)                  # PL_unify_term(property, PL_FUNCTOR, f, PL_TERM, arg)
+                PL_unify(ld, a, a1) || return FFALSE
+            end
+            if e != 0
+                unify_mutex(ld, mutex, m) || return FFALSE
+            end
+
+            more, x, p = advance_mstate(ts, x, e, ep, p)
+            if more
+                return PL_retry(_mpenc(x, e, ep, p))             # ForeignRedoPtr(state)
+            end
+            return FTRUE
+        end
+
+        more, x, p = advance_mstate(ts, x, e, ep, p)
+        more || return FFALSE                                    # error:
+        r = ts.mutex_refs[x]
+        r === nothing && return FFALSE
+        m = r::pl_mutex{T}
+    end
+end
+
 # PORT: pl-mutex.c BeginPredDefs as PL_predicates_from_mutex
 # (pl-mutex.c:780-800 at the pin: the `O_PLMT` entries; `mutex_property/2` is `NDET|PL_FA_ISO`)
 # DIVERGES: every entry takes the variable-argument convention (`PL_FA_VARARGS`), as `PL_predicates_from_thread`; registered after
 # tabling and before zip, upstream's place in `initBuildIns` (pl-ext.c:481-483).
-"pl-mutex.c's registration table (`BeginPredDefs(mutex)`): mutex_create/1,2, mutex_destroy/1, mutex_lock/1, mutex_trylock/1, mutex_unlock/1, mutex_unlock_all/0."
+"pl-mutex.c's registration table (`BeginPredDefs(mutex)`): mutex_create/1,2, mutex_destroy/1, mutex_lock/1, mutex_trylock/1, mutex_unlock/1, mutex_unlock_all/0, mutex_property/2."
 const PL_predicates_from_mutex = (
     PL_extension("mutex_create", 1, pl_mutex_create1_va, PL_FA_VARARGS),
     PL_extension("mutex_create", 2, pl_mutex_create2_va, PL_FA_VARARGS | PL_FA_ISO),
@@ -589,4 +803,5 @@ const PL_predicates_from_mutex = (
     PL_extension("mutex_trylock", 1, pl_mutex_trylock1_va, PL_FA_VARARGS | PL_FA_ISO),
     PL_extension("mutex_unlock", 1, pl_mutex_unlock1_va, PL_FA_VARARGS | PL_FA_ISO),
     PL_extension("mutex_unlock_all", 0, pl_mutex_unlock_all0_va, PL_FA_VARARGS),
+    PL_extension("mutex_property", 2, pl_mutex_property2_va, PL_FA_VARARGS | PL_FA_NONDETERMINISTIC | PL_FA_ISO),
 )
