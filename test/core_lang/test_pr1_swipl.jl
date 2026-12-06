@@ -639,10 +639,9 @@ function _pr_rd_files()::Vector{String}
     return [fa, fb]
 end
 
-# t_rd6 reads the thread-local pr_tl/1 by a VM call (findall/3). The clause was added to the loading thread's own instance (THR-T15); the engine-core row of THR-T15
-# (the `S_VIRGIN` branch of pl-vmi.c:3343-3349, src/pl-wam.jl) is OPEN, so such a call reads the shared definition: `[]`. Swipl's line stays the pin and the live check;
-# CHECKLIST: when the branch lands this table is deleted and t_rd6 is exact.
-const _PR_RD_VM_PENDING = Dict("t_rd6" => "t_rd6 c[116,95,114,100,54]/1(nil)")
+# t_rd6 reads the thread-local pr_tl/1 by a VM call (findall/3). The clause was added to the loading thread's own instance (THR-T15); since THR-T18 the `S_VIRGIN` branch
+# of pl-vmi.c:3343-3349 (src/pl-wam.jl) sends the call to that instance, so t_rd6 is exact and the pin table is empty (the testset keeps its shape).
+const _PR_RD_VM_PENDING = Dict{String, String}()
 
 @testset "redefinition from a second file as swipl's (PR1b)" begin
     kl, _, _ = _pr_kernel(_pr_rd_files(), _PR_RD_NAMES)

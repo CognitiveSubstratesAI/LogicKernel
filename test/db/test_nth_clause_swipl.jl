@@ -272,7 +272,7 @@ const _CASES = [
         "g31",
         "nth_clause(d1(_), 1, Ref), ( '\$get_clause_attribute'(Ref, predicate_indicator, user:d1/2) -> R = yes ; R = no )"
     ),
-    # ---- thread_local (pl-proc.c:3755 setThreadLocalDefinition): `'$set_predicate_attribute'(Head, thread_local, Val)`; each row has its own predicate; t02 t03 t06 t09 t17: swipl and the kernel refuse (the O_ENGINES body, the kernel's since THR-T15); t01 t04 t05 t08 t10 t11 t12 t13 t14 t16 read the predicate by a VM call and are in `_NTH_VM_PENDING`
+    # ---- thread_local (pl-proc.c:3755 setThreadLocalDefinition): `'$set_predicate_attribute'(Head, thread_local, Val)`; each row has its own predicate; t02 t03 t06 t09 t17: swipl and the kernel refuse (the O_ENGINES body, the kernel's since THR-T15); t01 t04 t05 t08 t10 t11 t12 t13 t14 t16 read the predicate by a VM call (only t10 is still in `_NTH_VM_PENDING`)
     (
         "t01",
         "'\$set_predicate_attribute'(tl1(_), thread_local, true), assertz(tl1(1)), assertz(tl1(2)), findall(X, tl1(X), R)"
@@ -366,23 +366,16 @@ const _CASES = [
     ("z01", "R = last")
 ]
 
-# VM-CALL ROWS (THR-T15): the rows t01 t04 t05 t08 t10 t11 t12 t13 t14 t16 read a thread-local predicate by a call from Prolog (findall/3 over it, or the goal
-# itself). The clauses sit in the calling thread's own instance (`getProcDefinition` at assertz and the file loader); the engine-core row of THR-T15 (the
-# `S_VIRGIN` branch of pl-vmi.c:3343-3349 and the `S_THREAD_LOCAL` supervisor in src/pl-wam.jl) is OPEN, so a call through `proc.definition` reads the shared
-# definition, which has no clauses: the kernel answers the empty list (t11: the goal fails: `no`). Each row's pinned alternative is that line; the live
-# comparison accepts swipl's own line OR the alternative. CHECKLIST: when the `S_VIRGIN` branch lands this table is deleted and every row is exact.
+# VM-CALL ROWS (THR-T15, narrowed by THR-T18): the rows t01 t04 t05 t08 t10 t11 t12 t13 t14 t16 read a thread-local predicate by a call from Prolog (findall/3 over it,
+# or the goal itself). The clauses sit in the calling thread's own instance (`getProcDefinition` at assertz and the file loader); since THR-T18 the `S_VIRGIN` branch of
+# pl-vmi.c:3343-3349 (src/pl-wam.jl) sends the call to that instance, so t01 t04 t05 t08 t11 t12 t14 t16 are exact. t13 is exact for another reason: swipl's answer is the
+# empty list (the clause is erased), the shared definition's was the same, so its pin equalled the oracle's line (measured: swipl 10.1.20 `t_t13 .../1(nil)`); it is out.
+# t10 STAYS pinned: its `dynamic false` and `dynamic true` toggle `P_DYNAMIC` on the shared definition while the thread's instance is made in between (the flags
+# the instance copies) - whether its supervisor then answers [1] is a reading, not a measurement. The live comparison accepts swipl's own line OR the pin.
+# CHECKLIST: when the gate shows t10 exact this table is deleted and every row is exact.
 _nth_line(id::String, answer::String) = "t_$id c" * _codes("t_$id") * "/1(" * answer * ")"
 const _NTH_VM_PENDING = Dict(
-    "t01" => _nth_line("t01", "nil"),
-    "t04" => _nth_line("t04", "nil"),
-    "t05" => _nth_line("t05", "nil"),
-    "t08" => _nth_line("t08", "nil"),
-    "t10" => _nth_line("t10", "c" * _codes("-") * "/2(a" * _codes("yes") * ",nil)"),
-    "t11" => _nth_line("t11", "a" * _codes("no")),
-    "t12" => _nth_line("t12", "nil"),
-    "t13" => _nth_line("t13", "nil"),
-    "t14" => _nth_line("t14", "nil"),
-    "t16" => _nth_line("t16", "nil")
+    "t10" => _nth_line("t10", "c" * _codes("-") * "/2(a" * _codes("yes") * ",nil)")
 )
 
 # ---- the kernel's lines: for each case, `<name> <answers>`

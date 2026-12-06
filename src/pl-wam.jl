@@ -6092,7 +6092,7 @@ function PL_next_solution_guarded(
 
     # ── supervisors (pl-vmi.c) ────────────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c S_VIRGIN
-    # NOT PORTED: the profiler; thread-local predicates (no threads).
+    # DIVERGES: the profiler is left out.
     @label S_VIRGIN
     setLTop!(
         ld, argFrameP(ld.frames[FR].base, (ld.frames[FR].predicate::Definition{T}).arity)
@@ -6107,6 +6107,10 @@ function PL_next_solution_guarded(
         if _impl_any_defined(DEF)
             @goto depart_or_retry_continue
         end
+    elseif (DEF.flags & P_THREAD_LOCAL) != 0           # pl-vmi.c:3343-3349 (`#ifdef O_PLMT`)
+        DEF = getLocalProcDefinition(gd, ld, DEF)      # the calling thread's instance (THR-T18)
+        setFramePredicate(ld.frames[FR], DEF)
+        setGenerationFrame(gd, ld, FR)
     end
 
     if setDefaultSupervisor(gd, DEF)
