@@ -33,6 +33,7 @@
 # UPSTREAM: swipl-devel src/pl-coverage.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-prof.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-mutex.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam
@@ -3879,3 +3880,63 @@ function Base.deepcopy_internal(cm::counting_mutex, stay::IdDict)
     stay[cm] = y
     return y
 end
+
+# PORT: pl-thread.h thread_status as PL_THREAD_UNUSED
+# (pl-thread.h:87-99 at the pin: the `PL_THREAD_*` values of `PL_thread_info_t.status`; THR-T2)
+const PL_THREAD_UNUSED = 0              # no thread on this slot
+const PL_THREAD_RESERVED = 1            # allocated but not yet created
+const PL_THREAD_JOINED = 2              # just joined
+const PL_THREAD_RUNNING = 3             # a normally running one
+const PL_THREAD_EXITED = 4              # died with thread_exit/1
+const PL_THREAD_SUCCEEDED = 5           # finished with Yes
+const PL_THREAD_FAILED = 6              # finished with No
+const PL_THREAD_EXCEPTION = 7           # finished with exception
+const PL_THREAD_NOMEM = 8               # couldn't start due no-memory
+const PL_THREAD_CREATED = 9             # just created
+
+# PORT: pl-thread.h THREAD_STATUS_INVALID
+# (pl-thread.h:85 at the pin: `((int)(s) < (int)PL_THREAD_RUNNING)`; THR-T2)
+"Whether the thread status `s` is below `PL_THREAD_RUNNING`: no thread, or one not yet running (pl-thread.h)."
+THREAD_STATUS_INVALID(s::Integer)::Bool = s < PL_THREAD_RUNNING
+
+# PORT: pl-thread.h PL_thread_info_t as PL_thread_info
+# (pl-thread.h:105-154 at the pin; THR-T2)
+# DIVERGES (representation): the members of the thread's identity and its slot: `pl_tid`, `open_count`, `detached`, `debug`,
+# `has_tid`, `is_engine`, `stack_limit`, `status`, `thread_data`, `class`, `alias`. (1) `alias` is kept on the record: upstream keeps it on the
+# `thread_handle` blob (`th->alias`), which the thread table of this port does not make yet; `class` is a Symbol (upstream: an
+# atom). (2) `thread_data` is the thread's local data (`AbstractLocalData`, defined before this file) or `nothing`: the record of the
+# main thread is part of the database and is copied with it, so it holds no local data (`ld.thread_info` names the record, the
+# local data is an argument everywhere). (3) Left to later steps, with the rows that read them: `in_exit_hooks`, `c_stack*`, `joined_by_creator`, `joining_by`,
+# `table_space`, `cancel`, `tid`/`pid`, `module`, `goal`, `return_value`, `symbol`, `next_free`, `statistics`, `access`.
+"The record of one thread (pl-thread.h `PL_thread_info_t`): its Prolog id, its status and the facts `thread_property/2` reports."
+mutable struct PL_thread_info{T}
+    pl_tid::Int                                         # pl_tid: Prolog thread id
+    open_count::Int                                     # open_count: for PL_thread_detach_engine()
+    detached::Bool                                      # detached: detached thread
+    debug::Bool                                         # debug: thread can be debugged
+    has_tid::Bool                                       # has_tid: true: tid = valid
+    is_engine::Bool                                     # is_engine: true: created as engine
+    stack_limit::Int                                    # stack_limit: stack sizes (0: the default)
+    status::Int                                         # status: PL_THREAD_*
+    thread_data::Union{Nothing, AbstractLocalData}      # thread_data: the thread-local data (nothing: see DIVERGES (2))
+    class::Union{Nothing, Symbol}                       # class: class of the thread (nothing: none; `user`, `system`, `console`)
+    alias::Union{Nothing, T}                            # th->alias: the alias name (see DIVERGES (1))
+end
+
+# PORT: pl-global.h thread as thread_state
+# (pl-global.h `GD->thread`: `threads`, `thread_max`, `highest_allocated`, `highest_id`, `peak_id`; and `threadTable`, pl-thread.c; THR-T2)
+# DIVERGES: (1) `infos` is a growable `Vector` indexed by `pl_tid` (slot 1 is the main thread, slot 0 of upstream is not kept):
+# `resizeThreadMax`'s doubling array and its lingering old copy are not needed; `thread_max` is `length(infos)`. (2) ids are never
+# reused: there is no free list (`GD->thread.free`), a slot made free by `free_thread_info` stays `nothing` and the next id is
+# `highest_allocated + 1` (upstream pops the free list and lowers `highest_id`: the lowering is kept). (3) `thread_table` is
+# `threadTable`: the alias atom's `sym_key` --> the thread's `pl_tid` (upstream: alias --> the handle's symbol).
+"The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`)."
+mutable struct thread_state{T}
+    const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
+    highest_allocated::Int                              # thread.highest_allocated: the last id handed out
+    highest_id::Int                                     # thread.highest_id: the highest id in use
+    peak_id::Int                                        # thread.peak_id: the highest id ever in use
+    const thread_table::Dict{UInt64, Int}               # threadTable: alias --> pl_tid
+end
+thread_state{T}() where {T} =
+    thread_state{T}(Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}())

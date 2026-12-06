@@ -14,6 +14,7 @@
 # thread_exit/1.
 # Since TH1-B the lock table: the L_* mutexes of the database (`new_PL_mutexes`), `PL_LOCK`/`PL_UNLOCK` (pl-thread.h),
 # `holdsLock` and `enableThreads`; no call site takes a lock yet (the sites are placed by TH1-C).
+# Since THR-T2 the thread table (`gd.thread`): the record of the main thread, the thread-id allocation and the alias table (`initPrologThreads!`, `alloc_thread`, `free_thread_info`, `aliasThread!`, `get_thread`).
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -114,17 +115,214 @@ function ThreadCPUTime(which::Int)::Float64
     return t === nothing ? 0.0 : t
 end
 
+# PORT: pl-thread.c initPrologThreads
+# (pl-thread.c:990-1050 at the pin; the alias `main` is `PL_initialise`'s `aliasThread(PL_thread_self(), ATOM_thread, ATOM_main)`, pl-init.c:1606)
+# DIVERGES: a function of the database (upstream: the global GD and the static `PL_local_data`). The record of thread 1 is made with
+# the database and holds no local data (`thread_data` is `nothing`: see `PL_thread_info`); `ld.thread_info` names it. The message queue,
+# `init_predicate_references`, `thread_cputime`, the index mutexes, `initMutexes` and `pthread_atfork` of upstream's body are the
+# rows of later steps or are covered elsewhere (the lock table is `new_PL_mutexes`; `threads_created` starts at 1 in the
+# constructor of the database). `has_tid` is true (`set_system_thread_id`). The alias is entered without the taken-name test: the table is empty.
+"Make thread 1, the main thread: a record with status RUNNING in `gd.thread`, alias `main`; does nothing a second time (pl-thread.c)."
+function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
+    PL_LOCK(gd, L_THREAD)
+    ts = gd.thread
+    if ts.infos[1] !== nothing                      # if ( threads_ready )
+        PL_UNLOCK(gd, L_THREAD)
+        return nothing
+    end
+    info = PL_thread_info{T}(
+        1, 1, false, true, true, false, 0, PL_THREAD_RUNNING, nothing, nothing, nothing
+    )                                               # pl_tid = 1; open_count = 1; debug = true; status = PL_THREAD_RUNNING; has_tid
+    ts.infos[1] = info                              # GD->thread.threads[1] = info
+    ts.highest_allocated = 1
+    ts.highest_id = 1
+    name = mk_sym(T, :main)
+    info.alias = name                               # aliasThread(1, ATOM_thread, ATOM_main)
+    ts.thread_table[sym_key(name)] = 1
+    PL_UNLOCK(gd, L_THREAD)
+    return nothing
+end
+
+# PORT: pl-thread.c alloc_thread
+# DIVERGES: (1) no free list: the ids count up and are never reused (upstream pops `GD->thread.free` and reuses the slot, and
+# `resizeThreadMax` doubles the array; here `infos` grows by one). (2) the local data is `_bare_local_data`: upstream's is a zeroed
+# `PL_local_data_t`, the stacks made by `initialise_thread` in the new thread. (3) `ld->thread.seq_id` has no field yet.
+# `ATOMIC_INC(&GD->statistics.threads_created)` is made under L_THREAD (the counter is a plain field).
+"A new thread record with status RESERVED and a local data of its own; its id is the next one never handed out (pl-thread.c)."
+function alloc_thread(gd::PL_global_data{T})::PL_thread_info{T} where {T}
+    ld = _bare_local_data(gd)
+    PL_LOCK(gd, L_THREAD)
+    ts = gd.thread
+    ts.highest_allocated += 1
+    i = ts.highest_allocated                        # i = info->pl_tid = ++GD->thread.highest_allocated
+    i > ts.peak_id && (ts.peak_id = i)
+    @assert length(ts.infos) == i - 1 "alloc_thread: slot $i is taken"
+    info = PL_thread_info{T}(
+        i, 0, false, true, false, false, 0, PL_THREAD_RESERVED, ld, nothing, nothing
+    )                                               # info->status = PL_THREAD_RESERVED; info->debug = true; info->thread_data = ld
+    push!(ts.infos, info)                           # GD->thread.threads[i] = info
+    ld.thread_info = info                           # ld->thread.info = info
+    i > ts.highest_id && (ts.highest_id = i)
+    gd.statistics_threads_created += 1
+    PL_UNLOCK(gd, L_THREAD)
+    return info
+end
+
+# PORT: pl-thread.c free_thread_info
+# DIVERGES: (1) the slot stays `nothing` and is never reused (no free list: see `alloc_thread`); `highest_id` is lowered as upstream's.
+# (2) `free_prolog_thread(info->thread_data)` is the work of the step that ends threads: the local data is dropped here. (3) the records
+# `return_value` and `goal`, the thread handle and the atom reference counts are not part of `PL_thread_info` yet.
+"Release the record `info`: its alias goes, its slot becomes `nothing` and `highest_id` falls to the highest id still in use (pl-thread.c)."
+function free_thread_info(gd::PL_global_data{T}, info::PL_thread_info{T})::Nothing where {T}
+    @assert info.status != PL_THREAD_UNUSED "free_thread_info: the thread is free"
+    info.status = PL_THREAD_UNUSED
+    if info.thread_data !== nothing
+        info.detached = false                       # avoid recursion and we are dead anyway
+        info.thread_data = nothing
+    end
+    PL_LOCK(gd, L_THREAD)
+    ts = gd.thread
+    (info.alias !== nothing && !info.is_engine) && unalias_thread!(gd, info)
+    info.class = nothing
+    if info.pl_tid == ts.highest_id
+        i = info.pl_tid - 1
+        while i > 1
+            ih = ts.infos[i]
+            if ih !== nothing && ih.status != PL_THREAD_UNUSED
+                break
+            end
+            i -= 1
+        end
+        ts.highest_id = i
+    end
+    ts.infos[info.pl_tid] = nothing
+    PL_UNLOCK(gd, L_THREAD)
+    return nothing
+end
+
+# PORT: pl-thread.c aliasThread
+# DIVERGES: the database is the engine's (`_query_gd`); `threadTable` holds the thread's id where upstream's holds the handle's symbol;
+# no atom reference counts (no atom GC). Upstream's second test, the name being a message queue (`queueTable`), is added with the
+# queue table (the thread block's queue registry step). A taken name raises `permission_error(create, Type, Name)` with the message
+# "Alias name already taken".
+"Give the thread `tid` the alias `name`; false with the error raised when `name` is taken (pl-thread.c)."
+function aliasThread!(
+    ld::PL_local_data{T}, tid::Int, type::T, name::T
+)::Bool where {T}
+    gd = _query_gd(ld)
+    PL_LOCK(gd, L_THREAD)
+    ts = gd.thread
+    if haskey(ts.thread_table, sym_key(name))
+        PL_UNLOCK(gd, L_THREAD)
+        obj = PL_new_term_ref(ld)
+        PL_put_atom(ld, obj, name)
+        return PL_error(
+            ld, "", 0, "Alias name already taken", ERR_PERMISSION, mk_sym(T, :create),
+            type, obj
+        )
+    end
+    info = ts.infos[tid]::PL_thread_info{T}
+    info.alias = name                               # th->alias = name
+    ts.thread_table[sym_key(name)] = tid            # addNewHTable(threadTable, name, info->symbol)
+    PL_UNLOCK(gd, L_THREAD)
+    return true
+end
+
+# PORT: pl-thread.c unalias_thread
+# DIVERGES: the record `info` holds the alias (upstream: the handle `th`).
+"Remove the alias of the thread `info` from the thread table (pl-thread.c)."
+function unalias_thread!(gd::PL_global_data{T}, info::PL_thread_info{T})::Nothing where {T}
+    name = info.alias
+    if name !== nothing
+        if pop!(gd.thread.thread_table, sym_key(name), 0) != 0   # deleteHTable(threadTable, th->alias)
+            info.alias = nothing
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c get_thread
+# (pl-thread.c:2580-2628 at the pin)
+# DIVERGES: the record is the result (`nothing`: false, the error raised when `warn`), not an out parameter. A thread has no handle
+# blob yet, so a thread is named by an integer or an alias; a blob atom raises `type_error(thread, T)`, as an atom that is no
+# handle does upstream. The alias table gives the id, and the record's status is read as upstream reads the handle's.
+"The record of the thread `t` names (an integer or an alias), `nothing` when there is none; raises the error when `warn` (pl-thread.c)."
+function get_thread(
+    ld::PL_local_data{T}, t::term_t, warn::Bool
+)::Union{Nothing, PL_thread_info{T}} where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
+    i = -1
+    a = PL_get_atom(ld, t)
+    if a !== nothing
+        if is_blob(a)                               # not isTextAtom(symbol): a handle is the only blob that names a thread
+            warn && PL_type_error(ld, "thread", t)
+            return nothing
+        end
+        i = get(ts.thread_table, sym_key(a), 0)     # lookupHTable(threadTable, symbol)
+        if i == 0
+            warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)   # no_thread
+            return nothing
+        end
+    else
+        n = PL_get_integer(ld, t)
+        if n === nothing
+            warn && PL_type_error(ld, "thread", t)
+            return nothing
+        end
+        i = n
+    end
+    info = (i < 1 || i > ts.highest_id) ? nothing : ts.infos[i]
+    if info === nothing || THREAD_STATUS_INVALID(info.status)
+        warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)       # no_thread
+        return nothing
+    end
+    return info
+end
+
+# PORT: pl-thread.c PL_thread_self
+# DIVERGES: the local data is an argument (`GET_LD`). Every local data names a record (`ld.thread_info`), so upstream's `-1`, a
+# thread with no Prolog thread, cannot be reached.
+"The Prolog id of the calling thread, the `pl_tid` of its record (pl-thread.c)."
+PL_thread_self(ld::PL_local_data)::Int = ld.thread_info.pl_tid
+
+# PORT: pl-thread.c PL_unify_thread_id
+# DIVERGES: the engine's database; the slot of an id that was freed is `nothing` (upstream: status UNUSED), which answers -1 too.
+"Unify `t` with the identifier of thread `i`: 1 or 0 as the unification, -1 when `i` is no thread (pl-thread.c)."
+function PL_unify_thread_id(ld::PL_local_data{T}, t::term_t, i::Int)::Int where {T}
+    ts = _query_gd(ld).thread
+    (i < 1 || i > ts.highest_id) && return -1
+    info = ts.infos[i]
+    if info === nothing || info.status == PL_THREAD_UNUSED || info.status == PL_THREAD_RESERVED
+        return -1
+    end
+    return unify_thread_id(ld, t, info) ? 1 : 0
+end
+
+# PORT: pl-thread.c PL_get_thread_alias
+# DIVERGES: the alias is the result (`nothing`: false) and the record holds it (upstream reads the handle's `alias`).
+"The alias atom of the thread `tid` (0: the calling thread), or `nothing` when it has none (pl-thread.c)."
+function PL_get_thread_alias(ld::PL_local_data{T}, tid::Int)::Union{Nothing, T} where {T}
+    ts = _query_gd(ld).thread
+    tid == 0 && (tid = PL_thread_self(ld))
+    (tid < 1 || tid > ts.highest_id) && return nothing
+    info = ts.infos[tid]
+    return info === nothing ? nothing : info.alias
+end
+
 # PORT: pl-thread.c unify_thread_id
 # (pl-thread.c:2662-2672 at the pin)
-# DIVERGES: the kernel runs one thread, the main thread, and has no thread table, so the thread is not
-# an argument (upstream: `info`, here always `LD->thread.info`). Upstream unifies `th->alias`, which is
-# `main` for the main thread (swipl 10.1.19: `thread_self(X)` gives `X = main`). NOT PORTED: the thread
-# handle blob (`create_thread_handle`) of a thread without an alias, and
-# `PL_unify_integer(id, info->pl_tid)`.
-"Unify `id` with the identifier of the calling thread; here always `main` (pl-thread.c)."
-function unify_thread_id(ld::PL_local_data{T}, id::term_t)::Bool where {T}
-    return PL_unify_atom(ld, id, mk_sym(T, :main))
+# DIVERGES: the thread handle (a blob atom, `create_thread_handle`) is not made yet, so a thread without an alias is unified with its
+# integer id, the answer upstream gives where no handle can be made (`PL_unify_integer(id, info->pl_tid)`). The two-argument form
+# is `LD->thread.info`, the calling thread's.
+"Unify `id` with the identifier of the thread `info`: its alias, else its id (pl-thread.c)."
+function unify_thread_id(ld::PL_local_data{T}, id::term_t, info::PL_thread_info{T})::Bool where {T}
+    info.alias !== nothing && return PL_unify_atom(ld, id, info.alias::T)
+    return PL_unify_integer(ld, id, info.pl_tid)
 end
+
+"Unify `id` with the identifier of the calling thread, `LD->thread.info` (pl-thread.c)."
+unify_thread_id(ld::PL_local_data, id::term_t)::Bool = unify_thread_id(ld, id, ld.thread_info)
 
 # PORT: pl-thread.c pl_thread_self
 # (FRG("thread_self", 1, pl_thread_self, ISO), pl-ext.c:186; 2759-2763 `pl_thread_self` at the pin:
