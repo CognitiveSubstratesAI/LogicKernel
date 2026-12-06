@@ -822,6 +822,19 @@ function _manifest_index(T)
         (LK.PL_get_thread_alias, Tuple{LD, Int}, false),
         (LK.unify_thread_id, Tuple{LD, Int, LK.PL_thread_info{T}}, false),
         (LK.THREAD_STATUS_INVALID, Tuple{Int}, true),
+        # THR-T3 — the current engine: the task-local slot, PL_set_engine, attach and destroy (src/pl-thread.jl)
+        (LK.GLOBAL_LD, Tuple{}, false), (LK.TLD_set_LD, Tuple{LD}, false), (LK.GET_LD, Tuple{GD}, false),
+        (LK.PL_thread_self, Tuple{}, false), (LK.PL_current_engine, Tuple{}, false),
+        (LK.set_system_thread_id, Tuple{LK.PL_thread_info{T}}, false),
+        (LK.detach_engine!, Tuple{LD}, false),
+        (LK.PL_set_engine, Tuple{LD, Nothing}, false), (LK.PL_set_engine, Tuple{LD}, false),
+        (LK._PL_switch_engine, Tuple{LD, Nothing}, false), (LK._PL_switch_engine, Tuple{LD}, false),
+        (LK._PL_reset_engine, Tuple{LD}, false),
+        (LK.initialise_thread, Tuple{LK.PL_thread_info{T}}, false),
+        (LK.copy_local_data!, Tuple{LD, LD, LK.PL_thread_attr}, false),
+        (LK.PL_thread_attach_engine, Tuple{LD, LK.PL_thread_attr}, false),
+        (LK.PL_thread_attach_engine, Tuple{LD}, false),
+        (LK.PL_thread_destroy_engine, Tuple{}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -6711,6 +6724,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_g1gc3b(_M2)...,
     # G1-6a/6b: the compaction of the collector (src/pl-gccompact.jl)
     _manifest_g1gc6a(_M2)...,
+    # THR (src/pl-thread.jl): the keyword constructor of the thread attributes (AllocCheck-false)
+    (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PL_thread_attr}}, false),
     # CONT1: the continuations' run side (src/pl-cont.jl, src/pl-gc.jl, src/pl-fli.jl)
     _manifest_cont(_M2)...,
     # G1-3a: the mark phase (src/pl-gcmark.jl)
