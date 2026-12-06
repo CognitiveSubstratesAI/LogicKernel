@@ -838,6 +838,12 @@ function _manifest_index(T)
         (LK.freePrologThread!, Tuple{GD, LD}, false),
         (LK.start_thread, Tuple{GD, LK.PL_thread_info{T}}, false),
         (LK.pl_thread_create3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # THR-T9 — thread_join/2, thread_detach/1, unify_thread_status, exitPrologThreads (src/pl-thread.jl)
+        (LK.unify_thread_status, Tuple{LD, Int, LK.PL_thread_info{T}, Int, Bool}, false),
+        (LK.pthread_join_interruptible, Tuple{LD, Task}, false),
+        (LK.pl_thread_join2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_thread_detach1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.exitPrologThreads!, Tuple{GD, LD}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
