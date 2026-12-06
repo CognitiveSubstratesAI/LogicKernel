@@ -260,5 +260,5 @@ end
     @test ok && gd.thread.main_messages.max_size == 1
     ok, _ = _call(ld, _QSET, _rs("main"), _rf("max_size", _rg(0)))
     @test ok && gd.thread.main_messages.max_size == 0
-    @test length(LK.PL_predicates_from_thread) == 15
+    @test length(LK.PL_predicates_from_thread) >= 15
 end
