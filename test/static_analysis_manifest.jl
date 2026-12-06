@@ -860,6 +860,8 @@ function _manifest_index(T)
         (LK.cleanThreadSignals, Tuple{GD, LD}, false),
         (LK.executeThreadSignals, Tuple{LD, Int}, false),
         (LK.freeThreadSignals, Tuple{LD}, false),
+        # THR-T11 — the safepoint cadence's cold arm (src/pl-wam.jl; the counter test sits in the machine loop)
+        (LK.inference_safepoint, Tuple{LD}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),

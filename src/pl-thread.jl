@@ -2909,8 +2909,8 @@ end
 # `handleSignals`) raised by `raiseGcSignal!` (upstream `raiseSignal`, pl-wam.c), and no OS signal reaches a Task: the `pthread_kill`
 # branch of `alertThread` and the OS signals (numbers below `SIG_PROLOG_OFFSET`) are not delivered, `PL_thread_raise` answers false for them.
 # The mask is a plain word (upstream: `ATOMIC_OR`/`ATOMIC_AND`); an owner clearing a bit while another task raises one can lose the raise
-# until the mask is an atomic field. The poll that calls `handleSignals` between inferences is THR-T11's: until then the queue is run when
-# `PL_handle_signals(ld)` is called. The main thread's record holds no local data (`PL_thread_info` DIVERGES (2)), so the local data of
+# until the mask is an atomic field. The polls that call `handleSignals` between inferences are src/pl-wam.jl's (`depart_alerted`, `I_FREDO`, the clause
+# retry; THR-T11 adds the inference counter's safepoint, `inference_safepoint`). The main thread's record holds no local data (`PL_thread_info` DIVERGES (2)), so the local data of
 # a target is the record's, or the caller's when the target is the caller itself (`_thread_ld`).
 
 # PORT: pl-thread.c is_alive
