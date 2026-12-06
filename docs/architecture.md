@@ -1964,6 +1964,7 @@ graph LR
     pl_srcfile --> os_pl_text
     pl_srcfile --> pl_proc
     pl_srcfile --> pl_supervisor
+    pl_srcfile --> pl_event
     pl_srcfile --> pl_tabling
     pl_srcfile --> pl_qlf
     pl_srcfile --> os_pl_tai
@@ -2615,10 +2616,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 396 | 0 | 26 | 3 | 1 |
-| refusal sites | 0 | 84 | 0 | 0 | 6 |
+| refusal sites | 0 | 83 | 0 | 0 | 6 |
 | Prolog flags | 66 | 13 | 20 | 0 | 33 |
 | VM instructions | 199 | 0 | 34 | 0 | 0 |
-| **total** | 661 | 97 | 80 | 3 | 40 |
+| **total** | 661 | 96 | 80 | 3 | 40 |
 
 #### The boot and library files
 
@@ -2677,7 +2678,6 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
 | LB4 | 1 | 0 | 1 | `refusal PL_get_file_name flag PL_FILE_SEARCH (sy…` |
-| LB6 | 1 | 0 | 1 | `refusal consulting a file again (reconsult)` |
 | PR1 | 1 | 1 | 0 | `$foreign_predicate_source/2` |
 | PR1b | 1 | 0 | 1 | `refusal indexed(L): the Prolog dict of an index …` |
 | PROF1 | 1 | 0 | 1 | `refusal what` |
@@ -2696,7 +2696,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [26, 0, 20, 34]
-    line [0, 84, 13, 0]
+    line [0, 83, 13, 0]
 ```
 
 <!-- END GENERATED R2 status -->

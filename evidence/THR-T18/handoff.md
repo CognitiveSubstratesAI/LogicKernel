@@ -50,3 +50,6 @@ Also run for the thread-local path itself: a loop of 10000 calls of one asserted
 - tl23, t10 kept pinned: if the gate shows them exact, drop their rows (checklists in the files).
 - The edited test files were not run on any term type; the pr1 empty-dict `all(...)` test is vacuous by construction (no pending row left).
 - docs/port_inventory.md and `tools/warm.sh check` were not run.
+
+## Owner row removed (dispatcher, port_check R2-OWNER-STALE)
+docs/r2_owners.tsv row `refusal:...startConsult::consulting a file again (reconsult)` (owner LB6) was removed: the refusal is gone since THR-T17 (endReconsult wired). Its note stays here: the reload step calls `untable_definition_clauses` (src/pl-tabling.jl, TAB1 TB5) where upstream's `unloadFile` (pl-srcfile.c:1476) and `endReconsult` (:1544) call `untable_from_clause`; neither function exists in the kernel before LB6b, so the `untable` event of a reloaded `'$tabled'/2` clause is raised from nowhere until then.
