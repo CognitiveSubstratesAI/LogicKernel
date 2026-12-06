@@ -3375,8 +3375,8 @@ function freeThreadSignals(ld::PL_local_data)::Nothing
 end
 
 # ── THR-T14 (R12, first half): per-thread definitions (pl-thread.c at swipl-devel 18168e62; audit D-1271, decision R12 (a)) ─────────
-# DIVERGES (for the block): the functions exist and are tested directly; `setThreadLocalDefinition!` (src/pl-proc.jl) still takes the
-# ENGINES=OFF branch, so no predicate has a `local_` vector until THR-T15 switches it. The memory of a destroyed local definition is the
+# DIVERGES (for the block): the functions exist and are tested directly; since THR-T15 `setThreadLocalDefinition!` (src/pl-proc.jl) is the
+# `O_ENGINES` branch, so every thread-local predicate has a `local_` vector. The memory of a destroyed local definition is the
 # garbage collector's: `destroyLocalDefinition` (src/pl-wam.jl) drops the references. `statistics.predicates` and `module->code_size` are not
 # kept (the kernel keeps neither: src/pl-modul.jl `module_code_size`). `acquire_ldata`/`release_ldata` (the pin on another thread's local
 # data while it is read) are not needed: a local data stays reachable through `info.thread_data` until the record drops it.

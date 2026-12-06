@@ -1830,28 +1830,48 @@ function pl_get_clause_attribute3_va(
 end
 
 # PORT: pl-proc.c setThreadLocalDefinition
-# DIVERGES: `ld` stays an argument (the caller `setAttrDefinition` passes it; the `#else` branch has no `PL_error`, so it is unused), and
-# `setDynamicDefinition!` takes no lock and does not read `protect_static_code` (see there). Nothing else: the kernel is the build
-# MULTI_THREADED=OFF ENGINES=OFF (TH1a, D-0716), whose `setThreadLocalDefinition` is the `#else` branch of pl-proc.c:3829-3838, ported
-# here as written: `setDynamicDefinition(def, val)`, then `P_VOLATILE|P_THREAD_LOCAL` set (val) or cleared, the result always true. There is
-# no refusal, no early return, no per-thread clause vector and no `S_THREAD_LOCAL` supervisor: the predicate's own clause list is the
-# (only) thread's. The pinned oracle is a THREADED build and takes the `O_ENGINES` branch (pl-proc.c:3799-3828), so these answers differ
-# from swipl's (KNOWN DIFFERENCES pinned with both sides in test/db/test_thread_local_off_swipl.jl and test_nth_clause_swipl.jl `_NTH_OFF`):
-# thread-local declared on a predicate WITH clauses (static, or dynamic and not yet thread-local, or with an erased clause still in the list) is
-# accepted here, refused there (`permission_error(modify, static_procedure, PI)`); `thread_local` false on a thread-local predicate
-# makes it static here, is refused there (`predicate is thread-local`); `thread_local` false on a dynamic predicate that is not thread-local makes it
-# static here, is a no-op there. `$local_definitions/2` (O_ENGINES only) is written since THR-T14 (`pl_local_definitions2_va`): it answers `[]` for a predicate that has no per-thread vector, which is every predicate until THR-T15 switches this function.
-"Make `def` dynamic (`val`) or static through `setDynamicDefinition!`, then set or clear `P_VOLATILE|P_THREAD_LOCAL`; always true (pl-proc.c, the ENGINES=OFF branch)."
+# (pl-proc.c:3797-3838 at the pin, the `O_ENGINES` branch; THR-T15, audit D-1271 decision R12 (a): per-thread definitions are always on.
+#     LOCKDEF(def);
+#     if ( (val && ison(def, P_THREAD_LOCAL)) || (!val && isoff(def, P_THREAD_LOCAL)) )
+#     { UNLOCKDEF(def); return true; }
+#     if ( val )                                 /* static --> local */
+#     { if ( def->impl.clauses.first_clause )
+#       { UNLOCKDEF(def); return PL_error(NULL, 0, NULL, ERR_MODIFY_STATIC_PREDICATE, def); }
+#       def->impl.local.local = new_ldef_vector();
+#       MEMORY_RELEASE();
+#       set(def, P_DYNAMIC|P_TRANSACT|P_VOLATILE|P_THREAD_LOCAL);
+#       def->codes = SUPERVISOR(thread_local);
+#       UNLOCKDEF(def); return true;
+#     } else                                     /* local --> static */
+#     { UNLOCKDEF(def);
+#       return PL_error(NULL, 0, "predicate is thread-local", ERR_MODIFY_STATIC_PREDICATE, def); }  )
+# DIVERGES: `ld` stays an argument (the refusal raises through it), no lock (`LOCKDEF`/`UNLOCKDEF`; one definition is switched by one thread
+# at a time here, as `setDynamicDefinition!`). `def->impl.local.local` is the field `local_` (its own field, the union of upstream's `impl`
+# is not kept), so the first-clause test precedes the vector as upstream's does. `def->codes = SUPERVISOR(thread_local)` is replaced by
+# `freeCodesDefinition!` (reset to `S_VIRGIN`): the kernel has no `S_THREAD_LOCAL` supervisor yet (it is a run-loop label of src/pl-wam.jl, engine
+# core: see evidence/THR-T15/handoff.md "blocked on engine core"), so a call that reaches the VM through `proc.definition` reads this shared
+# definition (flags `P_THREAD_LOCAL`, no clauses) until that label is ported; the callers that go through `getProcDefinition`/`getLocalProcDefinition`
+# read the thread's own instance. The ENGINES=OFF branch (`setDynamicDefinition(def, val)`, then `P_VOLATILE|P_THREAD_LOCAL`) and the shared
+# clause list as the thread's own are gone (THR-T14's DIVERGES lists replaced: the rows `tl13`-`tl19` of test/db/test_thread_local_off_swipl.jl
+# answer as swipl 10.1.20 does).
+"Make `def` thread-local (`val`: refused with a clause in its list) or refuse to make a thread-local predicate static; the per-thread vector is `new_ldef_vector` (pl-proc.c, the `O_ENGINES` branch)."
 function setThreadLocalDefinition!(
     ld::PL_local_data{T}, def::Definition{T}, val::Bool
 )::Bool where {T}
-    setDynamicDefinition!(def, val)
-    if val
-        def.flags |= P_VOLATILE | P_THREAD_LOCAL
-    else
-        def.flags &= ~(P_VOLATILE | P_THREAD_LOCAL)
+    if (val && (def.flags & P_THREAD_LOCAL) != 0) || (!val && (def.flags & P_THREAD_LOCAL) == 0)
+        return true
     end
-    return true
+    if val                                              # static --> local
+        if def.impl_clauses.first_clause !== nothing
+            return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "")
+        end
+        def.local_ = new_ldef_vector(T)
+        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL
+        freeCodesDefinition!(_query_gd(ld), def, true)  # def->codes = SUPERVISOR(thread_local): reset to S_VIRGIN
+        return true
+    else                                                # local --> static
+        return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "predicate is thread-local")
+    end
 end
 
 # PORT: pl-proc.c setClausableDefinition

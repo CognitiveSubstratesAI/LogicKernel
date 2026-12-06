@@ -2483,17 +2483,14 @@ end
 
 # PORT: pl-wam.c getLocalProcDefinition
 # (pl-wam.c:1706-1717 at the pin; THR-T14)
-# DIVERGES: the database `gd` and the local data `ld` are arguments (`DECL_LD`); there is one branch, the one the pin builds (`O_ENGINES`). Until
-# THR-T15 switches `setThreadLocalDefinition!` a predicate carries `P_THREAD_LOCAL` without a `local_` vector and the definition is its own local
-# one: that case is `def`, so the shared-list path (src/pl-proc.jl, test/db/test_thread_local_off_swipl.jl) is unchanged. `MEMORY_ACQUIRE` is
-# the acquire of the block read.
+# DIVERGES: the database `gd` and the local data `ld` are arguments (`DECL_LD`); there is one branch, the one the pin builds (`O_ENGINES`).
+# Since THR-T15 `setThreadLocalDefinition!` makes the vector for every thread-local predicate, so the test is upstream's `ison(def, P_THREAD_LOCAL)`
+# alone (THR-T14 guarded on `def.local_ !== nothing` while the switch was pending). `MEMORY_ACQUIRE` is the acquire of the block read.
 "The calling thread's definition of `def`: its own instance when `def` is thread-local, else `def` (pl-wam.c)."
 function getLocalProcDefinition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
 )::Definition{T} where {T}
-    if (def.flags & P_THREAD_LOCAL) != 0 && def.local_ !== nothing
-        return localDefinition(gd, ld, def)
-    end
+    (def.flags & P_THREAD_LOCAL) != 0 && return localDefinition(gd, ld, def)
     return def
 end
 
@@ -2514,9 +2511,9 @@ end
 
 # PORT: pl-wam.c getProcDefinedDefinition
 # DIVERGES: the database `gd` is an argument (`trapUndefined` reads its modules), and the local data `ld`
-# as upstream's `DECL_LD`. Since THR-T14 the thread-local branch is upstream's (`getLocalProcDefinition`); the other call sites that read
-# `proc.definition` where upstream calls `getProcDefinition(proc)` (the VM's `S_THREAD_LOCAL` supervisor and the call instructions) are left to
-# THR-T15, which switches `setThreadLocalDefinition!`.
+# as upstream's `DECL_LD`. Since THR-T14 the thread-local branch is upstream's (`getLocalProcDefinition`). The other call sites that read
+# `proc.definition` where upstream calls `getProcDefinition(proc)` in the VM (the `S_THREAD_LOCAL` supervisor and the call instructions of the
+# run loop below) are engine core and are listed in evidence/THR-T15/handoff.md; the non-run-loop sites are routed since THR-T15.
 "`def`, or the definition `trapUndefined` resolves it to when it is not defined, or the calling thread's instance when `def` is thread-local (pl-wam.c)."
 function getProcDefinedDefinition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
