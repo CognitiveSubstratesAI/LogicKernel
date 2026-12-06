@@ -338,7 +338,10 @@ end
     # the registration
     @test length(LK.PL_predicates_from_thread) >= 21
     ext(n, k) = only(
-        filter(x -> x.predicate_name == n && x.arity == k, collect(LK.PL_predicates_from_thread))
+        filter(
+            x -> x.predicate_name == n && x.arity == k,
+            collect(LK.PL_predicates_from_thread)
+        )
     )
     @test (
         ext("thread_signal", 2).flags &

@@ -193,8 +193,10 @@ end
 @testset "THR-T5 r06: signals (pl-thread.c:5296-5308)" begin
     ld = _ld()
     # the retry interval: true is NULL, false is RETRY_BLOCK, a positive number is that many seconds (hand-written: swipl does not show the interval)
-    for (opt, want) in ((_a(Symbol("true")), nothing), (_a(:on), nothing), (_i(1), nothing),
-        (_a(Symbol("false")), LK.RETRY_BLOCK), (_a(:off), LK.RETRY_BLOCK), (_i(0), LK.RETRY_BLOCK),
+    for (opt, want) in
+        ((_a(Symbol("true")), nothing), (_a(:on), nothing), (_i(1), nothing),
+        (_a(Symbol("false")), LK.RETRY_BLOCK), (_a(:off), LK.RETRY_BLOCK),
+        (_i(0), LK.RETRY_BLOCK),
         (_f(0.5), 0.5), (_i(2), 2.0))
         (ok, d, r), _, _ = _pdo(ld, _l(_c(:timeout, _i(0)), _c(:signals, opt)))
         @test ok === true && d isa Float64 && r === want

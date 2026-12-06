@@ -327,7 +327,10 @@ end
     ts.infos[1].status = LK.PL_THREAD_RUNNING
     @test length(LK.PL_predicates_from_thread) >= 17
     ext(n, k) = only(
-        filter(x -> x.predicate_name == n && x.arity == k, collect(LK.PL_predicates_from_thread))
+        filter(
+            x -> x.predicate_name == n && x.arity == k,
+            collect(LK.PL_predicates_from_thread)
+        )
     )
     @test (ext("thread_join", 2).flags & LK.PL_FA_VARARGS) != 0
     @test (ext("thread_detach", 1).flags & (LK.PL_FA_VARARGS | LK.PL_FA_ISO)) ==
