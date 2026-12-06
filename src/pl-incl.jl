@@ -1968,6 +1968,16 @@ const ALERT_WAKEUP = Int32(0x040)
 "Alert bit: undo goals are scheduled (pl-incl.h `ALERT_UNDO`)."
 const ALERT_UNDO = Int32(0x200)
 
+# PORT: pl-thread.h ALERT_QUEUE_RD
+# (pl-thread.h:212 at the pin; the `type` of `LD->thread.alert`, THR-T1)
+"Alert channel type: the thread waits to read a message queue, on its `cond_var` (pl-thread.h `ALERT_QUEUE_RD`)."
+const ALERT_QUEUE_RD = 1
+
+# PORT: pl-thread.h ALERT_QUEUE_WR
+# (pl-thread.h:213 at the pin; the `type` of `LD->thread.alert`, THR-T1)
+"Alert channel type: the thread waits to write a message queue, on its `drain_var` (pl-thread.h `ALERT_QUEUE_WR`)."
+const ALERT_QUEUE_WR = 2
+
 # PORT: pl-incl.h ALERT_DEPTHLIMIT
 "Alert bit: a depth limit is set (pl-incl.h `ALERT_DEPTHLIMIT`; P3, `call_with_depth_limit/3`)."
 const ALERT_DEPTHLIMIT = Int32(0x010)
