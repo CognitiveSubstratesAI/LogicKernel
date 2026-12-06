@@ -16,8 +16,8 @@
 # key WORD (`dict_order`): the kernel's words are not swipl's, so the order of the pairs differs from swipl's;
 # nothing here depends on it except the order `get_dict/3` enumerates in (upstream: undefined).
 #
-# WAITING for their steps: the writer's dict arm (src/pl-write.jl), `is_most_general_dict/1`, the public `PL_for_dict` (its core
-# `pl_for_dict` is here), the functional notation's `./3` (boot/dicts.pl defines it); `b_set_dict/3`, `nb_set_dict/3`
+# WAITING for their steps: the writer's dict arm (src/pl-write.jl), `is_most_general_dict/1`, the functional notation's
+# `./3` (boot/dicts.pl defines it); `b_set_dict/3`, `nb_set_dict/3`
 # and `nb_link_dict/3` wait for `setarg` (pl-prims.c: NOT STARTED); the `dict_functors` cache (`lookupFunctorDef` is
 # called each time). The reader reads dict syntax since RDDICT (src/pl-read.jl `read_dict_start` and the rest).
 # Since BOOTPRED-dict the rest of pl-dict.c's table is here too (`dict_pairs/3`, `put_dict/4`, `del_dict/4`, `get_dict/5`, `:</2`,
@@ -309,6 +309,20 @@ function dict_order_term_refs(
 
     return 0
 end
+
+# PORT: pl-dict.c kv_code
+# DIVERGES: only the type: the two code-array fields are positions (`Int`), as upstream's `size_t`s. Its user upstream is
+# `resortDictsInCodes` (the clause-code rewrite of a loaded .qlf), which the kernel does not have.
+"The key of a dict pair in compiled code, and where its code starts and how long it is (pl-dict.c `kv_code`)."
+struct kv_code
+    key::word
+    start::Int
+    len::Int
+end
+
+# PORT: pl-dict.c cmp_kv_pos
+"Order of the pairs' code by key word: -1, 0 or 1 (pl-dict.c)."
+cmp_kv_pos(k1::kv_code, k2::kv_code)::Int = k1.key < k2.key ? -1 : k1.key == k2.key ? 0 : 1
 
 # PORT: pl-dict.c get_name_ex
 # DIVERGES: the key's word is the result, `nothing` for upstream's false.
@@ -1049,6 +1063,52 @@ function pl_for_dict(
     end
 
     return rc
+end
+
+# PORT: pl-dict.c dict_helper
+# DIVERGES: the local data is a field (upstream's `GET_LD` reads the thread's); the three fields are type parameters so that
+# the callback is called through a concrete type, as `pl_for_dict`'s own are.
+"The closure `PL_for_dict` hands to `pl_for_dict`: the public callback, its closure and the local data (pl-dict.c)."
+struct dict_helper{L, F, C}
+    ld::L
+    func::F
+    closure::C
+end
+
+# PORT: pl-dict.c public_for_dict_helper
+# DIVERGES: the argument order is the one `pl_for_dict` calls its callback with, `(key, value, closure, last)`; the public
+# callback gets the local data first, `func(ld, key, value, closure)`, where upstream's reads it from the thread.
+"The callback `PL_for_dict` gives `pl_for_dict`: the public callback on the pair, without `last` (pl-dict.c)."
+public_for_dict_helper(key::term_t, value::term_t, h::dict_helper, ::Bool)::Int =
+    h.func(h.ld, key, value, h.closure)
+
+# PORT: pl-dict.c PL_for_dict
+"Run `func(ld, key, value, closure)` on each pair of `dict` until it returns non-zero, that value (pl-dict.c, FLI)."
+function PL_for_dict(
+    ld::PL_local_data, dict::term_t, func::F, closure::C, flags::Int
+)::Int where {F, C}
+    h = dict_helper(ld, func, closure)
+
+    return pl_for_dict(ld, dict, public_for_dict_helper, h, flags)
+end
+
+# PORT: pl-dict.c PL_get_dict_key
+# DIVERGES: no `valid_dict_key`/`valid_term_t` checks (`O_DEBUG` only upstream); `key` is the atom's (or the small
+# integer's) word; the value's slot is set from the cell as `linkValI` does (`_slot_from_cell!`).
+"Put the value of `key` in the dict `dict` holds into `value`; false when `dict` is no dict or has no `key` (pl-dict.c, FLI)."
+function PL_get_dict_key(
+    ld::PL_local_data{T}, key::word, dict::term_t, value::term_t
+)::Bool where {T}
+    d = get_dict_ex(ld, dict, false)
+    d === nothing && return false
+
+    r = dict_lookup_ptr(ld, d, key)
+    if r !== nothing
+        _slot_from_cell!(ld, value + 1, r[1])       # *valTermRef(value) = linkValI(vp)
+        return true
+    end
+
+    return false
 end
 
 # ORIGINAL (BOOTPRED-dict): the closure of `dict_pairs/3`'s `put_pair` callback (pl-dict.c's `put_pair_closure`-style

@@ -24,7 +24,7 @@
 # Also ported: what retract and clause garbage collection need — deleteActiveClauseFromIndexes and
 # what it calls, cleanClauseIndexes and what it calls, shrunkpow2.
 #
-# NOT PORTED: deleteClauseList, deleteClauseBucket and delClauseFromIndex (nothing calls
+# NOT PORTED: deleteClauseBucket and delClauseFromIndex (nothing calls
 # delClauseFromIndex upstream), deleteIndexesDefinition (halt — not
 # ported; deleteIndexes is, since PR1), the memory reports sizeofClauseIndex/sizeofClauseIndexes, the debug checks
 # checkClauseIndexSizes/checkClauseIndexes/listIndexGenerations, and the `$candidate_indexes` and
@@ -225,6 +225,18 @@ function _value_index_key(t)::word
     g = gnd_key(t)
     g === nothing && return word(0)
     return _gnd_index_key(g)
+end
+
+# PORT: pl-index.c index_of_word
+# (pl-index.c: "non-inlined version used in tabling": `return indexOfWord(w);`)
+# DIVERGES: the key is `_index_key_loc` at the location `loc` dereferences to (upstream's `indexOfWord` follows
+# `TAG_REFERENCE` itself, `w = *unRef(w); continue`), so it has `_index_key_loc`'s differences; `loc` is a location as
+# `_deref_loc` takes it (a slot `-(t+1)` of a term reference, or a global position); `ld` is untyped as in the rest of
+# this file (it loads before pl-global.jl).
+"The index key of the term at the location `loc` (pl-index.c `index_of_word`)."
+function index_of_word(ld, loc::Int)::word
+    k, w, p = _deref_loc(ld, loc)
+    return _index_key_loc(ld, k, w, p)
 end
 
 # PORT: pl-index.c next_clause_unindexed
@@ -824,6 +836,36 @@ function addToClauseList!(
     return nothing
 end
 
+# PORT: pl-index.c deleteClauseList
+# DIVERGES: the clause that is not in the list (upstream: `assert(0)`) raises an error.
+"Unlink `clause`'s reference from the clause list `cl` and count it out (pl-index.c)."
+function deleteClauseList!(cl::ClauseList{T}, clause::Clause{T})::Nothing where {T}
+    prev::Union{Nothing, ClauseRef{T}} = nothing
+    cr = cl.first_clause
+    while cr !== nothing
+        if cr.clause === clause
+            if prev === nothing
+                cl.first_clause = cr.next
+                if cr.next === nothing
+                    cl.last_clause = nothing
+                end
+            else
+                prev.next = cr.next
+                if cr.next === nothing
+                    cl.last_clause = prev
+                end
+            end
+
+            cl.number_of_clauses -= UInt32(1)
+            return nothing
+        end
+        prev = cr
+        cr = cr.next
+    end
+
+    error("deleteClauseList!: the clause is not in the list")
+end
+
 # PORT: pl-index.c addClauseToListIndexes
 "Add `clause` to every realised index of `cl`, dropping an index that cannot take it (pl-index.c)."
 function addClauseToListIndexes!(
@@ -1058,8 +1100,8 @@ end
 # A retracted clause cannot leave an index at once: an enumeration of an older generation may
 # still need it. Retract only counts it as DIRTY (`deleteActiveClauseFromIndexes!`); clause GC
 # unlinks it once no generation in use can see it (`cleanClauseIndexes!`).
-# NOT PORTED: deleteClauseList and deleteClauseBucket (reached only from delClauseFromIndex, which
-# nothing calls upstream), deleteIndexesDefinition (halt), and the
+# NOT PORTED: deleteClauseBucket (reached only from delClauseFromIndex, which
+# nothing calls upstream; `deleteClauseList!` is ported, below), deleteIndexesDefinition (halt), and the
 # memory release of unlinked references (freeClauseListRef, lingerClauseRef) — the garbage
 # collector's job here; an unlinked reference keeps its `next`, as upstream's lingering one does,
 # so an enumeration standing on it continues.

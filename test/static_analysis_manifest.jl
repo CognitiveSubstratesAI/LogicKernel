@@ -414,6 +414,10 @@ _manifest_per_type(T) = (
 # as a real caller's is.
 _manifest_sink(cl) = true
 
+# A concrete stand-in for the callback `PL_for_dict` takes (pl-dict.c: `int (*func)(term_t key, term_t value, void *closure)`):
+# a singleton function type, as a real caller's is; the closure is an `Int`.
+_manifest_dict_cb(ld, key, value, closure)::Int = 0
+
 # The clause index, its head compiler and the clause database (src/pl-incl.jl, pl-funct.jl,
 # pl-global.jl, pl-inline.jl, pl-vmi.jl, pl-comp.jl, pl-index.jl, pl-thread.jl, pl-gc.jl,
 # pl-proc.jl), every method once, over term type T. The entry points are also checked for the other two payload
@@ -643,6 +647,7 @@ function _manifest_index(T)
         # reader `argv_at` were deleted with the term `indexOfWord`, 2026-10-23)
         (LK._argv_loc, Tuple{AF, Int}, true), (LK._argv_loc, Tuple{AC, Int}, true),
         (LK._index_key_loc, Tuple{LD, UInt8, UInt64, Int}, false),
+        (LK.index_of_word, Tuple{LD, Int}, false),     # non-inlined `indexOfWord` (used in tabling upstream)
         (LK._argv_key, Tuple{AF, Int}, false),
         (LK._argv_key, Tuple{AC, Int}, false),
         (LK._argv_is_var, Tuple{AF, Int}, false),
@@ -725,6 +730,7 @@ function _manifest_index(T)
         # removing clauses from indexes, clause GC of index buckets (src/pl-index.jl)
         (LK.shrunkpow2!, Tuple{D}, true), (LK.gcClauseList!, Tuple{CL, DDI, UInt64}, true),
         (LK.gcClauseBucket!, Tuple{D, CB, UInt32, Bool, DDI, UInt64}, true),
+        (LK.deleteClauseList!, Tuple{CL, C}, false),   # not on the lookup path; the error arm allocates
         (LK.cleanClauseIndex!, Tuple{D, CL, CI, DDI, UInt64}, false),
         (LK.cleanClauseIndexes!, Tuple{D, CL, DDI, UInt64}, false),
         (LK.deleteActiveClauseFromBucket!, Tuple{CB, UInt64}, true),
@@ -2838,6 +2844,15 @@ function _manifest_index(T)
             false
         ),
         (LK.put_pair_cb, Tuple{Int, Int, LK.PutPairClosure{T}, Bool}, false),
+        # the public FLI form: the callback and the closure are type parameters of `dict_helper`
+        (LK.PL_for_dict, Tuple{LD, Int, typeof(_manifest_dict_cb), Int, Int}, false),
+        (
+            LK.public_for_dict_helper,
+            Tuple{Int, Int, LK.dict_helper{LD, typeof(_manifest_dict_cb), Int}, Bool},
+            false
+        ),
+        (LK.PL_get_dict_key, Tuple{LD, UInt64, Int, Int}, false),
+        (LK.cmp_kv_pos, Tuple{LK.kv_code, LK.kv_code}, true),
         (LK.put_pair, Tuple{LD, Int, Int, Int, Int, Int}, false),
         (LK.del_dict, Tuple{LD, UInt64, UInt64}, false),
         (LK.partial_unify_dict, Tuple{LD, UInt64, UInt64}, false),
