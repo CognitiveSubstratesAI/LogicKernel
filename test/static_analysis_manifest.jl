@@ -2639,10 +2639,18 @@ function _manifest_index(T)
         (LK.fix_module, Tuple{MOD, LK.m_reload{T}}, false),
         (LK.delete_old_predicate, Tuple{GD, LD, LK.SourceFile{T}, PR}, false),
         (LK.delete_old_predicates, Tuple{GD, LD, LK.SourceFile{T}}, false),
-        (LK.delete_pending_clauses, Tuple{GD, LD, LK.SourceFile{T}, D, LK.p_reload{T}}, false),
+        (
+            LK.delete_pending_clauses,
+            Tuple{GD, LD, LK.SourceFile{T}, D, LK.p_reload{T}},
+            false
+        ),
         (LK.end_reconsult_proc, Tuple{GD, LD, LK.SourceFile{T}, PR, LK.p_reload{T}}, false),
         (LK.endReconsult, Tuple{GD, LD, LK.SourceFile{T}}, false),
-        (LK.reconsultFinalizePredicate, Tuple{GD, LD, LK.sf_reload{T}, D, LK.p_reload{T}}, false),
+        (
+            LK.reconsultFinalizePredicate,
+            Tuple{GD, LD, LK.sf_reload{T}, D, LK.p_reload{T}},
+            false
+        ),
         (LK.highSourceFileIndex, Tuple{GD}, false),
         (LK.addModuleSourceFile, Tuple{LK.SourceFile{T}, MOD}, false),
         (LK._atom_is, Tuple{LD, T, Symbol}, false),
