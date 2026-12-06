@@ -178,6 +178,10 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
     "PL_thread_info.thread_data" => (
         "Union{Nothing, AbstractLocalData}",
         "cycle PL_global_data{T}.thread -> thread_state -> PL_thread_info -> PL_local_data{T}.GD -> PL_global_data"
+    ),
+    "PL_local_data.thread_messages" => (
+        "Union{Nothing, AbstractMessageQueue}",
+        "forward reference: message_queue{T} is defined in pl-thread.jl, after PL_local_data{T} (pl-global.jl) which holds it"
     )
 )
 

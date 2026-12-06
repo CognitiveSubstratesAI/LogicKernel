@@ -3923,6 +3923,17 @@ mutable struct PL_thread_info{T}
     alias::Union{Nothing, T}                            # th->alias: the alias name (see DIVERGES (1))
 end
 
+"The supertype of `message_queue{T}` (src/pl-thread.jl), here so that the database's structs can hold queues."
+abstract type AbstractMessageQueue end
+
+"The `free_symbol` hook of the queue table: the queue its value numbers in `refs` is handed to `free_queue_symbol` (src/pl-thread.jl)."
+struct QueueFreeHook{T}
+    refs::Vector{Union{Nothing, AbstractMessageQueue}}
+end
+
+"The type of `queueTable` (pl-thread.c): queue key --> queue number, with the `free_queue_symbol` hook (of the database's term type `T`, so the hook's call on a queue is no runtime dispatch)."
+const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
+
 # PORT: pl-global.h thread as thread_state
 # (pl-global.h `GD->thread`: `threads`, `thread_max`, `highest_allocated`, `highest_id`, `peak_id`; and `threadTable`, pl-thread.c; THR-T2)
 # DIVERGES: (1) `infos` is a growable `Vector` indexed by `pl_tid` (slot 1 is the main thread, slot 0 of upstream is not kept):
@@ -3930,13 +3941,25 @@ end
 # reused: there is no free list (`GD->thread.free`), a slot made free by `free_thread_info` stays `nothing` and the next id is
 # `highest_allocated + 1` (upstream pops the free list and lowers `highest_id`: the lowering is kept). (3) `thread_table` is
 # `threadTable`: the alias atom's `sym_key` --> the thread's `pl_tid` (upstream: alias --> the handle's symbol).
-"The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`)."
+# Since THR-T4 (R9): `queue_table` (`queueTable`, pl-thread.c:528: name --> queue, a `Table` with the `free_symbol` hook `free_queue_symbol`),
+# `queueTable_mutex` (pl-thread.c:505) and `queue_refs` (ORIGINAL). DIVERGES: a table holds words, upstream's `TableWP` a `message_queue*`
+# as the value; the value here is the queue's number in `queue_refs` (the `mqref` payload of a queue blob is the same number), so the hook
+# is the callable `QueueFreeHook` over `queue_refs`, which calls `free_queue_symbol` (src/pl-thread.jl) on the queue the number names.
+# `message_queue{T}` is defined in src/pl-thread.jl, after this file: `AbstractMessageQueue` is its supertype, the element type of `queue_refs`
+# and of `PL_local_data.thread_messages`.
+"The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
     highest_allocated::Int                              # thread.highest_allocated: the last id handed out
     highest_id::Int                                     # thread.highest_id: the highest id in use
     peak_id::Int                                        # thread.peak_id: the highest id ever in use
     const thread_table::Dict{UInt64, Int}               # threadTable: alias --> pl_tid
+    queue_table::Union{Nothing, QueueTable{T}}          # queueTable: queue key --> number in queue_refs (made at the first queue; THR-T4)
+    const queueTable_mutex::ReentrantLock               # queueTable_mutex: GC synchronisation (THR-T4)
+    const queue_refs::Vector{Union{Nothing, AbstractMessageQueue}}   # ORIGINAL: the queues by number (a table value, the payload of a queue blob; THR-T4)
 end
 thread_state{T}() where {T} =
-    thread_state{T}(Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}())
+    thread_state{T}(
+        Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
+        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[]
+    )

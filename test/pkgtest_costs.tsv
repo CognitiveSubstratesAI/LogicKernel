@@ -221,6 +221,7 @@ core_lang/test_termhash.jl	9.7
 core_lang/test_thr_t1_class_a_swipl.jl	2.0
 core_lang/test_thr_t2_class_a_swipl.jl	2.0
 core_lang/test_thr_t3_class_a_swipl.jl	2.0
+core_lang/test_thr_t4_class_a_swipl.jl	2.0
 core_lang/test_thread_exit_swipl.jl	11.3
 core_lang/test_top1_pro.jl	8.8
 core_lang/test_top1_prompt_swipl.jl	5.3

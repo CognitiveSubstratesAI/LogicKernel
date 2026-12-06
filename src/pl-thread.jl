@@ -23,6 +23,7 @@
 # `init_message_queue!`, `queue_message!`, `wait_queue_message`, `get_message!`, `destroy_message_queue!`, `free_queue_symbol`) over a
 # `ReentrantLock` and `Threads.Condition` (`cv_timedwait`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`). The queue table, the
 # thread struct, the alert channel and the predicates are written by the thread core (two stubs stand in for the alert record).
+# Since THR-T4 the queue table (`gd.thread.queue_table`, `QueueFreeHook`, `unlocked_message_queue_create`, `get_message_queue_unlocked`, `get_message_queue`, `release_message_queue`, `unify_queue`, the message-queue blob) and the queue half of `aliasThread!`'s taken-name test.
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -210,8 +211,8 @@ end
 
 # PORT: pl-thread.c aliasThread
 # DIVERGES: the database is the engine's (`_query_gd`); `threadTable` holds the thread's id where upstream's holds the handle's symbol;
-# no atom reference counts (no atom GC). Upstream's second test, the name being a message queue (`queueTable`), is added with the
-# queue table (the thread block's queue registry step). A taken name raises `permission_error(create, Type, Name)` with the message
+# no atom reference counts (no atom GC). Upstream's second test, the name being a message queue (`queueTable`), is made since THR-T4
+# (`lookupHTable` of `gd.thread.queue_table`, which holds a queue's key). A taken name raises `permission_error(create, Type, Name)` with the message
 # "Alias name already taken".
 "Give the thread `tid` the alias `name`; false with the error raised when `name` is taken (pl-thread.c)."
 function aliasThread!(
@@ -220,7 +221,9 @@ function aliasThread!(
     gd = _query_gd(ld)
     PL_LOCK(gd, L_THREAD)
     ts = gd.thread
-    if haskey(ts.thread_table, sym_key(name))
+    qt = ts.queue_table
+    if haskey(ts.thread_table, sym_key(name)) ||
+        (qt !== nothing && lookupHTable(qt, sym_key(name)) != NULL_VALUE)   # queueTable && lookupHTableWP(queueTable, name)
         PL_UNLOCK(gd, L_THREAD)
         obj = PL_new_term_ref(ld)
         PL_put_atom(ld, obj, name)
@@ -1001,7 +1004,7 @@ const RETRY_BLOCK = -1.0
 # (`size_t`, `int`); `type` is a `UInt8` (the 2-bit field); `drain_var` is `nothing` until `init_message_queue!` is given a
 # `max_size` other than 0, as upstream. `gc_mutex` (`O_ATOMGC`) is kept: `get_message!` takes it around the unlink.
 "A message queue (pl-thread.h `struct message_queue`): a linked list of `thread_message`s from `head` to `tail`, its counts, its lock and conditions."
-mutable struct message_queue{T}
+mutable struct message_queue{T} <: AbstractMessageQueue
     head::Union{Nothing, thread_message{T}}             # Head of message queue
     tail::Union{Nothing, thread_message{T}}             # Tail of message queue
     sequence_next::UInt64                               # next for sequence id
@@ -1399,5 +1402,226 @@ end
 "The `free_symbol` hook of the queue table: destroy the queue `q` its symbol held (pl-thread.c `free_queue_symbol`)."
 function free_queue_symbol(name, q::message_queue)::Nothing
     destroy_message_queue!(q)                           # must this be synced?
+    return nothing
+end
+
+# ── THR-T4 (R9): the queue table and the lookup of a queue (pl-thread.c at swipl-devel 18168e62) ────────────────────────────────
+# DIVERGES (for the block): `queueTable` is `gd.thread.queue_table` (src/pl-incl.jl), a `Table` made at the first queue as upstream makes it
+# (`newHTableWP(16)`, then `free_symbol = free_queue_symbol`; here the hook is fixed at `newHTable(16, nothing, QueueFreeHook(refs))`).
+# A table holds words, so its value is the queue's NUMBER in `gd.thread.queue_refs`, upstream's `message_queue*`; the key is the `sym_key` of
+# the queue's id atom (upstream: the atom word). The payload of a queue blob (`mqref`, `ref->queue`) is the same number. `PL_register_atom` /
+# `PL_unregister_atom` (reference counts for atom GC) are left out; atom GC (`release_message_queue_ref`) is blocked on it. The
+# blob type is registered by `lookupBlob` at the first anonymous queue, so its rank among the blob types is that of its first use
+# (upstream registers it in `initMessageQueues`, called from `initPrologThreads`).
+
+# PORT: pl-thread.c message_queue_blob
+# (pl-thread.c:5529-5539 at the pin: PL_BLOB_UNIQUE, name "message_queue"; the release, write, save and load hooks are not slots of `PL_blob_t`)
+"The blob type of an anonymous message queue (pl-thread.c `message_queue_blob`): unique by payload, named `message_queue`."
+const message_queue_blob = PL_blob_t(PL_BLOB_UNIQUE, "message_queue")
+
+# ORIGINAL: the payload of a queue blob (upstream: the 8 bytes of an `mqref`, the queue pointer), as `_recref_bytes`.
+"The 8 bytes of a queue blob: the queue's number in `gd.thread.queue_refs`, little-endian."
+_mqref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))
+
+# ORIGINAL: upstream's `PL_get_blob(t, &data, NULL, &type) && type == &message_queue_blob` and `((mqref*)data)->queue`.
+"The queue the message-queue blob `a` names, or `nothing` when `a` is no queue blob (or its queue was freed)."
+function queue_of_blob(
+    gd::PL_global_data{T}, a::T
+)::Union{Nothing, message_queue{T}} where {T}
+    is_blob(a) || return nothing
+    at = atomValue(gd.atoms, blob_handle(a))
+    at.type === message_queue_blob || return nothing
+    serial = reinterpret(Int64, at.name[1:8])[1]
+    return gd.thread.queue_refs[Int(serial)]::Union{Nothing, message_queue{T}}
+end
+
+# The call method of `QueueFreeHook` (pl-thread.c `free_queue_symbol`): the table passes the queue's number; the queue is found in `refs`, handed to `free_queue_symbol`, and its slot cleared
+# (upstream: `PL_free(q)`).
+"The `free_symbol` hook of the queue table: `free_queue_symbol` of the queue the number `value` names."
+function (h::QueueFreeHook{T})(name::UInt64, value::UInt64)::Nothing where {T}
+    q = h.refs[Int(value)]
+    if q !== nothing
+        free_queue_symbol(name, q::message_queue{T})
+        h.refs[Int(value)] = nothing
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c unify_queue
+"Unify the term `t` with the id atom of the queue `q` (pl-thread.c)."
+function unify_queue(ld::PL_local_data{T}, t::term_t, q::message_queue{T})::Bool where {T}
+    return PL_unify_atomic(ld, t, q.id::T)               # PL_unify_atom(t, q->id)
+end
+
+# PORT: pl-thread.c unlocked_message_queue_create
+# (pl-thread.c:5566-5618 at the pin; the caller holds L_THREAD)
+# DIVERGES: see the block; the queue (`nothing`: NULL, the error raised) is the result; the thread table test is `thread_table`'s
+# (alias --> id); the error contexts are `message_queue_create/1` as upstream's, whatever predicate called.
+"Create a message queue of capacity `max_size` named by `queue` (an atom, or a variable that gets the queue's blob); `nothing` after the error (pl-thread.c)."
+function unlocked_message_queue_create(
+    ld::PL_local_data{T}, queue::term_t, max_size::Int
+)::Union{Nothing, message_queue{T}} where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
+    if ts.queue_table === nothing                        # if ( !queueTable ): simpleMutexInit, newHTableWP(16), free_symbol
+        ts.queue_table = newHTable(16, nothing, QueueFreeHook{T}(ts.queue_refs))
+    end
+    qt = ts.queue_table::QueueTable{T}
+    name = PL_get_atom(ld, queue)
+    if name !== nothing
+        if lookupHTable(qt, sym_key(name)) != NULL_VALUE || haskey(ts.thread_table, sym_key(name))
+            PL_error(
+                ld, "message_queue_create", 1, "", ERR_PERMISSION, mk_sym(T, :create),
+                mk_sym(T, :message_queue), queue
+            )
+            return nothing
+        end
+    elseif !PL_is_variable(ld, queue)
+        PL_error(ld, "message_queue_create", 1, "", ERR_TYPE, mk_sym(T, :message_queue), queue)
+        return nothing
+    end
+
+    q = message_queue{T}()                               # q = PL_malloc(sizeof(*q))
+    init_message_queue!(q, max_size)
+    q.type = QTYPE_QUEUE
+    push!(ts.queue_refs, q)
+    serial = length(ts.queue_refs)
+    if name === nothing                                  # !id
+        bytes = _mqref_bytes(serial)
+        w, _ = lookupBlob(gd.atoms, bytes, length(bytes), message_queue_blob)
+        q.id = _blob_term!(gd.atoms, gd.atom_symbols, T, w)
+        q.anonymous = true
+    else
+        q.id = name
+    end
+    addNewHTable(ld, qt, sym_key(q.id::T), UInt64(serial))   # addNewHTableWP(queueTable, q->id, q)
+
+    if unify_queue(ld, queue, q)
+        return q                                         # PL_(un)register_atom: no atom GC
+    end
+    return nothing
+end
+
+# ORIGINAL: `PL_thread_info_t::thread_data->thread.messages` of the thread `tid`, with upstream's checks of `get_message_queue_unlocked`
+# (the `have_tid:` block); `t` is the term the error names.
+function _thread_message_queue(
+    ld::PL_local_data{T}, t::term_t, tid::Int
+)::Union{Nothing, message_queue{T}} where {T}
+    ts = _query_gd(ld).thread
+    if tid >= 1 && tid <= ts.highest_id
+        info = ts.infos[tid]
+        if info === nothing || info.status == PL_THREAD_UNUSED ||
+            info.status == PL_THREAD_RESERVED || info.thread_data === nothing
+            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)       # PL_existence_error("thread", t)
+            return nothing
+        end
+        msgs = (info.thread_data::PL_local_data{T}).thread_messages
+        if msgs === nothing                              # no queue made for the thread yet (thread create: R5)
+            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)
+            return nothing
+        end
+        return msgs::message_queue{T}                    # *queue = &info->thread_data->thread.messages
+    end
+    PL_type_error(ld, "thread", t)
+    return nothing
+end
+
+# PORT: pl-thread.c get_message_queue_unlocked
+# (pl-thread.c:5631-5694 at the pin; MT: the caller holds L_THREAD)
+# DIVERGES: the queue is the result (`nothing`: false, the error raised). A thread has no handle blob yet, so `symbol_thread_handle(name)` is
+# never true: an atom is a queue id first and a thread alias through `threadTable` second, as upstream does for an alias. The main
+# thread's record holds no local data (src/pl-incl.jl), so thread 1 names no queue (existence_error(thread, 1)) until a queue is
+# stored for it (`thread_messages`).
+"The queue `t` names (a queue id, a thread alias or a thread id), without locking it; `nothing` after the error (pl-thread.c)."
+function get_message_queue_unlocked(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, message_queue{T}} where {T}
+    ts = _query_gd(ld).thread
+    name = PL_get_atom(ld, t)
+    tid = 0
+    if name === nothing
+        n = PL_get_integer(ld, t)
+        if n === nothing
+            PL_type_error(ld, "message_queue", t)
+            return nothing
+        end
+        tid = n
+    end
+
+    if tid > 0
+        return _thread_message_queue(ld, t, tid)         # have_tid:
+    end
+
+    if name === nothing                                  # !id
+        PL_error(ld, "", 0, "", ERR_TYPE, mk_sym(T, :message_queue), t)
+        return nothing
+    end
+
+    qt = ts.queue_table
+    if qt !== nothing
+        v = lookupHTable(qt, sym_key(name))              # lookupHTableWP(queueTable, id)
+        if v != NULL_VALUE
+            return ts.queue_refs[Int(v)]::message_queue{T}
+        end
+    end
+    w = get(ts.thread_table, sym_key(name), 0)           # lookupHTable(threadTable, id)
+    if w != 0
+        return _thread_message_queue(ld, t, w)           # goto have_tid
+    end
+
+    PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), t)
+    return nothing
+end
+
+# PORT: pl-thread.c get_message_queue
+# (pl-thread.c:5698-5733 at the pin)
+# DIVERGES: the queue is the result (`nothing`: false, the error raised); on success the queue's mutex is held by the calling task (pair
+# with `release_message_queue`). A queue blob is found through `queue_of_blob` (upstream: `PL_get_blob` and the type pointer).
+"The queue `t` names, locked; `nothing` after the error (pl-thread.c)."
+function get_message_queue(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, message_queue{T}} where {T}
+    gd = _query_gd(ld)
+    a = PL_get_atom(ld, t)
+    if a !== nothing
+        q = queue_of_blob(gd, a)
+        if q !== nothing
+            lock(q.mutex)
+            if !q.destroyed
+                return q
+            end
+            unlock(q.mutex)
+            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), t)
+            return nothing
+        end
+    end
+
+    PL_LOCK(gd, L_THREAD)
+    q = get_message_queue_unlocked(ld, t)
+    if q !== nothing
+        lock(q.mutex)
+        if q.destroyed
+            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :message_queue), t)
+            unlock(q.mutex)
+            q = nothing
+        end
+    end
+    PL_UNLOCK(gd, L_THREAD)
+    return q
+end
+
+# PORT: pl-thread.c release_message_queue
+# DIVERGES: `PL_free(queue)` is the garbage collector's.
+"Unlock `queue`, destroying it when it was destroyed and nothing waits on it any more (pl-thread.c)."
+function release_message_queue(queue::message_queue)::Nothing
+    del = queue.destroyed &&
+        !(queue.waiting != 0 || queue.wait_for_drain != 0) &&
+        queue.type != QTYPE_THREAD
+
+    unlock(queue.mutex)
+
+    if del
+        destroy_message_queue!(queue)
+    end
     return nothing
 end
