@@ -701,6 +701,14 @@ ld_tabling{T}() where {T} = ld_tabling{T}(
     Dict{Int, idg_mdep{T, idg_node{T}}}(), IdDict{idg_mdep{T, idg_node{T}}, Int}(), 0
 )
 
+"A queued `thread_signal/2` goal of a thread: the next one, the goal's module and record, and whether it is blocked (pl-thread.c `struct _thread_sig`)."
+mutable struct thread_sig{T}
+    next::Union{Nothing, thread_sig{T}}                         # Next in queue
+    module_::Int                                                # Module for running goal (an index into the database's table; 0: none)
+    goal::Union{Nothing, record{T}}                             # Goal to run (nothing: the goal was erased)
+    blocked::Bool                                               # Signal is blocked
+end
+
 # PORT: pl-global.h PL_local_data
 # DIVERGES: `index_ctx` is scratch upstream declares on the C stack in each firstClause/nextClause.
 # Since L1f (f3) every variable is a cell on `gstack`, the global stack (`gTop`), bound by overwriting
@@ -819,7 +827,7 @@ ld_tabling{T}() where {T} = ld_tabling{T}(
 # Since THR-T1: `critical` (`LD->critical`, pl-global.h:522; `startCritical`/`endCritical`, src/pl-setup.jl, `is_signalled_unblocked`,
 # src/pl-inline.jl), `thread_alert_type` and `thread_alert_cond` (`LD->thread.alert.type` and `.obj`, pl-global.h:883, pl-thread.h:217-222;
 # `alertThread`, src/pl-thread.jl) and `thread_sig_head`, `thread_sig_tail` (`LD->thread.sig_head`/`sig_tail`, pl-global.h:873-874: the
-# queued `thread_signal/2` goals, `thread_sig` below), appended last. Only the owning thread writes `critical` (a plain count); the alert
+# queued `thread_signal/2` goals, `thread_sig` above), appended last. Only the owning thread writes `critical` (a plain count); the alert
 # fields are written by the owner and read by the thread that alerts it, under L_ALERT as upstream's.
 # `thread_sig` (pl-thread.c:3624-3630) is defined here because the local data holds its queue.
 # Since THR-T16: `waiting_for` (`LD->thread.waiting_for`, pl-global.h), appended last: `nothing`, the `thread_wait_for` record `thread_wait/2` and `thread_update/2` keep (`ensure_waiting_for`, src/pl-thread.jl).
@@ -830,14 +838,6 @@ ld_tabling{T}() where {T} = ld_tabling{T}(
 # makes with the database; `alloc_thread` (src/pl-thread.jl) makes a record and a local data of its own. DIVERGES: every local data
 # made by `PL_local_data{T}(gd)` names the same record (upstream: one local data per thread), so two engines of one database are both
 # thread 1 until `alloc_thread` makes the second; nothing enforces one engine per record.
-"A queued `thread_signal/2` goal of a thread: the next one, the goal's module and record, and whether it is blocked (pl-thread.c `struct _thread_sig`)."
-mutable struct thread_sig{T}
-    next::Union{Nothing, thread_sig{T}}                         # Next in queue
-    module_::Int                                                # Module for running goal (an index into the database's table; 0: none)
-    goal::Union{Nothing, record{T}}                             # Goal to run (nothing: the goal was erased)
-    blocked::Bool                                               # Signal is blocked
-end
-
 """
     PL_local_data{T}(gd)
 

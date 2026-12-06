@@ -33,6 +33,7 @@
 # UPSTREAM: swipl-devel src/pl-coverage.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-prof.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-mutex.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2026, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam
@@ -3987,7 +3988,7 @@ function Base.deepcopy_internal(cm::counting_mutex, stay::IdDict)
     return y
 end
 
-# PORT: pl-thread.h thread_status
+# PORT: pl-thread.h thread_status as PL_THREAD_UNUSED
 # (pl-thread.h:87-99 at the pin: the `PL_THREAD_*` values of `PL_thread_info_t.status`; THR-T2)
 const PL_THREAD_UNUSED = 0              # no thread on this slot
 const PL_THREAD_RESERVED = 1            # allocated but not yet created
@@ -4049,6 +4050,28 @@ PL_thread_info{T}(
     nothing, nothing, 0, nothing, false, 0
 )
 
+"The supertype of `message_queue{T}` (src/pl-thread.jl), here so that the database's structs can hold queues."
+abstract type AbstractMessageQueue end
+
+"The `free_symbol` hook of the queue table: the queue its value numbers in `refs` is handed to `free_queue_symbol` (src/pl-thread.jl)."
+struct QueueFreeHook
+    refs::Vector{Union{Nothing, AbstractMessageQueue}}
+end
+
+"The type of `queueTable` (pl-thread.c): queue key --> queue number, with the `free_queue_symbol` hook."
+const QueueTable = Table{Nothing, QueueFreeHook}
+
+"The supertype of `pl_mutex{T}` (src/pl-mutex.jl), here so that the database's structs can hold user mutexes."
+abstract type AbstractUserMutex end
+
+"The `free_symbol` hook of the mutex table: the mutex its value numbers in `refs` is handed to `unalloc_mutex_symbol` (src/pl-mutex.jl)."
+struct MutexFreeHook
+    refs::Vector{Union{Nothing, AbstractUserMutex}}
+end
+
+"The type of `GD->thread.mutexTable` (pl-global.h): mutex key --> mutex number, with the `unalloc_mutex_symbol` hook."
+const MutexTable = Table{Nothing, MutexFreeHook}
+
 # PORT: pl-global.h thread as thread_state
 # (pl-global.h `GD->thread`: `threads`, `thread_max`, `highest_allocated`, `highest_id`, `peak_id`; and `threadTable`, pl-thread.c; THR-T2)
 # DIVERGES: (1) `infos` is a growable `Vector` indexed by `pl_tid` (slot 1 is the main thread, slot 0 of upstream is not kept):
@@ -4062,32 +4085,10 @@ PL_thread_info{T}(
 # is the callable `QueueFreeHook` over `queue_refs`, which calls `free_queue_symbol` (src/pl-thread.jl) on the queue the number names.
 # `message_queue{T}` is defined in src/pl-thread.jl, after this file: `AbstractMessageQueue` is its supertype, the element type of `queue_refs`
 # and of `PL_local_data.thread_messages`.
-"The supertype of `message_queue{T}` (src/pl-thread.jl), here so that the database's structs can hold queues."
-abstract type AbstractMessageQueue end
-
-"The `free_symbol` hook of the queue table: the queue its value numbers in `refs` is handed to `free_queue_symbol` (src/pl-thread.jl)."
-struct QueueFreeHook
-    refs::Vector{Union{Nothing, AbstractMessageQueue}}
-end
-
-"The type of `queueTable` (pl-thread.c): queue key --> queue number, with the `free_queue_symbol` hook."
-const QueueTable = Table{Nothing, QueueFreeHook}
-
 # Since THR-T12 (R4): `mutex_table` (`GD->thread.mutexTable`, pl-global.h:458: name --> mutex, a `Table` with the `free_symbol` hook
 # `unalloc_mutex_symbol`, made by `initMutexes`) and `mutex_refs` (ORIGINAL, as `queue_refs`: the mutexes by number, the value of the table
 # and the payload of an anonymous mutex's blob). `AbstractUserMutex` is the supertype of `pl_mutex{T}` (src/pl-mutex.jl), `MutexFreeHook` the
 # hook of the table (its method is in src/pl-mutex.jl).
-"The supertype of `pl_mutex{T}` (src/pl-mutex.jl), here so that the database's structs can hold user mutexes."
-abstract type AbstractUserMutex end
-
-"The `free_symbol` hook of the mutex table: the mutex its value numbers in `refs` is handed to `unalloc_mutex_symbol` (src/pl-mutex.jl)."
-struct MutexFreeHook
-    refs::Vector{Union{Nothing, AbstractUserMutex}}
-end
-
-"The type of `GD->thread.mutexTable` (pl-global.h): mutex key --> mutex number, with the `unalloc_mutex_symbol` hook."
-const MutexTable = Table{Nothing, MutexFreeHook}
-
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)

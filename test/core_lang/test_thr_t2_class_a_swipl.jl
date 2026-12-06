@@ -142,7 +142,7 @@ end
     LK.free_thread_info(gd, infos[2])                               # the highest one again: falls past the freed slot 2 to 1
     @test ts.infos[3] === nothing && ts.highest_id == 1
     @test ts.infos[1] !== nothing                                   # thread 1 is never freed here
-    # DIVERGES: the id of a freed slot is not handed out again
+    # note: the id of a freed slot is not handed out again
     i5 = LK.alloc_thread(gd)
     @test i5.pl_tid == 5 && ts.highest_allocated == 5 && ts.highest_id == 5 &&
         ts.peak_id == 5

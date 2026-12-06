@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-builtin.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1999-2026, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam
@@ -1462,8 +1463,7 @@ function queue_of_blob(
     return gd.thread.queue_refs[Int(serial)]::Union{Nothing, message_queue{T}}
 end
 
-# PORT: pl-thread.c free_queue_symbol as QueueFreeHook
-# DIVERGES: the table passes the queue's number; the queue is found in `refs`, handed to `free_queue_symbol`, and its slot cleared
+# The call method of `QueueFreeHook` (pl-thread.c `free_queue_symbol`): the table passes the queue's number; the queue is found in `refs`, handed to `free_queue_symbol`, and its slot cleared
 # (upstream: `PL_free(q)`).
 "The `free_symbol` hook of the queue table: `free_queue_symbol` of the queue the number `value` names."
 function (h::QueueFreeHook)(name::UInt64, value::UInt64)::Nothing
@@ -2112,7 +2112,7 @@ end
 
 # ── THR-T7 (R10, second half): is_message_queue/1, message_queue_property/2, message_queue_set/2 (pl-thread.c at swipl-devel 18168e62) ──
 
-# PORT: pl-thread.c is_message_queue
+# PORT: pl-thread.c is_message_queue as pl_is_message_queue1_va
 # (PRED_IMPL("is_message_queue", 1, is_message_queue, 0), pl-thread.c:5835-5853)
 # DIVERGES: a queue blob is found through `queue_of_blob` (upstream: `PL_get_blob` and `type == &message_queue_blob`, then `ref->queue`); a
 # queue name is looked up in the queue table, its value the queue's number in `queue_refs`.
@@ -2809,9 +2809,9 @@ function unify_thread_status(
         m = _message_term(ld, stat == PL_THREAD_EXITED ? :exited : :exception, tmp)
         return PL_unify(ld, status, m)
     elseif stat == PL_THREAD_SUCCEEDED
-        return PL_unify_atom(ld, status, mk_sym(T, :true))
+        return PL_unify_atom(ld, status, mk_sym(T, Symbol("true")))
     elseif stat == PL_THREAD_FAILED
-        return PL_unify_atom(ld, status, mk_sym(T, :false))
+        return PL_unify_atom(ld, status, mk_sym(T, Symbol("false")))
     elseif stat == PL_THREAD_NOMEM
         v = PL_new_term_ref(ld)
         m = _message_term(
