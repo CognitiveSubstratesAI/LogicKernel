@@ -9123,3 +9123,14 @@ shim for `code_type/2` the fuzz found 0 `parse_time` differences in about 830 ca
 - **DIVERGES.** `process_deadline_options` returns the tuple `(ok, deadline, retry)` (j1's representation) where upstream returns a Boolean and writes `*pts` and `*prs`; `deadline` and `retry` are a `Union{Nothing, Float64}` as the queue functions of this chain take them (`nothing` is upstream's `NULL`, `RETRY_BLOCK` is -1.0), not j1's `Inf`; `want_retry` is `rs != NULL` (thread_wait/2 passes `NULL`); timespecs are the Float64 fold of THR-QTS.
 - **Left out, blocked on.** The callers (thread_send_message/3, thread_get_message/3, thread_wait/2) are the wrappers of R10 and the wait areas of R13; `OPT_UINT64`, `OPT_SIZE`, `OPT_STRING` and `OPT_LOCALE` stay unread by `PL_scan_options`.
 - **Rows.** test/core_lang/test_thr_t5_class_a_swipl.jl (7 test sets; the error answers and the fail/succeed answers taken from swipl 10.1.20 through thread_get_message/3, the clock and the retry interval hand-written).
+
+## THR-T6 — the message wrappers, first half (pl-thread.c at swipl-devel 18168e62; design evidence/THREADS-SCOPE/core_design.md row R10 (a))
+
+- **Structs changed.** None (no daemon restart).
+- **Functions** (src/pl-thread.jl, end of file; marker `# PORT: pl-thread.c <name>`). `thread_send_message` with thread_send_message/2,3; `thread_get_message` with thread_get_message/1,2,3; `peek_message` with thread_peek_message/1,2;
+  `message_queue_create` with message_queue_create/1,2 (option table `message_queue_options`: alias, max_size); `message_queue_destroy` with message_queue_destroy/1 (deletes from the queue table under `queueTable_mutex`,
+  marks the queue destroyed, wakes the waiters, releases). `PL_predicates_from_thread` moves to the end of the file and lists 11 entries. src/os/pl-option.jl gains the `OPT_SIZE` branch of `get_optval` (`inf` gives `typemax(Int)`).
+- **DIVERGES.** The wrappers run over the linked-list queue of THR-QTS and the table of THR-T4; a read of the thread's own queue answers `existence_error(message_queue, main)` in `_own_queue` where upstream would wait on an empty queue (marked there).
+- **Left out, blocked on.** The thread's own queue (`ld.thread_messages`, made at thread create, R5): thread_peek_message/1 fails, thread_send_message(main, _) and message_queue_destroy(main) answer `existence_error(thread, main)` (the known difference pinned by THR-T4); `PL_unregister_atom` (atom GC).
+  message_queue_property/2, message_queue_set/2 and is_message_queue/1 are the next step.
+- **Rows.** test/core_lang/test_thr_t6_class_a_swipl.jl (10 test sets; the swipl 10.1.20 answers are in its header, the waiter and clock rows hand-written).
