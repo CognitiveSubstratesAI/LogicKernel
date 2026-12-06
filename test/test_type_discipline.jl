@@ -262,10 +262,11 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         @test isempty(bad)
         # both sides non-empty, through the one extractor: the tree has exactly the listed fields
         found = nonconcrete_fields(LogicKernel)
-        @test length(found) == 1
+        @test length(found) == 2
         @test sort!([first(split(f, "::")) for f in found]) ==
             sort!(collect(keys(ABSTRACT_FIELD_ALLOWED)))
-        @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) == ["PL_thread_info.thread_data"]
+        @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) ==
+            ["PL_local_data.thread_messages", "PL_thread_info.thread_data"]
         @test all(
             v -> length(v[1]) > 5 && length(v[2]) > 20, values(ABSTRACT_FIELD_ALLOWED)
         )  # a type and a cycle each
