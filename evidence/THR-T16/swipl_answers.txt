@@ -1,0 +1,36 @@
+# swipl 10.1.20, run twice (identical modulo variable names and message order); nested thread_wait/thread_update goals hang in swipl and are not pinned
+thread_wait(true,[]): true
+thread_wait(true,[db(true)]): true
+thread_wait(fail,[timeout(0)]): false
+thread_wait(fail,[retry_every(0.05),timeout(0)]): false
+thread_wait(true,[timeout(-1)]): false
+thread_wait(true,[wait_preds([t16_p/1]),modified([])]),[]==[]: true
+thread_wait(true,[db(x)]): EXC error(type_error(bool,x),context(system:thread_wait/2,_G))
+thread_wait(true,[modified([a])]): EXC error(uninstantiation_error([a]),context(system:thread_wait/2,_G))
+thread_wait(true,[retry_every(x)]): EXC error(type_error(float,x),context(system:thread_wait/2,_G))
+	thread_wait(true,[wait_preds(foo)]): true
+thread_wait(true,[wait_preds([lists:t16_q/1])]): EXC error(permission_error(thread_wait,external_procedure,lists:t16_q/1),context(system:thread_wait/2,_G))
+thread_wait(true,[wait_preds([t16_q/x])]): EXC error(type_error(integer,x),context(system:thread_wait/2,_G))
+thread_wait(true,[wait_preds([t16_tl/1])]): true
+thread_wait(true,[wait_preds([foo(a)])]): EXC error(type_error(predicate_indicator,foo(a)),context(system:thread_wait/2,_G))
+thread_update(true,[notify(bad)]): EXC error(domain_error(notify_option,bad),context(system:thread_update/2,_G))
+thread_update(true,[]): true
+thread_update(true,[notify(signal)]): true
+thread_update(fail,[notify(signal)]): false
+thread_update(true,[notify(broadcast),module(foo)]): true
+thread_update(true,[notify(1)]): EXC error(type_error(atom,1),context(system:thread_update/2,_G))
+thread_update(true,[notify(_G)]): EXC error(instantiation_error,context(system:thread_update/2,_G))
+thread_update(true,foo): EXC error(type_error(list,foo),context(system:thread_update/2,_G))
+thread_update(throw(x),[]): EXC x
+thread_wait((t16_m(1)->true;assertz(t16_m(1)),fail),[wait_preds([t16_m/1]),modified([t16_m/1]),retry_every(0.05),timeout(60)]),[t16_m/1]==[t16_m/1]: true
+---- wakeups
+  msg ok(a)
+  msg ok(b)
+broadcast: 2 woke within 2s
+  msg ok(b)
+  msg ok(a)
+signal: 2 woke within 2s
+assert wake: ok(c) fast
+retract with w/1: ok(d)
+retract with + (w/1): none_within_2s
+retract with - (w/1): ok(d)
