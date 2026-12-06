@@ -252,14 +252,14 @@ end
 # (pl-setup.c:1225-1270 at the pin)
 # DIVERGES (G1-C, dispatcher decision 1): the pending signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`: one word,
 # `SIGMASK_WORDS` 1, the first signal `SIG_PROLOG_OFFSET`), dispatched by `_dispatch_gc_signal`. `HAS_LD` always holds; `handleSigInt` is not
-# Unix's. `LD->critical` is not kept: its writers (`startCritical`: sig_atomic/1, src/pl-pro.jl; the cleanup handler, src/pl-wam.jl) are
-# themselves left to the signal owner, so a pending collection is served inside such a region where upstream serves it at the next safe
-# point after it; the collector keeps every reachable term, so only the moment of the collection differs.
+# Unix's. `LD->critical` is read (THR-T1); its writers `startCritical`/`endCritical` exist below, but sig_atomic/1 (src/pl-pro.jl) and the
+# cleanup handler (src/pl-wam.jl) do not call them yet (left to R6), so a pending collection is served inside such a region until then.
 "Run the handlers of the pending signals; the number handled, or -1 when an exception is pending (pl-setup.c `handleSignals`)."
 function handleSignals(ld::PL_local_data)::Int
     done = 0
     is_signalled(ld) || return 0                    # if ( !is_signalled() ) return 0;
     ld.exception_term != 0 && return -1             # if ( exception_term ) return -1;
+    ld.critical != 0 && return 0                    # if ( LD->critical ) return 0;
     while ld.gc.sig_pending != 0                    # while( LD->signal.pending[i] )
         sig = SIG_PROLOG_OFFSET                     # int sig = MINSIGNAL+SIGMASK_WIDTH*i;
         mask = UInt64(1)                            # sigmask_t mask = 1;
@@ -276,6 +276,25 @@ function handleSignals(ld::PL_local_data)::Int
     end
     done != 0 && updateAlerted(ld)                  # if ( done ) updateAlerted(LD);
     return done
+end
+
+# PORT: pl-setup.c startCritical
+# (pl-setup.c:1313-1316 at the pin; THR-T1: `LD->critical++`)
+"Enter a critical region: signals are not handled until the matching `endCritical` (pl-setup.c `startCritical`)."
+function startCritical(ld::PL_local_data)::Nothing
+    ld.critical += 1                                # LD->critical++;
+    return nothing
+end
+
+# PORT: pl-setup.c endCritical
+# (pl-setup.c:1319-1325 at the pin:
+#     if ( --LD->critical == 0 && LD->alerted && exception_term ) return false;
+#     return true;
+# THR-T1)
+"Leave a critical region; false when an exception is pending now that signals may be handled again (pl-setup.c `endCritical`)."
+function endCritical(ld::PL_local_data)::Bool
+    ld.critical -= 1                                # --LD->critical
+    return !(ld.critical == 0 && ld.alerted != 0 && ld.exception_term != 0)
 end
 
 # PORT: pl-setup.c PL_handle_signals

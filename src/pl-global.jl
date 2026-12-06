@@ -717,6 +717,14 @@ ld_tabling{T}() where {T} = ld_tabling{T}(
     Dict{Int, idg_mdep{T, idg_node{T}}}(), IdDict{idg_mdep{T, idg_node{T}}, Int}(), 0
 )
 
+"A queued `thread_signal/2` goal of a thread: the next one, the goal's module and record, and whether it is blocked (pl-thread.c `struct _thread_sig`)."
+mutable struct thread_sig{T}
+    next::Union{Nothing, thread_sig{T}}                         # Next in queue
+    module_::Int                                                # Module for running goal (an index into the database's table; 0: none)
+    goal::Union{Nothing, record{T}}                             # Goal to run (nothing: the goal was erased)
+    blocked::Bool                                               # Signal is blocked
+end
+
 # PORT: pl-global.h PL_local_data
 # DIVERGES: `index_ctx` is scratch upstream declares on the C stack in each firstClause/nextClause.
 # Since L1f (f3) every variable is a cell on `gstack`, the global stack (`gTop`), bound by overwriting
@@ -832,6 +840,12 @@ ld_tabling{T}() where {T} = ld_tabling{T}(
 # Since R2 LB6a: `reload_nesting`, upstream's `LD->reload.nesting` (pl-global.h:892-894), appended last: how deeply reconsult is nested, written by
 # `startReconsultFile` (src/pl-srcfile.jl). Upstream's `.generation` is NOT a field of this struct: `gd.reload_generation` is its single copy (see
 # `PL_global_data`; audit D-0416 item 3).
+# Since THR-T1: `critical` (`LD->critical`, pl-global.h:522; `startCritical`/`endCritical`, src/pl-setup.jl, `is_signalled_unblocked`,
+# src/pl-inline.jl), `thread_alert_type` and `thread_alert_cond` (`LD->thread.alert.type` and `.obj`, pl-global.h:883, pl-thread.h:217-222;
+# `alertThread`, src/pl-thread.jl) and `thread_sig_head`, `thread_sig_tail` (`LD->thread.sig_head`/`sig_tail`, pl-global.h:873-874: the
+# queued `thread_signal/2` goals, `thread_sig` above), appended last. Only the owning thread writes `critical` (a plain count); the alert
+# fields are written by the owner and read by the thread that alerts it, under L_ALERT as upstream's.
+# `thread_sig` (pl-thread.c:3624-3630) is defined here because the local data holds its queue.
 """
     PL_local_data{T}(gd)
 
@@ -1006,6 +1020,11 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     gc::ld_gc                                                   # gc: the stack collector's state (G1-1)
     shift_status::pl_shift_status_t                             # shift_status: the shifter's counters (G1-1)
     trail_size::Int                                             # ORIGINAL stacks.trail's size in entries, MODELLED: the trail vector has no capacity; only `_growTrail!`'s shift count reads it (G1, D-0966)
+    critical::Int                                               # critical: signals are not handled while non-zero (startCritical; THR-T1)
+    thread_alert_type::Int                                      # thread.alert.type: what the thread waits on (0: nothing; ALERT_QUEUE_RD/WR; THR-T1)
+    thread_alert_cond::Union{Nothing, Threads.Condition}        # thread.alert.obj: the condition it waits on (nothing: none; DIVERGES: not the queue; THR-T1)
+    thread_sig_head::Union{Nothing, thread_sig{T}}              # thread.sig_head: the first queued thread signal (nothing: none; THR-T1)
+    thread_sig_tail::Union{Nothing, thread_sig{T}}              # thread.sig_tail: the last queued thread signal (THR-T1)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1141,7 +1160,12 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         Symbol[],                               # gc_safe_hits: none (G1-2)
         ld_gc(),                                # gc: nothing collected, policies at init_stack's (G1-1)
         pl_shift_status_t(),                    # shift_status: nothing shifted (G1-1)
-        0                                       # trail_size: set by allocStacks! (G1, D-0966)
+        0,                                      # trail_size: set by allocStacks! (G1, D-0966)
+        0,                                      # critical: zero (pl-setup.c:109; THR-T1)
+        0,                                      # thread.alert.type: nothing (THR-T1)
+        nothing,                                # thread.alert.obj: none (THR-T1)
+        nothing,                                # thread.sig_head: no queued signal (THR-T1)
+        nothing                                 # thread.sig_tail (THR-T1)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)

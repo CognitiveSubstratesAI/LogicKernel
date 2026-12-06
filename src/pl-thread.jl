@@ -279,3 +279,36 @@ function enableThreads(ld::PL_local_data{T}, enable::Bool)::Bool where {T}
     end
     return true
 end
+
+# PORT: pl-thread.c alertThread
+# (pl-thread.c:1831-1893 at the pin; THR-T1)
+# DIVERGES: the argument is the thread's local data (`info->thread_data`; the thread table is R1) and the database. The queue-read/-write
+# alert broadcasts on `ld.thread_alert_cond`, the condition the waiter sleeps on, not on the queue's `cond_var`/`drain_var`. The broadcast
+# is made after L_ALERT is released: Julia's `notify` needs the condition's lock, which the waiter holds when it takes L_ALERT. No
+# `pthread_kill`/`PostThreadMessage` branch (the ALERT_LOCK_CV case and `signal.alert_cv` belong to thread_wait, R13). Returns 1 (true)
+# when a waiter was alerted, -1 otherwise.
+"""
+    alertThread(gd, ld) -> Int
+
+Wake the thread whose local data is `ld` when it waits on a message queue (pl-thread.c `alertThread`): 1 if it was alerted, -1 if it
+waits on nothing.
+"""
+function alertThread(gd::PL_global_data, ld::PL_local_data)::Int
+    if ld.thread_alert_type != 0                    # if ( ld->thread.alert.type )
+        PL_LOCK(gd, L_ALERT)                        # PL_LOCK(L_ALERT);
+        type = ld.thread_alert_type
+        cond = ld.thread_alert_cond
+        done = (type == ALERT_QUEUE_RD || type == ALERT_QUEUE_WR) && cond !== nothing  # case ALERT_QUEUE_RD / ALERT_QUEUE_WR
+        PL_UNLOCK(gd, L_ALERT)                      # PL_UNLOCK(L_ALERT);
+        if cond !== nothing && done
+            lock(cond)
+            try
+                notify(cond; all = true)            # cv_broadcast(...)
+            finally
+                unlock(cond)
+            end
+        end
+        done && return 1                            # if ( done ) return true;
+    end
+    return -1
+end
