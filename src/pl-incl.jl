@@ -3904,8 +3904,8 @@ THREAD_STATUS_INVALID(s::Integer)::Bool = s < PL_THREAD_RUNNING
 # `thread_handle` blob (`th->alias`), which the thread table of this port does not make yet; `class` is a Symbol (upstream: an
 # atom). (2) `thread_data` is the thread's local data (`AbstractLocalData`, defined before this file) or `nothing`: the record of the
 # main thread is part of the database and is copied with it, so it holds no local data (`ld.thread_info` names the record, the
-# local data is an argument everywhere). (3) Left to later steps, with the rows that read them: `in_exit_hooks`, `c_stack*`, `joined_by_creator`, `joining_by`,
-# `table_space`, `cancel`, `tid`/`pid`, `module`, `goal`, `return_value`, `symbol`, `next_free`, `statistics`, `access`.
+# local data is an argument everywhere). (3) Left to later steps, with the rows that read them: `c_stack*`, `joined_by_creator`,
+# `table_space`, `cancel`, `pid`, `symbol`, `next_free`, `statistics`, `access` (`tid`, `goal`, `module_`, `return_value`, `in_exit_hooks`, `joining_by` are THR-T8's and THR-T9's).
 "The record of one thread (pl-thread.h `PL_thread_info_t`): its Prolog id, its status and the facts `thread_property/2` reports."
 mutable struct PL_thread_info{T}
     pl_tid::Int                                         # pl_tid: Prolog thread id
@@ -3927,13 +3927,16 @@ mutable struct PL_thread_info{T}
     module_::Int                                        # module: the context module of the goal (0: the context module)
     return_value::Union{Nothing, record{T}}             # return_value: the recorded answer or exception
     in_exit_hooks::Bool                                 # in_exit_hooks: the exit hooks are running
+    # Since THR-T9 (R5, second half): `joining_by` is the id of the thread that joins this one (0: none); `thread_join/2`
+    # and `thread_detach/1` read it under L_THREAD.
+    joining_by::Int                                     # joining_by: the thread joining this one (0: none)
 end
 # The eleven-argument form of THR-T2 (the members the later ones leave at their start values).
 PL_thread_info{T}(
     pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status, thread_data, class, alias
 ) where {T} = PL_thread_info{T}(
     pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status, thread_data, class, alias,
-    nothing, nothing, 0, nothing, false
+    nothing, nothing, 0, nothing, false, 0
 )
 
 # PORT: pl-global.h thread as thread_state
