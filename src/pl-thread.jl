@@ -2177,29 +2177,39 @@ function _queue_prop_call(
     return message_queue_waiting_property(ld, q, arg)
 end
 
-# PORT: pl-thread.c get_prop_def as _queue_get_prop_def
-# DIVERGES: returns `(status, index)`: status 1 (found, the index in `qprop_list`), 0 (variable) or -1 (the error is raised); written for
-# `qprop_list` and the expected type `message_queue_property` (the other callers, the mutex and thread properties, are unwritten; the locale
-# properties have their twin in src/os/pl-locale.jl).
-"Find the property `t` names in `qprop_list` (pl-thread.c `get_prop_def`)."
-function _queue_get_prop_def(ld::PL_local_data{T}, t::term_t)::Tuple{Int, Int} where {T}
+# PORT: pl-thread.c get_prop_def
+# (pl-thread.c:8375-8397 at the pin)
+# DIVERGES: returns `(status, index)`: status 1 (found, `index` the place of the property in `plist`), 0 (a variable) or -1 (the error is
+# raised); upstream sets `*def` to the `tprop` entry. `plist` holds the names of the properties, each a functor of arity 1 (the lists of
+# message queues and mutexes; upstream's `tprop` carries the function too, here `index` selects it). `expected` is the name of the property
+# type for the error (`ATOM_mutex_property`, `ATOM_message_queue_property`). The locale properties have their twin in src/os/pl-locale.jl.
+"Find the property `t` names in the list `plist`: `(1, index)`, `(0, 0)` for a variable, `(-1, 0)` after raising `domain_error` or `type_error` of `expected` (pl-thread.c `get_prop_def`)."
+function get_prop_def(
+    ld::PL_local_data{T}, t::term_t, expected::Symbol, plist::Tuple{Vararg{Symbol}}
+)::Tuple{Int, Int} where {T}
     na = PL_get_name_arity(ld, t)                        # PL_get_functor(t, &f)
     if na !== nothing
         name, arity = na
         if arity == 1
-            for i in 1:length(qprop_list)
-                if sym_key(name) == sym_key(mk_sym(T, qprop_list[i]))
+            for i in 1:length(plist)
+                if sym_key(name) == sym_key(mk_sym(T, plist[i]))
                     return (1, i)
                 end
             end
         end
-        PL_error(ld, ERR_DOMAIN, mk_sym(T, :message_queue_property), t)
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, expected), t)
         return (-1, 0)
     end
     PL_is_variable(ld, t) && return (0, 0)
-    PL_error(ld, ERR_TYPE, mk_sym(T, :message_queue_property), t)
+    PL_error(ld, ERR_TYPE, mk_sym(T, expected), t)
     return (-1, 0)
 end
+
+# ORIGINAL: `get_prop_def` on `qprop_list` and the type `message_queue_property`, the caller of message_queue_property/2 (the generic
+# function above, since THR-T13; the name stays for this predicate's tests).
+"Find the property `t` names in `qprop_list` (pl-thread.c `get_prop_def`)."
+_queue_get_prop_def(ld::PL_local_data, t::term_t)::Tuple{Int, Int} =
+    get_prop_def(ld, t, :message_queue_property, qprop_list)
 
 # ORIGINAL: the state of `message_queue_property/2` (upstream `qprop_enum`) as one `Int`: `x` is the queue's number in `queue_refs`
 # (0: none yet, or a queue that is not in `queue_refs`, found again through the first argument), `e` (the queues are enumerated) and
