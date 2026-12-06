@@ -12,6 +12,7 @@ const LK = LogicKernel
 #   * rows 3-4: `signal_waiting_thread`, `updating`, `signal_waiting_threads`, `wakeupThreads`, `wakeupThreadsModule` as units (r06, r07), the notify of
 #     assert and retract in `setLastModifiedPredicate!` with its flags (r08), `thread_update/2` (r09), a waiter woken by an assert from the main thread and
 #     by `thread_update/2` (r10, r11), `modified(L)` (r12).
+#   * THR-T17 r13: the reload of a file (`endReconsult`, `reconsultFinalizePredicate`, PORT-D1) wakes a waiter on the predicate it changes.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 
 # TERM TYPES PER CHUNK: ALL — src/pl-thread.jl, src/pl-incl.jl
@@ -621,4 +622,49 @@ end
         )
     )
     @test ld.waiting_for.registered === nothing && isempty(ld.waiting_for.channels)
+end
+
+@testset "THR-T17 r13: a waiter on wait_preds([t17_r/1]) is woken by the reload of a file that adds a clause (reconsultFinalizePredicate; swipl 10.1.20: woken, fast; evidence/THR-T17/swipl_reload_wakeup.pl)" begin
+    gd, ld = _gd_ld()
+    m = LK.MODULE_user(gd)
+    mktempdir() do d
+        path = joinpath(d, "t17_reload.pl")
+        write(path, ":- dynamic t17_r/1.\nt17_r(1).\n")
+        @test LK.load_file!(gd, ld, path) === (:ok, nothing)
+        waiter = _rconj(
+            _rf(
+                "thread_wait",
+                _rf("t17_r", _rg(2)),
+                _rlist(
+                    _rf("wait_preds", _rlist(_pi("t17_r", 1))),
+                    _rf("retry_every", _rg(60.0)),
+                    _rf("timeout", _rg(120))
+                )
+            ),
+            _rf("thread_send_message", _rs("main"), _rs("t17_done"))
+        )
+        info = _spawn(gd, ld, waiter, "t17w")
+        registered() = (wa=@atomic m.wait; wa !== nothing && wa.w_head !== nothing)
+        @test timedwait(registered, 60.0) === :ok
+        write(path, ":- dynamic t17_r/1.\nt17_r(1).\nt17_r(2).\n")
+        t0 = time()
+        # the reload: `endConsult` runs `endReconsult`, whose `reconsultFinalizePredicate` makes the new clause visible and notifies (TWF_ASSERT)
+        @test LK.load_file!(gd, ld, path) === (:ok, nothing)
+        @test _run(
+            gd,
+            ld,
+            _rf(
+                "thread_get_message",
+                _rs("main"),
+                _rs("t17_done"),
+                _rlist(_rf("timeout", _rg(40)))
+            )
+        )
+        @test time() - t0 < 30                                # the retry slice is 60 s: only the notify of the reload can have woken it
+        @test _ended(info)
+        wa = @atomic m.wait
+        @test wa.w_head === nothing && wa.w_tail === nothing  # the waiter unregistered
+        # the reload left the predicate with both clauses
+        @test _run(gd, ld, _rf("t17_r", _rg(1))) && _run(gd, ld, _rf("t17_r", _rg(2)))
+    end
 end
