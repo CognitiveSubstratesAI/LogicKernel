@@ -832,6 +832,12 @@ function _manifest_index(T)
         (LK._queue_get_prop_def, Tuple{LD, Int}, false),
         (LK._next_queue, Tuple{LK.thread_state{T}, Int}, false),
         (LK.advance_qstate, Tuple{LK.thread_state{T}, Int, Int, Int, Int}, false),
+        # THR-T8 — thread_create/3, start_thread, freePrologThread, set_thread_completion (src/pl-thread.jl)
+        (LK.set_thread_completion, Tuple{GD, LD, LK.PL_thread_info{T}, Bool, Int}, false),
+        (LK.destroy_thread_message_queue!, Tuple{LK.message_queue{T}}, false),
+        (LK.freePrologThread!, Tuple{GD, LD}, false),
+        (LK.start_thread, Tuple{GD, LK.PL_thread_info{T}}, false),
+        (LK.pl_thread_create3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),

@@ -21,6 +21,7 @@
 # `ReentrantLock` and `Threads.Condition` (`cv_timedwait`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`). The queue table, the
 # thread struct, the alert channel and the predicates are written by the thread core (three stubs stand in for its fields).
 # Since THR-T2 the thread table (`gd.thread`): the record of the main thread, the thread-id allocation and the alias table (`initPrologThreads!`, `alloc_thread`, `free_thread_info`, `aliasThread!`, `get_thread`).
+# Since THR-T8 the thread's start (R5 (a): a task): `make_thread_options`, `set_thread_completion`, `destroy_thread_message_queue!`, `freePrologThread!`, `start_thread`, thread_create/3 (`pl_thread_create3_va`); the thread's own queue is made by `copy_local_data!`, the main thread's by `initPrologThreads!`.
 # Since THR-T5 the deadline options (`timeout_options`, `DBL_MAX`, `process_deadline_options`).
 # Since THR-T6 the message wrappers and predicates (`thread_send_message`, `thread_get_message`, `peek_message`, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_create/1,2, message_queue_destroy/1) and `PL_predicates_from_thread` at the end of the file.
 # Since THR-T4 the queue table (`gd.thread.queue_table`, `QueueFreeHook`, `unlocked_message_queue_create`, `get_message_queue_unlocked`, `get_message_queue`, `release_message_queue`, `unify_queue`, the message-queue blob) and the queue half of `aliasThread!`'s taken-name test.
@@ -128,8 +129,9 @@ end
 # PORT: pl-thread.c initPrologThreads
 # (pl-thread.c:990-1050 at the pin; the alias `main` is `PL_initialise`'s `aliasThread(PL_thread_self(), ATOM_thread, ATOM_main)`, pl-init.c:1606)
 # DIVERGES: a function of the database (upstream: the global GD and the static `PL_local_data`). The record of thread 1 is made with
-# the database and holds no local data (`thread_data` is `nothing`: see `PL_thread_info`); `ld.thread_info` names it. The message queue,
-# `init_predicate_references`, `thread_cputime`, the index mutexes, `initMutexes` and `pthread_atfork` of upstream's body are the
+# the database and holds no local data (`thread_data` is `nothing`: see `PL_thread_info`); `ld.thread_info` names it. Since THR-T8 the
+# message queue of the thread is made here and kept in `gd.thread.main_messages` (`PL_local_data.thread.messages` of upstream's main thread; the
+# main thread's local data keeps `thread_messages` at `nothing`: `_thread_queue` reads the table). `init_predicate_references`, `thread_cputime`, the index mutexes, `initMutexes` and `pthread_atfork` of upstream's body are the
 # rows of later steps or are covered elsewhere (the lock table is `new_PL_mutexes`; `threads_created` starts at 1 in the
 # constructor of the database). `has_tid` is true (`set_system_thread_id`). The alias is entered without the taken-name test: the table is empty.
 "Make thread 1, the main thread: a record with status RUNNING in `gd.thread`, alias `main`; does nothing a second time (pl-thread.c)."
@@ -149,6 +151,9 @@ function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
     name = mk_sym(T, :main)
     info.alias = name                               # aliasThread(1, ATOM_thread, ATOM_main)
     ts.thread_table[sym_key(name)] = 1
+    mq = message_queue{T}()
+    init_message_queue!(mq, 0)                      # init_message_queue(&PL_local_data.thread.messages, 0) (THR-T8; see `_thread_queue`)
+    ts.main_messages = mq
     PL_UNLOCK(gd, L_THREAD)
     return nothing
 end
@@ -682,11 +687,12 @@ end
 # PORT: pl-thread.c copy_local_data
 # DIVERGES: only the members the kernel's `PL_local_data` has are copied: the prompts, the source and typein modules, the debug status
 # (`debugging`, `tracing`, `skiplevel`, `showContext`, `styleCheck`; `retryFrame`, `suspendTrace` have no field), the Prolog flags
-# `mask`, `occurs_check`, `access_level`, `unknown_option`, and `arith.f.flags`. NOT COPIED, left to the thread-create step (R5) and the
-# file step: the standard streams (`copyStandardStreams`), the locale, `encoding`, the flag table (`copyHTableWP`), the tabling
-# pool and restraint, `table_flags`, `prolog_flag.incomparable_error`, `arith.rat`, `gmp.max_integer_size`, the string-buffer tripwire,
-# the message queue (`init_message_queue`) and the predicate references. The first lines (`if ( !LD ) TLD_set_LD(ldnew)`) write the
-# slot as upstream.
+# `mask`, `occurs_check`, `access_level`, `unknown_option`, and `arith.f.flags`. The thread's own message queue is made last since THR-T8
+# (`init_message_queue(&ldnew->thread.messages, attr->max_queue_size)`). The locale is the database's (`gd.locale.current`), so there is none
+# to acquire. NOT COPIED, left to the file step: the standard streams (`copyStandardStreams` over `shareStandardStream` / `Sacquire`,
+# pl-file.c:371), `encoding`, the flag table (`copyHTableWP`), the tabling pool and restraint, `table_flags`,
+# `prolog_flag.incomparable_error`, `arith.rat`, `gmp.max_integer_size`, the string-buffer tripwire and the predicate references: none of
+# these has a member of the local data yet. The first lines (`if ( !LD ) TLD_set_LD(ldnew)`) write the slot as upstream.
 "Copy the settings a new thread inherits from `ldold` into `ldnew` (pl-thread.c)."
 function copy_local_data!(
     ldnew::PL_local_data{T}, ldold::PL_local_data{T}, attr::PL_thread_attr
@@ -719,6 +725,9 @@ function copy_local_data!(
         ldnew.debugstatus_debugging = false
         setPrologRunMode!(ldnew, RUN_MODE_NORMAL)
     end
+    mq = message_queue{T}()
+    init_message_queue!(mq, attr.max_queue_size)    # init_message_queue(&ldnew->thread.messages, attr->max_queue_size) (THR-T8)
+    ldnew.thread_messages = mq
     return nothing
 end
 
@@ -1511,12 +1520,14 @@ function _thread_message_queue(
     if tid >= 1 && tid <= ts.highest_id
         info = ts.infos[tid]
         if info === nothing || info.status == PL_THREAD_UNUSED ||
-            info.status == PL_THREAD_RESERVED || info.thread_data === nothing
+            info.status == PL_THREAD_RESERVED || (info.thread_data === nothing && tid != 1)
             PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)       # PL_existence_error("thread", t)
             return nothing
         end
-        msgs = (info.thread_data::PL_local_data{T}).thread_messages
-        if msgs === nothing                              # no queue made for the thread yet (thread create: R5)
+        # the main thread's record holds no local data: its queue is `gd.thread.main_messages` (THR-T8)
+        msgs = info.thread_data === nothing ? ts.main_messages :
+            (info.thread_data::PL_local_data{T}).thread_messages
+        if msgs === nothing                              # no queue made for the thread (a thread of `alloc_thread` before `copy_local_data!`)
             PL_error(ld, ERR_EXISTENCE, mk_sym(T, :thread), t)
             return nothing
         end
@@ -1775,11 +1786,22 @@ function pl_thread_send_message3_va(
     return (ok && thread_send_message(ld, A1, A2, dlop, retry_every)) ? FTRUE : FFALSE
 end
 
-# ORIGINAL: `&LD->thread.messages` of the calling thread (`thread_get_message/1`, `thread_peek_message/1`). The own queue of a thread
-# is made at thread creation (R5; `ld.thread_messages` is `nothing` until then, also for the main thread), so a caller finds `nothing`
-# and raises the existence error naming the calling thread, instead of waiting on a queue that does not exist.
-function _own_queue(ld::PL_local_data{T})::Union{Nothing, message_queue{T}} where {T}
+# ORIGINAL: `&LD->thread.messages` of the calling thread: `ld.thread_messages`, made by `copy_local_data!` (thread create, THR-T8); the main
+# thread's is `gd.thread.main_messages`, made by `initPrologThreads!` (the main thread's local data keeps `thread_messages` at `nothing`).
+# A thread without one (a record made by `alloc_thread` and not yet copied into) gives `nothing`.
+function _thread_queue(ld::PL_local_data{T})::Union{Nothing, message_queue{T}} where {T}
     msgs = ld.thread_messages
+    if msgs === nothing && ld.thread_info.pl_tid == 1
+        msgs = _query_gd(ld).thread.main_messages
+    end
+    return msgs === nothing ? nothing : msgs::message_queue{T}
+end
+
+# ORIGINAL: `&LD->thread.messages` of the calling thread (`thread_get_message/1`, `thread_peek_message/1`), see `_thread_queue`. A caller
+# whose thread has no queue finds `nothing` and raises the existence error naming the calling thread, instead of waiting on a queue
+# that does not exist.
+function _own_queue(ld::PL_local_data{T})::Union{Nothing, message_queue{T}} where {T}
+    msgs = _thread_queue(ld)
     if msgs === nothing
         tid = PL_new_term_ref(ld)
         tid != 0 && unify_thread_id(ld, tid) &&
@@ -1923,9 +1945,8 @@ function pl_thread_peek_message1_va(
 )::foreign_t where {T}
     A1 = PL__t0
 
-    q = ld.thread_messages
+    q = _thread_queue(ld)
     q === nothing && return FFALSE
-    q = q::message_queue{T}
     rc = false
     lock(q.mutex)                                       # simpleMutexLock(&LD->thread.messages.mutex)
     try
@@ -2392,10 +2413,306 @@ function pl_message_queue_set2_va(
     return rc ? FTRUE : FFALSE
 end
 
+# ── THR-T8 (R5, first half): thread creation and start (pl-thread.c at swipl-devel 18168e62) ─────────────────────────────────────
+# DIVERGES (for the block; audit D-1271, decision R5 (a)): a Prolog thread is a `Threads.@spawn` task, not a `pthread_t`: the task may move
+# between OS threads, so `tid`, the affinity and `ThreadCPUTime` of another thread are not the OS thread's. `affinity` and `c_stack` are read
+# by `thread_create/3` and not applied (`set_affinity`, `pthread_attr_setstacksize` are not applied to a Julia task). Daemons and CI run
+# with `-t >= 4`. A later change to an adopted pthread is behind `start_thread` only. Left out of the block, with what each waits for: the thread
+# events (`PLEV_THREAD_START`, `PLEV_THREAD_EXIT`, `PLEV_THIS_THREAD_EXIT`, the `at_exit` hook: the kernel's event table has no thread
+# events, src/pl-event.jl), `cleanupLocalDefinitions` and `releaseReservedAtoms` (atom GC), `freeStacks`, `freeThreadSignals`, the profiler,
+# `blockSignal`, `CStackSize`, `set_os_thread_name`, `update_debug_mode_from_class`, and the creator link (`creator`, `creator_seq_id`,
+# `joined_by_creator`: the members of the thread's local data are THR-T9's).
+
+# PORT: pl-thread.c make_thread_options
+# (pl-thread.c:2125-2136 at the pin)
+"The option table of thread_create/3: alias, debug, detached, stack_limit, c_stack, at_exit, inherit_from, affinity, queue_max_size, class (pl-thread.c)."
+const make_thread_options = (
+    PL_option_t(:alias, OPT_ATOM),
+    PL_option_t(:debug, OPT_BOOL),
+    PL_option_t(:detached, OPT_BOOL),
+    PL_option_t(:stack_limit, OPT_SIZE),
+    PL_option_t(:c_stack, OPT_SIZE),
+    PL_option_t(:at_exit, OPT_TERM),
+    PL_option_t(:inherit_from, OPT_TERM),
+    PL_option_t(:affinity, OPT_TERM),
+    PL_option_t(:queue_max_size, OPT_SIZE),
+    PL_option_t(:class, OPT_ATOM),
+)
+
+# PORT: pl-thread.c set_thread_completion
+# (pl-thread.c:2147-2174 at the pin)
+# DIVERGES: the database and the thread's local data are arguments (`GET_LD`, `GD`); `ex` is 0 for upstream's `ex == 0` (no exception);
+# `rc` is a `Bool`. A thread-exit ball is recorded without its `unwind(thread_exit(...))` wrapper, as upstream records it.
+"Record how the thread `info` ended: SUCCEEDED, FAILED, EXCEPTION, or EXITED with the `thread_exit/1` term kept as its return value (pl-thread.c)."
+function set_thread_completion(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, info::PL_thread_info{T}, rc::Bool, ex::Int
+)::Nothing where {T}
+    PL_LOCK(gd, L_THREAD)
+    if rc
+        info.status = PL_THREAD_SUCCEEDED
+    elseif ex != 0
+        if info.detached
+            info.return_value = nothing
+            info.status = PL_THREAD_EXCEPTION
+        else
+            inner = PL_new_term_ref(ld)
+            if classify_exception(ld, ex) == EXCEPT_THREAD_EXIT &&
+                _PL_get_arg(ld, 1, ex, inner) &&        # get rid of unwind()
+                _PL_get_arg(ld, 1, inner, inner)        # get rid of thread_exit()
+                info.return_value = PL_record(ld, inner)
+                info.status = PL_THREAD_EXITED
+            else
+                info.return_value = PL_record(ld, ex)
+                info.status = PL_THREAD_EXCEPTION
+            end
+        end
+    else
+        info.status = PL_THREAD_FAILED
+    end
+    PL_UNLOCK(gd, L_THREAD)
+    return nothing
+end
+
+# PORT: pl-thread.c destroy_thread_message_queue
+# (pl-thread.c:5180-5199 at the pin)
+# DIVERGES: the synchronisation fold (see `init_message_queue!`); the loop yields to the task between rounds, so a waiter on the same
+# OS thread can leave the queue.
+"Destroy the input queue of a thread, waking every thread that waits on it until none is left (pl-thread.c)."
+function destroy_thread_message_queue!(q::message_queue)::Nothing
+    q.initialized || return nothing
+    done = false
+    while !done
+        lock(q.mutex)                                   # simpleMutexLock(&q->mutex)
+        try
+            q.destroyed = true
+            if q.waiting != 0 || q.wait_for_drain != 0
+                q.waiting != 0 && cv_broadcast(q.cond_var)
+                q.wait_for_drain != 0 && cv_broadcast(q.drain_var::Threads.Condition)
+            else
+                done = true
+            end
+        finally
+            unlock(q.mutex)                             # simpleMutexUnlock(&q->mutex)
+        end
+        done || yield()
+    end
+    destroy_message_queue!(q)
+    return nothing
+end
+
+# PORT: pl-thread.c freePrologThread
+# (pl-thread.c:723-868 at the pin)
+# DIVERGES: a function of the database `gd` and the thread's local data `ld`; `after_fork` and the `acknowledge` branch (exit requested by
+# `exitPrologThreads`, THR-T9) are left out, as are `threads_ready`, the exit hooks (`in_exit_hooks` is set around nothing: the thread
+# events are not in the kernel), `cleanupLocalDefinitions`, `releaseReservedAtoms`, `freeStacks`, `freePrologLocalData`, `freeThreadSignals`,
+# the CPU time (`ThreadCPUTime`: R5 (a)) and the `joined_by_creator` test; the local data is dropped by the record. `ld.thread.info = NULL`
+# stays: `ld.thread_info` has a record type. The slot of the calling task is restored last.
+"End the thread whose local data is `ld`: status EXITED when still RUNNING, its own queue destroyed, the record freed when detached (pl-thread.c)."
+function freePrologThread!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
+    old_ld = GET_LD(gd)                                 # GET_LD; old_ld = LD
+    TLD_set_LD(ld)
+    info = ld.thread_info
+
+    PL_LOCK(gd, L_THREAD)
+    if info.status == PL_THREAD_RUNNING
+        info.status = PL_THREAD_EXITED                  # foreign pthread_exit()
+    end
+    PL_UNLOCK(gd, L_THREAD)
+
+    info.in_exit_hooks = true                           # callEventHook(PLEV_THIS_THREAD_EXIT / PLEV_THREAD_EXIT): none in the kernel
+    info.in_exit_hooks = false
+
+    PL_LOCK(gd, L_THREAD)
+    gd.statistics_threads_finished += 1                 # GD->statistics.threads_finished++
+    @assert gd.statistics_threads_created - gd.statistics_threads_finished >= 1
+    q = ld.thread_messages
+    q === nothing || destroy_thread_message_queue!(q::message_queue{T})
+    info.thread_data = nothing                          # avoid a loop
+    info.has_tid = false                                # needed?
+    PL_UNLOCK(gd, L_THREAD)
+
+    info.detached && free_thread_info(gd, info)         # if ( info->detached || acknowledge ) free_thread_info(info)
+
+    TLD_set_LD(old_ld)
+    return nothing
+end
+
+# PORT: pl-thread.c start_thread
+# (pl-thread.c:2176-2260 at the pin)
+# DIVERGES: the body of the task `pl_thread_create3_va` spawns, a function of the database `gd` and the record `info` (upstream: the start
+# routine of the pthread, `pthread_cleanup_push(free_prolog_thread, ...)` is the `finally`). `$thread_init/0` is called when the system module
+# has a visible procedure of that name (upstream calls it always: its boot text defines it; the kernel's boot text may not be loaded, and
+# `callProlog` resolves by name, so no `GD->procedures` slot is needed). The query runs with a foreign frame of its own. With no `exit_requested`
+# member the abnormal-completion message of a detached thread is always printed. The member names of the message are the atoms
+# upstream's `PL_FUNCTOR_CHARS` makes.
+"The start routine of a thread: attach, run `$thread_init/0` and the goal, record the completion, free the thread (pl-thread.c)."
+function start_thread(gd::PL_global_data{T}, info::PL_thread_info{T})::Bool where {T}
+    @assert info.goal !== nothing                       # assert(info->goal)
+    set_system_thread_id(info)                          # early to get exit code ok
+    initialise_thread(info) || return false
+    ld = info.thread_data::PL_local_data{T}
+    try
+        PL_LOCK(gd, L_THREAD)
+        info.status = PL_THREAD_RUNNING
+        PL_UNLOCK(gd, L_THREAD)
+
+        PL_open_foreign_frame(ld)
+        goal = PL_new_term_ref(ld)
+        ex = Ref(0)
+        rval = true
+        initname = mk_sym(T, Symbol("\$thread_init"))
+        if visibleProcedure(gd, initname, 0, MODULE_system(gd)) !== nothing
+            PL_put_atom(ld, goal, initname)
+            rval = callProlog(gd, ld, MODULE_system(gd).index, goal, PL_Q_CATCH_EXCEPTION, ex)
+        end
+
+        if rval
+            if !PL_recorded(ld, info.goal::record{T}, goal)
+                rval = raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+                ex[] = ld.exception_term
+            else
+                rval = callProlog(
+                    gd, ld, info.module_, goal, PL_Q_CATCH_EXCEPTION | PL_Q_EXCEPT_THREAD_EXIT, ex
+                )
+            end
+        end
+
+        if !rval && info.detached
+            fid2 = PL_open_foreign_frame(ld)
+            if ex[] != 0
+                msg = _message_term(
+                    ld, :abnormal_thread_completion, goal, _message_term(ld, :exception, ex[])
+                )
+            else
+                msg = _message_term(
+                    ld, :abnormal_thread_completion, goal, _err_atom(ld, mk_sym(T, :fail))
+                )
+            end
+            printMessage(ld, :warning, msg)             # the thread is dead anyway: a failure is cleared
+            PL_close_foreign_frame(ld, fid2)
+        end
+
+        set_thread_completion(gd, ld, info, rval, ex[])
+    finally
+        freePrologThread!(gd, ld)                       # pthread_cleanup_pop(1)
+    end
+    return true
+end
+
+# PORT: pl-thread.c pl_thread_create as pl_thread_create3_va
+# (pl-thread.c:2396-2570 at the pin; the table line is `FRG("thread_create", 3, pl_thread_create, META|ISO)`, pl-ext.c:183, with the meta spec `0?+`, pl-ext.c:409)
+# DIVERGES: R5 (a) (see the header of the block): the thread is `Threads.@spawn start_thread(gd, info)` and `pthread_create`'s failure
+# branch (`ERR_SYSCALL`) cannot occur. The values of `PL_scan_options` are a vector (`nothing`: the option is not given; upstream's defaults
+# are applied here: `debug` 2, `detached` false, `class` `user`). `at_exit` must be callable but is not registered (the thread events). The
+# main thread's local data is not in the record (`PL_thread_info`): `inherit_from(main)` from the main thread inherits from the calling local
+# data, and from another thread it does too (upstream: the main thread's `PL_local_data`). `stack_limit(Size)` is kept in the record; with none
+# the new local data copies the calling thread's `stacks_limit` (upstream sets `info->stack_limit` to it: the record's unit is bytes, the local
+# data's positions). The thread handle blob (`create_thread_handle`) is not made: `unify_thread_id` gives the alias, else the id. The context
+# module is `PL_context()`, an index (see `PL_strip_module`).
+"`thread_create(:Goal, -Id, +Options)`: create a thread running `Goal` in a task of its own; options alias, debug, detached, stack_limit, c_stack, at_exit, inherit_from, affinity, queue_max_size, class (pl-thread.c)."
+function pl_thread_create3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    gd = _query_gd(ld)
+    ldold = ld
+
+    if !PL_is_callable(ld, A1)
+        return PL_error(ld, ERR_TYPE, mk_sym(T, :callable), A1) ? FTRUE : FFALSE
+    end
+
+    if !gd.thread_enabled || gd.halt_cleaning != CLN_NORMAL
+        return PL_error(
+            ld, "", 0, "threading disabled", ERR_PERMISSION, mk_sym(T, :create),
+            mk_sym(T, :thread), A1
+        ) ? FTRUE : FFALSE
+    end
+
+    info = alloc_thread(gd)                             # alloc_thread cannot fail: the table grows
+    ldnew = info.thread_data::PL_local_data{T}
+    ldnew.GD = gd
+
+    vals = PL_scan_options(ld, A3, 0, "thread_option", make_thread_options)
+    if vals === nothing
+        free_thread_info(gd, info)
+        return FFALSE
+    end
+    alias = vals[1]
+    debug = vals[2]                                     # nothing: upstream's 2
+    detached = vals[3] === true
+    stack = vals[4] === nothing ? 0 : vals[4]::Int
+    at_exit = vals[6]
+    inherit_from = vals[7]
+    queue_max = vals[9] === nothing ? 0 : vals[9]::Int
+    class = vals[10]
+
+    info.detached = detached
+    if at_exit !== nothing && !PL_is_callable(ld, at_exit::Int)
+        free_thread_info(gd, info)
+        return PL_error(ld, ERR_TYPE, mk_sym(T, :callable), at_exit::Int) ? FTRUE : FFALSE
+    end
+    attr = PL_thread_attr()
+    attr.max_queue_size = queue_max
+    if inherit_from !== nothing
+        oinfo = get_thread(ld, inherit_from::Int, true)
+        if oinfo === nothing
+            free_thread_info(gd, info)
+            return FFALSE
+        end
+        od = oinfo.thread_data
+        od === nothing || (ldold = od::PL_local_data{T})  # the main thread holds no local data: the caller's is used
+    else
+        attr.flags |= PL_THREAD_CUR_STREAMS
+    end
+    info.debug = debug === nothing ? ldold.thread_info.debug : debug::Bool
+
+    if !PL_is_variable(ld, A2)
+        idname = PL_get_atom(ld, A2)
+        if !(idname !== nothing && alias !== nothing && sym_key(idname) == sym_key(alias::T))
+            free_thread_info(gd, info)
+            return PL_error(ld, "thread_create", 3, "", ERR_UNINSTANTIATION, 2, A2) ? FTRUE : FFALSE
+        end
+    end
+
+    if stack != 0
+        info.stack_limit = stack
+    else
+        ldnew.stacks_limit = ldold.stacks_limit
+    end
+
+    if alias !== nothing
+        if !aliasThread!(ld, info.pl_tid, mk_sym(T, :thread), alias::T)
+            free_thread_info(gd, info)
+            return FFALSE
+        end
+    end
+    if !unify_thread_id(ld, A2, info)
+        free_thread_info(gd, info)
+        if PL_exception(ld, 0) == 0
+            return PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 0, A2) ? FTRUE : FFALSE   # PL_uninstantiation_error(id)
+        end
+        return FFALSE
+    end
+
+    info.goal = PL_record(ld, A1)
+    info.module_ = ld.environment_frame != 0 ?
+        contextModule(gd, ld, ld.environment_frame) : MODULE_user(gd).index    # PL_context()
+    copy_local_data!(ldnew, ldold, attr)
+    info.class = class === nothing ? :user : Symbol(sym_text(class::T))
+
+    PL_LOCK(gd, L_THREAD)
+    info.status = PL_THREAD_CREATED
+    info.tid = Threads.@spawn start_thread(gd, info)    # pthread_create(&info->tid, &pattr, start_thread, info)
+    PL_UNLOCK(gd, L_THREAD)
+    info.open_count = 1
+
+    return FTRUE
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
-# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1."
+# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3).
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3."
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
@@ -2411,4 +2728,5 @@ const PL_predicates_from_thread = (
     PL_extension("message_queue_property", 2, pl_message_queue_property2_va, PL_FA_VARARGS | PL_FA_NONDETERMINISTIC | PL_FA_ISO),
     PL_extension("message_queue_set", 2, pl_message_queue_set2_va, PL_FA_VARARGS),
     PL_extension("is_message_queue", 1, pl_is_message_queue1_va, PL_FA_VARARGS),
+    PL_extension("thread_create", 3, pl_thread_create3_va, PL_FA_VARARGS | PL_FA_TRANSPARENT | PL_FA_ISO),
 )

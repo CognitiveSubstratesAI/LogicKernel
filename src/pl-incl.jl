@@ -3919,7 +3919,22 @@ mutable struct PL_thread_info{T}
     thread_data::Union{Nothing, AbstractLocalData}      # thread_data: the thread-local data (nothing: see DIVERGES (2))
     class::Union{Nothing, Symbol}                       # class: class of the thread (nothing: none; `user`, `system`, `console`)
     alias::Union{Nothing, T}                            # th->alias: the alias name (see DIVERGES (1))
+    # Since THR-T8 (R5): the start of the thread. `tid` is the Julia task that runs it (upstream: the `pthread_t`), `goal` and `module_` the
+    # goal and its context module index (0: the context module) `thread_create/3` records, `return_value` the record `set_thread_completion`
+    # keeps, `in_exit_hooks` is upstream's member of that name.
+    tid::Union{Nothing, Task}                           # tid: the thread's task (nothing: not started)
+    goal::Union{Nothing, record{T}}                     # goal: the goal to run
+    module_::Int                                        # module: the context module of the goal (0: the context module)
+    return_value::Union{Nothing, record{T}}             # return_value: the recorded answer or exception
+    in_exit_hooks::Bool                                 # in_exit_hooks: the exit hooks are running
 end
+# The eleven-argument form of THR-T2 (the members the later ones leave at their start values).
+PL_thread_info{T}(
+    pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status, thread_data, class, alias
+) where {T} = PL_thread_info{T}(
+    pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status, thread_data, class, alias,
+    nothing, nothing, 0, nothing, false
+)
 
 # PORT: pl-global.h thread as thread_state
 # (pl-global.h `GD->thread`: `threads`, `thread_max`, `highest_allocated`, `highest_id`, `peak_id`; and `threadTable`, pl-thread.c; THR-T2)
@@ -3955,9 +3970,10 @@ mutable struct thread_state{T}
     queue_table::Union{Nothing, QueueTable}             # queueTable: queue key --> number in queue_refs (made at the first queue; THR-T4)
     const queueTable_mutex::ReentrantLock               # queueTable_mutex: GC synchronisation (THR-T4)
     const queue_refs::Vector{Union{Nothing, AbstractMessageQueue}}   # ORIGINAL: the queues by number (a table value, the payload of a queue blob; THR-T4)
+    main_messages::Union{Nothing, AbstractMessageQueue}   # ORIGINAL: the main thread's own queue (`PL_local_data.thread.messages` of thread 1; made by `initPrologThreads!`; THR-T8)
 end
 thread_state{T}() where {T} =
     thread_state{T}(
         Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
-        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[]
+        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], nothing
     )
