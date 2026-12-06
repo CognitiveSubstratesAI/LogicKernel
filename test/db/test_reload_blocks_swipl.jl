@@ -517,7 +517,8 @@ end
     @test LK.reloadContext(gd, ld, sf, fp) === r && sf.reload.procedures[fp] === r
     @test !LK.reloadHasClauses(sf, fp)                                                  # a record with no clause seen
     tp = _rb_proc(db, :tp, 1)
-    tp.definition.flags |= LK.P_THREAD_LOCAL
+    ld.GD = gd                                                                           # the switch reaches the database through `ld.GD`
+    @test LK.setThreadLocalDefinition!(ld, tp.definition, true)                          # the flag with the vector, as upstream's switch (THR-T15)
     @test (LK.reloadContext(gd, ld, sf, tp).flags & LK.P_NO_CLAUSES) != 0
     # the ordinary predicate, for the contrast: its record has a generation and a current clause
     r0 = LK.reloadContext(gd, ld, sf, s.proc)

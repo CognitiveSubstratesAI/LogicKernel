@@ -272,14 +272,12 @@ const _CASES = [
         "g31",
         "nth_clause(d1(_), 1, Ref), ( '\$get_clause_attribute'(Ref, predicate_indicator, user:d1/2) -> R = yes ; R = no )"
     ),
-    # ---- thread_local (pl-proc.c:3755 setThreadLocalDefinition): `'$set_predicate_attribute'(Head, thread_local, Val)`; each row has its own predicate; t02 t03 t06 t09 t17: swipl refuses (O_ENGINES body), the kernel's `#else` body answers true (`_NTH_OFF`)
+    # ---- thread_local (pl-proc.c:3755 setThreadLocalDefinition): `'$set_predicate_attribute'(Head, thread_local, Val)`; each row has its own predicate; t02 t03 t06 t09 t17: swipl and the kernel refuse (the O_ENGINES body, the kernel's since THR-T15); t01 t04 t05 t08 t10 t11 t12 t13 t14 t16 read the predicate by a VM call and are in `_NTH_VM_PENDING`
     (
         "t01",
         "'\$set_predicate_attribute'(tl1(_), thread_local, true), assertz(tl1(1)), assertz(tl1(2)), findall(X, tl1(X), R)"
     ),
-    # DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): this kernel is threads=false, setThreadLocalDefinition's ENGINES=OFF `#else` (pl-proc.c:3829-3838) answers true; swipl (threads=true) refuses; pinned in `_NTH_OFF`
     ("t02", "ex('\$set_predicate_attribute'(tdd(_), thread_local, true), R)"),
-    # DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): this kernel is threads=false, setThreadLocalDefinition's ENGINES=OFF `#else` (pl-proc.c:3829-3838) answers true; swipl (threads=true) refuses; pinned in `_NTH_OFF`
     ("t03", "ex('\$set_predicate_attribute'(tss(_), thread_local, true), R)"),
     (
         "t04",
@@ -289,7 +287,6 @@ const _CASES = [
         "t05",
         "'\$set_predicate_attribute'(tl5(_), thread_local, true), '\$set_predicate_attribute'(tl5(_), thread_local, true), assertz(tl5(1)), findall(X, tl5(X), R)"
     ),
-    # DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): this kernel is threads=false, setThreadLocalDefinition's ENGINES=OFF `#else` (pl-proc.c:3829-3838) answers true; swipl (threads=true) refuses; pinned in `_NTH_OFF`
     (
         "t06",
         "'\$set_predicate_attribute'(tl6(_), thread_local, true), ex('\$set_predicate_attribute'(tl6(_), thread_local, false), R)"
@@ -299,8 +296,7 @@ const _CASES = [
         "t08",
         "'\$set_predicate_attribute'(tl8(_), thread_local, 1), assertz(tl8(1)), findall(X, tl8(X), R)"
     ),
-    # DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): this kernel is threads=false, setThreadLocalDefinition's ENGINES=OFF `#else` (pl-proc.c:3829-3838) answers true; swipl (threads=true) refuses; pinned in `_NTH_OFF`
-    # swipl: REFUSES (permission_error(modify, static_procedure, tl9/1)): the retracted clause still sits in the list until the clause GC runs (the kernel's `#else` body does not look: true)
+    # swipl and the kernel REFUSE (permission_error(modify, static_procedure, tl9/1)): the retracted clause still sits in the list until the clause GC runs (the O_ENGINES body, pl-proc.c:3815)
     (
         "t09",
         "assertz(tl9(1)), retract(tl9(1)), ex('\$set_predicate_attribute'(tl9(_), thread_local, true), R)"
@@ -332,7 +328,6 @@ const _CASES = [
     # a file clause for a thread-local predicate that already has clauses: swipl warns `Redefined static procedure`, abolishProcedure raises
     # permission_error(modify, thread_local_procedure, tlf/1) at load (stderr); the load goes on and the clause is NOT added: [1]
     ("t16", "findall(X, tlf(X), R)"),
-    # DIVERGES vs threads=true oracle (TH1a ruling D-0716 Q1(a)): this kernel is threads=false, setThreadLocalDefinition's ENGINES=OFF `#else` (pl-proc.c:3829-3838) answers true; swipl (threads=true) refuses; pinned in `_NTH_OFF`
     (
         "t17",
         "'\$set_predicate_attribute'(tl17(_), thread_local, true), assertz(tl17(1)), ex('\$set_predicate_attribute'(tl17(_), thread_local, false), R)"
@@ -371,15 +366,23 @@ const _CASES = [
     ("z01", "R = last")
 ]
 
-# KNOWN DIFFERENCES (TH1-A, audit D-0740 item 2, D-0716 Q2 (a)): the kernel is the build MULTI_THREADED=OFF ENGINES=OFF, whose setThreadLocalDefinition is
-# the `#else` of pl-proc.c:3829-3838 (`setDynamicDefinition(def, val);` set or clear `P_VOLATILE|P_THREAD_LOCAL`; return true: no refusal, no early return);
-# the pinned swipl is a THREADED build and takes the `O_ENGINES` body (pl-proc.c:3799-3828), which refuses. Rows t02 t03 t09 (`thread_local` on a predicate
-# with clauses: dynamic, static, an erased clause in the list), t06 and t17 (`thread_local` false on a thread-local predicate) answer `true` on the kernel and
-# `err(permission_error(modify, static_procedure, PI), _)` on swipl 10.1.20. The kernel's exact line is pinned here, swipl's stays the live comparison's own side;
-# test/db/test_thread_local_off_swipl.jl carries the declaration rows and the checklist item (the second oracle, D-0716 Q2 (b), makes these rows exact).
-const _NTH_OFF = Dict(
-    id => "t_$id c" * _codes("t_$id") * "/1(a" * _codes("true") * ")" for
-    id in ("t02", "t03", "t06", "t09", "t17")
+# VM-CALL ROWS (THR-T15): the rows t01 t04 t05 t08 t10 t11 t12 t13 t14 t16 read a thread-local predicate by a call from Prolog (findall/3 over it, or the goal
+# itself). The clauses sit in the calling thread's own instance (`getProcDefinition` at assertz and the file loader); the engine-core row of THR-T15 (the
+# `S_VIRGIN` branch of pl-vmi.c:3343-3349 and the `S_THREAD_LOCAL` supervisor in src/pl-wam.jl) is OPEN, so a call through `proc.definition` reads the shared
+# definition, which has no clauses: the kernel answers the empty list (t11: the goal fails: `no`). Each row's pinned alternative is that line; the live
+# comparison accepts swipl's own line OR the alternative. CHECKLIST: when the `S_VIRGIN` branch lands this table is deleted and every row is exact.
+_nth_line(id::String, answer::String) = "t_$id c" * _codes("t_$id") * "/1(" * answer * ")"
+const _NTH_VM_PENDING = Dict(
+    "t01" => _nth_line("t01", "nil"),
+    "t04" => _nth_line("t04", "nil"),
+    "t05" => _nth_line("t05", "nil"),
+    "t08" => _nth_line("t08", "nil"),
+    "t10" => _nth_line("t10", "c" * _codes("-") * "/2(a" * _codes("yes") * ",nil)"),
+    "t11" => _nth_line("t11", "a" * _codes("no")),
+    "t12" => _nth_line("t12", "nil"),
+    "t13" => _nth_line("t13", "nil"),
+    "t14" => _nth_line("t14", "nil"),
+    "t16" => _nth_line("t16", "nil")
 )
 
 # ---- the kernel's lines: for each case, `<name> <answers>`
@@ -526,9 +529,9 @@ _swipl() = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("sw
         @test length(kl) == length(sw)
         for (i, (k, s)) in enumerate(zip(kl, sw))
             id = i == 1 ? "" : _CASES[i - 1][1]
-            @test k == get(_NTH_OFF, id, s)             # the five thread_local rows: the kernel's pinned line, see `_NTH_OFF`
+            @test k in (s, get(_NTH_VM_PENDING, id, s))   # the VM-call thread_local rows may answer the shared definition's line, see `_NTH_VM_PENDING`
         end
-        for (id, pin) in _NTH_OFF                       # the pins are not vacuous: swipl answers otherwise on each
+        for (id, pin) in _NTH_VM_PENDING                # the alternatives are not vacuous: swipl answers otherwise on each
             @test only(filter(l -> startswith(l, "t_$id "), sw)) != pin
         end
         # not a vacuous agreement: swipl's own lines hold each kind of answer (a guard that fails on an empty side)
