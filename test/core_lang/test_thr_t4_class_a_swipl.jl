@@ -159,9 +159,10 @@ end
     # a thread id above the highest: type_error(thread, 99)
     @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 99)) === nothing
     @test _formal(ld) == ["type_error", "thread", "<other>"]
-    # thread 1: the record holds no local data (KNOWN DIFFERENCE: swipl answers its queue): existence_error(thread, 1)
-    @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 1)) === nothing
-    @test _formal(ld) == ["existence_error", "thread", "<other>"]
+    # thread 1: swipl answers the main thread's queue (`&info->thread_data->thread.messages`); the record holds no local data here
+    # and THR-T8 keeps that queue in `gd.thread.main_messages` (the answer is the same queue)
+    @test ts.main_messages !== nothing
+    @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 1)) === ts.main_messages
     # a thread with local data but no queue made yet (thread create is later): existence_error(thread, 2)
     i2 = LK.alloc_thread(gd)
     @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 2)) === nothing    # RESERVED

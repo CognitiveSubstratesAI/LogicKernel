@@ -50,6 +50,7 @@ end
         @test LK.GET_LD(gd2) === nothing                            # the slot holds another database's engine
         LK.TLD_set_LD(nothing)
         @test LK.GLOBAL_LD() === nothing && LK.GET_LD(gd) === nothing
+        LK.TLD_set_LD(ld)
         @test LK.GLOBAL_LD() === ld
     end
 end
@@ -227,7 +228,9 @@ end
         info.has_tid = true
         @test LK.PL_thread_destroy_engine() && info.status == LK.PL_THREAD_UNUSED
         @test LK.PL_set_engine(e) == (LK.PL_ENGINE_INVAL, nothing)
-        bare = LK.PL_local_data{_P}(gd)                             # `GD` not set
+        bare = LK.PL_local_data{_P}(gd)             # the constructor sets `GD` and names the main record: in use
+        @test LK.PL_set_engine(bare) == (LK.PL_ENGINE_INUSE, nothing)
+        bare.GD = nothing                                           # no database: no engine
         @test LK.PL_set_engine(bare) == (LK.PL_ENGINE_INVAL, nothing)
         @test !LK.holdsLock(gd, LK.L_THREAD)
     end
@@ -258,14 +261,14 @@ end
         gd, ld = _gd_ld()
         @test LK.GLOBAL_LD() === nothing
         # one answer, `true`: the query runs on `ld` as an argument; the slot is as it was
-        @test length(LK.query_answers(ld, _sym(:true))) == 1
+        @test length(LK.query_answers(ld, _sym(Symbol("true")))) == 1
         @test LK.GLOBAL_LD() === nothing && LK.PL_thread_self() == -1
         # with an attached engine, a query on the main engine leaves the slot on the attached one
         @test LK.PL_thread_attach_engine(ld) == 2
         e = LK.GLOBAL_LD()
-        @test length(LK.query_answers(ld, _sym(:true))) == 1
+        @test length(LK.query_answers(ld, _sym(Symbol("true")))) == 1
         @test LK.GLOBAL_LD() === e && LK.PL_thread_self() == 2
-        @test length(LK.query_answers(e, _sym(:true))) == 1
+        @test length(LK.query_answers(e, _sym(Symbol("true")))) == 1
         @test LK.GLOBAL_LD() === e
         @test LK.PL_thread_destroy_engine()
     end

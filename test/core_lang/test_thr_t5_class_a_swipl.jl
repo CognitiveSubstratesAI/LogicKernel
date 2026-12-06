@@ -77,7 +77,7 @@ const _TOL = 1.0e-3                                 # the Float64 clock near 1.7
         LK.PL_option_t(:n, LK.OPT_INT)
     )
     scan(opts) = LK.PL_scan_options(ld, _ref(ld, opts), 0, "x_option", specs)
-    vals = scan(_l(_c(:d, _f(1.5)), _c(:b, _a(:true)), _c(:n, _i(3))))
+    vals = scan(_l(_c(:d, _f(1.5)), _c(:b, _a(Symbol("true"))), _c(:n, _i(3))))
     @test vals !== nothing && vals[1] === 1.5 && vals[2] === true && vals[3] === 3        # all three types in one table
     vals = scan(_l(_c(:d, _i(2))))                                                          # an integer is converted
     @test vals !== nothing && vals[1] === 2.0 && vals[2] === nothing && vals[3] === nothing
@@ -193,13 +193,13 @@ end
 @testset "THR-T5 r06: signals (pl-thread.c:5296-5308)" begin
     ld = _ld()
     # the retry interval: true is NULL, false is RETRY_BLOCK, a positive number is that many seconds (hand-written: swipl does not show the interval)
-    for (opt, want) in ((_a(:true), nothing), (_a(:on), nothing), (_i(1), nothing),
-        (_a(:false), LK.RETRY_BLOCK), (_a(:off), LK.RETRY_BLOCK), (_i(0), LK.RETRY_BLOCK),
+    for (opt, want) in ((_a(Symbol("true")), nothing), (_a(:on), nothing), (_i(1), nothing),
+        (_a(Symbol("false")), LK.RETRY_BLOCK), (_a(:off), LK.RETRY_BLOCK), (_i(0), LK.RETRY_BLOCK),
         (_f(0.5), 0.5), (_i(2), 2.0))
         (ok, d, r), _, _ = _pdo(ld, _l(_c(:timeout, _i(0)), _c(:signals, opt)))
         @test ok === true && d isa Float64 && r === want
     end
-    (ok, d, r), _, _ = _pdo(ld, _l(_c(:signals, _a(:false))))                                  # signals alone: no deadline, a retry
+    (ok, d, r), _, _ = _pdo(ld, _l(_c(:signals, _a(Symbol("false")))))                                  # signals alone: no deadline, a retry
     @test ok === true && d === nothing && r === LK.RETRY_BLOCK
     (ok, d, r), _, _ = _pdo(ld, _l(_c(:(=), _a(:signals), _f(0.5))))
     @test ok === true && d === nothing && r === 0.5

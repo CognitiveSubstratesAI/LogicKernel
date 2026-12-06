@@ -4086,7 +4086,8 @@ function pl_thread_update2_va(
     bcast = mk_sym(T, :broadcast)
     notify = vals[1] === nothing ? bcast : vals[1]::T
     mname = vals[2]
-    if notify != bcast && notify != mk_sym(T, :signal)
+    isbcast = sym_key(notify) == sym_key(bcast)          # `notify == ATOM_broadcast`: a symbol is compared by its key (`==` on terms is not defined for every term type)
+    if !isbcast && sym_key(notify) != sym_key(mk_sym(T, :signal))
         ex = PL_new_term_ref(ld)
         PL_put_atom(ld, ex, notify)
         return PL_domain_error(ld, "notify_option", ex) ? FTRUE : FFALSE
@@ -4113,7 +4114,7 @@ function pl_thread_update2_va(
         end
 
         if rc
-            if notify == bcast
+            if isbcast
                 cv_broadcast(wa.cond)
             else
                 cv_signal(wa.cond)

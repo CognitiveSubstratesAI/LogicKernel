@@ -36,7 +36,7 @@ function _formal(ld)::Union{Nothing, Vector{String}}
     else
         for i in 1:LK.nchildren(f)
             c = LK.child(f, i)
-            push!(out, LK.kind(c) === LK.SYM ? LK.sym_text(c) : "<other>")
+            push!(out, LK.kind(c) === LK.SYM && !LK.is_blob(c) ? LK.sym_text(c) : "<other>")   # a blob has no text
         end
     end
     LK.PL_clear_exception(ld)
@@ -327,7 +327,7 @@ end
     ts.infos[1].status = LK.PL_THREAD_RUNNING
     @test length(LK.PL_predicates_from_thread) >= 17
     ext(n, k) = only(
-        filter(x -> x.name == n && x.arity == k, collect(LK.PL_predicates_from_thread))
+        filter(x -> x.predicate_name == n && x.arity == k, collect(LK.PL_predicates_from_thread))
     )
     @test (ext("thread_join", 2).flags & LK.PL_FA_VARARGS) != 0
     @test (ext("thread_detach", 1).flags & (LK.PL_FA_VARARGS | LK.PL_FA_ISO)) ==

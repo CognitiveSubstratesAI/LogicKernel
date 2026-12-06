@@ -50,7 +50,7 @@ function _formal(ld)::Union{Nothing, Vector{String}}
     else
         for i in 1:LK.nchildren(f)
             c = LK.child(f, i)
-            push!(out, LK.kind(c) === LK.SYM ? LK.sym_text(c) : "<other>")
+            push!(out, LK.kind(c) === LK.SYM && !LK.is_blob(c) ? LK.sym_text(c) : "<other>")   # a blob has no text
         end
     end
     LK.PL_clear_exception(ld)
@@ -479,7 +479,7 @@ end
 end
 
 @testset "THR-T7 r09: the registration table (pl-thread.c:8873-8885)" begin
-    names = [(e.name, e.arity) for e in LK.PL_predicates_from_thread]
+    names = [(e.predicate_name, e.arity) for e in LK.PL_predicates_from_thread]
     for want in (
         ("thread_exit", 1), ("message_queue_create", 1), ("message_queue_create", 2),
         ("thread_send_message", 2), ("thread_send_message", 3), ("thread_get_message", 1),
@@ -493,7 +493,7 @@ end
     @test length(names) >= 14
     @test all(e -> (e.flags & LK.PL_FA_VARARGS) != 0, LK.PL_predicates_from_thread)
     ext(n, a) = only(
-        filter(e -> e.name == n && e.arity == a, collect(LK.PL_predicates_from_thread))
+        filter(e -> e.predicate_name == n && e.arity == a, collect(LK.PL_predicates_from_thread))
     )
     @test (ext("message_queue_property", 2).flags & LK.PL_FA_NONDETERMINISTIC) != 0
     @test (ext("message_queue_property", 2).flags & LK.PL_FA_ISO) != 0                # NDET|PL_FA_ISO
@@ -505,7 +505,7 @@ end
     @test all(
         e -> (e.flags & LK.PL_FA_NONDETERMINISTIC) == 0,
         filter(
-            e -> e.name != "message_queue_property", collect(LK.PL_predicates_from_thread)
+            e -> e.predicate_name != "message_queue_property", collect(LK.PL_predicates_from_thread)
         )
     )
 end

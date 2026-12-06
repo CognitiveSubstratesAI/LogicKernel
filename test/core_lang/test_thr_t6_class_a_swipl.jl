@@ -54,7 +54,7 @@ function _formal(ld)::Union{Nothing, Vector{String}}
     else
         for i in 1:LK.nchildren(f)
             c = LK.child(f, i)
-            push!(out, LK.kind(c) === LK.SYM ? LK.sym_text(c) : "<other>")
+            push!(out, LK.kind(c) === LK.SYM && !LK.is_blob(c) ? LK.sym_text(c) : "<other>")   # a blob (the destroyed queue's handle) has no text
         end
     end
     LK.PL_clear_exception(ld)
@@ -468,7 +468,7 @@ end
 end
 
 @testset "THR-T6 r10: the registration table (pl-thread.c:8873-8885)" begin
-    names = [(e.name, e.arity) for e in LK.PL_predicates_from_thread]
+    names = [(e.predicate_name, e.arity) for e in LK.PL_predicates_from_thread]
     for want in (
         ("thread_exit", 1), ("message_queue_create", 1), ("message_queue_create", 2),
         ("thread_send_message", 2), ("thread_send_message", 3), ("thread_get_message", 1),
@@ -481,7 +481,7 @@ end
     # every entry takes the variable-argument convention; the ISO flag is that of the PRED_DEF lines
     @test all(e -> (e.flags & LK.PL_FA_VARARGS) != 0, LK.PL_predicates_from_thread)
     iso = Set(
-        (e.name, e.arity) for
+        (e.predicate_name, e.arity) for
         e in LK.PL_predicates_from_thread if (e.flags & LK.PL_FA_ISO) != 0
     )
     @test ("message_queue_create", 1) ∉ iso && ("message_queue_create", 2) ∈ iso

@@ -222,11 +222,12 @@ end
     @test LK.pl_thread_self(ld, t) == LK.FTRUE && _atom_name(ld, t) == "main"
     # the same call on another thread's local data names that thread: no alias -> its integer id
     i2 = LK.alloc_thread(gd)
-    t2 = LK.PL_new_term_ref(ld)
-    @test LK.unify_thread_id(i2.thread_data, t2) && LK.PL_get_integer(ld, t2) == 2
+    ld2 = i2.thread_data                                            # its own term references: a reference names a cell of ITS engine's stacks
+    t2 = LK.PL_new_term_ref(ld2)
+    @test LK.unify_thread_id(ld2, t2) && LK.PL_get_integer(ld2, t2) == 2
     @test LK.aliasThread!(ld, 2, _sym(:thread), _sym(:worker))
-    t3 = LK.PL_new_term_ref(ld)
-    @test LK.unify_thread_id(i2.thread_data, t3) && _atom_name(ld, t3) == "worker"
+    t3 = LK.PL_new_term_ref(ld2)
+    @test LK.unify_thread_id(ld2, t3) && _atom_name(ld2, t3) == "worker"
     # unify_thread_id with the record
     t4 = LK.PL_new_term_ref(ld)
     @test LK.unify_thread_id(ld, t4, ts.infos[1]) && _atom_name(ld, t4) == "main"
