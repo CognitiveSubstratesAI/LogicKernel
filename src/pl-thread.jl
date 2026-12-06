@@ -27,6 +27,7 @@
 # Since THR-T4 the queue table (`gd.thread.queue_table`, `QueueFreeHook`, `unlocked_message_queue_create`, `get_message_queue_unlocked`, `get_message_queue`, `release_message_queue`, `unify_queue`, the message-queue blob) and the queue half of `aliasThread!`'s taken-name test.
 # Since THR-T3 the current engine: the task-local slot (`GLOBAL_LD`, `TLD_set_LD`, `GET_LD`), `PL_thread_self()`, `PL_current_engine`, `PL_set_engine`, `_PL_switch_engine`, `_PL_reset_engine`, `PL_thread_attach_engine` and `PL_thread_destroy_engine`. `ld` stays an argument everywhere else; the slot is written only at attach, `PL_set_engine` and thread start, never by `PL_next_solution`.
 
+# Since THR-T14 the per-thread definitions (R12, first half): `new_ldef_vector`, `registerLocalDefinition`, `unregisterLocalDefinition`, `free_ldef_vector`, `destroyLocalDefinitions`, `localiseDefinition`, `cleanupLocalDefinitions` (called by `freePrologThread!`).
 # Since THR-T10 the thread signals (R6, first half): `PL_thread_raise`, thread_signal/2, sig_pending/1, sig_remove/2, `$sig_unblock/0` and the queue they work on (`is_alive`, `append_signal`, `unblock_signals`, `signal_is_blocked`, `cleanThreadSignals`, `executeThreadSignals`, `freeThreadSignals`, `updatePendingThreadSignals`).
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -2431,7 +2432,7 @@ end
 # by `thread_create/3` and not applied (`set_affinity`, `pthread_attr_setstacksize` are not applied to a Julia task). Daemons and CI run
 # with `-t >= 4`. A later change to an adopted pthread is behind `start_thread` only. Left out of the block, with what each waits for: the thread
 # events (`PLEV_THREAD_START`, `PLEV_THREAD_EXIT`, `PLEV_THIS_THREAD_EXIT`, the `at_exit` hook: the kernel's event table has no thread
-# events, src/pl-event.jl), `cleanupLocalDefinitions` and `releaseReservedAtoms` (atom GC), `freeStacks`, the profiler,
+# events, src/pl-event.jl), `releaseReservedAtoms` (atom GC), `freeStacks`, the profiler,
 # `blockSignal`, `CStackSize`, `set_os_thread_name`, `update_debug_mode_from_class`, and the creator link (`creator`, `creator_seq_id`,
 # `joined_by_creator`: the members of the thread's local data are THR-T9's).
 
@@ -2516,7 +2517,7 @@ end
 # (pl-thread.c:723-868 at the pin)
 # DIVERGES: a function of the database `gd` and the thread's local data `ld`; `after_fork` and the `acknowledge` branch (exit requested by
 # `exitPrologThreads`, THR-T9) are left out, as are `threads_ready`, the exit hooks (`in_exit_hooks` is set around nothing: the thread
-# events are not in the kernel), `cleanupLocalDefinitions`, `releaseReservedAtoms`, `freeStacks`, `freePrologLocalData`,
+# events are not in the kernel), `releaseReservedAtoms`, `freeStacks`, `freePrologLocalData`,
 # the CPU time (`ThreadCPUTime`: R5 (a)) and the `joined_by_creator` test; the user mutexes the thread holds stay locked by it, as at the pin (no `mutex_unlock_all` here; THR-T12); the local data is dropped by the record. `ld.thread.info = NULL`
 # stays: `ld.thread_info` has a record type. The slot of the calling task is restored last.
 "End the thread whose local data is `ld`: status EXITED when still RUNNING, its own queue destroyed, the record freed when detached (pl-thread.c)."
@@ -2534,6 +2535,7 @@ function freePrologThread!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing
     info.in_exit_hooks = true                           # callEventHook(PLEV_THIS_THREAD_EXIT / PLEV_THREAD_EXIT): none in the kernel
     info.in_exit_hooks = false
 
+    cleanupLocalDefinitions(gd, ld)                     # cleanupLocalDefinitions(ld) (THR-T14)
     freeThreadSignals(ld)                               # freeThreadSignals(ld)
 
     PL_LOCK(gd, L_THREAD)
@@ -3369,6 +3371,142 @@ function freeThreadSignals(ld::PL_local_data)::Nothing
     end
     ld.thread_sig_head = nothing
     ld.thread_sig_tail = nothing
+    return nothing
+end
+
+# ── THR-T14 (R12, first half): per-thread definitions (pl-thread.c at swipl-devel 18168e62; audit D-1271, decision R12 (a)) ─────────
+# DIVERGES (for the block): the functions exist and are tested directly; `setThreadLocalDefinition!` (src/pl-proc.jl) still takes the
+# ENGINES=OFF branch, so no predicate has a `local_` vector until THR-T15 switches it. The memory of a destroyed local definition is the
+# garbage collector's: `destroyLocalDefinition` (src/pl-wam.jl) drops the references. `statistics.predicates` and `module->code_size` are not
+# kept (the kernel keeps neither: src/pl-modul.jl `module_code_size`). `acquire_ldata`/`release_ldata` (the pin on another thread's local
+# data while it is read) are not needed: a local data stays reachable through `info.thread_data` until the record drops it.
+
+# PORT: pl-thread.c new_ldef_vector
+# (pl-thread.c:8021-8030 at the pin)
+# DIVERGES: a function of the term type; the three preallocated blocks (thread ids 1 to 7) are made here, as `INIT_DYN_ARRAY` points the
+# first three blocks at `preallocated[7]`.
+"A new, empty vector of thread-local instances for a predicate: blocks 0 to 2 made, the others made when a thread of that range localises (pl-thread.c)."
+function new_ldef_vector(::Type{T})::local_definitions{definition{T}} where {T}
+    D = definition{T}
+    blocks = ldef_block{D}[ldef_block{D}(nothing) for _ in 1:MAX_BLOCKS]
+    for b in 0:2                                        # INIT_DYN_ARRAY(f): blocks[0..2] = preallocated
+        @atomic blocks[b + 1].v = Union{Nothing, D}[nothing for _ in 1:(1 << b)]
+    end
+    return local_definitions{D}(blocks)
+end
+
+# PORT: pl-thread.c registerLocalDefinition
+# (pl-thread.c:7996-8003 at the pin)
+# DIVERGES: the local data `ld` is an argument (`DECL_LD`); the cell is pushed on `ld.thread_local_definitions`.
+"Record `def` in the chain of the thread-local definitions the thread `ld` has localised (pl-thread.c)."
+function registerLocalDefinition(ld::PL_local_data{T}, def::definition{T})::Nothing where {T}
+    ld.thread_local_definitions = definition_chain{definition{T}}(def, ld.thread_local_definitions)
+    return nothing
+end
+
+# PORT: pl-thread.c unregisterLocalDefinition
+# (pl-thread.c:8006-8016 at the pin)
+"Clear the cell of `def` in the chain of the thread `ld`, so that `cleanupLocalDefinitions` skips it (pl-thread.c)."
+function unregisterLocalDefinition(def::definition{T}, ld::PL_local_data{T})::Nothing where {T}
+    cell = ld.thread_local_definitions
+    while cell !== nothing                              # for(cell = ld->thread.local_definitions; cell; cell = cell->next)
+        if cell.definition === def
+            cell.definition = nothing
+            return nothing
+        end
+        cell = cell.next
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c free_ldef_vector
+# (pl-thread.c:8088-8101 at the pin)
+# DIVERGES: the blocks are dropped (the memory is the garbage collector's).
+"Drop the blocks of the vector `ldefs` (pl-thread.c)."
+function free_ldef_vector(ldefs::local_definitions)::Nothing
+    for blk in ldefs.blocks                             # for(i=3; i<MAX_BLOCKS; i++) freeHeap(blocks[i])
+        @atomic blk.v = nothing
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c destroyLocalDefinitions
+# (pl-thread.c:8045-8086 at the pin)
+# DIVERGES: the database `gd` is an argument; `acquire_ldata` is not needed (see the block comment): the
+# thread's local data is `info.thread_data`, and a thread that has ended (`nothing`) has no chain left to unregister from.
+"Destroy every thread's instance of the thread-local predicate `def` and drop its vector, as the predicate is destroyed (pl-thread.c)."
+function destroyLocalDefinitions(
+    gd::PL_global_data{T}, def::definition{T}
+)::Nothing where {T}
+    ldefs = def.local_
+    ldefs === nothing && return nothing
+    for b in 0:(MAX_BLOCKS - 1)
+        d0 = @atomic :acquire ldefs.blocks[b + 1].v
+        d0 === nothing && continue
+        bs = 1 << b
+        for tid in bs:(2 * bs - 1)
+            d0[tid - bs + 1] === nothing && continue
+            info = tid <= length(gd.thread.infos) ? gd.thread.infos[tid] : nothing
+            tld = info === nothing ? nothing : info.thread_data
+            tld === nothing || unregisterLocalDefinition(def, tld::PL_local_data{T})
+            destroyLocalDefinition(gd, def, tid)
+        end
+    end
+    free_ldef_vector(ldefs)
+    def.local_ = nothing
+    return nothing
+end
+
+# PORT: pl-thread.c localiseDefinition
+# (pl-thread.c:8105-8128 at the pin)
+# DIVERGES: the database `gd` and the local data `ld` are arguments; the copy is made field by field (upstream: `*local = *def`) with an empty clause
+# list holding a copy of the argument masks, `events` and `tabling` of `def`; no `local_` vector (the union member is overwritten by the clause list upstream);
+# `statistics.predicates` and `module->code_size` are not kept; the supervisor starts as the virgin one and `setDefaultSupervisor` chooses
+# the definition's own, as upstream's call does.
+"Create a thread-local definition for the predicate `def`: dynamic, P_THREAD_LOCAL cleared, P_LOCALISED set, no clauses (pl-thread.c)."
+function localiseDefinition(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::definition{T}
+)::definition{T} where {T}
+    cl = ClauseList{T}()
+    src = def.impl_clauses.args
+    if src !== nothing                                  # memcpy(local->impl.any.args, def->impl.any.args, bytes)
+        cl.args = arg_info[arg_info(a.speedup, a.list, a.ln_buckets, a.assessed, a.meta) for a in src]
+    end
+    cl.unindexed = def.impl_clauses.unindexed
+    cl.fixed_indexes = def.impl_clauses.fixed_indexes
+    cl.pindex_verified = def.impl_clauses.pindex_verified
+    cl.jiti_tried = def.impl_clauses.jiti_tried
+    cl.primary_index = def.impl_clauses.primary_index
+    flags = (def.flags & ~(P_THREAD_LOCAL | P_DIRTYREG)) | P_LOCALISED     # clear(local, P_THREAD_LOCAL|P_DIRTYREG); set(local, P_LOCALISED)
+    local_def = definition{T}(
+        def.functor_name, def.arity, cl, flags, def.name, def.code_data.virgin, ClauseRef{T}[],
+        def.code_data, def.impl_foreign_function, def.module_, def.shared
+    )
+    local_def.events = def.events
+    local_def.tabling = def.tabling
+    setDefaultSupervisor(gd, local_def)
+    registerLocalDefinition(ld, def)
+    return local_def
+end
+
+# PORT: pl-thread.c cleanupLocalDefinitions
+# (pl-thread.c:8131-8155 at the pin)
+# DIVERGES: the database `gd` is an argument; the chain is dropped at the end (upstream frees the cells and leaves the head to the local data's
+# destruction).
+"Destroy the instances of thread-local predicates the thread `ld` localised and empty its chain, at the end of the thread (pl-thread.c)."
+function cleanupLocalDefinitions(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
+    ch = ld.thread_local_definitions
+    id = ld.thread_info.pl_tid
+    while ch !== nothing                                # for( ; ch; ch = next)
+        def = ch.definition
+        next = ch.next
+        if def !== nothing
+            @assert (def.flags & P_THREAD_LOCAL) != 0   # assert(ison(def, P_THREAD_LOCAL))
+            destroyLocalDefinition(gd, def, id)
+        end
+        ch = next
+    end
+    ld.thread_local_definitions = nothing
     return nothing
 end
 

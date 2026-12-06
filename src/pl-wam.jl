@@ -2427,17 +2427,104 @@ macro vmi_dispatch(x, table::Symbol)
     return esc(_vmi_dispatch_tree(x, pairs))
 end
 
+# PORT: pl-wam.c localDefinition
+# (pl-wam.c:1663-1688 at the pin; THR-T14)
+# DIVERGES: the database `gd` and the local data `ld` are arguments; a block is a `Vector` in the atomic slot of `ldef_block`
+# (`PL_malloc_uncollectable` and `COMPARE_AND_SWAP_PTR` are the `@atomicreplace`; the losing thread's block is the garbage collector's);
+# a block of size `bs` is indexed by `tid - bs + 1` (upstream: the pointer is offset by `-bs`).
+"The calling thread's instance of the thread-local predicate `def`: made at the first call, then the same (pl-wam.c)."
+function localDefinition(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Definition{T} where {T}
+    D = definition{T}
+    tid = ld.thread_info.pl_tid
+    idx = MSB(tid)
+    bs = 1 << idx
+    v = def.local_::local_definitions{D}
+    blk = v.blocks[idx + 1]
+    if (@atomic :acquire blk.v) === nothing
+        newblock = Union{Nothing, D}[nothing for _ in 1:bs]     # memset(newblock, 0, bs*sizeof(Definition))
+        @atomicreplace blk.v nothing => newblock                # if ( !COMPARE_AND_SWAP_PTR(&v->blocks[idx], NULL, newblock-bs) ) PL_free(newblock)
+    end
+    block = (@atomic :acquire blk.v)::Vector{Union{Nothing, D}}
+    ld0 = block[tid - bs + 1]
+    if ld0 === nothing
+        ld0 = localiseDefinition(gd, ld, def)
+        block[tid - bs + 1] = ld0
+    end
+    return ld0
+end
+
+# PORT: pl-wam.c destroyLocalDefinition
+# (pl-wam.c:1690-1703 at the pin; THR-T14)
+# DIVERGES: the database `gd` is an argument; `destroyDefinition(local)` is its part that applies to a localised instance: the instance leaves the dirty
+# list when registered, its clause list is emptied and the references drop (the memory is the garbage collector's; the rest of `destroyDefinition` belongs to predicates with clause GC state).
+"Remove the instance of the thread `tid` of the thread-local predicate `def` and destroy it (pl-wam.c)."
+function destroyLocalDefinition(
+    gd::PL_global_data{T}, def::Definition{T}, tid::Integer
+)::Nothing where {T}
+    D = definition{T}
+    idx = MSB(tid)
+    bs = 1 << idx
+    v = def.local_::local_definitions{D}
+    block = (@atomic :acquire v.blocks[idx + 1].v)::Vector{Union{Nothing, D}}
+    ld0 = block[tid - bs + 1]
+    block[tid - bs + 1] = nothing
+    if ld0 !== nothing
+        (ld0.flags & P_DIRTYREG) != 0 && unregisterDirtyDefinition!(gd, ld0)
+        ld0.impl_clauses.first_clause = nothing
+        ld0.impl_clauses.last_clause = nothing
+        ld0.impl_clauses.number_of_clauses = UInt32(0)
+        ld0.impl_clauses.number_of_rules = UInt32(0)
+        ld0.impl_clauses.erased_clauses = UInt(0)
+    end
+    return nothing
+end
+
+# PORT: pl-wam.c getLocalProcDefinition
+# (pl-wam.c:1706-1717 at the pin; THR-T14)
+# DIVERGES: the database `gd` and the local data `ld` are arguments (`DECL_LD`); there is one branch, the one the pin builds (`O_ENGINES`). Until
+# THR-T15 switches `setThreadLocalDefinition!` a predicate carries `P_THREAD_LOCAL` without a `local_` vector and the definition is its own local
+# one: that case is `def`, so the shared-list path (src/pl-proc.jl, test/db/test_thread_local_off_swipl.jl) is unchanged. `MEMORY_ACQUIRE` is
+# the acquire of the block read.
+"The calling thread's definition of `def`: its own instance when `def` is thread-local, else `def` (pl-wam.c)."
+function getLocalProcDefinition(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Definition{T} where {T}
+    if (def.flags & P_THREAD_LOCAL) != 0 && def.local_ !== nothing
+        return localDefinition(gd, ld, def)
+    end
+    return def
+end
+
+# PORT: pl-wam.c getProcDefinitionForThread
+# (pl-wam.c:1719-1728 at the pin; THR-T14)
+# DIVERGES: `nothing` for NULL.
+"The instance of the thread-local predicate `def` that the thread `tid` has localised, or `nothing` (pl-wam.c)."
+function getProcDefinitionForThread(
+    def::Definition{T}, tid::Integer
+)::Union{Nothing, Definition{T}} where {T}
+    v = def.local_
+    v === nothing && return nothing
+    idx = MSB(tid)
+    block = @atomic :acquire v.blocks[idx + 1].v
+    block === nothing && return nothing
+    return block[tid - (1 << idx) + 1]
+end
+
 # PORT: pl-wam.c getProcDefinedDefinition
 # DIVERGES: the database `gd` is an argument (`trapUndefined` reads its modules), and the local data `ld`
-# as upstream's `DECL_LD`.
-# NOT PORTED: thread-local predicates (`getLocalProcDefinition`: no threads).
-"`def`, or the definition `trapUndefined` resolves it to when it is not defined (pl-wam.c)."
+# as upstream's `DECL_LD`. Since THR-T14 the thread-local branch is upstream's (`getLocalProcDefinition`); the other call sites that read
+# `proc.definition` where upstream calls `getProcDefinition(proc)` (the VM's `S_THREAD_LOCAL` supervisor and the call instructions) are left to
+# THR-T15, which switches `setThreadLocalDefinition!`.
+"`def`, or the definition `trapUndefined` resolves it to when it is not defined, or the calling thread's instance when `def` is thread-local (pl-wam.c)."
 function getProcDefinedDefinition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
 )::Definition{T} where {T}
     if !_impl_any_defined(def) && (def.flags & PROC_DEFINED) == 0
         def = trapUndefined(gd, ld, def)
     end
+    (def.flags & P_THREAD_LOCAL) != 0 && return getLocalProcDefinition(gd, ld, def)
     return def
 end
 

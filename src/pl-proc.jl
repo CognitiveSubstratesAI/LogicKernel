@@ -1840,7 +1840,7 @@ end
 # thread-local declared on a predicate WITH clauses (static, or dynamic and not yet thread-local, or with an erased clause still in the list) is
 # accepted here, refused there (`permission_error(modify, static_procedure, PI)`); `thread_local` false on a thread-local predicate
 # makes it static here, is refused there (`predicate is thread-local`); `thread_local` false on a dynamic predicate that is not thread-local makes it
-# static here, is a no-op there. `$local_definitions/2` (pl-proc.c:4426-4428, O_ENGINES only) stays unwritten.
+# static here, is a no-op there. `$local_definitions/2` (O_ENGINES only) is written since THR-T14 (`pl_local_definitions2_va`): it answers `[]` for a predicate that has no per-thread vector, which is every predicate until THR-T15 switches this function.
 "Make `def` dynamic (`val`) or static through `setDynamicDefinition!`, then set or clear `P_VOLATILE|P_THREAD_LOCAL`; always true (pl-proc.c, the ENGINES=OFF branch)."
 function setThreadLocalDefinition!(
     ld::PL_local_data{T}, def::Definition{T}, val::Bool
@@ -3234,6 +3234,62 @@ function _predicate_number_of_clauses(
     return n
 end
 
+# PORT: pl-proc.c local_definitions as pl_local_definitions2_va
+# (PRED_IMPL("$local_definitions", 2, local_definitions, PL_FA_TRANSPARENT), pl-proc.c:4232-4290 at the pin; O_ENGINES; THR-T14)
+# DIVERGES: the block walk reads the atomic slots of `local_definitions` (src/pl-incl.jl); `PL_unify_term(pair, PL_FUNCTOR, FUNCTOR_minus2, ...)` is
+# `_message_term` and `PL_unify`; a predicate that has no `local_` vector (every predicate until THR-T15) answers `[]`.
+"`'\$local_definitions'(:Head, -List)`: `ThreadId-ClauseCount` for every thread that has a localised instance of the thread-local predicate `Head` with clauses (pl-proc.c)."
+function pl_local_definitions2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+    head = PL_new_term_ref(ld)
+
+    ok, mi = PL_strip_module(gd, ld, A1, 0, head)
+    ok || return FFALSE
+    module_ = gd.modules[mi]
+    fd = _cp_get_functor(ld, head)
+    fd === nothing && return FFALSE
+    proc = visibleProcedure(gd, fd[1], fd[2], module_)
+    if proc === nothing
+        proc = isCurrentProcedure(sym_key(fd[1]), fd[2], module_)
+        proc === nothing && return FFALSE
+    end
+    def = proc.definition
+    (def.flags & P_THREAD_LOCAL) == 0 && return FFALSE
+
+    tit = PL_new_term_ref(ld)
+    pair = PL_new_term_ref(ld)
+    list = PL_copy_term_ref(ld, A2)
+
+    ldefs = def.local_
+    if ldefs !== nothing
+        for b in 0:(MAX_BLOCKS - 1)
+            d0 = @atomic :acquire ldefs.blocks[b + 1].v
+            d0 === nothing && continue
+            bs = 1 << b
+            for tid in bs:(2 * bs - 1)
+                d0[tid - bs + 1] === nothing && continue
+                rc = true
+                PL_LOCK(gd, L_THREAD)
+                ldef = d0[tid - bs + 1]
+                if ldef !== nothing
+                    cc = Int(ldef.impl_clauses.number_of_clauses)
+                    if cc != 0 && (rc = PL_unify_list(ld, list, pair, list))
+                        info = gd.thread.infos[tid]::PL_thread_info{T}
+                        rc = PL_put_variable(ld, tit) && unify_thread_id(ld, tit, info) &&
+                            PL_unify(ld, pair, _message_term(ld, :-, tit, _err_int(ld, cc)))
+                    end
+                end
+                PL_UNLOCK(gd, L_THREAD)
+                rc || return FFALSE
+            end
+        end
+    end
+    return PL_unify_nil(ld, list) ? FTRUE : FFALSE
+end
+
 # PORT: pl-proc.c BeginPredDefs as PL_predicates_from_proc
 # DIVERGES: the entries of the predicates the kernel has ported; `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-proc.c's registration table (`BeginPredDefs(proc)`): the ported entries."
@@ -3259,5 +3315,8 @@ const PL_predicates_from_proc = (
     PL_extension(
         "current_predicate", 1, pl_current_predicate1_va,
         PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC | PL_FA_ISO | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # (pl-proc.c:4232, O_ENGINES; since THR-T14)
+        "\$local_definitions", 2, pl_local_definitions2_va, PL_FA_TRANSPARENT | PL_FA_VARARGS
     )
 )

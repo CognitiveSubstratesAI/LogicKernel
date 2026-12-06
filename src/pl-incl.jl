@@ -218,6 +218,9 @@ const P_DYNAMIC = FLAG64(10)
 # PORT: pl-incl.h P_THREAD_LOCAL
 "Predicate flag: thread-local predicate (pl-incl.h)."
 const P_THREAD_LOCAL = FLAG64(11)
+# PORT: pl-incl.h P_LOCALISED
+"Predicate flag: a thread-local instance of a `P_THREAD_LOCAL` predicate (pl-incl.h; THR-T14: set by `localiseDefinition`)."
+const P_LOCALISED = FLAG64(12)
 # PORT: pl-incl.h P_DISCONTIGUOUS
 "Predicate flag: clauses are not together (pl-incl.h)."
 const P_DISCONTIGUOUS = FLAG64(14)
@@ -954,13 +957,42 @@ end
 # allocates and clears it).
 table_props() = table_props(UInt32(0), -1, -1, -1, -1, UInt32(0))
 
+# PORT: pl-incl.h MAX_BLOCKS
+"The number of blocks of a thread-local definition vector: block `b` holds the thread ids `2^b` to `2^(b+1)-1` (pl-incl.h)."
+const MAX_BLOCKS = 20
+
+# PORT: pl-incl.h definition_chain as definition_chain
+# (pl-incl.h:1783-1786 at the pin; THR-T14)
+"One cell of the chain of the thread-local definitions a thread has localised (pl-incl.h `struct definition_chain`)."
+mutable struct definition_chain{D}
+    definition::Union{Nothing, D}                       # definition: chain on definition (nothing: unregistered)
+    next::Union{Nothing, definition_chain{D}}           # next: next in chain
+end
+
+"One slot of `local_definitions.blocks`: the block of definitions for the thread ids of one power-of-two range (THR-T14)."
+mutable struct ldef_block{D}
+    @atomic v::Union{Nothing, Vector{Union{Nothing, D}}}    # blocks[b]: nothing until a thread of that range localises
+end
+
+# PORT: pl-incl.h local_definitions as local_definitions
+# (pl-incl.h:1756-1759 at the pin; THR-T14)
+# DIVERGES: a block is a Julia vector in an atomic slot (`ldef_block`), so that the publication of a block is the
+# compare-and-swap of `localDefinition` (pl-wam.c) and a reader sees the block whole; `blocks` is the array of the
+# `MAX_BLOCKS` slots (upstream: `Definition *blocks[MAX_BLOCKS]`), a block of size `bs = 2^b` is indexed by `tid - bs + 1` (upstream
+# offsets the pointer by `-bs` and indexes by `tid`). `preallocated[7]` (the storage of blocks 0, 1 and 2, thread ids 1 to 7) is
+# not kept as a separate array: `new_ldef_vector` makes those three blocks, as `INIT_DYN_ARRAY` points them at it.
+"The thread-local instances of one predicate by thread id, in blocks of doubling size (pl-incl.h `struct local_definitions`)."
+struct local_definitions{D}
+    blocks::Vector{ldef_block{D}}                       # blocks[b + 1]: block b
+end
+
 # PORT: pl-incl.h definition
 # DIVERGES: `functor` (a pointer into SWI's functor table) is its parts here — the name's `sym_key`,
 # the arity, and the name itself (`name`, the symbol: an error term names the predicate) — as there
 # is no functor table; `impl` holds the `clauses` member of upstream's union and, since V5a2, its
 # `foreign.function` as `impl_foreign_function`, the built-in's index in the dispatch table
 # (decision 5: "the operand is the table index"; src/pl-ext.jl) — two fields, as Julia has no union
-# of a clause list and an integer; the wrapped and thread-local members are not ported. `codes`, the supervisor, keeps its
+# of a clause list and an integer; the wrapped member is the closure's (src/pl-wrap.jl), the thread-local member (`impl.local.local`) is the field `local_` (THR-T14). `codes`, the supervisor, keeps its
 # clause-reference operands in a side table, `codes_crefs`, as a clause's code keeps its literals:
 # the operand is an index into it. `code_data` reaches the database's shared supervisors.
 # DIVERGES (since V5c; user, 2026-10-07): `module_` (`module` is a Julia keyword) is the module's
@@ -986,8 +1018,9 @@ mutable struct definition{T}
     shared::Int                                             # #procedures sharing this def
     events::Union{Nothing, event_list{T, definition{T}}}    # Forward update events (EV1; nothing: NULL)
     tabling::Union{Nothing, table_props}                    # Extended properties for tabling (TAB1-min; nothing: NULL)
+    local_::Union{Nothing, local_definitions{definition{T}}}    # impl.local.local: the localised instances of a P_THREAD_LOCAL predicate (THR-T14; nothing: NULL)
 end
-# DIVERGES (no upstream function): `events` and `tabling` are NULL in a new definition, as upstream's memset: the
+# DIVERGES (no upstream function): `events`, `tabling` and `local_` are NULL in a new definition, as upstream's memset: the
 # constructors of the definition's other fields do not name them.
 definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
@@ -996,7 +1029,7 @@ definition{T}(
 ) where {T} = definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
     impl_foreign_function,
-    module_, shared, nothing, nothing
+    module_, shared, nothing, nothing, nothing
 )
 
 # PORT: pl-incl.h module as module_t
