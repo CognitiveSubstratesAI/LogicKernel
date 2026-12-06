@@ -154,13 +154,17 @@ end
     pm = _tl_pred(db, ld, "t14c2")                          # the switch makes the vector
     @test pm.definition.local_ !== nothing && (pm.definition.flags & LK.P_THREAD_LOCAL) != 0
     @test LK.getLocalProcDefinition(gd, ld, pm.definition) !== pm.definition
+    pmdef = pm.definition                                   # its instance is registered in the chain of this thread
     # a vector, but not thread-local: its own definition
     pd = _rproc(db, _rf("t14d", _rg(1)))
     @test LK.setDynamicDefinition!(pd.definition, true)
     pd.definition.local_ = LK.new_ldef_vector(_R)
     @test (pd.definition.flags & LK.P_THREAD_LOCAL) == 0
     @test LK.getLocalProcDefinition(gd, ld, pd.definition) === pd.definition
-    @test ld.thread_local_definitions === nothing
+    # no instance of `pd` was made: the chain holds only the one of `pm`
+    @test ld.thread_local_definitions !== nothing &&
+        ld.thread_local_definitions.definition === pmdef &&
+        ld.thread_local_definitions.next === nothing
 end
 
 @testset "THR-T14 r04: two threads, each its own instance and clauses (pl-wam.c:1706, 1719)" begin
@@ -236,8 +240,9 @@ end
         @test _release(ld, a)
     end
     @test all(_ended, (i1, i2, i3, i4))
-    # the threads are joined: nothing is left (swipl: `[]`)
-    @test lk_eq(_ldefs(ld, head), _rnil())
+    # the threads are joined: the main thread's own two clauses stay (swipl 10.1.20, asked: thread_local f/1 with two clauses in main, a thread
+    # asserts one and is joined: '$local_definitions'(f(_), L) answers [main-2])
+    @test lk_eq(_ldefs(ld, head), _pairs(("main", 2)))
 end
 
 @testset "THR-T14 r06: cleanup when a thread ends (cleanupLocalDefinitions from freePrologThread!, pl-thread.c:8131)" begin
@@ -340,8 +345,11 @@ end
     @test LK.cleanupLocalDefinitions(gd, ld) === nothing &&
         ld.thread_local_definitions === nothing   # and is skipped there, the vector being gone
     @test _ncl(d0) == 0 && _ncl(d1) == 0                                          # destroyLocalDefinition emptied both
+    # destroyLocalDefinitions is the destruction of the predicate (pl-thread.c:8045): since THR-T15 the test of getLocalProcDefinition is the flag alone,
+    # so the flag goes with the vector before the predicate is asked again
+    def.flags &= ~LK.P_THREAD_LOCAL
     @test LK.getLocalProcDefinition(gd, ld, def) === def                            # no vector left: the predicate's own definition
-    @test lk_eq(_ldefs(ld, _rf("t14m", _vv())), _rnil())
+    @test _ldefs(ld, _rf("t14m", _vv())) === nothing                                # no longer thread-local: the call fails (as r05's t14g)
     @test LK.destroyLocalDefinitions(gd, def) === nothing && def.local_ === nothing  # a second call: nothing to do
     # the thread that held an instance ends: its chain holds a cleared cell and is dropped
     @test _release(ld, "t14w1") && _ended(i1) && t1.thread_local_definitions === nothing
