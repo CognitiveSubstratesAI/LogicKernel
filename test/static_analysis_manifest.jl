@@ -755,6 +755,16 @@ function _manifest_index(T)
         # THR-T1 — the critical count and the thread alert (src/pl-inline.jl, pl-setup.jl, pl-thread.jl)
         (LK.is_signalled_unblocked, Tuple{LD}, true), (LK.startCritical, Tuple{LD}, true),
         (LK.endCritical, Tuple{LD}, true), (LK.alertThread, Tuple{GD, LD}, false),
+        # THR-T2 — the thread table: the main thread's record, id allocation, aliases, lookup (src/pl-thread.jl)
+        (LK.initPrologThreads!, Tuple{GD}, false), (LK.alloc_thread, Tuple{GD}, false),
+        (LK.free_thread_info, Tuple{GD, LK.PL_thread_info{T}}, false),
+        (LK.aliasThread!, Tuple{LD, Int, T, T}, false),
+        (LK.unalias_thread!, Tuple{GD, LK.PL_thread_info{T}}, false),
+        (LK.get_thread, Tuple{LD, Int, Bool}, false), (LK.PL_thread_self, Tuple{LD}, false),
+        (LK.PL_unify_thread_id, Tuple{LD, Int, Int}, false),
+        (LK.PL_get_thread_alias, Tuple{LD, Int}, false),
+        (LK.unify_thread_id, Tuple{LD, Int, LK.PL_thread_info{T}}, false),
+        (LK.THREAD_STATUS_INVALID, Tuple{Int}, true),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),

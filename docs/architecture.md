@@ -9082,3 +9082,15 @@ shim for `code_type/2` the fuzz found 0 `parse_time` differences in about 830 ca
   needs the condition's lock); the signal-based and message-based wakeups are not part of it. The Unix branch of `is_signalled_unblocked` only.
 - **Left to later rows.** sig_atomic/1 (src/pl-pro.jl) and the cleanup handler (src/pl-wam.jl) do not call `startCritical`/`endCritical` yet (R6); `critical` has no writer in the engine until then.
 - **Rows.** test/core_lang/test_thr_t1_class_a_swipl.jl (hand-written expected values: no Prolog-level access to these fields).
+
+## THR-T2 — the thread table (pl-thread.c, pl-thread.h, pl-global.h at swipl-devel 18168e62; design evidence/THREADS-SCOPE/core_design.md row R1)
+
+- **Structs changed (daemon restart).** `PL_global_data` gains the last field `thread` (`thread_state{T}`: the infos vector by pl_tid, `highest_allocated`, `highest_id`, `peak_id`, the alias table alias -> pl_tid);
+  `PL_local_data` gains the last field `thread_info`, set to `gd.thread.infos[1]` by `_bare_local_data`. `PL_thread_info{T}` and the `PL_THREAD_*` status values are in src/pl-incl.jl.
+- **Functions** (src/pl-thread.jl). `initPrologThreads!` (called by the GD constructor in src/pl-setup.jl: the real main record, id 1, status RUNNING, alias `main`), `alloc_thread`, `free_thread_info`,
+  `aliasThread!`, `unalias_thread!`, `get_thread`, `PL_thread_self`, `PL_unify_thread_id`, `PL_get_thread_alias`, `unify_thread_id(ld, id, info)`; the 2-argument `unify_thread_id` stays for `thread_self/1` and thread_exit/1.
+- **DIVERGES.** Ids are never reused (no free list; `highest_id` is still lowered as upstream does); the alias is held on the record with the table mapping alias -> id; no handle blob yet (a thread without an alias
+  unifies its integer id); every engine of a database names thread 1 until `alloc_thread` makes another; the main record holds no local data.
+- **Left to later rows.** The thread handle blob, `unify_thread_status` and the thread_property enumeration, `PL_get_thread_id_ex`, the queueTable half of aliasThread's taken-name test (R9), `seq_id` and `free_prolog_thread`
+  (R5), the alertThread follow-up over the record (R8); R2, R5, R9, R10.
+- **Rows.** test/core_lang/test_thr_t2_class_a_swipl.jl (8 test sets; expected values from swipl 10.1.20 probes listed in its header).
