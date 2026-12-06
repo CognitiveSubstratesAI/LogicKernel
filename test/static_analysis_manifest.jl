@@ -303,6 +303,8 @@ _manifest_per_type(T) = (
     (LK.isomorphic_cells, Tuple{LK.PL_local_data{T}, LK.vt_pairs, Int, Int}, false),
     (LK.variant_cells, Tuple{LK.PL_local_data{T}, LK.vt_pairs}, false),
     (LK.is_variant_ptr_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),
+    (LK.univ, Tuple{LK.PL_local_data{T}, UInt64}, false),       # SURGE-S8
+    (LK.reset_terms, Tuple{LK.PL_local_data{T}, LK.vt_node}, false),
     (
         LK.unify_with_occurs_check_cells,
         Tuple{LK.PL_local_data{T}, Int, Int, LK.occurs_check_t},
@@ -3272,6 +3274,7 @@ function _manifest_index(T)
         (LK.tbl_put_moded_args, Tuple{LD, LK.trie{T}, Int, Int}, false),
         (LK.tbl_single_answer, Tuple{LK.trie{T}}, false),
         (LK.unify_delay_info, Tuple{LD, Int, LK.trie{T}, Int, Int}, false),
+        (LK.put_delay_info, Tuple{LD, Int, LK.trie{T}, Int}, false),    # SURGE-S8
         (
             LK.put_delay_set,
             Tuple{LD, Int, LK.trie{T}, LK.delay_info, LK.delay_set, Int},
@@ -6438,6 +6441,22 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_g1gc6c(_M2)...,
     # G1-GC G1-2b: the VM-state provider (src/pl-gcdriver.jl); reference type only
     _manifest_g1gc2b(_M2)...,
+    # SURGE-S8: pl-termset.c (src/pl-termset.jl), term-type independent: the AA tree of term references
+    (LK.TermNode, Tuple{}, false),
+    (LK.TermNodeChunk, Tuple{Nothing}, false),
+    (LK.term_set, Tuple{}, false),
+    (LK.keyval, Tuple{Int64}, true),
+    (LK.alloc_node, Tuple{LK.term_set, Int64}, false),
+    (LK.skew, Tuple{Union{Nothing, LK.TermNode}}, false),
+    (LK.termset_split, Tuple{Union{Nothing, LK.TermNode}}, false),
+    (LK.insert_node, Tuple{LK.term_set, Union{Nothing, LK.TermNode}, Int64}, false),
+    (LK.contains_node, Tuple{Union{Nothing, LK.TermNode}, Int64}, false),
+    (LK.new_term_set, Tuple{LK.term_set}, false),
+    (LK.term_set_destroy, Tuple{LK.term_set}, false),
+    (LK.term_set_insert, Tuple{LK.term_set, Int64}, false),
+    (LK.term_set_contains, Tuple{LK.term_set, Int64}, false),
+    (LK.init_agenda, Tuple{LK.vt_pairs}, false),
+    (LK.idg_flag_name, Tuple{Int64}, false),
     # G1-GC G1-A: clearLocalVariablesFrame, setLTopInBody (src/pl-gcdriver.jl); reference type only
     _manifest_g1gca(_M2)...,
     # G1-C: the safe-point test, the signal handlers, the exception points' collector calls; reference type only

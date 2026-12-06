@@ -4937,6 +4937,15 @@ function pl_tbl_answer_c4_va(
     return FFALSE
 end
 
+# PORT: pl-tabling.c put_delay_info
+# DIVERGES: the trie and the node id name the answer (see `unify_delay_info`); `ctx.skel` is the new term reference passed as `skel`.
+# `O_DEBUG` upstream, where `print_answer` calls it; nothing here does.
+"Put the condition of the answer node `nid` of `tr` into `t` (pl-tabling.c `put_delay_info`, `O_DEBUG`)."
+function put_delay_info(ld::PL_local_data{T}, t::term_t, tr::trie{T}, nid::Int)::Bool where {T}
+    skel = PL_new_term_ref(ld)
+    return skel != 0 && PL_put_variable(ld, t) && unify_delay_info(ld, t, tr, nid, skel)
+end
+
 # ORIGINAL (TAB1 TB3 stack hole, gate 12): the `data_kind` of TR2's `trie_gen` / `trie_gen_raw` that selects `unify_delay_info_dl`
 # (upstream passes the function pointer as `unify_data`). `'$tbl_answer_dl'/3,4` is `tnot/1`'s test of an answer's condition; it is
 # called by TB5's `tnot` and later steps, ported here because TB4's tests run `tnot/1`.
@@ -7331,6 +7340,18 @@ const IDG_CHANGED_MONO = 2
 # PORT: pl-tabling.c IDG_PROPAGATE_FORCE
 "`idg_propagate_change` flag: monotonic to incremental evaluation (pl-tabling.c)."
 const IDG_PROPAGATE_FORCE = 4
+
+# PORT: pl-tabling.c idg_flag_name
+# DIVERGES: a `String` where upstream fills a static 100-byte buffer; the debug prints that call it are not kept (see the block header),
+# so it is called by tests only.
+"The names of the `idg_changed`/`idg_propagate_change` flags, joined by `|` (pl-tabling.c, `O_DEBUG`)."
+function idg_flag_name(flags::Int)::String
+    names = String[]
+    (flags & IDG_CHANGED_NODE) != 0 && push!(names, "NODE")
+    (flags & IDG_CHANGED_MONO) != 0 && push!(names, "MONO")
+    (flags & IDG_PROPAGATE_FORCE) != 0 && push!(names, "FORCE")
+    return join(names, "|")
+end
 
 # PORT: pl-tabling.c idg_changed_loop
 "Walk the parents of `state.child` and on, raising (`IDG_CHANGED_NODE`) or lowering the falsecounts (pl-tabling.c)."

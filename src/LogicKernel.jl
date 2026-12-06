@@ -41,6 +41,7 @@ include("pl-prims.jl")         # swipl-devel src/pl-prims.c — the standard ord
 include("pl-ressymbol.jl")     # swipl-devel src/pl-ressymbol.c — reserved symbols (SWI-7's `[]`)
 include("pl-comp.jl")          # swipl-devel src/pl-comp.c — compiling clause heads; clause/2
 include("pl-variant.jl")       # swipl-devel src/pl-variant.c — =@=, variant checking
+include("pl-termset.jl")       # swipl-devel src/pl-termset.c — term sets: an AA tree of term references ordered by cell address
 include("pl-copyterm.jl")      # swipl-devel src/pl-copyterm.c — copy_term/2, copy_term_nat/2, duplicate_term/2
 include("pl-rec.jl")           # swipl-devel src/pl-rec.c — recorded terms: compileTermToHeap, copyRecordToGlobal
 include("pl-flag.jl")          # swipl-devel src/pl-flag.c — get_flag/2, set_flag/2 over the flag table (FL1; getKeyEx of pl-rec.jl)

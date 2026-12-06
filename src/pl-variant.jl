@@ -205,6 +205,33 @@ function vt_root(ld::PL_local_data, i::Int)::Int
     end
 end
 
+# PORT: pl-variant.c init_agenda
+# DIVERGES: the agenda's stack is a `Vector` (no `initSegStack` and no first chunk); it is left empty. `a` is `ld.vt_agenda`, reused by
+# every walk, `clearSegStack` is the `empty!` at the end of `is_variant_ptr_cells`.
+"Start an empty agenda for one `=@=` walk on cells (pl-variant.c `init_agenda`)."
+function init_agenda(a::vt_pairs)::Nothing
+    empty!(a.stack)
+    return nothing
+end
+
+# PORT: pl-variant.c univ
+# DIVERGES: `t` is the word of a global compound; the result is its definition word and the global position of its first argument. The
+# definition is never a reference here (upstream's `while ( isRef(f->definition) )` follows the one a garbage collector may leave).
+"The definition word and the first-argument position of the compound `t` (pl-variant.c `univ`)."
+@inline function univ(ld::PL_local_data, t::word)::Tuple{word, Int}
+    f = valPtr(t)                               # f = valueTerm(t)
+    return (ld.gstack[f], f + 1)                # *d = f->definition; *a = f->arguments
+end
+
+# PORT: pl-variant.c reset_terms
+# DIVERGES: the side vector `ld.vt_ids` (see the section header) holds the number, so it is cleared (0: unnumbered) where upstream restores
+# the cell (`*r->bp = r->orig`); a slot (`bp <= 0`) was never numbered.
+"Undo the numbering of node `r` (pl-variant.c `reset_terms`)."
+@inline function reset_terms(ld::PL_local_data, r::vt_node)::Nothing
+    r.bp > 0 && (ld.vt_ids[r.bp] = Int32(0))
+    return nothing
+end
+
 # PORT: pl-variant.c push_args as vt_push_args!
 "Push the current work and walk the `arity` argument pairs from `left`, `right` next (pl-variant.c)."
 function vt_push_args!(a::vt_pairs, left::Int, right::Int, arity::Int)::Nothing
@@ -247,11 +274,10 @@ end
 function isomorphic_cells(ld::PL_local_data, a::vt_pairs, i::Int, j::Int)::Int
     i == j && return 1
     vt_push_args!(a, 0, 0, 1)                   # push_args(a, dummy, dummy, 1)
-    lm = valPtr(ld.vt_nodes[i].orig)            # univ(node_orig(Node(i, buf)), &dm, &lm)
-    ln = valPtr(ld.vt_nodes[j].orig)
-    dm, dn = ld.gstack[lm], ld.gstack[ln]
+    dm, lm = univ(ld, ld.vt_nodes[i].orig)      # univ(node_orig(Node(i, buf)), &dm, &lm)
+    dn, ln = univ(ld, ld.vt_nodes[j].orig)
     dm != dn && return 0
-    vt_push_args!(a, lm + 1, ln + 1, arityFunctor(ld.functors, dm))
+    vt_push_args!(a, lm, ln, arityFunctor(ld.functors, dm))
     while true
         found, l, r = vt_next_arg!(a)
         found || return 1
@@ -277,8 +303,8 @@ function isomorphic_cells(ld::PL_local_data, a::vt_pairs, i::Int, j::Int)::Int
         ii = vt_root(ld, vt_node_id(ld, _vt_loc(l, p1), w1))    # number both before looking
         jj = vt_root(ld, vt_node_id(ld, _vt_loc(r, p2), w2))    # either up
         ii == jj && continue
-        lm, ln = valPtr(ld.vt_nodes[ii].orig), valPtr(ld.vt_nodes[jj].orig)
-        dm, dn = ld.gstack[lm], ld.gstack[ln]
+        dm, lm = univ(ld, ld.vt_nodes[ii].orig)
+        dn, ln = univ(ld, ld.vt_nodes[jj].orig)
         dm != dn && return 0
         if ii <= jj                             # union
             m = ld.vt_nodes[ii]
@@ -287,7 +313,7 @@ function isomorphic_cells(ld::PL_local_data, a::vt_pairs, i::Int, j::Int)::Int
             n = ld.vt_nodes[jj]
             ld.vt_nodes[jj] = vt_node(n.bp, n.orig, n.a, ii)
         end
-        vt_push_args!(a, lm + 1, ln + 1, arityFunctor(ld.functors, dm))
+        vt_push_args!(a, lm, ln, arityFunctor(ld.functors, dm))
     end
 end
 
@@ -344,11 +370,11 @@ function variant_cells(ld::PL_local_data, a::vt_pairs)::Int
             h == 1 || return h
             continue
         end
-        lm, ln = valPtr(mnode.orig), valPtr(ld.vt_nodes[j].orig)    # univ
-        dm, dn = ld.gstack[lm], ld.gstack[ln]
+        dm, lm = univ(ld, mnode.orig)           # univ(node_orig(m), &dm, &lm)
+        dn, ln = univ(ld, ld.vt_nodes[j].orig)
         dm != dn && return 0
         ld.vt_nodes[i] = vt_node(mnode.bp, mnode.orig, j, mnode.b)  # node_variant(m) = j
-        vt_push_args!(a, lm + 1, ln + 1, arityFunctor(ld.functors, dm))
+        vt_push_args!(a, lm, ln, arityFunctor(ld.functors, dm))
     end
 end
 
@@ -383,14 +409,15 @@ function is_variant_ptr_cells(ld::PL_local_data{T}, l1::Int, l2::Int)::Bool wher
     c1 || return _vt_same_atomic(ld, k1, w1, p1, k2, w2, p2)    # quick tests
     ld.gstack[valPtr(w1)] == ld.gstack[valPtr(w2)] || return false   # t1->definition
     a = ld.vt_agenda
-    @assert isempty(ld.vt_nodes) && isempty(a.stack)
+    @assert isempty(ld.vt_nodes)
+    init_agenda(a)
     a.left, a.right, a.arg, a.arity = _vt_loc(l1, p1), _vt_loc(l2, p2), 0, 1   # push_start_args
     rval = variant_cells(ld, a)
-    for r in ld.vt_nodes                        # reset_terms
-        r.bp > 0 && (ld.vt_ids[r.bp] = Int32(0))
+    for r in ld.vt_nodes                        # for(r = baseBuffer(...)+1; r < topBuffer(...); r++ ) reset_terms(r)
+        reset_terms(ld, r)
     end
     empty!(ld.vt_nodes)
-    empty!(a.stack)
+    empty!(a.stack)                             # clearSegStack(&agenda.stack)
     return rval == 1
 end
 
