@@ -1707,12 +1707,178 @@ end
 
 # PORT: pl-fli.c PL_dispatch
 # (swipl-devel cbf4e189, src/pl-fli.c:5484-5506)
-# DIVERGES: the no-hook form. `GD->foreign.dispatch_events` is NULL (the kernel has `PL_dispatch_hook` nowhere, no
-# embedding event loop), so `PL_DISPATCH_INSTALLED` answers false and every other mode returns true at once, as upstream
+# DIVERGES: the no-hook form. `GD->foreign.dispatch_events` is NULL (`PL_dispatch_hook` below stores a hook, but this function takes no
+# database to read it, and there is no embedding event loop), so `PL_DISPATCH_INSTALLED` answers false and every other mode returns true at once, as upstream
 # does with no hook; the `input_on_stream`/`PL_handle_signals` loop and the exception test after the hook are
 # unreachable. Owner of the hook form: the embedding step (`PL_dispatch_hook`).
 "Dispatch events while waiting for input on `in`: with no hook installed, true at once (false for `PL_DISPATCH_INSTALLED`) (pl-fli.c)."
 PL_dispatch(in::IOSTREAM, wait::Int)::Bool = wait != PL_DISPATCH_INSTALLED
+
+# PORT: pl-fli.c PL_dispatch_hook
+# (swipl-devel 18168e629eab, src/pl-fli.c:5664-5671)
+# DIVERGES: the database `gd` is an argument; `GD->foreign.dispatch_events` is `gd.foreign_dispatch_events`, a vector of zero or one
+# function (upstream: a C function pointer, NULL for none); `nothing` plays NULL, in the argument and in the old value returned.
+# `PL_dispatch` above still takes no database and so reads no hook: its hook form (the `input_on_stream` wait loop) is the embedding step's.
+"Install `hook` as the event dispatcher (`nothing` removes it); the hook installed before, or `nothing` (pl-fli.c)."
+function PL_dispatch_hook(
+    gd::PL_global_data{T}, hook::Union{Nothing, Function}
+)::Union{Nothing, Function} where {T}
+    old = isempty(gd.foreign_dispatch_events) ? nothing : gd.foreign_dispatch_events[1]  # old = GD->foreign.dispatch_events
+
+    empty!(gd.foreign_dispatch_events)                                  # GD->foreign.dispatch_events = hook
+    hook === nothing || push!(gd.foreign_dispatch_events, hook)
+
+    return old
+end
+
+# PORT: pl-fli.c PL_call
+# (swipl-devel 18168e629eab, src/pl-fli.c:4824-4829)
+# DIVERGES: the local data is an argument and the database is its own (`_query_gd`); `m` is an index into the module table (0: the context
+# module, as `callProlog`'s); `valid_term_t(t)` is left out (the `validate_api stubs are owner FLI1). The caller provides the foreign frame
+# (`callProlog` asserts it).
+"Call the goal term reference `t` holds once in module `m`, keeping its bindings; an exception stays pending (pl-fli.c)."
+function PL_call(ld::PL_local_data{T}, t::term_t, m::Int)::Bool where {T}
+    return callProlog(_query_gd(ld), ld, m, t, PL_Q_PASS_EXCEPTION)
+end
+
+# PORT: pl-fli.c PL_new_blob
+# (swipl-devel 18168e629eab, src/pl-fli.c:725-731)
+# DIVERGES: the database `gd` is an argument; `blob` is the bytes of the blob's data (upstream: `void *` and `len`; `len` is kept as the
+# count to use). `if ( !GD->initialised ) initAtoms()` is `do_init_atoms!` (the kernel has no `initialised` flag on the database, the atom table
+# has its own, and the call is idempotent). `new` is dropped (upstream passes it to `lookupBlob` and ignores it). Returns the atom word.
+"The atom of blob type `type` whose data is the first `len` bytes of `blob`, made when there is none (pl-fli.c)."
+function PL_new_blob(
+    gd::PL_global_data{T}, blob::AbstractVector{UInt8}, len::Int, type::PL_blob_t
+)::UInt64 where {T}
+    do_init_atoms!(gd.atoms)                            # if ( !GD->initialised ) initAtoms()
+
+    a, _ = lookupBlob(gd.atoms, blob, len, type)        # int new; lookupBlob(blob, len, type, &new)
+    return a
+end
+
+# PORT: pl-fli.c _PL_unregister_keys
+# (swipl-devel 18168e629eab, src/pl-fli.c:4524-4531)
+# DIVERGES: `PL_unregister_atom` has no twin (no atom garbage collection: nothing counts an atom's references, so a key is never
+# freed by its unregistering, as in src/os/pl-locale.jl); the walk and the `isAtom` test, which skips an integer key, remain, so the
+# function is a no-op that reads each key. `keys` are atom words (`atom_t`), as a dict's keys are.
+"Unregister the atoms among the `len` dict keys `keys` (pl-fli.c): no atom GC here, so nothing changes."
+function _PL_unregister_keys(len::Int, keys::AbstractVector{UInt64})::Nothing
+    for i in 1:len
+        if isAtomW(keys[i])                             # isAtom(keys[i])
+            nothing                                     # PL_unregister_atom(keys[i]): no twin
+        end
+    end
+
+    return nothing
+end
+
+# PORT: pl-fli.c PL_warningX
+# (swipl-devel 18168e629eab, src/pl-fli.c:5896-5905)
+# DIVERGES: `gd` and `ld` are arguments; the text arrives formatted (the caller builds the String, as `warning`'s).
+"Report the formatted text `message` as a warning (pl-init.c `warning`); always false (pl-fli.c)."
+function PL_warningX(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, message::String
+)::Bool where {T}
+    warning(gd, ld, message)                            # vwarning(fm, args)
+
+    return false
+end
+
+# PORT: pl-fli.c PL_print_message
+# (swipl-devel 18168e629eab, src/pl-fli.c:5917-5927)
+# DIVERGES: the local data is an argument; the severity is the atom as a term (`mk_sym(T, :warning)`), the message the term reference
+# `msg` holds, laid out by the caller, where upstream builds it from `PL_unify_term` arguments (`printMessage`'s DIVERGES; its one
+# function is both `printMessage` and `printMessagev`).
+"Print the message term reference `msg` holds with severity `severity` through print_message/2 (pl-fli.c); false when that raised."
+function PL_print_message(
+    ld::PL_local_data{T}, severity::T, msg::term_t
+)::Bool where {T}
+    return printMessage(ld, Symbol(sym_text(severity)), msg)    # printMessagev(severity, args)
+end
+
+# ── the xpce references, `@(Integer)` and `@(Name)` (pl-fli.c) ──
+# PORT: SWI-Prolog.h xpceref_t
+# DIVERGES: a struct of `type` (`PL_INTEGER` or `PL_ATOM`), the integer `i` and the atom `a` (`nothing` until set): upstream's union
+# of `uintptr_t i` and `atom_t a` is two fields; the atom is the term-type value (`PL_get_atom`'s), not a word.
+"An xpce object reference: `type` is `PL_INTEGER` (the integer `i`) or `PL_ATOM` (the atom `a`) (SWI-Prolog.h)."
+mutable struct xpceref_t{T}
+    type::Int
+    i::Int
+    a::Union{Nothing, T}
+end
+xpceref_t{T}() where {T} = xpceref_t{T}(0, 0, nothing)
+
+# PORT: pl-fli.c _PL_get_xpce_reference
+# (swipl-devel 18168e629eab, src/pl-fli.c:2777-2813)
+# DIVERGES: on the WORDS (`_deref_loc`), the `do { … } while ( isRef(*p) && (p = unRef(*p)) )` walk is `_deref_loc`'s dereferencing; the
+# integer is a tagged one (`isTaggedInt`), or on a term type that tags no integer the value-table word's (`_untagged_int`). `valid_term_t`
+# is left out (owner FLI1).
+# AS IS: an argument that is neither an integer nor a text atom takes the C's final return after the loop: the answer is true and `ref` is
+# left as it was.
+"Read `@(Integer)` or `@(Atom)` term reference `t` holds into `ref`: true then, false for any other term (pl-fli.c)."
+function _PL_get_xpce_reference(
+    ld::PL_local_data{T}, t::term_t, ref::xpceref_t{T}
+)::Bool where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))                          # word w = valHandle(t)
+    (k == DU_WORD && _is_gcompound(w)) || return false          # !isTerm(w)
+
+    q = valPtr(w)
+    ld.gstack[q] == _xpce_functor(ld) || return false           # fd == FUNCTOR_at_sign1
+
+    ka, wa, _ = _deref_loc(ld, q + 1)                           # p = argTermP(w, 0); the reference chain
+    if ka == DU_VALUE
+        val = isTaggedIntW(wa) ? valInt(wa) : _untagged_int(ld, wa)    # isTaggedInt(*p)
+        if val !== nothing
+            ref.type = PL_INTEGER
+            ref.i = val
+
+            return true
+        end
+    elseif ka == DU_WORD && isAtomW(wa)
+        a = _atom_value(ld, wa)
+        if isTextAtom(a)                                        # isTextAtom(*p)
+            ref.type = PL_ATOM
+            ref.a = a
+
+            return true
+        end
+    end
+
+    return true                                                 # the C's final return after the loop
+end
+
+"The functor word of `@/1` (`FUNCTOR_at_sign1`) in `ld`'s database."
+function _xpce_functor(ld::PL_local_data{T})::word where {T}
+    return lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, Symbol("@"))), 1)
+end
+
+# PORT: pl-fli.c _PL_put_xpce_reference_i
+# (swipl-devel 18168e629eab, src/pl-fli.c:3370-3385)
+# DIVERGES: the compound is built by `PL_cons_functor` over a scratch term reference holding the integer (upstream lays `consInt(i)` into
+# the new cell, with `assert(valInt(w) == i)`); the scratch reference is released again, and it cannot fail (no `allocGlobal` to refuse).
+# `valid_term_t` is left out (owner FLI1).
+"Make term reference `t` hold `@(i)` (pl-fli.c)."
+function _PL_put_xpce_reference_i(ld::PL_local_data{T}, t::term_t, i::Int)::Bool where {T}
+    a1 = PL_new_term_ref(ld)
+    PL_put_integer(ld, a1, i)
+    PL_cons_functor(ld, t, _xpce_functor(ld), a1)           # *a++ = FUNCTOR_at_sign1; *a++ = consInt(i)
+    PL_reset_term_refs(ld, a1)
+
+    return true
+end
+
+# PORT: pl-fli.c _PL_put_xpce_reference_a
+# (swipl-devel 18168e629eab, src/pl-fli.c:3389-3403)
+# DIVERGES: as `_PL_put_xpce_reference_i`'s; `name` is the atom as a term.
+"Make term reference `t` hold `@(name)` (pl-fli.c)."
+function _PL_put_xpce_reference_a(ld::PL_local_data{T}, t::term_t, name::T)::Bool where {T}
+    a1 = PL_new_term_ref(ld)
+    PL_put_atom(ld, a1, name)
+    PL_cons_functor(ld, t, _xpce_functor(ld), a1)           # *a++ = FUNCTOR_at_sign1; *a++ = name
+    PL_reset_term_refs(ld, a1)
+
+    return true
+end
 
 # PORT: pl-fli.c PL_abort_process
 # DIVERGES: upstream's `abort()` (SIGABRT, exit 134 under a shell) is the call of the seam with 134 (`128+SIGABRT`);

@@ -265,6 +265,7 @@ mutable struct PL_global_data{T}
     statistics_threads_created::Int                             # statistics.threads_created: starts at 1, the main thread (pl-thread.c:952; TH1-B)
     statistics_threads_finished::Int                            # statistics.threads_finished: starts at 0 (pl-thread.c:953; TH1-B)
     const mutexes::Vector{counting_mutex}                       # _PL_mutexes[]: the L_* lock table, indexed by id + 1 (pl-thread.c:302; DIVERGES, TH1-B: one table per database)
+    const foreign_dispatch_events::Vector{Function}             # foreign.dispatch_events: the hook `PL_dispatch_hook` installs, zero or one entry (pl-fli.c; SURGE-S12)
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with
@@ -322,6 +323,8 @@ end
 # Since W12-TMPFILES: `os_tmp_files` (`GD->os.tmp_files`, the names `TemporaryFile` handed out; `DeleteTemporaryFile`, `RemoveTemporaryFiles`,
 # src/os/pl-os.jl; its callers tmp_file/2, `$tmp_file_stream`/4) and `os_temp_counter`, pl-os.c's `static int temp_counter`
 # (one per database here: the kernel keeps no module-level mutable state).
+# Since SURGE-S12: `foreign_dispatch_events`, `GD->foreign.dispatch_events` (pl-global.h), the one hook `PL_dispatch_hook` installs: a vector of zero or one
+# function (a concrete field type; upstream's `PL_dispatch_hook_t` is a C function pointer, NULL = none), appended LAST, empty from `setupProlog`.
 
 # PORT: pl-incl.h cleanup_status as CLN_NORMAL
 # DIVERGES: the enum's values as `Int` constants (`halt_cleaning` is an `Int`), pl-incl.h:1054-1060.

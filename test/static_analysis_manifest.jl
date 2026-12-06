@@ -3513,6 +3513,19 @@ function _manifest_index(T)
         (LK.PL_ttymode, Tuple{LD, LK.IOSTREAM}, false),
         (LK.PL_prompt_is_continuation, Tuple{LD, LK.IOSTREAM}, false),
         (LK.PL_prompt_string, Tuple{LD, LK.IOSTREAM}, false),
+        # SURGE-S12 — PL_dispatch_hook, PL_call, PL_new_blob, PL_warningX, PL_print_message, the xpce references (pl-fli.c)
+        (LK.PL_dispatch_hook, Tuple{GD, Nothing}, false),
+        (LK.PL_dispatch_hook, Tuple{GD, typeof(identity)}, false),
+        (LK.PL_call, Tuple{LD, Int, Int}, false),
+        (LK.PL_new_blob, Tuple{GD, Vector{UInt8}, Int, LK.PL_blob_t}, false),
+        (LK.PL_warningX, Tuple{GD, LD, String}, false),
+        (LK.PL_print_message, Tuple{LD, T, Int}, false),
+        (LK.xpceref_t{T}, Tuple{}, false),
+        (LK.xpceref_t{T}, Tuple{Int, Int, Union{Nothing, T}}, false),
+        (LK._xpce_functor, Tuple{LD}, false),
+        (LK._PL_get_xpce_reference, Tuple{LD, Int, LK.xpceref_t{T}}, false),
+        (LK._PL_put_xpce_reference_i, Tuple{LD, Int, Int}, false),
+        (LK._PL_put_xpce_reference_a, Tuple{LD, Int, T}, false),
         # TOP1b — prologToplevel, pl_break1, pl_break (break/0) (pl-pro.c); PL_toplevel (pl-fli.c)
         (LK.prologToplevel, Tuple{GD, LD, T}, false),
         (LK.pl_break1, Tuple{GD, LD, T}, false),
@@ -6371,6 +6384,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.S_close_wrapped, Tuple{LK.IOSTREAM}, false),
     # TOP1b: PL_dispatch's no-hook form (pl-fli.c)
     (LK.PL_dispatch, Tuple{LK.IOSTREAM, Int}, true),
+    # SURGE-S12: _PL_unregister_keys (pl-fli.c)
+    (LK._PL_unregister_keys, Tuple{Int, Vector{UInt64}}, false),
     # compileFile's leftover check (src/pl-qlf.jl) names no term type: listed once, not once per type (LB4 b2 G9)
     (LK.compileFile_leaves, Tuple{NTuple{4, Int}, Int}, false),
     (
