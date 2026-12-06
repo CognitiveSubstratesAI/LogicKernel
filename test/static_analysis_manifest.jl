@@ -852,6 +852,34 @@ function _manifest_index(T)
             Tuple{LD, Int64, Int64, String, typeof(LK.timeout_options)},
             false
         ),
+        # THR-T6 — the message wrappers and predicates (src/pl-thread.jl; OPT_SIZE in src/os/pl-option.jl)
+        (
+            LK.thread_send_message,
+            Tuple{LD, Int, Int, Union{Nothing, Float64}, Union{Nothing, Float64}},
+            false
+        ),
+        (
+            LK.thread_get_message,
+            Tuple{LD, Int, Int, Union{Nothing, Float64}, Union{Nothing, Float64}},
+            false
+        ),
+        (LK.peek_message, Tuple{LD, LK.message_queue{T}, Int}, false),
+        (LK._own_queue, Tuple{LD}, false),
+        (
+            LK.PL_scan_options,
+            Tuple{LD, Int64, Int64, String, typeof(LK.message_queue_options)},
+            false
+        ),
+        (LK.pl_thread_send_message2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_thread_send_message3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_thread_get_message1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_thread_get_message2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_thread_get_message3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_thread_peek_message1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_thread_peek_message2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_message_queue_create1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_message_queue_create2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_message_queue_destroy1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
