@@ -566,6 +566,32 @@ function loadWicFile(
     return rval
 end
 
+# ── the public API's atom functions (pl-qlf.c:4888-4920) ──────────────────────────────────────────────
+
+# PORT: pl-qlf.c PL_qlf_put_atom
+# (swipl-devel 18168e629eab, src/pl-qlf.c:4887-4899)
+# DIVERGES: `LD->qlf.write_state` is always NULL (LD2), so upstream's first test (`!LD->qlf.write_state`) always holds and the
+# function ends in `fatalError`, which is a Julia `error` naming upstream's message (as `update_conditional_compilation`'s). The
+# branch that writes the atom (`putAtom(LD->qlf.write_state, a)`, on the chain with `wic_state`) is not reachable here.
+"Save the atom `a` on the stream `s` of a blob save function (pl-qlf.c); with no state file open, a fatal error."
+function PL_qlf_put_atom(ld::PL_local_data{T}, a::T, s::IOSTREAM)::Bool where {T}
+    ld.qlf_write_state === nothing &&
+        error("PL_qlf_put_atom() can only be used from a blob save function")   # fatalError
+    return true
+end
+
+# PORT: pl-qlf.c PL_qlf_get_atom
+# (swipl-devel 18168e629eab, src/pl-qlf.c:4902-4921)
+# DIVERGES: there is no `LD->qlf.read_state` (the reader is not ported, LD2): upstream's first test holds always and the function
+# ends in `fatalError` (a Julia `error`) naming the stream's position (`Stell(s)`). The atom is the function's value, not
+# `*a`; the reading branch (`loadXR`, on the reader chain) is not reachable here.
+"Read an atom from the stream `s` of a blob load function (pl-qlf.c); with no state file being read, a fatal error."
+function PL_qlf_get_atom(ld::PL_local_data{T}, s::IOSTREAM)::T where {T}
+    error(
+        "PL_qlf_get_atom() can only be used from a blob load function (at index $(Stell(s)))"
+    )   # fatalError
+end
+
 # ── the predicates of pl-qlf.c (BeginPredDefs(wic), pl-qlf.c:4953-4976) ───────────────────────────────
 
 # The eight write-side predicates take upstream's NULL-state branch (`LD->qlf.write_state` is NULL: LD2). Each is

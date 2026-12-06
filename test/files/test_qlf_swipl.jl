@@ -787,3 +787,30 @@ end
     @test ex isa LK.NotPortedError
     @test ex isa LK.NotPortedError && occursin(present, ex.what)
 end
+
+@testset "QLF-1: PL_qlf_put_atom and PL_qlf_get_atom are a fatal error outside a blob save/load function (pl-qlf.c:4888-4921)" begin
+    # no state file is open (LD2), so upstream's first test fails and `fatalError` ends the call; here that is an `ErrorException`
+    # naming upstream's message (the get names the stream position, `Stell(s)`, 0 on a fresh file). Hand-written: C-internal API.
+    gd = LK.PL_global_data{_QL}()
+    ld = LK.PL_local_data{_QL}(gd)
+    f = joinpath(mktempdir(), "blob.bin")
+    write(f, "x")
+    s, errno = LK.Sopen_file(f, "rb")
+    @test s !== nothing && errno == 0
+    e1 = try
+        LK.PL_qlf_put_atom(ld, _qls("a"), s)
+        nothing
+    catch e
+        e
+    end
+    @test e1 isa ErrorException && occursin("PL_qlf_put_atom() can only be used from a blob save function", e1.msg)
+    e2 = try
+        LK.PL_qlf_get_atom(ld, s)
+        nothing
+    catch e
+        e
+    end
+    @test e2 isa ErrorException &&
+          occursin("PL_qlf_get_atom() can only be used from a blob load function (at index 0)", e2.msg)
+    LK.Sclose(s)
+end

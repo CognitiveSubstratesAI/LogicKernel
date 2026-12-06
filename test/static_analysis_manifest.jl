@@ -3628,6 +3628,8 @@ _index_entry_points(T) = (
     (LK.qlfCleanup, Tuple{LK.PL_local_data{T}}, false),
     (LK.loadWicFromStream, Tuple{Type{T}, String, LK.IOSTREAM}, false),
     (LK.loadWicFile, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, String}, false),
+    (LK.PL_qlf_put_atom, Tuple{LK.PL_local_data{T}, T, LK.IOSTREAM}, false),
+    (LK.PL_qlf_get_atom, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.control_t{T}}, false) for
         f in (
