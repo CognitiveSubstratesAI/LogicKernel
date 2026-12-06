@@ -9132,5 +9132,16 @@ shim for `code_type/2` the fuzz found 0 `parse_time` differences in about 830 ca
   marks the queue destroyed, wakes the waiters, releases). `PL_predicates_from_thread` moves to the end of the file and lists 11 entries. src/os/pl-option.jl gains the `OPT_SIZE` branch of `get_optval` (`inf` gives `typemax(Int)`).
 - **DIVERGES.** The wrappers run over the linked-list queue of THR-QTS and the table of THR-T4; a read of the thread's own queue answers `existence_error(message_queue, main)` in `_own_queue` where upstream would wait on an empty queue (marked there).
 - **Left out, blocked on.** The thread's own queue (`ld.thread_messages`, made at thread create, R5): thread_peek_message/1 fails, thread_send_message(main, _) and message_queue_destroy(main) answer `existence_error(thread, main)` (the known difference pinned by THR-T4); `PL_unregister_atom` (atom GC).
-  message_queue_property/2, message_queue_set/2 and is_message_queue/1 are the next step.
+  message_queue_property/2, message_queue_set/2 and is_message_queue/1 are THR-T7.
 - **Rows.** test/core_lang/test_thr_t6_class_a_swipl.jl (10 test sets; the swipl 10.1.20 answers are in its header, the waiter and clock rows hand-written).
+
+## THR-T7 — the message wrappers, second half (pl-thread.c at swipl-devel 18168e62; design evidence/THREADS-SCOPE/core_design.md row R10 (a))
+
+- **Structs changed.** None (no daemon restart).
+- **Functions** (src/pl-thread.jl, before `PL_predicates_from_thread`; marker `# PORT: pl-thread.c <name>`). `is_message_queue` (a queue blob through `queue_of_blob`, or a name in the queue table; a destroyed queue is none); `message_queue_property` with `message_queue_alias_property`, `message_queue_size_property`,
+  `message_queue_max_size_property`, `message_queue_waiting_property`, `qprop_list`, `get_prop_def` (as `_queue_get_prop_def`), `advance_qstate`: a given queue gives its properties, an unbound queue enumerates the queue table (R9) with one property or all; `message_queue_set` (`max_size(Size)`, a larger bound wakes the writers on `drain_var`).
+  `PL_predicates_from_thread` lists 14 entries.
+- **DIVERGES.** The retry state of message_queue_property/2 is an `Int` (`_qpenc`: queue number, the two enumeration flags, the property index), so a cut frees nothing and there is no table enumerator; the queues come in the order of their creation (upstream: bucket order). `tprop` is defined with the locale properties, after this file, so `qprop_list` holds the functor names and `_queue_prop_call` selects the function by its index.
+  message_queue_set gives a queue made without a bound its drain condition when it gets one (upstream's zeroed condition variable works as one).
+- **Left out, blocked on.** The thread's own queue (R5): message_queue_property(main, _) and message_queue_set(main, _) answer `existence_error(thread, main)` where swipl answers from the main thread's queue; the thread handle blob and atom GC (`PL_unregister_atom`).
+- **Rows.** test/core_lang/test_thr_t7_class_a_swipl.jl (9 test sets; the swipl 10.1.20 answers are in its header, the writer wake-up, the state encoding and the table order hand-written).
