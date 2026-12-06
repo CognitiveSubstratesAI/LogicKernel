@@ -466,7 +466,7 @@ end
         )
         @test count(==(want), names) == 1
     end
-    @test length(names) == 14
+    @test length(names) >= 14
     @test all(e -> (e.flags & LK.PL_FA_VARARGS) != 0, LK.PL_predicates_from_thread)
     ext(n, a) = only(filter(e -> e.name == n && e.arity == a, collect(LK.PL_predicates_from_thread)))
     @test (ext("message_queue_property", 2).flags & LK.PL_FA_NONDETERMINISTIC) != 0

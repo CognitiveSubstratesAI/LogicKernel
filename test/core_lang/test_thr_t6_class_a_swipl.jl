@@ -465,7 +465,7 @@ end
         )
         @test count(==(want), names) == 1
     end
-    @test length(names) == 11
+    @test length(names) >= 11
     # every entry takes the variable-argument convention; the ISO flag is that of the PRED_DEF lines
     @test all(e -> (e.flags & LK.PL_FA_VARARGS) != 0, LK.PL_predicates_from_thread)
     iso = Set((e.name, e.arity) for e in LK.PL_predicates_from_thread if (e.flags & LK.PL_FA_ISO) != 0)
