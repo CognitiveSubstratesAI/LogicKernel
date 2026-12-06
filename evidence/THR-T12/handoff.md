@@ -1,7 +1,7 @@
 # THR-T12 handoff (R4 (a), first half: the mutex core of pl-mutex.c; edit-only, nothing run)
 
 Worktree ~/code/lk-thr-t12, branch wip/thr-t12 off wip/thr-t11. Piece 1 commit: b29b696ef (src only). This file is the second commit.
-STATE: rows 1-4 of the src work are WRITTEN; the test file, manifest rows, cost line and architecture section are NOT written (agent hit the context cap): the next agent does them.
+STATE: DONE (edit-only). Src rows 1-4 (b29b696ef); test file test/core_lang/test_thr_t12_class_a_swipl.jl (7 test sets), manifest rows after the THR-T11 block, pkgtest_costs line (8.0, a guess) and the docs/architecture.md `## THR-T12` section are written (THR-T12b). Nothing has been run. The thread-exit reading is confirmed by the dispatcher: a dead thread's mutex STAYS LOCKED at the 10.1.20 pin; r07 pins that and that `mutex_unlock_all` run with a thread's engine releases that thread's mutexes.
 
 ## Rows done (src/pl-mutex.jl; UPSTREAM header pl-thread.h added; src/pl-incl.jl; src/pl-thread.jl)
 1. Structs: `sys_mutex` (flag + Threads.Condition; ORIGINAL), `pl_mutex{T} <: AbstractUserMutex` (pl-thread.h), `mutex_blob`, `MutexFreeHook` + `MutexTable` (pl-incl.jl), `thread_state` fields `mutex_table`, `mutex_refs`. STRUCT CHANGE: YES (daemon restarts by itself).
@@ -33,3 +33,9 @@ Nothing on main. The j1 branches (wip/threads-j1, THR-M2 commits bab5de200, 6ccd
 
 ## Struct change
 YES (`thread_state`: `mutex_table`, `mutex_refs`).
+
+## THR-T12b (test, manifest, docs) notes
+- The mutex predicates are not registered (THR-T13), so the test calls `LK.mutex_create1`, `mutex_lock`, ... directly on term references of the main engine; `with_mutex/2` runs as a goal (`_run` + `callProlog`). Where a thread must lock, unlock or trylock, the test calls `LK.PL_mutex_lock(tld, m)` etc. from the test's task with that thread's engine (`LK._thread_ld(ld, info)`): these read only `ld.thread_info.pl_tid`, so the owner is the thread's id. The thread is kept alive by `thread_get_message(t12_go)`. Real contention (a thread blocked in `with_mutex/2` while main holds the mutex; main's trylock while a thread sits inside `with_mutex/2`) is in r04.
+- The test never calls `PL_mutex_lock` on a mutex held by another thread from the test's task (it would wait forever on a dead owner).
+- First-run risks: `_exc` reads the context message as child 3 of `context(_, Msg)` (message "not owner"/"not locked" as an atom); `with_mutex(Blob, Goal)` in r05 puts the blob term through `_rf`/`putSlotValue!`; `_formal(ld)[1:2]` for the destroyed anonymous mutex (culprit is a blob); `uninstantiation_error` formal of `mutex_create(foo, [alias(bar)])` is `["uninstantiation_error","foo"]` as T8; `LK.lookupHTable(...) == UInt64(m.serial)`; r04's first `_peek` can pass before the thread has started (the check after the unlock is the strong one); the manifest row `mutexCreate` with `Union{Nothing, T}`.
+- Mutant ideas, TARGETS = the T12 file, T8, T6/T7, T11 and any test that boots a database: drop `m.count += 1`; unlock without the owner test; `auto_destroy` not honoured (r06); with_mutex without the unlock (r05); trylock ignoring `locked` (r03); `mutex_unlock_all` skipping the owner test (r07); `deleteHTable` dropped from `try_really_destroy_mutex` (r06).
