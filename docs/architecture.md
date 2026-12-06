@@ -6847,7 +6847,7 @@ What LB2 adds so far (pl-srcfile.c, pl-file.c, pl-incl.h, pl-proc.c; written edi
   DIFFERENCES with both answers pinned (test/db/test_thread_local_off_swipl.jl rows tl13-tl20, test_nth_clause_swipl.jl `_NTH_OFF`: t02 t03 t06 t09 t17) until the second oracle (D-0716 Q2 (b)).
   `'$local_definitions'/2` (pl-proc.c:4426-4428) is registered only under O_ENGINES: an unknown procedure here. `redefineProcedure` for a
   thread-local predicate another file defines: upstream's pl-proc.c:4014 branch is dead (the local definition has `P_THREAD_LOCAL` cleared, :8102), the observable is the `Redefined static
-  procedure` warning, then abolishProcedure's `permission_error(modify, thread_local_procedure, PI)` (row t16, measured); `_hasLocalClausesDefinition` stands for the local definition's clauses.
+  procedure` warning, then abolishProcedure's `permission_error(modify, thread_local_procedure, PI)` (row t16, measured); the thread's own instance (THR-T15: `getLocalProcDefinition`) holds the local definition's clauses.
   The `:- thread_local p/1.` DIRECTIVE is still refused by the loader (boot/init.pl's thread_local/1 is Prolog; test_load_swipl.jl:531 pins the refusal).
 - **Named exception to the D-0716 build rule: `thread_exit/1`** (THREAD-EXIT, src/pl-thread.jl `pl_thread_exit1_va`; exception granted by audit D-1167 (2)). The kernel is built without threads (D-0716), and upstream
   defines `thread_exit/1` only under `O_PLMT`: at swipl-devel `af9e2e7e` its `PRED_DEF` is pl-thread.c:9345, inside `#ifdef O_PLMT` (:9341, closed at :9385); the `PRED_IMPL` (:3217) is inside `#ifdef O_PLMT` (:3033),
@@ -8870,7 +8870,7 @@ pl-global.h:892-899 (`LD->reload`). Plan and rulings: evidence/LB6/plan.md and h
   `source_file_property`) are LB6b's too; LB6a's rows are white-box (Julia calls on a hand-built reload context), each marked UNVERIFIED on the kernel.
 - **DIVERGES (each in a comment at its site):**
   - *representation, owner TH1:* `gd.reload_generation` (a field of `PL_global_data`) stands in for `LD->reload.generation` and is its ONLY copy (audit D-0416 item 3; the local data has
-    no such field). A function that has the database reads it directly (`hasClausesDefinition` and so `isDefinedProcedure`, `_hasLocalClausesDefinition`, `num_visible_clauses`,
+    no such field). A function that has the database reads it directly (`hasClausesDefinition` and so `isDefinedProcedure`, `num_visible_clauses`,
     `getClauses`, `setDefaultSupervisor`); one that has the local data reads it through `ld.GD` (`visibleClause`/`visibleClauseCNT` with `ld`, `firstClause!`, `nextClause!`, which
     refresh the index context from it at every entry, D-0415 item 1). `startReconsultFile` writes it; `endReconsult` (LB6b) must clear it. `LD->reload.nesting` stays in the local data (`ld.reload_nesting`). `GEN_RELOAD = GEN_MAX-1` is the value of upstream's non-threaded
     branch (pl-srcfile.c:896); the per-thread value is TH1's. Thread-local predicates (`P_THREAD_LOCAL` arms) are TH1's; no lock, no `acquire_def`/`release_def`.
