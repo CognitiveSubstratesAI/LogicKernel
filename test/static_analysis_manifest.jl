@@ -853,6 +853,14 @@ function _manifest_index(T)
         (LK.get_message_queue_unlocked, Tuple{LD, Int}, false),
         (LK.get_message_queue, Tuple{LD, Int}, false),
         (LK.release_message_queue, Tuple{LK.message_queue{T}}, false),
+        # THR-T5 — the deadline options (src/pl-thread.jl; OPT_DOUBLE in src/os/pl-option.jl)
+        (LK.process_deadline_options, Tuple{LD, Int, Bool}, false),
+        (LK.process_deadline_options, Tuple{LD, Int}, false),
+        (
+            LK.PL_scan_options,
+            Tuple{LD, Int64, Int64, String, typeof(LK.timeout_options)},
+            false
+        ),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),

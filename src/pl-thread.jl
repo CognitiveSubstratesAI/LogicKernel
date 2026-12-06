@@ -1625,3 +1625,95 @@ function release_message_queue(queue::message_queue)::Nothing
     end
     return nothing
 end
+
+# ── the deadline options (pl-thread.c:5236-5345 at the pin; design evidence/THREADS-SCOPE/core_design.md row R11 (b)) ──────────
+#
+# Since THR-T5: `OPT_DOUBLE` is read by `PL_scan_options` (src/os/pl-option.jl), so `process_deadline_options` has upstream's call shape. The
+# callers of upstream (thread_send_message/3, thread_get_message/3, thread_wait/2) are later rows.
+
+# PORT: pl-thread.c timeout_options
+"The option table of thread_send_message/3 and thread_get_message/3: `timeout(Secs)` and `deadline(Time)` as floats, `signals(Bool or Secs)` as a term (pl-thread.c)."
+const timeout_options = (
+    PL_option_t(:timeout, OPT_DOUBLE),
+    PL_option_t(:deadline, OPT_DOUBLE),
+    PL_option_t(:signals, OPT_TERM),
+)
+
+# PORT: pl-thread.c DBL_MAX
+# (pl-thread.c:5243-5245 at the pin: `#define DBL_MAX 1.7976931348623158e+308` when `<float.h>` has none)
+"The largest finite double: the value of a `timeout` or `deadline` option that was not given (pl-thread.c)."
+const DBL_MAX = floatmax(Float64)
+
+# PORT: pl-thread.c process_deadline_options
+# (pl-thread.c:5276-5345 at the pin)
+# DIVERGES: the Float64 fold (see the timespec helpers) and the return of the answer: upstream returns a Boolean and writes `*pts` (the deadline,
+# `NULL` for none) and `*prs` (the retry interval: `NULL`, `RETRY_BLOCK` or the timespec of `signals(F)`); here the answer is the tuple
+# `(ok, deadline, retry)`, `ok` false to fail (or with an exception raised), `deadline` and `retry` a `Union{Nothing, Float64}` as
+# `get_message!` and `queue_message!` take them (`nothing`: NULL, `RETRY_BLOCK`: -1.0). The tuple form is j1's; its `Inf` for none is `nothing` here,
+# because the queue code of this chain takes `nothing`. The scratch timespecs `ts` and `rs` are not arguments. `want_retry` is `rs != NULL`:
+# thread_wait/2 passes `NULL` and then the `signals` option is not read.
+"""
+    process_deadline_options(ld, options, want_retry = true) -> (ok, deadline, retry)
+
+The `timeout`, `deadline` and `signals` options of thread_send_message/3 and thread_get_message/3 (pl-thread.c): the earlier of the deadline
+and `now + timeout` (`nothing`: wait for ever; `timeout(0)` is the time of the call), the retry interval of `signals(Bool or Secs)`.
+`ok` is false to fail: a deadline in the past, a negative timeout. A bad option or a bad `signals` value raises, `ok` false.
+"""
+function process_deadline_options(
+    ld::PL_local_data{T}, options::term_t, want_retry::Bool = true
+)::Tuple{Bool, Union{Nothing, Float64}, Union{Nothing, Float64}} where {T}
+    vals = PL_scan_options(ld, options, 0, "timeout_option", timeout_options)
+    vals === nothing && return (false, nothing, nothing)
+    tmo::Float64 = vals[1] === nothing ? DBL_MAX : vals[1]::Float64
+    dlo::Float64 = vals[2] === nothing ? DBL_MAX : vals[2]::Float64
+    sigo::Int = vals[3] === nothing ? 0 : vals[3]::Int          # term_t sigo = 0
+
+    prs::Union{Nothing, Float64} = nothing
+    if want_retry                                               # if ( rs )
+        if sigo == 0
+            prs = nothing
+        else
+            sigb = PL_get_bool(ld, sigo)
+            if sigb !== nothing
+                prs = sigb ? nothing : RETRY_BLOCK
+            else
+                sigf = PL_get_float(ld, sigo)
+                if sigf !== nothing && sigf > 0.0
+                    prs = timespec_set_dbl(sigf)
+                else
+                    PL_domain_error(ld, "signal_option", sigo)
+                    return (false, nothing, nothing)
+                end
+            end
+        end
+    end
+
+    now = get_current_timespec()
+
+    dlop::Union{Nothing, Float64} = nothing
+    deadline = 0.0
+    if dlo != DBL_MAX
+        deadline = timespec_set_dbl(dlo)
+        dlop = deadline
+
+        if timespec_cmp(deadline, now) < 0                      # if deadline in the past...
+            return (false, nothing, nothing)                    # ... then FAIL
+        end
+    end
+
+    # timeout option is processed exactly as if the deadline was set to now + timeout.
+    if tmo != DBL_MAX
+        if tmo > 0.0
+            timeout = timespec_add_double(now, tmo)
+            if dlop === nothing || timespec_cmp(timeout, deadline) < 0
+                dlop = timeout
+            end
+        elseif tmo == 0.0
+            dlop = now                                          # scan once
+        else                                                    # if timeout is negative ...
+            return (false, nothing, nothing)                    # ... then FAIL
+        end
+    end
+
+    return (true, dlop, prs)
+end
