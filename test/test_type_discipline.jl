@@ -256,10 +256,20 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         end
     end
 
-    @testset "no abstractly typed struct field in LogicKernel" begin
-        bad = nonconcrete_fields(LogicKernel)
-        isempty(bad) || foreach(b -> println(stderr, "  abstract field: ", b), bad)
+    @testset "no abstractly typed struct field in LogicKernel beyond the named allowlist" begin
+        bad = abstract_fields_beyond(LogicKernel)
+        isempty(bad) || foreach(b -> println(stderr, "  ", b), bad)
         @test isempty(bad)
+        # both sides non-empty, through the one extractor: the tree has exactly the listed fields
+        found = nonconcrete_fields(LogicKernel)
+        @test length(found) == 1
+        @test sort!([first(split(f, "::")) for f in found]) ==
+            sort!(collect(keys(ABSTRACT_FIELD_ALLOWED)))
+        @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) == ["PL_thread_info.thread_data"]
+        @test all(
+            v -> length(v[1]) > 5 && length(v[2]) > 20, values(ABSTRACT_FIELD_ALLOWED)
+        )  # a type and a cycle each
+        @test isempty(ANY_ALLOWED)                                              # `Any` stays unlisted
     end
 
     @testset "no unchecked memory access in src beyond the allowlist" begin
@@ -310,6 +320,43 @@ const _TD_UNCHECKED_ALLOWED = Dict(
             "Bad1.a::Any", "Bad2.b::Real", "Bad3.c::Vector",
             "Bad4.d::Union{Char, Float64, Int64, String, Symbol}"
         ]
+    end
+
+    @testset "fixture: the abstract-field allowlist fails a fifth field, a stale entry and a changed type" begin
+        fx = Base.include_string(Module(:TDHost2), _TD_FIELD_FIXTURE)
+        ty4 = "Union{Char, Float64, Int64, String, Symbol}"
+        all4 = Dict(
+            "Bad1.a" => ("Any", "a planted abstract field of the fixture"),
+            "Bad2.b" => ("Real", "a planted abstract field of the fixture"),
+            "Bad3.c" => ("Vector", "a planted abstract field of the fixture"),
+            "Bad4.d" => (ty4, "a planted wide union of the fixture")
+        )
+        @test nonconcrete_fields(fx) != String[]                       # the extractor's side is non-empty
+        @test abstract_fields_beyond(fx, all4) == String[]
+        # a fifth, unlisted abstract field: the same fixture with one entry taken off the list
+        @test abstract_fields_beyond(fx, delete!(copy(all4), "Bad4.d")) ==
+            ["abstract field: Bad4.d::" * ty4]
+        @test abstract_fields_beyond(fx, Dict{String, Tuple{String, String}}()) == [
+            "abstract field: Bad1.a::Any", "abstract field: Bad2.b::Real",
+            "abstract field: Bad3.c::Vector", "abstract field: Bad4.d::" * ty4
+        ]
+        # a stale entry: the field is gone (Bad9.z), or is no longer abstract (Good.e::Int)
+        gone = merge(
+            all4, Dict("Bad9.z" => ("Any", "a listed field that is no longer there"))
+        )
+        @test abstract_fields_beyond(fx, gone) ==
+            ["Bad9.z: listed, but not an abstract field of the module"]
+        conc = merge(
+            all4, Dict("Good.e" => ("Int64", "a listed field that is now concrete"))
+        )
+        @test abstract_fields_beyond(fx, conc) ==
+            ["Good.e: listed, but not an abstract field of the module"]
+        # a listed field whose declared type changed
+        chg = merge(
+            all4, Dict("Bad2.b" => ("Number", "a planted abstract field of the fixture"))
+        )
+        @test abstract_fields_beyond(fx, chg) ==
+            ["Bad2.b: declared Real, the allowlist says Number"]
     end
 end
 

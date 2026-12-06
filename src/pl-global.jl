@@ -280,6 +280,7 @@ mutable struct PL_global_data{T}
     statistics_threads_created::Int                             # statistics.threads_created: starts at 1, the main thread (pl-thread.c:952; TH1-B)
     statistics_threads_finished::Int                            # statistics.threads_finished: starts at 0 (pl-thread.c:953; TH1-B)
     const mutexes::Vector{counting_mutex}                       # _PL_mutexes[]: the L_* lock table, indexed by id + 1 (pl-thread.c:302; DIVERGES, TH1-B: one table per database)
+    const thread::thread_state{T}                               # thread: the thread table: the records by id, the id counters, the alias table (pl-global.h; THR-T2)
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with
@@ -846,6 +847,11 @@ end
 # queued `thread_signal/2` goals, `thread_sig` above), appended last. Only the owning thread writes `critical` (a plain count); the alert
 # fields are written by the owner and read by the thread that alerts it, under L_ALERT as upstream's.
 # `thread_sig` (pl-thread.c:3624-3630) is defined here because the local data holds its queue.
+# Since THR-T2: `thread_info` (`LD->thread.info`, pl-global.h:872), appended last, and `PL_global_data.thread` (`GD->thread`, the thread table,
+# `thread_state`, src/pl-incl.jl). A new local data names the main thread's record, `gd.thread.infos[1]`, which `initPrologThreads!`
+# makes with the database; `alloc_thread` (src/pl-thread.jl) makes a record and a local data of its own. DIVERGES: every local data
+# made by `PL_local_data{T}(gd)` names the same record (upstream: one local data per thread), so two engines of one database are both
+# thread 1 until `alloc_thread` makes the second; nothing enforces one engine per record.
 """
     PL_local_data{T}(gd)
 
@@ -1025,6 +1031,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     thread_alert_cond::Union{Nothing, Threads.Condition}        # thread.alert.obj: the condition it waits on (nothing: none; DIVERGES: not the queue; THR-T1)
     thread_sig_head::Union{Nothing, thread_sig{T}}              # thread.sig_head: the first queued thread signal (nothing: none; THR-T1)
     thread_sig_tail::Union{Nothing, thread_sig{T}}              # thread.sig_tail: the last queued thread signal (THR-T1)
+    thread_info::PL_thread_info{T}                              # thread.info: the record of the thread this local data belongs to (main thread's until a thread is made; THR-T2)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1165,7 +1172,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0,                                      # thread.alert.type: nothing (THR-T1)
         nothing,                                # thread.alert.obj: none (THR-T1)
         nothing,                                # thread.sig_head: no queued signal (THR-T1)
-        nothing                                 # thread.sig_tail (THR-T1)
+        nothing,                                # thread.sig_tail (THR-T1)
+        gd.thread.infos[1]::PL_thread_info{T}   # thread.info: the main thread's record (`initPrologThreads!`, made with the database; THR-T2)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)

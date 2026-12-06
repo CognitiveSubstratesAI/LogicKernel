@@ -169,6 +169,55 @@ function nonconcrete_fields(mod::Module; placeholder::Type=Int64)::Vector{String
     return out
 end
 
+# THE NAMED ALLOWLIST of abstractly typed struct fields (audit D-1282 (1)): `"struct.field" => (declared type, the cycle it
+# breaks)`, exactly the fields below, no wildcard and no per-struct blanket. A struct that is concrete in every other field
+# cannot name a type that is defined after it, so the cycle of concrete types is cut with the abstract supertype (Julia's
+# forward reference); each read of such a field in src/ is narrowed (typeassert, `isa`, a test against `nothing`) before use.
+# `ANY_ALLOWED` stays empty: this is a separate table, and no field may be typed `Any`.
+const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
+    "PL_thread_info.thread_data" => (
+        "Union{Nothing, AbstractLocalData}",
+        "cycle PL_global_data{T}.thread -> thread_state -> PL_thread_info -> PL_local_data{T}.GD -> PL_global_data"
+    )
+)
+
+"""
+    abstract_fields_beyond(mod, allowed = ABSTRACT_FIELD_ALLOWED; placeholder = Int64) -> Vector{String}
+
+The violations of the abstract-field rule in `mod` against the named allowlist `allowed`, found through the same extractor
+`nonconcrete_fields` finds them with: `"abstract field: struct.field::T"` for an abstract field the list does not name, a line
+for a listed field whose declared type differs from the list's, and `"struct.field: listed, but not an abstract field of the
+module"` for a listed entry whose field is gone or no longer abstract (a stale entry is a guard that cannot fail).
+"""
+function abstract_fields_beyond(
+    mod::Module, allowed::Dict{String, Tuple{String, String}}=ABSTRACT_FIELD_ALLOWED;
+    placeholder::Type=Int64
+)::Vector{String}
+    out = String[]
+    found = Dict{String, String}()
+    for b in nonconcrete_fields(mod; placeholder)
+        parts = split(b, "::"; limit=2)
+        if length(parts) != 2                      # "T: cannot instantiate ...": not a field line, never allowed
+            push!(out, "abstract field: $b")
+            continue
+        end
+        key, ty = String(parts[1]), replace(String(parts[2]), string(mod) * "." => "")
+        found[key] = ty
+        haskey(allowed, key) || push!(out, "abstract field: $key::$ty")
+    end
+    for key in sort!(collect(keys(allowed)))
+        if !haskey(found, key)
+            push!(out, "$key: listed, but not an abstract field of the module")
+        elseif found[key] != allowed[key][1]
+            push!(
+                out,
+                "$key: declared $(found[key]), the allowlist says $(allowed[key][1])"
+            )
+        end
+    end
+    return out
+end
+
 """
 Every method `mod` defines — its own functions AND its methods on functions it does not own (Base
 `show`, `==`, `hash`, …) — found by walking the global method table, so none can be missed by a
