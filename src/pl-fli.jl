@@ -1263,6 +1263,29 @@ function pl_garbage_collect_atoms0(ld::PL_local_data{T})::foreign_t where {T}
     return FTRUE
 end
 
+# PORT: pl-atom.c pl_atom_hashstat
+# (FRG("$atom_hashstat", 2, pl_atom_hashstat, 0), pl-ext.c:167 at the pin; pl-atom.c:1938-1958)
+# DIVERGES: placed after the FLI it calls (pl-atom.jl is loaded before `PL_local_data`); the table is the database's
+# (`ld.atoms`, upstream's `GD->atoms`) and `acquire_atom_table`/`release_atom_table` are plain reads (single thread: the
+# table is never replaced under a reader, see src/pl-atom.jl); the chain of bucket `i` is walked as upstream walks it.
+"`'\$atom_hashstat'(+Index, -Count)`: the length of the chain of hash bucket `Index` of the atom table (pl-atom.c)."
+function pl_atom_hashstat(ld::PL_local_data{T}, idx::term_t, n::term_t)::foreign_t where {T}
+    table, buckets = ld.atoms.table.table, ld.atoms.table.buckets    # acquire_atom_table(table, buckets)
+
+    i = PL_get_long(ld, idx)
+    if i === nothing || i < 0 || i >= buckets
+        return FFALSE                                       # release_atom_table(); fail
+    end
+    m = 0
+    a = table[i + 1]
+    while a !== nothing
+        m += 1
+        a = a.next
+    end
+
+    return PL_unify_integer(ld, n, m) ? FTRUE : FFALSE      # release_atom_table()
+end
+
 # ORIGINAL: pl-atom.c BeginPredDefs(atom) as PL_predicates_from_atom
 # DIVERGES: the entries ported (`current_blob/2`, `blob/2`), in upstream's order.
 "pl-atom.c's registration table (`BeginPredDefs(atom)`): the ported entries."
