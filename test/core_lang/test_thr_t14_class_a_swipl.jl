@@ -48,9 +48,19 @@ const _CREATE3 = LK.pl_thread_create3_va
 const _SEND2 = LK.pl_thread_send_message2_va
 const _LDEFS = LK.pl_local_definitions2_va
 
-_ended(info)::Bool =
-    timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
-    !istaskfailed(info.tid::Task)
+function _ended(info)::Bool
+    ok = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok
+    if ok && istaskfailed(info.tid::Task)
+        # T14DIAG: the exception a failed thread task died of (CI: `_ended` sees a failed task, the cause is not in the log)
+        println(
+            "T14DIAG _ended: tid=",
+            info.pl_tid,
+            " failed with ",
+            sprint(showerror, (info.tid::Task).result)
+        )
+    end
+    return ok && !istaskfailed(info.tid::Task)
+end
 _opts(xs::_R...) = _rlist(xs...)
 
 # T14DIAG (wip/thr-t18e): why does a thread of these rows end early in the CI shard (alone it never does)? Prints the state of a record that is
@@ -65,7 +75,7 @@ function _diag(label::String, info)
         " task_done=", t isa Task ? istaskdone(t) : "n/a",
         " task_failed=", t isa Task ? istaskfailed(t) : "n/a",
         " result=", t isa Task && istaskdone(t) ? sprint(show, t.result) : "-",
-        " nthreads=", Threads.nthreads(),
+        " nthreads=", Threads.nthreads()
     )
     return nothing
 end
@@ -199,7 +209,8 @@ end
     d0 = LK.getLocalProcDefinition(gd, ld, def)
     d1 = LK.getLocalProcDefinition(gd, t1, def)
     d2 = LK.getLocalProcDefinition(gd, t2, def)
-    _diag("r04 w1", i1); _diag("r04 w2", i2)
+    _diag("r04 w1", i1)
+    _diag("r04 w2", i2)
     @test d0 !== d1 && d1 !== d2 && d0 !== d2 && all(d -> d !== def, (d0, d1, d2))
     @test LK.getLocalProcDefinition(gd, t1, def) === d1 &&
         LK.getLocalProcDefinition(gd, t2, def) === d2
