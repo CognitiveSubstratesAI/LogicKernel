@@ -15,6 +15,7 @@
 #     the blob types' ranks (text 1, then wide text, reserved 0).
 #   * ATOM_RESERVE_BATCH is upstream's 64 (a literal pin; DEFERRED KILL, owner ATOM1: no code reads it), and a non-unique blob
 #     is never in the hash table (PIN1 step C commit 5, fde0211d).
+#   * CLAATOM (end of file): ATOM_REF_COUNT, is_volatile_atom, atom_space, `$atom_hashstat/2`, `$atom_references/2`, is_identifier_text.
 # NOT HERE, with stage C (when terms are read through the table): the swipl differentials of the
 # L1 plan's A list (`[] == '[]'`, the standard order by text, the character 0 in atom built-ins) and
 # the BLOB atoms of grounded host values.
@@ -266,4 +267,238 @@ end
     )
     @test w == LK.textToAtom(gd.atoms, wide) && _at_atom(gd.atoms, w).type === LK.ucs_atom
     LK.PL_close_foreign_frame(ld, fid)
+end
+
+# ── CLAATOM: the class-A rows of pl-atom.c (ATOM_REF_COUNT, is_volatile_atom, atom_space,
+# `$atom_hashstat/2`, `$atom_references/2`) and `is_identifier_text` (os/pl-text.jl). Expected values come from swipl
+# 10.1.20 (the pin's build) where it can be asked; what it cannot answer is said in the testset. ──────────────────
+
+@testset "ATOM_REF_COUNT masks the state bits off the references word (pl-incl.h)" begin
+    flags = LK.ATOM_VALID_REFERENCE | LK.ATOM_RESERVED_REFERENCE
+    @test LK.ATOM_REF_COUNT(UInt32(1) | flags) == 1
+    @test LK.ATOM_REF_COUNT(flags) == 0
+    @test LK.ATOM_REF_COUNT(UInt32(0)) == 0
+    @test LK.ATOM_REF_COUNT(UInt32(12345) | flags) == 12345
+    @test LK.ATOM_REF_COUNT_MASK == ~LK.ATOM_STATE_MASK
+    atoms = _at_table()
+    @test LK.ATOM_REF_COUNT(_at_atom(atoms, LK.builtin_atom("text")).references) == 0     # built-in: no count
+    n = LK.lookupAtom(atoms, _at_bytes("lk_ref_count_probe"))
+    @test LK.ATOM_REF_COUNT(_at_atom(atoms, n).references) == 1                           # looked up: one
+end
+
+@testset "is_volatile_atom: only an atom above the built-ins with no references (pl-atom.c)" begin
+    atoms = _at_table()
+    @test !LK.is_volatile_atom(atoms, LK.builtin_atom("text"))
+    @test !LK.is_volatile_atom(atoms, LK.builtin_atom("nil"))
+    @test !LK.is_volatile_atom(atoms, (UInt64(1) << LK.LMASK_BITS) | LK.TAG_ATOM)         # the empty atom, index 1
+    # `index >= builtin` is the test: the first atom past the built-ins
+    n = LK.lookupAtom(atoms, _at_bytes("lk_volatile_probe"))
+    @test LK.indexAtom(n) >= atoms.builtin
+    @test !LK.is_volatile_atom(atoms, n)                                    # references != 0
+    a = _at_atom(atoms, n)
+    saved = a.references
+    a.references = UInt32(0)
+    @test LK.is_volatile_atom(atoms, n)
+    a.references = saved
+    @test !LK.is_volatile_atom(atoms, n)
+    # a built-in atom with references 0 is still not volatile (index < builtin)
+    b = _at_atom(atoms, LK.builtin_atom("text"))
+    bsaved = b.references
+    b.references = UInt32(0)
+    @test !LK.is_volatile_atom(atoms, LK.builtin_atom("text"))
+    b.references = bsaved
+end
+
+# The independent computation: swipl's formula (pl-atom.c atom_space) written afresh in the test from the table's own
+# fields, with `1 << (63 - leading_zeros(h))` for `MSB(h)`. swipl's own `statistics(atom_space, N)` is NOT comparable: it
+# counts its C layout over a different atom set (its 10.1.20 build holds more atoms), so only the formula is pinned.
+function _at_space(atoms)
+    top = 1 << (63 - leading_zeros(atoms.highest))
+    data = 0
+    for i in 1:(atoms.highest - 1)
+        a = LK.fetchAtomArray(atoms, i)
+        (a.references & LK.ATOM_VALID_REFERENCE) != 0 && (data += a.length)
+    end
+    return 2 * top * 48 + atoms.table.buckets * 8 + data
+end
+
+@testset "atom_space: the C layout's byte count over the table's own atoms (pl-atom.c)" begin
+    atoms = _at_table()
+    @test LK.ATOM_STRUCT_SIZE == 48 && LK.ATOM_POINTER_SIZE == 8
+    @test LK.atom_space(atoms) == _at_space(atoms) > 0
+    # one new atom of a 21-byte name, no block boundary (highest 1067 -> 1068 stays in 1024..2047) and no rehash
+    name = "lk_atom_space_probe_ab"
+    before = LK.atom_space(atoms)
+    buckets = atoms.table.buckets
+    h = atoms.highest
+    n = LK.lookupAtom(atoms, _at_bytes(name))
+    @test atoms.highest == h + 1 && atoms.table.buckets == buckets
+    @test _at_atom(atoms, n).length == ncodeunits(name)
+    @test LK.atom_space(atoms) == before + ncodeunits(name)                 # grows by exactly the text's length
+    @test LK.atom_space(atoms) == _at_space(atoms)
+    # an atom that is no longer valid is not counted
+    a = _at_atom(atoms, n)
+    saved = a.references
+    a.references = UInt32(0)
+    @test LK.atom_space(atoms) == before
+    a.references = saved
+    # past a block boundary the array term doubles: fill up to highest = 2048 (each fill name is 20+ bytes)
+    for i in 1:(2048 - atoms.highest)
+        LK.lookupAtom(atoms, _at_bytes("lk_atom_space_fill_$i"))
+    end
+    @test atoms.highest == 2048 && LK.atom_space(atoms) == _at_space(atoms)
+    @test LK.atom_space(atoms) > before + 980 * 20                  # grew by the texts and the doubled array
+end
+
+# $atom_hashstat/2, called directly on the engine and through its `system` procedure. swipl 10.1.20:
+# `'$atom_hashstat'(0, N)` gives an integer; -1 fails; `a` fails; its bucket layout (and so each N) differs from this
+# table's, so only the invariants of the table are pinned: the chain lengths are the table's own.
+function _at_call2(gd, ld, name::String, put1::Function)
+    T = LK.DefaultTerm
+    proc = LK.isCurrentProcedure(
+        LK.sym_key(mk_sym(T, Symbol(name))), 2, LK.MODULE_system(gd)
+    )
+    proc === nothing && return (:noproc, nothing, nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, 2)
+    put1(a)
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
+    rc = LK.PL_next_solution(gd, ld, qid)
+    n = rc == LK.PL_S_LAST ? LK.PL_get_integer(ld, a + 1) : nothing
+    ex = if rc == LK.PL_S_EXCEPTION
+        LK.export_cells(ld, LK.cell_export{T}(), -(LK.PL_exception(ld, qid) + 1))
+    else
+        nothing
+    end
+    LK.PL_close_query(ld, qid)
+    LK.PL_close_foreign_frame(ld, fid)
+    return (rc, n, ex)
+end
+
+@testset "\$atom_hashstat/2: every bucket's chain length; they sum to the atom count" begin
+    T = LK.DefaultTerm
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    for i in 1:50                                                   # some non-built-in atoms too
+        LK.lookupAtom(gd.atoms, _at_bytes("lk_hashstat_probe_$i"))
+    end
+    atoms = gd.atoms
+    buckets = atoms.table.buckets
+    fid = LK.PL_open_foreign_frame(ld)
+    t = LK.PL_new_term_refs(ld, 2)
+    total = 0
+    allmatch = true
+    for i in 0:(buckets - 1)
+        LK.PL_put_integer(ld, t, i)
+        LK.PL_put_variable(ld, t + 1)
+        rc = LK.pl_atom_hashstat(ld, t, t + 1)
+        n = LK.PL_get_integer(ld, t + 1)
+        len = 0
+        a = atoms.table.table[i + 1]
+        while a !== nothing
+            len += 1
+            a = a.next
+        end
+        allmatch &= rc == LK.FTRUE && n == len
+        total += n === nothing ? 0 : n
+    end
+    @test allmatch                                                  # each N is that bucket's chain length
+    # every atom of a unique blob type is on a chain (a database's start-up may add atoms beyond the 1066 built-ins and
+    # the 50 above, hence no literal total)
+    @test total == _at_chained(atoms) && 1066 + 50 <= total <= atoms.statistics_atoms
+    # out of range and not an integer: fail (swipl 10.1.20: -1 fails, `a` fails)
+    for put in (t -> LK.PL_put_integer(ld, t, -1), t -> LK.PL_put_integer(ld, t, buckets),
+        t -> LK.PL_put_atom(ld, t, mk_sym(T, :a)))
+        put(t)
+        LK.PL_put_variable(ld, t + 1)
+        @test LK.pl_atom_hashstat(ld, t, t + 1) == LK.FFALSE
+    end
+    LK.PL_close_foreign_frame(ld, fid)
+    # through the system procedure: the registration `FRG("$atom_hashstat", 2, ...)` of pl-ext.c:167
+    rc, n, _ = _at_call2(gd, ld, "\$atom_hashstat", a -> LK.PL_put_integer(ld, a, 0))
+    @test rc == LK.PL_S_LAST && n isa Int && n >= 0
+    @test n == (let k = 0, a = atoms.table.table[1]
+        while a !== nothing
+            k += 1
+            a = a.next
+        end
+        k
+    end)
+    rc, _, _ = _at_call2(gd, ld, "\$atom_hashstat", a -> LK.PL_put_integer(ld, a, -1))
+    @test rc == LK.PL_S_FALSE
+end
+
+# $atom_references/2. swipl 10.1.20: `catch('$atom_references'(f(x),_),error(E,_),true)` gives type_error(atom,f(x)); an
+# unbound atom gives instantiation_error; a string gives type_error(atom,"s"). DIVERGES, pinned: the count is the table's
+# `references` word (1 for a looked-up atom: no register_atom/unregister_atom bookkeeping, and nothing calls it), where
+# swipl counts its registered references (0 for `foo` in a fresh toplevel query), so the number is not comparable.
+@testset "\$atom_references/2: the references word; type_error(atom, X) for a non-atom (pl-atom.c)" begin
+    T = LK.DefaultTerm
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    t = LK.PL_new_term_refs(ld, 2)
+    LK.PL_put_atom(ld, t, mk_sym(T, :lk_refs_probe))
+    @test LK.pl_atom_references2_va(ld, t, 2, ctx) == LK.FTRUE
+    @test LK.PL_get_integer(ld, t + 1) == 1
+    LK.PL_put_variable(ld, t + 1)
+    LK.PL_put_atom(ld, t, mk_sym(T, :text))                         # a built-in atom: no count
+    @test LK.pl_atom_references2_va(ld, t, 2, ctx) == LK.FTRUE
+    @test LK.PL_get_integer(ld, t + 1) == 0
+    LK.PL_close_foreign_frame(ld, fid)
+    # through the system procedure (registration in `PL_predicates_from_atom`) and the error cases, read as swipl's
+    rc, n, _ = _at_call2(
+        gd, ld, "\$atom_references", a -> LK.PL_put_atom(ld, a, mk_sym(T, :lk_refs_probe))
+    )
+    @test rc == LK.PL_S_LAST && n == 1
+    fx = mk_expr(T, T[mk_sym(T, :f), mk_sym(T, :x)])
+    rc, _, ex = _at_call2(gd, ld, "\$atom_references", a -> LK.putSlotValue!(ld, a + 1, fx))
+    @test rc == LK.PL_S_EXCEPTION && ex !== nothing
+    formal = LK.child(ex, 2)                                        # error(Formal, _)
+    @test LK.nchildren(formal) == 3
+    @test LK.sym_key(LK.child(formal, 1)) == LK.sym_key(mk_sym(T, :type_error))
+    @test LK.sym_key(LK.child(formal, 2)) == LK.sym_key(mk_sym(T, :atom))
+    @test LK.nchildren(LK.child(formal, 3)) == 2                    # f(x)
+    rc, _, ex = _at_call2(gd, ld, "\$atom_references", a -> LK.PL_put_variable(ld, a))
+    @test rc == LK.PL_S_EXCEPTION                                   # swipl: instantiation_error
+    @test LK.sym_key(LK.child(ex, 2)) == LK.sym_key(mk_sym(T, :instantiation_error))
+end
+
+# is_identifier_text. Expected values: swipl's `code_type(C, prolog_atom_start)` / `prolog_identifier_continue` (the two
+# tables this function walks): 0'a y y, 0'A n y, 0'_ n y, 0'1 n y, 0'  n n, 0x101 y y, 0xE9 y y, 0xC9 n y (asked
+# of swipl 10.1.20). swipl has no predicate for `is_identifier_text` itself (static, used by atom completion).
+@testset "is_identifier_text: atom-start first, identifier-continue after, empty is false (pl-atom.c)" begin
+    latin1(s) = LK.PL_chars_t(Vector{UInt8}(codeunits(s)), ncodeunits(s), LK.ENC_ISO_LATIN_1, true)
+    latin1(b::Vector{UInt8}) = LK.PL_chars_t(b, length(b), LK.ENC_ISO_LATIN_1, true)
+    wide(cs) = LK.PL_chars_t(
+        Vector{UInt8}(reinterpret(UInt8, UInt32[cs...])), length(cs), LK.ENC_WCHAR, true
+    )
+    @test LK.is_identifier_text(latin1("abc_1"))
+    @test LK.is_identifier_text(latin1("a"))
+    @test !LK.is_identifier_text(latin1("Abc"))                     # upper case starts a variable
+    @test !LK.is_identifier_text(latin1("_a"))                      # so does _
+    @test !LK.is_identifier_text(latin1(""))                        # length 0
+    @test !LK.is_identifier_text(latin1("a b"))                     # a blank is no continue character
+    @test !LK.is_identifier_text(latin1("1a"))                      # a digit does not start
+    @test LK.is_identifier_text(latin1("aA_1"))                     # upper case continues
+    @test LK.is_identifier_text(latin1(UInt8[0xe9, 0x61]))          # U+00E9 starts, as swipl says
+    @test !LK.is_identifier_text(latin1(UInt8[0xc9, 0x61]))         # U+00C9 is upper case: no start
+    @test LK.is_identifier_text(wide([0x61, 0x101]))
+    @test LK.is_identifier_text(wide([0x101]))
+    @test LK.is_identifier_text(wide([0x101, 0x41, 0x5f]))
+    @test !LK.is_identifier_text(wide([0x41, 0x101]))
+    @test !LK.is_identifier_text(wide([0x61, 0x20, 0x101]))
+    @test !LK.is_identifier_text(wide(UInt32[]))
+    # the same chars through the callees the C text calls, so the pin is the table and not the loop
+    for c in (0x61, 0x41, 0x5f, 0x31, 0x20, 0x101, 0xe9, 0xc9)
+        @test LK.is_identifier_text(wide([c, 0x61])) == LK.f_is_prolog_atom_start(Int(c))
+        @test LK.is_identifier_text(wide([0x61, c])) == LK.f_is_prolog_identifier_continue(Int(c))
+    end
+    # a UTF-8 text is not canonical (PL_chars_t): upstream asserts
+    @test_throws AssertionError LK.is_identifier_text(
+        LK.PL_chars_t(UInt8[0x61], 1, LK.ENC_UTF8, false)
+    )
 end
