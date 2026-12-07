@@ -4773,7 +4773,8 @@ end
 # PORT: pl-prims.c swi_statistics
 # DIVERGES: the key is its Symbol; the number is written to `v` and the result is 1, or -1 for an unknown key
 # (upstream's `succeed` and -1). `c_stack` is 0 (`CStackSize()` has no answer for a Julia task), `atom_space`
-# and `functor_space` 0 (no byte accounting of the tables), `threads` 1 and `threads_created` 1 (the
+# is `atom_space(ld.atoms)` (the C layout's byte count over this table's atoms, MEMORY-DIVERGES, see src/pl-atom.jl: not
+# swipl's number) and `functor_space` 0 (no byte accounting of the functor table), `threads` 1 and `threads_created` 1 (the
 # one thread; upstream's O_PLMT counters give the same at startup), `engines` and `engines_created` 0,
 # `thread_cputime` 0.0, `threads_peak` 0; `indexes_created` and `indexes_destroyed` 0 (not counted); `warnings` and
 # `errors` are upstream's, the database's `statistics_warnings` and `statistics_errors`; `table_space_used` is the size of `ld.tabling.node_pool` (0 without one, since TAB1 TB0: the pool is charged by
@@ -4825,7 +4826,7 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
     elseif key === :atoms                       # atoms
         v.i = ld.atoms.statistics_atoms
     elseif key === :atom_space
-        v.i = 0
+        v.i = atom_space(ld.atoms)              # the C layout's byte count over the table (CLAATOM)
     elseif key === :functors                    # functors
         v.i = ld.functors.statistics_functors
     elseif key === :functor_space
