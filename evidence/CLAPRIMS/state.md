@@ -38,7 +38,15 @@ NEEDS A RULING: none.
 
 ## Pieces
 1. code + manifest rows: src/pl-prims.jl (pl_term_id2_va after pl_same_term2_va; pl_var_number2_va, pl_unbind_template1_va after pl_numbervars4_va; 3 PL_extension rows in PL_predicates_from_prims in the C table order) and test/static_analysis_manifest.jl (3 names appended to the pl_term_multitons2_va group, (LD, Int, Int, foreign_context{T})).
-2. tests: see below once written.
+2. tests (commit 2): test/core_lang/test_term_id_var_number_swipl.jl: 38 rows in one swipl differential (`_rswipl`, rules_common.jl driver) plus the
+   kernel-side pins of swipl 10.1.20 (probed 2026-12-07 with the same program: every pin is swipl's answer), plus a big-integer testset on a BigInt term type
+   (`var_number('$VAR'(2**70), N)`). `'$term_id'`'s number is a position, so rows compare equal/different/integer/non-negative only.
+   QUEUED FOR THE WARM SLOT: `tools/warm.sh file test/core_lang/test_term_id_var_number_swipl.jl` on all three term types, plus
+   `tools/pkgtest_way.sh test/core_lang/test_term_id_var_number_swipl.jl` (D-0222), test/test_type_discipline.jl, `tools/warm.sh check`.
+   Rows most likely to fail first on the kernel (UNRUN): ub_roundtrip (needs `=..` to make REFERENCE arguments into the term's variables, as upstream's
+   term_variables + `=..`), ub_nil (needs `[]` to read as an atom word), vn_nil, ub_zero_arity (`v()`).
+3. mutants (commit 3): tools/mutants/CLAPRIMS.py, TARGETS = the new test file only (the three functions are called by no other test file:
+   checked with `git grep -l "term_id\|var_number\|unbind_template" test`).
 
 ## Divergences declared
 - `$term_id` (MEMORY): the id is the functor cell's global position minus one (`(Word)f-gBase`; position 1 = gBase). Under a second thread: nothing
