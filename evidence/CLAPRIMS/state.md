@@ -55,3 +55,11 @@ NEEDS A RULING: none.
 
 ## UNRUN
 Everything. Test file(s) queue for the warm slot: `tools/warm.sh file <file>` on all three term types (term_under_test.jl).
+
+## Status at hand-back
+- Commits on wip/cla-prims (LOCAL, nothing pushed): code+manifest, test, mutants (16 rows, T1-T4 `$term_id`, V1-V6 var_number, U1-U6 `$unbind_template`; every
+  `old` counted exactly once in src/pl-prims.jl; T-1 offset `f - 1` listed as equivalent in the file header).
+- Needs before any push: `tools/warm.sh fmt` (my long lines carry trailing comments; fmt may rewrap them, and a rewrap breaks the `old` strings of
+  CLAPRIMS.py V1-V5/U1/U3-U5: re-fit them), `tools/warm.sh check`, the per-file run of the new test on all three term types, `tools/pkgtest_way.sh` on it,
+  test/test_type_discipline.jl, branch-gate, the public-scan term grep. The mutants/ battery after that.
+- Not touched: the lanes, lanes.conf, any daemon, the channel. No Julia process was started by this agent.
