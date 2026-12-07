@@ -1726,9 +1726,32 @@ function pl_atom_hashstat(ld::PL_local_data{T}, idx::term_t, n::term_t)::foreign
     return PL_unify_integer(ld, n, m) ? FTRUE : FFALSE      # release_atom_table()
 end
 
+# PORT: pl-atom.c atom_references as pl_atom_references2_va
+# (PRED_IMPL("$atom_references", 2, atom_references, 0), pl-atom.c:2336-2348 at the pin)
+# DIVERGES: placed after the FLI it calls (pl-atom.jl is loaded before `PL_local_data`); `PL_get_atom_ex` returns the atom's
+# symbol, so its word is read back with `_atom_word!` (the atom the term holds, found again by its text: one atom per text,
+# never a new one) where upstream's returns the word; GC: the count is the atom's `references` word as the kernel keeps it
+# (src/pl-atom.jl: set when the atom is created, 1 for a looked-up atom and 0 for a built-in one, never changed since
+# `register_atom`/`unregister_atom` are NOT PORTED), so it is not the number of references swipl has registered.
+"`'\$atom_references'(+Atom, -Count)`: the reference count of `Atom` (pl-atom.c)."
+function pl_atom_references2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    a = PL_get_atom_ex(ld, A1)
+    if a !== nothing
+        atom = _atom_word!(ld, a)
+        av = atomValue(ld.atoms, atom)
+
+        return PL_unify_integer(ld, A2, Int(ATOM_REF_COUNT(av.references))) ? FTRUE : FFALSE
+    end
+
+    return FFALSE
+end
+
 # ORIGINAL: pl-atom.c BeginPredDefs(atom) as PL_predicates_from_atom
-# DIVERGES: the entries ported, in upstream's order; `$atom_references/2` and `$atom_completions/2` are the
-# dict and arithmetic steps', `$track_atom/2` exists in the debug build only.
+# DIVERGES: the entries ported, in upstream's order; `$atom_completions/2` is the arithmetic step's, `$track_atom/2` exists
+# in the debug build only (CLAATOM: `$atom_references/2` ported).
 "pl-atom.c's registration table (`BeginPredDefs(atom)`): the ported entries."
 const PL_predicates_from_atom = (
     PL_extension(
@@ -1744,6 +1767,7 @@ const PL_predicates_from_atom = (
     ),
     PL_extension("blob", 2, pl_blob2_va, PL_FA_VARARGS),
     PL_extension("blob_released", 1, pl_blob_released1_va, PL_FA_VARARGS),
+    PL_extension("\$atom_references", 2, pl_atom_references2_va, PL_FA_VARARGS),     # CLAATOM
     PL_extension("\$complete_atom", 3, pl_complete_atom3_va, PL_FA_VARARGS)
 )
 

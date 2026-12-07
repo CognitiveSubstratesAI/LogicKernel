@@ -3128,6 +3128,8 @@ function _manifest_index(T)
         # Q10 — current_blob/2 (src/pl-fli.jl)
         (LK.current_blob, Tuple{LD, Int64, Int64, Int64, Int64}, false),
         (LK.pl_current_blob2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        # CLAATOM — '$atom_references'/2 (src/pl-fli.jl)
+        (LK.pl_atom_references2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         # Q10B — garbage_collect_atoms/0 (src/pl-fli.jl), '$suspend_findall_bag'/0 (src/pl-bag.jl), prolog_alert_signal/2 (src/pl-setup.jl)
         (LK.pl_garbage_collect_atoms0, Tuple{LD}, false),
         (
