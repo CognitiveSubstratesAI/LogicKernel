@@ -978,8 +978,35 @@ function _manifest_index(T)
         (LK.PL_get_integer, Tuple{LD, Int}, false),
         (LK.PL_get_uint, Tuple{LD, Int}, false),           # MOD4
         (LK.PL_cvt_i_uint, Tuple{LD, Int}, false),         # MOD4
+        (LK.PL_cvt_i_bool, Tuple{LD, Int}, false),         # CLAFLI: pl-fli.c cvt rows
+        (LK.PL_cvt_i_int, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_int32, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_uint32, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_long, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_size_t, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_float, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_single, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_atom, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_address, Tuple{LD, Int}, false),
+        (LK.PL_cvt_o_int64, Tuple{LD, Int, Int}, false),
+        (LK.PL_cvt_o_float, Tuple{LD, Float64, Int}, false),
+        (LK.PL_cvt_o_single, Tuple{LD, Float32, Int}, false),
+        (LK.PL_cvt_o_atom, Tuple{LD, T, Int}, false),
         (LK.PL_get_list, Tuple{LD, Int, Int, Int}, false),
+        (LK.PL_get_head, Tuple{LD, Int, Int}, false),      # CLAFLI
+        (LK.PL_get_tail, Tuple{LD, Int, Int}, false),
         (LK.PL_get_nil, Tuple{LD, Int}, false),
+        (LK._PL_get_xpce_reference, Tuple{LD, Int}, false),
+        (LK._PL_put_xpce_reference_i, Tuple{LD, Int, Int}, false),
+        (LK._PL_put_xpce_reference_a, Tuple{LD, Int, T}, false),
+        (LK.PL_utf8_strlen, Tuple{Vector{UInt8}, Int}, false),   # CLAFLI
+        (LK._PL_cons_small_int, Tuple{Int64}, false),
+        (LK.PL_atom_index, Tuple{LD, T}, false),
+        (LK.PL_atom_from_index, Tuple{LD, Int}, false),
+        (LK.PL_new_atom_nchars, Tuple{LD, Int, Vector{UInt8}}, false),
+        (LK.PL_new_blob, Tuple{LD, Vector{UInt8}, Int, LK.PL_blob_t}, false),
+        (LK.PL_get_atom_nchars, Tuple{LD, Int}, false),
+        (LK.PL_same_compound, Tuple{LD, Int, Int}, false),
         (LK.PL_is_list, Tuple{LD, Int}, false),
         (LK.PL_strip_module, Tuple{GD, LD, Int, Int, Int}, false),
         (LK.PL_get_atom_ex, Tuple{LD, Int}, false),
@@ -1819,6 +1846,10 @@ function _manifest_index(T)
         (LK.toldString, Tuple{LD}, false),
         # group F (D-0123): callPortray calls Prolog (src/pl-fli.jl)
         (LK.PL_call_predicate, Tuple{GD, LD, Nothing, UInt32, LK.Procedure{T}, Int}, false),
+        (LK.PL_call, Tuple{GD, LD, Int, Int}, false),   # CLAFLI
+        (LK.PL_warningX, Tuple{GD, LD, String}, false),
+        (LK.PL_print_message, Tuple{LD, T, Int}, false),
+        (LK.PL_module_name, Tuple{LK.module_t{T}}, false),
         (LK.pl_sig_atomic1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # Q10 (lane C): pl-alloc.c trim_heap/thread_idle, pl-setup.c $on_signal/4, $set_prolog_stack/4, trim_stacks/0 and the signal tables
         (LK.pl_trim_heap0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
@@ -2264,6 +2295,7 @@ function _manifest_index(T)
         (LK.PL_foreign_control, Tuple{LK.foreign_context{T}}, true),
         (LK.PL_foreign_context, Tuple{LK.foreign_context{T}}, true),
         (LK.PL_foreign_context_address, Tuple{LK.foreign_context{T}}, true),
+        (LK.PL_foreign_context_predicate, Tuple{GD, LK.foreign_context{T}}, false),   # CLAFLI
         # Y1 — getenv/2, setenv/2, unsetenv/1, get_time/1, sleep/1, statistics/2, delete_file/1
         [
             (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for f in (

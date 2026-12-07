@@ -113,6 +113,9 @@ const PL_FA_TRANSPARENT = 0x02
 # PORT: SWI-Prolog.h PL_ATOM
 "Text type: an atom (SWI-Prolog.h)."
 const PL_ATOM = 2
+# PORT: SWI-Prolog.h PL_INTEGER
+"Term type: an integer (SWI-Prolog.h `PL_INTEGER`; the `type` of `_PL_get_xpce_reference`'s result)."
+const PL_INTEGER = 3
 # PORT: SWI-Prolog.h PL_LIST
 "`PL_skip_list`'s result: a proper list (SWI-Prolog.h)."
 const PL_LIST = 12
