@@ -301,6 +301,14 @@ const _CASES = [
     ("m03", "ex(write(a, x), R)"),
     ("m04", "ex(write(1, x), R)"),
     ("m05", "ex(write(_, x), R)"),
+    # ---- put/1,2 (pl-file.c put1, put2: put_code under another name)
+    ("p01", "with_output_to(string(S), (put(97), put(233), put(0x1F600))), R = S"),
+    ("p02", "with_output_to(string(S), (current_output(O), put(O, 104), put(O, 105))), R = S"),
+    ("p03", "ex(put(-1), R)"),
+    ("p04", "ex(put(_), R)"),
+    ("p05", "ex(put(foo, 97), R)"),
+    ("p06", "ex(put(ab), R)"),
+    ("p07", "open_string(abc, S), ex(put(S, 97), R)"),     # an input stream: permission_error, wrong mode
     # LAST: the stream of an open/3 whose stream argument cannot be unified stays open (uninstantiation_error, 'stream-argument'),
     # and swipl's atom GC may close an unreachable stream any time after: no case follows it
     ("e09", "ex(open('{D}/f1', write, foo), R)")
@@ -1337,6 +1345,191 @@ end
             s isa LK.IOSTREAM && s.context == 0 && s.magic == LK.SIO_MAGIC &&
                 (LK.Sclose(s); true)
         end
+    finally
+        rm(dir; recursive=true, force=true)
+    end
+end
+
+# ---- pl-file.c's small stream-table functions (CLAFILE): white-box on the three term types. Expected values: swipl answers the one
+# thing it can be asked (`nl(1.5)`: `domain_error(stream_or_alias, 1.5)`, the shape `not_a_stream` makes, which `symbol_not_a_stream`
+# makes for an atom: upstream reaches it from no live path, `get_stream_handle`'s `if ( flags & SH_ERRORS ) symbol_not_a_stream(a)` follows
+# a branch that returns); the rest are C-API functions (PL_get_stream_from_blob, PL_acquire_stream, `_PL_stream`) no Prolog goal calls,
+# so their expected values are read off the C (comments name the lines).
+@testset "CLAFILE: symbol_not_a_stream, getExistingStreamContext, (un)referenceStandardStreams, PL_acquire_stream, PL_current_input/output, _PL_stream(s)" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    dir = mktempdir()
+    try
+        # symbol_not_a_stream: false, domain_error(stream_or_alias, Symbol) — the shape swipl answers for `nl(1.5)`
+        fid = LK.PL_open_foreign_frame(ld)
+        @test LK.symbol_not_a_stream(ld, _tls(:foo)) === false
+        ex = LK.PL_exception(ld, 0)
+        @test ex != 0
+        formal = child(lk_answer(ld, ex), 2)
+        @test enc(formal) ==
+            "c" * _codes("domain_error") * "/2(a" * _codes("stream_or_alias") * ",a" *
+              _codes("foo") * ")"
+        LK.PL_clear_exception(ld)
+        @test LK.PL_exception(ld, 0) == 0
+        LK.PL_close_foreign_frame(ld, fid)
+        st, ball = kcall(gd, ld, "nl", _TL[lk_gnd(_TL, 1.5)])
+        @test st === :exception
+        @test enc(child(ball[1], 2)) ==
+            "c" * _codes("domain_error") * "/2(a" * _codes("stream_or_alias") * ",f1.5)"
+        if _swipl() !== nothing
+            sw = read(
+                pipeline(
+                    `$(_swipl()) -q -g "catch(nl(1.5),error(E,_),true),print(E),nl,halt"`;
+                    stderr=devnull
+                ), String
+            )
+            @test chomp(sw) == "domain_error(stream_or_alias,1.5)"
+        end
+
+        # getExistingStreamContext: 0 (upstream NULL) until the stream is known to Prolog, then its table number
+        s, _ = LK.Sopen_file(joinpath(dir, "x"), "w")
+        @test s isa LK.IOSTREAM && s.context == 0 && LK.getExistingStreamContext(s) == 0
+        ctx = LK.getStreamContext(gd, s)
+        @test ctx != 0 && LK.getExistingStreamContext(s) == ctx
+        @test LK.getExistingStreamContext(LK.Suser_output(ld)) ==
+            LK.Suser_output(ld).context != 0
+
+        # PL_acquire_stream: the stream while open (pl-file.c getStream), NULL once closed, and for a NULL stream
+        @test LK.PL_acquire_stream(s) === s
+        @test LK.PL_acquire_stream(nothing) === nothing
+        @test LK.getStream(nothing) === nothing
+        LK.Sclose(s)
+        LK.freeStream(ld, s)
+        @test s.magic == LK.SIO_CMAGIC
+        @test LK.PL_acquire_stream(s) === nothing
+
+        # referenceStandardStreams / unreferenceStandardStreams: one reference per set entry of IO.streams[0..5]
+        std = [ld.IO_streams[i + 1] for i in 0:(length(LK.standardStreams) - 1)]
+        distinct = LK.IOSTREAM[]
+        for x in std
+            x === nothing || any(y -> y === x, distinct) || push!(distinct, x)
+        end
+        @test length(distinct) == 3 && std[LK.SNO_PROTOCOL + 1] === nothing
+        @test any(x -> count(y -> y === x, std) == 2, distinct)       # user_input is also current_input
+        refs0 = [x.references for x in distinct]
+        @test LK.referenceStandardStreams(ld) === nothing
+        for (x, r0) in zip(distinct, refs0)
+            @test x.references == r0 + count(y -> y === x, std)
+        end
+        @test LK.unreferenceStandardStreams(ld) === nothing
+        @test [x.references for x in distinct] == refs0
+
+        # PL_current_input / PL_current_output: Scurin / Scurout when open; NULL when unset or closed
+        @test LK.PL_current_input(ld) === LK.Scurin(ld) === LK.Suser_input(ld)
+        @test LK.PL_current_output(ld) === LK.Scurout(ld) === LK.Suser_output(ld)
+        old_out = ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1]
+        old_in = ld.IO_streams[LK.SNO_CURRENT_INPUT + 1]
+        try
+            ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = nothing
+            @test LK.PL_current_output(ld) === nothing
+            @test LK.PL_current_input(ld) === old_in         # the other one is not touched
+            ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = s     # a closed stream
+            @test LK.PL_current_output(ld) === nothing
+            ld.IO_streams[LK.SNO_CURRENT_INPUT + 1] = s
+            @test LK.PL_current_input(ld) === nothing
+        finally
+            ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = old_out
+            ld.IO_streams[LK.SNO_CURRENT_INPUT + 1] = old_in
+        end
+
+        # _PL_streams / _PL_stream: the engine's own array, one entry per SNO_*; another engine has its own
+        @test LK._PL_streams(ld) === ld.IO_streams
+        for i in 0:(length(LK.standardStreams) - 1)
+            @test LK._PL_stream(ld, i) === ld.IO_streams[i + 1]
+        end
+        @test LK._PL_stream(ld, LK.SNO_USER_OUTPUT) === LK.Suser_output(ld)
+        @test LK._PL_stream(ld, LK.SNO_PROTOCOL) === nothing
+        ld2 = LK.PL_local_data{_TL}(gd)
+        LK.set_standard_stream!(ld2, LK.SNO_USER_OUTPUT, IOBuffer())
+        @test LK._PL_stream(ld2, LK.SNO_USER_OUTPUT) !== LK._PL_stream(ld, LK.SNO_USER_OUTPUT)
+        @test LK._PL_streams(ld2) !== LK._PL_streams(ld)
+
+        # PL_release_stream_noerror: always true; a release that succeeds leaves a pending exception alone (pl-file.c: only
+        # `!releaseStream(s)` clears it)
+        fid = LK.PL_open_foreign_frame(ld)
+        @test LK.PL_release_stream_noerror(ld, LK.Suser_output(ld)) === true
+        @test LK.symbol_no_stream(ld, _tls(:foo)) === false
+        @test LK.PL_exception(ld, 0) != 0
+        @test LK.PL_release_stream_noerror(ld, LK.Suser_output(ld)) === true
+        @test LK.PL_exception(ld, 0) != 0
+        LK.PL_clear_exception(ld)
+        LK.PL_close_foreign_frame(ld, fid)
+
+        # the lookup flags and SIO_TRYLOCK (pl-file.c SH_NOPAIR 0x20, SH_TRYLOCK 0x40; SWI-Stream.h SIO_TRYLOCK is SIO_CLOSING)
+        @test LK.SH_NOPAIR == 0x20 && LK.SH_TRYLOCK == 0x40 && LK.SIO_TRYLOCK == LK.SIO_CLOSING
+    finally
+        rm(dir; recursive=true, force=true)
+    end
+end
+
+@testset "CLAFILE: PL_get_stream_from_blob maps SIO_* flags to SH_* flags; setFileNameStream_unlocked" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    dir = mktempdir()
+    try
+        v() = mk_var(_TL, LK.fresh_var_keys!(1))
+        fromblob(a, flags) = LK.PL_get_stream_from_blob(ld, a, UInt32(flags))
+        pending() = LK.PL_exception(ld, 0) != 0
+        formal_text() = enc(child(lk_answer(ld, LK.PL_exception(ld, 0)), 2))
+        fid = LK.PL_open_foreign_frame(ld)
+        # an alias: always SH_ERRORS|SH_ALIAS; the direction asks for SH_INPUT / SH_OUTPUT (pl-file.c:1005-1012)
+        uo = _tls(:user_output)
+        @test fromblob(uo, 0) === LK.Suser_output(ld) && !pending()
+        @test fromblob(uo, LK.SIO_OUTPUT) === LK.Suser_output(ld) && !pending()
+        @test fromblob(_tls(:user_input), LK.SIO_INPUT) === LK.Suser_input(ld) && !pending()
+        # the wrong direction: permission_error(read, stream, Alias); SIO_NOERROR drops SH_ERRORS, so no error
+        @test fromblob(uo, LK.SIO_INPUT) === nothing && pending()
+        @test occursin(_codes("permission_error"), formal_text()) &&
+            occursin("a" * _codes("read") * ",", formal_text())
+        LK.PL_clear_exception(ld)
+        @test fromblob(uo, LK.SIO_INPUT | LK.SIO_NOERROR) === nothing && !pending()
+        @test fromblob(_tls(:user_input), LK.SIO_OUTPUT) === nothing && pending()
+        @test occursin("a" * _codes("write") * ",", formal_text())
+        LK.PL_clear_exception(ld)
+        # an unknown alias: existence_error(stream, Alias), or nothing with SIO_NOERROR
+        @test fromblob(_tls(:zz_no_such), 0) === nothing && pending()
+        @test occursin(_codes("existence_error"), formal_text())
+        LK.PL_clear_exception(ld)
+        @test fromblob(_tls(:zz_no_such), LK.SIO_NOERROR) === nothing && !pending()
+        # a stream blob
+        st, a = kcall(gd, ld, "open", _TL[_tls(joinpath(dir, "f")), _tls(:write), v()])
+        @test st === :true
+        b = a[3]
+        s = LK.get_stream_handle(ld, b, LK.SH_ALIAS)
+        @test s isa LK.IOSTREAM
+        @test fromblob(b, 0) === s && !pending()
+        @test fromblob(b, LK.SIO_OUTPUT) === s && fromblob(b, LK.SIO_TRYLOCK | LK.SIO_OUTPUT) === s
+        @test fromblob(b, LK.SIO_INPUT) === nothing && pending()
+        @test occursin("a" * _codes("read") * ",", formal_text())
+        LK.PL_clear_exception(ld)
+        @test fromblob(b, LK.SIO_INPUT | LK.SIO_NOERROR) === nothing && !pending()
+        st, _ = kcall(gd, ld, "close", _TL[b])
+        @test st === :true
+        @test fromblob(b, LK.SIO_NOERROR) === nothing && !pending()       # the stream is gone
+        @test fromblob(b, 0) === nothing && pending()
+        @test occursin(_codes("existence_error"), formal_text())
+        LK.PL_clear_exception(ld)
+        LK.PL_close_foreign_frame(ld, fid)
+
+        # setFileNameStream_unlocked: the name, forgotten by nothing or '' (NULL_ATOM / ATOM_); setFileNameStream is it plus true
+        s2, _ = LK.Sopen_file(joinpath(dir, "g"), "w")
+        @test LK.fileNameStream(gd, s2) === nothing
+        @test LK.setFileNameStream_unlocked(gd, s2, _tls(:abc)) === nothing
+        @test lk_eq(LK.fileNameStream(gd, s2), _tls(:abc))
+        @test LK.setFileNameStream_unlocked(gd, s2, _tls("")) === nothing
+        @test LK.fileNameStream(gd, s2) === nothing
+        LK.setFileNameStream_unlocked(gd, s2, _tls(:abc))
+        @test LK.setFileNameStream_unlocked(gd, s2, nothing) === nothing
+        @test LK.fileNameStream(gd, s2) === nothing
+        @test LK.setFileNameStream(gd, s2, _tls(:def)) === true
+        @test lk_eq(LK.fileNameStream(gd, s2), _tls(:def))
+        @test LK.setFileNameStream(gd, s2, nothing) === true && LK.fileNameStream(gd, s2) === nothing
+        LK.Sclose(s2)
     finally
         rm(dir; recursive=true, force=true)
     end
