@@ -6737,7 +6737,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._mqref_bytes, Tuple{Int}, false), (LK._mutexref_bytes, Tuple{Int}, false),
     (LK._qpenc, Tuple{Int, Int, Int, Int}, false), (LK._qpdec, Tuple{Int}, false),
     (LK._mpenc, Tuple{Int, Int, Int, Int}, false), (LK._mpdec, Tuple{Int}, false),
-    (_manifest_call_hook, Tuple{LK.QueueFreeHook, UInt64, UInt64}, false),
+    (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M1}, UInt64, UInt64}, false),
+    (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M2}, UInt64, UInt64}, false),
+    (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M3}, UInt64, UInt64}, false),
     (_manifest_call_hook, Tuple{LK.MutexFreeHook, UInt64, UInt64}, false),
     # CONT1: the continuations' run side (src/pl-cont.jl, src/pl-gc.jl, src/pl-fli.jl)
     _manifest_cont(_M2)...,
@@ -7048,7 +7050,7 @@ const DISPATCH_EXEMPT = (
     ),
     (
         (
-            LK.QueueFreeHook(Union{Nothing, LK.AbstractMessageQueue}[]),
+            LK.QueueFreeHook{_M2}(Union{Nothing, LK.AbstractMessageQueue}[]),
             Tuple{UInt64, UInt64}
         ) => "THR: the call method of the callable struct QueueFreeHook (src/pl-thread.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
     ),

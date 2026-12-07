@@ -4054,12 +4054,12 @@ PL_thread_info{T}(
 abstract type AbstractMessageQueue end
 
 "The `free_symbol` hook of the queue table: the queue its value numbers in `refs` is handed to `free_queue_symbol` (src/pl-thread.jl)."
-struct QueueFreeHook
+struct QueueFreeHook{T}
     refs::Vector{Union{Nothing, AbstractMessageQueue}}
 end
 
-"The type of `queueTable` (pl-thread.c): queue key --> queue number, with the `free_queue_symbol` hook."
-const QueueTable = Table{Nothing, QueueFreeHook}
+"The type of `queueTable` (pl-thread.c): queue key --> queue number, with the `free_queue_symbol` hook (of the database's term type `T`, so the hook's call on a queue is no runtime dispatch)."
+const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 
 "The supertype of `pl_mutex{T}` (src/pl-mutex.jl), here so that the database's structs can hold user mutexes."
 abstract type AbstractUserMutex end
@@ -4096,7 +4096,7 @@ mutable struct thread_state{T}
     highest_id::Int                                     # thread.highest_id: the highest id in use
     peak_id::Int                                        # thread.peak_id: the highest id ever in use
     const thread_table::Dict{UInt64, Int}               # threadTable: alias --> pl_tid
-    queue_table::Union{Nothing, QueueTable}             # queueTable: queue key --> number in queue_refs (made at the first queue; THR-T4)
+    queue_table::Union{Nothing, QueueTable{T}}          # queueTable: queue key --> number in queue_refs (made at the first queue; THR-T4)
     const queueTable_mutex::ReentrantLock               # queueTable_mutex: GC synchronisation (THR-T4)
     const queue_refs::Vector{Union{Nothing, AbstractMessageQueue}}   # ORIGINAL: the queues by number (a table value, the payload of a queue blob; THR-T4)
     main_messages::Union{Nothing, AbstractMessageQueue}   # ORIGINAL: the main thread's own queue (`PL_local_data.thread.messages` of thread 1; made by `initPrologThreads!`; THR-T8)

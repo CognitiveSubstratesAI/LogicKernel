@@ -544,13 +544,16 @@ end
 "The task-local storage key of the current local data (pl-thread.h `TLD_KEY PL_ldata`)."
 const PL_ldata = :LogicKernel_PL_ldata
 
+"The concrete type of a Julia task's storage (`IdDict()`'s own: the type-discipline gate lets no source line name the top type)."
+const _TaskStorage = typeof(IdDict())
+
 # PORT: pl-thread.h GLOBAL_LD
 # DIVERGES: a function of the calling Julia task (`TLD_get(PL_ldata)`): the task's storage is read without creating it, so a task that
 # never wrote the slot reads `nothing` without allocating.
 "The local data the calling Julia task is attached with, or `nothing` (pl-thread.h `GLOBAL_LD`)."
 function GLOBAL_LD()::Union{Nothing, AbstractLocalData}
     s = current_task().storage
-    s isa AbstractDict || return nothing
+    s isa _TaskStorage || return nothing             # the storage's concrete type: `get` on an `AbstractDict` is a runtime dispatch
     ld = get(s, PL_ldata, nothing)
     return ld isa AbstractLocalData ? ld : nothing
 end
@@ -690,9 +693,9 @@ end
 # `_bare_local_data` (the stacks exist when the record is made); only the slot is written, the start of the thread (`stack_limit` and
 # `table_space` stay 0, the default, until the record keeps the options).
 "Start the thread `info`: its local data becomes the calling task's current one (pl-thread.c)."
-function initialise_thread(info::PL_thread_info)::Bool
+function initialise_thread(info::PL_thread_info{T})::Bool where {T}
     @assert info.thread_data !== nothing "initialise_thread: no local data"      # assert(info->thread_data)
-    TLD_set_LD(info.thread_data)                    # TLD_set_LD(info->thread_data)
+    TLD_set_LD(info.thread_data::PL_local_data{T})  # TLD_set_LD(info->thread_data)
     return true
 end
 
@@ -1466,10 +1469,10 @@ end
 # The call method of `QueueFreeHook` (pl-thread.c `free_queue_symbol`): the table passes the queue's number; the queue is found in `refs`, handed to `free_queue_symbol`, and its slot cleared
 # (upstream: `PL_free(q)`).
 "The `free_symbol` hook of the queue table: `free_queue_symbol` of the queue the number `value` names."
-function (h::QueueFreeHook)(name::UInt64, value::UInt64)::Nothing
+function (h::QueueFreeHook{T})(name::UInt64, value::UInt64)::Nothing where {T}
     q = h.refs[Int(value)]
     if q !== nothing
-        free_queue_symbol(name, q::message_queue)
+        free_queue_symbol(name, q::message_queue{T})
         h.refs[Int(value)] = nothing
     end
     return nothing
@@ -1492,9 +1495,9 @@ function unlocked_message_queue_create(
     gd = _query_gd(ld)
     ts = gd.thread
     if ts.queue_table === nothing                        # if ( !queueTable ): simpleMutexInit, newHTableWP(16), free_symbol
-        ts.queue_table = newHTable(16, nothing, QueueFreeHook(ts.queue_refs))
+        ts.queue_table = newHTable(16, nothing, QueueFreeHook{T}(ts.queue_refs))
     end
-    qt = ts.queue_table::QueueTable
+    qt = ts.queue_table::QueueTable{T}
     name = PL_get_atom(ld, queue)
     if name !== nothing
         if lookupHTable(qt, sym_key(name)) != NULL_VALUE ||
@@ -2086,7 +2089,7 @@ function pl_message_queue_destroy1_va(
 
     lock(ts.queueTable_mutex)                           # see markAtomsMessageQueues()
     try
-        deleteHTable(ts.queue_table::QueueTable, sym_key(q.id::T))
+        deleteHTable(ts.queue_table::QueueTable{T}, sym_key(q.id::T))
     finally
         unlock(ts.queueTable_mutex)
     end

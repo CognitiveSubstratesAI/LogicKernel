@@ -432,7 +432,7 @@ end
 # (PRED_IMPL("mutex_unlock_all", 0, mutex_unlock_all, 0); the body only)
 # DIVERGES: `e` walks the table in the order of its map; the enumerator is `newTableEnum`'s. The pin does not call it at thread exit.
 "The body of `mutex_unlock_all/0`: release every mutex the calling thread holds, whatever its count (pl-mutex.c)."
-function mutex_unlock_all(ld::PL_local_data)::Bool
+function mutex_unlock_all(ld::PL_local_data{T})::Bool where {T}
     ts = _query_gd(ld).thread
     tid = PL_thread_self(ld)
 
@@ -442,7 +442,7 @@ function mutex_unlock_all(ld::PL_local_data)::Bool
     while true
         found, _, tv = advanceTableEnum(e)
         found || break
-        m = ts.mutex_refs[Int(tv)]
+        m = ts.mutex_refs[Int(tv)]::Union{Nothing, pl_mutex{T}}
         m === nothing && continue
 
         if m.owner == tid

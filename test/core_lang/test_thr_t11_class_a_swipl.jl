@@ -14,7 +14,9 @@ include(joinpath(@__DIR__, "rules_common.jl"))
 
 # a booted database with the test's predicates, its engine attached to the calling task as the main thread, with an open foreign frame
 #   t11_loop(N)  :- N1 is N+1, t11_loop(N1).          % an endless loop that allocates nothing that lasts
-#   t11_run      :- catch(t11_loop(0), t11_stop, true).
+#   t11_run      :- catch((thread_send_message(main, t11_started), t11_loop(0)), t11_stop, true).
+#                   (the started message, as t11_ready below: a signal that arrives before catch/3 is entered is served at its call,
+#                    outside the catch, and the thread ends with the exception instead of `true`; CI Julia min failed on it twice)
 #   t11_wait     :- catch((thread_send_message(main, t11_ready), thread_get_message(t11_go)), t11_stop, true).
 #                   (the ready message: a signal that arrives before catch/3 is entered is served at its call, outside the catch)
 #   t11_count(0).  t11_count(N) :- N > 0, M is N-1, t11_count(M).
@@ -29,7 +31,15 @@ function _gd_ld()
     _radd!(
         db,
         _rs("t11_run"),
-        _rf("catch", _rf("t11_loop", _rg(0)), _rs("t11_stop"), _rs("true"))
+        _rf(
+            "catch",
+            _rconj(
+                _rf("thread_send_message", _rs("main"), _rs("t11_started")),
+                _rf("t11_loop", _rg(0))
+            ),
+            _rs("t11_stop"),
+            _rs("true")
+        )
     )
     _radd!(
         db,
@@ -136,6 +146,7 @@ end
 @testset "THR-T11 r01: a signal sent to a thread running a loop of calls reaches it at depart_alerted (pl-vmi.c:1959; pl-thread.c:3644-3731)" begin
     gd, ld = _gd_ld()
     info = _spawn(gd, ld, _rs("t11_run"), "t11a")
+    @test _got(ld, "t11_started")                               # the catch/3 is installed and the thread is in its loop
     ok, _ = _call(ld, _SIGNAL, _rs("t11a"), _stopgoal("t11_ran"))
     @test ok && !LK.holdsLock(gd, LK.L_THREAD)
     @test _got(ld, "t11_ran")                                   # the goal ran in the thread's engine, between two calls of the loop
