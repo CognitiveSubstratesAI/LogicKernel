@@ -1,0 +1,55 @@
+# CLAFILE state: class-A rows of src/os/pl-file.c (audit D-1304 (2)c, D-1305)
+
+Branch wip/cla-file at origin/main 6ef67204; pin 18168e62 (C read from `git show 18168e62:src/os/pl-file.c`).
+EDIT-ONLY: nothing below was run (no Julia, no daemon). Queue: `PORT_QUEUE.md` rows `A` of src/os/pl-file.c (26).
+
+## Rows (26)
+
+CODED (src/os/pl-file.jl unless named):
+| C name | Julia name | where |
+| setFileNameStream_unlocked | setFileNameStream_unlocked (setFileNameStream now calls it; openStream calls it, as C pl-file.c:4368) | pl-file.jl:35-65 |
+| symbol_not_a_stream | symbol_not_a_stream | after symbol_no_stream |
+| getExistingStreamContext | getExistingStreamContext | before aliasStream |
+| referenceStandardStreams, unreferenceStandardStreams | same | before restoreStandardStream |
+| PL_release_stream_noerror | PL_release_stream_noerror | after streamStatus |
+| PL_acquire_stream | PL_acquire_stream (+ method getStream(::Nothing)) | after getStream |
+| PL_get_stream_from_blob | PL_get_stream_from_blob (+ consts SH_NOPAIR, SH_TRYLOCK here, SIO_TRYLOCK in pl-stream.jl) | after get_stream_handle |
+| _PL_streams, _PL_stream | same | before unify_stream_ref |
+| PL_current_input, PL_current_output | same | before getStreamWithPosition |
+| put (put/1, put/2: put1, put2) | pl_put1_va, pl_put2_va + table entries "put" 2, "put" 1 in PL_predicates_from_file (upstream order: after put_char) | after put_code1 |
+
+SKIPPED (exist on main by logic):
+- `$pop_input_context`, `$push_input_context`: pl_pop_input_context0_va / pl_push_input_context1_va (pl-file.jl, via pop_input_context, push_input_context).
+- `$set_source_location`: pl_set_source_location2_va.
+- getBinaryInputStream, getBinaryOutputStream: pl-file.jl getBinaryInputStream, getBinaryOutputStream.
+- get_char, get_code, peek_byte, peek_char, peek_code: get_char1/2, get_code1/2, peek (+ peek_*1/2_va) in pl-file.jl; the queue key `get_char` is the PRED_IMPL pred name, the C functions are get_char1/get_char2 etc.
+- open: pl_open3_va, pl_open4_va (open3, open4).
+- newline_domain_error: pl-file.jl newline_domain_error.
+
+BLOCKED / NEEDS RULING: none.
+
+## Declared divergences and the D-1303 (3) sentence (second thread, GC)
+- `_PL_streams` returns the engine's `IO_streams` vector (upstream: `&Suser_input`, the head of that array): a second thread's engine has its own `ld.IO_streams` as upstream's per-thread `LD->IO.streams`, so it sees its own array, and the vector is an ordinary reference the GC keeps alive as long as the caller holds it (no dangling pointer as in C). `_PL_stream`: same; no NULL-engine case (`ld` is the argument).
+- getExistingStreamContext returns the table number (0 = NULL), file-wide divergence of the stream table (`gd.stream_table`): a second thread reads an entry another thread may be writing, with no lock (file-wide "no locks" divergence, pl-file.jl header); entries are only appended or set to nothing, and the GC keeps a table entry's stream alive while it stays there.
+- referenceStandardStreams / unreferenceStandardStreams: `Sacquire`/`Srelease` count `s.references` with a plain (non-atomic) increment: two threads racing on one stream can lose an update (file-wide divergence, pl-stream.jl Sreference); the count frees nothing, the GC owns the stream.
+- PL_acquire_stream, PL_current_input, PL_current_output: no stream lock (`getStream`): a second thread can use the stream at the same time; GC keeps the stream alive while the caller holds it.
+- PL_get_stream_from_blob: SH_TRYLOCK is computed and passed, `get_stream_handle` ignores it (no locks): on a second thread a contended stream does not fail the call. SH_NOPAIR likewise ignored: a stream pair is refused by name (`NotPortedError`), a standing divergence of get_stream_handle.
+- setFileNameStream_unlocked / setFileNameStream: `gd.stream_filenames` (Dict, shared) is written without a lock; the Dict holds the stream strongly, so a stream with a recorded name is not collected until `freeStream` removes it; no atom registration (no atom GC).
+- PL_release_stream_noerror: no locks, so `releaseStream` fails only when the unbuffered write-out of `Sunlock` fails.
+- put/1,2: S2A's handoff moved them to R3 ("dict-function names"); swipl at the pin defines them as the Edinburgh predicates (`predicate_property(system:put(_), built_in)` is true, live swipl), they are class-A queue rows, so they are registered. Behaviour = put_code/1,2.
+
+## Tests written (UNRUN)
+- test/files/test_open_close_swipl.jl: rows p01-p07 in `_CASES` (put/1,2 against live swipl through the program differential; the `_CASES[end]` guard "e09" is kept last) and two new testsets at the end of the file: "CLAFILE: symbol_not_a_stream ..." and "CLAFILE: PL_get_stream_from_blob ...; setFileNameStream_unlocked".
+- Queue for the warm slot: `tools/warm.sh file test/files/test_open_close_swipl.jl` on all three term types; `tools/pkgtest_way.sh test/files/test_open_close_swipl.jl`; test/test_type_discipline.jl; `tools/warm.sh check`.
+- Not covered by a test: the FAILING branch of PL_release_stream_noerror (needs a Julia IO whose flush throws under an unbuffered output stream; success branch and the pending exception are covered); SH_NOPAIR/SH_TRYLOCK pass-through is unobservable (get_stream_handle ignores both): equivalent-mutant candidates.
+
+## Manifest rows (test/static_analysis_manifest.jl), copied from neighbours, NOT run
+symbol_not_a_stream, PL_get_stream_from_blob (UInt32 flags), getExistingStreamContext, referenceStandardStreams, unreferenceStandardStreams, _PL_streams, _PL_stream, PL_current_input, PL_current_output, PL_release_stream_noerror, setFileNameStream_unlocked (T, Nothing), pl_put2_va, pl_put1_va, getStream(Nothing), PL_acquire_stream (IOSTREAM, Nothing).
+
+## Commits
+NONE YET (agent hit the 150k cap before the commit). Index holds src/os/pl-file.jl, src/os/pl-stream.jl,
+test/static_analysis_manifest.jl and this file (staged); test/files/test_open_close_swipl.jl is MODIFIED BUT NOT STAGED
+(the commit hook refuses a partial index). Next agent: `git add test/files/test_open_close_swipl.jl`, then ONE commit
+alone in its own Bash call (subject `ADDED: pl-file.c class-A rows: ...`, Co-Authored-By line); if the test-evidence hook
+blocks, leave it staged and report. Then: re-read the diff once (nothing was run), and the remaining class-A rows
+are all coded or skipped (see the table): the step is complete after the commit and the queued runs.

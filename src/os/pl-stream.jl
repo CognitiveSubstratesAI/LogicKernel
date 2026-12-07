@@ -119,6 +119,9 @@ const SIO_FEOF2ERR = UInt32(1) << 17
 # PORT: SWI-Stream.h SIO_CLOSING
 "The stream is being closed (SWI-Stream.h)."
 const SIO_CLOSING = UInt32(1) << 22
+# PORT: SWI-Stream.h SIO_TRYLOCK
+"Used by `PL_get_stream_from_blob` (SWI-Stream.h): the same bit as `SIO_CLOSING`."
+const SIO_TRYLOCK = SIO_CLOSING
 # PORT: SWI-Stream.h SIO_TIMEOUT
 "A timeout occurred (SWI-Stream.h)."
 const SIO_TIMEOUT = UInt32(1) << 23
