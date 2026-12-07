@@ -6416,6 +6416,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.rehashAtoms, Tuple{LK.atoms_t}, false),
     (LK.registerBuiltinAtoms, Tuple{LK.atoms_t}, false),
     (LK.lockAtoms, Tuple{LK.atoms_t}, true),
+    (LK.is_volatile_atom, Tuple{LK.atoms_t, UInt64}, true),            # CLAATOM
+    (LK.atom_space, Tuple{LK.atoms_t}, false),
+    (LK.ATOM_REF_COUNT, Tuple{UInt32}, true),
     (LK.builtin_atom, Tuple{String}, false),
     (LK.do_init_atoms!, Tuple{LK.atoms_t}, false),
     (LK.indexAtom, Tuple{UInt64}, true),
