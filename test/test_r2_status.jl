@@ -574,9 +574,13 @@ end
     # MEASURED 144 on wip/integ-2 at 3cb5cb99 with the generator's own r2_collect (the warm daemon, tools/r2_status.jl):
     # 840 rows, 144 owned, 39 NO OWNER; this file passed 128/128 there (local warm run). The floor sits AT that count
     # (audit D-0736 (1)): 146 on the TH1-AB tree, less the FILESEX row of the INTEG2-A block and succ/2 of INTEG2-B.
+    # 144 -> 136 (THR chain, wip/thr-t18): the thread chain ports rows that owner lines named, so those lines own nothing now
+    # (the closed rows are not itemised here; the count is measured).
+    # MEASURED with the generator's own r2_collect on wip/thr-t18 at 56e85f093 (warm daemon, a copy of this file that printed the
+    # counts): 840 rows, 136 owned, 40 NO OWNER. The floor sits AT that count.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 144
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 136
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
