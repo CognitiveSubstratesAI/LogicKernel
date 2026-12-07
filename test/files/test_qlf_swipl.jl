@@ -701,7 +701,7 @@ end
     ld = LK.PL_local_data{_QL}(gd)
     # the six QLF1 rows have their own answers (below), not "true"
     qlf1 = Set(["\$qlf_current_source", "\$qlf_dependency", "\$qlf_close", "\$close_wic",
-                "\$map_id", "\$unmap_id"])
+        "\$map_id", "\$unmap_id"])
     for (n, ar) in shells
         (n == "\$qlf_include" || n in qlf1) && continue
         args = _QL[mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:ar]
@@ -751,7 +751,8 @@ end
 
 @testset "QLF-1: mpz_hdr_size counts limbs and words of |hdrsize| bytes (pl-qlf.c:1175)" begin
     # limpsize = ceil(|h| / 8); wsize = ceil(limpsize * 8 / 8) = limpsize (a 64-bit build: limb and word are both 8 bytes)
-    for (h, limbs) in [(0, 0), (1, 1), (7, 1), (8, 1), (9, 2), (16, 2), (17, 3), (1000, 125), (1001, 126)]
+    for (h, limbs) in
+        [(0, 0), (1, 1), (7, 1), (8, 1), (9, 2), (16, 2), (17, 3), (1000, 125), (1001, 126)]
         @test LK.mpz_hdr_size(Int64(h)) == (Int32(limbs), limbs)
         @test LK.mpz_hdr_size(Int64(-h)) == (Int32(limbs), limbs)        # the size is |hdrsize|
     end
@@ -759,7 +760,8 @@ end
 
 @testset "QLF-1: the free callbacks decode their keys and release nothing (no atom GC); qlfCleanup has no state" begin
     # `freeXRSymbol`: a key with bit 0 set is an atom word to unregister; `freeMapping`: both words. Neither may raise.
-    for k in (UInt64(0), UInt64(1), UInt64(0x1234_5601), UInt64(0x1234_5600), typemax(UInt64))
+    for k in
+        (UInt64(0), UInt64(1), UInt64(0x1234_5601), UInt64(0x1234_5600), typemax(UInt64))
         @test LK.freeXRSymbol(k, UInt64(0)) === nothing
         @test LK.freeMapping(k, k) === nothing
     end
@@ -803,7 +805,8 @@ end
     catch e
         e
     end
-    @test e1 isa ErrorException && occursin("PL_qlf_put_atom() can only be used from a blob save function", e1.msg)
+    @test e1 isa ErrorException &&
+        occursin("PL_qlf_put_atom() can only be used from a blob save function", e1.msg)
     e2 = try
         LK.PL_qlf_get_atom(ld, s)
         nothing
@@ -811,6 +814,8 @@ end
         e
     end
     @test e2 isa ErrorException &&
-          occursin("PL_qlf_get_atom() can only be used from a blob load function (at index 0)", e2.msg)
+        occursin(
+        "PL_qlf_get_atom() can only be used from a blob load function (at index 0)", e2.msg
+    )
     LK.Sclose(s)
 end
