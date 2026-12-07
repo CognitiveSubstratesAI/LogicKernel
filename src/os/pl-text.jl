@@ -329,6 +329,34 @@ function textToAtom(atoms::atoms_t, text::PL_chars_t)::UInt64
     end
 end
 
+# PORT: pl-atom.c is_identifier_text
+# DIVERGES: placed here, not in src/pl-atom.jl, because `PL_chars_t` is defined in this file (loaded after
+# pl-atom.jl); the units are read as `txt.text`'s bytes (`ENC_ISO_LATIN_1`) or `_wchar_at`'s code points
+# (`ENC_WCHAR`), where upstream walks `unsigned char`/`pl_wchar_t` pointers; `assert(0)` is `@assert false`
+# (any other encoding), with upstream's `return false` after it unreachable too. Second thread and GC:
+# a pure read of the text it is given; nothing shared.
+"Is `txt` an identifier: an atom-start character followed by identifier-continue characters (pl-atom.c)?"
+function is_identifier_text(txt::PL_chars_t)::Bool
+    txt.length == 0 && return false
+
+    if txt.encoding === ENC_ISO_LATIN_1
+        f_is_prolog_atom_start(Int(txt.text[1])) || return false
+        for i in 2:txt.length
+            f_is_prolog_identifier_continue(Int(txt.text[i])) || return false
+        end
+        return true
+    elseif txt.encoding === ENC_WCHAR
+        f_is_prolog_atom_start(_wchar_at(txt, 0)) || return false
+        for i in 1:(txt.length - 1)
+            f_is_prolog_identifier_continue(_wchar_at(txt, i)) || return false
+        end
+        return true
+    else
+        @assert false "is_identifier_text: a text that is neither ISO Latin-1 nor ENC_WCHAR"
+        return false
+    end
+end
+
 # ── T1 (R2): unifying with a text, comparing and concatenating texts (pl-text.c) ─────────────────
 # A text that `PL_get_text` returns for an atom or a string is UTF-8 and not canonical (`PL_chars_t`);
 # the functions that index a text — `PL_cmp_text`, `PL_concat_text`, `PL_unify_text_range` — need the
