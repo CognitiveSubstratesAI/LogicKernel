@@ -195,10 +195,37 @@ function supervisor_crefs(
         cur = c.supervisor
         i = skipWrapperPrefix(cur)
     end
+    # PROBE (THR-T18, D-1294 (1); remove with the fix): which case is it, an install race or a stale `codes`?
+    probe = string(
+        " [PROBE running=",
+        objectid(codes),
+        " len=",
+        length(codes),
+        " first=",
+        codes[1],
+        " def.codes=",
+        objectid(def.codes),
+        " len=",
+        length(def.codes),
+        " first=",
+        def.codes[1],
+        " virgin=",
+        def.codes === def.code_data.virgin,
+        " running_is_virgin=",
+        codes === def.code_data.virgin,
+        " chain_start_is_wrapper=",
+        isCallWrapper(def.codes[skipWrapperPrefix(def.codes)]),
+        " codes_crefs=",
+        length(def.codes_crefs),
+        " flags=",
+        def.flags,
+        "]"
+    )
     error(
         "supervisor_crefs: the running supervisor of ",
         def.name,
-        " is not in its wrapper chain"
+        " is not in its wrapper chain",
+        probe
     )
 end
 
