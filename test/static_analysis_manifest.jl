@@ -2756,6 +2756,7 @@ function _manifest_index(T)
         ]...,
         # BOOTPRED — '$garbage_collect'/1 (src/pl-gc.jl), thread_self/1 (src/pl-thread.jl), with_mutex/2 (src/pl-mutex.jl)
         (LK.pl_garbage_collect, Tuple{LD, Int}, false),
+        (LK.pl_atom_hashstat, Tuple{LD, Int, Int}, false),                                  # CLAATOM
         (LK.pl_thread_self, Tuple{LD, Int}, false),
         # THREAD-EXIT — pl-thread.c unify_thread_id, thread_exit/1 (src/pl-thread.jl)
         (LK.unify_thread_id, Tuple{LD, Int}, false),
