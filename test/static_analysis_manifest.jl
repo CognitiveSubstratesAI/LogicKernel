@@ -1949,6 +1949,7 @@ function _manifest_index(T)
                 LK.pl_factorize_term3_va, LK.pl_term_size3_va, LK.pl_term_singletons2_va,
                 LK.pl_term_multitons2_va, LK.pl_is_most_general_term1_va,
                 LK.pl_nonground2_va, LK.pl_functor4_va, LK.pl_filled_array4_va,     # PRIMS-C
+                LK.pl_var_number2_va, LK.pl_term_id2_va,     # CLA-PRIMS (its pl_unbind_template1_va is REPLAY-EASY's, below)
                 LK.pl_unbind_template1_va, LK.pl_is_char_code1_va, LK.pl_is_char1_va,
                 LK.pl_is_code_list2_va, LK.pl_is_char_list2_va, LK.pl_collation_key2_va
             )

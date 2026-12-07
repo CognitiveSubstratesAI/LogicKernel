@@ -633,6 +633,34 @@ function pl_numbervars4_va(
     return FFALSE
 end
 
+# PORT: pl-prims.c var_number as pl_var_number2_va
+# (PRED_IMPL("var_number", 2, var_number, 0))
+# The argument is read as `writeNumberVar` reads it (src/pl-write.jl): its dereferenced location; an
+# attributed variable is neither an atom nor an integer, so it fails as upstream's `isAtom`/`isInteger` do.
+"`var_number(@Term, -VarNumber)`: `Term` is `'\$VAR'(N)` with `N` an integer or an atom; `VarNumber` is `N` (pl-prims.c)."
+function pl_var_number2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    k, w, _ = _deref_loc(ld, -(A1 + 1))                      # Word p = valTermRef(t); deRef(p)
+    if k == DU_WORD && _is_gcompound(w)                      # isTerm(*p)
+        f = valPtr(w)                                        # Functor f = valueTerm(*p)
+        isovar1 = lookupFunctorDef(
+            ld.functors, _atom_word!(ld, mk_sym(T, Symbol("\$VAR"))), 1
+        )                                                    # FUNCTOR_isovar1
+        if ld.gstack[f] == isovar1                           # f->definition == FUNCTOR_isovar1
+            ka, wa, _ = _deref_loc(ld, f + 1)                # Word a = &f->arguments[0]; deRef(a)
+            if (ka == DU_WORD && isAtomW(wa)) ||             # isAtom(*a)
+               (ka == DU_VALUE && (isTaggedIntW(wa) || isInteger(_indirect_value(ld, wa))))   # isInteger(*a)
+                return PL_unify_atomic(ld, A2, _loc_atomic(ld, ka, wa)) ? FTRUE : FFALSE
+            end
+        end
+    end
+
+    return FFALSE
+end
+
 # ═════════════════════════════════════════════════════════════════════════════════════════════════
 # UNIFICATION (pl-prims.c)
 # ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -2126,6 +2154,26 @@ function pl_same_term2_va(
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
     return PL_same_term(ld, A1, A2) ? FTRUE : FFALSE
+end
+
+# PORT: pl-prims.c term_id as pl_term_id2_va
+# (PRED_IMPL("$term_id", 2, term_id, 0))
+# DIVERGES: the identity is the functor cell's global POSITION less one (`(Word)f-gBase`: the first cell, position 1,
+# is `gBase`; src/pl-write.jl's `_G` names are made the same way). Upstream's offset moves when the global stack
+# is shifted or collected; here no shift moves a position, and a garbage collection moves it as it moves `f` upstream.
+"`'\$term_id'(+Term, -Id)`: `Id` is the integer that identifies the compound `Term` by where it lives on the global stack (pl-prims.c)."
+function pl_term_id2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    k, w, _ = _deref_loc(ld, -(A1 + 1))                      # Word t1 = valTermRef(A1); deRef(t1)
+    if k == DU_WORD && _is_gcompound(w)                      # isTerm(*t1)
+        f = valPtr(w)                                        # Functor f = valueTerm(*t1)
+        return PL_unify_int64(ld, A2, f - 1) ? FTRUE : FFALSE   # PL_unify_int64(A2, (Word)f-gBase)
+    end
+
+    return PL_type_error(ld, "compound", A1) ? FTRUE : FFALSE
 end
 
 # PORT: pl-prims.c compare as pl_compare3_va
@@ -5825,6 +5873,7 @@ const PL_predicates_from_prims = (
     PL_extension("==", 2, pl_equal2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("\\==", 2, pl_nonequal2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("same_term", 2, pl_same_term2_va, PL_FA_VARARGS),       # (L1f f1c)
+    PL_extension("\$term_id", 2, pl_term_id2_va, PL_FA_VARARGS),
     PL_extension("compare", 3, pl_compare3_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("partial_compare", 3, pl_partial_compare3_va, PL_FA_VARARGS),
     PL_extension("?=", 2, pl_can_compare2_va, PL_FA_VARARGS),
@@ -5842,6 +5891,7 @@ const PL_predicates_from_prims = (
     PL_extension("\$filled_array", 4, pl_filled_array4_va, PL_FA_VARARGS),
     PL_extension("\$unbind_template", 1, pl_unbind_template1_va, PL_FA_VARARGS),
     PL_extension("numbervars", 4, pl_numbervars4_va, PL_FA_VARARGS),     # (L1d step 7a, D-0016)
+    PL_extension("var_number", 2, pl_var_number2_va, PL_FA_VARARGS),
     PL_extension("term_variables", 2, pl_term_variables2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("term_variables", 3, pl_term_variables3_va, PL_FA_VARARGS),
     PL_extension("\$term_attvar_variables", 2, pl_term_attvar_variables2_va, PL_FA_VARARGS),   # (AV6)
