@@ -6172,6 +6172,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.lookupUCSAtom, Tuple{LK.atoms_t, Vector{UInt32}, Int}, false),
     (LK.PL_canonicalise_text, Tuple{LK.PL_chars_t}, false),
     (LK.textToAtom, Tuple{LK.atoms_t, LK.PL_chars_t}, false),
+    (LK.is_identifier_text, Tuple{LK.PL_chars_t}, false),               # CLAATOM
     # the functor table (L1b stage B: src/pl-funct.jl; pl-data.h's indexFunctor/valueFunctor/
     # arityFunctor/isAtomFunctor/nameFunctor, pl-inline.h's fetchFunctorArray, os/pl-table.h's
     # pointerHashValue)
