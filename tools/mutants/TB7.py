@@ -47,8 +47,9 @@ UPMONO = [TMON, TMONL, TMSUB, TMREU]
 # TB7-find-dep-* mutants survived for want of a target (D-0238, D-0867 S1). Listed after TMIN: the driver stops at the first failing target.
 TW2 = "test/core_lang/test_tabling_w2_swipl.jl"
 TARGETS = [TR7, TM, TI, TMIN, TW2] + UPMONO
-# White-box rows wb01 and wb02, FIRST in the targets of TB7-scc-complete-false and TB7-reeval-prepare-lazy only: the driver
-# stops at the first failing target, so a failing row there decides before a file that runs a program under the mutant.
+# White-box rows wb01-wb04, FIRST in the targets of TB7-scc-complete-false, TB7-scc-complete-mono, TB7-scc-complete-queue and TB7-reeval-prepare-lazy only:
+# the driver stops at the first failing target, so a failing row there decides before a file that runs a program under the mutant (the monotonic and the
+# queue mutants of mono_scc_is_complete make boot/tabling.pl's reeval loop unbounded: a memory cut is a TIMEOUT, not a kill, D-0951 (2)).
 TWB = "test/core_lang/test_tabling_tb7_wb.jl"
 # TB7M5 (the refusal sites lifted from the merged tree, audit D-0238): every file that reaches the lifted code through start_tabling, a tabled call or the
 # variant-table predicates. KILL ROWS: idg08-idg10 (swipl-pinned, TI), idg16-idg27 (white-box, TI), mono09 (swipl-pinned, TM).
@@ -226,15 +227,15 @@ MUTANTS = [
          file=TAB, targets=TARGETS,
          old='            mono_answer_live(gd, atrie, a) && return false\n',
          new='            !mono_answer_live(gd, atrie, a) && return false\n'),
-    dict(id='TB7-scc-complete-queue (KILL mono02/mono04: a table with queued answers is called complete)',
-         file=TAB, targets=TARGETS,
+    dict(id='TB7-scc-complete-queue (KILL wb03 of TWB, test/core_lang/test_tabling_tb7_wb.jl:103 `@test LK.mono_scc_is_complete(ld, p) === p`: a table with a live queued answer is called complete, caught before any Prolog tabling runs; also wb04 (empty queue / only a deleted answer reads complete). TWB FIRST because the unbounded reeval_node <-> reeval_monotonic_node loop of boot/tabling.pl under this mutant is a memory TIMEOUT, never a kill (b9: caught by mono02/mono04; mutants/TB7 3444b4611, run 47920010405: TIMEOUT rss 5832 MB; D-1306 (2), D-0950 (2c)). EXPECTED, UNVERIFIED: nothing was run)',
+         file=TAB, targets=[TWB] + TARGETS,
          old='            if mdep !== nothing && !mdep_is_empty(gd, gd.tries[dep.atrie], mdep)\n',
          new='            if mdep !== nothing && mdep_is_empty(gd, gd.tries[dep.atrie], mdep)\n'),
     dict(id='TB7-scc-complete-false (KILL mono03/mono06: a valid dependency is reported invalid; row l05 l07 q06 q07 q08 of TB7ROWS (TR7), expected, unverified)',
          file=TAB, targets=[TWB] + TARGETS,
          old='            if dep.falsecount != 0\n',
          new='            if dep.falsecount == 0\n'),
-    dict(id='TB7-scc-complete-mono (KILL expected by TWB first, wb01: a non-monotonic dependency is not returned as the incomplete one; the b9 run was a memory TIMEOUT in a later target (D-1299 (1)); label to be rewritten from the read failing line)',
+    dict(id='TB7-scc-complete-mono (KILL wb01 of TWB, test/core_lang/test_tabling_tb7_wb.jl:67 `@test LK.mono_scc_is_complete(ld, p) === c`: a non-monotonic invalid dependency is not returned as the incomplete one; TWB is the FIRST target, observed caught by it in 243 s at mutants/TB7 3444b4611, run 47920010405; D-1299 (1)(b))',
          file=TAB, targets=[TWB] + TARGETS,
          old='                if !dep.monotonic || dep.force_reeval\n',
          new='                if dep.monotonic || dep.force_reeval\n'),
