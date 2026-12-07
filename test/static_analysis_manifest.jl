@@ -1834,7 +1834,8 @@ function _manifest_index(T)
                 LK.pl_arg3_va, LK.pl_compound_name_arity3_va,                       # P1
                 LK.pl_compound_name_arguments3_va, LK.pl_subsumes_term2_va,
                 LK.pl_factorize_term3_va, LK.pl_term_size3_va, LK.pl_term_singletons2_va,
-                LK.pl_term_multitons2_va, LK.pl_is_most_general_term1_va
+                LK.pl_term_multitons2_va, LK.pl_is_most_general_term1_va,
+                LK.pl_var_number2_va, LK.pl_unbind_template1_va, LK.pl_term_id2_va
             )
         ]...,
         (LK.initVM, Tuple{PR}, false),
