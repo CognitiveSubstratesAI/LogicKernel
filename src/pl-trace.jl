@@ -706,3 +706,51 @@ function enable_debug_on_interrupt(ld::PL_local_data, enable::Bool)::Bool
     end
     return true
 end
+
+# Not in pl-trace.c: pl-incl.h's port masks (the `int port` of the tracer's functions).
+"The empty port mask (pl-incl.h)."
+const NO_PORT = 0x000
+"The call port (pl-incl.h)."
+const CALL_PORT = 0x001
+"The exit port (pl-incl.h)."
+const EXIT_PORT = 0x002
+"The fail port (pl-incl.h)."
+const FAIL_PORT = 0x004
+"The redo port (pl-incl.h)."
+const REDO_PORT = 0x008
+"The unify port (pl-incl.h)."
+const UNIFY_PORT = 0x010
+"The cut-call port (pl-incl.h)."
+const CUT_CALL_PORT = 0x040
+"The cut-exit port (pl-incl.h)."
+const CUT_EXIT_PORT = 0x080
+"The exception port (pl-incl.h)."
+const EXCEPTION_PORT = 0x100
+"Both cut ports (pl-incl.h)."
+const CUT_PORT = CUT_CALL_PORT | CUT_EXIT_PORT
+
+# PORT: pl-trace.c portPrompt
+"The text the tracer prints before a goal at port `port` (pl-trace.c); the empty text for a mask that is no single port."
+function portPrompt(port::Int)::String
+    port == CALL_PORT && return " Call:  "
+    port == REDO_PORT && return " Redo:  "
+    port == FAIL_PORT && return " Fail:  "
+    port == EXIT_PORT && return " Exit:  "
+    port == UNIFY_PORT && return " Unify: "
+    port == EXCEPTION_PORT && return " Exception: "
+    port == CUT_CALL_PORT && return " Cut call: "
+    port == CUT_EXIT_PORT && return " Cut exit: "
+    return ""
+end
+
+# PORT: pl-trace.c set_max_len
+# DIVERGES: `i` is a `Ref{Cint}` (`int *i`) and `s` a Julia string, whose `strlen` is its byte length (`ncodeunits`).
+# `len > (int)*i` compares a `size_t` with an `int`, which C converts to `size_t`: a negative `*i` is a huge size, as here.
+"Raise `i[]` to the length of `s` in bytes when that is longer (pl-trace.c): the width of the widest key of the help text."
+function set_max_len(i::Base.RefValue{Cint}, s::AbstractString)::Nothing
+    len = UInt(ncodeunits(s))                           # size_t len = strlen(s)
+    if len > reinterpret(UInt, Int(i[]))                # if ( len > (int)*i )
+        i[] = len % Cint                                # *i = (int)len
+    end
+    return nothing
+end
