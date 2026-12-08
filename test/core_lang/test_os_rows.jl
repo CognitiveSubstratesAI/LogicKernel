@@ -11,12 +11,6 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _OR = lk_term_type(Union{Int64, Float64, String})
 
-_or_flag_ref(ld, gd) = begin
-    t = LK.PL_new_term_ref(ld)
-    LK.PL_current_prolog_flag(gd, ld, LK.mk_sym(_OR, :cpu_count), t)
-    t
-end
-
 @testset "pl-os.c OsError" begin
     @test LK.OsError(2) == "No such file or directory"              # ENOENT
     @test LK.OsError(13) == "Permission denied"                     # EACCES
@@ -26,11 +20,11 @@ end
 
 @testset "pl-os.c CpuCount / setOSPrologFlags" begin
     @test LK.CpuCount() == Sys.CPU_THREADS && LK.CpuCount() > 0
-    gd = LK.PL_global_data{_OR}()                                   # initPrologFlags! made the flag through setOSPrologFlags
-    ld = LK.PL_local_data{_OR}(gd)
+    gd = LK.setupProlog(_OR)                                        # initPrologFlags! made the flag through setOSPrologFlags
+    @test LK.PL_current_prolog_flag(gd, LK.mk_sym(_OR, :cpu_count), :integer) == LK.CpuCount()
     @test LK.setOSPrologFlags(gd) === nothing                       # a second definition keeps one value
+    @test LK.PL_current_prolog_flag(gd, LK.mk_sym(_OR, :cpu_count), :integer) == LK.CpuCount()
     @test LK.current_prolog_flag_atom(gd, LK.mk_sym(_OR, :cpu_count)) === nothing    # an integer flag holds no atom
-    @test LK.PL_get_integer(ld, _or_flag_ref(ld, gd)) == LK.CpuCount()
 end
 
 @testset "pl-os.c UsedMemory / FreeMemory" begin
