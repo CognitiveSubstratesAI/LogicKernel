@@ -5115,6 +5115,11 @@ _manifest_lb7(T) = begin
         (LK.usage, Tuple{LD}, false),
         (LK.version, Tuple{LD}, false),                 # CLBINIT
         (LK.arch, Tuple{LD}, false),                    # CLBINIT
+        (LK.giveVersionInfo, Tuple{LD, String}, false),
+        (LK.warn_bad_home, Tuple{LD, String, String, Int}, false),
+        (LK.findHomeFromExecutable, Tuple{LD, Union{Nothing, String}}, false),
+        (LK.PL_winitialise!, Tuple{GD, LD, Vector{Vector{Int32}}}, false),
+        (LK.pl_run_state1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_usage0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.apply_options_to_flags!, Tuple{GD, LD}, false),
         (LK.PL_initialise_tail!, Tuple{GD, LD}, false),
@@ -5151,6 +5156,18 @@ const _MANIFEST_LB7_FREE = (
     (LK.opt_append, Tuple{Vector{String}, String}, false),             # CLBINIT
     (LK.opt_append, Tuple{Vector{String}, SubString{String}}, false),   # CLBINIT
     (LK.cleanupOptListP, Tuple{Vector{String}}, false),                # CLBINIT
+    (LK.remove_trailing_whitespace, Tuple{String}, false),
+    (LK.match_abi_version, Tuple{String, String}, false),
+    (LK.check_home, Tuple{String, String}, false),
+    (LK.findHomeFromEnvironment, Tuple{}, false),
+    (LK.setStringP, Tuple{Union{Nothing, String}, Union{Nothing, String}}, false),
+    # always-throwing (infer Union{}): the Julia errors that stand for upstream's process end; the gate step decides the JET exemption
+    (LK.sysError, Tuple{String}, false),
+    (LK.PL_system_error, Tuple{String}, false),
+    (LK.PL_api_error, Tuple{String}, false),
+    (LK.fatalError, Tuple{String}, false),
+    (LK.emacs_module_init, Tuple{Int}, false),
+    (LK._winit_argv, Tuple{Vector{Vector{Int32}}}, false),
     (LK.defaultSystemInitFile, Tuple{String}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_init)}, false)
 )
