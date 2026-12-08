@@ -252,6 +252,20 @@ function dict_ordered(
     return (ordered, word(0))
 end
 
+# SCALAR_TO_CMP (pl-incl.h): -1, 0 or 1 by the order of the two words.
+_scalar_to_cmp(a, b)::Int = Int(a > b) - Int(a < b)
+
+# PORT: pl-dict.c compare_dict_entry
+# DIVERGES: `a` and `b` are the gstack positions of two pairs (the VALUE cell, the key is the next one: upstream's
+# `(Word)a+1`), not pointers; `ld` is not passed through `arg` (upstream's `sort_r` context) but as an argument. The
+# result is the `cmp_t` as an `Int` (upstream: an `int`, "cmp_t, but that does not satisfy sort_r()").
+"Compare the key words of the pairs at positions `a` and `b` (pl-dict.c `compare_dict_entry`): -1, 0 or 1."
+function compare_dict_entry(ld::PL_local_data, a::Int, b::Int)::Int
+    _, p, _ = _deref_loc(ld, a + 1)
+    _, q, _ = _deref_loc(ld, b + 1)
+    return _scalar_to_cmp(p, q)
+end
+
 # DIVERGES (SYNC3): NEW upstream `resortDict(p)` (25ebf765): re-sorts the dict whose functor cell is at `p` when
 # `dict_ordered(&t->arguments[1], arity/2, &dupl) == PL_DICT_FALSE` (`dict_order`, then `gen_remember` of every moved
 # cell when `p < LD->gen_bar`), refactored out of `resortDictsInTerm` (callers: `loadQlfTerm`, `resortDictsInClause`).
@@ -274,14 +288,25 @@ function dict_order(
 
     vals = [ld.gstack[dict + 2 + 2 * i] for i in 0:(n - 1)]
     keys = [ld.gstack[dict + 3 + 2 * i] for i in 0:(n - 1)]
-    kw = word[_deref_loc(ld, dict + 3 + 2 * i)[2] for i in 0:(n - 1)]
-    ord = sortperm(kw)                              # sort_r(…, compare_dict_entry, LD)
+    ord = sortperm(                                 # sort_r(…, compare_dict_entry, LD)
+        0:(n - 1);
+        lt=(i, j) -> compare_dict_entry(ld, dict + 2 + 2 * i, dict + 2 + 2 * j) < 0
+    )
     for (j, i) in enumerate(ord)
         ld.gstack[dict + 2 * j] = vals[i]
         ld.gstack[dict + 2 * j + 1] = keys[i]
     end
 
     return dict_ordered(ld, dict + 2, n, Val(true))
+end
+
+# PORT: pl-dict.c compare_term_refs
+# DIVERGES: `words` and `base` are `dict_order_term_refs`' (the term stack's words and the index of the first KEY);
+# `ip1`, `ip2` are the two pair indexes themselves (from 0), not pointers into the `indexes` array; `ld` is not
+# needed (a key's word is read straight from the stack's words, never a reference).
+"Compare the key words of the term-stack pairs `ip1` and `ip2` (pl-dict.c `compare_term_refs`): -1, 0 or 1."
+function compare_term_refs(words::Vector{word}, base::Int, ip1::Int, ip2::Int)::Int
+    return _scalar_to_cmp(words[base + ip1 * 2], words[base + ip2 * 2])
 end
 
 # PORT: pl-dict.c dict_order_term_refs
@@ -294,7 +319,9 @@ end
 function dict_order_term_refs(
     words::Vector{word}, base::Int, indexes::Vector{Int}, count::Int
 )::Int
-    ord = sortperm(word[words[base + indexes[i] * 2] for i in 1:count])   # sort_r(indexes, count, …, compare_term_refs)
+    ord = sortperm(                                 # sort_r(indexes, count, …, compare_term_refs)
+        indexes[1:count]; lt=(a, b) -> compare_term_refs(words, base, a, b) < 0
+    )
     indexes[1:count] = indexes[ord]
 
     if count > 1
@@ -307,6 +334,39 @@ function dict_order_term_refs(
     end
 
     return 0
+end
+
+# PORT: pl-dict.c resort_dicts_in_term
+# DIVERGES: `p` is a LOCATION (`_deref_loc`: a gstack position, or `-(t + 1)` for term reference `t`), not a `Word`;
+# the arguments of a compound are the positions `t + 1 … t + arity`. The walk is upstream's: the dicts that are not in
+# order are ordered (`dict_order`), every argument but the last is walked by a call and the last by the loop
+# (`goto right_arg`); the term may not be cyclic. A duplicate key is not raised here (upstream ignores `dupl` too).
+"Re-sort the dicts inside the term at location `p` (pl-dict.c `resort_dicts_in_term`)."
+function resort_dicts_in_term(ld::PL_local_data, p::Int)::Nothing
+    while true                                      # right_arg:
+        k, w, _ = _deref_loc(ld, p)
+        (k == DU_WORD && _is_gcompound(w)) || return nothing    # isTerm(*p)
+        t = valPtr(w)
+        arity = arityFunctor(ld.functors, ld.gstack[t])
+        if nameFunctor(ld.functors, ld.gstack[t]) == ATOM_dict &&
+           arity > 1 &&
+           arity % 2 == 1 &&
+           dict_ordered(ld, t + 2, arity ÷ 2, Val(true))[1] == PL_DICT_FALSE
+            dict_order(ld, t)
+        end
+        for q in (t + 1):(t + arity - 1)
+            resort_dicts_in_term(ld, q)
+        end
+        p = t + arity                               # ea
+    end
+end
+
+# PORT: pl-dict.c resortDictsInTerm
+# DIVERGES: nothing calls it yet (upstream: `loadQlfTerm`, `resortDictsInClause`; the kernel's .qlf loader and the VM
+# code walk are not ported).
+"Re-sort the dicts inside the term `t` holds (pl-dict.c `resortDictsInTerm`)."
+function resortDictsInTerm(ld::PL_local_data, t::term_t)::Nothing
+    return resort_dicts_in_term(ld, -(t + 1))
 end
 
 # PORT: pl-dict.c get_name_ex
@@ -1040,6 +1100,17 @@ function pl_dict_pairs(ld::PL_local_data, dict::term_t)::Int
     return arityFunctor(ld.functors, ld.gstack[valPtr(w)]) ÷ 2
 end
 
+# PORT: pl-dict.c cmp_dict_index
+# DIVERGES: `f` is the position of the dict's functor cell (upstream's `ctx->data`, the first pair, through `ctx`) and
+# `ip1`, `ip2` are pair indexes from 0; the keys are compared by `compareStandard_cells` (numbers before atoms,
+# integers by value, atoms by `compareAtoms`), which is upstream's order for two atoms and for two integers. For an
+# integer against an atom upstream reads `valInt` of the atom's word (its handle) in the integer branch, so it puts
+# the integer first only while the integer is below the handle; the kernel always puts numbers first.
+"Compare the keys of pairs `ip1` and `ip2` of the dict at `f` in the standard order (pl-dict.c `cmp_dict_index`)."
+function cmp_dict_index(ld::PL_local_data, f::Int, ip1::Int, ip2::Int)::Int
+    return compareStandard_cells(ld, f + 3 + 2 * ip1, f + 3 + 2 * ip2, false)
+end
+
 # PORT: pl-dict.c pl_dict_sort_indexes
 # DIVERGES: the result is the vector of the pair indexes (0-based) in the standard order of their keys, where upstream
 # fills a caller buffer through `sort_r(…, cmp_dict_index, …)`; the keys are atoms or small integers and the standard
@@ -1050,10 +1121,7 @@ function pl_dict_sort_indexes(ld::PL_local_data, dict::term_t, pairs::Int)::Vect
     _, w, _ = _deref_loc(ld, -(dict + 1))
     f = valPtr(w)
     indexes = collect(0:(pairs - 1))
-    sort!(
-        indexes;
-        lt=(a, b) -> compareStandard_cells(ld, f + 3 + 2 * a, f + 3 + 2 * b, false) < 0
-    )
+    sort!(indexes; lt=(a, b) -> cmp_dict_index(ld, f, a, b) < 0)
 
     return indexes
 end
