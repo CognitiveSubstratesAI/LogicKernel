@@ -782,7 +782,7 @@ end
 # `String`, where upstream returns a `char *` into `strerror`'s buffer.
 "The text of the OS error `errno` (pl-os.c: `strerror(errno)`)."
 OsError(errno::Int)::String = Base.Libc.strerror(errno)
-OsError()::String = OsError(Int(Libc.errno()))
+OsError()::String = OsError(Int(Base.Libc.errno()))
 
 # PORT: pl-os.c CpuCount
 # DIVERGES: `Sys.CPU_THREADS` (libuv's count of the online processors, as `sysconf(_SC_NPROCESSORS_ONLN)` answers it) is the
