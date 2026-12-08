@@ -588,6 +588,9 @@ const PL_predicates_from_trace = (
     PL_extension(                                   # (pl-trace.c:2706 at the pin 18168e62, since DBG1's first piece)
         "prolog_frame_attribute", 3, pl_prolog_frame_attribute3_va,
         PL_FA_TRANSPARENT | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # (pl-trace.c:2838 at the pin, since LEFTROWS)
+        "prolog_skip_level", 2, pl_prolog_skip_level2_va, PL_FA_NOTRACE | PL_FA_VARARGS
     )
 )
 
@@ -780,4 +783,49 @@ function suspendTrace(ld::PL_local_data, suspend::Bool)::Nothing
         ld.debugstatus_suspendTrace -= 1
     end
     return nothing
+end
+
+# PORT: pl-trace.c prolog_skip_level as pl_prolog_skip_level2_va
+# (PRED_IMPL("prolog_skip_level", 2, prolog_skip_level, PL_FA_NOTRACE), pl-trace.c:2305-2339 at the pin 18168e62)
+# DIVERGES: `debugstatus` is the local data's `debugstatus_*` fields (one engine). `PL_unify_integer(old, size_t)` takes an `intptr_t` in C, so
+# a level above `INT64_MAX` (other than the two sentinels) wraps there; here it is the same two's-complement reinterpretation.
+"""
+    prolog_skip_level(-Old, +New)
+
+Unify `Old` with the debugger's skip level (`very_deep`, `redo_in_skip` or a count) and set it to `New` (`very_deep`,
+`redo_in_skip` or a size) unless `Old` and `New` are the same term (pl-trace.c).
+"""
+function pl_prolog_skip_level2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    old = A1
+    new = A2
+
+    if ld.debugstatus_skiplevel == SKIP_VERY_DEEP
+        PL_unify_atom(ld, old, mk_sym(T, :very_deep)) || return FFALSE     # TRY(PL_unify_atom(old, ATOM_very_deep))
+    elseif ld.debugstatus_skiplevel == SKIP_REDO_IN_SKIP
+        PL_unify_atom(ld, old, mk_sym(T, :redo_in_skip)) || return FFALSE
+    else
+        PL_unify_int64(ld, old, reinterpret(Int64, UInt64(ld.debugstatus_skiplevel))) ||
+            return FFALSE                                                   # TRY(PL_unify_integer(old, skiplevel))
+    end
+
+    PL_compare(ld, A1, A2) == 0 && return FTRUE
+
+    a = PL_get_atom(ld, new)
+    if a !== nothing
+        if sym_key(a) == sym_key(mk_sym(T, :very_deep))
+            ld.debugstatus_skiplevel = SKIP_VERY_DEEP
+            return FTRUE
+        elseif sym_key(a) == sym_key(mk_sym(T, :redo_in_skip))
+            ld.debugstatus_skiplevel = SKIP_REDO_IN_SKIP
+            return FTRUE
+        end
+    end
+
+    sl = PL_get_size_ex(ld, new, UInt64)
+    sl === nothing && return FFALSE
+    ld.debugstatus_skiplevel = UInt(sl)
+    return FTRUE
 end
