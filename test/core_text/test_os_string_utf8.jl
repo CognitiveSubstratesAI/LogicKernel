@@ -15,6 +15,11 @@ _z(s::AbstractString) = UInt8[codeunits(s); 0x00]           # a NUL-terminated C
     @test LK._PL__utf8_type(_b("é€"), 1, 5) == LK.S_WIDE        # a wide character wins after a latin one
     @test LK._PL__utf8_type(_b("aé€"), 1, 3) == LK.S_LATIN      # only the first `len` bytes count
     @test LK._PL__utf8_type(_b("xaé"), 2, 3) == LK.S_LATIN      # from index 2
+    # the boundaries of C's `chr > 255` and `chr > 127`
+    @test LK._PL__utf8_type(_b("ÿ"), 1, 2) == LK.S_LATIN        # U+00FF (bytes C3 BF): 255 is not > 255
+    @test LK._PL__utf8_type(_b("Ā"), 1, 2) == LK.S_WIDE         # U+0100 (bytes C4 80): 256 > 255
+    @test LK._PL__utf8_type(UInt8[0x7f], 1, 1) == LK.S_ASCII    # U+007F: 127 is not > 127
+    @test LK._PL__utf8_type(UInt8[0xc2, 0x80], 1, 2) == LK.S_LATIN   # U+0080: 128 > 127
 end
 
 @testset "utf8_strlen1 (pl-utf8.c)" begin
@@ -43,6 +48,8 @@ end
     @test LK.utf8_strncmp(_z("aé"), 1, _z("a€"), 1, 2) == 0xe9 - 0x20ac   # differs as code points, not bytes
     @test LK.utf8_strncmp(_z("x"), 1, _z("y"), 1, 0) == 0       # n = 0
     @test LK.utf8_strncmp(_z("xaé"), 2, _z("yaé"), 2, 2) == 0   # from index 2
+    # C returns 0 at the first common NUL (`if (!chr1) return 0`) and never reads on: the bytes behind it differ here
+    @test LK.utf8_strncmp(UInt8[0x61, 0x00, 0x62], 1, UInt8[0x61, 0x00, 0x63], 1, 3) == 0
 end
 
 @testset "_c_strlen, _c_streq (helpers)" begin
@@ -97,6 +104,8 @@ end
     @test LK.strcasecmp(_z("abc"), _z("ab")) == Int('c')
     @test LK.strcasecmp(_z(""), _z("")) == 0
     @test LK.strcasecmp(_z("a_"), _z("A_")) == 0                 # a non-letter compares as itself
+    @test LK.strcasecmp(_z("abc"), _z("abD")) == Int('c') - Int('d')   # the SECOND string's differing byte is lowered too
+    @test LK.strcasecmp(_z("xbc"), _z("ybc")) == Int('x') - Int('y')   # differs at the first byte
 end
 
 @testset "strlwr (pl-string.c)" begin
@@ -121,8 +130,8 @@ end
 end
 
 @testset "wstolower (pl-string.c)" begin
-    w = Cwchar_t[Cwchar_t('A'), Cwchar_t('Z'), Cwchar_t('É'), Cwchar_t('x'), Cwchar_t('Q')]
-    LK.wstolower(w, 4)                                           # only `len` characters
+    w = Cwchar_t[Cwchar_t('A'), Cwchar_t('Z'), Cwchar_t('É'), Cwchar_t('X'), Cwchar_t('Q')]
+    LK.wstolower(w, 4)                                           # exactly `len` characters: the 4th (upper case) too, not the 5th
     @test w == Cwchar_t[Cwchar_t('a'), Cwchar_t('z'), Cwchar_t('é'), Cwchar_t('x'), Cwchar_t('Q')]
     LK.wstolower(w, 0)
     @test w[5] == Cwchar_t('Q')
@@ -142,4 +151,33 @@ end
     @test LK.int_mbscoll(_z("abc"), _z("abd"), false) == LK.mbscoll(_z("abc"), _z("abd"))
     @test LK.int_mbscoll(_z("ABC"), _z("abc"), true) == 0
     @test LK.mbscoll(_b("abc"), _b("abc")) == 0                  # no NUL in the vectors: the end stands for it
+    # both sides are folded under icase (C: `wstolower(w1)` and `wstolower(w2)`): only an equal result tells the second fold present
+    @test LK.mbscasecoll(_z("abc"), _z("ABC")) == 0
+    @test LK.int_mbscoll(_z("abc"), _z("ABC"), true) == 0
+    # mbscoll is `int_mbscoll(.., 0)`: no folding, so strings that differ in case are not equal under wcscoll (every locale
+    # tells them apart at some level: the C locale at the code, the glibc locales at the case level)
+    @test LK.mbscoll(_z("abc"), _z("ABC")) != 0
+    @test LK.int_mbscoll(_z("abc"), _z("ABC"), false) != 0
+end
+
+# The invalid-multibyte returns need an LC_CTYPE whose encoding rejects a byte: 0xFF is never valid UTF-8, so under `C.UTF-8`
+# `mbsrtowcs` fails with EILSEQ and C returns -2 (first string) or 2 (second), first string checked first (pl-string.c int_mbscoll).
+# LC_CTYPE is changed for the rows only (glibc: LC_CTYPE == 0) and put back; skipped where the locale does not exist.
+@testset "int_mbscoll invalid multibyte returns (pl-string.c)" begin
+    if Sys.islinux()
+        LC_CTYPE_ = Cint(0)
+        saved = ccall(:setlocale, Cstring, (Cint, Cstring), LC_CTYPE_, C_NULL)
+        saved_name = saved == C_NULL ? "C" : unsafe_string(saved)
+        if ccall(:setlocale, Cstring, (Cint, Cstring), LC_CTYPE_, "C.UTF-8") != C_NULL
+            try
+                bad = UInt8[0xff, 0x00]
+                @test LK.int_mbscoll(bad, _z("a"), false) == -2          # the first string is invalid
+                @test LK.int_mbscoll(_z("a"), bad, false) == 2           # the second is invalid
+                @test LK.int_mbscoll(bad, bad, true) == -2               # both: the first is checked first
+                @test LK.mbscoll(bad, _z("a")) == -2
+            finally
+                ccall(:setlocale, Cstring, (Cint, Cstring), LC_CTYPE_, saved_name)
+            end
+        end
+    end
 end
