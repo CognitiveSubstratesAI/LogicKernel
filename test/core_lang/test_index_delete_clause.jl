@@ -87,6 +87,35 @@ end
     @test ch.head === nothing && ch.tail === nothing
 end
 
+@testset "deleteClauseBucket, a keyed delete that leaves the list" begin
+    db, (c1, c2, c3) = _ix_db()
+    ch = LK.ClauseBucket{_R}()
+    LK.addClauseBucket!(ch, c1, _IX_K1, UInt64(0), LK.CL_END, true)
+    LK.addClauseBucket!(ch, c2, _IX_K1, UInt64(0), LK.CL_END, true)
+    LK.addClauseBucket!(ch, c3, _IX_K2, UInt64(0), LK.CL_END, true)
+    @test _ix_keys(ch) == [_IX_K2, _IX_K1]
+    @test LK.deleteClauseBucket!(ch, c1, _IX_K1, true) == 0     # the list [c1, c2] is left with [c2]: no list goes
+    @test _ix_keys(ch) == [_IX_K2, _IX_K1]
+    @test _ix_list(ch.head.next.clauses) == [c2] && _ix_list(ch.head.clauses) == [c3]
+    @test LK.deleteClauseBucket!(ch, c2, _IX_K1, true) == 1     # now it empties: the tail list goes
+    @test _ix_keys(ch) == [_IX_K2] && ch.tail === ch.head
+end
+
+@testset "deleteClauseBucket, key 0 deletes an indexable list (the var clause was its only one)" begin
+    db, (c1, c2, c3) = _ix_db()
+    ch = LK.ClauseBucket{_R}()
+    LK.addClauseBucket!(ch, c3, UInt64(0), UInt64(0), LK.CL_END, true)    # a var clause: the key-0 list [c3]
+    LK.addClauseBucket!(ch, c1, _IX_K1, UInt64(0), LK.CL_END, true)       # a new list starts with the var clauses: K1 = [c3, c1]
+    LK.addClauseBucket!(ch, c2, _IX_K2, UInt64(0), LK.CL_END, true)       # K2 = [c3, c2]
+    @test _ix_keys(ch) == [_IX_K2, _IX_K1, UInt64(0)]
+    @test LK.deleteClauseBucket!(ch, c1, _IX_K1, true) == 0               # K1 is left with [c3]
+    @test _ix_list(ch.head.next.clauses) == [c3]
+    # key 0: c3 leaves every list; K1 and the key-0 list empty and go (only K1's key is counted), K2 = [c2] stays at the head and becomes the tail
+    @test LK.deleteClauseBucket!(ch, c3, UInt64(0), true) == 1
+    @test _ix_keys(ch) == [_IX_K2] && ch.tail === ch.head && ch.tail.next === nothing
+    @test _ix_list(ch.head.clauses) == [c2]
+end
+
 @testset "deleteClauseList" begin
     db, (c1, c2, c3) = _ix_db()
     ch = LK.ClauseBucket{_R}()
