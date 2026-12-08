@@ -2972,6 +2972,7 @@ function _manifest_index(T)
         (LK.pl_read_term3_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_read_term2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_is_named_var1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_code_class2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),    # LEFTROWS3
         (LK.pl_raw_read2, Tuple{LD, Int64, Int64}, false),
         (LK.pl_raw_read, Tuple{LD, Int64}, false),
         (LK.pl_read2, Tuple{LD, Int64, Int64}, false),
@@ -5941,6 +5942,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_ctype_flags, Tuple{Int64}, true),
     (LK.PL_nan, Tuple{}, true),
     (LK.PL_wcwidth, Tuple{Int64}, true),
+    (LK.PL_toupper, Tuple{Int64}, true),     # LEFTROWS3
+    (LK.PL_tolower, Tuple{Int64}, true),
+    (LK.PL_totitle, Tuple{Int64}, true),
     (LK.PlBlankW, Tuple{Int64}, true),
     (LK.PlCatW, Tuple{Int64}, true),
     (LK.PlDecimalW, Tuple{Int64}, true),
