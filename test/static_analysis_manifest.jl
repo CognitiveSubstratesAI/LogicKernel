@@ -4944,6 +4944,7 @@ _manifest_filesex(T) = begin
         (LK.notify_registered_foreign, Tuple{GD, LD, T, Int, MOD}, false),
         (LK.bindForeign!, Tuple{GD, LD, MOD, String, Int, Int, UInt8}, false),
         (LK.activate_static_extension, Tuple{GD, LD, MOD, String}, false),
+        (LK.cleanupForeign, Tuple{}, true),    # LEFTROWS3
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_set_time_file3_va, LK.pl_file_mode2_va, LK.pl_chmod2_va,
