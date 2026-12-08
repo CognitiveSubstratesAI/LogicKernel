@@ -409,3 +409,48 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         end
     end
 end
+
+# NOT RUN (edit-only lane, LEFTROWS10): expected values are hand-written from pl-atom.c:2336-2348 at the pin (PRED_IMPL("$atom_references", 2)).
+@testset "'\$atom_references'/2 (pl-atom.c:2337): the reference count of the atom record" begin
+    T = _AAT
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    a = _aas(T, "aa_qzx_refcount")
+    w = LK._atom_word!(ld, a)                                   # lookupBlob: a new atom starts at one reference (pl-atom.c:2578)
+    count = Int(LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, w).references))
+    @test count >= 1
+    # PL_unify_integer(A2, ATOM_REF_COUNT(av->references)): an unbound A2 is bound to the count
+    t = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_atom(ld, t, a)
+    @test LK.pl_atom_references2_va(ld, t, 2, ctx) == LK.FTRUE
+    @test LK.PL_get_integer(ld, t + 1) == count
+    # a bound A2 is compared: the count succeeds, any other integer fails
+    t2 = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_atom(ld, t2, a)
+    @test LK.PL_put_integer(ld, t2 + 1, count)
+    @test LK.pl_atom_references2_va(ld, t2, 2, ctx) == LK.FTRUE
+    t3 = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_atom(ld, t3, a)
+    @test LK.PL_put_integer(ld, t3 + 1, count + 1)
+    @test LK.pl_atom_references2_va(ld, t3, 2, ctx) == LK.FFALSE
+    t4 = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_atom(ld, t4, a)
+    @test LK.PL_put_integer(ld, t4 + 1, 0)
+    @test LK.pl_atom_references2_va(ld, t4, 2, ctx) == LK.FFALSE
+    # PL_get_atom_ex fails for a non-atom: an integer (type_error) and an unbound variable (instantiation_error)
+    t5 = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_integer(ld, t5, 7)
+    @test LK.pl_atom_references2_va(ld, t5, 2, ctx) == LK.FFALSE
+    t6 = LK.PL_new_term_refs(ld, 2)
+    @test LK.pl_atom_references2_va(ld, t6, 2, ctx) == LK.FFALSE
+    # the count is the one record's: two atoms keep separate counts, and asking twice gives the same answer
+    b = _aas(T, "aa_qzx_refcount_b")
+    wb = LK._atom_word!(ld, b)
+    cb = Int(LK.ATOM_REF_COUNT(LK.atomValue(ld.atoms, wb).references))
+    t7 = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_put_atom(ld, t7, b)
+    @test LK.PL_put_integer(ld, t7 + 1, cb)
+    @test LK.pl_atom_references2_va(ld, t7, 2, ctx) == LK.FTRUE
+    @test LK.pl_atom_references2_va(ld, t7, 2, ctx) == LK.FTRUE
+end

@@ -10,6 +10,9 @@ TARGETS_PRIMS = ["test/core_lang/test_walks_cells.jl"]
 I = "src/pl-init.jl"
 # pl-init.c rows: every helper is reached by this one test file (usage/version/arch by the same file; nothing else calls them)
 TARGETS_INIT = ["test/core_lang/test_lb7_swipl.jl"]
+F = "src/pl-fli.jl"
+# pl-atom.c rows: $atom_references/2 is not registered, only its own testset calls it
+TARGETS_ATOM = ["test/core_lang/test_atom_api_swipl.jl"]
 MUTANTS = [
     dict(id="LEFTROWS10-P1 unvisit_marked_cells leaves a functor cell's MARK set (KILL 'unvisit_marked_cells clear marks')",
          file=P, targets=TARGETS_PRIMS,
@@ -159,4 +162,5 @@ MUTANTS = [
          file=I, targets=TARGETS_INIT,
          old='c == CLN_PROLOG ? "cleanup_prolog"',
          new='c == CLN_PROLOG ? "cleanup_foreign"'),
+    # LEFTROWS10-A1..A4 (pl_atom_references2_va) dropped: that function is CLAATOM's (main), mutants CLAATOM-48..56.
 ]
