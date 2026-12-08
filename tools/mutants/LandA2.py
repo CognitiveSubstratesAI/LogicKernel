@@ -39,8 +39,8 @@ MUTANTS = [
     # cons_functorv (pl-fli.c 1488): the arguments in order
     dict(id="LA4 PL_cons_functor lays the arguments in reverse", file=FLI,
          targets=["test/foreign/test_exceptions_swipl.jl", "test/core_lang/test_arith_swipl.jl"],
-         old="        _cell_link!(ld, p + i, a[i] + 1)                        # bindConsVal(++a, valHandleP(r))\n",
-         new="        _cell_link!(ld, p + i, a[N - i + 1] + 1)                # bindConsVal(++a, valHandleP(r))\n"),
+         old="        _cell_link!(ld, p + i, args[i] + 1)                     # bindConsVal(++a, valHandleP(r))\n",
+         new="        _cell_link!(ld, p + i, args[N - i + 1] + 1)             # bindConsVal(++a, valHandleP(r))\n"),   # (b11b2cdc4: `a` is `args` in cons_functorv)
     # PL_error's context (pl-error.c 808): the caller qualified unless user's (GP_NAMEARITY only)
     dict(id="LA5 the error context hides the system module", file=ERR,
          targets=["test/core_lang/test_arith_swipl.jl", "test/foreign/test_exceptions_swipl.jl"],
