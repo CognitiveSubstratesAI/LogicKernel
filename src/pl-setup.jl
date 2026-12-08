@@ -302,6 +302,96 @@ function PL_handle_signals(ld::PL_local_data)::Int
     end
 end
 
+# PORT: pl-setup.c pl_signal_handler as pl_signal_handler!
+# (pl-setup.c:636-639 at the pin:
+#     static void
+#     pl_signal_handler(int sig)
+#     { dispatch_signal(sig, false);
+#     }
+# )
+# DIVERGES: no OS handler is installed (`prepareSignal!`), so nothing calls it from `sigaction`; it is the ASYNCHRONOUS entry of
+# `dispatch_signal`, taking the engine (`GET_LD`) as an argument. Of `dispatch_signal(sig, false)` only the collector's two virtual
+# signals exist (`_dispatch_gc_signal`): a signal with `PLSIG_SYNC` (both have it, `initSignals!`) that arrives asynchronously is
+# raised pending (`PL_raise`, `raiseGcSignal!`) and served at the next safe point, the first `if` of upstream's after the frame
+# checks; `LD->critical` is not kept (see `handleSignals`), and a handler of `SIGH_INTERRUPT` (`PL_interrupt`) runs at once as
+# upstream's. Another number is refused by name (`_dispatch_gc_signal`). On a second thread: the handler table is only read and
+# the raised bit is the calling engine's own word. On a collection: it raises a bit and allocates nothing; the handler runs
+# only on the sync path (`handleSignals`).
+"The OS-signal entry of the kernel: dispatch `sig` as asynchronous, raising a `PLSIG_SYNC` signal pending (pl-setup.c `pl_signal_handler`)."
+function pl_signal_handler!(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
+    sh = _query_gd(ld).signals_handlers[SIGNAL_INDEX(sig)]
+    if (sig == SIG_GC || sig == SIG_TUNE_GC) &&
+       (sh.flags & PLSIG_SYNC) != 0 && sh.handler != SIGH_INTERRUPT   # (ison(sh, PLSIG_SYNC) && !sync) && sh->handler != PL_interrupt
+        raiseGcSignal!(ld, sig)                     # PL_raise(sig);  /* wait for better times! */
+    else
+        _dispatch_gc_signal(ld, sig)                # (sync is false: nothing else of dispatch_signal exists here)
+    end
+    return nothing
+end
+
+# PORT: pl-setup.c resetSignals as resetSignals!
+# (pl-setup.c:954-960 at the pin:
+#     void
+#     resetSignals(void)
+#     { GET_LD
+#
+#       LD->signal.current = 0;
+#       for (int i = 0; i < SIGMASK_WORDS; i++)
+#         LD->signal.pending[i] = 0;
+#     }
+# )
+# DIVERGES: the pending signals are the one word `ld.gc.sig_pending` (see `handleSignals`); `LD->signal.current` is not kept (no
+# handler runs inside another here: `_dispatch_gc_signal` is not re-entered by a signal). `alerted` is NOT recomputed, as upstream's
+# (it clears the bits only; the next `updateAlerted` drops `ALERT_SIGNAL`). On a second thread: the calling engine's own word. On a
+# collection: no allocation.
+"Forget every pending signal of the engine (pl-setup.c `resetSignals`)."
+function resetSignals!(ld::PL_local_data)::Nothing
+    ld.gc.sig_pending = UInt64(0)                   # LD->signal.pending[i] = 0
+    return nothing
+end
+
+# PORT: pl-setup.c no_local_ld
+# (pl-setup.c:1851-1854 at the pin, `#ifndef no_local_ld`:
+#     PL_local_data_t*
+#     no_local_ld(void)
+#     { return NULL; }
+# )
+# DIVERGES (THREAD): upstream's `GET_LD` fallback when the build has no thread-local engine: it answers "no engine". Here the engine
+# is always an argument (`ld`), never looked up, so the answer is `nothing`; no caller exists. On a second thread: pure. On a collection:
+# no allocation.
+"The engine of a thread that has none: `nothing` (pl-setup.c `no_local_ld`)."
+no_local_ld()::Nothing = nothing
+
+# PORT: pl-setup.c initPrologStacks
+# (pl-setup.c:1492-1511 at the pin: `LD->stacks.limit = limit; if ( !allocStacks() ) return false; …overflow_id…;
+#  *gBase++ = MARK_MASK; gMax--; tMax--; emptyStacks(); return true`)
+# DIVERGES: `limit` is in bytes (as the `stack_limit` flag) and is kept in positions (`ld.stacks_limit`, see `set_stack_limit!`). The four
+# `overflow_id`s are the constants of the overflow errors (src/pl-alloc.jl names the stack in the error), kept nowhere; `*gBase++ =
+# MARK_MASK; gMax--; tMax--` reserves the sweep mark's cell of the contiguous global stack and the trail's last cell: this global
+# stack and trail have no such layout (the collector keeps its marks in a side table, src/pl-gcmark.jl), so there is no cell to
+# reserve. On a second thread: the thread's own engine, as upstream's use from pl-thread.c. On a collection: it runs before the
+# engine has any term to collect.
+"Create the stacks of an engine: the limit, the local stack with its spare, the empty stacks and the base foreign frame (pl-setup.c)."
+function initPrologStacks!(ld::PL_local_data, limit::Int)::Bool
+    ld.stacks_limit = limit ÷ 8                     # LD->stacks.limit = limit
+    allocStacks!(ld) || return false                # if ( !allocStacks() ) return false;
+    emptyStacks!(ld)                                # emptyStacks();
+    return true
+end
+
+# PORT: pl-setup.c get_module as get_module_setup
+# (pl-setup.c:1352-1360 at the pin, a static helper of `$on_signal/4`; pl-modul.c has another `get_module` with the same name, `get_module`
+#  in src/pl-modul.jl, whose `create` form is this one's behaviour)
+# DIVERGES: the module, or `nothing` with `type_error(atom, T)` raised, where upstream writes `*m` and returns false; `PL_new_module(a)` is
+# `lookupModule` (created if there is none). On a second thread: `lookupModule` takes the module table's own discipline. On a
+# collection: an atom word is no stack cell.
+"The module named by the atom term reference `t`, created if none; `nothing` after raising `type_error(atom, T)` (pl-setup.c `get_module`)."
+function get_module_setup(ld::PL_local_data{T}, t::term_t)::Union{Nothing, module_t{T}} where {T}
+    a = PL_get_atom_ex(ld, t)                       # if ( !PL_get_atom_ex(t, &a) ) return false;
+    a === nothing && return nothing
+    return lookupModule(_query_gd(ld), a)           # *m = PL_new_module(a);
+end
+
 # PORT: pl-setup.c signames as SIGNAMES
 # DIVERGES (HALT1, for the audit): the signal numbers are Linux's (x86_64): upstream reads them from the host's
 # `<signal.h>`; the kernel is Linux-only here. The `#ifdef`s of signals Linux lacks are left out (`emt`, `info`);
@@ -827,9 +917,8 @@ function pl_on_signal4_va(
             sh.handler = SIGH_INTERRUPT
             sh.predicate = nothing
         else
-            ma = PL_get_atom_ex(ld, mnew)                       # get_module(mnew, &m)
-            ma === nothing && return FFALSE
-            m = lookupModule(gd, ma)
+            m = get_module_setup(ld, mnew)                      # if ( !get_module(mnew, &m) ) return false;
+            m === nothing && return FFALSE
             pred = lookupProcedure(a, 1, m)
 
             sh = prepareSignal!(handlers, sign, PLSIG_SYNC)
