@@ -880,6 +880,122 @@ PL_cvt_o_string(ld::PL_local_data{T}, c::String, p::term_t) where {T} =
 PL_cvt_o_codes(ld::PL_local_data{T}, c::String, p::term_t) where {T} =
     PL_unify_chars(ld, p, PL_CODE_LIST | Int(REP_UTF8), -1, codeunits(c))
 
+# ORIGINAL (LEFTROWS8): upstream hands a `pl_wchar_t *` (a 32-bit `wchar_t` on Linux) and a length to its wide-text
+# functions, which build a `PL_chars_t` of it by hand (`txt.text.w = s; txt.length = len; txt.encoding = ENC_WCHAR`);
+# the text of the first `len` wide characters of `s` (`len == -1`: up to the first zero, `wcslen`), ENC_WCHAR as the
+# 4-byte native `pl_wchar_t`s (see `PL_chars_t`), not canonical.
+"The not canonical `ENC_WCHAR` text of the first `len` wide characters of `s`; `len == -1`: up to its first zero."
+function _wchars_text(len::Int, s::AbstractVector{UInt32})::PL_chars_t
+    if len == -1                                            # if ( len == (size_t)-1 ) len = wcslen(s)
+        z = findfirst(iszero, s)
+        len = z === nothing ? length(s) : z - 1
+    end
+    bytes = Vector{UInt8}(reinterpret(UInt8, s[1:len]))     # txt.text.w = s
+    return PL_chars_t(bytes, len, ENC_WCHAR, false)         # txt.length = len; txt.canonical = false
+end
+
+# PORT: pl-fli.c PL_new_atom_wchars
+# DIVERGES: `s` is a vector of wide characters (`pl_wchar_t`s) and the atom is returned as the term type's atom, or `nothing`
+# where upstream returns 0 (a text `textToAtom` cannot canonicalise); as `PL_new_atom_nchars` the atom is entered in the
+# table and a NUL character is refused (`_atom_from_text`: a Symbol cannot hold the character 0). NOT PORTED: `if (
+# !GD->initialised ) initAtoms()` (the table of an engine is initialised when its database is built), `PL_free_text`
+# (Julia's GC owns the bytes).
+"The atom whose text is the first `len` wide characters of `s`; `len == -1` up to the first zero (pl-fli.c)."
+function PL_new_atom_wchars(
+    ld::PL_local_data{T}, len::Int, s::AbstractVector{UInt32}
+)::Union{Nothing, T} where {T}
+    txt = _wchars_text(len, s)                              # txt.text.w = s; txt.length = len; ENC_WCHAR
+    PL_canonicalise_text(txt) == 1 || return nothing        # textToAtom(&txt): 0
+    a = _atom_from_text(T, _text_string(txt))               # a = textToAtom(&txt)
+    _atom_word!(ld, a)                                      # lookupBlob(): the atom is in the table
+    return a
+end
+
+# PORT: pl-fli.c PL_unify_wchars_diff
+# DIVERGES: `s` is a vector of wide characters (`pl_wchar_t`s), `len == -1` is `(size_t)-1` (`wcslen`); no `valid_term_t`
+# (`validate_api` is FLI1's), no `PL_free_text` (Julia's GC owns the bytes). `tail` is the term reference left holding a list's
+# unbound end (0: none).
+"Unify the term `t` references with the text of the first `len` wide characters of `s`, made the type `flags` names (pl-fli.c)."
+function PL_unify_wchars_diff(
+    ld::PL_local_data{T},
+    t::term_t,
+    tail::term_t,
+    flags::Int,
+    len::Int,
+    s::AbstractVector{UInt32},
+)::Bool where {T}
+    text = _wchars_text(len, s)                             # text.text.w = s; text.length = len; ENC_WCHAR
+    return PL_unify_text(ld, t, tail, text, flags)          # rc = PL_unify_text(t, tail, &text, flags)
+end
+
+# PORT: pl-fli.c PL_unify_wchars
+# DIVERGES: as `PL_unify_wchars_diff`.
+"Unify the term `t` references with the text of the first `len` wide characters of `s`, made the type `flags` names (pl-fli.c)."
+function PL_unify_wchars(
+    ld::PL_local_data{T}, t::term_t, flags::Int, len::Int, s::AbstractVector{UInt32}
+)::Bool where {T}
+    return PL_unify_wchars_diff(ld, t, 0, flags, len, s)
+end
+
+# PORT: pl-fli.c PL_put_wchars
+# DIVERGES: as `PL_unify_wchars_diff`; no `valid_user_term_t`.
+"Make the term reference `t` hold the text of the first `len` wide characters of `s`, made the type `flags` names (pl-fli.c)."
+function PL_put_wchars(
+    ld::PL_local_data{T}, t::term_t, flags::Int, len::Int, s::AbstractVector{UInt32}
+)::Bool where {T}
+    return PL_put_variable(ld, t) && PL_unify_wchars_diff(ld, t, 0, flags, len, s)
+end
+
+# PORT: pl-fli.c PL_get_wchars
+# DIVERGES: returns the wide characters (`UInt32`, a `pl_wchar_t` is 32 bits), or `nothing` where upstream returns false (the
+# error raised under `CVT_EXCEPTION`, as `PL_get_text`), where upstream writes `*length` and `*s`; `PL_promote_text` is the
+# text's code points (`_text_code_points`), `PL_save_text` and the `BUF_*` flags are no-ops (Julia's GC owns the vector).
+"The text term reference `l` holds, as `flags` (`CVT_*`) allow it, as wide characters; `nothing` if it holds none (pl-fli.c)."
+function PL_get_wchars(
+    ld::PL_local_data{T}, l::term_t, flags::UInt32
+)::Union{Nothing, Vector{UInt32}} where {T}
+    text = PL_get_text(ld, l, flags)
+    text === nothing && return nothing
+    return UInt32.(_text_code_points(text))                 # PL_promote_text(&text)
+end
+
+# PORT: pl-fli.c PL_get_list_nchars
+# DIVERGES: returns the ISO Latin-1 bytes (their number is upstream's `*length`), or `nothing` where upstream returns false,
+# where upstream writes `*length` and `*s`; the `flags` (`BUF_*`: buffer ring or `malloc`) are dropped as `codes_or_chars_to_buffer`'s
+# are, Julia's GC owns the vector; no `valid_term_t`.
+"The ISO Latin-1 bytes of the code or character list term reference `l` holds, or `nothing` (pl-fli.c)."
+function PL_get_list_nchars(
+    ld::PL_local_data{T}, l::term_t
+)::Union{Nothing, Vector{UInt8}} where {T}
+    b, _ = codes_or_chars_to_buffer(ld, l, false)           # b = codes_or_chars_to_buffer(l, flags, false, &result)
+    return b                                                # *s = r; NUL not kept
+end
+
+# PORT: pl-fli.c PL_get_list_chars
+# DIVERGES: as `PL_get_list_nchars` (upstream: `PL_get_list_nchars(l, NULL, s, flags)`).
+"The ISO Latin-1 bytes of the code or character list term reference `l` holds, or `nothing` (pl-fli.c)."
+function PL_get_list_chars(
+    ld::PL_local_data{T}, l::term_t
+)::Union{Nothing, Vector{UInt8}} where {T}
+    return PL_get_list_nchars(ld, l)
+end
+
+# PORT: pl-fli.c PL_quote
+# DIVERGES: `s` is a byte vector read as a C string (up to its first NUL byte) and the quoted text is returned as a fresh
+# byte vector without the terminating NUL, where upstream returns a `char *` in a stack buffer (`BUF_STACK`).
+"The bytes of `s` between two `chr` characters, each `chr` inside doubled (pl-fli.c)."
+function PL_quote(chr::Int, s::AbstractVector{UInt8})::Vector{UInt8}
+    ch = UInt8(chr & 0xff)                                  # (char)chr
+    b = UInt8[ch]                                           # addBuffer(b, (char)chr, char)
+    for c in s
+        c == 0x00 && break                                  # for(; *s; s++)
+        c == ch && push!(b, ch)                             # if ( *s == chr ) addBuffer(b, (char)chr, char)
+        push!(b, c)                                         # addBuffer(b, *s, char)
+    end
+    push!(b, ch)                                            # addBuffer(b, (char)chr, char); EOS not kept
+    return b
+end
+
 # PORT: pl-fli.c PL_get_long
 # DIVERGES: returns the value, or `nothing`, where upstream writes it through `i`; on the WORDS
 # (`valHandle(t)`, `_deref_loc`, L1d step 7a): a tagged integer its value (a `long` is 64 bits: in

@@ -1007,6 +1007,15 @@ function _manifest_index(T)
         (LK.PL_unify_chars, Tuple{LD, Int, Int, Int, Base.CodeUnits{UInt8, String}}, false),
         (LK.PL_cvt_o_string, Tuple{LD, String, Int}, false),
         (LK.PL_cvt_o_codes, Tuple{LD, String, Int}, false),
+        (LK._wchars_text, Tuple{Int, Vector{UInt32}}, false),
+        (LK.PL_new_atom_wchars, Tuple{LD, Int, Vector{UInt32}}, false),
+        (LK.PL_unify_wchars_diff, Tuple{LD, Int, Int, Int, Int, Vector{UInt32}}, false),
+        (LK.PL_unify_wchars, Tuple{LD, Int, Int, Int, Vector{UInt32}}, false),
+        (LK.PL_put_wchars, Tuple{LD, Int, Int, Int, Vector{UInt32}}, false),
+        (LK.PL_get_wchars, Tuple{LD, Int, UInt32}, false),
+        (LK.PL_get_list_nchars, Tuple{LD, Int}, false),
+        (LK.PL_get_list_chars, Tuple{LD, Int}, false),
+        (LK.PL_quote, Tuple{Int, Vector{UInt8}}, false),
         (LK.PL_get_list, Tuple{LD, Int, Int, Int}, false),
         (LK._functor_at_sign1, Tuple{LD}, false),         # CLAFLI
         (LK.PL_get_head, Tuple{LD, Int, Int}, false),      # CLAFLI
