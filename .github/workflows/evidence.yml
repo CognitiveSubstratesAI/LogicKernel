@@ -35,7 +35,7 @@ permissions:
 
 env:
   FILE_GROUPS: '2'
-  SA_SHARDS: '9'
+  SA_SHARDS: '18'
 
 jobs:
   evidence:
@@ -149,19 +149,23 @@ jobs:
   # k-th of every SA_SHARDS of its one-off gates (Aqua in exactly one), with the tools REQUIRED
   # (e7f817d's rule per shard: a missing tool is an error, never a skip). No oracle and no upstream
   # checkout: the analysis needs neither. No coverage: it analyses code, it runs almost none.
+  # 9 -> 18 SHARDS (audit D-1323, run 47988283366): the weighted entry cycle LK_SA_ENTRY_WEIGHTS[18] (test/ci_slices.jl)
+  # balances the shards; the job's time limit and its term-type setting are unchanged (LOGICKERNEL_TERM_ONLY: reference
+  # below: the analysis is the reference type's and is not run per type, as with 9). The four places that name the count (SA_SHARDS, this name, the
+  # matrix, LOGICKERNEL_SA_SHARD) are pinned equal by test/test_gate_split.jl.
   static_analysis:
-    name: static analysis ${{ matrix.shard }}/9
+    name: static analysis ${{ matrix.shard }}/18
     runs-on: ubuntu-24.04   # pinned: CI.yml's note above `jobs:`
     timeout-minutes: 120    # audit D-0597: Aqua and jet_allowlist, parts 1 and 9 of _SA_PARTS, no longer share shard 1. 75 -> 120 (2026-12-02): a shard's JET time is ~2700 s +- 700 s whatever its entry count (corr -0.03 over 16 runs), the same shard on the same code varies 1.5-1.8x between runs, and 3 of 9 hit 75.3 min at c832b31e (runs 46728841053, 46786017977)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     env:
       JULIA_NUM_THREADS: '4'
       LOGICKERNEL_REQUIRE_TOOLS: '1'
       LOGICKERNEL_TERM_ONLY: reference
-      LOGICKERNEL_SA_SHARD: ${{ matrix.shard }}/9      # /SA_SHARDS
+      LOGICKERNEL_SA_SHARD: ${{ matrix.shard }}/18      # /SA_SHARDS
       LOGICKERNEL_UNITS_OUT: ${{ github.workspace }}/evidence-out/units_sa_${{ matrix.shard }}.tsv
       LOGICKERNEL_SA_COUNTS_OUT: ${{ github.workspace }}/evidence-out/sa_${{ matrix.shard }}.tsv
     steps:

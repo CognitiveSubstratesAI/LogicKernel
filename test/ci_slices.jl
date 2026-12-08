@@ -32,15 +32,30 @@ lk_in_slice(i::Integer, kn::Tuple{Int, Int})::Bool = (i - 1) % kn[2] == kn[1] - 
 
 """
 THE STATIC ANALYSIS' PER-ENTRY SLICES, WEIGHTED (audit D-1148 item 2). One-off gates (`_SA_PARTS`) sit in shard
-`(j-1)%N+1` and cost very unequal times: with `SA_SHARDS = 9`, shard 2 holds `jet_package` (~2900 s) and shard 4
-`coverage` (~2000 s) while the other parts take seconds to a few minutes, so the plain every-N-th rule left shard 2
+`(j-1)%N+1` and cost very unequal times: with `SA_SHARDS = 9`, shard 2 holds `jet_package` (~2900 s, then inferred; ~300 s measured later) and shard 4
+`coverage` (~2000 s, inferred; ~37 s measured) while the other parts take seconds to a few minutes, so the plain every-N-th rule left shard 2
 at 3926 s of a 75-min job (70.7 min, run 46425793916) and the rest at 1100-1700 s. The per-entry gates (JET's
 dispatch check, AllocCheck) therefore follow a weighted cycle for the N that has a table here: entry `i` goes to
 the shard whose block of `LK_SA_ENTRY_WEIGHTS[N]` holds `(i-1) % sum(weights)`; the weights are the shards'
 shares of the entries, every one >= 1 so no shard analyses nothing. Any other N (1, and the 9/1000000 of
 tools/mutate_sa_part.sh) is the plain every-N-th rule, `lk_in_slice`.
+
+N = 9 is the table of CI.yml's and ci-compile.yml's shards. N = 18 is Evidence's (audit D-1323, 2026-12-08), balanced by
+the measured shard times of Evidence run 47988283366 (analysis seconds of shards 1..9: 2428 3152 3158 3378 6478 3178 7614
+7589 7161; weights 5 1 5 2 5 5 5 6 6) and of run 48048361096 (job minutes 29.5 45.4 85.0 51.6 49.4 94.2 86.0 103.7 103.3).
+A line through both, analysis seconds ~ 1660 + 627 * weight (r = 0.54: a fixed JET cost of ~1660 s per process plus ~3 s
+per entry, the same shard varying by up to 2x between runs), says the entries are the lever only above that floor. The
+last measured part times (partsecs, runs 46728841053 and 46786017977): jet_package ~300 s, call_path ~130 s, coverage
+~37 s, every other one-off gate under 6 s; the 2000 s and 2900 s the 9-shard table was derived from were inferences, not
+measurements. At N = 18 every shard but two takes weight 8; shard 2 (jet_package) takes 6 and shard 7 (call_path) 7, so
+that the 300 s and 130 s of their parts sit against ~178 s per weight unit (141 units = every entry once). Predicted
+job time (analysis + ~5.5 min of setup), every shard 56-57.5 min against 104 min (run 48048361096) and 131 min (run
+47988283366) for the slowest of the 9; the prediction carries the +-30 % of the model, which is not removed by the table.
 """
-const LK_SA_ENTRY_WEIGHTS = Dict{Int, Vector{Int}}(9 => [5, 1, 5, 2, 5, 5, 5, 6, 6])
+const LK_SA_ENTRY_WEIGHTS = Dict{Int, Vector{Int}}(
+    9 => [5, 1, 5, 2, 5, 5, 5, 6, 6],
+    18 => [8, 6, 8, 8, 8, 8, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+)
 
 "Whether per-entry item `i` (1-based) is in static-analysis slice `kn = (k, n)`: the weighted cycle where `n` has one, else `lk_in_slice`."
 function lk_in_sa_slice(i::Integer, kn::Tuple{Int, Int})::Bool

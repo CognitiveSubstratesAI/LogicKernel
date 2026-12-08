@@ -195,10 +195,10 @@ for v, *a in specs:
         post.append(("garbleruns",))
     elif v == "emptyruns":
         post.append(("emptyruns",))
-    elif v == "clash":   # a compile-check run of the SAME sha whose lower case `static analysis k/9` jobs are all green
+    elif v == "clash":   # a compile-check run of the SAME sha whose lower case `static analysis k/18` jobs (Evidence's own names, the clash by construction) are all green
         r = mkrun("CI", 103, "2026-11-14T11:00:00Z"); r["name"] = "CI compile check"; r["path"] = ".github/workflows/ci-compile.yml"
         extra_runs.append(r)
-        jobs["CI compile check"] = [{"name": "static analysis %d/9" % k, "status": "completed", "conclusion": "success"} for k in range(1, 10)]
+        jobs["CI compile check"] = [{"name": "static analysis %d/18" % k, "status": "completed", "conclusion": "success"} for k in range(1, 19)]
         allids["CI compile check"] = 103
     else:
         raise SystemExit("unknown verb " + v)
@@ -389,7 +389,7 @@ check() {
 # the definition itself: both sides non-empty
 nci="$(grep -c '^CI	.*	success$' "$TSV")"; nsk="$(grep -c '^CI	.*	skipped$' "$TSV")"; nev="$(grep -c "^$EV	" "$TSV")"
 nu="$(grep -v '^#' "$TSV" | cut -f1,2 | sort | uniq -d | wc -l)"
-{ [ "$nci" = 15 ] && [ "$nsk" = 13 ] && [ "$nev" = 19 ] && [ "$nu" = 0 ]; } && ok "ci_marker_jobs.tsv: CI 15 executed + 13 skipped-by-design, Evidence 19, no duplicate (workflow, job) row" || bad "tsv counts $nci/$nsk/$nev dup $nu"
+{ [ "$nci" = 15 ] && [ "$nsk" = 13 ] && [ "$nev" = 28 ] && [ "$nu" = 0 ]; } && ok "ci_marker_jobs.tsv: CI 15 executed + 13 skipped-by-design, Evidence 28, no duplicate (workflow, job) row" || bad "tsv counts $nci/$nsk/$nev dup $nu"
 
 # the verdict rows (real tool)
 check "all green, --dry-run: verdict OK, nothing written (a fake lib under HOME is never sourced)" ok clean 0 no dry "verdict OK for ${C2:0:12}" --dry-run
@@ -400,10 +400,10 @@ sc "$TOOL" ok clean 0 yes stub ""; mk="$W/marker"
 { [ "$(sed -n 1p "$mk")" = "$(git -C "$R" rev-parse --show-toplevel)" ] && [ "$(sed -n 2p "$mk")" = 0 ] \
     && sed -n 3p "$mk" | grep -q '^branch-gate (CI evidence' && [ "$(sed -n 4p "$mk")" = STUBFP ]; } && ok "the writer is called with the repo, exit code 0, a branch-gate label (the hook refuses it on main) and the launch fingerprint" || bad "writer arguments" "$(cat "$mk" 2> /dev/null)"
 check "one failed CI job: refused, no marker" "fail|CI|Format (Blue)" clean 1 no stub "REFUSED  CI / Format (Blue): failure, expected success"
-check "one failed Evidence job: refused, no marker" "fail|$EV|static analysis 7/9" clean 1 no stub "static analysis 7/9: failure"
+check "one failed Evidence job: refused, no marker" "fail|$EV|static analysis 7/18" clean 1 no stub "static analysis 7/18: failure"
 check "a required job missing: refused" "drop|CI|Tooling · fast" clean 1 no stub "Tooling · fast: job missing"
-check "a job NAMED ONE CHARACTER DIFFERENTLY from the tsv: refused (unlisted, fail closed)" "rename|$EV|static analysis 7/9" clean 1 no stub "static analysis 7/X: a job tools/ci_marker_jobs.tsv does not list"
-check "...and the tsv's own name is reported missing" "rename|$EV|static analysis 7/9" clean 1 no stub "static analysis 7/9: job missing"
+check "a job NAMED ONE CHARACTER DIFFERENTLY from the tsv: refused (unlisted, fail closed)" "rename|$EV|static analysis 7/18" clean 1 no stub "static analysis 7/1X: a job tools/ci_marker_jobs.tsv does not list"
+check "...and the tsv's own name is reported missing" "rename|$EV|static analysis 7/18" clean 1 no stub "static analysis 7/18: job missing"
 check "a job that must succeed was skipped: refused" "skip|$EV|reference · files 1/2" clean 1 no stub "skipped, expected success"
 check "a by-design skip that RAN: refused (the table says skipped)" "succeed|CI|Static analysis 1/9" clean 1 no stub "Static analysis 1/9: success, expected skipped"
 check "a job the file does not list: refused (fail closed)" "extra|CI|Brand new job" clean 1 no stub "does not list"
@@ -416,11 +416,11 @@ check "a pull_request run (it judged the merge tree): refused" "pr|CI" clean 1 n
 check "a run of another workflow file under the same name: refused" "otherpath|$EV" clean 1 no stub "not push runs of .github/workflows/evidence.yml"
 check "an OLDER green run beside a newer red one: the newer one decides (refused)" "stale|CI" clean 1 no stub "concluded failure"
 check "a job that ran on another SHA: refused" "jobsha|CI|Format (Blue)" clean 1 no stub "the job ran on"
-check "the name clash: ci-compile's green static analysis does not hide Evidence's red shard" "fail|$EV|static analysis 3/9;clash" clean 1 no stub "static analysis 3/9: failure"
+check "the name clash: ci-compile's green static analysis does not hide Evidence's red shard" "fail|$EV|static analysis 3/18;clash" clean 1 no stub "static analysis 3/18: failure"
 check "the clash fixture without the red shard is OK (the extra run is not a verdict)" "clash" clean 0 yes stub "verdict OK"
 # the page loop: a red job alone on page 2 of the jobs
-check "a failed job on page 2 of the jobs: refused (the page loop reads on)" "page2|$EV|static analysis 7/9|failure" clean 1 no stub "static analysis 7/9: failure, expected success"
-check "the same layout with the page-2 job green: OK" "page2|$EV|static analysis 7/9|success" clean 0 yes stub "verdict OK"
+check "a failed job on page 2 of the jobs: refused (the page loop reads on)" "page2|$EV|static analysis 7/18|failure" clean 1 no stub "static analysis 7/18: failure, expected success"
+check "the same layout with the page-2 job green: OK" "page2|$EV|static analysis 7/18|success" clean 0 yes stub "verdict OK"
 # unreadable answers: exit 2, never green
 check "garbled runs answer: exit 2" garbleruns clean 2 no stub "unreadable: the runs answer"
 check "empty runs answer: exit 2" emptyruns clean 2 no stub "unreadable: the runs answer"
@@ -558,9 +558,9 @@ SCEN=(
     "ok@clean@0@yes@stub@marker verified"
     "ok@clean@0@yes@stub@verdict OK@--dry-run"
     "fail|CI|Format (Blue)@clean@1@no@stub@Format (Blue): failure"
-    "fail|$EV|static analysis 7/9@clean@1@no@stub@static analysis 7/9: failure"
+    "fail|$EV|static analysis 7/18@clean@1@no@stub@static analysis 7/18: failure"
     "drop|CI|Tooling · fast@clean@1@no@stub@job missing"
-    "rename|$EV|static analysis 7/9@clean@1@no@stub@does not list"
+    "rename|$EV|static analysis 7/18@clean@1@no@stub@does not list"
     "skip|$EV|reference · files 1/2@clean@1@no@stub@skipped, expected success"
     "succeed|CI|Static analysis 1/9@clean@1@no@stub@expected skipped"
     "extra|CI|Brand new job@clean@1@no@stub@does not list"
@@ -572,9 +572,9 @@ SCEN=(
     "otherpath|$EV@clean@1@no@stub@not push runs"
     "stale|CI@clean@1@no@stub@concluded failure"
     "jobsha|CI|Format (Blue)@clean@1@no@stub@the job ran on"
-    "fail|$EV|static analysis 3/9;clash@clean@1@no@stub@static analysis 3/9: failure"
-    "page2|$EV|static analysis 7/9|failure@clean@1@no@stub@static analysis 7/9: failure"
-    "page2|$EV|static analysis 7/9|success@clean@0@yes@stub@verdict OK"
+    "fail|$EV|static analysis 3/18;clash@clean@1@no@stub@static analysis 3/18: failure"
+    "page2|$EV|static analysis 7/18|failure@clean@1@no@stub@static analysis 7/18: failure"
+    "page2|$EV|static analysis 7/18|success@clean@0@yes@stub@verdict OK"
     "runtotal@clean@2@no@stub@one page"
     "badtotal|CI@clean@2@no@stub@the API counts"
     "garbleruns@clean@2@no@stub@runs answer"

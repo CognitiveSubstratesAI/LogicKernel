@@ -2191,6 +2191,36 @@ echo "pkgtest-way: PASS stub"
         @test verdict(drop("units_reference_g2.tsv"); mode=["term", "alt", "2"]) == 0  # not alt's
         @test verdict(; mode=["sa", "2"]) == 0
         @test verdict(drop("sa_1.tsv"); mode=["sa", "2"]) == 1
+        # EIGHTEEN SHARDS (audit D-1323, Evidence's SA_SHARDS): the gather reads exactly the count it is given. Both sides are
+        # non-empty and come through the one tool: a green 18, then the 18th shard missing, and the tool told another count
+        # than the shards were run as (nine or seventeen of eighteen: red, never "the first nine are fine")
+        sa18(n; drop=0) = mktempdir() do d
+            for k in 1:18
+                k == drop && continue
+                write(
+                    joinpath(d, "units_sa_$k.tsv"),
+                    "slice\tsa_shard\t$k\t18\treference\nall\t$sa_l\treference\n" *
+                    "ran\t$sa_l\t3\t0\t1.5\nstats\t0\t0\t0\n"
+                )
+                write(joinpath(d, "row_sa_$k.md"), "| sa_$k | passed | 1 s |\n")
+                write(
+                    joinpath(d, "sa_$k.tsv"),
+                    "shard\t$k\t18\nparts\tp1,p2\n" * (k <= 2 ? "part\tp$k\n" : "") *
+                    "dispatch\t2\t36\nalloc\t1\t18\n"
+                )
+            end
+            run(
+                pipeline(
+                    ignorestatus(`python3 $tool sa $d $n`);
+                    stdout=devnull,
+                    stderr=devnull
+                )
+            ).exitcode
+        end
+        @test sa18(18) == 0
+        @test sa18(18; drop=18) == 1
+        @test sa18(9) == 1
+        @test sa18(17) == 1
         # CI.yml's Pkg.test groups: every type in each, the static analysis in none
         pk = Dict(
             "julia-1_g1" => ["a.jl", "g.jl", "g.jl [alt]", "g.jl [alt_interned]"],
@@ -2280,17 +2310,27 @@ echo "pkgtest-way: PASS stub"
         @test cs.lk_file_groups(files, 3, Dict{String, Float64}()) ==
             cs.lk_file_groups(files, 3, Dict{String, Float64}())
         @test [count(i -> cs.lk_in_slice(i, (k, 4)), 1:10) for k in 1:4] == [3, 3, 2, 2]
-        # THE WEIGHTED SA ENTRY SLICES (audit D-1148 item 2): every entry in exactly one shard, none empty, the heavy
-        # one-off-gate shards (2: jet_package, 4: coverage) lighter, and the plain every-N-th rule for any other N
-        wts = cs.LK_SA_ENTRY_WEIGHTS[9]
-        @test length(wts) == 9 && all(>=(1), wts)
+        # THE WEIGHTED SA ENTRY SLICES (audit D-1148 item 2; the 18 of audit D-1323): every entry in exactly one shard, none
+        # empty, the shards that hold the heavy one-off gates lighter (N = 9: 2 jet_package, 4 coverage; N = 18: 2 jet_package,
+        # 7 call_path, from the measured part times in test/ci_slices.jl), and the plain every-N-th rule for any other N
         # (895: AllocCheck's entry count, 6720: the dispatch check's)
-        for total in (895, 6720)
-            owners = [count(k -> cs.lk_in_sa_slice(i, (k, 9)), 1:9) for i in 1:total]
-            @test all(==(1), owners)       # a partition: analysed exactly once
-            cnt = [count(i -> cs.lk_in_sa_slice(i, (k, 9)), 1:total) for k in 1:9]
-            @test sum(cnt) == total && all(>(0), cnt)
-            @test cnt[2] < cnt[4] < minimum(cnt[[1, 3, 5, 6, 7, 8, 9]])
+        for (n, light) in ((9, (2, 4)), (18, (2, 7)))
+            wts = cs.LK_SA_ENTRY_WEIGHTS[n]
+            @test length(wts) == n && all(>=(1), wts)
+            for total in (895, 6720)
+                owners = [count(k -> cs.lk_in_sa_slice(i, (k, n)), 1:n) for i in 1:total]
+                @test all(==(1), owners)       # a partition: analysed exactly once
+                cnt = [count(i -> cs.lk_in_sa_slice(i, (k, n)), 1:total) for k in 1:n]
+                @test sum(cnt) == total && all(>(0), cnt)
+                @test cnt[light[1]] < cnt[light[2]] < minimum(cnt[setdiff(1:n, light)])
+            end
+        end
+        # Evidence's shard count (evidence.yml SA_SHARDS) has a weights table here: no silent fall back to every-N-th
+        let m = match(
+                r"SA_SHARDS: '(\d+)'",
+                read(joinpath(_GS_ROOT, ".github", "workflows", "evidence.yml"), String)
+            )
+            @test m !== nothing && haskey(cs.LK_SA_ENTRY_WEIGHTS, parse(Int, m.captures[1]))
         end
         @test [cs.lk_in_sa_slice(i, (k, 4)) for i in 1:10, k in 1:4] ==
             [cs.lk_in_slice(i, (k, 4)) for i in 1:10, k in 1:4]   # no table for 4: every 4th
@@ -3357,8 +3397,8 @@ MUTANTS = [
         end
     end
     # THE MAIN-PUSH ANALYSIS IS SPLIT (audit D-0593 item 2, GATESPEED): the job that ran the whole suite and the static
-    # analysis in ONE process (67.8 min, run 43189476500) is nine static-analysis shards (the same SA_SHARDS as
-    # evidence.yml) plus the live swipl differential on each term type, and the OLD NAME stays on a gather (main's
+    # analysis in ONE process (67.8 min, run 43189476500) is nine static-analysis shards (CI.yml's own count; Evidence's
+    # SA_SHARDS is 18 since audit D-1323, the weights table of each in test/ci_slices.jl) plus the live swipl differential on each term type, and the OLD NAME stays on a gather (main's
     # ruleset matches required checks by job name). Each leg must still be there for the gather to mean the old job.
     @testset "CI.yml: the old analysis job name is a gather over the SA shards and the live differential" begin
         ci = read(joinpath(_GS_ROOT, ".github", "workflows", "CI.yml"), String)
@@ -3367,16 +3407,33 @@ MUTANTS = [
             "name: Static analysis + live swipl differential\n    needs: [analysis_sa, analysis_swipl]",
             ci
         )
+        # CI.yml keeps its nine shards (its own table, LK_SA_ENTRY_WEIGHTS[9]); Evidence has 18 (audit D-1323)
         @test occursin("name: Static analysis \${{ matrix.shard }}/9", ci)
         @test occursin("shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]", ci)
         @test occursin(raw"LOGICKERNEL_SA_SHARD: ${{ matrix.shard }}/9", ci)
+        # EVIDENCE'S COUNT, ONE EXTRACTOR (a gather that reads 9 of 18 shards is green and wrong): SA_SHARDS is the count the
+        # verdict is given, and the job's name, its matrix and LOGICKERNEL_SA_SHARD must each name exactly that many
         m = match(r"SA_SHARDS: '(\d+)'", ev)
-        @test m !== nothing && m.captures[1] == "9"       # the same shard count as Evidence
-        # audit D-0597: Evidence's static-analysis matrix lists the same nine, its time limit is 120 min (was 75: runner variance, 2026-12-02), and Aqua and
-        # jet_allowlist (parts 1 and 9 of `_SA_PARTS`, part j runs in shard (j-1)%N+1) no longer share a shard
-        @test occursin("shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]", ev)
-        @test occursin("name: static analysis \${{ matrix.shard }}/9", ev)
-        @test occursin(raw"LOGICKERNEL_SA_SHARD: ${{ matrix.shard }}/9", ev)
+        nsa = m === nothing ? 0 : parse(Int, m.captures[1])
+        @test nsa == 18
+        i0 = findfirst("\n  static_analysis:\n", ev)
+        @test i0 !== nothing
+        blk = i0 === nothing ? "" : ev[first(i0):end]
+        nm = match(r"name: static analysis \$\{\{ matrix\.shard \}\}/(\d+)\n", blk)
+        mx = match(r"shard: \[([0-9, ]+)\]\n", blk)
+        sh = match(r"LOGICKERNEL_SA_SHARD: \$\{\{ matrix\.shard \}\}/(\d+) ", blk)
+        @test nm !== nothing && mx !== nothing && sh !== nothing
+        if nm !== nothing && mx !== nothing && sh !== nothing
+            @test parse(Int, nm.captures[1]) == nsa
+            @test parse(Int, sh.captures[1]) == nsa
+            @test parse.(Int, split(mx.captures[1], ", ")) == collect(1:nsa)
+        end
+        @test occursin(
+            raw"python3 tools/evidence_ci.py verdict evidence-out \"$FILE_GROUPS\" \"$SA_SHARDS\"",
+            ev
+        )
+        # audit D-0597: Aqua and jet_allowlist (parts 1 and 9 of `_SA_PARTS`, part j runs in shard (j-1)%N+1) never share a
+        # shard, at 9 and at 18; the time limit is 120 min (was 75: runner variance, 2026-12-02) and is not raised
         @test occursin("timeout-minutes: 120    # audit D-0597", ev)
         body = read(joinpath(_GS_ROOT, "test", "static_analysis_body.jl"), String)
         pm = match(r"const _SA_PARTS = \((.*?)\)\n"s, body)
@@ -3388,7 +3445,9 @@ MUTANTS = [
         end
         ja, aq = findfirst(==("jet_allowlist"), parts), findfirst(==("aqua"), parts)
         @test ja !== nothing && aq !== nothing && length(parts) == 9
-        @test ja !== nothing && aq !== nothing && (ja - 1) % 9 != (aq - 1) % 9
+        for n in (9, 18)
+            @test ja !== nothing && aq !== nothing && (ja - 1) % n != (aq - 1) % n
+        end
         # the differential: every file on each type, never the static analysis (the shards' unit)
         @test occursin("name: Live swipl differential · \${{ matrix.term }}", ci)
         @test occursin("term: [reference, alt, alt_interned]", ci)

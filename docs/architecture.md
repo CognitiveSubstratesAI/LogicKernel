@@ -61,8 +61,10 @@ machine can do nothing else meanwhile. So the gate for `main` is CI's:
    with every gate required, SHARDED (D-0059, 2026-10-20; test/ci_slices.jl): per term type
    (`LOGICKERNEL_TERM_ONLY`; the files that are not term-generic go with the reference type; each job
    asserts the OTHER types built no compound) in 2 FILE GROUPS (`LOGICKERNEL_FILE_GROUP`, balanced by
-   test/unit_costs.tsv), and the static analysis in 8 SHARDS of its own (`LOGICKERNEL_SA_SHARD`: every
-   8th manifest entry, Aqua and the other one-off gates spread one per shard). `tools/evidence_ci.py`
+   test/unit_costs.tsv), and the static analysis in 18 SHARDS of its own (`LOGICKERNEL_SA_SHARD`: a weighted cycle
+   of the manifest entries, `LK_SA_ENTRY_WEIGHTS[18]` in test/ci_slices.jl, balanced by the measured shard times of run
+   47988283366, audit D-1323; Aqua and the other one-off gates one per shard in the first nine; CI.yml's own analysis
+   shards stay nine, its table `[9]`). `tools/evidence_ci.py`
    gathers: one job per type under the type's name, and the Verdict table — every unit run exactly once
    by a job of its own type, the shards' counts summing to the manifest's with none at zero; a dropped
    job turns it red. CI.yml's `test` (Pkg.test, likewise in 3 file groups, gathered under the name
@@ -938,7 +940,7 @@ fixed it or a public issue exists.
 | `test/test_commit_msg_hook.jl` | the commit-msg hook's contract, both sides (26 cases) | — |
 | `test/test_manifest_entries.jl` | `_manifest_entries` (static_analysis_manifest.jl) unit-tested on a sample: every entry kept, in order, each with its own allocation flag — without the analysis tools, so in every suite (its mutants were caught only by the static analysis's AllocCheck pass, which ran past an hour) | — |
 | `tools/test_warm_shards.tsv` | How CI spreads tools/test_warm.sh (D-0059, 2026-10-20): the shards (`tools/test_warm.sh shard NAME` runs that line's modes and sums their totals) and `total`, the whole run's pass count. CI.yml's `tooling` matrix names the same shards; the gather `tooling_gather` (named as main's ruleset requires, `Tooling suites (warm lane, evidence, oracle cache)`) runs `tools/evidence_ci.py warm`: a shard missing, empty or red fails it, and so do passes that do not sum to `total`. test/test_gate_split.jl holds the declaration, the matrix and the script's modes equal. | — |
-| `test/ci_slices.jl`, `test/unit_costs.tsv` | CI's slices of one run (D-0059): `LOGICKERNEL_FILE_GROUP=k/G` (test files in G groups balanced by the cost table, longest first) and `LOGICKERNEL_SA_SHARD=k/N` (every N-th manifest entry and one-off gate of the static analysis); the cost table is the Verdict table's `unit-costs` artifact, never hand-edited | — |
+| `test/ci_slices.jl`, `test/unit_costs.tsv` | CI's slices of one run (D-0059): `LOGICKERNEL_FILE_GROUP=k/G` (test files in G groups balanced by the cost table, longest first) and `LOGICKERNEL_SA_SHARD=k/N` (the k-th share of the static analysis' manifest entries, a weighted cycle for the N of `LK_SA_ENTRY_WEIGHTS` (9 and 18), else every N-th; and every N-th one-off gate); the cost table is the Verdict table's `unit-costs` artifact, never hand-edited | — |
 | `tools/evidence_ci.py` | the gather of a run spread over jobs: Evidence's Verdict table and per-type gathers, the static analysis's shards (their counts summing to the manifest's, each non-zero, every one-off gate run once), CI.yml's Pkg.test groups; every unit run exactly once by a job of its type — planted cases in test/test_gate_split.jl | — |
 | `tools/mutate_suite.sh` | the whole suite as ONE mutation target (`sh:tools/mutate_suite.sh`), on the reference type, as Evidence's slices run in parallel processes (2 file groups + 2 static-analysis shards, 3 at a time); exit 1 when a slice failed a test | — |
 | `docs/release-notes/v0.1.0-pre.1.md` | the release notes of v0.1.0-pre.1, byte for byte the annotated tag's message (SHA-256 b50689ee…0f4bd) | — |

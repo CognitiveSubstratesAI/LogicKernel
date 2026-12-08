@@ -27,8 +27,8 @@
 #      run with head_sha == SHA (checked here too, not only by the API's filter), event `push` and the workflow's own file
 #      (a pull_request run judged the MERGE tree); the latest of them completed with conclusion success. A runs answer
 #      with more runs than it carries (total_count) is unreadable.
-#   3. JOBS, by name, per run (GET /actions/runs/{id}/jobs, never check-runs: `static analysis k/9` has three homes, the
-#      lower case one of Evidence, CI's `Static analysis k/9`, ci-compile's): every job of tools/ci_marker_jobs.tsv present
+#   3. JOBS, by name, per run (GET /actions/runs/{id}/jobs, never check-runs: `static analysis k/N` has three homes, the
+#      lower case one of Evidence (k/18 since audit D-1323), CI's `Static analysis k/9`, ci-compile's k/9): every job of tools/ci_marker_jobs.tsv present
 #      with its expected conclusion (success, or skipped for the by-design skips of a gate push); a job the file does not
 #      list is refused (fail closed; a name that differs by one character is both an unlisted job and a missing one), a
 #      missing one is a failure, never green. The file is refused (exit 2) when it has a duplicate (workflow, job) row, a
