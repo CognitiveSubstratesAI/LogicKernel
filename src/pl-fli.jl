@@ -719,6 +719,167 @@ PL_cvt_o_single(ld::PL_local_data{T}, c::Float32, p::term_t) where {T} =
 "Unify the term `p` references with the atom `c` (pl-fli.c)."
 PL_cvt_o_atom(ld::PL_local_data{T}, c::T, p::term_t) where {T} = PL_unify_atom(ld, p, c)
 
+# PORT: pl-fli.c _PL_cvt_i_char
+# (static bool _PL_cvt_i_char(term_t p, char *c, int mn, int mx), pl-fli.c:1165-1195 at the pin)
+# DIVERGES: returns the byte `(char)i` / `txt.text.t[0]` (a `UInt8`: the caller reads it as `char`'s signedness), or `nothing`
+# after the error, where upstream writes it through `c`. `PL_get_text` returns a text that is not canonical (UTF-8), so it is
+# canonicalised (`PL_canonicalise_text`) before upstream's test `txt.encoding == ENC_ISO_LATIN_1`: an atom or a string upstream
+# keeps in ISO Latin-1 when every character fits, the same set. No `PL_STRINGS_MARK`/`RELEASE` (Julia's GC owns the text),
+# no `valid_term_t` (`validate_api` is FLI1's).
+"The byte the C character term reference `p` holds — an integer in `mn..mx` or a one-character text — or `nothing` after an error (pl-fli.c)."
+function _PL_cvt_i_char(
+    ld::PL_local_data{T}, p::term_t, mn::Int, mx::Int
+)::Union{Nothing, UInt8} where {T}
+    i = PL_get_integer(ld, p)                               # PL_get_integer(p, &i)
+    if i !== nothing && i >= mn && i <= mx
+        return UInt8(i & 0xff)                              # *c = (char)i
+    end
+    txt = PL_get_text(ld, p, CVT_ATOM | CVT_STRING | CVT_LIST)
+    if txt !== nothing && PL_canonicalise_text(txt) == 1 &&
+       txt.length == 1 && txt.encoding === ENC_ISO_LATIN_1
+        return txt.text[1]                                  # *c = txt.text.t[0]
+    end
+
+    if PL_is_integer(ld, p)
+        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, mn < 0 ? :char : :uchar))
+        return nothing                                      # PL_representation_error(mn < 0 ? "char" : "uchar")
+    end
+    PL_error(ld, ERR_TYPE, mk_sym(T, :integer), p)
+    return nothing
+end
+
+# PORT: pl-fli.c PL_cvt_i_schar
+# DIVERGES: returns the `Int8`, or `nothing` after the error, where upstream writes it through `c`.
+"The C `signed char` term reference `p` holds, or `nothing` after `representation_error(char)` or `type_error(integer, P)` (pl-fli.c)."
+function PL_cvt_i_schar(ld::PL_local_data{T}, p::term_t)::Union{Nothing, Int8} where {T}
+    b = _PL_cvt_i_char(ld, p, -128, 127)                    # SCHAR_MIN, SCHAR_MAX
+    b === nothing && return nothing
+    return reinterpret(Int8, b)
+end
+
+# PORT: pl-fli.c PL_cvt_i_uchar
+# DIVERGES: returns the `UInt8`, or `nothing` after the error, where upstream writes it through `c`; the error is
+# `representation_error(uchar)`.
+"The C `unsigned char` term reference `p` holds, or `nothing` after `representation_error(uchar)` or `type_error(integer, P)` (pl-fli.c)."
+function PL_cvt_i_uchar(ld::PL_local_data{T}, p::term_t)::Union{Nothing, UInt8} where {T}
+    return _PL_cvt_i_char(ld, p, 0, 255)                    # 0, UCHAR_MAX
+end
+
+# PORT: pl-fli.c PL_cvt_i_char
+# DIVERGES: returns the value as `Cchar` (the signedness of C's `char` on the platform), or `nothing` after the error, where
+# upstream writes it through `c`; `((char) 255 == -1)` is `Cchar === Int8` (signed on x86, unsigned on ARM).
+"The C `char` term reference `p` holds, or `nothing` after the error of `PL_cvt_i_schar` or `PL_cvt_i_uchar` (pl-fli.c)."
+function PL_cvt_i_char(ld::PL_local_data{T}, p::term_t)::Union{Nothing, Cchar} where {T}
+    return Cchar === Int8 ? PL_cvt_i_schar(ld, p) : PL_cvt_i_uchar(ld, p)
+end
+
+# PORT: pl-fli.c _PL_cvt_i_short
+# (static bool _PL_cvt_i_short(term_t p, short *s, int mn, int mx), pl-fli.c:1214-1230 at the pin)
+# DIVERGES: returns the integer (in `mn..mx`, the caller narrows it), or `nothing` after the error, where upstream writes
+# `(short)i` through `s`; no `valid_term_t`.
+"The C `short` term reference `p` holds as an `Int` in `mn..mx`, or `nothing` after the error (pl-fli.c)."
+function _PL_cvt_i_short(
+    ld::PL_local_data{T}, p::term_t, mn::Int, mx::Int
+)::Union{Nothing, Int} where {T}
+    i = PL_get_integer(ld, p)                               # PL_get_integer(p, &i)
+    if i !== nothing && i >= mn && i <= mx
+        return i                                            # *s = (short)i
+    end
+
+    if PL_is_integer(ld, p)
+        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, mn < 0 ? :short : :ushort))
+        return nothing                                      # PL_representation_error(mn < 0 ? "short" : "ushort")
+    end
+    PL_error(ld, ERR_TYPE, mk_sym(T, :integer), p)
+    return nothing
+end
+
+# PORT: pl-fli.c PL_cvt_i_short
+# DIVERGES: returns the `Int16`, or `nothing` after the error, where upstream writes it through `s`.
+"The C `short` term reference `p` holds, or `nothing` after `representation_error(short)` or `type_error(integer, P)` (pl-fli.c)."
+function PL_cvt_i_short(ld::PL_local_data{T}, p::term_t)::Union{Nothing, Int16} where {T}
+    i = _PL_cvt_i_short(ld, p, -32768, 32767)               # SHORT_MIN, SHORT_MAX
+    i === nothing && return nothing
+    return Int16(i)
+end
+
+# PORT: pl-fli.c PL_cvt_i_ushort
+# DIVERGES: returns the `UInt16`, or `nothing` after the error, where upstream writes it through `s`.
+"The C `unsigned short` term reference `p` holds, or `nothing` after `representation_error(ushort)` or `type_error(integer, P)` (pl-fli.c)."
+function PL_cvt_i_ushort(ld::PL_local_data{T}, p::term_t)::Union{Nothing, UInt16} where {T}
+    i = _PL_cvt_i_short(ld, p, 0, 65535)                    # 0, USHORT_MAX
+    i === nothing && return nothing
+    return UInt16(i)
+end
+
+# PORT: pl-fli.c PL_cvt_i_int64
+# DIVERGES: returns the value, or `nothing` after the error, where upstream writes it through `c`.
+"The `int64_t` term reference `p` holds, or `nothing` after the error of `PL_get_int64_ex` (pl-fli.c)."
+PL_cvt_i_int64(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_int64_ex(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_llong
+# DIVERGES: as `PL_cvt_i_int64` (SIZEOF_LONG_LONG == 8): returns the value, or `nothing` after the error.
+"The C `long long` term reference `p` holds, or `nothing` after the error of `PL_cvt_i_int64` (pl-fli.c)."
+PL_cvt_i_llong(ld::PL_local_data{T}, p::term_t) where {T} = PL_cvt_i_int64(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_string
+# DIVERGES: returns the text's bytes, or `nothing` after the error, where upstream writes a `char *` through `c`.
+# `PL_get_chars` is `PL_get_nchars`, i.e. `PL_get_text` then `PL_mb_text` (the text recoded as UTF-8); `REP_SP` is
+# `sp_encoding`, which is REP_UTF8 unless `PL_cvt_set_encoding` (not ported: no caller) changed it. The bytes are a fresh
+# vector (the text's own), without the terminating NUL.
+"The bytes (UTF-8) of the atom or string term reference `p` holds, or `nothing` after the error of `PL_get_text` (pl-fli.c)."
+function PL_cvt_i_string(
+    ld::PL_local_data{T}, p::term_t
+)::Union{Nothing, Vector{UInt8}} where {T}
+    txt = PL_get_text(ld, p, CVT_ATOM | CVT_STRING | CVT_EXCEPTION)     # PL_get_chars(p, c, CVT_ATOM|CVT_STRING|CVT_EXCEPTION|REP_SP)
+    txt === nothing && return nothing
+    PL_mb_text(txt, REP_UTF8) || return nothing             # REP_SP
+    return txt.text
+end
+
+# PORT: pl-fli.c PL_cvt_i_codes
+# DIVERGES: as `PL_cvt_i_string`: the bytes (UTF-8) of the code or character list `p` holds, or `nothing` after the error
+# `PL_get_text` raises under CVT_EXCEPTION.
+"The bytes (UTF-8) of the code or character list term reference `p` holds, or `nothing` after the error of `PL_get_text` (pl-fli.c)."
+function PL_cvt_i_codes(
+    ld::PL_local_data{T}, p::term_t
+)::Union{Nothing, Vector{UInt8}} where {T}
+    txt = PL_get_text(ld, p, CVT_LIST | CVT_EXCEPTION)      # PL_get_chars(p, c, CVT_LIST|CVT_EXCEPTION|REP_SP)
+    txt === nothing && return nothing
+    PL_mb_text(txt, REP_UTF8) || return nothing             # REP_SP
+    return txt.text
+end
+
+# PORT: pl-fli.c PL_unify_chars
+# (pl-fli.c:3674-3706 at the pin)
+# DIVERGES: `s` is a byte vector (upstream's `const char *`), `len == -1` is `(size_t)-1`: all of `s`. `flags` is the type
+# (`PL_ATOM`, `PL_STRING`, `PL_CODE_LIST`, `PL_CHAR_LIST`) or-ed with `REP_UTF8`, else ISO Latin-1. NOT PORTED:
+# `REP_MB` (`ENC_ANSI`: no `PL_unify_text` producer, the constant is not defined) and `PL_DIFF_LIST` (no constant, no caller:
+# `tail` is 0); no `PL_free_text` (Julia's GC owns the bytes), no `valid_term_t`.
+"Unify the term `t` references with the text `s` (`len` bytes) made the type `flags` names (pl-fli.c)."
+function PL_unify_chars(
+    ld::PL_local_data{T}, t::term_t, flags::Int, len::Int, s::AbstractVector{UInt8}
+)::Bool where {T}
+    len == -1 && (len = length(s))                          # if ( len == (size_t)-1 ) len = strlen(s)
+    enc = (flags & Int(REP_UTF8)) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1
+    text = PL_chars_t(Vector{UInt8}(s[1:len]), len, enc, false)    # text.length = len; text.canonical = false
+    flags &= ~Int(REP_UTF8)                                 # flags &= ~(REP_UTF8|REP_MB|REP_ISO_LATIN_1)
+    return PL_unify_text(ld, t, 0, text, flags)             # tail = 0
+end
+
+# PORT: pl-fli.c PL_cvt_o_string
+# DIVERGES: `c` is a Julia `String` (upstream's `const char *`, UTF-8: `REP_SP`); the term is an ATOM, as upstream's
+# `PL_ATOM|REP_SP` (not a string: the name is upstream's).
+"Unify the term `p` references with the atom whose text is `c` (pl-fli.c)."
+PL_cvt_o_string(ld::PL_local_data{T}, c::String, p::term_t) where {T} =
+    PL_unify_chars(ld, p, PL_ATOM | Int(REP_UTF8), -1, codeunits(c))
+
+# PORT: pl-fli.c PL_cvt_o_codes
+# DIVERGES: as `PL_cvt_o_string`: `c` a `String`, its UTF-8 bytes unified as the code list of its characters.
+"Unify the term `p` references with the code list of the text `c` (pl-fli.c)."
+PL_cvt_o_codes(ld::PL_local_data{T}, c::String, p::term_t) where {T} =
+    PL_unify_chars(ld, p, PL_CODE_LIST | Int(REP_UTF8), -1, codeunits(c))
+
 # PORT: pl-fli.c PL_get_long
 # DIVERGES: returns the value, or `nothing`, where upstream writes it through `i`; on the WORDS
 # (`valHandle(t)`, `_deref_loc`, L1d step 7a): a tagged integer its value (a `long` is 64 bits: in
