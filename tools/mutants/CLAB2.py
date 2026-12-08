@@ -2,7 +2,9 @@
 # tools/mutants/CLAB2.py — the mutation battery of CLAB2 (the pl-init.c and pl-atom.c class-B rows written on wip/lane-claB2):
 # src/pl-init.jl `version`, `arch`, `opt_append`, `cleanupOptListP` (and their callers in `initDefaultOptions!` and `parseCommandLineOptions`),
 # src/os/pl-prologflag.jl `PLARCH`, src/pl-atom.jl `sub_size`, `del_type_units`, `PL_blob_gc_released`, `considerAGCType`.
-# Not covered: the pl-fli.c rows of the same lane (cons_functorv, PL_get_string; commit b11b2cdc4): a later list.
+# Also covered: the pl-fli.c rows of the same lane (src/pl-fli.jl `cons_functorv`, `PL_cons_functor` over it, `PL_get_string`; commit b11b2cdc4),
+# rows in test/core_lang/test_fli_cla_wb.jl; the arity-0 row and the 0xff / U+0100 rows were ADDED with this list (from pl-fli.c cons_functorv,
+# PL_get_string; no other test file calls `PL_get_string`, and a mutant of CB2-F1/F4/F7 is also read by the error-term builders: PL_cons_functor has 90 callers).
 # Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run).
 # Format: tools/mutate_drive.py's (as tools/mutants/DICT.py, LEFTROWS6.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, `targets`,
 # optional `equivalent`.
@@ -23,6 +25,13 @@ FB = "test/core_lang/test_firstboot_swipl.jl"
 PF = "test/core_lang/test_prolog_flag_swipl.jl"
 AA = "test/core_lang/test_atom_api_swipl.jl"
 TT = "test/test_type_discipline.jl"
+CF = "test/core_lang/test_fli_cla_wb.jl"
+EXC = "test/foreign/test_exceptions_swipl.jl"
+ARITH = "test/core_lang/test_arith_swipl.jl"
+TERM = "test/core_lang/test_term.jl"
+PFL_I = "src/pl-fli.jl"
+FLI_T = [CF, EXC, ARITH, TERM, TT]   # every test file that builds a compound through cons_functorv (LandA2 LA4's targets, test_term.jl:244)
+GS_T = [CF, TT]                      # PL_get_string has no caller in src/ nor in another test file
 INIT = [LB7, FB, TT]
 TARGETS = [LB7, FB, PF, AA]
 PI = "src/pl-init.jl"
@@ -157,4 +166,59 @@ MUTANTS = [
     dict(id="CB2-B17 considerAGCType ignores the type's non_garbage (KILL AA considerAGCType: 6 >= 5 would be true, the row expects false)", file=PA, targets=[AA, TT],
          old="    atoms.margin != 0 && reg.gc_margin != 0 && reg.unregistered >= reg.non_garbage + reg.gc_margin\n",
          new="    atoms.margin != 0 && reg.gc_margin != 0 && reg.unregistered >= reg.gc_margin\n"),
+    # ── pl-fli.c cons_functorv (and PL_cons_functor over it), PL_get_string (commit b11b2cdc4; rows in test_fli_cla_wb.jl) ──
+    dict(id="CB2-F1 cons_functorv does not check the tuple's length against the arity (KILL CF cons_functorv: `@test_throws AssertionError ...(ta,)` for clb_f/3)", file=PFL_I, targets=FLI_T,
+         old="    @assert arityFunctor(ld.functors, fd) == N                  # size_t arity = arityFunctor(fd)\n",
+         new="    nothing\n"),
+    dict(id="CB2-F2 cons_functorv builds a compound for an arity-0 functor (`N == 0` -> `false`) (KILL CF cons_functorv: the clb_z/0 row reads an atom; the row of this lane, written from pl-fli.c:1486 `if (arity == 0) setHandle(h, nameFunctor(fd))`)", file=PFL_I, targets=FLI_T,
+         old="    if N == 0\n        ld.slots[h + 1] = nameFunctor(ld.functors, fd)",
+         new="    if false\n        ld.slots[h + 1] = nameFunctor(ld.functors, fd)"),
+    dict(id="CB2-F3 cons_functorv's arity-0 branch takes the functor word for the name (KILL CF cons_functorv: `lk_name(PL_get_atom(ld, h0)) == :clb_z`)", file=PFL_I, targets=FLI_T,
+         old="    if N == 0\n        ld.slots[h + 1] = nameFunctor(ld.functors, fd)          # setHandle(h, nameFunctor(fd))\n",
+         new="    if N == 0\n        ld.slots[h + 1] = fd                                    # setHandle(h, nameFunctor(fd))\n"),
+    dict(id="CB2-F4 cons_functorv lays the arguments in reverse (KILL CF cons_functorv: argument 1 is the atom a, argument 3 the integer 3; LandA2 LA4's twin)", file=PFL_I, targets=FLI_T,
+         old="        _cell_link!(ld, p + i, args[i] + 1)                     # bindConsVal(++a, valHandleP(r))\n",
+         new="        _cell_link!(ld, p + i, args[N - i + 1] + 1)             # bindConsVal(++a, valHandleP(r))\n"),
+    dict(id="CB2-F5 cons_functorv links the argument cell of the term reference before the one it was given (`args[i] + 1` -> `args[i]`) (KILL CF cons_functorv: argument 1 is not the atom a)", file=PFL_I, targets=FLI_T,
+         old="        _cell_link!(ld, p + i, args[i] + 1)                     # bindConsVal(++a, valHandleP(r))\n",
+         new="        _cell_link!(ld, p + i, args[i])                         # bindConsVal(++a, valHandleP(r))\n"),
+    dict(id="CB2-F6 cons_functorv leaves the first argument unset (`1:N` -> `2:N`) (KILL CF cons_functorv: `_PL_get_arg(ld, 1, h, r)` reads the atom a)", file=PFL_I, targets=FLI_T,
+         old="    for i in 1:N\n        _cell_link!(ld, p + i, args[i] + 1) ",
+         new="    for i in 2:N\n        _cell_link!(ld, p + i, args[i] + 1) "),
+    dict(id="CB2-F7 cons_functorv never sets the handle (KILL CF cons_functorv: `PL_get_name_arity(ld, h)` is nothing; every PL_error caller)", file=PFL_I, targets=FLI_T,
+         old="    ld.slots[h + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)     # setHandle(h, consPtr(t, …))\n    return true\nend\n",
+         new="    return true\nend\n"),
+    dict(id="CB2-F8 cons_functorv answers false for a compound (KILL CF cons_functorv: `@test LK.cons_functorv(ld, h, fd3, (ta, tx, t3))`)", file=PFL_I, targets=FLI_T,
+         old="    ld.slots[h + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)     # setHandle(h, consPtr(t, …))\n    return true\nend\n",
+         new="    ld.slots[h + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)     # setHandle(h, consPtr(t, …))\n    return false\nend\n"),
+    dict(id="CB2-F9 PL_cons_functor hands the arguments to cons_functorv in reverse (KILL CF: `PL_compare(ld, h, h2) == 0`)", file=PFL_I, targets=FLI_T,
+         old="    return cons_functorv(ld, h, fd, a)                          # va_start(args, fd); rc = cons_functorv(h, fd, args)\n",
+         new="    return cons_functorv(ld, h, fd, reverse(a))                 # va_start(args, fd); rc = cons_functorv(h, fd, args)\n"),
+    dict(id="CB2-F10 PL_cons_functor answers false (KILL CF: `@test LK.PL_cons_functor(ld, h2, fd3, ta, tx, t3)`; the error-term builders)", file=PFL_I, targets=FLI_T,
+         old="    return cons_functorv(ld, h, fd, a)                          # va_start(args, fd); rc = cons_functorv(h, fd, args)\n",
+         new="    cons_functorv(ld, h, fd, a)                                 # va_start(args, fd); rc = cons_functorv(h, fd, args)\n    return false\n"),
+    dict(id="CB2-G1 PL_get_string takes any value for a string (`isString(v)` -> `true`) (KILL CF PL_get_string: the float 1.5 row; `string_value` of a Float64 throws)", file=PFL_I, targets=GS_T,
+         old="        if isString(v)                                      # isString(w)\n",
+         new="        if true                                             # isString(w)\n"),
+    dict(id="CB2-G2 PL_get_string reads the wide string too (`all(...)` -> `true`) (KILL CF PL_get_string: `UInt8('€')` throws InexactError, the row expects nothing)", file=PFL_I, targets=GS_T,
+         old="            all(c -> c <= '\\u00ff', s) || return nothing      # a wide string: NULL\n",
+         new="            true || return nothing                          # a wide string: NULL\n"),
+    dict(id="CB2-G3 PL_get_string refuses the character 0xff (`<=` -> `<`) (KILL CF PL_get_string: the row `a\\u00ff` == [0x61, 0xFF], ADDED by this lane)", file=PFL_I, targets=GS_T,
+         old="            all(c -> c <= '\\u00ff', s) || return nothing      # a wide string: NULL\n",
+         new="            all(c -> c < '\\u00ff', s) || return nothing       # a wide string: NULL\n"),
+    dict(id="CB2-G4 PL_get_string accepts a string up to U+0100 (`<= '\\u00ff'` -> `<= '\\u0100'`) (KILL CF PL_get_string: the row `a\\u0100` == nothing, ADDED by this lane; UInt8('\\u0100') throws)", file=PFL_I, targets=GS_T,
+         old="            all(c -> c <= '\\u00ff', s) || return nothing      # a wide string: NULL\n",
+         new="            all(c -> c <= '\\u0100', s) || return nothing      # a wide string: NULL\n"),
+    dict(id="CB2-G5 PL_get_string answers the bytes reversed (KILL CF PL_get_string: \"abc\" == [0x61, 0x62, 0x63])", file=PFL_I, targets=GS_T,
+         old="            return UInt8[UInt8(c) for c in s]\n",
+         new="            return UInt8[UInt8(c) for c in reverse(s)]\n"),
+    dict(id="CB2-G6 PL_get_string answers the bytes of the UTF-8 text (`é` is two bytes) (KILL CF PL_get_string: `aé` == [0x61, 0xE9])", file=PFL_I, targets=GS_T,
+         old="            return UInt8[UInt8(c) for c in s]\n",
+         new="            return Vector{UInt8}(codeunits(s))\n"),
+    dict(id="CB2-G7 PL_get_string reads the indirect value of a tagged integer too (drops `!isTaggedIntW(w)`) (KILL CF PL_get_string: the integer 5 row IF `_cf_int` makes a tagged integer on the term type, else the guard is dead there: the gate run decides; PL_is_string has the same guard)", file=PFL_I, targets=GS_T,
+         old="    if k == DU_VALUE && !isTaggedIntW(w)\n        v = _indirect_value(ld, w)\n        if isString(v) ",
+         new="    if k == DU_VALUE\n        v = _indirect_value(ld, w)\n        if isString(v) "),
+    dict(id="CB2-G8 PL_get_string does not follow a bound variable (the slot read without `_deref_loc`) (KILL CF PL_get_string: the row `PL_unify(ld, v, w)` reads \"xy\")", file=PFL_I, targets=GS_T,
+         old="    k, w, _ = _deref_loc(ld, -(t + 1))                      # word w = valHandle(t)\n    if k == DU_VALUE && !isTaggedIntW(w)\n",
+         new="    k, w, _ = (DU_VALUE, ld.slots[t + 1], 0)                # word w = valHandle(t)\n    if k == DU_VALUE && !isTaggedIntW(w)\n"),
 ]
