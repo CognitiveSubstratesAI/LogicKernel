@@ -2,13 +2,14 @@
 # tools/mutants/LEFTROWS8.py — the mutation battery of the pl-fli.c rows ported by wip/lane-leftrows8: `_PL_cvt_i_char` and the
 # schar/uchar/char, short/ushort, int64/llong converters, `PL_cvt_i_string`/`codes`, `PL_unify_chars`, `PL_cvt_o_string`/`codes`, the
 # wide-text functions (`_wchars_text`, `PL_unify_wchars(_diff)`, `PL_put_wchars`, `PL_get_wchars`), `PL_quote`, `PL_get_term_value`,
-# `protocol`/`PL_add_to_protocol` and `_PL_unify_xpce_reference` (src/pl-fli.jl). Run ONCE, in CI (.github/workflows/mutation.yml;
+# `protocol`/`PL_add_to_protocol`, `_PL_unify_xpce_reference`, `PL_new_nil_ref`, `in_foreign_frame`, `PL_free_term_ref` and `resolveModule` (src/pl-fli.jl). Run ONCE, in CI (.github/workflows/mutation.yml;
 # locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as CLAPROC2U.py): `id`, `file`, `old` (must occur EXACTLY once),
 # `new`, optional `equivalent` and `targets`. Killed by test/core_lang/test_fli_left8_wb.jl (the testset named in each id's KILL).
 # Verdicts: written by the battery, not yet run. The `old` strings are code-only substrings (or one code line with its comment, where
 # the code alone occurs twice), each counted once in src/pl-fli.jl by a text search (no Julia was run by the coding agent); RE-FIT any
 # that `tools/warm.sh fmt` rewraps.
 # NOT LISTED (with its reason):
+#   * `PL_license`: like `PL_open_resource`, `@test_skip` rows (needs `system:license/2` of a booted database).
 #   * `PL_open_resource`: the testset rows are `@test_skip` (needs `$rc:c_open_resource/3` of a booted database): no verdict is possible.
 #   * `flags &= ~Int(REP_UTF8)` of `PL_unify_chars`, `PL_canonicalise_text(txt) == 1 || return nothing` and `_atom_word!(ld, a)` of
 #     `PL_new_atom_wchars`, `PL_release_stream_noerror` of `protocol`: not shown to change a result the testsets read (whether
@@ -258,4 +259,34 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old="        return false                                        # isTaggedInt(*a) && valInt(*a) == ref->value.i cannot hold",
          new="        PL_error(ld, ERR_REPRESENTATION, mk_sym(T, Symbol(\"pce_reference\")))\n        return false                                        # isTaggedInt(*a) && valInt(*a) == ref->value.i cannot hold"),
+    dict(id="LEFTROWS8-E1 PL_new_nil_ref leaves the fresh variable (KILL `PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`: PL_get_nil)", file=P, targets=TARGETS,
+         old='        ld.slots[t + 1] = ld.atom_nil_w                     # setHandle(t, ATOM_nil)',
+         new='        nothing                                             # setHandle(t, ATOM_nil)'),
+    dict(id="LEFTROWS8-E2 in_foreign_frame includes the position one past the frame (KILL `PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`: in_foreign_frame(lTop) == 0)", file=P, targets=TARGETS,
+         old='p >= p0 && p < p0 + f.size && return fr',
+         new='p >= p0 && p <= p0 + f.size && return fr'),
+    dict(id="LEFTROWS8-E3 in_foreign_frame excludes the first reference of the frame (KILL `PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`: in_foreign_frame(n))", file=P, targets=TARGETS,
+         old='p >= p0 && p < p0 + f.size && return fr',
+         new='p > p0 && p < p0 + f.size && return fr'),
+    dict(id="LEFTROWS8-E4 in_foreign_frame stops at the inner frame instead of climbing parents (KILL `PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`: outer reference from the inner frame)", file=P, targets=TARGETS,
+         old='f.base < p && break',
+         new='f.base > p && break'),
+    dict(id="LEFTROWS8-E5 PL_free_term_ref never takes the last-reference path (KILL `PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`: lTop == c)", file=P, targets=TARGETS,
+         old='if p + 1 == ld.lTop',
+         new='if p == ld.lTop'),
+    dict(id="LEFTROWS8-E6 PL_free_term_ref keeps the frame's count on the last reference (KILL `PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`: size == size_c - 1)", file=P, targets=TARGETS,
+         old='ld.fliframes[ld.fli_context].size -= 1 ',
+         new='ld.fliframes[ld.fli_context].size -= 0 '),
+    dict(id="LEFTROWS8-E7 PL_free_term_ref ignores the (size_t)-1 of no_free_before (KILL `PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`: no_free_before == b - base0)", file=P, targets=TARGETS,
+         old='f.no_free_before < 0 || ',
+         new=''),
+    dict(id="LEFTROWS8-E8 PL_free_term_ref lets no_free_before rise (KILL `PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`: freeing a after b, then b again)", file=P, targets=TARGETS,
+         old='i < f.no_free_before',
+         new='i > f.no_free_before'),
+    dict(id="LEFTROWS8-E9 PL_free_term_ref marks the slot with [] instead of term_t_free (KILL `PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`: slots[b+1])", file=P, targets=TARGETS,
+         old='ld.slots[p + 1] = word(builtin_atom("term_t_free"))',
+         new='ld.slots[p + 1] = ld.atom_nil_w'),
+    dict(id="LEFTROWS8-E10 resolveModule ignores the name given (KILL `resolveModule`: left8_mod)", file=P, targets=TARGETS,
+         old='module_ === nothing || return lookupModule(gd, mk_sym(T, Symbol(module_)))',
+         new='module_ === nothing || return MODULE_user(gd)'),
 ]
