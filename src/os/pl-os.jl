@@ -320,14 +320,216 @@ function utf8_path_lwr(s::String)::Union{Nothing, String}
     return String(take!(io))
 end
 
+# The canonical directory cache (pl-os.c `O_CANONICALISE_DIRS`, `GD->os.dir_table`): `canonicalisePath` resolves the symbolic
+# links of the DIRECTORY part of a path through it (the last component is kept as written). File-wide DIVERGES:
+# (TYPE) the table is `gd.os_dir_table`, a `Vector` of `OS_DIR_TABLE_SIZE` buckets (empty = upstream's `size == 0`), a bucket a
+# `Vector{canonical_dir}` newest first, as upstream's chain (`next`) is, so `lookupCanonicalDirFromId` walks the entries in
+# upstream's order; the names are `String`s (no `PATH_MAX` buffers: no result is cut at `PATH_MAX` bytes, and the `strcpy`
+# in place is a returned `String`); `stat(2)` is Julia's `stat`, whose `.device` and `.inode` are `st_dev` and `st_ino`
+# (no `ccall`); a name with a NUL byte is a directory that does not exist (a C string ends at the NUL).
+# (THREAD) upstream's table is process-wide and `canonicaliseDir` takes `PL_LOCK(L_OSDIR)`: the table is the database's, and
+# the lock is `PL_LOCK(gd, L_OSDIR)` (src/pl-thread.jl), taken in the same place and, as upstream's, only while threads are
+# enabled; `initExpand!` reaches the table through `canonicaliseDir` and `cleanupExpand!` runs at shutdown, as upstream's do.
+# (MEMORY) `PL_malloc`, `store_string`, `remove_string` and `PL_free` of an entry are the garbage collector's: deleting an entry
+# unlinks it, and an entry another reader still holds stays valid until that reader drops it (a second thread, GC).
+
+# PORT: pl-os.c OS_DIR_TABLE_SIZE
+"The number of buckets of the canonical directory table, made at the first entry (pl-os.c)."
+const OS_DIR_TABLE_SIZE = 32
+
+# (helper, no upstream twin) `stat(2)` of `path`: its device and inode, or `nothing` when the call fails (upstream's `statfunc(OsPath(path, tmp), &buf) == 0`).
+function _stat_id(path::String)::Union{Nothing, Tuple{UInt, UInt}}
+    '\0' in path && return nothing
+    st = stat(OsPath(path))
+    return ispath(st) ? (st.device, st.inode) : nothing
+end
+
+# PORT: pl-os.c dir_key
+# DIVERGES: the bucket's index is 0-based, as upstream's; the caller adds 1 to index a `Vector`; the name's bytes are hashed
+# through `MurmurHashAligned2` (src/pl-hash.jl) with `MURMUR_SEED`.
+"The bucket (0-based) of the directory `name` in a table of `size` buckets (pl-os.c)."
+function dir_key(name::String, size::Int)::Int
+    k = MurmurHashAligned2(codeunits(name), ncodeunits(name), MURMUR_SEED)
+    return Int(k & UInt32(size - 1))
+end
+
+# PORT: pl-os.c lookupCanonicalDir
+# DIVERGES: the database is an argument; the result is `nothing` where upstream returns NULL.
+"The entry of the directory `name` in the canonical directory table, or `nothing` (pl-os.c)."
+function lookupCanonicalDir(gd::PL_global_data, name::String)::Union{Nothing, canonical_dir}
+    tab = gd.os_dir_table
+    if !isempty(tab)
+        for cd in tab[dir_key(name, length(tab)) + 1]
+            cd.name == name && return cd
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-os.c lookupCanonicalDirFromId
+# DIVERGES: the database is an argument; the stat result is its `device` and `inode`; `nothing` where upstream returns NULL.
+"The first entry, buckets in order and newest first, with this device and inode, or `nothing` (pl-os.c)."
+function lookupCanonicalDirFromId(
+    gd::PL_global_data, device::UInt, inode::UInt
+)::Union{Nothing, canonical_dir}
+    for bucket in gd.os_dir_table
+        for dn in bucket
+            dn.inode == inode && dn.device == device && return dn
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-os.c createCanonicalDir
+# DIVERGES: the database is an argument; the stat result is its `device` and `inode`; the entry is made at the head of its bucket.
+"Make the entry `name` -> `canonical` with this device and inode, creating the table at the first entry (pl-os.c)."
+function createCanonicalDir(
+    gd::PL_global_data, name::String, canonical::String, device::UInt, inode::UInt
+)::canonical_dir
+    tab = gd.os_dir_table
+    if isempty(tab)
+        for _ in 1:OS_DIR_TABLE_SIZE
+            push!(tab, canonical_dir[])
+        end
+    end
+    cd = canonical_dir(name, canonical, device, inode)
+    pushfirst!(tab[dir_key(name, length(tab)) + 1], cd)
+    return cd
+end
+
+# PORT: pl-os.c deleteCanonicalDir
+# DIVERGES: the database is an argument; no strings to free (MEMORY, see above); upstream's `assert(cd)` (the entry is in its
+# chain) is an `@assert`.
+"Unlink the entry `d` from the canonical directory table (pl-os.c)."
+function deleteCanonicalDir(gd::PL_global_data, d::canonical_dir)::Nothing
+    tab = gd.os_dir_table
+    bucket = tab[dir_key(d.name, length(tab)) + 1]
+    i = findfirst(x -> x === d, bucket)
+    @assert i !== nothing "deleteCanonicalDir: the entry is not in its bucket"
+    deleteat!(bucket, i)
+    return nothing
+end
+
+# PORT: pl-os.c cleanupExpand
+# DIVERGES: the database is an argument; the entries are the garbage collector's (MEMORY, see above), so the table is emptied
+# (`size = 0`); `PL_changed_cwd()` is its body on the database, `paths_CWDdir = ""`.
+"Empty the canonical directory table and forget the cached working directory (pl-os.c)."
+function cleanupExpand!(gd::PL_global_data)::Nothing
+    empty!(gd.os_dir_table)
+    gd.paths_CWDdir = ""                                        # PL_changed_cwd()
+    return nothing
+end
+
+# PORT: pl-os.c verify_entry
+# DIVERGES: the database is an argument; `OsPath` is the name itself; the debug messages are not kept.
+"""
+    verify_entry(gd, d) -> Bool
+
+Is the cache entry `d` still safe? When its directory has another inode or device the entry is updated (and `true`); when
+it no longer exists the entry is deleted and the answer is `false` (pl-os.c).
+"""
+function verify_entry(gd::PL_global_data, d::canonical_dir)::Bool
+    id = _stat_id(d.canonical)
+    if id !== nothing
+        if d.inode == id[2] && d.device == id[1]
+            return true
+        end
+        d.inode = id[2]                                         # inode/device changed
+        d.device = id[1]
+        return true
+    end
+    deleteCanonicalDir(gd, d)                                   # no longer exists
+    return false
+end
+
+# PORT: pl-os.c canonicaliseDir_sync
+# DIVERGES: returns the canonical name (upstream rewrites `path` in place); the database is an argument; the debug messages are
+# not kept. `e` is the 0-based offset of upstream's pointer into the bytes of `path`.
+"""
+    canonicaliseDir_sync(gd, path) -> String
+
+The name of the directory `path` with the symbolic links of its parent directories resolved, remembered in the table (pl-os.c);
+a directory that does not exist is returned as written. The caller holds `L_OSDIR`.
+"""
+function canonicaliseDir_sync(gd::PL_global_data, path::String)::String
+    d = lookupCanonicalDir(gd, path)
+    if d !== nothing && verify_entry(gd, d)
+        return d.name != d.canonical ? d.canonical : path
+    end
+    id = _stat_id(path)
+    if id !== nothing
+        d = lookupCanonicalDirFromId(gd, id[1], id[2])
+        if d !== nothing && verify_entry(gd, d)
+            return d.canonical                                  # found by id
+        end
+        b = codeunits(path)
+        e = length(b) - 1
+        while b[e + 1] != UInt8('/') && e > 1
+            e -= 1
+        end
+        if e > 0
+            parent = canonicaliseDir_sync(gd, String(b[1:e]))
+            parent = parent * String(b[(e + 1):end])
+            createCanonicalDir(gd, path, parent, id[1], id[2])
+            return parent
+        else
+            createCanonicalDir(gd, path, path, id[1], id[2])
+            return path
+        end
+    end
+    return path                                                 # nonexisting
+end
+
+# PORT: pl-os.c canonicaliseDir
+# DIVERGES: returns the canonical name (upstream rewrites `path` in place and returns it); the database is an argument.
+"`canonicaliseDir_sync` under `PL_LOCK(L_OSDIR)` (pl-os.c)."
+function canonicaliseDir(gd::PL_global_data, path::String)::String
+    PL_LOCK(gd, L_OSDIR)
+    try
+        return canonicaliseDir_sync(gd, path)
+    finally
+        PL_UNLOCK(gd, L_OSDIR)
+    end
+end
+
+# PORT: pl-os.c initExpand
+# DIVERGES: the database is an argument; the names `canonicaliseDir` rewrote in place are not used by upstream either.
+# `Getenv` is `getenv3`. An empty element of `CANONICAL_PATHS` is canonicalised too (the empty name does not exist), a
+# trailing `:` ends the loop, as upstream's `while(*cpaths)`.
+"Start the working-directory cache and warm the canonical directory table with `CANONICAL_PATHS`, `HOME`, `PWD` and `CWD` (pl-os.c)."
+function initExpand!(gd::PL_global_data)::Nothing
+    gd.paths_CWDdir = ""
+    cpaths = getenv3("CANONICAL_PATHS")
+    if cpaths !== nothing
+        b = codeunits(cpaths)
+        i = 1
+        while i <= length(b)
+            e = findnext(==(UInt8(':')), b, i)
+            if e !== nothing
+                canonicaliseDir(gd, String(b[i:(e - 1)]))
+                i = e + 1
+            else
+                canonicaliseDir(gd, String(b[i:end]))
+                break
+            end
+        end
+    end
+    for var in ("HOME", "PWD", "CWD")
+        dir = getenv3(var)
+        dir === nothing || canonicaliseDir(gd, dir)
+    end
+    return nothing
+end
+
 # PORT: pl-os.c canonicalisePath
 # DIVERGES: `ld` is an argument and the result is a `String`, or `nothing` after raising
-# `representation_error(max_path_length)`; NOT PORTED: the `O_XOS` case-preserving branch.
+# `representation_error(max_path_length)`; NOT PORTED: the `O_XOS` case-preserving branch; with no database (`ld.GD` is
+# `nothing`, no query opened) there is no cache and the directory part is not resolved; the result is not cut at `PATH_MAX`.
 """
     canonicalisePath(ld, path) -> String or nothing
 
 `canonicaliseFileName`, then lower-cased unless the `file_name_case_handling` flag says the file system is
-case-sensitive (pl-os.c).
+case-sensitive, then the symbolic links of the directory part resolved through `canonicaliseDir` (pl-os.c).
 """
 function canonicalisePath(
     ld::PL_local_data{T}, path::String
@@ -339,6 +541,16 @@ function canonicalisePath(
             PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
             return nothing
         end
+    end
+    gd = ld.GD
+    if gd !== nothing && !isempty(p)                            # O_CANONICALISE_DIRS
+        bytes = codeunits(p)
+        e = length(bytes) - 1
+        while bytes[e + 1] != UInt8('/') && e > 0
+            e -= 1
+        end
+        dirname = canonicaliseDir(gd, String(bytes[1:e]))
+        p = dirname * String(bytes[(e + 1):end])
     end
     return p
 end
