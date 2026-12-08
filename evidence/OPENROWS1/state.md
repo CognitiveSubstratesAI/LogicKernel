@@ -38,7 +38,9 @@
   `tools/pkgtest_way.sh test/db/test_nth_clause_swipl.jl`; the boot-image/registration tests that count registered predicates
   (test/db/test_boot_image_swipl.jl, test_qlf) with the same.
 
-## Piece 3: `# UPSTREAM: ... src/pl-util.c` header on src/pl-proc.jl — NOT DONE (design note, next agent)
+## Piece 3: `# UPSTREAM: ... src/pl-util.c` header on src/pl-proc.jl — DONE (OPEN-ROWS-1b, edit-only, NOT RUN)
+- Done: src/pl-proc.jl:3 header, :10 comment below the PIN1 ledger, ~:336 sentence fixed; docs/architecture.md:802 row (middle column + upstream column now names `src/pl-util.c`), :8394 sentence fixed. NOT run: `tools/warm.sh inventory` (docs/port_inventory.md is generated and now DRIFTS, so INVENTORY-DRIFT/COVERAGE-DRIFT stay until it is regenerated), `tools/warm.sh check`.
+- Design note kept below.
 - Which pl-util.c functions live in pl-proc.jl: `predicateName` (pl-util.c:137) as `_autoload_predicate_name` (pl-proc.jl:333-348, an
   `# ORIGINAL (AUTOLOAD1 A3)` comment) and `isUserSystemPredicate` (pl-util.c:295) inlined in it (the P_LOCKED + isCurrentProcedure(user) test).
   The other pl-util.c functions (procedureName, text/atom/string_summary, functorName, keyName, sourceFileName, generationName, clauseNo,

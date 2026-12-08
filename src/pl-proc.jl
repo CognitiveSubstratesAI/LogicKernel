@@ -1,11 +1,13 @@
 # UPSTREAM: swipl-devel src/pl-proc.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-proc.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-util.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-proc.c: ported (b94d7de5 commit 3, 38281d6b commit 2, ea1b569b backport).
+# pl-util.c here (the third UPSTREAM header, since OPEN-ROWS-1b): `predicateName` (pl-util.c:137) as the ORIGINAL helper `_autoload_predicate_name`, with `isUserSystemPredicate` (pl-util.c:295) inlined in it; the other functions of pl-util.c are not in this file (no PORT marker: the name is not one Julia cannot spell).
 # PREDICATES AND THEIR CLAUSE LISTS — SWI-Prolog's pl-proc.c, as far as the clause database goes:
 # allocating a predicate (`lookupProcedure`); the checks `assert_term` (src/pl-comp.jl) makes
 # before it compiles a clause (`get_head_functor`, `checkModifySystemProc`, since V9c); adding a
@@ -338,8 +340,8 @@ function autoImport(
     return def
 end
 
-# ORIGINAL (AUTOLOAD1 A3): upstream's `predicateName(def)` (pl-util.c:137, `isUserSystemPredicate` pl-util.c:295; pl-util.c is not
-# among this file's UPSTREAM headers): the text of a predicate in a message, `name/arity`, prefixed by `module:` unless the
+# ORIGINAL (AUTOLOAD1 A3): upstream's `predicateName(def)` (pl-util.c:137, `isUserSystemPredicate` pl-util.c:295; pl-util.c is the
+# third of this file's UPSTREAM headers): the text of a predicate in a message, `name/arity`, prefixed by `module:` unless the
 # module is `user` or the predicate is locked and also visible in `user`. Without the atom summary (`atom_summary(.., 50)`) and the
 # `(nil)` of a missing module (`GD->halt.cleaning`): the kernel has no data cleaning. Used by `test_autoload_loop` and
 # `trapUndefined`.
