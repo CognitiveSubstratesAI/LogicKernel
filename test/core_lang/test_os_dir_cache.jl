@@ -134,6 +134,17 @@ end
         @test LK.canonicalisePath(ld, "") == ""
         @test LK.canonicalisePath(ld, "foo") == "foo"       # no `/`: the directory part is empty
         @test LK.canonicalisePath(ld, "/") == "/"
+        empty!(gd.os_dir_table)
+        @test LK.canonicalisePath(ld, "/lk_nowhere_ab") == "/lk_nowhere_ab"
+        @test _nentries(gd) == 0                            # pl-os.c:1633: the scan reaches the leading `/`; the directory part is "" (no stat, no entry)
+        m = gd.mutexes[LK.L_OSDIR + 1]
+        c0 = m.count
+        @test LK.canonicalisePath(ld, b * "/real/sub/x") == b * "/real/sub/x"
+        @test m.count == c0 + 1                             # canonicaliseDir takes L_OSDIR once per canonicalisePath
+        ld.GD = nothing
+        @test LK.canonicalisePath(ld, b * "/real/sub/x") == b * "/real/sub/x"
+        @test m.count == c0 + 1                             # no database: no cache, no lock
+        ld.GD = gd
     end
 end
 
@@ -155,6 +166,10 @@ end
     @test all(k -> 0 <= k < 32, keys_) && length(unique(keys_)) > 8      # spread over the table, not one bucket
     @test LK.dir_key("/a", 32) == LK.dir_key("/a", 32)
     @test LK.dir_key("/a", 32) == (LK.MurmurHashAligned2(codeunits("/a"), 2, LK.MURMUR_SEED) & 31)
+    for i in 1:60                                           # the seed and the byte count, over names of many lengths (one name matches by luck, 1 in 32)
+        nm = "/lk_dirkey_$i"
+        @test LK.dir_key(nm, 32) == (LK.MurmurHashAligned2(codeunits(nm), ncodeunits(nm), LK.MURMUR_SEED) & 31)
+    end
 
     gd = LK.PL_global_data{_OS}()
     empty!(gd.os_dir_table)                                 # size 0: before the first entry
@@ -174,7 +189,11 @@ end
     gd = LK.PL_global_data{_OS}()
     empty!(gd.os_dir_table)
     da = LK.createCanonicalDir(gd, a, a, UInt(1), UInt(5))
-    db = LK.createCanonicalDir(gd, b2, "/canon_b", UInt(1), UInt(5))
+    cb = "/canon_b"                                         # a canonical name of ANOTHER bucket: the entry is keyed by its NAME (dir_key(name))
+    while LK.dir_key(cb, 32) == LK.dir_key(a, 32)
+        cb *= "x"
+    end
+    db = LK.createCanonicalDir(gd, b2, cb, UInt(1), UInt(5))
     dc = LK.createCanonicalDir(gd, c, c, UInt(1), UInt(5))
     bucket = gd.os_dir_table[LK.dir_key(a, 32) + 1]
     @test length(bucket) == 3 && bucket[1] === dc && bucket[2] === db && bucket[3] === da
@@ -249,9 +268,14 @@ end
         @test LK.canonicaliseDir(gd, b * "/real") == b * "/real"
         e = LK.lookupCanonicalDir(gd, b * "/real")
         @test e !== nothing && e.name == e.canonical == b * "/real"
+        st_real = stat(b * "/real")                         # the entry carries (device, inode) in that order, read before any verify_entry
+        @test (e.device, e.inode) == (st_real.device, st_real.inode)
         @test LK.lookupCanonicalDir(gd, b) !== nothing      # the parent was canonicalised on the way
         @test LK.lookupCanonicalDir(gd, "/") !== nothing
         @test LK.lookupCanonicalDir(gd, "/").canonical == "/"
+        st_root = stat("/")                                 # the root entry (the e == 0 branch) carries (device, inode) in that order too
+        er = LK.lookupCanonicalDir(gd, "/")
+        @test (er.device, er.inode) == (st_root.device, st_root.inode)
         @test LK.canonicaliseDir(gd, "/") == "/"
         n = _nentries(gd)
         @test LK.canonicaliseDir(gd, b * "/real") == b * "/real"          # found by name: no new entry
@@ -263,6 +287,37 @@ end
         @test e !== nothing && e.name == b * "/link/sub" && e.canonical == b * "/real/sub"
         @test LK.canonicaliseDir(gd, b * "/link/sub") == b * "/real/sub"  # now by name: d.name != d.canonical, the canonical
         @test LK.holdsLock(gd, LK.L_OSDIR) == false         # the lock is released
+        m = gd.mutexes[LK.L_OSDIR + 1]
+        c0 = m.count
+        @test LK.canonicaliseDir(gd, b * "/real/other") == b * "/real/other"     # a call that recurses (to `real`, by name)
+        @test m.count == c0 + 1                             # ONE PL_LOCK(L_OSDIR) per canonicaliseDir, none per recursion step
+        @test LK.holdsLock(gd, LK.L_OSDIR) == false
+        n = _nentries(gd)
+        @test LK.canonicaliseDir(gd, "a\0b") == "a\0b"      # file DIVERGES: a name with a NUL byte is a directory that does not exist
+        @test _nentries(gd) == n
+    end
+end
+
+@testset "canonicaliseDir_sync verifies the entry it finds, by name and by id (a stale entry is dropped, not answered)" begin
+    mktempdir() do d0
+        d = realpath(d0)
+        x = joinpath(d, "x")
+        mkdir(x)
+        st = stat(x)
+        gone = d * "/lk_gone_canonical"                     # does not exist: verify_entry deletes the entry that names it as canonical
+        gd = LK.PL_global_data{_OS}()
+        empty!(gd.os_dir_table)
+        stale = LK.createCanonicalDir(gd, x, gone, st.device, st.inode)          # found BY NAME
+        @test LK.canonicaliseDir_sync(gd, x) == x
+        e = LK.lookupCanonicalDir(gd, x)
+        @test e !== nothing && e !== stale && e.canonical == x
+        gd2 = LK.PL_global_data{_OS}()
+        empty!(gd2.os_dir_table)
+        LK.createCanonicalDir(gd2, d * "/lk_other_name", gone, st.device, st.inode)   # found BY ID (another name, the id of x)
+        @test LK.canonicaliseDir_sync(gd2, x) == x
+        @test LK.lookupCanonicalDir(gd2, d * "/lk_other_name") === nothing       # dropped by verify_entry
+        e2 = LK.lookupCanonicalDir(gd2, x)
+        @test e2 !== nothing && e2.canonical == x
     end
 end
 
@@ -289,11 +344,34 @@ end
     end
 end
 
-@testset "a new database starts with the process's HOME, PWD and CWD in its table (setupProlog -> initExpand!)" begin
-    gd = LK.setupProlog(_OS)
-    home = get(ENV, "HOME", nothing)
-    if home !== nothing && isdir(home)
-        @test LK.lookupCanonicalDir(gd, home) !== nothing
+@testset "initExpand!: the last CANONICAL_PATHS element has no colon; HOME, PWD and CWD are each canonicalised" begin
+    _withfixture() do b
+        gd, ld = _db()
+        empty!(gd.os_dir_table)
+        withenv("CANONICAL_PATHS" => b * "/real/other", "HOME" => nothing, "PWD" => nothing, "CWD" => nothing) do
+            @test LK.initExpand!(gd) === nothing
+        end
+        e = LK.lookupCanonicalDir(gd, b * "/real/other")    # the loop's `else` arm (pl-os.c:1134-1137): no `:` left
+        @test e !== nothing && e.canonical == b * "/real/other"
+        for var in ("HOME", "PWD", "CWD")
+            empty!(gd.os_dir_table)
+            vars = Dict{String, Union{Nothing, String}}(v => nothing for v in ("CANONICAL_PATHS", "HOME", "PWD", "CWD"))
+            vars[var] = b * "/real/sub"
+            withenv(collect(vars)...) do
+                @test LK.initExpand!(gd) === nothing
+            end
+            @test LK.lookupCanonicalDir(gd, b * "/real/sub") !== nothing     # pl-os.c:1141-1143, one line per variable
+        end
     end
-    @test gd.paths_CWDdir == ""
+end
+
+@testset "a new database starts with HOME in its table (setupProlog -> initExpand!)" begin
+    mktempdir() do h0
+        h = realpath(h0)
+        gd = withenv("HOME" => h, "PWD" => nothing, "CWD" => nothing, "CANONICAL_PATHS" => nothing) do
+            LK.setupProlog(_OS)
+        end
+        @test LK.lookupCanonicalDir(gd, h) !== nothing
+        @test gd.paths_CWDdir == ""
+    end
 end
