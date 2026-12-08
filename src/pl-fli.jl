@@ -1986,6 +1986,116 @@ function pl_atom_references2_va(
     return PL_unify_integer(ld, A2, Int(ATOM_REF_COUNT(av.references))) ? FTRUE : FFALSE
 end
 
+# PORT: pl-atom.c ALT_SIZ
+"The maximum length of one completion alternative (pl-atom.c)."
+const ALT_SIZ = 80
+
+# PORT: pl-atom.c ALT_MAX
+"The maximum number of completion alternatives (pl-atom.c)."
+const ALT_MAX = 256
+
+# PORT: pl-fli.c get_atom_ptr_text
+# DIVERGES: THREAD/MEMORY: returns a copy of the atom's bytes as a canonical text, `nothing` for upstream's `false` (a
+# `PL_chars_t` here owns a `Vector{UInt8}`; no `PL_CHARS_HEAP` storage tag, no pointer into `a->name`): a second thread or a GC
+# moving the record does not change the copy, and the copy costs one allocation per call.
+"The canonical text of the text atom record `a` (a wide one for `ucs_text`), or `nothing` for a non-text atom (pl-fli.c)."
+function get_atom_ptr_text(a::atom)::Union{Nothing, PL_chars_t}
+    a.type.flags & PL_BLOB_TEXT == 0 && return nothing      # isoff(a->type, PL_BLOB_TEXT): non-textual atom
+    bytes = a.name[1:(a.length)]
+    if a.type === ucs_atom
+        return PL_chars_t(bytes, a.length ÷ sizeof(UInt32), ENC_WCHAR, true)
+    end
+    return PL_chars_t(bytes, a.length, ENC_ISO_LATIN_1, true)
+end
+
+# PORT: pl-atom.c is_identifier_text
+"Whether the canonical, non-empty text `txt` is the unquoted form of an atom: `[a-z][A-Za-z0-9_]*` by the reader's classes (pl-atom.c)."
+function is_identifier_text(txt::PL_chars_t)::Bool
+    txt.length == 0 && return false
+    (txt.encoding === ENC_ISO_LATIN_1 || txt.encoding === ENC_WCHAR) ||
+        error("is_identifier_text: not a canonical encoding")      # default: assert(0); return false
+    f_is_prolog_atom_start(text_get_char(txt, 0)) || return false
+    for i in 1:(txt.length - 1)
+        f_is_prolog_identifier_continue(text_get_char(txt, i)) || return false
+    end
+    return true
+end
+
+# PORT: pl-atom.c compareMatch
+# DIVERGES: the key of a match is its atom record; `strcmp(a->name, b->name)` reads up to the first NUL (a `ucs_text` atom,
+# four bytes per code point, ends at its first zero byte), as unsigned bytes.
+"The `strcmp` order of two atom records by `name` (pl-atom.c): -1, 0 or 1."
+function compareMatch(m1::atom, m2::atom)::Int
+    k1 = _strcmp_key(m1)
+    k2 = _strcmp_key(m2)
+    return k1 < k2 ? -1 : (k1 == k2 ? 0 : 1)
+end
+
+# ORIGINAL: the bytes `strcmp` reads of an atom's name: up to its first NUL.
+function _strcmp_key(a::atom)::Vector{UInt8}
+    z = findfirst(==(0x00), view(a.name, 1:(a.length)))
+    return a.name[1:(z === nothing ? a.length : z - 1)]
+end
+
+# PORT: pl-atom.c extend_alternatives
+# DIVERGES: returns the matching atom records (upstream fills `altv` and `*altn`), sorted by `compareMatch`; `nothing` for
+# upstream's `false` (an interrupt: `PL_handle_signals() < 0`). `qsort` is not stable: records equal for `strcmp` may come
+# in another order than here (a stable sort). `prefix` must be canonical (upstream's `PL_get_text` result is).
+"The atoms with text prefix `prefix` that are completion candidates, at most `ALT_MAX`, sorted by name; `nothing` on an interrupt (pl-atom.c)."
+function extend_alternatives(
+    ld::PL_local_data, prefix::PL_chars_t
+)::Union{Nothing, Vector{atom}}
+    atoms = ld.atoms
+    altv = atom[]
+    for index in 1:(atoms.highest - 1)
+        a = fetchAtomArray(atoms, index)
+        if index % 256 == 0 && PL_handle_signals(ld) < 0
+            return nothing                                   # interrupted
+        end
+        if ATOM_IS_VALID(a.references) && global_atom(atoms, a)
+            hit = get_atom_ptr_text(a)
+            if hit !== nothing &&
+                hit.length < ALT_SIZ &&
+                PL_cmp_text(prefix, 0, hit, 0, prefix.length) == CMP_EQUAL &&
+                is_identifier_text(hit)
+                push!(altv, a)
+                length(altv) >= ALT_MAX && break             # goto out
+            end
+        end
+    end
+    sort!(altv; lt=(x, y) -> compareMatch(x, y) < 0, alg=MergeSort)    # qsort(altv, *altn, ..., compareMatch)
+    return altv
+end
+
+# PORT: pl-atom.c $atom_completions as pl_atom_completions2_va
+# (PRED_IMPL("$atom_completions", 2, atom_completions, 0))
+# DIVERGES: NOT in `PL_predicates_from_atom` yet: registering it moves the boot-image pin (`_BI_KERNEL_MISSING_FOREIGN`), which a
+# later step regenerates. An atom with no recorded symbol (made by `lookupAtom` on bytes, not from a term: `atomSymbol` is
+# `nothing`) cannot be put into a term here and is left out of the list, as `current_blob` leaves it out. `PL_get_text` yields a
+# non-canonical text for an atom or string: it is canonicalised before the comparison (upstream's text is canonical already).
+# Nothing unregisters an atom here, so `global_atom` holds for all and an atom swipl has collected is still offered.
+"`'\$atom_completions'(+Prefix, -Alternatives)`: `Alternatives` is the sorted list of the identifier atoms that start with `Prefix` (pl-atom.c)."
+function pl_atom_completions2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    alts = PL_copy_term_ref(ld, A2)
+    head = PL_new_term_ref(ld)
+
+    p_text = PL_get_text(ld, A1, CVT_ALL | CVT_EXCEPTION)
+    p_text === nothing && return FFALSE
+    PL_canonicalise_text_ex(ld, p_text) || return FFALSE
+    altv = extend_alternatives(ld, p_text)
+    altv === nothing && return FFALSE                       # interrupt
+
+    for a in altv
+        sym = atomSymbol(ld.atom_symbols, indexAtom(a.atom))
+        sym === nothing && continue
+        (PL_unify_list(ld, alts, head, alts) && PL_unify_atom(ld, head, sym)) || return FFALSE
+    end
+    return PL_unify_nil(ld, alts) ? FTRUE : FFALSE
+end
+
 # PORT: pl-atom.c blob_type_from_name
 # DIVERGES: returns the registration (which holds the type); the type's name atom is compared as text
 # (as `current_blob`); the error is `PL_error` with `ERR_EXISTENCE`.
