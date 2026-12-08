@@ -23,3 +23,8 @@ Checks clean. Note: src/pl-setup.jl (initModules call) is touched here; leftrows
 ## Lane 4: wip/lane-leftrows4 (tip bdf52a8e8) — 9 commits replayed, 0 skipped, no conflict
 efd2b4fca a122528c6 84af3890d 7989dafc5 97bef3b6c ba5ceac5d e7cea670a 060dfef80 bdf52a8e8. Files: src/pl-gmp.jl, src/pl-setup.jl (also touched by lane 3,
 merged automatically in separate hunks), test/core_lang/test_gmp.jl, test_setup_signals.jl, manifest, evidence/LEFTROWS4, tools/mutants/LEFTROWS4.py. Checks clean.
+
+## Lane 5: wip/lane-leftrows5 (tip c16dc911f) — 9 commits replayed, 0 skipped, no conflict
+5a3a9d7da b18eb1353 ad7ad8793 3903155f7 0e7f829c9 38b3b3921 350820f72 9fa90e99d c16dc911f. Files: src/pl-global.jl, src/pl-trace.jl, src/pl-wam.jl, tests
+test_g1c_wiring_swipl, test_meta_predicate_swipl, test_notrace_swipl, test_atom_text_swipl, test_boot_image_swipl, test_exceptions_swipl, test_query, manifest,
+evidence/LEFTROWS5, tools/mutants/LEFTROWS5.py. Checks clean. The lane edits those seven test files (existing ones among them): the gate runs each on all three term types.
