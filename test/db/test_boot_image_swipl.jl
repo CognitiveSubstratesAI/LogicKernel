@@ -218,7 +218,9 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # held on all three term types (76/76 passed on each, 228/228) and no PIN line was printed. 76 per type against the
 # integ-1 run's 80: `_bi_oracle` runs one `@test` per `_BI_T1_CONFIG` row and four testsets call it; since 435efdb1 the
 # table has one row fewer (use_foreign_library/1 and use_foreign_library_noi/1 removed, '$foreign_registered'/2 added).
-const _BI_KERNEL_MISSING_FOREIGN = 187    # measured; see the lines above
+# CLA-ATOM: two more foreign rows of `system` are registered on this chain; MEASURED 185 in CI (Julia 1 and Julia min,
+# gate/wip-claatom run 48148299803, `Evaluated: 185 == 187` on all three term types) — the only failing test of that run.
+const _BI_KERNEL_MISSING_FOREIGN = 185    # measured; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
