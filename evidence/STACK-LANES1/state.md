@@ -32,3 +32,17 @@ evidence/LEFTROWS5, tools/mutants/LEFTROWS5.py. Checks clean. The lane edits tho
 ## Lane 6: wip/lane-leftrows6 (tip 5869fa4fd at replay time; brief named 36f57e9fe) — 8 commits replayed, 0 skipped, no conflict
 6d16d7b9c 0490304c0 ffae2762a f5e34cb2e afb64de1c 83e039c2e 36f57e9fe 5869fa4fd (the last, the S6/S7 zero-divide rows, arrived after the brief). Files: src/pl-arith.jl,
 src/pl-dict.jl, test/core_lang/test_arith_leftrows6.jl, test_dict_resort_leftrows6.jl, manifest, evidence/LEFTROWS6, tools/mutants/LEFTROWS6.py. Checks clean.
+
+## Lane 7a: wip/lane-claproc (tip 867ba9178) — 5 commits replayed, 0 skipped, ONE CONFLICT (resolved)
+420684a77 (conflict) 7a07c9710 696d46fa9 8e5285a47 867ba9178. Files: src/pl-proc.jl, src/pl-trace.jl, test/core_lang/test_set_max_len.jl,
+test_util_clause_no.jl, manifest, evidence/CLAPROC2, tools/mutants/CLAPROC2.py and CLAPROC2U.py.
+- CONFLICT in 420684a77 (`set_max_len`, pl-trace.c): lane leftrows5 (5a3a9d7da, in this stack) and lane claproc BOTH ported `set_max_len` with a
+  different body (leftrows5: `len = ncodeunits(s)`; claproc: strlen = bytes before the first NUL). Same signature, same `# PORT:` marker, same manifest row
+  `(LK.set_max_len, Tuple{Base.RefValue{Cint}, String}, false)`. Resolution: ONE definition, claproc's (it equals leftrows5's on every NUL-free string, and
+  leftrows5's own test rows in test_notrace_swipl.jl:404-420 hold none with a NUL, so they pass on either; claproc's CLAPROC2.py mutant `old` strings and
+  its NUL rows in test_set_max_len.jl need its text). leftrows5's four-row manifest block (portPrompt, set_max_len, initTracer, suspendTrace) kept, claproc's
+  duplicate row dropped; claproc's header line "Since CLAPROC2: set_max_len" kept. Cost: the leftrows5 DIVERGES comment for set_max_len is gone (claproc's
+  DIVERGES replaces it). The commit message still reads "manifest row, inventory counts" although its manifest/inventory parts are not in the replay.
+  The Julia gate must confirm: both test_notrace_swipl.jl and test_set_max_len.jl pass, the manifest holds the row once.
+- docs/port_inventory.md: claproc's 696d46fa9 raised the two pl-util.c rows (0 -> 3 ported); DROPPED here (base version restored in the DOC commit
+  below), `warm.sh inventory` regenerates it.
