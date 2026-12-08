@@ -77,3 +77,10 @@ says marker C), and, for revfailexit, `@test r.code == 3 && ...` (the parent exi
 - NOT RUN, BLOCKED: restarting my daemon needs LOGICKERNEL_WARM_SECOND=1 (lk-cla-file's daemon holds the first slice
   now); the auto-mode classifier denied that start. Open: PkgFC.py (all 11 mutants, with MUTATE_LIMIT_S=2400 so
   a loaded-box file run does not time out), PkgDir2.py (regression), lk_gate_evidence.sh.
+
+## FINISH RUN (PKGTEST-FIX-FINISH, 2026-12-08) — updated as it goes
+- own daemon started with LOGICKERNEL_WARM_SECOND=1 (unit logickernel-warm-82a976d3, beside lk-cla-file's first-slice daemon); accepted, exit 0.
+- anchors: PkgFC.py 11 mutants, PkgDir2.py 20 mutants: every `old` occurs exactly once in HEAD's tree, old != new, TARGETS = [test/test_gate_split.jl] (exists).
+- `tools/warm.sh check` run 1: FAIL only by TIMEOUT 1800 s at stage format_port_check (seq=28; cold daemon in a fresh start, box loaded; the daemon was still working, no code verdict). Run 2 (daemon warm): PASS (format Blue-clean, port_check clean 437 files, manifest 6900 entries, term scopes, meta files, inert guard, source greps) in 1574 s, exit 0. "Pkg.test-way run: no changed test file" (the change is committed; the earlier `tools/pkgtest_way.sh test/test_gate_split.jl` exit 0 stands, same code).
+- No code or test change in this run, so `warm.sh file test/test_gate_split.jl` NOT re-run: the 885/885 run (8m36s) is of the same code (tip 84ccd65ad sources unchanged).
+- NOT RUN here by decision (D-1311 (6) dispatcher): mutants PkgFC.py / PkgDir2.py (the dispatcher pushes mutants/PkgFC in CI).
