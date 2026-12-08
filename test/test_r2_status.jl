@@ -574,9 +574,13 @@ end
     # MEASURED 144 on wip/integ-2 at 3cb5cb99 with the generator's own r2_collect (the warm daemon, tools/r2_status.jl):
     # 840 rows, 144 owned, 39 NO OWNER; this file passed 128/128 there (local warm run). The floor sits AT that count
     # (audit D-0736 (1)): 146 on the TH1-AB tree, less the FILESEX row of the INTEG2-A block and succ/2 of INTEG2-B.
+    # 144 -> 142 (OPEN-ROWS-1): the two owner lines `pred:put/1` and `pred:put/2` (owner S2a) went with the rows put/1,2 (pl-file.c put1/put2,
+    # ported in src/os/pl-file.jl); '$predefine_foreign'/1 had no owner line. MEASURED with the generator's own r2_collect (the warm daemon,
+    # tools/r2_status.jl) on wip/open-rows-1: 840 rows, 142 owned, 39 NO OWNER. The same two lines go on wip/cla-file (CLAFILE, 144 -> 142), so
+    # a stack of both chains is 142, not 140.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 144
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 142
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

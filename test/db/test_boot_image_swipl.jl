@@ -218,7 +218,11 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # held on all three term types (76/76 passed on each, 228/228) and no PIN line was printed. 76 per type against the
 # integ-1 run's 80: `_bi_oracle` runs one `@test` per `_BI_T1_CONFIG` row and four testsets call it; since 435efdb1 the
 # table has one row fewer (use_foreign_library/1 and use_foreign_library_noi/1 removed, '$foreign_registered'/2 added).
-const _BI_KERNEL_MISSING_FOREIGN = 187    # measured; see the lines above
+# 187 -> 184 (OPEN-ROWS-1, 2026-12-08): put/1, put/2 (pl-file.c) and '$predefine_foreign'/1 (pl-comp.c) are registered now; each has
+# a foreign row of `system` in the .out, so the missing count falls by 3. MEASURED 184 on wip/open-rows-1 (local warm run of this file,
+# the `PIN (_BI_KERNEL_MISSING_FOREIGN): 184` line printed on all three term types, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`
+# 184 == 187 failed before this edit). When another chain that registers put/1,2 stacks on this one, the count is derived again.
+const _BI_KERNEL_MISSING_FOREIGN = 184    # measured; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave

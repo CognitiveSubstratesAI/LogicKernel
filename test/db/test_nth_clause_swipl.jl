@@ -377,7 +377,10 @@ const _CASES = [
         "p01",
         "ex('\$predefine_foreign'(user:pf1/1), R0), ( '\$get_predicate_attribute'(user:pf1(_), foreign, F) -> R1 = foreign(F) ; R1 = nf ), ( catch(pf1(1), _, fail) -> R2 = succeeds ; R2 = fails ), R = R0-R1-R2"
     ),
-    ("p02", "ex('\$predefine_foreign'(pf2/0), R0), ( pf2 -> R1 = yes ; R1 = no ), R = R0-R1"),
+    (
+        "p02",
+        "ex('\$predefine_foreign'(pf2/0), R0), ( pf2 -> R1 = yes ; R1 = no ), R = R0-R1"
+    ),
     ("p03", "ex('\$predefine_foreign'(_), R)"),
     ("p04", "ex('\$predefine_foreign'(pf4/x), R)"),
     ("p05", "ex('\$predefine_foreign'(atom_length/2), R)"),
