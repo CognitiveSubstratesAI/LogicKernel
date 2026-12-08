@@ -16,6 +16,7 @@
 # Since R2 TOP1: `resetTracer` and `enable_debug_on_interrupt`, which `resetProlog` and `query_loop` (src/pl-pro.jl) call.
 # Since DBG1's first piece: `prolog_frame_attribute/3` and its helpers (`PL_get_frame`, `isDebugFrame`, `alternativeFrame`, …), over the
 # kernel's frame, choice-point and query pools.
+# Since CLAPROC2: `set_max_len` (the column-width helper of `helpTrace`, which is not ported).
 
 # PORT: pl-trace.c PL_unify_frame
 "Unify `t` with frame `fr`'s position, or `none` for no frame (pl-trace.c)."
@@ -747,13 +748,18 @@ function portPrompt(port::Int)::String
 end
 
 # PORT: pl-trace.c set_max_len
-# DIVERGES: `i` is a `Ref{Cint}` (`int *i`) and `s` a Julia string, whose `strlen` is its byte length (`ncodeunits`).
-# `len > (int)*i` compares a `size_t` with an `int`, which C converts to `size_t`: a negative `*i` is a huge size, as here.
-"Raise `i[]` to the length of `s` in bytes when that is longer (pl-trace.c): the width of the widest key of the help text."
+# (pl-trace.c:893 at the pin 18168e62: `static void set_max_len(int *i, const char *s)`, the column-width helper of `helpTrace`)
+# DIVERGES: the `int *i` out-parameter is a `Ref{Cint}`; the `const char *s` is a Julia string whose C length is `strlen`'s: the number of
+# bytes before the first NUL (the whole string without one). TYPE: the comparison `len > (int)*i` is C's `size_t > int` (the int is converted to
+# size_t, so a negative width counts as huge and is never replaced), kept here by comparing as unsigned. Under a second thread: the width is
+# the caller's own `Ref`, nothing shared. Under GC: no term or stack is touched. Its only C caller, `helpTrace` (pl-trace.c:900), is not ported.
+"Raise the width `i[]` to `strlen(s)` where `s` is longer than it (pl-trace.c): the column width of the trace command help table."
 function set_max_len(i::Base.RefValue{Cint}, s::AbstractString)::Nothing
-    len = UInt(ncodeunits(s))                           # size_t len = strlen(s)
-    if len > reinterpret(UInt, Int(i[]))                # if ( len > (int)*i )
-        i[] = len % Cint                                # *i = (int)len
+    bytes = codeunits(s)
+    nul = findfirst(==(0x00), bytes)
+    len = UInt(nul === nothing ? length(bytes) : nul - 1)        # size_t len = strlen(s)
+    if len > reinterpret(UInt, Int(i[]))                         # len > (int)*i
+        i[] = len % Cint                                         # *i = (int)len
     end
     return nothing
 end
