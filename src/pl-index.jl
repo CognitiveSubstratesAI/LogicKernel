@@ -455,6 +455,24 @@ function is_satifies_index(ci::ClauseIndex{T}, argv::A)::Bool where {T, A}
     return true
 end
 
+# PORT: pl-index.c iargsName
+# DIVERGES: MEMORY — the text is returned as a String, where upstream writes into the caller's `buf` or a `static char sbuf[64]`
+# (and exists only under O_DEBUG/O_MAINTENANCE); with the C's one static buffer there is no second-thread or GC case here.
+# The loop is bounded by MAX_MULTI_INDEX as `join_multi_arg_keys`'s callers are (upstream stops at the first 0 unbounded).
+"The text `[1,2]` of the arguments `args` an index hashes, up to the first 0 (pl-index.c, a debug aid)."
+function iargsName(args::NTuple{MAX_MULTI_INDEX, iarg_t})::String
+    io = IOBuffer()
+    print(io, '[')
+    i = 1
+    while i <= MAX_MULTI_INDEX && args[i] != 0
+        i > 1 && print(io, ',')
+        print(io, Int(args[i]))
+        i += 1
+    end
+    print(io, ']')
+    return String(take!(io))
+end
+
 # PORT: pl-index.c consider_better_index
 "Given an index with `speedup` for `nclauses`, should we look for a better one? (pl-index.c)"
 consider_better_index(speedup::Float32, nclauses::Integer)::Bool =
