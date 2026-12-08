@@ -116,6 +116,33 @@ const PL_ATOM = 2
 # PORT: SWI-Prolog.h PL_INTEGER
 "Term type: an integer (SWI-Prolog.h `PL_INTEGER`; the `type` of `_PL_get_xpce_reference`'s result)."
 const PL_INTEGER = 3
+# PORT: SWI-Prolog.h PL_VARIABLE
+"Term type: a variable, unbound or attributed (SWI-Prolog.h; `PL_get_term_value`'s result)."
+const PL_VARIABLE = 1
+# PORT: SWI-Prolog.h PL_RATIONAL
+"Term type: a non-integer rational number (SWI-Prolog.h; `PL_get_term_value`'s result)."
+const PL_RATIONAL = 4
+# PORT: SWI-Prolog.h PL_FLOAT
+"Term type: a floating point number (SWI-Prolog.h; `PL_get_term_value`'s result)."
+const PL_FLOAT = 5
+# PORT: SWI-Prolog.h PL_TERM
+"Term type: a compound term (SWI-Prolog.h; `PL_get_term_value`'s result)."
+const PL_TERM = 7
+# PORT: SWI-Prolog.h PL_NIL
+"Term type: the constant `[]` (SWI-Prolog.h; `PL_get_term_value`'s result)."
+const PL_NIL = 8
+# PORT: SWI-Prolog.h PL_BLOB
+"Term type: a blob that is not a text atom (SWI-Prolog.h; `PL_get_term_value`'s result)."
+const PL_BLOB = 9
+# PORT: SWI-Prolog.h PL_LIST_PAIR
+"Term type: a list cell `[_|_]` (SWI-Prolog.h; `PL_get_term_value`'s result)."
+const PL_LIST_PAIR = 10
+# PORT: SWI-Prolog.h PL_INT64
+"Term type: an integer that fits `int64_t` (SWI-Prolog.h; `PL_get_term_value`'s result)."
+const PL_INT64 = 27
+# PORT: SWI-Prolog.h PL_DICT
+"Term type: a dict (SWI-Prolog.h; `PL_get_term_value`'s result)."
+const PL_DICT = 44
 # PORT: SWI-Prolog.h PL_LIST
 "`PL_skip_list`'s result: a proper list (SWI-Prolog.h)."
 const PL_LIST = 12

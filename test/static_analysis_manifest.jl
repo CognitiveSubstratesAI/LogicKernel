@@ -1016,6 +1016,7 @@ function _manifest_index(T)
         (LK.PL_get_list_nchars, Tuple{LD, Int}, false),
         (LK.PL_get_list_chars, Tuple{LD, Int}, false),
         (LK.PL_quote, Tuple{Int, Vector{UInt8}}, false),
+        (LK.PL_get_term_value, Tuple{LD, Int}, false),     # LEFTROWS8
         (LK.PL_get_list, Tuple{LD, Int, Int, Int}, false),
         (LK._functor_at_sign1, Tuple{LD}, false),         # CLAFLI
         (LK.PL_get_head, Tuple{LD, Int, Int}, false),      # CLAFLI
