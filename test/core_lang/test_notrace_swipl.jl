@@ -1,5 +1,5 @@
 # ORIGINAL: a LIVE differential of the debugger status that `'$notrace'/2` and `'$restore_trace'/2` save and restore (pl-pro.c:311-390),
-# against swipl at the pin; audit D-0431 item 2 (DBG1-SMALL). Rows nt01-nt22:
+# against swipl at the pin; audit D-0431 item 2 (DBG1-SMALL). Rows nt01-nt22, and nt23-nt33 for prolog_skip_level/2 (LEFTROWS):
 #   * A PROGRAM of cases `t_<id>(R)` consulted by the kernel's loader and run in order in one database, each wrapped in
 #     `catch(Goal, error(SsuE, _), R = raised(SsuE))`; the driver is test_bootpred3_swipl.jl's (`enc`oded answers).
 #   * Every row saves the state first (`'$notrace'(F0, S0)`) and restores it last, so a row leaves the next one what it found.
@@ -92,7 +92,8 @@ nt_dummy.
 # nt08-nt09: `'$notrace'/2` clears the status and sets the normal run mode; nt10-nt12: the flag `debug` is the debugging status;
 # nt13-nt15: a later restore wins, a refused restore and a refused unification leave the status as it was; nt16-nt17: a
 # restore replaces the bits and the level (-1 and -2 are two levels); nt18: a failing row; nt19-nt22: the second `'$notrace'/2` reads the
-# cleared status, a restored status survives a save, one flag bit alone is restored.
+# cleared status, a restored status survives a save, one flag bit alone is restored; nt23-nt33: `prolog_skip_level/2` (pl-trace.c): the level read
+# (a count, very_deep, redo_in_skip), set, the same-term short cut, refused values (foo, -1, a variable), a failing unification, large levels.
 const _NT_CASES = [
     (
         "nt01",
@@ -181,6 +182,50 @@ const _NT_CASES = [
     (
         "nt22",
         raw"'$notrace'(F0, S0), '$restore_trace'(4, -2), '$notrace'(F, S), '$restore_trace'(F0, S0), R = F-S"
+    ),
+    (
+        "nt23",
+        raw"prolog_skip_level(O, O), R = O"
+    ),
+    (
+        "nt24",
+        raw"prolog_skip_level(O0, very_deep), prolog_skip_level(O1, redo_in_skip), prolog_skip_level(O2, 5), prolog_skip_level(O3, O0), R = O0-O1-O2-O3"
+    ),
+    (
+        "nt25",
+        raw"prolog_skip_level(_, foo)"
+    ),
+    (
+        "nt26",
+        raw"prolog_skip_level(_, -1)"
+    ),
+    (
+        "nt27",
+        raw"prolog_skip_level(_, _)"
+    ),
+    (
+        "nt28",
+        raw"prolog_skip_level(_, 4294967296), prolog_skip_level(O, 0), R = O"
+    ),
+    (
+        "nt29",
+        raw"prolog_skip_level(_, 9223372036854775807), prolog_skip_level(O, 0), R = O"
+    ),
+    (
+        "nt30",
+        raw"( prolog_skip_level(7, _) -> X = yes ; X = no ), R = X"
+    ),
+    (
+        "nt31",
+        raw"catch(prolog_skip_level(_, foo), _, true), prolog_skip_level(O, O), R = O"
+    ),
+    (
+        "nt32",
+        raw"prolog_skip_level(0, 0), prolog_skip_level(O, O), R = O"
+    ),
+    (
+        "nt33",
+        raw"prolog_skip_level(0, 1), prolog_skip_level(O, 0), R = O"
     )
 ]
 
@@ -208,7 +253,18 @@ const _NT_PINNED = [
     "t_nt19 c[116,95,110,116,49,57]/1(c[45]/2(c[45]/2(c[45]/2(i15,i1),i12),i-1))",
     "t_nt20 c[116,95,110,116,50,48]/1(c[45]/2(c[45]/2(c[45]/2(i14,i0),i14),i0))",
     "t_nt21 c[116,95,110,116,50,49]/1(c[45]/2(i8,i12))",
-    "t_nt22 c[116,95,110,116,50,50]/1(c[45]/2(i4,i-2))"
+    "t_nt22 c[116,95,110,116,50,50]/1(c[45]/2(i4,i-2))",
+    "t_nt23 c[116,95,110,116,50,51]/1(i0)",
+    "t_nt24 c[116,95,110,116,50,52]/1(c[45]/2(c[45]/2(c[45]/2(i0,a[118,101,114,121,95,100,101,101,112]),a[114,101,100,111,95,105,110,95,115,107,105,112]),i5))",
+    "t_nt25 c[116,95,110,116,50,53]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[105,110,116,101,103,101,114],a[102,111,111])))",
+    "t_nt26 c[116,95,110,116,50,54]/1(c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[110,111,116,95,108,101,115,115,95,116,104,97,110,95,122,101,114,111],i-1)))",
+    "t_nt27 c[116,95,110,116,50,55]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
+    "t_nt28 c[116,95,110,116,50,56]/1(i4294967296)",
+    "t_nt29 c[116,95,110,116,50,57]/1(i9223372036854775807)",
+    "t_nt30 c[116,95,110,116,51,48]/1(a[110,111])",
+    "t_nt31 c[116,95,110,116,51,49]/1(i0)",
+    "t_nt32 c[116,95,110,116,51,50]/1(i0)",
+    "t_nt33 c[116,95,110,116,51,51]/1(i1)"
 ]
 
 function _nt_file()::Tuple{String, Vector{String}}
@@ -265,7 +321,7 @@ function _nt_kernel(::Type{T}, path::String, names::Vector{String}) where {T}
     return out, gd, ld
 end
 
-@testset "the debugger status of '\$notrace'/2 and '\$restore_trace'/2 as swipl's (nt01-nt22)" begin
+@testset "the debugger status of '\$notrace'/2 and '\$restore_trace'/2 as swipl's (nt01-nt33)" begin
     f, names = _nt_file()
     kl, _, _ = _nt_kernel(_NT, f, names)
     @test length(kl) == length(_NT_PINNED)
@@ -309,6 +365,9 @@ end
     @test any(
         l -> startswith(l, "t_nt14 ") && occursin("size_t", _nt_decode(l)), _NT_PINNED
     )   # a refused restore
+    @test any(l -> startswith(l, "t_nt24 ") && occursin("very_deep", _nt_decode(l)) && occursin("redo_in_skip", _nt_decode(l)), _NT_PINNED)   # both named levels are read back
+    @test any(l -> startswith(l, "t_nt28 ") && occursin("i4294967296", l), _NT_PINNED)   # a large level is set and read back
+    @test any(l -> startswith(l, "t_nt25 ") && occursin("integer foo", _nt_decode(l)), _NT_PINNED)   # a refused level
     @test length(unique(_NT_PINNED)) == length(_NT_PINNED)               # the rows differ from one another
 end
 
