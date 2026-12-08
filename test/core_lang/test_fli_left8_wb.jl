@@ -340,3 +340,28 @@ _l8_fd(ld, name::String, arity::Int) =
     @test r !== nothing && r[1] == LK.PL_DICT
     @test String(lk_name(r[2][1])) == "dict" && r[2][2] == 3
 end
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────
+# PL_add_to_protocol / protocol (pl-fli.c:5656, pl-file.c:1594): TERM-GENERIC; the protocol stream is `ld.IO_streams[SNO_PROTOCOL + 1]`
+# (`Sprotocol`), `nothing` until protocol/1 sets it. Expected values written by hand from the C (a memory stream "w" stands for the file).
+@testset "PL_add_to_protocol (pl-fli.c:5656, pl-file.c:1594)" begin
+    ld = _l8_engine()
+    @test ld.IO_streams[LK.SNO_PROTOCOL + 1] === nothing
+    # no protocol stream: `Sprotocol` is NULL, nothing happens
+    @test LK.PL_add_to_protocol(ld, UInt8[0x61, 0x62], 2) === nothing
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    s = LK.Sopenmem(bufp, sizep, "w")
+    ld.IO_streams[LK.SNO_PROTOCOL + 1] = s
+    # only the first n bytes go out, and the stream is flushed (so the memory buffer holds them at once)
+    @test LK.PL_add_to_protocol(ld, collect(codeunits("hello")), 3) === nothing
+    @test bufp[] !== nothing && sizep[] == 3 && String(bufp[][1:sizep[]]) == "hel"
+    # n == 0 writes nothing; a second call appends
+    @test LK.PL_add_to_protocol(ld, collect(codeunits("xyz")), 0) === nothing
+    @test sizep[] == 3
+    @test LK.PL_add_to_protocol(ld, collect(codeunits("lo!")), 3) === nothing
+    @test sizep[] == 6 && String(bufp[][1:sizep[]]) == "hello!"
+    # the engine's protocol stream is reset before the memory stream is closed
+    ld.IO_streams[LK.SNO_PROTOCOL + 1] = nothing
+    LK.Sclose(s)
+end
