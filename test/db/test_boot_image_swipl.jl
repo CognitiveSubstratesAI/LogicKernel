@@ -248,8 +248,12 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # missing count falls by 2. MEASURED in CI on gate/wip-clafile 8396a9f4 (run 48095358895, both Julia versions, all three term types):
 # the `PIN (_BI_KERNEL_MISSING_FOREIGN): 185` line, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 185 == 187 failed (D-0083: a count of a
 # registration table, read from the run's own answer). The OPEN-ROWS-1 chain registers put/1,2 as well: when the two chains stack, the count is derived again.
+# 187 -> 184 (OPEN-ROWS-1, 2026-12-08): put/1, put/2 (pl-file.c) and '$predefine_foreign'/1 (pl-comp.c) are registered now; each has
+# a foreign row of `system` in the .out, so the missing count falls by 3. MEASURED 184 on wip/open-rows-1 (local warm run of this file,
+# the `PIN (_BI_KERNEL_MISSING_FOREIGN): 184` line printed on all three term types, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`
+# 184 == 187 failed before this edit). When another chain that registers put/1,2 stacks on this one, the count is derived again.
 # c1 STACK: value not yet measured on gate/stack-c1 (CI measures it); lane pins were measured alone and overlap on put/1,2.
-const _BI_KERNEL_MISSING_FOREIGN = 185    # measured; see the lines above
+const _BI_KERNEL_MISSING_FOREIGN = 184    # measured; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave

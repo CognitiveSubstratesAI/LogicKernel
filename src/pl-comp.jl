@@ -4798,7 +4798,8 @@ const PL_predicates_from_comp = (
         PL_FA_TRANSPARENT | PL_FA_VARARGS
     ),
     PL_extension(
-        "\$predefine_foreign", 1, pl_predefine_foreign1_va, PL_FA_TRANSPARENT | PL_FA_VARARGS
+        "\$predefine_foreign", 1, pl_predefine_foreign1_va,
+        PL_FA_TRANSPARENT | PL_FA_VARARGS
     ),
     PL_extension(                                   # PRED_SHARE("clause", 2, clause, META|NDET|PL_FA_CREF|PL_FA_ISO)
         "clause", 2, pl_clauseva_va,
