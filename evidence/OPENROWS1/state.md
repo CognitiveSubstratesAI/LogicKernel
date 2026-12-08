@@ -37,3 +37,19 @@
 - Queued: `tools/warm.sh file test/db/test_nth_clause_swipl.jl` on all three term types; `tools/warm.sh check`;
   `tools/pkgtest_way.sh test/db/test_nth_clause_swipl.jl`; the boot-image/registration tests that count registered predicates
   (test/db/test_boot_image_swipl.jl, test_qlf) with the same.
+
+## Piece 3: `# UPSTREAM: ... src/pl-util.c` header on src/pl-proc.jl — NOT DONE (design note, next agent)
+- Which pl-util.c functions live in pl-proc.jl: `predicateName` (pl-util.c:137) as `_autoload_predicate_name` (pl-proc.jl:333-348, an
+  `# ORIGINAL (AUTOLOAD1 A3)` comment) and `isUserSystemPredicate` (pl-util.c:295) inlined in it (the P_LOCKED + isCurrentProcedure(user) test).
+  The other pl-util.c functions (procedureName, text/atom/string_summary, functorName, keyName, sourceFileName, generationName, clauseNo,
+  notImplemented, setInteger) are NOT in pl-proc.jl (text_summary/atom_summary are in src/pl-modul.jl:1277; pl-cont.jl has its own predicateName).
+- To do: (a) add `# UPSTREAM: swipl-devel src/pl-util.c @ 18168e629eab` as line 3 of src/pl-proc.jl (after pl-proc.h; FIRST line fixes the path, so after the two);
+  list `predicateName` (as `_autoload_predicate_name`) and `isUserSystemPredicate` (inlined) in a comment line below the PIN1 ledger line (NOT between UPSTREAM lines);
+  (b) fix the false sentence at pl-proc.jl:333-334 ("pl-util.c is not among this file's UPSTREAM headers");
+  (c) tools/port_check.jl checks "What is here now" in docs/architecture.md (WHATS-HERE-UPSTREAM): the row for src/pl-proc.jl must name pl-util.c too (grep "pl-proc" docs/architecture.md; hand-kept table);
+  (d) docs/port_inventory.md is GENERATED from the headers: do NOT hand-edit; queue `julia --project=. tools/port_check.jl --write-inventory` (or `tools/warm.sh inventory`) then `tools/warm.sh check`.
+  No new file. A `# PORT: pl-util.c` marker is NOT added (the rule: `as` only for names Julia cannot spell; the function is `_autoload_predicate_name`).
+
+## Commits (local, branch wip/open-rows-1, base origin/main 6ef672048)
+- 87ee45426 ADDED: put/1,2   - ace34ebf9 ADDED: '$predefine_foreign'/1   (state file committed with piece 3 note after these)
+## Run NOTHING was run (no Julia, no daemon). Queued: warm.sh file for test_lb5_swipl.jl and test_nth_clause_swipl.jl on all three term types, warm.sh check, pkgtest_way.sh on both files, test_type_discipline.jl, inventory.
