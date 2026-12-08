@@ -677,13 +677,13 @@ function tracemode(
 end
 
 # PORT: pl-trace.c resetTracer
-# DIVERGES: the local data is an argument (upstream's `LD`). `debugstatus.suspendTrace` and `debugstatus.retryFrame` are the
-# tracer's (DBG1) and the local data holds no field for them; the other three fields and the run mode are reset as upstream.
+# DIVERGES: the local data is an argument (upstream's `LD`). `debugstatus.retryFrame` is the tracer's (DBG1) and the local data
+# holds no field for it; the other four fields (`suspendTrace` since LEFTROWS) and the run mode are reset as upstream.
 "Reset the debugger: tracing and debugging off, no skipping, the normal run mode (pl-trace.c)."
 function resetTracer(ld::PL_local_data)::Nothing
     ld.debugstatus_tracing = false              # debugstatus.tracing      = false
     ld.debugstatus_debugging = false            # debugstatus.debugging    = false
-    # debugstatus.suspendTrace = 0 (DBG1)
+    ld.debugstatus_suspendTrace = 0             # debugstatus.suspendTrace = 0
     ld.debugstatus_skiplevel = UInt(0)          # debugstatus.skiplevel    = 0
     # debugstatus.retryFrame   = 0 (DBG1)
     setPrologRunMode!(ld, RUN_MODE_NORMAL)      # setPrologRunMode(RUN_MODE_NORMAL)
@@ -751,6 +751,33 @@ function set_max_len(i::Base.RefValue{Cint}, s::AbstractString)::Nothing
     len = UInt(ncodeunits(s))                           # size_t len = strlen(s)
     if len > reinterpret(UInt, Int(i[]))                # if ( len > (int)*i )
         i[] = len % Cint                                # *i = (int)len
+    end
+    return nothing
+end
+
+# PORT: pl-trace.c initTracer
+# DIVERGES: the local data is an argument (upstream's `DECL_LD`).
+"Initialise the debugger: every port but unify and cut-exit visible and leashed, no context shown, reset; arm the interrupt flag (pl-trace.c)."
+function initTracer(ld::PL_local_data)::Nothing
+    ld.debugstatus_visible = ld.debugstatus_leashing =
+        CALL_PORT | FAIL_PORT | REDO_PORT | EXIT_PORT | CUT_CALL_PORT | EXCEPTION_PORT
+    ld.debugstatus_showContext = false
+    resetTracer(ld)
+
+    if truePrologFlag(ld, PLFLAG_DEBUG_ON_INTERRUPT)
+        enable_debug_on_interrupt(ld, true)
+    end
+    return nothing
+end
+
+# PORT: pl-trace.c suspendTrace
+# DIVERGES: the local data is an argument (upstream's `GET_LD`); `suspend` is a `Bool` (`int suspend`, only its truth is read).
+"Suspend (`true`) or resume (`false`) the tracer: a counter, so the calls nest (pl-trace.c)."
+function suspendTrace(ld::PL_local_data, suspend::Bool)::Nothing
+    if suspend
+        ld.debugstatus_suspendTrace += 1
+    else
+        ld.debugstatus_suspendTrace -= 1
     end
     return nothing
 end

@@ -361,3 +361,53 @@ end
     LK.set_max_len(k, "abc")
     @test k[] == -1
 end
+
+# (src/pl-trace.jl suspendTrace, resetTracer)
+@testset "suspendTrace: a nesting counter that resetTracer clears (pl-trace.c:2123-2130)" begin
+    gd = LK.PL_global_data{_NT}()
+    ld = LK.PL_local_data{_NT}(gd)
+    @test ld.debugstatus_suspendTrace == 0
+    LK.suspendTrace(ld, true)
+    @test ld.debugstatus_suspendTrace == 1
+    LK.suspendTrace(ld, true)
+    @test ld.debugstatus_suspendTrace == 2
+    LK.suspendTrace(ld, false)
+    @test ld.debugstatus_suspendTrace == 1
+    LK.suspendTrace(ld, false)
+    @test ld.debugstatus_suspendTrace == 0
+    LK.suspendTrace(ld, true)
+    LK.suspendTrace(ld, true)
+    LK.resetTracer(ld)                                           # debugstatus.suspendTrace = 0
+    @test ld.debugstatus_suspendTrace == 0
+end
+
+# (src/pl-trace.jl initTracer)
+@testset "initTracer: visible and leashed ports, no context, a reset debugger (pl-trace.c:2080-2090)" begin
+    gd = LK.PL_global_data{_NT}()
+    ld = LK.PL_local_data{_NT}(gd)
+    @test ld.debugstatus_visible == 0 && ld.debugstatus_leashing == 0      # zero before the call (a static LD)
+    ld.debugstatus_tracing = true
+    ld.debugstatus_debugging = true
+    ld.debugstatus_skiplevel = UInt(7)
+    ld.debugstatus_showContext = true
+    ld.debugstatus_suspendTrace = 3
+    LK.initTracer(ld)
+    ports = LK.CALL_PORT | LK.FAIL_PORT | LK.REDO_PORT | LK.EXIT_PORT | LK.CUT_CALL_PORT | LK.EXCEPTION_PORT
+    @test ports == 0x14f                                         # not UNIFY_PORT, not CUT_EXIT_PORT
+    @test ld.debugstatus_visible == ports
+    @test ld.debugstatus_leashing == ports
+    @test !ld.debugstatus_showContext
+    @test !ld.debugstatus_tracing && !ld.debugstatus_debugging     # resetTracer
+    @test ld.debugstatus_skiplevel == UInt(0)
+    @test ld.debugstatus_suspendTrace == 0
+    # the flag debug_on_interrupt: switched on again when it is set and the flag signals allows it
+    LK.setPrologFlagMask!(ld, LK.PLFLAG_SIGNALS)
+    LK.setPrologFlagMask!(ld, LK.PLFLAG_DEBUG_ON_INTERRUPT)
+    LK.initTracer(ld)
+    @test LK.truePrologFlag(ld, LK.PLFLAG_DEBUG_ON_INTERRUPT)
+    # ... and the call leaves it as it found it when signals is off (enable_debug_on_interrupt refuses; initTracer ignores the answer)
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_SIGNALS)
+    LK.initTracer(ld)
+    @test LK.truePrologFlag(ld, LK.PLFLAG_DEBUG_ON_INTERRUPT)
+    @test ld.debugstatus_visible == ports
+end
