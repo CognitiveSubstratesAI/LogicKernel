@@ -455,6 +455,44 @@ function PL_add_to_protocol(ld::PL_local_data, buf::AbstractVector{UInt8}, n::In
     return nothing
 end
 
+# PORT: pl-fli.c _PL_unify_xpce_reference
+# DIVERGES: `ref` is `(PL_INTEGER, i)` or `(PL_ATOM, atom)` (`_PL_get_xpce_reference`'s result) where upstream passes an
+# `xpceref_t *`; instead of walking the cells (`canBind`, `bindConst`, `hasFunctor(FUNCTOR_at_sign1)`), the term `@(ref)` is built
+# in one fresh term reference (`_PL_put_xpce_reference_i/_a`) and unified with `t`: the same result in every case upstream
+# distinguishes — `t` unbound or an attributed variable binds to `@(ref)`, `@(X)` with `X` unbindable compares `X` with `ref`
+# (a tagged integer equal in value, or the same atom word), `X` bindable binds it, anything else fails. The
+# representation error for an integer outside the tagged range (`put_xpce_ref_arg`) is raised only where upstream would bind
+# (`t` bindable, or `@(X)` with `X` bindable), else the result is false as upstream's comparison gives. No `ensureGlobalSpace`
+# (the global stack grows); the term reference made is left to the frame, as upstream's handles are.
+"Unify the term reference `t` with `@(ref)`, the xpce reference `ref` as `(PL_INTEGER, i)` or `(PL_ATOM, atom)` (pl-fli.c)."
+function _PL_unify_xpce_reference(
+    ld::PL_local_data{T}, t::term_t, ref::Tuple{Int, Union{Int, T}}
+)::Bool where {T}
+    kind, val = ref
+    if kind == PL_INTEGER && valInt(consInt(val)) != val    # put_xpce_ref_arg: if ( valInt(w) != ref->value.i )
+        k, w, _ = _deref_loc(ld, -(t + 1))
+        if k == DU_CELL || k == DU_ATTVAR                   # canBind(*p)
+            PL_error(ld, ERR_REPRESENTATION, mk_sym(T, Symbol("pce_reference")))
+            return false
+        end
+        if k == DU_WORD && _is_gcompound(w) && ld.gstack[valPtr(w)] == _functor_at_sign1(ld)
+            ka, _, _ = _deref_loc(ld, valPtr(w) + 1)        # deRef(argTermP(*p, 0)); canBind(*a)
+            if ka == DU_CELL || ka == DU_ATTVAR
+                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, Symbol("pce_reference")))
+                return false
+            end
+        end
+        return false                                        # isTaggedInt(*a) && valInt(*a) == ref->value.i cannot hold
+    end
+    u = PL_new_term_ref(ld)
+    if kind == PL_INTEGER
+        _PL_put_xpce_reference_i(ld, u, val)                # *a++ = FUNCTOR_at_sign1; *a++ = put_xpce_ref_arg(ref)
+    else
+        _PL_put_xpce_reference_a(ld, u, val)
+    end
+    return PL_unify(ld, t, u)                               # bindConst / compare, as above
+end
+
 # PORT: pl-fli.c pushWordAsTermRef
 # DIVERGES: the word is a DEREFERENCED location `(k, w, p)` (`_deref_loc`), where upstream passes a
 # `Word` — a slot's own word has no global position here; `linkValNoG(p)` is `_slot_link_loc!`. The

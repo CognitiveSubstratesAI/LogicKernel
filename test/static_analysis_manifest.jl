@@ -1025,6 +1025,7 @@ function _manifest_index(T)
         (LK._PL_get_xpce_reference, Tuple{LD, Int}, false),
         (LK._PL_put_xpce_reference_i, Tuple{LD, Int, Int}, false),
         (LK._PL_put_xpce_reference_a, Tuple{LD, Int, T}, false),
+        (LK._PL_unify_xpce_reference, Tuple{LD, Int, Tuple{Int, Union{Int, T}}}, false),   # LEFTROWS8
         (LK.protocol, Tuple{LD, Vector{UInt8}, Int}, false),      # LEFTROWS8
         (LK.PL_add_to_protocol, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.PL_open_resource, Tuple{GD, LD, Nothing, String, String, String}, false),
