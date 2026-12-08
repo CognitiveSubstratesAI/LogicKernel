@@ -49,3 +49,35 @@ Pin 18168e62. Rows: src/pl-fli.c LEFT rows (64). Another lane (wip/lane-claB b11
 2. Foreign-extension registration (PL_register_foreign*, PL_register_extensions*, bindExtensions, initialiseForeign): leave to FLI1 as a block? Recommend yes.
 3. ulong/ullong: sequence after leftrows7's PL_get_uint64_ex lands, or add pl-error.c's `pl_get_uint64` here? Recommend after.
 4. Daemon: this lane used none (edit-only).
+
+## Piece 2 (agent after the predecessor; context cap hit, edit-only, nothing run)
+- Task 1 (verified by reading): every helper in test/core_lang/test_fli_left8_wb.jl exists with that signature in src (PL_put_nil, PL_unify_nil,
+  PL_get_list, PL_put_variable, PL_put_atom, PL_put_integer, PL_new_term_refs, PL_exception, PL_clear_exception, _PL_get_arg, PL_get_name_arity,
+  PL_get_atom, PL_get_integer, the wchars/cvt/quote functions); flag constants are UInt32 for CVT_*, Int for PL_ATOM/PL_CODE_LIST/PL_CHAR_LIST,
+  `Int(REP_UTF8)` used where an Int is needed. NO test fix needed. Manifest rows are ARGUMENT tuples (not return types): `PL_cvt_i_char
+  Tuple{LD, Int}` is right (same as schar/uchar); all new rows match the signatures (checked each). No change made.
+- Task 2 DONE, commit ec13da7ab: PL_VARIABLE/RATIONAL/FLOAT/TERM/NIL/BLOB/LIST_PAIR/INT64/DICT in src/SWI-Prolog.jl (numbers from the pin's header),
+  PL_get_term_value in src/pl-fli.jl (returns (type, value), nothing for C's 0), manifest row, testset in test_fli_left8_wb.jl (NOT RUN, hand-written
+  from the C; `_L8` is now the BigInt/Rational-capable term type). Gate agent: the 2^10000 overflow row relies on the default float_overflow=error
+  (check_float in a fresh LD); if `ld.arith_f_flags` is not initialised the row may need dropping.
+- Task 3, read, NOT yet written (decisions for the next agent):
+  * PL_add_to_protocol(buf, n) = pl-file.c `protocol(str, n)` (not ported; `Sprotocol` is `ld.IO_streams[SNO_PROTOCOL + 1]`, always `nothing`: src/os/pl-file.jl:219).
+    Port in src/pl-fli.jl: `PL_add_to_protocol(ld, buf::AbstractVector{UInt8}, n::Int)::Nothing`: s = ld.IO_streams[SNO_PROTOCOL+1]; if s !== nothing &&
+    s.magic == SIO_MAGIC (getStream; DIVERGES no locks): `Sputcode(Int(b), s)` for the first n bytes, `Sflush(s)`, then `PL_release_stream_noerror(ld, s)`
+    (pl-file.jl:~636: releaseStream or clear exception). C source pl-file.c:1594-1605 (`protocol`, inlined, say so in DIVERGES). Manifest row
+    `(LK.PL_add_to_protocol, Tuple{LD, Vector{UInt8}, Int}, false)`. Test: nothing-case is a no-op; with a stream: `bufp = Ref{Union{Nothing,Vector{UInt8}}}(nothing)`,
+    `sizep = Ref(0)`, `s = LK.Sopenmem(bufp, sizep, "w")`, `ld.IO_streams[LK.SNO_PROTOCOL+1] = s`, call, read `bufp[]`/`sizep[]` (NOT RUN), reset to nothing.
+  * PL_open_resource(m, name, rc_class, mode) (pl-fli.c:5383): calls `$rc:c_open_resource/3` (boot/rc.pl:110, a Prolog predicate: needs a BOOTED database) with
+    PL_Q_CATCH_EXCEPTION through `PL_call_predicate(gd, ld, ctx, flags, pred, h0)` (src/pl-fli.jl:2366), then `PL_get_stream_handle` = `term_stream_handle(ld, t, SH_ERRORS | SH_ALIAS)`
+    (src/os/pl-file.jl:2487); procedure by `lookupProcedure(mk_sym(T, :c_open_resource), 3, lookupModule(gd, mk_sym(T, Symbol("\$rc"))))` (pattern: pl-read.jl:4704);
+    `m === nothing` -> `MODULE_user(gd)`; frame `PL_open_foreign_frame`/`PL_discard_foreign_frame` (pl-wam.jl:768); errno=ENOENT -> return `nothing`.
+    NOT checked: `PL_put_atom_chars` (no hit by name: use `PL_put_atom(ld, t, mk_sym(T, Symbol(name)))` + `_atom_word!` as PL_put_atom does). Port is feasible, untestable
+    without a boot: write it with a "NOT RUN: needs `$rc`" note, or skip with reason "needs the boot image's $rc module" (recommend port + manifest row).
+  * _PL_yield_address(v): `ForeignYieldPtr(v)` = foreign-predicate yield (pl-fli.c:4849); the kernel refuses yield by name (YIELD_PTR asserted absent, pl-wam.jl:1420/1431/7098,
+    I_YIELD engine branch TH1): SKIP, reason: yield contexts belong to engines (TH1).
+  * _PL_unify_xpce_reference(t, ref) (pl-fli.c:4293-4345): NOT ported, no counterpart (get/put exist at pl-fli.jl:385-430). Port as `_PL_unify_xpce_reference(ld, t, ref::Tuple{Int,Union{Int,T}})`:
+    deref t; unbound -> build `@(arg)` (`_PL_put_xpce_reference_i/_a` bodies + `_bind_const!`/bind the cell; integer out of tagged range: `PL_representation_error("pce_reference")`);
+    if compound `@/1`: deref its arg; unbound arg -> bind it to the arg word; else compare (integer: tagged int equal; atom: word equal), else false. Read the rest of the C (pl-fli.c:4330-4345) first.
+- Task 4 NOT DONE: tools/mutants script for the new cvt/wchars/term_value code (model: tools/mutants/CLAPROC2U.py; TARGETS must name test/core_lang/test_fli_left8_wb.jl AND every other test file
+  reaching the code: test_fli_cla_wb.jl (PL_cvt_*, PL_unify_text callers), the text tests that run PL_get_text/PL_unify_text (e.g. test_string_swipl.jl); `old` strings must match src/pl-fli.jl exactly).
+- Reading budget: the context cap was hit at task 3. The four decisions above are the whole of what was read.
