@@ -16,6 +16,10 @@ const _OR = lk_term_type(Union{Int64, Float64, String})
     @test LK.OsError(13) == "Permission denied"                     # EACCES
     @test LK.OsError(2) == Base.Libc.strerror(2)
     @test LK.OsError() isa String                                   # the errno of the calling task
+    Base.Libc.errno(2)                                              # set it, read it at once (nothing runs between the two calls)
+    @test LK.OsError() == "No such file or directory"
+    Base.Libc.errno(13)
+    @test LK.OsError() == "Permission denied"
 end
 
 @testset "pl-os.c CpuCount / setOSPrologFlags" begin
