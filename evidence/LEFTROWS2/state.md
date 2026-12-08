@@ -46,3 +46,10 @@ Lane: wip/lane-leftrows2, base ec694e9b4. Pin 18168e62. Audit D-1331 row 25 / D-
 Written in /home/shivaji1012/code/CognitiveSubstratesAI/workflows/absence_verified/: _discardable_buffer, string_buffer, buffer,
 architecture, fli, load (UNCOMMITTED in the workspace repo). WARNING: `buffer`, `architecture`, `fli`, `load` may have existed
 before and been overwritten by `>`: check `git diff` there and restore any earlier content from git.
+
+## Mutant list (written edit-only 2026-12-08, NOT RUN)
+tools/mutants/LEFTROWS2.py: 56 mutants over src/os/pl-utf8.jl (`_PL__utf8_type`, `utf8_strlen1`, `utf8_skip`, `utf8_strncmp`) and
+src/os/pl-string.jl (`_c_strlen`, `_c_streq`, `store_string`, `strprefix`, `strpostfix`, `strcasecmp`, `strlwr`, `stripostfix`, `wstolower`,
+`int_mbscoll`, `mbscoll`, `mbscasecoll`). TARGETS = test/core_text/test_os_string_utf8.jl + test/test_type_discipline.jl (the only files reaching them).
+Expected survivors (gaps of the rows, listed in the script header): LR2-T4/T5 (U+00FF, U+007F boundaries), N4, C5, C6, V2, M3-M6.
+Every `old` counted exactly once by a python3 -I script. `remove_string` has no mutant (a no-op).
