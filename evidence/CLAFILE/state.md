@@ -74,3 +74,13 @@ are all coded or skipped (see the table): the step is complete after the commit 
 - (4) swipl re-verified by hand: put/1,2 rows p01-p07 (answers match the test's expectations incl. context put/1, put/2), `nl(1.5)` -> domain_error(stream_or_alias,1.5),
   predicate_property(system:put(_), built_in) true.  The differential rows also ran with LOGICKERNEL_REQUIRE_SWIPL=1.
 - Commit 54ff35443 (FIXED: ...). Next: `warm.sh check` again (with home/ built), then the gate evidence.
+- (2c) `warm.sh check` #2 (tree at 31133a159): the daemon's own run PASSED every stage it reached — Blue-clean (JuliaFormatter 2.14.0), port_check clean (437 files;
+  2539 DIVERGES, 43 NOT PORTED), manifest covers every method (6917 entries), term scopes valid, meta files pass; source greps clean. The CLIENT reported FAIL exit 2
+  because format_port_check exceeded its 1800 s client timeout (manifest_owned alone 2679 s on this loaded daemon, 2 other lanes' neighbours measured 500-700 s):
+  a timeout, not a finding. The Pkg.test-way run was "over budget (estimate 5412s > 120s) — left to the branch-gate", so it was run by hand (below).
+- (6) `tools/pkgtest_way.sh test/files/test_open_close_swipl.jl` #1: KILLED at its 3G cap during a fresh precompile of LogicKernel ("REFUSED the last cache of ANOTHER
+  checkout ... building this checkout's own cache": peak 3072 MiB, oom_kill 1; not a test failure); #2 with LOGICKERNEL_INERT_MEM_MAX=5G: see the next line.
+- (6b) pkgtest_way #2 (LOGICKERNEL_INERT_MEM_MAX=5G): "test_open_close_swipl.jl passed the way Pkg.test runs it", peak 3206 MiB (cap 5G, oom_kill 0), exit 0.
+- (7) Gate evidence: `WARM_TIMEOUT_S=14400 bash ~/code/CognitiveSubstratesAI/workflows/lk_gate_evidence.sh ~/code/lk-cla-file` started after this commit (the
+  default 1800 s client timeout cut the 65-minute x3 file run and the manifest stage on this daemon). Log: ~/code/lk-cla-file/.warm/gate_evidence.log.
+- Nothing needed a src/test fix beyond formatting + inventory + r2_owners; no test weakened, no floor lowered. NOT run: static analysis (D-0220), mutants, bench.
