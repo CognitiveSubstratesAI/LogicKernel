@@ -787,6 +787,9 @@ function _manifest_index(T)
         (LK.gcClauseBucket!, Tuple{D, CB, UInt32, Bool, DDI, UInt64}, true),
         (LK.cleanClauseIndex!, Tuple{D, CL, CI, DDI, UInt64}, false),
         (LK.cleanClauseIndexes!, Tuple{D, CL, DDI, UInt64}, false),
+        (LK.deleteClauseList!, Tuple{CL, C}, true),                              # LEFTROWS9
+        (LK.deleteClauseBucket!, Tuple{CB, C, UInt64, Bool}, true),
+        (LK.delClauseFromIndex!, Tuple{D, C}, false),
         (LK.deleteActiveClauseFromBucket!, Tuple{CB, UInt64}, true),
         (LK.deleteActiveClauseFromIndex!, Tuple{CI, C}, true),
         (LK.deleteActiveClauseFromIndexes!, Tuple{D, C}, false),
