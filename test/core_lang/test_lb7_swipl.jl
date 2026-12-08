@@ -457,6 +457,53 @@ end
     @test ext.predicate_name == "\$usage" && ext.arity == 0
 end
 
+# version, arch (pl-init.c:1783-1795, 1827-1832; CLBINIT): the text `--version` and `--arch` write to `user_output`. The kernel writes through the
+# engine's `user_output`, here a memory stream; swipl is asked for the same flags where it is on PATH (its version number may be another
+# than the pin's, so the live row compares the architecture exactly and the version line with its numbers cut out).
+function _lb7_user_output_of(f, ::Type{T}) where {T}
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    s = LK.Sopenmem(bufp, sizep, "w")
+    @test s !== nothing
+    ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = s
+    @test f(ld)
+    LK.Sflush(s)
+    b = bufp[]
+    return b === nothing ? "" : String(b[1:sizep[]])
+end
+
+@testset "version and arch (pl-init.c)" begin
+    arch_text = _lb7_user_output_of(LK.arch, _LB7)
+    @test arch_text == LK.PLARCH * "\n"
+    @test arch_text == string(Sys.ARCH, "-", lowercase(string(Sys.KERNEL)), "\n")   # the expression the `arch` flag has
+    ver_text = _lb7_user_output_of(LK.version, _LB7)
+    @test ver_text == "SWI-Prolog version 10.1.20 for " * LK.PLARCH * "\n"
+    @test LK.PLVERSION == 100120 && isempty(LK.PLVERSION_TAG)
+    @test count(==('\n'), ver_text) == 1 && count(==('\n'), arch_text) == 1
+    @test ver_text != arch_text
+    swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+    if swipl === nothing
+        @info "version/arch LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
+    else
+        live(flag) = withenv("LC_ALL" => "C") do
+            read(ignorestatus(`$swipl $flag`), String)
+        end
+        live_arch = live("--arch")
+        @test !isempty(live_arch)
+        @test arch_text == live_arch
+        live_ver = live("--version")
+        m = match(r"^SWI-Prolog version (\d+)\.(\d+)\.(\d+)(-\S+)? for (\S+)\n$", live_ver)
+        @test m !== nothing
+        if m !== nothing
+            @test m.captures[5] * "\n" == live_arch
+            cut(x) = replace(x, r"version \d+\.\d+\.\d+(-\S+)? " => "version N ")
+            @test cut(ver_text) == cut(live_ver)
+        end
+    end
+end
+
 # ── hand-written rows: the static C functions (the oracle rows above pin their effect) ─────────────────────────
 
 # optcmp (pl-init.c:127-144): `-` of the word matches `_` of the option name and the other way round; the word may go on after the name

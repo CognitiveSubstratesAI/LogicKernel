@@ -1973,6 +1973,10 @@ const UNICODE_SYNTAX_VERSION = "17.0.0"
 "The SWI-Prolog version the port follows, as the flag `version` has it: 10.1.20 is 100120 (pl-version.h `PLVERSION`)."
 const PLVERSION = 100120
 
+# PORT: pl-version.h PLARCH (the build's `<cpu>-<os>` name; the `arch` flag and pl-init.c `arch` print it)
+"The architecture name of the build, as the flag `arch` has it, `x86_64-linux` (pl-version.h `PLARCH`)."
+const PLARCH = string(Sys.ARCH, "-", lowercase(string(Sys.KERNEL)))
+
 # ORIGINAL: upstream's `compiled_at` is the C compiler's `__DATE__ ", " __TIME__` (the `#elif defined(__DATE__) &&
 # defined(__TIME__)` branch, pl-prologflag.c:2785-2787, which every C compiler satisfies, so a build without cmake's
 # BUILD_DATE still defines it): `Mmm dd yyyy, hh:mm:ss`. The kernel has no C compilation: the value is the time Julia
@@ -2091,7 +2095,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
         gd,
         "arch",
         FT_ATOM | FF_READONLY,
-        string(Sys.ARCH, "-", lowercase(string(Sys.KERNEL)))
+        PLARCH
     )
     setPrologFlag(
         gd,
