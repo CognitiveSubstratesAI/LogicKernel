@@ -53,3 +53,17 @@ test/static_analysis_manifest.jl and this file (staged); test/files/test_open_cl
 alone in its own Bash call (subject `ADDED: pl-file.c class-A rows: ...`, Co-Authored-By line); if the test-evidence hook
 blocks, leave it staged and report. Then: re-read the diff once (nothing was run), and the remaining class-A rows
 are all coded or skipped (see the table): the step is complete after the commit and the queued runs.
+
+## RUN LOG (CLAFILE-RUN agent, second daemon, 2026-12-08)
+- Commit 0c6cc8990 exists (the earlier "NONE YET" note is stale).
+- Daemon start (LOGICKERNEL_WARM_SECOND=1, fresh worktree): ~35 min cold precompile, ready pid 821294.
+- (1) fmt vs origin/main by snippet: rewrote src/os/pl-file.jl, test/files/test_open_close_swipl.jl (line wrapping only).
+- (2) `warm.sh check` #1: FAIL in 1198s. Causes: (a) home/ not built -> the inert Pkg.test-way run of test_open_close_swipl.jl errored 12 testsets
+  ("home/boot/init.pl is missing"; 969 s wasted): home/ built via tools/build_home.jl through warm.sh send; (b) port_check: INVENTORY-DRIFT, COVERAGE-DRIFT,
+  R2-STATUS-DRIFT (put/1,2 now ported: `warm.sh inventory` regenerates) and R2-OWNER-STALE docs/r2_owners.tsv pred:put/1, pred:put/2 (rows removed).
+  The two JuliaFormatter ParseError warnings (evidence/F1B, evidence/F2 templates) are pre-existing.
+- (3) `warm.sh file test/files/test_open_close_swipl.jl` (all 3 term types; the file is term-generic): client TIMEOUT at 1800 s (exit 2, no output printed),
+  the daemon finished the run at 65m28s: Pass 2208/2208 (736 each: reference 18m22s, alt 23m53s, alt_interned 23m12s); grep SKIP/Warning/broken in the run's output: 0.
+  The "q2:1:3: Syntax error: End of file in quoted atom" lines are swipl's stderr of an existing differential row (not a test failure).
+  New rows p01-p07 (put/1,2) and the two CLAFILE testsets passed on all three. NO source fix was needed so far.
+- (2b) `warm.sh inventory` -> docs/port_inventory.md + docs/architecture.md regenerated, port_check clean (437 files).

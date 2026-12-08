@@ -2639,9 +2639,9 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/rc.pl` | loaded | 22 | 0 | 0 |
 | `boot/predopts.pl` | loaded | 11 | 0 | 0 |
 | `boot/packs.pl` | loaded | 23 | 0 | 0 |
-| `boot/dicts.pl` | loaded | 18 | 4 | 0 |
+| `boot/dicts.pl` | loaded | 20 | 2 | 0 |
 | `boot/engines.pl` | loaded | 6 | 4 | 0 |
-| `boot/tabling.pl` | loaded | 138 | 1 | 0 |
+| `boot/tabling.pl` | loaded | 139 | 0 | 0 |
 | `boot/topvars.pl` | loaded | 37 | 0 | 0 |
 | `boot/threads.pl` | skipped (conditional) | 0 | 0 | 0 |
 | `library/debug.pl` | loaded | 24 | 1 | 0 |
@@ -2666,6 +2666,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | RD2 | 3 | 0 | 3 | `refusal read_term's quasi_quotations option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
 | AR1 | 2 | 0 | 2 | `refusal LD->arith.rat / LD->gmp.max_integer_size…`, `refusal LD->arith.rat.max_rational_size_action: …` |
 | LB5-LB7 | 2 | 1 | 1 | `$clause_term_position/3`, `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
+| S2a | 2 | 2 | 0 | `get/1`, `get/2` |
 | ATOM1 | 1 | 0 | 1 | `refusal an atom containing the character 0 (a Sy…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |

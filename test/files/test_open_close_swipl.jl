@@ -303,7 +303,10 @@ const _CASES = [
     ("m05", "ex(write(_, x), R)"),
     # ---- put/1,2 (pl-file.c put1, put2: put_code under another name)
     ("p01", "with_output_to(string(S), (put(97), put(233), put(0x1F600))), R = S"),
-    ("p02", "with_output_to(string(S), (current_output(O), put(O, 104), put(O, 105))), R = S"),
+    (
+        "p02",
+        "with_output_to(string(S), (current_output(O), put(O, 104), put(O, 105))), R = S"
+    ),
     ("p03", "ex(put(-1), R)"),
     ("p04", "ex(put(_), R)"),
     ("p05", "ex(put(foo, 97), R)"),
@@ -1446,7 +1449,8 @@ end
         @test LK._PL_stream(ld, LK.SNO_PROTOCOL) === nothing
         ld2 = LK.PL_local_data{_TL}(gd)
         LK.set_standard_stream!(ld2, LK.SNO_USER_OUTPUT, IOBuffer())
-        @test LK._PL_stream(ld2, LK.SNO_USER_OUTPUT) !== LK._PL_stream(ld, LK.SNO_USER_OUTPUT)
+        @test LK._PL_stream(ld2, LK.SNO_USER_OUTPUT) !==
+            LK._PL_stream(ld, LK.SNO_USER_OUTPUT)
         @test LK._PL_streams(ld2) !== LK._PL_streams(ld)
 
         # PL_release_stream_noerror: always true; a release that succeeds leaves a pending exception alone (pl-file.c: only
@@ -1461,7 +1465,8 @@ end
         LK.PL_close_foreign_frame(ld, fid)
 
         # the lookup flags and SIO_TRYLOCK (pl-file.c SH_NOPAIR 0x20, SH_TRYLOCK 0x40; SWI-Stream.h SIO_TRYLOCK is SIO_CLOSING)
-        @test LK.SH_NOPAIR == 0x20 && LK.SH_TRYLOCK == 0x40 && LK.SIO_TRYLOCK == LK.SIO_CLOSING
+        @test LK.SH_NOPAIR == 0x20 && LK.SH_TRYLOCK == 0x40 &&
+            LK.SIO_TRYLOCK == LK.SIO_CLOSING
     finally
         rm(dir; recursive=true, force=true)
     end
@@ -1503,7 +1508,8 @@ end
         s = LK.get_stream_handle(ld, b, LK.SH_ALIAS)
         @test s isa LK.IOSTREAM
         @test fromblob(b, 0) === s && !pending()
-        @test fromblob(b, LK.SIO_OUTPUT) === s && fromblob(b, LK.SIO_TRYLOCK | LK.SIO_OUTPUT) === s
+        @test fromblob(b, LK.SIO_OUTPUT) === s &&
+            fromblob(b, LK.SIO_TRYLOCK | LK.SIO_OUTPUT) === s
         @test fromblob(b, LK.SIO_INPUT) === nothing && pending()
         @test occursin("a" * _codes("read") * ",", formal_text())
         LK.PL_clear_exception(ld)
@@ -1528,7 +1534,8 @@ end
         @test LK.fileNameStream(gd, s2) === nothing
         @test LK.setFileNameStream(gd, s2, _tls(:def)) === true
         @test lk_eq(LK.fileNameStream(gd, s2), _tls(:def))
-        @test LK.setFileNameStream(gd, s2, nothing) === true && LK.fileNameStream(gd, s2) === nothing
+        @test LK.setFileNameStream(gd, s2, nothing) === true &&
+            LK.fileNameStream(gd, s2) === nothing
         LK.Sclose(s2)
     finally
         rm(dir; recursive=true, force=true)
