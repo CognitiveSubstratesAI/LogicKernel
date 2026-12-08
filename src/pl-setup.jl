@@ -795,6 +795,7 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         0,                                      # statistics_warnings
         Set{String}(),                          # os_tmp_files: no temporary file yet (pl-os.c TemporaryFile; W12-TMPFILES)
         0,                                      # os_temp_counter: no temporary name made (pl-os.c `temp_counter`; W12-TMPFILES)
+        Vector{canonical_dir}[],                # os_dir_table: size 0 until the first createCanonicalDir (pl-os.c; LEFTROWS7)
         fastheap_term{T}[],                     # fastheap_refs: no `$fast_record/2` yet (FAST-RECORD)
         Dict{word, flag{T}}(),                  # flags_table: initFlags's newHTableWP, empty (pl-flag.c; FL1)
         true,                                   # thread_enabled: enableThreads(!GD->options.nothreads), pl-init.c:1609 (TH1-B)
@@ -803,6 +804,7 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         new_PL_mutexes()                        # mutexes: the L_* table, unlocked (TH1-B)
     )
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask
+    initExpand!(gd)                             # initOs -> initExpand (pl-os.c): the canonical directory cache of CANONICAL_PATHS, HOME, PWD, CWD (LEFTROWS7)
     initTries!(gd)                              # initTries (setup:149), its tail: trie_gen_compiled/2,3 (TR4, src/pl-trie.jl)
     initBuildIns!(gd)                           # setup:158 (src/pl-ext.jl)
     initOperators!(gd)                          # setup:164 (src/pl-op.jl)

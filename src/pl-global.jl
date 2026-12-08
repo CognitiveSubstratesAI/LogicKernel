@@ -170,6 +170,19 @@ end
 locale_state{T}() where {T} =
     locale_state{T}(PL_locale_rec{T}[], PL_locale_rec{T}[], nothing, nothing)
 
+# PORT: pl-os.c canonical_dir
+# DIVERGES: no `next` link (the chain of a bucket is the order of the `Vector` it sits in, newest first, as upstream's
+# `createCanonicalDir` pushes at the head); `name` and `canonical` are `String`s, so upstream's pointer test
+# `d->name != d->canonical` is a test of the texts (equal texts: nothing to copy); `device` and `inode` are Julia's
+# `stat(path).device` and `.inode` (`UInt`), no `ccall`.
+"One entry of `GD->os.dir_table` (pl-os.c): a directory name, its canonical name (symbolic links of its directory part resolved) and the device and inode it had when it was last verified."
+mutable struct canonical_dir
+    const name::String                          # name of directory
+    const canonical::String                     # canonical name of directory
+    device::UInt                                # device number
+    inode::UInt                                 # inode number
+end
+
 # PORT: pl-global.h PL_global_data
 """
     PL_global_data{T}()
@@ -259,6 +272,7 @@ mutable struct PL_global_data{T}
     statistics_warnings::Int                                    # statistics.warnings: printed warning messages
     const os_tmp_files::Set{String}                                   # os.tmp_files: the temporary files handed out, by name (pl-os.c TemporaryFile; W12-TMPFILES)
     os_temp_counter::Int                                        # (pl-os.c static `temp_counter`: the last number in a temporary name; W12-TMPFILES)
+    const os_dir_table::Vector{Vector{canonical_dir}}           # os.dir_table: the canonical directory cache of pl-os.c, `entries` (empty = size 0; `OS_DIR_TABLE_SIZE` buckets once the first entry is made; LEFTROWS7)
     const fastheap_refs::Vector{fastheap_term{T}}               # (the fast heap terms `$fast_record/2` hands out, by number: its pointer; pl-copyterm.c; FAST-RECORD)
     const flags_table::Dict{word, flag{T}}                      # flags.table: the key's word -> its `flag` (pl-flag.c get_flag/2, set_flag/2; FL1)
     thread_enabled::Bool                                        # thread.enabled: PL_LOCK takes a mutex only while true (pl-global.h; pl-thread.c enableThreads; TH1-B)
@@ -319,6 +333,8 @@ end
 # `GD->defaults.home` (`systemDefaults.home`, pl-init.c); the other members of `GD->defaults` are build constants (pl-init.c `initDefaults`).
 # Since Q10: `signals_handlers` (`GD->signals.handlers`, the handler records `$on_signal/4` reads and writes) and `stacks_params` (the stacks'
 # `small`, `factor` and `min_free`, `$set_prolog_stack/4`'s): both filled by `setupProlog` (src/pl-setup.jl).
+# Since LEFTROWS7: `os_dir_table` (`GD->os.dir_table`, the cache `canonicaliseDir` fills and `canonicalisePath` reads, src/os/pl-os.jl); a booted
+# template's entries are copied with it (every use verifies the entry against the file system, pl-os.c `verify_entry`).
 # Since W12-TMPFILES: `os_tmp_files` (`GD->os.tmp_files`, the names `TemporaryFile` handed out; `DeleteTemporaryFile`, `RemoveTemporaryFiles`,
 # src/os/pl-os.jl; its callers tmp_file/2, `$tmp_file_stream`/4) and `os_temp_counter`, pl-os.c's `static int temp_counter`
 # (one per database here: the kernel keeps no module-level mutable state).
