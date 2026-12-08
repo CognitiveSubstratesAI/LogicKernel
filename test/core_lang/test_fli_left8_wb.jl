@@ -387,6 +387,79 @@ end
 end
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
+# PL_new_nil_ref (pl-fli.c:564), in_foreign_frame (:156), PL_free_term_ref (:519): TERM-GENERIC; expected values by hand from the C.
+# A reference is a slot position; a frame's references start at `base + SIZEOF_FLIFRAME`; `_l8_engine` has no Prolog frame, so the
+# foreign-environment check passes.
+@testset "PL_new_nil_ref, in_foreign_frame, PL_free_term_ref (pl-fli.c:564, 156, 519)" begin
+    ld = _l8_engine()
+    fr0 = ld.fli_context
+    # PL_new_nil_ref: a new reference holding [] (not a variable); the frame counts it
+    size0 = ld.fliframes[fr0].size
+    n = LK.PL_new_nil_ref(ld)
+    @test n != 0 && ld.fliframes[fr0].size == size0 + 1
+    @test LK.PL_get_nil(ld, n)
+    @test !LK.PL_is_variable(ld, n)
+    # in_foreign_frame: the frame that holds the position; 0 where none does
+    @test LK.in_foreign_frame(ld, n) == fr0
+    @test LK.in_foreign_frame(ld, ld.lTop + 5) == 0
+    @test LK.in_foreign_frame(ld, ld.lTop) == 0      # one past the last reference: in no frame
+    # a position in an outer frame is found from an inner one (the loop climbs `parent`)
+    fid = LK.PL_open_foreign_frame(ld)
+    fr1 = ld.fli_context
+    @test fr1 != fr0
+    inner = _l8_int(ld, 1)
+    @test LK.in_foreign_frame(ld, inner) == fr1
+    @test LK.in_foreign_frame(ld, n) == fr0
+    LK.PL_close_foreign_frame(ld, fid)
+    @test ld.fli_context == fr0
+    # PL_free_term_ref of the LAST reference gives its position back and counts it out
+    a = _l8_int(ld, 10)
+    b = _l8_int(ld, 20)
+    c = _l8_int(ld, 30)
+    top_c = ld.lTop
+    size_c = ld.fliframes[fr0].size
+    LK.PL_free_term_ref(ld, c)
+    @test ld.lTop == top_c - 1 && ld.lTop == c
+    @test ld.fliframes[fr0].size == size_c - 1
+    # a reference that is NOT the last one: marked `term_t_free`, lTop and size unchanged, no_free_before the lowest freed index
+    base0 = ld.fliframes[fr0].base + LK.SIZEOF_FLIFRAME
+    top_b = ld.lTop
+    size_b = ld.fliframes[fr0].size
+    LK.PL_free_term_ref(ld, b)
+    @test ld.slots[b + 1] == LK.word(LK.builtin_atom("term_t_free"))
+    @test ld.lTop == top_b && ld.fliframes[fr0].size == size_b
+    @test ld.fliframes[fr0].no_free_before == b - base0
+    LK.PL_free_term_ref(ld, a)                       # lower than b: no_free_before moves down
+    @test ld.fliframes[fr0].no_free_before == a - base0
+    @test ld.slots[a + 1] == LK.word(LK.builtin_atom("term_t_free"))
+    d = _l8_int(ld, 40)                              # freeing the older reference b again does not raise it
+    LK.PL_free_term_ref(ld, b)
+    @test ld.fliframes[fr0].no_free_before == a - base0
+    @test LK.PL_get_integer(ld, d) == 40
+end
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────
+# resolveModule (pl-fli.c:5172): a named module is created and found again; none given: the running frame's context module, here
+# no frame, so `user`.
+@testset "resolveModule (pl-fli.c:5172)" begin
+    gd = LK.setupProlog(_L8)
+    ld = LK.PL_local_data{_L8}(gd)
+    @test LK.resolveModule(gd, ld, nothing) === LK.MODULE_user(gd)
+    m = LK.resolveModule(gd, ld, "left8_mod")
+    @test lk_eq(m.atom, _l8a("left8_mod"))
+    @test LK.resolveModule(gd, ld, "left8_mod") === m
+    @test LK.resolveModule(gd, ld, "user") === LK.MODULE_user(gd)
+end
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────
+# PL_license (pl-fli.c:6118) NOT RUN: it calls `system:license/2` (boot/license.pl) of a BOOTED database; the rows are `@test_skip`.
+@testset "PL_license (pl-fli.c:6118) NOT RUN: needs `system:license/2` of a booted database" begin
+    gd = LK.setupProlog(_L8)
+    ld = LK.PL_local_data{_L8}(gd)
+    @test_skip LK.PL_license(gd, ld, "mit", "left8_mod") === nothing
+end
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────
 # _PL_unify_xpce_reference (pl-fli.c:4293): TERM-GENERIC; expected values by hand from the C's three cases (bindable `t`, `@(X)`, else).
 @testset "_PL_unify_xpce_reference (pl-fli.c:4293)" begin
     ld = _l8_engine()

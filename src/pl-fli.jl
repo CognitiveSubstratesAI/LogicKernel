@@ -2475,6 +2475,101 @@ function PL_open_resource(
     return s
 end
 
+# PORT: pl-fli.c PL_license
+# DIVERGES: the database and local data are arguments; the kernel stores no `GD->initialised` (src/pl-init.jl:782: the database is
+# new at each call), so only upstream's `if ( GD->initialised )` branch exists — the `pre_registered` list and its replay
+# (`registerForeignLicenses`) have no case and are NOT PORTED; `PL_predicate("license", 2, "system")` is `lookupProcedure` in
+# the `system` module; `PL_put_atom_chars` is `PL_put_atom` of the symbol of the text; `PL_call_predicate`'s context module is
+# `nothing` (NULL) and its flags `PL_Q_NORMAL`. Needs `system:license/2` of a BOOTED database (boot/license.pl); without one
+# the procedure is undefined. THREAD/MEMORY: none — the foreign frame is discarded before returning and a collection moves only the
+# words the frame holds; on a second thread the engine's own `ld` is the argument.
+"Register that module `module_` is subject to `license` by `system:license/2` (pl-fli.c)."
+function PL_license(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, license::String, module_::String
+)::Nothing where {T}
+    fid = PL_open_foreign_frame(ld)
+    if fid != 0
+        pred = lookupProcedure(                             # PL_predicate("license", 2, "system")
+            mk_sym(T, :license), 2, lookupModule(gd, mk_sym(T, :system))
+        )
+        av = PL_new_term_refs(ld, 2)
+        PL_put_atom(ld, av, mk_sym(T, Symbol(license)))     # PL_put_atom_chars(av+0, license)
+        PL_put_atom(ld, av + 1, mk_sym(T, Symbol(module_))) # PL_put_atom_chars(av+1, module)
+
+        PL_call_predicate(gd, ld, nothing, PL_Q_NORMAL, pred, av)
+
+        PL_discard_foreign_frame(ld, fid)
+    end
+    return nothing
+end
+
+# PORT: pl-fli.c resolveModule
+# DIVERGES: the database and local data are arguments; the module named is created by `lookupModule` (upstream
+# `PL_new_module(PL_new_atom(module))`, the same table); `initModules()` before `PL_initialise()` has no case (the database
+# exists, see `PL_license`); `HAS_LD` is always true. Returns the module table's record.
+"The module named `module_` (created if new), or with `nothing` the context module of the running frame, else `user` (pl-fli.c)."
+function resolveModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, module_::Union{Nothing, String}
+)::module_t{T} where {T}
+    module_ === nothing || return lookupModule(gd, mk_sym(T, Symbol(module_)))
+    env = ld.environment_frame
+    return env != 0 ? gd.modules[contextModule(gd, ld, env)] : MODULE_user(gd)
+end
+
+# PORT: pl-fli.c PL_new_nil_ref
+# DIVERGES: the local data is an argument; the "No foreign environment" check is `_check_foreign_environment`'s. THREAD/MEMORY:
+# a term reference is a position of the engine's own local stack; a collection moves the cell it holds, not the position.
+"A new term reference holding `[]` (SICStus compatibility), or 0 (pl-fli.c)."
+function PL_new_nil_ref(ld::PL_local_data{T})::Int where {T}
+    _check_foreign_environment(ld, "PL_new_term_ref")       # if ( fli_context <= environment_frame ) fatalError()
+
+    t = PL_new_term_ref(ld)
+    if t != 0
+        ld.slots[t + 1] = ld.atom_nil_w                     # setHandle(t, ATOM_nil)
+    end
+    return t
+end
+
+# PORT: pl-fli.c in_foreign_frame
+# DIVERGES: the local data is an argument; a frame is an index into `ld.fliframes` and a position `p` is a slot position
+# (the body of a frame spans `base + SIZEOF_FLIFRAME` for `size` positions); returns the frame's index, 0 for NULL.
+"The foreign frame whose term references hold position `p`, or 0 (pl-fli.c)."
+function in_foreign_frame(ld::PL_local_data{T}, p::Int)::Int where {T}
+    fr = ld.fli_context
+    while fr != 0                                           # for(fr = fli_context; fr; fr = fr->parent)
+        f = ld.fliframes[fr]
+        p0 = f.base + SIZEOF_FLIFRAME                       # (Word)(fr+1)
+        p >= p0 && p < p0 + f.size && return fr
+        f.base < p && break                                 # if ( (Word)fr < p ) break
+        fr = f.parent
+    end
+    return 0
+end
+
+# PORT: pl-fli.c PL_free_term_ref
+# DIVERGES: the local data is an argument; `(size_t)-1` of `no_free_before` is `-1` (greater than every index); the freed
+# slot holds the built-in atom word `ATOM_term_t_free`; the `valid_user_term_t` check of the API stub is `O_VALIDATE_API`'s
+# (owner FLI1), so a reference in no foreign frame is an assertion here (upstream dereferences NULL). THREAD/MEMORY: the
+# reference is a position of the engine's own local stack; a collection leaves a freed slot alone (an atom word).
+"Free term reference `ref`: the last one gives its position back, another is marked free (pl-fli.c)."
+function PL_free_term_ref(ld::PL_local_data{T}, ref::Int)::Nothing where {T}
+    p = ref                                                 # valTermRef(ref)
+    if p + 1 == ld.lTop
+        lowerLTop!(ld, p)                                   # lTop = (LocalFrame)p
+        ld.fliframes[ld.fli_context].size -= 1              # fr->size--
+    else
+        fr = in_foreign_frame(ld, p)
+        @assert fr != 0 "PL_free_term_ref: invalid term_t $ref (not in any foreign frame)"
+        f = ld.fliframes[fr]
+        i = p - (f.base + SIZEOF_FLIFRAME)
+        if f.no_free_before < 0 || i < f.no_free_before     # i < fr->no_free_before, (size_t)-1 being the maximum
+            f.no_free_before = i
+        end
+        ld.slots[p + 1] = word(builtin_atom("term_t_free")) # *p = ATOM_term_t_free
+    end
+    return nothing
+end
+
 # PORT: pl-fli.c PL_call
 # DIVERGES: the database and local data are arguments; the module is an index into `gd`'s table (0 for
 # NULL: the context module, as `callProlog`); no `valid_term_t` check (`O_DEBUG` only).
