@@ -81,3 +81,28 @@ Pin 18168e62. Rows: src/pl-fli.c LEFT rows (64). Another lane (wip/lane-claB b11
 - Task 4 NOT DONE: tools/mutants script for the new cvt/wchars/term_value code (model: tools/mutants/CLAPROC2U.py; TARGETS must name test/core_lang/test_fli_left8_wb.jl AND every other test file
   reaching the code: test_fli_cla_wb.jl (PL_cvt_*, PL_unify_text callers), the text tests that run PL_get_text/PL_unify_text (e.g. test_string_swipl.jl); `old` strings must match src/pl-fli.jl exactly).
 - Reading budget: the context cap was hit at task 3. The four decisions above are the whole of what was read.
+
+## Piece 3 (agent after piece 2; edit-only, nothing compiled, nothing run; tip = the commit that carries this section)
+- A DONE, 743cb16d6: `protocol(ld, str, n)` (`# PORT: pl-file.c protocol`, a faithful port of pl-file.c:1594-1605 minus locks: `getStream` checks the magic,
+  `Sputcode` per byte, `Sflush`, `PL_release_stream_noerror`) and `PL_add_to_protocol(ld, buf, n)` in src/pl-fli.jl; the protocol stream is
+  `ld.IO_streams[SNO_PROTOCOL + 1]` (src/os/pl-file.jl:88, 219, verified). Manifest rows; testset with a `Sopenmem "w"` stream in the slot (NOT RUN).
+- B DONE, 2b55714b9: `PL_open_resource(gd, ld, m, name, rc_class, mode)` via `$rc:c_open_resource/3`, `PL_call_predicate` with PL_Q_CATCH_EXCEPTION,
+  `term_stream_handle(SH_ERRORS|SH_ALIAS)`; returns `nothing` where C sets errno=ENOENT. Manifest row. Testset rows are `@test_skip` (needs a booted `$rc`;
+  they show as Broken in the summary by design). Gate agent: `lookupModule(gd, :$rc)` creates the module if absent; with no boot the predicate is undefined.
+- C DONE, b0dd14c25: `_PL_unify_xpce_reference(ld, t, ref)` read to the end of the C (pl-fli.c:4293-4345, 53 lines). DIVERGES: builds `@(ref)` in a fresh
+  term ref with the existing `_PL_put_xpce_reference_i/_a` and calls `PL_unify` (same result in each of the C's cases); the out-of-range-integer
+  representation error is raised only where C would bind (t, or the argument of `@/1`, bindable). Manifest row; testset (NOT RUN).
+- D DONE: tools/mutants/LEFTROWS8.py, 56 mutants, every `old` counted exactly once in src/pl-fli.jl by a `python3 -I` script. TARGETS: test_fli_left8_wb.jl,
+  test_fli_cla_wb.jl, test_type_discipline.jl: the mutated functions have NO other caller (src has only comments naming them; the manifest names them), so the
+  list is complete by reading. Tests strengthened for kills: a partial-list row before `tail` is bound (W5), `_l8_formal == pce_reference` rows (X1, X4, X5).
+  Not listed (reasons in the script header): PL_open_resource, the leftover REP_UTF8 bit in PL_unify_chars, PL_new_atom_wchars's canonicalise/_atom_word!,
+  release in protocol, DU_ATTVAR in the xpce unify, `chr & 0xff` of PL_quote, high bytes of protocol.
+- ULONG/ULLONG: `PL_cvt_i_ulong` / `PL_cvt_i_ullong` are NOT ported here, by the dispatcher's decision: lane leftrows7 (wip/lane-leftrows7 eaf6a796e) ported
+  `PL_get_uint64_ex` (src/pl-error.jl), which is not in this base. After both lanes are stacked: `PL_cvt_i_uint64(ld,p) = PL_get_uint64_ex(ld,p)`,
+  `PL_cvt_i_ulong`/`ullong` call it (SIZEOF_LONG == 8; same shape as PL_cvt_i_llong above).
+- SKIPPED with reason: `_PL_yield_address` (yield contexts belong to engines, TH1; the kernel asserts YIELD_PTR absent at pl-wam.jl:1420/1431/7098).
+- Dispatcher decision 3: the 2^10000 overflow row in the PL_get_term_value testset is KEPT; flagged for the gate agent: it relies on the default
+  float_overflow=error in a fresh LD (`check_float`); drop the row (and mutant LEFTROWS8-V6) if `ld.arith_f_flags` is not initialised.
+- Gate agent's list: `warm.sh fmt` (re-fit the `old` strings of LEFTROWS8.py that fmt rewraps), `check` (the JET/manifest rows: `protocol` is a new exported-by-name
+  symbol `LK.protocol`: check it does not clash), the test file on all three term types (`_L8` needs the BigInt/Rational-capable type: `lk_term_type(Union{...})`),
+  `pkgtest_way.sh test/core_lang/test_fli_left8_wb.jl`, test_type_discipline.jl, push mutants/LEFTROWS8 at the WIP SHA.
