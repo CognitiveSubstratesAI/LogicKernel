@@ -925,6 +925,7 @@ function _manifest_index(T)
         (LK.releaseModule, Tuple{GD, LD, MOD}, false),
         (LK.destroyModule, Tuple{GD, LD, MOD}, false),
         (LK._text_summary, Tuple{String, Int}, false),
+        (LK.atom_summary, Tuple{T, Int}, false),                                  # LEFTROWS9
         (LK.declareModule, Tuple{GD, LD, T, T, T, LK.SourceFile{T}, Int, Bool}, false),
         (LK._message_term, Tuple{LD, Symbol, Int}, false),
         [

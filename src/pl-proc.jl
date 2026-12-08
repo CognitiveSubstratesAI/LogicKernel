@@ -354,10 +354,11 @@ end
 # (AUTOLOAD1 A3; pl-util.c:137 at the pin 18168e62; pl-util.c is the third of this file's UPSTREAM headers)
 # DIVERGES: the name is `_autoload_predicate_name` (a Julia name for a C name that returns a `char *` from `buffer_string`) and the
 # result a `String`. The text of a predicate in a message, `name/arity`, prefixed by `module:` unless the module is `user` or the
-# predicate is a user-visible system predicate (`isUserSystemPredicate`). Without the atom summary (`atom_summary(.., 50)`) and the
-# `(nil)` of a missing module (`GD->halt.cleaning`): the kernel has no data cleaning. Used by `test_autoload_loop` and
-# `trapUndefined`. MEMORY: the text is a fresh `String`, upstream's is a `BUF_STACK` buffer that the next call may reuse; under a
-# second thread each call has its own, and no GC moves it.
+# predicate is a user-visible system predicate (`isUserSystemPredicate`); the names are summarised by `atom_summary(.., 50)` as upstream
+# (src/pl-modul.jl), and the prefix is `(nil):` when the module is NULL (`def.module_ == 0`) or `GD->halt.cleaning == CLN_DATA`. Upstream's
+# `!def` answer `"(nil)"` is not written (a `Definition` here is never missing). Used by `test_autoload_loop` and `trapUndefined`.
+# MEMORY: the text is a fresh `String`, upstream's is a `BUF_STACK` buffer that the next call may reuse (and a `char tmp[650]` of 50
+# characters of up to 6 bytes each, which the `String` has no limit to); under a second thread each call has its own, and no GC moves it.
 "The text `[module:]name/arity` of `def` in a message (pl-util.c `predicateName`)."
 function _autoload_predicate_name(
     gd::PL_global_data{T}, def::Definition{T}
@@ -365,9 +366,13 @@ function _autoload_predicate_name(
     user = MODULE_user(gd)
     prefix = ""
     if def.module_ != user.index && !isUserSystemPredicate(gd, def)
-        prefix = string(sym_text(gd.modules[def.module_].atom), ":")
+        if def.module_ != 0 && gd.halt_cleaning != CLN_DATA     # if ( def->module && GD->halt.cleaning != CLN_DATA )
+            prefix = string(atom_summary(gd.modules[def.module_].atom, 50), ":")
+        else
+            prefix = "(nil):"                                   # strcpy(e, "(nil)"); *e++ = ':'
+        end
     end
-    return string(prefix, sym_text(def.name), "/", def.arity)
+    return string(prefix, atom_summary(def.name, 50), "/", def.arity)
 end
 
 # PORT: pl-util.c clauseNo
