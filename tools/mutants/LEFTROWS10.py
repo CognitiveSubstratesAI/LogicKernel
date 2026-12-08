@@ -10,6 +10,9 @@ TARGETS_PRIMS = ["test/core_lang/test_walks_cells.jl"]
 I = "src/pl-init.jl"
 # pl-init.c rows: every helper is reached by this one test file (usage/version/arch by the same file; nothing else calls them)
 TARGETS_INIT = ["test/core_lang/test_lb7_swipl.jl"]
+F = "src/pl-fli.jl"
+# pl-atom.c rows: $atom_references/2 is not registered, only its own testset calls it
+TARGETS_ATOM = ["test/core_lang/test_atom_api_swipl.jl"]
 MUTANTS = [
     dict(id="LEFTROWS10-P1 unvisit_marked_cells leaves a functor cell's MARK set (KILL 'unvisit_marked_cells clear marks')",
          file=P, targets=TARGETS_PRIMS,
@@ -159,4 +162,21 @@ MUTANTS = [
          file=I, targets=TARGETS_INIT,
          old='c == CLN_PROLOG ? "cleanup_prolog"',
          new='c == CLN_PROLOG ? "cleanup_foreign"'),
+    dict(id="LEFTROWS10-A1 pl_atom_references2_va answers the count plus one (KILL the bound-count row and the PL_get_integer row)",
+         file=F, targets=TARGETS_ATOM,
+         old="return PL_unify_integer(ld, A2, Int(ATOM_REF_COUNT(av.references))) ? FTRUE : FFALSE",
+         new="return PL_unify_integer(ld, A2, Int(ATOM_REF_COUNT(av.references)) + 1) ? FTRUE : FFALSE"),
+    dict(id="LEFTROWS10-A2 pl_atom_references2_va succeeds when the unification fails (KILL the differing-integer rows)",
+         file=F, targets=TARGETS_ATOM,
+         old="return PL_unify_integer(ld, A2, Int(ATOM_REF_COUNT(av.references))) ? FTRUE : FFALSE",
+         new="return (PL_unify_integer(ld, A2, Int(ATOM_REF_COUNT(av.references))); FTRUE)"),
+    dict(id="LEFTROWS10-A3 pl_atom_references2_va does not fail for a non-atom first argument (KILL the integer and variable rows)",
+         file=F, targets=TARGETS_ATOM,
+         old="    PL_get_atom_ex(ld, A1) === nothing && return FFALSE     # PL_get_atom_ex(A1, &atom): the type error is raised\n    k, w, _ = _deref_loc(ld, -(A1 + 1))                     # the atom word of the argument\n    (k == DU_WORD && isAtomW(w)) || return FFALSE\n    av = atomValue(ld.atoms, w)\n    return PL_unify_integer",
+         new="    k, w, _ = _deref_loc(ld, -(A1 + 1))                     # the atom word of the argument\n    (k == DU_WORD && isAtomW(w)) || return FTRUE\n    av = atomValue(ld.atoms, w)\n    return PL_unify_integer"),
+    dict(id="LEFTROWS10-A4 pl_atom_references2_va atom-word guard dropped (EQUIVALENT: PL_get_atom_ex came first)",
+         file=F, targets=TARGETS_ATOM,
+         old="    (k == DU_WORD && isAtomW(w)) || return FFALSE\n    av = atomValue(ld.atoms, w)\n    return PL_unify_integer(ld, A2",
+         new="    av = atomValue(ld.atoms, w)\n    return PL_unify_integer(ld, A2",
+         equivalent="src/pl-fli.jl pl_atom_references2_va: PL_get_atom_ex above already returned `nothing` for everything that is not an atom, so a term that gets here derefs to DU_WORD with isAtomW(w); the guard cannot fail (it only makes `atomValue` total for the compiler). Read, not run."),
 ]
