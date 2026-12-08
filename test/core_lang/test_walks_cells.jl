@@ -227,3 +227,42 @@ end
     @test _wc_counts(ld) == c0
     LK.PL_reset_term_refs(ld, v0)
 end
+
+# pl-prims.c `unvisit` (the MARK bit alone) and `popVisited` (the newest mark), as `unvisit_marked_cells` and
+# `popVisited_cells`. Written from pl-prims.c:159-186 at the pin, NOT RUN (edit-only step).
+@testset "white-box: unvisit_marked_cells and popVisited_cells clear marks, a FIRST bit stays" begin
+    X, Y = _rv(1), _rv(2)
+    ld, t = _wc_engine(_R[_rf("f", X, _rf("g", Y, X))])
+    _, w, _ = LK._deref_loc(ld, -(t + 1))
+    c = LK.valPtr(w)                                        # the functor cell of f(X, g(Y, X))
+    v = LK.ground_cells(ld, -(t + 1))                       # the position of the first unbound cell
+    @test v > 0 && _wc_clean(ld)
+    # a functor cell: visited once false, then true; popVisited_cells clears it again
+    @test !LK.visitedWord_cells(ld, c)
+    @test (ld.gstack[c] & LK.MARK_MASK) != 0 && LK.visitedWord_cells(ld, c)
+    @test length(ld.cycle_vstack) == 1
+    LK.popVisited_cells(ld)
+    @test (ld.gstack[c] & LK.MARK_MASK) == 0 && isempty(ld.cycle_vstack)
+    # a variable cell: its mark is the side-vector entry
+    @test !LK.visitedWord_cells(ld, v) && ld.tv_seen[v] && LK.visitedWord_cells(ld, v)
+    LK.popVisited_cells(ld)
+    @test !ld.tv_seen[v] && !LK.visitedWord_cells(ld, v)
+    LK.unvisit_marked_cells(ld)
+    @test _wc_clean(ld)
+    # unvisit clears the MARK bit and not FIRST (unvisit_and_unfirst clears both)
+    @test !LK.visitedWord_cells(ld, c)
+    ld.gstack[c] |= LK.FIRST_MASK
+    LK.unvisit_marked_cells(ld)
+    @test (ld.gstack[c] & LK.MARK_MASK) == 0 && (ld.gstack[c] & LK.FIRST_MASK) != 0
+    ld.gstack[c] &= ~LK.FIRST_MASK
+    @test !LK.visitedWord_cells(ld, c)
+    ld.gstack[c] |= LK.FIRST_MASK
+    LK.unvisit_cells(ld)
+    @test (ld.gstack[c] & (LK.MARK_MASK | LK.FIRST_MASK)) == 0 && _wc_clean(ld)
+    # several marks, in the order pushed: popVisited pops the NEWEST, unvisit the rest
+    @test !LK.visitedWord_cells(ld, c) && !LK.visitedWord_cells(ld, v)
+    LK.popVisited_cells(ld)
+    @test ld.tv_seen[v] == false && (ld.gstack[c] & LK.MARK_MASK) != 0
+    LK.unvisit_marked_cells(ld)
+    @test _wc_clean(ld)
+end

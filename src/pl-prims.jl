@@ -3148,6 +3148,8 @@ function split_atom(
 end
 
 # PORT: pl-prims.c atomic_list_concat
+# PORT: pl-prims.c append_text_to_buffer (the `push!(parts, …)` calls below: the text is added to the buffer in its own encoding; the
+# widening of the Latin-1 bytes already in the buffer, which upstream does at that call, is done once by `PL_concat_text`)
 # DIVERGES: upstream's `tmp_buffer` with its `IOENC` promotion (`append_text_to_buffer`) is the vector `parts` of
 # canonical texts joined by `PL_concat_text` (the same text, the narrowest encoding that holds it);
 # `PL_STRINGS_MARK`/`PL_STRINGS_RELEASE` and `PL_free_text` are not needed (Julia's GC owns the bytes); the separator
@@ -4183,6 +4185,39 @@ function unvisit_cells(ld::PL_local_data)::Nothing
         else
             ld.gstack[p] = w & ~(MARK_MASK | FIRST_MASK)    # clear_both(p)
         end
+    end
+    return nothing
+end
+
+# PORT: pl-prims.c unvisit as unvisit_marked_cells
+# DIVERGES: a variable cell's mark is its side-vector entry (see `unvisit_cells`). Unlike `unvisit_cells` (upstream's
+# `unvisit_and_unfirst`, `clear_both`) it clears the MARK bit alone and leaves a FIRST bit set.
+"Clear every mark `visitedWord_cells` left, the mark bit alone (pl-prims.c `unvisit`)."
+function unvisit_marked_cells(ld::PL_local_data)::Nothing
+    v = ld.cycle_vstack
+    while !isempty(v)
+        p = pop!(v)                                         # popSegStack(&LD->cycle.vstack, &p)
+        w = ld.gstack[p]
+        if isVar(w) || isAttVar(w)
+            ld.tv_seen[p] = false
+        else
+            ld.gstack[p] = w & ~MARK_MASK                   # clear_marked(p)
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-prims.c popVisited as popVisited_cells
+# DIVERGES: a variable cell's mark is its side-vector entry (see `unvisit_cells`). Upstream calls it only with a non-empty visited
+# stack (an empty one would pass NULL to `clear_marked`); here an empty stack is a Julia `ArgumentError` from `pop!`.
+"Pop the newest cell off the visited stack and clear its mark (pl-prims.c `popVisited`); a compound's `termHashValue` calls it on leaving the compound."
+function popVisited_cells(ld::PL_local_data)::Nothing
+    p = pop!(ld.cycle_vstack)                               # popSegStack(&LD->cycle.vstack, &p, Word)
+    w = ld.gstack[p]
+    if isVar(w) || isAttVar(w)
+        ld.tv_seen[p] = false
+    else
+        ld.gstack[p] = w & ~MARK_MASK                       # clear_marked(p)
     end
     return nothing
 end
