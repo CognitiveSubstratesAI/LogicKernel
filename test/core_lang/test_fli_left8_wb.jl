@@ -1,6 +1,6 @@
 # ORIGINAL: white-box rows of the pl-fli.c functions ported by LEFTROWS8 (`PL_cvt_i_char`/`schar`/`uchar`/`short`/`ushort`/
 # `int64`/`llong`/`string`/`codes`, `PL_cvt_o_string`/`codes`, `PL_unify_chars`, the wide-text functions `PL_new_atom_wchars`,
-# `PL_unify_wchars(_diff)`, `PL_put_wchars`, `PL_get_wchars`, `PL_get_list_nchars`/`chars`, `PL_quote`) on an unbooted database
+# `PL_unify_wchars(_diff)`, `PL_put_wchars`, `PL_get_wchars`, `PL_get_list_nchars`/`chars`, `PL_quote`, `PL_get_term_value`) on an unbooted database
 # — no swipl-devel counterpart.
 # test/core_lang/test_fli_left8_wb.jl — swipl cannot be asked for a C call of its foreign interface, so the expected values are
 # written from pl-fli.c / pl-error.c (a comment per row names the C line's logic). NOT RUN when written (edit-only step).
@@ -9,7 +9,7 @@ const LK = LogicKernel
 
 # TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
-const _L8 = lk_term_type(Union{Int64, Float64, String})
+const _L8 = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _l8a(x::String) = lk_sym(_L8, Symbol(x))
 
 "A fresh engine without a boot and its database, inside a foreign frame."
@@ -254,4 +254,89 @@ end
     @test LK.PL_quote(Int('"'), b"say \"hi\"") == b"\"say \"\"hi\"\"\""
     @test LK.PL_quote(Int('\''), UInt8[]) == b"''"
     @test LK.PL_quote(Int('\''), UInt8[0x61, 0x62, 0x00, 0x63]) == b"'ab'"
+end
+
+"The functor word of `name/arity`."
+_l8_fd(ld, name::String, arity::Int) =
+    LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _l8a(name)), arity)
+
+# PL_get_term_value (pl-fli.c:1651-1708): TERM-GENERIC (no term type is named); the expected values are written BY HAND from the C
+# (type_map, the `PL_INTEGER` case, `PL_FLOAT`, `PL_ATOM`'s `isTextAtom`/`ATOM_nil` split, `PL_TERM`'s `FUNCTOR_dot2`/`ATOM_dict`
+# split): swipl cannot be asked for a C call. NOT RUN when written (edit-only step).
+@testset "PL_get_term_value (pl-fli.c:1651-1708)" begin
+    ld = _l8_engine()
+
+    # a variable: PL_VARIABLE, the union left unset
+    @test LK.PL_get_term_value(ld, _l8_var(ld)) == (LK.PL_VARIABLE, nothing)
+
+    # an integer that fits int64_t: PL_INT64, val->i
+    @test LK.PL_get_term_value(ld, _l8_int(ld, 5)) == (LK.PL_INT64, 5)
+    @test LK.PL_get_term_value(ld, _l8_int(ld, typemin(Int))) == (LK.PL_INT64, typemin(Int))
+    @test LK.PL_get_term_value(ld, _l8_int(ld, typemax(Int))) == (LK.PL_INT64, typemax(Int))
+
+    # a float: PL_FLOAT, val->f
+    t = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_float(ld, t, 2.5)
+    @test LK.PL_get_term_value(ld, t) == (LK.PL_FLOAT, 2.5)
+
+    # a bignum: PL_INTEGER, val->f the float promotion; a non-integer rational: PL_RATIONAL, likewise
+    n = LK.number()
+    n.type = LK.V_MPZ
+    n.mpz = big(2)^100
+    t = _l8_var(ld)
+    @test LK.PL_unify_number(ld, t, n)
+    @test LK.PL_get_term_value(ld, t) == (LK.PL_INTEGER, 2.0^100)
+    n = LK.number()
+    n.type = LK.V_MPQ
+    n.mpq = Rational{BigInt}(1, 4)
+    t = _l8_var(ld)
+    @test LK.PL_unify_number(ld, t, n)
+    @test LK.PL_get_term_value(ld, t) == (LK.PL_RATIONAL, 0.25)
+
+    # a bignum whose float promotion overflows (1<<10000): returns 0 with the exception pending (float_overflow=error)
+    n = LK.number()
+    n.type = LK.V_MPZ
+    n.mpz = big(2)^10000
+    t = _l8_var(ld)
+    @test LK.PL_unify_number(ld, t, n)
+    @test LK.PL_get_term_value(ld, t) === nothing
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+
+    # a string: PL_STRING, val->s the text
+    t = _l8_var(ld)
+    @test LK.PL_unify_chars(ld, t, LK.PL_STRING | Int(LK.REP_UTF8), -1, codeunits("héllo"))
+    @test LK.PL_get_term_value(ld, t) == (LK.PL_STRING, "héllo")
+
+    # a text atom: PL_ATOM, val->a; [] is PL_NIL (val->a is ATOM_nil); a blob is PL_BLOB
+    r = LK.PL_get_term_value(ld, _l8_atom(ld, "abc"))
+    @test r !== nothing && r[1] == LK.PL_ATOM && lk_eq(r[2], _l8a("abc"))
+    nil = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_nil(ld, nil)
+    r = LK.PL_get_term_value(ld, nil)
+    @test r !== nothing && r[1] == LK.PL_NIL && LK.is_nil(r[2])
+    ty = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "l8_blob")
+    b = LK.PL_new_blob(ld, UInt8[1, 2, 3], 3, ty)
+    t = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_put_atom(ld, t, b)
+    r = LK.PL_get_term_value(ld, t)
+    @test r !== nothing && r[1] == LK.PL_BLOB && LK.blob_handle(r[2]) == LK.blob_handle(b)
+
+    # a compound: PL_TERM, val->t the name and arity; a list cell: PL_LIST_PAIR; a dict: PL_DICT
+    f = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_functor(ld, f, _l8_fd(ld, "f", 2), _l8_atom(ld, "a"), _l8_atom(ld, "b"))
+    r = LK.PL_get_term_value(ld, f)
+    @test r !== nothing && r[1] == LK.PL_TERM
+    @test String(lk_name(r[2][1])) == "f" && r[2][2] == 2
+    l = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_list(ld, l, _l8_atom(ld, "a"), nil)
+    r = LK.PL_get_term_value(ld, l)
+    @test r !== nothing && r[1] == LK.PL_LIST_PAIR && r[2][2] == 2
+    d = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_functor(
+        ld, d, LK.dict_functor(ld, 1), _l8_atom(ld, "tag"), _l8_int(ld, 1), _l8_atom(ld, "k")
+    )
+    r = LK.PL_get_term_value(ld, d)
+    @test r !== nothing && r[1] == LK.PL_DICT
+    @test String(lk_name(r[2][1])) == "dict" && r[2][2] == 3
 end
