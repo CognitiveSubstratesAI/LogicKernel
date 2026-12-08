@@ -96,6 +96,18 @@ PL_ctype_flags(chr::Int)::UInt16 = uctypeFlagsW(chr)
 "The display width of `chr`: -1 not printable, 0 zero-width, 1 or 2 (pl-read.c)."
 PL_wcwidth(chr::Int)::Int = Int((uflagsRaw(chr) >> 4) & 0x3) - 1
 
+# PORT: pl-read.c PL_toupper
+"The upper-case code point of `chr`, locale-independent (pl-read.c)."
+PL_toupper(chr::Int)::Int = pl_toupper(chr)
+
+# PORT: pl-read.c PL_tolower
+"The lower-case code point of `chr`, locale-independent (pl-read.c)."
+PL_tolower(chr::Int)::Int = pl_tolower(chr)
+
+# PORT: pl-read.c PL_totitle
+"The title-case code point of `chr`, locale-independent (pl-read.c)."
+PL_totitle(chr::Int)::Int = pl_totitle(chr)
+
 # PORT: pl-read.c decimal_weight
 "The value of the decimal digit `code`, in any script (pl-read.c)."
 function decimal_weight(code::Int)::Int
@@ -5209,12 +5221,50 @@ end
 "`read(-Term)` (pl-read.c): `read/2` on the current input."
 pl_read(ld::PL_local_data{T}, term::term_t) where {T} = pl_read2(ld, 0, term)
 
+# PORT: pl-read.c code_class as pl_code_class2_va
+# (PRED_IMPL("$code_class", 2, code_class, 0)) — pl-read.c:7422-7457
+# DIVERGES: upstream's `if ( !VALID_CODE_POINT(code) ) PL_error(NULL, 0, NULL, ERR_TYPE, ATOM_character, A1);` discards the
+# result and goes on; `PL_get_char_ex` has already refused an invalid code point (`type_error(character_code, _)`), so the
+# check cannot fire and is not kept. The category is read as the atom's text (`PL_atom_chars`).
+"`\$code_class(+Code, +Category)`: `Code` is a member of the character class `Category` the reader uses (pl-read.c)."
+function pl_code_class2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+
+    code = PL_get_char(ld, A1, false)                       # PL_get_char_ex(A1, &code, false)
+    class = PL_get_atom_ex(ld, A2)                          # PL_get_atom_ex(A2, &class)
+    (code === nothing || class === nothing) && return FFALSE
+
+    c = sym_text(class)                                     # PL_atom_chars(class)
+    if c == "layout"
+        rc = PlBlankW(code)
+    elseif c == "symbol"
+        rc = PlSymbolW(code)
+    elseif c == "solo"
+        rc = PlSoloW(code)
+    elseif c == "punct"
+        rc = PlPunctW(code)
+    elseif c == "upper"
+        rc = PlUpperW(code)
+    elseif c == "id_start"
+        rc = PlIdStartW(code)
+    elseif c == "id_continue"
+        rc = PlIdContW(code)
+    elseif c == "invalid"
+        rc = PlInvalidW(code)
+    else
+        return PL_error(ld, ERR_DOMAIN, mk_sym(T, :category), A2) ? FTRUE : FFALSE
+    end
+
+    return rc ? FTRUE : FFALSE
+end
+
 # PORT: pl-read.c BeginPredDefs as PL_predicates_from_read
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
-# (read:7443-7456 at cbf4e189); read_clause/3 since LB1; read_term/3,2 and `$is_named_var/1` since RD1.
+# (read:7443-7456 at cbf4e189); read_clause/3 since LB1; read_term/3,2 and `$is_named_var/1` since RD1; `$code_class/2` since LEFTROWS3.
 # `read/1,2` and `$raw_read/1,2` are pl-ext.c's FRG entries (`foreigns`, src/pl-ext.jl; pl-ext.c:116-118, 175).
-# LEFT TO A LATER STEP, in the audit's hands (RD1 handoff): `$code_class/2` (no boot file calls it; grep at
-# cbf4e189: library/prolog_colour.pl does), `$qq_open/2` (the kernel's reader refuses quasi-quotations),
+# LEFT TO A LATER STEP, in the audit's hands (RD1 handoff): `$qq_open/2` (the kernel's reader refuses quasi-quotations),
 # char_conversion/2 and current_char_conversion/2 (pl-read.c:552-620; the table is state).
 "pl-read.c's registration table (`BeginPredDefs(read)`): the ported entries."
 const PL_predicates_from_read = (
@@ -5225,5 +5275,6 @@ const PL_predicates_from_read = (
     PL_extension("atom_to_term", 3, pl_atom_to_term3_va, PL_FA_VARARGS),
     PL_extension("term_to_atom", 2, pl_term_to_atom2_va, PL_FA_VARARGS),
     PL_extension("term_string", 2, pl_term_string2_va, PL_FA_VARARGS),
+    PL_extension("\$code_class", 2, pl_code_class2_va, PL_FA_VARARGS),
     PL_extension("\$is_named_var", 1, pl_is_named_var1_va, PL_FA_VARARGS)
 )
