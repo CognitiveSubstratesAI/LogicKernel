@@ -2688,6 +2688,12 @@ function _manifest_index(T)
         (LK.setFileNameStream, Tuple{GD, LK.IOSTREAM, T}, false),
         (LK.setFileNameStream, Tuple{GD, LK.IOSTREAM, Nothing}, false),
         (LK.printMessage, Tuple{LD, Symbol, Int}, false),
+        (LK.OsError, Tuple{Int}, false),                    # LEFTROWS7: pl-os.c rows
+        (LK.OsError, Tuple{}, false),
+        (LK.CpuCount, Tuple{}, false),
+        (LK.setOSPrologFlags, Tuple{GD}, false),
+        (LK.UsedMemory, Tuple{}, false),
+        (LK.FreeMemory, Tuple{}, false),
         (LK.PL_error, Tuple{LD, LK.PL_error_code, T, T, PR}, false),
         (LK.overruleImportedProcedure, Tuple{GD, LD, PR, MOD}, false),
         (LK.redefineProcedure, Tuple{GD, LD, PR, LK.SourceFile{T}, Int}, false),
