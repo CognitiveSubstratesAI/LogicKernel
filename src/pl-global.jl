@@ -960,6 +960,9 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     debugstatus_tracing::Bool                                   # _debugstatus.tracing
     debugstatus_debugging::Bool                                 # _debugstatus.debugging
     debugstatus_showContext::Bool                               # _debugstatus.showContext
+    debugstatus_leashing::Int                                   # _debugstatus.leashing: the ports we are leashing (LEFTROWS: initTracer)
+    debugstatus_visible::Int                                    # _debugstatus.visible: the ports that are visible (LEFTROWS: initTracer)
+    debugstatus_suspendTrace::Int                               # _debugstatus.suspendTrace: tracing is suspended now when > 0 (LEFTROWS: suspendTrace)
 
     event_buffered::Union{Nothing, Vector{delayed_event{T}}}    # event.buffered: the delayed events (R2 EV1; nothing: NULL)
     event_delay_nesting::Int                                    # event.delay_nesting: how deeply is delay nested?
@@ -1094,6 +1097,9 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         false,                                  # debugstatus.tracing
         false,                                  # debugstatus.debugging
         false,                                  # debugstatus.showContext: zero (static LD)
+        0,                                      # debugstatus.leashing: zero (static LD; initTracer sets it)
+        0,                                      # debugstatus.visible: zero (static LD; initTracer sets it)
+        0,                                      # debugstatus.suspendTrace: zero (static LD; resetTracer sets it)
         nothing,                                # event.buffered: NULL
         0,                                      # event.delay_nesting
         nothing,                                # event.hook.onthreadexit: no listener yet (R2 EV1)

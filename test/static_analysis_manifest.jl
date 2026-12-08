@@ -3773,9 +3773,11 @@ function _manifest_index(T)
         (LK.query_loop, Tuple{GD, LD, T, Bool}, false),
         (LK.resetTracer, Tuple{LD}, false),
         (LK.enable_debug_on_interrupt, Tuple{LD, Bool}, false),
-        # LEFTROWS — pl-trace.c portPrompt, set_max_len
+        # LEFTROWS — pl-trace.c portPrompt, set_max_len, initTracer, suspendTrace
         (LK.portPrompt, Tuple{Int}, false),
         (LK.set_max_len, Tuple{Base.RefValue{Cint}, String}, false),
+        (LK.initTracer, Tuple{LD}, false),
+        (LK.suspendTrace, Tuple{LD, Bool}, false),
         (LK.validUserStreams, Tuple{LD}, false),
         (LK.PrologPrompt, Tuple{LD}, false),
         (LK.PL_write_prompt, Tuple{GD, LD, Bool}, false),
