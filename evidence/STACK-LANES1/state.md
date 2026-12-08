@@ -46,3 +46,35 @@ test_util_clause_no.jl, manifest, evidence/CLAPROC2, tools/mutants/CLAPROC2.py a
   The Julia gate must confirm: both test_notrace_swipl.jl and test_set_max_len.jl pass, the manifest holds the row once.
 - docs/port_inventory.md: claproc's 696d46fa9 raised the two pl-util.c rows (0 -> 3 ported); DROPPED here (base version restored in the DOC commit
   below), `warm.sh inventory` regenerates it.
+
+## Lane 7b: wip/lane-leftrows9 (tip be4e64807, stacked on claproc 867ba9178) — 6 commits replayed, 5 already in the stack (claproc) + 1 skipped by hand
+Replayed: 9512f54ce bf5ca032b c4266de62 547a3df3e 90f3c9c6b be4e64807. Skipped: the five claproc commits (7a07c9710 696d46fa9 8e5285a47 867ba9178 by patch-id; 420684a77 is the
+conflict-resolved one of lane 7a: `git cherry` shows it "+" because the resolution changed its patch-id, picking it again conflicted the same way, so it was
+`cherry-pick --abort`ed and left out: its content is already in the stack).
+- ONE conflict: bf5ca032b in docs/port_inventory.md (hand/generated counts) -> base version kept (`git checkout HEAD -- docs/port_inventory.md`). The other
+  replayed commits of the lane also moved the pl-copyterm.c and pl-index.c rows of docs/port_inventory.md (41/20 -> 45/24, 111/34 -> 114/37, and the
+  matching second-table rows): reverted to the stack's version in the DOC commit below; `warm.sh inventory` regenerates.
+- Files: src/pl-copyterm.jl, src/pl-index.jl, src/pl-modul.jl, src/pl-proc.jl (also claproc's pl-util.c rows; merged), test/core_lang/test_index_delete_clause.jl,
+  test_util_predicate_name.jl, manifest, evidence/LEFTROWS9 (state + `test_index_delete_clause.jl.draft`), tools/mutants/LEFTROWS9.py, CLAPROC2U.py (extended).
+- Checks: no markers, `git diff --check` clean, no duplicate rows/definitions; the block-delta check differs only for the two claproc test files, which the
+  lane tip contains but the base already had (an artifact of the check, not of the merge).
+
+## Final state / what the gate step must run
+Branch wip/stack-lanes1 = stack-l78 (stack-c1 + leftrows8 + leftrows7 to 6ab645a2c + uint64 cvt rows) + claB2 (4) + leftrows2 (4) + leftrows3 (8) +
+leftrows4 (9) + leftrows5 (9) + leftrows6 (8) + claproc (5, one resolved conflict) + leftrows9 (6), each lane followed by its DOC progress commit.
+No Julia was run. Gate step, in order:
+1. `tools/warm.sh fmt`, then `tools/warm.sh inventory` (regenerates docs/port_inventory.md and the counts we dropped), then `tools/warm.sh check` (the Pkg.test-way run
+   included); the pin/floor files the checks name (PORT counts, manifest row count, boot-image pin) move with the rows of 8 lanes: update them from the check's output.
+2. Per-file runs on all three term types, one at a time, EVERY changed or new test file of the stack: the five of STACK-L78 (test_fli_left8_wb, test_error_rows,
+   test_gvar_destroy, test_os_rows, test_ressymbol_rows) plus test/core_lang/test_atom_api_swipl.jl, test_fli_cla_wb.jl, test_lb7_swipl.jl (claB2),
+   test/core_text/test_os_string_utf8.jl (leftrows2), test/core_text/test_code_class_swipl.jl (leftrows3), test/core_lang/test_gmp.jl, test_setup_signals.jl
+   (leftrows4), test_g1c_wiring_swipl.jl, test_meta_predicate_swipl.jl, test_notrace_swipl.jl, test/core_text/test_atom_text_swipl.jl, test/db/test_boot_image_swipl.jl,
+   test/foreign/test_exceptions_swipl.jl, test_query.jl (leftrows5), test_arith_leftrows6.jl, test_dict_resort_leftrows6.jl (leftrows6), test_set_max_len.jl,
+   test_util_clause_no.jl (claproc), test_index_delete_clause.jl, test_util_predicate_name.jl (leftrows9); then test/test_type_discipline.jl.
+   Use `git diff --name-only wip/stack-c1 HEAD -- test` for the exact list.
+3. `tools/pkgtest_way.sh <file>` for each changed test file, one at a time.
+4. Mutant lists to push at the WIP SHA (TARGETS must exist): LEFTROWS8, LEFTROWS7, LEFTROWS2..6, LEFTROWS9, CLAPROC2, CLAPROC2U (every `old` string must still occur once
+   after fmt: `set_max_len` text in CLAPROC2.py is the claproc one, which is the one in the file). TARGETS per D-0238: lanes 3/4/5/9 share pl-setup.jl, pl-index.jl,
+   pl-trace.jl: add the other lane's test files for mutants of the shared functions.
+5. Crash-term grep, then gate/ and mutants/ at the SAME SHA.
+Daemons: this agent started and used no daemon and no Julia process.
