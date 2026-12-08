@@ -63,3 +63,30 @@ Everything. Test file(s) queue for the warm slot: `tools/warm.sh file <file>` on
   CLAPRIMS.py V1-V5/U1/U3-U5: re-fit them), `tools/warm.sh check`, the per-file run of the new test on all three term types, `tools/pkgtest_way.sh` on it,
   test/test_type_discipline.jl, branch-gate, the public-scan term grep. The mutants/ battery after that.
 - Not touched: the lanes, lanes.conf, any daemon, the channel. No Julia process was started by this agent.
+
+## RUN LOG (CLA-PRIMS-RUN agent, second daemon slice, 2026-12-08)
+- Daemon start (LOGICKERNEL_WARM_SECOND=1): ready in ~3 min (pid 1380136, warm cache of this tree existed from the first start); home/ built by
+  `include(tools/build_home.jl); build_home(home_dir())` through warm.sh send.
+- (2) `warm.sh file test/core_lang/test_term_id_var_number_swipl.jl` (all 3 term types): Pass 135/135 (45 each: reference 18m27s, alt 19m46s,
+  alt_interned 25m47s; 64m00s total). grep SKIP/broken: 0; the only Warning lines are swipl's own "Singleton variables: [A,B]" of the test's program
+  `tv.pl` line 18 (vn_numbervars/ub_roundtrip clause), not a skip. NO source fix was needed: every row, the three pins-of-swipl and the big-integer
+  testset passed first time, so the "rows likely to fail first" of the piece-2 note (ub_roundtrip, ub_nil, vn_nil, ub_zero_arity) all passed.
+- (2) coordinator's addition (ci/clafile floor): `warm.sh file test/test_r2_status.jl` 128/128 (1m04s): the floor `owned rows >= 144` is untouched here:
+  `git grep -e term_id -e var_number -e unbind_template -- docs/r2_owners.tsv` = 0, so no owner line closes. No floor change.
+- (2) test/test_type_discipline.jl 45/45 (16m18s). Neighbours of the touched area, all exit 0, no SKIP/broken: test_same_term_swipl 126/126 (x3),
+  test_numbervars_cells 186/186 (x3), test_manifest_entries 9/9, test_lint_globals 9/9.
+- (3) `warm.sh fmt` ("no changed .jl file": it diffs against HEAD, and the branch's edits are committed) so the formatter was run by snippet on the three files
+  changed vs origin/main: rewrote src/pl-prims.jl (one continuation line re-indented, in var_number) and the new test (a trailing comma, an `@info` wrap).
+  The re-indent broke the `old` of CLAPRIMS-V3: re-fitted (old and new); all 16 mutants' `old` counted exactly once in src/pl-prims.jl by a script.
+  `warm.sh check` #1: FAIL in 170 s, INVENTORY-DRIFT + COVERAGE-DRIFT only; `warm.sh inventory` (438 files, port_check clean) regenerated docs/port_inventory.md;
+  commit 2b4f22260 (FIXED). `warm.sh check` #2 at 2b4f22260 (WARM_TIMEOUT_S=14400): PASS in 1345 s (manifest_owned 1209 s; Blue, port_check, manifest, term scopes,
+  meta files, inert guard, source greps). The Pkg.test-way run inside check is "over budget, left to the branch-gate": run by hand, below.
+- (4) `tools/pkgtest_way.sh` (LOGICKERNEL_INERT_MEM_MAX=5G): test_r2_status.jl passed. test_term_id_var_number_swipl.jl FAILED twice (30 failed, 1 errored, "existence_error
+  procedure var_number/2 / $term_id/2", frames in ~/code/lk-tb7/src/pl-wam.jl): TOOLING FAULT, not the port. tools/pkgtest_way_load.jl: `Revise.stale_load` throws
+  StaleCacheError(Preferences) (another lane rebuilt Preferences' cache) AFTER it had loaded the newest LogicKernel cache of ANOTHER checkout (lk-tb7's); the catch
+  branch prints "stale_load not possible ... loading normally" and returns :normal WITHOUT the pkgtest_way_foreign check, so `using LogicKernel` finds lk-tb7's
+  module already loaded (D-0249's guard only runs on the success path). Workaround, the documented override `LOGICKERNEL_PKGTEST_WAY_NO_STALE=1` (this checkout's
+  own cache): test_term_id_var_number_swipl.jl "passed the way Pkg.test runs it", peak 3080 MiB (cap 5G, oom_kill 0), 26 min; test_r2_status.jl re-run with it: passed, 317 MiB.
+  Suggested tool fix (not made here: tools are outside this step): in the catch of pkgtest_way_load, run the same foreign check on `Base.loaded_modules` and re-exec
+  with NO_STALE=1 when LogicKernel is already loaded. Expect the same false red in any lane's gate run while Preferences' cache and the newest LogicKernel cache disagree.
+- NOT run: static analysis/JET/Aqua/AllocCheck, mutants (the CLAPRIMS.py list is unrun), bench, branch-gate. No BLOCKED row besides compareStandardOrder/raiseIncomparable above. Nothing pushed.
