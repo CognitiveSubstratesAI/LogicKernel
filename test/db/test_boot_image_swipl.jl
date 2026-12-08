@@ -261,7 +261,12 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # wip/stack-c1 ec694e9b4 (local warm run of this file, second warm slot, all three term types): the `PIN (_BI_KERNEL_MISSING_FOREIGN): 150`
 # line, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 150 == 184 failed on each (D-0083: a count of a registration table, read from the
 # run's own answer; the other 225 tests of the file passed).
-const _BI_KERNEL_MISSING_FOREIGN = 150    # measured; see the lines above
+# 150 -> 148 (CLA-ATOM, 2026-12-09, DERIVED, NOT YET MEASURED): on its own base CLA-ATOM measured 187 -> 185 in CI (gate/wip-claatom run 48148299803,
+# `Evaluated: 185 == 187` on all three term types): '$atom_hashstat'/2 (pl-ext.c:167, registered in src/pl-ext.jl) and '$atom_references'/2
+# (pl-atom.c, registered in PL_predicates_from_atom) are the two foreign rows of `system` it adds. Main's c1 stack (the 150 above) registers neither
+# name (a442a9c61 has no `$atom_hashstat`/`$atom_references` registration), so the two sets are disjoint and the count is 150 - 2 = 148.
+# PIN NEEDS A WARM RUN: the first run's `PIN (_BI_KERNEL_MISSING_FOREIGN)` line decides (D-0083: a count of a registration table).
+const _BI_KERNEL_MISSING_FOREIGN = 148    # derived 150 - 2; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
