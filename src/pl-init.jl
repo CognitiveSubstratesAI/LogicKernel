@@ -679,6 +679,41 @@ function usage(ld::PL_local_data)::Bool
     return true
 end
 
+# PORT: pl-init.c version
+# (swipl-devel 18168e62, src/pl-init.c:1783-1795)
+# DIVERGES: `PLVERSION_TAG` (a build-time macro, "" unless the build defines it) is the constant `PLVERSION_TAG`; the text goes to the
+# engine's `user_output` (`Sprintf` writes to `Soutput`, which is `Suser_output` at start-up) and is flushed, as `usage` does.
+"The release tag of the version (pl-init.c `PLVERSION_TAG`: empty unless the build names one)."
+const PLVERSION_TAG = ""
+
+"Write `SWI-Prolog version MAJOR.MINOR.PATCH[-TAG] for ARCH` and a newline to `user_output` (pl-init.c `version`, `--version`). True."
+function version(ld::PL_local_data)::Bool
+    tag = PLVERSION_TAG
+    s = Suser_output(ld)::IOSTREAM
+    PutString(
+        string(
+            "SWI-Prolog version ",
+            PLVERSION ÷ 10000, ".", (PLVERSION ÷ 100) % 100, ".", PLVERSION % 100,
+            isempty(tag) ? "" : "-", tag,
+            " for ", PLARCH, "\n"
+        ),
+        s
+    )
+    Sflush(s)
+    return true
+end
+
+# PORT: pl-init.c arch
+# (swipl-devel 18168e62, src/pl-init.c:1827-1832)
+# DIVERGES: the text goes to the engine's `user_output` and is flushed, as `version` does.
+"Write the architecture name (`PLARCH`) and a newline to `user_output` (pl-init.c `arch`, `--arch`). True."
+function arch(ld::PL_local_data)::Bool
+    s = Suser_output(ld)::IOSTREAM
+    PutString(string(PLARCH, "\n"), s)
+    Sflush(s)
+    return true
+end
+
 # PORT: pl-init.c usage as pl_usage0_va
 # (PRED_IMPL("$usage", 0, usage, 0), pl-init.c:1771-1776 at the pin)
 "`'\$usage'`: write the usage text to `user_error` (pl-init.c); reached by `argv_prolog_files` on an unknown option word."

@@ -5056,6 +5056,8 @@ _manifest_lb7(T) = begin
             false
         ),
         (LK.usage, Tuple{LD}, false),
+        (LK.version, Tuple{LD}, false),                 # CLBINIT
+        (LK.arch, Tuple{LD}, false),                    # CLBINIT
         (LK.pl_usage0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.apply_options_to_flags!, Tuple{GD, LD}, false),
         (LK.PL_initialise_tail!, Tuple{GD, LD}, false),
