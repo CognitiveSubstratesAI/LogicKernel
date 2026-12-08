@@ -84,3 +84,14 @@ are all coded or skipped (see the table): the step is complete after the commit 
 - (7) Gate evidence: `WARM_TIMEOUT_S=14400 bash ~/code/CognitiveSubstratesAI/workflows/lk_gate_evidence.sh ~/code/lk-cla-file` started after this commit (the
   default 1800 s client timeout cut the 65-minute x3 file run and the manifest stage on this daemon). Log: ~/code/lk-cla-file/.warm/gate_evidence.log.
 - Nothing needed a src/test fix beyond formatting + inventory + r2_owners; no test weakened, no floor lowered. NOT run: static analysis (D-0220), mutants, bench.
+
+## CLAFILE-R2FLOOR (2026-12-08)
+- ci/clafile run 48049976950 (compile job) failed on test/test_r2_status.jl:578-579 only: the owned-row floor 144. CLAFILE registered put/1,2 and
+  docs/r2_owners.tsv lost `pred:put/1` and `pred:put/2` (S2a); `git diff origin/main -- docs/r2_owners.tsv` shows exactly those two lines.
+- MEASURED with r2_collect on this tree (warm daemon, tools/warm.sh send): 840 rows, 142 owned, 39 NO OWNER. Floor 144 -> 142 (commit a88cc6d7a), dated comment line added.
+- Runs: `warm.sh file test/test_r2_status.jl` 128/128 (46 s; the file is not term-generic, one run), no SKIP/Warning/broken; `pkgtest_way.sh test/test_r2_status.jl` passed
+  (peak 363 MiB); `warm.sh fmt` clean; `warm.sh check` PASS in 2255 s (manifest substage 2068 s on a loaded box).
+- Scan of other floors/counts over owners/inventory/registrations in test/: only test_r2_status.jl has an owned-row floor; test_port_check.jl uses fixtures; no test
+  defines a user predicate put/1 (the `put(` hits are Julia helpers). test_s2a_swipl, test_lb5_swipl, test_byteio_swipl, test_read_positions_swipl already ran green on the earlier tip.
+- Daemon: started as the SECOND lane (only one other daemon, lk-cla-prims, was running; THIRD was refused by warm.sh).
+- Gate evidence started after this commit; log ~/code/lk-cla-file/.warm/gate_evidence.log.
