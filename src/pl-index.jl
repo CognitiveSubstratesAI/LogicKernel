@@ -24,8 +24,10 @@
 # Also ported: what retract and clause garbage collection need — deleteActiveClauseFromIndexes and
 # what it calls, cleanClauseIndexes and what it calls, shrunkpow2.
 #
-# NOT PORTED: deleteClauseList, deleteClauseBucket and delClauseFromIndex (nothing calls
-# delClauseFromIndex upstream), deleteIndexesDefinition (halt — not
+# Also ported (LEFTROWS9, no caller here, as upstream: nothing calls delClauseFromIndex): deleteClauseList,
+# deleteClauseBucket and delClauseFromIndex.
+#
+# NOT PORTED: deleteIndexesDefinition (halt — not
 # ported; deleteIndexes is, since PR1), the memory reports sizeofClauseIndex/sizeofClauseIndexes, the debug checks
 # checkClauseIndexSizes/checkClauseIndexes/listIndexGenerations, and the `$candidate_indexes` and
 # `$set_candidate_indexes` predicates. Threads (index locks, waiting for another thread's index) do
@@ -1076,8 +1078,7 @@ end
 # A retracted clause cannot leave an index at once: an enumeration of an older generation may
 # still need it. Retract only counts it as DIRTY (`deleteActiveClauseFromIndexes!`); clause GC
 # unlinks it once no generation in use can see it (`cleanClauseIndexes!`).
-# NOT PORTED: deleteClauseList and deleteClauseBucket (reached only from delClauseFromIndex, which
-# nothing calls upstream), deleteIndexesDefinition (halt), and the
+# NOT PORTED: deleteIndexesDefinition (halt), and the
 # memory release of unlinked references (freeClauseListRef, lingerClauseRef) — the garbage
 # collector's job here; an unlinked reference keeps its `next`, as upstream's lingering one does,
 # so an enumeration standing on it continues.
@@ -1218,6 +1219,160 @@ function cleanClauseIndexes!(
                 continue
             end
             cleanClauseIndex!(def, cl, ci, ddi, start)
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-index.c deleteClauseList
+# DIVERGES: MEMORY/THREAD: the list is unlinked in place as upstream (nothing is freed: the removed `ClauseRef` keeps its `next`,
+# as `gcClauseList!`'s unlinked one does), and without a lock, as upstream (the caller, `delClauseFromIndex`, holds none; a second
+# thread walking the list sees the cell as it was before or after, and the garbage collector keeps the cell alive while it is read).
+# upstream's `assert(0)` for a clause that is not in the list is `@assert false`.
+"Unlink the reference to `clause` from the clause list `cl` of a list index (pl-index.c); the clause must be in it."
+function deleteClauseList!(cl::ClauseList{T}, clause::Clause{T})::Nothing where {T}
+    cr = cl.first_clause
+    prev::Union{Nothing, ClauseRef{T}} = nothing
+    while cr !== nothing
+        if cr.clause === clause
+            if prev === nothing
+                cl.first_clause = cr.next
+                if cr.next === nothing
+                    cl.last_clause = nothing
+                end
+            else
+                prev.next = cr.next
+                if cr.next === nothing
+                    cl.last_clause = prev
+                end
+            end
+            cl.number_of_clauses -= 0x00000001
+            return nothing
+        end
+        prev = cr
+        cr = cr.next
+    end
+    @assert false "deleteClauseList!: clause not in the list"
+    return nothing
+end
+
+# PORT: pl-index.c deleteClauseBucket
+# DIVERGES: MEMORY/THREAD: as `deleteClauseList!`: the unlinked cells (`freeClauseListRef`, `lingerClauseRef`) are left to the garbage
+# collector and keep their `next`; no lock is held, as upstream. The `goto delete` of the keyed list branch is the same unlinking
+# written there (the label is shared with the single-clause branch in the C). `assert(0)` is `@assert false`.
+"""
+Remove `clause` from a bucket of an index, for the clause's key `key`; the number of indexable entries
+that went (pl-index.c). In a list index a key names a clause list, which is left when it empties; key 0
+deletes the clause from every list (a list that empties goes).
+"""
+function deleteClauseBucket!(
+    ch::ClauseBucket{T}, clause::Clause{T}, key::word, is_list::Bool
+)::Int where {T}
+    prev::Union{Nothing, ClauseRef{T}} = nothing
+    c = ch.head
+    if is_list
+        if key != 0
+            while c !== nothing
+                if c.key == key
+                    cl = c.clauses::ClauseList{T}
+                    deleteClauseList!(cl, clause)
+                    if cl.first_clause === nothing
+                        if prev === nothing                 # goto delete
+                            ch.head = c.next
+                            if c.next === nothing
+                                ch.tail = nothing
+                            end
+                        else
+                            prev.next = c.next
+                            if c.next === nothing
+                                ch.tail = prev
+                            end
+                        end
+                        return 1                            # freeClauseListRef(c)
+                    end
+                end
+                prev = c
+                c = c.next
+            end
+            return 0
+        else
+            deleted = 0
+            while c !== nothing
+                cl = c.clauses::ClauseList{T}
+                deleteClauseList!(cl, clause)
+                if cl.first_clause === nothing
+                    d = c
+                    c = c.next
+                    if prev === nothing
+                        ch.head = d.next
+                        if d.next === nothing
+                            ch.tail = nothing
+                        end
+                    else
+                        prev.next = d.next
+                        if d.next === nothing
+                            ch.tail = prev
+                        end
+                    end
+                    if d.key != 0
+                        deleted += 1
+                    end
+                    continue                                # freeClauseListRef(d)
+                end
+                prev = c
+                c = c.next
+            end
+            return deleted
+        end
+    else
+        while c !== nothing
+            if c.clause === clause
+                if prev === nothing                         # delete:
+                    ch.head = c.next
+                    if c.next === nothing
+                        ch.tail = nothing
+                    end
+                else
+                    prev.next = c.next
+                    if c.next === nothing
+                        ch.tail = prev
+                    end
+                end
+                return 1                                    # lingerClauseRef(c)
+            end
+            prev = c
+            c = c.next
+        end
+        @assert false "deleteClauseBucket!: clause not in the bucket"
+        return 0
+    end
+end
+
+# PORT: pl-index.c delClauseFromIndex
+# DIVERGES: nothing calls it upstream (`unlinkClause` does not), and nothing here; written for the row. An index that is not
+# realised (no entries yet) is skipped: upstream reads its NULL `entries` (never reached there), and filling it later reads the
+# predicate's clause list, from which the clause is gone. A predicate without an index array has nothing to do (upstream's
+# `*cip` would read a NULL array); `ci.size` is a `UInt32` taken down by the count of entries removed. A second thread and GC as in
+# `deleteClauseBucket!`.
+"Unlink clause `cl` of `def` from every index of the predicate, at once (pl-index.c)."
+function delClauseFromIndex!(def::Definition{T}, cl::Clause{T})::Nothing where {T}
+    shrunkpow2!(def)
+    cip = def.impl_clauses.clause_indexes
+    if cip !== nothing
+        for ci in cip
+            if ISDEADCI(ci) || ci.entries === nothing
+                continue
+            end
+            entries = ci.entries::Vector{ClauseBucket{T}}
+            key, _ = indexKeyFromClause(ci, cl)
+            if key == 0                                     # a non-indexable field
+                for ch in entries
+                    deleteClauseBucket!(ch, cl, key, ci.is_list)
+                end
+            else
+                hi = hashIndex(key, ci.buckets)
+                ci.size -= UInt32(deleteClauseBucket!(entries[hi + 1], cl, key, ci.is_list))
+            end
         end
     end
     return nothing
