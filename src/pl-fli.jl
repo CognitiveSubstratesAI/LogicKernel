@@ -1099,6 +1099,61 @@ function PL_get_name_arity(
     return nothing
 end
 
+# PORT: pl-fli.c PL_get_term_value
+# DIVERGES: returns `(type, value)` — the value upstream writes into the `term_value_t` union through `val` — or `nothing`
+# where upstream returns 0 (a number whose float promotion fails: the exception is pending). The value is `nothing` for
+# `PL_VARIABLE` (the union is left unset), the `Int` for `PL_INT64` (`val->i`), the `Float64` for `PL_INTEGER`,
+# `PL_RATIONAL` and `PL_FLOAT` (`val->f`), the `String` for `PL_STRING` (`val->s`: a fresh string, not the string's own
+# buffer), the atom for `PL_ATOM`, `PL_NIL` and `PL_BLOB` (`val->a`), the `(name, arity)` of the functor for `PL_TERM`,
+# `PL_LIST_PAIR` and `PL_DICT` (`val->t`; a compound whose head is no symbol, the kernel's `$expr/n`, is named `$expr`, as
+# `PL_get_name_arity`'s). THREAD/MEMORY: none — a read of one term reference, nothing kept; a second thread cannot see the
+# reference, and a collection moves only the words the reference holds. On the WORDS (`valHandle(t)`, `_deref_loc`): a tagged
+# integer or a value-table word whose entry is an integer, a rational, a float or a string (upstream's tags TAG_INTEGER,
+# TAG_FLOAT, TAG_STRING), an atom word, a compound word, an unbound cell or an attributed variable (TAG_VAR, TAG_ATTVAR).
+"The coarse type of the term reference `t` holds and its value, as `(type, value)` (pl-fli.c; deprecated upstream); `nothing` if the number has no float promotion."
+function PL_get_term_value(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, Tuple{Int, Union{Nothing, Int, Float64, String, T, Tuple{T, Int}}}} where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))                      # word w = valHandle(t); rval = type_map[tag(w)]
+    if k == DU_CELL || k == DU_ATTVAR
+        return (PL_VARIABLE, nothing)                       # case PL_VARIABLE: break
+    elseif k == DU_VALUE
+        n = number()
+        if isTaggedIntW(w)
+            n.i = valInt(w)                                 # get_number(w, &n): a tagged integer
+            n.type = V_INTEGER
+        else
+            v = _indirect_value(ld, w)
+            isString(v) && return (PL_STRING, string_value(v))      # val->s = getCharsString(w, NULL)
+            isFloat(v) && return (PL_FLOAT, float_value(v))         # val->f = valFloat(w)
+            isRational(v) || error("PL_get_term_value: not a number or a string")     # default: assert(0)
+            get_number(v, n)                                # case PL_INTEGER: /* == isRational() */
+        end
+        if n.type === V_INTEGER
+            return (PL_INT64, Int(n.i))                     # val->i = n.value.i; return PL_INT64
+        end
+        t0 = n.type
+        promoteToFloatNumber(ld, n) || return nothing       # return 0
+        return (t0 === V_MPZ ? PL_INTEGER : PL_RATIONAL, n.f)   # val->f = n.value.f
+    elseif k == DU_WORD
+        if _is_gcompound(w)
+            f = ld.gstack[valPtr(w)]                        # FunctorDef fd = valueFunctor(functorTerm(w))
+            name = nameFunctor(ld.functors, f)
+            arity = arityFunctor(ld.functors, f)
+            nm = name == ld.atom_dexpr ? mk_sym(T, Symbol("\$expr")) : _atom_value(ld, name)
+            f == ld.functor_dot2 && return (PL_LIST_PAIR, (nm, arity))   # fd->functor == FUNCTOR_dot2
+            name == ATOM_dict && return (PL_DICT, (nm, arity))           # val->t.name == ATOM_dict
+            return (PL_TERM, (nm, arity))                   # val->t.name = fd->name; val->t.arity = fd->arity
+        elseif isAtomW(w)
+            a = _atom_value(ld, w)                          # val->a = (atom_t)w
+            isTextAtom(a) && return (PL_ATOM, a)
+            w == ld.atom_nil_w && return (PL_NIL, a)        # val->a == ATOM_nil
+            return (PL_BLOB, a)
+        end
+    end
+    error("PL_get_term_value: unknown term word")           # default: assert(0)
+end
+
 # PORT: pl-fli.c _PL_get_arg_sz as _PL_get_arg
 # DIVERGES: a compound whose head is no symbol (`$expr/n`) has every child as an argument (see
 # `PL_get_name_arity`), so its argument `index` is child `index`; else child `index + 1`.
