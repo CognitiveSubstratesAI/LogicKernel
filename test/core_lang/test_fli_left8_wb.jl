@@ -34,6 +34,13 @@ function _l8_int(ld, i::Int)
     return t
 end
 
+"A new term reference holding `@(i)`."
+function _l8_xpce_i(ld, i::Int)
+    t = LK.PL_new_term_refs(ld, 1)
+    @test LK._PL_put_xpce_reference_i(ld, t, i)
+    return t
+end
+
 "A new unbound term reference."
 function _l8_var(ld)
     t = LK.PL_new_term_refs(ld, 1)
@@ -376,4 +383,38 @@ end
     ld = LK.PL_local_data{_L8}(gd)
     @test_skip LK.PL_open_resource(gd, ld, nothing, "nosuch", "", "read") === nothing
     @test_skip LK.PL_open_resource(gd, ld, nothing, "present", "", "read") isa LK.IOSTREAM
+end
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────
+# _PL_unify_xpce_reference (pl-fli.c:4293): TERM-GENERIC; expected values by hand from the C's three cases (bindable `t`, `@(X)`, else).
+@testset "_PL_unify_xpce_reference (pl-fli.c:4293)" begin
+    ld = _l8_engine()
+    # an unbound t becomes @(5) / @(obj)
+    t = _l8_var(ld)
+    @test LK._PL_unify_xpce_reference(ld, t, (LK.PL_INTEGER, 5))
+    @test LK._PL_get_xpce_reference(ld, t) == (LK.PL_INTEGER, 5)
+    t = _l8_var(ld)
+    @test LK._PL_unify_xpce_reference(ld, t, (LK.PL_ATOM, _l8a("obj")))
+    r = LK._PL_get_xpce_reference(ld, t)
+    @test r isa Tuple && r[1] == LK.PL_ATOM && lk_eq(r[2], _l8a("obj"))
+    # @(5) again: same integer true, another integer false; an atom reference against @(5) false
+    @test LK._PL_unify_xpce_reference(ld, _l8_xpce_i(ld, 5), (LK.PL_INTEGER, 5))
+    @test !LK._PL_unify_xpce_reference(ld, _l8_xpce_i(ld, 5), (LK.PL_INTEGER, 6))
+    @test !LK._PL_unify_xpce_reference(ld, _l8_xpce_i(ld, 5), (LK.PL_ATOM, _l8a("obj")))
+    # @(X) with X unbound: X is bound to the reference
+    x = _l8_var(ld)
+    at = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_functor(ld, at, LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _l8a("@")), 1), x)
+    @test LK._PL_unify_xpce_reference(ld, at, (LK.PL_INTEGER, 7))
+    @test LK._PL_get_xpce_reference(ld, at) == (LK.PL_INTEGER, 7)
+    # a term that is neither unbound nor @/1: false (an atom, another compound)
+    @test !LK._PL_unify_xpce_reference(ld, _l8_atom(ld, "a"), (LK.PL_INTEGER, 5))
+    @test !LK._PL_unify_xpce_reference(ld, _l8_int(ld, 5), (LK.PL_INTEGER, 5))
+    # an integer outside the tagged range: representation_error(pce_reference) where it would bind, false else
+    bigi = typemax(Int)
+    @test !LK._PL_unify_xpce_reference(ld, _l8_var(ld), (LK.PL_INTEGER, bigi))
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test !LK._PL_unify_xpce_reference(ld, _l8_atom(ld, "a"), (LK.PL_INTEGER, bigi))
+    @test LK.PL_exception(ld, 0) == 0
 end
