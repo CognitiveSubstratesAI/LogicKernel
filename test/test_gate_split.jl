@@ -3713,12 +3713,15 @@ mode in ("guardedfail", "revfailexit") && exit(3)
     r = pd(coC, "plain")                                     # the newest cache is C's own now, marker C
     @test r.code == 0 && r.marker == "C"
     editc(m) = write(
-        joinpath(coC, "src", "PkgDirStub.jl"), "module PkgDirStub\nmarker() = \"$m\"\nfunction nomethod end\nend\n"
+        joinpath(coC, "src", "PkgDirStub.jl"),
+        "module PkgDirStub\nmarker() = \"$m\"\nfunction nomethod end\nend\n"
     )
     editc("C2")
     r = pd(coC, "revfail")
     @test r.code == 0 && r.failedafter && !r.refused && !r.notpossible
-    @test occursin("cannot be revised: the precompile cache of PkgDirStub was rebuilt", r.out)   # the reason is named
+    @test occursin(
+        "cannot be revised: the precompile cache of PkgDirStub was rebuilt", r.out
+    )   # the reason is named
     @test r.nresults == 1 && r.nostale == "1"                # the one result is the fresh process's, not the old module's
     @test r.kind == "normal" && r.marker == "C2" && r.why == "none"   # this checkout's NEW source, built normally
     @test realpath(r.dir) == realpath(coC)

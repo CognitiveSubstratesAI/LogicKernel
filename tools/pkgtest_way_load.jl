@@ -89,7 +89,8 @@ function pkgtest_way_load(
     catch e
         if pkgtest_way_loaded(pkgname)
             println(
-                stderr, "pkgtest-way: stale_load failed AFTER loading ", pkgname, " (", sprint(showerror, e),
+                stderr, "pkgtest-way: stale_load failed AFTER loading ", pkgname, " (",
+                sprint(showerror, e),
                 ") — the loaded module is the old cache; running again in a fresh process that loads normally"
             )
             pkgtest_way_reexec(script, args)
