@@ -2154,10 +2154,12 @@ function _manifest_index(T)
                 LK.pl_blob_type_property2_va, LK.pl_set_blob_type2_va,
                 LK.pl_current_atom1_va,
                 LK.pl_blob_released1_va, LK.pl_complete_atom3_va,
+                LK.pl_atom_completions2_va                                     # LEFTROWS10 (not registered)
             )
         ]...,
         # ATOM-API — the workers of those predicates and the refusals of the atom reference API (src/pl-fli.jl)
         (LK.current_blob, Tuple{LD, Int64, Nothing, Int64, Int64}, false),
+        (LK.extend_alternatives, Tuple{LD, LK.PL_chars_t}, false),             # LEFTROWS10 ($atom_completions/2)
         (LK.blob_type_from_name, Tuple{LD, Int64}, false),
         (LK.unify_blob_property, Tuple{LD, Int64, LK.blob_registration, Int64}, false),
         (LK.PL_register_atom, Tuple{LD, T}, false),
@@ -6588,6 +6590,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_blob_gc_released, Tuple{LK.blob_registration, LK.atom}, false),  # CLBATOM
     (LK.considerAGCType, Tuple{LK.atoms_t, LK.blob_registration}, false),   # CLBATOM
     (LK.extendAtom, Tuple{LK.atoms_t, Vector{UInt8}}, false),               # ATOM-API ($complete_atom/3)
+    (LK.get_atom_ptr_text, Tuple{LK.atom}, false),                          # LEFTROWS10 ($atom_completions/2)
+    (LK.compareMatch, Tuple{LK.atom, LK.atom}, false),                      # LEFTROWS10
+    (LK._strcmp_key, Tuple{LK.atom}, false),                                # LEFTROWS10
     (LK.ATOM_REF_COUNT, Tuple{UInt32}, true),                               # ATOM-API
     (LK.initDBRef!, Tuple{LK.atoms_t}, false),                          # R2 D1 (pl-dbref.c)
     (LK._clref_bytes, Tuple{Int}, false),
