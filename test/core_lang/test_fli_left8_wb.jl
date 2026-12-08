@@ -224,6 +224,7 @@ end
     t = _l8_var(ld)
     tail = _l8_var(ld)
     @test LK.PL_unify_wchars_diff(ld, t, tail, LK.PL_CODE_LIST, 2, UInt32[0x61, 0x62])
+    @test LK.PL_get_list_nchars(ld, t) === nothing          # still a partial list: its end is in `tail`
     @test LK.PL_unify_nil(ld, tail)
     @test LK.PL_cvt_i_codes(ld, t) == codeunits("ab")
 
@@ -413,8 +414,14 @@ end
     # an integer outside the tagged range: representation_error(pce_reference) where it would bind, false else
     bigi = typemax(Int)
     @test !LK._PL_unify_xpce_reference(ld, _l8_var(ld), (LK.PL_INTEGER, bigi))
-    @test LK.PL_exception(ld, 0) != 0
-    LK.PL_clear_exception(ld)
+    @test _l8_formal(ld) == ("representation_error", "pce_reference")
+    # @(X) with X unbound: the same error; @(5) (X not bindable): false, no error
+    at2 = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_functor(ld, at2, LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _l8a("@")), 1), _l8_var(ld))
+    @test !LK._PL_unify_xpce_reference(ld, at2, (LK.PL_INTEGER, bigi))
+    @test _l8_formal(ld) == ("representation_error", "pce_reference")
+    @test !LK._PL_unify_xpce_reference(ld, _l8_xpce_i(ld, 5), (LK.PL_INTEGER, bigi))
+    @test LK.PL_exception(ld, 0) == 0
     @test !LK._PL_unify_xpce_reference(ld, _l8_atom(ld, "a"), (LK.PL_INTEGER, bigi))
     @test LK.PL_exception(ld, 0) == 0
 end
