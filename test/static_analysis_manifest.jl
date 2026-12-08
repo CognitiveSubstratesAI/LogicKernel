@@ -1001,6 +1001,9 @@ function _manifest_index(T)
         (LK.PL_cvt_i_ushort, Tuple{LD, Int}, false),
         (LK.PL_cvt_i_int64, Tuple{LD, Int}, false),
         (LK.PL_cvt_i_llong, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_uint64, Tuple{LD, Int}, false),       # LEFTROWS8 + LEFTROWS7: pl-fli.c unsigned cvt rows
+        (LK.PL_cvt_i_ulong, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_ullong, Tuple{LD, Int}, false),
         (LK.PL_cvt_i_string, Tuple{LD, Int}, false),
         (LK.PL_cvt_i_codes, Tuple{LD, Int}, false),
         (LK.PL_unify_chars, Tuple{LD, Int, Int, Int, Vector{UInt8}}, false),
