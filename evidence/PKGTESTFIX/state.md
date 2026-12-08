@@ -53,3 +53,27 @@ says marker C), and, for revfailexit, `@test r.code == 3 && ...` (the parent exi
     tools/pkgtest_way.sh test/test_gate_split.jl        # Pkg.test-way, ONE at a time (~3 GB peak), before any gate push
     tools/mutate.sh run tools/mutants/PkgFC.py test/test_gate_split.jl     # every mutant must be KILLED
     tools/mutate.sh run tools/mutants/PkgDir2.py test/test_gate_split.jl   # regression: the old list must stay green
+
+## RUN LOG (PKGTEST-FIX-RUN, 2026-12-08, agent a3ea418e7bec794fd) — updated as it goes
+- warm daemon: started (cold precompile ~16 min in the fresh worktree), home/ built via warm.sh send.
+- `warm.sh fmt`: "no changed .jl file" (it looks only at files differing from HEAD; the change was committed). `check` named
+  test/test_gate_split.jl and tools/pkgtest_way_load.jl NOT Blue-formatted; formatted through the daemon (JuliaFormatter, same
+  snippet fmt uses): commit 411652e11. `check` then PASS (611s; one earlier run hit the 1800s daemon timeout on seq=12,
+  the daemon finished it late; rerun clean).
+- `warm.sh file test/test_gate_split.jl` run 1: 884 pass, 1 FAIL (open point 3): the reason text assertion. Cause: the catch's
+  `sprint(showerror, e)` ran in the caller's OLD world (Revise is loaded at run time), so Revise's showerror method was
+  not seen and the raw struct `Revise.StaleCacheError(Base.PkgId(...))` was printed. A real defect of the new message (and of
+  the older "not possible" one): fixed with `Base.invokelatest(sprint, showerror, e)` in both (cfb598c26). All other
+  assertions of 6b passed on the first run: open points 1 (the Core.eval of Revise's revise really replaces it: failedafter,
+  nresults == 1, marker C2), 2 (C's own cache). Run 2: 885/885 (8m36s).
+- PkgFC.py: FC7/FC8 anchors moved with the formatter's line split; FC11 added (the old call without invokelatest).
+- `tools/pkgtest_way.sh test/test_gate_split.jl`: exit 0, "passed the way Pkg.test runs it", peak 836 MiB (cap 3G, oom_kill 0).
+- `mutate.sh run` (separate worktree): REFUSED at its daemon start (two other daemons: lk-cla-file's and mine; a third is
+  refused). Worktree removed again. `mutate.sh run-in-tree tools/mutants/PkgFC.py test/test_gate_split.jl` on my own
+  daemon: baseline exit 0, FC1 TIMEOUT (900 s limit MUTATE_LIMIT_S; the file run takes 8.6 min idle, up to 18 min under
+  load: NOT a verdict, FC1 is neither killed nor survived), the driver's restart of the timed-out daemon left no daemon,
+  FC2-FC11 INVALID(3) (no daemon), final baseline exit 3: the verdicts prove nothing. The tree was restored (git status
+  clean, no sentinel).
+- NOT RUN, BLOCKED: restarting my daemon needs LOGICKERNEL_WARM_SECOND=1 (lk-cla-file's daemon holds the first slice
+  now); the auto-mode classifier denied that start. Open: PkgFC.py (all 11 mutants, with MUTATE_LIMIT_S=2400 so
+  a loaded-box file run does not time out), PkgDir2.py (regression), lk_gate_evidence.sh.
