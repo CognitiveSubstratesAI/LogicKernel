@@ -47,6 +47,35 @@ $depth_limit_except, $factorize_term, ...) are left. Applied in the pl-prims.jl 
 $is_code_list, $filled_array, $unbind_template, $depth_limit, $depth_limit_true (marker now `$name`), term_hash (was `term_hash4`, the
 queue name is the PRED_IMPL string `term_hash`). Comments only.
 
+## pl-atom.c: STATE AT THE 2026-12-08 HAND-BACK (piece 3; supersedes the "DONE IN THE WORKTREE" paragraph below)
+COMMITTED: d7278105d (pl-prims.c marker renames, rule above), c435c62cf ($atom_references test + mutants A1-A4), 2bf1dd9f4 ($atom_completions/2 code:
+pl_atom_completions2_va, extend_alternatives, is_identifier_text, compareMatch, _strcmp_key, get_atom_ptr_text, ALT_SIZ/ALT_MAX; manifest rows),
+142b85798 (tests for them at the end of test/core_lang/test_atom_api_swipl.jl + mutants C1-C18, C4b; C6 EQUIVALENT). All UNRUN.
+UNCOMMITTED in the worktree: src/pl-atom.jl `del_type_live(reg, a)` and `add_type_units(reg, a)` (after del_type_units, markers present). STILL TO DO for
+them: (a) manifest rows after `(LK.del_type_units, ...)` at test/static_analysis_manifest.jl ~6440: `(LK.del_type_live, Tuple{LK.blob_registration, LK.atom}, false)`
+and `(LK.add_type_units, ...)`; (b) a testset at the end of test/core_lang/test_atom_api_swipl.jl (do_init_atoms!(atoms_t()), a 15-byte atom,
+blob_registration(text_atom,1,1,UInt64(0)): live 3 / space 40 -> (2,25) -> (1,10) -> (0,0) no wrap; add_type_live then del_type_live = (0,0); add_type_units
+only with gc_margin 5: 15, then 30, del_type_units back to 15); (c) mutants D1-D4 in tools/mutants/LEFTROWS10.py (add `A = "src/pl-atom.jl"`;
+live -= 0; space without sub_size; add_type_units without the gc_margin test; +2*length), TARGETS_ATOM; (d) commit. Check each mutant `old` once
+with `python3 -I` (a scratch script like the one used: runpy the mutants file, count `old` in `file`).
+Naming rule for markers decided in task 1 (above). Not tested: the `index % 256 == 0 && PL_handle_signals(ld) < 0` interrupt branch of extend_alternatives.
+Assumptions the first run must confirm: `_atom_word!(ld, _aas(T, "..ā"))` makes a ucs_text atom; `atomSymbol` is nothing for an atom made by
+lookupAtom on bytes; `LK.PL_get_text` returns a non-canonical text (so PL_canonicalise_text_ex in the predicate matters); a second `PL_local_data{T}(gd)`
+works for the unbound-prefix row; `ld.atom_nil_w` is set on a fresh ld (`get_atom_ptr_text` of `[]` row).
+TASK 4 (rest of "### src/pl-atom.c" of PORT_QUEUE.md), decided by reading the C at the pin (pl-atom.c:264-300, 640-665, 780-830, 1785-1815):
+- PORTED: del_type_live, add_type_units (above, once committed); $atom_references, $atom_completions, extend_alternatives, is_identifier_text, compareMatch.
+- SKIPPED dbgAtomName: only caller is the "OOPS: PL_unregister_atom(): -1 references" diagnostic (:1732) of a refusal here, and its third branch calls
+  the blob type's `write`, which PL_blob_t (src/SWI-Prolog.jl:435: flags, name) does not have.
+- SKIPPED findAtomSelf: `#ifdef O_DEBUG` only (pl-atom.c:1787), debug build.
+- SKIPPED PL_unregister_blob_type: unlinks the type from GD->atoms.types and re-marks every atom of the type unregistered_blob_atom (PL_LOCK(L_MISC),
+  `unregistered_blob_atom` type, atoms are never destroyed here); the kernel's registrations live in atoms_t.types with no unlink step: needs a design.
+- NOT YET READ (next piece decides, all atom-GC/thread internals, expected SKIPPED as the earlier decided ones): claimAtomSlot, reserveAtomSlots (the
+  hole-finding branch is O_ATOMGC; the kernel has `reserveAtom`, single thread), bump_atom_references, register_atom, unregister_atom (the reference
+  API is a refusal, D-0634 D5), markAtom, unmarkAtoms, invalidateAtom, destroyAtom, collectAtoms, cleanupAtoms, atom_generator_create_key and
+  atom_generator, BeginPredDefs and static_assert (D, not functions).
+- Earlier decided SKIPPED stay as written below.
+Sandbox note: the 150k cap hook blocked the last Bash call (the python script that would have applied (a)-(c) never ran: nothing of it is on disk).
+
 ## pl-atom.c: IN PROGRESS (41 rows; claB2 did del_type_units, PL_blob_gc_released, considerAGCType, sub_size)
 DONE IN THE WORKTREE, UNCOMMITTED at the 150k hand-back (git diff src/pl-fli.jl test/static_analysis_manifest.jl): (1) marker fixes: the
 queue names a PRED_IMPL row by the predicate name, so `# PORT: pl-atom.c complete_atom as pl_complete_atom3_va` became `$complete_atom as ...`

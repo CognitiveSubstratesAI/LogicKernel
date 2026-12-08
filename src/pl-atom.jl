@@ -2392,6 +2392,25 @@ function del_type_units(reg::blob_registration, a::atom)::Nothing
     return nothing
 end
 
+# PORT: pl-atom.c del_type_live
+# DIVERGES: the type is its registration `reg`; THREAD: the decrement and `sub_size` are plain stores (upstream `ATOMIC_DEC`), so a second
+# thread would need the atomic forms; MEMORY: nothing frees an atom here (no atom GC), so nothing calls it yet (its caller is `destroyAtom`).
+"Take atom `a` out of the statistics of its type's registration `reg` (pl-atom.c): one less live, its length off the space."
+function del_type_live(reg::blob_registration, a::atom)::Nothing
+    reg.live -= 1                                       # ATOMIC_DEC(&a->type->live)
+    reg.space = sub_size(reg.space, a.length)           # sub_size(&a->type->space, a->length)
+    return nothing
+end
+
+# PORT: pl-atom.c add_type_units
+# DIVERGES: the type is its registration `reg`; THREAD: a plain store (upstream `ATOMIC_ADD`); MEMORY: the count is only read by the atom
+# GC's margin test (`considerAGCType`) and nothing unregisters an atom here, so no caller exists yet (`unregister_atom` is the caller).
+"Add atom `a`'s length to its type's `unregistered` count, for a type that declared a `gc_margin` (pl-atom.c)."
+function add_type_units(reg::blob_registration, a::atom)::Nothing
+    reg.gc_margin != 0 && (reg.unregistered += a.length)    # ATOMIC_ADD(&type->unregistered, a->length)
+    return nothing
+end
+
 # PORT: pl-atom.c PL_blob_gc_released
 # DIVERGES: the type is its registration `reg`; called, as upstream, before `PL_free_blob` clears the length.
 """
