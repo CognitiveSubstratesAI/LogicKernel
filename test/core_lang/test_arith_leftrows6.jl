@@ -88,4 +88,25 @@ _l6num(q::Rational{BigInt}) = (n = LK.number(); n.type = LK.V_MPQ; n.mpq = q; n)
         @test isempty(ld.arith_numbers) && ld.arith_top == 0 && isempty(ld.random_state)
         @test LK._number_alloc!(ld) isa LK.number              # still usable after the free
     end
+
+    # The sign of the infinity under `float_zero_div=infinity` (`ld.arith_f_flags` has FLT_ZERO_DIV set, what set_prolog_flag does):
+    # pl-arith.c ar_divide: `check_zero_div((signbit(n1)==signbit(n2)) ? 1 : -1, ..)`, check_zero_div: `copysign(const_inf, sign_n)`;
+    # ar_pow's doreal: `zero_div_sign = (n2 is an odd integer && signbit(n1)) ? -1 : 1`. The values are those two C lines'
+    # (swipl: `set_prolog_flag(float_zero_div,infinity), X is 1/0.0` gives inf, `-1/0.0` and `1/(-0.0)` give -inf).
+    @testset "zero-divide signs under float_zero_div=infinity" begin
+        gd = LK.PL_global_data{_L6T}()
+        ld = LK.PL_local_data{_L6T}(gd)
+        ld.arith_f_flags |= LK.FLT_ZERO_DIV
+        r = LK.number()
+        @test LK.ar_divide(ld, _l6num(1.0), _l6num(0.0), r) && r.type === LK.V_FLOAT && r.f === Inf
+        @test LK.ar_divide(ld, _l6num(-1.0), _l6num(0.0), r) && r.f === -Inf
+        @test LK.ar_divide(ld, _l6num(1.0), _l6num(-0.0), r) && r.f === -Inf
+        @test LK.ar_divide(ld, _l6num(-1.0), _l6num(-0.0), r) && r.f === Inf
+        @test LK.ar_divide(ld, _l6num(1), _l6num(0.0), r) && r.f === Inf
+        # (-0.0)**(-1): an odd integer exponent and a negative zero base: -inf; an even one, or a positive zero: +inf
+        @test LK.ar_pow(ld, _l6num(-0.0), _l6num(-1), r) && r.type === LK.V_FLOAT && r.f === -Inf
+        @test LK.ar_pow(ld, _l6num(-0.0), _l6num(-3), r) && r.f === -Inf
+        @test LK.ar_pow(ld, _l6num(-0.0), _l6num(-2), r) && r.f === Inf
+        @test LK.ar_pow(ld, _l6num(0.0), _l6num(-1), r) && r.f === Inf
+    end
 end
