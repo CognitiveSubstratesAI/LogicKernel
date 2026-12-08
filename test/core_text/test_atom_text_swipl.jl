@@ -485,3 +485,33 @@ end
     LK.PL_close_query(ld, qid)
     LK.PL_close_foreign_frame(ld, fid)
 end
+
+# pl-wam.c dbg_except_discard_frame (pl-wam.c:2882-2896 at the pin), the not-watched arm: the choice points after the innermost frame are
+# discarded (`FINISH_EXTERNAL_EXCEPT_UNDO`), then the frame (a REDO_INT foreign frame: its context cleared). HAND-WRITTEN from the C text
+# (internal function, swipl cannot be asked); the FR_WATCHED arm (frameFinished) is not driven here.
+@testset "atom_concat/3: dbg_except_discard_frame discards the REDO_INT frame and its choice point" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    proc = LK.isCurrentProcedure(sym_key(_tls("atom_concat")), 3, LK.MODULE_system(gd))
+    pvm = LK.PutVarMap()
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, 3)
+    LK.putSlotValue!(ld, a + 1, mk_var(_TL, LK.fresh_var_keys!(1)), pvm)
+    LK.putSlotValue!(ld, a + 2, mk_var(_TL, LK.fresh_var_keys!(1)), pvm)
+    LK.putSlotValue!(ld, a + 3, _tls("abc"), pvm)
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
+    @test LK.PL_next_solution(gd, ld, qid) == LK.PL_S_TRUE
+    ch = ld.BFR
+    fr = ld.choices[ch].frame
+    @test ld.frames[fr].fctx != 0 && (ld.frames[fr].flags & LK.FR_WATCHED) == 0
+    env0 = ld.environment_frame
+    ld.environment_frame = fr                               # LD->environment
+    LK.dbg_except_discard_frame(ld)
+    ld.environment_frame = env0
+    @test ld.frames[fr].fctx == 0                           # discardFrame
+    @test ld.BFR != ch                                      # discardChoicesAfter: the frame's choice point is gone
+    LK.PL_close_query(ld, qid)
+    LK.PL_close_foreign_frame(ld, fid)
+end

@@ -1703,6 +1703,7 @@ function _manifest_index(T)
         # (not allocation-free since V9g: a discarded cleanup frame runs its handler, a goal)
         (LK.discardChoicesAfter, Tuple{LD, Int, LK.finished}, false),
         (LK.dbg_discardChoicesAfter, Tuple{LD, Int, LK.finished}, false),
+        (LK.dbg_except_discard_frame, Tuple{LD}, false),
         (LK.queryOfFrame, Tuple{LD, Int}, true), (LK.parentFrame, Tuple{LD, Int}, true),
         (LK.setLTop!, Tuple{LD, Int}, true),
         # (L1c: a store may copy a compound onto the stack — the cold import allocates)
