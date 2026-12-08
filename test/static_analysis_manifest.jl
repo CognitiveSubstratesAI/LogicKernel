@@ -686,6 +686,7 @@ function _manifest_index(T)
         (LK.indexKeyFromArgv, Tuple{CI, AC}, false),
         (LK.is_satifies_index, Tuple{CI, AF}, false),
         (LK.is_satifies_index, Tuple{CI, AC}, false),
+        (LK.iargsName, Tuple{NTuple{LK.MAX_MULTI_INDEX, LK.iarg_t}}, false),    # LEFTROWS3: builds a String
         (LK.existing_hash, Tuple{CIP, AF}, false),
         (LK.existing_hash, Tuple{CIP, AC}, false),
         (LK.createIndex!, Tuple{AF, Int, CL, CI, CTX}, false),
