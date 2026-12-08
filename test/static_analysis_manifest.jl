@@ -993,6 +993,7 @@ function _manifest_index(T)
         (LK.PL_cvt_o_single, Tuple{LD, Float32, Int}, false),
         (LK.PL_cvt_o_atom, Tuple{LD, T, Int}, false),
         (LK.PL_get_list, Tuple{LD, Int, Int, Int}, false),
+        (LK._functor_at_sign1, Tuple{LD}, false),         # CLAFLI
         (LK.PL_get_head, Tuple{LD, Int, Int}, false),      # CLAFLI
         (LK.PL_get_tail, Tuple{LD, Int, Int}, false),
         (LK.PL_get_nil, Tuple{LD, Int}, false),

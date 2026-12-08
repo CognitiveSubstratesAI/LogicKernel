@@ -1595,6 +1595,7 @@ graph LR
     pl_wam --> pl_ext
     pl_fli --> term_interface
     pl_fli --> default_term
+    pl_fli --> os_pl_utf8
     pl_fli --> os_pl_stream
     pl_fli --> pl_incl
     pl_fli --> SWI_Prolog
