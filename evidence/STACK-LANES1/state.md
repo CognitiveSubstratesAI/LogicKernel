@@ -1,0 +1,12 @@
+# STACK-LANES1 state — finished edit-only lanes collected on one linear branch (edit-only, NOT RUN)
+
+Branch `wip/stack-lanes1` (worktree ~/code/lk-lane-stackall1), base `wip/lane-stack-l78` 8371ec413 (= stack-c1 ec694e9b4 + leftrows8 +
+leftrows7 to 6ab645a2c + uint64 cvt rows; see evidence/STACK-L78/state.md). Replay: `git cherry-pick -x` in `git rev-list --reverse` order,
+one lane per batch. Verification per batch (script, python3 -I): `git diff --check` clean; no conflict markers; per changed .jl file the
+block-opener-minus-`end` delta of HEAD vs the batch's base equals the lane tip's delta vs stack-c1 (so no `end` was dropped); no duplicate
+definition / `# PORT:` marker / manifest row beyond what the lane or base already had.
+docs/port_inventory.md: hand-edited counts are dropped where a lane touched them (base version kept); `warm.sh inventory` regenerates at the gate.
+
+## Lane 1: wip/lane-claB2 (tip bfc946978) — 4 commits replayed (brief said 3), 0 skipped, no conflict
+b11b2cdc4 89e033e69 701e398aa bfc946978 (original SHAs; replay SHAs in `git log`). Files: src/pl-atom.jl, src/pl-fli.jl, src/pl-init.jl,
+src/os/pl-prologflag.jl, test/core_lang/test_atom_api_swipl.jl, test_fli_cla_wb.jl, test_lb7_swipl.jl, test/static_analysis_manifest.jl.
