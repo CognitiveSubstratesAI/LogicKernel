@@ -1029,6 +1029,12 @@ function _manifest_index(T)
         (LK.protocol, Tuple{LD, Vector{UInt8}, Int}, false),      # LEFTROWS8
         (LK.PL_add_to_protocol, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.PL_open_resource, Tuple{GD, LD, Nothing, String, String, String}, false),
+        (LK.PL_license, Tuple{GD, LD, String, String}, false),     # LEFTROWS8
+        (LK.resolveModule, Tuple{GD, LD, Nothing}, false),
+        (LK.resolveModule, Tuple{GD, LD, String}, false),
+        (LK.PL_new_nil_ref, Tuple{LD}, false),
+        (LK.in_foreign_frame, Tuple{LD, Int}, false),
+        (LK.PL_free_term_ref, Tuple{LD, Int}, false),
         (LK.PL_utf8_strlen, Tuple{Vector{UInt8}, Int}, false),   # CLAFLI
         (LK._PL_cons_small_int, Tuple{Int64}, false),
         (LK.PL_atom_index, Tuple{LD, T}, false),
