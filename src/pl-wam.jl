@@ -1317,6 +1317,15 @@ function callCleanupHandler(
     return nothing
 end
 
+# PORT: pl-wam.c is_qualified
+# DIVERGES: `p` is a LOCATION (a position of the global stack, or a negative slot, see `_deref_loc`); the word found there, dereferenced
+# as `_deref_loc` does (upstream's callers pass an already dereferenced `p`, where that is the identity), is tested with `_is_colon2_word`.
+"Whether the word at location `p` is a `_:_` compound (pl-wam.c)."
+function is_qualified(ld::PL_local_data, p::Int)::Bool
+    k, w, _ = _deref_loc(ld, p)                     # (p is dereferenced already upstream)
+    return _is_colon2_word(ld, k, w)                # hasFunctor(*p, FUNCTOR_colon2)
+end
+
 # PORT: pl-wam.c m_qualify_argument
 # (pl-wam.c:1785-1847 at the pin; MOD4, called by `S_MQUAL`/`S_LMQUAL`.) The frame argument at offset `arg`
 # (`VAROFFSET(i)`, a slot) qualified with the frame's context module when it is not `_:_`; a qualified one
@@ -1326,7 +1335,8 @@ end
 # reference to it (`needsRef(*p) ? makeRefG(p) : *p`): a slot is never an unbound variable (`B_VOID`: a
 # global cell), so upstream's `isVar(*p) && p > lBase` branch, which binds a LOCAL variable to the new cell
 # and trails it, cannot arise. The slot is overwritten untrailed, as upstream's `*k`.
-# `is_qualified(p)` (pl-wam.c:1778-1782, `hasFunctor(*p, FUNCTOR_colon2)`) is `_is_colon2_word` (src/pl-fli.jl).
+# `is_qualified(p)` (pl-wam.c:1778-1782, `hasFunctor(*p, FUNCTOR_colon2)`) is `is_qualified` below; the body here calls its word form
+# `_is_colon2_word` (src/pl-fli.jl) on the `_deref_loc` result it already holds.
 # `FUNCTOR_colon2` (pl-wam.c:1809) is the constant word of src/pl-prims.jl, as upstream's generated constant.
 "Qualify the argument at offset `arg` of frame `fr` as `Context:Arg` unless it is `_:_` (pl-wam.c); false with an exception on a cyclic chain."
 function m_qualify_argument(

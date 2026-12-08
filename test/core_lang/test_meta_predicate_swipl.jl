@@ -343,3 +343,25 @@ end
         @test _mp_swipl_lines(f, names) == _MP_PINNED
     end
 end
+
+# pl-wam.c is_qualified (pl-wam.c:1778-1782 at the pin): `hasFunctor(*p, FUNCTOR_colon2)`. HAND-WRITTEN from the C text (an internal
+# function, swipl cannot be asked): a `_:_` compound is qualified; another functor or arity, an atom, a number and a variable are not.
+@testset "is_qualified (pl-wam.c) on the words of a term reference" begin
+    ld = LK.PL_local_data{_MP}(LK.PL_global_data{_MP}())
+    function qual(t)
+        fid = LK.PL_open_foreign_frame(ld)
+        r = LK.PL_new_term_ref(ld)
+        LK.putSlotValue!(ld, r + 1, t)
+        got = LK.is_qualified(ld, -(r + 1))
+        LK.PL_close_foreign_frame(ld, fid)
+        return got
+    end
+    colon(a, b) = mk_expr(_MP, _MP[_mps(":"), a, b])
+    @test qual(colon(_mps("m"), _mps("g")))
+    @test qual(colon(_mps("m"), colon(_mps("n"), _mps("g"))))
+    @test !qual(mk_expr(_MP, _MP[_mps("-"), _mps("m"), _mps("g")]))        # another functor
+    @test !qual(mk_expr(_MP, _MP[_mps(":"), _mps("m")]))                   # another arity
+    @test !qual(mk_expr(_MP, _MP[_mps(":"), _mps("a"), _mps("b"), _mps("c")]))
+    @test !qual(_mps(":")) && !qual(_mps("m")) && !qual(lk_gnd(_MP, 3))
+    @test !qual(mk_var(_MP, UInt64(1)))
+end
