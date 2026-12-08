@@ -248,6 +248,46 @@ end
     @test ld.exception_term == 0
 end
 
+"`f(ld, r)` for ball `t` put into a term reference, with the word of the reference's dereferenced value: `(f's word, the ball's word)`."
+function _ecell(f, ld, t)
+    fid = LKE.PL_open_foreign_frame(ld)
+    r = LKE.PL_new_term_ref(ld)
+    LKE.putSlotValue!(ld, r + 1, t)
+    got = f(ld, r)
+    _, w, _ = LKE._deref_loc(ld, -(r + 1))
+    LKE.PL_close_foreign_frame(ld, fid)
+    return got, w
+end
+
+# pl-wam.c uncachableException / resourceException (pl-wam.c:2259-2294 at the pin). HAND-WRITTEN from the C text (internal functions: swipl
+# cannot be asked): `unwind(_)` gives the ball's own word, `error(resource_error(R), _)` gives R's word, anything else 0.
+@testset "uncachableException and resourceException (pl-wam.c) on the ball's words" begin
+    ld = LKE.PL_local_data{_E}(LKE.PL_global_data{_E}())
+    unc(t) = _ecell(LKE.uncachableException, ld, t)
+    res(t) = _ecell(LKE.resourceException, ld, t)
+    for i in (8, 9, 10, 11, 13)                         # the unwind/1 balls of the table, whatever their argument
+        got, w = unc(_EBALLS[i][2])
+        @test got != 0 && got == w
+    end
+    @test unc(_ef(:unwind, _es(:x)))[1] != 0 && unc(_ef(:unwind, _ev(1)))[1] != 0
+    for t in (_es(:foo), _ef(:unwind, _es(:a), _es(:b)), _ef(:error, _es(:x)),
+        _ef(:error, _ef(:resource_error, _es(:stack)), _es(:c)), _ev(1))
+        @test unc(t)[1] == 0                             # another functor or arity, an atom, a variable
+    end
+    stack = LKE._atom_word!(ld, mk_sym(_E, :stack))
+    @test res(_ef(:error, _ef(:resource_error, _es(:stack)), _es(:c)))[1] == stack
+    @test res(_ef(:error, _ef(:resource_error, _es(:stack)), _ev(1)))[1] == stack
+    got, w = res(_ef(:error, _ef(:resource_error, _ef(:f, _es(:a))), _es(:c)))
+    @test got != 0 && got != w                          # a compound resource: its own word
+    @test res(_ef(:error, _ef(:resource_error, _ev(1)), _es(:c)))[1] == 0   # an unbound resource reads as 0
+    for t in (_es(:foo), _ev(1), _ef(:error, _es(:resource_error), _es(:c)),    # the bare atom
+        _ef(:error, _ef(:resource_error, _es(:a), _es(:b)), _es(:c)),           # resource_error/2
+        _ef(:error, _ef(:type_error, _es(:a), _es(:b)), _es(:c)), _ef(:error, _es(:x)),
+        _ef(:resource_error, _es(:stack)), _ef(:unwind, _es(:x)))
+        @test res(t)[1] == 0
+    end
+end
+
 if _ESWIPL !== nothing
     @testset "the exception classes == live swipl's '\$urgent_exception'/3" begin
         prog = IOBuffer()

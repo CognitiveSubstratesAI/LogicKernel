@@ -2014,6 +2014,7 @@ function _manifest_index(T)
         (LK.PL_close_query, Tuple{LD, Int}, false),
         (LK.PL_exception, Tuple{LD, Int}, false), (LK.PL_current_query, Tuple{LD}, true),
         (LK.PL_query_engine, Tuple{LD, Int}, true),
+        (LK.uncachableException, Tuple{LD, Int}, false), (LK.resourceException, Tuple{LD, Int}, false),
         (LK.PL_next_solution, Tuple{GD, LD, Int}, false),
         (LK.PL_next_solution_guarded, Tuple{GD, LD, Int, Bool}, false),
         (LK._abandon_query, Tuple{LD, Int}, false),
