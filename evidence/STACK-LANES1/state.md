@@ -10,3 +10,7 @@ docs/port_inventory.md: hand-edited counts are dropped where a lane touched them
 ## Lane 1: wip/lane-claB2 (tip bfc946978) — 4 commits replayed (brief said 3), 0 skipped, no conflict
 b11b2cdc4 89e033e69 701e398aa bfc946978 (original SHAs; replay SHAs in `git log`). Files: src/pl-atom.jl, src/pl-fli.jl, src/pl-init.jl,
 src/os/pl-prologflag.jl, test/core_lang/test_atom_api_swipl.jl, test_fli_cla_wb.jl, test_lb7_swipl.jl, test/static_analysis_manifest.jl.
+
+## Lane 2: wip/lane-leftrows2 (tip 18544d57d) — 4 commits replayed, 0 skipped, no conflict
+4b808eaba 12daab9dc 3f67fa176 18544d57d. Files: src/os/pl-string.jl, src/os/pl-utf8.jl, src/pl-string.jl, test/core_text/test_os_string_utf8.jl,
+test/static_analysis_manifest.jl, evidence/LEFTROWS2, tools/mutants/LEFTROWS2.py. Checks as above: clean. (Its state file carries one open design question.)
