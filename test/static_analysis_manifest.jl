@@ -2849,6 +2849,9 @@ function _manifest_index(T)
         (LK.dict_ordered, Tuple{LD, Int, Int, Val{true}}, false),
         (LK.dict_ordered, Tuple{LD, Int, Int, Val{false}}, false),
         (LK.dict_order, Tuple{LD, Int}, false),
+        (LK.compare_dict_entry, Tuple{LD, Int, Int}, false),     # LEFTROWS6: pl-dict.c rows
+        (LK._scalar_to_cmp, Tuple{UInt64, UInt64}, true),
+        (LK.resort_dicts_in_term, Tuple{LD, Int}, false), (LK.resortDictsInTerm, Tuple{LD, Int}, false),
         (LK.get_name_ex, Tuple{LD, Int}, false),
         (LK.get_name_value, Tuple{LD, Int, Int, LK.mark}, false),
         (LK.PL_is_dict, Tuple{LD, Int}, false),
@@ -3098,6 +3101,7 @@ function _manifest_index(T)
         (LK.setdict, Tuple{LD, Int, Int, Int, UInt32}, false),
         (LK.pl_dict_pairs, Tuple{LD, Int}, false),
         (LK.pl_dict_sort_indexes, Tuple{LD, Int, Int}, false),
+        (LK.cmp_dict_index, Tuple{LD, Int, Int, Int}, false),
         (LK.pl_dict_pair, Tuple{LD, Int, Union{Nothing, Vector{Int}}, Int, Int}, false),
         # pl_for_dict's `func` and `closure` are type parameters (upstream's function pointer and closure): the one callback
         # in the tree is put_pair_cb with a PutPairClosure
@@ -3145,6 +3149,7 @@ function _manifest_index(T)
         (LK.atom_text_has_non_ascii, Tuple{Vector{UInt8}, Int, Int}, false),
         (LK.atom_text_not_in_nfc, Tuple{Vector{UInt8}, Int, Int}, false),
         (LK.dict_order_term_refs, Tuple{Vector{UInt64}, Int, Vector{Int}, Int}, false),
+        (LK.compare_term_refs, Tuple{Vector{UInt64}, Int, Int, Int}, true),
         (LK.build_dict, Tuple{Int, LK.read_data{T}}, false),
         (LK.build_attvar, Tuple{Int, LK.read_data{T}}, false),
         (LK.build_labeled_subterm, Tuple{Int, LK.read_data{T}}, false),
