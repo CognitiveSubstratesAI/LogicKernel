@@ -964,6 +964,11 @@ bytes (pl-init.c `PL_winitialise`).
 function PL_winitialise!(
     gd::PL_global_data{T}, ld::PL_local_data{T}, wargv::AbstractVector{<:AbstractVector{<:Integer}}
 )::Bool where {T}
+    return PL_initialise!(gd, ld, _winit_argv(wargv))
+end
+
+# The conversion `PL_winitialise` does before it calls `PL_initialise` (pl-init.c:1418-1450), its own function here so it is testable.
+function _winit_argv(wargv::AbstractVector{<:AbstractVector{<:Integer}})::Vector{String}
     argv = String[]
     for w in wargv
         b = UInt8[]
@@ -977,7 +982,7 @@ function PL_winitialise!(
         end
         push!(argv, String(b))
     end
-    return PL_initialise!(gd, ld, argv)
+    return argv
 end
 
 # PORT: pl-init.c run_state as pl_run_state1_va
