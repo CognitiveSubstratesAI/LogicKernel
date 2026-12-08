@@ -55,6 +55,28 @@ Skipped, reason per row:
   as printMessage (rename the big one `cwd_unlocked`, thin `PL_cwd` wrapper with its own marker) is mechanical but its callers' count was not
   measured: design question 2. canonicaliseDir (lock wrapper over canonicaliseDir_sync) is part of the dir cache.
 
+## Third agent (2026-12-08, tip after 30f2020d5; edit-only, NOTHING run)
+- Task 1 DONE, 42d31ea3c FIXED: test_os_rows.jl used the 4-argument PL_current_prolog_flag(gd, ld, name, t), which answers FT_TERM flags
+  only (src/os/pl-prologflag.jl:776), so the cpu_count check read nothing; now `setupProlog(_OR)` + the typed
+  `PL_current_prolog_flag(gd, name, :integer)`. OsError() uses Base.Libc.errno. Verified by reading: (a) putSlotValue!(ld, t+i, v) puts
+  term reference t+i-1 (slot t+i; PL_new_term_refs sets slots[t+1..]; same idiom test_body_code_swipl.jl:1809); (b) MODULE_user(gd) =
+  gd.modules_user, a MUTABLE module_t (== is identity) and lookupModule(gd, user) returns the registered one (isCurrentModule first);
+  every other helper name in both test files exists (PL_get_char_ex, pl_get_uint64, PL_get_uint64_ex, PL_get_arg_ex, evaluation_error,
+  printMessage/printMessagev, _query_gd, lk_answer, current_prolog_flag_atom, setOSPrologFlags, ...).
+- Test additions (d2564bba8, e55bd0265): nb_linkval + nb_delete on a compound reads gvar_grefs 1 then 0 (test_gvar_destroy.jl; uses
+  foreign_context{T}(FRG_FIRST_CALL, UInt(0), nothing) as test_attvar_store.jl:448); qp_statistics(:memory/:core) == [0,-1];
+  ERR_AR_OVERFLOW/UNDERFLOW/RAT_OVERFLOW rows; OsError() after Base.Libc.errno(2)/(13).
+- Task 2 DONE, fcc768a1f ADDED tools/mutants/LEFTROWS7.py: 53 mutants, every `old` counted once by a python3 -I script, 4 declared
+  equivalent (V8, E3, E7, O5) with reasons in the file. Gap noted in the header: no caller of the new pl-error functions yet (state question 3).
+- Task 3 PARTLY DONE, NOT COMMITTED (forced hand-back at the 150k cap): STAGED in the lane index: src/os/pl-os.jl (the big function renamed
+  `cwd_unlocked` with `# PORT: pl-os.c cwd_unlocked`, plus a thin `PL_cwd(ld) = cwd_unlocked(ld)` with `# PORT: pl-os.c PL_cwd`, DIVERGES:
+  PL_LOCK(L_OS) not taken) and test/static_analysis_manifest.jl (row `(LK.cwd_unlocked, Tuple{LD}, false)` added on the PL_cwd line, 115
+  columns: wrap it as `(LK.PL_changed_cwd, Tuple{LD}, false), (LK.cwd_unlocked, Tuple{LD}, false),` / `(LK.PL_cwd, Tuple{LD}, false),` if
+  `warm.sh fmt` complains). Only 2 callers of PL_cwd in src (src/os/pl-files.jl:760, src/os/pl-os.jl:548 AbsoluteFile) plus
+  test/db/test_gd_template.jl:284-294; behaviour identical (C differs only by the lock, which Julia has nowhere). NEXT AGENT: `git status`,
+  commit the staged pair as `MODIFIED: pl-os.c PL_cwd split from cwd_unlocked` (category prefix, Co-Authored-By line), no other work left in
+  this lane step except the dispatcher's questions.
+
 ## Design questions (numbered)
 1. Port the canonical-dir cache (8 rows) and wire it into canonicalisePath? Needs a PL_global_data field and a run to prove the
    symlink behaviour against swipl. Recommend: yes, as its own step with a daemon (new field, test with a symlinked directory
