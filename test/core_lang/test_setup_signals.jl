@@ -38,6 +38,32 @@ _snew() = (gd = LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
         sh.flags = saved
     end
 
+    # the same for SIG_TUNE_GC (LEFTROWS4 mutant LR4-H6: the handler is looked up by the signal's OWN table entry): without PLSIG_SYNC its
+    # handler (a no-op here) runs at once, so nothing is raised; were the table of SIG_GC (which has PLSIG_SYNC) read, it would stay pending
+    shT = gd.signals_handlers[LK.SIGNAL_INDEX(LK.SIG_TUNE_GC)]
+    savedT = shT.flags
+    try
+        shT.flags = savedT & ~LK.PLSIG_SYNC
+        LK.pl_signal_handler!(gd, ld, LK.SIG_TUNE_GC)
+        @test !LK.is_signalled(ld) && !LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
+        @test ld.gc.sig_pending == 0
+    finally
+        shT.flags = savedT
+    end
+
+    # a handler of SIGH_INTERRUPT (PL_interrupt) runs at once even with PLSIG_SYNC: `sh->handler != PL_interrupt` of dispatch_signal
+    # (LEFTROWS4 mutant LR4-H5); the C text's condition is `ison(sh, PLSIG_SYNC) && !sync && sh->handler != PL_interrupt`
+    savedH = sh.handler
+    try
+        @test (sh.flags & LK.PLSIG_SYNC) != 0
+        sh.handler = LK.SIGH_INTERRUPT
+        LK.pl_signal_handler!(gd, ld, LK.SIG_GC)
+        @test !LK.is_signalled(ld) && !LK.pendingGcSignal(ld, LK.SIG_GC)
+        @test Int(ld.gc.stats.totals.collections) == c0 + 3
+    finally
+        sh.handler = savedH
+    end
+
     # another number has no handler here: refused by name (`_dispatch_gc_signal`), nothing raised
     @test_throws LK.NotPortedError LK.pl_signal_handler!(gd, ld, LK.SIG_PROLOG_OFFSET + 20)
     @test ld.gc.sig_pending == 0
