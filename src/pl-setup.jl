@@ -310,7 +310,7 @@ end
 #     }
 # )
 # DIVERGES: no OS handler is installed (`prepareSignal!`), so nothing calls it from `sigaction`; it is the ASYNCHRONOUS entry of
-# `dispatch_signal`, taking the engine (`GET_LD`) as an argument. Of `dispatch_signal(sig, false)` only the collector's two virtual
+# `dispatch_signal`, taking the database (`GD`) and the engine (`GET_LD`) as arguments. Of `dispatch_signal(sig, false)` only the collector's two virtual
 # signals exist (`_dispatch_gc_signal`): a signal with `PLSIG_SYNC` (both have it, `initSignals!`) that arrives asynchronously is
 # raised pending (`PL_raise`, `raiseGcSignal!`) and served at the next safe point, the first `if` of upstream's after the frame
 # checks; `LD->critical` is not kept (see `handleSignals`), and a handler of `SIGH_INTERRUPT` (`PL_interrupt`) runs at once as
@@ -318,8 +318,10 @@ end
 # the raised bit is the calling engine's own word. On a collection: it raises a bit and allocates nothing; the handler runs
 # only on the sync path (`handleSignals`).
 "The OS-signal entry of the kernel: dispatch `sig` as asynchronous, raising a `PLSIG_SYNC` signal pending (pl-setup.c `pl_signal_handler`)."
-function pl_signal_handler!(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
-    sh = _query_gd(ld).signals_handlers[SIGNAL_INDEX(sig)]
+function pl_signal_handler!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sig::Int
+)::Nothing where {T}
+    sh = gd.signals_handlers[SIGNAL_INDEX(sig)]       # SigHandler sh = &GD->signals.handlers[SIGNAL_INDEX(sig)]
     if (sig == SIG_GC || sig == SIG_TUNE_GC) &&
        (sh.flags & PLSIG_SYNC) != 0 && sh.handler != SIGH_INTERRUPT   # (ison(sh, PLSIG_SYNC) && !sync) && sh->handler != PL_interrupt
         raiseGcSignal!(ld, sig)                     # PL_raise(sig);  /* wait for better times! */
@@ -386,10 +388,12 @@ end
 # `lookupModule` (created if there is none). On a second thread: `lookupModule` takes the module table's own discipline. On a
 # collection: an atom word is no stack cell.
 "The module named by the atom term reference `t`, created if none; `nothing` after raising `type_error(atom, T)` (pl-setup.c `get_module`)."
-function get_module_setup(ld::PL_local_data{T}, t::term_t)::Union{Nothing, module_t{T}} where {T}
+function get_module_setup(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, module_t{T}} where {T}
     a = PL_get_atom_ex(ld, t)                       # if ( !PL_get_atom_ex(t, &a) ) return false;
     a === nothing && return nothing
-    return lookupModule(_query_gd(ld), a)           # *m = PL_new_module(a);
+    return lookupModule(gd, a)                      # *m = PL_new_module(a);
 end
 
 # PORT: pl-setup.c signames as SIGNAMES
@@ -917,7 +921,7 @@ function pl_on_signal4_va(
             sh.handler = SIGH_INTERRUPT
             sh.predicate = nothing
         else
-            m = get_module_setup(ld, mnew)                      # if ( !get_module(mnew, &m) ) return false;
+            m = get_module_setup(gd, ld, mnew)                      # if ( !get_module(mnew, &m) ) return false;
             m === nothing && return FFALSE
             pred = lookupProcedure(a, 1, m)
 
