@@ -36,6 +36,17 @@ SKIPPED (pl-init.c), with reasons:
 - warning: already ported (`vwarning as warning`); cleanupOptListP, opt_append, version, arch: done by claB2.
 - BeginPredDefs (D), setEarlyDefines (D): not functions the kernel needs (EARLY_DEFINES table is ported).
 
+## MARKER RULE for a PRED_IMPL port (decided by reading workflows/lk_progress.py, 2026-12-08)
+The queue's names for a C file are `c_defs` of each line: a C definition at line start, plus the string of `PRED_IMPL("name", ...)`
+(lk_progress.py:230). `ported_in` (:352) counts a name only when a `# PORT: <file>.c <name>` marker names it exactly (RX_PORT :69, `\S+`, so
+`$name` is fine), or when workflows/LK_PORT_NAME_MAP.tsv (dispatcher-owned, D-1271 (1)) maps the queue name to a marker name that is counted.
+So a PRED_IMPL port carries `# PORT: pl-x.c $pred_name as pl_pred_name_va` (precedent pl-qlf.c $qlf_dependency); the C cname
+(`unbind_template`, `pl_depth_limit`, `term_hash4`) is NOT the queue name. A marker of a real C function of the same cname (`is_char`
+at pl-prims.jl:2827, the helper C function) stays. `# ORIGINAL:` is not counted. Rows already in the name map ($depth_limit_false,
+$depth_limit_except, $factorize_term, ...) are left. Applied in the pl-prims.jl block: $term_id, $is_char, $is_char_code, $is_char_list,
+$is_code_list, $filled_array, $unbind_template, $depth_limit, $depth_limit_true (marker now `$name`), term_hash (was `term_hash4`, the
+queue name is the PRED_IMPL string `term_hash`). Comments only.
+
 ## pl-atom.c: IN PROGRESS (41 rows; claB2 did del_type_units, PL_blob_gc_released, considerAGCType, sub_size)
 DONE IN THE WORKTREE, UNCOMMITTED at the 150k hand-back (git diff src/pl-fli.jl test/static_analysis_manifest.jl): (1) marker fixes: the
 queue names a PRED_IMPL row by the predicate name, so `# PORT: pl-atom.c complete_atom as pl_complete_atom3_va` became `$complete_atom as ...`
