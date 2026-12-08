@@ -31,3 +31,13 @@ end
     @test LK.UsedMemory() == 0
     @test LK.FreeMemory() == -1
 end
+
+# pl-prims.c's qp_statistics `memory` / `core` keys are [UsedMemory(), FreeMemory()] (swipl 10.1.20: statistics(memory, X) gives [0,-1]).
+@testset "pl-os.c UsedMemory / FreeMemory reach qp_statistics" begin
+    ld = LK.PL_local_data{_OR}(LK.PL_global_data{_OR}())
+    for key in (:memory, :core)
+        v = Int64[7, 7]
+        @test LK.qp_statistics(ld, key, v) == 2
+        @test v == [0, -1]
+    end
+end

@@ -55,3 +55,19 @@ end
     LK.new_gvar!(ld, n1, LK._gvar_no_value(ld))
     @test LK.lookup_gvar(ld, n1) == LK._gvar_no_value(ld)
 end
+
+# nb_delete/1 releases a value on the global stack through free_nb_linkval_value! (pl-gvar.c nb_delete): nb_linkval of a compound
+# counts it (grefs 1), nb_delete counts it down; a second nb_delete finds ATOM_no_value and counts nothing. NOT RUN when written.
+@testset "pl-gvar.c: nb_delete/1 counts a global-stack value down through free_nb_linkval_value!" begin
+    gd, ld = _gdnew()
+    ctx = LK.foreign_context{_GD}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    t = LK.PL_new_term_refs(ld, 2)
+    LK.putSlotValue!(ld, t + 1, LK.mk_sym(_GD, :gvd_k))
+    LK.putSlotValue!(ld, t + 2, LK.mk_expr(_GD, _GD[LK.mk_sym(_GD, :f), LK.mk_sym(_GD, :a)]))
+    @test LK.pl_nb_linkval2_va(ld, t, 2, ctx) == LK.FTRUE
+    @test ld.gvar_grefs == 1
+    @test LK.pl_nb_delete1_va(ld, t, 1, ctx) == LK.FTRUE
+    @test ld.gvar_grefs == 0
+    @test LK.pl_nb_delete1_va(ld, t, 1, ctx) == LK.FTRUE            # the value is no_value now: nothing more to count down
+    @test ld.gvar_grefs == 0
+end
