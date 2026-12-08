@@ -3898,6 +3898,17 @@ _index_entry_points(T) = (
     (LK.PL_get_char, Tuple{LK.PL_local_data{T}, Int, Bool}, false),
     (LK.PL_get_int64_ex, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.PL_get_pointer_ex, Tuple{LK.PL_local_data{T}, Int}, false),   # TB4e: pl-error.c PL_get_pointer_ex
+    # LEFTROWS7: the remaining pl-error.c rows
+    (LK.PL_get_char_ex, Tuple{LK.PL_local_data{T}, Int, Bool}, false),
+    (LK.pl_get_uint64, Tuple{LK.PL_local_data{T}, Int, Bool}, false),
+    (LK.PL_get_uint64_ex, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.PL_get_arg_ex, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
+    (LK.PL_get_module_ex, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.PL_representation_error, Tuple{LK.PL_local_data{T}, String}, false),
+    (LK.PL_existence_error, Tuple{LK.PL_local_data{T}, String, Int}, false),
+    (LK.PL_permission_error, Tuple{LK.PL_local_data{T}, String, String, Int}, false),
+    (LK.evaluation_error, Tuple{LK.PL_local_data{T}, Int, T}, false),
+    (LK.printMessagev, Tuple{LK.PL_local_data{T}, Symbol, Int}, false),
     (LK.PL_syntax_error, Tuple{LK.PL_local_data{T}, String, Nothing}, false),
     (LK.string_bytes_text_error, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.text_representation_error, Tuple{LK.PL_local_data{T}, LK.IOENC}, false),
