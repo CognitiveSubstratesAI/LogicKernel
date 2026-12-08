@@ -36,6 +36,31 @@ SKIPPED (pl-init.c), with reasons:
 - warning: already ported (`vwarning as warning`); cleanupOptListP, opt_append, version, arch: done by claB2.
 - BeginPredDefs (D), setEarlyDefines (D): not functions the kernel needs (EARLY_DEFINES table is ported).
 
-## pl-atom.c: NOT STARTED (41 rows; claB2 did del_type_units, PL_blob_gc_released, considerAGCType, sub_size)
+## pl-atom.c: IN PROGRESS (41 rows; claB2 did del_type_units, PL_blob_gc_released, considerAGCType, sub_size)
+DONE IN THE WORKTREE, UNCOMMITTED at the 150k hand-back (git diff src/pl-fli.jl test/static_analysis_manifest.jl): (1) marker fixes: the
+queue names a PRED_IMPL row by the predicate name, so `# PORT: pl-atom.c complete_atom as pl_complete_atom3_va` became `$complete_atom as ...`
+and `# ORIGINAL: pl-atom.c blob/2 as pl_blob2_va` became `# PORT: pl-atom.c blob as pl_blob2_va` (precedent: pl-qlf.jl `$qlf_dependency`);
+(2) NEW `pl_atom_references2_va` ($atom_references/2, class A) after pl_complete_atom3_va in src/pl-fli.jl, NOT registered (pin step), manifest
+row added in the pl_*_va list next to pl_complete_atom3_va (test/static_analysis_manifest.jl ~2099). STILL TO DO for it: a test (append to
+test/core_lang/test_atom_api_swipl.jl; harness `_AAT`, `_aas(T, name)`; call `LK.pl_atom_references2_va(ld, t, 2, ctx)` with ctx =
+`LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)`, `ld.GD` need not be set; expected: FTRUE and the integer
+`ATOM_REF_COUNT(atomValue(ld.atoms, w).references)` (w from `LK._atom_word!(ld, a)`), >= 1; a differing bound integer -> FFALSE; check
+PL_get_integer / PL_put_integer signatures first), a mutant (src/pl-fli.jl: `ATOM_REF_COUNT(av.references)` -> `av.references`-free constant 0;
+`(k == DU_WORD && isAtomW(w)) || return FFALSE` -> removed; TARGETS test_atom_api_swipl.jl), then commit.
+DECIDED FOR THE REST (reading done, nothing else coded):
+- ALREADY PORTED, queue row is a naming artefact: `$complete_atom` (marker fixed above), `blob` (marker fixed above).
+- SKIPPED (no atom GC, no per-thread reserved slots, no gc hook in atoms_t: a struct change would also touch the boot image): AGC_wanted, PL_agc_hook
+  (needs a `gc_hook` field: GD->atoms.gc_hook), releaseReservedAtoms (LD->atoms.reserved batches; reserveAtom is single-thread), considerAGC,
+  maybe_free_atom_tables (rehashAtoms keeps no previous table), exitAtoms (DEBUG(MSG_HASH_STAT) + PL_on_halt: halt hooks are a later step).
+- SKIPPED, debug build only (O_DEBUG / O_DEBUG_ATOMGC not set): checkAtoms_src, track_atom (`$track_atom/2`, `track_atom/2`).
+- SKIPPED: resetListAtoms (the `--traditional` switch; the kernel is SWI-7 only, as setTraditional), compare_unavailable (needs the
+  `unavailable` blob type of dead blobs: no PL_free_blob, deadBlobType not ported, see pl_blob2_va DIVERGES).
+- NOT YET DONE, portable with what exists: `$atom_completions/2` + extend_alternatives (C :2353-2600; ALT_SIZ 80, ALT_MAX 256; walk like
+  `current_blob` over atoms with an interface symbol; helpers to check by `src/*.jl src/os/*.jl` glob: PL_cmp_text (os/pl-text.jl),
+  get_atom_ptr_text, is_identifier_text (NOT found), qsort by strcmp of the name; unregistered like the others), dbgAtomName (C :1605-1620: text
+  atom -> name + enc 'L', UCS -> 'W', else the type's write into a memory stream; only used by the debug trace), PL_atom_generator /
+  PL_atom_generator_w / atom_generator (C :2640-2740, readline completion: state is LD->atoms.generator, no such field in the local data: skip
+  unless a field is added; thread-key variant is class C).
+Original note:
 Queue ~/backups/lk-reports/progress_main/PORT_QUEUE.md line 823. C copy: `git -C ~/dev-zone/swipl-devel show 18168e62:src/pl-atom.c`.
 Do NOT grep recursively over swipl-devel or src/ (hook): use `src/*.jl` globs; capability_search.sh searches the other repos, not the lane.
