@@ -234,3 +234,57 @@ function utf8_skip_char_e(b::AbstractVector{UInt8}, i::Int, e::Int)::Int
     end
     return i
 end
+
+# PORT: pl-utf8.h unicode_type_t
+"The narrowest text type that holds a UTF-8 text (pl-utf8.h `unicode_type_t`): `S_ASCII`, `S_LATIN` or `S_WIDE`."
+const S_ASCII = 0
+const S_LATIN = 1
+const S_WIDE = 2
+
+# PORT: pl-utf8.c _PL__utf8_type
+# DIVERGES: the text is the `len` bytes of `b` from index `i` (a `char *` and a length upstream).
+"The type (`S_ASCII`, `S_LATIN`, `S_WIDE`) that we minimally need to represent the `len` UTF-8 bytes of `b` from index `i` (pl-utf8.c)."
+function _PL__utf8_type(b::AbstractVector{UInt8}, i::Int, len::Int)::Int
+    e = i + len
+    type = S_ASCII
+    while i < e
+        i, chr = utf8_get_char(b, i)
+        chr > 255 && return S_WIDE
+        chr > 127 && (type = S_LATIN)
+    end
+    return type
+end
+
+# PORT: pl-utf8.c utf8_strlen1
+"The number of characters of the 0-terminated UTF-8 string at index `i` of `b` (pl-utf8.c)."
+function utf8_strlen1(b::AbstractVector{UInt8}, i::Int)::Int
+    l = 0
+    while _byte(b, i) != 0
+        i = utf8_skip_char(b, i)
+        l += 1
+    end
+    return l
+end
+
+# PORT: pl-utf8.c utf8_skip
+"The index `n` characters after index `i` of `b` (pl-utf8.c)."
+function utf8_skip(b::AbstractVector{UInt8}, i::Int, n::Int)::Int
+    while n > 0
+        n -= 1
+        i = utf8_skip_char(b, i)
+    end
+    return i
+end
+
+# PORT: pl-utf8.c utf8_strncmp
+"Compare at most `n` characters of the UTF-8 strings at index `i1` of `b1` and `i2` of `b2`: the difference of the first two that differ, 0 at a common end (pl-utf8.c)."
+function utf8_strncmp(b1::AbstractVector{UInt8}, i1::Int, b2::AbstractVector{UInt8}, i2::Int, n::Int)::Int
+    while n > 0
+        n -= 1
+        i1, chr1 = utf8_get_char(b1, i1)
+        i2, chr2 = utf8_get_char(b2, i2)
+        (chr1 - chr2) != 0 && return chr1 - chr2
+        chr1 == 0 && return 0
+    end
+    return 0
+end
