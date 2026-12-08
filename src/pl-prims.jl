@@ -2156,7 +2156,7 @@ function pl_same_term2_va(
     return PL_same_term(ld, A1, A2) ? FTRUE : FFALSE
 end
 
-# PORT: pl-prims.c term_id as pl_term_id2_va
+# PORT: pl-prims.c $term_id as pl_term_id2_va
 # (PRED_IMPL("$term_id", 2, term_id, 0))
 # DIVERGES: the identity is the functor cell's global POSITION less one (`(Word)f-gBase`: the first cell, position 1,
 # is `gBase`; src/pl-write.jl's `_G` names are made the same way). Upstream's offset moves when the global stack
@@ -2833,7 +2833,7 @@ function is_char(ld::PL_local_data{T}, k::UInt8, w::word)::Bool where {T}
     return charCode(_atom_value(ld, w)) != -1
 end
 
-# PORT: pl-prims.c is_char_code as pl_is_char_code1_va
+# PORT: pl-prims.c $is_char_code as pl_is_char_code1_va
 # (PRED_IMPL("$is_char_code", 1, is_char_code, 0))
 "`'\$is_char_code'(@Term)`: `Term` is an integer that is a code point (pl-prims.c)."
 function pl_is_char_code1_va(
@@ -2843,7 +2843,7 @@ function pl_is_char_code1_va(
     return is_code(ld, k, w) ? FTRUE : FFALSE
 end
 
-# PORT: pl-prims.c is_char as pl_is_char1_va
+# PORT: pl-prims.c $is_char as pl_is_char1_va
 # (PRED_IMPL("$is_char", 1, is_char, 0))
 "`'\$is_char'(@Term)`: `Term` is an atom of one character (pl-prims.c)."
 function pl_is_char1_va(
@@ -2877,7 +2877,7 @@ function is_text_list(
     return k == DU_WORD && w == ld.atom_nil_w && PL_unify_integer(ld, lent, len)   # isNil(*p) && PL_unify_int64(lent, len)
 end
 
-# PORT: pl-prims.c is_code_list as pl_is_code_list2_va
+# PORT: pl-prims.c $is_code_list as pl_is_code_list2_va
 # (PRED_IMPL("$is_code_list", 2, is_code_list, 0))
 "`'\$is_code_list'(@Term, -Length)`: `Term` is a proper list of code points, `Length` its length (pl-prims.c)."
 function pl_is_code_list2_va(
@@ -2886,7 +2886,7 @@ function pl_is_code_list2_va(
     return is_text_list(ld, PL__t0, PL__t0 + 1, false) ? FTRUE : FFALSE
 end
 
-# PORT: pl-prims.c is_char_list as pl_is_char_list2_va
+# PORT: pl-prims.c $is_char_list as pl_is_char_list2_va
 # (PRED_IMPL("$is_char_list", 2, is_char_list, 0))
 "`'\$is_char_list'(@Term, -Length)`: `Term` is a proper list of one-character atoms, `Length` its length (pl-prims.c)."
 function pl_is_char_list2_va(
@@ -3787,7 +3787,7 @@ function pl_compound_name_arguments3_va(
     return PL_error(ld, ERR_TYPE, mk_sym(T, :compound), t) ? FTRUE : FFALSE
 end
 
-# PORT: pl-prims.c filled_array as pl_filled_array4_va
+# PORT: pl-prims.c $filled_array as pl_filled_array4_va
 # (PRED_IMPL("$filled_array", 4, filled_array, 0))
 # DIVERGES: `allocGlobal(arity+1)` is `ensureGlobalSpace` and the compound's cells laid out on the cells
 # (`_alloc_compound!`); a failed check gives a failure after the overflow is raised. `bArgVar(&p[1], v)` is
@@ -3819,7 +3819,7 @@ function pl_filled_array4_va(
     return PL_unify(ld, A1, compound) ? FTRUE : FFALSE
 end
 
-# PORT: pl-prims.c unbind_template as pl_unbind_template1_va
+# PORT: pl-prims.c $unbind_template as pl_unbind_template1_va
 # (PRED_IMPL("$unbind_template", 1, unbind_template, 0))
 # DIVERGES: on the cells: an argument that is a reference (`isRef`) is the cell it references, set unbound
 # (`setVar`) with no trail entry, as upstream's.
@@ -5345,7 +5345,7 @@ function get_depth(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {
     return PL_get_size_ex(ld, t)
 end
 
-# PORT: pl-prims.c pl_depth_limit as pl_depth_limit3_va
+# PORT: pl-prims.c $depth_limit as pl_depth_limit3_va
 # (PRED_IMPL("$depth_limit", 3, pl_depth_limit, 0), pl-prims.c:5676-5700 at the pin)
 # DIVERGES: the sums wrap as upstream's `size_t` ones do, on `Int`; `clevel` is `levelFrame(environment_frame) - 1`.
 """
@@ -5380,7 +5380,7 @@ function pl_depth_limit3_va(
     return FFALSE
 end
 
-# PORT: pl-prims.c pl_depth_limit_true as pl_depth_limit_true5_va
+# PORT: pl-prims.c $depth_limit_true as pl_depth_limit_true5_va
 # (PRED_IMPL("$depth_limit_true", 5, pl_depth_limit_true, PL_FA_NONDETERMINISTIC), pl-prims.c:5702-5754 at the pin)
 # DIVERGES: `unify_det` is the function above (the foreign code is returned as is). `FRG_RESUME` is `assert(0)` upstream and
 # a failure here (the kernel's foreign control has no resume).
@@ -5832,7 +5832,7 @@ function termHashValue4_cells(
     end
 end
 
-# PORT: pl-prims.c term_hash4 as pl_term_hash_4_va
+# PORT: pl-prims.c term_hash as pl_term_hash_4_va
 # (PRED_IMPL("term_hash", 4, term_hash4, 0), pl-prims.c:1616-1647 at the pin)
 # DIVERGES: an acyclic argument is exported from its cells and takes the value path (`termHashValue4`), a cyclic one the
 # walk on the cells (`termHashValue4_cells`), and only when the depth is not 0 (upstream reads the term only then);
