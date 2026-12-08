@@ -831,6 +831,7 @@ function _manifest_index(T)
         # pl-supervisor.jl)
         (LK.isCurrentModule, Tuple{MT, T}, false),
         (LK._lookupModule!, Tuple{MT, LK.PL_code_data, T}, false),
+        (LK.initModules!, Tuple{MT, LK.PL_code_data}, false),    # LEFTROWS3
         # MOD1 — the module table, the super modules, set_module/1, '$module_property'/2 (src/pl-modul.jl)
         (LK.module_table{T}, Tuple{}, false), (Base.size, Tuple{MT}, false),
         (Base.getindex, Tuple{MT, Int}, true),

@@ -599,9 +599,8 @@ end
 "The database state before the boot: modules, supervisors, atoms, functors, flags, built-ins, operators (pl-setup.c)."
 function setupProlog(::Type{T})::PL_global_data{T} where {T}
     cd = initSupervisors()
-    modules = module_table{T}()                 # initModules: system, then user
-    system = _lookupModule!(modules, cd, mk_sym(T, :system))
-    user = _lookupModule!(modules, cd, mk_sym(T, :user))
+    modules = module_table{T}()                 # (GD->tables.modules = newHTableWP(MODULEHASHSIZE))
+    system, user = initModules!(modules, cd)
     dc = mk_sym(T, Symbol("\$c_call_prolog"))
     dc_def = Definition{T}(
         sym_key(dc), 0, ClauseList{T}(), UInt64(0), dc, cd.virgin, ClauseRef{T}[], cd, 0,

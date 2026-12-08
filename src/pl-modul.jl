@@ -257,6 +257,21 @@ end
 lookupModule(gd::PL_global_data{T}, name::T) where {T} =
     _lookupModule!(gd.modules, gd.code_data, name)
 
+# PORT: pl-modul.c initModules as initModules!
+# DIVERGES: the table (`modules`) and the supervisors (`cd`) are arguments, and the two modules are returned (`GD->modules.system`,
+# `GD->modules.user` are fields of the database built from them: src/pl-setup.jl `setupProlog`). Not kept: `PL_LOCK(L_MODULE)`
+# (no threads), `if ( !GD->tables.modules )` (the table is made by the caller, once per database), `initPrologThreads()` and
+# `initFunctors()` (setupProlog runs `initFunctors!` itself, after the atoms), the table's `free_symbol = unallocModuleSymbol`
+# (the memory is the garbage collector's: a destroyed module keeps its record, see `unallocModule`).
+"Create the modules `system` and then `user` in `modules`; returns `(system, user)` (pl-modul.c)."
+function initModules!(
+    modules::module_table{T}, cd::PL_code_data
+)::Tuple{module_t{T}, module_t{T}} where {T}
+    system = _lookupModule!(modules, cd, mk_sym(T, :system))    # GD->modules.system = _lookupModule(ATOM_system)
+    user = _lookupModule!(modules, cd, mk_sym(T, :user))        # GD->modules.user   = _lookupModule(ATOM_user)
+    return (system, user)
+end
+
 # PORT: pl-modul.c get_module
 # DIVERGES: the module, or `nothing` (with the error raised, or none by that name), where upstream
 # writes it through a pointer and returns false.
