@@ -7,7 +7,7 @@
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-proc.c: ported (b94d7de5 commit 3, 38281d6b commit 2, ea1b569b backport).
-# pl-util.c here (the third UPSTREAM header, since OPEN-ROWS-1b): `predicateName` (pl-util.c:137) as the ORIGINAL helper `_autoload_predicate_name`, with `isUserSystemPredicate` (pl-util.c:295) inlined in it; the other functions of pl-util.c are not in this file (no PORT marker: the name is not one Julia cannot spell).
+# pl-util.c here (the third UPSTREAM header, since OPEN-ROWS-1b; its PORT markers since CLAPROC2): `predicateName` (pl-util.c:137) as `_autoload_predicate_name`, `isUserSystemPredicate` (pl-util.c:295) and `clauseNo` (pl-util.c:262); the other functions of pl-util.c are not in this file.
 # PREDICATES AND THEIR CLAUSE LISTS — SWI-Prolog's pl-proc.c, as far as the clause database goes:
 # allocating a predicate (`lookupProcedure`); the checks `assert_term` (src/pl-comp.jl) makes
 # before it compiles a clause (`get_head_functor`, `checkModifySystemProc`, since V9c); adding a
@@ -340,24 +340,62 @@ function autoImport(
     return def
 end
 
-# ORIGINAL (AUTOLOAD1 A3): upstream's `predicateName(def)` (pl-util.c:137, `isUserSystemPredicate` pl-util.c:295; pl-util.c is the
-# third of this file's UPSTREAM headers): the text of a predicate in a message, `name/arity`, prefixed by `module:` unless the
-# module is `user` or the predicate is locked and also visible in `user`. Without the atom summary (`atom_summary(.., 50)`) and the
+# PORT: pl-util.c isUserSystemPredicate
+# (pl-util.c:295 at the pin 18168e62: `static bool isUserSystemPredicate(Definition def)`)
+# DIVERGES: the database `gd` is an argument (upstream's `GD`), and `def->functor->functor` is the pair (name, arity) of the definition.
+"True when `def` is a system predicate exported to the public module `user` (pl-util.c): locked, and not during the final data cleanup."
+function isUserSystemPredicate(gd::PL_global_data{T}, def::Definition{T})::Bool where {T}
+    return (def.flags & P_LOCKED) != 0 &&                               # ison(def, P_LOCKED)
+           gd.halt_cleaning != CLN_DATA &&                               # GD->halt.cleaning != CLN_DATA
+           isCurrentProcedure(sym_key(def.name), def.arity, MODULE_user(gd)) !== nothing
+end
+
+# PORT: pl-util.c predicateName as _autoload_predicate_name
+# (AUTOLOAD1 A3; pl-util.c:137 at the pin 18168e62; pl-util.c is the third of this file's UPSTREAM headers)
+# DIVERGES: the name is `_autoload_predicate_name` (a Julia name for a C name that returns a `char *` from `buffer_string`) and the
+# result a `String`. The text of a predicate in a message, `name/arity`, prefixed by `module:` unless the module is `user` or the
+# predicate is a user-visible system predicate (`isUserSystemPredicate`). Without the atom summary (`atom_summary(.., 50)`) and the
 # `(nil)` of a missing module (`GD->halt.cleaning`): the kernel has no data cleaning. Used by `test_autoload_loop` and
-# `trapUndefined`.
+# `trapUndefined`. MEMORY: the text is a fresh `String`, upstream's is a `BUF_STACK` buffer that the next call may reuse; under a
+# second thread each call has its own, and no GC moves it.
 "The text `[module:]name/arity` of `def` in a message (pl-util.c `predicateName`)."
 function _autoload_predicate_name(
     gd::PL_global_data{T}, def::Definition{T}
 )::String where {T}
     user = MODULE_user(gd)
     prefix = ""
-    if def.module_ != user.index
-        usersys =
-            (def.flags & P_LOCKED) != 0 &&
-            isCurrentProcedure(sym_key(def.name), def.arity, user) !== nothing
-        usersys || (prefix = string(sym_text(gd.modules[def.module_].atom), ":"))
+    if def.module_ != user.index && !isUserSystemPredicate(gd, def)
+        prefix = string(sym_text(gd.modules[def.module_].atom), ":")
     end
     return string(prefix, sym_text(def.name), "/", def.arity)
+end
+
+# PORT: pl-util.c clauseNo
+# (pl-util.c:262 at the pin 18168e62: "the clause index of the given clause at the given generation; the current generation if `gen` is 0")
+# DIVERGES: THREAD/MEMORY: upstream brackets the walk with `acquire_def(def)` / `release_def(def)`, which keep the definition's clause
+# list from being reclaimed under a concurrent `cleanDefinition`; this port takes no such reference (as `hasClausesDefinition` above,
+# and `acquire_def` is not ported): a second thread that retracts a clause of `def` and runs the clause GC (`pl_garbage_collect_clauses!`)
+# during the walk may unlink a clause the walk is about to read. Under GC: no term or stack is touched. The local data `ld` is an
+# argument (upstream's `GET_LD`); `visibleClause(ld, ..)` reads the reload generation and the transaction from it.
+"The 1-based index of clause `cl` in its predicate's clause list, counting the clauses visible in generation `gen` (the current one for 0); -1 if it is not among them (pl-util.c)."
+function clauseNo(ld::PL_local_data{T}, cl::Clause{T}, gen::gen_t)::Int where {T}
+    def = cl.predicate::Definition{T}
+    if gen == 0
+        gen = global_generation(ld.GD::PL_global_data{T})       # gen = global_generation()
+    end
+    i = 1
+    cref = def.impl_clauses.first_clause
+    while cref !== nothing
+        c = cref.clause::Clause{T}
+        if visibleClause(ld, c, gen)
+            if c === cl
+                return i
+            end
+        end
+        i += 1
+        cref = cref.next
+    end
+    return -1
 end
 
 # PORT: pl-proc.c test_autoload_loop
