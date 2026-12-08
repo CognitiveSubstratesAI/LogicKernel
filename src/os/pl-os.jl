@@ -562,16 +562,17 @@ function PL_changed_cwd(ld::PL_local_data)::Nothing
     return nothing
 end
 
-# PORT: pl-os.c cwd_unlocked as PL_cwd
-# DIVERGES: returns the directory (with its closing `/`), or `nothing` after raising the error; with no database
+# PORT: pl-os.c cwd_unlocked
+# DIVERGES: returns the directory (with its closing `/`), or `nothing` after raising the error (upstream fills a caller's
+# buffer `cwd` of `cwdlen` bytes: the length test at the end is against PATH_MAX); with no database
 # (`ld.GD`, set by `PL_open_query`) there is no cache and the OS is asked every time. `pwd()` is `getcwd(3)`
 # through libuv, whose failure carries the `errno`.
 """
-    PL_cwd(ld) -> String or nothing
+    cwd_unlocked(ld) -> String or nothing
 
-The current working directory, canonical and ending in `/`, cached in `GD->paths.CWDdir` (pl-os.c).
+The current working directory, canonical and ending in `/`, cached in `GD->paths.CWDdir` (pl-os.c; the body of `PL_cwd`).
 """
-function PL_cwd(ld::PL_local_data{T})::Union{Nothing, String} where {T}
+function cwd_unlocked(ld::PL_local_data{T})::Union{Nothing, String} where {T}
     gd = ld.GD
     cwd = gd === nothing ? "" : gd.paths_CWDdir
     if isempty(cwd)
@@ -601,6 +602,12 @@ function PL_cwd(ld::PL_local_data{T})::Union{Nothing, String} where {T}
     PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
     return nothing
 end
+
+# PORT: pl-os.c PL_cwd
+# DIVERGES: `PL_LOCK(L_OS)` around `cwd_unlocked` is not taken (no threads share a database's working directory cache here; THREAD:
+# a second thread would need the lock when threads are ported); the result is a `String`, not a caller's buffer.
+"The current working directory, canonical and ending in `/`, or `nothing` after raising the error (pl-os.c)."
+PL_cwd(ld::PL_local_data)::Union{Nothing, String} = cwd_unlocked(ld)
 
 # PORT: pl-os.c is_cwd
 "Is `dir` the cached working directory (pl-os.c)?"
