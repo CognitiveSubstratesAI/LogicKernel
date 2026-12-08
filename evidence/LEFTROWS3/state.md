@@ -74,3 +74,14 @@ NOT edited here (a measured count; stacked lanes overlap): the gate agent derive
   static build the kernel follows (owner LOADER1): PL_dlopen, PL_dlerror, PL_dlsym, PL_dlclose, blocked_unload_shared_objects, atom_domain_error,
   open_shared_object/2,3, find_dl_entry, close_shared_object/1, call_shared_object_function/2.
 - Boot-image pin: registering `$code_class/2` (ab781adaf) may lower _BI_KERNEL_MISSING_FOREIGN (still 184 in the file); the gate derives it.
+
+## Mutant list (written edit-only 2026-12-08, NOT RUN)
+tools/mutants/LEFTROWS3.py: 32 mutants: PL_toupper/PL_tolower/PL_totitle (6), `$code_class/2` pl_code_class2_va (16: each class branch, the domain
+error, the result, the guard, `eof`, the registration), initModules! (4), initClauseIndexing!'s flag names (6; killed only by the key differential of
+test_prolog_flag_swipl.jl where swipl is on PATH). TARGETS: test_code_class_swipl.jl; the module files (module_path, module_swipl, module_enum,
+context_module, gd_template) for initModules!; test_type_discipline.jl everywhere.
+## Open rows: NO TEST (no mutant written, no expected value invented)
+- `iargsName` (src/pl-index.jl): no test file calls it.
+- `ci_is_flag`, `ci_get_flag` and the VALUES/types `initClauseIndexing!` stores (src/os/pl-prologflag.jl): no test reads a clause-indexing flag's value
+  (`current_prolog_flag(ci_min_speedup, X)` etc.: swipl's 1.5, 0.1, 3.0, 100, 10 would be the expected values, from the oracle).
+- `cleanupForeign` (src/pl-load.jl): a no-op, nothing to mutate; no caller.
