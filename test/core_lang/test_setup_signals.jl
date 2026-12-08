@@ -1,0 +1,110 @@
+# ORIGINAL: the unit test of the pl-setup.c ports of LEFT-ROWS4 (src/pl-setup.jl); swipl's `pl_signal_handler`, `resetSignals`,
+# `initPrologStacks` and `no_local_ld` are not callable from Prolog, so the expected values are the C text's own (read at the pin
+# 18168e62): the pending word, the stacks of a fresh engine, the module table.
+# test/core_lang/test_setup_signals.jl — pl_signal_handler!, resetSignals!, no_local_ld, initPrologStacks!, get_module_setup. NOT RUN when written (edit-only lane, nothing compiled).
+using Test, LogicKernel
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+const _S = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+
+_snew() = (gd = LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
+
+@testset "pl-setup.c: pl_signal_handler! raises a PLSIG_SYNC signal pending, the sync path serves it" begin
+    gd, ld = _snew()
+    c0 = Int(ld.gc.stats.totals.collections)
+    @test ld.gc.sig_pending == 0
+    for sig in (LK.SIG_GC, LK.SIG_TUNE_GC)
+        @test (gd.signals_handlers[LK.SIGNAL_INDEX(sig)].flags & LK.PLSIG_SYNC) != 0   # the table of initSignals!
+        LK.pl_signal_handler!(gd, ld, sig)                          # dispatch_signal(sig, false): sync flag, not sync
+        @test LK.pendingGcSignal(ld, sig)                           # raised, not run
+        @test (ld.alerted & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld)
+        @test Int(ld.gc.stats.totals.collections) == c0             # no collection at the signal
+        @test LK.handleSignals(ld) >= 1                             # the sync path runs the handler
+        @test !LK.is_signalled(ld)
+    end
+    @test Int(ld.gc.stats.totals.collections) == c0 + 1             # SIG_GC's handler collected once (SIG_TUNE_GC's is a no-op here)
+
+    # without PLSIG_SYNC the handler runs at once: SIG_GC's collection happens, nothing stays pending
+    sh = gd.signals_handlers[LK.SIGNAL_INDEX(LK.SIG_GC)]
+    saved = sh.flags
+    try
+        sh.flags = saved & ~LK.PLSIG_SYNC
+        LK.pl_signal_handler!(gd, ld, LK.SIG_GC)
+        @test !LK.is_signalled(ld)
+        @test Int(ld.gc.stats.totals.collections) == c0 + 2
+    finally
+        sh.flags = saved
+    end
+
+    # another number has no handler here: refused by name (`_dispatch_gc_signal`), nothing raised
+    @test_throws LK.NotPortedError LK.pl_signal_handler!(gd, ld, LK.SIG_PROLOG_OFFSET + 20)
+    @test ld.gc.sig_pending == 0
+end
+
+@testset "pl-setup.c: resetSignals! forgets the pending signals" begin
+    gd, ld = _snew()
+    c0 = Int(ld.gc.stats.totals.collections)
+    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    LK.raiseGcSignal!(ld, LK.SIG_TUNE_GC)
+    @test ld.gc.sig_pending != 0 && LK.is_signalled(ld)
+    @test LK.resetSignals!(ld) === nothing
+    @test ld.gc.sig_pending == 0 && !LK.is_signalled(ld)
+    @test !LK.pendingGcSignal(ld, LK.SIG_GC) && !LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
+    @test LK.handleSignals(ld) == 0                                 # nothing to serve: no handler runs
+    @test Int(ld.gc.stats.totals.collections) == c0
+    @test LK.resetSignals!(ld) === nothing && ld.gc.sig_pending == 0   # idempotent on a clean engine
+end
+
+@testset "pl-setup.c: no_local_ld answers no engine" begin
+    @test LK.no_local_ld() === nothing
+end
+
+@testset "pl-setup.c: initPrologStacks! gives the engine fresh empty stacks and the limit" begin
+    gd, fresh = _snew()                                             # the constructor ran allocStacks! and emptyStacks!
+    base = (
+        fresh.gTop, fresh.lTop, fresh.exception_bin, fresh.attvar_head, fresh.fli_context,
+        fresh.local_spare, fresh.trail_size, length(fresh.trail), fresh.environment_frame,
+    )
+    ld = LK.PL_local_data{_S}(gd)
+    LK.allocGlobalCells!(ld, 4)                                     # leave it dirty: cells, term references, a limit
+    LK.PL_new_term_ref(ld)
+    LK.PL_new_term_ref(ld)
+    ld.stacks_limit = 5
+    @test LK.initPrologStacks!(ld, 1 << 24)
+    @test ld.stacks_limit == (1 << 24) ÷ 8                          # LD->stacks.limit = limit, in positions
+    got = (
+        ld.gTop, ld.lTop, ld.exception_bin, ld.attvar_head, ld.fli_context,
+        ld.local_spare, ld.trail_size, length(ld.trail), ld.environment_frame,
+    )
+    @test got == base                                               # allocStacks! then emptyStacks!: the fresh engine's state
+    @test ld.exception_term == 0 && ld.query == 0
+    @test ld.local_spare == LK.LOCAL_SPARE && ld.global_spare == LK.GLOBAL_SPARE &&
+        ld.trail_spare == LK.TRAIL_SPARE
+
+    # the engine is usable afterwards: a term reference is the first one past the base frame's
+    t = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_variable(ld, t)
+    @test LK.PL_is_variable(ld, t)
+end
+
+@testset "pl-setup.c: get_module_setup (the static get_module of \$on_signal/4)" begin
+    gd, ld = _snew()
+    name = lk_sym(_S, :lk_setup_signal_mod)
+    @test LK.isCurrentModule(gd.modules, name) === nothing
+    t = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_atom(ld, t, name)
+    m = LK.get_module_setup(gd, ld, t)                              # PL_new_module(a): created when there is none
+    @test m !== nothing
+    @test LK.isCurrentModule(gd.modules, name) === m
+    @test LK.get_module_setup(gd, ld, t) === m                      # a second call finds the same module
+    @test LK.get_module_setup(gd, ld, t) === LK.lookupModule(gd, name)
+    @test ld.exception_term == 0
+
+    # not an atom: nothing, type_error(atom, 1) raised
+    t2 = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_int64(ld, t2, 1)
+    @test LK.get_module_setup(gd, ld, t2) === nothing
+    @test ld.exception_term != 0
+end
