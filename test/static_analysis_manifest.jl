@@ -4165,6 +4165,7 @@ _manifest_tr1(T) = begin
         (LK.indirect_tagex, Tuple{T}, false),
         (LK.intern_indirect, Tuple{LK.indirect_table{T}, T, Bool}, false),
         (LK.extern_indirect, Tuple{LK.indirect_table{T}, UInt64}, false),
+        (LK.extern_indirect_no_shift, Tuple{LK.indirect_table{T}, UInt64}, false),
         (LK.trie_intern_indirect, Tuple{TR, T, Bool}, false),
         (LK.trie_deref, Tuple{LD, Int}, false),
         (
