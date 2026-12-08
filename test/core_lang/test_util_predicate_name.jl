@@ -61,13 +61,14 @@ end
     @testset "(nil) for the module under CLN_DATA" begin
         mdef = LK.lookupProcedure(_rs(:q), 1, mm).definition
         @test pn(mdef) == "mm:q/1"
+        sysdef = LK.lookupProcedure(_rs(:rational), 1, LK.MODULE_system(gd)).definition
+        @test LK.autoImport(gd, _rs(:rational), 1, db.user) === sysdef    # as test_autoload_trap.jl: now visible in `user`
+        @test pn(sysdef) == "rational/1"                          # isUserSystemPredicate: locked, visible, not cleaning
         gd.halt_cleaning = LK.CLN_DATA
         try
             @test pn(mdef) == "(nil):q/1"
             udef = LK.lookupProcedure(_rs(:foo), 0, db.user).definition
             @test pn(udef) == "foo/0"                             # `user` has no prefix, cleaning or not
-            sysdef = LK.lookupProcedure(_rs(:rational), 1, LK.MODULE_system(gd)).definition
-            @test LK.autoImport(gd, _rs(:rational), 1, db.user) === sysdef
             @test pn(sysdef) == "(nil):rational/1"                # isUserSystemPredicate is false under CLN_DATA
         finally
             gd.halt_cleaning = LK.CLN_NORMAL
