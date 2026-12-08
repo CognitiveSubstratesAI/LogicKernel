@@ -2208,6 +2208,9 @@ function _manifest_index(T)
         (LK._holds_payload, Tuple{Type{T}, Type{BigInt}}, true),
         (LK._number_alloc!, Tuple{LD}, false), (LK._number_free!, Tuple{LD, Int}, true),
         (LK.cpNumber, Tuple{LK.number, LK.number}, true),
+        (LK.freeArithLocalData, Tuple{LD}, false),               # LEFTROWS6: pl-arith.c rows
+        (LK.clearInteger, Tuple{LK.number}, false), (LK.mpz_set_num, Tuple{LK.number}, false),
+        (LK.c_signbit, Tuple{Float64}, true), (LK.c_copysign, Tuple{Float64, Float64}, true),
         (LK.moveNumber, Tuple{LK.number, LK.number}, true),
         (LK.check_float, Tuple{LD, LK.number}, false),
         (LK.check_mpq, Tuple{LK.number}, true),
