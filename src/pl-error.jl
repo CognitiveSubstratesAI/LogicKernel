@@ -233,6 +233,16 @@ function PL_error(
     return _PL_error_close!(ld, caller, fid, except, formal, swi)
 end
 
+# PORT: pl-error.c evaluation_error
+# DIVERGES: the formal is laid out with one `PL_cons_functor` (f3b-4: `PL_unify_term(formal, PL_FUNCTOR,
+# FUNCTOR_evaluation_error1, PL_ATOM, which)` on a fresh reference cannot fail here), so it is always true.
+"Put `evaluation_error(Which)` into the term reference `formal` (pl-error.c `evaluation_error`, static); true."
+function evaluation_error(ld::PL_local_data{T}, formal::term_t, which::T)::Bool where {T}
+    return PL_cons_functor(
+        ld, formal, _err_functor(ld, :evaluation_error, 1), _err_atom(ld, which)
+    )
+end
+
 """
     PL_error(ld, ERR_INSTANTIATION | ERR_AR_UNDEF | ERR_AR_OVERFLOW | ERR_AR_UNDERFLOW |
              ERR_AR_RAT_OVERFLOW) -> false
@@ -259,10 +269,7 @@ function PL_error(ld::PL_local_data{T}, id::PL_error_code)::Bool where {T}
         end
         @assert id == ERR_AR_UNDEF || id == ERR_AR_OVERFLOW || id == ERR_AR_UNDERFLOW ||
             id == ERR_AR_RAT_OVERFLOW
-        PL_cons_functor(                                # evaluation_error(formal, which)
-            ld, formal, _err_functor(ld, :evaluation_error, 1),
-            _err_atom(ld, mk_sym(T, what))
-        )
+        evaluation_error(ld, formal, mk_sym(T, what))   # evaluation_error(formal, which)
     end
     return _PL_error_close!(ld, caller, fid, except, formal, swi)
 end
@@ -751,6 +758,20 @@ end
 "The Boolean term reference `t` holds, or `nothing` after raising `type_error(bool, T)` (pl-error.c)."
 PL_get_bool_ex(ld::PL_local_data{T}, t::term_t) where {T} = PL_get_stdbool_ex(ld, t)
 
+# PORT: pl-error.c PL_get_char_ex
+# DIVERGES: returns the code, or `nothing` with the error raised (see `PL_get_char`). The Julia `PL_get_char`
+# (src/pl-string.jl, pl-privitf.c) already raises `type_error(character, C)` where it fails, as upstream's does,
+# so the `PL_error` here is the second raise: `_PL_error_open` does not overrule the pending exception.
+"The character code term reference `t` holds (`eof`: also -1), or `nothing` after raising `type_error(character, T)` (pl-error.c)."
+function PL_get_char_ex(
+    ld::PL_local_data{T}, t::term_t, eof::Bool
+)::Union{Nothing, Int} where {T}
+    c = PL_get_char(ld, t, eof)
+    c === nothing || return c
+    PL_error(ld, ERR_TYPE, mk_sym(T, :character), t)
+    return nothing
+end
+
 # PORT: pl-error.c PL_unify_bool_ex
 """
 Unify term reference `t` with the Boolean `val`: a variable gets `true` or `false`; a Boolean must
@@ -888,6 +909,52 @@ function PL_get_size_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} wh
     return nothing
 end
 
+# PORT: pl-error.c pl_get_uint64
+# DIVERGES: returns the value, or `nothing` (upstream writes `*i` and returns false); `ex` as upstream: with it false no
+# error is raised. Structured as `PL_get_size_ex`, on the WORDS: a value word's entry read as its value (`_value_term`,
+# upstream's `PL_get_number`); `mpz_to_uint64`'s three answers are the three comparisons of the bigint.
+"""
+The `uint64_t` term reference `t` holds, or `nothing`: with `ex`, after raising `domain_error(not_less_than_zero, T)`,
+`representation_error(uint64_t)` or `type_error(integer, T)` (pl-error.c).
+"""
+function pl_get_uint64(
+    ld::PL_local_data{T}, t::term_t, ex::Bool
+)::Union{Nothing, UInt64} where {T}
+    k, x, _ = _deref_loc(ld, -(t + 1))                      # Word p = valTermRef(t); deRef(p)
+    if k == DU_VALUE && isTaggedIntW(x)                     # if ( isTaggedInt(*p) )
+        valInt(x) >= 0 && return UInt64(valInt(x))          # *i = v
+        ex && PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
+        return nothing
+    end
+    if k == DU_VALUE
+        p = _value_term(ld, x)                              # PL_get_number(t, &n): no export
+        if isInteger(p)
+            if integer_is_int64(p)                          # case V_INTEGER
+                v = int64_value(p)
+                v >= 0 && return UInt64(v)
+                ex && PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
+                return nothing
+            end
+            bv = bigint_value(p)                            # case V_MPZ: mpz_to_uint64(n.value.mpz, &v)
+            if bv < 0                                       # case -1
+                ex && PL_error(ld, ERR_DOMAIN, mk_sym(T, :not_less_than_zero), t)
+            elseif bv <= typemax(UInt64)                    # case 0
+                return UInt64(bv)
+            else                                            # case 1: PL_representation_error("uint64_t")
+                ex && PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :uint64_t))
+            end
+            return nothing
+        end
+    end
+    ex && PL_error(ld, ERR_TYPE, mk_sym(T, :integer), t)
+    return nothing
+end
+
+# PORT: pl-error.c PL_get_uint64_ex
+# DIVERGES: returns the value, or `nothing` with the error raised, where upstream writes `*i`.
+"The `uint64_t` term reference `t` holds, or `nothing` after raising the error (pl-error.c; see `pl_get_uint64`)."
+PL_get_uint64_ex(ld::PL_local_data{T}, t::term_t) where {T} = pl_get_uint64(ld, t, true)
+
 # PORT: pl-error.c PL_get_list_ex
 "As `PL_get_list`; on neither a list cell nor `[]`, false after raising `type_error(list, L)` (pl-error.c)."
 function PL_get_list_ex(
@@ -925,6 +992,35 @@ function PL_get_nil_ex(ld::PL_local_data{T}, l::term_t)::Bool where {T}
     return PL_error(ld, ERR_TYPE, mk_sym(T, :list), l)
 end
 
+# PORT: pl-error.c PL_get_arg_ex
+# DIVERGES: `n` is an `Int` (upstream's `size_t`); the error's culprit is built with `PL_put_integer`, where upstream
+# uses `PL_put_uint64` (not on this base): the same integer for every `n` an `Int` holds. `PL_get_arg` (pl-fli.c: `term`
+# a compound and `0 < n <= arity`) is not ported as such; it is the check made here around `_PL_get_arg`.
+"""
+Put argument `n` (from 1) of the compound term reference `term` into `arg`; otherwise false after raising
+`domain_error(natural, N)` (pl-error.c; also for a `term` that is no compound).
+"""
+function PL_get_arg_ex(ld::PL_local_data{T}, n::Int, term::term_t, arg::term_t)::Bool where {T}
+    na = PL_get_name_arity(ld, term)                        # PL_get_arg(n, term, arg): a compound ...
+    if na !== nothing && PL_is_compound(ld, term) && n > 0 && n <= na[2]    # ... and 0 < n <= arity
+        return _PL_get_arg(ld, n, term, arg)
+    end
+    a = PL_new_term_ref(ld)
+    PL_put_integer(ld, a, n)                                # PL_put_uint64(a, n)
+    return PL_error(ld, ERR_DOMAIN, mk_sym(T, :natural), a)
+end
+
+# PORT: pl-error.c PL_get_module_ex
+# DIVERGES: returns the module, or `nothing` with the error raised, where upstream writes `*m`. `PL_get_module`
+# (pl-fli.c: `PL_get_atom` then `lookupModule`) is the two steps here.
+"The module the atom term reference `name` holds names (created if none), or `nothing` after raising `type_error(atom, Name)` (pl-error.c)."
+function PL_get_module_ex(ld::PL_local_data{T}, name::term_t) where {T}
+    a = PL_get_atom(ld, name)
+    a === nothing || return lookupModule(_query_gd(ld), a)
+    PL_error(ld, ERR_TYPE, mk_sym(T, :atom), name)
+    return nothing
+end
+
 # PORT: pl-error.c PL_type_error
 "Raise `type_error(Expected, Actual)` (pl-error.c `PL_type_error`); false."
 PL_type_error(ld::PL_local_data{T}, expected::String, actual::term_t) where {T} =
@@ -940,6 +1036,24 @@ PL_domain_error(ld::PL_local_data{T}, expected::String, actual::term_t) where {T
 "Raise `resource_error(Resource)` (pl-error.c `PL_resource_error`); false."
 PL_resource_error(ld::PL_local_data{T}, resource::String) where {T} =
     PL_error(ld, "", 0, "", ERR_RESOURCE, mk_sym(T, Symbol(resource)))
+
+# PORT: pl-error.c PL_representation_error
+# DIVERGES: the atom is made from its text and not registered (no atom garbage collector).
+"Raise `representation_error(Representation)` (pl-error.c `PL_representation_error`); false."
+PL_representation_error(ld::PL_local_data{T}, representation::String) where {T} =
+    PL_error(ld, ERR_REPRESENTATION, mk_sym(T, Symbol(representation)))
+
+# PORT: pl-error.c PL_existence_error
+# DIVERGES: the atom is made from its text and not registered (no atom garbage collector).
+"Raise `existence_error(Type, Actual)` (pl-error.c `PL_existence_error`); false."
+PL_existence_error(ld::PL_local_data{T}, type::String, actual::term_t) where {T} =
+    PL_error(ld, ERR_EXISTENCE, mk_sym(T, Symbol(type)), actual)
+
+# PORT: pl-error.c PL_permission_error
+# DIVERGES: the atoms are made from their text and not registered (no atom garbage collector).
+"Raise `permission_error(Op, Type, Obj)` (pl-error.c `PL_permission_error`); false."
+PL_permission_error(ld::PL_local_data{T}, op::String, type::String, obj::term_t) where {T} =
+    PL_error(ld, "", 0, "", ERR_PERMISSION, mk_sym(T, Symbol(op)), mk_sym(T, Symbol(type)), obj)
 
 # ── the errno-driven codes (Y1) ─────────────────────────────────────────────────────────────────
 # ORIGINAL (Y1): the Linux `errno` values that `ERR_FILE_OPERATION` and `ERR_SYSCALL` test (errno.h; the
@@ -1080,9 +1194,9 @@ end
 "How deep `printMessage` may nest before it stops calling print_message/2 (pl-error.c `OK_RECURSIVE`)."
 const OK_RECURSIVE = 10
 
-# PORT: pl-error.c printMessagev as printMessage
+# PORT: pl-error.c printMessagev
 # (swipl-devel cbf4e189, src/pl-error.c:992-1063; printMessage :992-1002 is the varargs wrapper of printMessagev,
-# and the one function here is both)
+# `printMessage` below)
 # DIVERGES: the message is a term reference holding it, laid out on the cells by the caller, where
 # upstream builds it from `PL_unify_term` arguments into `av+1` (f3b-4): `av+1` is unified with it. The
 # severity is the atom of the Symbol. `fatalError` (upstream ends the process) is a Julia `error` naming
@@ -1095,7 +1209,7 @@ Print the message term reference `msg` holds, of severity `severity` (`:warning`
 print_message/2 with the pending exception and wakeup list set aside (pl-error.c). False when that raised
 (the exception is kept); true when it printed or merely failed.
 """
-function printMessage(ld::PL_local_data{T}, severity::Symbol, msg::term_t)::Bool where {T}
+function printMessagev(ld::PL_local_data{T}, severity::Symbol, msg::term_t)::Bool where {T}
     gd = _query_gd(ld)
     pred = gd.procedures_print_message2         # PROCEDURE_print_message2
 
@@ -1158,6 +1272,13 @@ function printMessage(ld::PL_local_data{T}, severity::Symbol, msg::term_t)::Bool
 
     return rc
 end
+
+# PORT: pl-error.c printMessage
+# DIVERGES: upstream's `printMessage(severity, ...)` is the variadic wrapper of `printMessagev` (`va_start`, call,
+# `va_end`); the message is a term reference here (see `printMessagev`), so the wrapper passes it on.
+"Print the message term reference `msg` holds, of severity `severity` (pl-error.c; see `printMessagev`)."
+printMessage(ld::PL_local_data{T}, severity::Symbol, msg::term_t)::Bool where {T} =
+    printMessagev(ld, severity, msg)
 
 # PORT: pl-error.c inc_message_count as pl_inc_message_count1_va
 # (PRED_IMPL("$inc_message_count", 1, inc_message_count, 0), pl-error.c:1457-1474 at the pin)
