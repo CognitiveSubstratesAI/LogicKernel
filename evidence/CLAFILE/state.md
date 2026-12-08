@@ -67,3 +67,10 @@ are all coded or skipped (see the table): the step is complete after the commit 
   The "q2:1:3: Syntax error: End of file in quoted atom" lines are swipl's stderr of an existing differential row (not a test failure).
   New rows p01-p07 (put/1,2) and the two CLAFILE testsets passed on all three. NO source fix was needed so far.
 - (2b) `warm.sh inventory` -> docs/port_inventory.md + docs/architecture.md regenerated, port_check clean (437 files).
+- (3b) test/test_type_discipline.jl 45/45 (11m38s, exit 0). Other files exercising the touched src (named by choice: they name put_code, getStream,
+  get_stream_handle, openStream/setFileNameStream, PL_current_*; `branch-gate-files` list): test_manifest_entries 9/9, test_lint_globals 9/9,
+  test_read_positions_swipl 141/141 (x3), test_lb5_swipl 417/417 (x3), test_s2a_swipl 474/474 (x3), test_byteio_swipl 348/348 (x3): all exit 0.
+  grep SKIP/Warning/broken: 0 everywhere except test_s2a_swipl: 3 swipl "Singleton variables: [S]" warnings of the test's own temp s2a.pl (pre-existing, not a SKIP).
+- (4) swipl re-verified by hand: put/1,2 rows p01-p07 (answers match the test's expectations incl. context put/1, put/2), `nl(1.5)` -> domain_error(stream_or_alias,1.5),
+  predicate_property(system:put(_), built_in) true.  The differential rows also ran with LOGICKERNEL_REQUIRE_SWIPL=1.
+- Commit 54ff35443 (FIXED: ...). Next: `warm.sh check` again (with home/ built), then the gate evidence.
