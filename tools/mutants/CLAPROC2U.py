@@ -14,6 +14,12 @@ TARGETS = [
     "test/core_lang/test_util_clause_no.jl", "test/core_lang/test_autoload_trap.jl",
     "test/core_lang/test_wrap_swipl.jl", "test/db/test_reload_blocks_swipl.jl",
 ]
+# LEFTROWS9 rows N1-N8: `predicateName`'s summary and (nil) branches (src/pl-proc.jl) and `atom_summary` / `_text_summary` (src/pl-modul.jl, pl-util.c
+# :105, :63). Killed by test/core_lang/test_util_predicate_name.jl; the `predicateName` rows also by the files above that compare its text; `_text_summary`
+# is reached by declareModule's error context too (test_declare_destroy_swipl.jl, whose rows do not read it: TARGETS carries it by D-0238).
+TARGETS_N = TARGETS + ["test/core_lang/test_util_predicate_name.jl"]
+TARGETS_T = ["test/core_lang/test_util_predicate_name.jl", "test/core_lang/test_declare_destroy_swipl.jl"]
+M = "src/pl-modul.jl"
 P = "src/pl-proc.jl"
 MUTANTS = [
     dict(id="CLAPROC2U-C1 clauseNo numbers from 0 (KILL `the list order`)",
@@ -56,4 +62,36 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old="if def.module_ != user.index && !isUserSystemPredicate(gd, def)",
          new="if def.module_ != user.index"),
+    dict(id="CLAPROC2U-N1 _text_summary traps one character late: maxlen - 5 (KILL `atom_summary` 50 and 30 rows)",
+         file=M, targets=TARGETS_T,
+         old="        if i == maxlen - 6\n",
+         new="        if i == maxlen - 5\n"),
+    dict(id="CLAPROC2U-N2 _text_summary keeps the last four characters: n - 3 (KILL `atom_summary` 50 row)",
+         file=M, targets=TARGETS_T,
+         old="            i = n - 4\n",
+         new="            i = n - 3\n"),
+    dict(id="CLAPROC2U-N3 _text_summary keeps a text of exactly maxlen characters: <= (KILL the 50-character `atom_summary` row)",
+         file=M, targets=TARGETS_T,
+         old="    if n < maxlen && all(c -> UInt32(c) < 0x80, chars)\n",
+         new="    if n <= maxlen && all(c -> UInt32(c) < 0x80, chars)\n"),
+    dict(id="CLAPROC2U-N4 atom_summary of a blob without text asks the text (KILL `atom_summary` blob row: sym_text throws)",
+         file=M, targets=TARGETS_T,
+         old="    is_blob(name) && return \"<blob>\"",
+         new="    false && return \"<blob>\""),
+    dict(id="CLAPROC2U-N5 predicateName writes the name unsummarised (KILL `the name is summarised at 50`)",
+         file=P, targets=TARGETS_N,
+         old="return string(prefix, atom_summary(def.name, 50), \"/\", def.arity)",
+         new="return string(prefix, sym_text(def.name), \"/\", def.arity)"),
+    dict(id="CLAPROC2U-N6 predicateName writes the module's name unsummarised (KILL `the module's name is summarised at 50`)",
+         file=P, targets=TARGETS_N,
+         old="prefix = string(atom_summary(gd.modules[def.module_].atom, 50), \":\")",
+         new="prefix = string(sym_text(gd.modules[def.module_].atom), \":\")"),
+    dict(id="CLAPROC2U-N7 predicateName ignores CLN_DATA (KILL `(nil) for the module under CLN_DATA`)",
+         file=P, targets=TARGETS_N,
+         old="if def.module_ != 0 && gd.halt_cleaning != CLN_DATA",
+         new="if def.module_ != 0"),
+    dict(id="CLAPROC2U-N8 predicateName's (nil) prefix is empty (KILL both `(nil)` testsets)",
+         file=P, targets=TARGETS_N,
+         old="prefix = \"(nil):\"",
+         new="prefix = \"\""),
 ]
