@@ -857,12 +857,16 @@ const PLHOMEVAR_2 = "SWIPL"
 const PLHOMEFILE = "swipl.home"
 
 # PORT: pl-init.c findHomeFromEnvironment
-# DIVERGES: the value, or `nothing`, is the answer (no buffer); `Getenv`'s "does not fit `PATH_MAX`" refusal and `PrologPath` are the one
-# check `PrologPath` makes (`nothing` for a value of `PATH_MAX` bytes or more).
+# DIVERGES: the value, or `nothing`, is the answer (no buffer). `Getenv` (pl-os.c) answers NULL for a value of `PATH_MAX` bytes or more
+# (`l < len`): such a value counts as unset, and `PLHOMEVAR_2` is tried next, as upstream's `if ( !(home = Getenv(…)) )`.
 "The home named by `\$SWI_HOME_DIR`, else `\$SWIPL`, as a Prolog path; `nothing` when neither is set (pl-init.c)."
 function findHomeFromEnvironment()::Union{Nothing, String}
     home = getenv3(PLHOMEVAR_1)
-    home === nothing && (home = getenv3(PLHOMEVAR_2))
+    (home !== nothing && ncodeunits(home) >= PATH_MAX) && (home = nothing)       # Getenv: NULL
+    if home === nothing
+        home = getenv3(PLHOMEVAR_2)
+        (home !== nothing && ncodeunits(home) >= PATH_MAX) && (home = nothing)
+    end
     home === nothing && return nothing
     return PrologPath(home)
 end
