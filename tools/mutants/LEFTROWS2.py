@@ -9,22 +9,22 @@
 # (OS = the only file that reaches any of these functions: grepped 2026-12-08 over src/*.jl src/os/*.jl test/*.jl test/*/*.jl, the other hits of the
 # names are comments, a different `strcasecmp`/`strprefix` mention in prose, or the manifest). Every `old` was counted EXACTLY once in its file at
 # the wip/lane-leftrows2 tip by a python3 -I script (a text count, no Julia). RE-FIT any `old` that `tools/warm.sh fmt` rewraps.
-# EXPECTED SURVIVORS (a gap of the test rows, not a kill; to be ruled on from the battery's verdict, the test file is the lane's and is not edited here):
-#   * LR2-T4, LR2-T5 (`_PL__utf8_type` boundaries 255/256 and 127/128): the rows use U+00E9 and U+20AC only, no U+00FF/U+0100/U+007F/U+0080.
-#   * LR2-N4 (`utf8_strncmp` without the NUL stop): after both strings end the buffer bytes read as 0 and equal: only a vector with different bytes
-#     behind the NUL tells the two apart, and no row has one.
-#   * LR2-C5 (`strcasecmp` final difference of s2 not lowered): no row has an uppercase letter at the differing position of the SECOND string.
-#   * LR2-W2 (`wstolower` stops one character early): the last character of the `len` in the row is `x`, already lower case.
-#   * LR2-M3 (the `-2` return of `int_mbscoll` changed to 2) and LR2-M4 (the `2` changed to -2): the invalid-multibyte returns depend on the locale's
-#     encoding and are deliberately not pinned (the row's own comment).
-#   * LR2-M5 (the second string is not folded under `icase`): the rows with an uppercase second argument also compare equal/ordered without folding.
-#   * LR2-M6 (`mbscoll` folds case): every `mbscoll` row is lower case.
+# FORMER EXPECTED SURVIVORS, rows added 2026-12-08 (edit-only, NOT RUN): each is now a KILL of a row of the OS file; if the battery says
+# otherwise the row is wrong and is fixed there, not here:
+#   * LR2-T4, LR2-T5: `_PL__utf8_type` rows for U+00FF (S_LATIN), U+0100 (S_WIDE), U+007F (S_ASCII), U+0080 (S_LATIN).
+#   * LR2-N4: `utf8_strncmp(UInt8[0x61,0,0x62], .., UInt8[0x61,0,0x63], .., 3) == 0` (C returns 0 at the common NUL, pl-utf8.c line 218).
+#   * LR2-C5, LR2-C6: `strcasecmp(abc, abD) == 'c' - 'd'` and `strcasecmp(xbc, ybc) == 'x' - 'y'`.
+#   * LR2-V2 (this header named it W2 by mistake; W2 is strlwr's): the row's fourth character is now `X`, lowered by `wstolower(w, 4)`.
+#   * LR2-M3, LR2-M4: rows `int_mbscoll(UInt8[0xff,0], a) == -2` and `(a, UInt8[0xff,0]) == 2` under LC_CTYPE `C.UTF-8` (set with libc's
+#     setlocale for the rows only, restored after; the rows are skipped where the locale does not exist: there the two stay survivors).
+#   * LR2-M5: `mbscasecoll(abc, ABC) == 0` (the SECOND argument is the upper case one; wcscoll tells abc and ABC apart in every locale).
+#   * LR2-M6: `mbscoll(abc, ABC) != 0` (a folding mbscoll gives 0; wcscoll alone separates the two in every locale: C at the code, glibc at the case level).
 # NOT LISTED (each with its reason):
 #   * remove_string: a one-line no-op (`= nothing`), nothing to mutate.
 #   * store_string's `s === nothing` guard: `return s` would be the same value (nothing); the guard's body cannot differ.
 #   * int_mbscoll's buffer sizes, `mbs` and the NUL terminator of `c1`/`c2`: a mutant reads outside the buffers (undefined, not a verdict).
 #   * the loop `n -= 1` / `i += 1` increments of utf8_skip, utf8_strncmp, strprefix, and strcasecmp's NUL guard: dropping them is an endless loop, a timeout and not a kill.
-#   * the survivors above are left WITHOUT `equivalent` (as LEFTROWS6.py): they are gaps of the rows, not mutants that cannot be told apart.
+#   * none of the mutants is `equivalent`: every former survivor above is a row gap, now filled.
 # TARGETS (audit D-0238): every mutant lists every test file that exercises its mutated code (grepped 2026-12-08): only OS runs these functions;
 # test/test_type_discipline.jl (the three term types) is in every list as the neighbours'.
 OS = "test/core_text/test_os_string_utf8.jl"
@@ -43,10 +43,10 @@ MUTANTS = [
     dict(id="LR2-T3 _PL__utf8_type scans one byte past the `len` (`<=` for `<`): `aé€` with len 3 reads the euro sign (KILL OS `aé€` len 3 == S_LATIN)", file=PU, targets=TARGETS,
          old="    while i < e\n        i, chr = utf8_get_char(b, i)\n        chr > 255",
          new="    while i <= e\n        i, chr = utf8_get_char(b, i)\n        chr > 255"),
-    dict(id="LR2-T4 _PL__utf8_type: U+00FF is wide (`>=` 255) (EXPECTED SURVIVOR: no row has U+00FF, the rows use U+00E9 and U+20AC)", file=PU, targets=TARGETS,
+    dict(id="LR2-T4 _PL__utf8_type: U+00FF is wide (`>=` 255) (KILL OS `ÿ` U+00FF == S_LATIN)", file=PU, targets=TARGETS,
          old="        chr > 255 && return S_WIDE\n",
          new="        chr >= 255 && return S_WIDE\n"),
-    dict(id="LR2-T5 _PL__utf8_type: U+007F (DEL) is latin (`>=` 127) (EXPECTED SURVIVOR: no row has a code 127 or 128)", file=PU, targets=TARGETS,
+    dict(id="LR2-T5 _PL__utf8_type: U+007F (DEL) is latin (`>=` 127) (KILL OS U+007F == S_ASCII)", file=PU, targets=TARGETS,
          old="        chr > 127 && (type = S_LATIN)\n",
          new="        chr >= 127 && (type = S_LATIN)\n"),
     dict(id="LR2-T6 _PL__utf8_type: the end is the length, not the index plus the length (`e = len`): from index 2 the loop stops at once (KILL OS `xaé` from 2 len 3 == S_LATIN)", file=PU, targets=TARGETS,
@@ -82,7 +82,7 @@ MUTANTS = [
     dict(id="LR2-N3 utf8_strncmp returns 1 at a common end instead of 0 (KILL OS `abc` against `abc` with n = 10 == 0)", file=PU, targets=TARGETS,
          old="        chr1 == 0 && return 0\n",
          new="        chr1 == 0 && return 1\n"),
-    dict(id="LR2-N4 utf8_strncmp does not stop at a common NUL: it goes on to n (EXPECTED SURVIVOR: past both ends the bytes read 0 and compare equal; no row has differing bytes behind the NUL)", file=PU, targets=TARGETS,
+    dict(id="LR2-N4 utf8_strncmp does not stop at a common NUL: it goes on to n (KILL OS the NUL-then-different-bytes vectors == 0)", file=PU, targets=TARGETS,
          old="        chr1 == 0 && return 0\n",
          new="        false && return 0\n"),
     dict(id="LR2-N5 utf8_strncmp compares code points by their first BYTE: a latin and a wide character compare as bytes (KILL OS `aé` against `a€` == 0xe9 - 0x20ac)", file=PU, targets=TARGETS,
@@ -150,10 +150,10 @@ MUTANTS = [
     dict(id="LR2-C4 strcasecmp: the final difference does not lower the first string's byte (KILL OS `ABC` against `abd` == 'c' - 'd': 'C' - 'd' differs)", file=PS, targets=TARGETS,
          old="    return makeLower(_byte(s1, i)) - makeLower(_byte(s2, i))\n",
          new="    return _byte(s1, i) - makeLower(_byte(s2, i))\n"),
-    dict(id="LR2-C5 strcasecmp: the final difference does not lower the second string's byte (EXPECTED SURVIVOR: no row has an uppercase letter at the differing position of the second string)", file=PS, targets=TARGETS,
+    dict(id="LR2-C5 strcasecmp: the final difference does not lower the second string's byte (KILL OS `abc` against `abD` == 'c' - 'd')", file=PS, targets=TARGETS,
          old="    return makeLower(_byte(s1, i)) - makeLower(_byte(s2, i))\n",
          new="    return makeLower(_byte(s1, i)) - _byte(s2, i)\n"),
-    dict(id="LR2-C6 strcasecmp starts at index 2 (EXPECTED SURVIVOR: no row differs at the first byte, all start with the same letter)", file=PS, targets=TARGETS,
+    dict(id="LR2-C6 strcasecmp starts at index 2 (KILL OS `xbc` against `ybc`)", file=PS, targets=TARGETS,
          old="function strcasecmp(s1::AbstractVector{UInt8}, s2::AbstractVector{UInt8})::Int\n    i = 1\n",
          new="function strcasecmp(s1::AbstractVector{UInt8}, s2::AbstractVector{UInt8})::Int\n    i = 2\n"),
     # ── pl-string.c strlwr ──
@@ -183,7 +183,7 @@ MUTANTS = [
     dict(id="LR2-V1 wstolower goes one character past `len` (KILL OS the fifth character `Q` stays upper case after `wstolower(w, 4)`)", file=PS, targets=TARGETS,
          old="    for i in 1:len\n        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))\n",
          new="    for i in 1:(len + 1)\n        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))\n"),
-    dict(id="LR2-V2 wstolower stops one character early (EXPECTED SURVIVOR: the row's fourth character `x` is already lower case)", file=PS, targets=TARGETS,
+    dict(id="LR2-V2 wstolower stops one character early (KILL OS the fourth character `X` lowered by `wstolower(w, 4)`)", file=PS, targets=TARGETS,
          old="    for i in 1:len\n        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))\n",
          new="    for i in 1:(len - 1)\n        w[i] = Cwchar_t(_pl_tolower(Int(w[i])))\n"),
     dict(id="LR2-V3 wstolower leaves the characters unchanged (KILL OS `A Z É` -> `a z é`)", file=PS, targets=TARGETS,
@@ -196,16 +196,16 @@ MUTANTS = [
     dict(id="LR2-M2 int_mbscoll folds case when it must not (`!icase`) (KILL OS `mbscasecoll(ABC, abc) == 0`: ABC and abc are then not folded)", file=PS, targets=TARGETS,
          old="    if icase\n        wstolower(w1, l1)\n",
          new="    if !icase\n        wstolower(w1, l1)\n"),
-    dict(id="LR2-M3 int_mbscoll: an invalid first string answers 2 instead of -2 (EXPECTED SURVIVOR: the invalid-multibyte returns are locale-dependent and not pinned)", file=PS, targets=TARGETS,
+    dict(id="LR2-M3 int_mbscoll: an invalid first string answers 2 instead of -2 (KILL OS invalid first string == -2 under C.UTF-8)", file=PS, targets=TARGETS,
          old="        n1 == typemax(Csize_t) && return -2\n",
          new="        n1 == typemax(Csize_t) && return 2\n"),
-    dict(id="LR2-M4 int_mbscoll: an invalid second string answers -2 instead of 2 (EXPECTED SURVIVOR: as LR2-M3)", file=PS, targets=TARGETS,
+    dict(id="LR2-M4 int_mbscoll: an invalid second string answers -2 instead of 2 (KILL OS invalid second string == 2 under C.UTF-8)", file=PS, targets=TARGETS,
          old="        n2 == typemax(Csize_t) && return 2\n",
          new="        n2 == typemax(Csize_t) && return -2\n"),
-    dict(id="LR2-M5 int_mbscoll does not fold the second string (EXPECTED SURVIVOR: every row with an upper-case second argument orders the same unfolded in the C and the en_US collation)", file=PS, targets=TARGETS,
+    dict(id="LR2-M5 int_mbscoll does not fold the second string (KILL OS `mbscasecoll(abc, ABC) == 0`)", file=PS, targets=TARGETS,
          old="        wstolower(w2, l2)\n",
          new="        nothing\n"),
-    dict(id="LR2-M6 mbscoll folds case (`true`) (EXPECTED SURVIVOR: every mbscoll row is lower case)", file=PS, targets=TARGETS,
+    dict(id="LR2-M6 mbscoll folds case (`true`) (KILL OS `mbscoll(abc, ABC) != 0`)", file=PS, targets=TARGETS,
          old="mbscoll(s1::AbstractVector{UInt8}, s2::AbstractVector{UInt8})::Int = int_mbscoll(s1, s2, false)\n",
          new="mbscoll(s1::AbstractVector{UInt8}, s2::AbstractVector{UInt8})::Int = int_mbscoll(s1, s2, true)\n"),
     dict(id="LR2-M7 mbscasecoll does not fold case (`false`) (KILL OS `mbscasecoll(ABC, abc) == 0`)", file=PS, targets=TARGETS,
