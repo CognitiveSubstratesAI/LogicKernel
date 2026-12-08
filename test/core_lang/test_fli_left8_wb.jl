@@ -365,3 +365,15 @@ end
     ld.IO_streams[LK.SNO_PROTOCOL + 1] = nothing
     LK.Sclose(s)
 end
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────
+# PL_open_resource (pl-fli.c:5383): NOT RUN — it calls `$rc:c_open_resource/3` (boot/rc.pl), a Prolog predicate that exists only in a
+# BOOTED database with a resource archive; the testset here has no boot, so the rows are `@test_skip` (Broken in the summary, by
+# design) and state what a boot-time test must check: a missing resource gives `nothing` (C: NULL with errno ENOENT), a present one
+# a readable stream, and the foreign frame is gone either way (`PL_open_foreign_frame` after the call is the same frame depth).
+@testset "PL_open_resource (pl-fli.c:5383) NOT RUN: needs the `\$rc` module of a booted database" begin
+    gd = LK.setupProlog(_L8)
+    ld = LK.PL_local_data{_L8}(gd)
+    @test_skip LK.PL_open_resource(gd, ld, nothing, "nosuch", "", "read") === nothing
+    @test_skip LK.PL_open_resource(gd, ld, nothing, "present", "", "read") isa LK.IOSTREAM
+end
