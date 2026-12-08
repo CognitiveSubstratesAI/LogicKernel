@@ -79,6 +79,20 @@ _l6_pairs(ld, p::Int) = [
         @test LK.resortDictsInTerm(ld, t) === nothing
     end
 
+    @testset "an odd-arity compound that is not a dict is left alone (the name test)" begin
+        # h(0, 10, 9, 20, 3): laid out as a 2-pair dict whose keys 9, 3 are descending; only the functor NAME `h` keeps it as is
+        h5 = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, lk_sym(_RT, :h)), 5)
+        h = LK._alloc_compound!(ld, h5, 5)
+        for (i, v) in enumerate((0, 10, 9, 20, 3))
+            ld.gstack[h + i] = LK.consInt(Int64(v))
+        end
+        t = LK.PL_new_term_ref(ld)
+        ld.slots[t + 1] = _l6_cw(h)
+        before = ld.gstack[h:(h + 5)]
+        @test LK.resortDictsInTerm(ld, t) === nothing
+        @test ld.gstack[h:(h + 5)] == before
+    end
+
     @testset "the comparators" begin
         # d1 is ordered now: pair i (cell order) has the i-th smallest key word
         ks = [kv[1] for kv in _l6_pairs(ld, d1)]
