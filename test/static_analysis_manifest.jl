@@ -5091,6 +5091,9 @@ const _MANIFEST_LB7_FREE = (
     (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.pl_options_t}}, false),
     (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.pl_cmdline_t}}, false),
     (LK.usage_text, Tuple{}, false),
+    (LK.opt_append, Tuple{Vector{String}, String}, false),             # CLBINIT
+    (LK.opt_append, Tuple{Vector{String}, SubString{String}}, false),   # CLBINIT
+    (LK.cleanupOptListP, Tuple{Vector{String}}, false),                # CLBINIT
     (LK.defaultSystemInitFile, Tuple{String}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_init)}, false)
 )

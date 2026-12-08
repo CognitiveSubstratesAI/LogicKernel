@@ -504,6 +504,41 @@ end
     end
 end
 
+# opt_append, cleanupOptListP (pl-init.c:308-321, 929-943; CLBINIT): the option lists are `Vector{String}`; a cell is appended at the END (the
+# C loop walks to the last `next`) and holds a COPY of the string; `cleanupOptListP` leaves the list empty (`*listp = NULL`), and an empty
+# list is left as it is. Their callers: `-g`, `-l`/`-s`, `-p`, `-D` (parseCommandLineOptions) and initDefaultOptions!.
+@testset "opt_append and cleanupOptListP" begin
+    l = String[]
+    @test LK.opt_append(l, "a")
+    @test l == ["a"]
+    @test LK.opt_append(l, "b")
+    @test LK.opt_append(l, SubString("xcx", 2, 2))                  # the last at the end, a SubString copied as a String
+    @test l == ["a", "b", "c"] && l[3] isa String
+    src = String["z"]
+    LK.opt_append(l, src[1])
+    src[1] = "changed"
+    @test l[end] == "z"                                              # the copy does not follow the source
+    @test LK.cleanupOptListP(l) === nothing
+    @test isempty(l)
+    @test LK.cleanupOptListP(l) === nothing && isempty(l)            # the empty list: nothing to free
+    @test LK.opt_append(l, "again") && l == ["again"]                # usable afterwards
+    # the callers: the options a command line appends to, in order, and the defaults that clear them
+    o = LK.pl_options_t()
+    LK.opt_append(o.goals, "stale")
+    LK.opt_append(o.scriptFiles, "stale.pl")
+    LK.initDefaultOptions!(o; goal="g0")
+    @test o.goals == ["g0"] && isempty(o.scriptFiles)
+    LK.initDefaultOptions!(o)
+    @test isempty(o.goals)
+    gd2, _, left = _lb7_parse(
+        _LB7, ["-g", "g1", "-g", "g2", "-s", "s1.pl", "-l", "s2.pl", "-p", "a=b", "-Dx=1", "-D", "y=2"]
+    )
+    o2 = gd2.options
+    @test left !== nothing
+    @test o2.goals == ["g1", "g2"] && o2.scriptFiles == ["s1.pl", "s2.pl"]
+    @test o2.search_paths == ["a=b"] && o2.defines == ["x=1", "y=2"]
+end
+
 # ── hand-written rows: the static C functions (the oracle rows above pin their effect) ─────────────────────────
 
 # optcmp (pl-init.c:127-144): `-` of the word matches `_` of the option name and the other way round; the word may go on after the name
