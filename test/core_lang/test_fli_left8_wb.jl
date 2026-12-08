@@ -1,5 +1,5 @@
 # ORIGINAL: white-box rows of the pl-fli.c functions ported by LEFTROWS8 (`PL_cvt_i_char`/`schar`/`uchar`/`short`/`ushort`/
-# `int64`/`llong`/`string`/`codes`, `PL_cvt_o_string`/`codes`, `PL_unify_chars`, the wide-text functions `PL_new_atom_wchars`,
+# `int64`/`llong`/`uint64`/`ulong`/`ullong`/`string`/`codes`, `PL_cvt_o_string`/`codes`, `PL_unify_chars`, the wide-text functions `PL_new_atom_wchars`,
 # `PL_unify_wchars(_diff)`, `PL_put_wchars`, `PL_get_wchars`, `PL_get_list_nchars`/`chars`, `PL_quote`, `PL_get_term_value`) on an unbooted database
 # — no swipl-devel counterpart.
 # test/core_lang/test_fli_left8_wb.jl — swipl cannot be asked for a C call of its foreign interface, so the expected values are
@@ -145,6 +145,43 @@ end
         @test f(ld, _l8_int(ld, 1 << 40)) == 1 << 40
         @test f(ld, _l8_int(ld, typemin(Int))) == typemin(Int)
         @test f(ld, _l8_atom(ld, "a")) === nothing
+        @test _l8_formal(ld) == ("type_error", "integer")
+    end
+end
+
+"A new term reference holding the integer `v` of any size (a `BigInt` included), set through the slot."
+function _l8_big(ld, v::Integer)
+    t = LK.PL_new_term_refs(ld, 1)
+    LK.putSlotValue!(ld, t + 1, lk_gnd(_L8, v))             # term reference t is slot t + 1
+    return t
+end
+
+# pl-fli.c PL_cvt_i_uint64 = PL_get_uint64_ex(p, c) (pl-error.c); PL_cvt_i_ulong and PL_cvt_i_ullong call it (SIZEOF_LONG ==
+# SIZEOF_LONG_LONG == 8). pl-error.c: a non-negative tagged int, int64 or bigint up to 2^64-1 is the value; a negative one is
+# domain_error(not_less_than_zero, T); one past 2^64-1 is representation_error(uint64_t); anything else type_error(integer, T).
+@testset "PL_cvt_i_uint64 / ulong / ullong (pl-fli.c:1271-1321, pl-error.c PL_get_uint64_ex)" begin
+    big = BigInt(2)^64
+    for f in (LK.PL_cvt_i_uint64, LK.PL_cvt_i_ulong, LK.PL_cvt_i_ullong)
+        ld = _l8_engine()
+        @test f(ld, _l8_int(ld, 0)) === UInt64(0)
+        @test f(ld, _l8_int(ld, 42)) === UInt64(42)
+        @test f(ld, _l8_int(ld, typemax(Int))) === UInt64(typemax(Int))
+        @test f(ld, _l8_big(ld, big - 1)) === typemax(UInt64)
+        @test f(ld, _l8_big(ld, BigInt(typemax(Int)) + 1)) === UInt64(typemax(Int)) + UInt64(1)
+
+        @test f(ld, _l8_int(ld, -1)) === nothing
+        @test _l8_formal(ld) == ("domain_error", "not_less_than_zero")
+        @test f(ld, _l8_int(ld, typemin(Int))) === nothing
+        @test _l8_formal(ld) == ("domain_error", "not_less_than_zero")
+        @test f(ld, _l8_big(ld, -big)) === nothing
+        @test _l8_formal(ld) == ("domain_error", "not_less_than_zero")
+        @test f(ld, _l8_big(ld, big)) === nothing
+        @test _l8_formal(ld) == ("representation_error", "uint64_t")
+        @test f(ld, _l8_atom(ld, "a")) === nothing
+        @test _l8_formal(ld) == ("type_error", "integer")
+        t = LK.PL_new_term_refs(ld, 1)
+        @test LK.PL_put_float(ld, t, 1.5)
+        @test f(ld, t) === nothing
         @test _l8_formal(ld) == ("type_error", "integer")
     end
 end
