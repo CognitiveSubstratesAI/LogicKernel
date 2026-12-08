@@ -252,6 +252,11 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # a foreign row of `system` in the .out, so the missing count falls by 3. MEASURED 184 on wip/open-rows-1 (local warm run of this file,
 # the `PIN (_BI_KERNEL_MISSING_FOREIGN): 184` line printed on all three term types, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`
 # 184 == 187 failed before this edit). When another chain that registers put/1,2 stacks on this one, the count is derived again.
+# 187 -> 184 (CLA-PRIMS, 2026-12-08): $term_id/2, var_number/2 and $unbind_template/1 (pl-prims.c) are registered now; each has a foreign row
+# of `system` in the .out, so the missing count falls by 3. MEASURED in CI on gate/wip-claprims 4c76b877 (run 48108311459, both Julia
+# versions, all three term types): the `PIN (_BI_KERNEL_MISSING_FOREIGN): 184` line, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`:
+# 184 == 187 failed (D-0083: a count of a registration table, read from the run's own answer). Chains that register other rows stack on
+# this count: it is derived again when they are on one tree.
 # c1 STACK: value not yet measured on gate/stack-c1 (CI measures it); lane pins were measured alone and overlap on put/1,2.
 const _BI_KERNEL_MISSING_FOREIGN = 184    # measured; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
