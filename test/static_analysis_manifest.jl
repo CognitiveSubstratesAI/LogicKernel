@@ -5591,6 +5591,11 @@ _manifest_g1c(::Type{T}) where {T} = (
     (LK._dispatch_gc_signal, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.handleSignals, Tuple{LK.PL_local_data{T}}, false),
     (LK.PL_handle_signals, Tuple{LK.PL_local_data{T}}, false),
+    (LK.pl_signal_handler!, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.resetSignals!, Tuple{LK.PL_local_data{T}}, false),
+    (LK.no_local_ld, Tuple{}, true),
+    (LK.initPrologStacks!, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.get_module_setup, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK._outofstack_gc, Tuple{LK.PL_local_data{T}, Symbol}, true),
     (LK.exceptionUnwindGC, Tuple{LK.PL_local_data{T}}, false)
 )
