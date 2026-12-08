@@ -14,3 +14,8 @@ src/os/pl-prologflag.jl, test/core_lang/test_atom_api_swipl.jl, test_fli_cla_wb.
 ## Lane 2: wip/lane-leftrows2 (tip 18544d57d) — 4 commits replayed, 0 skipped, no conflict
 4b808eaba 12daab9dc 3f67fa176 18544d57d. Files: src/os/pl-string.jl, src/os/pl-utf8.jl, src/pl-string.jl, test/core_text/test_os_string_utf8.jl,
 test/static_analysis_manifest.jl, evidence/LEFTROWS2, tools/mutants/LEFTROWS2.py. Checks as above: clean. (Its state file carries one open design question.)
+
+## Lane 3: wip/lane-leftrows3 (tip 624198e64) — 8 commits replayed, 0 skipped, no conflict
+ab781adaf 967e51534 85b458e42 0a7c5a19e 135de07c6 cea5d36e7 08060691f 624198e64. Files: src/os/pl-prologflag.jl, src/pl-index.jl, src/pl-load.jl,
+src/pl-modul.jl, src/pl-op.jl, src/pl-read.jl, src/pl-setup.jl, test/core_text/test_code_class_swipl.jl, manifest, evidence/LEFTROWS3, tools/mutants/LEFTROWS3.py.
+Checks clean. Note: src/pl-setup.jl (initModules call) is touched here; leftrows7d's pl-setup commit stays out of this stack.
