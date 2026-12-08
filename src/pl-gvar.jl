@@ -12,8 +12,9 @@
 # its own and trails the assignment to it. A name nobody set calls `user:exception/3`
 # (`auto_define_gvar`, design D8).
 #
-# NOT PORTED: `destroyGlobalVars` (a thread's end), `PL_register_atom`/`PL_unregister_atom` of a name or
-# an atom value (the kernel has no atom GC), the table's `free_symbol` hook (`free_nb_linkval_symbol`),
+# NOT PORTED: `PL_register_atom`/`PL_unregister_atom` of a name or
+# an atom value (the kernel has no atom GC), the table's `free_symbol` hook (the table is a `Dict`: `free_nb_linkval_symbol!` is
+# there, never installed),
 # and `duplicate_term`'s `nshare`/`share` arguments (src/pl-copyterm.jl).
 
 # PORT: pl-gvar.c SETVAL_BACKTRACKABLE
@@ -40,6 +41,46 @@ _gvar_no_value(ld::PL_local_data{T}) where {T} = _atom_word!(ld, mk_sym(T, :no_v
 # value-table word (`STG_RESERVED`), upstream's indirect on the global stack (`STG_GLOBAL`).
 "Whether the word `w` lives on the global stack (upstream: `storage(w) == STG_GLOBAL`)."
 _gvar_on_global(w::word)::Bool = storage(w) == STG_GLOBAL || _is_vword(w)
+
+# PORT: pl-gvar.c destroyGlobalVars as destroyGlobalVars!
+# DIVERGES: the table is a `Dict` made with the local data and is emptied, not set to NULL (being empty stands for NULL, as in
+# `pl_nb_delete1_va`); `free_symbol` is not called per entry (`free_nb_linkval_symbol` is a no-op on the atoms here, and the
+# `grefs` count is set to 0 on the next line, which is what the per-entry decrements add up to). No caller yet: the thread's end
+# (pl-thread.c `freePrologThread`) is not ported. THREAD: a second
+# thread has its own `ld`, so its table is its own, as upstream's `LD->gvar.nb_vars`. GC: the frozen bar is dropped; nothing
+# else keeps a root to the emptied values (`gvars_to_term_refs`/`gc_count_gvar_refs` read this table).
+"Destroy the global variables of this thread: the table empty, no value on the global stack counted, the frozen bar 0 (pl-gvar.c)."
+function destroyGlobalVars!(ld::PL_local_data)::Nothing
+    isempty(ld.gvar_nb_vars) || empty!(ld.gvar_nb_vars)   # if ( LD->gvar.nb_vars ) { destroyHTable(...); = NULL }
+    ld.gvar_grefs = 0                                     # LD->gvar.grefs = 0
+    ld.frozen_bar = 0                                     # LD->frozen_bar = NULL (0: none)
+    return nothing
+end
+
+# PORT: pl-gvar.c free_nb_linkval_name as free_nb_linkval_name!
+# DIVERGES: `PL_unregister_atom(name)` is a no-op (the kernel has no atom GC); kept as a function so the callers read as upstream's.
+"Release a global variable's name (pl-gvar.c `free_nb_linkval_name`): nothing to do without an atom GC."
+free_nb_linkval_name!(ld::PL_local_data, name::word)::Nothing = nothing
+
+# PORT: pl-gvar.c free_nb_linkval_value as free_nb_linkval_value!
+# DIVERGES: an atom value is not unregistered (no atom GC); `isGlobalPtr(value)` is `_gvar_on_global` (a global-stack word, or a
+# value-table word, which upstream has on the global stack).
+"Release a global variable's value `value` (pl-gvar.c `free_nb_linkval_value`): a value on the global stack is no longer counted."
+function free_nb_linkval_value!(ld::PL_local_data, value::word)::Nothing
+    if _gvar_on_global(value)                       # else if ( isGlobalPtr(value) ) { LD->gvar.grefs--; }
+        ld.gvar_grefs -= 1
+    end
+    return nothing
+end
+
+# PORT: pl-gvar.c free_nb_linkval_symbol as free_nb_linkval_symbol!
+# DIVERGES: not installed as the table's `free_symbol` hook (a `Dict` has none); `destroyGlobalVars!` does not call it per entry.
+"Release one entry of the global variable table, its value then its name (pl-gvar.c `free_nb_linkval_symbol`)."
+function free_nb_linkval_symbol!(ld::PL_local_data, name::word, value::word)::Nothing
+    free_nb_linkval_value!(ld, value)               # free_nb_linkval_value((word)value)
+    free_nb_linkval_name!(ld, name)                 # free_nb_linkval_name((atom_t)name)
+    return nothing
+end
 
 # PORT: pl-gvar.c new_gvar as new_gvar!
 # DIVERGES: the table is made with the local data; the atom is not registered (no atom GC). `name` and
@@ -329,9 +370,7 @@ function pl_nb_delete1_va(
         w = lookup_gvar(ld, name)
         if w != 0
             if w != no_value
-                if _gvar_on_global(w)               # free_nb_linkval_value(w)
-                    ld.gvar_grefs -= 1
-                end
+                free_nb_linkval_value!(ld, w)
                 ld.gvar_nb_vars[name] = no_value    # updateHTable(…, ATOM_no_value)
             end
         else
