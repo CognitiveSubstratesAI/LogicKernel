@@ -1778,7 +1778,7 @@ function PL_is_blob(ld::PL_local_data{T}, t::term_t)::Union{Nothing, String} whe
     return _is_ucs_text(sym_text(a)) ? "ucs_text" : "text"
 end
 
-# ORIGINAL: pl-atom.c blob/2 as pl_blob2_va
+# PORT: pl-atom.c blob as pl_blob2_va
 # (PRED_IMPL("blob", 2, blob, 0))
 # DIVERGES: placed after the FLI it calls (pl-atom.jl is loaded before `PL_local_data`); NOT PORTED: a
 # dead blob's type (`deadBlobType`: no released blobs).
@@ -1933,7 +1933,7 @@ function pl_current_atom1_va(
     )
 end
 
-# PORT: pl-atom.c complete_atom as pl_complete_atom3_va
+# PORT: pl-atom.c $complete_atom as pl_complete_atom3_va
 # (PRED_IMPL("$complete_atom", 3, complete_atom, 0))
 # DIVERGES: `PL_get_nchars(prefix, …, CVT_ALL|CVT_EXCEPTION)` is `PL_get_text` plus the refusal of a wide
 # text, `representation_error(encoding)` for ISO Latin-1 as upstream's `PL_mb_text`; the code list is
@@ -1967,6 +1967,23 @@ function pl_complete_atom3_va(
     else
         FFALSE
     end
+end
+
+# PORT: pl-atom.c $atom_references as pl_atom_references2_va
+# (PRED_IMPL("$atom_references", 2, atom_references, 0))
+# DIVERGES: NOT in `PL_predicates_from_atom` yet: registering it moves the boot-image pin (`_BI_KERNEL_MISSING_FOREIGN`), which a later step
+# regenerates. The atom record is read off the atom word of the argument (`atomValue(ld.atoms, w)`); with no atom GC (`bump_atom_references`,
+# `PL_unregister_atom` are refusals) the count is the one `lookupBlob` gave the atom.
+"`'\$atom_references'(+Atom, -Count)`: the reference count of the atom record of `Atom` (pl-atom.c)."
+function pl_atom_references2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    PL_get_atom_ex(ld, A1) === nothing && return FFALSE     # PL_get_atom_ex(A1, &atom): the type error is raised
+    k, w, _ = _deref_loc(ld, -(A1 + 1))                     # the atom word of the argument
+    (k == DU_WORD && isAtomW(w)) || return FFALSE
+    av = atomValue(ld.atoms, w)
+    return PL_unify_integer(ld, A2, Int(ATOM_REF_COUNT(av.references))) ? FTRUE : FFALSE
 end
 
 # PORT: pl-atom.c blob_type_from_name
