@@ -23,7 +23,14 @@
   delClauseFromIndex! has no row (needs a realised index; no caller upstream) and no mutant. The draft evidence/LEFTROWS9/test_index_delete_clause.jl.draft is now superseded.
 - Test rows most likely to fail first (UNRUN): `_ix_db` (setDynamicDefinition!(def, true) on a fresh `_RDB()` proc, then `_radd!` x3); the key-0 row order of cells
   [K2, K1, 0] (new list cells go to CL_START); `addClauseBucket!` copying the var clauses into a new list (vars first, then the new clause).
-- Piece 4 (test_util_predicate_name.jl review): see the next section.
+## Piece 4: review of test/core_lang/test_util_predicate_name.jl (by reading, nothing run)
+- 50-char cut: pl-util.c text_summary loop (put char i; at i == maxlen-6 put "...", i = length-4, then i++) = first maxlen-5 chars, "...", last 3 (0-based
+  length-3..length-1); `_text_summary` has the same loop; rows 49/50/60 chars and maxlen 30 agree. Also: ASCII shorter-than-maxlen as is; "café" through the loop gives "café".
+- `def.module_ = 0`: `definition.module_::Int` (src/pl-incl.jl:985) is a non-const field of a mutable struct; module indices are 1-based (`gd.modules[i]`), so 0 is the NULL
+  of the C; the row is sound. `mk_blob(_R, UInt64(5), :stream, -3)` is the signature of src/default_term.jl:189 and the call test_blob.jl uses; `is_blob` is false for nil,
+  `sym_text(nil)` is "[]". `halt_cleaning::Int` and `CLN_DATA` exist (src/pl-global.jl). Only change: the `rational/1` autoImport row moved BEFORE `halt_cleaning = CLN_DATA`
+  (same order as test_autoload_trap.jl:349-351) so autoImport does not run in the cleanup state, and a `"rational/1"` row was added for the not-cleaning answer.
+
 
 ## Skipped
 - deleteIndexesDefinition: needs `halt` (as brief).
