@@ -26,19 +26,48 @@
 # PORT: pl-gmp.h get_rational
 "Read the integer or rational `w` (dereferenced) into `n` (pl-gmp.h `get_rational`)."
 function get_rational(w, n::number)::Nothing
-    if number_kind(w) === NUM_INTEGER
-        if integer_is_int64(w)                              # isTaggedInt(w)
-            n.i = int64_value(w)
-            n.type = V_INTEGER
-        else
-            n.mpz = bigint_value(w)                         # get_rational_no_int: V_MPZ
-            n.type = V_MPZ
-        end
+    if number_kind(w) === NUM_INTEGER && integer_is_int64(w)    # isTaggedInt(w)
+        n.i = int64_value(w)
+        n.type = V_INTEGER
     else
-        n.mpq = rational_value(w)                           # get_rational_no_int: V_MPQ
-        n.type = V_MPQ
+        get_rational_no_int(w, n)                           # the indirect: V_MPZ or V_MPQ
     end
     return nothing
+end
+
+# PORT: pl-gmp.c get_bigint
+# DIVERGES: the integer is read through the term interface (`bigint_value`), not from the limbs on the global
+# stack; the value is Julia's `BigInt`, never a read-only view, so the "no call that may relocate" caveat of the
+# C text does not arise. `w` is dereferenced, an integer of any size.
+"Read the non-inlined integer `w` into `n` as a V_MPZ number (pl-gmp.c `get_bigint`)."
+function get_bigint(w, n::number)::Nothing
+    n.type = V_MPZ
+    n.mpz = bigint_value(w)                                 # get_mpz_from_stack(p, n->value.mpz)
+    return nothing
+end
+
+# PORT: pl-gmp.c get_rational_no_int
+# DIVERGES: the integer/rational test is `number_kind` (upstream's `MP_RAT_MASK` bit of the indirect's header);
+# the value is read through the term interface, as `get_bigint`'s.
+"Read the rational `w` known not to be a tagged integer into `n`: V_MPQ, or V_MPZ for a big integer (pl-gmp.c)."
+function get_rational_no_int(w, n::number)::Nothing
+    if number_kind(w) === NUM_INTEGER                       # (*p&MP_RAT_MASK) == 0
+        get_bigint(w, n)                                    # n->type = V_MPZ; get_mpz_from_stack
+    else
+        n.type = V_MPQ                                      # get_mpq_from_stack(p, n->value.mpq)
+        n.mpq = rational_value(w)
+    end
+    return nothing
+end
+
+# PORT: pl-gmp.c get_int64
+# DIVERGES: returns `(fits, value)`, where upstream writes `*ip` and returns the flag; `w` is a term (dereferenced),
+# not a word, so `isTaggedInt` and `tagex(w) == TAGEX_INDIRECT_INT` are one `number_kind(w) === NUM_INTEGER` test.
+"The `Int64` an integer `w` is (pl-gmp.c `get_int64`): `(true, value)`, else `(false, 0)` for a non-integer or one that is too big."
+function get_int64(w)::Tuple{Bool, Int64}
+    number_kind(w) === NUM_INTEGER || return (false, Int64(0))
+    integer_is_int64(w) && return (true, int64_value(w))    # isTaggedInt(w): valInt(w)
+    return mpz_to_int64(bigint_value(w))                    # get_bigint(w, &n); mpz_to_int64(n.value.mpz, ip)
 end
 
 # PORT: pl-gmp.c get_number
@@ -129,6 +158,32 @@ function put_number(::Type{T}, n::number)::T where {T}
     f = n.f
     isnan(f) && (f = PL_nan())                              # put_double: canonical 1.5NaN
     return mk_gnd(T, f)                                     # put_double(at, n->value.f)
+end
+
+# PORT: pl-gmp.c put_int64
+# DIVERGES: returns the term (upstream writes it through `at`); every `Int64` is one value, so the overflow branch
+# (`mpz_init_set_si64`, `globalMPZ`) and the `O_BIGNUM`-less representation error cannot be taken.
+"The `Int64` `l` as a term (pl-gmp.c `put_int64`)."
+put_int64(::Type{T}, l::Int64)::T where {T} = mk_gnd(T, l)  # consInt(l), or the big integer when it does not fit
+
+# PORT: pl-gmp.c put_uint64
+# DIVERGES: returns the term (upstream writes it through `at`); the big branch is `_put_big`'s (the interim for a term
+# type without a `BigInt` payload, see there).
+"The `UInt64` `l` as a term (pl-gmp.c `put_uint64`)."
+function put_uint64(::Type{T}, l::UInt64)::T where {T}
+    if (l % Int64) >= 0                                     # (int64_t)l >= 0
+        return put_int64(T, l % Int64)
+    end
+    return _put_big(T, mpz_init_set_uint64(l))              # mpz_init_set_uint64(mpz, l); globalMPZ(at, mpz)
+end
+
+# PORT: pl-gmp.c PL_put_number
+# DIVERGES: the number's word as `_PL_put_number` lays it (`setSlotValue!`: tagged, or a value-table word); no global
+# stack to ensure, so it cannot fail.
+"Make term reference `t` hold the number `n` (pl-gmp.c `PL_put_number`)."
+function PL_put_number(ld::PL_local_data{T}, t::term_t, n::number)::Bool where {T}
+    setSlotValue!(ld, t + 1, put_number(T, n))              # put_number(&w, n); *valTermRef(t) = w
+    return true
 end
 
 # PORT: pl-gmp.c PL_unify_number
@@ -654,6 +709,39 @@ function cmpReals(n1::number, n2::number)::Int
     return CMP_NOTEQ                                        # unrecognized type?, treat as nan
 end
 
+# ── making big integers (pl-gmp.c, GMP) ─────────────────────────────────────────────────────────
+# PORT: pl-gmp.c mpz_init_set_si64
+# DIVERGES: returns the new integer where upstream initialises `mpz`; Julia's `BigInt(::Int64)` is `mpz_init_set_si`
+# on a 64-bit `long`, the branch upstream takes for SIZEOF_LONG == 8 (the 32-bit `mpz_import` path is not needed).
+"The integer `i` as a `BigInt` (pl-gmp.c `mpz_init_set_si64`)."
+mpz_init_set_si64(i::Int64)::BigInt = BigInt(i)
+
+# PORT: pl-gmp.c mpz_init_set_uint64
+# DIVERGES: returns the new integer where upstream initialises `mpz`; `mpz_init_set_ui` of the `O_GMP`, SIZEOF_LONG == 8 branch.
+"The integer `i` as a `BigInt` (pl-gmp.c `mpz_init_set_uint64`)."
+mpz_init_set_uint64(i::UInt64)::BigInt = BigInt(i)
+
+# PORT: pl-gmp.c mpz_init_max_uint
+# DIVERGES: returns the new integer where upstream initialises `mpz`.
+"The largest unsigned integer of `bits` bits, `2^bits - 1`, as a `BigInt` (pl-gmp.c `mpz_init_max_uint`)."
+function mpz_init_max_uint(bits::Int)::BigInt
+    mpz = mpz_init_set_si64(Int64(1))                       # mpz_init_set_si(mpz, 1)
+    mpz = mpz << bits                                       # mpz_mul_2exp(mpz, mpz, bits)
+    return mpz - 1                                          # mpz_sub_ui(mpz, mpz, 1)
+end
+
+# PORT: pl-gmp.c clearGMPNumber
+# DIVERGES: nothing to clear (a `number`'s big integer and rational are Julia's GC's, and none has its limbs on the
+# Prolog stacks, so `MPZ_ON_STACK` is never true); kept so the callers read as upstream's, as `clearNumber`.
+"Release the GMP storage of a number (pl-gmp.c `clearGMPNumber`): nothing, here."
+clearGMPNumber(n::number)::Nothing = nothing
+
+# PORT: pl-gmp.c ensureWritableNumber
+# DIVERGES: no big integer of a `number` is a read-only view on the Prolog stacks (`get_bigint` reads a `BigInt`), so
+# there is nothing to copy off the stack.
+"Make a number's big integers writable (pl-gmp.c `ensureWritableNumber`): they always are, here."
+ensureWritableNumber(n::number)::Nothing = nothing
+
 # ── big integers to machine integers, and the integer root (pl-gmp.c, GMP) ───────────────────────
 # PORT: pl-gmp.c mpz_to_int64
 # DIVERGES: returns `(fits, value)`, where upstream writes `*i` and returns the flag.
@@ -699,4 +787,60 @@ function mpz_root(x::BigInt, n::UInt64)::Tuple{BigInt, Bool}
         y = t
     end
     return (y, y^k == x)
+end
+
+# ── the public interface (pl-gmp.c, GMP) ─────────────────────────────────────────────────────────
+# PORT: pl-gmp.c PL_get_mpz
+# DIVERGES: returns the integer (a fresh `BigInt`), or `nothing` where upstream returns false; an `mpz_t` an argument
+# is written into has no Julia equivalent.
+"The integer term reference `t` holds, as a `BigInt` (pl-gmp.c `PL_get_mpz`); `nothing` if it holds no integer."
+function PL_get_mpz(ld::PL_local_data{T}, t::term_t)::Union{Nothing, BigInt} where {T}
+    n = number()
+    PL_get_number(ld, t, n) || return nothing               # deRef(p); isInteger(*p)
+    n.type === V_INTEGER && return mpz_init_set_si64(n.i)   # promoteToMPZNumber; mpz_set
+    n.type === V_MPZ && return copy(n.mpz)                  # mpz_set(mpz, n.value.mpz)
+    return nothing
+end
+
+# PORT: pl-gmp.c PL_get_mpq
+# DIVERGES: returns the rational (a fresh `Rational{BigInt}`), or `nothing` where upstream returns false; an `mpq_t`
+# an argument is written into has no Julia equivalent. An integer is the rational over 1.
+"The rational (or integer) term reference `t` holds, as a `Rational{BigInt}` (pl-gmp.c `PL_get_mpq`); `nothing` if none."
+function PL_get_mpq(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Rational{BigInt}} where {T}
+    PL_is_rational(ld, t) || return nothing                 # PL_is_rational(t)
+    n = number()
+    PL_get_number(ld, t, n) || return nothing               # get_rational(*p, &n)
+    if n.type === V_INTEGER
+        return Rational{BigInt}(mpz_init_set_si64(n.i), BigInt(1))      # mpq_set_si(mpq, n.value.i, 1L)
+    elseif n.type === V_MPZ
+        return Rational{BigInt}(copy(n.mpz), BigInt(1))     # mpq_set_z(mpq, n.value.mpz)
+    elseif n.type === V_MPQ
+        return Rational{BigInt}(copy(numerator(n.mpq)), copy(denominator(n.mpq)))   # mpq_set
+    end
+    return nothing
+end
+
+# PORT: pl-gmp.c PL_unify_mpz
+# DIVERGES: takes a `BigInt` where upstream takes an `mpz_t`; the number holds a copy, as upstream's `mpz_set` makes.
+"Unify term reference `t` with the integer `mpz` (pl-gmp.c `PL_unify_mpz`)."
+function PL_unify_mpz(ld::PL_local_data{T}, t::term_t, mpz::BigInt)::Bool where {T}
+    n = number()
+    n.type = V_MPZ
+    n.mpz = copy(mpz)                                       # mpz_init(n.value.mpz); mpz_set(n.value.mpz, mpz)
+    rc = PL_unify_number(ld, t, n)
+    clearNumber(n)
+    return rc
+end
+
+# PORT: pl-gmp.c PL_unify_mpq
+# DIVERGES: takes a `Rational{BigInt}` where upstream takes an `mpq_t`; the number holds a copy, as upstream's `mpq_set`
+# makes.
+"Unify term reference `t` with the rational `mpq` (pl-gmp.c `PL_unify_mpq`)."
+function PL_unify_mpq(ld::PL_local_data{T}, t::term_t, mpq::Rational{BigInt})::Bool where {T}
+    n = number()
+    n.type = V_MPQ
+    n.mpq = Rational{BigInt}(copy(numerator(mpq)), copy(denominator(mpq)))  # mpq_init; mpq_set(n.value.mpq, mpq)
+    rc = PL_unify_number(ld, t, n)
+    clearNumber(n)
+    return rc
 end

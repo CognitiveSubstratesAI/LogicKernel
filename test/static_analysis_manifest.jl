@@ -2170,12 +2170,22 @@ function _manifest_index(T)
         # V6c — arithmetic (src/pl-gmp.jl, pl-arith.jl, pl-error.jl), over DefaultTerm only, as V4a's:
         # its big results raise (the interim for Q-AR1), folded at compile time (`_holds_payload`)
         [
-            (f, Tuple{T, LK.number}, false) for f in (LK.get_rational, LK.get_number)
+            (f, Tuple{T, LK.number}, false) for f in (
+                LK.get_rational, LK.get_number, LK.get_bigint, LK.get_rational_no_int,
+            )
         ]...,
         (LK.put_mpz, Tuple{Type{T}, BigInt}, false),
         (LK._put_big, Tuple{Type{T}, BigInt}, false),
         (LK._put_big, Tuple{Type{T}, Rational{BigInt}}, false),
         (LK.put_number, Tuple{Type{T}, LK.number}, false),
+        (LK.get_int64, Tuple{T}, false),
+        (LK.put_int64, Tuple{Type{T}, Int64}, false),
+        (LK.put_uint64, Tuple{Type{T}, UInt64}, false),
+        (LK.PL_put_number, Tuple{LD, Int, LK.number}, false),
+        (LK.PL_get_mpz, Tuple{LD, Int}, false),
+        (LK.PL_get_mpq, Tuple{LD, Int}, false),
+        (LK.PL_unify_mpz, Tuple{LD, Int, BigInt}, false),
+        (LK.PL_unify_mpq, Tuple{LD, Int, Rational{BigInt}}, false),
         (LK.PL_unify_number, Tuple{LD, Int, LK.number}, false),
         (LK._unify_number_term, Tuple{LD, T, LK.number}, false),
         (LK.promoteToMPZNumber, Tuple{LK.number}, false),
@@ -6168,6 +6178,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._mpz_rootrem, Tuple{BigInt, Int}, false),
     (LK.ar_smallint, Tuple{LK.number}, false), (LK.pow64, Tuple{Int64, Int64}, true),
     (LK.mpz_to_int64, Tuple{BigInt}, false), (LK.mpz_to_uint64, Tuple{BigInt}, false),
+    (LK.mpz_init_set_si64, Tuple{Int64}, false), (LK.mpz_init_set_uint64, Tuple{UInt64}, false),
+    (LK.mpz_init_max_uint, Tuple{Int}, false),
+    (LK.clearGMPNumber, Tuple{LK.number}, false), (LK.ensureWritableNumber, Tuple{LK.number}, false),
     (LK.mpz_root, Tuple{BigInt, UInt64}, false),
     (LK.backSkipBlanks, Tuple{Vector{UInt8}, Int64, Int64}, false),
     (LK.backSkipUTF8, Tuple{Vector{UInt8}, Int64, Int64}, true),
