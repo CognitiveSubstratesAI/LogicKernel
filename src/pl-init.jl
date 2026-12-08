@@ -322,6 +322,25 @@ function find_define(
     return value
 end
 
+# PORT: pl-init.c opt_append
+# (swipl-devel 18168e62, src/pl-init.c:308-321)
+# DIVERGES (representation only): the `opt_list` (a C linked list, the string copied by `store_string`, the new cell put at the end) is a
+# `Vector{String}`; the list is passed by value (no `opt_list **`) and `push!` puts the copy at the end.
+"Append a copy of `s` at the end of the option list `l` (pl-init.c `opt_append`). True."
+function opt_append(l::Vector{String}, s::AbstractString)::Bool
+    push!(l, String(s))
+    return true
+end
+
+# PORT: pl-init.c cleanupOptListP
+# (swipl-devel 18168e62, src/pl-init.c:929-943)
+# DIVERGES (representation only): the `opt_list` is a `Vector{String}`; freeing every cell and setting `*listp = NULL` is `empty!`.
+"Free the option list `l`: it is empty afterwards (pl-init.c `cleanupOptListP`)."
+function cleanupOptListP(l::Vector{String})::Nothing
+    empty!(l)
+    return nothing
+end
+
 # PORT: pl-init.c initDefaultOptions
 # (swipl-devel cbf4e189, src/pl-init.c:1073-1092)
 # DIVERGES: `systemDefaults` are keyword arguments: `stack_limit` and `table_space` (DEFSTACKLIMIT, DEFTABLE: 1 GiB,
@@ -346,9 +365,9 @@ function initDefaultOptions!(
     o.on_error = "print"
     o.on_warning = "print"
     o.bootFrom = nothing
-    empty!(o.scriptFiles)
-    empty!(o.goals)
-    goal === nothing || push!(o.goals, goal)           # opt_append(&GD->options.goals, systemDefaults.goal)
+    cleanupOptListP(o.scriptFiles)
+    cleanupOptListP(o.goals)
+    goal === nothing || opt_append(o.goals, goal)      # opt_append(&GD->options.goals, systemDefaults.goal)
     return o
 end
 
@@ -432,7 +451,7 @@ function parseCommandLineOptions(
                 def = argv0[k + 1]
                 k += 1
             end
-            is_early_define(def) || push!(o.defines, String(def))   # setEarlyDefines() did these
+            is_early_define(def) || opt_append(o.defines, def)       # setEarlyDefines() did these
             k += 1
             continue
         end
@@ -444,7 +463,7 @@ function parseCommandLineOptions(
             elseif c == 'p'
                 k < n || return nothing
                 k += 1
-                push!(o.search_paths, String(argv0[k]))
+                opt_append(o.search_paths, argv0[k])
             elseif c == 'O'
                 cmd.optimise = true
             elseif c == 'x'
@@ -466,11 +485,11 @@ function parseCommandLineOptions(
             elseif c == 'l' || c == 's'
                 k < n || return nothing
                 k += 1
-                push!(o.scriptFiles, String(argv0[k]))
+                opt_append(o.scriptFiles, argv0[k])
             elseif c == 'g'
                 k < n || return nothing
                 k += 1
-                push!(o.goals, String(argv0[k]))
+                opt_append(o.goals, argv0[k])
             elseif c == 't'
                 k < n || return nothing
                 k += 1
