@@ -441,6 +441,14 @@ end
     h1 = LK.PL_new_term_refs(ld, 1)
     @test LK.cons_functorv(ld, h1, _cf_fd(ld, "clb_g", 1), (t3,))
     @test LK.PL_get_name_arity(ld, h1) |> x -> x !== nothing && lk_name(x[1]) == :clb_g && x[2] == 1
+    # arity 0: `setHandle(h, nameFunctor(fd))`, the functor's name as an atom, no compound (CLAB2: kills a dropped N == 0 branch)
+    fd0 = _cf_fd(ld, "clb_z", 0)
+    h0 = LK.PL_new_term_refs(ld, 1)
+    @test LK.cons_functorv(ld, h0, fd0, ())
+    @test lk_name(LK.PL_get_atom(ld, h0)) == :clb_z
+    h0b = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_functor(ld, h0b, fd0)                  # va_start; cons_functorv with no arguments
+    @test lk_name(LK.PL_get_atom(ld, h0b)) == :clb_z
     # the tuple's length is the functor's arity (upstream reads `arity` references off the va_list)
     @test_throws AssertionError LK.cons_functorv(ld, h1, fd3, (ta,))
 end
@@ -454,6 +462,12 @@ end
     # a character in 0x80..0xff is one byte (getCharsString of a 'B' string)
     LK.setSlotValue!(ld, s + 1, lk_gnd(_CF, "aé"))
     @test LK.PL_get_string(ld, s) == UInt8[0x61, 0xE9]
+    # the last Latin-1 character, 0xff, is still a 'B' string (a wide string starts above it; CLAB2: kills a `<` for the `<=` bound)
+    LK.setSlotValue!(ld, s + 1, lk_gnd(_CF, "aÿ"))
+    @test LK.PL_get_string(ld, s) == UInt8[0x61, 0xFF]
+    # the first character above it, U+0100, is wide
+    LK.setSlotValue!(ld, s + 1, lk_gnd(_CF, "aĀ"))
+    @test LK.PL_get_string(ld, s) === nothing
     # the empty string
     LK.setSlotValue!(ld, s + 1, lk_gnd(_CF, ""))
     @test LK.PL_get_string(ld, s) == UInt8[]
