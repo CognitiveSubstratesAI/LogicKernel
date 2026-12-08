@@ -106,3 +106,35 @@ Pin 18168e62. Rows: src/pl-fli.c LEFT rows (64). Another lane (wip/lane-claB b11
 - Gate agent's list: `warm.sh fmt` (re-fit the `old` strings of LEFTROWS8.py that fmt rewraps), `check` (the JET/manifest rows: `protocol` is a new exported-by-name
   symbol `LK.protocol`: check it does not clash), the test file on all three term types (`_L8` needs the BigInt/Rational-capable type: `lk_term_type(Union{...})`),
   `pkgtest_way.sh test/core_lang/test_fli_left8_wb.jl`, test_type_discipline.jl, push mutants/LEFTROWS8 at the WIP SHA.
+
+## Piece 4 (agent after piece 3; edit-only, nothing compiled, nothing run; re-derivation of the 64 rows)
+Re-derived by `# PORT: pl-fli.c <name>` markers in src/*.jl src/os/*.jl (globs) plus a read of each remaining C body: every queue row is now
+ported, marked, or in the skip list below.
+- DONE, ae8e72c6f: `PL_license` (the `GD->initialised` branch only: the kernel stores no such flag, src/pl-init.jl:782; `pre_registered` and
+  `registerForeignLicenses` have no case, DIVERGES says so), `resolveModule(gd, ld, name|nothing)`, `PL_new_nil_ref`, `in_foreign_frame`,
+  `PL_free_term_ref` (src/pl-fli.jl after PL_open_resource). Manifest rows (block LEFTROWS8), testsets in test_fli_left8_wb.jl (NOT RUN; PL_license
+  rows are `@test_skip`: needs `system:license/2` of a booted database), mutants LEFTROWS8-E1..E10 (every `old` counted once in src/pl-fli.jl;
+  PL_license has none, like PL_open_resource). 66 mutants in the file now.
+  Gate agent: `PL_free_term_ref` writes `word(builtin_atom("term_t_free"))` into the slot; `no_free_before` uses -1 for (size_t)-1 (pl-wam.jl:546);
+  `in_foreign_frame` treats a position as a slot index (`base + SIZEOF_FLIFRAME` is the first reference, as `PL_new_term_refs` hands out `lTop`).
+  The testset relies on `PL_close_foreign_frame` leaving `lTop` at the inner frame's base (pl-wam.jl:598) so `in_foreign_frame(ld, ld.lTop) == 0`.
+- No marker added for logic under another name: capability_search (abort_hook, abortHook, abort hooks) has zero hits; `_PL_get_arg` and `bindConsVal`
+  stay as decided in the first piece (same Julia functions as `_PL_get_arg_sz`, `_cell_link!`), `linkVal`/`linkValG`/`linkValNoG`/`globalizeTermRef`/`bArgVar`
+  likewise VM internals (slots, `_slot_link!`/`_slot_from_cell!`), see pl-fli.jl comments.
+- SKIPPED, reasons:
+  * `PL_get_arg_values`, `PL_get_list_slice`: REFUSED BY NAME by docs/architecture.md:8975 (owner FLI1; no swipl-compared row, the kernel registers neither).
+  * `PL_abort_hook`, `PL_abort_unhook`, `cleanAbortHooks`, `resetForeign`, `PL_initialise_hook`, `cleanupInitialiseHooks`, `initialiseForeign`: lists of C function
+    pointers hung on `LD->fli._abort_head` / `GD->foreign.initialise_head`; neither field exists in `PL_local_data`/`PL_global_data` (grep: no `abort_head`),
+    nothing calls them (resetForeign is the abort path of pl-pro.c, initialiseForeign the PL_initialise tail) and the sibling `PL_dispatch_hook` is documented
+    NOT PORTED (pl-fli.jl:2698) as the embedding step's. Adding a field to the LD/GD structs restarts the warm daemon and is not edit-only work: FLI1 / embedding.
+  * `PL_register_foreign*`, `PL_register_extensions*`, `PL_load_extensions`, `register_foreignv`, `bindExtensions`, `initForeign` (`initUCSAtoms` — the kernel's
+    UCS atoms are `lookupUCSAtom`, no init): foreign-extension registration, FLI1 (per the brief).
+  * `check_atom_t`, `check_dict_key`, `check_functor_t`, `check_term_t`, `check_user_term_t`, `in_foreign_argv`, `in_query_arguments`: the O_VALIDATE_API gate
+    (`PL_api_error`), FLI1 ("the validateAPI gate is not decided here", docs/architecture.md:8977). `in_foreign_frame` was ported because `PL_free_term_ref` needs it.
+  * `input_on_stream`: platform `poll`/`select` on a file descriptor; only `PL_dispatch` (hook form, NOT PORTED) calls it.
+  * `PL_free_blob` (`(*type->release)()`), `API_STUB` (macro): as in the first piece.
+  * `_PL_yield_address`: TH1 (as piece 3). `PL_cvt_i_ulong`/`ullong`: still wait for `PL_get_uint64_ex` (not in this base: grep finds no definition).
+- Blocked: nothing. Hooks: no block. The absence-claim hook was not hit.
+- Questions: 1. Add LD/GD fields for the abort/initialise hook lists (Vector{Function}) as a small FLI1 piece? Recommend: yes, with PL_dispatch_hook, in FLI1.
+  2. Stack with leftrows7 so ulong/ullong can land (dispatcher's order).
+- Daemon: none used (edit-only). Gate agent list as in piece 3, plus the new testsets (`PL_new_nil_ref, in_foreign_frame, PL_free_term_ref`, `resolveModule`).
