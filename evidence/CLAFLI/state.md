@@ -87,3 +87,9 @@ Run: `tools/warm.sh file test/core_lang/test_fli_cla_wb.jl` on three term types 
   left the new test file "over budget (estimate 2292 s: the file has no test/pkgtest_costs.tsv row, which is never hand-edited)": run myself:
   `tools/pkgtest_way.sh test/core_lang/test_fli_cla_wb.jl` exit 0, peak 435 MiB, "passed the way Pkg.test runs it".
 - NOT done: the pkgtest_costs.tsv row (written only by tools/pkgtest_costs.py from CI's unit-costs notices); PL_warningX and PL_print_message have manifest rows but no test row (need a booted print_message/2).
+
+## Status at the end of CLAFLI-RUN (agent 3)
+- Fix commit d8ad1c0eb on wip/cla-fli (parent 19e7b3f30, origin/main 6ef67204). This state note is the LAST commit; the gate-light marker (lk_gate_evidence.sh) covers the tree after it.
+- Green: check, test_fli_cla_wb x3 types (912), test_fli_words x3 (132), test_fli_unify_cells x3 (69), test_type_discipline (45), Pkg.test-way of the new file.
+- Not run (D-0220): static analysis (JET/Aqua/AllocCheck), bench, mutants (no TARGETS list written: new file test/core_lang/test_fli_cla_wb.jl is the one test of these functions). Not pushed.
+- Rows that cannot pass: none failing. Untested rows: PL_warningX, PL_print_message (manifest rows only). Blocked rows (unchanged): PL_cvt_set_encoding, PL_dispatch_hook, cleanupInitialiseHooks, _PL_unregister_keys.
