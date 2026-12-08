@@ -133,6 +133,16 @@ end
     ld, t = _er_engine(_ers("x"))
     @test !LK.PL_error(ld, LK.ERR_AR_UNDEF)
     @test lk_eq(_er_formal(ld), _erf("evaluation_error", _ers("undefined")))
+    # the other three codes of that branch (pl-error.c: ERR_AR_OVERFLOW -> float_overflow, ERR_AR_UNDERFLOW -> float_underflow,
+    # ERR_AR_RAT_OVERFLOW -> rational_overflow)
+    for (id, which) in (
+            (LK.ERR_AR_OVERFLOW, "float_overflow"), (LK.ERR_AR_UNDERFLOW, "float_underflow"),
+            (LK.ERR_AR_RAT_OVERFLOW, "rational_overflow"),
+        )
+        ld, t = _er_engine(_ers("x"))
+        @test !LK.PL_error(ld, id)
+        @test lk_eq(_er_formal(ld), _erf("evaluation_error", _ers(which)))
+    end
 end
 
 # printMessage / printMessagev: a method of each, the wrapper a separate function (the callers' behaviour is covered by
