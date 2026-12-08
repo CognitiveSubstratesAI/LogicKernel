@@ -55,3 +55,20 @@
 ## Commits (local, branch wip/open-rows-1, base origin/main 6ef672048)
 - 87ee45426 ADDED: put/1,2   - ace34ebf9 ADDED: '$predefine_foreign'/1   (state file committed with piece 3 note after these)
 ## Run NOTHING was run (no Julia, no daemon). Queued: warm.sh file for test_lb5_swipl.jl and test_nth_clause_swipl.jl on all three term types, warm.sh check, pkgtest_way.sh on both files, test_type_discipline.jl, inventory.
+
+## RUN (OPEN-ROWS-1-RUN, 2026-12-08) — commits 8f4ada19f (branch tip before the run) -> 5dd80e882 (run fixes) -> this note
+- Daemon: first start 11:30Z (plain slot), lost when the formatter changed const PL_predicates_from_comp (restart refused: two other daemons);
+  second start with LOGICKERNEL_WARM_THIRD=1 (ready pid 1848845), home/ built with tools/build_home.jl via warm.sh send.
+- Formatter vs origin/main (snippet, as `warm.sh fmt` diffs against HEAD): src/pl-comp.jl (the `$predefine_foreign` PL_extension row wrapped) and
+  test/db/test_nth_clause_swipl.jl reflowed; the other four changed .jl files were clean.
+- warm.sh file, all three term types, rc 0: test_lb5_swipl.jl 438/438 (60 min), test_nth_clause_swipl.jl 672/672 (17 min), test_qlf_swipl.jl (2 min),
+  test_type_discipline.jl 45/45 (11 min). Warnings in the logs are swipl's own stderr of the tests' temp programs (Redefined static procedure tlf/1, r/1 clauses not together), no SKIP.
+- test_boot_image_swipl.jl FAILED first: `missing_foreign == _BI_KERNEL_MISSING_FOREIGN` 184 == 187 on all three types (put/1,2 and '$predefine_foreign'/1 are registered now,
+  three fewer missing foreign rows): pin 187 -> 184 with a dated comment (not loosened); rerun 228/228.
+- test_r2_status.jl FAILED first: floor line 578 (>= 144) and the architecture.md block (inventory drift). `warm.sh inventory` regenerated docs/port_inventory.md and docs/architecture.md;
+  docs/r2_owners.tsv lost pred:put/1, pred:put/2 (S2a); r2_collect on the tree: 840 rows, 142 owned, 39 NO OWNER, floor 144 -> 142 with a dated comment; rerun 128/128.
+  The same two owner lines are removed on wip/cla-file (identical lines, so they merge; the floor 142 is for ONE of the chains: a stack of both is 142 as well, not 140).
+  The boot-image pin, by contrast, is derived per chain: CLAFILE's own put/1,2 change to it (if any) and this 187 -> 184 (three registrations) must be reconciled when both stack: put/1,2 count once.
+- warm.sh check PASS (1664 s; Pkg.test-way run left "over budget" by the check, so run by hand): tools/pkgtest_way.sh (LOGICKERNEL_INERT_MEM_MAX=5G, one at a time) PASSED for
+  test_r2_status (69 s), test_boot_image_swipl (650 s), test_nth_clause_swipl (985 s), test_lb5_swipl (787 s), peak <= 2.3 GB.
+- NOT run: static analysis, mutants, bench (D-0220). Gate evidence: see the marker line below.
