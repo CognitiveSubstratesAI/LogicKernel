@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel src/pl-modul.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-util.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2024, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -1289,8 +1290,13 @@ function pl_destroy_module1_va(
     return FTRUE                                        # non-existing
 end
 
-# Ported from pl-util.c text_summary and atom_summary (a file this module does not mirror, so no PORT marker).
-# Differs: a Julia string (pl-util.c returns a buffer of UTF-8); the text is `s`'s characters.
+# PORT: pl-util.c text_summary as _text_summary
+# (pl-util.c:63 at the pin 18168e62; pl-util.c is this file's second UPSTREAM header: its other rows are in src/pl-proc.jl)
+# DIVERGES: the result is a Julia `String` of `s`'s characters (upstream returns a `BUF_STACK` buffer of UTF-8, `s` itself when it
+# is ISO-Latin-1 ASCII; here a fresh `String` either way); the quoting argument `q` (`string_summary`'s `"`) is not written (the caller
+# `string_summary` is not ported: the kernel's strings are not summarised); `maxlen` is an `Int`, upstream's is unsigned (so a
+# `maxlen` below 6 would wrap there; the callers pass 30, 50 and 100). MEMORY: a fresh `String` per call, upstream's buffer is
+# reused by the next call; a second thread has its own and no GC moves it.
 "`s` itself when it is ASCII and shorter than `maxlen`; else its first characters, `...` and its last three (pl-util.c)."
 function _text_summary(s::AbstractString, maxlen::Int)::String
     chars = collect(s)
@@ -1310,6 +1316,17 @@ function _text_summary(s::AbstractString, maxlen::Int)::String
         i += 1
     end
     return String(take!(io))
+end
+
+# PORT: pl-util.c atom_summary
+# (pl-util.c:105 at the pin 18168e62)
+# DIVERGES: the atom is a term `name` (upstream's `atom_t`): a text atom (and SWI-7's `[]`, whose text is `[]`) is summarised by
+# `_text_summary`; a blob that has no text is `<blob>`, as upstream's `get_atom_text` failing and `!isNil(name)`. The result is a
+# `String` (upstream's `const char *` into a `BUF_STACK` buffer). MEMORY: as `_text_summary`.
+"The text of atom `name` for a message, at most about `maxlen` characters: `[]` for SWI-7's nil, `<blob>` for a blob without text (pl-util.c)."
+function atom_summary(name::T, maxlen::Int)::String where {T}
+    is_blob(name) && return "<blob>"                    # !get_atom_text(): `if ( isNil(name) ) return "[]"; return "<blob>"`
+    return _text_summary(sym_text(name), maxlen)        # `[]` has the text "[]": the same answer as upstream's isNil branch
 end
 
 # PORT: pl-modul.c declareModule
