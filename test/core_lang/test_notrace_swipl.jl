@@ -322,3 +322,42 @@ end
         @test _nt_swipl_lines(f, names) == _NT_PINNED
     end
 end
+
+# (src/pl-trace.jl portPrompt)
+@testset "portPrompt: the prompt of each tracer port (pl-trace.c:429-442)" begin
+    # hand-written: swipl prints these only from the tracer, which a non-interactive swipl does not enter; the strings are the C ones
+    @test LK.portPrompt(LK.CALL_PORT) == " Call:  "
+    @test LK.portPrompt(LK.REDO_PORT) == " Redo:  "
+    @test LK.portPrompt(LK.FAIL_PORT) == " Fail:  "
+    @test LK.portPrompt(LK.EXIT_PORT) == " Exit:  "
+    @test LK.portPrompt(LK.UNIFY_PORT) == " Unify: "
+    @test LK.portPrompt(LK.EXCEPTION_PORT) == " Exception: "
+    @test LK.portPrompt(LK.CUT_CALL_PORT) == " Cut call: "
+    @test LK.portPrompt(LK.CUT_EXIT_PORT) == " Cut exit: "
+    @test LK.portPrompt(LK.NO_PORT) == ""
+    @test LK.portPrompt(LK.CALL_PORT | LK.EXIT_PORT) == ""     # a mask of two ports is no port: the default arm
+    @test LK.portPrompt(LK.CUT_PORT) == ""
+    @test LK.CUT_PORT == 0xc0
+    @test LK.CALL_PORT == 1 && LK.EXCEPTION_PORT == 0x100       # pl-incl.h:2840-2849
+end
+
+# (src/pl-trace.jl set_max_len)
+@testset "set_max_len: the width of the widest key (pl-trace.c:893-897)" begin
+    i = Ref(Cint(0))
+    LK.set_max_len(i, "abc")
+    @test i[] == 3
+    LK.set_max_len(i, "ab")                                     # shorter: kept
+    @test i[] == 3
+    LK.set_max_len(i, "abc")                                    # equal: kept
+    @test i[] == 3
+    LK.set_max_len(i, "")
+    @test i[] == 3
+    LK.set_max_len(i, "/c|e|r|f|u|a goal")
+    @test i[] == 17
+    j = Ref(Cint(0))
+    LK.set_max_len(j, "é")                                 # strlen counts bytes: two for the UTF-8 of e-acute
+    @test j[] == 2
+    k = Ref(Cint(-1))                                           # (int)*i converts to size_t: -1 is the largest size, never raised
+    LK.set_max_len(k, "abc")
+    @test k[] == -1
+end
