@@ -6661,6 +6661,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.registerControlFunctors!, Tuple{LK.functors_t}, false),
     (LK.registerArithFunctors!, Tuple{LK.functors_t}, false),
     (LK.initFunctors!, Tuple{LK.functors_t}, false),
+    (LK.functor_space, Tuple{LK.functors_t}, false),
     (LK.indexFunctor, Tuple{UInt64}, true),
     (LK.valueFunctor, Tuple{LK.functors_t, UInt64}, true),
     (LK._arityFunc_, Tuple{UInt64}, true),
