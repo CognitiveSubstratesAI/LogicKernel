@@ -574,9 +574,14 @@ end
     # MEASURED 144 on wip/integ-2 at 3cb5cb99 with the generator's own r2_collect (the warm daemon, tools/r2_status.jl):
     # 840 rows, 144 owned, 39 NO OWNER; this file passed 128/128 there (local warm run). The floor sits AT that count
     # (audit D-0736 (1)): 146 on the TH1-AB tree, less the FILESEX row of the INTEG2-A block and succ/2 of INTEG2-B.
+    # 144 -> 142 (CLAFILE, 2026-12-08): two owned rows were ported and their owner lines went: the predicate rows pred:put/1 and
+    # pred:put/2 (owner S2a, seed: missing_c_preds.tsv; pl-file.jl registers them as the Edinburgh put_code/1,2 aliases,
+    # swipl: predicate_property(system:put(_), built_in) is true). docs/r2_owners.tsv loses exactly those two lines versus
+    # origin/main; no other owner line changed. MEASURED with the generator's own r2_collect on wip/cla-file (the warm
+    # daemon, snippet through tools/warm.sh send): 840 rows, 142 owned, 39 NO OWNER (144 owned and 39 NO OWNER on the base).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 144
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 142
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
