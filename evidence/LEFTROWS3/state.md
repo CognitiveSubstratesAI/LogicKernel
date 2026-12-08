@@ -1,10 +1,24 @@
 # LEFTROWS3: remaining LEFT rows, third lane (audit D-1331 row 25 / D-1332)
 
 Worktree ~/code/lk-lane-leftrows3, branch wip/lane-leftrows3, base wip/stack-c1 ec694e9b4. Edit-only: NOTHING RUN (no Julia). Pin 18168e62.
-STATE AT HAND-BACK (context cap, ~150k): the work below is UNCOMMITTED in the worktree (the commit hook blocks past the cap).
-`git status` shows src/pl-read.jl and test/static_analysis_manifest.jl modified. Next agent: review `git diff`, write the test, commit.
+STATE AT HAND-BACK (agent 2, 2026-12-08): everything below is COMMITTED on wip/lane-leftrows3 EXCEPT the test file, which the commit
+hook refuses (see BLOCKED). Commits after ab781adaf: 967e51534 (pl-index.c iargsName + PORT markers), 85b458e42 (initModules!),
+0a7c5a19e (pl-op.c doc), 135de07c6 (pl-load.c cleanupForeign). NOTHING RUN (edit-only lane).
 
-## Piece 1 (written, NOT committed): pl-read.c PL_toupper, PL_tolower, PL_totitle, $code_class
+## BLOCKED: test/core_text/test_code_class_swipl.jl cannot be committed
+The file is written (kept at ~/code/lk-lane-leftrows3-pending/test_code_class_swipl.jl, a copy in the agent scratchpad; NOT in the
+worktree, because an untracked file there blocks every commit). Committing it is refused by the absence-claim hook: line 21 of the
+file carries the phrase of the sibling tests ("the kernel's side alone (also where swipl is missing: Pkg.test)", with the word the hook
+matches), the only code-shaped subject of the claim line is `pkg`, and workflows/absence_verified/pkg already exists (a history file,
+mtime 2026-10-18, so the hook reads it as stale). The brief allows only NEW verification files; none can name `pkg`. Dispatcher's
+options: refresh that file (yours; the 2026-10-18 record is a comment about the test environment, not a port claim), then copy the
+pending file to test/core_text/ and commit (stage in one call, commit in the next: the hook reads the INDEX). runtests.jl picks the
+file up by its directory glob; no list entry. Content: 32 code points x 8 classes (swipl 10.1.20 table regenerated 2026-12-08 from the
+scratchpad generator; 40 true cells), 16 error and accepted-form rows, 18 upcase/downcase pins plus a swipl differential, titlecase rows
+(0x1c4..0x1c6, a, 1, e-acute). Risk for the gate: the `cct(C, Ks)` line format `cct(97,[id_start,id_continue]) det` is my reading of
+the driver's write_canonical output.
+
+## Piece 1 (committed ab781adaf): pl-read.c PL_toupper, PL_tolower, PL_totitle, $code_class
 - src/pl-read.jl: PL_toupper/PL_tolower/PL_totitle after PL_wcwidth (wrappers of pl_toupper/pl_tolower/pl_totitle, src/pl-umap.jl);
   pl_code_class2_va (PRED_IMPL "$code_class", 2) before the PL_predicates_from_read comment, registered in the table between
   term_string/2 and $is_named_var/1 (C order); the "LEFT TO A LATER STEP" comment no longer lists $code_class.
@@ -45,3 +59,18 @@ NOT edited here (a measured count; stacked lanes overlap): the gate agent derive
 - pl-read.c: discard_pframe, need_unlock, unlock, free_read_data, truePrologFlagNoLD: atom locking / buffers are the GC's here (rd->locked: no atom GC; architecture.md:3908); skip with that reason. $qq_open: the reader refuses quasi-quotations (pl-read.jl comment); skip.
 - pl-modul.c (cleanupModules, pl_set_prolog_hook, unallocModuleSymbol, freeLingeringDefinitions, unallocList, unallocProcedureSymbol, initModules), pl-op.c (newOperatorTable, copyOperatorSymbol, freeOperatorSymbol), pl-load.c (atom_domain_error, find_dl_entry, PL_dlsym, ...): NOT READ. pl-list.c has no queued row.
 - Note: a recursive grep over src/ is blocked by the pre-bash hook; use `src/*.jl src/os/*.jl` globs.
+
+## Agent 2: row decisions (2026-12-08), all edit-only (supersede the "NOT read" lines above)
+- pl-index.c: ci_is_flag, ci_get_flag, initClauseIndexing (initClauseIndexing! in Julia) and ciflags (CI_FLAG_NAMES) now carry `# PORT: pl-index.c`
+  and DIVERGES, the header cites pl-index.c at the pin (967e51534); iargsName is in src/pl-index.jl (String result) with a manifest row.
+  Skipped: ci_set_flag (constants; refusal at src/os/pl-prologflag.jl:1588; record workflows/absence_verified/ci_set_flag).
+  The other pl-index.c rows stay as decided in the section above (memory release, debug/maintenance, `$candidate_indexes/3`, init_dict_keys).
+- pl-modul.c: initModules is initModules! (85b458e42; setupProlog calls it). Skipped: unallocModuleSymbol, unallocList, unallocProcedureSymbol,
+  freeLingeringDefinitions, cleanupModules (memory release, the GC's); pl_set_prolog_hook (inside O_PROLOG_HOOK, which nothing at the pin defines:
+  `git grep O_PROLOG_HOOK 18168e62` shows only #ifdef uses).
+- pl-op.c: newOperatorTable, copyOperatorSymbol, freeOperatorSymbol skipped; the header says why (0a7c5a19e): the operator table is a Dict field of the
+  module record with tuple records, GC (record workflows/absence_verified/newoperatortable).
+- pl-load.c: cleanupForeign is the static build's no-op (135de07c6). Skipped, all inside `#ifndef O_STATIC_EXTENSIONS` upstream, so no code in the
+  static build the kernel follows (owner LOADER1): PL_dlopen, PL_dlerror, PL_dlsym, PL_dlclose, blocked_unload_shared_objects, atom_domain_error,
+  open_shared_object/2,3, find_dl_entry, close_shared_object/1, call_shared_object_function/2.
+- Boot-image pin: registering `$code_class/2` (ab781adaf) may lower _BI_KERNEL_MISSING_FOREIGN (still 184 in the file); the gate derives it.
