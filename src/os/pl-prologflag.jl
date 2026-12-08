@@ -2252,7 +2252,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
 
     setPrologFlag(gd, "tmp_dir", FT_ATOM, get(ENV, "TMP", "/tmp"))      # setTmpDirPrologFlag
     setPrologFlag(gd, "timezone", FT_INTEGER | FF_READONLY, _timezone_seconds())
-    setPrologFlag(gd, "cpu_count", FT_INTEGER, Sys.CPU_THREADS)         # setOSPrologFlags
+    setOSPrologFlags(gd)                                                # cpu_count
 
     # the flags that hold a term: records, made in a local data of their own
     ld = _bare_local_data(gd)                           # (no stream: the template holds none)

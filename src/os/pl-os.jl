@@ -774,3 +774,40 @@ function RemoveTemporaryFiles(gd::PL_global_data)::Nothing
     end
     return nothing
 end
+
+# ── LEFTROWS7: the features, memory and error-text rows of pl-os.c ───────────────────────────────────────────────────────────
+
+# PORT: pl-os.c OsError
+# DIVERGES: `errno` is an argument (the zero-argument method reads Julia's `Libc.errno()`, the calling task's); the text is a
+# `String`, where upstream returns a `char *` into `strerror`'s buffer.
+"The text of the OS error `errno` (pl-os.c: `strerror(errno)`)."
+OsError(errno::Int)::String = Base.Libc.strerror(errno)
+OsError()::String = OsError(Int(Libc.errno()))
+
+# PORT: pl-os.c CpuCount
+# DIVERGES: `Sys.CPU_THREADS` (libuv's count of the online processors, as `sysconf(_SC_NPROCESSORS_ONLN)` answers it) is the
+# number, where upstream calls `sysconf`; the `/proc/cpuinfo` and the `return 0` branches of other builds stay out.
+"The number of processors online (pl-os.c)."
+CpuCount()::Int = Sys.CPU_THREADS
+
+# PORT: pl-os.c setOSPrologFlags
+# DIVERGES: the database is an argument; `PL_set_prolog_flag("cpu_count", PL_INTEGER, n)` is `setPrologFlag` on its table.
+"Define the flag `cpu_count` when the processor count is known: more than 0 (pl-os.c)."
+function setOSPrologFlags(gd::PL_global_data)::Nothing
+    cpu_count = CpuCount()
+    cpu_count > 0 && setPrologFlag(gd, "cpu_count", FT_INTEGER, cpu_count)
+    return nothing
+end
+
+# PORT: pl-os.c UsedMemory
+# DIVERGES: upstream returns `getrusage`'s `ru_idrss` when non-zero (always 0 on Linux), else `heapUsed()` (pl-alloc.c), the C heap in
+# use, which Julia cannot tell: 0, the answer swipl gives without `malloc` statistics (see `qp_statistics`, src/pl-prims.jl).
+"The memory in use (pl-os.c); 0."
+UsedMemory()::Int = 0
+
+# PORT: pl-os.c FreeMemory
+# DIVERGES: upstream reads `getrlimit(RLIMIT_DATA)` and returns `(uintptr_t)-1` for `RLIM_INFINITY`, else the limit less `UsedMemory()`;
+# no `getrlimit` here (a new `ccall` would need an entry in test/test_type_discipline.jl's allowlist): the unlimited answer, -1 as an
+# `Int`, which is what swipl 10.1.20 gives on Linux with the default limit.
+"The memory still free (pl-os.c); -1, unlimited."
+FreeMemory()::Int = -1

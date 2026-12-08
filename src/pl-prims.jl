@@ -4722,8 +4722,8 @@ function qp_statistics(ld::PL_local_data{T}, key::Symbol, v::Vector{Int64})::Int
         st.last_walltime = wt
         return 2
     elseif key === :memory || key === :core
-        v[1] = 0                                # UsedMemory()
-        v[2] = -1                               # FreeMemory()
+        v[1] = UsedMemory()
+        v[2] = FreeMemory()
         return 2
     elseif key === :stacks
         v[1] = _used_stack(ld, :global)
