@@ -14,3 +14,26 @@
 - No type/thread/memory divergence (same body as put_code).
 - Queued run: `tools/warm.sh file test/core_lang/test_lb5_swipl.jl` on all three term types; `tools/warm.sh check`; then
   `tools/pkgtest_way.sh test/core_lang/test_lb5_swipl.jl`.
+
+## Piece 2: '$predefine_foreign'/1 (pl-comp.c:5268-5285)
+- NOT on main before this piece (git grep "predefine" in src test boot packages: only unrelated comments; docs/r2_upstream.tsv:166 lists it).
+- C path established: pl-comp.c:5277 `get_procedure(A1, &proc, 0, GP_NAMEARITY|GP_DEFINE)` then `set(proc->definition, P_FOREIGN)`; the only
+  caller is library/qsave.pl:787 (`'$add_directive_wic'('$predefine_foreign'(M:Name/Arity))`, a saved state). The definition gets P_FOREIGN
+  and NO function and the supervisor is untouched: pl-supervisor.c:235 undefSupervisor returns NULL when PROC_DEFINED is set
+  (P_FOREIGN is in PROC_DEFINED, src/pl-incl.jl:269 as upstream), so createSupervisor falls to staticSupervisor, a predicate with no
+  clauses: the call FAILS (no existence error). Julia: the same functions (pl-supervisor.jl:152 undefSupervisor, :301 createSupervisor);
+  `'$get_predicate_attribute'(_, foreign, V)` reads the flag (pl-proc.jl:3149), `number_of_clauses` fails for P_FOREIGN (pl-proc.jl:3156).
+- Measured on swipl 10.1.20 (the pin is 11.1.0-dev; same C): `'$predefine_foreign'(user:foo/1)` true; foreign(1); defined(1); no number_of_clauses;
+  `foo(1)` FAILS; `(_)` instantiation_error(context system:'$predefine_foreign'/1); `pf/x` type_error(integer,x); `atom_length/2`
+  permission_error(modify,static_procedure,atom_length/2); second call true; assertz on it permission_error (context assertz/1).
+- Coded: `pl_predefine_foreign1_va` (src/pl-comp.jl after pl_compile_predicates1_va), registered in PL_predicates_from_comp after
+  compile_predicates/1 (flags PL_FA_TRANSPARENT|VARARGS, upstream's). DIVERGES (declared in the header): the unqualified context module
+  is `user` (as compile_predicates/1). No type/thread/memory divergence beyond that (a plain flag write, as upstream's `set`).
+- UNVERIFIED on the kernel (never run): the rows' kernel answers; in particular `get_functor`'s answer for a bare atom (p08), the
+  context term of the errors, and whether the static supervisor of an empty foreign-flagged definition fails as swipl's does (p01/p02).
+- Manifest row after pl_compile_predicates1_va; test: ONE differential block in test/db/test_nth_clause_swipl.jl: rows p01-p08, p10
+  (live swipl comparison, as the file's other rows) + error-kind counts bumped (instantiation 6->7, type 11->12, permission 14->16)
+  + two assertions on swipl's own p01/p07 lines.
+- Queued: `tools/warm.sh file test/db/test_nth_clause_swipl.jl` on all three term types; `tools/warm.sh check`;
+  `tools/pkgtest_way.sh test/db/test_nth_clause_swipl.jl`; the boot-image/registration tests that count registered predicates
+  (test/db/test_boot_image_swipl.jl, test_qlf) with the same.

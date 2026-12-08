@@ -367,6 +367,30 @@ const _CASES = [
         "k06",
         "'\$set_predicate_attribute'(kc6(_), dynamic, true), '\$set_predicate_attribute'(kc6(_), clausable, true), assertz(kc6(1)), '\$get_predicate_attribute'(kc6(_), clausable, A), clause(kc6(X), true), R = A-X"
     ),
+    # ---- '$predefine_foreign'/1 (pl-comp.c:5277, OPEN-ROWS-1; its one caller is library/qsave.pl:787, a saved state's directive): P_FOREIGN is set
+    # on the definition WITHOUT a foreign function and the supervisor is left alone. swipl: the call succeeds, the predicate is `foreign` and
+    # `defined` (`$get_predicate_attribute`: 1), has no clauses (number_of_clauses fails) and CALLING IT FAILS (no existence error: p01 p02 p07); an unbound or ill-typed
+    # PI raises instantiation_error / type_error(integer, x) with the context `system:'$predefine_foreign'/1` (p03 p04); a system
+    # predicate is refused with permission_error(modify, static_procedure, atom_length/2) (p05); a second call is true again (p06);
+    # assertz on it is a permission_error with the context of assertz/1 (p10); a bare atom is read as a name (p08).
+    (
+        "p01",
+        "ex('\$predefine_foreign'(user:pf1/1), R0), ( '\$get_predicate_attribute'(user:pf1(_), foreign, F) -> R1 = foreign(F) ; R1 = nf ), ( catch(pf1(1), _, fail) -> R2 = succeeds ; R2 = fails ), R = R0-R1-R2"
+    ),
+    ("p02", "ex('\$predefine_foreign'(pf2/0), R0), ( pf2 -> R1 = yes ; R1 = no ), R = R0-R1"),
+    ("p03", "ex('\$predefine_foreign'(_), R)"),
+    ("p04", "ex('\$predefine_foreign'(pf4/x), R)"),
+    ("p05", "ex('\$predefine_foreign'(atom_length/2), R)"),
+    (
+        "p06",
+        "ex('\$predefine_foreign'(pf6/1), R0), ex('\$predefine_foreign'(pf6/1), R1), R = R0-R1"
+    ),
+    (
+        "p07",
+        "ex('\$predefine_foreign'(pf7/1), R0), ( '\$get_predicate_attribute'(pf7(_), defined, D) -> R1 = defined(D) ; R1 = undef ), ( '\$get_predicate_attribute'(pf7(_), number_of_clauses, N) -> R2 = hasn(N) ; R2 = non ), R = R0-R1-R2"
+    ),
+    ("p08", "ex('\$predefine_foreign'(pf8), R)"),
+    ("p10", "ex('\$predefine_foreign'(pf10/1), R0), ex(assertz(pf10(1)), R1), R = R0-R1"),
     # LAST: nothing follows
     ("z01", "R = last")
 ]
@@ -532,16 +556,16 @@ _swipl() = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("sw
             @test only(filter(l -> startswith(l, "t_$id "), sw)) != pin
         end
         # not a vacuous agreement: swipl's own lines hold each kind of answer (a guard that fails on an empty side)
-        # measured on swipl 10.1.19 (2026-10-29): domain c09; existence c06 c07 c20 c22 c27 c28; instantiation c11 c12 c15;
+        # measured on swipl 10.1.19 (2026-10-29; the p rows 2026-12-08 on 10.1.20: instantiation p03, type p04, permission p05 p10): domain c09; existence c06 c07 c20 c22 c27 c28; instantiation c11 c12 c15;
         # type c08 c10 c13 c14 c24 c25 c26 n10 n24; permission c01 c02 c04 c05 c15 c16 c17 c19 c22 (the assertz after a compile);
         # instantiation also n08 g18 g20; type also g17 g19 ('$get_clause_attribute'/3)
         # permission also t02 t03 t06 t09 t17 ('$set_predicate_attribute'(_, thread_local, _))
 
         @test count(l -> occursin(_codes("domain_error"), l), sw) == 1
         @test count(l -> occursin(_codes("existence_error"), l), sw) == 6
-        @test count(l -> occursin(_codes("instantiation_error"), l), sw) == 6
-        @test count(l -> occursin(_codes("type_error"), l), sw) == 11
-        @test count(l -> occursin(_codes("permission_error"), l), sw) == 14
+        @test count(l -> occursin(_codes("instantiation_error"), l), sw) == 7
+        @test count(l -> occursin(_codes("type_error"), l), sw) == 12
+        @test count(l -> occursin(_codes("permission_error"), l), sw) == 16
         @test any(l -> startswith(l, "t_c03 ") && occursin(_codes("ok"), l), sw)
         @test any(
             l -> startswith(l, "t_c18 ") && occursin("i1", l) && occursin("i2", l), sw
@@ -554,6 +578,19 @@ _swipl() = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("sw
             l -> startswith(l, "t_k05 ") && occursin("i1", l) && occursin("i0", l), sw
         )
         @test any(l -> startswith(l, "t_c23 ") && occursin(_codes("true"), l), sw)                  # an EMPTY dynamic predicate: assertz still works
+        # '$predefine_foreign'/1: swipl's p01 answer holds the three words of the call path (foreign, and the call FAILS), p07 `defined` and no clauses
+        @test any(
+            l ->
+                startswith(l, "t_p01 ") && occursin(_codes("foreign"), l) &&
+                occursin(_codes("fails"), l) && !occursin(_codes("succeeds"), l),
+            sw
+        )
+        @test any(
+            l ->
+                startswith(l, "t_p07 ") && occursin(_codes("defined"), l) &&
+                occursin(_codes("non"), l),
+            sw
+        )
         # nth_clause/3: the enumeration answers 1,2,3; the erased reference finds nothing; a non-integer index still enumerates (the
         # unify results are ignored upstream); the reference gives back the index and the (unqualified) head
         @test any(

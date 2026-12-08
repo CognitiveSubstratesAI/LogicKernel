@@ -4754,6 +4754,24 @@ function pl_compile_predicates1_va(
     return PL_get_nil_ex(ld, tail) ? FTRUE : FFALSE
 end
 
+# PORT: pl-comp.c predefine_foreign as pl_predefine_foreign1_va
+# (PRED_IMPL("$predefine_foreign", 1, predefine_foreign, PL_FA_TRANSPARENT)) — pl-comp.c:5277-5285
+# DIVERGES: `get_procedure(A1, &proc, 0, GP_NAMEARITY|GP_DEFINE)` is `get_procedure` (src/pl-proc.jl), which returns the procedure; the
+# unqualified context module is `user` (the transparent context is not ported), as in compile_predicates/1 above. Only
+# library/qsave.pl calls it (a saved state's directive): it marks a definition foreign WITHOUT a foreign function and leaves its
+# supervisor as it is, so a call reaches the static supervisor of a predicate with no clauses and fails (swipl: `foo(1)` after
+# `'$predefine_foreign'(user:foo/1)` fails, `predicate_property(user:foo(_), foreign)` holds).
+"`'\$predefine_foreign'(:Name/Arity)` (pl-comp.c): mark a predicate foreign without giving it a function (qsave_program/2's directive)."
+function pl_predefine_foreign1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    proc = get_procedure(gd, ld, PL__t0, GP_NAMEARITY | GP_DEFINE)
+    proc === nothing && return FFALSE
+    proc.definition.flags |= P_FOREIGN                             # set(proc->definition, P_FOREIGN)
+    return FTRUE
+end
+
 # PORT: pl-comp.c BeginPredDefs as PL_predicates_from_comp
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
 # (c:9202-9232); `META` is `PL_FA_TRANSPARENT` (c:9199) and `PRED_DEF` ors in `PL_FA_VARARGS`.
@@ -4778,6 +4796,9 @@ const PL_predicates_from_comp = (
         1,
         pl_compile_predicates1_va,
         PL_FA_TRANSPARENT | PL_FA_VARARGS
+    ),
+    PL_extension(
+        "\$predefine_foreign", 1, pl_predefine_foreign1_va, PL_FA_TRANSPARENT | PL_FA_VARARGS
     ),
     PL_extension(                                   # PRED_SHARE("clause", 2, clause, META|NDET|PL_FA_CREF|PL_FA_ISO)
         "clause", 2, pl_clauseva_va,
