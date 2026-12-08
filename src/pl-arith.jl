@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel src/pl-arith.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-arith.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-gmp.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-inline.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-os.c @ 18168e629eab
@@ -43,6 +44,12 @@
 
 # ── the pooled numbers (the kernel's C stack) ────────────────────────────────────────────────────
 # A number from the local data's pool, above those in use; `_number_free!` releases the newest `k`.
+# PORT: pl-arith.c growArithStack
+# DIVERGES: the stack is `ld.arith_numbers` (a Vector, grown by `push!`, one number at a time, where
+# upstream's `PL_realloc` doubles a block of 16 `number`s) and the pushed number is the pooled record
+# at `ld.arith_top` (`pushArithStack`'s `top++`), not a pointer into the block. MEMORY: the pool is the
+# local data's, so a second thread has its own and nothing is shared; the vector is Julia's GC's, which
+# upstream's `freeArithLocalData` frees by hand.
 function _number_alloc!(ld::PL_local_data)::number
     ld.arith_top += 1
     if ld.arith_top > length(ld.arith_numbers)
@@ -56,8 +63,22 @@ function _number_free!(ld::PL_local_data, k::Int)::Nothing
     return nothing
 end
 
-# PORT: pl-arith.c cpNumber
-"Copy number `from` into `to` (pl-arith.c `cpNumber`): the fields, the values shared (immutable)."
+# PORT: pl-arith.c freeArithLocalData
+# DIVERGES: MEMORY: the pool (`ld.arith_numbers`, upstream's `arith.stack.base`) and the Mersenne twister
+# state (`ld.random_state`, upstream's `arith.random.state`, empty = not `initialised`) are emptied, where
+# upstream `PL_free`s the stack and `gmp_randclear`s the state; the vectors' memory is Julia's GC's. THREAD:
+# touches only the local data it is given, so it is safe for a thread's own at its end. Nothing calls it
+# yet: the kernel has no `freeLocalData` (pl-setup.c) counterpart.
+"Free the arithmetic part of a local data (pl-arith.c `freeArithLocalData`): the number pool and the random state."
+function freeArithLocalData(ld::PL_local_data)::Nothing
+    empty!(ld.arith_numbers)                                # PL_free(ld->arith.stack.base)
+    ld.arith_top = 0
+    empty!(ld.random_state)                                 # gmp_randclear; random.initialised = false
+    return nothing
+end
+
+# PORT: pl-gmp.c cpNumber
+"Copy number `from` into `to` (pl-gmp.c `cpNumber`): the fields, the values shared (immutable)."
 function cpNumber(to::number, from::number)::Nothing
     to.type = from.type
     to.i = from.i
@@ -593,7 +614,7 @@ function ar_divide(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     (promoteToFloatNumber(ld, n1) && promoteToFloatNumber(ld, n2)) || return false
     # separate zero-div case from general overflow, Note: sign_f(nan)=0
     if n2.f == 0.0 && sign_f(n1.f) != 0
-        return check_zero_div(ld, signbit(n1.f) == signbit(n2.f) ? 1 : -1, r, "/", 2)
+        return check_zero_div(ld, c_signbit(n1.f) == c_signbit(n2.f) ? 1 : -1, r, "/", 2)
     end
     r.f = n1.f / n2.f
     r.type = V_FLOAT
@@ -709,6 +730,29 @@ function ar_div(ld::PL_local_data{T}, n1::number, n2::number, r::number)::Bool w
     return true
 end
 
+# PORT: pl-arith.c signbit as c_signbit
+# DIVERGES: TYPE: `Float64` only (the C takes a `double`). Upstream compiles its own `signbit()` only
+# `#ifndef HAVE_SIGNBIT`, else libc's; here it is always the bit test, which is the same on IEEE754
+# (the sign bit of the 64-bit pattern: `-0.0` and a NaN with the bit set are negative).
+# THREAD: a pure function, no state, safe on a second thread; MEMORY: nothing is allocated, GC has
+# nothing to do.
+"The sign bit of the double `f` (pl-arith.c `signbit`): true for a negative number, `-0.0` and a NaN with the bit set."
+c_signbit(f::Float64)::Bool = reinterpret(Int64, f) < 0
+
+# PORT: pl-arith.c copysign as c_copysign
+# DIVERGES: TYPE: `Float64` only; as `c_signbit`, upstream's own `copysign()` is compiled only where
+# libc has none (`#ifndef copysign`). THREAD: a pure function, safe on a second thread; MEMORY: no
+# allocation, nothing for GC.
+"The magnitude of `x` with the sign of `y` (pl-arith.c `copysign`): `x`'s sign bit is replaced by `y`'s."
+function c_copysign(x::Float64, y::Float64)::Float64
+    smask = UInt64(1) << 63
+    ux = reinterpret(UInt64, x)
+    uy = reinterpret(UInt64, y)
+    ux &= ~smask
+    ux |= (uy & smask)
+    return reinterpret(Float64, ux)
+end
+
 # PORT: pl-arith.c ar_signbit
 "The sign bit of `n` (pl-arith.c): -1 if it is set (a negative number, `-0.0`), else 1."
 function ar_signbit(n::number)::Int
@@ -716,7 +760,7 @@ function ar_signbit(n::number)::Int
     t === V_INTEGER && return n.i < 0 ? -1 : 1
     t === V_MPZ && return sign(cmp(n.mpz, 0)) < 0 ? -1 : 1  # mpz_sgn
     t === V_MPQ && return sign(cmp(numerator(n.mpq), 0)) < 0 ? -1 : 1  # mpq_sgn
-    return signbit(n.f) ? -1 : 1                            # V_FLOAT
+    return c_signbit(n.f) ? -1 : 1                          # V_FLOAT
 end
 
 # PORT: pl-arith.c ar_sign
@@ -747,7 +791,7 @@ function ar_copysign(n1::number, n2::number, r::number)::Bool
         if isnan(n1.f)
             r.f = const_nan
         else
-            r.f = copysign(n1.f, n2.f)
+            r.f = c_copysign(n1.f, n2.f)
         end
         r.type = V_FLOAT
     else
@@ -762,7 +806,7 @@ end
 
 # PORT: pl-arith.c is_min_zero
 "Whether `n` is the float -0.0 (pl-arith.c)."
-is_min_zero(n::number)::Bool = n.type === V_FLOAT && n.f == 0.0 && signbit(n.f)
+is_min_zero(n::number)::Bool = n.type === V_FLOAT && n.f == 0.0 && c_signbit(n.f)
 
 # PORT: pl-arith.c ar_max
 "`max/2` (pl-arith.c `ar_max`): a NaN argument gives a NaN, and -0.0 < 0.0."
@@ -990,7 +1034,7 @@ function ar_abs(n1::number, r::number)::Bool
         r.type = V_MPQ
         r.mpq = abs(n1.mpq)                                 # mpq_abs
     else                                                    # V_FLOAT
-        if signbit(n1.f)
+        if c_signbit(n1.f)
             r.f = -n1.f
         else
             r.f = n1.f
@@ -1121,7 +1165,7 @@ function ar_float_fractional_part(ld::PL_local_data, n1::number, r::number)::Boo
         r.mpq = n1.mpq - Rational{BigInt}(ip, BigInt(1))    # mpq_sub
         return true
     end
-    r.f = copysign(modf(n1.f)[1], n1.f)                     # V_FLOAT
+    r.f = c_copysign(modf(n1.f)[1], n1.f)                   # V_FLOAT
     r.type = V_FLOAT
     return check_float(ld, r)
 end
@@ -1827,6 +1871,19 @@ function ar_smallint(n::number)::Tuple{Bool, Int}
     return (false, 0)
 end
 
+# PORT: pl-arith.c mpz_set_num
+# DIVERGES: TYPE: returns the `BigInt` where upstream sets an `mpz_t` the caller passes in (a `BigInt`
+# is an immutable value to share, there is no `mpz` to set in place); the callers `mpq_numref`/`mpq_denref`
+# become the two operands of the `//` that follows. An argument that is no integer is upstream's
+# `assert(0)`, here an `error`. THREAD: no state, safe on a second thread; MEMORY: a V_MPZ's value is
+# shared, not copied, and Julia's GC owns it (upstream's `mpz_set` copies the limbs and `clearNumber` frees).
+"The integer value of the number `n` as a `BigInt` (pl-arith.c `mpz_set_num`): a `V_MPZ` or a `V_INTEGER`."
+function mpz_set_num(n::number)::BigInt
+    n.type === V_MPZ && return n.mpz                        # mpz_set
+    n.type === V_INTEGER && return BigInt(n.i)              # mpz_init_set_si64
+    return error("mpz_set_num: not an integer number")      # assert(0)
+end
+
 # PORT: pl-arith.c pow64
 # DIVERGES: returns `(ok, m^n)`.
 "`m^n` of `int64_t`s by repeated squaring (pl-arith.c `pow64`): `(false, 0)` on overflow."
@@ -1909,7 +1966,7 @@ function _ar_pow_doreal(
 )::Bool
     # `signbit(n1->value.f)` of upstream reads a float where one is the zero base this matters for
     zero_div_sign =
-        if (n2.type === V_INTEGER && !ar_even(n2) && n1.type === V_FLOAT && signbit(n1.f))
+        if (n2.type === V_INTEGER && !ar_even(n2) && n1.type === V_FLOAT && c_signbit(n1.f))
             -1
         else
             1
@@ -1946,8 +2003,8 @@ function _ar_pow_mpq_int(
     nd.mpz = denominator(n1.mpq)
     rc = false
     if ar_pow(ld, nr, nexp, nrp) && ar_pow(ld, nd, nexp, ndp)
-        pr = nrp.type === V_INTEGER ? BigInt(nrp.i) : nrp.mpz       # mpz_set_num
-        pd = ndp.type === V_INTEGER ? BigInt(ndp.i) : ndp.mpz
+        pr = mpz_set_num(nrp)
+        pd = mpz_set_num(ndp)
         r.type = V_MPQ
         r.mpq = exp_sign > 0 ? pr // pd : pd // pr          # mpq_canonicalize
         rc = check_mpq(r)
@@ -3330,6 +3387,13 @@ function pl_is2_va(
     _number_free!(ld, 1)                                    # clearNumber(&arg)
     return rc ? FTRUE : FFALSE
 end
+
+# PORT: pl-arith.c clearInteger
+# DIVERGES: MEMORY: nothing to free, a `V_MPZ`'s `BigInt` is Julia's GC's (upstream `mpz_clear`s it unless
+# it lives on the stack); kept so `between/3` and the callers read as upstream's. THREAD: no state, safe on a
+# second thread.
+"Release an integer number's GMP storage (pl-arith.c `clearInteger`): nothing, here."
+clearInteger(n::number)::Nothing = nothing
 
 # PORT: pl-arith.c between as pl_between3_va
 # DIVERGES: the state is a record of the local data's pool (`ld.between_states`, design D3), its
