@@ -298,6 +298,8 @@ _manifest_per_type(T) = (
     (LK.visitedWord_cells, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK._grow_tv_seen!, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.unvisit_cells, Tuple{LK.PL_local_data{T}}, true),
+    (LK.unvisit_marked_cells, Tuple{LK.PL_local_data{T}}, true),
+    (LK.popVisited_cells, Tuple{LK.PL_local_data{T}}, true),
     (LK._new_term_ref_word!, Tuple{LK.PL_local_data{T}, UInt64}, false),
     (
         LK.term_variables_loop_cells,
