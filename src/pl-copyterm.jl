@@ -224,6 +224,26 @@ const MC_WALK_COPY = 0x2
     end
 end
 
+# PORT: pl-copyterm.c pushForMark
+# DIVERGES: MEMORY: the stack is a `Vector{Int}` of `(loc << 2) | mode` (upstream's `MC_TAG(p, wr)` on a segstack of
+# `Word`s), grown by `push!`, which cannot fail (an out-of-memory is a Julia `OutOfMemoryError`), so the result is always
+# `true` (upstream's false, `MEMORY_OVERFLOW` from `mark_for_copy`, is never written here). Another thread has its own
+# `ld.cp_stack`; the stack holds integers, nothing for a collection to move.
+"Push location `p` and walk mode `wr` on the mark stack `stack` (pl-copyterm.c `pushForMark`): true."
+@inline function pushForMark(stack::Vector{Int}, p::Int, wr::Int)::Bool
+    push!(stack, (p << 2) | wr)                             # MC_TAG(p, wr)
+    return true
+end
+
+# PORT: pl-copyterm.c popForMark
+# DIVERGES: the two out-parameters (`*pp`, `*wr`) are the returned `(p, wr)` pair (an isbits tuple, no allocation);
+# the stack is as in `pushForMark` (MEMORY: a `Vector{Int}` of tagged integers; second thread and GC as there).
+"Pop the top of the mark stack `stack`: the pair `(p, wr)` of location and walk mode (pl-copyterm.c `popForMark`)."
+@inline function popForMark(stack::Vector{Int})::Tuple{Int,Int}
+    w = pop!(stack)
+    return (w >> 2, w & MC_MASK)                            # MC_UNTAG(w), MC_TAGVAL(w)
+end
+
 # PORT: pl-copyterm.c mark_for_copy as mark_for_copy_cells
 # DIVERGES: on locations, the stack `ld.cp_stack` of `(loc << 2) | mode` (upstream's `MC_TAG`). An attributed
 # variable's marks are in its word, as upstream (its tag survives them). As upstream, a compound is dispatched again
@@ -238,7 +258,7 @@ function mark_for_copy_cells(ld::PL_local_data{T}, start::Int, flags::Int)::Int 
         c = _cp_word(ld, p)                                 # switch(tag(*p))
         copy_always = (flags & COPY_MARKED) == 0 || (mode & MC_WALK_COPY) != 0   # COPY_ALWAYS
         if isRef(c)                                         # TAG_REFERENCE
-            push!(stack, (p << 2) | mode)
+            pushForMark(stack, p, mode)
             mode |= MC_WALK_REF
             p = unRef(c)                                    # deRef(p)
             while isRef(ld.gstack[p])
@@ -246,7 +266,7 @@ function mark_for_copy_cells(ld::PL_local_data{T}, start::Int, flags::Int)::Int 
             end
             continue
         elseif isAttVar(c) && must_copy_attvar(c, flags, mode)   # TAG_ATTVAR
-            push!(stack, (p << 2) | mode)
+            pushForMark(stack, p, mode)
             mode |= MC_WALK_REF | MC_WALK_COPY
             p = valPtr(c & ~BOTH_MASK)                      # p = valPAttVar(*p & ~BOTH_MASK)
             continue
@@ -274,7 +294,7 @@ function mark_for_copy_cells(ld::PL_local_data{T}, start::Int, flags::Int)::Int 
             if (f & BOTH_MASK) == 0                         # virgin(t->definition)
                 ld.gstack[q] = f | MARK_MASK
                 if arity >= 1
-                    push!(stack, (p << 2) | mode)
+                    pushForMark(stack, p, mode)
                     mode &= ~MC_WALK_REF
                     p = q + arity                           # last argument
                     continue
@@ -288,8 +308,7 @@ function mark_for_copy_cells(ld::PL_local_data{T}, start::Int, flags::Int)::Int 
             return 1
         end
         while (mode & MC_WALK_REF) != 0
-            e = pop!(stack)
-            p, mode = e >> 2, e & MC_MASK
+            p, mode = popForMark(stack)
             pw = _cp_word(ld, p)
             if isAttVar(pw)                                 # if ( isAttVar(*p) )
                 unshare_attvar_cells(ld, valPtr(pw & ~BOTH_MASK))
@@ -302,8 +321,7 @@ function mark_for_copy_cells(ld::PL_local_data{T}, start::Int, flags::Int)::Int 
         p -= 1
         if isFunctor(ld.gstack[p])                          # functor (compound)
             fl = (mode & MC_WALK_COPY) != 0 ? flags | COPYING_ATTVAR : flags   # opts.flags |= COPYING_ATTVAR
-            e = pop!(stack)
-            p, mode = e >> 2, e & MC_MASK
+            p, mode = popForMark(stack)
             update_ground_cells(ld, p, fl)
         end
     end
@@ -420,6 +438,26 @@ function cp_unmark_cells(ld::PL_local_data{T}, l::Int, flags::Int)::Nothing wher
     return nothing
 end
 
+# PORT: pl-copyterm.c initCyclicCopy
+# DIVERGES: MEMORY: upstream sets `LD->cycle.lstack.unit_size = sizeof(Word)` (the segstack's element size); `ld.cp_lstack`
+# is a `Vector{Int}` whose element size is its type, so there is nothing to set and the function does nothing. Another
+# thread has its own `ld.cp_lstack`, as upstream its own `LD->cycle`; no cell is held, so GC has nothing to move.
+"Prepare the cyclic-copy trail `ld.cp_lstack` (pl-copyterm.c `initCyclicCopy`): nothing to do."
+@inline function initCyclicCopy(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-copyterm.c TrailCyclic
+# DIVERGES: MEMORY: `ld.cp_lstack` is a `Vector{Int}` (`LD->cycle.lstack`, a segstack of `Word`), `p` a location; `push!`
+# cannot fail, so the result is always `true` (upstream's `pushSegStack` false on no memory is not written). A second
+# thread has its own `ld.cp_lstack`; the entries are locations of cells restored by `exitCyclicCopy_cells` before the
+# copy returns, so a collection never sees one.
+"Trail location `p`, a cell the copy forwarded, to be restored by `exitCyclicCopy_cells` (pl-copyterm.c `TrailCyclic`): true."
+@inline function TrailCyclic(ld::PL_local_data, p::Int)::Bool
+    push!(ld.cp_lstack, p)
+    return true
+end
+
 # PORT: pl-copyterm.c exitCyclicCopy as exitCyclicCopy_cells
 # DIVERGES: VAR_MARK is the side vector's bit on the copy's cell (the cell itself stays 0); the
 # forwarded cells are on `ld.cp_lstack` (upstream: `LD->cycle.lstack`); an attributed variable's entry is
@@ -488,7 +526,7 @@ function copy_term_cells(
                 if (_cp_vm(ld, f) & _CPV_BOTH) == _CPV_BOTH # shared(*from)
                     _cp_vm!(ld, t, _cp_vm(ld, t) | _CPV_VARMARK)   # *to = VAR_MARK
                     ld.gstack[f] = makeRefG(t)              # *from = makeRefG(to)
-                    push!(ld.cp_lstack, f)                  # TrailCyclic(from)
+                    TrailCyclic(ld, f)                  # TrailCyclic(from)
                 elseif (flags & COPY_ABSTRACT) != 0
                     ld.gstack[t] = makeRefG(f)              # *to = makeRefG(from)
                 elseif (_cp_vm(ld, f) & _CPV_BOTH) == 0     # virgin(*from): copy_term/4
@@ -507,8 +545,8 @@ function copy_term_cells(
                             clearCellAgendaLRD!(a)
                             return GLOBAL_OVERFLOW
                         end
-                        push!(ld.cp_lstack, p)              # TrailCyclic(p)
-                        push!(ld.cp_lstack, f)              # TrailCyclic(from)
+                        TrailCyclic(ld, p)              # TrailCyclic(p)
+                        TrailCyclic(ld, f)              # TrailCyclic(from)
                         ld.gstack[f] = consPtr(attr, STG_GLOBAL | TAG_ATTVAR)
                         ld.gstack[t] = makeRefG(attr)
                         f = p                               # from = p; to = &attr[1]; goto again
@@ -524,8 +562,8 @@ function copy_term_cells(
                         ld.gstack[t] = word(0)              # *to = VAR_MARK
                         _cp_vm!(ld, t, _cp_vm(ld, t) | _CPV_VARMARK)
                         ld.gstack[f] = consPtr(t, STG_GLOBAL | TAG_ATTVAR) | BOTH_MASK
-                        push!(ld.cp_lstack, p)              # TrailCyclic(p)
-                        push!(ld.cp_lstack, f)              # TrailCyclic(from)
+                        TrailCyclic(ld, p)              # TrailCyclic(p)
+                        TrailCyclic(ld, f)              # TrailCyclic(from)
                     end
                 elseif (flags & COPY_MARKED) != 0
                     ld.gstack[t] = makeRefG(f)              # *to = makeRefG(from): copy_term/4
@@ -555,7 +593,7 @@ function copy_term_cells(
                     ld.gstack[ft] = fd & ~BOTH_MASK
                     if (fd & BOTH_MASK) == BOTH_MASK        # shared: forward the original
                         ld.gstack[ff] = makeRefG(ft)
-                        push!(ld.cp_lstack, ff)             # TrailCyclic(&ff->definition)
+                        TrailCyclic(ld, ff)             # TrailCyclic(&ff->definition)
                     end
                     ld.gstack[t] = consPtr(ft, TAG_COMPOUND | STG_GLOBAL)
                     pushWorkCellAgendaLRD!(a, arity, ff, ft, 1)
@@ -600,7 +638,8 @@ function do_copy_term_cells(
             return rc
         end
     end
-    rc2 = copy_term_cells(ld, src, to, fl, options.abstract)   # initCyclicCopy: nothing to do
+    initCyclicCopy(ld)
+    rc2 = copy_term_cells(ld, src, to, fl, options.abstract)
     exitCyclicCopy_cells(ld, fl)
     cp_unmark_cells(ld, src, fl)
     return Int(rc2)

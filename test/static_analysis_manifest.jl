@@ -336,6 +336,8 @@ _manifest_per_type(T) = (
     (LK.mark_for_duplicate_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.cp_unmark_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.exitCyclicCopy_cells, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.TrailCyclic, Tuple{LK.PL_local_data{T}, Int}, false),                 # LEFTROWS9: pl-copyterm.c
+    (LK.initCyclicCopy, Tuple{LK.PL_local_data{T}}, true),
     (LK.copy_term_cells, Tuple{LK.PL_local_data{T}, Int, Int, Int, Int}, false),
     (LK.do_copy_term_cells, Tuple{LK.PL_local_data{T}, Int, Int, LK.cp_options}, false),
     # =@= on cells (L1d step 8a): the side vector, the node buffer and the agenda grow
@@ -5906,6 +5908,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.sizeofClause, Tuple{Int}, true),
     (LK.must_copy_attvar, Tuple{UInt64, Int, Int}, true),   # AV6: no T in its signature — once, not per term type
     (LK._cp_must_copy, Tuple{UInt64}, true),                # PRIMS-B2
+    (LK.pushForMark, Tuple{Vector{Int}, Int, Int}, false),  # LEFTROWS9: no T in its signature (pl-copyterm.c)
+    (LK.popForMark, Tuple{Vector{Int}}, false),
     (LK.argFrameP, Tuple{Int, Int}, true), (LK.varFrameP, Tuple{Int, Int}, true),
     (LK.refFliP, Tuple{Int, Int}, true), (LK.f_hasSpace, Tuple{Int, Int, Int, Int}, true),
     (LK.NoMark, Tuple{}, true), (LK.isRealMark, Tuple{LK.mark}, true),
