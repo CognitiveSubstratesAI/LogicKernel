@@ -3195,6 +3195,39 @@ end
 "The engine (`PL_engine_t`) query `qid` runs on: `ld` (pl-wam.c)."
 PL_query_engine(ld::PL_local_data, qid::Int) = ld  # return qid->engine
 
+# PORT: pl-wam.c uncachableException
+# DIVERGES: on the WORDS (`_deref_loc`): the functor is looked up, not a generated constant (as `classify_exception_cells`); the word
+# returned is the ball's compound word, 0 for none. The pin's `return *p`.
+"The word of the ball `t` when it is `unwind(_)`, else 0 (pl-wam.c)."
+function uncachableException(ld::PL_local_data{T}, t::term_t)::word where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))              # Word p = valTermRef(t); deRef(p)
+    if k == DU_WORD && _is_gcompound(w) &&          # hasFunctor(*p, FUNCTOR_unwind1)
+       ld.gstack[valPtr(w)] == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :unwind)), 1)
+        return w                                    # return *p
+    end
+
+    return word(0)
+end
+
+# PORT: pl-wam.c resourceException
+# DIVERGES: see `uncachableException`. The word returned is the resource's, whatever kind it is: an unbound variable reads as 0 (upstream's
+# `*p` of a variable is 0, the same "none").
+"The word of the resource `R` when the ball `t` is `error(resource_error(R), _)`, else 0 (pl-wam.c)."
+function resourceException(ld::PL_local_data{T}, t::term_t)::word where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))              # Word p = valTermRef(t); deRef(p)
+    if k == DU_WORD && _is_gcompound(w) &&          # hasFunctor(*p, FUNCTOR_error2)
+       ld.gstack[valPtr(w)] == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 2)
+        ka, wa, _ = _deref_loc(ld, valPtr(w) + 1)   # p = argTermP(*p, 0); deRef(p)
+        if ka == DU_WORD && _is_gcompound(wa) &&    # hasFunctor(*p, FUNCTOR_resource_error1)
+           ld.gstack[valPtr(wa)] == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :resource_error)), 1)
+            kb, wb, _ = _deref_loc(ld, valPtr(wa) + 1)  # p = argTermP(*p, 0); deRef(p)
+            return kb == DU_CELL ? word(0) : wb     # return *p
+        end
+    end
+
+    return word(0)
+end
+
 # PORT: pl-wam.c handles_unwind
 # DIVERGES: `qid` 0 stands for upstream's null handle (the running query: `LD->query->qid`); `HAS_LD` is always true here,
 # and a database with no open query handles none (upstream reads `LD->query->qid` of a running query only).
