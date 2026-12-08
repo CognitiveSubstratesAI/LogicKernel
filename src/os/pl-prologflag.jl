@@ -2,6 +2,7 @@
 # UPSTREAM: swipl-devel src/os/pl-prologflag.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-index.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-read.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-tabling.c @ 18168e629eab
 # CLASS: code
@@ -414,16 +415,23 @@ function put_oneof(ld::PL_local_data{T}, t::term_t, of::oneof_t{T})::Bool where 
     return true
 end
 
-# ORIGINAL (pl-index.c `ci_flag`, `ci_is_flag`, `ci_get_flag`, `initClauseIndexing`'s flags): the clause-indexing
-# parameters are constants here (src/pl-index.jl `MIN_SPEEDUP`, …: upstream keeps them in `GD->clause_index`,
-# settable through these flags), so the flags are read-only in effect; R2 F1b refuses to set them by name. They
-# are here and not in src/pl-index.jl because that file is included before the local data's type is defined.
+# PORT: pl-index.c ciflags as CI_FLAG_NAMES
+# DIVERGES: only the names are kept, in `ciflags` order. Upstream's `ci_flag` also holds the flag type, the interned
+# atom (`symbol`, cached on first use) and a pointer into `GD->clause_index` (`CI_FFLAG`/`CI_IFLAG`); the clause-indexing
+# parameters are constants here (src/pl-index.jl `MIN_SPEEDUP`, …), so the flags are read-only in effect and R2 F1b refuses
+# to set them by name (`ci_set_flag` is not ported). They are here and not in src/pl-index.jl because that file is included
+# before the local data's type is defined. (MEMORY/GC: no atom cache to restart; one thread: nothing to lock.)
 "The names of the clause-indexing flags, in pl-index.c's `ciflags` order."
 const CI_FLAG_NAMES = (
     "ci_min_speedup", "ci_max_var_fraction", "ci_min_speedup_ratio", "ci_max_lookahead",
     "ci_min_clauses"
 )
 
+# PORT: pl-index.c initClauseIndexing as initClauseIndexing!
+# DIVERGES: the flag values come from the constants of src/pl-index.jl, where upstream first stores 1.5f, 0.1f, 3.0f, 100 and 10
+# in `GD->clause_index` and reads them back through the `ciflags` pointers; `i_tag_arg_info = 0; i_tag_hash = 0` (the I_TAG
+# arguments' cache) and `f->symbol = 0` ("allow restarting", the interned atoms) have no state here. The float flags are
+# the Float64 of upstream's `float` constants (`setPrologFlag(name, FT_FLOAT, *f->ptr.f)` widens the same way).
 "Define the Prolog flags of the clause indexing (pl-index.c `initClauseIndexing`)."
 function initClauseIndexing!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "ci_min_speedup", FT_FLOAT, Float64(MIN_SPEEDUP))
@@ -434,9 +442,15 @@ function initClauseIndexing!(gd::PL_global_data{T})::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-index.c ci_is_flag
+# DIVERGES: the key is compared by its text against `CI_FLAG_NAMES`, where upstream interns each name on first use and
+# compares atom handles.
 "Whether the atom `key` names a clause-indexing flag (pl-index.c `ci_is_flag`)."
 ci_is_flag(key::T) where {T} = sym_text(key) in CI_FLAG_NAMES
 
+# PORT: pl-index.c ci_get_flag
+# DIVERGES: the value is the constant of src/pl-index.jl (`GD->clause_index` is not kept), found by the key's text; a key that
+# is no clause-indexing flag fails, where upstream asserts (`assert(0)`: callers go through `ci_is_flag` first).
 "Unify `t` with the value of the clause-indexing flag `key` (pl-index.c `ci_get_flag`)."
 function ci_get_flag(ld::PL_local_data{T}, t::term_t, key::T)::Bool where {T}
     name = sym_text(key)
