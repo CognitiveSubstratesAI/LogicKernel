@@ -28,3 +28,7 @@ merged automatically in separate hunks), test/core_lang/test_gmp.jl, test_setup_
 5a3a9d7da b18eb1353 ad7ad8793 3903155f7 0e7f829c9 38b3b3921 350820f72 9fa90e99d c16dc911f. Files: src/pl-global.jl, src/pl-trace.jl, src/pl-wam.jl, tests
 test_g1c_wiring_swipl, test_meta_predicate_swipl, test_notrace_swipl, test_atom_text_swipl, test_boot_image_swipl, test_exceptions_swipl, test_query, manifest,
 evidence/LEFTROWS5, tools/mutants/LEFTROWS5.py. Checks clean. The lane edits those seven test files (existing ones among them): the gate runs each on all three term types.
+
+## Lane 6: wip/lane-leftrows6 (tip 5869fa4fd at replay time; brief named 36f57e9fe) — 8 commits replayed, 0 skipped, no conflict
+6d16d7b9c 0490304c0 ffae2762a f5e34cb2e afb64de1c 83e039c2e 36f57e9fe 5869fa4fd (the last, the S6/S7 zero-divide rows, arrived after the brief). Files: src/pl-arith.jl,
+src/pl-dict.jl, test/core_lang/test_arith_leftrows6.jl, test_dict_resort_leftrows6.jl, manifest, evidence/LEFTROWS6, tools/mutants/LEFTROWS6.py. Checks clean.
