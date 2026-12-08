@@ -1039,6 +1039,7 @@ function _manifest_index(T)
         (LK.in_foreign_frame, Tuple{LD, Int}, false),
         (LK.PL_free_term_ref, Tuple{LD, Int}, false),
         (LK.PL_utf8_strlen, Tuple{Vector{UInt8}, Int}, false),   # CLAFLI
+        (LK.PL_get_string, Tuple{LD, Int}, false),               # CLBFLI
         (LK._PL_cons_small_int, Tuple{Int64}, false),
         (LK.PL_atom_index, Tuple{LD, T}, false),
         (LK.PL_atom_from_index, Tuple{LD, Int}, false),
@@ -2043,6 +2044,11 @@ function _manifest_index(T)
         (LK.PL_cons_functor, Tuple{LD, Int, LK.word, Int, Int}, false),
         (LK.PL_cons_functor, Tuple{LD, Int, LK.word, Int, Int, Int}, false),
         (LK.PL_cons_functor, Tuple{LD, Int, LK.word, Int, Int, Int, Int}, false),
+        (LK.cons_functorv, Tuple{LD, Int, LK.word, NTuple{0, Int}}, false),
+        (LK.cons_functorv, Tuple{LD, Int, LK.word, NTuple{1, Int}}, false),
+        (LK.cons_functorv, Tuple{LD, Int, LK.word, NTuple{2, Int}}, false),
+        (LK.cons_functorv, Tuple{LD, Int, LK.word, NTuple{3, Int}}, false),
+        (LK.cons_functorv, Tuple{LD, Int, LK.word, NTuple{4, Int}}, false),
         (LK.pushWordAsTermRef, Tuple{LD, Tuple{UInt8, LK.word, Int}}, false),
         (LK.popTermRef, Tuple{LD}, false),
         (

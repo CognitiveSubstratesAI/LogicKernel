@@ -335,13 +335,16 @@ function _PL_put_number(ld::PL_local_data{T}, t::term_t, n::number)::Bool where 
     return true
 end
 
-# PORT: pl-fli.c PL_cons_functor
-# DIVERGES: the arguments are a typed `Vararg` of term references (upstream's `va_list`, read by
-# `cons_functorv`), the functor a functor WORD; no global space to ensure, so it cannot fail. Each
-# argument is laid in by `_cell_link!` (`bindConsVal`), a slot's side value through its word (f3b-1).
-"Make term reference `h` hold a new compound of functor word `fd` whose arguments are the terms `a…` reference (pl-fli.c)."
-function PL_cons_functor(
-    ld::PL_local_data{T}, h::term_t, fd::word, a::Vararg{term_t, N}
+# PORT: pl-fli.c cons_functorv
+# (static bool cons_functorv(DECL_LD term_t h, functor_t fd, va_list args), pl-fli.c:1474-1495 at the pin)
+# DIVERGES: the arguments are a tuple of term references (upstream's `va_list`, read with `va_arg(args, term_t)`), the
+# functor a functor WORD; no global space to ensure (`ensureGlobalSpace(1+arity, ALLOW_GC)`), so it cannot fail. Each
+# argument is laid in by `_cell_link!` (`bindConsVal`), a slot's side value through its word (f3b-1). The tuple's
+# length is the functor's arity: a mismatch is a programming error (`@assert`), where upstream reads `arity`
+# term references off the list whatever it holds.
+"Make term reference `h` hold a new compound of functor word `fd` whose arguments are the terms `args` reference (pl-fli.c)."
+function cons_functorv(
+    ld::PL_local_data{T}, h::term_t, fd::word, args::NTuple{N, term_t}
 )::Bool where {T, N}
     @assert arityFunctor(ld.functors, fd) == N                  # size_t arity = arityFunctor(fd)
     if N == 0
@@ -350,10 +353,20 @@ function PL_cons_functor(
     end
     p = _alloc_compound!(ld, fd, N)                             # a = t = gTop; gTop += 1+arity; *a = fd
     for i in 1:N
-        _cell_link!(ld, p + i, a[i] + 1)                        # bindConsVal(++a, valHandleP(r))
+        _cell_link!(ld, p + i, args[i] + 1)                     # bindConsVal(++a, valHandleP(r))
     end
     ld.slots[h + 1] = consPtr(p, TAG_COMPOUND | STG_GLOBAL)     # setHandle(h, consPtr(t, …))
     return true
+end
+
+# PORT: pl-fli.c PL_cons_functor
+# DIVERGES: the arguments are a typed `Vararg` of term references (upstream's `va_list`, handed to `cons_functorv`), the
+# functor a functor WORD; no global space to ensure, so it cannot fail.
+"Make term reference `h` hold a new compound of functor word `fd` whose arguments are the terms `a…` reference (pl-fli.c)."
+function PL_cons_functor(
+    ld::PL_local_data{T}, h::term_t, fd::word, a::Vararg{term_t, N}
+)::Bool where {T, N}
+    return cons_functorv(ld, h, fd, a)                          # va_start(args, fd); rc = cons_functorv(h, fd, args)
 end
 
 # PORT: pl-fli.c PL_cons_functor_v
@@ -1718,6 +1731,27 @@ function PL_is_string(ld::PL_local_data{T}, t::term_t)::Bool where {T}
         return !isTaggedIntW(w) && isString(_indirect_value(ld, w))
     end
     return false
+end
+
+# PORT: pl-fli.c PL_get_string
+# (#ifdef O_STRING bool PL_get_string(term_t t, char **s, size_t *len), pl-fli.c:2107-2122 at the pin)
+# DIVERGES: returns the string's ISO Latin-1 bytes (a fresh vector; its length is upstream's `*len`) where upstream returns a
+# bool and sets `*s` to the string's own bytes, and `nothing` where upstream returns false. A string is a value-table entry
+# here (`_indirect_value`, as `PL_is_string` reads it), so `getCharsString` is the entry's text: upstream's "fails on
+# wide-character string" (`getCharsString` returns NULL for a `W` string) is a string with a character above 0xff. NOT
+# PORTED: `valid_term_t(t)`, a debug check of the handle.
+"The ISO Latin-1 bytes of the string term reference `t` holds; `nothing` if it holds no string or a wide one (pl-fli.c)."
+function PL_get_string(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Vector{UInt8}} where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))                      # word w = valHandle(t)
+    if k == DU_VALUE && !isTaggedIntW(w)
+        v = _indirect_value(ld, w)
+        if isString(v)                                      # isString(w)
+            s = string_value(v)                             # getCharsString(w, len)
+            all(c -> c <= '\u00ff', s) || return nothing      # a wide string: NULL
+            return UInt8[UInt8(c) for c in s]
+        end
+    end
+    return nothing
 end
 
 # PORT: pl-fli.h PL_is_atom
