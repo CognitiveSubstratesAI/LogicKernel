@@ -15,8 +15,10 @@
 # enumerate is `scanVisibleOperators!`'s buffer, their `FRG_*` iteration `current_op_ndet`, its state a
 # record of the local data's pool (`ld.op_enums`, src/pl-incl.jl `op_enum`).
 #
-# NOT PORTED: the thread-local table (no threads); `copyOperatorSymbol`/`freeOperatorSymbol` (atom
-# reference counts: Julia's garbage collector); `acquireModule`'s and `releaseModule`'s reference count
+# NOT PORTED: the thread-local table (no threads); `newOperatorTable`, `copyOperatorSymbol` and `freeOperatorSymbol` (they
+# make a hash table whose symbol hooks copy and free the `operator` record and register its atom: a module's operators are a
+# `Dict` field of its record (src/pl-incl.jl `module_t`), made with the module, and the record is a tuple, so the atom
+# reference counts and the heap are Julia's garbage collector's; `initOperators!` fills the system module's, `newOperatorTable(128)`); `acquireModule`'s and `releaseModule`'s reference count
 # of a temporary module (`current_op/3` over a Pengine's module: no temporary modules).
 
 # PORT: pl-op.c OP_INHERIT
