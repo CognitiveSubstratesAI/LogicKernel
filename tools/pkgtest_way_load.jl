@@ -90,13 +90,14 @@ function pkgtest_way_load(
         if pkgtest_way_loaded(pkgname)
             println(
                 stderr, "pkgtest-way: stale_load failed AFTER loading ", pkgname, " (",
-                sprint(showerror, e),
+                Base.invokelatest(sprint, showerror, e),     # the world of the error's own showerror (Revise is loaded NOW)
                 ") — the loaded module is the old cache; running again in a fresh process that loads normally"
             )
             pkgtest_way_reexec(script, args)
         end
         println(
-            stderr, "pkgtest-way: stale_load not possible (", sprint(showerror, e),
+            stderr, "pkgtest-way: stale_load not possible (",
+            Base.invokelatest(sprint, showerror, e),
             ") — loading normally"
         )
         return :normal

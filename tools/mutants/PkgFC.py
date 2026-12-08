@@ -50,11 +50,14 @@ MUTANTS = [
             exit(0)'''),
     # ── the report ──
     dict(id="FC7 the throw after the load is not reported", file=L, targets=T,
-         old='''"pkgtest-way: stale_load failed AFTER loading ", pkgname, " (", sprint(showerror, e),''',
-         new='''"pkgtest-way: stale_load not possible (", sprint(showerror, e), "|", pkgname, " (", sprint(showerror, e),'''),
+         old='''"pkgtest-way: stale_load failed AFTER loading ", pkgname, " (",''',
+         new='''"pkgtest-way: stale_load not possible (",'''),
     dict(id="FC8 the reason of the throw is not named", file=L, targets=T,
-         old='''"pkgtest-way: stale_load failed AFTER loading ", pkgname, " (", sprint(showerror, e),''',
-         new='''"pkgtest-way: stale_load failed AFTER loading ", pkgname, " (", "?",'''),
+         old='''                Base.invokelatest(sprint, showerror, e),     # the world of the error's own showerror (Revise is loaded NOW)''',
+         new='''                "?",'''),
+    dict(id="FC11 the reason is shown in the caller's (older) world: Revise's showerror is not seen, the raw struct is printed", file=L, targets=T,
+         old='''                Base.invokelatest(sprint, showerror, e),     # the world of the error's own showerror (Revise is loaded NOW)''',
+         new='''                sprint(showerror, e),'''),
     # ── the shared fresh process (PkgDir2.py PD10-PD14 judge it on the refusal; here on the throw) ──
     dict(id="FC9 the fresh process's exit code is lost", file=L, targets=T,
          old='''    exit(run(ignorestatus(setenv(cmd, env))).exitcode)''',
