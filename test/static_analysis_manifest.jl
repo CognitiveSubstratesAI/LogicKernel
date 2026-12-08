@@ -1865,6 +1865,7 @@ function _manifest_index(T)
         (LK.call1, Tuple{GD, LD, Int, Int}, false),        # MOD2: the module `mdef`
         (LK.call_term, Tuple{GD, LD, Int, Int}, false),
         (LK.m_qualify_argument, Tuple{GD, LD, Int, Int}, false),       # MOD4
+        (LK.is_qualified, Tuple{LD, Int}, false),
         (LK.checkCallAtContextInstantiation, Tuple{LD, Int}, false),   # MOD3b
         (LK.call_internal_det_foreign, Tuple{GD, LD, LK.Procedure{T}, Int}, false),
         (LK.callCleanupHandler, Tuple{LD, Int, LK.finished}, false),
