@@ -872,3 +872,250 @@ end
         @test dflt != opt
     end
 end
+
+# ── pl-init.c: the rest of the static helpers (LEFTROWS10; NOT RUN: written from pl-init.c at swipl-devel 18168e62, the edit-only lane runs no Julia) ──
+# Expected values are read from the C: giveVersionInfo :1834-1853, remove_trailing_whitespace :322-328, match_abi_version :336-339,
+# check_home :341-366 (ABI_MAX 50: at most 49 bytes of the first line), warn_bad_home :368-387, findHomeFromEnvironment :411-433,
+# findHomeFromExecutable :439-495, setStringP :918-926, emacs_module_init :824-829, PL_winitialise :1408-1450, $run_state :2417-2442.
+
+# the text a function writes to the stream numbered `sno`, and its answer
+function _lb7_stream_text(f, ::Type{T}, sno::Int) where {T}
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    s = LK.Sopenmem(bufp, sizep, "w")
+    @test s !== nothing
+    ld.IO_streams[sno + 1] = s
+    r = f(ld)
+    LK.Sflush(s)
+    b = bufp[]
+    return (r, b === nothing ? "" : String(b[1:sizep[]]))
+end
+
+@testset "giveVersionInfo (pl-init.c)" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, "--help"), _LB7, LK.SNO_USER_ERROR)
+    @test r === true && txt == _LB7_USAGE_PINNED                      # `--help` is usage(): user_error
+    r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, "--arch"), _LB7, LK.SNO_USER_OUTPUT)
+    @test r === true && txt == LK.PLARCH * "\n"
+    r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, "--version"), _LB7, LK.SNO_USER_OUTPUT)
+    @test r === true && txt == "SWI-Prolog version 10.1.20 for " * LK.PLARCH * "\n"
+    # `is_longopt` accepts `-` for `_`, and only the whole word: `--arch=x` leaves a rest, so it is no `--arch`
+    r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, "--arch=x"), _LB7, LK.SNO_USER_OUTPUT)
+    @test r === false && isempty(txt)
+    # not a long option, one dash, another word, the empty word: false and nothing written
+    for w in ("-x", "help", "-help", "--", "--bogus", "", "-", "--versions")
+        r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, w), _LB7, LK.SNO_USER_OUTPUT)
+        @test r === false && isempty(txt)
+    end
+    # DIVERGES: `--abi_version` (print_abi_version) and its dash spelling raise NotPortedError
+    @test_throws LK.NotPortedError LK.giveVersionInfo(ld, "--abi_version")
+    @test_throws LK.NotPortedError LK.giveVersionInfo(ld, "--abi-version")
+end
+
+@testset "remove_trailing_whitespace and match_abi_version (pl-init.c)" begin
+    @test LK.remove_trailing_whitespace("abc") == "abc"
+    @test LK.remove_trailing_whitespace("abc \t\r\n") == "abc"
+    @test LK.remove_trailing_whitespace("  a b  ") == "  a b"          # only the end
+    @test LK.remove_trailing_whitespace("") == ""
+    @test LK.remove_trailing_whitespace(" \n\t") == ""                  # `e>s`: everything goes
+    @test LK.remove_trailing_whitespace("a\0b\0") == "a\0b"             # a byte <= ' ' (NUL included) goes at the end; one inside stays
+    # DIVERGES (unsigned bytes): the bytes >= 0x80 stay. swipl on a platform with a signed `char` removes them too (`e[-1] <= ' '` is true for a
+    # negative char): its answer for this text would cut the last byte of the "é", the kernel keeps the text.
+    @test LK.remove_trailing_whitespace("é") == "é"
+    @test LK.match_abi_version("abc", "abc") == 1
+    @test LK.match_abi_version("abc", "abd") == LK.BAD_HOME_ABI_MISMATCH == -3
+    @test LK.match_abi_version("abc", "abc ") == -3                     # strcmp: no trimming here
+    @test LK.match_abi_version("", "") == 1
+    @test LK.BAD_HOME_NO_ABI == -1 && LK.BAD_HOME_BAD_ABI == -2 && LK.BAD_HOME_NO_DIR == -4 && LK.ABI_MAX == 50
+end
+
+@testset "check_home and warn_bad_home (pl-init.c)" begin
+    mktempdir() do root
+        @test LK.check_home(joinpath(root, "nodir"), "abc") == -4        # BAD_HOME_NO_DIR
+        @test LK.check_home(root, "abc") == -1                           # the directory, no ABI file: BAD_HOME_NO_ABI
+        abi(txt) = (write(joinpath(root, "ABI"), txt); LK.check_home(root, "abc"))
+        @test abi("") == -2                                              # Sfgets: NULL: BAD_HOME_BAD_ABI
+        @test abi("abc\n") == 1
+        @test abi("abc") == 1                                            # no newline at the end of the file
+        @test abi("abc \t\r\n") == 1                                     # trailing white space removed
+        @test abi("abd\n") == -3
+        @test abi("abc\nsecond line\n") == 1                             # the first line only
+        @test abi("\nabc\n") == -3                                       # the first line is empty
+        @test LK.check_home(root, "") == 1                               # (ABI is "\nabc\n": the first line "" equals "")
+        # ABI_MAX = 50: at most 49 bytes of the line are read (Sfgets(buf, 50, fd))
+        long = "abc" * "x"^67                                             # 70 bytes
+        write(joinpath(root, "ABI"), long * "\n")
+        @test LK.check_home(root, long) == -3
+        @test LK.check_home(root, long[1:49]) == 1
+        @test LK.check_home(root, long[1:48]) == -3
+        write(joinpath(root, "ABI"), "x"^49)                              # exactly 49 bytes, no newline
+        @test LK.check_home(root, "x"^49) == 1
+        write(joinpath(root, "ABI"), "x"^49 * "\n")                       # 49 bytes then the newline: the newline is not read
+        @test LK.check_home(root, "x"^49) == 1
+    end
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    msgs(n0) = String[LK.sym_text(m[2]) for m in ld.messages[(n0 + 1):end]]
+    n0 = length(ld.messages)
+    for (code, why) in (
+        (-1, "no ABI file"), (-2, "invalid ABI file"), (-3, "ABI mismatch"), (-4, "no such directory"),
+        (0, "?"), (1, "?"), (-5, "?")
+    )
+        @test LK.warn_bad_home(ld, "Found ", "/x/y", code) === nothing
+    end
+    got = msgs(n0)
+    @test length(got) == 7
+    @test got == [
+        "Found /x/y: no ABI file\n", "Found /x/y: invalid ABI file\n", "Found /x/y: ABI mismatch\n",
+        "Found /x/y: no such directory\n", "Found /x/y: ?\n", "Found /x/y: ?\n", "Found /x/y: ?\n"
+    ]
+    @test all(m -> m[1] === :error, ld.messages[(n0 + 1):end])           # the severity `_qlf_Sdprintf!` collects with
+    n1 = length(ld.messages)
+    LK.warn_bad_home(ld, "WARNING: Invalid SWI-Prolog home directory ", "/h", -3)
+    @test msgs(n1) == ["WARNING: Invalid SWI-Prolog home directory /h: ABI mismatch\n"]
+end
+
+@testset "findHomeFromEnvironment (pl-init.c)" begin
+    @test LK.PLHOMEVAR_1 == "SWI_HOME_DIR" && LK.PLHOMEVAR_2 == "SWIPL" && LK.PLHOMEFILE == "swipl.home"
+    withenv("SWI_HOME_DIR" => "/h1", "SWIPL" => "/h2") do
+        @test LK.findHomeFromEnvironment() == "/h1"                      # PLHOMEVAR_1 wins
+    end
+    withenv("SWI_HOME_DIR" => nothing, "SWIPL" => "/h2") do
+        @test LK.findHomeFromEnvironment() == "/h2"
+    end
+    withenv("SWI_HOME_DIR" => "/h1", "SWIPL" => nothing) do
+        @test LK.findHomeFromEnvironment() == "/h1"
+    end
+    withenv("SWI_HOME_DIR" => nothing, "SWIPL" => nothing) do
+        @test LK.findHomeFromEnvironment() === nothing
+    end
+    # Getenv: a value of PATH_MAX bytes or more is NULL, and the second variable is tried; a value of PATH_MAX-1 bytes fits
+    fits = "/" * "a"^(LK.PATH_MAX - 2)
+    toolong = "/" * "a"^(LK.PATH_MAX - 1)
+    @test ncodeunits(fits) == LK.PATH_MAX - 1 && ncodeunits(toolong) == LK.PATH_MAX
+    withenv("SWI_HOME_DIR" => toolong, "SWIPL" => "/h2") do
+        @test LK.findHomeFromEnvironment() == "/h2"
+    end
+    withenv("SWI_HOME_DIR" => fits, "SWIPL" => "/h2") do
+        @test LK.findHomeFromEnvironment() == fits
+    end
+    withenv("SWI_HOME_DIR" => toolong, "SWIPL" => nothing) do
+        @test LK.findHomeFromEnvironment() === nothing
+    end
+end
+
+@testset "findHomeFromExecutable (pl-init.c)" begin
+    gd = LK.PL_global_data{_LB7}()
+    ld = LK.PL_local_data{_LB7}(gd)
+    @test LK.findHomeFromExecutable(ld, nothing) === nothing             # `(home = symbols)` is NULL
+    mktempdir() do root
+        mkpath(joinpath(root, "bin"))
+        exe = joinpath(root, "bin", "swipl")
+        home_file = joinpath(root, "swipl.home")                         # DirName(DirName(exe)) = root
+        @test LK.findHomeFromExecutable(ld, exe) === nothing             # no file
+        write(home_file, "")
+        @test LK.findHomeFromExecutable(ld, exe) === nothing             # an empty file: Sfgets NULL
+        write(home_file, "lib/swipl\n")                                  # relative: taken from `parent`
+        @test LK.findHomeFromExecutable(ld, exe) == root * "/lib/swipl"
+        write(home_file, "lib/swipl")                                    # no newline
+        @test LK.findHomeFromExecutable(ld, exe) == root * "/lib/swipl"
+        write(home_file, "/opt/x/swipl  \r\n")                           # absolute, trailing white space removed
+        @test LK.findHomeFromExecutable(ld, exe) == "/opt/x/swipl"
+        write(home_file, "../other\n")                                   # `..` removed by the canonical form
+        @test LK.findHomeFromExecutable(ld, exe) == dirname(root) * "/other"
+        write(home_file, "first\nsecond\n")                              # the first line only
+        @test LK.findHomeFromExecutable(ld, exe) == root * "/first"
+        # the same through a name that has a `.` and a double slash: AbsoluteFile canonicalises it first
+        @test LK.findHomeFromExecutable(ld, root * "//bin/./swipl") == root * "/first"
+        # a name whose absolute form does not fit: `fatalError("File name too long: …")`
+        e = try
+            LK.findHomeFromExecutable(ld, "/" * "x"^(LK.PATH_MAX + 10))
+            nothing
+        catch ex
+            ex
+        end
+        @test e isa ErrorException
+        @test e isa ErrorException && startswith(e.msg, "[FATAL ERROR: File name too long: /xxx")
+    end
+end
+
+@testset "setStringP (pl-init.c)" begin
+    a = String("abc")
+    @test LK.setStringP(a, String("abc")) === a                          # equal text: the old string stays (identity)
+    @test LK.setStringP(a, "abd") == "abd"
+    @test LK.setStringP(nothing, "x") == "x"
+    @test LK.setStringP("x", nothing) === nothing                        # `val` NULL: the field is cleared
+    @test LK.setStringP(nothing, nothing) === nothing
+    x = String("x")
+    @test LK.setStringP(x, SubString("yxy", 2, 2)) === x                 # a SubString of the same text
+    @test LK.setStringP("z", SubString("yxy", 2, 2)) == "x" && LK.setStringP("z", SubString("yxy", 2, 2)) isa String
+end
+
+@testset "sysError, PL_system_error, PL_api_error, fatalError, emacs_module_init (pl-init.c)" begin
+    msg(f, a) = try
+        f(a)
+        "returned"
+    catch e
+        e isa ErrorException ? e.msg : "other $(typeof(e))"
+    end
+    @test msg(LK.sysError, "boom") == "ERROR: system error: boom"
+    @test msg(LK.PL_system_error, "boom") == "ERROR: system error: boom"
+    @test msg(LK.PL_api_error, "bad call") == "ERROR: API error: bad call"
+    @test msg(LK.fatalError, "gone") == "[FATAL ERROR: gone]"
+    @test_throws ErrorException LK.sysError("x")
+    @test_throws ErrorException LK.fatalError("x")
+    @test LK.emacs_module_init(C_NULL) === 0
+    @test LK.emacs_module_init(5) === 0
+    @test LK.emacs_module_init(nothing) === 0
+end
+
+@testset "PL_winitialise!: the wide arguments (pl-init.c)" begin
+    # `*w < 0x7f`: the byte itself; any other character: its UTF-8 bytes (utf8_put_char); a 0 ends an argument
+    @test LK._winit_argv(Vector{Int32}[]) == String[]
+    @test LK._winit_argv([Int32[]]) == [""]
+    w(s) = Int32[Int32(c) for c in s]
+    @test LK._winit_argv([w("swipl")]) == ["swipl"]
+    @test LK._winit_argv([Int32[0x61, 0x7e, 0x7f, 0x80, 0xe9, 0x20ac, 0x1f600]]) == [string('a', '~', Char(0x7f), Char(0x80), Char(0xe9), Char(0x20ac), Char(0x1f600))]
+    @test codeunits(LK._winit_argv([Int32[0x7f]])[1]) == UInt8[0x7f]       # 0x7f is not `< 0x7f` but its UTF-8 form is the one byte
+    @test codeunits(LK._winit_argv([Int32[0xe9]])[1]) == UInt8[0xc3, 0xa9]
+    @test codeunits(LK._winit_argv([Int32[0x20ac]])[1]) == UInt8[0xe2, 0x82, 0xac]
+    @test codeunits(LK._winit_argv([Int32[0x1f600]])[1]) == UInt8[0xf0, 0x9f, 0x98, 0x80]
+    @test LK._winit_argv([Int32[0x61, 0, 0x62]]) == ["a"]                # the terminating 0 (the C string ends there)
+    @test LK._winit_argv([w("--arch"), w("x")]) == ["--arch", "x"]
+    @test LK._winit_argv([Int64[0x61, 0xe9]]) == [string('a', Char(0xe9))]    # any integer vector
+    @test LK._winit_argv([UInt16[0x62, 0xe9]]) == [string('b', Char(0xe9))]
+end
+
+@testset "'\$run_state'/1 (pl-init.c)" begin
+    T = _LB7
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    ld.GD = gd                                                           # `_query_gd(ld)`: the database of the running query
+    ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    function state(c)
+        gd.halt_cleaning = c
+        t = LK.PL_new_term_ref(ld)
+        rc = LK.pl_run_state1_va(ld, t, 1, ctx)
+        a = LK.PL_get_atom(ld, t)
+        return (rc, a === nothing ? nothing : LK.sym_text(a))
+    end
+    @test state(LK.CLN_NORMAL) == (LK.FTRUE, "normal")
+    @test state(LK.CLN_PROLOG) == (LK.FTRUE, "cleanup_prolog")
+    @test state(LK.CLN_FOREIGN) == (LK.FTRUE, "cleanup_foreign")
+    # CLN_IO, CLN_SHARED, CLN_DATA (and the kernel's CLN_ATEXIT): `assert(0); return false`: here a plain failure, the argument unbound
+    for c in (LK.CLN_IO, LK.CLN_SHARED, LK.CLN_DATA, LK.CLN_ATEXIT)
+        rc, a = state(c)
+        @test rc == LK.FFALSE && a === nothing
+    end
+    # the argument is unified, not assigned: a bound argument that differs fails, the same atom succeeds
+    gd.halt_cleaning = LK.CLN_NORMAL
+    t = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_atom(ld, t, LK.mk_sym(T, :cleanup_prolog))
+    @test LK.pl_run_state1_va(ld, t, 1, ctx) == LK.FFALSE
+    t2 = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_atom(ld, t2, LK.mk_sym(T, :normal))
+    @test LK.pl_run_state1_va(ld, t2, 1, ctx) == LK.FTRUE
+end
