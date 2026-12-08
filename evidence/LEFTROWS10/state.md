@@ -12,40 +12,16 @@ continues at "pl-init.c: TO DO" below.
   test in test_walks_cells.jl (NOT RUN), mutants LEFTROWS10-P1..P6 in tools/mutants/LEFTROWS10.py (TARGETS_PRIMS).
 - API_STUB (D): not a function.
 
-## pl-init.c: IN PROGRESS (UNCOMMITTED edit in the worktree: src/pl-init.jl)
-`src/pl-init.jl` has a block inserted just before `# PORT: pl-init.c usage as pl_usage0_va` (agent ran out of
-context before commit). It holds: giveVersionInfo (help/arch/version; --abi_version raises NotPortedError; not wired into
-PL_initialise! because upstream exit(0)s), BAD_HOME_* consts, ABI_MAX, remove_trailing_whitespace, match_abi_version,
-check_home(dir, abi) (abi is an ARGUMENT: the kernel has no VM/foreign signature, so abi_version/print_abi_version are
-SKIPPED), warn_bad_home(ld, prefix, dir, code) (collected via _qlf_Sdprintf!), PLHOMEVAR_1/2 + PLHOMEFILE consts,
-findHomeFromEnvironment(), findHomeFromExecutable(ld, symbols), setStringP(loc, val) (returns the new value),
-sysError/PL_system_error/PL_api_error/fatalError (Julia `error`, text "ERROR: system error: MSG" etc.),
-emacs_module_init(::Any)=0, PL_winitialise!(gd, ld, wargv) (wide chars -> UTF-8, then PL_initialise!),
-pl_run_state1_va (NOT registered in PL_predicates_from_init: registering moves the boot-image pin; the brief forbids it).
-Nothing of it has been read back since the insert: next agent must `git diff src/pl-init.jl`, check it, then:
-1. add manifest rows after `(LK.arch, Tuple{LD}, false),` in test/static_analysis_manifest.jl (every method must have one):
-   (LK.giveVersionInfo, Tuple{LD, String}, false), (LK.remove_trailing_whitespace, Tuple{String}, false),
-   (LK.match_abi_version, Tuple{String, String}, false), (LK.check_home, Tuple{String, String}, false),
-   (LK.warn_bad_home, Tuple{LD, String, String, Int}, false), (LK.findHomeFromEnvironment, Tuple{}, false),
-   (LK.findHomeFromExecutable, Tuple{LD, Union{Nothing, String}}, false),
-   (LK.setStringP, Tuple{Union{Nothing, String}, Union{Nothing, String}}, false),
-   (LK.sysError, Tuple{String}, false), (LK.PL_system_error, Tuple{String}, false), (LK.PL_api_error, Tuple{String}, false),
-   (LK.fatalError, Tuple{String}, false), (LK.emacs_module_init, Tuple{Int}, false),
-   (LK.PL_winitialise!, Tuple{GD, LD, Vector{Vector{Int32}}}, false),
-   (LK.pl_run_state1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false)
-   (RISK: always-throwing sysError/fatalError infer Union{}; if JET objects, make them return nothing after the error call
-   inside a never-taken branch, or exempt them with a reason in DISPATCH_EXEMPT.)
-2. tests in test/core_lang/test_lb7_swipl.jl (harness: `_LB7`, `_lb7_user_output_of(f, T)`, gd/ld from `LK.PL_global_data{T}()`,
-   `LK.PL_local_data{T}(gd)`; ld.messages entries are `(:error, mk_sym(T, Symbol(text)))`, read with `sym_text`): giveVersionInfo
-   ("--help" prints usage, "--arch" = PLARCH*"\n", "--version" as the version testset, "--abi_version" throws NotPortedError,
-   "-x"/"help" false); check_home on a mktempdir (no dir -> -4, dir without ABI -> -1, empty ABI -> -2, ABI "abc\n" vs "abc" -> 1,
-   vs "abd" -> -3, 70-byte first line cut at 49 bytes); warn_bad_home texts of the four codes and "?" for another;
-   findHomeFromEnvironment with withenv (SWI_HOME_DIR wins over SWIPL; neither -> nothing); findHomeFromExecutable with a temp tree
-   `<root>/bin/x` and `<root>/swipl.home` holding a relative and an absolute link (needs a ld: `AbsoluteFile` takes it); setStringP;
-   sysError etc. `@test_throws ErrorException`; PL_winitialise! conversion (test the argv through a gd/ld whose parse fails, or
-   factor the conversion into a helper `_winit_argv(wargv)` first: recommended); pl_run_state1_va through the CLN_* values.
-3. mutants: append to tools/mutants/LEFTROWS10.py (TARGETS naming test_lb7_swipl.jl and any test reaching the code), `old` must occur once.
-4. commit ("ADDED: pl-init.c ..."), then update this file.
+## pl-init.c: DONE (UNRUN), committed 9ef20dd64 (block), 529c15d46 (read back; _winit_argv split out), 772229c01 (manifest rows), 78baec46c (tests + findHomeFromEnvironment Getenv fix), b9afaabf7 (mutants I1-I31)
+Block read back against pl-init.c at the pin: logic matches. Fix: findHomeFromEnvironment treats a value of PATH_MAX bytes or more as unset
+(Getenv NULL) and tries the second variable. Manifest: 5 rows in the LB7 T-list after `arch`, 11 in `_MANIFEST_LB7_FREE`.
+Tests: end of test/core_lang/test_lb7_swipl.jl (NOT RUN). Mutants: tools/mutants/LEFTROWS10.py I1-I31, TARGETS_INIT = test_lb7_swipl.jl.
+For the gate step: (a) JET on the always-throwing sysError/PL_system_error/PL_api_error/fatalError (infer Union{}; dispatcher: leave,
+the gate step handles the exemption); (b) the mutants' `old` lines are unique but a `tools/warm.sh fmt` rewrap needs a re-fit; (c) in the tests:
+`findHomeFromExecutable` rows assume AbsoluteFile canonicalises `//` and `./` and `..` (pl-os.jl:540) and that a fresh gd has `file_name_variables` off;
+(d) `$run_state/1` is NOT registered in PL_predicates_from_init (pin step later, dispatcher decision); (e) halt hooks (PL_on_halt, PL_exit_hook,
+register_halt, run_on_halt) are a separate later step: GD needs on_halt_list/exit_hooks fields and calls in PL_cleanup (pl-init.jl:61) and
+PL_halt (pl-fli.jl:2212).
 SKIPPED (pl-init.c), with reasons:
 - PL_set_resource_db_mem: GD->resources.DB does not exist and zip_open_archive_mem raises NotPortedError (pl-zip.jl:297).
 - abi_version, print_abi_version: no PL_QLF_LOADVERSION/PL_FLI_VERSION/foreign signature/VM_SIGNATURE in the kernel.
