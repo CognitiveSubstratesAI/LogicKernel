@@ -3581,6 +3581,17 @@ kind = if mode == "raw"                                     # the stale load alo
     :raw
 elseif mode in ("guarded", "guardedfail")
     pkgtest_way_load("PkgDirStub", root, :marker, @__FILE__, ARGS)
+elseif mode in ("revfail", "revfailexit")                   # the revision step of stale_load throws AFTER the module is loaded
+    revise = Base.require(Main, :Revise)
+    Core.eval(revise, :(revise(; throw::Bool=false) =
+        Base.throw(StaleCacheError(Base.identify_package("PkgDirStub"), "src/PkgDirStub.jl"))))
+    pkgtest_way_load("PkgDirStub", root, :marker, @__FILE__, ARGS)
+elseif mode == "guardedmissing"                             # a package the environment does not know: stale_load throws before loading anything
+    pkgtest_way_load("PkgDirNoSuch", root, :marker, @__FILE__, ARGS)
+elseif mode == "revnocache"                                 # no loadable cache: stale_load throws BEFORE it loads anything
+    revise = Base.require(Main, :Revise)
+    Core.eval(revise, :(stale_load(id::Base.PkgId; throw::Bool=false) = error("scripted: no loadable precompile cache")))
+    pkgtest_way_load("PkgDirStub", root, :marker, @__FILE__, ARGS)
 else
     :plain
 end
@@ -3596,8 +3607,9 @@ println("WHYUNDEF ", pkgtest_way_foreign(PkgDirStub, root, :nothing_here) === no
 anon = Module(:PkgDirAnon)                                   # a module that is no package: its directory is unknown
 include_string(anon, string("marker() = ", repr("A")), joinpath(root, "src", "PkgDirStub.jl"))
 println("WHYANON ", pkgtest_way_foreign(anon, root, :marker))
+println("NOSTALE ", get(ENV, "LOGICKERNEL_PKGTEST_WAY_NO_STALE", "unset"))   # which process printed RESULT
 println("RESULT ", kind, " ", PkgDirStub.marker(), " ", isdefined(PkgDirStub, :only_in_b), " ", pkgdir(PkgDirStub))
-mode == "guardedfail" && exit(3)
+mode in ("guardedfail", "revfailexit") && exit(3)
 """
     )
     sep = Sys.iswindows() ? ";" : ":"
@@ -3637,7 +3649,13 @@ mode == "guardedfail" && exit(3)
             onlyb=m === nothing ? "" : String(m[3]), dir=m === nothing ? "" : String(m[4]),
             why=w === nothing ? "" : String(w[1]),
             whytext=wt === nothing ? "" : String(wt[1]),
-            refused=occursin("REFUSED the last cache of ANOTHER checkout", r.out)
+            refused=occursin("REFUSED the last cache of ANOTHER checkout", r.out),
+            failedafter=occursin("stale_load failed AFTER loading PkgDirStub", r.out),
+            notpossible=occursin("stale_load not possible", r.out),
+            nostale=let n = match(r"(?m)^NOSTALE (\S*)$", r.out)
+                n === nothing ? "" : String(n[1])
+            end,
+            nresults=length(collect(eachmatch(r"(?m)^RESULT ", r.out)))
         )
     end
     # 1. checkout A builds its cache; judged against its own checkout the loaded package is not foreign
@@ -3684,6 +3702,40 @@ mode == "guardedfail" && exit(3)
     r = pd(other, "guarded"; nostale="1")
     @test r.code == 0 && !r.refused && !occursin("stale_load not possible", r.out)
     @test r.kind == "normal" && r.marker == otherm && r.why == "none"
+    # 6b. D-1311 (6): a `stale_load` that throws AFTER the package is loaded (its revision step: a Revise.StaleCacheError
+    # when another process rewrote the cache) leaves the OLD module loaded; the catch must not answer :normal (the caller's
+    # `using` would bind that module). It runs again in a fresh process that loads normally (NO_STALE=1), exactly once,
+    # and that process's result is the run's. Checkout C: its own cache is built and is the newest; its source is then
+    # edited (so that stale_load has a revision to do) and the driver's mode "revfail" makes Revise's `revise` throw the
+    # StaleCacheError (a rewritten cache cannot be scripted in a window of milliseconds, the throw can).
+    coC = joinpath(work, "checkoutC")
+    mkstub(coC, "C", "function nomethod end")
+    r = pd(coC, "plain")                                     # the newest cache is C's own now, marker C
+    @test r.code == 0 && r.marker == "C"
+    editc(m) = write(
+        joinpath(coC, "src", "PkgDirStub.jl"), "module PkgDirStub\nmarker() = \"$m\"\nfunction nomethod end\nend\n"
+    )
+    editc("C2")
+    r = pd(coC, "revfail")
+    @test r.code == 0 && r.failedafter && !r.refused && !r.notpossible
+    @test occursin("cannot be revised: the precompile cache of PkgDirStub was rebuilt", r.out)   # the reason is named
+    @test r.nresults == 1 && r.nostale == "1"                # the one result is the fresh process's, not the old module's
+    @test r.kind == "normal" && r.marker == "C2" && r.why == "none"   # this checkout's NEW source, built normally
+    @test realpath(r.dir) == realpath(coC)
+    # …and the fresh process's exit code is the run's own (the source differs from the newest cache again)
+    editc("C3")
+    r = pd(coC, "revfailexit")
+    @test r.code == 3 && r.failedafter && r.nostale == "1" && r.marker == "C3"
+    # nothing loaded when the stale load cannot even start (no loadable cache: stale_load throws before it loads
+    # anything): the old answer stands, no fresh process (the control that the new branch depends on a LOADED module)
+    r = pd(coA, "revnocache")
+    @test r.code == 0 && r.notpossible && !r.failedafter && !r.refused
+    @test occursin("scripted: no loadable precompile cache", r.out)
+    @test r.nresults == 1 && r.nostale == "" && r.kind == "normal" && r.marker == "A"   # this process printed it
+    r = pd(coA, "guardedmissing")                            # …and a package that is not even identified
+    @test r.code == 0 && r.notpossible && !r.failedafter && !r.refused
+    @test occursin("could not identify a package named PkgDirNoSuch", r.out)
+    @test r.nresults == 1 && r.nostale == "" && r.kind == "normal" && r.marker == "A"
     # 7. the tool itself starts from the guard (and from nothing else)
     drv = read(joinpath(_GS_ROOT, "tools", "pkgtest_way.jl"), String)
     @test occursin("include(joinpath(@__DIR__, \"pkgtest_way_load.jl\"))\n", drv) &&
