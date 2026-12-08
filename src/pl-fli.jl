@@ -884,6 +884,27 @@ PL_cvt_i_int64(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_int64_ex(ld, 
 "The C `long long` term reference `p` holds, or `nothing` after the error of `PL_cvt_i_int64` (pl-fli.c)."
 PL_cvt_i_llong(ld::PL_local_data{T}, p::term_t) where {T} = PL_cvt_i_int64(ld, p)
 
+# PORT: pl-fli.c PL_cvt_i_uint64
+# DIVERGES: returns the value (a `UInt64`), or `nothing` after the error, where upstream writes it through `c`.
+# DIVERGES (TYPE/THREAD/MEMORY): no `GET_LD` (the engine `ld` is the argument, so a second thread passes its own and reads
+# its own term references); the value is a Julia `UInt64`, owned by the GC: a collection moves no term reference and
+# nothing is released.
+"The `uint64_t` term reference `p` holds, or `nothing` after the error of `PL_get_uint64_ex` (pl-fli.c)."
+PL_cvt_i_uint64(ld::PL_local_data{T}, p::term_t) where {T} = PL_get_uint64_ex(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_ulong
+# DIVERGES: as `PL_cvt_i_uint64` (SIZEOF_LONG == 8, the `#if` branch that casts `c` to `uint64_t *`): returns the value, or
+# `nothing` after the error. The 32-bit branch (`PL_cvt_i_uint`) is not built.
+# DIVERGES (TYPE/THREAD/MEMORY): as `PL_cvt_i_uint64`: the engine is the argument, the value a GC-owned `UInt64`.
+"The C `unsigned long` term reference `p` holds, or `nothing` after the error of `PL_cvt_i_uint64` (pl-fli.c)."
+PL_cvt_i_ulong(ld::PL_local_data{T}, p::term_t) where {T} = PL_cvt_i_uint64(ld, p)
+
+# PORT: pl-fli.c PL_cvt_i_ullong
+# DIVERGES: as `PL_cvt_i_uint64` (SIZEOF_LONG_LONG == 8): returns the value, or `nothing` after the error.
+# DIVERGES (TYPE/THREAD/MEMORY): as `PL_cvt_i_uint64`: the engine is the argument, the value a GC-owned `UInt64`.
+"The C `unsigned long long` term reference `p` holds, or `nothing` after the error of `PL_cvt_i_uint64` (pl-fli.c)."
+PL_cvt_i_ullong(ld::PL_local_data{T}, p::term_t) where {T} = PL_cvt_i_uint64(ld, p)
+
 # PORT: pl-fli.c PL_cvt_i_string
 # DIVERGES: returns the text's bytes, or `nothing` after the error, where upstream writes a `char *` through `c`.
 # `PL_get_chars` is `PL_get_nchars`, i.e. `PL_get_text` then `PL_mb_text` (the text recoded as UTF-8); `REP_SP` is
