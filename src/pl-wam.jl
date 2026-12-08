@@ -3205,6 +3205,23 @@ end
 "The engine (`PL_engine_t`) query `qid` runs on: `ld` (pl-wam.c)."
 PL_query_engine(ld::PL_local_data, qid::Int) = ld  # return qid->engine
 
+# PORT: pl-wam.c dbg_except_discard_frame
+# DIVERGES: `LD->environment` is `ld.environment_frame` (a frame index); the frames never move, so upstream's reason for re-reading it
+# (a GC or stack shift during the discard) does not arise, and it is re-read all the same. The debugger's `B_THROW` arm
+# (pl-vmi.c:5189 at the pin) is not ported: the run loop's unwinding is the non-debug one (`b_throw_unwind`), so nothing calls this yet.
+"Discard the innermost frame while unwinding an exception in debug mode: its choice points, the frame, and `frameFinished` when watched (pl-wam.c)."
+function dbg_except_discard_frame(ld::PL_local_data)::Nothing
+    if (ld.frames[ld.environment_frame].flags & FR_WATCHED) != 0    # if ( ison(LD->environment, FR_WATCHED) )
+        dbg_discardChoicesAfter(ld, ld.environment_frame, FINISH_EXTERNAL_EXCEPT)
+        discardFrame(ld, ld.environment_frame)
+        frameFinished(ld, ld.environment_frame, FINISH_EXCEPT)
+    else
+        dbg_discardChoicesAfter(ld, ld.environment_frame, FINISH_EXTERNAL_EXCEPT_UNDO)
+        discardFrame(ld, ld.environment_frame)
+    end
+    return nothing
+end
+
 # PORT: pl-wam.c uncachableException
 # DIVERGES: on the WORDS (`_deref_loc`): the functor is looked up, not a generated constant (as `classify_exception_cells`); the word
 # returned is the ball's compound word, 0 for none. The pin's `return *p`.
