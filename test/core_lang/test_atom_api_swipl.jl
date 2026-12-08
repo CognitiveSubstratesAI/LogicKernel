@@ -280,6 +280,63 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         @test fresh.live == 2 && fresh.space == 27
     end
 
+    @testset "per-type counters (pl-atom.c sub_size, del_type_units, PL_blob_gc_released, considerAGCType; CLBATOM)" begin
+        # written from pl-atom.c:241-301 and :1495-1507 (swipl cannot be asked for a static C function)
+        # sub_size: the difference, never below 0 (the counter must not wrap)
+        for (cnt, units, want) in
+            ((10, 3, 7), (3, 10, 0), (5, 5, 0), (0, 0, 0), (0, 4, 0), (16, 15, 1), (15, 16, 0))
+            @test LK.sub_size(cnt, units) == want
+        end
+        w = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_fifteen_"))     # 15 bytes
+        a = LK.atomValue(atoms, w)
+        @test a.length == 15
+        saved = a.references
+        # del_type_units: only a type with a gc_margin counts; the count stops at 0
+        plain = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
+        plain.unregistered = 20
+        LK.del_type_units(plain, a)
+        @test plain.unregistered == 20                              # gc_margin == 0: untouched
+        margin = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
+        margin.gc_margin = 5
+        margin.unregistered = 20
+        LK.del_type_units(margin, a)
+        @test margin.unregistered == 5
+        LK.del_type_units(margin, a)
+        @test margin.unregistered == 0                              # 5 - 15 does not wrap
+        # PL_blob_gc_released: no reference left takes the units off; the length always leaves `space`
+        r = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
+        r.gc_margin = 5
+        r.unregistered = 20
+        r.space = 40
+        a.references = LK.ATOM_VALID_REFERENCE                      # reference count 0
+        LK.PL_blob_gc_released(r, a)
+        @test r.unregistered == 5 && r.space == 25
+        a.references = LK.ATOM_VALID_REFERENCE | UInt32(2)          # still referenced: units stay
+        LK.PL_blob_gc_released(r, a)
+        @test r.unregistered == 5 && r.space == 10
+        LK.PL_blob_gc_released(r, a)
+        @test r.unregistered == 5 && r.space == 0                   # 10 - 15 does not wrap
+        a.references = saved
+        # considerAGCType: margin of the table not 0, type margin not 0, unregistered >= non_garbage + gc_margin
+        t = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
+        t.non_garbage = 2
+        t.unregistered = 100
+        @test !LK.considerAGCType(atoms, t)                         # the type has no gc_margin
+        t.gc_margin = 5
+        t.unregistered = 6
+        @test !LK.considerAGCType(atoms, t)                         # 6 < 2 + 5
+        t.unregistered = 7
+        @test LK.considerAGCType(atoms, t)                          # 7 >= 2 + 5
+        t.unregistered = 100
+        @test LK.considerAGCType(atoms, t)
+        @test atoms.margin != 0
+        margin0 = atoms.margin
+        atoms.margin = 0                                            # agc_margin 0 disables all AGC
+        @test !LK.considerAGCType(atoms, t)
+        atoms.margin = margin0
+        @test LK.considerAGCType(atoms, t)
+    end
+
     @testset "global_atom (pl-atom.c) and extendAtom (pl-atom.c:2472)" begin
         w1 = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_lk_one"))
         w2 = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_lk_two"))
