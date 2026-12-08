@@ -992,6 +992,21 @@ function _manifest_index(T)
         (LK.PL_cvt_o_float, Tuple{LD, Float64, Int}, false),
         (LK.PL_cvt_o_single, Tuple{LD, Float32, Int}, false),
         (LK.PL_cvt_o_atom, Tuple{LD, T, Int}, false),
+        (LK._PL_cvt_i_char, Tuple{LD, Int, Int, Int}, false),   # LEFTROWS8: pl-fli.c cvt rows
+        (LK.PL_cvt_i_schar, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_uchar, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_char, Tuple{LD, Int}, false),
+        (LK._PL_cvt_i_short, Tuple{LD, Int, Int, Int}, false),
+        (LK.PL_cvt_i_short, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_ushort, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_int64, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_llong, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_string, Tuple{LD, Int}, false),
+        (LK.PL_cvt_i_codes, Tuple{LD, Int}, false),
+        (LK.PL_unify_chars, Tuple{LD, Int, Int, Int, Vector{UInt8}}, false),
+        (LK.PL_unify_chars, Tuple{LD, Int, Int, Int, Base.CodeUnits{UInt8, String}}, false),
+        (LK.PL_cvt_o_string, Tuple{LD, String, Int}, false),
+        (LK.PL_cvt_o_codes, Tuple{LD, String, Int}, false),
         (LK.PL_get_list, Tuple{LD, Int, Int, Int}, false),
         (LK._functor_at_sign1, Tuple{LD}, false),         # CLAFLI
         (LK.PL_get_head, Tuple{LD, Int, Int}, false),      # CLAFLI
