@@ -605,9 +605,11 @@ end
     # 118 on wip/integ-4 at 00fd43eb (INTEG4-J1, the generator's own r2_collect in the warm daemon, tools/r2_status.jl: 838 rows, 118 owned, 37 NO OWNER,
     # 0 owner violations), exactly the derived number although docs/r2_owners.tsv was merged by hand: the merge lost no row. The floor sits AT the
     # measured count (audit D-0736 (1)).
+    # c1 STACK (CLAFILE, 2026-12-08): 118 -> 116, DERIVED, not measured: the two owner lines pred:put/1 and pred:put/2 (owner S2a) went when
+    # pl-file.jl registered them as the Edinburgh put_code/1,2 aliases (CLAFILE alone measured 144 -> 142 on its base). CI measures the stacked count.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 118
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 116
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
