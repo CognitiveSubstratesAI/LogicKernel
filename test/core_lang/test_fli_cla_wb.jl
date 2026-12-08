@@ -10,7 +10,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 
-# TERM TYPES PER CHUNK: ALL THREE (REFERENCE, ALT, ALT_INTERNED) — the FLI rides the term layer; run per LOGICKERNEL_TERM
+# TERM TYPES PER CHUNK: ALL — the FLI rides the term layer: src/pl-fli.jl, src/pl-inline.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _CF = lk_term_type(Union{Int64, Float64, String})
 _cfa(x::String) = lk_sym(_CF, Symbol(x))
@@ -53,7 +53,8 @@ function _cf_var(ld)
 end
 
 "The functor word of `name/arity`."
-_cf_fd(ld, name::String, arity::Int) = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _cfa(name)), arity)
+_cf_fd(ld, name::String, arity::Int) =
+    LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _cfa(name)), arity)
 
 """
 The pending exception's formal as `(name, first argument text, second argument)`, and clear the exception; the second
@@ -95,7 +96,7 @@ end
     for f in (LK.PL_cvt_i_int, LK.PL_cvt_i_int32)
         @test f(ld, _cf_int(ld, 7)) == 7
         @test f(ld, _cf_int(ld, -7)) == -7
-        @test f(ld, _cf_int(ld, typemax(Int32))) == typemax(Int32)
+        @test f(ld, _cf_int(ld, Int(typemax(Int32)))) == typemax(Int32)
         @test f(ld, _cf_int(ld, Int(typemax(Int32)) + 1)) === nothing
         @test _cf_formal(ld)[1:2] == ("representation_error", "int")
         @test f(ld, _cf_atom(ld, "a")) === nothing
@@ -227,7 +228,13 @@ end
     r = LK.PL_get_atom_nchars(ld, _cf_atom(ld, "€"))
     @test r !== nothing && r[1] == 4
     # not PL_BLOB_TEXT: `[]` is a reserved symbol; an integer, a variable and a compound are no atom
-    @test LK.PL_get_atom_nchars(ld, let t = LK.PL_new_term_refs(ld, 1); LK.PL_put_nil(ld, t); t end) === nothing
+    @test LK.PL_get_atom_nchars(
+        ld,
+        let t = LK.PL_new_term_refs(ld, 1)
+            LK.PL_put_nil(ld, t)
+            t
+        end
+    ) === nothing
     @test LK.PL_get_atom_nchars(ld, _cf_int(ld, 1)) === nothing
     @test LK.PL_get_atom_nchars(ld, _cf_var(ld)) === nothing
     f = LK.PL_new_term_refs(ld, 1)
@@ -269,7 +276,11 @@ end
         return ld -> begin
             g = LK.PL_new_term_refs(ld, 1)
             a = LK.PL_new_term_refs(ld, 1)
-            arg isa String ? LK.PL_put_atom(ld, a, _cfa(arg)) : LK.PL_put_integer(ld, a, arg)
+            if arg isa String
+                LK.PL_put_atom(ld, a, _cfa(arg))
+            else
+                LK.PL_put_integer(ld, a, arg)
+            end
             @test LK.PL_cons_functor(ld, g, _cf_fd(ld, f, 1), a)
             g
         end
@@ -303,7 +314,8 @@ end
 end
 
 @testset "_PL_cons_small_int (pl-fli.c:791)" begin
-    for v in (Int64(0), Int64(5), Int64(-5), Int64(LK.PLMAXTAGGEDINT), Int64(LK.PLMINTAGGEDINT))
+    for v in
+        (Int64(0), Int64(5), Int64(-5), Int64(LK.PLMAXTAGGEDINT), Int64(LK.PLMINTAGGEDINT))
         w = LK._PL_cons_small_int(v)
         @test w != 0 || v == 0                              # a tagged word is never 0 (the tag is set)
         @test LK.valInt(w) == v
@@ -364,7 +376,8 @@ end
     # _PL_put_xpce_reference_i builds @(5); _PL_get_xpce_reference reads it as (PL_INTEGER, 5)
     t = LK.PL_new_term_refs(ld, 1)
     @test LK._PL_put_xpce_reference_i(ld, t, 5)
-    @test LK.PL_get_name_arity(ld, t) |> x -> x !== nothing && lk_name(x[1]) == Symbol("@") && x[2] == 1
+    @test LK.PL_get_name_arity(ld, t) |>
+        x -> x !== nothing && lk_name(x[1]) == Symbol("@") && x[2] == 1
     r = LK._PL_get_xpce_reference(ld, t)
     @test r == (LK.PL_INTEGER, 5)
     # the integer 0 is a tagged integer too

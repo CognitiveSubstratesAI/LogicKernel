@@ -701,16 +701,19 @@ PL_cvt_i_address(ld::PL_local_data{T}, t::term_t) where {T} = PL_get_pointer_ex(
 # PORT: pl-fli.c PL_cvt_o_int64
 # (the C argument order is kept: the value `c`, then the term `p`)
 "Unify the term `p` references with the integer `c`; a non-integer is a type error (pl-fli.c)."
-PL_cvt_o_int64(ld::PL_local_data{T}, c::Int, p::term_t) where {T} = unify_int64_ex(ld, p, c, true)
+PL_cvt_o_int64(ld::PL_local_data{T}, c::Int, p::term_t) where {T} =
+    unify_int64_ex(ld, p, c, true)
 
 # PORT: pl-fli.c PL_cvt_o_float
 "Unify the term `p` references with the float `c` (pl-fli.c)."
-PL_cvt_o_float(ld::PL_local_data{T}, c::Float64, p::term_t) where {T} = PL_unify_float(ld, p, c)
+PL_cvt_o_float(ld::PL_local_data{T}, c::Float64, p::term_t) where {T} =
+    PL_unify_float(ld, p, c)
 
 # PORT: pl-fli.c PL_cvt_o_single
 # DIVERGES: the `Float32` widens to `Float64` exactly (C `double d = c`, in the call of `PL_unify_float`).
 "Unify the term `p` references with the C `float` `c` (pl-fli.c)."
-PL_cvt_o_single(ld::PL_local_data{T}, c::Float32, p::term_t) where {T} = PL_unify_float(ld, p, Float64(c))
+PL_cvt_o_single(ld::PL_local_data{T}, c::Float32, p::term_t) where {T} =
+    PL_unify_float(ld, p, Float64(c))
 
 # PORT: pl-fli.c PL_cvt_o_atom
 "Unify the term `p` references with the atom `c` (pl-fli.c)."
@@ -1790,7 +1793,9 @@ PL_call(gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, m::Int) where {T
 # DIVERGES: the database and local data are arguments; the text arrives formatted (the caller builds the String; upstream
 # takes a format and its arguments), as `warning`'s (`vwarning`, src/pl-init.jl).
 "Report `message` as `warning` does and return false (pl-fli.c)."
-function PL_warningX(gd::PL_global_data{T}, ld::PL_local_data{T}, message::String)::Bool where {T}
+function PL_warningX(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, message::String
+)::Bool where {T}
     warning(gd, ld, message)                                # vwarning(fm, args)
     return false
 end
@@ -1838,13 +1843,16 @@ end
 # PORT: pl-fli.c PL_atom_index
 # DIVERGES: the atom is its symbol; its word is `_atom_word!`'s (the atom is entered in the table if it is not).
 "The index in the atom table of atom `a` (pl-fli.c)."
-PL_atom_index(ld::PL_local_data{T}, a::T)::Int where {T} = indexAtom(_atom_word!(ld, a))
+function PL_atom_index(ld::PL_local_data{T}, a::T)::Int where {T}
+    return indexAtom(_atom_word!(ld, a))
+end
 
 # PORT: pl-fli.c PL_atom_from_index
 # DIVERGES: returns the atom's symbol (`_atom_value`: every atom of a cell or a clause has one recorded).
 "The atom at index `i` of the atom table (pl-fli.c)."
-PL_atom_from_index(ld::PL_local_data{T}, i::Int)::T where {T} =
-    _atom_value(ld, fetchAtomArray(ld.atoms, i).atom)       # Atom a = fetchAtomArray(i); return a->atom
+function PL_atom_from_index(ld::PL_local_data{T}, i::Int)::T where {T}
+    return _atom_value(ld, fetchAtomArray(ld.atoms, i).atom)    # Atom a = fetchAtomArray(i); return a->atom
+end
 
 # PORT: pl-fli.c PL_new_atom_nchars
 # DIVERGES: the `len` ISO Latin-1 bytes of `s` become the text of a symbol (upstream: `lookupAtom(s, len)`, which
@@ -1853,7 +1861,9 @@ PL_atom_from_index(ld::PL_local_data{T}, i::Int)::T where {T} =
 # initialised when its database is built, src/pl-setup.jl); a NUL byte is refused (`_atom_from_text`: a Symbol cannot
 # hold the character 0).
 "The atom whose text is the first `len` bytes of `s`, ISO Latin-1; `len == -1` the whole of `s` (pl-fli.c)."
-function PL_new_atom_nchars(ld::PL_local_data{T}, len::Int, s::AbstractVector{UInt8})::T where {T}
+function PL_new_atom_nchars(
+    ld::PL_local_data{T}, len::Int, s::AbstractVector{UInt8}
+)::T where {T}
     len == -1 && (len = length(s))                          # if ( len == (size_t)-1 ) len = strlen(s)
     a = _atom_from_text(T, String(Char[Char(s[i]) for i in 1:len]))
     _atom_word!(ld, a)                                      # lookupAtom(s, len): the atom is in the table
@@ -1874,7 +1884,8 @@ function PL_new_blob(
             return PL_new_atom_nchars(ld, len, blob)
         throw(
             NotPortedError{Nothing}(
-                nothing, "PL_new_blob of the text blob type `$(type.name)`", "the term interface"
+                nothing, "PL_new_blob of the text blob type `$(type.name)`",
+                "the term interface"
             )
         )
     end

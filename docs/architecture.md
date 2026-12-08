@@ -1582,6 +1582,7 @@ graph LR
     pl_wam --> pl_ext
     pl_fli --> term_interface
     pl_fli --> default_term
+    pl_fli --> os_pl_utf8
     pl_fli --> os_pl_stream
     pl_fli --> pl_incl
     pl_fli --> SWI_Prolog
@@ -1591,6 +1592,7 @@ graph LR
     pl_fli --> pl_modul
     pl_fli --> pl_inline
     pl_fli --> pl_prims
+    pl_fli --> pl_comp
     pl_fli --> pl_copyterm
     pl_fli --> pl_rec
     pl_fli --> pl_gc
@@ -2580,10 +2582,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 389 | 0 | 33 | 3 | 1 |
-| refusal sites | 0 | 83 | 0 | 0 | 5 |
+| refusal sites | 0 | 84 | 0 | 0 | 6 |
 | Prolog flags | 66 | 13 | 20 | 0 | 33 |
 | VM instructions | 199 | 0 | 34 | 0 | 0 |
-| **total** | 654 | 96 | 87 | 3 | 39 |
+| **total** | 654 | 97 | 87 | 3 | 40 |
 
 #### The boot and library files
 
@@ -2651,7 +2653,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
 | WRAP1 | 1 | 0 | 1 | `refusal freeCodesDefinition! of a wrapped predic…` |
-| NO OWNER | 39 | 21 | 18 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag set_arith_flag (pl-arith.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, … +31 |
+| NO OWNER | 40 | 21 | 19 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag set_arith_flag (pl-arith.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, … +32 |
 
 #### Missing and refused per category
 
@@ -2661,7 +2663,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [33, 0, 20, 34]
-    line [0, 83, 13, 0]
+    line [0, 84, 13, 0]
 ```
 
 <!-- END GENERATED R2 status -->

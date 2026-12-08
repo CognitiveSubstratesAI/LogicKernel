@@ -64,3 +64,26 @@ Run: `tools/warm.sh file test/core_lang/test_fli_cla_wb.jl` on three term types 
 - No DIVERGES is TYPE/THREAD/MEMORY (D-1303 (3) sentence not needed): all are representation (return value instead of out pointer, formatted text, symbol instead of word) or the declared NUL refusal / no initAtoms.
 - TESTS (agent 2, end): test/core_lang/test_fli_cla_wb.jl WRITTEN (new, untracked until `git add`), covers G1-G13; PL_warningX and PL_print_message are NOT tested there (need a booted print_message/2). Expected values hand-written from pl-fli.c / pl-error.c (swipl cannot be asked for FLI C calls). Risky expectations to check on the first run: `PL_get_atom_nchars` of a wide atom "€" expects length 4 (bytes); PL_call rows use atom/1, integer/1 built before the frame opens (callProlog's lTop assertion); `$memberchk`/3 as the `PL_foreign_context_predicate` procedure; `lk_name` of `PL_module_name(MODULE_system)` == :system.
 - NOT DONE: (a) one row `core_lang/test_fli_cla_wb.jl <seconds>` in test/pkgtest_costs.tsv (sorted among core_lang/test_f*; the cap hook stopped the agent before the edit); (b) the commits: hook refused (absence-claim check on this note's 'not ported' lines, wants workflows/absence_verified/<subject> in the workspace root: fli1, pl_cvt_encoding, pl_cvt_i_string, pl_cvt_set_encoding, pl_global_data, pl_initialise_hook); everything is STAGED (state.md, src/pl-fli.jl, src/SWI-Prolog.jl, test/static_analysis_manifest.jl) plus the test file (git add it). (c) nothing run: warm.sh file x3 term types, test_type_discipline.jl, warm.sh check.
+
+## RUN (agent 3, CLAFLI-RUN, 2026-12-08)
+- Daemon started by this agent (lane slot): the first start did not precompile: `PL_atom_index`/`PL_atom_from_index` used the short form
+  `f(..)::Ret where {T} = ...`, which leaves `T` unbound at top level (`UndefVarError T`; the repo's known trap, pl-prims.jl:1441 note). FIXED: long form.
+- `warm.sh send` of JuliaFormatter on the 4 changed .jl files: pl-fli.jl and the new test file reformatted (2 files).
+- `warm.sh check` #1 (863 s): FAIL on (a) docs/architecture.md + docs/port_inventory.md drift -> `warm.sh inventory` rewrote both; (b) TERM SCOPES: the test file's
+  `ALL THREE (...)` header line must be `ALL — <why>: src/...` -> FIXED header; (c) Pkg.test-way run of the test file: 300 pass, 2 errors, both
+  `_cf_int(ld, typemax(Int32))`: the helper takes an Int64, `typemax(Int32)` is an Int32 -> FIXED the test call (`Int(typemax(Int32))`; same value, no weakening);
+  (d) manifest: `_functor_at_sign1` had no row -> FIXED row added. The `Failed to format` warnings of evidence/F2/push_template.jl, evidence/F1B/sf_template.jl are old and not ours.
+- `warm.sh file test/core_lang/test_fli_cla_wb.jl` (after the fixes): exit 0, 912 pass / 912 (reference 304 in 4.7 s, alt 304, alt_interned 304; the two later types
+  included first-time compiles: 12m43s total); no SKIP/broken/Warning line in the log.
+- swipl re-verification (swipl 10.1.20, local; the target is af9e2e7e): `set_stream(user_output, tty(foo))` -> type_error(bool,foo); `succ(a,_)`, `atom_length(abc,a)` -> type_error(integer,a);
+  `halt(2147483648)`, `halt(-2147483649)`, `halt(4294967296)` -> representation_error(int); `length(L,-1)` -> domain_error(not_less_than_zero,-1); `sleep(a)` -> type_error(float,a);
+  `current_op(P,T,1)`, `nb_setval(f(x),a)` -> type_error(atom, X). All agree with the rows. NOT askable from swipl (a C-level FLI call, no Prolog-visible twin): PL_get_head/tail,
+  PL_get_atom_nchars, PL_same_compound(only `same_term/2` is near), PL_module_name, PL_call, PL_foreign_context_predicate, PL_utf8_strlen, _PL_cons_small_int, PL_atom_index/from_index,
+  PL_new_atom_nchars, PL_new_blob, the xpce refs, PL_cvt_i_address, PL_cvt_o_*: hand-written from pl-fli.c (a comment per row).
+- `home/` built (`build_home` through `warm.sh send`; the first runs of test_fli_words / test_fli_unify_cells / test_type_discipline died with `home/boot/init.pl is missing`: 15 min lost).
+  Then, `warm.sh file`: test_fli_words.jl exit 0, 132/132 (3 term types); test_fli_unify_cells.jl exit 0, 69/69 (3 types); test/test_type_discipline.jl exit 0, 45/45. No SKIP/broken/Warning lines.
+  Choice of these two existing files: the only existing pl-fli.jl tests (test_fli_words = the FLI getters/type tests, test_fli_unify_cells = the unify writers); the diff only ADDS functions (+ the `PL_INTEGER` const), so no existing code path changed.
+- `warm.sh check` #2 (after the fixes + inventory): PASS in 368 s (Blue, port_check clean 438 files, manifest, term scopes valid 15 ALL, meta, inert, source greps). Its Pkg.test-way stage
+  left the new test file "over budget (estimate 2292 s: the file has no test/pkgtest_costs.tsv row, which is never hand-edited)": run myself:
+  `tools/pkgtest_way.sh test/core_lang/test_fli_cla_wb.jl` exit 0, peak 435 MiB, "passed the way Pkg.test runs it".
+- NOT done: the pkgtest_costs.tsv row (written only by tools/pkgtest_costs.py from CI's unit-costs notices); PL_warningX and PL_print_message have manifest rows but no test row (need a booted print_message/2).
