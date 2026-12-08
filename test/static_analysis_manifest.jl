@@ -6477,6 +6477,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_find_blob_type, Tuple{LK.atoms_t, String}, false),               # ATOM-API (pl-atom.c:624)
     (LK.add_type_live, Tuple{LK.blob_registration, LK.atom}, false),        # ATOM-API (pl-atom.c:258)
     (LK.global_atom, Tuple{LK.atoms_t, LK.atom}, false),                    # ATOM-API ($complete_atom/3)
+    (LK.sub_size, Tuple{Int, Int}, false),                                  # CLBATOM
+    (LK.del_type_units, Tuple{LK.blob_registration, LK.atom}, false),       # CLBATOM
+    (LK.PL_blob_gc_released, Tuple{LK.blob_registration, LK.atom}, false),  # CLBATOM
+    (LK.considerAGCType, Tuple{LK.atoms_t, LK.blob_registration}, false),   # CLBATOM
     (LK.extendAtom, Tuple{LK.atoms_t, Vector{UInt8}}, false),               # ATOM-API ($complete_atom/3)
     (LK.ATOM_REF_COUNT, Tuple{UInt32}, true),                               # ATOM-API
     (LK.initDBRef!, Tuple{LK.atoms_t}, false),                          # R2 D1 (pl-dbref.c)
