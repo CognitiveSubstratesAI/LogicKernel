@@ -2451,6 +2451,39 @@ function PL_call_predicate(
     return rval
 end
 
+# PORT: pl-fli.c PL_open_resource
+# DIVERGES: the database and local data are arguments; the module is a module or `nothing` (NULL: `user`); returns the
+# stream or `nothing` where upstream returns NULL with `errno = ENOENT` (Julia has no `errno` to set); `rc_class` is unused,
+# as upstream's `(void)rc_class`; `_PL_predicate`'s cached procedure pointer (`GD->procedures.c_open_resource3`) is a
+# `lookupProcedure` each call; `PL_put_atom_chars` is `PL_put_atom` of the symbol of the text; `PL_get_stream_handle` is
+# `term_stream_handle(SH_ERRORS|SH_ALIAS)` (as pl-write.jl:2632). Needs `$rc:c_open_resource/3` of a BOOTED database
+# (boot/rc.pl): without one the procedure is undefined and the call raises. THREAD/MEMORY: none — the foreign frame is
+# discarded before returning, the stream is the engine's; a collection moves only the words the frame holds.
+"Open the resource `name` of `mode` by `\$rc:c_open_resource/3`, as a stream, or `nothing` (pl-fli.c)."
+function PL_open_resource(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::Union{Nothing, module_t{T}},
+    name::String, rc_class::String, mode::String
+)::Union{Nothing, IOSTREAM} where {T}
+    m === nothing && (m = MODULE_user(gd))                  # if ( !m ) m = MODULE_user;
+    pred = lookupProcedure(                                 # _PL_predicate("c_open_resource", 3, "$rc", …)
+        mk_sym(T, :c_open_resource), 3, lookupModule(gd, mk_sym(T, Symbol("\$rc")))
+    )
+
+    fid = PL_open_foreign_frame(ld)
+    fid == 0 && return nothing                              # errno = ENOENT; return s
+    t0 = PL_new_term_refs(ld, 3)
+    PL_put_atom(ld, t0, mk_sym(T, Symbol(name)))            # PL_put_atom_chars(t0+0, name)
+    PL_put_atom(ld, t0 + 1, mk_sym(T, Symbol(mode)))        # PL_put_atom_chars(t0+1, mode)
+
+    s = nothing
+    if PL_call_predicate(gd, ld, m, PL_Q_CATCH_EXCEPTION, pred, t0)
+        s = term_stream_handle(ld, t0 + 2, SH_ERRORS | SH_ALIAS)   # PL_get_stream_handle(t0+2, &s); a failure: errno = ENOENT
+    end
+
+    PL_discard_foreign_frame(ld, fid)
+    return s
+end
+
 # PORT: pl-fli.c PL_call
 # DIVERGES: the database and local data are arguments; the module is an index into `gd`'s table (0 for
 # NULL: the context module, as `callProlog`); no `valid_term_t` check (`O_DEBUG` only).
