@@ -320,7 +320,7 @@ function _atom_word!(atoms::atoms_t, syms::atom_symbols{T}, v::T)::word where {T
     s = sym_text(v)
     bytes = Vector{UInt8}(codeunits(s))
     w = if is_reserved_symbol(v)
-        first(lookupBlob(atoms, bytes, length(bytes), reserved_symbol))
+        new_reserved_symbol(atoms, length(bytes), bytes)
     else
         textToAtom(atoms, PL_chars_t(bytes, length(s), ENC_UTF8, false))
     end

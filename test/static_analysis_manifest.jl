@@ -1300,6 +1300,7 @@ function _manifest_index(T)
         ),
         (LK.writeText, Tuple{String, Bool, Int64, LK.write_options{T}}, false),
         (LK.writeReservedSymbol, Tuple{LK.IOSTREAM, T, Int64}, false),
+        (LK.blob_write_reserved_symbol, Tuple{LK.IOSTREAM, T, Int64}, false),
         (LK.writeUCSAtom, Tuple{String, LK.write_options{T}}, false),
         (LK.writeAtom, Tuple{T, LK.write_options{T}}, false),
         (LK._wr_value, Tuple{LD, Int64}, false),         # L1d step 7b: a value read on its word
@@ -6463,6 +6464,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.ATOM_IS_FREE, Tuple{UInt32}, true), (LK.ATOM_IS_RESERVED, Tuple{UInt32}, true),
     (LK.ATOM_IS_VALID, Tuple{UInt32}, true),
     (LK.initReservedSymbols!, Tuple{LK.atoms_t}, false),
+    (LK._PL_atoms, Tuple{}, false),
+    (LK.new_reserved_symbol, Tuple{LK.atoms_t, Int, Vector{UInt8}}, false),
+    (LK.textToReservedSymbol, Tuple{LK.atoms_t, LK.PL_chars_t}, false),
     (LK.lookupUCSAtom, Tuple{LK.atoms_t, Vector{UInt32}}, false),
     (LK.lookupUCSAtom, Tuple{LK.atoms_t, Vector{UInt32}, Int}, false),
     (LK.PL_canonicalise_text, Tuple{LK.PL_chars_t}, false),
