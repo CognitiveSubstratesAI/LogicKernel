@@ -454,3 +454,149 @@ end
     @test LK.pl_atom_references2_va(ld, t7, 2, ctx) == LK.FTRUE
     @test LK.pl_atom_references2_va(ld, t7, 2, ctx) == LK.FTRUE
 end
+
+# NOT RUN (edit-only lane, LEFTROWS10): expected values are hand-written from pl-atom.c:2353-2600 at the pin ($atom_completions/2,
+# extend_alternatives, is_identifier_text, compareMatch) and pl-fli.c:877 (get_atom_ptr_text); the order is `strcmp` of the record's `name`.
+_aa_txt(s::AbstractString) =
+    if all(c -> UInt32(c) <= 0xff, s)
+        LK.PL_chars_t(UInt8[UInt8(c) for c in s], length(s), LK.ENC_ISO_LATIN_1, true)
+    else
+        cs = UInt32[UInt32(c) for c in s]
+        LK.PL_chars_t(
+            Vector{UInt8}(reinterpret(UInt8, cs)), length(cs), LK.ENC_WCHAR, true
+        )
+    end
+_aa_rec(ld, w) = LK.atomValue(ld.atoms, w)
+
+"The atom texts of the list `l` (a proper list of atoms), or `nothing`."
+function _aa_texts(ld, l::Int)
+    h = LK.PL_new_term_ref(ld)
+    t = LK.PL_new_term_ref(ld)
+    out = String[]
+    cur = LK.PL_copy_term_ref(ld, l)
+    while LK.PL_get_list(ld, cur, h, t)
+        a = LK.PL_get_atom(ld, h)
+        a === nothing && return nothing
+        push!(out, LK.sym_text(a))
+        LK.PL_put_term(ld, cur, t)
+    end
+    return LK.PL_get_nil(ld, cur) ? out : nothing
+end
+
+@testset "'\$atom_completions'/2 and its helpers (pl-atom.c:2353-2600)" begin
+    T = _AAT
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    atoms = ld.atoms
+
+    @testset "get_atom_ptr_text (pl-fli.c:877)" begin
+        w = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_gat"))
+        h = LK.get_atom_ptr_text(_aa_rec(ld, w))
+        @test h isa LK.PL_chars_t && h.encoding === LK.ENC_ISO_LATIN_1 && h.canonical
+        @test h.length == 10 && String(copy(h.text)) == "aa_qzx_gat"
+        wu = LK.lookupUCSAtom(atoms, UInt32[0x61, 0x100, 0x62])
+        hu = LK.get_atom_ptr_text(_aa_rec(ld, wu))
+        @test hu isa LK.PL_chars_t && hu.encoding === LK.ENC_WCHAR && hu.canonical
+        @test hu.length == 3 && length(hu.text) == 12
+        @test [LK.text_get_char(hu, i) for i in 0:2] == [0x61, 0x100, 0x62]
+        # a non-textual atom (`[]`, reserved_symbol: PL_BLOB_UNIQUE only): false
+        @test LK.get_atom_ptr_text(_aa_rec(ld, ld.atom_nil_w)) === nothing
+    end
+
+    @testset "is_identifier_text (pl-atom.c:2370)" begin
+        for s in ("a", "abc", "abC", "a_b1", "a1_", "ét", "αβ", "aĀ")
+            @test LK.is_identifier_text(_aa_txt(s))
+        end
+        for s in ("", "Abc", "_ab", "1ab", "a b", "a-b", "a.b", "ab-", "Ét", "Āa", "[]", "+")
+            @test !LK.is_identifier_text(_aa_txt(s))
+        end
+        @test_throws ErrorException LK.is_identifier_text(
+            LK.PL_chars_t(UInt8[0x61], 1, LK.ENC_UTF8, false)
+        )
+    end
+
+    @testset "compareMatch (pl-atom.c:2528): strcmp of the names, unsigned bytes" begin
+        r(s) = _aa_rec(ld, LK.lookupAtom(atoms, s isa String ? _aa_bytes(s) : s))
+        @test LK.compareMatch(r("aa_qzx_abc"), r("aa_qzx_abd")) == -1
+        @test LK.compareMatch(r("aa_qzx_abd"), r("aa_qzx_abc")) == 1
+        @test LK.compareMatch(r("aa_qzx_abc"), r("aa_qzx_abc")) == 0
+        @test LK.compareMatch(r("aa_qzx_ab"), r("aa_qzx_abc")) == -1       # a prefix is less
+        # 0xE9 (e acute) is above 'z' for strcmp (unsigned char)
+        @test LK.compareMatch(r(UInt8[0x61, 0xe9]), r(UInt8[0x61, 0x7a])) == 1
+        # a ucs_text atom's name ends at its first zero byte: 'a',0,0,0,... compares as "a"
+        u = _aa_rec(ld, LK.lookupUCSAtom(atoms, UInt32[0x61, 0x101]))
+        @test LK.compareMatch(u, r("a")) == 0
+        @test LK.compareMatch(u, r("b")) == -1
+    end
+
+    @testset "the predicate: identifier atoms with the prefix, sorted, ALT_SIZ" begin
+        pre = "aa_qzx_cmp"
+        n79 = pre * 'y'^69
+        n80 = pre * 'y'^70
+        @test length(n79) == 79 && length(n80) == 80 && LK.ALT_SIZ == 80
+        names = [
+            pre * "_b", pre * "_a", pre * "_ab", pre, pre * "Z",
+            pre * "\u0101",                         # ucs_text: its name is 4 bytes per code point, so strcmp reads only "a"
+            pre * " x", pre * "-", pre * "_X", "aa_qzx_cm", "Aa_qzx_cmp", "aa_qzx_cmq", n79, n80
+        ]
+        for n in names
+            LK._atom_word!(ld, _aas(T, n))
+        end
+        # an atom made on bytes has no symbol: extend_alternatives finds it, the predicate cannot put it into a term and leaves it out
+        wns = LK.lookupAtom(atoms, _aa_bytes(pre * "_nosym"))
+        @test LK.atomSymbol(ld.atom_symbols, LK.indexAtom(wns)) === nothing
+        @test any(
+            a -> a === _aa_rec(ld, wns), LK.extend_alternatives(ld, _aa_txt(pre))
+        )
+        t = LK.PL_new_term_refs(ld, 2)
+        @test LK.PL_put_atom(ld, t, _aas(T, pre))
+        @test LK.pl_atom_completions2_va(ld, t, 2, ctx) == LK.FTRUE
+        got = _aa_texts(ld, t + 1)
+        # strcmp order: the ucs atom (key "a") first, then the prefix itself, 'Z' (0x5a) < '_' (0x5f) < 'y' (0x79), "_X" (0x58) < "_a"
+        @test got ==
+            [pre * "\u0101", pre, pre * "Z", pre * "_X", pre * "_a", pre * "_ab", pre * "_b", n79]
+        @test !(n80 in got) && !(pre * " x" in got) && !(pre * "-" in got) && !("aa_qzx_cm" in got) && !("Aa_qzx_cmp" in got)
+        # a bound second argument is compared with the list: a different list fails, the same list succeeds
+        t2 = LK.PL_new_term_refs(ld, 2)
+        @test LK.PL_put_atom(ld, t2, _aas(T, pre))
+        @test LK.PL_put_atom(ld, t2 + 1, _aas(T, "foo"))
+        @test LK.pl_atom_completions2_va(ld, t2, 2, ctx) == LK.FFALSE
+        # a prefix with no completion gives []
+        t3 = LK.PL_new_term_refs(ld, 2)
+        @test LK.PL_put_atom(ld, t3, _aas(T, "aa_qzx_nosuchprefix"))
+        @test LK.pl_atom_completions2_va(ld, t3, 2, ctx) == LK.FTRUE
+        @test _aa_texts(ld, t3 + 1) == String[]
+        # ... and its unify_nil is checked: a bound non-list second argument fails
+        t3b = LK.PL_new_term_refs(ld, 2)
+        @test LK.PL_put_atom(ld, t3b, _aas(T, "aa_qzx_nosuchprefix"))
+        @test LK.PL_put_atom(ld, t3b + 1, _aas(T, "foo"))
+        @test LK.pl_atom_completions2_va(ld, t3b, 2, ctx) == LK.FFALSE
+        # CVT_ALL: an integer prefix is its text; no identifier starts with a digit
+        t4 = LK.PL_new_term_refs(ld, 2)
+        @test LK.PL_put_integer(ld, t4, 12)
+        @test LK.pl_atom_completions2_va(ld, t4, 2, ctx) == LK.FTRUE
+        @test _aa_texts(ld, t4 + 1) == String[]
+    end
+
+    @testset "ALT_MAX: the first 256 atoms of the table, sorted" begin
+        @test LK.ALT_MAX == 256
+        for i in 0:299
+            LK._atom_word!(ld, _aas(T, "aa_qzx_cap_" * lpad(i, 3, '0')))
+        end
+        t = LK.PL_new_term_refs(ld, 2)
+        @test LK.PL_put_atom(ld, t, _aas(T, "aa_qzx_cap_"))
+        @test LK.pl_atom_completions2_va(ld, t, 2, ctx) == LK.FTRUE
+        got = _aa_texts(ld, t + 1)
+        @test got !== nothing && length(got) == 256
+        @test got == ["aa_qzx_cap_" * lpad(i, 3, '0') for i in 0:255]
+        alts = LK.extend_alternatives(ld, _aa_txt("aa_qzx_cap_"))
+        @test alts isa Vector{LK.atom} && length(alts) == 256
+    end
+
+    @testset "CVT_EXCEPTION: an unbound prefix fails (instantiation error)" begin
+        ld2 = LK.PL_local_data{T}(gd)
+        t5 = LK.PL_new_term_refs(ld2, 2)
+        @test LK.pl_atom_completions2_va(ld2, t5, 2, ctx) == LK.FFALSE
+    end
+end
