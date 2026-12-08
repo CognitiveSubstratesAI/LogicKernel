@@ -412,3 +412,66 @@ end
     @test LK.PL_unify_integer(ld, x, 7)
     @test LK._PL_get_xpce_reference(ld, w) == (LK.PL_INTEGER, 7)
 end
+
+# ── CLASS-B rows of pl-fli.c (CLBFLI): the rows below wait on a class-A callee the frozen queue lists; swipl cannot be
+# asked for a C call of its foreign interface, so the expected values are written from pl-fli.c (a comment per row names the
+# C line's logic) ──
+
+@testset "cons_functorv (pl-fli.c:1474) and PL_cons_functor over it" begin
+    _, ld, _ = _cf_engine()
+    ta, tx, t3 = _cf_atom(ld, "a"), _cf_var(ld), _cf_int(ld, 3)
+    fd3 = _cf_fd(ld, "clb_f", 3)
+    h = LK.PL_new_term_refs(ld, 1)
+    @test LK.cons_functorv(ld, h, fd3, (ta, tx, t3))        # *a = fd; bindConsVal for each argument
+    na = LK.PL_get_name_arity(ld, h)
+    @test na !== nothing && lk_name(na[1]) == :clb_f && na[2] == 3
+    r = LK.PL_new_term_refs(ld, 1)
+    @test LK._PL_get_arg(ld, 1, h, r) && lk_name(LK.PL_get_atom(ld, r)) == :a
+    @test LK._PL_get_arg(ld, 3, h, r) && LK.PL_get_integer(ld, r) == 3
+    # the unbound argument is the variable itself (bindConsVal links the cell): binding it later shows in the compound
+    @test LK._PL_get_arg(ld, 2, h, r) && LK.PL_is_variable(ld, r)
+    @test LK.PL_unify_integer(ld, tx, 7)
+    @test LK._PL_get_arg(ld, 2, h, r) && LK.PL_get_integer(ld, r) == 7
+    # PL_cons_functor is `va_start; cons_functorv`: the same term
+    h2 = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_functor(ld, h2, fd3, ta, tx, t3)
+    @test LK.PL_compare(ld, h, h2) == 0
+    @test !LK.PL_same_compound(ld, h, h2)                   # two compounds, equal not same
+    # arity 1 and 2
+    h1 = LK.PL_new_term_refs(ld, 1)
+    @test LK.cons_functorv(ld, h1, _cf_fd(ld, "clb_g", 1), (t3,))
+    @test LK.PL_get_name_arity(ld, h1) |> x -> x !== nothing && lk_name(x[1]) == :clb_g && x[2] == 1
+    # the tuple's length is the functor's arity (upstream reads `arity` references off the va_list)
+    @test_throws AssertionError LK.cons_functorv(ld, h1, fd3, (ta,))
+end
+
+@testset "PL_get_string (pl-fli.c:2107)" begin
+    _, ld, _ = _cf_engine()
+    # a string reference: its ISO Latin-1 bytes
+    s = LK.PL_new_term_refs(ld, 1)
+    LK.setSlotValue!(ld, s + 1, lk_gnd(_CF, "abc"))
+    @test LK.PL_get_string(ld, s) == UInt8[0x61, 0x62, 0x63]
+    # a character in 0x80..0xff is one byte (getCharsString of a 'B' string)
+    LK.setSlotValue!(ld, s + 1, lk_gnd(_CF, "aé"))
+    @test LK.PL_get_string(ld, s) == UInt8[0x61, 0xE9]
+    # the empty string
+    LK.setSlotValue!(ld, s + 1, lk_gnd(_CF, ""))
+    @test LK.PL_get_string(ld, s) == UInt8[]
+    # a wide string ('W'): getCharsString returns NULL, so the call fails
+    LK.setSlotValue!(ld, s + 1, lk_gnd(_CF, "a€"))
+    @test LK.PL_get_string(ld, s) === nothing
+    # no string: an atom (even a text one), an integer, a float, a variable, a compound
+    @test LK.PL_get_string(ld, _cf_atom(ld, "abc")) === nothing
+    @test LK.PL_get_string(ld, _cf_int(ld, 5)) === nothing
+    @test LK.PL_get_string(ld, _cf_float(ld, 1.5)) === nothing
+    @test LK.PL_get_string(ld, _cf_var(ld)) === nothing
+    f = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_cons_functor(ld, f, _cf_fd(ld, "f", 1), _cf_atom(ld, "a"))
+    @test LK.PL_get_string(ld, f) === nothing
+    # a bound variable is followed to its string
+    v = _cf_var(ld)
+    w = LK.PL_new_term_refs(ld, 1)
+    LK.setSlotValue!(ld, w + 1, lk_gnd(_CF, "xy"))
+    @test LK.PL_unify(ld, v, w)
+    @test LK.PL_get_string(ld, v) == UInt8[0x78, 0x79]
+end
