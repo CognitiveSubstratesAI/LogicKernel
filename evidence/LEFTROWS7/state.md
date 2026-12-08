@@ -77,6 +77,35 @@ Skipped, reason per row:
   commit the staged pair as `MODIFIED: pl-os.c PL_cwd split from cwd_unlocked` (category prefix, Co-Authored-By line), no other work left in
   this lane step except the dispatcher's questions.
 
+## Fourth agent (2026-12-08; edit-only, NOTHING run; forced hand-back at the 150k cap)
+Dispatcher decisions: PL_cwd split kept; question 1 = YES (port the dir cache).
+- 8c9de4713 CLEANUP: the cwd_unlocked manifest row wrapped onto three lines (done).
+- dafb1f72a ADDED: the canonical directory cache. STRUCT CHANGE: new field `os_dir_table::Vector{Vector{canonical_dir}}` on PL_global_data
+  (src/pl-global.jl, after os_temp_counter; positional constructor in src/pl-setup.jl): THE WARM DAEMON RESTARTS BY ITSELF. New struct
+  `canonical_dir` (name, canonical, device, inode). src/os/pl-os.jl: OS_DIR_TABLE_SIZE, dir_key, _stat_id (helper: Julia stat, no ccall),
+  lookupCanonicalDir, lookupCanonicalDirFromId(gd, device, inode), createCanonicalDir, deleteCanonicalDir, cleanupExpand!, verify_entry,
+  canonicaliseDir_sync (returns the String), canonicaliseDir (PL_LOCK(gd, L_OSDIR): the kernel HAS a lock table, src/pl-thread.jl), initExpand!
+  (CANONICAL_PATHS, HOME, PWD, CWD; called from setupProlog after initPrologFlags!). canonicalisePath resolves the directory part when `ld.GD`
+  is set (C :1503-1516), else leaves it (DIVERGES). Bucket chain = Vector, newest first (id lookup order is upstream's). Manifest rows added
+  (and `GD = LK.PL_global_data{T}` in _manifest_lb2b).
+  Template copy: the field is deep-copied (entries are verified at every use); the test_gd_template alias/digest rows should still hold.
+- 7f8df5d81 TEST test/core_lang/test_os_dir_cache.jl (NOT RUN). Expected values RECORDED from swipl 10.1.20 (pl-os.c identical at V10.1.20 and
+  the pin): four sequences through a symlinked fixture. FINDING worth knowing: upstream is a FIRST-SEEN-NAME cache (a link in the LAST
+  component of the directory part is resolved only by an id match with an earlier entry), and verify_entry ACCEPTS a changed inode, so after
+  re-pointing a link the first query through the other name still answers the old name (pinned, sequence 4; confirmed with strace).
+- NOT DONE: the mutant file. Write tools/mutants/LEFTROWS7D.py (format of LEFTROWS7.py: dict id/file/old/new/targets/equivalent; `old`
+  exactly once, check with a `python3 -I` script). Mutants worth writing: dir_key `& (size-1)` -> `& size`; lookupCanonicalDir `==` -> `!=`;
+  lookupFromId swapped device/inode, `&&` -> `||`; createCanonicalDir pushfirst! -> push!; deleteCanonicalDir; verify_entry the update branch
+  and the `false` result; canonicaliseDir_sync `d.name != d.canonical` test, the by-id return, `e > 1` -> `e > 0`, `e > 0` -> `e >= 0`,
+  recursion dropped; canonicalisePath guard `gd !== nothing` / `!isempty(p)`, the `e > 0` scan; initExpand! trailing-`:` handling, PWD/CWD
+  loop; setupProlog's initExpand! call. TARGETS: test/core_lang/test_os_dir_cache.jl (OD) + test/test_type_discipline.jl +
+  test/db/test_gd_template.jl (PL_cwd/ChDir, copy) + test/files/test_lb2b_swipl.jl (absolute_file_name, working_directory rows) +
+  test/files/test_open_close_swipl.jl; the unfinished reading: which other test files call `PL_get_file_name(ld, t, flags)` with
+  PL_FILE_ABSOLUTE or '$absolute_file_name' (callers in src/os/pl-files.jl:279, :749, :776 only; the last grep was cut off by the cap):
+  check test/files/*.jl and test/core_text/test_read_stream_swipl.jl with `grep -l "absolute_file_name\|working_directory"` on a file list.
+- Also unchecked: that no existing test pins a path through a symlinked directory in its OLD (unresolved) form; `tools/warm.sh fmt` may
+  rewrap long signatures in the new code.
+
 ## Design questions (numbered)
 1. Port the canonical-dir cache (8 rows) and wire it into canonicalisePath? Needs a PL_global_data field and a run to prove the
    symlink behaviour against swipl. Recommend: yes, as its own step with a daemon (new field, test with a symlinked directory
