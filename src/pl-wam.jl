@@ -218,6 +218,20 @@ function updateAlerted(ld::PL_local_data)::Nothing
     return nothing
 end
 
+# PORT: pl-wam.c pendingSignal
+# DIVERGES: only the virtual signals can be pending (`ld.gc.sig_pending`, bit `sig - SIG_PROLOG_OFFSET`, see `raiseGcSignal!`): no
+# OS handler is installed (`prepareSignal!`), so an OS signal number (`sig < SIG_PROLOG_OFFSET`) is never pending here: 0. `ld`
+# is never NULL (upstream's `-1` for `ld == NULL` cannot arise); an invalid signal number is -1, as upstream's.
+"Whether signal `sig` is pending: 1 or 0, -1 for an invalid signal number (pl-wam.c)."
+function pendingSignal(ld::PL_local_data, sig::Int)::Int
+    if IS_VALID_SIGNAL(sig)                         # if ( IS_VALID_SIGNAL(sig) && ld )
+        sig < SIG_PROLOG_OFFSET && return 0         # (no OS signal is ever pending)
+        return Int((ld.gc.sig_pending >> (sig - SIG_PROLOG_OFFSET)) & UInt64(1))  # WSIGMASK_ISSET(ld->signal.pending, sig)
+    end
+
+    return -1
+end
+
 # ── choice points ────────────────────────────────────────────────────────────────────────────────
 # PORT: pl-wam.c newChoice
 # DIVERGES: returns the choice point's index. Its `value.clause` is RESET (no clause, key 0), where

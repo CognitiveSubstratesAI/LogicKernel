@@ -5314,6 +5314,7 @@ _manifest_g1gc1(::Type{T}) where {T} = begin
         # the virtual signals and the ring arithmetic
         (LK.raiseGcSignal!, Tuple{LD, Int}, true),
         (LK.pendingGcSignal, Tuple{LD, Int}, true),
+        (LK.pendingSignal, Tuple{LD, Int}, true),
         (LK.clearGcSignal!, Tuple{LD, Int}, true),
         # the statistics of a collection
         (LK.gc_stat_start!, Tuple{LD, LK.gc_stats, UInt64}, false),
