@@ -733,6 +733,269 @@ function arch(ld::PL_local_data)::Bool
     return true
 end
 
+# PORT: pl-init.c giveVersionInfo
+# (swipl-devel 18168e62, src/pl-init.c:1834-1853)
+# DIVERGES: the caller is not wired: upstream's `PL_initialise` does `exit(0)` when it answers true (an exit the embedding host owns), so
+# `PL_initialise!` does not call it. `--abi_version` (upstream's `print_abi_version`) raises `NotPortedError`: it prints
+# `PLPKGNAME-abi-FLI-QLF-foreign.signature-VM_SIGNATURE` and the kernel has no foreign-table or VM signature.
+"True when the word `a` is `--help`, `--arch` or `--version` (and the text was written to the stream those write to); false otherwise (pl-init.c `giveVersionInfo`)."
+function giveVersionInfo(ld::PL_local_data{T}, a::AbstractString)::Bool where {T}
+    startswith(a, "--") || return false
+    w = SubString(a, 3)
+    v = is_longopt(w, "help")
+    v !== nothing && isempty(v) && return usage(ld)
+    v = is_longopt(w, "arch")
+    v !== nothing && isempty(v) && return arch(ld)
+    v = is_longopt(w, "version")
+    v !== nothing && isempty(v) && return version(ld)
+    v = is_longopt(w, "abi_version")
+    if v !== nothing && isempty(v)
+        throw(
+            NotPortedError{T}(
+                mk_sym(T, :abi_version),
+                "--abi_version (print_abi_version): the kernel has no foreign-table or VM signature",
+                "R2 LB7"
+            )
+        )
+    end
+    return false
+end
+
+# PORT: pl-init.c BAD_HOME_NO_ABI
+"`check_home` answer: the directory has no `ABI` file (pl-init.c)."
+const BAD_HOME_NO_ABI = -1
+# PORT: pl-init.c BAD_HOME_BAD_ABI
+"`check_home` answer: the `ABI` file is empty or unreadable (pl-init.c)."
+const BAD_HOME_BAD_ABI = -2
+# PORT: pl-init.c BAD_HOME_ABI_MISMATCH
+"`check_home` answer: the `ABI` file names another ABI than the running system's (pl-init.c)."
+const BAD_HOME_ABI_MISMATCH = -3
+# PORT: pl-init.c BAD_HOME_NO_DIR
+"`check_home` answer: the directory does not exist (pl-init.c)."
+const BAD_HOME_NO_DIR = -4
+# PORT: pl-init.c ABI_MAX
+"The size of the buffer the `ABI` file's first line is read into, the end mark included (pl-init.c)."
+const ABI_MAX = 50
+
+# PORT: pl-init.c remove_trailing_whitespace
+# DIVERGES: the bytes `<= ' '` are removed (upstream compares a plain `char`, whose signedness is the platform's: with a signed `char`
+# every byte of a multibyte character would be removed too); the result is a new string, not an in-place cut.
+"`s` without its trailing bytes `<= ' '` (pl-init.c)."
+function remove_trailing_whitespace(s::AbstractString)::String
+    b = codeunits(s)
+    e = length(b)
+    while e > 0 && b[e] <= 0x20
+        e -= 1
+    end
+    return String(b[1:e])
+end
+
+# PORT: pl-init.c match_abi_version
+"1 when the ABI the system requires is the one the home's `ABI` file names, else `BAD_HOME_ABI_MISMATCH` (pl-init.c)."
+match_abi_version(required::AbstractString, match::AbstractString)::Int =
+    required == match ? 1 : BAD_HOME_ABI_MISMATCH
+
+# PORT: pl-init.c check_home
+# DIVERGES: the system's ABI string (upstream's `abi_version()`, built from `PL_FLI_VERSION`, `PL_QLF_LOADVERSION`, the foreign-table
+# signature and `VM_SIGNATURE`: none of which the kernel has) is the argument `abi`; the file is read with Julia's `open`, at most `ABI_MAX-1`
+# bytes up to the first newline, as `Sfgets` reads it. An unreadable file after a successful open is an empty one (`BAD_HOME_BAD_ABI`).
+"""
+    check_home(dir, abi) -> Int
+
+1 when `dir/ABI` names the ABI `abi`, else `BAD_HOME_ABI_MISMATCH`, `BAD_HOME_BAD_ABI` (no first line), `BAD_HOME_NO_ABI` (no
+such file, but the directory exists) or `BAD_HOME_NO_DIR` (pl-init.c).
+"""
+function check_home(dir::AbstractString, abi::AbstractString)::Int
+    abi_file_name = string(dir, "/ABI")
+    fd = try
+        open(abi_file_name, "r")
+    catch
+        nothing
+    end
+    if fd !== nothing
+        raw = try
+            read(fd, ABI_MAX - 1)
+        catch
+            UInt8[]
+        finally
+            close(fd)
+        end
+        isempty(raw) && return BAD_HOME_BAD_ABI               # Sfgets: NULL
+        nl = findfirst(==(0x0a), raw)
+        nl === nothing || (raw = raw[1:nl])                   # up to and including the newline
+        return match_abi_version(abi, remove_trailing_whitespace(String(raw)))
+    end
+    return isdir(dir) ? BAD_HOME_NO_ABI : BAD_HOME_NO_DIR
+end
+
+# PORT: pl-init.c warn_bad_home
+# DIVERGES: `Sdprintf` is collected on the local data's `messages` (`_qlf_Sdprintf!`), as the other kernel diagnostics.
+"Report why the home `dir` is no good (`code` from `check_home`) after `prefix` (pl-init.c)."
+function warn_bad_home(ld::PL_local_data, prefix::AbstractString, dir::AbstractString, code::Int)::Nothing
+    why = "?"
+    if code == BAD_HOME_NO_ABI
+        why = "no ABI file"
+    elseif code == BAD_HOME_BAD_ABI
+        why = "invalid ABI file"
+    elseif code == BAD_HOME_ABI_MISMATCH
+        why = "ABI mismatch"
+    elseif code == BAD_HOME_NO_DIR
+        why = "no such directory"
+    end
+    _qlf_Sdprintf!(ld, string(prefix, dir, ": ", why, "\n"))
+    return nothing
+end
+
+# PORT: pl-init.c PLHOMEVAR_1
+"The first environment variable that names the home (the build's `PLHOMEVAR_1`: `$SWI_HOME_DIR`, as the comment above `findHome` says)."
+const PLHOMEVAR_1 = "SWI_HOME_DIR"
+# PORT: pl-init.c PLHOMEVAR_2
+"The second environment variable that names the home (the build's `PLHOMEVAR_2`: `$SWIPL`)."
+const PLHOMEVAR_2 = "SWIPL"
+# PORT: pl-init.c PLHOMEFILE
+"The file next to the executable's parent directory that holds the home (the build's `PLHOMEFILE`)."
+const PLHOMEFILE = "swipl.home"
+
+# PORT: pl-init.c findHomeFromEnvironment
+# DIVERGES: the value, or `nothing`, is the answer (no buffer); `Getenv`'s "does not fit `PATH_MAX`" refusal and `PrologPath` are the one
+# check `PrologPath` makes (`nothing` for a value of `PATH_MAX` bytes or more).
+"The home named by `\$SWI_HOME_DIR`, else `\$SWIPL`, as a Prolog path; `nothing` when neither is set (pl-init.c)."
+function findHomeFromEnvironment()::Union{Nothing, String}
+    home = getenv3(PLHOMEVAR_1)
+    home === nothing && (home = getenv3(PLHOMEVAR_2))
+    home === nothing && return nothing
+    return PrologPath(home)
+end
+
+# PORT: pl-init.c findHomeFromExecutable
+# DIVERGES: `ld` is an argument (`AbsoluteFile`); upstream's `fatalError` is `fatalError` here (a Julia error); the debug trace lines
+# (`DEBUG(MSG_INITIALISE, …)`) are not kept; the `O_XOS` canonical-filename branch is Windows-only.
+"""
+    findHomeFromExecutable(ld, symbols) -> Union{Nothing, String}
+
+The home that `PLHOMEFILE` in the directory two levels above the executable `symbols` names (an absolute name, or one relative
+to that directory), `nothing` when `symbols` is `nothing` or the file is missing or empty (pl-init.c).
+"""
+function findHomeFromExecutable(
+    ld::PL_local_data, symbols::Union{Nothing, AbstractString}
+)::Union{Nothing, String}
+    symbols === nothing && return nothing
+    home = String(symbols)
+    absf = AbsoluteFile(ld, home)
+    d1 = absf === nothing ? nothing : DirName(absf)
+    parent = d1 === nothing ? nothing : DirName(d1)
+    if parent === nothing || ncodeunits(PLHOMEFILE) + 1 + ncodeunits(parent) + 1 > PATH_MAX
+        fatalError("File name too long: " * home)
+    end
+    linkfile = string(parent, "/", PLHOMEFILE)
+    fd = try
+        open(linkfile, "r")
+    catch
+        nothing
+    end
+    fd === nothing && return nothing
+    raw = try
+        read(fd, PATH_MAX - 1)
+    catch
+        UInt8[]
+    finally
+        close(fd)
+    end
+    isempty(raw) && return nothing                              # Sfgets: NULL
+    nl = findfirst(==(0x0a), raw)
+    nl === nothing || (raw = raw[1:nl])
+    link = remove_trailing_whitespace(String(raw))
+    if !IsAbsolutePath(link)
+        h = AbsoluteFile(ld, string(parent, "/", link))
+        h === nothing && fatalError(string("Path name too long: ", parent, "/", link))
+        return h
+    end
+    h = AbsoluteFile(ld, link)
+    h === nothing && fatalError("Path name too long: " * link)
+    return h
+end
+
+# PORT: pl-init.c setStringP
+# DIVERGES: there is no `char **` to a field: the new value of the field is the answer (the old string is the garbage collector's).
+"The value a string field `loc` takes when set to `val`: `loc` itself when both are the same text, else `val` (`nothing` clears it) (pl-init.c)."
+function setStringP(
+    loc::Union{Nothing, String}, val::Union{Nothing, AbstractString}
+)::Union{Nothing, String}
+    loc !== nothing && val !== nothing && loc == val && return loc
+    return val === nothing ? nothing : String(val)
+end
+
+# PORT: pl-init.c sysError
+# DIVERGES (representation only, as the kernel's other fatal errors, src/pl-error.jl `printMessage`): upstream prints `ERROR: system error:
+# MSG`, the backtrace and crash context, then ends the process (or, on a terminal, asks for an action); the kernel raises a Julia error
+# with the same first line. It never returns (upstream's `return false` is unreachable on a non-terminal).
+"Raise a kernel error `ERROR: system error: MSG` where upstream's `sysError(MSG)` reports a system error and ends the process (pl-init.c)."
+sysError(fm::AbstractString) = error(string("ERROR: system error: ", fm))
+
+# PORT: pl-init.c PL_system_error
+# DIVERGES: as `sysError`.
+"The foreign interface's report of a system error (`vsysError(\"system\", …)`): the same Julia error as `sysError` (pl-init.c)."
+PL_system_error(fm::AbstractString) = error(string("ERROR: system error: ", fm))
+
+# PORT: pl-init.c PL_api_error
+# DIVERGES: as `sysError`; the error type is `API`.
+"The foreign interface's report of a misuse of the API (`vsysError(\"API\", …)`): a Julia error `ERROR: API error: MSG` (pl-init.c)."
+PL_api_error(fm::AbstractString) = error(string("ERROR: API error: ", fm))
+
+# PORT: pl-init.c fatalError
+# DIVERGES: upstream (`vfatalError`) writes `[FATAL ERROR: at TIME\n\tMSG]` and ends the process (`PL_abort_process`); the kernel raises a Julia
+# error carrying `[FATAL ERROR: MSG]` (no time stamp).
+"Raise a kernel error `[FATAL ERROR: MSG]` where upstream's `fatalError(MSG)` ends the process (pl-init.c)."
+fatalError(fm::AbstractString) = error(string("[FATAL ERROR: ", fm, "]"))
+
+# PORT: pl-init.c emacs_module_init
+"The entry point GNU Emacs calls when it loads the library as a module: always 0 (pl-init.c)."
+emacs_module_init(::Any)::Int = 0
+
+# PORT: pl-init.c PL_winitialise
+# DIVERGES: the arguments are vectors of wide characters (code points, ended by the vector's end or a 0 as C's `wchar_t` string); the
+# `PL_initialise(argc, argv)` it calls is `PL_initialise!(gd, ld, argv)`.
+"""
+    PL_winitialise!(gd, ld, wargv) -> Bool
+
+`PL_initialise!` on the arguments `wargv`, each a vector of wide characters: a character below 0x7f is one byte, any other its UTF-8
+bytes (pl-init.c `PL_winitialise`).
+"""
+function PL_winitialise!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, wargv::AbstractVector{<:AbstractVector{<:Integer}}
+)::Bool where {T}
+    argv = String[]
+    for w in wargv
+        b = UInt8[]
+        for c in w
+            c == 0 && break                                     # for(w = wargv[i]; *w; w++)
+            if c < 0x7f
+                push!(b, (c & 0xff) % UInt8)                    # (char)*w
+            else
+                utf8_put_char(b, Int(c))
+            end
+        end
+        push!(argv, String(b))
+    end
+    return PL_initialise!(gd, ld, argv)
+end
+
+# PORT: pl-init.c run_state as pl_run_state1_va
+# (PRED_IMPL("$run_state", 1, run_state, 0), pl-init.c:2417-2442 at the pin)
+# DIVERGES: NOT in `PL_predicates_from_init` yet: registering it moves the boot-image pin (`_BI_KERNEL_MISSING_FOREIGN`), which a later step
+# regenerates. `CLN_IO`, `CLN_SHARED`, `CLN_DATA` (and `CLN_ATEXIT`, which the kernel's `PL_halt` sets and upstream's enum lacks) are upstream's
+# `assert(0); return false`: here a plain failure.
+"`'\$run_state'(-State)`: `State` is `normal`, `cleanup_prolog` or `cleanup_foreign`, the stage of the clean-up (pl-init.c)."
+function pl_run_state1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    c = gd.halt_cleaning
+    rstate = c == CLN_NORMAL ? "normal" : c == CLN_PROLOG ? "cleanup_prolog" : c == CLN_FOREIGN ? "cleanup_foreign" : nothing
+    rstate === nothing && return FFALSE
+    return PL_unify_atom(ld, PL__t0, mk_sym(T, Symbol(rstate))) ? FTRUE : FFALSE
+end
+
 # PORT: pl-init.c usage as pl_usage0_va
 # (PRED_IMPL("$usage", 0, usage, 0), pl-init.c:1771-1776 at the pin)
 "`'\$usage'`: write the usage text to `user_error` (pl-init.c); reached by `argv_prolog_files` on an unknown option word."
