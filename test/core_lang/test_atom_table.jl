@@ -419,13 +419,15 @@ end
     # through the system procedure: the registration `FRG("$atom_hashstat", 2, ...)` of pl-ext.c:167
     rc, n, _ = _at_call2(gd, ld, "\$atom_hashstat", a -> LK.PL_put_integer(ld, a, 0))
     @test rc == LK.PL_S_LAST && n isa Int && n >= 0
-    @test n == (let k = 0, a = atoms.table.table[1]
-        while a !== nothing
-            k += 1
-            a = a.next
+    @test n == (
+        let k = 0, a = atoms.table.table[1]
+            while a !== nothing
+                k += 1
+                a = a.next
+            end
+            k
         end
-        k
-    end)
+    )
     rc, _, _ = _at_call2(gd, ld, "\$atom_hashstat", a -> LK.PL_put_integer(ld, a, -1))
     @test rc == LK.PL_S_FALSE
 end
@@ -471,7 +473,8 @@ end
 # tables this function walks): 0'a y y, 0'A n y, 0'_ n y, 0'1 n y, 0'  n n, 0x101 y y, 0xE9 y y, 0xC9 n y (asked
 # of swipl 10.1.20). swipl has no predicate for `is_identifier_text` itself (static, used by atom completion).
 @testset "is_identifier_text: atom-start first, identifier-continue after, empty is false (pl-atom.c)" begin
-    latin1(s) = LK.PL_chars_t(Vector{UInt8}(codeunits(s)), ncodeunits(s), LK.ENC_ISO_LATIN_1, true)
+    latin1(s) =
+        LK.PL_chars_t(Vector{UInt8}(codeunits(s)), ncodeunits(s), LK.ENC_ISO_LATIN_1, true)
     latin1(b::Vector{UInt8}) = LK.PL_chars_t(b, length(b), LK.ENC_ISO_LATIN_1, true)
     wide(cs) = LK.PL_chars_t(
         Vector{UInt8}(reinterpret(UInt8, UInt32[cs...])), length(cs), LK.ENC_WCHAR, true
@@ -495,7 +498,8 @@ end
     # the same chars through the callees the C text calls, so the pin is the table and not the loop
     for c in (0x61, 0x41, 0x5f, 0x31, 0x20, 0x101, 0xe9, 0xc9)
         @test LK.is_identifier_text(wide([c, 0x61])) == LK.f_is_prolog_atom_start(Int(c))
-        @test LK.is_identifier_text(wide([0x61, c])) == LK.f_is_prolog_identifier_continue(Int(c))
+        @test LK.is_identifier_text(wide([0x61, c])) ==
+            LK.f_is_prolog_identifier_continue(Int(c))
     end
     # a UTF-8 text is not canonical (PL_chars_t): upstream asserts
     @test_throws AssertionError LK.is_identifier_text(

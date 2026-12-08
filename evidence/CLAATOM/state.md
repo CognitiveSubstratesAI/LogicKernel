@@ -35,3 +35,8 @@ Pin 18168e62. Edit-only: NOTHING RUN.
 - `$atom_references` (GC): count is the `references` word the table keeps (1 looked-up, 0 built-in) because register_atom/unregister_atom bookkeeping is left out; second thread: a plain read of one word; GC: nothing is ever freed, so the word never falls to 0 for a live atom.
 - `$atom_hashstat`: acquire_atom_table is a plain read; second thread: none (no rehash concurrent with the walk in the single-threaded kernel); GC: none.
 - is_volatile_atom: plain reads; no thread/GC divergence beyond the kernel header's (nothing is collected).
+
+## RUN phase (CLAATOM-RUN, 2026-12-08, Sonnet; daemon slot: none was running at start, `pgrep julia` showed only earlyoom)
+- step 1 `tools/warm.sh fmt`: "no changed .jl file" (fmt looks at the diff vs HEAD; the 8 commits are all committed). Format is judged by `check`.
+- step 2 `tools/warm.sh check --summary`: started (log .warm/summary_check.log).
+- step 4 swipl 10.1.20 queried: `$atom_hashstat`(-1,_) no, (a,_) no, (0,N) yes; `$atom_references` f(x) -> type_error(atom,f(x)), unbound -> instantiation_error, "s" -> type_error(atom,"s"); code_type table for 0'a,'A,'_,'1,' ',0x101,0xE9,0xC9 = y-y,n-y,n-y,n-y,n-n,y-y,y-y,n-y: ALL equal the test file's comments.
