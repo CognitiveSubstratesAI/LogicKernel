@@ -106,6 +106,35 @@ Dispatcher decisions: PL_cwd split kept; question 1 = YES (port the dir cache).
 - Also unchecked: that no existing test pins a path through a symlinked directory in its OLD (unresolved) form; `tools/warm.sh fmt` may
   rewrap long signatures in the new code.
 
+## Fifth agent (2026-12-08; edit-only, NOTHING run; forced hand-back at the 150k cap)
+- 933990e0c DOC (the fourth agent's state). a0706c3c3 TEST: test_os_dir_cache.jl rows for the mutant gaps (dir_key seed/bytes over 60 names,
+  a canonical name in another bucket, (device, inode) order of recursion and root entries, one L_OSDIR lock per canonicaliseDir and per
+  canonicalisePath, a NUL name, a stale entry found by name and by id, CANONICAL_PATHS without a colon, HOME/PWD/CWD one by one, setupProlog
+  row with its own HOME). NOT RUN.
+- STARTUP BEHAVIOUR CHANGE the gate step must watch (dispatcher ruling 1: `initExpand!` from `setupProlog` ACCEPTED, C-faithful): every
+  booted database now runs stat(2) on CANONICAL_PATHS, HOME, PWD, CWD and their parents at setupProlog. Tests that count stats/syscalls or
+  assert an empty `os_dir_table` after setupProlog would see it (none found by reading test/*/*.jl; the gate run decides).
+- READING (step b): the code reaching canonicalisePath/canonicaliseDir is AbsoluteFile (src/os/pl-os.jl:752) and cwd_unlocked (:787): callers
+  '$absolute_file_name'/2 (src/os/pl-files.jl:749), '$chdir'/1 (:776), PL_cwd ('$cwd'/1 :760, AbsoluteFile); PL_get_file_name with
+  PL_FILE_ABSOLUTE has NO src caller (only test_open_close_swipl.jl:880, on a database whose ld.GD is unset: does not reach the cache).
+  Test files reaching it: test/files/test_lb2b_swipl.jl (+ .pl/.out rows t193-t222, recorded from swipl), test/db/test_gd_template.jl:274-298
+  (realpath fixtures, PL_cwd), test/core_lang/test_os_dir_cache.jl; every file that boots a database reaches initExpand!.
+  NO existing test pins a path through a symlinked directory in its OLD unresolved form: test_lb2b_swipl.pl rows with `lk_lb2b_dlink`
+  (t59 read_link, t72/t86 exists_*, t110 same_file, t221 `$chdir`, t293 directory_files, t321 expand_file_name) keep the link in the LAST
+  component or do not canonicalise (flags 0); t221's answer `lk_lb2b_dlink/` is a link in the last component (kept by the cache too);
+  the .out answers were recorded from swipl, so the cache can only bring Julia nearer to them.
+- MUTANT FILE tools/mutants/LEFTROWS7D.py: WRITTEN (65 mutants D1-D65, 4 declared equivalent: D25, D30, D40, D43; ids LRD-Dn) COMMITTED
+  UNCHECKED, together with this state (a DOC commit, the file is a WIP; the cap hit before the count check). NEXT AGENT: (1) read the file; (2) the old chk.py hard-codes LEFTROWS10.py
+  and takes no argument: use /tmp/claude-1000/-home-shivaji1012-code-CognitiveSubstratesAI/8093d882-a509-4e44-a108-fd7cd398071c/scratchpad/chk7d.py
+  if it exists (the Write of it was blocked: recreate it: for each mutant, open(m["file"]).read().count(m["old"]) must be 1, old != new,
+  every target file exists, ids unique); fix any `old` that is not unique (likely suspects: D27 and D33 with their padded comments, D59
+  `    initExpand!(gd) ` in src/pl-setup.jl, D17, D2/D3, D38 `return d.canonical`); (3) commit it `ADDED: tools/mutants/LEFTROWS7D.py, 65
+  mutants for the canonical directory cache`; (4) final state update. TARGETS: DC = [test_os_dir_cache, test_lb2b_swipl, test_gd_template,
+  test_type_discipline]; BOOT (initExpand!/setupProlog mutants) adds test_os_rows and test_boot_messages_swipl.
+- Kill map in each id's text. GAPS found by reading and closed by the TEST commit above: dir_key seed/length (one name matched by luck),
+  createCanonicalDir/deleteCanonicalDir keyed by canonical, id order of the root and recursion entries, verify by name and by id,
+  last CANONICAL_PATHS element, CWD/PWD, the lock, NUL names, setupProlog with HOME unset. Not killable here: cleanupExpand!'s caller (none).
+
 ## Design questions (numbered)
 1. Port the canonical-dir cache (8 rows) and wire it into canonicalisePath? Needs a PL_global_data field and a run to prove the
    symlink behaviour against swipl. Recommend: yes, as its own step with a daemon (new field, test with a symlinked directory
