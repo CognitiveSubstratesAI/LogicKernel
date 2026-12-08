@@ -469,7 +469,7 @@ function _lb7_user_output_of(f, ::Type{T}) where {T}
     @test s !== nothing
     ld.IO_streams[LK.SNO_USER_OUTPUT + 1] = s
     @test f(ld)
-    LK.Sflush(s)
+    # (no Sflush of the test's own here: `version` and `arch` flush, as `usage` does; CLAB2 mutants CB2-V8/CB2-A3 drop that flush)
     b = bufp[]
     return b === nothing ? "" : String(b[1:sizep[]])
 end
