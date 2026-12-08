@@ -48,24 +48,10 @@ Reason in one line: the whole backtrace machinery needs a C stack and libunwind/
 - Hooks: reading calls on `grep -rl ... | head` and recursive greps over test/ are blocked; use per-file greps. Pin text: `git -C ~/dev-zone/swipl-devel show 18168e62:<path>`.
 - Commit messages containing "Not ported"/"absent" trip the absence hook: say "Skipped" or record absence_verified/<subject> files.
 
-## Mutant list LEFTROWS4.py: NOT WRITTEN (context cap hit at 152k; design note for the next agent, 2026-12-08)
-Read already (do not re-read): src/pl-gmp.jl diff and src/pl-setup.jl diff of the lane, test/core_lang/test_gmp.jl, test/core_lang/test_setup_signals.jl.
-Model: ~/code/lk-lane-leftrows6/tools/mutants/LEFTROWS6.py and the finished ~/code/lk-lane-leftrows2/tools/mutants/LEFTROWS2.py (checker idea: python3 -I
-script that exec()s the file, counts each `old` in its `file` (must be exactly 1), `old != new`, targets exist, ids unique). `equivalent=` needs a file:line reason.
-TARGETS found: pl-gmp new functions (get_bigint, get_rational_no_int, get_int64, put_int64, put_uint64, PL_put_number, PL_get/unify_mpz/mpq, mpz_init_*,
-clearGMPNumber, ensureWritableNumber) are reached ONLY by test/core_lang/test_gmp.jl (+ test_type_discipline.jl); `get_rational` (refactored to call
-get_rational_no_int) is also reached through arithmetic: test/core_lang/test_arith_swipl.jl, test_arith_preds_swipl.jl, test_arith_round_swipl.jl,
-test_arith_roundopt_swipl.jl, test_arith_curfn_swipl.jl, test_arith_vmi_swipl.jl, test_arith_cells.jl (verify by grep for rational/bigint rows) + test_gmp.jl.
-pl-setup: pl_signal_handler!, resetSignals!, no_local_ld, initPrologStacks! only by test_setup_signals.jl (+TT); get_module_setup also by test/core_lang/test_q10_swipl.jl
-(`$on_signal/4` rows os*, lines 252-290, q10_mod:q_other).
-Planned mutants (each `old` still to be counted once): get_rational drop `&& integer_is_int64(w)`; get_bigint type V_MPQ / negated value; get_rational_no_int `!==` and
-V_MPQ->V_MPZ; get_int64 first return (true,0), small-branch value 0, big-branch constant (true,0); put_int64 `-l`; put_uint64 `>= 0`->`< 0`, value 0, `BigInt(0)`
-(`>= 0`->`> 0` is a value-equivalent survivor: l = 0 has no row); PL_put_number `return false`; mpz_init_set_si64 abs; mpz_init_set_uint64 `i % Int64`;
-mpz_init_max_uint `bits + 1` and `mpz` for `mpz - 1`; clearGMPNumber/ensureWritableNumber mutated to change n.type (kill: "leave the number as it is" test);
-PL_get_mpz `-n.i`, `n.mpz` without copy (kill only if bigint_value returns the stored object), `return BigInt(0)` at the end; PL_get_mpq guard returns zero, denominator BigInt(2) for
-V_INTEGER and V_MPZ, numerator+1 for V_MPQ; PL_unify_mpz `-mpz`, `!rc`; PL_unify_mpq numerator+1, `!rc` (a dropped `clearNumber(n)` is a GC no-op: equivalent, give file:line);
-pl_signal_handler!: `||`->`&&` of the sig test, `!= 0`->`== 0` of PLSIG_SYNC, `!= SIGH_INTERRUPT`->`==`, raiseGcSignal! dropped, else-branch dispatch dropped,
-`SIGNAL_INDEX(sig)`->`SIGNAL_INDEX(SIG_GC)` (EXPECTED SURVIVOR: no non-SYNC SIG_TUNE_GC row); resetSignals! sig_pending = 1 / left unchanged; initPrologStacks! `limit ÷ 8`->`limit`,
-emptyStacks! dropped (kill via gTop unless allocStacks! also resets it), `return true`->`return false`; get_module_setup `lookupModule`->`MODULE_user(gd)`, guard dropped,
-isCurrentModule instead of lookupModule. NO TEST: no_local_ld has only `=== nothing` (a mutant `return 1`... the type annotation `::Nothing` makes it a TypeError: kill by the row).
-The guard `m === nothing && return FFALSE` in pl_on_signal4_va has no row with a non-atom module (os12/os13 are other shapes): record NO TEST.
+## Mutant list LEFTROWS4.py: WRITTEN (2026-12-08, edit-only, NOT RUN): tools/mutants/LEFTROWS4.py, 47 mutants
+Checker (text counts only): every `old` occurs once, ids unique, targets exist. Header names the TARGETS reasoning.
+Gaps closed in the same commit: test_setup_signals.jl gained a non-SYNC SIG_TUNE_GC row (kills LR4-H6, `SIGNAL_INDEX(SIG_GC)`) and a SIGH_INTERRUPT-handler row
+(kills LR4-H5, the dropped `&& sh.handler != SIGH_INTERRUPT`); hand-written from the C condition `ison(sh, PLSIG_SYNC) && !sync && sh->handler != PL_interrupt`.
+OPEN (gate step): the `m === nothing && return FFALSE` guard of pl_on_signal4_va has NO TEST (a non-atom module qualifier is in no row; test_q10_swipl.jl's
+rows are pinned swipl .out lines, a new row needs the pin's swipl to regenerate them). Not listed as a mutant. LR4-M2 (`copy` of PL_get_mpz) kills on the default term
+type only (default_term.jl:261 `bigint_value` returns the stored BigInt); on a term type whose bigint_value copies it is equivalent there.
