@@ -1213,6 +1213,15 @@ function extern_indirect(tab::indirect_table{T}, w::word)::T where {T}
     return tab.values[Int(valTagged(w))]
 end
 
+# PORT: pl-indirect.c extern_indirect_no_shift
+# DIVERGES: the same as `extern_indirect`, which already builds nothing on a stack: upstream's two differ in whether the global stack
+# may be shifted (`ensureGlobalSpace` against `allocGlobalNoShift`, 0 when the space is not there); the value is returned, so there is
+# no such answer.
+"The value the handle `w` of an interned indirect names in `tab`, for a caller that must not shift the stacks (pl-indirect.c)."
+function extern_indirect_no_shift(tab::indirect_table{T}, w::word)::T where {T}
+    return extern_indirect(tab, w)
+end
+
 # PORT: pl-trie.c trie_intern_indirect
 # DIVERGES: the value `v` of the indirect (a term-interface value) replaces its word; no compare-and-swap.
 "The handle of the indirect `v` in `tr`'s table: made if `add`, else 0 when it is not there (pl-trie.c)."
@@ -2099,7 +2108,7 @@ function unify_key(ld::PL_local_data{T}, st::ukey_state{T}, key::word)::boolex_t
         end
     elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_STRING ||
         tx == TAGEX_INDIRECT_FLOAT
-        v = extern_indirect(st.tr.indirects::indirect_table{T}, key)
+        v = extern_indirect_no_shift(st.tr.indirects::indirect_table{T}, key)    # pl-trie.c :3290
         if st.write
             _vword_at!(ld, v, p)
         else
