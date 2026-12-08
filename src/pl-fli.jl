@@ -431,6 +431,30 @@ function _PL_put_xpce_reference_a(ld::PL_local_data{T}, t::term_t, name::T)::Boo
     return true
 end
 
+# PORT: pl-file.c protocol
+# DIVERGES: no locks (`getStream`/`releaseStream` only check the magic and write out, pl-file.jl); `HAS_LD` is always true
+# (`ld` is passed); `str` is a byte vector, the first `n` of its bytes are written. THREAD/MEMORY: none — the protocol stream is
+# `ld.IO_streams[SNO_PROTOCOL + 1]` of the calling engine, written and flushed here, nothing kept; a collection moves no word.
+"Write the first `n` bytes of `str` to the protocol stream, if one is set, and flush it (pl-file.c `protocol`)."
+function protocol(ld::PL_local_data, str::AbstractVector{UInt8}, n::Int)::Nothing
+    s = getStream(ld.IO_streams[SNO_PROTOCOL + 1])          # HAS_LD && Sprotocol && (s = getStream(Sprotocol))
+    if s !== nothing
+        for i in 1:n                                        # while( n-- > 0 ) Sputcode(*str++&0xff, s);
+            Sputcode(Int(str[i]), s)
+        end
+        Sflush(s)
+        PL_release_stream_noerror(ld, s)                    # if ( !releaseStream(s) ) PL_clear_exception(); /* we do not check errors */
+    end
+    return nothing
+end
+
+# PORT: pl-fli.c PL_add_to_protocol
+"Write the first `n` bytes of `buf` to the protocol stream, if there is one (pl-fli.c: `protocol(buf, n)`)."
+function PL_add_to_protocol(ld::PL_local_data, buf::AbstractVector{UInt8}, n::Int)::Nothing
+    protocol(ld, buf, n)                                    # { protocol(buf, n); }
+    return nothing
+end
+
 # PORT: pl-fli.c pushWordAsTermRef
 # DIVERGES: the word is a DEREFERENCED location `(k, w, p)` (`_deref_loc`), where upstream passes a
 # `Word` — a slot's own word has no global position here; `linkValNoG(p)` is `_slot_link_loc!`. The
