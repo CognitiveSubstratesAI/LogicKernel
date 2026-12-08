@@ -1,0 +1,2 @@
+17b92b784 TEST: TB7-scc-complete-queue dies in TWB (wb03/wb04, hand-built queued mdep), TB7-scc-complete-mono label names wb01 (D-1306 (2), D-0950 (2c), D-1299 (1)(b))
+3444b4611 MODIFIED: TB7.py: TB7-scc-complete-mono runs the white-box file TWB first (exploratory; label rewritten from the read failing line, D-1299 (1))

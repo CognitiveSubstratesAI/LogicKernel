@@ -1,0 +1,7 @@
+Loading boot file ...
+Loading Prolog startup files
+SWI-Prolog boot files loaded
+Test Summary:                       | Pass  Total     Time
+pkgtest-way: test_tabling_tb7_wb.jl |   37     37  5m33.7s
+  test_tabling_tb7_wb.jl            |   37     37  5m33.6s
+pkgtest-way: PASS test_tabling_tb7_wb.jl

@@ -112,7 +112,7 @@ end
 @testset "wb04: with an empty queue, or only a deleted answer queued, mono_scc_is_complete finds nothing and clears the counts (pl-tabling.c:10682-10708, 10773-10780)" begin
     variants = (
         ("empty queue", (queue=false, live=true)),
-        ("deleted answer only", (queue=true, live=false)),
+        ("deleted answer only", (queue=true, live=false))
     )
     for (nm, kw) in variants
         @testset "$nm" begin
