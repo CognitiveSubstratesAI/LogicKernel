@@ -1,4 +1,5 @@
 # LEFTROWS4 state (lane leftrows4, branch wip/lane-leftrows4, edit-only; nothing compiled, nothing run)
+Status: pl-gmp.c done, pl-setup.c done (below), os/pl-cstack.c exclusion proposed (below). Nothing left in this step.
 
 ## Done
 - src/pl-gmp.jl: efd2b4fca ADDED get_bigint, get_rational_no_int (get_rational now calls it), get_int64, put_int64, put_uint64,
@@ -17,15 +18,31 @@ load_abs_mpz_size (not on this branch). strnlen, __GSHandlerCheck, isascii: MSVC
 in src/pl-arith.jl, but the pin has it in pl-gmp.c (marker names the wrong file; the queue lists pl-gmp.c:cpNumber as LEFT): a one-word marker fix,
 not done (pl-arith.jl is not this lane's file).
 
-## Not started
-- src/pl-setup.c (22 rows: A handleSigInt, initPrologStacks, no_local_ld, pl_signal_handler, resetSignals; B blockSignals, unblockSignals; O get_module,
-  initTerminationSignals; C/D mostly OS signals). The other lane (wip/lane-leftrows) had touched only pl-trace.jl at the time of the check (22:5xZ).
-  C text for the rows is at pin 18168e62: git show 18168e62:src/pl-setup.c (lines: pl_signal_handler 638, resetSignals 955, blockSignals 1022,
-  handleSigInt 1206, get_module 1353, initPrologStacks 1492, no_local_ld 1851). Existing port: src/pl-setup.jl (1079 lines; signals are Julia-side
-  `_signal_install!`, `handleSignals`, `PL_handle_signals`).
-- src/os/pl-cstack.c (25 rows): src/os/pl-cstack.jl already ports the FALLBACK block only (see its header). The A rows (add_str, c_backtrace_clear,
-  get_trace_store, read_line) belong to the libunwind/execinfo/addr2line blocks the file header says are deliberately not ported; recommendation: skip
-  them with that reason (c_backtrace_clear is registered only under O_DEBUG, not in a release build).
+## Done in src/pl-setup.c (7989dafc5 ADDED, 97bef3b6c MODIFIED, ba5ceac5d TEST; edit-only, NOT RUN)
+Ported (src/pl-setup.jl, each `# PORT:` plus DIVERGES, manifest rows in `_manifest_g1c`): pl_signal_handler -> `pl_signal_handler!(gd, ld, sig)`
+(async dispatch entry: a PLSIG_SYNC SIG_GC/SIG_TUNE_GC is raised pending via raiseGcSignal!, else `_dispatch_gc_signal`), resetSignals ->
+`resetSignals!(ld)`, no_local_ld -> `no_local_ld()`, initPrologStacks -> `initPrologStacks!(ld, limit_bytes)` (stacks_limit, allocStacks!,
+emptyStacks!), get_module (static, pl-setup.c:1352) -> `get_module_setup(gd, ld, t)`, which `pl_on_signal4_va` now calls.
+Test: test/core_lang/test_setup_signals.jl (term-generic, REFERENCE scope line, NOT RUN).
+
+Skipped in src/pl-setup.c (reason):
+- handleSigInt: `#ifndef __unix__` only (Windows; "on Unix we ask to signal twice"); handleSignals' DIVERGES already says so.
+- blockSignals, unblockSignals (and allSignalMask, blockSignal, unblockSignal): `pthread_sigmask` on the OS signal mask; no OS handler is
+  installed and there is one engine thread (src/pl-gcdriver.jl:365 already records "no body here").
+- initTerminationSignals (+ terminate_on_signal, terminate_handler): effect is the three `_signal_install!(..., SIGH_TERMINATE)` lines of
+  `initSignals!`; the handler itself `kill(getpid())`s / runs exit hooks, an OS action.
+- The other rows (C/D: sigCrashHandler, set_sighandler, initAltSignalStack, hupHandler, agc_handler, ... OS signals) were not in the A/B/O brief
+  and have no Julia data; agc_handler/hupHandler are SIGH_AGC/SIGH_HUP tokens only.
+
+## src/os/pl-cstack.c: PROPOSED EXCLUSION (do not port; for the dispatcher to record)
+src/os/pl-cstack.jl ports the FALLBACK block only (by design, see its header). The A rows sit in blocks that are not compiled in the port's model:
+- `c_backtrace_clear/0` (pl-cstack.c:892): inside `#if defined(O_DEBUG) && defined(BTRACE_DONE)` (:888); registered only through `BTRACE_PREDS`
+  (:918-921) in a debug build with a C backtrace; a release build has no such predicate.
+- `get_trace_store` (:92 libunwind, :269 execinfo, :480 Windows dbghelp): the per-thread store of the C backtrace buffer, each in a block
+  guarded by HAVE_LIBUNWIND / HAVE_EXECINFO_H+HAVE_BACKTRACE / __WINDOWS__; there is no C stack to record from Julia.
+- `add_str`, `read_line`: helpers of the libunwind / execinfo (addr2line pipe) blocks that format and read a C backtrace.
+Reason in one line: the whole backtrace machinery needs a C stack and libunwind/execinfo/addr2line; the Julia fallback block (`#ifndef BTRACE_DONE`,
+:929-) is what a build without them runs, and it is ported.
 
 ## Notes for the next agent
 - Hooks: reading calls on `grep -rl ... | head` and recursive greps over test/ are blocked; use per-file greps. Pin text: `git -C ~/dev-zone/swipl-devel show 18168e62:<path>`.
