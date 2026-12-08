@@ -5004,6 +5004,7 @@ _manifest_filesex_plain() = (
 # checked for every payload type; the ones on plain strings, integers and byte vectors once, below.
 _manifest_lb2b(T) = begin
     LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
     (
         [
             (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for f in (
@@ -5034,6 +5035,18 @@ _manifest_lb2b(T) = begin
         (LK._unify_atom_chars, Tuple{LD, Int, String}, false),
         (LK._is_atom_named, Tuple{T, Type{T}, Symbol}, false),
         (LK.canonicalisePath, Tuple{LD, String}, false),
+        # LEFTROWS7: pl-os.c canonical directory cache
+        (LK.dir_key, Tuple{String, Int}, false),
+        (LK._stat_id, Tuple{String}, false),
+        (LK.lookupCanonicalDir, Tuple{GD, String}, false),
+        (LK.lookupCanonicalDirFromId, Tuple{GD, UInt, UInt}, false),
+        (LK.createCanonicalDir, Tuple{GD, String, String, UInt, UInt}, false),
+        (LK.deleteCanonicalDir, Tuple{GD, LK.canonical_dir}, false),
+        (LK.cleanupExpand!, Tuple{GD}, false),
+        (LK.verify_entry, Tuple{GD, LK.canonical_dir}, false),
+        (LK.canonicaliseDir_sync, Tuple{GD, String}, false),
+        (LK.canonicaliseDir, Tuple{GD, String}, false),
+        (LK.initExpand!, Tuple{GD}, false),
         (LK.takeWord, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.expandVars, Tuple{LD, String}, false),
         (LK.AbsoluteFile, Tuple{LD, String}, false),
