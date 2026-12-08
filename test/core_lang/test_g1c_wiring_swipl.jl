@@ -303,6 +303,16 @@ end
     @test LK.clearGcSignal!(ld, LK.SIG_GC) && !LK.is_signalled(ld)
     # dispatch_signal: only the collector's two signals have a handler here
     @test_throws LK.NotPortedError LK._dispatch_gc_signal(ld, LK.SIG_PROLOG_OFFSET + 20)
+    # pendingSignal (pl-wam.c:277-284). HAND-WRITTEN from the C text (swipl cannot be asked: `pendingSignal` is internal): 1/0 for a valid
+    # signal by `WSIGMASK_ISSET(ld->signal.pending, sig)`, -1 for a number outside MINSIGNAL..MAXSIGNAL; an OS signal is never pending here.
+    @test LK.pendingSignal(ld, LK.SIG_GC) == 0 && LK.pendingSignal(ld, LK.SIG_TUNE_GC) == 0
+    LK.raiseGcSignal!(ld, LK.SIG_GC)
+    @test LK.pendingSignal(ld, LK.SIG_GC) == 1 && LK.pendingSignal(ld, LK.SIG_TUNE_GC) == 0
+    @test LK.pendingSignal(ld, LK.SIG_GC) == Int(LK.pendingGcSignal(ld, LK.SIG_GC))
+    LK.clearGcSignal!(ld, LK.SIG_GC)
+    @test LK.pendingSignal(ld, LK.SIG_GC) == 0
+    @test LK.pendingSignal(ld, 2) == 0                                # SIGINT: an OS signal, no handler installed here
+    @test LK.pendingSignal(ld, 0) == -1 && LK.pendingSignal(ld, LK.MAXSIGNAL + 1) == -1 # !IS_VALID_SIGNAL
 end
 
 @testset "G1-C: resumeAfterException and exceptionUnwindGC (pl-wam.c:1966-1977, :1990-1999); _outofstack_gc" begin
