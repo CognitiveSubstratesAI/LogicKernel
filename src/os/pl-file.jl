@@ -851,7 +851,8 @@ _PL_streams(ld::PL_local_data)::Vector{Union{Nothing, IOSTREAM}} = ld.IO_streams
 # DIVERGES: `which` is a `SNO_*` index, as upstream's, checked by Julia's bounds (upstream: unchecked); `ld` is the
 # engine, so there is no NULL-engine case.
 "The standard stream number `which` (`SNO_*`) of `ld`, or `nothing` (pl-file.c)."
-_PL_stream(ld::PL_local_data, which::Int)::Union{Nothing, IOSTREAM} = ld.IO_streams[which + 1]
+_PL_stream(ld::PL_local_data, which::Int)::Union{Nothing, IOSTREAM} =
+    ld.IO_streams[which + 1]
 
 # PORT: pl-file.c unify_stream_ref
 "Unify term reference `t` with the blob of the stream `s` (pl-file.c)."
