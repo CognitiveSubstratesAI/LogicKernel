@@ -35,6 +35,7 @@ _l6_pairs(ld, p::Int) = [
 @testset "LEFTROWS6 pl-dict.c rows ($(LK_TERM_IMPL))" begin
     gd = LK.PL_global_data{_RT}()
     ld = LK.PL_local_data{_RT}(gd)
+    # PL_open_foreign_frame(ld) on a bare local data: as test_slot_words.jl (a new engine) and test_dict_set_swipl.jl do
     fid = LK.PL_open_foreign_frame(ld)
     keys1 = [:k_one, :k_two, :k_three, :k_four]
     vals1 = Dict(:k_one => 1, :k_two => 2, :k_three => 3, :k_four => 4)
@@ -46,7 +47,6 @@ _l6_pairs(ld, p::Int) = [
     @testset "resortDictsInTerm orders nested dicts, keeping each value with its key" begin
         @test LK.dict_ordered(ld, d1 + 2, 4, Val(true))[1] == LK.PL_DICT_FALSE
         @test LK.dict_ordered(ld, d2 + 2, 2, Val(true))[1] == LK.PL_DICT_FALSE
-        fw = LK.dict_functor(ld, 0)                                   # any word will do: f/2 and g/2 below
         f2 = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, lk_sym(_RT, :f)), 2)
         g2 = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, lk_sym(_RT, :g)), 2)
         g = LK._alloc_compound!(ld, g2, 2)
@@ -85,10 +85,12 @@ _l6_pairs(ld, p::Int) = [
         @test LK.compare_dict_entry(ld, d1 + 2, d1 + 4) == -1
         @test LK.compare_dict_entry(ld, d1 + 4, d1 + 2) == 1
         @test LK.compare_dict_entry(ld, d1 + 2, d1 + 2) == 0
-        words = UInt64[0, ks[3], 0, ks[1], 0, ks[2]]                  # term stack: pair p has its key at base + 2p
-        @test LK.compare_term_refs(words, 1, 0, 1) == 1               # ks[3] > ks[1]
-        @test LK.compare_term_refs(words, 1, 1, 2) == -1
-        @test LK.compare_term_refs(words, 1, 2, 2) == 0
+        # term stack: `base` is the (1-based) index of the first KEY, pair p's key is at base + 2p (pl-read.jl passes
+        # `argv + 1` to dict_order_term_refs); the values (0) sit between the keys
+        words = UInt64[0, ks[3], 0, ks[1], 0, ks[2]]
+        @test LK.compare_term_refs(words, 2, 0, 1) == 1               # ks[3] > ks[1]
+        @test LK.compare_term_refs(words, 2, 1, 2) == -1              # ks[1] < ks[2]
+        @test LK.compare_term_refs(words, 2, 2, 2) == 0
         @test LK._scalar_to_cmp(UInt64(1), UInt64(2)) == -1 && LK._scalar_to_cmp(UInt64(2), UInt64(2)) == 0
         @test LK._scalar_to_cmp(UInt64(3), UInt64(2)) == 1
         # cmp_dict_index: an integer key sorts before an atom key, atoms by compareAtoms
@@ -102,6 +104,7 @@ _l6_pairs(ld, p::Int) = [
         end
         @test LK.cmp_dict_index(ld, mixed, 1, 0) < 0                  # 3 < beta
         @test LK.cmp_dict_index(ld, mixed, 0, 1) > 0
+        # UNVERIFIED-UNTIL-RUN: compareAtoms orders :alpha before :beta by their text (compareStandard_cells on atom words)
         @test LK.cmp_dict_index(ld, mixed, 2, 0) < 0                  # alpha < beta
         @test LK.cmp_dict_index(ld, mixed, 0, 0) == 0
     end
