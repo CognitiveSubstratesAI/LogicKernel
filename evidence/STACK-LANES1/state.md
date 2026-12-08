@@ -19,3 +19,7 @@ test/static_analysis_manifest.jl, evidence/LEFTROWS2, tools/mutants/LEFTROWS2.py
 ab781adaf 967e51534 85b458e42 0a7c5a19e 135de07c6 cea5d36e7 08060691f 624198e64. Files: src/os/pl-prologflag.jl, src/pl-index.jl, src/pl-load.jl,
 src/pl-modul.jl, src/pl-op.jl, src/pl-read.jl, src/pl-setup.jl, test/core_text/test_code_class_swipl.jl, manifest, evidence/LEFTROWS3, tools/mutants/LEFTROWS3.py.
 Checks clean. Note: src/pl-setup.jl (initModules call) is touched here; leftrows7d's pl-setup commit stays out of this stack.
+
+## Lane 4: wip/lane-leftrows4 (tip bdf52a8e8) — 9 commits replayed, 0 skipped, no conflict
+efd2b4fca a122528c6 84af3890d 7989dafc5 97bef3b6c ba5ceac5d e7cea670a 060dfef80 bdf52a8e8. Files: src/pl-gmp.jl, src/pl-setup.jl (also touched by lane 3,
+merged automatically in separate hunks), test/core_lang/test_gmp.jl, test_setup_signals.jl, manifest, evidence/LEFTROWS4, tools/mutants/LEFTROWS4.py. Checks clean.
