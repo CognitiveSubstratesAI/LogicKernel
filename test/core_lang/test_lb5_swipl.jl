@@ -1,6 +1,6 @@
 # ORIGINAL: a LIVE differential of LB5's stream predicates against swipl at the pin (src/os/pl-file.c, src/pl-write.c, src/pl-arith.c)
 # test/core_lang/test_lb5_swipl.jl — set_stream/2 alias(user_output|user_error|user_input), current_input/1, current_output/1,
-# line_count/2, line_position/2, tab/1,2, at_end_of_stream/1, get_code/2, put_code/2, put_char/1,2 and write_size/4 (lb001-lb113):
+# line_count/2, line_position/2, tab/1,2, at_end_of_stream/1, get_code/2, put_code/2, put_char/1,2, put/1,2 and write_size/4 (lb001-lb120):
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run in order in one database, each wrapped in
 #     `catch(Goal, error(SsuE, _), R = raised(SsuE))`; the driver is test_style_check_swipl.jl's (`enc`oded answers).
 #     A stream in an error term would not encode: the rows that raise a permission_error or existence_error on a stream catch it
@@ -104,7 +104,7 @@ lb5_p(1).
 """
 
 # the cases, in groups: lb001-011 line_position/line_count; lb012-021 current_input/current_output; lb022-035 tab;
-# lb036-043 at_end_of_stream; lb044-056 get_code; lb057-073 put_code/put_char; lb074-096 write_size; lb097-106 set_stream alias; lb107-110 write_size widest line, line_count of an alias, the non-stream argument of line_count/line_position; lb111-113 write_size and the ISO mask (a portray hook and atom_length/`/` read it)
+# lb036-043 at_end_of_stream; lb044-056 get_code; lb057-073 put_code/put_char; lb114-120 put/1,2; lb074-096 write_size; lb097-106 set_stream alias; lb107-110 write_size widest line, line_count of an alias, the non-stream argument of line_count/line_position; lb111-113 write_size and the ISO mask (a portray hook and atom_length/`/` read it)
 # (the group boundaries are the generator's: evidence/LB5/gen_rows.py reads these tuples, nothing else)
 const _LB5_CASES = [
     (
@@ -324,7 +324,21 @@ const _LB5_CASES = [
     (
         "lb113",
         raw"setup_call_cleanup(set_prolog_flag(iso, true), with_output_to(string(S), write_term(foo, [portray(true)])), set_prolog_flag(iso, false)), R = S"
-    )   # ws_iso_control: the same hook under iso WITHOUT write_size writes "2.0" (the hook is reached and reads the bit: lb111's 1-1 is not an accident)
+    ),   # ws_iso_control: the same hook under iso WITHOUT write_size writes "2.0" (the hook is reached and reads the bit: lb111's 1-1 is not an accident)
+    # lb114-lb120 (OPEN-ROWS-1): put/1,2, the Edinburgh names of put_code/1,2 (pl-file.c PRED_IMPL("put", 1|2, put1|put2, 0): the put_code body)
+    ("lb114", raw"with_output_to(string(S), (put(97), put(233))), R = S"),   # put1: put(97), put(233)
+    (
+        "lb115",
+        raw"with_output_to(string(S), (current_output(O), put(O, 120), put(O, 121))), R = S"
+    ),   # put2: put(S, C)
+    ("lb116", raw"put(_)"),   # put_inst: put(_)
+    ("lb117", raw"put(foo, 97)"),   # put_nostream: an unknown stream
+    ("lb118", raw"with_output_to(string(S), put(a)), R = S"),   # put_atom: a one-char atom is accepted, as put_code(a) (lb059)
+    ("lb119", raw"put(ab)"),   # put_long: the type_error(character, ab) of PL_get_char
+    (
+        "lb120",
+        raw"with_output_to(string(_), (put(97), put(10), put(98), current_output(O), line_position(O, P), line_count(O, L))), R = P-L"
+    )   # put_pos: the position after put and a newline code, as lb073
 ]
 
 # the driver's whole output, one line per case after `ok`, filled by evidence/LB5/gen_rows.py --fill from swipl 10.1.19
@@ -443,7 +457,15 @@ const _LB5_PINNED = [
     # lb111-lb113: swipl 10.1.20 (PATH), LC_ALL=C.UTF-8, the driver's output (the probe ~/backups/lk-reports/eq2_probe_lb5.pl, t2/t3)
     "t_lb111 c[116,95,108,98,49,49,49]/1(c[45]/2(i1,i1))",
     "t_lb112 c[116,95,108,98,49,49,50]/1(c[45]/2(c[101,120]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[115,116,114,105,110,103],i123)),f2.0))",
-    "t_lb113 c[116,95,108,98,49,49,51]/1(s[50,46,48])"
+    "t_lb113 c[116,95,108,98,49,49,51]/1(s[50,46,48])",
+    # lb114-lb120: swipl (PATH), LC_ALL=C.UTF-8, this driver's output (swipl -q on the driver over this file's program and rows)
+    "t_lb114 c[116,95,108,98,49,49,52]/1(s[97,233])",
+    "t_lb115 c[116,95,108,98,49,49,53]/1(s[120,121])",
+    "t_lb116 c[116,95,108,98,49,49,54]/1(c[114,97,105,115,101,100]/1(a[105,110,115,116,97,110,116,105,97,116,105,111,110,95,101,114,114,111,114]))",
+    "t_lb117 c[116,95,108,98,49,49,55]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[115,116,114,101,97,109],a[102,111,111])))",
+    "t_lb118 c[116,95,108,98,49,49,56]/1(s[97])",
+    "t_lb119 c[116,95,108,98,49,49,57]/1(c[114,97,105,115,101,100]/1(c[116,121,112,101,95,101,114,114,111,114]/2(a[99,104,97,114,97,99,116,101,114],a[97,98])))",
+    "t_lb120 c[116,95,108,98,49,50,48]/1(c[45]/2(i1,i2))"
 ]
 
 function _lb5_file()::Tuple{String, Vector{String}}
@@ -500,7 +522,7 @@ function _lb5_kernel(path::String, names::Vector{String})
     return out, gd, ld
 end
 
-@testset "the LB5 stream predicates as swipl's (lb001-lb113)" begin
+@testset "the LB5 stream predicates as swipl's (lb001-lb120)" begin
     f, names = _lb5_file()
     kl, _, _ = _lb5_kernel(f, names)
     @test length(kl) == length(_LB5_PINNED)
