@@ -321,7 +321,16 @@ end
     @test length(reg) > 100 && "op/3" in reg && "between/3" in reg
     @test r2_pin(root) !== nothing
     rr = r2_refusal_rows(r2_kernel_texts(root))
-    @test length(rr) > 40 && count(r -> r.cfile == "src/pl-qlf.jl", rr) >= 14       # the throw sites and the 14 QLF names
+    # pl-qlf.jl rows: 14 -> 9 (QLF-1, audit D-1304 (2)a). The old floor 14 was the 14 QLF names passed to `_qlf_refused` (83 refusal
+    # rows in all). QLF-1 turned six of them into the no-state branch (the `_qlf_refused(T, ...)` lines of src/pl-qlf.jl at 87dc3618a:
+    # :616 `$qlf_current_source/1`, :624 `$qlf_dependency/1`, :640 `$qlf_close/0`, :656 `$close_wic/0`, :664 `$map_id/2`,
+    # :672 `$unmap_id/1`, removed in 186894990) and added ONE throw site, src/pl-qlf.jl:534 in `loadWicFromStream` (the reader is
+    # refused): 14 - 6 + 1 = 9 = 8 QLF names
+    # that stay + that site; 83 -> 78 refusal rows in all (the generated table of docs/port_inventory.md and architecture.md says 78).
+    # MEASURED with a script that applies r2_refusal_rows' extraction to src/ at both commits (83 and 14 at 87dc3618a, 78 and 9 at the
+    # tip). The floor sits AT 9; re-adding a deleted-name refusal raises the count, deleting the loadWicFromStream site or one more
+    # name lowers it to 8 and fails here.
+    @test length(rr) > 40 && count(r -> r.cfile == "src/pl-qlf.jl", rr) >= 9         # the throw site and the 8 QLF names that remain
     @test length(unique(r.key for r in rr)) == length(rr)
 end
 
@@ -574,9 +583,17 @@ end
     # MEASURED 144 on wip/integ-2 at 3cb5cb99 with the generator's own r2_collect (the warm daemon, tools/r2_status.jl):
     # 840 rows, 144 owned, 39 NO OWNER; this file passed 128/128 there (local warm run). The floor sits AT that count
     # (audit D-0736 (1)): 146 on the TH1-AB tree, less the FILESEX row of the INTEG2-A block and succ/2 of INTEG2-B.
+    # 144 -> 139 (QLF-1, audit D-1304 (2)a): the five refusal rows of pl-qlf.jl QLF-1 closed net (six `_qlf_refused` names became the
+    # no-state branch, one throw site `loadWicFromStream` was added: 14 -> 9 rows in that file, see the first test above). Every row of
+    # that file is owned by the seed line `kfile:pl-qlf.jl` (LB3, docs/r2_owners.tsv:75), so each removed row took one owned row with
+    # it and the new row is owned too: 144 - 6 + 1 = 139. No other file under src/ changed its rows (83 -> 78 refusal rows, a script
+    # on `git show` of both commits), no flag or predicate row moved, NO OWNER stays 39 (5 of them refusal rows). Cross-check with the
+    # generated R2 table of docs/port_inventory.md at both commits: refused + missing - NO OWNER = 96 + 87 - 39 = 144 before,
+    # 91 + 87 - 39 = 139 after. The floor sits AT 139; a refusal site added with an owner line raises the count and one more closed
+    # lowers it to 138 and fails here. The owner line `kfile:pl-qlf.jl` stays live (9 rows).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 144
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 139
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
