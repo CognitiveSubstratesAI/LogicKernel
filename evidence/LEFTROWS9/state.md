@@ -12,14 +12,18 @@
    atom_summary, inventory pl-util.c 3/3 -> 5/5 with a new pl-modul.jl row (hand-edited).
    Reason `_text_summary` was NOT moved into pl-proc.jl: tools/mutants/MOD5b2.py mutates it in src/pl-modul.jl.
 
-## Piece 3 (pl-index.c) — CODE WRITTEN, UNCOMMITTED at the 150k cap (check `git status`; the cap hook blocked the Write of the test)
+## Piece 3 (pl-index.c) — CODE COMMITTED (c4266de62), test and mutants committed
 - src/pl-index.jl: `deleteClauseList!`, `deleteClauseBucket!`, `delClauseFromIndex!` (PORT markers + DIVERGES; before deleteActiveClauseFromBucket!),
   the two NOT PORTED header comments updated (deleteIndexesDefinition stays NOT PORTED: needs halt).
 - test/static_analysis_manifest.jl: rows deleteClauseList! (CL,C) true, deleteClauseBucket! (CB,C,UInt64,Bool) true, delClauseFromIndex! (D,C) false.
 - docs/port_inventory.md: pl-index.c 111/34 -> 114/37 and 91/124/29 -> 94/124/32 (hand-edited; `warm.sh inventory` regenerates).
-- STILL TO DO (next agent): copy evidence/LEFTROWS9/test_index_delete_clause.jl.draft to test/core_lang/test_index_delete_clause.jl with the ORIGINAL header
-  and the `# TERM TYPES PER CHUNK` line; write tools/mutants/LEFTROWS9.py (ideas at the end of the draft; TARGETS = that file; no other test reaches the code);
-  commit src+manifest+inventory (if the cap blocks, the next agent commits them first). delClauseFromIndex! has no row (needs a realised index; no caller upstream).
+- DONE (committed, nothing run): src+manifest+inventory in c4266de62 (absence record: CognitiveSubstratesAI/workflows/absence_verified/deleteindexesdefinition);
+  test/core_lang/test_index_delete_clause.jl (547a3df3e, plus two testsets added after it: `a keyed delete that leaves the list`, `key 0 deletes an indexable list`);
+  tools/mutants/LEFTROWS9.py (D1-D5 deleteClauseList!, B1-B14 deleteClauseBucket!; TARGETS = the test file; every `old` counted once in src/pl-index.jl by a script).
+  delClauseFromIndex! has no row (needs a realised index; no caller upstream) and no mutant. The draft evidence/LEFTROWS9/test_index_delete_clause.jl.draft is now superseded.
+- Test rows most likely to fail first (UNRUN): `_ix_db` (setDynamicDefinition!(def, true) on a fresh `_RDB()` proc, then `_radd!` x3); the key-0 row order of cells
+  [K2, K1, 0] (new list cells go to CL_START); `addClauseBucket!` copying the var clauses into a new list (vars first, then the new clause).
+- Piece 4 (test_util_predicate_name.jl review): see the next section.
 
 ## Skipped
 - deleteIndexesDefinition: needs `halt` (as brief).
