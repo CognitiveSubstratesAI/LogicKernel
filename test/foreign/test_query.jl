@@ -141,6 +141,8 @@ end
     @test ld.frames[q.top_frame].base - qid == 31 && ld.frames[q.frame].base - qid == 39
     @test ld.lTop - qid == 47 + 1                               # the frame's argument
     @test LK.PL_current_query(ld) == qid && LK.parentFrame(ld, q.top_frame) == 0
+    # PL_query_engine (pl-wam.c:3264, `return qid->engine`): HAND-WRITTEN from the C text; the engine of a query is its own `ld`
+    @test LK.PL_query_engine(ld, qid) === ld
     tref(p) = (t=LK.PL_new_term_ref(ld); LK.PL_reset_term_refs(ld, t); t - qid)
     @test _ynext(p[:f], qid) == 1 && tref(p) == 63              # non-deterministic: a choice point
     @test _ynext(p[:f], qid) == 1 && tref(p) == 63

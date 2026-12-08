@@ -3189,6 +3189,12 @@ function PL_current_query(ld::PL_local_data{T})::Int where {T}
     return 0
 end
 
+# PORT: pl-wam.c PL_query_engine
+# DIVERGES: a query handle is a position in ONE engine's local stack (`QueryFromQid`), no record holds an `engine` field: the engine
+# of a query is the `ld` it is opened on, which is passed in.
+"The engine (`PL_engine_t`) query `qid` runs on: `ld` (pl-wam.c)."
+PL_query_engine(ld::PL_local_data, qid::Int) = ld  # return qid->engine
+
 # PORT: pl-wam.c handles_unwind
 # DIVERGES: `qid` 0 stands for upstream's null handle (the running query: `LD->query->qid`); `HAS_LD` is always true here,
 # and a database with no open query handles none (upstream reads `LD->query->qid` of a running query only).
