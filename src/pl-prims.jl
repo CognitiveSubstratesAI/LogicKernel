@@ -652,7 +652,7 @@ function pl_var_number2_va(
         if ld.gstack[f] == isovar1                           # f->definition == FUNCTOR_isovar1
             ka, wa, _ = _deref_loc(ld, f + 1)                # Word a = &f->arguments[0]; deRef(a)
             if (ka == DU_WORD && isAtomW(wa)) ||             # isAtom(*a)
-               (ka == DU_VALUE && (isTaggedIntW(wa) || isInteger(_indirect_value(ld, wa))))   # isInteger(*a)
+                (ka == DU_VALUE && (isTaggedIntW(wa) || isInteger(_indirect_value(ld, wa))))   # isInteger(*a)
                 return PL_unify_atomic(ld, A2, _loc_atomic(ld, ka, wa)) ? FTRUE : FFALSE
             end
         end

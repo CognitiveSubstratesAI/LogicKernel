@@ -115,7 +115,7 @@ const _TV_PINS = (
     ("ti_atom", "type_error(compound,a)"),
     ("ti_int", "type_error(compound,1)"),
     ("ti_var", "instantiation_error"),
-    ("ti_nonint_out", "false"),
+    ("ti_nonint_out", "false")
 )
 
 "A database holding `_TV_PROG` ."
@@ -140,7 +140,8 @@ end
     if _R_SWIPL
         theirs = _rswipl(Tuple{_R, Union{Nothing, _R}}[], goals; extra=_TV_PROG)
         @test ours == theirs
-        ours == theirs || @info "term_id / var_number / unbind_template differential" ours theirs
+        ours == theirs ||
+            @info "term_id / var_number / unbind_template differential" ours theirs
     elseif _R_SWIPL_REQUIRED
         @test false
     end
