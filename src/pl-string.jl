@@ -20,6 +20,10 @@
 # (src/os/pl-text.jl: `PL_get_text`, `PL_unify_text`, `PL_cmp_text`) and on `concat` / `text_length`
 # of src/pl-prims.jl. Registered by the table `PL_predicates_from_strings` (src/pl-ext.jl).
 
+# pl-string.c `addUTF8Buffer` and `backSkipUTF8` (two `static` functions) have the bodies of pl-read.c's own statics of
+# the same names (`utf8_put_char` into a buffer; `utf8_backskip_char` then `utf8_get_char`): ONE Julia namespace, so they
+# are src/pl-read.jl's `addUTF8Buffer` and `backSkipUTF8` (LEFTROWS2 checked both bodies against both C texts).
+
 # PORT: pl-string.c unify_text
 # DIVERGES: `PL_get_text` returns the text of an atom or a string as UTF-8, NOT canonical (see
 # `PL_chars_t`), so the fallback compares the canonical forms: `txt` and `tt` are canonicalised first
