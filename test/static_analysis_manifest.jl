@@ -870,6 +870,8 @@ function _manifest_index(T)
         (LK.autoImport, Tuple{GD, T, Int, MOD}, false),
         (LK.trapUndefined, Tuple{GD, LD, D}, false),
         (LK._autoload_predicate_name, Tuple{GD, D}, false),       # AUTOLOAD1 A3 (pl-util.c predicateName)
+        (LK.isUserSystemPredicate, Tuple{GD, D}, false),          # CLAPROC2 (pl-util.c)
+        (LK.clauseNo, Tuple{LD, LK.Clause{T}, UInt64}, false),    # CLAPROC2 (pl-util.c)
         (LK.test_autoload_loop, Tuple{GD, LD, D}, false),
         (LK.autoLoader, Tuple{GD, LD, D}, false),
         (LK.createUndefSupervisor, Tuple{D}, false),
