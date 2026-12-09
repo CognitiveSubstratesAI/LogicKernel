@@ -1949,7 +1949,8 @@ function pl_current_prolog_flag2_va(
 end
 
 # ── defining the flags (pl-prologflag.c) ─────────────────────────────────────────────────────────
-# pl-prologflag.c `currentFileNameCaseHandling`, on the database's mask.
+# PORT: pl-prologflag.c currentFileNameCaseHandling as _current_file_name_case_handling
+# (pl-prologflag.c:675-684) on the database's mask.
 "The value of the flag `file_name_case_handling` from the mask bits of `gd` (pl-prologflag.c)."
 function _current_file_name_case_handling(gd::PL_global_data)::String
     mask = gd.prolog_flag.mask
@@ -2018,6 +2019,7 @@ function _init_tabling_flags!(gd::PL_global_data{T})::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-prologflag.c setArgvPrologFlag as _set_argv_prolog_flag!
 # The flags that hold a list of atoms: `os_argv` and `argv` (pl-prologflag.c `setArgvPrologFlag`,
 # swipl-devel cbf4e189 src/os/pl-prologflag.c:2857-2876): the list is built in a foreign frame of its own,
 # discarded once the flag holds its record, so the term reference and the list's cells do not outlive the call.
