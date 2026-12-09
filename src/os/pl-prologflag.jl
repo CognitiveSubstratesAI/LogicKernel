@@ -802,7 +802,7 @@ end
 # no answer swipl gives is changed. The flags (`debug` and `debugger_show_context` are accepted since R2 F1c): `tty_control`, `debug_on_interrupt`,
 # `table_space`, `table_compile_threshold`, `table_drop_intermediate`,
 # `table_monotonic`, `agc_margin`, `string_stack_tripwire`, `heartbeat`, `encoding`, `unicode_atoms`,
-# `theme`, `incomparable` (`LD->prolog_flag.incomparable_error`), the ci_* and tabling restraint flags (pseudo-flags of pl-index.c and pl-tabling.c, whose state is
+# `incomparable` (`LD->prolog_flag.incomparable_error`), the ci_* and tabling restraint flags (pseudo-flags of pl-index.c and pl-tabling.c, whose state is
 # constants here), the arithmetic LIMITS (`max_rational_size`, `max_integer_size`: set_arith_flag refuses a value other than
 # `infinite`, AR1) and `file_name_case_handling`.
 # `on_error`/`on_warning` are checked and stored (the `halt`/`status` actions belong to the toplevel).
@@ -1056,6 +1056,46 @@ function propagateAutoload(
     av = PL_new_term_refs(ld, 2)
     return PL_put_term(ld, av, val) &&
            PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, av)
+end
+
+# PORT: pl-prologflag.c lock_shared_value
+# DIVERGES: upstream's body is inside `#ifdef O_PLMT` (the pinned build is MULTI_THREADED=OFF, audit D-0354 item 3): there is no
+# `GD->prolog_flag.shared_mutex`, so the function does nothing, as in upstream's own single-thread build.
+"Hold the mutex of a shared flag's value while it is copied or stored: nothing in the kernel's single-thread build (pl-prologflag.c)."
+lock_shared_value(::prolog_flag)::Nothing = nothing
+
+# PORT: pl-prologflag.c unlock_shared_value
+# DIVERGES: see `lock_shared_value`: upstream's body is `#ifdef O_PLMT` and so empty here.
+"Release the mutex `lock_shared_value` took: nothing in the kernel's single-thread build (pl-prologflag.c)."
+unlock_shared_value(::prolog_flag)::Nothing = nothing
+
+# PORT: pl-prologflag.c setTheme
+# DIVERGES: the database and the local data are arguments; `PL_predicate("theme_changed", 1, "$toplevel")` is `lookupProcedure` in
+# `lookupModule`'s module, looked up on each call (as `propagateAutoload`). The kernel's boot image holds boot/toplevel.pl, so
+# `$toplevel:theme_changed/1` (`forall(prolog:theme_hook(Theme), true)`) is defined after the boot; in the boot session the call is skipped.
+"Store `a` as the value of the flag `theme` after `\$toplevel:theme_changed(a)` ran, not in the boot session; false with the exception pending if the hook raised (pl-prologflag.c)."
+function setTheme(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, f::prolog_flag{T}, a::T
+)::Bool where {T}
+    sym_key(a) == sym_key(f.a) && return true
+
+    if !gd.bootsession
+        pred = lookupProcedure(
+            mk_sym(T, :theme_changed), 1, lookupModule(gd, mk_sym(T, Symbol("\$toplevel")))
+        )
+        fid = PL_open_foreign_frame(ld)
+        av = PL_new_term_ref(ld)
+        rc = PL_put_atom(ld, av, a) &&
+             PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, av)
+        PL_close_foreign_frame(ld, fid)
+        rc || return false
+    end
+
+    lock_shared_value(f)
+    set_flag_atom(f, a)
+    unlock_shared_value(f)
+
+    return true
 end
 
 # ── changing a flag: oneof, keep_flag, new_prolog_flag, set_flag_value (pl-prologflag.c), R2 F1b ─────
@@ -1329,7 +1369,7 @@ end
 # PORT: pl-prologflag.c set_flag_value
 # DIVERGES: the database and the local data are arguments, the module is its record, and the key an atom. The side
 # effects the kernel has none for are refused by name (design D4): `tty_control` (changed), `debug_on_interrupt`, `incomparable`, `encoding`,
-# `unicode_atoms`, `file_name_case_handling`, `table_monotonic`, `theme`, `agc_margin`, `table_space`,
+# `unicode_atoms`, `file_name_case_handling`, `table_monotonic`, `agc_margin`, `table_space`,
 # `table_compile_threshold`, `table_drop_intermediate`, `string_stack_tripwire` and `heartbeat`.
 # Since R2 F1c `debug` and `debugger_show_context` are accepted: `debug` calls `debugmode` and `tracemode` (src/pl-trace.jl) and
 # `rval` is their answer, as upstream's (pl-prologflag.c:1317-1326); the value goes to the table as upstream does, the mask bit only if `rval`.
@@ -1446,7 +1486,7 @@ function set_flag_value(
         elseif name == "table_monotonic"
             setMonotonicMode(ld, a) || return false
         elseif name == "theme"
-            _flag_not_ported(k, "setTheme (the theme of the messages)")
+            return setTheme(gd, ld, f, a)                   # stores the value itself (pl-prologflag.c)
         end
 
         f.a = a
