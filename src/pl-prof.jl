@@ -31,6 +31,10 @@
 #      checks for `/`/2 or `//`/2 first and fails without an error, every other error (bad name, arity) is raised as upstream.
 #   5. MEMORY: no `allocHeap`, no `releaseModule` (`prof_release_def`: no module GC), the `prof_ref` chains are vectors
 #      (new references are pushed at the end and unified from the end, upstream's order of `r->next = callers; callers = r`).
+#   6. NOT PORTED (read at the pin 18168e62, LEFTROWS11): `prof_release_def` is the `release` entry of the profile-type table
+#      (`PL_prof_type_t`, which this file refuses, see `PL_register_profile_type`) and its whole body is `releaseModule(def->module)`,
+#      the reference `prof_call` took with `acquireModulePtr`: neither exists here (5); `free_relatives` is the `freeHeap` of a
+#      `prof_ref` chain, which is a Vector here (5); `node_name` exists under `#ifdef O_DEBUG` only, for `DEBUG(MSG_PROF_CALL, ..)` lines.
 
 "Raise the named refusal of a collection entry point (step PROF1)."
 # No upstream twin (kept as a comment, not a header line): the refusal every collection entry point raises (step PROF1).
