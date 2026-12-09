@@ -4575,6 +4575,10 @@ function _manifest_index(T)
         (LK.set_max_len, Tuple{Base.RefValue{Cint}, String}, false),
         (LK.initTracer, Tuple{LD}, false),
         (LK.suspendTrace, Tuple{LD, Bool}, false),
+        (LK.valid_choice, Tuple{LD, Int}, false),                   # LEFTROWS18
+        (LK.clear_skip, Tuple{LD, Int, Int, Int}, false),           # LEFTROWS18
+        (LK.put_frame_port, Tuple{LD, Int, Int, Int, Union{Nothing, LK.Code{T}}}, false),                # LEFTROWS18
+        (LK.put_frame_message, Tuple{LD, Int, Int, Int, Union{Nothing, LK.Code{T}}, Int}, false),        # LEFTROWS18
         (LK.validUserStreams, Tuple{LD}, false),
         (LK.PrologPrompt, Tuple{LD}, false),
         (LK.PL_write_prompt, Tuple{GD, LD, Bool}, false),
