@@ -274,3 +274,30 @@ end
     end
     @test LK.compareBagEntries(ld, "B", "a") < 0                # restored: case sensitive again
 end
+
+@testset "pl-bisim.c: cmp_leaf_r is cmp_leaf on two leaf locations (the comparison sort_r calls)" begin
+    T = _L12
+    ld = _l12_ld(T)
+    # f(b, a, 3, b): the argument cells sit after the functor cell; the order of the standard order, a number before an atom, a < b
+    t = LK.PL_new_term_refs(ld, 1)
+    LK.putSlotValue!(
+        ld, t + 1,
+        mk_expr(T, T[lk_sym(T, :lr12_f), lk_sym(T, :b), lk_sym(T, :a), lk_gnd(T, Int64(3)), lk_sym(T, :b)])
+    )
+    w = ld.slots[t + 1]
+    @test LK._is_gcompound(w)
+    p = LK.valPtr(w)
+    lb, la, l3, lb2 = p + 1, p + 2, p + 3, p + 4
+    ctx = LK.leaf_order(false)
+    # swipl compares `b` and `a` by text (compare/3 on the two atoms: `>`); the C's cmp_leaf_r is cmp_leaf under another signature
+    @test LK.cmp_leaf_r(ld, ctx, lb, la) == LK.CMP_GREATER
+    @test LK.cmp_leaf_r(ld, ctx, la, lb) == LK.CMP_LESS
+    @test LK.cmp_leaf_r(ld, ctx, lb, lb2) == LK.CMP_EQUAL              # the same word: certainly ==
+    @test LK.cmp_leaf_r(ld, ctx, la, la) == LK.CMP_EQUAL
+    @test LK.cmp_leaf_r(ld, ctx, l3, la) == LK.CMP_LESS                # standard order: numbers before atoms
+    @test LK.cmp_leaf_r(ld, ctx, la, l3) == LK.CMP_GREATER
+    for (x, y) in ((lb, la), (la, lb), (lb, lb2), (l3, la), (la, l3))
+        @test LK.cmp_leaf_r(ld, ctx, x, y) == LK.cmp_leaf(ld, ctx, x, y)
+    end
+    @test !ctx.failed
+end
