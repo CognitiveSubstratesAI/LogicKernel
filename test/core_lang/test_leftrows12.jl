@@ -89,6 +89,8 @@ const _L12_Q = Int('\'')
 
 _l12_opt(::Type{T}, v::Symbol) where {T} =
     mk_expr(T, T[lk_sym(T, :character_escapes_unicode), lk_sym(T, v)])
+# `:true` / `:false` are the Bools in Julia: the option's value is the atom of that name
+_l12_opt(::Type{T}, v::Bool) where {T} = _l12_opt(T, v ? Symbol("true") : Symbol("false"))
 
 @testset "pl-indirect.c: extern_indirect_no_shift answers the value of a handle, as extern_indirect" begin
     T = _L12
@@ -130,7 +132,7 @@ end
     @test LK.functor_space(f) == (2 << LK.MSB(h0)) * 8 + h0 * 40
     # a new functor raises `highest` by one: 40 bytes more, unless the array doubles (a power of two is crossed)
     s0 = LK.functor_space(f)
-    w = LK.lookupFunctorDef(f, LK.PL_new_atom_nchars(ld, "lr12_fresh_functor"), 3)
+    w = LK.lookupFunctorDef(f, LK.PL_new_atom_nchars(ld, -1, codeunits("lr12_fresh_functor")), 3)
     @test f.highest == h0 + 1 && w != 0
     @test LK.functor_space(f) >= s0 + 40
     @test LK.functor_space(f) == s0 + 40 || LK.MSB(f.highest) == LK.MSB(h0) + 1
@@ -315,7 +317,10 @@ end
         # case insensitive: utf8casecmp
         @test LK.compareBagEntries(ld, "B", "a") > 0
         @test LK.compareBagEntries(ld, "a", "B") < 0
-        @test LK.compareBagEntries(ld, "a", "A") == 0
+        # pl-glob.c:749 at the pin: `return *s1 && *s2 ? 0 : *s1 ? 1 : -1` runs AFTER the loop, when one string is exhausted, so
+        # the `0` arm is unreachable and two strings equal ignoring case answer -1 (an upstream quirk, kept as is; swipl's sort is not stable on them)
+        @test LK.compareBagEntries(ld, "a", "A") == -1
+        @test LK.utf8casecmp("a", "a") == -1
         @test LK.compareBagEntries(ld, "ab", "A") > 0 &&
             LK.compareBagEntries(ld, "A", "ab") < 0
         @test LK.sort_expand(ld, ["B", "a", "C"]) == ["a", "B", "C"]
@@ -429,7 +434,8 @@ function _l12_cf(ld::LK.PL_local_data{T}, nm, ar) where {T}
         end
         n = lk_answer(ld, r)
         a = lk_answer(ld, r + 1)
-        push!(sols, (kind(n) === SYM ? sym_text(n) : "?", Int(lk_value(a))))
+        # a functor named by a BLOB atom is enumerated too (pl-funct.c: `PL_unify_atom(name, fd->name)` for every valid functor): "?" for it
+        push!(sols, (kind(n) === SYM ? (try; sym_text(n); catch; "?"; end) : "?", Int(lk_value(a))))
         LK.PL_rewind_foreign_frame(ld, fid)
         LK.PL_close_foreign_frame(ld, fid)
         rc == LK.FTRUE && break                                   # the last solution (a deterministic exit)
