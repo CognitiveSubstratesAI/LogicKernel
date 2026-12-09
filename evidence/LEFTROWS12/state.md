@@ -102,3 +102,16 @@ a list is not canonicalised by PL_get_text, check `PL_text_length`); `PL_get_cha
   term types, test/test_type_discipline.jl, test_trie_swipl.jl, test_bisim_swipl.jl, test_lb2b_swipl.jl, test_expand_user_swipl.jl, test_sys_swipl.jl,
   `warm.sh inventory`, `tools/pkgtest_way.sh test/core_lang/test_leftrows12.jl`, push mutants/LEFTROWS12 at the WIP SHA.
 - Answers to the brief's rulings: statistics(functor_space) non-zero ACCEPTED; pl_current_functor YES (not yet done).
+
+## THIRD AGENT (LEFTROWS12c, 2026-12-09) — edit-only, NOTHING RUN
+- 944e30da0 TEST cmp_leaf_r row (test_leftrows12.jl, testset "pl-bisim.c: cmp_leaf_r ...") + mutant B1 (always CMP_LESS; TARGETS the new file + test_bisim_swipl.jl).
+  RISK: the row reads argument cells at `valPtr(ld.slots[t+1]) + 1..4` of a compound put by putSlotValue!: if a slot compound is not a gstack compound word
+  (`_is_gcompound` fails) the first @test says so.
+- d39d6afd3 ADDED `pl_call_no_catch1_va` / `pl_can_yield0_va` (src/pl-pro.jl, UNREGISTERED, manifest rows) + a testset in test_leftrows12.jl + mutants N1-N7
+  (TARGETS the new file + test_top1_pro.jl). RISKS (first to fail, unrun): `ld.debugstatus_debugging = true` before `throw/1` (the kernel may react to
+  debug mode on an exception: if so the row is wrong, not the port); `PL_open_query` on a 0-arity user predicate with `PL_Q_ALLOW_YIELD` (no query opens with it
+  elsewhere); `PL_open_foreign_frame` then `_l12_ref` and the `callProlog` lTop assertion.
+- ca394d2a6 DOC os/pl-locale.jl header: ALL 6 rows skipped (localeconv #ifndef HAVE_LOCALECONV fallback, my_wcsdup the C copy = a String assignment, the four blob hooks).
+  Absence records written: workflows/absence_verified/{string,ccall,localeconv,wcsdup}. pl-beos.c, pl-main.c: skipped (no edit; reasons above).
+- 1c813ded9 DOC pl-string.jl header: the privitf/termhash/pl-string.c-duplicate skips named.
+- pl-pro.c rows: ported `$call_no_catch`, `$can_yield`; skipped PL_check_data/checkData/checkDataEx/printk (debug heap checks), check_data/unmark_data (VM internals), `$trap_gdb`.
