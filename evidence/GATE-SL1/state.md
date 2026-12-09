@@ -132,3 +132,44 @@ against V10.1.20 :3304-3460 (print the oracle hint list for the lane's c/e/f/s p
 or allowlist it), and `no unchecked memory access` counts differ from the allowlist (found has os/pl-os.jl unsafe_string 1 / unsafe_load 1, os/pl-locale.jl, pl-gmp.jl ccall 2 etc.: print found vs want, update the allowlist rows or remove the new accesses);
 (3) re-run leftrows12, notrace_swipl, fli_left8_wb, boot_image, then tools/pkgtest_way.sh for every changed .jl test file (list: ~/backups/lk-reports/gsl3_changed_tests.txt, 33 files, one at a time), `warm.sh fmt`, `warm.sh check`, commit.
 Runner: finished; THIRD-slot daemon (pid 530968) UP and IDLE at hand-back (no job of mine running; the other lanes' daemons not mine).
+
+## GATE-SL6 (sixth agent) — first-slot daemon (pid 530968), logs ~/backups/lk-reports/gsl6_*
+1. The four files fixed in 0abfb0209, re-run on all three term types (`warm.sh file`): GREEN, 0 failures, 0 SKIP: test_leftrows12 (564), test_notrace_swipl (279),
+   test_fli_left8_wb (1407 pass, 9 broken = the file's own `@test_broken`, 3 per type), test_boot_image_swipl (228).
+2. test/test_type_discipline.jl (found vs want, printed by a snippet over `unchecked_uses`): `Any` hit pl-init.jl:1043 = `emacs_module_init(::Any)`; unchecked access: ONLY new row is
+   `os/pl-string.jl ccall` 3 (int_mbscoll: mbsrtowcs x2, wcscoll, a port of pl-string.c) — the brief's os/pl-os.jl and pl-gmp.jl rows are already allowlisted and equal (1/1/4 and 2).
+   Fixes: `emacs_module_init(::Ptr{Cvoid})` (upstream's `struct emacs_runtime *ert`; test_lb7_swipl.jl now `Ptr{Cvoid}(5)` and `@test_throws MethodError` for an Int; manifest row
+   `Tuple{Ptr{Cvoid}}`); allowlist row "os/pl-string.jl ccall" => 3 with the bounds argument. test_type_discipline: 45/45.
+3. test_index_swipl.jl (determinism lines 634/639, index lines 643/649/650 on all three types). CONFIRMED against the TARGET source (`git show af9e2e7e:src/pl-index.c`):
+   `sort_indexes` is at :4032 (stable insertion sort by decreasing speedup), called by `set_candidate_indexes` at :4065 before `setIndexes`; V10.1.20 has neither (its
+   `get_existing_index(&org, ..)` advances a `from` pointer instead, so the oracle never sorts). The engine's `sort_indexes!` (src/pl-index.jl:2638) is the same loop (1-based).
+   EXPERIMENT (one-off snippet over the warm daemon, `sort_indexes!` redefined as a no-op for the run and restored from the file text afterwards; no src edit): with it a no-op the
+   WHOLE test passes against swipl 10.1.20 (32/32; 6373 lines; determinism of every call equal; 174 indexes, 173 bit-identical speedups); with it: 5 determinism lines differ, 9 indexes
+   are realised differently and the oracle reports 8 more (174 against 166). So the difference IS the target's sort, nothing else: engine and candidate_indexes! order agree with the target.
+   FIX (test only): `_XKNOWN_DET` (5 lines), `_XKNOWN_IDX_OURS` (9) and `_XKNOWN_IDX_SWIPL` (17: those nine with swipl's flags + the 8 extra) pinned EXACT with a comment citing swipl's value and
+   the reason; `_xidx_residual` matches the equal indexes and the residual is compared to the pins; the "speedup bit-identical" count runs over the matched ones. CHECKLIST (known-difference rule):
+   [ ] when PIN1 moves the oracle to a swipl-devel with `sort_indexes` (V11.x), DELETE `_XKNOWN_*`, `_xidx_residual` and compare plainly (test/db/test_index_swipl.jl, "KNOWN DIFFERENCE TO THE ORACLE").
+4. SUSPECTED PORT GAPS found while confirming (NOT changed, src/ is out of scope for this step; both are index code of the TARGET commits 057cecfe / 7f2b203e that this engine does not carry):
+   a. src/pl-index.jl:2610-2627 `get_existing_index(org, from, hints)` is V10.1.20's (advances `from`, skips only ISDEADCI); the target's (057cecfe, pl-index.c:4005-4018) takes no `from` and skips
+      `UNUSABLECI(ci)` (= dead or `invalid`). With the sort the `from` advance can miss an existing index that the sort moved before the cursor (only when `clause_indexes` is non-empty
+      at `set_candidate_indexes!`; NOT checked whether any test reaches it).
+   b. src/pl-index.jl:2016 (`assess_remove_duplicates!`): the target (7f2b203e, pl-index.c:3176-3184) refuses an argument for `var_count/size > MAX_VAR_FRAC` only if ALSO `var_count*size > clause_count`
+      (a catch-all clause in a small table stays indexable); the engine still has the V10.1.20 condition. The oracle is 10.1.20, so no differential here can show it (needs a target-version oracle or a hand-written row).
+5. HAND-BACK of GATE-SL6 (forced at the 150k cap; NOTHING of this step is committed: the commit hook refuses a subset and src/ needs test evidence). UNCOMMITTED in the worktree: this file,
+   src/pl-init.jl (`emacs_module_init(::Ptr{Cvoid})`), test/core_lang/test_lb7_swipl.jl, test/db/test_index_swipl.jl (pins; `warm.sh fmt` already ran), test/static_analysis_manifest.jl (row
+   `Tuple{Ptr{Cvoid}}`), test/test_type_discipline.jl (allowlist row "os/pl-string.jl ccall" => 3; 45/45 before the manifest edit). NOT YET RUN after the edits:
+   - `warm.sh file test/db/test_index_swipl.jl` (3 types): was running in the daemon when the cap hit, log ~/backups/lk-reports/gsl6_f_test_index_swipl.log (Test Summary + "indexed, only ours/swipl"
+     lines: if a pin is off, copy the printed tuples into `_XKNOWN_IDX_*`). `warm.sh file test/core_lang/test_lb7_swipl.jl` (3 types, ~20 min). Then ONE `warm.sh check` (~30 min), `git add -A`,
+     commit, then tools/pkgtest_way.sh for test_index_swipl.jl and test_lb7_swipl.jl.
+   - tools/pkgtest_way.sh series started in a capped scope over 34 files, cheap first (gsl3_changed_tests.txt minus static_analysis_manifest.jl and test_index_swipl.jl): per-file logs
+     ~/backups/lk-reports/gsl6_pk_<name>.log, one line per file in ~/backups/lk-reports/gsl6_pk_summary.log ("<name> exit N <s>s", then DONE). READ THAT FILE FIRST; the first run precompiles
+     (~10 min). test_lb7_swipl is in this series on the OLD test text only if it runs before the edit is staged: re-run it by hand.
+
+## GATE-SL8 (eighth agent) — finishing GATE-SL6
+1. `warm.sh file test/core_lang/test_lb7_swipl.jl` (WARM_TIMEOUT_S=3600, daemon pid 530968): GREEN on all three term types, 451/451 each (1353 total, 5m24s), 0 SKIP/Warning
+   lines; log ~/backups/lk-reports/gsl8_f_test_lb7_swipl.log. No pin needed fixing. test_index_swipl.jl was 108/108 (gsl6_f_test_index_swipl.log).
+2. Next: one `warm.sh check` (only while no other check/pkgtest_way runs anywhere), commit, then the serialized pkgtest_way series (35 files: the gsl6 list with the three OOM@3G files
+   re-run, plus test_index_swipl.jl and test_lb7_swipl.jl) with LOGICKERNEL_INERT_MEM_MAX=5G; summary ~/backups/lk-reports/gsl6_pk_summary.log.
+3. `warm.sh check` PASS (423s; ~/backups/lk-reports/gsl8_check.log) after two formatter fixes: test_leftrows12.jl and test_setup_signals.jl (committed earlier) were not Blue-clean;
+   JuliaFormatter is NOT idempotent on test_leftrows12.jl line ~443 (the first pass moved a `try` block, the second moved it again, the third is stable): run `format` twice on it.
+   `warm.sh fmt` formats only files that differ from HEAD, so it missed both. Formatting-only changes to those two files.

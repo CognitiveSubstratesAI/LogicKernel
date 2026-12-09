@@ -1041,7 +1041,7 @@ fatalError(fm::AbstractString) = error(string("[FATAL ERROR: ", fm, "]"))
 
 # PORT: pl-init.c emacs_module_init
 "The entry point GNU Emacs calls when it loads the library as a module: always 0 (pl-init.c)."
-emacs_module_init(::Any)::Int = 0
+emacs_module_init(::Ptr{Cvoid})::Int = 0
 
 # PORT: pl-init.c PL_winitialise
 # DIVERGES: the arguments are vectors of wide characters (code points, ended by the vector's end or a 0 as C's `wchar_t` string); the
