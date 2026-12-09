@@ -28,6 +28,10 @@
 #   * `locale_property/2`'s retry state is one `Int` (`_lenc`): the position in the table (or the number of the locale), the two
 #     flags and the property index; upstream's `lprop_enum` is a foreign state. A locale destroyed between two retries is
 #     seen as the next table position.
+#   * `localeconv` (pl-locale.c:59-76) is the `#ifndef HAVE_LOCALECONV` fallback: not ported, the `ccall` below is the libc's. `my_wcsdup`
+#     (pl-locale.c:79-89, in use because of the `#undef HAVE_WCSDUP` at :42) copies a `wchar_t *`: a `String` is immutable, the
+#     assignment `l.decimal_point = proto.decimal_point` is the copy.
+#   * the four blob hooks (`write_locale_ref`, `release_locale_ref`, `save_locale_ref`, `load_locale_ref`) are the list above's.
 #   * `get_prop_def` (pl-thread.c) has no other user in the kernel yet: `_locale_get_prop_def` is its twin for `lprop_list`.
 # allow-new-artifact: a port of the pin's src/os/pl-locale.c, read at 18168e62 (git show); no new design
 
