@@ -85,3 +85,16 @@ Files: evidence/CLAB2/state.md, tools/mutants/CLAB2.py, tools/mutants/LandA2.py,
 no markers, no duplicate definition/PORT/manifest row/testset): clean. The two test files are changed: all three term types at the gate.
 ### Lane 2b: wip/lane-leftrows2 (tip b6a6a934c) — 1 commit replayed (b6a6a934c), 0 skipped, no conflict
 Files: test/core_text/test_os_string_utf8.jl, tools/mutants/LEFTROWS2.py. Checks clean (the test file is changed: three term types at the gate).
+### Lane 3b: wip/lane-leftrows7 (tip 0905ebf82, above 6ab645a2c) — 7 commits replayed, 0 skipped, NO textual conflict
+8c9de4713 dafb1f72a 7f8df5d81 933990e0c a0706c3c3 e9b39e262 0905ebf82 (replay SHAs: `git log --grep 'cherry picked from commit <sha>'`).
+Files: src/os/pl-os.jl, src/pl-global.jl, src/pl-setup.jl, test/static_analysis_manifest.jl, test/core_lang/test_os_dir_cache.jl (new), evidence/LEFTROWS7/state.md,
+tools/mutants/LEFTROWS7D.py. The three auto-merged files (pl-global.jl, pl-setup.jl, manifest) were verified by hand, not only by the git merge:
+- struct `PL_global_data{T}` (src/pl-global.jl) has 83 fields; the positional constructor in `setupProlog` (src/pl-setup.jl:721) has 83 arguments (script
+  counts both from the files; for the 56 arguments with a `# name` comment the name equals the field in the same position, the three others differ only in
+  `files.x` vs `files_x`); `os_dir_table` sits right after `os_temp_counter` in both. Other constructor sites: none (tests use `PL_global_data{T}()`,
+  the template copy `copy_global_data` is @generated from the fields, default policy `:deep`; `canonical_dir` holds Strings and UInts).
+- `git diff wip/lane-leftrows7 HEAD` on src/os/pl-os.jl, test_os_dir_cache.jl, LEFTROWS7D.py, evidence/LEFTROWS7/state.md: empty; on pl-global.jl: only leftrows5's three
+  `debugstatus_*` fields (a lane already in the stack).
+- block-opener delta per changed .jl file equals the lane's; `git diff --check` clean; no markers; no duplicate definition / PORT marker / manifest row.
+Gate: test_os_dir_cache.jl is NEW (all three term types, pkgtest_way) and test_gd_template.jl (template copy over the new field) should be run too; mutant list
+LEFTROWS7D joins LEFTROWS7 (every `old` string must occur once after fmt).
