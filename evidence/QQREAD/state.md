@@ -99,3 +99,49 @@ LEFT:
    read-only note on whether library(quasi_quotations)/library(strings) load from the kernel boot (NOT checked: no reads left in this agent's budget); docs/architecture.md ~l.3906 regenerate at the gate.
 Lane state: no daemon used, nothing pushed. Gate list above (item list at the top of this note) still applies; add test_quasi_quotation_swipl.jl and the
 rt302/rt339 rows to the per-file runs on all three term types; the rt302/rt339 pins (swipl) are in test_read_stream_swipl.jl.
+
+## QQREAD4 (edit-only agent, no Julia, nothing pushed) — DONE
+- f4904fd4b: tools/mutants/QQREAD.py, 64 mutants (ids QQ-S1..S8 read_qq_start, QQ-R1..R10 read_qq_resume, QQ-G1..G12 get_quasi_quotation,
+  QQ-Y1..Y6 is_quasi_quotation_syntax, QQ-P1..P6 parse_quasi_quotations, QQ-T1..T3 read_term/option, QQ-H1..H3 handle table, QQ-I1..I4
+  is_singleton scan, QQ-O1..O9 `$qq_open/2`, QQ-X1 registration arity), 2 declared EQUIVALENT with file:line reasons (QQ-E1 `rd.magic == RD_MAGIC`
+  dropped; QQ-E2 `_qq_register!`'s `qq_id == 0` guard forced true). Checked: every `old` counted exactly once in its file (python3 -I), unique ids, every
+  target inside TARGETS; `python3 -I tools/mutate_ci.py plan tools/mutants/QQREAD.py` rc 0, `count=64`; `python3 -I tools/test_mutate_ci.py` 25 tests OK.
+  ENC_ISO_LATIN_1 (src/os/pl-stream.jl:173) and PL_STRING (src/SWI-Prolog.jl:133), PL_CODE_LIST (:136) exist.
+  The `old` strings are pre-fmt: re-fit any that `warm.sh fmt` rewraps (the fmt gate step changes only whitespace/wrapping).
+- LIKELY SURVIVORS (found by reading the row goals; a row, not an equivalence claim, is the cure): QQ-G1 (a `}` inside the text without `|` before it:
+  no row has one; add `{|x||a}b|}` with swipl's answer) and QQ-P1 (the option's list failing at its tail, e.g. `quasi_quotations([A|foo])` with a quotation;
+  row 262 is `quasi_quotations([])`, which fails earlier in read_qq_resume). QQ-G5 needs a one-char text (qo rows have `a`: probably killed).
+  Also expect QQ-H1/H2 to be killed only by the hook rows (program B) and QQ-T2/QQ-H3 only by qk02.
+- f44ee4309: get_quasi_quotation's DIVERGES comment fixed (option branch clamps; the handle branch keeps -1, `$qq_open` raises
+  domain_error(not_less_than_zero,-1), row qh18). Comment only.
+
+## Do library(quasi_quotations) and library(strings) load from the kernel boot? (read-only, QQREAD4)
+- NO. The boot is boot/*.pl of the vendored home (vendor/swipl-devel/boot: init, syspred, load, ... no library file); boot/load.pl names no library
+  file, and the only quasi-quotation text in boot/ is syspred.pl:886-887, the `quasi_quotation_syntax` predicate property. So the hook
+  `system:'$parse_quasi_quotations'/2` (library/quasi_quotations.pl:252-257, the `:- public` and the two clauses) does NOT exist after the boot:
+  without the option every quotation is read, collected and then `$parse_quasi_quotations/2` is an unknown procedure unless a program defines it
+  (test_quasi_quotation_swipl.jl's program B writes it by hand for that reason).
+- The files EXIST in the tree the tests use: vendor/swipl-devel/library/quasi_quotations.pl and strings.pl (and INDEX.pl lines 731-734 and 890-893 index
+  them, so the autoloader can find with_quasi_quotation_input/3, quasi_quotation_syntax/1, interpolate_string/4, dedent_lines/3, indent_lines/3).
+  The kernel loads other library files at run time (36 test files `use_module(library(...))`: the tabling, load, qlf, filesex tests), so
+  `use_module(library(quasi_quotations))` is the same mechanism; but NO test loads these two libraries yet, so whether they load is UNMEASURED
+  (library/quasi_quotations.pl needs library(error) and library(pure_input) by autoload, `set_prolog_flag(quasi_quotations,true)`, `:- public` on a
+  `system:` head, `'$qq_open'/2` and `functor(Content,'$quasi_quotation',3)` in with_quasi_quotation_input/3; strings.pl needs apply, error, lists,
+  option, dcg/basics and quasi_quotations by autoload and declares `:- quasi_quotation_syntax(string)`).
+- The swipl-devel test files (~/dev-zone/swipl-devel-cbf4e189/tests/): core_text/test_qq.pl (64 lines: plunit, `use_module(library(quasi_quotations))`,
+  `:- quasi_quotation_syntax(prolog)`, two tests through `term_string/3` with `module(Me)` and `with_quasi_quotation_input/3`; the second expects
+  `syntax_error(operator_expected)` raised from a read inside the quotation's stream) and library/test_strings.pl (366 lines: plunit, library(strings):
+  interpolate_string, dedent_lines, indent_lines, the `{|string(X)||...|}` syntax). Neither is run by any test of the repo (no row in docs or tools names them).
+
+## FINAL GATE LIST (unchanged from the top; what remains OPEN after it)
+Gate, in order, on a daemon the dispatcher assigns (this agent used none; whether one is free is the dispatcher's lanes.conf): fmt (re-fit QQREAD.py's `old`
+strings if fmt rewraps src/pl-read.jl) -> `tools/warm.sh check` (with the Pkg.test-way run) -> every changed/new test file on all three term types:
+test_quasi_quotation_swipl.jl (NEW, untested: expect first-run trouble at program B's consult, rows qh20-qh22 stream positions, qk02 gone(8,2)),
+test_read_term_swipl.jl, test_read_stream_swipl.jl (rt302, rt339), test_read_positions_swipl.jl, db/test_boot_image_swipl.jl (PIN line must read 149)
+-> `tools/pkgtest_way.sh <file>` ONE at a time for each of those -> test/test_type_discipline.jl -> the static-analysis rows (block "QQREAD") -> push
+mutants/QQREAD at the WIP SHA (the list now exists) -> branch-gate -> the scan over diff and messages -> push gate/qqread and mutants/QQREAD at
+the SAME SHA. At the gate: `warm.sh inventory` regenerates docs/architecture.md (~l.3906 still says `parse_quasi_quotations` collects none) and
+docs/port_inventory.md; docs/r2_owners.tsv line 97 (`refusal:... quasi_quotations option`, RD2) is now stale: its row must go with the regeneration.
+STAYS OPEN: (1) core_text/test_qq and library/test_strings do not run: a step that loads library(plunit) + library(quasi_quotations) / library(strings)
+through the kernel's own loader and runs them (the first measurement of whether those libraries load); (2) the two likely survivors need rows;
+(3) swipl facts (a) and (b) of QQREAD3 (a quotation in a clause head asserts swipl's debug build; `{|x||}` with the option) go to the private register, by SHA only.
