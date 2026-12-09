@@ -188,3 +188,31 @@ Gate additions (on top of the Fifth pass's lane-12 list):
 - tools/mutants/LEFTROWS12.py: 43 mutants now (29 before); every `old` string once after fmt; CF1-CF6 TARGETS = test_leftrows12.jl only (unregistered port).
 - Manifest rows (pl_call_no_catch1_va, pl_can_yield0_va, pl_current_functor_va): AllocCheck booleans are `false` guesses; `warm.sh inventory` regenerates the pl-pro.c / pl-funct.c rows.
 Daemons: this agent started and used no daemon and no Julia process.
+
+## Seventh pass (agent stackall7): lane wip/lane-leftrows13 (tip cc1100d9a, base ec694e9b4 = stack-c1)
+6 own commits replayed with `cherry-pick -x`, 0 skipped (`git cherry` showed all six "+", none in the stack), NO conflict (test/static_analysis_manifest.jl auto-merged):
+4dd446839 4585ab9e8 2cf3a2243 3190e2229 b7adae5dc cc1100d9a (replay SHAs: 69e6fb39d 7da3ad70d be7c9ad58 b3f81eda3 314976c76 b29991228; stack HEAD before: 6cde72459).
+All six carry the `Co-Authored-By: Claude Sonnet 5.5` trailer; the absence-claim hook did not block a commit.
+Files: src/pl-srcfile.jl (+175: destroySourceFile!, clearSourceAdmin, cleanupSourceFiles!, freeList!, LOCKSRCFILE/UNLOCKSRCFILE, ...), src/pl-incl.jl (`SF_MAGIC_DESTROYING`),
+src/pl-qlf.jl (+126: qlfPutInt64/Int32/Double, PL_qlf_put_*, PL_qlf_get_atom, qlfCleanup, mp_cpsign, mpz_hdr_size), test/static_analysis_manifest.jl (+24 rows),
+test/core_lang/test_srcfile_qlf_leftrows13.jl (NEW, 415 lines, 17 testsets), tools/mutants/LEFTROWS13.py (NEW, 61 mutants), evidence/LEFTROWS13/state.md.
+docs/ not touched. src/pl-qlf.jl: the stack carries NO cla-qlf (stack-cla1 is separate); lane 13 only adds to pl-qlf.jl, the auto-merge touched nothing else there.
+Checks (python3 -I scripts in the agent scratchpad sa7/): the +/- lines of each of the seven changed files are byte-identical between the lane diff (ec694e9b4..cc1100d9a)
+and the stack diff (6cde72459..HEAD); block-opener-minus-end delta lane = stack for the four .jl files and the new test file (0, 0, 0, 0, -3); `git diff --check` clean;
+no conflict markers in the added lines; the 20 added src functions (plus the one-line `mp_cpsign`, `zigzag_encode`, `mpz_hdr_size` forms) each defined once across
+src/*.jl src/os/*.jl; the 23 added `# PORT:` lines once each; the 24 manifest rows once each; no duplicate @testset name in the new test file. No struct touched
+(PL_global_data fields unchanged; pl-global.jl and pl-setup.jl not touched by the lane).
+Gate additions for lane 13:
+- `tools/warm.sh fmt` first (the lane's code was never formatted: the lane's state says "aligned comments"), then `warm.sh inventory` (pl-srcfile.c / pl-qlf.c rows; docs untouched here), `warm.sh check`.
+- Per-file x3 term types for test/core_lang/test_srcfile_qlf_leftrows13.jl (NEW), then `tools/pkgtest_way.sh test/core_lang/test_srcfile_qlf_leftrows13.jl`; test/test_type_discipline.jl.
+- Neighbour tests (D-0238): the lane changed `registerSourceFile!`/`indexToSourceFile`: test/db/test_source_file_swipl.jl and every test that consults a file, per-file x3.
+- Mutant list tools/mutants/LEFTROWS13.py: 61 mutants, every `old` string once after fmt; TARGETS must exist and cover test_source_file_swipl.jl for the pl-srcfile.jl mutants.
+- Rows likely to fail first (evidence/LEFTROWS13/state.md): (i) `clearSourceAdmin`: `lookupProcedure(... "$clear_source_admin" ...)` creates an undefined procedure on a bare boot;
+  `PL_call_predicate` then raises, the test must `PL_clear_exception` after the false row; (ii) `registerSourceFile!` loop over `files_array[index].magic` from `no_hole_before`;
+  (iii) `LK.freeList!` has two manifest rows (Vector{PR}, Vector{module_t{T}}); (iv) AllocCheck booleans of the 24 rows are all `false` guesses; (v) `PL_qlf_put_atom`: its
+  `return true` is dead code (field typed Nothing), a JET row check is named in the lane's state; (vi) `mpz_hdr_size` assumes 8-byte limbs.
+- The lane's code is NOT RUN: the gate's check and per-file run are its first execution.
+- Open questions carried from the lane's state (for the dispatcher): pl-srcfile.c / pl-qlf.c rows ported on wip/d387 (old marker form) are still LEFT in PORT_QUEUE.md; `releaseSourceFile`
+  does not yet call `destroySourceFile!` + `clearSourceAdmin` (would change test_source_file_swipl.jl's pinned answers; lane recommends doing it on the d387 line). The `$qlf_*` refusal shells
+  and `PL_qlf_get_int64/int32/double` (need qlfGetInt64/32/Double, only on d387) stay out of this stack.
+Daemons: this agent started and used no daemon and no Julia process.
