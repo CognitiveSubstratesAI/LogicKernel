@@ -70,3 +70,35 @@ a list is not canonicalised by PL_get_text, check `PL_text_length`); `PL_get_cha
 ## Questions
 1. pl_current_functor: port unregistered (nondeterministic over functors.array, FRG_REDO with ForeignRedoInt)? Recommend: yes, a next piece, together with current_functor/2 test against swipl 10.1.20.
 2. statistics(functor_space) now non-zero: accept (swipl's own answer is a size too)? Recommend: yes.
+
+## SECOND AGENT (2026-12-09) — commits after ffc181354 (state), all edit-only, NOTHING RUN
+- b10250067 TEST: test/core_lang/test_leftrows12.jl (7 testsets: extern_indirect_no_shift, functor_space, statistics(functor_space), needs_quotes,
+  put_quoted_codes (+ wrappers), Sseek_zip_entry, compareBagEntries/sort_expand). `$needs_quotes/1` and `$put_quoted/4` values RECORDED from swipl 10.1.20
+  (installed; scratch q1.pl/q2.pl in the scratchpad, not committed); the rest from the C text. 0f571ed38 TEST: flag-off rows for put_quoted_codes.
+  RISKS (first to fail, unrun): `LK.PL_unify_stream_or_alias` on a `Sopenmem` stream then `term_stream_handle` finding it; the helpers `_l12_list`
+  (PL_cons_list_v with count 0 and ref = list), `putSlotValue!(ld, r+i, x)` slots; `lk_answer(ld, PL_exception(ld,0))` then `child(t,2)`;
+  put_quoted of a list `[a]` (one-char atom) and the error formals (type_error(list,abc), type_error(character,ab), type_error(character_code,-1)/1114112,
+  type_error(bool,x)) are swipl's, the kernel may differ: a mismatch is a port finding, not a test bug (do not change the expected value).
+  `LK.number()` constructor and `V_INTEGER` for the statistics row; `LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)` as ctx.
+- acf083502 ADDED tools/mutants/LEFTROWS12.py: 29 mutants, `python3 -I chk2.py` passes (each old once, ids unique, targets exist). 2 declared EQUIVALENT
+  (I2 the call site, P5 `>= 0` vs `> 0`); 3 not listed with reasons in the file header (streamStatus/while rc, canonicalise, sort `<=`).
+- dafe726c7 ADDED pl-bisim.c cmp_leaf_r (src/pl-bisim.jl: `cmp_leaf_r(ld, ctx, a, b)`, number_leaves' sort! calls it; manifest row);
+  pool_alloc/pool_create/free_graph/free_automaton named as skipped in the header DIVERGES 2. NO mutant/test row for cmp_leaf_r yet: add a mutant
+  (`cmp_leaf_r` returning CMP_LESS, targets test/core_lang/test_bisim_swipl.jl) when the next piece edits the mutant list.
+- pl-privitf.c allocList/unifyList: SKIP (no list_ctx; they build list cells on the global stack by hand for pl-file.c's stream-property lists, the Julia
+  side uses PL_unify_list). pl-termhash.c push_var/push_attvar: SKIP (sha1_state.vars is a Dict var -> number, no segstack of overwritten cells to restore;
+  see src/pl-termhash.jl:905 DIVERGES). NEITHER has a note in the source yet: add one line to each header (pl-string.jl near PL_get_char for privitf,
+  pl-termhash.jl sha1_state DIVERGES already says why for termhash).
+- pl-string.c addUTF8Buffer / backSkipUTF8 (queue rows, C at pl-string.c:61, :77): identical to pl-read.c's, which pl-read.jl:689 and :1504 port
+  (markers say `pl-read.c`); pl-string.jl uses them (comments at :1012, :1028). NOT edited: either add a note in pl-string.jl's header or alias markers
+  (a second function of that name would clash). Decision for the next agent: a header sentence "pl-string.c's static addUTF8Buffer/backSkipUTF8 are
+  pl-read.jl's" is enough.
+- NOT REACHED: pl-pro.c (`$call_no_catch`, `$can_yield`: check src/pl-pro.jl; the B rows PL_check_data/checkData/checkDataEx/printk are debug heap checks
+  (skip); check_data/unmark_data C = VM internals; `$trap_gdb` O), pl-main.c (all skip: asan option, force_malloc_dependency, console handler, main/wmain),
+  os/pl-locale.c (localeconv, my_wcsdup libc wrappers; write_locale_ref B, release_locale_ref C threads, load/save_locale_ref blob hooks: check
+  src/os/pl-locale.jl first), os/pl-beos.c (skip all 4). Step (4) `pl_current_functor` NOT DONE (RULING yes, unregistered, nondeterministic over
+  functors.array by index, tests from swipl 10.1.20 `current_functor/2` answers recorded with swipl, or the C).
+- Struct changes: NONE. No Julia run. Gate step: `warm.sh fmt` first (the test file and pl-write.jl are long lines), `check`, the new test file on all three
+  term types, test/test_type_discipline.jl, test_trie_swipl.jl, test_bisim_swipl.jl, test_lb2b_swipl.jl, test_expand_user_swipl.jl, test_sys_swipl.jl,
+  `warm.sh inventory`, `tools/pkgtest_way.sh test/core_lang/test_leftrows12.jl`, push mutants/LEFTROWS12 at the WIP SHA.
+- Answers to the brief's rulings: statistics(functor_space) non-zero ACCEPTED; pl_current_functor YES (not yet done).
