@@ -15,6 +15,17 @@
 # virtual signals (`raiseGcSignal!`) and `makeMoreStackSpace`; the mark phase is src/pl-gcmark.jl and src/pl-gcwalk.jl, the trail and
 # the sweep src/pl-gctrail.jl and src/pl-gcsweep.jl, the compaction src/pl-gccompact.jl, the driver `garbageCollect` and the VM state
 # src/pl-gcdriver.jl. Stack SHIFTING is `growStacks!` here and `shiftTightStacks!` in the driver (the stacks are Julia vectors, no `update_pointers`).
+# NOT PORTED, the B rows of the port queue (read at the pin 18168e62, LEFTROWS14c; the stacks are Julia vectors, positions are offsets):
+#   * debug builds only: `$check_stacks/1`, `check_mark` and `check_new_arguments` (the `O_DEBUG || O_MAINTENANCE` block, :3912-4303;
+#     `checkStacks` is the one note on it, below), `do_check_relocation`, `do_relocated_cell` and `printNotRelocated` (`#if O_DEBUG`, :390-520,
+#     the `DEBUGGING(CHK_SECURE)` bookkeeping of `check_table`): none exists in the release build.
+#   * pointer relocation of a stack shift: `update_gpointer`, `update_lgpointer`, `update_global`, `update_gvars`, `update_new_arguments`
+#     (and `PrintStackParms`, the `verbose` trace of the old and new base/max addresses, under `WITH_DEBUG_FOR(MSG_SHIFT)`): nothing moves
+#     when a stack grows here (see `growStacks!`), so no pointer is updated.
+#   * `push_marked`: the push on `LD->cycle.vstack`, a local `Vector{Int}` in `mergeTrailedAssignments` (src/pl-gcwalk.jl, its DIVERGES).
+#   * `reenable_spare_stack`: `trim_stack!` / `trim_stack_trail!` / `trim_stack_global!` (the "Could not reenable" message needs a stack that
+#     can fail to grow in place); `nextStackSize` and `new_stack_size`: no `Stack` record to read `min_free`/`def_spare` from, the three
+#     stacks share one limit here: left to the stack shifter G1-D (see `growStacks!` and `growStacks_trim!`, which carry the arithmetic).
 
 # PORT: pl-gc.c is_pointer_like
 # DIVERGES: upstream's argument is a `void *` and the test is on its address: not NULL and aligned to the pointer size (a word that is
