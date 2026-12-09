@@ -166,3 +166,25 @@ Gate additions for lane 12:
 - The lane's code is NOT RUN: the gate's check and per-file run are its first execution; its state file lists the rows most likely to fail first. The AllocCheck booleans
   of the 9 new manifest rows are the lane's guesses.
 Daemons: this agent started and used no daemon and no Julia process.
+
+## Sixth pass (agent stackall6): lane wip/lane-leftrows12, the 10 commits after fc55c1656 (lane tip 564e3b571)
+10 commits replayed with `cherry-pick -x`, 0 skipped (`git cherry` showed all ten "+"; no `cherry picked from` trailer for any of them in the stack), NO conflict
+(test/static_analysis_manifest.jl and src/pl-string.jl auto-merged): 944e30da0 d39d6afd3 ca394d2a6 1c813ded9 c3f5c57dc 04731ea6d 3dd0895fa 0c8dad80e 37e5e7bcd 564e3b571
+(replay SHAs: 638e89abb 8a8b0f4cc 67ff5348e a22d80fe5 c33db0a00 f10fca289 0c63e58d9 ed6f38aab 210548ab9 78cb0398b; stack HEAD before: 9811f1148). All ten carry the
+`Co-Authored-By: Claude Sonnet 5.5` trailer. The absence-claim hook did not block a commit.
+Files: src/pl-funct.jl (+pl_current_functor_va), src/pl-pro.jl (+pl_call_no_catch1_va, pl_can_yield0_va), src/pl-string.jl and src/os/pl-locale.jl (header notes only),
+test/core_lang/test_leftrows12.jl (+144: cmp_leaf_r, pl-pro and pl_current_functor testsets, helper `_l12_cf`), test/static_analysis_manifest.jl (+3 rows),
+tools/mutants/LEFTROWS12.py (now 43 mutants: B1, N1-N7, CF1-CF6 added), evidence/LEFTROWS12/state.md. docs/, src/pl-global.jl, src/pl-setup.jl: not touched.
+Checks (python3 -I script in the agent scratchpad): the +/- lines of each of the eight changed files are byte-identical between the lane diff (fc55c1656..tip) and the stack
+diff (9811f1148..HEAD); block-opener-minus-end delta lane = stack = 0 for the six .jl files; `git diff --check` clean; no conflict markers; the 3 added src functions and
+the test helper each defined once across src/*.jl src/os/*.jl (and the test file); the 3 added `# PORT:` lines once; the 3 manifest rows once each; no duplicate @testset
+name in test_leftrows12.jl (10 testsets). No struct touched: PL_global_data fields unchanged (83 = 83 constructor arguments).
+Gate additions (on top of the Fifth pass's lane-12 list):
+- test/core_lang/test_leftrows12.jl is now bigger: per-file x3 term types and `tools/pkgtest_way.sh` on the final file. Rows likely to fail first (evidence/LEFTROWS12/state.md,
+  "THIRD AGENT" section): (i) `ld.debugstatus_debugging = true` before `throw/1` in the `$call_no_catch` row; (ii) `PL_open_query` with `PL_Q_ALLOW_YIELD` on a 0-arity user
+  predicate (`$can_yield`); (iii) the `callProlog` lTop assertion; the cmp_leaf_r row reading `valPtr(ld.slots[t+1]) + 1..4` (needs a gstack compound word); the
+  pl_current_functor rows (`_l12_cf` slot arithmetic, unregistered port, `lk_expr_fx` defined in the testset).
+- Neighbour tests added: test/core_lang/test_top1_pro.jl (TARGETS of N1-N7) and test/core_lang/test_bisim_swipl.jl (TARGETS of B1), per-file x3, to the Fifth pass's list.
+- tools/mutants/LEFTROWS12.py: 43 mutants now (29 before); every `old` string once after fmt; CF1-CF6 TARGETS = test_leftrows12.jl only (unregistered port).
+- Manifest rows (pl_call_no_catch1_va, pl_can_yield0_va, pl_current_functor_va): AllocCheck booleans are `false` guesses; `warm.sh inventory` regenerates the pl-pro.c / pl-funct.c rows.
+Daemons: this agent started and used no daemon and no Julia process.
