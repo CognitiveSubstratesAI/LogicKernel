@@ -10,6 +10,9 @@
 # `matchcode` buffer of upstream, a `Vector{Int}` here) and matched by the same recursive matcher;
 # strings are vectors of Unicode code points (upstream walks UTF-8 bytes with `PL_utf8_code_point`), read as
 # 0 beyond their end (upstream reads the terminating NUL).
+# Rows of pl-glob.c with no function of their own (LEFTROWS12): `free_expand_info`, `expand_entry`, `mb_add_path` work on the `glob_info`
+# buffers (`files` indices into `strings`): `expand` keeps a `Vector{String}`; `mb_add_path`'s ANSI to UTF-8 conversion is `readdir`'s;
+# `utf8_opendir` (the Windows branch of the directory open) is `readdir`.
 
 # PORT: pl-glob.c CBASE as GLOB_CBASE
 const GLOB_CBASE = 0x80000000
@@ -420,14 +423,23 @@ function utf8casecmp(s1::String, s2::String)::Int
     return (i <= length(a) && i <= length(b)) ? 0 : (i <= length(a) ? 1 : -1)
 end
 
-# PORT: pl-glob.c compareBagEntries as sort_expand
-# DIVERGES: sorts the vector of names; `strcmp` is the byte order of `isless(::String, ::String)`.
-"Sort the names `expand` found: bytewise when `file_name_case_handling` is case sensitive, else ignoring case (pl-glob.c)."
-function sort_expand(ld::PL_local_data, files::Vector{String})::Vector{String}
+# PORT: pl-glob.c compareBagEntries
+# DIVERGES: compares two names where upstream compares the entries (indices into the `strings` buffer) of `LD->glob_info`; `strcmp` is
+# the byte order of `cmp(::String, ::String)`, the sign of the answer as `strcmp`'s.
+"Compare two names `expand` found: bytewise when `file_name_case_handling` is case sensitive, else ignoring case (pl-glob.c)."
+function compareBagEntries(ld::PL_local_data, s1::String, s2::String)::Int
     if truePrologFlag(ld, PLFLAG_FILE_CASE)
-        return sort(files)
+        return cmp(s1, s2)
     end
-    return sort(files; lt=(a, b) -> utf8casecmp(a, b) < 0)
+    return utf8casecmp(s1, s2)
+end
+
+# PORT: pl-glob.c sort_expand
+# DIVERGES: sorts the vector of names (upstream sorts the entries `start` to `end` of the `files` buffer, with `qsort` and
+# `compareBagEntries`) and answers the sorted vector.
+"Sort the names `expand` found, by `compareBagEntries` (pl-glob.c)."
+function sort_expand(ld::PL_local_data, files::Vector{String})::Vector{String}
+    return sort(files; lt=(a, b) -> compareBagEntries(ld, a, b) < 0)
 end
 
 # PORT: pl-glob.c expand_file_name as pl_expand_file_name2_va
