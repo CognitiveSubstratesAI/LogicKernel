@@ -5294,6 +5294,55 @@ function pl_current_break2_va(
         end
         PL_discard_foreign_frame(ld, cid)
     end
+    return FFALSE
+end
+
+# PORT: pl-comp.c break_pc as pl_break_pc3_va
+# (PRED_IMPL("$break_pc", 3, break_pc, PL_FA_NONDETERMINISTIC) — pl-comp.c:8881-8921 at the pin 18168e62)
+# DIVERGES: a position is a `Code` (a vector and a 1-based index), so the offsets `PC - clause->codes` that are unified are `pc - 1`; the
+# redo context is that offset (`ForeignRedoInt(nextpc - clause->codes)` is `PL_retry(nextpc.pc - 1)`). `PL_get_clref(A1, &clause) != true` is
+# `rc != 1` (an erased clause answers -1: the predicate fails, as upstream's does).
+"""
+    '\$break_pc'(+ClauseRef, -StartPC, -EndPC) is nondet.
+
+Generate, on backtracking, the break-points of the clause: the offsets of the start and of the end of each instruction that carries
+`VIF_BREAK`; a `B_UNIFY_FIRSTVAR`/`B_UNIFY_VAR` runs up to its `B_UNIFY_EXIT` (pl-comp.c).
+"""
+function pl_break_pc3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    ctl = PL_foreign_control(PL__ctx)
+    ctl == FRG_CUTTED && return FTRUE                       # case FRG_CUTTED: succeed
+    offset = ctl == FRG_FIRST_CALL ? 0 : PL_foreign_context(PL__ctx)   # FRG_FIRST_CALL: 0; FRG_REDO: CTX_INT
+
+    rc, clause = PL_get_clref(gd, ld, A1)
+    rc == 1 || return FFALSE                                # if ( PL_get_clref(A1, &clause) != true ) fail
+    clause = clause::Clause{T}
+    PC = Code(clause, offset + 1)                           # PC = clause->codes + offset
+    last = length(clause.codes)                             # end = clause->codes + clause->code_size
+
+    while PC.pc <= last                                     # while( PC < end )
+        op = decode(PC)
+        nextpc = stepPC(PC)
+
+        if (codeTable(op).flags & VIF_BREAK) != 0
+            if op == B_UNIFY_FIRSTVAR || op == B_UNIFY_VAR
+                while true                                  # do { ... } while(op != B_UNIFY_EXIT)
+                    op = decode(nextpc)
+                    nextpc = stepPC(nextpc)
+                    op == B_UNIFY_EXIT && break
+                end
+            end
+            if PL_unify_integer(ld, A2, PC.pc - 1) &&
+                PL_unify_integer(ld, A3, nextpc.pc - 1)
+                return PL_retry(nextpc.pc - 1)              # ForeignRedoInt(nextpc - clause->codes)
+            end
+        end
+
+        PC = nextpc
+    end
 
     return FFALSE
 end
@@ -5598,6 +5647,9 @@ const PL_predicates_from_comp = (
     ),
     PL_extension(                                   # PRED_DEF("$xr_member", 2, xr_member, NDET), under O_DEBUGGER
         "\$xr_member", 2, pl_xr_member2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # PRED_DEF("$break_pc", 3, break_pc, NDET) (pl-comp.c:9278)
+        "\$break_pc", 3, pl_break_pc3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     )
 )
 
