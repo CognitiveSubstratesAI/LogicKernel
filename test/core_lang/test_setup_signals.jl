@@ -11,6 +11,12 @@ const _S = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
 
+# A collection raises SIG_TUNE_GC pending when it took more than 20% of the CPU time of its window (pl-gc.c gc_stat_end:
+# `if ( gc_percentage(this) > 0.2 ) PL_raise(SIG_TUNE_GC)`, a TIMING outcome: a tiny collection may or may not). "Nothing pending"
+# therefore means: no signal pending but possibly SIG_TUNE_GC, and the alert word follows the pending word exactly.
+const _TUNE_BIT = UInt64(1) << (LK.SIG_TUNE_GC - LK.SIG_PROLOG_OFFSET)
+_quiet(ld) = (ld.gc.sig_pending & ~_TUNE_BIT) == 0 && LK.is_signalled(ld) == (ld.gc.sig_pending != 0)
+
 @testset "pl-setup.c: pl_signal_handler! raises a PLSIG_SYNC signal pending, the sync path serves it" begin
     gd, ld = _snew()
     c0 = Int(ld.gc.stats.totals.collections)
@@ -23,7 +29,7 @@ _snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
         @test (ld.alerted & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld)
         @test Int(ld.gc.stats.totals.collections) == cl             # no collection at the signal
         @test LK.handleSignals(ld) >= 1                             # the sync path runs the handler
-        @test !LK.is_signalled(ld)
+        @test _quiet(ld)
     end
     @test Int(ld.gc.stats.totals.collections) == c0 + 1             # SIG_GC's handler collected once (SIG_TUNE_GC's is a no-op here)
 
@@ -33,7 +39,7 @@ _snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
     try
         sh.flags = saved & ~LK.PLSIG_SYNC
         LK.pl_signal_handler!(gd, ld, LK.SIG_GC)
-        @test !LK.is_signalled(ld)
+        @test _quiet(ld) && !LK.pendingGcSignal(ld, LK.SIG_GC)
         @test Int(ld.gc.stats.totals.collections) == c0 + 2
     finally
         sh.flags = saved
@@ -45,9 +51,10 @@ _snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
     savedT = shT.flags
     try
         shT.flags = savedT & ~LK.PLSIG_SYNC
+        LK.handleSignals(ld)                                        # serve a SIG_TUNE_GC a collection above left pending (timing)
         LK.pl_signal_handler!(gd, ld, LK.SIG_TUNE_GC)
-        @test !LK.is_signalled(ld) && !LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)
-        @test ld.gc.sig_pending == 0
+        @test !LK.pendingGcSignal(ld, LK.SIG_TUNE_GC)               # run at once, not raised
+        @test _quiet(ld)                                            # (a TUNE_GC bit left by SIG_GC's collections is not this signal's: drained first)
     finally
         shT.flags = savedT
     end
@@ -59,7 +66,7 @@ _snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
         @test (sh.flags & LK.PLSIG_SYNC) != 0
         sh.handler = LK.SIGH_INTERRUPT
         LK.pl_signal_handler!(gd, ld, LK.SIG_GC)
-        @test !LK.is_signalled(ld) && !LK.pendingGcSignal(ld, LK.SIG_GC)
+        @test _quiet(ld) && !LK.pendingGcSignal(ld, LK.SIG_GC)
         @test Int(ld.gc.stats.totals.collections) == c0 + 3
     finally
         sh.handler = savedH
@@ -67,7 +74,7 @@ _snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
 
     # another number has no handler here: refused by name (`_dispatch_gc_signal`), nothing raised
     @test_throws LK.NotPortedError LK.pl_signal_handler!(gd, ld, LK.SIG_PROLOG_OFFSET + 20)
-    @test ld.gc.sig_pending == 0
+    @test _quiet(ld)
 end
 
 @testset "pl-setup.c: resetSignals! forgets the pending signals" begin
