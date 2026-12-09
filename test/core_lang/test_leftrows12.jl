@@ -132,7 +132,11 @@ end
     @test LK.functor_space(f) == (2 << LK.MSB(h0)) * 8 + h0 * 40
     # a new functor raises `highest` by one: 40 bytes more, unless the array doubles (a power of two is crossed)
     s0 = LK.functor_space(f)
-    w = LK.lookupFunctorDef(f, LK._atom_word!(ld, LK.PL_new_atom_nchars(ld, -1, codeunits("lr12_fresh_functor"))), 3)
+    w = LK.lookupFunctorDef(
+        f,
+        LK._atom_word!(ld, LK.PL_new_atom_nchars(ld, -1, codeunits("lr12_fresh_functor"))),
+        3
+    )
     @test f.highest == h0 + 1 && w != 0
     @test LK.functor_space(f) >= s0 + 40
     @test LK.functor_space(f) == s0 + 40 || LK.MSB(f.highest) == LK.MSB(h0) + 1
@@ -435,7 +439,13 @@ function _l12_cf(ld::LK.PL_local_data{T}, nm, ar) where {T}
         n = lk_answer(ld, r)
         a = lk_answer(ld, r + 1)
         # a functor named by a BLOB atom is enumerated too (pl-funct.c: `PL_unify_atom(name, fd->name)` for every valid functor): "?" for it
-        push!(sols, (kind(n) === SYM ? (try; sym_text(n); catch; "?"; end) : "?", Int(lk_value(a))))
+        push!(sols, (kind(n) === SYM ? (
+                try
+                    sym_text(n)
+                catch
+                    "?"
+                end
+            ) : "?", Int(lk_value(a))))
         LK.PL_rewind_foreign_frame(ld, fid)
         LK.PL_close_foreign_frame(ld, fid)
         rc == LK.FTRUE && break                                   # the last solution (a deterministic exit)

@@ -15,7 +15,8 @@ _snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
 # `if ( gc_percentage(this) > 0.2 ) PL_raise(SIG_TUNE_GC)`, a TIMING outcome: a tiny collection may or may not). "Nothing pending"
 # therefore means: no signal pending but possibly SIG_TUNE_GC, and the alert word follows the pending word exactly.
 const _TUNE_BIT = UInt64(1) << (LK.SIG_TUNE_GC - LK.SIG_PROLOG_OFFSET)
-_quiet(ld) = (ld.gc.sig_pending & ~_TUNE_BIT) == 0 && LK.is_signalled(ld) == (ld.gc.sig_pending != 0)
+_quiet(ld) =
+    (ld.gc.sig_pending & ~_TUNE_BIT) == 0 && LK.is_signalled(ld) == (ld.gc.sig_pending != 0)
 
 @testset "pl-setup.c: pl_signal_handler! raises a PLSIG_SYNC signal pending, the sync path serves it" begin
     gd, ld = _snew()

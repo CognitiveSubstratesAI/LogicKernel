@@ -136,6 +136,14 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "result at once (src/os/pl-os.jl:381; pl-os.c:1598 store_string(pwent->pw_dir)), before any later libc call can reuse " *
         "libc's static passwd buffer; its only caller is expandVars (through _getpwnam_dir)"
     ),
+    "os/pl-string.jl ccall" => (
+        3,
+        "GATE-SL6: int_mbscoll (pl-string.c int_mbscoll): libc's mbsrtowcs (twice) and wcscoll, as upstream calls them. " *
+        "Each input is copied into a NUL-terminated vector first (`c1`, `c2` of `_c_strlen + 1` bytes, held by GC.@preserve " *
+        "across both calls), mbsrtowcs is given the wide buffer's own length (`l + 1` entries) and a zeroed 16-byte " *
+        "mbstate_t, so it cannot write past either; wcscoll reads the two buffers, which mbsrtowcs ended with a NUL, " *
+        "and an invalid sequence returns before that read (-2 or 2)"
+    ),
     "os/pl-files.jl ccall" => (
         10,
         "Y1: RemoveFile, remove(3) as upstream's pl-files.c calls it (it deletes a file or an empty " *
