@@ -5,11 +5,11 @@
 #     test_read_stream_swipl.jl: every answer line is swipl's, PINNED — swipl 10.1.20, LC_ALL=C, two byte-identical runs of the generator —
 #     and with `swipl` on PATH the live answers are compared with the pins too):
 #       - program A: no hook, no syntax defined. The `quasi_quotations(Q)` option collects `quasi_quotation(Syntax, Codes, VarNames, Result)`
-#         (rows qo01-qo20); without the option every text is a syntax error, `unknown_quasi_quotation_syntax` first (qs01-qs14);
+#         (rows qo01-qo25); without the option every text is a syntax error, `unknown_quasi_quotation_syntax` first (qs01-qs14);
 #         `$qq_open/2`'s argument errors (qe01-qe07).
 #       - program B: syntaxes up/4, cs/4, pos/4, vv/4 ... declared with `'$set_predicate_attribute'(…, quasi_quotation_syntax, true)` and a
 #         `system:'$parse_quasi_quotations'/2` written as library(quasi_quotations) does (the kernel loads no library from its boot):
-#         the hook is called with the quotations of the term, reads the text through `$qq_open/2` (rows qh01-qh22).
+#         the hook is called with the quotations of the term, reads the text through `$qq_open/2` (rows qh01-qh24).
 #   * KERNEL-ONLY rows (qk01, qk02): swipl would read a dangling pointer (a handle that names no read), so the kernel's answer is hand-written:
 #     DIVERGES from upstream (src/pl-read.jl `_QQ_LIVE`): existence_error(read_context, Handle) where upstream's `magic` test reads freed memory.
 #   * NOT TESTED against swipl: `{|x||}` WITH the option (swipl 10.1.20 builds a text of length -1 there, a term its own `print/1` cannot write;
@@ -282,6 +282,31 @@ const _QQ_CASES_A = [
         raw"""read_term_from_atom('f(a)', T, [quasi_quotations(Q), quasi_quotations(Q2)]), R = T-Q-Q2"""
     ),
     (
+        "qo21",
+        'b',
+        raw"""read_term_from_atom('{|x||a}b|}', T, [quasi_quotations(Q)]), R = T-Q"""
+    ),
+    (
+        "qo22",
+        'b',
+        raw"""read_term_from_atom('{|x||a}|b|}', T, [quasi_quotations(Q)]), R = T-Q"""
+    ),
+    (
+        "qo23",
+        'b',
+        raw"""( read_term_from_atom('{|x||a|}', T, [quasi_quotations([A|foo])]) -> R = yes ; R = no )"""
+    ),
+    (
+        "qo24",
+        'b',
+        raw"""( read_term_from_atom('{|x||a|}', T, [quasi_quotations([A,B])]) -> R = yes ; R = no )"""
+    ),
+    (
+        "qo25",
+        'b',
+        raw"""read_term_from_atom('{|x||a|}', T, [quasi_quotations([A|Tl])]), R = T-A-Tl"""
+    ),
+    (
         "qs01",
         'b',
         raw"""read_term_from_atom('{|a}', T, []), R = T"""
@@ -498,6 +523,16 @@ const _QQ_CASES_B = [
         "qh22",
         'b',
         raw"""r3(R)"""
+    ),
+    (
+        "qh23",
+        'b',
+        raw"""read_term_from_atom('{|cs||a}b|}', T, []), R = T"""
+    ),
+    (
+        "qh24",
+        'b',
+        raw"""read_term_from_atom('{|cs||a}|b|}', T, []), R = T"""
     )
 ]
 
@@ -540,6 +575,11 @@ const _QQ_PIN_A = [
     "t_qo18 c[116,95,113,111,49,56]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(c[105,110,118,97,108,105,100,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110,95,115,121,110,116,97,120]/1(i1)),c[115,116,114,105,110,103]/2(s[123,124,49,124,124,97,124,125,32,46,32],i2))))",
     "t_qo19 c[116,95,113,111,49,57]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(c[105,110,118,97,108,105,100,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110,95,115,121,110,116,97,120]/1(V0)),c[115,116,114,105,110,103]/2(s[123,124,88,124,124,97,124,125,32,46,32],i2))))",
     "t_qo20 c[116,95,113,111,50,48]/1(c[45]/2(c[45]/2(c[102]/1(a[97]),V0),nil))",
+    "t_qo21 c[116,95,113,111,50,49]/1(c[45]/2(V0,c[91,124,93]/2(c[113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]/4(a[120],c[91,124,93]/2(i97,c[91,124,93]/2(i125,c[91,124,93]/2(i98,nil))),nil,V0),nil)))",
+    "t_qo22 c[116,95,113,111,50,50]/1(c[45]/2(V0,c[91,124,93]/2(c[113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]/4(a[120],c[91,124,93]/2(i97,c[91,124,93]/2(i125,c[91,124,93]/2(i124,c[91,124,93]/2(i98,nil)))),nil,V0),nil)))",
+    "t_qo23 c[116,95,113,111,50,51]/1(a[110,111])",
+    "t_qo24 c[116,95,113,111,50,52]/1(a[110,111])",
+    "t_qo25 c[116,95,113,111,50,53]/1(c[45]/2(c[45]/2(V0,c[113,117,97,115,105,95,113,117,111,116,97,116,105,111,110]/4(a[120],c[91,124,93]/2(i97,nil),nil,V0)),nil))",
     "t_qs01 c[116,95,113,115,48,49]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[99,97,110,110,111,116,95,115,116,97,114,116,95,116,101,114,109]),c[115,116,114,105,110,103]/2(s[123,124,97,125,32,46,32],i2))))",
     "t_qs02 c[116,95,113,115,48,50]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(c[117,110,107,110,111,119,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110,95,115,121,110,116,97,120]/2(a[120],a[117,115,101,114])),c[115,116,114,105,110,103]/2(s[123,124,120,124,124,121,124,125,32,46,32],i2))))",
     "t_qs03 c[116,95,113,115,48,51]/1(c[114,97,105,115,101,100]/1(c[101,114,114,111,114]/2(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(c[117,110,107,110,111,119,110,95,113,117,97,115,105,95,113,117,111,116,97,116,105,111,110,95,115,121,110,116,97,120]/2(a[120],a[117,115,101,114])),c[115,116,114,105,110,103]/2(s[102,40,123,124,120,124,124,121,124,125,41,32,46,32],i4))))",
@@ -586,7 +626,9 @@ const _QQ_PIN_B = [
     "t_qh19 c[116,95,113,104,49,57]/1(c[102]/1(c[91,124,93]/2(i120,c[91,124,93]/2(i121,nil))))",
     "t_qh20 c[116,95,113,104,50,48]/1(c[45]/2(i22,i21))",
     "t_qh21 c[116,95,113,104,50,49]/1(c[102]/3(a[97],c[45]/2(i24,i8),a[98]))",
-    "t_qh22 c[116,95,113,104,50,50]/1(c[103,111,116]/2(c[97]/1(i1),nil))"
+    "t_qh22 c[116,95,113,104,50,50]/1(c[103,111,116]/2(c[97]/1(i1),nil))",
+    "t_qh23 c[116,95,113,104,50,51]/1(c[91,124,93]/2(i97,c[91,124,93]/2(i125,c[91,124,93]/2(i98,nil))))",
+    "t_qh24 c[116,95,113,104,50,52]/1(c[91,124,93]/2(i97,c[91,124,93]/2(i125,c[91,124,93]/2(i124,c[91,124,93]/2(i98,nil)))))"
 ]
 
 function _qq_clause(id::String, kind::Char, goal::String)::String
@@ -663,6 +705,18 @@ end
 
 @testset "quasi_quotations(Q): no quotation gives [], a bound option fails, a non-callable syntax is invalid" begin
     _qq_check(:a, ["qo15", "qo16", "qo18", "qo19", "qo20"])
+end
+
+@testset "quasi_quotations(Q): a `}` inside the text without a `|` before it does not end the text" begin
+    # swipl 10.1.20: only `|}` ends the text, so `{|x||a}b|}` has the text `a}b`; the hook's `\$qq_open/2` text is the same (qh23, qh24)
+    _qq_check(:a, ["qo21", "qo22"])
+    _qq_check(:b, ["qh23", "qh24"])
+end
+
+@testset "quasi_quotations(Q): a list that does not end with the quotations read fails the read" begin
+    # swipl 10.1.20: `[A|foo]` and `[A,B]` take one quotation and leave a tail that is no `[]`: the read fails (qo23, qo24);
+    # an open tail `[A|Tl]` ends as `[]` (qo25)
+    _qq_check(:a, ["qo23", "qo24", "qo25"])
 end
 
 @testset "singletons(S): a variable put into a quotation's result is not a singleton" begin
