@@ -3809,6 +3809,7 @@ function _manifest_index(T)
         (LK.restore_after_exception, Tuple{GD, LD, Int}, false),
         (LK.pl_call_no_catch1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),   # LEFTROWS12c
         (LK.pl_can_yield0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_current_functor_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),   # pl-funct.c, LEFTROWS12c
         (LK.halt_from_exception, Tuple{GD, LD, Int}, false),
         (LK.query_loop, Tuple{GD, LD, T, Bool}, false),
         (LK.resetTracer, Tuple{LD}, false),

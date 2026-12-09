@@ -115,3 +115,21 @@ a list is not canonicalised by PL_get_text, check `PL_text_length`); `PL_get_cha
   Absence records written: workflows/absence_verified/{string,ccall,localeconv,wcsdup}. pl-beos.c, pl-main.c: skipped (no edit; reasons above).
 - 1c813ded9 DOC pl-string.jl header: the privitf/termhash/pl-string.c-duplicate skips named.
 - pl-pro.c rows: ported `$call_no_catch`, `$can_yield`; skipped PL_check_data/checkData/checkDataEx/printk (debug heap checks), check_data/unmark_data (VM internals), `$trap_gdb`.
+
+## (d) pl_current_functor — written by the third agent, committed in a WIP commit at the 150k cap, NOT RUN
+- src/pl-funct.jl: `pl_current_functor_va` (marker `pl-funct.c pl_current_functor as pl_current_functor_va`), UNREGISTERED; the header's NOT PORTED list no longer names it.
+  Manifest row in the TOP1 block (after pl_can_yield0_va). DIVERGES carries the second-thread (L_FUNCTOR) and GC sentences (D-1303 (3)).
+- test/core_lang/test_leftrows12.jl: helper `_l12_cf` + testset "pl_current_functor enumerates ...". Expected values RECORDED from swipl 10.1.20
+  (a_yes b_no c_no d_yes e [2,5,3] f/g filtered h [2,5,3] i [] j type_error(atom,f(x)) k/m type_error(integer,b) l type_error(atom,1) n type_error(integer,1.5)
+  o `current_functor(lr12_en, 2.0)` type_error(integer,2.0)), listed in the test's comment.
+- KNOWN BUG TO FIX FIRST (the agent was cut off at the cap): the test uses `lk_expr_fx(T)` which does not exist. Define in the testset, after `atm`/`int`:
+  `lk_expr_fx(::Type{T}) where {T} = mk_expr(T, T[atm(:f), atm(:x)])`.
+- RISK: `_atom_value(ld, fd.name)` throws when an atom word has no cached term symbol (builtin functor names may have none until a term used them): the full
+  enumeration (`h`, `g`, `f` rows) would hit it. If so, fall back as follows in pl_current_functor_va: build the term from the atom's text
+  (`mk_sym(T, Symbol(text))` via `atomValue(ld.atoms, w)`, as pl-fli.jl's current_blob skips atoms with `atomSymbol(...) === nothing`) and record it with `_atom_word!`.
+  Check `_atom_value_error` in src/pl-inline.jl:375 and how `PL_get_functor` (pl-fli.jl:780) reaches the name of a builtin functor.
+- TODO after that: mutants for pl_current_functor in tools/mutants/LEFTROWS12.py (TARGETS = [T]; e.g. `(nm == 0 || nm == fd.name)` -> `(nm == 0 || nm != fd.name)`,
+  `PL_retry(index + 1)` -> `PL_retry(index)`, `|| PL_is_variable(ld, arity)` branch dropped, the arity-before-name order of the two type checks swapped, `FRG_CUTTED` returns FFALSE),
+  chk2.py on the list, then the gate step of the earlier notes. Update the pl-funct.jl header? (nothing else needed).
+- Answers to the brief's list: (a) done 944e30da0; (b) done d39d6afd3 ($call_no_catch, $can_yield ported unregistered; PL_check_data/checkData/checkDataEx/printk/check_data/unmark_data/$trap_gdb skipped);
+  (c) all 6 pl-locale rows skipped with reasons (ca394d2a6), pl-beos.c and pl-main.c skipped; (e) done 1c813ded9; (d) written, see above.
