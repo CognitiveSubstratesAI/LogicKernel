@@ -72,3 +72,38 @@ Stage 1b (check run gsl2_check1: duplicates gone; manifest_defined found 3 REAL 
 `_stream_ref_hex(n::Int)` (marked ORIGINAL) + manifest row (false).
 Stage 1 RESULT: `warm.sh check` GREEN (gsl2_check2.log: PASS format, port_check, manifest, term scopes, meta files, inert guard, source greps, 1695 s). The Pkg.test-way
 list stays "over budget (estimate 2220s > 120s)": per-file `tools/pkgtest_way.sh` later. Next: commit, then per-file runs.
+Stage 2: committed 98196240b (check green). Per-file runs follow.
+
+## GATE-SL2 stage 3: per-file runs (commit 98196240b is the check-green commit; later edits are uncommitted until stated)
+- home tree: `home/` (gitignored) did not exist in this worktree: every file that builds a PL_global_data failed with "boot_global_data: .../home/boot/init.pl is missing".
+  Built through the daemon (`warm.sh send` of a snippet that includes tools/build_home.jl, `build_home()`): environment, not a code defect.
+- test_os_string_utf8.jl: test bug `0xe9 - 0x20ac` is UInt16 arithmetic (wraps to 0xe03d); the engine's -8131 is C's int difference: test now `Int(0xe9) - Int(0x20ac)`. 100/100.
+- test_dict_resort_leftrows6.jl: green (81, 5m31s).
+- test_gmp.jl:159 (3 term types): `copy(::BigInt)` returns THE SAME object in Julia (copy(x) === x), so `PL_get_mpz`'s "fresh integer" was shared, and
+  `PL_unify_mpz`'s number shared the caller's integer (clearNumber is a no-op, so only aliasing, no damage). Engine fix (src/pl-gmp.jl): `Base.GMP.MPZ.set` (a real copy) in PL_get_mpz,
+  PL_get_mpq's integer branch and PL_unify_mpz.
+
+## GATE-SL2 HAND-BACK (150k cap) — state at the end
+Commit 98196240b = check-green commit (all stage-1 work). UNCOMMITTED after it (src/pl-gmp.jl, src/os/pl-os.jl, test/core_text/test_os_string_utf8.jl,
+test/core_text/test_code_class_swipl.jl, test/core_lang/test_setup_signals.jl, this file; the commit hook wants all staged, `git add -A` first): a final `warm.sh check` is needed
+again (src edited; _stat_id / PL_get_mpz keep their manifest rows). Per-file results (3 term types each, `warm.sh file`, third slot; logs ~/backups/lk-reports/gsl2_f_*.log):
+- GREEN: test_os_string_utf8 (100), test_leftrows16 (252, after the _stat_id fix), test_index_leftrows15 (840: sort_indexes! kept, all S1-S6 rows pass: Q1 = keep, no `indexed`
+  list changed), test_put_dict_leftrows15 (309), test_arith_leftrows6 (510), test_dict_resort_leftrows6 (81, 5m31), test_gmp (267, after the MPZ.set fix), test_os_dir_cache (564),
+  test_code_class_swipl (453, after the Int() fix), test_file_leftrows11 (315).
+- test_setup_signals.jl: after my line-23 baseline fix, 2 MORE failures remain (3 types, 1 each): line 62 `!is_signalled(ld) && !pendingGcSignal(ld, SIG_GC)` after
+  `sh.handler = SIGH_INTERRUPT; pl_signal_handler!(gd, ld, SIG_GC)`, and line 70 `ld.gc.sig_pending == 0` (value 0x40 = bit 6 = SIG_TUNE_GC = SIG_PROLOG_OFFSET+6).
+  Hypothesis (NOT verified): a collection raises SIG_TUNE_GC pending (grep SIG_TUNE_GC src/pl-gc.jl; upstream's garbageCollect raises it), so an at-once SIG_GC leaves TUNE_GC
+  pending: engine right, the test must drain with handleSignals(ld) or expect it; check the c0+3 expectation too. Decide by reading pl-gc.jl, then fix.
+- test_srcfile_qlf_leftrows13.jl: failures at :385 (`PL_qlf_get_atom` error text "(at index -1)" vs the test's "(at index 0)") and :394 (text "(at index 1)" expected): compare
+  with upstream pl-qlf.c:4886 and the Julia index base, fix engine to upstream's number or the test's expectation. 3 types.
+- test_leftrows12.jl: log gsl2_f_test_leftrows12.log has 48 KB of failures: NOT READ yet. test_walks_cells.jl: running when I stopped (runner task bkx8x02w8: then
+  test_atom_api_swipl, test_lb7_swipl, test_fli_cla_wb, test_g1c_wiring_swipl follow; read gsl2_f_*.log for each).
+- NOT RUN: test_meta_predicate_swipl, test_notrace_swipl, test_set_max_len, test_util_clause_no, test_util_predicate_name, test_index_delete_clause, test_atom_text_swipl,
+  test_boot_image_swipl, test_exceptions_swipl, test_query, test_jit, test_index_swipl, test_gd_template, test_error_rows, test_fli_left8_wb, test_gvar_destroy, test_os_rows,
+  test_ressymbol_rows, test_term_id_var_number_swipl, test_nth_clause_swipl, test_open_close_swipl, test_r2_status; test_type_discipline.jl; tools/pkgtest_way.sh per file; final check; mutants.
+- Runner (regenerate if gone): per file `LOGICKERNEL_WARM_THIRD=1 tools/warm.sh file <f> > ~/backups/lk-reports/gsl2_f_<name>.log`, wrapped in
+  `systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 -p TasksMax=512 bash <script>` (the hook wants the scope even for a bash script).
+- Hook notes: commit 98196240b needed `# allow-absence-claim: <reason>` (the absence hook matched the repo's own "NOT PORTED:" marker lines in the diff).
+- Daemon: THIRD-slot daemon (pid 530968 at last look) is UP (started by warm.sh check), busy with runner bkx8x02w8 (test_walks_cells onward).
+- test_leftrows16.jl:189 (3 types): `_stat_id` (src/os/pl-os.jl) let Julia's stat throw IOError ENAMETOOLONG (path with PATH_MAX-sized components); upstream's `statfunc(...) == 0` is a plain failure: engine fix, IOError -> nothing.
+- test_setup_signals.jl:23 (3 types): test bug, the second loop pass (SIG_TUNE_GC) compared against c0 after SIG_GC's pass had collected once: baseline taken per pass. test_code_class_swipl.jl:162-164: PL_totitle takes Int (pl-read.c's int), the test passed UInt16 literals: Int(0x1c4) etc.
