@@ -2435,7 +2435,8 @@ Does a type with its own `gc_margin` ask for an atom GC (pl-atom.c)? The AGC mar
 `unregistered` units have reached its `non_garbage` plus the margin.
 """
 considerAGCType(atoms::atoms_t, reg::blob_registration)::Bool =
-    atoms.margin != 0 && reg.gc_margin != 0 && reg.unregistered >= reg.non_garbage + reg.gc_margin
+    atoms.margin != 0 && reg.gc_margin != 0 &&
+    reg.unregistered >= reg.non_garbage + reg.gc_margin
 
 # PORT: pl-atom.c bump_atom_references
 # DIVERGES: `atoms` is the database (`GD->atoms`); single thread: the compare-and-swap of `a.references` is a comparison with `ref`

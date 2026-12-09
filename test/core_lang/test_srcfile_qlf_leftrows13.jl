@@ -9,7 +9,7 @@
 # Mutation-tested by tools/mutants/LEFTROWS13.py.
 using Test, LogicKernel
 
-# TERM TYPES PER CHUNK: ALL — the source-file table holds atoms of the term type; the qlf rows ride the stream layer
+# TERM TYPES PER CHUNK: ALL — src/pl-srcfile.jl, src/pl-qlf.jl: the source-file table holds atoms of the term type; the qlf rows ride the stream layer
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R` (= `lk_term_type(Union{Int64, Float64, String})`), `_rs`, `_rf`, `_RDB_unbooted`
@@ -151,7 +151,8 @@ end
     push!(live.procedures, proc)
     push!(live.modules, mod)
     LK.unallocSourceFile(live)
-    @test live.magic == LK.SF_MAGIC && length(live.procedures) == 1 && length(live.modules) == 1
+    @test live.magic == LK.SF_MAGIC && length(live.procedures) == 1 &&
+        length(live.modules) == 1
     live.magic = LK.SF_MAGIC_DESTROYING
     LK.unallocSourceFile(live)
     @test live.magic == 0 && isempty(live.procedures) && isempty(live.modules)
@@ -309,7 +310,8 @@ end
     @test put(typemax(Int64)) == vcat(UInt8[0x7e], fill(0x7f, 8), UInt8[0x81])   # zigzag 2^64 - 2: ten bytes
     @test put(typemin(Int64)) == vcat(fill(0x7f, 9), UInt8[0x81])                 # zigzag 2^64 - 1: nine groups of 0x7f, then bit 63
     # one call returns nothing and writes only its bytes: two numbers follow each other
-    @test _sq_bytes(w -> (LK.qlfPutInt64(Int64(0), w); LK.qlfPutInt64(Int64(-1), w))) == UInt8[0x80, 0x81]
+    @test _sq_bytes(w -> (LK.qlfPutInt64(Int64(0), w); LK.qlfPutInt64(Int64(-1), w))) ==
+        UInt8[0x80, 0x81]
     r, _ = _sq_written(w -> LK.qlfPutInt64(Int64(5), w))
     @test r === nothing
 end
@@ -348,9 +350,12 @@ end
     r, bytes = _sq_written(w -> LK.PL_qlf_put_double(1.0, w))
     @test r === true && bytes == UInt8[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f]
     # three calls follow each other on one stream
-    r, bytes = _sq_written(w -> (
-        LK.PL_qlf_put_int64(Int64(0), w), LK.PL_qlf_put_int32(Int32(1), w), LK.PL_qlf_put_double(0.0, w)
-    ))
+    r, bytes = _sq_written(
+        w -> (
+            LK.PL_qlf_put_int64(Int64(0), w), LK.PL_qlf_put_int32(Int32(1), w),
+            LK.PL_qlf_put_double(0.0, w)
+        )
+    )
     @test r == (true, true, true) && bytes == vcat(UInt8[0x80, 0x82], fill(0x00, 8))
 end
 
@@ -377,7 +382,8 @@ end
         e
     end
     @test err isa ErrorException
-    @test err.msg == "PL_qlf_get_atom() can only be used from a blob load function (at index 0)"   # `%ld` of Stell(s)
+    @test err.msg ==
+        "PL_qlf_get_atom() can only be used from a blob load function (at index 0)"   # `%ld` of Stell(s)
     LK.Sgetc(s)                                                                                       # one byte read: Stell is 1
     err = try
         LK.PL_qlf_get_atom(ld, s)
@@ -385,7 +391,9 @@ end
     catch e
         e
     end
-    @test err isa ErrorException && err.msg == "PL_qlf_get_atom() can only be used from a blob load function (at index 1)"
+    @test err isa ErrorException &&
+        err.msg ==
+          "PL_qlf_get_atom() can only be used from a blob load function (at index 1)"
     LK.Sclose(s)
 end
 

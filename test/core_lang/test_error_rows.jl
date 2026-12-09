@@ -33,7 +33,14 @@ end
 # swipl 10.1.20: char_type(foo,alpha): error(type_error(character,foo),_), char_type(1.5,alpha): type_error(character,1.5),
 # char_type(-5,alpha): type_error(character_code,-5) (the raise inside PL_get_char stays: PL_error does not overrule it).
 @testset "pl-error.c PL_get_char_ex" begin
-    ld, t = _er_engine(_ers("a"), _erg(Int64(98)), _ers("foo"), _erg(1.5), _erg(Int64(-5)), _ers("end_of_file"))
+    ld, t = _er_engine(
+        _ers("a"),
+        _erg(Int64(98)),
+        _ers("foo"),
+        _erg(1.5),
+        _erg(Int64(-5)),
+        _ers("end_of_file")
+    )
     @test LK.PL_get_char_ex(ld, t, false) == 97
     @test LK.PL_get_char_ex(ld, t + 1, false) == 98
     @test LK.PL_get_char_ex(ld, t + 5, true) == -1                  # eof: end_of_file is -1
@@ -54,7 +61,8 @@ end
 @testset "pl-error.c pl_get_uint64 / PL_get_uint64_ex" begin
     big = BigInt(2)^64
     ld, t = _er_engine(
-        _erg(Int64(42)), _erg(typemax(Int64)), _erg(big - 1), _erg(Int64(-1)), _erg(-big), _erg(big),
+        _erg(Int64(42)), _erg(typemax(Int64)), _erg(big - 1), _erg(Int64(-1)), _erg(-big),
+        _erg(big),
         _erg(1.5), _ers("a"), _erg(Int64(0))
     )
     @test LK.PL_get_uint64_ex(ld, t) == UInt64(42)
@@ -63,14 +71,15 @@ end
     @test LK.PL_get_uint64_ex(ld, t + 8) == UInt64(0)
     @test ld.exception_term == 0
     for (i, want) in (
-            (3, _erf("domain_error", _ers("not_less_than_zero"), _erg(Int64(-1)))),
-            (4, _erf("domain_error", _ers("not_less_than_zero"), _erg(-big))),
-            (5, _erf("representation_error", _ers("uint64_t"))),
-            (6, _erf("type_error", _ers("integer"), _erg(1.5))),
-            (7, _erf("type_error", _ers("integer"), _ers("a"))),
-        )
+        (3, _erf("domain_error", _ers("not_less_than_zero"), _erg(Int64(-1)))),
+        (4, _erf("domain_error", _ers("not_less_than_zero"), _erg(-big))),
+        (5, _erf("representation_error", _ers("uint64_t"))),
+        (6, _erf("type_error", _ers("integer"), _erg(1.5))),
+        (7, _erf("type_error", _ers("integer"), _ers("a")))
+    )
         ld, t = _er_engine(
-            _erg(Int64(42)), _erg(typemax(Int64)), _erg(big - 1), _erg(Int64(-1)), _erg(-big), _erg(big),
+            _erg(Int64(42)), _erg(typemax(Int64)), _erg(big - 1), _erg(Int64(-1)),
+            _erg(-big), _erg(big),
             _erg(1.5), _ers("a"), _erg(Int64(0))
         )
         @test LK.pl_get_uint64(ld, t + i, false) === nothing        # ex = false: false, no error
@@ -120,7 +129,10 @@ end
     @test lk_eq(_er_formal(ld), _erf("existence_error", _ers("blob_type"), _ers("thing")))
     ld, t = _er_engine(_ers("thing"))
     @test !LK.PL_permission_error(ld, "modify", "static_procedure", t)
-    @test lk_eq(_er_formal(ld), _erf("permission_error", _ers("modify"), _ers("static_procedure"), _ers("thing")))
+    @test lk_eq(
+        _er_formal(ld),
+        _erf("permission_error", _ers("modify"), _ers("static_procedure"), _ers("thing"))
+    )
 end
 
 # swipl 10.1.20: catch(X is 1/0, error(E,_), true): E = evaluation_error(zero_divisor).
@@ -136,9 +148,9 @@ end
     # the other three codes of that branch (pl-error.c: ERR_AR_OVERFLOW -> float_overflow, ERR_AR_UNDERFLOW -> float_underflow,
     # ERR_AR_RAT_OVERFLOW -> rational_overflow)
     for (id, which) in (
-            (LK.ERR_AR_OVERFLOW, "float_overflow"), (LK.ERR_AR_UNDERFLOW, "float_underflow"),
-            (LK.ERR_AR_RAT_OVERFLOW, "rational_overflow"),
-        )
+        (LK.ERR_AR_OVERFLOW, "float_overflow"), (LK.ERR_AR_UNDERFLOW, "float_underflow"),
+        (LK.ERR_AR_RAT_OVERFLOW, "rational_overflow")
+    )
         ld, t = _er_engine(_ers("x"))
         @test !LK.PL_error(ld, id)
         @test lk_eq(_er_formal(ld), _erf("evaluation_error", _ers(which)))

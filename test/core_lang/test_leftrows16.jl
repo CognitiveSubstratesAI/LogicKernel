@@ -134,12 +134,18 @@ end
     n0 = length(gd.options.goals)
     # `toplevel` is a string option, `nosignals` a Boolean ("true"/"false"), `goals` a list; `goal` is the HACK name of `goals`;
     # `unknown` is no option: set_pl_option answers false, loadStateOptions has read a line all the same
-    @test LK.loadStateOptions(gd, ld, _l16_stream("toplevel=mytop\nnosignals=true\ngoals=g1\ngoal=g2\nunknown=zz\n")) === true
+    @test LK.loadStateOptions(
+        gd,
+        ld,
+        _l16_stream("toplevel=mytop\nnosignals=true\ngoals=g1\ngoal=g2\nunknown=zz\n")
+    ) === true
     @test gd.options.topLevel == "mytop"
     @test gd.options.nosignals === true
     @test gd.options.goals == vcat(gd.options.goals[1:n0], ["g1", "g2"])
     @test length(gd.options.goals) == n0 + 2
-    @test LK.loadStateOptions(gd, ld, _l16_stream("nosignals=false\nstack_limit=12345\n")) === true
+    @test LK.loadStateOptions(
+        gd, ld, _l16_stream("nosignals=false\nstack_limit=12345\n")
+    ) === true
     @test gd.options.nosignals === false
     @test gd.options.stackLimit == 12345
     # an option that does not parse is not set, and the line counts
@@ -169,20 +175,23 @@ end
     # the name does not have to exist
     @test LK.findRelHome(ld, "/opt/x/bin/swipl", "../home") == "/opt/x/home"
 
-    msg(f) = try
-        f()
-        nothing
-    catch e
-        e isa ErrorException ? e.msg : rethrow()
-    end
+    msg(f) =
+        try
+            f()
+            nothing
+        catch e
+            e isa ErrorException ? e.msg : rethrow()
+        end
     # strlen(bindir)+strlen(PLRELHOME)+2 > sizeof(bindir) (PATH_MAX): fatalError("Executable path name too long"); bindir = "/" * x^k has k+1 bytes
     fits(k, m) = LK.findRelHome(ld, "/" * "x"^k * "/swipl", "y"^m)
     m = 20
     k = LK.PATH_MAX - m - 3                                  # (k+1) + m + 2 == PATH_MAX: fits
     @test fits(k, m) == "/" * "x"^k * "/" * "y"^m
     @test msg(() -> fits(k + 1, m)) == "[FATAL ERROR: Executable path name too long]"       # PATH_MAX + 1
-    @test msg(() -> fits(LK.PATH_MAX - 10, m)) == "[FATAL ERROR: Executable path name too long]"
-    @test msg(() -> LK.findRelHome(ld, "/a/b", "y"^LK.PATH_MAX)) == "[FATAL ERROR: Executable path name too long]"
+    @test msg(() -> fits(LK.PATH_MAX - 10, m)) ==
+        "[FATAL ERROR: Executable path name too long]"
+    @test msg(() -> LK.findRelHome(ld, "/a/b", "y"^LK.PATH_MAX)) ==
+        "[FATAL ERROR: Executable path name too long]"
 end
 
 @testset "PL_set_resource_db_mem (pl-init.c:1687): zip_open_archive_mem is refused by name" begin

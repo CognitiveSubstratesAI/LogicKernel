@@ -44,7 +44,7 @@
 
 # ── the pooled numbers (the kernel's C stack) ────────────────────────────────────────────────────
 # A number from the local data's pool, above those in use; `_number_free!` releases the newest `k`.
-# PORT: pl-arith.c growArithStack
+# PORT: pl-arith.c growArithStack as _number_alloc!
 # DIVERGES: the stack is `ld.arith_numbers` (a Vector, grown by `push!`, one number at a time, where
 # upstream's `PL_realloc` doubles a block of 16 `number`s) and the pushed number is the pooled record
 # at `ld.arith_top` (`pushArithStack`'s `top++`), not a pointer into the block. MEMORY: the pool is the

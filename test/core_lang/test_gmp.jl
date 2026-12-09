@@ -10,8 +10,8 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _G = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-_gnew() = (gd = LK.PL_global_data{_G}(); (gd, LK.PL_local_data{_G}(gd)))
-_gvar(ld) = (t = LK.PL_new_term_ref(ld); LK.PL_put_variable(ld, t); t)
+_gnew() = (gd=LK.PL_global_data{_G}(); (gd, LK.PL_local_data{_G}(gd)))
+_gvar(ld) = (t=LK.PL_new_term_ref(ld); LK.PL_put_variable(ld, t); t)
 
 @testset "pl-gmp.c: mpz_init_set_si64, mpz_init_set_uint64, mpz_init_max_uint" begin
     @test LK.mpz_init_set_si64(Int64(0)) == 0
@@ -92,11 +92,11 @@ end
 @testset "pl-gmp.c: PL_put_number" begin
     _, ld = _gnew()
     for (ty, setv, want) in (
-            (LK.V_INTEGER, n -> (n.i = 42), 42),
-            (LK.V_MPZ, n -> (n.mpz = BigInt(2)^70), BigInt(2)^70),
-            (LK.V_MPQ, n -> (n.mpq = Rational{BigInt}(1, 3)), Rational{BigInt}(1, 3)),
-            (LK.V_FLOAT, n -> (n.f = 2.5), 2.5)
-        )
+        (LK.V_INTEGER, n -> (n.i = 42), 42),
+        (LK.V_MPZ, n -> (n.mpz = BigInt(2)^70), BigInt(2)^70),
+        (LK.V_MPQ, n -> (n.mpq = Rational{BigInt}(1, 3)), Rational{BigInt}(1, 3)),
+        (LK.V_FLOAT, n -> (n.f = 2.5), 2.5)
+    )
         n = LK.number()
         n.type = ty
         setv(n)
@@ -105,7 +105,15 @@ end
         m = LK.number()
         @test LK.PL_get_number(ld, t, m)
         @test m.type === ty
-        got = ty === LK.V_INTEGER ? m.i : ty === LK.V_MPZ ? m.mpz : ty === LK.V_MPQ ? m.mpq : m.f
+        got = if ty === LK.V_INTEGER
+            m.i
+        elseif ty === LK.V_MPZ
+            m.mpz
+        elseif ty === LK.V_MPQ
+            m.mpq
+        else
+            m.f
+        end
         @test got == want
     end
     # a big integer that fits the small range is put as the small integer (put_number's most compact form)

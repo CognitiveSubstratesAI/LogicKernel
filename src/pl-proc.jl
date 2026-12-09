@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-proc.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-proc.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-util.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-index.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -3322,8 +3323,10 @@ end
 # atoms are never unregistered, here nothing is registered until PL_put_dict's `_atom_word!`.
 "The atoms `\$candidate_indexes/3` builds its dicts with: `(keys, hash_info, arg_info)` (pl-index.c)."
 function init_dict_keys(::Type{T}) where {T}
-    keys = T[mk_sym(T, :speedup), mk_sym(T, :ln_buckets), mk_sym(T, :list), mk_sym(T, :arguments)]
-    return (keys = keys, hash_info = mk_sym(T, :hash_info), arg_info = mk_sym(T, :arg_info))
+    keys = T[
+        mk_sym(T, :speedup), mk_sym(T, :ln_buckets), mk_sym(T, :list), mk_sym(T, :arguments)
+    ]
+    return (keys=keys, hash_info=mk_sym(T, :hash_info), arg_info=mk_sym(T, :arg_info))
 end
 
 # PORT: pl-index.c put_args
