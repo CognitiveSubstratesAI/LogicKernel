@@ -1119,6 +1119,58 @@ function unallocModule(
     return nothing
 end
 
+# LEFTROWS16: `unallocList` (frees the cells of `m->supers`), `freeLingeringDefinitions` (`unallocDefinition` and `freeHeap` of each lingering
+# definition) and `unallocProcedureSymbol` (the `free_symbol` hook of a module's procedure table: `unallocProcedure`, pl-proc.c) are NOT PORTED:
+# MEMORY: all three only return heap blocks upstream's `unallocModule` frees, and the garbage collector owns them here (the destroyed
+# module keeps its record, see `unallocModule`; `unallocProcedure` has no counterpart: a procedure is a record the GC reclaims). Second thread:
+# a thread that still holds the destroyed module reads its super list and procedures where C would read freed memory.
+# `pl_set_prolog_hook` (`set_prolog_hook/3`) is NOT PORTED either: the whole function, its entry in pl-ext.c, `Module.hook` and the hook call in
+# pl-comp.c (`assert_term`) are inside `#ifdef O_PROLOG_HOOK`, which nothing defines at the pin 18168e62 (`git grep O_PROLOG_HOOK`: only
+# `#ifdef` lines), so the C build does not contain it.
+
+# PORT: pl-modul.c unallocModuleSymbol
+# DIVERGES: the hook of the table's `free_symbol` takes the key and the value (the key is `(void)name`); here the value, the module, and the
+# table has no hook field: `cleanupModules!` calls it (through `empty_module`) for each entry, `initModules!` does not install it.
+# Second thread: as `unallocModule`.
+"The `free_symbol` hook of the module table: free the module `m` (pl-modul.c)."
+function unallocModuleSymbol(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
+    unallocModule(gd, ld, m)
+    return nothing
+end
+
+# PORT: pl-modul.c empty_module
+# DIVERGES: as `unallocModuleSymbol` (the hook `cleanupModules!` installs on the table it is destroying).
+"The `free_symbol` hook of the module table while it is cleaned up: free the module `m` (pl-modul.c)."
+function empty_module(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}
+)::Nothing where {T}
+    unallocModule(gd, ld, m)
+    return nothing
+end
+
+# PORT: pl-modul.c cleanupModules as cleanupModules!
+# DIVERGES: the table is a field made with the database, never NULL: "no table" is an empty one (`initModules` of upstream makes a table when
+# `GD->tables.modules` is NULL; `initModules!` here is called on an empty one). The records are taken out first (upstream sets the table to
+# NULL before `destroyHTableWP`), then each is freed by `empty_module`. `GD->modules.system` and `GD->modules.user` keep the old records, as
+# upstream's dangling pointers do, so a source or typein module reset by `unallocModule` names the old `user` index. MEMORY: the GC frees
+# the records. Second thread: the table is emptied without a lock (upstream has none either: this runs at halt), so a thread that looks a
+# module up meanwhile finds none.
+"Destroy the database's module table: every module is freed and the table is left empty (pl-modul.c)."
+function cleanupModules!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing where {T}
+    t = gd.modules
+    if !isempty(t.modules)                              # if ( (t=GD->tables.modules) )
+        mods = copy(t.modules)
+        empty!(t.modules)                               # GD->tables.modules = NULL
+        empty!(t.names)
+        for m in mods                                   # t->free_symbol = empty_module; destroyHTableWP(t)
+            empty_module(gd, ld, m)
+        end
+    end
+    return nothing
+end
+
 # PORT: pl-modul.c markSourceFilesProcedure
 # DIVERGES: the bit vector is a `BitVector` indexed from 0 (element `i + 1`).
 "Mark the source files `proc` was defined in: its one file, or all when it has several (pl-modul.c)."

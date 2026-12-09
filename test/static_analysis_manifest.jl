@@ -923,6 +923,9 @@ function _manifest_index(T)
         (LK.acquireModule, Tuple{GD, T}, false),
         (LK.acquireModulePtr, Tuple{MOD}, false),
         (LK.unallocModule, Tuple{GD, LD, MOD}, false),
+        (LK.unallocModuleSymbol, Tuple{GD, LD, MOD}, false),    # LEFTROWS16
+        (LK.empty_module, Tuple{GD, LD, MOD}, false),           # LEFTROWS16
+        (LK.cleanupModules!, Tuple{GD, LD}, false),             # LEFTROWS16
         (LK.markSourceFilesProcedure, Tuple{PR, BitVector}, false),
         (LK.unlinkSourceFilesModule, Tuple{GD, MOD}, false),
         (LK.unlinkSourceFileModule, Tuple{LK.SourceFile{T}, MOD}, false),
