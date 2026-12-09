@@ -375,6 +375,77 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         @test m.unregistered == 15
     end
 
+    @testset "claimAtomSlot, bump_atom_references, register_atom (pl-atom.c:784, :306, :1570; written from the C, static functions)" begin
+        at = LK.do_init_atoms!(LK.atoms_t())               # a table of its own: a claimed slot is never given back
+        w = LK.lookupAtom(at, _aa_bytes("aa_qzx_bump"))      # 11 bytes, text atom
+        a = LK.atomValue(at, w)
+        @test a.length == 11 && a.type === LK.text_atom
+        # claimAtomSlot: a free slot is reserved, a slot that holds an atom or is reserved is not touched
+        used = at.highest - 1
+        @test LK.fetchAtomArray(at, used) === a
+        before = a.references
+        @test !LK.claimAtomSlot(at, used)
+        @test a.references == before
+        idx = at.highest
+        at.array[LK.MSB(idx) + 1] === nothing && LK.allocateAtomBlock(at, LK.MSB(idx))
+        @test LK.fetchAtomArray(at, idx).references == 0
+        @test LK.claimAtomSlot(at, idx)
+        @test LK.fetchAtomArray(at, idx).references == LK.ATOM_RESERVED_REFERENCE
+        @test !LK.claimAtomSlot(at, idx)                    # reserved now
+        @test LK.fetchAtomArray(at, idx).references == LK.ATOM_RESERVED_REFERENCE
+        # bump_atom_references: one more reference; the first one of an unreferenced atom takes it off the unregistered counts
+        reg = LK._blob_registration(at, LK.text_atom)
+        @test reg !== nothing
+        reg.gc_margin = 5
+        reg.unregistered = 40
+        at.unregistered = 3
+        V = LK.ATOM_VALID_REFERENCE
+        a.references = V | UInt32(2)
+        @test LK.bump_atom_references(at, a, a.references)
+        @test a.references == V | UInt32(3)
+        @test at.unregistered == 3 && reg.unregistered == 40       # it had references: counts untouched
+        a.references = V                                            # reference count 0
+        @test LK.bump_atom_references(at, a, a.references)
+        @test a.references == V | UInt32(1)
+        @test at.unregistered == 2
+        @test reg.unregistered == 40 - 11                           # del_type_units: the atom's length
+        a.references = V | LK.ATOM_REF_COUNT_MASK                   # the count is at its maximum: stays, answers true
+        @test LK.bump_atom_references(at, a, a.references)
+        @test a.references == V | LK.ATOM_REF_COUNT_MASK
+        @test at.unregistered == 2 && reg.unregistered == 29
+        a.references = V | UInt32(5)                                # `ref` stale: the current word is read and used
+        @test LK.bump_atom_references(at, a, V | UInt32(3))
+        @test a.references == V | UInt32(6)
+        a.references = LK.ATOM_RESERVED_REFERENCE                   # stale and no longer valid: false, no store
+        @test !LK.bump_atom_references(at, a, V | UInt32(3))
+        @test a.references == LK.ATOM_RESERVED_REFERENCE
+        @test at.unregistered == 2
+        # register_atom: the new reference word; the same bookkeeping for the first reference
+        reg.unregistered = 40
+        at.unregistered = 3
+        a.references = V | UInt32(2)
+        @test LK.register_atom(at, a) == V | UInt32(3)
+        @test a.references == V | UInt32(3)
+        @test at.unregistered == 3 && reg.unregistered == 40
+        a.references = V
+        @test LK.register_atom(at, a) == V | UInt32(1)
+        @test a.references == V | UInt32(1)
+        @test at.unregistered == 2 && reg.unregistered == 29
+        a.references = V
+        reg.unregistered = 4
+        @test LK.register_atom(at, a) == V | UInt32(1)
+        @test reg.unregistered == 0                                 # 4 - 11 does not wrap
+        a.references = V
+        reg.gc_margin = 0                                           # a type without a gc_margin keeps no units
+        reg.unregistered = 40
+        @test LK.register_atom(at, a) == V | UInt32(1)
+        @test reg.unregistered == 40 && at.unregistered == 0
+        a.references = V | LK.ATOM_REF_COUNT_MASK                   # at its maximum: returned unchanged, no store
+        @test LK.register_atom(at, a) == V | LK.ATOM_REF_COUNT_MASK
+        @test a.references == V | LK.ATOM_REF_COUNT_MASK
+        @test at.unregistered == 0
+    end
+
     @testset "global_atom (pl-atom.c) and extendAtom (pl-atom.c:2472)" begin
         w1 = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_lk_one"))
         w2 = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_lk_two"))
