@@ -774,7 +774,7 @@ end
 # PORT: pl-funct.c pl_current_functor as pl_current_functor_va
 # (`foreign_t pl_current_functor(term_t name, term_t arity, control_t h)`, a non-deterministic predicate, `current_functor/2` of pl-ext.c's table)
 # DIVERGES: the registration form (`PL__t0`, `PL__ctx`); `isCurrentFunctor` takes the functors of `ld.functors`; the atom of `name` is its word
-# (`_atom_word!`), a functor's name is turned into the term by `_atom_value`. The foreign frame is closed before `PL_retry` returns
+# (`_atom_word!`), a functor's name is turned into the term by the atom's recorded symbol (`atomSymbol`; a functor whose name has none is skipped). The foreign frame is closed before `PL_retry` returns
 # (`ForeignRedoInt(index+1)` after `PL_close_foreign_frame`, as the other ports do). A block of the array that is `nothing` is skipped; upstream's
 # are all allocated up to `highest`. `PL_LOCK(L_FUNCTOR)` is dropped: on a second thread the walk needs the lock `registerFunctor` takes (the
 # table is the one this thread's database holds, one thread here); GC: functors are never freed (no functor GC), nothing is allocated, so no
@@ -832,9 +832,13 @@ function pl_current_functor_va(
         else
             while index < upto
                 fd = b[index - (1 << i) + 1]
-                if fd !== nothing && FUNCTOR_IS_VALID(fd.flags) && (nm == 0 || nm == fd.name)
-                    if PL_unify_atom(ld, name, _atom_value(ld, fd.name)) &&
-                        PL_unify_integer(ld, arity, fd.arity)
+                # the name's term is the atom's recorded symbol, as `current_blob` reads it: `_atom_value` would THROW for an atom word with
+                # no symbol (an atom no Prolog term can hold, e.g. a name with the character 0), so such a functor is skipped, not raised.
+                # The built-in atoms have theirs (`registerBuiltinAtomSymbols!`), so the built-in functors are all enumerated.
+                sym = (fd !== nothing && FUNCTOR_IS_VALID(fd.flags) && (nm == 0 || nm == fd.name)) ?
+                      atomSymbol(ld.atom_symbols, indexAtom(fd.name)) : nothing
+                if sym !== nothing
+                    if PL_unify_atom(ld, name, sym) && PL_unify_integer(ld, arity, fd.arity)
                         PL_close_foreign_frame(ld, fid)
                         return PL_retry(index + 1)                # ForeignRedoInt(index+1)
                     else
