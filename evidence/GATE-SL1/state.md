@@ -173,3 +173,8 @@ Runner: finished; THIRD-slot daemon (pid 530968) UP and IDLE at hand-back (no jo
 3. `warm.sh check` PASS (423s; ~/backups/lk-reports/gsl8_check.log) after two formatter fixes: test_leftrows12.jl and test_setup_signals.jl (committed earlier) were not Blue-clean;
    JuliaFormatter is NOT idempotent on test_leftrows12.jl line ~443 (the first pass moved a `try` block, the second moved it again, the third is stable): run `format` twice on it.
    `warm.sh fmt` formats only files that differ from HEAD, so it missed both. Formatting-only changes to those two files.
+4. COMMIT a77c29c3b (src/pl-init.jl, 5 test files, state). pkgtest_way series (serialized, LOGICKERNEL_INERT_MEM_MAX=5G, no OOM: first file peak 3271 MiB) over 35 files, summary
+   ~/backups/lk-reports/gsl6_pk_summary.log (section "GATE-SL8 series start"): 34 PASS, 1 FAIL twice the same way: test/core_lang/test_fli_left8_wb.jl — the INERT-TESTSET guard
+   (test/inert_testset_guard.jl via tools/pkgtest_way.jl): two leaf testsets pass 0 assertions (only `@test_skip`): "PL_open_resource (pl-fli.c:5383) NOT RUN: needs the `$rc` module"
+   (test_fli_left8_wb.jl:423-427) and "PL_license (pl-fli.c:6118) NOT RUN" (:500-503). warm.sh file does not apply the guard, so the three-type runs were green. FIX (not done, the brief
+   says stop): delete both testsets and keep the NOT RUN comments (the guard text: "make them assert, or DELETE them"), then rerun only that file in pkgtest_way.
