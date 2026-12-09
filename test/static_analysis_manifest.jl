@@ -5178,6 +5178,10 @@ _manifest_lb7(T) = begin
         (LK.giveVersionInfo, Tuple{LD, String}, false),
         (LK.warn_bad_home, Tuple{LD, String, String, Int}, false),
         (LK.findHomeFromExecutable, Tuple{LD, Union{Nothing, String}}, false),
+        (LK.findRelHome, Tuple{LD, Union{Nothing, String}, String}, false),     # LEFTROWS16
+        (LK.getVarFromStream, Tuple{LK.IOSTREAM}, false),                       # LEFTROWS16
+        (LK.loadStateOptions, Tuple{GD, LD, LK.IOSTREAM}, false),               # LEFTROWS16
+        (LK.PL_set_resource_db_mem, Tuple{LD, Vector{UInt8}, Int}, false),      # LEFTROWS16
         (LK.PL_winitialise!, Tuple{GD, LD, Vector{Vector{Int32}}}, false),
         (LK.pl_run_state1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_usage0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
