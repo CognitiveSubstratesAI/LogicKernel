@@ -5168,6 +5168,7 @@ _manifest_tr1(T) = begin
         (LK.prune_error, Tuple{GD, TR, Int}, false),
         (LK.prune_error, Tuple{GD, TR, Int, Union{Nothing, LD}}, false),
         (LK.trie_of_word, Tuple{GD, UInt64}, false),
+        (LK.write_trie_ref, Tuple{GD, LK.IOSTREAM, UInt64, Int}, false),     # LEFTROWS14c (pl-trie.c)
         (LK.trie_symbol, Tuple{GD, TR}, false),
         (LK.symbol_trie, Tuple{GD, UInt64}, false),
         (LK.unify_trie, Tuple{GD, LD, Int, TR}, false),
