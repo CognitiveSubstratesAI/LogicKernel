@@ -18,10 +18,9 @@ Row 2 `flush_output/0` (pl-file.c :5538-5556, PRED_DEF :6382): pl_flush_output0_
    (16 mutants, rows 1-2): the next agent copies it to tools/mutants/CHEAPROWS.py, adds the header, and RUNS the exactly-once count
    (python3 -I) fitting every `old` (CR1-O6's `old` probably occurs more than once in pl-file.jl: extend it by the preceding lines).
 
-## Boot-image pin (test/db/test_boot_image_swipl.jl `_BI_KERNEL_MISSING_FOREIGN`, now 150)
-Rows file test/db/test_boot_image_swipl_rows.out lists flush_output/0 (line 1807), open_null_stream/1 (1922) and `$break_pc`/3 (1049) as foreign
-rows of `system` (flags 01110000 / 01100000, third flag char '1'): each registration lowers the pin by 1. Derived, UNVERIFIED: after row 1: 149,
-after row 2: 148, after row 4 ($break_pc/3): 147 (not yet edited: the pin line and its comment block still say 150).
+## Boot-image pin (test/db/test_boot_image_swipl.jl `_BI_KERNEL_MISSING_FOREIGN`, now 148, DERIVED)
+Edited by agent 2: 150 -> 148 for open_null_stream/1 + flush_output/0 (rows file lines 1922, 1807). `$break_pc`/3 (line 1049) would lower it to 147
+when ported. THE GATE MEASURES THE REAL VALUE: read the printed `PIN (_BI_KERNEL_MISSING_FOREIGN)` line on all three term types and set it.
 
 ## NOT READ
  - pl-comp.c `$break_pc/3` (PRED :8882, break_pc, stepPC, fetchop), pl-prologflag.c setIncomparable :752 and compare_std's incomparable_error
