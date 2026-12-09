@@ -21,7 +21,7 @@
 #      the node id, or -(leaf+1)); a Julia array is read at `[i + 1]`. `NO_NODE` is -1.
 #   2. MEMORY. No `MEMORY_OVERFLOW` (Julia raises its own OutOfMemoryError); `tmp_malloc`/`tmp_free`, the array
 #      pool (`bs_pool`, `pool_alloc`, `pool_create`: one block cut into arrays, to keep glibc's mmap threshold out
-#      of it) have no twin: every array is a Vector. `GRAPH_OVERFLOW` (a graph that does not fit an `int`) is the
+#      of it), `free_graph` and `free_automaton` (they free those arrays) have no twin: every array is a Vector. `GRAPH_OVERFLOW` (a graph that does not fit an `int`) is the
 #      local code `BS_GRAPH_OVERFLOW`; the other results are Bool (false: an exception has been raised).
 #   3. SORTS. `qsort`/`sort_r` become `sort!` (stable here, where upstream's order among equal keys is whatever
 #      qsort leaves): the class numbering within one functor differs, the partition and the canonical result
@@ -160,6 +160,14 @@ function cmp_leaf(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int wh
     return compareStandard_cells(ld, a, b, false)
 end
 
+# PORT: pl-bisim.c cmp_leaf_r
+# DIVERGES: the two leaves and the context are arguments (upstream's `const void *p1, *p2, void *arg` that `sort_r` hands over, which
+# are `Word *` locations and the `leaf_order`); the answer is `cmp_leaf`'s `cmp_t`, which `sort!`'s `lt` reads as `== CMP_LESS`.
+"The comparison `sort_r` calls for two leaves: `cmp_leaf` of them (pl-bisim.c)."
+function cmp_leaf_r(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int where {T}
+    return cmp_leaf(ld, ctx, a, b)
+end
+
 # PORT: pl-bisim.c leaf_number
 "The number `number_leaves` gave the leaf at location `w`; valid once `g.leafp` is in place (pl-bisim.c)."
 function leaf_number(
@@ -189,7 +197,7 @@ function number_leaves(
     nleaf == 0 && return true
 
     sorted = leaf[1:nleaf]                                  # memcpy
-    sort!(sorted; lt=(x, y) -> cmp_leaf(ld, ctx, x, y) == CMP_LESS)     # sort_r
+    sort!(sorted; lt=(x, y) -> cmp_leaf_r(ld, ctx, x, y) == CMP_LESS)     # sort_r
 
     out = Int[]
     for i in 1:nleaf                                        # squeeze out the duplicates
