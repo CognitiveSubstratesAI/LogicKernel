@@ -1535,8 +1535,8 @@ end
 # grounded value, in a head or a body, each choice keyed as upstream keys it (`A_BODY` for SMALLINT
 # and FLOAT, `A_HEAD` for MPZ, MPQ and STRING). A number by its SEMANTIC kind (Q1); an integer by its
 # STORAGE, as upstream — tagged (`PLMINTAGGEDINT`..`PLMAXTAGGEDINT`, `STG_INLINE`) is SMALLINT, any
-# other MPZ (swipl 10.1.16: 2^56-1 and -2^56 are h_smallint, 2^56, -2^56-1 and 2^63-1 h_mpz,
-# probed). Anything else is STRING for a string (the kind query's NUM_STRING, user 2026-10-04); any
+# other MPZ (swipl 10.1.16, probed, 7 mask bits: 2^56-1 and -2^56 are h_smallint, 2^56, -2^56-1 and 2^63-1 h_mpz;
+# af9e2e7e has 8 mask bits, so the edge is 2^55-1 / -2^55, derived from the range, to be probed). Anything else is STRING for a string (the kind query's NUM_STRING, user 2026-10-04); any
 # other grounded value (NUM_OTHER, no SWI type) an ATOM: an opaque literal compared by `gnd_equal`.
 "The instruction of grounded value `t` in a head or (`where_ & A_BODY`) a body (pl-comp.c `compileArgument`)."
 function _gnd_code(t, where_::Int)::code

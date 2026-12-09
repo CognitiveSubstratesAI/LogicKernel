@@ -6501,14 +6501,16 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.wsizeofInd, Tuple{UInt64}, true),
     (LK.padHdr, Tuple{UInt64}, true),
     (LK.mpz_stack_size, Tuple{UInt64}, true),
-    (LK.mpq_stack_size, Tuple{UInt64}, true),
+    (LK.hasTag, Tuple{UInt64, UInt64}, true), (LK.indKind, Tuple{UInt64}, true),         # TAG1 C1: the variant bit (bb4ccf71)
+    (LK.isPtrInt, Tuple{UInt64}, true), (LK.consPtrInt, Tuple{Int64}, true),            # 0bf03c7f
+    (LK.isMarkedOrIndHdr, Tuple{UInt64}, true), (LK.nonFunctorKey, Tuple{UInt64}, true),
     (LK.valPtr, Tuple{UInt64}, true),
     (LK.unRef, Tuple{UInt64}, true),
     (LK.consInt, Tuple{Int64}, true), (LK.consUInt, Tuple{UInt64}, true),
     (LK.consPtr, Tuple{Int, UInt64}, true), (LK.makeRefG, Tuple{Int}, true),
     (LK.makeRefLok, Tuple{Int}, true), (LK.mkIndHdr, Tuple{Int, UInt64}, true),
     (LK.mkPadHdr, Tuple{Int}, true), (LK.mkBlobHdr, Tuple{Int, Int, UInt64}, true),
-    (LK.mpz_size_stack, Tuple{Int32}, true), (LK.mpq_size_stack, Tuple{Int32}, true),
+    (LK.mpz_size_stack, Tuple{Int32}, true),
     (LK.AtomNotRepresentableError, Tuple{Vector{UInt32}}, false),
     (LK.tagTrailPtr, Tuple{Int}, true), (LK.isTrailVal, Tuple{UInt64}, true),
     (LK.trailValP, Tuple{UInt64}, true), (LK._trail_addr, Tuple{Int, Int}, true),

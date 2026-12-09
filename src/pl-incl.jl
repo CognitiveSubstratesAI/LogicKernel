@@ -381,8 +381,11 @@ const END_INDEX_POS = 0xff
 # Keys are words laid out as SWI lays out atoms and functors, so `isFunctor` tells a functor key
 # from every other key exactly as upstream does (see `indexOfWord` in src/pl-index.jl).
 # PORT: pl-data.h LMASK_BITS
-"Total number of tag + storage bits in a word (pl-data.h)."
-const LMASK_BITS = 7
+"""
+Total number of low bits of a cell that hold its kind and the GC bits (pl-data.h): tag 0-2, storage 3-4, the variant bit 5,
+MARK_MASK 6, FIRST_MASK 7; the value starts at bit 8 (swipl-devel bb4ccf71; 7 at the pin 18168e62).
+"""
+const LMASK_BITS = 8
 # PORT: pl-data.h TAG_MASK
 "Mask of the tag bits (pl-data.h)."
 const TAG_MASK = UInt64(0x00000007)
@@ -393,11 +396,20 @@ const TAG_VAR = UInt64(0x00000000)
 "Tag of an atom — and, with `STG_GLOBAL`, of a functor (pl-data.h)."
 const TAG_ATOM = UInt64(0x00000005)
 # PORT: pl-data.h MARK_MASK
-"The GC mark bit (pl-data.h); variant_sha1 sets it in the words it numbers variables with."
-const MARK_MASK = UInt64(0x1) << 5
+"The GC mark bit, bit 6 (pl-data.h); variant_sha1 sets it in the words it numbers variables with."
+const MARK_MASK = UInt64(0x1) << 6
 # PORT: pl-data.h STG_MASK
 "Mask of the storage bits (pl-data.h)."
 const STG_MASK = UInt64(0x3) << 3
+# PORT: pl-data.h VARIANT_BIT
+"""
+The variant bit, bit 5 (pl-data.h): it tells kinds apart that share a tag and storage, such as integers and rationals
+(`KIND_MPQ`) or a small integer and a pointer integer (`TAGEX_PTRINT`). `tagex` includes it.
+"""
+const VARIANT_BIT = UInt64(0x1) << 5
+# PORT: pl-data.h TAGEX_MASK
+"The bits of a cell that `tagex` keeps: tag, storage and the variant bit (pl-data.h)."
+const TAGEX_MASK = TAG_MASK | STG_MASK | VARIANT_BIT
 # PORT: pl-data.h STG_STATIC
 "Storage: static (pl-data.h)."
 const STG_STATIC = UInt64(0x0) << 3
@@ -411,8 +423,8 @@ const F_ARITY_BITS = 5
 "Mask of the inline arity (pl-data.h)."
 const F_ARITY_MASK = UInt64((1 << F_ARITY_BITS) - 1)
 # PORT: pl-data.h tagex
-"The tag and storage bits of `w` (pl-data.h)."
-tagex(w::word)::word = w & (TAG_MASK | STG_MASK)
+"The kind of the cell `w`: its tag, storage and variant bits (pl-data.h; `TAGEX_MASK`)."
+tagex(w::word)::word = w & TAGEX_MASK
 # PORT: pl-data.h isFunctor
 "True when the key `w` is a functor (pl-data.h)."
 isFunctor(w::word)::Bool = tagex(w) == (TAG_ATOM | STG_GLOBAL)
@@ -421,7 +433,7 @@ isFunctor(w::word)::Bool = tagex(w) == (TAG_ATOM | STG_GLOBAL)
 The atom word of atom number `n` (pl-incl.h). At V10.1.20 upstream's body is `consTagged(n, TAGEX_ATOM)`
 (`(n << LMASK_BITS) | (TAG_ATOM | STG_STATIC)`, pl-data.h): the same word, structure only, d755bdc4.
 """
-MK_ATOM(n::UInt64)::word = (n << 7) | TAG_ATOM | STG_STATIC
+MK_ATOM(n::UInt64)::word = (n << LMASK_BITS) | TAG_ATOM | STG_STATIC
 # PORT: pl-data.h indexAtom
 "The index of atom word `w` in the atom table (pl-data.h)."
 indexAtom(w::word)::Int = Int(w >> LMASK_BITS)
@@ -466,7 +478,7 @@ const PLMAXTAGGEDINT = -PLMINTAGGEDINT - 1
 # PORT: pl-incl.h PLMINTAGGEDINT32
 """
 The smallest integer a 32-bit word holds tagged (pl-incl.h): the range of old 32-bit versions, FIXED at `1<<24` since
-V10.1.20 (`term_hash/2` values depend on it); it is `32 - LMASK_BITS - 1` for `LMASK_BITS = 7`.
+V10.1.20 (`term_hash/2` values depend on it), whatever `LMASK_BITS` is (it was `32 - LMASK_BITS - 1` for 7).
 """
 const PLMINTAGGEDINT32 = -(Int64(1) << 24)
 # PORT: pl-incl.h PLMAXTAGGEDINT32
@@ -518,14 +530,44 @@ const STG_RESERVED = UInt64(0x3) << 3
 "Storage of an inline value: `STG_STATIC` (pl-data.h)."
 const STG_INLINE = STG_STATIC
 # PORT: pl-data.h FIRST_MASK
-"The GC first-mark bit (pl-data.h)."
-const FIRST_MASK = UInt64(0x2) << 5
+"The GC first-mark bit, bit 7 (pl-data.h)."
+const FIRST_MASK = UInt64(0x2) << 6
+# PORT: pl-data.h KIND_MPQ
+"""
+The kind of a rational's indirect: `TAG_INTEGER` with the variant bit (pl-data.h). The kind of an indirect is its
+`tagex` without the storage, see `indKind`.
+"""
+const KIND_MPQ = TAG_INTEGER | VARIANT_BIT
+# PORT: pl-data.h indKind
+"""
+The kind of an indirect, from a cell or a header: its `tagex` without the storage, i.e. the tag or `KIND_MPQ`
+(pl-data.h). Code that copies an indirect keeps the kind with it, not with `tag`.
+"""
+indKind(w::word)::word = tagex(w) & ~STG_MASK
+# PORT: pl-data.h INDHDR_BIT
+"The storage bit set in every indirect header on the global stack and in no other cell there (pl-data.h): `STG_LOCAL`."
+const INDHDR_BIT = STG_LOCAL
+# PORT: pl-data.h isMarkedOrIndHdr
+"Whether the cell `w` has a GC bit set or is the guard of an indirect; GC scans the global stack downward by it (pl-data.h)."
+isMarkedOrIndHdr(w::word)::Bool = (w & (MARK_MASK | FIRST_MASK | INDHDR_BIT)) != 0
+# PORT: pl-data.h nonFunctorKey
+"A hash key changed so that it differs from any functor word: the storage bit of `STG_GLOBAL` cleared (pl-data.h)."
+nonFunctorKey(k::word)::word = k & ~consTagged(0, STG_GLOBAL)
 # PORT: pl-data.h tag
 "The tag bits of `w` (pl-data.h)."
 tag(w::word)::word = w & TAG_MASK
 # PORT: pl-data.h storage
 "The storage bits of `w` (pl-data.h)."
 storage(w::word)::word = w & STG_MASK
+# PORT: pl-data.h hasTag
+"Whether the tag of `w` is `t`: the coarse type, the variant bit and the storage ignored (pl-data.h)."
+hasTag(w::word, t::word)::Bool = tag(w) == t
+# PORT: pl-data.h CELL_VAL_SHIFT
+"""
+The lowest bit of the value of a small integer or index cell (pl-data.h). Multiplicative hashes of cells shift it out
+first, so consecutive values step by 1 (`hashIndex`, `child_hash`).
+"""
+const CELL_VAL_SHIFT = LMASK_BITS
 # PORT: pl-data.h valInt
 "The integer a tagged-integer word holds (pl-data.h): an arithmetic shift."
 valInt(w::word)::Int64 = reinterpret(Int64, w) >> LMASK_BITS
@@ -536,9 +578,10 @@ valUInt(w::word)::UInt64 = w >> LMASK_BITS
 "Bit `w` of the extended-tag bitmap (pl-data.h)."
 EXBIT(w::word)::UInt64 = UInt64(1) << w
 # PORT: pl-data.h INDIRECT_BM
-"The extended tags of an indirect: an integer, float or string on a stack (pl-data.h)."
+"The extended tags of an indirect: an integer, rational, float or string on a stack (pl-data.h)."
 const INDIRECT_BM =
     EXBIT(STG_GLOBAL | TAG_INTEGER) | EXBIT(STG_LOCAL | TAG_INTEGER) |
+    EXBIT(STG_GLOBAL | KIND_MPQ) | EXBIT(STG_LOCAL | KIND_MPQ) |
     EXBIT(STG_GLOBAL | TAG_FLOAT) | EXBIT(STG_LOCAL | TAG_FLOAT) |
     EXBIT(STG_GLOBAL | TAG_STRING) | EXBIT(STG_LOCAL | TAG_STRING)
 # PORT: pl-data.h isIndirect
@@ -563,8 +606,17 @@ isStringW(w::word)::Bool = tag(w) == TAG_STRING
 "Whether `w` is a compound term (pl-data.h)."
 isTermW(w::word)::Bool = tag(w) == TAG_COMPOUND
 # PORT: pl-data.h isTaggedInt as isTaggedIntW
-"Whether `w` is a tagged small integer (pl-data.h)."
-isTaggedIntW(w::word)::Bool = tagex(w) == (TAG_INTEGER | STG_INLINE)
+"""
+Whether `w` is a small integer or a pointer integer (pl-data.h): both hold their value inline, so the variant bit is
+ignored (0bf03c7f). `isPtrInt` tells them apart.
+"""
+isTaggedIntW(w::word)::Bool = (w & (TAG_MASK | STG_MASK)) == (TAG_INTEGER | STG_INLINE)
+# PORT: pl-data.h isPtrInt
+"Whether `w` is a pointer integer: a small integer with the variant bit, never identical to the plain integer of the same value (pl-data.h)."
+isPtrInt(w::word)::Bool = tagex(w) == TAGEX_PTRINT
+# PORT: pl-data.h consPtrInt
+"The pointer-integer word of `i`: `consInt(i)` with the variant bit (pl-data.h)."
+consPtrInt(i::Int64)::word = consInt(i) | VARIANT_BIT
 # PORT: pl-data.h isConst
 "Whether `w` is an atom or a tagged small integer (pl-data.h)."
 isConst(w::word)::Bool = isAtomW(w) || isTaggedIntW(w)
@@ -590,7 +642,7 @@ const PADBITS = 3
 "Mask of an indirect header's pad count (pl-data.h)."
 const PADMASK = UInt64(sizeof(word) - 1)
 # PORT: pl-data.h mkIndHdr
-"The header word of an indirect of `size` data words with tag `tag` (pl-data.h)."
+"The header word of an indirect of `size` data words of kind `tag` (a tag, or `KIND_MPQ`; pl-data.h)."
 mkIndHdr(size::Int, tag::word)::word =
     (UInt64(size) << (LMASK_BITS + PADBITS)) | tag | STG_LOCAL
 # PORT: pl-data.h wsizeofInd
@@ -606,21 +658,15 @@ mkPadHdr(n::Int)::word = (UInt64(n) & PADMASK) << LMASK_BITS
 # PORT: pl-data.h mkBlobHdr
 "The header of a blob indirect of `n` data words, `pad` pad bytes and tag `tag` (pl-data.h)."
 mkBlobHdr(n::Int, pad::Int, tag::word)::word = mkIndHdr(n, tag) | mkPadHdr(pad)
-# PORT: pl-data.h MP_RAT_MASK
-"The low bit of a big number's size word: set for a rational (pl-data.h)."
-const MP_RAT_MASK = UInt64(0x1)
 # PORT: pl-gmp.h mpz_size_stack
-"The size word of an integer of `sz` limbs (negative: a negative integer) on a stack (pl-gmp.h)."
-mpz_size_stack(sz::Int32)::word = (reinterpret(word, Int64(sz)) << 1) & ~MP_RAT_MASK
-# PORT: pl-gmp.h mpq_size_stack
-"The size word of a rational's numerator of `sz` limbs on a stack (pl-gmp.h)."
-mpq_size_stack(sz::Int32)::word = (reinterpret(word, Int64(sz)) << 1) | MP_RAT_MASK
+"""
+The size word of an MPZ or MPQ number of `sz` limbs (negative: a negative number) on a stack (pl-gmp.h): the signed limb
+count. The cell kind (`KIND_MPQ`) tells an MPZ from an MPQ; swipl-devel bb4ccf71 removed `MP_RAT_MASK` and `mpq_size_stack`.
+"""
+mpz_size_stack(sz::Int32)::word = reinterpret(word, Int64(sz))
 # PORT: pl-gmp.h mpz_stack_size
-"The limb count (signed) a size word holds (pl-gmp.h): `(int)w >> 1`."
-mpz_stack_size(w::word)::Int32 = reinterpret(Int32, w % UInt32) >> 1
-# PORT: pl-gmp.h mpq_stack_size
-"The limb count (signed) a rational's size word holds (pl-gmp.h)."
-mpq_stack_size(w::word)::Int32 = reinterpret(Int32, w % UInt32) >> 1
+"The limb count (signed) a size word holds (pl-gmp.h): `(int)(sword)w`."
+mpz_stack_size(w::word)::Int32 = reinterpret(Int32, w % UInt32)
 # PORT: pl-data.h TAG_TRAILMASK
 "The tag bit of a trail entry (pl-data.h)."
 const TAG_TRAILMASK = UInt64(0x1)
@@ -1374,9 +1420,18 @@ const TAGEX_VAR = TAG_VAR | STG_STATIC
 # PORT: pl-data.h TAGEX_INDIRECT_FLOAT
 "The extended tag of a float indirect (pl-data.h): `TAG_FLOAT|STG_GLOBAL`."
 const TAGEX_INDIRECT_FLOAT = TAG_FLOAT | STG_GLOBAL
+# PORT: pl-data.h TAGEX_COUNT
+"The number of tagex values: `tagex` is in `0:TAGEX_COUNT-1` (pl-data.h; 32 before the variant bit)."
+const TAGEX_COUNT = 64
 # PORT: pl-data.h TAGEX_INDIRECT_INT
-"The extended tag of an integer indirect (pl-data.h): `TAG_INTEGER|STG_GLOBAL`."
+"The extended tag of an MPZ (int64) integer indirect (pl-data.h): `TAG_INTEGER|STG_GLOBAL`."
 const TAGEX_INDIRECT_INT = TAG_INTEGER | STG_GLOBAL
+# PORT: pl-data.h TAGEX_INDIRECT_MPQ
+"The extended tag of a rational indirect (pl-data.h): `KIND_MPQ|STG_GLOBAL`."
+const TAGEX_INDIRECT_MPQ = KIND_MPQ | STG_GLOBAL
+# PORT: pl-data.h TAGEX_PTRINT
+"The extended tag of a pointer integer (pl-data.h): `TAG_INTEGER|STG_INLINE|VARIANT_BIT`."
+const TAGEX_PTRINT = TAG_INTEGER | STG_INLINE | VARIANT_BIT
 # PORT: pl-data.h TAGEX_INDIRECT_STRING
 "The extended tag of a string indirect (pl-data.h): `TAG_STRING|STG_GLOBAL`."
 const TAGEX_INDIRECT_STRING = TAG_STRING | STG_GLOBAL
