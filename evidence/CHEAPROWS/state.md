@@ -82,3 +82,39 @@ LEFT:
  - Gate list as above plus: tools/warm.sh file test/core_lang/test_break_pc_swipl.jl (3 term types), test_q10_swipl.jl, test_write_cells.jl;
    tools/pkgtest_way.sh on each changed test file one at a time; fmt then check (the Julia is hand-written, Blue formatting unchecked); the
    static_analysis tests (manifest rows for pl_break_pc3_va and the null stream functions); mutants/CHEAPROWS pushed at the same SHA as gate/.
+
+## Agent 3 (CHEAPROWS3) — state at hand-back (commits e65a350f5, 900494ba9, bac768247, + this note)
+DONE (UNVERIFIED, edit-only, no Julia run):
+ - item 5 `setTheme` (pl-prologflag.c:957-983 at the pin; file is src/os/pl-prologflag.c there) with `lock_shared_value`/`unlock_shared_value`
+   (:135-149): src/os/pl-prologflag.jl after propagateAutoload. Upstream's two lock functions are `#ifdef O_PLMT` implementations: empty in the
+   kernel's no-threads build, ported as no-op functions with the DIVERGES note. The `theme` arm of set_flag_value now `return setTheme(gd, ld, f, a)`
+   (upstream :1414 returns directly). The not-ported lists (file header, set_flag_value DIVERGES) no longer name `theme`;
+   test_set_flag_swipl.jl `_SF_REFUSED` lost its ("theme","dark") row (it would now succeed; bound `>= 9` lowered to `>= 8`).
+ - OPEN QUESTION RESOLVED: `'$toplevel':theme_changed/1` IS defined after the kernel's boot: vendor/swipl-devel/boot/toplevel.pl:634-651
+   (theme_changed/1 = `forall(prolog:theme_hook(Theme), true)`, plus the system's own clause `prolog:theme_hook(T) :- load_theme_file(T)`
+   which does `exists_source(library(theme/T))` and `use_module` if found, else true) is in the boot image; vendor/.../library/theme/{auto,dark,light}.pl
+   exist. So no existence_error outside the boot session (the autoload analogue raised one only because boot/autoload.pl's predicate had no clauses).
+   `gd.bootsession` is false on the booted database (`PL_global_data{T}()`), true only inside the `-b` boot compilation (src/pl-qlf.jl:350). The tests
+   avoid `dark`/`light` (they would load a library file): only names for which no theme file exists.
+   swipl 10.1.20 behaviour pinned (probes under the scratchpad, answers in the test): an unchanged atom does not call the hook; a changed one calls
+   it BEFORE the store, in order, also via `user:theme` and `create_prolog_flag(theme, V, [])` (both reach set_flag_value); a hook that throws leaves
+   the flag as it was and the ball reaches the caller; a hook that FAILS changes nothing (forall); push_prolog_flag(theme, _) is a permission_error
+   (not covered here); `[]` raises type_error(text,[]) in swipl (not in the rows: it comes from the atom check, not from setTheme).
+ - item 2 test/core_lang/test_set_theme_swipl.jl: rows th01-th16 (pins built by `_th_pin` from Julia values, live comparison with swipl when on PATH)
+   + an LK-ONLY boot-session testset; manifest rows setTheme, lock_shared_value, unlock_shared_value.
+ - item 3 tools/mutants/CHEAPROWS.py: CR5-T1..T8 (T8 marked equivalent), TARGETS += test_set_theme_swipl.jl, test_set_flag_swipl.jl; plan rc 0 count=30,
+   test_mutate_ci OK, every `old` once.
+ - item 6 FINDING (flush_output/0 and ansi_term): library/ansi_term.pl:221 calls plain `flush_output` in the body of ansi_format/4 INSIDE module
+   ansi_term. flush_output/0 is a system predicate (pl-file.c PRED_DEF "flush_output", 0, PL_FA_ISO), found through ansi_term -> user -> system
+   (swipl: `predicate_property(ansi_term:flush_output, imported_from(system))`). Without the row the kernel's system module lacked it, so the call was an
+   existence_error(procedure, ansi_term:flush_output/0), module-qualified because an undefined procedure is reported in the CALLING module (swipl gives the
+   same shape for an unknown name: existence_error(procedure, ansi_term:zz/0)). There is no module-resolution defect in the kernel; row 2
+   (pl_flush_output0_va in system) is the whole fix. The only other flush_output uses in the file are flush_output/1 (:606, :938). After the gate,
+   run tests/library/test_ansi_term.pl as an upstream file: it may still fail elsewhere (captured_tty_output etc.), not on flush_output/0.
+LEFT (each a new agent): item 3 `setIncomparable` (design above, ~10 files, its OWN row); the `pipe` flag + Sopen_pipe (pl-stream.c:3977-4038,
+ pl-prologflag.c:2608-2610, lifting the openStream refusal at pl-file.jl:1042/:1197; test_pipe: 5 functions + the flag) is a SEPARATE non-cheap row.
+GATE LIST additions for setTheme: `tools/warm.sh file test/core_lang/test_set_theme_swipl.jl` on all three term types; test_set_flag_swipl.jl (the
+ removed refusal row, the bound); test/test_type_discipline.jl; fmt then check (hand-written Julia: Blue unchecked; the CR5 `old` anchors that span lines
+ are re-fit if fmt rewraps `setTheme`'s lookupProcedure call); `tools/pkgtest_way.sh test/core_lang/test_set_theme_swipl.jl`; test/static_analysis_* (3 new
+ manifest rows); mutants/CHEAPROWS pushed at the same SHA as gate/. If th13 (`''`) or th03 fail on the kernel, read exists_source(library(theme/Name)) in the
+ kernel first: it is the Prolog half the hook runs, not setTheme.
