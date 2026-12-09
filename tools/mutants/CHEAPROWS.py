@@ -1,13 +1,30 @@
-# DRAFT of tools/mutants/CHEAPROWS.py (the cap hook stopped agent 1 before it could write tools/mutants/): copy to tools/mutants/CHEAPROWS.py, add the
-# header lines (ORIGINAL: line, what each id kills, TARGETS reasoning, "every old counted once"), RUN the count check (python3 -I: every `old` occurs
-# EXACTLY once in its file, new != old, no duplicate id) and fix any `old` the real files do not match: NOTHING here was counted.
+# ORIGINAL: CHEAPROWS's mutant list — an LK-only list (the oracle half is test_null_stream_swipl.jl's rows n01..n13, swipl 10.1.20's values).
+# tools/mutants/CHEAPROWS.py — the mutation battery of the CHEAPROWS steps (D-1348 5a), run ONCE, in CI (.github/workflows/mutation.yml;
+# locally: tools/mutate.sh run, one mutant at a time under debugging only). Format: tools/mutate_drive.py's (as TOP1B.py and TRIMST.py): `id`,
+# `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`. Verdicts: written by the battery, not yet run.
+# Every `old` was counted EXACTLY once in its file at the commit that adds this list (a text count, python3 -I, no Julia); the anchors that
+# span lines (`\n` + four-space indent) are RE-FIT if `tools/warm.sh fmt` rewraps them.
+# ROWS 1 AND 2 (ids CR1-*, CR2-*): `open_null_stream/1` (pl-file.c nullFunctions: Swrite_null, Sread_null, Sseek_null, Sclose_null,
+# pl_open_null_stream1_va; src/os/pl-stream.jl's Snullfunctions branches in S_write, S_close_wrapped, S_has_seek, S_seek64) and `flush_output/0`.
+# KILL: test/core_text/test_null_stream_swipl.jl (the rows n01..n13 and the testset "flush_output/0", named in each id).
+# NOT LISTED: Sread_null (its only caller is S_read_wrapped on an INPUT null stream, which open_null_stream/1 never makes: the kernel reads
+# a null stream only through a mutated flag, row n10 shows the permission_error comes before it) and the `s.encoding = ENC_UTF8` line (Snew
+# already sets ENC_UTF8 for SIO_TEXT: the line is the C's, CR1-O5 mutates it to ENC_OCTET).
+# TARGETS (audit D-0238): every file that exercises the mutated code. Each mutant changes a `Snullfunctions` branch, open_null_stream/1 or
+# flush_output/0: reached through a null stream, which three test files open on the kernel: this step's test_null_stream_swipl.jl, the
+# Q10 row cb11 of test_q10_swipl.jl (`open_null_stream(S), current_blob(S2, stream), S2 == S`, its `@test_broken` removed with this
+# step) and the attributed-variable row at27 of test_write_cells.jl (write_term/3 to a null stream, its `@test_broken` removed too). The
+# other files that name open_null_stream (test_blob.jl, test_tabling_tbl_sdg_upstream_swipl.jl) hold it in a swipl-only program or a comment.
+# The dispatch lines S_write, S_close_wrapped, S_has_seek and S_seek64 hold ahead of the added branches are not mutated here.
 NS = "test/core_text/test_null_stream_swipl.jl"
-TARGETS = [NS]
+Q10 = "test/core_lang/test_q10_swipl.jl"
+WC = "test/core_lang/test_write_cells.jl"
+TARGETS = [NS, Q10, WC]
 STREAM = "src/os/pl-stream.jl"
 FILE = "src/os/pl-file.jl"
 
 
-def m(id, old, new, targets=[NS], file=FILE, eq=None):
+def m(id, old, new, targets=TARGETS, file=FILE, eq=None):
     d = dict(id=id, file=file, old=old, new=new, targets=targets)
     if eq:
         d["equivalent"] = eq
@@ -58,5 +75,5 @@ MUTANTS = [
       "    return flush_output(ld, 0) ? FTRUE : FFALSE",
       "    return FFALSE"),
 ]
-# NOTE: the old of CR1-O6 may occur more than once in pl-file.jl (open/3,4 end alike): FIT IT (add the preceding `Snullfunctions` lines) when counting.
+# CR1-O6's `old` was counted: it occurs once in pl-file.jl (the `Snullfunctions` row is the only one with that return).
 # CR1-O1..O4 share one `old` (fine: one mutant per run, each old occurs once).
