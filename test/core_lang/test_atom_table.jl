@@ -301,6 +301,10 @@ end
     @test LK.is_volatile_atom(atoms, n)
     a.references = saved
     @test !LK.is_volatile_atom(atoms, n)
+    # the word is compared whole (`p->references == 0`): a count of 0 with the state bits set is not volatile
+    a.references = LK.ATOM_VALID_REFERENCE | LK.ATOM_RESERVED_REFERENCE
+    @test !LK.is_volatile_atom(atoms, n)
+    a.references = saved
     # a built-in atom with references 0 is still not volatile (index < builtin)
     b = _at_atom(atoms, LK.builtin_atom("text"))
     bsaved = b.references
@@ -485,6 +489,8 @@ end
     @test !LK.is_identifier_text(latin1("_a"))                      # so does _
     @test !LK.is_identifier_text(latin1(""))                        # length 0
     @test !LK.is_identifier_text(latin1("a b"))                     # a blank is no continue character
+    @test !LK.is_identifier_text(latin1("ab "))                     # the last character counts
+    @test !LK.is_identifier_text(latin1("a "))                      # so does the only one after the first
     @test !LK.is_identifier_text(latin1("1a"))                      # a digit does not start
     @test LK.is_identifier_text(latin1("aA_1"))                     # upper case continues
     @test LK.is_identifier_text(latin1(UInt8[0xe9, 0x61]))          # U+00E9 starts, as swipl says
@@ -505,4 +511,19 @@ end
     @test_throws AssertionError LK.is_identifier_text(
         LK.PL_chars_t(UInt8[0x61], 1, LK.ENC_UTF8, false)
     )
+end
+
+# statistics(atom_space, N): `swi_statistics` reads `atom_space` over the database's atom table (pl-prims.c; CLAATOM). The
+# number is the C layout's byte count (MEMORY-DIVERGES, src/pl-atom.jl), not swipl's, so it is pinned against `atom_space`.
+@testset "swi_statistics(:atom_space): the key reads atom_space over the table (CLAATOM)" begin
+    T = LK.DefaultTerm
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    v = LK.number()
+    @test LK.swi_statistics(ld, :atom_space, v) == 1
+    @test v.i == LK.atom_space(ld.atoms) > 0
+    before = v.i
+    LK.lookupAtom(ld.atoms, _at_bytes("lk_statistics_atom_space_probe"))
+    @test LK.swi_statistics(ld, :atom_space, v) == 1
+    @test v.i == LK.atom_space(ld.atoms) && v.i > before
 end
