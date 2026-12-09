@@ -29,8 +29,9 @@
 #
 # NOT PORTED: deleteIndexesDefinition (halt — not
 # ported; deleteIndexes is, since PR1), the memory reports sizeofClauseIndex/sizeofClauseIndexes, the debug checks
-# checkClauseIndexSizes/checkClauseIndexes/listIndexGenerations, and the `$candidate_indexes` and
-# `$set_candidate_indexes` predicates. Threads (index locks, waiting for another thread's index) do
+# checkClauseIndexSizes/checkClauseIndexes/listIndexGenerations, and the `$candidate_indexes` predicate
+# (`$set_candidate_indexes` is `pl_set_candidate_indexes2_va` in src/pl-proc.jl: PL_local_data is defined after this
+# file). Threads (index locks, waiting for another thread's index) do
 # not exist in the kernel.
 #
 # REPRESENTATION (each a DIVERGES at the function it touches):
@@ -2626,6 +2627,26 @@ function get_existing_index(org, from::Int, hints::hash_hints)
     return (nothing, from)
 end
 
+# PORT: pl-index.c sort_indexes
+# (pl-index.c:3476-3495 at the pin; the array is 1-based here and `count` its used length)
+"""
+Sort the indexes of `set_candidate_indexes!` by decreasing speedup (pl-index.c): `candidate_indexes!` returns the good
+ones first, then the deep ones for poor arguments and then combinations, while `existing_hash` uses the first index
+that applies. The sort is stable (insertion sort), so equal ones keep the order of `candidate_indexes!`.
+"""
+function sort_indexes!(cip::AbstractVector, count::Int)::Nothing
+    for i in 2:count
+        ci = cip[i]
+        j = i
+        while j > 1 && cip[j - 1].speedup < ci.speedup
+            cip[j] = cip[j - 1]
+            j -= 1
+        end
+        cip[j] = ci
+    end
+    return nothing
+end
+
 # PORT: pl-index.c set_candidate_indexes
 # DIVERGES: no locking (`lock` is kept for the signature; there are no threads).
 """
@@ -2653,6 +2674,7 @@ function set_candidate_indexes!(
                 cip[i] = newClauseIndexTable(hints[i], false, ctx)
             end
         end
+        sort_indexes!(cip, max)
         setIndexes!(def, clist, cip)
         clist.fixed_indexes = true
     else
