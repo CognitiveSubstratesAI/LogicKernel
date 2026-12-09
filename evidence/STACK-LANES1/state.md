@@ -98,3 +98,10 @@ tools/mutants/LEFTROWS7D.py. The three auto-merged files (pl-global.jl, pl-setup
 - block-opener delta per changed .jl file equals the lane's; `git diff --check` clean; no markers; no duplicate definition / PORT marker / manifest row.
 Gate: test_os_dir_cache.jl is NEW (all three term types, pkgtest_way) and test_gd_template.jl (template copy over the new field) should be run too; mutant list
 LEFTROWS7D joins LEFTROWS7 (every `old` string must occur once after fmt).
+
+## Third pass (agent stackall3): lane wip/lane-leftrows10 (tip 4aaba4009, started on claB2's old tip bfc946978; 17 own commits, none already in the stack)
+### Batch (a): pl-prims + pl-init commits — 7 replayed (e21079131 9ef20dd64 529c15d46 772229c01 78baec46c b9afaabf7 7aab50a80), 0 skipped, NO conflict
+Files: src/pl-prims.jl, src/pl-init.jl, test/core_lang/test_lb7_swipl.jl (changed: three term types + pkgtest_way at the gate), test/core_lang/test_walks_cells.jl
+(changed: same), test/static_analysis_manifest.jl, evidence/LEFTROWS10/state.md (new), tools/mutants/LEFTROWS10.py (new). Checks: block-opener delta head vs 83349d92d equals
+lane delta for all five .jl files; `git diff --check` clean; no markers; no duplicate definition/PORT marker/manifest row/testset (per file and across src/*.jl for the 12 added
+function names and 26 added PORT lines); PL_global_data 83 fields = 83 constructor arguments (src/pl-setup.jl:721). docs/port_inventory.md: untouched by the batch.
