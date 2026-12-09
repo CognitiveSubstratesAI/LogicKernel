@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel src/os/pl-text.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-text.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -684,4 +685,48 @@ function text_string(txt::PL_chars_t)::String
         return String(Char[Char(b) for b in txt.text])
     end
     throw(ArgumentError("text_string: a text in $(txt.encoding) is not converted"))
+end
+
+# Placed here, not in pl-fli.jl (pl-atom.c): pl-fli.jl loads before `PL_chars_t` exists (a signature naming it fails to load there).
+# PORT: pl-atom.c is_identifier_text
+"Whether the canonical, non-empty text `txt` is the unquoted form of an atom: `[a-z][A-Za-z0-9_]*` by the reader's classes (pl-atom.c)."
+function is_identifier_text(txt::PL_chars_t)::Bool
+    txt.length == 0 && return false
+    (txt.encoding === ENC_ISO_LATIN_1 || txt.encoding === ENC_WCHAR) ||
+        error("is_identifier_text: not a canonical encoding")      # default: assert(0); return false
+    f_is_prolog_atom_start(text_get_char(txt, 0)) || return false
+    for i in 1:(txt.length - 1)
+        f_is_prolog_identifier_continue(text_get_char(txt, i)) || return false
+    end
+    return true
+end
+
+# PORT: pl-atom.c extend_alternatives
+# DIVERGES: returns the matching atom records (upstream fills `altv` and `*altn`), sorted by `compareMatch`; `nothing` for
+# upstream's `false` (an interrupt: `PL_handle_signals() < 0`). `qsort` is not stable: records equal for `strcmp` may come
+# in another order than here (a stable sort). `prefix` must be canonical (upstream's `PL_get_text` result is).
+"The atoms with text prefix `prefix` that are completion candidates, at most `ALT_MAX`, sorted by name; `nothing` on an interrupt (pl-atom.c)."
+function extend_alternatives(
+    ld::PL_local_data, prefix::PL_chars_t
+)::Union{Nothing, Vector{atom}}
+    atoms = ld.atoms
+    altv = atom[]
+    for index in 1:(atoms.highest - 1)
+        a = fetchAtomArray(atoms, index)
+        if index % 256 == 0 && PL_handle_signals(ld) < 0
+            return nothing                                   # interrupted
+        end
+        if ATOM_IS_VALID(a.references) && global_atom(atoms, a)
+            hit = get_atom_ptr_text(a)
+            if hit !== nothing &&
+                hit.length < ALT_SIZ &&
+                PL_cmp_text(prefix, 0, hit, 0, prefix.length) == CMP_EQUAL &&
+                is_identifier_text(hit)
+                push!(altv, a)
+                length(altv) >= ALT_MAX && break             # goto out
+            end
+        end
+    end
+    sort!(altv; lt=(x, y) -> compareMatch(x, y) < 0, alg=MergeSort)    # qsort(altv, *altn, ..., compareMatch)
+    return altv
 end

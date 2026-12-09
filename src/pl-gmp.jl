@@ -164,7 +164,7 @@ end
 # DIVERGES: returns the term (upstream writes it through `at`); every `Int64` is one value, so the overflow branch
 # (`mpz_init_set_si64`, `globalMPZ`) and the `O_BIGNUM`-less representation error cannot be taken.
 "The `Int64` `l` as a term (pl-gmp.c `put_int64`)."
-put_int64(::Type{T}, l::Int64)::T where {T} = mk_gnd(T, l)  # consInt(l), or the big integer when it does not fit
+put_int64(::Type{T}, l::Int64) where {T} = mk_gnd(T, l)::T  # consInt(l), or the big integer when it does not fit
 
 # PORT: pl-gmp.c put_uint64
 # DIVERGES: returns the term (upstream writes it through `at`); the big branch is `_put_big`'s (the interim for a term
@@ -806,7 +806,9 @@ end
 # DIVERGES: returns the rational (a fresh `Rational{BigInt}`), or `nothing` where upstream returns false; an `mpq_t`
 # an argument is written into has no Julia equivalent. An integer is the rational over 1.
 "The rational (or integer) term reference `t` holds, as a `Rational{BigInt}` (pl-gmp.c `PL_get_mpq`); `nothing` if none."
-function PL_get_mpq(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Rational{BigInt}} where {T}
+function PL_get_mpq(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, Rational{BigInt}} where {T}
     PL_is_rational(ld, t) || return nothing                 # PL_is_rational(t)
     n = number()
     PL_get_number(ld, t, n) || return nothing               # get_rational(*p, &n)
@@ -836,7 +838,9 @@ end
 # DIVERGES: takes a `Rational{BigInt}` where upstream takes an `mpq_t`; the number holds a copy, as upstream's `mpq_set`
 # makes.
 "Unify term reference `t` with the rational `mpq` (pl-gmp.c `PL_unify_mpq`)."
-function PL_unify_mpq(ld::PL_local_data{T}, t::term_t, mpq::Rational{BigInt})::Bool where {T}
+function PL_unify_mpq(
+    ld::PL_local_data{T}, t::term_t, mpq::Rational{BigInt}
+)::Bool where {T}
     n = number()
     n.type = V_MPQ
     n.mpq = Rational{BigInt}(copy(numerator(mpq)), copy(denominator(mpq)))  # mpq_init; mpq_set(n.value.mpq, mpq)

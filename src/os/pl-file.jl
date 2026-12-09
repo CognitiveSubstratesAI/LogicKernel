@@ -697,7 +697,9 @@ function closeFiles(ld::PL_local_data, all::Bool)::Nothing
                     t = PL_new_term_ref(ld)
 
                     PL_unify_stream_or_alias(ld, t, s2)
-                    if !printMessage(ld, :informational, _message_term(ld, :close_on_abort, t))
+                    if !printMessage(
+                        ld, :informational, _message_term(ld, :close_on_abort, t)
+                    )
                         PL_clear_exception(ld)
                     end
                     PL_reset_term_refs(ld, t)
@@ -765,19 +767,22 @@ function _stream_of(gd::PL_global_data, serial::Int)::Union{Nothing, IOSTREAM}
     return 1 <= serial <= length(gd.stream_table) ? gd.stream_table[serial] : nothing
 end
 
+# ORIGINAL: the `%p` of `write_stream_ref`/`save_stream_ref`: a stream's table number in hex with `0x`.
+"The table number `n` as `0x…` hex (the `%p` of pl-file.c's stream blob callbacks)."
+_stream_ref_hex(n::Int)::String = "0x" * string(n; base=16)
+
 # PORT: pl-file.c write_stream_ref
 # DIVERGES: NOT CALLED: `stream_blob` (`PL_blob_t`) has no `write` hook, `write` (pl-write.jl) prints `<stream>(0x…)` itself; the
 # `%p` of each stream is its number in the table (`stream_ref`), in hex with `0x` as `%p` prints; `s` is the output stream
 # (`Sfprintf` is `Sfputs`); `aref`'s payload is `ref`; `flags` is unused, as upstream.
 "Write the stream blob `ref` as `<stream>(0x…)` or `<stream>(0x…,0x…)` to `s` (pl-file.c `write_stream_ref`); true."
 function write_stream_ref(s::IOSTREAM, ref::stream_ref, flags::Int)::Bool
-    hex(n::Int) = "0x" * string(n; base = 16)
     text = if ref.read != 0 && ref.write != 0
-        "<stream>(" * hex(ref.read) * "," * hex(ref.write) * ")"
+        "<stream>(" * _stream_ref_hex(ref.read) * "," * _stream_ref_hex(ref.write) * ")"
     elseif ref.read != 0
-        "<stream>(" * hex(ref.read) * ")"
+        "<stream>(" * _stream_ref_hex(ref.read) * ")"
     else
-        "<stream>(" * hex(ref.write) * ")"
+        "<stream>(" * _stream_ref_hex(ref.write) * ")"
     end
     Sfputs(Vector{UInt8}(codeunits(text)), s)
     return true
@@ -805,9 +810,10 @@ end
 function save_stream_ref(
     gd::PL_global_data{T}, ld::PL_local_data{T}, ref::stream_ref
 )::Bool where {T}
-    hex(n::Int) = "0x" * string(n; base = 16)
     return PL_warningX(
-        gd, ld, "Cannot save reference to <stream>(" * hex(ref.read) * "," * hex(ref.write) * ")"
+        gd, ld,
+        "Cannot save reference to <stream>(" * _stream_ref_hex(ref.read) * "," *
+        _stream_ref_hex(ref.write) * ")"
     )
 end
 

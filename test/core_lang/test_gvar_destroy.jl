@@ -10,7 +10,7 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _GD = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-_gdnew() = (gd = LK.PL_global_data{_GD}(); (gd, LK.PL_local_data{_GD}(gd)))
+_gdnew() = (gd=LK.PL_global_data{_GD}(); (gd, LK.PL_local_data{_GD}(gd)))
 
 @testset "pl-gvar.c: free_nb_linkval_value! counts down a value on the global stack only" begin
     gd, ld = _gdnew()
@@ -63,7 +63,9 @@ end
     ctx = LK.foreign_context{_GD}(LK.FRG_FIRST_CALL, UInt(0), nothing)
     t = LK.PL_new_term_refs(ld, 2)
     LK.putSlotValue!(ld, t + 1, LK.mk_sym(_GD, :gvd_k))
-    LK.putSlotValue!(ld, t + 2, LK.mk_expr(_GD, _GD[LK.mk_sym(_GD, :f), LK.mk_sym(_GD, :a)]))
+    LK.putSlotValue!(
+        ld, t + 2, LK.mk_expr(_GD, _GD[LK.mk_sym(_GD, :f), LK.mk_sym(_GD, :a)])
+    )
     @test LK.pl_nb_linkval2_va(ld, t, 2, ctx) == LK.FTRUE
     @test ld.gvar_grefs == 1
     @test LK.pl_nb_delete1_va(ld, t, 1, ctx) == LK.FTRUE

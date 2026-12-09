@@ -2,6 +2,7 @@
 # UPSTREAM: swipl-devel src/pl-fli.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1996-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -820,7 +821,7 @@ function _PL_cvt_i_char(
     end
     txt = PL_get_text(ld, p, CVT_ATOM | CVT_STRING | CVT_LIST)
     if txt !== nothing && PL_canonicalise_text(txt) == 1 &&
-       txt.length == 1 && txt.encoding === ENC_ISO_LATIN_1
+        txt.length == 1 && txt.encoding === ENC_ISO_LATIN_1
         return txt.text[1]                                  # *c = txt.text.t[0]
     end
 
@@ -1027,7 +1028,7 @@ function PL_unify_wchars_diff(
     tail::term_t,
     flags::Int,
     len::Int,
-    s::AbstractVector{UInt32},
+    s::AbstractVector{UInt32}
 )::Bool where {T}
     text = _wchars_text(len, s)                             # text.text.w = s; text.length = len; ENC_WCHAR
     return PL_unify_text(ld, t, tail, text, flags)          # rc = PL_unify_text(t, tail, &text, flags)
@@ -1218,7 +1219,9 @@ end
 "The coarse type of the term reference `t` holds and its value, as `(type, value)` (pl-fli.c; deprecated upstream); `nothing` if the number has no float promotion."
 function PL_get_term_value(
     ld::PL_local_data{T}, t::term_t
-)::Union{Nothing, Tuple{Int, Union{Nothing, Int, Float64, String, T, Tuple{T, Int}}}} where {T}
+)::Union{
+    Nothing, Tuple{Int, Union{Nothing, Int, Float64, String, T, Tuple{T, Int}}}
+} where {T}
     k, w, _ = _deref_loc(ld, -(t + 1))                      # word w = valHandle(t); rval = type_map[tag(w)]
     if k == DU_CELL || k == DU_ATTVAR
         return (PL_VARIABLE, nothing)                       # case PL_VARIABLE: break
@@ -1750,7 +1753,9 @@ end
 # wide-character string" (`getCharsString` returns NULL for a `W` string) is a string with a character above 0xff. NOT
 # PORTED: `valid_term_t(t)`, a debug check of the handle.
 "The ISO Latin-1 bytes of the string term reference `t` holds; `nothing` if it holds no string or a wide one (pl-fli.c)."
-function PL_get_string(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Vector{UInt8}} where {T}
+function PL_get_string(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, Vector{UInt8}} where {T}
     k, w, _ = _deref_loc(ld, -(t + 1))                      # word w = valHandle(t)
     if k == DU_VALUE && !isTaggedIntW(w)
         v = _indirect_value(ld, w)
@@ -2017,19 +2022,6 @@ function get_atom_ptr_text(a::atom)::Union{Nothing, PL_chars_t}
     return PL_chars_t(bytes, a.length, ENC_ISO_LATIN_1, true)
 end
 
-# PORT: pl-atom.c is_identifier_text
-"Whether the canonical, non-empty text `txt` is the unquoted form of an atom: `[a-z][A-Za-z0-9_]*` by the reader's classes (pl-atom.c)."
-function is_identifier_text(txt::PL_chars_t)::Bool
-    txt.length == 0 && return false
-    (txt.encoding === ENC_ISO_LATIN_1 || txt.encoding === ENC_WCHAR) ||
-        error("is_identifier_text: not a canonical encoding")      # default: assert(0); return false
-    f_is_prolog_atom_start(text_get_char(txt, 0)) || return false
-    for i in 1:(txt.length - 1)
-        f_is_prolog_identifier_continue(text_get_char(txt, i)) || return false
-    end
-    return true
-end
-
 # PORT: pl-atom.c compareMatch
 # DIVERGES: the key of a match is its atom record; `strcmp(a->name, b->name)` reads up to the first NUL (a `ucs_text` atom,
 # four bytes per code point, ends at its first zero byte), as unsigned bytes.
@@ -2044,36 +2036,6 @@ end
 function _strcmp_key(a::atom)::Vector{UInt8}
     z = findfirst(==(0x00), view(a.name, 1:(a.length)))
     return a.name[1:(z === nothing ? a.length : z - 1)]
-end
-
-# PORT: pl-atom.c extend_alternatives
-# DIVERGES: returns the matching atom records (upstream fills `altv` and `*altn`), sorted by `compareMatch`; `nothing` for
-# upstream's `false` (an interrupt: `PL_handle_signals() < 0`). `qsort` is not stable: records equal for `strcmp` may come
-# in another order than here (a stable sort). `prefix` must be canonical (upstream's `PL_get_text` result is).
-"The atoms with text prefix `prefix` that are completion candidates, at most `ALT_MAX`, sorted by name; `nothing` on an interrupt (pl-atom.c)."
-function extend_alternatives(
-    ld::PL_local_data, prefix::PL_chars_t
-)::Union{Nothing, Vector{atom}}
-    atoms = ld.atoms
-    altv = atom[]
-    for index in 1:(atoms.highest - 1)
-        a = fetchAtomArray(atoms, index)
-        if index % 256 == 0 && PL_handle_signals(ld) < 0
-            return nothing                                   # interrupted
-        end
-        if ATOM_IS_VALID(a.references) && global_atom(atoms, a)
-            hit = get_atom_ptr_text(a)
-            if hit !== nothing &&
-                hit.length < ALT_SIZ &&
-                PL_cmp_text(prefix, 0, hit, 0, prefix.length) == CMP_EQUAL &&
-                is_identifier_text(hit)
-                push!(altv, a)
-                length(altv) >= ALT_MAX && break             # goto out
-            end
-        end
-    end
-    sort!(altv; lt=(x, y) -> compareMatch(x, y) < 0, alg=MergeSort)    # qsort(altv, *altn, ..., compareMatch)
-    return altv
 end
 
 # PORT: pl-atom.c $atom_completions as pl_atom_completions2_va
@@ -2100,7 +2062,8 @@ function pl_atom_completions2_va(
     for a in altv
         sym = atomSymbol(ld.atom_symbols, indexAtom(a.atom))
         sym === nothing && continue
-        (PL_unify_list(ld, alts, head, alts) && PL_unify_atom(ld, head, sym)) || return FFALSE
+        (PL_unify_list(ld, alts, head, alts) && PL_unify_atom(ld, head, sym)) ||
+            return FFALSE
     end
     return PL_unify_nil(ld, alts) ? FTRUE : FFALSE
 end

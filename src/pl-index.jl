@@ -2627,8 +2627,9 @@ function get_existing_index(org, from::Int, hints::hash_hints)
     return (nothing, from)
 end
 
-# PORT: pl-index.c sort_indexes
-# (pl-index.c:3476-3495 at the pin; the array is 1-based here and `count` its used length)
+# NOT AT THE PIN: `sort_indexes` is in pl-index.c at af9e2e7e (the target) and in swipl-devel's current tree (:3486, called by
+# `set_candidate_indexes` at :3518), not in 18168e62, whose `set_candidate_indexes` (:3465-3494) does not sort (question in evidence/GATE-SL1/state.md).
+# The array is 1-based here and `count` its used length.
 """
 Sort the indexes of `set_candidate_indexes!` by decreasing speedup (pl-index.c): `candidate_indexes!` returns the good
 ones first, then the deep ones for poor arguments and then combinations, while `existing_hash` uses the first index

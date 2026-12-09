@@ -3148,7 +3148,7 @@ function split_atom(
 end
 
 # PORT: pl-prims.c atomic_list_concat
-# PORT: pl-prims.c append_text_to_buffer (the `push!(parts, …)` calls below: the text is added to the buffer in its own encoding; the
+# (also `append_text_to_buffer`, the `push!(parts, …)` calls below: the text is added to the buffer in its own encoding; the
 # widening of the Latin-1 bytes already in the buffer, which upstream does at that call, is done once by `PL_concat_text`)
 # DIVERGES: upstream's `tmp_buffer` with its `IOENC` promotion (`append_text_to_buffer`) is the vector `parts` of
 # canonical texts joined by `PL_concat_text` (the same text, the narrowest encoding that holds it);

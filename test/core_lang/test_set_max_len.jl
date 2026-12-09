@@ -12,7 +12,7 @@ using Test, LogicKernel
 const LK = LogicKernel
 
 @testset "set_max_len (pl-trace.c:893)" begin
-    w(i, s) = (r = Ref{Cint}(i); LK.set_max_len(r, s); r[])
+    w(i, s) = (r=Ref{Cint}(i); LK.set_max_len(r, s); r[])
 
     @testset "grows, never shrinks" begin
         @test w(0, "abc") == 3
@@ -45,8 +45,9 @@ const LK = LogicKernel
     end
 
     @testset "helpTrace's four widths (pl-trace.c:933-943)" begin
-        rows = (("+", "set spy point"), ("-", "clear spy point"), ("/c|e|r|f|u|a goal", "find goal at port"),
-                (".", "repeat find"), ("c (ret, space)", "creep to next port"))
+        rows = (("+", "set spy point"), ("-", "clear spy point"),
+            ("/c|e|r|f|u|a goal", "find goal at port"),
+            (".", "repeat find"), ("c (ret, space)", "creep to next port"))
         lkw, lcw, rkw, rcw = (Ref{Cint}(0) for _ in 1:4)
         for k in 1:2:length(rows)
             LK.set_max_len(lkw, rows[k][1])
@@ -58,7 +59,11 @@ const LK = LogicKernel
         end
         # left column: rows 1, 3, 5; right column: rows 2, 4
         @test lkw[] == length("/c|e|r|f|u|a goal")
-        @test lcw[] == max(length("set spy point"), length("find goal at port"), length("creep to next port"))
+        @test lcw[] == max(
+            length("set spy point"),
+            length("find goal at port"),
+            length("creep to next port")
+        )
         @test rkw[] == 1
         @test rcw[] == length("clear spy point")
     end

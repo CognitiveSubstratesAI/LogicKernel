@@ -143,7 +143,8 @@ end
 
 # PL_toupper / PL_tolower: (code, upper, lower) from swipl 10.1.20's upcase_atom/2 and downcase_atom/2 (probed 2026-12-08)
 const _CC_CASE = (
-    (97, 65, 97), (122, 90, 122), (65, 65, 97), (49, 49, 49), (233, 201, 233), (223, 223, 223),
+    (97, 65, 97), (122, 90, 122), (65, 65, 97), (49, 49, 49), (233, 201, 233),
+    (223, 223, 223),
     (454, 452, 454), (453, 452, 454), (452, 452, 454), (963, 931, 963), (962, 931, 962),
     (305, 73, 305), (66600, 66560, 66600), (66560, 66560, 66600), (8560, 8544, 8560),
     (255, 376, 255), (376, 376, 255), (7838, 7838, 223)
@@ -173,7 +174,8 @@ const _CC_CASE = (
                          format("~d ~d ~d~n", [C, UC, DC]) )).
         """
         theirs = _rswipl(Tuple{_R, Union{Nothing, _R}}[], _R[]; main_text)
-        @test theirs == ["$c $(LK.PL_toupper(c)) $(LK.PL_tolower(c))" for (c, _, _) in _CC_CASE]
+        @test theirs ==
+            ["$c $(LK.PL_toupper(c)) $(LK.PL_tolower(c))" for (c, _, _) in _CC_CASE]
     elseif _R_SWIPL_REQUIRED
         @test false
     end

@@ -41,7 +41,9 @@ end
 
 # ORIGINAL: `streq` of pl-incl.h over two byte-vector C strings from index `i1` and `i2`.
 "Whether the C strings of `b1` from `i1` and of `b2` from `i2` are equal."
-function _c_streq(b1::AbstractVector{UInt8}, i1::Int, b2::AbstractVector{UInt8}, i2::Int)::Bool
+function _c_streq(
+    b1::AbstractVector{UInt8}, i1::Int, b2::AbstractVector{UInt8}, i2::Int
+)::Bool
     while true
         c1 = _byte(b1, i1)
         c1 == _byte(b2, i2) || return false
@@ -55,7 +57,9 @@ end
 # DIVERGES: no `allocHeapOrHalt`: the copy is a new byte vector, NUL-terminated, of the C string `s` (the
 # bytes before its first 0 byte); `NULL` is `nothing`.
 "A copy of the C string `s`, or `nothing` for `nothing` (pl-string.c `store_string`)."
-function store_string(s::Union{Nothing, AbstractVector{UInt8}})::Union{Nothing, Vector{UInt8}}
+function store_string(
+    s::Union{Nothing, AbstractVector{UInt8}}
+)::Union{Nothing, Vector{UInt8}}
     s === nothing && return nothing
     n = _c_strlen(s)
     copy = Vector{UInt8}(undef, n + 1)
@@ -168,8 +172,10 @@ end
 
 # PORT: pl-string.c mbscoll
 "Compare the multibyte C strings `s1` and `s2` in the collation locale (pl-string.c)."
-mbscoll(s1::AbstractVector{UInt8}, s2::AbstractVector{UInt8})::Int = int_mbscoll(s1, s2, false)
+mbscoll(s1::AbstractVector{UInt8}, s2::AbstractVector{UInt8})::Int =
+    int_mbscoll(s1, s2, false)
 
 # PORT: pl-string.c mbscasecoll
 "Compare the multibyte C strings `s1` and `s2` in the collation locale, ignoring case (pl-string.c)."
-mbscasecoll(s1::AbstractVector{UInt8}, s2::AbstractVector{UInt8})::Int = int_mbscoll(s1, s2, true)
+mbscasecoll(s1::AbstractVector{UInt8}, s2::AbstractVector{UInt8})::Int =
+    int_mbscoll(s1, s2, true)

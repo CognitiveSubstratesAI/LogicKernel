@@ -105,7 +105,8 @@ _l6_pairs(ld, p::Int) = [
         @test LK.compare_term_refs(words, 2, 0, 1) == 1               # ks[3] > ks[1]
         @test LK.compare_term_refs(words, 2, 1, 2) == -1              # ks[1] < ks[2]
         @test LK.compare_term_refs(words, 2, 2, 2) == 0
-        @test LK._scalar_to_cmp(UInt64(1), UInt64(2)) == -1 && LK._scalar_to_cmp(UInt64(2), UInt64(2)) == 0
+        @test LK._scalar_to_cmp(UInt64(1), UInt64(2)) == -1 &&
+            LK._scalar_to_cmp(UInt64(2), UInt64(2)) == 0
         @test LK._scalar_to_cmp(UInt64(3), UInt64(2)) == 1
         # cmp_dict_index: an integer key sorts before an atom key, atoms by compareAtoms
         mixed = LK._alloc_compound!(ld, LK.dict_functor(ld, 3), 7)

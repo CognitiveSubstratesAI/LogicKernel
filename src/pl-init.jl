@@ -100,7 +100,6 @@ function _query_run_at_halt(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool w
 end
 
 # ----- errors and warnings -----
-# PORT: pl-init.c warning
 # PORT: pl-init.c vwarning as warning
 # (swipl-devel 18168e629eab, src/pl-init.c:2347-2415; `warning`, :2131-2141, is the varargs wrapper, and the one function is both)
 # DIVERGES: `gd` and `ld` are arguments.
@@ -760,13 +759,14 @@ function usage(ld::PL_local_data)::Bool
     return true
 end
 
-# PORT: pl-init.c version
-# (swipl-devel 18168e62, src/pl-init.c:1783-1795)
-# DIVERGES: `PLVERSION_TAG` (a build-time macro, "" unless the build defines it) is the constant `PLVERSION_TAG`; the text goes to the
-# engine's `user_output` (`Sprintf` writes to `Soutput`, which is `Suser_output` at start-up) and is flushed, as `usage` does.
+# `PLVERSION_TAG` (a build-time macro, "" unless the build defines it) is the constant below.
 "The release tag of the version (pl-init.c `PLVERSION_TAG`: empty unless the build names one)."
 const PLVERSION_TAG = ""
 
+# PORT: pl-init.c version
+# (swipl-devel 18168e62, src/pl-init.c:1783-1795)
+# DIVERGES: `PLVERSION_TAG` is the constant above; the text goes to the
+# engine's `user_output` (`Sprintf` writes to `Soutput`, which is `Suser_output` at start-up) and is flushed, as `usage` does.
 "Write `SWI-Prolog version MAJOR.MINOR.PATCH[-TAG] for ARCH` and a newline to `user_output` (pl-init.c `version`, `--version`). True."
 function version(ld::PL_local_data)::Bool
     tag = PLVERSION_TAG
@@ -893,7 +893,9 @@ end
 # PORT: pl-init.c warn_bad_home
 # DIVERGES: `Sdprintf` is collected on the local data's `messages` (`_qlf_Sdprintf!`), as the other kernel diagnostics.
 "Report why the home `dir` is no good (`code` from `check_home`) after `prefix` (pl-init.c)."
-function warn_bad_home(ld::PL_local_data, prefix::AbstractString, dir::AbstractString, code::Int)::Nothing
+function warn_bad_home(
+    ld::PL_local_data, prefix::AbstractString, dir::AbstractString, code::Int
+)::Nothing
     why = "?"
     if code == BAD_HOME_NO_ABI
         why = "no ABI file"
@@ -909,10 +911,10 @@ function warn_bad_home(ld::PL_local_data, prefix::AbstractString, dir::AbstractS
 end
 
 # PORT: pl-init.c PLHOMEVAR_1
-"The first environment variable that names the home (the build's `PLHOMEVAR_1`: `$SWI_HOME_DIR`, as the comment above `findHome` says)."
+"The first environment variable that names the home (the build's `PLHOMEVAR_1`: `\$SWI_HOME_DIR`, as the comment above `findHome` says)."
 const PLHOMEVAR_1 = "SWI_HOME_DIR"
 # PORT: pl-init.c PLHOMEVAR_2
-"The second environment variable that names the home (the build's `PLHOMEVAR_2`: `$SWIPL`)."
+"The second environment variable that names the home (the build's `PLHOMEVAR_2`: `\$SWIPL`)."
 const PLHOMEVAR_2 = "SWIPL"
 # PORT: pl-init.c PLHOMEFILE
 "The file next to the executable's parent directory that holds the home (the build's `PLHOMEFILE`)."
@@ -1051,7 +1053,8 @@ emacs_module_init(::Any)::Int = 0
 bytes (pl-init.c `PL_winitialise`).
 """
 function PL_winitialise!(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, wargv::AbstractVector{<:AbstractVector{<:Integer}}
+    gd::PL_global_data{T}, ld::PL_local_data{T},
+    wargv::AbstractVector{<:AbstractVector{<:Integer}}
 )::Bool where {T}
     return PL_initialise!(gd, ld, _winit_argv(wargv))
 end
@@ -1105,7 +1108,15 @@ function pl_run_state1_va(
 )::foreign_t where {T}
     gd = _query_gd(ld)
     c = gd.halt_cleaning
-    rstate = c == CLN_NORMAL ? "normal" : c == CLN_PROLOG ? "cleanup_prolog" : c == CLN_FOREIGN ? "cleanup_foreign" : nothing
+    rstate = if c == CLN_NORMAL
+        "normal"
+    elseif c == CLN_PROLOG
+        "cleanup_prolog"
+    elseif c == CLN_FOREIGN
+        "cleanup_foreign"
+    else
+        nothing
+    end
     rstate === nothing && return FFALSE
     return PL_unify_atom(ld, PL__t0, mk_sym(T, Symbol(rstate))) ? FTRUE : FFALSE
 end

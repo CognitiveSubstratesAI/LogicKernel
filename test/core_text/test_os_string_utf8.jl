@@ -132,7 +132,9 @@ end
 @testset "wstolower (pl-string.c)" begin
     w = Cwchar_t[Cwchar_t('A'), Cwchar_t('Z'), Cwchar_t('É'), Cwchar_t('X'), Cwchar_t('Q')]
     LK.wstolower(w, 4)                                           # exactly `len` characters: the 4th (upper case) too, not the 5th
-    @test w == Cwchar_t[Cwchar_t('a'), Cwchar_t('z'), Cwchar_t('é'), Cwchar_t('x'), Cwchar_t('Q')]
+    @test w == Cwchar_t[
+        Cwchar_t('a'), Cwchar_t('z'), Cwchar_t('é'), Cwchar_t('x'), Cwchar_t('Q')
+    ]
     LK.wstolower(w, 0)
     @test w[5] == Cwchar_t('Q')
 end

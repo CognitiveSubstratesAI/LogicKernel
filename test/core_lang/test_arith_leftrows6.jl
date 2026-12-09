@@ -13,12 +13,24 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _L6T = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 const LK = LogicKernel
 
-_l6num(f::Float64) = (n = LK.number(); n.type = LK.V_FLOAT; n.f = f; n)
-_l6num(i::Int) = (n = LK.number(); n.type = LK.V_INTEGER; n.i = Int64(i); n)
-_l6num(q::Rational{BigInt}) = (n = LK.number(); n.type = LK.V_MPQ; n.mpq = q; n)
+_l6num(f::Float64) = (n=LK.number(); n.type=LK.V_FLOAT; n.f=f; n)
+_l6num(i::Int) = (n=LK.number(); n.type=LK.V_INTEGER; n.i=Int64(i); n)
+_l6num(q::Rational{BigInt}) = (n=LK.number(); n.type=LK.V_MPQ; n.mpq=q; n)
 
 @testset "LEFTROWS6 pl-arith.c rows ($(LK_TERM_IMPL))" begin
-    specials = [0.0, -0.0, 1.5, -1.5, Inf, -Inf, NaN, -NaN, floatmin(Float64), -floatmax(Float64), 5.0e-324]
+    specials = [
+        0.0,
+        -0.0,
+        1.5,
+        -1.5,
+        Inf,
+        -Inf,
+        NaN,
+        -NaN,
+        floatmin(Float64),
+        -floatmax(Float64),
+        5.0e-324
+    ]
 
     @testset "c_signbit, c_copysign = the C library's" begin
         for x in specials
@@ -35,16 +47,19 @@ _l6num(q::Rational{BigInt}) = (n = LK.number(); n.type = LK.V_MPQ; n.mpq = q; n)
     @testset "copysign/2 = swipl 10.1.20" begin
         r = LK.number()
         # copysign(2.0,-0.0) = -2.0   copysign(2.0,0.0) = 2.0   copysign(-2.0,0.0) = 2.0
-        @test LK.ar_copysign(_l6num(2.0), _l6num(-0.0), r) && r.type === LK.V_FLOAT && r.f === -2.0
+        @test LK.ar_copysign(_l6num(2.0), _l6num(-0.0), r) && r.type === LK.V_FLOAT &&
+            r.f === -2.0
         @test LK.ar_copysign(_l6num(2.0), _l6num(0.0), r) && r.f === 2.0
         @test LK.ar_copysign(_l6num(-2.0), _l6num(0.0), r) && r.f === 2.0
         # copysign(1,-0.0) = -1   copysign(5,3) = 5   copysign(-5,3) = 5   copysign(7,-2) = -7
-        @test LK.ar_copysign(_l6num(1), _l6num(-0.0), r) && r.type === LK.V_INTEGER && r.i == -1
+        @test LK.ar_copysign(_l6num(1), _l6num(-0.0), r) && r.type === LK.V_INTEGER &&
+            r.i == -1
         @test LK.ar_copysign(_l6num(5), _l6num(3), r) && r.i == 5
         @test LK.ar_copysign(_l6num(-5), _l6num(3), r) && r.i == 5
         @test LK.ar_copysign(_l6num(7), _l6num(-2), r) && r.i == -7
         # copysign(2.0,-3) = -2.0
-        @test LK.ar_copysign(_l6num(2.0), _l6num(-3), r) && r.type === LK.V_FLOAT && r.f === -2.0
+        @test LK.ar_copysign(_l6num(2.0), _l6num(-3), r) && r.type === LK.V_FLOAT &&
+            r.f === -2.0
         # copysign(nan,-1.0) = 1.5NaN (the constant NaN, sign bit clear)
         @test LK.ar_copysign(_l6num(NaN), _l6num(-1.0), r) && isnan(r.f) && !signbit(r.f)
         @test LK.is_min_zero(_l6num(-0.0)) && !LK.is_min_zero(_l6num(0.0))
@@ -62,13 +77,13 @@ _l6num(q::Rational{BigInt}) = (n = LK.number(); n.type = LK.V_MPQ; n.mpq = q; n)
         r = LK.number()
         # (2r3)^2 = 4r9   (2r3)^(-2) = 9r4   (-2r3)^3 = -8r27   (3r5)^1 = 3r5
         @test LK.ar_pow(ld, _l6num(BigInt(2) // BigInt(3)), _l6num(2), r) &&
-              r.type === LK.V_MPQ && r.mpq == BigInt(4) // BigInt(9)
+            r.type === LK.V_MPQ && r.mpq == BigInt(4) // BigInt(9)
         @test LK.ar_pow(ld, _l6num(BigInt(2) // BigInt(3)), _l6num(-2), r) &&
-              r.mpq == BigInt(9) // BigInt(4)
+            r.mpq == BigInt(9) // BigInt(4)
         @test LK.ar_pow(ld, _l6num(BigInt(-2) // BigInt(3)), _l6num(3), r) &&
-              r.mpq == BigInt(-8) // BigInt(27)
+            r.mpq == BigInt(-8) // BigInt(27)
         @test LK.ar_pow(ld, _l6num(BigInt(3) // BigInt(5)), _l6num(1), r) &&
-              r.mpq == BigInt(3) // BigInt(5)
+            r.mpq == BigInt(3) // BigInt(5)
         @test ld.arith_top == 0                               # the pool is level again
     end
 
@@ -98,13 +113,15 @@ _l6num(q::Rational{BigInt}) = (n = LK.number(); n.type = LK.V_MPQ; n.mpq = q; n)
         ld = LK.PL_local_data{_L6T}(gd)
         ld.arith_f_flags |= LK.FLT_ZERO_DIV
         r = LK.number()
-        @test LK.ar_divide(ld, _l6num(1.0), _l6num(0.0), r) && r.type === LK.V_FLOAT && r.f === Inf
+        @test LK.ar_divide(ld, _l6num(1.0), _l6num(0.0), r) && r.type === LK.V_FLOAT &&
+            r.f === Inf
         @test LK.ar_divide(ld, _l6num(-1.0), _l6num(0.0), r) && r.f === -Inf
         @test LK.ar_divide(ld, _l6num(1.0), _l6num(-0.0), r) && r.f === -Inf
         @test LK.ar_divide(ld, _l6num(-1.0), _l6num(-0.0), r) && r.f === Inf
         @test LK.ar_divide(ld, _l6num(1), _l6num(0.0), r) && r.f === Inf
         # (-0.0)**(-1): an odd integer exponent and a negative zero base: -inf; an even one, or a positive zero: +inf
-        @test LK.ar_pow(ld, _l6num(-0.0), _l6num(-1), r) && r.type === LK.V_FLOAT && r.f === -Inf
+        @test LK.ar_pow(ld, _l6num(-0.0), _l6num(-1), r) && r.type === LK.V_FLOAT &&
+            r.f === -Inf
         @test LK.ar_pow(ld, _l6num(-0.0), _l6num(-3), r) && r.f === -Inf
         @test LK.ar_pow(ld, _l6num(-0.0), _l6num(-2), r) && r.f === Inf
         @test LK.ar_pow(ld, _l6num(0.0), _l6num(-1), r) && r.f === Inf

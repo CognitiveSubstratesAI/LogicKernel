@@ -440,7 +440,8 @@ end
     # arity 1 and 2
     h1 = LK.PL_new_term_refs(ld, 1)
     @test LK.cons_functorv(ld, h1, _cf_fd(ld, "clb_g", 1), (t3,))
-    @test LK.PL_get_name_arity(ld, h1) |> x -> x !== nothing && lk_name(x[1]) == :clb_g && x[2] == 1
+    @test LK.PL_get_name_arity(ld, h1) |>
+        x -> x !== nothing && lk_name(x[1]) == :clb_g && x[2] == 1
     # arity 0: `setHandle(h, nameFunctor(fd))`, the functor's name as an atom, no compound (CLAB2: kills a dropped N == 0 branch)
     fd0 = _cf_fd(ld, "clb_z", 0)
     h0 = LK.PL_new_term_refs(ld, 1)

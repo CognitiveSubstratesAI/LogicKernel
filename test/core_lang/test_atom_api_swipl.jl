@@ -284,7 +284,15 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         # written from pl-atom.c:241-301 and :1495-1507 (swipl cannot be asked for a static C function)
         # sub_size: the difference, never below 0 (the counter must not wrap)
         for (cnt, units, want) in
-            ((10, 3, 7), (3, 10, 0), (5, 5, 0), (0, 0, 0), (0, 4, 0), (16, 15, 1), (15, 16, 0))
+            (
+            (10, 3, 7),
+            (3, 10, 0),
+            (5, 5, 0),
+            (0, 0, 0),
+            (0, 4, 0),
+            (16, 15, 1),
+            (15, 16, 0)
+        )
             @test LK.sub_size(cnt, units) == want
         end
         w = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_fifteen_"))     # 15 bytes
@@ -617,7 +625,8 @@ end
         for s in ("a", "abc", "abC", "a_b1", "a1_", "ét", "αβ", "aĀ")
             @test LK.is_identifier_text(_aa_txt(s))
         end
-        for s in ("", "Abc", "_ab", "1ab", "a b", "a-b", "a.b", "ab-", "Ét", "Āa", "[]", "+")
+        for s in
+            ("", "Abc", "_ab", "1ab", "a b", "a-b", "a.b", "ab-", "Ét", "Āa", "[]", "+")
             @test !LK.is_identifier_text(_aa_txt(s))
         end
         @test_throws ErrorException LK.is_identifier_text(
@@ -647,7 +656,8 @@ end
         names = [
             pre * "_b", pre * "_a", pre * "_ab", pre, pre * "Z",
             pre * "\u0101",                         # ucs_text: its name is 4 bytes per code point, so strcmp reads only "a"
-            pre * " x", pre * "-", pre * "_X", "aa_qzx_cm", "Aa_qzx_cmp", "aa_qzx_cmq", n79, n80
+            pre * " x", pre * "-", pre * "_X", "aa_qzx_cm", "Aa_qzx_cmp", "aa_qzx_cmq", n79,
+            n80
         ]
         for n in names
             LK._atom_word!(ld, _aas(T, n))
@@ -664,8 +674,18 @@ end
         got = _aa_texts(ld, t + 1)
         # strcmp order: the ucs atom (key "a") first, then the prefix itself, 'Z' (0x5a) < '_' (0x5f) < 'y' (0x79), "_X" (0x58) < "_a"
         @test got ==
-            [pre * "\u0101", pre, pre * "Z", pre * "_X", pre * "_a", pre * "_ab", pre * "_b", n79]
-        @test !(n80 in got) && !(pre * " x" in got) && !(pre * "-" in got) && !("aa_qzx_cm" in got) && !("Aa_qzx_cmp" in got)
+            [
+            pre * "\u0101",
+            pre,
+            pre * "Z",
+            pre * "_X",
+            pre * "_a",
+            pre * "_ab",
+            pre * "_b",
+            n79
+        ]
+        @test !(n80 in got) && !(pre * " x" in got) && !(pre * "-" in got) &&
+            !("aa_qzx_cm" in got) && !("Aa_qzx_cmp" in got)
         # a bound second argument is compared with the list: a different list fails, the same list succeeds
         t2 = LK.PL_new_term_refs(ld, 2)
         @test LK.PL_put_atom(ld, t2, _aas(T, pre))

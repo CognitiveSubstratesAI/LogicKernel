@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-dict.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-dict.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2013-2026, VU University Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
@@ -349,9 +350,9 @@ function resort_dicts_in_term(ld::PL_local_data, p::Int)::Nothing
         t = valPtr(w)
         arity = arityFunctor(ld.functors, ld.gstack[t])
         if nameFunctor(ld.functors, ld.gstack[t]) == ATOM_dict &&
-           arity > 1 &&
-           arity % 2 == 1 &&
-           dict_ordered(ld, t + 2, arity ÷ 2, Val(true))[1] == PL_DICT_FALSE
+            arity > 1 &&
+            arity % 2 == 1 &&
+            dict_ordered(ld, t + 2, arity ÷ 2, Val(true))[1] == PL_DICT_FALSE
             dict_order(ld, t)
         end
         for q in (t + 1):(t + arity - 1)
@@ -921,7 +922,7 @@ end
 # `type_error(dict, …)` for a non-dict (`get_dict_ex(A2, &dict, !ex)`); `$get_dict_ex/3` (`ex = true`) is `pl_get_dict_ex3_va`.
 # With a key bound the lookup is one binary search (`dict_lookup_ptr`); with it unbound the
 # pairs are enumerated in the dict's (kernel-word) order, `ForeignRedoInt(i)` carrying the index.
-"The body of `get_dict/3` (and `$get_dict_ex/3`): `Value` is the value of `Key` in the dict, or on backtracking every pair (pl-dict.c)."
+"The body of `get_dict/3` (and `\$get_dict_ex/3`): `Value` is the value of `Key` in the dict, or on backtracking every pair (pl-dict.c)."
 function pl_get_dict(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, ex::Bool, PL__ctx::control_t{T}
 )::foreign_t where {T}

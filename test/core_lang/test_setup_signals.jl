@@ -9,7 +9,7 @@ const LK = LogicKernel
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _S = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
-_snew() = (gd = LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
+_snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
 
 @testset "pl-setup.c: pl_signal_handler! raises a PLSIG_SYNC signal pending, the sync path serves it" begin
     gd, ld = _snew()
@@ -91,7 +91,7 @@ end
     gd, fresh = _snew()                                             # the constructor ran allocStacks! and emptyStacks!
     base = (
         fresh.gTop, fresh.lTop, fresh.exception_bin, fresh.attvar_head, fresh.fli_context,
-        fresh.local_spare, fresh.trail_size, length(fresh.trail), fresh.environment_frame,
+        fresh.local_spare, fresh.trail_size, length(fresh.trail), fresh.environment_frame
     )
     ld = LK.PL_local_data{_S}(gd)
     LK.allocGlobalCells!(ld, 4)                                     # leave it dirty: cells, term references, a limit
@@ -102,7 +102,7 @@ end
     @test ld.stacks_limit == (1 << 24) ÷ 8                          # LD->stacks.limit = limit, in positions
     got = (
         ld.gTop, ld.lTop, ld.exception_bin, ld.attvar_head, ld.fli_context,
-        ld.local_spare, ld.trail_size, length(ld.trail), ld.environment_frame,
+        ld.local_spare, ld.trail_size, length(ld.trail), ld.environment_frame
     )
     @test got == base                                               # allocStacks! then emptyStacks!: the fresh engine's state
     @test ld.exception_term == 0 && ld.query == 0

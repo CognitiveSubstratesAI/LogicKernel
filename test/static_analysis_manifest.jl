@@ -1570,6 +1570,7 @@ function _manifest_index(T)
         (LK._stream_blob_term, Tuple{LD, LK.stream_ref}, false),
         (LK._stream_ref_of, Tuple{LD, T}, false),
         (LK._stream_of, Tuple{GD, Int64}, false),
+        (LK._stream_ref_hex, Tuple{Int64}, false),
         (LK.getStreamContext, Tuple{GD, LK.IOSTREAM}, false),
         (LK.getExistingStreamContext, Tuple{LK.IOSTREAM}, false),
         (LK.aliasStream, Tuple{GD, LK.IOSTREAM, T}, false),
@@ -2034,7 +2035,8 @@ function _manifest_index(T)
         (LK.PL_close_query, Tuple{LD, Int}, false),
         (LK.PL_exception, Tuple{LD, Int}, false), (LK.PL_current_query, Tuple{LD}, true),
         (LK.PL_query_engine, Tuple{LD, Int}, true),
-        (LK.uncachableException, Tuple{LD, Int}, false), (LK.resourceException, Tuple{LD, Int}, false),
+        (LK.uncachableException, Tuple{LD, Int}, false),
+        (LK.resourceException, Tuple{LD, Int}, false),
         (LK.PL_next_solution, Tuple{GD, LD, Int}, false),
         (LK.PL_next_solution_guarded, Tuple{GD, LD, Int, Bool}, false),
         (LK._abandon_query, Tuple{LD, Int}, false),
@@ -2197,7 +2199,7 @@ function _manifest_index(T)
         # its big results raise (the interim for Q-AR1), folded at compile time (`_holds_payload`)
         [
             (f, Tuple{T, LK.number}, false) for f in (
-                LK.get_rational, LK.get_number, LK.get_bigint, LK.get_rational_no_int,
+                LK.get_rational, LK.get_number, LK.get_bigint, LK.get_rational_no_int
             )
         ]...,
         (LK.put_mpz, Tuple{Type{T}, BigInt}, false),
@@ -2231,8 +2233,10 @@ function _manifest_index(T)
         (LK._number_alloc!, Tuple{LD}, false), (LK._number_free!, Tuple{LD, Int}, true),
         (LK.cpNumber, Tuple{LK.number, LK.number}, true),
         (LK.freeArithLocalData, Tuple{LD}, false),               # LEFTROWS6: pl-arith.c rows
-        (LK.clearInteger, Tuple{LK.number}, false), (LK.mpz_set_num, Tuple{LK.number}, false),
-        (LK.c_signbit, Tuple{Float64}, true), (LK.c_copysign, Tuple{Float64, Float64}, true),
+        (LK.clearInteger, Tuple{LK.number}, false),
+        (LK.mpz_set_num, Tuple{LK.number}, false),
+        (LK.c_signbit, Tuple{Float64}, true),
+        (LK.c_copysign, Tuple{Float64, Float64}, true),
         (LK.moveNumber, Tuple{LK.number, LK.number}, true),
         (LK.check_float, Tuple{LD, LK.number}, false),
         (LK.check_mpq, Tuple{LK.number}, true),
@@ -2774,7 +2778,11 @@ function _manifest_index(T)
             false
         ),
         (LK.pl_get_clause_attribute3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # LB2
-        (LK.pl_set_candidate_indexes2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # LEFTROWS15
+        (
+            LK.pl_set_candidate_indexes2_va,
+            Tuple{LD, Int, Int, LK.foreign_context{T}},
+            false
+        ),   # LEFTROWS15
         (LK.pl_candidate_indexes3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # LEFTROWS15
         (LK.init_dict_keys, Tuple{Type{T}}, false),   # LEFTROWS15
         (LK.put_args, Tuple{LD, Int, NTuple{4, UInt8}}, false),   # LEFTROWS15
@@ -2890,7 +2898,8 @@ function _manifest_index(T)
         (LK.dict_order, Tuple{LD, Int}, false),
         (LK.compare_dict_entry, Tuple{LD, Int, Int}, false),     # LEFTROWS6: pl-dict.c rows
         (LK._scalar_to_cmp, Tuple{UInt64, UInt64}, true),
-        (LK.resort_dicts_in_term, Tuple{LD, Int}, false), (LK.resortDictsInTerm, Tuple{LD, Int}, false),
+        (LK.resort_dicts_in_term, Tuple{LD, Int}, false),
+        (LK.resortDictsInTerm, Tuple{LD, Int}, false),
         (LK.get_name_ex, Tuple{LD, Int}, false),
         (LK.get_name_value, Tuple{LD, Int, Int, LK.mark}, false),
         (LK.PL_is_dict, Tuple{LD, Int}, false),
@@ -3073,7 +3082,8 @@ function _manifest_index(T)
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_memberchk3_va, LK.pl_inc_message_count1_va, LK.pl_notrace2_va,
-                LK.pl_restore_trace2_va, LK.pl_prolog_skip_level2_va, LK.pl_prolog_listen2_va,
+                LK.pl_restore_trace2_va, LK.pl_prolog_skip_level2_va,
+                LK.pl_prolog_listen2_va,
                 LK.pl_prolog_listen3_va,
                 LK.pl_variant_sha1_2_va, LK.pl_prolog_unlisten2_va,
                 LK.pl_variant_hash_2_va, LK.pl_term_hash_2_va, LK.pl_term_hash_4_va     # THASH1 (pl-termhash.jl, pl-prims.jl)
@@ -3964,18 +3974,9 @@ _index_entry_points(T) = (
     ),
     (LK._qlf_refused, Tuple{Type{T}, String, Int}, false),
     # LEFTROWS13 — pl-qlf.c: the state file's numbers (write side), the public stream API, qlfCleanup, the GMP header helpers
-    (LK.zigzag_encode, Tuple{Int64}, false),
-    (LK.qlfPutInt64, Tuple{Int64, LK.IOSTREAM}, false),
-    (LK.qlfPutInt32, Tuple{Int32, LK.IOSTREAM}, false),
-    (LK.qlfPutDouble, Tuple{Float64, LK.IOSTREAM}, false),
-    (LK.PL_qlf_put_int64, Tuple{Int64, LK.IOSTREAM}, false),
-    (LK.PL_qlf_put_int32, Tuple{Int32, LK.IOSTREAM}, false),
-    (LK.PL_qlf_put_double, Tuple{Float64, LK.IOSTREAM}, false),
     (LK.PL_qlf_put_atom, Tuple{LK.PL_local_data{T}, T, LK.IOSTREAM}, false),
     (LK.PL_qlf_get_atom, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
     (LK.qlfCleanup, Tuple{LK.PL_local_data{T}}, false),
-    (LK.mp_cpsign, Tuple{Int, Int}, false),
-    (LK.mpz_hdr_size, Tuple{Int}, false),
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.control_t{T}}, false) for
         f in (
@@ -4065,10 +4066,17 @@ _index_entry_points(T) = (
     (LK.unicode_atoms_to_atom, Tuple{Type{T}, LK.Sunicode_atoms_t}, false),
     (LK.term_stream_handle, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.sys_io_stream, Tuple{LK.PL_local_data{T}, LK.IOSTREAM, LK.IOSTREAM, Int}, false),    # LEFTROWS11
-    (LK.readLine, Tuple{LK.PL_local_data{T}, LK.IOSTREAM, LK.IOSTREAM, Vector{UInt8}}, false),
-    (LK.write_stream_ref, Tuple{LK.IOSTREAM, LK.stream_ref, Int}, false),
+    (
+        LK.readLine,
+        Tuple{LK.PL_local_data{T}, LK.IOSTREAM, LK.IOSTREAM, Vector{UInt8}},
+        false
+    ),
     (LK.acquire_stream_ref, Tuple{LK.PL_global_data{T}, LK.stream_ref}, false),
-    (LK.save_stream_ref, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, LK.stream_ref}, false),
+    (
+        LK.save_stream_ref,
+        Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, LK.stream_ref},
+        false
+    ),
     (LK.load_stream_ref, Tuple{LK.PL_local_data{T}}, false),
     (LK.getIOStreams, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),    # TOP1b F
     (LK._put_functor, Tuple{LK.PL_local_data{T}, Int, Symbol, Int}, false),
@@ -5017,7 +5025,6 @@ _manifest_zip(T) = begin
         (LK.zip_open_archive, Tuple{LD, String, Int}, false),
         (LK.zip_open_archive_mem, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.SopenZIP, Tuple{LD, LK.zipper, String, Int}, false),
-        (LK.Sseek_zip_entry, Tuple{Nothing, Int64, Int}, false),
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_zip_open_stream3_va, LK.pl_zip_clone2_va, LK.pl_zip_close2_va,
@@ -5047,7 +5054,6 @@ _manifest_filesex(T) = begin
         (LK.notify_registered_foreign, Tuple{GD, LD, T, Int, MOD}, false),
         (LK.bindForeign!, Tuple{GD, LD, MOD, String, Int, Int, UInt8}, false),
         (LK.activate_static_extension, Tuple{GD, LD, MOD, String}, false),
-        (LK.cleanupForeign, Tuple{}, true),    # LEFTROWS3
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_set_time_file3_va, LK.pl_file_mode2_va, LK.pl_chmod2_va,
@@ -5099,9 +5105,7 @@ _manifest_lb2b(T) = begin
         (LK._unify_atom_chars, Tuple{LD, Int, String}, false),
         (LK._is_atom_named, Tuple{T, Type{T}, Symbol}, false),
         (LK.canonicalisePath, Tuple{LD, String}, false),
-        # LEFTROWS7: pl-os.c canonical directory cache
-        (LK.dir_key, Tuple{String, Int}, false),
-        (LK._stat_id, Tuple{String}, false),
+        # LEFTROWS7: pl-os.c canonical directory cache (`dir_key`, `_stat_id` name no term type: listed once in the main tuple)
         (LK.lookupCanonicalDir, Tuple{GD, String}, false),
         (LK.lookupCanonicalDirFromId, Tuple{GD, UInt, UInt}, false),
         (LK.createCanonicalDir, Tuple{GD, String, String, UInt, UInt}, false),
@@ -5185,7 +5189,6 @@ _manifest_lb7(T) = begin
         (LK.warn_bad_home, Tuple{LD, String, String, Int}, false),
         (LK.findHomeFromExecutable, Tuple{LD, Union{Nothing, String}}, false),
         (LK.findRelHome, Tuple{LD, Union{Nothing, String}, String}, false),     # LEFTROWS16
-        (LK.getVarFromStream, Tuple{LK.IOSTREAM}, false),                       # LEFTROWS16
         (LK.loadStateOptions, Tuple{GD, LD, LK.IOSTREAM}, false),               # LEFTROWS16
         (LK.PL_set_resource_db_mem, Tuple{LD, Vector{UInt8}, Int}, false),      # LEFTROWS16
         (LK.PL_winitialise!, Tuple{GD, LD, Vector{Vector{Int32}}}, false),
@@ -5892,6 +5895,25 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Ssetenc, Tuple{LK.IOSTREAM, LK.IOENC}, false),
     # P1: the limb count of a big integer (type-independent)
     (LK._limbs64, Tuple{BigInt}, false),
+    # GATE-SL2: rows of the stacked lanes that name no term type; they sat inside the per-type blocks (one copy per type, DUPLICATE manifest entry)
+    # LEFTROWS13 — pl-qlf.c: the state file's numbers (write side), the public stream API, the GMP header helpers
+    (LK.zigzag_encode, Tuple{Int64}, false),
+    (LK.qlfPutInt64, Tuple{Int64, LK.IOSTREAM}, false),
+    (LK.qlfPutInt32, Tuple{Int32, LK.IOSTREAM}, false),
+    (LK.qlfPutDouble, Tuple{Float64, LK.IOSTREAM}, false),
+    (LK.PL_qlf_put_int64, Tuple{Int64, LK.IOSTREAM}, false),
+    (LK.PL_qlf_put_int32, Tuple{Int32, LK.IOSTREAM}, false),
+    (LK.PL_qlf_put_double, Tuple{Float64, LK.IOSTREAM}, false),
+    (LK.mp_cpsign, Tuple{Int, Int}, false),
+    (LK.mpz_hdr_size, Tuple{Int}, false),
+    # LEFTROWS11 — the stream-reference writer
+    (LK.write_stream_ref, Tuple{LK.IOSTREAM, LK.stream_ref, Int}, false),
+    # zip archive seek (the NULL method), LEFTROWS3 cleanupForeign (its AllocCheck flag stays true), LEFTROWS7 the directory cache keys, LEFTROWS16 getVarFromStream
+    (LK.Sseek_zip_entry, Tuple{Nothing, Int64, Int}, false),
+    (LK.cleanupForeign, Tuple{}, true),
+    (LK.dir_key, Tuple{String, Int}, false),
+    (LK._stat_id, Tuple{String}, false),
+    (LK.getVarFromStream, Tuple{LK.IOSTREAM}, false),
     _manifest_lb2b(_M1)...,
     _manifest_lb2b(_M2)...,
     _manifest_lb2b(_M3)...,
@@ -6316,9 +6338,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._mpz_rootrem, Tuple{BigInt, Int}, false),
     (LK.ar_smallint, Tuple{LK.number}, false), (LK.pow64, Tuple{Int64, Int64}, true),
     (LK.mpz_to_int64, Tuple{BigInt}, false), (LK.mpz_to_uint64, Tuple{BigInt}, false),
-    (LK.mpz_init_set_si64, Tuple{Int64}, false), (LK.mpz_init_set_uint64, Tuple{UInt64}, false),
+    (LK.mpz_init_set_si64, Tuple{Int64}, false),
+    (LK.mpz_init_set_uint64, Tuple{UInt64}, false),
     (LK.mpz_init_max_uint, Tuple{Int}, false),
-    (LK.clearGMPNumber, Tuple{LK.number}, false), (LK.ensureWritableNumber, Tuple{LK.number}, false),
+    (LK.clearGMPNumber, Tuple{LK.number}, false),
+    (LK.ensureWritableNumber, Tuple{LK.number}, false),
     (LK.mpz_root, Tuple{BigInt, UInt64}, false),
     (LK.backSkipBlanks, Tuple{Vector{UInt8}, Int64, Int64}, false),
     (LK.backSkipUTF8, Tuple{Vector{UInt8}, Int64, Int64}, true),
@@ -6397,6 +6421,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.utf8_skip, Tuple{Vector{UInt8}, Int64, Int64}, true),
     (LK.utf8_strncmp, Tuple{Vector{UInt8}, Int64, Vector{UInt8}, Int64, Int64}, true),
     (LK._c_strlen, Tuple{Vector{UInt8}, Int64}, true),
+    (LK._c_strlen, Tuple{Vector{UInt8}}, true),    # the default-index method (i = 1)
     (LK._c_streq, Tuple{Vector{UInt8}, Int64, Vector{UInt8}, Int64}, true),
     (LK.store_string, Tuple{Vector{UInt8}}, false),
     (LK.remove_string, Tuple{Vector{UInt8}}, false),
