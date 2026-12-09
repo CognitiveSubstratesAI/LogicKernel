@@ -15,16 +15,20 @@
 # Q10 row cb11 of test_q10_swipl.jl (`open_null_stream(S), current_blob(S2, stream), S2 == S`, its `@test_broken` removed with this
 # step) and the attributed-variable row at27 of test_write_cells.jl (write_term/3 to a null stream, its `@test_broken` removed too). The
 # other files that name open_null_stream (test_blob.jl, test_tabling_tbl_sdg_upstream_swipl.jl) hold it in a swipl-only program or a comment.
+# ROW 4 (ids CR4-*): `'$break_pc'/3` (src/pl-comp.jl `pl_break_pc3_va`): KILL test/core_lang/test_break_pc_swipl.jl (rows p01-p08), the only
+# file that calls it (the library's prolog_breakpoints.pl and prolog_coverage.pl, its upstream callers, are not loaded by the kernel's tests).
 # The dispatch lines S_write, S_close_wrapped, S_has_seek and S_seek64 hold ahead of the added branches are not mutated here.
 NS = "test/core_text/test_null_stream_swipl.jl"
 Q10 = "test/core_lang/test_q10_swipl.jl"
 WC = "test/core_lang/test_write_cells.jl"
-TARGETS = [NS, Q10, WC]
+BP = "test/core_lang/test_break_pc_swipl.jl"
+NSTARGETS = [NS, Q10, WC]       # rows 1-2
+TARGETS = [NS, Q10, WC, BP]
 STREAM = "src/os/pl-stream.jl"
 FILE = "src/os/pl-file.jl"
 
 
-def m(id, old, new, targets=TARGETS, file=FILE, eq=None):
+def m(id, old, new, targets=NSTARGETS, file=FILE, eq=None):
     d = dict(id=id, file=file, old=old, new=new, targets=targets)
     if eq:
         d["equivalent"] = eq
@@ -77,3 +81,28 @@ MUTANTS = [
 ]
 # CR1-O6's `old` was counted: it occurs once in pl-file.jl (the `Snullfunctions` row is the only one with that return).
 # CR1-O1..O4 share one `old` (fine: one mutant per run, each old occurs once).
+
+COMP = "src/pl-comp.jl"
+MUTANTS += [
+    m("CR4-B1 break_pc: every instruction is a break-point (KILL BP p01, p02, p03: the offsets list)",
+      "        if (codeTable(op).flags & VIF_BREAK) != 0\n            if op == B_UNIFY_FIRSTVAR",
+      "        if true\n            if op == B_UNIFY_FIRSTVAR", targets=[BP], file=COMP),
+    m("CR4-B2 break_pc: a B_UNIFY_VAR run is not extended to its B_UNIFY_EXIT (KILL BP p02: 8-11 becomes a short range)",
+      "            if op == B_UNIFY_FIRSTVAR || op == B_UNIFY_VAR\n                while true",
+      "            if op == B_UNIFY_FIRSTVAR && op == B_UNIFY_VAR\n                while true", targets=[BP], file=COMP),
+    m("CR4-B3 break_pc: the redo context is one past the next instruction (KILL BP p01: the enumeration skips)",
+      "                return PL_retry(nextpc.pc - 1)              # ForeignRedoInt(nextpc - clause->codes)",
+      "                return PL_retry(nextpc.pc)                  # ForeignRedoInt(nextpc - clause->codes)", targets=[BP], file=COMP),
+    m("CR4-B4 break_pc: the start offset is 1-based (KILL BP p05, p06: 1-2 for 0-1)",
+      "            if PL_unify_integer(ld, A2, PC.pc - 1) &&",
+      "            if PL_unify_integer(ld, A2, PC.pc) &&", targets=[BP], file=COMP),
+    m("CR4-B5 break_pc: the end offset is 1-based (KILL BP p05, p06: 2 for 1)",
+      "                PL_unify_integer(ld, A3, nextpc.pc - 1)\n",
+      "                PL_unify_integer(ld, A3, nextpc.pc)\n", targets=[BP], file=COMP),
+    m("CR4-B6 break_pc: the first call starts at the second instruction (KILL BP p01: the 0-1 break-point is lost)",
+      "    PC = Code(clause, offset + 1)                           # PC = clause->codes + offset",
+      "    PC = Code(clause, offset + 2)                           # PC = clause->codes + offset", targets=[BP], file=COMP),
+    m("CR4-B7 break_pc: a non-reference fails instead of raising (KILL BP p08: the type_error)",
+      "    rc == 1 || return FFALSE                                # if ( PL_get_clref(A1, &clause) != true ) fail",
+      "    rc == 1 || (PL_clear_exception(ld); return FFALSE)      # if ( PL_get_clref(A1, &clause) != true ) fail", targets=[BP], file=COMP),
+]
