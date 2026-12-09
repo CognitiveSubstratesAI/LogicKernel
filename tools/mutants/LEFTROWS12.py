@@ -1,6 +1,6 @@
 # ORIGINAL: LEFTROWS12's mutant list — no swipl-devel counterpart.
 # tools/mutants/LEFTROWS12.py — the mutation battery of the LEFT-ROWS12 ports: `extern_indirect_no_shift` (src/pl-trie.jl, pl-indirect.c),
-# `functor_space` and its `statistics` caller (src/pl-funct.jl, src/pl-prims.jl, pl-funct.c:534), `needs_quotes` / `put_quoted_codes` and their
+# `cmp_leaf_r` (src/pl-bisim.jl, pl-bisim.c), `functor_space` and its `statistics` caller (src/pl-funct.jl, src/pl-prims.jl, pl-funct.c:534), `needs_quotes` / `put_quoted_codes` and their
 # wrappers (src/pl-write.jl, pl-write.c), `Sseek_zip_entry` (src/pl-zip.jl, pl-zip.c), `compareBagEntries` / `sort_expand` (src/os/pl-glob.jl,
 # os/pl-glob.c). Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as
 # CLAPROC2U.py): `id`, `file`, `old` (EXACTLY once in `file`), `new`, optional `equivalent` (the code reason) and `targets`. Killed by
@@ -11,6 +11,8 @@
 #     (a full device needs the file layer's test setup, test_q10_swipl.jl's `/dev/full` rows go through `$put_token`); they would survive.
 #   * `PL_canonicalise_text_ex(ld, txt) || return false` dropped: a list of codes and a string are already canonical in the rows.
 #   * `sort_expand`'s `< 0` as `<= 0`: `lt` strictness matters only for the order of ties, which qsort leaves undefined (upstream's too).
+#   * `cmp_leaf_r` (src/pl-bisim.jl, pl-bisim.c): listed as B1 (always CMP_LESS); the sort's use of it is also reached by every row with leaves in
+#     test_bisim_swipl.jl.
 # TARGETS (audit D-0238): every test file that exercises the mutated code. `unify walk` of the trie (pl-trie.c :3290) is reached by
 # test_trie_swipl.jl; `functor_space` by the statistics tests (test_sys_swipl.jl compares the keys' types, test_gc_stats_swipl.jl the
 # collector's); `needs_quotes` / `put_quoted_codes` are reached by no other test (not registered); `sort_expand` by `expand_file_name/2`'s
@@ -26,6 +28,8 @@ PR = "src/pl-prims.jl"
 WR = "src/pl-write.jl"
 ZI = "src/pl-zip.jl"
 GL = "src/os/pl-glob.jl"
+BI = "src/pl-bisim.jl"
+TARGETS_B = [T, "test/core_lang/test_bisim_swipl.jl"]
 MUTANTS = [
     dict(id="LEFTROWS12-I1 extern_indirect_no_shift answers the first value (KILL `extern_indirect_no_shift answers the value of a handle`)",
          file=TR, targets=TARGETS_IND,
@@ -145,4 +149,8 @@ MUTANTS = [
          file=GL, targets=TARGETS_G,
          old="    return sort(files; lt=(a, b) -> compareBagEntries(ld, a, b) < 0)",
          new="    return files"),
+    dict(id="LEFTROWS12-B1 cmp_leaf_r answers CMP_LESS for every pair (KILL `cmp_leaf_r is cmp_leaf on two leaf locations`, the sort in number_leaves)",
+         file=BI, targets=TARGETS_B,
+         old="function cmp_leaf_r(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int where {T}\n    return cmp_leaf(ld, ctx, a, b)",
+         new="function cmp_leaf_r(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int where {T}\n    return CMP_LESS"),
 ]
