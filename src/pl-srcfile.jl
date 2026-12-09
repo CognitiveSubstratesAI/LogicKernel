@@ -22,25 +22,60 @@
 "The magic generation a file being reloaded marks the clauses it may replace with (pl-srcfile.c `GEN_RELOAD`)."
 const GEN_RELOAD = GEN_MAX - gen_t(1)
 
+# PORT: pl-srcfile.c putSourceFileArray as putSourceFileArray!
+# DIVERGES: the array is a vector that grows by one (upstream's blocks of doubling size, allocated under `PL_LOCK(L_MISC)`), so a store at
+# `where == length + 1` appends; `NULL` cannot be stored in a `Vector{SourceFile}`: a store of `nothing` leaves the record that sits in the
+# slot, and a slot whose record's magic is not `SF_MAGIC` is a NULL slot (`indexToSourceFile`, `registerSourceFile!`: `destroySourceFile!`
+# has set the magic to `SF_MAGIC_DESTROYING` before it stores `nothing`, as upstream marks the file first). Second thread and GC: the vector
+# is written without a lock, so two threads that register a file at once can lose one (file-wide "no locks" divergence of this file); the
+# GC keeps a record alive for as long as the vector holds it.
+"Store `sf` (`nothing`: clear the slot) at index `where` of the database's file table (pl-srcfile.c)."
+function putSourceFileArray!(
+    gd::PL_global_data{T}, where::Integer, sf::Union{Nothing, SourceFile{T}}
+)::Nothing where {T}
+    sf === nothing && return nothing
+    if where == length(gd.files_array) + 1
+        push!(gd.files_array, sf)
+    else
+        gd.files_array[where] = sf
+    end
+    return nothing
+end
+
 # PORT: pl-srcfile.c registerSourceFile as registerSourceFile!
-# DIVERGES: the files are a vector, and no hole is ever made in it (no source file is destroyed), so
-# the first free index is the next one; `no_hole_before` is kept as upstream keeps it.
+# DIVERGES: the files are a vector; a slot is free when its record's magic is not `SF_MAGIC` (a destroyed file, see `putSourceFileArray!`)
+# and the vector is searched from `no_hole_before` as upstream searches its blocks; with no file destroyed the first free index is the
+# next one. The blocks of upstream's array are one vector, so `upto` is `highest` (`length + 1`) and the append index is computed from the length.
 "Give `sf` the first free index of the database's file table and enter it there (pl-srcfile.c)."
 function registerSourceFile!(gd::PL_global_data{T}, sf::SourceFile{T})::Nothing where {T}
     gd.files_no_hole_before == 0 && (gd.files_no_hole_before = 1)
-    push!(gd.files_array, sf)
-    sf.index = length(gd.files_array)
-    gd.files_no_hole_before = sf.index + 1
+    index = gd.files_no_hole_before
+    upto = highSourceFileIndex(gd)
+    while index < upto
+        if gd.files_array[index].magic != SF_MAGIC   # b[index] == NULL
+            sf.index = index
+            gd.files_array[index] = sf
+            gd.files_no_hole_before = index + 1
+            return nothing
+        end
+        index += 1
+    end
+    index = upto                                    # no hole: the first index past the last file
+    gd.files_no_hole_before = index + 1
+    sf.index = index
+    putSourceFileArray!(gd, index, sf)
     return nothing
 end
 
 # PORT: pl-srcfile.c indexToSourceFile
+# DIVERGES: a slot whose record's magic is not `SF_MAGIC` (a destroyed file) is a NULL slot: `nothing`.
 "The source file with index `index`, or `nothing` (pl-srcfile.c)."
 function indexToSourceFile(
     gd::PL_global_data{T}, index::Integer
 )::Union{Nothing, SourceFile{T}} where {T}
     (index > 0 && index <= length(gd.files_array)) || return nothing
-    return gd.files_array[index]
+    sf = gd.files_array[index]
+    return sf.magic == SF_MAGIC ? sf : nothing
 end
 
 # PORT: pl-srcfile.c lookupSourceFile_unlocked
@@ -92,7 +127,7 @@ end
 
 # PORT: pl-srcfile.c releaseSourceFile
 # DIVERGES (TEMPORARY, until LB6: destroySourceFile; audit D-0248): an unreferenced, empty file is NOT destroyed
-# (`destroySourceFile` and `clearSourceAdmin` are not ported), so this only counts: an empty file consulted once
+# (`destroySourceFile!` and `clearSourceAdmin` are ported since LEFTROWS13 but NOT called from here: the call changes the pinned answers below), so this only counts: an empty file consulted once
 # keeps load_count 1 and is listed by `$time_source_file` (swipl: no record; pinned in test_source_file_swipl.jl); a release with no reference — upstream
 # prints "Oops" and repairs the count — is raised as the internal error it is.
 "Drop a reference to `sf` (pl-srcfile.c)."
@@ -109,6 +144,132 @@ function releaseSourceFileNo(gd::PL_global_data, index::Integer)::Bool
     sf = indexToSourceFile(gd, index)
     sf === nothing && return true
     return releaseSourceFile(sf)
+end
+
+# PORT: pl-srcfile.c freeList as freeList!
+# DIVERGES: MEMORY: a list is a `Vector` (upstream's `ListCell` chain, each cell `freeHeap`ed): the vector is emptied and the GC owns the elements.
+# Second thread: no lock, as upstream (the caller holds the file's lock, `LOCKSRCFILE`).
+"Empty the list `lp` (pl-srcfile.c)."
+function freeList!(lp::Vector)::Nothing
+    isempty(lp) || empty!(lp)
+    return nothing
+end
+
+# PORT: pl-srcfile.c unallocSourceFile
+# DIVERGES: MEMORY: `freeHeap(sf)` is the GC's: the record stays in its slot of the file table with magic 0, which `indexToSourceFile`
+# reads as a NULL slot. No mutex to free (no threads). Second thread: a thread that still holds the record (a stale `acquireSourceFile`)
+# sees an empty file with magic 0, where in C it would read freed memory.
+"Release what a source file in the middle of being destroyed holds (pl-srcfile.c)."
+function unallocSourceFile(sf::SourceFile)::Nothing
+    if sf.magic == SF_MAGIC_DESTROYING
+        sf.magic = 0
+        freeList!(sf.procedures)
+        freeList!(sf.modules)
+    end
+    return nothing
+end
+
+# PORT: pl-srcfile.c freeSymbolSourceFile
+# DIVERGES: the table's `free_symbol` hook receives the value only (the key is unused upstream too, `(void)name`); the hook is called by
+# `cleanupSourceFiles!` for each entry (`destroyHTableWP`), the Dict has no hook.
+"Free a source file the table of files is destroyed with (pl-srcfile.c)."
+function freeSymbolSourceFile(sf::SourceFile)::Nothing
+    sf.magic == SF_MAGIC && (sf.magic = SF_MAGIC_DESTROYING)
+    unallocSourceFile(sf)
+    return nothing
+end
+
+# PORT: pl-srcfile.c cleanupSourceFileArray as cleanupSourceFileArray!
+# DIVERGES: MEMORY: the blocks are one vector, emptied (upstream frees each block with `PL_free`); `highest` is `length + 1`, so emptying sets it to 1
+# where upstream sets 0 (an empty vector has no index 0 either way).
+"Forget every slot of the database's file table (pl-srcfile.c)."
+function cleanupSourceFileArray!(gd::PL_global_data)::Nothing
+    empty!(gd.files_array)
+    return nothing
+end
+
+# PORT: pl-srcfile.c cleanupSourceFiles as cleanupSourceFiles!
+# DIVERGES: `files_table` is a field made with the database, never NULL: its entries are freed one by one (`destroyHTableWP` calls
+# `free_symbol` for each) and the Dict is emptied; `no_hole_before` is reset to 1, where upstream's next `lookupSourceFile_unlocked`
+# makes a new table and sets it. MEMORY: the GC frees the records. Second thread: the table is emptied without a lock, so a thread
+# that looks a file up while the database is cleaned up may still get the old record (magic 0, no procedures).
+"Destroy the database's table of source files and its array (pl-srcfile.c)."
+function cleanupSourceFiles!(gd::PL_global_data)::Nothing
+    for sf in values(gd.files_table)
+        freeSymbolSourceFile(sf)
+    end
+    empty!(gd.files_table)
+    gd.files_no_hole_before = 1
+
+    cleanupSourceFileArray!(gd)
+    return nothing
+end
+
+# PORT: pl-srcfile.c clearSourceAdmin
+# DIVERGES: the database and the local data are arguments; `startCritical`/`endCritical` (blocking signals around the call) are not ported
+# (the kernel has no signal handling, as `sig_atomic/1`, src/pl-pro.jl), so `rc` is the call's own result; the procedure is looked up in
+# `system` on each call (`_PL_predicate` caches it in `GD->procedures.clear_source_admin1`). Second thread: runs on the calling thread's engine
+# `ld`, as upstream's `GET_LD`.
+"Call `system:'\$clear_source_admin'(Name)`, which updates the dynamic predicates of the source administration (pl-srcfile.c)."
+function clearSourceAdmin(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf_name::T
+)::Bool where {T}
+    gd.halt_cleaning == CLN_DATA && return true
+
+    pred = lookupProcedure(mk_sym(T, Symbol("\$clear_source_admin")), 1, MODULE_system(gd))
+    rc = false
+    fid = PL_open_foreign_frame(ld)
+    if fid != 0
+        name = PL_new_term_ref(ld)
+
+        PL_put_atom(ld, name, sf_name)
+        rc = PL_call_predicate(gd, ld, MODULE_system(gd), PL_Q_NODEBUG, pred, name)
+
+        PL_discard_foreign_frame(ld, fid)
+    end
+
+    return rc
+end
+
+# PORT: pl-srcfile.c destroySourceFile as destroySourceFile!
+# DIVERGES: the database is an argument; the file's atom is returned as the word `T` (upstream: `atom_t`, 0 for "not destroyed" = `nothing`);
+# `assert(f)` on the table entry is not kept (upstream: debug only); the slot is made NULL through the magic (`putSourceFileArray!`).
+# Second thread: no lock (upstream: the caller holds `L_SRCFILE`), so two threads that release the last reference at once can both
+# pass the magic test; the GC keeps the record alive for a thread that still holds it.
+"Remove `sf` from the database's file table; its name, or `nothing` when `sf` was not live (pl-srcfile.c)."
+function destroySourceFile!(
+    gd::PL_global_data{T}, sf::SourceFile{T}
+)::Union{Nothing, T} where {T}
+    if sf.magic == SF_MAGIC
+        sf.magic = SF_MAGIC_DESTROYING
+        delete!(gd.files_table, sym_key(sf.name))
+        name = sf.name
+        putSourceFileArray!(gd, sf.index, nothing)
+        gd.files_no_hole_before > sf.index && (gd.files_no_hole_before = sf.index)
+        unallocSourceFile(sf)
+
+        return name
+    end
+
+    return nothing
+end
+
+# PORT: pl-srcfile.c LOCKSRCFILE
+# DIVERGES: THREAD: no mutex (`countingMutexLock(sf->mutex)`, `O_PLMT` only): the reference is counted and nothing else. Second thread:
+# two threads that walk or change one file's procedures at once are not excluded (file-wide "no locks" divergence); the GC keeps the file alive.
+"Reference `sf` for the time its procedures and modules are changed (pl-srcfile.c)."
+function LOCKSRCFILE(sf::SourceFile)::Nothing
+    acquireSourceFile(sf)
+    return nothing
+end
+
+# PORT: pl-srcfile.c UNLOCKSRCFILE
+# DIVERGES: THREAD: no mutex (`countingMutexUnlock(sf->mutex)`, `O_PLMT` only). Second thread: as `LOCKSRCFILE`. The result of
+# `releaseSourceFile` is dropped, as upstream's `void` function drops it.
+"Release the reference `LOCKSRCFILE` took (pl-srcfile.c)."
+function UNLOCKSRCFILE(sf::SourceFile)::Nothing
+    releaseSourceFile(sf)
+    return nothing
 end
 
 # PORT: pl-srcfile.c hasProcedureSourceFile
