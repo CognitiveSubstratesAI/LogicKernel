@@ -106,3 +106,40 @@ MUTANTS += [
       "    rc == 1 || return FFALSE                                # if ( PL_get_clref(A1, &clause) != true ) fail",
       "    rc == 1 || (PL_clear_exception(ld); return FFALSE)      # if ( PL_get_clref(A1, &clause) != true ) fail", targets=[BP], file=COMP),
 ]
+
+# ROW 5 (ids CR5-*): `setTheme` (src/os/pl-prologflag.jl; pl-prologflag.c:957-983) and the `theme` arm of set_flag_value. KILL
+# test/core_lang/test_set_theme_swipl.jl (rows th01-th16 and the boot-session testset). TARGETS (audit D-0238): that file, and
+# test_set_flag_swipl.jl, whose generic flag rows go through the same set_flag_value (its `theme` refusal row is removed with this step).
+TH = "test/core_lang/test_set_theme_swipl.jl"
+SF = "test/core_lang/test_set_flag_swipl.jl"
+PF = "src/os/pl-prologflag.jl"
+THTARGETS = [TH, SF]
+MUTANTS += [
+    m("CR5-T1 setTheme: an unchanged atom calls the hook again (KILL TH th02, th04: the record holds a second entry)",
+      "    sym_key(a) == sym_key(f.a) && return true\n",
+      "    false && return true\n", targets=THTARGETS, file=PF),
+    m("CR5-T2 setTheme: the boot session calls the hook (KILL TH boot-session testset: the record holds zz_th_boot)",
+      "    if !gd.bootsession\n        pred = lookupProcedure(\n            mk_sym(T, :theme_changed)",
+      "    if true\n        pred = lookupProcedure(\n            mk_sym(T, :theme_changed)", targets=THTARGETS, file=PF),
+    m("CR5-T3 setTheme: the value is never stored (KILL TH th01, th03: the flag stays default)",
+      "    lock_shared_value(f)\n    set_flag_atom(f, a)\n    unlock_shared_value(f)\n",
+      "    lock_shared_value(f)\n    unlock_shared_value(f)\n", targets=THTARGETS, file=PF),
+    m("CR5-T4 setTheme: a raising hook still stores the value (KILL TH th06: the flag is zz_th_boom, th07)",
+      "        PL_close_foreign_frame(ld, fid)\n        rc || return false\n",
+      "        PL_close_foreign_frame(ld, fid)\n        rc || nothing\n", targets=THTARGETS, file=PF),
+    m("CR5-T5 setTheme: the hook gets the old value (KILL TH th03, th05, th14: the record holds default)",
+      "        rc = PL_put_atom(ld, av, a) &&",
+      "        rc = PL_put_atom(ld, av, f.a) &&", targets=THTARGETS, file=PF),
+    m("CR5-T6 setTheme: theme_changed/2 instead of /1 (KILL TH th03: existence_error for the undefined predicate)",
+      "            mk_sym(T, :theme_changed), 1, lookupModule(gd, mk_sym(T, Symbol(\"\\$toplevel\")))",
+      "            mk_sym(T, :theme_changed), 2, lookupModule(gd, mk_sym(T, Symbol(\"\\$toplevel\")))", targets=THTARGETS, file=PF),
+    m("CR5-T7 setTheme: the hook is looked up in `$autoload` (KILL TH th03: existence_error for the undefined predicate)",
+      "            mk_sym(T, :theme_changed), 1, lookupModule(gd, mk_sym(T, Symbol(\"\\$toplevel\")))",
+      "            mk_sym(T, :theme_changed), 1, lookupModule(gd, mk_sym(T, Symbol(\"\\$autoload\")))", targets=THTARGETS, file=PF),
+    m("CR5-T8 set_flag_value theme arm: falls through to `f.a = a` after setTheme (the same store a second time)",
+      "            return setTheme(gd, ld, f, a)                   # stores the value itself (pl-prologflag.c)\n",
+      "            setTheme(gd, ld, f, a) || return false\n", targets=THTARGETS, file=PF,
+      eq="setTheme has stored `a` through set_flag_atom (f.a = a) before it returns true, so the `f.a = a` after the if-chain repeats the store of the same atom; the observable state and the answer are the same"),
+]
+
+TARGETS = TARGETS + [TH, SF]       # row 5 (CR5-*): the baseline runs each target on the unmutated tree
