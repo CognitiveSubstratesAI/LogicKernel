@@ -14,8 +14,7 @@
 #   * cleanupExpand!'s caller: there is none (the shutdown path is not ported); only OD runs it, directly (mutants D26, D27).
 #   * the PL_global_data field `os_dir_table` and the struct `canonical_dir` (src/pl-global.jl): a field type is not a behaviour.
 #   * the debug messages upstream prints (MSG_OS_DIR): not ported.
-# EQUIVALENT (declared, with the code reason): D25 (the assert only guards an invariant), D30 (the id test is a shortcut: both arms end
-#   with the entry at the stat ids and `true`), D40 (name == canonical text means path == d.canonical), D45 (e == 0 only for the root "/"
+# EQUIVALENT (declared, with the code reason): D25 (the assert only guards an invariant), D40 (name == canonical text means path == d.canonical), D45 (e == 0 only for the root "/"
 #   or a one-byte name: the recursion on "" stat-fails and gives the same canonical).
 # TARGETS (audit D-0238): every mutant lists every test file that exercises its mutated code (callers read 2026-12-08):
 #   * canonicalisePath is reached through AbsoluteFile (src/os/pl-os.jl: PL_FILE_ABSOLUTE of PL_get_file_name has no src caller; the
@@ -41,9 +40,9 @@ PO = "src/os/pl-os.jl"
 PS = "src/pl-setup.jl"
 MUTANTS = [
     # ── OS_DIR_TABLE_SIZE, _stat_id, dir_key ──
-    dict(id="LRD-D1 dir_key masks with `size`, not `size - 1` (KILL OD dir_key rows: `0 <= k < 32` and `== hash & 31`)", file=PO, targets=DC,
+    dict(id="LRD-D1 dir_key masks with `size - 2`, not `size - 1` (KILL OD dir_key rows: `== hash & 31`; `size` itself indexes bucket 33 at boot: no verdict)", file=PO, targets=DC,
          old="    return Int(k & UInt32(size - 1))\n",
-         new="    return Int(k & UInt32(size))\n"),
+         new="    return Int(k & UInt32(size - 2))\n"),
     dict(id="LRD-D2 dir_key hashes with seed 0 (KILL OD dir_key row over 60 names: `== MurmurHashAligned2(.., MURMUR_SEED) & 31`)", file=PO, targets=DC,
          old="MurmurHashAligned2(codeunits(name), ncodeunits(name), MURMUR_SEED)",
          new="MurmurHashAligned2(codeunits(name), ncodeunits(name), UInt32(0))"),
@@ -63,15 +62,15 @@ MUTANTS = [
          old="(st.device, st.inode) : nothing",
          new="(st.inode, st.device) : nothing"),
     # ── lookupCanonicalDir, lookupCanonicalDirFromId ──
-    dict(id="LRD-D8 lookupCanonicalDir answers nothing on a non-empty table (KILL OD `lookupCanonicalDir(gd, \"/a\") === d1`)", file=PO, targets=DC,
+    dict(id="LRD-D8 lookupCanonicalDir answers nothing on a non-empty table (KILL OD `lookupCanonicalDir(gd, \"/a\") === d1`; `isempty` for `!isempty` made dir_key of size 0 raise at boot: no verdict)", file=PO, targets=DC,
          old="    if !isempty(tab)\n",
-         new="    if isempty(tab)\n"),
+         new="    if false\n"),
     dict(id="LRD-D9 lookupCanonicalDir answers the entry of ANOTHER name (KILL OD `lookupCanonicalDir(gd, \"/a\") === d1` and `\"/b\" === nothing`)", file=PO, targets=DC,
          old="cd.name == name && return cd",
          new="cd.name != name && return cd"),
-    dict(id="LRD-D10 lookupCanonicalDir reads the bucket one further (KILL OD `lookupCanonicalDir(gd, \"/a\") === d1`)", file=PO, targets=DC,
+    dict(id="LRD-D10 lookupCanonicalDir reads the next bucket, wrapping at the end (KILL OD `lookupCanonicalDir(gd, \"/a\") === d1`; `+ 2` indexed bucket 33 at boot: no verdict)", file=PO, targets=DC,
          old="        for cd in tab[dir_key(name, length(tab)) + 1]\n",
-         new="        for cd in tab[dir_key(name, length(tab)) + 2]\n"),
+         new="        for cd in tab[mod(dir_key(name, length(tab)) + 1, length(tab)) + 1]\n"),
     dict(id="LRD-D11 lookupCanonicalDirFromId matches inode OR device (KILL OD `lookupCanonicalDirFromId(gd, 7, 8) === nothing`)", file=PO, targets=DC,
          old="dn.inode == inode && dn.device == device && return dn",
          new="(dn.inode == inode || dn.device == device) && return dn"),
@@ -91,9 +90,8 @@ MUTANTS = [
     dict(id="LRD-D16 the first entry makes 31 buckets (KILL OD `length(gd.os_dir_table) == 32`)", file=PO, targets=DC,
          old="        for _ in 1:OS_DIR_TABLE_SIZE\n",
          new="        for _ in 1:(OS_DIR_TABLE_SIZE - 1)\n"),
-    dict(id="LRD-D17 createCanonicalDir never makes the table (KILL OD: the first createCanonicalDir raises, dir_key of size 0)", file=PO, targets=DC,
-         old="    if isempty(tab)\n        for _ in",
-         new="    if false\n        for _ in"),
+    # LRD-D17 (createCanonicalDir never makes the table) REMOVED as NO VERDICT (dir_key of size 0 raises at boot) and dominated by LRD-D16 and
+    # LRD-D4, the other mutants of the table's creation site (the number of buckets: KILL OD `length(gd.os_dir_table) == 32`).
     dict(id="LRD-D18 createCanonicalDir appends to the chain (KILL OD chain row: `bucket[1] === dc`)", file=PO, targets=DC,
          old="    pushfirst!(tab[dir_key(name, length(tab)) + 1], cd)\n",
          new="    push!(tab[dir_key(name, length(tab)) + 1], cd)\n"),
@@ -135,8 +133,7 @@ MUTANTS = [
          new="        d.inode = d.inode"),
     dict(id="LRD-D30 verify_entry updates when the ids differ in BOTH (|| for &&)", file=PO, targets=DC,
          old="        if d.inode == id[2] && d.device == id[1]\n",
-         new="        if d.inode == id[2] || d.device == id[1]\n",
-         equivalent="src/os/pl-os.jl:137-143 the test is a shortcut: when the ids differ in one or both the two assignments store the stat ids, when they agree they store the same values: either way the entry ends at the stat ids and the answer is `true` (upstream pl-os.c:1283-1291, the same shape)"),
+         new="        if d.inode == id[2] || d.device == id[1]\n"),    # NOT equivalent: caught by OD canonicalisePath, a re-pointed link (test_os_dir_cache.jl:122), battery STACK-LANES1 run 48329978786
     dict(id="LRD-D31 verify_entry keeps the old device (KILL OD verify_entry row `(e2.device, e2.inode) == (st.device, st.inode)`)", file=PO, targets=DC,
          old="        d.device = id[1]\n",
          new="        d.device = d.device\n"),
@@ -162,9 +159,9 @@ MUTANTS = [
     dict(id="LRD-D38 canonicaliseDir_sync answers the path as written for an entry found by id (KILL OD canonicaliseDir row `canonicaliseDir(b/link) == b/real`, sequence 1 `link2/sub/x`)", file=PO, targets=DC,
          old="return d.canonical",
          new="return path"),
-    dict(id="LRD-D39 canonicaliseDir_sync starts the scan past the last byte (KILL every OD row that reaches it: BoundsError)", file=PO, targets=DC,
+    dict(id="LRD-D39 canonicaliseDir_sync starts the scan at the first byte, so the parent is always the root (KILL OD canonicaliseDir rows through a link: `canonicaliseDir(b/link) == b/real`, sequence 1 `link2/sub/x`; `e = length(b)` raised BoundsError at boot: no verdict)", file=PO, targets=DC,
          old="        e = length(b) - 1\n        while b[e + 1]",
-         new="        e = length(b)\n        while b[e + 1]"),
+         new="        e = min(length(b) - 1, 1)\n        while b[e + 1]"),
     dict(id="LRD-D40 canonicaliseDir_sync answers the canonical name even when it is the name", file=PO, targets=DC,
          old="        return d.name != d.canonical ? d.canonical : path\n",
          new="        return d.canonical\n",
@@ -198,12 +195,11 @@ MUTANTS = [
          old="            createCanonicalDir(gd, path, path, id[1], id[2])\n",
          new="            createCanonicalDir(gd, path, path, id[2], id[1])\n"),
     # ── canonicaliseDir (the lock) ──
-    dict(id="LRD-D50 canonicaliseDir does not take L_OSDIR (KILL OD canonicaliseDir row: countingMutexUnlock asserts, and `m.count == c0 + 1`)", file=PO, targets=DC,
-         old="    PL_LOCK(gd, L_OSDIR)\n    try\n",
-         new="    try\n"),
-    dict(id="LRD-D51 canonicaliseDir does not release L_OSDIR (KILL OD canonicaliseDir row: `holdsLock(gd, L_OSDIR) == false`)", file=PO, targets=DC,
-         old="        PL_UNLOCK(gd, L_OSDIR)\n",
-         new="        nothing\n"),
+    dict(id="LRD-D50 canonicaliseDir takes no L_OSDIR at all, neither lock nor unlock (KILL OD canonicaliseDir row `m.count == c0 + 1`; only the lock dropped: the unlock asserts at boot, no verdict)", file=PO, targets=DC,
+         old="    PL_LOCK(gd, L_OSDIR)\n    try\n        return canonicaliseDir_sync(gd, path)\n    finally\n        PL_UNLOCK(gd, L_OSDIR)\n    end\n",
+         new="    return canonicaliseDir_sync(gd, path)\n"),
+    # LRD-D51 (canonicaliseDir does not release L_OSDIR) REMOVED as NO VERDICT (the next canonicaliseDir at boot finds L_OSDIR locked by
+    # this task) and dominated by LRD-D50, the other mutant of the same lock pair (the lock dropped whole).
     # ── initExpand! ──
     dict(id="LRD-D52 initExpand! keeps the cached working directory (KILL OD initExpand! row: `paths_CWDdir == \"\"` after \"/stale/\")", file=PO, targets=BOOT,
          old="    gd.paths_CWDdir = \"\"\n    cpaths = getenv3(\"CANONICAL_PATHS\")\n",
