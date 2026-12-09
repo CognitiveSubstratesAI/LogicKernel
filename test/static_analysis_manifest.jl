@@ -2231,6 +2231,9 @@ function _manifest_index(T)
         (LK._vm_functor, Tuple{LD, Symbol, Int}, false),
         (LK.debug_yield, Tuple{LD, Int}, false),                               # SMALLGAP5
         (LK.is_yieled_exception, Tuple{LD, Int}, false),                       # SMALLGAP5 (needs wakeup_state_exception, SMALLGAP3)
+        (LK.loffset, Tuple{Int}, true),                             # LEFTROWS18
+        (LK.chp_chars, Tuple{GD, LD, Int}, false),                  # LEFTROWS18
+        (LK.dbgRedoFrame, Tuple{LD, Int, LK.choice_type}, false),   # LEFTROWS18
         (LK.queryOfFrame, Tuple{LD, Int}, true), (LK.parentFrame, Tuple{LD, Int}, true),
         (LK.setLTop!, Tuple{LD, Int}, true),
         # (L1c: a store may copy a compound onto the stack — the cold import allocates)
