@@ -402,6 +402,22 @@ function PL_get_stream_from_blob(
     return get_stream_handle(ld, a, myflags)
 end
 
+# PORT: pl-file.c PL_get_stream
+# DIVERGES: the stream or `nothing` is the result (upstream: a `bool` and `IOSTREAM **s`); `flags` are the `SIO_*` the
+# FLI takes (as `PL_get_stream_from_blob`); no lock to release.
+"The stream the term `t` names, as the `SIO_*` `flags` ask, or `nothing` with the error raised (pl-file.c)."
+function PL_get_stream(
+    ld::PL_local_data{T}, t::term_t, flags::UInt32
+)::Union{Nothing, IOSTREAM} where {T}
+    a = PL_get_atom(ld, t)
+    if a === nothing
+        not_a_stream(ld, t, Int(flags))
+        return nothing
+    end
+
+    return PL_get_stream_from_blob(ld, a, flags)
+end
+
 # PORT: pl-file.c checkStreamType
 # DIVERGES: returns the error's type (`binary_stream`, `text_stream`), or `nothing` when `s` is of
 # the type wanted, where upstream returns a Boolean and writes the type through `error`.
@@ -623,6 +639,16 @@ function releaseStream(s::IOSTREAM)::Bool
     return true
 end
 
+# PORT: pl-file.c tryGetStream
+# DIVERGES: no lock: `StryLock(s) == 0` always holds, so the second `SIO_CMAGIC` test (a close by another thread
+# between the magic test and the lock) cannot be true and is left out; `s` may be `nothing` (upstream: NULL).
+"The stream `s` if it is open, else `nothing`; upstream locks it without waiting (pl-file.c)."
+function tryGetStream(s::Union{Nothing, IOSTREAM})::Union{Nothing, IOSTREAM}
+    (s !== nothing && s.magic == SIO_MAGIC) && return s
+
+    return nothing
+end
+
 # PORT: pl-file.c streamStatus
 "Whether `s` is free of errors and its release succeeds; an error recorded on it is raised (pl-file.c)."
 function streamStatus(ld::PL_local_data, s::IOSTREAM)::Bool
@@ -639,6 +665,44 @@ end
 function PL_release_stream_noerror(ld::PL_local_data, s::IOSTREAM)::Bool
     releaseStream(s) || PL_clear_exception(ld)
     return true
+end
+
+# PORT: pl-file.c closeFiles
+# DIVERGES: `newTableEnumPP(streamContext)` is a copy of the live entries of `PL_global_data.stream_table`, taken first
+# (a stream closed meanwhile is skipped by `tryGetStream`), as `$streams_properties` below; `exception_term` is
+# `PL_exception(ld, 0)`; `printMessage` takes the message term (`close_on_abort(Stream)` is built with `_message_term`
+# where upstream's `PL_FUNCTOR` argument list builds it).
+"Close all streams (`all`), or all that are not `SIO_NOCLOSE`, reporting but ignoring errors (pl-file.c)."
+function closeFiles(ld::PL_local_data, all::Bool)::Nothing
+    gd = _query_gd(ld)
+    streams = IOSTREAM[s for s in gd.stream_table if s !== nothing]
+
+    for s in streams
+        if all || (s.flags & SIO_NOCLOSE) == 0
+            s2 = tryGetStream(s)
+
+            if s2 !== nothing
+                if !all
+                    t = PL_new_term_ref(ld)
+
+                    PL_unify_stream_or_alias(ld, t, s2)
+                    if !printMessage(ld, :informational, _message_term(ld, :close_on_abort, t))
+                        PL_clear_exception(ld)
+                    end
+                    PL_reset_term_refs(ld, t)
+                end
+
+                if !closeStream(ld, s2)
+                    ex = PL_exception(ld, 0)
+                    if ex != 0
+                        printMessage(ld, :warning, ex)      # rc is not checked
+                        PL_clear_exception(ld)
+                    end
+                end
+            end
+        end
+    end
+    return nothing
 end
 
 # ── stream blobs (pl-file.c), since R2's S1 ─────────────────────────────────────────────────────
@@ -689,6 +753,57 @@ end
 function _stream_of(gd::PL_global_data, serial::Int)::Union{Nothing, IOSTREAM}
     return 1 <= serial <= length(gd.stream_table) ? gd.stream_table[serial] : nothing
 end
+
+# PORT: pl-file.c write_stream_ref
+# DIVERGES: NOT CALLED: `stream_blob` (`PL_blob_t`) has no `write` hook, `write` (pl-write.jl) prints `<stream>(0x…)` itself; the
+# `%p` of each stream is its number in the table (`stream_ref`), in hex with `0x` as `%p` prints; `s` is the output stream
+# (`Sfprintf` is `Sfputs`); `aref`'s payload is `ref`; `flags` is unused, as upstream.
+"Write the stream blob `ref` as `<stream>(0x…)` or `<stream>(0x…,0x…)` to `s` (pl-file.c `write_stream_ref`); true."
+function write_stream_ref(s::IOSTREAM, ref::stream_ref, flags::Int)::Bool
+    hex(n::Int) = "0x" * string(n; base = 16)
+    text = if ref.read != 0 && ref.write != 0
+        "<stream>(" * hex(ref.read) * "," * hex(ref.write) * ")"
+    elseif ref.read != 0
+        "<stream>(" * hex(ref.read) * ")"
+    else
+        "<stream>(" * hex(ref.write) * ")"
+    end
+    Sfputs(Vector{UInt8}(codeunits(text)), s)
+    return true
+end
+
+# PORT: pl-file.c acquire_stream_ref
+# DIVERGES: NOT CALLED (`stream_blob` has no `acquire` hook, no atom GC); `ref` is the blob's `stream_ref` and the
+# streams are found by their table numbers (`_stream_of`); a number with no live stream is skipped.
+"Take a reference on each stream the blob `ref` holds (pl-file.c `acquire_stream_ref`)."
+function acquire_stream_ref(gd::PL_global_data, ref::stream_ref)::Nothing
+    if ref.read != 0
+        s = _stream_of(gd, ref.read)
+        s === nothing || Sacquire(s)
+    end
+    if ref.write != 0
+        s = _stream_of(gd, ref.write)
+        s === nothing || Sacquire(s)
+    end
+    return nothing
+end
+
+# PORT: pl-file.c save_stream_ref
+# DIVERGES: NOT CALLED (no `save` hook, no saved states of blobs); `fd` is unused, as upstream; `%p` is the table number (hex, `0x`).
+"Refuse to save the stream blob `ref`: a warning, and false (pl-file.c `save_stream_ref`)."
+function save_stream_ref(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, ref::stream_ref
+)::Bool where {T}
+    hex(n::Int) = "0x" * string(n; base = 16)
+    return PL_warningX(
+        gd, ld, "Cannot save reference to <stream>(" * hex(ref.read) * "," * hex(ref.write) * ")"
+    )
+end
+
+# PORT: pl-file.c load_stream_ref
+# DIVERGES: NOT CALLED (no `load` hook); `fd` is unused and left out, the atom is a term of type `T`.
+"The atom a loaded stream blob becomes: `<saved-stream-ref>` (pl-file.c `load_stream_ref`)."
+load_stream_ref(::PL_local_data{T}) where {T} = mk_sym(T, Symbol("<saved-stream-ref>"))
 
 # PORT: pl-file.c getStreamContext
 # DIVERGES: the context is the stream's entry in the database's table (`PL_global_data.stream_table`;
@@ -2395,6 +2510,48 @@ function pl_skip2_va(
     return skip(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
+# PORT: pl-file.c get_nonblank
+# DIVERGES: no lock (`releaseStream` is the write-out step only).
+"Read the next non-blank character code of the input stream `in` names (0: the current input) and unify it with `chr`; -1 at its end (pl-file.c)."
+function get_nonblank(ld::PL_local_data, in::term_t, chr::term_t)::Bool
+    s = getTextInputStream(ld, in)
+    if s !== nothing
+        while true
+            c = Sgetcode(s)
+
+            if c == EOF
+                PL_unify_integer(ld, chr, -1) || return false
+                return streamStatus(ld, s)
+            end
+
+            if !isBlankW(c)
+                releaseStream(s)
+                return PL_unify_integer(ld, chr, c)
+            end
+        end
+    end
+
+    return false
+end
+
+# PORT: pl-file.c get2 as pl_get2_va
+# (PRED_IMPL("get", 2, get2, 0)) — pl-file.c:3731-3735. UNREGISTERED: the boot-image pin step adds the PL_extension row.
+"`get(+Stream, -Code)`: read the next non-blank character code of `Stream`; -1 at its end (pl-file.c)."
+function pl_get2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return get_nonblank(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c get1 as pl_get1_va
+# (PRED_IMPL("get", 1, get1, 0)) — pl-file.c:3723-3727. UNREGISTERED: as `pl_get2_va`.
+"`get(-Code)`: read the next non-blank character code of the current input (pl-file.c)."
+function pl_get1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return get_nonblank(ld, 0, PL__t0) ? FTRUE : FFALSE
+end
+
 # PORT: pl-file.c Sgetcode_intr
 # DIVERGES: no `EINTR` loop (a Julia read is not interrupted by a signal): one `Sgetcode`, then `Sclearerr`.
 function Sgetcode_intr(s::IOSTREAM)::Int
@@ -3661,6 +3818,75 @@ function getIOStreams(
     error.flags |= SIO_NBUF
 
     return (in, out, error)
+end
+
+# PORT: pl-file.c sys_io_stream
+# DIVERGES: `Sfileno(s)` is `_std_fileno` (the descriptor of a standard stream, -1 for any other: the stream has no `fileno`
+# field); `ref` is the standard stream the caller compares with (`Sinput`, `Soutput`, `Serror`); upstream's comma expression
+# `PL_domain_error(..), -1` is the error and -1. Only `set_system_IO/3` calls it, which is NOT PORTED (it `dup2`s descriptors).
+"The file descriptor of `s`, or -1 with `domain_error(file_stream, T)` raised unless `s` is `ref` (pl-file.c)."
+function sys_io_stream(
+    ld::PL_local_data{T}, s::IOSTREAM, ref::IOSTREAM, t::term_t
+)::Int where {T}
+    fd = _std_fileno(ld, s)
+
+    if s !== ref && fd < 0
+        PL_error(ld, "", 0, "", ERR_DOMAIN, mk_sym(T, :file_stream), t)
+        return -1
+    end
+
+    return fd
+end
+
+# PORT: pl-file.c size_stream
+# DIVERGES: the stream is `term_stream_handle(SH_ERRORS|SH_ALIAS|SH_NOPAIR)` (`PL_get_stream_handle`); `PL_release_stream` is
+# `streamStatus`; the error is `permission_error(reposition, stream, A1)` (`_PL_permission_error`). UNREGISTERED:
+# `$size_stream/2` is added by the boot-image pin step.
+"`'\$size_stream'(+Stream, -Size)`: the size of the data object of `Stream`; a permission error if it has none (pl-file.c)."
+function size_stream(ld::PL_local_data{T}, A1::term_t, A2::term_t)::Bool where {T}
+    s = term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS | SH_NOPAIR)
+    s === nothing && return false
+    sz = Ssize(s)
+    streamStatus(ld, s) || return false
+
+    sz >= 0 && return PL_unify_int64(ld, A2, sz)
+
+    return _PL_permission_error(ld, :reposition, :stream, A1)
+end
+
+# PORT: pl-file.c size_stream as pl_size_stream2_va
+# (PRED_IMPL("\$size_stream", 2, size_stream, 0)) — pl-file.c:6435-6451. UNREGISTERED: as `size_stream`.
+function pl_size_stream2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return size_stream(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c readLine
+# DIVERGES: no terminal modes (`PushTty`/`PopTty` with `TTY_RAW`: no ttys, see pl-read.jl's `PushTty` note), no `Slock`/`Sunlock`;
+# `buffer` is a Vector of the bytes read so far which the line is appended to (upstream: a `char *` it writes at `strlen`,
+# ended with EOS: here nothing is appended for it); `(char)c` is `c % UInt8`. Its only caller upstream is the tracer.
+"Read a line from `in` into `buffer` with the editing keys, echoing to `out`; false at the end of the file (pl-file.c)."
+function readLine(
+    ld::PL_local_data, in::IOSTREAM, out::IOSTREAM, buffer::Vector{UInt8}
+)::Bool
+    while true                                      # buf = &buffer[strlen(buffer)]: the end of `buffer`
+        Sflush(out)
+
+        c = Sgetcode_intr(in)
+        if c == Int('\n') || c == Int('\r') || c == EOF
+            return c != EOF
+        elseif c == Int('\b') || c == 127           # DEL
+            if truePrologFlag(ld, PLFLAG_TTY_CONTROL) && length(buffer) > 0      # buf > buffer
+                Sfputs(UInt8[0x08, 0x20, 0x08], out)    # "\b \b"
+                pop!(buffer)
+                continue
+            end
+        end
+
+        truePrologFlag(ld, PLFLAG_TTY_CONTROL) && Sputcode(c, out)
+        push!(buffer, c % UInt8)
+    end
 end
 
 # PORT: pl-file.c pushOutputContext

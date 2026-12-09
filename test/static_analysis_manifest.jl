@@ -1500,6 +1500,7 @@ function _manifest_index(T)
         (LK.check_stream_mode, Tuple{LD, T, LK.IOSTREAM, Int64}, false),
         (LK.get_stream_handle, Tuple{LD, T, Int64}, false),
         (LK.PL_get_stream_from_blob, Tuple{LD, T, UInt32}, false),
+        (LK.PL_get_stream, Tuple{LD, Int64, UInt32}, false),                 # LEFTROWS11
         (LK.checkStreamType, Tuple{LD, Int64, LK.IOSTREAM}, false),
         (LK.getOutputStream, Tuple{LD, Int64, Int64}, false),
         (LK.getTextOutputStream, Tuple{LD, Int64}, false),
@@ -1581,6 +1582,8 @@ function _manifest_index(T)
         (LK.PL_current_input, Tuple{LD}, false),
         (LK.PL_current_output, Tuple{LD}, false),
         (LK.PL_release_stream_noerror, Tuple{LD, LK.IOSTREAM}, false),
+        (LK.tryGetStream, Tuple{LK.IOSTREAM}, false),                         # LEFTROWS11
+        (LK.closeFiles, Tuple{LD, Bool}, false),
         (LK.PL_atom_to_encoding, Tuple{T}, false),
         (LK.bad_encoding, Tuple{LD, String, T}, false),
         (LK.newline_domain_error, Tuple{LD, T, String}, false),                # BP2 (upstream cd67bb35e)
@@ -3205,6 +3208,11 @@ function _manifest_index(T)
         (LK.pl_put2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_put1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.get_byte2, Tuple{LD, Int64, Int64}, false),
+        (LK.get_nonblank, Tuple{LD, Int64, Int64}, false),                    # LEFTROWS11
+        (LK.pl_get1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_get2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.size_stream, Tuple{LD, Int64, Int64}, false),
+        (LK.pl_size_stream2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_get_byte2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_get_byte1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_peek_byte2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
@@ -4013,6 +4021,12 @@ _index_entry_points(T) = (
     (LK.PL_encoding_to_atom, Tuple{Type{T}, LK.IOENC}, false),
     (LK.unicode_atoms_to_atom, Tuple{Type{T}, LK.Sunicode_atoms_t}, false),
     (LK.term_stream_handle, Tuple{LK.PL_local_data{T}, Int, Int}, false),
+    (LK.sys_io_stream, Tuple{LK.PL_local_data{T}, LK.IOSTREAM, LK.IOSTREAM, Int}, false),    # LEFTROWS11
+    (LK.readLine, Tuple{LK.PL_local_data{T}, LK.IOSTREAM, LK.IOSTREAM, Vector{UInt8}}, false),
+    (LK.write_stream_ref, Tuple{LK.IOSTREAM, LK.stream_ref, Int}, false),
+    (LK.acquire_stream_ref, Tuple{LK.PL_global_data{T}, LK.stream_ref}, false),
+    (LK.save_stream_ref, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, LK.stream_ref}, false),
+    (LK.load_stream_ref, Tuple{LK.PL_local_data{T}}, false),
     (LK.getIOStreams, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),    # TOP1b F
     (LK._put_functor, Tuple{LK.PL_local_data{T}, Int, Symbol, Int}, false),
     [
