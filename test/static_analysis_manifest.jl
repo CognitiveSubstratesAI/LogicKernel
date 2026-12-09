@@ -774,6 +774,7 @@ function _manifest_index(T)
         (LK.candidate_indexes!, Tuple{Int, CL, Vector{HH}, Int, CTX}, false),
         (LK.get_existing_index, Tuple{CIP, Int, HH}, false),
         (LK.get_existing_index, Tuple{Nothing, Int, HH}, true),
+        (LK.sort_indexes!, Tuple{CIP, Int}, false),                 # LEFTROWS15
         (LK.set_candidate_indexes!, Tuple{D, CL, Int, Bool}, false),
         (LK.can_be_primary_index, Tuple{CL, Int}, true),
         (LK.preferred_primary_index, Tuple{D}, true),
@@ -2772,6 +2773,7 @@ function _manifest_index(T)
             false
         ),
         (LK.pl_get_clause_attribute3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # LB2
+        (LK.pl_set_candidate_indexes2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # LEFTROWS15
         (LK.PL_error, Tuple{LD, LK.PL_error_code, D, String}, false),   # LB2 ERR_MODIFY_STATIC_PROC
         # PR1 — abolish/1,2, garbage_collect_clauses/0 (pl-proc.jl, pl-index.jl), `$c_current_predicate`/2, current_predicate/1 and
         # `$get_predicate_attribute`/3 (pl-proc.jl); the two state records and their pools (pl-incl.jl, pl-global.jl)
