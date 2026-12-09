@@ -10,6 +10,7 @@ TARGETS_PRIMS = ["test/core_lang/test_walks_cells.jl"]
 I = "src/pl-init.jl"
 # pl-init.c rows: every helper is reached by this one test file (usage/version/arch by the same file; nothing else calls them)
 TARGETS_INIT = ["test/core_lang/test_lb7_swipl.jl"]
+A = "src/pl-atom.jl"
 F = "src/pl-fli.jl"
 # pl-atom.c rows: $atom_references/2 is not registered, only its own testset calls it
 TARGETS_ATOM = ["test/core_lang/test_atom_api_swipl.jl"]
@@ -256,4 +257,20 @@ MUTANTS = [
          file=F, targets=TARGETS_ATOM,
          old="    p_text === nothing && return FFALSE\n    PL_canonicalise_text_ex",
          new="    PL_canonicalise_text_ex"),
+    dict(id="LEFTROWS10-D1 del_type_live does not decrement `live` (KILL the live column of the del_type_live rows)",
+         file=A, targets=TARGETS_ATOM,
+         old="    reg.live -= 1                                       # ATOMIC_DEC(&a->type->live)\n",
+         new="    reg.live -= 0                                       # ATOMIC_DEC(&a->type->live)\n"),
+    dict(id="LEFTROWS10-D2 del_type_live subtracts the length from `space` without sub_size: it wraps below 0 (KILL the (0, 0) row)",
+         file=A, targets=TARGETS_ATOM,
+         old="    reg.space = sub_size(reg.space, a.length)           # sub_size(&a->type->space, a->length)\n",
+         new="    reg.space -= a.length           # sub_size(&a->type->space, a->length)\n"),
+    dict(id="LEFTROWS10-D3 add_type_units counts a type without a gc_margin too (KILL the plain-type row)",
+         file=A, targets=TARGETS_ATOM,
+         old="    reg.gc_margin != 0 && (reg.unregistered += a.length)    # ATOMIC_ADD(&type->unregistered, a->length)\n",
+         new="    reg.unregistered += a.length    # ATOMIC_ADD(&type->unregistered, a->length)\n"),
+    dict(id="LEFTROWS10-D4 add_type_units adds twice the length (KILL the 15 / 30 rows)",
+         file=A, targets=TARGETS_ATOM,
+         old="    reg.gc_margin != 0 && (reg.unregistered += a.length)    # ATOMIC_ADD(&type->unregistered, a->length)\n",
+         new="    reg.gc_margin != 0 && (reg.unregistered += 2 * a.length)    # ATOMIC_ADD(&type->unregistered, a->length)\n"),
 ]
