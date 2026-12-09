@@ -20,7 +20,9 @@
 # `restore_after_exception`, `halt_from_exception` and `query_loop`. Since R2 TOP1b: `currentBreakLevel` (`LD->break_level`, -1
 # outside a toplevel); `prologToplevel`, `pl_break1`, `pl_break` (`break/0`) and, from pl-fli.c, `PL_toplevel`.
 #
-# LEFT OUT: the rest of pl-pro.c — `'$notrace'/1`, `'$call_no_catch'/1`, `'$can_yield'/0`, the other entries of the table (pl-pro.c:1060-1069),
+# `'$call_no_catch'/1` and `'$can_yield'/0` are ported UNREGISTERED (LEFTROWS12c: `pl_call_no_catch1_va`, `pl_can_yield0_va`).
+#
+# LEFT OUT: the rest of pl-pro.c — `'$notrace'/1`, the other entries of the table (pl-pro.c:1060-1069),
 # `'$trap_gdb'/0`, the metacut `!/0` (`pl_metacut`), `checkStacks` and the C-stack queries.
 
 # PORT: pl-pro.c callProlog
@@ -372,6 +374,38 @@ function restore_after_exception(
     end
 
     return rc
+end
+
+# PORT: pl-pro.c call_no_catch as pl_call_no_catch1_va
+# (PRED_IMPL("$call_no_catch", 1, call_no_catch, PL_FA_TRANSPARENT))
+# DIVERGES: the database is `_query_gd(ld)`, `ex` a reference as `callProlog`'s. UNREGISTERED: the entry of `PL_predicates_from_pro`
+# (pl-pro.c:1062) is the boot-image pin step's.
+"`\$call_no_catch(:Goal)`: run `Goal` for the toplevel: an exception is taken as uncaught, handled as `restore_after_exception` does and cleared; the truth value is ignored (pl-pro.c)."
+function pl_call_no_catch1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    ex = Ref(0)
+    gd = _query_gd(ld)
+    rc = callProlog(gd, ld, 0, A1, PL_Q_NORMAL, ex)
+    if !rc && ex[] != 0
+        restore_after_exception(gd, ld, ex[])
+        PL_clear_exception(ld)
+    end
+
+    return FTRUE
+end
+
+# PORT: pl-pro.c can_yield as pl_can_yield0_va
+# (PRED_IMPL("$can_yield", 0, can_yield, 0))
+# DIVERGES: no query open (`LD->query` 0) answers false. UNREGISTERED: the entry of `PL_predicates_from_pro` (pl-pro.c:1063) is the
+# boot-image pin step's.
+"`\$can_yield`: true if the current query can use foreign yielding, i.e. was opened with `PL_Q_ALLOW_YIELD` (pl-pro.c)."
+function pl_can_yield0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    ld.query == 0 && return FFALSE
+    return (ld.queries[ld.query].flags & PL_Q_ALLOW_YIELD) != 0 ? FTRUE : FFALSE
 end
 
 # PORT: pl-pro.c halt_from_exception

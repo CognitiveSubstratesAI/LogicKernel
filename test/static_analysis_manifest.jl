@@ -3807,6 +3807,8 @@ function _manifest_index(T)
         # PL_prompt_next (pl-fli.c); writeAtomToStream (pl-write.c)
         (LK.resetProlog, Tuple{LD, Bool}, false),
         (LK.restore_after_exception, Tuple{GD, LD, Int}, false),
+        (LK.pl_call_no_catch1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),   # LEFTROWS12c
+        (LK.pl_can_yield0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.halt_from_exception, Tuple{GD, LD, Int}, false),
         (LK.query_loop, Tuple{GD, LD, T, Bool}, false),
         (LK.resetTracer, Tuple{LD}, false),

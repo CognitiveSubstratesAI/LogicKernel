@@ -1,6 +1,6 @@
 # ORIGINAL: LEFTROWS12's mutant list — no swipl-devel counterpart.
 # tools/mutants/LEFTROWS12.py — the mutation battery of the LEFT-ROWS12 ports: `extern_indirect_no_shift` (src/pl-trie.jl, pl-indirect.c),
-# `cmp_leaf_r` (src/pl-bisim.jl, pl-bisim.c), `functor_space` and its `statistics` caller (src/pl-funct.jl, src/pl-prims.jl, pl-funct.c:534), `needs_quotes` / `put_quoted_codes` and their
+# `cmp_leaf_r` (src/pl-bisim.jl, pl-bisim.c), `$call_no_catch` and `$can_yield` (src/pl-pro.jl, pl-pro.c), `functor_space` and its `statistics` caller (src/pl-funct.jl, src/pl-prims.jl, pl-funct.c:534), `needs_quotes` / `put_quoted_codes` and their
 # wrappers (src/pl-write.jl, pl-write.c), `Sseek_zip_entry` (src/pl-zip.jl, pl-zip.c), `compareBagEntries` / `sort_expand` (src/os/pl-glob.jl,
 # os/pl-glob.c). Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as
 # CLAPROC2U.py): `id`, `file`, `old` (EXACTLY once in `file`), `new`, optional `equivalent` (the code reason) and `targets`. Killed by
@@ -29,6 +29,8 @@ WR = "src/pl-write.jl"
 ZI = "src/pl-zip.jl"
 GL = "src/os/pl-glob.jl"
 BI = "src/pl-bisim.jl"
+PRO = "src/pl-pro.jl"
+TARGETS_B2 = [T, "test/core_lang/test_top1_pro.jl"]
 TARGETS_B = [T, "test/core_lang/test_bisim_swipl.jl"]
 MUTANTS = [
     dict(id="LEFTROWS12-I1 extern_indirect_no_shift answers the first value (KILL `extern_indirect_no_shift answers the value of a handle`)",
@@ -153,4 +155,32 @@ MUTANTS = [
          file=BI, targets=TARGETS_B,
          old="function cmp_leaf_r(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int where {T}\n    return cmp_leaf(ld, ctx, a, b)",
          new="function cmp_leaf_r(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int where {T}\n    return CMP_LESS"),
+    dict(id="LEFTROWS12-N1 `$call_no_catch` answers the truth value of the goal (KILL `$call_no_catch/1 ignores the truth value`: the `fail` rows)",
+         file=PRO, targets=TARGETS_B2,
+         old="        PL_clear_exception(ld)\n    end\n\n    return FTRUE\nend",
+         new="        PL_clear_exception(ld)\n    end\n\n    return rc ? FTRUE : FFALSE\nend"),
+    dict(id="LEFTROWS12-N2 `$call_no_catch` does not call restore_after_exception (KILL the debug-mode rows)",
+         file=PRO, targets=TARGETS_B2,
+         old="        restore_after_exception(gd, ld, ex[])\n        PL_clear_exception(ld)",
+         new="        PL_clear_exception(ld)"),
+    dict(id="LEFTROWS12-N3 `$call_no_catch` leaves the exception pending (KILL the `PL_exception == 0` rows)",
+         file=PRO, targets=TARGETS_B2,
+         old="        restore_after_exception(gd, ld, ex[])\n        PL_clear_exception(ld)",
+         new="        restore_after_exception(gd, ld, ex[])"),
+    dict(id="LEFTROWS12-N4 `$call_no_catch` calls the goal with PL_Q_PASS_EXCEPTION (KILL the uncaught-exception rows)",
+         file=PRO, targets=TARGETS_B2,
+         old="rc = callProlog(gd, ld, 0, A1, PL_Q_NORMAL, ex)",
+         new="rc = callProlog(gd, ld, 0, A1, PL_Q_PASS_EXCEPTION, ex)"),
+    dict(id="LEFTROWS12-N5 `$can_yield` answers true whatever the query's flags (KILL the `PL_Q_NORMAL` rows)",
+         file=PRO, targets=TARGETS_B2,
+         old="return (ld.queries[ld.query].flags & PL_Q_ALLOW_YIELD) != 0 ? FTRUE : FFALSE",
+         new="return FTRUE"),
+    dict(id="LEFTROWS12-N6 `$can_yield` answers false for a query with PL_Q_ALLOW_YIELD (KILL the ALLOW_YIELD row)",
+         file=PRO, targets=TARGETS_B2,
+         old="return (ld.queries[ld.query].flags & PL_Q_ALLOW_YIELD) != 0 ? FTRUE : FFALSE",
+         new="return (ld.queries[ld.query].flags & PL_Q_ALLOW_YIELD) == 0 ? FTRUE : FFALSE"),
+    dict(id="LEFTROWS12-N7 `$can_yield` answers true with no query open (KILL the no-query row)",
+         file=PRO, targets=TARGETS_B2,
+         old="    ld.query == 0 && return FFALSE\n    return (ld.queries",
+         new="    ld.query == 0 && return FTRUE\n    return (ld.queries"),
 ]
