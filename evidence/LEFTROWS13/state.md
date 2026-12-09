@@ -34,22 +34,27 @@ sizeofClauseIndexes, listIndexGenerations) skipped, ci_set_flag blocked (constan
 `init_dict_keys` need a dict builder (`PL_put_dict` has no twin; src/pl-dict.jl `put_dict`). What is left for a new agent: read pl-index.c
 `init_dict_keys` and `$candidate_indexes` against src/pl-dict.jl; if no dict put exists, record the skip and stop.
 
-## What is NOT done (next pieces)
-1. test file test/core_lang/test_srcfile_qlf_leftrows13.jl (term-generic via `lk_term_type`, model test/core_lang/test_file_leftrows11.jl in
-   ~/code/lk-lane-leftrows11): srcfile rows: register 3 files via `lookupSourceFile(gd, name, true)`; `destroySourceFile!` on the middle one returns its name,
-   removes it from `gd.files_table`, `indexToSourceFile(gd, idx) === nothing`, `files_no_hole_before == idx`, magic 0, procedures/modules empty; the next
-   `lookupSourceFile_unlocked(gd, new, true)` reuses idx; a destroyed file again gives `nothing`; `freeList!`; `unallocSourceFile` does nothing unless magic ==
-   SF_MAGIC_DESTROYING; `freeSymbolSourceFile` of a live file zeroes the magic; `cleanupSourceFiles!` empties table and array and `no_hole_before == 1`;
-   `clearSourceAdmin` with `gd.halt_cleaning = CLN_DATA` is true, and with `$clear_source_admin/1` (boot or assert it in system as a fact) it runs it (assert a
-   `system:'$clear_source_admin'(_)` clause that records the name) and returns true, false when the predicate is undefined/fails; LOCKSRCFILE/UNLOCKSRCFILE change
-   `references` by +1/-1. qlf rows: encode against the C: `qlfPutInt64` of 0 -> [0x80], of -1 -> [0x81], of 1 -> [0x82], 63 -> [0xfe], 64 -> [0x00, 0x81]
-   (zigzag 128 = 0x80: low group 0 then 0x81), Int64 min -> ten bytes ending 0x81; qlfPutInt32 same as Int64; `qlfPutDouble(1.0)` bytes = 00 00 00 00 00 00 f0 3f;
-   `PL_qlf_put_*` on an `Sopenmem` write stream true; `PL_qlf_put_atom`/`PL_qlf_get_atom` throw ErrorException (@test_throws ErrorException) with the upstream text;
-   `mp_cpsign(-3, 5) == -5`, `mp_cpsign(0, 5) == 5`; `mpz_hdr_size(17) == (3, 3)`, `mpz_hdr_size(-8) == (1, 1)`, `mpz_hdr_size(0) == (0, 0)`.
-2. tools/mutants/LEFTROWS13.py modelled on ~/code/lk-lane-leftrows11/tools/mutants/LEFTROWS11.py; each `old` once in src/pl-srcfile.jl or src/pl-qlf.jl;
-   TARGETS = the new test file PLUS test/db/test_source_file_swipl.jl (registerSourceFile!/indexToSourceFile are reached by every consult) and every test
-   that registers files (grep `lookupSourceFile` in test/*/*.jl); check with chk2.py.
-3. pl-index.c leftovers (above).
+## Pieces 2 (LEFTROWS13b, Sonnet, edit-only, nothing run)
+- 3190e2229 TEST test/core_lang/test_srcfile_qlf_leftrows13.jl (term-generic via rules_common.jl's `_R`; written NOT RUN): 15 testsets. srcfile: destroySourceFile!
+  (name, table, NULL slot, no_hole_before, magic 0, lists emptied, second destroy = nothing, lowest hole wins), registerSourceFile! hole reuse (single, two holes,
+  append, same name registers a new record), indexToSourceFile (0, past the end, destroyed, DESTROYING), unalloc/freeSymbol/freeList!, putSourceFileArray!,
+  cleanupSourceFileArray!/cleanupSourceFiles!, LOCKSRCFILE/UNLOCKSRCFILE (+1/-1, release without reference raises), clearSourceAdmin (CLN_DATA true; a
+  system:'$clear_source_admin'(Name) fact added with compileClause/assertDefinition! on `_RDB_unbooted()` answers true for its name and false for another;
+  undefined: false, exception cleared). qlf: zigzag_encode, qlfPutInt64 (0 -> 80, -1 -> 81, 1 -> 82, 63 -> fe, -64 -> ff, 64 -> 00 81, 8191, 8192, Int64 max/min),
+  qlfPutInt32 (incl. Int32 max/min, sign extension), qlfPutDouble (1.0 -> 00..f0 3f, -0.0, 2.0, -1.5, Inf, 0.1), PL_qlf_put_* (true + bytes), the fatalError texts
+  of PL_qlf_put_atom/get_atom (`at index 0` and, after one Sgetc, `at index 1`), qlfCleanup, mp_cpsign, mpz_hdr_size. Expected values from the C at 18168e62.
+  NOT written: a PL_qlf_put_* row on a stream WITH an error (what Sputc does to an input stream is unknown; the rows would be guesses).
+- b7adae5dc TEST tools/mutants/LEFTROWS13.py: 61 mutants (chk2.py: no duplicate ids, every `old` once), 2 declared equivalent (destroySourceFile! NULL store,
+  mpz_hdr_size wsize = limpsize). TARGETS: the new file only for the destroy group, clearSourceAdmin, LOCK/UNLOCK, cleanup, every qlf row (no caller in src/);
+  registerSourceFile!/indexToSourceFile mutants (R1, R3, R4, R5, I1-I3, P2) also name the 9 other test files that register or look up files. Header lists the not-listed ones.
+- pl-index.c leftovers: SKIPPED, nothing committed. `init_dict_keys` and `$candidate_indexes/3` (with `put_hints`, `put_args`) need `PL_put_dict` (pl-fli.c:4519:
+  globalize the values, allocGlobal, dict_functor, linkValI, dict_order) which has NO twin in the tree (src/pl-dict.jl has put_dict = the cell-level merge of put_dict/3, not
+  the fli builder) and `PL_put_bool` (0 hits in src/pl-fli.jl). Both are pl-fli.c rows with word-level stack work; `init_dict_keys` is only the key atoms for them.
+  Port them together on a pl-fli.c piece (PL_put_dict, PL_put_bool) then `put_args`, `put_hints`, `$candidate_indexes/3` (unregistered; `hash_hints`, `candidate_indexes!` exist in
+  src/pl-index.jl:98, :2309). `$set_candidate_indexes/2` has no `_va` port either (same file; get_procedure + PL_get_integer_ex exist): a smaller piece that can go first.
+
+## What is NOT done
+Only the gate (below) and the pl-index.c piece above.
 
 ## Gate step list (for the agent that gates)
 `tools/warm.sh fmt` (aligned comments), `warm.sh inventory` (regenerate: docs/port_inventory.md was NOT edited), `warm.sh check`, the new test file x3 term types,
