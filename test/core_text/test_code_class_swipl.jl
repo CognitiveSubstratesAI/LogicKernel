@@ -159,9 +159,9 @@ const _CC_CASE = (
         @test LK.PL_totitle(c) == LK.pl_totitle(c)
     end
     # titlecase: the digraph letters have their own (upstream's UnicodeData: 1C4 DZ-caron, 1C5 Dz-caron, 1C6 dz-caron)
-    @test LK.PL_totitle(0x1c4) == 0x1c5
-    @test LK.PL_totitle(0x1c5) == 0x1c5
-    @test LK.PL_totitle(0x1c6) == 0x1c5
+    @test LK.PL_totitle(Int(0x1c4)) == 0x1c5
+    @test LK.PL_totitle(Int(0x1c5)) == 0x1c5
+    @test LK.PL_totitle(Int(0x1c6)) == 0x1c5
     # elsewhere the title case is the upper case
     @test LK.PL_totitle(97) == 65
     @test LK.PL_totitle(49) == 49

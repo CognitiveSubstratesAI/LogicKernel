@@ -340,7 +340,12 @@ const OS_DIR_TABLE_SIZE = 32
 # (helper, no upstream twin) `stat(2)` of `path`: its device and inode, or `nothing` when the call fails (upstream's `statfunc(OsPath(path, tmp), &buf) == 0`).
 function _stat_id(path::String)::Union{Nothing, Tuple{UInt, UInt}}
     '\0' in path && return nothing
-    st = stat(OsPath(path))
+    st = try
+        stat(OsPath(path))
+    catch e
+        e isa Base.IOError || rethrow()                         # ENAMETOOLONG and the like: `statfunc(...) != 0`
+        return nothing
+    end
     return ispath(st) ? (st.device, st.inode) : nothing
 end
 
