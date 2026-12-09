@@ -25,6 +25,9 @@
 # the standard streams (src/os/pl-file.jl); since R1e's canonical write_canonical/1,2
 # (`numberVars`). Since WR2: write_term/2,3's `integer_format`/`float_format` (through `do_format`) and
 # `blobs(portray)` (`writeAtom`). Never: attributed variables, dicts, blobs other than the reserved symbols.
+# Rows of pl-write.c with no function of their own (LEFTROWS12): `writeBlob` (the default blob text `<#hex>`) is the DIVERGES
+# branch of `writeAtom` (a blob has no payload bytes here); `var_name_ptr` is `varName`; `write_wchars` is `write_chars` (both
+# encodings); `mpz_get_str_ex` calls GMP's `mpz_get_str` (a `BigInt` is written by `string`).
 
 # PORT: pl-write.c NaN_value
 # DIVERGES: the exponent field is replaced on the bits (`reinterpret`), where upstream writes it
@@ -2653,9 +2656,82 @@ function pl_put_token2_va(
     return put_token(ld, A1, A2) ? FTRUE : FFALSE
 end
 
+# PORT: pl-write.c needs_quotes
+# DIVERGES: `PL_get_atom_ex` is the kernel's (pl-error.jl): the atom, or `nothing` with the type error raised. NOT REGISTERED:
+# the entry of `PL_predicates_from_write` is the boot-image pin step's.
+"`\$needs_quotes(+Atom)`: true when `quoted(true)` would write the atom in quotes (pl-write.c)."
+function needs_quotes(ld::PL_local_data{T}, A1::term_t)::Bool where {T}
+    a = PL_get_atom_ex(ld, A1)
+    a === nothing && return false
+    return !unquoted_atom(a)
+end
+
+# PORT: pl-write.c needs_quotes as pl_needs_quotes1_va
+# (PRED_IMPL("$needs_quotes", 1, needs_quotes, 0))
+function pl_needs_quotes1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return needs_quotes(ld, PL__t0) ? FTRUE : FFALSE
+end
+
+# PORT: pl-write.c put_quoted_options
+"`\$put_quoted/4`'s options (pl-write.c)."
+const put_quoted_options = (PL_option_t(:character_escapes_unicode, OPT_BOOL),)
+
+# PORT: pl-write.c put_quoted_codes
+# DIVERGES: `PL_scan_options` answers the values (`nothing` for an option not given: upstream's -1); `PL_get_stream_handle` is
+# `term_stream_handle(SH_ERRORS|SH_ALIAS)` and `PL_release_stream` is `streamStatus` (see `put_token`); `PL_get_char_ex(A2, &quote,
+# false)` is `PL_get_char` (its DIVERGES: the same error); `PL_get_wchars(A3, …, CVT_LIST|CVT_STRING|CVT_EXCEPTION)` is `PL_get_text`
+# and `PL_canonicalise_text_ex`, the code at each index `text_code_at`. As upstream, the stream is released only when every
+# character was written. NOT REGISTERED (see `needs_quotes`).
+"`\$put_quoted(+Stream, +Quote, +Codes, +Options)`: write `Codes` in the escaped character syntax, without the quotes (pl-write.c)."
+function put_quoted_codes(
+    ld::PL_local_data{T}, A1::term_t, A2::term_t, A3::term_t, A4::term_t
+)::Bool where {T}
+    flags = PL_WRT_CHARESCAPES
+    rc = true
+
+    vals = PL_scan_options(ld, A4, 0, "write_option", put_quoted_options)
+    vals === nothing && return false
+    charescape_unicode = vals[1] === nothing ? -1 : Int(vals[1]::Bool)
+
+    if charescape_unicode == 1 ||
+        (charescape_unicode == -1 && truePrologFlag(ld, PLFLAG_CHARESCAPE_UNICODE))
+        flags |= PL_WRT_CHARESCAPES_UNICODE
+    end
+
+    out = term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS)          # PL_get_stream_handle(A1, &out)
+    out === nothing && return false
+    quote_ = PL_get_char(ld, A2, false)                             # PL_get_char_ex(A2, &quote, false)
+    quote_ === nothing && return false
+    txt = PL_get_text(ld, A3, CVT_LIST | CVT_STRING | CVT_EXCEPTION)
+    txt === nothing && return false
+    PL_canonicalise_text_ex(ld, txt) || return false
+
+    len = PL_text_length(txt)
+    i = 0
+    while rc && i < len
+        rc = putQuoted(text_code_at(txt, i)::Int, quote_, flags, out) >= 0
+        i += 1
+    end
+
+    rc && (rc = streamStatus(ld, out))                              # PL_release_stream(out)
+
+    return rc
+end
+
+# PORT: pl-write.c put_quoted_codes as pl_put_quoted_codes4_va
+# (PRED_IMPL("$put_quoted", 4, put_quoted_codes, 0))
+function pl_put_quoted_codes4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3, A4 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3
+    return put_quoted_codes(ld, A1, A2, A3, A4) ? FTRUE : FFALSE
+end
+
 # PORT: pl-write.c BeginPredDefs as PL_predicates_from_write
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
-# (write:3423-3432). Left to a later step: `$put_quoted/4`, `$needs_quotes/1`.
+# (write:3423-3432). Left to the pin step: `$put_quoted/4`, `$needs_quotes/1` (their `pl_put_quoted_codes4_va`, `pl_needs_quotes1_va` exist).
 "pl-write.c's registration table (`BeginPredDefs(write)`): the ported entries."
 const PL_predicates_from_write = (
     PL_extension(
