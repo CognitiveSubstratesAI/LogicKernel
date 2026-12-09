@@ -3314,6 +3314,110 @@ function pl_set_candidate_indexes2_va(
     return set_candidate_indexes!(def, def.impl_clauses, maxn, true) ? FTRUE : FFALSE
 end
 
+# PORT: pl-index.c init_dict_keys
+# DIVERGES: upstream fills the static atom globals `i_keys[4]`, `i_tag_hash_info` and `i_tag_arg_info` once (`if ( !i_tag_arg_info )`); the
+# atoms are terms of the term type here (`mk_sym(T, name)`, interned by name), so they are made on each call and returned, the keys
+# `speedup, ln_buckets, list, arguments` in `keys` as `i_keys[0..3]`. Under a second thread: nothing is shared, each call builds its own
+# values (upstream's one-time fill is a benign race on equal atoms). Under GC: the atoms' lifetime belongs to the term layer; upstream's
+# atoms are never unregistered, here nothing is registered until PL_put_dict's `_atom_word!`.
+"The atoms `\$candidate_indexes/3` builds its dicts with: `(keys, hash_info, arg_info)` (pl-index.c)."
+function init_dict_keys(::Type{T}) where {T}
+    keys = T[mk_sym(T, :speedup), mk_sym(T, :ln_buckets), mk_sym(T, :list), mk_sym(T, :arguments)]
+    return (keys = keys, hash_info = mk_sym(T, :hash_info), arg_info = mk_sym(T, :arg_info))
+end
+
+# PORT: pl-index.c put_args
+"Make term reference `t` hold the list of the leading non-zero arguments in `args` (pl-index.c)."
+function put_args(
+    ld::PL_local_data{T}, t::term_t, args::NTuple{MAX_MULTI_INDEX, iarg_t}
+)::Bool where {T}
+    n = 0                                                   # for(ep=args; ep-args < MAX_MULTI_INDEX && *ep; ep++)
+    while n < MAX_MULTI_INDEX && args[n + 1] != 0
+        n += 1
+    end
+    PL_put_nil(ld, t)
+    el = PL_new_term_ref(ld)
+    el == 0 && return false
+    while n > 0                                             # while( ep > args ) { ep--; ...
+        (PL_put_integer(ld, el, Int(args[n])) && PL_cons_list(ld, t, el, t)) || return false
+        n -= 1
+    end
+    PL_reset_term_refs(ld, el)
+
+    return true
+end
+
+# PORT: pl-index.c put_hints
+# DIVERGES: `hints->speedup` is a `Float32` here, widened by `Float64(..)` as the C `float` is to `double` in PL_put_float.
+"Make term reference `t` hold `hash_info{speedup:S, ln_buckets:L, list:B, arguments:Args}` for `hints` (pl-index.c)."
+function put_hints(ld::PL_local_data{T}, t::term_t, hints::hash_hints)::Bool where {T}
+    ks = init_dict_keys(T)
+    values = PL_new_term_refs(ld, 4)
+    rc = (
+        values != 0 &&
+        PL_put_float(ld, values + 0, Float64(hints.speedup)) &&
+        PL_put_integer(ld, values + 1, Int(hints.ln_buckets)) &&
+        PL_put_bool(ld, values + 2, hints.list) &&
+        put_args(ld, values + 3, hints.args) &&
+        PL_put_dict(ld, t, ks.hash_info, 4, ks.keys, values)
+    )
+    if rc
+        PL_reset_term_refs(ld, values)
+    end
+
+    return rc
+end
+
+# PORT: pl-index.c $candidate_indexes as pl_candidate_indexes3_va
+# (PRED_IMPL("$candidate_indexes", 3, candidate_indexes, PL_FA_TRANSPARENT); pl-index.c:3608-3655 at the pin)
+# UNREGISTERED: no `PL_extension` row (the boot-image pin step adds it); here, as `pl_set_candidate_indexes2_va`, because
+# `PL_local_data` is defined after src/pl-index.jl.
+# DIVERGES: upstream `malloc`s the `max` hints and `free`s them on every path (`PL_no_memory()` when `malloc` fails); here a Julia
+# vector, no allocation failure. Under a second thread: the vector is local to the call, nothing is shared; the predicate takes no lock
+# (no threads), as upstream's does not. Under GC: the vector's lifetime belongs to the GC; nothing is freed by hand.
+# DIVERGES: a foreign definition's clause list is its (empty) `impl_clauses` here; upstream reads the `impl` union of such a
+# definition as a clause list (as for `$set_candidate_indexes`).
+"`'\$candidate_indexes'(:PI, -Indexes, +Max)` (pl-index.c): the list of at most `Max` `hash_info` dicts `candidate_indexes!` would pick, best first."
+function pl_candidate_indexes3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    proc = get_procedure(gd, ld, A1, GP_RESOLVE | GP_NAMEARITY)     # get_procedure(A1, &proc, 0, GP_RESOLVE|GP_NAMEARITY)
+    proc === nothing && return FFALSE
+    maxn = PL_get_integer_ex(ld, A3)
+    maxn === nothing && return FFALSE
+    if maxn < 0
+        PL_domain_error(ld, "not_less_than_zero", A3)
+        return FFALSE
+    end
+
+    hints = [hash_hints() for _ in 1:maxn]                  # malloc(sizeof(*hints)*max)
+    def = proc.definition
+    ac = def.arity > MAXINDEXARG ? MAXINDEXARG : def.arity
+    ctx = index_context{T}(
+        gen_t(0), def, nothing, 0, _TOP_POSITION, false, GEN_INVALID, nothing
+    )   # as in set_candidate_indexes!
+    _, n = candidate_indexes!(ac, def.impl_clauses, hints, maxn, ctx)
+
+    tail = PL_copy_term_ref(ld, A2)
+    head = PL_new_term_ref(ld)
+    tmp = PL_new_term_ref(ld)
+
+    rc = true
+    for i in 1:n
+        if !put_hints(ld, tmp, hints[i]) ||
+            !PL_unify_list(ld, tail, head, tail) ||
+            !PL_unify(ld, head, tmp)
+            rc = false
+            break
+        end
+    end
+    rc = rc && PL_unify_nil(ld, tail)
+
+    return rc ? FTRUE : FFALSE
+end
+
 # PORT: pl-proc.c BeginPredDefs as PL_predicates_from_proc
 # DIVERGES: the entries of the predicates the kernel has ported; `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-proc.c's registration table (`BeginPredDefs(proc)`): the ported entries."
