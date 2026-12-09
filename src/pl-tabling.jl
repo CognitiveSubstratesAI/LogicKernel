@@ -27,6 +27,13 @@
 # `set_node_delayinfo` (they read and set the node flag `TN_DELAYINFO` of TR1's trie node: TB4), `fast_ret_functor` and
 # `cleanupTabling` (which clears it: TB3; its other half is the `O_PLMT` shared tables: TH1), `start_node_ids` (TB1), the IDG
 # macros `IDG_CHANGED_*` (TB6), `wkl_step_state` and `TBL_ANSWER_*` (TB2/TB3, with the code that uses them).
+# NOT PORTED, the B rows of the port queue (read at the pin 18168e62, LEFTROWS14c): `print_dl_dependency`, `print_delay`,
+# `print_answer`, `print_answer_table` and `print_worklist` exist under `#ifdef O_DEBUG` only (their callers are `DEBUG(MSG_TABLING_*, ..)`
+# lines; the release build the pin describes has none of them, as `idg_flag_name`); `pair_map_find` (the open-addressing probe over
+# `pair_hash`) and `pair_map_init`/`pair_map_free` (`allocHeapOrHalt`/`freeHeap` of the entries) are replaced by the `pair_map` struct of
+# src/pl-incl.jl (a Dict index, see its DIVERGES; `pair_map{T}()` is `pair_map_init`); `dep_free_queue` only unregisters the atoms of a
+# `Buffer` queue (no atom reference counts; the queue is a `Vector{Int}`, see `mdep_empty_queues`) and `free_node_array` frees the blocks
+# of a `node_array` (a `Vector{Int}`, see `new_node_array`).
 
 # PORT: pl-tabling.c WL_GROUND
 # DIVERGES: a sentinel INTEGER, upstream a pointer `(worklist *)0x21`: where a trie node's value says "ground", the kernel's
