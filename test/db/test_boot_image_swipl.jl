@@ -266,9 +266,14 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # (pl-atom.c, registered in PL_predicates_from_atom) are the two foreign rows of `system` it adds. Main's c1 stack (the 150 above) registers neither
 # name (a442a9c61 has no `$atom_hashstat`/`$atom_references` registration), so the two sets are disjoint and the count is 150 - 2 = 148.
 # PIN NEEDS A WARM RUN: the first run's `PIN (_BI_KERNEL_MISSING_FOREIGN)` line decides (D-0083: a count of a registration table).
-# 148 -> 147 (LEFTROWS, 2026-12-08): prolog_skip_level/2 (pl-trace.c) is registered now; it has a foreign row of `system` in the .out (flags
-# 01100000, as prolog_current_choice/1), so the missing count falls by 1. DERIVED, not measured: CI reads the count.
-const _BI_KERNEL_MISSING_FOREIGN = 147    # derived 148 - 1; see the lines above
+# LEFTROWS stack (over the c1 base above, before CLA-ATOM): MEASURED 148 (local warm run of this file, all three term
+# types identically: `PIN (_BI_KERNEL_MISSING_FOREIGN): 148`, `missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 148 == 183 failed): the lanes register 35 foreign
+# rows of swipl's boot modules beyond the 183 line (the guards only_k / missing_prolog / the module lists passed: no row the kernel has and swipl lacks,
+# no Prolog row missing). D-0083: a count of a registration table.
+# 148 -> 146 (this stack over main, 2026-12-10, DERIVED, NOT YET MEASURED): main already carries the 150 -> 148 of CLA-ATOM above, and its two rows
+# ('$atom_hashstat'/2, '$atom_references'/2) are disjoint from the rows the stacked lanes register, so the count is 148 - 2 = 146.
+# PIN NEEDS A WARM RUN: the first run's `PIN (_BI_KERNEL_MISSING_FOREIGN)` line decides (D-0083: a count of a registration table).
+const _BI_KERNEL_MISSING_FOREIGN = 146    # derived 148 - 2; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave

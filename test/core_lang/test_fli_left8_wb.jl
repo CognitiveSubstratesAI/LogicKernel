@@ -463,6 +463,9 @@ end
     @test ld.lTop == top_c - 1 && ld.lTop == c
     @test ld.fliframes[fr0].size == size_c - 1
     # a reference that is NOT the last one: marked `term_t_free`, lTop and size unchanged, no_free_before the lowest freed index
+    # (after c was freed b IS the last reference: pl-fli.c's `p+1 == lTop` would give it back, so a new reference e first sits above it)
+    e = _l8_int(ld, 50)
+    @test e == c
     base0 = ld.fliframes[fr0].base + LK.SIZEOF_FLIFRAME
     top_b = ld.lTop
     size_b = ld.fliframes[fr0].size
