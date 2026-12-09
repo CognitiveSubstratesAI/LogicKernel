@@ -3288,6 +3288,32 @@ function _predicate_number_of_clauses(
     return n
 end
 
+# PORT: pl-index.c $set_candidate_indexes as pl_set_candidate_indexes2_va
+# (PRED_IMPL("$set_candidate_indexes", 2, set_candidate_indexes, PL_FA_TRANSPARENT); pl-index.c:3538-3553 at the pin)
+# UNREGISTERED: no `PL_extension` row (the boot-image pin step adds it); here and not in src/pl-index.jl because
+# `PL_local_data` is defined after that file. `set_candidate_indexes!` takes no lock (no threads).
+# DIVERGES: when `Max` is negative upstream names `A3` in `PL_domain_error` — a term reference past the two arguments of
+# this predicate (swipl 10.1.20 raises an API error there); the culprit here is `A2`, the `Max` given.
+# DIVERGES: a foreign definition's clause list is its (empty) `impl_clauses` here; upstream reads the `impl` union of such a
+# definition as a clause list (swipl 10.1.20 stops with a fatal error on `'$set_candidate_indexes'(write/1, 10)`).
+"`'\$set_candidate_indexes'(:PI, +Max)` (pl-index.c): set at most `Max` candidate indexes of the predicate, realised on first use."
+function pl_set_candidate_indexes2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2 = PL__t0, PL__t0 + 1
+    proc = get_procedure(gd, ld, A1, GP_RESOLVE | GP_NAMEARITY)     # get_procedure(A1, &proc, 0, GP_RESOLVE|GP_NAMEARITY)
+    proc === nothing && return FFALSE
+    def = proc.definition
+    maxn = PL_get_integer_ex(ld, A2)
+    maxn === nothing && return FFALSE
+    if maxn < 0
+        PL_domain_error(ld, "not_less_than_zero", A2)       # (A3 upstream: see the DIVERGES above)
+        return FFALSE
+    end
+    return set_candidate_indexes!(def, def.impl_clauses, maxn, true) ? FTRUE : FFALSE
+end
+
 # PORT: pl-proc.c BeginPredDefs as PL_predicates_from_proc
 # DIVERGES: the entries of the predicates the kernel has ported; `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-proc.c's registration table (`BeginPredDefs(proc)`): the ported entries."
