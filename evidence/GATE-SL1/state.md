@@ -245,3 +245,28 @@ PENDING AUDIT (suspected port gaps from GATE-SL6, NOT changed, src/ out of scope
  2. src/pl-index.jl assess_remove_duplicates! (:2016) has V10.1.20's refusal of an argument for `var_count/size > MAX_VAR_FRAC`; the target (7f2b203e, pl-index.c:3176-3184)
     also needs `var_count*size > clause_count` (a catch-all clause in a small table stays indexable). The oracle is 10.1.20, so no differential shows either; needs a target-version
     oracle or hand-written rows.
+
+## GATE-SL8c (tenth agent; edit-only + python3 -I reads, NO Julia, nothing pushed) — the 18 lists made valid
+Branch wip/stack-lanes1. Commits (each its own): 522a12475 (1), 57e9c10f0 (2), ea3fc8dfc (3), this DOC (5). Source of the list: SL8b (b) 1 and 2.
+1. LEFTROWS8: the PL_unify_chars / PL_cvt_o_* mutants LEFTROWS8-U1..U4 (the second four, lines 150-162) are now LEFTROWS8-UC1..UC4; the PL_cvt_i_* four keep U1..U4. Names only.
+2. TARGETS: CLAB2, CLAPROC2U, LEFTROWS5, LEFTROWS10, LEFTROWS12, LEFTROWS13, LEFTROWS15 each end with
+   `TARGETS = list(dict.fromkeys(list(globals().get("TARGETS", [])) + [t for m in MUTANTS for t in m.get("targets", [])]))`: the list's own files, in order, then every file a
+   mutant names (kept the files already there; LEFTROWS10/12 had none). Every mutant of these lists has its own `targets`, so only the baseline widens (D-0238 reading unchanged).
+3. 46 stale `old` strings, ALL re-fitted, 0 removed (same mutation of the same logic; each `old` now occurs exactly once, checked by python reading each file):
+   - CLAB2 B13-B17: considerAGCType's condition is two lines since Blue (`atoms.margin != 0 && reg.gc_margin != 0 &&` / `reg.unregistered >= ...`).
+   - LEFTROWS2 LR2-M6, M7: `mbscoll`/`mbscasecoll` bodies are on the next line (`int_mbscoll(s1, s2, false|true)`).
+   - LEFTROWS4 I4 (put_int64 is `where {T} = mk_gnd(T, l)::T`), M2, M3, M6, U1, U2 (`Base.GMP.MPZ.set(...)` for `copy(...)`; the mutated lines keep the mutation).
+   - LEFTROWS5 X3, X4, E1-E4: `ld.gstack[valPtr(w|wa)] ==` and `lookupFunctorDef(...)` are two lines.
+   - LEFTROWS7 R2 (`UInt64(0)` has no trailing comma, the mutant's replacement neither), E8c (the call's `)` is on its own line), E9 (`return printMessagev(ld, severity, msg)`).
+   - LEFTROWS10 I26 (`emacs_module_init(::Ptr{Cvoid})`), I29, I31 (pl_run_state1_va is an if/elseif chain: the `else nothing` branch becomes "normal"; the second stage `elseif c == CLN_PROLOG`
+     names "cleanup_foreign"); C1-C6, C4b, C10-C12 only `file` -> src/os/pl-text.jl (new constant TX): the text was already right there. Their targets (test_atom_api_swipl.jl) are the
+     only test that names extend_alternatives/is_identifier_text (grep of test/).
+   - LEFTROWS11 H2, H3 (`hex` -> `_stream_ref_hex`), H6 (`gd, ld,` then the text on the next line).
+   - LEFTROWS12 CF1-CF6: `file` -> src/pl-pro.jl (PRO); CF3's two swapped `if` blocks re-cut from pl-pro.jl:750 (the `return if PL_error(...) FTRUE else FFALSE end` form); others' text unchanged.
+   - LEFTROWS15 C9 (key list's `]` on its own line), C10 (`hash_info=mk_sym(...)`, no spaces).
+4. VALIDATION (python3 -I, no Julia): `tools/mutate_ci.py plan tools/mutants/<list>.py` on each of the 18 lists: rc 0 and `count` = CLAB2 59, CLAPROC2 9, CLAPROC2U 18, LEFTROWS2 56, 3 32, 4 47, 5 20, 6 34,
+   7 53, 7D 65, 8 72, 9 19, 10 78, 11 35, 12 43, 13 61, 15 47, 16 20 = 768. `python3 -I tools/test_mutate_ci.py`: 25 tests OK (every list of tools/mutants/ held to plan's rule).
+   A separate python read of the 18 lists (names unique, every mutant target in the list's TARGETS, `old` occurs exactly once in its file, old != new): 0 failures.
+5. NOT DONE: the combined/grouped list (dispatcher's call; its TARGETS = union is now the union of each list's TARGETS, which after item 2 includes every mutant target). No mutant was RUN: that
+   each fixed mutation still compiles and is killed is for the battery (an `old` that now matches is no proof the mutated text parses: the reflowed lines were re-cut by hand from the file text).
+   The SL8b (b) 3-4 items (src changes with no mutant, D-0238 second look at shared functions) are untouched; so are the pending-audit port gaps and the D-0164 scan note.
