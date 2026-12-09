@@ -2061,6 +2061,7 @@ function _manifest_index(T)
         (LK.PL_get_intptr, Tuple{LD, Int}, false),             # f3b-5a
         (LK.PL_put_atom, Tuple{LD, Int, T}, false),
         (LK.PL_put_nil, Tuple{LD, Int}, false),
+        (LK.PL_put_bool, Tuple{LD, Int, Bool}, false),               # LEFTROWS15
         (LK.PL_put_int64, Tuple{LD, Int, Int}, false),
         (LK.PL_put_integer, Tuple{LD, Int, Int}, false),
         (LK._PL_put_number, Tuple{LD, Int, LK.number}, false),
@@ -2890,6 +2891,7 @@ function _manifest_index(T)
         (LK.get_name_value, Tuple{LD, Int, Int, LK.mark}, false),
         (LK.PL_is_dict, Tuple{LD, Int}, false),
         (LK.PL_get_dict_ex, Tuple{LD, Int, Int, Int, Int}, false),
+        (LK.PL_put_dict, Tuple{LD, Int, Union{Nothing, T}, Int, Vector{T}, Int}, false),   # LEFTROWS15
         (LK.get_create_dict_ex, Tuple{LD, Int, Int}, false),
         # BOOTPRED — pl-dict.c: put_dict/3, select_dict/3, get_dict/3
         (LK.assign_in_dict, Tuple{LD, Int, Int}, false),
