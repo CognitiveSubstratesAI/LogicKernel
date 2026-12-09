@@ -1618,6 +1618,10 @@ end
 "A live source file's magic number (pl-incl.h)."
 const SF_MAGIC = 0x14a3c90f
 
+# PORT: pl-incl.h SF_MAGIC_DESTROYING
+"The magic number of a source file being destroyed (pl-incl.h)."
+const SF_MAGIC_DESTROYING = 0x14a3c910
+
 # PORT: pl-incl.h p_reload
 # (swipl-devel cbf4e189, src/pl-incl.h:2122-2129)
 # DIVERGES: `args` is `nothing` for NULL; `current_clause` is `nothing` for NULL. A reference to the definition, as upstream.
