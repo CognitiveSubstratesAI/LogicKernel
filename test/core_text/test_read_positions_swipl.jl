@@ -486,7 +486,8 @@ end
     )
 end
 
-@testset "the refusals that stay: unicode_atoms (read_clause/3), quasi_quotations (read_term_from_atom/3)" begin
+# unicode_atoms(nfc) is still refused; quasi_quotations(Q) is honoured since QQREAD (read_term_from_atom/3 on `a`: swipl 10.1.20 answers T = a, Q = [])
+@testset "unicode_atoms(nfc) (read_clause/3) stays refused; quasi_quotations(Q) (read_term_from_atom/3) is read: T = a, Q = []" begin
     db = _rp_db()
     # comments(C) and var_prefix are honoured since RD2a (test_read_comments_swipl.jl)
     LK.set_standard_stream!(db[2], LK.SNO_USER_INPUT, IOBuffer("a."))
@@ -495,9 +496,12 @@ end
         _RP[_rps("user_input"), _rp_var(), _rp_opts([("unicode_atoms", Symbol("nfc"))])]
     )
     @test rc === :notported
-    rc, _ = _rp_call(
+    rc, ans = _rp_call(
         db, "read_term_from_atom",
         _RP[_rps("a"), _rp_var(), _rp_opts([("quasi_quotations", nothing)])]
     )
-    @test rc === :notported
+    @test rc === :solved
+    rc === :solved || return nothing
+    @test lk_eq(ans[2], _rps("a"))
+    @test lk_eq(child(_rp_nth(ans[3], 1), 2), mk_nil(_RP))
 end
