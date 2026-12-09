@@ -798,7 +798,7 @@ function PL_get_mpz(ld::PL_local_data{T}, t::term_t)::Union{Nothing, BigInt} whe
     n = number()
     PL_get_number(ld, t, n) || return nothing               # deRef(p); isInteger(*p)
     n.type === V_INTEGER && return mpz_init_set_si64(n.i)   # promoteToMPZNumber; mpz_set
-    n.type === V_MPZ && return copy(n.mpz)                  # mpz_set(mpz, n.value.mpz)
+    n.type === V_MPZ && return Base.GMP.MPZ.set(n.mpz)       # mpz_set(mpz, n.value.mpz)
     return nothing
 end
 
@@ -815,7 +815,7 @@ function PL_get_mpq(
     if n.type === V_INTEGER
         return Rational{BigInt}(mpz_init_set_si64(n.i), BigInt(1))      # mpq_set_si(mpq, n.value.i, 1L)
     elseif n.type === V_MPZ
-        return Rational{BigInt}(copy(n.mpz), BigInt(1))     # mpq_set_z(mpq, n.value.mpz)
+        return Rational{BigInt}(Base.GMP.MPZ.set(n.mpz), BigInt(1))     # mpq_set_z(mpq, n.value.mpz)
     elseif n.type === V_MPQ
         return Rational{BigInt}(copy(numerator(n.mpq)), copy(denominator(n.mpq)))   # mpq_set
     end
@@ -828,7 +828,7 @@ end
 function PL_unify_mpz(ld::PL_local_data{T}, t::term_t, mpz::BigInt)::Bool where {T}
     n = number()
     n.type = V_MPZ
-    n.mpz = copy(mpz)                                       # mpz_init(n.value.mpz); mpz_set(n.value.mpz, mpz)
+    n.mpz = Base.GMP.MPZ.set(mpz)                            # mpz_init(n.value.mpz); mpz_set(n.value.mpz, mpz)
     rc = PL_unify_number(ld, t, n)
     clearNumber(n)
     return rc

@@ -17,10 +17,11 @@ _snew() = (gd=LK.PL_global_data{_S}(); (gd, LK.PL_local_data{_S}(gd)))
     @test ld.gc.sig_pending == 0
     for sig in (LK.SIG_GC, LK.SIG_TUNE_GC)
         @test (gd.signals_handlers[LK.SIGNAL_INDEX(sig)].flags & LK.PLSIG_SYNC) != 0   # the table of initSignals!
+        cl = Int(ld.gc.stats.totals.collections)                    # SIG_GC's pass below has collected once when SIG_TUNE_GC comes
         LK.pl_signal_handler!(gd, ld, sig)                          # dispatch_signal(sig, false): sync flag, not sync
         @test LK.pendingGcSignal(ld, sig)                           # raised, not run
         @test (ld.alerted & LK.ALERT_SIGNAL) != 0 && LK.is_signalled(ld)
-        @test Int(ld.gc.stats.totals.collections) == c0             # no collection at the signal
+        @test Int(ld.gc.stats.totals.collections) == cl             # no collection at the signal
         @test LK.handleSignals(ld) >= 1                             # the sync path runs the handler
         @test !LK.is_signalled(ld)
     end

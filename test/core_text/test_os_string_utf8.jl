@@ -45,7 +45,7 @@ end
     @test LK.utf8_strncmp(_z("abc"), 1, _z("abd"), 1, 2) == 0   # only two characters compared
     @test LK.utf8_strncmp(_z("abc"), 1, _z("abc"), 1, 10) == 0  # both end at the NUL: 0
     @test LK.utf8_strncmp(_z("ab"), 1, _z("abc"), 1, 3) == -Int('c')   # NUL against 'c'
-    @test LK.utf8_strncmp(_z("aé"), 1, _z("a€"), 1, 2) == 0xe9 - 0x20ac   # differs as code points, not bytes
+    @test LK.utf8_strncmp(_z("aé"), 1, _z("a€"), 1, 2) == Int(0xe9) - Int(0x20ac)   # differs as code points, not bytes
     @test LK.utf8_strncmp(_z("x"), 1, _z("y"), 1, 0) == 0       # n = 0
     @test LK.utf8_strncmp(_z("xaé"), 2, _z("yaé"), 2, 2) == 0   # from index 2
     # C returns 0 at the first common NUL (`if (!chr1) return 0`) and never reads on: the bytes behind it differ here
