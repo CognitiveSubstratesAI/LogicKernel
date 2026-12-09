@@ -350,3 +350,70 @@ end
     end
     @test LK.pl_can_yield0_va(ld, 0, 0, ctx) == LK.FFALSE         # the query is closed again
 end
+
+"`current_functor(Name, Arity)` through `pl_current_functor_va`, every solution read and undone as the VM's retry does: `(solutions as (name, arity), error formal)`. `nothing` is an unbound argument."
+function _l12_cf(ld::LK.PL_local_data{T}, nm, ar) where {T}
+    r = LK.PL_new_term_refs(ld, 2)
+    LK.PL_put_variable(ld, r)
+    LK.PL_put_variable(ld, r + 1)
+    nm === nothing || LK.putSlotValue!(ld, r + 1, nm)
+    ar === nothing || LK.putSlotValue!(ld, r + 2, ar)
+    sols = Tuple{String, Int}[]
+    ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    for _ in 1:100000
+        fid = LK.PL_open_foreign_frame(ld)
+        rc = LK.pl_current_functor_va(ld, r, 2, ctx)
+        if rc == LK.FFALSE
+            LK.PL_close_foreign_frame(ld, fid)
+            break
+        end
+        n = lk_answer(ld, r)
+        a = lk_answer(ld, r + 1)
+        push!(sols, (kind(n) === SYM ? sym_text(n) : "?", Int(lk_value(a))))
+        LK.PL_rewind_foreign_frame(ld, fid)
+        LK.PL_close_foreign_frame(ld, fid)
+        rc == LK.FTRUE && break                                   # the last solution (a deterministic exit)
+        ctx = LK.foreign_context{T}(
+            LK.FRG_REDO, reinterpret(UInt, Int(rc >> LK.FRG_REDO_BITS)), nothing
+        )
+    end
+    return sols, _l12_error(ld)
+end
+
+@testset "pl-funct.c: pl_current_functor enumerates the functors by index (swipl 10.1.20 `current_functor/2`)" begin
+    T = _L12
+    ld = _l12_ld(T)
+    atm(s::Symbol) = lk_sym(T, s)
+    int(i) = lk_gnd(T, Int64(i))
+    en = LK._atom_word!(ld, atm(:lr12_en))
+    for ar in (2, 5, 3)                              # created in this order: swipl's index order is the creation order
+        LK.lookupFunctorDef(ld.functors, en, ar)
+    end
+    LK.PL_open_foreign_frame(ld)
+    # every expected value below was RECORDED from swipl 10.1.20 (`swipl -g`, a program that creates lr12_en/2, /5, /3 with functor/3
+    # and asks current_functor/2: scratch cf.pl of the lane): a_yes b_no c_no d_yes e [2,5,3] f [lr12_en] g [lr12_en] h [2,5,3] i []
+    # j type_error(atom,f(x)) k type_error(integer,b) l type_error(atom,1) m type_error(integer,b) n type_error(integer,1.5)
+    # o type_error(integer,2.0)
+    @test _l12_cf(ld, atm(:lr12_en), int(2)) == ([("lr12_en", 2)], "none")                       # a
+    @test _l12_cf(ld, atm(:lr12_en), int(4)) == (Tuple{String, Int}[], "none")                   # b
+    @test _l12_cf(ld, atm(:lr12_en), int(0)) == (Tuple{String, Int}[], "none")                   # c: an atom is no functor of arity 0
+    @test _l12_cf(ld, atm(:-), int(2)) == ([("-", 2)], "none")                                   # d
+    @test first(_l12_cf(ld, atm(:lr12_en), nothing)) == [("lr12_en", 2), ("lr12_en", 5), ("lr12_en", 3)]   # e, f.. by index
+    sols5 = first(_l12_cf(ld, nothing, int(5)))                                                  # f
+    @test count(s -> s[1] == "lr12_en", sols5) == 1 && all(s -> s[2] == 5, sols5)
+    sols2 = first(_l12_cf(ld, nothing, int(2)))                                                  # g
+    @test count(s -> s[1] == "lr12_en", sols2) == 1 && ("-", 2) in sols2 && all(s -> s[2] == 2, sols2)
+    allsols, err = _l12_cf(ld, nothing, nothing)                                                 # h
+    @test err == "none" && length(allsols) >= length(LK._BUILTIN_FUNCTORS)
+    @test filter(s -> s[1] == "lr12_en", allsols) == [("lr12_en", 2), ("lr12_en", 5), ("lr12_en", 3)]
+    @test first(_l12_cf(ld, atm(:lr12_never_zq), nothing)) == Tuple{String, Int}[]               # i: the atom has no functor
+    @test _l12_cf(ld, lk_expr_fx(T), nothing) == (Tuple{String, Int}[], "type_error(atom,f(x))")      # j
+    @test _l12_cf(ld, atm(:a), atm(:b)) == (Tuple{String, Int}[], "type_error(integer,b)")        # k
+    @test _l12_cf(ld, int(1), nothing) == (Tuple{String, Int}[], "type_error(atom,1)")            # l
+    @test _l12_cf(ld, lk_expr_fx(T), atm(:b)) == (Tuple{String, Int}[], "type_error(integer,b)")  # m: the arity first
+    @test _l12_cf(ld, nothing, lk_gnd(T, 1.5)) == (Tuple{String, Int}[], "type_error(integer,1.5)")   # n
+    @test _l12_cf(ld, atm(:lr12_en), lk_gnd(T, 2.0)) == (Tuple{String, Int}[], "type_error(integer,2.0)")   # o
+    # FRG_CUTTED: true
+    ctx = LK.foreign_context{T}(LK.FRG_CUTTED, UInt(0), nothing)
+    @test LK.pl_current_functor_va(ld, LK.PL_new_term_refs(ld, 2), 2, ctx) == LK.FTRUE
+end
