@@ -4202,8 +4202,10 @@ end
 
 # PORT: pl-read.c get_quasi_quotation
 # DIVERGES: the text starts at `rd.here` and `rd.here` moves behind the `|}`, where upstream passes `&rdhere`; the
-# handle `'$quasi_quotation'(Handle, Start, Length)` carries the read data's `qq_id` (`_QQ_LIVE`); a length that is
-# negative (the text `{|S||}` ends in the `||`) is the empty text.
+# handle `'$quasi_quotation'(Handle, Start, Length)` carries the read data's `qq_id` (`_QQ_LIVE`); with the option a length
+# that is negative (the text `{|S||}` ends in the `||`) is the empty text (swipl builds a text of length -1 there that its own
+# `print/1` cannot write); the HANDLE branch keeps -1 as upstream does, and `$qq_open/2` raises
+# `domain_error(not_less_than_zero, -1)` (row qh18 of test_quasi_quotation_swipl.jl).
 """
 Unify `t` with the text of the quasi-quotation that starts at `rd.here` — up to the `|}` that ends it, which
 `rd.here` moves behind (pl-read.c): the list of its character codes with the `quasi_quotations` option, else
