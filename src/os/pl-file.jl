@@ -649,6 +649,17 @@ function tryGetStream(s::Union{Nothing, IOSTREAM})::Union{Nothing, IOSTREAM}
     return nothing
 end
 
+# PORT: pl-file.c file_name_to_atom
+# DIVERGES: `REP_FN` is UTF-8 here (upstream: `REP_UTF8`, else `REP_MB` = `ENC_ANSI`, else Latin-1, by the platform), so the
+# text is always `ENC_UTF8`; `fn` is the filename's bytes (upstream `const char *`), `PL_free_text` frees nothing (the text is not
+# on the C heap), and the atom is returned as its word (`atom_t`).
+"The atom of the 8-bit filename `fn`, decoded as UTF-8 (pl-file.c)."
+function file_name_to_atom(ld::PL_local_data, fn::Vector{UInt8})::UInt64
+    text = PL_chars_t(fn, length(String(copy(fn))), ENC_UTF8, false)
+
+    return textToAtom(ld.atoms, text)
+end
+
 # PORT: pl-file.c streamStatus
 "Whether `s` is free of errors and its release succeeds; an error recorded on it is raised (pl-file.c)."
 function streamStatus(ld::PL_local_data, s::IOSTREAM)::Bool

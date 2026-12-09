@@ -1584,6 +1584,7 @@ function _manifest_index(T)
         (LK.PL_release_stream_noerror, Tuple{LD, LK.IOSTREAM}, false),
         (LK.tryGetStream, Tuple{LK.IOSTREAM}, false),                         # LEFTROWS11
         (LK.closeFiles, Tuple{LD, Bool}, false),
+        (LK.file_name_to_atom, Tuple{LD, Vector{UInt8}}, false),
         (LK.PL_atom_to_encoding, Tuple{T}, false),
         (LK.bad_encoding, Tuple{LD, String, T}, false),
         (LK.newline_domain_error, Tuple{LD, T, String}, false),                # BP2 (upstream cd67bb35e)
