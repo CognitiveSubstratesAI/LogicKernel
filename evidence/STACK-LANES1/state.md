@@ -140,3 +140,29 @@ Gate additions for lane 11:
 - AllocCheck booleans of the 15 new manifest rows are guesses (all `false`): the static-analysis step of `check` may need them flipped.
 - The lane's state notes `closeFiles`/blob hooks touch stream teardown: the wider stream tests matter at the gate.
 Daemons: this agent started and used no daemon and no Julia process.
+
+## Fifth pass (agent stackall5): lane wip/lane-leftrows12 (tip fc55c1656, base ec694e9b4 = stack-c1)
+11 own commits (the brief said 10) replayed with `cherry-pick -x`, 0 skipped (`git cherry` showed all eleven "+", none in the stack), NO conflict
+(test/static_analysis_manifest.jl and src/pl-prims.jl auto-merged): 9621228bf b3c111e3d f9892ab67 c71e34b52 1a3233de8 ffc181354 b10250067 0f571ed38 acf083502 dafe726c7 fc55c1656
+(replay SHAs: 910b5b5c5 6347a8f10 685e4392d 7b06b7d6d cbf023849 cc09417c0 79cd7f476 49ba537b7 ffaff2dbb 2e1893708 433e2934d; stack HEAD before: 37d202045).
+Files: src/pl-trie.jl (extern_indirect_no_shift), src/pl-funct.jl (functor_space) + src/pl-prims.jl (statistics(functor_space, X) reads it; non-zero answer is the
+accepted ruling), src/pl-write.jl ($needs_quotes/1, $put_quoted/4, unregistered), src/pl-zip.jl (Sseek_zip_entry), src/os/pl-glob.jl (sort_expand, compareBagEntries markers),
+src/pl-bisim.jl (cmp_leaf_r), test/core_lang/test_leftrows12.jl (NEW, 276 lines), test/static_analysis_manifest.jl (+9 rows), evidence/LEFTROWS12/state.md,
+tools/mutants/LEFTROWS12.py (29 mutants). docs/port_inventory.md and docs/architecture.md: not touched by the lane (diff stack vs 37d202045 over docs/ is empty).
+Checks (script in the agent scratchpad, python3 -I): block-opener-minus-end delta per changed .jl file, lane (ec694e9b4..tip) vs stack (37d202045..HEAD): 0 = 0 for all nine
+files; the +/- lines of each of the eleven changed files are byte-identical between the two diffs; `git diff --check` clean; no conflict markers in the added lines;
+the 10 added functions (compareBagEntries sort_expand cmp_leaf_r functor_space extern_indirect_no_shift needs_quotes pl_needs_quotes1_va put_quoted_codes
+pl_put_quoted_codes4_va Sseek_zip_entry) each defined once across src/*.jl src/os/*.jl; the 11 added `# PORT:` lines each occur once (the two count-2 hits are the
+substring `needs_quotes` / `put_quoted_codes` inside the `... as pl_..._va` marker); the 9 manifest rows each once; no duplicate @testset name in the new test file.
+No struct touched: PL_global_data fields unchanged (83 = 83 constructor arguments).
+Gate additions for lane 12:
+- `tools/warm.sh fmt` FIRST (the lane's lines are long: the commits were never formatted), then the other items.
+- Per-file x3 term types for test/core_lang/test_leftrows12.jl (NEW), then `tools/pkgtest_way.sh test/core_lang/test_leftrows12.jl`; test/test_type_discipline.jl.
+- Neighbour tests (D-0238, files that exercise the touched code), per-file x3: test_trie_swipl, test_sys_swipl, test_gc_stats_swipl (statistics), test_lb2b_swipl,
+  test_expand_user_swipl (pl-glob), test_bisim_swipl (pl-bisim).
+- Mutant list tools/mutants/LEFTROWS12.py: every `old` string once after fmt (fmt may reflow the long lines); TARGETS must exist and cover those neighbour files too
+  (the lane's own TARGETS were set per D-0238; re-check after the stack's other lanes).
+- `tools/warm.sh inventory` (regenerates the pl-indirect.c, pl-funct.c, pl-write.c, pl-zip.c, pl-glob.c, pl-bisim.c rows), then `tools/warm.sh check` (Pkg.test-way included).
+- The lane's code is NOT RUN: the gate's check and per-file run are its first execution; its state file lists the rows most likely to fail first. The AllocCheck booleans
+  of the 9 new manifest rows are the lane's guesses.
+Daemons: this agent started and used no daemon and no Julia process.
