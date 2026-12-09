@@ -672,6 +672,132 @@ function pl_unmap_id1_va(
     _qlf_refused(T, "\$unmap_id", 1)
 end
 
+# ── the state file's numbers, write side, and the public stream API (pl-qlf.c:590-594, 1175-1199, 2355-2405, 4826-4921) ──────────
+# A saved integer is a zig-zag varint (7 bits a byte, the LOW group first, 0x80 on the LAST byte) written with `Sputc`; a double is
+# its eight bytes, least significant first (little endian: upstream's `double_byte_order` is 0..7). A blob save function (pcre4pl.c)
+# reaches these through `PL_qlf_put_int64` and the others. The READ side (`qlfGetInt64`, `qlfGetInt32`, `qlfGetDouble`, and so
+# `PL_qlf_get_int64`, `PL_qlf_get_int32`, `PL_qlf_get_double`) is a separate piece of the loader (the `wip/d387` line holds those three).
+
+# PORT: pl-qlf.c zigzag_encode
+# (pl-qlf.c:590-594)
+"The unsigned integer that stands for the signed `n` in a state file: the sign in the low bit (pl-qlf.c)."
+@inline zigzag_encode(n::Int64)::UInt64 =
+    (reinterpret(UInt64, n) << 1) ⊻ reinterpret(UInt64, n >> 63)
+
+# PORT: pl-qlf.c qlfPutInt64
+# (pl-qlf.c:2355-2367)
+# DIVERGES: `Sputc`'s result is ignored as in the C (`Sferror` reports a failure).
+"Write `n` to `fd` as a zig-zag varint: 7 bits a byte, low group first, 0x80 on the last byte (pl-qlf.c)."
+function qlfPutInt64(n::Int64, fd::IOSTREAM)::Nothing
+    i = zigzag_encode(n)
+
+    while true
+        b = Int(i & 0x7f)
+        i >>= 7
+        i == 0 && (b |= 0x80)
+        Sputc(b, fd)
+        i == 0 && return nothing
+    end
+end
+
+# PORT: pl-qlf.c qlfPutInt32
+# (pl-qlf.c:2402-2405)
+"`qlfPutInt64` of a C `int` (pl-qlf.c)."
+function qlfPutInt32(v::Int32, fd::IOSTREAM)::Nothing
+    qlfPutInt64(Int64(v), fd)
+    return nothing
+end
+
+# PORT: pl-qlf.c qlfPutDouble
+# (pl-qlf.c:2382-2391)
+# DIVERGES: the byte order is the little endian one (`double_byte_order` = 0..7, the order of a build that is not `WORDS_BIGENDIAN`);
+# the debug output is dropped; `Sputc`'s result is ignored as in the C.
+"Write the eight bytes of `f` to `fd`, the least significant first (pl-qlf.c)."
+function qlfPutDouble(f::Float64, fd::IOSTREAM)::Nothing
+    bits = reinterpret(UInt64, f)
+
+    for i in 0:7
+        Sputc(Int((bits >> (8 * i)) & 0xff), fd)
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c PL_qlf_put_int64
+# (pl-qlf.c:4861-4865)
+"Write `i` as a state-file integer; true if the stream has no error afterwards (pl-qlf.c)."
+function PL_qlf_put_int64(i::Int64, s::IOSTREAM)::Bool
+    qlfPutInt64(i, s)
+    return Sferror(s) == 0
+end
+
+# PORT: pl-qlf.c PL_qlf_put_int32
+# (pl-qlf.c:4867-4871)
+"`PL_qlf_put_int64` of a C `int` (pl-qlf.c)."
+function PL_qlf_put_int32(i::Int32, s::IOSTREAM)::Bool
+    qlfPutInt32(i, s)
+    return Sferror(s) == 0
+end
+
+# PORT: pl-qlf.c PL_qlf_put_double
+# (pl-qlf.c:4879-4884)
+"Write `f` as a state-file double; true if the stream has no error afterwards (pl-qlf.c)."
+function PL_qlf_put_double(f::Float64, s::IOSTREAM)::Bool
+    qlfPutDouble(f, s)
+    return Sferror(s) == 0
+end
+
+# PORT: pl-qlf.c PL_qlf_put_atom
+# (pl-qlf.c:4886-4899)
+# DIVERGES: `LD->qlf.write_state` is always NULL in this kernel (LD2, `ld.qlf_write_state` is typed `Nothing`), so upstream's test
+# `!LD->qlf.write_state || s != write_state->wicFd` always holds and the call is `fatalError`, which is a Julia `error` (src/pl-error.jl)
+# with upstream's text. The `putAtom(state, a)` branch needs the write state of a state file and comes with it.
+"`PL_qlf_put_atom(a, s)`: only valid from a blob save function while a state file is written; here always the error (pl-qlf.c)."
+function PL_qlf_put_atom(ld::PL_local_data{T}, a::T, s::IOSTREAM)::Bool where {T}
+    ld.qlf_write_state === nothing &&
+        error("PL_qlf_put_atom() can only be used from a blob save function")
+    return true
+end
+
+# PORT: pl-qlf.c PL_qlf_get_atom
+# (pl-qlf.c:4901-4921)
+# DIVERGES: there is no `LD->qlf.read_state` in this kernel (the state-file reader is not here), so upstream's test
+# `!LD->qlf.read_state || s != read_state->wicFd` always holds and the call is `fatalError` (a Julia `error`) with upstream's text and
+# `Stell(s)`; the `loadXR` branch comes with the reader.
+"`PL_qlf_get_atom(s)`: only valid from a blob load function while a state file is read; here always the error (pl-qlf.c)."
+function PL_qlf_get_atom(ld::PL_local_data{T}, s::IOSTREAM)::Union{Nothing, T} where {T}
+    error(
+        "PL_qlf_get_atom() can only be used from a blob load function (at index $(Stell(s)))"
+    )
+end
+
+# PORT: pl-qlf.c qlfCleanup
+# (pl-qlf.c:4826-4857)
+# DIVERGES: `LD->qlf.write_state` is always NULL here (LD2), so the loop that removes a state file left half written (the
+# `qlf(removed_after_error(File))` warning, `RemoveFile`) runs zero times; `LD->qlf.getstr_buffer` is not kept (`qlfGetString` of the
+# reader returns a Julia String). The state is left as it is found: no write state.
+"Free what a state file in the middle of being written holds: nothing, as no state file is written (pl-qlf.c)."
+function qlfCleanup(ld::PL_local_data)::Nothing
+    return nothing
+end
+
+# PORT: pl-qlf.c mp_cpsign
+# (pl-qlf.c:1196-1199; `O_BIGNUM`)
+"The limb count `mpsize` with the sign of the header size `hdrsize` (pl-qlf.c)."
+mp_cpsign(hdrsize::Int, mpsize::Int)::Int = hdrsize >= 0 ? mpsize : -mpsize
+
+# PORT: pl-qlf.c mpz_hdr_size
+# (pl-qlf.c:1175-1189; `O_GMP`)
+# DIVERGES: a Julia `BigInt` has no `_mp_size`/`_mp_alloc` to set: the limb count (what upstream stores in both) and the size in words
+# are returned as a tuple. `sizeof(mp_limb_t)` and `sizeof(word)` are 8 (64-bit build).
+"`(limpsize, wsize)`: the limbs and the words a header of `hdrsize` bytes stands for (pl-qlf.c)."
+function mpz_hdr_size(hdrsize::Int)::Tuple{Int, Int}
+    size = hdrsize >= 0 ? hdrsize : -hdrsize
+    limpsize = (size + 8 - 1) ÷ 8
+    wsize = (limpsize * 8 + 8 - 1) ÷ 8
+
+    return (limpsize, wsize)
+end
+
 # PORT: pl-qlf.c BeginPredDefs as PL_predicates_from_wic
 # DIVERGES: all 22 entries of the table, in upstream's order (pl-qlf.c:4953-4976): eight take the NULL-state branch
 # (`'\$add_directive_wic'/1` `PL_FA_TRANSPARENT`, as the table's flags), 14 are refused by name. `PRED_DEF` ors in
