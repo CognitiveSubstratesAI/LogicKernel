@@ -3060,6 +3060,22 @@ function _manifest_index(T)
             false
         ),
         (LK.read_dict_resume, Tuple{LK.pframe{T}, LK.ct_request, LK.read_data{T}}, false),
+        # QQREAD — the reader's quasi-quotations (src/pl-read.jl: pl-read.c read_qq_start/read_qq_resume,
+        # get_quasi_quotation, is_quasi_quotation_syntax, parse_quasi_quotations, qq_open)
+        (LK._qq_register!, Tuple{LK.read_data{T}}, false),
+        (LK._qq_unregister!, Tuple{LK.read_data{T}}, false),
+        (LK._qq_lookup, Tuple{Type{T}, Int64}, false),
+        (LK._ts_put_term!, Tuple{Int64, Int64, LK.read_data{T}}, false),
+        (LK.get_quasi_quotation, Tuple{Int64, LK.read_data{T}}, false),
+        (LK.is_quasi_quotation_syntax, Tuple{Int64, LK.read_data{T}}, false),
+        (LK.parse_quasi_quotations, Tuple{LK.read_data{T}}, false),
+        (
+            LK.read_qq_start,
+            Tuple{LK.pframe{T}, LK.token{T}, LK.ct_request, LK.read_data{T}},
+            false
+        ),
+        (LK.read_qq_resume, Tuple{LK.pframe{T}, LK.read_data{T}}, false),
+        (LK.pl_qq_open2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.end_range, Tuple{LD, Int}, false),
         (LK.setVarTagFlag, Tuple{LD, T, UInt32}, false),
         (LK.getVarTagFlag, Tuple{Type{T}, UInt32}, false),

@@ -788,7 +788,7 @@ end
 # DIVERGES: the comments of a `comments(C)` read are collected in a byte vector, where upstream
 # uses a `tmp_buffer` and `addUTF8Buffer`; the discards of it are the garbage collector's. The
 # `quasi_quotations` flag is ON (SWI-7's default, as swipl 10.1.16's), so `||` reads a
-# quasi-quotation's raw text, which the parser then refuses (R1's decision).
+# quasi-quotation's raw text, which the parser reads as a quasi-quotation (`read_qq_start`).
 """
 Read the text of one term from the stream into the buffer (pl-read.c): layout and comments
 dropped (inside the term replaced by blanks, so positions stay right), quoted items kept as written,
@@ -4151,25 +4151,38 @@ end
 # handle is an integer, which `'$qq_open'/2` looks up. The entry is removed when the read ends
 # (`_qq_unregister!`), so a quotation kept after the read (the `quasi_quotations(QQ)` option) names no read
 # context: `existence_error(read_context, …)`, where upstream's pointer dangles.
-const _QQ_LIVE = Dict{Int, Any}()
+# (A module-level table, guarded by `_QQ_LOCK`: the read data's type is parametric in the term type, which no field of the
+# database or the engine's data can name, and `Any` is not allowed in src: test_type_discipline.jl.)
+const _QQ_LIVE = Dict{Int, read_data}()
+const _QQ_LOCK = ReentrantLock()
 const _QQ_NEXT = Ref(0)
 
 # ORIGINAL: give `rd` its handle (once).
 "The handle of the read data `rd` in `'\$quasi_quotation'/3`; made on the first call."
 function _qq_register!(rd::read_data)::Int
     if rd.qq_id == 0
-        _QQ_NEXT[] += 1
-        rd.qq_id = _QQ_NEXT[]
-        _QQ_LIVE[rd.qq_id] = rd
+        lock(_QQ_LOCK) do
+            _QQ_NEXT[] += 1
+            rd.qq_id = _QQ_NEXT[]
+            _QQ_LIVE[rd.qq_id] = rd
+        end
     end
     return rd.qq_id
+end
+
+# ORIGINAL: the read data of the term type `T` that the handle `h` names, if it is still live.
+"The live read data of term type `T` the handle `h` of `'\$quasi_quotation'/3` names, or `nothing` (see `_QQ_LIVE`)."
+function _qq_lookup(::Type{T}, h::Int)::Union{Nothing, read_data{T}} where {T}
+    rd = lock(() -> get(_QQ_LIVE, h, nothing), _QQ_LOCK)
+    rd isa read_data{T} && return rd
+    return nothing
 end
 
 # ORIGINAL: end the handle of `rd`, if it has one.
 "Forget the handle of the read data `rd` (see `_QQ_LIVE`)."
 function _qq_unregister!(rd::read_data)::Nothing
     if rd.qq_id != 0
-        delete!(_QQ_LIVE, rd.qq_id)
+        lock(() -> delete!(_QQ_LIVE, rd.qq_id), _QQ_LOCK)
         rd.qq_id = 0
     end
     return nothing
@@ -4312,8 +4325,10 @@ function read_qq_start(
     ld = rd.ld
     result = PL_new_term_ref(ld)
     result == 0 && return 0
+    c = allocGlobalCells!(ld, 1)                    # the result's variable is a global cell: the entry and `result`
+    ld.slots[result + 1] = makeRefG(c)              # share it (a variable in a local slot would be copied apart)
     entry = alloc_term(rd)
-    _setHandle_w!(entry, ld.slots[result + 1], rd)  # the result's entry is its variable
+    _setHandle_w!(entry, makeRefG(c), rd)           # the result's entry is its variable
 
     # prepare (if we are the first in term)
     if rd.varnames == 0
@@ -5252,8 +5267,8 @@ function atom_to_blob_mode_ex(
 end
 
 # PORT: pl-read.c read_term_from_stream
-# DIVERGES: the options the kernel cannot honour are REFUSED (`NotPortedError`) where upstream
-# honours them: `quasi_quotations` (none are read), and `unicode_atoms(nfc)` (no normalisation hook:
+# DIVERGES: the option the kernel cannot honour is REFUSED (`NotPortedError`) where upstream
+# honours it: `unicode_atoms(nfc)` (no normalisation hook:
 # `ensure_unicode_normalize_hook`; `accept`, `error` and `reject` are honoured since READ-OPTIONS-1); `blob(dead|resolve)` is
 # accepted but `<type>(…)` is then refused when read (`atom_to_blob_mode_ex`; owner: the blob step);
 # `term_position` and `subterm_positions` are honoured since LB1, `comments` and `var_prefix` since RD2a.
@@ -5289,13 +5304,7 @@ function read_term_from_stream(
     opt_unicode_atoms = vals[16]
     opt_blobs = vals[17]
 
-    qq != 0 && throw(                               # (the culprit leaves the engine: exported once)
-        NotPortedError{T}(
-            export_cells(ld, cell_export{T}(), -(qq + 1)),
-            "read_term's quasi_quotations option",
-            "none: quasi-quotations are refused (R1's decision)"
-        )
-    )
+    rd.quasi_quotations = qq                        # _PL_rd->quasi_quotations = qq
     opt_blobs !== nothing && !atom_to_blob_mode_ex(ld, rd, opt_blobs::T) && return false
 
     if mname !== nothing
@@ -5507,13 +5516,76 @@ end
 "`read(-Term)` (pl-read.c): `read/2` on the current input."
 pl_read(ld::PL_local_data{T}, term::term_t) where {T} = pl_read2(ld, 0, term)
 
+# PORT: pl-read.c qq_open as pl_qq_open2_va
+# (PRED_IMPL("$qq_open", 2, qq_open, 0); 18168e62 src/pl-read.c:2446)
+# DIVERGES: the first argument of `'$quasi_quotation'(Handle, Start, Length)` is the integer handle of the read data
+# (`_QQ_LIVE`), not a pointer, so a handle that names no read data (a quotation kept after its read) is
+# `existence_error(read_context, A1)`, where upstream's `magic` test reads a dangling pointer; the stream reads a COPY of the
+# bytes (Julia's GC owns them; `Sopenmem` mode `"rF"` as `open_string/2`).
+"""
+`\$qq_open(+QQRange, -Stream)` (pl-read.c): open the text of a quasi-quotation, `QQRange` a term
+`'\$quasi_quotation'(Handle, Start, Length)`, as a UTF-8 stream whose position is that of the text in the source.
+"""
+function pl_qq_open2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+
+    if PL_is_functor(ld, A1, mk_sym(T, Symbol("\$quasi_quotation")), 3)
+        arg = PL_new_term_ref(ld)
+
+        if _PL_get_arg(ld, 1, A1, arg)
+            ptr = PL_get_pointer_ex(ld, arg)
+            ptr === nothing && return FFALSE
+            _PL_get_arg(ld, 2, A1, arg)
+            start = PL_get_size_ex(ld, arg)
+            start === nothing && return FFALSE
+            _PL_get_arg(ld, 3, A1, arg)
+            len = PL_get_size_ex(ld, arg)
+            len === nothing && return FFALSE
+
+            rd = _qq_lookup(T, ptr)
+            if rd !== nothing && rd.magic == RD_MAGIC
+                s_start = rd.base + start           # char *s_start = (char*)rdbase+start
+                b = rd._rb.base
+                bufp = Ref{Union{Nothing, Vector{UInt8}}}(b[s_start:(s_start + len - 1)])
+                s = Sopenmem(bufp, Ref(len), "rF")
+                if s !== nothing
+                    s.encoding = ENC_UTF8
+                    pos = ptr_to_location(s_start, rd)
+                    pos.file === nothing || setFileNameStream(gd, s, pos.file)
+                    if pos.position.lineno > 0
+                        s.position = s.posbuf
+                        s.posbuf.byteno = pos.position.byteno
+                        s.posbuf.charno = pos.position.charno
+                        s.posbuf.lineno = pos.position.lineno
+                        s.posbuf.linepos = pos.position.linepos
+                        s.posbuf.esc_state = pos.position.esc_state
+                    end
+
+                    PL_unify_stream(ld, A2, s) && return FTRUE
+                    Sclose(s)
+                    return FFALSE
+                end
+            else
+                PL_error(ld, ERR_EXISTENCE, mk_sym(T, :read_context), A1)
+            end
+        end
+    else
+        PL_error(ld, ERR_TYPE, mk_sym(T, :read_context), A1)
+    end
+
+    return FFALSE
+end
+
 # PORT: pl-read.c BeginPredDefs as PL_predicates_from_read
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
 # (read:7443-7456 at cbf4e189); read_clause/3 since LB1; read_term/3,2 and `$is_named_var/1` since RD1.
 # `read/1,2` and `$raw_read/1,2` are pl-ext.c's FRG entries (`foreigns`, src/pl-ext.jl; pl-ext.c:116-118, 175).
 # LEFT TO A LATER STEP, in the audit's hands (RD1 handoff): `$code_class/2` (no boot file calls it; grep at
-# cbf4e189: library/prolog_colour.pl does), `$qq_open/2` (the kernel's reader refuses quasi-quotations),
-# char_conversion/2 and current_char_conversion/2 (pl-read.c:552-620; the table is state).
+# cbf4e189: library/prolog_colour.pl does), char_conversion/2 and current_char_conversion/2 (pl-read.c:552-620; the table
+# is state). `$qq_open/2` since QQREAD.
 "pl-read.c's registration table (`BeginPredDefs(read)`): the ported entries."
 const PL_predicates_from_read = (
     PL_extension("read_term", 3, pl_read_term3_va, PL_FA_ISO | PL_FA_VARARGS),
@@ -5523,5 +5595,6 @@ const PL_predicates_from_read = (
     PL_extension("atom_to_term", 3, pl_atom_to_term3_va, PL_FA_VARARGS),
     PL_extension("term_to_atom", 2, pl_term_to_atom2_va, PL_FA_VARARGS),
     PL_extension("term_string", 2, pl_term_string2_va, PL_FA_VARARGS),
-    PL_extension("\$is_named_var", 1, pl_is_named_var1_va, PL_FA_VARARGS)
+    PL_extension("\$is_named_var", 1, pl_is_named_var1_va, PL_FA_VARARGS),
+    PL_extension("\$qq_open", 2, pl_qq_open2_va, PL_FA_VARARGS)
 )
