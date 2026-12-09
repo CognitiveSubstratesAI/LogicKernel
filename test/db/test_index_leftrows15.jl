@@ -231,3 +231,189 @@ end
     # the predicate was left alone by every refused call
     @test LK.unify_index_pattern(LK.lookupProcedure(_lr_sym(:d), 2, LK.MODULE_user(gd)).definition) === nothing
 end
+
+# ── `$candidate_indexes/3` (piece 3): pl_candidate_indexes3_va, put_hints, put_args, init_dict_keys ──────────────────────────────
+# Expected values: swipl 10.1.20 `'$candidate_indexes'(PI, L, Max)` on the facts named in each testset (the C of these functions is the
+# same at the pin). swipl's hash_info dicts are `hash_info{arguments:[..], list:B, ln_buckets:N, speedup:S}`.
+
+"A fresh result variable and `Max`: call `'\$candidate_indexes'(PI, L, Max)`; `(answer, L's term reference)`."
+function _lr_cand(ld, pind::Union{Nothing, _LR}, mx::Union{Nothing, _LR})
+    a = LK.PL_new_term_refs(ld, 3)
+    pvm = LK.PutVarMap()
+    pind === nothing ? LK.PL_put_variable(ld, a) : LK.putSlotValue!(ld, a + 1, pind, pvm)
+    LK.PL_put_variable(ld, a + 1)
+    mx === nothing ? LK.PL_put_variable(ld, a + 2) : LK.putSlotValue!(ld, a + 3, mx, pvm)
+    ctx = LK.foreign_context{_LR}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    return LK.pl_candidate_indexes3_va(ld, a, 3, ctx), a + 1
+end
+_lr_cand(ld, name::Symbol, arity::Int, mx::Int) = _lr_cand(ld, _lr_pi(name, arity), _lr_gnd(mx))
+
+"A proper list of integers `l` holds, or `nothing`."
+function _lr_intlist(ld, l)
+    h = LK.PL_new_term_refs(ld, 2)
+    cur = LK.PL_copy_term_ref(ld, l)
+    out = Int[]
+    while LK.PL_get_list(ld, cur, h, cur)
+        n = LK.PL_get_integer(ld, h)
+        n === nothing && return nothing
+        push!(out, n)
+    end
+    return LK.PL_get_nil(ld, cur) ? out : nothing
+end
+
+"The `hash_info` dicts of the list `l` holds as `[(tag, speedup, ln_buckets, list, arguments)]`, or `nothing` when it is no such list."
+function _lr_hint_list(ld, l)
+    h = LK.PL_new_term_refs(ld, 2)
+    cur = LK.PL_copy_term_ref(ld, l)
+    out = Any[]
+    while LK.PL_get_list(ld, cur, h, cur)
+        LK.PL_is_dict(ld, h) || return nothing
+        na = LK.PL_get_name_arity(ld, h)
+        na === nothing && return nothing
+        n = (na[2] - 1) ÷ 2
+        arg(i) = (a = LK.PL_new_term_refs(ld, 1); @test LK._PL_get_arg(ld, i, h, a); a)
+        tg = LK.PL_get_atom(ld, arg(1))
+        d = Dict{String, Any}()
+        for j in 0:(n - 1)
+            kt = LK.PL_get_atom(ld, arg(3 + 2 * j))
+            vt = arg(2 + 2 * j)
+            key = String(lk_name(kt))
+            d[key] =
+                key == "speedup" ? LK.PL_get_float(ld, vt) :
+                key == "ln_buckets" ? LK.PL_get_integer(ld, vt) :
+                key == "list" ? String(lk_name(LK.PL_get_atom(ld, vt))) :
+                key == "arguments" ? _lr_intlist(ld, vt) : :unexpected
+        end
+        push!(
+            out,
+            (
+                String(lk_name(tg)), d["speedup"], d["ln_buckets"], d["list"] == "true",
+                d["arguments"], sort!(collect(keys(d)))
+            )
+        )
+    end
+    return LK.PL_get_nil(ld, cur) ? out : nothing
+end
+
+"The expected entry of `_lr_hint_list`: `hash_info` with `speedup`, `ln_buckets`, `list`, `arguments` (the four keys sorted by name)."
+_lr_hi(speedup, lnb, list, args) =
+    ("hash_info", speedup, lnb, list, args, ["arguments", "list", "ln_buckets", "speedup"])
+
+@testset "\$candidate_indexes: one and two hashed arguments" begin
+    # swipl 10.1.20, facts d(1..100, a): [hash_info{arguments:[1],list:false,ln_buckets:6,speedup:100.0}]
+    gd, ld = _lr_engine()
+    _lr_facts!(gd, ld, :d, [[_lr_gnd(i), _lr_sym("a")] for i in 1:100])
+    rc, l = _lr_cand(ld, :d, 2, 10)
+    @test rc == LK.FTRUE
+    @test _lr_hint_list(ld, l) == [_lr_hi(100.0, 6, false, [1])]
+    # e(I, I mod 5): [hash_info{arguments:[1],..ln_buckets:6,speedup:100.0}, hash_info{arguments:[2],..ln_buckets:2,speedup:5.0}]
+    _lr_facts!(gd, ld, :e, [[_lr_gnd(i), _lr_gnd(i % 5)] for i in 1:100])
+    rc, l = _lr_cand(ld, :e, 2, 10)
+    @test rc == LK.FTRUE
+    @test _lr_hint_list(ld, l) == [_lr_hi(100.0, 6, false, [1]), _lr_hi(5.0, 2, false, [2])]
+    # f(I mod 5, I): the other way round: [arguments:[2] 100.0 (6), arguments:[1] 5.0 (2)]
+    _lr_facts!(gd, ld, :f, [[_lr_gnd(i % 5), _lr_gnd(i)] for i in 1:100])
+    rc, l = _lr_cand(ld, :f, 2, 10)
+    @test rc == LK.FTRUE
+    @test _lr_hint_list(ld, l) == [_lr_hi(100.0, 6, false, [2]), _lr_hi(5.0, 2, false, [1])]
+    # g(x, I): the first argument is the same everywhere: [hash_info{arguments:[2],list:false,ln_buckets:6,speedup:100.0}]
+    _lr_facts!(gd, ld, :g, [[_lr_sym("x"), _lr_gnd(i)] for i in 1:100])
+    rc, l = _lr_cand(ld, :g, 2, 10)
+    @test _lr_hint_list(ld, l) == [_lr_hi(100.0, 6, false, [2])]
+    # s(I, I, a): two equally good arguments keep their order (sort_indexes!/candidate order): swipl [arguments:[1] .. 100.0, arguments:[2] .. 100.0]
+    _lr_facts!(gd, ld, :s, [[_lr_gnd(i), _lr_gnd(i), _lr_sym("a")] for i in 1:100])
+    rc, l = _lr_cand(ld, :s, 3, 10)
+    @test _lr_hint_list(ld, l) == [_lr_hi(100.0, 6, false, [1]), _lr_hi(100.0, 6, false, [2])]
+    # the call only asks: the predicate is not given indexes (candidate_indexes! does not set them)
+    @test LK.unify_index_pattern(LK.lookupProcedure(_lr_sym(:d), 2, LK.MODULE_user(gd)).definition) === nothing
+end
+
+@testset "\$candidate_indexes: a combination of arguments (put_args with two)" begin
+    # swipl 10.1.20, c(I mod 2, I mod 3, I) for I in 1..100, Max 10:
+    #   [hash_info{arguments:[3],list:false,ln_buckets:6,speedup:100.0}, hash_info{arguments:[1,2],list:false,ln_buckets:2,speedup:5.834961891174316},
+    #    hash_info{arguments:[2],list:false,ln_buckets:2,speedup:2.958165168762207}, hash_info{arguments:[1],list:false,ln_buckets:2,speedup:2.0}]
+    # Max 2 keeps the first two; Max 1 the first; Max 0 gives []
+    gd, ld = _lr_engine()
+    _lr_facts!(gd, ld, :c, [[_lr_gnd(i % 2), _lr_gnd(i % 3), _lr_gnd(i)] for i in 1:100])
+    rc, l = _lr_cand(ld, :c, 3, 10)
+    @test rc == LK.FTRUE
+    hl = _lr_hint_list(ld, l)
+    @test hl !== nothing && length(hl) == 4
+    @test [x[5] for x in hl] == [[3], [1, 2], [2], [1]]     # the list of arguments built from the last to the first
+    @test [x[3] for x in hl] == [6, 2, 2, 2]
+    @test hl[1][2] == 100.0 && hl[4][2] == 2.0
+    @test isapprox(hl[2][2], 5.834961891174316; atol=1.0e-4)   # Float32 widened to the Float64 term
+    @test isapprox(hl[3][2], 2.958165168762207; atol=1.0e-4)
+    @test !any(x[4] for x in hl) && all(x[6] == ["arguments", "list", "ln_buckets", "speedup"] for x in hl)
+    rc, l = _lr_cand(ld, :c, 3, 2)
+    @test [x[5] for x in _lr_hint_list(ld, l)] == [[3], [1, 2]]
+    rc, l = _lr_cand(ld, :c, 3, 1)
+    @test [x[5] for x in _lr_hint_list(ld, l)] == [[3]]
+    rc, l = _lr_cand(ld, :c, 3, 0)
+    @test rc == LK.FTRUE && _lr_hint_list(ld, l) == Any[]    # swipl: []
+end
+
+@testset "\$candidate_indexes: list:true, nothing to index, the module qualifier" begin
+    gd, ld = _lr_engine()
+    # r(f(I), a) for I in 1..100 (swipl 10.1.20 answers the same for p([I|_]) and q([I,a])): the one functor everywhere makes a list-style
+    # index: [hash_info{arguments:[1],list:true,ln_buckets:0,speedup:1.0}]
+    _lr_facts!(gd, ld, :r, [[_lr_e("f", _lr_gnd(i)), _lr_sym("a")] for i in 1:100])
+    rc, l = _lr_cand(ld, :r, 2, 10)
+    @test rc == LK.FTRUE
+    @test _lr_hint_list(ld, l) == [_lr_hi(1.0, 0, true, [1])]
+    # two clauses and one clause, and a procedure without clauses: swipl [] each time (and true)
+    _lr_facts!(gd, ld, :h, [[_lr_gnd(1)], [_lr_gnd(2)]])
+    rc, l = _lr_cand(ld, :h, 1, 10)
+    @test rc == LK.FTRUE && _lr_hint_list(ld, l) == Any[]
+    _lr_facts!(gd, ld, :n, [[_lr_gnd(1), _lr_sym("a")]])
+    rc, l = _lr_cand(ld, :n, 2, 10)
+    @test rc == LK.FTRUE && _lr_hint_list(ld, l) == Any[]
+    rc, l = _lr_cand(ld, :nosuch, 2, 10)
+    @test rc == LK.FTRUE && _lr_hint_list(ld, l) == Any[]
+    # user:d/2 names the same predicate (swipl: the same answer)
+    _lr_facts!(gd, ld, :d, [[_lr_gnd(i), _lr_sym("a")] for i in 1:100])
+    rc, l = _lr_cand(ld, _lr_e(":", _lr_sym("user"), _lr_pi(:d, 2)), _lr_gnd(10))
+    @test rc == LK.FTRUE && _lr_hint_list(ld, l) == [_lr_hi(100.0, 6, false, [1])]
+end
+
+@testset "\$candidate_indexes: the answer is unified with the second argument" begin
+    gd, ld = _lr_engine()
+    _lr_facts!(gd, ld, :d, [[_lr_gnd(i), _lr_sym("a")] for i in 1:100])
+    # A2 bound to something that is no list of the right length: swipl '$candidate_indexes'(d/2, foo, 10) and (d/2, f(x), 10) fail
+    for bound in (_lr_sym("foo"), _lr_e("f", _lr_sym("x")))
+        a = LK.PL_new_term_refs(ld, 3)
+        pvm = LK.PutVarMap()
+        LK.putSlotValue!(ld, a + 1, _lr_pi(:d, 2), pvm)
+        LK.putSlotValue!(ld, a + 2, bound, pvm)
+        LK.putSlotValue!(ld, a + 3, _lr_gnd(10), pvm)
+        ctx = LK.foreign_context{_LR}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+        @test LK.pl_candidate_indexes3_va(ld, a, 3, ctx) == LK.FFALSE
+        @test LK.PL_exception(ld, 0) == 0                  # a plain failure, no error
+    end
+    # the answer binds a variable A2: the dict is a dict (swipl: is_dict(X))
+    rc, l = _lr_cand(ld, :d, 2, 10)
+    @test rc == LK.FTRUE
+    h = LK.PL_new_term_refs(ld, 2)
+    @test LK.PL_get_list(ld, l, h, h + 1) && LK.PL_is_dict(ld, h) && LK.PL_get_nil(ld, h + 1)
+end
+
+@testset "\$candidate_indexes: errors" begin
+    gd, ld = _lr_engine()
+    _lr_facts!(gd, ld, :d, [[_lr_gnd(i), _lr_sym("a")] for i in 1:100])
+    # swipl 10.1.20: error(instantiation_error, context(system:'$candidate_indexes'/3, _))
+    rc, _ = _lr_cand(ld, nothing, _lr_gnd(3))
+    @test rc == LK.FFALSE
+    @test _lr_formal(ld)[1] == "instantiation_error"
+    # Max = a: error(type_error(integer, a), _)
+    rc, _ = _lr_cand(ld, _lr_pi(:d, 2), _lr_sym("a"))
+    @test rc == LK.FFALSE
+    @test _lr_formal(ld)[1:2] == ("type_error", "integer")
+    # Max unbound: error(instantiation_error, _)
+    rc, _ = _lr_cand(ld, _lr_pi(:d, 2), nothing)
+    @test rc == LK.FFALSE
+    @test _lr_formal(ld)[1] == "instantiation_error"
+    # Max = -1: error(domain_error(not_less_than_zero, -1), _): A3 is the third argument here, as upstream (swipl names -1 too)
+    rc, _ = _lr_cand(ld, _lr_pi(:d, 2), _lr_gnd(-1))
+    @test rc == LK.FFALSE
+    @test _lr_formal(ld) == ("domain_error", "not_less_than_zero", -1)
+end

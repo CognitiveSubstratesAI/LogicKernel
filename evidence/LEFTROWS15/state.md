@@ -1,7 +1,6 @@
 # LEFTROWS15 state (lane leftrows15, wip/lane-leftrows15, base ec694e9b4, edit-only; nothing compiled, nothing run)
 
-Pin 18168e62 (upstream C: ~/dev-zone/swipl-devel). Piece 1 and the code of piece 2 are committed; the test file of piece 2 is on disk,
-UNCOMMITTED (the context cap hit); piece 3 not started.
+Pin 18168e62 (upstream C: ~/dev-zone/swipl-devel). Pieces 1, 2 and 3 are written and committed (edit-only; nothing compiled or run).
 
 ## Done (committed)
 - 6bbe6d25e ADDED `$set_candidate_indexes/2` as `pl_set_candidate_indexes2_va` (src/pl-proc.jl before `PL_predicates_from_proc`; here because
@@ -22,28 +21,33 @@ UNCOMMITTED (the context cap hit); piece 3 not started.
   else Undo!/DiscardMark, `PL_duplicate_key_error` on a term ref holding `dupl`. No globalizeTermRef (slots hold no unbound word). Manifest rows added
   (`Tuple{LD, Int, Union{Nothing, T}, Int, Vector{T}, Int}` for PL_put_dict, `Tuple{LD, Int, Bool}` for PL_put_bool).
 
-## UNCOMMITTED on disk (next agent: finish, commit as TEST)
-- test/foreign/test_put_dict_leftrows15.jl (written, NOT staged): testsets PL_put_bool, tag/pairs ordered by key word (atoms made in a known order so the
-  word order is kz < ka < km), no tag / no pairs, integer keys, a value linked (unbound variable shared), duplicate key (formal duplicate_key, t left alone).
-  TWO EDITS still to make in it: replace `@test LK.PL_get_atom(ld, t) == _lp_sym("true")` by `@test lk_eq(LK.PL_get_atom(ld, t), _lp_sym("true"))` and
-  `@test LK.PL_get_atom(ld, u) != LK.PL_get_atom(ld, t)` by `@test !lk_eq(LK.PL_get_atom(ld, u), LK.PL_get_atom(ld, t))` (T need not define `==`).
-- tools/mutants/LEFTROWS15.py: add after the P-block (before the closing `]`) mutants for piece 2, `file=` src/pl-fli.jl (PL_put_bool) and src/pl-dict.jl (PL_put_dict),
-  `targets=["test/foreign/test_put_dict_leftrows15.jl"]` (no caller in src/ until piece 3's put_hints; then add test_index_leftrows15.jl):
-  B1 swap true/false in `PL_put_atom(ld, t, mk_sym(T, val ? Symbol("true") : Symbol("false")))` (the `PL_put_atom(` prefix makes it unique: PL_unify_bool has the same ternary),
-  B2 `return true` -> false after it; D1 tag always `word(0)`; D2 `-(values + i + 1)` -> `-(values + 1)`; D3 `kw = _tagged_int_word(T, keys[i + 1])` -> `kw = word(0)`;
-  D4 `dict_order(ld, p0)` -> `dict_ordered(ld, p0 + 2, len, Val(true))` (no sort); D5 the `Undo!(ld, m)` line -> `ld.slots[t + 1] = consPtr(...)`;
-  D6 `ld.slots[ex + 1] = dupl` -> `word(0)`; D7 `for i in 0:(len - 1)` -> `0:(len - 2)`; D8 success `return true` -> false. Not mutated: the gTop pop (the exception allocates after it).
-  Verify with `python3 -I .../scratchpad/chk2.py tools/mutants/LEFTROWS15.py` (cwd = worktree). The Python edit I tried at the cap did NOT run.
+## Piece 2 TEST (committed fdcb738e4, ec28e5727)
+- test/foreign/test_put_dict_leftrows15.jl (5 testsets; atoms compared with `lk_eq`) and mutants B1, B2, D1-D8 in tools/mutants/LEFTROWS15.py
+  (targets: that file and, since put_hints calls PL_put_bool/PL_put_dict, test/db/test_index_leftrows15.jl). chk2.py clean.
 
-## Piece 3 (NOT STARTED): pl-index.c init_dict_keys, put_args, put_hints, `$candidate_indexes/3`
-C at pl-index.c:3555-3655. `init_dict_keys`: atoms speedup, ln_buckets, list, arguments, hash_info, arg_info (static atom globals: in Julia, plain Symbols/`mk_sym(T, ...)`
-or a const tuple; GC/atom-registration DIVERGES). `put_args(t, args)`: count the leading non-zero entries of `args` (MAX_MULTI_INDEX, `hash_hints.args` is a 4-tuple of UInt8 here),
-build the list from the last to the first with PL_put_integer + PL_cons_list. `put_hints(t, hints)`: 4 new term refs; PL_put_float(speedup), PL_put_integer(ln_buckets),
-PL_put_bool(list), put_args, then `PL_put_dict(t, hash_info, 4, keys, values)` (this piece's PL_put_dict; key order speedup, ln_buckets, list, arguments). `$candidate_indexes/3`:
-get_procedure(A1, GP_RESOLVE|GP_NAMEARITY), PL_get_integer_ex(A3), `not_less_than_zero` domain_error on A3 (3 args: correct here), hints vector of `max` hash_hints, ctx as in
-set_candidate_indexes!, `candidate_indexes!` (returns `(ok, n)`), unify the list of put_hints dicts with A2, nil at the end. Unregistered; marker
-`# PORT: pl-index.c $candidate_indexes as pl_candidate_indexes3_va`. swipl 10.1.20 answers for reference: `'$candidate_indexes'(foo/1, L, -1)` -> domain_error(not_less_than_zero, -1).
-Query swipl for expected rows (`'$candidate_indexes'(d/2, L, 10)` on consulted facts) before writing the test.
+## Piece 3 (code + manifest 0dec91a4e; the test rows and mutants C1-C21 in the commit after it)
+- src/pl-proc.jl, after `pl_set_candidate_indexes2_va`: `init_dict_keys(::Type{T})` (returns `(keys, hash_info, arg_info)`, atoms made per call),
+  `put_args(ld, t, args)`, `put_hints(ld, t, hints)`, `pl_candidate_indexes3_va` (UNREGISTERED; marker `# PORT: pl-index.c $candidate_indexes as
+  pl_candidate_indexes3_va`). ctx and `ac` as in `set_candidate_indexes!`; `candidate_indexes!` returns `(ok, n)`; `n` hints go through
+  put_hints / PL_unify_list(tail, head, tail) / PL_unify(head, tmp), then PL_unify_nil(tail). Manifest rows for the four (AllocCheck false).
+- DIVERGES (D-1303 (3) sentences): the malloc'd hints are a Julia vector (second thread: local to the call, nothing shared; GC: lifetime is the GC's,
+  no free by hand); the static atom globals are made per call (second thread: each call builds its own, upstream's one-time fill is a benign race
+  on equal atoms; GC: atom lifetime belongs to the term layer, nothing registered until PL_put_dict's `_atom_word!`); a foreign definition's
+  clause list is its empty `impl_clauses` (as for `$set_candidate_indexes`).
+- Tests (test/db/test_index_leftrows15.jl, 5 new testsets, NOT RUN): expected values from swipl 10.1.20 `'$candidate_indexes'(PI, L, Max)` on
+  d/2, e/2, f/2, g/2, s/3, c/3 (Max 10, 2, 1, 0), r(f(I), a) (list:true, ln_buckets 0, speedup 1.0), h/1, n/2, nosuch/2, user:d/2, errors.
+  swipl's ln_buckets: 6 for the 100-fact arguments (the `buckets` of `indexed/1` is 128), 2 for 5-value arguments. Dicts are read by key name
+  (the stored order depends on atom creation order). Mutants C1-C21 (TARGETS: the new test file only: the functions have no other caller).
+  The facts in swipl were asserted (dynamic); the kernel's are compiled static clauses: the same `candidate_indexes` assessment (a mismatch would
+  be a finding for the gate).
+
+## Answer to question 1 (sort_indexes! wiring), read once
+`set_candidate_indexes!` (src/pl-index.jl:2483) is called from src/pl-index.jl:602 (first lookup of a static predicate at depth 0:
+`set_candidate_indexes!(ctx.predicate, clist, 10, true)`), from :2633 (`update_primary_index!` for a PINDEX_MAYBEDEEP predicate with fewer than
+MIN_CLAUSES_FOR_INDEX clauses: `..., 10, false`), and by `$set_candidate_indexes`. Tests reaching it: test/db/test_jit.jl and test_index_swipl.jl
+(JIT units that first-call a static predicate: already in SORT_TARGETS of S1-S6), test/db/test_index_argv.jl:25, test_reload_blocks_swipl.jl:347 and
+test/core_lang/test_tagged_ints.jl:53 (they call `update_primary_index!` directly; only a MAYBEDEEP predicate reaches the sort). Not added: sorting is the
+identity where `candidate_indexes!` already returns the indexes sorted, so these cannot kill an S mutant the three listed files do not.
 
 ## Gate step list (for the agent that gates)
 `tools/warm.sh fmt` (aligned comments: several new inline comments), `warm.sh inventory` (regenerate), `warm.sh check`, the new test files x3 term types
@@ -57,6 +61,9 @@ the existing test/db/test_jit.jl and test_index_swipl.jl (sort_indexes! now runs
 3. PL_put_dict: `_PL_get_arg` on a dict term and `PL_get_name_arity` of a dict (the reading helpers); `Mark`/`Undo!`/`DiscardMark` pairing; the duplicate row (formal's first
    argument read as an atom).
 4. Manifest AllocCheck booleans all guessed false.
+5. `$candidate_indexes` rows: `_lr_cand`'s term references (A1 a, A2 a+1 a fresh variable, A3 a+2); `_lr_hint_list` reads dicts with `_PL_get_arg` (arg 1 tag, key at 3+2j,
+   value at 2+2j: the layout dict(Tag, V1, K1, ...)); the list:true row (r/2) and s/3's two 100.0 hints in swipl's order [1], [2]; the `Float64(Float32)` speedups
+   5.834961891174316 / 2.958165168762207 are compared with atol 1e-4 (swipl prints the widened float); in PL_put_dict `ensureGlobalSpace` inside put_hints.
 
 ## Questions for the dispatcher
 1. `sort_indexes!` is now wired into `set_candidate_indexes!` (upstream does it): confirm the JIT tests still give the same `indexed` lists (gate run).
