@@ -107,3 +107,28 @@ again (src edited; _stat_id / PL_get_mpz keep their manifest rows). Per-file res
 - Daemon: THIRD-slot daemon (pid 530968 at last look) is UP (started by warm.sh check), busy with runner bkx8x02w8 (test_walks_cells onward).
 - test_leftrows16.jl:189 (3 types): `_stat_id` (src/os/pl-os.jl) let Julia's stat throw IOError ENAMETOOLONG (path with PATH_MAX-sized components); upstream's `statfunc(...) == 0` is a plain failure: engine fix, IOError -> nothing.
 - test_setup_signals.jl:23 (3 types): test bug, the second loop pass (SIG_TUNE_GC) compared against c0 after SIG_GC's pass had collected once: baseline taken per pass. test_code_class_swipl.jl:162-164: PL_totitle takes Int (pl-read.c's int), the test passed UInt16 literals: Int(0x1c4) etc.
+
+## GATE-SL3 (third agent) — per-file results on all three term types (`warm.sh file`, third slot; logs ~/backups/lk-reports/gsl2_f_*.log, gsl3_f_*.log, summary gsl3_summary.log)
+Commit 244f0e1ba (TEST: readers of four files). Uncommitted/committed with this state file: test_leftrows12 (lookupFunctorDef word, blob-named functors), test_notrace_swipl (`_pp(Int(..))`),
+test_fli_left8_wb (e reference above b), test_boot_image_swipl (pin 148). NONE of these four re-run yet after the edit.
+GREEN (3 types, 0 failures, 0 SKIP; "Warning" lines in nth_clause/term_id/meta_predicate logs are swipl's own singleton/redefine warnings from the test .pl): test_jit (24129, 13m), test_gd_template (621),
+test_query (395), test_exceptions_swipl (288), test_setup_signals (147, after fix), test_srcfile_qlf_leftrows13 (444, after fix), test_atom_api_swipl (1029, after fix), test_meta_predicate_swipl (222),
+test_set_max_len (22), test_util_clause_no (81), test_util_predicate_name (66), test_index_delete_clause (120), test_atom_text_swipl (783), test_error_rows (210), test_gvar_destroy (78), test_os_rows (54),
+test_ressymbol_rows (84), test_term_id_var_number_swipl (135), test_nth_clause_swipl (672, 14m), test_open_close_swipl (2208), test_r2_status (128), test_lb7_swipl (1353), test_walks_cells, test_fli_cla_wb (1032),
+test_g1c_wiring_swipl (351), plus the SL2 greens.
+FIXED, NOT RE-RUN: test_leftrows12 (3 causes fixed: PL_new_atom_nchars(ld,-1,codeunits) + `_atom_word!` for lookupFunctorDef; `:true`/`:false` are Bools: `_l12_opt(T,::Bool)`; utf8casecmp of equal strings is -1 in
+C (pl-glob.c:749, the 0 arm is unreachable: engine right, test expects -1); pl_current_functor enumerates blob-named functors: helper tolerates). test_notrace_swipl: portPrompt takes Int, the port masks are UInt16 -> test converts.
+test_fli_left8_wb: after freeing c, b IS the last reference (`p+1 == lTop`), so the test freed it for real: a new reference e above b first. test_boot_image_swipl: `PIN (_BI_KERNEL_MISSING_FOREIGN)` measured 148 on all
+three types (was 183): guards only_k/missing_prolog passed, pin now 148 (lanes register 35 more foreign rows).
+setup_signals cause (engine right): gc_stat_end! raises SIG_TUNE_GC by TIMING (`gc_percentage > 0.2`, pl-gc.c:611), only alt_interned failed by chance; test now says "quiet" = nothing pending but possibly TUNE_GC.
+qlf_leftrows13 cause (engine right): Sopen_string has no seek and no position, Stell64 = -1 at the pin (pl-stream.c:2144-2170): text "(at index -1)"; a second row with a position stream gives 1.
+atom_api cause: the no-such-prefix atom was itself created as an atom; swipl's global_atom drops an unreferenced atom, this kernel never unregisters one (DIVERGES in src/pl-fli.jl): the row passes a string prefix.
+STILL FAILING (engine decision, Q1 of this file): test_index_swipl.jl:634,639,643,649,650 (3 types): determinism lines differ (ours det/nondet swapped on ~8 calls, e.g. line 1105 p14, 4170 p33, 4191 p34) and
+`index count: ours 166, swipl 174`; answers identical. Suspect: sort_indexes! in set_candidate_indexes! (src/pl-index.jl:2678) is NOT in V10.1.20's pl-index.c (git show V10.1.20:src/pl-index.c has no sort_indexes;
+setIndexes does not sort), yet the oracle swipl 10.1.20 answers `'$set_candidate_indexes'(c/3,10)` on 100 static facts c(I mod 2, I mod 3, I) with [3],[1,2],[2],[1] (sorted by speedup): so 10.1.20 orders them
+somewhere else (candidate_indexes' own qsort of assessments, pl-index.c:3398, or the combination placement): the engine's candidate_indexes! probably returns another order and sort_indexes! was added to hide it.
+NEXT: (1) comment out the call at pl-index.jl:2678, run test_index_swipl and test_index_leftrows15 (840 rows) on the free daemon; if test_index_swipl turns green and only leftrows15's order rows fail, fix candidate_indexes!'s ordering
+against V10.1.20 :3304-3460 (print the oracle hint list for the lane's c/e/f/s predicates), drop sort_indexes! and its testset; (2) test_type_discipline.jl fails 2 testsets: `no Any` allowlist hit pl-init.jl:1043 (an `Any` the stack added: type it
+or allowlist it), and `no unchecked memory access` counts differ from the allowlist (found has os/pl-os.jl unsafe_string 1 / unsafe_load 1, os/pl-locale.jl, pl-gmp.jl ccall 2 etc.: print found vs want, update the allowlist rows or remove the new accesses);
+(3) re-run leftrows12, notrace_swipl, fli_left8_wb, boot_image, then tools/pkgtest_way.sh for every changed .jl test file (list: ~/backups/lk-reports/gsl3_changed_tests.txt, 33 files, one at a time), `warm.sh fmt`, `warm.sh check`, commit.
+Runner: finished; THIRD-slot daemon (pid 530968) UP and IDLE at hand-back (no job of mine running; the other lanes' daemons not mine).
