@@ -294,9 +294,11 @@ const _BI_KERNEL_COLUMNS = String[
 # THREAD10 (2026-12-14): the S02 thread stack registers 29 more foreign rows of swipl's boot modules: 132 - 29 = 103, MEASURED by
 # `warm.sh file test/db/test_boot_image_swipl.jl` on all three term types (`PIN (_BI_KERNEL_MISSING_FOREIGN): 103`; D-0083: a count of a registration table).
 # S02-REB (2026-12-15): the two stacks stack: 132 - 3 (RECB) - 29 (THREAD10) = 100, DERIVED on the rebase (no run); the gate's first warm run of this file decides (D-0083).
-# COMP3C (2026-12-13): '$xr_member'/2 (pl-comp.c:7703, flags NONDETERMINISTIC) is registered, one more foreign row of `system`: 100 - 1 = 99 on the stacked tree (S03 on S04 on S02), DERIVED,
-# NOT YET MEASURED (same arithmetic as redefine_system_predicate/1's 133 -> 132; CI measures it: the first run's `PIN (_BI_KERNEL_MISSING_FOREIGN)` line decides; D-0083).
-const _BI_KERNEL_MISSING_FOREIGN = 99    # derived 148 - 2 - 13 - 1 - 3 - 29 - 1; see the lines above
+# S03 (COMP-WAM stack, 2026-12-14): the value on main is 132 (ruling D-1447/D-1449/D-1451); the lanes of this stack edit it as follows and the gate measures it:
+# COMP4 (`$xr_member`/2) 132 -> 131, CHEAPROWS (open_null_stream/1, flush_output/0 in PL_predicates_from_file) 148 -> 146 on its own base, i.e. two more foreign rows;
+# the measured value of the whole stack is set at the gate (D-0083: a count of a registration table; the first run's `PIN (_BI_KERNEL_MISSING_FOREIGN)` line decides).
+# S03-REB (2026-12-16): on the stacked tree (S02 + S04 + S03) the pin is DERIVED 100 (S02-REB) - 1 ($xr_member/2) - 2 (open_null_stream/1, flush_output/0) = 97; no run; the gate's first warm run of this file decides (D-0083).
+const _BI_KERNEL_MISSING_FOREIGN = 97    # derived 148 - 2 - 13 - 1 - 3 - 29 - 1 - 2; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
