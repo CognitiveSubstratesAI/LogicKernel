@@ -302,6 +302,15 @@ function PL_put_atom(ld::PL_local_data{T}, t::term_t, a::T)::Bool where {T}
     return true
 end
 
+# PORT: pl-fli.c PL_put_bool
+# DIVERGES: `ATOM_true`/`ATOM_false` are the atoms of the symbols `true`/`false` (as `PL_unify_bool`'s); `val` is a `Bool`
+# where upstream's is an `int` (any non-zero is true); `valid_user_term_t` is a debug check.
+"Make term reference `t` hold the atom `true` or `false` as `val` says (pl-fli.c)."
+function PL_put_bool(ld::PL_local_data{T}, t::term_t, val::Bool)::Bool where {T}
+    PL_put_atom(ld, t, mk_sym(T, val ? Symbol("true") : Symbol("false")))
+    return true
+end
+
 # PORT: pl-fli.c PL_put_nil
 "Make term reference `l` hold `[]` (pl-fli.c)."
 PL_put_nil(ld::PL_local_data{T}, l::term_t) where {T} = PL_put_atom(ld, l, mk_nil(T))

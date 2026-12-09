@@ -516,6 +516,48 @@ function PL_get_dict_ex(
     return PL_type_error(ld, "dict-data", data)
 end
 
+# PORT: pl-fli.c PL_put_dict
+# DIVERGES: an atom is its term `T` (as `PL_put_atom`'s `a`): `tag` is `nothing` for upstream's 0 (an unbound tag), the `len`
+# keys are the vector `keys` (an atom, or an integer that fits a tagged word: `isTaggedInt`), `values` the first of `len`
+# CONSECUTIVE term references. No `globalizeTermRef` (a slot's variable is a global cell already, as `PL_copy_term_ref`), so
+# the values are linked by `_dict_link!` (`linkValI`); the room is asked WITHOUT the stack collector (no site the audit
+# rules SAFE), the global stack is popped by `Undo!` of a mark taken before the dict was laid out (`gTop -= size`). A key
+# that is not a dict key leaves `dupl` 0: `duplicate_key(_)`, as upstream does (it takes every status but TRUE for a duplicate).
+"Make term reference `t` hold the dict with `tag` and the `len` pairs `keys[i]` - the term `values + i` holds, ordered; false with `duplicate_key` raised (pl-fli.c)."
+function PL_put_dict(
+    ld::PL_local_data{T}, t::term_t, tag::Union{Nothing, T}, len::Int,
+    keys::AbstractVector{T}, values::term_t
+)::Bool where {T}
+    size = len * 2 + 2
+    ensureGlobalSpace(ld, size) || return false             # allocGlobal(size)
+    m = Mark(ld)
+    p0 = allocGlobalCells!(ld, size)
+    p = p0
+    ld.gstack[p] = dict_functor(ld, len)                    # *p++ = dict_functor(len)
+    p += 1
+    ld.gstack[p] = tag === nothing ? word(0) : _atom_word!(ld, tag)     # *p++ = tag, or setVar(*p++)
+    p += 1
+    for i in 0:(len - 1)
+        _dict_link!(ld, p, -(values + i + 1))               # *p++ = linkValI(valTermRef(values))
+        kw = _tagged_int_word(T, keys[i + 1])
+        ld.gstack[p + 1] = kw != 0 ? kw : _atom_word!(ld, keys[i + 1])   # *p++ = *keys
+        p += 2
+    end
+
+    rc, dupl = dict_order(ld, p0)
+    if rc == PL_DICT_TRUE
+        DiscardMark(ld, m)
+        ld.slots[t + 1] = consPtr(p0, TAG_COMPOUND | STG_GLOBAL)    # setHandle(t, consCompound(p0))
+        return true
+    end
+
+    Undo!(ld, m)                                            # gTop -= size
+    DiscardMark(ld, m)
+    ex = PL_new_term_ref(ld)                                # throw error(duplicate_key(Key), _)
+    ld.slots[ex + 1] = dupl                                 # *valTermRef(t) = dupl
+    return PL_duplicate_key_error(ld, ex)
+end
+
 # PORT: pl-dict.c get_create_dict_ex
 # DIVERGES: the result is the dict's compound word, `nothing` for upstream's false (error raised); `dt` is the
 # term reference that receives it, as upstream's.
