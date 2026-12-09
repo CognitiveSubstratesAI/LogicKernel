@@ -891,6 +891,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     cold_imports::Int                                           # (terms copied onto the stack)
     mark_bar::Int                                               # mark_bar
     prolog_flag_occurs_check::occurs_check_t                    # prolog_flag.occurs_check
+    prolog_flag_incomparable_error::Bool                        # prolog_flag.incomparable_error: flag incomparable=error (CHEAPROWS4)
     arith_f_flags::UInt32                                       # arith.f.flags (V6c)
     arith_numbers::Vector{number}                               # (the numbers' C stack, pooled)
     arith_top::Int                                              # (how many of them are in use)
@@ -1069,6 +1070,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0,                                      # cold_imports: no import yet
         0,                                      # mark_bar: gTop, set by emptyStacks!
         OCCURS_CHECK_FALSE,
+        false,                                  # prolog_flag.incomparable_error: the flag's default is `arbitrary`
         UInt32(0x0081),                         # FLT_ROUND_NEAREST|FLT_UNDERFLOW (initArith)
         number[], 0, Int[],
         cell_agendaLR(0, 0, 0, 0, NTuple{4, Int}[]),               # do_unify_cells (L1c-4)
