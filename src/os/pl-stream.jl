@@ -201,13 +201,15 @@ IOPOS() = IOPOS(0, 0, 0, 0, 0)
 
 # PORT: SWI-Stream.h io_functions as IOFUNCTIONS
 # DIVERGES: the function set's name, where upstream holds its function pointers; `S_read`,
-# `S_write`, `S_seek64` and `S_close` dispatch on it.
+# `S_write`, `S_seek64` and `S_close` dispatch on it. `Snullfunctions` is `nullFunctions` of pl-file.c (its four
+# functions are `Sread_null`, `Swrite_null`, `Sseek_null` and `Sclose_null` there).
 "Which function set a stream reads, writes, seeks and closes with (SWI-Stream.h `IOFUNCTIONS`)."
 @enum IOFUNCTIONS::UInt8 begin
     Smemfunctions
     Sstringfunctions
     Siofunctions
     Sstderrfunctions       # pl-file.c's: write to the stream it copies and flush it (R2 TOP1b F)
+    Snullfunctions         # pl-file.c's `nullFunctions` (open_null_stream/1): write is a no-op, read is end of file
 end
 
 # PORT: pl-stream.c memfile
@@ -334,6 +336,7 @@ function S_read_wrapped(s::IOSTREAM, mem::Vector{UInt8}, from::Int, size::Int)::
         return Sread_memfile(h, mem, from, size)
     s.functions == Siofunctions && h isa Sjulia_io &&
         return Sread_julia_io(h, mem, from, size)
+    s.functions == Snullfunctions && return Sread_null(mem, from, size)
     return Sread_string(s, mem, from, size)
 end
 
@@ -346,6 +349,7 @@ function S_write(s::IOSTREAM, mem::Vector{UInt8}, from::Int, size::Int)::Int
         return Swrite_julia_io(h, mem, from, size)
     s.functions == Sstderrfunctions && h isa IOSTREAM &&
         return Swrite_stderr(h, mem, from, size)
+    s.functions == Snullfunctions && return Swrite_null(mem, from, size)
     return Swrite_string(s, mem, from, size)
 end
 
@@ -362,6 +366,7 @@ function S_close_wrapped(s::IOSTREAM)::Int
     s.functions == Smemfunctions && h isa memfile && return Sclose_memfile(h)
     s.functions == Siofunctions && h isa Sjulia_io && return Sclose_julia_io(h)
     s.functions == Sstderrfunctions && return 0                 # (`close` is NULL)
+    s.functions == Snullfunctions && return Sclose_null()
     h isa IOSTREAM && return Sclose_string(h)
     return -1
 end
@@ -1232,10 +1237,11 @@ end
 
 # ORIGINAL: upstream tests the function pointers `seek` and `seek64`. The memory functions and a Julia IO have one
 # (upstream's `Sfilefunctions` and `Sttyfunctions` seek with `lseek`, which fails with ESPIPE on a pipe or a
-# terminal); the string and stderr functions have none.
+# terminal); the string and stderr functions have none; `nullFunctions` has one (`Sseek_null`).
 "Whether the stream's function set can seek."
 function S_has_seek(s::IOSTREAM)::Bool
     s.functions == Smemfunctions && return true
+    s.functions == Snullfunctions && return true
     return s.functions == Siofunctions && s.handle isa Sjulia_io
 end
 
@@ -1303,6 +1309,10 @@ function S_seek64(s::IOSTREAM, pos::Int64, whence::Int)::Tuple{Int64, Int}
     end
     if s.functions == Siofunctions && h isa Sjulia_io
         return Sseek_julia_io(h, pos, whence)
+    end
+    if s.functions == Snullfunctions
+        r = Sseek_null(pos, whence)
+        return (r, r < 0 ? EINVAL : 0)
     end
     return (Int64(-1), ESPIPE)
 end
