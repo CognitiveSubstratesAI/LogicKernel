@@ -77,3 +77,119 @@ end
     @test ld2.modules_source == user2.index
     @test isempty(gd2.modules.modules)
 end
+
+# ── pl-init.c: getVarFromStream, loadStateOptions, findRelHome, PL_set_resource_db_mem (NOT RUN: written from pl-init.c at swipl-devel 18168e62,
+# getVarFromStream :1018-1053, loadStateOptions :1055-1066, findRelHome :546-576, PL_set_resource_db_mem :1687-1694) ──
+
+"A read stream on the text `txt`."
+function _l16_stream(txt::AbstractString)
+    b = Vector{UInt8}(codeunits(txt))
+    s = LK.Sopen_string(b, length(b), "r")
+    @test s !== nothing
+    return s
+end
+
+"Every `(name, value)` getVarFromStream answers on `txt`, up to and including the first `nothing`: the pairs and then that `nothing`."
+function _l16_vars(txt::AbstractString)
+    s = _l16_stream(txt)
+    out = Any[]
+    while true
+        nv = LK.getVarFromStream(s)
+        push!(out, nv)
+        nv === nothing && return out
+        length(out) > 20 && return out              # a loop that does not end must not hang the test
+    end
+end
+
+@testset "getVarFromStream (pl-init.c:1018): NAME=VALUE lines of a stream" begin
+    # `=` ends the name, a newline (or EOF) ends the value
+    @test _l16_vars("a=b\n") == Any[("a", "b"), nothing]
+    @test _l16_vars("a=b\nc=d\n") == Any[("a", "b"), ("c", "d"), nothing]
+    # an empty value, an empty name (`addBuffer(name, EOS)` at once)
+    @test _l16_vars("x=\n") == Any[("x", ""), nothing]
+    @test _l16_vars("=v\n") == Any[("", "v"), nothing]
+    # a newline in the name part: `discardBuffer(name); goto again` - the characters before it are dropped, not joined to the next name
+    @test _l16_vars("\n\nk=v\n") == Any[("k", "v"), nothing]
+    @test _l16_vars("junk\nk=v\n") == Any[("k", "v"), nothing]
+    @test _l16_vars("ab\ncd=e\n") == Any[("cd", "e"), nothing]
+    # the value part: EOF ends it as a newline does (`case EOF: case '\n'`)
+    @test _l16_vars("k=v") == Any[("k", "v"), nothing]
+    @test _l16_vars("k=") == Any[("k", ""), nothing]
+    # EOF in the name part: false
+    @test _l16_vars("abc") == Any[nothing]
+    @test _l16_vars("") == Any[nothing]
+    # a second `=` belongs to the value
+    @test _l16_vars("k=a=b\n") == Any[("k", "a=b"), nothing]
+    # a newline in the value part ends it: the next line is a new name
+    @test _l16_vars("k=v\nx\ny=z\n") == Any[("k", "v"), ("y", "z"), nothing]
+    # a stream at its end answers nothing again
+    s = _l16_stream("")
+    @test LK.getVarFromStream(s) === nothing
+    @test LK.getVarFromStream(s) === nothing
+end
+
+@testset "loadStateOptions (pl-init.c:1055): set_pl_option per line, true when a line was read" begin
+    gd = LK.PL_global_data{_L16}()
+    ld = LK.PL_local_data{_L16}(gd)
+    n0 = length(gd.options.goals)
+    # `toplevel` is a string option, `nosignals` a Boolean ("true"/"false"), `goals` a list; `goal` is the HACK name of `goals`;
+    # `unknown` is no option: set_pl_option answers false, loadStateOptions has read a line all the same
+    @test LK.loadStateOptions(gd, ld, _l16_stream("toplevel=mytop\nnosignals=true\ngoals=g1\ngoal=g2\nunknown=zz\n")) === true
+    @test gd.options.topLevel == "mytop"
+    @test gd.options.nosignals === true
+    @test gd.options.goals == vcat(gd.options.goals[1:n0], ["g1", "g2"])
+    @test length(gd.options.goals) == n0 + 2
+    @test LK.loadStateOptions(gd, ld, _l16_stream("nosignals=false\nstack_limit=12345\n")) === true
+    @test gd.options.nosignals === false
+    @test gd.options.stackLimit == 12345
+    # an option that does not parse is not set, and the line counts
+    @test LK.loadStateOptions(gd, ld, _l16_stream("stack_limit=abc\n")) === true
+    @test gd.options.stackLimit == 12345
+    # only unknown names: still true
+    @test LK.loadStateOptions(gd, ld, _l16_stream("zzz=1\n")) === true
+    # no line with a name: false (`rc` stays false)
+    @test LK.loadStateOptions(gd, ld, _l16_stream("")) === false
+    @test LK.loadStateOptions(gd, ld, _l16_stream("\n\n")) === false
+    @test LK.loadStateOptions(gd, ld, _l16_stream("abc")) === false
+    @test gd.options.topLevel == "mytop"            # nothing changed by the false ones
+    @test length(gd.options.goals) == n0 + 2
+end
+
+@testset "findRelHome (pl-init.c:546): absoluteFile(dirName(symbols) + \"/\" + PLRELHOME)" begin
+    gd = LK.PL_global_data{_L16}()
+    ld = LK.PL_local_data{_L16}(gd)
+    @test LK.findRelHome(ld, nothing, "..") === nothing      # `if ( symbols )` else NULL
+    mktempdir() do root
+        exe = root * "/bin/swipl"                            # DirName = root/bin
+        @test LK.findRelHome(ld, exe, "..") == root          # root/bin/.. : `..` removed by the canonical form
+        @test LK.findRelHome(ld, exe, "../lib/swipl") == root * "/lib/swipl"
+        @test LK.findRelHome(ld, exe, "lib") == root * "/bin/lib"
+        @test LK.findRelHome(ld, exe, "../..") == dirname(root)
+    end
+    # the name does not have to exist
+    @test LK.findRelHome(ld, "/opt/x/bin/swipl", "../home") == "/opt/x/home"
+
+    msg(f) = try
+        f()
+        nothing
+    catch e
+        e isa ErrorException ? e.msg : rethrow()
+    end
+    # strlen(bindir)+strlen(PLRELHOME)+2 > sizeof(bindir) (PATH_MAX): fatalError("Executable path name too long"); bindir = "/" * x^k has k+1 bytes
+    fits(k, m) = LK.findRelHome(ld, "/" * "x"^k * "/swipl", "y"^m)
+    m = 20
+    k = LK.PATH_MAX - m - 3                                  # (k+1) + m + 2 == PATH_MAX: fits
+    @test fits(k, m) == "/" * "x"^k * "/" * "y"^m
+    @test msg(() -> fits(k + 1, m)) == "[FATAL ERROR: Executable path name too long]"       # PATH_MAX + 1
+    @test msg(() -> fits(LK.PATH_MAX - 10, m)) == "[FATAL ERROR: Executable path name too long]"
+    @test msg(() -> LK.findRelHome(ld, "/a/b", "y"^LK.PATH_MAX)) == "[FATAL ERROR: Executable path name too long]"
+end
+
+@testset "PL_set_resource_db_mem (pl-init.c:1687): zip_open_archive_mem is refused by name" begin
+    gd = LK.PL_global_data{_L16}()
+    ld = LK.PL_local_data{_L16}(gd)
+    # the only effect is `zip_open_archive_mem(data, size, RC_RDONLY)`, a named refusal (ZIP1) in this kernel: it raises whatever the bytes are
+    @test_throws LK.NotPortedError LK.PL_set_resource_db_mem(ld, UInt8[1, 2, 3], 3)
+    @test_throws LK.NotPortedError LK.PL_set_resource_db_mem(ld, UInt8[1, 2, 3], 0)
+    @test_throws LK.NotPortedError LK.PL_set_resource_db_mem(ld, UInt8[], 0)
+end
