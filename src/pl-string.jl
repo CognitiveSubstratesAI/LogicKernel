@@ -19,6 +19,10 @@
 # predicate is pl-ext.c's table and NOT registered by T2). They sit on the T1 text layer
 # (src/os/pl-text.jl: `PL_get_text`, `PL_unify_text`, `PL_cmp_text`) and on `concat` / `text_length`
 # of src/pl-prims.jl. Registered by the table `PL_predicates_from_strings` (src/pl-ext.jl).
+# NOT PORTED here (LEFTROWS12c, reasons): pl-string.c's static `addUTF8Buffer` and `backSkipUTF8` are the copies of pl-read.c's, which
+# src/pl-read.jl ports and this file calls; pl-privitf.c's `allocList` and `unifyList` build list cells by hand on the global stack
+# for pl-file.c's stream-property lists (no `list_ctx` here: the Julia side uses `PL_unify_list`); pl-termhash.c's `push_var` and
+# `push_attvar` restore overwritten cells from a segment stack, which src/pl-termhash.jl's `sha1_state` (a Dict, see its DIVERGES) does not need.
 
 # pl-string.c `addUTF8Buffer` and `backSkipUTF8` (two `static` functions) have the bodies of pl-read.c's own statics of
 # the same names (`utf8_put_char` into a buffer; `utf8_backskip_char` then `utf8_get_char`): ONE Julia namespace, so they
