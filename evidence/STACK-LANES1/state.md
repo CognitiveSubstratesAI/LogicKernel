@@ -78,3 +78,8 @@ No Julia was run. Gate step, in order:
    pl-trace.jl: add the other lane's test files for mutants of the shared functions.
 5. Crash-term grep, then gate/ and mutants/ at the SAME SHA.
 Daemons: this agent started and used no daemon and no Julia process.
+
+## Second pass (agent stackall2): lanes added after the first final state above
+### Lane 1b: wip/lane-claB2 (tip 0f23c05e6) — 2 commits replayed (e49ce4154, 0f23c05e6), 0 skipped, no conflict
+Files: evidence/CLAB2/state.md, tools/mutants/CLAB2.py, tools/mutants/LandA2.py, test/core_lang/test_fli_cla_wb.jl, test_lb7_swipl.jl. Checks (block-opener delta, diff --check,
+no markers, no duplicate definition/PORT/manifest row/testset): clean. The two test files are changed: all three term types at the gate.
