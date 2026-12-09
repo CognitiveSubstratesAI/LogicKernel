@@ -3227,6 +3227,10 @@ function _manifest_index(T)
         # Q10 — '$put_token'/2 (src/pl-write.jl)
         (LK.put_token, Tuple{LD, Int64, Int64}, false),
         (LK.pl_put_token2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.needs_quotes, Tuple{LD, Int64}, false),
+        (LK.pl_needs_quotes1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.put_quoted_codes, Tuple{LD, Int64, Int64, Int64, Int64}, false),
+        (LK.pl_put_quoted_codes4_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         # Q10 — current_blob/2 (src/pl-fli.jl)
         (LK.current_blob, Tuple{LD, Int64, Int64, Int64, Int64}, false),
         (LK.pl_current_blob2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
