@@ -13,8 +13,8 @@
 #     there, src/pl-read.jl);
 #   * THE ENTRY POINTS: term_to_atom/2 and term_string/2 on every text a term can hold (atom,
 #     string, number, code and character lists, `[]`) and their errors; atom_to_term/3's bindings;
-#   * THE REFUSALS (R1's decision): a quasi-quotation — `NotPortedError` where swipl calls its syntax
-#     hook (a dict is read since RDDICT, compared with swipl). A float's text (format_float) since R1e's floats; the write
+#   * A quasi-quotation was refused (R1's decision) and is read since QQREAD (the errors of the texts without the option here; the option,
+#     the hook and `$qq_open/2`: test_quasi_quotation_swipl.jl); a dict is read since RDDICT, compared with swipl. A float's text (format_float) since R1e's floats; the write
 #     direction is R1e's (test_write_swipl.jl).
 using Test, LogicKernel, Random
 const LK = LogicKernel
