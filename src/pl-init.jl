@@ -100,6 +100,7 @@ function _query_run_at_halt(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool w
 end
 
 # ----- errors and warnings -----
+# PORT: pl-init.c warning
 # PORT: pl-init.c vwarning as warning
 # (swipl-devel 18168e629eab, src/pl-init.c:2347-2415; `warning`, :2131-2141, is the varargs wrapper, and the one function is both)
 # DIVERGES: `gd` and `ld` are arguments.
@@ -369,6 +370,67 @@ function initDefaultOptions!(
     cleanupOptListP(o.goals)
     goal === nothing || opt_append(o.goals, goal)      # opt_append(&GD->options.goals, systemDefaults.goal)
     return o
+end
+
+# PORT: pl-init.c getVarFromStream
+# (swipl-devel 18168e62, src/pl-init.c:1018-1053)
+# DIVERGES (TYPE): the name and the value are the answer, a `(name, value)` tuple, and `nothing` is upstream's `false` (end of file in the name
+# part); upstream fills two `tmp_buffer`s. A name that ends in a newline is dropped and the scan starts again, as `goto again`.
+# DIVERGES (MEMORY): the two buffers are Julia vectors in the call's own locals: on a second thread nothing is shared (the stream argument is
+# the caller's), and the garbage collector owns their lifetime (`discardBuffer` has no twin). A byte that is not UTF-8 stays as it is in the `String`.
+"""
+    getVarFromStream(s) -> Union{Nothing, Tuple{String, String}}
+
+The next `NAME=VALUE` line of the stream `s` (pl-init.c): a line without `=` is skipped, the value ends at a newline or at the end of the
+file; `nothing` where the end of the file comes before the `=` of a name.
+"""
+function getVarFromStream(s::IOSTREAM)::Union{Nothing, Tuple{String, String}}
+    while true                                                  # again:
+        name = UInt8[]
+        c = 0
+        found = false
+        while !found
+            c = Sgetc(s)
+            c == EOF && return nothing
+            if c == Int('=')
+                found = true                                    # goto do_value
+            elseif c == Int('\n')
+                empty!(name)                                    # discardBuffer(name); goto again
+                continue
+            else
+                push!(name, UInt8(c & 0xff))                    # (char)c
+            end
+        end
+        value = UInt8[]
+        while true
+            c = Sgetc(s)
+            (c == EOF || c == Int('\n')) && return (String(name), String(value))
+            push!(value, UInt8(c & 0xff))
+        end
+    end
+end
+
+# PORT: pl-init.c loadStateOptions
+# (swipl-devel 18168e62, src/pl-init.c:1055-1066)
+# DIVERGES: `gd` and `ld` are arguments (`set_pl_option`). Its two buffers (`discardBuffer`) are `getVarFromStream`'s Julia vectors: on a second thread
+# nothing is shared, and the garbage collector owns them.
+"""
+    loadStateOptions(gd, ld, opts) -> Bool
+
+Read the `NAME=VALUE` lines of the stream `opts` and set each as the option `NAME` (`set_pl_option`); true when at least one line was read,
+whether or not the option exists (pl-init.c).
+"""
+function loadStateOptions(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, opts::IOSTREAM
+)::Bool where {T}
+    rc = false
+    while true
+        nv = getVarFromStream(opts)
+        nv === nothing && break
+        set_pl_option(gd, ld, nv[1], nv[2])
+        rc = true                                               # check really modified?
+    end
+    return rc
 end
 
 # PORT: pl-init.c memarea_limit
@@ -919,6 +981,29 @@ function findHomeFromExecutable(
     return h
 end
 
+# PORT: pl-init.c findRelHome
+# (swipl-devel 18168e62, src/pl-init.c:546-576, inside `#ifdef PLRELHOME`)
+# DIVERGES: `PLRELHOME` is a build constant (cmake/Params.cmake); here it is the argument `relhome`. `ld` is an argument (`AbsoluteFile`); the
+# home is the answer (no buffer); `fatalError` is the Julia error; the debug trace line is not kept.
+"""
+    findRelHome(ld, symbols, relhome) -> Union{Nothing, String}
+
+The absolute name of `dirname(symbols)/relhome`, `nothing` when `symbols` is `nothing`; a name that does not fit `PATH_MAX` is the fatal
+error `Executable path name too long` (pl-init.c).
+"""
+function findRelHome(
+    ld::PL_local_data, symbols::Union{Nothing, AbstractString}, relhome::AbstractString
+)::Union{Nothing, String}
+    symbols === nothing && return nothing
+    bindir = DirName(String(symbols))
+    if bindir === nothing || ncodeunits(bindir) + ncodeunits(relhome) + 2 > PATH_MAX
+        fatalError("Executable path name too long")
+    end
+    home = AbsoluteFile(ld, string(bindir, "/", relhome))
+    home === nothing && fatalError("Executable path name too long")
+    return home
+end
+
 # PORT: pl-init.c setStringP
 # DIVERGES: there is no `char **` to a field: the new value of the field is the answer (the old string is the garbage collector's).
 "The value a string field `loc` takes when set to `val`: `loc` itself when both are the same text, else `val` (`nothing` clears it) (pl-init.c)."
@@ -987,6 +1072,26 @@ function _winit_argv(wargv::AbstractVector{<:AbstractVector{<:Integer}})::Vector
         push!(argv, String(b))
     end
     return argv
+end
+
+# PORT: pl-init.c PL_set_resource_db_mem
+# (swipl-devel 18168e62, src/pl-init.c:1687-1694)
+# DIVERGES: `ld` is an argument; `GD->resources.DB` is a field the kernel's database does not have, so the archive is not kept: the call is
+# only `zip_open_archive_mem`, a named refusal (ZIP1), and so this raises NotPortedError whatever its arguments are.
+# DIVERGES (TYPE): `data` is a vector of bytes and `size` the number of them to use (`view(data, 1:size)`).
+# DIVERGES (THREAD): `GD->resources.DB` is a process-wide field upstream sets without a lock; with no such field a second thread shares nothing here, and no
+# memory is allocated (the garbage collector owns the `data` the caller passes).
+"""
+    PL_set_resource_db_mem(ld, data, size) -> Bool
+
+Open the first `size` bytes of `data` as the resource database (a zip archive); false when that fails (pl-init.c). The kernel has no zip
+reader: `zip_open_archive_mem` raises NotPortedError.
+"""
+function PL_set_resource_db_mem(
+    ld::PL_local_data, data::AbstractVector{UInt8}, size::Int
+)::Bool
+    db = zip_open_archive_mem(ld, view(data, 1:size), RC_RDONLY)
+    return db !== nothing
 end
 
 # PORT: pl-init.c run_state as pl_run_state1_va
