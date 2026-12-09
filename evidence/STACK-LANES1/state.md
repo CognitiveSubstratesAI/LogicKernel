@@ -105,3 +105,15 @@ Files: src/pl-prims.jl, src/pl-init.jl, test/core_lang/test_lb7_swipl.jl (change
 (changed: same), test/static_analysis_manifest.jl, evidence/LEFTROWS10/state.md (new), tools/mutants/LEFTROWS10.py (new). Checks: block-opener delta head vs 83349d92d equals
 lane delta for all five .jl files; `git diff --check` clean; no markers; no duplicate definition/PORT marker/manifest row/testset (per file and across src/*.jl for the 12 added
 function names and 26 added PORT lines); PL_global_data 83 fields = 83 constructor arguments (src/pl-setup.jl:721). docs/port_inventory.md: untouched by the batch.
+### Batch (b): pl-atom / pl-fli / pl-prims marker commits — 10 replayed (30dace5e4 d7278105d c435c62cf 2bf1dd9f4 142b85798 7028da394 2cf22c456 f7f53259c 150bbf738 4aaba4009), 0 skipped, NO conflict
+(pl-fli.jl and the manifest auto-merged; replay SHAs: `git log --grep 'cherry picked from commit <sha>'`.) Files added to batch (a)'s: src/pl-atom.jl, src/pl-fli.jl,
+test/core_lang/test_atom_api_swipl.jl (changed: three term types + pkgtest_way). Checks as for (a), all clean: block-opener delta equals the lane's for the eight changed .jl files,
+diff --check, no markers, no duplicates (24 added function names, 51 added PORT lines across src), PL_global_data 83 fields = 83 constructor arguments. Against the lane tip
+4aaba4009: src/pl-atom.jl, src/pl-init.jl, tools/mutants/LEFTROWS10.py, evidence/LEFTROWS10/state.md, test_walks_cells.jl identical; the differences in src/pl-fli.jl,
+src/pl-prims.jl (qp_statistics UsedMemory/FreeMemory) and the manifest are only the other lanes' rows/edits (the three removed manifest lines are other lanes' rows
+rewritten with additions; each row still occurs once). docs/port_inventory.md: untouched by the lane's replayed commits, base version kept; `warm.sh inventory` regenerates at the gate.
+Lane replay final: 17 commits (7 + 10), plus two DOC progress commits. Not in this stack: thread lanes, leftrows11, leftrows12, claB.
+Gate additions for lane 10: mutant list LEFTROWS10 (I1-I31, A1-A4, C1-C18, D1-D4, E1-E15; every `old` string once after fmt; TARGETS must cover test_lb7_swipl.jl,
+test_walks_cells.jl, test_atom_api_swipl.jl); test files changed by this lane: test_lb7_swipl.jl, test_walks_cells.jl, test_atom_api_swipl.jl (all three term types, pkgtest_way, one at a time).
+The lane's code is marked NOT RUN / UNTESTED in its commits: the gate's `check` and per-file runs are its first execution; `claimAtomSlot` changes `reserveAtom` (live path), so test_atom_*
+and the wider atom tests matter. Two of lane 10's files (test_lb7_swipl.jl, test_atom_api_swipl.jl) are also edited by claB2 (lane 1/1b): both sets of testsets must be present once.
