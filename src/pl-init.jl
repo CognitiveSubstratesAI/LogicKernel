@@ -948,7 +948,7 @@ function findHomeFromExecutable(
     ld::PL_local_data, symbols::Union{Nothing, AbstractString}
 )::Union{Nothing, String}
     symbols === nothing && return nothing
-    home = String(symbols)
+    home::String = String(symbols)
     absf = AbsoluteFile(ld, home)
     d1 = absf === nothing ? nothing : DirName(absf)
     parent = d1 === nothing ? nothing : DirName(d1)

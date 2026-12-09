@@ -1080,6 +1080,15 @@ end
     @test LK.setStringP(x, SubString("yxy", 2, 2)) === x                 # a SubString of the same text
     @test LK.setStringP("z", SubString("yxy", 2, 2)) == "x" &&
         LK.setStringP("z", SubString("yxy", 2, 2)) isa String
+    # `===` on two Strings compares their TEXT (jl_egal), so the rows above cannot tell the old string from a copy: the answer must be
+    # the very object `loc` (upstream's `if (strcmp(*loc, s) == 0) return` leaves the old pointer in place): compare the addresses.
+    # `String(::Vector{UInt8})` makes a new object each time, so `old` and `same` are two objects of one text.
+    old = String(UInt8[0x61, 0x62, 0x63])
+    same = String(UInt8[0x61, 0x62, 0x63])
+    @test old == same && pointer(old) != pointer(same)
+    @test pointer(LK.setStringP(old, same)) == pointer(old)              # equal text: the OLD object, not `val` and not a copy
+    @test pointer(LK.setStringP(old, SubString("zabcz", 2, 4))) == pointer(old)   # a SubString of the same text: the old object
+    @test pointer(LK.setStringP(old, "abd")) != pointer(old)             # another text: not the old object
 end
 
 @testset "sysError, PL_system_error, PL_api_error, fatalError, emacs_module_init (pl-init.c)" begin
