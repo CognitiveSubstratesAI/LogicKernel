@@ -1856,6 +1856,58 @@ function pl_flush_output1_va(
     return flush_output(ld, PL__t0) ? FTRUE : FFALSE
 end
 
+# PORT: pl-file.c flush_output as pl_flush_output0_va
+# (PRED_IMPL("flush_output", 0, flush_output, PL_FA_ISO)) — pl-file.c:5550-5555
+# DIVERGES: `flush_output(0)` is `flush_output(ld, 0)`: term reference 0 names the current output (S_DONTCARE), as
+# in `getOutputStream`.
+"`flush_output` (pl-file.c): flush the current output."
+function pl_flush_output0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return flush_output(ld, 0) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c Swrite_null
+# DIVERGES: no `handle` (it is NULL in `nullFunctions`, the stream's `Snullfunctions`); `buf` is `mem` from `from`.
+"The write of `nullFunctions`: everything is taken, nothing is kept (pl-file.c)."
+Swrite_null(mem::Vector{UInt8}, from::Int, size::Int)::Int = size
+
+# PORT: pl-file.c Sread_null
+# DIVERGES: as `Swrite_null`.
+"The read of `nullFunctions`: end of file (pl-file.c)."
+Sread_null(mem::Vector{UInt8}, from::Int, size::Int)::Int = 0
+
+# PORT: pl-file.c Sseek_null
+# DIVERGES: no `handle`; `S_seek64` takes the errno of a failure, which upstream leaves in the global `errno`: it is
+# `EINVAL` here (swipl 10.1.20 answers `seek(S, 0, eof, P)` on a null stream with `domain_error(position, 0)`).
+"The seek of `nullFunctions`: `SIO_SEEK_SET` moves to `offset`, every other whence fails with -1 (pl-file.c)."
+function Sseek_null(offset::Int64, whence::Int)::Int64
+    if whence == SIO_SEEK_SET
+        return offset
+    end                         # SIO_SEEK_CUR, SIO_SEEK_END and the default
+    return Int64(-1)
+end
+
+# PORT: pl-file.c Sclose_null
+# DIVERGES: no `handle`.
+"The close of `nullFunctions`: nothing to release (pl-file.c)."
+Sclose_null()::Int = 0
+
+# PORT: pl-file.c open_null_stream as pl_open_null_stream1_va
+# (PRED_IMPL("open_null_stream", 1, open_null_stream, 0)) — pl-file.c:4700-4712
+# DIVERGES: `nullFunctions` is the function set name `Snullfunctions` (see `IOFUNCTIONS`); `Snew` cannot fail.
+"`open_null_stream(-Stream)` (pl-file.c): an output stream that discards what is written to it."
+function pl_open_null_stream1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    sflags = SIO_NBUF | SIO_RECORDPOS | SIO_OUTPUT | SIO_TEXT
+    s = Snew(nothing, sflags, Snullfunctions)
+
+    s.encoding = ENC_UTF8
+    return PL_unify_stream_or_alias(ld, A1, s) ? FTRUE : FFALSE
+end
+
 # ── current_input/1, current_output/1, line_count/2, line_position/2, tab/1,2 (pl-file.c) ──────
 
 # ORIGINAL: pl-file.c `is_stream_blob`'s `PL_blob_data(a, NULL, &type); type == &stream_blob`, through `_stream_ref_of`.
@@ -3614,6 +3666,8 @@ const PL_predicates_from_file = (
     PL_extension("peek_char", 2, pl_peek_char2_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("peek_char", 1, pl_peek_char1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("flush_output", 1, pl_flush_output1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("flush_output", 0, pl_flush_output0_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("open_null_stream", 1, pl_open_null_stream1_va, PL_FA_VARARGS),
     PL_extension("current_input", 1, pl_current_input1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("current_output", 1, pl_current_output1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension(
