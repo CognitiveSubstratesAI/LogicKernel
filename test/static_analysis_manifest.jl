@@ -5082,6 +5082,7 @@ _manifest_lb2b(T) = begin
         (LK.wildcard_match, Tuple{LD, Int, Int, Nothing}, false),
         (LK.wildcard_match, Tuple{LD, Int, Int, Int}, false),
         (LK.expand, Tuple{LD, String}, false),
+        (LK.compareBagEntries, Tuple{LD, String, String}, false),
         (LK.sort_expand, Tuple{LD, Vector{String}}, false)
     )
 end
