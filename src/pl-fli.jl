@@ -2494,7 +2494,7 @@ function PL_put_intptr(ld::PL_local_data{T}, t::term_t, i::Int)::Bool where {T}
 end
 
 # PORT: pl-fli.c PL_compare
-"The standard order of the terms `t1` and `t2` reference: -1, 0 or 1 (pl-fli.c `PL_compare`)."
+"The standard order of the terms `t1` and `t2` reference: -1, 0, 1 or `CMP_ERROR` (pl-fli.c `PL_compare`)."
 PL_compare(ld::PL_local_data{T}, t1::term_t, t2::term_t) where {T} =
     compareStandard_cells(ld, -(t1 + 1), -(t2 + 1), false)    # on the cells (L1d step 1)
 

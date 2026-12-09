@@ -802,7 +802,7 @@ end
 # no answer swipl gives is changed. The flags (`debug` and `debugger_show_context` are accepted since R2 F1c): `tty_control`, `debug_on_interrupt`,
 # `table_space`, `table_compile_threshold`, `table_drop_intermediate`,
 # `table_monotonic`, `agc_margin`, `string_stack_tripwire`, `heartbeat`, `encoding`, `unicode_atoms`,
-# `incomparable` (`LD->prolog_flag.incomparable_error`), the ci_* and tabling restraint flags (pseudo-flags of pl-index.c and pl-tabling.c, whose state is
+# the ci_* and tabling restraint flags (pseudo-flags of pl-index.c and pl-tabling.c, whose state is
 # constants here), the arithmetic LIMITS (`max_rational_size`, `max_integer_size`: set_arith_flag refuses a value other than
 # `infinite`, AR1). `file_name_case_handling` has its setter (`setFileNameCaseHandling`).
 # `on_error`/`on_warning` are checked and stored (the `halt`/`status` actions belong to the toplevel).
@@ -1001,34 +1001,20 @@ function setOccursCheck(ld::PL_local_data{T}, a::T)::Bool where {T}
     return PL_error(ld, ERR_DOMAIN, mk_sym(T, :occurs_check), _flag_atom_ref(ld, a))
 end
 
-# PORT: pl-prologflag.c setFileNameCaseHandlingName
-# DIVERGES: the local data is an argument (upstream's `GET_LD`); `name` is a Julia string (`const char *`).
-"Set the file-name case bits of the mask from `case_sensitive`, `case_preserving` or `case_insensitive`; false for another name (pl-prologflag.c)."
-function setFileNameCaseHandlingName(ld::PL_local_data, name::AbstractString)::Bool
-    if name == "case_sensitive"
-        setPrologFlagMask!(ld, PLFLAG_FILE_CASE)
-        setPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
-    elseif name == "case_preserving"
-        setPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
-        clearPrologFlagMask!(ld, PLFLAG_FILE_CASE)
-    elseif name == "case_insensitive"
-        clearPrologFlagMask!(ld, PLFLAG_FILE_CASE)
-        clearPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
-    else
-        return false
+# PORT: pl-prologflag.c setIncomparable
+# DIVERGES: the local data `ld` is an argument (upstream: `GET_LD`); no `PL_new_term_ref`/`PL_put_atom`: the error takes the atom's
+# reference (`_flag_atom_ref`, as `setOccursCheck`). New threads do not inherit the value (pl-thread.c:2299 `ldnew->prolog_flag.incomparable_error`):
+# the kernel's local data are made by `PL_local_data{T}(gd)` at the default, and the kernel has no thread creation that copies the flags.
+"Set the `incomparable` flag from the atom `a` (`arbitrary` or `error`) (pl-prologflag.c); it decides what compare/3 does with two terms no order exists between."
+function setIncomparable(ld::PL_local_data{T}, a::T)::Bool where {T}
+    k = sym_key(a)
+    karb = sym_key(mk_sym(T, :arbitrary))               # ATOM_arbitrary
+    kerr = sym_key(mk_sym(T, :error))                   # ATOM_error
+    if k == karb || k == kerr
+        ld.prolog_flag_incomparable_error = (k == kerr)
+        return true
     end
-    return true
-end
-
-# PORT: pl-prologflag.c setFileNameCaseHandling
-"Set the `file_name_case_handling` flag from the atom `a`; else `domain_error(file_name_case_handling, A)` (pl-prologflag.c)."
-function setFileNameCaseHandling(ld::PL_local_data{T}, a::T)::Bool where {T}
-    if !setFileNameCaseHandlingName(ld, sym_text(a))
-        return PL_error(
-            ld, ERR_DOMAIN, mk_sym(T, :file_name_case_handling), _flag_atom_ref(ld, a)
-        )
-    end
-    return true
+    return PL_error(ld, ERR_DOMAIN, mk_sym(T, :incomparable), _flag_atom_ref(ld, a))
 end
 
 # PORT: pl-prologflag.c setStreamTypeCheck
@@ -1398,7 +1384,7 @@ end
 
 # PORT: pl-prologflag.c set_flag_value
 # DIVERGES: the database and the local data are arguments, the module is its record, and the key an atom. The side
-# effects the kernel has none for are refused by name (design D4): `tty_control` (changed), `debug_on_interrupt`, `incomparable`, `encoding`,
+# effects the kernel has none for are refused by name (design D4): `tty_control` (changed), `debug_on_interrupt`, `encoding`,
 # `unicode_atoms`, `file_name_case_handling`, `table_monotonic`, `agc_margin`, `table_space`,
 # `table_compile_threshold`, `table_drop_intermediate`, `string_stack_tripwire` and `heartbeat`.
 # Since R2 F1c `debug` and `debugger_show_context` are accepted: `debug` calls `debugmode` and `tracemode` (src/pl-trace.jl) and
@@ -1500,7 +1486,7 @@ function set_flag_value(
         elseif name == "occurs_check"
             setOccursCheck(ld, a) || return false
         elseif name == "incomparable"
-            _flag_not_ported(k, "setIncomparable (LD->prolog_flag.incomparable_error)")
+            setIncomparable(ld, a) || return false
         elseif name == "access_level"
             setAccessLevelFromAtom(ld, a) || return false
         elseif name == "encoding"

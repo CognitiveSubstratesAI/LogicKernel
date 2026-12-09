@@ -26,8 +26,9 @@
 #   3. SORTS. `qsort`/`sort_r` become `sort!` (stable here, where upstream's order among equal keys is whatever
 #      qsort leaves): the class numbering within one functor differs, the partition and the canonical result
 #      do not (see canonicalise).
-#   4. COMPARISON. `compareStandard` raises nothing in this kernel (src/pl-prims.jl), so `leaf_order.failed`
-#      is kept for the shape and never set.
+#   4. COMPARISON. `compareStandard_cells` answers `CMP_ERROR` only for two incomparable compounds (flag
+#      `incomparable` at `error`, src/pl-prims.jl); a leaf is never a compound, so `leaf_order.failed` is set only
+#      by the port of upstream's `default:` arm of `cmp_leaf`, which no input of the kernel reaches.
 
 "The largest value an edge (upstream's `int`) holds: pl-bisim.c compares sizes with `INT_MAX`."
 const BS_INT_MAX = 2147483647
@@ -136,7 +137,7 @@ end
 # ── LEAF NUMBERING ──────────────────────────────────────────────────────────────────────────────
 
 # PORT: pl-bisim.c leaf_order
-# DIVERGES: no `ld` field (the callers pass it); `failed` is never set (see the file header, 4).
+# DIVERGES: no `ld` field (the callers pass it); `failed` is set by `cmp_leaf`'s `CMP_ERROR` arm only (see the file header, 4).
 "The comparison's context (pl-bisim.c `leaf_order`): takes note if the comparison gave up."
 mutable struct leaf_order
     failed::Bool
@@ -147,8 +148,7 @@ end
     a < b ? CMP_LESS : (a > b ? CMP_GREATER : CMP_EQUAL)
 
 # PORT: pl-bisim.c cmp_leaf
-# DIVERGES: `a`, `b` are locations of the leaf cells; the standard order is `compareStandard_cells`, which cannot
-# fail (no CMP_ERROR case).
+# DIVERGES: `a`, `b` are locations of the leaf cells; the standard order is `compareStandard_cells`.
 "Order two leaves: variables first, by address, then by `compareStandard` (pl-bisim.c)."
 function cmp_leaf(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int where {T}
     wa, wb = ld.gstack[a], ld.gstack[b]
@@ -157,7 +157,12 @@ function cmp_leaf(ld::PL_local_data{T}, ctx::leaf_order, a::Int, b::Int)::Int wh
     va != vb && return va ? CMP_LESS : CMP_GREATER
     va && return _bs_scalar_cmp(a, b)                       # a variable is its own address
     wa == wb && return CMP_EQUAL                            # same word: certainly ==
-    return compareStandard_cells(ld, a, b, false)
+    rc = compareStandard_cells(ld, a, b, false)
+    rc == CMPEX_LESS && return CMP_LESS
+    rc == CMPEX_GREATER && return CMP_GREATER
+    rc == CMPEX_EQUAL && return CMP_EQUAL
+    ctx.failed = true                                       # CMP_ERROR: exception pending
+    return _bs_scalar_cmp(a, b)                             # keep sort_r() well behaved
 end
 
 # PORT: pl-bisim.c cmp_leaf_r
