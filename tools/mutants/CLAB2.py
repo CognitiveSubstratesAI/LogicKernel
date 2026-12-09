@@ -222,3 +222,7 @@ MUTANTS = [
          old="    k, w, _ = _deref_loc(ld, -(t + 1))                      # word w = valHandle(t)\n    if k == DU_VALUE && !isTaggedIntW(w)\n",
          new="    k, w, _ = (DU_VALUE, ld.slots[t + 1], 0)                # word w = valHandle(t)\n    if k == DU_VALUE && !isTaggedIntW(w)\n"),
 ]
+
+# TARGETS (D-0238; mutate_ci.py plan refuses a mutant target outside the list's TARGETS): the baseline runs the files the list
+# names above and every file a mutant's own `targets` names. Every mutant here has its own `targets`, so this widens the baseline only.
+TARGETS = list(dict.fromkeys(list(globals().get("TARGETS", [])) + [t for m in MUTANTS for t in m.get("targets", [])]))

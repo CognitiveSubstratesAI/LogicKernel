@@ -208,3 +208,7 @@ MUTANTS = [
          old="if !(PL_is_atom(ld, name) || PL_is_variable(ld, name))",
          new="if !PL_is_atom(ld, name)"),
 ]
+
+# TARGETS (D-0238; mutate_ci.py plan refuses a mutant target outside the list's TARGETS): the baseline runs the files the list
+# names above and every file a mutant's own `targets` names. Every mutant here has its own `targets`, so this widens the baseline only.
+TARGETS = list(dict.fromkeys(list(globals().get("TARGETS", [])) + [t for m in MUTANTS for t in m.get("targets", [])]))

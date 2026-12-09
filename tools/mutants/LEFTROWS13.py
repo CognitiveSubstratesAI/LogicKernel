@@ -293,3 +293,7 @@ MUTANTS = [
          new="    wsize = limpsize",
          equivalent="src/pl-qlf.jl:mpz_hdr_size: (8l + 7) ÷ 8 == l for every l >= 0 (sizeof(word) == sizeof(mp_limb_t) == 8)"),
 ]
+
+# TARGETS (D-0238; mutate_ci.py plan refuses a mutant target outside the list's TARGETS): the baseline runs the files the list
+# names above and every file a mutant's own `targets` names. Every mutant here has its own `targets`, so this widens the baseline only.
+TARGETS = list(dict.fromkeys(list(globals().get("TARGETS", [])) + [t for m in MUTANTS for t in m.get("targets", [])]))
