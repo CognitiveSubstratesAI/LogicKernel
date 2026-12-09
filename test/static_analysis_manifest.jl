@@ -3954,6 +3954,19 @@ _index_entry_points(T) = (
         false
     ),
     (LK._qlf_refused, Tuple{Type{T}, String, Int}, false),
+    # LEFTROWS13 — pl-qlf.c: the state file's numbers (write side), the public stream API, qlfCleanup, the GMP header helpers
+    (LK.zigzag_encode, Tuple{Int64}, false),
+    (LK.qlfPutInt64, Tuple{Int64, LK.IOSTREAM}, false),
+    (LK.qlfPutInt32, Tuple{Int32, LK.IOSTREAM}, false),
+    (LK.qlfPutDouble, Tuple{Float64, LK.IOSTREAM}, false),
+    (LK.PL_qlf_put_int64, Tuple{Int64, LK.IOSTREAM}, false),
+    (LK.PL_qlf_put_int32, Tuple{Int32, LK.IOSTREAM}, false),
+    (LK.PL_qlf_put_double, Tuple{Float64, LK.IOSTREAM}, false),
+    (LK.PL_qlf_put_atom, Tuple{LK.PL_local_data{T}, T, LK.IOSTREAM}, false),
+    (LK.PL_qlf_get_atom, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
+    (LK.qlfCleanup, Tuple{LK.PL_local_data{T}}, false),
+    (LK.mp_cpsign, Tuple{Int, Int}, false),
+    (LK.mpz_hdr_size, Tuple{Int}, false),
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.control_t{T}}, false) for
         f in (
