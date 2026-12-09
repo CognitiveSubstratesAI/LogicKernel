@@ -98,3 +98,7 @@ MUTANTS = [
          old="        dbg_discardChoicesAfter(ld, ld.environment_frame, FINISH_EXTERNAL_EXCEPT_UNDO)\n        discardFrame(ld, ld.environment_frame)\n    end\n",
          new="        dbg_discardChoicesAfter(ld, ld.environment_frame, FINISH_EXTERNAL_EXCEPT_UNDO)\n    end\n"),
 ]
+
+# TARGETS (D-0238; mutate_ci.py plan refuses a mutant target outside the list's TARGETS): the baseline runs the files the list
+# names above and every file a mutant's own `targets` names. Every mutant here has its own `targets`, so this widens the baseline only.
+TARGETS = list(dict.fromkeys(list(globals().get("TARGETS", [])) + [t for m in MUTANTS for t in m.get("targets", [])]))
