@@ -693,7 +693,10 @@ end
         @test LK.pl_atom_completions2_va(ld, t2, 2, ctx) == LK.FFALSE
         # a prefix with no completion gives []
         t3 = LK.PL_new_term_refs(ld, 2)
-        @test LK.PL_put_atom(ld, t3, _aas(T, "aa_qzx_nosuchprefix"))
+        # the prefix is a STRING: swipl's `global_atom` drops an atom nothing references, so a fresh atom made to be the prefix is not offered
+        # (oracle: `'$atom_completions'(aa_qzx_nosuchprefix, L)` gives []); here nothing unregisters an atom (src/pl-fli.jl DIVERGES), so the
+        # prefix as an atom would complete to itself: a string creates no atom (PL_get_text takes it, as swipl's does)
+        LK.putSlotValue!(ld, t3 + 1, lk_gnd(T, "aa_qzx_nosuchprefix"))
         @test LK.pl_atom_completions2_va(ld, t3, 2, ctx) == LK.FTRUE
         @test _aa_texts(ld, t3 + 1) == String[]
         # ... and its unify_nil is checked: a bound non-list second argument fails

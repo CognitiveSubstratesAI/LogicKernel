@@ -383,8 +383,12 @@ end
     end
     @test err isa ErrorException
     @test err.msg ==
-        "PL_qlf_get_atom() can only be used from a blob load function (at index 0)"   # `%ld` of Stell(s)
-    LK.Sgetc(s)                                                                                       # one byte read: Stell is 1
+        "PL_qlf_get_atom() can only be used from a blob load function (at index -1)"  # `%ld` of Stell(s): Sopen_string's
+    # Sstringfunctions has no seek function (pl-stream.c:4431) and the stream no `position`, so Stell64 is -1 (EINVAL) at the pin, whatever was read
+    LK.Sgetc(s)
+    @test LK.Stell(s) == -1
+    s.position = s.posbuf                                                                              # a stream that keeps its position: Stell is byteno
+    s.posbuf.byteno = 1
     err = try
         LK.PL_qlf_get_atom(ld, s)
         nothing
