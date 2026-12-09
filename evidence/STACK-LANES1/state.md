@@ -216,3 +216,36 @@ Gate additions for lane 13:
   does not yet call `destroySourceFile!` + `clearSourceAdmin` (would change test_source_file_swipl.jl's pinned answers; lane recommends doing it on the d387 line). The `$qlf_*` refusal shells
   and `PL_qlf_get_int64/int32/double` (need qlfGetInt64/32/Double, only on d387) stay out of this stack.
 Daemons: this agent started and used no daemon and no Julia process.
+
+## Eighth pass (agent stackall8): fast-forward of lane wip/lane-leftrows16, replay of lane wip/lane-leftrows15
+### Lane 16: wip/lane-leftrows16 (tip 43dd89298) — FAST-FORWARD from f4e4e45db (verified `git merge-base --is-ancestor`), 7 commits, no cherry-pick
+c3d481bff 6246b9094 5f89a2db2 f38540204 1d3069891 4088cbca7 43dd89298 (the lane's own SHAs are the stack's; no replay SHA).
+Files: src/pl-modul.jl (+53: cleanupModules!, empty_module, unallocModuleSymbol), src/pl-init.jl (+105: getVarFromStream, loadStateOptions, findRelHome, PL_set_resource_db_mem,
+`# PORT: pl-init.c warning`), test/static_analysis_manifest.jl (+7 rows), test/core_lang/test_leftrows16.jl (NEW, 195 lines), tools/mutants/LEFTROWS16.py (NEW), evidence/LEFTROWS16/state.md (NEW).
+Checks (python3 -I script in the agent scratchpad sa8/chk.py): `git diff --check f4e4e45db..HEAD` clean; no conflict markers; the 7 added functions each defined once across
+src/*.jl src/os/*.jl; the 8 added `# PORT:` lines once each; no duplicate manifest row; block-opener-minus-end delta unchanged (the lane's diff IS the stack diff here: +/- lines identical).
+### Lane 15: wip/lane-leftrows15 (tip 88ec14a25, base ec694e9b4 = stack-c1) — 8 commits replayed with `cherry-pick -x`, 0 skipped (`git cherry` showed all eight "+"), NO conflict
+(src/pl-index.jl, src/pl-proc.jl, src/pl-dict.jl, src/pl-fli.jl and test/static_analysis_manifest.jl auto-merged; stack HEAD before: 43dd89298).
+Lane SHA -> replay SHA: 6bbe6d25e -> 6d819cde0; f2aaada5c -> a24d4d93f; 0b70f231e -> 39f1e86a8; 4a9bfbc8e -> 6b4696676; fdcb738e4 -> f1a5ea999; ec28e5727 -> 231db9c59;
+0dec91a4e -> 3bbc464bf; 88ec14a25 -> d540ec033. All eight carry the `Co-Authored-By: Claude Sonnet 5.5` trailer; the absence-claim hook did not block a commit.
+Files: src/pl-proc.jl (+130: pl_set_candidate_indexes2_va, init_dict_keys, put_args, put_hints, pl_candidate_indexes3_va; unregistered), src/pl-index.jl (sort_indexes! + the call in
+set_candidate_indexes!: CHANGED BEHAVIOUR of an existing function), src/pl-dict.jl (PL_put_dict), src/pl-fli.jl (PL_put_bool), test/static_analysis_manifest.jl (+8 rows),
+test/db/test_index_leftrows15.jl (NEW, 419 lines), test/foreign/test_put_dict_leftrows15.jl (NEW, 186 lines), tools/mutants/LEFTROWS15.py (NEW), evidence/LEFTROWS15/state.md (NEW).
+docs/ not touched. No struct touched (PL_global_data unchanged).
+Checks (script sa8/chk.py): +/- lines of each of the nine changed files byte-identical between the lane diff (ec694e9b4..88ec14a25) and the stack diff (43dd89298..HEAD); block-opener-minus-end
+delta lane = stack for every file; `git diff --check` clean; no conflict markers; the 8 added functions (PL_put_bool PL_put_dict init_dict_keys pl_candidate_indexes3_va
+pl_set_candidate_indexes2_va put_args put_hints sort_indexes!) each defined once across src/*.jl src/os/*.jl; the 8 added `# PORT:` lines once each; no duplicate manifest row.
+No two lanes ported the same function (leftrows16 vs leftrows15 have no overlap); no body conflict, so no question of that kind.
+Gate additions (on top of the earlier lists):
+- `tools/warm.sh fmt` first (aligned comments in pl-init.jl, pl-proc.jl, the manifest), then `warm.sh inventory` (pl-modul.c, pl-init.c, pl-index.c, pl-fli.c, pl-dict.c rows), `warm.sh check` (Pkg.test-way included).
+- Per-file x3 term types, one at a time: test/core_lang/test_leftrows16.jl (NEW), test/db/test_index_leftrows15.jl (NEW), test/foreign/test_put_dict_leftrows15.jl (NEW), then
+  test/db/test_jit.jl and test/db/test_index_swipl.jl (`sort_indexes!` now runs inside `set_candidate_indexes!`: the `indexed` lists of the JIT tests must not change; neighbours reaching it:
+  test_index_argv.jl, test_reload_blocks_swipl.jl, test/core_lang/test_tagged_ints.jl); test/test_type_discipline.jl; `tools/pkgtest_way.sh <file>` for each of the three new files, one at a time.
+- Mutant lists LEFTROWS15 (S1-S6, P1-P10, B1, B2, D1-D8, C1-C21; TARGETS: its two test files, S1-S6 also test_jit.jl and test_index_swipl.jl) and LEFTROWS16 (M1-M7, I1-I13; I13 equivalent);
+  every `old` string once after fmt.
+- Rows likely to fail first (lane states, NOT RUN): lane 16: (i) `cleanupModules!` rows (`ld.modules_source = a.index` assumes a plain Int field; a second `setupProlog` of the same term type in one process);
+  (ii) `_l16_vars` over `Sopen_string` (Sgetc may need a lock); (iii) `findRelHome` boundary row `fits(PATH_MAX-23, 20)`; (iv) `PL_set_resource_db_mem` dead-code under JET.
+  Lane 15: (i) test_index_leftrows15 `putSlotValue!(ld, a + 1, term, pvm)` slot arithmetic, c/3 speedups and order, `fixed_indexes` initial false; (ii) `pl_set_candidate_indexes2_va` control_t type;
+  (iii) PL_put_dict: `_PL_get_arg` / `PL_get_name_arity` on a dict, Mark/Undo!/DiscardMark pairing, the duplicate-key row; (iv) the `$candidate_indexes` rows (`_lr_cand` term references, dict layout
+  dict(Tag, V1, K1, ...), Float32 speedups at atol 1e-4); (v) the manifest AllocCheck booleans of both lanes (15 new rows, all `false` guesses).
+Daemons: this agent started and used no daemon and no Julia process.
