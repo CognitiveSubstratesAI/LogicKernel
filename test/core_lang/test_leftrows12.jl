@@ -301,3 +301,52 @@ end
     end
     @test !ctx.failed
 end
+
+@testset "pl-pro.c: `\$call_no_catch`/1 ignores the truth value and clears an exception; `\$can_yield`/0 reads the query's flags" begin
+    T = _L12
+    ld = _l12_ld(T)
+    gd = LK._query_gd(ld)
+    ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    run(goal::T) = LK.pl_call_no_catch1_va(ld, _l12_ref(ld, goal), 1, ctx)
+    # the C: `callProlog(NULL, A1, PL_Q_NORMAL, &ex)`, then `return true` whatever happened (pl-pro.c:441-452)
+    @test run(lk_sym(T, :true)) == LK.FTRUE
+    @test run(lk_sym(T, :fail)) == LK.FTRUE                       # a failing goal: still true
+    @test LK.PL_exception(ld, 0) == 0
+    # an uncaught exception: handled as the toplevel does (debug mode off) and cleared, the call still true
+    ld.debugstatus_debugging = true
+    @test run(mk_expr(T, T[lk_sym(T, :throw), lk_sym(T, :lr12_ball)])) == LK.FTRUE
+    @test LK.PL_exception(ld, 0) == 0
+    @test ld.debugstatus_debugging == false                       # restore_after_exception: debugmode(false)
+    ld.debugstatus_debugging = true
+    @test run(lk_sym(T, :fail)) == LK.FTRUE
+    @test ld.debugstatus_debugging == true                        # no exception: restore_after_exception is not called
+    ld.debugstatus_debugging = false
+    # a goal that is no callable: a type error, taken the same way
+    @test run(lk_gnd(T, Int64(3))) == LK.FTRUE
+    @test LK.PL_exception(ld, 0) == 0
+    LK.PL_close_foreign_frame(ld, fid)
+
+    # `$can_yield`: no query open: false; a query opened with PL_Q_ALLOW_YIELD: true, without: false (pl-pro.c:461-465)
+    @test ld.query == 0
+    @test LK.pl_can_yield0_va(ld, 0, 0, ctx) == LK.FFALSE
+    path = joinpath(mktempdir(), "cy.pl")
+    write(path, "lr12_cy.\n")
+    st, _ = LK.load_file!(gd, ld, path)
+    @test st === :ok
+    proc = LK.isCurrentProcedure(sym_key(lk_sym(T, :lr12_cy)), 0, LK.MODULE_user(gd))
+    @test proc !== nothing
+    for (flags, want) in (
+        (LK.PL_Q_NORMAL, LK.FFALSE),
+        (LK.PL_Q_NORMAL | LK.PL_Q_ALLOW_YIELD, LK.FTRUE),
+        (LK.PL_Q_NORMAL, LK.FFALSE)
+    )
+        fid2 = LK.PL_open_foreign_frame(ld)
+        a = LK.PL_new_term_refs(ld, 1)
+        qid = LK.PL_open_query(gd, ld, nothing, flags, proc, a)
+        @test LK.pl_can_yield0_va(ld, 0, 0, ctx) == want
+        LK.PL_cut_query(ld, qid)
+        LK.PL_close_foreign_frame(ld, fid2)
+    end
+    @test LK.pl_can_yield0_va(ld, 0, 0, ctx) == LK.FFALSE         # the query is closed again
+end
