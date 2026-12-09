@@ -83,3 +83,5 @@ Daemons: this agent started and used no daemon and no Julia process.
 ### Lane 1b: wip/lane-claB2 (tip 0f23c05e6) — 2 commits replayed (e49ce4154, 0f23c05e6), 0 skipped, no conflict
 Files: evidence/CLAB2/state.md, tools/mutants/CLAB2.py, tools/mutants/LandA2.py, test/core_lang/test_fli_cla_wb.jl, test_lb7_swipl.jl. Checks (block-opener delta, diff --check,
 no markers, no duplicate definition/PORT/manifest row/testset): clean. The two test files are changed: all three term types at the gate.
+### Lane 2b: wip/lane-leftrows2 (tip b6a6a934c) — 1 commit replayed (b6a6a934c), 0 skipped, no conflict
+Files: test/core_text/test_os_string_utf8.jl, tools/mutants/LEFTROWS2.py. Checks clean (the test file is changed: three term types at the gate).
