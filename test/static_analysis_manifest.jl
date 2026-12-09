@@ -4778,6 +4778,7 @@ _manifest_bisim(T) = begin
         (LK.build_graph, Tuple{LD, Int, B, UInt64}, false),
         (LK.restore_graph, Tuple{LD, B}, false),
         (LK.cmp_leaf, Tuple{LD, LK.leaf_order, Int, Int}, false),
+        (LK.cmp_leaf_r, Tuple{LD, LK.leaf_order, Int, Int}, false),
         (LK.leaf_number, Tuple{LD, G, LK.leaf_order, Int}, false),
         (LK.number_leaves, Tuple{LD, G, Vector{Int}, Int}, false),
         (LK.split_colours, Tuple{LD, G}, false),
