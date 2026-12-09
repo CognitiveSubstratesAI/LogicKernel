@@ -176,6 +176,17 @@ end
     @test pq(cs) == (true, "a\\'b\\n\\u0001", "none")                      # []: character_escapes_unicode defaults to the flag (true)
     @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :false)])) == (true, "a\\'b\\n\\x1\\", "none")
     @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :true)])) == (true, "a\\'b\\n\\u0001", "none")
+    # the flag `character_escapes_unicode` off (pl-write.c: `charescape_unicode == -1 && truePrologFlag(...)`, C text): no option gives the
+    # \x form, the option `true` still gives the \u form
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_CHARESCAPE_UNICODE)
+    try
+        @test pq(cs) == (true, "a\\'b\\n\\x1\\", "none")
+        @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :true)])) == (true, "a\\'b\\n\\u0001", "none")
+        @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :false)])) == (true, "a\\'b\\n\\x1\\", "none")
+    finally
+        LK.setPrologFlagMask!(ld, LK.PLFLAG_CHARESCAPE_UNICODE)
+    end
+    @test pq(cs) == (true, "a\\'b\\n\\u0001", "none")
     @test pq(_l12_codes(ld, [127]); opts=_l12_list(ld, T[_l12_opt(T, :false)])) == (true, "\\x7F\\", "none")
     @test pq(_l12_codes(ld, [127]); opts=_l12_list(ld, T[_l12_opt(T, :true)])) == (true, "\\u007F", "none")
     @test pq(_l12_codes(ld, [7, 8, 9, 11, 12, 13, 92])) == (true, "\\a\\b\\t\\v\\f\\r\\\\", "none")
