@@ -561,7 +561,8 @@ buckets equal, the speedup equal to a few ulps. The pins hold values measured on
 bit-stable across CPUs (FMA, libm), so a pin compared with `==` would fail on another runner.
 """
 _xsame_idx(a::_XIdx, b::_XIdx)::Bool =
-    a[1:3] == b[1:3] && a[5:7] == b[5:7] && (a[4] == b[4] || isapprox(a[4], b[4]; rtol=4 * eps(Float32)))
+    a[1:3] == b[1:3] && a[5:7] == b[5:7] &&
+    (a[4] == b[4] || isapprox(a[4], b[4]; rtol=4 * eps(Float32)))
 _xsame_idxs(a::Vector{_XIdx}, b::Vector{_XIdx})::Bool =
     length(a) == length(b) && all(((x, y),) -> _xsame_idx(x, y), zip(a, b))
 _xin_idxs(i::_XIdx, known::Vector{_XIdx})::Bool = any(k -> _xsame_idx(i, k), known)
@@ -731,7 +732,9 @@ const _XKNOWN_IDX_SWIPL = _XIdx[
             # non-vacuity: many calls and indexes, the speedups bit-identical almost everywhere
             @test count(l -> !endswith(l, " end"), ours.lines) > 1500
             matched_ours = filter(i -> !_xin_idxs(i, _XKNOWN_IDX_OURS), _xorder(ours.idx))
-            matched_swipl = filter(i -> !_xin_idxs(i, _XKNOWN_IDX_SWIPL), _xorder(theirs.idx))
+            matched_swipl = filter(
+                i -> !_xin_idxs(i, _XKNOWN_IDX_SWIPL), _xorder(theirs.idx)
+            )
             pairs = collect(zip(matched_ours, matched_swipl))
             exact = count(((o, t),) -> o[4] == t[4], pairs)
             @test length(matched_ours) == length(matched_swipl)

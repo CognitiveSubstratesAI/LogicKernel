@@ -420,6 +420,72 @@ end
     @test LK.pl_can_yield0_va(ld, 0, 0, ctx) == LK.FFALSE         # the query is closed again
 end
 
+# N4 (tools/mutants/LEFTROWS12.py): `$call_no_catch` runs the goal with PL_Q_NORMAL, whose query close clears the exception
+# (`resumeAfterException(clear = true)`: `exception_term` AND `exception_bin`); with PL_Q_PASS_EXCEPTION the ball stays in
+# `exception_bin` while `restore_after_exception` raises the process-reset listener event. A listener runs with `exception_term` saved away and
+# 0 (`saveWakeup`), so it cannot see the pending ball, but `PL_raise_exception` (pl-fli.c:5048-5059) compares a new ball with
+# the one in `exception_bin` and keeps the more urgent one (`cn >= co`, EXCEPT_ABORT > EXCEPT_ERROR): under the mutant the
+# listener's own `error(instantiation_error, _)` is replaced by the stale `unwind(abort)`, which `catch/3` recovers from and
+# re-throws, so the listener ends in an exception before it records anything and `restore_after_exception` skips the message.
+# swipl: PL_Q_NORMAL, pl-pro.c:445; `resumeAfterException` clears the bin (pl-wam.c) before `restore_after_exception`.
+@testset "pl-pro.c: `\$call_no_catch`/1 clears the exception bin before the reset listener event: a listener's own error is its own" begin
+    T = _L12
+    gd = LK.PL_global_data{T}()
+    ld = LK.PL_local_data{T}(gd)
+    lk_install_message_collector!(gd, ld; kinds=(:informational,))
+    path = joinpath(mktempdir(), "n4.pl")
+    write(
+        path,
+        """
+        :- dynamic lr12_ran/0, lr12_err/0, lr12_other/0.
+        lr12_hook :-
+            assertz(lr12_ran),
+            catch(atom_length(_, _), E, true),
+            (   nonvar(E), E = error(_, _)
+            ->  assertz(lr12_err)
+            ;   assertz(lr12_other)
+            ).
+        """
+    )
+    st, _ = LK.load_file!(gd, ld, path)
+    @test st === :ok
+    lk_take_messages!(ld)                                         # the load's own messages are not this row's
+    ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    sym(s) = lk_sym(T, s)
+    # `goal` called once in a frame of its own: true when it succeeded
+    function holds(goal::T)::Bool
+        fid = LK.PL_open_foreign_frame(ld)
+        rc = LK.callProlog(gd, ld, 0, _l12_ref(ld, goal), LK.PL_Q_PASS_EXCEPTION)
+        LK.PL_close_foreign_frame(ld, fid)
+        return rc
+    end
+    @test !holds(sym(:lr12_ran))                                  # nothing ran yet
+    @test holds(
+        mk_expr(
+            T,
+            T[
+                sym(:prolog_listen),
+                sym(Symbol("abort")),
+                mk_expr(T, T[sym(:(:)), sym(:user), sym(:lr12_hook)])
+            ]
+        )
+    )
+
+    fid = LK.PL_open_foreign_frame(ld)
+    ball = mk_expr(T, T[sym(:unwind), sym(Symbol("abort"))])
+    goal = mk_expr(T, T[sym(:throw), ball])
+    @test LK.pl_call_no_catch1_va(ld, _l12_ref(ld, goal), 1, ctx) == LK.FTRUE
+    @test LK.PL_exception(ld, 0) == 0                             # cleared
+    LK.PL_close_foreign_frame(ld, fid)
+
+    @test holds(sym(:lr12_ran))                                   # the reset listener event reached the listener (no empty hook)
+    @test holds(sym(:lr12_err))                                   # its own instantiation error was an `error(_, _)`...
+    @test !holds(sym(:lr12_other))                                # ...not the stale `unwind(abort)` of the bin
+    msgs = lk_take_messages!(ld)                                  # the listener succeeded, so the message is printed
+    @test count(m -> m[1] === :informational && lk_eq(m[2], ball), msgs) == 1
+    @test LK.PL_exception(ld, 0) == 0
+end
+
 "`current_functor(Name, Arity)` through `pl_current_functor_va`, every solution read and undone as the VM's retry does: `(solutions as (name, arity), error formal)`. `nothing` is an unbound argument."
 function _l12_cf(ld::LK.PL_local_data{T}, nm, ar) where {T}
     r = LK.PL_new_term_refs(ld, 2)

@@ -167,7 +167,7 @@ MUTANTS = [
          file=PRO, targets=TARGETS_B2,
          old="        restore_after_exception(gd, ld, ex[])\n        PL_clear_exception(ld)",
          new="        restore_after_exception(gd, ld, ex[])"),
-    dict(id="LEFTROWS12-N4 `$call_no_catch` calls the goal with PL_Q_PASS_EXCEPTION (KILL the uncaught-exception rows)",
+    dict(id="LEFTROWS12-N4 `$call_no_catch` calls the goal with PL_Q_PASS_EXCEPTION (KILL `$call_no_catch`/1 clears the exception bin before the reset listener event: a listener's own error is its own)",
          file=PRO, targets=TARGETS_B2,
          old="rc = callProlog(gd, ld, 0, A1, PL_Q_NORMAL, ex)",
          new="rc = callProlog(gd, ld, 0, A1, PL_Q_PASS_EXCEPTION, ex)"),
