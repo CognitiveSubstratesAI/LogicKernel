@@ -270,3 +270,36 @@ Branch wip/stack-lanes1. Commits (each its own): 522a12475 (1), 57e9c10f0 (2), e
 5. NOT DONE: the combined/grouped list (dispatcher's call; its TARGETS = union is now the union of each list's TARGETS, which after item 2 includes every mutant target). No mutant was RUN: that
    each fixed mutation still compiles and is killed is for the battery (an `old` that now matches is no proof the mutated text parses: the reflowed lines were re-cut by hand from the file text).
    The SL8b (b) 3-4 items (src changes with no mutant, D-0238 second look at shared functions) are untouched; so are the pending-audit port gaps and the D-0164 scan note.
+
+## GATE-SL8d (eleventh agent; edit-only + python3 -I reads, NO Julia, nothing pushed) — the combined list, and the mutant-gap table
+Branch wip/stack-lanes1r. Audit D-1348 (2) asked for tools/mutants/STACK-LANES1.py, ONE combined list of the 18.
+1. THE COMBINED LIST IS REFUSED BY THE BATTERY: tools/mutate_ci.py MATRIX_MAX = 256 (GitHub Actions: a matrix holds at most 256 jobs and a longer one creates NONE; AR1, run 46848581644).
+   `python3 -I tools/mutate_ci.py plan` on the combination: rc 1, "768 mutants in the matrix ... at most 256 jobs". tools/test_mutate_ci.py also goes red (25 tests, 1 failure:
+   every list of tools/mutants/ is held to MATRIX_MAX). So the file is NOT in tools/mutants/ (a committed one would make the gate's own test red); the working draft is
+   evidence/GATE-SL1/STACK-LANES1.py.draft (runs each of the 18 lists with runpy, as tools/mutants/LB4B2.py does for AUTOLOAD1.py, concatenates MUTANTS, TARGETS = union, asserts unique names).
+   Measured with the draft: 768 mutants, 18 declared equivalent, 80 TARGETS, all 80 exist, no name collision between lists, the target rule holds (covered_list rc 0, only the 256 cut fails).
+   With the tree as committed (draft outside tools/mutants): `python3 -I tools/test_mutate_ci.py` 25 tests OK.
+   The push also accepts no IDS (a push has no inputs: the list runs whole), so "select with IDS" works only through workflow_dispatch (three dispatches of the same list, ids <= 256 each).
+2. OPTIONS (dispatcher's call; nothing split here):
+   (a) FOUR lists, contiguous groups of the 18 in order, each <= 256, each its own push `mutants/<NAME>` at the gate SHA (4 batteries, under the 6-in-flight limit; each baseline runs only its own, smaller TARGETS):
+       STACK-LANES1  = CLAB2, CLAPROC2, CLAPROC2U, LEFTROWS2, 3, 4, 5      241 mutants, 35 TARGETS, 2 equivalent
+       STACK-LANES1B = LEFTROWS6, 7, 7D, 8, 9                               243 mutants, 38 TARGETS, 9 equivalent
+       STACK-LANES1C = LEFTROWS10, 11, 12, 13                               217 mutants, 23 TARGETS, 6 equivalent
+       STACK-LANES1D = LEFTROWS15, 16                                        67 mutants,  5 TARGETS, 1 equivalent
+       (three lists cannot work: 768 = 3 x 256 needs three exact 256 groups, the contiguous cuts give 241/243/217/..; a non-contiguous exact partition was not searched.)
+       Each file would be the draft with `_LISTS` cut to its group (the 18 stay the single source).
+   (b) ONE list, three workflow_dispatch runs (mutants = the combined file in the repo, ids = 256 names each, targets = the union): needs the combined file committed, which turns
+       test_mutate_ci.py red unless MATRIX_MAX's test is relaxed: not recommended.
+   (c) Keep the 18 lists as they are and push them in groups of at most 6 batteries at a time (18 pushes, the SL8b rejection of that stands).
+   Recommendation: (a). Raising MATRIX_MAX is not possible (GitHub's limit).
+3. MUTANT-GAP TABLE (src changed in the stack vs a442a9c61, no or few mutants; counts = mutants of the 18 lists naming the file; numbers re-measured at 83a8fab52):
+   | file | lines added (-removed) | mutants | what | status |
+   | src/pl-copyterm.jl | +53 (-14) | 0 | TrailCyclic, initCyclicCopy, pushForMark, popForMark: named @inline functions on the live copy_term path, "behaviour unchanged" (only AV6.py of main touches the file) | gap, later edit-only lane |
+   | src/os/pl-os.jl | (lane-sized, 73 mutants) | 0 for the fix | `_stat_id` (the canonical directory cache's stat, ENAMETOOLONG caught as Base.IOError -> `nothing`, pl-os.jl:346): no row for the fix | gap, later edit-only lane |
+   | src/pl-load.jl | +12 (-1) | 0 | cleanupForeign, a no-op stub (manifest row; equivalent by construction) | gap (or declared equivalent), later edit-only lane |
+   | src/pl-global.jl | +23 (-0) | 0 | fields of the canonical directory cache and a lane's state (read through LEFTROWS7D) | gap, later edit-only lane |
+   | src/pl-trace.jl | +145 (-14) | 9 | thinnest against lines added | gap, later edit-only lane |
+   | src/pl-pro.jl | +138 (-1) | 13 (7 of the SL8b count + CF1-CF6 re-filed from pl-fli.jl in SL8c) | still thin: 13 mutants, 6 of them one function (pl_current_functor_va) | gap, later edit-only lane |
+   | src/pl-prims.jl | +49 (-14) | 8 | thin | gap, later edit-only lane |
+   Header-only edits (src/pl-string.jl, pl-op.jl, os/pl-locale.jl, pl-prof.jl, pl-incl.jl) and src/SWI-Prolog.jl include lines need no mutant. pl-index.jl +202 / 25 mutants is not judged here.
+   D-0238 second look at the shared functions (pl-setup.jl, pl-index.jl, pl-trace.jl are touched by several lanes) is still open: no mutant's `targets` was widened here.
