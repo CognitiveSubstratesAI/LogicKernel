@@ -47,34 +47,37 @@ $depth_limit_except, $factorize_term, ...) are left. Applied in the pl-prims.jl 
 $is_code_list, $filled_array, $unbind_template, $depth_limit, $depth_limit_true (marker now `$name`), term_hash (was `term_hash4`, the
 queue name is the PRED_IMPL string `term_hash`). Comments only.
 
-## pl-atom.c: STATE AT THE 2026-12-08 HAND-BACK (piece 3; supersedes the "DONE IN THE WORKTREE" paragraph below)
-COMMITTED: d7278105d (pl-prims.c marker renames, rule above), c435c62cf ($atom_references test + mutants A1-A4), 2bf1dd9f4 ($atom_completions/2 code:
-pl_atom_completions2_va, extend_alternatives, is_identifier_text, compareMatch, _strcmp_key, get_atom_ptr_text, ALT_SIZ/ALT_MAX; manifest rows),
-142b85798 (tests for them at the end of test/core_lang/test_atom_api_swipl.jl + mutants C1-C18, C4b; C6 EQUIVALENT). All UNRUN.
-UNCOMMITTED in the worktree: src/pl-atom.jl `del_type_live(reg, a)` and `add_type_units(reg, a)` (after del_type_units, markers present). STILL TO DO for
-them: (a) manifest rows after `(LK.del_type_units, ...)` at test/static_analysis_manifest.jl ~6440: `(LK.del_type_live, Tuple{LK.blob_registration, LK.atom}, false)`
-and `(LK.add_type_units, ...)`; (b) a testset at the end of test/core_lang/test_atom_api_swipl.jl (do_init_atoms!(atoms_t()), a 15-byte atom,
-blob_registration(text_atom,1,1,UInt64(0)): live 3 / space 40 -> (2,25) -> (1,10) -> (0,0) no wrap; add_type_live then del_type_live = (0,0); add_type_units
-only with gc_margin 5: 15, then 30, del_type_units back to 15); (c) mutants D1-D4 in tools/mutants/LEFTROWS10.py (add `A = "src/pl-atom.jl"`;
-live -= 0; space without sub_size; add_type_units without the gc_margin test; +2*length), TARGETS_ATOM; (d) commit. Check each mutant `old` once
-with `python3 -I` (a scratch script like the one used: runpy the mutants file, count `old` in `file`).
-Naming rule for markers decided in task 1 (above). Not tested: the `index % 256 == 0 && PL_handle_signals(ld) < 0` interrupt branch of extend_alternatives.
-Assumptions the first run must confirm: `_atom_word!(ld, _aas(T, "..ā"))` makes a ucs_text atom; `atomSymbol` is nothing for an atom made by
+## pl-atom.c: STATE AT THE 2026-12-09 HAND-BACK (piece 4; supersedes the 2026-12-08 block, which is deleted)
+COMMITTED (all UNRUN, edit-only lane): d7278105d (pl-prims.c marker renames, rule above), c435c62cf ($atom_references test + mutants A1-A4),
+2bf1dd9f4 + 142b85798 ($atom_completions/2 and helpers, tests, mutants C1-C18), 7028da394 (del_type_live, add_type_units code),
+2cf22c456 (their manifest rows, testset at the end of the LK-ONLY block of test_atom_api_swipl.jl, mutants D1-D4), f7f53259c (claimAtomSlot,
+bump_atom_references, register_atom; reserveAtom now calls claimAtomSlot in both branches; manifest rows), 150bbf738 (their testset after the
+del_type_live one, mutants E1-E15, no E3: a failing claim would hang reserveAtom).
+PORTED in pl-atom.c: $atom_references, $atom_completions, extend_alternatives, is_identifier_text, compareMatch, del_type_live, add_type_units,
+claimAtomSlot, bump_atom_references, register_atom. No struct changed. bump_atom_references and register_atom are NOT WIRED: lookupBlob takes no
+reference for an existing atom (C :953 calls bump_atom_references; the kernel returns `a.atom, false`), so nothing calls them; wiring changes every
+atom's reference count (the $atom_references values): the atom-GC / ATOM1 step decides.
+SKIPPED with reasons (pl-atom.c, decided by reading the C at the pin):
+- reserveAtomSlots: the batch (LD->atoms.reserved, ATOM_RESERVE_BATCH, fde0211d) is owner ATOM1 (pl-global.jl:13, test_atom_table.jl:206); the
+  kernel's reserveAtom does the one-slot version; a Vector-returning port would allocate on every atom creation.
+- unregister_atom: needs GD->atoms.gc_active, LD->atoms.unregistering, considerAGC (all absent), dbgAtomName (SKIPPED) and logs "OOPS" + trap_gdb.
+- markAtom, unmarkAtoms, invalidateAtom, destroyAtom, collectAtoms: atom GC (own later step, as the brief says).
+- cleanupAtoms: shutdown teardown (release/gc_hook callbacks on PL_blob_t, for_code, freeing blocks and tables): PL_blob_t has only flags+name,
+  GD->atoms has no gc_hook/for_code; the Julia GC owns the memory.
+- atom_generator, atom_generator_create_key (pthread key): readline completion state LD->atoms.generator does not exist; the thread-key variant is class C.
+- BeginPredDefs (D, the table of predicates: registered by the PL_predicates_from_* functions), static_assert (D, a C layout check of PL_blob_t).
+- Earlier decided: dbgAtomName, findAtomSelf, PL_unregister_blob_type (SKIPPED, below), the AGC/thread rows (below).
+Rulings kept: `$atom_completions/2`, `$atom_references/2` UNREGISTERED until the pin step; PL_unregister_blob_type waits for the atom-GC step.
+For the gate step: (a) fmt may rewrap mutant `old` lines of D1-D4/E1-E15 (all unique at commit time); (b) test assumptions: `LK.atomValue(at, w)`,
+`at.array[MSB(idx)+1]`, `LK.MSB`, `LK.ATOM_REF_COUNT_MASK` exist as used; a lookupAtom'd atom sits at `at.highest - 1`; `do_init_atoms!` leaves a
+free slot at `at.highest`; (c) `reserveAtom` change is exercised by every lookupAtom: run test_atom_table.jl and the bench if the dispatcher wants one;
+(d) the pl-fli.jl comments (:1402, :1560) still say bump_atom_references is left out with the atom GC: true (not wired).
+Not tested: the `index % 256 == 0 && PL_handle_signals(ld) < 0` interrupt branch of extend_alternatives.
+Assumptions the first run must confirm ($atom_completions): `_atom_word!(ld, _aas(T, "..ā"))` makes a ucs_text atom; `atomSymbol` is nothing for an atom made by
 lookupAtom on bytes; `LK.PL_get_text` returns a non-canonical text (so PL_canonicalise_text_ex in the predicate matters); a second `PL_local_data{T}(gd)`
 works for the unbound-prefix row; `ld.atom_nil_w` is set on a fresh ld (`get_atom_ptr_text` of `[]` row).
-TASK 4 (rest of "### src/pl-atom.c" of PORT_QUEUE.md), decided by reading the C at the pin (pl-atom.c:264-300, 640-665, 780-830, 1785-1815):
-- PORTED: del_type_live, add_type_units (above, once committed); $atom_references, $atom_completions, extend_alternatives, is_identifier_text, compareMatch.
-- SKIPPED dbgAtomName: only caller is the "OOPS: PL_unregister_atom(): -1 references" diagnostic (:1732) of a refusal here, and its third branch calls
-  the blob type's `write`, which PL_blob_t (src/SWI-Prolog.jl:435: flags, name) does not have.
-- SKIPPED findAtomSelf: `#ifdef O_DEBUG` only (pl-atom.c:1787), debug build.
-- SKIPPED PL_unregister_blob_type: unlinks the type from GD->atoms.types and re-marks every atom of the type unregistered_blob_atom (PL_LOCK(L_MISC),
-  `unregistered_blob_atom` type, atoms are never destroyed here); the kernel's registrations live in atoms_t.types with no unlink step: needs a design.
-- NOT YET READ (next piece decides, all atom-GC/thread internals, expected SKIPPED as the earlier decided ones): claimAtomSlot, reserveAtomSlots (the
-  hole-finding branch is O_ATOMGC; the kernel has `reserveAtom`, single thread), bump_atom_references, register_atom, unregister_atom (the reference
-  API is a refusal, D-0634 D5), markAtom, unmarkAtoms, invalidateAtom, destroyAtom, collectAtoms, cleanupAtoms, atom_generator_create_key and
-  atom_generator, BeginPredDefs and static_assert (D, not functions).
-- Earlier decided SKIPPED stay as written below.
-Sandbox note: the 150k cap hook blocked the last Bash call (the python script that would have applied (a)-(c) never ran: nothing of it is on disk).
+Earlier decided and still standing: SKIPPED dbgAtomName (only caller is the OOPS diagnostic; third branch needs PL_blob_t.write), findAtomSelf (O_DEBUG),
+PL_unregister_blob_type (unlinks the type from GD->atoms.types; needs a design).
 
 ## pl-atom.c: IN PROGRESS (41 rows; claB2 did del_type_units, PL_blob_gc_released, considerAGCType, sub_size)
 DONE IN THE WORKTREE, UNCOMMITTED at the 150k hand-back (git diff src/pl-fli.jl test/static_analysis_manifest.jl): (1) marker fixes: the
@@ -95,7 +98,7 @@ DECIDED FOR THE REST (reading done, nothing else coded):
 - SKIPPED, debug build only (O_DEBUG / O_DEBUG_ATOMGC not set): checkAtoms_src, track_atom (`$track_atom/2`, `track_atom/2`).
 - SKIPPED: resetListAtoms (the `--traditional` switch; the kernel is SWI-7 only, as setTraditional), compare_unavailable (needs the
   `unavailable` blob type of dead blobs: no PL_free_blob, deadBlobType not ported, see pl_blob2_va DIVERGES).
-- NOT YET DONE, portable with what exists: `$atom_completions/2` + extend_alternatives (C :2353-2600; ALT_SIZ 80, ALT_MAX 256; walk like
+- (DONE SINCE, see the 2026-12-09 block; dbgAtomName and atom_generator SKIPPED) portable at the time: `$atom_completions/2` + extend_alternatives (C :2353-2600; ALT_SIZ 80, ALT_MAX 256; walk like
   `current_blob` over atoms with an interface symbol; helpers to check by `src/*.jl src/os/*.jl` glob: PL_cmp_text (os/pl-text.jl),
   get_atom_ptr_text, is_identifier_text (NOT found), qsort by strcmp of the name; unregistered like the others), dbgAtomName (C :1605-1620: text
   atom -> name + enc 'L', UCS -> 'W', else the type's write into a memory stream; only used by the debug trace), PL_atom_generator /
