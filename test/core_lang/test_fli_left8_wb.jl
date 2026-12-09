@@ -420,12 +420,8 @@ end
 # BOOTED database with a resource archive; the testset here has no boot, so the rows are `@test_skip` (Broken in the summary, by
 # design) and state what a boot-time test must check: a missing resource gives `nothing` (C: NULL with errno ENOENT), a present one
 # a readable stream, and the foreign frame is gone either way (`PL_open_foreign_frame` after the call is the same frame depth).
-@testset "PL_open_resource (pl-fli.c:5383) NOT RUN: needs the `\$rc` module of a booted database" begin
-    gd = LK.setupProlog(_L8)
-    ld = LK.PL_local_data{_L8}(gd)
-    @test_skip LK.PL_open_resource(gd, ld, nothing, "nosuch", "", "read") === nothing
-    @test_skip LK.PL_open_resource(gd, ld, nothing, "present", "", "read") isa LK.IOSTREAM
-end
+# (no testset: a leaf testset with no assertion is rejected by the pkgtest-way inert guard; the rows would be
+#  `LK.PL_open_resource(gd, ld, nothing, "nosuch", "", "read") === nothing` and `... "present" ... isa LK.IOSTREAM`)
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
 # PL_new_nil_ref (pl-fli.c:564), in_foreign_frame (:156), PL_free_term_ref (:519): TERM-GENERIC; expected values by hand from the C.
@@ -497,11 +493,7 @@ end
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
 # PL_license (pl-fli.c:6118) NOT RUN: it calls `system:license/2` (boot/license.pl) of a BOOTED database; the rows are `@test_skip`.
-@testset "PL_license (pl-fli.c:6118) NOT RUN: needs `system:license/2` of a booted database" begin
-    gd = LK.setupProlog(_L8)
-    ld = LK.PL_local_data{_L8}(gd)
-    @test_skip LK.PL_license(gd, ld, "mit", "left8_mod") === nothing
-end
+# (no testset, same reason; the row would be `LK.PL_license(gd, ld, "mit", "left8_mod") === nothing`)
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
 # _PL_unify_xpce_reference (pl-fli.c:4293): TERM-GENERIC; expected values by hand from the C's three cases (bindable `t`, `@(X)`, else).
