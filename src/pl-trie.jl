@@ -32,6 +32,10 @@
 # discipline and the sizes the oracle observes (`stat_trie`) need. No write locking: `lock_children` and `unlock_children`
 # are no-ops (single-threaded, owner TH1); the TRIE_CONCURRENT flag is kept because it decides how nodes are allocated
 # (individually, no chunks: `trie_new/1` sets it) and whether a replaced block lingers (`trie.lingering`).
+# NOT PORTED (read at the pin 18168e62, LEFTROWS14c): `print_key` and `print_keys` are inside `#if 0 /* debugging help */` (:2124-2149:
+# nothing is compiled upstream); `release_chunk_keys`, `freeZombieTrieChunks` are the atom-GC half of the chunk life (above);
+# `grow_codes`, `start_trie_code` and `clean_trie_compile_state` are the buffer half of the two-pass compile (see `trie_compile_state`:
+# one pass into growing vectors, so there is no code buffer to grow, start or free).
 # Refused by name: O_PLMT regions (owner TH1). TAB1 batch 3 ported `trie_discard_nodes` (tabling calls it on every completed table) and with it
 # `trie_restore_nodes` (`get_trie_nodes` restores a discarded trie by running its clause). The compiled clause is TR4's
 # (`compile_trie`, `trie_discard_clause`, the database an argument of every function that can discard it).
@@ -1710,6 +1714,17 @@ function trie_of_word(gd::PL_global_data{T}, w::word)::Union{Nothing, trie{T}} w
     at.type === trie_blob || return nothing
     serial = reinterpret(Int64, at.name[1:8])[1]
     return gd.tries[Int(serial)]
+end
+
+# PORT: pl-trie.c write_trie_ref
+# DIVERGES: NOT CALLED: `trie_blob` (`PL_blob_t`) has no `write` hook (see its note), `write` prints `<trie>(0x...)` itself. The `%p` of
+# upstream's trie pointer is the trie's number in `gd.tries` (`tr.serial`), printed in hex with `0x` as `%p` does; the database is an
+# argument; `aref` is the blob atom WORD; `flags` is unused, as upstream. `Sfprintf` is the port of pl-stream.c's (LEFTROWS14).
+"Write the trie blob `aref` as `<trie>(0x...)` to `s` (pl-trie.c `write_trie_ref`); true."
+function write_trie_ref(gd::PL_global_data{T}, s::IOSTREAM, aref::word, flags::Int)::Bool where {T}
+    tr = trie_of_word(gd, aref)::trie{T}                        # PL_blob_data(aref, NULL, NULL)
+    Sfprintf(s, "<trie>(%p)", tr.serial)
+    return true
 end
 
 # PORT: pl-trie.c trie_symbol
