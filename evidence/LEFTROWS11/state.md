@@ -34,14 +34,35 @@ they are DIVERGES refusals); `prof_release_def` (A) read only in the Julia: pl-p
 `grep -n '^prof_release_def'`) was NOT read: next agent decides marker or port. `free_relatives`, `node_name` (B): NOT READ yet (C bodies + `freeProfileNode`/`unify_node_id` in pl-prof.jl).
 `prof_clear_*` (VM stacks), `callTimer`, `check_thread_cycles`, `invariant_tsc`, `sig_profile`, `stopItimer` (C rows: signals/timers/OS/VM): skip as C.
 
-## Left for the next pieces
-1. Piece 2 (new agent): `file_name_to_atom` (above), then pl-prof.c rows `prof_release_def`, `free_relatives`, `node_name` (read the C first).
-2. Test file test/core_lang/test_file_leftrows11.jl (term-generic via `::Type{T}`, like test_fli_left8_wb.jl): rows for tryGetStream (open / closed `Sclose`d stream / nothing),
-   PL_get_stream (atom `user_input` with SIO_INPUT, non-atom -> domain error), get_nonblank (memory stream "  \n x" -> 120; at end -> -1), size_stream (non-file stream -> permission error),
-   sys_io_stream (user_output vs Sinput ref; a memory stream -> -1 + domain_error(file_stream)), readLine (feed `ab\n` through a memory stream; backspace row with PLFLAG_TTY_CONTROL),
-   write_stream_ref (memory stream; `<stream>(0x1)` shape), load_stream_ref (`<saved-stream-ref>`), closeFiles(false) with one open memory stream. Expected values from the C source.
-3. tools/mutants/LEFTROWS11.py modelled on tools/mutants/CLAPROC2U.py (old string once in file; TARGETS = the new test file + test_stream_*/test_file files that call put/get/skip paths).
-4. Inventory (`warm.sh inventory`) and the manifest rows are in; the gate step runs fmt, check, the test file on all three term types, pkgtest_way.sh, test_type_discipline.jl.
+## Pieces 2-4 (second agent, edit-only, nothing run)
+- 210e26445 ADDED `file_name_to_atom(ld, fn::Vector{UInt8})::UInt64` (src/os/pl-file.jl after tryGetStream; `PL_chars_t(fn, nchars, ENC_UTF8, false)` then
+  `textToAtom(ld.atoms, text)`; DIVERGES: REP_FN is UTF-8) + manifest row `(LK.file_name_to_atom, Tuple{LD, Vector{UInt8}}, false)`.
+- 91af5c6b1 DOC note 6 in the file-wide DIVERGES of src/pl-prof.jl: `prof_release_def` (release entry of the foreign profile-type table; body is
+  `releaseModule(def->module)` on the reference `prof_call` took with `acquireModulePtr`: neither exists, file-wide 5), `free_relatives` (freeHeap of a `prof_ref`
+  chain: Vectors here), `node_name` (`#ifdef O_DEBUG` only) are SKIPPED. The five clock refusals keep NO `# PORT:` marker (ruling).
+- 42e964c15 TEST test/core_lang/test_file_leftrows11.jl (term-generic via `lk_term_type`, unbooted `setupProlog`, like test_fli_cla_wb.jl): testsets tryGetStream,
+  PL_get_stream, `get_nonblank and get/1,2`, `size_stream and $size_stream/2`, sys_io_stream, readLine, `the stream blob hooks`, closeFiles, file_name_to_atom.
+  Expected values from pl-file.c at the pin (comment per row).
+- caeb52133 ADDED tools/mutants/LEFTROWS11.py: 35 mutants (T1-2, G1-2, C1-2, N1-5, S1-4, Y1-4, R1-7, H1-7, F1-2); every `old` counted once in src/os/pl-file.jl
+  by chk2.py; TARGETS = the new test file only (no other test reaches these functions: grep over test/*/*.jl; test_lb5_swipl.jl names PL_get_stream in a comment).
+  NOT mutated: closeFiles `s2 = tryGetStream(s)` and the `if !all` message branch (no row feeds a closed-but-listed stream or reads the close_on_abort message back),
+  readLine's `Sflush(out)`.
+- UNREGISTERED (the pin step adds the PL_extension rows): `get/1`, `get/2`, `$size_stream/2` (rows call `pl_get1_va`, `pl_get2_va`, `pl_size_stream2_va` directly).
+- `setVersionPrologFlag` stays inline (ruling: extraction is a later step with a run).
+
+## Rows most likely to fail first (UNRUN: guesses I could not check without running)
+1. `_lr_engine`: `setupProlog` + `PL_local_data` without a boot may lack user streams: `Scurin(ld)` in get_nonblank(ld, 0, ..) reads `ld.IO_streams[SNO_CURRENT_INPUT+1]`
+   which the rows set by hand; the readLine/sys_io_stream rows use `set_standard_stream!` (as test_top1b_swipl.jl).
+2. `_std_fileno` expects SIO_STATIC on the `set_standard_stream!` streams (SIO_STDIO): the 0/1/2 rows of sys_io_stream.
+3. `PL_get_stream` closed-stream row: `closeStream(ld, s)` then the blob must give existence_error(stream, _) (get_stream_handle on a table slot set to nothing).
+4. size_stream on `Sopen_file(path, "r")`: `Ssize` needs `h.io isa IOStream` (Sjulia_io handle); if Sopen_file wraps differently the answer is -1.
+5. closeFiles: the `close_on_abort` message through the unbooted printMessage (collected on ld.messages) must not raise; `PL_exception(ld, 0) == 0` after.
+6. The `file_name_to_atom` "é.pl" row compares with `_atom_word!` of the Symbol: the same atom only if `textToAtom` of UTF-8 text with nchars = 4 is the lookup `_atom_word!` makes.
+
+## What the gate step runs
+`tools/warm.sh fmt` (aligned comments), `warm.sh check`, `warm.sh file test/core_lang/test_file_leftrows11.jl` on all three term types, `tools/pkgtest_way.sh
+test/core_lang/test_file_leftrows11.jl`, test/test_type_discipline.jl, the term grep, `warm.sh inventory` (file_name_to_atom is new: its inventory row was NOT hand-edited;
+regenerate), static analysis rows (AllocCheck booleans of the new manifest rows are guesses: all `false`), then push mutants/LEFTROWS11 and gate at the same SHA.
 
 ## Struct changes
 None (no struct touched: the daemon does not restart for this lane).
