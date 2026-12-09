@@ -10,8 +10,8 @@
 # fmt rewraps. Each `old` was counted to occur exactly once in its file with a python3 -I checker (a text count, no Julia).
 # TARGETS (audit D-0238): the reader is shared code, so every reader test file that reaches a quasi-quotation is named, and the boot-image
 # file, which counts the registration of `$qq_open/2`.
-# LIKELY SURVIVORS (no row yet, found by reading the rows' goals; each needs a swipl-pinned row, not an equivalence claim):
-#   QQ-G1 (a `}` inside the text without a `|` before it: no row has one) and QQ-P1 (a partial option list `[A|foo]` that fails at its tail).
+# FORMER LIKELY SURVIVORS, rows added (audit D-1349 4a): QQ-G1 is killed by qo21, qo22 (option) and qh23, qh24 (hook): a `}` inside the text
+#   without a `|` before it; QQ-P1 by qo23 (`quasi_quotations([A|foo])`) and qo24 (`[A,B]`): the list's tail is no `[]`, the read fails.
 # EQUIVALENT, declared: QQ-E1 (the magic test), QQ-E2 (the handle's once-only guard).
 QQ = "test/core_text/test_quasi_quotation_swipl.jl"
 TARGETS = [
@@ -77,7 +77,7 @@ MUTANTS = [
     m("QQ-R10 read_qq_resume: the text's answer is dropped (KILL qs rows: end of file in the quotation)",
       "get_quasi_quotation(av + 1, rd) || return 0\n", "get_quasi_quotation(av + 1, rd)\n"),
     # ── pl-read.c get_quasi_quotation ──
-    m("QQ-G1 get_quasi_quotation: any `}` ends the text (LIKELY SURVIVOR: no row has a `}` inside the text)",
+    m("QQ-G1 get_quasi_quotation: any `}` ends the text (KILL qo21, qo22, qh23, qh24: a `}` inside the text)",
       "        if _byte(b, i) == Int('}') && _byte(b, i - 1) == Int('|')\n", "        if _byte(b, i) == Int('}')\n"),
     m("QQ-G2 get_quasi_quotation: the read stops on the `}` (KILL the rows with a term after a quotation: qo03, qo04, qo09)",
       "            rd.here = i + 1                         # after }\n", "            rd.here = i                             # after }\n"),
@@ -117,7 +117,7 @@ MUTANTS = [
     m("QQ-Y6 is_quasi_quotation_syntax: a callable and a non-callable syntax swap (KILL qo, qs rows)",
       "    na = PL_get_name_arity(ld, plain)\n    if na !== nothing\n", "    na = PL_get_name_arity(ld, plain)\n    if na === nothing\n"),
     # ── pl-read.c parse_quasi_quotations ──
-    m("QQ-P1 parse_quasi_quotations: the end of the list is not checked (LIKELY SURVIVOR: a list that fails at its tail, no row)",
+    m("QQ-P1 parse_quasi_quotations: the end of the list is not checked (KILL qo23, qo24: a list whose tail is no [])",
       "        PL_unify_nil(ld, rd.qq_tail) || return false\n", "        PL_unify_nil(ld, rd.qq_tail)\n"),
     m("QQ-P2 parse_quasi_quotations: the hook is called with the option, and the option is not closed (KILL qo, qh rows)",
       "        if rd.quasi_quotations == 0\n            av = PL_new_term_refs(ld, 2)\n",

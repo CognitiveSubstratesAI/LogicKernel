@@ -145,3 +145,14 @@ docs/port_inventory.md; docs/r2_owners.tsv line 97 (`refusal:... quasi_quotation
 STAYS OPEN: (1) core_text/test_qq and library/test_strings do not run: a step that loads library(plunit) + library(quasi_quotations) / library(strings)
 through the kernel's own loader and runs them (the first measurement of whether those libraries load); (2) the two likely survivors need rows;
 (3) swipl facts (a) and (b) of QQREAD3 (a quotation in a clause head asserts swipl's debug build; `{|x||}` with the option) go to the private register, by SHA only.
+
+## QQREAD5 (edit-only, no Julia, nothing pushed) — the two likely survivors now have rows (audit D-1349 4a)
+- 005ca9997 TEST: test/core_text/test_quasi_quotation_swipl.jl, 7 rows, every pin read from swipl 10.1.20 with the file's own driver
+  (the program text and the new goals were run through it; the pins are in the file): qo21 `{|x||a}b|}` and qo22 `{|x||a}|b|}` with the option
+  (text a}b / a}|b), qh23/qh24 the same two through the hook (`cs`: [97,125,98] / [97,125,124,98]) -> kill QQ-G1; qo23
+  `quasi_quotations([A|foo])` and qo24 `([A,B])` with one quotation (swipl: the read FAILS: the list's tail is no []), qo25 `([A|Tl])` (Tl = []) -> kill QQ-P1
+  (the mutant leaves the tail unchecked and the read succeeds). New rows sit after qo20 (A) and qh22 (B): pin lists keep case order,
+  header and `length(PIN) == length(CASES) + 1` hold; two new testsets name them.
+- tools/mutants/QQREAD.py: the two "LIKELY SURVIVOR" notes replaced by the killing rows; plan rc 0, count=64; tools/test_mutate_ci.py 25 OK.
+- Re-read of the other 62 rows' goals: no further mutant without a killing row found by reading (QQ-G5 is killed by the one-char texts of qo03/qo04,
+  QQ-H1/H2 by the hook rows, QQ-T2/H3 by qk02). UNMEASURED until the battery runs: the rows are untested in the kernel.
