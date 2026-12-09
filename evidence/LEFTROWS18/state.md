@@ -123,3 +123,35 @@ test + mutant in one commit. Mutant ideas: chp_chars type text swaps; findStartC
 valid_choice frame test; put_frame_port pc-1 -> pc, foreign test; put_frame_message `[]` branch; PL_open_signal_foreign_frame margin sync/async swap; dbg_except_unwind_ltop `<` flip, fli loop drop;
 isCaughtInOuterQuery `-1` -> 0, `fr == 0 && break` drop.
 Also still open: manifest rows done for the five pl-trace functions; `warm.sh inventory` and the gate steps of "Next pieces" item 5 are the gate's. Daemon: this lane never started one.
+
+## Piece 3 (agent 3: test file, mutants, pl-gmp.c decisions; edit-only, nothing run)
+- b953dad17 TEST: test/core_lang/test_leftrows18.jl (term-generic, 20 testsets) for all 8 pl-wam.c functions + loffset and the five pl-trace.c functions.
+  The nested-query isCaughtInOuterQuery row is its own testset ("a catch/3 frame of an outer query ... through a nested query"); it also holds a precondition
+  guard `gd.procedures_catch3.definition !== gd.procedures_dc_call_prolog0.definition` (catch3 is `$c_call_prolog/0` until initBuildIns!; if the guard fails the
+  fresh `PL_global_data{T}()` has no built-ins registered and the row needs `LK.setupProlog(T)` instead).
+  SAME COMMIT, a FIX in src/pl-wam.jl: dbgRedoFrame called `isDebugFrame(ld, fr, REDO_PORT)`: REDO_PORT is `0x008` = a UInt16 and isDebugFrame takes `port::Int`, a MethodError
+  on every call. Now `Int(REDO_PORT)`. The test passes `Int(LK.X_PORT)` everywhere for the same reason (NO/CALL/EXIT/... ports are UInt16, WFG_* UInt32; put_frame_port,
+  put_frame_message and clear_skip take `Int`).
+- 92dba7559 ADDED: tools/mutants/LEFTROWS18.py, 76 mutants (S1-S9 signal frame, Q1-Q3 PL_query_arguments, L1 loffset, C1-C6 chp_chars, F1-F6 findStartChoice, I1-I9
+  isCaughtInOuterQuery, D1-D5 dbgRedoFrame, U1-U5 dbg_except_unwind_ltop, PC1-2, V1-4, K1-8, P1-11, M1-7). chk2.py: every `old` once, no duplicate id. TARGETS = the one
+  new test file: a non-recursive grep of test/ and every test/* directory for the twelve function names finds no other file (D-0238). Three equivalent flips are
+  listed in the header (not mutants). V1/F6 mutants die by a BoundsError, not a failed @test (the testset errors: still a kill).
+- Rows most likely to fail on first run (the gate reads them by name): (1) the nested isCaughtInOuterQuery row (synthetic catch/3 frame, `putSlotValue!` at
+  `argFrameP(cb,1)+1`, then PL_open_query with `ld.environment_frame = cfr`: asserts `fliframes[fli_context].base > frames[env].base`); (2) the sync-grow row
+  (`ld.lTop = ld.lMax - 10` then growLocalSpace: if growth refuses, the row is wrong, not the port); (3) `_l18_def` writes `def.flags` (assumed a plain mutable UInt64
+  field); (4) chp_chars with a module-prefixed predicate (`lr18_m:lr18_r/3`: needs `isUserSystemPredicate` false for a fresh module's predicate); (5) PL_query_arguments
+  reads the argument back through `lk_answer(ld, r)`: expects "7" through `_slot_link!`.
+
+## pl-gmp.c rows decided (C read at 18168e62: pl-gmp.c:684, :696, :388)
+- `get_mpz_from_code(pc, mpz)` / `get_mpq_from_code(pc, mpq)`: `pc = code_get_indirect(pc, &m, &data); get_mpz_from_stack(data, mpz); return pc`. Callers: pl-vmi.c:3879/3895
+  (A_MPZ/A_MPQ), pl-qlf.c:3077/3089 (loading a .qlf). SKIPPED, STRUCT/DESIGN: the kernel's code holds no limbs: an `H_MPZ/H_MPQ/A_MPZ/A_MPQ/B_MPZ` operand is an index into
+  `Code.literals` (pl-comp.jl:1362-1368), so there is no indirect block for `code_get_indirect` to skip and the number is read as `literals[op]` at the VMI. A port would be a
+  function with no counterpart for its one job (skipping the block); .qlf is not read by the kernel. Same reason as LEFTROWS4's get_mpz_from_stack / get_mpq_from_stack.
+- `isascii(int c)`: under `#ifdef __WINDOWS__` only ("missing from gmp.lib"), `c >= 0 && c < 128`. SKIPPED, PLATFORM (Julia has `isascii`).
+- This closes the class C rows of pl-gmp.c: none remain open.
+
+## Gate step list (for the dispatcher, unchanged from "Next pieces" item 5 plus)
+`tools/warm.sh fmt`, `check` (Pkg.test-way), `warm.sh file test/core_lang/test_leftrows18.jl` on all three term types, `tools/pkgtest_way.sh test/core_lang/test_leftrows18.jl`,
+test/test_type_discipline.jl, `warm.sh inventory`, push mutants/LEFTROWS18 + gate at the same SHA. The mutant `old` strings that carry a trailing comment:
+S7 (`# lTop = (LocalFrame)(fr+1)`), PC1 (`# ch >= lBase && ch < lTop`), F3 (`# continue`): if `fmt` rewrites any, chk2.py will show count 0.
+Daemon: this lane never started one.
