@@ -1,7 +1,7 @@
 # ORIGINAL: LEFTROWS12's mutant list — no swipl-devel counterpart.
 # tools/mutants/LEFTROWS12.py — the mutation battery of the LEFT-ROWS12 ports: `extern_indirect_no_shift` (src/pl-trie.jl, pl-indirect.c),
 # `cmp_leaf_r` (src/pl-bisim.jl, pl-bisim.c), `$call_no_catch` and `$can_yield` (src/pl-pro.jl, pl-pro.c), `functor_space` and its `statistics` caller (src/pl-funct.jl, src/pl-prims.jl, pl-funct.c:534), `needs_quotes` / `put_quoted_codes` and their
-# wrappers (src/pl-write.jl, pl-write.c), `Sseek_zip_entry` (src/pl-zip.jl, pl-zip.c), `compareBagEntries` / `sort_expand` (src/os/pl-glob.jl,
+# wrappers (src/pl-write.jl, pl-write.c), `pl_current_functor` (CF1-CF6, src/pl-funct.jl, pl-funct.c; unregistered, so only this file reaches it), `Sseek_zip_entry` (src/pl-zip.jl, pl-zip.c), `compareBagEntries` / `sort_expand` (src/os/pl-glob.jl,
 # os/pl-glob.c). Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as
 # CLAPROC2U.py): `id`, `file`, `old` (EXACTLY once in `file`), `new`, optional `equivalent` (the code reason) and `targets`. Killed by
 # test/core_lang/test_leftrows12.jl (the testset named in each id's KILL). Verdicts: written by the battery, not yet run; the `old` strings were
@@ -183,4 +183,28 @@ MUTANTS = [
          file=PRO, targets=TARGETS_B2,
          old="    ld.query == 0 && return FFALSE\n    return (ld.queries",
          new="    ld.query == 0 && return FTRUE\n    return (ld.queries"),
+    dict(id="LEFTROWS12-CF1 `current_functor/2` with a name bound enumerates the functors of every OTHER name (KILL `pl_current_functor enumerates`: rows a, d, e)",
+         file=FU, targets=TARGETS_W,
+         old="(nm == 0 || nm == fd.name)",
+         new="(nm == 0 || nm != fd.name)"),
+    dict(id="LEFTROWS12-CF2 `current_functor/2` redoes from the SAME index, answering the first functor forever (KILL rows e, f, g, h: the solution lists)",
+         file=FU, targets=TARGETS_W,
+         old="return PL_retry(index + 1)                # ForeignRedoInt(index+1)",
+         new="return PL_retry(index)                # ForeignRedoInt(index+1)"),
+    dict(id="LEFTROWS12-CF3 `current_functor/2` checks the name's type before the arity's (KILL row m: f(x) with arity b is type_error(integer,b), swipl 10.1.20)",
+         file=FU, targets=TARGETS_W,
+         old='        if !(PL_is_integer(ld, arity) || PL_is_variable(ld, arity))\n            return PL_error(ld, "current_functor", 2, "", ERR_TYPE, mk_sym(T, :integer), arity) ?\n                   FTRUE : FFALSE\n        end\n\n        if !(PL_is_atom(ld, name) || PL_is_variable(ld, name))\n            return PL_error(ld, "current_functor", 2, "", ERR_TYPE, mk_sym(T, :atom), name) ?\n                   FTRUE : FFALSE\n        end\n',
+         new='        if !(PL_is_atom(ld, name) || PL_is_variable(ld, name))\n            return PL_error(ld, "current_functor", 2, "", ERR_TYPE, mk_sym(T, :atom), name) ?\n                   FTRUE : FFALSE\n        end\n\n        if !(PL_is_integer(ld, arity) || PL_is_variable(ld, arity))\n            return PL_error(ld, "current_functor", 2, "", ERR_TYPE, mk_sym(T, :integer), arity) ?\n                   FTRUE : FFALSE\n        end\n'),
+    dict(id="LEFTROWS12-CF4 `current_functor/2` fails when the redo is cut (KILL the FRG_CUTTED row)",
+         file=FU, targets=TARGETS_W,
+         old="return FTRUE                                              # FRG_CUTTED",
+         new="return FFALSE                                             # FRG_CUTTED"),
+    dict(id="LEFTROWS12-CF5 `current_functor/2` raises a type error for an unbound arity (KILL rows e, i: a bound name with an unbound arity)",
+         file=FU, targets=TARGETS_W,
+         old="if !(PL_is_integer(ld, arity) || PL_is_variable(ld, arity))",
+         new="if !PL_is_integer(ld, arity)"),
+    dict(id="LEFTROWS12-CF6 `current_functor/2` raises a type error for an unbound name (KILL rows f, g, h: an unbound name)",
+         file=FU, targets=TARGETS_W,
+         old="if !(PL_is_atom(ld, name) || PL_is_variable(ld, name))",
+         new="if !PL_is_atom(ld, name)"),
 ]
