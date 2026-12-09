@@ -122,14 +122,14 @@ a list is not canonicalised by PL_get_text, check `PL_text_length`); `PL_get_cha
 - test/core_lang/test_leftrows12.jl: helper `_l12_cf` + testset "pl_current_functor enumerates ...". Expected values RECORDED from swipl 10.1.20
   (a_yes b_no c_no d_yes e [2,5,3] f/g filtered h [2,5,3] i [] j type_error(atom,f(x)) k/m type_error(integer,b) l type_error(atom,1) n type_error(integer,1.5)
   o `current_functor(lr12_en, 2.0)` type_error(integer,2.0)), listed in the test's comment.
-- KNOWN BUG TO FIX FIRST (the agent was cut off at the cap): the test uses `lk_expr_fx(T)` which does not exist. Define in the testset, after `atm`/`int`:
-  `lk_expr_fx(::Type{T}) where {T} = mk_expr(T, T[atm(:f), atm(:x)])`.
-- RISK: `_atom_value(ld, fd.name)` throws when an atom word has no cached term symbol (builtin functor names may have none until a term used them): the full
-  enumeration (`h`, `g`, `f` rows) would hit it. If so, fall back as follows in pl_current_functor_va: build the term from the atom's text
-  (`mk_sym(T, Symbol(text))` via `atomValue(ld.atoms, w)`, as pl-fli.jl's current_blob skips atoms with `atomSymbol(...) === nothing`) and record it with `_atom_word!`.
-  Check `_atom_value_error` in src/pl-inline.jl:375 and how `PL_get_functor` (pl-fli.jl:780) reaches the name of a builtin functor.
-- TODO after that: mutants for pl_current_functor in tools/mutants/LEFTROWS12.py (TARGETS = [T]; e.g. `(nm == 0 || nm == fd.name)` -> `(nm == 0 || nm != fd.name)`,
-  `PL_retry(index + 1)` -> `PL_retry(index)`, `|| PL_is_variable(ld, arity)` branch dropped, the arity-before-name order of the two type checks swapped, `FRG_CUTTED` returns FFALSE),
-  chk2.py on the list, then the gate step of the earlier notes. Update the pl-funct.jl header? (nothing else needed).
+- FIXED by the fourth agent (LEFTROWS12d, edit-only, NOTHING RUN): (1) 3dd0895fa the test defines `lk_expr_fx(::Type{T}) where {T} = mk_expr(T, T[atm(:f), atm(:x)])`
+  in the testset; (2) 0c8dad80e the RISK is closed: the built-in atoms carry their symbols (`registerBuiltinAtomSymbols!`, src/pl-setup.jl:615, called by `setupProlog`),
+  so the built-in functors' names are never without one; as a guard `pl_current_functor_va` now reads `atomSymbol(ld.atom_symbols, indexAtom(fd.name))` and SKIPS a functor
+  whose name has none (as `current_blob` does) instead of letting `_atom_value` throw; order and `PL_retry(index+1)` unchanged; (3) 37e5e7bcd mutants CF1-CF6 in
+  tools/mutants/LEFTROWS12.py (43 mutants, chk2.py clean): CF1 `nm != fd.name` (rows a, d, e), CF2 `PL_retry(index)` (rows e-h), CF3 the two type checks swapped (row m),
+  CF4 FRG_CUTTED -> FFALSE (the CUTTED row), CF5/CF6 the `|| PL_is_variable` branch of arity / name dropped (rows e, i / f, g, h). TARGETS = test_leftrows12.jl only
+  (unregistered: no other test reaches it). Nothing listed as "not listed" for pl_current_functor.
+- ROWS MOST LIKELY TO FAIL FIRST when the testset is first run (still unrun): (i) the debug-mode row with `ld.debugstatus_debugging = true` before `throw/1`
+  (`$call_no_catch`); (ii) `PL_open_query` with `PL_Q_ALLOW_YIELD` on a 0-arity user predicate (`$can_yield`); (iii) the `callProlog` lTop assertion. (`_l12_cf`'s slot arithmetic was checked: term_t r is slot r+1, as `_l12_ref`/`_l12_list` use it.)
 - Answers to the brief's list: (a) done 944e30da0; (b) done d39d6afd3 ($call_no_catch, $can_yield ported unregistered; PL_check_data/checkData/checkDataEx/printk/check_data/unmark_data/$trap_gdb skipped);
   (c) all 6 pl-locale rows skipped with reasons (ca394d2a6), pl-beos.c and pl-main.c skipped; (e) done 1c813ded9; (d) written, see above.
