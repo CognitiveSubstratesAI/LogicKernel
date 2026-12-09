@@ -15,6 +15,9 @@ TARGETS = [NEW]
 SORT_TARGETS = [NEW, "test/db/test_jit.jl", "test/db/test_index_swipl.jl"]
 P = "src/pl-proc.jl"
 I = "src/pl-index.jl"
+FLI = "src/pl-fli.jl"
+DICT = "src/pl-dict.jl"
+DICT_TARGETS = ["test/foreign/test_put_dict_leftrows15.jl"]
 MUTANTS = [
     # sort_indexes!
     dict(id="LEFTROWS15-S1 sort_indexes! sorts by increasing speedup (KILL `sort_indexes!`)",
@@ -82,4 +85,46 @@ MUTANTS = [
          file=P, targets=TARGETS,
          old="set_candidate_indexes!(def, def.impl_clauses, maxn, true) ? FTRUE : FFALSE",
          new="set_candidate_indexes!(def, def.impl_clauses, maxn, true) ? FFALSE : FTRUE"),
+    # PL_put_bool, PL_put_dict (piece 2): test/foreign/test_put_dict_leftrows15.jl; no caller in src/ before piece 3's put_hints (which
+    # is reached by test_index_leftrows15.jl: see the PUT_DICT_TARGETS below).
+    dict(id="LEFTROWS15-B1 PL_put_bool puts the opposite atom (KILL `PL_put_bool`)",
+         file=FLI, targets=DICT_TARGETS,
+         old='PL_put_atom(ld, t, mk_sym(T, val ? Symbol("true") : Symbol("false")))',
+         new='PL_put_atom(ld, t, mk_sym(T, val ? Symbol("false") : Symbol("true")))'),
+    dict(id="LEFTROWS15-B2 PL_put_bool answers false (KILL `PL_put_bool`)",
+         file=FLI, targets=DICT_TARGETS,
+         old='Symbol("false")))\n    return true\nend',
+         new='Symbol("false")))\n    return false\nend'),
+    dict(id="LEFTROWS15-D1 PL_put_dict leaves the tag unbound whatever it was given (KILL `PL_put_dict: tag, pairs, ordered by the key word`)",
+         file=DICT, targets=DICT_TARGETS,
+         old="ld.gstack[p] = tag === nothing ? word(0) : _atom_word!(ld, tag)",
+         new="ld.gstack[p] = word(0)"),
+    dict(id="LEFTROWS15-D2 PL_put_dict gives every key the first value (KILL `PL_put_dict: tag, pairs, ordered by the key word`)",
+         file=DICT, targets=DICT_TARGETS,
+         old="_dict_link!(ld, p, -(values + i + 1))",
+         new="_dict_link!(ld, p, -(values + 1))"),
+    dict(id="LEFTROWS15-D3 PL_put_dict never makes an integer key (KILL `PL_put_dict: integer keys`)",
+         file=DICT, targets=DICT_TARGETS,
+         old="kw = _tagged_int_word(T, keys[i + 1])",
+         new="kw = word(0)"),
+    dict(id="LEFTROWS15-D4 PL_put_dict does not order the pairs nor looks for a duplicate (KILL `PL_put_dict: tag, pairs, ordered by the key word`)",
+         file=DICT, targets=DICT_TARGETS,
+         old="rc, dupl = dict_order(ld, p0)",
+         new="rc, dupl = PL_DICT_TRUE, word(0)"),
+    dict(id="LEFTROWS15-D5 PL_put_dict puts the dict although a key is duplicate (KILL `PL_put_dict: a duplicate key`)",
+         file=DICT, targets=DICT_TARGETS,
+         old="    Undo!(ld, m)                                            # gTop -= size\n",
+         new="    ld.slots[t + 1] = consPtr(p0, TAG_COMPOUND | STG_GLOBAL)\n"),
+    dict(id="LEFTROWS15-D6 PL_put_dict names no culprit in duplicate_key (KILL `PL_put_dict: a duplicate key`)",
+         file=DICT, targets=DICT_TARGETS,
+         old="ld.slots[ex + 1] = dupl                                 # *valTermRef(t) = dupl",
+         new="ld.slots[ex + 1] = word(0)                               # *valTermRef(t) = dupl"),
+    dict(id="LEFTROWS15-D7 PL_put_dict drops the last pair's value and key (KILL `PL_put_dict: tag, pairs, ordered by the key word`)",
+         file=DICT, targets=DICT_TARGETS,
+         old="    for i in 0:(len - 1)\n        _dict_link!(ld, p, -(values + i + 1))",
+         new="    for i in 0:(len - 2)\n        _dict_link!(ld, p, -(values + i + 1))"),
+    dict(id="LEFTROWS15-D8 PL_put_dict answers false for a good dict (KILL `PL_put_dict: tag, pairs, ordered by the key word`)",
+         file=DICT, targets=DICT_TARGETS,
+         old="consPtr(p0, TAG_COMPOUND | STG_GLOBAL)    # setHandle(t, consCompound(p0))\n        return true",
+         new="consPtr(p0, TAG_COMPOUND | STG_GLOBAL)    # setHandle(t, consCompound(p0))\n        return false"),
 ]
