@@ -82,3 +82,44 @@ The exact per-category numbers are NOT recomputed: next agent counts from the li
 
 ## Daemon
 This lane never started one (edit-only). Whether a daemon is free: not known to this lane (lanes.conf is the dispatcher's).
+
+## Piece 2 (agent 2, commit 2011a17c6 ADDED, src/pl-trace.jl + manifest rows in test/static_analysis_manifest.jl after `suspendTrace`)
+PORTED (nothing run): `PL_put_choice(ld,t,ch)`, `valid_choice(ld,ch)::Bool`, `clear_skip(ld,port,frame,action)::Int`,
+`put_frame_port(ld,t,frame,flags,PC::Union{Nothing,Code{T}})`, `put_frame_message(ld,t,frame,bfr,PC,flags)`; new consts PORT_MASK 0x1ff, WFG_BACKTRACE 0x4000,
+WFG_CHOICE 0x8000, FUNCTOR_redo1/cut_call1/cut_exit1/exception1/frame4 (`builtin_functor`; all five exist in src/ATOMS at the pin). PC offset = `PC.pc - 1` (0 when
+PC nothing/pc 0, predicate foreign, or frame.clause nothing). Block sits before `# PORT: pl-trace.c initTracer`, PL_put_choice after PL_unify_choice.
+DECISIONS for the other pl-trace.c rows (C read at 18168e62):
+- canUnifyTermWithGoal, keep_searching: STRUCT-MISSING (`LD->trace.find`, `find_data`, no `ld.trace`); would need a struct change. frameAtLevel, saveGoal:
+  need PL_get_context/PL_step_context (pl-backtrace/pl-trace.c:~1700, not ported) and Sdout/`PL_record_az`; listGoal: `$prolog_list_goal` call with Scurout rebound to Sdout. DBG1.
+- alternatives, writeFrameGoal: tracer UI (Suser_error rebinding, `printMessage(debug,..)`, `debugger_write_options`, `pl_write_term3`, saveWakeup/gc_status): DBG1.
+- PL_get_trace_context: STRUCT-MISSING (`LD->trace.yield.port`, `LD->query->registers.pc`). process_trace_action: STRUCT-MISSING (`debugstatus.retryFrame`,
+  PL_TRACE_ACTION_*, PL_warning). traceInterception (calls prolog_trace_interception/4 in user, PL_open_query + put_frame_port), traceAction (reads user input), tracePort: DBG1.
+- pl-gmp.c get_mpz_from_code / get_mpq_from_code / isascii: C NOT read (no budget). Still to decide (step 3 of the brief).
+
+## NOT DONE: step 2 (test file + mutants) -- the agent hit the 150k cap while writing the test file; NOTHING of it is on disk.
+Design to write test/core_lang/test_leftrows18.jl (term-generic, as test_leftrows16.jl/test_leftrows12.jl: `include(joinpath(@__DIR__,"..","term_under_test.jl"))`,
+`_L18 = lk_term_type(Union{Int64,Float64,String})`; engine = `ld = LK.PL_local_data{T}(LK.PL_global_data{T}()); gd = LK._query_gd(ld); LK.ensureLocalSpace(ld, 20000)` as test12;
+reading terms: `lk_answer(ld, ref)` + a `kind/child/nchildren` encoder like `_l12_enc` in test_leftrows12.jl; term refs: `PL_new_term_refs` + `LK.putSlotValue!(ld, r+1, x)`):
+- record helper `_l18_frame!(ld, def; parent=0, level=1, clause=nothing)`: `fr=LK.pushFrame!(ld, ld.lTop)`; set predicate, parent, level=UInt32, flags=LK.FR_MAGIC, clause,
+  programPointer=ld.null_code; `ld.lTop = f.base + LK.SIZEOF_LOCALFRAME + def.arity`. Definition: `LK.lookupProcedure(lk_sym(T,:name), arity, LK.MODULE_user(gd)).definition`.
+  Choice: `LK.newChoice(ld, LK.CHP_CLAUSE, fr)`. A foreign def: `def.flags |= LK.P_FOREIGN`. A real clause for PC: `f.clause = gd.clauses_top_cref`, `pc = LK.Code(gd.clauses_top_clause, 5)` (offset 4).
+- rows: loffset identity; PL_open_signal_foreign_frame (sync: fid == lTop0, ld.fli_context==fr, size 0, parent==old context, lTop==lTop0+SIZEOF_FLIFRAME; async: fid == lTop0+MAXARITY;
+  async refused (0, nothing changed) when `ld.lTop = ld.lMax - 10`; use `LK.fliFrameOfFid`); PL_query_arguments (load `lr18_q(1).` with `LK.load_file!(gd, ld, path)`, open a query as
+  test12:346 `PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL, proc, a)`: result == `qid + LK.QF_FRAME + LK.SIZEOF_LOCALFRAME`; `qid+1` and a cut qid: `@test_throws ErrorException`,
+  PL_api_error is `error("ERROR: API error: ...")`); chp_chars (text "Choice at #CHBASE for frame #FRBASE (lr18_p/2), type JUMP|CLAUSE|TOP|CATCH|DEBUG", pl-wam.c:2624);
+  findStartChoice (c1 CLAUSE fr1, c2 JUMP fr1 newest -> from c2 gives c1; a newer frame's choice skipped; only a JUMP -> 0; foreign frame keeps its JUMP; choice older than the frame or 0 -> 0);
+  dbgRedoFrame (user def: `flags |= TRACE_ME; &= ~HIDE_CHILDS` -> fr itself, FR_INBOX untouched; hidden child (`&= ~TRACE_ME`) of a HIDE_CHILDS parent with parent 0 -> the parent, FR_INBOX set,
+  second call 0; `LK.setAccessLevel!(ld, LK.ACCESS_LEVEL_SYSTEM)` -> fr itself, no flag); dbg_except_unwind_ltop (a: frame then choice, `ld.environment_frame=fr`, `ld.lTop += 20`, open an fli frame above:
+  lTop == choice.base+SIZEOF_CHOICE, frame.clause === nothing, fli_context back to the old one; b: choice then frame (arity 2): lTop == `LK.argFrameP(frame.base, 2)`);
+  PL_put_choice (integer == choices[ch].base; 0 -> none; equals PL_unify_choice's); valid_choice (true for each type; `newChoice(ld,CHP_TOP,0)` false; `ld.lTop = frame.base` false; index nchoices+1 and 0 false);
+  clear_skip (arm: `frame.flags |= FR_SKIPPED; ld.debugstatus_skiplevel = UInt(5)` with level 5: EXIT/FAIL/REDO/EXCEPTION/NO_PORT clear both and return the action; CALL/UNIFY/CUT_CALL/CUT_EXIT/CUT_PORT leave them;
+  another level leaves them); put_frame_port (atoms none/call/exit/fail/unify/backtrace/choice; extra bit 0x20000 ignored; redo/cut_call/cut_exit(4) with pc, redo(0) without PC, foreign, or no clause;
+  EXCEPTION_PORT with `ld.exception_pending = ref of lr18_ball` -> exception(lr18_ball); mask 0x20 -> false); put_frame_message ("frame(FB,CB,call,4)", bfr 0 -> none, no PC -> [], foreign -> foreign, bad port -> false);
+  isCaughtInOuterQuery (single query: PL_Q_NORMAL -> 0, CATCH_EXCEPTION -> -1, PASS_EXCEPTION -> -1; nested: outer query CATCH_EXCEPTION, a synthetic catch/3 frame (`gd.procedures_catch3.definition`,
+  parent = `ld.queries[oq].frame`, catcher slot `LK.putSlotValue!(ld, LK.argFrameP(f.base,1)+1, x)`), `ld.environment_frame = cfr`, a new fli frame, then the inner query with PASS_EXCEPTION:
+  unifying catcher -> `frames[cfr].base`; non-unifying -> -1; ball unbound-binding unchanged). The nested row is the likeliest to need a fix; keep it in its own testset.
+Then tools/mutants/LEFTROWS18.py modelled on tools/mutants/LEFTROWS11.py (`old` exactly once; TARGETS = test/core_lang/test_leftrows18.jl; verify with the chk2.py script in the brief), stage
+test + mutant in one commit. Mutant ideas: chp_chars type text swaps; findStartChoice `== CHP_JUMP` flip / `P_FOREIGN` flip; clear_skip port mask drop UNIFY_PORT / `==` -> `!=` on level;
+valid_choice frame test; put_frame_port pc-1 -> pc, foreign test; put_frame_message `[]` branch; PL_open_signal_foreign_frame margin sync/async swap; dbg_except_unwind_ltop `<` flip, fli loop drop;
+isCaughtInOuterQuery `-1` -> 0, `fr == 0 && break` drop.
+Also still open: manifest rows done for the five pl-trace functions; `warm.sh inventory` and the gate steps of "Next pieces" item 5 are the gate's. Daemon: this lane never started one.
