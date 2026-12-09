@@ -6589,6 +6589,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.del_type_units, Tuple{LK.blob_registration, LK.atom}, false),       # CLBATOM
     (LK.del_type_live, Tuple{LK.blob_registration, LK.atom}, false),        # LEFTROWS10
     (LK.add_type_units, Tuple{LK.blob_registration, LK.atom}, false),       # LEFTROWS10
+    (LK.bump_atom_references, Tuple{LK.atoms_t, LK.atom, UInt32}, false),   # LEFTROWS10
+    (LK.register_atom, Tuple{LK.atoms_t, LK.atom}, false),                  # LEFTROWS10
     (LK.PL_blob_gc_released, Tuple{LK.blob_registration, LK.atom}, false),  # CLBATOM
     (LK.considerAGCType, Tuple{LK.atoms_t, LK.blob_registration}, false),   # CLBATOM
     (LK.extendAtom, Tuple{LK.atoms_t, Vector{UInt8}}, false),               # ATOM-API ($complete_atom/3)
@@ -6600,6 +6602,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._clref_bytes, Tuple{Int}, false),
     (LK.allocateAtomBlock, Tuple{LK.atoms_t, Int}, false),
     (LK.reserveAtom, Tuple{LK.atoms_t}, false),
+    (LK.claimAtomSlot, Tuple{LK.atoms_t, Int}, false),                      # LEFTROWS10
     (LK.same_name, Tuple{LK.atom, Vector{UInt8}, Int, LK.PL_blob_t}, false),
     (LK.lookupBlob, Tuple{LK.atoms_t, Vector{UInt8}, Int, LK.PL_blob_t}, false),
     (LK.lookupAtom, Tuple{LK.atoms_t, Vector{UInt8}}, false),
