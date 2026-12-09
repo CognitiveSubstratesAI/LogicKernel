@@ -43,3 +43,42 @@ the openStream refusal at pl-file.jl:1042/:1197: probably out of a cheap step).
 
 ## Commit state
 The commit hook needs a test marker which an edit-only agent cannot produce; whether the two rows were committed is in the hand-back report.
+
+## Agent 2 (CHEAPROWS2) — state at hand-back (context cap; commits a23dad082, ceae898a3, d9dba5f6c, + this note)
+DONE (UNVERIFIED, edit-only): item 1 tools/mutants/CHEAPROWS.py (22 mutants: CR1-*/CR2-* rows 1-2, CR4-B1..B7 row 4; every `old` counted once;
+plan rc 0, test_mutate_ci OK; draft removed; TARGETS = NS + test_q10_swipl.jl + test_write_cells.jl, + test_break_pc_swipl.jl for CR4).
+ - test_q10_swipl.jl cb11 and test_write_cells.jl at27 held `@test_broken`/named-missing entries for open_null_stream/1: REMOVED (an unexpected
+   pass is an error). They now assert swipl's answers: if they fail at the gate the cause is in the null stream (cb11: current_blob enumerates
+   it; at27: write_term(Null, X, [attributes(portray)]) and Scurout put back).
+ - item 2 pin: now 147 (derived: 150 - open_null_stream - flush_output - $break_pc); THE GATE MEASURES IT.
+ - item 4 `$break_pc`/3: DONE as a port: src/pl-comp.jl `pl_break_pc3_va` (+ PL_predicates_from_comp row, manifest row), test/core_lang/
+   test_break_pc_swipl.jl rows p01-p08 (offsets from swipl 10.1.20: evidence/CHEAPROWS/break_pc_probe.pl/.out). The pieces existed (decode,
+   stepPC, codeTable().flags & VIF_BREAK, PL_get_clref). Offsets are `pc - 1` (Code is 1-based). If p02/p03 offsets differ on the kernel, look at
+   the compiler's code stream, not the predicate.
+LEFT:
+ - item 3 `setIncomparable`: NOT a cheap row, not started in code. pl-prologflag.c:752-765 (`arbitrary|error` sets LD->prolog_flag.incomparable_error,
+   else domain_error(incomparable, V)); the kernel refuses by name at src/os/pl-prologflag.jl:1418-1419. The flag matters only with `error`, through
+   compare_std (pl-prims.c:2123-2135: `rc2 == CMP_INCOMPARABLE && incomparable_error` keeps rc2 and sets *c1/*c2; kernel src/pl-prims.jl:1654-1675
+   `compare_std_cells` has the partial-mode branch only), compareStandard's raiseIncomparable (pl-prims.c:2168-2185: ERR_INCOMPARABLE ->
+   error(representation_error(standard_order(C1,C2)),_), pl-error.c:530-543; the kernel has the pattern in `PL_error(ld, ERR_OCCURS_CHECK,
+   p1::Tuple, p2::Tuple)` src/pl-error.jl:219-235 via pushWordAsTermRef; the "ball cannot be copied" claim in src/pl-prims.jl:1647-1650 looks stale
+   since copy_exception! keeps cycles) and CMP_ERROR (-2, pl-incl.h:2491), which the kernel has none of. Callers to change (kernel): pl-prims.jl
+   compare/3 :2212 and @< @=< @> @>= :2297-2324 (CMP_ERROR -> fail), pl-fli.jl:1892 PL_compare, pl-bisim.jl:160 (upstream pl-bisim.c:241 `failed`),
+   pl-dict.jl:1055 (dict key sort), pl-list.jl:104 `_sort_compare` + nat_sort/pl_nat_sort (upstream pl-list.c:225-266, :577: compareStandardOrder with
+   culprit[2], *err, raiseIncomparable after the sort because the sort list lives above gTop), the comparison VM instructions (upstream pl-vmi.c:1410,
+   :1486 CMP_ERROR; kernel pl-wam.jl), pl-thread.c:2299 (new threads inherit the flag). Tests: man/builtin.plx:2174 `Order = incomparable(s(s(A,1),0),
+   s(A,1))` (partial_compare) and a cyclic pair under `set_prolog_flag(incomparable, error)` through swipl for compare/3 and sort/2. One piece of ~10
+   files: its own agent.
+ - item 5 `setTheme` (pl-prologflag.c:957-983): read, not written. Template: kernel `propagateAutoload` (src/os/pl-prologflag.jl:1029-1045:
+   lookupProcedure(:theme_changed, 1, lookupModule(gd, '$toplevel')), `PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, av)`; skipped in
+   bootsession). Port: `a == f.a && return true`; if !bootsession: open a foreign frame, call '$toplevel':theme_changed(a) (boot/toplevel.pl:647), close the
+   frame, `rc || return false`; then `set_flag_atom(f, a)` (no lock_shared_value/unlock_shared_value: no threads, the same divergence as
+   `set_prolog_flag_ptr`'s note); wire at src/os/pl-prologflag.jl:1434-1435 as `elseif name == "theme"; return setTheme(gd, ld, f, a)` (upstream returns
+   directly: "stores the value itself"). OPEN: boot/toplevel.pl may not be loaded in the kernel (TRIMST header), then `'$toplevel':theme_changed/1` is
+   undefined outside bootsession and the call raises existence_error (as propagateAutoload's does before boot/autoload.pl): pin that answer, or check
+   `gd.bootsession` after boot. Update the not-ported lists at src/os/pl-prologflag.jl:791 and :1317-1319. The `pipe` flag + Sopen_pipe
+   (pl-stream.c:3977-4038, pl-prologflag.c:2608-2610, pl-file.jl:1042/:1197 refusal) is a SEPARATE row (test_pipe: 5 functions + flag), not cheap, not started.
+ - item 6 (how flush_output/0's existence error in module ansi_term resolves): NOT done. Run library/test_ansi_term.pl after the gate.
+ - Gate list as above plus: tools/warm.sh file test/core_lang/test_break_pc_swipl.jl (3 term types), test_q10_swipl.jl, test_write_cells.jl;
+   tools/pkgtest_way.sh on each changed test file one at a time; fmt then check (the Julia is hand-written, Blue formatting unchecked); the
+   static_analysis tests (manifest rows for pl_break_pc3_va and the null stream functions); mutants/CHEAPROWS pushed at the same SHA as gate/.
