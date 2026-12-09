@@ -1,0 +1,13 @@
+TEST compare_cyclic:shared#1 passed -
+TEST compare_cyclic:copied#2 passed -
+TEST compare_cyclic:mixed#3 passed -
+TEST compare_cyclic:sort#4 passed -
+TEST compare_cyclic:sort_reverse#5 passed -
+TEST compare_cyclic:partial#6 passed -
+TEST compare_cyclic:no_order#7 passed -
+TEST compare_cyclic:partial_incomparable#8 passed -
+TEST compare_cyclic:partial_incomparable_nested#9 passed -
+TEST compare_cyclic:partial_incomparable_skip#10 passed -
+TEST compare_cyclic:partial_incomparable_check#11 passed -
+TEST compare_cyclic:flag_default#12 passed -
+LK-RESULT run-error LogicKernel.NotPortedError{Term{Union{Float64, Int64, Rational{BigInt}, String, BigInt}}}(incomparable, "setIncomparable (LD->prolog_flag.incomparable_error)", "R2 F1b")

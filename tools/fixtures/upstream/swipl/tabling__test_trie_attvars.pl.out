@@ -1,0 +1,33 @@
+TEST trie_attvars:simple#1 passed -
+TEST trie_attvars:simple_compiled#2 passed -
+TEST trie_attvars:plain#3 passed -
+TEST trie_attvars:plain_compiled#4 passed -
+TEST trie_attvars:nesting#5 passed -
+TEST trie_attvars:nesting_compiled#6 passed -
+TEST trie_attvars:nesting2#7 passed -
+TEST trie_attvars:nesting2_compiled#8 passed -
+TEST trie_attvars:shared#9 passed -
+TEST trie_attvars:shared_compiled#10 passed -
+TEST trie_attvars:unify_true#11 passed -
+TEST trie_attvars:unify_true_compiled#12 passed -
+TEST trie_attvars:unify_fail_1#13 passed -
+TEST trie_attvars:unify_fail_1_compiled#14 passed -
+TEST trie_attvars:unify_fail_2#15 passed -
+TEST trie_attvars:unify_fail_2_compiled#16 passed -
+TEST trie_attvars:unify_shared#17 passed -
+TEST trie_attvars:unify_shared_compiled#18 passed -
+TEST trie_attvars:unify_shared#19 passed -
+TEST trie_attvars:unify_shared_compiled#20 passed -
+TEST trie_attvars:unify_shared#21 passed -
+TEST trie_attvars:unify_shared_compiled#22 passed -
+TEST trie_attvars:unify_multi#23 passed -
+TEST trie_attvars:unify_multi_compiled#24 passed -
+TEST trie_attvars:unify_beside_constants#25 passed -
+TEST trie_attvars:unify_beside_constants_compiled#26 passed -
+TEST trie_attvars:unify_beside_constants_fail#27 passed -
+TEST trie_attvars:unify_beside_constants_fail_compiled#28 passed -
+TEST trie_attvars:unify_beside_variable#29 passed -
+TEST trie_attvars:unify_beside_variable_compiled#30 passed -
+SUMMARY passed 30 failed 0 blocked 0 skipped 0 fixme 0
+LK-RESULT script passed
+LK-RESULT summary total=30 passed=30 failed=0 timeout=0 blocked=0 fixme=0 skipped=0

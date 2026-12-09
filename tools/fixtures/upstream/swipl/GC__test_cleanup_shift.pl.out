@@ -1,0 +1,15 @@
+TEST cleanup_shift:gtrue#1 passed -
+TEST cleanup_shift:ltrue#2 passed -
+TEST cleanup_shift:ttrue#3 passed -
+TEST cleanup_shift:gfalse#4 passed -
+TEST cleanup_shift:lfalse#5 passed -
+TEST cleanup_shift:tfalse#6 passed -
+TEST cleanup_shift:gcut#7 passed -
+TEST cleanup_shift:lcut#8 passed -
+TEST cleanup_shift:tcut#9 passed -
+TEST cleanup_shift:gexcept#10 passed -
+TEST cleanup_shift:lexcept#11 passed -
+TEST cleanup_shift:texcept#12 passed -
+SUMMARY passed 12 failed 0 blocked 0 skipped 0 fixme 0
+LK-RESULT script passed
+LK-RESULT summary total=12 passed=12 failed=0 timeout=0 blocked=0 fixme=0 skipped=0

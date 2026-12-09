@@ -1,0 +1,2 @@
+file	sw_total	sw_passed	k_total	k_passed	note	k_s	sw_s
+tests/tabling/test_reeval_wfs.pl	6	6	6	6	-	0	-
