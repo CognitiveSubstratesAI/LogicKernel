@@ -4490,6 +4490,10 @@ function _manifest_index(T)
         # AUTOLOAD1 A4 — the autoload flag (pl-prologflag.c setAutoload, propagateAutoload; pl-fli.c PL_set_prolog_flag)
         (LK.setAutoload, Tuple{LD, T}, false),
         (LK.propagateAutoload, Tuple{GD, LD, Int}, false),
+        # CHEAPROWS3 — the theme flag (pl-prologflag.c setTheme, lock_shared_value, unlock_shared_value)
+        (LK.setTheme, Tuple{GD, LD, LK.prolog_flag{T}, T}, false),
+        (LK.lock_shared_value, Tuple{LK.prolog_flag{T}}, false),
+        (LK.unlock_shared_value, Tuple{LK.prolog_flag{T}}, false),
         (LK.PL_set_prolog_flag, Tuple{GD, LD, String, Bool}, false),
         # TOP1 — resetProlog, restore_after_exception, halt_from_exception, query_loop (pl-pro.c); resetTracer,
         # enable_debug_on_interrupt (pl-trace.c); validUserStreams, PrologPrompt, PL_write_prompt (pl-file.c);
