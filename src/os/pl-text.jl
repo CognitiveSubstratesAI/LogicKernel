@@ -714,3 +714,34 @@ function text_string(txt::PL_chars_t)::String
     end
     throw(ArgumentError("text_string: a text in $(txt.encoding) is not converted"))
 end
+
+# `is_identifier_text` (pl-atom.c, used by extend_alternatives below) is defined above, next to `textToAtom`.
+# PORT: pl-atom.c extend_alternatives
+# DIVERGES: returns the matching atom records (upstream fills `altv` and `*altn`), sorted by `compareMatch`; `nothing` for
+# upstream's `false` (an interrupt: `PL_handle_signals() < 0`). `qsort` is not stable: records equal for `strcmp` may come
+# in another order than here (a stable sort). `prefix` must be canonical (upstream's `PL_get_text` result is).
+"The atoms with text prefix `prefix` that are completion candidates, at most `ALT_MAX`, sorted by name; `nothing` on an interrupt (pl-atom.c)."
+function extend_alternatives(
+    ld::PL_local_data, prefix::PL_chars_t
+)::Union{Nothing, Vector{atom}}
+    atoms = ld.atoms
+    altv = atom[]
+    for index in 1:(atoms.highest - 1)
+        a = fetchAtomArray(atoms, index)
+        if index % 256 == 0 && PL_handle_signals(ld) < 0
+            return nothing                                   # interrupted
+        end
+        if ATOM_IS_VALID(a.references) && global_atom(atoms, a)
+            hit = get_atom_ptr_text(a)
+            if hit !== nothing &&
+                hit.length < ALT_SIZ &&
+                PL_cmp_text(prefix, 0, hit, 0, prefix.length) == CMP_EQUAL &&
+                is_identifier_text(hit)
+                push!(altv, a)
+                length(altv) >= ALT_MAX && break             # goto out
+            end
+        end
+    end
+    sort!(altv; lt=(x, y) -> compareMatch(x, y) < 0, alg=MergeSort)    # qsort(altv, *altn, ..., compareMatch)
+    return altv
+end

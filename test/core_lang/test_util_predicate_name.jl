@@ -33,7 +33,8 @@ const _PN_CUT50 = _PN_TXT[1:45] * "..." * _PN_TXT[58:60]    # maxlen 50: the tra
     @test LK.atom_summary(_rs(Symbol(t50)), 50) == t50[1:45] * "..." * t50[48:50]   # length == maxlen: not "shorter": the cut
     @test LK.atom_summary(_rs(Symbol(_PN_TXT)), 50) == _PN_CUT50
     @test length(_PN_CUT50) == 51                                 # non-vacuity: the cut text has 45 + 3 + 3 characters
-    @test LK.atom_summary(_rs(Symbol(_PN_TXT)), 30) == _PN_TXT[1:25] * "..." * _PN_TXT[58:60]   # trap at 30 - 6 = 24 (25 characters)
+    @test LK.atom_summary(_rs(Symbol(_PN_TXT)), 30) ==
+        _PN_TXT[1:25] * "..." * _PN_TXT[58:60]   # trap at 30 - 6 = 24 (25 characters)
     @test LK.atom_summary(_rs(:café), 50) == "café"              # non-ASCII: not the as-it-is path, still the whole text
     @test LK.atom_summary(LK.mk_nil(_R), 50) == "[]"
     @test LK.atom_summary(mk_blob(_R, UInt64(5), :stream, -3), 50) == "<blob>"

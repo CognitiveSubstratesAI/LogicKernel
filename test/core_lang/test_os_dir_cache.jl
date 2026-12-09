@@ -69,7 +69,7 @@ _nentries(gd) = sum(length, gd.os_dir_table; init=0)
             ("link/", "B/link/"),
             ("link/sub", "B/link/sub"),
             ("link/inner", "B/link/inner"),
-            ("link2/real/../sub/w", "B/link/sub/w"),
+            ("link2/real/../sub/w", "B/link/sub/w")
         ]
         for (row, want) in seq1
             @test _abs(ld, b, row) == want
@@ -92,11 +92,11 @@ end
     _withfixture() do b
         gd, ld = _db()
         for (row, want) in [
-                ("real/inner/x", "B/real/inner/x"),
-                ("link/sub/x", "B/real/inner/x"),
-                ("link/inner/x", "B/real/inner/x"),
-                ("real/sub/x", "B/real/inner/x"),
-            ]
+            ("real/inner/x", "B/real/inner/x"),
+            ("link/sub/x", "B/real/inner/x"),
+            ("link/inner/x", "B/real/inner/x"),
+            ("real/sub/x", "B/real/inner/x")
+        ]
             @test _abs(ld, b, row) == want
         end
     end
@@ -165,10 +165,12 @@ end
     keys_ = [LK.dir_key("/lk_dirkey_$i", 32) for i in 1:200]
     @test all(k -> 0 <= k < 32, keys_) && length(unique(keys_)) > 8      # spread over the table, not one bucket
     @test LK.dir_key("/a", 32) == LK.dir_key("/a", 32)
-    @test LK.dir_key("/a", 32) == (LK.MurmurHashAligned2(codeunits("/a"), 2, LK.MURMUR_SEED) & 31)
+    @test LK.dir_key("/a", 32) ==
+        (LK.MurmurHashAligned2(codeunits("/a"), 2, LK.MURMUR_SEED) & 31)
     for i in 1:60                                           # the seed and the byte count, over names of many lengths (one name matches by luck, 1 in 32)
         nm = "/lk_dirkey_$i"
-        @test LK.dir_key(nm, 32) == (LK.MurmurHashAligned2(codeunits(nm), ncodeunits(nm), LK.MURMUR_SEED) & 31)
+        @test LK.dir_key(nm, 32) ==
+            (LK.MurmurHashAligned2(codeunits(nm), ncodeunits(nm), LK.MURMUR_SEED) & 31)
     end
 
     gd = LK.PL_global_data{_OS}()
@@ -330,7 +332,7 @@ end
             "CANONICAL_PATHS" => b * "/real:" * b * "/link/sub:",     # the trailing `:` ends the list
             "HOME" => b * "/real/other",
             "PWD" => nothing,
-            "CWD" => nothing,
+            "CWD" => nothing
         ) do
             @test LK.initExpand!(gd) === nothing
         end
@@ -348,14 +350,21 @@ end
     _withfixture() do b
         gd, ld = _db()
         empty!(gd.os_dir_table)
-        withenv("CANONICAL_PATHS" => b * "/real/other", "HOME" => nothing, "PWD" => nothing, "CWD" => nothing) do
+        withenv(
+            "CANONICAL_PATHS" => b * "/real/other",
+            "HOME" => nothing,
+            "PWD" => nothing,
+            "CWD" => nothing
+        ) do
             @test LK.initExpand!(gd) === nothing
         end
         e = LK.lookupCanonicalDir(gd, b * "/real/other")    # the loop's `else` arm (pl-os.c:1134-1137): no `:` left
         @test e !== nothing && e.canonical == b * "/real/other"
         for var in ("HOME", "PWD", "CWD")
             empty!(gd.os_dir_table)
-            vars = Dict{String, Union{Nothing, String}}(v => nothing for v in ("CANONICAL_PATHS", "HOME", "PWD", "CWD"))
+            vars = Dict{String, Union{Nothing, String}}(
+                v => nothing for v in ("CANONICAL_PATHS", "HOME", "PWD", "CWD")
+            )
             vars[var] = b * "/real/sub"
             withenv(collect(vars)...) do
                 @test LK.initExpand!(gd) === nothing
@@ -368,7 +377,9 @@ end
 @testset "a new database starts with HOME in its table (setupProlog -> initExpand!)" begin
     mktempdir() do h0
         h = realpath(h0)
-        gd = withenv("HOME" => h, "PWD" => nothing, "CWD" => nothing, "CANONICAL_PATHS" => nothing) do
+        gd = withenv(
+            "HOME" => h, "PWD" => nothing, "CWD" => nothing, "CANONICAL_PATHS" => nothing
+        ) do
             LK.setupProlog(_OS)
         end
         @test LK.lookupCanonicalDir(gd, h) !== nothing

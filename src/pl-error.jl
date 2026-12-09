@@ -1000,7 +1000,9 @@ end
 Put argument `n` (from 1) of the compound term reference `term` into `arg`; otherwise false after raising
 `domain_error(natural, N)` (pl-error.c; also for a `term` that is no compound).
 """
-function PL_get_arg_ex(ld::PL_local_data{T}, n::Int, term::term_t, arg::term_t)::Bool where {T}
+function PL_get_arg_ex(
+    ld::PL_local_data{T}, n::Int, term::term_t, arg::term_t
+)::Bool where {T}
     na = PL_get_name_arity(ld, term)                        # PL_get_arg(n, term, arg): a compound ...
     if na !== nothing && PL_is_compound(ld, term) && n > 0 && n <= na[2]    # ... and 0 < n <= arity
         return _PL_get_arg(ld, n, term, arg)
@@ -1053,7 +1055,9 @@ PL_existence_error(ld::PL_local_data{T}, type::String, actual::term_t) where {T}
 # DIVERGES: the atoms are made from their text and not registered (no atom garbage collector).
 "Raise `permission_error(Op, Type, Obj)` (pl-error.c `PL_permission_error`); false."
 PL_permission_error(ld::PL_local_data{T}, op::String, type::String, obj::term_t) where {T} =
-    PL_error(ld, "", 0, "", ERR_PERMISSION, mk_sym(T, Symbol(op)), mk_sym(T, Symbol(type)), obj)
+    PL_error(
+        ld, "", 0, "", ERR_PERMISSION, mk_sym(T, Symbol(op)), mk_sym(T, Symbol(type)), obj
+    )
 
 # ── the errno-driven codes (Y1) ─────────────────────────────────────────────────────────────────
 # ORIGINAL (Y1): the Linux `errno` values that `ERR_FILE_OPERATION` and `ERR_SYSCALL` test (errno.h; the
@@ -1277,8 +1281,9 @@ end
 # DIVERGES: upstream's `printMessage(severity, ...)` is the variadic wrapper of `printMessagev` (`va_start`, call,
 # `va_end`); the message is a term reference here (see `printMessagev`), so the wrapper passes it on.
 "Print the message term reference `msg` holds, of severity `severity` (pl-error.c; see `printMessagev`)."
-printMessage(ld::PL_local_data{T}, severity::Symbol, msg::term_t)::Bool where {T} =
-    printMessagev(ld, severity, msg)
+function printMessage(ld::PL_local_data{T}, severity::Symbol, msg::term_t)::Bool where {T}
+    return printMessagev(ld, severity, msg)
+end
 
 # PORT: pl-error.c inc_message_count as pl_inc_message_count1_va
 # (PRED_IMPL("$inc_message_count", 1, inc_message_count, 0), pl-error.c:1457-1474 at the pin)

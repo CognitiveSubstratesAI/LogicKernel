@@ -28,7 +28,12 @@ end
     @test length(a) == 7 && a[end] == 0
     @test a[1] == LK.ATOM_nil                                       # 0: []
     @test a[2] == LK.builtin_atom("dot")                            # 1: .(_|_) or '[|]'(_,_)
-    @test a[3:6] == (LK.builtin_atom("dict"), LK.builtin_atom("trienode"), LK.builtin_atom("no_value"), LK.builtin_atom("term_t_free"))
+    @test a[3:6] == (
+        LK.builtin_atom("dict"),
+        LK.builtin_atom("trienode"),
+        LK.builtin_atom("no_value"),
+        LK.builtin_atom("term_t_free")
+    )
     @test all(!=(0), a[1:6]) && length(unique(a)) == 7
     gd = _rsgd()
     for w in a[1:6]                                                 # the reserved ones: dot is a text atom
@@ -56,18 +61,24 @@ end
     gd = _rsgd()
     t = LK.PL_chars_t(Vector{UInt8}(codeunits("gvrs")), 4, LK.ENC_ISO_LATIN_1, false)
     w = LK.textToReservedSymbol(gd.atoms, t)
-    @test w != 0 && w == LK.new_reserved_symbol(gd.atoms, 4, Vector{UInt8}(codeunits("gvrs")))
+    @test w != 0 &&
+        w == LK.new_reserved_symbol(gd.atoms, 4, Vector{UInt8}(codeunits("gvrs")))
     @test LK.atomValue(gd.atoms, w).type === LK.reserved_symbol
     # UTF-8 text with only Latin-1 code points is canonicalised to ISO Latin-1 first (é = 0xE9)
     u = LK.PL_chars_t(Vector{UInt8}(codeunits("é")), 1, LK.ENC_UTF8, false)
     wu = LK.textToReservedSymbol(gd.atoms, u)
     @test wu != 0 && wu == LK.new_reserved_symbol(gd.atoms, 1, UInt8[0xe9])
     # a code point above 0xFF: the text stays wide, `text->encoding == ENC_ISO_LATIN_1` fails, 0 is returned
-    wide = LK.PL_chars_t(Vector{UInt8}(reinterpret(UInt8, UInt32[0x100])), 1, LK.ENC_WCHAR, false)
+    wide = LK.PL_chars_t(
+        Vector{UInt8}(reinterpret(UInt8, UInt32[0x100])), 1, LK.ENC_WCHAR, false
+    )
     @test LK.textToReservedSymbol(gd.atoms, wide) == 0
     # a wide text whose code points all fit Latin-1 is demoted by PL_canonicalise_text and is accepted
-    narrow = LK.PL_chars_t(Vector{UInt8}(reinterpret(UInt8, UInt32[0x67, 0x76])), 2, LK.ENC_WCHAR, false)
-    @test LK.textToReservedSymbol(gd.atoms, narrow) == LK.new_reserved_symbol(gd.atoms, 2, Vector{UInt8}(codeunits("gv")))
+    narrow = LK.PL_chars_t(
+        Vector{UInt8}(reinterpret(UInt8, UInt32[0x67, 0x76])), 2, LK.ENC_WCHAR, false
+    )
+    @test LK.textToReservedSymbol(gd.atoms, narrow) ==
+        LK.new_reserved_symbol(gd.atoms, 2, Vector{UInt8}(codeunits("gv")))
 end
 
 @testset "pl-ressymbol.c: blob_write_reserved_symbol answers 1 for a written symbol" begin

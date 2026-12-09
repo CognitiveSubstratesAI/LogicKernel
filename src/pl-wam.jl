@@ -3229,7 +3229,8 @@ end
 function uncachableException(ld::PL_local_data{T}, t::term_t)::word where {T}
     k, w, _ = _deref_loc(ld, -(t + 1))              # Word p = valTermRef(t); deRef(p)
     if k == DU_WORD && _is_gcompound(w) &&          # hasFunctor(*p, FUNCTOR_unwind1)
-       ld.gstack[valPtr(w)] == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :unwind)), 1)
+        ld.gstack[valPtr(w)] ==
+        lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :unwind)), 1)
         return w                                    # return *p
     end
 
@@ -3243,10 +3244,12 @@ end
 function resourceException(ld::PL_local_data{T}, t::term_t)::word where {T}
     k, w, _ = _deref_loc(ld, -(t + 1))              # Word p = valTermRef(t); deRef(p)
     if k == DU_WORD && _is_gcompound(w) &&          # hasFunctor(*p, FUNCTOR_error2)
-       ld.gstack[valPtr(w)] == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 2)
+        ld.gstack[valPtr(w)] ==
+        lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 2)
         ka, wa, _ = _deref_loc(ld, valPtr(w) + 1)   # p = argTermP(*p, 0); deRef(p)
         if ka == DU_WORD && _is_gcompound(wa) &&    # hasFunctor(*p, FUNCTOR_resource_error1)
-           ld.gstack[valPtr(wa)] == lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :resource_error)), 1)
+            ld.gstack[valPtr(wa)] ==
+            lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :resource_error)), 1)
             kb, wb, _ = _deref_loc(ld, valPtr(wa) + 1)  # p = argTermP(*p, 0); deRef(p)
             return kb == DU_CELL ? word(0) : wb     # return *p
         end

@@ -54,7 +54,8 @@ function _l12_enc(t)::String
         v = lk_value(t)
         return v isa AbstractString ? "\"" * String(v) * "\"" : string(v)
     end
-    return _l12_enc(child(t, 1)) * "(" * join([_l12_enc(child(t, i)) for i in 2:nchildren(t)], ",") * ")"
+    return _l12_enc(child(t, 1)) * "(" *
+           join([_l12_enc(child(t, i)) for i in 2:nchildren(t)], ",") * ")"
 end
 
 "The formal part of the error pending in `ld`, as text (`none` when nothing is pending); the exception is cleared."
@@ -100,7 +101,9 @@ _l12_opt(::Type{T}, v::Symbol) where {T} =
         @test lk_eq(LK.extern_indirect_no_shift(tab, h), v)
         @test lk_eq(LK.extern_indirect_no_shift(tab, h), LK.extern_indirect(tab, h))
     end
-    @test !lk_eq(LK.extern_indirect_no_shift(tab, hs[2]), LK.extern_indirect_no_shift(tab, hs[1]))
+    @test !lk_eq(
+        LK.extern_indirect_no_shift(tab, hs[2]), LK.extern_indirect_no_shift(tab, hs[1])
+    )
 end
 
 @testset "pl-funct.c: functor_space is (2<<MSB(highest))*8 + highest*40 bytes" begin
@@ -110,7 +113,14 @@ end
     h0 = f.highest
     try
         # C text, pl-funct.c:534 (sizeof(FunctorDef) = 8, sizeof(struct functorDef) = 40), worked by hand
-        for (hi, want) in ((1, 56), (2, 4 * 8 + 80), (3, 32 + 120), (8, 128 + 320), (1000, 8192 + 40000), (1024, 16384 + 40960))
+        for (hi, want) in (
+            (1, 56),
+            (2, 4 * 8 + 80),
+            (3, 32 + 120),
+            (8, 128 + 320),
+            (1000, 8192 + 40000),
+            (1024, 16384 + 40960)
+        )
             f.highest = hi
             @test LK.functor_space(f) == want
         end
@@ -144,10 +154,14 @@ end
     sy(s) = lk_sym(T, Symbol(s))
     # each row recorded from swipl 10.1.20: '$needs_quotes'(Atom) succeeds iff true
     for (s, want) in (
-        ("a", false), ("A", true), ("a b", true), ("", true), ("_x", true), ("abc_1", false), ("éa", false),
-        ("Éa", true), ("+", false), ("+a", true), (";", false), (",", true), ("|", true), ("!", false),
-        ("{}", false), ("\\", false), ("a.b", true), ("fooBar", false), ("1a", true), ("-", false),
-        ("dynamic", false), ("\n", true), (" ", true), ("//", false), ("\$a", true), ("a1_B", false), ("@", false)
+        ("a", false), ("A", true), ("a b", true), ("", true), ("_x", true),
+        ("abc_1", false), ("éa", false),
+        ("Éa", true), ("+", false), ("+a", true), (";", false), (",", true), ("|", true),
+        ("!", false),
+        ("{}", false), ("\\", false), ("a.b", true), ("fooBar", false), ("1a", true),
+        ("-", false),
+        ("dynamic", false), ("\n", true), (" ", true), ("//", false), ("\$a", true),
+        ("a1_B", false), ("@", false)
     )
         @test nq(sy(s)) == want
         @test _l12_error(ld) == "none"
@@ -156,40 +170,53 @@ end
     # not an atom: the error `PL_get_atom_ex` raises, and the call fails
     @test nq(lk_gnd(T, Int64(1))) == false && _l12_error(ld) == "type_error(atom,1)"
     @test nq(lk_gnd(T, "str")) == false && _l12_error(ld) == "type_error(atom,\"str\")"
-    @test nq(mk_expr(T, T[sy("f"), sy("x")])) == false && _l12_error(ld) == "type_error(atom,f(x))"
+    @test nq(mk_expr(T, T[sy("f"), sy("x")])) == false &&
+        _l12_error(ld) == "type_error(atom,f(x))"
     r = LK.PL_new_term_refs(ld, 1)
     LK.PL_put_variable(ld, r)
     @test LK.needs_quotes(ld, r) == false && _l12_error(ld) == "instantiation_error"
     # the foreign predicate's wrapper answers FTRUE / FFALSE
     ra = _l12_ref(ld, sy("a b"))
-    @test LK.pl_needs_quotes1_va(ld, ra, 1, LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)) == LK.FTRUE
+    @test LK.pl_needs_quotes1_va(
+        ld, ra, 1, LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    ) == LK.FTRUE
     rb = _l12_ref(ld, sy("ab"))
-    @test LK.pl_needs_quotes1_va(ld, rb, 1, LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)) == LK.FFALSE
+    @test LK.pl_needs_quotes1_va(
+        ld, rb, 1, LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    ) == LK.FFALSE
 end
 
 @testset "pl-write.c: put_quoted_codes writes the escaped syntax, without the quotes (swipl 10.1.20 `\$put_quoted/4`)" begin
     T = _L12
     ld = _l12_ld(T)
-    pq(codes, q::Int=_L12_Q; opts=_l12_list(ld, T[])) = _l12_put_quoted(ld, _l12_ref(ld, lk_gnd(T, Int64(q))), codes, opts)
+    pq(codes, q::Int=_L12_Q; opts=_l12_list(ld, T[])) =
+        _l12_put_quoted(ld, _l12_ref(ld, lk_gnd(T, Int64(q))), codes, opts)
     # '$put_quoted'(user_output, 0'\', [0'a, 0'\', 0'b, 10, 1], Opts): the recorded texts
     cs = _l12_codes(ld, [Int('a'), Int('\''), Int('b'), 10, 1])
     @test pq(cs) == (true, "a\\'b\\n\\u0001", "none")                      # []: character_escapes_unicode defaults to the flag (true)
-    @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :false)])) == (true, "a\\'b\\n\\x1\\", "none")
-    @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :true)])) == (true, "a\\'b\\n\\u0001", "none")
+    @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :false)])) ==
+        (true, "a\\'b\\n\\x1\\", "none")
+    @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :true)])) ==
+        (true, "a\\'b\\n\\u0001", "none")
     # the flag `character_escapes_unicode` off (pl-write.c: `charescape_unicode == -1 && truePrologFlag(...)`, C text): no option gives the
     # \x form, the option `true` still gives the \u form
     LK.clearPrologFlagMask!(ld, LK.PLFLAG_CHARESCAPE_UNICODE)
     try
         @test pq(cs) == (true, "a\\'b\\n\\x1\\", "none")
-        @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :true)])) == (true, "a\\'b\\n\\u0001", "none")
-        @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :false)])) == (true, "a\\'b\\n\\x1\\", "none")
+        @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :true)])) ==
+            (true, "a\\'b\\n\\u0001", "none")
+        @test pq(cs; opts=_l12_list(ld, T[_l12_opt(T, :false)])) ==
+            (true, "a\\'b\\n\\x1\\", "none")
     finally
         LK.setPrologFlagMask!(ld, LK.PLFLAG_CHARESCAPE_UNICODE)
     end
     @test pq(cs) == (true, "a\\'b\\n\\u0001", "none")
-    @test pq(_l12_codes(ld, [127]); opts=_l12_list(ld, T[_l12_opt(T, :false)])) == (true, "\\x7F\\", "none")
-    @test pq(_l12_codes(ld, [127]); opts=_l12_list(ld, T[_l12_opt(T, :true)])) == (true, "\\u007F", "none")
-    @test pq(_l12_codes(ld, [7, 8, 9, 11, 12, 13, 92])) == (true, "\\a\\b\\t\\v\\f\\r\\\\", "none")
+    @test pq(_l12_codes(ld, [127]); opts=_l12_list(ld, T[_l12_opt(T, :false)])) ==
+        (true, "\\x7F\\", "none")
+    @test pq(_l12_codes(ld, [127]); opts=_l12_list(ld, T[_l12_opt(T, :true)])) ==
+        (true, "\\u007F", "none")
+    @test pq(_l12_codes(ld, [7, 8, 9, 11, 12, 13, 92])) ==
+        (true, "\\a\\b\\t\\v\\f\\r\\\\", "none")
     # a string for the codes, a different quote
     @test pq(_l12_ref(ld, lk_gnd(T, "a\"b'c")), Int('"')) == (true, "a\\\"b'c", "none")
     @test pq(_l12_ref(ld, lk_gnd(T, "a'b"))) == (true, "a\\'b", "none")
@@ -197,32 +224,52 @@ end
     @test pq(_l12_list(ld, T[lk_sym(T, :a)])) == (true, "a", "none")        # a list of one-char atoms is text
     # the quote may be a one-character atom or string (PL_get_char_ex): the quote character itself is escaped
     qa = _l12_ref(ld, lk_sym(T, :a))
-    @test _l12_put_quoted(ld, qa, _l12_codes(ld, [Int('a')]), _l12_list(ld, T[])) == (true, "\\a", "none")
+    @test _l12_put_quoted(ld, qa, _l12_codes(ld, [Int('a')]), _l12_list(ld, T[])) ==
+        (true, "\\a", "none")
     qs = _l12_ref(ld, lk_gnd(T, "'"))
-    @test _l12_put_quoted(ld, qs, _l12_codes(ld, [Int('a')]), _l12_list(ld, T[])) == (true, "a", "none")
+    @test _l12_put_quoted(ld, qs, _l12_codes(ld, [Int('a')]), _l12_list(ld, T[])) ==
+        (true, "a", "none")
     # the errors recorded from swipl 10.1.20
     e(rc_text_err) = rc_text_err[1] == false ? rc_text_err[3] : "no error"
     @test e(pq(_l12_ref(ld, lk_sym(T, :abc)))) == "type_error(list,abc)"
-    @test e(pq(_l12_ref(ld, mk_expr(T, T[lk_sym(T, :foo), lk_sym(T, :x)])))) == "type_error(list,foo(x))"
+    @test e(pq(_l12_ref(ld, mk_expr(T, T[lk_sym(T, :foo), lk_sym(T, :x)])))) ==
+        "type_error(list,foo(x))"
     r = LK.PL_new_term_refs(ld, 1)
     LK.PL_put_variable(ld, r)
     @test e(pq(r)) == "instantiation_error"
-    @test e(_l12_put_quoted(ld, _l12_ref(ld, lk_sym(T, :ab)), _l12_codes(ld, [Int('a')]), _l12_list(ld, T[]))) ==
+    @test e(
+        _l12_put_quoted(
+            ld, _l12_ref(ld, lk_sym(T, :ab)), _l12_codes(ld, [Int('a')]), _l12_list(ld, T[])
+        )
+    ) ==
         "type_error(character,ab)"
     @test e(pq(_l12_codes(ld, [Int('a')]), -1)) == "type_error(character_code,-1)"
     @test e(pq(_l12_codes(ld, [-1]))) == "type_error(character_code,-1)"
     @test e(pq(cs; opts=_l12_ref(ld, lk_sym(T, :foo)))) == "type_error(list,foo)"
-    @test e(pq(_l12_codes(ld, [Int('a')]); opts=_l12_list(ld, T[_l12_opt(T, :x)]))) == "type_error(bool,x)"
+    @test e(pq(_l12_codes(ld, [Int('a')]); opts=_l12_list(ld, T[_l12_opt(T, :x)]))) ==
+        "type_error(bool,x)"
     @test e(pq(cs; opts=r)) == "instantiation_error"
     unk = mk_expr(T, T[lk_sym(T, :foo), lk_sym(T, :bar)])                  # an unknown option is ignored
     @test pq(_l12_codes(ld, [Int('a')]); opts=_l12_list(ld, T[unk])) == (true, "a", "none")
     # no stream: an unbound stream and an atom that names none
     a1 = LK.PL_new_term_refs(ld, 1)
     LK.PL_put_variable(ld, a1)
-    @test !LK.put_quoted_codes(ld, a1, _l12_ref(ld, lk_gnd(T, Int64(_L12_Q))), _l12_codes(ld, [Int('a')]), _l12_list(ld, T[]))
+    @test !LK.put_quoted_codes(
+        ld,
+        a1,
+        _l12_ref(ld, lk_gnd(T, Int64(_L12_Q))),
+        _l12_codes(ld, [Int('a')]),
+        _l12_list(ld, T[])
+    )
     @test _l12_error(ld) == "instantiation_error"
     ns = _l12_ref(ld, lk_sym(T, :nostream))
-    @test !LK.put_quoted_codes(ld, ns, _l12_ref(ld, lk_gnd(T, Int64(_L12_Q))), _l12_codes(ld, [Int('a')]), _l12_list(ld, T[]))
+    @test !LK.put_quoted_codes(
+        ld,
+        ns,
+        _l12_ref(ld, lk_gnd(T, Int64(_L12_Q))),
+        _l12_codes(ld, [Int('a')]),
+        _l12_list(ld, T[])
+    )
     @test _l12_error(ld) == "existence_error(stream,nostream)"
     # the foreign predicate's wrapper answers FTRUE
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
@@ -234,7 +281,9 @@ end
     LK.PL_put_term(ld, r4 + 1, _l12_ref(ld, lk_gnd(T, Int64(_L12_Q))))
     LK.PL_put_term(ld, r4 + 2, _l12_codes(ld, [Int('x'), 10]))
     LK.PL_put_term(ld, r4 + 3, _l12_list(ld, T[]))
-    @test LK.pl_put_quoted_codes4_va(ld, r4, 4, LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)) == LK.FTRUE
+    @test LK.pl_put_quoted_codes4_va(
+        ld, r4, 4, LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    ) == LK.FTRUE
     LK.Sclose(s)
     @test String(bufp[][1:sizep[]]) == "x\\n"
 end
@@ -257,7 +306,8 @@ end
         @test LK.compareBagEntries(ld, "a", "B") > 0
         @test LK.compareBagEntries(ld, "a", "a") == 0
         @test LK.compareBagEntries(ld, "a", "A") > 0
-        @test LK.compareBagEntries(ld, "ab", "a") > 0 && LK.compareBagEntries(ld, "a", "ab") < 0
+        @test LK.compareBagEntries(ld, "ab", "a") > 0 &&
+            LK.compareBagEntries(ld, "a", "ab") < 0
         @test LK.sort_expand(ld, ["B", "a", "C"]) == ["B", "C", "a"]
         @test LK.sort_expand(ld, ["b", "a", "ab", "B"]) == ["B", "a", "ab", "b"]
         @test LK.sort_expand(ld, String[]) == String[]
@@ -266,7 +316,8 @@ end
         @test LK.compareBagEntries(ld, "B", "a") > 0
         @test LK.compareBagEntries(ld, "a", "B") < 0
         @test LK.compareBagEntries(ld, "a", "A") == 0
-        @test LK.compareBagEntries(ld, "ab", "A") > 0 && LK.compareBagEntries(ld, "A", "ab") < 0
+        @test LK.compareBagEntries(ld, "ab", "A") > 0 &&
+            LK.compareBagEntries(ld, "A", "ab") < 0
         @test LK.sort_expand(ld, ["B", "a", "C"]) == ["a", "B", "C"]
         @test LK.sort_expand(ld, ["b", "a", "ab", "c"]) == ["a", "ab", "b", "c"]
     finally
@@ -282,7 +333,16 @@ end
     t = LK.PL_new_term_refs(ld, 1)
     LK.putSlotValue!(
         ld, t + 1,
-        mk_expr(T, T[lk_sym(T, :lr12_f), lk_sym(T, :b), lk_sym(T, :a), lk_gnd(T, Int64(3)), lk_sym(T, :b)])
+        mk_expr(
+            T,
+            T[
+                lk_sym(T, :lr12_f),
+                lk_sym(T, :b),
+                lk_sym(T, :a),
+                lk_gnd(T, Int64(3)),
+                lk_sym(T, :b)
+            ]
+        )
     )
     w = ld.slots[t + 1]
     @test LK._is_gcompound(w)
@@ -310,7 +370,7 @@ end
     fid = LK.PL_open_foreign_frame(ld)
     run(goal::T) = LK.pl_call_no_catch1_va(ld, _l12_ref(ld, goal), 1, ctx)
     # the C: `callProlog(NULL, A1, PL_Q_NORMAL, &ex)`, then `return true` whatever happened (pl-pro.c:441-452)
-    @test run(lk_sym(T, :true)) == LK.FTRUE
+    @test run(lk_sym(T, Symbol("true"))) == LK.FTRUE
     @test run(lk_sym(T, :fail)) == LK.FTRUE                       # a failing goal: still true
     @test LK.PL_exception(ld, 0) == 0
     # an uncaught exception: handled as the toplevel does (debug mode off) and cleared, the call still true
@@ -399,21 +459,28 @@ end
     @test _l12_cf(ld, atm(:lr12_en), int(4)) == (Tuple{String, Int}[], "none")                   # b
     @test _l12_cf(ld, atm(:lr12_en), int(0)) == (Tuple{String, Int}[], "none")                   # c: an atom is no functor of arity 0
     @test _l12_cf(ld, atm(:-), int(2)) == ([("-", 2)], "none")                                   # d
-    @test first(_l12_cf(ld, atm(:lr12_en), nothing)) == [("lr12_en", 2), ("lr12_en", 5), ("lr12_en", 3)]   # e, f.. by index
+    @test first(_l12_cf(ld, atm(:lr12_en), nothing)) ==
+        [("lr12_en", 2), ("lr12_en", 5), ("lr12_en", 3)]   # e, f.. by index
     sols5 = first(_l12_cf(ld, nothing, int(5)))                                                  # f
     @test count(s -> s[1] == "lr12_en", sols5) == 1 && all(s -> s[2] == 5, sols5)
     sols2 = first(_l12_cf(ld, nothing, int(2)))                                                  # g
-    @test count(s -> s[1] == "lr12_en", sols2) == 1 && ("-", 2) in sols2 && all(s -> s[2] == 2, sols2)
+    @test count(s -> s[1] == "lr12_en", sols2) == 1 && ("-", 2) in sols2 &&
+        all(s -> s[2] == 2, sols2)
     allsols, err = _l12_cf(ld, nothing, nothing)                                                 # h
     @test err == "none" && length(allsols) >= length(LK._BUILTIN_FUNCTORS)
-    @test filter(s -> s[1] == "lr12_en", allsols) == [("lr12_en", 2), ("lr12_en", 5), ("lr12_en", 3)]
+    @test filter(s -> s[1] == "lr12_en", allsols) ==
+        [("lr12_en", 2), ("lr12_en", 5), ("lr12_en", 3)]
     @test first(_l12_cf(ld, atm(:lr12_never_zq), nothing)) == Tuple{String, Int}[]               # i: the atom has no functor
-    @test _l12_cf(ld, lk_expr_fx(T), nothing) == (Tuple{String, Int}[], "type_error(atom,f(x))")      # j
+    @test _l12_cf(ld, lk_expr_fx(T), nothing) ==
+        (Tuple{String, Int}[], "type_error(atom,f(x))")      # j
     @test _l12_cf(ld, atm(:a), atm(:b)) == (Tuple{String, Int}[], "type_error(integer,b)")        # k
     @test _l12_cf(ld, int(1), nothing) == (Tuple{String, Int}[], "type_error(atom,1)")            # l
-    @test _l12_cf(ld, lk_expr_fx(T), atm(:b)) == (Tuple{String, Int}[], "type_error(integer,b)")  # m: the arity first
-    @test _l12_cf(ld, nothing, lk_gnd(T, 1.5)) == (Tuple{String, Int}[], "type_error(integer,1.5)")   # n
-    @test _l12_cf(ld, atm(:lr12_en), lk_gnd(T, 2.0)) == (Tuple{String, Int}[], "type_error(integer,2.0)")   # o
+    @test _l12_cf(ld, lk_expr_fx(T), atm(:b)) ==
+        (Tuple{String, Int}[], "type_error(integer,b)")  # m: the arity first
+    @test _l12_cf(ld, nothing, lk_gnd(T, 1.5)) ==
+        (Tuple{String, Int}[], "type_error(integer,1.5)")   # n
+    @test _l12_cf(ld, atm(:lr12_en), lk_gnd(T, 2.0)) ==
+        (Tuple{String, Int}[], "type_error(integer,2.0)")   # o
     # FRG_CUTTED: true
     ctx = LK.foreign_context{T}(LK.FRG_CUTTED, UInt(0), nothing)
     @test LK.pl_current_functor_va(ld, LK.PL_new_term_refs(ld, 2), 2, ctx) == LK.FTRUE

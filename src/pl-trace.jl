@@ -581,20 +581,6 @@ function pl_prolog_frame_attribute3_va(
     return prolog_frame_attribute(ld, A1, A2, A3) ? FTRUE : FFALSE
 end
 
-# PORT: pl-trace.c BeginPredDefs as PL_predicates_from_trace
-# DIVERGES: the ported entries only (upstream's table also has the other debugger predicates, pl-trace.c:2830-2840).
-"pl-trace.c's registration table (`BeginPredDefs(trace)`): the ported entries."
-const PL_predicates_from_trace = (
-    PL_extension("prolog_current_choice", 1, pl_prolog_current_choice1_va, PL_FA_VARARGS),
-    PL_extension(                                   # (pl-trace.c:2706 at the pin 18168e62, since DBG1's first piece)
-        "prolog_frame_attribute", 3, pl_prolog_frame_attribute3_va,
-        PL_FA_TRANSPARENT | PL_FA_VARARGS
-    ),
-    PL_extension(                                   # (pl-trace.c:2838 at the pin, since LEFTROWS)
-        "prolog_skip_level", 2, pl_prolog_skip_level2_va, PL_FA_NOTRACE | PL_FA_VARARGS
-    )
-)
-
 # PORT: pl-trace.h DBG_ALL
 "`debugmode`'s flag: switch debugging on in all queries (pl-trace.h)."
 const DBG_ALL = UInt32(0x1)
@@ -768,8 +754,9 @@ end
 # DIVERGES: the local data is an argument (upstream's `DECL_LD`).
 "Initialise the debugger: every port but unify and cut-exit visible and leashed, no context shown, reset; arm the interrupt flag (pl-trace.c)."
 function initTracer(ld::PL_local_data)::Nothing
-    ld.debugstatus_visible = ld.debugstatus_leashing =
-        CALL_PORT | FAIL_PORT | REDO_PORT | EXIT_PORT | CUT_CALL_PORT | EXCEPTION_PORT
+    ld.debugstatus_visible =
+        ld.debugstatus_leashing =
+            CALL_PORT | FAIL_PORT | REDO_PORT | EXIT_PORT | CUT_CALL_PORT | EXCEPTION_PORT
     ld.debugstatus_showContext = false
     resetTracer(ld)
 
@@ -835,3 +822,18 @@ function pl_prolog_skip_level2_va(
     ld.debugstatus_skiplevel = UInt(sl)
     return FTRUE
 end
+
+# (the table follows the entries it names: a `const` tuple reads the functions when it is evaluated)
+# PORT: pl-trace.c BeginPredDefs as PL_predicates_from_trace
+# DIVERGES: the ported entries only (upstream's table also has the other debugger predicates, pl-trace.c:2830-2840).
+"pl-trace.c's registration table (`BeginPredDefs(trace)`): the ported entries."
+const PL_predicates_from_trace = (
+    PL_extension("prolog_current_choice", 1, pl_prolog_current_choice1_va, PL_FA_VARARGS),
+    PL_extension(                                   # (pl-trace.c:2706 at the pin 18168e62, since DBG1's first piece)
+        "prolog_frame_attribute", 3, pl_prolog_frame_attribute3_va,
+        PL_FA_TRANSPARENT | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # (pl-trace.c:2838 at the pin, since LEFTROWS)
+        "prolog_skip_level", 2, pl_prolog_skip_level2_va, PL_FA_NOTRACE | PL_FA_VARARGS
+    )
+)

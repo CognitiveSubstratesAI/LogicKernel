@@ -365,9 +365,16 @@ end
     @test any(
         l -> startswith(l, "t_nt14 ") && occursin("size_t", _nt_decode(l)), _NT_PINNED
     )   # a refused restore
-    @test any(l -> startswith(l, "t_nt24 ") && occursin("very_deep", _nt_decode(l)) && occursin("redo_in_skip", _nt_decode(l)), _NT_PINNED)   # both named levels are read back
+    @test any(
+        l ->
+            startswith(l, "t_nt24 ") && occursin("very_deep", _nt_decode(l)) &&
+            occursin("redo_in_skip", _nt_decode(l)),
+        _NT_PINNED
+    )   # both named levels are read back
     @test any(l -> startswith(l, "t_nt28 ") && occursin("i4294967296", l), _NT_PINNED)   # a large level is set and read back
-    @test any(l -> startswith(l, "t_nt25 ") && occursin("integer foo", _nt_decode(l)), _NT_PINNED)   # a refused level
+    @test any(
+        l -> startswith(l, "t_nt25 ") && occursin("integer foo", _nt_decode(l)), _NT_PINNED
+    )   # a refused level
     @test length(unique(_NT_PINNED)) == length(_NT_PINNED)               # the rows differ from one another
 end
 
@@ -451,7 +458,9 @@ end
     ld.debugstatus_showContext = true
     ld.debugstatus_suspendTrace = 3
     LK.initTracer(ld)
-    ports = LK.CALL_PORT | LK.FAIL_PORT | LK.REDO_PORT | LK.EXIT_PORT | LK.CUT_CALL_PORT | LK.EXCEPTION_PORT
+    ports =
+        LK.CALL_PORT | LK.FAIL_PORT | LK.REDO_PORT | LK.EXIT_PORT | LK.CUT_CALL_PORT |
+        LK.EXCEPTION_PORT
     @test ports == 0x14f                                         # not UNIFY_PORT, not CUT_EXIT_PORT
     @test ld.debugstatus_visible == ports
     @test ld.debugstatus_leashing == ports

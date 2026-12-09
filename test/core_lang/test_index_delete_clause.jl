@@ -75,7 +75,8 @@ end
     @test _ix_keys(ch) == [UInt64(0), _IX_K2, _IX_K1]          # newest list cell first
     l2 = ch.head.next.clauses
     l1 = ch.head.next.next.clauses
-    @test _ix_list(l1) == [c1, c3] && _ix_list(l2) == [c2, c3] && _ix_list(ch.head.clauses) == [c3]
+    @test _ix_list(l1) == [c1, c3] && _ix_list(l2) == [c2, c3] &&
+        _ix_list(ch.head.clauses) == [c3]
     @test LK.deleteClauseBucket!(ch, c1, _IX_K9, true) == 0      # no list of that key
     @test _ix_keys(ch) == [UInt64(0), _IX_K2, _IX_K1]
     @test LK.deleteClauseBucket!(ch, c3, UInt64(0), true) == 0   # key 0: every list; the key-0 list empties (key 0: not counted)
@@ -131,5 +132,6 @@ end
     @test _ix_list(lst) == [c1] && lst.number_of_clauses == 1
     @test lst.last_clause === lst.first_clause && lst.last_clause.next === nothing
     LK.deleteClauseList!(lst, c1)
-    @test lst.first_clause === nothing && lst.last_clause === nothing && lst.number_of_clauses == 0
+    @test lst.first_clause === nothing && lst.last_clause === nothing &&
+        lst.number_of_clauses == 0
 end

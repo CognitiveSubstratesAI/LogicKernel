@@ -235,7 +235,7 @@ function utf8_skip_char_e(b::AbstractVector{UInt8}, i::Int, e::Int)::Int
     return i
 end
 
-# PORT: pl-utf8.h unicode_type_t
+# PORT: pl-utf8.h unicode_type_t as S_ASCII
 "The narrowest text type that holds a UTF-8 text (pl-utf8.h `unicode_type_t`): `S_ASCII`, `S_LATIN` or `S_WIDE`."
 const S_ASCII = 0
 const S_LATIN = 1
@@ -278,7 +278,9 @@ end
 
 # PORT: pl-utf8.c utf8_strncmp
 "Compare at most `n` characters of the UTF-8 strings at index `i1` of `b1` and `i2` of `b2`: the difference of the first two that differ, 0 at a common end (pl-utf8.c)."
-function utf8_strncmp(b1::AbstractVector{UInt8}, i1::Int, b2::AbstractVector{UInt8}, i2::Int, n::Int)::Int
+function utf8_strncmp(
+    b1::AbstractVector{UInt8}, i1::Int, b2::AbstractVector{UInt8}, i2::Int, n::Int
+)::Int
     while n > 0
         n -= 1
         i1, chr1 = utf8_get_char(b1, i1)

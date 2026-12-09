@@ -239,7 +239,7 @@ end
 # DIVERGES: the two out-parameters (`*pp`, `*wr`) are the returned `(p, wr)` pair (an isbits tuple, no allocation);
 # the stack is as in `pushForMark` (MEMORY: a `Vector{Int}` of tagged integers; second thread and GC as there).
 "Pop the top of the mark stack `stack`: the pair `(p, wr)` of location and walk mode (pl-copyterm.c `popForMark`)."
-@inline function popForMark(stack::Vector{Int})::Tuple{Int,Int}
+@inline function popForMark(stack::Vector{Int})::Tuple{Int, Int}
     w = pop!(stack)
     return (w >> 2, w & MC_MASK)                            # MC_UNTAG(w), MC_TAGVAL(w)
 end

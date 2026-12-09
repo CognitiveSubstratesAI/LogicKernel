@@ -531,7 +531,22 @@ end
     LK.initDefaultOptions!(o)
     @test isempty(o.goals)
     gd2, _, left = _lb7_parse(
-        _LB7, ["-g", "g1", "-g", "g2", "-s", "s1.pl", "-l", "s2.pl", "-p", "a=b", "-Dx=1", "-D", "y=2"]
+        _LB7,
+        [
+            "-g",
+            "g1",
+            "-g",
+            "g2",
+            "-s",
+            "s1.pl",
+            "-l",
+            "s2.pl",
+            "-p",
+            "a=b",
+            "-Dx=1",
+            "-D",
+            "y=2"
+        ]
     )
     o2 = gd2.options
     @test left !== nothing
@@ -898,19 +913,25 @@ end
     ld = LK.PL_local_data{_LB7}(gd)
     r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, "--help"), _LB7, LK.SNO_USER_ERROR)
     @test r === true && txt == _LB7_USAGE_PINNED                      # `--help` is usage(): user_error
-    r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, "--arch"), _LB7, LK.SNO_USER_OUTPUT)
+    r, txt = _lb7_stream_text(
+        l -> LK.giveVersionInfo(l, "--arch"), _LB7, LK.SNO_USER_OUTPUT
+    )
     @test r === true && txt == LK.PLARCH * "\n"
-    r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, "--version"), _LB7, LK.SNO_USER_OUTPUT)
+    r, txt = _lb7_stream_text(
+        l -> LK.giveVersionInfo(l, "--version"), _LB7, LK.SNO_USER_OUTPUT
+    )
     @test r === true && txt == "SWI-Prolog version 10.1.20 for " * LK.PLARCH * "\n"
     # `is_longopt` accepts `-` for `_`, and only the whole word: `--arch=x` leaves a rest, so it is no `--arch`
-    r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, "--arch=x"), _LB7, LK.SNO_USER_OUTPUT)
+    r, txt = _lb7_stream_text(
+        l -> LK.giveVersionInfo(l, "--arch=x"), _LB7, LK.SNO_USER_OUTPUT
+    )
     @test r === false && isempty(txt)
     # not a long option, one dash, another word, the empty word: false and nothing written
     for w in ("-x", "help", "-help", "--", "--bogus", "", "-", "--versions")
         r, txt = _lb7_stream_text(l -> LK.giveVersionInfo(l, w), _LB7, LK.SNO_USER_OUTPUT)
         @test r === false && isempty(txt)
     end
-    # DIVERGES: `--abi_version` (print_abi_version) and its dash spelling raise NotPortedError
+    # NOT PORTED: `--abi_version` (print_abi_version) and its dash spelling raise NotPortedError
     @test_throws LK.NotPortedError LK.giveVersionInfo(ld, "--abi_version")
     @test_throws LK.NotPortedError LK.giveVersionInfo(ld, "--abi-version")
 end
@@ -929,7 +950,8 @@ end
     @test LK.match_abi_version("abc", "abd") == LK.BAD_HOME_ABI_MISMATCH == -3
     @test LK.match_abi_version("abc", "abc ") == -3                     # strcmp: no trimming here
     @test LK.match_abi_version("", "") == 1
-    @test LK.BAD_HOME_NO_ABI == -1 && LK.BAD_HOME_BAD_ABI == -2 && LK.BAD_HOME_NO_DIR == -4 && LK.ABI_MAX == 50
+    @test LK.BAD_HOME_NO_ABI == -1 && LK.BAD_HOME_BAD_ABI == -2 &&
+        LK.BAD_HOME_NO_DIR == -4 && LK.ABI_MAX == 50
 end
 
 @testset "check_home and warn_bad_home (pl-init.c)" begin
@@ -961,7 +983,8 @@ end
     msgs(n0) = String[LK.sym_text(m[2]) for m in ld.messages[(n0 + 1):end]]
     n0 = length(ld.messages)
     for (code, why) in (
-        (-1, "no ABI file"), (-2, "invalid ABI file"), (-3, "ABI mismatch"), (-4, "no such directory"),
+        (-1, "no ABI file"), (-2, "invalid ABI file"), (-3, "ABI mismatch"),
+        (-4, "no such directory"),
         (0, "?"), (1, "?"), (-5, "?")
     )
         @test LK.warn_bad_home(ld, "Found ", "/x/y", code) === nothing
@@ -969,8 +992,10 @@ end
     got = msgs(n0)
     @test length(got) == 7
     @test got == [
-        "Found /x/y: no ABI file\n", "Found /x/y: invalid ABI file\n", "Found /x/y: ABI mismatch\n",
-        "Found /x/y: no such directory\n", "Found /x/y: ?\n", "Found /x/y: ?\n", "Found /x/y: ?\n"
+        "Found /x/y: no ABI file\n", "Found /x/y: invalid ABI file\n",
+        "Found /x/y: ABI mismatch\n",
+        "Found /x/y: no such directory\n", "Found /x/y: ?\n", "Found /x/y: ?\n",
+        "Found /x/y: ?\n"
     ]
     @test all(m -> m[1] === :error, ld.messages[(n0 + 1):end])           # the severity `_qlf_Sdprintf!` collects with
     n1 = length(ld.messages)
@@ -979,7 +1004,8 @@ end
 end
 
 @testset "findHomeFromEnvironment (pl-init.c)" begin
-    @test LK.PLHOMEVAR_1 == "SWI_HOME_DIR" && LK.PLHOMEVAR_2 == "SWIPL" && LK.PLHOMEFILE == "swipl.home"
+    @test LK.PLHOMEVAR_1 == "SWI_HOME_DIR" && LK.PLHOMEVAR_2 == "SWIPL" &&
+        LK.PLHOMEFILE == "swipl.home"
     withenv("SWI_HOME_DIR" => "/h1", "SWIPL" => "/h2") do
         @test LK.findHomeFromEnvironment() == "/h1"                      # PLHOMEVAR_1 wins
     end
@@ -1038,7 +1064,8 @@ end
             ex
         end
         @test e isa ErrorException
-        @test e isa ErrorException && startswith(e.msg, "[FATAL ERROR: File name too long: /xxx")
+        @test e isa ErrorException &&
+            startswith(e.msg, "[FATAL ERROR: File name too long: /xxx")
     end
 end
 
@@ -1051,16 +1078,18 @@ end
     @test LK.setStringP(nothing, nothing) === nothing
     x = String("x")
     @test LK.setStringP(x, SubString("yxy", 2, 2)) === x                 # a SubString of the same text
-    @test LK.setStringP("z", SubString("yxy", 2, 2)) == "x" && LK.setStringP("z", SubString("yxy", 2, 2)) isa String
+    @test LK.setStringP("z", SubString("yxy", 2, 2)) == "x" &&
+        LK.setStringP("z", SubString("yxy", 2, 2)) isa String
 end
 
 @testset "sysError, PL_system_error, PL_api_error, fatalError, emacs_module_init (pl-init.c)" begin
-    msg(f, a) = try
-        f(a)
-        "returned"
-    catch e
-        e isa ErrorException ? e.msg : "other $(typeof(e))"
-    end
+    msg(f, a) =
+        try
+            f(a)
+            "returned"
+        catch e
+            e isa ErrorException ? e.msg : "other $(typeof(e))"
+        end
     @test msg(LK.sysError, "boom") == "ERROR: system error: boom"
     @test msg(LK.PL_system_error, "boom") == "ERROR: system error: boom"
     @test msg(LK.PL_api_error, "bad call") == "ERROR: API error: bad call"
@@ -1078,7 +1107,9 @@ end
     @test LK._winit_argv([Int32[]]) == [""]
     w(s) = Int32[Int32(c) for c in s]
     @test LK._winit_argv([w("swipl")]) == ["swipl"]
-    @test LK._winit_argv([Int32[0x61, 0x7e, 0x7f, 0x80, 0xe9, 0x20ac, 0x1f600]]) == [string('a', '~', Char(0x7f), Char(0x80), Char(0xe9), Char(0x20ac), Char(0x1f600))]
+    @test LK._winit_argv([Int32[0x61, 0x7e, 0x7f, 0x80, 0xe9, 0x20ac, 0x1f600]]) == [
+        string('a', '~', Char(0x7f), Char(0x80), Char(0xe9), Char(0x20ac), Char(0x1f600))
+    ]
     @test codeunits(LK._winit_argv([Int32[0x7f]])[1]) == UInt8[0x7f]       # 0x7f is not `< 0x7f` but its UTF-8 form is the one byte
     @test codeunits(LK._winit_argv([Int32[0xe9]])[1]) == UInt8[0xc3, 0xa9]
     @test codeunits(LK._winit_argv([Int32[0x20ac]])[1]) == UInt8[0xe2, 0x82, 0xac]

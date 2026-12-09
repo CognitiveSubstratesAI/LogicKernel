@@ -124,7 +124,7 @@ const special_atoms = (
     builtin_atom("trienode"),                       # 3: <trienode>
     builtin_atom("no_value"),                       # 4: <no value>
     builtin_atom("term_t_free"),                    # 5: Freed term_t
-    UInt64(0),                                      # (atom_t)0
+    UInt64(0)                                      # (atom_t)0
 )
 
 # PORT: pl-ressymbol.c _PL_atoms

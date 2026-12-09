@@ -167,7 +167,8 @@ end
         @test f(ld, _l8_int(ld, 42)) === UInt64(42)
         @test f(ld, _l8_int(ld, typemax(Int))) === UInt64(typemax(Int))
         @test f(ld, _l8_big(ld, big - 1)) === typemax(UInt64)
-        @test f(ld, _l8_big(ld, BigInt(typemax(Int)) + 1)) === UInt64(typemax(Int)) + UInt64(1)
+        @test f(ld, _l8_big(ld, BigInt(typemax(Int)) + 1)) ===
+            UInt64(typemax(Int)) + UInt64(1)
 
         @test f(ld, _l8_int(ld, -1)) === nothing
         @test _l8_formal(ld) == ("domain_error", "not_less_than_zero")
@@ -369,7 +370,9 @@ _l8_fd(ld, name::String, arity::Int) =
 
     # a compound: PL_TERM, val->t the name and arity; a list cell: PL_LIST_PAIR; a dict: PL_DICT
     f = LK.PL_new_term_refs(ld, 1)
-    @test LK.PL_cons_functor(ld, f, _l8_fd(ld, "f", 2), _l8_atom(ld, "a"), _l8_atom(ld, "b"))
+    @test LK.PL_cons_functor(
+        ld, f, _l8_fd(ld, "f", 2), _l8_atom(ld, "a"), _l8_atom(ld, "b")
+    )
     r = LK.PL_get_term_value(ld, f)
     @test r !== nothing && r[1] == LK.PL_TERM
     @test String(lk_name(r[2][1])) == "f" && r[2][2] == 2
@@ -379,7 +382,8 @@ _l8_fd(ld, name::String, arity::Int) =
     @test r !== nothing && r[1] == LK.PL_LIST_PAIR && r[2][2] == 2
     d = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_cons_functor(
-        ld, d, LK.dict_functor(ld, 1), _l8_atom(ld, "tag"), _l8_int(ld, 1), _l8_atom(ld, "k")
+        ld, d, LK.dict_functor(ld, 1), _l8_atom(ld, "tag"), _l8_int(ld, 1),
+        _l8_atom(ld, "k")
     )
     r = LK.PL_get_term_value(ld, d)
     @test r !== nothing && r[1] == LK.PL_DICT
@@ -515,7 +519,9 @@ end
     # @(X) with X unbound: X is bound to the reference
     x = _l8_var(ld)
     at = LK.PL_new_term_refs(ld, 1)
-    @test LK.PL_cons_functor(ld, at, LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _l8a("@")), 1), x)
+    @test LK.PL_cons_functor(
+        ld, at, LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _l8a("@")), 1), x
+    )
     @test LK._PL_unify_xpce_reference(ld, at, (LK.PL_INTEGER, 7))
     @test LK._PL_get_xpce_reference(ld, at) == (LK.PL_INTEGER, 7)
     # a term that is neither unbound nor @/1: false (an atom, another compound)
@@ -527,7 +533,12 @@ end
     @test _l8_formal(ld) == ("representation_error", "pce_reference")
     # @(X) with X unbound: the same error; @(5) (X not bindable): false, no error
     at2 = LK.PL_new_term_refs(ld, 1)
-    @test LK.PL_cons_functor(ld, at2, LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _l8a("@")), 1), _l8_var(ld))
+    @test LK.PL_cons_functor(
+        ld,
+        at2,
+        LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _l8a("@")), 1),
+        _l8_var(ld)
+    )
     @test !LK._PL_unify_xpce_reference(ld, at2, (LK.PL_INTEGER, bigi))
     @test _l8_formal(ld) == ("representation_error", "pce_reference")
     @test !LK._PL_unify_xpce_reference(ld, _l8_xpce_i(ld, 5), (LK.PL_INTEGER, bigi))

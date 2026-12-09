@@ -323,7 +323,7 @@ function pl_signal_handler!(
 )::Nothing where {T}
     sh = gd.signals_handlers[SIGNAL_INDEX(sig)]       # SigHandler sh = &GD->signals.handlers[SIGNAL_INDEX(sig)]
     if (sig == SIG_GC || sig == SIG_TUNE_GC) &&
-       (sh.flags & PLSIG_SYNC) != 0 && sh.handler != SIGH_INTERRUPT   # (ison(sh, PLSIG_SYNC) && !sync) && sh->handler != PL_interrupt
+        (sh.flags & PLSIG_SYNC) != 0 && sh.handler != SIGH_INTERRUPT   # (ison(sh, PLSIG_SYNC) && !sync) && sh->handler != PL_interrupt
         raiseGcSignal!(ld, sig)                     # PL_raise(sig);  /* wait for better times! */
     else
         _dispatch_gc_signal(ld, sig)                # (sync is false: nothing else of dispatch_signal exists here)

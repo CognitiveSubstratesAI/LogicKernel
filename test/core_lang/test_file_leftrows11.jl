@@ -10,7 +10,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 
-# TERM TYPES PER CHUNK: ALL — the stream layer rides the term layer: src/os/pl-file.jl
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones (src/os/pl-file.jl is outside the ALL form: its path is not a `src/<file>.jl` name)
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _LR = lk_term_type(Union{Int64, Float64, String})
 
@@ -307,6 +307,6 @@ end
     @test w == LK._atom_word!(ld, lk_sym(_LR, Symbol("a/b.pl")))
     # a multibyte name is decoded (REP_FN is UTF-8), the same atom as the text "é.pl"
     @test LK.file_name_to_atom(ld, Vector{UInt8}(codeunits("é.pl"))) ==
-          LK._atom_word!(ld, lk_sym(_LR, Symbol("é.pl")))
+        LK._atom_word!(ld, lk_sym(_LR, Symbol("é.pl")))
     @test LK.file_name_to_atom(ld, UInt8[]) == LK._atom_word!(ld, lk_sym(_LR, Symbol("")))
 end

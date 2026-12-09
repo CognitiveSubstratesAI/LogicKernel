@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel src/pl-pro.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-funct.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2022, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -667,3 +668,105 @@ const PL_predicates_from_pro = (
     PL_extension("\$restore_trace", 2, pl_restore_trace2_va, PL_FA_VARARGS | PL_FA_NOTRACE),
     PL_extension("break", 0, pl_break_va, PL_FA_VARARGS)
 )
+
+# Placed in pl-pro.jl, not pl-funct.jl: pl-funct.jl loads before `PL_local_data`/`control_t` exist (a signature naming them fails to load there).
+# PORT: pl-funct.c pl_current_functor as pl_current_functor_va
+# (`foreign_t pl_current_functor(term_t name, term_t arity, control_t h)`, a non-deterministic predicate, `current_functor/2` of pl-ext.c's table)
+# DIVERGES: the registration form (`PL__t0`, `PL__ctx`); `isCurrentFunctor` takes the functors of `ld.functors`; the atom of `name` is its word
+# (`_atom_word!`), a functor's name is turned into the term by the atom's recorded symbol (`atomSymbol`; a functor whose name has none is skipped). The foreign frame is closed before `PL_retry` returns
+# (`ForeignRedoInt(index+1)` after `PL_close_foreign_frame`, as the other ports do). A block of the array that is `nothing` is skipped; upstream's
+# are all allocated up to `highest`. `PL_LOCK(L_FUNCTOR)` is dropped: on a second thread the walk needs the lock `registerFunctor` takes (the
+# table is the one this thread's database holds, one thread here); GC: functors are never freed (no functor GC), nothing is allocated, so no
+# lifetime is owned by the walk. UNREGISTERED: the entry of pl-ext.c's table (`current_functor/2`) is the boot-image pin step's.
+"`current_functor(?Name, ?Arity)` (pl-funct.c `pl_current_functor`): true when the functor exists; enumerates the functors by index, with `Name` bound the functors of that name."
+function pl_current_functor_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    name, arity = PL__t0, PL__t0 + 1
+    nm = UInt64(0)
+    index = 0
+    ctl = PL_foreign_control(PL__ctx)
+
+    if ctl == FRG_FIRST_CALL
+        nmt = PL_get_atom(ld, name)
+        nmt === nothing || (nm = _atom_word!(ld, nmt))            # PL_get_atom(name, &nm) stays set when the arity is no integer
+        ar = PL_get_integer(ld, arity)
+        if nmt !== nothing && ar !== nothing
+            return isCurrentFunctor(ld.functors, nm, ar) != 0 ? FTRUE : FFALSE
+        end
+
+        if !(PL_is_integer(ld, arity) || PL_is_variable(ld, arity))
+            return if PL_error(
+                ld, "current_functor", 2, "", ERR_TYPE, mk_sym(T, :integer), arity
+            )
+                FTRUE
+            else
+                FFALSE
+            end
+        end
+
+        if !(PL_is_atom(ld, name) || PL_is_variable(ld, name))
+            return if PL_error(
+                ld, "current_functor", 2, "", ERR_TYPE, mk_sym(T, :atom), name
+            )
+                FTRUE
+            else
+                FFALSE
+            end
+        end
+        index = 1
+    elseif ctl == FRG_REDO
+        nmt = PL_get_atom(ld, name)
+        nmt === nothing || (nm = _atom_word!(ld, nmt))
+        index = PL_foreign_context(PL__ctx)
+    else
+        return FTRUE                                              # FRG_CUTTED
+    end
+
+    functors = ld.functors
+    fid = PL_open_foreign_frame(ld)
+    last = false
+    i = MSB(index)
+    while !last
+        upto = 2 << i
+        high = functors.highest
+        b = functors.array[i + 1]
+        if upto >= high
+            upto = high
+            last = true
+        end
+
+        if b === nothing
+            index = max(index, upto)
+        else
+            while index < upto
+                fd = b[index - (1 << i) + 1]
+                # the name's term is the atom's recorded symbol, as `current_blob` reads it: `_atom_value` would THROW for an atom word with
+                # no symbol (an atom no Prolog term can hold, e.g. a name with the character 0), so such a functor is skipped, not raised.
+                # The built-in atoms have theirs (`registerBuiltinAtomSymbols!`), so the built-in functors are all enumerated.
+                sym =
+                    if (
+                        fd !== nothing && FUNCTOR_IS_VALID(fd.flags) &&
+                        (nm == 0 || nm == fd.name)
+                    )
+                        atomSymbol(ld.atom_symbols, indexAtom(fd.name))
+                    else
+                        nothing
+                    end
+                if sym !== nothing
+                    if PL_unify_atom(ld, name, sym) && PL_unify_integer(ld, arity, fd.arity)
+                        PL_close_foreign_frame(ld, fid)
+                        return PL_retry(index + 1)                # ForeignRedoInt(index+1)
+                    else
+                        PL_rewind_foreign_frame(ld, fid)
+                    end
+                end
+                index += 1
+            end
+        end
+        i += 1
+    end
+
+    PL_close_foreign_frame(ld, fid)
+    return FFALSE
+end

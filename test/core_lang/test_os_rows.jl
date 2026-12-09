@@ -25,9 +25,11 @@ end
 @testset "pl-os.c CpuCount / setOSPrologFlags" begin
     @test LK.CpuCount() == Sys.CPU_THREADS && LK.CpuCount() > 0
     gd = LK.setupProlog(_OR)                                        # initPrologFlags! made the flag through setOSPrologFlags
-    @test LK.PL_current_prolog_flag(gd, LK.mk_sym(_OR, :cpu_count), :integer) == LK.CpuCount()
+    @test LK.PL_current_prolog_flag(gd, LK.mk_sym(_OR, :cpu_count), :integer) ==
+        LK.CpuCount()
     @test LK.setOSPrologFlags(gd) === nothing                       # a second definition keeps one value
-    @test LK.PL_current_prolog_flag(gd, LK.mk_sym(_OR, :cpu_count), :integer) == LK.CpuCount()
+    @test LK.PL_current_prolog_flag(gd, LK.mk_sym(_OR, :cpu_count), :integer) ==
+        LK.CpuCount()
     @test LK.current_prolog_flag_atom(gd, LK.mk_sym(_OR, :cpu_count)) === nothing    # an integer flag holds no atom
 end
 
