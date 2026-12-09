@@ -303,3 +303,25 @@ Branch wip/stack-lanes1r. Audit D-1348 (2) asked for tools/mutants/STACK-LANES1.
    | src/pl-prims.jl | +49 (-14) | 8 | thin | gap, later edit-only lane |
    Header-only edits (src/pl-string.jl, pl-op.jl, os/pl-locale.jl, pl-prof.jl, pl-incl.jl) and src/SWI-Prolog.jl include lines need no mutant. pl-index.jl +202 / 25 mutants is not judged here.
    D-0238 second look at the shared functions (pl-setup.jl, pl-index.jl, pl-trace.jl are touched by several lanes) is still open: no mutant's `targets` was widened here.
+
+## GATE-SL8e (twelfth agent; edit-only + python3 -I, NO Julia, nothing pushed) — the four lists (option (a) of SL8d)
+Branch wip/stack-lanes1r. Dispatcher chose option (a): four contiguous lists in tools/mutants/, each <= MATRIX_MAX 256, each built as the SL8d draft was
+(runpy of its groups' original lists, concatenated MUTANTS, TARGETS = union of its groups' TARGETS and every mutant's own `targets`, unique-name assert at import).
+The 18 original lists are untouched (single source). The draft evidence/GATE-SL1/STACK-LANES1.py.draft is SUPERSEDED and removed (git rm).
+| list | groups | mutants | declared equivalent | TARGETS |
+| STACK-LANES1  | CLAB2, CLAPROC2, CLAPROC2U, LEFTROWS2, 3, 4, 5 | 241 | 2 | 35 |
+| STACK-LANES1B | LEFTROWS6, 7, 7D, 8, 9                          | 243 | 9 | 38 |
+| STACK-LANES1C | LEFTROWS10, 11, 12, 13                          | 217 | 6 | 23 |
+| STACK-LANES1D | LEFTROWS15, 16                                  |  67 | 1 |  5 |
+(sum 768, as the combined measurement of SL8d.)
+Measured (python3 -I): `tools/mutate_ci.py plan tools/mutants/<NAME>.py` rc 0 for each, count= 241 / 243 / 217 / 67; every TARGETS file exists; no mutant's own
+`targets` outside its list's TARGETS (the target rule); names unique within each list; `python3 -I tools/test_mutate_ci.py`: 25 tests OK.
+Nothing has RUN on a kernel: no Julia here. The numbers above are plan-level only.
+LATER, by the dispatcher/gate agent, at the gate SHA <SHA> (the gate/ push and the four mutants/ pushes at the SAME SHA; at most 6 batteries in flight, so these four
+leave two for other lanes; the crash-term grep and branch-gate/check come first, as in the brief of the gate step):
+  git push origin <SHA>:refs/heads/mutants/STACK-LANES1
+  git push origin <SHA>:refs/heads/mutants/STACK-LANES1B
+  git push origin <SHA>:refs/heads/mutants/STACK-LANES1C
+  git push origin <SHA>:refs/heads/mutants/STACK-LANES1D
+(A push has no inputs, so each list runs whole.)
+The mutant-gap table of SL8d section 3 (pl-copyterm, pl-os `_stat_id`, pl-load, pl-global, pl-trace, pl-pro, pl-prims) still stands: none of the four lists closes it; D-0238 second look unchanged.
