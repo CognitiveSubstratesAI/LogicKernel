@@ -5241,7 +5241,7 @@ const _MANIFEST_LB7_FREE = (
     (LK.PL_system_error, Tuple{String}, false),
     (LK.PL_api_error, Tuple{String}, false),
     (LK.fatalError, Tuple{String}, false),
-    (LK.emacs_module_init, Tuple{Int}, false),
+    (LK.emacs_module_init, Tuple{Ptr{Cvoid}}, false),
     (LK._winit_argv, Tuple{Vector{Vector{Int32}}}, false),
     (LK.defaultSystemInitFile, Tuple{String}, false),
     (LK._extension_sigs, Tuple{typeof(LK.PL_predicates_from_init)}, false)

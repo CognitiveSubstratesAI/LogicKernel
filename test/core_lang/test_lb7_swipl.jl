@@ -1097,8 +1097,8 @@ end
     @test_throws ErrorException LK.sysError("x")
     @test_throws ErrorException LK.fatalError("x")
     @test LK.emacs_module_init(C_NULL) === 0
-    @test LK.emacs_module_init(5) === 0
-    @test LK.emacs_module_init(nothing) === 0
+    @test LK.emacs_module_init(Ptr{Cvoid}(5)) === 0   # upstream's `struct emacs_runtime *ert`: a pointer, never read
+    @test_throws MethodError LK.emacs_module_init(5)
 end
 
 @testset "PL_winitialise!: the wide arguments (pl-init.c)" begin

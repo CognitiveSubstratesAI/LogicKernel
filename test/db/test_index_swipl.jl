@@ -555,6 +555,22 @@ function _xidx_diff(ours::Vector{_XIdx}, theirs::Vector{_XIdx})::Vector{String}
     return out
 end
 
+"""
+`_xidx_diff` with the KNOWN difference taken out: the indexes of `ours` and `theirs` that have no equal partner, as
+`(only_ours, only_swipl)`. An index is matched to the first unmatched one of the other side that is the same in the sense
+of `_xidx_diff` (arguments, position, list, realised, speedup to a few ulps, buckets as allowed there); the order of
+both sides is `_xorder`. Used where the kernel ports a later swipl-devel than the oracle (see `_XKNOWN_*` below).
+"""
+function _xidx_residual(ours::Vector{_XIdx}, theirs::Vector{_XIdx})
+    free = _xorder(theirs)
+    only_ours = _XIdx[]
+    for o in _xorder(ours)
+        k = findfirst(t -> isempty(_xidx_diff([o], [t])), free)
+        k === nothing ? push!(only_ours, o) : deleteat!(free, k)
+    end
+    return (only_ours, free)
+end
+
 "The first lines where two outputs differ."
 function _xline_diff(a::Vector{String}, b::Vector{String})::Vector{String}
     out = String[]
@@ -570,6 +586,55 @@ end
 const _XSWIPL = (get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl"))
 const _XSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
 const _XSEED = 20261002
+
+# KNOWN DIFFERENCE TO THE ORACLE (GATE-SL6, D-1335 Q1): the kernel ports pl-index.c at the TARGET (swipl-devel af9e2e7e), whose
+# `set_candidate_indexes()` ends with `sort_indexes(cip, max)` (stable insertion sort by decreasing speedup; added by upstream's
+# "FIXED: JIT indexing could use a poor index if a much better one exists"); the oracle here, swipl 10.1.20 (V10.1.20), has no such
+# sort: its candidate indexes keep the order of `candidate_indexes()` and `existing_hash()` takes the first that applies. So a
+# predicate with several static candidate indexes uses another index first, which changes (a) the determinism of 5 calls, (b)
+# which indexes get realised and (c) 8 indexes more in the oracle's report (174 against 166): none of them changes an answer.
+# MEASURED (2026-12-09, program seed 20261002): with `sort_indexes!` made a no-op, ALL of this test passes unchanged against 10.1.20
+# (6373 lines, 174 indexes, 173 bit-identical speedups); with it, exactly the values below. They are pinned EXACT, so a different
+# difference fails. When the oracle moves to a swipl-devel that sorts, delete the pins and the residual and compare plainly again.
+const _XKNOWN_DET = [
+    "line 1105: ours `113 p14(1056,a2,f(a1),1,1056) det`  swipl `113 p14(1056,a2,f(a1),1,1056) nondet`",
+    "line 4170: ours `274 p33(f(g(a3,u20),_),f(g(a0,u20),a0),u20,_) nondet`  swipl `274 p33(f(g(a3,u20),_),f(g(a0,u20),a0),u20,_) det`",
+    "line 4191: ours `276 p34(g(u3,_),a3,a0) nondet`  swipl `276 p34(g(u3,_),a3,a0) det`",
+    "line 4228: ours `284 p34(g(u7,_),a2,a0) nondet`  swipl `284 p34(g(u7,_),a2,a0) det`",
+    "line 5764: ours `510 p57(u6,a1,f(g(a2,u6),a2),a0) nondet`  swipl `510 p57(u6,a1,f(g(a2,u6),a2),a0) det`"
+]
+# the indexes with no equal partner: ours (9, all with another `realised` flag than the oracle's) ...
+const _XKNOWN_IDX_OURS = _XIdx[
+    ("p14/5", [2], Int[], 2.5404944f0, false, true, 4),
+    ("p14/5", [3], Int[], 1.0f0, true, false, 2),
+    ("p19/5", [1, 5], Int[], 3.4874516f0, false, true, 8),
+    ("p19/5", [1], Int[], 1.9354839f0, false, true, 4),
+    ("p19/5", [2], Int[], 1.0f0, true, false, 2),
+    ("p19/5", [4], Int[], 16.666666f0, false, true, 512),
+    ("p34/3", [2], Int[], 2.840408f0, false, true, 8),
+    ("p39/5", [4], Int[], 2.6138153f0, false, true, 8),
+    ("p57/4", [3], Int[], 1.0f0, true, false, 2)
+]
+# ... and the oracle's: those nine with the oracle's flags, and the 8 it reports that the kernel does not
+const _XKNOWN_IDX_SWIPL = _XIdx[
+    ("p14/5", [2], Int[], 2.5404944f0, false, false, 4),
+    ("p14/5", [3], Int[], 1.0f0, true, true, 2),
+    ("p19/5", [1, 5], Int[], 3.4874513f0, false, false, 8),
+    ("p19/5", [1], Int[], 1.9354839f0, false, false, 4),
+    ("p19/5", [2], Int[], 1.0f0, true, true, 2),
+    ("p19/5", [4], Int[], 16.666666f0, false, false, 512),
+    ("p34/3", [2], Int[], 2.840408f0, false, false, 32),
+    ("p39/5", [4], Int[], 2.6138153f0, false, false, 8),
+    ("p57/4", [3], Int[], 1.0f0, true, true, 2),
+    ("p1/4", [1], [4], 2.539266f0, false, true, 4),
+    ("p19/5", [1], [2], 2.7970157f0, false, true, 4),
+    ("p33/4", [1], [1, 1], 5.5916443f0, false, true, 32),
+    ("p33/4", [1], [1], 1.0f0, true, true, 2),
+    ("p33/4", [2], [1, 1], 300.0f0, false, true, 512),
+    ("p34/3", [1], [1], 2.2163882f0, false, true, 4),
+    ("p57/4", [1], [3], 1.0f0, true, true, 2),
+    ("p57/4", [2], [3, 1], 12.0f0, false, true, 64)
+]
 
 @testset "clause index vs swipl" begin
     program = vcat(_xprogram(_XSEED, 60), _xhvoid(), _xnil(), _xlit(), _xclause())
@@ -627,26 +692,39 @@ const _XSEED = 20261002
             d = _xline_diff(_xstrip_det(ours.lines), _xstrip_det(theirs.lines))
             isempty(d) || foreach(x -> println(stderr, "  answers: ", x), d)
             @test isempty(d)
-            # every call: the same determinism too
+            # every call: the same determinism too, but for the 5 calls the target's sort_indexes changes (_XKNOWN_DET)
             d = _xline_diff(ours.lines, theirs.lines)
-            isempty(d) ||
+            d == _XKNOWN_DET ||
                 foreach(x -> println(stderr, "  determinism: ", x), d[1:min(end, 8)])
-            @test isempty(d)
+            @test d == _XKNOWN_DET
             # and through the VM: PL_S_LAST where swipl's call is deterministic (V4a)
             dv = _xline_diff(vmrun.lines, theirs.lines)
-            isempty(dv) ||
+            dv == _XKNOWN_DET ||
                 foreach(x -> println(stderr, "  vm determinism: ", x), dv[1:min(end, 8)])
-            @test isempty(dv)
-            di = _xidx_diff(ours.idx, theirs.idx)
-            isempty(di) ||
-                foreach(x -> println(stderr, "  indexed: ", x), di[1:min(end, 8)])
-            @test isempty(di)
+            @test dv == _XKNOWN_DET
+            # the indexes: all equal but the pinned residual (_XKNOWN_IDX_*)
+            only_ours, only_swipl = _xidx_residual(ours.idx, theirs.idx)
+            only_ours == _xorder(_XKNOWN_IDX_OURS) || foreach(
+                x -> println(stderr, "  indexed, only ours: ", x),
+                only_ours[1:min(end, 12)]
+            )
+            only_swipl == _xorder(_XKNOWN_IDX_SWIPL) || foreach(
+                x -> println(stderr, "  indexed, only swipl: ", x),
+                only_swipl[1:min(end, 20)]
+            )
+            @test only_ours == _xorder(_XKNOWN_IDX_OURS)
+            @test only_swipl == _xorder(_XKNOWN_IDX_SWIPL)
+            @test length(ours.idx) + length(_XKNOWN_IDX_SWIPL) - length(_XKNOWN_IDX_OURS) ==
+                length(theirs.idx)
             @test ours.pidx == theirs.pidx
             # non-vacuity: many calls and indexes, the speedups bit-identical almost everywhere
             @test count(l -> !endswith(l, " end"), ours.lines) > 1500
-            pairs = collect(zip(_xorder(ours.idx), _xorder(theirs.idx)))
+            matched_ours = filter(i -> !(i in _XKNOWN_IDX_OURS), _xorder(ours.idx))
+            matched_swipl = filter(i -> !(i in _XKNOWN_IDX_SWIPL), _xorder(theirs.idx))
+            pairs = collect(zip(matched_ours, matched_swipl))
             exact = count(((o, t),) -> o[4] == t[4], pairs)
-            @test length(pairs) == length(theirs.idx) > 80
+            @test length(matched_ours) == length(matched_swipl)
+            @test length(pairs) == length(matched_swipl) > 80
             @test exact >= 0.9 * length(pairs)
             # the predicates with an argument after a run of voids are among them, indexed in
             # swipl too (upstream defect, fixed in 0728e8c)
