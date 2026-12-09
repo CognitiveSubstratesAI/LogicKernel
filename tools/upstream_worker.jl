@@ -8,9 +8,36 @@
 # gets `B\t<i>` when file i starts and `E\t<i>\t<seconds>` when it ends: the supervisor (upstream_measure.py) kills this process
 # when a file passes its limit and restarts it at the next index, as the VM runs restarted the daemon. The output of a file is
 # what the plunit stand-in prints (`TEST ...`, `LK-RESULT ...`), the same text the swipl side prints.
+#
+# The TERM TYPE comes from the one-word data file tools/upstream_term (`reference`, `alt` or `alt_interned`; a missing file is
+# `reference`), unless LOGICKERNEL_TERM is already set, which wins. `alt`/`alt_interned` load test/term_under_test.jl into Main as
+# the test files do (it reads LOGICKERNEL_TERM and defines `lk_term_type`); `reference` loads nothing and is the type this worker
+# always used. The worker names the type it runs on in its own output (worker_<n>.log) and in the progress file (`# term <name>`,
+# a line the supervisor skips), so a shard's log proves which type ran.
 using LogicKernel
 
-const T = LogicKernel.Term{Union{Int64,Float64,String,BigInt,Rational{BigInt}}}
+function upstream_term_name()::String
+    name = get(ENV, "LOGICKERNEL_TERM", "")
+    if isempty(name)
+        file = joinpath(@__DIR__, "upstream_term")
+        name = isfile(file) ? strip(read(file, String)) : "reference"
+    end
+    name in ("reference", "alt", "alt_interned") || error(
+        "upstream_worker: term type $(repr(name)): expected reference, alt or alt_interned"
+    )
+    return String(name)
+end
+
+const TERM_NAME = upstream_term_name()
+ENV["LOGICKERNEL_TERM"] = TERM_NAME
+TERM_NAME == "reference" ||
+    Base.include(Main, joinpath(@__DIR__, "..", "test", "term_under_test.jl"))
+
+const T = if TERM_NAME == "reference"
+    LogicKernel.Term{Union{Int64,Float64,String,BigInt,Rational{BigInt}}}
+else
+    Main.lk_term_type(Union{Int64,Float64,String,BigInt,Rational{BigInt}})
+end
 
 function upstream_goal(file::String)::T
     call = LogicKernel.mk_expr(
@@ -60,6 +87,9 @@ function upstream_main(args::Vector{String})
     length(args) == 4 || error("usage: upstream_worker.jl PROGRESS HARNESS LIST START")
     progress, harness, list, start = args[1], args[2], args[3], parse(Int, args[4])
     lines = filter(!isempty, readlines(list))
+    println("upstream_worker: term type ", TERM_NAME, " = ", T)
+    flush(stdout)
+    upstream_progress(progress, "# term $TERM_NAME")
     for i in (start + 1):length(lines)
         file, out = split(lines[i], '\t')
         upstream_progress(progress, "B\t$(i - 1)")
