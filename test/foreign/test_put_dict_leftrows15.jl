@@ -100,11 +100,11 @@ end
     @test LK.PL_put_integer(ld, t, 7)
     @test LK.PL_put_bool(ld, t, true)                       # also over an integer
     @test _lp_val(ld, t) == "true"
-    @test LK.PL_get_atom(ld, t) == _lp_sym("true")          # the atom `true`, the one PL_unify_bool binds
+    @test lk_eq(LK.PL_get_atom(ld, t), _lp_sym("true"))          # the atom `true`, the one PL_unify_bool binds
     # the two results are not the same atom
     u = LK.PL_new_term_refs(ld, 1)
     @test LK.PL_put_bool(ld, u, false)
-    @test LK.PL_get_atom(ld, u) != LK.PL_get_atom(ld, t)
+    @test !lk_eq(LK.PL_get_atom(ld, u), LK.PL_get_atom(ld, t))
 end
 
 @testset "PL_put_dict: tag, pairs, ordered by the key word" begin
