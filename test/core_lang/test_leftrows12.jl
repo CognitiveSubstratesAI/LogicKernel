@@ -385,6 +385,7 @@ end
     ld = _l12_ld(T)
     atm(s::Symbol) = lk_sym(T, s)
     int(i) = lk_gnd(T, Int64(i))
+    lk_expr_fx(::Type{T}) where {T} = mk_expr(T, T[atm(:f), atm(:x)])      # the compound f(x)
     en = LK._atom_word!(ld, atm(:lr12_en))
     for ar in (2, 5, 3)                              # created in this order: swipl's index order is the creation order
         LK.lookupFunctorDef(ld.functors, en, ar)
