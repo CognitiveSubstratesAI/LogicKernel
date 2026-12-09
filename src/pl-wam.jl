@@ -1792,7 +1792,7 @@ function dbgRedoFrame(ld::PL_local_data{T}, fr::Int, cht::choice_type)::Int wher
     if SYSTEM_MODE(ld)
         return fr                                   # system mode; debug everything
     end
-    if isDebugFrame(ld, fr, REDO_PORT) &&
+    if isDebugFrame(ld, fr, Int(REDO_PORT)) &&
         ((ld.frames[fr].predicate::Definition{T}).flags & HIDE_CHILDS) == 0
         return fr                                   # normal user code
     end
