@@ -1177,6 +1177,7 @@ NoMark()::mark = mark(NOT_A_MARK, 0, 0)
 isRealMark(m::mark)::Bool = m.trailtop != NOT_A_MARK
 
 # PORT: pl-incl.h Undo
+# PORT: pl-wam.c __do_undo as Undo!
 # DIVERGES: since L1b stage D the body of upstream's `Undo` WITH O_DESTRUCTIVE_ASSIGNMENT, pl-wam.c's
 # `__do_undo`: newest first, an address entry resets its cell, a value entry steps down to its address entry and restores the old value saved on the global stack
 # (`*tt->address = trailVal(p)`; `TrailAssignment!` pushes them since group F). Since TX1e a value entry for the FIRST global cell

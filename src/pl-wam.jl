@@ -1745,6 +1745,69 @@ function dbg_discardChoicesAfter(
     return nothing
 end
 
+# PORT: pl-wam.c loffset
+# PORT: pl-trace.c loffset
+# DIVERGES: a position IS the word offset from `lBase` (src/pl-incl.jl § the local stack), so the function is the identity; upstream's
+# `NULL` is the position 0. The `IS_WORD_ALIGNED` check has no code here (a position is an integer).
+"The word offset of the local-stack position `p` from `lBase` (pl-wam.c, pl-trace.c): `p`."
+loffset(p::Int)::Int = p
+
+# PORT: pl-wam.c chp_chars
+# DIVERGES: the text is a fresh `String`, where upstream's is a `static char buf[256]` that the next call overwrites and `Ssnprintf`
+# cuts at 255 bytes. MEMORY: under a second thread the static buffer is shared (`not thread-safe`); here each call has its own and no
+# GC moves it.
+"The text describing choice point `ch` for the debug messages (pl-wam.c `chp_chars`): its position, its frame's, the predicate and the type."
+function chp_chars(gd::PL_global_data{T}, ld::PL_local_data{T}, ch::Int)::String where {T}
+    c = ld.choices[ch]
+    f = ld.frames[c.frame]
+    ty = if c.type == CHP_JUMP
+        "JUMP"
+    elseif c.type == CHP_CLAUSE
+        "CLAUSE"
+    elseif c.type == CHP_TOP
+        "TOP"
+    elseif c.type == CHP_DEBUG
+        "DEBUG"
+    elseif c.type == CHP_CATCH
+        "CATCH"
+    else
+        "NONE"
+    end
+    return string(
+        "Choice at #", loffset(c.base), " for frame #", loffset(f.base), " (",
+        _autoload_predicate_name(gd, f.predicate::Definition{T}), "), type ", ty
+    )
+end
+
+# PORT: pl-wam.c dbgRedoFrame
+# DIVERGES: a frame is an index, `NULL` is 0. The `DEBUG(MSG_TRACE_REDO, ...)` output is left out (no debug-message channel keyed by
+# topic). `cht` is not read, as upstream's.
+"""
+    dbgRedoFrame(ld, fr, cht) -> frame index, or 0
+
+The frame the debugger reports for a retry at frame `fr` (pl-wam.c): `fr` itself in system mode or when it is a user frame,
+else the top of the hidden children above it, when that frame is not already in its box (`FR_INBOX`, which is set).
+"""
+function dbgRedoFrame(ld::PL_local_data{T}, fr::Int, cht::choice_type)::Int where {T}
+    if SYSTEM_MODE(ld)
+        return fr                                   # system mode; debug everything
+    end
+    if isDebugFrame(ld, fr, REDO_PORT) &&
+        ((ld.frames[fr].predicate::Definition{T}).flags & HIDE_CHILDS) == 0
+        return fr                                   # normal user code
+    end
+    while fr != 0 && ld.frames[fr].parent != 0 &&
+        ((ld.frames[ld.frames[fr].parent].predicate::Definition{T}).flags & HIDE_CHILDS) != 0
+        fr = ld.frames[fr].parent                   # find top of hidden children
+    end
+    if fr != 0 && (ld.frames[fr].flags & FR_INBOX) == 0
+        ld.frames[fr].flags |= FR_INBOX             # External retry
+        return fr
+    end
+
+    return 0
+end
+
 # PORT: pl-wam.c dbg_except_unwind_ltop
 # (pl-wam.c:2792-2819 at the pin 18168e629eab; its caller is b_throw's debug arm, pl-vmi.c:5188, which comes with the debugger
 # step: `b_throw_debug` goes straight to `b_throw_unwind` today)
