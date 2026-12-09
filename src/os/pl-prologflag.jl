@@ -65,6 +65,12 @@
 # Since R2 F1b the compiler, the VM and write read the Boolean flags from the mask (`truePrologFlag`), as upstream:
 # the five stand-in fields of the local data and `_prolog_flag_bit` are deleted; the flag `determinism_error` is read
 # from the table (`determinism_error_flag`).
+# NOT PORTED, the B rows of the port queue (read at the pin 18168e62, LEFTROWS14c): `free_oneof` (the `oneof` is the garbage collector's,
+# see `set_oneof`'s DIVERGES and the reference count it keeps); `unify_shared_prolog_flag` (copies a shared flag's value under the flag
+# mutex and registers its atoms and records: threads and atom reference counts, owner TH1, above); `set_win_file_access_check` and
+# `get_win_file_access_check` (`#ifdef __WINDOWS__`, the `O_XOS` flag `win_file_access_check`, see :1327); `setVersionPrologFlag` (builds the
+# `version_data` value `swi(Major,Minor,Patch,Tags)`: written inline in the flag table's initialisation with the pin's numbers, not a function); `setABIVersionPrologFlag` and `abi_version_dict` (the flag's value is a dict, `PL_put_dict` and `PL_version_info`: the
+# kernel has no dict builder for foreign code, `abi_version` stays undefined, see above).
 
 # PORT: pl-prologflag.c setDoubleQuotes
 # DIVERGES: as `setBackQuotes`.
