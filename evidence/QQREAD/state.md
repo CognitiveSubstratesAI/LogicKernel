@@ -61,3 +61,41 @@ over diff and messages (the D-0164 term list); then gate/qqread and mutants/QQRE
 Expected first-run trouble: `read_qq_start`/`read_qq_resume` untested; `pframe` positional constructor arity; the `{|S||}` negative length; error-ball positions in the term test.
 
 Lane state: no daemon used. No pushes.
+
+## QQREAD3 (this agent, edit-only, no Julia) — DONE and LEFT
+DONE (commits on wip/qqread, after 88b7b2a0d): a798c1c11 (rt302 -> case, rt339 new case, pin rows moved: ordering checked by script),
+b60923964 + 65a1d3f45 (positions test asserts T=a, Q=[]; headers), c26b0e98e (NEW test/core_text/test_quasi_quotation_swipl.jl:
+two consulted programs A/B, 63 rows, pins from swipl 10.1.20 with the generator in the agent's scratchpad (not kept), kernel-only rows qk01/qk02
+hand-written; test files are found by glob: nothing to register; pkgtest/unit cost tables are "never hand-edited").
+swipl FACTS found (for the note / upstream register, by SHA only): (a) a clause whose HEAD holds a quotation (`r1({|pos||x|}).` in a consulted file)
+makes swipl's debug build assert at record_clause (source_line_no != -1): not tested; (b) `{|x||}` WITH the quasi_quotations option gives a text
+swipl's print/1 cannot write (assert in writePrimitive): not tested, the kernel gives the empty text (clamp); (c) `{|cs||}` through the hook gives
+domain_error(not_less_than_zero,-1) from $qq_open (row qh18, so get_quasi_quotation's comment "negative length is the empty text" is WRONG for the
+handle branch: fix the comment, only the option branch clamps); (d) `$qq_open('$quasi_quotation'(a,0,0),_)` is type_error(address,a), (1.5,0,0)
+type_error(address,1.5), (1,a,0) type_error(integer,a), (1,2) type_error(read_context,..): rows qe01-qe07 compare the kernel with these.
+Expected first-run trouble in the new file: program B consult (`system:'$parse_quasi_quotations'` clauses, `'$set_predicate_attribute'(user:up/4,
+quasi_quotation_syntax,true)`, assertz of a quotation in a directive); rows qh20-qh22 (stream position of the text: swipl gives line-linepos of the
+text start in the file: r1 22-21, r2 24-8, r3 got(..)); qk02 expects gone(8,2) (handle start 8, length 2), hand-written.
+LEFT:
+4. tools/mutants/QQREAD.py NOT WRITTEN. Model: tools/mutants/READOPTS.py (LEFTROWS13.py does not exist in this tree): `m(id, old, new, file=R, equivalent=None,
+   targets=None)`, `MUTANTS = [...]`, TARGETS = test_quasi_quotation_swipl.jl, test_read_term_swipl.jl, test_read_stream_swipl.jl,
+   test_read_positions_swipl.jl, test/db/test_boot_image_swipl.jl. Planned mutants (each `old` must be counted ONCE in src/pl-read.jl with a python3 -I
+   checker; the ENC_ISO_LATIN_1 name and PL_STRING (src/SWI-Prolog.jl:133) must be checked before use): read_qq_start `req.stop = "|"` -> "",
+   `req.positions = pv != 0 ? pv + 1 : 0` -> pv+2, `(token.start, _POS_VARIABLE)` -> start+1, `if rd.quasi_quotations != 0\n rd.qq = rd.quasi_quotations` -> false,
+   `rd.qq_tail = PL_copy_term_ref(ld, rd.qq)` -> new ref, `if rd.varnames == 0` -> false, `f.qq_pv = pv` -> 0, the result cell (`ld.slots[result + 1] = makeRefG(c)` -> another cell);
+   read_qq_resume `if token.type != TK_QQ_BAR` -> `if false`, `qqend - 2` -> -1, `ptr_to_pos(rd.here, rd)` +1, `Int64(qqend)` -1, `PL_put_term(ld, av + 2, rd.varnames)` -> av+1,
+   `PL_unify(ld, av + 3, f.qq_result) || return 0` -> true, `&& PL_unify(ld, t, av)` -> `&& true`, `is_quasi_quotation_syntax(av, rd) || return 0` -> true;
+   get_quasi_quotation `&& _byte(b, i - 1) == Int('|')` dropped, `rd.here = i + 1` -> i, `bar = i - 1` -> i, `if rd.quasi_quotations != 0   # option` -> ==, `bar > start ?` -> `bar > start + 1 ?`,
+   PL_CODE_LIST -> PL_STRING, `start - rd.base` +1, `bar - start)` +1; is_quasi_quotation_syntax `if rd.quasi_quotations != 0\n return true` -> false, `!= 0 && return true` (P_QUASI_QUOTATION_SYNTAX) -> return false,
+   `resolveProcedure(gd, name, 4, m)` -> 3, the unknown_ term without m.atom, the invalid_ term name swapped, `if na !== nothing` -> `=== nothing`;
+   parse_quasi_quotations `PL_unify_nil(ld, rd.qq_tail) || return false` -> true, `if rd.quasi_quotations == 0\n av = ` -> `!=`, `PL_put_term(ld, rd.exception, ex[])` removed, the option-no-quotes arm `return PL_unify_nil(ld, rd.quasi_quotations)` -> true,
+   read_term `rc = parse_quasi_quotations(rd)\n    rc || @goto out\n` -> `rc = true`, `@label out\n    _qq_unregister!(rd)` -> without the call, `_qq_unregister!`'s `lock(() -> delete!(...))` -> nothing,
+   `_qq_lookup` `rd isa read_data{T} && return rd` -> `return nothing`; is_singleton `var.times += 1   # avoid a second scan` -> `+= 0`, `PL_var_occurs_in(ld, var.variable, result)` -> false, `if rd.qq != 0\n ld = rd.ld` -> false, `_PL_get_arg(ld, 4, head, result)` -> 3;
+   pl_qq_open2_va `Symbol("\$quasi_quotation")), 3)` -> 2, `s.encoding = ENC_UTF8` -> latin-1, `(s_start + len - 1)` -> `s_start + len`, `s.posbuf.linepos = pos.position.linepos` -> 0, `s.posbuf.lineno = pos.position.lineno` -> 1,
+   ERR_EXISTENCE <-> ERR_TYPE in the two PL_error calls, `_PL_get_arg(ld, 2, A1, arg)` -> 3; registration `PL_extension("\$qq_open", 2, ...)` -> 3 (kills test_boot_image + qe rows);
+   `rd.quasi_quotations = qq` -> `= 0`. Declare EQUIVALENT (with the code reason): `rd.magic == RD_MAGIC` dropped (every live entry has the magic), `_qq_register!`'s `if rd.qq_id == 0` -> true (a second handle names the same read).
+   Then `python3 -I tools/mutate_ci.py plan tools/mutants/QQREAD.py` (rc 0, read count=) and `python3 -I tools/test_mutate_ci.py`.
+5. Fix the get_quasi_quotation comment (DIVERGES line ~4205: "a length that is negative ... is the empty text" -> only the option branch clamps; the handle branch passes -1 as upstream, `$qq_open` raises domain_error(not_less_than_zero,-1), row qh18);
+   read-only note on whether library(quasi_quotations)/library(strings) load from the kernel boot (NOT checked: no reads left in this agent's budget); docs/architecture.md ~l.3906 regenerate at the gate.
+Lane state: no daemon used, nothing pushed. Gate list above (item list at the top of this note) still applies; add test_quasi_quotation_swipl.jl and the
+rt302/rt339 rows to the per-file runs on all three term types; the rt302/rt339 pins (swipl) are in test_read_stream_swipl.jl.
