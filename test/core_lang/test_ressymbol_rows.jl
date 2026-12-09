@@ -49,6 +49,9 @@ end
     w = LK.new_reserved_symbol(gd.atoms, 4, bytes)
     @test w != 0
     @test LK.atomValue(gd.atoms, w).type === LK.reserved_symbol
+    # the symbol's name is the `len` bytes given (lookupBlob stores them): length 4, the name `gvrs`
+    @test LK.atomValue(gd.atoms, w).length == 4
+    @test LK.atomValue(gd.atoms, w).name[1:4] == bytes
     @test LK.new_reserved_symbol(gd.atoms, 4, copy(bytes)) == w     # unique
     @test LK.new_reserved_symbol(gd.atoms, 3, bytes) != w           # the length counts
     @test LK.lookupAtom(gd.atoms, bytes, 4) != w                    # atom('[]') vs [] : two atoms

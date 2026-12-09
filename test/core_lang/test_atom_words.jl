@@ -57,6 +57,17 @@ end
     @test !LK.is_reserved_symbol(rb) && LK.sym_text(rb) == "[]"
 end
 
+@testset "a reserved symbol other than `[]` is a reserved_symbol atom of its whole name (_atom_word!)" begin
+    ld = LK.PL_local_data{_AW}(LK.PL_global_data{_AW}())
+    a, b = LK.allocGlobalCells!(ld, 1), LK.allocGlobalCells!(ld, 1)
+    _aw_bind!(ld, a, LK.mk_reserved_symbol(_AW, :rsabc))
+    _aw_bind!(ld, b, _aw_sym("rsabc"))
+    @test LK.isAtomW(_aw_word(ld, a)) && _aw_word(ld, a) != _aw_word(ld, b)   # not the text atom of that name
+    at = LK.atomValue(ld.atoms, _aw_word(ld, a))
+    @test at.type === LK.reserved_symbol && at.length == 5                    # the whole name (new_reserved_symbol(atoms, 5, ..))
+    @test at.name[1:5] == Vector{UInt8}(codeunits("rsabc"))
+end
+
 @testset "a symbol above Latin-1 is a wide atom, read back unchanged" begin
     ld = LK.PL_local_data{_AW}(LK.PL_global_data{_AW}())
     x, y = LK.allocGlobalCells!(ld, 1), LK.allocGlobalCells!(ld, 1)

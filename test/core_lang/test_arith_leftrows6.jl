@@ -99,6 +99,8 @@ _l6num(q::Rational{BigInt}) = (n=LK.number(); n.type=LK.V_MPQ; n.mpq=q; n)
         LK._number_free!(ld, 40)
         @test ld.arith_top == top0
         resize!(ld.random_state, 5)                           # "initialised"
+        LK._number_alloc!(ld); LK._number_alloc!(ld)          # two records IN USE: the pool's top is 2, not 0
+        @test ld.arith_top == top0 + 2
         @test LK.freeArithLocalData(ld) === nothing
         @test isempty(ld.arith_numbers) && ld.arith_top == 0 && isempty(ld.random_state)
         @test LK._number_alloc!(ld) isa LK.number              # still usable after the free
