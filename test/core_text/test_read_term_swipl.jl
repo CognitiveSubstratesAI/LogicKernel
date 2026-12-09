@@ -268,11 +268,11 @@ if _TR_SWIPL !== nothing
         @test count(startswith("err "), ours) > 60 && count(startswith("c"), ours) > 120
     end
 
-    @testset "dict syntax is read (RDDICT); a quasi-quotation is still refused" begin
+    @testset "dict syntax is read (RDDICT); a quasi-quotation is read (QQREAD)" begin
         # swipl reads a dict (`a{}`) or raises a syntax error inside one (`-{a}`: colon_expected): since RDDICT
         # (src/pl-read.jl `read_dict_start`) the kernel answers the same, term and error ball compared with
-        # swipl's. The refusal list moved to the quasi-quotations alone: a complete one calls its Prolog
-        # syntax hook (`{|x||y|}`) — NotPortedError (src/pl-read.jl `start_pframe`), never a misread
+        # swipl's. Since QQREAD a quasi-quotation is read as well (`read_qq_start`): `x/4` is no quasi-quotation
+        # syntax in `user`, so each of the texts below is a syntax error whose ball is compared with swipl's.
         # the driver's `enc/1` cannot write a dict (`compound_name_arity/3` raises on one), so: the two syntax
         # errors are compared as whole balls, the four dicts by "swipl reads a dict" against "the kernel's
         # term is the dict compound" (their contents are the rows of test_read_dict_swipl.jl, compared there)
@@ -295,11 +295,19 @@ if _TR_SWIPL !== nothing
             split(chomp(read(pipeline(`swipl -q $f`; stderr=devnull), String)), '\n')
         end
         @test theirs_d == fill("dict", length(dicts))
-        texts = ["{|a}", "{|x||y|}", "f({|x||y|})"]
+        # swipl 10.1.20 answers (read from it with term_to_atom/2): `{|a}` cannot_start_term; `{|x||y|}`, `f({|x||y|})`,
+        # `{|x||}` unknown_quasi_quotation_syntax(x, user); `{|x(1)||y|}` the same with x(1); `{|user:x||y|}` with user:x;
+        # `{|1||y|}` invalid_quasi_quotation_syntax(1); `{|X||y|}` invalid_quasi_quotation_syntax(_); `{|x||y}`
+        # end_of_file_in_quasi_quotation; `{|x|y|}` double_bar_expected.
+        texts = [
+            "{|a}", "{|x||y|}", "f({|x||y|})", "{|x||}", "{|x||y}", "{|1||y|}", "{|X||y|}",
+            "{|x(1)||y|}", "{|x|y|}", "{|user:x||y|}"
+        ]
         ours = [_tr_read(t) for t in texts]
         theirs = _tr_swipl_read(texts)
-        @test all(==("NOTPORTED"), ours)
-        @test all(s -> s != "NOTPORTED", theirs)
+        @test all(startswith("err "), theirs)                   # the oracle answers an error for each: a non-empty side
+        @test all(startswith("err "), ours)
+        _tr_compare(texts, ours, theirs)
     end
 
     @testset "`\$` is an operator: boot/topvars.pl's op(1, fx, \$) in `user` is loaded" begin

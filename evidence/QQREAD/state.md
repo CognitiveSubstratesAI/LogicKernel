@@ -1,49 +1,63 @@
 # QQREAD state (wip/qqread, from main a442a9c61)
 
-Piece 1 (reader core) is WRITTEN, NOT RUN (edit-only step; no Julia was run). Everything below is untested.
+EDIT-ONLY: no Julia was run, nothing pushed. Everything below is UNTESTED.
 
-## Done (src/pl-read.jl, search by name)
-- read_data: new fields `quasi_quotations`, `qq`, `qq_tail` (after `comments`) and `qq_id` (last); `init_read_data` call updated.
-- pframe: new fields `qq_result`, `qq_av`, `qq_pv` (last); the `pframe{T}(...)` call in `complex_term` gets `0, 0, 0`.
-- New block "quasi-quotations (pl-read.c)" before `simple_term`: `_QQ_LIVE`/`_qq_register!`/`_qq_unregister!` (handle
-  registry: the integer handle replaces upstream's `ReadData` pointer in `'$quasi_quotation'(Handle,Start,Len)`),
-  `_ts_put_term!`, `get_quasi_quotation` (C :3255), `is_quasi_quotation_syntax` (C :2523), `parse_quasi_quotations` (C :2489),
-  `read_qq_start` (C :6274), `read_qq_resume` (C :6326).
-- `start_pframe`/`resume_pframe`: PF_QQ now calls them (the NotPortedError refusal is gone there).
-- `read_term`: calls `parse_quasi_quotations` after `bind_variable_names` (C :6631); `_qq_unregister!(rd)` at `@label out`.
-- `is_singleton`: the qq-list scan of C :2279-2310 is in.
+## Commits (in order)
+- 19565be88 ADDED: reader core (read_qq_start/resume, get_quasi_quotation, is_quasi_quotation_syntax, parse_quasi_quotations, handle table).
+- f587032f7 ADDED: `$qq_open/2` (`pl_qq_open2_va`, registered last in `PL_predicates_from_read`), `rd.quasi_quotations = qq` in
+  `read_term_from_stream` (the NotPortedError is gone), stale "refuses quasi-quotations" comments fixed, JET manifest rows
+  (test/static_analysis_manifest.jl, block "QQREAD"), fix: the quotation's result variable is a GLOBAL CELL (`makeRefG(c)`)
+  shared by the term-stack entry and `result`'s slot (a variable in a local slot copied into the term stack would be a different variable).
+- 8deda2bad TEST: `_BI_KERNEL_MISSING_FOREIGN` 150 -> 149, DERIVED (the .out has `t1 system $qq_open 2 01100000 none`), dated comment added.
+- (uncommitted at this write, committed with this note) test/core_text/test_read_term_swipl.jl: the testset "dict syntax is read (RDDICT);
+  a quasi-quotation is read (QQREAD)" now compares ten quasi-quotation error texts with swipl's (`_tr_compare`), no NOTPORTED.
+  Expected balls were read from swipl 10.1.20 with term_to_atom/2 (comment in the test lists them). The text positions in the balls
+  (string("{|x||y|} . ",2) etc.) are compared too: if the kernel's differ, the gate says which.
 
-## NOT done
-1. `read_term_from_stream`: the `qq != 0 && throw(NotPortedError ...)` block must become `rd.quasi_quotations = qq`
-   (search "read_term's quasi_quotations option"); also fix the header comments that still say quasi-quotations are
-   refused: pl-read.jl near "quasi_quotations flag is ON ... which the parser then refuses", the DIVERGES notes above
-   `read_clause`/`read_term_from_stream`/`check_singletons`-area ("no quasi-quotation scan"), and the comment above
-   `PL_predicates_from_read` ("`$qq_open/2` (the kernel's reader refuses quasi-quotations)").
-2. `$qq_open/2` (C :2446): write `pl_qq_open2_va` (model: `pl_open_string2_va` in src/pl-string.jl:1127, `Sopenmem(bufp, Ref(len), "rF")`,
-   `s.encoding = ENC_UTF8`, `ptr_to_location(rd.base + start, rd)` -> `setFileNameStream(gd, s, pos.file)` when `pos.file !== nothing`,
-   `s.position = s.posbuf` and copy the IOPOS fields when `pos.position.lineno > 0`, `PL_unify_stream(ld, A2, s)`).
-   Args: `PL_is_functor(ld, A1, mk_sym(T, Symbol("\$quasi_quotation")), 3)`, `PL_get_pointer_ex`, `PL_get_size_ex(ld, t)` (Int form) x2;
-   look the handle up in `_QQ_LIVE`; absent or `magic != RD_MAGIC`: `existence_error(read_context, A1)`; not that functor: `type_error(read_context, A1)`
-   (use PL_error with ERR_EXISTENCE / ERR_TYPE as the neighbouring code does). Register it in `PL_predicates_from_read`
-   as `PL_extension("\$qq_open", 2, pl_qq_open2_va, PL_FA_VARARGS)`.
-   Boot-image pin: `$qq_open/2` is a foreign row of `system` in test/db/test_boot_image_swipl_rows.out, so
-   `_BI_KERNEL_MISSING_FOREIGN` in test/db/test_boot_image_swipl.jl goes 150 -> 149 (derived, to be measured at the gate; add the dated comment line).
-3. Existing tests that pin the old refusal and must change: test/core_text/test_read_term_swipl.jl (~l.271-300, `{|x||y|}` cases),
-   test/core_text/test_read_stream_swipl.jl (~l.617-623, rt302 quasi_quotations option), test/core_text/test_read_positions_swipl.jl (~l.489-500).
-   `{|a}` stays a syntax error; check each against swipl before editing.
-4. A new test file (assertions only) and tools/mutants/QQREAD.py (format of tools/mutants/*.py; each `old` once; TARGETS = every file that reads
-   a quasi-quotation, i.e. the new file plus the three above). Expected values from swipl where it can be queried.
-5. The two swipl-devel test files (core_text/test_qq, library/test_strings) also need library(quasi_quotations) and library(strings)
-   from Prolog (`'$parse_quasi_quotations'/2` is library/quasi_quotations.pl:245-255, not boot); NOT checked whether the kernel can load them.
+## Risks resolved by reading
+- `variable.times`: `mutable struct variable` -> `var.times += 1` is fine.
+- `_unify_position!` tuples: `token.start/end_` are Int64, `qqend` Int64, `()` matches NTuple{0,term_t}: types fit.
+- `callProlog` lTop assert: `PL_new_term_refs` keeps `fliframes[ctx].size`/`lTop` in step (pl-fli.jl:48,64); the same call shape as pl_sig_atomic1_va.
+- `export_cells(ld, cell_export{T}(), -(t + 1))`: the same call form as the removed refusal code used.
+- bare-variable Syntax term (`{|X||y|}`): `_ts_put_term!` links an unbound/variable entry through `_ts_link_word!` (as `read_term` does for a single variable); swipl's answer is invalid_quasi_quotation_syntax(_).
+- module-level globals: test_type_discipline.jl forbids the identifier `Any` in src (ANY_ALLOWED is empty), so `_QQ_LIVE` is `Dict{Int, read_data}` (abstract value type, no `Any`), guarded by `_QQ_LOCK`; `_qq_lookup(::Type{T}, h)` asserts the type with `isa` so `$qq_open` has no dynamic dispatch. No rule forbids a const global.
+- NOT resolved (check at the gate): `{|S||}` gives length -1 in the handle (upstream passes -1 too: `$qq_open` then raises domain_error not_less_than_zero); the comment on `get_quasi_quotation` says "negative length is the empty text" but only the option branch clamps: check swipl's behaviour (`{|x||}` is an unknown-syntax error before `$qq_open`, so only a defined syntax reaches it) and fix the comment.
 
-## NOT read
-- test_qq / test_strings themselves; library/quasi_quotations.pl; how `PL_get_list`/`PL_var_occurs_in` behave when the tail slot is aliased
-  (used as in `singletonWarning`); `variable.times` mutability (is_singleton does `var.times += 1`: check `struct variable` is mutable).
-- Risks to check first when Julia runs: `_unify_position!` tuple types (token.start type), `callProlog`'s `@assert` on lTop, `export_cells` call form,
-  `_ts_link_word!` for a type that is a bare variable.
+## LEFT, in order
+1. test/core_text/test_read_stream_swipl.jl: rt302 (`read_term(S,T,[quasi_quotations(Q)])` on `f(X).`) is in `_RT_KNOWN` (~l.616-624) with pinned
+   "t_rt302 jlerr NotPortedError ..."; swipl answers `t_rt302 c[116,95,114,116,51,48,50]/1(c[45]/2(c[102]/1(V0),nil))` (line ~862 of `_RT_PINNED`).
+   Move rt302 to `_RT_CASES` (next to rt300/rt301 ~l.538-545, `_RT_CASES` entry has (id, goal)), delete it from `_RT_KNOWN`, fix the comment above
+   `_RT_KNOWN`, and REMOVE its row from `_RT_PINNED` at the right index (the pinned list is ordered cases then known rows, line ~862 is inside the case part:
+   check the ordering rule at ~l.937-975: `length(_RT_PINNED) == length(_RT_CASES) + length(_RT_KNOWN) + 1`, the row stays in the case part at the
+   case's position). If swipl-pinned rows are generated, regenerate from swipl (the file compares `_rt_swipl_lines` live, l.981). Add a case with a real quotation
+   and the option, e.g. `read_term(S,T,[quasi_quotations(Q)])` on `{|x||ab|}.`: swipl gives Q = [quasi_quotation(x,[97,98],[],_)] (check with swipl).
+2. test/core_text/test_read_positions_swipl.jl ~l.489-500 testset "the refusals that stay: unicode_atoms (read_clause/3), quasi_quotations (read_term_from_atom/3)":
+   the second call (`read_term_from_atom` with option `quasi_quotations` with value `nothing`) must no longer be `:notported`; query swipl for the real answer
+   (the option value is a variable: `read_term_from_atom(a, T, [quasi_quotations(Q)])` -> T = a, Q = []) and assert it (rc === :true, the answers); rename the testset.
+3. New test file test/core_text/test_quasi_quotation_swipl.jl (model: test_read_term_swipl.jl driver + `_tr_call`; or test_read_stream_swipl.jl):
+   read_term/2,3 with `quasi_quotations(Q)` (`{|x||text|}`, empty text, UTF-8 text, two quotations, in a compound, with `subterm_positions`
+   -> `quasi_quotation_position(From,To,SyntaxTerm,SyntaxPos,ContentPos)`), the syntax errors listed in the term test, singleton handling
+   (`{|x||y|}` result variable counts; `is_singleton` qq scan), `$qq_open` errors (`type_error(read_context, a)`, `existence_error(read_context, '$quasi_quotation'(999,0,0))`),
+   and the positive no-option path through a user-defined `system:'$parse_quasi_quotations'/2` hook ONLY if the test db can assert it (the kernel loads no library(quasi_quotations)).
+   Every leaf testset needs at least one real assertion (inert guard). Register it wherever siblings are listed (grep the test runner list / `test/runtests.jl` / the
+   file lists for `test_read_term_swipl.jl`).
+4. tools/mutants/QQREAD.py (model tools/mutants/LEFTROWS13.py): mutants for read_qq_start (stop "|" / maxpri / positions pv), read_qq_resume (TK_QQ_BAR check, qqend-2,
+   the PL_unify of av+3 result, the list append), get_quasi_quotation (`}`/`|` scan, option vs handle branch, bar index), is_quasi_quotation_syntax (option -> true,
+   P_QUASI_QUOTATION_SYNTAX test, the two error terms), parse_quasi_quotations (the option branch, unify_nil, callProlog module system), is_singleton qq scan
+   (`var.times += 1`), `_qq_register!`/`_qq_unregister!`/`_qq_lookup`, pl_qq_open2_va (functor test, magic test, `s.encoding`, the position copy,
+   existence vs type error), `rd.quasi_quotations = qq`. Each `old` once in its file; unique names; TARGETS = test_quasi_quotation_swipl.jl, test_read_term_swipl.jl,
+   test_read_stream_swipl.jl, test_read_positions_swipl.jl (and test_boot_image_swipl.jl for the registration row). Check `python3 -I tools/mutate_ci.py plan tools/mutants/QQREAD.py`
+   (rc 0) and `python3 -I tools/test_mutate_ci.py`.
+5. docs: docs/architecture.md (~l.3906 still says "`parse_quasi_quotations` (none is ever collected) ... `$qq_open/2`" NOT PORTED) and docs/port_inventory.md are
+   regenerated by `warm.sh inventory` at the gate (not run here); docs/r2_upstream.tsv already has the `$qq_open/2` row (class other, defined(O_QUASIQUOTATIONS)).
+6. The two swipl-devel test files (core_text/test_qq, library/test_strings) need library(quasi_quotations)/library(strings) from Prolog: NOT checked.
 
-## Tests to run at the gate
-`tools/pkgtest_way.sh` on each changed test file; the three read tests above; test/db/test_boot_image_swipl.jl; test/test_type_discipline.jl
-(the module-level `_QQ_LIVE`/`_QQ_NEXT` are new globals: it may object); `check`.
+## GATE LIST (in order, all on a daemon the dispatcher assigns; none run yet)
+fmt; `tools/warm.sh check` (includes the Pkg.test-way run); every changed/new test file on all three term types (test_read_term_swipl, test_read_stream_swipl,
+test_read_positions_swipl, test_quasi_quotation_swipl, db/test_boot_image_swipl: the PIN line must read 149 else fix the constant);
+`tools/pkgtest_way.sh <file>` ONE at a time for each changed test file; test/test_type_discipline.jl; test/static_analysis_manifest rows via the static-analysis
+test (JET: `_qq_*`, the new read functions); push mutants/QQREAD at the WIP SHA once the list exists; branch-gate; the scan
+over diff and messages (the D-0164 term list); then gate/qqread and mutants/QQREAD at the same SHA.
+Expected first-run trouble: `read_qq_start`/`read_qq_resume` untested; `pframe` positional constructor arity; the `{|S||}` negative length; error-ball positions in the term test.
 
 Lane state: no daemon used. No pushes.
