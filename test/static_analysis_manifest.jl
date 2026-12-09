@@ -6587,6 +6587,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.global_atom, Tuple{LK.atoms_t, LK.atom}, false),                    # ATOM-API ($complete_atom/3)
     (LK.sub_size, Tuple{Int, Int}, false),                                  # CLBATOM
     (LK.del_type_units, Tuple{LK.blob_registration, LK.atom}, false),       # CLBATOM
+    (LK.del_type_live, Tuple{LK.blob_registration, LK.atom}, false),        # LEFTROWS10
+    (LK.add_type_units, Tuple{LK.blob_registration, LK.atom}, false),       # LEFTROWS10
     (LK.PL_blob_gc_released, Tuple{LK.blob_registration, LK.atom}, false),  # CLBATOM
     (LK.considerAGCType, Tuple{LK.atoms_t, LK.blob_registration}, false),   # CLBATOM
     (LK.extendAtom, Tuple{LK.atoms_t, Vector{UInt8}}, false),               # ATOM-API ($complete_atom/3)
