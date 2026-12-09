@@ -337,6 +337,44 @@ _aa_bytes(s::AbstractString) = Vector{UInt8}(codeunits(s))
         @test LK.considerAGCType(atoms, t)
     end
 
+    @testset "del_type_live, add_type_units (pl-atom.c:264-278; written from the C, swipl cannot be asked for a static function)" begin
+        w = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_fifteen_"))     # 15 bytes
+        a = LK.atomValue(atoms, w)
+        @test a.length == 15
+        # del_type_live: live down by one, the length off `space`, `space` never below 0
+        r = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
+        r.live = 3
+        r.space = 40
+        LK.del_type_live(r, a)
+        @test (r.live, r.space) == (2, 25)
+        LK.del_type_live(r, a)
+        @test (r.live, r.space) == (1, 10)
+        LK.del_type_live(r, a)
+        @test (r.live, r.space) == (0, 0)                           # 10 - 15 does not wrap
+        # the other statistics are not touched
+        @test (r.gc_margin, r.unregistered, r.non_garbage) == (0, 0, 0)
+        # add_type_live then del_type_live is the identity on a fresh registration
+        f = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
+        LK.add_type_live(f, a)
+        @test (f.live, f.space) == (1, 15)
+        LK.del_type_live(f, a)
+        @test (f.live, f.space) == (0, 0)
+        # add_type_units: only a type with a gc_margin counts the length in `unregistered`
+        plain = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
+        LK.add_type_units(plain, a)
+        @test plain.unregistered == 0
+        @test (plain.live, plain.space) == (0, 0)
+        m = LK.blob_registration(LK.text_atom, 1, 1, UInt64(0))
+        m.gc_margin = 5
+        LK.add_type_units(m, a)
+        @test m.unregistered == 15
+        LK.add_type_units(m, a)
+        @test m.unregistered == 30
+        @test (m.live, m.space, m.non_garbage) == (0, 0, 0)
+        LK.del_type_units(m, a)                                     # the inverse
+        @test m.unregistered == 15
+    end
+
     @testset "global_atom (pl-atom.c) and extendAtom (pl-atom.c:2472)" begin
         w1 = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_lk_one"))
         w2 = LK.lookupAtom(atoms, _aa_bytes("aa_qzx_lk_two"))
