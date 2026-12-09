@@ -29,7 +29,9 @@
 # `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zset_time`, `zget_time` (842-875), the mapping
 # `map_file`, `unmap_file` (1207-1322) and `zip_close_archive` (1414-1421), `zipper_file` (1467-1471),
 # `initZip` (1478-1482): none is
-# called before a zipper exists.
+# called before a zipper exists. Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); `load_zipper`, `save_zipper`
+# (the blob's PL_save/PL_load hooks: no saved states), `unmap_file` (munmap) stay out. The queue's `zip_file_info_` and `zip_close_` are the
+# predicate names of `zip_file_info` and `zip_close` (`pl_zip_file_info3_va`, `pl_zip_close2_va`).
 #
 # DIVERGES (file-wide):
 #   1. NO ZIPPER BLOB: `zipper` is an empty struct that `get_zipper` can never return (upstream: a pointer to
@@ -322,6 +324,14 @@ function SopenZIP(
             "ZIP1"
         )
     )
+end
+
+# PORT: pl-zip.c Sseek_zip_entry
+# DIVERGES: the pair `(position, errno)` the stream layer's seek functions answer (`Sseek_julia_io`): -1 and ESPIPE, upstream's
+# `errno = ESPIPE; return -1`. No stream has this function set (an entry stream needs a zipper, see `SopenZIP`).
+"The seek of a zip entry's stream (`Szipfunctions_repositioning`): it cannot seek, `(-1, ESPIPE)` (pl-zip.c)."
+function Sseek_zip_entry(handle, pos::Int64, whence::Int)::Tuple{Int64, Int}
+    return (Int64(-1), ESPIPE)
 end
 
 # PORT: pl-zip.c BeginPredDefs as PL_predicates_from_zip

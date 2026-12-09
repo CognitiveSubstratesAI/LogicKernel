@@ -4976,6 +4976,7 @@ _manifest_zip(T) = begin
         (LK.zip_open_archive, Tuple{LD, String, Int}, false),
         (LK.zip_open_archive_mem, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.SopenZIP, Tuple{LD, LK.zipper, String, Int}, false),
+        (LK.Sseek_zip_entry, Tuple{Nothing, Int64, Int}, false),
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_zip_open_stream3_va, LK.pl_zip_clone2_va, LK.pl_zip_close2_va,
