@@ -556,6 +556,17 @@ function _xidx_diff(ours::Vector{_XIdx}, theirs::Vector{_XIdx})::Vector{String}
 end
 
 """
+The same index in the sense of `_xidx_diff`'s speedup rule, for the pinned residual: arguments, position, list, flags and
+buckets equal, the speedup equal to a few ulps. The pins hold values measured on one machine; a Float32 speedup is not
+bit-stable across CPUs (FMA, libm), so a pin compared with `==` would fail on another runner.
+"""
+_xsame_idx(a::_XIdx, b::_XIdx)::Bool =
+    a[1:3] == b[1:3] && a[5:7] == b[5:7] && (a[4] == b[4] || isapprox(a[4], b[4]; rtol=4 * eps(Float32)))
+_xsame_idxs(a::Vector{_XIdx}, b::Vector{_XIdx})::Bool =
+    length(a) == length(b) && all(((x, y),) -> _xsame_idx(x, y), zip(a, b))
+_xin_idxs(i::_XIdx, known::Vector{_XIdx})::Bool = any(k -> _xsame_idx(i, k), known)
+
+"""
 `_xidx_diff` with the KNOWN difference taken out: the indexes of `ours` and `theirs` that have no equal partner, as
 `(only_ours, only_swipl)`. An index is matched to the first unmatched one of the other side that is the same in the sense
 of `_xidx_diff` (arguments, position, list, realised, speedup to a few ulps, buckets as allowed there); the order of
@@ -704,23 +715,23 @@ const _XKNOWN_IDX_SWIPL = _XIdx[
             @test dv == _XKNOWN_DET
             # the indexes: all equal but the pinned residual (_XKNOWN_IDX_*)
             only_ours, only_swipl = _xidx_residual(ours.idx, theirs.idx)
-            only_ours == _xorder(_XKNOWN_IDX_OURS) || foreach(
+            _xsame_idxs(only_ours, _xorder(_XKNOWN_IDX_OURS)) || foreach(
                 x -> println(stderr, "  indexed, only ours: ", x),
                 only_ours[1:min(end, 12)]
             )
-            only_swipl == _xorder(_XKNOWN_IDX_SWIPL) || foreach(
+            _xsame_idxs(only_swipl, _xorder(_XKNOWN_IDX_SWIPL)) || foreach(
                 x -> println(stderr, "  indexed, only swipl: ", x),
                 only_swipl[1:min(end, 20)]
             )
-            @test only_ours == _xorder(_XKNOWN_IDX_OURS)
-            @test only_swipl == _xorder(_XKNOWN_IDX_SWIPL)
+            @test _xsame_idxs(only_ours, _xorder(_XKNOWN_IDX_OURS))
+            @test _xsame_idxs(only_swipl, _xorder(_XKNOWN_IDX_SWIPL))
             @test length(ours.idx) + length(_XKNOWN_IDX_SWIPL) - length(_XKNOWN_IDX_OURS) ==
                 length(theirs.idx)
             @test ours.pidx == theirs.pidx
             # non-vacuity: many calls and indexes, the speedups bit-identical almost everywhere
             @test count(l -> !endswith(l, " end"), ours.lines) > 1500
-            matched_ours = filter(i -> !(i in _XKNOWN_IDX_OURS), _xorder(ours.idx))
-            matched_swipl = filter(i -> !(i in _XKNOWN_IDX_SWIPL), _xorder(theirs.idx))
+            matched_ours = filter(i -> !_xin_idxs(i, _XKNOWN_IDX_OURS), _xorder(ours.idx))
+            matched_swipl = filter(i -> !_xin_idxs(i, _XKNOWN_IDX_SWIPL), _xorder(theirs.idx))
             pairs = collect(zip(matched_ours, matched_swipl))
             exact = count(((o, t),) -> o[4] == t[4], pairs)
             @test length(matched_ours) == length(matched_swipl)
