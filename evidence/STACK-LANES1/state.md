@@ -117,3 +117,26 @@ Gate additions for lane 10: mutant list LEFTROWS10 (I1-I31, A1-A4, C1-C18, D1-D4
 test_walks_cells.jl, test_atom_api_swipl.jl); test files changed by this lane: test_lb7_swipl.jl, test_walks_cells.jl, test_atom_api_swipl.jl (all three term types, pkgtest_way, one at a time).
 The lane's code is marked NOT RUN / UNTESTED in its commits: the gate's `check` and per-file runs are its first execution; `claimAtomSlot` changes `reserveAtom` (live path), so test_atom_*
 and the wider atom tests matter. Two of lane 10's files (test_lb7_swipl.jl, test_atom_api_swipl.jl) are also edited by claB2 (lane 1/1b): both sets of testsets must be present once.
+
+## Fourth pass (agent stackall4): lane wip/lane-leftrows11 (tip 1fd9470fa, base ec694e9b4 = stack-c1)
+7 own commits replayed with `cherry-pick -x`, 0 skipped (`git cherry` showed all seven "+", none in the stack), NO conflict:
+292a87a6c ebc71b0f4 210e26445 91af5c6b1 42e964c15 caeb52133 1fd9470fa (replay SHAs: `git log --grep 'cherry picked from commit <sha>'`;
+39d93c8bf 366943f58 534f0c5e3 c436e4c28 187ec523d 6e58ab35d a06f1eac2).
+Files: src/os/pl-file.jl (+237), src/os/pl-prologflag.jl (2 markers), src/pl-prof.jl (note 6), test/core_lang/test_file_leftrows11.jl (NEW, 312 lines),
+test/static_analysis_manifest.jl (+15 rows: PL_get_stream, tryGetStream, closeFiles, file_name_to_atom, get_nonblank, pl_get1_va, pl_get2_va, size_stream,
+pl_size_stream2_va, sys_io_stream, readLine, write_stream_ref, acquire_stream_ref, save_stream_ref, load_stream_ref), evidence/LEFTROWS11/state.md,
+tools/mutants/LEFTROWS11.py (35 mutants). docs/port_inventory.md: not touched by the lane (the lane left inventory to the gate).
+Checks (script, python3 -I): block-opener delta HEAD vs 353040d02 equals the lane's vs ec694e9b4 for all five .jl files (-1, 0, 0, -9 (new test file), 0);
+`git diff --check` clean; no conflict markers; the 14 added functions each defined once across src/*.jl src/os/*.jl; the 17 added `# PORT:` lines occur once
+(two substring hits are `PL_get_stream_from_blob` / `size_stream as pl_size_stream2_va`, different markers); no duplicate manifest row; no duplicate @testset name in the new
+test file. PL_global_data untouched (no field change; 83 fields as before).
+Gate additions for lane 11:
+- Per-file x3 term types for test/core_lang/test_file_leftrows11.jl (NEW), then `tools/pkgtest_way.sh test/core_lang/test_file_leftrows11.jl`; test/test_type_discipline.jl.
+- Mutant list LEFTROWS11 (tools/mutants/LEFTROWS11.py): every `old` string once after fmt; TARGETS must exist and (D-0238) cover every test that exercises src/os/pl-file.jl
+  (the lane's own file plus the stream/IO tests that call the touched paths: get/1,2, readLine, closeFiles, tryGetStream, sys_io_stream; check the file's existing
+  stream tests, e.g. test_file_*, test_stream_*).
+- `tools/warm.sh fmt`, `tools/warm.sh inventory` (regenerates pl-file.c, pl-prof.c rows), `tools/warm.sh check` (Pkg.test-way included).
+- The lane's code is NOT RUN: the gate's check and per-file run are its first execution; its state file lists "rows most likely to fail first".
+- AllocCheck booleans of the 15 new manifest rows are guesses (all `false`): the static-analysis step of `check` may need them flipped.
+- The lane's state notes `closeFiles`/blob hooks touch stream teardown: the wider stream tests matter at the gate.
+Daemons: this agent started and used no daemon and no Julia process.
