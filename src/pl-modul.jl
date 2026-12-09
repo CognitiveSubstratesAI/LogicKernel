@@ -1164,7 +1164,8 @@ function cleanupModules!(gd::PL_global_data{T}, ld::PL_local_data{T})::Nothing w
         mods = copy(t.modules)
         empty!(t.modules)                               # GD->tables.modules = NULL
         empty!(t.names)
-        for m in mods                                   # t->free_symbol = empty_module; destroyHTableWP(t)
+        # t->free_symbol = empty_module; destroyHTableWP(t)
+        for m in mods
             empty_module(gd, ld, m)
         end
     end
