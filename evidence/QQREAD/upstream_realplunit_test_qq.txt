@@ -1,0 +1,7 @@
+LOAD ok 
+% Start unit: quasi_quotations
+% [1/2] quasi_quotations:simple ..................... passed (0.000 sec)
+% [2/2] quasi_quotations:error ...................... passed (0.000 sec)
+% End unit quasi_quotations: passed (0.038 sec CPU)
+% All 2 tests passed in 0.096 seconds (0.095 cpu)
+RUN Term{Union{Float64, Int64, Rational{BigInt}, String, BigInt}}[(: test_qq test_qq)]

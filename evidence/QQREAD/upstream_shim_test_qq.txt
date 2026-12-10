@@ -1,0 +1,5 @@
+TEST quasi_quotations:simple#1 passed -
+TEST quasi_quotations:error#2 passed -
+SUMMARY passed 2 failed 0 blocked 0 skipped 0 fixme 0
+LK-RESULT script passed
+LK-RESULT summary total=2 passed=2 failed=0 timeout=0 blocked=0 fixme=0 skipped=0

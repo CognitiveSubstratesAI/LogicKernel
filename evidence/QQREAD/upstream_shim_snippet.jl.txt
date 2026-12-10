@@ -1,0 +1,33 @@
+let
+    T = LogicKernel.Term{Union{Int64,Float64,String,BigInt,Rational{BigInt}}}
+    harness = "/home/shivaji1012/code/lk-measure34/tools/swipl_tests_shim_harness.pl"
+    for (file, out) in [
+        ("/home/shivaji1012/dev-zone/swipl-devel-cbf4e189/tests/core_text/test_qq.pl", "/tmp/claude-1000/s/999818198650/scratchpad/out_qq.txt"),
+        ("/home/shivaji1012/dev-zone/swipl-devel-cbf4e189/tests/library/test_strings.pl", "/tmp/claude-1000/s/999818198650/scratchpad/out_strings.txt"),
+    ]
+        open(out, "w") do io
+            redirect_stdout(io) do
+                cd(dirname(file)) do
+                    try
+                        gd = LogicKernel.PL_global_data{T}()
+                        gd.halt_exit = false
+                        ld = LogicKernel.PL_local_data{T}(gd)
+                        st = LogicKernel.load_file!(gd, ld, harness)[1]
+                        if st !== :ok
+                            println("LK-RESULT harness-error ", st)
+                        else
+                            call = LogicKernel.mk_expr(T, T[LogicKernel.mk_sym(T, :lk_run_test_file), LogicKernel.mk_sym(T, Symbol(file))])
+                            goal = LogicKernel.mk_expr(T, T[LogicKernel.mk_sym(T, :(:)), LogicKernel.mk_sym(T, :lk_swipl_tests), call])
+                            LogicKernel.query_answers(ld, goal; limit=1)
+                        end
+                        isempty(gd.halt_exited) || println("LK-RESULT halt-called ", join(gd.halt_exited, ","))
+                    catch e
+                        println("LK-RESULT run-error ", replace(sprint(showerror, e), '\n' => ' '))
+                    end
+                    flush(stdout)
+                end
+            end
+        end
+    end
+    println("done")
+end

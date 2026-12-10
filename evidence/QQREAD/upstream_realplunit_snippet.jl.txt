@@ -1,0 +1,32 @@
+let
+    T = LogicKernel.Term{Union{Int64,Float64,String,BigInt,Rational{BigInt}}}
+    for (name, dir, mod) in [("qq", "core_text", "test_qq"), ("strings", "library", "test_strings")]
+        file = "/home/shivaji1012/dev-zone/swipl-devel-cbf4e189/tests/$dir/$mod.pl"
+        out = "/tmp/claude-1000/s/999818198650/scratchpad/real_$name.txt"
+        open(out, "w") do io
+            redirect_stdout(io) do
+                redirect_stderr(io) do
+                    cd(dirname(file)) do
+                        try
+                            gd = LogicKernel.PL_global_data{T}()
+                            gd.halt_exit = false
+                            ld = LogicKernel.PL_local_data{T}(gd)
+                            st = LogicKernel.load_file!(gd, ld, file)
+                            println("LOAD ", st[1], " ", st[1] === :ok ? "" : sprint(show, st[2]))
+                            if st[1] === :ok
+                                call = LogicKernel.mk_sym(T, Symbol(mod))
+                                goal = LogicKernel.mk_expr(T, T[LogicKernel.mk_sym(T, :(:)), LogicKernel.mk_sym(T, Symbol(mod)), call])
+                                r = LogicKernel.query_answers(ld, goal; limit=1)
+                                println("RUN ", r)
+                            end
+                        catch e
+                            println("RUN-ERROR ", replace(sprint(showerror, e), '\n' => ' '))
+                        end
+                        flush(stdout); flush(stderr)
+                    end
+                end
+            end
+        end
+    end
+    println("done")
+end
