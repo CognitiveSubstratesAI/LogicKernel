@@ -59,7 +59,7 @@ end
 # PORT: pl-inline.h clean_index_key
 "A hashed key that is never 0 and never reads as a functor (pl-inline.h)."
 function clean_index_key(key::word)::word
-    key &= ~STG_GLOBAL
+    key = nonFunctorKey(key)
     if key == 0
         key = word(1)
     end

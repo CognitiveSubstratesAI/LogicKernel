@@ -287,14 +287,14 @@ function _tr_children_rows(::Type{T}) where {T}
     @test LK.block_find(b, k2) == 18 && LK.block_find(b, _tk(10)) == 1
     @test all(0 .<= [LK.child_hash(_tk(k), 6) for k in (1, 10, 77, 12345)] .< 64)
 
-    # a probe that runs off the end of the index wraps to slot 0: keys 36 and 73 both start at slot 31 of a 32-slot index, so the second is
+    # a probe that runs off the end of the index wraps to slot 0: keys 21 and 55 both start at slot 31 of a 32-slot index, so the second is
     # stored at slot 0 (index_entry) and a lookup that does not wrap reads past the index (block_find)
     trw = LK.trie_create(T)
-    @test LK.child_hash(_tk(36), 5) == 31 && LK.child_hash(_tk(73), 5) == 31
-    idw = [LK.insert_child(trw, 1, _tk(k)) for k in (36, 73, 1, 2, 3, 4, 5, 6, 7)]
+    @test LK.child_hash(_tk(21), 5) == 31 && LK.child_hash(_tk(55), 5) == 31
+    idw = [LK.insert_child(trw, 1, _tk(k)) for k in (21, 55, 1, 2, 3, 4, 5, 6, 7)]
     bw = _tr_block(trw, 1)
     @test bw.index_bits == 5 && bw.count == 9 && bw.index[32] == 1 && bw.index[1] == 2
-    @test LK.get_child(trw, 1, _tk(73)) == idw[2] && LK.get_child(trw, 1, _tk(36)) == idw[1]
+    @test LK.get_child(trw, 1, _tk(55)) == idw[2] && LK.get_child(trw, 1, _tk(21)) == idw[1]
 
     # a dead entry: the key stays in the block, the child is 0, the others are intact
     @test !LK.delete_child(tr, 1, ids[15], false)
@@ -1834,4 +1834,25 @@ end
 
 @testset "compile_trie_node: a POP key of one pop is T_POP, of two T_POPN 2 (white-box; TR4-N2)" begin
     _tr_compile_pop_rows(_TT)
+end
+
+@testset "child_hash hashes the key without its 8 cell mask bits (TAG1 C2, swipl-devel bb4ccf71 CELL_VAL_SHIFT)" begin
+    # The slots are pinned from an independent derivation, `((k * 0x9e3779b97f4a7c15) mod 2^64) >> (64 - bits)` of the VALUE k
+    # (python3, not the code under test):
+    @test LK.CELL_VAL_SHIFT == 8
+    @test [LK.child_hash(_tk(k), 6) for k in (1, 10, 77, 12345)] == [39, 11, 37, 40]
+    ks = (21, 55, 1, 2, 3, 4, 5, 6, 7)
+    @test [LK.child_hash(_tk(k), 5) for k in ks] == [31, 31, 19, 7, 27, 15, 2, 22, 10]
+    # ... so the tag, storage, variant, mark and first bits of a key do not move its slot, and a different value does
+    txs = (
+        LK.TAG_ATOM | LK.STG_STATIC,
+        LK.TAG_INTEGER | LK.STG_INLINE,
+        LK.TAGEX_PTRINT,
+        LK.TAG_COMPOUND | LK.STG_GLOBAL,
+        LK.TAG_ATOM | LK.MARK_MASK | LK.FIRST_MASK,
+    )
+    for tx in txs
+        @test LK.child_hash(LK.consTagged(77, tx), 6) == 37
+    end
+    @test LK.child_hash(LK.consTagged(78, LK.TAG_ATOM | LK.STG_STATIC), 6) != 37
 end

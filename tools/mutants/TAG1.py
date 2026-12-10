@@ -2,8 +2,9 @@
 # tools/mutants/TAG1.py — the mutation battery of TAG1 C1, the 8-bit cell mask of swipl-devel af9e2e7e (bb4ccf71, 0bf03c7f) in src/pl-incl.jl:
 # LMASK_BITS 8, MARK_MASK/FIRST_MASK at bits 6/7, `VARIANT_BIT` at bit 5, `TAGEX_MASK`/`tagex`, `KIND_MPQ`/`indKind`/`hasTag`, `INDHDR_BIT`/
 # `isMarkedOrIndHdr`, `nonFunctorKey`, `CELL_VAL_SHIFT`, the INDIRECT_BM rational rows, `isTaggedIntW` on a pointer integer, `isPtrInt`/`consPtrInt`,
-# `TAGEX_COUNT`/`TAGEX_INDIRECT_MPQ`/`TAGEX_PTRINT`, `MK_ATOM`, the size words `mpz_size_stack`/`mpz_stack_size` (no rational bit). C2 (hashIndex,
-# child_hash) and C3 (is_portable_constant, the GC comment sites) get their own rows with their own steps; none is here.
+# `TAGEX_COUNT`/`TAGEX_INDIRECT_MPQ`/`TAGEX_PTRINT`, `MK_ATOM`, the size words `mpz_size_stack`/`mpz_stack_size` (no rational bit). C2 (TAG1-H1..H8: `hashIndex` of
+# src/pl-index.jl, `child_hash` of src/pl-trie.jl, `clean_index_key` of src/pl-inline.jl) is below the C1 rows; C3 (is_portable_constant, the GC
+# comment sites) gets its own rows with its own step; none is here.
 # Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as THASH1.py): `id`, `file`,
 # `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
 # Each id names its KILL, the testset of test/core_lang/test_words.jl (TW) that must fail (by reading, NOT yet run; no Julia ran for this list):
@@ -14,15 +15,26 @@
 # TARGETS (audit D-0238): every test file that runs the mutated code. The layout mutants (LMASK_BITS, the mask positions, MK_ATOM, TAGEX_MASK,
 #   isTaggedIntW, the INDIRECT_BM rows) change what every word of the kernel means or what its type tests answer, so L lists the files that pin a
 #   word, a range, a mask bit or a slot. The API of pl-incl.jl that NO other src file calls (`indKind`, `hasTag`, `isPtrInt`, `consPtrInt`,
-#   `isMarkedOrIndHdr`, `INDHDR_BIT`, `nonFunctorKey`, `CELL_VAL_SHIFT`, `KIND_MPQ`, `TAGEX_COUNT`, `TAGEX_PTRINT`, `TAGEX_INDIRECT_MPQ`,
+#   `isMarkedOrIndHdr`, `INDHDR_BIT`, `nonFunctorKey`, `KIND_MPQ`, `TAGEX_COUNT`, `TAGEX_PTRINT`, `TAGEX_INDIRECT_MPQ`,
 #   `mpz_size_stack`, `mpz_stack_size`: a name count over src/**/*.jl by python3 -I finds them only in src/pl-incl.jl) has TW as its only target.
-#   The `TARGETS` variable is the union (mutate_ci.py plan reads it).
+#   `CELL_VAL_SHIFT` is read by `hashIndex` and `child_hash` since C2, so its mutant L8 lists the index and trie files too. The `TARGETS` variable
+#   is the union (mutate_ci.py plan reads it).
+# C2 (the hash sites): HW = the testset "hashIndex hashes the key without its 8 cell mask bits; clean_index_key is nonFunctorKey" of
+#   test/core_lang/test_index_words.jl; CH = the testset "child_hash hashes the key without its 8 cell mask bits" at the end of
+#   test/core_lang/test_trie_swipl.jl (its slots pinned from a python3 derivation, not from the code), and the wrap rows (keys 21 and 55) of
+#   `_tr_children_rows`. TARGETS of the C2 rows: every file that reaches the mutated function (D-0238): the four index files for `hashIndex`
+#   and `clean_index_key` (the index is built in every file that asserts a large predicate, but these four are the ones that read buckets),
+#   the seven trie files for `child_hash`.
 # VERDICTS: the CI mutation battery runs one fresh process per mutant and its verdicts are authoritative. The layout mutants change a `const`: a
 #   warm daemon needs the struct-change restart, the CI battery runs one process per mutant.
 # NOT MUTATED, with the reason: the doc strings; `PLMINTAGGEDINT32` (its value moves with no C1 line, and term_hash/2 values pin it elsewhere).
 # Every `old` was counted EXACTLY once in its file by a python3 -I script at 1b111d381 (the C1 commit); `new` != `old`; no duplicate id. RE-FIT any
 #   `old` that `tools/warm.sh fmt` rewraps.
 TW = "test/core_lang/test_words.jl"
+IW = "test/core_lang/test_index_words.jl"
+IS = "test/db/test_index_swipl.jl"
+IA = "test/db/test_index_argv.jl"
+IC = "test/db/test_index_context.jl"
 TI = "test/core_lang/test_tagged_ints.jl"
 AC = "test/core_lang/test_arith_cells.jl"
 NV = "test/core_lang/test_numbervars_cells.jl"
@@ -31,18 +43,26 @@ GS = "test/core_lang/test_gc_sweep.jl"
 GC = "test/core_lang/test_gc_compact.jl"
 HT = "test/core_lang/test_htable.jl"
 TT = "test/core_lang/test_trie_swipl.jl"
+TP = "test/core_lang/test_trie_preds_swipl.jl"
+TG = "test/core_lang/test_trie_gen_swipl.jl"
+TC = "test/core_lang/test_trie_compiled_swipl.jl"
+TA = "test/core_lang/test_trie_attvar_swipl.jl"
+TH = "test/core_lang/test_tabling_triech_swipl.jl"
+TI2 = "test/core_lang/test_trie_property_idg_swipl.jl"
 BC = "test/compile/test_body_code_swipl.jl"
 HC = "test/compile/test_head_code_swipl.jl"
 RC = "test/db/test_record_swipl.jl"
 RU = "test/core_lang/test_rules_swipl.jl"
 RD = "test/core_lang/test_read_dict_swipl.jl"
 L = [TW, TI, AC, NV, GT, GS, GC, HT, TT, BC, HC, RC, RU, RD]           # the layout mutants
-TARGETS = L
+IDX = [IW, IS, IA, IC]                                                 # the files that reach hashIndex / clean_index_key
+TRIES = [TT, TP, TG, TC, TA, TH, TI2]                                  # the files that reach child_hash
+TARGETS = sorted(set(L + IDX + TRIES))
 INC = "src/pl-incl.jl"
 
 
-def m(id, old, new, targets, eq=None):
-    d = dict(id=id, file=INC, old=old, new=new, targets=targets)
+def m(id, old, new, targets, eq=None, file=INC):
+    d = dict(id=id, file=file, old=old, new=new, targets=targets)
     if eq:
         d["equivalent"] = eq
     return d
@@ -63,8 +83,8 @@ MUTANTS = [
       "const KIND_MPQ = TAG_INTEGER | VARIANT_BIT\n", "const KIND_MPQ = TAG_INTEGER\n", [TW]),
     m("TAG1-L7 TAGEX_COUNT 32 (KILL S1 `TAGEX_COUNT == 64`; S2 `tagex(w) < TAGEX_COUNT` for a variant-bit word)",
       "const TAGEX_COUNT = 64", "const TAGEX_COUNT = 32", [TW]),
-    m("TAG1-L8 CELL_VAL_SHIFT one below LMASK_BITS (KILL S1 `CELL_VAL_SHIFT == LMASK_BITS`; S5 `consInt(5) == 5 << CELL_VAL_SHIFT | TAG_INTEGER`)",
-      "const CELL_VAL_SHIFT = LMASK_BITS\n", "const CELL_VAL_SHIFT = LMASK_BITS - 1\n", [TW]),
+    m("TAG1-L8 CELL_VAL_SHIFT one below LMASK_BITS (KILL S1 `CELL_VAL_SHIFT == LMASK_BITS`; S5 `consInt(5) == 5 << CELL_VAL_SHIFT | TAG_INTEGER`; HW the pinned buckets; CH the pinned slots)",
+      "const CELL_VAL_SHIFT = LMASK_BITS\n", "const CELL_VAL_SHIFT = LMASK_BITS - 1\n", [TW] + IDX + TRIES),
     m("TAG1-L9 INDIRECT_BM loses both rational rows (KILL S2 `isIndirect` of a variant-bit integer on both storages, `count_ones(INDIRECT_BM) == 8`)",
       "    EXBIT(STG_GLOBAL | KIND_MPQ) | EXBIT(STG_LOCAL | KIND_MPQ) |\n", "", L),
     m("TAG1-L10 INDIRECT_BM's local rational row is the local float's (KILL S2 `isIndirect(KIND_MPQ|STG_LOCAL)`, `count_ones == 8`)",
@@ -111,4 +131,26 @@ MUTANTS = [
       "const TAGEX_INDIRECT_MPQ = KIND_MPQ | STG_GLOBAL", "const TAGEX_INDIRECT_MPQ = TAG_INTEGER | STG_GLOBAL", [TW]),
     m("TAG1-L31 TAGEX_PTRINT without the variant bit (KILL S1 `TAGEX_PTRINT == 0x23`; S6 `tagex(pw) == TAGEX_PTRINT`, `isPtrInt(pw)`)",
       "const TAGEX_PTRINT = TAG_INTEGER | STG_INLINE | VARIANT_BIT", "const TAGEX_PTRINT = TAG_INTEGER | STG_INLINE", [TW]),
+    # ---- C2: the hash sites (HW, CH) ----
+    m("TAG1-H1 hashIndex without the shift of the mask bits (KILL HW `[hi(n, atomw, 16) ...] == [9, 3, 13, 9, 10]`, and `hi(77, tx, 64) == 37` for every tx)",
+      "    key >>= CELL_VAL_SHIFT                                  # consecutive values step by 1\n", "", IDX, file="src/pl-index.jl"),
+    m("TAG1-H2 hashIndex shifts by 7 (the old mask width; KILL HW the pinned buckets, `hi(77, tx, 64) == 37` for a tx with the variant or MARK bit)",
+      "    key >>= CELL_VAL_SHIFT                                  # consecutive values step by 1\n",
+      "    key >>= (CELL_VAL_SHIFT - 1)                            # consecutive values step by 1\n", IDX, file="src/pl-index.jl"),
+    m("TAG1-H3 hashIndex folds before it shifts (EQUIVALENT: `(k ^ k >> s) >> 8 == k >> 8 ^ k >> (s + 8) == v ^ v >> s` for `v = k >> 8`, a logical right shift commutes with xor, so both orders give the same key)",
+      "    key >>= CELL_VAL_SHIFT                                  # consecutive values step by 1\n    key ⊻= (key >> shift)\n",
+      "    key ⊻= (key >> shift)\n    key >>= CELL_VAL_SHIFT\n", IDX, eq="a logical right shift commutes with xor: (k ^ k>>s)>>8 == (k>>8) ^ ((k>>8)>>s) for every k (pl-index.jl hashIndex)", file="src/pl-index.jl"),
+    m("TAG1-H9 hashIndex without the fold `key ^= key >> shift` (KILL HW `hashIndex(0xc0de123456789a05, 1024) == 755`: 364 under the mutant; the 0x7fff... row 824, 433)",
+      "    key ⊻= (key >> shift)\n", "", IDX, file="src/pl-index.jl"),
+    m("TAG1-H4 hashIndex clears the mask bits instead of shifting them out (KILL HW `[hi(n, atomw, 64) ...] == [39, 15, 54, 37, 40]`: the product of the value times 2^8 is another bucket)",
+      "    key >>= CELL_VAL_SHIFT                                  # consecutive values step by 1\n",
+      "    key &= ~UInt64(0xff)                                    # consecutive values step by 1\n", IDX, file="src/pl-index.jl"),
+    m("TAG1-H5 child_hash without the shift (KILL CH `[child_hash(_tk(k), 6) ...] == [39, 11, 37, 40]`, `child_hash(consTagged(77, tx), 6) == 37` for every tx; the wrap rows' keys 21 and 55 are no longer at slot 31)",
+      "UInt64(key >> CELL_VAL_SHIFT)", "UInt64(key)", TRIES, file="src/pl-trie.jl"),
+    m("TAG1-H6 child_hash shifts by 7 (KILL CH the pinned slots: the value doubles into the low bit of the product)",
+      "UInt64(key >> CELL_VAL_SHIFT)", "UInt64(key >> (CELL_VAL_SHIFT - 1))", TRIES, file="src/pl-trie.jl"),
+    m("TAG1-H7 clean_index_key is the identity (KILL HW `clean_index_key(fw) == consTagged(5, TAG_COMPOUND)`, `clean_index_key(consTagged(0, STG_GLOBAL)) == 1`)",
+      "    key = nonFunctorKey(key)\n", "    key = key\n", IDX, file="src/pl-inline.jl"),
+    m("TAG1-H8 clean_index_key keeps a zero key (KILL HW `clean_index_key(UInt64(0)) == 1`, `clean_index_key(consTagged(0, STG_GLOBAL)) == 1`)",
+      "    if key == 0\n        key = word(1)\n    end\n    return key\n", "    return key\n", IDX, file="src/pl-inline.jl"),
 ]

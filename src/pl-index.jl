@@ -119,11 +119,14 @@ is_clean_predicate(def::definition)::Bool =
     (def.flags & (P_DYNAMIC | P_DIRTYREG | P_RELOADING)) == 0
 
 # PORT: pl-index.c hashIndex
-"Map a key to a bucket of `buckets` (a power of two) by Fibonacci hashing (pl-index.c)."
+# (TAG1 C2, swipl-devel bb4ccf71: `key >>= CELL_VAL_SHIFT` first, the 8 mask bits of a cell carry no value; the key is a kernel word, so
+# consecutive integers and atom numbers step by 1 as upstream's. No divergence: no thread, memory or GC state is read.)
+"Map a key to a bucket of `buckets` (a power of two) by Fibonacci hashing, on the key without its cell mask bits (pl-index.c)."
 function hashIndex(key::word, buckets::UInt32)::UInt32
     key_bits = 64
     fib64 = 0x9E3779B97F4A7C15
     shift = key_bits - MSB(buckets)
+    key >>= CELL_VAL_SHIFT                                  # consecutive values step by 1
     key ⊻= (key >> shift)
     return ((fib64 * key) >> shift) % UInt32
 end

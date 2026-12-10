@@ -429,9 +429,11 @@ end
 # ---- CHILDREN (get_child, next_child!, is_leaf_trie_node) ----
 
 # PORT: pl-trie.c child_hash
-"The slot a block with `bits` index bits starts the search for `key` at, 0-based (pl-trie.c)."
+# (TAG1 C2, swipl-devel bb4ccf71: the key is shifted by `CELL_VAL_SHIFT` first. No divergence: a trie key is a kernel word built by
+# `consTagged`, an indirect key's value its handle number in the trie's table: no thread, memory or GC state is read.)
+"The slot a block with `bits` index bits starts the search for `key` at, 0-based (pl-trie.c): the key without its cell mask bits (`CELL_VAL_SHIFT`)."
 @inline child_hash(key::word, bits::Int)::Int =
-    Int((UInt64(key) * 0x9e3779b97f4a7c15) >> (64 - bits))
+    Int((UInt64(key >> CELL_VAL_SHIFT) * 0x9e3779b97f4a7c15) >> (64 - bits))
 
 # PORT: pl-trie.c block_size
 "The bytes upstream's block of `capacity` entries and `index_bits` index bits takes (pl-trie.c `block_size`)."
@@ -1793,7 +1795,9 @@ end
 # PORT: pl-trie.c isRecord
 # DIVERGES: upstream tells a record (a pointer) from an atom or a tagged integer by the low two bits of the word being 0 (an atom
 # and an integer have a nonzero tag there); a record is a slot of `tr.records` here and its word is `index << 2` (index >= 1), so the
-# same test holds. 0 is "no value" and is never asked.
+# same test holds. 0 is "no value" and is never asked. (swipl-devel af9e2e7e, bb4ccf71, tests `(w & 0x7) == 0 && !isAtom(w)`: its records are
+# 8-aligned pointers; this word is `index << 2`, so the 3-bit test would drop every odd slot. The atom, integer and pointer-integer words
+# keep a nonzero tag in the low two bits (TAG_ATOM 5, TAG_INTEGER 3 with either the storage or the variant bit above), so 0x3 stays right.)
 "Whether the node value word `w` is a record (pl-trie.c `isRecord`)."
 @inline isRecord(w::word)::Bool = (w & word(0x3)) == 0
 
