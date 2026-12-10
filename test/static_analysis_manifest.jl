@@ -824,12 +824,14 @@ function _manifest_index(T)
         (LK.unify_thread_id, Tuple{LD, Int, LK.PL_thread_info{T}}, false),
         (LK.THREAD_STATUS_INVALID, Tuple{Int}, true),
         # THR-T3 — the current engine: the task-local slot, PL_set_engine, attach and destroy (src/pl-thread.jl)
-        (LK.GLOBAL_LD, Tuple{}, false), (LK.TLD_set_LD, Tuple{LD}, false), (LK.GET_LD, Tuple{GD}, false),
+        (LK.GLOBAL_LD, Tuple{}, false), (LK.TLD_set_LD, Tuple{LD}, false),
+        (LK.GET_LD, Tuple{GD}, false),
         (LK.PL_thread_self, Tuple{}, false), (LK.PL_current_engine, Tuple{}, false),
         (LK.set_system_thread_id, Tuple{LK.PL_thread_info{T}}, false),
         (LK.detach_engine!, Tuple{LD}, false),
         (LK.PL_set_engine, Tuple{LD, Nothing}, false), (LK.PL_set_engine, Tuple{LD}, false),
-        (LK._PL_switch_engine, Tuple{LD, Nothing}, false), (LK._PL_switch_engine, Tuple{LD}, false),
+        (LK._PL_switch_engine, Tuple{LD, Nothing}, false),
+        (LK._PL_switch_engine, Tuple{LD}, false),
         (LK._PL_reset_engine, Tuple{LD}, false),
         (LK.initialise_thread, Tuple{LK.PL_thread_info{T}}, false),
         (LK.copy_local_data!, Tuple{LD, LD, LK.PL_thread_attr}, false),
@@ -2859,28 +2861,59 @@ function _manifest_index(T)
         (LK._clear_thread_alert!, Tuple{LD}, false),
         (
             LK.cv_timedwait,
-            Tuple{LD, LK.message_queue{T}, Threads.Condition, Union{Nothing, Float64}, Union{Nothing, Float64}},
-            false,
+            Tuple{
+                LD,
+                LK.message_queue{T},
+                Threads.Condition,
+                Union{Nothing, Float64},
+                Union{Nothing, Float64}
+            },
+            false
         ),
         (
             LK.dispatch_cond_wait,
-            Tuple{LD, LK.message_queue{T}, Int, Union{Nothing, Float64}, Union{Nothing, Float64}},
-            false,
+            Tuple{
+                LD,
+                LK.message_queue{T},
+                Int,
+                Union{Nothing, Float64},
+                Union{Nothing, Float64}
+            },
+            false
         ),
         (
             LK.queue_message!,
-            Tuple{LD, LK.message_queue{T}, LK.thread_message{T}, Union{Nothing, Float64}, Union{Nothing, Float64}},
-            false,
+            Tuple{
+                LD,
+                LK.message_queue{T},
+                LK.thread_message{T},
+                Union{Nothing, Float64},
+                Union{Nothing, Float64}
+            },
+            false
         ),
         (
             LK.wait_queue_message,
-            Tuple{LD, Int, LK.message_queue{T}, LK.thread_message{T}, Union{Nothing, Float64}, Union{Nothing, Float64}},
-            false,
+            Tuple{
+                LD,
+                Int,
+                LK.message_queue{T},
+                LK.thread_message{T},
+                Union{Nothing, Float64},
+                Union{Nothing, Float64}
+            },
+            false
         ),
         (
             LK.get_message!,
-            Tuple{LD, LK.message_queue{T}, Int, Union{Nothing, Float64}, Union{Nothing, Float64}},
-            false,
+            Tuple{
+                LD,
+                LK.message_queue{T},
+                Int,
+                Union{Nothing, Float64},
+                Union{Nothing, Float64}
+            },
+            false
         ),
         # BOOTPRED — pl-dict.c: representation, lookup, ordering, creation (src/pl-dict.jl)
         (LK.dict_functor, Tuple{LD, Int}, false),
@@ -6171,11 +6204,15 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._clock_gettime, Tuple{Cint}, false), (LK.WallTime, Tuple{}, false),
     (LK.ThreadCPUTime, Tuple{Int}, false), (LK.getenv3, Tuple{String}, false),
     # THR-QTS — pl-thread.c timespec helpers, in the Float64 fold (src/pl-thread.jl)
-    (LK._timespec_split, Tuple{Float64}, false), (LK.carry_timespec_nanos, Tuple{Float64}, false),
+    (LK._timespec_split, Tuple{Float64}, false),
+    (LK.carry_timespec_nanos, Tuple{Float64}, false),
     (LK.get_current_timespec, Tuple{}, false), (LK.timespec_set_dbl, Tuple{Float64}, false),
-    (LK.timespec_diff, Tuple{Float64, Float64}, false), (LK.timespec_add, Tuple{Float64, Float64}, false),
-    (LK.timespec_sign, Tuple{Float64}, false), (LK.timespec_cmp, Tuple{Float64, Float64}, false),
-    (LK.timespec_msecs, Tuple{Float64}, false), (LK.timespec_add_double, Tuple{Float64, Float64}, false),
+    (LK.timespec_diff, Tuple{Float64, Float64}, false),
+    (LK.timespec_add, Tuple{Float64, Float64}, false),
+    (LK.timespec_sign, Tuple{Float64}, false),
+    (LK.timespec_cmp, Tuple{Float64, Float64}, false),
+    (LK.timespec_msecs, Tuple{Float64}, false),
+    (LK.timespec_add_double, Tuple{Float64, Float64}, false),
     (LK.Pause, Tuple{Float64}, false), (LK.RemoveFile, Tuple{String}, false),
     (LK.text_string, Tuple{LK.PL_chars_t}, false), (LK.ld_statistics, Tuple{}, false),
     (LK._errno_msg, Tuple{String, Int}, false),
