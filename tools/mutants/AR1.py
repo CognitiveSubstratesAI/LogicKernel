@@ -141,7 +141,9 @@ MUTANTS = [
     dict(id="AR1-RA3 init_random: gmp_randinit_mt's default seed differs (EQUIVALENT: seed_random overwrites the state on the next line)", file=A, targets=TR,
          old="_mt_randseed!(ld.random_state, BigInt(5489))",
          new="_mt_randseed!(ld.random_state, BigInt(5490))",
-         equivalent="src/pl-arith.jl:init_random: seed_random() follows at once"),
+         equivalent="src/pl-arith.jl:1617 (init_random): the 5489 seeding is overwritten by seed_random() at 1618 before any draw: seed_random ends in "
+                    "_mt_randseed! on every path (1591 device, 1607 clock), and _mt_randseed! (1496-1515) sets mt[1], mt[2..N] and mt[N+1] without reading "
+                    "the old contents; only an exception escaping seed_from_dev (neither SystemError nor IOError) would leave the 5490 state in place"),
     dict(id="AR1-R4 randseed: mti is 0 after the warm-up (KILL every stream row)", file=A, targets=TR,
          old="mt[MT_N + 1] = UInt32(MT_WARM_UP % MT_N)",
          new="mt[MT_N + 1] = UInt32(0)"),
@@ -154,7 +156,9 @@ MUTANTS = [
     dict(id="AR1-R7 randseed: bit 19936 is not cleared (EQUIVALENT: only the 623 words below bit 19936 are exported into mt[1..N-1])", file=A, targets=TR,
          old="seed1 -= BigInt(1) << 19936",
          new="seed1 -= BigInt(0)",
-         equivalent="src/pl-arith.jl:_mt_randseed!: the export loop reads 623 words, bits 0..19935"),
+         equivalent="src/pl-arith.jl:1501-1510 (_mt_randseed!): seed1 is a local, read after the clrbit only by the export loop at 1507-1510, which takes "
+                    "623 words = bits 0..19935 (the mask 0xffffffff keeps 32 bits per word); bit 19936 is the top bit of a value below 2^19937, and "
+                    "is already stored in mt[1] at 1502, so leaving it set changes nothing that is read"),
     dict(id="AR1-R8 randseed: the last bit never goes to mt[0] bit 31 (KILL the seeds whose mangled value has it: the seed rows)", file=A, targets=TR,
          old="mt[1] = 0x80000000",
          new="mt[1] = UInt32(0)"),
@@ -229,7 +233,9 @@ MUTANTS = [
     dict(id="AR1-R29 seed_from_dev: 17 bytes are needed, not 16 (EQUIVALENT: the device answers its 128 bytes)", file=A, targets=TR,
          old="if rd >= 16",
          new="if rd >= 17",
-         equivalent="src/pl-arith.jl:seed_from_dev: readbytes! fills the 128-byte buffer from a character device"),
+         equivalent="src/pl-arith.jl:1586 (seed_from_dev): the only callers are seed_random 1605 with /dev/urandom and /dev/random; readbytes!(io, buf, 128) "
+                    "reads until 128 bytes or EOF (all=true), and both devices answer 128 bytes, so rd is 128 and never exactly 16 (the "
+                    "two conditions differ only for rd == 16)"),
     dict(id="AR1-R30 randseed: word 1 of mt is exported off by one bit (KILL every stream row)", file=A, targets=TR,
          old="mt[i + 1] = UInt32(seed1 & 0xffffffff)",
          new="mt[i + 1] = UInt32(seed1 & 0x7fffffff)"),
