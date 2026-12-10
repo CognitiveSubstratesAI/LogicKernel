@@ -607,9 +607,11 @@ end
     # measured count (audit D-0736 (1)).
     # c1 STACK (CLAFILE, 2026-12-08): 118 -> 116, DERIVED, not measured: the two owner lines pred:put/1 and pred:put/2 (owner S2a) went when
     # pl-file.jl registered them as the Edinburgh put_code/1,2 aliases (CLAFILE alone measured 144 -> 142 on its base). CI measures the stacked count.
+    # THR stack (THR-A6, 2026-12-10): 116 -> 112, DERIVED 116 - 4 and MEASURED 112 with the generator's own r2_collect in the warm daemon (839 rows, 112 owned, 38 NO OWNER):
+    # the four owner lines pred:message_queue_create/1, message_queue_destroy/1, thread_get_message/2 and thread_send_message/2 (owner TH1) went when THR-T6 registered them.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 116
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 112
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
