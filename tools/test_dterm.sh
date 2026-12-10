@@ -69,8 +69,14 @@ SPEC=(
     'PL_abo''rt_hook'
     'PL_abo''rt_unhook'
     'cleanAbo''rtHooks'
+    'PL_abo''rt_process'
+    'close_on_abo''rt'
+    'abo''rt_sig'
+    '_abo''rt_head'
+    'EXCEPT_ABO''RT'
+    'printCra''shContext'
 )
-SPEC_N=16
+SPEC_N=22
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -297,6 +303,40 @@ refused "D1362-c8: the prefix PL_${ABO}_ alone is not a token" "PL_${ABO}_x"
 D1362LINE="- A \`cleanupInitialiseHooks\`, B \`PL_initialise_hook\`, B \`${PAH}\`, B \`${PAU}\`, B \`${CAH}\`: foreign hook lists, NOT PORTED until FLI1 (brief)."
 allowed "D1362-d1: the real foreign-hook-list line passes" "$D1362LINE"
 refused "D1362-d2: the same line plus the word $CRA" "$D1362LINE $CRA"
+
+# --- D-1367 item 3 (2026-12-10): six more whole tokens (rows "D1367-*") --------------------------------------------------
+# PL_abo''rt_process, close_on_abo''rt, abo''rt_sig, _abo''rt_head, EXCEPT_ABO''RT, printCra''shContext; NOT the head field's
+# longer name without the underscore, no `:`-prefixed bare word, no bare word. (Each token also runs the generic loops above.)
+NPAP='PL_abo''rt_process'; NCOA='close_on_abo''rt'; NASG='abo''rt_sig'; NAHD='_abo''rt_head'; NEXA='EXCEPT_ABO''RT'; NPCC='printCra''shContext'
+allowed "D1367-a1: $NPAP alone on a line" "$NPAP"
+allowed "D1367-a2: $NCOA alone on a line" "$NCOA"
+allowed "D1367-a3: $NASG alone on a line" "$NASG"
+allowed "D1367-a4: $NAHD alone on a line" "$NAHD"
+allowed "D1367-a5: $NEXA alone on a line" "$NEXA"
+allowed "D1367-a6: $NPCC alone on a line" "$NPCC"
+allowed "D1367-a7: $NCOA after a colon (an atom in Julia code)" "sym(:$NCOA)"
+allowed "D1367-a8: $NAHD after a field dot" "LD->fli.$NAHD = x"
+# the bare word and its Julia spellings still refuse; the quoted string entry is the one existing "abo''rt" entry
+refused "D1367-b1: the bare word in Julia code" "x = $ABO(y)"
+refused "D1367-b2: the atom :$ABO" "sym(:$ABO)"
+refused "D1367-b3: the bare word beside a new token" "$NCOA $ABO"
+refused "D1367-b4: the head field without the underscore is not a token" "LD->fli.${ABO}_head"
+refused "D1367-b5: another strong term beside $NEXA" "$NEXA $SEG"
+# a prefix or a suffix identifier character keeps the text: close_on_abo''rt on both sides, one of each for the others
+refused "D1367-c1: x$NCOA" "x$NCOA"
+refused "D1367-c2: ${NCOA}X" "${NCOA}X"
+refused "D1367-c3: _$NCOA" "_$NCOA"
+refused "D1367-c4: ${NCOA}9" "${NCOA}9"
+refused "D1367-c5: x$NPAP" "x$NPAP"
+refused "D1367-c6: ${NPAP}X" "${NPAP}X"
+refused "D1367-c7: x$NASG" "x$NASG"
+refused "D1367-c8: ${NASG}_x" "${NASG}_x"
+refused "D1367-c9: x$NAHD" "x$NAHD"
+refused "D1367-c10: ${NAHD}y" "${NAHD}y"
+refused "D1367-c11: X$NEXA" "X$NEXA"
+refused "D1367-c12: ${NEXA}S" "${NEXA}S"
+refused "D1367-c13: x$NPCC" "x$NPCC"
+refused "D1367-c14: ${NPCC}s" "${NPCC}s"
 
 echo "test_dterm: $pass ok, $fail failed"
 [ "$fail" = 0 ] && [ "$pass" -gt 0 ]

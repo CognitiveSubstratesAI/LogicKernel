@@ -38,6 +38,16 @@ D0164_ALLOW=(
     'PL_abo''rt_hook'
     'PL_abo''rt_unhook'
     'cleanAbo''rtHooks'
+    # 2026-12-10, audit D-1367 item 3 (Q1 token list, class A): six whole upstream identifiers found in the port's
+    # comments and rows (the C function and ATOM names PL_abo''rt_process, close_on_abo''rt, the signal and hook-list
+    # fields abo''rt_sig and _abo''rt_head, the C constant EXCEPT_ABO''RT, the C function printCra''shContext). Whole
+    # tokens only: no bare word, no regex, no substring. The head field's longer name without the underscore is not listed.
+    'PL_abo''rt_process'
+    'close_on_abo''rt'
+    'abo''rt_sig'
+    '_abo''rt_head'
+    'EXCEPT_ABO''RT'
+    'printCra''shContext'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent
