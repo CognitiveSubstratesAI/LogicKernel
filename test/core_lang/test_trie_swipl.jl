@@ -94,7 +94,7 @@ _trx(::Type{T}, name::Symbol, args::T...) where {T} =
 "The variable `n` (a caller's)."
 _trv(::Type{T}, n::Int) where {T} = lk_var(T, UInt64(n))
 "An opaque child key for the number `k`: an atom-tagged word (tagex TAG_ATOM|STG_STATIC), never a variable, attributed-variable or reserved key
-(`update_var_mask` / `is_ground_trie_node` read `tagex(key) = key & 0x1f`: a plain small integer such as 32 or 33 would be TAGEX_VAR / TAGEX_TRIE_ATTVAR)."
+(`update_var_mask` / `is_ground_trie_node` read `tagex(key) = key & TAGEX_MASK`, 0x3f since TAG1: a plain small integer such as 64 or 65 would be TAGEX_VAR / TAGEX_TRIE_ATTVAR)."
 _tk(k::Integer)::UInt64 = LK.consTagged(k, LK.TAG_ATOM | LK.STG_STATIC)
 "The numbered trie variable key `n`."
 _trvar(n::Int) = LK.consTagged(n, LK.TAGEX_VAR)
