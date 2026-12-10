@@ -668,21 +668,30 @@ function is_portable_smallint(ld::PL_local_data, i::Int64)::Bool
 end
 
 # PORT: pl-comp.c is_portable_constant
-# DIVERGES: takes the term, not a word — an atom is `isAtom`; a tagged integer is `isTaggedInt`, and
-# under `portable_vmi` its WORD must survive int32 (`(word)(sword)(int32_t)c == w`; 64-bit, so
-# `SIZEOF_CODE == SIZEOF_WORD`): the integer shifted by LMASK_BITS fits 32 bits, i.e.
-# `PLMINTAGGEDINT32 <= i <= PLMAXTAGGEDINT32` (±2^24; probed, memo § 0.6).
+# DIVERGES: takes the term, not a word — an atom is `isAtom`, a tagged integer `isTaggedInt` — and rebuilds
+# the word upstream holds, `consInt(i)`, to run its test: under `portable_vmi` the word must survive int32
+# (`(word)(sword)(int32_t)(uint32_t)w == w`; 64-bit, so `SIZEOF_CODE == SIZEOF_WORD`). Since TAG1 (upstream
+# bb4ccf71, `LMASK_BITS` 8) the word is `i << 8 | TAG_INTEGER`: it fits int32 for `-2^23 <= i < 2^23`, no longer
+# the ±2^24 of 7 mask bits, and NOT `PLMINTAGGEDINT32 .. PLMAXTAGGEDINT32` (that range stays ±2^24, `term_hash/2`
+# depends on it). A pointer integer (`isPtrInt`; upstream's `isTaggedInt` holds it too) sets the variant bit,
+# inside the low 8 bits, so the test answers the same for it; the kernel has no term that is one. The flag is
+# read from the caller's `ld` (a second thread has its own copy); no cell is held across the call, so a GC
+# moves nothing here.
 """
     is_portable_constant(ld, w) -> Bool
 
 Whether `w` stays the same as an inline code operand, and in 32-bit code under `portable_vmi`
-(pl-comp.c): an atom, or a tagged integer within ±2^24 under the flag, any tagged one without it.
+(pl-comp.c): an atom, or a tagged integer whose word `consInt(i)` fits int32 under the flag
+(`-2^23 <= i < 2^23` with 8 mask bits), any tagged one without it.
 """
 function is_portable_constant(ld::PL_local_data, w)::Bool
     isAtom(w) && return true
     if isTaggedInt(w)
         if truePrologFlag(ld, PLFLAG_PORTABLE_VMI)
-            return PLMINTAGGEDINT32 <= int64_value(w) <= PLMAXTAGGEDINT32
+            cw = consInt(int64_value(w))                    # the word upstream holds
+            c = UInt32(cw & 0xffffffff)                     # uint32_t c = (uint32_t)w
+            i32 = reinterpret(Int32, c)                     # (int32_t)c
+            return reinterpret(word, Int64(i32)) == cw      # (word)(sword)i32 == w
         end
         return true
     end

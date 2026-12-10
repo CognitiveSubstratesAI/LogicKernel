@@ -5034,13 +5034,14 @@ every O_COMPILE_IS functor now gets upstream's own decision.
     compiles as a call.
     (Since ARGINL `compileBodyArg3` emits `B_ARG_CF` and `B_ARG_VF` and no longer throws.)
   * `is_portable_constant` (c:269-290), over the tagged-word rule. Under `portable_vmi` an integer
-    is portable within ±2^24, because its WORD must survive int32.
+    is portable within -2^23 <= i < 2^23 since TAG1 (8 mask bits; ±2^24 with 7, V10.1.20), because its WORD
+    `i << 8 | TAG_INTEGER` must survive int32.
   * pl-data.h's `isAtom` (a symbol, or a kernel-only value, which is a non-text blob) and
     `isTaggedInt` (the tagged range: an `Int64` past it is an indirect in SWI).
 * **The fall-backs, now calls:**
   * `Term = Term`;
   * `==` and `\==` on a void side, a non-portable constant (a compound, a float, a string, an
-    integer past ±2^24 or past the tagged range) or two non-variables;
+    integer outside -2^23 <= i < 2^23 or past the tagged range) or two non-variables;
   * `arg/3` in any shape but `arg(Int, Seen, First)` and `arg(Seen, Seen, First)`;
   * `$call_continuation/1`, `$shift/1` and `$shift_for_copy/1` on anything but a seen variable.
 

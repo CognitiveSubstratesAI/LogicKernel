@@ -1275,8 +1275,14 @@ const _BC_IS_CELLS = [
         _bconj(_bcq(_bv(1)), _bf("=", _bs("a"), _bv(1))),
         "b_unify_vc"
     ),
-    ("= seen = 16777216", _bs("ub13"),
-        _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(16777216))), "b_unify_var"),
+    # portable_vmi: the WORD `i << 8 | TAG_INTEGER` must survive int32 (pl-comp.c is_portable_constant at af9e2e7e,
+    # 8 mask bits): -2^23 <= i < 2^23. Under 7 mask bits (10.1.20) the range was ±2^24, so 2^24-1 was portable.
+    ("= seen = 2^23", _bs("ub13"),
+        _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(8388608))), "b_unify_var"),
+    ("= seen = 2^23-1", _bs("ub17"),
+        _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(8388607))), "b_unify_vc"),
+    ("= seen = 2^24-1", _bs("ub18"),
+        _bconj(_bcq(_bv(1)), _bf("=", _bv(1), _bg(16777215))), "b_unify_var"),
     (
         "= term = term",
         _bf("ub14", _bv(1)),
@@ -1300,10 +1306,12 @@ const _BC_IS_CELLS = [
     ("== var == atom", _bf("eb4", _bv(1)), _bf("==", _bv(1), _bs("a")), "b_eq_vc"),
     ("== atom == var", _bf("eb5", _bv(1)), _bf("==", _bs("a"), _bv(1)), "b_eq_vc"),
     ("== var == []", _bf("eb6", _bv(1)), _bf("==", _bv(1), mk_nil(_B)), "b_eq_vc"),
-    ("== var == 2^24-1", _bf("eb7", _bv(1)), _bf("==", _bv(1), _bg(16777215)), "b_eq_vc"),
-    ("== var == 2^24", _bf("eb8", _bv(1)), _bf("==", _bv(1), _bg(16777216)), ""),
-    ("== var == -2^24", _bf("eb9", _bv(1)), _bf("==", _bv(1), _bg(-16777216)), "b_eq_vc"),
-    ("== var == -2^24-1", _bf("eb10", _bv(1)), _bf("==", _bv(1), _bg(-16777217)), ""),
+    ("== var == 2^23-1", _bf("eb7", _bv(1)), _bf("==", _bv(1), _bg(8388607)), "b_eq_vc"),
+    ("== var == 2^23", _bf("eb8", _bv(1)), _bf("==", _bv(1), _bg(8388608)), ""),
+    ("== var == -2^23", _bf("eb9", _bv(1)), _bf("==", _bv(1), _bg(-8388608)), "b_eq_vc"),
+    ("== var == -2^23-1", _bf("eb10", _bv(1)), _bf("==", _bv(1), _bg(-8388609)), ""),
+    ("== var == 2^24-1", _bf("eb16", _bv(1)), _bf("==", _bv(1), _bg(16777215)), ""),
+    ("== var == -2^24", _bf("eb17", _bv(1)), _bf("==", _bv(1), _bg(-16777216)), ""),
     ("== var == 1.5", _bf("eb11", _bv(1)), _bf("==", _bv(1), _bg(1.5)), ""),
     ("== var == string", _bf("eb12", _bv(1)), _bf("==", _bv(1), _bg("s")), ""),
     ("== var == compound", _bf("eb13", _bv(1)), _bf("==", _bv(1), _bf("f", _bs("a"))), ""),
@@ -1435,7 +1443,7 @@ const _BC_IS_REFUSED = ()
     LK.clearPrologFlagMask!(ld2, LK.PLFLAG_PORTABLE_VMI)
     @test any(
         startswith("b_eq_vc"),
-        _bc_kernel(_bclause(_bf("pv1", _bv(1)), _bf("==", _bv(1), _bg(16777216)); ld=ld2))
+        _bc_kernel(_bclause(_bf("pv1", _bv(1)), _bf("==", _bv(1), _bg(8388608)); ld=ld2))
     )
     # the unifications moved into the head: the testset after this one (V9b)
     if _BC_SWIPL_BIN !== nothing
