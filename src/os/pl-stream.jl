@@ -1627,6 +1627,13 @@ function Srelease(s::IOSTREAM)::Bool
     return Sunreference(s) == 0 && s.erased
 end
 
+# PORT: pl-stream.c Sshare
+# DIVERGES: the kernel is built MULTI_THREADED=OFF (TH1a, D-0716): upstream's body is under `#ifdef O_PLMT` and creates the
+# stream's mutex; a `IOSTREAM` here has none, so there is nothing to create and the answer is upstream's 0. Under a second
+# thread: no second thread runs kernel code (TH1 owns it); under GC: nothing is allocated.
+"Prepare `s` for access from several threads: 0 (pl-stream.c); no mutex in this build, so nothing to do."
+Sshare(s::IOSTREAM)::Int = 0
+
 # ── string I/O (pl-stream.c) ────────────────────────────────────────────────────────────────────
 
 # PORT: pl-stream.c Sfgets
