@@ -358,7 +358,7 @@ jobs:
     name: Static analysis ${{ matrix.shard }}/9
     if: ${{ !startsWith(github.ref_name, 'gate/') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120    # the same STOPGAP as evidence.yml's static_analysis shards
+    timeout-minutes: 180    # Shivaji 2026-12-10 (WF-OK, audit D-1363): 120 -> 180, the same as evidence.yml's static_analysis shards; shard 5/9 hit 120 min in run 48468483903
     permissions:
       contents: read
       actions: write
