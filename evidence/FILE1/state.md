@@ -53,3 +53,30 @@ Scope per D-1382: the uncoded functions of pl-file.c, nothing beyond; cut what a
 - Names are counted by lk_progress.py's `ported_in`; its helper script of this agent: scratchpad ana.py (gone with the session).
 - The lane worktree is ~/code/lk-lane-file1; pin copy of the C: `git -C ~/dev-zone/swipl-devel show 18168e62:src/os/pl-file.c`
   (the checkout's own line numbers are the target's, not the pin's).
+
+## FILE2 agent (2026-12-10) — state at hand-back (context cap)
+- C1 COMMITTED c1a14636e (PL_get_stream_handle, setCloseOnExec, isConsoleStream, markers is_stream_blob/newline_domain_error/put). Callee signatures VERIFIED by reading
+  (PL_put_float(ld,t,Float64), PL_put_atom(ld,t,a::T), PL_unify_stream(ld,t,s), SIO_INPUT is UInt32 as atom_to_newline_mode's flags): test file needed no fix.
+- C2 COMMITTED 96ba3a53c: shareStandardStream, copyStandardStreams (pl-file.jl ~806-870, SNO_MAX; PL_THREAD_* in SWI-Prolog.jl), gc_close_stream, release_stream_ref
+  (NOT CALLED, take stream_ref; helper _stream_ref_text ORIGINAL), pl-stream.c Sshare (=0) and Sgcclose (=S__close), SIO_CLOSE_TRYLOCK/FORCE. Manifest rows for all FILE1
+  functions (test/static_analysis_manifest.jl, block "FILE1 (pl-file.c)" and Sshare/Sgcclose after Srelease). Tests UNRUN in test/files/test_file1_rest.jl.
+- C3 UNCOMMITTED, in the working tree (src/os/pl-file.jl only): wait_for_input/3 = `fdentry`, `_PollFd`, `_POLLIN/_POLLERR/_POLLHUP`, `pl_wait_for_input3_va` (before the
+  "$stream_property" section) + `PL_extension("wait_for_input", 3, ...)` after "seek". TODO before committing: (a) rename local `time` -> `tm` in the float-timeout branch
+  (shadows Base.time); (b) manifest row `(LK.pl_wait_for_input3_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false)` next to the pl_seek4_va row (test/static_analysis_manifest.jl:3102)
+  plus `(LK.fdentry...)` is a struct, none needed; (c) check whether any test/doc lists the registered foreigns (set_end_of_stream grep was not run) ; (d) tests: [] with timeout 0 -> [];
+  `wait_for_input([user_input], R, 0)` (stdin: no data -> []), integer fd list element, partial list -> instantiation_error, `foo` -> type_error(list, foo), file stream -> domain_error(waitable_stream, S)
+  (known difference: swipl accepts), bad timeout atom -> type_error(float, X), timeout 3000000 -> representation_error(timeout) on i*1000 > INT_MAX, 1.0e9 float -> domain_error(timeout, T).
+  Then ONE commit alone (`ADDED: pl-file.c wait_for_input ...`).
+- STILL TO DO after C3: tools/mutants/FILE1.py (copy the format of a neighbour, e.g. tools/mutants/DTERM2.py; TARGETS must list test/files/test_file1_rest.jl AND the files that exercise
+  set_stream (close_on_exec), newline modes, put/1,2 and the stream blob code), then `bash ~/backups/lk-tools/pubscan.sh origin/main..HEAD file1` must read 0/0/0 (NOT RUN yet).
+- BLOCKED / EXCLUDED (reasons): poll (`__WINDOWS__` WSAPoll shim, C 2717-2730: no Linux body); mbsnrtowcs (`#ifndef HAVE_MBSNRTOWCS`, glibc has it); controlWrappedIO (function sets have no `control`,
+  see the NOT PORTED note near pl-file.jl ~3590); set_system_IO (needs sys_io_stream from wip/lane-leftrows23 and dup2) and dieIO (needs closeFiles from leftrows23 and noprotocol from d387): blocked on those refs.
+- DIVERGES sentences (D-1303 (3)): in the code comments: shareStandardStream/copyStandardStreams (second thread: owner's streams shared as they are, a foreign caller gets ldold's user streams; GC: references only),
+  Sshare/Sgcclose, setCloseOnExec, PL_get_stream_handle, wait_for_input (second thread: pollfd array is local; GC: nothing outlives the call).
+- Nothing was run (no Julia, no daemon). Nothing pushed.
+
+## FILE3 agent (2026-12-10)
+- C3 committed (wait_for_input/3; `time` renamed `tm`; manifest row pl_wait_for_input3_va after pl_seek4_va; three testsets in test_file1_rest.jl on real pipes,
+  UNRUN). Registered-foreign list check: test/db/test_boot_image_swipl.jl counts foreign rows of the boot .out still missing; wait_for_input/3 IS a row (.out line 2146,
+  flags 01100000), so `_BI_KERNEL_MISSING_FOREIGN` 148 -> 147 in this commit (DERIVED, not measured; C1/C2 registered no predicate). No other doc/test lists the registered foreigns.
+- Not tested on purpose: [user_input] (readiness depends on the runner's stdin), `infinite` with an empty list (poll would block forever), the EINTR/poll-error path.
