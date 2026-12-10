@@ -1835,3 +1835,71 @@ end
 @testset "compile_trie_node: a POP key of one pop is T_POP, of two T_POPN 2 (white-box; TR4-N2)" begin
     _tr_compile_pop_rows(_TT)
 end
+
+# The children accessors, the write lock and the atom-key refusals (pl-trie.c :515-531, :692-716, the atom-GC family; white-box).
+# `_tr_acc_rows` takes the term type (a term-building helper takes `::Type{T}`).
+function _tr_acc_rows(::Type{T}) where {T}
+    tr, ids = _tr_fan(T, 3)
+    # load_children reads the children word of the node: the root has a block of three (`bid << 1`, no single-child tag)
+    c = LK.load_children(tr, 1)
+    @test c == tr.nodes[1].children && c != 0 && (c & 1) == 0
+    # a leaf has no children
+    @test LK.load_children(tr, ids[1]) == 0
+    # publish_children! stores the word it is given (a single child of id 7 is `(7<<1)|1`) and returns nothing
+    @test LK.publish_children!(tr, ids[2], (7 << 1) | 1) === nothing
+    @test tr.nodes[ids[2]].children == (7 << 1) | 1 && LK.load_children(tr, ids[2]) == (7 << 1) | 1
+    # the write lock: no mutex in this build (upstream's non-O_PLMT `#define lock_children(trie, n) NULL`): the handle is `nothing`,
+    # and unlock_children of it does nothing, for a concurrent trie as for one with chunks
+    m = LK.lock_children(tr, 1)
+    @test m === nothing && LK.unlock_children(m) === nothing
+    tr.flags = LK.TRIE_CONCURRENT
+    @test LK.lock_children(tr, 1) === nothing
+    # the atom-GC family is refused by name, each with its own C name and the step "atom GC family"; nothing is changed
+    function refusal(f)
+        try
+            f()
+            return nothing
+        catch e
+            return e
+        end
+    end
+    rows = (
+        ("acquire_key", () -> LK.acquire_key(UInt64(5))),
+        ("release_key", () -> LK.release_key(UInt64(5))),
+        ("mark_new_key", () -> LK.mark_new_key(UInt64(5))),
+        ("markAtomsInTries", () -> LK.markAtomsInTries()),
+        ("freeZombieTrieChunks", () -> LK.freeZombieTrieChunks()),
+        (
+            "register_trie_clause_atom",
+            () -> LK.register_trie_clause_atom(UInt64(5), nothing),
+        ),
+    )
+    for (name, f) in rows
+        e = refusal(f)
+        @test e isa LK.NotPortedError && startswith(e.what, name * " (pl-trie.c:")
+        @test e isa LK.NotPortedError && e.step == "atom GC family"
+    end
+    # the chunk functions take a chunk; the first chunk of a trie that allocates by chunks
+    tc = LK.trie_create(T)
+    for k in 1:20
+        LK.insert_child(tc, 1, UInt64(100 + k))
+    end
+    ch = tc.chunks
+    @test ch !== nothing
+    for (name, f) in (
+        ("register_chunk_keys", LK.register_chunk_keys),
+        ("release_chunk_keys", LK.release_chunk_keys),
+        ("link_chunk", LK.link_chunk),
+        ("unlink_chunk", LK.unlink_chunk),
+    )
+        e = refusal(() -> f(ch))
+        @test e isa LK.NotPortedError && startswith(e.what, name * " (pl-trie.c:")
+        @test e isa LK.NotPortedError && e.step == "atom GC family"
+    end
+    return nothing
+end
+
+@testset "trie accessors: load/publish children, the no-op write lock, the atom-GC refusals" begin
+    _tr_acc_rows(_TT)
+    _tr_acc_rows(_TW)
+end
