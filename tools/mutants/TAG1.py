@@ -4,7 +4,8 @@
 # `isMarkedOrIndHdr`, `nonFunctorKey`, `CELL_VAL_SHIFT`, the INDIRECT_BM rational rows, `isTaggedIntW` on a pointer integer, `isPtrInt`/`consPtrInt`,
 # `TAGEX_COUNT`/`TAGEX_INDIRECT_MPQ`/`TAGEX_PTRINT`, `MK_ATOM`, the size words `mpz_size_stack`/`mpz_stack_size` (no rational bit). C2 (TAG1-H1..H8: `hashIndex` of
 # src/pl-index.jl, `child_hash` of src/pl-trie.jl, `clean_index_key` of src/pl-inline.jl) is below the C1 rows; C3a (is_portable_constant) is below the
-# C2 rows; the GC comment sites carry no code, so no mutant.
+# C2 rows; C3b (the rational trie key: indirect_tagex, unify_key, compile_trie_node of src/pl-trie.jl; Q1-Q4, TARGETS = the seven trie files) is the last
+# block; the GC comment sites carry no code, so no mutant.
 # Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as THASH1.py): `id`, `file`,
 # `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
 # Each id names its KILL, the testset of test/core_lang/test_words.jl (TW) that must fail (by reading, NOT yet run; no Julia ran for this list):
@@ -178,4 +179,17 @@ MUTANTS = [
       "    isAtom(w) && return true\n    if isTaggedInt(w)\n", "    if isTaggedInt(w)\n", PCT, file="src/pl-comp.jl"),
     m("TAG1-P9 anything else is a portable constant (KILL PC `!is_portable_constant(ld, g(1.5))`, `g(\"s\")`, the compound and `big(2)^70`; BR eb11-eb14)",
       "        return true\n    end\n    return false\nend\n\n# PORT: pl-comp.c PC\n", "        return true\n    end\n    return true\nend\n\n# PORT: pl-comp.c PC\n", PCT, file="src/pl-comp.jl"),
+    # ---- C3b: the rational trie key (RT = the testset "a rational's handle is TAGEX_INDIRECT_MPQ: interning, unify_key, compile_trie_node (TAG1 C3)" of test/core_lang/test_trie_swipl.jl) ----
+    m("TAG1-Q1 indirect_tagex answers TAGEX_INDIRECT_INT for a rational (KILL RT `tagex(handle of 1r3) == TAGEX_INDIRECT_MPQ`, the valTagged row; the unify and compile rows then see an integer's handle)",
+      '    k == NUM_RATIONAL && return TAGEX_INDIRECT_MPQ\n',
+      '', TRIES, file="src/pl-trie.jl"),
+    m('TAG1-Q2 unify_key does not extern a rational key (KILL RT the unify row: g(1r3) against g(1r3) is no longer true, the key falls to the else arm)',
+      '    elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ ||\n        tx == TAGEX_INDIRECT_STRING || tx == TAGEX_INDIRECT_FLOAT\n        v = extern_indirect(st.tr',
+      '    elseif tx == TAGEX_INDIRECT_INT ||\n        tx == TAGEX_INDIRECT_STRING || tx == TAGEX_INDIRECT_FLOAT\n        v = extern_indirect(st.tr', TRIES, file="src/pl-trie.jl"),
+    m('TAG1-Q3 compile_trie_node does not extern a rational key (KILL RT the compile row: `T_MPZ in codes` fails, the key falls to the else arm)',
+      '            elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ ||\n                tx == TAGEX_INDIRECT_STRING || tx == TAGEX_INDIRECT_FLOAT\n',
+      '            elseif tx == TAGEX_INDIRECT_INT ||\n                tx == TAGEX_INDIRECT_STRING || tx == TAGEX_INDIRECT_FLOAT\n', TRIES, file="src/pl-trie.jl"),
+    m('TAG1-Q4 compile_trie_node emits a rational as T_FLOAT: the inner case TAG_INTEGER loses the MPQ (KILL RT the compile row: `T_MPZ in codes` for 1r3)',
+      '                if tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ    # case TAG_INTEGER: both kinds are T_MPZ',
+      '                if tx == TAGEX_INDIRECT_INT    # case TAG_INTEGER: both kinds are T_MPZ', TRIES, file="src/pl-trie.jl"),
 ]
