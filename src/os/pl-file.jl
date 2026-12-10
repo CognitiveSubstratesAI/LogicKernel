@@ -877,6 +877,42 @@ function acquire_stream_ref(gd::PL_global_data, ref::stream_ref)::Nothing
     return nothing
 end
 
+# ORIGINAL: `write_stream_ref`'s text for the AGC warning of `gc_close_stream` (pl-file.c's `write_stream_ref(Serror, aref, 0)`):
+# `<stream>(0x…)` or `<stream>(0x…,0x…)`, the numbers in the table as the `%p`s.
+"The text `<stream>(0x…)` of the stream blob `ref`."
+function _stream_ref_text(ref::stream_ref)::String
+    hex(n::Int) = "0x" * string(n; base = 16)
+    ref.read != 0 && ref.write != 0 && return "<stream>(" * hex(ref.read) * "," * hex(ref.write) * ")"
+    return "<stream>(" * hex(ref.read != 0 ? ref.read : ref.write) * ")"
+end
+
+# PORT: pl-file.c gc_close_stream
+# DIVERGES: NOT CALLED (`stream_blob` has no `release` hook, no atom GC: see the header); `aref` is the blob's `stream_ref` `ref`;
+# `unallocStream(s)` of an erased stream frees nothing (Julia's GC owns the stream: `S__close`/`Srelease` do the same); `Sgcclose` is
+# `S__close` (see it); `Serror` is the `user_error` of `ld`, the warning written by `Sfputs` where upstream's `Sdprintf`
+# and `write_stream_ref` print, the `Slock(Serror)`/`Sunlock(Serror)` pair dropped (no threads); `&PL_local_data` is `ld`.
+"Close the open stream `s` of the unreferenced stream blob `ref` unless it is closed, closing or standard, when the flag `agc_close_streams` is set (pl-file.c)."
+function gc_close_stream(ld::PL_local_data, ref::stream_ref, s::IOSTREAM)::Nothing
+    if s.erased
+        # unallocStream(s): Julia's GC frees it
+    elseif s.magic == SIO_MAGIC && (s.flags & SIO_CLOSING) == 0
+        doit = truePrologFlag(ld, PLFLAG_AGC_CLOSE_STREAMS)
+
+        doit = doit && standardStreamIndexFromStream(ld, s) < 0
+
+        if doit
+            rc = Sgcclose(s, SIO_CLOSE_TRYLOCK)
+
+            serr = Suser_error(ld)
+            if serr !== nothing && s !== serr
+                msg = rc == 0 ? "WARNING: AGC: closed " : "WARNING: AGC: failed to close (locked) "
+                Sfputs(msg * _stream_ref_text(ref) * "\n", serr)
+            end
+        end
+    end
+    return nothing
+end
+
 # PORT: pl-file.c save_stream_ref
 # DIVERGES: NOT CALLED (no `save` hook, no saved states of blobs); `fd` is unused, as upstream; `%p` is the table number (hex, `0x`).
 "Refuse to save the stream blob `ref`: a warning, and false (pl-file.c `save_stream_ref`)."
@@ -894,6 +930,29 @@ end
 # DIVERGES: NOT CALLED (no `load` hook); `fd` is unused and left out, the atom is a term of type `T`.
 "The atom a loaded stream blob becomes: `<saved-stream-ref>` (pl-file.c `load_stream_ref`)."
 load_stream_ref(::PL_local_data{T}) where {T} = mk_sym(T, Symbol("<saved-stream-ref>"))
+
+# PORT: pl-file.c release_stream_ref
+# DIVERGES: NOT CALLED (no `release` hook, no atom GC); `aref` is the blob's `stream_ref` `ref`, its streams found by their table
+# numbers (`_stream_of`: a closed stream has left the table, so only a stream still open is found, as `acquire_stream_ref`'s);
+# `ld` is `&PL_local_data` of `gc_close_stream`. Under a second thread: `Sunreference` is not atomic (TH1 owns that); under GC: references only.
+"Release the references the stream blob `ref` holds, closing a stream left unreferenced (pl-file.c); true."
+function release_stream_ref(ld::PL_local_data, ref::stream_ref)::Bool
+    gd = _query_gd(ld)
+    if ref.read != 0
+        s = _stream_of(gd, ref.read)
+        if s !== nothing && Sunreference(s) == 0
+            gc_close_stream(ld, ref, s)
+        end
+    end
+    if ref.write != 0
+        s = _stream_of(gd, ref.write)
+        if s !== nothing && Sunreference(s) == 0
+            gc_close_stream(ld, ref, s)
+        end
+    end
+
+    return true
+end
 
 # PORT: pl-file.c getStreamContext
 # DIVERGES: the context is the stream's entry in the database's table (`PL_global_data.stream_table`;
@@ -999,6 +1058,65 @@ function restoreStandardStream(ld::PL_local_data, i::Int)::Union{Nothing, IOSTRE
     s !== nothing && (s.position = s.posbuf)
     ld.IO_streams[i + 1] = s
     return s
+end
+
+# PORT: pl-file.h SNO_MAX
+"The highest index among the standard streams (pl-file.h)."
+const SNO_MAX = 5
+
+# PORT: pl-file.c shareStandardStream
+# DIVERGES: upstream's fall-back for a stream that cannot be shared is the process's `Sinput`, `Soutput` or `Serror`; the
+# kernel has no process-wide standard streams (each local data opens its own, `initIO`), so `ldold` supplies them: its
+# `user_input`, `user_output` and `user_error`. `s->mutex` is absent from `IOSTREAM` here (MULTI_THREADED=OFF, TH1a), so `!s->mutex`
+# always holds and `Sshare(s) == 0` is the answer of upstream's owner branch. Under a second thread: the owner's streams are shared
+# as they are, a foreign caller gets the user streams of `ldold`, as upstream's process streams; under GC: nothing is allocated.
+"The stream a new thread gets for standard stream number `i` of `ldold`, whose stream is `s`; `owner`: the caller is the thread of `ldold` (pl-file.c)."
+function shareStandardStream(
+    ldold::PL_local_data, s::Union{Nothing, IOSTREAM}, i::Int, owner::Bool
+)::Union{Nothing, IOSTREAM}
+    if s !== nothing && !(owner && Sshare(s) == 0)      # && !s->mutex: no mutex field
+        if i == SNO_USER_INPUT || i == SNO_CURRENT_INPUT
+            return Suser_input(ldold)                   # Sinput
+        elseif i == SNO_USER_OUTPUT || i == SNO_CURRENT_OUTPUT
+            return Suser_output(ldold)                  # Soutput
+        elseif i == SNO_USER_ERROR
+            return Suser_error(ldold)                   # Serror
+        else
+            return nothing
+        end
+    end
+
+    return s
+end
+
+# PORT: pl-file.c copyStandardStreams
+# DIVERGES: `ld` is the argument for upstream's `GET_LD` (`owner` is whether it is `ldold`); `flags` is the thread's
+# `PL_THREAD_*` attribute flags; `ldnew.IO.stream_type_check` is `ldnew.IO_stream_type_check`. The tail's `Sacquire`s are guarded
+# against a `nothing` user stream (upstream dereferences NULL there). Under a second thread: `ldold`'s streams are read, so the
+# caller must be that thread or `ldold` must be quiescent (TH1 owns the thread start); under GC: references only.
+"Give `ldnew` the standard streams of `ldold`, as `flags` (`PL_THREAD_*`) say, `ld` being the caller's local data (pl-file.c)."
+function copyStandardStreams(
+    ld::PL_local_data, ldnew::PL_local_data, ldold::PL_local_data, flags::Int
+)::Nothing
+    owner = ld === ldold
+    ldnew.IO_stream_type_check = ldold.IO_stream_type_check
+    upto = (flags & PL_THREAD_CUR_STREAMS) != 0 ? SNO_MAX : SNO_USER_ERROR
+
+    for i in 0:upto
+        s = shareStandardStream(ldold, ldold.IO_streams[i + 1], i, owner)
+        s !== nothing && Sacquire(s)
+        ldnew.IO_streams[i + 1] = s
+    end
+
+    if upto == SNO_USER_ERROR
+        scurin = Suser_input(ldnew)
+        scurout = Suser_output(ldnew)
+        ldnew.IO_streams[SNO_CURRENT_INPUT + 1] = scurin        # Scurin = Suser_input
+        ldnew.IO_streams[SNO_CURRENT_OUTPUT + 1] = scurout      # Scurout = Suser_output
+        scurin !== nothing && Sacquire(scurin)
+        scurout !== nothing && Sacquire(scurout)
+    end
+    return nothing
 end
 
 # PORT: pl-file.c freeStream
