@@ -84,3 +84,9 @@ Scope per D-1382: the uncoded functions of pl-file.c, nothing beyond; cut what a
   test_s2a_swipl, test_process_streams_swipl, test_open_close_swipl, test_stream_swipl, test_seek_swipl (set_stream/close_on_exec/newline modes/stream-blob checks; put/1,2 is a
   marker rename only, no mutant). Known gap: `wait_for_input(infinite)` cannot be mutated to timeout 0 and be killed (an empty list or empty pipes would block forever), so no mutant for it.
   FI33 (non-positive float timeout waits forever) hangs on an empty pipe: the battery's timeout is expected to count it killed.
+- pubscan (bash ~/backups/lk-tools/pubscan.sh origin/main..wip/file1 file1, origin/main dae96ac03, 4 commits before this one): the scan: 4 commits, 0 hits in each of its three counts.
+- Commits on wip/file1: c1a14636e (C1), 96ba3a53c (C2), fa09ead47 (C3 wait_for_input/3), baaf9ee07 (tools/mutants/FILE1.py), plus this state commit.
+- UNRUN (all of it): fmt, check, per-file runs on three term types, test_type_discipline, pkgtest_way, the mutant battery, the boot-image count (147 derived).
+  Newly counted by port_check (C -> Julia): PL_get_stream_handle (pl-file.jl:2783), setCloseOnExec (3336), isConsoleStream (575), is_stream_blob (1859), newline_domain_error (1136),
+  put (marker rename), shareStandardStream (876), copyStandardStreams (900), gc_close_stream (715), release_stream_ref (741), wait_for_input (pl_wait_for_input3_va, ~2618) + fdentry;
+  pl-stream.c Sshare (pl-stream.jl:1181), Sgcclose (1195). EXCLUDED/blocked: poll, mbsnrtowcs, controlWrappedIO, set_system_IO, dieIO (reasons above).
