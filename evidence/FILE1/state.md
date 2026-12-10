@@ -80,3 +80,7 @@ Scope per D-1382: the uncoded functions of pl-file.c, nothing beyond; cut what a
   UNRUN). Registered-foreign list check: test/db/test_boot_image_swipl.jl counts foreign rows of the boot .out still missing; wait_for_input/3 IS a row (.out line 2146,
   flags 01100000), so `_BI_KERNEL_MISSING_FOREIGN` 148 -> 147 in this commit (DERIVED, not measured; C1/C2 registered no predicate). No other doc/test lists the registered foreigns.
 - Not tested on purpose: [user_input] (readiness depends on the runner's stdin), `infinite` with an empty list (poll would block forever), the EINTR/poll-error path.
+- tools/mutants/FILE1.py written: 37 mutants (FI1-FI37), every `old` counted to occur exactly once (python check over the file list), TARGETS = test_file1_rest.jl plus
+  test_s2a_swipl, test_process_streams_swipl, test_open_close_swipl, test_stream_swipl, test_seek_swipl (set_stream/close_on_exec/newline modes/stream-blob checks; put/1,2 is a
+  marker rename only, no mutant). Known gap: `wait_for_input(infinite)` cannot be mutated to timeout 0 and be killed (an empty list or empty pipes would block forever), so no mutant for it.
+  FI33 (non-positive float timeout waits forever) hangs on an empty pipe: the battery's timeout is expected to count it killed.
