@@ -636,6 +636,13 @@ function Sset_exception(ld::PL_local_data{T}, s::IOSTREAM, ex::term_t)::Int wher
     return Sset_exception(s, StreamException{T}(r))
 end
 
+# PORT: pl-file.c isConsoleStream
+# DIVERGES (platform): upstream defines the function for `__WINDOWS__` only (the unbound console streams of a GUI
+# application: the output streams, `standardStreamIndexFromStream(s)` 1 or 2); every other platform has
+# `#define isConsoleStream(s) false`, which is the body here. A second thread sees the same constant; nothing is allocated.
+"Whether `s` is a console stream whose errors are ignored: never, off Windows (pl-file.c)."
+isConsoleStream(::IOSTREAM)::Bool = false
+
 # PORT: pl-file.c reportStreamError
 # DIVERGES: no halt state, no console streams (Windows), no timeouts (`SIO_TIMEOUT`); the message of an error without one is "I/O error", where upstream
 # reads `errno` (`MSG_ERRNO`) — a Julia IO's failure carries none.
@@ -1202,8 +1209,9 @@ function _opt_atom(::Type{T}, v)::Union{Nothing, T} where {T}
     return v isa T ? v : nothing
 end
 
-# ORIGINAL (BP2): pl-file.c `newline_domain_error`, a function upstream fix cd67bb35e added to the pin cbf4e189 (a
-# named backport): the culprit of the domain error is a term reference holding the atom.
+# PORT: pl-file.c newline_domain_error
+# The pin cbf4e189 plus upstream fix cd67bb35e (BP2, a named backport): the culprit of the domain error is a term
+# reference holding the atom.
 "Raise `domain_error(newline, Val)` with the message `msg` (empty: none) — the culprit a term reference holding the atom; false (pl-file.c)."
 function newline_domain_error(ld::PL_local_data{T}, val::T, msg::String)::Bool where {T}
     t = PL_new_term_ref(ld)
@@ -1976,7 +1984,9 @@ end
 
 # ── current_input/1, current_output/1, line_count/2, line_position/2, tab/1,2 (pl-file.c) ──────
 
-# ORIGINAL: pl-file.c `is_stream_blob`'s `PL_blob_data(a, NULL, &type); type == &stream_blob`, through `_stream_ref_of`.
+# PORT: pl-file.c is_stream_blob
+# DIVERGES (representation): upstream compares the blob's type with `&stream_blob` (`PL_blob_data(a, NULL, &type)`); here the
+# stream table's entry for the atom decides (`_stream_ref_of`). Same answer: only a stream blob has an entry.
 "Whether the term reference `t` holds a stream blob (pl-file.c `is_stream_blob`)."
 function is_stream_blob(ld::PL_local_data{T}, t::term_t)::Bool where {T}
     a = PL_get_atom(ld, t)
@@ -2428,7 +2438,7 @@ function pl_put_code1_va(
     return put_code(ld, 0, PL__t0) ? FTRUE : FFALSE
 end
 
-# PORT: pl-file.c put2 as pl_put2_va
+# PORT: pl-file.c put as pl_put2_va
 # (PRED_IMPL("put", 2, put2, 0)) — pl-file.c:3505
 "`put(+Stream, +Code)`: write the character `Code` to `Stream`, as `put_code/2` (pl-file.c)."
 function pl_put2_va(
@@ -2437,7 +2447,7 @@ function pl_put2_va(
     return put_code(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
-# PORT: pl-file.c put1 as pl_put1_va
+# PORT: pl-file.c put as pl_put1_va
 # (PRED_IMPL("put", 1, put1, 0)) — pl-file.c:3513
 "`put(+Code)`: write the character `Code` to the current output, as `put_code/1` (pl-file.c)."
 function pl_put1_va(
@@ -2788,6 +2798,13 @@ function term_stream_handle(
     end
     return get_stream_handle(ld, a, flags)
 end
+
+# PORT: pl-file.c PL_get_stream_handle
+# DIVERGES: returns the stream, or `nothing` with the error raised, where upstream writes `*s` and returns a bool; the stream is
+# not locked (no threads: a second thread sees the same stream, there is no lock to take, and the GC never frees a stream here).
+"The stream the term `t` names (a blob or an alias, no pair), or `nothing` with the error raised (pl-file.c)."
+PL_get_stream_handle(ld::PL_local_data, t::term_t)::Union{Nothing, IOSTREAM} =
+    term_stream_handle(ld, t, SH_ERRORS | SH_ALIAS | SH_NOPAIR)
 
 # ORIGINAL: pl-fli.c `PL_put_functor`, which the Julia FLI has not: a fresh variable, then `PL_unify_functor`.
 "Put the compound `name/arity` of fresh arguments into the term reference `t` (pl-fli.c `PL_put_functor`)."
@@ -3336,6 +3353,18 @@ function _PL_permission_error(
     )
 end
 
+# PORT: pl-file.c setCloseOnExec
+# DIVERGES (representation): upstream sets or clears `FD_CLOEXEC` with `fcntl` on `Sfileno(s)` (`SetHandleInformation` on
+# Windows). The stream here has no descriptor of its own (`_std_fileno` knows the three standard streams only, no `fcntl` in
+# the kernel), so the `Sfileno(s) < 0` branch is the answer for every stream: upstream's own
+# `permission_error(close_on_exec, stream, S)`. Pure on the stream and the term; a second thread or the GC changes nothing.
+"Set the close-on-exec flag of `s` to `val`; `stream` is the user's term, the culprit of the error (pl-file.c)."
+function setCloseOnExec(
+    ld::PL_local_data, s::IOSTREAM, stream::term_t, val::Bool
+)::Bool
+    return _PL_permission_error(ld, :close_on_exec, :stream, stream)    # Sfileno(s) < 0
+end
+
 # ORIGINAL: pl-prologflag.c `atom_to_unicode_atoms_ex`'s `domain_error(unicode_atoms, V)` checks, for the
 # modes `set_stream/2` sets. `nfc` needs the unicode normalisation hook (`ensure_unicode_normalize_hook`, F1's
 # flags) and is REFUSED (`NotPortedError`), as `open/4`'s `unicode_atoms` option is.
@@ -3548,7 +3577,7 @@ function set_stream(
         val = PL_get_stdbool_ex(ld, a)
         val === nothing && return false
 
-        return _PL_permission_error(ld, :close_on_exec, :stream, stream)    # Sfileno(s) < 0
+        return setCloseOnExec(ld, s, stream, val)
     end
     return false                                    # assert(0)
 end
