@@ -129,7 +129,8 @@ end
         # pairs equal under Julia's `==` or in text, which must stay apart
         pairs = [
             (_dg(1), _dg(1.0)), (mk_nil(_D), _ds("[]")), (_dg("abc"), _ds(:abc)),
-            (_dg(-0.0), _dg(0.0)), (_dg(2^56 - 1), _dg(2^56)),
+            (_dg(-0.0), _dg(0.0)), (_dg(2^55 - 1), _dg(2^55)),
+            (_dg(2^56 - 1), _dg(2^56)),
             (_dg(big(2)^70), _dg(2.0^70)),
             (_dg(Rational{BigInt}(1 // 3)), _dg(1 / 3)), (_dg(true), _dg(1)),
             (_dg([1.0]), _dg(1.0)), (_dg(""), _ds(""))
