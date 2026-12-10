@@ -28,9 +28,9 @@
 # DIVERGES (audit D-0453 Q5, owner TR1): the kernel has no atom reference counts and no atom garbage collector (atoms live
 # for ever), so `acquire_key`, `release_key`, `mark_new_key`, `register_chunk_keys`, `release_chunk_keys`, `markAtomsInTries`,
 # `freeZombieTrieChunks` and the global chunk list (`link_chunk`, `unlink_chunk`, `gprev`, `gnext`, CHUNK_ZOMBIE handling)
-# are left out: the chunk bookkeeping that stays (`used`, `live`, `free`, `nfree`, `sweep_at`, `bytes`) is what the free-list
+# are not called (each is present as a refusal by name, at the end of this file): the chunk bookkeeping that stays (`used`, `live`, `free`, `nfree`, `sweep_at`, `bytes`) is what the free-list
 # discipline and the sizes the oracle observes (`stat_trie`) need. No write locking: `lock_children` and `unlock_children`
-# are left out (single-threaded, owner TH1); the TRIE_CONCURRENT flag is kept because it decides how nodes are allocated
+# are no-ops (single-threaded, owner TH1); the TRIE_CONCURRENT flag is kept because it decides how nodes are allocated
 # (individually, no chunks: `trie_new/1` sets it) and whether a replaced block lingers (`trie.lingering`).
 # Refused by name: O_PLMT regions (owner TH1). TAB1 batch 3 ported `trie_discard_nodes` (tabling calls it on every completed table) and with it
 # `trie_restore_nodes` (`get_trie_nodes` restores a discarded trie by running its clause). The compiled clause is TR4's
@@ -3781,6 +3781,99 @@ function set_trie_clause_general_undefined(cl::Clause{T})::Nothing where {T}
     end
     return nothing
 end
+
+# ---- THE CHILDREN ACCESSORS AND THE WRITE LOCK (pl-trie.c :515-531, :692-716 at 18168e62) ----
+
+# PORT: pl-trie.c load_children
+# DIVERGES: the node is named by its id in `tr.nodes`; no `MEMORY_ACQUIRE()` (one thread; a second thread would need the
+# acquire/release pair around `children`, owner TH1; the garbage collector replaces the lingering-block reclamation).
+"The children word of node `nid` (pl-trie.c `load_children`)."
+load_children(tr::trie, nid::Int)::Int = tr.nodes[nid].children
+
+# PORT: pl-trie.c publish_children
+# DIVERGES: as `load_children`: no `MEMORY_RELEASE()`.
+"Store the children word `c` in node `nid` (pl-trie.c `publish_children`)."
+function publish_children!(tr::trie, nid::Int, c::Int)::Nothing
+    tr.nodes[nid].children = c
+    return nothing
+end
+
+# PORT: pl-trie.c lock_children
+# DIVERGES: no write locking (one thread, owner TH1): upstream's non-`O_PLMT` build takes `#define lock_children(trie, n) NULL`
+# and so does this: no stripe mutex (`GD->tries.stripes`), the lock handle is `nothing`.
+"The write lock of node `nid`'s children: `nothing`, there is no mutex (pl-trie.c `lock_children`)."
+lock_children(tr::trie, nid::Int)::Nothing = nothing
+
+# PORT: pl-trie.c unlock_children
+# DIVERGES: as `lock_children`: upstream's non-`O_PLMT` `#define unlock_children(m) (void)(m)`.
+"Release the lock handle `m` of `lock_children` (pl-trie.c `unlock_children`): nothing to release."
+unlock_children(m::Nothing)::Nothing = nothing
+
+# ---- THE ATOM-KEY BOOKKEEPING, REFUSED BY NAME (pl-trie.c at 18168e62) ----
+# The atoms of a trie's keys and of a trie's clause are reference counted upstream so the atom garbage collector keeps them
+# (`acquire_key`/`release_key`, the per-chunk registration and the global chunk list the collector walks). The kernel has no atom
+# reference counts and no atom GC (PL_register_atom is refused by name, src/pl-fli.jl), so each of these raises the named refusal and
+# no ported function calls them: the lifetime they guard is the garbage collector's here.
+
+"Raise the named refusal of the atom-GC function `what` of pl-trie.c."
+_trie_atom_gc_refused(what::String)::Union{} =
+    throw(NotPortedError{word}(word(0), what, "atom GC family"))
+
+# PORT: pl-trie.c acquire_key
+# DIVERGES: refused by name (atom GC family, see above).
+"Raise the named refusal of `acquire_key` (pl-trie.c:222)."
+acquire_key(key::word)::Nothing = _trie_atom_gc_refused("acquire_key (pl-trie.c:222)")
+
+# PORT: pl-trie.c release_key
+# DIVERGES: refused by name (atom GC family, see above).
+"Raise the named refusal of `release_key` (pl-trie.c:228)."
+release_key(key::word)::Nothing = _trie_atom_gc_refused("release_key (pl-trie.c:228)")
+
+# PORT: pl-trie.c mark_new_key
+# DIVERGES: refused by name (atom GC family, see above).
+"Raise the named refusal of `mark_new_key` (pl-trie.c)."
+mark_new_key(key::word)::Nothing = _trie_atom_gc_refused("mark_new_key (pl-trie.c:1135)")
+
+# PORT: pl-trie.c register_chunk_keys
+# DIVERGES: refused by name (atom GC family, see above).
+"Raise the named refusal of `register_chunk_keys` (pl-trie.c)."
+register_chunk_keys(c::trie_node_chunk)::Nothing =
+    _trie_atom_gc_refused("register_chunk_keys (pl-trie.c:1319)")
+
+# PORT: pl-trie.c release_chunk_keys
+# DIVERGES: refused by name (atom GC family, see above).
+"Raise the named refusal of `release_chunk_keys` (pl-trie.c)."
+release_chunk_keys(c::trie_node_chunk)::Nothing =
+    _trie_atom_gc_refused("release_chunk_keys (pl-trie.c:1205)")
+
+# PORT: pl-trie.c link_chunk
+# DIVERGES: refused by name: the global chunk list (`gprev`/`gnext`) exists for the atom GC's walk (see above).
+"Raise the named refusal of `link_chunk` (pl-trie.c)."
+link_chunk(c::trie_node_chunk)::Nothing =
+    _trie_atom_gc_refused("link_chunk (pl-trie.c:1014)")
+
+# PORT: pl-trie.c unlink_chunk
+# DIVERGES: refused by name, as `link_chunk`.
+"Raise the named refusal of `unlink_chunk` (pl-trie.c)."
+unlink_chunk(c::trie_node_chunk)::Nothing =
+    _trie_atom_gc_refused("unlink_chunk (pl-trie.c:1025)")
+
+# PORT: pl-trie.c markAtomsInTries
+# DIVERGES: refused by name: the atom GC's mark phase (see above).
+"Raise the named refusal of `markAtomsInTries` (pl-trie.c)."
+markAtomsInTries()::Nothing = _trie_atom_gc_refused("markAtomsInTries (pl-trie.c:1338)")
+
+# PORT: pl-trie.c freeZombieTrieChunks
+# DIVERGES: refused by name: the chunks of a destroyed trie wait for the atom GC's sweep upstream (see above).
+"Raise the named refusal of `freeZombieTrieChunks` (pl-trie.c)."
+freeZombieTrieChunks()::Nothing =
+    _trie_atom_gc_refused("freeZombieTrieChunks (pl-trie.c:1377)")
+
+# PORT: pl-trie.c register_trie_clause_atom
+# DIVERGES: refused by name: it registers an atom of the compiled clause (`PL_register_atom`, see above).
+"Raise the named refusal of `register_trie_clause_atom` (pl-trie.c)."
+register_trie_clause_atom(a::word, ctx::Nothing)::Nothing =
+    _trie_atom_gc_refused("register_trie_clause_atom (pl-trie.c:5063)")
 
 # PORT: pl-trie.c BeginPredDefs as PL_predicates_from_trie
 # DIVERGES: the entries TR1, TR2 and TR4 port (`$trie_compile/2`; `trie_gen_compiled/2,3` are no foreign predicates: their supervisor
