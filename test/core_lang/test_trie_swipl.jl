@@ -1856,3 +1856,56 @@ end
     end
     @test LK.child_hash(LK.consTagged(78, LK.TAG_ATOM | LK.STG_STATIC), 6) != 37
 end
+
+# ---- TAG1 C3: a rational's handle is TAGEX_INDIRECT_MPQ (swipl-devel bb4ccf71; pl-indirect.c create_indirect af9e2e7e:321 `tagex(val)`) ----
+# Upstream's rational is an indirect of the integer tag WITH the variant bit (KIND_MPQ), so its handle's tagex is not an integer's; the keys
+# meet unify_key (pl-trie.c:3287-3290) and compile_trie_node (:5033-5043, `case TAG_INTEGER` for both: T_MPZ) as one more case.
+function _tr_rational_rows(::Type{T}) where {T}
+    q13 = lk_gnd(T, Rational{BigInt}(1, 3))
+    big = lk_gnd(T, BigInt(2)^100)
+    tab = LK.new_indirect_table(T)
+    @test LK.indirect_tagex(q13) == LK.TAGEX_INDIRECT_MPQ && LK.indirect_tagex(big) == LK.TAGEX_INDIRECT_INT
+    hq = LK.intern_indirect(tab, q13, true)
+    @test LK.tagex(hq) == LK.TAGEX_INDIRECT_MPQ && LK.valTagged(hq) == 1
+    @test LK.tagex(hq) != LK.TAGEX_INDIRECT_INT
+    hb = LK.intern_indirect(tab, big, true)
+    @test LK.tagex(hb) == LK.TAGEX_INDIRECT_INT && LK.valTagged(hb) == 2
+    hq2 = LK.intern_indirect(tab, lk_gnd(T, Rational{BigInt}(2, 3)), true)
+    @test LK.tagex(hq2) == LK.TAGEX_INDIRECT_MPQ && LK.valTagged(hq2) == 3
+    # an equal copy is the same handle, found without `create`
+    @test LK.intern_indirect(tab, lk_gnd(T, Rational{BigInt}(1, 3)), true) == hq &&
+        LK.intern_indirect(tab, lk_gnd(T, Rational{BigInt}(1, 3)), false) == hq &&
+        length(tab.values) == 3
+    @test lk_eq(LK.extern_indirect(tab, hq), q13)
+
+    # unify_key: the rational key is compared with the rational of the term: 1r3 and 2r3 do not unify, 1r3 and 1r3 do
+    g(q) = _trx(T, :g, lk_gnd(T, q))
+    gd, ld, t = _tr_engine(
+        T,
+        T[
+            g(Rational{BigInt}(1, 3)), g(Rational{BigInt}(2, 3)), g(Rational{BigInt}(1, 3))
+        ]
+    )
+    tr = LK.trie_create(T)
+    rc, nid = LK.trie_lookup_abstract(ld, tr, 0, -(t + 1), true, nothing, nothing)
+    @test rc == 1 && nid != 0 && LK.tagex(tr.nodes[nid].key) == LK.TAGEX_INDIRECT_MPQ
+    @test LK.unify_trie_term(ld, tr, nid, t + 1) == (false, 0)
+    @test LK.unify_trie_term(ld, tr, nid, t + 2) == (true, 0)
+
+    # compile_trie_node: the key is T_MPZ with the literal (the same case as a big integer's), not "no trie key"
+    gd2, ld2, _ = _tr_engine(T, T[lk_sym(T, :k)])
+    trc = LK.trie_create(T)
+    h = LK.trie_intern_indirect(trc, q13, true)
+    @test LK.tagex(h) == LK.TAGEX_INDIRECT_MPQ
+    a = LK.insert_child(trc, 1, h)
+    trc.nodes[a].value = UInt64(5)
+    trc.nodes[a].flags |= LK.TN_PRIMARY
+    trc.value_count = 1
+    codes = copy(_tr_compile_codes(gd2, ld2, T, trc))
+    @test LK.T_MPZ in codes && LK.I_EXIT in codes
+    return nothing
+end
+
+@testset "a rational's handle is TAGEX_INDIRECT_MPQ: interning, unify_key, compile_trie_node (TAG1 C3)" begin
+    _tr_rational_rows(lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}}))
+end

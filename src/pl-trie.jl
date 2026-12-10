@@ -1164,12 +1164,15 @@ function destroy_indirect_table(tr::trie{T})::Nothing where {T}
     return nothing
 end
 
-# ORIGINAL: upstream's handle takes the `tagex` of the indirect it was created from (pl-indirect.c `create_indirect`: TAGEX_INDIRECT_FLOAT,
-# _INT or _STRING); the value is a term-interface value, whose kind says which.
-"The extended tag of the handle of the indirect value `v`: float, string, else integer (pl-indirect.c `create_indirect`)."
+# ORIGINAL: upstream's handle takes the `tagex` of the indirect it was created from (pl-indirect.c `create_indirect` af9e2e7e:321,
+# `consTagged(index, tagex(val))`: TAGEX_INDIRECT_FLOAT, _INT, _MPQ since bb4ccf71, or _STRING); the value is a term-interface value,
+# whose kind says which: a rational has the variant bit's kind, an integer past the tagged range the integer's. No second thread or
+# GC state is read: the answer is a function of `v` alone.
+"The extended tag of the handle of the indirect value `v`: float, string, rational, else integer (pl-indirect.c `create_indirect`)."
 function indirect_tagex(v::T)::word where {T}
     k = number_kind(v)
     k == NUM_FLOAT && return TAGEX_INDIRECT_FLOAT
+    k == NUM_RATIONAL && return TAGEX_INDIRECT_MPQ
     k == NUM_STRING && return TAGEX_INDIRECT_STRING
     return TAGEX_INDIRECT_INT
 end
@@ -2029,8 +2032,8 @@ end
 # by `unify_ptrs_cells` (a Bool); `assignAttVar` takes the dereferenced location `(k, w, p)`; the table case (`TRIE_ISTABLE`,
 # `TrailAssignment` of the cell) is ported as upstream and reached from TB1 on (an attributed variable met by an atom or integer key is
 # bound by `bindConst`, which wakes it as `h_const` does);
-# an indirect key is `extern_indirect` of the trie's table, written by `_vword_at!` in write mode and unified by `_unify_const_loc`
-# in read mode (upstream compares `equalIndirect`); the first occurrence of a variable in read mode records the dereferenced cell
+# an indirect key (TAGEX_INDIRECT_INT, _MPQ since bb4ccf71, _STRING, _FLOAT: af9e2e7e:3287-3290) is `extern_indirect` of the
+# trie's table, written by `_vword_at!` in write mode and unified by `_unify_const_loc` in read mode (upstream compares `equalIndirect`); the first occurrence of a variable in read mode records the dereferenced cell
 # where it is one, so that a later write-mode `makeRefG` has a global position.
 """
     unify_key(ld, st, key) -> boolex_t
@@ -2101,8 +2104,8 @@ function unify_key(ld::PL_local_data{T}, st::ukey_state{T}, key::word)::boolex_t
                 unify_ptrs_cells(ld, p, st.vars[index]) || return BOOLEX_FALSE
             end
         end
-    elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_STRING ||
-        tx == TAGEX_INDIRECT_FLOAT
+    elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ ||
+        tx == TAGEX_INDIRECT_STRING || tx == TAGEX_INDIRECT_FLOAT
         v = extern_indirect(st.tr.indirects::indirect_table{T}, key)
         if st.write
             _vword_at!(ld, v, p)
@@ -3522,7 +3525,8 @@ end
 
 # PORT: pl-trie.c compile_trie_node
 # DIVERGES: the node is its id `n` in `st.tr` (the root is 1) and `goto next` is the `while` loop; an indirect key's value is
-# `extern_indirect` of the trie's table, the operand its literal index (upstream inlines the header and data, :4925-4955); a
+# `extern_indirect` of the trie's table, the operand its literal index (upstream inlines the header and data, :4925-4955; the keys
+# TAGEX_INDIRECT_INT and _MPQ share its `case TAG_INTEGER`: T_MPZ, af9e2e7e:5033-5043); a
 # conditional answer (`answer_is_conditional`, pl-tabling.c, TB4) gets `T_DELAY` with the node's handle `trie_node_handle(tr, n)`
 # for upstream's `ptr2code(n)`.
 "Compile the node `n` of the trie and everything below it (pl-trie.c `compile_trie_node`)."
@@ -3574,11 +3578,11 @@ function compile_trie_node(
                     end
                     add_vmi_d!(st, c, code(index))
                 end
-            elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_STRING ||
-                tx == TAGEX_INDIRECT_FLOAT
+            elseif tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ ||
+                tx == TAGEX_INDIRECT_STRING || tx == TAGEX_INDIRECT_FLOAT
                 v = extern_indirect(tr.indirects::indirect_table{T}, key)
                 lit = add_literal!(st, v)
-                if tx == TAGEX_INDIRECT_INT
+                if tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ    # case TAG_INTEGER: both kinds are T_MPZ
                     if st.try_
                         add_vmi_else_d!(st, T_TRY_MPZ, lit)
                     else
