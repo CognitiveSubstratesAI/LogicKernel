@@ -223,6 +223,19 @@ class Batteries(unittest.TestCase):
         self.assertEqual(rc, 0, js)
         self.assertTrue(json.loads(js)["landable"])
 
+    def test_json_with_an_older_failed_run_of_the_same_workflow_at_the_sha(self):
+        # the rerun of a failed CI run leaves two runs of one (workflow, branch) at the SHA: --json must still serialise
+        w = World(self)
+        w.commit("tools/t.txt", "x\n", "tools only")
+        w.other_run("CI", conclusion="failure")
+        w.other_run("CI", conclusion="success")
+        w.runs[-1]["created_at"] = "2026-11-18T11:00:00Z"
+        rc, js = w.run("--no-landing", "--json")
+        self.assertEqual(rc, 0, js)
+        older = json.loads(js)["older"]
+        self.assertEqual(list(older), ["CI @ gate/x"])
+        self.assertRegex(older["CI @ gate/x"][0], r"^\d+ failure$")
+
     def test_survivor_blocks_and_has_no_owner_first(self):
         w = World(self)
         w.commit("tools/t.txt", "x\n", "tools only")

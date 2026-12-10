@@ -770,16 +770,17 @@ def build(api, sha, base, gate_set, eqs, ledger, root):
     latest = {}
     for r in sorted(runs, key=lambda r: r.get("created_at", "")):
         latest[(r["name"], r.get("head_branch"))] = r
-    res["older"] = {}
+    older = {}
     for r in runs:
         k = (r["name"], r.get("head_branch"))
         if latest[k]["id"] != r["id"]:
-            res["older"].setdefault(k, []).append("%s %s" % (r["id"], r.get("conclusion") or r.get("status")))
+            older.setdefault(k, []).append("%s %s" % (r["id"], r.get("conclusion") or r.get("status")))
+    res["older"] = {"%s @ %s" % (n, br): v for (n, br), v in older.items()}  # str keys: --json must serialise this
     for (name, branch), r in sorted(latest.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
         if name == "Mutation battery" and (branch or "").startswith("mutants/"):
             b = read_battery(api, r)
             b["name"] = branch[len("mutants/"):]
-            b["older"] = res["older"].get((name, branch), [])
+            b["older"] = older.get((name, branch), [])
             res["batteries"].append(b)
         else:
             res["other"].append({"name": name, "branch": branch, "run": r["id"], "status": r.get("status"),
