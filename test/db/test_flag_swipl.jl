@@ -4,7 +4,7 @@
 #   * Every answer line is swipl's, PINNED (the pin's swipl 10.1.20, one run of the driver below over the same program); with `swipl` on PATH the
 #     live answers are compared with the pins too. `current_flag/1` (pl-flag.c `pl_current_flag`) is not ported on this line (src/pl-flag.jl: not wanted
 #     yet), so the rows that enumerate it (the old fg21-fg26) are left out; the other ids keep their numbers.
-#   * The kernel's integers: V_INTEGER holds every Int64 where upstream's is the tagged range (+-2^56): fg18/fg19, fg28-fg31 pin the pin's
+#   * The kernel's integers: V_INTEGER holds every Int64 where upstream's is the tagged range (+-2^55, 8 mask bits): fg18/fg19, fg28-fg31 pin the pin's
 #     `representation_error(int64_t)` at the boundary.
 #   * The LK-ONLY testset states what only the kernel can: the table (`gd.flags_table`) and the type each flag holds.
 using Test, LogicKernel
@@ -107,10 +107,10 @@ const _FG_CASES = [
         "fg27",
         raw"set_flag(fg_k27, 1), set_flag(fg_k27, 2.0), set_flag(fg_k27, b), get_flag(fg_k27, R)"
     ),
-    ("fg28", raw"set_flag(fg_k28, 72057594037927935), get_flag(fg_k28, R)"),
-    ("fg29", raw"set_flag(fg_k29, 72057594037927936)"),
-    ("fg30", raw"set_flag(fg_k30, -72057594037927936), get_flag(fg_k30, R)"),
-    ("fg31", raw"set_flag(fg_k31, -72057594037927937)")
+    ("fg28", raw"set_flag(fg_k28, 36028797018963967), get_flag(fg_k28, R)"),
+    ("fg29", raw"set_flag(fg_k29, 36028797018963968)"),
+    ("fg30", raw"set_flag(fg_k30, -36028797018963968), get_flag(fg_k30, R)"),
+    ("fg31", raw"set_flag(fg_k31, -36028797018963969)")
 ]
 
 # the answers the pin's swipl gives: the driver's first line, then one line per case
@@ -138,9 +138,9 @@ const _FG_PINNED = [
     "t_fg19 c[116,95,102,103,49,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
     "t_fg20 c[116,95,102,103,50,48]/1(nil)",
     "t_fg27 c[116,95,102,103,50,55]/1(a[98])",
-    "t_fg28 c[116,95,102,103,50,56]/1(i72057594037927935)",
+    "t_fg28 c[116,95,102,103,50,56]/1(i36028797018963967)",
     "t_fg29 c[116,95,102,103,50,57]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))",
-    "t_fg30 c[116,95,102,103,51,48]/1(i-72057594037927936)",
+    "t_fg30 c[116,95,102,103,51,48]/1(i-36028797018963968)",
     "t_fg31 c[116,95,102,103,51,49]/1(c[114,97,105,115,101,100]/1(c[114,101,112,114,101,115,101,110,116,97,116,105,111,110,95,101,114,114,111,114]/1(a[105,110,116,54,52,95,116])))"
     # PINS-END
 ]
@@ -239,8 +239,8 @@ end
         "w_atm(R) :- set_flag(fgw_a, abc), R = ok.\n" *
         "w_flt(R) :- set_flag(fgw_a, 2.5), R = ok.\n" *
         "w_err(R) :- catch(set_flag(fgw_a, f(x)), error(_, _), R = ok).\n" *
-        "w_big(R) :- catch(set_flag(fgw_a, 72057594037927936), error(_, _), R = ok).\n" *
-        "w_max(R) :- set_flag(fgw_a, 72057594037927935), R = ok.\n" *
+        "w_big(R) :- catch(set_flag(fgw_a, 36028797018963968), error(_, _), R = ok).\n" *
+        "w_max(R) :- set_flag(fgw_a, 36028797018963967), R = ok.\n" *
         "w_fun(R) :- set_flag(fgw_f(1, 2), 1), R = ok.\n"
     )
     gd = LK.PL_global_data{_FG}()

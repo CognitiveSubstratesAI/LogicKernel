@@ -89,8 +89,8 @@ end
 # PORT: pl-flag.c set_flag as _set_flag_number
 # DIVERGES: the `else if ( PL_get_number(value, &n) )` and the `type_error:` arms of upstream's `set_flag`, over the pooled number
 # `n` of the caller. The kernel's `V_INTEGER` holds every `Int64` (src/pl-gmp.jl) where the C `V_INTEGER` is the tagged range
-# (`PLMINTAGGEDINT..PLMAXTAGGEDINT`, +-2^56), the rest being `V_MPZ`: an `Int64` outside the tagged range takes the `V_MPZ` arm
-# (`representation_error(int64_t)`, the pin's answer at 2^56, -2^56-1 and the `Int64` limits).
+# (`PLMINTAGGEDINT..PLMAXTAGGEDINT`, +-2^55, 8 mask bits), the rest being `V_MPZ`: an `Int64` outside the tagged range takes the `V_MPZ` arm
+# (`representation_error(int64_t)`, the answer at 2^55, -2^55-1 and the `Int64` limits).
 "The number and error arms of `set_flag/2` on the flag `f` and the pooled number `n` (pl-flag.c)."
 function _set_flag_number(
     ld::PL_local_data{T}, f::flag{T}, value::term_t, n::number
