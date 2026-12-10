@@ -3965,6 +3965,7 @@ function _manifest_index(T)
             false
         ),
         (LK.pl_seek4_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_wait_for_input3_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (
             LK.pl_set_end_of_stream1_va,
             Tuple{LD, Int64, Int64, LK.foreign_context{T}},
