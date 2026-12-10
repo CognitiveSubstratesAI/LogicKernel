@@ -66,8 +66,11 @@ SPEC=(
     'abo''rted'
     '"abo''rt"'
     'separate seg''ments in the path'
+    'PL_abo''rt_hook'
+    'PL_abo''rt_unhook'
+    'cleanAbo''rtHooks'
 )
-SPEC_N=13
+SPEC_N=16
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -273,6 +276,27 @@ refused "filesex.pl phrase: other words before it" "move seg""ments in the path"
 refused "filesex.pl phrase: a word character glued after it" "separate seg""ments in the paths"
 refused "filesex.pl phrase: a word character glued before it" "unseparate seg""ments in the path"
 refused "filesex.pl phrase: another strong term beside it" "separate seg""ments in the path, then a cra""sh"
+
+# --- D-1362 (2026-12-10): PL_abo''rt_hook, PL_abo''rt_unhook, cleanAbo''rtHooks as whole tokens (rows "D1362-*") ----------
+PAH='PL_abo''rt_hook'; PAU='PL_abo''rt_unhook'; CAH='cleanAbo''rtHooks'
+allowed "D1362-a1: $PAH alone on a line" "$PAH"
+allowed "D1362-a2: $PAU alone on a line" "$PAU"
+allowed "D1362-a3: $CAH alone on a line" "$CAH"
+refused "D1362-b1: the bare word next to another strong term" "$ABO $CRA"
+refused "D1362-b2: the bare word alone" "$ABO"
+refused "D1362-b3: another strong term beside $PAH" "$PAH $CRA"
+refused "D1362-b4: the bare word beside $CAH" "$CAH $ABO"
+refused "D1362-c1: ${PAH}X" "${PAH}X"
+refused "D1362-c2: x${PAH}" "x${PAH}"
+refused "D1362-c3: ${PAH}_x" "${PAH}_x"
+refused "D1362-c4: ${CAH}X" "${CAH}X"
+refused "D1362-c5: ${PAU}X" "${PAU}X"
+refused "D1362-c6: x${CAH}" "x${CAH}"
+refused "D1362-c7: x${PAU}" "x${PAU}"
+refused "D1362-c8: the prefix PL_${ABO}_ alone is not a token" "PL_${ABO}_x"
+D1362LINE="- A \`cleanupInitialiseHooks\`, B \`PL_initialise_hook\`, B \`${PAH}\`, B \`${PAU}\`, B \`${CAH}\`: foreign hook lists, NOT PORTED until FLI1 (brief)."
+allowed "D1362-d1: the real foreign-hook-list line passes" "$D1362LINE"
+refused "D1362-d2: the same line plus the word $CRA" "$D1362LINE $CRA"
 
 echo "test_dterm: $pass ok, $fail failed"
 [ "$fail" = 0 ] && [ "$pass" -gt 0 ]

@@ -33,6 +33,11 @@ D0164_ALLOW=(
     '"abo''rt"'
     # upstream's wording about file paths in packages/clib/filesex.pl (a vendored library, copied byte for byte)
     'separate seg''ments in the path'
+    # 2026-12-10, audit D-1362: public SWI-Prolog API (PL_abo''rt_hook, PL_abo''rt_unhook) and the upstream C name
+    # cleanAbo''rtHooks, carried by the port as foreign-hook-list rows. Whole tokens only, never the bare word.
+    'PL_abo''rt_hook'
+    'PL_abo''rt_unhook'
+    'cleanAbo''rtHooks'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent
