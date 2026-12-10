@@ -1,5 +1,6 @@
 # ORIGINAL: white-box rows for the pl-file.c functions FILE1 ports, each with the C line its expected value is read off; none has a swipl differential (C-API functions no Prolog goal calls, or a branch swipl takes differently, marked per row).
-# test/files/test_file1_rest.jl — FILE1: PL_get_stream_handle, setCloseOnExec, isConsoleStream, is_stream_blob, newline_domain_error.
+# test/files/test_file1_rest.jl — FILE1: PL_get_stream_handle, setCloseOnExec, isConsoleStream, is_stream_blob, newline_domain_error,
+# shareStandardStream, copyStandardStreams, release_stream_ref, gc_close_stream (+ pl-stream.c Sshare, Sgcclose).
 # [WIP, unrun: edit-only lane; the gate decides]
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 using Test, LogicKernel
@@ -138,5 +139,138 @@ end
     ld = LK.PL_local_data{_TL}(gd)
     for i in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
         @test LK.isConsoleStream(ld.IO_streams[i + 1]) === false
+    end
+end
+
+# shareStandardStream (pl-file.c:351-368) and copyStandardStreams (pl-file.c:371-395), read off the C. The kernel has no stream mutex (Sshare is
+# 0 for every stream), so the OWNER branch shares a stream as it is and a FOREIGN caller (`owner` false) gets the process's Sinput, Soutput,
+# Serror, which the port reads off `ldold`'s user streams (the DIVERGES); no swipl differential: a C-internal function no goal calls.
+@testset "FILE1: shareStandardStream (pl-file.c:351): owner keeps the stream, a foreign caller gets the user streams" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    dir = mktempdir()
+    try
+        f, _ = LK.Sopen_file(joinpath(dir, "x"), "w")
+        for i in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR, LK.SNO_CURRENT_INPUT, LK.SNO_CURRENT_OUTPUT, LK.SNO_PROTOCOL)
+            @test LK.shareStandardStream(ld, f, i, true) === f
+        end
+        @test LK.shareStandardStream(ld, f, LK.SNO_USER_INPUT, false) === LK.Suser_input(ld)
+        @test LK.shareStandardStream(ld, f, LK.SNO_CURRENT_INPUT, false) === LK.Suser_input(ld)
+        @test LK.shareStandardStream(ld, f, LK.SNO_USER_OUTPUT, false) === LK.Suser_output(ld)
+        @test LK.shareStandardStream(ld, f, LK.SNO_CURRENT_OUTPUT, false) === LK.Suser_output(ld)
+        @test LK.shareStandardStream(ld, f, LK.SNO_USER_ERROR, false) === LK.Suser_error(ld)
+        @test LK.shareStandardStream(ld, f, LK.SNO_PROTOCOL, false) === nothing        # the `default:` case
+        @test LK.shareStandardStream(ld, nothing, LK.SNO_USER_OUTPUT, false) === nothing # a NULL stream stays NULL
+        @test LK.shareStandardStream(ld, nothing, LK.SNO_USER_OUTPUT, true) === nothing
+        LK.Sclose(f)
+    finally
+        rm(dir; recursive=true, force=true)
+    end
+end
+
+@testset "FILE1: copyStandardStreams (pl-file.c:371): user streams, then current streams or the PL_THREAD_CUR_STREAMS copy" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    dir = mktempdir()
+    try
+        sin, sout, serr = LK.Suser_input(ld), LK.Suser_output(ld), LK.Suser_error(ld)
+        r0 = (sin.references, sout.references, serr.references)
+        ld.IO_stream_type_check = LK.ST_TRUE
+        # flags 0: user_input/output/error copied (one reference each), then current_input/output = the user streams (a second reference)
+        ldnew = LK.PL_local_data{_TL}(gd)
+        LK.copyStandardStreams(ld, ldnew, ld, 0)
+        @test ldnew.IO_stream_type_check == LK.ST_TRUE
+        @test ldnew.IO_streams[LK.SNO_USER_INPUT + 1] === sin
+        @test ldnew.IO_streams[LK.SNO_USER_OUTPUT + 1] === sout
+        @test ldnew.IO_streams[LK.SNO_USER_ERROR + 1] === serr
+        @test ldnew.IO_streams[LK.SNO_CURRENT_INPUT + 1] === sin
+        @test ldnew.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] === sout
+        @test ldnew.IO_streams[LK.SNO_PROTOCOL + 1] === nothing
+        @test (sin.references, sout.references, serr.references) == r0 .+ (2, 2, 1)
+        # PL_THREAD_CUR_STREAMS: all six entries are shared (the owner's own, a file as current output and protocol), no tail
+        f, _ = LK.Sopen_file(joinpath(dir, "x"), "w")
+        ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = f
+        ld.IO_streams[LK.SNO_PROTOCOL + 1] = f
+        rf = f.references
+        ldcur = LK.PL_local_data{_TL}(gd)
+        LK.copyStandardStreams(ld, ldcur, ld, LK.PL_THREAD_CUR_STREAMS)
+        @test ldcur.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] === f
+        @test ldcur.IO_streams[LK.SNO_PROTOCOL + 1] === f
+        @test ldcur.IO_streams[LK.SNO_CURRENT_INPUT + 1] === sin
+        @test f.references == rf + 2
+        # a caller that is not the owner of `ldold`: the file cannot be shared, the process's streams stand in (the protocol: NULL)
+        ldnon = LK.PL_local_data{_TL}(gd)
+        LK.copyStandardStreams(ldnew, ldnon, ld, LK.PL_THREAD_CUR_STREAMS)
+        @test ldnon.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] === sout
+        @test ldnon.IO_streams[LK.SNO_PROTOCOL + 1] === nothing
+        @test f.references == rf + 2
+        ld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = sout
+        ld.IO_streams[LK.SNO_PROTOCOL + 1] = nothing
+        LK.Sclose(f)
+    finally
+        rm(dir; recursive=true, force=true)
+    end
+end
+
+@testset "FILE1: Sshare is 0 without a mutex, Sgcclose closes (pl-stream.c)" begin
+    dir = mktempdir()
+    try
+        f, _ = LK.Sopen_file(joinpath(dir, "x"), "w")
+        @test LK.Sshare(f) == 0
+        @test LK.Sgcclose(f, LK.SIO_CLOSE_TRYLOCK) == 0
+        @test f.magic != LK.SIO_MAGIC
+        @test LK.Sgcclose(f, LK.SIO_CLOSE_TRYLOCK) == -1     # already closed: S__close's first test
+    finally
+        rm(dir; recursive=true, force=true)
+    end
+end
+
+@testset "FILE1: _stream_ref_text, release_stream_ref, gc_close_stream (pl-file.c:758-800)" begin
+    @test LK._stream_ref_text(LK.stream_ref(255, 0)) == "<stream>(0xff)"
+    @test LK._stream_ref_text(LK.stream_ref(0, 16)) == "<stream>(0x10)"
+    @test LK._stream_ref_text(LK.stream_ref(255, 16)) == "<stream>(0xff,0x10)"
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    errio = IOBuffer()
+    serr = LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, errio)
+    dir = mktempdir()
+    try
+        fid = LK.PL_open_foreign_frame(ld)
+        s, _ = LK.Sopen_file(joinpath(dir, "x"), "w")
+        b = LK.PL_new_term_ref(ld)
+        @test LK.PL_unify_stream(ld, b, s)                 # the stream is in the table: its number is `s.context`
+        ref = LK.stream_ref(s.context, 0)
+        @test s.context != 0
+        # a blob of no known stream, and a blob whose stream is still referenced: nothing closed
+        @test LK.release_stream_ref(ld, LK.stream_ref(0, 0))
+        @test LK.release_stream_ref(ld, LK.stream_ref(99999, 0))
+        LK.Sacquire(s); LK.Sacquire(s)
+        @test LK.release_stream_ref(ld, ref)
+        @test s.references == 1
+        @test s.magic == LK.SIO_MAGIC
+        # the last reference, the flag `agc_close_streams` off (the default): the stream stays open
+        @test LK.release_stream_ref(ld, ref)
+        @test s.references == 0
+        @test s.magic == LK.SIO_MAGIC
+        # the flag on, an erased stream: unallocStream only, the stream is not closed again
+        LK.setPrologFlagMask!(ld, LK.PLFLAG_AGC_CLOSE_STREAMS)
+        s.erased = true
+        LK.gc_close_stream(ld, ref, s)
+        @test s.magic == LK.SIO_MAGIC
+        s.erased = false
+        # a standard stream is never closed
+        LK.gc_close_stream(ld, LK.stream_ref(1, 0), LK.Suser_output(ld))
+        @test LK.Suser_output(ld).magic == LK.SIO_MAGIC
+        LK.Sflush(serr)
+        @test String(take!(errio)) == ""
+        # the flag on, the last reference: closed, and the warning on user_error
+        LK.Sacquire(s)
+        @test LK.release_stream_ref(ld, ref)
+        @test s.magic != LK.SIO_MAGIC
+        LK.Sflush(serr)
+        @test String(take!(errio)) == "WARNING: AGC: closed <stream>(0x" * string(s.context; base = 16) * ")\n"
+        LK.PL_close_foreign_frame(ld, fid)
+    finally
+        rm(dir; recursive=true, force=true)
     end
 end
