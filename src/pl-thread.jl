@@ -306,7 +306,8 @@ function PL_unify_thread_id(ld::PL_local_data{T}, t::term_t, i::Int)::Int where 
     ts = _query_gd(ld).thread
     (i < 1 || i > ts.highest_id) && return -1
     info = ts.infos[i]
-    if info === nothing || info.status == PL_THREAD_UNUSED || info.status == PL_THREAD_RESERVED
+    if info === nothing || info.status == PL_THREAD_UNUSED ||
+        info.status == PL_THREAD_RESERVED
         return -1
     end
     return unify_thread_id(ld, t, info) ? 1 : 0
@@ -329,13 +330,16 @@ end
 # integer id, the answer upstream gives where no handle can be made (`PL_unify_integer(id, info->pl_tid)`). The two-argument form
 # is `LD->thread.info`, the calling thread's.
 "Unify `id` with the identifier of the thread `info`: its alias, else its id (pl-thread.c)."
-function unify_thread_id(ld::PL_local_data{T}, id::term_t, info::PL_thread_info{T})::Bool where {T}
+function unify_thread_id(
+    ld::PL_local_data{T}, id::term_t, info::PL_thread_info{T}
+)::Bool where {T}
     info.alias !== nothing && return PL_unify_atom(ld, id, info.alias::T)
     return PL_unify_integer(ld, id, info.pl_tid)
 end
 
 "Unify `id` with the identifier of the calling thread, `LD->thread.info` (pl-thread.c)."
-unify_thread_id(ld::PL_local_data, id::term_t)::Bool = unify_thread_id(ld, id, ld.thread_info)
+unify_thread_id(ld::PL_local_data, id::term_t)::Bool =
+    unify_thread_id(ld, id, ld.thread_info)
 
 # PORT: pl-thread.c pl_thread_self
 # (FRG("thread_self", 1, pl_thread_self, ISO), pl-ext.c:186; 2759-2763 `pl_thread_self` at the pin:
@@ -510,7 +514,7 @@ function alertThread(gd::PL_global_data, ld::PL_local_data)::Int
         if cond !== nothing && done
             lock(cond)
             try
-                notify(cond; all = true)            # cv_broadcast(...)
+                notify(cond; all=true)            # cv_broadcast(...)
             finally
                 unlock(cond)
             end
@@ -612,7 +616,7 @@ to change nothing); `code` is `PL_ENGINE_SET`, `PL_ENGINE_INVAL` or `PL_ENGINE_I
 """
 function PL_set_engine(
     new::Union{Nothing, AbstractLocalData, PL_engine_special},
-    ldmain::Union{Nothing, AbstractLocalData} = nothing
+    ldmain::Union{Nothing, AbstractLocalData}=nothing
 )::Tuple{Int, Union{Nothing, AbstractLocalData}}
     current = PL_current_engine()
     if new !== current && new !== PL_ENGINE_CURRENT
@@ -654,7 +658,7 @@ end
 "Attach the calling task to `e` and return the engine it was attached to, `PL_ENGINE_NONE` for none; `nothing` when `e` cannot be set (pl-thread.c)."
 function _PL_switch_engine(
     e::Union{Nothing, AbstractLocalData, PL_engine_special},
-    ldmain::Union{Nothing, AbstractLocalData} = nothing
+    ldmain::Union{Nothing, AbstractLocalData}=nothing
 )::Union{Nothing, AbstractLocalData, PL_engine_special}
     rc, old = PL_set_engine(e, ldmain)              # if ( PL_set_engine(e, &old) == PL_ENGINE_SET )
     if rc == PL_ENGINE_SET
@@ -666,7 +670,9 @@ end
 
 # PORT: pl-thread.c _PL_reset_engine
 "Undo `_PL_switch_engine`: attach the calling task to `old`, `PL_ENGINE_NONE` for none (pl-thread.c)."
-function _PL_reset_engine(old::Union{Nothing, AbstractLocalData, PL_engine_special})::Nothing
+function _PL_reset_engine(
+    old::Union{Nothing, AbstractLocalData, PL_engine_special}
+)::Nothing
     old === PL_ENGINE_NONE && (old = nothing)       # if ( old == PL_ENGINE_NONE ) old = NULL;
     PL_set_engine(old)
     return nothing
@@ -741,7 +747,7 @@ Attach the calling task to a Prolog engine of the database of `ldmain`: when it 
 allocated and its local data made the current one. Returns the Prolog thread id, or -1 (pl-thread.c).
 """
 function PL_thread_attach_engine(
-    ldmain::PL_local_data{T}, attr::Union{Nothing, PL_thread_attr} = nothing
+    ldmain::PL_local_data{T}, attr::Union{Nothing, PL_thread_attr}=nothing
 )::Int where {T}
     gd = _query_gd(ldmain)
     cur = GET_LD(gd)                                # GET_LD
@@ -773,7 +779,9 @@ function PL_thread_attach_engine(
     info.status = PL_THREAD_RUNNING
     PL_UNLOCK(gd, L_THREAD)
     if attr.alias !== nothing                       # if ( attr->alias )
-        if !aliasThread!(ldnew, info.pl_tid, mk_sym(T, :thread), mk_sym(T, Symbol(attr.alias)))
+        if !aliasThread!(
+            ldnew, info.pl_tid, mk_sym(T, :thread), mk_sym(T, Symbol(attr.alias))
+        )
             free_thread_info(gd, info)
             TLD_set_LD(nothing)                     # errno = EPERM; TLD_set_LD(NULL)
             return -1
@@ -905,7 +913,13 @@ timespec_add(spec::Float64, add::Float64)::Float64 = carry_timespec_nanos(spec +
 # `tv_nsec` when `tv_sec` is 0, which is the sign of the value). `NaN` gives 0.
 "The sign of the timespec `t`: 1, 0 or -1 (pl-thread.c)."
 function timespec_sign(t::Float64)::Int
-    return t > 0.0 ? 1 : t < 0.0 ? -1 : 0
+    return if t > 0.0
+        1
+    elseif t < 0.0
+        -1
+    else
+        0
+    end
 end
 
 # PORT: pl-thread.c timespec_cmp
@@ -1072,7 +1086,7 @@ end
 # DIVERGES: the synchronisation fold (above).
 "Wake every thread waiting on `cv` (pl-thread.h `cv_broadcast`)."
 function cv_broadcast(cv::Threads.Condition)::Nothing
-    notify(cv; all = true)
+    notify(cv; all=true)
     return nothing
 end
 
@@ -1083,7 +1097,9 @@ cv_destroy(cv::Threads.Condition)::Nothing = nothing
 
 # STUB (blocked on the thread core): `LD->thread.alert.obj.queue = queue; LD->thread.alert.type = ALERT_QUEUE_RD/WR` of
 # `dispatch_cond_wait`: main has no `alert_channel` in `PL_local_data`, so no other thread can find the wait to wake it.
-function _set_thread_alert!(ld::PL_local_data{T}, queue::message_queue{T}, wait::Int)::Nothing where {T}
+function _set_thread_alert!(
+    ld::PL_local_data{T}, queue::message_queue{T}, wait::Int
+)::Nothing where {T}
     return nothing
 end
 
@@ -1125,7 +1141,7 @@ function cv_timedwait(
             lock(cond)
             try
                 fired[] = true
-                notify(cond; all = true)
+                notify(cond; all=true)
             finally
                 unlock(cond)
             end
@@ -1467,7 +1483,8 @@ function unlocked_message_queue_create(
     qt = ts.queue_table::QueueTable{T}
     name = PL_get_atom(ld, queue)
     if name !== nothing
-        if lookupHTable(qt, sym_key(name)) != NULL_VALUE || haskey(ts.thread_table, sym_key(name))
+        if lookupHTable(qt, sym_key(name)) != NULL_VALUE ||
+            haskey(ts.thread_table, sym_key(name))
             PL_error(
                 ld, "message_queue_create", 1, "", ERR_PERMISSION, mk_sym(T, :create),
                 mk_sym(T, :message_queue), queue
@@ -1475,7 +1492,9 @@ function unlocked_message_queue_create(
             return nothing
         end
     elseif !PL_is_variable(ld, queue)
-        PL_error(ld, "message_queue_create", 1, "", ERR_TYPE, mk_sym(T, :message_queue), queue)
+        PL_error(
+            ld, "message_queue_create", 1, "", ERR_TYPE, mk_sym(T, :message_queue), queue
+        )
         return nothing
     end
 
@@ -1612,7 +1631,8 @@ end
 # DIVERGES: `PL_free(queue)` is the garbage collector's.
 "Unlock `queue`, destroying it when it was destroyed and nothing waits on it any more (pl-thread.c)."
 function release_message_queue(queue::message_queue)::Nothing
-    del = queue.destroyed &&
+    del =
+        queue.destroyed &&
         !(queue.waiting != 0 || queue.wait_for_drain != 0) &&
         queue.type != QTYPE_THREAD
 
@@ -1634,7 +1654,7 @@ end
 const timeout_options = (
     PL_option_t(:timeout, OPT_DOUBLE),
     PL_option_t(:deadline, OPT_DOUBLE),
-    PL_option_t(:signals, OPT_TERM),
+    PL_option_t(:signals, OPT_TERM)
 )
 
 # PORT: pl-thread.c DBL_MAX
@@ -1658,7 +1678,7 @@ and `now + timeout` (`nothing`: wait for ever; `timeout(0)` is the time of the c
 `ok` is false to fail: a deadline in the past, a negative timeout. A bad option or a bad `signals` value raises, `ok` false.
 """
 function process_deadline_options(
-    ld::PL_local_data{T}, options::term_t, want_retry::Bool = true
+    ld::PL_local_data{T}, options::term_t, want_retry::Bool=true
 )::Tuple{Bool, Union{Nothing, Float64}, Union{Nothing, Float64}} where {T}
     vals = PL_scan_options(ld, options, 0, "timeout_option", timeout_options)
     vals === nothing && return (false, nothing, nothing)
@@ -1976,7 +1996,7 @@ end
 "The option table of message_queue_create/2: `alias(Atom)` and `max_size(Size)` (pl-thread.c)."
 const message_queue_options = (
     PL_option_t(:alias, OPT_ATOM),
-    PL_option_t(:max_size, OPT_SIZE),
+    PL_option_t(:max_size, OPT_SIZE)
 )
 
 # PORT: pl-thread.c message_queue_create as pl_message_queue_create2_va
@@ -2025,10 +2045,14 @@ function pl_message_queue_destroy1_va(
     if q.type == QTYPE_THREAD
         release_message_queue(q)
 
-        return PL_error(
+        return if PL_error(
             ld, "", 0, "is a thread-queue", ERR_PERMISSION, mk_sym(T, :destroy),
             mk_sym(T, :message_queue), A1
-        ) ? FTRUE : FFALSE
+        )
+            FTRUE
+        else
+            FFALSE
+        end
     end
 
     lock(ts.queueTable_mutex)                           # see markAtomsMessageQueues()
@@ -2397,16 +2421,37 @@ end
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
-    PL_extension("message_queue_create", 2, pl_message_queue_create2_va, PL_FA_VARARGS | PL_FA_ISO),
-    PL_extension("thread_send_message", 2, pl_thread_send_message2_va, PL_FA_VARARGS | PL_FA_ISO),
+    PL_extension(
+        "message_queue_create", 2, pl_message_queue_create2_va, PL_FA_VARARGS | PL_FA_ISO
+    ),
+    PL_extension(
+        "thread_send_message", 2, pl_thread_send_message2_va, PL_FA_VARARGS | PL_FA_ISO
+    ),
     PL_extension("thread_send_message", 3, pl_thread_send_message3_va, PL_FA_VARARGS),
-    PL_extension("thread_get_message", 1, pl_thread_get_message1_va, PL_FA_VARARGS | PL_FA_ISO),
-    PL_extension("thread_get_message", 2, pl_thread_get_message2_va, PL_FA_VARARGS | PL_FA_ISO),
-    PL_extension("thread_get_message", 3, pl_thread_get_message3_va, PL_FA_VARARGS | PL_FA_ISO),
-    PL_extension("thread_peek_message", 1, pl_thread_peek_message1_va, PL_FA_VARARGS | PL_FA_ISO),
-    PL_extension("thread_peek_message", 2, pl_thread_peek_message2_va, PL_FA_VARARGS | PL_FA_ISO),
-    PL_extension("message_queue_destroy", 1, pl_message_queue_destroy1_va, PL_FA_VARARGS | PL_FA_ISO),
-    PL_extension("message_queue_property", 2, pl_message_queue_property2_va, PL_FA_VARARGS | PL_FA_NONDETERMINISTIC | PL_FA_ISO),
+    PL_extension(
+        "thread_get_message", 1, pl_thread_get_message1_va, PL_FA_VARARGS | PL_FA_ISO
+    ),
+    PL_extension(
+        "thread_get_message", 2, pl_thread_get_message2_va, PL_FA_VARARGS | PL_FA_ISO
+    ),
+    PL_extension(
+        "thread_get_message", 3, pl_thread_get_message3_va, PL_FA_VARARGS | PL_FA_ISO
+    ),
+    PL_extension(
+        "thread_peek_message", 1, pl_thread_peek_message1_va, PL_FA_VARARGS | PL_FA_ISO
+    ),
+    PL_extension(
+        "thread_peek_message", 2, pl_thread_peek_message2_va, PL_FA_VARARGS | PL_FA_ISO
+    ),
+    PL_extension(
+        "message_queue_destroy", 1, pl_message_queue_destroy1_va, PL_FA_VARARGS | PL_FA_ISO
+    ),
+    PL_extension(
+        "message_queue_property",
+        2,
+        pl_message_queue_property2_va,
+        PL_FA_VARARGS | PL_FA_NONDETERMINISTIC | PL_FA_ISO
+    ),
     PL_extension("message_queue_set", 2, pl_message_queue_set2_va, PL_FA_VARARGS),
-    PL_extension("is_message_queue", 1, pl_is_message_queue1_va, PL_FA_VARARGS),
+    PL_extension("is_message_queue", 1, pl_is_message_queue1_va, PL_FA_VARARGS)
 )
