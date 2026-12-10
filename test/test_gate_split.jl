@@ -3378,6 +3378,10 @@ MUTANTS = [
         @test occursin("name: static analysis \${{ matrix.shard }}/9", ev)
         @test occursin(raw"LOGICKERNEL_SA_SHARD: ${{ matrix.shard }}/9", ev)
         @test occursin("timeout-minutes: 180    # Shivaji 2026-12-04", ev)
+        # CI.yml's static-analysis shards carry the same 180-minute limit (Shivaji's WF-OK 2026-12-10, audit D-1363; 120 hit the cap on shard 5/9, run 48468483903)
+        @test occursin(
+            "timeout-minutes: 180    # Shivaji 2026-12-10 (WF-OK, audit D-1363)", ci
+        )
         body = read(joinpath(_GS_ROOT, "test", "static_analysis_body.jl"), String)
         pm = match(r"const _SA_PARTS = \((.*?)\)\n"s, body)
         @test pm !== nothing
