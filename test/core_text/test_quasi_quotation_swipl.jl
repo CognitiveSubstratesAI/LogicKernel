@@ -726,7 +726,25 @@ end
 end
 
 @testset "no option: unknown or invalid syntax, double bar, unterminated text" begin
-    _qq_check(:a, ["qs01", "qs02", "qs03", "qs04", "qs05", "qs06", "qs07", "qs08", "qs09", "qs10", "qs11", "qs12", "qs13", "qs14"])
+    _qq_check(
+        :a,
+        [
+            "qs01",
+            "qs02",
+            "qs03",
+            "qs04",
+            "qs05",
+            "qs06",
+            "qs07",
+            "qs08",
+            "qs09",
+            "qs10",
+            "qs11",
+            "qs12",
+            "qs13",
+            "qs14"
+        ]
+    )
 end
 
 @testset "\$qq_open/2: a term that is no read context, an address that is no address" begin
@@ -765,7 +783,13 @@ end
     @test count(l -> occursin("c[114,97,105,115,101,100]", l), _QQ_PIN_A) >= 20    # raised(...)
     @test count(l -> occursin("c[103,111,116]/2(", l), _QQ_PIN_B) >= 6             # got/2: the hook's result
     @test count(l -> occursin("c[114,97,105,115,101,100]", l), _QQ_PIN_B) >= 5
-    @test count(l -> occursin("c[113,117,97,115,105,95,113,117,111,116,97,116,105,111,110,95,112,111,115,105,116,105,111,110]/5(", l), _QQ_PIN_A) >= 3
+    @test count(
+        l -> occursin(
+            "c[113,117,97,115,105,95,113,117,111,116,97,116,105,111,110,95,112,111,115,105,116,105,111,110]/5(",
+            l
+        ),
+        _QQ_PIN_A
+    ) >= 3
     @test length(_QQ_PIN_A) == length(_QQ_CASES_A) + 1
     @test length(_QQ_PIN_B) == length(_QQ_CASES_B) + 1
 end
@@ -778,7 +802,13 @@ end
     else
         mktempdir() do dir
             for (which, prog, cases, known, pins) in (
-                (:a, _QQ_PROG_A, _QQ_CASES_A, Tuple{String, Char, String, String}[], _QQ_PIN_A),
+                (
+                    :a,
+                    _QQ_PROG_A,
+                    _QQ_CASES_A,
+                    Tuple{String, Char, String, String}[],
+                    _QQ_PIN_A
+                ),
                 (:b, _QQ_PROG_B, _QQ_CASES_B, _QQ_KNOWN_B, _QQ_PIN_B)
             )
                 f, names = _qq_file(dir, "live_$which.pl", prog, cases, known)

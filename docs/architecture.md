@@ -2329,6 +2329,7 @@ graph LR
     pl_read --> os_pl_text
     pl_read --> os_pl_file
     pl_read --> pl_proc
+    pl_read --> pl_pro
     pl_read --> pl_init
     pl_read --> pl_dict
     pl_read --> pl_tabling
@@ -2608,10 +2609,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 392 | 0 | 30 | 3 | 1 |
-| refusal sites | 0 | 84 | 0 | 0 | 6 |
+| refusal sites | 0 | 82 | 0 | 0 | 6 |
 | Prolog flags | 66 | 11 | 20 | 0 | 31 |
 | VM instructions | 224 | 0 | 9 | 0 | 0 |
-| **total** | 682 | 95 | 59 | 3 | 38 |
+| **total** | 682 | 93 | 59 | 3 | 38 |
 
 #### The boot and library files
 
@@ -2662,7 +2663,6 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | DBG1 | 10 | 9 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `notrace/0`, `prolog_choice_attribute/3`, `trace/0`, `tracing/0`, … +2 |
 | S2b | 4 | 0 | 4 | `refusal a stream pair`, `refusal open(pipe(Command), …)`, `refusal open/4's lock(Lock) option (advisory fil…`, `refusal closing a stream pair` |
 | CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
-| RD2 | 3 | 0 | 3 | `refusal read_term's quasi_quotations option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
 | AR1 | 2 | 0 | 2 | `refusal LD->arith.rat / LD->gmp.max_integer_size…`, `refusal LD->arith.rat.max_rational_size_action: …` |
 | LB5-LB7 | 2 | 1 | 1 | `$clause_term_position/3`, `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
 | S2a | 2 | 2 | 0 | `get/1`, `get/2` |
@@ -2674,6 +2674,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | PR1 | 1 | 1 | 0 | `$foreign_predicate_source/2` |
 | PR1b | 1 | 0 | 1 | `refusal indexed(L): the Prolog dict of an index …` |
 | PROF1 | 1 | 0 | 1 | `refusal what` |
+| RD2 | 1 | 0 | 1 | `refusal read: a blob <type>(…)` |
 | SRC2 | 1 | 1 | 0 | `$unload_file/1` |
 | TAB1 | 1 | 0 | 1 | `refusal the VM instruction $(codeTable(thiscode)…` |
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
@@ -2689,7 +2690,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [30, 0, 20, 9]
-    line [0, 84, 11, 0]
+    line [0, 82, 11, 0]
 ```
 
 <!-- END GENERATED R2 status -->

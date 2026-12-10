@@ -4293,9 +4293,13 @@ function parse_quasi_quotations(rd::read_data{T})::Bool where {T}
             if av != 0
                 PL_put_term(ld, av, rd.qq)
                 PL_put_atom(ld, av + 1, gd.modules[rd.module_].atom)
-                PL_cons_functor_v(ld, av, _err_functor(ld, Symbol("\$parse_quasi_quotations"), 2), av)
+                PL_cons_functor_v(
+                    ld, av, _err_functor(ld, Symbol("\$parse_quasi_quotations"), 2), av
+                )
                 ex = Ref(0)
-                rc = callProlog(gd, ld, MODULE_system(gd).index, av, PL_Q_CATCH_EXCEPTION, ex)
+                rc = callProlog(
+                    gd, ld, MODULE_system(gd).index, av, PL_Q_CATCH_EXCEPTION, ex
+                )
                 rc && return true
                 if ex[] != 0
                     PL_put_term(ld, rd.exception, ex[])
