@@ -2082,6 +2082,15 @@ function _manifest_index(T)
         (LK.referenceStandardStreams, Tuple{LD}, false),
         (LK.unreferenceStandardStreams, Tuple{LD}, false),
         (LK.restoreStandardStream, Tuple{LD, Int64}, false),
+        # FILE1 (pl-file.c)
+        (LK.PL_get_stream_handle, Tuple{LD, Int64}, false),
+        (LK.setCloseOnExec, Tuple{LD, LK.IOSTREAM, Int64, Bool}, false),
+        (LK.isConsoleStream, Tuple{LK.IOSTREAM}, true),
+        (LK.shareStandardStream, Tuple{LD, LK.IOSTREAM, Int64, Bool}, false),
+        (LK.copyStandardStreams, Tuple{LD, LD, LD, Int64}, false),
+        (LK._stream_ref_text, Tuple{LK.stream_ref}, false),
+        (LK.gc_close_stream, Tuple{LD, LK.stream_ref, LK.IOSTREAM}, false),
+        (LK.release_stream_ref, Tuple{LD, LK.stream_ref}, false),
         (LK.freeStream, Tuple{LD, LK.IOSTREAM}, false),
         (LK.unify_stream_ref, Tuple{LD, Int64, LK.IOSTREAM}, false),
         (LK.PL_unify_stream, Tuple{LD, Int64, LK.IOSTREAM}, false),
@@ -7320,6 +7329,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sreference, Tuple{LK.IOSTREAM}, false),
     (LK.Sunreference, Tuple{LK.IOSTREAM}, false),
     (LK.Sacquire, Tuple{LK.IOSTREAM}, false), (LK.Srelease, Tuple{LK.IOSTREAM}, false),
+    (LK.Sshare, Tuple{LK.IOSTREAM}, true),
     (LK.Ssize, Tuple{LK.IOSTREAM}, false),
     # STREAMX: the filter streams (pl-stream.c Sset_filter, the open function set); the callbacks' defaults are exempt
     (LK.Sfread, Tuple{Vector{UInt8}, Int64, Int64, LK.IOSTREAM}, false),
