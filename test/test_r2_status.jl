@@ -607,9 +607,9 @@ end
     # measured count (audit D-0736 (1)).
     # c1 STACK (CLAFILE, 2026-12-08): 118 -> 116, DERIVED, not measured: the two owner lines pred:put/1 and pred:put/2 (owner S2a) went when
     # pl-file.jl registered them as the Edinburgh put_code/1,2 aliases (CLAFILE alone measured 144 -> 142 on its base). CI measures the stacked count.
-    # QQREAD (wip/qqread, 2026-12-09): 116 -> 114, DERIVED, not measured: the two RD2 owner lines of the quasi-quotation refusals
+    # QQREAD (wip/qqread, 2026-12-09): 116 -> 114, MEASURED 114 (gate/qqread, 2026-12-10, the generator's own r2_collect in the warm daemon: 837 rows, 114 owned, 38 NO OWNER), as derived: the two RD2 owner lines of the quasi-quotation refusals
     # (`start_pframe` "read: a quasi-quotation" and `read_term_from_stream` "read_term's quasi_quotations option") went when the reader was
-    # ported (read_qq_start, `$qq_open/2`; neither refusal site is left in src/pl-read.jl). Unrun; the Julia gate measures the count.
+    # ported (read_qq_start, `$qq_open/2`; neither refusal site is left in src/pl-read.jl).
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
         count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 114

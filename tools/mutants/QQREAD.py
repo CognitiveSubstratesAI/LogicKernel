@@ -9,7 +9,8 @@
 # Verdicts: the battery has not run. The `old` strings are in the formatted style BEFORE `tools/warm.sh fmt` (no daemon here): RE-FIT any that
 # fmt rewraps. Each `old` was counted to occur exactly once in its file with a python3 -I checker (a text count, no Julia).
 # TARGETS (audit D-0238): the reader is shared code, so every reader test file that reaches a quasi-quotation is named, and the boot-image
-# file, which counts the registration of `$qq_open/2`.
+# file, which counts the registration of `$qq_open/2`. test_canonical_readatom_swipl.jl (its refusals testset)
+# reads `read_term_from_atom` with `quasi_quotations(_)`, a path through the option code (gate, 2026-12-10).
 # FORMER LIKELY SURVIVORS, rows added (audit D-1349 4a): QQ-G1 is killed by qo21, qo22 (option) and qh23, qh24 (hook): a `}` inside the text
 #   without a `|` before it; QQ-P1 by qo23 (`quasi_quotations([A|foo])`) and qo24 (`[A,B]`): the list's tail is no `[]`, the read fails.
 # EQUIVALENT, declared: QQ-E1 (the magic test), QQ-E2 (the handle's once-only guard).
@@ -19,6 +20,7 @@ TARGETS = [
     "test/core_text/test_read_term_swipl.jl",
     "test/core_text/test_read_stream_swipl.jl",
     "test/core_text/test_read_positions_swipl.jl",
+    "test/core_text/test_canonical_readatom_swipl.jl",
     "test/db/test_boot_image_swipl.jl",
 ]
 R = "src/pl-read.jl"
