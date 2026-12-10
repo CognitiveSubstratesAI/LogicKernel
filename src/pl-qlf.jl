@@ -16,6 +16,9 @@
 # whole behaviour when no state is open. The other 15 predicates of the table read or write a QLF file and are
 # refused by name (`NotPortedError`). A message the C loop prints with `Sdprintf` is collected on the local
 # data's `messages` (`_qlf_Sdprintf!`), as printMessage's fallback branches are (src/pl-error.jl).
+# TAG1 (docs/tag1_design.md Q1(a), deferred): upstream's `qlfSaveXR` writes an integer XR as `qlfPutInt64(valInt(xr))` after `isTaggedInt(xr)`
+# (pl-qlf.c af9e2e7e:2545-2547), so a pointer integer is saved as its plain value; that function belongs to the write side, which has no code here (the
+# state file is never written; see the seven NULL-branch predicates above), and no kernel term is a pointer integer, so nothing differs. No cell is held by a thread or moved by GC here.
 
 # ── conditional compilation (pl-qlf.c:4582-4689) ───────────────────────────────────────────────────
 

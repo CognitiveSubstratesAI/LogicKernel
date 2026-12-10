@@ -28,6 +28,13 @@
 #      does, that identical grounded values have the same `gnd_key`. The variant hash of a trie blob is identity-based in the
 #      kernel; lazy monotonic body re-run counts can differ from swipl 10.1.20 (kernel 22, swipl 30 in FIND/fn04 of
 #      test/core_lang/test_tabling_tb7rows_swipl.jl: a named consequence of this divergence, audit D-0894).
+#   1b. POINTER INTEGERS (TAG1, docs/tag1_design.md Q1(a), deferred). Upstream's `number_hash_data` and term_hash take `isTaggedInt(w)` and
+#      hash `valInt(w)` (pl-termhash.c af9e2e7e:138-139, 221-224), so a pointer integer hashes as the plain integer of its value; no kernel
+#      term is a pointer integer, so the value path is the same function. The variant digest of a variable hashes the cell
+#      `consTagged(i, TAGEX_VAR)|MARK_MASK` (af9e2e7e:641, 653), here `(i << LMASK_BITS) | TAG_VAR | MARK_MASK` (`_HASH_word!` of the 'V' arm):
+#      with TAG1's 8 mask bits that word is upstream's of af9e2e7e (i << 8, MARK_MASK at bit 6), so a digest of a term with a variable
+#      differs from the one of 10.1.20. The state (`state.vars`, the bytes) is the call's own: a second thread computing a digest has
+#      its own, and the numbers `i` are the call's counter, not a cell that GC could move.
 #   2. HEADS. A compound whose first child is not a symbol has the functor `$expr/n` (Q2,
 #      src/pl-ressymbol.jl), every child an argument: term_hash hashes its name as 0, and
 #      variant_sha1 writes `C` and the child count where upstream writes `T`, name and arity (see

@@ -695,6 +695,10 @@ PL_cvt_i_atom(ld::PL_local_data{T}, t::term_t) where {T} = PL_get_atom_ex(ld, t)
 # PORT: pl-fli.c PL_cvt_i_address
 # DIVERGES: returns the address (an integer: see `PL_get_pointer_ex`), or `nothing` after the error, where upstream
 # writes a `void *` through `address`.
+# DIVERGES (TAG1, Q1(a), deferred): upstream's `PL_get_pointer` (pl-fli.c af9e2e7e:2554-2580), which this reaches through `PL_get_pointer_ex`
+# (pl-fli.c:1416), takes a pointer integer only; `PL_put_pointer` (:3392) and `PL_unify_pointer` (:3940) build `consPtrInt(i)`. The kernel has
+# no pointer-integer term, so there is no `PL_put_pointer`/`PL_unify_pointer` here and the reader takes any int64 (see `PL_get_pointer_ex`).
+# The reader holds no cell across the call: a second thread and GC are not involved.
 "The address term reference `t` holds, or `nothing` after the error of `PL_get_pointer_ex` (pl-fli.c)."
 PL_cvt_i_address(ld::PL_local_data{T}, t::term_t) where {T} = PL_get_pointer_ex(ld, t)
 

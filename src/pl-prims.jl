@@ -204,6 +204,10 @@ _tag_rank(k::Kind)::Int =
         1
     end
 
+# DIVERGES (TAG1, Q1(a), deferred): `is_address/1` (pl-prims.c af9e2e7e:944-953, `PL_get_pointer(A1, &ptr)`: true of a pointer integer, and with
+# O_BIG_ADDRESS of an indirect int64) is not defined here: the kernel has no pointer-integer term and `PL_get_pointer_ex` takes any int64
+# (src/pl-error.jl), so a predicate that answered by it would say true of every integer. The compare order of a pointer integer is at
+# `compare_primitives_cells`.
 # PORT: pl-prims.c compare_primitives
 # DIVERGES: upstream orders atomic cells by their tags itself; the interface hides payloads, so two
 # atomic terms are ordered by the implementation's `atomic_compare`, which must follow the same
@@ -1497,6 +1501,11 @@ function compare_primitives_cells(
         return r1 < r2 ? CMP_LESS : CMP_GREATER
     end
     r1 == 2 && return CMP_COMPOUND
+    # DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): upstream's two-integer branch (pl-prims.c af9e2e7e:1962-1970) lets two words of
+    # one value differ when one is a pointer integer: `CMP_NOTEQ` in `CMP_MODE_EQUAL`, else `SCALAR_TO_CMP(isPtrInt(w1), isPtrInt(w2))`, so a
+    # pointer integer sorts after the plain integer of its value. No kernel word is a pointer integer, so two words of one value are one word
+    # (`w1 == w2` returned above), this branch sees two different values only, and the tie arm is not written. It reads two words the caller
+    # has dereferenced: a second thread and GC are not involved.
     if isTaggedIntW(w1) && isTaggedIntW(w2)          # two small integers (L1d step 4): by value, as
         mode == CMP_MODE_EQUAL && return CMP_NOTEQ   # compare_primitives' TAG_INTEGER/STG_INLINE
         return valInt(w1) < valInt(w2) ? CMP_LESS : CMP_GREATER     # branch (w1 != w2 here)

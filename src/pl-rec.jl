@@ -48,6 +48,11 @@
 # PORT: pl-rec.c PL_TYPE_VARIABLE
 # DIVERGES: the opcodes of what the kernel's cells hold; an indirect is `PL_REC_VALUE` (ORIGINAL),
 # not `PL_TYPE_INTEGER`, `PL_REC_MPZ`, `PL_REC_MPQ`, `PL_TYPE_FLOAT` or `PL_TYPE_STRING`.
+# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): no `PL_TYPE_PTRINT` (21, pl-rec.c af9e2e7e:263, "pointer integer, not external").
+# Upstream writes it for `isPtrInt(w) && !info->external` (:554) and reads it back as `consPtrInt(val)` (:1517-1519, skipped at :2094), so a
+# copy through a record keeps a pointer integer a pointer integer. No kernel term is a pointer integer, so the opcode is not declared and
+# `PL_TYPE_TAGGED_INTEGER` below covers every integer word. The record is built and read by the calling thread's `ld` and holds no stack
+# cell after `compile_term_to_heap` returns: a second thread reads the record bytes, not a cell, and GC has nothing in it to move.
 "Record opcode: a variable, its number following (pl-rec.c)."
 const PL_TYPE_VARIABLE = 0x01
 "Record opcode: an atom, its word following (pl-rec.c)."

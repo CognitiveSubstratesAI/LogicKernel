@@ -380,6 +380,13 @@ const END_INDEX_POS = 0xff
 # ── the word layout of index keys (pl-data.h, pl-incl.h) ────────────────────────────────────────
 # Keys are words laid out as SWI lays out atoms and functors, so `isFunctor` tells a functor key
 # from every other key exactly as upstream does (see `indexOfWord` in src/pl-index.jl).
+# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred; replaces the pin's layout text): the WORD layout is swipl-devel bb4ccf71's and
+# 0bf03c7f's, with `isPtrInt`, `consPtrInt` and `TAGEX_PTRINT` below, but the TERM level has no pointer integer: the kernel has no C pointers,
+# so there is no `PL_put_pointer`/`PL_unify_pointer`, no `is_address/1`, no `H_PTRINT`/`B_PTRINT`/`T_PTRINT`/`T_TRY_PTRINT`, no
+# `PL_TYPE_PTRINT`, and `PL_get_pointer_ex` takes any int64 (the sites: pl-comp.jl `_gnd_code`, `decompile_head!`, `decompileBodyNoShift!`,
+# `skipArgs`, `argKey`, `arg1Key`; pl-trie.jl `unify_key`, `compile_trie_node`; pl-error.jl, pl-fli.jl, pl-prims.jl, pl-rec.jl, pl-vmi.jl,
+# pl-tabling.jl, pl-termhash.jl, pl-qlf.jl, pl-gcsweep.jl, pl-gccompact.jl). The helpers of this file read a word and hold no cell: a second
+# thread's `ld` and GC are not involved in them; each site above states its own case.
 # PORT: pl-data.h LMASK_BITS
 """
 Total number of low bits of a cell that hold its kind and the GC bits (pl-data.h): tag 0-2, storage 3-4, the variant bit 5,

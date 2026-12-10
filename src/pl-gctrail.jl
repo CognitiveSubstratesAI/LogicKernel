@@ -63,6 +63,9 @@ end
 
 # ── the tagged form of an entry (pl-data.h consPtr over the trail) ──────────────────────────────
 # ORIGINAL: pl-gc.c's `ttag(w)` = `w & TAG_TRAILMASK` for the tagged words: a value entry has bit 0 set.
+# TAG1 (docs/tag1_design.md section 4): af9e2e7e defines `ttag(x)` as `tag(x)&TAG_TRAILMASK` (pl-gc.c:245; `tag` is the 3 tag bits). The trail
+# mask is bit 0, inside those bits, so the two texts are the same function of a word and the test below needs no change; the 8-bit cell mask
+# moves MARK and FIRST to bits 6 and 7, where a trail entry's position (at `LMASK_BITS`) never reaches. No second thread's trail is read.
 "Whether the TAGGED trail word `w` is a value entry (`ttag(w) == TAG_TRAILVAL`, pl-gc.c)."
 @inline gc_trail_tagged_isval(w::word)::Bool = (w & TAG_TRAILMASK) == TAG_TRAILVAL
 

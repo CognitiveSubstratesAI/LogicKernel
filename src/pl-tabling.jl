@@ -234,6 +234,10 @@ end
 
 # ORIGINAL (TAB1 TB2): upstream's `PL_get_pointer(t, &ptr)` (pl-fli.c:2461, an int64) followed by the cast; `nothing` when `t`
 # is no integer or names no live object (upstream: a garbage pointer).
+# DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): at af9e2e7e `PL_get_pointer` (pl-fli.c:2554-2580) takes a pointer integer only, and the
+# handles of a worklist or a component are made by `PL_put_pointer`/`PL_unify_pointer` as `consPtrInt` words (pl-tabling.c af9e2e7e:9979-10033,
+# 7463). Here a handle is a plain integer, an index into `ld.tabling.pointers`, and this reader takes any int64; no term is a pointer integer.
+# The table is the calling thread's own (`ld.tabling`): a second thread has its own, and the handle is an index, which GC does not move.
 "The worklist or component whose handle is `t`, or `nothing` (pl-fli.c `PL_get_pointer`)."
 function tbl_get_pointer(
     ld::PL_local_data{T}, t::term_t
@@ -5774,6 +5778,9 @@ end
 
 # PORT: pl-tabling.c delay_to_data
 # (pl-tabling.c:1660 at the pin)
+# DIVERGES (TAG1, Q1(a), deferred): at af9e2e7e the ground answer is `consPtrInt(pointerToInt(answer))` (pl-tabling.c:1897-1906), a pointer
+# integer, which `trie_term/2` reads back through `PL_get_pointer`; the handle below is a plain integer and its reader takes any int64.
+# The value is put into a term reference of the calling thread, so a second thread and GC see one plain integer, as for any integer.
 # DIVERGES: the data goes to the term reference `out`; a ground answer is its handle `trie_node_handle` (upstream: its address,
 # which `trie_term/2` reads in `delay_goals`, boot/tabling.pl:1060; gate 13 class M: the node id alone named no trie); `at` is the
 # answer's trie (for `is_ground_trie_node`; `nothing` with `answer` 0, T_DELAY's NULL node).

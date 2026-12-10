@@ -210,6 +210,10 @@ function downskip_combine_garbage(
     cur = current - 1
     while cur >= 1
         w = ld.gstack[cur]
+        # DIVERGES (TAG1): af9e2e7e stops at `isMarkedOrIndHdr(*current)` (pl-gc.c:3105, 3552), a MARK or FIRST bit or the header of an indirect
+        # (STG_LOCAL with the indirect tags). The kernel's stacks hold no indirect header (a value is a word of the side table, docs/tag1_design.md
+        # section 4, item 6), so the test is the two bits; `isMarkedOrIndHdr` itself is pinned in test_words.jl and has no kernel reader.
+        # The walk is over one thread's global stack during its own collection.
         if (w & (MARK_MASK | FIRST_MASK)) != 0
             is_marked(w) && return make_gc_hole(ld, cur + 1, top_gc)
             update_relocation_chain(ld, sw, cur, dest)          # is_first
