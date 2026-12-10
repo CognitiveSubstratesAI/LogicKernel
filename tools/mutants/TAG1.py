@@ -3,8 +3,8 @@
 # LMASK_BITS 8, MARK_MASK/FIRST_MASK at bits 6/7, `VARIANT_BIT` at bit 5, `TAGEX_MASK`/`tagex`, `KIND_MPQ`/`indKind`/`hasTag`, `INDHDR_BIT`/
 # `isMarkedOrIndHdr`, `nonFunctorKey`, `CELL_VAL_SHIFT`, the INDIRECT_BM rational rows, `isTaggedIntW` on a pointer integer, `isPtrInt`/`consPtrInt`,
 # `TAGEX_COUNT`/`TAGEX_INDIRECT_MPQ`/`TAGEX_PTRINT`, `MK_ATOM`, the size words `mpz_size_stack`/`mpz_stack_size` (no rational bit). C2 (TAG1-H1..H8: `hashIndex` of
-# src/pl-index.jl, `child_hash` of src/pl-trie.jl, `clean_index_key` of src/pl-inline.jl) is below the C1 rows; C3 (is_portable_constant, the GC
-# comment sites) gets its own rows with its own step; none is here.
+# src/pl-index.jl, `child_hash` of src/pl-trie.jl, `clean_index_key` of src/pl-inline.jl) is below the C1 rows; C3a (is_portable_constant) is below the
+# C2 rows; the GC comment sites carry no code, so no mutant.
 # Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as THASH1.py): `id`, `file`,
 # `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
 # Each id names its KILL, the testset of test/core_lang/test_words.jl (TW) that must fail (by reading, NOT yet run; no Julia ran for this list):
@@ -57,7 +57,10 @@ RD = "test/core_lang/test_read_dict_swipl.jl"
 L = [TW, TI, AC, NV, GT, GS, GC, HT, TT, BC, HC, RC, RU, RD]           # the layout mutants
 IDX = [IW, IS, IA, IC]                                                 # the files that reach hashIndex / clean_index_key
 TRIES = [TT, TP, TG, TC, TA, TH, TI2]                                  # the files that reach child_hash
-TARGETS = sorted(set(L + IDX + TRIES))
+PS = "test/compile/test_portable_smallint_swipl.jl"
+AW = "test/core_lang/test_attvar_wakeup.jl"
+PCT = [PS, BC, RU, AW]                                                 # the files that compile a constant into ==, \==, =
+TARGETS = sorted(set(L + IDX + TRIES + PCT))
 INC = "src/pl-incl.jl"
 
 
@@ -153,4 +156,26 @@ MUTANTS = [
       "    key = nonFunctorKey(key)\n", "    key = key\n", IDX, file="src/pl-inline.jl"),
     m("TAG1-H8 clean_index_key keeps a zero key (KILL HW `clean_index_key(UInt64(0)) == 1`, `clean_index_key(consTagged(0, STG_GLOBAL)) == 1`)",
       "    if key == 0\n        key = word(1)\n    end\n    return key\n", "    return key\n", IDX, file="src/pl-inline.jl"),
+    # ---- C3a: is_portable_constant (PC = the testset "is_portable_constant: the word of the integer must survive int32 (pl-comp.c)" of
+    #      test/compile/test_portable_smallint_swipl.jl; BR = the rows ub13, ub17, ub18, eb7-eb10, eb16, eb17 of test_body_code_swipl.jl) ----
+    m("TAG1-P1 the word is built with 7 mask bits (the 10.1.20 range +-2^24; KILL PC `(2^23, false)`, `(2^24 - 1, false)`, `(-2^23 - 1, false)`; BR eb8, eb10, eb16, eb17, ub13, ub18)",
+      "            cw = consInt(int64_value(w))                    # the word upstream holds\n",
+      "            cw = (reinterpret(word, int64_value(w)) << 7) | TAG_INTEGER\n", PCT, file="src/pl-comp.jl"),
+    m("TAG1-P2 the bound is PLMINTAGGEDINT32 .. PLMAXTAGGEDINT32 as before TAG1 (KILL PC `(2^23, false)`, `(-2^23 - 1, false)`, `!is_portable_constant(g(PLMAXTAGGEDINT32))`; BR eb8, eb16)",
+      "            i32 = reinterpret(Int32, c)                     # (int32_t)c\n            return reinterpret(word, Int64(i32)) == cw      # (word)(sword)i32 == w\n",
+      "            return PLMINTAGGEDINT32 <= int64_value(w) <= PLMAXTAGGEDINT32\n", PCT, file="src/pl-comp.jl"),
+    m("TAG1-P3 portable_vmi is never consulted: every tagged integer is portable (KILL PC `(2^23, false)` with the flag set; BR eb8, eb10, eb16, ub13, ub18)",
+      "        if truePrologFlag(ld, PLFLAG_PORTABLE_VMI)\n            cw =", "        if false\n            cw =", PCT, file="src/pl-comp.jl"),
+    m("TAG1-P4 the int32 test runs without the flag (KILL PC the flag-cleared loop `is_portable_constant(g(2^23))`, `g(2^24)`, `g(2^55 - 1)`)",
+      "        if truePrologFlag(ld, PLFLAG_PORTABLE_VMI)\n            cw =", "        if true\n            cw =", PCT, file="src/pl-comp.jl"),
+    m("TAG1-P5 the low 32 bits are read unsigned: a negative word is never portable (KILL PC `(-1, true)`, `(-2^23, true)`; BR eb9)",
+      "            i32 = reinterpret(Int32, c)                     # (int32_t)c\n", "            i32 = c                                         # (int32_t)c\n", PCT, file="src/pl-comp.jl"),
+    m("TAG1-P6 the low 32 bits lose bit 31 (KILL PC `(-1, true)`, `(-2^23, true)`; BR eb9)",
+      "            c = UInt32(cw & 0xffffffff)                     # uint32_t c = (uint32_t)w\n", "            c = UInt32(cw & 0x7fffffff)                     # uint32_t c = (uint32_t)w\n", PCT, file="src/pl-comp.jl"),
+    m("TAG1-P7 the test is inverted (KILL PC `(0, true)`, `(2^23, false)`; BR eb7)",
+      "            return reinterpret(word, Int64(i32)) == cw      # (word)(sword)i32 == w\n", "            return reinterpret(word, Int64(i32)) != cw      # (word)(sword)i32 == w\n", PCT, file="src/pl-comp.jl"),
+    m("TAG1-P8 an atom is not a portable constant (KILL PC `is_portable_constant(ld, lk_sym(_PCB, :a))`, `mk_nil`; BR eb4, eb5, eb6, ub12)",
+      "    isAtom(w) && return true\n    if isTaggedInt(w)\n", "    if isTaggedInt(w)\n", PCT, file="src/pl-comp.jl"),
+    m("TAG1-P9 anything else is a portable constant (KILL PC `!is_portable_constant(ld, g(1.5))`, `g(\"s\")`, the compound and `big(2)^70`; BR eb11-eb14)",
+      "        return true\n    end\n    return false\nend\n\n# PORT: pl-comp.c PC\n", "        return true\n    end\n    return true\nend\n\n# PORT: pl-comp.c PC\n", PCT, file="src/pl-comp.jl"),
 ]
