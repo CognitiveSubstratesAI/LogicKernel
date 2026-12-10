@@ -1,6 +1,6 @@
 # ORIGINAL: white-box rows for the pl-file.c functions FILE1 ports, each with the C line its expected value is read off; none has a swipl differential (C-API functions no Prolog goal calls, or a branch swipl takes differently, marked per row).
 # test/files/test_file1_rest.jl — FILE1: PL_get_stream_handle, setCloseOnExec, isConsoleStream, is_stream_blob, newline_domain_error,
-# shareStandardStream, copyStandardStreams, release_stream_ref, gc_close_stream (+ pl-stream.c Sshare, Sgcclose).
+# shareStandardStream, copyStandardStreams, release_stream_ref, gc_close_stream (+ pl-stream.c Sshare, Sgcclose), wait_for_input/3.
 # [WIP, unrun: edit-only lane; the gate decides]
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 using Test, LogicKernel
@@ -269,6 +269,181 @@ end
         @test s.magic != LK.SIO_MAGIC
         LK.Sflush(serr)
         @test String(take!(errio)) == "WARNING: AGC: closed <stream>(0x" * string(s.context; base = 16) * ")\n"
+        LK.PL_close_foreign_frame(ld, fid)
+    finally
+        rm(dir; recursive=true, force=true)
+    end
+end
+
+# wait_for_input/3 (pl-file.c:2752-2940, the HAVE_POLL branch). Descriptors are real pipes, so the rows are deterministic (the standard
+# input's readiness depends on how the runner starts it: not tested). Expected values are read off the pin's C (the line in each comment);
+# swipl was not queried (its answers for a pipe descriptor are the same by that code). The file-stream row is a KNOWN DIFFERENCE: swipl
+# accepts a file stream (it has a descriptor), the kernel raises domain_error(waitable_stream, S) (`_std_fileno`, FILENO1).
+function _wfi_pipe()
+    fds = Vector{Cint}(undef, 2)
+    @assert ccall(:pipe, Cint, (Ptr{Cint},), fds) == 0
+    return (Int(fds[1]), Int(fds[2]))
+end
+_wfi_write(w::Int) = ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), w, UInt8[0x78], 1)
+_wfi_close(fds...) = foreach(fd -> ccall(:close, Cint, (Cint,), fd), fds)
+
+# the integers of the proper list `t` holds, or nothing
+function _wfi_ints(ld, t)
+    out = Int[]
+    h = LK.PL_new_term_ref(ld)
+    l = LK.PL_copy_term_ref(ld, t)
+    while LK.PL_get_list(ld, l, h, l)
+        v = LK.PL_get_integer(ld, h)
+        v === nothing && return nothing
+        push!(out, v)
+    end
+    return LK.PL_get_nil(ld, l) ? out : nothing
+end
+
+# run wait_for_input(Fds, R, Timeout): the result `foreign_t`, the term reference of R
+function _wfi_call(ld, fds::Vector{Int}, put_timeout::Function)
+    ctx = LK.foreign_context{_TL}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    t = LK.PL_new_term_refs(ld, 3)
+    l = LK.PL_new_term_ref(ld)
+    h = LK.PL_new_term_ref(ld)
+    LK.PL_put_nil(ld, l)
+    for fd in reverse(fds)
+        LK.PL_put_integer(ld, h, fd)
+        LK.PL_cons_list(ld, l, h, l)
+    end
+    LK.PL_put_term(ld, t, l)
+    put_timeout(ld, t + 2)
+    return LK.pl_wait_for_input3_va(ld, t, 3, ctx), t
+end
+
+@testset "FILE1: wait_for_input/3 (pl-file.c:2752-2940): ready descriptors in list order, [] on timeout" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    fid = LK.PL_open_foreign_frame(ld)
+    r1, w1 = _wfi_pipe()
+    r2, w2 = _wfi_pipe()
+    try
+        # the empty list and a timeout of 0: [] (C 2790-2800: no descriptor, poll(NULL, 0, 0) returns 0)
+        rc, t = _wfi_call(ld, Int[], (ld, a) -> LK.PL_put_integer(ld, a, 0))
+        @test rc == LK.FTRUE
+        @test _wfi_ints(ld, t + 1) == Int[]
+        # nothing written: the pipes are not ready within a timeout of 0 (integer, float, negative)
+        for put in (
+            (ld, a) -> LK.PL_put_integer(ld, a, 0),
+            (ld, a) -> LK.PL_put_integer(ld, a, -5),
+            (ld, a) -> LK.PL_put_float(ld, a, 0.0),
+            (ld, a) -> LK.PL_put_float(ld, a, -1.5),
+        )
+            rc, t = _wfi_call(ld, [r1, r2], put)
+            @test rc == LK.FTRUE
+            @test _wfi_ints(ld, t + 1) == Int[]
+        end
+        # a byte on the second pipe: exactly that descriptor, whichever the timeout form
+        @test _wfi_write(w2) == 1
+        for put in (
+            (ld, a) -> LK.PL_put_integer(ld, a, 0),
+            (ld, a) -> LK.PL_put_integer(ld, a, 1),
+            (ld, a) -> LK.PL_put_float(ld, a, 0.25),
+            (ld, a) -> LK.PL_put_atom(ld, a, _tls(:infinite)),
+        )
+            rc, t = _wfi_call(ld, [r1, r2], put)
+            @test rc == LK.FTRUE
+            @test _wfi_ints(ld, t + 1) == [r2]
+        end
+        # both ready: both, in the list's order
+        @test _wfi_write(w1) == 1
+        rc, t = _wfi_call(ld, [r2, r1], (ld, a) -> LK.PL_put_integer(ld, a, 0))
+        @test rc == LK.FTRUE
+        @test _wfi_ints(ld, t + 1) == [r2, r1]
+    finally
+        _wfi_close(r1, w1, r2, w2)
+        LK.PL_close_foreign_frame(ld, fid)
+    end
+end
+
+@testset "FILE1: wait_for_input/3 raises the errors of the C (list, element and timeout checks)" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    ctx = LK.foreign_context{_TL}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    zero_timeout = (ld, a) -> LK.PL_put_integer(ld, a, 0)
+    function call_with(put_list, put_timeout)
+        t = LK.PL_new_term_refs(ld, 3)
+        put_list(ld, t)
+        put_timeout(ld, t + 2)
+        return LK.pl_wait_for_input3_va(ld, t, 3, ctx)
+    end
+    # an unbound list: instantiation_error (C 2780); a partial list the same; not a list: type_error(list, foo)
+    @test call_with((ld, a) -> LK.PL_put_variable(ld, a), zero_timeout) == LK.FFALSE
+    @test _formal_text(ld) == "a" * _codes("instantiation_error")
+    LK.PL_clear_exception(ld)
+    @test call_with(
+        (ld, a) -> (
+            h = LK.PL_new_term_ref(ld); v = LK.PL_new_term_ref(ld);
+            LK.PL_put_integer(ld, h, 3); LK.PL_cons_list(ld, a, h, v)
+        ),
+        zero_timeout,
+    ) == LK.FFALSE
+    @test _formal_text(ld) == "a" * _codes("instantiation_error")
+    LK.PL_clear_exception(ld)
+    @test call_with((ld, a) -> LK.PL_put_atom(ld, a, _tls(:foo)), zero_timeout) == LK.FFALSE
+    @test _formal_text(ld) ==
+        "c" * _codes("type_error") * "/2(a" * _codes("list") * ",a" * _codes("foo") * ")"
+    LK.PL_clear_exception(ld)
+    # an element that names no stream: existence_error (PL_get_stream with SH_ALIAS, C 2815)
+    @test call_with(
+        (ld, a) -> (
+            h = LK.PL_new_term_ref(ld);
+            LK.PL_put_atom(ld, h, _tls(:zz_no_such));
+            LK.PL_put_nil(ld, a); LK.PL_cons_list(ld, a, h, a)
+        ),
+        zero_timeout,
+    ) == LK.FFALSE
+    @test occursin(_codes("existence_error"), _formal_text(ld))
+    LK.PL_clear_exception(ld)
+    # a timeout that is no number: type_error(float, foo) (PL_get_float_ex, C 2866); the list is checked first, so [] reaches it
+    @test call_with(
+        (ld, a) -> LK.PL_put_nil(ld, a), (ld, a) -> LK.PL_put_atom(ld, a, _tls(:foo))
+    ) == LK.FFALSE
+    @test _formal_text(ld) ==
+        "c" * _codes("type_error") * "/2(a" * _codes("float") * ",a" * _codes("foo") * ")"
+    LK.PL_clear_exception(ld)
+    # an integer timeout whose milliseconds exceed INT_MAX: representation_error(timeout) (C 2850-2862)
+    @test call_with(
+        (ld, a) -> LK.PL_put_nil(ld, a), (ld, a) -> LK.PL_put_integer(ld, a, 3_000_000)
+    ) == LK.FFALSE
+    @test _formal_text(ld) == "c" * _codes("representation_error") * "/1(a" * _codes("timeout") * ")"
+    LK.PL_clear_exception(ld)
+    # a float timeout whose milliseconds exceed INT_MAX: domain_error(timeout, 1.0e9) (C 2873-2880)
+    @test call_with(
+        (ld, a) -> LK.PL_put_nil(ld, a), (ld, a) -> LK.PL_put_float(ld, a, 1.0e9)
+    ) == LK.FFALSE
+    @test _formal_text(ld) ==
+        "c" * _codes("domain_error") * "/2(a" * _codes("timeout") * ",f1.0e9)"
+    LK.PL_clear_exception(ld)
+    LK.PL_close_foreign_frame(ld, fid)
+end
+
+# KNOWN DIFFERENCE: a file stream has no descriptor in the kernel (`_std_fileno` is -1), swipl's has one and answers normally.
+@testset "FILE1: wait_for_input/3 on a file stream raises domain_error(waitable_stream, S) (known difference from swipl)" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    ctx = LK.foreign_context{_TL}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    dir = mktempdir()
+    try
+        write(joinpath(dir, "x"), "abc")
+        fid = LK.PL_open_foreign_frame(ld)
+        s, _ = LK.Sopen_file(joinpath(dir, "x"), "r")
+        t = LK.PL_new_term_refs(ld, 3)
+        h = LK.PL_new_term_ref(ld)
+        @test LK.PL_unify_stream(ld, h, s)
+        LK.PL_put_nil(ld, t)
+        LK.PL_cons_list(ld, t, h, t)
+        LK.PL_put_integer(ld, t + 2, 0)
+        @test LK.pl_wait_for_input3_va(ld, t, 3, ctx) == LK.FFALSE
+        f = _formal_text(ld)
+        @test occursin("c" * _codes("domain_error") * "/2(a" * _codes("waitable_stream"), f)
+        LK.PL_clear_exception(ld)
         LK.PL_close_foreign_frame(ld, fid)
     finally
         rm(dir; recursive=true, force=true)

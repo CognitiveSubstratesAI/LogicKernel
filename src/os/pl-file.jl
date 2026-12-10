@@ -2880,6 +2880,159 @@ function pl_get_single_char1_va(
     return PL_unify_integer(ld, PL__t0, c) ? FTRUE : FFALSE
 end
 
+# ── wait_for_input/3 (pl-file.c WAITING FOR INPUT) ──
+
+# PORT: pl-file.c fdentry
+"One entry of `wait_for_input/3`'s map: the descriptor and the term reference of the list element it came from (pl-file.c)."
+struct fdentry
+    fd::Int                             # SOCKET fd
+    stream::term_t
+end
+
+# ORIGINAL: `struct pollfd` (poll.h) and its Linux event bits, as `poll(2)` takes them.
+"The C `struct pollfd` of Linux: the descriptor, the events asked for and the events returned."
+struct _PollFd
+    fd::Cint
+    events::Cshort
+    revents::Cshort
+end
+const _POLLIN = Cshort(0x0001)
+const _POLLERR = Cshort(0x0008)
+const _POLLHUP = Cshort(0x0010)
+
+# PORT: pl-file.c wait_for_input as pl_wait_for_input3_va
+# (PRED_IMPL("wait_for_input", 3, wait_for_input, 0)) — pl-file.c:2752-2940, the `HAVE_POLL` branch
+# DIVERGES: the `select()` branch (`#ifndef HAVE_POLL`) and Windows are not ported; the map and `pollfd` arrays are Julia vectors (no
+# `FASTMAP_SIZE` buffer, no `malloc`, no `PL_no_memory`); `poll(2)` is called by `ccall`, so a Julia task that waits here blocks its thread.
+# The descriptor of a stream is `_std_fileno`: a stream that is none of the three standard streams has no descriptor (`Sfileno` is -1)
+# and raises `domain_error(waitable_stream, S)` as upstream's `INVALID_SOCKET` branch does, where swipl accepts a file stream (a KNOWN
+# DIFFERENCE, FILENO1); an integer in the list is a descriptor as upstream. On an error upstream returns the stale `rc` (-1: true to the
+# caller) with the exception pending; here false. Under a second thread: the pollfd array is local; under GC: nothing outlives the call.
+"`wait_for_input(+ListOfStreams, -ReadyList, +TimeOut)`: the elements of the list that have input pending, waiting `TimeOut` seconds (pl-file.c)."
+function pl_wait_for_input3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    head = PL_new_term_ref(ld)
+    streams = PL_copy_term_ref(ld, A1)
+    available = PL_copy_term_ref(ld, A2)
+    ahead = PL_new_term_ref(ld)
+    from_buffer = 0
+
+    timeout = A3
+
+    ltype, _ = PL_skip_list(ld, A1)
+    if ltype == PL_LIST
+        # ok
+    elseif ltype == PL_PARTIAL_LIST
+        PL_error(ld, ERR_INSTANTIATION)                         # PL_instantiation_error(A1)
+        return FFALSE
+    else
+        PL_type_error(ld, "list", A1)
+        return FFALSE
+    end
+
+    map = fdentry[]
+    poll_map = _PollFd[]
+
+    while PL_get_list(ld, streams, head, streams)
+        ifd = PL_get_integer(ld, head)
+        if ifd !== nothing
+            fd = ifd
+        else
+            s = term_stream_handle(ld, head, SH_ERRORS | SH_ALIAS | SH_INPUT)   # PL_get_stream(head, &s, SIO_INPUT)
+            s === nothing && return FFALSE
+
+            fd = _std_fileno(ld, s)                             # Sfileno(s)
+            if fd == -1                                         # INVALID_SOCKET
+                releaseStream(s)
+                PL_domain_error(ld, "waitable_stream", head)
+                return FFALSE
+            end
+            # check for input in buffer
+            if Spending(s) > 0
+                if !PL_unify_list(ld, available, ahead, available) ||
+                    !PL_unify(ld, ahead, head)
+                    releaseStream(s)
+                    return FFALSE
+                end
+                from_buffer += 1
+            end
+
+            releaseStream(s)                                    # dubious, but what else?
+        end
+
+        push!(map, fdentry(fd, PL_copy_term_ref(ld, head)))
+        push!(poll_map, _PollFd(Cint(fd), _POLLIN, Cshort(0)))  # ADD_FD(nfds)
+    end
+    nfds = length(map)
+
+    if from_buffer > 0
+        return PL_unify_nil(ld, available) ? FTRUE : FFALSE
+    end
+
+    a = PL_get_atom(ld, timeout)
+    if a !== nothing && _sym_is(a, :infinite)
+        to = -1
+    elseif PL_is_integer(ld, timeout)
+        i = PL_get_integer(ld, timeout)
+        if i !== nothing
+            if i <= 0
+                to = 0
+            elseif Int64(i) * 1000 <= Int64(typemax(Int32))
+                to = i * 1000
+            else
+                PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :timeout))
+                return FFALSE
+            end
+        else
+            PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :timeout))
+            return FFALSE
+        end
+    else
+        tm = PL_get_float_ex(ld, timeout)
+        tm === nothing && return FFALSE
+        if tm > 0.0
+            if tm * 1000.0 <= Float64(typemax(Int32))
+                to = trunc(Int, tm * 1000.0)
+            else
+                PL_domain_error(ld, "timeout", timeout)
+                return FFALSE
+            end
+        else
+            to = 0
+        end
+    end
+
+    rc = Cint(0)
+    errnum = 0
+    while true
+        rc = ccall(:poll, Cint, (Ptr{_PollFd}, Culong, Cint), poll_map, nfds, Cint(to))
+        errnum = rc == -1 ? Int(Base.Libc.errno()) : 0
+        (rc == -1 && errnum == Int(Base.Libc.EINTR)) || break
+        PL_handle_signals(ld) < 0 && return FFALSE              # exception
+    end
+
+    if rc == -1
+        PL_error(
+            ld, "wait_for_input", 3, MSG_ERRNO, ERR_FILE_OPERATION, mk_sym(T, :poll),
+            mk_sym(T, :stream), A1, errnum
+        )
+        return FFALSE
+    elseif rc != 0                                              # something happened -> check fds
+        for i in 1:nfds
+            if (poll_map[i].revents & (_POLLIN | _POLLERR | _POLLHUP)) != 0     # IS_SETFD(i)
+                if !PL_unify_list(ld, available, ahead, available) ||
+                    !PL_unify(ld, ahead, map[i].stream)
+                    return FFALSE
+                end
+            end
+        end
+    end                                                         # rc == 0: timeout
+
+    return PL_unify_nil(ld, available) ? FTRUE : FFALSE
+end
+
 # ── $stream_property/2, $stream_properties/2, $streams_properties/2 (pl-file.c STREAM-PROPERTY) ──
 
 # PORT: pl-file.c PL_encoding_to_atom
@@ -3925,6 +4078,7 @@ const PL_predicates_from_file = (
     PL_extension("\$alias_stream", 2, pl_dalias_stream2_va, PL_FA_VARARGS),
     PL_extension("set_stream", 2, pl_set_stream2_va, PL_FA_VARARGS),
     PL_extension("seek", 4, pl_seek4_va, PL_FA_VARARGS),
+    PL_extension("wait_for_input", 3, pl_wait_for_input3_va, PL_FA_VARARGS),
     PL_extension("set_end_of_stream", 1, pl_set_end_of_stream1_va, PL_FA_VARARGS),
     PL_extension("set_prolog_IO", 3, pl_set_prolog_IO3_va, PL_FA_VARARGS),
     PL_extension("\$push_input_context", 1, pl_push_input_context1_va, PL_FA_VARARGS),
