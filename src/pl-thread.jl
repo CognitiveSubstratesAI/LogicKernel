@@ -3672,7 +3672,7 @@ end
 # `save_thread`, `load_thread`, `gc_thread`, `thread_gc_loop`, `start_thread_gc_thread`, `discard_thread`: they need the `thread_handle`
 # struct, which wip/threads-j1 defines in src/pl-global.jl, and `destroy_interactor`); `resizeThreadMax` (`alloc_thread` asserts that
 # `infos` has no spare slots); `GCmain`, `PL_destroy_engine`, `activate_interactor`, `suspend_interactor`; the procps cache and `Sync*CPU`
-# (the kernel's `ThreadCPUTime` is `CLOCK_THREAD_CPUTIME_ID`); the simple-mutex wrappers; `markAtoms*MessageQueue*` (no atom GC).
+# (the kernel's `ThreadCPUTime` is `CLOCK_THREAD_CPUTIME_ID`); the simple-mutex wrappers and `markAtoms*MessageQueue*` (made by THR-A20, below).
 
 # PORT: pl-incl.h cgc_stats
 # (pl-incl.h:1585-1590 at the pin: what `cgc_thread_stats` sums over the threads for the clause collector's cost estimate)
@@ -3794,6 +3794,215 @@ end
 "Check the affinity list of `thread_create/3`: 0 when it names CPUs, `EINVAL` when it does not (an error is pending; pl-thread.c)."
 function set_affinity(ld::PL_local_data, affinity::term_t)::Int
     get_cpuset(ld, affinity) === nothing && return EINVAL
+    return 0
+end
+
+# ── THR-A20: the counted-mutex chain, the recursive mutex and the message queues' atom marking (pl-thread.c at swipl-devel 18168e62) ──
+# LEFT FOR A LATER PIECE (still on no ref of this line): the `thread_handle` group (see THR-A19 above), `resizeThreadMax`, `GCmain`,
+# `PL_destroy_engine`, `activate_interactor`, `suspend_interactor`; the procps cache and `Sync*CPU` (under `LINUX_PROCFS`, which a build
+# with `PTHREAD_CPUCLOCKS` does not compile), `dummy_handler`, `reinit_threads_after_fork` and `msg_statistics` (their own `#ifdef`s,
+# none defined on Linux), the Windows functions (`link_mutexes`, `deleteMutexes`, `W32initMutexes`, `DllMain`, ...).
+
+# PORT: pl-thread.c markAtomsMessageQueue
+# DIVERGES: the kernel has no atom GC (`markAtomsRecord` is not ported, src/pl-rec.jl): the record of each message is handed to `mark`, a
+# function argument that stands for `markAtomsRecord` and does nothing by default; a caller that wants the records passes its own.
+"Hand the record of every message of `queue`, head first, to `mark` (pl-thread.c; `mark` stands for `markAtomsRecord`)."
+function markAtomsMessageQueue(
+    queue::message_queue, mark::F = _mark_record_nothing
+)::Nothing where {F}
+    msg = queue.head
+    while msg !== nothing
+        mark(msg.message)                           # markAtomsRecord(msg->message)
+        msg = msg.next
+    end
+    return nothing
+end
+
+# ORIGINAL: the `mark` of the functions above and below when a caller gives none: the kernel's `markAtomsRecord` (no atom GC).
+"The default `mark` of `markAtomsMessageQueue`: there is no atom GC to tell."
+_mark_record_nothing(::Any)::Nothing = nothing
+
+# PORT: pl-thread.c markAtomsThreadMessageQueue
+# DIVERGES: the thread's own queue is `ld.thread_messages`, which is `nothing` until the thread's queue is made (the main thread has none
+# yet): there is nothing to mark then. `mark` as `markAtomsMessageQueue`.
+"Mark the messages in the thread queue of the thread of `ld`, holding the queue's `gc_mutex` (pl-thread.c)."
+function markAtomsThreadMessageQueue(
+    ld::PL_local_data{T}, mark::F = _mark_record_nothing
+)::Nothing where {T, F}
+    q = ld.thread_messages
+    q === nothing && return nothing
+    lock((q::message_queue{T}).gc_mutex)            # simpleMutexLock(&q->gc_mutex)
+    try
+        markAtomsMessageQueue(q::message_queue{T}, mark)
+    finally
+        unlock((q::message_queue{T}).gc_mutex)      # simpleMutexUnlock(&q->gc_mutex)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c markAtomsMessageQueues
+# DIVERGES: a function of the database (upstream reads `queueTable`); the enumerator is `newTableEnum` (no weak-pointer table); a table
+# value is the number of the queue in `queue_refs` (a slot that is `nothing` was freed and is skipped); the queue table's mutex is
+# `ts.queueTable_mutex`. `mark` as `markAtomsMessageQueue`.
+"Mark the messages of every queue of the queue table: the table's mutex is held while the next queue is taken and its `gc_mutex` locked, so a concurrent `message_queue_destroy/1` cannot free it (pl-thread.c)."
+function markAtomsMessageQueues(
+    gd::PL_global_data{T}, mark::F = _mark_record_nothing
+)::Nothing where {T, F}
+    ts = gd.thread
+    qt = ts.queue_table
+    if qt !== nothing                               # if ( queueTable )
+        e = newTableEnum(qt::QueueTable{T})
+        try
+            while true
+                lock(ts.queueTable_mutex)           # simpleMutexLock(&queueTable_mutex)
+                found, _, v = advanceTableEnum(e)
+                if !found
+                    unlock(ts.queueTable_mutex)
+                    break
+                end
+                q = ts.queue_refs[Int(v)]           # message_queue *q = val2ptr(tv)
+                if q === nothing
+                    unlock(ts.queueTable_mutex)
+                    continue
+                end
+                gm = (q::message_queue{T}).gc_mutex
+                lock(gm)                            # simpleMutexLock(&q->gc_mutex)
+                unlock(ts.queueTable_mutex)
+                try
+                    markAtomsMessageQueue(q::message_queue{T}, mark)
+                finally
+                    unlock(gm)                      # simpleMutexUnlock(&q->gc_mutex)
+                end
+            end
+        finally
+            freeTableEnum(e)
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c initSimpleMutex
+# DIVERGES: (1) the database is an argument (upstream reads GD); `name` is not an argument: the name of a `counting_mutex` is a constant
+# field, given when it is made (`allocSimpleMutex`). (2) `simpleMutexInit` has nothing to initialise: the lock is a constant field (the
+# counters and the owner are reset). (3) `store_string` has nothing to copy. (4) the chain is `gd.thread.mutexes`, newest first.
+"Reset the counters of the counted mutex `m` and put it first on the chain of the database's counted mutexes (pl-thread.c)."
+function initSimpleMutex(gd::PL_global_data, m::counting_mutex)::Nothing
+    m.count = 0
+    m.lock_count = 0
+    m.collisions = 0                                # O_CONTENTION_STATISTICS
+    @atomic m.owner = nothing
+    PL_LOCK(gd, L_MUTEX)
+    try
+        pushfirst!(gd.thread.mutexes, m)            # m->next = GD->thread.mutexes; GD->thread.mutexes = m
+    finally
+        PL_UNLOCK(gd, L_MUTEX)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c allocSimpleMutex
+# DIVERGES: the database is an argument; `allocHeapOrHalt` is the construction of the struct.
+"A new counted mutex called `name`, on the chain of the database's counted mutexes (pl-thread.c)."
+function allocSimpleMutex(gd::PL_global_data, name::AbstractString)::counting_mutex
+    m = counting_mutex(name)
+    initSimpleMutex(gd, m)
+    return m
+end
+
+# PORT: pl-thread.c deleteSimpleMutex
+# DIVERGES: the database is an argument; a mutex that is not on the chain is left alone (upstream's unlink would cut the chain at
+# its head); `simpleMutexDelete` and `remove_string` have nothing to release.
+"Take the counted mutex `m` off the chain of the database's counted mutexes (pl-thread.c)."
+function deleteSimpleMutex(gd::PL_global_data, m::counting_mutex)::Nothing
+    PL_LOCK(gd, L_MUTEX)
+    try
+        chain = gd.thread.mutexes
+        for i in eachindex(chain)
+            if chain[i] === m
+                deleteat!(chain, i)                 # m->next->prev = m->prev; m->prev->next = m->next
+                break
+            end
+        end
+    finally
+        PL_UNLOCK(gd, L_MUTEX)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c freeSimpleMutex
+# DIVERGES: the database is an argument; `freeHeap` is Julia's GC.
+"Delete the counted mutex `m` (pl-thread.c `deleteSimpleMutex`) and release it."
+function freeSimpleMutex(gd::PL_global_data, m::counting_mutex)::Nothing
+    deleteSimpleMutex(gd, m)
+    return nothing
+end
+
+# PORT: pl-mutex.h recursiveMutex
+# DIVERGES: the pthread mutex is a `ReentrantLock`, already recursive: the `RECURSIVE_MUTEXES` form of the struct (the lock alone, no
+# `owner` or `count`). The lock is not constant: `recursiveMutexInit` makes a new one.
+"A recursive mutex (pl-mutex.h `recursiveMutex`): the lock."
+mutable struct recursiveMutex
+    lock::ReentrantLock
+end
+recursiveMutex() = recursiveMutex(ReentrantLock())
+
+# DIVERGES: Linux's values (errno.h), as `EINVAL` of src/os/pl-stream.jl and `EPERM` of src/pl-error.jl; `PTHREAD_MUTEX_RECURSIVE` is
+# glibc's `PTHREAD_MUTEX_RECURSIVE_NP` (pthread.h).
+const EBUSY = 16
+const PTHREAD_MUTEX_RECURSIVE = 1
+
+# PORT: pl-thread.c recursive_attr
+# DIVERGES: the attribute is the constant it is set to (upstream makes the static `attr` once, under L_THREAD, so `*ap` points at it): the
+# answer is the pair (return code, attribute), the return code 0 as the successful path's.
+"The attribute of a recursive mutex: `(0, PTHREAD_MUTEX_RECURSIVE)` (pl-thread.c)."
+function recursive_attr()::Tuple{Int, Int}
+    return (0, PTHREAD_MUTEX_RECURSIVE)
+end
+
+# PORT: pl-thread.c recursiveMutexInit
+# DIVERGES: `pthread_mutex_init` with the recursive attribute is a new `ReentrantLock` (a lock that was held is dropped, as a re-initialised
+# one is); an attribute other than the recursive one cannot be made (a `ReentrantLock` is always recursive), so the answer 0 is the only one.
+"Initialise the recursive mutex `m`: 0 on success, an errno otherwise (pl-thread.c)."
+function recursiveMutexInit(m::recursiveMutex)::Int
+    rc, _ = recursive_attr()
+    rc != 0 && return rc
+    m.lock = ReentrantLock()                        # pthread_mutex_init(&(m->lock), attr)
+    return 0
+end
+
+# PORT: pl-mutex.h recursiveMutexDelete
+# DIVERGES: `pthread_mutex_destroy(&(p->lock))` answers 0, or `EBUSY` for a mutex that is locked (glibc).
+"Destroy the recursive mutex `m`: 0, or `EBUSY` when it is locked (pl-mutex.h, the `RECURSIVE_MUTEXES` form)."
+function recursiveMutexDelete(m::recursiveMutex)::Int
+    return islocked(m.lock) ? EBUSY : 0
+end
+
+# PORT: pl-mutex.h recursiveMutexLock
+# DIVERGES: `pthread_mutex_lock` of a recursive mutex: the owner can lock it again; the answer is 0.
+"Lock the recursive mutex `m`, waiting for it; 0 (pl-mutex.h, the `RECURSIVE_MUTEXES` form)."
+function recursiveMutexLock(m::recursiveMutex)::Int
+    lock(m.lock)
+    return 0
+end
+
+# PORT: pl-mutex.h recursiveMutexTryLock
+# DIVERGES: `pthread_mutex_trylock`: 0 when the lock was taken (also by its owner), `EBUSY` when another task holds it.
+"Lock the recursive mutex `m` when it is free or ours: 0, else `EBUSY` (pl-mutex.h, the `RECURSIVE_MUTEXES` form)."
+function recursiveMutexTryLock(m::recursiveMutex)::Int
+    return trylock(m.lock) ? 0 : EBUSY
+end
+
+# PORT: pl-mutex.h recursiveMutexUnlock
+# DIVERGES: `pthread_mutex_unlock` of a recursive mutex: 0, or `EPERM` when the calling task does not hold it (Julia's `unlock` raises an
+# `ErrorException` there, which is the answer's source).
+"Release one level of the recursive mutex `m`: 0, or `EPERM` when this task does not hold it (pl-mutex.h, the `RECURSIVE_MUTEXES` form)."
+function recursiveMutexUnlock(m::recursiveMutex)::Int
+    try
+        unlock(m.lock)
+    catch err
+        err isa ErrorException || rethrow()
+        return EPERM
+    end
     return 0
 end
 
