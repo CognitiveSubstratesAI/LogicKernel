@@ -109,15 +109,18 @@ function _psl(ld, old::_P, new::_P)
     return rc == LK.FTRUE, lk_answer(ld, t0)
 end
 
-@testset "THR-A9 the port masks and portPrompt (pl-incl.h 2913-2923, pl-trace.c:429-443)" begin
-    @test (LK.NO_PORT, LK.CALL_PORT, LK.EXIT_PORT, LK.FAIL_PORT, LK.REDO_PORT) == (0, 1, 2, 4, 8)
-    @test (LK.UNIFY_PORT, LK.CUT_CALL_PORT, LK.CUT_EXIT_PORT, LK.EXCEPTION_PORT) == (16, 64, 128, 256)
+@testset "THR-A9 the port masks and portPrompt (pl-incl.h, pl-trace.c:429-443)" begin
+    @test (LK.NO_PORT, LK.CALL_PORT, LK.EXIT_PORT) == (0, 1, 2)
+    @test (LK.FAIL_PORT, LK.REDO_PORT) == (4, 8)
+    @test (LK.UNIFY_PORT, LK.CUT_CALL_PORT) == (16, 64)
+    @test (LK.CUT_EXIT_PORT, LK.EXCEPTION_PORT) == (128, 256)
     @test LK.CUT_PORT == 192
     @test LK.PORT_MASK == 511
     @test (LK.WFG_TRACING, LK.WFG_BACKTRACE, LK.WFG_CHOICE) == (0x2000, 0x4000, 0x8000)
     for (p, s) in (
-            (LK.CALL_PORT, " Call:  "), (LK.REDO_PORT, " Redo:  "), (LK.FAIL_PORT, " Fail:  "),
-            (LK.EXIT_PORT, " Exit:  "), (LK.UNIFY_PORT, " Unify: "),
+            (LK.CALL_PORT, " Call:  "), (LK.REDO_PORT, " Redo:  "),
+            (LK.FAIL_PORT, " Fail:  "), (LK.EXIT_PORT, " Exit:  "),
+            (LK.UNIFY_PORT, " Unify: "),
             (LK.EXCEPTION_PORT, " Exception: "), (LK.CUT_CALL_PORT, " Cut call: "),
             (LK.CUT_EXIT_PORT, " Cut exit: "), (LK.NO_PORT, ""), (3, ""), (LK.CUT_PORT, ""),
         )
@@ -136,7 +139,8 @@ end
         @test ld.debugstatus_skiplevel == LK.SKIP_VERY_DEEP
     end
     # a call, cut or unify port ends nothing
-    for port in (LK.CALL_PORT, LK.CUT_CALL_PORT, LK.CUT_EXIT_PORT, LK.UNIFY_PORT, LK.CUT_PORT)
+    cut_ports = (LK.CALL_PORT, LK.CUT_CALL_PORT, LK.CUT_EXIT_PORT)
+    for port in (cut_ports..., LK.UNIFY_PORT, LK.CUT_PORT)
         f.flags |= LK.FR_SKIPPED
         ld.debugstatus_skiplevel = UInt(2)
         @test LK.clear_skip(ld, port, h.fr2, 9) == 9
@@ -261,7 +265,8 @@ end
     end
     # a port with a PC: the offset in the clause of the frame (a `Code` indexes from 1)
     for (flags, name) in (
-            (LK.REDO_PORT, :redo), (LK.CUT_CALL_PORT, :cut_call), (LK.CUT_EXIT_PORT, :cut_exit),
+            (LK.REDO_PORT, :redo), (LK.CUT_CALL_PORT, :cut_call),
+            (LK.CUT_EXIT_PORT, :cut_exit),
         )
         ok, ans = _pfp(ld, h.fr1, flags, pc)
         @test ok && lk_eq(ans, _c(name, _i(2)))
@@ -284,10 +289,11 @@ end
     @test ok && lk_eq(ans, _c(:redo, _i(0)))
     ld.frames[h.frF].clause = nothing
     # the exception port carries the pending exception
-    ld.exception_term = _ref(ld, _c(:foo, _i(1)))
+    pending = ld.exception_pending
+    ld.exception_pending = _ref(ld, _c(:foo, _i(1)))
     ok, ans = _pfp(ld, h.fr1, LK.EXCEPTION_PORT, pc)
     @test ok && lk_eq(ans, _c(:exception, _c(:foo, _i(1))))
-    ld.exception_term = 0
+    ld.exception_pending = pending
     # a flag word that is no port is the C assertion
     @test _asserts(() -> _pfp(ld, h.fr1, LK.CALL_PORT | LK.EXIT_PORT, pc))
     @test _asserts(() -> _pfp(ld, h.fr1, LK.WFG_BACKTRACE | LK.CALL_PORT, pc))
@@ -327,19 +333,19 @@ end
     gd, ld, cl, h = _hand(_P)
     # what swipl prints for the tracer's `h` command, byte for byte
     swipl_help = string(
-    "Trace commands:\n",
-    "+                 set spy point         | -              clear spy point\n",
-    "/c|e|r|f|u|a goal find goal at port     | .              repeat find\n",
-    "a                 abort to toplevel     | A              alternatives\n",
-    "b                 break (new toplevel)  | c (ret, space) creep to next port\n",
-    "[depth] d         depth for printing    | e              exit Prolog\n",
-    "f                 make goal fail        | [depth] g      backtrace (-N from top)\n",
-    "h (?)             help                  | i              ignore current goal\n",
-    "l                 leap to spy point     | L              list current goal\n",
-    "[level] r         retry goal [at level] | s              skip over\n",
-    "[level] S         save goal [at level]  | u              up (complete goal)\n",
-    "p                 print goals           | w              (quoted) write goals\n",
-    "m                 exception details     | C              toggle show context\n"
+        "Trace commands:\n",
+        "+                 set spy point         | -              clear spy point\n",
+        "/c|e|r|f|u|a goal find goal at port     | .              repeat find\n",
+        "a                 abort to toplevel     | A              alternatives\n",
+        "b                 break (new toplevel)  | c (ret, space) creep to next port\n",
+        "[depth] d         depth for printing    | e              exit Prolog\n",
+        "f                 make goal fail        | [depth] g      backtrace (-N from top)\n",
+        "h (?)             help                  | i              ignore current goal\n",
+        "l                 leap to spy point     | L              list current goal\n",
+        "[level] r         retry goal [at level] | s              skip over\n",
+        "[level] S         save goal [at level]  | u              up (complete goal)\n",
+        "p                 print goals           | w              (quoted) write goals\n",
+        "m                 exception details     | C              toggle show context\n"
     )
     @test LK._help_trace_text() == swipl_help
     @test length(LK._TRACE_COMMANDS) == 24
@@ -356,7 +362,7 @@ end
     @test LK.helpInterrupt(ld) === nothing
 end
 
-@testset "THR-A9 PL_get_context, PL_step_context, frameAtLevel (pl-trace.c:1296-1320, 1671-1710)" begin
+@testset "THR-A9 PL_get_context, PL_step_context, frameAtLevel (pl-trace.c:1296)" begin
     gd, ld, cl, h = _hand(_P)
     mk() = LK.pl_context_t{_P}(nothing, 0, 0, nothing)
     # PL_get_context: no query: the environment frame, no PC
