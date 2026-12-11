@@ -69,6 +69,7 @@ core_lang/test_sort_cells.jl	6.3
 core_lang/test_sortlist_swipl.jl	10.1
 core_lang/test_stack_limit.jl	9.7
 core_lang/test_stack_overflow_swipl.jl	2.4
+core_lang/test_tab2e_swipl.jl	3.0
 core_lang/test_tagged_ints.jl	5.4
 core_lang/test_term.jl	2.4
 core_lang/test_term_interface.jl	41.1

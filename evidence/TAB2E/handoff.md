@@ -18,21 +18,21 @@ Base d0a16052a (TAB2C handoff). The agent stopped at the 150k cap (forced hand-b
   te06/te07 build two tables with the helpers copied from test_tab2c_swipl.jl (`_te_db`, `_te_table!`) and use `idg_add_child` to give
   one table a dependent: all unrun, first-run failures in those helpers are possible.
 
-## Left (the next agent)
-1. Mutants: the draft is evidence/TAB2E/TAB2E.py.draft (34 mutants). `git mv` it to tools/mutants/TAB2E.py (the "git mv" naming a
-   tools/ path may need a plain `cp` + `git add`), run `python3 -I ~/backups/lk-reports/mutchk.py tools/mutants/TAB2E.py`, fix every
-   `old` whose count is not 1 (C2/C3 use a long multi-line `old` ending at the sweep's PORT marker, check the exact blank lines), expect
-   bad 0 and union == TARGETS; remove the DRAFT header lines.
-2. Cost rows (guesses, flag them in the commit message): test/pkgtest_costs.tsv `core_lang/test_tab2e_swipl.jl	3.0` in sorted place
-   (after test_tab2c_swipl.jl, line 159) and test/unit_costs.tsv `core_lang/test_tab2e_swipl.jl	3.0` (sorted by path; the file says
-   "never hand-edited" but the brief asks for the row).
-3. Commits: TEST (test file + cost rows), ADDED (mutants), DOC (this handoff, with evidence/TAB2E/). The test file is currently UNSTAGED/UNCOMMITTED.
-4. `bash ~/backups/lk-tools/pubscan.sh d0a16052a..HEAD tab2e` expect 0/0/0 (write "the D-0164 terms" in messages).
-5. Gate order (a Julia agent): `tools/warm.sh fmt` + `check` (the diff was length-checked by hand for 92 columns only), the test file
-   on all three term types, test/test_type_discipline.jl, `tools/pkgtest_way.sh test/core_lang/test_tab2e_swipl.jl`, then the
-   mutants/gate pushes. If port_check shows inventory drift: `julia tools/port_check.jl --write-inventory` (not run); the marker
-   `pl-tabling.c tbl_is_predicate_attribute as _tbl_is_predicate_attribute` sits in src/pl-proc.jl (precedent: `pair_map`'s marker in
-   src/pl-incl.jl), watch port_check for MARKER-ORPHAN/DEF-MISMATCH there.
+## TAB2F (edit-only, 2026-12-11): done
+- Mutants moved to tools/mutants/TAB2E.py (35 mutants): `mutchk.py` says bad 0, union == TARGETS on the first run, no `old` needed a fix; the
+  DRAFT header is gone; no mutant can loop.
+- Cost rows `core_lang/test_tab2e_swipl.jl	3.0` added to test/pkgtest_costs.tsv (after test_tab2c) and test/unit_costs.tsv (before
+  test_tagged_ints): a GUESS, not measured.
+- The test file itself was already committed in 8f03b1c18.
+
+## Left (Julia gates only; the next agent)
+1. `tools/warm.sh fmt` + `check` (the diff was length-checked by hand for 92 columns only), the test file on all three term types,
+   test/test_type_discipline.jl, `tools/pkgtest_way.sh test/core_lang/test_tab2e_swipl.jl` (te06/te07 helpers are copied and unrun:
+   first-run failures possible; every expected value in the file is a hand value, no swipl oracle).
+2. If port_check shows inventory drift: `julia tools/port_check.jl --write-inventory` (not run); the marker
+   `pl-tabling.c tbl_is_predicate_attribute as _tbl_is_predicate_attribute` sits in src/pl-proc.jl (precedent: `pair_map` marker in
+   src/pl-incl.jl): watch port_check for MARKER-ORPHAN/DEF-MISMATCH there.
+3. Push `mutants/TAB2E` at the WIP SHA, branch-gate, the D-0164 term grep, then `gate/` and `mutants/` at the SAME SHA.
 
 ## Skipped (listed, not coded)
 - gapscan (cache stale) listed 22; with idg_dependency_error* (TAB2C) done and my own extraction (371 top-level names + git grep of every
