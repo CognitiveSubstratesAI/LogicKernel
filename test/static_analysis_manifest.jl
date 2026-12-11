@@ -1006,6 +1006,13 @@ function _manifest_index(T)
         (LK.stack_avail, Tuple{LD}, false),
         (LK.require_c_stack, Tuple{LD, Int}, false),
         (LK.clear_low_c_stack, Tuple{LD}, false),
+        # THR-A19 — signals to the collector thread, the clause collector's thread statistics, the affinity list
+        (LK.signalGCThread, Tuple{LD, Int}, false),
+        (LK.isSignalledGCThread, Tuple{LD, Int}, false),
+        (LK._acquire_ldata, Tuple{LD, LK.PL_thread_info{T}}, false),
+        (LK.cgc_thread_stats, Tuple{LD, LK.cgc_stats}, false),
+        (LK.get_cpuset, Tuple{LD, Int}, false),
+        (LK.set_affinity, Tuple{LD, Int}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -6665,6 +6672,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
         f in (LK._c_sin, LK._c_cos, LK._c_tanh)
     ]...,
     (LK.ar_cputime, Tuple{LK.number}, false), (LK.CpuTime, Tuple{Int}, false),
+    (LK.CpuCount, Tuple{}, false),
     # Y1 — the OS layer (src/os/pl-os.jl, src/os/pl-files.jl, src/pl-thread.jl), the text helper, the counters
     (LK._clock_gettime, Tuple{Cint}, false), (LK.WallTime, Tuple{}, false),
     (LK.ThreadCPUTime, Tuple{Int}, false), (LK.getenv3, Tuple{String}, false),

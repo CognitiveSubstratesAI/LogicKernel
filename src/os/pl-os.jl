@@ -75,6 +75,15 @@ function WallTime()::Float64
     return t === nothing ? time() : t           # (no fallback upstream: the call cannot fail)
 end
 
+# PORT: pl-os.c CpuCount
+# (pl-os.c:381-390 at the pin: the `HAVE_SC_NPROCESSORS_CONF` branch, the one of Linux; THR-A19)
+# DIVERGES: `_SC_NPROCESSORS_ONLN` is its Linux (glibc) value, 84; the other branches (`/proc/cpuinfo`, `sysctlbyname`, the Windows
+# `CpuCount` of pl-nt.c) are for other systems.
+"The number of processors that are online: `sysconf(_SC_NPROCESSORS_ONLN)` (pl-os.c)."
+function CpuCount()::Int
+    return Int(ccall((:sysconf, LIBC), Clong, (Cint,), Cint(84)))     # (int)sysconf(_SC_NPROCESSORS_ONLN)
+end
+
 # PORT: pl-os.c getenv3
 # DIVERGES: returns the value, or `nothing` where upstream returns `(size_t)-1` and copies into `buf`:
 # Julia's `ENV` reads the process environment (`uv_os_getenv`). An empty name or one containing `=` is
