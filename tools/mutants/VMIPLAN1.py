@@ -17,6 +17,10 @@
 # Piece B leaves out I_RATIONAL's name swapped for integer (no rational that is not an integer among the rows: the reader's
 # rational syntax is not exercised here) and a wrong source slot in debug_pred1 (a frame header word read as an argument: an
 # internal error, not a verdict, as m02's reason).
+# Piece C (VMIC2, m26-m37): `LD->slow_unify`, the cached field updateAlerted sets (pl-wam.c:216-220), its refresh points
+# (debugmode, setOccursCheck) and the seven body unification sites that read it; killed by the inf_su*/so*/sv*/sd* rows. Every
+# slow path calls =/2 (a foreign predicate) and every fast path is the inline unify: each mutant ends with a verdict. TARGETS
+# add the ten test files that store `occurs_check` directly and then run `updateAlerted` (TOCC).
 # TARGETS (audit D-0238): every test file that runs the mutated code with the flag false (it sets `vmi_builtin`, calls debug/0,
 # sets the `debug` flag or calls `debugmode`) or, for m01/m12, with it true over clauses holding ==/arg/3 goals.
 TS = ["test/core_lang/test_vmiplan1_swipl.jl"]
@@ -30,10 +34,24 @@ TFLAG = [
     "test/core_lang/test_q10_swipl.jl",
 ]
 TBODY = ["test/core_lang/test_head_unify_swipl.jl", "test/core_lang/test_rules_swipl.jl"]
+TOCC = [
+    "test/core_lang/test_builtins_cells.jl",
+    "test/core_lang/test_catch_swipl.jl",
+    "test/core_lang/test_occurs_cells.jl",
+    "test/core_lang/test_unifiable_cells.jl",
+    "test/core_lang/test_zero_exports.jl",
+    "test/db/test_clause_swipl.jl",
+    "test/db/test_retract_swipl.jl",
+    "test/foreign/test_builtins_swipl.jl",
+    "test/foreign/test_query.jl",
+]   # with test_head_unify_swipl.jl (in TBODY): the ten files of VMIC1 item 4
 OFF = TS + TFLAG
 ON = TS + TFLAG + TBODY
-TARGETS = TS + TFLAG + TBODY   # the baseline's (mutate_ci.py plan reads TARGETS)
+SU = TS + TFLAG + TBODY + TOCC
+TARGETS = TS + TFLAG + TBODY + TOCC   # the baseline's (mutate_ci.py plan reads TARGETS)
 W = "src/pl-wam.jl"
+SUF = "if _slow_unify(ld)                              # if ( LD->slow_unify ): the cached field\n"
+ARGPS = "        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)\n"
 FLAG = "if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))\n"
 ARGP0 = "        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # ARGP = argFrameP(lTop, 0)\n"
 TTP = "tt_p = varFrameP(ld.frames[FR].base, Int(PCc[PC]))   # Word p = varFrameP(FR, (int)*PC++)\n"
@@ -142,4 +160,52 @@ MUTANTS = [
          file=W, targets=OFF,
          old="@TYPE_TEST(:string, PL_is_string)",
          new="@TYPE_TEST(:atom, PL_is_string)"),
+    dict(id="VMIPLAN1-m26 updateAlerted: the vmi_builtin disjunct dropped, debug/0 leaves slow_unify false (KILL inf_su01, inf_su02, inf_su05-su08)",
+         file=W, targets=SU,
+         old="if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN) ||   # if ( !truePrologFlag(PLFLAG_VMI_BUILTIN) ||",
+         new="if false ||   # if ( !truePrologFlag(PLFLAG_VMI_BUILTIN) ||"),
+    dict(id="VMIPLAN1-m27 updateAlerted: the occurs_check disjunct dropped (KILL inf_so01, inf_so02)",
+         file=W, targets=SU,
+         old="ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE  #      ld->prolog_flag.occurs_check != OCCURS_CHECK_FALSE )",
+         new="false  #      ld->prolog_flag.occurs_check != OCCURS_CHECK_FALSE )"),
+    dict(id="VMIPLAN1-m28 _slow_unify reads the two flags live, not the cached field (KILL inf_vb20, inf_sd01)",
+         file=W, targets=SU,
+         old="_slow_unify(ld::PL_local_data)::Bool = ld.slow_unify",
+         new="_slow_unify(ld::PL_local_data)::Bool = !truePrologFlag(ld, PLFLAG_VMI_BUILTIN) || ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE"),
+    dict(id="VMIPLAN1-m29 _slow_unify reads occurs_check alone, the pre-VMIC1 test (KILL inf_su01, inf_su02, inf_sv01, inf_sd01)",
+         file=W, targets=SU,
+         old="_slow_unify(ld::PL_local_data)::Bool = ld.slow_unify",
+         new="_slow_unify(ld::PL_local_data)::Bool = ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE"),
+    dict(id="VMIPLAN1-m30 setOccursCheck: no updateAlerted after the store (KILL inf_so01, inf_so02, inf_sv01)",
+         file="src/os/pl-prologflag.jl", targets=SU,
+         old="        updateAlerted(ld)                           # { updateAlerted(LD);\n",
+         new=""),
+    dict(id="VMIPLAN1-m31 B_UNIFY_FF: the slow branch never taken (KILL inf_su08)",
+         file=W, targets=SU,
+         old=SUF + "        buff_w = _slot_new_var!(ld, buff_2 + 1)",
+         new="if false\n        buff_w = _slot_new_var!(ld, buff_2 + 1)"),
+    dict(id="VMIPLAN1-m32 B_UNIFY_FV: the slow branch never taken (KILL inf_su02, inf_su05, inf_su07)",
+         file=W, targets=SU,
+         old=SUF + "        _slot_new_var!(ld, bufv_f + 1)",
+         new="if false\n        _slot_new_var!(ld, bufv_f + 1)"),
+    dict(id="VMIPLAN1-m33 B_UNIFY_VV: the slow branch never taken (KILL inf_su01, inf_su02, inf_su06, inf_so01, inf_sv01, inf_sd01)",
+         file=W, targets=SU,
+         old=SUF + ARGPS + "        _slot_copy!(ld, ARGP.pos + 1, buvv_1 + 1)",
+         new="if false\n" + ARGPS + "        _slot_copy!(ld, ARGP.pos + 1, buvv_1 + 1)"),
+    dict(id="VMIPLAN1-m34 B_UNIFY_FC: the slow branch never taken (KILL inf_su06)",
+         file=W, targets=SU,
+         old=SUF + "        @ENSURE_GLOBAL_SPACE(1, :B_UNIFY_FC)",
+         new="if false\n        @ENSURE_GLOBAL_SPACE(1, :B_UNIFY_FC)"),
+    dict(id="VMIPLAN1-m35 B_UNIFY_VC: the slow branch never taken (KILL inf_su07)",
+         file=W, targets=SU,
+         old=SUF + ARGPS + "        _slot_copy!(ld, ARGP.pos + 1, buvc_k + 1)",
+         new="if false\n" + ARGPS + "        _slot_copy!(ld, ARGP.pos + 1, buvc_k + 1)"),
+    dict(id="VMIPLAN1-m36 unify_var_cont: SLOW_UNIFY always false, B_UNIFY_VAR/FIRSTVAR .. B_UNIFY_EXIT inline (KILL inf_su05, inf_su08)",
+         file=W, targets=SU,
+         old="    SLOW_UNIFY = _slow_unify(ld)                    # if ( (SLOW_UNIFY=LD->slow_unify) )",
+         new="    SLOW_UNIFY = false"),
+    dict(id="VMIPLAN1-m37 debugmode: no updateAlerted after the mode change, debug/0 leaves slow_unify false (KILL inf_su01, inf_su02, inf_su05-su08)",
+         file="src/pl-trace.jl", targets=SU,
+         old="        ld.debugstatus_debugging = doit                     # debugstatus.debugging = doit\n        updateAlerted(ld)\n",
+         new="        ld.debugstatus_debugging = doit                     # debugstatus.debugging = doit\n"),
 ]
