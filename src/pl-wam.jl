@@ -4060,6 +4060,15 @@ function isCaughtInOuterQuery(ld::PL_local_data{T}, qid::Int, ball::term_t)::Int
     return 0
 end
 
+# PORT: pl-wam.c FUNCTOR_error2
+# (the handle itself is generated into pl-funct.ih from src/ATOMS; resourceException reads it)
+"The functor word of `error/2` (pl-funct.ih `FUNCTOR_error2`): the same in every database."
+const FUNCTOR_error2 = builtin_functor("error", 2)
+# PORT: pl-wam.c FUNCTOR_resource_error1
+# (the handle itself is generated into pl-funct.ih from src/ATOMS; resourceException reads it)
+"The functor word of `resource_error/1` (pl-funct.ih `FUNCTOR_resource_error1`): the same in every database."
+const FUNCTOR_resource_error1 = builtin_functor("resource_error", 1)
+
 # PORT: pl-wam.c exception_hook
 # DIVERGES: `fr` and `catchfr_ref` are frame INDICES (0 for none, -1 for "caught in C"); `PROCEDURE_exception_hook5` is looked up
 # each call (`prolog:prolog_exception_hook/5`, pl-ext.c:383), upstream caches it; `LD->exception.in_hook` and `fr_rewritten` are
