@@ -1027,6 +1027,15 @@ function _manifest_index(T)
         (LK.recursiveMutexLock, Tuple{LK.recursiveMutex}, false),
         (LK.recursiveMutexTryLock, Tuple{LK.recursiveMutex}, false),
         (LK.recursiveMutexUnlock, Tuple{LK.recursiveMutex}, false),
+        # THR-A22 — the owner/count recursive mutex (pl-thread.c), link_mutexes, msg_statistics
+        (LK.recursiveMutexInit, Tuple{LK.recursiveMutexOwned}, false),
+        (LK.recursiveMutexDelete, Tuple{LK.recursiveMutexOwned}, false),
+        (LK.recursiveMutexLock, Tuple{LK.recursiveMutexOwned}, false),
+        (LK.recursiveMutexTryLock, Tuple{LK.recursiveMutexOwned}, false),
+        (LK.recursiveMutexUnlock, Tuple{LK.recursiveMutexOwned}, false),
+        (LK.recursiveMutexUnlock, Tuple{LK.recursiveMutexOwned, typeof(LK._mark_record_nothing)}, false),
+        (LK.link_mutexes, Tuple{GD}, false),
+        (LK.msg_statistics, Tuple{LD, Int, Int, Int}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
