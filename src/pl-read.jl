@@ -5213,6 +5213,114 @@ function read_term_from_stream(
     return rval
 end
 
+# ── text to term for foreign code (pl-read.c: PL_put_term_from_chars and its two callers) ──────────
+
+# PORT: pl-read.c checkASCII
+# DIVERGES: the message is printed through `printMessage` with the term `non_ascii(Name, Type)`, the name a
+# text of ISO Latin-1 characters (`PL_NCHARS`) and the type an atom (`PL_CHARS`). No reader branch calls it yet:
+# upstream calls it from `get_token` under `styleCheck & CHARSET_CHECK`, and the tokeniser here has no such style
+# check (pl-read.c:3865 and 3926 are left for the piece that adds the style flag).
+"""
+Is every byte of `name` below 128 (pl-read.c `checkASCII`)? If one is not, print the warning `non_ascii(Name, Type)`
+and return what printing returned.
+"""
+function checkASCII(
+    ld::PL_local_data{T}, name::AbstractVector{UInt8}, type::String
+)::Bool where {T}
+    for c in name
+        if c >= 0x80
+            n = PL_new_term_ref(ld)
+            ty = PL_new_term_ref(ld)
+            PL_put_atom(ld, n, _atom_from_text(T, String(Char.(name))))   # PL_NCHARS: ISO Latin-1 characters
+            PL_put_atom(ld, ty, _atom_from_text(T, type))
+            return printMessage(ld, :warning, _message_term(ld, :non_ascii, n, ty))
+        end
+    end
+    return true
+end
+
+# PORT: pl-read.c PL_put_term_from_chars
+# DIVERGES: the text is a byte vector (`len` -1: all of it, a count above its length is cut to it); `PL_put_number`
+# is `_PL_put_number` (the same for this kernel, pl-fli.jl); `REP_MB` reads UTF-8 (the locale is taken to be UTF-8, the
+# stream layer refuses `ENC_ANSI`); the number shortcut reads a copy of the text with an EOS added.
+"""
+Put the term the text `s` (`len` bytes, encoding by `flags`: `REP_UTF8`, `REP_MB`, else ISO Latin-1) reads as into `t`
+(pl-read.c). A number is taken without the reader. On a syntax error the exception goes to `t`
+(`CVT_EXCEPTION` in `flags`: raised instead) and the answer is false.
+"""
+function PL_put_term_from_chars(
+    ld::PL_local_data{T}, t::term_t, flags::UInt32, len::Int, s::AbstractVector{UInt8}
+)::Bool where {T}
+    gd = _query_gd(ld)
+    len = (len == -1) ? length(s) : min(len, length(s))
+
+    if len >= 1 &&
+        ((0x30 <= s[1] <= 0x39) || s[1] == UInt8('-')) &&
+        (0x30 <= s[len] <= 0x39)
+        ns = UInt8[view(s, 1:len); 0x00]
+        n = number()
+        rc, e = str_number(ld, ns, 1, n, UInt32(0))
+        isnum = rc == NUM_OK && e == len + 1
+        if isnum
+            r = _PL_put_number(ld, t, n)
+            clearNumber(n)
+            return r
+        end
+        clearNumber(n)
+    end
+
+    stream = Sopen_string(UInt8[view(s, 1:len);], len, "r")
+    stream === nothing && return false
+    stream.encoding =
+        (flags & REP_UTF8) != 0 ? ENC_UTF8 : (flags & REP_MB) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1
+    oldsrc = ld.read_source
+
+    rd = init_read_data(gd, ld, stream)
+    PL_put_variable(ld, t)
+    rval = read_term(t, rd)
+    if !rval && rd.has_exception
+        if (flags & CVT_EXCEPTION) != 0
+            rval = PL_raise_exception(ld, rd.exception)
+        else
+            PL_put_term(ld, t, rd.exception)
+        end
+    end
+    Sclose(stream)                                  # free_read_data(): Julia's GC
+    ld.read_source = oldsrc
+
+    return rval
+end
+
+# PORT: pl-read.c PL_chars_to_term
+"Put the term the ISO Latin-1 text `s` reads as into `t` (pl-read.c): `PL_put_term_from_chars(t, REP_ISO_LATIN_1, -1, s)`."
+function PL_chars_to_term(
+    ld::PL_local_data{T}, s::AbstractVector{UInt8}, t::term_t
+)::Bool where {T}
+    return PL_put_term_from_chars(ld, t, REP_ISO_LATIN_1, -1, s)
+end
+
+# PORT: pl-read.c PL_wchars_to_term
+# DIVERGES: the wide text is a `String`, read as UTF-8: the stream layer refuses `ENC_WCHAR`, and the code points
+# are the same; `PL_free_text` is Julia's GC.
+"Put the term the wide text `s` reads as into `t` (pl-read.c); a syntax error puts the exception in `t`."
+function PL_wchars_to_term(ld::PL_local_data{T}, s::String, t::term_t)::Bool where {T}
+    gd = _query_gd(ld)
+    bytes = Vector{UInt8}(codeunits(s))
+    text = PL_chars_t(bytes, length(s), ENC_UTF8, false)
+    stream = Sopen_text(text, "r")
+    stream === nothing && return false
+    oldsrc = ld.read_source
+    rd = init_read_data(gd, ld, stream)
+    PL_put_variable(ld, t)
+    rc = read_term(t, rd)
+    if !rc && rd.has_exception
+        PL_put_term(ld, t, rd.exception)
+    end
+    Sclose(stream)
+    ld.read_source = oldsrc
+    return rc
+end
+
 # PORT: pl-read.c read_term_from_atom as pl_read_term_from_atom3_va
 # (PRED_IMPL("read_term_from_atom", 3, read_term_from_atom, 0))
 # DIVERGES: `CVT_LIST` is accepted as upstream (a code or character list); `BUF_STACK` is nothing.
