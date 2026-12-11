@@ -1069,6 +1069,73 @@ const _CODE_TABLE = (
     code_info(:T_CHECKWAKEUP, 0x00, 0, (0x00, 0x00, 0x00, 0x00))
 )
 
+# ── instructions and helpers with a name here and no code (VMIPLAN3: the `clear_unused_stack` form) ─────────
+# PORT: pl-vmi.c H_SMALLINTW
+# DIVERGES: `H_SMALLINTW` is `assert(0)` upstream on a 64-bit build (`CODES_PER_WORD` is 1, so a tagged integer always fits one
+# code word and the compiler uses `H_SMALLINT`); the kernel declares no code for it, and this function stands for the
+# instruction by name only: it writes nothing and returns nothing.
+"The instruction `H_SMALLINTW` (pl-vmi.c): `assert(0)` on a 64-bit build; its operand is one word. A no-op here."
+function H_SMALLINTW(word::Int)::Nothing
+    return nothing
+end
+# PORT: pl-vmi.c B_SMALLINTW
+# DIVERGES: `B_SMALLINTW` is `assert(0)` upstream on a 64-bit build (`CODES_PER_WORD` is 1, so a tagged integer always fits one
+# code word and the compiler uses `B_SMALLINT`); the kernel declares no code for it, and this function stands for the
+# instruction by name only: it writes nothing and returns nothing.
+"The instruction `B_SMALLINTW` (pl-vmi.c): `assert(0)` on a 64-bit build; its operand is one word. A no-op here."
+function B_SMALLINTW(word::Int)::Nothing
+    return nothing
+end
+# PORT: pl-vmi.c L_SMALLINTW
+# DIVERGES: `L_SMALLINTW` is `assert(0)` upstream on a 64-bit build (`CODES_PER_WORD` is 1, so a tagged integer always fits one
+# code word and the compiler uses `L_SMALLINT`); the kernel declares no code for it, and this function stands for the
+# instruction by name only: it writes nothing and returns nothing.
+"The instruction `L_SMALLINTW` (pl-vmi.c): `assert(0)` on a 64-bit build; its operand is one word. A no-op here."
+function L_SMALLINTW(word::Int)::Nothing
+    return nothing
+end
+# PORT: pl-vmi.c A_INTEGERW
+# DIVERGES: `A_INTEGERW` is `assert(0)` upstream on a 64-bit build (`CODES_PER_WORD` is 1, so a tagged integer always fits one
+# code word and the compiler uses `A_INTEGER`); the kernel declares no code for it, and this function stands for the
+# instruction by name only: it writes nothing and returns nothing.
+"The instruction `A_INTEGERW` (pl-vmi.c): `assert(0)` on a 64-bit build; its operand is one word. A no-op here."
+function A_INTEGERW(word::Int)::Nothing
+    return nothing
+end
+# PORT: pl-vmi.c T_TRY_SMALLINTW
+# DIVERGES: `T_TRY_SMALLINTW` is `assert(0)` upstream on a 64-bit build (`CODES_PER_WORD` is 1, so a tagged integer always fits one
+# code word and the compiler uses `T_TRY_SMALLINT`); the kernel declares no code for it, and this function stands for the
+# instruction by name only: it writes nothing and returns nothing.
+"The instruction `T_TRY_SMALLINTW` (pl-vmi.c): `assert(0)` on a 64-bit build; its operand is one word. A no-op here."
+function T_TRY_SMALLINTW(word::Int)::Nothing
+    return nothing
+end
+# PORT: pl-vmi.c T_SMALLINTW
+# DIVERGES: `T_SMALLINTW` is `assert(0)` upstream on a 64-bit build (`CODES_PER_WORD` is 1, so a tagged integer always fits one
+# code word and the compiler uses `T_SMALLINT`); the kernel declares no code for it, and this function stands for the
+# instruction by name only: it writes nothing and returns nothing.
+"The instruction `T_SMALLINTW` (pl-vmi.c): `assert(0)` on a 64-bit build; its operand is one word. A no-op here."
+function T_SMALLINTW(word::Int)::Nothing
+    return nothing
+end
+# PORT: pl-vmi.c B_THROW
+# DIVERGES: `throw/1` compiles as a call to the predicate here, so the compiler puts no `B_THROW` into a clause
+# (upstream's body, pl-vmi.c:4955, raises the term at the top of the argument frame and throws); the instruction can
+# only come from `'$vm_assert'/3`, and the call to the predicate does the raising. This function stands for the
+# instruction by name: it writes nothing and returns nothing.
+"The instruction `B_THROW` (pl-vmi.c): raise the term in the first argument slot. A no-op here; `throw/1` is a call."
+function B_THROW()::Nothing
+    return nothing
+end
+# PORT: pl-vmi.c bvar_globalise
+# DIVERGES: upstream's helper (pl-vmi.c:1125, the `isVar(*p)` arm of `B_VAR`) makes a variable in the frame a
+# global-stack cell; a kernel slot is already a cell, and the run loop's `bvar_cont` moves words, so there is no
+# label for it. This function stands for the helper by name: it writes nothing and returns nothing.
+"The helper `bvar_globalise(voffset)` (pl-vmi.c): globalise the variable slot `voffset`. A no-op here; slots are cells."
+function bvar_globalise(voffset::Int)::Nothing
+    return nothing
+end
+
 # PORT: pl-codetable.c codeTable
 # DIVERGES: a function over the declared subset (a constant tuple) instead of the array upstream
 # generates from the `VMI()` declarations.
