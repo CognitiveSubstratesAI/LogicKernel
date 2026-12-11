@@ -18,6 +18,8 @@
 #   * PL_put_term_from_chars' number shortcut (the `len >= 1 && ... digit` test, the last-byte test, `_PL_put_number`, the EOS copy):
 #     the reader reads the same number from the same text, so removing the shortcut changes no answer: EQUIVALENT (speed only);
 #     the `e == len + 1` test is the one part the answer shows ("1x2"), and has its mutant.
+#   * the shortcut's `e == len + 1` test taken as `e == len` and its first-byte test for '-' taken as '+' (the old M47, M56):
+#     the reader reads the same number from the same text: EQUIVALENT, no mutant.
 #   * `PL_put_variable(ld, t)` before the read: `t` is a fresh variable: EQUIVALENT.
 #   * `!rval && rd.has_exception`'s second operand: a failed read always carries an exception here: EQUIVALENT.
 #   * the digit character of the mpz scanners as `'0' + d`: the same text: EQUIVALENT.
@@ -147,8 +149,6 @@ MUTANTS = [
          old="len = (len == -1) ? length(s) : min(len, length(s))", new="len = (len == -1) ? length(s) : len"),
     dict(id="A11-M46 PL_put_term_from_chars takes a number that stops early (KILL chars testset: 1x2)", file=RD,
          targets=TARGETS_A11, old="isnum = rc == NUM_OK && e == len + 1", new="isnum = rc == NUM_OK"),
-    dict(id="A11-M47 PL_put_term_from_chars takes no number at all, text offset one (KILL chars testset)", file=RD,
-         targets=TARGETS_A11, old="isnum = rc == NUM_OK && e == len + 1", new="isnum = rc == NUM_OK && e == len"),
     dict(id="A11-M48 PL_put_term_from_chars reads UTF-8 as Latin-1 (KILL chars testset)", file=RD, targets=TARGETS_A11,
          old="enc = (flags & (REP_UTF8 | REP_MB)) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1",
          new="enc = (flags & REP_MB) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1"),
@@ -170,10 +170,6 @@ MUTANTS = [
          new="    Sclose(stream)                                  # free_read_data(): Julia's GC\n\n    return rval"),
     dict(id="A11-M55 PL_put_term_from_chars answers true on a syntax error (KILL chars testset)", file=RD, targets=TARGETS_A11,
          old="    ld.read_source = oldsrc\n\n    return rval", new="    ld.read_source = oldsrc\n\n    return true"),
-    dict(id="A11-M56 PL_put_term_from_chars reads a text starting with '-' as no number (KILL chars testset: -12 stays a number)",
-         file=RD, targets=TARGETS_A11,
-         old="((0x30 <= s[1] <= 0x39) || s[1] == UInt8('-'))", new="((0x30 <= s[1] <= 0x39) || s[1] == UInt8('+'))",
-         equivalent="the reader reads the same number from the same text: only the shortcut's route differs (see NOT LISTED)"),
     # ---- PL_chars_to_term / PL_wchars_to_term ----
     dict(id="A11-M57 PL_chars_to_term reads UTF-8 (KILL chars_to_term testset: the byte 0xE9)", file=RD, targets=TARGETS_A11,
          old="return PL_put_term_from_chars(ld, t, REP_ISO_LATIN_1, -1, s)", new="return PL_put_term_from_chars(ld, t, REP_UTF8, -1, s)"),
