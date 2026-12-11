@@ -526,8 +526,8 @@ currentBreakLevel(ld::PL_local_data)::Int = ld.break_level
 # (swipl-devel cbf4e189, src/pl-pro.c:227-276)
 # DIVERGES: the database and the local data are arguments; `goal` is the atom as a term. `Sinput` and `Soutput` (the
 # process's streams) are `Suser_input(ld)` and `Suser_output(ld)`, as `initIO` and `push_input_context` take them (the
-# streams are per local data). `debugstatus.suspendTrace` (DBG1: the kernel keeps no trace suspension, as `resetTracer`) is left
-# out; `save_tabling_status`/`restore_tabling_status` (pl-tabling.c, src/pl-tabling.jl) are called as upstream. The two `break(begin|end, Level)`
+# streams are per local data). `debugstatus.suspendTrace` is saved and restored as upstream (since WAM2D);
+# `save_tabling_status`/`restore_tabling_status` (pl-tabling.c, src/pl-tabling.jl) are called as upstream. The two `break(begin|end, Level)`
 # messages are built from term references as `printMessage`'s other callers.
 """
     pl_break1(gd, ld, goal) -> Bool
@@ -543,6 +543,7 @@ function pl_break1(gd::PL_global_data{T}, ld::PL_local_data{T}, goal::T)::Bool w
     inSave = ld.IO_streams[SNO_CURRENT_INPUT + 1]           # Scurin
     outSave = ld.IO_streams[SNO_CURRENT_OUTPUT + 1]         # Scurout
     skipSave = ld.debugstatus_skiplevel
+    suspSave = ld.debugstatus_suspendTrace                  # int suspSave = debugstatus.suspendTrace
     traceSave = Ref(false)
     debugSave = Ref(false)
 
@@ -578,6 +579,7 @@ function pl_break1(gd::PL_global_data{T}, ld::PL_local_data{T}, goal::T)::Bool w
     ld.break_level = old_level
 
     restore_tabling_status(ld, tblstat)
+    ld.debugstatus_suspendTrace = suspSave                  # debugstatus.suspendTrace = suspSave
     ld.debugstatus_skiplevel = skipSave
     tracemode(ld, traceSave[], nothing)
     debugmode(ld, debugSave[], nothing, UInt32(0))

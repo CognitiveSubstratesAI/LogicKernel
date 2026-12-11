@@ -842,6 +842,9 @@ end
 # `pl_shift_status_t`, pl-incl.jl), appended after G1-2's two.
 # Since R2 F1c: `debugstatus_skiplevel`, `debugstatus_tracing`, `debugstatus_debugging`, `debugstatus_showContext` (`LD->_debugstatus`, pl-incl.h
 # `pl_debugstatus_t`; the flags `debug`, `debugger_show_context`: src/os/pl-prologflag.jl, `debugmode`, `tracemode`: src/pl-trace.jl).
+# Since WAM2D: `debugstatus_suspendTrace` (`debugstatus.suspendTrace`, after `showContext`: upstream's order; `styleCheck` sits
+# earlier, `leashing`/`visible` are the tracer's), the count `suspendTrace` (src/pl-trace.jl) raises in `PL_open_query` for a PL_Q_NODEBUG query and lowers when it closes;
+# b_throw offers a ball to `prolog:prolog_exception_hook/5` only while it is 0 (pl-vmi.c:5021).
 # (the input context stack is LB3's `input_context_stack`, which `'\$push_input_context'/1` shares; src/os/pl-file.jl).
 # Since R2 AUTOLOAD1 A2: `autoload_nesting` and `autoload_loop`, upstream's `LD->autoload.nesting` (a chain of `struct
 # definition_chain`, pl-incl.h:1780, the innermost first; here a vector, the innermost LAST, as `input_context_stack`) and

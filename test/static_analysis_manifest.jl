@@ -1366,6 +1366,7 @@ function _manifest_index(T)
         (LK.exception_hook, Tuple{GD, LD, Int, Int, Int}, false),
         (LK._exception_hook_done, Tuple{LD, LK.wakeup_state, Bool}, false),
         (LK.resourceException, Tuple{LD, Int}, false),           # WAM2C: b_throw's rewrite loop (pl-wam.c)
+        (LK.suspendTrace, Tuple{LD, Bool}, false),               # WAM2D: debugstatus.suspendTrace (pl-trace.c)
         (LK.PL_set_query_data, Tuple{LD, Int, Int, Int}, false),
         (LK.PL_query_data, Tuple{LD, Int, Int}, false),
         (LK.pl_strip_module3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),

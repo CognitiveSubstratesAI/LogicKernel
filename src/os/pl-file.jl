@@ -2631,10 +2631,11 @@ end
 
 # PORT: pl-file.c getSingleChar
 # DIVERGES: no terminal modes (`PushTty`/`PopTty` with `TTY_RAW`: no ttys, see pl-read.jl's `PushTty` note), no
-# `suspendTrace`, no `Slock`/`Sunlock`; `signals` is accepted for the signature and unused (no signal handling
+# `Slock`/`Sunlock` (`suspendTrace` as upstream since WAM2D); `signals` is accepted for the signature and unused (no signal handling
 # in the loop). Read from a terminal this gives a line-buffered answer, not a raw key.
 "Read one character from `stream` without echo (pl-file.c): -1 at the end of the file or for ^D and ^Z."
 function getSingleChar(ld::PL_local_data, stream::IOSTREAM, signals::Bool)::Int
+    suspendTrace(ld, true)                          # suspendTrace(true)
     Sflush(stream)
 
     if !truePrologFlag(ld, PLFLAG_TTY_CONTROL)
@@ -2661,6 +2662,7 @@ function getSingleChar(ld::PL_local_data, stream::IOSTREAM, signals::Bool)::Int
 
     (c == 4 || c == 26) && (c = -1)                 # should ask the terminal!
 
+    suspendTrace(ld, false)                         # suspendTrace(false)
     return c
 end
 
