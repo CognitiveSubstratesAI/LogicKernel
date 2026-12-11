@@ -312,3 +312,98 @@ MUTANTS = [
          new='const PROF_EXACT_MAX_CLOCK_NS = 4000.0 ',
          equivalent="compared with prof_clock_cost_ns's value, which is a named refusal (src/pl-prof.jl pl_prof_exact_ok1_va)"),
 ]
+
+
+# ---- PROF1, second piece (sig_profile and the sampler's chain around it: profile!, stopProfiler, startProfiler, resetProfiler) --
+# Rows of test/core_lang/test_prof1_swipl.jl; the KILL notes name its testsets. Nothing compiled or run: the verdicts are the
+# battery's. Every `old` was counted to occur exactly once in src/pl-prof.jl. TARGETS (audit D-0238): the mutated functions are also
+# run by test/core_lang/test_prof_swipl.jl ('$profile'/4, profiler/2 and reset_profiler/0 reach startProfiler, stopProfiler,
+# resetProfiler and the refusals), so both files run.
+T2 = ["test/core_lang/test_prof1_swipl.jl"]
+TARGETS2 = T2 + [TP]
+F = "src/pl-prof.jl"
+
+
+def m(i, old, new, targets=TARGETS2, equivalent=None, file=F):
+    d = dict(id=i, file=file, targets=targets, old=old, new=new)
+    if equivalent:
+        d["equivalent"] = equivalent
+    return d
+
+
+SIG_IF = "    if ld.profile.active != PROF_INACTIVE                   # WITH_LD_IF_PROFILING()\n"
+SIG_TICK = "        profile!(ld, thread_prof_ticks(ld))\n"
+SIG_END = "        profile!(ld, thread_prof_ticks(ld))\n    end\n    return nothing\nend\n"
+P_SAMPLES = "    ld.profile.samples += 1\n    ld.profile.ticks += count\n"
+P_ACC = "        ld.profile.accounting_ticks += count\n"
+P_NODE = "            node.ticks += count\n"
+P_NODEIF = "        if node !== nothing\n            node.ticks += count\n"
+STOP_IF = "    if ld.profile.active != PROF_INACTIVE\n        _prof_refuse(\n            ld,\n            :stopProfiler,\n"
+STOP_RET = "stopping a running profiler (`ThreadCPUTime`, `prof_charge`, `setitimer`: the profiler cannot be started)\"\n        )\n    end\n    return true\n"
+START_IF = "    if !PROF_IS_EXACT(how) && ld.profile.sample_period == 0         # profiler/2 without $profile/4\n"
+START_SET = "        ld.profile.sample_period = DEFAULT_SAMPLE_PERIOD\n    end\n    _prof_refuse(\n"
+RESET_IF = "    if ld.profile.active != PROF_INACTIVE                   # do not stop another thread\n        stopProfiler(ld)\n    end\n\n    freeProfileData(ld)\n"
+
+MUTANTS += [
+    m("PROF1-sig-inverted (KILL sig_profile: inactive does nothing; active modes refuse)",
+      SIG_IF, SIG_IF.replace("!=", "==", 1)),
+    m("PROF1-sig-cpu-only (KILL sig_profile: every active mode refuses)",
+      SIG_IF, "    if ld.profile.active == PROF_CPU                        # WITH_LD_IF_PROFILING()\n"),
+    m("PROF1-sig-always (KILL sig_profile: inactive does nothing)", SIG_IF, "    if true                                                 # WITH_LD_IF_PROFILING()\n"),
+    m("PROF1-sig-zero-ticks (KILL sig_profile: the clock is read first and refused)",
+      SIG_TICK, "        profile!(ld, 0)\n"),
+    m("PROF1-sig-no-tick (KILL sig_profile: every active mode refuses)", SIG_TICK, "        nothing\n"),
+    m("PROF1-sig-tick-then-profile (KILL sig_profile: the refusal must come with no sample counted)",
+      SIG_TICK, "        profile!(ld, 1)\n        thread_prof_ticks(ld)\n"),
+    m("PROF1-sig-returns-true (KILL sig_profile: `=== nothing`, the ::Nothing return type)",
+      SIG_END, SIG_END.replace("return nothing", "return true", 1)),
+    m("PROF1-profile-samples-two (KILL profile!: a sample is counted once)", P_SAMPLES,
+      P_SAMPLES.replace("samples += 1", "samples += 2", 1)),
+    m("PROF1-profile-no-sample (KILL profile!: a sample is counted)", P_SAMPLES,
+      P_SAMPLES.replace("    ld.profile.samples += 1\n", "", 1)),
+    m("PROF1-profile-ticks-assigned (KILL profile!: ticks add up)", P_SAMPLES,
+      P_SAMPLES.replace("ticks += count", "ticks = count", 1)),
+    m("PROF1-profile-accounting-swapped (KILL profile!: accounting ticks, node ticks)",
+      "    if ld.profile.accounting                            # we are updating nodes\n",
+      "    if !ld.profile.accounting                           # we are updating nodes\n"),
+    m("PROF1-profile-accounting-count-one (KILL profile!: accounting ticks add the count)", P_ACC,
+      P_ACC.replace("+= count", "+= 1", 1)),
+    m("PROF1-profile-node-assigned (KILL profile!: a node's ticks add up)", P_NODE,
+      P_NODE.replace("+= count", "= count", 1)),
+    m("PROF1-profile-node-unchecked (KILL profile!: a stale current pointer charges no node)", P_NODEIF,
+      "        if true\n            node.ticks += count\n"),
+    m("PROF1-stop-inverted (KILL stopProfiler: inactive is true, active refuses)", STOP_IF,
+      STOP_IF.replace("!=", "==", 1)),
+    m("PROF1-stop-returns-false (KILL stopProfiler: true when not running)", STOP_RET,
+      STOP_RET.replace("return true", "return false", 1)),
+    m("PROF1-stop-without-setitimer-text (KILL stopProfiler: the refusal names setitimer)",
+      "`ThreadCPUTime`, `prof_charge`, `setitimer`: the profiler cannot be started)",
+      "`ThreadCPUTime`, `prof_charge`: the profiler cannot be started)"),
+    m("PROF1-start-or (KILL startProfiler: the default is for the sampled modes with no period)", START_IF,
+      START_IF.replace("&&", "||", 1)),
+    m("PROF1-start-exact-gets-default (KILL startProfiler: the exact modes keep the period 0)", START_IF,
+      START_IF.replace("!PROF_IS_EXACT(how)", "PROF_IS_EXACT(how)", 1)),
+    m("PROF1-start-overwrites-period (KILL startProfiler: a preset period is kept)", START_IF,
+      START_IF.replace("ld.profile.sample_period == 0", "ld.profile.sample_period >= 0", 1)),
+    m("PROF1-start-no-default (KILL startProfiler: the period default comes before the refusal)", START_SET,
+      START_SET.replace("        ld.profile.sample_period = DEFAULT_SAMPLE_PERIOD\n", "        nothing\n", 1)),
+    m("PROF1-reset-no-stop (KILL resetProfiler: an active profiler is stopped first, here refused)",
+      RESET_IF, RESET_IF.replace("        stopProfiler(ld)\n", "        nothing\n", 1)),
+    m("PROF1-reset-inverted (KILL resetProfiler: the stop is for an active profiler only)", RESET_IF,
+      RESET_IF.replace("!=", "==", 1)),
+    m("PROF1-reset-no-free (KILL resetProfiler: the tree is freed)", RESET_IF,
+      RESET_IF.replace("    freeProfileData(ld)\n", "    nothing\n", 1)),
+    m("PROF1-reset-samples-kept (KILL resetProfiler: every counter is cleared)",
+      "    ld.profile.samples = 0\n    ld.profile.ticks = 0\n",
+      "    ld.profile.ticks = 0\n"),
+    m("PROF1-reset-accticks-kept (KILL resetProfiler: every counter is cleared)",
+      "    ld.profile.accounting_ticks = 0\n    ld.profile.time = 0.0\n", "    ld.profile.time = 0.0\n"),
+    m("PROF1-reset-time-kept (KILL resetProfiler: every counter is cleared)",
+      "    ld.profile.time = 0.0\n    ld.profile.mode = PROF_INACTIVE\n", "    ld.profile.mode = PROF_INACTIVE\n"),
+    m("PROF1-reset-mode-kept (KILL resetProfiler: the mode is cleared)",
+      "    ld.profile.mode = PROF_INACTIVE\n    ld.profile.accounting = false\n", "    ld.profile.accounting = false\n"),
+    m("PROF1-reset-accounting-kept (KILL resetProfiler: accounting is cleared)",
+      "    ld.profile.accounting = false\n\n    return true\n", "\n    return true\n"),
+    m("PROF1-reset-returns-false (KILL resetProfiler: true)",
+      "    ld.profile.accounting = false\n\n    return true\n", "    ld.profile.accounting = false\n\n    return false\n"),
+]
