@@ -57,3 +57,34 @@ UPSTREAM message (prepared, pubscan-clean words):
 term scan (pubscan), then `gate/wam3` and `mutants/WAM3` at the SAME SHA.
 RISK SPOTS: `PL_open_signal_foreign_frame` leaves lTop raised by the margin after a discard (faithful: dispatch_signal restores it);
 `dbg_except_unwind_ltop` may lower lTop onto a foreign frame at exactly e_top (kept as context, as upstream's strict `>`).
+
+## WAM4 (2026-12-11, edit-only, nothing run): the test, the mutants, the cost rows. Commit 81bbad539 on wip/wam1 (over f0b21a7da, 709f2d56a)
+Done: LEFT items 2-5 above.
+- test/core_lang/test_wam3_swipl.jl: five testsets (do_undo; PL_query_arguments; findStartChoice; dbg_except_unwind_ltop;
+  PL_open_signal_foreign_frame). Expected values hand-written from the C (line refs in its header). Helpers: `_w3_open` (a query on
+  terms, never run), `_w3_rec` (query index, frame, top frame, embedded choice), `_w3_pop_choice!`. Queries are closed after the forged
+  choice points are popped (a close with forged `CHP_CLAUSE`/`CHP_DEBUG` choices above the frame would walk them in discardChoicesAfter).
+- tools/mutants/WAM3.py: 37 mutants, 2 declared equivalent (`qargs-magic-test-dropped`, `fsc-bound-inclusive`); mutchk: bad 0,
+  union==TARGETS (TARGETS = the new file only: the five functions have no caller in src/ or in another test file; the files that call
+  `Undo!` do not reach `do_undo`'s mutated statement). Hang-free by construction (see its header).
+- Cost rows `core_lang/test_wam3_swipl.jl 3.0` in test/pkgtest_costs.tsv and test/unit_costs.tsv: a GUESS, re-measure at the gate.
+- pubscan f0b21a7da..HEAD: 0 / 0 / 0.
+
+GAPS (named in the file headers): the sync arm of PL_open_signal_foreign_frame that grows the stack and its refusal; a foreign frame at
+exactly `lTop` in dbg_except_unwind_ltop (strict `>`); the `QID_MAGIC` test of PL_query_arguments.
+
+RISK SPOTS for the first Julia run (the test was NOT run; each is an assumption read from the source):
+1. `_w3_open` on `atom_length/2`: the guard `predicate.flags & P_FOREIGN != 0` assumes the user-module procedure resolves to the system's
+   foreign definition in `getProcDefinedDefinition`; if it does not, the foreign row fails at that guard (not at findStartChoice).
+2. `lk_answer(ld, PL_query_arguments(...))` reads the frame's argument slots (links to the caller's term references): if
+   `export_cells` does not follow `_slot_link!` slots, compare the slot words instead.
+3. do_undo row binds with `LK._bind_const!` on the cell of a term reference made before the mark; `length(ld.trail) > m.trailtop` assumes it
+   is trailed (the cell lies at or below `mark_bar`).
+4. dbg_except_unwind_ltop rows raise `ld.lTop += 3` raw so a foreign frame lies strictly above `e_top`/`c_top`; `PL_open_foreign_frame` then
+   asserts nothing about the gap. After row (1) `fliframes[fb]` stays readable (records are not cleared on a drop).
+5. PL_open_signal_foreign_frame room rows set `ld.lTop` near `lMax` by hand and reset it to `l0`; they never call `growLocalSpace`.
+
+GATE ORDER for WAM3+WAM4 (the gate agent, Julia): as above (fmt, check, test_wam3_swipl.jl on all three term types, test_wam2/test_wam1,
+test_type_discipline, `tools/pkgtest_way.sh test/core_lang/test_wam3_swipl.jl`, push `mutants/WAM3` at the WIP SHA, pubscan, then
+`gate/wam3` + `mutants/WAM3` at the same SHA). A failing row of risk spots 1-3 is a test assumption: fix the row, not the port, unless
+the C says otherwise.
