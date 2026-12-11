@@ -3035,7 +3035,9 @@ function pl_peek_string3_va(
 
     while true
         if s.limitp > s.bufp
-            text = PL_chars_t(s.mem[s.bufp:(s.limitp - 1)], s.limitp - s.bufp, s.encoding, false)
+            text = PL_chars_t(
+                s.mem[s.bufp:(s.limitp - 1)], s.limitp - s.bufp, s.encoding, false
+            )
 
             if !PL_canonicalise_text_ex(ld, text)
                 releaseStream(s)
@@ -3058,8 +3060,12 @@ function pl_peek_string3_va(
             end
             s.flags &= ~SIO_FEOF
 
-            text = PL_chars_t(s.mem[s.bufp:(s.limitp - 1)], s.limitp - s.bufp, s.encoding, false)
-            rc = PL_canonicalise_text_ex(ld, text) && PL_unify_text(ld, A3, 0, text, PL_STRING)
+            text = PL_chars_t(
+                s.mem[s.bufp:(s.limitp - 1)], s.limitp - s.bufp, s.encoding, false
+            )
+            rc =
+                PL_canonicalise_text_ex(ld, text) &&
+                PL_unify_text(ld, A3, 0, text, PL_STRING)
             releaseStream(s)
             return rc ? FTRUE : FFALSE
         end
