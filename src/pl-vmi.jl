@@ -50,6 +50,14 @@
 # here). `I_CUT` is declared and compiled (a clause-level `!`, user
 # 2026-10-05) and, since V6a, executed.
 #
+# NOT RUN, and no label in the run loop (VMIPLAN1, swipl-devel 18168e629eab): `I_NOP` is declared and the
+# compiler steps over it (`stepPC`), but none emits it and `VMI_RUN` has no entry for it (upstream's body is
+# `NEXT_INSTRUCTION`). `B_THROW` (pl-vmi.c:4955) is not declared: `throw/1` compiles as a call here, so the
+# instruction is reachable only through `'$vm_assert'/3`. The helper `bvar_globalise` (pl-vmi.c:1125, the
+# `isVar(*p)` arm of `B_VAR`) has no label: the kernel's slots are cells and `bvar_cont` moves words.
+# The `*W` instructions (`H_SMALLINTW`, `B_SMALLINTW`, `L_SMALLINTW`, `A_INTEGERW`, `T_TRY_SMALLINTW`,
+# `T_SMALLINTW`) are `assert(0)` upstream on a 64-bit build (`CODES_PER_WORD` is 1): nothing here can reach them.
+#
 # OPERANDS: every literal operand (`*_ATOM`, `*_FLOAT`, `*_MPZ`, `*_MPQ`, `*_STRING`)
 # is ONE word, the index of the literal in the clause's literal table (V1 L2), where upstream
 # carries the value itself (an atom, an integer, CODES_PER_DOUBLE words, a VM_DYNARGC block); a
