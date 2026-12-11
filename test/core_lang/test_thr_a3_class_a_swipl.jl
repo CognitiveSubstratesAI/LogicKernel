@@ -6,6 +6,8 @@
 #   * `unify_thread_status` and `unify_engine_status` (pl-thread.c:2695-2765): every status, the return value record, `lock`;
 #   * the property functions `thread_{id,alias,status,detached,debug,debug_mode,engine,thread,class}_property` (pl-thread.c:3197-3360) and `symbol_alias`;
 #   * `free_thread_info` clears `return_value` (pl-thread.c:2818).
+# THR-A4 (r09-r15), swipl 10.1.20 answers: `thread_property(main, P)` gives id(1), alias(main), status(running), detached(false), debug(true), debug_mode(false), engine(false), system_thread_id(N), size(N), class(console) in that order (this port gives no size(N), no class(console): `size` is not ported, the main thread has no class: rows r12/r14 pin them); `thread_property(T, id(X))` gives one answer per thread (`main`, then a running `w7`), `thread_property(T, alias(w7))` the thread `w7`, `thread_property(main, alias(x))`, `(main, thread(_))` fail; the errors are `domain_error(thread_property, foo(_))`, `domain_error(thread_property, foo)`, `type_error(thread_property, 1)`, `domain_error(thread_property, id(_,_))`, `existence_error(thread, nosuch)`, `type_error(thread, 1.5)` and `type_error(thread, f(x))`, and after a join `existence_error(thread, w6)`; `is_thread` is true for `main`, 1 and a running thread's alias, false for 2 (none), foo, `_`, 1.5, f(x), "main", 0, -1 and a joined thread's alias. The retry state, `advance_state`, the table order and the OS thread id's value are not answered by a goal: hand-written from the C.
+#   * THR-A4: `system_thread_id` and `thread_tid_property` (pl-thread.c:2040-2064, 3305-3320), `tprop_list` (3356-3369), `get_prop_def` (8407-8430), `advance_state` (3380-3402), `thread_property/2` (3405-3512) and `is_thread/1` (3514-3519).
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -68,6 +70,53 @@ function _status(ld, info, stat::Int; lock::Bool=true)
     ok = LK.unify_thread_status(ld, t, info, stat, lock)
     return ok, lk_answer(ld, t)
 end
+
+# a predicate of src/pl-thread.jl on arguments given as terms or term references: `(true or false, first reference)`
+const _CTX = LK.foreign_context{_P}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+_put!(ld, dst::Int, x::Int) = LK.PL_put_term(ld, dst, x)
+_put!(ld, dst::Int, x::_P) = LK.putSlotValue!(ld, dst + 1, x)
+function _call(ld, f, args...)
+    n = length(args)
+    t0 = LK.PL_new_term_refs(ld, n)
+    for (i, a) in enumerate(args)
+        _put!(ld, t0 + i - 1, a)
+    end
+    rc = f(ld, t0, n, _CTX)
+    @assert rc == LK.FTRUE || rc == LK.FFALSE
+    return rc == LK.FTRUE, t0
+end
+
+# every answer of a non-deterministic predicate, as the engine asks for them: the first call, then a redo with the context the predicate
+# returned, the bindings undone between the answers; each answer is the vector of the argument terms
+function _all(ld, f, args...)::Vector{Vector{_P}}
+    n = length(args)
+    t0 = LK.PL_new_term_refs(ld, n)
+    for (i, a) in enumerate(args)
+        _put!(ld, t0 + i - 1, a)
+    end
+    fid = LK.PL_open_foreign_frame(ld)
+    out = Vector{Vector{_P}}()
+    ctx = _CTX
+    for _ in 1:200
+        rc = f(ld, t0, n, ctx)
+        rc == LK.FFALSE && break
+        push!(out, _P[lk_answer(ld, t0 + i - 1) for i in 1:n])
+        (rc & LK.FRG_REDO_MASK) == LK.REDO_INT || break                  # FTRUE: the last answer
+        LK.PL_rewind_foreign_frame(ld, fid)
+        ctx = LK.foreign_context{_P}(LK.FRG_REDO, UInt(rc >> LK.FRG_REDO_BITS), nothing)
+    end
+    LK.PL_close_foreign_frame(ld, fid)
+    return out
+end
+
+const _TP = LK.pl_thread_property2_va
+const _IST = LK.pl_is_thread1_va
+
+# the thread of an answer and the name of its property, as texts
+_th(r) =
+    lk_eq(r[1], _a(:main)) ? "main" :
+    lk_eq(r[1], _a(:w7)) ? "w7" : lk_eq(r[1], _i(4)) ? "4" : "?"
+_pn(r) = LK.sym_text(LK.child(r[2], 1))
 
 @testset "THR-A3 r01: is_alive (pl-thread.c:3634-3643)" begin
     @test [LK.is_alive(s) for s in 0:9] ==
@@ -295,5 +344,265 @@ end
     # a new record has none
     @test LK.alloc_thread(gd).return_value === nothing
     @test gd.thread.infos[1].return_value === nothing
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+# a database with the threads: 1 (main), 2 (alias w7, running), 3 (reserved: no thread yet), 4 (exited with `a`, no alias)
+function _threads_db()
+    gd, ld = _gd_ld()
+    main = gd.thread.infos[1]
+    i2 = LK.alloc_thread(gd)
+    i2.status = LK.PL_THREAD_RUNNING
+    @assert LK.aliasThread!(ld, 2, _a(:thread), _a(:w7))
+    i3 = LK.alloc_thread(gd)
+    i4 = LK.alloc_thread(gd)
+    i4.status = LK.PL_THREAD_EXITED
+    i4.return_value = LK.PL_record(ld, _ref(ld, _a(:a)))
+    return gd, ld, main, i2, i3, i4
+end
+
+@testset "THR-A4 r09: system_thread_id and thread_tid_property (pl-thread.c:2040-2064, 3305-3320)" begin
+    os_tid = Int(ccall((:gettid, "libc.so.6"), Cint, ()))
+    gd, ld = _gd_ld()
+    main = gd.thread.infos[1]
+    @test main.has_tid && main.tid == os_tid && main.tid > 0        # set_system_thread_id: gettid of the thread that made it
+    @test LK.system_thread_id(main) == os_tid
+    @test LK.system_thread_id(ld) == os_tid                         # system_thread_id(NULL): LD->thread.info
+    ok, t = _prop(LK.thread_tid_property, ld, main, _v())
+    @test ok && lk_eq(lk_answer(ld, t), _i(os_tid))                 # system_thread_id(N)
+    ok, _ = _prop(LK.thread_tid_property, ld, main, _i(os_tid))
+    @test ok
+    ok, _ = _prop(LK.thread_tid_property, ld, main, _i(os_tid + 1))
+    @test !ok && LK.PL_exception(ld, 0) == 0
+    # a record that has no OS thread yet: `has_tid` false, no answer; then it gets one
+    i2 = LK.alloc_thread(gd)
+    @test !i2.has_tid && i2.tid == 0 && LK.system_thread_id(i2) == 0
+    ok, _ = _prop(LK.thread_tid_property, ld, i2, _v())
+    @test !ok && LK.PL_exception(ld, 0) == 0
+    LK.set_system_thread_id(i2)
+    @test i2.has_tid && i2.tid == os_tid
+    ok, t = _prop(LK.thread_tid_property, ld, i2, _v())
+    @test ok && lk_eq(lk_answer(ld, t), _i(os_tid))
+    # -1 is upstream's "no id": no answer
+    i2.tid = -1
+    ok, _ = _prop(LK.thread_tid_property, ld, i2, _v())
+    @test !ok
+    # an engine's record and the detach: has_tid false hides the id again
+    i2.tid = os_tid
+    i2.has_tid = false
+    ok, _ = _prop(LK.thread_tid_property, ld, i2, _v())
+    @test !ok
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+@testset "THR-A4 r10: tprop_list and get_prop_def (pl-thread.c:3356-3369, 8407-8430)" begin
+    gd, ld = _gd_ld()
+    @test LK.tprop_list == (
+        :id, :alias, :status, :detached, :debug, :debug_mode, :engine, :thread,
+        :system_thread_id, :size, :class
+    )
+    for (i, nm) in enumerate(LK.tprop_list)
+        @test LK._thread_get_prop_def(ld, _ref(ld, _c(nm, _v()))) == (1, i)
+        @test LK._thread_get_prop_def(ld, _ref(ld, _c(nm, _a(:x)))) == (1, i)   # the argument is not read
+    end
+    @test LK._thread_get_prop_def(ld, _ref(ld, _v())) == (0, 0)
+    @test LK.PL_exception(ld, 0) == 0
+    for (t, want) in (
+        (_c(:foo, _v()), ["domain_error", "thread_property", "<other>"]),
+        (_a(:foo), ["domain_error", "thread_property", "foo"]),
+        (_c(:id, _v(), _v()), ["domain_error", "thread_property", "<other>"]),
+        (_a(:id), ["domain_error", "thread_property", "id"]),         # an atom is no id(_)
+        (_i(1), ["type_error", "thread_property", "<other>"])
+    )
+        @test LK._thread_get_prop_def(ld, _ref(ld, t)) == (-1, 0)
+        @test _formal(ld) == want
+    end
+end
+
+@testset "THR-A4 r11: advance_state and the state code (pl-thread.c:3380-3402)" begin
+    for tid in (1, 2, 17), et in (0, 1), ep in (0, 1), p in 1:11
+        @test LK._tpdec(LK._tpenc(tid, et, ep, p)) == (tid, et, ep, p)
+    end
+    @test length(unique(LK._tpenc(t, e, q, p) for t in 1:3, e in 0:1, q in 0:1, p in 1:11)) == 3 * 2 * 2 * 11
+    gd, ld = _gd_ld()
+    ts = gd.thread
+    # one thread
+    @test LK.advance_state(ts, 1, 0, 0, 3) == (false, 1, 3)           # neither threads nor properties enumerated
+    @test LK.advance_state(ts, 1, 0, 1, 3) == (true, 1, 4)            # the next property
+    @test LK.advance_state(ts, 1, 0, 1, 10) == (true, 1, 11)
+    @test LK.advance_state(ts, 1, 0, 1, 11) == (false, 1, 1)          # the properties wrap to the first
+    @test LK.advance_state(ts, 1, 1, 0, 3) == (false, 2, 3)           # no thread after 1
+    @test LK.advance_state(ts, 1, 1, 1, 11) == (false, 2, 1)
+    @test LK.advance_state(ts, 1, 1, 1, 4) == (true, 1, 5)            # properties first
+    # more threads: a reserved one is skipped, any other status is a thread
+    i2 = LK.alloc_thread(gd)                                          # RESERVED
+    @test LK.advance_state(ts, 1, 1, 0, 3) == (false, 3, 3)
+    for st in (
+        LK.PL_THREAD_RUNNING, LK.PL_THREAD_CREATED, LK.PL_THREAD_EXITED,
+        LK.PL_THREAD_JOINED, LK.PL_THREAD_SUCCEEDED, LK.PL_THREAD_FAILED,
+        LK.PL_THREAD_EXCEPTION, LK.PL_THREAD_NOMEM
+    )
+        i2.status = st
+        @test LK.advance_state(ts, 1, 1, 0, 3) == (true, 2, 3)
+        @test LK.advance_state(ts, 1, 1, 1, 11) == (true, 2, 1)
+    end
+    i2.status = LK.PL_THREAD_UNUSED
+    @test LK.advance_state(ts, 1, 1, 0, 3) == (false, 3, 3)
+    # a freed slot between two threads is skipped
+    i2.status = LK.PL_THREAD_RUNNING
+    i3 = LK.alloc_thread(gd)
+    i3.status = LK.PL_THREAD_RUNNING
+    @test LK.advance_state(ts, 2, 1, 0, 3) == (true, 3, 3)
+    LK.free_thread_info(gd, i2)
+    @test LK.advance_state(ts, 1, 1, 0, 3) == (true, 3, 3)
+    @test LK.advance_state(ts, 3, 1, 0, 3) == (false, 4, 3)
+end
+
+@testset "THR-A4 r12: thread_property/2 of one thread (pl-thread.c:3405-3512)" begin
+    os_tid = Int(ccall((:gettid, "libc.so.6"), Cint, ()))
+    gd, ld, main, i2, i3, i4 = _threads_db()
+    # all properties of main, in upstream's order (swipl also gives size(N) and class(console): not ported, see the header)
+    res = _all(ld, _TP, _a(:main), _v())
+    @test [_pn(r) for r in res] ==
+        ["id", "alias", "status", "detached", "debug", "debug_mode", "engine", "system_thread_id"]
+    @test all(r -> lk_eq(r[1], _a(:main)), res)
+    @test lk_eq(res[1][2], _c(:id, _i(1))) && lk_eq(res[2][2], _c(:alias, _a(:main)))
+    @test lk_eq(res[3][2], _c(:status, _a(:running))) && lk_eq(res[4][2], _c(:detached, _FALSE))
+    @test lk_eq(res[5][2], _c(:debug, _TRUE)) && lk_eq(res[6][2], _c(:debug_mode, _FALSE))
+    @test lk_eq(res[7][2], _c(:engine, _FALSE)) && lk_eq(res[8][2], _c(:system_thread_id, _i(os_tid)))
+    # the thread by its number: the thread argument stays as given
+    res = _all(ld, _TP, _i(1), _c(:id, _v()))
+    @test length(res) == 1 && lk_eq(res[1][1], _i(1)) && lk_eq(res[1][2], _c(:id, _i(1)))
+    res = _all(ld, _TP, _a(:w7), _c(:id, _v()))
+    @test length(res) == 1 && lk_eq(res[1][2], _c(:id, _i(2)))
+    # a named property: one answer, a bound value is checked
+    res = _all(ld, _TP, _a(:main), _c(:alias, _v()))
+    @test length(res) == 1 && lk_eq(res[1][2], _c(:alias, _a(:main)))
+    @test length(_all(ld, _TP, _a(:main), _c(:alias, _a(:main)))) == 1
+    @test isempty(_all(ld, _TP, _a(:main), _c(:alias, _a(:x))))       # swipl: fails
+    @test length(_all(ld, _TP, _a(:main), _c(:id, _i(1)))) == 1
+    @test isempty(_all(ld, _TP, _a(:main), _c(:id, _i(2))))
+    @test isempty(_all(ld, _TP, _a(:main), _c(:thread, _v())))        # swipl: fails
+    res = _all(ld, _TP, _a(:main), _c(:engine, _v()))
+    @test length(res) == 1 && lk_eq(res[1][2], _c(:engine, _FALSE))
+    @test isempty(_all(ld, _TP, _a(:main), _c(:class, _v())))         # swipl: class(console); the main thread has no class here
+    @test isempty(_all(ld, _TP, _a(:main), _c(:size, _v())))          # swipl: size(N); not ported, but no domain error
+    @test LK.PL_exception(ld, 0) == 0
+    # the exited thread 4, by number: its status carries the exit value, it has no alias
+    res = _all(ld, _TP, _i(4), _c(:status, _v()))
+    @test length(res) == 1 && lk_eq(res[1][2], _c(:status, _c(:exited, _a(:a))))
+    @test isempty(_all(ld, _TP, _i(4), _c(:alias, _v())))
+    # thread 3 is reserved: it is no thread
+    ok, _ = _call(ld, _TP, _i(3), _c(:id, _v()))
+    @test !ok && _formal(ld) == ["existence_error", "thread", "<other>"]
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+@testset "THR-A4 r13: thread_property/2 of every thread (pl-thread.c:3405-3512)" begin
+    gd, ld, main, i2, i3, i4 = _threads_db()
+    # a named property: one answer per thread that has it, the threads in order; thread 3 (reserved) is never listed
+    res = _all(ld, _TP, _v(), _c(:id, _v()))
+    @test [_th(r) for r in res] == ["main", "w7", "4"]
+    @test lk_eq(res[1][2], _c(:id, _i(1))) && lk_eq(res[2][2], _c(:id, _i(2))) &&
+        lk_eq(res[3][2], _c(:id, _i(4)))
+    res = _all(ld, _TP, _v(), _c(:alias, _v()))                       # swipl: main, w7
+    @test [_th(r) for r in res] == ["main", "w7"]
+    @test lk_eq(res[1][2], _c(:alias, _a(:main))) && lk_eq(res[2][2], _c(:alias, _a(:w7)))
+    res = _all(ld, _TP, _v(), _c(:status, _v()))
+    @test [_th(r) for r in res] == ["main", "w7", "4"]
+    @test lk_eq(res[1][2], _c(:status, _a(:running))) && lk_eq(res[2][2], _c(:status, _a(:running))) &&
+        lk_eq(res[3][2], _c(:status, _c(:exited, _a(:a))))
+    res = _all(ld, _TP, _v(), _c(:alias, _a(:w7)))                    # swipl: the thread w7
+    @test [_th(r) for r in res] == ["w7"]
+    @test isempty(_all(ld, _TP, _v(), _c(:alias, _a(:nosuch))))
+    @test isempty(_all(ld, _TP, _v(), _c(:class, _v())))
+    i4.class = :system                                                # a thread with a class
+    res = _all(ld, _TP, _v(), _c(:class, _v()))
+    @test [_th(r) for r in res] == ["4"] && lk_eq(res[1][2], _c(:class, _a(:system)))
+    # both unbound: the properties of a thread, then the next thread
+    res = _all(ld, _TP, _v(), _v())
+    @test ["$(_th(r)):$(_pn(r))" for r in res] == [
+        "main:id", "main:alias", "main:status", "main:detached", "main:debug",
+        "main:debug_mode", "main:engine", "main:system_thread_id",
+        "w7:id", "w7:alias", "w7:status", "w7:detached", "w7:debug", "w7:debug_mode",
+        "w7:engine",
+        "4:id", "4:status", "4:detached", "4:debug", "4:debug_mode", "4:engine",
+        "4:class"
+    ]
+    # a thread that ended and was freed is no longer listed
+    LK.free_thread_info(gd, i4)
+    res = _all(ld, _TP, _v(), _c(:id, _v()))
+    @test [_th(r) for r in res] == ["main", "w7"]
+    # a thread given as a variable that is bound again to the answer: the answer's thread is unified, not replaced
+    res = _all(ld, _TP, _a(:w7), _v())
+    @test length(res) == 7 && all(r -> lk_eq(r[1], _a(:w7)), res)
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+@testset "THR-A4 r14: thread_property/2 errors, the retry state and a cut (pl-thread.c:3405-3512)" begin
+    gd, ld, main, i2, i3, i4 = _threads_db()
+    for (th, prop, want) in (
+        (_a(:nosuch), _c(:id, _v()), ["existence_error", "thread", "nosuch"]),
+        (_f(1.5), _c(:id, _v()), ["type_error", "thread", "<other>"]),
+        (_c(:f, _a(:x)), _c(:id, _v()), ["type_error", "thread", "<other>"]),
+        (_a(:main), _c(:foo, _v()), ["domain_error", "thread_property", "<other>"]),
+        (_a(:main), _a(:foo), ["domain_error", "thread_property", "foo"]),
+        (_a(:main), _i(1), ["type_error", "thread_property", "<other>"]),
+        (_a(:main), _c(:id, _v(), _v()), ["domain_error", "thread_property", "<other>"]),
+        (_v(), _c(:foo, _v()), ["domain_error", "thread_property", "<other>"]),
+        (_v(), _a(:foo), ["domain_error", "thread_property", "foo"])
+    )
+        ok, _ = _call(ld, _TP, th, prop)
+        @test !ok && _formal(ld) == want
+    end
+    # a thread that was joined (freed): its alias is gone
+    i5 = LK.alloc_thread(gd)
+    i5.status = LK.PL_THREAD_RUNNING
+    @test LK.aliasThread!(ld, 5, _a(:thread), _a(:w6))
+    ok, _ = _call(ld, _TP, _a(:w6), _v())
+    @test ok
+    LK.free_thread_info(gd, i5)
+    ok, _ = _call(ld, _TP, _a(:w6), _v())
+    @test !ok && _formal(ld) == ["existence_error", "thread", "w6"]
+    # the retry state: one answer left is no retry, more are the state (thread, enum_threads, enum_properties, next property)
+    t0 = LK.PL_new_term_refs(ld, 2)
+    _put!(ld, t0, _a(:main))
+    _put!(ld, t0 + 1, _c(:id, _v()))
+    @test _TP(ld, t0, 2, _CTX) == LK.FTRUE                            # one thread, one property: the last answer
+    t0 = LK.PL_new_term_refs(ld, 2)
+    _put!(ld, t0, _a(:main))
+    _put!(ld, t0 + 1, _v())
+    rc = _TP(ld, t0, 2, _CTX)
+    @test (rc & LK.FRG_REDO_MASK) == LK.REDO_INT
+    @test UInt(rc >> LK.FRG_REDO_BITS) == UInt(LK._tpenc(1, 0, 1, 2))
+    t0 = LK.PL_new_term_refs(ld, 2)
+    _put!(ld, t0, _v())
+    _put!(ld, t0 + 1, _c(:id, _v()))
+    rc = _TP(ld, t0, 2, _CTX)
+    @test UInt(rc >> LK.FRG_REDO_BITS) == UInt(LK._tpenc(2, 1, 0, 1))  # the next thread is 2
+    # a cut and an unknown control
+    cut = LK.foreign_context{_P}(LK.FRG_CUTTED, UInt(0), nothing)
+    @test _TP(ld, t0, 2, cut) == LK.FTRUE
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+@testset "THR-A4 r15: is_thread/1 (pl-thread.c:3514-3519)" begin
+    gd, ld, main, i2, i3, i4 = _threads_db()
+    for t in (_a(:main), _i(1), _a(:w7), _i(2), _i(4))                # swipl: main, 1 and a running thread's alias
+        ok, _ = _call(ld, _IST, t)
+        @test ok && LK.PL_exception(ld, 0) == 0
+    end
+    for t in (
+        _i(3), _a(:foo), _v(), _f(1.5), _c(:f, _a(:x)), lk_gnd(_P, "main"), _i(0), _i(-1),
+        _i(99)
+    )                                                                 # swipl: false and no error, the reserved thread 3 included
+        ok, _ = _call(ld, _IST, t)
+        @test !ok && LK.PL_exception(ld, 0) == 0
+    end
+    LK.free_thread_info(gd, i2)                                       # a joined thread's alias: false
+    for t in (_a(:w7), _i(2))
+        ok, _ = _call(ld, _IST, t)
+        @test !ok && LK.PL_exception(ld, 0) == 0
+    end
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
