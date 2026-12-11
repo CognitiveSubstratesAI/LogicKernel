@@ -981,6 +981,17 @@ function _manifest_index(T)
         (LK.release_message_queue_ref!, Tuple{LD, T}, false),
         (LK.save_message_queue, Tuple{LD, T, Nothing}, false),
         (LK.load_message_queue, Tuple{LD, Nothing}, false),
+        # THR-A17 — the free list of local data, the `access` block's "in use" scans
+        (LK._access_word, Tuple{LK.atom_table}, false),
+        (LK.free_local_data, Tuple{LD}, false),
+        (LK.clean_ld_free_list!, Tuple{GD}, false),
+        (LK.maybe_free_local_data!, Tuple{GD, LD}, false),
+        (LK.pl_kvs_in_use, Tuple{GD, LK.KVS}, false),
+        (LK.pl_atom_table_in_use, Tuple{GD, LK.atom_table}, false),
+        (LK.pl_atom_bucket_in_use, Tuple{GD, UInt64}, false),
+        (LK.pl_atom_buckets_in_use, Tuple{GD}, false),
+        (LK.predicates_in_use, Tuple{GD}, false),
+        (LK.pl_functor_table_in_use, Tuple{LD, LK.functor_table}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
