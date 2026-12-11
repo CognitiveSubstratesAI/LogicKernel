@@ -612,3 +612,232 @@ end
     end
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
+
+# THR-A5 (r16-r19): the answers below are swipl 10.1.20's, queried by `swipl -g ... -t
+#   halt`: thread_setconcurrency(X,0) gives X=0 (the level of the process); after (_,3),
+#   (Y,3) gives Y=3; (5,3) SUCCEEDS (5 is not the level: nothing is set); (W,W) gives W=3;
+#   (_,a) and (_,_) return true with `type_error(integer,a)` and `instantiation_error`
+#   PENDING ("did not clear exception"); (_,-1) raises `system_error`, message 'Invalid
+#   argument'. set_thread(main, debug(false)) yes and thread_property(main, debug(false));
+#   debug(1), debug(on), debug_mode(0) yes; errors: `debug(foo)` and `debug_mode(foo)`
+#   type_error(bool,foo); `debug(_)`, `debug_mode(_)`, `alias(_)`, `class(_)`,
+#   `set_thread(main,_)`, `set_thread(_,class(a))` instantiation_error;
+#   `set_thread(nosuch,debug(true))` existence_error(thread,nosuch); `foo(1)`
+#   domain_error(thread_property,foo(1)); `foo` and `1` and `debug(false,true)`
+#   type_error(property,T); `alias(x)` on main permission_error('re-alias',thread,main);
+#   `alias(1)`, `class(1)` type_error(atom,1); `set_thread(1.5,class(a))`
+#   type_error(thread,1.5); `set_thread(self,class(user))` yes and
+#   thread_property(main,class(user)). '$debug_thread_class'(foo,true,A,B) with no thread
+#   of class foo: A=0,B=0 (the class entry is set); a second call with the same value is
+#   true and leaves A and B UNBOUND; (nosuch,true,A,B) 0,0; (foo,1,A,B) is true (1 is a
+#   Boolean); errors: (1,true,_,_) type_error(atom,1); (_,true,_,_) and (foo,_,_,_)
+#   instantiation_error; (foo,bar,_,_) type_error(bool,bar). With the main thread of class
+#   foo and debug mode false, (foo,true,A,B) gives A=1,B=1 (matching and changed) and
+#   (foo,false,A,B) gives 1,1 again. debug_reset_from_class is true.
+const _SETT = LK.pl_set_thread2_va
+const _DTC = LK.pl_debug_thread_class4_va
+const _DRC = LK.pl_debug_reset_from_class0_va
+const _STC = LK.pl_thread_setconcurrency2_va
+_unb(ld, t) = LK.PL_is_variable(ld, t)  # the reference is still unbound
+
+@testset "THR-A5 r16: thread_setconcurrency/2 (pl-thread.c:3523-3544)" begin
+    gd, ld = _gd_ld()
+    getc() = Int(ccall((:pthread_getconcurrency, "libc.so.6"), Cint, ()))
+    setc(n::Int) =
+        Int(ccall((:pthread_setconcurrency, "libc.so.6"), Cint, (Cint,), Cint(n)))
+    saved = getc()
+    try
+        @test setc(0) == 0 && getc() == 0
+        ok, t = _call(ld, _STC, _v(), _i(0))  # swipl: X = 0, nothing set
+        @test ok && lk_eq(lk_answer(ld, t), _i(0)) && getc() == 0
+        ok, t = _call(ld, _STC, _v(), _i(3))                      # swipl: Y = the old level
+        @test ok && lk_eq(lk_answer(ld, t), _i(0)) && getc() == 3
+        ok, t = _call(ld, _STC, _v(), _i(3))  # swipl: Z = 3, nothing set
+        @test ok && lk_eq(lk_answer(ld, t), _i(3)) && getc() == 3
+        ok, _ = _call(ld, _STC, _i(5), _i(3))  # swipl: yes, 5 is not the level
+        @test ok && getc() == 3 && LK.PL_exception(ld, 0) == 0
+        w = _ref(ld, _v())
+        ok, _ = _call(ld, _STC, w, w)                             # swipl: W = 3
+        @test ok && lk_eq(lk_answer(ld, w), _i(3)) && getc() == 3
+        # swipl: true with the exception pending (the C does not clear it, nor return false)
+        ok, _ = _call(ld, _STC, _v(), _a(:a))
+        @test ok && _formal(ld) == ["type_error", "integer", "a"]
+        ok, _ = _call(ld, _STC, _v(), _v())
+        @test ok && _formal(ld) == ["instantiation_error"]
+        ok, _ = _call(ld, _STC, _v(), _i(-1))  # swipl: system_error, EINVAL
+        @test !ok && _formal(ld) == ["system_error"] && getc() == 3
+        ok, t = _call(ld, _STC, _v(), _i(0))                      # 3 -> 0: set
+        @test ok && lk_eq(lk_answer(ld, t), _i(3)) && getc() == 0
+    finally
+        setc(saved)
+    end
+end
+
+@testset "THR-A5 r17: set_thread/2, the safe properties (pl-thread.c:3050-3097)" begin
+    gd, ld, main, i2, i3, i4 = _threads_db()
+    sd(th, p) = _call(ld, _SETT, th, p)
+    dbg() = [
+        lk_eq(r[2], _c(:debug, _TRUE)) for r in _all(ld, _TP, _a(:main), _c(:debug, _v()))
+    ]
+    ok, _ = sd(_a(:main), _c(:debug, _FALSE))                     # swipl: yes
+    @test ok && main.debug == false && dbg() == [false]
+    ok, _ = sd(_a(:main), _c(:debug, _a(:on)))                    # swipl: debug(on) yes
+    @test ok && main.debug == true && dbg() == [true]
+    ok, _ = sd(_i(1), _c(:debug, _FALSE))  # swipl: set_thread(1, debug(false)) yes
+    @test ok && main.debug == false
+    ok, _ = sd(_a(:self), _c(:debug, _i(1)))                      # swipl: debug(1) yes
+    @test ok && main.debug == true
+    ok, _ = sd(_a(:w7), _c(:debug, _FALSE))                       # another thread, by alias
+    @test ok && i2.debug == false && main.debug == true
+    ok, _ = sd(_i(4), _c(:debug, _FALSE))  # an exited thread, by number
+    @test ok && i4.debug == false
+    # the classes
+    @test main.class === nothing
+    ok, _ = sd(_a(:self), _c(:class, _a(:user)))                  # swipl: yes
+    @test ok && main.class === :user
+    res = _all(ld, _TP, _a(:main), _c(:class, _v()))              # swipl: class(user)
+    @test length(res) == 1 && lk_eq(res[1][2], _c(:class, _a(:user)))
+    ok, _ = sd(_a(:main), _c(:class, _a(:foo)))
+    @test ok && main.class === :foo
+    ok, _ = sd(_a(:main), _c(:class, _a(:foo)))  # the same class again: nothing changes
+    @test ok && main.class === :foo
+    ok, _ = sd(_a(:w7), _c(:class, _a(:bar)))  # a thread with local data of its own
+    @test ok && i2.class === :bar && main.class === :foo
+    ok, _ = sd(_i(4), _c(:class, _a(:bar)))
+    @test ok && i4.class === :bar
+    # the debug mode, to false (a true mode prints a message: r19)
+    for val in (_FALSE, _i(0))
+        ok, _ = sd(_a(:main), _c(:debug_mode, val))  # swipl: debug_mode(false), (0) yes
+        @test ok && !ld.debugstatus_debugging
+    end
+    res = _all(ld, _TP, _a(:main), _c(:debug_mode, _v()))
+    @test length(res) == 1 && lk_eq(res[1][2], _c(:debug_mode, _FALSE))
+    ok, _ = sd(_a(:w7), _c(:debug_mode, _FALSE))
+    @test ok && !i2.thread_data.debugstatus_debugging
+    @test LK.PL_exception(ld, 0) == 0
+    # the errors
+    for (th, prop, want) in (
+        (_a(:self), _c(:debug, _a(:foo)), ["type_error", "bool", "foo"]),
+        (_a(:self), _c(:debug, _v()), ["instantiation_error"]),
+        (_a(:nosuch), _c(:debug, _TRUE), ["existence_error", "thread", "nosuch"]),
+        (_a(:main), _c(:foo, _i(1)), ["domain_error", "thread_property", "<other>"]),
+        (_a(:main), _a(:foo), ["type_error", "property", "foo"]),
+        (_a(:main), _i(1), ["type_error", "property", "<other>"]),
+        (_a(:main), _c(:debug, _FALSE, _TRUE), ["type_error", "property", "<other>"]),
+        (_a(:main), _v(), ["instantiation_error"]),  # swipl: instantiation_error
+        (_a(:main), _c(:alias, _a(:x)),
+            ["permission_error", "re-alias", "thread", "main"]),
+        (_a(:main), _c(:alias, _v()), ["instantiation_error"]),
+        (_a(:main), _c(:alias, _i(1)), ["type_error", "atom", "<other>"]),
+        (_a(:self), _c(:class, _i(1)), ["type_error", "atom", "<other>"]),
+        (_a(:self), _c(:class, _v()), ["instantiation_error"]),
+        (_v(), _c(:class, _a(:a)), ["instantiation_error"]),
+        (_f(1.5), _c(:class, _a(:a)), ["type_error", "thread", "<other>"]),
+        (_a(:self), _c(:debug_mode, _a(:foo)), ["type_error", "bool", "foo"]),
+        (_a(:self), _c(:debug_mode, _v()), ["instantiation_error"]),
+    )
+        ok, _ = sd(th, prop)
+        @test !ok && _formal(ld) == want
+    end
+    @test main.class === :foo && main.debug == true  # the errors changed nothing
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+@testset "THR-A5 r18: \$debug_thread_class/4, debug_reset_from_class/0, debug false" begin
+    gd, ld, main, i2, i3, i4 = _threads_db()
+    ts = gd.thread
+    dtc(c, b) = _call(ld, _DTC, c, b, _v(), _v())
+    @test !LK.debug_thread_class(ld, :nosuch)                     # no entry: false
+    ok, t = dtc(_a(:nosuch), _FALSE)  # the entry is already false: true, A and B unbound
+    @test ok && _unb(ld, t + 2) && _unb(ld, t + 3)
+    ok, t = dtc(_a(:nosuch), _TRUE)  # swipl: 0, 0 (no thread of the class)
+    @test ok && lk_eq(lk_answer(ld, t + 2), _i(0)) && lk_eq(lk_answer(ld, t + 3), _i(0))
+    @test LK.debug_thread_class(ld, :nosuch) && ts.debug_classes[:nosuch]
+    ok, t = dtc(_a(:nosuch), _TRUE)  # swipl: true, A and B stay unbound
+    @test ok && _unb(ld, t + 2) && _unb(ld, t + 3)
+    ok, t = dtc(_a(:nosuch), _FALSE)
+    @test ok && lk_eq(lk_answer(ld, t + 2), _i(0)) && lk_eq(lk_answer(ld, t + 3), _i(0))
+    @test !LK.debug_thread_class(ld, :nosuch)
+    ok, t = dtc(_a(:foo), _i(1))  # swipl: true (1 is a Boolean), 0, 0
+    @test ok && lk_eq(lk_answer(ld, t + 2), _i(0)) && lk_eq(lk_answer(ld, t + 3), _i(0))
+    @test LK.debug_thread_class(ld, :foo)
+    ok, t = dtc(_a(:foo), _i(0))
+    @test ok && lk_eq(lk_answer(ld, t + 2), _i(0)) && !LK.debug_thread_class(ld, :foo)
+    for (c, b, want) in (
+        (_i(1), _TRUE, ["type_error", "atom", "<other>"]),
+        (_v(), _TRUE, ["instantiation_error"]),
+        (_a(:foo), _v(), ["instantiation_error"]),
+        (_a(:foo), _a(:bar), ["type_error", "bool", "bar"]),
+    )
+        ok, _ = dtc(c, b)
+        @test !ok && _formal(ld) == want
+    end
+    @test !LK.debug_thread_class(ld, :foo)                        # the errors set nothing
+    # a running thread of the class whose mode already agrees (false): nothing changes
+    main.class = :cls
+    ok, t = dtc(_a(:cls), _FALSE)  # the entry is false already: no change at all
+    @test ok && _unb(ld, t + 2)
+    # `update_debug_mode_from_class`: no class gives false; a false entry sets false
+    main.class = nothing
+    @test !LK.update_debug_mode_from_class(ld, nothing)           # no class: false
+    main.class = :cls
+    old = Ref(true)
+    LK.update_debug_mode_from_class(ld, old)  # swipl: debug_reset_from_class yes
+    @test old[] == false && !ld.debugstatus_debugging
+    rc = _DRC(ld, LK.PL_new_term_ref(ld), 0, _CTX)                # swipl: yes
+    @test rc == LK.FTRUE && !ld.debugstatus_debugging
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+# These rows turn a debug mode ON or OFF through `debugmode`, which sends `printMessage`:
+# in the bare `_gd_ld()` database that may fail or raise, so they have their own testset
+# and assert the STATE (`debugstatus_debugging`, the counts), not the result of the call.
+@testset "THR-A5 r19: debug mode true, the printMessage path (pl-thread.c:2852-2887)" begin
+    gd, ld, main, i2, i3, i4 = _threads_db()
+    dtc(c, b) = _call(ld, _DTC, c, b, _v(), _v())
+    main.class = :k                                      # as class(k), k false
+    ok, t = dtc(_a(:k), _TRUE)                                    # swipl: matching 1, set 1
+    @test ok && lk_eq(lk_answer(ld, t + 2), _i(1)) && lk_eq(lk_answer(ld, t + 3), _i(1))
+    @test ld.debugstatus_debugging && LK.debug_thread_class(ld, :k)
+    ok, t = dtc(_a(:k), _TRUE)                                    # swipl: true, unbound
+    @test ok && _unb(ld, t + 2) && _unb(ld, t + 3)
+    ok, t = dtc(_a(:k), _FALSE)                                   # swipl: matching 1, set 1
+    @test ok && lk_eq(lk_answer(ld, t + 2), _i(1)) && lk_eq(lk_answer(ld, t + 3), _i(1))
+    @test !ld.debugstatus_debugging && !LK.debug_thread_class(ld, :k)
+    # the thread w7 has class k and its mode is true already: it matches, but is not set
+    i2.class = :k
+    i2.thread_data.debugstatus_debugging = true
+    ok, t = dtc(_a(:k), _TRUE)                                    # main is set, w7 is not
+    @test ok && lk_eq(lk_answer(ld, t + 2), _i(2)) && lk_eq(lk_answer(ld, t + 3), _i(1))
+    @test ld.debugstatus_debugging && i2.thread_data.debugstatus_debugging
+    ok, t = dtc(_a(:k), _FALSE)
+    @test ok && lk_eq(lk_answer(ld, t + 2), _i(2)) && lk_eq(lk_answer(ld, t + 3), _i(2))
+    @test !ld.debugstatus_debugging && !i2.thread_data.debugstatus_debugging
+    # a thread that is not running does not count
+    i2.status = LK.PL_THREAD_EXITED
+    ok, t = dtc(_a(:k), _TRUE)
+    @test ok && lk_eq(lk_answer(ld, t + 2), _i(1)) && lk_eq(lk_answer(ld, t + 3), _i(1))
+    i2.status = LK.PL_THREAD_RUNNING
+    # set_thread(main, class(C)) when C is a debugging class: the mode follows
+    main.class = nothing
+    ld.debugstatus_debugging = false
+    _call(ld, _SETT, _a(:main), _c(:class, _a(:k)))
+    @test main.class === :k && ld.debugstatus_debugging
+    # debug_mode(true) and (false) through set_thread, read back with thread_property
+    _call(ld, _SETT, _a(:main), _c(:debug_mode, _FALSE))
+    res = _all(ld, _TP, _a(:main), _c(:debug_mode, _v()))
+    @test length(res) == 1 && lk_eq(res[1][2], _c(:debug_mode, _FALSE))
+    @test !ld.debugstatus_debugging
+    _call(ld, _SETT, _a(:main), _c(:debug_mode, _TRUE))
+    res = _all(ld, _TP, _a(:main), _c(:debug_mode, _v()))
+    @test length(res) == 1 && lk_eq(res[1][2], _c(:debug_mode, _TRUE))
+    @test ld.debugstatus_debugging
+    # debug_reset_from_class: the mode of the thread is the class's (k is true now)
+    _call(ld, _SETT, _a(:main), _c(:debug_mode, _FALSE))
+    @test _DRC(ld, LK.PL_new_term_ref(ld), 0, _CTX) == LK.FTRUE
+    @test ld.debugstatus_debugging
+    main.class = nothing                                          # no class: the mode stays
+    ld.debugstatus_debugging = false
+    @test _DRC(ld, LK.PL_new_term_ref(ld), 0, _CTX) == LK.FTRUE
+    @test !ld.debugstatus_debugging
+end
