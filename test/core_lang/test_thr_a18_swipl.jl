@@ -61,18 +61,6 @@ end
 # the text of the atom a term reference holds
 _atom_text(ld, t::Int) = LK.sym_text(lk_answer(ld, t))
 
-# a running collector thread: thread `id` of the database, status RUNNING, `gc_id` naming it
-function _gc_running!(gd, id::Int)
-    info = nothing
-    while length(gd.thread.infos) < id
-        info = LK.alloc_thread(gd)
-    end
-    info = gd.thread.infos[id]
-    info.status = LK.PL_THREAD_RUNNING
-    gd.thread.gc_id = id
-    return info
-end
-
 @testset "THR-A18 r01: constants and members (pl-thread.h:71-73, 617; SWI-Prolog.h:1407-1410)" begin
     @test (LK.GCREQUEST_AGC, LK.GCREQUEST_CGC, LK.GCREQUEST_ABORT) == (1, 2, 4)
     @test (LK.PL_THREAD_CANCEL_FAILED, LK.PL_THREAD_CANCEL_JOINED) == (0, 1)
@@ -142,6 +130,26 @@ end
     LK.signalGCThreadCond(gd3, 1, LK.SIG_CLAUSE_GC)
     @test timedwait(() -> istaskdone(waiter), 30.0) === :ok
     @test woke[] && t3.gc_requests == LK.GCREQUEST_CGC
+    # one signal wakes ONE of two waiting tasks (pthread_cond_signal, not a broadcast); a second signal wakes the other
+    gd4, _ = _gd_ld()
+    t4 = gd4.thread
+    ws = [
+        @async begin
+                lock(t4.gc_mutex)
+                try
+                    wait(t4.gc_cond)
+                finally
+                    unlock(t4.gc_mutex)
+                end
+            end for _ in 1:2
+    ]
+    yield()
+    @test !any(istaskdone, ws)
+    LK.signalGCThreadCond(gd4, 1, LK.SIG_ATOM_GC)
+    @test timedwait(() -> any(istaskdone, ws), 30.0) === :ok
+    @test count(istaskdone, ws) == 1
+    LK.signalGCThreadCond(gd4, 1, LK.SIG_ATOM_GC)
+    @test timedwait(() -> all(istaskdone, ws), 30.0) === :ok
 end
 
 @testset "THR-A18 r04: gc_running (pl-thread.c:7286-7296)" begin
@@ -273,7 +281,8 @@ end
     @test LK.pl_gc_clear1_va(ld, _ref_atom(ld, :foo), 1, _CTX) == LK.FFALSE
     @test _formal(ld) == ["domain_error", "action", "foo"]
     @test ts.gc_requests == 4
-    # not an atom: type_error(atom, 1) (swipl); a variable: instantiation_error (swipl)
+    # not an atom: type_error(atom, 1) (swipl); a variable: instantiation_error (swipl). `PL_get_atom_ex` raises it through
+    # `PL_error(ERR_TYPE, ATOM_atom, t)`, which answers instantiation_error for a variable `t` (pl-error.c:176-177: `PL_is_variable(actual)`)
     @test LK.pl_gc_clear1_va(ld, _ref_int(ld, 1), 1, _CTX) == LK.FFALSE
     @test _formal(ld) == ["type_error", "atom", "<other>"]
     @test LK.pl_gc_clear1_va(ld, _ref_var(ld), 1, _CTX) == LK.FFALSE
@@ -352,6 +361,7 @@ end
 @testset "THR-A18 r12: stack_avail, require_c_stack, clear_low_c_stack (pl-thread.c:8795-8829)" begin
     gd, ld = _gd_ld()
     main = gd.thread.infos[1]
+    @test ld.thread_info === main
     # no C stack information: the largest size, as upstream's `(size_t)-1`
     @test LK.stack_avail(ld) === typemax(UInt)
     # a request is always met; the mark stays down and no error is raised
@@ -360,6 +370,8 @@ end
     end
     @test !main.c_stack_low && LK.PL_exception(ld, 0) == 0
     @test LK.require_c_stack(ld, UInt(typemax(UInt) - 1)) === true
+    # `needed > avail`, not `>=`: the whole `UInt` range is met
+    @test LK.require_c_stack(ld, typemax(UInt)) === true
     @test !main.c_stack_low && LK.PL_exception(ld, 0) == 0
     # a mark that is up: the request is met without a new error, the mark stays
     main.c_stack_low = true
