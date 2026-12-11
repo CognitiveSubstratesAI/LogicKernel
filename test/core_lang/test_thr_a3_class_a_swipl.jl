@@ -31,6 +31,7 @@ _a(name::Symbol) = _sym(name)
 const _TRUE = _sym(Symbol("true"))            # `:true` is the Bool literal in Julia, never a name
 const _FALSE = _sym(Symbol("false"))
 _i(n::Int) = lk_gnd(_P, n)
+_f(x::Float64) = lk_gnd(_P, x)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
 
 # a term reference holding the term `x`
@@ -423,7 +424,8 @@ end
     for tid in (1, 2, 17), et in (0, 1), ep in (0, 1), p in 1:11
         @test LK._tpdec(LK._tpenc(tid, et, ep, p)) == (tid, et, ep, p)
     end
-    @test length(unique(LK._tpenc(t, e, q, p) for t in 1:3, e in 0:1, q in 0:1, p in 1:11)) == 3 * 2 * 2 * 11
+    @test length(unique(LK._tpenc(t, e, q, p) for t in 1:3, e in 0:1, q in 0:1, p in 1:11)) ==
+          3 * 2 * 2 * 11
     gd, ld = _gd_ld()
     ts = gd.thread
     # one thread
@@ -464,12 +466,15 @@ end
     # all properties of main, in upstream's order (swipl also gives size(N) and class(console): not ported, see the header)
     res = _all(ld, _TP, _a(:main), _v())
     @test [_pn(r) for r in res] ==
-        ["id", "alias", "status", "detached", "debug", "debug_mode", "engine", "system_thread_id"]
+        ["id", "alias", "status", "detached", "debug", "debug_mode", "engine",
+         "system_thread_id"]
     @test all(r -> lk_eq(r[1], _a(:main)), res)
     @test lk_eq(res[1][2], _c(:id, _i(1))) && lk_eq(res[2][2], _c(:alias, _a(:main)))
-    @test lk_eq(res[3][2], _c(:status, _a(:running))) && lk_eq(res[4][2], _c(:detached, _FALSE))
+    @test lk_eq(res[3][2], _c(:status, _a(:running)))
+    @test lk_eq(res[4][2], _c(:detached, _FALSE))
     @test lk_eq(res[5][2], _c(:debug, _TRUE)) && lk_eq(res[6][2], _c(:debug_mode, _FALSE))
-    @test lk_eq(res[7][2], _c(:engine, _FALSE)) && lk_eq(res[8][2], _c(:system_thread_id, _i(os_tid)))
+    @test lk_eq(res[7][2], _c(:engine, _FALSE))
+    @test lk_eq(res[8][2], _c(:system_thread_id, _i(os_tid)))
     # the thread by its number: the thread argument stays as given
     res = _all(ld, _TP, _i(1), _c(:id, _v()))
     @test length(res) == 1 && lk_eq(res[1][1], _i(1)) && lk_eq(res[1][2], _c(:id, _i(1)))
@@ -510,8 +515,9 @@ end
     @test lk_eq(res[1][2], _c(:alias, _a(:main))) && lk_eq(res[2][2], _c(:alias, _a(:w7)))
     res = _all(ld, _TP, _v(), _c(:status, _v()))
     @test [_th(r) for r in res] == ["main", "w7", "4"]
-    @test lk_eq(res[1][2], _c(:status, _a(:running))) && lk_eq(res[2][2], _c(:status, _a(:running))) &&
-        lk_eq(res[3][2], _c(:status, _c(:exited, _a(:a))))
+    @test lk_eq(res[1][2], _c(:status, _a(:running)))
+    @test lk_eq(res[2][2], _c(:status, _a(:running)))
+    @test lk_eq(res[3][2], _c(:status, _c(:exited, _a(:a))))
     res = _all(ld, _TP, _v(), _c(:alias, _a(:w7)))                    # swipl: the thread w7
     @test [_th(r) for r in res] == ["w7"]
     @test isempty(_all(ld, _TP, _v(), _c(:alias, _a(:nosuch))))
@@ -533,7 +539,7 @@ end
     LK.free_thread_info(gd, i4)
     res = _all(ld, _TP, _v(), _c(:id, _v()))
     @test [_th(r) for r in res] == ["main", "w7"]
-    # a thread given as a variable that is bound again to the answer: the answer's thread is unified, not replaced
+    # a named thread with no property given: every property it has (w7: 7 answers, no system_thread_id), the thread stays as given
     res = _all(ld, _TP, _a(:w7), _v())
     @test length(res) == 7 && all(r -> lk_eq(r[1], _a(:w7)), res)
     @test !LK.holdsLock(gd, LK.L_THREAD)
@@ -559,10 +565,10 @@ end
     i5 = LK.alloc_thread(gd)
     i5.status = LK.PL_THREAD_RUNNING
     @test LK.aliasThread!(ld, 5, _a(:thread), _a(:w6))
-    ok, _ = _call(ld, _TP, _a(:w6), _v())
+    ok, _ = _call(ld, _TP, _a(:w6), _c(:id, _v()))
     @test ok
     LK.free_thread_info(gd, i5)
-    ok, _ = _call(ld, _TP, _a(:w6), _v())
+    ok, _ = _call(ld, _TP, _a(:w6), _c(:id, _v()))
     @test !ok && _formal(ld) == ["existence_error", "thread", "w6"]
     # the retry state: one answer left is no retry, more are the state (thread, enum_threads, enum_properties, next property)
     t0 = LK.PL_new_term_refs(ld, 2)
@@ -580,7 +586,7 @@ end
     _put!(ld, t0 + 1, _c(:id, _v()))
     rc = _TP(ld, t0, 2, _CTX)
     @test UInt(rc >> LK.FRG_REDO_BITS) == UInt(LK._tpenc(2, 1, 0, 1))  # the next thread is 2
-    # a cut and an unknown control
+    # a cut (FRG_CUTTED): true, and the lock is not held
     cut = LK.foreign_context{_P}(LK.FRG_CUTTED, UInt(0), nothing)
     @test _TP(ld, t0, 2, cut) == LK.FTRUE
     @test !LK.holdsLock(gd, LK.L_THREAD)
