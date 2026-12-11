@@ -1356,6 +1356,13 @@ function _manifest_index(T)
         (LK.protect_var, Tuple{LD, Int}, false),
         (LK.unify_gl, Tuple{LD, Int, Int, Bool}, false),
         (LK.put_call_goal, Tuple{LD, Int, LK.Procedure{T}}, false),
+        # WAM2 — the exception hook and the query user data (pl-wam.c): isCaughtInOuterQuery, exception_hook, PL_set_query_data, PL_query_data
+        (LK.isCaughtInOuterQuery, Tuple{GD, LD, Int, Int}, false),
+        (LK.exception_hook, Tuple{GD, LD, Int, Int, Int}, false),
+        (LK._exception_hook_done, Tuple{LD, LK.wakeup_state, Bool}, false),
+        (LK.resourceException, Tuple{LD, Int}, false),           # WAM2C: b_throw's rewrite loop (pl-wam.c)
+        (LK.PL_set_query_data, Tuple{LD, Int, Int, Int}, false),
+        (LK.PL_query_data, Tuple{LD, Int, Int}, false),
         (LK.pl_strip_module3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_context_module, Tuple{LD, Int}, false),
         # MOD5a — export and import (pl-modul.c), exportProcedureSource (pl-srcfile.c), '$def_modules'/2
