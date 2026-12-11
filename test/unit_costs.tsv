@@ -94,6 +94,7 @@ core_lang/test_univ_cells.jl	4.8
 core_lang/test_var_identity.jl	0.9
 core_lang/test_variant_cells.jl	5.6
 core_lang/test_variant_swipl.jl	7.5
+core_lang/test_vmiplan2_swipl.jl	2.0
 core_lang/test_walks_cells.jl	10.2
 core_lang/test_words.jl	0.8
 core_lang/test_write_cells.jl	7.8
