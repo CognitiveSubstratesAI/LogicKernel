@@ -223,6 +223,7 @@ core_lang/test_tagged_ints.jl	5.2
 core_lang/test_term.jl	2.5
 core_lang/test_term_interface.jl	39.3
 core_lang/test_termhash.jl	9.7
+core_lang/test_thr_a11_swipl.jl	2.0
 core_lang/test_thr_a3_class_a_swipl.jl	2.0
 core_lang/test_thr_a7_class_a_swipl.jl	2.0
 core_lang/test_thr_a9_swipl.jl	2.0
