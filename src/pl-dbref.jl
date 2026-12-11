@@ -87,13 +87,15 @@ function acquire_record(ref::RecordRef{T})::Nothing where {T}
 end
 
 # PORT: pl-dbref.c release_record
-# DIVERGES: no caller (no atom GC); the reference is the argument; `unallocRecordRef` is Julia's GC (the
+# DIVERGES: no caller (no atom GC); the reference is the argument; `unallocRecordRef` frees nothing (Julia's GC; the
 # reference of a removed record keeps `record === nothing`, src/pl-rec.jl `freeRecordRef`).
 "A record blob is released: its record has no database reference any more (pl-dbref.c)."
 function release_record(ref::RecordRef{T})::Bool where {T}
     if ref.record !== nothing                                   # if ( ref->record->record )
         ref.flags &= ~R_DBREF                                   #   clear(ref->record->record, R_DBREF)
-    end                                                         # else unallocRecordRef(ref->record)
+    else
+        unallocRecordRef(ref)                                   # else unallocRecordRef(ref->record)
+    end
     return true
 end
 
