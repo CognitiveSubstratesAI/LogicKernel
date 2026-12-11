@@ -803,6 +803,30 @@ function thread_prof_ticks(ld::PL_local_data{T})::Int where {T}
     _prof_refuse(ld, :thread_prof_ticks, "reading the profiled thread's clock")
 end
 
+# NOT PORTED (PROF1, the sampler's platform half, read at the pin 18168e62; the table is evidence/PROF1/table.md):
+#   * `invariant_tsc` (pl-prof.c:111, under `PROF_CLOCK_TSC`): the CPUID instruction (leaf 0x80000007, EDX bit 8); Julia has no
+#     CPUID, and its one reader is the exact clock `prof_clock`, a refusal above.
+#   * `check_thread_cycles` (:243), `callTimer` (:664) and the first `stopItimer` (:701) sit inside `#ifdef __WINDOWS__`
+#     (QueryThreadCycleTime, `timeSetEvent`, `timeKillEvent`); the pin's Linux build never compiles them. `callTimer`'s body is the
+#     tick that `sig_profile` has, ported below.
+#   * the second `stopItimer` (:800, POSIX): `setitimer(itimer, 0)` on the file's static `itimer`, which only `startProfiler`
+#     (refused by name) ever sets, so the C's `if ( itimer != -1 )` is never entered; `stopProfiler`'s refusal covers its call.
+#   * `prof_clear_environments` (:1444), `prof_clear_choicepoints` (:1465), `prof_clear_stacks` (:1474): walks of the VM's frames
+#     and choice points clearing `fr->prof_node` and marking `FR_MARKED`; the kernel's frames carry no `prof_node` (file-wide 3).
+
+# PORT: pl-prof.c sig_profile
+# DIVERGES: file-wide 2: upstream first FORWARDS the signal with `pthread_kill` when `GD->profile.thread` is another thread than
+# the one the process signal reached; one engine and no signals here, so only the tick of the profiled thread remains.
+# `WITH_LD_IF_PROFILING()` is `if ( GD->profile.thread )`, which `activateProfiler` sets exactly while `active` is not
+# PROF_INACTIVE, so it is that test on `ld`; the clock read of the tick is the named refusal `thread_prof_ticks`.
+"The sampler's signal handler: tick the profiler by the profiled thread's clock while it is active (pl-prof.c `sig_profile`)."
+function sig_profile(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
+    if ld.profile.active != PROF_INACTIVE                   # WITH_LD_IF_PROFILING()
+        profile!(ld, thread_prof_ticks(ld))
+    end
+    return nothing
+end
+
 # ORIGINAL: C's `llround` (half away from zero) on a double.
 _llround(x::Float64)::Int = round(Int, x, RoundNearestTiesAway)
 
