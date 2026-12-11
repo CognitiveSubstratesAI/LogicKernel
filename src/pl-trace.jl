@@ -17,6 +17,8 @@
 # Since DBG1's first piece: `prolog_frame_attribute/3` and its helpers (`PL_get_frame`, `isDebugFrame`, `alternativeFrame`, …), over the
 # kernel's frame, choice-point and query pools.
 # Since CLAPROC2: `set_max_len` (the column-width helper of `helpTrace`, which is not ported).
+# Since THR-A7: `prolog_choice_attribute/3` (`PL_put_choice`, `PL_get_choice`, `valid_choice`, `in_clause_jump`, `choice_type_atom`), `have_space_for_debugging`
+# and `trace_if_space`.
 
 # PORT: pl-trace.c PL_unify_frame
 "Unify `t` with frame `fr`'s position, or `none` for no frame (pl-trace.c)."
@@ -579,6 +581,176 @@ function pl_prolog_frame_attribute3_va(
     A2 = PL__t0 + 1
     A3 = PL__t0 + 2
     return prolog_frame_attribute(ld, A1, A2, A3) ? FTRUE : FFALSE
+end
+
+# ── THR-A7: `prolog_choice_attribute/3` and its helpers (pl-trace.c:138-190 and :2715-2800 at the pin 18168e62; unchanged at af9e2e7e),
+# and the stack-space test of `trace_if_space` (pl-trace.c:2163-2187). Not in `PL_predicates_from_trace` (the pins are not touched). ──
+
+# PORT: pl-trace.c PL_put_choice
+"Make `t` hold choice point `ch`'s position, or `none` for none (pl-trace.c)."
+function PL_put_choice(ld::PL_local_data{T}, t::term_t, ch::Int)::Bool where {T}
+    if ch != 0
+        b = ld.choices[ch].base
+        @assert 0 <= b < ld.lTop                        # ch >= lBase && ch < lTop
+        return PL_put_intptr(ld, t, b)                  # (Word)ch - (Word)lBase
+    end
+    return PL_put_atom(ld, t, mk_sym(T, :none))
+end
+
+# PORT: pl-trace.c valid_choice
+# DIVERGES: `ch` is a pool index; `(int)ch->type >= 0 && <= CHP_DEBUG` holds for every record (`choice_type` is an enum), so only
+# `onStack(local, ch->frame)` is tested: a live frame record whose position lies below `lTop`.
+"Whether choice point `ch` names a live frame (pl-trace.c)."
+function valid_choice(ld::PL_local_data{T}, ch::Int)::Bool where {T}
+    c = ld.choices[ch]
+    0 <= Int(c.type) <= Int(CHP_DEBUG) || return false
+    fr = c.frame
+    return fr != 0 && 1 <= fr <= ld.nframes && 0 <= ld.frames[fr].base < ld.lTop
+end
+
+# ORIGINAL (THR-A7): upstream reads the choice point at `(Choice)((Word)lBase + i)` whatever `i` is; a pool has no memory at an arbitrary
+# position, so the record is looked up by its `base` on the chain from `BFR` (as `existingChoice`, src/pl-wam.jl, but without its test of
+# the frame: that is `valid_choice`'s).
+"The index of the choice point at local-stack position `off` on the chain from `BFR`, 0 for none."
+function _choice_at(ld::PL_local_data{T}, off::Int)::Int where {T}
+    0 <= off < ld.lTop || return 0
+    ch = ld.BFR
+    while ch != 0 && ld.choices[ch].base > off
+        ch = ld.choices[ch].parent
+    end
+    return ch != 0 && ld.choices[ch].base == off ? ch : 0
+end
+
+# PORT: pl-trace.c PL_get_choice
+# (pl-trace.c:175 at the pin 18168e62: `static bool PL_get_choice(term_t r, Choice *chp)`)
+# DIVERGES: returns `(ok, ch)` where upstream writes `*chp` and returns a bool; `ch` is the pool index. A position that holds no choice
+# point of the chain is `existence_error(choice, R)`, as the range test of upstream's (`!(ch >= lBase && ch < lTop) || !valid_choice(ch)`);
+# upstream reads whatever memory a position in range names. `PL_get_intptr` is `PL_get_long`.
+"The choice point term reference `t` holds — a position — as `(true, index)`; else raises `existence_error` or `type_error` and answers `(false, 0)` (pl-trace.c)."
+function PL_get_choice(ld::PL_local_data{T}, t::term_t)::Tuple{Bool, Int} where {T}
+    i = PL_get_long(ld, t)                              # PL_get_intptr(r, &i)
+    if i !== nothing
+        ch = _choice_at(ld, i)                          # (Choice)((Word)lBase + i)
+        if ch == 0 || !valid_choice(ld, ch)
+            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :choice), t)
+            return (false, 0)
+        end
+        return (true, ch)
+    end
+    PL_error(ld, ERR_TYPE, mk_sym(T, :choice), t)
+    return (false, 0)
+end
+
+# PORT: pl-trace.c in_clause_jump
+# DIVERGES: `-1` is upstream's `(size_t)-1`. The jump's `value_pc` is a 1-BASED index into its frame's clause code (`setJumpChoice!`), so the
+# offset in code words is `value_pc - 1`, as `prolog_frame_attribute`'s `pc`; `pc >= cl->codes && pc < &cl->codes[code_size]` is
+# `1 <= value_pc <= length(cl.codes)`.
+"The 0-based offset in its clause's code a CHP_JUMP choice point `ch` resumes at, -1 when it is no jump inside a clause (pl-trace.c)."
+function in_clause_jump(ld::PL_local_data{T}, ch::Int)::Int where {T}
+    c = ld.choices[ch]
+    if c.type == CHP_JUMP && c.frame != 0
+        f = ld.frames[c.frame]
+        def = f.predicate
+        cr = f.clause
+        if def !== nothing && (def.flags & P_FOREIGN) == 0 && cr !== nothing
+            cl = cr.clause
+            if cl !== nothing && 1 <= c.value_pc <= length(cl.codes)
+                return c.value_pc - 1
+            end
+        end
+    end
+    return -1
+end
+
+# PORT: pl-trace.c choice_type_atom
+# DIVERGES: a CHP_JUMP outside its clause is a non-deterministic foreign predicate's (`I_FOPENNDET` ... `I_FREDO`, src/pl-supervisor.jl): its
+# `value_pc` indexes the definition's `codes` at the `I_FREDO`, and the answer is `foreign`. Upstream's `pc == SUPERVISOR(next_clause)`
+# arm (`clause`) has no counterpart: a clause choice is `CHP_CLAUSE` here. Upstream's `assert(0)` is `@assert false`.
+"The atom naming what choice point `ch` resumes: `jump`, `clause`, `top`, `catch`, `debug` or `foreign` (pl-trace.c)."
+function choice_type_atom(ld::PL_local_data{T}, ch::Int)::T where {T}
+    c = ld.choices[ch]
+    if c.type == CHP_JUMP && in_clause_jump(ld, ch) == -1
+        def = ld.frames[c.frame].predicate
+        if def !== nothing && (def.flags & P_FOREIGN) != 0 && 1 <= c.value_pc <= length(def.codes) &&
+            def.codes[c.value_pc] == I_FREDO            # decode(ch->value.pc[0]) == I_FREDO
+            return mk_sym(T, :foreign)
+        end
+        @assert false "choice_type_atom(): a jump outside a clause that is no foreign redo"
+        return mk_sym(T, :jump)
+    end
+    return mk_sym(T, (:jump, :clause, :top, :catch, :debug)[Int(c.type) + 1])    # types[ch->type]
+end
+
+# PORT: pl-trace.c prolog_choice_attribute
+# (PRED_IMPL("prolog_choice_attribute", 3, prolog_choice_attribute, 0), pl-trace.c:2762 at the pin 18168e62)
+# DIVERGES: choice points and frames are pool indices (`PL_get_choice`). A key that is a blob (no text) is `domain_error(key, K)`. A
+# `clause` key of a choice point without a clause reference fails (upstream asserts `CHP_CLAUSE` and reads the reference).
+"""
+    prolog_choice_attribute(ld, choice, key, value) -> Bool
+
+`prolog_choice_attribute(+Choice, +Key, -Value)` (pl-trace.c): the `parent` choice point (debug choice points skipped), the `frame`,
+the `type` (see `choice_type_atom`), the `pc` (a jump inside a clause) or the `clause` of a clause choice point.
+"""
+function prolog_choice_attribute(
+    ld::PL_local_data{T}, choice::term_t, key::term_t, value::term_t
+)::Bool where {T}
+    ok, ch = PL_get_choice(ld, choice)
+    ok || return false
+    a = PL_get_atom_ex(ld, key)
+    a === nothing && return false
+    kk = isTextAtom(a) ? sym_key(a) : nothing
+
+    if kk == sym_key(mk_sym(T, :parent))
+        while true                                      # do { ch = ch->parent; } while(ch && ch->type == CHP_DEBUG)
+            ch = ld.choices[ch].parent
+            (ch != 0 && ld.choices[ch].type == CHP_DEBUG) || break
+        end
+        ch != 0 && return PL_unify_choice(ld, value, ch)
+        return false
+    elseif kk == sym_key(mk_sym(T, :frame))
+        return PL_unify_frame(ld, value, ld.choices[ch].frame)
+    elseif kk == sym_key(mk_sym(T, :type))
+        return PL_unify_atom(ld, value, choice_type_atom(ld, ch))
+    elseif kk == sym_key(mk_sym(T, :pc))
+        offset = in_clause_jump(ld, ch)
+        offset != -1 && return PL_unify_integer(ld, value, offset)
+        return false
+    elseif kk == sym_key(mk_sym(T, :clause))
+        @assert ld.choices[ch].type == CHP_CLAUSE
+        cr = ld.choices[ch].value_clause.cref
+        cl = cr === nothing ? nothing : cr.clause
+        cl === nothing && return false
+        return PL_unify_clref(_query_gd(ld), ld, value, cl)
+    end
+    return PL_error(ld, ERR_DOMAIN, mk_sym(T, :key), key)
+end
+
+# PORT: pl-trace.c prolog_choice_attribute as pl_prolog_choice_attribute3_va
+# (PRED_IMPL("prolog_choice_attribute", 3, prolog_choice_attribute, 0), pl-trace.c:2762 at the pin 18168e62)
+"`prolog_choice_attribute(+Choice, +Key, -Value)` (pl-trace.c): the entry; not in `PL_predicates_from_trace`."
+function pl_prolog_choice_attribute3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return prolog_choice_attribute(ld, PL__t0, PL__t0 + 1, PL__t0 + 2) ? FTRUE : FFALSE
+end
+
+# PORT: pl-trace.c have_space_for_debugging
+# DIVERGES: `usedStack` of the three stacks is `_used_stack` (bytes, src/pl-prims.jl); `LD->stacks.limit` (bytes) is `stacks_limit`, in
+# positions (words, 8 bytes).
+"Whether the stacks leave room for the debugger: their use plus 100000 words is below the stack limit (pl-trace.c)."
+function have_space_for_debugging(ld::PL_local_data{T})::Bool where {T}
+    return _used_stack(ld, :local) + _used_stack(ld, :global) + _used_stack(ld, :trail) +
+        100000 * 8 < 8 * ld.stacks_limit
+end
+
+# PORT: pl-trace.c trace_if_space
+"Switch the tracer on when `have_space_for_debugging` (used to trace an uncaught overflow exception); whether it was (pl-trace.c)."
+function trace_if_space(ld::PL_local_data{T})::Bool where {T}
+    if have_space_for_debugging(ld)
+        tracemode(ld, true, nothing)
+        return true
+    end
+    return false
 end
 
 # PORT: pl-trace.h DBG_ALL

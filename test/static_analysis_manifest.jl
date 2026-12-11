@@ -2323,6 +2323,16 @@ function _manifest_index(T)
         (LK.alternativeFrame, Tuple{LD, Int}, false),
         (LK.clear_frame_vars, Tuple{LD, Int}, false),
         (LK.prolog_frame_attribute, Tuple{LD, Int, Int, Int}, false),
+        (LK.PL_put_choice, Tuple{LD, Int, Int}, false),      # THR-A7: prolog_choice_attribute/3 and its helpers
+        (LK.valid_choice, Tuple{LD, Int}, false),
+        (LK._choice_at, Tuple{LD, Int}, false),
+        (LK.PL_get_choice, Tuple{LD, Int}, false),
+        (LK.in_clause_jump, Tuple{LD, Int}, false),
+        (LK.choice_type_atom, Tuple{LD, Int}, false),
+        (LK.prolog_choice_attribute, Tuple{LD, Int, Int, Int}, false),
+        (LK.have_space_for_debugging, Tuple{LD}, false),
+        (LK.trace_if_space, Tuple{LD}, false),
+        (LK.set_max_len, Tuple{Int, String}, false),
         (LK._frame_attribute_unknown, Tuple{LD, Int}, false),
         (LK.can_unify_cells, Tuple{LD, Int, Int, Int}, false),   # L1e e4 (\\=)
         (LK.unifiable_occurs_check_cells, Tuple{LD, Int, Int}, false),   # L1e e4 (unifiable/3)
@@ -2340,6 +2350,7 @@ function _manifest_index(T)
                 LK.pl_unifiable3_va, LK.pl_throw1_va,
                 LK.pl_variant2_va, LK.pl_not_variant2_va, LK.pl_prolog_current_choice1_va,
                 LK.pl_prolog_frame_attribute3_va,                                    # DBG1
+                LK.pl_prolog_choice_attribute3_va,                                   # THR-A7
                 LK.pl_copy_term2_va, LK.pl_copy_term_nat2_va, LK.pl_duplicate_term2_va,
                 LK.pl_fast_record2_va, LK.pl_fast_recorded2_va,                             # (FAST-RECORD)
                 LK.pl_copy_term4_va, LK.pl_copy_term_nat4_va, LK.pl_size_abstract_term3_va,   # PRIMS-B2
