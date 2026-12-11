@@ -7,16 +7,18 @@
 # COPYRIGHT: CWI, Amsterdam
 # COPYRIGHT: SWI-Prolog Solutions b.v.
 # allow-new-artifact: a 1:1 port of swipl-devel src/pl-tabling.c (the upstream file was read at the pin; capability search in evidence/TAB1MIN/handoff.md)
-# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-tabling.c: the ported bodies are text-identical at the pin, the unported groups T1-T5 are the TAB1 row (cfile:pl-tabling.c, docs/r2_owners.tsv), S_TABLED stays the named refusal.
-# TABLING (pl-tabling.c): what boot/tabling.pl needs while it LOADS, and nothing of the tabled evaluation. The load-time
+# PIN1 ledger (V10.1.20): re-cite only, no code change (cbf4e189..18168e62 compared, D-0447 Q1) — pl-tabling.c: the ported bodies are text-identical at the pin, the delta groups T1-T5 (idg sets and nodes, trie and table memory, reclaim and abolish, answers and WFS with S_TABLED/S_TRIE_GEN, diagnostics) are ported for the single-thread build (TB0-TB9, TR1-TR4); the `O_PLMT` half (shared tables, table locks, the deadlock wait) is group TH1, left for a later piece (NOT STARTED, 14 named `tbl_refuse` sites); S_TABLED has a body (src/pl-wam.jl).
+# TABLING (pl-tabling.c): the load-time slice that boot/tabling.pl needs while it LOADS (TAB1-min, the first block of this file), and, in the
+# blocks after it, the single-thread tabled evaluation (TB0-TB9: tables, worklists, answers, completion, WFS, the IDG, tripwires). The load-time
 # path of a `:- table` directive (the expansion `wrappers//2`, tabling.pl:1273-1334) asks for the reserved symbol `trienode`
 # (`'$tbl_trienode'/1`), the `tabled` attributes of a predicate (`def->tabling`, pl-tabling.c:10162-10393) and the wrapper
 # (`'$c_wrap_predicate'/5`, src/pl-wrap.jl). This file holds, in the order of pl-tabling.c:
 #   `'$tbl_trienode'/1` and `'$tbl_is_trienode'/1` (pl-tabling.c:6253-6277).
 #   then `clear_table_props!`, `tbl_reset_tabling_attributes!`, `get_predicate_table_props!`, `tbl_get_predicate_attribute`,
 #   `get_size_or_inf`, `tbl_set_incremental_predicate`, `set_bool_attr`, `tbl_set_predicate_attribute` (pl-tabling.c).
-# The registration table (`PL_predicates_from_tabling`) lists the entries that exist; the other `$tbl_*` predicates, the tries,
-# the worklists, the answer tables and `start_tabling/3` are TAB1 (NOT STARTED). Since TAB1-min step T2 the file also holds the
+# The registration table (`PL_predicates_from_tabling`) lists the entries that exist: the `$tbl_*` predicates, worklists, answer tables
+# and the `$idg_*` ones (`start_tabling/3` is Prolog, boot/tabling.pl; the tries are src/pl-trie.jl). What is left for a later piece is the
+# `O_PLMT` half of pl-tabling.c (group TH1, named `tbl_refuse` sites). Since TAB1-min step T2 the file also holds the
 # `tabled` attribute bits of a predicate (`def->tabling`, pl-tabling.c:10162-10393): clear, get, set, reset.
 
 # TAB1 TB0 (the table state, in the order of pl-tabling.c): the constants of its file-level macros, the freed-object lists
