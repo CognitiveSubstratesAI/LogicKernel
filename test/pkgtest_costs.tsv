@@ -136,6 +136,7 @@ core_lang/test_q10b_swipl.jl	3.0
 core_lang/test_read1_swipl.jl	3.0
 core_lang/test_read_dict_swipl.jl	7.3
 core_lang/test_read_swipl.jl	1.2
+core_lang/test_rec1_swipl.jl	3.5
 core_lang/test_repeat_swipl.jl	0.6
 core_lang/test_resource_error.jl	0.6
 core_lang/test_rules_swipl.jl	77.9
