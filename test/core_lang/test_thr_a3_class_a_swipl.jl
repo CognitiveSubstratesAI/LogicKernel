@@ -26,6 +26,8 @@ end
 _sym(name::Symbol) = LK.mk_sym(_P, name)
 _c(name::Symbol, args::_P...) = LK.mk_expr(_P, _P[_sym(name), args...])
 _a(name::Symbol) = _sym(name)
+const _TRUE = _sym(Symbol("true"))            # `:true` is the Bool literal in Julia, never a name
+const _FALSE = _sym(Symbol("false"))
 _i(n::Int) = lk_gnd(_P, n)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
 
@@ -98,9 +100,9 @@ end
         @test ok && lk_eq(ans, _a(:running))                        # thread_property(main, status(running))
     end
     ok, ans = _status(ld, info, LK.PL_THREAD_SUCCEEDED)
-    @test ok && lk_eq(ans, _a(:true))                               # thread_join -> true
+    @test ok && lk_eq(ans, _TRUE)                               # thread_join -> true
     ok, ans = _status(ld, info, LK.PL_THREAD_FAILED)
-    @test ok && lk_eq(ans, _a(:false))                              # thread_join -> false
+    @test ok && lk_eq(ans, _FALSE)                              # thread_join -> false
     for stat in (LK.PL_THREAD_UNUSED, LK.PL_THREAD_RESERVED, LK.PL_THREAD_JOINED)
         ok, _ = _status(ld, info, stat)
         @test !ok && LK.PL_exception(ld, 0) == 0                    # default arm: false
@@ -108,9 +110,9 @@ end
     # a bound argument is checked, not overwritten
     t = _ref(ld, _a(:running))
     @test LK.unify_thread_status(ld, t, info, LK.PL_THREAD_RUNNING, true)
-    t = _ref(ld, _a(:true))
+    t = _ref(ld, _TRUE)
     @test !LK.unify_thread_status(ld, t, info, LK.PL_THREAD_RUNNING, true)   # thread_property(main, status(true)) fails
-    t = _ref(ld, _a(:false))
+    t = _ref(ld, _FALSE)
     @test LK.unify_thread_status(ld, t, info, LK.PL_THREAD_FAILED, false)
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
@@ -136,7 +138,7 @@ end
     ok, ans = _status(ld, info, LK.PL_THREAD_CREATED)
     @test ok && lk_eq(ans, _a(:running))
     @test !LK.holdsLock(gd, LK.L_THREAD)
-    # `lock` takes L_THREAD: with it held by this task the call raises, with `lock` false it does not
+    # `lock` false does not take L_THREAD: the lock this task holds is still held after the call (lock true is the rows above)
     info.is_engine = true
     LK.PL_LOCK(gd, LK.L_THREAD)
     ok, ans = _status(ld, info, LK.PL_THREAD_RUNNING; lock=false)
@@ -200,19 +202,24 @@ end
     @test !ok                                                       # thread_property(main, alias(other)) fails
     ok, _ = _prop(LK.thread_alias_property, ld, i2, _v())
     @test !ok
-    @test LK.symbol_alias(i2) === nothing && LK.sym_key(LK.symbol_alias(main)) == LK.sym_key(_a(:main))
+    @test LK.symbol_alias(i2) === nothing &&
+        LK.sym_key(LK.symbol_alias(main)) == LK.sym_key(_a(:main))
     @test LK.aliasThread!(ld, 2, _a(:thread), _a(:w5))
     ok, t = _prop(LK.thread_alias_property, ld, i2, _v())
     @test ok && lk_eq(lk_answer(ld, t), _a(:w5))
     # detached and debug: a Boolean, bool errors as PL_unify_bool_ex
-    for (f, fld) in ((LK.thread_detached_property, :detached), (LK.thread_debug_property, :debug), (LK.thread_engine_property, :is_engine))
+    for (f, fld) in (
+        (LK.thread_detached_property, :detached),
+        (LK.thread_debug_property, :debug),
+        (LK.thread_engine_property, :is_engine)
+    )
         for val in (false, true)
             setfield!(i2, fld, val)
             ok, t = _prop(f, ld, i2, _v())
-            @test ok && lk_eq(lk_answer(ld, t), _a(val ? :true : :false))
-            ok, _ = _prop(f, ld, i2, _a(val ? :true : :false))
+            @test ok && lk_eq(lk_answer(ld, t), (val ? _TRUE : _FALSE))
+            ok, _ = _prop(f, ld, i2, (val ? _TRUE : _FALSE))
             @test ok
-            ok, _ = _prop(f, ld, i2, _a(val ? :false : :true))
+            ok, _ = _prop(f, ld, i2, (val ? _FALSE : _TRUE))
             @test !ok && LK.PL_exception(ld, 0) == 0
         end
         ok, _ = _prop(f, ld, i2, _a(:foo))
@@ -239,7 +246,7 @@ end
     i2 = LK.alloc_thread(gd)
     ok, t = _prop(LK.thread_status_property, ld, main, _v())
     @test ok && lk_eq(lk_answer(ld, t), _a(:running))               # status(running)
-    ok, _ = _prop(LK.thread_status_property, ld, main, _a(:true))
+    ok, _ = _prop(LK.thread_status_property, ld, main, _TRUE)
     @test !ok                                                       # status(true) fails
     # a joined thread: the status of the record
     i2.status = LK.PL_THREAD_EXCEPTION
@@ -252,21 +259,21 @@ end
     @test !LK.holdsLock(gd, LK.L_THREAD)
     # debug_mode: the `debugstatus.debugging` of the thread's local data; thread 1 has none in its record, its own engine is used
     ok, t = _prop(LK.thread_debug_mode_property, ld, main, _v())
-    @test ok && lk_eq(lk_answer(ld, t), _a(:false))                 # debug_mode(false)
-    ok, _ = _prop(LK.thread_debug_mode_property, ld, main, _a(:true))
+    @test ok && lk_eq(lk_answer(ld, t), _FALSE)                 # debug_mode(false)
+    ok, _ = _prop(LK.thread_debug_mode_property, ld, main, _TRUE)
     @test !ok && LK.PL_exception(ld, 0) == 0                        # debug_mode(true) fails
     ok, _ = _prop(LK.thread_debug_mode_property, ld, main, _a(:foo))
     @test !ok && _formal(ld) == ["bool", "foo"]
     ld.debugstatus_debugging = true
     ok, t = _prop(LK.thread_debug_mode_property, ld, main, _v())
-    @test ok && lk_eq(lk_answer(ld, t), _a(:true))
+    @test ok && lk_eq(lk_answer(ld, t), _TRUE)
     i2.thread_data.debugstatus_debugging = false                    # another thread: its own local data
     i2.status = LK.PL_THREAD_RUNNING
     ok, t = _prop(LK.thread_debug_mode_property, ld, i2, _v())
-    @test ok && lk_eq(lk_answer(ld, t), _a(:false))
+    @test ok && lk_eq(lk_answer(ld, t), _FALSE)
     i2.thread_data.debugstatus_debugging = true
     ok, t = _prop(LK.thread_debug_mode_property, ld, i2, _v())
-    @test ok && lk_eq(lk_answer(ld, t), _a(:true))
+    @test ok && lk_eq(lk_answer(ld, t), _TRUE)
     # a record with no local data and not the caller's: no answer
     ld2 = LK.PL_local_data{_P}(gd)
     ld2.GD = gd
