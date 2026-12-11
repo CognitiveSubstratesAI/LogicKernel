@@ -1,9 +1,23 @@
-# THR-A18: collector-thread calls, cleanupThreads, PL_cleanup_fork, C stack guard (edit-only, nothing run) - PIECE 1 of 2
+# THR-A18: collector-thread calls, cleanupThreads, PL_cleanup_fork, C stack guard (edit-only, nothing run) - PIECE 2 DONE
 
 Worktree ~/code/lk-lane-thra3, branch wip/thra3. No Julia, no push, no daemon, lanes.conf untouched.
-Commits over 4016f1091: cc5a26daf (UPSTREAM: code + manifest rows + re-fit of the THR-A15 M7 and THR-A17 constructor mutant strings).
-STATE AT HAND-BACK (context cap reached): the TEST file test/core_lang/test_thr_a18_swipl.jl is committed WITH THIS HANDOFF (the commit hook refuses an untracked file), with its two pending edits below not yet made;
-tools/mutants/THR-A18.py and the cost row are NOT written; pubscan is NOT run. The next agent finishes these (below).
+Commits over 4016f1091: cc5a26daf (UPSTREAM: code + manifest rows + re-fit of the THR-A15 M7 and THR-A17 constructor mutant strings),
+2078f0a48 (TEST: r01-r12), bc18cbdc4 (TEST: THR-A18 mutants and cost row), then this DOC commit.
+STATE: code, test file (r01-r12), tools/mutants/THR-A18.py (80 rows, mutchk bad 0, TARGETS = A18 test + t2 t3 t4 t7 a3 a7 a15 a17) and the
+cost row are committed. NOTHING WAS RUN (edit-only). Next: the gate agent (below).
+Piece 2 changes: the unused `_gc_running!` helper deleted; r12 asserts `ld.thread_info === main` (alloc: PL_local_data's constructor takes
+`gd.thread.infos[1]`, pl-global.jl:1155) and `require_c_stack(ld, typemax(UInt)) === true` (kills `>=`); r03 got a two-waiter row (one signal wakes
+ONE task: kills `all = true`); r08 comment: upstream `PL_get_atom_ex` is `PL_error(ERR_TYPE, ATOM_atom, t)` (pl-error.c:1075) and ERR_TYPE
+answers instantiation_error for a variable (pl-error.c:176-177), the Julia `PL_error` does the same (pl-error.jl:396-397): r08's variable
+case is right; r10 re-read: `destroyHTable` -> `clearHTable` runs the `QueueFreeHook`, which calls `destroy_message_queue!` (initialized = false)
+and sets `queue_refs[i] = nothing`: right.
+Mutants: 5 rows `equivalent=` (M53 the GCthread swap lock, single task; M93/M94/M95/M100 require_c_stack and clear_low_c_stack, dead
+branch because `stack_avail` is `typemax(UInt)`). NOT LISTED, with reasons in the file header: PL_cleanup_fork (one statement); `req == 0` of
+`$gc_wait` (the mutant spins or sleeps forever: TIMEOUT blocks a commit).
+Risk spots for the first run: (a) r03's two-waiter row uses a comprehension of `@async begin ... end for _ in 1:2` and counts done tasks
+right after `timedwait`; (b) r12 (mutant M99) needs `ld2.GD = gd` as written; (c) the mutants M18 (assert removed) assumes `@assert` is
+compiled in (default); (d) M13 `Threads.Condition()` makes `wait` throw in the waiter tasks: killed by an unhandled task error, check the verdict reads KILL not NO VERDICT.
+pubscan 4016f1091..HEAD thra18: see the hand-back report.
 
 ## Dedup
 gapscan (defs.pkl of 11:27) and `git grep -nw` over wip/lane-thrk1 wip/threads-j1 wip/thr-sig1 wip/thr-t18 wip/thr-sup1b wip/stacka
@@ -38,30 +52,6 @@ gc_cond::Threads.Condition` (made over gc_mutex in the now multi-line `thread_st
 Manifest: 13 rows after pl_functor_table_in_use (THR-A18 comment).
 Side fix (same commit): THR-A17.py CT/new strings and THR-A15.py M7 re-fitted to the longer constructor call (mutchk: A15 47/0 bad, A17 46/0 bad;
 A15-M7 had been stale since THR-A17's constructor change).
-
-## TO DO for the next agent (piece 2)
-1. Test file test/core_lang/test_thr_a18_swipl.jl (exists, untracked) needs TWO edits first (the cap hook blocked them):
-   a. delete the unused helper block `# a running collector thread: ... function _gc_running!(gd, id::Int) ... end` (its loop is wrong and
-      it is called nowhere); 
-   b. in testset r12 add `@test ld.thread_info === main` right after `main = gd.thread.infos[1]`.
-   Testsets r01-r12: constants/members, gc_sig_request, signalGCThreadCond (incl. a waiter task woken, `@async` + `timedwait`), gc_running,
-   cancelGCThread, GCthread, $gc_wait (incl. a waiting task), $gc_clear (errors from swipl 10.1.20: domain_error(action,ab-ort),
-   type_error(atom,1), instantiation_error), $gc_stop (fails with no collector thread: swipl too), cleanupThreads! (with a real queue),
-   PL_cleanup_fork, the C stack guard.
-2. tools/mutants/THR-A18.py, ~40 rows, shape of THR-A17.py (TARGETS = new test + t2, t3, t4, t7, a3, a7, a15, a17: they build thread_state and
-   PL_thread_info); check `python3 -I ~/backups/lk-reports/mutchk.py tools/mutants/THR-A18.py` -> bad 0. Mutant ideas: each GCREQUEST value,
-   each gc_sig_request branch, `|=` -> `=` / `&=` in signalGCThreadCond, `notify(all=false)` removed (the waiter test kills it), gc_running's
-   `tid > 0`, `tid <= length`, `status == RUNNING`, return 0; cancelGCThread's return and SIG_PLABORT; GCthread: `ts.gc_id <= 0`, the `!ts.gc_starting`
-   test, `gc_initialized` set, `gc_requests = 0` in the else, `gc_starting = false` reset; pl_gc_wait1_va priorities (AB-ORT before AGC before CGC),
-   `req == 0` wait; pl_gc_clear1_va mask values, `&= ~mask`, domain error; pl_gc_stop0_va's `!= FAILED`; cleanupThreads!: queue destroy, `empty!`,
-   `resize!`, `infos[1] = nothing`; require_c_stack `needed > stack_avail` -> `<` (kills r12: the mark goes up and an error is raised), clear_low_c_stack
-   `stack_avail > C_STACK_MIN`, `ld.thread_info`. Equivalent ones to list with `equivalent=`: `!info.c_stack_low &&` removal in require_c_stack
-   (stack_avail is never below `needed`), the `GCthread` `won` lock. Mutants of src/pl-incl.jl: the constructor's `false` for c_stack_low and the
-   gc_* defaults of `thread_state{T}()` (old strings: `AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock)`).
-3. Cost row in test/pkgtest_costs.tsv after `core_lang/test_thr_a17_swipl.jl 2.0` (Edit tool, tab-separated): `core_lang/test_thr_a18_swipl.jl<TAB>2.0`.
-4. ONE `TEST:` commit (test + mutants + cost row), then a `DOC:` commit for this file (updated). Then
-   `bash ~/backups/lk-tools/pubscan.sh 4016f1091..HEAD thra18` (expect 0 on every counter; the word "abort" is a legitimate upstream name
-   (GCREQUEST_AB-ORT, atom `ab-ort`, SIG_PLAB-ORT): if the term-scan counter flags it, say so rather than rename).
 
 ## Static re-read (no Julia was run)
 - where-binding: every `where {T}` function is multi-line (pl_gc_*_va, require_c_stack is one `function ... where {T}` header line, `thread_state{T}()`).
