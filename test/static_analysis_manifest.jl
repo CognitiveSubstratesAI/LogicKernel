@@ -5050,6 +5050,15 @@ _index_entry_points(T) = (
     ]...,
     (LK.prompt1, Tuple{LK.PL_local_data{T}, T}, false),
     (LK.get_nonblank, Tuple{LK.PL_local_data{T}, Int, Int}, false),
+    # FILE6 (pl-file.c): fill_buffer/1, peek_string/3, copy_stream_data/2,3
+    (LK.copy_stream_data, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
+    [
+        (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false) for
+        f in (
+            LK.pl_fill_buffer1_va, LK.pl_peek_string3_va, LK.pl_copy_stream_data3_va,
+            LK.pl_copy_stream_data2_va
+        )
+    ]...,
     (LK.flush_output, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.PL_unify_char, Tuple{LK.PL_local_data{T}, Int, Int, Symbol}, false),
     (LK.get_char2, Tuple{LK.PL_local_data{T}, Int, Int}, false),
