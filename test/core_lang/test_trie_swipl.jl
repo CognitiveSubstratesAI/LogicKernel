@@ -1906,3 +1906,50 @@ end
     _tr_acc_rows(_TT)
     _tr_acc_rows(_TW)
 end
+
+# The hooks of the trie blob, the node handle and the two ends of the compile state (pl-trie.c :133-173, :4234, :4542-4563; white-box).
+function _tr_hook_rows(::Type{T}) where {T}
+    gd, ld, _ = _tr_engine(T, T[lk_sym(T, :a)])
+    # write_trie_ref: `<trie>(0x...)` with the trie's number in hex (upstream's `%p`): trie 17 is 0x11, not 17
+    trs = [LK.trie_create(T) for _ in (length(gd.tries) + 1):17]
+    ws = [LK.trie_symbol(gd, t) for t in trs]
+    tr, w = trs[end], ws[end]
+    @test tr.serial == 17 && LK.write_trie_ref(gd, w) == "<trie>(0x11)"
+    @test LK.write_trie_ref(gd, ws[1]) == "<trie>(0x" * string(trs[1].serial; base=16) * ")"
+    # save_trie: the warning, then false (the report of the warning is off here); the trie stays as it was
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_REPORT_ERROR)
+    @test LK.save_trie(gd, ld, w) === false && tr.magic == LK.TRIE_MAGIC
+    # load_trie: the atom `<saved-trie-ref>`
+    @test LK.sym_text(LK.load_trie(ld)) == "<saved-trie-ref>"
+    # unify_node_id: the handle of node 5, once; another handle does not unify with it
+    ref = LK.PL_new_term_ref(ld)
+    @test LK.unify_node_id(ld, ref, tr, 5, nothing) === true
+    @test LK.PL_get_int64(ld, ref) == (tr.serial << 32) | 5 == LK.trie_node_handle(tr, 5)
+    @test LK.unify_node_id(ld, ref, tr, 5, nothing) === true
+    @test LK.unify_node_id(ld, ref, tr, 6, nothing) === false
+    # start_trie_code and clean_trie_compile_state
+    st = LK.init_trie_compile_state(tr)
+    LK.add_vmi!(st, LK.code(5))
+    push!(st.literals, lk_sym(T, :a))
+    st.try_ = true
+    st.last_is_fail = true
+    st.maxvar = 3
+    st.has_attvars = true
+    @test LK.start_trie_code(st) === true
+    @test isempty(st.codes) && isempty(st.literals) && !st.try_ && !st.last_is_fail && st.maxvar == 0 &&
+        !st.has_attvars && st.else_loc == 0
+    st.else_loc = 4                                         # assert(state->else_loc == 0)
+    @test_throws ErrorException LK.start_trie_code(st)
+    LK.add_vmi!(st, LK.code(7))
+    push!(st.literals, lk_sym(T, :a))
+    @test LK.clean_trie_compile_state(st) === nothing
+    @test isempty(st.codes) && isempty(st.literals) && st.else_loc == 0
+    # release_trie_ref: the atom garbage collector's destroy: the trie is destroyed, the call answers true
+    @test LK.release_trie_ref(gd, w) === true && tr.magic == LK.TRIE_CMAGIC
+    return nothing
+end
+
+@testset "trie blob hooks, unify_node_id, start_trie_code, clean_trie_compile_state" begin
+    _tr_hook_rows(_TT)
+    _tr_hook_rows(_TW)
+end
