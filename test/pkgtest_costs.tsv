@@ -228,6 +228,7 @@ core_lang/test_thr_a15_swipl.jl	2.0
 core_lang/test_thr_a17_swipl.jl	2.0
 core_lang/test_thr_a18_swipl.jl	2.0
 core_lang/test_thr_a19_swipl.jl	2.0
+core_lang/test_thr_a20_swipl.jl	3.0
 core_lang/test_thr_a3_class_a_swipl.jl	2.0
 core_lang/test_thr_a7_class_a_swipl.jl	2.0
 core_lang/test_thr_a9_swipl.jl	2.0
