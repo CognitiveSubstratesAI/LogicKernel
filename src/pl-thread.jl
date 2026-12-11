@@ -3423,6 +3423,250 @@ function pl_functor_table_in_use(ld::PL_local_data, ft::functor_table)::Bool
     return false
 end
 
+# ── THR-A18: the collector thread's request word and calls, the thread table's cleanup, `PL_cleanup_fork` and the C stack guard (pl-thread.c at swipl-devel 18168e62) ──
+# The thread block's pieces that exist on no other line of the port. LEFT FOR A LATER PIECE: `GCmain` (it attaches an engine and runs
+# `$gc`), `signalGCThread` and `isSignalledGCThread` (they need `raiseSignal`/`PL_pending` for every signal: the kernel has the two
+# collector signals only, `raiseGcSignal!`), `free_prolog_thread` (a call of `freePrologThread`, which the lines with thread creation define).
+
+# PORT: pl-thread.h GCREQUEST_AGC
+# (pl-thread.h:71-73 at the pin: the bits of `GD->thread.gc.requests`)
+const GCREQUEST_AGC = 1                 # an atom collection was requested (0x01)
+const GCREQUEST_CGC = 2                 # a clause collection was requested (0x02)
+const GCREQUEST_ABORT = 4               # the collector thread must stop (0x04)
+
+# PORT: SWI-Prolog.h rc_cancel as PL_THREAD_CANCEL_FAILED
+# (SWI-Prolog.h:1407-1410 at the pin: the answer of a thread's `cancel` function)
+# DIVERGES: the three values of the enum as `Int` constants (`PL_THREAD_CANCEL_FAILED` is `false`, `PL_THREAD_CANCEL_JOINED` is `true`).
+const PL_THREAD_CANCEL_FAILED = 0       # failed to cancel; try stop
+const PL_THREAD_CANCEL_JOINED = 1       # cancelled and joined
+const PL_THREAD_CANCEL_MUST_JOIN = 2    # cancelled, must join
+
+# PORT: pl-thread.h C_STACK_MIN
+# (pl-thread.h:617 at the pin: the C stack that must be free again before `c_stack_low` is cleared)
+const C_STACK_MIN = 32 * 1024
+
+# PORT: pl-thread.c gc_sig_request
+# DIVERGES: a signal that is none of the three is an assertion error (upstream's `assert(0)` and then 0).
+"The `GCREQUEST_*` bit that the signal `sig` stands for (pl-thread.c)."
+function gc_sig_request(sig::Int)::Int
+    if sig == SIG_ATOM_GC
+        return GCREQUEST_AGC
+    elseif sig == SIG_CLAUSE_GC
+        return GCREQUEST_CGC
+    elseif sig == SIG_PLABORT
+        return GCREQUEST_ABORT
+    end
+    @assert false "gc_sig_request: $sig is no collector signal"
+    return 0
+end
+
+# PORT: pl-thread.c signalGCThreadCond
+# DIVERGES: the database is an argument; `pthread_mutex_lock`, `pthread_cond_signal` and `pthread_mutex_unlock` on `GD->thread.gc` are
+# `lock`, `notify` (one waiter) and `unlock` on `gc_mutex` and `gc_cond`; the thread id is not read, as upstream's `(void)tid`.
+"Add the request of the signal `sig` to the collector thread's request word and wake it (pl-thread.c)."
+function signalGCThreadCond(gd::PL_global_data, tid::Int, sig::Int)::Bool
+    ts = gd.thread
+    lock(ts.gc_mutex)
+    try
+        ts.gc_requests |= gc_sig_request(sig)
+        notify(ts.gc_cond; all = false)
+    finally
+        unlock(ts.gc_mutex)
+    end
+    return true
+end
+
+# PORT: pl-thread.c gc_running
+# DIVERGES: the database is an argument; `GC_id` is `gd.thread.gc_id`; an id beyond the thread table reads as no thread (upstream indexes
+# the array unchecked).
+"The id of the collector thread when it is running, else 0 (pl-thread.c)."
+function gc_running(gd::PL_global_data)::Int
+    ts = gd.thread
+    tid = ts.gc_id
+    if tid > 0 && tid <= length(ts.infos)
+        info = ts.infos[tid]
+        if info !== nothing && info.status == PL_THREAD_RUNNING
+            return tid
+        end
+    end
+    return 0
+end
+
+# PORT: pl-thread.c cancelGCThread
+# DIVERGES: the database is an argument; the answer is one of the `PL_THREAD_CANCEL_*` integers.
+"Ask the collector thread to stop; it must then be joined (pl-thread.c)."
+function cancelGCThread(gd::PL_global_data, tid::Int)::Int
+    signalGCThreadCond(gd, tid, SIG_PLABORT)
+    return PL_THREAD_CANCEL_MUST_JOIN
+end
+
+# PORT: pl-thread.c GCthread
+# DIVERGES: (1) the database is an argument; `GC_id`, `GC_starting` and `GD->thread.gc.initialized` are fields of `gd.thread`, the
+# compare-and-swap on `GC_starting` is made under `gc_mutex`; the mutex and the condition exist from the start, so the first start
+# only sets `gc_initialized`. (2) `pthread_create(GCmain)` is not made (`GCmain`, which attaches an engine and runs `$gc`, is left for
+# a later piece): the branch of upstream's `rc != 0` is the one taken, `GC_starting` is reset and `GC_id` stays what it was.
+"Start the collector thread unless one runs; the id it answers (pl-thread.c)."
+function GCthread(gd::PL_global_data)::Int
+    ts = gd.thread
+    if ts.gc_id <= 0
+        won = false
+        lock(ts.gc_mutex)
+        try
+            if !ts.gc_starting                      # COMPARE_AND_SWAP_INT(&GC_starting, false, true)
+                ts.gc_starting = true
+                won = true
+            end
+        finally
+            unlock(ts.gc_mutex)
+        end
+        if won
+            if !ts.gc_initialized
+                ts.gc_initialized = true            # pthread_mutex_init, pthread_cond_init
+            else
+                ts.gc_requests = 0
+            end
+            ts.gc_starting = false                  # pthread_create failed: GC_starting = false
+        end
+    end
+    return ts.gc_id
+end
+
+# PORT: pl-thread.c gc_wait as pl_gc_wait1_va
+# (PRED_IMPL("$gc_wait", 1, gc_wait, 0), pl-thread.c:7312-7336)
+# DIVERGES: `pthread_cond_wait` is `wait` on `gc_cond` (a task that waits is not interrupted by a signal); not in `PL_predicates_from_thread`.
+"`\$gc_wait(-Action)`: block until a collector request is pending; `Action` is the atom of the stop request (the quoted atom of that name), `garbage_collect_atoms` or `garbage_collect_clauses` (pl-thread.c)."
+function pl_gc_wait1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    ts = _query_gd(ld).thread
+    while true
+        local req::Int
+        lock(ts.gc_mutex)
+        try
+            req = ts.gc_requests
+            if req == 0
+                wait(ts.gc_cond)
+            end
+        finally
+            unlock(ts.gc_mutex)
+        end
+        local action::T
+        if (req & GCREQUEST_ABORT) != 0
+            action = mk_sym(T, Symbol("abort"))
+        elseif (req & GCREQUEST_AGC) != 0
+            action = mk_sym(T, :garbage_collect_atoms)
+        elseif (req & GCREQUEST_CGC) != 0
+            action = mk_sym(T, :garbage_collect_clauses)
+        else
+            continue
+        end
+        return PL_unify_atom(ld, A1, action) ? FTRUE : FFALSE
+    end
+end
+
+# PORT: pl-thread.c gc_clear as pl_gc_clear1_va
+# (PRED_IMPL("$gc_clear", 1, gc_clear, 0), pl-thread.c:7338-7360); not in `PL_predicates_from_thread`.
+"`\$gc_clear(+Action)`: clear the request for `garbage_collect_atoms` or `garbage_collect_clauses` (pl-thread.c)."
+function pl_gc_clear1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    action = PL_get_atom_ex(ld, A1)
+    action === nothing && return FFALSE
+    local mask::Int
+    if sym_key(action) == sym_key(mk_sym(T, :garbage_collect_atoms))
+        mask = GCREQUEST_AGC
+    elseif sym_key(action) == sym_key(mk_sym(T, :garbage_collect_clauses))
+        mask = GCREQUEST_CGC
+    else
+        return PL_domain_error(ld, "action", A1) ? FTRUE : FFALSE
+    end
+    ts = _query_gd(ld).thread
+    lock(ts.gc_mutex)
+    try
+        ts.gc_requests &= ~mask
+    finally
+        unlock(ts.gc_mutex)
+    end
+    return FTRUE
+end
+
+# PORT: pl-thread.c gc_stop as pl_gc_stop0_va
+# (PRED_IMPL("$gc_stop", 0, gc_stop, 0), pl-thread.c:7362-7370); not in `PL_predicates_from_thread`.
+"`\$gc_stop`: ask a running collector thread to stop; false when none runs (pl-thread.c)."
+function pl_gc_stop0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    tid = gc_running(gd)
+    if tid != 0
+        return cancelGCThread(gd, tid) != PL_THREAD_CANCEL_FAILED ? FTRUE : FFALSE
+    end
+    return FFALSE
+end
+
+# PORT: pl-thread.c cleanupThreads
+# (pl-thread.c:1065-1100 at the pin)
+# DIVERGES: a function of the database. (1) `destroyHTableWP(queueTable)` is `destroyHTable` on the queue table (its `free_symbol` hook
+# runs on every queue), `queueTable = NULL` is `nothing` and `simpleMutexDelete(&queueTable_mutex)` has nothing to delete. (2) the user-level
+# mutex table `GD->thread.mutexTable` is left for the piece that makes it. (3) `threadTable` is a `Dict` that is emptied. (4) `freeHeap(info)`
+# for each record is the record dropped: `infos` is cut to the slot of thread 1, which is `nothing`, so `initPrologThreads!` makes a main
+# thread again (`threads_ready = false`); `free_lingering` and `PL_free(GD->thread.threads)` have nothing to release.
+"Release the thread table: the queues, the alias table and every thread record (pl-thread.c)."
+function cleanupThreads!(gd::PL_global_data)::Nothing
+    ts = gd.thread
+    qt = ts.queue_table
+    if qt !== nothing
+        destroyHTable(qt)
+        ts.queue_table = nothing
+    end
+    empty!(ts.thread_table)
+    resize!(ts.infos, 1)
+    ts.infos[1] = nothing
+    return nothing
+end
+
+# PORT: pl-thread.c PL_cleanup_fork
+# DIVERGES: `will_exec = true` is under `O_ATFORK`, which no build defines; `stopItimer()` is under `O_PROFILE`, undefined in the pinned
+# build; `resetSignalMask()` clears the process signal mask with `sigprocmask`, and a Julia task holds no signal mask of its own to clear.
+"Remove the traces of Prolog that must not leak into a process that is about to exec (pl-thread.c): nothing to remove here."
+function PL_cleanup_fork()::Nothing
+    return nothing
+end
+
+# PORT: pl-thread.c stack_avail
+# DIVERGES: upstream reads the C stack through `CStackSize()` and answers `(size_t)-1` when it has no information (`cinfo` NULL); the
+# kernel's `CStackSize` is a named refusal (no C stack to measure: src/os/pl-cstack.jl), so this is the NULL case: the largest `UInt`.
+"The room left on the C stack of the calling thread: unknown, so the largest `UInt` (pl-thread.c)."
+function stack_avail(ld::PL_local_data)::UInt
+    return typemax(UInt)
+end
+
+# PORT: pl-thread.c require_c_stack
+# DIVERGES: the engine's record is `ld.thread_info`; the error is `PL_resource_error(ld, "c_stack")`; with `stack_avail` unknown the
+# stack is never low and the answer is true.
+"Whether `needed` bytes of C stack are free; when they are not, `resource_error(c_stack)` is raised once until the stack is free again (pl-thread.c)."
+function require_c_stack(ld::PL_local_data{T}, needed::Integer)::Bool where {T}
+    info = ld.thread_info
+    if !info.c_stack_low && needed > stack_avail(ld)
+        info.c_stack_low = true
+        return PL_resource_error(ld, "c_stack")
+    end
+    return true
+end
+
+# PORT: pl-thread.c clear_low_c_stack
+# DIVERGES: the engine's record is `ld.thread_info`.
+"Clear the low C stack mark once more than `C_STACK_MIN` bytes are free again (pl-thread.c)."
+function clear_low_c_stack(ld::PL_local_data)::Nothing
+    info = ld.thread_info
+    if info.c_stack_low && stack_avail(ld) > C_STACK_MIN
+        info.c_stack_low = false
+    end
+    return nothing
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).

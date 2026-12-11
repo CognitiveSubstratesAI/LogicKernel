@@ -27,17 +27,17 @@ TARGETS = [
 ]
 TH = "src/pl-thread.jl"
 IN = "src/pl-incl.jl"
-CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0)\n    )"
+CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false\n    )"
 MUTANTS = [
     # ---- the access block and the free list start empty (r01) ----
     dict(id="A17-M1 the constructor starts with a KVS in access_kvs (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, KVS(0, false, 0, nothing, nothing, symbol[]), UInt64(0), UInt64(0), nothing, UInt64(0)\n    )"),
+         old=CT, new="nothing, KVS(0, false, 0, nothing, nothing, symbol[]), UInt64(0), UInt64(0), nothing, UInt64(0), false\n    )"),
     dict(id="A17-M2 the constructor starts with access_atom_table 1 (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(1), UInt64(0), nothing, UInt64(0)\n    )"),
+         old=CT, new="nothing, nothing, UInt64(1), UInt64(0), nothing, UInt64(0), false\n    )"),
     dict(id="A17-M3 the constructor starts with access_atom_bucket 1 (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(1), nothing, UInt64(0)\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(1), nothing, UInt64(0), false\n    )"),
     dict(id="A17-M4 the constructor starts with access_functor_table 1 (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(1)\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(1), false\n    )"),
     dict(id="A17-M5 every object has the identity word 0 (KILL r01)", file=TH, targets=TARGETS,
          old="_access_word(x)::UInt64 = UInt64(objectid(x))", new="_access_word(x)::UInt64 = UInt64(0)"),
     dict(id="A17-M6 every object has the identity word 1 (KILL r01: two tables differ)", file=TH, targets=TARGETS,

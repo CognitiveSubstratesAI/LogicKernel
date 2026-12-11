@@ -41,7 +41,7 @@ MUTANTS = [
     dict(id="A15-M6 the final inferences start at 1 (KILL r01)", file=IN, targets=TARGETS,
          old="stats = PL_thread_final_statistics(0.0, UInt64(0))", new="stats = PL_thread_final_statistics(0.0, UInt64(1))"),
     dict(id="A15-M7 the constructor starts with a task (KILL r01)", file=IN, targets=TARGETS,
-         old="UInt64(0), stats,\n        nothing\n    )", new="UInt64(0), stats,\n        Task(() -> nothing)\n    )"),
+         old="UInt64(0), stats,\n        nothing, nothing, UInt64(0)", new="UInt64(0), stats,\n        Task(() -> nothing), nothing, UInt64(0)"),
     # ---- ThError, round_pages (r02) ----
     dict(id="A15-M8 ThError reads the next error number (KILL r02)", file=TH, targets=TARGETS,
          old="return Libc.strerror(Int(e))", new="return Libc.strerror(Int(e) + 1)"),
