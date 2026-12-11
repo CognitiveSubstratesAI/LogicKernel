@@ -210,7 +210,12 @@ end
     @test LK.in_clause_jump(ld, h.bad) == -1
     LK.setJumpChoice!(ld, h.bad, -3)
     @test LK.in_clause_jump(ld, h.bad) == -1
-    # no clause reference on the frame; a foreign predicate; not a jump; no frame
+    # no clause reference on the frame; a foreign predicate; not a jump (whatever its position says); no frame
+    for c in (h.top, h.clause, h.dbg, h.catchc)
+        LK.setJumpChoice!(ld, c, 1)
+        @test LK.in_clause_jump(ld, c) == -1
+        LK.setJumpChoice!(ld, c, 0)
+    end
     @test LK.in_clause_jump(ld, h.noclause) == -1
     @test LK.in_clause_jump(ld, h.redo) == -1
     for c in (h.top, h.clause, h.dbg, h.catchc)
@@ -382,6 +387,7 @@ end
     gd, ld, cl, fdef, h = _hand(_P)
     # the default stack limit leaves room
     @test LK.have_space_for_debugging(ld)
+    ld.gTop += 7                                        # something on the global stack
     used = sum(w -> LK._used_stack(ld, w), (:local, :global, :trail))
     @test used > 0
     # the room is 100000 words (800000 bytes) beyond what is in use: a limit of exactly that is no room, one word more is
