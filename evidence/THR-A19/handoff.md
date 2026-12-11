@@ -10,6 +10,11 @@ Hand-back forced at the 150k cap (hook). Commits over fd3754a81: b41d51842 (UPST
 - The gate agent runs: fmt (re-fit any mutant `old` it rewraps, then mutchk again), check, test_thr_a19 on three term types, test_type_discipline.jl,
   `tools/pkgtest_way.sh test/core_lang/test_thr_a19_swipl.jl`; push mutants/THR-A19 and gate at the same SHA. Risk spots (a)-(f) below are untested.
 - Left for later pieces: the list under "Dedup / skipped".
+- Commits over fd3754a81: b41d51842 (UPSTREAM code + manifest), a10bbe4b8 (DOC, first test draft), 9f8467564 (TEST: final test, 54 mutants, cost rows).
+- pubscan `fd3754a81..HEAD thra19` (before this DOC commit): private-id-lines 0, wording-lines 0, the D-0164-terms count 2, both in a10bbe4b8
+  test/core_lang/test_thr_a19_swipl.jl: upstream constant names only (the request-word constant of the collector, test lines 118 and 175 at HEAD);
+  the lines that name the PL-prefixed signal constant are filtered out by the scan. D-1399's waiver covers only four help-text lines, so these
+  two are listed here for the audit.
 
 ## What was written (b41d51842)
 src/os/pl-os.jl: `CpuCount()::Int` (pl-os.c:381, `sysconf(_SC_NPROCESSORS_ONLN)` = 84).
