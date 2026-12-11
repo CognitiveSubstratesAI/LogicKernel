@@ -10,6 +10,8 @@
 #     "C")` for a C caller, `PL_put_frame(av+3, NULL)` = `none`), the frame positions (a query's own frame and its top frame, read from the
 #     query record), the refusal of a second rewrite of the same catch/3 frame (`fr_rewritten`), and PL_set_query_data/PL_query_data (not
 #     reachable from Prolog: C API with two user-data slots, PL_MAX_QUERY_DATA = 2).
+#   * resourceException (pl-wam.c:2271, WAM2C): the words hand-written from the C, the hook's view of the same balls from swipl in
+#     evidence/WAM2/hook_probe_b_throw.out (the rows for the wired rewrite loop wait for it: see evidence/WAM2/handoff.md).
 #   * NOT TESTED: the arm of isCaughtInOuterQuery that finds a running catch/3 frame (it needs the VM to call the hook from b_throw; wired
 #     in a later piece), and the recursive-hook warning (print_message with a pending ball).
 # UNVERIFIED on the kernel: gate decides (nothing was run when this file was written).
@@ -204,6 +206,31 @@ end
     @test LK.isCaughtInOuterQuery(db.gd, ld, q3, ball) == -1         # passes on to a C caller (no saved environment)
     LK.PL_close_query(ld, q3)
     LK.PL_close_query(ld, q1)
+end
+
+# WAM2C: resourceException (pl-wam.c:2271-2287), the third test of b_throw's rewrite condition (pl-vmi.c:5021-5023). Called on the
+# words; swipl answers it through the hook only (evidence/WAM2/hook_probe_b_throw.out: error(resource_error(memory), c) is not offered
+# to the hook, error(resource_error(_), c) is, error(type_error(a, b), c) is), so the words below are hand-written from the C: the
+# resource's word for a bound resource, 0 (upstream's `setVar` cell) for an unbound one and for every other ball.
+@testset "resourceException: the resource's word for error(resource_error(R), _), else 0" begin
+    db = _RDB()
+    ld = db.ld
+    fid = LK.PL_open_foreign_frame(ld)
+    function rex(ball::_R)
+        t = LK.PL_new_term_ref(ld)
+        LK.putSlotValue!(ld, t + 1, ball, LK.PutVarMap())
+        return LK.resourceException(ld, t)
+    end
+    mem = LK._atom_word!(ld, _rs("memory"))
+    @test mem != 0
+    @test rex(_rf("error", _rf("resource_error", _rs("memory")), _rs("c"))) == mem
+    @test rex(_rf("error", _rf("resource_error", _rv(1)), _rs("c"))) == 0       # unbound R: offered to the hook (probe)
+    @test rex(_rf("error", _rf("type_error", _rs("a"), _rs("b")), _rs("c"))) == 0
+    @test rex(_rf("error", _rs("c"), _rf("resource_error", _rs("memory")))) == 0  # the resource_error in the context: not one
+    @test rex(_rf("resource_error", _rs("memory"))) == 0                         # no error/2 around it
+    @test rex(_w2_x()) == 0
+    @test rex(_rs("memory")) == 0
+    LK.PL_discard_foreign_frame(ld, fid)
 end
 
 @testset "PL_set_query_data / PL_query_data: two slots per query, zeroed when the query record is reused" begin
