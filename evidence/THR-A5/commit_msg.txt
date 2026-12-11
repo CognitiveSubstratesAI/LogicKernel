@@ -1,9 +1,0 @@
-ADDED: THR-A5 debug classes, set_thread/2, $debug_thread_class/4, debug_reset_from_class/0, thread_setconcurrency/2 (code, no tests yet)
-
-thread_state gains debug_classes; new helpers _thread_ld, debug_thread_class,
-update_debug_mode_from_class, set_thread_class and the four predicates, with
-manifest rows and the pl-thread.jl ccall count 3. Nothing was run; the tests
-and mutants are the next piece (evidence/THR-A5/handoff.md lists the swipl
-answers to pin).
-
-Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
