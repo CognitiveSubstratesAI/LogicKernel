@@ -3916,7 +3916,7 @@ THREAD_STATUS_INVALID(s::Integer)::Bool = s < PL_THREAD_RUNNING
 # atom). (2) `thread_data` is the thread's local data (`AbstractLocalData`, defined before this file) or `nothing`: the record of the
 # main thread is part of the database and is copied with it, so it holds no local data (`ld.thread_info` names the record, the
 # local data is an argument everywhere). (3) Left to later steps, with the rows that read them: `in_exit_hooks`, `c_stack*`, `joined_by_creator`, `joining_by`,
-# `table_space`, `cancel`, `tid`/`pid`, `module`, `goal`, `return_value`, `symbol`, `next_free`, `statistics`, `access`.
+# `table_space`, `cancel`, `tid`/`pid`, `module`, `goal`, `symbol`, `next_free`, `statistics`, `access`.
 "The record of one thread (pl-thread.h `PL_thread_info_t`): its Prolog id, its status and the facts `thread_property/2` reports."
 mutable struct PL_thread_info{T}
     pl_tid::Int                                         # pl_tid: Prolog thread id
@@ -3930,6 +3930,7 @@ mutable struct PL_thread_info{T}
     thread_data::Union{Nothing, AbstractLocalData}      # thread_data: the thread-local data (nothing: see DIVERGES (2))
     class::Union{Nothing, Symbol}                       # class: class of the thread (nothing: none; `user`, `system`, `console`)
     alias::Union{Nothing, T}                            # th->alias: the alias name (see DIVERGES (1))
+    return_value::Union{Nothing, record{T}}             # return_value: term of thread_exit/1 or the exception (THR-A3; `unify_thread_status`)
 end
 
 "The supertype of `message_queue{T}` (src/pl-thread.jl), here so that the database's structs can hold queues."

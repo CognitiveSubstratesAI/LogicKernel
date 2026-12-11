@@ -1,0 +1,9 @@
+ADDED: THR-A3 thread status helpers and the property functions of thread_property/2 (is_alive, threadName, unify_thread_status, thread_*_property)
+
+Port of pl-thread.c is_alive, threadName, symbol_alias, unify_engine_status,
+unify_thread_status and the nine thread_*_property functions. PL_thread_info gains
+return_value (the record of thread_exit/1 or the exception); free_thread_info clears it.
+Manifest rows and a test file with swipl-queried answers; edit-only, nothing was run, the
+handoff lists the known test fixes (evidence/THR-A3/handoff.md).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
