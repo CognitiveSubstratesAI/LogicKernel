@@ -1,0 +1,83 @@
+# ORIGINAL: VMIPLAN1 piece A's mutant list (VMIA1/VMIA2) — no swipl-devel counterpart.
+# tools/mutants/VMIPLAN1.py — the mutation battery of piece A of lk-channel evidence/VMIPLAN1/plan.md: the `vmi_builtin=false`
+# branches of pl-vmi.c (swipl-devel 18168e629eab) B_EQ_VV, B_EQ_VC, B_NEQ_VV, B_NEQ_VC, debug_eq_vv, debug_neq_vv, I_FAIL, I_TRUE,
+# C_FASTCOND, A_ADD_FC, and arg3_fast's flag test (B_ARG_CF/VF). Run ONCE, in CI (.github/workflows/mutation.yml). Format:
+# tools/mutate_drive.py's: `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent`, and `targets`.
+# Killed by test/core_lang/test_vmiplan1_swipl.jl (rows named in each id's KILL: inf_* count the inferences the flag-off call adds,
+# g_*/o_* run one goal with the flag true/false, g_d*/o_d* read the depth a called predicate's frame reaches).
+# The `old` strings were written before `tools/warm.sh fmt` ran (the coding agent had no daemon): RE-FIT any that fmt rewraps.
+# Plan section 4 adapted (each with its reason): m02 copies argument 1 into argument 2 instead of skipping the store (a skipped store
+# leaves a stale slot word for ==/2 to read: an internal error, not a verdict); m04 calls ==/2 in B_NEQ_VC (swapping \==/2's
+# arguments gives the same answer: equivalent); m08 negates the constant; m09 passes B to is/2 instead of A's fresh variable (a
+# dropped `globaliseFirstVar` leaves a stale slot word, as m02); m11 replaces I_TRUE's flag test (one site per mutant).
+# HANG WATCH (read, not run): m01 and m06 change every call of their instruction while the flag is TRUE (m01) or false (m06); each
+# called predicate is a foreign one (==/2, fail/0), so the run ends with a verdict.
+# TARGETS (audit D-0238): every test file that runs the mutated code with the flag false (it sets `vmi_builtin`, calls debug/0,
+# sets the `debug` flag or calls `debugmode`) or, for m01/m12, with it true over clauses holding ==/arg/3 goals.
+TS = ["test/core_lang/test_vmiplan1_swipl.jl"]
+TFLAG = [
+    "test/core_lang/test_arg_body_swipl.jl",
+    "test/core_lang/test_debug_flag_swipl.jl",
+    "test/core_lang/test_prolog_flag_swipl.jl",
+    "test/core_lang/test_det_ssu_swipl.jl",
+    "test/core_lang/test_notrace_swipl.jl",
+    "test/core_lang/test_top1b_swipl.jl",
+    "test/core_lang/test_q10_swipl.jl",
+]
+TBODY = ["test/core_lang/test_head_unify_swipl.jl", "test/core_lang/test_rules_swipl.jl"]
+OFF = TS + TFLAG
+ON = TS + TFLAG + TBODY
+TARGETS = TS + TFLAG + TBODY   # the baseline's (mutate_ci.py plan reads TARGETS)
+W = "src/pl-wam.jl"
+FLAG = "if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))\n"
+ARGP0 = "        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # ARGP = argFrameP(lTop, 0)\n"
+MUTANTS = [
+    dict(id="VMIPLAN1-m01 B_EQ_VV: the flag test inverted, ==/2 called with the flag true (KILL inf_vb01, o_xeqvv, every == row)",
+         file=W, targets=ON,
+         old=FLAG + ARGP0 + "        _slot_copy!(ld, ARGP.pos + 1, beq_1 + 1)",
+         new=FLAG.replace("if !truePrologFlag", "if truePrologFlag") + ARGP0 + "        _slot_copy!(ld, ARGP.pos + 1, beq_1 + 1)"),
+    dict(id="VMIPLAN1-m02 B_EQ_VC: argument 2 gets argument 1's word, not the constant (KILL o_vr07, o_xeqvc)",
+         file=W, targets=OFF,
+         old="        _argp_store!(ld, ARGP, beqc_c)              # *ARGP++ = c",
+         new="        _slot_copy!(ld, ARGP.pos + 1, -beqc_v)"),
+    dict(id="VMIPLAN1-m03 B_NEQ_VV: calls strict_equal2, not not_strict_equal2 (KILL o_vr06, o_xneqvv, inf_vb03)",
+         file=W, targets=OFF,
+         old="        _slot_copy!(ld, ARGP.pos + 1, bneq_2 + 1)   # *ARGP++ = linkValI(v2)\n        ARGP = _argp_add(ARGP, 1)\n        @goto debug_neq_vv",
+         new="        _slot_copy!(ld, ARGP.pos + 1, bneq_2 + 1)   # *ARGP++ = linkValI(v2)\n        ARGP = _argp_add(ARGP, 1)\n        @goto debug_eq_vv"),
+    dict(id="VMIPLAN1-m04 B_NEQ_VC: calls strict_equal2, not not_strict_equal2 (KILL o_xneqvc, inf_vb04, o_dneqvc10)",
+         file=W, targets=OFF,
+         old="        _argp_store!(ld, ARGP, bneqc_c)             # *ARGP++ = c\n        ARGP = _argp_add(ARGP, 1)\n        @goto debug_neq_vv",
+         new="        _argp_store!(ld, ARGP, bneqc_c)             # *ARGP++ = c\n        ARGP = _argp_add(ARGP, 1)\n        @goto debug_eq_vv"),
+    dict(id="VMIPLAN1-m05 I_FAIL: the flag-off branch never taken, no fail/0 call (KILL inf_vb17, o_dfail10, o_dfail1)",
+         file=W, targets=OFF,
+         old="    @label I_FAIL\n    " + FLAG,
+         new="    @label I_FAIL\n    if false\n"),
+    dict(id="VMIPLAN1-m06 I_TRUE: the flag-off branch calls fail/0 (KILL o_xcond, o_xeqf, inf_vb18)",
+         file=W, targets=OFF,
+         old="DEF = lookupProcedure(mk_sym(T, :true), 0, MODULE_system(gd)).definition",
+         new="DEF = lookupProcedure(mk_sym(T, :fail), 0, MODULE_system(gd)).definition"),
+    dict(id="VMIPLAN1-m07 C_FASTCOND: the flag-off jump to C_IFTHENELSE dropped, no choice point for a called condition (KILL o_xcond, inf_vb19)",
+         file=W, targets=OFF,
+         old="    !truePrologFlag(ld, PLFLAG_VMI_BUILTIN) && @goto C_IFTHENELSE",
+         new="    false && @goto C_IFTHENELSE"),
+    dict(id="VMIPLAN1-m08 A_ADD_FC: the expression's constant negated, B + (-add) (KILL o_xadd, o_xaddf, o_xaddb)",
+         file=W, targets=OFF,
+         old="        ld.gstack[af_e + 2] = consInt(af_add)",
+         new="        ld.gstack[af_e + 2] = consInt(-af_add)"),
+    dict(id="VMIPLAN1-m09 A_ADD_FC: is/2's first argument is B, not A's fresh variable (KILL o_xadd, o_xaddf, o_xaddb)",
+         file=W, targets=OFF,
+         old="        _slot_copy!(ld, ARGP.pos + 1, af_rp + 1)",
+         new="        _slot_copy!(ld, ARGP.pos + 1, af_vi)"),
+    dict(id="VMIPLAN1-m10 debug_eq_vv: setNextFrameFlags omitted, the called ==/2 frame keeps a stale level (KILL o_deqvv10, o_deqvv1)",
+         file=W, targets=OFF,
+         old="    DEF = gd.procedures_strict_equal2.definition    # DEF = GD->procedures.strict_equal2->definition\n    setNextFrameFlags(ld.frames[NFR], ld.frames[FR])\n",
+         new="    DEF = gd.procedures_strict_equal2.definition    # DEF = GD->procedures.strict_equal2->definition\n"),
+    dict(id="VMIPLAN1-m11 I_TRUE: the branch reads occurs_check, not vmi_builtin (KILL inf_vb18, inf_vb19, o_dtrue10)",
+         file=W, targets=ON,
+         old="    @label I_TRUE\n    " + FLAG,
+         new="    @label I_TRUE\n    if ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE\n"),
+    dict(id="VMIPLAN1-m12 arg3_fast: the flag test removed, always the inline route (KILL inf_vb26, inf_vb27; test_arg_body inf_cf)",
+         file=W, targets=ON,
+         old="if a3_k == DU_WORD && _is_gcompound(a3_w) && truePrologFlag(ld, PLFLAG_VMI_BUILTIN)",
+         new="if a3_k == DU_WORD && _is_gcompound(a3_w)"),
+]

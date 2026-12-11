@@ -233,11 +233,12 @@ end
 # PORT: pl-ext.c setBuiltinPredicateProperties as setBuiltinPredicateProperties!
 # NOT PORTED: every `LOOKUPPROC` but `equals2`, `dcall1` (the goal clauses' predicate, since
 # V9e-2; `HIDE_CHILDS|TRACE_ME` cleared, `P_DYNAMIC|P_LOCKED` set), `catch3` (since V9f),
-# `dwakeup1` (the VM's wakeup call, since AV3), `arg3` (the slow route of the inline `arg/3`, since ARGINL) and
-# `print_message2` (printMessage's, since LB4 b2),
+# `dwakeup1` (the VM's wakeup call, since AV3), `arg3` (the slow route of the inline `arg/3`, since ARGINL),
+# `is2`, `strict_equal2` and `not_strict_equal2` (the `vmi_builtin=false` calls of A_ADD_FC, B_EQ_* and
+# B_NEQ_*, since VMIA1) and `print_message2` (printMessage's, since LB4 b2),
 # `reset3`, `dtbl_reset6`, `call_continuation1` and `dmeta_call1` (continuations, since CONT1) — the
-# procedures nothing reads yet (`true/0`, `fail/0`, `is/2`, `==/2`, `\==/2`, …), each when
-# its first reader is ported;
+# procedures nothing reads yet (`true/0`, `fail/0`, …: I_TRUE and I_FAIL look theirs up per call, as
+# upstream's `lookupDefinition(FUNCTOR_true0, MODULE_system)`), each when its first reader is ported;
 # `$c_call_prolog/0` is created with the global data (src/pl-global.jl); `heartbeat/0`; `call/1`'s
 # flags and the meta-predicate declarations (no meta-call, V9).
 "Cache the system procedures the VM calls directly in the global data (pl-ext.c)."
@@ -251,6 +252,9 @@ function setBuiltinPredicateProperties!(gd::PL_global_data{T})::Nothing where {T
     d.flags |= P_DYNAMIC | P_LOCKED
     gd.procedures_catch3 = lookupProcedure(mk_sym(T, :catch), 3, m)   # LOOKUPPROC(catch3)
     gd.procedures_dwakeup1 = lookupProcedure(mk_sym(T, Symbol("\$wakeup")), 1, m)  # LOOKUPPROC(dwakeup1)
+    gd.procedures_is2 = lookupProcedure(mk_sym(T, :is), 2, m)   # LOOKUPPROC(is2): A_ADD_FC's call (vmi_builtin false)
+    gd.procedures_strict_equal2 = lookupProcedure(mk_sym(T, :(==)), 2, m)   # LOOKUPPROC(strict_equal2): debug_eq_vv's
+    gd.procedures_not_strict_equal2 = lookupProcedure(mk_sym(T, Symbol("\\==")), 2, m)  # LOOKUPPROC(not_strict_equal2): debug_neq_vv's
     gd.procedures_arg3 = lookupProcedure(mk_sym(T, :arg), 3, m)   # LOOKUPPROC(arg3): the slow route of B_ARG_CF/B_ARG_VF
     gd.procedures_print_message2 = lookupProcedure(mk_sym(T, :print_message), 2, m)  # LOOKUPPROC(print_message2)
     # PROCEDURE_tune_gc3 = PL_predicate("tune_gc", 3, "prolog") (pl-ext.c:385-386 at the pin 18168e62; ALLOC-FIX f)

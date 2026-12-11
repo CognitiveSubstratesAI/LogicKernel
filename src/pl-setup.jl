@@ -771,6 +771,9 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         dc_proc,                                # procedures_catch3: set by initBuildIns!
         dc_proc,                                # procedures_dwakeup1: set by initBuildIns!
         dc_proc,                                # procedures_arg3: set by initBuildIns!
+        dc_proc,                                # procedures_is2: set by initBuildIns!
+        dc_proc,                                # procedures_strict_equal2: set by initBuildIns!
+        dc_proc,                                # procedures_not_strict_equal2: set by initBuildIns!
         top_clause,
         top_cref,
         mk_nil(T),

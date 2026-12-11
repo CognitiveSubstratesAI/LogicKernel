@@ -4350,40 +4350,86 @@ function PL_next_solution_guarded(
     @goto unify_backtrack                           # CLAUSE_FAILED
 
     # PORT: pl-vmi.c B_EQ_VV
-    # DIVERGES: the kernel's standard order raises nothing, so there is no `CMP_ERROR`.
-    # NOT PORTED: the `vmi_builtin=false` branch (`debug_eq_vv`; `set_prolog_flag/2` and `debug/0` clear the flag).
+    # DIVERGES: the kernel's standard order raises nothing, so there is no `CMP_ERROR`. The
+    # `vmi_builtin=false` branch (`set_prolog_flag/2` and `debug/0` clear the flag; pl-vmi.c:1392-1405
+    # at 18168e629eab, VMIA1) has no `ENSURE_GLOBAL_SPACE` and no `globaliseVar`: no variable lives in
+    # a frame slot (decision 2), so the two slots are copied into the argument slots as
+    # `B_UNIFY_VV`'s slow path copies them.
     @label B_EQ_VV
     beq_1 = varFrameP(ld.frames[FR].base, Int(PCc[PC]))
     beq_2 = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1]))
     PC += 2
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # ARGP = argFrameP(lTop, 0)
+        _slot_copy!(ld, ARGP.pos + 1, beq_1 + 1)    # *ARGP++ = *v1
+        ARGP = _argp_add(ARGP, 1)
+        _slot_copy!(ld, ARGP.pos + 1, beq_2 + 1)    # *ARGP++ = *v2
+        ARGP = _argp_add(ARGP, 1)
+        @goto debug_eq_vv
+    end
     if compareStandard_cells(ld, -(beq_1 + 1), -(beq_2 + 1), true) == CMP_EQUAL   # cells (L1d)
         @goto next_instruction
     end
     @FASTCOND_FAILED
 
+    # PORT: pl-vmi.c debug_eq_vv
+    # DIVERGES: a helper label (pl-vmi.c:1417-1423 at 18168e629eab, VMIA1); the new frame is the
+    # record pushed at `lTop`, as `debug_equals2`'s.
+    @label debug_eq_vv
+    NFR = pushFrame!(ld, ld.lTop)                   # NFR = lTop
+    DEF = gd.procedures_strict_equal2.definition    # DEF = GD->procedures.strict_equal2->definition
+    setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
+    @goto normal_call
+
     # PORT: pl-vmi.c B_EQ_VC
     # DIVERGES: the constant operand is a literal; `*v1 == c` is SWI's identity of atomic terms
-    # (`compare_primitives` in equality mode, as `PL_unify_atomic`).
-    # NOT PORTED: the `vmi_builtin=false` branch.
+    # (`compare_primitives` in equality mode, as `PL_unify_atomic`). The `vmi_builtin=false` branch
+    # (pl-vmi.c:1433-1444 at 18168e629eab, VMIA1): no `globaliseVar` (decision 2); the constant goes
+    # into the second argument slot as `B_UNIFY_VC`'s slow path stores it (`_argp_store!`).
     @label B_EQ_VC
     beqc_v = -(varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1)   # the slot's location (L1d)
     beqc_c = PCl[PCc[PC + 1]]
     PC += 2
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # ARGP = argFrameP(lTop, 0)
+        _slot_copy!(ld, ARGP.pos + 1, -beqc_v)      # *ARGP++ = *v1
+        ARGP = _argp_add(ARGP, 1)
+        _argp_store!(ld, ARGP, beqc_c)              # *ARGP++ = c
+        ARGP = _argp_add(ARGP, 1)
+        @goto debug_eq_vv
+    end
     if _identical_atomic(ld, beqc_v, beqc_c)
         @goto next_instruction
     end
     @FASTCOND_FAILED
 
     # PORT: pl-vmi.c B_NEQ_VV
-    # DIVERGES: as `B_EQ_VV`'s.
+    # DIVERGES: as `B_EQ_VV`'s; the argument slots get `linkValI(v)` of each slot, which is the
+    # slot's word (`_slot_copy!`, decision 2).
     @label B_NEQ_VV
     bneq_1 = varFrameP(ld.frames[FR].base, Int(PCc[PC]))
     bneq_2 = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1]))
     PC += 2
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # ARGP = argFrameP(lTop, 0)
+        _slot_copy!(ld, ARGP.pos + 1, bneq_1 + 1)   # *ARGP++ = linkValI(v1)
+        ARGP = _argp_add(ARGP, 1)
+        _slot_copy!(ld, ARGP.pos + 1, bneq_2 + 1)   # *ARGP++ = linkValI(v2)
+        ARGP = _argp_add(ARGP, 1)
+        @goto debug_neq_vv
+    end
     if compareStandard_cells(ld, -(bneq_1 + 1), -(bneq_2 + 1), true) == CMP_EQUAL   # cells (L1d)
         @FASTCOND_FAILED
     end
     @goto next_instruction
+
+    # PORT: pl-vmi.c debug_neq_vv
+    # DIVERGES: as `debug_eq_vv`'s (pl-vmi.c:1493-1499 at 18168e629eab, VMIA1).
+    @label debug_neq_vv
+    NFR = pushFrame!(ld, ld.lTop)                   # NFR = lTop
+    DEF = gd.procedures_not_strict_equal2.definition   # DEF = GD->procedures.not_strict_equal2->definition
+    setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
+    @goto normal_call
 
     # PORT: pl-vmi.c B_NEQ_VC
     # DIVERGES: as `B_EQ_VC`'s.
@@ -4391,6 +4437,14 @@ function PL_next_solution_guarded(
     bneqc_v = -(varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1)  # the slot's location (L1d)
     bneqc_c = PCl[PCc[PC + 1]]
     PC += 2
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # ARGP = argFrameP(lTop, 0)
+        _slot_copy!(ld, ARGP.pos + 1, -bneqc_v)     # *ARGP++ = linkValI(v1)
+        ARGP = _argp_add(ARGP, 1)
+        _argp_store!(ld, ARGP, bneqc_c)             # *ARGP++ = c
+        ARGP = _argp_add(ARGP, 1)
+        @goto debug_neq_vv
+    end
     if !_identical_atomic(ld, bneqc_v, bneqc_c)
         @goto next_instruction
     end
@@ -6187,8 +6241,11 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c C_FASTCOND
     # DIVERGES: the slot's value (above); `LD->fast_condition` is an index (see `FASTCOND_FAILED`).
-    # NOT PORTED: the `vmi_builtin=false` branch (`set_prolog_flag/2` and `debug/0` clear the flag).
+    # With `vmi_builtin` false (`set_prolog_flag/2` and `debug/0` clear the flag; pl-vmi.c:2820-2823 at
+    # 18168e629eab, VMIA2) it is C_IFTHENELSE: a real choice point, so C_FASTCUT finds `fast_condition`
+    # 0 and cuts it as C_CUT. PC still points at the operands, which C_IFTHENELSE reads.
     @label C_FASTCOND
+    !truePrologFlag(ld, PLFLAG_VMI_BUILTIN) && @goto C_IFTHENELSE   # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
     ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1] = consInt(
         ld.choices[ld.BFR].base
     )                                               # == C_IFTHEN
@@ -6453,14 +6510,26 @@ function PL_next_solution_guarded(
     @goto next_instruction
 
     # PORT: pl-vmi.c I_FAIL
-    # NOT PORTED: the `vmi_builtin=false` branch, which calls `fail/0` (`set_prolog_flag/2`
-    # and `debug/0` clear the flag).
+    # With `vmi_builtin` false (`set_prolog_flag/2` and `debug/0` clear the flag) it calls `fail/0`
+    # (pl-vmi.c:3155-3167 at 18168e629eab, VMIA2), looked up per call as upstream's `lookupDefinition`.
     @label I_FAIL
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+        NFR = pushFrame!(ld, ld.lTop)               # NFR = lTop
+        setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
+        DEF = lookupProcedure(mk_sym(T, :fail), 0, MODULE_system(gd)).definition  # lookupDefinition(FUNCTOR_fail0, MODULE_system)
+        @goto normal_call
+    end
     @goto shallow_backtrack                         # BODY_FAILED
 
     # PORT: pl-vmi.c I_TRUE
-    # NOT PORTED: the `vmi_builtin=false` branch, which calls `true/0`.
+    # With `vmi_builtin` false it calls `true/0` (pl-vmi.c:3174-3185 at 18168e629eab, VMIA2), as I_FAIL.
     @label I_TRUE
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+        NFR = pushFrame!(ld, ld.lTop)               # NFR = lTop
+        setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
+        DEF = lookupProcedure(mk_sym(T, :true), 0, MODULE_system(gd)).definition  # lookupDefinition(FUNCTOR_true0, MODULE_system)
+        @goto normal_call
+    end
     @goto next_instruction
 
     # ── the type tests (pl-vmi.c), V6b ────────────────────────────────────────────────────────────
@@ -6524,14 +6593,35 @@ function PL_next_solution_guarded(
     # `(intptr_t)*PC++`, and `B` is read on the WORDS: a tagged `*np` (`isTaggedInt`) gives
     # `r = valInt(*np) + add`, stored as `consInt(r)` when tagged, else as the `Int64` term (the
     # sum of a 57-bit and a portable small integer cannot overflow 64 bits). Writing the result's
-    # slot is not a binding (decision 2), as upstream's `*rp = w`. NOT PORTED: the
-    # `vmi_builtin=false` branch, which calls `is/2` (`set_prolog_flag/2` and `debug/0` clear the flag).
+    # slot is not a binding (decision 2), as upstream's `*rp = w`. With `vmi_builtin` false
+    # (`set_prolog_flag/2` and `debug/0` clear the flag; pl-vmi.c:4101-4121 at 18168e629eab, VMIA2) it
+    # builds `+(B, <int>)` on the global stack and calls `is/2`: `bArgVar(&expr[1], np)` (pl-fli.c:429,
+    # B_ARGVAR's rule) is `_cell_link_lower!`, `globaliseFirstVar(rp)` a fresh cell referenced from
+    # `A`'s slot (no variable lives in a frame slot, decision 2). The `onchange` re-derivations of `np`
+    # and `rp` have nothing to redo: `af_vi` and `af_rp` are slot positions, which a collection keeps.
     @label A_ADD_FC
     af_rp = varFrameP(ld.frames[FR].base, Int(PCc[PC]))                 # A =
     af_vi = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1])) + 1         # B +
     af_add = reinterpret(Int64, PCc[PC + 2])                            # <int>: (intptr_t)*PC++
     PC += 3
     af_k, af_vw, _ = _deref_loc(ld, -af_vi)                             # deRef2(varFrameP(FR, *PC++), np)
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+        @ENSURE_GLOBAL_SPACE(4, :A_ADD_FC)
+        af_e = allocGlobalCells!(ld, 3)                                 # expr = gTop; gTop += 3
+        ld.gstack[af_e] = _functor_plus(ld, 2)                          # expr[0] = FUNCTOR_plus2
+        _cell_link_lower!(ld, af_e + 1, af_vi)                          # bArgVar(&expr[1], np)
+        ld.gstack[af_e + 2] = consInt(af_add)                           # expr[2] = consInt(add)
+        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)          # ARGP = argFrameP(lTop, 0)
+        _slot_new_var!(ld, af_rp + 1)                                   # globaliseFirstVar(rp)
+        _slot_copy!(ld, ARGP.pos + 1, af_rp + 1)                        # *ARGP++ = *rp
+        ARGP = _argp_add(ARGP, 1)
+        ld.slots[ARGP.pos + 1] = consPtr(af_e, TAG_COMPOUND | STG_GLOBAL)   # *ARGP++ = consCompound(expr)
+        ARGP = _argp_add(ARGP, 1)
+        NFR = pushFrame!(ld, ld.lTop)                                   # NFR = lTop
+        DEF = gd.procedures_is2.definition                              # DEF = GD->procedures.is2->definition
+        setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
+        @goto normal_call
+    end
     if af_k == DU_VALUE && isTaggedIntW(af_vw)                          # isTaggedInt(*np)
         af_r = valInt(af_vw) + af_add
         if PLMINTAGGEDINT <= af_r <= PLMAXTAGGEDINT
