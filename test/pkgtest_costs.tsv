@@ -159,6 +159,7 @@ core_lang/test_stack_overflow_swipl.jl	3.2
 core_lang/test_string_swipl.jl	3.4
 core_lang/test_style_check_swipl.jl	1.8
 core_lang/test_sys_swipl.jl	4.2
+core_lang/test_tab2c_swipl.jl	3.0
 core_lang/test_tabling_a1_guard.jl	1.6
 core_lang/test_tabling_abolish_bulk_upstream_swipl.jl	9.8
 core_lang/test_tabling_abolish_delay_deps_upstream_swipl.jl	1.8
