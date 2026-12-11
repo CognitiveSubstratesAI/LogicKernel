@@ -7862,7 +7862,7 @@ every claim below is UNVERIFIED until the gate). The aim is that boot/tabling.pl
   :3624, :3644; audit D-0407 item 3) with their `_CODE_TABLE` rows (`S_WRAP` no operands; the other two three: `CA1_CLAUSEREF`, `CA1_DATA`, `CA1_DATA`); `PL_code_data` (src/pl-incl.jl) has a 7th block,
   `wrapper` (after `staticp`, upstream's order), built by `initSupervisors` as `[S_WRAP, I_EXIT]`, known to `_shared_supervisor`, and the supervisor of a closure's copy of a
   wrapped predicate (`unify_closure`); the idle `index_context` literal in src/pl-global.jl carries all seven. The three names are in `VMI_RUN` (src/pl-wam.jl), each label a
-  NAMED REFUSAL: `NotPortedError` naming the instruction, owner `WRAP1` for `S_WRAP` and `S_CALLWRAPPER`, owner `TAB1` for `S_TABLED`. Removal condition: a wrapped goal is
+  NAMED REFUSAL (at that time; `S_WRAP`/`S_CALLWRAPPER` have bodies since WRAP1 and `S_TABLED` since TAB1 TB3): `NotPortedError` naming the instruction, owner `WRAP1` for `S_WRAP` and `S_CALLWRAPPER`, owner `TAB1` for `S_TABLED`. Removal condition: a wrapped goal is
   called (WRAP1: the closure branch of `I_CALL1`/`I_CALLN`, pl-vmi.c:5482-5520, with the refusal code for `S_WRAP` and `S_CALLWRAPPER`), a tabled goal is called (TAB1: `S_TABLED`,
   tries, `start_tabling/3`). Installing a wrapper (`'$c_wrap_predicate'/5`) never enters them. `:I_NOP` (code 0) stays the first declared opcode outside `VMI_RUN`, so
   test/foreign/test_query.jl:305-330 keeps its refusal. LB4 b2's `I_YIELD` and `I_CUTCHP` (159, 160) precede them and `I_RESET` .. `I_SHIFTCP` (164..168) follow, as in pl-vmi.c; a renumber of the
@@ -7879,7 +7879,7 @@ every claim below is UNVERIFIED until the gate). The aim is that boot/tabling.pl
   5. The closure is a RECORD (`closure{T}` in `gd.closure_refs`; the blob's payload is its number), not a memcpy of `struct definition` in the blob; the blob type has no
      `release`/`write`/`acquire`/`save`/`load` slots; atoms keep no reference counts, so `unregisterWrappedSupervisor` is a no-op (audit D-0388 item 5, Q1 (a); owner WRAP1).
   6. T3's opcode numbers (161..163) follow the tail of the table (from `B_ARG_CF`) in pl-vmi.c's relative order, where upstream's numbers follow the whole VMI list; no behaviour reads an absolute number. Owner: none.
-  7. The code behind `S_TABLED` is a named refusal (owner TAB1); `S_WRAP` and `S_CALLWRAPPER` are ported by WRAP1 (see the WRAP1 section).
+  7. The code behind `S_TABLED` was a named refusal (owner TAB1) when this was written; it has a body since TAB1 TB3 (section TAB1 TB3). `S_WRAP` and `S_CALLWRAPPER` are ported by WRAP1 (see the WRAP1 section).
 - **Left out (each needs its subsystem):** (`wrapped_predicate/2`, `unwrap_predicate/2`, `$wrapped_implementation/3`, `$closure_predicate/2`: ported by WRAP1); the other `$tbl_*` predicates, the
   tries, worklists, answer tables and `start_tabling/3` (TAB1); `tbl_set_incremental_predicate`'s effect on a trie
   (the incremental dependency graph is TAB1's).
@@ -8124,7 +8124,7 @@ UPSTREAM: swipl-devel 18168e629eab — pl-vmi.c (`i_metacall_common` :5484-5680 
 run when this block was written; every claim is UNVERIFIED until the gate.
 - **Ported:** the closure branch of `i_metacall_common` and `i_metacall_args` (src/pl-wam.jl, `mc_clo`); `S_WRAP` and `S_CALLWRAPPER` (src/pl-wam.jl `@label S_WRAP`,
   `@label S_CALLWRAPPER`); `supervisor_crefs` and `innermost_supervisor` (src/pl-wrap.jl); `unwrap_predicate/2`, `$wrapped_predicate/2`, `$wrapped_implementation/3`,
-  `$closure_predicate/2` (src/pl-wrap.jl, in `PL_predicates_from_wrap`); the `write_closure` hook in `writeAtom` (src/pl-write.jl). `S_TABLED` stays a TAB1 refusal.
+  `$closure_predicate/2` (src/pl-wrap.jl, in `PL_predicates_from_wrap`); the `write_closure` hook in `writeAtom` (src/pl-write.jl). `S_TABLED` stayed a TAB1 refusal at that time; it has a body since TAB1 TB3.
 - **DIVERGES (all representation):**
   1. The closure's number is the copy's `impl_foreign_function` (src/pl-wrap.jl `unify_closure`, `cdef.impl_foreign_function = length(gd.closure_refs)`): upstream's `impl` union
      holds `impl.closure` (`wrapped.predicate`, `wrapped.supervisor`) in the copy, so `impl.any.defined` is true for a closure definition and `S_WRAP` reads the union in place.
@@ -9000,7 +9000,7 @@ The table of every hunk: evidence/PIN1/step_c/decomposition.tsv and part2_notes.
   T3 reclaim and abolish; T4 answers and WFS (pl-vmi.c `S_TABLED`/`S_TRIE_GEN`);
   T5 diagnostics and tripwires (new `'$tbl_sdg'/3`, `'$tbl_incomplete'/3`). The ported bodies (`tbl_trienode`, `tbl_is_trienode`, `clear_table_props`, `tbl_reset_tabling_attributes`,
   `get_predicate_table_props`, `tbl_get_predicate_attribute`, `get_size_or_inf`, `tbl_set_incremental_predicate`, `set_bool_attr`, `tbl_set_predicate_attribute`) are text-identical at the pin; `tbl_is_restraint_flag`
-  gained 4 names (done, pl-prologflag.jl). `S_TABLED` stays the named refusal at pl-wam.jl:5068 (docs/r2_owners.tsv). The row of the groups: `cfile:pl-tabling.c` in docs/r2_owners.tsv.
+  gained 4 names (done, pl-prologflag.jl). Status since TAB1 TB0-TB9 (TABPLAN-1, 2026-12): the groups are ported for the single-thread build and `S_TABLED` has a body (label `S_TABLED` of `PL_next_solution_guarded`, src/pl-wam.jl), so the sentence "`S_TABLED` stays the named refusal" of the PIN1 note no longer holds; the `cfile:pl-tabling.c` row has left docs/r2_owners.tsv. What is left for a later piece is group TH1 (`O_PLMT` shared tables, locks, the deadlock wait), plan evidence/TABPLAN/plan.md.
 - **Threads (owner TH1).** `'$thread_local_predicate_size'/3` (pl-thread.c, O_ENGINES), `Sshare` (os/pl-stream.c, 87fc7589), the thread-contention hunks of pl-atom.c (fde0211d; for one thread only
   non-unique blobs are not looked up and `no_hole_before` is set to the index, ATOM1 for that part). The row: `cfile:pl-thread.c`.
 - **Atom batch reservation (owner ATOM1; PIN1 step C commit 5, fde0211d).** `ATOM_RESERVE_BATCH` (pl-incl.h:1431, 64) is ported in pl-incl.jl and PINNED by test/core_lang/test_atom_table.jl (a literal: the oracle cannot answer a C constant);
@@ -9018,7 +9018,7 @@ The table of every hunk: evidence/PIN1/step_c/decomposition.tsv and part2_notes.
   `pred:` line is added. The generated owner table above (R2 status block) is regenerated at the gate: `cfile:pl-tabling.c` and `cfile:pl-thread.c` give an owner to rows that showed NO OWNER.
 - **Header re-cites at 18168e62 (PIN1 step C commits 6 and 7; D-0447 Q1; `sync-from:` removed by commit 7).** 19 Julia files had `# UPSTREAM:` lines moved cbf4e189 to 18168e62 with no code change, only for the upstream files whose whole diff cbf4e189..18168e62
   is ported or has an owner row in docs/r2_owners.tsv: pl-data.h, pl-incl.h (ATOM_RESERVE_BATCH is pl-incl.jl:460), pl-arith.c, pl-gmp.h, pl-gvar.c, pl-rec.c, pl-op.c, pl-read.c, pl-proc.c, pl-prims.c, pl-srcfile.c, ATOMS, os/pl-prologflag.c (all ported:
-  the changed lines minus d755bdc4 minus the named commits are empty), pl-tabling.c, pl-tabling.h, pl-vmi.c (TAB1 rows `cfile:pl-tabling.c`, the S_TABLED refusal, `vmi:S_TRIE_GEN`, `vmi:T_DELAY`) and pl-thread.c (`cfile:pl-thread.c`, TH1).
+  the changed lines minus d755bdc4 minus the named commits are empty), pl-tabling.c, pl-tabling.h, pl-vmi.c (TAB1 rows `cfile:pl-tabling.c`, the S_TABLED refusal, `vmi:S_TRIE_GEN`, `vmi:T_DELAY`; all four rows have since left docs/r2_owners.tsv, the three instructions have bodies) and pl-thread.c (`cfile:pl-thread.c`, TH1).
   The other 13 Julia files (19 `# UPSTREAM:` lines) were re-cited by PIN1 step C commit 7 (D-0447 Q1, D-0448 item 1) on THIS section as their owner record, one ledger line per file, no code change: pl-atom.c (fde0211d, owner ATOM1: the batch slot reservation,
   and with it the rehash trigger for non-unique blobs, `no_hole_before`, `claimAtomSlot`, `releaseReservedAtoms`, the `collectAtoms` mark test and the `rehashAtoms` skip of a reserved slot), pl-global.h (the tabling fields are the TAB1 row `cfile:pl-tabling.c`, `LD->profile`
   is PROF1, `LD->atoms.reserved` is ATOM1), pl-init.c (`stopProfiler`, PROF1), pl-fli.c, pl-fli.h, SWI-Prolog.h (`PL_get_arg_values`, `PL_get_list_slice`, the `validateAPI` macros: FLI1; the rest of these three files is access-only d755bdc4 or the ported `validate_api` flag and PLVERSION),
