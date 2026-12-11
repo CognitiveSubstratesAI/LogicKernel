@@ -19,7 +19,7 @@ Lane ~/code/lk-lane-file1, branch wip/file1, on top of 3a9bf41b0 (FILE6 DOC). Wo
 4. Commit TEST: (test .pl/.out/.jl + tools/mutants/FILE6.py + the IO_TELL/IO_SEE Int fix + cost rows) and DOC: (this file); trailer Co-Authored-By: Claude Sonnet 5.5.
 5. Gate order (gate lane): fmt (a few code lines over 92 columns in the .jl: `_f6_names`, `_f6_okline`), check, per-file runs of test_file6_swipl.jl x3 term types,
    test_boot_image_swipl.jl (derived 129), test_gd_template.jl, test_open_close_swipl.jl, test_type_discipline.jl, pkgtest_way.sh for each changed test file one at a time,
-   push mutants/FILE6 at the WIP SHA, branch-gate, term-scan grep, then gate/file6 + mutants/FILE6 at the same SHA.
+   push mutants/FILE6 at the WIP SHA, branch-gate, the D-0164 term scan (pubscan), then gate/file6 + mutants/FILE6 at the same SHA.
 
 ## Facts for the report (kept out of public text)
 - swipl at the pin fails an internal assertion (pl-file.c:863, get_stream_handle) on: `see(F)`, close the stream `current_input` gives, then `see(F)` again; that row shape
