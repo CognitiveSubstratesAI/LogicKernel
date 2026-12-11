@@ -6618,6 +6618,17 @@ _manifest_g1gc6a(::Type{T}) where {T} = (
 # G1-6c: the driver of the collector (src/pl-gcdriver.jl); every entry AllocCheck-false (they build vectors, vm_state and error messages).
 # `garbageCollect` is NOT listed here: `_manifest_g1gc2` holds its `Tuple{LD, Int}` entry (the keyword method forwards to it); the callback
 # form of `gc_get_vmi_state` has a dynamic argument type and is left to the `Nothing` form.
+# VMIPLAN3: the instructions and the helper of pl-vmi.c that have a name and no code here (src/pl-vmi.jl); no term type
+_manifest_vmiplan3() = (
+    (LK.H_SMALLINTW, Tuple{Int}, false),
+    (LK.B_SMALLINTW, Tuple{Int}, false),
+    (LK.L_SMALLINTW, Tuple{Int}, false),
+    (LK.A_INTEGERW, Tuple{Int}, false),
+    (LK.T_TRY_SMALLINTW, Tuple{Int}, false),
+    (LK.T_SMALLINTW, Tuple{Int}, false),
+    (LK.B_THROW, Tuple{}, false),
+    (LK.bvar_globalise, Tuple{Int}, false)
+)
 _manifest_g1gc6c(::Type{T}) where {T} = (
     (LK.gc_get_vmi_state, Tuple{LK.PL_local_data{T}, Int, Nothing}, false),
     (LK.gc_restore_vmi_state, Tuple{LK.PL_local_data{T}, LK.vm_state}, false),
@@ -8053,6 +8064,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_g1gc5(_M2)...,
     # G1-GC G1-6c: the driver of the collector (src/pl-gcdriver.jl); reference type only, as the sibling groups (3a, 3b, 4, 5, 6a)
     _manifest_g1gc6c(_M2)...,
+    # VMIPLAN3: the pl-vmi.c names without code (src/pl-vmi.jl)
+    _manifest_vmiplan3()...,
     # G1-GC G1-2b: the VM-state provider (src/pl-gcdriver.jl); reference type only
     _manifest_g1gc2b(_M2)...,
     # G1-GC G1-A: clearLocalVariablesFrame, setLTopInBody (src/pl-gcdriver.jl); reference type only
