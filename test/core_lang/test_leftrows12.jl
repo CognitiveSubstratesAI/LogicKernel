@@ -150,7 +150,7 @@ end
     @test v.type == LK.V_INTEGER
     @test v.i == LK.functor_space(ld.functors)
     @test v.i > 0                       # was 0 before LEFTROWS12; swipl answers a size too
-    @test LK.swi_statistics(ld, :atom_space, v) == 1 && v.i == 0     # unchanged: no byte accounting of the atom table
+    @test LK.swi_statistics(ld, :atom_space, v) == 1 && v.i == LK.atom_space(ld.atoms)     # CLAATOM: the C layout's byte count over the atom table (was 0 before it)
 end
 
 @testset "pl-write.c: needs_quotes = !unquoted_atom (swipl 10.1.20 `\$needs_quotes/1`)" begin
