@@ -1,0 +1,175 @@
+# ORIGINAL: TAB2E's mutant list — no swipl-devel counterpart.
+# DRAFT written by the TAB2E agent (cap hook stopped it before it could write tools/mutants/TAB2E.py): the next agent does
+#   git mv evidence/TAB2E/TAB2E.py.draft tools/mutants/TAB2E.py ; python3 -I ~/backups/lk-reports/mutchk.py tools/mutants/TAB2E.py
+# and fixes every `old` that does not occur exactly once (mutchk bad 0, union == TARGETS), drops hang mutants (none expected), then
+# deletes this header line block. NOT mutchk-checked yet.
+# Mutation battery of TAB2E: TNOT/UNTNOT, idg_flag_name, pair_hash, tbl_is_predicate_attribute, unify_arg_term and
+# collect_orphan_dynamic_table (pl-tabling.c at 18168e62) in src/pl-tabling.jl and src/pl-proc.jl. Run once, in CI.
+# NOT RUN: every KILL is an EXPECTATION read off test/core_lang/test_tab2e_swipl.jl (T2E), none observed.
+# The four functions without a caller (TNOT, UNTNOT, idg_flag_name, pair_hash) are only reached by T2E. unify_arg_term and
+# collect_orphan_dynamic_table are called by unify_dependency (every tabled evaluation that suspends) and by
+# sweep_orphan_dynamic_tables (the abolish rows): the targets of those mutants list the files that run them (D-0238).
+# No mutant here can loop: each changes a pure value, a flag test or an argument index.
+T2E = "test/core_lang/test_tab2e_swipl.jl"
+TW = "test/core_lang/test_tabling_worklist_swipl.jl"
+TMIN = "test/core_lang/test_tabling_min_swipl.jl"
+TEF = "test/core_lang/test_tabling_engine_finding_cleanup_throw_swipl.jl"
+TA = "test/core_lang/test_tabling_tabling_upstream_a_swipl.jl"
+TB3 = "test/core_lang/test_tabling_tb3rows_swipl.jl"
+TAB = "test/core_lang/test_tabling_abolish_swipl.jl"
+TI = "test/core_lang/test_tabling_idg_swipl.jl"
+SRC = "src/pl-tabling.jl"
+PROC = "src/pl-proc.jl"
+OWN = [T2E]
+DEP = [TW, TMIN, TEF, TA, TB3, T2E]
+SWEEP = [T2E, TAB]
+ATTR = [T2E, TMIN, TI]
+MUTANTS = [
+    # ---- TNOT / UNTNOT ----
+    dict(id='TAB2E-N1 TNOT sets the bit when is_tnot is false (KILL te01)',
+         file=SRC, targets=OWN,
+         old="TNOT(r::UInt, is_tnot::Bool)::UInt = r | UInt(is_tnot)",
+         new="TNOT(r::UInt, is_tnot::Bool)::UInt = r | UInt(!is_tnot)"),
+    dict(id='TAB2E-N2 TNOT adds the bit instead of or-ing it (KILL te01: 0x1001 stays 0x1001)',
+         file=SRC, targets=OWN,
+         old="TNOT(r::UInt, is_tnot::Bool)::UInt = r | UInt(is_tnot)",
+         new="TNOT(r::UInt, is_tnot::Bool)::UInt = r + UInt(is_tnot)"),
+    dict(id='TAB2E-N3 TNOT never sets the bit (KILL te01)',
+         file=SRC, targets=OWN,
+         old="TNOT(r::UInt, is_tnot::Bool)::UInt = r | UInt(is_tnot)",
+         new="TNOT(r::UInt, is_tnot::Bool)::UInt = r"),
+    dict(id='TAB2E-N4 UNTNOT clears bits 0 and 1 (KILL te01: 0x1003)',
+         file=SRC, targets=OWN,
+         old="UNTNOT(r::UInt)::UInt = r & ~UInt(1)",
+         new="UNTNOT(r::UInt)::UInt = r & ~UInt(3)"),
+    dict(id='TAB2E-N5 UNTNOT flips bit 0 instead of clearing it (KILL te01: 0x1000)',
+         file=SRC, targets=OWN,
+         old="UNTNOT(r::UInt)::UInt = r & ~UInt(1)",
+         new="UNTNOT(r::UInt)::UInt = r ⊻ UInt(1)"),
+    dict(id='TAB2E-N6 UNTNOT clears bit 1 instead of bit 0 (KILL te01)',
+         file=SRC, targets=OWN,
+         old="UNTNOT(r::UInt)::UInt = r & ~UInt(1)",
+         new="UNTNOT(r::UInt)::UInt = r & ~UInt(2)"),
+    # ---- idg_flag_name ----
+    dict(id='TAB2E-I1 idg_flag_name names the node flag MONO (KILL te02)',
+         file=SRC, targets=OWN,
+         old='(flags & IDG_CHANGED_NODE) != 0 && push!(names, "NODE")',
+         new='(flags & IDG_CHANGED_NODE) != 0 && push!(names, "MONO")'),
+    dict(id='TAB2E-I2 idg_flag_name tests the node bit for the mono flag (KILL te02)',
+         file=SRC, targets=OWN,
+         old='(flags & IDG_CHANGED_MONO) != 0 && push!(names, "MONO")',
+         new='(flags & IDG_CHANGED_NODE) != 0 && push!(names, "MONO")'),
+    dict(id='TAB2E-I3 idg_flag_name tests the mono bit for the force flag (KILL te02)',
+         file=SRC, targets=OWN,
+         old='(flags & IDG_PROPAGATE_FORCE) != 0 && push!(names, "FORCE")',
+         new='(flags & IDG_CHANGED_MONO) != 0 && push!(names, "FORCE")'),
+    dict(id='TAB2E-I4 idg_flag_name joins with a comma (KILL te02)',
+         file=SRC, targets=OWN,
+         old='return join(names, "|")',
+         new='return join(names, ",")'),
+    dict(id='TAB2E-I5 idg_flag_name never names FORCE (KILL te02)',
+         file=SRC, targets=OWN,
+         old='(flags & IDG_PROPAGATE_FORCE) != 0 && push!(names, "FORCE")',
+         new='(flags & IDG_PROPAGATE_FORCE) != 0 && nothing'),
+    dict(id='TAB2E-I6 idg_flag_name names MONO before NODE (KILL te02)',
+         file=SRC, targets=OWN,
+         old='    (flags & IDG_CHANGED_NODE) != 0 && push!(names, "NODE")\n    (flags & IDG_CHANGED_MONO) != 0 && push!(names, "MONO")',
+         new='    (flags & IDG_CHANGED_MONO) != 0 && push!(names, "MONO")\n    (flags & IDG_CHANGED_NODE) != 0 && push!(names, "NODE")'),
+    dict(id='TAB2E-I7 idg_flag_name names NODE for an unset bit (KILL te02)',
+         file=SRC, targets=OWN,
+         old='(flags & IDG_CHANGED_NODE) != 0 && push!(names, "NODE")',
+         new='(flags & IDG_CHANGED_NODE) == 0 && push!(names, "NODE")'),
+    # ---- pair_hash ----
+    dict(id='TAB2E-H1 pair_hash changes the first multiplier by one (KILL te03)',
+         file=SRC, targets=OWN,
+         old="UInt64(a) * 0x9e3779b97f4a7c15",
+         new="UInt64(a) * 0x9e3779b97f4a7c14"),
+    dict(id='TAB2E-H2 pair_hash changes the second multiplier by one (KILL te03)',
+         file=SRC, targets=OWN,
+         old="h ⊻= UInt64(b) * 0xc2b2ae3d27d4eb4f",
+         new="h ⊻= UInt64(b) * 0xc2b2ae3d27d4eb4e"),
+    dict(id='TAB2E-H3 pair_hash adds the second product instead of xor-ing (KILL te03)',
+         file=SRC, targets=OWN,
+         old="h ⊻= UInt64(b) * 0xc2b2ae3d27d4eb4f",
+         new="h += UInt64(b) * 0xc2b2ae3d27d4eb4f"),
+    dict(id='TAB2E-H4 pair_hash shifts by 28 (KILL te03)',
+         file=SRC, targets=OWN,
+         old="return UInt(h ⊻ (h >> 29))",
+         new="return UInt(h ⊻ (h >> 28))"),
+    dict(id='TAB2E-H5 pair_hash shifts left (KILL te03)',
+         file=SRC, targets=OWN,
+         old="return UInt(h ⊻ (h >> 29))",
+         new="return UInt(h ⊻ (h << 29))"),
+    dict(id='TAB2E-H6 pair_hash does not mix the shifted word in (KILL te03)',
+         file=SRC, targets=OWN,
+         old="return UInt(h ⊻ (h >> 29))",
+         new="return UInt(h)"),
+    dict(id='TAB2E-H7 pair_hash hashes the second word in the first slot (KILL te03)',
+         file=SRC, targets=OWN,
+         old="h = UInt64(a) * 0x9e3779b97f4a7c15",
+         new="h = UInt64(b) * 0x9e3779b97f4a7c15"),
+    # ---- tbl_is_predicate_attribute (src/pl-proc.jl) ----
+    dict(id='TAB2E-A1 tbl_is_predicate_attribute drops lazy (KILL te04)',
+         file=PROC, targets=ATTR,
+         old="sym_key(mk_sym(T, :opaque)),\n        sym_key(mk_sym(T, :lazy)),",
+         new="sym_key(mk_sym(T, :opaque)),"),
+    dict(id='TAB2E-A2 tbl_is_predicate_attribute reads tabled_variants for tabled_variant (KILL te04)',
+         file=PROC, targets=ATTR,
+         old="sym_key(mk_sym(T, :tabled_variant))\n    )",
+         new="sym_key(mk_sym(T, :tabled_variants))\n    )"),
+    dict(id='TAB2E-A3 tbl_is_predicate_attribute also takes shared (KILL te04)',
+         file=PROC, targets=ATTR,
+         old="sym_key(mk_sym(T, :tabled)), sym_key(mk_sym(T, :tabled_variant))\n    )",
+         new="sym_key(mk_sym(T, :tabled)), sym_key(mk_sym(T, :tabled_variant)), sym_key(mk_sym(T, :shared))\n    )"),
+    dict(id='TAB2E-A4 tbl_is_predicate_attribute reads max_answer for max_answers (KILL te04)',
+         file=PROC, targets=ATTR,
+         old="sym_key(mk_sym(T, :max_answers))",
+         new="sym_key(mk_sym(T, :max_answer))"),
+    # ---- unify_arg_term ----
+    dict(id='TAB2E-U1 unify_arg_term answers true for an argument that does not exist (KILL te05)',
+         file=SRC, targets=OWN,
+         old="return _PL_get_arg(ld, i, dependency, tmp) && PL_unify(ld, a, tmp)",
+         new="return _PL_get_arg(ld, i, dependency, tmp) || PL_unify(ld, a, tmp)"),
+    dict(id='TAB2E-U2 unify_arg_term does not bind the output (KILL te05)',
+         file=SRC, targets=OWN,
+         old="return _PL_get_arg(ld, i, dependency, tmp) && PL_unify(ld, a, tmp)",
+         new="return _PL_get_arg(ld, i, dependency, tmp) && true"),
+    dict(id='TAB2E-U3 unify_arg_term reads the argument after the one asked for (KILL te05)',
+         file=SRC, targets=OWN,
+         old="return _PL_get_arg(ld, i, dependency, tmp) && PL_unify(ld, a, tmp)",
+         new="return _PL_get_arg(ld, i + 1, dependency, tmp) && PL_unify(ld, a, tmp)"),
+    dict(id='TAB2E-U4 unify_dependency takes each argument one index too low (KILL TW)',
+         file=SRC, targets=DEP,
+         old="unify_arg_term(ld, a0 + i, dependency, i + 1, a) || return false",
+         new="unify_arg_term(ld, a0 + i, dependency, i, a) || return false"),
+    dict(id='TAB2E-U5 unify_dependency leaves the delays argument unbound (KILL TW)',
+         file=SRC, targets=DEP,
+         old="    for i in 1:4                                        # Continuation, TargetSkeleton, TargetWL, Delays\n        unify_arg_term(",
+         new="    for i in 1:3                                        # Continuation, TargetSkeleton, TargetWL, Delays\n        unify_arg_term("),
+    dict(id='TAB2E-U6 unify_dependency ignores a failing source skeleton argument (KILL TW)',
+         file=SRC, targets=DEP,
+         old="unify_arg_term(ld, srcskel, dependency, 1, a) || return false",
+         new="unify_arg_term(ld, srcskel, dependency, 1, a) || true"),
+    # ---- collect_orphan_dynamic_table ----
+    dict(id='TAB2E-C1 collect_orphan_dynamic_table skips a node WITH a value (KILL te06 te07)',
+         file=SRC, targets=SWEEP,
+         old="    v = tr.nodes[nid].value\n    if v != 0\n        atrie = value_trie(gd, v)\n        orphan_dynamic_table(atrie) && push!(b, atrie)",
+         new="    v = tr.nodes[nid].value\n    if v == 0\n        atrie = value_trie(gd, v)\n        orphan_dynamic_table(atrie) && push!(b, atrie)"),
+    dict(id='TAB2E-C2 collect_orphan_dynamic_table collects the tables that are NOT orphans (KILL te06)',
+         file=SRC, targets=SWEEP,
+         old="        orphan_dynamic_table(atrie) && push!(b, atrie)\n    end\n\n    return nothing\nend\n\n# PORT: pl-tabling.c sweep_orphan_dynamic_tables",
+         new="        !orphan_dynamic_table(atrie) && push!(b, atrie)\n    end\n\n    return nothing\nend\n\n# PORT: pl-tabling.c sweep_orphan_dynamic_tables"),
+    dict(id='TAB2E-C3 collect_orphan_dynamic_table collects nothing (KILL te06 te07)',
+         file=SRC, targets=SWEEP,
+         old="        orphan_dynamic_table(atrie) && push!(b, atrie)\n    end\n\n    return nothing\nend\n\n# PORT: pl-tabling.c sweep_orphan_dynamic_tables",
+         new="        orphan_dynamic_table(atrie) && nothing\n    end\n\n    return nothing\nend\n\n# PORT: pl-tabling.c sweep_orphan_dynamic_tables"),
+    dict(id='TAB2E-C4 collect_orphan_dynamic_table reads the root node, not the node it is given (KILL te06 te07)',
+         file=SRC, targets=SWEEP,
+         old="    v = tr.nodes[nid].value\n    if v != 0\n        atrie = value_trie(gd, v)",
+         new="    v = tr.nodes[1].value\n    if v != 0\n        atrie = value_trie(gd, v)"),
+    dict(id='TAB2E-C5 sweep_orphan_dynamic_tables walks with a callback that collects nothing (KILL te07)',
+         file=SRC, targets=SWEEP,
+         old="map_trie_node(vtrie, 1, (tr, nid) -> collect_orphan_dynamic_table(gd, tr, nid, b))",
+         new="map_trie_node(vtrie, 1, (tr, nid) -> nothing)"),
+]
+TARGETS = [T2E, TW, TMIN, TEF, TA, TB3, TAB, TI]
