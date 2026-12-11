@@ -1,4 +1,35 @@
-# THR-A7 handoff (edit-only, NOTHING RUN)
+# THR-A7 handoff (edit-only, NOTHING RUN; forced hand-back at the 150k cap, tests and mutants NOT written)
 Worktree ~/code/lk-lane-thra3, branch wip/thra3, base 490cd6372.
-## Findings so far
-- The skipped list of THR-A5/A6 is NOT portable-now here: thread_affinity/3 (+ get_cpuset), thread_statistics/3, mutex_statistics/0, thread_setconcurrency, thread_detach, thread_join, thread_signal, sig_pending/sig_remove/sig_unblock, thread_wait/update, $thread_local_*  already exist on wip/lane-thrrest1, wip/lane-thrk1 (git log -S: ccf613ff7, 5203a4b04, f9c9a6da2, 7be600633). Not duplicated here.
+
+## Commits (on wip/thra3)
+- d416152f9 ADDED: pl-trace.c prolog_choice_attribute/3 and helpers (src/pl-trace.jl block before `BeginPredDefs as PL_predicates_from_trace`, manifest rows in test/static_analysis_manifest.jl).
+- (next) ADDED: pl-thread.c set_os_thread_name_from_charp, set_os_thread_name (src/pl-thread.jl block before `BeginPredDefs as PL_predicates_from_thread`; manifest rows after pl_thread_setconcurrency2_va; test/test_type_discipline.jl `pl-thread.jl ccall` 3 -> 5 with the description text extended).
+- (this handoff commit)
+
+## Findings: pl-thread.c has NOTHING more portable here
+The skipped list of THR-A5/A6 is ALREADY ported on other wip branches (git log -S): thread_affinity/3 + get_cpuset (ccf613ff7), thread_statistics/3 + is_thread + $thread_local_* (5203a4b04), mutex_statistics/0 (f9c9a6da2), thread_setconcurrency, thread_detach, thread_join, thread_signal, sig_pending/sig_remove/sig_unblock, thread_wait/update live on wip/lane-thrrest1, wip/lane-thrk1, wip/lane-thrreplay. Not duplicated.
+Left in pl-thread.c and NOT portable: `sizeof_message_queue` (needs `record.size`, not kept by `record{T}`), `write_/save_/load_/release_` blob hooks of thread and message_queue blobs (hooks are not slots of `PL_blob_t`), markAtoms* and the GC thread (unported GC), thread blob write.
+pl-attvar.c: nothing left (`on_attvar_chain`, `wakeup_state_exception` are CHK_SECURE-only, noted in the file header).
+
+## New functions (13)
+pl-trace.jl: `PL_put_choice(ld,t,ch)`, `valid_choice(ld,ch)`, ORIGINAL `_choice_at(ld,off)` (record at a local-stack position on the chain from BFR), `PL_get_choice(ld,t)::Tuple{Bool,Int}` (existence_error(choice,R) / type_error(choice,R)), `in_clause_jump(ld,ch)::Int` (-1 = (size_t)-1; offset = value_pc - 1), `choice_type_atom(ld,ch)::T` (CHP_JUMP outside a clause: foreign if `def.codes[value_pc] == I_FREDO`, else @assert false), `prolog_choice_attribute(ld,choice,key,value)` + `pl_prolog_choice_attribute3_va` (keys parent, frame, type, pc, clause; else domain_error(key,K)), `have_space_for_debugging(ld)`, `trace_if_space(ld)`, `set_max_len(i,s)`. NOT registered in `PL_predicates_from_trace` (pins untouched).
+pl-thread.jl: `set_os_thread_name_from_charp(s)` (15 bytes up to first NUL, ccall pthread_self + pthread_setname_np in LIBC), `set_os_thread_name(alias)` (`sym_text`).
+
+## TESTS TO WRITE (next agent): new file test/core_lang/test_thr_a7_class_a_swipl.jl (needs the `# allow-new-artifact:` header line, the `TERM TYPES PER CHUNK: ALL` line, `include term_under_test.jl`, same helpers as test_thr_a3_class_a_swipl.jl: `_gd_ld`, `_ref`, `_formal`, `lk_answer`; a line in test/pkgtest_costs.tsv per THR-A3's handoff)
+Plan (no registered predicate, so build the stack by primitives, as test/core_lang/test_local_stack.jl `_l_choice_diff` does):
+1. `gd = PL_global_data{_P}(); ld = PL_local_data{_P}(gd); ld.GD = gd`; build FIRST (before opening a foreign frame): `fr = LK.pushFrame!(ld, ld.lTop)`; `ld.frames[fr].predicate = def`; `ld.lTop = LK.argFrameP(ld.frames[fr].base, nvars)`; `ch = LK.newChoice(ld, LK.CHP_CLAUSE, fr)` (also CHP_TOP, CHP_CATCH, CHP_DEBUG, and a CHP_JUMP). THEN `LK.PL_open_foreign_frame(ld)` and make term refs (so every choice base < lTop).
+2. Definitions: a user clause by `LK.compileClause(gd, ld, head, body, LK.lookupProcedure(name, ar, LK.MODULE_user(gd)), LK.MODULE_user(gd))` (as test_local_stack `_lclause`); a ClauseRef `LK.ClauseRef{_P}(nothing, LK.word(0), cl, nothing)` for `ld.frames[fr].clause` and `ld.choices[ch].value_clause.cref`; a foreign ndet definition: `LK.isCurrentProcedure(sym_key(_sym(:repeat)), 0, LK.MODULE_system(gd)).definition` (check `d.codes[end] == LK.I_FREDO` first; value_pc = length(d.codes) via `LK.setJumpChoice!`).
+3. Rows (swipl answers to quote/query with `swipl -q -f none -g halt q.pl`; the script /tmp/claude-1000/s/999818198650/scratchpad/t7/q.pl was written but NOT run): `prolog_choice_attribute(a,type,_)` type_error(choice,a); `(_,type,_)` instantiation_error?; `(99999999,type,_)` existence_error(choice,99999999); `(C,foo,_)` domain_error(key,foo); `(C,1,_)` type_error(atom,1); `(C,_,_)` instantiation_error; type of a clause choice = clause, of a foreign redo = foreign, TOP/CATCH/DEBUG names; `pc` fails for CHP_CLAUSE and gives value_pc-1 for a jump inside a clause; `parent` skips CHP_DEBUG and fails at the root; `frame` = `ld.frames[fr].base`; `clause` unifies a clref whose `clause/3` head matches; `PL_get_choice` of an `Int` that is no choice base (e.g. base+1) = existence_error; `have_space_for_debugging` true with default `stacks_limit`, false with `ld.stacks_limit = 100000`; `trace_if_space` true sets `ld.debugstatus_tracing`? (check `tracemode`), false leaves it; `set_max_len(3,"ab")==3, (3,"abcd")==4`; `set_os_thread_name_from_charp("x"*"y"^20)` true then read `/proc/thread-self/comm` (== first 15 bytes + "\n"); restore the old comm (read it first); `set_os_thread_name(_sym(:abc))`.
+4. Mutants: new tools/mutants/THR-A7.py (copy the shape of THR-A3.py, each `old` once; TARGETS = the A7 test + test_thr_a3_class_a_swipl.jl + test_thr_t2/t3/t4/t7 only where pl-thread.jl is touched; pl-trace.jl: also test/foreign/test_builtins_swipl.jl, test/core_lang/test_framewatch_swipl.jl, test_local_stack.jl (D-0238: every file that exercises the mutated code)).
+
+## NOT PORTED (infrastructure missing), for the record
+pl_leash / pl_visible (no `debugstatus_leashing`/`visible` fields in pl-global.jl:815 struct; `setInteger` unported), pl_debuglevel, clear_skip (no CALL_PORT/CUT_PORT/UNIFY_PORT constants in the kernel), enlargeMinFreeStacks (`shiftTightStacks!` exists in pl-gcdriver.jl; `min_free` fields unchecked), pl_spy/pl_nospy (`printMessage` form and SPY_ME flag unchecked), frameAtLevel/alternatives/writeFrameGoal/etc. (PL_get_context, the tracer's printing), loffset (O_DEBUG), PL_set_trace_action/PL_get_trace_context (yield trace state).
+
+## Unverified (NOTHING was run)
+- JET: `(:jump, :clause, ...)[Int(c.type)+1]` in `choice_type_atom` (dynamic tuple index), `PL_get_atom_ex` returning `Union{Nothing,T}` after raising, `sym_key(a)` of a text atom compared with `nothing`; `ld.nframes`, `ld.stacks_limit`, `_used_stack` names; `f.clause.clause` field names (`ClauseRef.clause`); `PL_put_atom` returning Bool.
+- Manifest arg types: `(LK.set_os_thread_name, Tuple{T}, false)`, `(LK.set_max_len, Tuple{Int, String}, false)`, `pl_prolog_choice_attribute3_va` joined the `foreign_context{T}` comprehension (the THR-A5 rows use `control_t{T}`; assumed the same type).
+- test_type_discipline `ccall` row 5: the count is the number of `ccall(` occurrences in pl-thread.jl (3 old + 2 new); the count check may also count the docstring/comments.
+- No docs/port_inventory.md / CODEMAP regeneration.
+
+## Gate commands (nothing run)
+`tools/warm.sh fmt`, `tools/warm.sh check`, `warm.sh file <the new test>` on all three term types, `test/test_type_discipline.jl`, `tools/pkgtest_way.sh <the new test>`, then the usual mutants push. The slot was busy with a gate; no daemon touched, nothing pushed.
