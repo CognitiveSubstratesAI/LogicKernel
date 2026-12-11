@@ -202,14 +202,20 @@ end
 
 # PORT: pl-wam.c updateAlerted
 # DIVERGES: the signal, the wakeup, the undo and, since P3, the depth and inference limit bits — `alerted` carries no other (src/pl-incl.jl);
-# `is_signalled` reads the collector's virtual signals (G1-C); no compare-and-swap (one engine per thread). `slow_unify` is not a field
-# here (`_slow_unify` reads the flag, src/pl-wam.jl), so it is not refreshed.
-# Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits.
+# `is_signalled` reads the collector's virtual signals (G1-C); no compare-and-swap (one engine per thread).
+# Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits; since VMIC1
+# `LD->slow_unify` (pl-wam.c:216-220, swipl-devel 18168e629eab), the field the body unification instructions read (`_slow_unify`).
 # NOT PORTED: the other masks (profiling, exit requests, the debugger, string buffers, coverage).
-"Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set (pl-wam.c)."
+"Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set; and `ld.slow_unify` from the `vmi_builtin` and `occurs_check` flags (pl-wam.c)."
 function updateAlerted(ld::PL_local_data)::Nothing
     mask = Int32(0)
     is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN) ||   # if ( !truePrologFlag(PLFLAG_VMI_BUILTIN) ||
+       ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE  #      ld->prolog_flag.occurs_check != OCCURS_CHECK_FALSE )
+        ld.slow_unify = true                        # ld->slow_unify = true;  /* see VMI B_UNIFY_VAR */
+    else
+        ld.slow_unify = false                       # ld->slow_unify = false;
+    end
     ld.depth_info_limit != DEPTH_NO_LIMIT && (mask |= ALERT_DEPTHLIMIT)         # if ( ld->depth_info.limit != DEPTH_NO_LIMIT )
     ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)   # inference_limit.limit != INFERENCE_NO_LIMIT
     # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up
@@ -1955,12 +1961,12 @@ function _reset_argument_stack!(ld::PL_local_data{T}, q::queryFrame{T})::Nothing
     return nothing
 end
 
-# Upstream's `LD->slow_unify` (pl-wam.c `updateAlerted`: `!PLFLAG_VMI_BUILTIN || occurs_check !=
-# OCCURS_CHECK_FALSE`): whether a body unification calls `=/2`. Read where upstream reads the cached
-# value; the kernel sets the flag as a field, so there is no `updateAlerted` to refresh a cache.
-# `vmi_builtin` is an ordinary Prolog flag (`set_prolog_flag/2` sets it, `debug/0` clears it, pl-pro.jl),
-# and upstream's `slow_unify` is true when it is false; this function does not read the flag.
-_slow_unify(ld::PL_local_data)::Bool = ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE
+# Upstream's `LD->slow_unify`: whether a body unification calls `=/2`. The CACHED field (VMIC1), set by
+# `updateAlerted` from `!PLFLAG_VMI_BUILTIN || occurs_check != OCCURS_CHECK_FALSE` (pl-wam.c:216-220) where
+# upstream runs it: `debugmode` (debug/0, nodebug/0: src/pl-trace.jl), the occurs_check flag's setter
+# (`setOccursCheck`, src/os/pl-prologflag.jl), `notrace`/`restoretrace` and `resetProlog` (src/pl-pro.jl). The flag is not
+# read here: `set_prolog_flag(vmi_builtin, false)` alone leaves body unification inline, as swipl's does.
+_slow_unify(ld::PL_local_data)::Bool = ld.slow_unify
 
 # ── the registers, saved and loaded (condition 3) ────────────────────────────────────────────────
 # Write the run loop's `FR`, `ARGP` and `PC` into query `qid`'s record (`SAVE_REGISTERS`).
@@ -4168,13 +4174,14 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c unify_var_cont
     # DIVERGES: a helper label. No `globaliseVar`: a slot's variable is a cell already. The slow
-    # path (`occurs_check` true or error) writes the two arguments of `=/2` above `lTop`, the slot's
+    # path (`LD->slow_unify`, the field `updateAlerted` sets: `vmi_builtin` false when it last ran,
+    # or `occurs_check` true or error) writes the two arguments of `=/2` above `lTop`, the slot's
     # word copied (`*ARGP++ = *k`) and the second a fresh variable, then the head code runs in WRITE mode, as upstream's (L1c: the read-mode
     # detour of decision 3 is retired with the builder). The fast path runs the head code in read
     # mode on the slot: on its fresh variable `H_RFUNCTOR` binds it to the compound it lays out on
     # the global stack, as upstream binds the frame cell — so `X = f(X)` is cyclic, as upstream's.
     @label unify_var_cont
-    SLOW_UNIFY = _slow_unify(ld)
+    SLOW_UNIFY = _slow_unify(ld)                    # if ( (SLOW_UNIFY=LD->slow_unify) )
     if SLOW_UNIFY
         uvc_k = ARGP.pos + 1                        # Word k = ARGP
         ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
@@ -4192,7 +4199,7 @@ function PL_next_solution_guarded(
     # `CHECK_WAKEUP` (AV3): the bit test inline, the rest at `check_wakeup`.
     @label B_UNIFY_EXIT
     ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
-    if SLOW_UNIFY
+    if SLOW_UNIFY                                   # unify_var_cont's copy of LD->slow_unify
         NFR = pushFrame!(ld, ld.lTop)               # NFR = lTop
         DEF = gd.procedures_equals2.definition
         setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
@@ -4209,7 +4216,7 @@ function PL_next_solution_guarded(
     buff_2 = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1]))
     PC += 2
     buff_v = _slot_new_var!(ld, buff_1 + 1)                # *v1 = makeRefG(v): a WORD (L1c-6)
-    if _slow_unify(ld)
+    if _slow_unify(ld)                              # if ( LD->slow_unify ): the cached field
         buff_w = _slot_new_var!(ld, buff_2 + 1)            # *v2 = makeRefG(v)
         ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
         ld.slots[ARGP.pos + 1] = makeRefG(buff_v)
@@ -4233,7 +4240,7 @@ function PL_next_solution_guarded(
     bufv_f = varFrameP(ld.frames[FR].base, Int(PCc[PC]))
     bufv_v = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1]))
     PC += 2
-    if _slow_unify(ld)
+    if _slow_unify(ld)                              # if ( LD->slow_unify ): the cached field
         _slot_new_var!(ld, bufv_f + 1)                      # globaliseFirstVar(f): a WORD (L1c-6)
         ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
         _slot_copy!(ld, ARGP.pos + 1, bufv_f + 1)
@@ -4252,7 +4259,7 @@ function PL_next_solution_guarded(
     buvv_1 = varFrameP(ld.frames[FR].base, Int(PCc[PC]))
     buvv_2 = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1]))
     PC += 2
-    if _slow_unify(ld)
+    if _slow_unify(ld)                              # if ( LD->slow_unify ): the cached field
         ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
         _slot_copy!(ld, ARGP.pos + 1, buvv_1 + 1)
         ARGP = _argp_add(ARGP, 1)
@@ -4309,7 +4316,7 @@ function PL_next_solution_guarded(
     bufc_f = varFrameP(ld.frames[FR].base, Int(PCc[PC]))
     bufc_c = PCl[PCc[PC + 1]]
     PC += 2
-    if _slow_unify(ld)
+    if _slow_unify(ld)                              # if ( LD->slow_unify ): the cached field
         @ENSURE_GLOBAL_SPACE(1, :B_UNIFY_FC)                             # (L1f f2)
         _slot_new_var!(ld, bufc_f + 1)                      # globaliseFirstVar(f): a WORD (L1c-6)
         ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
@@ -4335,7 +4342,7 @@ function PL_next_solution_guarded(
     buvc_k = varFrameP(ld.frames[FR].base, Int(PCc[PC]))
     buvc_c = PCl[PCc[PC + 1]]
     PC += 2
-    if _slow_unify(ld)
+    if _slow_unify(ld)                              # if ( LD->slow_unify ): the cached field
         ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
         _slot_copy!(ld, ARGP.pos + 1, buvc_k + 1)
         ARGP = _argp_add(ARGP, 1)

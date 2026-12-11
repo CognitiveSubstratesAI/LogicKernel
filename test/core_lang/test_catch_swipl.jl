@@ -341,6 +341,7 @@ end
     goals = _R[_rf("t24", _rv(51)), _rf("t25", _rv(51))]
     db = _rdb(clauses)
     db.ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_ERROR
+    LK.updateAlerted(db.ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
     ours = _rlines(db, goals)
     @test length(ours) == 4
     if _R_SWIPL

@@ -821,6 +821,8 @@ end
 # (`recorded_state`, pl-incl.jl).
 # Since lane F (pl-prof.c): `profile` (`LD->profile`: the profiler state; src/pl-incl.jl `ld_profile`), placed after `statistics` as pl-global.h does.
 # Since lane F (pl-coverage.c): `coverage` (`LD->coverage`: `data`, `active`; src/pl-incl.jl `ld_coverage`).
+# Since VMIC1: `slow_unify` (`LD->slow_unify`, after `alerted` as pl-global.h:521 has it): set by `updateAlerted` (src/pl-wam.jl), read
+# by the body unification instructions (`_slow_unify`).
 # Since R2 PR1: `cur_pred_enums` and `cur_enums`, the pools of `'$c_current_predicate'/2`'s and `current_predicate/1`'s states
 # (`cur_pred_enum`, `cur_enum`, pl-incl.jl). Since R2 O1B: `IO_output_stack` (`LD->IO.output_stack`: the output context stack
 # of `with_output_to/2` and `format/3`'s redirect, src/os/pl-file.jl).
@@ -960,6 +962,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     # signal and notify paths; Julia needs no change in a single-OS-thread run; revisit in Phase 2 parallel
     # execution (D-1421 (3)).
     alerted::Int32                                              # alerted: ALERT_* (ALERT_WAKEUP, AV3; the two limit bits, P3)
+    slow_unify::Bool                                            # slow_unify: do not use inline unification (updateAlerted; VMIC1)
     depth_info_limit::Int                                       # depth_info.limit (P3): DEPTH_NO_LIMIT when none
     depth_info_reached::Int                                     # depth_info.reached
     inference_limit_limit::Int                                  # inference_limit.limit (LD, P3): INFERENCE_NO_LIMIT when none
@@ -1115,6 +1118,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0, 0, 0,                                # attvar: head, tail (set by emptyStacks!), attvars: none
         0,                                      # attvar.call_residue_vars_count (AV9)
         Int32(0),                               # alerted: nothing
+        # slow_unify: `updateAlerted`'s value for the copied flag mask and occurs_check false (pl-thread.c:7002 runs it on a new engine)
+        (gd.prolog_flag.mask & prologFlagMask(PLFLAG_VMI_BUILTIN)) == 0,
         DEPTH_NO_LIMIT, 0,                      # depth_info: limit (pl-setup.c: DEPTH_NO_LIMIT), reached
         INFERENCE_NO_LIMIT,                     # inference_limit.limit (pl-setup.c: INFERENCE_NO_LIMIT)
         0, 0, 0,                                # tmp: set by emptyStacks!
