@@ -1,0 +1,143 @@
+# DRAFT, NOT RUN, NOT REGISTERED (suffix .draft). Destination: test/core_lang/test_vmiplan1_swipl.jl (move it there when piece A is coded).
+# ORIGINAL: VMIPLAN1 rows for piece A (the `vmi_builtin=false` branches of pl-vmi.c at swipl-devel 18168e629eab: B_EQ_VV, B_EQ_VC, B_NEQ_VV,
+# B_NEQ_VC, I_FAIL, I_TRUE, C_FASTCOND, A_ADD_FC and B_ARG_CF/VF) and for piece B/C's observables (the type tests, `LD->slow_unify`).
+# Plan: evidence/VMIPLAN1/plan.md. EVERY expected value below is swipl's own answer (probes: evidence/VMIPLAN1/probe_vmi_builtin.pl,
+# probe_slow_unify.pl, code dumps probe_vmi_builtin_dump.pl; run 2026-12-11, swipl 10.1.20 release build).
+using Test, LogicKernel
+
+const LK = LogicKernel
+
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
+include(joinpath(@__DIR__, "..", "term_under_test.jl"))
+const _TL = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}, Bool})
+# HELPERS TO COPY, not to redefine: the consult-and-count harness of test/core_lang/test_arg_body_swipl.jl:110 (`ag_inf`, `ag_infd`, `ag_off`);
+# `kcall(gd, ld, name, args)` of test/db/test_nth_clause_swipl.jl:506.
+
+# The program the rows run. The `to_*` clauses are compiled with optimise=true (A_ADD_FC and B_ARG_CF/VF are only emitted then; the dump in
+# probe_vmi_builtin_dump.out shows `a_add_fc(2,0,1)` and `b_arg_cf(1,0,2)` for them). Compile the clauses the same way in the kernel: `set_prolog_flag(optimise, true)`.
+const _VB_PROGRAM = raw"""
+t_eq_vv(X, Y) :- X == Y.
+t_eq_vc(X) :- X == a.
+t_neq_vv(X, Y) :- X \== Y.
+t_neq_vc(X) :- X \== a.
+t_var(X) :- var(X).
+t_nonvar(X) :- nonvar(X).
+t_int(X) :- integer(X).
+t_rational(X) :- rational(X).
+t_float(X) :- float(X).
+t_number(X) :- number(X).
+t_atomic(X) :- atomic(X).
+t_atom(X) :- atom(X).
+t_string(X) :- string(X).
+t_compound(X) :- compound(X).
+t_callable(X) :- callable(X).
+t_true :- true.
+t_fail :- ( fail ; true ).
+t_cond(X) :- ( X == a -> true ; true ).
+t_unify(X, Y) :- X = Y.
+t_cut(X) :- ( X = 1, ! ; true ).
+t_user :- t_true.
+:- set_prolog_flag(optimise, true).
+to_isadd(X, Y) :- Z is X + 1, Y = Z.
+to_isadd2(X, Y) :- Z is X + 2, Z > 0, Y = Z.
+to_cmp(X, Y) :- X < Y.
+to_arg(T, A) :- arg(1, T, X), A = X.
+to_arg2(T, A) :- arg(2, T, X), arg(1, T, _), A = X.
+:- set_prolog_flag(optimise, false).
+"""
+
+# ---- inference rows. (id, goal, instruction exercised (from the dump), extra inferences with vmi_builtin=false, over the `call(true)` baseline)
+# Measure: ag_inf of the goal with the flag false minus with it true (set_prolog_flag), minus the same difference for `true` (baseline 1 at the pin).
+# Raw swipl numbers (before the baseline) are in probe_vmi_builtin.out. The flag is set with set_prolog_flag/2, NOT debug/0.
+const _VB = [
+    ("vb01", "t_eq_vv(a,a)", "b_eq_vv", 1),
+    ("vb02", "t_eq_vc(a)", "b_eq_vc", 1),
+    ("vb03", "t_neq_vv(a,b)", "b_neq_vv", 1),
+    ("vb04", "t_neq_vc(b)", "b_neq_vc", 1),
+    ("vb05", "t_var(_)", "i_var", 1),
+    ("vb06", "t_nonvar(a)", "i_nonvar", 1),
+    ("vb07", "t_int(1)", "i_integer", 1),
+    ("vb08", "t_rational(1)", "i_rational", 1),
+    ("vb09", "t_float(1.5)", "i_float", 1),
+    ("vb10", "t_number(1)", "i_number", 1),
+    ("vb11", "t_atomic(a)", "i_atomic", 1),
+    ("vb12", "t_atom(a)", "i_atom", 1),
+    ("vb13", "t_string(\"s\")", "i_string", 1),
+    ("vb14", "t_compound(f(x))", "i_compound", 1),
+    ("vb15", "t_callable(a)", "i_callable", 1),
+    # t_true's body is `i_exitfact` (the compiler drops `true`): NOT an I_TRUE row, a control that nothing changes
+    ("vb16", "t_true", "i_exitfact", 0),
+    # [i_enter,c_or,i_fail,c_jmp,i_true,i_exit]: a failing call costs two inferences (see t_cond(b)), the succeeding true/0 one
+    ("vb17", "t_fail", "i_fail + i_true", 3),
+    # [c_fastcond,b_eq_vc,c_fastcut,i_true,c_jmp,i_true]: flag false -> C_FASTCOND is C_IFTHENELSE (no inference), then ==/2 (+1), then true/0 (+1)
+    ("vb18", "t_cond(a)", "c_fastcond + b_eq_vc + i_true", 2),
+    # the condition fails: the failing ==/2 call is two inferences, the else branch's true/0 one. The 2-for-a-failing-call reading is
+    # a HYPOTHESIS from vb17/vb18 agreeing, not read from the C.
+    ("vb19", "t_cond(b)", "c_fastcond + b_eq_vc + i_true", 3),
+    # controls: nothing in these three is flag sensitive through set_prolog_flag
+    ("vb20", "t_unify(a,a)", "b_unify_vv (LD->slow_unify, not refreshed by set_prolog_flag)", 0),
+    ("vb21", "t_cut(1)", "c_or/c_cut", 0),
+    ("vb22", "t_user", "i_lcall/i_depart", 0),
+    ("vb23", "to_isadd(1,_)", "a_add_fc", 1),
+    ("vb24", "to_isadd2(1,_)", "a_add_fc + a_gt (a_gt is not flag sensitive)", 1),
+    ("vb25", "to_cmp(1,2)", "a_lt: not flag sensitive", 0),
+    ("vb26", "to_arg(f(1),_)", "b_arg_cf", 1),
+    # b_arg_cf (+1 when off) then a plain i_call(arg/3) (a real call in both modes)
+    ("vb27", "to_arg2(f(1,2),_)", "b_arg_cf + i_call(arg/3)", 1),
+]
+@testset "vmi_builtin=false: instructions that CALL the predicate (inference deltas)" begin
+    @test length(_VB) == 27 && allunique(first.(_VB))
+    @test count(r -> r[4] > 0, _VB) == 22 && count(r -> r[4] == 0, _VB) == 5   # both sides non-empty: the 5 controls must stay 0
+    @test_skip "enable after VMIPLAN1-A: consult _VB_PROGRAM (optimise rule above), for each row ag_infd(Goal, R) minus ag_infd(true, B); expected is column 4"
+    # white-box once the port exists: the baseline of this kernel differs from swipl's (1); compare the DIFFERENCE, never the absolute count
+end
+
+# ---- result rows: the same answer with the flag on and off (probe_vmi_builtin.out `result` lines). (id, goal, answer with flag true, answer with flag false)
+# The exception rows compare the error term up to the context's variable.
+const _VR = [
+    ("vr01", "t_arith_err(a)", "ex(type_error(evaluable,a/0), system:(is)/2)", "ex(type_error(evaluable,a/0), system:(is)/2)"),
+    ("vr02", "t_cmp_err(a)", "ex(type_error(evaluable,a/0), system:(<)/2)", "ex(type_error(evaluable,a/0), system:(<)/2)"),
+    ("vr03", "t_eq_cyc", "true", "true"),
+    ("vr04", "t_nonvar(_)", "false", "false"),
+    ("vr05", "t_var(a)", "false", "false"),
+    ("vr06", "t_neq_vv(a,a)", "false", "false"),
+    ("vr07", "t_eq_vc(b)", "false", "false"),
+    # the ONE row where the flag changes the answer: the error context. A_ADD_FC raises with the clause's predicate as context; off, the
+    # called is/2 raises with system:(is)/2.
+    ("vr08", "to_isadd(a,_)", "ex(type_error(evaluable,a/0), to_isadd/2)", "ex(type_error(evaluable,a/0), system:(is)/2)"),
+    ("vr09", "to_arg(a,_)", "ex(type_error(compound,a), arg/3)", "ex(type_error(compound,a), arg/3)"),
+    ("vr10", "t_unify(a,b)", "false", "false"),
+]
+@testset "vmi_builtin=false: same answers, one error context" begin
+    @test length(_VR) == 10 && allunique(first.(_VR))
+    @test count(r -> r[3] != r[4], _VR) == 1          # exactly vr08 differs
+    @test_skip "enable after VMIPLAN1-A: ag_off-style run of each goal with the flag true then false; compare the printed error term minus the context variable"
+end
+
+# ---- the flag itself and debug/0 (probe_vmi_builtin.out last two lines; the kernel already has these: test_debug_flag_swipl.jl:400-454)
+@testset "vmi_builtin: default true, cleared by debug/0, set again by nodebug/0" begin
+    @test_skip "already covered by test/core_lang/test_debug_flag_swipl.jl; the row here is for the PROBE: default true, after debug/0 false, after nodebug/0 true"
+end
+
+# ---- LD->slow_unify (piece C). probe_slow_unify.out: inferences in debug/0 mode minus normal mode, minus the same for `true` (baseline 1).
+# set_prolog_flag(vmi_builtin, false) alone leaves unification inline (vb20: 0), debug/0 turns every body `=` into a call of =/2 (updateAlerted).
+const _SU = [
+    ("su01", "t_unify(a,a)", "X = Y, both bound", 1),
+    ("su02", "t_unify2(a,_)", "Z = X, Y = Z: two body unifications", 2),
+    ("su03", "t_eqvv(a,a)", "b_eq_vv under debug/0 (the flag family)", 1),
+    ("su04", "t_true", "control: `true` as the body is i_exitfact", 0),
+]
+@testset "LD->slow_unify: refreshed by debug/0, not by set_prolog_flag" begin
+    @test length(_SU) == 4 && allunique(first.(_SU))
+    @test_skip "enable after VMIPLAN1-C: kernel `_slow_unify` (src/pl-wam.jl:1920) must be a cached field refreshed where updateAlerted is (debugmode, occurs_check); rows su01-su04"
+    # white-box after the port: set_prolog_flag(vmi_builtin, false) alone -> LK._slow_unify(ld) == false (while occurs_check is false);
+    # after debugmode(ld, true) -> true; after debugmode(ld, false) -> false again. Today `_slow_unify` ignores the flag altogether.
+end
+
+# ---- rows that CANNOT be probed with the release build (listed so the port does not claim them):
+#  D_BREAK, retry, the debug_*_continue helpers, debug_resume, b_throw_unwind_debug: need the debugger's `trace`/`CHP_DEBUG` (tracePort) and
+#  the debug build's `'$break_at'`; swipl 10.1.20 release answers `debug_*` only through the tracer's output, not through a count.
+#  exit_profile / profResumeParent: need `profile/1` timing; the node tree is not countable.
+#  foreign_resume: needs a nondeterministic foreign predicate re-entered after a yield; no stock predicate does it without threads.
+#  S_THREAD_LOCAL: threads (THR-TL1 owns it).   the six *W instructions: CODES_PER_WORD==1, never emitted (upstream assert(0)).
+#  B_THROW and I_NOP: reachable only through '$vm_assert'/3 (COMPPLAN1-P3), no probe until that exists.
