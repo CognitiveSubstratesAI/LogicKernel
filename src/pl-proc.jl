@@ -1909,9 +1909,7 @@ end
 # (PRED_IMPL("$get_clause_attribute", 3, get_clause_attribute, 0))
 # DIVERGES: `size` is `8 * sizeofClause(length(codes))` bytes — upstream's `offsetof(struct clause, codes[n])` formula over the
 # KERNEL's code words (pl-incl.jl: 64 bytes of fields + 8 per word), so the number differs from swipl's whenever the kernel
-# compiles a clause to a different number of words; `module` is the predicate's module: the kernel has no `CL_BODY_CONTEXT` /
-# `I_CONTEXT`, so a rule asserted from `user` into another module (`assertz((m2:i(1) :- m3:foo))`) answers `m2`, swipl's
-# `clauseBodyContext` answers `user` (measured, 10.1.19). An erased reference is NOT refused (`PL_get_clref` rc -1), only a
+# compiles a clause to a different number of words. An erased reference is NOT refused (`PL_get_clref` rc -1), only a
 # non-reference is (`type_error(db_reference, T)`); `erased` asks the visibility in the environment frame's generation.
 "`'\$get_clause_attribute'(+Ref, +Attribute, -Value)` (pl-proc.c): `line_count`, `file`, `owner`, `size`, `fact`, `erased`, `predicate_indicator` or `module` of a clause."
 function pl_get_clause_attribute3_va(
@@ -1952,7 +1950,7 @@ function pl_get_clause_attribute3_va(
             gd, ld, MODULE_user(gd), value, clause.predicate, 0, GP_QUALIFY | GP_NAMEARITY
         ) && return FTRUE
     elseif k == sym_key(mk_sym(T, :module))
-        return if PL_unify_atom(ld, value, gd.modules[clause.predicate.module_].atom)
+        return if PL_unify_atom(ld, value, gd.modules[clauseBodyContext(clause)].atom)
             FTRUE
         else
             FFALSE
