@@ -26,6 +26,7 @@
 # Since THR-T4 the queue table (`gd.thread.queue_table`, `QueueFreeHook`, `unlocked_message_queue_create`, `get_message_queue_unlocked`, `get_message_queue`, `release_message_queue`, `unify_queue`, the message-queue blob) and the queue half of `aliasThread!`'s taken-name test.
 # Since THR-T5 the deadline options (`timeout_options`, `DBL_MAX`, `process_deadline_options`).
 # Since THR-T6 the message wrappers and predicates (`thread_send_message`, `thread_get_message`, `peek_message`, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_create/1,2, message_queue_destroy/1) and `PL_predicates_from_thread` at the end of the file.
+# Since THR-A3 the thread status and the property functions of thread_property/2: `is_alive`, `threadName`, `symbol_alias`, `unify_thread_status`, `unify_engine_status` and the `thread_*_property` functions (the predicate, `tprop_list` and its enumeration are not ported yet; `PL_thread_info` holds `return_value`).
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -142,7 +143,8 @@ function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
         return nothing
     end
     info = PL_thread_info{T}(
-        1, 1, false, true, true, false, 0, PL_THREAD_RUNNING, nothing, nothing, nothing
+        1, 1, false, true, true, false, 0, PL_THREAD_RUNNING, nothing, nothing, nothing,
+        nothing
     )                                               # pl_tid = 1; open_count = 1; debug = true; status = PL_THREAD_RUNNING; has_tid
     ts.infos[1] = info                              # GD->thread.threads[1] = info
     ts.highest_allocated = 1
@@ -169,7 +171,8 @@ function alloc_thread(gd::PL_global_data{T})::PL_thread_info{T} where {T}
     i > ts.peak_id && (ts.peak_id = i)
     @assert length(ts.infos) == i - 1 "alloc_thread: slot $i is taken"
     info = PL_thread_info{T}(
-        i, 0, false, true, false, false, 0, PL_THREAD_RESERVED, ld, nothing, nothing
+        i, 0, false, true, false, false, 0, PL_THREAD_RESERVED, ld, nothing, nothing,
+        nothing
     )                                               # info->status = PL_THREAD_RESERVED; info->debug = true; info->thread_data = ld
     push!(ts.infos, info)                           # GD->thread.threads[i] = info
     ld.thread_info = info                           # ld->thread.info = info
@@ -182,7 +185,8 @@ end
 # PORT: pl-thread.c free_thread_info
 # DIVERGES: (1) the slot stays `nothing` and is never reused (no free list: see `alloc_thread`); `highest_id` is lowered as upstream's.
 # (2) `free_prolog_thread(info->thread_data)` is the work of the step that ends threads: the local data is dropped here. (3) the records
-# `return_value` and `goal`, the thread handle and the atom reference counts are not part of `PL_thread_info` yet.
+# `goal`, the thread handle and the atom reference counts are not part of `PL_thread_info` yet. Since THR-A3 `return_value` is cleared
+# under L_THREAD as upstream does (`PL_erase(rec_rv)` is the garbage collector's: nothing to free).
 "Release the record `info`: its alias goes, its slot becomes `nothing` and `highest_id` falls to the highest id still in use (pl-thread.c)."
 function free_thread_info(gd::PL_global_data, info::PL_thread_info)::Nothing
     @assert info.status != PL_THREAD_UNUSED "free_thread_info: the thread is free"
@@ -194,6 +198,7 @@ function free_thread_info(gd::PL_global_data, info::PL_thread_info)::Nothing
     PL_LOCK(gd, L_THREAD)
     ts = gd.thread
     (info.alias !== nothing && !info.is_engine) && unalias_thread!(gd, info)
+    info.return_value = nothing                     # rec_rv = info->return_value; info->return_value = NULL (sync with unify_thread_status)
     info.class = nothing
     if info.pl_tid == ts.highest_id
         i = info.pl_tid - 1
@@ -2413,6 +2418,225 @@ function pl_message_queue_set2_va(
     release_message_queue(q)
 
     return rc ? FTRUE : FFALSE
+end
+
+# ── thread status and the properties of a thread (thread_property/2's helpers, pl-thread.c; THR-A3) ──────────────────────────────
+
+# PORT: pl-thread.c is_alive
+"Whether the thread status `status` is that of a thread that is created or running (pl-thread.c)."
+function is_alive(status::Int)::Bool
+    return status == PL_THREAD_CREATED || status == PL_THREAD_RUNNING
+end
+
+# PORT: pl-thread.c threadName
+# (pl-thread.c:2018-2036 at the pin)
+# DIVERGES: the engine is an argument (`PL_thread_self` and `GD`); the alias is the record's (upstream reads the handle's `alias` through
+# `info->symbol`); the answer is a `String` (upstream: `PL_atom_chars` or a string in a stack buffer). An id that names no record
+# (upstream indexes `GD->thread.threads` unchecked) is named by its number.
+"The name of the thread `id` (0: the calling thread) for messages: its alias, else its number; `[Not a prolog thread]` for a negative id (pl-thread.c)."
+function threadName(ld::PL_local_data{T}, id::Int)::String where {T}
+    id == 0 && (id = PL_thread_self(ld))            # if ( id == 0 ) id = PL_thread_self()
+    id < 0 && return "[Not a prolog thread]"
+
+    ts = _query_gd(ld).thread
+    info = id <= length(ts.infos) ? ts.infos[id] : nothing   # info = GD->thread.threads[id]
+    if info !== nothing && info.alias !== nothing   # info->symbol && (th=symbol_thread_handle(info->symbol)) && th->alias
+        return sym_text(info.alias::T)              # PL_atom_chars(th->alias)
+    end
+    return string(id)                               # snprintf(tmp, sizeof tmp, "%d", id)
+end
+
+# PORT: pl-thread.c symbol_alias
+# DIVERGES: the argument is the record: the thread has no handle blob yet (`symbol_thread_handle`), the alias is on the record (`th->alias`).
+# `nothing` is upstream's NULL_ATOM.
+"The alias of the thread `info`, `nothing` if it has none (pl-thread.c)."
+symbol_alias(info::PL_thread_info{T}) where {T} = info.alias
+
+# PORT: pl-thread.c unify_engine_status
+# DIVERGES: `LD` is the argument `ld`; the unused `info` is kept.
+"Unify `status` with `suspended`, the status of an engine that runs on no thread (pl-thread.c)."
+function unify_engine_status(
+    ld::PL_local_data{T}, status::term_t, info::PL_thread_info{T}
+)::Bool where {T}
+    return PL_unify_atom(ld, status, mk_sym(T, :suspended))
+end
+
+# PORT: pl-thread.c unify_thread_status
+# (pl-thread.c:2700-2765 at the pin)
+# DIVERGES: `GET_LD` is the argument `ld`; `PL_unify_term(status, PL_FUNCTOR, F, PL_TERM, tmp)` is `PL_unify_functor` then `PL_unify_arg`
+# (as `$input_context`, src/os/pl-file.jl); `FUNCTOR_error2` holding `resource_error(memory)` and `PL_VARIABLE` is the one `PL_unify_functor`
+# of `exception/1`, the `error/2` and the `resource_error/1` below it, read with `_PL_get_arg`; `info->return_value` is a `record`
+# (`PL_recorded`), `nothing` for NULL. The `DEBUG(MSG_THREAD, ...)` of the default arm prints nothing.
+"Unify `status` with the answer `thread_property/2` and `thread_join/2` give for the thread status `stat` of `info`: `running`, `true`, `false`, `exited(Term)`, `exception(Ball)` (pl-thread.c)."
+function unify_thread_status(
+    ld::PL_local_data{T}, status::term_t, info::PL_thread_info{T}, stat::Int, lock::Bool
+)::Bool where {T}
+    gd = _query_gd(ld)
+    if stat == PL_THREAD_CREATED || stat == PL_THREAD_RUNNING
+        rc = false
+        if info.is_engine
+            lock && PL_LOCK(gd, L_THREAD)
+            if !info.has_tid
+                rc = unify_engine_status(ld, status, info)
+            end
+            lock && PL_UNLOCK(gd, L_THREAD)
+        end
+        return rc || PL_unify_atom(ld, status, mk_sym(T, :running))
+    elseif stat == PL_THREAD_EXITED
+        tmp = PL_new_term_ref(ld)
+        rc = true
+
+        if info.return_value !== nothing
+            lock && PL_LOCK(gd, L_THREAD)
+            rv = info.return_value
+            if rv !== nothing                       # if ( info->return_value ), again under the lock
+                rc = PL_recorded(ld, rv, tmp)
+            end
+            lock && PL_UNLOCK(gd, L_THREAD)
+        end
+
+        if !rc
+            return raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+        else
+            return PL_unify_functor(ld, status, mk_sym(T, :exited), 1) &&
+                   PL_unify_arg(ld, 1, status, tmp)
+        end
+    elseif stat == PL_THREAD_SUCCEEDED
+        return PL_unify_atom(ld, status, mk_sym(T, Symbol("true")))
+    elseif stat == PL_THREAD_FAILED
+        return PL_unify_atom(ld, status, mk_sym(T, Symbol("false")))
+    elseif stat == PL_THREAD_EXCEPTION
+        tmp = PL_new_term_ref(ld)
+        rc = true
+
+        lock && PL_LOCK(gd, L_THREAD)
+        rv = info.return_value
+        if rv !== nothing                           # if ( info->return_value )
+            rc = PL_recorded(ld, rv, tmp)
+        end
+        lock && PL_UNLOCK(gd, L_THREAD)
+
+        if !rc
+            return raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+        else
+            return PL_unify_functor(ld, status, mk_sym(T, :exception), 1) &&
+                   PL_unify_arg(ld, 1, status, tmp)
+        end
+    elseif stat == PL_THREAD_NOMEM
+        err = PL_new_term_ref(ld)
+        res = PL_new_term_ref(ld)
+        a = PL_new_term_ref(ld)
+        return PL_unify_functor(ld, status, mk_sym(T, :exception), 1) &&
+               _PL_get_arg(ld, 1, status, err) &&
+               PL_unify_functor(ld, err, mk_sym(T, :error), 2) &&
+               _PL_get_arg(ld, 1, err, res) &&
+               PL_unify_functor(ld, res, mk_sym(T, :resource_error), 1) &&
+               _PL_get_arg(ld, 1, res, a) &&
+               PL_unify_atom(ld, a, mk_sym(T, :memory))
+    else
+        return false                                # can happen in current_thread/2
+    end
+end
+
+# PORT: pl-thread.c thread_id_property
+# (the property functions of thread_property/2, pl-thread.c:3197-3360: each takes the thread's record as `ctx` and the argument of the property)
+"`thread_property(Thread, id(Id))`: the Prolog id of the thread (pl-thread.c)."
+function thread_id_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    return PL_unify_integer(ld, prop, info.pl_tid)
+end
+
+# PORT: pl-thread.c thread_alias_property
+# DIVERGES: `info->symbol` and `symbol_alias(symbol)` are `symbol_alias(info)` (see there).
+"`thread_property(Thread, alias(Alias))`: the alias of a thread that has one (pl-thread.c)."
+function thread_alias_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    alias = symbol_alias(info)
+    if alias !== nothing
+        return PL_unify_atom(ld, prop, alias::T)
+    end
+    return false
+end
+
+# PORT: pl-thread.c thread_status_property
+"`thread_property(Thread, status(Status))`: the status of the thread, taking `L_THREAD` where it reads the return value (pl-thread.c)."
+function thread_status_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    return unify_thread_status(ld, prop, info, info.status, true)
+end
+
+# PORT: pl-thread.c thread_detached_property
+"`thread_property(Thread, detached(Bool))` (pl-thread.c)."
+function thread_detached_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    return PL_unify_bool_ex(ld, prop, info.detached)
+end
+
+# PORT: pl-thread.c thread_debug_property
+"`thread_property(Thread, debug(Bool))`: whether the thread can be debugged (pl-thread.c)."
+function thread_debug_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    return PL_unify_bool_ex(ld, prop, info.debug)
+end
+
+# PORT: pl-thread.c thread_debug_mode_property
+# DIVERGES: the record of thread 1 holds no local data (`thread_data` is `nothing`, see `PL_thread_info`): when the record is the
+# calling engine's own, `ld` is its local data; asked from another engine, the main thread's debug mode is not found (false).
+"`thread_property(Thread, debug_mode(Bool))`: the debug mode (`debugstatus.debugging`) of a thread that has local data (pl-thread.c)."
+function thread_debug_mode_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    gd = _query_gd(ld)
+    dbgmode = -1
+
+    PL_LOCK(gd, L_THREAD)
+    tld = info.thread_data
+    if tld === nothing && ld.thread_info === info
+        tld = ld
+    end
+    if tld !== nothing                              # if ( info->thread_data ) WITH_LD(info->thread_data)
+        dbgmode = (tld::PL_local_data{T}).debugstatus_debugging ? 1 : 0   # dbgmode = debugstatus.debugging
+    end
+    PL_UNLOCK(gd, L_THREAD)
+
+    if dbgmode != -1
+        return PL_unify_bool_ex(ld, prop, dbgmode == 1)
+    end
+    return false
+end
+
+# PORT: pl-thread.c thread_engine_property
+"`thread_property(Thread, engine(Bool))`: whether the thread is an engine (pl-thread.c)."
+function thread_engine_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    return PL_unify_bool_ex(ld, prop, info.is_engine)
+end
+
+# PORT: pl-thread.c thread_thread_property
+# DIVERGES: an engine's `th->interactor.thread` (the thread that runs it) is not kept: `$engine_create` is not ported, so `is_engine`
+# is never true and the property fails, as it does for every thread that is no engine.
+"`thread_property(Thread, thread(Thread))`: the thread an engine runs in; fails for a thread that is no engine (pl-thread.c)."
+function thread_thread_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    return false
+end
+
+# PORT: pl-thread.c thread_class_property
+"`thread_property(Thread, class(Class))`: the class of the thread when it has one (pl-thread.c)."
+function thread_class_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    if info.class !== nothing
+        return PL_unify_atom(ld, prop, mk_sym(T, info.class::Symbol))
+    end
+    return false
 end
 
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
