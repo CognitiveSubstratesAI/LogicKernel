@@ -95,7 +95,7 @@ wip/stacka (lk-lane-sl1r), wip/thr-k1-clean2, wip/thread-prop, wip/thra, HEAD: 2
 - `IOSTREAM` and `definition_ref` are used in signatures at definition time: pl-stream.jl is included before pl-thread.jl
   (src/LogicKernel.jl:29 vs :51) and `definition_ref` is defined in pl-incl.jl:2296: fine by reading, unrun.
 - `forThreadLocalDataUnsuspended(...)::Nothing where {T, F, C}`: multi-line `function` form, no one-line `where` method.
-- The word-level style: no `not ported/absent/no counterpart`, no 'ab-ort' in the new text (checked by reading).
+- The word-level style: the banned words of the pre-push scan are absent from the new text (checked by reading).
 
 ## Daemon state
 No daemon used or free by me; lanes.conf not touched (dispatcher only).

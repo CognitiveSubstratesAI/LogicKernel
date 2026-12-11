@@ -254,9 +254,13 @@ end
 
 @testset "THR-A15 r09: save_message_queue and load_message_queue (pl-thread.c:5513-5528)" begin
     gd, ld = _gd_ld()
-    t1 = _ref_var(ld)
+    for _ in 1:10
+        LK.unlocked_message_queue_create(ld, _ref_var(ld), 0)
+    end
+    t1 = _ref_var(ld)                                    # the eleventh queue: 0xb, a hex digit
     LK.unlocked_message_queue_create(ld, t1, 0)
     a1 = LK.PL_get_atom(ld, t1)
+    @test LK._mqref_serial(gd, a1) == 11
     # `report_error` off: the warning is silent, the answer is false, no exception
     LK.clearPrologFlagMask!(ld, LK.PLFLAG_REPORT_ERROR)
     @test !LK.save_message_queue(ld, a1, nothing)
@@ -268,7 +272,7 @@ end
     gd.bootsession = true
     @test !LK.save_message_queue(ld, a1, nothing)
     LK.Sflush(LK.Suser_error(ld))
-    @test String(take!(err)) == "ERROR: Cannot save reference to <message_queue>(0x1)\n"
+    @test String(take!(err)) == "ERROR: Cannot save reference to <message_queue>(0xb)\n"
     @test LK.PL_exception(ld, 0) == 0
     gd.bootsession = false
     # the saved reference reads back as the atom `<saved-message-queue-ref>`
