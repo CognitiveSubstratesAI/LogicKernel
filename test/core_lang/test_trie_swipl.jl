@@ -1864,20 +1864,21 @@ function _tr_acc_rows(::Type{T}) where {T}
         end
     end
     rows = (
-        ("acquire_key", () -> LK.acquire_key(UInt64(5))),
-        ("release_key", () -> LK.release_key(UInt64(5))),
-        ("mark_new_key", () -> LK.mark_new_key(UInt64(5))),
-        ("markAtomsInTries", () -> LK.markAtomsInTries()),
-        ("freeZombieTrieChunks", () -> LK.freeZombieTrieChunks()),
+        ("acquire_key (pl-trie.c:222)", () -> LK.acquire_key(UInt64(5))),
+        ("release_key (pl-trie.c:228)", () -> LK.release_key(UInt64(5))),
+        ("mark_new_key (pl-trie.c:1135)", () -> LK.mark_new_key(UInt64(5))),
+        ("markAtomsInTries (pl-trie.c:1338)", () -> LK.markAtomsInTries()),
+        ("freeZombieTrieChunks (pl-trie.c:1377)", () -> LK.freeZombieTrieChunks()),
         (
-            "register_trie_clause_atom",
+            "register_trie_clause_atom (pl-trie.c:5063)",
             () -> LK.register_trie_clause_atom(UInt64(5), nothing),
         ),
     )
-    for (name, f) in rows
+    # the text names the C function and its line at the pin (swipl-devel 18168e62), the step is the family, the culprit is word 0
+    for (what, f) in rows
         e = refusal(f)
-        @test e isa LK.NotPortedError && startswith(e.what, name * " (pl-trie.c:")
-        @test e isa LK.NotPortedError && e.step == "atom GC family"
+        @test e isa LK.NotPortedError && e.what == what
+        @test e isa LK.NotPortedError && e.step == "atom GC family" && e.culprit == 0
     end
     # the chunk functions take a chunk; the first chunk of a trie that allocates by chunks
     tc = LK.trie_create(T)
@@ -1886,16 +1887,18 @@ function _tr_acc_rows(::Type{T}) where {T}
     end
     ch = tc.chunks
     @test ch !== nothing
-    for (name, f) in (
-        ("register_chunk_keys", LK.register_chunk_keys),
-        ("release_chunk_keys", LK.release_chunk_keys),
-        ("link_chunk", LK.link_chunk),
-        ("unlink_chunk", LK.unlink_chunk),
+    for (what, f) in (
+        ("register_chunk_keys (pl-trie.c:1319)", LK.register_chunk_keys),
+        ("release_chunk_keys (pl-trie.c:1205)", LK.release_chunk_keys),
+        ("link_chunk (pl-trie.c:1014)", LK.link_chunk),
+        ("unlink_chunk (pl-trie.c:1025)", LK.unlink_chunk),
     )
         e = refusal(() -> f(ch))
-        @test e isa LK.NotPortedError && startswith(e.what, name * " (pl-trie.c:")
-        @test e isa LK.NotPortedError && e.step == "atom GC family"
+        @test e isa LK.NotPortedError && e.what == what
+        @test e isa LK.NotPortedError && e.step == "atom GC family" && e.culprit == 0
     end
+    # the handle of the write lock is `nothing` and nothing else: unlock_children takes no other handle
+    @test_throws MethodError LK.unlock_children(1)
     return nothing
 end
 
