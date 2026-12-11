@@ -715,6 +715,11 @@ end
     ok, _ = sd(_a(:w7), _c(:debug_mode, _FALSE))
     @test ok && !i2.thread_data.debugstatus_debugging
     @test LK.PL_exception(ld, 0) == 0
+    i2.thread_data = nothing                                      # a record with no local data
+    ok, _ = sd(_a(:w7), _c(:debug_mode, _FALSE))                  # no debug mode to set: false
+    @test !ok && LK.PL_exception(ld, 0) == 0
+    ok, _ = sd(_a(:w7), _c(:class, _a(:baz)))                     # the class is set, no mode to update
+    @test ok && i2.class === :baz
     # the errors
     for (th, prop, want) in (
         (_a(:self), _c(:debug, _a(:foo)), ["type_error", "bool", "foo"]),
