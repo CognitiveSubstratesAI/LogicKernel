@@ -1447,6 +1447,10 @@ function _manifest_index(T)
         (LK.pl_atom_to_term3_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_term_to_atom2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_term_string2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.checkASCII, Tuple{LD, Vector{UInt8}, String}, false),
+        (LK.PL_put_term_from_chars, Tuple{LD, Int64, UInt32, Int64, Vector{UInt8}}, false),
+        (LK.PL_chars_to_term, Tuple{LD, Vector{UInt8}, Int64}, false),
+        (LK.PL_wchars_to_term, Tuple{LD, String, Int64}, false),
         (LK.unquoted_atom, Tuple{T}, false),
         (LK.PL_get_text, Tuple{LD, Int64, UInt32}, false),
         (LK._get_text_write, Tuple{LD, Int64, UInt32}, false),   # WR2: CVT_WRITE*
