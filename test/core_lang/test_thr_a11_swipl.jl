@@ -316,6 +316,12 @@ end
     @test !rc
     @test !pending                                           # without CVT_EXCEPTION the exception is the term
     @test _formal(ans) == ("syntax_error", "operator_expected")
+    # a number that stops before the end of the text is no number: "1x2" is read as a term and is an error
+    # (the shortcut needs str_number to end exactly at the end of the text)
+    rc, ans, pending = _from_chars(_bytes("1x2"))
+    @test !rc
+    @test !pending
+    @test LK.sym_text(LK.child(LK.child(ans, 2), 1)) == "syntax_error"
     # `len` cuts the text: 12 of "12345"; an over-long len is cut to the text
     rc, ans, _ = _from_chars(_bytes("12345"); len = 2)
     @test rc && lk_value(ans) == 12
@@ -359,6 +365,10 @@ end
     ans = lk_answer(ld, t)
     @test LK.nchildren(ans) == 3 && LK.sym_text(LK.child(ans, 1)) == "foo" && LK.sym_text(LK.child(ans, 3)) == "bar"
     @test LK.kind(LK.child(ans, 2)) === LK.VAR
+    # ISO Latin-1 text: the byte 0xE9 is the atom é (not a UTF-8 start byte)
+    t = LK.PL_new_term_ref(ld)
+    @test LK.PL_chars_to_term(ld, UInt8[0xe9], t)
+    @test LK.sym_text(lk_answer(ld, t)) == "é"
     # a number
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_chars_to_term(ld, _bytes("-12"), t)

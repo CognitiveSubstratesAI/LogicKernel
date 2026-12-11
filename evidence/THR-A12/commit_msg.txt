@@ -1,0 +1,8 @@
+ADDED: THR-A11 mutant list (62 entries, olds not yet counted), two more test rows, THR-A12 handoff
+
+tools/mutants/THR-A11.py: classifiers, case maps, mpz_from_digits, the two mpz scanners, the overflow
+calls of scan_decimal/scan_number, checkASCII and the chars-to-term family; TARGETS the A11 test plus
+the two tests that read big numbers. Two extra test rows ("1x2" is no number; the byte 0xE9 through
+PL_chars_to_term). The handoff lists what is left: count the olds, drop two equivalent mutants, the gate.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
