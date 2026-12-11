@@ -1,18 +1,15 @@
-# THR-A19: collector-thread signals, cgc_thread_stats, affinity list, CpuCount (edit-only, nothing run) - PIECE 1 DONE, TEST/MUTANTS/DOC NOT COMMITTED
+# THR-A19: collector-thread signals, cgc_thread_stats, affinity list, CpuCount (edit-only, nothing run) - CODE, TEST, MUTANTS COMMITTED, NOTHING RUN
 
 Worktree ~/code/lk-lane-thra3, branch wip/thra3. No Julia, no push, no daemon, lanes.conf untouched.
 Hand-back forced at the 150k cap (hook). Commits over fd3754a81: b41d51842 (UPSTREAM: code + manifest rows). Nothing else committed.
 
-## State on disk, UNCOMMITTED (the next agent commits it)
-- test/core_lang/test_thr_a19_swipl.jl (r01-r06, written, never run). PENDING EDIT (the python edit that was blocked by the cap): make `_formal`
-  show an integer child as "int:N" (`LK.kind(c) === LK.GND && lk_value(c) isa Integer ? "int:" * string(lk_value(c))`) and change the rows:
-  `[-1]` -> ["domain_error","not_less_than_zero","int:-1"], `[0,-3]` -> int:-3, `[n]` -> ["existence_error","cpu","int:$n"], `[100000]`
-  and `[0,100000,-1]` -> int:100000, and the same two rows in r06 (set_affinity). Reason: mutant "culprit = affinity instead of head" survives
-  otherwise ("<other>" for both). Also the test file header says `<other>` for non-atom children: reword.
-- Still to write: tools/mutants/THR-A19.py (~40 rows, TARGETS = the A19 test only: the new code has no other user), cost row in test/pkgtest_costs.tsv
-  (Edit tool: `core_lang/test_thr_a19_swipl.jl	2.0`, after the A18 row at line 224), pubscan `bash ~/backups/lk-tools/pubscan.sh fd3754a81..HEAD thra19`.
-- Commits to make (stage, then commit in a separate call; messages start with TEST:/DOC:, trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`):
-  TEST (test + mutants + cost row in ONE commit: the hook wants index == tree), then DOC (this handoff, final).
+## State (final for this piece, edit-only, nothing run)
+- TEST commit: test/core_lang/test_thr_a19_swipl.jl (`_formal` shows an integer child as "int:N"; the [-1], [0,-3], [n], [100000], [0,100000,-1] rows and the two r06 rows
+  name the integer culprit), tools/mutants/THR-A19.py (54 rows A19-M1..M54, TARGETS = the A19 test only; mutchk: bad 0, union==TARGETS; the `n - 1 == 100`
+  variants, `Cint(83)` and the `tail = affinity` copy are listed as NOT LISTED in the file header), cost rows (a GUESS, 2.0) in test/pkgtest_costs.tsv and test/unit_costs.tsv.
+- The gate agent runs: fmt (re-fit any mutant `old` it rewraps, then mutchk again), check, test_thr_a19 on three term types, test_type_discipline.jl,
+  `tools/pkgtest_way.sh test/core_lang/test_thr_a19_swipl.jl`; push mutants/THR-A19 and gate at the same SHA. Risk spots (a)-(f) below are untested.
+- Left for later pieces: the list under "Dedup / skipped".
 
 ## What was written (b41d51842)
 src/os/pl-os.jl: `CpuCount()::Int` (pl-os.c:381, `sysconf(_SC_NPROCESSORS_ONLN)` = 84).

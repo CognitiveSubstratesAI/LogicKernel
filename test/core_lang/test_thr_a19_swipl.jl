@@ -60,7 +60,7 @@ function _ref_cyclic(ld)::Int
     return cell
 end
 
-# the formal part of the pending exception as texts, the exception cleared (nothing: none pending); a non-atom child is "<other>"
+# the formal part of the pending exception as texts, the exception cleared (nothing: none pending); an integer child is "int:N", another non-atom child "<other>"
 function _formal(ld)::Union{Nothing, Vector{String}}
     ex = LK.PL_exception(ld, 0)
     ex == 0 && return nothing
@@ -71,7 +71,9 @@ function _formal(ld)::Union{Nothing, Vector{String}}
     else
         for i in 1:LK.nchildren(f)
             c = LK.child(f, i)
-            push!(out, LK.kind(c) === LK.SYM && !LK.is_blob(c) ? LK.sym_text(c) : "<other>")
+            push!(out,
+                LK.kind(c) === LK.SYM && !LK.is_blob(c) ? LK.sym_text(c) :
+                LK.kind(c) === LK.GND && lk_value(c) isa Integer ? "int:" * string(lk_value(c)) : "<other>")
         end
     end
     LK.PL_clear_exception(ld)
@@ -272,16 +274,16 @@ end
     @test _formal(ld) == ["type_error", "integer", "a"]
     # a negative CPU: domain_error(not_less_than_zero, -1), in first and later position
     @test LK.get_cpuset(ld, _ref_list(ld, [-1])) === nothing
-    @test _formal(ld) == ["domain_error", "not_less_than_zero", "<other>"]
+    @test _formal(ld) == ["domain_error", "not_less_than_zero", "int:-1"]
     @test LK.get_cpuset(ld, _ref_list(ld, [0, -3])) === nothing
-    @test _formal(ld) == ["domain_error", "not_less_than_zero", "<other>"]
+    @test _formal(ld) == ["domain_error", "not_less_than_zero", "int:-3"]
     # a CPU that does not exist: existence_error(cpu, N); the count itself is the first that does not
     @test LK.get_cpuset(ld, _ref_list(ld, [n])) === nothing
-    @test _formal(ld) == ["existence_error", "cpu", "<other>"]
+    @test _formal(ld) == ["existence_error", "cpu", "int:$n"]
     @test LK.get_cpuset(ld, _ref_list(ld, [100000])) === nothing
-    @test _formal(ld) == ["existence_error", "cpu", "<other>"]
+    @test _formal(ld) == ["existence_error", "cpu", "int:100000"]
     @test LK.get_cpuset(ld, _ref_list(ld, [0, 100000, -1])) === nothing
-    @test _formal(ld) == ["existence_error", "cpu", "<other>"]            # 100000 first, as swipl
+    @test _formal(ld) == ["existence_error", "cpu", "int:100000"]            # 100000 first, as swipl
     # not a list: type_error(list, foo), also as the tail; an unbound list or tail is an instantiation error
     @test LK.get_cpuset(ld, _ref_atom(ld, :foo)) === nothing
     @test _formal(ld) == ["type_error", "list", "foo"]
@@ -309,9 +311,9 @@ end
     @test LK.set_affinity(ld, _ref_list(ld, Int[])) === 22
     @test _formal(ld) == ["domain_error", "cpu_affinity", "[]"]
     @test LK.set_affinity(ld, _ref_list(ld, [n])) === 22
-    @test _formal(ld) == ["existence_error", "cpu", "<other>"]
+    @test _formal(ld) == ["existence_error", "cpu", "int:$n"]
     @test LK.set_affinity(ld, _ref_atom(ld, :foo)) === 22
     @test _formal(ld) == ["type_error", "list", "foo"]
     @test LK.set_affinity(ld, _ref_list(ld, [-1])) === 22
-    @test _formal(ld) == ["domain_error", "not_less_than_zero", "<other>"]
+    @test _formal(ld) == ["domain_error", "not_less_than_zero", "int:-1"]
 end
