@@ -906,18 +906,21 @@ const WFG_CHOICE = Int(0x08000)
 # PORT: pl-trace.c pl_trace
 # DIVERGES: the local data is an argument; the result is the `foreign_t` of the bool.
 "`trace/0` (pl-trace.c): switch the tracer on."
-pl_trace(ld::PL_local_data{T})::foreign_t where {T} =
-    tracemode(ld, true, nothing) ? FTRUE : FFALSE
+function pl_trace(ld::PL_local_data{T})::foreign_t where {T}
+    return tracemode(ld, true, nothing) ? FTRUE : FFALSE
+end
 
 # PORT: pl-trace.c pl_notrace
 "`notrace/0`'s worker (pl-trace.c): switch the tracer off."
-pl_notrace(ld::PL_local_data{T})::foreign_t where {T} =
-    tracemode(ld, false, nothing) ? FTRUE : FFALSE
+function pl_notrace(ld::PL_local_data{T})::foreign_t where {T}
+    return tracemode(ld, false, nothing) ? FTRUE : FFALSE
+end
 
 # PORT: pl-trace.c pl_tracing
 "`tracing/0` (pl-trace.c): whether the tracer is on."
-pl_tracing(ld::PL_local_data{T})::foreign_t where {T} =
-    ld.debugstatus_tracing ? FTRUE : FFALSE
+function pl_tracing(ld::PL_local_data{T})::foreign_t where {T}
+    return ld.debugstatus_tracing ? FTRUE : FFALSE
+end
 
 # PORT: pl-trace.c portPrompt
 "The text the tracer prints before a goal at port `port` (pl-trace.c); the empty text for a mask that is no single port."
@@ -1084,7 +1087,7 @@ function put_frame_port(
         portname = :choice
     elseif port == EXCEPTION_PORT
         return PL_unify_functor(ld, t, mk_sym(T, :exception), 1) &&
-            PL_unify_arg(ld, 1, t, ld.exception_term)           # PL_TERM, LD->exception.pending
+            PL_unify_arg(ld, 1, t, ld.exception_pending)        # PL_TERM, LD->exception.pending
     elseif port == CUT_CALL_PORT
         portfunc = :cut_call
     elseif port == CUT_EXIT_PORT
@@ -1099,15 +1102,16 @@ function put_frame_port(
     end
 
     f = ld.frames[frame]
-    pcn = if PC !== nothing && PC.pc != 0 && ((f.predicate::Definition{T}).flags & P_FOREIGN) == 0 &&
-            f.clause !== nothing
-        PC.pc - 1
-    else
-        0
+    pcn = 0
+    if PC !== nothing && PC.pc != 0 && f.clause !== nothing
+        if ((f.predicate::Definition{T}).flags & P_FOREIGN) == 0
+            pcn = PC.pc - 1
+        end
     end
     a = PL_new_term_ref(ld)
     PL_put_intptr(ld, a, pcn)
-    return PL_unify_functor(ld, t, mk_sym(T, portfunc::Symbol), 1) && PL_unify_arg(ld, 1, t, a)
+    PL_unify_functor(ld, t, mk_sym(T, portfunc::Symbol), 1) || return false
+    return PL_unify_arg(ld, 1, t, a)
 end
 
 # PORT: pl-trace.c put_frame_message
@@ -1119,7 +1123,12 @@ Make `t` the term `frame(Frame, Choice, Port, PC)` of a frame: its position, the
 (`foreign` for a foreign frame, the offset in the clause, else `[]`) (pl-trace.c).
 """
 function put_frame_message(
-    ld::PL_local_data{T}, t::term_t, frame::Int, bfr::Int, PC::Union{Nothing, Code{T}}, flags::Int
+    ld::PL_local_data{T},
+    t::term_t,
+    frame::Int,
+    bfr::Int,
+    PC::Union{Nothing, Code{T}},
+    flags::Int
 )::Bool where {T}
     av = PL_new_term_refs(ld, 4)
     av == 0 && return false
@@ -1258,7 +1267,9 @@ end
 # DIVERGES: `c` is the first argument's record (the C's out parameter) and `ld` the calling engine (`GET_LD`; `HAS_LD` is always true);
 # a query's `registers.pc` of position 0 is NULL.
 "Start the walk at the newest query's registers, or at the environment frame (pl-trace.c); only the calling thread's (`thread_id` unused)."
-function PL_get_context(ld::PL_local_data{T}, c::pl_context_t{T}, thread_id::Int)::Bool where {T}
+function PL_get_context(
+    ld::PL_local_data{T}, c::pl_context_t{T}, thread_id::Int
+)::Bool where {T}
     c.ld = ld
     c.qf = ld.query                                     # c->qf = LD->query
     if c.qf != 0 && ld.queries[c.qf].registers_fr != 0
@@ -1304,7 +1315,9 @@ function frameAtLevel(
         ctx = pl_context_t{T}(nothing, 0, 0, nothing)      # pl_context_t ctx
         if PL_get_context(ld, ctx, 0)
             while true
-                ctx.fr != 0 && Int(levelFrame(ld.frames[ctx.fr])) == at_depth && return ctx.fr
+                if ctx.fr != 0 && Int(levelFrame(ld.frames[ctx.fr])) == at_depth
+                    return ctx.fr
+                end
                 PL_step_context(ld, ctx) || break
             end
             if interactive
