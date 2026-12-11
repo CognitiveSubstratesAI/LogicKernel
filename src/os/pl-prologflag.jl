@@ -990,12 +990,14 @@ function getOccursCheckMask(
 end
 
 # PORT: pl-prologflag.c setOccursCheck
-# DIVERGES: no `updateAlerted`: the kernel's unify reads the field directly.
-"Set the `occurs_check` flag from the atom `a` (pl-prologflag.c)."
+# DIVERGES: the local data `ld` is an argument (upstream's `GET_LD`). Since VMIC1 it runs `updateAlerted`, which refreshes
+# `LD->slow_unify` (src/pl-wam.jl).
+"Set the `occurs_check` flag from the atom `a` and refresh `ld.slow_unify` (pl-prologflag.c)."
 function setOccursCheck(ld::PL_local_data{T}, a::T)::Bool where {T}
     v = getOccursCheckMask(ld, a)
-    if v !== nothing
+    if v !== nothing                                # if ( getOccursCheckMask(a, &LD->prolog_flag.occurs_check) )
         ld.prolog_flag_occurs_check = v
+        updateAlerted(ld)                           # { updateAlerted(LD);
         return true
     end
     return PL_error(ld, ERR_DOMAIN, mk_sym(T, :occurs_check), _flag_atom_ref(ld, a))
