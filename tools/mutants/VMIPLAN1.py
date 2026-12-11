@@ -1,7 +1,8 @@
 # ORIGINAL: VMIPLAN1 piece A's mutant list (VMIA1/VMIA2) — no swipl-devel counterpart.
 # tools/mutants/VMIPLAN1.py — the mutation battery of piece A of lk-channel evidence/VMIPLAN1/plan.md: the `vmi_builtin=false`
 # branches of pl-vmi.c (swipl-devel 18168e629eab) B_EQ_VV, B_EQ_VC, B_NEQ_VV, B_NEQ_VC, debug_eq_vv, debug_neq_vv, I_FAIL, I_TRUE,
-# C_FASTCOND, A_ADD_FC, and arg3_fast's flag test (B_ARG_CF/VF). Run ONCE, in CI (.github/workflows/mutation.yml). Format:
+# C_FASTCOND, A_ADD_FC, and arg3_fast's flag test (B_ARG_CF/VF); since VMIB1 piece B's I_VAR, I_NONVAR, TYPE_TEST (I_INTEGER ..
+# I_CALLABLE) and debug_pred1 (m13-m25). Run ONCE, in CI (.github/workflows/mutation.yml). Format:
 # tools/mutate_drive.py's: `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent`, and `targets`.
 # Killed by test/core_lang/test_vmiplan1_swipl.jl (rows named in each id's KILL: inf_* count the inferences the flag-off call adds,
 # g_*/o_* run one goal with the flag true/false, g_d*/o_d* read the depth a called predicate's frame reaches).
@@ -11,7 +12,11 @@
 # arguments gives the same answer: equivalent); m08 negates the constant; m09 passes B to is/2 instead of A's fresh variable (a
 # dropped `globaliseFirstVar` leaves a stale slot word, as m02); m11 replaces I_TRUE's flag test (one site per mutant).
 # HANG WATCH (read, not run): m01 and m06 change every call of their instruction while the flag is TRUE (m01) or false (m06); each
-# called predicate is a foreign one (==/2, fail/0), so the run ends with a verdict.
+# called predicate is a foreign one (==/2, fail/0), so the run ends with a verdict. Piece B: m13/m18 call var/1 / nonvar/1 for every
+# I_VAR / I_NONVAR while the flag is TRUE, m22 integer/1 for every TYPE_TEST while it is false; all foreign, each call ends.
+# Piece B leaves out I_RATIONAL's name swapped for integer (no rational that is not an integer among the rows: the reader's
+# rational syntax is not exercised here) and a wrong source slot in debug_pred1 (a frame header word read as an argument: an
+# internal error, not a verdict, as m02's reason).
 # TARGETS (audit D-0238): every test file that runs the mutated code with the flag false (it sets `vmi_builtin`, calls debug/0,
 # sets the `debug` flag or calls `debugmode`) or, for m01/m12, with it true over clauses holding ==/arg/3 goals.
 TS = ["test/core_lang/test_vmiplan1_swipl.jl"]
@@ -31,6 +36,10 @@ TARGETS = TS + TFLAG + TBODY   # the baseline's (mutate_ci.py plan reads TARGETS
 W = "src/pl-wam.jl"
 FLAG = "if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))\n"
 ARGP0 = "        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)    # ARGP = argFrameP(lTop, 0)\n"
+TTP = "tt_p = varFrameP(ld.frames[FR].base, Int(PCc[PC]))   # Word p = varFrameP(FR, (int)*PC++)\n"
+IVAR = "    @label I_VAR\n    " + TTP + "    PC += 1\n    "
+INONVAR = "    @label I_NONVAR\n    " + TTP + "    PC += 1\n    "
+TTEST = "            " + TTP + "            PC += 1\n            "
 MUTANTS = [
     dict(id="VMIPLAN1-m01 B_EQ_VV: the flag test inverted, ==/2 called with the flag true (KILL inf_vb01, o_xeqvv, every == row)",
          file=W, targets=ON,
@@ -80,4 +89,57 @@ MUTANTS = [
          file=W, targets=ON,
          old="if a3_k == DU_WORD && _is_gcompound(a3_w) && truePrologFlag(ld, PLFLAG_VMI_BUILTIN)",
          new="if a3_k == DU_WORD && _is_gcompound(a3_w)"),
+    # ---- piece B (VMIB1): I_VAR, I_NONVAR, TYPE_TEST, debug_pred1
+    dict(id="VMIPLAN1-m13 I_VAR: the flag test inverted, var/1 called with the flag true (KILL inf_vb05, inf_vf05, g_dvar10)",
+         file=W, targets=ON,
+         old=IVAR + FLAG,
+         new=IVAR + FLAG.replace("if !truePrologFlag", "if truePrologFlag")),
+    dict(id="VMIPLAN1-m14 I_VAR: the flag-off branch never taken, no var/1 call (KILL inf_vb05, inf_vf05, o_dvar10, o_dvar1)",
+         file=W, targets=OFF,
+         old=IVAR + FLAG,
+         new=IVAR + "if false\n"),
+    dict(id="VMIPLAN1-m15 I_VAR: the flag-off branch calls nonvar/1 (KILL o_tvar, o_xvcond, o_xfv, o_xattv)",
+         file=W, targets=OFF,
+         old="        dp1_f = :var                                # VMH_GOTO(debug_pred1, FUNCTOR_var1, p)",
+         new="        dp1_f = :nonvar"),
+    dict(id="VMIPLAN1-m16 I_NONVAR: the flag-off branch calls var/1 (KILL o_tnonvar, o_vr04)",
+         file=W, targets=OFF,
+         old="        dp1_f = :nonvar                             # VMH_GOTO(debug_pred1, FUNCTOR_nonvar1, p)",
+         new="        dp1_f = :var"),
+    dict(id="VMIPLAN1-m17 I_NONVAR: the flag-off branch never taken, no nonvar/1 call (KILL inf_vb06, inf_vf06)",
+         file=W, targets=OFF,
+         old=INONVAR + FLAG,
+         new=INONVAR + "if false\n"),
+    dict(id="VMIPLAN1-m18 I_NONVAR: the flag test inverted, nonvar/1 called with the flag true (KILL inf_vb06, inf_vf06)",
+         file=W, targets=ON,
+         old=INONVAR + FLAG,
+         new=INONVAR + FLAG.replace("if !truePrologFlag", "if truePrologFlag")),
+    dict(id="VMIPLAN1-m19 debug_pred1: setNextFrameFlags omitted, the called type test's frame keeps a stale level (KILL o_dint10, o_dvar10, o_dcall1)",
+         file=W, targets=OFF,
+         old="    setNextFrameFlags(ld.frames[NFR], ld.frames[FR])\n    DEF = lookupProcedure(mk_sym(T, dp1_f), 1, MODULE_system(gd)).definition",
+         new="    DEF = lookupProcedure(mk_sym(T, dp1_f), 1, MODULE_system(gd)).definition"),
+    dict(id="VMIPLAN1-m20 debug_pred1: the predicate looked up with arity 0 (KILL every o_t* row, inf_vb05-vb15)",
+         file=W, targets=OFF,
+         old="lookupProcedure(mk_sym(T, dp1_f), 1, MODULE_system(gd))",
+         new="lookupProcedure(mk_sym(T, dp1_f), 0, MODULE_system(gd))"),
+    dict(id="VMIPLAN1-m21 TYPE_TEST: the flag-off branch never taken, the nine tests inline (KILL inf_vb07-vb15, inf_vf07, o_dint10, o_dint1)",
+         file=W, targets=OFF,
+         old=TTEST + FLAG,
+         new=TTEST + "if false\n"),
+    dict(id="VMIPLAN1-m22 TYPE_TEST: the functor argument ignored, integer/1 called for every test (KILL o_tfloat, o_tatom, o_tstring, o_tcallable)",
+         file=W, targets=OFF,
+         old="                dp1_f = $functor                            # VMH_GOTO(debug_pred1, functor, p)",
+         new="                dp1_f = :integer"),
+    dict(id="VMIPLAN1-m23 I_CALLABLE: the flag-off branch calls compound/1 (KILL o_tcallable)",
+         file=W, targets=OFF,
+         old="@TYPE_TEST(:callable, PL_is_callable)",
+         new="@TYPE_TEST(:compound, PL_is_callable)"),
+    dict(id="VMIPLAN1-m24 I_FLOAT: the flag-off branch calls number/1 (KILL o_tfloat)",
+         file=W, targets=OFF,
+         old="@TYPE_TEST(:float, PL_is_float)",
+         new="@TYPE_TEST(:number, PL_is_float)"),
+    dict(id="VMIPLAN1-m25 I_STRING: the flag-off branch calls atom/1 (KILL o_tstring, inf_vb13 stays 1: the answer row decides)",
+         file=W, targets=OFF,
+         old="@TYPE_TEST(:string, PL_is_string)",
+         new="@TYPE_TEST(:atom, PL_is_string)"),
 ]

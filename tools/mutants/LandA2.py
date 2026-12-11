@@ -61,8 +61,8 @@ MUTANTS = [
     # I_ATOM (pl-vmi.c TYPE_TEST(isTextAtom))
     dict(id="LA9 I_ATOM tests atomic", file=WAM,
          targets=["test/foreign/test_typetests_swipl.jl"],
-         old="    @TYPE_TEST(PL_is_atom)                              # TYPE_TEST(…, isTextAtom)\n",
-         new="    @TYPE_TEST(PL_is_atomic)                            # TYPE_TEST(…, isTextAtom)\n"),
+         old="    @TYPE_TEST(:atom, PL_is_atom)                       # TYPE_TEST(FUNCTOR_atom1, isTextAtom)\n",
+         new="    @TYPE_TEST(:atom, PL_is_atomic)                     # TYPE_TEST(FUNCTOR_atom1, isTextAtom)\n"),
     # op_name (pl-read.c 4646): a `[...]` block is named `[]`
     dict(id="LA10 a list block keeps the name '[|]'", file="src/pl-read.jl",
          targets=["test/core_text/test_read_term_swipl.jl"],
