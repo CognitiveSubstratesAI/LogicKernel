@@ -1,14 +1,15 @@
 # ORIGINAL: VMIA2's gate (piece A of lk-channel evidence/VMIPLAN1/plan.md; promoted from evidence/VMIPLAN1/test_vmiplan1_swipl.jl.draft) — the
 # `vmi_builtin=false` branches of pl-vmi.c at swipl-devel 18168e629eab against swipl 10.1.20: B_EQ_VV, B_EQ_VC, B_NEQ_VV, B_NEQ_VC and
 # their helpers debug_eq_vv, debug_neq_vv, I_FAIL, I_TRUE, C_FASTCOND, A_ADD_FC (and B_ARG_CF's arg3_fast, whose rows are in
-# test_arg_body_swipl.jl too). With the flag false each instruction CALLS the predicate (a frame, hence more inferences):
+# test_arg_body_swipl.jl too); since VMIB1 (piece B) the type tests I_VAR, I_NONVAR, I_INTEGER .. I_CALLABLE and their helper debug_pred1. With the flag false each instruction CALLS the predicate (a frame, hence more inferences):
 #   * A PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` run IN ORDER in one database, on the harness of
 #     test/core_lang/test_arg_body_swipl.jl: `inf_*` rows count the extra inferences with the flag false over the `true` baseline
 #     (`vi_infr`), `g_*`/`o_*` pairs run one goal with the flag true and false (`vi_off`), the answer or the whole error term.
 #   * Every answer line is swipl's, PINNED (swipl 10.1.20, this program and driver, 2026-12-11; VMIA2); with `swipl` on PATH the live
-#     answers are compared with the pins too.
+#     answers are compared with the pins too. Piece B's rows (VMIB1, the same swipl, two runs byte-identical, 2026-12-11) follow
+#     piece A's.
 #   * UNVERIFIED on the kernel: the gate decides (a mismatch is traced to its upstream cause, not re-pinned).
-#   * The type-test rows (I_VAR .. I_CALLABLE, piece B) and `LD->slow_unify` (piece C) are `@test_skip` rows below.
+#   * `LD->slow_unify` (piece C) is a `@test_skip` row below.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -47,7 +48,7 @@ enc(T) :- enc(T, [], _).
 enc(V, S0, S) :- var(V), !, ( vidx(S0, V, 0, I) -> S = S0 ; length(S0, I), append(S0, [V], S) ), format("V~w", [I]).
 enc(T, S, S) :- T == [], !, write('[]').
 enc(T, S, S) :- atom(T), !, write(T).
-enc(T, S, S) :- string(T), !, format("s\"~w\"", [T]).
+enc(T, S, S) :- string(T), !, write('s"'), write(T), write('"').
 enc(T, S, S) :- integer(T), !, format("~w", [T]).
 enc(T, S, S) :- float(T), !, format("~w", [T]).
 enc(T, S0, S) :- compound_name_arity(T, N, A),
@@ -106,6 +107,20 @@ t_neqf(X, Y) :- X \== Y, !.
 t_neqf(_, _) :- fail.
 t_cutcall(X) :- t_eq_vv(X, a), !.
 t_cutcall(_).
+t_int(X) :- integer(X).
+t_rational(X) :- rational(X).
+t_float(X) :- float(X).
+t_number(X) :- number(X).
+t_atomic(X) :- atomic(X).
+t_atom(X) :- atom(X).
+t_string(X) :- string(X).
+t_compound(X) :- compound(X).
+t_callable(X) :- callable(X).
+t_tcond(X, R) :- ( integer(X) -> R = i ; R = n ).
+t_vcond(X, R) :- ( var(X) -> R = v ; R = n ).
+t_fv(R) :- var(X), R = X.
+t_attv(R) :- put_attr(X, vi, 1), ( var(X) -> R = yes ; R = no ).
+vi_vals([_, a, 1, 2.5, "s", f(x), [], 144115188075855872, g(_)]).
 :- set_prolog_flag(optimise, true).
 to_isadd(X, Y) :- Z is X + 1, Y = Z.
 to_isadd2(X, Y) :- Z is X + 2, Z > 0, Y = Z.
@@ -131,7 +146,9 @@ vi_out(G, R) :- catch(( call(G) -> R = true ; R = false ), E, R = ex(E)).
 
 # (id, goal), run IN ORDER. inf_vbNN: the draft's _VB rows of piece A (the count over the `true` baseline);
 # g_vrNN / o_vrNN: the draft's _VR rows with the flag true / false; g_x* / o_x*: answers the flag-off calls must keep
-# (the result of the called ==/2, \==/2, is/2, a cut after a called predicate).
+# (the result of the called ==/2, \==/2, is/2, a cut after a called predicate). Piece B (VMIB1): inf_vb05-vb15 (each type test
+# succeeding), inf_vf* (failing), inf_vt* (a type test as a fast condition: C_IFTHENELSE with the flag false); g_t*/o_t* each
+# type test over `vi_vals/1`; g_x*/o_x* a type test as a condition, on a first variable, on an attributed variable; g_d*/o_d* depth.
 const _VI_CASES = [
     ("inf_vb01", raw"vi_infr(t_eq_vv(a, a), R)"),
     ("inf_vb02", raw"vi_infr(t_eq_vc(a), R)"),
@@ -231,6 +248,65 @@ const _VI_CASES = [
     ("o_dadd10", raw"vi_off(call_with_depth_limit(to_isadd(1, _), 10, R))"),
     ("g_dadd1", raw"call_with_depth_limit(to_isadd(1, _), 1, R)"),
     ("o_dadd1", raw"vi_off(call_with_depth_limit(to_isadd(1, _), 1, R))"),
+    ("inf_vb05", raw"vi_infr(t_var(_), R)"),
+    ("inf_vb06", raw"vi_infr(t_nonvar(a), R)"),
+    ("inf_vb07", raw"vi_infr(t_int(1), R)"),
+    ("inf_vb08", raw"vi_infr(t_rational(1), R)"),
+    ("inf_vb09", raw"vi_infr(t_float(1.5), R)"),
+    ("inf_vb10", raw"vi_infr(t_number(1), R)"),
+    ("inf_vb11", raw"vi_infr(t_atomic(a), R)"),
+    ("inf_vb12", raw"vi_infr(t_atom(a), R)"),
+    ("inf_vb13", raw"vi_infr(t_string(\"s\"), R)"),
+    ("inf_vb14", raw"vi_infr(t_compound(f(x)), R)"),
+    ("inf_vb15", raw"vi_infr(t_callable(a), R)"),
+    ("inf_vf05", raw"vi_infr(t_var(a), R)"),
+    ("inf_vf06", raw"vi_infr(t_nonvar(_), R)"),
+    ("inf_vf07", raw"vi_infr(t_int(a), R)"),
+    ("inf_vf14", raw"vi_infr(t_compound(a), R)"),
+    ("inf_vt01", raw"vi_infr(t_tcond(1, _), R)"),
+    ("inf_vt02", raw"vi_infr(t_tcond(a, _), R)"),
+    ("inf_vt03", raw"vi_infr(t_vcond(_, _), R)"),
+    ("inf_vt04", raw"vi_infr(t_vcond(a, _), R)"),
+    ("g_tvar", raw"findall(X, (vi_vals(L), member(X, L), t_var(X)), R)"),
+    ("o_tvar", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_var(X)), R))"),
+    ("g_tnonvar", raw"findall(X, (vi_vals(L), member(X, L), t_nonvar(X)), R)"),
+    ("o_tnonvar", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_nonvar(X)), R))"),
+    ("g_tint", raw"findall(X, (vi_vals(L), member(X, L), t_int(X)), R)"),
+    ("o_tint", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_int(X)), R))"),
+    ("g_trational", raw"findall(X, (vi_vals(L), member(X, L), t_rational(X)), R)"),
+    ("o_trational", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_rational(X)), R))"),
+    ("g_tfloat", raw"findall(X, (vi_vals(L), member(X, L), t_float(X)), R)"),
+    ("o_tfloat", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_float(X)), R))"),
+    ("g_tnumber", raw"findall(X, (vi_vals(L), member(X, L), t_number(X)), R)"),
+    ("o_tnumber", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_number(X)), R))"),
+    ("g_tatomic", raw"findall(X, (vi_vals(L), member(X, L), t_atomic(X)), R)"),
+    ("o_tatomic", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_atomic(X)), R))"),
+    ("g_tatom", raw"findall(X, (vi_vals(L), member(X, L), t_atom(X)), R)"),
+    ("o_tatom", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_atom(X)), R))"),
+    ("g_tstring", raw"findall(X, (vi_vals(L), member(X, L), t_string(X)), R)"),
+    ("o_tstring", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_string(X)), R))"),
+    ("g_tcompound", raw"findall(X, (vi_vals(L), member(X, L), t_compound(X)), R)"),
+    ("o_tcompound", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_compound(X)), R))"),
+    ("g_tcallable", raw"findall(X, (vi_vals(L), member(X, L), t_callable(X)), R)"),
+    ("o_tcallable", raw"vi_off(findall(X, (vi_vals(L), member(X, L), t_callable(X)), R))"),
+    ("g_xtcond", raw"findall(X-W, (member(X, [1, a, _]), t_tcond(X, W)), R)"),
+    ("o_xtcond", raw"vi_off(findall(X-W, (member(X, [1, a, _]), t_tcond(X, W)), R))"),
+    ("g_xvcond", raw"findall(W, (member(X, [_, a]), t_vcond(X, W)), R)"),
+    ("o_xvcond", raw"vi_off(findall(W, (member(X, [_, a]), t_vcond(X, W)), R))"),
+    ("g_xfv", raw"t_fv(R)"),
+    ("o_xfv", raw"vi_off(t_fv(R))"),
+    ("g_xattv", raw"t_attv(R)"),
+    ("o_xattv", raw"vi_off(t_attv(R))"),
+    ("g_dint10", raw"call_with_depth_limit(t_int(1), 10, R)"),
+    ("o_dint10", raw"vi_off(call_with_depth_limit(t_int(1), 10, R))"),
+    ("g_dint1", raw"call_with_depth_limit(t_int(1), 1, R)"),
+    ("o_dint1", raw"vi_off(call_with_depth_limit(t_int(1), 1, R))"),
+    ("g_dvar10", raw"call_with_depth_limit(t_var(_), 10, R)"),
+    ("o_dvar10", raw"vi_off(call_with_depth_limit(t_var(_), 10, R))"),
+    ("g_dvar1", raw"call_with_depth_limit(t_var(_), 1, R)"),
+    ("o_dvar1", raw"vi_off(call_with_depth_limit(t_var(_), 1, R))"),
+    ("g_dcall1", raw"call_with_depth_limit(t_callable(a), 1, R)"),
+    ("o_dcall1", raw"vi_off(call_with_depth_limit(t_callable(a), 1, R))"),
     ("flag_on", raw"current_prolog_flag(vmi_builtin, R)")
 ]
 
@@ -317,6 +393,65 @@ const _VI_PINNED = [
     raw"t_o_dadd10 t_o_dadd10(2)",
     raw"t_g_dadd1 t_g_dadd1(1)",
     raw"t_o_dadd1 t_o_dadd1(depth_limit_exceeded)",
+    raw"t_inf_vb05 t_inf_vb05(1)",
+    raw"t_inf_vb06 t_inf_vb06(1)",
+    raw"t_inf_vb07 t_inf_vb07(1)",
+    raw"t_inf_vb08 t_inf_vb08(1)",
+    raw"t_inf_vb09 t_inf_vb09(1)",
+    raw"t_inf_vb10 t_inf_vb10(1)",
+    raw"t_inf_vb11 t_inf_vb11(1)",
+    raw"t_inf_vb12 t_inf_vb12(1)",
+    raw"t_inf_vb13 t_inf_vb13(1)",
+    raw"t_inf_vb14 t_inf_vb14(1)",
+    raw"t_inf_vb15 t_inf_vb15(1)",
+    raw"t_inf_vf05 t_inf_vf05(1)",
+    raw"t_inf_vf06 t_inf_vf06(1)",
+    raw"t_inf_vf07 t_inf_vf07(1)",
+    raw"t_inf_vf14 t_inf_vf14(1)",
+    raw"t_inf_vt01 t_inf_vt01(1)",
+    raw"t_inf_vt02 t_inf_vt02(2)",
+    raw"t_inf_vt03 t_inf_vt03(1)",
+    raw"t_inf_vt04 t_inf_vt04(2)",
+    raw"t_g_tvar t_g_tvar([|](V0,[]))",
+    raw"t_o_tvar t_o_tvar([|](V0,[]))",
+    raw"t_g_tnonvar t_g_tnonvar([|](a,[|](1,[|](2.5,[|](s\"s\",[|](f(x),[|]([],[|](144115188075855872,[|](g(V0),[])))))))))",
+    raw"t_o_tnonvar t_o_tnonvar([|](a,[|](1,[|](2.5,[|](s\"s\",[|](f(x),[|]([],[|](144115188075855872,[|](g(V0),[])))))))))",
+    raw"t_g_tint t_g_tint([|](1,[|](144115188075855872,[])))",
+    raw"t_o_tint t_o_tint([|](1,[|](144115188075855872,[])))",
+    raw"t_g_trational t_g_trational([|](1,[|](144115188075855872,[])))",
+    raw"t_o_trational t_o_trational([|](1,[|](144115188075855872,[])))",
+    raw"t_g_tfloat t_g_tfloat([|](2.5,[]))",
+    raw"t_o_tfloat t_o_tfloat([|](2.5,[]))",
+    raw"t_g_tnumber t_g_tnumber([|](1,[|](2.5,[|](144115188075855872,[]))))",
+    raw"t_o_tnumber t_o_tnumber([|](1,[|](2.5,[|](144115188075855872,[]))))",
+    raw"t_g_tatomic t_g_tatomic([|](a,[|](1,[|](2.5,[|](s\"s\",[|]([],[|](144115188075855872,[])))))))",
+    raw"t_o_tatomic t_o_tatomic([|](a,[|](1,[|](2.5,[|](s\"s\",[|]([],[|](144115188075855872,[])))))))",
+    raw"t_g_tatom t_g_tatom([|](a,[]))",
+    raw"t_o_tatom t_o_tatom([|](a,[]))",
+    raw"t_g_tstring t_g_tstring([|](s\"s\",[]))",
+    raw"t_o_tstring t_o_tstring([|](s\"s\",[]))",
+    raw"t_g_tcompound t_g_tcompound([|](f(x),[|](g(V0),[])))",
+    raw"t_o_tcompound t_o_tcompound([|](f(x),[|](g(V0),[])))",
+    raw"t_g_tcallable t_g_tcallable([|](a,[|](f(x),[|](g(V0),[]))))",
+    raw"t_o_tcallable t_o_tcallable([|](a,[|](f(x),[|](g(V0),[]))))",
+    raw"t_g_xtcond t_g_xtcond([|](-(1,i),[|](-(a,n),[|](-(V0,n),[]))))",
+    raw"t_o_xtcond t_o_xtcond([|](-(1,i),[|](-(a,n),[|](-(V0,n),[]))))",
+    raw"t_g_xvcond t_g_xvcond([|](v,[|](n,[])))",
+    raw"t_o_xvcond t_o_xvcond([|](v,[|](n,[])))",
+    raw"t_g_xfv t_g_xfv(V0)",
+    raw"t_o_xfv t_o_xfv(V0)",
+    raw"t_g_xattv t_g_xattv(yes)",
+    raw"t_o_xattv t_o_xattv(yes)",
+    raw"t_g_dint10 t_g_dint10(1)",
+    raw"t_o_dint10 t_o_dint10(2)",
+    raw"t_g_dint1 t_g_dint1(1)",
+    raw"t_o_dint1 t_o_dint1(depth_limit_exceeded)",
+    raw"t_g_dvar10 t_g_dvar10(1)",
+    raw"t_o_dvar10 t_o_dvar10(2)",
+    raw"t_g_dvar1 t_g_dvar1(1)",
+    raw"t_o_dvar1 t_o_dvar1(depth_limit_exceeded)",
+    raw"t_g_dcall1 t_g_dcall1(1)",
+    raw"t_o_dcall1 t_o_dcall1(depth_limit_exceeded)",
     raw"t_flag_on t_flag_on(true)"
 ]
 
@@ -381,7 +516,7 @@ function _vi_pin(id::String)::String
     return split(l, ' '; limit=2)[2]
 end
 
-@testset "vmi_builtin=false: the calling branches as swipl's (B_EQ_*, B_NEQ_*, I_FAIL, I_TRUE, C_FASTCOND, A_ADD_FC; VMIA2)" begin
+@testset "vmi_builtin=false: the calling branches as swipl's (B_EQ_*, B_NEQ_*, I_FAIL, I_TRUE, C_FASTCOND, A_ADD_FC; VMIA2; the type tests, VMIB1)" begin
     f, names = _vi_file()
     kl = _vi_kernel(f, names)
     @test length(kl) == length(_VI_PINNED)
@@ -394,7 +529,7 @@ end
         parse(Int, match(r"\((-?\d+)\)$", _vi_pin(id))[1]) for
         (id, _) in _VI_CASES if startswith(id, "inf_")
     ]
-    @test length(infs) == 16 && count(>(0), infs) >= 10 && count(==(0), infs) >= 4
+    @test length(infs) == 35 && count(>(0), infs) >= 29 && count(==(0), infs) >= 4
     # the g_* and o_* rows of one goal give ONE answer, but for vr08 (the error context: A_ADD_FC names the clause's predicate,
     # the called is/2 names system:(is)/2) and the g_d* depth rows (the called predicate's frame is one level deeper: the
     # level `setNextFrameFlags` gives it)
@@ -412,13 +547,27 @@ end
             ndiff += !same
         end
     end
-    @test ndiff == 1 && ndepth == 10
+    @test ndiff == 1 && ndepth == 15
 end
 
-# ---- piece B (the type tests I_VAR .. I_CALLABLE call their predicate with the flag false: `debug_pred1`) and piece C (`LD->slow_unify`
-# refreshed by debug/0): the draft's rows vb05-vb15 and su01-su04 (evidence/VMIPLAN1/test_vmiplan1_swipl.jl.draft).
-@testset "vmi_builtin=false: the type tests and slow_unify (pieces B and C)" begin
-    @test_skip "VMIPLAN1-B: rows vb05-vb15 (each +1 inference with the flag false), when TYPE_TEST's debug_pred1 branch is coded"
+# ---- piece B (VMIB1: the type tests I_VAR .. I_CALLABLE call their predicate with the flag false, `debug_pred1`): the shape of its
+# pinned rows (the kernel's lines are compared above); piece C (`LD->slow_unify` refreshed by debug/0) stays a skip row.
+@testset "vmi_builtin=false: the type tests (piece B, VMIB1) and slow_unify (piece C)" begin
+    _n(id) = parse(Int, match(r"\((-?\d+)\)$", _vi_pin(id))[1])
+    # each of the eleven type tests is ONE more inference with the flag false (a called predicate), failing or not
+    tb = ["inf_vb$(lpad(i, 2, '0'))" for i in 5:15]
+    @test length(tb) == 11 && all(id -> _n(id) == 1, tb)
+    @test all(id -> _n(id) == 1, ["inf_vf05", "inf_vf06", "inf_vf07", "inf_vf14"])
+    # a type test as the condition of `->`: C_FASTCOND becomes C_IFTHENELSE; one inference when it holds, two when it fails
+    @test (_n("inf_vt01"), _n("inf_vt02"), _n("inf_vt03"), _n("inf_vt04")) == (1, 2, 1, 2)
+    # the answers of each type test over `vi_vals/1` are one list with the flag on and off, and no list is empty
+    ts = [id[3:end] for (id, _) in _VI_CASES if startswith(id, "g_t")]
+    @test length(ts) == 11
+    for t in ts
+        g = replace(_vi_pin("g_" * t), "t_g_" => "t_")
+        @test g == replace(_vi_pin("o_" * t), "t_o_" => "t_")
+        @test occursin("[|](", g)
+    end
     @test_skip "VMIPLAN1-C: rows su01-su04 (debug/0 turns a body `=` into a call of =/2), when `_slow_unify` is the cached field"
 end
 

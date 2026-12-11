@@ -8360,7 +8360,7 @@ const DISPATCH_EXEMPT = (
         (LK.var"@LOAD_REGISTERS", Tuple{LineNumberNode, Module, Any}) => "a macro (pl-wam.c LOAD_REGISTERS): it builds Exprs at load time; its expansion runs in PL_next_solution_guarded, which is checked, and its work is _load_registers!, which is checked"
     ),
     (
-        (LK.var"@TYPE_TEST", Tuple{LineNumberNode, Module, Any}) => "a macro (pl-vmi.c TYPE_TEST): it builds Exprs at load time; its expansion runs in PL_next_solution_guarded, which is checked, and its tests (PL_is_integer … PL_is_callable, f3b-5b) are checked"
+        (LK.var"@TYPE_TEST", Tuple{LineNumberNode, Module, Any, Any}) => "a macro (pl-vmi.c TYPE_TEST, its functor and test; VMIB1): it builds Exprs at load time; its expansion runs in PL_next_solution_guarded, which is checked, and its tests (PL_is_integer … PL_is_callable, f3b-5b) are checked"
     ),
     (
         (LK.var"@FASTCOND_FAILED", Tuple{LineNumberNode, Module}) => "a macro (pl-vmi.c FASTCOND_FAILED): it builds Exprs at load time; its expansion runs in PL_next_solution_guarded, which is checked"
