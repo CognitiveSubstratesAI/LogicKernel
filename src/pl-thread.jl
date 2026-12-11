@@ -26,7 +26,7 @@
 # Since THR-T4 the queue table (`gd.thread.queue_table`, `QueueFreeHook`, `unlocked_message_queue_create`, `get_message_queue_unlocked`, `get_message_queue`, `release_message_queue`, `unify_queue`, the message-queue blob) and the queue half of `aliasThread!`'s taken-name test.
 # Since THR-T5 the deadline options (`timeout_options`, `DBL_MAX`, `process_deadline_options`).
 # Since THR-T6 the message wrappers and predicates (`thread_send_message`, `thread_get_message`, `peek_message`, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_create/1,2, message_queue_destroy/1) and `PL_predicates_from_thread` at the end of the file.
-# Since THR-A3 the thread status and the property functions of thread_property/2: `is_alive`, `threadName`, `symbol_alias`, `unify_thread_status`, `unify_engine_status` and the `thread_*_property` functions (the predicate, `tprop_list` and its enumeration are not ported yet; `PL_thread_info` holds `return_value`).
+# Since THR-A3 the thread status and the property functions of thread_property/2: `is_alive`, `threadName`, `symbol_alias`, `unify_thread_status`, `unify_engine_status` and the `thread_*_property` functions (`PL_thread_info` holds `return_value`). Since THR-A4: `tid` and `system_thread_id`/`thread_tid_property`, `tprop_list`, `advance_state`, `_thread_get_prop_def`, `thread_property/2` and `is_thread/1` (not registered in `PL_predicates_from_thread`).
 
 # PORT: pl-thread.c cgcActivatePredicate
 "Record that `def` is accessed in generation `gen`, if it is dirty (pl-thread.c)."
@@ -133,7 +133,7 @@ end
 # the database and holds no local data (`thread_data` is `nothing`: see `PL_thread_info`); `ld.thread_info` names it. The message queue,
 # `init_predicate_references`, `thread_cputime`, the index mutexes, `initMutexes` and `pthread_atfork` of upstream's body are the
 # rows of later steps or are covered elsewhere (the lock table is `new_PL_mutexes`; `threads_created` starts at 1 in the
-# constructor of the database). `has_tid` is true (`set_system_thread_id`). The alias is entered without the taken-name test: the table is empty.
+# constructor of the database). `has_tid` and `tid` are set by `set_system_thread_id` (the thread that makes the database). The alias is entered without the taken-name test: the table is empty.
 "Make thread 1, the main thread: a record with status RUNNING in `gd.thread`, alias `main`; does nothing a second time (pl-thread.c)."
 function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
     PL_LOCK(gd, L_THREAD)
@@ -143,9 +143,10 @@ function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
         return nothing
     end
     info = PL_thread_info{T}(
-        1, 1, false, true, true, false, 0, PL_THREAD_RUNNING, nothing, nothing, nothing,
+        1, 1, false, true, false, false, 0, PL_THREAD_RUNNING, 0, nothing, nothing, nothing,
         nothing
-    )                                               # pl_tid = 1; open_count = 1; debug = true; status = PL_THREAD_RUNNING; has_tid
+    )                                               # pl_tid = 1; open_count = 1; debug = true; status = PL_THREAD_RUNNING
+    set_system_thread_id(info)                      # set_system_thread_id(info): has_tid and the OS thread id
     ts.infos[1] = info                              # GD->thread.threads[1] = info
     ts.highest_allocated = 1
     ts.highest_id = 1
@@ -171,7 +172,7 @@ function alloc_thread(gd::PL_global_data{T})::PL_thread_info{T} where {T}
     i > ts.peak_id && (ts.peak_id = i)
     @assert length(ts.infos) == i - 1 "alloc_thread: slot $i is taken"
     info = PL_thread_info{T}(
-        i, 0, false, true, false, false, 0, PL_THREAD_RESERVED, ld, nothing, nothing,
+        i, 0, false, true, false, false, 0, PL_THREAD_RESERVED, 0, ld, nothing, nothing,
         nothing
     )                                               # info->status = PL_THREAD_RESERVED; info->debug = true; info->thread_data = ld
     push!(ts.infos, info)                           # GD->thread.threads[i] = info
@@ -588,14 +589,29 @@ end
 "The engine the calling task is attached to, or `nothing` (pl-thread.c)."
 PL_current_engine()::Union{Nothing, AbstractLocalData} = GLOBAL_LD()
 
+# ORIGINAL: the C library's `gettid()` (upstream: `syscall(__NR_gettid)`, or `gettid()` where the C library has it: HAVE_GETTID_FUNCTION).
+"The OS id of the calling thread, the C library's `gettid`."
+_os_gettid()::Int = Int(ccall((:gettid, LIBC), Cint, ()))
+
 # PORT: pl-thread.c set_system_thread_id
-# DIVERGES: `PL_thread_info` has no `tid`, `pid`, `w32id` or `mac_tid` (the OS thread of a Julia task is not named): only `has_tid` is
-# set.
-"Mark the record `info` as running on the calling thread: `has_tid` (pl-thread.c)."
+# DIVERGES: `PL_thread_info` holds one `tid`, upstream's `pid` (see there); `info->tid = pthread_self()` and the `w32id` and `mac_tid`
+# branches are not kept. A Julia task is not tied to one OS thread: the id is that of the thread the call runs on.
+"Mark the record `info` as running on the calling OS thread: `has_tid` and its OS thread id `tid` (pl-thread.c)."
 function set_system_thread_id(info::PL_thread_info)::Nothing
     info.has_tid = true
+    info.tid = _os_gettid()                         # info->pid = gettid()
     return nothing
 end
+
+# PORT: pl-thread.c system_thread_id
+# (pl-thread.c:2040-2064 at the pin; the `O_PLMT` build: the `PID_IDENTIFIES_THREAD` branch)
+# DIVERGES: the NULL `info` of upstream (`LD->thread.info`) is the method on the engine `ld`; no `LD` gives -1 upstream (not reachable
+# here: an engine names its record).
+"The OS id of the thread of the record `info`, upstream's `info->pid` (pl-thread.c)."
+system_thread_id(info::PL_thread_info)::Int = info.tid
+
+"The OS id of the thread of the calling engine's record, `system_thread_id(NULL)` (pl-thread.c)."
+system_thread_id(ld::PL_local_data)::Int = ld.thread_info.tid
 
 # PORT: pl-thread.c detach_engine
 # DIVERGES: the OS thread identity (`tid`, `pid`, `c_stack`) is not part of `PL_thread_info`: only `has_tid` is cleared.
@@ -2637,6 +2653,217 @@ function thread_class_property(
         return PL_unify_atom(ld, prop, mk_sym(T, info.class::Symbol))
     end
     return false
+end
+
+# PORT: pl-thread.c thread_tid_property
+# (pl-thread.c:3305-3320 at the pin)
+"`thread_property(Thread, system_thread_id(Tid))`: the OS thread id of a thread that runs on an OS thread (pl-thread.c)."
+function thread_tid_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    if info.has_tid
+        tid = system_thread_id(info)
+        if tid != -1
+            return PL_unify_integer(ld, prop, tid)
+        end
+    end
+    return false
+end
+
+# PORT: pl-thread.c tprop_list
+# (pl-thread.c:3356-3369 at the pin)
+# DIVERGES: the functors' names only (arity 1 each, upstream's `FUNCTOR_id1` ... `FUNCTOR_class1`); the function of entry `i` is the
+# `i`-th of the property functions, called through `_thread_prop_call`. Entry 10, `size`, is listed (so `size(_)` is no domain error
+# and keeps its place in the enumeration) but its function is NOT ported: `sizeof_thread` and `thread_size_property` need
+# `sizeStackP` of the four stacks, `sizeof_message_queue` and `sizeof_local_definitions`, none of which is ported; the entry fails
+# (upstream answers the size of a running thread).
+"The properties of a thread, in upstream's order (pl-thread.c `tprop_list`)."
+const tprop_list = (
+    :id, :alias, :status, :detached, :debug, :debug_mode, :engine, :thread,
+    :system_thread_id, :size, :class
+)
+
+# ORIGINAL: the call `LDFUNCP(*state->p->function)(info, arg)` on the function number `fn` of `tprop_list`.
+"Run the property function number `fn` of `tprop_list` on the thread `info` and the argument `arg`."
+function _thread_prop_call(
+    ld::PL_local_data{T}, fn::Int, info::PL_thread_info{T}, arg::term_t
+)::Bool where {T}
+    fn == 1 && return thread_id_property(ld, info, arg)
+    fn == 2 && return thread_alias_property(ld, info, arg)
+    fn == 3 && return thread_status_property(ld, info, arg)
+    fn == 4 && return thread_detached_property(ld, info, arg)
+    fn == 5 && return thread_debug_property(ld, info, arg)
+    fn == 6 && return thread_debug_mode_property(ld, info, arg)
+    fn == 7 && return thread_engine_property(ld, info, arg)
+    fn == 8 && return thread_thread_property(ld, info, arg)
+    fn == 9 && return thread_tid_property(ld, info, arg)
+    fn == 10 && return false                        # thread_size_property: not ported, see `tprop_list`
+    return thread_class_property(ld, info, arg)
+end
+
+# PORT: pl-thread.c get_prop_def as _thread_get_prop_def
+# (pl-thread.c:8407-8430 at the pin)
+# DIVERGES: as `_queue_get_prop_def`: returns `(status, index)`, status 1 (found, the index in `tprop_list`), 0 (variable) or -1 (the error
+# is raised), written for `tprop_list` and the expected type `thread_property` (upstream's `ATOM_thread_property`).
+"Find the property `t` names in `tprop_list` (pl-thread.c `get_prop_def`)."
+function _thread_get_prop_def(ld::PL_local_data{T}, t::term_t)::Tuple{Int, Int} where {T}
+    na = PL_get_name_arity(ld, t)                        # PL_get_functor(t, &f)
+    if na !== nothing
+        name, arity = na
+        if arity == 1
+            for i in 1:length(tprop_list)
+                if sym_key(name) == sym_key(mk_sym(T, tprop_list[i]))
+                    return (1, i)
+                end
+            end
+        end
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :thread_property), t)
+        return (-1, 0)
+    end
+    PL_is_variable(ld, t) && return (0, 0)
+    PL_error(ld, ERR_TYPE, mk_sym(T, :thread_property), t)
+    return (-1, 0)
+end
+
+# ORIGINAL: the state of `thread_property/2` (upstream `tprop_enum`) as one `Int`: `tid` is the thread being answered, `et`
+# (`enum_threads`) and `ep` (`enum_properties`) are 0 or 1, `p` is the property index 1..11.
+"Encode the state of `thread_property/2`."
+_tpenc(tid::Int, et::Int, ep::Int, p::Int)::Int = (((tid * 2 + et) * 2 + ep) * 16) + p
+
+# ORIGINAL: the inverse of `_tpenc`: `(tid, et, ep, p)`.
+"Decode the state of `thread_property/2`."
+function _tpdec(c::Int)::NTuple{4, Int}
+    p = c & 15
+    c >>= 4
+    ep = c & 1
+    c >>= 1
+    et = c & 1
+    c >>= 1
+    return (c, et, ep, p)
+end
+
+# PORT: pl-thread.c advance_state
+# (pl-thread.c:3380-3402 at the pin)
+# DIVERGES: the state is `(tid, et, ep, p)`, see `_tpenc`; returns `(more, tid, p)`. A slot that is `nothing` (a freed record) is
+# upstream's status UNUSED. (The method of pl-rec.jl's `advance_state` is another C function of the same name, on a `recorded_state`.)
+"Step the state of `thread_property/2` to the next property, then to the next thread that is in use (pl-thread.c)."
+function advance_state(
+    ts::thread_state{T}, tid::Int, et::Int, ep::Int, p::Int
+)::Tuple{Bool, Int, Int} where {T}
+    if ep != 0
+        p += 1
+        if p <= length(tprop_list)                      # state->p->functor
+            return (true, tid, p)
+        end
+        p = 1                                           # state->p = tprop_list
+    end
+    if et != 0
+        while true
+            tid += 1
+            tid > ts.highest_id && return (false, tid, p)
+            info = ts.infos[tid]
+            if info !== nothing && info.status != PL_THREAD_UNUSED &&
+               info.status != PL_THREAD_RESERVED
+                return (true, tid, p)
+            end
+        end
+    end
+    return (false, tid, p)
+end
+
+# PORT: pl-thread.c thread_property as pl_thread_property2_va
+# (PRED_IMPL("thread_property", 2, thread_property, PL_FA_NONDETERMINISTIC), pl-thread.c:3405-3512)
+# DIVERGES: the retry state is an `Int` (`_tpenc`); there is no foreign state to free on a cut (`freeForeignState`): the state is the
+# `Int`. Thread 1 starts the enumeration as upstream does, whatever its slot holds (`nothing` is skipped, as a NULL `info`). The
+# control flow is upstream's. The predicate is NOT in `PL_predicates_from_thread` (see there).
+"`thread_property(?Thread, ?Property)`, non-deterministic: `id`, `alias`, `status`, `detached`, `debug`, `debug_mode`, `engine`, `thread`, `system_thread_id` and `class` of one thread or of every thread (pl-thread.c)."
+function pl_thread_property2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    ts = _query_gd(ld).thread
+    thread = PL__t0
+    property = PL__t0 + 1
+    ctl = PL_foreign_control(PL__ctx)
+    tid = 0
+    et = 0
+    ep = 0
+    p = 1
+
+    if ctl == FRG_FIRST_CALL
+        if PL_is_variable(ld, thread)
+            st, pidx = _thread_get_prop_def(ld, property)
+            if st == 1
+                p = pidx
+                tid = 1
+                et = 1
+            elseif st == 0
+                p = 1
+                tid = 1
+                et = 1
+                ep = 1
+            else
+                return FFALSE
+            end
+        else
+            info0 = get_thread(ld, thread, true)
+            info0 === nothing && return FFALSE
+            tid = info0.pl_tid                                   # state->tid = info->pl_tid
+            st, pidx = _thread_get_prop_def(ld, property)
+            if st == 1
+                p = pidx
+            elseif st == 0
+                p = 1
+                ep = 1
+            else
+                return FFALSE
+            end
+        end
+    elseif ctl == FRG_REDO
+        tid, et, ep, p = _tpdec(PL_foreign_context(PL__ctx))
+    elseif ctl == FRG_CUTTED
+        return FTRUE                                             # freeForeignState(state): nothing is held
+    else
+        return FFALSE
+    end
+
+    # enumerate:
+    arg = PL_new_term_ref(ld)
+    if ep == 0
+        _PL_get_arg(ld, 1, property, arg)
+    end
+
+    while true
+        info = ts.infos[tid]
+        if info !== nothing && _thread_prop_call(ld, p, info, arg)
+            if ep != 0
+                PL_unify_functor(ld, property, mk_sym(T, tprop_list[p]), 1) || return FFALSE
+                a = PL_new_term_ref(ld)
+                _PL_get_arg(ld, 1, property, a)                  # PL_unify_term(property, PL_FUNCTOR, f, PL_TERM, arg)
+                PL_unify(ld, a, arg) || return FFALSE
+            end
+            if et != 0
+                unify_thread_id(ld, thread, info) || return FFALSE
+            end
+
+            more, tid, p = advance_state(ts, tid, et, ep, p)
+            if more
+                return PL_retry(_tpenc(tid, et, ep, p))          # ForeignRedoPtr(state)
+            end
+            return FTRUE
+        end
+
+        more, tid, p = advance_state(ts, tid, et, ep, p)
+        more || return FFALSE                                    # error:
+    end
+end
+
+# PORT: pl-thread.c is_thread as pl_is_thread1_va
+# (PRED_IMPL("is_thread", 1, is_thread, 0), pl-thread.c:3514-3519)
+"`is_thread(@Term)`: true when `Term` names a thread that exists (an id or an alias; pl-thread.c)."
+function pl_is_thread1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return get_thread(ld, PL__t0, false) !== nothing ? FTRUE : FFALSE   # return get_thread(A1, &info, false)
 end
 
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread

@@ -223,7 +223,7 @@ end
             @test !ok && LK.PL_exception(ld, 0) == 0
         end
         ok, _ = _prop(f, ld, i2, _a(:foo))
-        @test !ok && _formal(ld) == ["bool", "foo"]                 # type_error(bool, foo)
+        @test !ok && _formal(ld) == ["type_error", "bool", "foo"]                 # type_error(bool, foo)
     end
     @test main.debug && !main.detached && !main.is_engine           # debug(true), detached(false), engine(false)
     # class: only a thread that has one
@@ -263,7 +263,7 @@ end
     ok, _ = _prop(LK.thread_debug_mode_property, ld, main, _TRUE)
     @test !ok && LK.PL_exception(ld, 0) == 0                        # debug_mode(true) fails
     ok, _ = _prop(LK.thread_debug_mode_property, ld, main, _a(:foo))
-    @test !ok && _formal(ld) == ["bool", "foo"]
+    @test !ok && _formal(ld) == ["type_error", "bool", "foo"]
     ld.debugstatus_debugging = true
     ok, t = _prop(LK.thread_debug_mode_property, ld, main, _v())
     @test ok && lk_eq(lk_answer(ld, t), _TRUE)

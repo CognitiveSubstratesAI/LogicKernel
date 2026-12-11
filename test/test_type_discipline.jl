@@ -206,6 +206,11 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "thread's locale, put the old one back) and freelocale, each handed that handle, and localeconv " *
         "(_read_lconv), which takes nothing and returns the pointer to libc's `struct lconv`, read at once"
     ),
+    "pl-thread.jl ccall" => (
+        1,
+        "_os_gettid (pl-thread.c set_system_thread_id): the C library's gettid(2), as upstream's `info->pid = gettid()` reads the OS " *
+        "id of the calling thread for `thread_property(T, system_thread_id(Id))`; it takes nothing and returns an integer"
+    ),
     "os/pl-locale.jl unsafe_load" => (
         3,
         "_read_lconv: the first three fields of libc's `struct lconv` (decimal_point, thousands_sep, grouping: " *
