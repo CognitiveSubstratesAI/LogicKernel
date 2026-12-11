@@ -96,6 +96,29 @@ PL_ctype_flags(chr::Int)::UInt16 = uctypeFlagsW(chr)
 "The display width of `chr`: -1 not printable, 0 zero-width, 1 or 2 (pl-read.c)."
 PL_wcwidth(chr::Int)::Int = Int((uflagsRaw(chr) >> 4) & 0x3) - 1
 
+# The PL_is_* functions expose the Unicode classifier to foreign code, dispatching on the category of the
+# map (pl-umap.jl); the answer is the full Unicode range and independent of the locale (pl-read.c).
+
+# PORT: pl-read.c PL_is_id_start
+"Can `chr` start an identifier: an atom or a variable (pl-read.c)?"
+PL_is_id_start(chr::Int)::Bool = pl_cat_is_id_start(PlCatW(chr))
+
+# PORT: pl-read.c PL_is_id_continue
+"Can `chr` continue an identifier (pl-read.c)?"
+PL_is_id_continue(chr::Int)::Bool = pl_cat_is_id_continue(PlCatW(chr))
+
+# PORT: pl-read.c PL_is_uppercase
+"Is `chr` a character that starts a variable (an uppercase letter, pl-read.c)?"
+PL_is_uppercase(chr::Int)::Bool = PlCatW(chr) == U_CAT_ID_START_VARIABLE
+
+# PORT: pl-read.c PL_is_decimal
+"Is `chr` a decimal digit, in any script (pl-read.c)?"
+PL_is_decimal(chr::Int)::Bool = PlCatW(chr) == U_CAT_DECIMAL
+
+# PORT: pl-read.c PL_is_layout
+"Is `chr` layout (pl-read.c)?"
+PL_is_layout(chr::Int)::Bool = PlCatW(chr) == U_CAT_LAYOUT
+
 # PORT: pl-read.c PL_toupper
 "The upper-case code point of `chr`, locale-independent (pl-read.c)."
 PL_toupper(chr::Int)::Int = pl_toupper(chr)
@@ -1667,6 +1690,109 @@ function skip_decimal_separator(
     return (false, s)
 end
 
+# Big integers are converted with `mpz_set_str` (here `tryparse(BigInt, …)`) rather than adding the digits one
+# by one, which is quadratic in the number of digits. The digits are copied to a buffer as plain ASCII digits,
+# the digit group separators removed.
+
+# PORT: pl-read.c digit_chars
+"The digit characters, by value, as `mpz_set_str` reads them (pl-read.c)."
+const digit_chars = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+# PORT: pl-read.c mpz_from_digits
+# DIVERGES: the digits are a byte vector without the terminating 0 upstream adds; `tryparse` takes the place of
+# `mpz_set_str` (both refuse a digit outside the base).
+"The big integer of the ASCII digits `b` in `base`, negated if `negative`, into `n` (pl-read.c): `NUM_OK` or `NUM_IOVERFLOW`."
+function mpz_from_digits(b::Vector{UInt8}, base::Int, negative::Bool, n::number)::strnumstat
+    n.type = V_MPZ
+    v = tryparse(BigInt, String(copy(b)); base = base)
+    if v === nothing
+        clearNumber(n)
+        return NUM_IOVERFLOW
+    end
+    n.mpz = negative ? -v : v
+    return NUM_OK
+end
+
+# PORT: pl-read.c scan_decimal_mpz
+# DIVERGES: returns `(status, next, grouped)`, where upstream moves `*sp` (only when the status is `NUM_OK`) and
+# updates `*grouped`; `grouped` is the flag so far.
+"Scan the decimal digits from `zero` at `s` into the big integer `n`: `(status, next, grouped)` (pl-read.c)."
+function scan_decimal_mpz(
+    b::AbstractVector{UInt8}, s::Int, zero::Int, negative::Bool, n::number, grouped::Bool
+)::Tuple{strnumstat, Int, Bool}
+    s0 = s
+    count = 0
+    while true
+        sn, c = utf8_get_char(b, s)
+        while isDecimal(zero, c)
+            s = sn
+            count += 1
+            sn, c = utf8_get_char(b, s)
+        end
+        ok, s2 = skip_decimal_separator(b, s, zero)
+        ok || break
+        s = s2
+        grouped = true
+    end
+
+    buf = Vector{UInt8}(undef, count)
+    o = 0
+    s = s0
+    while true
+        sn, c = utf8_get_char(b, s)
+        while isDecimal(zero, c)
+            s = sn
+            o += 1
+            buf[o] = UInt8(digit_chars[c - zero + 1])
+            sn, c = utf8_get_char(b, s)
+        end
+        ok, s2 = skip_decimal_separator(b, s, zero)
+        ok || break
+        s = s2
+    end
+
+    rc = mpz_from_digits(buf, 10, negative, n)
+    return (rc, rc == NUM_OK ? s : s0, grouped)
+end
+
+# PORT: pl-read.c scan_number_mpz
+# DIVERGES: returns `(status, next)`, where upstream moves `*sp` (only when the status is `NUM_OK`).
+"Scan the digits of base `base` at `q` into the big integer `n`: `(status, next)` (pl-read.c)."
+function scan_number_mpz(
+    bf::AbstractVector{UInt8}, q::Int, negative::Bool, base::Int, n::number
+)::Tuple{strnumstat, Int}
+    q0 = q
+    count = 0
+    while true
+        while digitValue(base, _byte(bf, q)) >= 0
+            q += 1
+            count += 1
+        end
+        ok, q2 = skip_digit_separator(bf, q, base)
+        ok || break
+        q = q2
+    end
+
+    buf = Vector{UInt8}(undef, count)
+    o = 0
+    q = q0
+    while true
+        d = digitValue(base, _byte(bf, q))
+        while d >= 0
+            q += 1
+            o += 1
+            buf[o] = UInt8(digit_chars[d + 1])
+            d = digitValue(base, _byte(bf, q))
+        end
+        ok, q2 = skip_digit_separator(bf, q, base)
+        ok || break
+        q = q2
+    end
+
+    rc = mpz_from_digits(buf, base, negative, n)
+    return (rc, rc == NUM_OK ? q : q0)
+end
+
 # PORT: pl-read.c scan_decimal
 # DIVERGES: returns `(status, next, grouped)`, where upstream moves `*sp` and writes `*grouped`.
 """
@@ -1682,6 +1808,7 @@ function scan_decimal(
     minlastdigit = typemin(Int64) % 10
     t = Int64(0)
     grouped = false
+    s0 = s
     sn, c = utf8_get_char(b, s)
     isDecimal(zero, c) || return (NUM_ERROR, s, grouped)
     while true
@@ -1689,22 +1816,7 @@ function scan_decimal(
         while isDecimal(zero, c)
             if (negative && ((t < mini) || (t == mini && zero - c < minlastdigit))) ||
                 (!negative && ((t > maxi) || (t == maxi && c - zero > maxlastdigit)))
-                n.i = t
-                n.type = V_INTEGER
-                promoteToMPZNumber(n)
-                while true
-                    sn, c = utf8_get_char(b, s)
-                    while isDecimal(zero, c)
-                        s = sn
-                        n.mpz = n.mpz * 10 + (negative ? -(c - zero) : (c - zero))
-                        sn, c = utf8_get_char(b, s)
-                    end
-                    ok, s2 = skip_decimal_separator(b, s, zero)
-                    ok || break
-                    s = s2
-                    grouped = true
-                end
-                return (NUM_OK, s, grouped)
+                return scan_decimal_mpz(b, s0, zero, negative, n, grouped)
             else
                 s = sn
                 t = negative ? t * 10 - (c - zero) : t * 10 + (c - zero)
@@ -1732,27 +1844,14 @@ function scan_number(
     mini = typemin(Int64) ÷ b
     minlastdigit = Int(typemin(Int64) % b)
     t = Int64(0)
+    q0 = q
     digitValue(b, _byte(bf, q)) < 0 && return (NUM_ERROR, q)    # syntax error
     while true
         d = digitValue(b, _byte(bf, q))
         while d >= 0
             if (negative && ((t < mini) || (t == mini && d > minlastdigit))) ||
                 (!negative && ((t > maxi) || (t == maxi && d > maxlastdigit)))
-                n.i = t
-                n.type = V_INTEGER
-                promoteToMPZNumber(n)
-                while true
-                    d = digitValue(b, _byte(bf, q))
-                    while d >= 0
-                        q += 1
-                        n.mpz = n.mpz * b + (negative ? -d : d)
-                        d = digitValue(b, _byte(bf, q))
-                    end
-                    ok, q2 = skip_digit_separator(bf, q, b)
-                    ok || break
-                    q = q2
-                end
-                return (NUM_OK, q)
+                return scan_number_mpz(bf, q0, negative, b, n)
             else
                 q += 1
                 t = negative ? t * b - d : t * b + d
