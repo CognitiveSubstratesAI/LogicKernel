@@ -103,12 +103,14 @@ _w2_seen(a::_R, b::_R, c::_R) = _rcanonical(_rf("seen", a, b, c))
     @test ld.exception_in_hook === false
     LK.PL_clear_exception(ld)
 
-    # same: the hook returns the ball itself — false (PL_same_term), ball unchanged
+    # same: the hook returns the ball itself — the ball is unchanged (probe: same: foo(x)). The answer is TRUE: saveWakeup cleared
+    # exception_term (pl-attvar.c:553), so `!exception_term` (pl-wam.c:2428) holds, `PL_same_term` is not reached and the ball is
+    # raised again (copied), exactly as upstream does for any non-variable Ex; only the rewrite loop's fr_rewritten ends the cycle.
     db = _w2_db((_w2_head(_rv(1), _rv(1), _rv(2), _rv(3), _rv(4)), nothing))
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === false
+    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === true
     @test _w2_ball(ld) == _rcanonical(_w2_x())                      # probe: same: foo(x)
     LK.PL_clear_exception(ld)
 
