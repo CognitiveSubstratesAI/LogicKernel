@@ -3931,6 +3931,8 @@ end
 # table are held as the identity word of the object (`objectid`, 0: NULL), since their types are defined after this file. The
 # single engine of the kernel sets none of them yet (`acquire_kvs`, `acquire_atom_table`, `acquire_atom_bucket` are plain reads):
 # they are NULL until a thread port sets them.
+# Since THR-A18: `c_stack_low` (pl-thread.h `c_stack_low`: `require_c_stack` sets it after its resource error, `clear_low_c_stack`
+# clears it), false at the `memset` zero.
 # Since THR-A15: `in_exit_hooks`, `joined_by_creator`, `joining_by`, `symbol` and `statistics` (a `PL_thread_final_statistics`: the
 # anonymous struct of `cputime` and `inferences`), at their `memset` zero, and `task`. DIVERGES: (a) `symbol` is the atom word of the
 # thread handle (0: none), kept for the code that reads it (`release_thread_handle` clears it); the handle blob itself is a later piece.
@@ -3966,11 +3968,12 @@ mutable struct PL_thread_info{T}
     access_atom_bucket::UInt64                          # access.atom_bucket: the atom bucket in use (identity word; 0: none; THR-A17)
     access_predicate::Union{Nothing, Definition{T}}     # access.predicate: the predicate in use (THR-A17)
     access_functor_table::UInt64                        # access.functor_table: the functor table in use (identity word; THR-A17)
+    c_stack_low::Bool                                   # c_stack_low: the C stack ran low, a resource error was raised (THR-A18)
 end
 
-# ORIGINAL: the thirteen members of the record that exist since THR-A4, in order; the six of THR-A15 and the five of THR-A17
-# take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics, no task, an empty
-# access block. The call sites of
+# ORIGINAL: the thirteen members of the record that exist since THR-A4, in order; the six of THR-A15, the five of THR-A17
+# and the one of THR-A18 take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics,
+# no task, an empty access block, the C stack not low. The call sites of
 # `initPrologThreads!` and `alloc_thread` keep their argument lists.
 function PL_thread_info{T}(
     pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
@@ -3980,7 +3983,7 @@ function PL_thread_info{T}(
     return PL_thread_info{T}(
         pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
         tid, thread_data, class, alias, return_value, false, false, 0, UInt64(0), stats,
-        nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0)
+        nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false
     )
 end
 
@@ -4013,6 +4016,11 @@ const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 # Since THR-A17: `ld_free_list` (pl-thread.c `static ld_free_list`, the local data of ended threads that a thread may still access,
 # chained by `ld->next_free`). DIVERGES (representation only): a `Vector` with the newest first, as the chain is; it is a field here
 # because the kernel holds no module-level mutable state (tools/lint_globals.jl).
+# Since THR-A18: the collector thread's state: `gc_id` (the static `GC_id`), `gc_starting` (`GC_starting`), `gc_initialized`
+# (`GD->thread.gc.initialized`), `gc_requests` (`GD->thread.gc.requests`, the `GCREQUEST_*` bits), `gc_mutex` and `gc_cond`
+# (`GD->thread.gc.mutex`, `.cond`). DIVERGES (representation only): the members of upstream's anonymous `gc` struct are fields here
+# (no new struct); the request word is an `Int`; `gc_cond` is a `Threads.Condition` over `gc_mutex`; the compare-and-swap on
+# `GC_starting` is made under `gc_mutex`.
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
@@ -4025,10 +4033,18 @@ mutable struct thread_state{T}
     const queue_refs::Vector{Union{Nothing, AbstractMessageQueue}}   # ORIGINAL: the queues by number (a table value, the payload of a queue blob; THR-T4)
     const debug_classes::Dict{Symbol, Bool}             # debug_classes: thread class --> whether its threads are debugged (THR-A5; see DIVERGES)
     const ld_free_list::Vector{AbstractLocalData}       # ld_free_list: local data awaiting its free, newest first (THR-A17; see DIVERGES)
+    gc_id::Int                                          # GC_id: the thread id of the collector thread (0: none; THR-A18)
+    gc_starting::Bool                                   # GC_starting: a start of the collector thread is under way (THR-A18)
+    gc_initialized::Bool                                # thread.gc.initialized: the request mutex and condition were made (THR-A18)
+    gc_requests::Int                                    # thread.gc.requests: the pending `GCREQUEST_*` bits (THR-A18)
+    const gc_mutex::ReentrantLock                       # thread.gc.mutex (THR-A18)
+    const gc_cond::Threads.Condition                    # thread.gc.cond, over `gc_mutex` (THR-A18)
 end
-thread_state{T}() where {T} =
-    thread_state{T}(
+function thread_state{T}() where {T}
+    gc_lock = ReentrantLock()
+    return thread_state{T}(
         Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
         ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}(),
-        AbstractLocalData[]
+        AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock)
     )
+end
