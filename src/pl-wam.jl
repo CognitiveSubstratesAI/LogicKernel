@@ -2022,21 +2022,28 @@ macro FASTCOND_FAILED()
 end
 
 # PORT: pl-vmi.c TYPE_TEST
-# DIVERGES: a macro over the run loop's locals, as upstream's, without its `functor` argument: that
-# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), NOT PORTED — the user
-# (`set_prolog_flag/2`) and `debug/0` clear that flag. On the WORDS (f3b-5b): `test` is the FLI test of the same
+# DIVERGES: a macro over the run loop's locals, as upstream's (the `O_DEBUGGER` form, pl-vmi.c:3256-3265
+# at 18168e629eab, VMIB1): `functor` is the predicate's name as a `Symbol` (arity 1), handed to the helper
+# label `debug_pred1` in `dp1_f` with the operand's slot position in `dp1_p` when `vmi_builtin` is false
+# (`set_prolog_flag/2` and `debug/0` clear the flag). On the WORDS (f3b-5b): `test` is the FLI test of the same
 # pl-data.h macro on a term reference (`PL_is_integer` … `PL_is_callable`: `deRef(p); test(*p)` on
 # `_deref_loc`) — the operand's slot `i` is term reference `i - 1`, so `varFrameP(FR, n)` itself.
 # DIVERGES (representation): the test is forced inline (`@inline` at the call) — upstream's TYPE_TEST and its
 # tests are macros (pl-vmi.c, pl-data.h); without it AV1's larger `_deref_loc` made six of them out-of-line
 # calls (evidence: lk-channel A-0109 jt-trace.md).
 "The body of a type-test instruction (pl-vmi.c `TYPE_TEST`): `test` the variable at the operand."
-macro TYPE_TEST(test)
+macro TYPE_TEST(functor, test)
     return esc(
         quote
-            tt_v = @inline $test(ld, varFrameP(ld.frames[FR].base, Int(PCc[PC])))  # p = varFrameP(FR, n)
+            tt_p = varFrameP(ld.frames[FR].base, Int(PCc[PC]))   # Word p = varFrameP(FR, (int)*PC++)
             PC += 1
-            tt_v && @goto next_instruction                  # deRef(p); if ( test(*p) )
+            if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+                dp1_f = $functor                            # VMH_GOTO(debug_pred1, functor, p)
+                dp1_p = tt_p
+                @goto debug_pred1
+            end
+            tt_v = @inline $test(ld, tt_p)                  # deRef(p); if ( test(*p) )
+            tt_v && @goto next_instruction
             @FASTCOND_FAILED
         end
     )
@@ -6534,58 +6541,86 @@ function PL_next_solution_guarded(
 
     # ── the type tests (pl-vmi.c), V6b ────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c I_VAR
-    # DIVERGES: NOT PORTED: the `vmi_builtin=false` branch (`debug_pred1`; see `TYPE_TEST`). On the WORDS
-    # (L1c-6: `deRef2(varFrameP(FR, *PC++), p); canBind(*p)`, `_slot_can_bind`: AV1b, an attributed
-    # variable is a variable).
+    # DIVERGES: on the WORDS (L1c-6: `deRef2(varFrameP(FR, *PC++), p); canBind(*p)`, `_slot_can_bind`:
+    # AV1b, an attributed variable is a variable). With `vmi_builtin` false it goes to `debug_pred1`
+    # with `var/1` (pl-vmi.c:3194-3208 at 18168e629eab, VMIB1), as `TYPE_TEST`.
     @label I_VAR
-    tt_v = _slot_can_bind(ld, varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1)
+    tt_p = varFrameP(ld.frames[FR].base, Int(PCc[PC]))   # Word p = varFrameP(FR, (int)*PC++)
     PC += 1
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+        dp1_f = :var                                # VMH_GOTO(debug_pred1, FUNCTOR_var1, p)
+        dp1_p = tt_p
+        @goto debug_pred1
+    end
+    tt_v = _slot_can_bind(ld, tt_p + 1)             # deRef(p); canBind(*p)
     tt_v && @goto next_instruction
     @FASTCOND_FAILED
 
+    # PORT: pl-vmi.c debug_pred1
+    # DIVERGES: a helper label (pl-vmi.c:3210-3224 at 18168e629eab, VMIB1); its two arguments are the
+    # locals `dp1_f` (the predicate's name, arity 1, for `FUNCTOR_var1` … `FUNCTOR_callable1`) and
+    # `dp1_p` (the operand's slot position). No `ENSURE_GLOBAL_SPACE` and no `globaliseVar`: no
+    # variable lives in a frame slot (decision 2), so the slot's word is copied into the argument
+    # slot as `B_EQ_VV`'s branch copies it. The new frame is the record pushed at `lTop`, as
+    # `debug_eq_vv`'s; the definition is looked up per call, as upstream's `lookupDefinition`.
+    @label debug_pred1
+    NFR = pushFrame!(ld, ld.lTop)                   # NFR = lTop
+    setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
+    DEF = lookupProcedure(mk_sym(T, dp1_f), 1, MODULE_system(gd)).definition  # lookupDefinition(fpred, MODULE_system)
+    ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.frames[NFR].base, 0), ph)    # ARGP = argFrameP(NFR, 0)
+    _slot_copy!(ld, ARGP.pos + 1, dp1_p + 1)        # *ARGP++ = *p
+    ARGP = _argp_add(ARGP, 1)
+    @goto normal_call
+
     # PORT: pl-vmi.c I_NONVAR
-    # DIVERGES: as `I_VAR`'s.
+    # DIVERGES: as `I_VAR`'s, with `nonvar/1` (pl-vmi.c:3229-3243 at 18168e629eab, VMIB1).
     @label I_NONVAR
-    tt_v = _slot_can_bind(ld, varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1)
+    tt_p = varFrameP(ld.frames[FR].base, Int(PCc[PC]))   # Word p = varFrameP(FR, (int)*PC++)
     PC += 1
+    if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
+        dp1_f = :nonvar                             # VMH_GOTO(debug_pred1, FUNCTOR_nonvar1, p)
+        dp1_p = tt_p
+        @goto debug_pred1
+    end
+    tt_v = _slot_can_bind(ld, tt_p + 1)             # deRef(p); !canBind(*p)
     !tt_v && @goto next_instruction
     @FASTCOND_FAILED
 
     # PORT: pl-vmi.c I_INTEGER
     @label I_INTEGER
-    @TYPE_TEST(PL_is_integer)                           # TYPE_TEST(…, isInteger)
+    @TYPE_TEST(:integer, PL_is_integer)                 # TYPE_TEST(FUNCTOR_integer1, isInteger)
 
     # PORT: pl-vmi.c I_RATIONAL
     @label I_RATIONAL
-    @TYPE_TEST(PL_is_rational)                          # TYPE_TEST(…, isRational)
+    @TYPE_TEST(:rational, PL_is_rational)               # TYPE_TEST(FUNCTOR_rational1, isRational)
 
     # PORT: pl-vmi.c I_FLOAT
     @label I_FLOAT
-    @TYPE_TEST(PL_is_float)                             # TYPE_TEST(…, isFloat)
+    @TYPE_TEST(:float, PL_is_float)                     # TYPE_TEST(FUNCTOR_float1, isFloat)
 
     # PORT: pl-vmi.c I_NUMBER
     @label I_NUMBER
-    @TYPE_TEST(PL_is_number)                            # TYPE_TEST(…, isNumber)
+    @TYPE_TEST(:number, PL_is_number)                   # TYPE_TEST(FUNCTOR_number1, isNumber)
 
     # PORT: pl-vmi.c I_ATOMIC
     @label I_ATOMIC
-    @TYPE_TEST(PL_is_atomic)                            # TYPE_TEST(…, isAtomic)
+    @TYPE_TEST(:atomic, PL_is_atomic)                   # TYPE_TEST(FUNCTOR_atomic1, isAtomic)
 
     # PORT: pl-vmi.c I_ATOM
     @label I_ATOM
-    @TYPE_TEST(PL_is_atom)                              # TYPE_TEST(…, isTextAtom)
+    @TYPE_TEST(:atom, PL_is_atom)                       # TYPE_TEST(FUNCTOR_atom1, isTextAtom)
 
     # PORT: pl-vmi.c I_STRING
     @label I_STRING
-    @TYPE_TEST(PL_is_string)                            # TYPE_TEST(…, isString)
+    @TYPE_TEST(:string, PL_is_string)                   # TYPE_TEST(FUNCTOR_string1, isString)
 
     # PORT: pl-vmi.c I_COMPOUND
     @label I_COMPOUND
-    @TYPE_TEST(PL_is_compound)                          # TYPE_TEST(…, isTerm)
+    @TYPE_TEST(:compound, PL_is_compound)               # TYPE_TEST(FUNCTOR_compound1, isTerm)
 
     # PORT: pl-vmi.c I_CALLABLE
     @label I_CALLABLE
-    @TYPE_TEST(PL_is_callable)                          # TYPE_TEST(…, isCallable)
+    @TYPE_TEST(:callable, PL_is_callable)               # TYPE_TEST(FUNCTOR_callable1, isCallable)
 
     # ── arithmetic compiled inline (pl-vmi.c), V8 ─────────────────────────────────────────────────
     # PORT: pl-vmi.c A_ADD_FC
