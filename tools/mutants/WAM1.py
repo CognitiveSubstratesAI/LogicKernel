@@ -1,6 +1,4 @@
 # ORIGINAL: WAM1's mutant list - a test tool with no twin in swipl-devel.
-# DRAFT (written under the context cap; copy to tools/mutants/WAM1.py, then run `python3 -I ~/backups/lk-reports/mutchk.py tools/mutants/WAM1.py`
-# and fix every `old` that does not occur exactly once; nothing was counted yet).
 # tools/mutants/WAM1.py - the mutation battery of pl-wam.c's grow_trail_ptr, protect_var, unify_gl and put_call_goal
 # (src/pl-wam.jl). Format: tools/mutate_drive.py's: `id`, `file`, `old` (EXACTLY once), `new`, `targets`, optional `equivalent`.
 # TARGETS (audit D-0238): the four functions have no caller yet (callBreakHook, their only upstream caller, is left for a later
@@ -46,7 +44,7 @@ MUTANTS = [
     m("WAM1-protect-refs-the-slot-word (EQUIVALENT)",
       "    t = gc_new_term_ref!(ld, word(0))               # term_t t = PL_new_term_ref_noshift()\n",
       "    t = gc_new_term_ref!(ld, ld.slots[l])           # term_t t = PL_new_term_ref_noshift()\n",
-      equivalent="src/pl-wam.jl protect_var — read, not run: `gc_new_term_ref!` stores its word in the new slot (src/pl-gcmark.jl:226-228) and `_slot_copy!` then writes the slot again with slot `l`'s word, overwriting the first."),
+      equivalent="src/pl-wam.jl protect_var — read, not run: `gc_new_term_ref!` stores its word in the new slot (src/pl-gcmark.jl:224-232, the store at :228) and `_slot_copy!` then writes the slot again with slot `l`'s word, overwriting the first."),
     # ---- unify_gl
     m("WAM1-unify-firstvar-inverted (KILL the firstvar rows)", UG_FIRST, UG_FIRST.replace("if has_firstvar", "if !has_firstvar")),
     m("WAM1-unify-firstvar-never (KILL the firstvar rows)", UG_FIRST, UG_FIRST.replace("if has_firstvar", "if false")),
