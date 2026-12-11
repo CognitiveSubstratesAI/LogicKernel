@@ -3924,7 +3924,13 @@ end
 # atom). (2) `thread_data` is the thread's local data (`AbstractLocalData`, defined before this file) or `nothing`: the record of the
 # main thread is part of the database and is copied with it, so it holds no local data (`ld.thread_info` names the record, the
 # local data is an argument everywhere). (3) Left to later steps, with the rows that read them: `c_stack*`,
-# `table_space`, `cancel`, `module`, `goal`, `next_free`, `access`.
+# `table_space`, `cancel`, `module`, `goal`, `next_free` (the free list of local data is `thread_state.ld_free_list`, THR-A17).
+# Since THR-A17: the members of the lock-free `access` block that the `*_in_use` functions of pl-thread.c read: `access_kvs`,
+# `access_atom_table`, `access_atom_bucket`, `access_predicate`, `access_functor_table` (`access.ldata` is `thread_data`, THR-A15).
+# DIVERGES (representation only): a `KVS` and a `Definition` are held as themselves; an atom table, an atom bucket and a functor
+# table are held as the identity word of the object (`objectid`, 0: NULL), since their types are defined after this file. The
+# single engine of the kernel sets none of them yet (`acquire_kvs`, `acquire_atom_table`, `acquire_atom_bucket` are plain reads):
+# they are NULL until a thread port sets them.
 # Since THR-A15: `in_exit_hooks`, `joined_by_creator`, `joining_by`, `symbol` and `statistics` (a `PL_thread_final_statistics`: the
 # anonymous struct of `cputime` and `inferences`), at their `memset` zero, and `task`. DIVERGES: (a) `symbol` is the atom word of the
 # thread handle (0: none), kept for the code that reads it (`release_thread_handle` clears it); the handle blob itself is a later piece.
@@ -3955,10 +3961,16 @@ mutable struct PL_thread_info{T}
     symbol::UInt64                                      # symbol: the thread_handle symbol (0: none; THR-A15, see DIVERGES)
     statistics::PL_thread_final_statistics              # statistics: the final CPU time and inferences (THR-A15)
     task::Union{Nothing, Task}                          # ORIGINAL: the Julia task that runs the thread (THR-A15, see DIVERGES)
+    access_kvs::Union{Nothing, KVS}                     # access.kvs: the hash-table KVS the thread reads (THR-A17, see DIVERGES)
+    access_atom_table::UInt64                           # access.atom_table: the atom table in use (identity word; 0: none; THR-A17)
+    access_atom_bucket::UInt64                          # access.atom_bucket: the atom bucket in use (identity word; 0: none; THR-A17)
+    access_predicate::Union{Nothing, Definition{T}}     # access.predicate: the predicate in use (THR-A17)
+    access_functor_table::UInt64                        # access.functor_table: the functor table in use (identity word; THR-A17)
 end
 
-# ORIGINAL: the thirteen members of the record that exist since THR-A4, in order; the six of THR-A15 take their `memset` zero
-# (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics, no task. The call sites of
+# ORIGINAL: the thirteen members of the record that exist since THR-A4, in order; the six of THR-A15 and the five of THR-A17
+# take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics, no task, an empty
+# access block. The call sites of
 # `initPrologThreads!` and `alloc_thread` keep their argument lists.
 function PL_thread_info{T}(
     pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
@@ -3968,7 +3980,7 @@ function PL_thread_info{T}(
     return PL_thread_info{T}(
         pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
         tid, thread_data, class, alias, return_value, false, false, 0, UInt64(0), stats,
-        nothing
+        nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0)
     )
 end
 
@@ -3998,6 +4010,9 @@ const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 # and of `PL_local_data.thread_messages`.
 # Since THR-A5: `debug_classes` (`GD->thread.debug_classes`, pl-thread.c:1053). DIVERGES (representation only): a `Dict` from the class Symbol to a
 # `Bool` where upstream's `HTable` maps the class atom to `ATOM_true` or `ATOM_false`; a class that is not in it reads false (`lookupHTable` gives 0).
+# Since THR-A17: `ld_free_list` (pl-thread.c `static ld_free_list`, the local data of ended threads that a thread may still access,
+# chained by `ld->next_free`). DIVERGES (representation only): a `Vector` with the newest first, as the chain is; it is a field here
+# because the kernel holds no module-level mutable state (tools/lint_globals.jl).
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
@@ -4009,9 +4024,11 @@ mutable struct thread_state{T}
     const queueTable_mutex::ReentrantLock               # queueTable_mutex: GC synchronisation (THR-T4)
     const queue_refs::Vector{Union{Nothing, AbstractMessageQueue}}   # ORIGINAL: the queues by number (a table value, the payload of a queue blob; THR-T4)
     const debug_classes::Dict{Symbol, Bool}             # debug_classes: thread class --> whether its threads are debugged (THR-A5; see DIVERGES)
+    const ld_free_list::Vector{AbstractLocalData}       # ld_free_list: local data awaiting its free, newest first (THR-A17; see DIVERGES)
 end
 thread_state{T}() where {T} =
     thread_state{T}(
         Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
-        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}()
+        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}(),
+        AbstractLocalData[]
     )

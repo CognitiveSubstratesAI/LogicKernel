@@ -3276,6 +3276,153 @@ function load_message_queue(ld::PL_local_data{T}, fd)::T where {T}
     return PL_new_atom_nchars(ld, -1, codeunits("<saved-message-queue-ref>"))
 end
 
+# ── THR-A17: the free list of local data and the `access` block's "in use" scans (pl-thread.c at swipl-devel 18168e62) ──────────────
+
+# ORIGINAL: the identity word of an object that the `access` block of a thread record holds in place of a pointer
+# (`PL_thread_info.access_atom_table`, `access_atom_bucket`, `access_functor_table`): `objectid`, never 0 (0 is NULL).
+"The identity word of `x`, which the `access_*` members of a thread record hold for a pointer (ORIGINAL)."
+_access_word(x)::UInt64 = UInt64(objectid(x))
+
+# PORT: pl-thread.c free_local_data
+# DIVERGES: `simpleMutexDelete(&ld->thread.scan_lock)`, `cnd_destroy`, `mtx_destroy` and `freeHeap(ld, sizeof(*ld))` have nothing to
+# release (the synchronisation fold above, and the memory is the garbage collector's): the local data is dropped by the caller.
+"Free the local data `ld` of an ended thread (pl-thread.c): nothing to release here."
+function free_local_data(ld::AbstractLocalData)::Nothing
+    return nothing
+end
+
+# PORT: pl-thread.c clean_ld_free_list
+# DIVERGES: the chain `ld_free_list` / `ld->next_free` is `gd.thread.ld_free_list`, a `Vector` in the chain's order; the walk with
+# the `prev` pointer is the in-place removal of an entry.
+"Free the local data on the free list that no thread accesses any more (pl-thread.c)."
+function clean_ld_free_list!(gd::PL_global_data)::Nothing
+    list = gd.thread.ld_free_list
+    i = 1
+    while i <= length(list)
+        ld = list[i]
+        if !ldata_in_use(gd, ld)
+            deleteat!(list, i)                  # *prev = ld->next_free
+            free_local_data(ld)
+        else
+            i += 1                              # prev = &ld->next_free
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c maybe_free_local_data
+# DIVERGES: the database is an argument (upstream reads GD); the local data that is still in use goes to the FRONT of the list.
+"Free the local data `ld` of an ended thread now, or put it on the free list when a thread may still access it (pl-thread.c)."
+function maybe_free_local_data!(gd::PL_global_data, ld::AbstractLocalData)::Nothing
+    if !ldata_in_use(gd, ld)
+        free_local_data(ld)
+    else
+        PL_LOCK(gd, L_THREAD)
+        clean_ld_free_list!(gd)
+        pushfirst!(gd.thread.ld_free_list, ld)  # ld->next_free = ld_free_list
+        PL_UNLOCK(gd, L_THREAD)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c pl_kvs_in_use
+# DIVERGES: the database is an argument; `info->access.kvs` is `info.access_kvs` (see `PL_thread_info`).
+"Whether some thread reads the hash-table map `kvs` (pl-thread.c)."
+function pl_kvs_in_use(gd::PL_global_data, kvs::KVS)::Bool
+    ts = gd.thread
+    for i in 1:ts.highest_id
+        info = ts.infos[i]
+        if info !== nothing && info.access_kvs === kvs
+            return true
+        end
+    end
+    return false
+end
+
+# PORT: pl-thread.c pl_atom_table_in_use
+# DIVERGES: the database is an argument; `info->access.atom_table` is the identity word `info.access_atom_table`.
+"Whether some thread reads the atom table `tbl` (pl-thread.c)."
+function pl_atom_table_in_use(gd::PL_global_data, tbl::atom_table)::Bool
+    ts = gd.thread
+    w = _access_word(tbl)
+    for i in 1:ts.highest_id
+        info = ts.infos[i]
+        if info !== nothing && info.access_atom_table == w
+            return true
+        end
+    end
+    return false
+end
+
+# PORT: pl-thread.c pl_atom_bucket_in_use
+# DIVERGES: the database is an argument; a bucket is its identity word (`info.access_atom_bucket`; a bucket is a pointer upstream).
+"Whether some thread reads the atom bucket whose identity word is `bucket` (pl-thread.c)."
+function pl_atom_bucket_in_use(gd::PL_global_data, bucket::UInt64)::Bool
+    ts = gd.thread
+    for i in 1:ts.highest_id
+        info = ts.infos[i]
+        if info !== nothing && info.access_atom_bucket == bucket
+            return true
+        end
+    end
+    return false
+end
+
+# PORT: pl-thread.c pl_atom_buckets_in_use
+# DIVERGES: the database is an argument; the answer is a `Vector` of identity words of the buckets in use, in thread order, without the
+# NULL that ends upstream's array (its 32-entry blocks that double are the vector's growth).
+"The atom buckets that threads read, by thread id (pl-thread.c)."
+function pl_atom_buckets_in_use(gd::PL_global_data)::Vector{UInt64}
+    ts = gd.thread
+    buckets = UInt64[]
+    for i in 1:ts.highest_id
+        info = ts.infos[i]
+        if info !== nothing && info.access_atom_bucket != 0
+            push!(buckets, info.access_atom_bucket)
+        end
+    end
+    return buckets
+end
+
+# PORT: pl-thread.c predicates_in_use
+# DIVERGES: the database is an argument; the answer is a `Vector` of the predicates without the NULL that ends upstream's array;
+# `nothing` is upstream's NULL, answered while the data is being cleaned (`GD->halt.cleaning == CLN_DATA`).
+"The predicates that threads access, by thread id; `nothing` while the data is cleaned up (pl-thread.c)."
+function predicates_in_use(
+    gd::PL_global_data{T}
+)::Union{Nothing, Vector{Definition{T}}} where {T}
+    gd.halt_cleaning == CLN_DATA && return nothing
+    ts = gd.thread
+    preds = Definition{T}[]
+    for i in 1:ts.highest_id
+        info = ts.infos[i]
+        if info !== nothing
+            def = info.access_predicate
+            if def !== nothing
+                push!(preds, def)
+            end
+        end
+    end
+    return preds
+end
+
+# PORT: pl-thread.c pl_functor_table_in_use
+# DIVERGES: the engine `ld` is an argument (`PL_thread_self()` is `PL_thread_self(ld)`); `info->access.functor_table` is the identity
+# word `info.access_functor_table`.
+"Whether a thread other than the caller reads the functor table `ft` (pl-thread.c)."
+function pl_functor_table_in_use(ld::PL_local_data, ft::functor_table)::Bool
+    ts = _query_gd(ld).thread
+    me = PL_thread_self(ld)
+    w = _access_word(ft)
+    for i in 1:ts.highest_id
+        info = ts.infos[i]
+        if i != me && info !== nothing && info.access_functor_table == w
+            return true
+        end
+    end
+    return false
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
