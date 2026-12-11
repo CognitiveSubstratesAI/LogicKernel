@@ -638,6 +638,16 @@ function _manifest_index(T)
         (LK.compileBodyVar1, Tuple{LD, CInfo, T}, false),
         (LK.compileBodyNonVar1, Tuple{LD, CInfo, T}, false),
         (LK._type_test, Tuple{Int, T}, true),
+        # MARK2 — the nine tests of `type_tests` (src/pl-comp.jl)
+        (LK.fisInteger, Tuple{T}, true),
+        (LK.fisRational, Tuple{T}, true),
+        (LK.fisFloat, Tuple{T}, true),
+        (LK.fisNumber, Tuple{T}, true),
+        (LK.fisAtomic, Tuple{T}, true),
+        (LK.fisAtom, Tuple{T}, true),
+        (LK.fisString, Tuple{T}, true),
+        (LK.fisCompound, Tuple{T}, true),
+        (LK.fisCallable, Tuple{T}, true),
         (LK.compileTypeTest, Tuple{LD, CInfo, T, Int}, false),
         (LK.compileBodyTypeTest, Tuple{LD, LK.SubClauseNames, UInt64, CInfo, T}, false),
         # V6b2 — the other goals compiled inline (src/pl-comp.jl, pl-incl.jl); since V9a the
@@ -1351,6 +1361,7 @@ function _manifest_index(T)
         (LK.getProcDefinedDefinition, Tuple{GD, LD, D}, false),
         # MOD2 — the context module (src/pl-wam.jl), strip_module/3 and context_module/1 (src/pl-modul.jl)
         (LK.contextModule, Tuple{GD, LD, Int}, true),
+        (LK.setContextModule__!, Tuple{LK.localFrame{T}, Int}, true),
         (LK.setContextModule!, Tuple{LK.localFrame{T}, Int}, true),
         # WAM1 — the leaf helpers of the break hook (pl-wam.c): protect_var, unify_gl, put_call_goal
         (LK.protect_var, Tuple{LD, Int}, false),
@@ -7058,6 +7069,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.FLAG64, Tuple{Int}, true), (LK.tagex, Tuple{UInt64}, true),
     (LK.isFunctor, Tuple{UInt64}, true), (LK.MK_ATOM, Tuple{UInt64}, true),
     (LK.MK_FUNCTOR, Tuple{UInt64, UInt64}, true), (LK.codeTable, Tuple{UInt64}, true),
+    (LK.mergeSeq, Tuple{UInt64, UInt64, Int, UInt64}, true),
+    (LK.mergeStep, Tuple{UInt64}, true),
     (LK.initVMIMerge, Tuple{UInt64}, true),
     (LK.functor_operand, Tuple{UInt64, Int, UInt64}, false),
     (LK.functor_operand_word, Tuple{UInt64}, true),

@@ -95,6 +95,21 @@ struct vmi_merge
     merge_av::code          # Argument vector — upstream's `merge_av[1]`
 end
 
+# PORT: pl-comp.c mergeSeq
+# DIVERGES: the call returns the entry; upstream's `addMerge(c1, &m)` appends it to `merge_def[c1]`, which `initVMIMerge` below builds
+# as a tuple (so `c1` is not an argument here). One argument at most (`merge_av[1]`), given as `av` (`code(0)` for none).
+"The entry `mergeSeq(c1, c2, op, ac, ...)` (pl-comp.c) adds for `c1`: `c2` after it is replaced by `op` with `ac` arguments `av`."
+function mergeSeq(c2::code, op::code, ac::Int, av::code)::vmi_merge
+    return vmi_merge(c2, VMI_REPLACE, op, ac, av)           # m.code = c2; m.how = VMI_REPLACE; m.merge_op = op; m.merge_ac = ac; m.merge_av[i] = va_arg(args, code)
+end
+
+# PORT: pl-comp.c mergeStep
+# DIVERGES: the call returns the entry; upstream's `addMerge(c1, &m)` appends it to `merge_def[c1]` (see `mergeSeq`), so `c1` is not an argument here.
+"The entry `mergeStep(c1, c2)` (pl-comp.c) adds for `c1`: `c2` after it steps `c1`'s argument."
+function mergeStep(c2::code)::vmi_merge
+    return vmi_merge(c2, VMI_STEP_ARGUMENT, code(0), 0, code(0))    # memset(&m, 0, sizeof(m)); m.code = c2; m.how = VMI_STEP_ARGUMENT
+end
+
 # PORT: pl-comp.c initVMIMerge
 # DIVERGES: a constant table read through a function instead of `merge_def[]` filled at start-up
 # (no module-level mutable state); each instruction's entries in upstream's order (pl-comp.c:1876-1888).
@@ -106,21 +121,21 @@ The merges of instruction `c1` with the instruction that follows it (pl-comp.c `
 function initVMIMerge(c1::code)::Union{Nothing, NTuple{6, vmi_merge}}
     if c1 == H_VOID_N
         return (
-            vmi_merge(H_VOID, VMI_STEP_ARGUMENT, code(0), 0, code(0)),  # mergeStep(H_VOID_N, H_VOID)
-            vmi_merge(I_ENTER, VMI_REPLACE, I_ENTER, 0, code(0)),
-            vmi_merge(I_EXITFACT, VMI_REPLACE, I_EXITFACT, 0, code(0)),
-            vmi_merge(I_SSU_COMMIT, VMI_REPLACE, I_SSU_COMMIT, 0, code(0)),  # (SSU1, pl-comp.c:1884)
-            vmi_merge(I_SSU_CHOICE, VMI_REPLACE, I_SSU_CHOICE, 0, code(0)),  # (SSU1, pl-comp.c:1886)
-            vmi_merge(H_POP, VMI_REPLACE, H_POP, 0, code(0))
+            mergeStep(H_VOID),                                  # mergeStep(H_VOID_N, H_VOID)
+            mergeSeq(I_ENTER, I_ENTER, 0, code(0)),
+            mergeSeq(I_EXITFACT, I_EXITFACT, 0, code(0)),
+            mergeSeq(I_SSU_COMMIT, I_SSU_COMMIT, 0, code(0)),  # (SSU1, pl-comp.c:1884)
+            mergeSeq(I_SSU_CHOICE, I_SSU_CHOICE, 0, code(0)),  # (SSU1, pl-comp.c:1886)
+            mergeSeq(H_POP, H_POP, 0, code(0))
         )
     elseif c1 == H_VOID
         return (
-            vmi_merge(H_VOID, VMI_REPLACE, H_VOID_N, 1, code(2)),     # mergeSeq(H_VOID, H_VOID, H_VOID_N, 1, 2)
-            vmi_merge(I_ENTER, VMI_REPLACE, I_ENTER, 0, code(0)),
-            vmi_merge(I_EXITFACT, VMI_REPLACE, I_EXITFACT, 0, code(0)),
-            vmi_merge(I_SSU_COMMIT, VMI_REPLACE, I_SSU_COMMIT, 0, code(0)),  # (SSU1, pl-comp.c:1883)
-            vmi_merge(I_SSU_CHOICE, VMI_REPLACE, I_SSU_CHOICE, 0, code(0)),  # (SSU1, pl-comp.c:1885)
-            vmi_merge(H_POP, VMI_REPLACE, H_POP, 0, code(0))
+            mergeSeq(H_VOID, H_VOID_N, 1, code(2)),             # mergeSeq(H_VOID, H_VOID, H_VOID_N, 1, 2)
+            mergeSeq(I_ENTER, I_ENTER, 0, code(0)),
+            mergeSeq(I_EXITFACT, I_EXITFACT, 0, code(0)),
+            mergeSeq(I_SSU_COMMIT, I_SSU_COMMIT, 0, code(0)),  # (SSU1, pl-comp.c:1883)
+            mergeSeq(I_SSU_CHOICE, I_SSU_CHOICE, 0, code(0)),  # (SSU1, pl-comp.c:1885)
+            mergeSeq(H_POP, H_POP, 0, code(0))
         )
     end
     return nothing
@@ -2027,17 +2042,80 @@ const type_tests = (
     (I_CALLABLE, "callable")
 )
 
-# The test of `type_tests` entry `k` on `w` (upstream's `fisInteger` … `fisCallable`).
+# PORT: pl-comp.c fisInteger
+# DIVERGES: the argument is the term (`T`), where upstream passes its word; `type_tests` holds no function pointer (see there), `_type_test` branches to this.
+"The `integer/1` test of `type_tests` (pl-comp.c `fisInteger`): `isInteger(w)`."
+function fisInteger(w)::Bool
+    return isInteger(w)
+end
+
+# PORT: pl-comp.c fisRational
+# DIVERGES: the argument is the term (`T`), where upstream passes its word; `type_tests` holds no function pointer (see there), `_type_test` branches to this.
+"The `rational/1` test of `type_tests` (pl-comp.c `fisRational`): `isRational(w)`."
+function fisRational(w)::Bool
+    return isRational(w)
+end
+
+# PORT: pl-comp.c fisFloat
+# DIVERGES: the argument is the term (`T`), where upstream passes its word; `type_tests` holds no function pointer (see there), `_type_test` branches to this.
+"The `float/1` test of `type_tests` (pl-comp.c `fisFloat`): `isFloat(w)`."
+function fisFloat(w)::Bool
+    return isFloat(w)
+end
+
+# PORT: pl-comp.c fisNumber
+# DIVERGES: the argument is the term (`T`), where upstream passes its word; `type_tests` holds no function pointer (see there), `_type_test` branches to this.
+"The `number/1` test of `type_tests` (pl-comp.c `fisNumber`): `isNumber(w)`."
+function fisNumber(w)::Bool
+    return isNumber(w)
+end
+
+# PORT: pl-comp.c fisAtomic
+# DIVERGES: the argument is the term (`T`), where upstream passes its word; `type_tests` holds no function pointer (see there), `_type_test` branches to this.
+"The `atomic/1` test of `type_tests` (pl-comp.c `fisAtomic`): `isAtomic(w)`."
+function fisAtomic(w)::Bool
+    return isAtomic(w)
+end
+
+# PORT: pl-comp.c fisAtom
+# DIVERGES: the argument is the term (`T`), where upstream passes its word; `type_tests` holds no function pointer (see there), `_type_test` branches to this.
+"The `atom/1` test of `type_tests` (pl-comp.c `fisAtom`): `isTextAtom(w)`."
+function fisAtom(w)::Bool
+    return isTextAtom(w)
+end
+
+# PORT: pl-comp.c fisString
+# DIVERGES: the argument is the term (`T`), where upstream passes its word; `type_tests` holds no function pointer (see there), `_type_test` branches to this.
+"The `string/1` test of `type_tests` (pl-comp.c `fisString`): `isString(w)`."
+function fisString(w)::Bool
+    return isString(w)
+end
+
+# PORT: pl-comp.c fisCompound
+# DIVERGES: the argument is the term (`T`), where upstream passes its word; `type_tests` holds no function pointer (see there), `_type_test` branches to this.
+"The `compound/1` test of `type_tests` (pl-comp.c `fisCompound`): `isTerm(w)`."
+function fisCompound(w)::Bool
+    return isTerm(w)
+end
+
+# PORT: pl-comp.c fisCallable
+# DIVERGES: the argument is the term (`T`), where upstream passes its word; `type_tests` holds no function pointer (see there), `_type_test` branches to this.
+"The `callable/1` test of `type_tests` (pl-comp.c `fisCallable`): `isCallable(w)`."
+function fisCallable(w)::Bool
+    return isCallable(w)
+end
+
+# The test of `type_tests` entry `k` on `w` (upstream's `(*test)(*a1)`: the entry's `fisInteger` … `fisCallable`).
 function _type_test(k::Int, w)::Bool
-    k == 1 && return isInteger(w)                              # fisInteger
-    k == 2 && return isRational(w)                             # fisRational
-    k == 3 && return isFloat(w)                                # fisFloat
-    k == 4 && return isNumber(w)                               # fisNumber
-    k == 5 && return isAtomic(w)                               # fisAtomic
-    k == 6 && return isTextAtom(w)                             # fisAtom
-    k == 7 && return isString(w)                               # fisString
-    k == 8 && return isTerm(w)                                 # fisCompound
-    return isCallable(w)                                       # fisCallable
+    k == 1 && return fisInteger(w)
+    k == 2 && return fisRational(w)
+    k == 3 && return fisFloat(w)
+    k == 4 && return fisNumber(w)
+    k == 5 && return fisAtomic(w)
+    k == 6 && return fisAtom(w)
+    k == 7 && return fisString(w)
+    k == 8 && return fisCompound(w)
+    return fisCallable(w)
 end
 
 # PORT: pl-comp.c compileTypeTest
