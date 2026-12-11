@@ -14,6 +14,7 @@
 # stack). The debugger itself is deferred (DBG1). Since R2 F1c: `debugmode` and `tracemode`, the two functions the flag `debug` calls
 # (pl-prologflag.c set_flag_value), over the debugger-status fields of the local data (`ld.debugstatus_*`, src/pl-global.jl).
 # Since R2 TOP1: `resetTracer` and `enable_debug_on_interrupt`, which `resetProlog` and `query_loop` (src/pl-pro.jl) call.
+# Since WAM2D: `suspendTrace`, which `PL_open_query`/`restore_after_query` (src/pl-wam.jl) and `getSingleChar` (src/os/pl-file.jl) call.
 # Since DBG1's first piece: `prolog_frame_attribute/3` and its helpers (`PL_get_frame`, `isDebugFrame`, `alternativeFrame`, …), over the
 # kernel's frame, choice-point and query pools.
 # Since CLAPROC2: `set_max_len` (the column-width helper of `helpTrace`).
@@ -869,6 +870,19 @@ function tracemode(
     end
 
     return true
+end
+
+# PORT: pl-trace.c suspendTrace
+# (swipl-devel 18168e629eab, src/pl-trace.c:2122-2130, under O_DEBUGGER)
+# DIVERGES: the local data is an argument (upstream's `GET_LD`).
+"Raise (`suspend`) or lower the count of open PL_Q_NODEBUG queries, `debugstatus.suspendTrace` (pl-trace.c)."
+function suspendTrace(ld::PL_local_data, suspend::Bool)::Nothing
+    if suspend
+        ld.debugstatus_suspendTrace += 1        # debugstatus.suspendTrace++
+    else
+        ld.debugstatus_suspendTrace -= 1        # debugstatus.suspendTrace--
+    end
+    return nothing
 end
 
 # PORT: pl-trace.c resetTracer
