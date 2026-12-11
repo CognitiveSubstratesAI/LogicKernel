@@ -4021,6 +4021,9 @@ const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 # (`GD->thread.gc.mutex`, `.cond`). DIVERGES (representation only): the members of upstream's anonymous `gc` struct are fields here
 # (no new struct); the request word is an `Int`; `gc_cond` is a `Threads.Condition` over `gc_mutex`; the compare-and-swap on
 # `GC_starting` is made under `gc_mutex`.
+# Since THR-A20: `mutexes` (`GD->thread.mutexes`, the chain of the counted mutexes `initSimpleMutex` links, newest first). DIVERGES
+# (representation only): a `Vector` where upstream chains `counting_mutex.next`/`prev` (as `ld_free_list` above); the L_* table is
+# `PL_global_data.mutexes`, a different thing.
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
@@ -4039,12 +4042,14 @@ mutable struct thread_state{T}
     gc_requests::Int                                    # thread.gc.requests: the pending `GCREQUEST_*` bits (THR-A18)
     const gc_mutex::ReentrantLock                       # thread.gc.mutex (THR-A18)
     const gc_cond::Threads.Condition                    # thread.gc.cond, over `gc_mutex` (THR-A18)
+    const mutexes::Vector{counting_mutex}               # thread.mutexes: the chain of the counted mutexes `initSimpleMutex` made, newest first (THR-A20)
 end
 function thread_state{T}() where {T}
     gc_lock = ReentrantLock()
     return thread_state{T}(
         Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
         ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}(),
-        AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock)
+        AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock),
+        counting_mutex[]
     )
 end
