@@ -196,6 +196,12 @@ end
     @test !_psl(ld, _i(7), _i(5))[1]
     @test ld.debugstatus_skiplevel == LK.SKIP_VERY_DEEP
     @test !_psl(ld, _a(:redo_in_skip), _i(5))[1]
+    ld.debugstatus_skiplevel = LK.SKIP_REDO_IN_SKIP
+    @test !_psl(ld, _a(:very_deep), _i(5))[1]
+    @test ld.debugstatus_skiplevel == LK.SKIP_REDO_IN_SKIP
+    ld.debugstatus_skiplevel = UInt(3)
+    @test !_psl(ld, _i(7), _i(5))[1]
+    @test ld.debugstatus_skiplevel == UInt(3)
     ld.debugstatus_skiplevel = UInt(0)
     ok, ans = _psl(ld, _i(0), _i(0))
     @test ok && lk_eq(ans, _i(0))
@@ -211,7 +217,8 @@ end
     @test _psl(ld, _v(), _i(UInt(1) << 63))[1]
     @test ld.debugstatus_skiplevel == UInt(1) << 63
     x = _v()
-    @test lk_eq(_psl(ld, x, x)[2], _i(typemin(Int)))
+    ok, ans = _psl(ld, x, x)
+    @test ok && lk_eq(ans, _i(typemin(Int)))
     # the errors (the level stays)
     ld.debugstatus_skiplevel = UInt(3)
     for (new, formal) in (
@@ -267,7 +274,15 @@ end
         @test ok && lk_eq(ans, _c(name, _i(0)))
         ok, ans = _pfp(ld, h.fr2, flags, pc)
         @test ok && lk_eq(ans, _c(name, _i(0)))
+        # a PC at position 0 is NULL
+        ok, ans = _pfp(ld, h.fr1, flags, LK.Code(cl, 0))
+        @test ok && lk_eq(ans, _c(name, _i(0)))
     end
+    # a foreign frame that carries a clause reference: still 0 (the P_FOREIGN test, not only the missing clause)
+    ld.frames[h.frF].clause = ld.frames[h.fr1].clause
+    ok, ans = _pfp(ld, h.frF, LK.REDO_PORT, pc)
+    @test ok && lk_eq(ans, _c(:redo, _i(0)))
+    ld.frames[h.frF].clause = nothing
     # the exception port carries the pending exception
     ld.exception_term = _ref(ld, _c(:foo, _i(1)))
     ok, ans = _pfp(ld, h.fr1, LK.EXCEPTION_PORT, pc)
@@ -295,6 +310,9 @@ end
     # no PC: []
     ok, ans = msg(h.fr1, h.ch, nothing, LK.EXIT_PORT)
     @test ok && lk_eq(ans, _c(:frame, _i(pos(h.fr1)), _i(cp), _a(:exit), _nil()))
+    # a PC at position 0 is NULL: []
+    ok, ans = msg(h.fr1, h.ch, LK.Code(cl, 0), LK.CALL_PORT)
+    @test ok && lk_eq(ans, _c(:frame, _i(pos(h.fr1)), _i(cp), _a(:call), _nil()))
     # a frame without a clause: []
     ok, ans = msg(h.fr2, h.ch, pc, LK.FAIL_PORT)
     @test ok && lk_eq(ans, _c(:frame, _i(pos(h.fr2)), _i(cp), _a(:fail), _nil()))
@@ -361,6 +379,10 @@ end
     @test !LK.PL_step_context(ld, c2)
     @test c2.fr == h.fr2
     ld.lTop = top
+    # a frame past the live ones is no frame
+    c4 = mk()
+    c4.fr = ld.nframes + 1
+    @test !LK.PL_step_context(ld, c4)
     # no frame: nothing to step, false
     c3 = mk()
     @test !LK.PL_step_context(ld, c3)
