@@ -2515,6 +2515,28 @@ function init_read_data(
     return rd
 end
 
+# PORT: pl-read.c free_read_data
+# DIVERGES: nothing is freed (Julia's garbage collector) and there is no locked atom (`locked`, see `read_data`); the buffers
+# are put back to the state `init_read_data` gives them, so a second use starts clean: the read buffer is empty and its size 0
+# (upstream frees `rdbase` unless it is the `fast` array), the variable table (`var_buffer`, `var_name_buffer`, the hash and its
+# buckets), the two operator queues, and the term stack (upstream's `clear_term_stack`, here `init_term_stack`).
+"Release the buffers of the read data `rd` once the read is done (pl-read.c)."
+function free_read_data(rd::read_data)::Nothing
+    rb = rd._rb
+    rb.base = UInt8[]                               # if( rdbase && rdbase != rb.fast ) PL_free(rdbase)
+    rb.size = 0
+    rb.here = 0
+    rb.end_ = 0
+    vt = rd.vt
+    empty!(vt.var_buffer)                           # discardBuffer(&var_name_buffer), discardBuffer(&var_buffer)
+    vt.var_hash_size = 0                            # if( var_hash_size ) PL_free(var_buckets)
+    empty!(vt.var_buckets)
+    empty!(rd.op.out_queue)                         # discardBuffer(&_PL_rd->op.out_queue)
+    empty!(rd.op.side_queue)                        # discardBuffer(&_PL_rd->op.side_queue)
+    init_term_stack(rd)                             # clear_term_stack(_PL_rd)
+    return nothing
+end
+
 
 # ── the term stack (pl-read.c) ──────────────────────────────────────────────────────────────────
 
@@ -3116,6 +3138,18 @@ end
 "A construct's request to read the subterm in its `ct_request` (pl-read.c)."
 const CTR_SUB = 2
 
+# PORT: pl-read.c discard_pframe
+# DIVERGES: there is no `unlock` flag and no atom lock (Julia's garbage collector). A compound frame drops its reference to
+# the functor, the counterpart of upstream's `PL_unregister_atom(f->u.compound.functor)` (done only if `unlock`); a blob frame
+# has no members here (blobs are refused, see `pframe`), so `PF_BLOB` and every other kind do nothing, as upstream's `default`.
+"Release what a frame still on the stack holds, as the read fails (pl-read.c)."
+function discard_pframe(f::pframe)::Nothing
+    if f.kind == PF_COMPOUND
+        f.compound_functor = nothing                # PL_unregister_atom(f->u.compound.functor)
+    end
+    return nothing
+end
+
 # PORT: pl-read.c isOp
 # DIVERGES: the module is the read data's index into `gd`'s table.
 "Is `e`'s name an operator of `kind` (pl-read.c)? Then its type and priorities are set in `e`."
@@ -3419,7 +3453,7 @@ end
 # PORT: pl-read.c complex_term
 # DIVERGES: the segstack is a vector of frames; returns upstream's codes as an Int — 1 (true) or
 # 0 (false): no stack-overflow codes (no global stack);
-# no atom locks to release (`discard_pframe`). A blob or a quasi-quotation raises
+# no atom locks to release (`discard_pframe` drops the references). A blob or a quasi-quotation raises
 # `NotPortedError` (`start_pframe`): refused, R1's decision.
 """
 Read a term up to a character of `stop` (`nothing`: up to the full stop) with priority at most
@@ -3677,7 +3711,9 @@ function complex_term(
     @label failed
     rc = 0
     @label failed_rc
-    empty!(stack)                                   # discard_pframe(): no atom locks
+    while !isempty(stack)                           # while( popSegStack(&stack, &frame, pframe) )
+        discard_pframe(pop!(stack))
+    end
     return rc
 end
 
@@ -4802,9 +4838,11 @@ function read_clause(
         elseif rd.has_exception && reportReadError(rd)
             ld.exception_processing = false
             PL_rewind_foreign_frame(ld, fid)
-            continue                                # goto retry (free_read_data: GC)
+            free_read_data(rd)
+            continue                                # goto retry
         end
         PL_close_foreign_frame(ld, fid)
+        free_read_data(rd)
         return rval
     end
 end
@@ -4882,7 +4920,8 @@ function atom_to_term(
     if !rval && rd.has_exception
         rval = PL_raise_exception(ld, rd.exception)
     end
-    Sclose(stream)                                  # free_read_data(): Julia's GC
+    free_read_data(rd)
+    Sclose(stream)
 
     return rval
 end
@@ -4972,7 +5011,7 @@ end
 # accepted but `<type>(…)` is then refused when read (`atom_to_blob_mode_ex`; owner: the blob step);
 # `term_position` and `subterm_positions` are honoured since LB1, `comments` and `var_prefix` since RD2a.
 # The module is the kernel's table's; a syntax error is reported through `printMessage` (`reportReadError`); the retry on a
-# `dec10` error re-reads from the same stream, as upstream. No `free_read_data` (Julia's GC).
+# `dec10` error re-reads from the same stream, as upstream. `free_read_data` is called on the retry and on the way out.
 "Read a term from `s` into term reference `term` with the read options list `options` holds (pl-read.c)."
 function read_term_from_stream(
     gd::PL_global_data{T}, ld::PL_local_data{T}, s::IOSTREAM, term::term_t, options::term_t
@@ -5196,7 +5235,7 @@ pl_raw_read(ld::PL_local_data{T}, term::term_t) where {T} = pl_raw_read2(ld, 0, 
 
 # PORT: pl-read.c pl_read2
 # (pl-ext.c:175, `FRG("read", 2, pl_read2, ISO)`; the `a1, a2` convention, pl-read.c:6713-6736)
-# DIVERGES: no stream locks and no `free_read_data`; the options the kernel refuses are `read_term_from_stream`'s
+# DIVERGES: no stream locks; the options the kernel refuses are `read_term_from_stream`'s
 # (read/2 takes none).
 "`read(+Stream, -Term)` (pl-read.c): read a term from `Stream`."
 function pl_read2(ld::PL_local_data{T}, from::term_t, term::term_t)::foreign_t where {T}
@@ -5210,6 +5249,7 @@ function pl_read2(ld::PL_local_data{T}, from::term_t, term::term_t)::foreign_t w
     if rd.has_exception
         rval = PL_raise_exception(ld, rd.exception)
     end
+    free_read_data(rd)
 
     Sferror(s) != 0 && return streamStatus(ld, s) ? FTRUE : FFALSE      # else PL_release_stream(s)
 
