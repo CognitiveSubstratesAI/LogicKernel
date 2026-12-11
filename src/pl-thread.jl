@@ -184,7 +184,7 @@ end
 # (2) `free_prolog_thread(info->thread_data)` is the work of the step that ends threads: the local data is dropped here. (3) the records
 # `return_value` and `goal`, the thread handle and the atom reference counts are not part of `PL_thread_info` yet.
 "Release the record `info`: its alias goes, its slot becomes `nothing` and `highest_id` falls to the highest id still in use (pl-thread.c)."
-function free_thread_info(gd::PL_global_data{T}, info::PL_thread_info{T})::Nothing where {T}
+function free_thread_info(gd::PL_global_data, info::PL_thread_info)::Nothing
     @assert info.status != PL_THREAD_UNUSED "free_thread_info: the thread is free"
     info.status = PL_THREAD_UNUSED
     if info.thread_data !== nothing
@@ -244,7 +244,7 @@ end
 # PORT: pl-thread.c unalias_thread
 # DIVERGES: the record `info` holds the alias (upstream: the handle `th`).
 "Remove the alias of the thread `info` from the thread table (pl-thread.c)."
-function unalias_thread!(gd::PL_global_data{T}, info::PL_thread_info{T})::Nothing where {T}
+function unalias_thread!(gd::PL_global_data, info::PL_thread_info)::Nothing
     name = info.alias
     if name !== nothing
         if pop!(gd.thread.thread_table, sym_key(name), 0) != 0   # deleteHTable(threadTable, th->alias)
@@ -809,8 +809,9 @@ function PL_thread_destroy_engine()::Bool
     info.open_count -= 1                            # if ( --LD->thread.info->open_count == 0 )
     if info.open_count == 0
         info.has_tid = false
-        if info.thread_data !== nothing && ld.GD !== nothing    # free_prolog_thread(LD)
-            free_thread_info(ld.GD, info)
+        gd = ld.GD   # the engine's term type is not known here: `invoke` names the one method, so the call is no runtime dispatch
+        if info.thread_data !== nothing && gd !== nothing    # free_prolog_thread(LD)
+            invoke(free_thread_info, Tuple{PL_global_data, PL_thread_info}, gd, info)
         end
         TLD_set_LD(nothing)                         # TLD_set_LD(NULL)
     end
