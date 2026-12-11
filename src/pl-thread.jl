@@ -3667,6 +3667,136 @@ function clear_low_c_stack(ld::PL_local_data)::Nothing
     return nothing
 end
 
+# ── THR-A19: the signals to the collector thread, the clause collector's thread statistics and the CPU affinity list (pl-thread.c at swipl-devel 18168e62) ──
+# LEFT FOR A LATER PIECE (still on no ref of this line): the `thread_handle` group (`write_thread_handle`, `release_thread_handle`,
+# `save_thread`, `load_thread`, `gc_thread`, `thread_gc_loop`, `start_thread_gc_thread`, `discard_thread`: they need the `thread_handle`
+# struct, which wip/threads-j1 defines in src/pl-global.jl, and `destroy_interactor`); `resizeThreadMax` (`alloc_thread` asserts that
+# `infos` has no spare slots); `GCmain`, `PL_destroy_engine`, `activate_interactor`, `suspend_interactor`; the procps cache and `Sync*CPU`
+# (the kernel's `ThreadCPUTime` is `CLOCK_THREAD_CPUTIME_ID`); the simple-mutex wrappers; `markAtoms*MessageQueue*` (no atom GC).
+
+# PORT: pl-incl.h cgc_stats
+# (pl-incl.h:1585-1590 at the pin: what `cgc_thread_stats` sums over the threads for the clause collector's cost estimate)
+# DIVERGES: the members are `Int`; `dirty_pred_clauses` is filled by `pl-cgc.c`'s code, not by `cgc_thread_stats`.
+"The clause collector's statistics of the threads (pl-incl.h `cgc_stats`): thread count, summed local stack size, dirty clauses, skipped erased clauses."
+mutable struct cgc_stats
+    threads::Int                                        # threads: # threads to scan
+    local_size::Int                                     # local_size: summed size of local stacks
+    dirty_pred_clauses::Int                             # dirty_pred_clauses: # clauses in dirty predicates
+    erased_skipped::Int                                 # erased_skipped: # skipped clauses that are erased
+end
+cgc_stats() = cgc_stats(0, 0, 0, 0)
+
+# PORT: pl-thread.c signalGCThread
+# DIVERGES: the database is `_query_gd(ld)`; `raiseSignal(LD, sig)` is `raiseGcSignal!` (the pending bit and `ALERT_SIGNAL`, src/pl-gc.jl),
+# which sets the bit `sig - SIG_PROLOG_OFFSET` of any virtual signal. The flag `gc_thread` is read-only false here, so the request word
+# is reached only through a database whose flag mask was set by hand; `GCthread` makes no thread (see there), so `tid > 0` is false.
+"Signal the collector thread, or raise the signal in this engine when no collector thread takes it (pl-thread.c)."
+function signalGCThread(ld::PL_local_data{T}, sig::Int)::Bool where {T}
+    gd = _query_gd(ld)
+    if truePrologFlag(ld, PLFLAG_GCTHREAD) && !gd.bootsession
+        tid = GCthread(gd)                          # (tid = GCthread()) > 0
+        if tid > 0 && signalGCThreadCond(gd, tid, sig)
+            return true
+        end
+    end
+    return raiseGcSignal!(ld, sig)                  # raiseSignal(LD, sig)
+end
+
+# PORT: pl-thread.c isSignalledGCThread
+# DIVERGES: the database is `_query_gd(ld)`; `PL_pending(sig)` is `pendingGcSignal` (src/pl-gc.jl).
+"Whether the collector thread was signalled `sig` (its request word), or this engine has `sig` pending when no collector thread runs (pl-thread.c)."
+function isSignalledGCThread(ld::PL_local_data{T}, sig::Int)::Bool where {T}
+    gd = _query_gd(ld)
+    if gc_running(gd) != 0
+        return (gd.thread.gc_requests & gc_sig_request(sig)) != 0
+    end
+    return pendingGcSignal(ld, sig)                 # PL_pending(sig) == true
+end
+
+# ORIGINAL: `acquire_ldata(info)` (pl-thread.h: the lock-free read of `info->access.ldata`): the local data of the thread `info`. The record
+# of the main thread holds none (see `PL_thread_info`): the caller's own engine is its local data.
+"The local data of the thread whose record is `info`, or `nothing`: the record's own, else `ld` when `info` is `ld`'s record."
+function _acquire_ldata(
+    ld::PL_local_data{T}, info::PL_thread_info{T}
+)::Union{Nothing, PL_local_data{T}} where {T}
+    tld = info.thread_data
+    tld === nothing || return tld::PL_local_data{T}
+    return ld.thread_info === info ? ld : nothing
+end
+
+# PORT: pl-thread.c cgc_thread_stats
+# DIVERGES: (1) a slot that is `nothing` (a record that was freed; upstream's array keeps a record) is skipped; the local data of each record is
+# `_acquire_ldata`, and `release_ldata` has nothing to release. (2) the size of a local stack is `_used_stack(tld, :local)` (`ltop - lbase`, in
+# bytes); `ld->clauses.erased_skipped` is not kept (src/pl-gc.jl), so no skipped clause is added. (3) the non-`O_PLMT` branch is not compiled.
+"Add up the local stack sizes of the threads that run (pl-thread.c); false when clause GC is active, which already knows."
+function cgc_thread_stats(ld::PL_local_data{T}, stats::cgc_stats)::Bool where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
+    for i in 1:ts.highest_id
+        info = ts.infos[i]
+        if info !== nothing
+            tld = _acquire_ldata(ld, info)
+            if tld !== nothing
+                size = _used_stack(tld, :local)     # ltop - lbase
+                if size > 0                         # if ( ltop > lbase )
+                    stats.local_size += size
+                    stats.threads += 1
+                end
+            end
+        end
+        if gd.clauses_cgc_active                    # if ( GD->clauses.cgc_active ) return false
+            return false
+        end
+    end
+    return true
+end
+
+# PORT: pl-thread.c get_cpuset
+# DIVERGES: the set is returned (a `BitSet` of the CPU numbers; `nothing` is upstream's false, an error is pending) instead of filled into a
+# `cpu_set_t`; the existence test is `PL_error(ERR_EXISTENCE, cpu, head)` (`PL_existence_error("cpu", head)`).
+"The CPUs an affinity list names, as a `BitSet`; `nothing` after raising an error for an element that is no CPU, an empty list or a non-list (pl-thread.c)."
+function get_cpuset(ld::PL_local_data{T}, affinity::term_t)::Union{Nothing, BitSet} where {T}
+    cpu_count = CpuCount()
+    tail = PL_copy_term_ref(ld, affinity)
+    head = PL_new_term_ref(ld)
+    set = BitSet()
+    n = 0
+    while PL_get_list_ex(ld, tail, head, tail)
+        i = PL_get_integer_ex(ld, head)
+        i === nothing && return nothing
+        if i < 0
+            PL_domain_error(ld, "not_less_than_zero", head)
+            return nothing
+        end
+        if i >= cpu_count
+            PL_error(ld, ERR_EXISTENCE, mk_sym(T, :cpu), head)
+            return nothing
+        end
+        push!(set, i)                               # CPU_SET(i, set)
+        n += 1
+        if n - 1 == 100 && !is_acyclic_cells(ld, -(tail + 1))   # n++ == 100 && !PL_is_acyclic(tail)
+            PL_type_error(ld, "list", tail)
+            return nothing
+        end
+    end
+    PL_get_nil_ex(ld, tail) || return nothing
+    if n == 0
+        PL_domain_error(ld, "cpu_affinity", affinity)
+        return nothing
+    end
+    return set
+end
+
+# PORT: pl-thread.c set_affinity
+# DIVERGES: there is no `pthread_attr_t` (a thread is a Julia task, which has no CPU set to give): the list is validated by `get_cpuset`
+# and the answer is 0 for a valid one, as `pthread_attr_setaffinity_np` answers upstream; `EINVAL` (22) is the answer when `get_cpuset`
+# failed, as upstream's.
+"Check the affinity list of `thread_create/3`: 0 when it names CPUs, `EINVAL` when it does not (an error is pending; pl-thread.c)."
+function set_affinity(ld::PL_local_data, affinity::term_t)::Int
+    get_cpuset(ld, affinity) === nothing && return EINVAL
+    return 0
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
