@@ -293,6 +293,7 @@ _manifest_per_type(T) = (
     (LK.PL_factorize_term, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
     (LK.PL_var_occurs_in, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.TrailAssignment!, Tuple{LK.PL_local_data{T}, Int}, false),
+    (LK.grow_trail_ptr, Tuple{LK.PL_local_data{T}, Int}, false),    # WAM1 (pl-wam.c)
     # the walks on cells (L1d step 5): the visited stack, the side vector and the term references may
     # grow; the boundary allocates
     (LK.ph_visited_cells, Tuple{LK.PL_local_data{T}, Int, Bool}, true),
@@ -1351,6 +1352,10 @@ function _manifest_index(T)
         # MOD2 — the context module (src/pl-wam.jl), strip_module/3 and context_module/1 (src/pl-modul.jl)
         (LK.contextModule, Tuple{GD, LD, Int}, true),
         (LK.setContextModule!, Tuple{LK.localFrame{T}, Int}, true),
+        # WAM1 — the leaf helpers of the break hook (pl-wam.c): protect_var, unify_gl, put_call_goal
+        (LK.protect_var, Tuple{LD, Int}, false),
+        (LK.unify_gl, Tuple{LD, Int, Int, Bool}, false),
+        (LK.put_call_goal, Tuple{LD, Int, LK.Procedure{T}}, false),
         (LK.pl_strip_module3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_context_module, Tuple{LD, Int}, false),
         # MOD5a — export and import (pl-modul.c), exportProcedureSource (pl-srcfile.c), '$def_modules'/2
