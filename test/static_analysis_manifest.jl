@@ -4975,6 +4975,17 @@ _index_entry_points(T) = (
     (LK.pop_input_context, Tuple{LK.PL_local_data{T}}, false),
     (LK.pl_see, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.pl_seen, Tuple{LK.PL_local_data{T}}, false),
+    # FILE6 (pl-file.c): see/1, seen/0, seeing/1, tell/1, append/1, telling/1, told/0, do_tell, findStreamFromFile
+    (LK.do_tell, Tuple{LK.PL_local_data{T}, Int, T}, false),
+    (LK.setStreamContextFlag, Tuple{LK.PL_global_data{T}, LK.IOSTREAM, Int}, false),
+    (LK.findStreamFromFile, Tuple{LK.PL_global_data{T}, T, Int}, false),
+    [
+        (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false) for
+        f in (
+            LK.pl_see1_va, LK.pl_seen0_va, LK.pl_seeing1_va, LK.pl_tell1_va,
+            LK.pl_append1_va, LK.pl_telling1_va, LK.pl_told0_va
+        )
+    ]...,
     (LK.unify_text, Tuple{LK.PL_local_data{T}, Int, LK.PL_chars_t, Int}, false),
     (LK.string_x, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
     (LK.get_positive_integer_or_unbound, Tuple{LK.PL_local_data{T}, Int}, false),
