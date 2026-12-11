@@ -1,0 +1,5 @@
+b13(user)
+ex(error(type_error(db_reference,foo),context(system:'$get_clause_attribute'/3,_6756)))
+b15(no,yes)
+b16(1,m2:n(16),user:m3:foo,user)
+b16(2,m2:n(17),true,m2)
