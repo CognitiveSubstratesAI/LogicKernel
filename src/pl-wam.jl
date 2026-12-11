@@ -3016,15 +3016,22 @@ function contextModule(gd::PL_global_data{T}, ld::PL_local_data{T}, fr::Int)::In
     return MODULE_user(gd).index
 end
 
-# PORT: pl-wam.c setContextModule as setContextModule!
-# (pl-wam.c:1759-1770: `setContextModule__` — `fr->context = context; setLocal(fr, FR_CONTEXT);` —
-# and the function `setContextModule` the macro of the same name shadows; MOD2)
+# PORT: pl-wam.c setContextModule__ as setContextModule__!
+# (pl-wam.c:1759-1763: `static inline void setContextModule__(fr, context)`; MOD2, MARK2)
 # DIVERGES: the module is an index into the database's table.
-"Frame `fr` runs in context module `context` (an index): `fr.context`, and `FR_CONTEXT` set (pl-wam.c)."
-function setContextModule!(fr::localFrame, context::Int)::Nothing
+"Frame `fr` runs in context module `context` (an index): `fr.context`, and `FR_CONTEXT` set (pl-wam.c `setContextModule__`)."
+@inline function setContextModule__!(fr::localFrame, context::Int)::Nothing
     fr.context = context                            # fr->context = context
     fr.flags |= FR_CONTEXT                          # setLocal(fr, FR_CONTEXT)
     return nothing
+end
+
+# PORT: pl-wam.c setContextModule as setContextModule!
+# (pl-wam.c:1766-1770: the function calls `setContextModule__`, and `#define setContextModule(fr, ctx) setContextModule__(fr, ctx)` makes the call sites use the inline form; MOD2)
+# DIVERGES: the module is an index into the database's table.
+"Frame `fr` runs in context module `context` (an index): `setContextModule__!` (pl-wam.c `setContextModule`)."
+function setContextModule!(fr::localFrame, context::Int)::Nothing
+    return setContextModule__!(fr, context)         # setContextModule__(fr, context)
 end
 
 # PORT: pl-wam.c protect_var
