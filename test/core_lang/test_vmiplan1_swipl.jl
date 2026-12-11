@@ -9,7 +9,9 @@
 #     answers are compared with the pins too. Piece B's rows (VMIB1, the same swipl, two runs byte-identical, 2026-12-11) follow
 #     piece A's.
 #   * UNVERIFIED on the kernel: the gate decides (a mismatch is traced to its upstream cause, not re-pinned).
-#   * `LD->slow_unify` (piece C) is a `@test_skip` row below.
+#   * Since VMIC2 (piece C) the cached `LD->slow_unify` (pl-wam.c updateAlerted): inf_su*/so*/sv*/sd* rows count the =/2 calls a body
+#     unification makes after debug/0 (`vi_dinfr`), an occurs_check store (`vi_oinfr`, `vi_vinfr`) or vmi_builtin set back in debug
+#     mode (`vi_ddinfr`), each over the `true` baseline (swipl 10.1.20, two runs byte-identical, 2026-12-11).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -120,6 +122,11 @@ t_tcond(X, R) :- ( integer(X) -> R = i ; R = n ).
 t_vcond(X, R) :- ( var(X) -> R = v ; R = n ).
 t_fv(R) :- var(X), R = X.
 t_attv(R) :- put_attr(X, vi, 1), ( var(X) -> R = yes ; R = no ).
+t_unify2(X, Y) :- Z = X, Y = Z.
+t_ufv(X, R) :- Z = R, Z = f(X).
+t_ufc(R) :- X = a, R = X.
+t_uvc(R) :- X = R, X = a.
+t_uff(R) :- X = Y, Z = X-Y, R = Z.
 vi_vals([_, a, 1, 2.5, "s", f(x), [], 144115188075855872, g(_)]).
 :- set_prolog_flag(optimise, true).
 to_isadd(X, Y) :- Z is X + 1, Y = Z.
@@ -142,6 +149,18 @@ vi_off(G) :-
     ;   set_prolog_flag(vmi_builtin, true), fail
     ).
 vi_out(G, R) :- catch(( call(G) -> R = true ; R = false ), E, R = ex(E)).
+vi_dinf(G, R) :- vi_inf(G, N), debug, vi_inf(G, D), nodebug, R is D-N.
+vi_dinfr(G, R) :- vi_dinf(true, B), vi_dinf(G, D), R is D-B.
+vi_oinf(G, M, R) :-
+    vi_inf(G, N), set_prolog_flag(occurs_check, M), vi_inf(G, D),
+    set_prolog_flag(occurs_check, false), R is D-N.
+vi_oinfr(G, M, R) :- vi_oinf(true, M, B), vi_oinf(G, M, D), R is D-B.
+vi_vinf(G, R) :-
+    vi_inf(G, N), set_prolog_flag(vmi_builtin, false), set_prolog_flag(occurs_check, false), vi_inf(G, D),
+    set_prolog_flag(vmi_builtin, true), set_prolog_flag(occurs_check, false), R is D-N.
+vi_vinfr(G, R) :- vi_vinf(true, B), vi_vinf(G, D), R is D-B.
+vi_ddinf(G, R) :- vi_inf(G, N), debug, set_prolog_flag(vmi_builtin, true), vi_inf(G, D), nodebug, R is D-N.
+vi_ddinfr(G, R) :- vi_ddinf(true, B), vi_ddinf(G, D), R is D-B.
 """
 
 # (id, goal), run IN ORDER. inf_vbNN: the draft's _VB rows of piece A (the count over the `true` baseline);
@@ -307,6 +326,21 @@ const _VI_CASES = [
     ("o_dvar1", raw"vi_off(call_with_depth_limit(t_var(_), 1, R))"),
     ("g_dcall1", raw"call_with_depth_limit(t_callable(a), 1, R)"),
     ("o_dcall1", raw"vi_off(call_with_depth_limit(t_callable(a), 1, R))"),
+    ("inf_su01", raw"vi_dinfr(t_unify(a, a), R)"),
+    ("inf_su02", raw"vi_dinfr(t_unify2(a, _), R)"),
+    ("inf_su03", raw"vi_dinfr(t_eq_vv(a, a), R)"),
+    ("inf_su04", raw"vi_dinfr(t_true, R)"),
+    ("inf_su05", raw"vi_dinfr(t_ufv(a, _), R)"),
+    ("inf_su06", raw"vi_dinfr(t_ufc(_), R)"),
+    ("inf_su07", raw"vi_dinfr(t_uvc(_), R)"),
+    ("inf_su08", raw"vi_dinfr(t_uff(_), R)"),
+    ("inf_so01", raw"vi_oinfr(t_unify(a, a), true, R)"),
+    ("inf_so02", raw"vi_oinfr(t_unify(a, a), error, R)"),
+    ("inf_so03", raw"vi_oinfr(t_eq_vv(a, a), true, R)"),
+    ("inf_so04", raw"vi_oinfr(t_unify(a, a), false, R)"),
+    ("inf_sv01", raw"vi_vinfr(t_unify(a, a), R)"),
+    ("inf_sd01", raw"vi_ddinfr(t_unify(a, a), R)"),
+    ("inf_sd02", raw"vi_ddinfr(t_eq_vv(a, a), R)"),
     ("flag_on", raw"current_prolog_flag(vmi_builtin, R)")
 ]
 
@@ -452,6 +486,21 @@ const _VI_PINNED = [
     raw"t_o_dvar1 t_o_dvar1(depth_limit_exceeded)",
     raw"t_g_dcall1 t_g_dcall1(1)",
     raw"t_o_dcall1 t_o_dcall1(depth_limit_exceeded)",
+    raw"t_inf_su01 t_inf_su01(1)",
+    raw"t_inf_su02 t_inf_su02(2)",
+    raw"t_inf_su03 t_inf_su03(1)",
+    raw"t_inf_su04 t_inf_su04(0)",
+    raw"t_inf_su05 t_inf_su05(2)",
+    raw"t_inf_su06 t_inf_su06(2)",
+    raw"t_inf_su07 t_inf_su07(2)",
+    raw"t_inf_su08 t_inf_su08(3)",
+    raw"t_inf_so01 t_inf_so01(1)",
+    raw"t_inf_so02 t_inf_so02(1)",
+    raw"t_inf_so03 t_inf_so03(0)",
+    raw"t_inf_so04 t_inf_so04(0)",
+    raw"t_inf_sv01 t_inf_sv01(1)",
+    raw"t_inf_sd01 t_inf_sd01(1)",
+    raw"t_inf_sd02 t_inf_sd02(0)",
     raw"t_flag_on t_flag_on(true)"
 ]
 
@@ -529,7 +578,7 @@ end
         parse(Int, match(r"\((-?\d+)\)$", _vi_pin(id))[1]) for
         (id, _) in _VI_CASES if startswith(id, "inf_")
     ]
-    @test length(infs) == 35 && count(>(0), infs) >= 29 && count(==(0), infs) >= 4
+    @test length(infs) == 50 && count(>(0), infs) >= 40 && count(==(0), infs) >= 8
     # the g_* and o_* rows of one goal give ONE answer, but for vr08 (the error context: A_ADD_FC names the clause's predicate,
     # the called is/2 names system:(is)/2) and the g_d* depth rows (the called predicate's frame is one level deeper: the
     # level `setNextFrameFlags` gives it)
@@ -551,7 +600,8 @@ end
 end
 
 # ---- piece B (VMIB1: the type tests I_VAR .. I_CALLABLE call their predicate with the flag false, `debug_pred1`): the shape of its
-# pinned rows (the kernel's lines are compared above); piece C (`LD->slow_unify` refreshed by debug/0) stays a skip row.
+# pinned rows (the kernel's lines are compared above); piece C (VMIC2: `LD->slow_unify` refreshed by debug/0 and the
+# occurs_check setter) the same.
 @testset "vmi_builtin=false: the type tests (piece B, VMIB1) and slow_unify (piece C)" begin
     _n(id) = parse(Int, match(r"\((-?\d+)\)$", _vi_pin(id))[1])
     # each of the eleven type tests is ONE more inference with the flag false (a called predicate), failing or not
@@ -568,7 +618,15 @@ end
         @test g == replace(_vi_pin("o_" * t), "t_o_" => "t_")
         @test occursin("[|](", g)
     end
-    @test_skip "VMIPLAN1-C: rows su01-su04 (debug/0 turns a body `=` into a call of =/2), when `_slow_unify` is the cached field"
+    # piece C (VMIC1): debug/0 refreshes `LD->slow_unify` (debugmode runs updateAlerted), so each body unification instruction
+    # CALLS =/2: B_UNIFY_VV (su01), FV (su02, su05, su07), unify_var_cont with B_UNIFY_EXIT (su05; after B_UNIFY_FIRSTVAR, su08),
+    # FC (su06), VC (su07), FF (su08); `==` is called too (debug/0 clears vmi_builtin, su03); `true` alone adds none (su04)
+    @test [_n("inf_su0$i") for i in 1:8] == [1, 2, 1, 0, 2, 2, 2, 3]
+    # the occurs_check setter refreshes it: true and error call =/2, false does not, `==` is not a unification (so03)
+    @test [_n("inf_so0$i") for i in 1:4] == [1, 1, 0, 0]
+    # set_prolog_flag(vmi_builtin, false) alone leaves it (vb20 = 0); a later occurs_check store refreshes it (sv01 = 1); with
+    # vmi_builtin set back true in debug mode the cached field stays true (sd01 = 1) while `==` runs inline again (sd02 = 0)
+    @test (_n("inf_vb20"), _n("inf_sv01"), _n("inf_sd01"), _n("inf_sd02")) == (0, 1, 1, 0)
 end
 
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin
