@@ -17,7 +17,8 @@ const _P = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _sym(name::Symbol) = LK.mk_sym(_P, name)
 _c(name::Symbol, args::_P...) = LK.mk_expr(_P, _P[_sym(name), args...])
 _a(name::Symbol) = _sym(name)
-_i(n::Integer) = lk_gnd(_P, n)
+# a value above the Int range is a BigInt (a UInt would not be a grounded value of every term type)
+_i(n::Integer) = lk_gnd(_P, typemin(Int) <= n <= typemax(Int) ? Int(n) : BigInt(n))
 _f(x::Float64) = lk_gnd(_P, x)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
 _nil() = LK.mk_nil(_P)
@@ -179,7 +180,8 @@ end
     ld.debugstatus_skiplevel = LK.SKIP_VERY_DEEP
     # the old level, and (X, X) succeeds without a change
     x = _v()
-    @test _psl(ld, x, x) == (true, _a(:very_deep))
+    ok, ans = _psl(ld, x, x)
+    @test ok && lk_eq(ans, _a(:very_deep))
     @test ld.debugstatus_skiplevel == LK.SKIP_VERY_DEEP
     ok, ans = _psl(ld, _v(), _i(5))
     @test ok && lk_eq(ans, _a(:very_deep))
@@ -218,9 +220,7 @@ end
             (_f(1.5), ["type_error", "integer", "<other>"]),
             (_c(:f, _a(:x)), ["type_error", "integer", "<other>"]),
             (_v(), ["instantiation_error"]),
-            (_i(big) + 0, nothing),
         )
-        formal === nothing && continue
         @test !_psl(ld, _v(), new)[1]
         @test _formal(ld) == formal
         @test ld.debugstatus_skiplevel == UInt(3)
@@ -370,8 +370,15 @@ end
     @test LK.frameAtLevel(ld, h.fr1, 3, false) == h.frF
     @test LK.frameAtLevel(ld, h.fr1, 2, false) == h.fr2
     @test LK.frameAtLevel(ld, h.fr2, 1, false) == h.fr1
+    # a walk that ends at fr1 (a query's top frame) must not reach `queryOfFrame` (no query here): fr1 is made the last frame on the
+    # stack by lowering `lTop` to its base, so `PL_step_context` stops there
+    ld.environment_frame = h.fr1
+    top = ld.lTop
+    ld.lTop = ld.frames[h.fr1].base
+    @test LK.frameAtLevel(ld, h.fr1, 5, false) == 0
+    @test LK.frameAtLevel(ld, h.fr1, 1, false) == h.fr1
+    ld.lTop = top
     ld.environment_frame = h.fr2
-    @test LK.frameAtLevel(ld, h.frF, 3, false) == 0
     @test LK.frameAtLevel(ld, h.frF, 2, false) == h.fr2
     ld.environment_frame = 0
     @test LK.frameAtLevel(ld, h.fr1, 1, false) == 0
