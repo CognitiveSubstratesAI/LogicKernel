@@ -1296,6 +1296,8 @@ function _manifest_index(T)
         (LK.raw_read_quasi_quotation, Tuple{Int64, LK.read_data{T}}, false),
         (LK.copy_op_entry, Tuple{LK.op_entry{T}}, false),
         (LK.init_term_stack, Tuple{LK.read_data{T}}, false),
+        (LK.free_read_data, Tuple{LK.read_data{T}}, false),         # READ1
+        (LK.discard_pframe, Tuple{LK.pframe{T}}, false),            # READ1
         (LK.alloc_term, Tuple{LK.read_data{T}}, false),
         (LK.term_av, Tuple{Int64, LK.read_data{T}}, true),
         (LK.truncate_term_stack, Tuple{Int64, LK.read_data{T}}, true),

@@ -133,6 +133,7 @@ core_lang/test_prolog_flag_swipl.jl	9.8
 core_lang/test_push_flag_swipl.jl	2.6
 core_lang/test_q10_swipl.jl	5.5
 core_lang/test_q10b_swipl.jl	3.0
+core_lang/test_read1_swipl.jl	3.0
 core_lang/test_read_dict_swipl.jl	7.3
 core_lang/test_read_swipl.jl	1.2
 core_lang/test_repeat_swipl.jl	0.6
