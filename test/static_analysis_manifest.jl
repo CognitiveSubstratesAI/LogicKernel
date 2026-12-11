@@ -4409,6 +4409,13 @@ _manifest_tr1(T) = begin
         (LK.markAtomsInTries, Tuple{}, false),
         (LK.freeZombieTrieChunks, Tuple{}, false),
         (LK.register_trie_clause_atom, Tuple{UInt64, Nothing}, false),
+        (LK.write_trie_ref, Tuple{GD, UInt64}, false),
+        (LK.release_trie_ref, Tuple{GD, UInt64}, false),
+        (LK.save_trie, Tuple{GD, LD, UInt64}, false),
+        (LK.load_trie, Tuple{LD}, false),
+        (LK.unify_node_id, Tuple{LD, Int, TR, Int, Nothing}, false),
+        (LK.start_trie_code, Tuple{LK.trie_compile_state{T}}, false),
+        (LK.clean_trie_compile_state, Tuple{LK.trie_compile_state{T}}, false),
         # TR1 A2b: the indirect table, the lookup, the flat lookup and insert, the walk and the statistics
         (LK.new_indirect_table, Tuple{Type{T}}, false),
         (LK.destroy_indirect_table, Tuple{TR}, false),

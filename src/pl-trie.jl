@@ -3039,7 +3039,7 @@ function trie_gen_unify_data(
     data_kind == TRIE_GEN_DELAY_INFO && return unify_delay_info(ld, Data, tr, nid, key)
     data_kind == TRIE_GEN_UPDATE_DL && return answer_update_delay_list(ld, Data, tr, nid)
     data_kind == TRIE_GEN_DELAY_INFO_DL && return unify_delay_info_dl(ld, Data, tr, nid)
-    return PL_unify_int64(ld, Data, trie_node_handle(tr, nid))
+    return unify_node_id(ld, Data, tr, nid, nothing)
 end
 
 # PORT: pl-trie.c trie_gen_raw
@@ -3874,6 +3874,83 @@ freeZombieTrieChunks()::Nothing =
 "Raise the named refusal of `register_trie_clause_atom` (pl-trie.c)."
 register_trie_clause_atom(a::word, ctx::Nothing)::Nothing =
     _trie_atom_gc_refused("register_trie_clause_atom (pl-trie.c:5063)")
+
+# ---- THE HOOKS OF THE TRIE BLOB (pl-trie.c :133-173 at 18168e62) ----
+# `PL_blob_t` (src/SWI-Prolog.jl) has the flags and the name only, so no slot calls these four: each is a function of its own that
+# does what upstream's slot does, for a trie blob given by its atom word.
+
+# PORT: pl-trie.c write_trie_ref
+# DIVERGES: the text is returned (upstream writes it to the stream `s`, `Sfprintf(s, "<trie>(%p)", t)`) and `flags` is dropped
+# (`(void)flags`); the pointer `%p` is the trie's number in `gd.tries`, in hex, as `trie_node_handle` stands in for a node pointer.
+"The text `<trie>(0x...)` of the trie blob `aref` (pl-trie.c `write_trie_ref`)."
+function write_trie_ref(gd::PL_global_data{T}, aref::word)::String where {T}
+    t = trie_of_word(gd, aref)::trie{T}                         # trie *t = PL_blob_data(aref, NULL, NULL)
+    return "<trie>(0x" * string(t.serial; base=16) * ")"
+end
+
+# PORT: pl-trie.c release_trie_ref
+# DIVERGES: the database is an argument; no atom garbage collector calls it, `trie_destroy(gd, tr)` keeps the record in `gd.tries`.
+"Destroy the trie of the blob `aref`, as the atom garbage collector does upstream (pl-trie.c `release_trie_ref`)."
+function release_trie_ref(gd::PL_global_data{T}, aref::word)::Bool where {T}
+    t = trie_of_word(gd, aref)::trie{T}                         # trie *t = PL_blob_data(aref, NULL, NULL)
+    trie_destroy(gd, t)
+    return true
+end
+
+# PORT: pl-trie.c save_trie
+# DIVERGES: the database and local data are arguments, there is no stream `fd` (`(void)fd`); the warning text is the one of
+# `write_trie_ref`.
+"Refuse to save the trie blob `aref` to a saved state: the warning, then false (pl-trie.c `save_trie`)."
+function save_trie(gd::PL_global_data{T}, ld::PL_local_data{T}, aref::word)::Bool where {T}
+    return PL_warningX(gd, ld, "Cannot save reference to " * write_trie_ref(gd, aref))
+end
+
+# PORT: pl-trie.c load_trie
+# DIVERGES: the local data are an argument, there is no stream `fd` (`(void)fd`).
+"The atom `<saved-trie-ref>` that stands for a trie read from a saved state (pl-trie.c `load_trie`)."
+function load_trie(ld::PL_local_data{T})::T where {T}
+    return PL_new_atom_nchars(ld, -1, codeunits("<saved-trie-ref>"))
+end
+
+# ---- THE NODE HANDLE (pl-trie.c :4234) ----
+
+# PORT: pl-trie.c unify_node_id
+# DIVERGES: the node is named by its id in `tr.nodes`, the handle is the integer `trie_node_handle` (upstream: `PL_unify_pointer(t,
+# answer)`); `ctx` is unused as upstream's `(void) ctx`.
+"Unify `t` with the handle of node `nid` of `tr` (pl-trie.c `unify_node_id`, the `unify_data` of `trie_gen`)."
+function unify_node_id(
+    ld::PL_local_data{T}, t::term_t, tr::trie{T}, nid::Int, ctx::Nothing
+)::Bool where {T}
+    return PL_unify_int64(ld, t, trie_node_handle(tr, nid))
+end
+
+# ---- THE COMPILE STATE'S TWO ENDS (pl-trie.c :4542-4563) ----
+
+# PORT: pl-trie.c start_trie_code
+# DIVERGES: one pass (see `trie_compile_state`): there is no sizing pass to end and no clause to allocate, so what the second
+# pass starts from is an empty code and literal table (upstream: `ctop = 0`, a `memset` clause) and the flags it resets.
+"Prepare `st` for the pass that emits the code: empty tables, no pending else, the flags reset (pl-trie.c `start_trie_code`)."
+function start_trie_code(st::trie_compile_state)::Bool
+    st.else_loc == 0 || error("start_trie_code: an else is pending")   # assert(state->else_loc == 0)
+    empty!(st.codes)
+    empty!(st.literals)
+    st.try_ = false
+    st.last_is_fail = false
+    st.maxvar = 0
+    st.has_attvars = false
+    return true
+end
+
+# PORT: pl-trie.c clean_trie_compile_state
+# DIVERGES: nothing is freed by hand (Julia's garbage collector): the clause and the `elses` buffer are what the tables and
+# `else_loc` hold, so they are emptied and reset.
+"Release what the compile state holds: the code, the literal table and the else chain (pl-trie.c `clean_trie_compile_state`)."
+function clean_trie_compile_state(st::trie_compile_state)::Nothing
+    empty!(st.codes)
+    empty!(st.literals)
+    st.else_loc = 0
+    return nothing
+end
 
 # PORT: pl-trie.c BeginPredDefs as PL_predicates_from_trie
 # DIVERGES: the entries TR1, TR2 and TR4 port (`$trie_compile/2`; `trie_gen_compiled/2,3` are no foreign predicates: their supervisor
