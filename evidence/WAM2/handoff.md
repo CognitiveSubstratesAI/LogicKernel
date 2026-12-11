@@ -1,5 +1,65 @@
 # WAM2 handoff (lane clone ~/code/lk-lane-wam1, branch wip/wam1 on 4e79133cc / main 803b4dba6)
 
+## WAM2C (2026-12-11, edit-only, forced hand-back at the 150k context cap): NOTHING COMMITTED, the work is in the WORKING TREE
+Uncommitted on wip/wam1 (tip 64e102c1a), to be committed by the next agent after review:
+- src/pl-wam.jl: `FUNCTOR_error2`, `FUNCTOR_resource_error1` (builtin_functor consts) and `resourceException(ld, t)::word` (port of
+  pl-wam.c:2271-2287 at 18168e629eab, on the words like `_is_colon2_word`), placed before `exception_hook`; b_throw's and
+  exception_hook's comments name the loop lines 4996-5043 (the pin's; the brief's ~5091-5190 and 2298 are another revision's).
+  b_throw itself is NOT wired (see the STOP below).
+- test/static_analysis_manifest.jl: row `(LK.resourceException, Tuple{LD, Int}, false)` in the WAM2 block.
+- test/core_lang/test_wam2_swipl.jl: header bullet + testset "resourceException: ..." (7 rows, hand-written words).
+- evidence/WAM2/hook_probe_b_throw.pl + .out (swipl 10.1.20, run): one hook call per throw (no w(w(..))); error(type_error(a,b),c)
+  -> error(type_error(a,b),rewritten); error(resource_error(memory),c) NOT offered; error(resource_error(_),c) offered and rewritten;
+  a ball raised+caught INSIDE the hook (mode inner) NOT offered and NO stderr warning; unwind(x) NOT offered.
+  Note: a hook rewriting error(..) to a non-error ball is ignored by PL_raise_exception (pl-fli.c:5003-5015 classify_exception:
+  EXCEPT_OTHER < EXCEPT_ERROR), so Prolog rows must rewrite error balls to error balls.
+- NOT DONE: tools/mutants/WAM2.py (planned: 5 resourceException mutants, targets [W2]: `== FUNCTOR_error2`->`!=`; resource_error1
+  test -> `true`; the inner `_deref_loc` dropped (returns the compound); first arg `valPtr(w) + 1` -> `+ 2`; `return word(0)` ->
+  `word(1)`. Trim the four WIDE mutants (push-data-kept, push-data-zero, pool-one-slot, pool-three-slots) to targets [W2] plus
+  test/foreign/test_query.jl: `queryFrame.data` has no reader in src/ but PL_(set_)query_data, which only test_wam2_swipl.jl calls;
+  then TARGETS = union, mutchk bad 0. No hang mutant exists in the list.) No pubscan, no commit.
+
+### STOP — design question (numbered): b_throw's condition needs `debugstatus.suspendTrace`, which needs a NEW FIELD
+Upstream pl-vmi.c:5021 tests `debugstatus.suspendTrace == false`; the counter is raised by every PL_Q_NODEBUG query
+(pl-wam.c:3074 `suspendTrace(true)` in PL_open_query, :3157 `suspendTrace(false)` when it closes), saved/restored by pl_break1
+(pl-pro.c:236/267), zeroed by resetTracer (pl-trace.c:1887), bumped by getSingleChar (os/pl-file.c:1954/1981); DBG1 reads it too
+(pl-vmi.c:6884/6952, pl-trace.c:495). The hook's own query is PL_Q_NODEBUG, so in swipl a ball raised inside the hook is never
+offered (probe row `inner`). Without the counter the nested b_throw calls exception_hook with in_hook set and prints
+"Recursive exception in prolog:prolog_exception_hook/5" (warning -> print_message), and any user hook (library(prolog_stack)'s)
+is offered balls raised inside print_message's and other NODEBUG queries: a BEHAVIOUR-changing divergence.
+1. (RECOMMENDED) Add `PL_local_data.debugstatus_suspendTrace::Int` (beside debugstatus_skiplevel; one ctor site src/pl-global.jl),
+   port `suspendTrace(ld, suspend)` (pl-trace.c:2123), call it at the two PL_open_query/close sites (src/pl-wam.jl, the PL_Q_NODEBUG
+   blocks ~3131 and ~3203), zero it in resetTracer, save/restore in pl_break1; the condition reads `ld.debugstatus_suspendTrace == 0`.
+   The branch already changes PL_local_data (WAM2), so no extra daemon restart. Needs the dispatcher's word (brief: no new field).
+2. Derive it from the query chain (any open PL_Q_NODEBUG query): no field, but differs after resetTracer and in getSingleChar.
+3. Treat the test as always true (the brief's wording): the `inner` row then differs from swipl (a warning on stderr).
+READY WIRING (for option 1; replaces the findCatcher block between `bt_fid = ...` and `PL_close_foreign_frame(ld, bt_fid)`):
+
+    bt_catchfr = 0                                  # catchfr_ref, declared at the function's level (a `for` body is a scope)
+    for rewritten in 0:1                            # for(int rewritten=0; rewritten<=1; rewritten++)
+        @SAVE_REGISTERS(QID)
+        bt_catchfr = findCatcher(gd, ld, FR, ld.BFR, ld.exception_term)
+        @LOAD_REGISTERS(QID)
+        if ld.debugstatus_suspendTrace == 0 && rewritten == 0 &&
+            !PL_is_functor(ld, ld.exception_term, mk_sym(T, :unwind), 1) &&   # !uncachableException(exception_term)
+            resourceException(ld, ld.exception_term) == 0
+            @SAVE_REGISTERS(QID)
+            bt_rc = exception_hook(gd, ld, QID, FR, bt_catchfr)
+            @LOAD_REGISTERS(QID)
+            if bt_rc
+                PL_rewind_foreign_frame(ld, bt_fid)
+                bt_catchfr != 0 && (ld.frames[bt_catchfr].flags &= ~FR_CAUGHT)
+                continue
+            end
+        end
+        break
+    end
+    QF = QueryFromQid(ld, QID)                      # may be shifted: the hook ran a query
+
+Then Prolog rows in test_wam2_swipl.jl from hook_probe_b_throw.out (user clause `w(B) :- catch(Goal, B, true)` via `_radd!`, hook
+clauses via `_w2_db`, `_rcall`; live `_rswipl` with `extra` = the hook text when `_R_SWIPL`), plus wiring mutants (condition terms
+dropped, `continue` -> `break`, FR_CAUGHT clear dropped, rewind dropped), and the WAM2/hook comments updated to "wired".
+
 Written at the context cap. Edit-only: nothing was run (no Julia), nothing pushed, no daemon used. **STRUCT CHANGE: restarts the warm daemon**
 (queryFrame, PL_global_data, PL_local_data each gained fields).
 
