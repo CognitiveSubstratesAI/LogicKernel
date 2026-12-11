@@ -6738,15 +6738,90 @@ function idg_free_dependent(
     return nothing
 end
 
+# PORT: pl-tabling.c idg_dependency_error
+# (pl-tabling.c:8115-8134 at the pin)
+# DIVERGES: the variant trie is TB1's `variant_table(ld, shared)` (as `idg_dependency_error_mono`); the term goes into `av+2`
+# through `PL_cons_functor` (upstream: `PL_unify_term` on the fresh variable). Reached only with a shared parent and a private
+# child (TH1: `idg_add_child`), so on this build `variant_table(ld, true)` still refuses by name before the term is built.
+"Raise `error(dependency_error(shared(Parent), private(Child)), _)` for the tables of the IDG nodes `parent` and `child`; false (pl-tabling.c)."
+function idg_dependency_error(
+    ld::PL_local_data{T}, parent::idg_node{T}, child::idg_node{T}
+)::Bool where {T}
+    gd = _query_gd(ld)
+    ptrie = gd.tries[parent.atrie]
+    ctrie = gd.tries[child.atrie]
+    av = PL_new_term_refs(ld, 3)
+
+    av != 0 || return false
+    ok, _ = unify_trie_term(
+        ld, variant_table(ld, (ptrie.flags & TRIE_ISSHARED) != 0), ptrie.variant, av
+    )
+    ok || return false
+    ok, _ = unify_trie_term(
+        ld, variant_table(ld, (ctrie.flags & TRIE_ISSHARED) != 0), ctrie.variant, av + 1
+    )
+    ok || return false
+
+    shared = PL_new_term_ref(ld)
+    priv = PL_new_term_ref(ld)
+    depe = PL_new_term_ref(ld)
+    var = PL_new_term_ref(ld)
+    return PL_cons_functor(ld, shared, _err_functor(ld, :shared, 1), av) &&
+           PL_cons_functor(ld, priv, _err_functor(ld, :private, 1), av + 1) &&
+           PL_cons_functor(ld, depe, _err_functor(ld, :dependency_error, 2), shared, priv) &&
+           PL_put_variable(ld, var) &&
+           PL_cons_functor(ld, av + 2, _err_functor(ld, :error, 2), depe, var) &&
+           PL_raise_exception(ld, av + 2)
+end
+
+# PORT: pl-tabling.c idg_dependency_error_dyncall
+# (pl-tabling.c:8136-8151 at the pin)
+# DIVERGES: as `idg_dependency_error`; `shared` and `private` have arity 1 as in that sibling (the C argument list at 18168e62
+# names both functors without an arity: the term is built as the sibling's, see the private register). The outer functor is
+# `idg_dependency_error/2`, as upstream spells it (not `dependency_error/2`).
+"Raise `error(idg_dependency_error(shared(Parent), private(Call)), _)`: the table of `parent` (shared) calls the thread-local `call` (pl-tabling.c)."
+function idg_dependency_error_dyncall(
+    ld::PL_local_data{T}, parent::idg_node{T}, call::term_t
+)::Bool where {T}
+    gd = _query_gd(ld)
+    ptrie = gd.tries[parent.atrie]
+    av = PL_new_term_refs(ld, 2)
+
+    av != 0 || return false
+    ok, _ = unify_trie_term(
+        ld, variant_table(ld, (ptrie.flags & TRIE_ISSHARED) != 0), ptrie.variant, av
+    )
+    ok || return false
+
+    shared = PL_new_term_ref(ld)
+    priv = PL_new_term_ref(ld)
+    depe = PL_new_term_ref(ld)
+    var = PL_new_term_ref(ld)
+    return PL_cons_functor(ld, shared, _err_functor(ld, :shared, 1), av) &&
+           PL_cons_functor(ld, priv, _err_functor(ld, :private, 1), call) &&
+           PL_cons_functor(
+               ld, depe, _err_functor(ld, :idg_dependency_error, 2), shared, priv
+           ) &&
+           PL_put_variable(ld, var) &&
+           PL_cons_functor(ld, av + 1, _err_functor(ld, :error, 2), depe, var) &&
+           PL_raise_exception(ld, av + 1)
+end
+
 # PORT: pl-tabling.c idg_add_child
-# DIVERGES: a shared parent or child (`idg_dependency_error`, `concurrent`) is TH1's: refused by name; the monotonic dependency
+# DIVERGES: a shared parent with a private child raises `idg_dependency_error` as upstream; every other edge with a shared table
+# (the `concurrent` mark of a private parent, the sets of a shared node) is TH1's: refused by name; the monotonic dependency
 # (`dep` not 0) is `idg_add_child_dep` (TB7). The DEBUG print is not kept.
 "Create the edge `child` -> `parent`, both halves or neither; false after a resource error (pl-tabling.c `idg_add_child`)."
 function idg_add_child(
     ld::PL_local_data{T}, parent::idg_node{T}, child::idg_node{T}, dep::term_t, flags::Int
 )::Bool where {T}
     gd = _query_gd(ld)
-    ((gd.tries[parent.atrie].flags | gd.tries[child.atrie].flags) & TRIE_ISSHARED) != 0 &&
+    ptflags = gd.tries[parent.atrie].flags
+    ctflags = gd.tries[child.atrie].flags
+    if (ptflags & TRIE_ISSHARED) != 0 && (ctflags & TRIE_ISSHARED) == 0
+        return idg_dependency_error(ld, parent, child)
+    end
+    ((ptflags | ctflags) & TRIE_ISSHARED) != 0 &&
         tbl_refuse(
             T,
             :idg_dependency_error,
@@ -6900,7 +6975,8 @@ function pl_idg_set_current2_va(
 end
 
 # PORT: pl-tabling.c trie_for_dynamic_predicate
-# DIVERGES: a shared current table (`AT_SHARED`, `P_THREAD_LOCAL`, `idg_dependency_error_dyncall`) is TH1's: refused by name.
+# DIVERGES: a shared current table calling a thread-local predicate raises `idg_dependency_error_dyncall` as upstream; every other
+# shared current table (`AT_SHARED`) is TH1's: refused by name.
 "The answer trie of the incremental dynamic call `variant`, with an IDG node (pl-tabling.c `trie_for_dynamic_predicate`)."
 function trie_for_dynamic_predicate(
     ld::PL_local_data{T}, def::Union{Nothing, Definition{T}}, ctrie::trie{T},
@@ -6909,6 +6985,17 @@ function trie_for_dynamic_predicate(
     flags = AT_CREATE | AT_NOCLAIM
 
     if (ctrie.flags & TRIE_ISSHARED) != 0
+        # a shared table cannot depend on a thread-local predicate
+        if def === nothing
+            proc = get_procedure(_query_gd(ld), ld, variant, GP_RESOLVE)
+            if proc !== nothing && (proc.definition.flags & P_THREAD_LOCAL) != 0
+                idg_dependency_error_dyncall(ld, ctrie.IDG::idg_node{T}, variant)
+                return nothing
+            end
+        elseif (def.flags & P_THREAD_LOCAL) != 0
+            idg_dependency_error_dyncall(ld, ctrie.IDG::idg_node{T}, variant)
+            return nothing
+        end
         tbl_refuse(
             T,
             :trie_for_dynamic_predicate,
