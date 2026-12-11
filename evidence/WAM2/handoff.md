@@ -1,6 +1,35 @@
 # WAM2 handoff (lane clone ~/code/lk-lane-wam1, branch wip/wam1 on 4e79133cc / main 803b4dba6)
 
-## WAM2C (2026-12-11, edit-only, forced hand-back at the 150k context cap): NOTHING COMMITTED, the work is in the WORKING TREE
+## WAM2D (2026-12-11, edit-only, forced hand-back at the 150k cap). Dispatcher took OPTION 1 below. Nothing run (no Julia), nothing pushed.
+Commits on wip/wam1 (from 64e102c1a): 9ba532ae2 UPSTREAM resourceException; 78966e6b6 TEST resourceException rows + hook_probe_b_throw;
+59b2f3217 DOC WAM2C handoff; 5dabaec36 UPSTREAM suspendTrace + b_throw rewrite loop; 203e35218 TEST loop/suspendTrace rows; + this DOC.
+- 5dabaec36: `PL_local_data.debugstatus_suspendTrace::Int` (after showContext, ctor 0, src/pl-global.jl: the ONLY ctor site; no test pins
+  the LD field count). **STRUCT CHANGE: restarts the warm daemon.** `suspendTrace(ld, suspend)` in src/pl-trace.jl (+ manifest row);
+  calls: PL_open_query / restore_after_query NODEBUG blocks (src/pl-wam.jl), getSingleChar (src/os/pl-file.jl); resetTracer zeroes it;
+  pl_break1 saves/restores it. b_throw (`@label b_throw`, src/pl-wam.jl) wired as the ready block below + `QF = QueryFromQid(ld, QID)` after
+  the loop. exception_hook/resourceException comments say "wired".
+- 203e35218: test_wam2_swipl.jl testsets "b_throw's rewrite loop: the hook's ball reaches the catcher" (t1-t6 vs
+  evidence/WAM2/hook_probe_rows.out, swipl 10.1.20 RUN, pinned + live `_rswipl` with `_W2_LOOP_HOOK_TEXT`), "unwind(_) is not offered"
+  (flag/3 count w2_unwind, t8(0); t7's own answer not compared), "suspendTrace: counted per open PL_Q_NODEBUG query" (hand-written).
+- RISK SPOTS (gate): (1) boot or a library loading library(prolog_stack)/prolog_debug adds hook clauses: then EVERY throw runs a hook query
+  (faithful; watch wide suites). (2) A Julia-level throw past an open NODEBUG query leaves suspendTrace raised until resetTracer (as the
+  depth limit). (3) t7 (unwind(x) through catch/3) end state unknown in the kernel. (4) Lines over the margin: run `warm.sh fmt` first.
+LEFT (next agent, edit-only):
+1. tools/mutants/WAM2.py: header (exception_hook is now CALLED from b_throw; hook-active mutants stay [W2]: no other test file defines
+   hook clauses, `git grep prolog_exception_hook -- test` = wam2 + manifest only). Trim the four WIDE mutants (push-data-kept,
+   push-data-zero, pool-one-slot, pool-three-slots) to QRY = [W2, "test/foreign/test_query.jl"]; drop the WIDE list; TARGETS = union.
+   ADD (targets [W2] unless said): resourceException x5: `== FUNCTOR_error2`->`!=`; `ld.gstack[valPtr(w)] == FUNCTOR_resource_error1`->`true`;
+   inner `_, w, _ = _deref_loc(...)` line dropped (returns the compound); first `k, w, _ = _deref_loc(ld, valPtr(w) + 1)` -> `+ 2`;
+   `return word(0)` -> `word(1)` (anchor with `\nend\n\n# PORT: pl-wam.c exception_hook`). Loop: `ld.debugstatus_suspendTrace == 0 && `
+   dropped (KILL NODEBUG row); `bt_rewritten == 0 &&` dropped (KILL t5: w(w(foo(x)))); `!PL_is_functor(ld, ld.exception_term, mk_sym(T,
+   :unwind), 1) &&` dropped (KILL t8(0)); `resourceException(ld, ld.exception_term) == 0` -> `true` (KILL t3); `continue` -> `break` (KILL t6);
+   FR_CAUGHT clear dropped (KILL t1: uncaught). suspendTrace: `+= 1` -> `-= 1` (src/pl-trace.jl); resetTracer's `= 0` line dropped;
+   `suspendTrace(ld, true)                              # suspendTrace(true)` dropped and `suspendTrace(ld, false)                     #   suspendTrace(false)`
+   dropped (targets QRY). None can hang (the loop is 0:1). NOT MUTATED (unreached, a gap): getSingleChar's and pl_break1's calls,
+   PL_rewind_foreign_frame (no row observes it), the QF re-read (positions do not move). Then mutchk bad 0, union==TARGETS.
+2. Cost rows unchanged (2.0 guess, cb4819273). 3. pubscan `bash ~/backups/lk-tools/pubscan.sh 64e102c1a..HEAD wam2` (0/0/0). 4. Gate agent.
+
+## WAM2C (2026-12-11, edit-only, forced hand-back at the 150k context cap): committed by WAM2D (9ba532ae2, 78966e6b6, 59b2f3217)
 Uncommitted on wip/wam1 (tip 64e102c1a), to be committed by the next agent after review:
 - src/pl-wam.jl: `FUNCTOR_error2`, `FUNCTOR_resource_error1` (builtin_functor consts) and `resourceException(ld, t)::word` (port of
   pl-wam.c:2271-2287 at 18168e629eab, on the words like `_is_colon2_word`), placed before `exception_hook`; b_throw's and
