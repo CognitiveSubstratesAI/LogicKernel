@@ -1704,7 +1704,7 @@ const digit_chars = "0123456789abcdefghijklmnopqrstuvwxyz"
 "The big integer of the ASCII digits `b` in `base`, negated if `negative`, into `n` (pl-read.c): `NUM_OK` or `NUM_IOVERFLOW`."
 function mpz_from_digits(b::Vector{UInt8}, base::Int, negative::Bool, n::number)::strnumstat
     n.type = V_MPZ
-    v = tryparse(BigInt, String(copy(b)); base = base)
+    v = tryparse(BigInt, String(copy(b)); base=base)
     if v === nothing
         clearNumber(n)
         return NUM_IOVERFLOW
@@ -5231,7 +5231,8 @@ function checkASCII(
         if c >= 0x80
             n = PL_new_term_ref(ld)
             ty = PL_new_term_ref(ld)
-            PL_put_atom(ld, n, _atom_from_text(T, String(Char.(name))))   # PL_NCHARS: ISO Latin-1 characters
+            # PL_NCHARS: the bytes are ISO Latin-1 characters
+            PL_put_atom(ld, n, _atom_from_text(T, String(Char.(name))))
             PL_put_atom(ld, ty, _atom_from_text(T, type))
             return printMessage(ld, :warning, _message_term(ld, :non_ascii, n, ty))
         end
@@ -5271,8 +5272,8 @@ function PL_put_term_from_chars(
 
     stream = Sopen_string(UInt8[view(s, 1:len);], len, "r")
     stream === nothing && return false
-    stream.encoding =
-        (flags & REP_UTF8) != 0 ? ENC_UTF8 : (flags & REP_MB) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1
+    enc = (flags & (REP_UTF8 | REP_MB)) != 0 ? ENC_UTF8 : ENC_ISO_LATIN_1
+    stream.encoding = enc
     oldsrc = ld.read_source
 
     rd = init_read_data(gd, ld, stream)
