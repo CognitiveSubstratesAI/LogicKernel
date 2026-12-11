@@ -3076,6 +3076,31 @@ function pl_thread_setconcurrency2_va(
     return FTRUE                                    # succeed
 end
 
+# ── THR-A7: naming the OS thread (pl-thread.c:2088-2124 at the pin 18168e62; the `HAVE_PTHREAD_SETNAME_NP` branch, glibc's two-argument form) ──
+
+# PORT: pl-thread.c set_os_thread_name_from_charp
+# DIVERGES: the text is a Julia string; `strncpy(name, s, 15)` is the first 15 BYTES of `s` up to its first NUL, then a NUL; the glibc
+# form `pthread_setname_np(pthread_self(), name)` is the one built (`HAVE_PTHREAD_SETNAME_NP_WITH_TID`). The thread's name is what
+# `/proc/self/task/<tid>/comm` reads.
+"Name the calling OS thread `s` (cut to 15 bytes); whether the C library accepted it (pl-thread.c)."
+function set_os_thread_name_from_charp(s::AbstractString)::Bool
+    bytes = Vector{UInt8}(codeunits(s))
+    nul = findfirst(==(0x00), bytes)                    # strncpy stops at the first NUL
+    nul === nothing || resize!(bytes, nul - 1)
+    length(bytes) > 15 && resize!(bytes, 15)            # name[15] = EOS
+    push!(bytes, 0x00)
+    self = ccall((:pthread_self, LIBC), Culong, ())
+    return ccall((:pthread_setname_np, LIBC), Cint, (Culong, Ptr{UInt8}), self, bytes) == 0
+end
+
+# PORT: pl-thread.c set_os_thread_name
+# DIVERGES: `PL_atom_mbchars(alias, &len, &s, REP_MB)` is the atom's text (`sym_text`, UTF-8: the locale is taken to be UTF-8); no string
+# mark (`PL_STRINGS_MARK`).
+"Name the calling OS thread after the atom `alias`; whether the C library accepted it (pl-thread.c)."
+function set_os_thread_name(alias::T)::Bool where {T}
+    return set_os_thread_name_from_charp(sym_text(alias))
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
