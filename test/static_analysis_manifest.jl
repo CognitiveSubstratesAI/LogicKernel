@@ -3563,6 +3563,11 @@ function _manifest_index(T)
         (LK.delete_dynamic_table, Tuple{LD, LK.trie{T}}, false),
         (LK.delete_orphan_dynamic_tables, Tuple{LD, Vector{LK.trie{T}}}, false),
         (LK.sweep_orphan_dynamic_tables, Tuple{LD}, false),
+        (
+            LK.collect_orphan_dynamic_table,
+            Tuple{LK.PL_global_data{T}, LK.trie{T}, Int, Vector{LK.trie{T}}},
+            false
+        ),
         (LK.unify_skeleton, Tuple{LD, LK.trie{T}, Int, Int}, false),
         (LK.tbl_variant_table, Tuple{LD, Int, Int, Int, Int, Int, Int, Int, Int}, false),
         (LK.is_tabled, Tuple{D}, false),
@@ -3677,6 +3682,8 @@ function _manifest_index(T)
         (LK.init_cluster_index, Tuple{LK.cluster{T}}, false),
         (LK.get_answer_from_cluster, Tuple{LK.cluster{T}, Int}, false),
         (LK.IS_TNOT, Tuple{LK.suspension{T}}, false),
+        (LK.TNOT, Tuple{UInt, Bool}, false),
+        (LK.UNTNOT, Tuple{UInt}, false),
         (LK.get_suspension_from_cluster, Tuple{LK.cluster{T}, Int}, false),
         (LK.acp_size, Tuple{LK.cluster{T}}, false),
         (LK.scp_size, Tuple{LK.cluster{T}}, false),
@@ -3794,6 +3801,7 @@ function _manifest_index(T)
         (LK.wkl_mode_add_answer, Tuple{LD, Nothing, LK.trie{T}, Int, Int}, false),
         (LK.tbl_unify_answer, Tuple{LD, LK.trie{T}, Int, Int}, false),
         (LK.idg_set_current_wl, Tuple{LD, Int}, false),
+        (LK.unify_arg_term, Tuple{LD, Int, Int, Int, Int}, false),
         (LK.unify_dependency, Tuple{LD, Int, Int, LK.tbl_worklist{T}, Int, Bool}, false),
         (LK.tbl_put_moded_args, Tuple{LD, LK.trie{T}, Int, Int}, false),
         (LK.tbl_single_answer, Tuple{LK.trie{T}}, false),
@@ -4706,6 +4714,7 @@ _manifest_tb6(T) = begin
         (LK.incr_dynamic_call, Tuple{LD, D, Int, TR}, false),
         # pl-tabling.c: change propagation, edge enumeration, the summaries
         (LK.idg_changed_loop, Tuple{LD, LK.idg_propagate_state{T}, Int}, false),
+        (LK.idg_flag_name, Tuple{Int}, false),
         (LK.idg_propagate_change, Tuple{LD, IN, Int}, false),
         (LK.change_incomplete_error, Tuple{LD, TR}, false),
         (LK.idg_need_invalidated, Tuple{LD, IN}, false),
@@ -4721,6 +4730,7 @@ _manifest_tb6(T) = begin
         (LK.table_status_reeval_wait, Tuple{LD, TR}, false),
         (LK.idg_reader_registry, Tuple{LD, Int}, false),
         (LK.idg_thread_summary, Tuple{LD, Int}, false),
+        (LK.pair_hash, Tuple{UInt, UInt}, false),
         (LK.pair_map_get, Tuple{LK.pair_map{T}, D, Union{Nothing, D}}, false),
         (LK.unify_pred_pi, Tuple{LD, Int, D}, false),
         # pl-tabling.c: reevaluation

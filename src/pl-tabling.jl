@@ -1074,10 +1074,24 @@ function prune_answer_cluster(
     return top - out
 end
 
+# PORT: pl-tabling.c TNOT
+# (pl-tabling.c:3588-3591 at the pin)
+# DIVERGES: on the word of a record as a `UInt` (upstream: a `record_t` pointer, `(uintptr_t)r | is_tnot`); a suspension keeps the
+# flag in its field `is_tnot` and the record in `term`, so `new_suspension` does not call it: the pair `TNOT`/`UNTNOT` is the tag
+# upstream puts in bit 0 of the pointer, kept here as the two pure functions (TAB2E).
+"The record word `r` with bit 0 set when `is_tnot` (pl-tabling.c `TNOT`)."
+TNOT(r::UInt, is_tnot::Bool)::UInt = r | UInt(is_tnot)
+
+# PORT: pl-tabling.c UNTNOT
+# (pl-tabling.c:3593-3596 at the pin)
+# DIVERGES: see `TNOT`.
+"The record word `r` with bit 0 cleared (pl-tabling.c `UNTNOT`)."
+UNTNOT(r::UInt)::UInt = r & ~UInt(1)
+
 # PORT: pl-tabling.c IS_TNOT
 # (pl-tabling.c:3598-3601 at the pin)
 # DIVERGES: the flag is the field `is_tnot` (upstream: bit 0 of the record pointer, set by `TNOT` and cleared by `UNTNOT`,
-# pl-tabling.c:3588-3596, which the kernel does not need).
+# pl-tabling.c:3588-3596, here the two functions above, which no suspension needs).
 "Whether the suspension `s` is a tnot/1 one (pl-tabling.c `IS_TNOT`)."
 IS_TNOT(s::suspension{T}) where {T} = s.is_tnot
 
@@ -3848,9 +3862,26 @@ function delete_orphan_dynamic_tables(
     return nothing
 end
 
+# PORT: pl-tabling.c collect_orphan_dynamic_table
+# (pl-tabling.c:4584-4594 at the pin)
+# DIVERGES: the callback of `map_trie_node` gets the trie `tr` and the node id `nid` (upstream: the node pointer and `ctx`, the
+# `Buffer`); `b` is that buffer, a vector of tries (`addBuffer(ctx, atrie, trie*)` is `push!`); returns nothing (NULL: the walk goes on).
+"Add the table of the node `nid` of the variant table `tr` to `b` if it is an orphan dynamic pseudo table (pl-tabling.c)."
+function collect_orphan_dynamic_table(
+    gd::PL_global_data{T}, tr::trie{T}, nid::Int, b::Vector{trie{T}}
+)::Nothing where {T}
+    v = tr.nodes[nid].value
+    if v != 0
+        atrie = value_trie(gd, v)
+        orphan_dynamic_table(atrie) && push!(b, atrie)
+    end
+
+    return nothing
+end
+
 # PORT: pl-tabling.c sweep_orphan_dynamic_tables
-# DIVERGES: upstream's callback `collect_orphan_dynamic_table(node, ctx)` is the closure over `b` here; `vtrie->value_count` is the
-# trie's `value_count`.
+# DIVERGES: upstream's callback `collect_orphan_dynamic_table(node, ctx)` is called through a closure over `gd` and `b` here;
+# `vtrie->value_count` is the trie's `value_count`.
 "Delete all orphan dynamic pseudo tables once enough dynamic nodes lost a dependent (pl-tabling.c)."
 function sweep_orphan_dynamic_tables(ld::PL_local_data{T})::Nothing where {T}
     gd = _query_gd(ld)
@@ -3860,15 +3891,7 @@ function sweep_orphan_dynamic_tables(ld::PL_local_data{T})::Nothing where {T}
     if ld.tabling.dyn_orphan_events >= DYN_ORPHAN_SWEEP_MIN &&
         ld.tabling.dyn_orphan_events >= vtrie.value_count
         b = trie{T}[]
-        map_trie_node(vtrie, 1, function (tr, nid)
-            v = tr.nodes[nid].value
-            if v != 0
-                atrie = value_trie(gd, v)
-                orphan_dynamic_table(atrie) && push!(b, atrie)
-            end
-
-            return nothing
-        end)
+        map_trie_node(vtrie, 1, (tr, nid) -> collect_orphan_dynamic_table(gd, tr, nid, b))
         delete_orphan_dynamic_tables(ld, b)
         ld.tabling.dyn_orphan_events = 0
     end
@@ -4654,9 +4677,22 @@ function idg_set_current_wl(ld::PL_local_data{T}, wlref::term_t)::Bool where {T}
     return set_idg_current(ld, wl_table(ld, wl))
 end
 
+# PORT: pl-tabling.c unify_arg_term
+# (pl-tabling.c:5445-5453 at the pin.)
+# DIVERGES: upstream binds the fresh output variable `a` to the word `v`, `&f->arguments[i]` of the compound it has dereferenced
+# (`Trail(p, linkValI(v))`); here the word is argument `i` of the compound `dependency`, read with `_PL_get_arg` into the scratch
+# reference `tmp` and unified with `a`, which is the same binding on a fresh variable (the `assert(isVar(*p))` is a CHK_SECURE debug
+# check, not kept). False when `dependency` is not a compound with an argument `i` (upstream's caller tests `isTerm` first).
+"Unify the fresh output variable `a` with argument `i` of the compound `dependency`, `tmp` a scratch term reference (pl-tabling.c)."
+function unify_arg_term(
+    ld::PL_local_data{T}, a::term_t, dependency::term_t, i::Int, tmp::term_t
+)::Bool where {T}
+    return _PL_get_arg(ld, i, dependency, tmp) && PL_unify(ld, a, tmp)
+end
+
 # PORT: pl-tabling.c unify_dependency
 # (pl-tabling.c:5482-5540 at the pin.)
-# DIVERGES: the five arguments of the dependency term are unified with `srcskel` and `a0+1` .. `a0+4` (upstream binds the fresh
+# DIVERGES: the five arguments of the dependency term are unified with `srcskel` and `a0+1` .. `a0+4` by `unify_arg_term` (upstream binds the fresh
 # output variables to them, `Trail(p, linkValI(v))`, which is the same unification); `ensureStackSpace` is dropped (the stacks
 # grow on demand); `answer` is a node of `wl`'s answer trie (0: NULL, a negative delay); pushing a delay on the global delay
 # list is TB4's `push_delay_list` / `tbl_push_delay` (the delay element is built with the FLI from the table symbol).
@@ -4668,10 +4704,9 @@ function unify_dependency(
     srcskel = PL_new_term_ref(ld)
     a = PL_new_term_ref(ld)
 
-    _PL_get_arg(ld, 1, dependency, a) || return false   # if ( unlikely(!isTerm(*dp)) ) return false
-    PL_unify(ld, srcskel, a) || return false            # SrcSkeleton
+    unify_arg_term(ld, srcskel, dependency, 1, a) || return false   # SrcSkeleton (a non-compound: false)
     for i in 1:4                                        # Continuation, TargetSkeleton, TargetWL, Delays
-        (_PL_get_arg(ld, i + 1, dependency, a) && PL_unify(ld, a0 + i, a)) || return false
+        unify_arg_term(ld, a0 + i, dependency, i + 1, a) || return false
     end
 
     if unified || answer == 0
@@ -7422,7 +7457,8 @@ end
 # ── IDG CHANGE PROPAGATION (pl-tabling.c:8994-9203, TAB1 TB6) ─────────────────────────────────────────
 # DIVERGES (the block): the monotonic transitions (`force_reeval`, `mdep_empty_queues`: a monotonic parent of a changed
 # node) are TB7's and refused by name; the re-validation of a shared table of this thread (`O_PLMT`, `COMPLETE_WORKLIST`)
-# is TH1's (a shared table is refused at `idg_new`). The `DEBUG` prints are not kept (`idg_flag_name` is O_DEBUG only).
+# is TH1's (a shared table is refused at `idg_new`). The `DEBUG` prints are not kept (`idg_flag_name`, O_DEBUG only, is ported as
+# a pure function below and has no caller).
 
 # PORT: pl-tabling.c IDG_CHANGED_NODE
 "`idg_changed` flag: a normal node change (pl-tabling.c)."
@@ -7433,6 +7469,20 @@ const IDG_CHANGED_MONO = 2
 # PORT: pl-tabling.c IDG_PROPAGATE_FORCE
 "`idg_propagate_change` flag: monotonic to incremental evaluation (pl-tabling.c)."
 const IDG_PROPAGATE_FORCE = 4
+
+# PORT: pl-tabling.c idg_flag_name
+# (pl-tabling.c:9003-9024 at the pin, inside `#ifdef O_DEBUG`)
+# DIVERGES: returns a `String` (upstream: a pointer to a static 100-byte buffer, empty for no flag); no caller: its one use is the
+# `DEBUG(MSG_TABLING_IDG_CHANGES, ...)` print of `idg_changed`, which is not kept.
+"The names of the `idg_changed` flags in `flags`, `NODE`, `MONO`, `FORCE`, joined by `|` (pl-tabling.c)."
+function idg_flag_name(flags::Int)::String
+    names = String[]
+    (flags & IDG_CHANGED_NODE) != 0 && push!(names, "NODE")
+    (flags & IDG_CHANGED_MONO) != 0 && push!(names, "MONO")
+    (flags & IDG_PROPAGATE_FORCE) != 0 && push!(names, "FORCE")
+
+    return join(names, "|")
+end
 
 # PORT: pl-tabling.c idg_changed_loop
 "Walk the parents of `state.child` and on, raising (`IDG_CHANGED_NODE`) or lowering the falsecounts (pl-tabling.c)."
@@ -7744,6 +7794,18 @@ function pl_idg_thread_space2_va(
     sum = idg_thread_summary(ld, A1)
 
     return sum !== nothing && PL_unify_int64(ld, A2, sum.bytes) ? FTRUE : FFALSE
+end
+
+# PORT: pl-tabling.c pair_hash
+# (pl-tabling.c:9347-9353 at the pin)
+# DIVERGES: on `UInt`s (upstream `uintptr_t`, `uint64_t` arithmetic: the products wrap modulo 2^64 in both); no caller, `pair_map`
+# (src/pl-incl.jl) keys a `Dict` on the two `objectid`s and has no open-addressing table to probe.
+"The hash of the pair `(a, b)`: the two 64-bit products xor-ed, then mixed with a right shift of 29 bits (pl-tabling.c `pair_hash`)."
+function pair_hash(a::UInt, b::UInt)::UInt
+    h = UInt64(a) * 0x9e3779b97f4a7c15
+    h ⊻= UInt64(b) * 0xc2b2ae3d27d4eb4f
+
+    return UInt(h ⊻ (h >> 29))
 end
 
 # PORT: pl-tabling.c pair_map_get
