@@ -1364,6 +1364,12 @@ function _manifest_index(T)
         (LK.suspendTrace, Tuple{LD, Bool}, false),               # WAM2D: debugstatus.suspendTrace (pl-trace.c)
         (LK.PL_set_query_data, Tuple{LD, Int, Int, Int}, false),
         (LK.PL_query_data, Tuple{LD, Int, Int}, false),
+        # WAM3 — pl-wam.c's leaves: do_undo, PL_open_signal_foreign_frame, findStartChoice, dbg_except_unwind_ltop, PL_query_arguments
+        (LK.do_undo, Tuple{LD, LK.mark}, false),
+        (LK.PL_open_signal_foreign_frame, Tuple{LD, Bool}, false),
+        (LK.findStartChoice, Tuple{LD, Int, Int}, false),
+        (LK.dbg_except_unwind_ltop, Tuple{LD}, false),
+        (LK.PL_query_arguments, Tuple{LD, Int}, false),
         (LK.pl_strip_module3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_context_module, Tuple{LD, Int}, false),
         # MOD5a — export and import (pl-modul.c), exportProcedureSource (pl-srcfile.c), '$def_modules'/2
