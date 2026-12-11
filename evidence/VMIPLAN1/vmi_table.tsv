@@ -1,0 +1,290 @@
+name	kind	c_line	c_lines	julia_twin	pl-vmi.jl_decl	status	not_ported_sites(pl-wam.jl lines)
+wakeup	VMH	195	15	pl-wam.jl:4063	-	LABEL	
+D_BREAK	VMI	280	88	-	-	NOT-RUN	
+retry	VMH	386	51	-	-	OPEN	
+I_NOP	VMI	443	4	-	pl-vmi.jl:142	NOT-RUN	
+H_ATOM	VMI	460	9	pl-wam.jl:3370	pl-vmi.jl:145	RUN	
+H_SMALLINT	VMI	479	7	pl-wam.jl:3382	pl-vmi.jl:148	RUN	
+H_SMALLINTW	VMI	487	13	-	-	NOT-RUN	
+h_const	VMH	501	21	pl-wam.jl:1709	-	LABEL	
+H_NIL	VMI	528	21	pl-wam.jl:3419	pl-vmi.jl:151	RUN	
+H_FLOAT	VMI	556	36	pl-wam.jl:3429	pl-vmi.jl:154	RUN	
+H_MPZ	VMI	603	5	pl-wam.jl:3443	pl-vmi.jl:157	RUN	
+H_MPQ	VMI	609	5	pl-wam.jl:3447	pl-vmi.jl:160	RUN	
+H_STRING	VMI	615	27	pl-wam.jl:3451	pl-vmi.jl:163	RUN	
+H_VOID	VMI	652	5	pl-wam.jl:3465	pl-vmi.jl:166	RUN	
+H_VOID_N	VMI	659	5	pl-wam.jl:3470	pl-vmi.jl:169	RUN	
+H_VAR	VMI	675	64	pl-wam.jl:3476	pl-vmi.jl:172	RUN	
+H_FIRSTVAR	VMI	750	11	pl-wam.jl:3525	pl-vmi.jl:175	RUN	
+H_FUNCTOR	VMI	776	5	pl-wam.jl:3541	pl-vmi.jl:178	RUN	
+H_RFUNCTOR	VMI	782	32	pl-wam.jl:3546	pl-vmi.jl:181	RUN	
+H_LIST	VMI	820	6	pl-wam.jl:3623	pl-vmi.jl:184	RUN	
+H_RLIST	VMI	828	38	pl-wam.jl:3628	pl-vmi.jl:187	RUN	
+H_POP	VMI	872	7	pl-wam.jl:3673	pl-vmi.jl:190	RUN	
+H_LIST_FF	VMI	890	44	pl-wam.jl:3681	pl-vmi.jl:193	RUN	
+B_ATOM	VMI	947	7	pl-wam.jl:3729	pl-vmi.jl:196	RUN	
+B_SMALLINT	VMI	955	6	pl-wam.jl:3745	pl-vmi.jl:199	RUN	
+B_SMALLINTW	VMI	962	12	-	-	NOT-RUN	
+B_NIL	VMI	975	5	pl-wam.jl:3760	pl-vmi.jl:202	RUN	
+B_FLOAT	VMI	987	14	pl-wam.jl:3773	pl-vmi.jl:205	RUN	
+B_MPZ	VMI	1011	5	pl-wam.jl:3780	pl-vmi.jl:208	RUN	
+B_MPQ	VMI	1017	5	pl-wam.jl:3784	pl-vmi.jl:211	RUN	
+B_STRING	VMI	1023	10	pl-wam.jl:3788	pl-vmi.jl:214	RUN	
+B_ARGVAR	VMI	1045	35	pl-wam.jl:3795	pl-vmi.jl:217	RUN	
+B_VAR0	VMI	1089	4	pl-wam.jl:3812	pl-vmi.jl:220	RUN	
+B_VAR1	VMI	1094	4	pl-wam.jl:3817	pl-vmi.jl:223	RUN	
+B_VAR2	VMI	1099	4	pl-wam.jl:3822	pl-vmi.jl:226	RUN	
+B_VAR	VMI	1104	4	pl-wam.jl:3827	pl-vmi.jl:229	RUN	
+bvar_cont	VMH	1115	9	pl-wam.jl:3833	-	LABEL	3835
+bvar_globalise	VMH	1125	10	-	-	OPEN	
+B_UNIFY_FIRSTVAR	VMI	1159	6	pl-wam.jl:3934	pl-vmi.jl:400	RUN	
+B_UNIFY_VAR	VMI	1167	5	pl-wam.jl:3943	pl-vmi.jl:403	RUN	
+unify_var_cont	VMH	1173	20	pl-wam.jl:3949	-	LABEL	
+B_UNIFY_EXIT	VMI	1195	13	pl-wam.jl:3970	pl-vmi.jl:406	RUN	
+B_UNIFY_FF	VMI	1215	25	pl-wam.jl:3984	pl-vmi.jl:409	RUN	
+B_UNIFY_VF	VMI	1249	5	pl-wam.jl:4004	pl-vmi.jl:412	RUN	
+B_UNIFY_FV	VMI	1256	21	pl-wam.jl:4008	pl-vmi.jl:415	RUN	
+B_UNIFY_VV	VMI	1279	35	pl-wam.jl:4028	pl-vmi.jl:418	RUN	4030
+debug_equals2	VMH	1315	7	pl-wam.jl:4078	-	LABEL	
+B_UNIFY_FC	VMI	1328	17	pl-wam.jl:4086	pl-vmi.jl:421	RUN	
+B_UNIFY_VC	VMI	1351	30	pl-wam.jl:4105	pl-vmi.jl:424	RUN	
+B_EQ_VV	VMI	1387	29	pl-wam.jl:4139	pl-vmi.jl:427	RUN	4141
+debug_eq_vv	VMH	1417	7	-	-	OPEN	
+B_EQ_VC	VMI	1429	25	pl-wam.jl:4151	pl-vmi.jl:430	RUN	4154
+B_NEQ_VV	VMI	1460	32	pl-wam.jl:4164	pl-vmi.jl:433	RUN	
+debug_neq_vv	VMH	1493	7	-	-	OPEN	
+B_NEQ_VC	VMI	1505	25	pl-wam.jl:4175	pl-vmi.jl:436	RUN	
+B_ARG_CF	VMI	1537	11	pl-wam.jl:4192	pl-vmi.jl:616	RUN	
+arg3_fast	VMH	1549	16	pl-wam.jl:4203	-	LABEL	
+arg3_slow	VMH	1566	13	pl-wam.jl:4220	-	LABEL	
+B_ARG_VF	VMI	1580	21	pl-wam.jl:4242	pl-vmi.jl:619	RUN	
+B_ARGFIRSTVAR	VMI	1612	6	pl-wam.jl:3848	pl-vmi.jl:232	RUN	
+B_FIRSTVAR	VMI	1627	14	pl-wam.jl:3857	pl-vmi.jl:235	RUN	
+B_VOID	VMI	1648	5	pl-wam.jl:3871	pl-vmi.jl:238	RUN	
+B_FUNCTOR	VMI	1664	5	pl-wam.jl:3880	pl-vmi.jl:241	RUN	
+B_RFUNCTOR	VMI	1671	16	pl-wam.jl:3885	pl-vmi.jl:244	RUN	
+B_LIST	VMI	1694	5	pl-wam.jl:3905	pl-vmi.jl:247	RUN	
+B_RLIST	VMI	1701	12	pl-wam.jl:3910	pl-vmi.jl:250	RUN	
+B_POP	VMI	1719	5	pl-wam.jl:3926	pl-vmi.jl:253	RUN	
+I_CHP	VMI	1745	6	pl-wam.jl:4777	pl-vmi.jl:256	RUN	
+I_SSU_CHOICE	VMI	1752	7	pl-wam.jl:4785	pl-vmi.jl:577	RUN	
+I_SSU_COMMIT	VMI	1760	16	pl-wam.jl:4794	pl-vmi.jl:580	RUN	4798
+I_ENTER	VMI	1795	8	pl-wam.jl:4814	pl-vmi.jl:259	RUN	
+i_enter_alerted	VMH	1804	17	pl-wam.jl:4822	-	LABEL	4823
+I_CONTEXT	VMI	1835	9	pl-wam.jl:4829	pl-vmi.jl:589	RUN	
+I_CALL	VMI	1859	9	pl-wam.jl:4843	pl-vmi.jl:262	RUN	
+normal_call	VMH	1878	27	pl-wam.jl:4855	-	LABEL	
+normal_call_grow	VMH	1906	15	pl-wam.jl:4874	-	LABEL	
+depart_or_retry_continue	VMH	1922	24	pl-wam.jl:4886	-	LABEL	4887
+depart_alerted	VMH	1947	107	pl-wam.jl:4916	-	LABEL	4936
+I_DEPART	VMI	2067	44	pl-wam.jl:5025	pl-vmi.jl:265	RUN	
+I_DEPARTATM	VMI	2118	5	pl-wam.jl:5111	pl-vmi.jl:604	RUN	
+I_DEPARTM	VMI	2126	11	pl-wam.jl:5090	pl-vmi.jl:595	RUN	
+I_EXIT	VMI	2177	7	pl-wam.jl:5608	pl-vmi.jl:268	RUN	5609
+i_exit_alerted	VMH	2185	22	-	-	OPEN	
+exit_continue	VMH	2208	27	pl-wam.jl:5614	-	LABEL	5616
+exit_det_error	VMH	2240	14	pl-wam.jl:5643	-	LABEL	5645
+exit_watched	VMH	2255	20	pl-wam.jl:5665	-	LABEL	5674
+exit_profile	VMH	2276	5	-	-	OPEN	
+I_EXITFACT	VMI	2294	24	pl-wam.jl:5700	pl-vmi.jl:271	RUN	5701
+exit_checking_wakeup	VMH	2319	35	pl-wam.jl:5705	-	LABEL	5707
+I_EXITQUERY	VMI	2360	37	pl-wam.jl:5720	pl-vmi.jl:301	RUN	
+I_YIELD	VMI	2410	41	pl-wam.jl:4265	pl-vmi.jl:622	RUN	4269,4278
+L_NOLCO	VMI	2467	10	pl-wam.jl:5750	pl-vmi.jl:274	RUN	
+L_VAR	VMI	2487	16	pl-wam.jl:5767	pl-vmi.jl:277	RUN	
+L_VOID	VMI	2504	7	pl-wam.jl:5780	pl-vmi.jl:280	RUN	
+L_ATOM	VMI	2512	8	pl-wam.jl:5786	pl-vmi.jl:283	RUN	
+L_NIL	VMI	2521	7	pl-wam.jl:5802	pl-vmi.jl:286	RUN	
+L_SMALLINT	VMI	2529	7	pl-wam.jl:5808	pl-vmi.jl:289	RUN	
+L_SMALLINTW	VMI	2537	13	-	-	NOT-RUN	
+I_LCALL	VMI	2564	39	pl-wam.jl:5815	pl-vmi.jl:292	RUN	
+I_TCALL	VMI	2604	12	pl-wam.jl:5868	pl-vmi.jl:295	RUN	
+tcall_watched	VMH	2617	15	pl-wam.jl:5879	-	LABEL	
+I_DET	VMI	2642	6	pl-wam.jl:5893	pl-vmi.jl:514	RUN	
+I_CUT	VMI	2655	28	pl-wam.jl:5898	pl-vmi.jl:298	RUN	5899
+C_JMP	VMI	2690	7	pl-wam.jl:5929	pl-vmi.jl:448	RUN	
+C_OR	VMI	2704	23	pl-wam.jl:5935	pl-vmi.jl:451	RUN	
+C_SOFTIFTHEN	VMI	2737	5	pl-wam.jl:6112	pl-vmi.jl:493	RUN	
+C_IFTHEN	VMI	2743	6	pl-wam.jl:5964	pl-vmi.jl:460	RUN	
+C_DET	VMI	2755	5	pl-wam.jl:6184	pl-vmi.jl:517	RUN	
+C_DETTRUE	VMI	2761	22	pl-wam.jl:6188	pl-vmi.jl:520	RUN	
+C_DETFALSE	VMI	2784	10	pl-wam.jl:6214	pl-vmi.jl:523	RUN	
+C_NOT	VMI	2803	5	pl-wam.jl:6180	pl-vmi.jl:481	RUN	
+C_IFTHENELSE	VMI	2810	6	pl-wam.jl:5955	pl-vmi.jl:457	RUN	
+C_FASTCOND	VMI	2817	14	pl-wam.jl:5973	pl-vmi.jl:466	RUN	5975
+C_FASTCUT	VMI	2838	9	pl-wam.jl:5985	pl-vmi.jl:469	RUN	
+C_VAR	VMI	2856	6	pl-wam.jl:5920	pl-vmi.jl:439	RUN	
+C_VAR_N	VMI	2864	10	pl-wam.jl:6228	pl-vmi.jl:454	RUN	
+C_LSCUT	VMI	2899	11	pl-wam.jl:6158	pl-vmi.jl:499	RUN	
+C_LCUT	VMI	2911	4	pl-wam.jl:6083	pl-vmi.jl:475	RUN	
+c_lcut_cont	VMH	2916	12	pl-wam.jl:6090	-	LABEL	
+I_CUTCHP	VMI	2935	25	pl-wam.jl:5994	pl-vmi.jl:625	RUN	
+C_SCUT	VMI	2962	4	pl-wam.jl:6154	pl-vmi.jl:496	RUN	
+C_LCUTIFTHEN	VMI	2967	5	pl-wam.jl:6107	pl-vmi.jl:478	RUN	
+C_CUT	VMI	2992	6	pl-wam.jl:6023	pl-vmi.jl:463	RUN	
+c_cut	VMH	2999	63	pl-wam.jl:6030	-	LABEL	
+C_SOFTIF	VMI	3073	8	pl-wam.jl:6116	pl-vmi.jl:487	RUN	
+C_SOFTCUT	VMI	3094	31	pl-wam.jl:6124	pl-vmi.jl:490	RUN	
+C_END	VMI	3133	4	pl-wam.jl:6176	pl-vmi.jl:472	RUN	
+C_FAIL	VMI	3143	4	pl-wam.jl:6224	pl-vmi.jl:484	RUN	
+I_FAIL	VMI	3154	14	pl-wam.jl:6240	pl-vmi.jl:442	RUN	6241
+I_TRUE	VMI	3174	14	pl-wam.jl:6246	pl-vmi.jl:445	RUN	6247
+I_VAR	VMI	3194	15	pl-wam.jl:6252	pl-vmi.jl:364	RUN	6253
+debug_pred1	VMH	3210	15	-	-	OPEN	
+I_NONVAR	VMI	3229	15	pl-wam.jl:6262	pl-vmi.jl:367	RUN	
+I_INTEGER	VMI	3267	4	pl-wam.jl:6270	pl-vmi.jl:370	RUN	
+I_RATIONAL	VMI	3272	4	pl-wam.jl:6274	pl-vmi.jl:373	RUN	
+I_FLOAT	VMI	3277	4	pl-wam.jl:6278	pl-vmi.jl:376	RUN	
+I_NUMBER	VMI	3282	4	pl-wam.jl:6282	pl-vmi.jl:379	RUN	
+I_ATOMIC	VMI	3287	4	pl-wam.jl:6286	pl-vmi.jl:382	RUN	
+I_ATOM	VMI	3292	4	pl-wam.jl:6290	pl-vmi.jl:385	RUN	
+I_STRING	VMI	3297	4	pl-wam.jl:6294	pl-vmi.jl:388	RUN	
+I_COMPOUND	VMI	3302	4	pl-wam.jl:6298	pl-vmi.jl:391	RUN	
+I_CALLABLE	VMI	3307	4	pl-wam.jl:6302	pl-vmi.jl:394	RUN	
+S_VIRGIN	VMI	3327	33	pl-wam.jl:6604	pl-vmi.jl:304	RUN	6605
+S_UNDEF	VMI	3369	57	pl-wam.jl:6632	pl-vmi.jl:307	RUN	
+S_STATIC	VMI	3436	42	pl-wam.jl:6684	pl-vmi.jl:310	RUN	6689
+S_DYNAMIC	VMI	3486	7	pl-wam.jl:6725	pl-vmi.jl:313	RUN	
+S_THREAD_LOCAL	VMI	3499	10	-	-	NOT-RUN	
+S_INCR_DYNAMIC	VMI	3522	32	pl-wam.jl:6730	pl-vmi.jl:628	RUN	
+S_WRAP	VMI	3560	19	pl-wam.jl:6852	pl-vmi.jl:631	RUN	
+S_MULTIFILE	VMI	3586	5	pl-wam.jl:6746	pl-vmi.jl:316	RUN	
+S_TRUSTME	VMI	3600	7	pl-wam.jl:6750	pl-vmi.jl:319	RUN	
+S_CALLWRAPPER	VMI	3624	9	pl-wam.jl:6875	pl-vmi.jl:634	RUN	
+S_TABLED	VMI	3646	27	pl-wam.jl:6889	pl-vmi.jl:637	RUN	
+S_LIST	VMI	3680	21	pl-wam.jl:6773	pl-vmi.jl:322	RUN	
+S_MQUAL	VMI	3712	13	pl-wam.jl:6824	pl-vmi.jl:598	RUN	
+S_LMQUAL	VMI	3727	14	pl-wam.jl:6839	pl-vmi.jl:601	RUN	
+S_SSU_DET	VMI	3743	5	pl-wam.jl:6807	pl-vmi.jl:583	RUN	
+S_DET	VMI	3749	5	pl-wam.jl:6815	pl-vmi.jl:586	RUN	
+A_ENTER	VMI	3797	7	pl-wam.jl:6378	pl-vmi.jl:640	RUN	6382
+A_INTEGER	VMI	3809	8	pl-wam.jl:6392	pl-vmi.jl:643	RUN	
+A_INTEGERW	VMI	3818	15	-	-	NOT-RUN	
+A_MPZ	VMI	3838	11	pl-wam.jl:6400	pl-vmi.jl:646	RUN	
+A_MPQ	VMI	3854	11	pl-wam.jl:6407	pl-vmi.jl:649	RUN	
+A_DOUBLE	VMI	3871	9	pl-wam.jl:6414	pl-vmi.jl:652	RUN	
+A_VAR	VMI	3887	4	pl-wam.jl:6421	pl-vmi.jl:655	RUN	
+a_var_n	VMH	3892	52	pl-wam.jl:6442	-	LABEL	
+A_VAR0	VMI	3945	4	pl-wam.jl:6427	pl-vmi.jl:658	RUN	
+A_VAR1	VMI	3950	4	pl-wam.jl:6432	pl-vmi.jl:661	RUN	
+A_VAR2	VMI	3955	4	pl-wam.jl:6437	pl-vmi.jl:664	RUN	
+A_FUNC0	VMI	3972	4	pl-wam.jl:6453	pl-vmi.jl:667	RUN	
+A_FUNC1	VMI	3977	4	pl-wam.jl:6460	pl-vmi.jl:670	RUN	
+A_FUNC2	VMI	3982	4	pl-wam.jl:6467	pl-vmi.jl:673	RUN	
+A_FUNC	VMI	3987	5	pl-wam.jl:6474	pl-vmi.jl:676	RUN	
+common_an	VMH	3993	11	pl-wam.jl:6481	-	LABEL	
+A_ROUNDTOWARDS_A	VMI	4005	11	pl-wam.jl:6489	pl-vmi.jl:679	RUN	
+A_ROUNDTOWARDS_V	VMI	4018	18	pl-wam.jl:6500	pl-vmi.jl:682	RUN	
+A_ADD	VMI	4042	17	pl-wam.jl:6512	pl-vmi.jl:685	RUN	
+A_MUL	VMI	4065	17	pl-wam.jl:6520	pl-vmi.jl:688	RUN	
+A_ADD_FC	VMI	4090	80	pl-wam.jl:6307	pl-vmi.jl:397	RUN	6312,6358
+A_LT	VMI	4207	4	pl-wam.jl:6527	pl-vmi.jl:691	RUN	
+a_cmp_out	VMH	4212	8	pl-wam.jl:6558	-	LABEL	
+A_LE	VMI	4221	4	pl-wam.jl:6532	pl-vmi.jl:694	RUN	
+A_GT	VMI	4226	4	pl-wam.jl:6537	pl-vmi.jl:697	RUN	
+A_GE	VMI	4231	4	pl-wam.jl:6542	pl-vmi.jl:700	RUN	
+A_EQ	VMI	4236	4	pl-wam.jl:6547	pl-vmi.jl:703	RUN	
+A_NE	VMI	4241	4	pl-wam.jl:6552	pl-vmi.jl:706	RUN	
+A_IS	VMI	4261	79	pl-wam.jl:6569	pl-vmi.jl:709	RUN	
+A_FIRSTVAR_IS	VMI	4352	19	pl-wam.jl:6583	pl-vmi.jl:712	RUN	
+I_FCALLDETVA	VMI	4402	15	pl-wam.jl:6923	pl-vmi.jl:325	RUN	
+I_FCALLDET0	VMI	4424	9	pl-wam.jl:6940	pl-vmi.jl:328	RUN	
+I_FCALLDET1	VMI	4442	4	-	pl-vmi.jl:331	RUN	
+I_FCALLDET2	VMI	4448	4	-	pl-vmi.jl:334	RUN	
+I_FCALLDET3	VMI	4454	4	-	pl-vmi.jl:337	RUN	
+I_FCALLDET4	VMI	4460	4	-	pl-vmi.jl:340	RUN	
+I_FCALLDET5	VMI	4466	4	-	pl-vmi.jl:343	RUN	
+I_FCALLDET6	VMI	4472	4	-	pl-vmi.jl:346	RUN	
+I_FCALLDET7	VMI	4478	4	-	pl-vmi.jl:349	RUN	
+I_FCALLDET8	VMI	4484	4	-	pl-vmi.jl:352	RUN	
+I_FCALLDET9	VMI	4490	4	-	pl-vmi.jl:355	RUN	
+I_FCALLDET10	VMI	4496	4	-	pl-vmi.jl:358	RUN	
+I_FEXITDET	VMI	4502	5	pl-wam.jl:6983	pl-vmi.jl:361	RUN	
+I_FEXITDET	VMH	4508	21	pl-wam.jl:6983	pl-vmi.jl:361	LABEL	
+I_FOPENNDET	VMI	4545	8	pl-wam.jl:7012	pl-vmi.jl:532	RUN	
+foreign_redo	VMH	4554	23	pl-wam.jl:7021	-	LABEL	
+foreign_resume	VMH	4582	21	-	-	OPEN	
+I_FCALLNDETVA	VMI	4604	8	pl-wam.jl:7041	pl-vmi.jl:535	RUN	
+I_FCALLNDET0	VMI	4614	6	pl-wam.jl:7053	pl-vmi.jl:538	RUN	
+I_FCALLNDET1	VMI	4627	4	-	pl-vmi.jl:541	RUN	
+I_FCALLNDET2	VMI	4633	4	-	pl-vmi.jl:544	RUN	
+I_FCALLNDET3	VMI	4639	4	-	pl-vmi.jl:547	RUN	
+I_FCALLNDET4	VMI	4645	4	-	pl-vmi.jl:550	RUN	
+I_FCALLNDET5	VMI	4651	4	-	pl-vmi.jl:553	RUN	
+I_FCALLNDET6	VMI	4657	4	-	pl-vmi.jl:556	RUN	
+I_FCALLNDET7	VMI	4663	4	-	pl-vmi.jl:559	RUN	
+I_FCALLNDET8	VMI	4669	4	-	pl-vmi.jl:562	RUN	
+I_FCALLNDET9	VMI	4675	4	-	pl-vmi.jl:565	RUN	
+I_FCALLNDET10	VMI	4681	4	-	pl-vmi.jl:568	RUN	
+I_FEXITNDET	VMI	4687	4	pl-wam.jl:7091	pl-vmi.jl:571	RUN	7097
+I_FEXITNDET	VMH	4692	69	pl-wam.jl:7091	pl-vmi.jl:571	LABEL	7097
+I_FREDO	VMI	4762	31	pl-wam.jl:7129	pl-vmi.jl:574	RUN	
+I_CALLCLEANUP	VMI	4823	23	pl-wam.jl:5539	pl-vmi.jl:526	RUN	
+I_EXITCLEANUP	VMI	4848	23	pl-wam.jl:5575	pl-vmi.jl:529	RUN	
+I_CATCH	VMI	4893	18	pl-wam.jl:5500	pl-vmi.jl:508	RUN	5501
+I_EXITCATCH	VMI	4913	20	pl-wam.jl:5517	pl-vmi.jl:511	RUN	5521
+B_THROW	VMI	4955	5	-	-	NOT-RUN	
+b_throw	VMH	4961	87	pl-wam.jl:7462	-	LABEL	
+b_throw_debug	VMH	5060	49	pl-wam.jl:7495	-	LABEL	7496
+b_throw_unwind_debug	VMH	5113	100	-	-	OPEN	
+b_throw_unwind	VMH	5219	29	pl-wam.jl:7503	-	LABEL	
+b_throw_resume	VMH	5254	75	pl-wam.jl:7538	-	LABEL	
+I_CALLATM	VMI	5343	5	pl-wam.jl:5334	pl-vmi.jl:607	RUN	
+I_DEPARTATMV	VMI	5349	26	pl-wam.jl:5343	pl-vmi.jl:610	RUN	
+I_CALLATMV	VMI	5382	25	pl-wam.jl:5380	pl-vmi.jl:613	RUN	
+I_CALLM	VMI	5416	8	pl-wam.jl:5425	pl-vmi.jl:592	RUN	
+I_CALL1	VMI	5438	19	pl-wam.jl:5120	pl-vmi.jl:502	RUN	5122
+i_metacall_common	VMH	5482	189	pl-wam.jl:5138	-	LABEL	
+call_type_error	VMH	5672	8	pl-wam.jl:5474	-	LABEL	
+I_CALLN	VMI	5685	11	pl-wam.jl:5129	pl-vmi.jl:505	RUN	
+max_arity_overflow	VMH	5697	9	pl-wam.jl:5490	-	LABEL	
+mcall_cont	VMH	5707	30	pl-wam.jl:5440	-	LABEL	
+I_RESET	VMI	5760	45	pl-wam.jl:4283	pl-vmi.jl:715	RUN	
+I_EXITRESET	VMI	5807	33	pl-wam.jl:4334	pl-vmi.jl:718	RUN	
+I_CALLCONT	VMI	5845	28	pl-wam.jl:4364	pl-vmi.jl:721	RUN	
+I_SHIFT	VMI	5880	4	pl-wam.jl:4395	pl-vmi.jl:724	RUN	
+shift_common	VMH	5885	28	pl-wam.jl:4401	-	LABEL	
+I_SHIFTCP	VMI	5914	4	pl-wam.jl:4442	pl-vmi.jl:727	RUN	
+S_TRIE_GEN	VMI	5937	56	pl-wam.jl:4449	pl-vmi.jl:737	RUN	
+trie_gen_single	VMH	5999	17	pl-wam.jl:4509	-	LABEL	
+T_TRIE_GEN2	VMI	6134	32	pl-wam.jl:4525	pl-vmi.jl:740	RUN	
+T_TRIE_GEN3	VMI	6167	33	pl-wam.jl:4536	pl-vmi.jl:743	RUN	
+T_VALUE	VMI	6202	8	pl-wam.jl:4548	pl-vmi.jl:746	RUN	
+T_DELAY	VMI	6225	23	pl-wam.jl:4555	pl-vmi.jl:749	RUN	
+T_TRY_FUNCTOR	VMI	6249	5	pl-wam.jl:4566	pl-vmi.jl:752	RUN	
+T_FUNCTOR	VMI	6254	52	pl-wam.jl:4574	pl-vmi.jl:755	RUN	
+T_POP	VMI	6307	9	pl-wam.jl:4585	pl-vmi.jl:758	RUN	
+T_POPN	VMI	6317	19	pl-wam.jl:4593	pl-vmi.jl:761	RUN	
+T_TRY_VAR	VMI	6337	5	pl-wam.jl:4601	pl-vmi.jl:764	RUN	
+T_VAR	VMI	6342	38	pl-wam.jl:4609	pl-vmi.jl:767	RUN	
+T_TRY_ATTVARA	VMI	6389	5	pl-wam.jl:4619	pl-vmi.jl:770	RUN	
+T_ATTVARA	VMI	6394	56	pl-wam.jl:4627	pl-vmi.jl:773	RUN	
+t_attvarz	VMH	6451	30	pl-wam.jl:4639	-	LABEL	
+T_TRY_ATTVARZ	VMI	6482	5	pl-wam.jl:4649	pl-vmi.jl:776	RUN	
+T_ATTVARZ	VMI	6487	5	pl-wam.jl:4657	pl-vmi.jl:779	RUN	
+T_TRY_ATTVARZT	VMI	6493	5	pl-wam.jl:4662	pl-vmi.jl:782	RUN	
+T_ATTVARZT	VMI	6498	5	pl-wam.jl:4670	pl-vmi.jl:785	RUN	
+T_TRY_FLOAT	VMI	6504	5	pl-wam.jl:4675	pl-vmi.jl:788	RUN	
+T_FLOAT	VMI	6509	41	pl-wam.jl:4683	pl-vmi.jl:791	RUN	
+T_TRY_MPZ	VMI	6552	5	pl-wam.jl:4692	pl-vmi.jl:794	RUN	
+T_MPZ	VMI	6557	5	pl-wam.jl:4700	pl-vmi.jl:797	RUN	
+T_TRY_STRING	VMI	6563	5	pl-wam.jl:4704	pl-vmi.jl:800	RUN	
+T_STRING	VMI	6568	25	pl-wam.jl:4712	pl-vmi.jl:803	RUN	
+T_TRY_ATOM	VMI	6595	5	pl-wam.jl:4721	pl-vmi.jl:806	RUN	
+T_ATOM	VMI	6601	7	pl-wam.jl:4729	pl-vmi.jl:809	RUN	
+T_TRY_SMALLINT	VMI	6609	5	pl-wam.jl:4736	pl-vmi.jl:812	RUN	
+T_SMALLINT	VMI	6615	6	pl-wam.jl:4744	pl-vmi.jl:815	RUN	
+T_TRY_SMALLINTW	VMI	6622	5	-	-	NOT-RUN	
+T_SMALLINTW	VMI	6628	11	-	-	NOT-RUN	
+t_const	VMH	6640	16	pl-wam.jl:4752	-	LABEL	
+T_CHECKWAKEUP	VMI	6657	6	pl-wam.jl:4760	pl-vmi.jl:818	RUN	
+unify_backtrack	VMH	6672	7	pl-wam.jl:7167	-	LABEL	
+shallow_backtrack	VMH	6685	70	pl-wam.jl:7174	-	LABEL	7181
+deep_backtrack	VMH	6766	275	pl-wam.jl:7273	-	LABEL	7277,7378,7454
+debug_call_continue	VMH	7057	17	-	-	OPEN	
+debug_exit_continue	VMH	7075	20	-	-	OPEN	
+debug_unify_continue	VMH	7096	16	-	-	OPEN	
+debug_redo_continue	VMH	7113	40	-	-	OPEN	
+debug_cut_call_continue	VMH	7154	39	-	-	OPEN	
+debug_cut_exit_continue	VMH	7194	16	-	-	OPEN	
+debug_resume	VMH	7216	41	-	-	OPEN	
