@@ -2326,7 +2326,20 @@ function _manifest_index(T)
         (LK.prolog_choice_attribute, Tuple{LD, Int, Int, Int}, false),
         (LK.have_space_for_debugging, Tuple{LD}, false),
         (LK.trace_if_space, Tuple{LD}, false),
-        (LK.set_max_len, Tuple{Int, String}, false),
+        (LK._grow_width, Tuple{Int, String}, false),         # THR-A9: the help text's widths over main's Ref{Cint} set_max_len
+        (LK.pl_trace, Tuple{LD}, false),                     # THR-A9: the port masks, trace/0 and friends, the port terms, the help texts
+        (LK.pl_notrace, Tuple{LD}, false),
+        (LK.pl_tracing, Tuple{LD}, false),
+        (LK.portPrompt, Tuple{Int}, false),
+        (LK.clear_skip, Tuple{LD, Int, Int, Int}, false),
+        (LK.put_frame_port, Tuple{LD, Int, Int, Int, Union{Nothing, LK.Code{T}}}, false),
+        (LK.put_frame_message, Tuple{LD, Int, Int, Int, Union{Nothing, LK.Code{T}}, Int}, false),
+        (LK._help_trace_text, Tuple{}, false),
+        (LK.helpTrace, Tuple{LD}, false),
+        (LK.helpInterrupt, Tuple{LD}, false),
+        (LK.PL_get_context, Tuple{LD, LK.pl_context_t{T}, Int}, false),
+        (LK.PL_step_context, Tuple{LD, LK.pl_context_t{T}}, false),
+        (LK.frameAtLevel, Tuple{LD, Int, Int, Bool}, false),
         (LK._frame_attribute_unknown, Tuple{LD, Int}, false),
         (LK.can_unify_cells, Tuple{LD, Int, Int, Int}, false),   # L1e e4 (\\=)
         (LK.unifiable_occurs_check_cells, Tuple{LD, Int, Int}, false),   # L1e e4 (unifiable/3)
@@ -2345,6 +2358,7 @@ function _manifest_index(T)
                 LK.pl_variant2_va, LK.pl_not_variant2_va, LK.pl_prolog_current_choice1_va,
                 LK.pl_prolog_frame_attribute3_va,                                    # DBG1
                 LK.pl_prolog_choice_attribute3_va,                                   # THR-A7
+                LK.pl_prolog_skip_level2_va,                                         # THR-A9
                 LK.pl_copy_term2_va, LK.pl_copy_term_nat2_va, LK.pl_duplicate_term2_va,
                 LK.pl_fast_record2_va, LK.pl_fast_recorded2_va,                             # (FAST-RECORD)
                 LK.pl_copy_term4_va, LK.pl_copy_term_nat4_va, LK.pl_size_abstract_term3_va,   # PRIMS-B2

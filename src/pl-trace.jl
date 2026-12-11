@@ -16,9 +16,11 @@
 # Since R2 TOP1: `resetTracer` and `enable_debug_on_interrupt`, which `resetProlog` and `query_loop` (src/pl-pro.jl) call.
 # Since DBG1's first piece: `prolog_frame_attribute/3` and its helpers (`PL_get_frame`, `isDebugFrame`, `alternativeFrame`, …), over the
 # kernel's frame, choice-point and query pools.
-# Since CLAPROC2: `set_max_len` (the column-width helper of `helpTrace`, which is not ported).
+# Since CLAPROC2: `set_max_len` (the column-width helper of `helpTrace`).
 # Since THR-A7: `prolog_choice_attribute/3` (`PL_put_choice`, `PL_get_choice`, `valid_choice`, `in_clause_jump`, `choice_type_atom`), `have_space_for_debugging`
 # and `trace_if_space`.
+# Since THR-A9: the port masks, `pl_trace`/`pl_notrace`/`pl_tracing`, `prolog_skip_level/2`, `portPrompt`, `clear_skip`, `put_frame_port`,
+# `put_frame_message`, `helpTrace`, `helpInterrupt`, and the safe stack walk (`PL_get_context`, `PL_step_context`, `frameAtLevel`).
 
 # PORT: pl-trace.c PL_unify_frame
 "Unify `t` with frame `fr`'s position, or `none` for no frame (pl-trace.c)."
@@ -891,6 +893,32 @@ const EXCEPTION_PORT = 0x100
 "Both cut ports (pl-incl.h)."
 const CUT_PORT = CUT_CALL_PORT | CUT_EXIT_PORT
 
+# PORT: pl-trace.c WFG_TRACING
+"`writeFrameGoal`'s flag: we are tracing (pl-trace.c:62)."
+const WFG_TRACING = Int(0x02000)
+# PORT: pl-trace.c WFG_BACKTRACE
+"`writeFrameGoal`'s flag: a backtrace line (pl-trace.c:63)."
+const WFG_BACKTRACE = Int(0x04000)
+# PORT: pl-trace.c WFG_CHOICE
+"`writeFrameGoal`'s flag: a choice point line (pl-trace.c:64)."
+const WFG_CHOICE = Int(0x08000)
+
+# PORT: pl-trace.c pl_trace
+# DIVERGES: the local data is an argument; the result is the `foreign_t` of the bool.
+"`trace/0` (pl-trace.c): switch the tracer on."
+pl_trace(ld::PL_local_data{T})::foreign_t where {T} =
+    tracemode(ld, true, nothing) ? FTRUE : FFALSE
+
+# PORT: pl-trace.c pl_notrace
+"`notrace/0`'s worker (pl-trace.c): switch the tracer off."
+pl_notrace(ld::PL_local_data{T})::foreign_t where {T} =
+    tracemode(ld, false, nothing) ? FTRUE : FFALSE
+
+# PORT: pl-trace.c pl_tracing
+"`tracing/0` (pl-trace.c): whether the tracer is on."
+pl_tracing(ld::PL_local_data{T})::foreign_t where {T} =
+    ld.debugstatus_tracing ? FTRUE : FFALSE
+
 # PORT: pl-trace.c portPrompt
 "The text the tracer prints before a goal at port `port` (pl-trace.c); the empty text for a mask that is no single port."
 function portPrompt(port::Int)::String
@@ -910,7 +938,7 @@ end
 # DIVERGES: the `int *i` out-parameter is a `Ref{Cint}`; the `const char *s` is a Julia string whose C length is `strlen`'s: the number of
 # bytes before the first NUL (the whole string without one). TYPE: the comparison `len > (int)*i` is C's `size_t > int` (the int is converted to
 # size_t, so a negative width counts as huge and is never replaced), kept here by comparing as unsigned. Under a second thread: the width is
-# the caller's own `Ref`, nothing shared. Under GC: no term or stack is touched. Its only C caller, `helpTrace` (pl-trace.c:900), is not ported.
+# the caller's own `Ref`, nothing shared. Under GC: no term or stack is touched. Its only C caller, `helpTrace` (pl-trace.c:900), reaches it through `_grow_width` (THR-A9).
 "Raise the width `i[]` to `strlen(s)` where `s` is longer than it (pl-trace.c): the column width of the trace command help table."
 function set_max_len(i::Base.RefValue{Cint}, s::AbstractString)::Nothing
     bytes = codeunits(s)
@@ -1009,3 +1037,282 @@ const PL_predicates_from_trace = (
         "prolog_skip_level", 2, pl_prolog_skip_level2_va, PL_FA_NOTRACE | PL_FA_VARARGS
     )
 )
+
+# PORT: pl-trace.c clear_skip
+# DIVERGES: the frame is a pool index; `clear(frame, FR_SKIPPED)` is the flag word's clearing.
+"End a skip when the frame at the skip level reaches a non-call port: clear `FR_SKIPPED`, no more skipping; `action` is the result (pl-trace.c)."
+function clear_skip(ld::PL_local_data{T}, port::Int, frame::Int, action::Int)::Int where {T}
+    if (port & (CALL_PORT | CUT_PORT | UNIFY_PORT)) == 0 &&
+        ld.debugstatus_skiplevel == levelFrame(ld.frames[frame])
+        ld.frames[frame].flags &= ~FR_SKIPPED               # skip finished
+        ld.debugstatus_skiplevel = SKIP_VERY_DEEP
+    end
+    return action
+end
+
+# PORT: pl-trace.c put_frame_port
+# DIVERGES: `PL_unify_term(t, PL_FUNCTOR, F, ...)` is `PL_unify_functor` and `PL_unify_arg`; `PC` is a `Code` or `nothing` (NULL), and
+# `PC - frame->clause->value.clause->codes` is `PC.pc - 1` (a `Code` indexes from 1). An unknown port is the C assertion.
+"""
+    put_frame_port(ld, t, frame, flags, PC) -> Bool
+
+Put the term for the port in `flags` on `t`: an atom (`none`, `call`, `exit`, `fail`, `unify`, `backtrace`, `choice`), `exception(Ball)`,
+or `redo(PC)`, `cut_call(PC)`, `cut_exit(PC)` with the offset of `PC` in the frame's clause (0 for a foreign frame or no clause) (pl-trace.c).
+"""
+function put_frame_port(
+    ld::PL_local_data{T}, t::term_t, frame::Int, flags::Int, PC::Union{Nothing, Code{T}}
+)::Bool where {T}
+    port = flags & (PORT_MASK | WFG_BACKTRACE | WFG_CHOICE)
+    portname = nothing
+    portfunc = nothing
+
+    if port == NO_PORT
+        portname = :none
+    elseif port == CALL_PORT
+        portname = :call
+    elseif port == REDO_PORT
+        portfunc = :redo
+    elseif port == EXIT_PORT
+        portname = :exit
+    elseif port == FAIL_PORT
+        portname = :fail
+    elseif port == UNIFY_PORT
+        portname = :unify
+    elseif port == WFG_BACKTRACE
+        portname = :backtrace
+    elseif port == WFG_CHOICE
+        portname = :choice
+    elseif port == EXCEPTION_PORT
+        return PL_unify_functor(ld, t, mk_sym(T, :exception), 1) &&
+            PL_unify_arg(ld, 1, t, ld.exception_term)           # PL_TERM, LD->exception.pending
+    elseif port == CUT_CALL_PORT
+        portfunc = :cut_call
+    elseif port == CUT_EXIT_PORT
+        portfunc = :cut_exit
+    else
+        @assert false                                           # assert(0)
+        return false
+    end
+
+    if portname !== nothing
+        return PL_put_atom(ld, t, mk_sym(T, portname))
+    end
+
+    f = ld.frames[frame]
+    pcn = if PC !== nothing && PC.pc != 0 && ((f.predicate::Definition{T}).flags & P_FOREIGN) == 0 &&
+            f.clause !== nothing
+        PC.pc - 1
+    else
+        0
+    end
+    a = PL_new_term_ref(ld)
+    PL_put_intptr(ld, a, pcn)
+    return PL_unify_functor(ld, t, mk_sym(T, portfunc::Symbol), 1) && PL_unify_arg(ld, 1, t, a)
+end
+
+# PORT: pl-trace.c put_frame_message
+# DIVERGES: as `put_frame_port`; `frame` and `bfr` are pool indices (`bfr` 0 = `none`).
+"""
+    put_frame_message(ld, t, frame, bfr, PC, flags) -> Bool
+
+Make `t` the term `frame(Frame, Choice, Port, PC)` of a frame: its position, the choice point's, `put_frame_port`'s term and the PC
+(`foreign` for a foreign frame, the offset in the clause, else `[]`) (pl-trace.c).
+"""
+function put_frame_message(
+    ld::PL_local_data{T}, t::term_t, frame::Int, bfr::Int, PC::Union{Nothing, Code{T}}, flags::Int
+)::Bool where {T}
+    av = PL_new_term_refs(ld, 4)
+    av == 0 && return false
+
+    PL_put_frame(ld, av, frame) || return false
+    PL_put_choice(ld, av + 1, bfr) || return false
+    put_frame_port(ld, av + 2, frame, flags, PC) || return false
+
+    f = ld.frames[frame]
+    rc = if ((f.predicate::Definition{T}).flags & P_FOREIGN) != 0
+        PL_put_atom(ld, av + 3, mk_sym(T, :foreign))
+    elseif PC !== nothing && PC.pc != 0 && f.clause !== nothing
+        PL_put_intptr(ld, av + 3, PC.pc - 1)
+    else
+        PL_put_nil(ld, av + 3)
+    end
+
+    frame4 = lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :frame)), 4)   # FUNCTOR_frame4
+    return rc && PL_cons_functor_v(ld, t, frame4, av)
+end
+
+# PORT: pl-trace.c helpTrace
+# DIVERGES: the table of commands is `_TRACE_COMMANDS` (without the `[level] D` row, which is `#if O_DEBUG`, off in the kernel's
+# build); the text is built by `_help_trace_text` (ORIGINAL) and written to `Sdout`, which is `Suser_error`.
+"The tracer's commands, as (keys, comment) rows (pl-trace.c `helpTrace`)."
+const _TRACE_COMMANDS = (
+    ("+", "set spy point"),
+    ("-", "clear spy point"),
+    ("/c|e|r|f|u|a goal", "find goal at port"),
+    (".", "repeat find"),
+    ("a", "ab" * "ort to toplevel"),
+    ("A", "alternatives"),
+    ("b", "break (new toplevel)"),
+    ("c (ret, space)", "creep to next port"),
+    ("[depth] d", "depth for printing"),
+    ("e", "exit Prolog"),
+    ("f", "make goal fail"),
+    ("[depth] g", "backtrace (-N from top)"),
+    ("h (?)", "help"),
+    ("i", "ignore current goal"),
+    ("l", "leap to spy point"),
+    ("L", "list current goal"),
+    ("[level] r", "retry goal [at level]"),
+    ("s", "skip over"),
+    ("[level] S", "save goal [at level]"),
+    ("u", "up (complete goal)"),
+    ("p", "print goals"),
+    ("w", "(quoted) write goals"),
+    ("m", "exception details"),
+    ("C", "toggle show context"),
+)
+
+# ORIGINAL: `set_max_len` takes a `Ref{Cint}` (the C's `int *`); the help text keeps its widths as plain Ints.
+"The width `w` raised to the byte length of `s` (pl-trace.c `set_max_len` over a local Ref)."
+function _grow_width(w::Int, s::AbstractString)::Int
+    r = Ref{Cint}(w % Cint)
+    set_max_len(r, s)
+    return Int(r[])
+end
+
+# ORIGINAL: the text `helpTrace` prints, as a String (the C formats with `Sfprintf` straight to the stream).
+"The text of the tracer's help: the commands in two columns, key and comment widths set by the longest (pl-trace.c `helpTrace`)."
+function _help_trace_text()::String
+    cmds = _TRACE_COMMANDS
+    n = length(cmds)
+    lkw = 0
+    lcw = 0
+    rkw = 0
+    rcw = 0
+    i = 1
+    while i <= n
+        lkw = _grow_width(lkw, cmds[i][1])
+        lcw = _grow_width(lcw, cmds[i][2])
+        if i + 1 <= n
+            rkw = _grow_width(rkw, cmds[i + 1][1])
+            rcw = _grow_width(rcw, cmds[i + 1][2])
+        else
+            break
+        end
+        i += 2
+    end
+
+    io = IOBuffer()
+    print(io, "Trace commands:\n")
+    i = 1
+    while i <= n
+        if i + 1 <= n
+            print(
+                io, rpad(cmds[i][1], lkw), " ", rpad(cmds[i][2], lcw), " | ",
+                rpad(cmds[i + 1][1], rkw), " ", cmds[i + 1][2], "\n"
+            )
+        else
+            print(io, rpad(cmds[i][1], lkw), " ", cmds[i][2], "\n")
+            break
+        end
+        i += 2
+    end
+    return String(take!(io))
+end
+
+"Print the tracer's help to `user_error` (pl-trace.c `helpTrace`)."
+function helpTrace(ld::PL_local_data{T})::Nothing where {T}
+    PutString(_help_trace_text(), Suser_error(ld)::IOSTREAM)    # Sfprintf(Sdout, ...)
+    return nothing
+end
+
+# PORT: pl-trace.c helpInterrupt
+"The text of the interrupt handler's help (pl-trace.c `helpInterrupt`)."
+const _HELP_INTERRUPT_TEXT = string(
+    "Options:\n",
+    "a:           ab" * "ort         b:           break\n",
+    "c:           continue      e:           exit\n",
+    "g:           goals         s:           C-backtrace\n",
+    "t:           trace         p:\t\t  Show PID\n",
+    "h (?):       help\n"
+)
+
+"Print the interrupt handler's help to `user_error` (pl-trace.c)."
+function helpInterrupt(ld::PL_local_data{T})::Nothing where {T}
+    PutString(_HELP_INTERRUPT_TEXT, Suser_error(ld)::IOSTREAM)  # Sfprintf(Sdout, ...)
+    return nothing
+end
+
+# PORT: pl-trace.c pl_context_t
+# DIVERGES: a mutable record (upstream's struct `pl_context` of the C API): `qf` and `fr` are pool indices (0 = NULL), `pc` a `Code`
+# or `nothing`, `ld` the engine or `nothing`.
+"The cursor of the safe stack walk, `PL_get_context` and `PL_step_context` (pl-trace.c `pl_context_t`)."
+mutable struct pl_context_t{T}
+    ld::Union{Nothing, PL_local_data{T}}
+    qf::Int
+    fr::Int
+    pc::Union{Nothing, Code{T}}
+end
+
+# PORT: pl-trace.c PL_get_context
+# DIVERGES: `c` is the first argument's record (the C's out parameter) and `ld` the calling engine (`GET_LD`; `HAS_LD` is always true);
+# a query's `registers.pc` of position 0 is NULL.
+"Start the walk at the newest query's registers, or at the environment frame (pl-trace.c); only the calling thread's (`thread_id` unused)."
+function PL_get_context(ld::PL_local_data{T}, c::pl_context_t{T}, thread_id::Int)::Bool where {T}
+    c.ld = ld
+    c.qf = ld.query                                     # c->qf = LD->query
+    if c.qf != 0 && ld.queries[c.qf].registers_fr != 0
+        c.fr = ld.queries[c.qf].registers_fr
+    else
+        c.fr = ld.environment_frame
+    end
+    if c.qf != 0 && ld.queries[c.qf].registers_pc.pc != 0
+        c.pc = ld.queries[c.qf].registers_pc
+    else
+        c.pc = nothing
+    end
+    return true
+end
+
+# PORT: pl-trace.c PL_step_context
+# DIVERGES: `onStack(local, c->fr)` is "the frame's position lies below `lTop`".
+"Step the walk to the parent frame (a query's top frame: the frame that opened the query); false at the end (pl-trace.c)."
+function PL_step_context(ld::PL_local_data{T}, c::pl_context_t{T})::Bool where {T}
+    if c.fr != 0
+        (c.fr <= ld.nframes && ld.frames[c.fr].base < ld.lTop) || return false
+        f = ld.frames[c.fr]
+        if f.parent != 0
+            c.pc = f.programPointer
+            c.fr = f.parent
+        else
+            c.pc = nothing
+            c.qf = queryOfFrame(ld, c.fr)
+            c.fr = parentFrame(ld, c.fr)
+        end
+    end
+    return c.fr != 0
+end
+
+# PORT: pl-trace.c frameAtLevel
+# DIVERGES: a frame is an index, 0 = NULL; an empty walk (no frame) is "no frame at level" (the C reads through NULL). The message goes
+# to `user_error` (`Sdout`).
+"The frame at recursion level `at_depth` on the stack walk, or `frame` itself for level 0; 0 (NULL) when there is none (pl-trace.c)."
+function frameAtLevel(
+    ld::PL_local_data{T}, frame::Int, at_depth::Int, interactive::Bool
+)::Int where {T}
+    if at_depth != 0
+        ctx = pl_context_t{T}(nothing, 0, 0, nothing)      # pl_context_t ctx
+        if PL_get_context(ld, ctx, 0)
+            while true
+                ctx.fr != 0 && Int(levelFrame(ld.frames[ctx.fr])) == at_depth && return ctx.fr
+                PL_step_context(ld, ctx) || break
+            end
+            if interactive
+                PutString("No frame at level $(at_depth)", Suser_error(ld)::IOSTREAM)
+            end
+            return 0
+        end
+        return 0
+    end
+    return frame
+end
