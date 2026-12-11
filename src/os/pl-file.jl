@@ -2992,6 +2992,152 @@ function pl_skip2_va(
     return skip(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
+# PORT: pl-file.c fill_buffer
+# (PRED_IMPL("fill_buffer", 1, fill_buffer, 0)) — pl-file.c:5905-5929 (pin 18168e62)
+# DIVERGES: `PL_release_stream(s)` is `PL_release_stream(ld, s)` (`streamStatus`); `bufp--` is `s.bufp -= 1` on the index into `mem`.
+"`fill_buffer(+Stream)`: read the next block into the buffer of the input stream `Stream`, leaving it unread (pl-file.c)."
+function pl_fill_buffer1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    stream = PL__t0
+    s = getInputStream(ld, stream, S_DONTCARE)
+    s === nothing && return FFALSE
+
+    if (s.flags & SIO_NBUF) != 0
+        PL_release_stream(ld, s) || return FFALSE
+        return _PL_permission_error(ld, :fill_buffer, :stream, stream) ? FTRUE : FFALSE
+    end
+
+    if (s.flags & SIO_FEOF) == 0
+        if S__fillbuf(s) < 0
+            return PL_release_stream(ld, s) ? FTRUE : FFALSE
+        end
+        s.bufp -= 1
+    end
+    return PL_release_stream(ld, s) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c peek_string
+# (PRED_IMPL("peek_string", 3, peek_string, 0)) — pl-file.c:3373-3436 (pin 18168e62)
+# DIVERGES: `text.text.t = s->bufp` is the bytes `s.mem[bufp:limitp-1]` (a copy: `PL_chars_t` owns its bytes), `PL_STRINGS_MARK`/
+# `PL_free_text` are not needed (Julia's GC owns the text); `PL_unify_text_range(A3, &text, 0, len, PL_STRING)` and
+# `PL_unify_text(A3, 0, &text, PL_STRING)` are the ports of pl-text.c.
+"`peek_string(+Stream, +Len, -String)`: the next `Len` characters (or all that is left) of `Stream` as a string, unread (pl-file.c)."
+function pl_peek_string3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    len = PL_get_size_ex(ld, A2)
+    len === nothing && return FFALSE
+
+    s = getInputStream(ld, A1, S_DONTCARE)
+    s === nothing && return FFALSE
+
+    while true
+        if s.limitp > s.bufp
+            text = PL_chars_t(s.mem[s.bufp:(s.limitp - 1)], s.limitp - s.bufp, s.encoding, false)
+
+            if !PL_canonicalise_text_ex(ld, text)
+                releaseStream(s)
+                return FFALSE
+            end
+            if text.length >= len
+                rc = PL_unify_text_range(ld, A3, text, 0, len, PL_STRING)
+                releaseStream(s)
+                return rc ? FTRUE : FFALSE
+            end
+        end
+
+        if s.limitp - s.bufp == s.bufsize
+            Ssetbuffer(s, nothing, s.bufsize * 2)
+        end
+
+        if S__fillbuf(s) < 0
+            if Sferror(s) != 0
+                return streamStatus(ld, s) ? FTRUE : FFALSE
+            end
+            s.flags &= ~SIO_FEOF
+
+            text = PL_chars_t(s.mem[s.bufp:(s.limitp - 1)], s.limitp - s.bufp, s.encoding, false)
+            rc = PL_canonicalise_text_ex(ld, text) && PL_unify_text(ld, A3, 0, text, PL_STRING)
+            releaseStream(s)
+            return rc ? FTRUE : FFALSE
+        end
+        s.bufp -= 1
+    end
+end
+
+# PORT: pl-file.c copy_stream_data
+# (swipl-devel 18168e62, src/os/pl-file.c:6289-6335)
+# DIVERGES: `len` is 0 for upstream's NULL (no length); `PL_handle_signals` is `PL_handle_signals(ld)`.
+"Copy all the data, or the next `len` characters, of the input stream `in` names to the output stream `out` names (pl-file.c)."
+function copy_stream_data(ld::PL_local_data, in::term_t, out::term_t, len::term_t)::Bool
+    i = getInputStream(ld, in, S_DONTCARE)
+    i === nothing && return false
+    o = getOutputStream(ld, out, S_DONTCARE)
+    if o === nothing
+        releaseStream(i)
+        return false
+    end
+    count = 0
+
+    if len == 0
+        while (c = Sgetcode(i)) != EOF
+            count += 1
+            if count % 4096 == 0 && PL_handle_signals(ld) < 0
+                releaseStream(i)
+                releaseStream(o)
+                return false
+            end
+            if Sputcode(c, o) < 0
+                releaseStream(i)
+                return streamStatus(ld, o)
+            end
+        end
+    else
+        n = PL_get_int64_ex(ld, len)
+        n === nothing && return false
+
+        while true
+            more = n > 0                            # n-- > 0
+            n -= 1
+            more || break
+            c = Sgetcode(i)
+            c == EOF && break
+            count += 1
+            if count % 4096 == 0 && PL_handle_signals(ld) < 0
+                releaseStream(i)
+                releaseStream(o)
+                return false
+            end
+            Sputcode(c, o) < 0 && break
+        end
+    end
+
+    rc = streamStatus(ld, o)
+    rc = streamStatus(ld, i) && rc
+
+    return rc
+end
+
+# PORT: pl-file.c copy_stream_data3 as pl_copy_stream_data3_va
+# (PRED_IMPL("copy_stream_data", 3, copy_stream_data3, 0)) — pl-file.c:6337-6341 (pin 18168e62)
+"`copy_stream_data(+StreamIn, +StreamOut, +Len)`: copy `Len` characters from `StreamIn` to `StreamOut` (pl-file.c)."
+function pl_copy_stream_data3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return copy_stream_data(ld, PL__t0, PL__t0 + 1, PL__t0 + 2) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c copy_stream_data2 as pl_copy_stream_data2_va
+# (PRED_IMPL("copy_stream_data", 2, copy_stream_data2, 0)) — pl-file.c:6343-6347 (pin 18168e62)
+"`copy_stream_data(+StreamIn, +StreamOut)`: copy all data of `StreamIn` to `StreamOut` (pl-file.c)."
+function pl_copy_stream_data2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return copy_stream_data(ld, PL__t0, PL__t0 + 1, 0) ? FTRUE : FFALSE
+end
+
 # PORT: pl-file.c get_nonblank
 # DIVERGES: no lock (`releaseStream` is the write-out step only).
 "Read the next non-blank character code of the input stream `in` names (0: the current input) and unify it with `chr`; -1 at its end (pl-file.c)."
@@ -4343,6 +4489,10 @@ const PL_predicates_from_file = (
     PL_extension("skip", 2, pl_skip2_va, PL_FA_VARARGS),
     PL_extension("get", 2, pl_get2_va, PL_FA_VARARGS),
     PL_extension("get", 1, pl_get1_va, PL_FA_VARARGS),
+    PL_extension("fill_buffer", 1, pl_fill_buffer1_va, PL_FA_VARARGS),
+    PL_extension("peek_string", 3, pl_peek_string3_va, PL_FA_VARARGS),
+    PL_extension("copy_stream_data", 3, pl_copy_stream_data3_va, PL_FA_VARARGS),
+    PL_extension("copy_stream_data", 2, pl_copy_stream_data2_va, PL_FA_VARARGS),
     PL_extension("ttyflush", 0, pl_ttyflush0_va, PL_FA_VARARGS),
     PL_extension("prompt", 2, pl_prompt2_va, PL_FA_VARARGS),
     PL_extension("is_stream", 1, pl_is_stream1_va, PL_FA_VARARGS),
