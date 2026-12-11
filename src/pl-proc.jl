@@ -3261,7 +3261,10 @@ function pl_get_predicate_attribute3_va(
     end
 end
 
-# Upstream: pl-tabling.c tbl_is_predicate_attribute
+# PORT: pl-tabling.c tbl_is_predicate_attribute as _tbl_is_predicate_attribute
+# (pl-tabling.c:11494-11508 at the pin, declared in pl-tabling.h)
+# DIVERGES: the key is the atom's `sym_key` (a `UInt64`) and the term type comes first, `mk_sym` interns the eleven names; the
+# eleven attributes and the answer are those of upstream's `||` chain.
 "Whether `k` (an atom's `sym_key`) is a tabling attribute of a predicate (pl-tabling.c)."
 function _tbl_is_predicate_attribute(::Type{T}, k::UInt64)::Bool where {T}
     return k in (
