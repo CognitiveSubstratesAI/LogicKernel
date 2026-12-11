@@ -894,6 +894,7 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         Dict{UInt64, IOSTREAM}(),
         Dict{Int, Vector{T}}(),
         Union{Nothing, IOSTREAM}[],
+        Dict{Int, Int}(),                       # stream_context_flags
         atoms,
         syms,
         functors,
