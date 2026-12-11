@@ -556,12 +556,17 @@ function _xidx_diff(ours::Vector{_XIdx}, theirs::Vector{_XIdx})::Vector{String}
 end
 
 """
-The same index in the sense of `_xidx_diff`'s speedup rule, for the pinned residual: arguments, position, list, flags and
-buckets equal, the speedup equal to a few ulps. The pins hold values measured on one machine; a Float32 speedup is not
-bit-stable across CPUs (FMA, libm), so a pin compared with `==` would fail on another runner.
+The same index in the sense of `_xidx_diff`'s rules, for the pinned residual: arguments, position, list and flags equal,
+the speedup equal to a few ulps, the buckets equal where one side has more than 64 (`perfect_size` found no collision-free
+table), otherwise both just at most 64. The pins hold values measured on one machine; a Float32 speedup is not bit-stable
+across CPUs (FMA, libm), so a pin compared with `==` would fail on another runner. The bucket count below 64 follows the
+keys' hash values, i.e. the atom numbers of the process (`indexOfWord`, DIVERGES): runtests.jl runs every file in ONE
+process, so the atoms made by the files before this one move it (CI run 48710684385: p14/5 argument 2 had 8 buckets where
+a single-file run measured 4). A pin of an exact small bucket count would fail on the order of the files, not on a defect.
 """
 _xsame_idx(a::_XIdx, b::_XIdx)::Bool =
-    a[1:3] == b[1:3] && a[5:7] == b[5:7] &&
+    a[1:3] == b[1:3] && a[5:6] == b[5:6] &&
+    (a[7] > 64 || b[7] > 64 ? a[7] == b[7] : true) &&
     (a[4] == b[4] || isapprox(a[4], b[4]; rtol=4 * eps(Float32)))
 _xsame_idxs(a::Vector{_XIdx}, b::Vector{_XIdx})::Bool =
     length(a) == length(b) && all(((x, y),) -> _xsame_idx(x, y), zip(a, b))
@@ -608,6 +613,8 @@ const _XSEED = 20261002
 # MEASURED (2026-12-09, program seed 20261002): with `sort_indexes!` made a no-op, ALL of this test passes unchanged against 10.1.20
 # (6373 lines, 174 indexes, 173 bit-identical speedups); with it, exactly the values below. They are pinned EXACT, so a different
 # difference fails. When the oracle moves to a swipl-devel that sorts, delete the pins and the residual and compare plainly again.
+# The bucket counts below 64 in the pins are the single-file run's; the kernel's depend on the atom numbers of the process
+# (see `_xsame_idx`), so a pin compares them only above 64 (p19/5 argument 4, 512).
 const _XKNOWN_DET = [
     "line 1105: ours `113 p14(1056,a2,f(a1),1,1056) det`  swipl `113 p14(1056,a2,f(a1),1,1056) nondet`",
     "line 4170: ours `274 p33(f(g(a3,u20),_),f(g(a0,u20),a0),u20,_) nondet`  swipl `274 p33(f(g(a3,u20),_),f(g(a0,u20),a0),u20,_) det`",
