@@ -19,7 +19,7 @@ Lane ~/code/lk-lane-file1, branch wip/file1. On top of f293621ef (FILE4 DOC):
    one-liners: the FILE4 one-liners Swrite_null/Sread_null/Sclose_null have no where clause: fine) and the over-92-column wrap scan of the
    FILE4 src lines (the `# DIVERGES` comment lines and the long docstring lines of get_nonblank, skip_cr are over 92: fmt does not wrap comments
    or strings; check with `awk 'length>92'` on the diff's added src lines).
-3. Step (5): `git diff ecd07d491..HEAD | grep -n -i 'cancel'` and for 'not ported|absent|no counterpart'; then
+3. Step (5): the D-0164 term grep over `git diff ecd07d491..HEAD`, and for 'not ported|absent|no counterpart'; then
    `bash ~/backups/lk-tools/pubscan.sh ecd07d491..HEAD file4`. NOT run (the cap). The .jl/.pl/.out and FILE4.py were written without
    those words except: FILE4.py/test header text says "NOT RUN LIVE" (log text only) — grep decides.
 4. Gates (gate lane, as in FILE4's hand-off item 3). Things the first Julia run may show (kernel-vs-swipl, a finding not a test fix):
