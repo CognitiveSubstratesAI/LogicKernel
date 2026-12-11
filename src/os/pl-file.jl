@@ -2100,7 +2100,39 @@ function pl_open_null_stream1_va(
     return PL_unify_stream_or_alias(ld, A1, s) ? FTRUE : FFALSE
 end
 
-# ── current_input/1, current_output/1, line_count/2, line_position/2, tab/1,2 (pl-file.c) ──────
+# ── set_input/1, set_output/1, current_input/1, current_output/1, line_count/2, line_position/2, tab/1,2 (pl-file.c) ──
+
+# PORT: pl-file.c set_input as pl_set_input1_va
+# (PRED_IMPL("set_input", 1, set_input, PL_FA_ISO)) — pl-file.c:5709-5721 (pin 18168e62)
+# DIVERGES: no lock to release (`releaseStream`: the stream layer holds none); `setStandardStream` takes the reference the
+# standard stream keeps. Under a second thread: `ld` is the calling thread's engine, as `GET_LD`; under GC: the old current
+# input is released by `setStandardStream`, nothing else is allocated.
+"`set_input(+Stream)`: make `Stream` the current input (pl-file.c)."
+function pl_set_input1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    s = getInputStream(ld, PL__t0, S_DONTCARE)
+    if s !== nothing
+        setStandardStream(ld, SNO_CURRENT_INPUT, s)
+        return FTRUE
+    end
+    return FFALSE
+end
+
+# PORT: pl-file.c set_output as pl_set_output1_va
+# (PRED_IMPL("set_output", 1, set_output, PL_FA_ISO)) — pl-file.c:5724-5736 (pin 18168e62)
+# DIVERGES: as `pl_set_input1_va`.
+"`set_output(+Stream)`: make `Stream` the current output (pl-file.c)."
+function pl_set_output1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    s = getOutputStream(ld, PL__t0, S_DONTCARE)
+    if s !== nothing
+        setStandardStream(ld, SNO_CURRENT_OUTPUT, s)
+        return FTRUE
+    end
+    return FFALSE
+end
 
 # PORT: pl-file.c is_stream_blob
 # DIVERGES (representation): upstream compares the blob's type with `&stream_blob` (`PL_blob_data(a, NULL, &type)`); here the
@@ -2196,6 +2228,32 @@ function pl_line_position2_va(
     s = getStreamWithPosition(ld, PL__t0)
     s === nothing && return FFALSE
     n = (s.position::IOPOS).linepos
+    return PL_unify_integer(ld, PL__t0 + 1, n) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c byte_count as pl_byte_count2_va
+# (PRED_IMPL("byte_count", 2, byte_count, 0)) — pl-file.c:5782-5795 (pin 18168e62)
+# DIVERGES: no lock to release (`releaseStream`); `getStreamWithPosition` has made sure `position` is set.
+"`byte_count(+Stream, -Count)`: the byte position of `Stream` (pl-file.c)."
+function pl_byte_count2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    s = getStreamWithPosition(ld, PL__t0)
+    s === nothing && return FFALSE
+    n = (s.position::IOPOS).byteno
+    return PL_unify_integer(ld, PL__t0 + 1, n) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c character_count as pl_character_count2_va
+# (PRED_IMPL("character_count", 2, character_count, 0)) — pl-file.c:5798-5811 (pin 18168e62)
+# DIVERGES: as `pl_byte_count2_va`.
+"`character_count(+Stream, -Count)`: the character position of `Stream` (pl-file.c)."
+function pl_character_count2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    s = getStreamWithPosition(ld, PL__t0)
+    s === nothing && return FFALSE
+    n = (s.position::IOPOS).charno
     return PL_unify_integer(ld, PL__t0 + 1, n) ? FTRUE : FFALSE
 end
 
@@ -4022,7 +4080,7 @@ end
 
 # PORT: pl-file.c BeginPredDefs as PL_predicates_from_file
 # DIVERGES: the entries of the predicates the kernel has ported (LB5: current_input/1, current_output/1, line_count/2,
-# line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2, put/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, get_char/1, peek_char/1, peek_code/1,2, flush_output/1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; LB2:
+# line_position/2, tab/1,2, at_end_of_stream/0,1, get_code/1,2, put_code/1,2 and its alias put_char/1,2, put/1,2; SEEK: set_stream_position/2, seek/4 and set_end_of_stream/1; S1: open/3,4 and close/1,2; S2a: prompt/2, prompt1/1, get_char/2, peek_char/2, get_char/1, peek_char/1, peek_code/1,2, flush_output/1, skip/2, ttyflush/0, is_stream/1, get_single_char/1, '\$alias_stream'/2, the input context trio and '\$stream_property'/2, '\$stream_properties'/2, '\$streams_properties'/2 and set_stream/2; FILE4: byte_count/2, character_count/2, set_input/1, set_output/1 and open_null_stream/1; LB2:
 # source_location/2 and '$set_source_location'/2, upstream's order file:6396-6397); `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-file.c's registration table (`BeginPredDefs(file)`): the ported entries."
 const PL_predicates_from_file = (
@@ -4046,6 +4104,10 @@ const PL_predicates_from_file = (
     ),
     PL_extension("line_count", 2, pl_line_count2_va, PL_FA_VARARGS),
     PL_extension("line_position", 2, pl_line_position2_va, PL_FA_VARARGS),
+    PL_extension("byte_count", 2, pl_byte_count2_va, PL_FA_VARARGS),
+    PL_extension("character_count", 2, pl_character_count2_va, PL_FA_VARARGS),
+    PL_extension("set_input", 1, pl_set_input1_va, PL_FA_ISO | PL_FA_VARARGS),
+    PL_extension("set_output", 1, pl_set_output1_va, PL_FA_ISO | PL_FA_VARARGS),
     PL_extension("tab", 2, pl_tab2_va, PL_FA_VARARGS),
     PL_extension("tab", 1, pl_tab1_va, PL_FA_VARARGS),
     PL_extension("at_end_of_stream", 1, pl_at_end_of_stream1_va, PL_FA_ISO | PL_FA_VARARGS),

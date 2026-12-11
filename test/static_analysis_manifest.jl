@@ -3948,6 +3948,11 @@ function _manifest_index(T)
         (LK.pl_current_output1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.getStreamWithPosition, Tuple{LD, Int64}, false),
         (LK.pl_line_count2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        # FILE4 (pl-file.c): byte_count/2, character_count/2, set_input/1, set_output/1, open_null_stream/1
+        (LK.pl_byte_count2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_character_count2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_set_input1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.pl_set_output1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.getRepositionableStream, Tuple{LD, Int64}, false),
         (
             LK.pl_set_stream_position2_va,
@@ -7293,6 +7298,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.SkipVarIdCont, Tuple{Vector{UInt8}, Int64}, true),
     (LK.Snew, Tuple{LK.memfile, UInt32, LK.IOFUNCTIONS}, false),
     (LK.Snew, Tuple{LK.Sjulia_io, UInt32, LK.IOFUNCTIONS}, false),
+    (LK.Snew, Tuple{Nothing, UInt32, LK.IOFUNCTIONS}, false),
     (LK.Snpgetc, Tuple{LK.IOSTREAM}, false),
     (LK.Sopen_julia_io, Tuple{IOStream, String, Bool}, false),
     (LK.Sopen_julia_io, Tuple{IOBuffer, String, Bool}, false),
