@@ -309,6 +309,7 @@ end
     st, ball, msgs = lk_load_file_messages!(gd, ld, f)
     @test st === :ok && isempty(msgs)
     ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_ERROR
+    LK.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
     for name in (:e_type, :e_inst, :e_arith, :e_char, :e_op, :e_undef, :e_occ)
         @test _zt_raise(gd, ld, name) == -1                 # raised (indexes, supervisors)
         c1 = _zt_counts(ld)

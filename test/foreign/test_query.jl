@@ -241,6 +241,7 @@ end
     X, A = _yv(101), _yv(1)
     ix_assertz!(pr, _yf(:oc, X, _yf(:f, X)))                    # oc(X, f(X)) called as oc(A, A)
     ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_ERROR
+    LK.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
     qid, a, fid = _yopen(pr, A, A; flags=LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS)
     @test _ynext(pr, qid) == LK.PL_S_EXCEPTION
     ex = LK.PL_exception(ld, qid)
@@ -262,6 +263,7 @@ end
     @test LK.PL_close_query(ld, qid) == 1
     LK.PL_close_foreign_frame(ld, fid)
     ld.prolog_flag_occurs_check = LK.OCCURS_CHECK_FALSE
+    LK.updateAlerted(ld)   # the refresh set_prolog_flag(occurs_check, _) runs (setOccursCheck): LD->slow_unify
 end
 
 @testset "the except arm: re-entering the run loop with an exception pending" begin
