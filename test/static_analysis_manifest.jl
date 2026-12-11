@@ -950,6 +950,16 @@ function _manifest_index(T)
         (LK.advance_state, Tuple{LK.thread_state{T}, Int, Int, Int, Int}, false),
         (LK.pl_thread_property2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_is_thread1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # THR-A5 — debug classes, set_thread/2 and thread_setconcurrency/2 (src/pl-thread.jl)
+        (LK._thread_ld, Tuple{LD, LK.PL_thread_info{T}}, false),
+        (LK.debug_thread_class, Tuple{LD, Symbol}, false),
+        (LK.update_debug_mode_from_class, Tuple{LD, Nothing}, false),
+        (LK.update_debug_mode_from_class, Tuple{LD, Base.RefValue{Bool}}, false),
+        (LK.set_thread_class, Tuple{LD, LK.PL_thread_info{T}, Union{Nothing, Symbol}}, false),
+        (LK.pl_debug_thread_class4_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_debug_reset_from_class0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_set_thread2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_thread_setconcurrency2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),

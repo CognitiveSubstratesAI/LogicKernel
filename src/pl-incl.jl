@@ -3961,6 +3961,8 @@ const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 # is the callable `QueueFreeHook` over `queue_refs`, which calls `free_queue_symbol` (src/pl-thread.jl) on the queue the number names.
 # `message_queue{T}` is defined in src/pl-thread.jl, after this file: `AbstractMessageQueue` is its supertype, the element type of `queue_refs`
 # and of `PL_local_data.thread_messages`.
+# Since THR-A5: `debug_classes` (`GD->thread.debug_classes`, pl-thread.c:1053). DIVERGES (representation only): a `Dict` from the class Symbol to a
+# `Bool` where upstream's `HTable` maps the class atom to `ATOM_true` or `ATOM_false`; a class that is not in it reads false (`lookupHTable` gives 0).
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
@@ -3971,9 +3973,10 @@ mutable struct thread_state{T}
     queue_table::Union{Nothing, QueueTable{T}}          # queueTable: queue key --> number in queue_refs (made at the first queue; THR-T4)
     const queueTable_mutex::ReentrantLock               # queueTable_mutex: GC synchronisation (THR-T4)
     const queue_refs::Vector{Union{Nothing, AbstractMessageQueue}}   # ORIGINAL: the queues by number (a table value, the payload of a queue blob; THR-T4)
+    const debug_classes::Dict{Symbol, Bool}             # debug_classes: thread class --> whether its threads are debugged (THR-A5; see DIVERGES)
 end
 thread_state{T}() where {T} =
     thread_state{T}(
         Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
-        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[]
+        ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}()
     )

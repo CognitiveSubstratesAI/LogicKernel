@@ -2866,6 +2866,216 @@ function pl_is_thread1_va(
     return get_thread(ld, PL__t0, false) !== nothing ? FTRUE : FFALSE   # return get_thread(A1, &info, false)
 end
 
+# ── debug classes, set_thread/2, thread_setconcurrency/2 (pl-thread.c; THR-A5) ──────────────────────────────────────────────────
+
+# ORIGINAL: the local data of the thread `info` as upstream's `info->thread_data` reads it: the record's own, or, for the record of
+# the calling engine that holds none (the main thread's, see `PL_thread_info`), the calling engine `ld`; `nothing` for any other record
+# without local data (upstream: always set while the thread runs).
+"The local data of the thread `info`, the calling engine's `ld` for its own record, `nothing` if there is none."
+function _thread_ld(
+    ld::PL_local_data{T}, info::PL_thread_info{T}
+)::Union{Nothing, PL_local_data{T}} where {T}
+    tld = info.thread_data
+    if tld === nothing
+        return ld.thread_info === info ? ld : nothing
+    end
+    return tld::PL_local_data{T}
+end
+
+# PORT: pl-thread.c debug_thread_class
+# (pl-thread.c:2852-2859 at the pin)
+# DIVERGES: `GD` is the engine's database; the table maps a class Symbol to a Bool (see `thread_state`), a class not in it is false.
+"Whether the threads of class `class` run in debug mode, as `'$debug_thread_class'/4` set it (pl-thread.c)."
+function debug_thread_class(ld::PL_local_data, class::Symbol)::Bool
+    return get(_query_gd(ld).thread.debug_classes, class, false)   # lookupHTable(GD->thread.debug_classes, class) == ATOM_true
+end
+
+# PORT: pl-thread.c update_debug_mode_from_class
+# (pl-thread.c:2861-2873 at the pin)
+# DIVERGES: `old` is a `Ref{Bool}` or `nothing`, as `debugmode`'s; `WITH_LD(ld)` is the argument.
+"Set the debug mode of the engine `ld` from the debug flag of its thread's class; false when the thread has no class (pl-thread.c)."
+function update_debug_mode_from_class(
+    ld::PL_local_data, old::Union{Nothing, Base.RefValue{Bool}}
+)::Bool
+    class = ld.thread_info.class                    # atom_t class = ld->thread.info->class
+    rc = false
+
+    if class !== nothing
+        rc = debugmode(ld, debug_thread_class(ld, class), old, UInt32(0))
+    end
+
+    return rc
+end
+
+# PORT: pl-thread.c set_thread_class
+# (pl-thread.c:2875-2887 at the pin)
+# DIVERGES: the calling engine `ld` is an argument, to reach the local data of the main thread's record (`_thread_ld`: upstream's
+# `info->thread_data` is always set); a record with no local data at all is not updated (upstream would use a NULL pointer). No atom
+# reference counts (`PL_register_atom`, no atom GC). `class` is a Symbol or `nothing`.
+"Give the thread `info` the class `class` and update its debug mode from it (pl-thread.c)."
+function set_thread_class(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, class::Union{Nothing, Symbol}
+)::Bool where {T}
+    if info.class !== class
+        info.class = class
+        tld = _thread_ld(ld, info)
+        tld === nothing || update_debug_mode_from_class(tld, nothing)
+    end
+
+    return true
+end
+
+# PORT: pl-thread.c debug_thread_class as pl_debug_thread_class4_va
+# (PRED_IMPL("$debug_thread_class", 4, debug_thread_class, 0), pl-thread.c:3099-3140)
+# DIVERGES: the threads are those with local data (`_thread_ld`); `info->in_exit_hooks` is not kept (a thread that is in its exit
+# hooks is not counted); `acquire_ldata(info)` (which locks the thread's data) is `_thread_ld`. The predicate is NOT in
+# `PL_predicates_from_thread` (see there).
+"`'\$debug_thread_class'(+Class, +Debug, -Matching, -Set)`: set the debug flag of the thread class and apply it to the running threads of that class (pl-thread.c)."
+function pl_debug_thread_class4_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    ts = _query_gd(ld).thread
+    cls = PL_get_atom_ex(ld, PL__t0)
+    cls === nothing && return FFALSE
+    dbg = PL_get_stdbool_ex(ld, PL__t0 + 1)
+    dbg === nothing && return FFALSE
+    class = Symbol(sym_text(cls::T))
+
+    if debug_thread_class(ld, class) != dbg
+        matching = 0
+        set = 0
+
+        ts.debug_classes[class] = dbg::Bool         # updateHTable(GD->thread.debug_classes, class, dbg ? ATOM_true : ATOM_false)
+
+        for i in 1:ts.highest_id
+            info = ts.infos[i]
+            if info !== nothing && info.class === class && info.status == PL_THREAD_RUNNING
+                tld = _thread_ld(ld, info)
+                if tld !== nothing
+                    matching += 1
+                    old = Ref(false)
+                    update_debug_mode_from_class(tld, old)
+                    old[] != dbg && (set += 1)
+                end
+            end
+        end
+        return (
+            PL_unify_integer(ld, PL__t0 + 2, matching) &&
+            PL_unify_integer(ld, PL__t0 + 3, set)
+        ) ? FTRUE : FFALSE
+    end
+
+    return FTRUE
+end
+
+# PORT: pl-thread.c debug_reset_from_class as pl_debug_reset_from_class0_va
+# (PRED_IMPL("debug_reset_from_class", 0, debug_reset_from_class, 0), pl-thread.c:3143-3151; the `O_PLMT` build)
+"`debug_reset_from_class`: set the debug mode of the calling thread from its class (pl-thread.c)."
+function pl_debug_reset_from_class0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    update_debug_mode_from_class(ld, nothing)
+    return FTRUE
+end
+
+# PORT: pl-thread.c set_thread as pl_set_thread2_va
+# (PRED_IMPL("set_thread", 2, set_thread, 0), pl-thread.c:3050-3097)
+# DIVERGES: the `alias` property enters the alias for `PL_thread_self()` as upstream does (the calling thread, not `A1`'s: upstream's
+# line); `info->symbol && symbol_alias(info->symbol)` is `info.alias`; a thread with no local data (`_thread_ld`) gives no
+# `debug_mode` answer (false; upstream's NULL `thread_data`). Not in `PL_predicates_from_thread` (see there).
+"`set_thread(+Thread, +Property)`: set `alias(Alias)`, `debug(Bool)`, `debug_mode(Bool)` or `class(Class)` of a thread; `Thread` may be `self` (pl-thread.c)."
+function pl_set_thread2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    a = PL_get_atom(ld, A1)
+    local info::PL_thread_info{T}
+    if a !== nothing && sym_key(a::T) == sym_key(mk_sym(T, :self))   # name == ATOM_self
+        info = ld.thread_info                       # info = LD->thread.info
+    else
+        i = get_thread(ld, A1, true)
+        i === nothing && return FFALSE
+        info = i
+    end
+
+    na = PL_get_name_arity(ld, A2)
+    if na !== nothing && na[2] == 1
+        name = na[1]
+        arg = PL_new_term_ref(ld)
+        _PL_get_arg(ld, 1, A2, arg)
+        key = sym_key(name)
+
+        if key == sym_key(mk_sym(T, :alias))
+            alias = PL_get_atom_ex(ld, arg)
+            if alias !== nothing
+                if info.alias !== nothing           # info->symbol && symbol_alias(info->symbol)
+                    return PL_error(
+                        ld, "", 0, "", ERR_PERMISSION, mk_sym(T, Symbol("re-alias")),
+                        mk_sym(T, :thread), A1
+                    ) ? FTRUE : FFALSE
+                end
+                return aliasThread!(ld, PL_thread_self(ld), mk_sym(T, :thread), alias::T) ?
+                       FTRUE : FFALSE
+            end
+            return FFALSE
+        elseif key == sym_key(mk_sym(T, :debug))
+            val = PL_get_bool_ex(ld, arg)
+            if val !== nothing
+                info.debug = val::Bool              # info->debug = (val == true)
+                return FTRUE
+            end
+            return FFALSE
+        elseif key == sym_key(mk_sym(T, :debug_mode))
+            val = PL_get_stdbool_ex(ld, arg)
+            if val !== nothing
+                tld = _thread_ld(ld, info)
+                tld === nothing && return FFALSE
+                return debugmode(tld, val::Bool, nothing, UInt32(0)) ? FTRUE : FFALSE
+            end
+            return FFALSE
+        elseif key == sym_key(mk_sym(T, :class))
+            class = PL_get_atom_ex(ld, arg)
+            if class !== nothing
+                return set_thread_class(ld, info, Symbol(sym_text(class::T))) ? FTRUE :
+                       FFALSE
+            end
+            return FFALSE
+        else
+            return PL_domain_error(ld, "thread_property", A2) ? FTRUE : FFALSE
+        end
+    else
+        return PL_type_error(ld, "property", A2) ? FTRUE : FFALSE
+    end
+end
+
+# PORT: pl-thread.c thread_setconcurrency as pl_thread_setconcurrency2_va
+# (PRED_IMPL("thread_setconcurrency", 2, thread_setconcurrency, 0), pl-thread.c:3523-3544; the `HAVE_PTHREAD_SETCONCURRENCY` branch)
+# DIVERGES: `ThError(rc)` is `strerror(rc)` (`MSG_ERRNO` of `PL_error` with the code `rc`). As upstream, the predicate succeeds
+# when `A1` does not unify with the current level (the first argument is the old value). Not in `PL_predicates_from_thread` (see there).
+"`thread_setconcurrency(-Old, +New)`: the C library's concurrency level, set to `New` when `Old` and `New` differ (pl-thread.c)."
+function pl_thread_setconcurrency2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    val = Int(ccall((:pthread_getconcurrency, LIBC), Cint, ()))   # pthread_getconcurrency()
+
+    if PL_unify_integer(ld, PL__t0, val)
+        if PL_compare(ld, PL__t0, PL__t0 + 1) != 0
+            v = PL_get_integer_ex(ld, PL__t0 + 1)
+            if v !== nothing
+                rc = Int(ccall((:pthread_setconcurrency, LIBC), Cint, (Cint,), Cint(v)))
+                if rc != 0
+                    return PL_error(
+                        ld, "", 0, MSG_ERRNO, ERR_SYSCALL, "pthread_setconcurrency", rc
+                    ) ? FTRUE : FFALSE
+                end
+            end
+        end
+    end
+
+    return FTRUE                                    # succeed
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
