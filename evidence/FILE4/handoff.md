@@ -28,6 +28,6 @@ d387 / leftrows23 / lane-queuetables (see state.md) or EXCLUDED: poll, mbsnrtowc
    Oracle: swipl answers for the predicate rows (open_null_stream/seek rows can be run against swipl; the kernel row must equal it).
 2. tools/mutants/FILE4.py (format of tools/mutants/FILE1.py), each `old` exactly once, checked with `python3 -I`; TARGETS must list test_file4_swipl.jl, test_q10_swipl.jl, test_write_cells.jl, test_stream_swipl.jl,
    test_seek_swipl.jl, test_boot_image_swipl.jl (null-stream dispatch, get/1,2, set_input/set_output, byte/character count).
-3. Gates (gate lane): fmt, check, per-file on three term types, test_type_discipline, pkgtest_way.sh for the changed test files, pubscan `bash ~/backups/lk-tools/pubscan.sh origin/main..HEAD file1`, the term-scan grep.
+3. Gates (gate lane): fmt, check, per-file on three term types, test_type_discipline, pkgtest_way.sh for the changed test files, pubscan `bash ~/backups/lk-tools/pubscan.sh origin/main..HEAD file1`, the D-0164 term grep.
    Nothing was run here (no Julia).
 4. Open candidates after these (still on d387, not coded on main): see, seen, seeing, tell, told, telling, append, do_tell, findStreamFromFile, protocol family, copy_stream_data, fill_buffer, read_pending_*, peek_string, stream_pair, with_tty_raw, iri_hook family.
