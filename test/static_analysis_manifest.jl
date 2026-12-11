@@ -4694,6 +4694,8 @@ _manifest_tb6(T) = begin
         # once per term type (2026-11-14, ci/tabint2 shard 3: 5583 entries, 5580 distinct)
         (LK.idg_free_affected, Tuple{IN, CTX}, false),
         (LK.idg_free_dependent, Tuple{IN, CTX}, false),
+        (LK.idg_dependency_error, Tuple{LD, IN, IN}, false),
+        (LK.idg_dependency_error_dyncall, Tuple{LD, IN, Int}, false),
         (LK.idg_add_child, Tuple{LD, IN, IN, Int, Int}, false),
         (LK.idg_init_variant, Tuple{LD, TR, Union{Nothing, D}, Int}, false),
         (LK.set_idg_current, Tuple{LD, Union{Nothing, TR}}, false),

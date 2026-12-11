@@ -1,0 +1,2 @@
+t1 error error(dependency_error(shared(user:a),private(user:b)),_2992)
+t2 result true
