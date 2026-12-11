@@ -35,9 +35,23 @@ Written at the context cap. State: code COMMITTED, test file written (committed 
 5. src: protect_var's `gc_new_term_ref!` errors (not asserts) when no local space; unify_gl's has_firstvar branch makes a fresh cell for an unwritten (0) slot, a divergence documented in the DIVERGES lines (upstream reads the raw unset variable).
 6. Static analysis: manifest rows are `false` (may allocate); run the Pkg.test-way run on test_wam1_swipl.jl before the push (tools/pkgtest_way.sh), one at a time.
 
-## Left to do (next agent, a fresh one)
-1. `cp evidence/WAM1/WAM1.py.draft tools/mutants/WAM1.py`; `python3 -I ~/backups/lk-reports/mutchk.py tools/mutants/WAM1.py` -> bad 0 (fix `old` counts; the draft is ~38 mutants, one declared equivalent with a reason); drop the "DRAFT" lines from its header.
-2. Cost rows: look at test/pkgtest_costs.tsv and test/unit_costs.tsv for the neighbours of test_gc_trail.jl / test_cont_run_swipl.jl and add a test_wam1_swipl.jl row (Edit tool, not sed).
-3. Commit `TEST:` (test + mutants + cost rows together; stage and commit in separate calls); then `bash ~/backups/lk-tools/pubscan.sh 803b4dba6..HEAD wam1` (expect 0 on every counter; avoid the D-0164 terms in files and messages).
-4. The gate: fmt, check, test_wam1_swipl.jl on all three term types, test_type_discipline.jl, pkgtest_way.sh, as in the brief.
+## Left to do (updated after 1c9fc3efd)
+DONE (1c9fc3efd, edit-only): tools/mutants/WAM1.py (40 mutants, mutchk bad 0, one equivalent with file:line reason; the draft is gone from
+evidence/WAM1), cost rows for core_lang/test_wam1_swipl.jl (2.0, a GUESS: nothing was run) in test/pkgtest_costs.tsv and test/unit_costs.tsv.
+Review of the four risk spots by reading (no defect found, test text unchanged):
+1. put_call_goal fixture: ARGOFFSET = SIZEOF_LOCALFRAME = 8 (pl-incl.jl:1743,1752); the highest slot touched is lTop+8+8+3 = lTop+19 < lTop+64
+   and `ensureLocalSpace(ld, 64)` guarantees lMax - lTop >= 64 with `ld.slots` sized to lMax (`_resize_local!`, pl-gc.jl:233): in range.
+   `queryFrame` is a mutable struct with `next_environment::Int` (pl-incl.jl:2158,2164).
+2. refused limit: `stacks_limit = 0` makes `_stacks_in_use(ld,0) <= limit` false while `exception_processing` is false on a fresh engine, so
+   `ensureGlobalSpace` -> `raiseStackOverflow(GLOBAL_OVERFLOW)` -> `outOfStack!(.., :global)` returns false and sets `exception_term`
+   (= exception_bin); `PL_clear_exception` clears `outofstack`. Same shape as test_stack_limit.jl:444-450 (a foreign frame, no query). The row
+   restores the limit before the clear, as that file does for its own limits.
+3. unify_gl mark_bar: a fresh engine has mark_bar 0 (test_mark_bar.jl:30) and `_bind_const!` trails `p <= mark_bar`: the explicit
+   `ld.mark_bar = ld.gTop` after the foreign frame is right, and the guard row asserts qold <= bar < qnew.
+4. setSlotValue!/SLOT_VALUE: `_slot_store!` keeps the side value for a float when `_slot_older_than_fli(ld, i)`: `i <= fliframes[c].base`;
+   fid2 is opened after `c` so its base = lTop = c+1 and slot c+1 qualifies. The `_rg(2.5)` is a float: fine for the usual
+   `Union{Int64, Float64, String}` header. (Equivalent-mutant line reference corrected to pl-gcmark.jl:224-232.)
+Untested by running: all of it. NOT done here (the gate agent): fmt, `tools/warm.sh check`, test_wam1_swipl.jl on all three term types,
+test_type_discipline.jl, `tools/pkgtest_way.sh test/core_lang/test_wam1_swipl.jl` (one at a time), push `mutants/WAM1` at the WIP SHA
+then branch-gate-free evidence + `gate/wam1` and `mutants/WAM1` at the SAME SHA (the D-0164 terms scan first). Replace the 2.0 cost guess when the gather has a value.
 No daemon was used; lanes.conf untouched; nothing pushed.
