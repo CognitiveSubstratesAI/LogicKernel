@@ -4006,6 +4006,121 @@ function recursiveMutexUnlock(m::recursiveMutex)::Int
     return 0
 end
 
+# ── THR-A22: the owner/count recursive mutex, link_mutexes, msg_statistics (pl-thread.c at swipl-devel 18168e62) ──
+# LEFT FOR LATER PIECES, with the reason: `write_thread_handle`, `release_thread_handle`, `save_thread`, `load_thread` need the
+# `thread_handle` struct (wip/threads-j1, src/pl-global.jl: the blob's payload with `info`, `alias`, `symbol`); `resizeThreadMax` needs the
+# thread table's doubling array (this line grows `infos` by one: that lane's representation); `activate_interactor`, `suspend_interactor` and
+# `PL_destroy_engine` belong to the engine lane (wip/thr-q1: the `has_tid` flag of the engine's record); `attachConsole` calls the Prolog
+# predicate `user:attach_console/0` and is written against a booted database; `deleteMutexes` is compiled for `USE_CRITICAL_SECTIONS` only.
+
+# ORIGINAL: the `#ifndef RECURSIVE_MUTEXES` form of pl-mutex.h's `recursiveMutex`: the lock, the owner and the nesting count. The pl-thread.c
+# functions below work on it (a Linux build defines RECURSIVE_MUTEXES and uses pl-mutex.h's macros over the recursive pthread mutex, which
+# `recursiveMutex` above is); the owner is the `Task` (`pthread_t`; `nothing` is upstream's 0).
+"A recursive mutex made of a plain lock, its owner and a count (pl-mutex.h `recursiveMutex` without RECURSIVE_MUTEXES)."
+mutable struct recursiveMutexOwned
+    lock::ReentrantLock
+    owner::Union{Nothing, Task}
+    count::UInt32
+end
+recursiveMutexOwned() = recursiveMutexOwned(ReentrantLock(), nothing, UInt32(0))
+
+# ORIGINAL: the `#else /*RECURSIVE_MUTEXES*/` branch of `recursiveMutexInit` (pl-thread.c): `m->owner = 0; m->count = 0;` and a new lock.
+"Initialise the owner/count recursive mutex `m`: no owner, count 0, a new lock; 0."
+function recursiveMutexInit(m::recursiveMutexOwned)::Int
+    m.owner = nothing                               # m->owner = 0
+    m.count = UInt32(0)                             # m->count = 0
+    m.lock = ReentrantLock()                        # pthread_mutex_init(&(m->lock), attr)
+    return 0
+end
+
+# PORT: pl-thread.c recursiveMutexDelete
+# DIVERGES: `pthread_mutex_destroy` answers 0, or `EBUSY` for a lock that is held (glibc); the lock itself is left to Julia's GC.
+"Destroy the owner/count recursive mutex `m`: `EBUSY` while it has an owner, else 0 (pl-thread.c)."
+function recursiveMutexDelete(m::recursiveMutexOwned)::Int
+    m.owner !== nothing && return EBUSY             # if ( m->owner != 0 ) return EBUSY
+    return islocked(m.lock) ? EBUSY : 0             # pthread_mutex_destroy(&(m->lock))
+end
+
+# PORT: pl-thread.c recursiveMutexLock
+# DIVERGES: the owner is the calling `Task`, `pthread_equal(self, m->owner)` is `===`.
+"Lock the owner/count recursive mutex `m`: the owner counts up, any other task waits for the lock and becomes the owner with count 1; 0 (pl-thread.c)."
+function recursiveMutexLock(m::recursiveMutexOwned)::Int
+    result = 0
+    self = current_task()
+    if m.owner === self                             # pthread_equal(self, m->owner)
+        m.count += UInt32(1)
+    else
+        lock(m.lock)                                # result = pthread_mutex_lock(&(m->lock))
+        m.owner = self
+        m.count = UInt32(1)
+    end
+    return result
+end
+
+# PORT: pl-thread.c recursiveMutexTryLock
+# DIVERGES: as `recursiveMutexLock`; `pthread_mutex_trylock` answers `EBUSY` for a lock another task holds.
+"Try to lock the owner/count recursive mutex `m` without waiting: 0 for the owner (count up) or a free lock, else `EBUSY` (pl-thread.c)."
+function recursiveMutexTryLock(m::recursiveMutexOwned)::Int
+    result = 0
+    self = current_task()
+    if m.owner === self                             # pthread_equal(self, m->owner)
+        m.count += UInt32(1)
+    else
+        result = trylock(m.lock) ? 0 : EBUSY        # result = pthread_mutex_trylock(&(m->lock))
+        if result == 0
+            m.owner = self
+            m.count = UInt32(1)
+        end
+    end
+    return result
+end
+
+# PORT: pl-thread.c recursiveMutexUnlock
+# DIVERGES: `report` receives the two texts `Sdprintf` writes for a mutex of another owner (the pointer and the thread numbers are the
+# `objectid`s of the mutex and the tasks); the default tells nobody. The count is an unsigned int that wraps, as upstream's.
+"Release one level of the owner/count recursive mutex `m`: the lock goes at count 0; -1 (and two report texts) when another task owns it; 0 (pl-thread.c)."
+function recursiveMutexUnlock(m::recursiveMutexOwned, report::F = _mark_record_nothing)::Int where {F}
+    result = 0
+    self = current_task()
+    if m.owner === self                             # pthread_equal(self, m->owner)
+        m.count -= UInt32(1)                        # --m->count
+        if m.count < 1
+            m.owner = nothing                       # m->owner = 0
+            unlock(m.lock)                          # result = pthread_mutex_unlock(&(m->lock))
+        end
+    elseif m.owner !== nothing                      # !pthread_equal(m->owner, 0)
+        report("unlocking unowned mutex $(string(objectid(m), base = 16)),not done!!\n")
+        report(
+            "\tlocking thread was $(objectid(m.owner)) , unlocking is $(objectid(self))\n"
+        )
+        result = -1
+    end
+    return result
+end
+
+# PORT: pl-thread.c link_mutexes
+# DIVERGES: the database is an argument; the chain `GD->thread.mutexes` is `gd.thread.mutexes`, the L_* table in its order (upstream chains
+# `_PL_mutexes[i].next`, the head is `_PL_mutexes[0]`); a chain that was there is dropped, as the head pointer is overwritten.
+# `initSimpleMutex` puts later mutexes before these.
+"Make the chain of the counted mutexes the L_* table, `L_MISC` first (pl-thread.c)."
+function link_mutexes(gd::PL_global_data)::Nothing
+    chain = gd.thread.mutexes
+    empty!(chain)                                   # GD->thread.mutexes = _PL_mutexes
+    append!(chain, gd.mutexes)                      # m->next = m+1 for every entry but the last
+    return nothing
+end
+
+# PORT: pl-thread.c msg_statistics
+# DIVERGES: `O_QUEUE_STATS` (no Linux build defines it): the three counters (upstream's statics `getmsg`, `unified` and `skipped`) are
+# arguments; `Sdprintf` goes to the local data's collected messages (`_qlf_Sdprintf!`, src/pl-qlf.jl), severity `:error`.
+"Report the message-queue counters (pl-thread.c `msg_statistics`, `O_QUEUE_STATS`): `get_message: N, unified: N, skipped: N`."
+function msg_statistics(
+    ld::PL_local_data, getmsg::Integer, unified::Integer, skipped::Integer
+)::Nothing
+    _qlf_Sdprintf!(ld, "get_message: $getmsg, unified: $unified, skipped: $skipped\n")
+    return nothing
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
