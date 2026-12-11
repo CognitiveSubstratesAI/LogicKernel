@@ -962,6 +962,19 @@ function _manifest_index(T)
         (LK.pl_thread_setconcurrency2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.set_os_thread_name_from_charp, Tuple{String}, false),     # THR-A7
         (LK.set_os_thread_name, Tuple{T}, false),
+        # THR-A15 — the thread table scans, round_pages, the predicate references, the message-queue blob hooks
+        (LK.ThError, Tuple{Int}, false), (LK.round_pages, Tuple{Int}, false),
+        (LK.ldata_in_use, Tuple{GD, LD}, false),
+        (LK.forThreadLocalDataUnsuspended, Tuple{LD, typeof(LK.debug_thread_class), Symbol}, false),
+        (LK.init_predicate_references!, Tuple{LD}, false),
+        (LK.free_predicate_references!, Tuple{LD}, false),
+        (LK.def_ref, Tuple{Vector{LK.definition_ref{T}}, Int}, false),
+        (LK._mqref_serial, Tuple{GD, T}, false), (LK._record_size, Tuple{LK.record{T}}, false),
+        (LK.sizeof_message_queue, Tuple{LK.message_queue{T}}, false),
+        (LK.write_message_queue_ref, Tuple{LD, LK.IOSTREAM, T, Int}, false),
+        (LK.release_message_queue_ref!, Tuple{LD, T}, false),
+        (LK.save_message_queue, Tuple{LD, T, Nothing}, false),
+        (LK.load_message_queue, Tuple{LD, Nothing}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),

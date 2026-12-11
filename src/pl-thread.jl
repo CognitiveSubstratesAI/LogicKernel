@@ -3101,6 +3101,181 @@ function set_os_thread_name(alias::T)::Bool where {T}
     return set_os_thread_name_from_charp(sym_text(alias))
 end
 
+# ── THR-A15: the thread table scans, the page rounding, the predicate-reference vector and the message-queue blob hooks ────────────
+# (pl-thread.c at swipl-devel 18168e62). The functions of the thread block that other lines of the port (create, join, signals,
+# the thread handle blob) carry are left to those lines; these are the ones that exist on none of them.
+
+# PORT: pl-thread.c ThError
+# DIVERGES: the error number is an `Int`; `strerror(e)` is `Libc.strerror`.
+"The text of the system error number `e` (pl-thread.c `ThError`)."
+function ThError(e::Integer)::String
+    return Libc.strerror(Int(e))
+end
+
+# PORT: pl-thread.c round_pages
+# (pl-thread.c:488-499 at the pin: `ROUND(n, psize)` = `((n + psize - 1) & ~(psize - 1))`, pl-incl.h:621)
+# DIVERGES: `psize` is `Sys.pagesize()` (the answer of `sysconf(_SC_PAGESIZE)`); the fallback 8192 of the C code cannot be reached.
+"Round the stack size `n` up to a multiple of the page size, which the pthread stack size must be (pl-thread.c)."
+function round_pages(n::Integer)::Int
+    psize = Int(Sys.pagesize())
+    return (Int(n) + psize - 1) & ~(psize - 1)
+end
+
+# PORT: pl-thread.c ldata_in_use
+# DIVERGES: the database is an argument; upstream reads `info->access.ldata` (the local data the thread currently accesses, a
+# member of the lock-free access block, left for a later piece): the local data a record owns (`thread_data`) is what is read here.
+"Whether some thread record owns the local data `ld` (pl-thread.c)."
+function ldata_in_use(gd::PL_global_data{T}, ld::AbstractLocalData)::Bool where {T}
+    ts = gd.thread
+    for i in 1:ts.highest_id
+        info = ts.infos[i]
+        if info !== nothing && info.thread_data === ld
+            return true
+        end
+    end
+    return false
+end
+
+# PORT: pl-thread.c forThreadLocalDataUnsuspended
+# DIVERGES: (1) the calling engine `ld` is an argument (`GET_LD`) and the callback is called as `func(ld_i, ctx)`. (2)
+# `acquire_ldata(info)` is `_thread_ld` (the data of another thread is its record's `thread_data`; the record of the main thread
+# holds none, see `PL_thread_info`, so the main thread is passed over when another thread scans). (3) `scan_lock` has no member
+# of the local data yet: the callback runs without it.
+"Call `func(ld_i, ctx)` for the local data of every running thread but the caller's, or one in its exit hooks (pl-thread.c)."
+function forThreadLocalDataUnsuspended(
+    ld::PL_local_data{T}, func::F, ctx::C
+)::Nothing where {T, F, C}
+    ts = _query_gd(ld).thread
+    me = PL_thread_self(ld)
+    for i in 1:ts.highest_id
+        if i != me
+            info = ts.infos[i]
+            if info !== nothing &&
+                (info.status == PL_THREAD_RUNNING || info.in_exit_hooks)
+                tld = _thread_ld(ld, info)
+                if tld !== nothing
+                    func(tld, ctx)
+                end
+            end
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c init_predicate_references
+# DIVERGES: the references are a `Vector` (see `pushPredicateAccessObj!`): `memset(refs, 0)` and `INIT_DYN_ARRAY` leave it empty.
+"Make the predicate-reference stack of the engine `ld` empty (pl-thread.c)."
+function init_predicate_references!(ld::PL_local_data)::Nothing
+    empty!(ld.predicate_references)
+    return nothing
+end
+
+# PORT: pl-thread.c free_predicate_references
+# DIVERGES: the blocks `refs->blocks[i]` are the garbage collector's: the vector gives its entries up.
+"Release the predicate-reference stack of the engine `ld` (pl-thread.c)."
+function free_predicate_references!(ld::PL_local_data)::Nothing
+    empty!(ld.predicate_references)
+    return nothing
+end
+
+# PORT: pl-thread.c def_ref
+# DIVERGES: `refs->blocks[MSB(top)][top]` is the entry `top` of the vector; upstream counts from 1 (`top = refs->top+1`), as the Julia index.
+"The reference at position `top` (1 is the first pushed) of the predicate-reference stack `refs` (pl-thread.c)."
+function def_ref(refs::Vector{definition_ref{T}}, top::Int)::definition_ref{T} where {T}
+    return refs[top]
+end
+
+# ORIGINAL: the 8-byte payload of a queue blob as `_mqref_bytes` makes it, read back: the queue's number in `gd.thread.queue_refs`
+# (upstream: `((mqref*)PL_blob_data(aref, NULL, NULL))->queue`); 0 when `a` is no queue blob (upstream's NULL queue).
+"The number of the queue the message-queue blob `a` holds, 0 when `a` is no queue blob."
+function _mqref_serial(gd::PL_global_data{T}, a::T)::Int where {T}
+    is_blob(a) || return 0
+    at = atomValue(gd.atoms, blob_handle(a))
+    at.type === message_queue_blob || return 0
+    return Int(reinterpret(Int64, at.name[1:8])[1])
+end
+
+# ORIGINAL: upstream's `msgp->message->size`, the byte size of the record (its header and its code); the record of this port keeps its
+# code bytes and its indirect values: the code length plus 8 bytes for each value.
+"The byte size of the record `r` (the code, and a word for each indirect value)."
+function _record_size(r::record)::Int
+    return length(r.code) + 8 * length(r.values)
+end
+
+# PORT: pl-thread.c sizeof_message_queue
+# (pl-thread.c:5221-5234 at the pin: `sizeof(*msgp)` is 32 bytes, four 8-byte members: `next`, `message`, `key`, `sequence_id`)
+# DIVERGES: the size of a record is `_record_size`; `gc_mutex` is a `ReentrantLock`.
+"The summed size of the messages in `queue`: 32 bytes for the message struct and the size of its record (pl-thread.c)."
+function sizeof_message_queue(queue::message_queue)::Int
+    size = 0
+    lock(queue.gc_mutex)
+    try
+        msgp = queue.head
+        while msgp !== nothing
+            size += 32                                  # sizeof(*msgp)
+            msgp.message === nothing || (size += _record_size(msgp.message))
+            msgp = msgp.next
+        end
+    finally
+        unlock(queue.gc_mutex)
+    end
+    return size
+end
+
+# PORT: pl-thread.c write_message_queue_ref
+# DIVERGES: `PL_blob_t` has no write slot: the hook is a function of the engine, the stream and the blob atom (upstream: the
+# `atom_t`); `%p` of the queue pointer is the queue's number, in hex. `flags` is unused, as upstream's `(void)flags`.
+"Write the message-queue blob `aref` to the stream `s` as `<message_queue>(0x...)` (pl-thread.c)."
+function write_message_queue_ref(
+    ld::PL_local_data{T}, s::IOSTREAM, aref::T, flags::Integer
+)::Bool where {T}
+    serial = _mqref_serial(_query_gd(ld), aref)
+    Sfputs("<message_queue>(0x" * string(serial; base=16) * ")", s)
+    return true
+end
+
+# PORT: pl-thread.c release_message_queue_ref as release_message_queue_ref!
+# DIVERGES: `PL_blob_t` has no release slot, and the kernel has no atom GC to call it: the function is the one the collector would
+# run, called with the blob atom. The queue is the slot of `gd.thread.queue_refs` the blob names; `simpleMutexDelete` and `PL_free(q)`
+# are the slot being cleared; the `queueTable_mutex` is taken for the table delete (upstream relies on the atom GC holding L_THREAD).
+"Destroy the queue the message-queue blob `aref` holds and drop it from the queue table when it is not yet destroyed (pl-thread.c)."
+function release_message_queue_ref!(ld::PL_local_data{T}, aref::T)::Bool where {T}
+    ts = _query_gd(ld).thread
+    serial = _mqref_serial(_query_gd(ld), aref)
+    q = serial == 0 ? nothing : ts.queue_refs[serial]
+    if q !== nothing
+        qq = q::message_queue{T}
+        destroy_message_queue!(qq)                      # can be called twice
+        if !qq.destroyed
+            lock(ts.queueTable_mutex)
+            try
+                deleteHTable(ts.queue_table::QueueTable{T}, sym_key(qq.id::T))
+            finally
+                unlock(ts.queueTable_mutex)
+            end
+        end
+        ts.queue_refs[serial] = nothing                 # simpleMutexDelete(&q->mutex); PL_free(q)
+    end
+    return true
+end
+
+# PORT: pl-thread.c save_message_queue
+# DIVERGES: `PL_blob_t` has no save slot; `%p` is the queue's number in hex; `fd` is unused, as upstream's `(void)fd`.
+"Refuse to save the message-queue blob `aref` to a saved state: warn and answer false (pl-thread.c)."
+function save_message_queue(ld::PL_local_data{T}, aref::T, fd)::Bool where {T}
+    gd = _query_gd(ld)
+    serial = _mqref_serial(gd, aref)
+    msg = "Cannot save reference to <message_queue>(0x" * string(serial; base=16) * ")"
+    return PL_warningX(gd, ld, msg)
+end
+
+# PORT: pl-thread.c load_message_queue
+# DIVERGES: `PL_blob_t` has no load slot; `fd` is unused, as upstream's `(void)fd`.
+"The atom a saved state gets for a message-queue blob it holds: `<saved-message-queue-ref>` (pl-thread.c)."
+function load_message_queue(ld::PL_local_data{T}, fd)::T where {T}
+    return PL_new_atom_nchars(ld, -1, codeunits("<saved-message-queue-ref>"))
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).

@@ -3908,6 +3908,14 @@ const PL_THREAD_CREATED = 9             # just created
 "Whether the thread status `s` is below `PL_THREAD_RUNNING`: no thread, or one not yet running (pl-thread.h)."
 THREAD_STATUS_INVALID(s::Integer)::Bool = s < PL_THREAD_RUNNING
 
+# PORT: pl-thread.h PL_thread_info_t as PL_thread_final_statistics
+# (pl-thread.h:134-137 at the pin: the anonymous `statistics` struct of the record; THR-A15)
+"The final CPU time and inference count a thread keeps in its record when it ends (pl-thread.h `statistics`)."
+mutable struct PL_thread_final_statistics
+    cputime::Float64                                    # cputime: final CPU time
+    inferences::UInt64                                  # inferences: final inferences
+end
+
 # PORT: pl-thread.h PL_thread_info_t as PL_thread_info
 # (pl-thread.h:105-154 at the pin; THR-T2)
 # DIVERGES (representation): the members of the thread's identity and its slot: `pl_tid`, `open_count`, `detached`, `debug`,
@@ -3915,8 +3923,14 @@ THREAD_STATUS_INVALID(s::Integer)::Bool = s < PL_THREAD_RUNNING
 # `thread_handle` blob (`th->alias`), which the thread table of this port does not make yet; `class` is a Symbol (upstream: an
 # atom). (2) `thread_data` is the thread's local data (`AbstractLocalData`, defined before this file) or `nothing`: the record of the
 # main thread is part of the database and is copied with it, so it holds no local data (`ld.thread_info` names the record, the
-# local data is an argument everywhere). (3) Left to later steps, with the rows that read them: `in_exit_hooks`, `c_stack*`, `joined_by_creator`, `joining_by`,
-# `table_space`, `cancel`, `module`, `goal`, `symbol`, `next_free`, `statistics`, `access`.
+# local data is an argument everywhere). (3) Left to later steps, with the rows that read them: `c_stack*`,
+# `table_space`, `cancel`, `module`, `goal`, `next_free`, `access`.
+# Since THR-A15: `in_exit_hooks`, `joined_by_creator`, `joining_by`, `symbol` and `statistics` (a `PL_thread_final_statistics`: the
+# anonymous struct of `cputime` and `inferences`), at their `memset` zero, and `task`. DIVERGES: (a) `symbol` is the atom word of the
+# thread handle (0: none), kept for the code that reads it (`release_thread_handle` clears it); the handle blob itself is a later piece.
+# (b) `task` is ORIGINAL: the Julia `Task` that runs the thread, `nothing` until `thread_create/3` starts one. Upstream joins the
+# OS thread by `pthread_join(info->tid)`; here `wait(task)` answers (the DIVERGES of the join primitive: slices of 250 ms with the
+# signals handled between them). A 13-argument constructor keeps the call sites of THR-A2 to THR-A4: it fills these six.
 # Since THR-A4: `tid`. DIVERGES (representation only): the one OS thread id `system_thread_id` answers. Upstream keeps `pthread_t tid`
 # and, where `PID_IDENTIFIES_THREAD` (Linux, pl-thread.h:63-65), `pid_t pid` = `gettid()`, and answers `pid`: `tid` here is that `pid`
 # (an `Int`), set by `set_system_thread_id` with the C library's `gettid`; the `pthread_t` is not kept, nothing reads it. 0 until set.
@@ -3935,6 +3949,27 @@ mutable struct PL_thread_info{T}
     class::Union{Nothing, Symbol}                       # class: class of the thread (nothing: none; `user`, `system`, `console`)
     alias::Union{Nothing, T}                            # th->alias: the alias name (see DIVERGES (1))
     return_value::Union{Nothing, record{T}}             # return_value: term of thread_exit/1 or the exception (THR-A3; `unify_thread_status`)
+    in_exit_hooks::Bool                                 # in_exit_hooks: true: running exit hooks (THR-A15)
+    joined_by_creator::Bool                             # joined_by_creator (THR-A15)
+    joining_by::Int                                     # joining_by: TID of the joining thread (0: none; THR-A15)
+    symbol::UInt64                                      # symbol: the thread_handle symbol (0: none; THR-A15, see DIVERGES)
+    statistics::PL_thread_final_statistics              # statistics: the final CPU time and inferences (THR-A15)
+    task::Union{Nothing, Task}                          # ORIGINAL: the Julia task that runs the thread (THR-A15, see DIVERGES)
+end
+
+# ORIGINAL: the thirteen members of the record that exist since THR-A4, in order; the six of THR-A15 take their `memset` zero
+# (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics, no task. The call sites of
+# `initPrologThreads!` and `alloc_thread` keep their argument lists.
+function PL_thread_info{T}(
+    pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
+    tid, thread_data, class, alias, return_value
+) where {T}
+    stats = PL_thread_final_statistics(0.0, UInt64(0))
+    return PL_thread_info{T}(
+        pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
+        tid, thread_data, class, alias, return_value, false, false, 0, UInt64(0), stats,
+        nothing
+    )
 end
 
 "The supertype of `message_queue{T}` (src/pl-thread.jl), here so that the database's structs can hold queues."
