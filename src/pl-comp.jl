@@ -6806,6 +6806,29 @@ decode(PC::Code)::code = PC.codes[PC.pc]
 stepPC(PC::Code{T}) where {T} =
     Code{T}(PC.codes, PC.literals, PC.pc + 1 + codeTable(decode(PC)).arguments)::Code{T}
 
+# PORT: pl-comp.c clauseBodyContext
+# (pl-comp.c:5634 at the pin 18168e629eab)
+# DIVERGES: the module is returned as its INDEX in `gd.modules` (as `definition.module_` and the `I_CONTEXT` operand,
+# `code(m.index)`, hold it); upstream's `assert(0)` at `I_EXIT`/`I_EXITFACT` (a flagged clause with no `I_CONTEXT`) is an `error`.
+"""
+The module in which the body of `clause` runs, as an index in `gd.modules` (pl-comp.c): the operand of its
+first `I_CONTEXT` when the clause carries `CL_BODY_CONTEXT`, else its predicate's module.
+"""
+function clauseBodyContext(clause::Clause{T})::Int where {T}
+    if (clause.flags & CL_BODY_CONTEXT) != 0                # ison(cl, CL_BODY_CONTEXT)
+        PC = Code(clause, 1)                                # Code PC = cl->codes
+        while true                                          # for(;; PC = stepPC(PC))
+            op = decode(PC)                                 # fetchop(PC)
+            op == I_CONTEXT && return Int(PC.codes[PC.pc + 1])  # code2ptr(Module, PC[1])
+            if op == I_EXIT || op == I_EXITFACT
+                error("clauseBodyContext: CL_BODY_CONTEXT clause without I_CONTEXT")  # assert(0)
+            end
+            PC = stepPC(PC)
+        end
+    end
+    return Int(clause.predicate.module_)                    # cl->predicate->module
+end
+
 # PORT: pl-comp.c prevPC
 # (pl-comp.c:4852 at the pin 18168e62; unchanged at af9e2e7e)
 # DIVERGES: `nothing` is upstream's NULL; the range test `pc >= clause->codes && pc < end` is "`pc` lies in this clause's code vector, at

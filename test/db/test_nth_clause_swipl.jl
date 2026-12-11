@@ -782,8 +782,8 @@ end
     # fact: a unit clause is true, a rule false
     @test sym_text(attr(ref, "fact")[2][3]) == "true"
     @test sym_text(attr(nth(_f("r", _v()), 1), "fact")[2][3]) == "false"
-    # module: the predicate's module (KNOWN DIFFERENCE: swipl's clauseBodyContext of a rule asserted from `user` into another module
-    # is `user`, 10.1.19 — the kernel has no CL_BODY_CONTEXT, so this answers `am3`)
+    # module: clauseBodyContext (pl-comp.c) — a rule asserted from `user` into another module runs its body in `user`: swipl 10.1.20
+    # answers `user` for `assertz((m2:i(1) :- m3:foo))` (evidence/COMPPLAN1/probe_body_context.pl q1); the predicate indicator stays am3:i/1
     st, ans = kcall(
         gd,
         ld,
@@ -799,8 +799,8 @@ end
     )
     @test st === :true
     st, a = attr(ans[2], "module")
-    @test st === :true && sym_text(a[3]) == "am3"
-    pi_ = attr(ans[2], "predicate_indicator")[2][3]                      # am3:i/1
+    @test st === :true && sym_text(a[3]) == "user"
+    pi_ =attr(ans[2], "predicate_indicator")[2][3]                      # am3:i/1
     @test kind(pi_) === EXPR && sym_text(child(pi_, 2)) == "am3"
     # a bound value that is not the answer fails; an unknown attribute fails; a non-reference is the type error
     @test attr(ref, "module", _tls("nomodule"))[1] === :false
