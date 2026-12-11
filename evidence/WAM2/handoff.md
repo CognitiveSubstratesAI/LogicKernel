@@ -1,5 +1,18 @@
 # WAM2 handoff (lane clone ~/code/lk-lane-wam1, branch wip/wam1 on 4e79133cc / main 803b4dba6)
 
+## WAM2E (2026-12-11, edit-only): the mutant list is done. Nothing run (no Julia), nothing pushed. NEXT = the gate agent.
+Commit 0587becb8 (TEST): tools/mutants/WAM2.py = 63 mutants, `mutchk` bad 0, union == TARGETS. Header updated (exception_hook is called
+from b_throw); WIDE dropped; the four pool/data mutants now target QRY = [test_wam2_swipl.jl, test/foreign/test_query.jl]; added 5
+resourceException, 6 loop (suspend test, rewritten test, unwind test, resource test, `continue`->`break`, FR_CAUGHT clear), 4
+suspendTrace/resetTracer (`+=`->`-=`, resetTracer's `= 0`, the two PL_open_query / restore_after_query calls). resetTracer's mutant also
+names test_top1_pro.jl (it calls resetTracer). Cost rows unchanged (2.0, a guess, from WAM2B). pubscan result: see the hand-back.
+GATE ORDER (edit-only agents wrote struct changes: `PL_local_data.debugstatus_suspendTrace`): 1. `tools/warm.sh fmt` (lines over the margin
+are expected); 2. `tools/warm.sh check` (restarts the daemon: struct change; includes the Pkg.test-way run); 3. test_wam2_swipl.jl and
+test_wam1_swipl.jl on all three term types (`warm.sh file <f>`); 4. test/test_type_discipline.jl; 5. `tools/pkgtest_way.sh
+test/core_lang/test_wam2_swipl.jl` (one at a time); 6. push `mutants/WAM2` at the WIP SHA, branch-gate, the D-0164 term scan (pubscan), then
+`gate/wam2` and `mutants/WAM2` at the SAME SHA. Watch the RISK SPOTS of WAM2D below (t7, hook clauses loaded by boot, suspendTrace
+left raised after a Julia-level throw past an open NODEBUG query). The LEFT list of WAM2D is DONE (items 1-3).
+
 ## WAM2D (2026-12-11, edit-only, forced hand-back at the 150k cap). Dispatcher took OPTION 1 below. Nothing run (no Julia), nothing pushed.
 Commits on wip/wam1 (from 64e102c1a): 9ba532ae2 UPSTREAM resourceException; 78966e6b6 TEST resourceException rows + hook_probe_b_throw;
 59b2f3217 DOC WAM2C handoff; 5dabaec36 UPSTREAM suspendTrace + b_throw rewrite loop; 203e35218 TEST loop/suspendTrace rows; + this DOC.
