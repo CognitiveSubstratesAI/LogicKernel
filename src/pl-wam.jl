@@ -1957,8 +1957,9 @@ end
 
 # Upstream's `LD->slow_unify` (pl-wam.c `updateAlerted`: `!PLFLAG_VMI_BUILTIN || occurs_check !=
 # OCCURS_CHECK_FALSE`): whether a body unification calls `=/2`. Read where upstream reads the cached
-# value; the kernel sets the flag as a field, so there is no `updateAlerted` to refresh a cache, and
-# `vmi_builtin` is always true (no debugger).
+# value; the kernel sets the flag as a field, so there is no `updateAlerted` to refresh a cache.
+# `vmi_builtin` is an ordinary Prolog flag (`set_prolog_flag/2` sets it, `debug/0` clears it, pl-pro.jl),
+# and upstream's `slow_unify` is true when it is false; this function does not read the flag.
 _slow_unify(ld::PL_local_data)::Bool = ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE
 
 # ── the registers, saved and loaded (condition 3) ────────────────────────────────────────────────
@@ -2022,8 +2023,8 @@ end
 
 # PORT: pl-vmi.c TYPE_TEST
 # DIVERGES: a macro over the run loop's locals, as upstream's, without its `functor` argument: that
-# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), NOT PORTED — only the
-# debugger and coverage clear the flag. On the WORDS (f3b-5b): `test` is the FLI test of the same
+# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), NOT PORTED — the user
+# (`set_prolog_flag/2`) and `debug/0` clear that flag. On the WORDS (f3b-5b): `test` is the FLI test of the same
 # pl-data.h macro on a term reference (`PL_is_integer` … `PL_is_callable`: `deRef(p); test(*p)` on
 # `_deref_loc`) — the operand's slot `i` is term reference `i - 1`, so `varFrameP(FR, n)` itself.
 # DIVERGES (representation): the test is forced inline (`@inline` at the call) — upstream's TYPE_TEST and its
@@ -4239,7 +4240,7 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c B_UNIFY_VV
     # DIVERGES: no `globaliseVar` (decision 2).
-    # NOT PORTED: `CHECK_WAKEUP` (no attributed variables).
+    # `CHECK_WAKEUP` is done below (`ALERT_WAKEUP` -> `check_wakeup`).
     @label B_UNIFY_VV
     buvv_1 = varFrameP(ld.frames[FR].base, Int(PCc[PC]))
     buvv_2 = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1]))
@@ -4350,7 +4351,7 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c B_EQ_VV
     # DIVERGES: the kernel's standard order raises nothing, so there is no `CMP_ERROR`.
-    # NOT PORTED: the `vmi_builtin=false` branch (`debug_eq_vv`; only the debugger clears the flag).
+    # NOT PORTED: the `vmi_builtin=false` branch (`debug_eq_vv`; `set_prolog_flag/2` and `debug/0` clear the flag).
     @label B_EQ_VV
     beq_1 = varFrameP(ld.frames[FR].base, Int(PCc[PC]))
     beq_2 = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1]))
@@ -6186,7 +6187,7 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c C_FASTCOND
     # DIVERGES: the slot's value (above); `LD->fast_condition` is an index (see `FASTCOND_FAILED`).
-    # NOT PORTED: the `vmi_builtin=false` branch (only the debugger clears the flag).
+    # NOT PORTED: the `vmi_builtin=false` branch (`set_prolog_flag/2` and `debug/0` clear the flag).
     @label C_FASTCOND
     ld.slots[varFrameP(ld.frames[FR].base, Int(PCc[PC])) + 1] = consInt(
         ld.choices[ld.BFR].base
@@ -6452,8 +6453,8 @@ function PL_next_solution_guarded(
     @goto next_instruction
 
     # PORT: pl-vmi.c I_FAIL
-    # NOT PORTED: the `vmi_builtin=false` branch, which calls `fail/0` (only the debugger clears the
-    # flag).
+    # NOT PORTED: the `vmi_builtin=false` branch, which calls `fail/0` (`set_prolog_flag/2`
+    # and `debug/0` clear the flag).
     @label I_FAIL
     @goto shallow_backtrack                         # BODY_FAILED
 
@@ -6524,7 +6525,7 @@ function PL_next_solution_guarded(
     # `r = valInt(*np) + add`, stored as `consInt(r)` when tagged, else as the `Int64` term (the
     # sum of a 57-bit and a portable small integer cannot overflow 64 bits). Writing the result's
     # slot is not a binding (decision 2), as upstream's `*rp = w`. NOT PORTED: the
-    # `vmi_builtin=false` branch, which calls `is/2` (only the debugger and coverage clear the flag).
+    # `vmi_builtin=false` branch, which calls `is/2` (`set_prolog_flag/2` and `debug/0` clear the flag).
     @label A_ADD_FC
     af_rp = varFrameP(ld.frames[FR].base, Int(PCc[PC]))                 # A =
     af_vi = varFrameP(ld.frames[FR].base, Int(PCc[PC + 1])) + 1         # B +
