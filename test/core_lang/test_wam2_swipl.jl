@@ -4,16 +4,20 @@
 #   * EXPECTED VALUES from swipl 10.1.20 (the pin): evidence/WAM2/hook_probe.pl, run through `prolog:prolog_exception_hook/5` with
 #     catch(throw(foo(x)), B, true) — rewrite -> rewritten(foo(x)); a failing hook, a hook leaving Ex unbound and a hook returning the
 #     ball itself -> foo(x) unchanged; a hook that throws -> other; no clause at all -> foo(x); the arguments Frame and CatcherFrame
-#     are integers and Debug is false. The kernel rows call `exception_hook` itself on a pending ball (b_throw's rewrite loop is NOT
-#     wired, see src/pl-wam.jl), so the PENDING BALL after the call is what is compared with the probe's printed ball.
+#     are integers and Debug is false. These kernel rows call `exception_hook` itself on a pending ball (the wired rewrite loop has
+#     its own testsets below), so the PENDING BALL after the call is what is compared with the probe's printed ball.
 #   * HAND-WRITTEN (swipl cannot be asked): the `none` and `C` arguments of the CatcherFrame (pl-wam.c:2358-2377: `PL_put_atom_chars(av+3,
 #     "C")` for a C caller, `PL_put_frame(av+3, NULL)` = `none`), the frame positions (a query's own frame and its top frame, read from the
 #     query record), the refusal of a second rewrite of the same catch/3 frame (`fr_rewritten`), and PL_set_query_data/PL_query_data (not
 #     reachable from Prolog: C API with two user-data slots, PL_MAX_QUERY_DATA = 2).
 #   * resourceException (pl-wam.c:2271, WAM2C): the words hand-written from the C, the hook's view of the same balls from swipl in
-#     evidence/WAM2/hook_probe_b_throw.out (the rows for the wired rewrite loop wait for it: see evidence/WAM2/handoff.md).
-#   * NOT TESTED: the arm of isCaughtInOuterQuery that finds a running catch/3 frame (it needs the VM to call the hook from b_throw; wired
-#     in a later piece), and the recursive-hook warning (print_message with a pending ball).
+#     evidence/WAM2/hook_probe_b_throw.out.
+#   * b_throw's rewrite loop (pl-vmi.c:4995-5043, WAM2D): Prolog rows against swipl 10.1.20 (evidence/WAM2/hook_probe_rows.pl/.out, pinned
+#     here and compared live when swipl is on PATH); `debugstatus.suspendTrace` (pl-trace.c:2123, pl-wam.c:3074/3157) on the counter
+#     itself, HAND-WRITTEN from the C (swipl shows it only as the absence of a hook call for a ball raised inside a PL_Q_NODEBUG query:
+#     hook_probe_b_throw.out row `inner`); unwind(_) never offered (hook_probe_b_throw.out row `unwind`: seen []).
+#   * NOT TESTED: the arm of isCaughtInOuterQuery that finds a catch/3 frame in an outer query (a PL_Q_PASS_EXCEPTION query run from
+#     inside catch/3), the recursive-hook warning (print_message with a pending ball), suspendTrace in pl_break1 and getSingleChar.
 # UNVERIFIED on the kernel: gate decides (nothing was run when this file was written).
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 using Test, LogicKernel
@@ -231,6 +235,133 @@ end
     @test rex(_w2_x()) == 0
     @test rex(_rs("memory")) == 0
     LK.PL_discard_foreign_frame(ld, fid)
+end
+
+# WAM2D: b_throw's rewrite loop (pl-vmi.c:4995-5043). The hook rewrites foo(X) to w(foo(X)), w(X) to w(w(X)) (reached only if the loop
+# offered a ball twice) and error(F, _) to error(F, rewritten). EXPECTED: swipl 10.1.20, evidence/WAM2/hook_probe_rows.out.
+const _W2_LOOP_HOOK_TEXT = """
+:- multifile prolog:prolog_exception_hook/5.
+:- dynamic prolog:prolog_exception_hook/5.
+prolog:prolog_exception_hook(foo(X), w(foo(X)), _, _, _).
+prolog:prolog_exception_hook(w(X), w(w(X)), _, _, _).
+prolog:prolog_exception_hook(error(F, _), error(F, rewritten), _, _, _).
+"""
+_w2_loop_hooks() = (
+    (_w2_head(_rf("foo", _rv(1)), _rf("w", _rf("foo", _rv(1))), _rv(2), _rv(3), _rv(4)), nothing),
+    (_w2_head(_rf("w", _rv(1)), _rf("w", _rf("w", _rv(1))), _rv(2), _rv(3), _rv(4)), nothing),
+    (
+        _w2_head(
+            _rf("error", _rv(1), _rv(2)), _rf("error", _rv(1), _rs("rewritten")), _rv(3), _rv(4),
+            _rv(5)
+        ),
+        nothing
+    ),
+)
+_w2_catch(g::_R, c::_R, r::_R) = _rf("catch", g, c, r)
+_w2_throw_caught(ball::_R) = _w2_catch(_rf("throw", ball), _rv(1), _rs("true"))
+_w2_loop_clauses() = [
+    (_rf("t1", _rv(1)), _w2_throw_caught(_w2_x())),
+    (_rf("t2", _rv(1)), _w2_throw_caught(_rf("error", _rf("type_error", _rs("a"), _rs("b")), _rs("c")))),
+    (_rf("t3", _rv(1)), _w2_throw_caught(_rf("error", _rf("resource_error", _rs("memory")), _rs("c")))),
+    (_rf("t4", _rv(1)), _w2_throw_caught(_rf("error", _rf("resource_error", _rv(2)), _rs("c")))),
+    (_rs("t5"), _rf("throw", _w2_x())),
+    (
+        _rf("t6", _rv(1)),
+        _w2_catch(_w2_catch(_rf("throw", _w2_x()), _rf("foo", _rv(2)), _rs("fail")), _rv(1), _rs("true"))
+    ),
+]
+_w2_loop_goals() = [
+    _rf("t1", _rv(1)), _rf("t2", _rv(1)), _rf("t3", _rv(1)), _rf("t4", _rv(1)), _rs("t5"), _rf("t6", _rv(1))
+]
+"A database with the loop's hook clauses and the user clauses t1-t6."
+function _w2_loop_db()
+    db = _w2_db(_w2_loop_hooks()...)
+    for (h, b) in _w2_loop_clauses()
+        _radd!(db, h, b)
+    end
+    return db
+end
+
+@testset "b_throw's rewrite loop: the hook's ball reaches the catcher (swipl 10.1.20)" begin
+    # t1: rewritten once (no w(w(..))); t2: an error ball to an error ball (PL_raise_exception keeps the class); t3: a bound resource
+    # error is not offered (resourceException); t4: an unbound one is; t5: uncaught here (r/1 catches it in swipl), still rewritten
+    # once (the `!rewritten` test: fr_rewritten does not stop a second call when no catch/3 frame was found); t6: the rewritten
+    # ball no longer unifies with the inner catcher foo(_), so the second findCatcher finds the outer one (`continue`, FR_CAUGHT).
+    probe = [
+        "t1(w(foo(x))) det", "end",
+        "t2(error(type_error(a,b),rewritten)) det", "end",
+        "t3(error(resource_error(memory),c)) det", "end",
+        "t4(error(resource_error(_),rewritten)) det", "end",
+        "exception(w(foo(x))) det", "end",
+        "t6(w(foo(x))) det", "end",
+    ]
+    db = _w2_loop_db()
+    ours = _rlines(db, _w2_loop_goals())
+    @test ours == probe
+    @test db.ld.exception_in_hook === false
+    @test db.ld.debugstatus_suspendTrace == 0
+    if _R_SWIPL
+        @test _rswipl(_w2_loop_clauses(), _w2_loop_goals(); extra=_W2_LOOP_HOOK_TEXT) == probe
+    elseif _R_SWIPL_REQUIRED
+        @test false
+    end
+end
+
+# unwind(_) is never offered (uncachableException, pl-vmi.c:5022; swipl: evidence/WAM2/hook_probe_b_throw.out row `unwind`, seen []).
+# The hook counts its calls for unwind(_) in flag/3's w2_unwind and fails. t7's own end is not compared: swipl ends the program on
+# an unknown unwind ball (hook_probe_b_throw.out), the row reads only the count.
+@testset "b_throw's rewrite loop: unwind(_) is not offered to the hook" begin
+    count =
+        _rconj(_rf("flag", _rs("w2_unwind"), _rv(6), _rf("+", _rv(6), _rg(1))), _rs("fail"))
+    db = _w2_db((_w2_head(_rf("unwind", _rv(1)), _rv(2), _rv(3), _rv(4), _rv(5)), count))
+    _radd!(db, _rs("t7"), _w2_throw_caught(_rf("unwind", _rs("x"))))
+    _radd!(db, _rf("t8", _rv(1)), _rf("flag", _rs("w2_unwind"), _rv(1), _rv(1)))
+    _rcall(db, _rs("t7"))
+    @test _rcall(db, _rf("t8", _rv(1))) == [("t8(0)", true)]
+end
+
+# debugstatus.suspendTrace (pl-trace.c:2123): HAND-WRITTEN from the C. PL_open_query raises it for PL_Q_NODEBUG (and for flags 0, which
+# it reads as PL_Q_NODEBUG), restore_after_query lowers it (pl-wam.c:3074, :3157), resetTracer zeroes it (pl-trace.c:1887); b_throw
+# offers a ball only while it is 0 (pl-vmi.c:5021). swipl's view: hook_probe_b_throw.out row `inner` (the hook's own NODEBUG query).
+@testset "suspendTrace: counted per open PL_Q_NODEBUG query; the hook is not offered a ball while it is above 0" begin
+    db = _w2_loop_db()
+    ld = db.ld
+    @test ld.debugstatus_suspendTrace == 0
+    LK.suspendTrace(ld, true)
+    LK.suspendTrace(ld, true)
+    @test ld.debugstatus_suspendTrace == 2
+    LK.suspendTrace(ld, false)
+    @test ld.debugstatus_suspendTrace == 1
+    LK.resetTracer(ld)
+    @test ld.debugstatus_suspendTrace == 0
+
+    fid = LK.PL_open_foreign_frame(ld)
+    q1 = _w2_open(db, LK.PL_Q_NODEBUG)
+    @test ld.debugstatus_suspendTrace == 1
+    q2 = _w2_open(db, LK.PL_Q_NORMAL)
+    @test ld.debugstatus_suspendTrace == 1                          # a normal query leaves it
+    LK.PL_close_query(ld, q2)
+    @test ld.debugstatus_suspendTrace == 1
+    q3 = _w2_open(db, UInt32(0))                                     # `false`: PL_Q_NODEBUG
+    @test ld.debugstatus_suspendTrace == 2
+    LK.PL_cut_query(ld, q3)
+    @test ld.debugstatus_suspendTrace == 1
+    LK.PL_close_query(ld, q1)
+    @test ld.debugstatus_suspendTrace == 0
+    LK.PL_discard_foreign_frame(ld, fid)
+
+    # t1 run in a PL_Q_NODEBUG query: its catcher sees foo(x), not offered; the count is back to 0 after the call, so a normal query
+    # after it gets the rewrite again
+    fid = LK.PL_open_foreign_frame(ld)
+    av = LK.PL_new_term_refs(ld, 1)
+    @test LK.PL_call_predicate(
+        db.gd, ld, nothing, LK.PL_Q_NODEBUG | LK.PL_Q_CATCH_EXCEPTION,
+        _rproc(db, _rf("t1", _rv(1))), av
+    )
+    @test _rcanonical(lk_answer(ld, av)) == "foo(x)"
+    @test ld.debugstatus_suspendTrace == 0
+    LK.PL_discard_foreign_frame(ld, fid)
+    @test _rcall(db, _rf("t1", _rv(1))) == [("t1(w(foo(x)))", true)]
 end
 
 @testset "PL_set_query_data / PL_query_data: two slots per query, zeroed when the query record is reused" begin
