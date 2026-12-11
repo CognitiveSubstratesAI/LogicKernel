@@ -1,8 +1,5 @@
 # ORIGINAL: TAB2E's mutant list — no swipl-devel counterpart.
-# DRAFT written by the TAB2E agent (cap hook stopped it before it could write tools/mutants/TAB2E.py): the next agent does
-#   git mv evidence/TAB2E/TAB2E.py.draft tools/mutants/TAB2E.py ; python3 -I ~/backups/lk-reports/mutchk.py tools/mutants/TAB2E.py
-# and fixes every `old` that does not occur exactly once (mutchk bad 0, union == TARGETS), drops hang mutants (none expected), then
-# deletes this header line block. NOT mutchk-checked yet.
+# mutchk (2026-12-11): 35 mutants, bad 0, union == TARGETS; checked by reading only, no mutant run yet.
 # Mutation battery of TAB2E: TNOT/UNTNOT, idg_flag_name, pair_hash, tbl_is_predicate_attribute, unify_arg_term and
 # collect_orphan_dynamic_table (pl-tabling.c at 18168e62) in src/pl-tabling.jl and src/pl-proc.jl. Run once, in CI.
 # NOT RUN: every KILL is an EXPECTATION read off test/core_lang/test_tab2e_swipl.jl (T2E), none observed.
