@@ -219,6 +219,15 @@ end
     return nothing
 end
 
+# PORT: pl-wam.c do_undo
+# (pl-wam.c:1644-1649 at the pin 18168e629eab: the out-of-line `Undo` that code outside pl-wam.c calls through pl-incl.h:2242)
+# DIVERGES: `GET_LD` is the `ld` argument; the body, `__do_undo`, is `Undo!` (src/pl-inline.jl).
+"Undo every binding made since mark `m` and free the global cells allocated since (pl-wam.c)."
+function do_undo(ld::PL_local_data, m::mark)::Nothing
+    Undo!(ld, m)                                    # __do_undo(m)
+    return nothing
+end
+
 # PORT: pl-wam.c updateAlerted
 # DIVERGES: the signal, the wakeup, the undo, since P3 the depth and inference limit bits and since VMID1 the profile bit — `alerted` carries no other (src/pl-incl.jl);
 # `is_signalled` reads the collector's virtual signals (G1-C); no compare-and-swap (one engine per thread).
@@ -672,6 +681,39 @@ function PL_open_foreign_frame(ld::PL_local_data{T})::Int where {T}
     return open_foreign_frame(ld)
 end
 
+# PORT: pl-wam.c PL_open_signal_foreign_frame
+# (pl-wam.c:372-404 at the pin 18168e629eab; its caller is pl-setup.c:544 `dispatch_signal`, which saves `lTop` before and
+# restores it after, pl-setup.c:525/617)
+# DIVERGES: the sizes are positions, where upstream's are bytes: `sizeof(struct localFrame)` is `SIZEOF_LOCALFRAME`,
+# `MAXARITY*sizeof(word)` is `MAXARITY`. `FLI_SET_VALID` is `O_DEBUG` only. `no_free_before` keeps the record's old value, as
+# upstream leaves the word as it was (its two writers in src/ set it, `open_foreign_frame` and the run loop). Its caller
+# `dispatch_signal` comes with the signal step.
+"Open a foreign frame to handle a signal, `MAXARITY` positions above `lTop` unless `sync`; its handle, or 0 without room (pl-wam.c)."
+function PL_open_signal_foreign_frame(ld::PL_local_data{T}, sync::Bool)::Int where {T}
+    minspace = SIZEOF_LOCALFRAME + MINFOREIGNSIZE  # sizeof(struct localFrame) + MINFOREIGNSIZE*sizeof(word)
+    margin = sync ? 0 : MAXARITY                    # sync ? 0 : MAXARITY*sizeof(word)
+
+    if !hasLocalSpace(ld, minspace + margin)
+        if sync
+            if growLocalSpace(ld, minspace, ALLOW_SHIFT) != BOOLEX_TRUE  # (rc=growLocalSpace(...)) != true
+                return 0
+            end
+        else
+            return 0
+        end
+    end
+
+    fr = pushFliFrame!(ld, ld.lTop + margin)       # fr = addPointer(lTop, margin);
+    f = ld.fliframes[fr]
+    f.size = 0
+    f.mark = Mark(ld)                               # Mark(fr->mark);
+    f.parent = ld.fli_context
+    ld.lTop = f.base + SIZEOF_FLIFRAME              # lTop = (LocalFrame)(fr+1);
+    ld.fli_context = fr
+
+    return f.base                                   # consTermRef(fr)
+end
+
 # PORT: pl-wam.c PL_rewind_foreign_frame
 # DIVERGES: the frame is found by its handle (`fliFrameOfFid`), which must name an open one.
 "Undo foreign frame `id`'s bindings and drop its references; the frame stays open (pl-wam.c)."
@@ -805,6 +847,31 @@ function findCatcher(
     end
     restoreWakeup(ld, wstate)
     PL_put_term(ld, ld.exception_term, ex)
+    return 0
+end
+
+# PORT: pl-wam.c findStartChoice
+# (pl-wam.c:2028-2044 at the pin 18168e629eab, the `O_DEBUGGER` one; its callers are the debugger's arms of pl-vmi.c (:399,
+# :5120, :5127, :7170), which come with the debugger step)
+# DIVERGES: frames and choice points are indices, compared by position (`base`), as `in_continuation`; 0 is upstream's NULL,
+# and a NULL parent ends the walk (upstream's `(void *)NULL > (void *)fr` is false).
+"The choice point of `ch`'s chain that frame `fr` created at its start, within the same query; 0 if none (pl-wam.c)."
+function findStartChoice(ld::PL_local_data{T}, fr::Int, ch::Int)::Int where {T}
+    frbase = ld.frames[fr].base
+    while ch != 0 && ld.choices[ch].base > frbase   # for( ; (void *)ch > (void *)fr; ch = ch->parent )
+        c = ld.choices[ch]
+        if c.frame == fr
+            if c.type == CHP_JUMP                   # case CHP_JUMP:
+                if ((ld.frames[fr].predicate::Definition{T}).flags & P_FOREIGN) == 0  # if ( isoff(fr->predicate, P_FOREIGN) )
+                    ch = c.parent                   #   continue;
+                    continue
+                end
+            end
+            return ch                               # default: return ch;
+        end
+        ch = c.parent
+    end
+
     return 0
 end
 
@@ -1647,6 +1714,32 @@ function dbg_discardChoicesAfter(
         ld.exception_term = ld.exception_bin
     else
         discardChoicesAfter(ld, fr, reason)
+    end
+    return nothing
+end
+
+# PORT: pl-wam.c dbg_except_unwind_ltop
+# (pl-wam.c:2792-2819 at the pin 18168e629eab; its caller is b_throw's debug arm, pl-vmi.c:5188, which comes with the debugger
+# step: `b_throw_debug` goes straight to `b_throw_unwind` today)
+# DIVERGES: `LD->environment` is `ld.environment_frame` (an index) and the tops are positions: `LD->choicepoints+1` is the
+# position above the newest choice point's record (`base + SIZEOF_CHOICE`). `lTop = e_top` is `setLTop!` (decision 3: lowering
+# it drops the records above). The foreign frames are compared by position, and 0 (no foreign frame) ends the walk, as at
+# the other `fli_context` walks of this file. The `DEBUG(...)` traces and the `CHK_SECURE` check belong to the O_DEBUG build.
+"Set `lTop` above the innermost frame's arguments, or above the newest choice point if that lies higher, while unwinding an exception in debug mode (pl-wam.c)."
+function dbg_except_unwind_ltop(ld::PL_local_data{T})::Nothing where {T}
+    fr = ld.environment_frame                       # LocalFrame fr = LD->environment;
+    f = ld.frames[fr]
+    e_top = argFrameP(f.base, (f.predicate::Definition{T}).arity)  # argFrameP(fr, fr->predicate->functor->arity)
+    c_top = ld.choices[ld.BFR].base + SIZEOF_CHOICE # LD->choicepoints+1
+
+    f.clause = nothing                              # fr->clause = NULL;
+    if e_top < c_top
+        e_top = c_top
+    end
+    setLTop!(ld, e_top)                             # lTop = e_top;
+
+    while ld.fli_context != 0 && ld.fliframes[ld.fli_context].base > ld.lTop  # while(fli_context > (FliFrame)lTop)
+        ld.fli_context = ld.fliframes[ld.fli_context].parent
     end
     return nothing
 end
@@ -3913,6 +4006,21 @@ function exception_hook(
     end
 
     return false
+end
+
+# PORT: pl-wam.c PL_query_arguments
+# (pl-wam.c:3268-3277 at the pin 18168e629eab)
+# DIVERGES: `WITH_LD(qid->engine)` is the `ld` argument (the qid is a position in that engine's local stack); `&qf->frame` is
+# the record `q.frame` and the returned reference is its first argument's position. A handle that names no open query
+# (`QueryFromQid` gives 0, where upstream reads a closed or reused record and tests its magic) is refused as a record without
+# `QID_MAGIC`; `PL_api_error` (`vsysError`) is a Julia `error`, as `PL_query_data`.
+"The term references of the arguments of query `qid`'s goal: the position of the first (pl-wam.c)."
+function PL_query_arguments(ld::PL_local_data{T}, qid::Int)::Int where {T}
+    qf = QueryFromQid(ld, qid)                      # QueryFrame qf = QueryFromQid(qid);
+    if qf != 0 && ld.queries[qf].magic == QID_MAGIC
+        return argFrameP(ld.frames[ld.queries[qf].frame].base, 0)  # consTermRef(argFrameP(&qf->frame, 0))
+    end
+    error("PL_query_arguments(): invalid qid")      # PL_api_error("PL_query_arguments(): invalid qid");
 end
 
 # PORT: pl-wam.c PL_next_solution
