@@ -1,4 +1,4 @@
-# VMIC1 handoff (piece C of evidence/VMIPLAN1/plan.md; base d85c974fd = piece B, wip/compplan1) — PARTIAL, UNCOMMITTED
+# VMIC1 handoff (piece C of evidence/VMIPLAN1/plan.md; base d85c974fd = piece B, wip/compplan1) — CODE COMPLETE since VMIC2 (section at the end)
 
 Forced hand-back at the 150k context cap (hook). Edit-only, no Julia process, no push. NOTHING IS COMMITTED: the src and test
 edits below sit in the worktree /home/shivaji1012/code/lk-lane-compplan1 (`git diff` shows them). The next agent finishes the
@@ -58,3 +58,47 @@ test/test_type_discipline.jl; `tools/pkgtest_way.sh test/core_lang/test_vmiplan1
 - Any other direct `prolog_flag_occurs_check =` writer outside the files above (none in src beyond the two foreign
   save/restore pairs of pl-prims.jl, which upstream also leaves unrefreshed) would now leave slow_unify stale.
 - Dedup over wip/* refs NOT yet done (one git grep of `slow_unify` over the wip/* refs, marker once).
+
+## VMIC2 (2026-12-11; edit-only, no Julia process, no push) — piece C code complete, gate next
+Commits on wip/compplan1 (base d85c974fd):
+- c8451903d UPSTREAM: pl-wam.c updateAlerted slow_unify, pl-vmi.c B_UNIFY_FF .. unify_var_cont (swipl-devel 18168e629eab): the
+  VMIC1 src edits reviewed once (no change needed) + the ten test files + this file.
+- d932260b5 TEST: test_vmiplan1_swipl.jl piece C rows + tools/mutants/VMIPLAN1.py m26-m37.
+- this DOC commit.
+
+Test rows. swipl 10.1.20 `vm_list` moves `Var = Term` against a head argument into the head (t_ufv/t_uvc/t_uff as first
+planned had no body unification), so the clauses are `t_unify2(X,Y) :- Z = X, Y = Z.` (FV, VV), `t_ufv(X,R) :- Z = R, Z = f(X).`
+(FV, B_UNIFY_VAR .. B_UNIFY_EXIT), `t_ufc(R) :- X = a, R = X.` (FC, VV), `t_uvc(R) :- X = R, X = a.` (FV, VC),
+`t_uff(R) :- X = Y, Z = X-Y, R = Z.` (FF, B_UNIFY_FIRSTVAR .. B_UNIFY_EXIT, VV). Drivers vi_dinfr (debug/0), vi_oinfr (occurs_check
+M then false), vi_vinfr (vmi_builtin false, then an occurs_check store), vi_ddinfr (debug/0, then vmi_builtin true), each over
+the `true` baseline. Pins (two runs byte-identical; the earlier 135 lines unchanged): su01-su08 = 1,2,1,0,2,2,2,3;
+so01-so04 = 1,1,0,0; sv01 = 1; sd01 = 1; sd02 = 0. `infs` guard: 50 rows, >= 40 positive, >= 8 zero. The rows sit before
+`flag_on`; every driver leaves vmi_builtin true and occurs_check false, so the later rows see the start state.
+Generator (scratchpad, re-creatable): rebuild `_vi_file` + `_VI_DRIVER` from the test source and run `swipl -q drv.pl`.
+
+Mutants m26-m37 (12; mutchk: 37 total, bad 0, union == TARGETS), each slow path calls =/2 and each fast path is the inline
+unify, so each ends with a verdict: m26 no vmi_builtin disjunct (su01), m27 no occurs disjunct (so01, so02), m28 live flag read
+(vb20, sd01), m29 occurs-only read (su01, sv01, sd01), m30 setOccursCheck without updateAlerted (so01, so02, sv01), m31-m35 the
+FF/FV/VV/FC/VC slow branch never taken (su08 / su02, su05, su07 / su01 / su06 / su07), m36 unify_var_cont SLOW_UNIFY false
+(su05, su08), m37 debugmode without updateAlerted (su01). TARGETS = TS + TFLAG + TBODY + TOCC (TOCC: nine files; the tenth,
+test_head_unify_swipl.jl, is in TBODY). The `old` strings predate `tools/warm.sh fmt`: re-fit any that fmt rewraps (the
+updateAlerted continuation line of m27 is the likeliest).
+
+Dedup (2026-12-11): `git grep -c slow_unify` over the 337 wip/* refs updated since 2026-12-01: only wip/compplan1 differs from
+main's counts. `git log -G 'updateAlerted|B_UNIFY_|_slow_unify' <refs> --not main` over the same refs names two refs that
+touch these lines (MERGE NOTE): wip/thr-ls1c (a881fff8b; also 8a0efc818 on wip/measure-* and wip/arlim-fix) wraps updateAlerted's
+body in a compare-and-swap loop and rewrites its DIVERGES comment; whichever lands second places the slow_unify lines inside
+the loop, as pl-wam.c:212-220 does. wip/wam1 (5dabaec36) rewords comments that name updateAlerted (no code overlap).
+CODEMAP (workspace) has no row for these; the kernel's own code map is unchanged.
+
+Gate order (next agent): `tools/warm.sh fmt` (then re-fit mutant `old` strings if any moved; mutchk again); `tools/warm.sh check`
+(includes the Pkg.test-way run); `julia tools/port_check.jl --write-inventory` (diff empty expected); file runs on all three
+term types of test_vmiplan1_swipl.jl and the ten files of item 4, plus test_debug_flag_swipl.jl, test_arg_body_swipl.jl,
+test_notrace_swipl.jl; test/test_type_discipline.jl; `tools/pkgtest_way.sh test/core_lang/test_vmiplan1_swipl.jl` (one at a
+time); the alloc bench only with the dispatcher's go (one field read replaces one field compare at seven labels: no allocation
+expected); push `mutants/VMIPLAN1` at the WIP SHA; `lk_gate_evidence.sh`; the D-0164 term grep; pubscan; then `gate/<step>` and
+`mutants/VMIPLAN1` at the same SHA.
+
+Risks: the LD struct gains a field, so the warm daemon restarts by itself on the first run; pl-wam.jl merge conflicts with
+wip/thr-ls1c (see the merge note); the kernel's debug/0 inside a running query is exercised by these rows for the first time
+in this file (a mismatch there is traced to its upstream cause, not re-pinned). pubscan d85c974fd..d932260b5: 0/0/0.
