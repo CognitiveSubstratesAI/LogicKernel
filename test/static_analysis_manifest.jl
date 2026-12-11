@@ -1912,6 +1912,10 @@ function _manifest_index(T)
         (LK.cleanRecordList, Tuple{LK.recordList{T}}, false),
         (LK.remove_record, Tuple{LK.recordRef{T, LK.recordList{T}}}, false),
         (LK.freeRecordRef, Tuple{LK.recordRef{T, LK.recordList{T}}}, false),
+        (LK.unallocRecordList, Tuple{LK.recordList{T}}, false),                 # REC1
+        (LK.free_recordlist_symbol, Tuple{UInt64, LK.recordList{T}}, false),    # REC1
+        (LK.unallocRecordRef, Tuple{LK.recordRef{T, LK.recordList{T}}}, false), # REC1
+        (LK.scanAtomsRecord, Tuple{LD, LK.record{T}, Function}, false),         # REC1
         (LK.acquire_record, Tuple{LK.recordRef{T, LK.recordList{T}}}, false),
         (LK.release_record, Tuple{LK.recordRef{T, LK.recordList{T}}}, false),
         (LK.recref_record, Tuple{GD, T}, false),
@@ -6944,6 +6948,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.fetchSizeInt, Tuple{Vector{UInt8}, LK.copy_info}, true),
     (LK.fetchInt64, Tuple{Vector{UInt8}, LK.copy_info}, true),
     (LK.fetchWord, Tuple{Vector{UInt8}, LK.copy_info}, true),
+    (LK.skipSizeInt, Tuple{Vector{UInt8}, LK.copy_info}, true),    # REC1
+    (LK.skipLong, Tuple{Vector{UInt8}, LK.copy_info}, true),       # REC1
     (LK.clearCellAgenda!, Tuple{LK.cell_agenda}, true),
     (LK.nextCellAgendaNoDeRef!, Tuple{LK.cell_agenda}, true),
     (LK.pushWorkCellAgenda!, Tuple{LK.cell_agenda, Int, Int}, false),

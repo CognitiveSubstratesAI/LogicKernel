@@ -2453,6 +2453,11 @@ const R_ERASED = UInt32(0x0001)
 # PORT: pl-incl.h R_DBREF
 "A record has a database reference, a `record` blob (pl-incl.h `R_DBREF`)."
 const R_DBREF = UInt32(0x0010)
+# PORT: pl-incl.h R_NOLOCK
+# DIVERGES: the record's atoms are never locked (no atom GC), so nothing reads the flag but `unallocRecordList`, which sets it
+# on the reference's `flags` (the kernel's `record` is immutable, `recordRef`'s `flags`).
+"A record's atoms are not locked: `freeRecord` unregisters none (pl-incl.h `R_NOLOCK`)."
+const R_NOLOCK = UInt32(0x0008)
 
 # PORT: pl-rec.h record_az as RECORDA
 # DIVERGES: Int constants (the repo's precedent, `DB_REF_CLAUSE`: an `@enum` would need a `_enum_hash` entry

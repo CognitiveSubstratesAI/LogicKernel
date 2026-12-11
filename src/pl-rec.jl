@@ -35,10 +35,10 @@
 # Since R2's D1, `erase/1` and `instance/2` for a CLAUSE reference (`pl_erase1_va`, `pl_instance2_va` with
 # `fixup_ssu`, below the copying: the clause blobs of src/pl-dbref.jl); since D2 the recorded database
 # (`recorda/3`, `recordz/3`, `recorded/3`, `current_key/1`, `erase/1` and `instance/2` of a record, the keys
-# and their lists). NOT PORTED: the rest of pl-rec.c — external records (`PL_record_external`, the
-# `PL_TYPE_EXT_*` opcodes), `term_complexity`,
-# atom references and their marking (`markAtomsRecord`: no atom GC), dicts (`PL_TYPE_DICT`), and
-# `freeRecord` (a record is freed by Julia's GC).
+# and their lists). NOT PORTED: the rest of pl-rec.c — external records (`PL_record_external`, `PL_erase_external`,
+# `addFloat`, `addUnalignedBuf`, the `PL_TYPE_EXT_*` opcodes), `term_complexity`, atom references and their marking
+# (`markAtomsRecord`: no atom GC; `scanAtomsRecord` is ported, with no caller), dicts (`PL_TYPE_DICT`), and `freeRecord`
+# (a record is freed by Julia's GC; the kernel's `record` has no `flags` or `references` for `R_DUPLICATE`).
 #
 # ATTRIBUTED VARIABLES (AV6, as upstream's `O_ATTVAR` cases): `PL_TYPE_ATTVAR` records an attributed
 # variable as a numbered variable followed by its attribute list, so findall/3 and bagof/3 give back
@@ -492,7 +492,7 @@ end
 # (upstream's `GD->recorded_db.record_lists`, a hash table) and enumerated in `gd.record_lists_order`.
 # DIVERGES, representation only: the enumeration is by creation of the key's list, upstream's by the hash
 # table (FLG H1; the rows compare sorted answers for an unbound key). No `PL_LOCK(L_RECORD)` (one thread);
-# no `free_recordlist_symbol`, `cleanupRecords` or `unallocRecordList` (`PL_cleanup`); no atom references
+# no `cleanupRecords` (`PL_cleanup`; `unallocRecordList` and `free_recordlist_symbol` are ported, with no caller); no atom references
 # for a key (no atom GC: `PL_register_atom`).
 
 # PORT: pl-rec.c lookupRecordList
@@ -572,6 +572,110 @@ end
 "Free the record of `r` (pl-rec.c): a blob naming `r` answers an erased reference from now on."
 function freeRecordRef(r::RecordRef{T})::Nothing where {T}
     r.record = nothing                                          # freeRecord(r->record); r->record = NULL
+    return nothing
+end
+
+# PORT: pl-rec.c unallocRecordList
+# DIVERGES: `freeHeap(rl, sizeof(*rl))` is Julia's GC; `R_NOLOCK` is set on the reference's `flags` (`record` is
+# immutable here). Nothing calls it: upstream's caller is `free_recordlist_symbol` of the record table's
+# `free_symbol`, run by `PL_cleanup`, which the kernel does not have.
+"""
+    unallocRecordList(rl)
+
+Free every record reference of `rl` (pl-rec.c), as when memory is cleaned for `PL_cleanup()`: each
+reference gets `R_NOLOCK` first (no needless update of the atom references in `freeRecord`).
+"""
+function unallocRecordList(rl::RecordList{T})::Nothing where {T}
+    r = rl.firstRecord                                          # for(r = rl->firstRecord; r; r=n)
+    while r !== nothing
+        n = r.next                                              # n = r->next
+        r.flags |= R_NOLOCK                                     # set(r->record, R_NOLOCK)
+        freeRecordRef(r)
+        r = n
+    end
+    return nothing
+end
+
+# PORT: pl-rec.c free_recordlist_symbol
+# DIVERGES: `name` (the table key) is the key word, unused as upstream; no caller (see `unallocRecordList`).
+"The record table's `free_symbol` (pl-rec.c): free the list `l` of the key `name`."
+function free_recordlist_symbol(name::word, l::RecordList{T})::Nothing where {T}
+    unallocRecordList(l)
+    return nothing
+end
+
+# PORT: pl-rec.c unallocRecordRef
+# DIVERGES: `freeHeap(r, sizeof(*r))` is Julia's GC: nothing to free, the reference is the argument and stays
+# as it is (a blob that named it is gone: `release_record`).
+"Free the reference `r` of an erased record whose last blob is gone (pl-rec.c); Julia's GC does it."
+function unallocRecordRef(r::RecordRef{T})::Nothing where {T}
+    return nothing
+end
+
+# PORT: pl-rec.c skipSizeInt
+"Skip the size at the copy's position (pl-rec.c)."
+function skipSizeInt(code::Vector{UInt8}, b::copy_info)::Nothing
+    while (code[b.data] & 0x80) != 0                            # while( b->data[0] & 0x80 )
+        b.data += 1
+    end
+    b.data += 1
+    return nothing
+end
+
+# PORT: pl-rec.c skipLong
+"Skip the signed integer at the copy's position: its byte count, then its bytes (pl-rec.c)."
+function skipLong(code::Vector{UInt8}, b::copy_info)::Nothing
+    b.data += Int(code[b.data]) + 1                             # b->data += b->data[0] + 1
+    return nothing
+end
+
+# PORT: pl-rec.c scanAtomsRecord
+# DIVERGES: `func` is called with the atom's WORD (an atom here is its cell word; `[]` is `ld.atom_nil_w`); the record is
+# the argument and the scan starts at its first byte; the opcodes are the kernel's (an indirect, `PL_REC_VALUE`, is skipped:
+# it holds no atom; no `PL_TYPE_DICT`, `PL_TYPE_EXT_*`, `PL_REC_MPZ`, `PL_REC_MPQ`, `PL_TYPE_FLOAT`, `PL_TYPE_STRING`).
+# No caller: upstream's are `markAtomsRecord` and `freeRecord`, for the atom GC, which the kernel has not.
+"""
+    scanAtomsRecord(ld, r, func)
+
+Call `func(atom_word)` for every atom `r`'s code names, in the order of the code (pl-rec.c): a `[]` (`PL_TYPE_NIL`)
+and an atom (`PL_TYPE_ATOM`); the scan ends when the opcodes of the one term are used up (`work`).
+"""
+function scanAtomsRecord(
+    ld::PL_local_data{T}, r::record{T}, func::Function
+)::Nothing where {T}
+    code = r.code
+    b = copy_info(1, Int[], 0, 0)                               # ci.base = ci.data = dataRecord(record)
+    work = 0
+    while true                                                  # do { … } while ( work-- )
+        tag = code[b.data]                                      # fetchOpCode(b)
+        b.data += 1
+        if tag == PL_TYPE_VARIABLE || tag == PL_REC_CYCLE
+            skipSizeInt(code, b)
+        elseif tag == PL_REC_ALLOCVAR
+            work += 1
+        elseif tag == PL_TYPE_ATTVAR
+            skipSizeInt(code, b)
+            work += 1
+        elseif tag == PL_TYPE_NIL
+            func(ld.atom_nil_w)                                 # (*func)(ATOM_nil)
+        elseif tag == PL_TYPE_ATOM
+            func(fetchWord(code, b))                            # (*func)(word2atom(fetchWord(b)))
+        elseif tag == PL_TYPE_TAGGED_INTEGER
+            skipLong(code, b)
+        elseif tag == PL_REC_VALUE                              # (see the file header)
+            skipSizeInt(code, b)
+        elseif tag == PL_TYPE_COMPOUND
+            fdef = fetchWord(code, b)
+            work += arityFunctor(ld.functors, fdef)             # work += arityFunctor(fdef)
+        elseif tag == PL_TYPE_CONS
+            work += 2
+        else
+            error("scanAtomsRecord: opcode $tag")               # assert(0)
+        end
+        work == 0 && break                                      # while ( work-- )
+        work -= 1
+    end
+    @assert b.data == length(code) + 1                          # assert(ci.data == addPointer(record, record->size))
     return nothing
 end
 
