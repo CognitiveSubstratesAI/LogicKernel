@@ -1,6 +1,6 @@
 # THR-B1 handoff (pl-thread.c create/join/detach/signals + safepoint, T8-T11 replayed onto main 6852d28f6)
 
-Edit-only, nothing run, nothing pushed. Agent 1 stopped at the 150k context cap (forced hand-back) in the middle of piece T9 TEST.
+Edit-only, nothing run, nothing pushed. Agent 1 stopped at the 150k cap during T9 TEST; agent 2 (E3) committed T9 TEST, T10 UPSTREAM, T10 TEST.
 Worktree ~/code/lk-lane-thrb1, branch wip/thrb1. Spec: ~/code/lk-channel-tool/evidence/PLAN_E/opus_steps.md section E2.
 
 ## Commits on wip/thrb1 (over main 6852d28f6)
@@ -14,24 +14,15 @@ Worktree ~/code/lk-lane-thrb1, branch wip/thrb1. Spec: ~/code/lk-channel-tool/ev
   exitPrologThreads! (finished arm), registered join/detach; PL_thread_info{T} + joining_by; 5 manifest rows. Folded 14c3efde1
   (Symbol("true")/Symbol("false")) and, from the review, upstream's "already joined" message on the existence error
   (pl-thread.c:2980). (The chain was rebuilt once to fold ec9539b24 into T8: old SHAs cd1c761ec/c9d69ef7f/68dc6c55f are gone.)
-
-## UNCOMMITTED STATE IN THE WORKTREE (next agent: start here)
-Piece T9 TEST was being applied when the cap hit:
-- staged: test/core_lang/test_thr_t8_class_a_swipl.jl (c2d7cc993's `>= 15` row), test/pkgtest_costs.tsv (T9 line 6.0).
-- UNMERGED: test/core_lang/test_thr_t9_class_a_swipl.jl (fbfd75bea applied over c2d7cc993 with a format conflict).
-Resolution decided: take the FINAL versions of the four test files from gate/wip-thr-t18f (verified: the only later
-commits touching them are fixes 0726e2c05, c5c4c42ab, 56e85f093, fbfd75bea, 4b754be25 and the Blue pass 6d63417b1; no T12+
-content). So: `git checkout gate/wip-thr-t18f -- test/core_lang/test_thr_t8_class_a_swipl.jl test/core_lang/test_thr_t9_class_a_swipl.jl`,
-`git add`, commit T9 TEST (also: delete this file from the index first if the hook refuses, then re-add with the DOC commit).
+- efb2c17c5 T9 TEST (agent 2): final T8/T9 test files from gate/wip-thr-t18f, T9 cost line 6.0, this handoff added.
+- a41787b69 T10 UPSTREAM: e0e4e3d75 + b5ab8a8ee's 15 manifest rows; folded 940972adc (freeThreadSignals `goal` local,
+  thread_signal/2 "+0" in pl-ext.jl's meta table after thread_create, pl-ext.c:410 order). Conflicts: the
+  is_signalled_unblocked stub hunk (main already removed it: kept main), the registration tail (Blue layout, no trailing comma).
+  Reviewed vs C (18168e629eab): thread_signal 3644, sig_pending 3765, sig_remove 3791, $sig_unblock 3897,
+  executeThreadSignals 3944, PL_thread_raise 1907: matches apart from the DIVERGES lines in the code.
+- 05178fd7f T10 TEST: final test_thr_t10 from gate/wip-thr-t18f, cost line 6.0 (T6/T7 rows were already `>=` on main).
 
 ## LEFT (in order)
-1. T9 TEST commit (above).
-2. T10 UPSTREAM: patch `git diff e0e4e3d75^ e0e4e3d75` (src/pl-thread.jl, src/pl-setup.jl) + manifest rows of b5ab8a8ee
-   (16 lines) with `git apply -3`; fold 940972adc: freeThreadSignals `goal = sg.goal` local (JET) and
-   `("thread_signal", 2, "+0")` in the meta list of src/pl-ext.jl. Expect a conflict at the PL_predicates_from_thread tail
-   (keep main's Blue layout, no trailing comma). Review vs C: thread_signal 3644, sig_pending 3765, sig_remove 3791,
-   $sig_unblock 3897, executeThreadSignals 3944, PL_thread_raise 1907. Docstrings: escape every `$` (`$sig_unblock`).
-3. T10 TEST: final test_thr_t10 from gate/wip-thr-t18f + b5ab8a8ee's T6/T7 count rows (`>=`) + cost line 6.0.
 4. T11 UPSTREAM: 652e470ae (src/pl-wam.jl: INFERENCE_SAFEPOINT_MASK, inference_safepoint, counter tests at
    depart_or_retry_continue and the CHP_JUMP retry) + b0418bdfa's 4-line src/pl-thread.jl comment + its 2 manifest lines.
    pl-wam.jl moved a lot on main (+745 lines since the chain base): re-find the sites by the `dc_inf`/`dj_inf` context.
