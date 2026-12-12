@@ -848,3 +848,122 @@ function PL_unify_mpq(
     clearNumber(n)
     return rc
 end
+
+# RECB: the machine independent form of a big number in a record (pl-gmp.c IMPORT/EXPORT): four bytes of
+# byte count, big endian, negative for a negative number, then the magnitude, most significant byte first.
+# A rational writes both counts first, then both magnitudes.
+
+# PORT: pl-gmp.c add_mpz_size_buffer
+# DIVERGES: takes the number's sign as `neg` (upstream reads it from the `mpz_t`) and appends to a
+# `Vector{UInt8}` (upstream: a `Buffer` it has grown).
+"Append the byte count `size` of a number, four bytes big endian, negative when `neg` (pl-gmp.c)."
+function add_mpz_size_buffer(b::Vector{UInt8}, neg::Bool, size::Int)::Nothing
+    hdrsize = neg ? -size : size
+    push!(b, ((hdrsize >> 24) & 0xff) % UInt8)
+    push!(b, ((hdrsize >> 16) & 0xff) % UInt8)
+    push!(b, ((hdrsize >> 8) & 0xff) % UInt8)
+    push!(b, (hdrsize & 0xff) % UInt8)
+    return nothing
+end
+
+# PORT: pl-gmp.c mpz_export
+# DIVERGES: not a function of pl-gmp.c but the libgmp call `add_mpz_bits_buffer` makes
+# (`mpz_export(top, &count, 1, 1, 1, 0, mpz)`): the magnitude's bytes, most significant first; none for zero.
+"The bytes of the magnitude of `z`, most significant first (libgmp `mpz_export` with order 1, size 1, endian 1)."
+function _mpz_magnitude_bytes(z::BigInt)::Vector{UInt8}
+    a = abs(z)
+    bytes = UInt8[]
+    while !iszero(a)
+        push!(bytes, (a & 0xff) % UInt8)
+        a >>= 8
+    end
+    return reverse!(bytes)
+end
+
+# PORT: pl-gmp.c add_mpz_bits_buffer
+# DIVERGES: takes the already exported `bytes` (see `_mpz_magnitude_bytes`) where upstream exports into the buffer.
+"Append the magnitude bytes of a number (pl-gmp.c)."
+function add_mpz_bits_buffer(b::Vector{UInt8}, bytes::Vector{UInt8})::Nothing
+    append!(b, bytes)
+    return nothing
+end
+
+# PORT: pl-gmp.c addMPZToBuffer
+# DIVERGES: `b` is a `Vector{UInt8}` it appends to, and `mpz` a `BigInt`; zero (which a record never holds: a
+# small integer is an int64) writes a count of zero where upstream's `mpz_sizeinbase` gives one.
+"Append `mpz` in the machine independent form to `b`: a four byte count, then the magnitude (pl-gmp.c `addMPZToBuffer`)."
+function addMPZToBuffer(b::Vector{UInt8}, mpz::BigInt)::Nothing
+    bytes = _mpz_magnitude_bytes(mpz)
+    add_mpz_size_buffer(b, mpz < 0, length(bytes))
+    add_mpz_bits_buffer(b, bytes)
+    return nothing
+end
+
+# PORT: pl-gmp.c addMPQToBuffer
+# DIVERGES: `b` is a `Vector{UInt8}` it appends to, and `mpq` a `Rational{BigInt}`.
+"Append `mpq` to `b`: the two counts, then the numerator's and the denominator's magnitudes (pl-gmp.c `addMPQToBuffer`)."
+function addMPQToBuffer(b::Vector{UInt8}, mpq::Rational{BigInt})::Nothing
+    num = numerator(mpq)
+    den = denominator(mpq)
+    num_bytes = _mpz_magnitude_bytes(num)
+    den_bytes = _mpz_magnitude_bytes(den)
+    add_mpz_size_buffer(b, num < 0, length(num_bytes))
+    add_mpz_size_buffer(b, den < 0, length(den_bytes))
+    add_mpz_bits_buffer(b, num_bytes)
+    add_mpz_bits_buffer(b, den_bytes)
+    return nothing
+end
+
+# PORT: pl-gmp.c load_mpz_size
+# DIVERGES: reads from a `Vector{UInt8}` at the 1-based `pos` and returns the signed size and the position after it.
+"Read the four byte big endian signed count at `pos`: `(size, pos + 4)` (pl-gmp.c)."
+function load_mpz_size(data::Vector{UInt8}, pos::Int)::Tuple{Int, Int}
+    usize = UInt32(0)
+    usize |= UInt32(data[pos]) << 24
+    usize |= UInt32(data[pos + 1]) << 16
+    usize |= UInt32(data[pos + 2]) << 8
+    usize |= UInt32(data[pos + 3])
+    return (Int(reinterpret(Int32, usize)), pos + 4)
+end
+
+# PORT: pl-gmp.c load_abs_mpz_size
+# DIVERGES: returns `(size, neg, pos)` where upstream writes `*szp` and `*neg`.
+"Read a count and split it into its magnitude and sign: `(size, neg, pos + 4)` (pl-gmp.c)."
+function load_abs_mpz_size(data::Vector{UInt8}, pos::Int)::Tuple{Int, Bool, Int}
+    (size, pos) = load_mpz_size(data, pos)
+    return (abs(size), size < 0, pos)
+end
+
+# PORT: pl-gmp.c load_mpz_bits
+# DIVERGES: builds a `BigInt` (upstream imports into a dummy `mpz` placed on the global stack) and returns it with the position.
+"Read `size` magnitude bytes at `pos` as a number, negated when `neg`: `(z, pos + size)` (pl-gmp.c)."
+function load_mpz_bits(
+    data::Vector{UInt8}, pos::Int, size::Int, neg::Bool
+)::Tuple{BigInt, Int}
+    z = BigInt(0)
+    for i in 0:(size - 1)
+        z <<= 8
+        z |= data[pos + i]
+    end
+    return (neg ? -z : z, pos + size)
+end
+
+# PORT: pl-gmp.c loadMPZFromCharp
+# DIVERGES: reads from a `Vector{UInt8}` at `pos` and returns the number with the position after it; upstream lays
+# the limbs on the global stack at `*store` (the caller here puts the value into the value table).
+"Read a number written by `addMPZToBuffer` at `pos`: `(z, pos after it)` (pl-gmp.c `loadMPZFromCharp`)."
+function loadMPZFromCharp(data::Vector{UInt8}, pos::Int)::Tuple{BigInt, Int}
+    (size, neg, pos) = load_abs_mpz_size(data, pos)
+    return load_mpz_bits(data, pos, size, neg)
+end
+
+# PORT: pl-gmp.c loadMPQFromCharp
+# DIVERGES: as `loadMPZFromCharp`: the rational is returned with the position after it, not laid on the stack.
+"Read a rational written by `addMPQToBuffer` at `pos`: `(q, pos after it)` (pl-gmp.c `loadMPQFromCharp`)."
+function loadMPQFromCharp(data::Vector{UInt8}, pos::Int)::Tuple{Rational{BigInt}, Int}
+    (num_size, num_neg, pos) = load_abs_mpz_size(data, pos)
+    (den_size, den_neg, pos) = load_abs_mpz_size(data, pos)
+    (num, pos) = load_mpz_bits(data, pos, num_size, num_neg)
+    (den, pos) = load_mpz_bits(data, pos, den_size, den_neg)
+    return (Rational{BigInt}(num, den), pos)
+end
