@@ -4628,102 +4628,6 @@ _index_entry_points(T) = (
     (LK.writeSourceMarks, Tuple{LK.wic_state{T}}, false),
     (LK.writeWicTrailer, Tuple{LK.wic_state{T}}, false),
     (LK.qlfSaveFileName, Tuple{LK.wic_state{T}, T}, false),
-    # QLFB7a — pl-qlf.c: the save side of the XR table and of terms (pl-fli.c saveUCSAtom)
-    (LK.saveUCSAtom, Tuple{LK.PL_local_data{T}, UInt64, LK.IOSTREAM}, false),
-    (LK.putAtom, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, UInt64}, false),
-    (LK.saveXR, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, UInt64}, false),
-    (LK.saveXRModule, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Nothing}, false),
-    (LK.saveXRModule, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.module_t{T}}, false),
-    (LK.saveXRFunctor, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, UInt64}, false),
-    (LK.saveXRProc, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Procedure{T}}, false),
-    (LK.src_file_status, Tuple{LK.SourceFile{T}}, false),
-    (LK.saveXRSourceFile, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Nothing}, false),
-    (
-        LK.saveXRSourceFile,
-        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.SourceFile{T}},
-        false
-    ),
-    (LK.do_save_qlf_term, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
-    (LK.saveQlfTerm, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
-    # QLF1B: `$file_hash` (hashStreamContent, fileContentHash) and the QLF header predicates (`$qlf_versions`, `$qlf_is_compatible`)
-    (LK.PL_unify_uint64, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
-    (LK.PL_put_uint64, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
-    (LK.wic_state{T}, Tuple{String}, false),
-    # QLFB: the read side of the state file's numbers, strings and doubles
-    (LK.qlfGetString, Tuple{LK.PL_local_data{T}, LK.IOSTREAM, Bool}, false),
-    (LK.qlfError, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String}, false),
-    (LK.qlfVersion, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String}, false),
-    (LK.qlfIsCompatible, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String}, false),
-    (LK.open_qlf_file, Tuple{LK.PL_local_data{T}, String}, false),
-    (
-        LK.qlfInfo,
-        Tuple{LK.PL_local_data{T}, String, Int, Int, Int, Int, Int, Int, Int},
-        false
-    ),
-    (
-        LK.qlfInfo,
-        Tuple{LK.PL_local_data{T}, String, Int, Int, Int, Int, Int, Int, Int, Int},
-        false
-    ),
-    # QLFB: `$qlf_sources` and the path translation it reads the source names through (written against QLF2A's qlf_state{T})
-    (
-        LK.pushPathTranslation,
-        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Union{Nothing, String}, Int},
-        false
-    ),
-    (LK.popPathTranslation, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
-    (LK.qlfFixSourcePath, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String}, false),
-    (LK.loadFileName, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
-    (LK.qlfLoadFileHash, Tuple{LK.wic_state{T}}, false),
-    (LK.qlfSourceInfo, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int, Int}, false),
-    (LK.qlfFilesInfo, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
-    # QLFB4-2: the XR reader of the state file (xr_table's pointers, the id table, getAtom/getBlob, loadXR/loadXRc)
-    (LK.pushXrIdTable, Tuple{LK.wic_state{T}}, false),
-    (LK.popXrIdTable, Tuple{LK.wic_state{T}}, false),
-    (LK.storeXrId, Tuple{LK.wic_state{T}, UInt32, UInt64}, false),
-    (LK.qlfLoadError, Tuple{LK.wic_state{T}}, false),
-    (LK._xr_ptr2word, Tuple{LK.wic_state{T}, LK.SourceFile{T}}, false),
-    (LK._xr_word2ptr, Tuple{LK.wic_state{T}, UInt64}, false),
-    (LK._xr_word2ptr, Tuple{Type{LK.module_t{T}}, LK.wic_state{T}, UInt64}, false),
-    (LK._xr_word2ptr, Tuple{Type{LK.Procedure{T}}, LK.wic_state{T}, UInt64}, false),
-    (LK._xr_word2ptr, Tuple{Type{LK.SourceFile{T}}, LK.wic_state{T}, UInt64}, false),
-    (LK._xr_word2ptr, Tuple{Type{LK.PL_blob_t}, LK.wic_state{T}, UInt64}, false),
-    (LK._qlf_record_atom!, Tuple{LK.PL_local_data{T}, UInt64, Vector{UInt8}}, false),
-    (
-        LK.getAtom,
-        Tuple{LK.PL_local_data{T}, LK.IOSTREAM, Union{Nothing, LK.PL_blob_t}},
-        false
-    ),
-    (LK.getBlobType, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
-    (LK.getBlob, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
-    (LK.loadXR, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
-    (LK.loadXRc, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
-    # QLFB4-3: the module header of the state file (`$qlf_module`) and the include entries it skips
-    (LK.qlfLoadSource, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
-    (LK.loadInclude, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
-    (LK.qlfLoadIncludes, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
-    (LK._qlf_unify_name_arity, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
-    (LK.qlfModuleInfo, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
-    # QLF2A — pl-qlf.c class A: the flags, the XR table and the writer's administration, get_id, runInitialization (the type-free ones: below)
-    (LK.clauseFlags, Tuple{LK.Clause{T}}, false),
-    (LK.predicateFlags, Tuple{LK.Definition{T}, T}, false),
-    (LK.lookupXrId, Tuple{LK.wic_state{T}, UInt32}, false),
-    (LK.qlfLoadError_ctx, Tuple{LK.wic_state{T}, String, Int}, false),
-    (LK.closePredicateWic, Tuple{LK.wic_state{T}}, false),
-    (LK.initXR, Tuple{LK.wic_state{T}}, false),
-    (LK.destroyXR, Tuple{LK.wic_state{T}}, false),
-    (LK.initSourceMarks, Tuple{LK.wic_state{T}}, false),
-    (LK.get_id, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Int}, false),
-    (
-        LK.runInitialization,
-        Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Nothing},
-        false
-    ),
-    (
-        LK.runInitialization,
-        Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, LK.SourceFile{T}},
-        false
-    ),
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.control_t{T}}, false) for
         f in (
@@ -6787,60 +6691,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_qlf_put_double, Tuple{Float64, LK.IOSTREAM}, false),
     (LK.mp_cpsign, Tuple{Int, Int}, false),
     (LK.mpz_hdr_size, Tuple{Int}, false),
-    (LK._qlf_mpz_magnitude, Tuple{Vector{UInt8}}, false),
-    (LK.qlf_mpz_load, Tuple{LK.IOSTREAM}, false),
-    (LK.qlf_mpq_load, Tuple{LK.IOSTREAM}, false),
-    (LK._pin_kernel_index, Tuple{Symbol}, false),
-    (LK._pin_kernel_op, Tuple{Int}, false),
-    (LK._pin_refused, Tuple{Symbol}, false),
-    (LK.resolve_rlabel, Tuple{LK.vm_rlabel_state, UInt32, Vector{LK.code}}, false),
-    (LK._qlf_string_operand, Tuple{LK.IOSTREAM}, false),
-    # QLFB8a — pl-qlf.c: the pin's numbers of the kernel's instructions, the string operand writer
-    (LK._pin_number, Tuple{Symbol}, false),
-    (LK._kernel_pin_op, Tuple{LK.code}, false),
-    (LK._qlf_put_string_operand, Tuple{LK.IOSTREAM, String}, false),
-    # QLFB7a — pl-qlf.c: the labels of a clause being saved, the GMP numbers
-    (LK.push_wlabel, Tuple{LK.vm_wlabel_state, Int}, false),
-    (LK.emit_wlabels, Tuple{LK.vm_wlabel_state, Int, LK.IOSTREAM}, false),
-    (LK.put_mpz_size, Tuple{LK.IOSTREAM, BigInt}, false),
-    (LK.put_mpz_bits, Tuple{LK.IOSTREAM, BigInt, Int}, false),
     # QLFB — pl-qlf.c: the key of a pointer in the XR table, the hook of that table
-    (LK._xr_pointer_key, Tuple{LK.XRNullPointerType}, false),
+    (LK._xr_pointer_key, Tuple{Base.RefValue{Int}}, false),
     (LK._xr_pointer_key, Tuple{LK.PL_blob_t}, false),
     (LK.freeXRSymbol, Tuple{UInt64, UInt64}, false),
-    # QLF1B and QLFB read side: the type-free ones (the rows name no term type: listed once, not once per type)
-    (LK.hashStreamContent, Tuple{LK.IOSTREAM}, false),
-    (LK.fileContentHash, Tuple{String}, false),
-    (LK.Qgetc, Tuple{LK.IOSTREAM}, false),
-    (LK.zigzag_decode, Tuple{UInt64}, false),
-    (LK.qlfGetInt64, Tuple{LK.IOSTREAM}, false),
-    (LK.qlfGetInt32, Tuple{LK.IOSTREAM}, false),
-    (LK.qlfGetStringW, Tuple{LK.IOSTREAM}, false),
-    (LK.qlfGetUInt32, Tuple{LK.IOSTREAM}, false),
-    (LK.qlfGetDouble, Tuple{LK.IOSTREAM}, false),
-    (LK.PL_qlf_get_int64, Tuple{LK.IOSTREAM}, false),
-    (LK.PL_qlf_get_int32, Tuple{LK.IOSTREAM}, false),
-    (LK.PL_qlf_get_uint32, Tuple{LK.IOSTREAM}, false),
-    (LK.PL_qlf_put_uint32, Tuple{UInt32, LK.IOSTREAM}, false),
-    (LK.PL_qlf_get_double, Tuple{LK.IOSTREAM}, false),
-    # QLF2A — pl-qlf.c class A, the type-free ones: the state file's primitives, the label states, the hook of the identifier map
-    (LK.qlfGet4BytesInt, Tuple{LK.IOSTREAM}, false),
-    (LK.qlfPut4BytesInt, Tuple{Int32, LK.IOSTREAM}, false),
-    (LK.qlfPutUInt32, Tuple{UInt32, LK.IOSTREAM}, false),
-    (LK.qlfPutString, Tuple{String, UInt, LK.IOSTREAM}, false),
-    (LK.qlfPutString, Tuple{Vector{UInt8}, UInt, LK.IOSTREAM}, false),
-    (LK.qlfPutStringW, Tuple{Vector{UInt32}, UInt, LK.IOSTREAM}, false),
-    (LK.getMagicString, Tuple{LK.IOSTREAM, Vector{UInt8}, Int}, false),
-    (LK.putMagic, Tuple{String, LK.IOSTREAM}, false),
-    (LK.putMagic, Tuple{Vector{UInt8}, LK.IOSTREAM}, false),
-    (LK._qlf_cbytes, Tuple{String}, false),
-    (LK._qlf_cbytes, Tuple{Vector{UInt8}}, false),
-    (LK.freeMapping, Tuple{UInt64, UInt64}, false),
-    (LK.init_rlabels, Tuple{LK.vm_rlabel_state}, false),
-    (LK.exit_rlabels, Tuple{LK.vm_rlabel_state}, false),
-    (LK.push_rlabel, Tuple{LK.vm_rlabel_state, UInt32, Int}, false),
-    (LK.init_wlabels, Tuple{LK.vm_wlabel_state}, false),
-    (LK.exit_wlabels, Tuple{LK.vm_wlabel_state}, false),
     # LEFTROWS11 — the stream-reference writer
     (LK.write_stream_ref, Tuple{LK.IOSTREAM, LK.stream_ref, Int}, false),
     # zip archive seek (the NULL method), LEFTROWS3 cleanupForeign (its AllocCheck flag stays true), LEFTROWS7 the directory cache keys, LEFTROWS16 getVarFromStream
