@@ -716,7 +716,7 @@ function pl_qlf_open1_va(
     _qlf_refused(T, "\$qlf_open", 1)
 end
 
-# PORT: pl-qlf.c $qlf_close as pl_qlf_close0_va
+# PORT: pl-qlf.c qlf_close as pl_qlf_close0_va
 # (PRED_IMPL("$qlf_close", 0, qlf_close, 0)) — pl-qlf.c:4250-4258
 # DIVERGES: the NULL state's branch only (it succeeds), as `$import_wic`'s: `LD->qlf.write_state` is NULL here (LD2), so `qlfClose` is not reached.
 "`'\$qlf_close'` (pl-qlf.c): close the state file being written; with no state, true."
@@ -734,7 +734,7 @@ function pl_open_wic2_va(
     _qlf_refused(T, "\$open_wic", 2)
 end
 
-# PORT: pl-qlf.c $close_wic as pl_close_wic0_va
+# PORT: pl-qlf.c close_wic as pl_close_wic0_va
 # (PRED_IMPL("$close_wic", 0, close_wic, 0)) — pl-qlf.c:4360-4374
 # DIVERGES: the NULL state's branch only (it fails): `LD->qlf.write_state` is NULL here (LD2), so `writeWicTrailer` is not reached.
 "`'\$close_wic'` (pl-qlf.c): end the state being written; with no state, false."
@@ -744,7 +744,7 @@ function pl_close_wic0_va(
     return FFALSE
 end
 
-# PORT: pl-qlf.c $map_id as pl_map_id2_va
+# PORT: pl-qlf.c map_id as pl_map_id2_va
 # (PRED_IMPL("$map_id", 2, map_id, 0)) — pl-qlf.c:4422-4460
 # DIVERGES: the NULL state's branch only (a permission error `map` `identifier` on A1): `LD->qlf.write_state` is NULL here (LD2), so
 # `get_id`, the identifier map and `freeMapping`'s table are not reached.
@@ -755,7 +755,7 @@ function pl_map_id2_va(
     return PL_permission_error(ld, "map", "identifier", PL__t0) ? FTRUE : FFALSE
 end
 
-# PORT: pl-qlf.c $unmap_id as pl_unmap_id1_va
+# PORT: pl-qlf.c unmap_id as pl_unmap_id1_va
 # (PRED_IMPL("$unmap_id", 1, unmap_id, 0)) — pl-qlf.c:4461-4477
 # DIVERGES: the NULL state's branch only (it succeeds): `LD->qlf.write_state` is NULL here (LD2), so `get_id` and `deleteHTable` are not reached.
 "`'\$unmap_id'(+From)` (pl-qlf.c): remove a mapping while a state is written; with no state, true."
