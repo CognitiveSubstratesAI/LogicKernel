@@ -48,6 +48,10 @@
 # RECB: the rest of the functions that stand on those — `addUnalignedBuf`, `addFloat`, `addAtom`, `addFunctor` (the external form's
 # `compile_info.external`), `fetchOpCode` (`copy_info.version_map`), `is_external`, `PL_erase_external`, `freeRecord`,
 # `unallocRecordRef`, `unallocRecordList` and `free_recordlist_symbol` (`cleanupRecords` calls it). Tested in test/db/test_recb.jl.
+# LEFT of class B, each for its callee: `PL_record_external`, `fast_write` and `fast_term_serialized` call `compile_external_record`
+# (a second `compile_term_to_heap` writing the `PL_TYPE_EXT_*` forms, with the strings and big numbers inline: the kernel's records keep
+# those in `values`); `PL_recorded_external` and `fast_read` call `copy_record` over the `PL_TYPE_EXT_*` opcodes, which the kernel's
+# `copy_record` does not read (and `fast_read`/`fast_write` a stream, `Sgetc`/`Sfwrite`, `PL_get_stream`).
 #
 # ATTRIBUTED VARIABLES (AV6, as upstream's `O_ATTVAR` cases): `PL_TYPE_ATTVAR` records an attributed
 # variable as a numbered variable followed by its attribute list, so findall/3 and bagof/3 give back
