@@ -2214,3 +2214,82 @@ function Sgetw(s::IOSTREAM)::Int32
     end
     return reinterpret(Int32, q)[1]
 end
+
+# ── STREAM2: the standard streams' helpers and the mode of a new file (pl-stream.c) ─────────────
+
+# PORT: SWI-Stream.h SIO_LINESIZE
+"The default size of the buffer `Sgets` reads a line into (SWI-Stream.h)."
+const SIO_LINESIZE = 1024
+
+# PORT: pl-stream.c Slinesize
+# DIVERGES: a reference to the integer (upstream's global `int`), so `Sgets` reads what it holds.
+"The size of the buffer `Sgets` reads a line into (pl-stream.c)."
+const Slinesize = Ref{Int}(SIO_LINESIZE)
+
+# PORT: pl-stream.c Sgets
+# DIVERGES: the process-global `Sinput` is the argument `sinput` (the kernel's standard streams belong to an engine,
+# src/os/pl-file.jl); `buf` is a byte vector of `Slinesize[]` bytes at least, as for `Sfgets`.
+"Read a line of `sinput` into `buf`, its newline replaced by a 0 byte: `buf`, or `nothing` at end of file (pl-stream.c)."
+function Sgets(buf::Vector{UInt8}, sinput::IOSTREAM)::Union{Nothing, Vector{UInt8}}
+    s = Sfgets(buf, Slinesize[], sinput)
+    if s !== nothing                            # delete trailing \n
+        for q in 1:Slinesize[]
+            if s[q] == UInt8('\n')
+                s[q] = 0x00
+                break
+            end
+        end
+    end
+    return s
+end
+
+# PORT: pl-stream.c Sputs
+# DIVERGES: the process-global `Soutput` is the argument `soutput` (see `Sgets`); `q` is a byte vector read to its
+# first 0 byte, or a `String`, as `Sfputs` takes it.
+"Write the C string `q` to `soutput`: 0, or -1 (EOF) on error (pl-stream.c)."
+function Sputs(
+    q::Q, soutput::IOSTREAM
+)::Int where {Q <: Union{AbstractVector{UInt8}, String}}
+    return Sfputs(q, soutput)
+end
+
+# PORT: pl-stream.c Sreset
+# DIVERGES: the process-global `Sinput`, `Soutput` and `Serror` are the arguments (see `Sgets`), `nothing` for a
+# NULL one.
+"Empty the buffers of the standard streams that are open: input is dropped, output too, unwritten (pl-stream.c)."
+function Sreset(
+    sinput::Union{Nothing, IOSTREAM}, soutput::Union{Nothing, IOSTREAM},
+    serror::Union{Nothing, IOSTREAM}
+)::Nothing
+    s = sinput
+    if s !== nothing && s.magic == SIO_MAGIC
+        s.bufp = s.limitp = s.buffer
+    end
+    s = soutput
+    if s !== nothing && s.magic == SIO_MAGIC
+        s.bufp = s.buffer
+    end
+    s = serror
+    if s !== nothing && s.magic == SIO_MAGIC
+        s.bufp = s.buffer
+    end
+    return nothing
+end
+
+# PORT: pl-stream.c get_mode
+# DIVERGES: the result is `(ok, mode)` where upstream writes `*mp` (0 on failure, where upstream leaves it alone); `s`
+# is a `String`, read by its first character at each of the three steps because the C loop does not advance `s`
+# (the three digits of `mOOO` are not read apart: the same character is read three times).
+"The octal mode `OOO` of a file's open mode `mOOO`: `(true, mode)`, or `(false, 0)` (pl-stream.c)."
+function get_mode(s::String)::Tuple{Bool, Int}
+    m = 0
+    c = isempty(s) ? '\0' : s[1]
+    for n in 0:2
+        if '0' <= c <= '7'
+            m = (m << 3) + Int(c) - Int('0')
+        else
+            return (false, 0)
+        end
+    end
+    return (true, m)
+end
