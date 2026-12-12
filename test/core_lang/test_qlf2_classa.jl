@@ -54,8 +54,7 @@ _qa_in(bytes::Vector{UInt8}) = LK.Sopen_string(copy(bytes), length(bytes), "r")
 # The bytes swipl 10.1.20 wrote (evidence/QLF2A/oracle_qlf_bytes.txt, `qcompile(t)` of `p(a). q(X) :- p(X).`): the first 22 bytes are the magic line and
 # its NUL (`xxd`: 5357 492d 5072 6f6c 6f67 202e 716c 6620 6669 6c65 0a00), the last 8 are the two 4-byte big endian part marks 0x0000005a, 0x00000001.
 const _QA_QLF_MAGIC = UInt8[
-    0x53, 0x57, 0x49, 0x2d, 0x50, 0x72, 0x6f, 0x6c, 0x6f, 0x67, 0x20, 0x2e, 0x71, 0x6c,
-    0x66, 0x20,
+    0x53, 0x57, 0x49, 0x2d, 0x50, 0x72, 0x6f, 0x6c, 0x6f, 0x67, 0x20, 0x2e, 0x71, 0x6c, 0x66, 0x20,
     0x66, 0x69, 0x6c, 0x65, 0x0a, 0x00
 ]
 const _QA_QLF_TAIL = UInt8[0x00, 0x00, 0x00, 0x5a, 0x00, 0x00, 0x00, 0x01]
@@ -128,14 +127,11 @@ end
     r, _ = _qa_written(w -> LK.qlfPut4BytesInt(Int32(5), w))
     @test r === nothing
     # write and read agree
-    for v in
-        (Int32(0), Int32(1), Int32(-1), Int32(123456789), typemin(Int32), typemax(Int32))
+    for v in (Int32(0), Int32(1), Int32(-1), Int32(123456789), typemin(Int32), typemax(Int32))
         @test LK.qlfGet4BytesInt(_qa_in(put(v))) == v
     end
     # the oracle marks, written back
-    @test _qa_bytes(
-        w -> (LK.qlfPut4BytesInt(Int32(0x5a), w); LK.qlfPut4BytesInt(Int32(1), w))
-    ) ==
+    @test _qa_bytes(w -> (LK.qlfPut4BytesInt(Int32(0x5a), w); LK.qlfPut4BytesInt(Int32(1), w))) ==
         _QA_QLF_TAIL
 end
 
@@ -151,9 +147,7 @@ end
     @test put(typemax(UInt32)) == UInt8[0x7f, 0x7f, 0x7f, 0x7f, 0x8f]    # 2^32 - 1: four groups of 0x7f, then the top 4 bits
     r, _ = _qa_written(w -> LK.qlfPutUInt32(UInt32(5), w))
     @test r === nothing
-    @test _qa_bytes(
-        w -> (LK.qlfPutUInt32(UInt32(0), w); LK.qlfPutUInt32(UInt32(128), w))
-    ) ==
+    @test _qa_bytes(w -> (LK.qlfPutUInt32(UInt32(0), w); LK.qlfPutUInt32(UInt32(128), w))) ==
         UInt8[0x80, 0x00, 0x81]
 end
 
@@ -166,10 +160,8 @@ end
     @test put(UInt8[0xff, 0x01, 0x00, 0x7a], 4) == UInt8[0x88, 0xff, 0x01, 0x00, 0x7a]    # a NUL inside is written when `len` says so
     @test put(UInt8[0xff, 0x01], 2) == UInt8[0x84, 0xff, 0x01]     # byte vectors: the bytes as they are
     # STR_NOLEN: strlen(s), the bytes up to the first NUL
-    @test _qa_bytes(w -> LK.qlfPutString("abc", LK.STR_NOLEN, w)) ==
-        UInt8[0x86, 0x61, 0x62, 0x63]
-    @test _qa_bytes(w -> LK.qlfPutString("ab\0cd", LK.STR_NOLEN, w)) ==
-        UInt8[0x84, 0x61, 0x62]
+    @test _qa_bytes(w -> LK.qlfPutString("abc", LK.STR_NOLEN, w)) == UInt8[0x86, 0x61, 0x62, 0x63]
+    @test _qa_bytes(w -> LK.qlfPutString("ab\0cd", LK.STR_NOLEN, w)) == UInt8[0x84, 0x61, 0x62]
     @test _qa_bytes(w -> LK.qlfPutString(UInt8[0x41, 0x00, 0x42], LK.STR_NOLEN, w)) ==
         UInt8[0x82, 0x41]
     @test _qa_bytes(w -> LK.qlfPutString("", LK.STR_NOLEN, w)) == UInt8[0x80]
@@ -183,8 +175,7 @@ end
     put(s, len) = _qa_bytes(w -> LK.qlfPutStringW(s, UInt(len), w))
     @test put(UInt32[0x61, 0x62], 2) == UInt8[0x84, 0x61, 0x62]
     # a, U+00E9 (2 UTF-8 bytes), U+20AC (3 bytes): the count is 3 code points, not 6 bytes
-    @test put(UInt32[0x61, 0xe9, 0x20ac], 3) ==
-        UInt8[0x86, 0x61, 0xc3, 0xa9, 0xe2, 0x82, 0xac]
+    @test put(UInt32[0x61, 0xe9, 0x20ac], 3) == UInt8[0x86, 0x61, 0xc3, 0xa9, 0xe2, 0x82, 0xac]
     @test put(UInt32[0x1f600], 1) == UInt8[0x82, 0xf0, 0x9f, 0x98, 0x80]    # U+1F600: 4 bytes
     @test put(UInt32[0x61, 0x62, 0x63], 2) == UInt8[0x84, 0x61, 0x62]       # `len` code points of a longer vector
     @test put(UInt32[], 0) == UInt8[0x80]
@@ -263,9 +254,7 @@ end
     buf = zeros(UInt8, 40)
     s = _qa_in(_qa_bytes(w -> LK.putMagic("SWI-Prolog state (www.swi-prolog.org)\n", w)))
     got = LK.getMagicString(s, buf, 40)
-    @test got === buf &&
-        String(buf[1:(findfirst(==(0x00), buf) - 1)]) ==
-          "SWI-Prolog state (www.swi-prolog.org)\n"
+    @test got === buf && String(buf[1:(findfirst(==(0x00), buf) - 1)]) == "SWI-Prolog state (www.swi-prolog.org)\n"
 end
 
 @testset "hashStreamContent (pl-qlf.c:1875): FNV-1a 64 over what is left to read; 0 if the stream has an error" begin
@@ -316,16 +305,10 @@ end
 
 @testset "PRED_* and CLAUSE_* constants (pl-qlf.c:220-230): the bits of the state file" begin
     @test (
-        LK.PRED_SYSTEM, LK.PRED_HIDE_CHILDS, LK.PRED_DET, LK.PRED_MULTIFILE,
-        LK.PRED_DYNAMIC,
+        LK.PRED_SYSTEM, LK.PRED_HIDE_CHILDS, LK.PRED_DET, LK.PRED_MULTIFILE, LK.PRED_DYNAMIC,
         LK.PRED_NON_TERMINAL
     ) == UInt32.((0x01, 0x02, 0x04, 0x08, 0x10, 0x20))
-    @test (
-        LK.CLAUSE_UNIT_CLAUSE,
-        LK.CLAUSE_SSU_COMMIT,
-        LK.CLAUSE_SSU_CHOICE,
-        LK.CLAUSE_HEAD_TERMS
-    ) ==
+    @test (LK.CLAUSE_UNIT_CLAUSE, LK.CLAUSE_SSU_COMMIT, LK.CLAUSE_SSU_CHOICE, LK.CLAUSE_HEAD_TERMS) ==
         UInt32.((0x01, 0x02, 0x04, 0x08))
 end
 
@@ -356,12 +339,9 @@ end
     @test LK.clauseFlags(fact) == 0x08
     fact.flags = LK.UNIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS
     @test LK.clauseFlags(fact) == 0x0d
-    fact.flags =
-        LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS
+    fact.flags = LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS
     @test LK.clauseFlags(fact) == 0x0f
-    fact.flags = ~(
-        LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS
-    )
+    fact.flags = ~(LK.UNIT_CLAUSE | LK.SSU_COMMIT_CLAUSE | LK.SSU_CHOICE_CLAUSE | LK.CL_HEAD_TERMS)
     @test LK.clauseFlags(fact) == 0                                 # the other CL_* bits do not appear in the state file
     @test LK.clauseFlags(fact) isa UInt32
     fact.flags = f0
@@ -375,7 +355,7 @@ end
     def = LK.lookupProcedure(_rs("qa_pf"), 0, LK.MODULE_user(gd)).definition
     kernel = _qa_atom(_R, "kernel")
     user = _qa_atom(_R, "user")
-    pf(flags, cls) = (def.flags=UInt64(flags); LK.predicateFlags(def, cls))
+    pf(flags, cls) = (def.flags = UInt64(flags); LK.predicateFlags(def, cls))
     # the class `kernel`: P_LOCKED and not HIDE_CHILDS: PRED_SYSTEM; anything else PRED_SYSTEM|PRED_HIDE_CHILDS
     @test pf(LK.P_LOCKED, kernel) == LK.PRED_SYSTEM
     @test pf(LK.P_LOCKED | LK.HIDE_CHILDS, kernel) == (LK.PRED_SYSTEM | LK.PRED_HIDE_CHILDS)
@@ -394,8 +374,7 @@ end
     @test pf(LK.P_LOCKED | LK.P_DET | LK.P_DYNAMIC, user) ==
         (LK.PRED_SYSTEM | LK.PRED_DET | LK.PRED_DYNAMIC)
     @test pf(
-        LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DET | LK.P_MULTIFILE | LK.P_DYNAMIC |
-        LK.P_NON_TERMINAL, user
+        LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DET | LK.P_MULTIFILE | LK.P_DYNAMIC | LK.P_NON_TERMINAL, user
     ) == 0x3f
     @test pf(LK.P_LOCKED, user) isa UInt32
     @test pf(LK.P_LOCKED, _qa_atom(_R, "system")) == LK.PRED_SYSTEM      # not `kernel`: the bits only
@@ -421,8 +400,7 @@ end
     @test t.id == 0 && t.previous === nothing
     @test length(t.blocks) == LK.XR_BLOCKS
     @test length(t.preallocated) == 7 && all(==(0), t.preallocated)
-    @test t.blocks[1] === t.preallocated && t.blocks[2] === t.preallocated &&
-        t.blocks[3] === t.preallocated
+    @test t.blocks[1] === t.preallocated && t.blocks[2] === t.preallocated && t.blocks[3] === t.preallocated
     @test all(isnothing, t.blocks[4:end])
     t2 = LK.xr_table(t)
     @test t2.previous === t && t2.id == 0
@@ -435,24 +413,18 @@ end
     @test st.wicFile === nothing && st.mkWicFile === nothing && st.wicFd === nothing
     @test st.currentPred === nothing && st.currentSource === nothing
     @test st.idMap === nothing && st.savedXRTable === nothing && st.savedXRTableId == 0
-    @test st.source_mark_head === nothing && st.source_mark_tail === nothing &&
-        st.has_source_marks === false
+    @test st.source_mark_head === nothing && st.source_mark_tail === nothing && st.has_source_marks === false
     @test st.saved_version == 0 && st.obfuscate == 0 && st.load_nesting == 0
-    @test st.load_state === nothing && st.XR === nothing && st.invalid_wide_chars == 0 &&
-        st.parent === nothing
-    @test fieldtype(LK.wic_state{_R}, :idMap) ==
-        Union{Nothing, LK.Table{Nothing, typeof(LK.freeMapping)}}
-    @test fieldtype(LK.wic_state{_R}, :savedXRTable) ==
-        Union{Nothing, LK.Table{Nothing, Nothing}}
+    @test st.load_state === nothing && st.XR === nothing && st.invalid_wide_chars == 0 && st.parent === nothing
+    @test fieldtype(LK.wic_state{_R}, :idMap) == Union{Nothing, LK.Table{Nothing, typeof(LK.freeMapping)}}
+    @test fieldtype(LK.wic_state{_R}, :savedXRTable) == Union{Nothing, LK.Table{Nothing, Nothing}}
     # the parts a state holds
     sm = LK.source_mark(5, nothing)
     @test sm.file_index == 5 && sm.next === nothing
     pt = LK.path_translated{_R}(nothing, _qa_atom(_R, "from"), _qa_atom(_R, "to"))
-    @test sym_key(pt.from) == sym_key(_qa_atom(_R, "from")) &&
-        sym_key(pt.to) == sym_key(_qa_atom(_R, "to"))
+    @test sym_key(pt.from) == sym_key(_qa_atom(_R, "from")) && sym_key(pt.to) == sym_key(_qa_atom(_R, "to"))
     qs = LK.qlf_state{_R}("/save", "/load", true, pt, nothing)
-    @test qs.save_dir == "/save" && qs.load_dir == "/load" && qs.has_moved &&
-        qs.translated === pt
+    @test qs.save_dir == "/save" && qs.load_dir == "/load" && qs.has_moved && qs.translated === pt
     st.load_state = qs
     st.parent = LK.wic_state{_R}()
     @test st.load_state === qs && st.parent isa LK.wic_state{_R}
@@ -506,8 +478,7 @@ end
     catch e
         e
     end
-    @test err isa ErrorException &&
-        err.msg == "[FATAL ERROR: bar.qlf: QLF format error at index = 0 (x.c:9)]"
+    @test err isa ErrorException && err.msg == "[FATAL ERROR: bar.qlf: QLF format error at index = 0 (x.c:9)]"
     LK.Sclose(s)
 end
 
@@ -515,21 +486,16 @@ end
     gd, _ = _qa_db(_R)
     def = LK.lookupProcedure(_qa_atom(_R, "qa_cp"), 0, LK.MODULE_user(gd)).definition
     st = LK.wic_state{_R}()
-    r, bytes = _qa_written(w -> (st.wicFd=w; st.currentPred=def; LK.closePredicateWic(st)))
+    r, bytes = _qa_written(w -> (st.wicFd = w; st.currentPred = def; LK.closePredicateWic(st)))
     @test r === nothing
     @test bytes == UInt8[UInt8('X')]
     @test st.currentPred === nothing
     # no current predicate: no byte
-    r, bytes = _qa_written(w -> (st.wicFd=w; LK.closePredicateWic(st)))
+    r, bytes = _qa_written(w -> (st.wicFd = w; LK.closePredicateWic(st)))
     @test r === nothing && isempty(bytes)
     # closing twice writes one X
     @test _qa_bytes(
-        w -> (
-            st.wicFd=w;
-            st.currentPred=def;
-            LK.closePredicateWic(st);
-            LK.closePredicateWic(st)
-        )
+        w -> (st.wicFd = w; st.currentPred = def; LK.closePredicateWic(st); LK.closePredicateWic(st))
     ) == UInt8[0x58]
 end
 
@@ -598,8 +564,7 @@ end
     @test [l.offset for l in st2.buf] == [10, 20, 30]
     LK.push_rlabel(st2, UInt32(3), 99)
     LK.push_rlabel(st2, UInt32(1), 98)
-    @test [(l.id, l.offset) for l in st2.buf] ==
-        [(3, 99), (2, 10), (2, 20), (2, 30), (1, 98)]
+    @test [(l.id, l.offset) for l in st2.buf] == [(3, 99), (2, 10), (2, 20), (2, 30), (1, 98)]
     @test LK.push_rlabel(st2, UInt32(4), 1) === nothing
 
     # init_rlabels and exit_rlabels empty the buffer
@@ -648,9 +613,7 @@ end
 "A term reference holding `name(args...)` built from the term references `args`."
 function _qa_cons(ld::LK.PL_local_data{T}, name::String, args::LK.term_t...) where {T}
     h = LK.PL_new_term_ref(ld)
-    fd = LK.lookupFunctorDef(
-        ld.functors, LK._atom_word!(ld, _qa_atom(T, name)), length(args)
-    )
+    fd = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _qa_atom(T, name)), length(args))
     LK.PL_cons_functor(ld, h, fd, args...)
     return h
 end
@@ -660,8 +623,7 @@ end
     gd, ld = db.gd, db.ld
     # an atom
     got = LK.get_id(gd, ld, _qa_tref(ld, "foo"))
-    @test got !== nothing && !(got isa Tuple) &&
-        sym_key(got) == sym_key(_qa_atom(_R, "foo"))
+    @test got !== nothing && !(got isa Tuple) && sym_key(got) == sym_key(_qa_atom(_R, "foo"))
     # a compound f(a): the functor (name, arity)
     got = LK.get_id(gd, ld, _qa_cons(ld, "f", _qa_tref(ld, "a")))
     @test got isa Tuple && sym_key(got[1]) == sym_key(_qa_atom(_R, "f")) && got[2] == 1
