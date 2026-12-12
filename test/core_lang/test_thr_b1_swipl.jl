@@ -31,6 +31,8 @@ _err(formal, where, msg) = _rf("error", formal, _rf("context", where, msg))
 
 # a booted database with the rows' clauses, its engine attached to the calling task as the main thread, with an open foreign frame
 #   t16_count(0).  t16_count(N) :- N > 0, M is N-1, t16_count(M).
+#   t16_p(1).  t16_p(2).  t16_p(3).  t16_nop.   t16_retry :- t16_p(_), t16_nop, fail.
+#   (t16_retry's inferences: three calls and two clause retries of t16_p; the call of t16_nop after a retry is a poll)
 function _gd_ld()
     db = _RDB()
     gd, ld = db.gd, db.ld
@@ -162,6 +164,14 @@ function _gd_ld()
             _rf("t16_count", _rv(2))
         )
     )
+    for k in 1:3
+        _radd!(db, _rf("t16_p", _rg(k)))
+    end
+    _radd!(db, _rs("t16_nop"))
+    _radd!(
+        db, _rs("t16_retry"),
+        _rconj(_rf("t16_p", _rv(1)), _rs("t16_nop"), _rs("fail"))
+    )
     ld.GD = gd
     LK.TLD_set_LD(ld)
     LK.PL_open_foreign_frame(ld)
@@ -204,12 +214,13 @@ function _holds(gd, ld, name::String)::Bool
 end
 
 # the same, with `alerted` cleared AFTER the query is opened (PL_open_query ends in updateAlerted): the lost update of another thread's
-# read-modify-write, inside the run; the loop is t16_count(n)
+# read-modify-write, inside the run; the goal is t16_count(n) (n >= 0) or t16_retry (n < 0)
 function _run_lost(gd, ld, n::Int)::Bool
-    proc = LK.lookupProcedure(_rs("t16_count"), 1, LK.MODULE_user(gd))
+    name, arity = n >= 0 ? ("t16_count", 1) : ("t16_retry", 0)
+    proc = LK.lookupProcedure(_rs(name), arity, LK.MODULE_user(gd))
     fid = LK.PL_open_foreign_frame(ld)
-    args = LK.PL_new_term_refs(ld, 1)
-    LK.putSlotValue!(ld, args + 1, _rg(n))
+    args = LK.PL_new_term_refs(ld, max(arity, 1))
+    arity == 1 && LK.putSlotValue!(ld, args + 1, _rg(n))
     qid = LK.PL_open_query(
         gd, ld, nothing, LK.PL_Q_NORMAL | LK.PL_Q_EXT_STATUS, proc, args
     )
@@ -329,6 +340,25 @@ end
     @test _run_lost(gd, ld, 20)
     @test ld.statistics.inferences < 16384 && LK.is_signalled(ld)
     @test LK.PL_handle_signals(ld) == 1 && !LK.is_signalled(ld)
+end
+
+@testset "THR-B1 b16 (sweep): the crossing of 2^14 on a call or on a clause retry both serve a lost signal (src/pl-wam.jl)" begin
+    gd, ld = _gd_ld()
+    # t16_retry runs 3 calls and 2 retries of t16_p, each retry followed by a call of t16_nop (a poll): started k inferences below the
+    # multiple, the crossing falls on a call for some k and on a retry for others, and the poll after it serves the signal either way
+    for k in 1:6
+        name = "b16_k$k"
+        ok, _ = _call(
+            ld, LK.pl_thread_signal2_va, _rs("main"),
+            _rf("thread_send_message", _rs("main"), _rs(name))
+        )
+        @test ok
+        ld.statistics.inferences = 16384 - k
+        @test !_run_lost(gd, ld, -1)                        # t16_retry fails after its alternatives
+        ok, _ = _call(ld, LK.pl_thread_peek_message2_va, _rs("main"), _rs(name))
+        @test ok                                            # the goal ran: the safepoint put the lost bit back
+        @test LK.PL_handle_signals(ld) == 1 && !LK.is_signalled(ld)
+    end
 end
 
 @testset "THR-B1 b17: exitPrologThreads! marks the finished threads and leaves the running one (pl-thread.c:1161-)" begin
