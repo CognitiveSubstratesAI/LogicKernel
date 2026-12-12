@@ -21,6 +21,15 @@
 # (debugmode, setOccursCheck) and the seven body unification sites that read it; killed by the inf_su*/so*/sv*/sd* rows. Every
 # slow path calls =/2 (a foreign predicate) and every fast path is the inline unify: each mutant ends with a verdict. TARGETS
 # add the ten test files that store `occurs_check` directly and then run `updateAlerted` (TOCC).
+# Piece D (VMID3, m38-m51): the profiler hooks of the VM (VMID1; pl-wam.c updateAlerted newChoice, pl-vmi.c depart_or_retry_continue
+# depart_alerted exit_continue exit_det_error exit_watched exit_profile I_EXITQUERY S_VIRGIN i_metacall_common b_failed, swipl-devel
+# 18168e629eab). Killed by the p_m*/p_after rows of test_vmiplan1_swipl.jl's `_VP_*` testset (evidence/VMID2: program, driver,
+# swipl 10.1.20 output). TARGETS (D-0238): only a test that sets `ld.profile.active` runs the mutated branches with an effect: the
+# test file itself and test_prof_swipl.jl (it sets `ld.profile.active` by hand); every other file runs these labels with the profiler
+# inactive, where each mutant is the identity (the mutated line is under `Profile()` or ALERT_PROFILE). The KILL names are the
+# EXPECTED killing cases (a prediction from reading the program, not a run). Left out: call_internal_det_foreign's `!LD->profile.active`
+# test (no profiled case calls a `$`-named foreign predicate), PL_open_query's top-frame profCall (it shows only as the
+# `$c_call_prolog` caller entries; a candidate for the first battery read).
 # TARGETS (audit D-0238): every test file that runs the mutated code with the flag false (it sets `vmi_builtin`, calls debug/0,
 # sets the `debug` flag or calls `debugmode`) or, for m01/m12, with it true over clauses holding ==/arg/3 goals.
 TS = ["test/core_lang/test_vmiplan1_swipl.jl"]
@@ -48,7 +57,8 @@ TOCC = [
 OFF = TS + TFLAG
 ON = TS + TFLAG + TBODY
 SU = TS + TFLAG + TBODY + TOCC
-TARGETS = TS + TFLAG + TBODY + TOCC   # the baseline's (mutate_ci.py plan reads TARGETS)
+PT = TS + ["test/core_lang/test_prof_swipl.jl"]   # piece D: the files that start the profiler
+TARGETS = TS + TFLAG + TBODY + TOCC + PT[1:]   # the baseline's (mutate_ci.py plan reads TARGETS)
 W = "src/pl-wam.jl"
 SUF = "if _slow_unify(ld)                              # if ( LD->slow_unify ): the cached field\n"
 ARGPS = "        ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)\n"
@@ -208,4 +218,46 @@ MUTANTS = [
          file="src/pl-trace.jl", targets=SU,
          old="        ld.debugstatus_debugging = doit                     # debugstatus.debugging = doit\n        updateAlerted(ld)\n",
          new="        ld.debugstatus_debugging = doit                     # debugstatus.debugging = doit\n"),
+    dict(id='VMIPLAN1-m38 updateAlerted: ALERT_PROFILE never set, no depart_alerted for a profiled run (KILL every profiled p_m* row)', file=W, targets=PT,
+             old='    ld.profile.active != PROF_INACTIVE && (mask |= ALERT_PROFILE)   # if ( ld->profile.active ) mask |= ALERT_PROFILE;\n',
+             new=''),
+    dict(id='VMIPLAN1-m39 depart_or_retry_continue: the alert mask lacks ALERT_PROFILE (KILL every profiled p_m* row)', file=W, targets=PT,
+             old='(ALERT_SIGNAL | ALERT_PROFILE | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)',
+             new='(ALERT_SIGNAL | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)'),
+    dict(id='VMIPLAN1-m40 depart_alerted: no profCall, the frame gets no node (KILL every profiled p_m* row)', file=W, targets=PT,
+             old='    if ld.profile.active != PROF_INACTIVE           # Profile(FR->prof_node = profCall(DEF));\n        ld.frames[FR].prof_node = profCall(ld, DEF)\n    end\n',
+             new=''),
+    dict(id='VMIPLAN1-m41 exit_continue: never goes to exit_profile, exits are not counted (KILL p_m2 classic/true, p_m1, p_m3, p_m4)', file=W, targets=PT,
+             old='        @goto exit_profile                          # VMH_GOTO(exit_profile);\n',
+             new='        @goto next_instruction\n'),
+    dict(id="VMIPLAN1-m42 exit_det_error: goes to next_instruction, not exit_profile (KILL p_m6 classic/true: p_dd's exits)", file=W, targets=PT,
+             old='    @goto exit_profile                              # VMH_GOTO(exit_profile)\n',
+             new='    @goto next_instruction\n'),
+    dict(id='VMIPLAN1-m43 exit_profile: no profResumeParent, only the jump (KILL p_m2, p_m6 and every exit row)', file=W, targets=PT,
+             old='    @label exit_profile\n    if ld.profile.active != PROF_INACTIVE           # Profile(profResumeParent(FR->prof_node));\n        profResumeParent(ld, ld.frames[FR].prof_node)\n    end\n',
+             new='    @label exit_profile\n'),
+    dict(id="VMIPLAN1-m44 exit_watched: no profResumeParent before frameFinished (KILL p_m7 classic/true: setup_call_cleanup's exit)", file=W, targets=PT,
+             old='    if ld.profile.active != PROF_INACTIVE           # Profile(profResumeParent(FR->prof_node));\n        profResumeParent(ld, ld.frames[FR].prof_node)\n    end\n    @SAVE_REGISTERS(QID)\n    frameFinished(ld, ew_leave, FINISH_EXIT)',
+             new='    @SAVE_REGISTERS(QID)\n    frameFinished(ld, ew_leave, FINISH_EXIT)'),
+    dict(id="VMIPLAN1-m45 I_EXITQUERY: the parent's node is ignored, always resumes NULL (KILL p_m8 classic/true: the nested query's resume of with_output_to's node)", file=W, targets=PT,
+             old='            profResumeParent(ld, ld.frames[eq_parent].prof_node)   # profResumeParent(parent->prof_node);',
+             new='            profResumeParent(ld, 0)   # profResumeParent(parent->prof_node);'),
+    dict(id='VMIPLAN1-m46 I_EXITQUERY: no profiler block at all (KILL p_m8 classic/true)', file=W, targets=PT,
+             old='    if ld.profile.active != PROF_INACTIVE           # #ifdef O_PROFILE  if ( LD->profile.active )\n        eq_parent',
+             new='    if false\n        eq_parent'),
+    dict(id="VMIPLAN1-m47 newChoice: the choice point stores node 0, not LD->profile.current (KILL p_m1 classic/true: profFail's Redos)", file=W, targets=PT,
+             old='    c.prof_node = ld.profile.current            # ch->prof_node = LD->profile.current (O_PROFILE)',
+             new='    c.prof_node = 0'),
+    dict(id='VMIPLAN1-m48 deep_backtrack: profFail dropped, a redo is not counted (KILL p_m1, p_m4, p_m6 classic/true: Redos)', file=W, targets=PT,
+             old='        if ld.profile.active != PROF_INACTIVE       # Profile(profFail(BFR->prof_node));\n            profFail(ld, db_c.prof_node)\n        end\n',
+             new='        nothing\n'),
+    dict(id="VMIPLAN1-m49 i_metacall_clause: the clause frame stores node 0, not the caller's (KILL p_m4 classic/true: call/1 of a conjunction)", file=W, targets=PT,
+             old='    mc_f2.prof_node = ld.frames[FR].prof_node       # NFR->prof_node = FR->prof_node (O_PROFILE; VMID1, swipl-devel 18168e629eab)',
+             new='    mc_f2.prof_node = 0'),
+    dict(id='VMIPLAN1-m50 depart_or_retry_continue: FR->prof_node not cleared, a reused frame keeps a stale node (KILL p_after: an unprofiled first-time import over the data of the run before; possibly p_m5)', file=W, targets=PT,
+             old='    ld.frames[FR].prof_node = 0                     # FR->prof_node = NULL (O_PROFILE; VMID1)\n',
+             new=''),
+    dict(id="VMIPLAN1-m51 S_VIRGIN: profSetHandle dropped, the import's node keeps the unresolved handle (KILL p_m5 classic: user to pm import resolved at the first call)", file=W, targets=PT,
+             old='        if ld.frames[FR].prof_node != 0             # #ifdef O_PROFILE  if ( FR->prof_node )\n            profSetHandle(prof_node_at(ld, ld.frames[FR].prof_node)::call_node{T}, DEF)   # profSetHandle(FR->prof_node, DEF);\n        end\n',
+             new=''),
 ]
