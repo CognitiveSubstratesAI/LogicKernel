@@ -24,16 +24,18 @@
 #   * `zipper_open_new_file_in_zip/4` and `'$rc_handle'/1` are the two exceptions, see DIVERGES 2 and 3.
 # Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
 # `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease` (102-224: they work on
-# a `zipper` struct and its mutex), the blob hooks `write_zipper` ... `load_zipper` (452-555), `unify_zipper`
-# (557-565), the entry streams `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zget_time`
+# a `zipper` struct and its mutex), the entry streams `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zget_time`
 # (858-875), the mapping `map_file`, `unmap_file` (1207-1322) and `zip_close_archive` (1414-1421): none is
-# called before a zipper exists. Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); `load_zipper`, `save_zipper`
-# (the blob's PL_save/PL_load hooks: no saved states), `unmap_file` (munmap) stay out. The queue's `zip_file_info_` and `zip_close_` are the
+# called before a zipper exists. Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); `unmap_file` (munmap) stays out. The queue's `zip_file_info_` and `zip_close_` are the
 # predicate names of `zip_file_info` and `zip_close` (`pl_zip_file_info3_va`, `pl_zip_close2_va`).
 # ZIP2 ported the pieces that call no minizip function: minizip's file functions (`zopen64_file` ... `zclone_mem`, pl-zip.c
 # 235-449: the callbacks `unzOpen2_64` and `zipOpen2_64` are handed, over a file, a Prolog stream and a memory region), `zset_time`
 # (842-856), `zipper_file` and `initZip` (1467-1482). The tables `zfile_functions`, `zstream_functions` and `zmem_functions` that
 # hand them to minizip wait for the minizip structs (`zlib_filefunc64_def`).
+# ZIPB ported the blob of the archive, as far as it needs no lock and no minizip call: `write_zipper`, `acquire_zipper`, `save_zipper`,
+# `load_zipper` (the hooks of `zipper_blob`, each with the zipper as the argument: `PL_blob_t` has no hook slots) and `unify_zipper` (with
+# a registry of zippers as the argument, see there). `zacquire` and `zrelease` wait for `zown` and `zdisown` (the locks), `zip_close_archive`
+# for `close_zipper` (zipClose, unzClose, munmap).
 #
 # DIVERGES (file-wide):
 #   1. NO ZIPPER BLOB: `zipper` holds `path` only and `get_zipper` can never return one (upstream: a pointer to
@@ -71,12 +73,17 @@ const RC_TRUNC = Int(0x08)
 const RC_RDWR = RC_RDONLY | RC_WRONLY
 
 # PORT: pl-zip.h zipper
-# DIVERGES: the field `path` only; the rest (`symbol`, `writer`, `reader`, `input`, `input_type`, `state`, `flags`, `owner`,
-# `lock_count`, `mapped_file`, `lock`) belongs to minizip and the locks (see the file header, 1). Nothing makes a value.
-"A zipper (pl-zip.h `struct zipper`): the zip archive a `<zipper>(Address)` blob names; here its path."
+# DIVERGES: the fields `path` and `symbol` (0: none) are upstream's; `serial` is the zipper's number in a registry of zippers, the payload
+# of its blob and what stands for the pointer `%p` prints (ZIPB, see `unify_zipper`); the rest (`writer`, `reader`, `input`, `input_type`,
+# `state`, `flags`, `owner`, `lock_count`, `mapped_file`, `lock`) belongs to minizip and the locks (see the file header, 1). Nothing
+# makes a value but the tests.
+"A zipper (pl-zip.h `struct zipper`): the zip archive a `<zipper>(Address)` blob names; here its path, blob atom word and registry number."
 mutable struct zipper
     path::Union{Nothing, String}
+    symbol::UInt64                              # <zipper>(address) blob; 0: none yet
+    serial::Int                                 # the number in a registry of zippers; 0: none yet
 end
+zipper(path::Union{Nothing, String}) = zipper(path, UInt64(0), 0)
 zipper() = zipper(nothing)
 
 # PORT: pl-zip.c zipper_blob
@@ -621,6 +628,77 @@ end
 "The path of the archive of the zipper `z`, or `nothing` (pl-zip.c)."
 function zipper_file(z::zipper)::Union{Nothing, String}
     return z.path
+end
+
+# ── ARCHIVE BLOB (pl-zip.c) ──────────────────────────────────────────────────────────────────────
+
+# ORIGINAL: the payload of a zipper blob (upstream: the zipper's address, `PL_BLOB_NOCOPY` data), as `_trie_bytes`.
+"The 8 bytes of a zipper blob: the zipper's number in a registry of zippers, little-endian."
+_zipper_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))
+
+# ORIGINAL: the text `%p` makes of the zipper's address: its registry number in hexadecimal (a zipper has no address here).
+"The pointer text of the zipper `z`: `0x` and its registry number in hexadecimal."
+_zipper_pointer(z::zipper)::String = "0x" * string(z.serial; base = 16)
+
+# PORT: pl-zip.c write_zipper
+# DIVERGES: the zipper is the argument (upstream: `PL_blob_data(aref, NULL, NULL)`, the blob's hook slot `write` has no twin in `PL_blob_t`);
+# `%p` is `_zipper_pointer`; the flags are not read (upstream does not read them either); `Sfputs` for `Sfprintf`.
+"Write the zipper `z` as `<zipper>(Pointer)` on the stream `s`: true (pl-zip.c)."
+function write_zipper(s::IOSTREAM, z::zipper, flags::Int)::Bool
+    Sfputs("<zipper>(" * _zipper_pointer(z) * ")", s)
+    return true
+end
+
+# PORT: pl-zip.c acquire_zipper
+# DIVERGES: the zipper is the argument (see `write_zipper`); called by `unify_zipper` for an atom it has just made, where upstream's
+# `lookupBlob` calls the hook.
+"A zipper blob was made: the zipper `z` remembers its atom `aref` (pl-zip.c)."
+function acquire_zipper(z::zipper, aref::UInt64)::Nothing
+    z.symbol = aref                             # ref->symbol = aref
+    return nothing
+end
+
+# PORT: pl-zip.c save_zipper
+# DIVERGES: the zipper is the argument (see `write_zipper`) and the database and local data are too (`PL_warning` is `PL_warningX`);
+# the stream `fd` is not read (upstream: `(void)fd`).
+"Saving a zipper blob (to a saved state) is refused with a warning: false (pl-zip.c)."
+function save_zipper(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, z::zipper, fd::IOSTREAM
+)::Bool where {T}
+    return PL_warningX(
+        gd, ld, "Cannot save reference to <zipper>(" * _zipper_pointer(z) * ")"
+    )
+end
+
+# PORT: pl-zip.c load_zipper
+# DIVERGES: the local data is the argument (`PL_new_atom` needs the table, upstream's `GD`); the stream `fd` is not read (`(void)fd`).
+"Loading a zipper blob (from a saved state) makes the plain atom `<zipper>` (pl-zip.c)."
+function load_zipper(ld::PL_local_data{T}, fd::IOSTREAM)::T where {T}
+    return PL_new_atom_nchars(ld, -1, codeunits("<zipper>"))
+end
+
+# PORT: pl-zip.c unify_zipper
+# DIVERGES: the database and local data are arguments, and so is `refs`, the registry of zippers the blob's payload is the number in
+# (upstream: the blob's data is the zipper's address; a `PL_global_data` field for it must wait for `zipper` to be defined before
+# src/pl-global.jl, as `gd.undo_refs` is for `record`); a zipper without a number is put in `refs` here. `PL_unify_blob` is
+# `lookupBlob`, the blob term of its atom (`_blob_term!`) and `PL_unify_atomic`, with the `acquire` hook called for a new atom.
+"Unify the term reference `t` with the blob of the zipper `z`: its symbol when it has one, else a new blob of type `zipper` (pl-zip.c)."
+function unify_zipper(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, z::zipper, refs::Vector{zipper}
+)::Bool where {T}
+    if z.symbol != 0                            # if ( zipper->symbol )
+        a = _blob_term!(gd.atoms, gd.atom_symbols, T, z.symbol)
+        return PL_unify_atomic(ld, t, a)        #   return PL_unify_atom(t, zipper->symbol)
+    end
+    if z.serial == 0
+        push!(refs, z)
+        z.serial = length(refs)
+    end
+    bytes = _zipper_bytes(z.serial)
+    w, fresh = lookupBlob(gd.atoms, bytes, length(bytes), zipper_blob)
+    fresh && acquire_zipper(z, w)                 # the `acquire` hook of the type, run by lookupBlob upstream
+    a = _blob_term!(gd.atoms, gd.atom_symbols, T, w)
+    return PL_unify_atomic(ld, t, a)            # PL_unify_blob(t, zipper, sizeof(*zipper), &zipper_blob)
 end
 
 # PORT: pl-zip.c BeginPredDefs as PL_predicates_from_zip
