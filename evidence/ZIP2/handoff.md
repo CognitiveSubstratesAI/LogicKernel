@@ -11,23 +11,15 @@ zopen64_mem, zopen64_stream, zread_file, zread_mem, zseek64_file, zseek64_mem, z
 Each commit carries its rows in test/core_lang/test_zip2_ioapi.jl and its entries in `_manifest_zip_plain` / `_manifest_zip`
 (test/static_analysis_manifest.jl). Header of src/pl-zip.jl updated (Left-out list, DIVERGES 5 and 6).
 
-## UNCOMMITTED in the working tree (piece 5: zset_time, zipper_file, initZip) — edits made, NOT committed, NO TESTS WRITTEN
-- src/pl-zip.jl: tm_zip, zip_fileinfo (ORIGINAL markers), zset_time, zipper_file, zipper_blob, initZip! (all written)
-- src/pl-setup.jl: `initZip!(atoms)` between initTries! and initUndo! (setup:150)
-- test/static_analysis_manifest.jl: rows for zset_time, zipper_file, initZip!
-Still to do for piece 5 (next agent):
-1. Append to test/core_lang/test_zip2_ioapi.jl two testsets (the bash append was blocked by the context cap):
-   - zset_time: oracle `Libc.TmStruct(t)` (sec,min,hour,mday,month,year) for t = 0, 1e9, 1.7e9, 1.7e9+0.999 (fraction cut); other fields
-     of zip_fileinfo (dosDate, internal_fa, external_fa) stay 0; a second call overwrites; NaN leaves the entry untouched (DIVERGES in marker).
-   - zipper_file (zipper("/x/y.zip") -> "/x/y.zip", zipper() -> nothing), zipper_blob (flags PL_BLOB_NOCOPY, name "zipper"), initZip! on
-     `LK.do_init_atoms!(LK.atoms_t())` after initDBRef!/initTries!: rank chain trie -> zipper -> undo (each one lower), atom_name ==
-     lookupAtom(atoms, Vector{UInt8}(codeunits("zipper"))), second call a no-op, and `LK.setupProlog(_ZT)` has it registered.
-2. UPDATE test/db/test_clause_ref_swipl.jl (~line 559-577, the testset "initDBRef! registers the clause blob type ... record, clause, trie,
-   undo, closure ranks"): its comment says "WAITS-FOR-LINE: the zip line"; wiring initZip! changes the chain to record, clause, trie, zipper,
-   undo, closure: add `zreg = LK._blob_registration(gd.atoms, LK.zipper_blob)`, and `zreg.rank == treg.rank - 1 && ureg.rank == zreg.rank - 1`
-   (instead of `ureg.rank == treg.rank - 1`); drop the WAITS-FOR-LINE sentence; rename the testset title. Run that file on all three term types.
-3. Commit (edit and commit in separate Bash calls; avoid the words "not ported/not closed" in diff+message: the absence hook matched them).
-   Subject: ADDED: pl-zip.c zset_time, zipper_file, initZip (+ wiring in pl-setup.jl).
+## Piece 5 (zset_time, zipper_file, initZip) and its rows: COMMITTED
+- 4782384b9 code + wiring (src/pl-zip.jl, src/pl-setup.jl:150) + manifest rows.
+- b85f5dd64 two testsets appended to test/core_lang/test_zip2_ioapi.jl (zset_time vs Libc.TmStruct; zipper_file/zipper_blob/initZip! on a fresh
+  atom table and on setupProlog) and the rank chain row of test/db/test_clause_ref_swipl.jl (record, clause, trie, zipper, undo, closure).
+- next commit: tools/mutants/ZIP2.py (37 mutants, every `old` counted once), one more seek row (SEEK_SET from a moved `here`, kills ZIP2-8),
+  test/pkgtest_costs.tsv row (2.0, an estimate as THR-T5..T7's rows; unit_costs.tsv is never hand-edited).
+- Boot-count check (read, not run): no test hard-codes the booted atom count (test_atom_table.jl's 1067 is `do_init_atoms!(atoms_t())`, before
+  any blob type); test_gd_template.jl and test_constant_words.jl compare relative counts; test_record_swipl.jl only compares record > clause ranks.
+  The one new atom `zipper` is made at boot: if tools/ or docs hard-code boot_image's atom count, check it on the first run.
 
 ## Not ported / left
 - Tables zfile_functions, zstream_functions, zmem_functions (static zlib_filefunc64_def): need the minizip struct; they are data, not in the 20.
