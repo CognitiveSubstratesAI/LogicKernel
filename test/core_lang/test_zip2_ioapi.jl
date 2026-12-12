@@ -202,3 +202,89 @@ end
     @test LK.zerror_file(nothing, s) == -1
     rm(dir; recursive=true, force=true)
 end
+
+# The date of an entry: zset_time fills tm_sec .. tm_year from `localtime_r` and nothing else. The oracle is libc's own `localtime_r`, reached
+# through `Libc.TmStruct` (the same call, the same time zone), fed the truncated time (`(time_t)t` cuts the fraction toward zero).
+@testset "ZIP2: zset_time sets the date of an entry from the local time" begin
+    function date_of(info::LK.zip_fileinfo)
+        d = info.tmz_date
+        return (d.tm_sec, d.tm_min, d.tm_hour, d.tm_mday, d.tm_mon, d.tm_year)
+    end
+    oracle(t) = (tm = Base.Libc.TmStruct(trunc(t)); (tm.sec, tm.min, tm.hour, tm.mday, tm.month, tm.year))
+    for t in (0.0, 1.0e9, 1.7e9, 1.7e9 + 0.999, 86399.5, 951782400.0, 4.1e9)
+        info = LK.zip_fileinfo()
+        @test LK.zset_time(info, t) === nothing
+        @test date_of(info) == oracle(t)
+        # nothing but the date: the DOS date and both attribute words stay as they were
+        @test info.dosDate == 0 && info.internal_fa == 0 && info.external_fa == 0
+    end
+    # a fraction below one second is cut, not rounded
+    a = LK.zip_fileinfo()
+    b = LK.zip_fileinfo()
+    LK.zset_time(a, 1.7e9 + 0.999)
+    LK.zset_time(b, 1.7e9)
+    @test date_of(a) == date_of(b)
+    # a second call overwrites the first, field by field
+    info = LK.zip_fileinfo()
+    LK.zset_time(info, 1.0e9)
+    LK.zset_time(info, 1.7e9)
+    @test date_of(info) == oracle(1.7e9)
+    # the other fields of the info are not touched
+    info = LK.zip_fileinfo(LK.tm_zip(), 7, 8, 9)
+    LK.zset_time(info, 1.0e9)
+    @test info.dosDate == 7 && info.internal_fa == 8 && info.external_fa == 9
+    # a time `localtime_r` has no answer for (NaN and the x86 cast of 1e30 are both INT64_MIN, a year no `int` holds): upstream reads
+    # through the NULL; here the entry stays as it was (DIVERGES, src/pl-zip.jl). The oracle: libc answers NULL for it
+    tm = Base.Libc.TmStruct()
+    @test ccall(:localtime_r, Ptr{Base.Libc.TmStruct}, (Ref{Int}, Ref{Base.Libc.TmStruct}), typemin(Int), tm) == C_NULL
+    for t in (NaN, 1.0e30, -Inf)
+        info = LK.zip_fileinfo()
+        LK.zset_time(info, 1.0e9)
+        before = date_of(info)
+        @test LK.zset_time(info, t) === nothing
+        @test date_of(info) == before
+    end
+end
+
+@testset "ZIP2: zipper_file, zipper_blob and initZip!: the rank chain trie, zipper, undo" begin
+    # pl-zip.c: zipper_file answers the path of the archive, NULL when there is none
+    @test LK.zipper_file(LK.zipper("/x/y.zip")) == "/x/y.zip"
+    @test LK.zipper_file(LK.zipper("")) == ""
+    @test LK.zipper_file(LK.zipper()) === nothing
+    @test LK.zipper_file(LK.zipper(nothing)) === nothing
+    # pl-zip.c: `zipper_blob = { PL_BLOB_MAGIC, PL_BLOB_NOCOPY, "zipper", ... }`: no copy, not text, named `zipper`
+    @test LK.zipper_blob.name == "zipper"
+    @test LK.zipper_blob.flags == LK.PL_BLOB_NOCOPY
+    @test LK.zipper_blob.flags & LK.PL_BLOB_TEXT == 0
+    # initZip! registers the type in the table it is given, pl-setup.c's order: initDBRef, initTries, initZip, initUndo, initWrap
+    atoms = LK.do_init_atoms!(LK.atoms_t())
+    @test LK._blob_registration(atoms, LK.zipper_blob) === nothing
+    LK.initDBRef!(atoms)
+    LK.initTries!(atoms)
+    @test LK.initZip!(atoms) === nothing
+    LK.initUndo!(atoms)
+    LK.initWrap!(atoms)
+    treg = LK._blob_registration(atoms, LK.trie_blob)
+    zreg = LK._blob_registration(atoms, LK.zipper_blob)
+    ureg = LK._blob_registration(atoms, LK.undo_blob)
+    wreg = LK._blob_registration(atoms, LK.closure_blob)
+    @test treg !== nothing && zreg !== nothing && ureg !== nothing && wreg !== nothing
+    # each type registered later ranks one lower: not text, so `nontext_rank` counts down
+    @test zreg.rank == treg.rank - 1 && ureg.rank == zreg.rank - 1 && wreg.rank == ureg.rank - 1
+    @test zreg.rank < 0 && zreg.padding == 0
+    # the registration made the atom `zipper`: the one lookup finds it
+    @test zreg.atom_name == LK.lookupAtom(atoms, Vector{UInt8}(codeunits("zipper")))
+    @test zreg.atom_name != 0
+    # a second call is a no-op: no second registration, no new rank
+    n = length(atoms.types)
+    r = atoms.nontext_rank
+    @test LK.initZip!(atoms) === nothing
+    @test length(atoms.types) == n && atoms.nontext_rank == r
+    @test LK._blob_registration(atoms, LK.zipper_blob) === zreg
+    # the booted database has it registered: setupProlog calls initZip! after initTries! and before initUndo!
+    gd = LK.setupProlog(_ZT)
+    bz = LK._blob_registration(gd.atoms, LK.zipper_blob)
+    @test bz !== nothing
+    @test bz.rank == LK._blob_registration(gd.atoms, LK.trie_blob).rank - 1
+    @test LK._blob_registration(gd.atoms, LK.undo_blob).rank == bz.rank - 1
+end
