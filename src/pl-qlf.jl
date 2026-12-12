@@ -633,11 +633,13 @@ function pl_qlf_open1_va(
 end
 
 # PORT: pl-qlf.c qlf_close as pl_qlf_close0_va
-# (PRED_IMPL("$qlf_close", 0, qlf_close, 0)) — refused by name
+# (PRED_IMPL("$qlf_close", 0, qlf_close, 0)) — pl-qlf.c:4250-4258
+# DIVERGES: the NULL state's branch only (it succeeds), as `$import_wic`'s: `LD->qlf.write_state` is NULL here (LD2), so `qlfClose` is not reached.
+"`'\$qlf_close'` (pl-qlf.c): close the state file being written; with no state, true."
 function pl_qlf_close0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$qlf_close", 0)
+    return FTRUE
 end
 
 # PORT: pl-qlf.c open_wic as pl_open_wic2_va
@@ -649,27 +651,34 @@ function pl_open_wic2_va(
 end
 
 # PORT: pl-qlf.c close_wic as pl_close_wic0_va
-# (PRED_IMPL("$close_wic", 0, close_wic, 0)) — refused by name
+# (PRED_IMPL("$close_wic", 0, close_wic, 0)) — pl-qlf.c:4360-4374
+# DIVERGES: the NULL state's branch only (it fails): `LD->qlf.write_state` is NULL here (LD2), so `writeWicTrailer` is not reached.
+"`'\$close_wic'` (pl-qlf.c): end the state being written; with no state, false."
 function pl_close_wic0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$close_wic", 0)
+    return FFALSE
 end
 
 # PORT: pl-qlf.c map_id as pl_map_id2_va
-# (PRED_IMPL("$map_id", 2, map_id, 0)) — refused by name
+# (PRED_IMPL("$map_id", 2, map_id, 0)) — pl-qlf.c:4422-4460
+# DIVERGES: the NULL state's branch only (a permission error `map` `identifier` on A1): `LD->qlf.write_state` is NULL here (LD2), so
+# `get_id`, the identifier map and `freeMapping`'s table are not reached.
+"`'\$map_id'(+From, +To)` (pl-qlf.c): map an identifier while a state is written; with no state, `permission_error(map, identifier, From)`."
 function pl_map_id2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$map_id", 2)
+    return PL_permission_error(ld, "map", "identifier", PL__t0) ? FTRUE : FFALSE
 end
 
 # PORT: pl-qlf.c unmap_id as pl_unmap_id1_va
-# (PRED_IMPL("$unmap_id", 1, unmap_id, 0)) — refused by name
+# (PRED_IMPL("$unmap_id", 1, unmap_id, 0)) — pl-qlf.c:4461-4477
+# DIVERGES: the NULL state's branch only (it succeeds): `LD->qlf.write_state` is NULL here (LD2), so `get_id` and `deleteHTable` are not reached.
+"`'\$unmap_id'(+From)` (pl-qlf.c): remove a mapping while a state is written; with no state, true."
 function pl_unmap_id1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$unmap_id", 1)
+    return FTRUE
 end
 
 # ── the state file's numbers, write side, and the public stream API (pl-qlf.c:590-594, 1175-1199, 2355-2405, 4826-4921) ──────────
