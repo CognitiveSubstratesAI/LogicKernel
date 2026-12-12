@@ -14,8 +14,8 @@
 # THE COLLECTION ITSELF IS A NAMED REFUSAL (NotPortedError, step PROF1). Upstream samples with SIGPROF/SIGALRM and `setitimer`
 # (pl-prof.c:759-816 `startProfiler`, `sig_profile`), reads the thread's CPU time (`ThreadCPUTime`, `prof_thread_cpu_ns`), the
 # TSC or the OS monotonic clock for the exact modes (pl-prof.c:57-153, 274-545), and charges nodes from the VM's call, exit and
-# fail ports (`profCall`, `profExit`, `profFail`, `profResumeParent`, pl-prof.c:1600-1840, called from the VM). None of these
-# exists in this kernel, so `startProfiler`, `activateProfiler`, `'$prof_exact_ok'/1`, `'$prof_clock_cost'/1` and the foreign
+# fail ports (`profCall`, `profExit`, `profFail`, `profResumeParent`, pl-prof.c:1600-1840, called from the VM since VMID1). The
+# clocks and signals do not exist in this kernel, so `startProfiler`, `activateProfiler`, `'$prof_exact_ok'/1`, `'$prof_clock_cost'/1` and the foreign
 # API (`PL_register_profile_type`, `PL_prof_call`, `PL_prof_exit`) refuse by name; the tree stays empty unless a test builds
 # one (`new_call_node!`, ORIGINAL). `profiler/2` reports `false`, `'$profile'/4` sets its options, resets the data and refuses
 # at the start, as upstream's first statements run.
@@ -24,8 +24,10 @@
 #   1. NODE POINTERS: see src/pl-incl.jl (an `Int` index into `ld.profile.node_table`).
 #   2. NO SIGNALS: `sumProfile`'s `PL_handle_signals` has no twin; `GD->profile.thread` (which thread is profiled) has no field,
 #      the profiler being startable by none.
-#   3. `resetProfiler`'s `prof_clear_stacks` (a walk of the VM's frames clearing `fr->prof_node`) has no twin: no frame of this
-#      VM carries a profile node.
+#   3. `resetProfiler`'s `prof_clear_stacks` (a walk of the VM's frames clearing `fr->prof_node`) has no twin. Since VMID1 frames
+#      and choice points carry a node pointer (src/pl-incl.jl) and the VM charges the tree (pl-vmi.c, pl-wam.c at swipl-devel
+#      18168e629eab), but the profiler is started by no predicate, so the walk has no running query to clear; it comes with the
+#      collection (step PROF1).
 #   4. `get_def`: `get_procedure(..., GP_FIND|GP_NAMEARITY|GP_TYPE_QUIET)` is `get_procedure_namearity` (src/pl-proc.jl), which has no
 #      quiet flag; GP_TYPE_QUIET only silences the "no Name/Arity" error in upstream's get_functor (pl-proc.c:661), so `get_def`
 #      checks for `/`/2 or `//`/2 first and fails without an error, every other error (bad name, arity) is raised as upstream.

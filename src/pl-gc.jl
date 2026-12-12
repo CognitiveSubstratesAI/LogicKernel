@@ -254,7 +254,7 @@ function _grow_pool!(
         push!(
             pool,
             localFrame{T}(
-                0, ld.null_code, 0, nothing, nothing, 0, gen_t(0), 0x0, 0x0, UInt(0)
+                0, ld.null_code, 0, nothing, nothing, 0, gen_t(0), 0x0, 0x0, 0, UInt(0)
             )
         )
     end
@@ -267,7 +267,7 @@ function _grow_pool!(
         push!(
             pool,
             choice{T}(
-                0, CHP_JUMP, 0, mark(0, 0, 0), 0, ClauseChoice{T}(nothing, word(0)), 0,
+                0, CHP_JUMP, 0, mark(0, 0, 0), 0, 0, ClauseChoice{T}(nothing, word(0)), 0,
                 word(0), false
             )
         )

@@ -1891,7 +1891,7 @@ end
 # fields one at a time, and growing the stack stays the only allocating path.
 
 # The sizes of upstream's structs in words, in the default x86_64 Linux build: `O_PROFILE` is on
-# there, so `prof_node` counts although the kernel keeps no profiler, and `O_DEBUG` is off. They are
+# there, so `prof_node` counts (a field of both records since VMID1), and `O_DEBUG` is off. They are
 # derived from the structs (pl-incl.h:1815-1829, 1869-1885, 2036-2044). swipl 10.1.16 agrees on the
 # frame: `p(A) :- …, q(A, _, _)` puts `q`'s frame 8 + 2 positions above `p`'s (`A` and the frame
 # variable; the voids take no slot).
@@ -2029,8 +2029,8 @@ const FR_CLEAR_FLAGS = FR_CLEAR_NEXT | FR_CLEAR_ALWAYS
 # the clause's code and an index into it, as everywhere here. `context` (since MOD2) is the context
 # module as an INDEX into the database's module table, as `definition.module_`; it is valid only
 # while `FR_CONTEXT` is set (src/pl-wam.jl `contextModule`, `setContextModule!`), so a reused pool
-# record's stale value is never read. Not kept: `prof_node` (no profiler); it still counts in
-# `SIZEOF_LOCALFRAME`. `fctx` (NF1) is what
+# record's stale value is never read. `prof_node` (VMID1, pl-incl.h:1830 at swipl-devel 18168e629eab)
+# is a node pointer of src/pl-prof.jl: an `Int` index into `ld.profile.node_table`, 0 = NULL. `fctx` (NF1) is what
 # upstream keeps in a foreign frame's `clause` word: a non-deterministic foreign call's redo context,
 # encoded as upstream's (`REDO_INT`, `REDO_PTR`; 0 = `FR->clause == NULL`) — a field of its own,
 # because `clause` holds a clause reference (docs/architecture.md, "Non-deterministic built-ins").
@@ -2046,6 +2046,7 @@ mutable struct localFrame{T}
     generation::gen_t                       # generation of the database
     level::UInt32                           # recursion level
     flags::UInt32                           # packed long holding:
+    prof_node::Int                          # Profiling node (a node pointer; 0 = NULL)
     fctx::UInt                              # (a foreign frame's `clause` word: the redo context)
 end
 
@@ -2066,8 +2067,8 @@ end
 # resets it. `value.jump.pc` (since V9d, `C_OR`; `value.pc` before 10.1.19) is a field of its own,
 # `value_pc`: an index into the code of the frame's clause, where upstream holds an address; set by
 # `setJumpChoice!`. `trie_offset` is `value.jump.trie_offset` (TR4: the TrieOffset word a T_TRY_* choice point saves). The union's `foreign` member
-# arrives with the non-deterministic built-ins (V9). `prof_node` is not kept (no profiler) but
-# counts in `SIZEOF_CHOICE`. `unlinked` (since V9d, `*->`) marks a record `C_SOFTCUT` took out of
+# arrives with the non-deterministic built-ins (V9). `prof_node` (VMID1, pl-incl.h:1878) is a node
+# pointer as the frame's. `unlinked` (since V9d, `*->`) marks a record `C_SOFTCUT` took out of
 # the chain: upstream leaves such a choice point's struct on the local stack, unreachable, until
 # `lTop` falls below it; here the record stays in the pool as long, and the mark is what lets the
 # pools be CHECKED (below).
@@ -2078,6 +2079,7 @@ mutable struct choice{T}
     parent::Int                             # Alternative if I fail (an index; 0 = NULL)
     mark::mark                              # data mark for undo
     frame::Int                              # Frame I am related to (an index)
+    prof_node::Int                          # Profiling node (a node pointer; 0 = NULL)
     const value_clause::ClauseChoice{T}     # value.clause — Next candidate clause
     value_pc::Int                           # value.pc — where a CHP_JUMP continues (an index)
     trie_offset::word                       # value.jump.trie_offset — TrieOffset of a T_TRY_* choice (TR4)
@@ -2114,9 +2116,14 @@ const WAKEUP_KEEP_URGENT_EXCEPTION = UInt32(0x8)
 "Alert bit: a signal is pending (pl-incl.h `ALERT_SIGNAL`)."
 const ALERT_SIGNAL = Int32(0x001)
 
+# PORT: pl-incl.h ALERT_PROFILE
+"Alert bit: the profiler is active (pl-incl.h `ALERT_PROFILE`; VMID1, swipl-devel 18168e629eab)."
+const ALERT_PROFILE = Int32(0x004)
+
 # PORT: pl-incl.h ALERT_WAKEUP
-# NOT PORTED: the other `ALERT_*` bits (profiling, the debugger, buffered output, exit requests, coverage, …) — nothing here
-# sets them; `LD->alerted` carries the signal and the wakeup bits (G1-C), since TX1e the undo bit and, since P3, the two limit bits.
+# NOT PORTED: the other `ALERT_*` bits (the debugger, buffered output, exit requests, coverage, …) — nothing here
+# sets them; `LD->alerted` carries the signal and the wakeup bits (G1-C), since TX1e the undo bit, since P3 the two limit bits and
+# since VMID1 the profile bit.
 "Alert bit: the wakeup list is not empty (pl-incl.h `ALERT_WAKEUP`)."
 const ALERT_WAKEUP = Int32(0x040)
 

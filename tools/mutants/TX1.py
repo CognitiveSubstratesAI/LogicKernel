@@ -394,8 +394,8 @@ MUTANTS = [
          new="    if false && (ld.alerted & ALERT_UNDO) != 0 && UNDO_SCHEDULED(ld)  # if ( UNDO_SCHEDULED(LD) ) (TX1e; lTop is set above)\n"),
     dict(id="TX1-E4 deep_backtrack: the hook after a backtrack is off (KILL txx16 (white-box testset): the undo goals are not run at the backtrack, UNDO_SCHEDULED stays set)",
          file=PW, targets=TUNDO,
-         old="    if ld.alerted != 0 && UNDO_SCHEDULED(ld)\n        ld.lTop > db_c.base + SIZEOF_CHOICE",
-         new="    if false\n        ld.lTop > db_c.base + SIZEOF_CHOICE"),
+         old="        if UNDO_SCHEDULED(ld)\n            ld.lTop > db_c.base + SIZEOF_CHOICE",
+         new="        if false\n            ld.lTop > db_c.base + SIZEOF_CHOICE"),
     # ── the engine hooks: assert, retract and the searches ──
     dict(id="TX1-H1 visibleClause: the transaction's view is for predicates that are NOT P_TRANSACT (KILL txc04: a global clause is invisible inside the transaction, the retract finds nothing; txc22 too)",
          file=PI, targets=TDB,
