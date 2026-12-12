@@ -24,17 +24,19 @@
 #   * `zipper_open_new_file_in_zip/4` and `'$rc_handle'/1` are the two exceptions, see DIVERGES 2 and 3.
 # Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
 # `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease` (102-224: they work on
-# a `zipper` struct and its mutex), the minizip file functions `zopen64_file` ... `zclone_mem` (235-449), the
-# blob hooks `write_zipper` ... `load_zipper` (452-555), `unify_zipper` (557-565), the entry streams
-# `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zset_time`, `zget_time` (842-875), the mapping
-# `map_file`, `unmap_file` (1207-1322) and `zip_close_archive` (1414-1421), `zipper_file` (1467-1471),
-# `initZip` (1478-1482): none is
-# called before a zipper exists, except `initZip` (1478-1482), which is `initZip!` below (MUTEX4). Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); `load_zipper`, `save_zipper`
+# a `zipper` struct and its mutex), the blob hooks `write_zipper` ... `load_zipper` (452-555), `unify_zipper`
+# (557-565), the entry streams `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zget_time`
+# (858-875), the mapping `map_file`, `unmap_file` (1207-1322) and `zip_close_archive` (1414-1421): none is
+# called before a zipper exists. Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); `load_zipper`, `save_zipper`
 # (the blob's PL_save/PL_load hooks: no saved states), `unmap_file` (munmap) stay out. The queue's `zip_file_info_` and `zip_close_` are the
 # predicate names of `zip_file_info` and `zip_close` (`pl_zip_file_info3_va`, `pl_zip_close2_va`).
+# ZIP2 ported the pieces that call no minizip function: minizip's file functions (`zopen64_file` ... `zclone_mem`, pl-zip.c
+# 235-449: the callbacks `unzOpen2_64` and `zipOpen2_64` are handed, over a file, a Prolog stream and a memory region), `zset_time`
+# (842-856), `zipper_file` and `initZip` (1467-1482). The tables `zfile_functions`, `zstream_functions` and `zmem_functions` that
+# hand them to minizip wait for the minizip structs (`zlib_filefunc64_def`).
 #
 # DIVERGES (file-wide):
-#   1. NO ZIPPER BLOB: `zipper` is an empty struct that `get_zipper` can never return (upstream: a pointer to
+#   1. NO ZIPPER BLOB: `zipper` holds `path` only and `get_zipper` can never return one (upstream: a pointer to
 #      `struct zipper`). The code after a successful `get_zipper` is the named refusal at the place where the
 #      first minizip call of that predicate stands.
 #   2. `zipper_open_new_file_in_zip/4` refuses at entry: its option table (extra, comment: `OPT_STRING`; time:
@@ -45,6 +47,12 @@
 #      (the first branch of the upstream body with `GD->resources.DB == NULL`).
 #   4. NO LOCKS: `SIO_OUTPUT` is read from the stream's flags without `PL_get_stream`'s lock; a stream found by
 #      `term_stream_handle` has none to release (`PL_release_stream` calls of the error exits are no twin).
+#   5. THE MINIZIP CALLBACKS: C's `voidpf opaque` of a file function is always NULL here (`Nothing`); `uLong` and `ZPOS64_T` are
+#      `UInt64`, `int` and `long` are `Int`; a buffer is a byte vector filled from index 1; a file name a `String`; a function
+#      that sets `errno` sets libc's through `Base.Libc.errno` (`zwrite_mem`, `zseek64_mem`, `zopen64_file`).
+#   6. A MEMORY REGION is a `mem_stream` of a byte vector and offsets from 0 (upstream: three pointers); `zclone_mem` shares the
+#      vector as the struct copy shares the region, `zclose_mem` has no `free` to call (the GC), and `zseek64_mem` adds its offset
+#      to the offsets without the wrap of a pointer sum (upstream's own guard for `-1` is kept).
 
 # PORT: pl-zip.h RC_RDONLY
 "The flag of `zip_open_archive`: open for reading (pl-zip.h)."
@@ -63,9 +71,13 @@ const RC_TRUNC = Int(0x08)
 const RC_RDWR = RC_RDONLY | RC_WRONLY
 
 # PORT: pl-zip.h zipper
-# DIVERGES: an empty struct that nothing constructs (see the file header, 1).
-"A zipper (pl-zip.h `struct zipper`): the zip archive a `<zipper>(Address)` blob names. No value exists."
-struct zipper end
+# DIVERGES: the field `path` only; the rest (`symbol`, `writer`, `reader`, `input`, `input_type`, `state`, `flags`, `owner`,
+# `lock_count`, `mapped_file`, `lock`) belongs to minizip and the locks (see the file header, 1). Nothing makes a value.
+"A zipper (pl-zip.h `struct zipper`): the zip archive a `<zipper>(Address)` blob names; here its path."
+mutable struct zipper
+    path::Union{Nothing, String}
+end
+zipper() = zipper(nothing)
 
 # PORT: pl-zip.c zipper_blob
 # (pl-zip.c:545-555 at the pin: PL_BLOB_NOCOPY, name "zipper"; the release, write, acquire, save and load hooks are not slots of `PL_blob_t`)
@@ -86,6 +98,67 @@ end
 # PORT: pl-zip.c rc_strerror
 "The text of the resource error `eno`: upstream knows one (pl-zip.c)."
 rc_strerror(eno::Int)::String = "Unknown resource error"
+
+# ORIGINAL: minizip's `ZLIB_FILEFUNC_MODE_READ` (src/minizip/ioapi.h): the mode of a file function's `open` for reading.
+"The mode `open` of minizip's file functions is called with for reading (ioapi.h)."
+const ZLIB_FILEFUNC_MODE_READ = 1
+# ORIGINAL: minizip's `ZLIB_FILEFUNC_MODE_WRITE` (src/minizip/ioapi.h): the mode of a file function's `open` for writing.
+"The mode `open` of minizip's file functions is called with for writing (ioapi.h)."
+const ZLIB_FILEFUNC_MODE_WRITE = 2
+# ORIGINAL: minizip's `ZLIB_FILEFUNC_MODE_CREATE` (src/minizip/ioapi.h): the mode bit of a file function's `open` that creates the file.
+"The mode bit `open` of minizip's file functions is called with to create the file (ioapi.h)."
+const ZLIB_FILEFUNC_MODE_CREATE = 8
+
+# ── MEMORY REGION (pl-zip.c) ─────────────────────────────────────────────────────────────────────
+
+# PORT: pl-zip.c mem_stream
+# DIVERGES: the region is a byte vector and `start`, `stop` (upstream's `end`) and `here` are offsets into it from 0, as the file
+# header says (6).
+"A memory region read as a zip archive (pl-zip.c `struct mem_stream`): its bytes, and the offsets of its start, end and current position."
+mutable struct mem_stream
+    data::Vector{UInt8}
+    start::Int                                  # Start of the region
+    stop::Int                                   # End of the region
+    here::Int                                   # Current file pointer
+end
+
+# PORT: pl-zip.c zopen64_mem
+"Open the memory region `stream` for minizip's reader: positioned at its start (pl-zip.c)."
+function zopen64_mem(opaque::Nothing, stream::mem_stream, mode::Int)::mem_stream
+    @assert (mode & ZLIB_FILEFUNC_MODE_CREATE) == 0
+    stream.here = stream.start
+    return stream
+end
+
+# PORT: pl-zip.c zread_mem
+# DIVERGES: `here + size > end` is `size > end - here`: the same without the sum of a pointer and a size that may exceed the
+# region.
+"Read up to `size` bytes of the region `mem` into `buf`: the number copied (pl-zip.c)."
+function zread_mem(
+    opaque::Nothing, mem::mem_stream, buf::Vector{UInt8}, size::UInt64
+)::UInt64
+    avail = UInt64(mem.stop - mem.here)
+    ncopy = size > avail ? avail : size
+    n = Int(ncopy)
+    copyto!(buf, 1, mem.data, mem.here + 1, n)  # memcpy(buf, mem->here, copy)
+    mem.here += n
+    return ncopy
+end
+
+# PORT: pl-zip.c zwrite_mem
+"A memory region cannot be written: `errno` is `EACCES` and the answer `(uLong)-1` (pl-zip.c)."
+function zwrite_mem(
+    opaque::Nothing, stream::mem_stream, buf::Vector{UInt8}, size::UInt64
+)::UInt64
+    Base.Libc.errno(EACCES)
+    return typemax(UInt64)
+end
+
+# PORT: pl-zip.c ztell64_mem
+"The position in the region `mem` from its start (pl-zip.c)."
+function ztell64_mem(opaque::Nothing, mem::mem_stream)::UInt64
+    return UInt64(mem.here - mem.start)
+end
 
 # PORT: pl-zip.c get_zipper
 # DIVERGES: returns the zipper or `nothing` with the error raised, where upstream writes `*zipper` and returns
