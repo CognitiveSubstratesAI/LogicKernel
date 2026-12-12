@@ -18,8 +18,9 @@
 # DIVERGES, the representation: a C pointer into a buffer is an INDEX into the stream's byte vector
 # `mem` (`buffer == 0` for upstream's NULL buffer); the function table is `functions`, an enum over
 # the three function sets, and `handle` their record, where upstream holds function pointers and a
-# `void *`. NOT PORTED: locks and threads, timeouts, `tee`, filter streams (`upstream`,
-# `downstream`), locales, ENC_ANSI, ENC_UTF16* and ENC_WCHAR (refused where a stream would use
+# `void *`. NOT PORTED: locks and threads, timeouts (the field `timeout` and the filter links
+# `upstream` and `downstream` exist since STREAM2, for `Sset_timeout`; no code waits on them), `tee`,
+# filter streams, locales, ENC_ANSI, ENC_UTF16* and ENC_WCHAR (refused where a stream would use
 # them), the pending exception (`Sset_exception`), close hooks (pl-file.c's `freeStream`, the one
 # hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl), `Sfprintf`
 # and the other formatted output. Since R2's S1: the stream's `context` (an index into the
@@ -226,6 +227,7 @@ IOPOS() = IOPOS(0, 0, 0, 0, 0)
     Siofunctions
     Sstderrfunctions       # pl-file.c's: write to the stream it copies and flush it (R2 TOP1b F)
     Snullfunctions         # pl-file.c's `nullFunctions` (open_null_stream/1): write is a no-op, read is end of file
+    Sbufferfunctions       # pl-stream.c's: an output buffer that cannot grow (`Sopen_buffer`)
 end
 
 # PORT: pl-stream.c memfile
@@ -325,10 +327,15 @@ mutable struct IOSTREAM
     context::Int                        # the stream's entry in the database's stream table (0: none)
     erased::Bool                        # closed while a reference is held
     wrapped::Union{Nothing, wrappedIO}  # what wrapIO() replaced the read of (pl-file.c: `handle` is the wrappedIO)
+    timeout::Int                        # timeout (milliseconds) for read operations (-1: none); read by no code yet
+    upstream::Union{Nothing, IOSTREAM}  # stream providing our input
+    downstream::Union{Nothing, IOSTREAM} # stream providing our output
+    tty_size::Int32                     # the console's size, `(cols<<16) + rows` (`Ssetttysize`)
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
-        ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing
+        ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing,
+        -1, nothing, nothing, Int32(0)
     )
 end
 
@@ -366,6 +373,8 @@ function S_write(s::IOSTREAM, mem::Vector{UInt8}, from::Int, size::Int)::Int
     s.functions == Sstderrfunctions && h isa IOSTREAM &&
         return Swrite_stderr(h, mem, from, size)
     s.functions == Snullfunctions && return Swrite_null(mem, from, size)
+    s.functions == Sbufferfunctions && h === nothing &&
+        return Swrite_buffer(h, mem, from, size)
     return Swrite_string(s, mem, from, size)
 end
 
@@ -383,6 +392,7 @@ function S_close_wrapped(s::IOSTREAM)::Int
     s.functions == Siofunctions && h isa Sjulia_io && return Sclose_julia_io(h)
     s.functions == Sstderrfunctions && return 0                 # (`close` is NULL)
     s.functions == Snullfunctions && return Sclose_null()
+    s.functions == Sbufferfunctions && return 0                 # (`close` is NULL)
     h isa IOSTREAM && return Sclose_string(h)
     return -1
 end
@@ -2063,4 +2073,83 @@ function Scontrol_memfile(
     else
         return (-1, EINVAL)
     end
+end
+
+# ── STREAM2: buffer streams (pl-stream.c): an output stream on a fixed buffer ───────────────────
+
+# PORT: pl-stream.c Swrite_buffer
+# DIVERGES: `handle` is `nothing` (upstream ignores it), the bytes are `buf[from:from + size - 1]`.
+"A buffer stream cannot grow: every write beyond its buffer fails (pl-stream.c)."
+function Swrite_buffer(
+    handle::Nothing, buf::Vector{UInt8}, from::Int, size::Int
+)::Int
+    return -1
+end
+
+# PORT: pl-stream.c Sopen_buffer
+# DIVERGES: no static stream argument (`s`): the stream is made here, Julia's GC owns it; `buf` is a byte vector, the
+# stream's `bufp`, `limitp` and `buffer` indices into it (1-based, `limitp` is `&buf[size-1]`); `memset(s, 0)` is the
+# fields' zero (`lastc`, `timeout` included, where the constructor starts them at EOF and -1).
+"An output stream that writes into the first `size` bytes of `buf`, the last one kept for `Sclose_buffer`'s 0 byte (pl-stream.c)."
+function Sopen_buffer(buf::Vector{UInt8}, size::Int)::IOSTREAM
+    s = IOSTREAM()
+    s.lastc = 0
+    s.timeout = 0
+    s.mem = buf
+    s.bufp = 1
+    s.limitp = size
+    s.buffer = 1
+    s.flags = SIO_FBUF | SIO_OUTPUT
+    s.functions = Sbufferfunctions
+    s.encoding = ENC_UTF8
+    s.magic = SIO_MAGIC
+    return s
+end
+
+# PORT: pl-stream.c Sclose_buffer
+"Terminate the text written to a buffer stream with a 0 byte (pl-stream.c)."
+function Sclose_buffer(s::IOSTREAM)::Nothing
+    s.mem[s.bufp] = 0x00
+    s.bufp += 1
+    return nothing
+end
+
+# ── STREAM2: timeouts and the console's size (pl-stream.c) ──────────────────────────────────────
+
+# PORT: pl-stream.c Sset_timeout
+# DIVERGES: the failure's `errno` is EINVAL, as upstream sets it: the result is -1 (the filter chain is walked through
+# `upstream`, then through `downstream`, a stream whose `magic` is not SIO_MAGIC ends the walk with the failure).
+"Set the read timeout (milliseconds, -1: none) of `s` and of every stream filtering it or filtered by it: 0, or -1 (pl-stream.c)."
+function Sset_timeout(s::IOSTREAM, tmo::Int)::Int
+    us::Union{Nothing, IOSTREAM} = s
+    while us !== nothing
+        us.magic != SIO_MAGIC && return -1      # errno = EINVAL
+        us.timeout = tmo
+        us = us.upstream
+    end
+    us = s
+    while us !== nothing
+        us.magic != SIO_MAGIC && return -1      # errno = EINVAL
+        us.timeout = tmo
+        us = us.downstream
+    end
+    return 0
+end
+
+# PORT: pl-stream.c Ssetttysize
+# DIVERGES: the failure's `errno` is EINVAL, as upstream sets it: the result is -1.
+"Record the console size of `s`: `(cols << 16) + rows`; 0, or -1 for a stream that is not open (pl-stream.c)."
+function Ssetttysize(s::IOSTREAM, cols::Int16, rows::Int16)::Int
+    s.magic != SIO_MAGIC && return -1           # errno = EINVAL
+    s.tty_size = (Int32(cols) << 16) + Int32(rows)
+    return 0
+end
+
+# PORT: pl-stream.c Sgetttysize
+# DIVERGES: the result is `(rc, cols, rows)` where upstream writes `*cols` and `*rows` (both 0 on failure, where
+# upstream leaves them alone); the failure's `errno` is EINVAL, as upstream sets it.
+"The console size recorded in `s`: `(0, cols, rows)`, or `(-1, 0, 0)` for a stream that is not open (pl-stream.c)."
+function Sgetttysize(s::IOSTREAM)::Tuple{Int, Int16, Int16}
+    s.magic != SIO_MAGIC && return (-1, Int16(0), Int16(0))     # errno = EINVAL
+    return (0, (s.tty_size >> 16) % Int16, (s.tty_size & 0xffff) % Int16)
 end
