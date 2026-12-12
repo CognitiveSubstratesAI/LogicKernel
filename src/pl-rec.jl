@@ -70,12 +70,20 @@ const PL_REC_ALLOCVAR = 0x10
 "Record opcode: an indirect, its index in the record's `values` following."
 const PL_REC_VALUE = 0x40
 
+# PORT: pl-rec.c cerror
+# DIVERGES: two constants (upstream's `typedef enum`): a `@enum` here would need a manifest entry for no reader.
+"The error `compile_term_to_heap` may leave in `compile_info.error`: none (pl-rec.c `ENONE`)."
+const ENONE = 0
+"A blob that has no external form met while recording (pl-rec.c `EFAST_SERIALIZE`)."
+const EFAST_SERIALIZE = 1
+
 # PORT: pl-rec.c compile_info
 # DIVERGES: `vars` holds the variable cells' positions; an attributed variable's is two entries, its
 # saved word (`reinterpret`ed) under its NEGATED position (upstream: the word under `mkAttVarP(p)`, the
 # pointer's low bit set); `values` the indirects (see the file
 # header); `marks` is upstream's `LD->cycle.lstack` of `cycle_mark` (the functor cell's position and
-# its word). NOT KEPT: `external`, `lock`, `error`, `econtext` (no external records, no atom GC).
+# its word); `econtext` holds atom WORDS. NOT KEPT: `external`, `lock` (no external records, no atom GC). The six-argument
+# constructor leaves `error` `ENONE` and `econtext` two zero words.
 "The state of one `compile_term_to_heap` (pl-rec.c `compile_info`)."
 mutable struct compile_info{T}
     const code::Vector{UInt8}               # code buffer
@@ -84,6 +92,16 @@ mutable struct compile_info{T}
     const marks::Vector{Tuple{Int, word}}   # (LD->cycle.lstack: functor cell, its word)
     size::Int                               # size on global stack
     nvars::Int                              # # variables
+    error::Int                              # cerror: `ENONE` or `EFAST_SERIALIZE`
+    const econtext::Vector{word}            # atoms to give the error context (2 entries)
+end
+
+# ORIGINAL: the constructor of a `compile_info` with no error (upstream's `memset`/`init` of the fields it uses).
+function compile_info{T}(
+    code::Vector{UInt8}, vars::Vector{Int}, values::Vector{T},
+    marks::Vector{Tuple{Int, word}}, size::Int, nvars::Int
+) where {T}
+    return compile_info{T}(code, vars, values, marks, size, nvars, ENONE, zeros(word, 2))
 end
 
 # PORT: pl-rec.c addOpCode
@@ -341,6 +359,20 @@ function discard_record_data(data::record_data)::Nothing
     return nothing
 end
 
+# PORT: pl-rec.c rec_error
+# DIVERGES: the error is `info`'s `error` as a constant; `econtext[0]` is `info.econtext[1]`, an atom WORD (`_atom_value` gives the
+# atom the error names); upstream's `assert(0)` for a code it does not know is an `error`.
+"Raise the error `info` holds (pl-rec.c): `permission_error(fast_serialize, blob, Atom)`; false."
+function rec_error(ld::PL_local_data{T}, info::compile_info{T})::Bool where {T}
+    if info.error == EFAST_SERIALIZE
+        t = PL_new_term_ref(ld)
+        return t != 0 &&
+               PL_put_atom(ld, t, _atom_value(ld, info.econtext[1])) &&
+               PL_permission_error(ld, "fast_serialize", "blob", t)
+    end
+    error("rec_error: error code $(info.error)")                # assert(0)
+end
+
 # PORT: pl-rec.c copy_info
 # DIVERGES: `data` an index into the record's code; `vars` the variable cells' positions, 0 for not
 # met yet. NOT KEPT: `base`, `version_map`, `dicts`, `avars`, `vars_buf` (no external records, no
@@ -547,8 +579,28 @@ end
 # (upstream's `GD->recorded_db.record_lists`, a hash table) and enumerated in `gd.record_lists_order`.
 # DIVERGES, representation only: the enumeration is by creation of the key's list, upstream's by the hash
 # table (FLG H1; the rows compare sorted answers for an unbound key). No `PL_LOCK(L_RECORD)` (one thread);
-# no `cleanupRecords` (`PL_cleanup`; `unallocRecordList` and `free_recordlist_symbol` are ported, with no caller); no atom references
+# `unallocRecordList` and `free_recordlist_symbol` have no caller (`PL_cleanup`: Julia's GC frees the lists); no atom references
 # for a key (no atom GC: `PL_register_atom`).
+
+# PORT: pl-rec.c initRecords
+# DIVERGES: the database is the argument and its tables are made with it (`const` fields): the call empties them, as a table made
+# new is empty; no `free_symbol` (`free_recordlist_symbol` is ported and has no caller: the lists are Julia's to free).
+"Start the recorded database empty (pl-rec.c): no key has a record list."
+function initRecords(gd::PL_global_data)::Nothing
+    empty!(gd.record_lists)                                     # GD->recorded_db.record_lists = newHTableWP(8)
+    empty!(gd.record_lists_order)
+    return nothing
+end
+
+# PORT: pl-rec.c cleanupRecords
+# DIVERGES: the database is the argument; the tables are emptied, not destroyed (`const` fields), and the lists are not freed one
+# by one (`unallocRecordList` is ported and has no caller here: Julia's GC frees them).
+"Drop every record list of the database (pl-rec.c): `PL_cleanup`'s part of the recorded database."
+function cleanupRecords(gd::PL_global_data)::Nothing
+    empty!(gd.record_lists)                                     # destroyHTableWP(t)
+    empty!(gd.record_lists_order)
+    return nothing
+end
 
 # PORT: pl-rec.c lookupRecordList
 # DIVERGES: the database is the argument; a new list is appended to `gd.record_lists_order` too.
@@ -1205,6 +1257,43 @@ function pl_instance2_va(
         decompile!(ld, clause, h, b) || return FFALSE
         return PL_unify(ld, term, _rule_term(ld, clause, h, b)) ? FTRUE : FFALSE   # decompile(clause, term, 0)
     end
+end
+
+# PORT: pl-rec.c readSizeInt
+# DIVERGES: `to` is a byte vector of at least 11 bytes (the largest size int: upstream writes `*t++` to a `char *`) and the answer is
+# `(t - to, sz)`, the number of bytes read and the size, where upstream returns `t` and writes `*sz`; `nothing` after the error. The
+# syntax error is `PL_syntax_error(msg, NULL)`'s (src/pl-string.jl): its location stays unbound, where upstream's names the stream.
+"Read a size int (see `addUintBuffer`) from `in` into `to`: `(bytes read, size)`, or a syntax error `fastrw_size` and `nothing` (pl-rec.c)."
+function readSizeInt(
+    ld::PL_local_data, in::IOSTREAM, to::Vector{UInt8}
+)::Union{Nothing, Tuple{Int, UInt}}
+    r = UInt(0)
+    n = 0                                                       # t - to
+    while true
+        d = Sgetc(in)
+        if d == -1
+            PL_syntax_error(ld, "fastrw_size", nothing)
+            return nothing
+        end
+        n += 1
+        to[n] = d % UInt8                                       # *t++ = (char)d
+        if n > 10 || r > (typemax(UInt) >> 7)
+            PL_syntax_error(ld, "fastrw_size", nothing)
+            return nothing
+        end
+        r = (r << 7) | UInt(d & 0x7f)
+        (d & 0x80) != 0 || break
+    end
+    return (n, r)
+end
+
+# PORT: pl-rec.c unregister_atom_rec
+# DIVERGES: compiled upstream only with `O_DEBUG_ATOMGC`. It is `PL_unregister_atom`, which the kernel refuses by name (no atom GC,
+# src/pl-fli.jl): so does this.
+"Give back the reference to the atom `a` a record held (pl-rec.c, `O_DEBUG_ATOMGC`)."
+function unregister_atom_rec(ld::PL_local_data{T}, a::T)::Nothing where {T}
+    PL_unregister_atom(ld, a)
+    return nothing
 end
 
 # PORT: pl-rec.c BeginPredDefs as PL_predicates_from_rec
