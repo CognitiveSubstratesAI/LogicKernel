@@ -106,3 +106,69 @@ end
     @test LK.zread_mem(nothing, c, buf, UInt64(2)) === UInt64(2) && buf == UInt8[4, 5]
     @test m.here == 6 && c.here == 5
 end
+
+@testset "ZIP2: a file: zopen64_file, zwrite_file, zread_file, ztell64_file, zseek64_file" begin
+    dir = mktempdir()
+    path = joinpath(dir, "z.bin")
+    create = LK.ZLIB_FILEFUNC_MODE_WRITE | LK.ZLIB_FILEFUNC_MODE_CREATE
+    # pl-zip.c: ZLIB_FILEFUNC_MODE_CREATE opens `wm444b`: a new, read-only, binary file
+    w = LK.zopen64_file(nothing, path, create)
+    @test w isa LK.IOSTREAM
+    @test (w.flags & LK.SIO_OUTPUT) != 0 && (w.flags & LK.SIO_TEXT) == 0
+    @test LK.zwrite_file(nothing, w, UInt8[1, 2, 3, 4, 5], UInt64(5)) === UInt64(5)
+    @test LK.ztell64_file(nothing, w) === UInt64(5)
+    @test LK.zwrite_file(nothing, w, UInt8[0xff, 6, 7], UInt64(2)) === UInt64(2)   # only `size` of the buffer
+    @test LK.ztell64_file(nothing, w) === UInt64(7)
+    @test LK.zclose_file(nothing, w) == 0
+    @test read(path) == UInt8[1, 2, 3, 4, 5, 0xff, 6]
+    @test (stat(path).mode & 0o222) == 0               # `m444`: no write bit (the umask only removes more)
+    # an existing file is removed first, then made again: the old content is gone
+    w = LK.zopen64_file(nothing, path, create)
+    @test w isa LK.IOSTREAM
+    @test LK.zwrite_file(nothing, w, UInt8[9, 8, 7], UInt64(3)) === UInt64(3)
+    @test LK.zclose_file(nothing, w) == 0
+    @test read(path) == UInt8[9, 8, 7]
+    # any other mode: `rb`
+    r = LK.zopen64_file(nothing, path, LK.ZLIB_FILEFUNC_MODE_READ)
+    @test r isa LK.IOSTREAM
+    @test (r.flags & LK.SIO_INPUT) != 0 && (r.flags & LK.SIO_TEXT) == 0
+    buf = zeros(UInt8, 8)
+    # a read of more than the file holds: the bytes there are
+    @test LK.zread_file(nothing, r, buf, UInt64(8)) === UInt64(3)
+    @test buf == UInt8[9, 8, 7, 0, 0, 0, 0, 0]
+    @test LK.ztell64_file(nothing, r) === UInt64(3)
+    @test LK.zread_file(nothing, r, buf, UInt64(2)) === UInt64(0)     # at the end
+    # the three origins
+    @test LK.zseek64_file(nothing, r, UInt64(1), 0) == 0 && LK.ztell64_file(nothing, r) === UInt64(1)
+    fill!(buf, 0x00)
+    @test LK.zread_file(nothing, r, buf, UInt64(1)) === UInt64(1) && buf[1] == 8
+    @test LK.zseek64_file(nothing, r, UInt64(0), 1) == 0 && LK.ztell64_file(nothing, r) === UInt64(2)
+    @test LK.zseek64_file(nothing, r, UInt64(0), 2) == 0 && LK.ztell64_file(nothing, r) === UInt64(3)
+    @test LK.zseek64_file(nothing, r, UInt64(0), 0) == 0 && LK.ztell64_file(nothing, r) === UInt64(0)
+    LK.zclose_file(nothing, r)
+    # the unsigned offset reaches `Sseek64` as the signed one: (ZPOS64_T)-1 is a seek to -1, which fails
+    r = LK.zopen64_file(nothing, path, LK.ZLIB_FILEFUNC_MODE_READ)
+    @test LK.zseek64_file(nothing, r, typemax(UInt64), 0) == -1
+    LK.zclose_file(nothing, r)
+    # a file that is not there: NULL and the errno of the open (ENOENT)
+    Base.Libc.errno(0)
+    @test LK.zopen64_file(nothing, joinpath(dir, "missing"), LK.ZLIB_FILEFUNC_MODE_READ) === nothing
+    @test Base.Libc.errno() == 2                       # ENOENT, errno.h
+    # a file that cannot be removed: NULL and the errno of the removal (EACCES: a directory nobody may write to; root may)
+    if Base.Libc.getuid() != 0
+        ro = mktempdir()
+        rpath = joinpath(ro, "z.bin")
+        write(rpath, UInt8[1])
+        chmod(ro, 0o555)
+        try
+            Base.Libc.errno(0)
+            @test LK.zopen64_file(nothing, rpath, create) === nothing
+            @test Base.Libc.errno() == 13              # EACCES, errno.h
+            @test read(rpath) == UInt8[1]              # not truncated: the removal failed first
+        finally
+            chmod(ro, 0o755)
+            rm(ro; recursive=true, force=true)
+        end
+    end
+    rm(dir; recursive=true, force=true)
+end
