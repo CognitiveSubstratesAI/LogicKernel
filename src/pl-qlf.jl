@@ -1078,3 +1078,327 @@ function predicateFlags(def::Definition{T}, sclass::T)::UInt32 where {T}
 
     return flags
 end
+
+# ── the state of the writer and the reader: the structs, the XR table, the label states (pl-qlf.c:235-293, 1327-1360, 2423-2445, 2757-2778, 3277-3283) ──
+# QLF2: the types the state-file functions below take, and the functions that set them up and take them down. A `Table` made here has no
+# `free_symbol` hook: upstream's `freeXRSymbol` and `freeMapping` only `PL_unregister_atom` an atom word, and this kernel has no atom GC
+# (src/pl-fli.jl `PL_unregister_atom` is a refusal, src/pl-dbref.jl, src/pl-gvar.jl keep it a no-op), so the hook has nothing to do.
+
+# PORT: pl-qlf.c freeMapping
+# (pl-qlf.c:4379-4386)
+# DIVERGES: `PL_unregister_atom` of an atom word is a no-op (no atom GC, src/pl-gvar.jl), so there is nothing to release; the function is
+# kept so the hook of the `'\$map_id'/2` table reads as upstream's.
+"Release one entry (`name` -> `value`) of the identifier map of a state: nothing, as no atom is reference counted (pl-qlf.c)."
+function freeMapping(name::UInt64, value::UInt64)::Nothing
+    return nothing
+end
+
+# PORT: pl-qlf.c source_mark as source_mark
+# DIVERGES: `file_index` is a `long`, an `Int`; `next` is `nothing` for NULL.
+"One recorded location of a source in the state file being written (pl-qlf.c `struct source_mark`)."
+mutable struct source_mark
+    file_index::Int                                 # long
+    next::Union{Nothing, source_mark}
+end
+
+# PORT: pl-qlf.c XR_BLOCKS
+"The number of doubling blocks of a loaded state's XR table (pl-qlf.c)."
+const XR_BLOCKS = 32
+
+# PORT: pl-qlf.c xr_table as xr_table
+# DIVERGES: a block is a `Vector{UInt64}` (`nothing`: NULL); upstream's block `idx` is a pointer biased by its size so `blocks[idx][id]`
+# indexes it with the id itself. Here the three first blocks (`INIT_DYN_ARRAY`) are the one `preallocated` vector (ids 1..7 at 1..7), and
+# the block `idx >= 3` holds the ids `1<<idx` up to `(2<<idx) - 1` at the places 1 up (`lookupXrId`).
+"The external references of a state being loaded (pl-qlf.c `struct xr_table`): a doubling dynamic array of words."
+mutable struct xr_table
+    id::UInt32                                      # next id to give out
+    previous::Union{Nothing, xr_table}              # stack
+    blocks::Vector{Union{Nothing, Vector{UInt64}}}  # main table
+    preallocated::Vector{UInt64}                    # word preallocated[7]
+end
+
+# ORIGINAL (QLF2): the state upstream's `pushXrIdTable` makes (`memset` 0, `t->id = 0`, `INIT_DYN_ARRAY(t)`, `t->previous = state->XR`),
+# without the link to the state: the caller sets `state.XR`.
+"A new, empty XR table above `previous` (pl-qlf.c `pushXrIdTable`'s initialisation)."
+function xr_table(previous::Union{Nothing, xr_table})::xr_table
+    pre = zeros(UInt64, 7)
+    blocks = Union{Nothing, Vector{UInt64}}[nothing for _ in 1:XR_BLOCKS]
+    blocks[1] = pre
+    blocks[2] = pre
+    blocks[3] = pre
+    return xr_table(UInt32(0), previous, blocks, pre)
+end
+
+# PORT: pl-qlf.c path_translated as path_translated
+"One translated path of a moved state (pl-qlf.c `struct path_translated`): the atom it was saved as and the one it is loaded as."
+mutable struct path_translated{T}
+    next::Union{Nothing, path_translated{T}}
+    from::T
+    to::T
+end
+
+# PORT: pl-qlf.c qlf_state as qlf_state
+# DIVERGES: the directories are `String`s; `translated` and `previous` are `nothing` for NULL.
+"The state of loading one state file (pl-qlf.c `struct qlf_state`): the directories it was saved in and is loaded from, and its translations."
+mutable struct qlf_state{T}
+    save_dir::String                                # Directory saved
+    load_dir::String                                # Directory loading
+    has_moved::Bool                                 # Paths must be translated
+    translated::Union{Nothing, path_translated{T}}  # Translated paths
+    previous::Union{Nothing, qlf_state{T}}          # previous saved state (reentrance)
+end
+
+# PORT: pl-qlf.c wic_state as wic_state
+# DIVERGES: the three file names are `String`s and the stream an `IOSTREAM` (`nothing`: NULL); `currentPred` and `currentSource` are a
+# `Definition` and a `SourceFile`; `savedXRTable` and `idMap` are tables without hooks (see above) and with `freeMapping`, so the hook
+# is part of the type; `errors.invalid_wide_chars` is the flat field `invalid_wide_chars`; the C `int` flags are `Int` and `Bool`.
+"The state of writing or reading one state file (pl-qlf.c `struct wic_state`)."
+mutable struct wic_state{T}
+    wicFile::Union{Nothing, String}                 # name of output file
+    mkWicFile::Union{Nothing, String}               # Wic file under construction
+    wicFd::Union{Nothing, IOSTREAM}                 # file descriptor of wic file
+
+    currentPred::Union{Nothing, Definition{T}}      # current procedure
+    currentSource::Union{Nothing, SourceFile{T}}    # current source file
+
+    idMap::Union{Nothing, Table{Nothing, typeof(freeMapping)}}      # mapped identifiers
+    savedXRTable::Union{Nothing, Table{Nothing, Nothing}}           # saved XR entries
+    savedXRTableId::Int                             # next id to hand out
+
+    source_mark_head::Union{Nothing, source_mark}   # Locations of sources
+    source_mark_tail::Union{Nothing, source_mark}
+    has_source_marks::Bool
+
+    saved_version::Int                              # Version saved
+    obfuscate::Int                                  # Obfuscate source
+    load_nesting::Int                               # Nesting level of loadPart()
+    load_state::Union{Nothing, qlf_state{T}}        # current load-state
+
+    XR::Union{Nothing, xr_table}                    # external references
+
+    invalid_wide_chars::Int                         # errors.invalid_wide_chars: Cannot represent due to UCS-2
+
+    parent::Union{Nothing, wic_state{T}}            # parent state
+end
+
+# ORIGINAL (QLF2): upstream declares a `wic_state` as a zeroed local (`wic_state state; memset(&state, 0, sizeof(state))`) or `PL_malloc`s one.
+"A `wic_state` with every field zero or NULL."
+function wic_state{T}() where {T}
+    return wic_state{T}(
+        nothing, nothing, nothing, nothing, nothing, nothing, nothing, 0,
+        nothing, nothing, false, 0, 0, 0, nothing, nothing, 0, nothing
+    )
+end
+
+# PORT: pl-qlf.c lookupXrId
+# (pl-qlf.c:393-400)
+# DIVERGES: the id is looked up in `state.XR`'s blocks as `xr_table` describes; `DEBUG(CHK_SECURE, assert(t->blocks[idx]))` is a
+# `TypeAssert` (the block exists or the lookup raises).
+"The word of the XR id `id` in the table of `state` (pl-qlf.c); ids start at 1."
+function lookupXrId(state::wic_state, id::UInt32)::UInt64
+    t = state.XR::xr_table
+    idx = MSB(id)
+    blk = t.blocks[idx + 1]::Vector{UInt64}
+
+    return idx < 3 ? blk[Int(id)] : blk[Int(id) - (1 << idx) + 1]
+end
+
+# PORT: pl-qlf.c qlfLoadError_ctx
+# (pl-qlf.c:426-433)
+# DIVERGES: `fatalError` ends the process upstream; here it is a Julia `error` with the same text (src/pl-init.jl). The `file` and `line`
+# are the caller's `__FILE__` and `__LINE__`, given as arguments.
+"Report a malformed state file at the stream's position and end the load: `File: QLF format error at index = N (file:line)` (pl-qlf.c)."
+function qlfLoadError_ctx(state::wic_state, file::String, line::Int)::Bool
+    fatalError(
+        "$(state.wicFile): QLF format error at index = $(Stell(state.wicFd)) ($file:$line)"
+    )
+
+    return false
+end
+
+# PORT: pl-qlf.c closePredicateWic
+# (pl-qlf.c:3114-3121)
+"End the predicate being written in the state file with `X` and forget it (pl-qlf.c)."
+function closePredicateWic(state::wic_state)::Nothing
+    if state.currentPred !== nothing
+        Sputc(Int('X'), state.wicFd)
+        state.currentPred = nothing
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c initXR
+# (pl-qlf.c:2423-2430)
+# DIVERGES: the table has no `free_symbol` (`freeXRSymbol` only unregisters atoms: no atom GC here).
+"Start the writer's XR administration: no current predicate or source, an empty table of 256 buckets, ids from 0 (pl-qlf.c)."
+function initXR(state::wic_state)::Nothing
+    state.currentPred = nothing
+    state.currentSource = nothing
+    state.savedXRTable = newHTable(256)
+    state.savedXRTableId = 0
+    return nothing
+end
+
+# PORT: pl-qlf.c destroyXR
+# (pl-qlf.c:2433-2441)
+"End the writer's XR administration: destroy the saved XR table, and the identifier map if there is one (pl-qlf.c)."
+function destroyXR(state::wic_state)::Nothing
+    destroyHTable(state.savedXRTable::Table)
+    state.savedXRTable = nothing
+    if state.idMap !== nothing
+        destroyHTable(state.idMap)
+        state.idMap = nothing
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c initSourceMarks
+# (pl-qlf.c:3276-3282)
+"Start recording the locations of the sources written to the state file: none yet (pl-qlf.c)."
+function initSourceMarks(state::wic_state)::Nothing
+    state.has_source_marks = true
+    state.source_mark_head = nothing
+    state.source_mark_tail = nothing
+    return nothing
+end
+
+# PORT: pl-qlf.c vm_rlabel as vm_rlabel
+"One jump of a clause being loaded that waits for its label (pl-qlf.c `struct vm_rlabel`): where the jump is, where its instruction starts, the label."
+struct vm_rlabel
+    offset::Int                                     # location of jump
+    soi::Int                                        # start of instruction
+    id::UInt32                                      # label id
+end
+
+# PORT: pl-qlf.c vm_rlabel_state as vm_rlabel_state
+# DIVERGES: the `tmp_buffer` of labels is a vector (src/pl-op.jl's precedent: `initBuffer` is `empty!`).
+"The labels of the clause being loaded (pl-qlf.c `struct vm_rlabel_state`)."
+mutable struct vm_rlabel_state
+    soi::Int                                        # offset for start of instruction
+    buf::Vector{vm_rlabel}                          # buffer labels
+end
+
+"A label state of no labels, offset 0."
+vm_rlabel_state() = vm_rlabel_state(0, vm_rlabel[])
+
+# PORT: pl-qlf.c vm_wlabel as vm_wlabel
+# DIVERGES: `address` (a `Code` pointer) is a 1-based position in the code of the clause, 0 for NULL.
+"One label of a clause being saved (pl-qlf.c `struct vm_wlabel`): the code position it stands at and its id."
+mutable struct vm_wlabel
+    address::Int                                    # Code address
+    id::UInt32
+end
+
+# PORT: pl-qlf.c vm_wlabel_state as vm_wlabel_state
+# DIVERGES: the `tmp_buffer` of labels is a vector; `current` is a `vm_wlabel` of its own (a mutable struct: `&state->current` is a reference).
+"The labels of the clause being saved (pl-qlf.c `struct vm_wlabel_state`)."
+mutable struct vm_wlabel_state
+    buf::Vector{vm_wlabel}
+    current::vm_wlabel
+    next_id::UInt32
+end
+
+"A label state of no labels."
+vm_wlabel_state() = vm_wlabel_state(vm_wlabel[], vm_wlabel(0, UInt32(0)), UInt32(0))
+
+# PORT: pl-qlf.c init_rlabels
+# (pl-qlf.c:1335-1339)
+"Start collecting the labels of a clause being loaded (pl-qlf.c)."
+function init_rlabels(state::vm_rlabel_state)::Nothing
+    empty!(state.buf)                               # initBuffer(&state->buf)
+    return nothing
+end
+
+# PORT: pl-qlf.c exit_rlabels
+# (pl-qlf.c:1340-1344)
+"Drop the labels of a clause being loaded (pl-qlf.c)."
+function exit_rlabels(state::vm_rlabel_state)::Nothing
+    empty!(state.buf)                               # discardBuffer(&state->buf)
+    return nothing
+end
+
+# PORT: pl-qlf.c push_rlabel
+# (pl-qlf.c:1345-1359)
+# DIVERGES: the buffer is a vector and `memmove` is `insert!`: the new label goes before the first one (from the top) that has an id
+# not smaller, so the buffer stays in DESCENDING order of ids, the most recently pushed of equal ids nearest the top.
+"Record the jump at `offset` waiting for the label `id`, in the buffer ordered by descending id, with the state's `soi` (pl-qlf.c)."
+function push_rlabel(state::vm_rlabel_state, id::UInt32, offset::Int)::Nothing
+    prev = length(state.buf) + 1
+    while prev > 1 && id > state.buf[prev - 1].id
+        prev -= 1
+    end
+    insert!(state.buf, prev, vm_rlabel(offset, state.soi, id))
+    return nothing
+end
+
+# PORT: pl-qlf.c init_wlabels
+# (pl-qlf.c:2762-2768)
+"Start collecting the labels of a clause being saved: none, the current one at no address, ids from 1 (pl-qlf.c)."
+function init_wlabels(state::vm_wlabel_state)::Nothing
+    empty!(state.buf)                               # initBuffer(&state->buf)
+    state.current.address = 0                       # NULL
+    state.next_id = 0
+    return nothing
+end
+
+# PORT: pl-qlf.c exit_wlabels
+# (pl-qlf.c:2769-2774)
+# DIVERGES: the `assert` is an `@assert`: the buffer must be empty, every label having been resolved.
+"End the labels of a clause being saved: the buffer must be empty (pl-qlf.c)."
+function exit_wlabels(state::vm_wlabel_state)::Nothing
+    @assert isempty(state.buf)                      # assert(entriesBuffer(&state->buf, vm_wlabel) == 0)
+    empty!(state.buf)                               # discardBuffer(&state->buf)
+    return nothing
+end
+
+# PORT: pl-qlf.c get_id
+# (pl-qlf.c:4388-4413)
+# DIVERGES: the id is the atom (`T`), or the functor `(name, arity)` that `PL_get_functor` gives; the answer is `nothing` where upstream
+# is `false`. As upstream, a `Module:Goal` is looked up (`GP_FINDHERE|GP_EXISTENCE_ERROR`, its existence error raised) and then its id is
+# the functor `:/2`, the procedure's definition `*id` being overwritten by `*id = f` that follows the inner `if`.
+"The identifier `t` names for `'\$map_id'/2`: an atom, or the functor of a compound (an existing `M:Head`: the functor `:/2`); a type error otherwise (pl-qlf.c)."
+function get_id(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, T, Tuple{T, Int}} where {T}
+    a = PL_get_atom(ld, t)
+    a !== nothing && return a
+
+    f = PL_get_functor(ld, t)
+    if f !== nothing
+        if PL_is_functor(ld, t, mk_sym(T, :(:)), 2)             # f == FUNCTOR_colon2
+            proc = get_procedure(gd, ld, t, GP_FINDHERE | GP_EXISTENCE_ERROR)
+            proc === nothing && return nothing                  # *id = proc->definition, overwritten below
+        end
+        return f
+    end
+
+    PL_type_error(ld, "identifier", t)
+    return nothing
+end
+
+# PORT: pl-qlf.c runInitialization
+# (pl-qlf.c:1746-1765)
+# DIVERGES: the database and the local data are arguments; the procedure is looked up in `system` on each call (`_PL_predicate` caches it
+# in `GD->procedures.drun_initialization2`).
+"Call `system:'\$run_initialization'(File, [])` for the source file `sf` (`nothing`: NULL, false); the call's answer (pl-qlf.c)."
+function runInitialization(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, sf::Union{Nothing, SourceFile{T}}
+)::Bool where {T}
+    rc = false
+
+    if sf !== nothing
+        fid = PL_open_foreign_frame(ld)
+        av = PL_new_term_refs(ld, 2)
+        pred = lookupProcedure(
+            mk_sym(T, Symbol("\$run_initialization")), 2, MODULE_system(gd)
+        )
+
+        PL_put_atom(ld, av, sf.name)
+        PL_put_nil(ld, av + 1)
+        rc = PL_call_predicate(gd, ld, MODULE_system(gd), PL_Q_NORMAL, pred, av)
+
+        PL_discard_foreign_frame(ld, fid)
+    end
+
+    return rc
+end
