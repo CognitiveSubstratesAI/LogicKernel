@@ -40,6 +40,12 @@
 # (`markAtomsRecord`: no atom GC; `scanAtomsRecord` is ported, with no caller), dicts (`PL_TYPE_DICT`), and `freeRecord`
 # (a record is freed by Julia's GC; the kernel's `record` has no `flags` or `references` for `R_DUPLICATE`).
 #
+# REC2: the helpers of the byte code that stand alone are ported as upstream's — `addUintBuffer`, `addChars`, `addAtomValue`,
+# `fetchFloat`, `fetchExtFloat`, `fetchAtom`, `fetchAtomW`, `fetchChars`, `skipAtom`, `skipSizeInt`, `skipLong`, `readSizeInt`,
+# `rec_error`, `record_data`/`discard_record_data`, `init_copy_vars`/`free_copy_vars`, `init_cycle`, `initRecords`,
+# `cleanupRecords`, `unregister_atom_rec`. `copyRecordToGlobal` and `compileTermToHeap` call the ones they need; the rest have their
+# callers in the external record (`PL_record_external`, `fast_read`, `fast_write`: NOT PORTED), and are tested directly.
+#
 # ATTRIBUTED VARIABLES (AV6, as upstream's `O_ATTVAR` cases): `PL_TYPE_ATTVAR` records an attributed
 # variable as a numbered variable followed by its attribute list, so findall/3 and bagof/3 give back
 # the attributes; `PL_REC_ALLOCVAR` first when the record is that variable alone. While the term is
