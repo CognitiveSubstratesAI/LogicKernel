@@ -160,6 +160,61 @@ function ztell64_mem(opaque::Nothing, mem::mem_stream)::UInt64
     return UInt64(mem.here - mem.start)
 end
 
+# PORT: pl-zip.c zseek64_mem
+# DIVERGES: the new position is summed without a wrap (see the file header, 6), so an offset above the region is clamped to
+# its end for SEEK_SET and SEEK_CUR and is EINVAL for SEEK_END, where upstream's pointer sum would wrap; the `-1` guard
+# (upstream's own, for UBSAN) is kept. The unsigned `offset` is read as its value.
+"Seek in the region `mem`: 0 with `here` moved, or -1 with `errno` EINVAL; a position past the end is its end (pl-zip.c)."
+function zseek64_mem(opaque::Nothing, mem::mem_stream, offset::UInt64, origin::Int)::Int
+    # Avoid UBSAN in start + offset
+    if origin == SIO_SEEK_SET && offset == typemax(UInt64)
+        Base.Libc.errno(EINVAL)
+        return -1
+    end
+
+    if origin == SIO_SEEK_SET
+        p = Int128(mem.start) + Int128(offset)
+    elseif origin == SIO_SEEK_CUR
+        p = Int128(mem.here) + Int128(offset)
+    elseif origin == SIO_SEEK_END
+        p = Int128(mem.stop) - Int128(offset)
+    else
+        Base.Libc.errno(EINVAL)
+        return -1
+    end
+
+    if p < mem.start
+        Base.Libc.errno(EINVAL)
+        return -1
+    elseif p > mem.stop
+        p = Int128(mem.stop)
+    end
+
+    mem.here = Int(p)
+    return 0
+end
+
+# PORT: pl-zip.c zclose_mem
+# DIVERGES: the `free(mem)` is the GC's.
+"Close the memory region `mem`: 0 (pl-zip.c)."
+function zclose_mem(opaque::Nothing, mem::mem_stream)::Int
+    return 0
+end
+
+# PORT: pl-zip.c zerror_mem
+"A memory region has no error state: 0 (pl-zip.c)."
+function zerror_mem(opaque::Nothing, mem::mem_stream)::Int
+    return 0
+end
+
+# PORT: pl-zip.c zclone_mem
+# DIVERGES: the `malloc` cannot fail (upstream answers NULL then); the clone shares the vector, as upstream's struct copy shares the
+# region.
+"A second reader of the region `mem`, at the same position (pl-zip.c)."
+function zclone_mem(opaque::Nothing, mem::mem_stream)::mem_stream
+    return mem_stream(mem.data, mem.start, mem.stop, mem.here)
+end
+
 # PORT: pl-zip.c get_zipper
 # DIVERGES: returns the zipper or `nothing` with the error raised, where upstream writes `*zipper` and returns
 # a Boolean; no term is a zipper (see the file header), so the answer is always `nothing`.
