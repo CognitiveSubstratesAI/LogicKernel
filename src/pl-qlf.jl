@@ -708,8 +708,9 @@ end
 # ── the state file's numbers, write side, and the public stream API (pl-qlf.c:590-594, 1175-1199, 2355-2405, 4826-4921) ──────────
 # A saved integer is a zig-zag varint (7 bits a byte, the LOW group first, 0x80 on the LAST byte) written with `Sputc`; a double is
 # its eight bytes, least significant first (little endian: upstream's `double_byte_order` is 0..7). A blob save function (pcre4pl.c)
-# reaches these through `PL_qlf_put_int64` and the others. The READ side (`qlfGetInt64`, `qlfGetInt32`, `qlfGetDouble`, and so
-# `PL_qlf_get_int64`, `PL_qlf_get_int32`, `PL_qlf_get_double`) is a separate piece of the loader (the `wip/d387` line holds those three).
+# reaches these through `PL_qlf_put_int64` and the others. The READ side (`qlfGetInt64`, `qlfGetInt32`, `qlfGetUInt32`,
+# `qlfGetDouble`, and so `PL_qlf_get_int64`, `PL_qlf_get_int32`, `PL_qlf_get_uint32`, `PL_qlf_get_double`) follows the header
+# reader, after `wic_state`'s constructor (QLFB, taken from the wip/int-g2 line and fitted).
 
 # PORT: pl-qlf.c zigzag_encode
 # (pl-qlf.c:590-594)
@@ -801,6 +802,50 @@ function PL_qlf_get_atom(ld::PL_local_data{T}, s::IOSTREAM)::Union{Nothing, T} w
     error(
         "PL_qlf_get_atom() can only be used from a blob load function (at index $(Stell(s)))"
     )
+end
+
+# PORT: pl-qlf.c PL_qlf_get_int64
+# (pl-qlf.c:4924-4928)
+# DIVERGES: returns `(ok, value)` in place of the out-pointer `ip`.
+"Read a state-file integer: `(true if the stream has no error afterwards, the value)` (pl-qlf.c)."
+function PL_qlf_get_int64(s::IOSTREAM)::Tuple{Bool, Int64}
+    v = qlfGetInt64(s)
+    return (Sferror(s) == 0, v)
+end
+
+# PORT: pl-qlf.c PL_qlf_get_int32
+# (pl-qlf.c:4930-4934)
+# DIVERGES: returns `(ok, value)` in place of the out-pointer `ip`.
+"`PL_qlf_get_int64` of a C `int` (pl-qlf.c)."
+function PL_qlf_get_int32(s::IOSTREAM)::Tuple{Bool, Int32}
+    v = qlfGetInt32(s)
+    return (Sferror(s) == 0, v)
+end
+
+# PORT: pl-qlf.c PL_qlf_get_uint32
+# (pl-qlf.c:4936-4940)
+# DIVERGES: returns `(ok, value)` in place of the out-pointer `ip`.
+"Read a state-file unsigned integer: `(true if the stream has no error afterwards, the value)` (pl-qlf.c)."
+function PL_qlf_get_uint32(s::IOSTREAM)::Tuple{Bool, UInt32}
+    v = qlfGetUInt32(s)
+    return (Sferror(s) == 0, v)
+end
+
+# PORT: pl-qlf.c PL_qlf_put_uint32
+# (pl-qlf.c:4873-4877)
+"Write `i` as a state-file unsigned integer; true if the stream has no error afterwards (pl-qlf.c)."
+function PL_qlf_put_uint32(i::UInt32, s::IOSTREAM)::Bool
+    qlfPutUInt32(i, s)
+    return Sferror(s) == 0
+end
+
+# PORT: pl-qlf.c PL_qlf_get_double
+# (pl-qlf.c:4942-4946)
+# DIVERGES: returns `(ok, value)` in place of the out-pointer `fp`.
+"Read a state-file double: `(true if the stream has no error afterwards, the value)` (pl-qlf.c)."
+function PL_qlf_get_double(s::IOSTREAM)::Tuple{Bool, Float64}
+    v = qlfGetDouble(s)
+    return (Sferror(s) == 0, v)
 end
 
 # PORT: pl-qlf.c qlfCleanup
@@ -1291,6 +1336,99 @@ end
 # (pl-qlf.c:632-637)
 "`qlfGetInt64` as a C `int`: the low 32 bits, signed (pl-qlf.c)."
 qlfGetInt32(s::IOSTREAM)::Int32 = qlfGetInt64(s) % Int32
+
+# PORT: pl-qlf.c qlfGetString
+# (pl-qlf.c:446-488)
+# DIVERGES: the bytes come back as a `Vector{UInt8}`, their count is its length (upstream: `LD->qlf.getstr_buffer` and
+# `*length`); `want_length` is `length != NULL`, which picks the bound: `globalStackLimit()` in BYTES (`ld.stacks_limit` is in
+# words, 8 bytes each) for a saved term's string, `PATH_MAX` for a file name; `nothing` is NULL. A length that is negative as
+# an integer is huge as a `size_t`. `fatalError` (an EOF inside the string) is a Julia `error` with upstream's text.
+"Read a length (`qlfGetInt64`) and that many bytes from `s`; `nothing` if the length is above the bound `want_length` picks (pl-qlf.c)."
+function qlfGetString(
+    ld::PL_local_data{T}, s::IOSTREAM, want_length::Bool
+)::Union{Nothing, Vector{UInt8}} where {T}
+    len = qlfGetInt64(s)                                    # (size_t)qlfGetInt64(fd)
+    !want_length && (len < 0 || len > PATH_MAX) && return nothing
+    want_length && (len < 0 || len > Int(ld.stacks_limit) * 8) && return nothing
+
+    buf = UInt8[]
+    for _ in 1:len
+        c = Qgetc(s)
+        c == EOF && error("Unexpected EOF on QLF file at offset $(Stell64(s))")
+        push!(buf, c % UInt8)                               # (char)c
+    end
+
+    return buf
+end
+
+# PORT: pl-qlf.c qlfGetStringW
+# (pl-qlf.c:496-523)
+# DIVERGES: returns the code points as a `Vector{UInt32}` (upstream: a `Buffer` of `wchar_t`, `SIZEOF_WCHAR_T == 4`: the
+# `utf16_encode` branch is the 2-byte build's); a length that is negative as an integer reads until the EOF, as a huge
+# `size_t`; `fatalError` is a Julia `error` with upstream's text.
+"Read a length and that many UTF-8 encoded code points from `s`, as `PL_qlf_putStringW` wrote them (pl-qlf.c)."
+function qlfGetStringW(s::IOSTREAM)::Vector{UInt32}
+    len = qlfGetInt64(s)
+    oenc = s.encoding
+    out = UInt32[]
+
+    s.encoding = ENC_UTF8
+    try
+        i = 0
+        while len < 0 || i < len
+            c = Sgetcode(s)
+            c < 0 && error("Unexpected EOF in UCS atom")
+            push!(out, c % UInt32)
+            i += 1
+        end
+    finally
+        s.encoding = oenc
+    end
+
+    return out
+end
+
+# PORT: pl-qlf.c qlfGetUInt32
+# (pl-qlf.c:639-666)
+# DIVERGES: a seventh group (corrupt input; the C shifts by 35, undefined) shifts out to 0; at the end of the file `Qgetc` answers
+# -1, which the C's `unsigned int c` reads as 0xffffffff (`c & 0x80` set, the value 0x7f): the same here (`-1 % UInt32`).
+"Read an unsigned varint from `fd`: 7 bits a byte, low group first, 0x80 on the last byte (pl-qlf.c)."
+function qlfGetUInt32(fd::IOSTREAM)::UInt32
+    c = Qgetc(fd) % UInt32
+    (c & 0x80) != 0 && return c & 0x7f
+
+    v = c & 0x7f
+    shift = 7
+    while true
+        c = Qgetc(fd) % UInt32
+        if (c & 0x80) != 0
+            l = c & 0x7f
+            v |= l << shift
+            return v
+        else
+            b = c
+            v |= b << shift
+            shift += 7
+        end
+    end
+end
+
+# PORT: pl-qlf.c qlfGetDouble
+# (pl-qlf.c:675-692)
+# DIVERGES: the byte order is the little endian one (`double_byte_order` = 0..7); `fatalError` is a Julia `error` with upstream's
+# text; the debug output is dropped.
+"A double of eight bytes, the least significant first (pl-qlf.c)."
+function qlfGetDouble(fd::IOSTREAM)::Float64
+    bits = UInt64(0)
+
+    for i in 0:7
+        c = Qgetc(fd)
+        c == -1 && error("Unexpected end-of-file in QLT file")
+        bits |= UInt64(c & 0xff) << (8 * i)
+    end
+
+    return reinterpret(Float64, bits)
+end
 
 # PORT: pl-qlf.c qlfError
 # (pl-qlf.c:3329-3355)
