@@ -445,7 +445,9 @@ end
         c = LK.qlfFixSourcePath(ld, st, "/a/c.pl")          # already canonical: nothing recorded
         @test String(LK.sym_text(c)) == "/a/c.pl"
         @test ls.translated.next === nothing                # still the one record
+        nmsg = length(ld.messages)
         @test LK.popPathTranslation(ld, st) === nothing     # no move: no `$translated_source/2` call
+        @test length(ld.messages) == nmsg
         @test st.load_state === nothing
         LK.Sclose(st.wicFd)
         # a second pop with no state is nothing
@@ -462,7 +464,10 @@ end
         @test String(LK.sym_text(ls.translated.from)) == "/old/sub/a.pl"
         @test String(LK.sym_text(ls.translated.to)) == joinpath(d, "new", "sub", "a.pl")
         @test ls.translated.next === nothing                # "/elsewhere/b.pl" was canonical: one record
+        nmsg = length(ld.messages)
+        # `$translated_source/2` is not defined in an unbooted database: the call fails and the failure is reported (one message)
         @test LK.popPathTranslation(ld, st) === nothing
+        @test length(ld.messages) > nmsg
         @test st.load_state === nothing
         LK.Sclose(st.wicFd)
         # PATH_ISDIR: the load name is the directory itself
