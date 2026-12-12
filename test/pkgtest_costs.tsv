@@ -291,6 +291,7 @@ core_lang/test_wrap_swipl.jl	7.5
 core_lang/test_write_cells.jl	6.3
 core_lang/test_zero_exports.jl	10.7
 core_lang/test_zip1_swipl.jl	7.8
+core_lang/test_zip2_ioapi.jl	2.0
 core_text/test_atom_text_swipl.jl	0.8
 core_text/test_canonical_readatom_swipl.jl	2.5
 core_text/test_char_type_swipl.jl	10.9

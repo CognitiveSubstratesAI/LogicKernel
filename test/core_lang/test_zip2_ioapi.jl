@@ -68,6 +68,8 @@ end
     @test sk(m, 6, 2) == 0 && m.here == 2             # exactly the start: not before it
     @test sk(m, 0, 0) == 0 && m.here == 2
     @test sk(m, 0, 2) == 0 && m.here == 8             # exactly the end
+    # SEEK_SET counts from the start whatever `here` is (start 2 + 1, from here 8)
+    @test sk(m, 1, 0) == 0 && m.here == 3
     # a position past the end is the end, not an error
     @test sk(m, 7, 0) == 0 && m.here == 8
     m.here = 4
