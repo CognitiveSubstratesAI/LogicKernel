@@ -832,3 +832,166 @@ const PL_predicates_from_wic = (
     PL_extension("\$unmap_id", 1, pl_unmap_id1_va, PL_FA_VARARGS),
     PL_extension("\$import_wic", 3, pl_import_wic3_va, PL_FA_VARARGS)
 )
+
+# ── the state file's primitives, the rest of the stream layer (pl-qlf.c:574-607, 697-706, 1860-1895, 2243-2405, 3170-3176) ────────────
+# QLF2: the 4-byte big-endian integers of the part marks, the unsigned varint, the two string writers, the magic line, the
+# zig-zag decoder, and the FNV-1a hash of a file's content. A C string is a byte sequence up to its first NUL; the Julia arguments
+# are a `String` or a `Vector{UInt8}` and the bytes up to the first 0 are what upstream's `strlen` sees.
+
+# PORT: pl-qlf.c STR_NOLEN
+"The length argument of `qlfPutString`/`qlfPutStringW` that asks for `strlen`/`wcslen` of the text (pl-qlf.c)."
+const STR_NOLEN = typemax(UInt)                     # ((size_t)-1)
+
+# PORT: pl-qlf.c FNV1A_64_OFFSET
+"The FNV-1a 64 bit offset basis: the hash of the empty content (pl-qlf.c)."
+const FNV1A_64_OFFSET = UInt64(0xcbf29ce484222325)
+
+# PORT: pl-qlf.c FNV1A_64_PRIME
+"The FNV-1a 64 bit prime (pl-qlf.c)."
+const FNV1A_64_PRIME = UInt64(0x00000100000001b3)
+
+# ORIGINAL (QLF2): the bytes of a C string argument, up to (not including) its first NUL, as `strlen` and `for(; *s; s++)` see them.
+function _qlf_cbytes(s::Union{String, Vector{UInt8}})::AbstractVector{UInt8}
+    b = s isa String ? codeunits(s) : s
+    z = findfirst(==(0x00), b)
+    return z === nothing ? b : view(b, 1:(z - 1))
+end
+
+# PORT: pl-qlf.c zigzag_decode
+# (pl-qlf.c:597-600)
+"The signed integer that the unsigned `n` stands for in a state file: the inverse of `zigzag_encode` (pl-qlf.c)."
+@inline zigzag_decode(n::UInt64)::Int64 = reinterpret(Int64, (n >> 1) ⊻ -(n & UInt64(1)))
+
+# PORT: pl-qlf.c qlfGet4BytesInt
+# (pl-qlf.c:696-706)
+# DIVERGES: the four bytes are combined as an unsigned 32 bit number and reinterpreted as the `int`: upstream shifts a byte
+# into bit 31 of an `int`, which wraps to the same bit pattern. At the end of the stream `Sgetc` answers -1, whose low byte is 0xff.
+"Read a 4-byte big endian integer from `s` (pl-qlf.c)."
+function qlfGet4BytesInt(s::IOSTREAM)::Int32
+    v = UInt32(Sgetc(s) & 0xff) << 24
+    v |= UInt32(Sgetc(s) & 0xff) << 16
+    v |= UInt32(Sgetc(s) & 0xff) << 8
+    v |= UInt32(Sgetc(s) & 0xff)
+
+    return reinterpret(Int32, v)
+end
+
+# PORT: pl-qlf.c qlfPut4BytesInt
+# (pl-qlf.c:2395-2400)
+# DIVERGES: `Sputc`'s result is ignored as in the C (`Sferror` reports a failure).
+"Write the `int` `v` to `fd` as 4 bytes, the most significant first (pl-qlf.c)."
+function qlfPut4BytesInt(v::Int32, fd::IOSTREAM)::Nothing
+    Sputc(Int((v >> 24) & 0xff), fd)
+    Sputc(Int((v >> 16) & 0xff), fd)
+    Sputc(Int((v >> 8) & 0xff), fd)
+    Sputc(Int(v & 0xff), fd)
+    return nothing
+end
+
+# PORT: pl-qlf.c qlfPutUInt32
+# (pl-qlf.c:2371-2380)
+# DIVERGES: `Sputc`'s result is ignored as in the C.
+"Write the unsigned `i` to `fd` as a varint: 7 bits a byte, low group first, 0x80 on the last byte (pl-qlf.c)."
+function qlfPutUInt32(i::UInt32, fd::IOSTREAM)::Nothing
+    while true
+        b = Int(i & 0x7f)
+        i >>= 7
+        i == 0 && (b |= 0x80)
+        Sputc(b, fd)
+        i == 0 && return nothing
+    end
+end
+
+# PORT: pl-qlf.c qlfPutString
+# (pl-qlf.c:2245-2258)
+# DIVERGES: `s` is a `String` or a vector of bytes; `len == STR_NOLEN` is `strlen(s)`, the bytes up to the first NUL. `Sputc`'s result is
+# ignored as in the C.
+"Write the `len` bytes of `s` to `fd`, after their count as `qlfPutInt64` (pl-qlf.c); `STR_NOLEN`: up to the first NUL."
+function qlfPutString(s::Union{String, Vector{UInt8}}, len::UInt, fd::IOSTREAM)::Nothing
+    b = s isa String ? codeunits(s) : s
+    if len == STR_NOLEN
+        len = UInt(length(_qlf_cbytes(s)))
+    end
+
+    qlfPutInt64(reinterpret(Int64, len), fd)
+    for i in 1:Int(len)
+        Sputc(Int(b[i]), fd)
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c qlfPutStringW
+# (pl-qlf.c:2266-2294)
+# DIVERGES: `s` is a vector of `pl_wchar_t`s (32 bits, `SIZEOF_WCHAR_T == 4`: the length in code points is `len`, and `get_wchar` reads
+# one character), `len == STR_NOLEN` is `wcslen(s)`. `Sputcode`'s result is ignored as in the C.
+"Write the `len` wide characters of `s` to `fd`: their count, then their UTF-8 text; the stream's encoding is kept (pl-qlf.c)."
+function qlfPutStringW(s::AbstractVector{UInt32}, len::UInt, fd::IOSTREAM)::Nothing
+    oenc = fd.encoding
+    if len == STR_NOLEN
+        z = findfirst(==(UInt32(0)), s)
+        len = UInt(z === nothing ? length(s) : z - 1)
+    end
+
+    qlfPutInt64(reinterpret(Int64, len), fd)
+    fd.encoding = ENC_UTF8
+    for i in 1:Int(len)
+        Sputcode(Int(s[i]), fd)
+    end
+    fd.encoding = oenc
+    return nothing
+end
+
+# PORT: pl-qlf.c getMagicString
+# (pl-qlf.c:573-587)
+# DIVERGES: `buf` is a byte vector of at least `maxlen` bytes, written as the C buffer is; the answer is `buf` or `nothing` (NULL).
+"Read the NUL terminated magic line of the state file from `fd` into `buf`, at most `maxlen` bytes with the NUL; `nothing` if too long or at the end (pl-qlf.c)."
+function getMagicString(
+    fd::IOSTREAM, buf::Vector{UInt8}, maxlen::Int
+)::Union{Nothing, Vector{UInt8}}
+    s = 1
+    while true
+        maxlen -= 1
+        maxlen >= 0 || break
+        c = Sgetc(fd)
+        buf[s] = c % UInt8                          # (char)c
+        buf[s] == 0 && break
+        c == EOF && return nothing
+        s += 1
+    end
+
+    maxlen > 0 && return buf
+
+    return nothing
+end
+
+# PORT: pl-qlf.c putMagic
+# (pl-qlf.c:3169-3177)
+# DIVERGES: `s` is a `String` or a vector of bytes; `Sputc`'s result is ignored as in the C.
+"Write the C string `s` and its NUL to `fd` (pl-qlf.c). True."
+function putMagic(s::Union{String, Vector{UInt8}}, fd::IOSTREAM)::Bool
+    for c in _qlf_cbytes(s)
+        Sputc(Int(c), fd)
+    end
+    Sputc(0, fd)                                    # EOS
+
+    return true
+end
+
+# PORT: pl-qlf.c hashStreamContent
+# (pl-qlf.c:1875-1889)
+"The FNV-1a 64 bit hash of what is left to read of `s`; 0 if the stream has an error (pl-qlf.c)."
+function hashStreamContent(s::IOSTREAM)::UInt64
+    hash = FNV1A_64_OFFSET
+    buf = Vector{UInt8}(undef, 4096)
+
+    while true
+        n = Sfread(buf, 1, 4096, s)
+        n > 0 || break
+        for i in 1:n
+            hash ⊻= UInt64(buf[i])
+            hash *= FNV1A_64_PRIME
+        end
+    end
+
+    return Sferror(s) != 0 ? UInt64(0) : hash
+end
