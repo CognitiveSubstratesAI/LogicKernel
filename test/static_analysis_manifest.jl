@@ -6060,8 +6060,13 @@ _manifest_prof_plain() = (
 # refusals' entries only check that they infer. Checked for every payload type; `rc_strerror`, once.
 _manifest_zip(T) = begin
     LD = LK.PL_local_data{T}
+    GD = LK.PL_global_data{T}
     (
         (LK.get_zipper, Tuple{LD, Int}, false),
+        # ZIPB: the blob of the archive (the hooks with the zipper as argument, `unify_zipper` with its registry)
+        (LK.unify_zipper, Tuple{GD, LD, Int, LK.zipper, Vector{LK.zipper}}, false),
+        (LK.save_zipper, Tuple{GD, LD, LK.zipper, LK.IOSTREAM}, false),
+        (LK.load_zipper, Tuple{LD, LK.IOSTREAM}, false),
         (LK.zip_open_archive, Tuple{LD, String, Int}, false),
         (LK.zip_open_archive_mem, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.SopenZIP, Tuple{LD, LK.zipper, String, Int}, false),
@@ -6100,7 +6105,12 @@ _manifest_zip_plain() = (
     (LK.zopen64_stream, Tuple{Nothing, LK.IOSTREAM, Int}, false),
     # the date of an entry, the path of a zipper
     (LK.zset_time, Tuple{LK.zip_fileinfo, Float64}, false),
-    (LK.zipper_file, Tuple{LK.zipper}, false)
+    (LK.zipper_file, Tuple{LK.zipper}, false),
+    # ZIPB: the blob of the archive
+    (LK.write_zipper, Tuple{LK.IOSTREAM, LK.zipper, Int}, false),
+    (LK.acquire_zipper, Tuple{LK.zipper, UInt64}, false),
+    (LK._zipper_bytes, Tuple{Int}, false),
+    (LK._zipper_pointer, Tuple{LK.zipper}, false)
 )
 
 # FILESEX-1 — library(filesex)'s foreign half (packages/clib/error.jl, files.jl) and the static-extension route
