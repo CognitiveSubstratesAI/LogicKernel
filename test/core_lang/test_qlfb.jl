@@ -345,3 +345,245 @@ end
     @test LK.PL_put_uint64(ld, t, UInt64(7))
     @test LK.PL_get_int64(ld, t) == 7
 end
+
+# ---- QLFB, `$qlf_sources` and the path translation (pl-qlf.c:1782-1853, 1927-1933, 3360-3395, 3532-3631, 3686-3695, 3818-3912) ------------
+# A state file is built from QLF2A's writers: the header bytes (magic, NUL, version 72, the signature of the pinned swipl: the same 29
+# bytes test/files/test_qlf_swipl.jl reads), the path the file was saved as (pushPathTranslation's qlfGetString), the source entries (a
+# letter, the file name, the hash as qlfPutInt64), then the index: the 4-byte offset of every entry and their count last.
+
+const _QB_MAGIC = vcat(codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c])
+
+"The bytes of a state file saved as `savedas`, with source entries `(letter, name, hash)`."
+function _qb_qlf(savedas::String, entries; version72::Bool=true)
+    _, bytes = _qb_written() do w
+        for b in _QB_MAGIC
+            LK.Sputc(Int(b), w)
+        end
+        LK.qlfPutString(savedas, LK.STR_NOLEN, w)
+        offs = Int32[]
+        for (c, name, hash) in entries
+            push!(offs, Int32(LK.Stell(w)))
+            LK.Sputc(Int(c), w)
+            LK.qlfPutString(name, LK.STR_NOLEN, w)
+            version72 && LK.qlfPutInt64(reinterpret(Int64, hash), w)
+        end
+        for o in offs
+            LK.qlfPut4BytesInt(o, w)
+        end
+        LK.qlfPut4BytesInt(Int32(length(offs)), w)
+    end
+    return bytes
+end
+
+const _QB_DIR = mktempdir()
+atexit(() -> rm(_QB_DIR; recursive=true, force=true))
+const _QB_COUNT = Ref(0)
+
+"A `wic_state` of `_R` reading a FILE with the contents `bytes` (the index is read with a seek from the end), positioned after the header."
+function _qb_reader(bytes::Vector{UInt8}; skip::Int=length(_QB_MAGIC), version::Int=72)
+    st = LK.wic_state{_R}()
+    path = joinpath(_QB_DIR, "r$(_QB_COUNT[] += 1).qlf")
+    write(path, bytes)
+    st.wicFd, _ = LK.Sopen_file(path, "rbr")
+    st.saved_version = version
+    for _ in 1:skip
+        LK.Sgetc(st.wicFd)
+    end
+    return st
+end
+
+"The `(functor, file, hash ref)` of each element of the list `l`, and whether it ends in `[]`."
+function _qb_list(ld, l::Int)
+    out = Tuple{String, String, Int}[]
+    h = LK.PL_new_term_ref(ld)
+    a = LK.PL_new_term_ref(ld)
+    b = LK.PL_new_term_ref(ld)
+    t = LK.PL_copy_term_ref(ld, l)
+    while LK.PL_get_list(ld, t, h, t)
+        name, arity = LK.PL_get_name_arity(ld, h)
+        arity == 2 || error("not a two-argument entry")
+        LK._PL_get_arg(ld, 1, h, a)
+        LK._PL_get_arg(ld, 2, h, b)
+        hv = LK.PL_new_term_ref(ld)
+        LK.PL_put_term(ld, hv, b)
+        push!(out, (String(LK.sym_text(name)), String(LK.sym_text(LK.PL_get_atom(ld, a))), hv))
+    end
+    return out, LK.PL_get_nil(ld, t)
+end
+
+@testset "qlfLoadFileHash (pl-qlf.c:1927): the hash follows the name since version 72, else 0" begin
+    bytes = vcat(_qb_written(w -> LK.qlfPutInt64(Int64(0x1234), w))[2], UInt8[0x55])
+    st = LK.wic_state{_R}()
+    st.wicFd = _qb_in(bytes)
+    st.saved_version = 72
+    @test LK.qlfLoadFileHash(st) === UInt64(0x1234)
+    @test LK.Sgetc(st.wicFd) == 0x55                       # exactly one number was read
+    st.wicFd = _qb_in(bytes)
+    st.saved_version = 71
+    @test LK.qlfLoadFileHash(st) === UInt64(0)             # a version before 72: nothing is read
+    @test LK.Sgetc(st.wicFd) == bytes[1]
+    st.wicFd = _qb_in(_qb_written(w -> LK.qlfPutInt64(Int64(-1), w))[2])
+    st.saved_version = 72
+    @test LK.qlfLoadFileHash(st) === typemax(UInt64)       # (uint64_t)qlfGetInt64: -1 is all ones
+end
+
+@testset "pushPathTranslation / qlfFixSourcePath / loadFileName / popPathTranslation (pl-qlf.c:3818, 1782, 1837, 3871)" begin
+    gd, ld = _qb_db(_R)
+    mktempdir() do d0
+        d = realpath(d0)
+        mkpath(joinpath(d, "new", "sub"))
+        file = joinpath(d, "new", "sub", "x.qlf")
+        # not moved: the saved path is the load name; a name is canonicalised and no translation is recorded
+        st = _qb_reader(_qb_qlf(file, []); skip=length(_QB_MAGIC))
+        @test LK.pushPathTranslation(ld, st, file, 0)
+        ls = st.load_state
+        @test ls !== nothing && !ls.has_moved && ls.translated === nothing && ls.previous === nothing
+        a = LK.qlfFixSourcePath(ld, st, "/a/./b.pl")        # canonicalisePath removes the `.`
+        @test String(LK.sym_text(a)) == "/a/b.pl"
+        @test ls.translated !== nothing && String(LK.sym_text(ls.translated.from)) == "/a/./b.pl" &&
+            String(LK.sym_text(ls.translated.to)) == "/a/b.pl"
+        c = LK.qlfFixSourcePath(ld, st, "/a/c.pl")          # already canonical: nothing recorded
+        @test String(LK.sym_text(c)) == "/a/c.pl"
+        @test ls.translated.next === nothing                # still the one record
+        @test LK.popPathTranslation(ld, st) === nothing     # no move: no `$translated_source/2` call
+        @test st.load_state === nothing
+        LK.Sclose(st.wicFd)
+        # a second pop with no state is nothing
+        @test LK.popPathTranslation(ld, st) === nothing
+        # moved: saved as /old/sub/x.qlf, loaded from <d>/new/sub/x.qlf: the common tail `sub/` is kept out of both directories
+        st = _qb_reader(_qb_qlf("/old/sub/x.qlf", []))
+        @test LK.pushPathTranslation(ld, st, file, 0)
+        ls = st.load_state
+        @test ls.has_moved && ls.save_dir == "/old/" && ls.load_dir == joinpath(d, "new") * "/"
+        moved = LK.qlfFixSourcePath(ld, st, "/old/sub/a.pl")
+        @test String(LK.sym_text(moved)) == joinpath(d, "new", "sub", "a.pl")
+        other = LK.qlfFixSourcePath(ld, st, "/elsewhere/b.pl")   # not under the saved directory: kept
+        @test String(LK.sym_text(other)) == "/elsewhere/b.pl"
+        @test String(LK.sym_text(ls.translated.from)) == "/old/sub/a.pl"
+        @test String(LK.sym_text(ls.translated.to)) == joinpath(d, "new", "sub", "a.pl")
+        @test ls.translated.next === nothing                # "/elsewhere/b.pl" was canonical: one record
+        @test LK.popPathTranslation(ld, st) === nothing
+        @test st.load_state === nothing
+        LK.Sclose(st.wicFd)
+        # PATH_ISDIR: the load name is the directory itself
+        st = _qb_reader(_qb_qlf("/old/sub", []))
+        @test LK.pushPathTranslation(ld, st, joinpath(d, "new", "sub"), LK.PATH_ISDIR)
+        @test st.load_state.has_moved && st.load_state.save_dir == "/old/"
+        LK.Sclose(st.wicFd)
+        # two nested pushes: previous is kept and popped back
+        st = _qb_reader(_qb_qlf(file, []))
+        @test LK.pushPathTranslation(ld, st, file, 0)
+        inner = st.load_state
+        st.wicFd = _qb_in(_qb_qlf(file, []))
+        for _ in 1:length(_QB_MAGIC)
+            LK.Sgetc(st.wicFd)
+        end
+        @test LK.pushPathTranslation(ld, st, file, 0)
+        @test st.load_state.previous === inner
+        LK.popPathTranslation(ld, st)
+        @test st.load_state === inner
+        LK.popPathTranslation(ld, st)
+        @test st.load_state === nothing
+        LK.Sclose(st.wicFd)
+        # a too long saved path: the path is above PATH_MAX, so the stream string reader answers NULL: qlfError, false
+        st = _qb_reader(_qb_qlf("/" * "x"^(LK.PATH_MAX + 1), []))
+        @test !LK.pushPathTranslation(ld, st, file, 0)
+        LK.Sclose(st.wicFd)
+        # loadFileName: the string, then the translation
+        st = _qb_reader(_qb_qlf(file, []))
+        LK.pushPathTranslation(ld, st, file, 0)
+        LK.Sclose(st.wicFd)
+        st.wicFd = _qb_in(_qb_written(w -> LK.qlfPutString("/q/./r.pl", LK.STR_NOLEN, w))[2])
+        @test String(LK.sym_text(LK.loadFileName(ld, st))) == "/q/r.pl"
+        LK.Sclose(st.wicFd)
+        st.wicFd = _qb_in(UInt8[0x8a])                      # length 5, then the end of the file
+        @test_throws ErrorException LK.loadFileName(ld, st)
+        LK.Sclose(st.wicFd)
+        st.wicFd = _qb_in(_qb_written(w -> LK.qlfPutInt64(Int64(LK.PATH_MAX) + 1, w))[2])
+        @test_throws ErrorException LK.loadFileName(ld, st)     # "Invalid QLF: illegal string"
+        LK.Sclose(st.wicFd)
+    end
+end
+
+@testset "qlfSourceInfo / qlfFilesInfo (pl-qlf.c:3360, 3587): source/2, include/2, dependency/2 of the index" begin
+    gd, ld = _qb_db(_R)
+    mktempdir() do d0
+        d = realpath(d0)
+        file = joinpath(d, "x.qlf")
+        big = typemax(UInt64)
+        entries = [('F', "/s/a.pl", UInt64(0x1234)), ('L', "/s/b.pl", UInt64(0)), ('D', "/s/c.pl", big)]
+        bytes = _qb_qlf(file, entries)
+        write(file, bytes)
+        # qlfFilesInfo reads the index at the end of the file
+        st = _qb_reader(bytes)
+        LK.pushPathTranslation(ld, st, file, 0)
+        l = LK.PL_new_term_ref(ld)
+        @test LK.qlfFilesInfo(ld, st, l)
+        got, isnil = _qb_list(ld, l)
+        @test isnil
+        @test [(f, n) for (f, n, _) in got] ==
+            [("source", "/s/a.pl"), ("include", "/s/b.pl"), ("dependency", "/s/c.pl")]
+        @test LK.PL_unify_uint64(ld, got[1][3], UInt64(0x1234))
+        @test LK.PL_unify_uint64(ld, got[2][3], UInt64(0))
+        @test LK.PL_unify_uint64(ld, got[3][3], big)
+        @test !LK.PL_unify_uint64(ld, got[3][3], big - 1)
+        LK.Sclose(st.wicFd)
+        # no entries: the empty list
+        st = _qb_reader(_qb_qlf(file, []))
+        LK.pushPathTranslation(ld, st, file, 0)
+        l = LK.PL_new_term_ref(ld)
+        @test LK.qlfFilesInfo(ld, st, l)
+        @test _qb_list(ld, l) == (Tuple{String, String, Int}[], true)
+        LK.Sclose(st.wicFd)
+        # an entry that is none of F, L, D: qlfError (an exception is raised, the answer false)
+        st = _qb_reader(_qb_qlf(file, [('Z', "/s/a.pl", UInt64(1))]))
+        LK.pushPathTranslation(ld, st, file, 0)
+        l = LK.PL_new_term_ref(ld)
+        @test !LK.qlfFilesInfo(ld, st, l)
+        LK.PL_clear_exception(ld)
+        LK.Sclose(st.wicFd)
+        # a negative number of files
+        neg = vcat(_QB_MAGIC, _qb_written(w -> LK.qlfPutString(file, LK.STR_NOLEN, w))[2],
+            _qb_written(w -> LK.qlfPut4BytesInt(Int32(-1), w))[2])
+        st = _qb_reader(neg)
+        LK.pushPathTranslation(ld, st, file, 0)
+        @test !LK.qlfFilesInfo(ld, st, LK.PL_new_term_ref(ld))
+        LK.PL_clear_exception(ld)
+        LK.Sclose(st.wicFd)
+        # a count that seeks before the start of the file
+        short = vcat(_QB_MAGIC, _qb_written(w -> LK.qlfPutString(file, LK.STR_NOLEN, w))[2],
+            _qb_written(w -> LK.qlfPut4BytesInt(Int32(1000), w))[2])
+        st = _qb_reader(short)
+        LK.pushPathTranslation(ld, st, file, 0)
+        @test !LK.qlfFilesInfo(ld, st, LK.PL_new_term_ref(ld))
+        LK.PL_clear_exception(ld)
+        LK.Sclose(st.wicFd)
+        # qlfInfo with Q_FILES opens the file, checks it, lists the sources and pops the translation
+        l = LK.PL_new_term_ref(ld)
+        @test LK.qlfInfo(ld, file, 0, 0, 0, 0, 0, l, Int(LK.Q_FILES))
+        got, isnil = _qb_list(ld, l)
+        @test isnil && length(got) == 3 && got[1][2] == "/s/a.pl"
+        # a header that is not compatible: false, an exception
+        bad = joinpath(d, "bad.qlf")
+        write(bad, codeunits("not a qlf file\n"))
+        @test !LK.qlfInfo(ld, bad, 0, 0, 0, 0, 0, LK.PL_new_term_ref(ld), Int(LK.Q_FILES))
+        LK.PL_clear_exception(ld)
+        # an entry of a file saved before version 72 has no hash: 0
+        old = vcat(codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x08, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c])  # version 68
+        _, rest = _qb_written() do w
+            LK.qlfPutString(file, LK.STR_NOLEN, w)
+            LK.Sputc(Int('F'), w)
+            LK.qlfPutString("/s/o.pl", LK.STR_NOLEN, w)
+        end
+        body = vcat(old, rest)
+        off = Int32(length(old) + length(_qb_written(w -> LK.qlfPutString(file, LK.STR_NOLEN, w))[2]))
+        full = vcat(body, _qb_written(w -> (LK.qlfPut4BytesInt(off, w); LK.qlfPut4BytesInt(Int32(1), w)))[2])
+        oldfile = joinpath(d, "old.qlf")
+        write(oldfile, full)
+        l = LK.PL_new_term_ref(ld)
+        @test LK.qlfInfo(ld, oldfile, 0, 0, 0, 0, 0, l, Int(LK.Q_FILES))
+        got, isnil = _qb_list(ld, l)
+        @test isnil && [(f, n) for (f, n, _) in got] == [("source", "/s/o.pl")]
+        @test LK.PL_unify_uint64(ld, got[1][3], UInt64(0))
+    end
+end
