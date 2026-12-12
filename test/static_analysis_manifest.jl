@@ -3431,6 +3431,7 @@ function _manifest_index(T)
             false
         ),
         (LK.pl_get_clause_attribute3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # LB2
+        (LK.pl_cgc_params6_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # FILE2
         (
             LK.pl_set_candidate_indexes2_va,
             Tuple{LD, Int, Int, LK.foreign_context{T}},
@@ -3986,6 +3987,11 @@ function _manifest_index(T)
         (LK.get_code2, Tuple{LD, Int64, Int64}, false),
         (LK.pl_get_code2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_get_code1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
+        (LK.noprotocol, Tuple{LD}, false),   # FILE2
+        [
+            (f, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false) for
+            f in (LK.pl_noprotocol0_va, LK.pl_protocolling1_va)
+        ]...,   # FILE2
         (LK.put_code, Tuple{LD, Int64, Int64}, false),
         (LK.pl_put_code2_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
         (LK.pl_put_code1_va, Tuple{LD, Int64, Int64, LK.foreign_context{T}}, false),
@@ -4587,6 +4593,7 @@ function _manifest_index(T)
         (LK.setDynamicDefinition!, Tuple{GD, D, Bool}, false),
         (LK._setDynamicDefinition!, Tuple{GD, D, Bool}, false),
         (LK._setDynamicDefinition!, Tuple{Nothing, D, Bool}, false),
+        (LK.setDynamicDefinition_unlocked!, Tuple{GD, LD, D, Bool}, false),   # FILE2
         (LK.resetProcedure!, Tuple{GD, PR, Bool}, false),
         (LK._resetProcedure!, Tuple{GD, PR, Bool}, false),
         (LK._resetProcedure!, Tuple{Nothing, PR, Bool}, false),
@@ -5041,7 +5048,6 @@ _index_entry_points(T) = (
             LK.pl_flush_output0_va, LK.pl_open_null_stream1_va,
             LK.pl_get_char2_va, LK.pl_peek_char2_va, LK.pl_skip2_va, LK.pl_get1_va,
             LK.pl_get2_va,
-            LK.pl_get_char2_va, LK.pl_peek_char2_va, LK.pl_skip2_va,
             LK.pl_get_char1_va, LK.pl_peek_char1_va, LK.pl_peek_code1_va,
             LK.pl_peek_code2_va,
             LK.pl_get_single_char1_va, LK.pl_dstream_property2_va,

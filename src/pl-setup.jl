@@ -867,6 +867,9 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         gen_t(0),
         Dict{Definition{T}, dirty_def_info{T}}(),
         false,
+        8,                                      # clauses_cgc_space_factor: pl-setup.c:180
+        0.03,                                   # clauses_cgc_stack_factor: pl-setup.c:181
+        1.0,                                    # clauses_cgc_clause_factor: pl-setup.c:182
         registerControlFunctors(T),
         modules,
         user,
