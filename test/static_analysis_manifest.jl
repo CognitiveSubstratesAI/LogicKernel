@@ -6136,6 +6136,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.unlink_chunk, Tuple{LK.trie_node_chunk}, false),
     (LK.markAtomsInTries, Tuple{}, false),
     (LK.freeZombieTrieChunks, Tuple{}, false),
+    (LK._trie_atom_gc_refused, Tuple{String}, false),
     (LK.register_trie_clause_atom, Tuple{UInt64, Nothing}, false),
     (LK.idg_flag_name, Tuple{Int}, false),
     (LK.pair_hash, Tuple{UInt, UInt}, false),
