@@ -77,7 +77,7 @@ end
 
 # the task of a thread has ended (a bounded wait, not thread_join)
 function _ended(info)::Bool
-    t = info.tid::Task
+    t = info.task::Task
     timedwait(() -> istaskdone(t), 120.0) === :ok || return false
     return !istaskfailed(t)
 end
@@ -136,7 +136,7 @@ end
     @test ok && LK.PL_exception(ld, 0) == 0
     @test lk_eq(_ans(ld, idref), _rs("worker"))
     @test info.pl_tid == 2 && LK.sym_key(info.alias::_R) == LK.sym_key(_rs("worker")) && info.class === :user && info.open_count == 1
-    @test info.goal !== nothing && info.tid isa Task
+    @test info.goal !== nothing && info.task isa Task
     ok, msg = _message(ld)
     @test ok && lk_eq(msg, _rf("self", _rs("worker")))
     @test _ended(info)
