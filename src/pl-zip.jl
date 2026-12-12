@@ -523,6 +523,49 @@ function pl_rc_handle1_va(
     return FFALSE
 end
 
+# ── HANDLE ENTRIES (pl-zip.c) ──────────────────────────────────────────────────────────────────
+
+# ORIGINAL: minizip's `tm_zip` (src/minizip/zip.h): the date of an entry in the fields `struct tm` has, as far as `zset_time` fills them.
+"The date of a zip entry (minizip's `tm_zip`): seconds, minutes, hours, day of the month, month since January, years since 1900."
+mutable struct tm_zip
+    tm_sec::Int32
+    tm_min::Int32
+    tm_hour::Int32
+    tm_mday::Int32
+    tm_mon::Int32
+    tm_year::Int32
+end
+tm_zip() = tm_zip(0, 0, 0, 0, 0, 0)
+
+# ORIGINAL: minizip's `zip_fileinfo` (src/minizip/zip.h): what `zipOpenNewFileInZip4_64` is told of an entry (`zset_time` fills its date).
+"What a zip entry is made with (minizip's `zip_fileinfo`): its date, DOS date and the internal and external file attributes."
+mutable struct zip_fileinfo
+    tmz_date::tm_zip
+    dosDate::UInt64
+    internal_fa::UInt64
+    external_fa::UInt64
+end
+zip_fileinfo() = zip_fileinfo(tm_zip(), 0, 0, 0)
+
+# PORT: pl-zip.c zset_time
+# DIVERGES: `PL_localtime_r` answers false where `localtime_r` gives NULL (a time with no year `struct tm` holds): upstream reads
+# through the NULL, here `info` is left as it was. `(time_t)t` is the x86-64 conversion of C (`_c_int64`, src/os/pl-tai.jl).
+"Set the date of the entry `info` to the local time of the Unix time `t` (pl-zip.c)."
+function zset_time(info::zip_fileinfo, t::Float64)::Nothing
+    rb = CTm()
+    tmzip = info.tmz_date
+    itime = _c_int64(t)
+
+    PL_localtime_r(itime, rb) || return nothing
+    tmzip.tm_sec = rb.tm_sec
+    tmzip.tm_min = rb.tm_min
+    tmzip.tm_hour = rb.tm_hour
+    tmzip.tm_mday = rb.tm_mday
+    tmzip.tm_mon = rb.tm_mon
+    tmzip.tm_year = rb.tm_year
+    return nothing
+end
+
 # PORT: pl-zip.c zip_open_archive
 # DIVERGES: refused by name: the caller (pl-init.c's resource database, pl-load.c) needs a zip reader.
 "Open the zip archive `file` (pl-zip.c): a named refusal."
@@ -572,6 +615,12 @@ end
 "The seek of a zip entry's stream (`Szipfunctions_repositioning`): it cannot seek, `(-1, ESPIPE)` (pl-zip.c)."
 function Sseek_zip_entry(handle, pos::Int64, whence::Int)::Tuple{Int64, Int}
     return (Int64(-1), ESPIPE)
+end
+
+# PORT: pl-zip.c zipper_file
+"The path of the archive of the zipper `z`, or `nothing` (pl-zip.c)."
+function zipper_file(z::zipper)::Union{Nothing, String}
+    return z.path
 end
 
 # PORT: pl-zip.c BeginPredDefs as PL_predicates_from_zip
