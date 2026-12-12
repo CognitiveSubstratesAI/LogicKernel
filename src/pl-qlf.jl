@@ -1184,3 +1184,86 @@ function hashStreamContent(s::IOSTREAM)::UInt64
 
     return Sferror(s) != 0 ? UInt64(0) : hash
 end
+
+# ── the flags of a predicate, a clause and a source file in the state file (pl-qlf.c:220-230, 2650-2656, 2875-2887, 3123-3142) ──────────
+
+# PORT: pl-qlf.c PRED_SYSTEM
+"State-file predicate flag: a system predicate (pl-qlf.c)."
+const PRED_SYSTEM = UInt32(0x01)
+# PORT: pl-qlf.c PRED_HIDE_CHILDS
+"State-file predicate flag: hide the children of the predicate (pl-qlf.c)."
+const PRED_HIDE_CHILDS = UInt32(0x02)
+# PORT: pl-qlf.c PRED_DET
+"State-file predicate flag: the determinism flag (pl-qlf.c)."
+const PRED_DET = UInt32(0x04)
+# PORT: pl-qlf.c PRED_MULTIFILE
+"State-file predicate flag: multifile (pl-qlf.c)."
+const PRED_MULTIFILE = UInt32(0x08)
+# PORT: pl-qlf.c PRED_DYNAMIC
+"State-file predicate flag: dynamic (pl-qlf.c)."
+const PRED_DYNAMIC = UInt32(0x10)
+# PORT: pl-qlf.c PRED_NON_TERMINAL
+"State-file predicate flag: a DCG rule (pl-qlf.c)."
+const PRED_NON_TERMINAL = UInt32(0x20)
+
+# PORT: pl-qlf.c CLAUSE_UNIT_CLAUSE
+"State-file clause flag: the clause has no body (pl-qlf.c)."
+const CLAUSE_UNIT_CLAUSE = UInt32(0x01)
+# PORT: pl-qlf.c CLAUSE_SSU_COMMIT
+"State-file clause flag: a single sided unification clause that commits (pl-qlf.c)."
+const CLAUSE_SSU_COMMIT = UInt32(0x02)
+# PORT: pl-qlf.c CLAUSE_SSU_CHOICE
+"State-file clause flag: a single sided unification clause that leaves a choice (pl-qlf.c)."
+const CLAUSE_SSU_CHOICE = UInt32(0x04)
+# PORT: pl-qlf.c CLAUSE_HEAD_TERMS
+"State-file clause flag: the clause has head terms (pl-qlf.c)."
+const CLAUSE_HEAD_TERMS = UInt32(0x08)
+
+# PORT: pl-qlf.c src_file_status
+# (pl-qlf.c:2650-2656)
+"The status letter of a source file in the state file: `s`/`u` a system/user file, `S`/`U` the same for a source that is not a file (pl-qlf.c)."
+function src_file_status(f::SourceFile)::Int
+    if f.isfile
+        return f.system ? Int('s') : Int('u')
+    else
+        return f.system ? Int('S') : Int('U')
+    end
+end
+
+# PORT: pl-qlf.c clauseFlags
+# (pl-qlf.c:2875-2886)
+"The state-file flags of `clause`, from its `UNIT_CLAUSE`, `SSU_COMMIT_CLAUSE`, `SSU_CHOICE_CLAUSE` and `CL_HEAD_TERMS` (pl-qlf.c)."
+function clauseFlags(clause::Clause)::UInt32
+    flags = UInt32(0)
+
+    (clause.flags & UNIT_CLAUSE) != 0 && (flags |= CLAUSE_UNIT_CLAUSE)
+    (clause.flags & SSU_COMMIT_CLAUSE) != 0 && (flags |= CLAUSE_SSU_COMMIT)
+    (clause.flags & SSU_CHOICE_CLAUSE) != 0 && (flags |= CLAUSE_SSU_CHOICE)
+    (clause.flags & CL_HEAD_TERMS) != 0 && (flags |= CLAUSE_HEAD_TERMS)
+
+    return flags
+end
+
+# PORT: pl-qlf.c predicateFlags
+# (pl-qlf.c:3123-3142)
+# DIVERGES: the class atom `sclass` is compared by `sym_key` with the atom `kernel` (`sclass == ATOM_kernel`).
+"The state-file flags of the predicate `def` saved in the class `sclass`: a `kernel` predicate is a system one (pl-qlf.c)."
+function predicateFlags(def::Definition{T}, sclass::T)::UInt32 where {T}
+    flags = UInt32(0)
+
+    if sym_key(sclass) == sym_key(mk_sym(T, :kernel))           # sclass == ATOM_kernel
+        if (def.flags & P_LOCKED) != 0 && (def.flags & HIDE_CHILDS) == 0
+            return PRED_SYSTEM
+        end
+        return PRED_SYSTEM | PRED_HIDE_CHILDS
+    end
+
+    (def.flags & P_LOCKED) != 0 && (flags |= PRED_SYSTEM)
+    (def.flags & HIDE_CHILDS) != 0 && (flags |= PRED_HIDE_CHILDS)
+    (def.flags & P_DET) != 0 && (flags |= PRED_DET)
+    (def.flags & P_MULTIFILE) != 0 && (flags |= PRED_MULTIFILE)
+    (def.flags & P_DYNAMIC) != 0 && (flags |= PRED_DYNAMIC)
+    (def.flags & P_NON_TERMINAL) != 0 && (flags |= PRED_NON_TERMINAL)
+
+    return flags
+end
