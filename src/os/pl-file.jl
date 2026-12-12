@@ -2706,6 +2706,53 @@ function pl_get_code1_va(
     return get_code2(ld, 0, PL__t0) ? FTRUE : FFALSE
 end
 
+# ── protocol (pl-file.c): noprotocol/0, protocolling/1 ──────────────────────────────────────────
+
+# PORT: pl-file.c noprotocol
+# DIVERGES: a stream has no `tee` field (src/os/pl-stream.jl), so the loop over the stream table that clears `p->tee == s` is not
+# written: nothing installs a `tee` here (`openProtocol`, `protocol/1` and `protocola/1` are not ported, so `Sprotocol` is only ever
+# NULL unless the host sets it). `getStream(Sprotocol)` is `getStream(s)`; the rest is upstream's: close the stream, clear `Sprotocol`.
+"Stop protocolling: close the protocol stream, if any, and clear `Sprotocol`; always true (pl-file.c)."
+function noprotocol(ld::PL_local_data)::Bool
+    p = ld.IO_streams[SNO_PROTOCOL + 1]                 # Sprotocol
+    if p !== nothing
+        s = getStream(p)
+        if s !== nothing
+            closeStream(ld, s)
+            ld.IO_streams[SNO_PROTOCOL + 1] = nothing   # Sprotocol = NULL
+        end
+    end
+    return true
+end
+
+# PORT: pl-file.c noprotocol as pl_noprotocol0_va
+# (PRED_IMPL("noprotocol", 0, noprotocol, 0)) — pl-file.c:2128-2130. UNREGISTERED: as `pl_get2_va`.
+"`noprotocol`: stop protocolling (pl-file.c)."
+function pl_noprotocol0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return noprotocol(ld) ? FTRUE : FFALSE
+end
+
+# PORT: pl-file.c protocolling as pl_protocolling1_va
+# (PRED_IMPL("protocolling", 1, protocolling, 0)) — pl-file.c:3759-3774. UNREGISTERED: as `pl_get2_va`.
+# DIVERGES: `Sprotocol` is NULL unless the host sets it (see `noprotocol`), so the predicate fails; the file name is `fileNameStream(gd, s)`.
+"`protocolling(-File)`: the file the protocol is written to (its name, else the stream's alias or blob); fails when no protocol is on (pl-file.c)."
+function pl_protocolling1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    s = ld.IO_streams[SNO_PROTOCOL + 1]
+    if s !== nothing
+        a = fileNameStream(_query_gd(ld), s)
+        if a !== nothing
+            return PL_unify_atom(ld, PL__t0, a) ? FTRUE : FFALSE
+        else
+            return PL_unify_stream_or_alias(ld, PL__t0, s) ? FTRUE : FFALSE
+        end
+    end
+    return FFALSE
+end
+
 # ── byte input (pl-file.c): get_byte/1,2 ────────────────────────────────────────────────────────
 
 # PORT: pl-file.c get_byte2
