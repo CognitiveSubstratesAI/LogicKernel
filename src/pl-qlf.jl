@@ -569,7 +569,7 @@ function pl_qlf_versions6_va(
     name = PL_get_file_name(ld, PL__t0, Int(PL_FILE_ABSOLUTE))
     name === nothing && return FFALSE                       # !PL_get_file_name(A1, &name, PL_FILE_ABSOLUTE)
     return qlfInfo(
-        ld, name, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5, Int(Q_VERSION)
+        ld, name, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5, 0, Int(Q_VERSION)
     ) ? FTRUE : FFALSE
 end
 
@@ -581,15 +581,18 @@ function pl_qlf_is_compatible1_va(
 )::foreign_t where {T}
     name = PL_get_file_name(ld, PL__t0, Int(PL_FILE_ABSOLUTE))
     name === nothing && return FFALSE
-    return qlfInfo(ld, name, 0, 0, 0, 0, 0, 0) ? FTRUE : FFALSE
+    return qlfInfo(ld, name, 0, 0, 0, 0, 0, 0, 0) ? FTRUE : FFALSE
 end
 
 # PORT: pl-qlf.c qlf_sources as pl_qlf_sources2_va
-# (PRED_IMPL("$qlf_sources", 2, qlf_sources, 0)) — refused by name
+# (PRED_IMPL("$qlf_sources", 2, qlf_sources, 0)) — pl-qlf.c:3686-3695
+"`'\$qlf_sources'(+File, -Files)` (pl-qlf.c): `Files` is a list of `source(File, Hash)`, `include(File, Hash)`, `dependency(File, Hash)` as the QLF file records them."
 function pl_qlf_sources2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$qlf_sources", 2)
+    name = PL_get_file_name(ld, PL__t0, Int(PL_FILE_ABSOLUTE))
+    name === nothing && return FFALSE                       # !PL_get_file_name(A1, &name, PL_FILE_ABSOLUTE)
+    return qlfInfo(ld, name, 0, 0, 0, 0, 0, PL__t0 + 1, Int(Q_FILES)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-qlf.c fileContentHash
@@ -1511,6 +1514,242 @@ function open_qlf_file(ld::PL_local_data{T}, file::String)::Union{Nothing, IOSTR
     return nothing
 end
 
+# PORT: pl-qlf.c PATH_ISDIR
+# (pl-qlf.c:424)
+"`pushPathTranslation` flag: the load name is a directory, not a file."
+const PATH_ISDIR = 0x1
+
+# PORT: pl-qlf.c pushPathTranslation
+# (pl-qlf.c:3818-3869)
+# DIVERGES: the new state is a `qlf_state{T}` linked through `previous`; the strings are cut at the end of the common tail as the C
+# buffers are, on `Vector{UInt8}` copies; `PL_representation_error("max_path_length")` is `PL_error(ERR_REPRESENTATION, max_path_length)`;
+# `store_string` is a plain copy; a `DirName` that fails (NULL) is the same representation error.
+"Read the path the QLF file was saved from and push the translation to the directory it is loaded from, if it moved (pl-qlf.c)."
+function pushPathTranslation(
+    ld::PL_local_data{T}, state::wic_state{T}, absloadname::Union{Nothing, String}, flags::Int
+)::Bool where {T}
+    new = qlf_state{T}("", "", false, nothing, state.load_state)
+    state.load_state = new
+
+    raw = qlfGetString(ld, state.wicFd::IOSTREAM, false)
+    raw === nothing && return qlfError(ld, state, "bad string")
+    abssavename = String(copy(raw))
+
+    if absloadname !== nothing && absloadname != abssavename
+        if ncodeunits(abssavename) + 1 > PATH_MAX || ncodeunits(absloadname) + 1 > PATH_MAX
+            return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
+        end
+
+        new.has_moved = true
+
+        if (flags & PATH_ISDIR) != 0
+            l = Vector{UInt8}(codeunits(absloadname))
+            sv = Vector{UInt8}(codeunits(abssavename))
+        else
+            dl = DirName(absloadname)
+            ds = DirName(abssavename)
+            if dl === nothing || ds === nothing
+                return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :max_path_length))
+            end
+            l = Vector{UInt8}(codeunits(dl))
+            sv = Vector{UInt8}(codeunits(ds))
+        end
+        le = length(l)
+        se = length(sv)
+        while le > 0 && se > 0 && l[le] == sv[se]               # le[-1] == se[-1]
+            if l[le] == UInt8('/')
+                resize!(l, le)                                  # *le = EOS
+                resize!(sv, se)                                 # *se = EOS
+            end
+            le -= 1
+            se -= 1
+        end
+
+        new.load_dir = String(l)
+        new.save_dir = String(sv)
+    end
+
+    return true
+end
+
+# PORT: pl-qlf.c popPathTranslation
+# (pl-qlf.c:3871-3912)
+# DIVERGES: `$translated_source/2` is found with `lookupProcedure` (upstream: `_PL_predicate` with the cached
+# `GD->procedures.dtranslated_source2`); the atoms are not reference counted (`PL_unregister_atom` has nothing to do).
+"Pop the path translation; tell `'\$translated_source'/2` each path that was rewritten, newest first (pl-qlf.c)."
+function popPathTranslation(ld::PL_local_data{T}, state::wic_state{T})::Nothing where {T}
+    old = state.load_state
+    old === nothing && return nothing
+    state.load_state = old.previous
+
+    if old.has_moved
+        tr = old.translated
+        if tr !== nothing
+            gd = _query_gd(ld)
+            fid = PL_open_foreign_frame(ld)
+            av = PL_new_term_refs(ld, 2)
+            pred = lookupProcedure(
+                mk_sym(T, Symbol("\$translated_source")), 2, MODULE_system(gd)
+            )
+
+            while tr !== nothing
+                n = tr.next
+                PL_put_atom(ld, av, tr.from)
+                PL_put_atom(ld, av + 1, tr.to)
+
+                if !PL_call_predicate(gd, ld, nothing, PL_Q_NORMAL, pred, av)
+                    _qlf_Sdprintf!(ld, "\$translated_source/2 failed~n")
+                end
+                tr = n
+            end
+
+            PL_discard_foreign_frame(ld, fid)
+        end
+    end
+
+    return nothing
+end
+
+# PORT: pl-qlf.c qlfFixSourcePath
+# (pl-qlf.c:1782-1835)
+# DIVERGES: the atoms are `mk_sym(T, Symbol(path))`; `fatalError` is a Julia `error` with upstream's text; the prefix and the tail
+# are cut on bytes as the C `strprefix` and `&raw[lensave]` are.
+"The path `raw` as read from the QLF file, moved to where the file is loaded from and canonicalised; a rewrite is recorded (pl-qlf.c)."
+function qlfFixSourcePath(
+    ld::PL_local_data{T}, state::wic_state{T}, raw::String
+)::T where {T}
+    ls = state.load_state::qlf_state{T}
+
+    if ls.has_moved && startswith(raw, ls.save_dir)
+        lensave = ncodeunits(ls.save_dir)
+        tail = String(Vector{UInt8}(codeunits(raw))[(lensave + 1):end])
+
+        if ncodeunits(ls.load_dir) + 1 + ncodeunits(tail) + 1 > PATH_MAX
+            error("Path name too long: $raw")                   # fatalError
+        end
+        buf = ls.load_dir * tail
+    else
+        if ncodeunits(raw) + 1 > PATH_MAX
+            error("Path name too long: $raw")                   # fatalError
+        end
+        buf = raw
+    end
+
+    canonical = canonicalisePath(ld, buf)
+    canonical === nothing && error("Path name too long: $buf")  # fatalError
+    translated = mk_sym(T, Symbol(canonical))
+
+    if raw != canonical
+        ls.translated = path_translated{T}(ls.translated, mk_sym(T, Symbol(raw)), translated)
+    end
+
+    return translated
+end
+
+# PORT: pl-qlf.c loadFileName
+# (pl-qlf.c:1837-1853)
+# DIVERGES: `fatalError` is a Julia `error` with upstream's text; the debug output (`MSG_QLF_PATH`) is left out.
+"Read a source file name from the QLF file and translate it, as an atom (pl-qlf.c)."
+function loadFileName(ld::PL_local_data{T}, state::wic_state{T})::T where {T}
+    str = qlfGetString(ld, state.wicFd::IOSTREAM, false)
+    str === nothing && error("Invalid QLF: illegal string")    # fatalError
+    return qlfFixSourcePath(ld, state, String(copy(str)))
+end
+
+# PORT: pl-qlf.c qlfLoadFileHash
+# (pl-qlf.c:1927-1933)
+"The content hash of a source file, which follows its name in the QLF file since version 72; else 0 (pl-qlf.c)."
+function qlfLoadFileHash(state::wic_state)::UInt64
+    if state.saved_version >= 72
+        return reinterpret(UInt64, qlfGetInt64(state.wicFd::IOSTREAM))
+    end
+
+    return UInt64(0)
+end
+
+# PORT: pl-qlf.c qlfSourceInfo
+# (pl-qlf.c:3360-3395)
+# DIVERGES: `OsError()` is `strerror` of the stream's `io_errno`; the functor is made from its name (`_err_functor`).
+"Read the source entry at `offset` and add `source(File, Hash)`, `include(File, Hash)` or `dependency(File, Hash)` to the open list `list` (pl-qlf.c)."
+function qlfSourceInfo(
+    ld::PL_local_data{T}, state::wic_state{T}, offset::Int, list::term_t
+)::Bool where {T}
+    s = state.wicFd::IOSTREAM
+    head = PL_new_term_ref(ld)
+    tmp = PL_new_term_ref(ld)
+
+    if Sseek64(s, Int64(offset), SIO_SEEK_SET) != 0
+        return qlfError(
+            ld, state, "seek to $offset failed: " * Base.Libc.strerror(s.io_errno)
+        )
+    end
+    c = Sgetc(s)
+    if c == Int('F')
+        type = :source
+    elseif c == Int('L')
+        type = :include
+    elseif c == Int('D')
+        type = :dependency
+    else
+        return qlfError(ld, state, "No file at offset $offset")
+    end
+    fname = loadFileName(ld, state)             # the hash follows the name in
+    hash = qlfLoadFileHash(state)               # every one of the three
+
+    av = PL_new_term_refs(ld, 2)
+    rc = (
+        PL_put_atom(ld, av, fname) &&
+        PL_put_uint64(ld, av + 1, hash) &&
+        PL_cons_functor_v(ld, tmp, _err_functor(ld, type, 2), av) &&
+        PL_unify_list(ld, list, head, list) &&
+        PL_unify(ld, head, tmp)
+    )
+    PL_reset_term_refs(ld, head)
+    return rc
+end
+
+# ORIGINAL (QLFB): the `files0` block of upstream's `qlfInfo` (pl-qlf.c:3587-3623), split out so `qlfInfo` pops the translation after it;
+# `Sseek` is `Sseek64`; `qlfstart` is a `Vector{Int}`, a negative
+# entry gives a negative offset that `Sseek64` refuses; `-4 * (nqlf + 1)` is an `Int64`; `OsError()` is `strerror` of the stream's
+# `io_errno`; the `DEBUG(MSG_QLF_SECTION)` output is left out.
+"Read the index at the end of the QLF file and add each source entry to the open list `files0` (pl-qlf.c)."
+function qlfFilesInfo(
+    ld::PL_local_data{T}, state::wic_state{T}, files0::term_t
+)::Bool where {T}
+    s = state.wicFd::IOSTREAM
+    files = PL_copy_term_ref(ld, files0)
+
+    if Sseek64(s, Int64(-4), SIO_SEEK_END) < 0                  # 4 bytes of PutInt32()
+        qlfError(ld, state, "seek to index failed: " * Base.Libc.strerror(s.io_errno))
+        return false
+    end
+    nqlf = Int(qlfGet4BytesInt(s))
+    if nqlf < 0
+        qlfError(ld, state, "invalid number of files ($nqlf)")
+        return false
+    end
+    if Sseek64(s, Int64(-4) * (Int64(nqlf) + 1), SIO_SEEK_END) < 0
+        qlfError(ld, state, "seek to files failed: " * Base.Libc.strerror(s.io_errno))
+        return false
+    end
+
+    qlfstart = Vector{Int}(undef, nqlf)
+    for i in 1:nqlf
+        qlfstart[i] = Int(qlfGet4BytesInt(s))
+    end
+
+    for i in 1:nqlf
+        qlfSourceInfo(ld, state, qlfstart[i], files) || return false
+    end
+
+    return PL_unify_nil(ld, files)
+end
+
+# ORIGINAL (QLFB): upstream tests the term reference `files0` for 0 (none); a term reference 0 is valid here, so the caller of
+# `'\$qlf_sources'/2` sets this flag instead.
+"`qlfInfo` flag: unify the list of the source files the file records (`'\$qlf_sources'/2`)."
+const Q_FILES = 0x02
+
 # PORT: pl-qlf.c Q_VERSION
 # (pl-qlf.c:3532)
 "`qlfInfo` flag: unify the version information (`'\$qlf_versions'/6`) instead of checking compatibility."
@@ -1518,14 +1757,14 @@ const Q_VERSION = 0x01
 
 # PORT: pl-qlf.c qlfInfo
 # (pl-qlf.c:3532-3631)
-# DIVERGES: only the arguments `'\$qlf_versions'/6` and `'\$qlf_is_compatible'/1` pass (`cversion`, `minload`,
-# `fversion`, `csig`, `fsig`, `flags`; 0 for a term reference not used). The `minfo` branch (`'\$qlf_module'/2`:
-# `pushPathTranslation`, `qlfModuleInfo`) and the `files0` branch (`'\$qlf_sources'/2`: `Sseek` from the end, `qlfSourceInfo`)
-# are NOT PORTED, those two predicates stay refused by name (QLF1B).
-"Open the QLF file `file`; with `Q_VERSION` unify the version information, else check compatibility; close it (pl-qlf.c)."
+# DIVERGES: only the arguments `'\$qlf_versions'/6`, `'\$qlf_is_compatible'/1` and `'\$qlf_sources'/2` pass (`cversion`, `minload`,
+# `fversion`, `csig`, `fsig`, `files0`, then the flags `Q_VERSION`, `Q_FILES`; 0 for a term reference not used). The `minfo` branch
+# (`'\$qlf_module'/2`: `pushXrIdTable`, `qlfModuleInfo`) is left, that predicate stays refused by name (QLF1B). The `files0` block is
+# `qlfFilesInfo`.
+"Open the QLF file `file`; with `Q_VERSION` unify the version information, else check compatibility; with `Q_FILES` list its sources; close it (pl-qlf.c)."
 function qlfInfo(
     ld::PL_local_data{T}, file::String, cversion::term_t, minload::term_t, fversion::term_t,
-    csig::term_t, fsig::term_t, flags::Int
+    csig::term_t, fsig::term_t, files0::term_t, flags::Int
 )::Bool where {T}
     state = wic_state{T}(file)
     s = open_qlf_file(ld, file)
@@ -1533,6 +1772,7 @@ function qlfInfo(
     state.wicFd = s
 
     rval = false
+    ok = false
     if (flags & Q_VERSION) != 0
         # Current system QLF versions
         if PL_unify_integer(ld, cversion, PL_QLF_VERSION) &&
@@ -1541,13 +1781,25 @@ function qlfInfo(
             lversion = qlfVersion(ld, state, qlfMagic)
             if lversion !== nothing && PL_unify_integer(ld, fversion, lversion)
                 vm_signature = qlfGetInt32(s)
-                rval = PL_unify_int64(ld, fsig, Int(reinterpret(UInt32, vm_signature)))
+                ok = PL_unify_int64(ld, fsig, Int(reinterpret(UInt32, vm_signature)))
             end
         end
     else
-        rval = qlfIsCompatible(ld, state, qlfMagic)
+        ok = qlfIsCompatible(ld, state, qlfMagic)
     end
 
+    files = (flags & Q_FILES) != 0
+    if ok
+        if files
+            if pushPathTranslation(ld, state, file, 0)
+                rval = qlfFilesInfo(ld, state, files0)
+            end
+        else
+            rval = true
+        end
+    end
+
+    files && popPathTranslation(ld, state)                  # if ( minfo || files0 )
     Sclose(s)
     return rval
 end
