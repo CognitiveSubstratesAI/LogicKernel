@@ -1903,11 +1903,13 @@ end
 
 # ── files (pl-stream.c Sopen_file), since R2's S1 ───────────────────────────────────────────────
 
-# DIVERGES: Linux's values, as src/pl-error.jl's (EPERM, EAGAIN, EACCES, ENFILE, EMFILE, EROFS, EPIPE,
-# ENAMETOOLONG, ENOTEMPTY, ELOOP: Y1); upstream uses the C library's names. The two this file adds.
+# DIVERGES: Linux's values, as src/pl-error.jl's (EAGAIN, EACCES, ENFILE, EMFILE, EROFS, EPIPE,
+# ENAMETOOLONG, ENOTEMPTY, ELOOP: Y1); upstream uses the C library's names. The three this file adds
+# (`EPERM` moved here from src/pl-error.jl: `Scontrol_memfile` uses it and this file is included first).
 # (a comment, not a docstring, for each constant)
 const ENOENT = 2
 const EINVAL = 22
+const EPERM = 1
 
 "The process's file creation mask (`umask(2)`, read by setting it and putting it back)."
 function _current_umask()::Int
@@ -2346,13 +2348,17 @@ end
 
 # PORT: pl-stream.c Scontrol_pipe
 # DIVERGES: `arg` is a reference to what upstream's `int *` receives, a reference for every action; the descriptor is
-# the Julia IO's (`fd`), an in-memory buffer has none (-1).
+# the Julia IO's (`fd`), an in-memory buffer or a closed IO has none (-1).
 "A pipe's `control` function: 0, or -1 for an action it does not know (pl-stream.c)."
 function Scontrol_pipe(h::Sjulia_io, action::Int, arg::Base.RefValue{Int64})::Int
     if action == SIO_GETFILENO
         io = h.io
         io isa IOBuffer && return -1
-        arg[] = Int64(Base.fd(io).fd)
+        # `Base.fd` has a method for a file only (Julia 1.13.4); a terminal or a pipe is asked through `Base._fd`, which
+        # answers an invalid descriptor (-1) for an IO that was closed.
+        rawfd::RawFD = io isa IOStream ? Base.fd(io) : Base._fd(io)
+        rawfd.fd < 0 && return -1
+        arg[] = Int64(rawfd.fd)
         return 0
     elseif action == SIO_FLUSHOUTPUT || action == SIO_SETENCODING
         return 0
