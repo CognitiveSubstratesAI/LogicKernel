@@ -682,10 +682,11 @@ end
         ("\$file_hash", 2),
         ("\$qlf_module", 2), ("\$qlf_load", 2), ("\$qlf_current_source", 1),
         ("\$qlf_dependency", 1),
-        ("\$qlf_open", 1), ("\$qlf_close", 0), ("\$open_wic", 2), ("\$close_wic", 0),
-        ("\$map_id", 2), ("\$unmap_id", 1)
+        ("\$qlf_open", 1), ("\$open_wic", 2)
     ]
-    @test Set(names) == Set(vcat(shells, refused))
+    # QLFB: the four predicates whose NULL-state branch is all that is reachable (`LD->qlf.write_state` is NULL: LD2)
+    nullstate = [("\$qlf_close", 0), ("\$close_wic", 0), ("\$map_id", 2), ("\$unmap_id", 1)]
+    @test Set(names) == Set(vcat(shells, nullstate, refused))
     # registered after read_clause/3's table and the thread table, before the file table's, in both dispatch tables
     # (pl-ext.c initBuildIns: read, thread, profile, wic, file; the kernel registers its profile table later)
     i = findfirst(==(LK.PL_predicates_from_wic), LK._PRED_TABLES)
@@ -712,6 +713,17 @@ end
     @test _ql_call(gd, ld, "\$qlf_include", _QL[foo, foo, foo, foo, lk_gnd(_QL, 1.0)]) ===
         :exception
     @test _ql_call(gd, ld, "\$qlf_include", _QL[foo, foo, one, foo, foo]) === :fail     # PL_get_float is not the _ex form
+    # pl-qlf.c:4250-4258, 4360-4374, 4422-4477 with `write_state == NULL`: close succeeds, close_wic fails, map_id raises
+    # permission_error(map, identifier, A1), unmap_id succeeds (swipl with no state open answers the same: the NULL branches of the C)
+    for (n, ar, want) in (
+        ("\$qlf_close", 0, :ok), ("\$close_wic", 0, :fail), ("\$map_id", 2, :exception),
+        ("\$unmap_id", 1, :ok)
+    )
+        gd3 = LK.PL_global_data{_QL}()
+        ld3 = LK.PL_local_data{_QL}(gd3)
+        args = _QL[mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:ar]
+        @test _ql_call(gd3, ld3, n, args) === want
+    end
     for (n, ar) in refused
         gd2 = LK.PL_global_data{_QL}()
         ld2 = LK.PL_local_data{_QL}(gd2)
