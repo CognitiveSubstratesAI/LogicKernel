@@ -1402,3 +1402,194 @@ function runInitialization(
 
     return rc
 end
+
+# ── the writer's side of the XR table, the source marks and the trailer (QLFB; pl-qlf.c:2408-2523, 2578-2590, 3200-3321, 3981-3995) ─────
+# The codes of the XR entries are the ones the reader (`loadXRc`) of another line of this port holds; the same names and values.
+
+# (pl-qlf.c:199-213)
+# PORT: pl-qlf.c XR_REF
+"The codes of the XR (cross reference) entries a state file holds: a reference to an earlier entry, `[]`, the list functor's name, ... (pl-qlf.c)."
+const XR_REF = 0
+# PORT: pl-qlf.c XR_NIL
+const XR_NIL = 1
+# PORT: pl-qlf.c XR_CONS
+const XR_CONS = 2
+# PORT: pl-qlf.c XR_ATOM
+const XR_ATOM = 3
+# PORT: pl-qlf.c XR_FUNCTOR
+const XR_FUNCTOR = 4
+# PORT: pl-qlf.c XR_PRED
+const XR_PRED = 5
+# PORT: pl-qlf.c XR_INT
+const XR_INT = 6
+# PORT: pl-qlf.c XR_FLOAT
+const XR_FLOAT = 7
+# PORT: pl-qlf.c XR_STRING
+const XR_STRING = 8
+# PORT: pl-qlf.c XR_FILE
+const XR_FILE = 9
+# PORT: pl-qlf.c XR_MODULE
+const XR_MODULE = 10
+# PORT: pl-qlf.c XR_BLOB
+const XR_BLOB = 11
+# PORT: pl-qlf.c XR_BLOB_TYPE
+const XR_BLOB_TYPE = 12
+# PORT: pl-qlf.c XR_STRING_UTF8
+const XR_STRING_UTF8 = 13
+# PORT: pl-qlf.c XR_NULL
+const XR_NULL = 14
+
+# PORT: pl-qlf.c freeXRSymbol
+# (pl-qlf.c:2408-2420)
+# DIVERGES: `PL_unregister_atom` of an atom word is a no-op (no atom GC, src/pl-gvar.jl) and `initXR` makes the table without this hook
+# (see `freeMapping`), so there is nothing to release; the function is kept so the table's hook reads as upstream's.
+"Release one entry (`name` -> `value`) of the saved XR table: the atom of a constant key is unregistered, which is nothing here (pl-qlf.c)."
+function freeXRSymbol(name::UInt64, value::UInt64)::Nothing
+    return nothing
+end
+
+# ORIGINAL (QLFB): upstream's key of a pointer in `savedXRTable` is the pointer, 4-byte aligned, so a constant (an atom or a functor word,
+# `w&0x3 != 0`) cannot conflict. A Julia object has no address: its key is its `objectid` shifted two bits left, which leaves the two low bits
+# zero as an aligned pointer's are.
+"The key under which the pointer-like object `p` is saved in the XR table."
+_xr_pointer_key(p)::UInt64 = (objectid(p) % UInt64) << 2
+
+# PORT: pl-qlf.c XRNullPointer
+# (`static int XRNullPointer = 0`, pl-qlf.c:2511)
+"The object whose key stands for a NULL pointer in the saved XR table (pl-qlf.c `XRNullPointer`)."
+const XRNullPointer = Ref{Int}(0)
+
+# PORT: pl-qlf.c savedXR
+# (pl-qlf.c:2459-2477)
+# DIVERGES: `ld` is an argument (`DECL_LD`, `addNewHTable`'s warning goes to its messages); `xr` is its table key, the `void *` of
+# `ptr2key(xr)`: for a pointer `_xr_pointer_key`, for a constant its word (`savedXRConstant`).
+"If the key `key` was saved before, write a reference to its entry and return true; else give it the next id and return false (pl-qlf.c)."
+function savedXR(ld::PL_local_data{T}, state::wic_state, key::UInt64)::Bool where {T}
+    tbl = state.savedXRTable::Table{Nothing, Nothing}
+    id = lookupHTable(tbl, key) % UInt32            # (uint32_t) lookupHTable(...)
+
+    if id != 0
+        fd = state.wicFd::IOSTREAM
+
+        Sputc(XR_REF, fd)
+        qlfPutUInt32(id, fd)
+
+        return true
+    else
+        state.savedXRTableId += 1
+        id = state.savedXRTableId % UInt32          # dubious cast
+        addNewHTable(ld, tbl, key, UInt64(id))
+    end
+
+    return false
+end
+
+# PORT: pl-qlf.c savedXRConstant
+# (pl-qlf.c:2480-2503)
+# DIVERGES: `w` is the word of an atom or a functor (`tag(w) == TAG_ATOM` and `w&0x3 != 0` are asserted by the caller's word); a new atom is
+# `PL_register_atom`ed upstream, which is a no-op here (no atom GC), so only the id is recorded.
+"`savedXR` of the constant word `w` (an atom or a functor), as upstream's table key (pl-qlf.c)."
+function savedXRConstant(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Bool where {T}
+    (w & 0x3) != 0 || error("savedXRConstant: a constant cannot conflict with a pointer")
+    return savedXR(ld, state, w)
+end
+
+# PORT: pl-qlf.c savedXRPointer
+# (pl-qlf.c:2513-2522)
+# DIVERGES: `p` is an object (`nothing`: NULL), its key `_xr_pointer_key`; a NULL is saved as `XRNullPointer`, as upstream.
+"`savedXR` of the pointer-like object `p`; NULL is saved as the address of `XRNullPointer` (pl-qlf.c)."
+function savedXRPointer(ld::PL_local_data{T}, state::wic_state, p)::Bool where {T}
+    p === nothing && return savedXR(ld, state, _xr_pointer_key(XRNullPointer))
+    return savedXR(ld, state, _xr_pointer_key(p))
+end
+
+# PORT: pl-qlf.c saveXRBlobType
+# (pl-qlf.c:2578-2590)
+# DIVERGES: `PL_blob_t` is an immutable value here (src/SWI-Prolog.jl), so its key is the `objectid` of its flags and name.
+"Save the blob type `type` in the state file: a reference when saved before, else `XR_BLOB_TYPE` and its name (pl-qlf.c)."
+function saveXRBlobType(
+    ld::PL_local_data{T}, state::wic_state, type::PL_blob_t
+)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+
+    savedXRPointer(ld, state, type) && return nothing
+
+    Sputc(XR_BLOB_TYPE, fd)
+    qlfPutString(type.name, STR_NOLEN, fd)
+    return nothing
+end
+
+# PORT: pl-qlf.c sourceMark
+# (pl-qlf.c:3285-3300)
+"Record the stream position of the source being written as the next source mark, if marks are kept (pl-qlf.c)."
+function sourceMark(state::wic_state)::Nothing
+    if state.has_source_marks
+        pm = source_mark(Stell(state.wicFd::IOSTREAM), nothing)
+        tail = state.source_mark_tail
+
+        if tail !== nothing
+            tail.next = pm
+            state.source_mark_tail = pm
+        else
+            state.source_mark_tail = pm
+            state.source_mark_head = pm
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c writeSourceMarks
+# (pl-qlf.c:3303-3321)
+# DIVERGES: the marks are not freed (`freeHeap`); the list is dropped when the head is cleared. `(int32_t)` of a position is the truncation `% Int32`.
+"Write the source marks, each as a 4-byte integer, and then their count; the list is emptied (pl-qlf.c)."
+function writeSourceMarks(state::wic_state)::Nothing
+    n = 0
+    pm = state.source_mark_head
+
+    while pm !== nothing
+        pn = pm.next
+
+        qlfPut4BytesInt(pm.file_index % Int32, state.wicFd::IOSTREAM)   # dubious cast
+        n += 1
+        pm = pn
+    end
+    state.source_mark_head = nothing
+    state.source_mark_tail = nothing
+
+    qlfPut4BytesInt(n % Int32, state.wicFd::IOSTREAM)                   # dubious cast
+    return nothing
+end
+
+# PORT: pl-qlf.c writeWicTrailer
+# (pl-qlf.c:3199-3216)
+# DIVERGES: `remove_string(state->wicFile)` frees a copy; the name is a `String` here, so the field is only cleared.
+"End a saved state: close the predicate, `X`, destroy the XR administration, `T`, and forget the stream and the file name (pl-qlf.c)."
+function writeWicTrailer(state::wic_state)::Bool
+    fd = state.wicFd::IOSTREAM
+
+    closePredicateWic(state)
+    Sputc(Int('X'), fd)
+    destroyXR(state)
+    Sputc(Int('T'), fd)
+
+    state.wicFd = nothing
+    if state.wicFile !== nothing
+        state.wicFile = nothing
+    end
+
+    return true
+end
+
+# PORT: pl-qlf.c qlfSaveFileName
+# (pl-qlf.c:3980-3993)
+# DIVERGES: the text of the atom is its UTF-8 `String` (`PL_mb_text(&text, REP_UTF8)`); `text.length` is the count of CHARACTERS, as upstream
+# passes it with the converted text, so a name with a multi-byte character is written short, as upstream's is. A blob has no text
+# (`get_atom_text` fails): nothing is written. No string mark: no `PL_STRINGS_MARK`.
+"Write the file name `name` to the state file as a length-prefixed string (pl-qlf.c)."
+function qlfSaveFileName(state::wic_state, name::T)::Bool where {T}
+    is_blob(name) && return true
+    text = sym_text(name)
+
+    qlfPutString(text, UInt(length(text)), state.wicFd::IOSTREAM)
+    return true
+end
