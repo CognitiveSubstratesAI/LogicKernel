@@ -4601,6 +4601,16 @@ _index_entry_points(T) = (
     (LK.PL_qlf_put_atom, Tuple{LK.PL_local_data{T}, T, LK.IOSTREAM}, false),
     (LK.PL_qlf_get_atom, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
     (LK.qlfCleanup, Tuple{LK.PL_local_data{T}}, false),
+    # QLFB — pl-qlf.c: the writer's side of the XR table, the source marks, the trailer, the file name
+    (LK.savedXR, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, UInt64}, false),
+    (LK.savedXRConstant, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, UInt64}, false),
+    (LK.savedXRPointer, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Nothing}, false),
+    (LK.savedXRPointer, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.PL_blob_t}, false),
+    (LK.saveXRBlobType, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.PL_blob_t}, false),
+    (LK.sourceMark, Tuple{LK.wic_state{T}}, false),
+    (LK.writeSourceMarks, Tuple{LK.wic_state{T}}, false),
+    (LK.writeWicTrailer, Tuple{LK.wic_state{T}}, false),
+    (LK.qlfSaveFileName, Tuple{LK.wic_state{T}, T}, false),
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.control_t{T}}, false) for
         f in (
@@ -6549,6 +6559,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_qlf_put_double, Tuple{Float64, LK.IOSTREAM}, false),
     (LK.mp_cpsign, Tuple{Int, Int}, false),
     (LK.mpz_hdr_size, Tuple{Int}, false),
+    # QLFB — pl-qlf.c: the key of a pointer in the XR table, the hook of that table
+    (LK._xr_pointer_key, Tuple{Base.RefValue{Int}}, false),
+    (LK._xr_pointer_key, Tuple{LK.PL_blob_t}, false),
+    (LK.freeXRSymbol, Tuple{UInt64, UInt64}, false),
     # LEFTROWS11 — the stream-reference writer
     (LK.write_stream_ref, Tuple{LK.IOSTREAM, LK.stream_ref, Int}, false),
     # zip archive seek (the NULL method), LEFTROWS3 cleanupForeign (its AllocCheck flag stays true), LEFTROWS7 the directory cache keys, LEFTROWS16 getVarFromStream
