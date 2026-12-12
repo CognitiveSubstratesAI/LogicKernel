@@ -35,16 +35,26 @@ loop, so the owner's own `alerted &= ~..` can overwrite the bit. sig_pending kee
 ALERT_SIGNAL when a signal is pending, so a lost bit is back within 2^14 inferences. Making `alerted` an atomic field changes every
 access site of it: a design call still open (dispatcher/user), not part of THR-B1.
 
+## THRB2 (agent 3): rows b1-b17 and the mutant lists
+- 9dc6c4648 TEST: test/core_lang/test_thr_b1_swipl.jl (b1-b15 as clauses of the test database run through callProlog, so an error context is the
+  running predicate's; every catch row checks nonvar(E) first; b16 white-box safepoint; b17 exitPrologThreads!), cost lines in
+  test/pkgtest_costs.tsv and test/unit_costs.tsv.
+- 6db2508e1 TEST: b16 sweep k = 1..6 inferences below 2^14 over t16_retry (crossing on a call AND on a clause retry), for the retry-site mutant.
+- UNCOMMITTED (agent 3 hit the 150k cap): tools/mutants/THR-T8.py (18), THR-T9.py (15), THR-T10.py (11), THR-T11.py (6, TARGETS plus VM files),
+  untracked in the worktree. Every `old` verified to occur exactly once on this tree (python3 -I), none equal to its `new`, TARGETS files exist.
+  The chain had NO T8..T11 lists (only T15/T16/T18 and THC1/THR-A3 on other branches), so these are new, not re-fitted. They hold the b5/b6
+  message mutants (T9-M2, M3), the Alias message (T8-M18) and the constant 0x3fff -> 0x3ffe (T11-M1). Generator: not kept; the files are the artefact.
+  NEXT AGENT: `git add tools/mutants/THR-T8.py ... THR-T11.py`, commit "ADDED: THR-B1 mutant lists T8-T11", then the DOC commit with this file
+  copied to ~/backups/lk-reports/thrb1_state.md.
+- Open risks for the first run (rows written from the spec, never run): b15 (Julia polls signals at the next call departure: nb_getval may see
+  the effect where swipl does not: then pin the Julia answer with swipl's in a comment, per the known-difference rule); b9/b11/b12 contexts
+  (`system:Pred/N` rely on PL_error taking the predicate from the environment frame of the running foreign predicate); b14 (unknown option ignored);
+  b16's sweep offsets assume 3 calls + 2 retries are each one inference; b17 sets `info.status` by hand on a running thread.
+- Equivalents recorded: T8-M6 (detached exception branch), T11-M6 (GC.safepoint). Left out of the lists on purpose: freePrologThread!'s RUNNING->EXITED
+  arm and exitPrologThreads!'s `i != me` (no row reaches them), `info.status = PL_THREAD_JOINED` after the join (freed right after).
+
 ## LEFT (in order)
-6. Rows b1-b17 (spec table E2): a new file test/core_lang/test_thr_b1_swipl.jl (`TERM TYPES PER CHUNK: ALL`,
-   `# allow-new-artifact:` line, cost line, testsets inside, swipl 10.1.20 answers from the spec; ids pinned by shape).
-   b5 expects context(thread_join/2,'Cannot join self') (Julia passes "thread_join", 2: matches); b9's existence error
-   comes from get_thread (record freed), context system:thread_join/2; b17 can only test the finished arm (RUNNING arm
-   is blocked: no exit_requested / SIG_PLHALT, T10 handoff).
-7. Mutant lists: tools/mutants/THR-T8..T11.py from the chain (git show wip/thr-t11 or gate/wip-thr-t18f) re-fitted
-   (each `old` exactly once against this branch), plus b5/b6 message mutations and the safepoint constant (0x3fff -> 0x3ffe).
-   TARGETS (D-0238): T6, T7, T8, T9, T10, T11, b1 test files, T1 file, and every VM test file that runs calls (safepoint).
-8. DOC commit: this file finalised.
+7b. Commit the four mutant lists (see above). 8. DOC commit: this file finalised and copied to ~/backups/lk-reports/thrb1_state.md.
 
 ## Review findings so far (C at 18168e629eab)
 - set_thread_completion: matches (Julia strips into `inner`; C overwrites `ex`: same for every EXCEPT_THREAD_EXIT ball).

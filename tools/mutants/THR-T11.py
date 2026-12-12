@@ -1,0 +1,72 @@
+# ORIGINAL: THR-B1's mutant list of THR-T11 (the inference counter's safepoint, INFERENCE_SAFEPOINT_MASK and inference_safepoint (src/pl-wam.jl)) — LK-ONLY.
+# tools/mutants/THR-T11.py — the mutation battery of THR-T11 (re-fit on wip/thrb1: the lists of the chain were never written), run ONCE, in CI
+# (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's `id`, `file`, `old` (must occur EXACTLY once),
+# `new`, optional `equivalent` and `targets`. The ids name the rows that are written to kill them (read, not run): the battery's verdict is
+# the evidence. Every `old` was counted in its file with a throwaway `python3 -I` script (a text count, no Julia): RE-FIT any that
+# `tools/warm.sh fmt` rewraps (mutate_drive.py refuses a string that does not occur exactly once).
+# TARGETS (audit D-0238): every file that exercises the mutated code, not only the step's own: the class-A files T1-T4 and T6-T11 (the
+# thread table, the queues and the signal poll run under all of them), test_thr_b1_swipl.jl (rows b1-b17), test_thread_exit_swipl.jl
+# (thread_exit/1 ends through start_thread) and, for the counter in the machine loop, the VM test files
+# that run calls (the depth and inference limits, the collector's driver and statistics, the signal setup, the arithmetic instructions).
+TARGETS = [
+    'test/core_lang/test_thr_t1_class_a_swipl.jl',
+    'test/core_lang/test_thr_t2_class_a_swipl.jl',
+    'test/core_lang/test_thr_t3_class_a_swipl.jl',
+    'test/core_lang/test_thr_t4_class_a_swipl.jl',
+    'test/core_lang/test_thr_t6_class_a_swipl.jl',
+    'test/core_lang/test_thr_t7_class_a_swipl.jl',
+    'test/core_lang/test_thr_t8_class_a_swipl.jl',
+    'test/core_lang/test_thr_t9_class_a_swipl.jl',
+    'test/core_lang/test_thr_t10_class_a_swipl.jl',
+    'test/core_lang/test_thr_t11_class_a_swipl.jl',
+    'test/core_lang/test_thr_b1_swipl.jl',
+    'test/core_lang/test_thread_exit_swipl.jl',
+    'test/core_lang/test_depth_limit_swipl.jl',
+    'test/core_lang/test_g1c_wiring_swipl.jl',
+    'test/core_lang/test_gc_driver.jl',
+    'test/core_lang/test_gc_stats_swipl.jl',
+    'test/core_lang/test_setup_signals.jl',
+    'test/core_lang/test_arith_vmi_swipl.jl',
+    'test/core_lang/test_gc_vmi_state.jl',
+]
+T = "src/pl-thread.jl"
+W = "src/pl-wam.jl"
+MUTANTS = [
+    dict(
+        id='T11-M1 the safepoint constant is 0x3ffe (KILL T11 r03, b16: the mask is pinned and the crossing moves)',
+        file=W,
+        old='const INFERENCE_SAFEPOINT_MASK = 0x3fff ',
+        new='const INFERENCE_SAFEPOINT_MASK = 0x3ffe ',
+    ),
+    dict(
+        id='T11-M2 the call site never calls the safepoint (KILL T11 r03/r04, b16 sweep)',
+        file=W,
+        old='(dc_inf & INFERENCE_SAFEPOINT_MASK) == 0 && inference_safepoint(ld)',
+        new='false && inference_safepoint(ld)',
+    ),
+    dict(
+        id='T11-M3 the clause-retry site never calls the safepoint (KILL b16 sweep: the crossing on a retry)',
+        file=W,
+        old='(dj_inf & INFERENCE_SAFEPOINT_MASK) == 0 && inference_safepoint(ld)',
+        new='false && inference_safepoint(ld)',
+    ),
+    dict(
+        id='T11-M4 the safepoint does not re-arm ALERT_SIGNAL (KILL T11 r03, r04, b16)',
+        file=W,
+        old='    is_signalled(ld) && (ld.alerted |= ALERT_SIGNAL)\n',
+        new='    nothing\n',
+    ),
+    dict(
+        id='T11-M5 the safepoint re-arms ALERT_SIGNAL with nothing pending (KILL T11 r03: alerted stays 0)',
+        file=W,
+        old='    is_signalled(ld) && (ld.alerted |= ALERT_SIGNAL)\n',
+        new='    ld.alerted |= ALERT_SIGNAL\n',
+    ),
+    dict(
+        id='T11-M6 the Julia safepoint is not called',
+        file=W,
+        old='    Threads.nthreads() > 1 && GC.safepoint()\n',
+        new='    nothing\n',
+        equivalent='src/pl-wam.jl inference_safepoint: `GC.safepoint()` stops the task only while another thread asks for a collection: a test cannot observe it',
+    ),
+]
