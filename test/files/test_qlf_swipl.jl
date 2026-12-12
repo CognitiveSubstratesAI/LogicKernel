@@ -718,7 +718,7 @@ function _ql_hash(gd, ld, path::String)
     return r
 end
 
-@testset "the eight shells and four NULL-state predicates take the no-state branch, `\$file_hash`, `\$qlf_versions` and `\$qlf_is_compatible` run; the seven others are refused by name" begin
+@testset "the eight shells and four NULL-state predicates take the no-state branch, `\$file_hash`, `\$qlf_versions`, `\$qlf_is_compatible` and `\$qlf_sources` run; the six others are refused by name" begin
     # UNVERIFIED on the kernel: gate decides
     tbl = LK.PL_predicates_from_wic
     @test length(tbl) == 22
@@ -730,9 +730,12 @@ end
         ("\$import_wic", 3), ("\$qlf_include", 5)
     ]
     # QLF1B: real predicates (the content hash and the header need no state)
-    real = [("\$file_hash", 2), ("\$qlf_versions", 6), ("\$qlf_is_compatible", 1)]
+    real = [
+        ("\$file_hash", 2), ("\$qlf_versions", 6), ("\$qlf_is_compatible", 1),
+        ("\$qlf_sources", 2)
+    ]
     refused = [
-        ("\$qlf_sources", 2), ("\$qlf_module", 2), ("\$qlf_load", 2),
+        ("\$qlf_module", 2), ("\$qlf_load", 2),
         ("\$qlf_current_source", 1), ("\$qlf_dependency", 1),
         ("\$qlf_open", 1), ("\$open_wic", 2)
     ]
@@ -866,6 +869,49 @@ end
             wrong[k] = lk_gnd(_QL, 1)
             @test _ql_call(gd, ld, "\$qlf_versions", wrong) === :fail
         end
+    end
+    # QLFB: '$qlf_sources'/2 (pl-qlf.c:3686-3695, 3360-3395, 3587-3623) on a hand-made state file: the header, the saved path, three source
+    # entries (F, L, D: source/2, include/2, dependency/2), their 4-byte offsets and the count last. The expected names and kinds are the
+    # C text's; the live swipl answer on the same bytes is owed (a probe by the dispatcher: this edit step could not run swipl).
+    mktempdir() do d0
+        d = realpath(d0)
+        file = joinpath(d, "src.qlf")
+        header = vcat(
+            codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+        )
+        ents = [('F', "/s/a.pl", Int64(0x1234)), ('L', "/s/b.pl", Int64(0)), ('D', "/s/c.pl", Int64(-1))]
+        bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+        sizep = Ref(0)
+        w = LK.Sopenmem(bufp, sizep, "w")
+        for b in header
+            LK.Sputc(Int(b), w)
+        end
+        LK.qlfPutString(file, LK.STR_NOLEN, w)
+        offs = Int32[]
+        for (c, n, h) in ents
+            push!(offs, Int32(LK.Stell(w)))
+            LK.Sputc(Int(c), w)
+            LK.qlfPutString(n, LK.STR_NOLEN, w)
+            LK.qlfPutInt64(h, w)
+        end
+        foreach(o -> LK.qlfPut4BytesInt(o, w), offs)
+        LK.qlfPut4BytesInt(Int32(length(offs)), w)
+        LK.Sclose(w)
+        write(file, bufp[][1:sizep[]])
+        st, ans = _ql_goal(gd, ld, "\$qlf_sources", _QL[_qls(file), mk_var(_QL, LK.fresh_var_keys!(1))])
+        @test st === :true
+        enc = _ql_enc(ans[3])
+        pos = [findfirst(_ql_codes(n), enc) for (_, n, _) in ents]
+        @test all(!isnothing, pos) && issorted(first.(pos))      # the three names, in the order of the index
+        for (k, f) in enumerate(("source", "include", "dependency"))
+            @test occursin(_ql_codes(f), enc)
+        end
+        # a file that is no QLF file raises qlf_format_error; a missing file raises a file error; an unbound File is an instantiation error
+        bad = joinpath(d, "bad.qlf")
+        write(bad, codeunits("not a qlf file\n"))
+        @test _ql_goal(gd, ld, "\$qlf_sources", _QL[_qls(bad), mk_var(_QL, LK.fresh_var_keys!(1))])[1] === :exception
+        @test _ql_goal(gd, ld, "\$qlf_sources", _QL[_qls(joinpath(d, "none.qlf")), mk_var(_QL, LK.fresh_var_keys!(1))])[1] === :exception
+        @test _ql_call(gd, ld, "\$qlf_sources", _QL[mk_var(_QL, LK.fresh_var_keys!(1)), mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
     end
     for (n, ar) in refused
         gd2 = LK.PL_global_data{_QL}()
