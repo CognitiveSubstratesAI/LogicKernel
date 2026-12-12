@@ -6803,7 +6803,9 @@ function idg_dependency_error(
     var = PL_new_term_ref(ld)
     return PL_cons_functor(ld, shared, _err_functor(ld, :shared, 1), av) &&
            PL_cons_functor(ld, priv, _err_functor(ld, :private, 1), av + 1) &&
-           PL_cons_functor(ld, depe, _err_functor(ld, :dependency_error, 2), shared, priv) &&
+           PL_cons_functor(
+               ld, depe, _err_functor(ld, :dependency_error, 2), shared, priv
+           ) &&
            PL_put_variable(ld, var) &&
            PL_cons_functor(ld, av + 2, _err_functor(ld, :error, 2), depe, var) &&
            PL_raise_exception(ld, av + 2)

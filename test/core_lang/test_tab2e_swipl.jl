@@ -67,7 +67,8 @@ end
     @test LK.pair_hash(UInt(2), UInt(3)) == UInt(0x7476f9c62a5df7eb)
     @test LK.pair_hash(UInt(3), UInt(2)) == UInt(0x5fc33154cc6f2810)      # the pair is ordered
     @test LK.pair_hash(typemax(UInt), UInt(1)) == UInt(0xa37a287ebcb02b79)  # the products wrap
-    @test LK.pair_hash(UInt(0x123456789abcdef0), UInt(0xfedcba9876543210)) == UInt(0xa9dd53a953003620)
+    @test LK.pair_hash(UInt(0x123456789abcdef0), UInt(0xfedcba9876543210)) ==
+        UInt(0xa9dd53a953003620)
     # 2^63 times an odd constant is 2^63 on either side: the two words collide (as in C)
     @test LK.pair_hash(UInt(1) << 63, UInt(0)) == UInt(0x8000000400000000)
     @test LK.pair_hash(UInt(0), UInt(1) << 63) == UInt(0x8000000400000000)
@@ -86,7 +87,8 @@ end
     end
     # the neighbours that are NOT in the chain: other predicate attributes, near spellings, the empty atom
     for n in (
-        "shared", "dynamic", "number_of_clauses", "tabled_variants", "table", "answer", "subgoal",
+        "shared", "dynamic", "number_of_clauses", "tabled_variants", "table", "answer",
+        "subgoal",
         "Abstract", "monotone", "incrementals", "thread_local", "volatile", ""
     )
         @test !LK._tbl_is_predicate_attribute(_TE, sym_key(_tes(n)))

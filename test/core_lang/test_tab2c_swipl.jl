@@ -155,7 +155,9 @@ end
             f = joinpath(d, "tab2c_swipl.pl")
             write(f, _TA_SWIPL_PROGRAM)
             read(
-                pipeline(addenv(`swipl -q $f`, "LC_ALL" => "C"); stdin=devnull, stderr=devnull),
+                pipeline(
+                    addenv(`swipl -q $f`, "LC_ALL" => "C"); stdin=devnull, stderr=devnull
+                ),
                 String
             )
         end
@@ -183,7 +185,8 @@ end
     call3 = _ta_put(ld, "ti_d", 3)
     ok3, txt3 = _ta_raised(ld, () -> LK.idg_dependency_error_dyncall(ld, nr, call3))
     @test !ok3
-    @test txt3 == "error(idg_dependency_error(shared(user:ti_r(_)),private(user:ti_d(3))),_)"
+    @test txt3 ==
+        "error(idg_dependency_error(shared(user:ti_r(_)),private(user:ti_d(3))),_)"
     @test txt3 != txt
 end
 

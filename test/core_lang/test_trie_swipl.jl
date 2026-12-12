@@ -1847,7 +1847,8 @@ function _tr_acc_rows(::Type{T}) where {T}
     @test LK.load_children(tr, ids[1]) == 0
     # publish_children! stores the word it is given (a single child of id 7 is `(7<<1)|1`) and returns nothing
     @test LK.publish_children!(tr, ids[2], (7 << 1) | 1) === nothing
-    @test tr.nodes[ids[2]].children == (7 << 1) | 1 && LK.load_children(tr, ids[2]) == (7 << 1) | 1
+    @test tr.nodes[ids[2]].children == (7 << 1) | 1 &&
+        LK.load_children(tr, ids[2]) == (7 << 1) | 1
     # the write lock: no mutex in this build (upstream's non-O_PLMT `#define lock_children(trie, n) NULL`): the handle is `nothing`,
     # and unlock_children of it does nothing, for a concurrent trie as for one with chunks
     m = LK.lock_children(tr, 1)
@@ -1871,8 +1872,8 @@ function _tr_acc_rows(::Type{T}) where {T}
         ("freeZombieTrieChunks (pl-trie.c:1377)", () -> LK.freeZombieTrieChunks()),
         (
             "register_trie_clause_atom (pl-trie.c:5063)",
-            () -> LK.register_trie_clause_atom(UInt64(5), nothing),
-        ),
+            () -> LK.register_trie_clause_atom(UInt64(5), nothing)
+        )
     )
     # the text names the C function and its line at the pin (swipl-devel 18168e62), the step is the family, the culprit is word 0
     for (what, f) in rows
@@ -1891,7 +1892,7 @@ function _tr_acc_rows(::Type{T}) where {T}
         ("register_chunk_keys (pl-trie.c:1319)", LK.register_chunk_keys),
         ("release_chunk_keys (pl-trie.c:1205)", LK.release_chunk_keys),
         ("link_chunk (pl-trie.c:1014)", LK.link_chunk),
-        ("unlink_chunk (pl-trie.c:1025)", LK.unlink_chunk),
+        ("unlink_chunk (pl-trie.c:1025)", LK.unlink_chunk)
     )
         e = refusal(() -> f(ch))
         @test e isa LK.NotPortedError && e.what == what
@@ -1936,7 +1937,8 @@ function _tr_hook_rows(::Type{T}) where {T}
     st.maxvar = 3
     st.has_attvars = true
     @test LK.start_trie_code(st) === true
-    @test isempty(st.codes) && isempty(st.literals) && !st.try_ && !st.last_is_fail && st.maxvar == 0 &&
+    @test isempty(st.codes) && isempty(st.literals) && !st.try_ && !st.last_is_fail &&
+        st.maxvar == 0 &&
         !st.has_attvars && st.else_loc == 0
     st.else_loc = 4                                         # assert(state->else_loc == 0)
     @test_throws ErrorException LK.start_trie_code(st)

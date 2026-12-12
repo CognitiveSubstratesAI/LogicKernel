@@ -131,7 +131,9 @@ function _re_list(n::Int)
     gd, ld = _re_db()
     kw = _re_aw(ld, "k")
     for i in 1:n
-        @assert LK.PL_record_az(ld, kw, _re_put(ld, _ref("f", lk_gnd(_RE, i))), 0, LK.RECORDZ)
+        @assert LK.PL_record_az(
+            ld, kw, _re_put(ld, _ref("f", lk_gnd(_RE, i))), 0, LK.RECORDZ
+        )
     end
     l = LK.lookupRecordList(gd, kw)
     refs = LK.RecordRef{_RE}[]
@@ -220,7 +222,8 @@ end
     f1 = LK.getKeyEx(ld, _re_put(ld, _ref("h", _res("x"))))
     @test length(unique([a, b, c, nil])) == 4 && LK.arityFunctor(ld.functors, f3) == 3
     @test LK.arityFunctor(ld.functors, f1) == 1
-    OP = (; V=LK.PL_TYPE_VARIABLE, A=LK.PL_TYPE_ATOM, N=LK.PL_TYPE_NIL, T=LK.PL_TYPE_TAGGED_INTEGER,
+    OP = (; V=LK.PL_TYPE_VARIABLE, A=LK.PL_TYPE_ATOM, N=LK.PL_TYPE_NIL,
+        T=LK.PL_TYPE_TAGGED_INTEGER,
         C=LK.PL_TYPE_COMPOUND, L=LK.PL_TYPE_CONS, Y=LK.PL_REC_CYCLE, X=LK.PL_REC_ALLOCVAR,
         AV=LK.PL_TYPE_ATTVAR, VAL=LK.PL_REC_VALUE)
     # a single cell
@@ -238,8 +241,10 @@ end
         ld, _re_code((OP.C, f3), (OP.A, a), (OP.C, f1), (OP.A, b), (OP.A, c))
     ) == [a, b, c]
     # a list cell takes two
-    @test _re_scan(ld, _re_code((OP.L,), (OP.A, a), (OP.L,), (OP.A, b), (OP.N,))) == [a, b, nil]
-    @test _re_scan(ld, _re_code((OP.L,), (OP.L,), (OP.A, a), (OP.A, b), (OP.N,))) == [a, b, nil]
+    @test _re_scan(ld, _re_code((OP.L,), (OP.A, a), (OP.L,), (OP.A, b), (OP.N,))) ==
+        [a, b, nil]
+    @test _re_scan(ld, _re_code((OP.L,), (OP.L,), (OP.A, a), (OP.A, b), (OP.N,))) ==
+        [a, b, nil]
     # variables: the number is skipped, one byte or more (128 and 20000 take two and three bytes)
     @test _re_scan(ld, _re_code((OP.C, f3), (OP.V, 5), (OP.A, a), (OP.V, 0))) == [a]
     @test _re_scan(ld, _re_code((OP.C, f3), (OP.V, 128), (OP.A, a), (OP.V, 20000))) == [a]
@@ -249,14 +254,21 @@ end
         ld, _re_code((OP.C, f3), (OP.T, _re_i(1)), (OP.T, _re_i(-300)), (OP.A, a))
     ) == [a]
     @test _re_scan(
-        ld, _re_code((OP.C, f3), (OP.T, _re_i(typemin(Int64))), (OP.A, b), (OP.T, _re_i(typemax(Int64))))
+        ld,
+        _re_code(
+            (OP.C, f3),
+            (OP.T, _re_i(typemin(Int64))),
+            (OP.A, b),
+            (OP.T, _re_i(typemax(Int64)))
+        )
     ) == [b]
     # an indirect: its index is skipped (a multi-byte one too)
     @test _re_scan(ld, _re_code((OP.C, f3), (OP.VAL, 1), (OP.A, a), (OP.VAL, 200))) == [a]
     # a cycle: its offset is skipped
     @test _re_scan(ld, _re_code((OP.C, f3), (OP.Y, 0), (OP.A, a), (OP.Y, 300))) == [a]
     # a root attributed variable: ALLOCVAR, then ATTVAR with its number and the attribute list (one term)
-    @test _re_scan(ld, _re_code((OP.X,), (OP.AV, 0), (OP.L,), (OP.A, a), (OP.N,))) == [a, nil]
+    @test _re_scan(ld, _re_code((OP.X,), (OP.AV, 0), (OP.L,), (OP.A, a), (OP.N,))) ==
+        [a, nil]
     @test _re_scan(ld, _re_code((OP.X,), (OP.AV, 200), (OP.A, b))) == [b]
     # an attributed variable inside a compound: ATTVAR then its attributes (counts one more cell)
     @test _re_scan(
@@ -267,7 +279,9 @@ end
     ) == [c, a, b]
     # the scan ends where the term ends: a byte past it is the assertion's
     @test_throws AssertionError _re_scan(ld, _re_code((OP.A, a); tail=UInt8[0x01]))
-    @test_throws AssertionError _re_scan(ld, _re_code((OP.C, f1), (OP.A, a); tail=UInt8[LK.PL_TYPE_ATOM]))
+    @test_throws AssertionError _re_scan(
+        ld, _re_code((OP.C, f1), (OP.A, a); tail=UInt8[LK.PL_TYPE_ATOM])
+    )
     # an opcode the kernel does not write
     @test_throws ErrorException _re_scan(ld, _re_code((0x7f,)))
     @test_throws ErrorException _re_scan(ld, _re_code((0x00,)))
@@ -280,7 +294,8 @@ end
     rec(t::_RE) = LK.compileTermToHeap(ld, _re_put(ld, t))
     x, y, z = _rev(), _rev(), _rev()
     # f(a,[b,c],X,1,Y,X,[],g(Z,Z)): the atoms a, b, c and [] twice (the end of [b,c] and the 7th argument)
-    t1 = _ref("f", _res("a"), _rel(_res("b"), _res("c")), x, lk_gnd(_RE, 1), y, x, mk_nil(_RE),
+    t1 = _ref("f", _res("a"), _rel(_res("b"), _res("c")), x, lk_gnd(_RE, 1), y, x,
+        mk_nil(_RE),
         _ref("g", z, z))
     @test sort(_re_scan(ld, rec(t1))) == sort([a, b, c, nil, nil])
     # an atom-only record, a [] only, a variable only
@@ -290,8 +305,10 @@ end
     # a flat compound: the order of the arguments
     @test _re_scan(ld, rec(_ref("p", _res("c"), _res("a"), _res("b")))) == [c, a, b]
     # the functor names are no atoms; integers, floats, strings, big numbers and rationals hold none
-    t2 = _ref("f", lk_gnd(_RE, 1), _rev(), _ref("g", _rev(), lk_gnd(_RE, 2.5)), lk_gnd(_RE, "s"),
-        lk_gnd(_RE, big"100000000000000000000"), lk_gnd(_RE, big(3) // big(4)), lk_gnd(_RE, 1 << 40),
+    t2 = _ref("f", lk_gnd(_RE, 1), _rev(), _ref("g", _rev(), lk_gnd(_RE, 2.5)),
+        lk_gnd(_RE, "s"),
+        lk_gnd(_RE, big"100000000000000000000"), lk_gnd(_RE, big(3) // big(4)),
+        lk_gnd(_RE, 1 << 40),
         lk_gnd(_RE, -5))
     r2 = rec(t2)
     @test LK.PL_REC_VALUE in r2.code && !isempty(r2.values)      # the premise: values are in the code
@@ -320,7 +337,8 @@ end
 @testset "REC1 recorded database rows (swipl 10.1.20): the paths release_record and erase run" begin
     gd, ld = _re_db()
     x, y, z = _rev(), _rev(), _rev()
-    t = _ref("f", _res("a"), _rel(_res("b"), _res("c")), x, lk_gnd(_RE, 1), y, x, mk_nil(_RE),
+    t = _ref("f", _res("a"), _rel(_res("b"), _res("c")), x, lk_gnd(_RE, 1), y, x,
+        mk_nil(_RE),
         _ref("g", z, z))
     k = _res("k")
     st, ans = _re_kcall(gd, ld, "recordz", _RE[k, t, _rev()])
@@ -336,7 +354,9 @@ end
     # recorda f(A,B,A), recordz g(1.5,"s",big): the first answer of recorded/2 is f
     st, ans3 = _re_kcall(gd, ld, "recorda", _RE[k, _ref("f", x, y, x), _rev()])
     @test st === :true
-    gt = _ref("g", lk_gnd(_RE, 1.5), lk_gnd(_RE, "s"), lk_gnd(_RE, big"100000000000000000000"))
+    gt = _ref(
+        "g", lk_gnd(_RE, 1.5), lk_gnd(_RE, "s"), lk_gnd(_RE, big"100000000000000000000")
+    )
     st, ansg = _re_kcall(gd, ld, "recordz", _RE[k, gt, _rev()])
     @test st === :true
     st, ans4 = _re_kcall(gd, ld, "recorded", _RE[k, _rev()])

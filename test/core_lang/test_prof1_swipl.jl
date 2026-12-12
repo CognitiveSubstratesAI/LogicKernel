@@ -148,7 +148,8 @@ end
         ld = _p1ld()
         @test ld.profile.sample_period == 0
         @test _p1refused(() -> LK.startProfiler(ld, how)) == ("startProfiler", "PROF1")
-        @test ld.profile.sample_period == LK.DEFAULT_SAMPLE_PERIOD && ld.profile.active == LK.PROF_INACTIVE
+        @test ld.profile.sample_period == LK.DEFAULT_SAMPLE_PERIOD &&
+            ld.profile.active == LK.PROF_INACTIVE
         # a period set by '$profile'/4 is kept
         ld = _p1ld()
         ld.profile.sample_period = 1234
@@ -166,7 +167,8 @@ end
 @testset "PROF1: activateProfiler is refused by name and leaves the status alone" begin
     for how in (LK.PROF_INACTIVE, _P1_MODES...)
         ld = _p1ld()
-        @test _p1refused(() -> LK.activateProfiler(ld, how)) == ("activateProfiler", "PROF1")
+        @test _p1refused(() -> LK.activateProfiler(ld, how)) ==
+            ("activateProfiler", "PROF1")
         @test ld.profile.active == LK.PROF_INACTIVE && ld.profile.mode == LK.PROF_INACTIVE
     end
 end
@@ -188,8 +190,10 @@ end
     @test LK.resetProfiler(ld) === true
     @test ld.profile.nodes == 0 && ld.profile.roots == 0 && ld.profile.current == 0
     @test isempty(ld.profile.node_table)
-    @test ld.profile.samples == 0 && ld.profile.ticks == 0 && ld.profile.accounting_ticks == 0
-    @test ld.profile.time == 0.0 && ld.profile.mode == LK.PROF_INACTIVE && !ld.profile.accounting
+    @test ld.profile.samples == 0 && ld.profile.ticks == 0 &&
+        ld.profile.accounting_ticks == 0
+    @test ld.profile.time == 0.0 && ld.profile.mode == LK.PROF_INACTIVE &&
+        !ld.profile.accounting
     # an active profiler is stopped first: here that is the refusal, and nothing is cleared
     ld = _p1ld()
     ld.profile.samples = 9

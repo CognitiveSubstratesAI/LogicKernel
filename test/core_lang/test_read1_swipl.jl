@@ -58,9 +58,11 @@ end
     rd, s = _r1_filled()
     # the premises: each buffer holds something, so an emptied one is the function's doing
     @test rd._rb.size == 256 && length(rd._rb.base) == 256
-    @test length(rd.vt.var_buffer) == 1 && rd.vt.var_hash_size == 4 && length(rd.vt.var_buckets) == 4
+    @test length(rd.vt.var_buffer) == 1 && rd.vt.var_hash_size == 4 &&
+        length(rd.vt.var_buckets) == 4
     @test length(rd.op.out_queue) == 1 && length(rd.op.side_queue) == 1
-    @test rd.term_stack.allocated == 2 && rd.term_stack.top == 2 && length(rd.term_stack.words) == 2
+    @test rd.term_stack.allocated == 2 && rd.term_stack.top == 2 &&
+        length(rd.term_stack.words) == 2
     @test LK.free_read_data(rd) === nothing
     @test rd._rb.size == 0
     @test isempty(rd._rb.base)
@@ -141,7 +143,7 @@ end
 @testset "READ1 discard_pframe: the other kinds keep what they hold" begin
     for kind in (
         LK.PF_NONE, LK.PF_BLOB, LK.PF_LIST_ELEM, LK.PF_LIST_TAIL, LK.PF_DICT,
-        LK.PF_BRACKET, LK.PF_QQ,
+        LK.PF_BRACKET, LK.PF_QQ
     )
         f = _r1_frame(kind, _r1s(:foo), _r1s(:bar))
         @test LK.discard_pframe(f) === nothing
@@ -179,7 +181,7 @@ end
     @test nchildren(tt) == 4 && String(lk_name(child(tt, 1))) == "foo"
     @test var_key(child(tt, 2)) == var_key(child(tt, 4))
     @test var_key(child(tt, 2)) != var_key(child(tt, 3))
-                                                         # bb = ['X'=A, 'Y'=B]
+    # bb = ['X'=A, 'Y'=B]
     @test nchildren(bb) == 3
     e1 = child(bb, 2)
     @test String(lk_name(child(e1, 1))) == "="
