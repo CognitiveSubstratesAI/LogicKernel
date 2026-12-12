@@ -2293,3 +2293,70 @@ function get_mode(s::String)::Tuple{Bool, Int}
     end
     return (true, m)
 end
+
+# ── STREAM2: the tty and pipe function sets over a Julia IO, and the 32-bit file seek (pl-stream.c) ──
+
+# PORT: pl-stream.c Sseek_file
+# DIVERGES: seeks the Julia IO `Sseek_julia_io` does (see there) and answers `(position, errno)`, where upstream leaves
+# the reason in `errno`; `long` is `Clong`, so a position beyond `LONG_MAX` cannot occur on Linux, the test is kept.
+"The 32-bit seek of a file handle: the new position and 0, or -1 and the errno (pl-stream.c)."
+function Sseek_file(h::Sjulia_io, pos::Int64, whence::Int)::Tuple{Int64, Int}
+    rc, errnum = Sseek_julia_io(h, pos, whence)
+    rc > typemax(Clong) && return (Int64(-1), EINVAL)
+    return (rc, errnum)
+end
+
+# PORT: pl-stream.c Sread_tty
+# DIVERGES: a read of a closed Julia IO is upstream's read of a closed descriptor (EBADF): the end of file, 0.
+"Read from a terminal; a terminal that was closed under the stream reads as the end of file (pl-stream.c)."
+function Sread_tty(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int)::Int
+    isopen(h.io) || return 0                    # EBADF
+    return Sread_julia_io(h, buf, from, size)
+end
+
+# PORT: pl-stream.c Swrite_tty
+# DIVERGES: a write to a closed Julia IO is upstream's write to a closed descriptor (EBADF): all bytes are taken.
+"Write to a terminal; a terminal that was closed under the stream takes every byte (pl-stream.c)."
+function Swrite_tty(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int)::Int
+    isopen(h.io) || return size                 # EBADF
+    return Swrite_julia_io(h, buf, from, size)
+end
+
+# PORT: pl-stream.c Sclose_tty
+# DIVERGES: closing a closed Julia IO is a no-op that answers 0, where `close()` of a closed descriptor is EBADF, which
+# this function maps to 0 as well: the test comes first.
+"Close a terminal; one that was closed under the stream closes without an error (pl-stream.c)."
+function Sclose_tty(h::Sjulia_io)::Int
+    h.close_io && !isopen(h.io) && return 0     # EBADF
+    return Sclose_julia_io(h)
+end
+
+# PORT: pl-stream.c Sclose_pipe
+# DIVERGES: closes the Julia IO; upstream's `pclose` also waits for the child process, which a `Sjulia_io` does not
+# hold; the result of the close is ignored, as upstream ignores `pclose`'s.
+"Close a pipe: 0 (pl-stream.c)."
+function Sclose_pipe(h::Sjulia_io)::Int
+    try
+        close(h.io)
+    catch e
+        e isa Union{Base.IOError, SystemError, ArgumentError, EOFError} || rethrow()
+    end
+    return 0
+end
+
+# PORT: pl-stream.c Scontrol_pipe
+# DIVERGES: `arg` is a reference to what upstream's `int *` receives, a reference for every action; the descriptor is
+# the Julia IO's (`fd`), an in-memory buffer has none (-1).
+"A pipe's `control` function: 0, or -1 for an action it does not know (pl-stream.c)."
+function Scontrol_pipe(h::Sjulia_io, action::Int, arg::Base.RefValue{Int64})::Int
+    if action == SIO_GETFILENO
+        io = h.io
+        io isa IOBuffer && return -1
+        arg[] = Int64(Base.fd(io).fd)
+        return 0
+    elseif action == SIO_FLUSHOUTPUT || action == SIO_SETENCODING
+        return 0
+    else
+        return -1
+    end
+end
