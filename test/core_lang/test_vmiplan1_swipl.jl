@@ -640,3 +640,226 @@ end
         @test _vi_swipl_lines(f, names) == _VI_PINNED
     end
 end
+
+# ---- piece D (VMID1/VMID2: the VM charges the profiler's call tree). The program is evidence/VMID2/prog.pl: nine runs of small goals under
+# `'$profile'(Goal, cputime, Ports, 1000.0)` (`vp_run/2` of the driver), each followed by the call tree's rows (`'$prof_procedure_data'/8` over
+# the program's predicates: Calls, Redos, Exits, and the callers and callees' per-edge counts, ticks dropped: sampling). The kernel cannot start
+# the profiler (no clock, no signals: `activateProfiler` is a named refusal), so the harness does what `'$profile'/4` and `activateProfiler` do
+# up to the start (ports_control, resetProfiler, `active`, updateAlerted, sum_ok) and calls the goal; the VM's alert bit does the rest.
+const _VP_PROGRAM = raw"""
+:- set_prolog_flag(determinism_error, silent).
+:- det(p_dd/1).
+p_b(1).
+p_b(2).
+p_b(3).
+p_c(2).
+p_c(3).
+p_d(3).
+p_a(X) :- p_b(X), p_c(X).
+p_det(X) :- p_c(X).
+p_dd(X) :- p_b(X).
+p_cnt([], z).
+p_cnt([_|T], s(N)) :- p_cnt(T, N).
+p_imp_user(X) :- p_imp(X).
+p_imp2_user(X) :- p_imp2(X).
+pm:p_imp(1).
+pm:p_imp2(1).
+:- delete_import_module(pm, user), add_import_module(user, pm, end).
+p_m1 :- p_a(_), fail.
+p_m1.
+p_m2 :- p_det(2), p_det(3).
+p_m3 :- p_cnt([a, b, c, d], _).
+p_m4 :- G = (p_b(X), p_c(X)), call(G), p_d(X).
+p_m5 :- p_imp_user(_).
+p_m6 :- p_dd(X), p_d(X).
+p_m7 :- setup_call_cleanup(true, p_det(2), true), p_det(3).
+p_m8 :- with_output_to(string(_), p_det(2)), p_det(3).
+p_after :- p_imp2_user(_).
+vp_pis([p_m1/0, p_m2/0, p_m3/0, p_m4/0, p_m5/0, p_m6/0, p_m7/0, p_m8/0, p_a/1, p_b/1, p_c/1, p_d/1, p_det/1, p_dd/1,
+        p_cnt/2, p_imp_user/1, p_imp/1, p_imp2_user/1, p_imp2/1]).
+vp_keep(W) :- atom(W), !.
+vp_keep(_:N/_) :- atom(N), ( sub_atom(N, 0, _, _, p_) ; N == '$c_call_prolog' ), !.
+vp_rel(L, Rs) :- findall(r(W, C, Rd, E), ( member(node(W, _, _, _, C, Rd, E), L), vp_keep(W) ), Rs).
+vp_row(PI, R) :-
+    (   '$prof_procedure_data'(PI, _, _, C, Rd, E, Ls, Es)
+    ->  vp_rel(Ls, Callers), vp_rel(Es, Callees), R = d(C, Rd, E, Callers, Callees)
+    ;   R = none
+    ).
+vp_report(Rs) :- vp_pis(Ps), findall(R, ( member(PI, Ps), vp_row(PI, R) ), Rs).
+"""
+
+# the swipl side of piece D: the encoder of `_VI_DRIVER`, then drv.pl's `vp_*` part (evidence/VMID2/drv.pl)
+const _VP_DRIVER = _VI_DRIVER * raw"""
+vp_case(G-none) :- !, ( catch(G, _, fail) -> S = true ; S = false ), vp_line(G, none, S).
+vp_case(G-P) :- ( catch('$profile'(G, cputime, P, 1000.0), _, fail) -> S = true ; S = false ), vp_line(G, P, S).
+vp_line(G, P, S) :- vp_report(Rs), format("~w ~w ~w ", [G, P, S]), enc(Rs), nl.
+vp_run(File, Cases) :-
+    catch(( consult(File), St = ok ), E, St = exc(E)),
+    ( St == ok -> writeln(ok) ; St = exc(B), write('exc '), enc(B), nl ),
+    forall(member(C, Cases), vp_case(C)).
+"""
+
+# (goal, ports): `classic`, `true` and `false` are `ports_control` of the profiled run, `none` is an UNPROFILED run (p_after, whose first-time
+# import must not touch the data of the run before: it targets the depart clear of `prof_node`).
+const _VP_CASES = vcat(
+    [(g, p) for g in ["p_m$i" for i in 1:8] for p in ["classic", "true", "false"]],
+    [("p_after", "none")]
+)
+
+# swipl 10.1.20's lines (evidence/VMID2/swipl_out.txt, two runs byte-identical, 2026-12-12)
+const _VP_PINNED = [
+    raw"ok",
+    raw"p_m1 classic true [|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_a,1)),1,1,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,1,2,[|](r(:(user,/(p_m1,0)),1,1,2),[]),[|](r(:(user,/(p_b,1)),1,2,3),[|](r(:(user,/(p_c,1)),3,0,2),[]))),[|](d(1,2,3,[|](r(:(user,/(p_a,1)),1,2,3),[]),[]),[|](d(3,0,2,[|](r(:(user,/(p_a,1)),3,0,2),[]),[]),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m1 true true [|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_a,1)),1,1,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,1,2,[|](r(:(user,/(p_m1,0)),1,1,2),[]),[|](r(:(user,/(p_b,1)),1,2,3),[|](r(:(user,/(p_c,1)),3,0,2),[]))),[|](d(1,2,3,[|](r(:(user,/(p_a,1)),1,2,3),[]),[]),[|](d(3,0,2,[|](r(:(user,/(p_a,1)),3,0,2),[]),[]),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m1 false true [|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_a,1)),1,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(user,/(p_m1,0)),1,0,0),[]),[|](r(:(user,/(p_b,1)),1,0,0),[|](r(:(user,/(p_c,1)),3,0,0),[]))),[|](d(1,0,0,[|](r(:(user,/(p_a,1)),1,0,0),[]),[]),[|](d(3,0,0,[|](r(:(user,/(p_a,1)),3,0,0),[]),[]),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m2 classic true [|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_det,1)),2,0,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(2,0,2,[|](r(:(user,/(p_det,1)),2,0,2),[]),[]),[|](none,[|](d(2,0,2,[|](r(:(user,/(p_m2,0)),2,0,2),[]),[|](r(:(user,/(p_c,1)),2,0,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m2 true true [|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_det,1)),2,0,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(2,0,2,[|](r(:(user,/(p_det,1)),2,0,2),[]),[]),[|](none,[|](d(2,0,2,[|](r(:(user,/(p_m2,0)),2,0,2),[]),[|](r(:(user,/(p_c,1)),2,0,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m2 false true [|](none,[|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_det,1)),2,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(2,0,0,[|](r(:(user,/(p_det,1)),2,0,0),[]),[]),[|](none,[|](d(2,0,0,[|](r(:(user,/(p_m2,0)),2,0,0),[]),[|](r(:(user,/(p_c,1)),2,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m3 classic true [|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_cnt,2)),1,0,1),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(<recursive>,4,0,0),[|](r(:(user,/(p_m3,0)),1,0,1),[])),[]),[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m3 true true [|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_cnt,2)),1,0,1),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(<recursive>,4,0,0),[|](r(:(user,/(p_m3,0)),1,0,1),[])),[]),[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m3 false true [|](none,[|](none,[|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_cnt,2)),1,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(<recursive>,4,0,0),[|](r(:(user,/(p_m3,0)),1,0,0),[])),[]),[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m4 classic true [|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_b,1)),1,2,3),[|](r(:(user,/(p_c,1)),3,0,2),[|](r(:(user,/(p_d,1)),2,0,1),[])))),[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,2,3,[|](r(:(user,/(p_m4,0)),1,2,3),[]),[]),[|](d(3,0,2,[|](r(:(user,/(p_m4,0)),3,0,2),[]),[]),[|](d(2,0,1,[|](r(:(user,/(p_m4,0)),2,0,1),[]),[]),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m4 true true [|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_b,1)),1,2,3),[|](r(:(user,/(p_c,1)),3,0,2),[|](r(:(user,/(p_d,1)),2,0,1),[])))),[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,2,3,[|](r(:(user,/(p_m4,0)),1,2,3),[]),[]),[|](d(3,0,2,[|](r(:(user,/(p_m4,0)),3,0,2),[]),[]),[|](d(2,0,1,[|](r(:(user,/(p_m4,0)),2,0,1),[]),[]),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m4 false true [|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_b,1)),1,0,0),[|](r(:(user,/(p_c,1)),3,0,0),[|](r(:(user,/(p_d,1)),2,0,0),[])))),[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(user,/(p_m4,0)),1,0,0),[]),[]),[|](d(3,0,0,[|](r(:(user,/(p_m4,0)),3,0,0),[]),[]),[|](d(2,0,0,[|](r(:(user,/(p_m4,0)),2,0,0),[]),[]),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m5 classic true [|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_imp_user,1)),1,0,1),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(user,/(p_m5,0)),1,0,1),[]),[|](r(:(pm,/(p_imp,1)),1,0,1),[])),[|](d(1,0,1,[|](r(:(user,/(p_imp_user,1)),1,0,1),[]),[]),[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m5 true true [|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_imp_user,1)),1,0,1),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(user,/(p_m5,0)),1,0,1),[]),[|](r(:(pm,/(p_imp,1)),1,0,1),[])),[|](d(1,0,1,[|](r(:(user,/(p_imp_user,1)),1,0,1),[]),[]),[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m5 false true [|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_imp_user,1)),1,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(user,/(p_m5,0)),1,0,0),[]),[|](r(:(pm,/(p_imp,1)),1,0,0),[])),[|](d(1,0,0,[|](r(:(user,/(p_imp_user,1)),1,0,0),[]),[]),[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m6 classic true [|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_dd,1)),1,2,3),[|](r(:(user,/(p_d,1)),3,0,1),[]))),[|](none,[|](none,[|](none,[|](d(1,2,3,[|](r(:(user,/(p_dd,1)),1,2,3),[]),[]),[|](none,[|](d(3,0,1,[|](r(:(user,/(p_m6,0)),3,0,1),[]),[]),[|](none,[|](d(1,2,3,[|](r(:(user,/(p_m6,0)),1,2,3),[]),[|](r(:(user,/(p_b,1)),1,2,3),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m6 true true [|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_dd,1)),1,2,3),[|](r(:(user,/(p_d,1)),3,0,1),[]))),[|](none,[|](none,[|](none,[|](d(1,2,3,[|](r(:(user,/(p_dd,1)),1,2,3),[]),[]),[|](none,[|](d(3,0,1,[|](r(:(user,/(p_m6,0)),3,0,1),[]),[]),[|](none,[|](d(1,2,3,[|](r(:(user,/(p_m6,0)),1,2,3),[]),[|](r(:(user,/(p_b,1)),1,2,3),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m6 false true [|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_dd,1)),1,0,0),[|](r(:(user,/(p_d,1)),3,0,0),[]))),[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(user,/(p_dd,1)),1,0,0),[]),[]),[|](none,[|](d(3,0,0,[|](r(:(user,/(p_m6,0)),3,0,0),[]),[]),[|](none,[|](d(1,0,0,[|](r(:(user,/(p_m6,0)),1,0,0),[]),[|](r(:(user,/(p_b,1)),1,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m7 classic true [|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_det,1)),2,0,2),[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]))),[|](none,[|](none,[|](none,[|](d(2,0,2,[|](r(:(user,/(p_det,1)),2,0,2),[]),[]),[|](none,[|](d(2,0,2,[|](r(:(user,/(p_m7,0)),2,0,2),[]),[|](r(:(user,/(p_c,1)),2,0,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m7 true true [|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_det,1)),2,0,2),[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]))),[|](none,[|](none,[|](none,[|](d(2,0,2,[|](r(:(user,/(p_det,1)),2,0,2),[]),[]),[|](none,[|](d(2,0,2,[|](r(:(user,/(p_m7,0)),2,0,2),[]),[|](r(:(user,/(p_c,1)),2,0,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m7 false true [|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_det,1)),2,0,0),[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]))),[|](none,[|](none,[|](none,[|](d(2,0,0,[|](r(:(user,/(p_det,1)),2,0,0),[]),[]),[|](none,[|](d(2,0,0,[|](r(:(user,/(p_m7,0)),2,0,0),[]),[|](r(:(user,/(p_c,1)),2,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m8 classic true [|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_det,1)),1,0,1),[])),[|](none,[|](none,[|](d(2,0,2,[|](r(:(user,/(p_det,1)),2,0,2),[]),[]),[|](none,[|](d(2,0,2,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[|](r(:(user,/(p_m8,0)),1,0,1),[])),[|](r(:(user,/(p_c,1)),2,0,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m8 true true [|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,1,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[]),[|](r(:(user,/(p_det,1)),1,0,1),[])),[|](none,[|](none,[|](d(2,0,2,[|](r(:(user,/(p_det,1)),2,0,2),[]),[]),[|](none,[|](d(2,0,2,[|](r(:(system,/($c_call_prolog,0)),1,0,1),[|](r(:(user,/(p_m8,0)),1,0,1),[])),[|](r(:(user,/(p_c,1)),2,0,2),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_m8 false true [|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_det,1)),1,0,0),[])),[|](none,[|](none,[|](d(2,0,0,[|](r(:(user,/(p_det,1)),2,0,0),[]),[]),[|](none,[|](d(2,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[|](r(:(user,/(p_m8,0)),1,0,0),[])),[|](r(:(user,/(p_c,1)),2,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))",
+    raw"p_after none true [|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_det,1)),1,0,0),[])),[|](none,[|](none,[|](d(2,0,0,[|](r(:(user,/(p_det,1)),2,0,0),[]),[]),[|](none,[|](d(2,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[|](r(:(user,/(p_m8,0)),1,0,0),[])),[|](r(:(user,/(p_c,1)),2,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))"
+]
+
+const _VP_PORTS = Dict("classic" => LK.PROFC_CLASSIC, "true" => LK.PROFC_TRUE, "false" => LK.PROFC_FALSE)
+
+"The swipl lines for `cases` over the program in `path` (`vp_run/2`, options before the file: after it they are the script's argv)."
+function _vp_swipl_lines(path::String, cases::Vector{Tuple{String, String}})::Vector{String}
+    out = mktempdir() do d
+        f = joinpath(d, "drv.pl")
+        write(f, _VP_DRIVER)
+        goal = "vp_run('$path', [" * join(["$g-$p" for (g, p) in cases], ",") * "]),halt"
+        read(
+            pipeline(
+                addenv(`swipl -q -g $goal $f`, "LC_ALL" => "C"); stdin=devnull, stderr=devnull
+            ),
+            String
+        )
+    end
+    return String.(split(chomp(out), '\n'; keepempty=false))
+end
+
+"""
+Run goal `g` as `'\$profile'/4` runs it, with `p` for the ports (`none`: not profiled, as `catch(G, _, fail)`): true when it
+succeeded; a pending exception is cleared (swipl's `catch/3` failed on it).
+"""
+function _vp_run_case!(
+    gd::LK.PL_global_data{_VI}, ld::LK.PL_local_data{_VI}, g::String, p::String
+)::Bool
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, 1)
+    LK.putSlotValue!(ld, a + 1, _vis(g), LK.PutVarMap())
+    profiled = p != "none"
+    if profiled
+        ld.profile.ports_control = _VP_PORTS[p]           # pl-prof.c profile: the `ports` option
+        LK.resetProfiler(ld)                              # resetProfiler(); startProfiler -> activateProfiler:
+        ld.profile.active = LK.PROF_CPU                   #   LD->profile.active = PROF_CPU
+        LK.updateAlerted(ld)                              #   updateAlerted(LD)  (ALERT_PROFILE)
+        ld.profile.sum_ok = false                         #   LD->profile.sum_ok = false
+    end
+    ok = LK.callProlog(gd, ld, 0, a, LK.PL_Q_PASS_EXCEPTION)
+    if profiled                                           # stopProfiler: the profiler is inactive again
+        ld.profile.active = LK.PROF_INACTIVE
+        LK.updateAlerted(ld)
+    end
+    ok || LK.PL_clear_exception(ld)
+    LK.PL_close_foreign_frame(ld, fid)
+    return ok
+end
+
+"The encoded answer of `vp_report(R)`, run in a query of its own (the profiler inactive)."
+function _vp_report(gd::LK.PL_global_data{_VI}, ld::LK.PL_local_data{_VI})::String
+    proc = LK.isCurrentProcedure(sym_key(_vis("vp_report")), 1, LK.MODULE_user(gd))
+    (proc === nothing || !LK.isDefinedProcedure(gd, proc)) && return "vp_report undefined"
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, 1)
+    LK.putSlotValue!(ld, a + 1, mk_var(_VI, LK.fresh_var_keys!(1)), LK.PutVarMap())
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
+    rc = LK.PL_next_solution(gd, ld, qid)
+    line = if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
+        _vi_enc(lk_answers(ld, (a:a)...)[1])
+    elseif rc == LK.PL_S_EXCEPTION
+        "exception"
+    else
+        "failed"
+    end
+    LK.PL_close_query(ld, qid)
+    LK.PL_close_foreign_frame(ld, fid)
+    return line
+end
+
+"The kernel's lines after loading `path`: `ok`, then `<goal> <ports> <true|false> <report>` per case, as the driver writes swipl's."
+function _vp_kernel(path::String, cases::Vector{Tuple{String, String}})::Vector{String}
+    gd = LK.PL_global_data{_VI}()
+    ld = LK.PL_local_data{_VI}(gd)
+    st, ball = LK.load_file!(gd, ld, path)
+    out = [st === :ok ? "ok" : "exc " * _vi_enc(ball::_VI)]
+    for (g, p) in cases
+        ok = _vp_run_case!(gd, ld, g, p)
+        push!(out, "$g $p $(ok ? "true" : "false") " * _vp_report(gd, ld))
+    end
+    return out
+end
+
+"(Calls, Redos, Exits) of every `d(...)` row of a line of the report."
+function _vp_rows(line::AbstractString)::Vector{NTuple{3, Int}}
+    return [
+        (parse(Int, m[1]), parse(Int, m[2]), parse(Int, m[3])) for
+        m in eachmatch(r"\bd\((\d+),(\d+),(\d+),", line)
+    ]
+end
+
+@testset "the VM charges the profiler's call tree as swipl's (VMID1/VMID2: depart_alerted, profFail, exit_profile, exit_watched, I_EXITQUERY, S_VIRGIN)" begin
+    f = joinpath(mktempdir(), "vmid2.pl")
+    write(f, _VP_PROGRAM)
+    kl = _vp_kernel(f, _VP_CASES)
+    @test length(_VP_CASES) == 25 && length(kl) == 26 && length(_VP_PINNED) == 26
+    for (k, p) in zip(kl, _VP_PINNED)
+        k == p || println(stderr, "  ours  ", k, "\n  swipl ", p)
+        @test k == p
+    end
+    # not vacuous: the profiled rows hold counted calls AND exits, the `false`-ports rows hold the calls with every Exits 0, the
+    # unprofiled row (p_after) is a run that left the data of the run before alone, and `classic` is `true` in every row
+    rows = Dict(
+        (g, p) => _vp_rows(l) for ((g, p), l) in zip(_VP_CASES, _VP_PINNED[2:end])
+    )
+    for g in ["p_m$i" for i in 1:8]
+        @test any(r -> r[3] > 0, rows[(g, "true")]) && any(r -> r[1] > 0, rows[(g, "false")])
+        @test all(r -> r[3] == 0, rows[(g, "false")]) && !isempty(rows[(g, "false")])
+        @test rows[(g, "classic")] == rows[(g, "true")]
+    end
+    @test rows[("p_after", "none")] == rows[("p_m8", "false")]
+    @test count(c -> c[2] == "none", _VP_CASES) == 1
+    # the backtracking row's Redos and the recursion's `<recursive>` caller: p_m1's p_b is redone twice, p_m3 keeps the one p_cnt
+    # (the recursive calls are not Calls of the entry: swipl's `<recursive>` edge)
+    @test any(r -> r[2] == 2, rows[("p_m1", "true")])
+    @test occursin("r(<recursive>,4,0,0)", _VP_PINNED[1 + findfirst(==(("p_m3", "true")), _VP_CASES)])
+end
+
+@testset "the pins of the profiler rows are swipl's (live, when swipl is on PATH)" begin
+    swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+    if swipl === nothing
+        @info "VMID2 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
+    else
+        f = joinpath(mktempdir(), "vmid2.pl")
+        write(f, _VP_PROGRAM)
+        @test _vp_swipl_lines(f, _VP_CASES) == _VP_PINNED
+    end
+end
