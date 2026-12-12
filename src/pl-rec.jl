@@ -385,6 +385,24 @@ mutable struct copy_info
     gstore::Int                         # current storage location
 end
 
+# PORT: pl-rec.c init_copy_vars
+# DIVERGES: `info.vars` is the vector the call sizes (no `vars_buf`, no `malloc`: no `MEMORY_OVERFLOW`); always true. 0 is "not met
+# yet" (upstream: `NULL`).
+"Make room for the `n` variables of a record in `info`, none met yet (pl-rec.c)."
+function init_copy_vars(info::copy_info, n::Int)::Bool
+    resize!(info.vars, max(n, 0))                               # info->vars = (n > 0 ? vars_buf or malloc : NULL)
+    fill!(info.vars, 0)                                         # *p++ = NULL
+    return true
+end
+
+# PORT: pl-rec.c free_copy_vars
+# DIVERGES: the vector is Julia's GC's: it is emptied (upstream frees the `malloc`ed one, never `vars_buf`).
+"Release the variables table of `info` (pl-rec.c)."
+function free_copy_vars(info::copy_info)::Nothing
+    empty!(info.vars)                                           # free(info->vars)
+    return nothing
+end
+
 # PORT: pl-rec.c fetchSizeInt
 "The size at the copy's position, advanced past it (pl-rec.c)."
 function fetchSizeInt(code::Vector{UInt8}, b::copy_info)::Int
@@ -420,6 +438,42 @@ function fetchWord(code::Vector{UInt8}, b::copy_info)::word
     end
     b.data += 8
     return w
+end
+
+# PORT: pl-rec.c double_byte_order
+# DIVERGES: the little endian order only (upstream: `{ 7,6,5,4,3,2,1,0 }` with `WORDS_BIGENDIAN`), as `addWord`'s.
+"Where byte `i` (counting from 1) of a stored double goes in the double's memory, from 0 (pl-rec.c)."
+const double_byte_order = (0, 1, 2, 3, 4, 5, 6, 7)
+
+# PORT: pl-rec.c fetchFloat
+# DIVERGES: the float is the answer (upstream writes through `void *f`: the destination might not be double-aligned); the eight
+# bytes are `fetchWord`'s, as `fetchBuf(b, f, double)` and `fetchBuf(b, &val, word)` are the same `memcpy` of 8 bytes.
+"The float at the copy's position, advanced past it (pl-rec.c)."
+function fetchFloat(code::Vector{UInt8}, b::copy_info)::Float64
+    return reinterpret(Float64, fetchWord(code, b))
+end
+
+# PORT: pl-rec.c fetchExtFloat
+# DIVERGES: the float is the answer (upstream writes the bytes through `unsigned char *dst`).
+"The float of the external form at the copy's position, its bytes in `double_byte_order`, advanced past it (pl-rec.c)."
+function fetchExtFloat(code::Vector{UInt8}, b::copy_info)::Float64
+    bits = UInt64(0)
+    for i in 1:length(double_byte_order)
+        bits |= UInt64(code[b.data]) << (8 * double_byte_order[i])   # dst[double_byte_order[i]] = *b->data++
+        b.data += 1
+    end
+    return reinterpret(Float64, bits)
+end
+
+# PORT: pl-rec.c fetchChars
+# DIVERGES: `to` is a byte vector (upstream: a `Word` to the cells of a string), its first `len` bytes are written.
+"Copy the `len` bytes at the copy's position into `to`, advanced past them (pl-rec.c)."
+function fetchChars(
+    code::Vector{UInt8}, b::copy_info, len::Int, to::AbstractVector{UInt8}
+)::Nothing
+    copyto!(to, 1, code, b.data, len)                           # fetchMultipleBuf(b, (char *)to, len, char)
+    b.data += len
+    return nothing
 end
 
 # ORIGINAL: `_vword!` with its box at position `p` of the block `copy_record` lays out (upstream lays
@@ -568,8 +622,10 @@ function copyRecordToGlobal(
 )::Bool where {T}
     ensureGlobalSpace(ld, r.gsize, flags, :copyRecordToGlobal) || return false   # G1-GC safe point: copyRecordToGlobal (flags from the caller, as upstream)
     gbase = r.gsize > 0 ? allocGlobalCells!(ld, r.gsize) : ld.gTop + 1   # gTop += r->gsize
-    b = copy_info(1, zeros(Int, r.nvars), gbase, gbase)     # init_copy_vars
+    b = copy_info(1, Int[], gbase, gbase)
+    init_copy_vars(b, r.nvars)
     copy_record(ld, copy + 1, r, b)
+    free_copy_vars(b)
     @assert b.gstore == ld.gTop + 1                         # assert(b.gstore == gTop)
     return true
 end
