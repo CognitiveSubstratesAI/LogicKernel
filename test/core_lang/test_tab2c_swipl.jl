@@ -73,7 +73,7 @@ end
 "A term reference holding the variant `user:Name(Arg)`."
 function _ta_put(ld, name::String, arg::Union{Nothing, Int}=nothing)
     t = LK.PL_new_term_refs(ld, 1)
-    LK.putSlotValue!(ld, t, _ta_variant(name, arg), LK.PutVarMap())
+    LK.putSlotValue!(ld, t + 1, _ta_variant(name, arg), LK.PutVarMap())
     return t
 end
 

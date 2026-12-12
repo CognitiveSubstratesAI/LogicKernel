@@ -105,7 +105,7 @@ function _te_dep(ld)
         "dep", lk_gnd(_TE, 1), cmp("f", lk_gnd(_TE, 2)), cmp("g", cmp("h", lk_gnd(_TE, 3))),
         x, lk_gnd(_TE, 5)
     )
-    LK.putSlotValue!(ld, t, dep, LK.PutVarMap())
+    LK.putSlotValue!(ld, t + 1, dep, LK.PutVarMap())
     return t
 end
 
@@ -148,12 +148,11 @@ end
     @test LK.PL_unify_integer(ld, a4, 7)
     @test _te_text(ld, t) == "dep(1,f(2),g(h(3)),7,5)"
 
-    # an argument that does not exist, and a term that is no compound: false, the output stays unbound
+    # a term that is no compound: false, the output stays unbound (an argument number past the arity is not
+    # tested: `_PL_get_arg` does not check it, as upstream's, whose caller tests `isTerm` and the arity itself)
     a6 = LK.PL_new_term_ref(ld)
-    @test !LK.unify_arg_term(ld, a6, t, 6, tmp)
-    @test LK.PL_is_variable(ld, a6)
     n = LK.PL_new_term_refs(ld, 1)
-    LK.putSlotValue!(ld, n, lk_gnd(_TE, 3), LK.PutVarMap())
+    LK.putSlotValue!(ld, n + 1, lk_gnd(_TE, 3), LK.PutVarMap())
     @test !LK.unify_arg_term(ld, a6, n, 1, tmp)
     @test LK.PL_is_variable(ld, a6)
 end

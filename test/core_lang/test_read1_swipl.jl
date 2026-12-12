@@ -175,11 +175,11 @@ end
 @testset "READ1 atom_to_term/3 (read then free_read_data): bindings as swipl" begin
     ok, t, b, gd, ld = _r1_a2t("foo(X, Y, X)")
     @test ok
-    tt = lk_answer(ld, t)
+    tt, bb = lk_answers(ld, t, b)         # ONE export: the variables the term and the bindings share stay shared
     @test nchildren(tt) == 4 && String(lk_name(child(tt, 1))) == "foo"
     @test var_key(child(tt, 2)) == var_key(child(tt, 4))
     @test var_key(child(tt, 2)) != var_key(child(tt, 3))
-    bb = lk_answer(ld, b)                                # ['X'=A, 'Y'=B]
+                                                         # bb = ['X'=A, 'Y'=B]
     @test nchildren(bb) == 3
     e1 = child(bb, 2)
     @test String(lk_name(child(e1, 1))) == "="

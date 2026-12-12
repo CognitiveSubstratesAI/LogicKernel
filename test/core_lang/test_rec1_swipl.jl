@@ -291,7 +291,7 @@ end
     @test _re_scan(ld, rec(_ref("p", _res("c"), _res("a"), _res("b")))) == [c, a, b]
     # the functor names are no atoms; integers, floats, strings, big numbers and rationals hold none
     t2 = _ref("f", lk_gnd(_RE, 1), _rev(), _ref("g", _rev(), lk_gnd(_RE, 2.5)), lk_gnd(_RE, "s"),
-        lk_gnd(_RE, big"100000000000000000000"), lk_gnd(_RE, 3 // 4), lk_gnd(_RE, 1 << 40),
+        lk_gnd(_RE, big"100000000000000000000"), lk_gnd(_RE, big(3) // big(4)), lk_gnd(_RE, 1 << 40),
         lk_gnd(_RE, -5))
     r2 = rec(t2)
     @test LK.PL_REC_VALUE in r2.code && !isempty(r2.values)      # the premise: values are in the code
