@@ -1,0 +1,7 @@
+# swipl 10.1.20 (which swipl), 2026-12-12: qcompile(t) of a two-clause file (p(a). q(X) :- p(X).); bytes of t.qlf
+# first 32 bytes (magic line 'SWI-Prolog .qlf file\n' + NUL = bytes 0..21, then the version varint):
+00000000: 5357 492d 5072 6f6c 6f67 202e 716c 6620  SWI-Prolog .qlf 
+00000010: 6669 6c65 0a00 1081 1844 705e 9cf6 2f74  file.....Dp^../t
+# last 8 bytes (two qlfPut4BytesInt marks: 0x0000005a, 0x00000001):
+00000110: 0000 005a 0000 0001                      ...Z....
+# FNV-1a 64 test vectors used by hashStreamContent rows (python loop, h^=c; h*=0x100000001b3 mod 2^64): '' cbf29ce484222325, 'a' af63dc4c8601ec8c, 'foobar' 85944171f73967e8, 'x'*5000 5d45fa080be4e345, 'ab'*3000 2b279740a1948795, 'bcd' 003f3219133dae62
