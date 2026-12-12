@@ -6066,6 +6066,7 @@ _manifest_zip(T) = begin
         (LK.zip_open_archive, Tuple{LD, String, Int}, false),
         (LK.zip_open_archive_mem, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.SopenZIP, Tuple{LD, LK.zipper, String, Int}, false),
+        (LK.zclose_stream, Tuple{LD, Nothing, LK.IOSTREAM}, false),
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_zip_open_stream3_va, LK.pl_zip_clone2_va, LK.pl_zip_close2_va,
@@ -6093,7 +6094,11 @@ _manifest_zip_plain() = (
     (LK.zread_file, Tuple{Nothing, LK.IOSTREAM, Vector{UInt8}, UInt64}, false),
     (LK.zwrite_file, Tuple{Nothing, LK.IOSTREAM, Vector{UInt8}, UInt64}, false),
     (LK.ztell64_file, Tuple{Nothing, LK.IOSTREAM}, false),
-    (LK.zseek64_file, Tuple{Nothing, LK.IOSTREAM, UInt64, Int}, false)
+    (LK.zseek64_file, Tuple{Nothing, LK.IOSTREAM, UInt64, Int}, false),
+    (LK.zclose_file, Tuple{Nothing, LK.IOSTREAM}, false),
+    (LK.zerror_file, Tuple{Nothing, LK.IOSTREAM}, false),
+    # …over a Prolog stream
+    (LK.zopen64_stream, Tuple{Nothing, LK.IOSTREAM, Int}, false)
 )
 
 # FILESEX-1 — library(filesex)'s foreign half (packages/clib/error.jl, files.jl) and the static-extension route
