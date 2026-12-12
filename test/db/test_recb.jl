@@ -136,8 +136,10 @@ end
     @test info.econtext[1] == wb                            # the atom the error names
     @test isempty(info.code)                                # nothing was added
     # the opcodes of the external form are upstream's numbers
-    @test (LK.PL_TYPE_DICT, LK.PL_TYPE_EXT_ATOM, LK.PL_TYPE_EXT_WATOM, LK.PL_TYPE_EXT_COMPOUND) ==
-          (10, 11, 12, 13)
+    @test LK.PL_TYPE_DICT == 10
+    @test LK.PL_TYPE_EXT_ATOM == 11
+    @test LK.PL_TYPE_EXT_WATOM == 12
+    @test LK.PL_TYPE_EXT_COMPOUND == 13
 end
 
 @testset "pl-rec.c addFunctor" begin
@@ -226,6 +228,7 @@ end
         @test LK.is_external(rec, 1) === false              # len < 2
     end
     @test LK.is_external(UInt8[], 0) === false
+    @test LK.is_external(UInt8[118], 1) === false             # one byte: no size field to read
     # the first bytes are the header's: REC_HDR 98 with REC_INT 4, REC_ATOM 8, REC_GROUND 16
     @test (LK.REC_HDR, LK.REC_INT, LK.REC_ATOM, LK.REC_GROUND) == (98, 4, 8, 16)
     @test LK.PL_REC_VERSION == 3
