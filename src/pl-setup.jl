@@ -226,7 +226,7 @@ function gc_tune_handler(ld::PL_local_data, sig::Int)::Nothing
 end
 
 # PORT: pl-setup.c dispatch_signal as _dispatch_gc_signal
-# DIVERGES (G1-C, dispatcher decision 1): only the two collector signals have a handler (`PL_signal(SIG_GC|PL_SIGSYNC, gc_handler)` and
+# DIVERGES (G1-C, dispatcher decision 1): only the two collector signals and, since THR-T10, `SIG_THREAD_SIGNAL` have a handler (`PL_signal(SIG_GC|PL_SIGSYNC, gc_handler)` and
 # `SIG_TUNE_GC`'s, pl-setup.c:931-932, both C handlers: `dispatch_signal` calls `sh->handler(sig)` for them). The rest of `dispatch_signal`
 # (Prolog handlers, `PLSIG_THROW`, the frame it opens, the OS signals) is the signal owner's (`on_signal/4`, Q10/TH1); no other bit is raised
 # here, so another number is refused by name.
@@ -236,6 +236,8 @@ function _dispatch_gc_signal(ld::PL_local_data{T}, sig::Int)::Nothing where {T}
         gc_handler(ld, sig)
     elseif sig == SIG_TUNE_GC
         gc_tune_handler(ld, sig)
+    elseif sig == SIG_THREAD_SIGNAL
+        executeThreadSignals(ld, sig)               # PL_signal(SIG_THREAD_SIGNAL|PL_SIGSYNC, executeThreadSignals), pl-setup.c:937
     else
         throw(
             NotPortedError{T}(
