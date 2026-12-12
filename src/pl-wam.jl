@@ -201,11 +201,12 @@ end
 end
 
 # PORT: pl-wam.c updateAlerted
-# DIVERGES: the signal, the wakeup, the undo and, since P3, the depth and inference limit bits — `alerted` carries no other (src/pl-incl.jl);
+# DIVERGES: the signal, the wakeup, the undo, since P3 the depth and inference limit bits and since VMID1 the profile bit — `alerted` carries no other (src/pl-incl.jl);
 # `is_signalled` reads the collector's virtual signals (G1-C); no compare-and-swap (one engine per thread).
 # Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits; since VMIC1
-# `LD->slow_unify` (pl-wam.c:216-220, swipl-devel 18168e629eab), the field the body unification instructions read (`_slow_unify`).
-# NOT PORTED: the other masks (profiling, exit requests, the debugger, string buffers, coverage).
+# `LD->slow_unify` (pl-wam.c:216-220, swipl-devel 18168e629eab), the field the body unification instructions read (`_slow_unify`);
+# since VMID1 `ALERT_PROFILE` while `ld.profile.active` (pl-wam.c:222-224 at the pin).
+# NOT PORTED: the other masks (exit requests, the debugger, string buffers, coverage).
 "Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set; and `ld.slow_unify` from the `vmi_builtin` and `occurs_check` flags (pl-wam.c)."
 function updateAlerted(ld::PL_local_data)::Nothing
     mask = Int32(0)
@@ -216,6 +217,7 @@ function updateAlerted(ld::PL_local_data)::Nothing
     else
         ld.slow_unify = false                       # ld->slow_unify = false;
     end
+    ld.profile.active != PROF_INACTIVE && (mask |= ALERT_PROFILE)   # if ( ld->profile.active ) mask |= ALERT_PROFILE;
     ld.depth_info_limit != DEPTH_NO_LIMIT && (mask |= ALERT_DEPTHLIMIT)         # if ( ld->depth_info.limit != DEPTH_NO_LIMIT )
     ld.inference_limit_limit != INFERENCE_NO_LIMIT && (mask |= ALERT_INFERENCELIMIT)   # inference_limit.limit != INFERENCE_NO_LIMIT
     # ld->stacks.local.base && !isVar(*valTermRef(ld->attvar.head)): the head made by the stacks' set-up
@@ -260,8 +262,8 @@ end
 # PORT: pl-wam.c newChoice
 # DIVERGES: returns the choice point's index. Its `value.clause` is RESET (no clause, key 0), where
 # upstream leaves `value` to the caller: the reused record must not carry the previous
-# enumeration's state (user, 2026-10-05). `prof_node` is not kept. The two `DEBUG(0, …)` assertions
-# are kept.
+# enumeration's state (user, 2026-10-05). The two `DEBUG(0, …)` assertions are kept. `prof_node`
+# since VMID1 (pl-wam.c:2932-2934 at swipl-devel 18168e629eab).
 "Create a choice point of `type` for frame `fr` at `lTop` and make it `BFR` (pl-wam.c)."
 function newChoice(ld::PL_local_data{T}, type::choice_type, fr::Int)::Int where {T}
     ch = pushChoice!(ld, ld.lTop)               # Choice ch = (Choice)lTop;
@@ -274,6 +276,7 @@ function newChoice(ld::PL_local_data{T}, type::choice_type, fr::Int)::Int where 
     c.frame = fr
     c.parent = ld.BFR
     c.mark = Mark(ld)
+    c.prof_node = ld.profile.current            # ch->prof_node = LD->profile.current (O_PROFILE)
     c.value_clause.cref = nothing
     c.value_clause.key = word(0)
     c.value_pc = 0
@@ -1009,8 +1012,9 @@ end
 # the current query's (`fndet_context`, pooled), its fields saved before the call and restored after,
 # so a caller holding it — a built-in that ran this cleanup, a nested fast path — reads its own again
 # (upstream: one on the C stack per call); a new one only outside any query. A new record per call
-# was one of the two allocations per findall/3 sync-2 added (D-0140). NOT PORTED: the profiler and debugger
-# tests (`LD->profile.active` does not exist here; `debugstatus.debugging` is set by `debug/0` and read only in S_TABLED).
+# was one of the two allocations per findall/3 sync-2 added (D-0140). The profiler test `!LD->profile.active` since VMID1
+# (pl-wam.c:760-762 at swipl-devel 18168e629eab). NOT PORTED: the debugger test (`debugstatus.debugging` is set by `debug/0` and
+# read only in S_TABLED).
 """
     call_internal_det_foreign(gd, ld, proc, av) -> (used, rc)
 
@@ -1028,7 +1032,8 @@ function call_internal_det_foreign(
         (def.flags & (P_NONDET | P_TRANSPARENT)) == 0 &&
         def.module_ == MODULE_system(gd).index &&
         def.impl_foreign_function != 0 &&
-        sym_first_byte(def.name) == UInt8('$')       # stringAtom(def->functor->name)[0] == '$'
+        sym_first_byte(def.name) == UInt8('$') &&    # stringAtom(def->functor->name)[0] == '$'
+        ld.profile.active == PROF_INACTIVE           # !LD->profile.active (O_PROFILE; VMID1)
         ld.statistics.inferences += 1               # LD->statistics.inferences++ (Y1)
         if ld.query == 0
             ctx = foreign_context{T}(FRG_FIRST_CALL, UInt(0), def)
@@ -3079,10 +3084,11 @@ const DET_EXIT = PL_Q_DETERMINISTIC | PL_Q_EXT_STATUS
 # (decision 1). It records its database in `ld.GD` (since V9c), which a built-in reads where
 # upstream reads its global `GD` (src/pl-global.jl), and refuses a local data that a second stack
 # overflow made unusable (since V5d; `outOfStack!`, src/pl-alloc.jl).
-# NOT PORTED: `globalizeTermRef` (a slot is never an unbound variable, L1c), the profiler, the
+# NOT PORTED: `globalizeTermRef` (a slot is never an unbound variable, L1c), the
 # debugger state `PL_Q_NODEBUG` saves (all but `FR_HIDE_CHILDS`). `updateAlerted` since AV3 (the
 # wakeup bit); the context module of a transparent predicate since MOD2 (`ctx`, a module record, or
-# `nothing` for upstream's NULL).
+# `nothing` for upstream's NULL). The profiler's nodes since VMID1 (pl-wam.c:3016-3021, 3091-3094 at
+# swipl-devel 18168e629eab).
 """
     PL_open_query(gd, ld, ctx, flags, proc, args) -> qid, or 0
 
@@ -3129,6 +3135,11 @@ function PL_open_query(
     t.predicate = gd.procedures_dc_call_prolog0.definition
     t.programPointer = ld.null_code
     t.clause = gd.clauses_top_cref
+    if ld.profile.active != PROF_INACTIVE       # #ifdef O_PROFILE  if ( LD->profile.active )
+        t.prof_node = profCall(ld, t.predicate::Definition{T})  # top->prof_node = profCall(top->predicate);
+    else
+        t.prof_node = 0                         # top->prof_node = NULL;
+    end
     if env != 0
         setNextFrameFlags(t, ld.frames[env])
         t.flags &= ~FR_INRESET                  # shift/1 can't pass callbacks
@@ -3183,6 +3194,8 @@ function PL_open_query(
     c.type = CHP_TOP
     c.parent = 0
     c.frame = top
+    c.prof_node = 0                             # qf->choice.prof_node = NULL;  (O_PROFILE)
+    f.prof_node = 0                             # fr->prof_node = NULL;  /* true? */
     c.mark = Mark(ld)
     setGenerationFrame(gd, ld, fr)
     # context module (MOD2; pl-wam.c:3092-3099 at the pin):
@@ -5165,8 +5178,8 @@ function PL_next_solution_guarded(
     @goto depart_or_retry_continue
 
     # PORT: pl-vmi.c depart_or_retry_continue
-    # DIVERGES: NOT PORTED: the profiler's node. The `LD->alerted` test goes to `depart_alerted` for the signal bit (G1-C), the two limit
-    # bits (P3) and the undo bit (TX1e), not for the wakeup bit; the debugger is not ported. Upstream's order inside `depart_alerted` is kept:
+    # DIVERGES: the `LD->alerted` test goes to `depart_alerted` for the signal bit (G1-C), the two limit bits (P3), the undo bit (TX1e)
+    # and the profile bit (VMID1, swipl-devel 18168e629eab), not for the wakeup bit; the debugger is not ported. Upstream's order inside `depart_alerted` is kept:
     # the autoloader's early exit, the pending signals (`is_signalled`, a SAFE POINT of the stack collector), the scheduled undo goals
     # (`run_undo_hooks`; an exception it leaves is thrown), then the depth limit, then the inference limit.
     @label depart_or_retry_continue
@@ -5185,11 +5198,14 @@ function PL_next_solution_guarded(
         @goto b_throw                               # THROW_EXCEPTION
     end
     setGenerationFrame(gd, ld, FR)
+    ld.frames[FR].prof_node = 0                     # FR->prof_node = NULL (O_PROFILE; VMID1)
     dc_inf = ld.statistics.inferences + 1
     ld.statistics.inferences = dc_inf               # LD->statistics.inferences++ (Y1)
     (dc_inf & INFERENCE_SAFEPOINT_MASK) == 0 && inference_safepoint(ld)     # THR-T11: the safepoint cadence (cold arm)
-    (ld.alerted & (ALERT_SIGNAL | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)) !=
-    0 &&
+    (
+        ld.alerted &
+        (ALERT_SIGNAL | ALERT_PROFILE | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)
+    ) != 0 &&
         @goto depart_alerted   # if ( unlikely(LD->alerted) )
     PCc = DEF.codes
     PCl = gd.no_literals
@@ -5216,7 +5232,8 @@ function PL_next_solution_guarded(
     # (pl-vmi.c:1947-2055 at the pin.) G1-C, dispatcher decision 1: the `is_signalled()` arm (a SAFE POINT of the stack collector:
     # `handleSignals` serves a pending `SIG_GC`, pl-setup.c `gc_handler`) is ported, between the autoloader's early exit and the undo goals.
     # DIVERGES: `enterDefinition(DEF)` is `(void)0` without threads (pl-incl.h:1349), so it has no line; `PROCEDURE_catch3` is `gd.procedures_catch3`.
-    # NOT PORTED: `getProcDefinedDefinition`'s other users, the profiler and the coverage and debugger ports (none is ported).
+    # Since VMID1 the profiler's call port, `Profile(FR->prof_node = profCall(DEF))` (pl-vmi.c:1995 at swipl-devel 18168e629eab).
+    # NOT PORTED: `getProcDefinedDefinition`'s other users, the coverage and debugger ports (none is ported).
     # `levelFrame(FR)` is the frame's `UInt32` level, compared as `Int`.
     @label depart_alerted
     setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))      # lTop = argFrameP(FR, DEF->functor->arity)
@@ -5277,6 +5294,9 @@ function PL_next_solution_guarded(
         if !da_rc
             @goto b_throw                           # THROW_EXCEPTION
         end
+    end
+    if ld.profile.active != PROF_INACTIVE           # Profile(FR->prof_node = profCall(DEF));
+        ld.frames[FR].prof_node = profCall(ld, DEF)
     end
     da_depth = Int(levelFrame(ld.frames[FR]))                   # size_t depth = levelFrame(FR)
     if da_depth > ld.depth_info_reached
@@ -5571,6 +5591,7 @@ function PL_next_solution_guarded(
     setContextModule!(mc_f2, mc_mi)                 # setContextModule(fr, module)
     mc_f2.parent = FR
     mc_f2.programPointer = Code{T}(PCc, PCl, PC)
+    mc_f2.prof_node = ld.frames[FR].prof_node       # NFR->prof_node = FR->prof_node (O_PROFILE; VMID1, swipl-devel 18168e629eab)
     setGenerationFrame(gd, ld, NFR)                 # cl->generation set by compileGoalClause
     mc_cref = ClauseRef{T}(nothing, word(0), mc_cl, nothing)
     FR = NFR                                        # environment_frame = FR = NFR
@@ -5740,6 +5761,7 @@ function PL_next_solution_guarded(
         setGenerationFrame(gd, ld, NFR)
         mc_nf.programPointer = Code{T}(PCc, PCl, PC)    # save PC in child
         mc_nf.clause = nothing                      # NFR->clause = NULL
+        mc_nf.prof_node = 0                         # NFR->prof_node = NULL (O_PROFILE; VMID1, swipl-devel 18168e629eab)
         setNextFrameFlags(mc_nf, ld.frames[FR])
         FR = NFR                                    # environment_frame = FR = NFR
         ld.environment_frame = FR
@@ -5896,8 +5918,8 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c exit_continue
     # DIVERGES: lowering `lTop` to the frame drops its record and everything above it (decision 3),
-    # and the record is still read after, as here (since V3). NOT PORTED: the profiler's
-    # `exit_profile`.
+    # and the record is still read after, as here (since V3). The profiler's `exit_profile` since VMID1
+    # (pl-vmi.c:2227-2230 at swipl-devel 18168e629eab).
     @label exit_continue
     ec_f = ld.frames[FR]
     if ld.BFR == 0 || ld.choices[ld.BFR].base <= ec_f.base   # deterministic
@@ -5921,12 +5943,15 @@ function PL_next_solution_guarded(
     ld.environment_frame = FR
     DEF = ld.frames[FR].predicate::Definition{T}
     ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
+    if ld.profile.active != PROF_INACTIVE           # #ifdef O_PROFILE  if ( unlikely(LD->profile.active) )
+        @goto exit_profile                          # VMH_GOTO(exit_profile);
+    end
     @goto next_instruction
 
     # PORT: pl-vmi.c exit_det_error
     # DIVERGES: `FR_DET`/`FR_DETGUARD` (`determinism_error`): since V9f (`$/0` sets the guard) and SSU1b
-    # (`S_DET` sets the `det` property's `FR_DET`). NOT PORTED: `exit_profile` (the profiler),
-    # so the frame pop goes on to the next instruction.
+    # (`S_DET` sets the `det` property's `FR_DET`). It ends in `exit_profile` since VMID1 (swipl-devel
+    # 18168e629eab).
     @label exit_det_error
     @SAVE_REGISTERS(QID)
     determinism_error(ld, FR, ld.BFR, :nondet)
@@ -5943,7 +5968,7 @@ function PL_next_solution_guarded(
     ld.environment_frame = FR
     DEF = ld.frames[FR].predicate::Definition{T}
     ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
-    @goto next_instruction                          # VMH_GOTO(exit_profile)
+    @goto exit_profile                              # VMH_GOTO(exit_profile)
 
     # PORT: pl-vmi.c exit_watched
     # DIVERGES: lowering `lTop` drops the record, which is still read after (see `exit_continue`).
@@ -5954,7 +5979,7 @@ function PL_next_solution_guarded(
     # `PL_put_frame` reads the dropped record's `base` after `saveWakeup`/`PL_new_term_refs` raised `lTop`
     # over it (no frame record is pushed in between). The value names no live frame, so the hook's
     # `prolog_frame_attribute/3` raises `type_error(frame_reference, _)`, as swipl's `existingFrame` fails
-    # on the overwritten frame (probe T5 at the pin). NOT PORTED: the profiler (`profResumeParent`).
+    # on the overwritten frame (probe T5 at the pin). The profiler's `profResumeParent` since VMID1 (swipl-devel 18168e629eab).
     # DIVERGES: the C's exit_watched has no assertion here (it calls `frameFinished(leave, FINISH_EXIT)`
     # directly); kept as a Julia-side check for CLEANUP frames only (from 0c5db819).
     @label exit_watched
@@ -5972,11 +5997,23 @@ function PL_next_solution_guarded(
     ld.environment_frame = FR
     DEF = ld.frames[FR].predicate::Definition{T}
     ARGP = argp_t{T}(ARGP_SLOT, argFrameP(ld.lTop, 0), ph)
+    if ld.profile.active != PROF_INACTIVE           # Profile(profResumeParent(FR->prof_node));
+        profResumeParent(ld, ld.frames[FR].prof_node)
+    end
     @SAVE_REGISTERS(QID)
     frameFinished(ld, ew_leave, FINISH_EXIT)
     @LOAD_REGISTERS(QID)
     if ld.exception_term != 0
         @goto b_throw                               # THROW_EXCEPTION
+    end
+    @goto next_instruction
+
+    # PORT: pl-vmi.c exit_profile
+    # (pl-vmi.c:2276-2280 at swipl-devel 18168e629eab; VMID1.) The two ways in: `exit_continue` while the profiler is active and
+    # `exit_det_error` always, as upstream; the `Profile()` test is the macro's own (pl-wam.c:2552).
+    @label exit_profile
+    if ld.profile.active != PROF_INACTIVE           # Profile(profResumeParent(FR->prof_node));
+        profResumeParent(ld, ld.frames[FR].prof_node)
     end
     @goto next_instruction
 
@@ -6002,7 +6039,7 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c I_EXITQUERY
     # DIVERGES: `QueryFromQid` is recomputed as upstream does ("may be shifted"), though positions never
-    # move. The profiler block is refused (no profiler). Since FRAMEWATCH the `FR_WATCHED` block (pl-vmi.c:2373-2377 at the pin): the
+    # move. The profiler block since VMID1 (pl-vmi.c:2380-2389 at swipl-devel 18168e629eab). Since FRAMEWATCH the `FR_WATCHED` block (pl-vmi.c:2373-2377 at the pin): the
     # query's TOP frame watched (`FR_NOTIFY` set by `prolog_frame_attribute/3`) reports its exit; as upstream no exception
     # test follows the hook.
     @label I_EXITQUERY
@@ -6022,6 +6059,15 @@ function PL_next_solution_guarded(
             @SAVE_REGISTERS(QID)
             frameFinished(ld, FR, FINISH_EXIT)      # frameFinished(FR, FINISH_EXIT);
             @LOAD_REGISTERS(QID)
+        end
+    end
+
+    if ld.profile.active != PROF_INACTIVE           # #ifdef O_PROFILE  if ( LD->profile.active )
+        eq_parent = parentFrame(ld, FR)             # LocalFrame parent = parentFrame(FR);
+        if eq_parent != 0
+            profResumeParent(ld, ld.frames[eq_parent].prof_node)   # profResumeParent(parent->prof_node);
+        else
+            profResumeParent(ld, 0)                 # profResumeParent(NULL);
         end
     end
 
@@ -6949,7 +6995,8 @@ function PL_next_solution_guarded(
 
     # ── supervisors (pl-vmi.c) ────────────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c S_VIRGIN
-    # DIVERGES: the profiler is left out.
+    # NOT PORTED: thread-local predicates (no threads). The profiler's `profSetHandle` since VMID1 (pl-vmi.c:3337-3340 at
+    # swipl-devel 18168e629eab); the node pointer is an index (src/pl-prof.jl file-wide 1), so the node is read through `prof_node_at`.
     @label S_VIRGIN
     setLTop!(
         ld, argFrameP(ld.frames[FR].base, (ld.frames[FR].predicate::Definition{T}).arity)
@@ -6961,6 +7008,9 @@ function PL_next_solution_guarded(
         @LOAD_REGISTERS(QID)
         setFramePredicate(ld.frames[FR], DEF)
         setGenerationFrame(gd, ld, FR)
+        if ld.frames[FR].prof_node != 0             # #ifdef O_PROFILE  if ( FR->prof_node )
+            profSetHandle(prof_node_at(ld, ld.frames[FR].prof_node)::call_node{T}, DEF)   # profSetHandle(FR->prof_node, DEF);
+        end
         if _impl_any_defined(DEF)
             @goto depart_or_retry_continue
         end
@@ -7658,17 +7708,23 @@ function PL_next_solution_guarded(
     _reset_argument_stack!(ld, ld.queries[QF])
     DEF = ld.frames[FR].predicate::Definition{T}
 
-    # From pl-vmi.c b_failed, the `LD->alerted` block (pl-vmi.c:6840-6856 at the pin), its undo branch only (since TX1e): the
-    # scheduled undo goals run above the choice point (`lTop = BFR+1`, `mark_bar` at `gTop`), then it is `db_c` that is resumed.
-    # DIVERGES: upstream also handles the `ALERT_BUFFER` branch (string buffers) and the profiler here; the kernel leaves both out.
-    if ld.alerted != 0 && UNDO_SCHEDULED(ld)
-        ld.lTop > db_c.base + SIZEOF_CHOICE && lowerLTop!(ld, db_c.base + SIZEOF_CHOICE)   # lTop = (LocalFrame)(BFR+1)
-        ld.mark_bar != NO_MARK_BAR && (ld.mark_bar = ld.gTop)   # if ( LD->mark_bar != NO_MARK_BAR ) LD->mark_bar = gTop
-        @SAVE_REGISTERS(QID)
-        bf_rc = run_undo_hooks(gd, ld)              # rc = run_undo_hooks()
-        @LOAD_REGISTERS(QID)
-        if !bf_rc
-            @goto b_throw                           # THROW_EXCEPTION
+    # From pl-vmi.c b_failed, the `LD->alerted` block (pl-vmi.c:6840-6856 at the pin): its undo branch (since TX1e): the
+    # scheduled undo goals run above the choice point (`lTop = BFR+1`, `mark_bar` at `gTop`), then it is `db_c` that is resumed;
+    # its profiler line `Profile(profFail(BFR->prof_node))` since VMID1 (swipl-devel 18168e629eab).
+    # DIVERGES: upstream also handles the `ALERT_BUFFER` branch (string buffers) here; the kernel leaves it out.
+    if ld.alerted != 0                              # if ( unlikely(LD->alerted) )
+        if UNDO_SCHEDULED(ld)
+            ld.lTop > db_c.base + SIZEOF_CHOICE && lowerLTop!(ld, db_c.base + SIZEOF_CHOICE)   # lTop = (LocalFrame)(BFR+1)
+            ld.mark_bar != NO_MARK_BAR && (ld.mark_bar = ld.gTop)   # if ( LD->mark_bar != NO_MARK_BAR ) LD->mark_bar = gTop
+            @SAVE_REGISTERS(QID)
+            bf_rc = run_undo_hooks(gd, ld)          # rc = run_undo_hooks()
+            @LOAD_REGISTERS(QID)
+            if !bf_rc
+                @goto b_throw                       # THROW_EXCEPTION
+            end
+        end
+        if ld.profile.active != PROF_INACTIVE       # Profile(profFail(BFR->prof_node));
+            profFail(ld, db_c.prof_node)
         end
     end
 
