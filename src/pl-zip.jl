@@ -109,6 +109,71 @@ const ZLIB_FILEFUNC_MODE_WRITE = 2
 "The mode bit `open` of minizip's file functions is called with to create the file (ioapi.h)."
 const ZLIB_FILEFUNC_MODE_CREATE = 8
 
+# ── ACCESS ARCHIVES AS STREAMS (pl-zip.c) ──────────────────────────────────────────────────────────
+
+# (*) As we map the resource file, we should not write it in place. If we do so anyway, a Prolog process running on this state
+# will fault if it tries to access its resources. (upstream's note, kept: a file made to be written is removed first and made
+# read-only.)
+
+# PORT: pl-zip.c zopen64_file
+# DIVERGES: the stream or `nothing` (NULL) and then the errno of the failure is set (`RemoveFile` and `Sopen_file` answer it
+# as a value); `RemoveFile` answers 0 for success (upstream: true).
+"Open the file `filename` for minizip: a new read-only file (`wm444b`; an old one is removed first) to create, else `rb` (pl-zip.c)."
+function zopen64_file(
+    opaque::Nothing, filename::String, mode::Int
+)::Union{Nothing, IOSTREAM}
+    modes = ""
+    if (mode & ZLIB_FILEFUNC_MODE_CREATE) != 0
+        modes *= "w"
+        modes *= "m444"
+        if ExistsFile(filename)
+            eno = RemoveFile(filename)
+            if eno != 0
+                Base.Libc.errno(eno)
+                return nothing                  # see (*)
+            end
+        end
+    else
+        modes *= "r"
+    end
+    modes *= "b"
+
+    s, eno = Sopen_file(filename, modes)
+    s === nothing && Base.Libc.errno(eno)
+    return s
+end
+
+# PORT: pl-zip.c zread_file
+# DIVERGES: the stream is an `IOSTREAM` and `buf` a byte vector (see the file header, 5).
+"Read up to `size` bytes of the stream `stream` into `buf`: the number read (pl-zip.c)."
+function zread_file(
+    opaque::Nothing, stream::IOSTREAM, buf::Vector{UInt8}, size::UInt64
+)::UInt64
+    return UInt64(Sfread(buf, 1, Int(size), stream))
+end
+
+# PORT: pl-zip.c zwrite_file
+"Write `size` bytes of `buf` to the stream `stream`: the number written (pl-zip.c)."
+function zwrite_file(
+    opaque::Nothing, stream::IOSTREAM, buf::Vector{UInt8}, size::UInt64
+)::UInt64
+    return UInt64(Sfwrite(buf, 1, Int(size), stream))
+end
+
+# PORT: pl-zip.c ztell64_file
+# DIVERGES: the answer `Stell64` gives for an error, -1, is read as the unsigned `ZPOS64_T` (C's conversion).
+"The position of the stream `stream` (pl-zip.c)."
+function ztell64_file(opaque::Nothing, stream::IOSTREAM)::UInt64
+    return reinterpret(UInt64, Stell64(stream))
+end
+
+# PORT: pl-zip.c zseek64_file
+# DIVERGES: the unsigned offset is passed as the signed one `Sseek64` takes (C's conversion).
+"Seek the stream `stream`: 0, or -1 (pl-zip.c)."
+function zseek64_file(opaque::Nothing, stream::IOSTREAM, offset::UInt64, origin::Int)::Int
+    return Sseek64(stream, reinterpret(Int64, offset), origin)
+end
+
 # ── MEMORY REGION (pl-zip.c) ─────────────────────────────────────────────────────────────────────
 
 # PORT: pl-zip.c mem_stream
