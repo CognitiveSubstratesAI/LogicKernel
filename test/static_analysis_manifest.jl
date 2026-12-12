@@ -6082,7 +6082,11 @@ _manifest_zip_plain() = (
     (LK.zopen64_mem, Tuple{Nothing, LK.mem_stream, Int}, false),
     (LK.zread_mem, Tuple{Nothing, LK.mem_stream, Vector{UInt8}, UInt64}, false),
     (LK.zwrite_mem, Tuple{Nothing, LK.mem_stream, Vector{UInt8}, UInt64}, false),
-    (LK.ztell64_mem, Tuple{Nothing, LK.mem_stream}, false)
+    (LK.ztell64_mem, Tuple{Nothing, LK.mem_stream}, false),
+    (LK.zseek64_mem, Tuple{Nothing, LK.mem_stream, UInt64, Int}, false),
+    (LK.zclose_mem, Tuple{Nothing, LK.mem_stream}, false),
+    (LK.zerror_mem, Tuple{Nothing, LK.mem_stream}, false),
+    (LK.zclone_mem, Tuple{Nothing, LK.mem_stream}, false)
 )
 
 # FILESEX-1 — library(filesex)'s foreign half (packages/clib/error.jl, files.jl) and the static-extension route
