@@ -1074,7 +1074,7 @@ PL_permission_error(ld::PL_local_data{T}, op::String, type::String, obj::term_t)
 # ── the errno-driven codes (Y1) ─────────────────────────────────────────────────────────────────
 # ORIGINAL (Y1): the Linux `errno` values that `ERR_FILE_OPERATION` and `ERR_SYSCALL` test (errno.h; the
 # kernel runs on Linux, as `LIBM` assumes glibc), kept under errno.h's names.
-const EPERM = 1
+# (`EPERM` is src/os/pl-stream.jl's, which `Scontrol_memfile` needs and which is included first.)
 const EAGAIN = 11
 const ENOMEM = 12
 const EACCES = 13
