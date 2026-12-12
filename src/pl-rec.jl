@@ -440,6 +440,28 @@ function fetchWord(code::Vector{UInt8}, b::copy_info)::word
     return w
 end
 
+# PORT: pl-rec.c fetchAtom
+# DIVERGES: the atom is the answer (upstream writes `*a`); the table is `ld.atoms`; the word it gives has no interface symbol yet (the
+# kernel records one when `_atom_word!` makes the word: nothing here reads an external atom back as a term).
+"The text atom of the bytes at the copy's position, advanced past them (pl-rec.c)."
+function fetchAtom(ld::PL_local_data, code::Vector{UInt8}, b::copy_info)::word
+    len = fetchSizeInt(code, b)
+    a = lookupAtom(ld.atoms, code[b.data:(b.data + len - 1)], len)
+    b.data += len
+    return a
+end
+
+# PORT: pl-rec.c fetchAtomW
+# DIVERGES: as `fetchAtom`; the code points are `UInt32`s (`pl_wchar_t` on Linux), read in the machine's byte order.
+"The wide text atom of the code points at the copy's position, advanced past them (pl-rec.c)."
+function fetchAtomW(ld::PL_local_data, code::Vector{UInt8}, b::copy_info)::word
+    len = fetchSizeInt(code, b)
+    chars = Vector{UInt32}(reinterpret(UInt32, code[b.data:(b.data + len - 1)]))
+    a = lookupUCSAtom(ld.atoms, chars, len ÷ sizeof(UInt32))
+    b.data += len
+    return a
+end
+
 # PORT: pl-rec.c double_byte_order
 # DIVERGES: the little endian order only (upstream: `{ 7,6,5,4,3,2,1,0 }` with `WORDS_BIGENDIAN`), as `addWord`'s.
 "Where byte `i` (counting from 1) of a stored double goes in the double's memory, from 0 (pl-rec.c)."
@@ -473,6 +495,31 @@ function fetchChars(
 )::Nothing
     copyto!(to, 1, code, b.data, len)                           # fetchMultipleBuf(b, (char *)to, len, char)
     b.data += len
+    return nothing
+end
+
+# PORT: pl-rec.c skipAtom
+"Advance the copy's position past an atom's text (pl-rec.c)."
+function skipAtom(code::Vector{UInt8}, b::copy_info)::Nothing
+    len = fetchSizeInt(code, b)
+    b.data += len
+    return nothing
+end
+
+# PORT: pl-rec.c skipSizeInt
+"Advance the copy's position past a size int, the bytes with the 8th bit set and one more (pl-rec.c)."
+function skipSizeInt(code::Vector{UInt8}, b::copy_info)::Nothing
+    while (code[b.data] & 0x80) != 0
+        b.data += 1
+    end
+    b.data += 1
+    return nothing
+end
+
+# PORT: pl-rec.c skipLong
+"Advance the copy's position past a signed integer, its byte count and its bytes (pl-rec.c; see `addInt64`)."
+function skipLong(code::Vector{UInt8}, b::copy_info)::Nothing
+    b.data += Int(code[b.data]) + 1
     return nothing
 end
 
