@@ -202,6 +202,9 @@ mutable struct PL_global_data{T}
     _generation::gen_t                                          # generation of the database
     procedures_dirty::Dict{Definition{T}, dirty_def_info{T}}    # procedures.dirty
     clauses_cgc_active::Bool                                    # clauses.cgc_active: CGC running
+    clauses_cgc_space_factor::Int                               # clauses.cgc_space_factor: clause GC space factor, `\$cgc_params/6` (pl-setup.c:180; default 8)
+    clauses_cgc_stack_factor::Float64                           # clauses.cgc_stack_factor: clause GC stack factor (pl-setup.c:181; default 0.03)
+    clauses_cgc_clause_factor::Float64                          # clauses.cgc_clause_factor: clause GC clause factor (pl-setup.c:182; default 1.0)
     const functors_control::ControlFunctors                     # functors.array's CONTROL_F
     const modules::module_table{T}                              # tables.modules: the modules (creation order, by name)
     const modules_user::module_t{T}                             # modules.user: user module

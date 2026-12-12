@@ -567,9 +567,9 @@ function trapUndefined(
 end
 
 # PORT: pl-proc.c setDynamicDefinition
-# DIVERGES: no lock (no threads), and upstream's `setDynamicDefinition_unlocked` is inlined. The
-# `protect_static_code` flag is not ported — it is false by default, so making a static predicate
-# with clauses dynamic is allowed, as in a default swipl.
+# DIVERGES: no lock (no threads), and the form without `ld` is `_setDynamicDefinition!` (below): it does not read `protect_static_code`
+# (it has no flags to read), so making a static predicate with clauses dynamic is allowed, as in a default swipl.
+# `setDynamicDefinition_unlocked!` is the form with `ld` that reads the flag.
 """
     setDynamicDefinition!(def, isdyn) -> Bool
 
@@ -589,6 +589,38 @@ function setDynamicDefinition!(
     gd::PL_global_data{T}, def::Definition{T}, isdyn::Bool
 )::Bool where {T}
     return _setDynamicDefinition!(gd, def, isdyn)
+end
+
+# PORT: pl-proc.c setDynamicDefinition_unlocked as setDynamicDefinition_unlocked!
+# DIVERGES: `GET_LD` is the argument `ld` and the database `gd` is one too; no lock is taken by the caller (no threads), as
+# `setDynamicDefinition!` (above). Nothing else: the `protect_static_code` branch is upstream's (pl-proc.c:3770-3773), the error
+# `PL_error(NULL, 0, NULL, ERR_MODIFY_STATIC_PREDICATE, def)` is `PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "")` (src/pl-error.jl).
+# The callers that have `ld` and `gd` may use it instead of `setDynamicDefinition!(gd, def, isdyn)`; none does yet.
+"""
+    setDynamicDefinition_unlocked!(gd, ld, def, isdyn) -> Bool
+
+Make `def` dynamic (`isdyn`) or static: set or clear `P_DYNAMIC` and `P_TRANSACT`, then reset the supervisor. Making a static
+predicate that has clauses dynamic is a `permission_error(modify, static_procedure, PI)` while the flag `protect_static_code` is
+true (pl-proc.c).
+"""
+function setDynamicDefinition_unlocked!(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}, isdyn::Bool
+)::Bool where {T}
+    if (isdyn && (def.flags & P_DYNAMIC) != 0) || (!isdyn && (def.flags & P_DYNAMIC) == 0)
+        return true
+    end
+    if isdyn                                            # static --> dynamic
+        if truePrologFlag(ld, PLFLAG_PROTECT_STATIC_CODE) &&
+            hasClausesDefinition(gd, def) !== nothing
+            return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "")
+        end
+        def.flags |= P_DYNAMIC | P_TRANSACT
+        freeCodesDefinition!(gd, def, true)             # reset to S_VIRGIN
+    else                                                # dynamic --> static
+        def.flags &= ~(P_DYNAMIC | P_TRANSACT)
+        freeCodesDefinition!(gd, def, true)             # reset to S_VIRGIN
+    end
+    return true
 end
 
 # ORIGINAL (TAB1 TB5): the body of both `setDynamicDefinition!` methods; `gd === nothing` selects the 2-argument `freeCodesDefinition!`.
@@ -3585,6 +3617,32 @@ function pl_local_definitions2_va(
     return PL_unify_nil(ld, list) ? FTRUE : FFALSE
 end
 
+# PORT: pl-proc.c cgc_params as pl_cgc_params6_va
+# (PRED_IMPL("$cgc_params", 6, cgc_params, 0); pl-proc.c:2333-2343 at the pin 18168e62)
+# DIVERGES: the three factors are `gd.clauses_cgc_space_factor` / `_stack_factor` / `_clause_factor` (upstream: `GD->clauses.cgc_*`,
+# set by pl-setup.c:180-182). Nothing reads them yet: the clause GC runs when `pl_garbage_collect_clauses!` is called (no
+# `considerClauseGC` trigger). As upstream the new values are stored one by one as they are read: a type error in A5 leaves A4's
+# value stored. `PL_get_integer_ex` raises `representation_error(int)` beyond 32 bits, as upstream's `int *`.
+"`'\$cgc_params'(-OldSpace, -OldStack, -OldClause, +NewSpace, +NewStack, +NewClause)` (pl-proc.c): query and set the clause GC parameters."
+function pl_cgc_params6_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    PL_unify_integer(ld, PL__t0, gd.clauses_cgc_space_factor) || return FFALSE
+    PL_unify_float(ld, PL__t0 + 1, gd.clauses_cgc_stack_factor) || return FFALSE
+    PL_unify_float(ld, PL__t0 + 2, gd.clauses_cgc_clause_factor) || return FFALSE
+    v = PL_get_integer_ex(ld, PL__t0 + 3)
+    v === nothing && return FFALSE
+    gd.clauses_cgc_space_factor = v
+    f = PL_get_float_ex(ld, PL__t0 + 4)
+    f === nothing && return FFALSE
+    gd.clauses_cgc_stack_factor = f
+    f = PL_get_float_ex(ld, PL__t0 + 5)
+    f === nothing && return FFALSE
+    gd.clauses_cgc_clause_factor = f
+    return FTRUE
+end
+
 # PORT: pl-proc.c BeginPredDefs as PL_predicates_from_proc
 # DIVERGES: the entries of the predicates the kernel has ported; `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-proc.c's registration table (`BeginPredDefs(proc)`): the ported entries."
@@ -3603,6 +3661,7 @@ const PL_predicates_from_proc = (
     ),
     PL_extension("mode", 1, pl_mode1_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),  # (pl-proc.c:4373)
     PL_extension("\$get_clause_attribute", 3, pl_get_clause_attribute3_va, PL_FA_VARARGS),
+    PL_extension("\$cgc_params", 6, pl_cgc_params6_va, PL_FA_VARARGS),  # (pl-proc.c:4422)
     PL_extension(
         "retract", 1, pl_retract1_va,
         PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC | PL_FA_ISO | PL_FA_VARARGS
