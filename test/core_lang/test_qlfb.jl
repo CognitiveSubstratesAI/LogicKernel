@@ -323,3 +323,25 @@ end
     # a count above the code points left: fatalError("Unexpected EOF in UCS atom")
     @test_throws ErrorException _qb_read(LK.qlfGetStringW, UInt8[0x88, 0x61])
 end
+
+@testset "PL_put_uint64 (pl-fli.c:3244): an integer, a big integer above typemax(Int64)" begin
+    gd, ld = _qb_db(_R)
+    t = LK.PL_new_term_ref(ld)
+    # the values of (int64_t)i >= 0: the word of the integer itself
+    for i in (UInt64(0), UInt64(1), UInt64(1) << 40, UInt64(typemax(Int64)))
+        @test LK.PL_put_uint64(ld, t, i)
+        @test LK.PL_is_integer(ld, t)
+        @test LK.PL_get_int64(ld, t) == Int(i)
+    end
+    # above typemax(Int64): a big integer, out of PL_get_int64's range, equal to its unsigned value (put_uint64: the mpz of the value)
+    for i in (UInt64(typemax(Int64)) + 1, typemax(UInt64))
+        @test LK.PL_put_uint64(ld, t, i)               # a reference that held an integer before is overwritten
+        @test LK.PL_is_integer(ld, t)
+        @test LK.PL_get_int64(ld, t) === nothing
+        @test LK.PL_unify_uint64(ld, t, i)             # equal by value
+        @test !LK.PL_unify_uint64(ld, t, i - 1)        # another value
+    end
+    # a small value after a big one: the reference holds the small integer again
+    @test LK.PL_put_uint64(ld, t, UInt64(7))
+    @test LK.PL_get_int64(ld, t) == 7
+end
