@@ -3943,6 +3943,32 @@ function PL_query_arguments(ld::PL_local_data{T}, qid::Int)::Int where {T}
     error("PL_query_arguments(): invalid qid")      # PL_api_error("PL_query_arguments(): invalid qid");
 end
 
+# PORT: pl-wam.c print_unhandled_exception
+# DIVERGES: `qid` 0 stands for upstream's null handle (see `handles_unwind`); the severity `error` is the Symbol `:error` and the message term
+# `unhandled_exception(Ex)` is made with `_message_term` (upstream's `PL_FUNCTOR_CHARS, "unhandled_exception", 1, PL_TERM, ex`, as
+# `unify_finished`'s two steps on the cells). `GD->halt.cleaning` is `gd.halt_cleaning`. Nothing calls it yet: the run loop's `B_THROW`
+# arm that prints an uncaught exception (pl-vmi.c:5225 at the pin) is the debugger's (DBG1).
+"""
+Print the uncaught exception `ex` of query `qid` as `print_message(error, unhandled_exception(Ex))`, unless it is an unwind the query
+handles itself (`cancel`, `thread_exit`, `halt`) (pl-wam.c). False: nothing was printed, or printing raised.
+"""
+function print_unhandled_exception(
+    ld::PL_local_data{T}, qid::Int, ex::term_t
+)::Bool where {T}
+    exclass = classify_exception(ld, ex)                    # except_class exclass = classify_exception(ex)
+
+    exclass == EXCEPT_ABORT && return false
+    if exclass == EXCEPT_THREAD_EXIT && handles_unwind(ld, qid, PL_Q_EXCEPT_THREAD_EXIT)
+        return false
+    end
+    if exclass == EXCEPT_HALT &&
+       (handles_unwind(ld, qid, PL_Q_EXCEPT_HALT) || _query_gd(ld).halt_cleaning != CLN_NORMAL)
+        return false
+    end
+
+    return printMessage(ld, :error, _message_term(ld, :unhandled_exception, ex))
+end
+
 # PORT: pl-wam.c PL_next_solution
 # DIVERGES: Julia's `try`/`catch` stands for upstream's `setjmp` (decision 1). `@goto` cannot cross a
 # `try`, so the whole run loop is `PL_next_solution_guarded`, inside one `try`; the handler is

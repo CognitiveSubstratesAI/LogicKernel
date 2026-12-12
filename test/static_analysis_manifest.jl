@@ -6830,6 +6830,14 @@ _manifest_g1gc3b(::Type{T}) where {T} = (
     (LK._userpred, Tuple{T}, true)   # pl-proc.c resetProcedure's `userpred` (the name's first byte, in place)
 )
 
+# WAM2 — pl-wam.c print_unhandled_exception (src/pl-wam.jl); PL_can_yield is a row of the thread stack's query block above.
+_manifest_wam2(::Type{T}) where {T} = begin
+    LD = LK.PL_local_data{T}
+    (
+        (LK.print_unhandled_exception, Tuple{LD, Int, Int}, false)
+    )
+end
+
 const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_per_type(_M1)...,
     _manifest_per_type(_M2)...,
@@ -8117,7 +8125,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # G1-GC G1-2: the safe-point hook and the flagged global-space check, over each term type
     _manifest_g1gc2(_M1)...,
     _manifest_g1gc2(_M2)...,
-    _manifest_g1gc2(_M3)...
+    _manifest_g1gc2(_M3)...,
+    # WAM2: print_unhandled_exception (src/pl-wam.jl)
+    _manifest_wam2(_M1)...,
+    _manifest_wam2(_M2)...,
+    _manifest_wam2(_M3)...
 )
 
 """
