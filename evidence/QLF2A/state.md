@@ -39,3 +39,20 @@ base 6852d28f65f2f4cd2a2890f22004389d76a6f6ae. Local only, NOT pushed.
 - Gate steps left: tests + manifest rows, fmt (JuliaFormatter, margin 92), check, per-file x3, type discipline, inventory regen (docs/port_inventory.md),
   pkgtest_way for the new test file, mutants/QLF2A (tools/mutants/*.py with TARGETS = the new test file and test_srcfile_qlf_leftrows13.jl).
 - A daemon is not in use by this lane (edit-only).
+
+## QLF3 update (2026-12-12, edit-only, context cap hit at the end)
+Commits on wip/qlf2a (local, NOT pushed), after 3dee64b27:
+- 9c6d9630d TEST test/core_lang/test_qlf2_classa.jl (+ evidence/QLF2A/oracle_qlf_bytes.txt: swipl 10.1.20 qlf head/tail bytes, FNV vectors)
+- 826a8c37c ADDED manifest rows (typed block after qlfCleanup in `_manifest_index`, type-free block after mpz_hdr_size)
+- next commit: tools/mutants/QLF2A.py (37 mutants, every `old` counted exactly once in src/pl-qlf.jl by a script; 1 declared equivalent H5)
+Test file: 26 function groups, all three term types (header present), nothing run. Oracle rows: magic line (getMagicString/putMagic) and the two
+4-byte part marks 0x5a, 1 (qlfGet4BytesInt/qlfPut4BytesInt) against swipl's own .qlf bytes; FNV-1a vectors from the published values + python loop.
+TO DO (small, next agent):
+1. test_qlf2_classa.jl, getMagicString testset, in the EOF case ("ab", buf zeros(8), maxlen 8) add after `=== nothing`:
+   `@test buf[3] == 0xff` and `@test buf[4] == 0x00`  (kills mutant QLF2A-M3; without it M3 survives).
+2. Risks read by eye, no problem found: wic_state{T}() has 18 args = 18 fields; `Table{Nothing, typeof(freeMapping)}` is after freeMapping and
+   `newHTable(16, nothing, LK.freeMapping)` has exactly that type (row in the test file checks fieldtype); initXR's `newHTable(256)` is Table{Nothing,Nothing}.
+   Not verified by running: Stell on a Sopen_string stream (row copies LEFTROWS13's `s.position = s.posbuf; s.posbuf.byteno = N` trick),
+   Sputcode to a Sopenmem stream with ENC_UTF8, get_id of `user:p(a)` on an unbooted db, runInitialization with a system fact.
+3. Gate steps left: fmt (many test lines exceed margin 92: JuliaFormatter will reflow), check, per-file x3 of test_qlf2_classa.jl, test_type_discipline,
+   inventory regen (docs/port_inventory.md), tools/pkgtest_way.sh test/core_lang/test_qlf2_classa.jl, push mutants/QLF2A at the WIP SHA, term-scan grep, gate push.
