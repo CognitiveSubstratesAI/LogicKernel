@@ -26,7 +26,12 @@ Ssetlocale (no PL_locale).
 - IOSTREAM additions: one constructor, `IOSTREAM()` (26 fields counted against the 26 `new` arguments); no test builds
   the struct otherwise and none reads fieldnames: nothing to change.
 - Manifest rows: all 23 functions have rows (counted per name).
-- tools/mutants/STREAM2.py: see the commit that adds it.
+- tools/mutants/STREAM2.py: 53 mutants (STR2-1..53), each `old` counted once in src/os/pl-stream.jl; TARGETS_OWN for the
+  functions with no other caller; TARGETS_IO (the 12 test files that name IOSTREAM, plus test_stream2) for Swrite_buffer via
+  S_write, S_close_wrapped's buffer line, the IOSTREAM constructor default and EPERM; TARGETS_TMO for Sset_timeout (read by
+  set_stream timeout(T) in pl-file.jl). Equivalent by reading, left out: Sseek_memfile's else branch and Sseek_file's
+  `rc > typemax(Clong)` (Clong is Int64). Two rows were added to the test for STR2-12 (Sclose of a buffer stream) and
+  STR2-17 (a closed downstream stream). Trim the list if 53 is too many for a battery slot.
 
 ## Gate steps left (a later Julia step)
 fmt; `tools/warm.sh check` (includes the Pkg.test-way run); `tools/pkgtest_way.sh test/files/test_stream2_functions.jl`;
