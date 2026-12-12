@@ -1749,6 +1749,59 @@ function PL_erase_external(rec::Vector{UInt8})::Bool
     return true
 end
 
+# ORIGINAL: the bytes of a finished external record, `data.info.code` alone when it is simple, else the header and the code.
+"The bytes of the external record in `data` (what `PL_record_external` and `fast_write` write)."
+function _external_record_bytes(data::record_data)::Vector{UInt8}
+    return data.simple ? data.info.code : vcat(data.hdr, data.info.code)
+end
+
+# PORT: pl-rec.c fast_term_serialized as pl_fast_term_serialized2_va
+# (PRED_IMPL("fast_term_serialized", 2, fast_term_serialized, 0))
+# DIVERGES: RECB4 is the WRITE direction (`A2` unbound): the string is made by `PL_unify_chars` of the record's bytes
+# as ISO Latin-1 text, which is what upstream's `PL_unify_string_nchars` and its `'B'` + header + code string cell hold.
+# The READ direction (`A2` bound: `PL_get_nchars`, `is_external`, `PL_recorded_external`) is RECB's piece 2 and raises an
+# `error` until then, so the predicate is not in `PL_predicates_from_rec` yet (registered with the read side).
+"`fast_term_serialized(?Term, ?String)`: the external record of `Term` as a string (pl-rec.c)."
+function pl_fast_term_serialized2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    PL_is_variable(ld, A2) ||
+        error("fast_term_serialized: the read direction needs PL_recorded_external")
+    data = _new_record_data(T)
+    compile_external_record(ld, A1, data) || return FFALSE
+    bytes = _external_record_bytes(data)
+    rc = PL_unify_chars(ld, A2, PL_STRING, length(bytes), bytes)
+    discard_record_data(data)
+    return rc ? FTRUE : FFALSE
+end
+
+# PORT: pl-rec.c fast_write as pl_fast_write2_va
+# (PRED_IMPL("fast_write", 2, fast_write, 0))
+# Not in `PL_predicates_from_rec` yet: the three predicates of the family are registered together with `fast_read`.
+# DIVERGES: `PL_get_stream(A1, &out, SIO_OUTPUT)` is `PL_get_stream(ld, A1, SIO_OUTPUT)`, the stream or `nothing`; the header
+# and the code are written as one vector (upstream: two `Sfwrite`, the second only when the first wrote everything).
+"`fast_write(+Stream, +Term)`: write the external record of `Term` to the binary `Stream` (pl-rec.c)."
+function pl_fast_write2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    out = PL_get_stream(ld, A1, SIO_OUTPUT)
+    out === nothing && return FFALSE
+    if out.encoding == ENC_OCTET
+        data = _new_record_data(T)
+        rc = compile_external_record(ld, A2, data)
+        if rc
+            bytes = _external_record_bytes(data)
+            rc = Sfwrite(bytes, 1, length(bytes), out) == length(bytes)
+            discard_record_data(data)
+        end
+    else
+        rc = PL_permission_error(ld, "fast_write", "stream", A1)
+    end
+    return (PL_release_stream(ld, out) && rc) ? FTRUE : FFALSE
+end
+
 # PORT: pl-rec.c BeginPredDefs as PL_predicates_from_rec
 # DIVERGES: the entries of the predicates the kernel has ported (the fast-term family, `fast_term_serialized/2`,
 # `fast_write/2`, `fast_read/2`, is left out); `PRED_DEF` and `PRED_SHARE` or in `PL_FA_VARARGS` (the arity is

@@ -2098,6 +2098,11 @@ function _manifest_index(T)
         (LK._new_record_data, Tuple{Type{T}}, false),
         (LK.compile_external_record, Tuple{LD, Int, LK.record_data{T}}, false),
         (LK.PL_record_external, Tuple{LD, Int}, false),
+        (LK._external_record_bytes, Tuple{LK.record_data{T}}, false),
+        [
+            (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for
+            f in (LK.pl_fast_term_serialized2_va, LK.pl_fast_write2_va)
+        ]...,
         (LK.current_bag, Tuple{LD}, true),
         (LK.add_findall_bag, Tuple{LD, Int, Int}, false),
         (
