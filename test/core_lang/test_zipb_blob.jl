@@ -109,4 +109,39 @@ end
     @test LK.unify_zipper(gd, ld, t, z, refs)
     # ... and one that holds the other zipper's blob does not
     @test !LK.unify_zipper(gd, ld, t, z2, refs)
+    # the payload bytes, written out (the rows above compare `_zipper_bytes` with itself): 8 bytes, little-endian
+    @test at.name[1:8] == UInt8[1, 0, 0, 0, 0, 0, 0, 0]
+    @test LK.atomValue(gd.atoms, z2.symbol).name[1:8] == UInt8[2, 0, 0, 0, 0, 0, 0, 0]
+    # pl-zip.c: `PL_unify_blob` answers the unification of the new blob: a fresh zipper against a term bound to something else is made
+    # (the blob and the number exist) and the answer is false
+    z3 = LK.zipper()
+    t5 = LK.PL_new_term_ref(ld)
+    @test LK.PL_put_atom(ld, t5, LK.mk_sym(_ZT, :foo))
+    @test !LK.unify_zipper(gd, ld, t5, z3, refs)
+    @test z3.serial == 3 && refs[3] === z3 && z3.symbol != 0
+    # a zipper that has a number but no symbol (a registry the caller filled): the number is used as it is, nothing is pushed
+    z4 = LK.zipper("/x/z.zip")
+    z4.serial = 7
+    t6 = LK.PL_new_term_ref(ld)
+    @test LK.unify_zipper(gd, ld, t6, z4, refs)
+    @test length(refs) == 3 && z4.serial == 7
+    @test z4.symbol != 0
+    at4 = LK.atomValue(gd.atoms, z4.symbol)
+    @test at4.type === LK.zipper_blob
+    @test at4.name[1:8] == UInt8[7, 0, 0, 0, 0, 0, 0, 0]
+end
+
+@testset "ZIPB: the payload bytes and the pointer text" begin
+    # ORIGINAL helpers (the stand-ins for the blob's address): little-endian Int64 and `0x` plus hexadecimal, written out
+    @test LK._zipper_bytes(1) == UInt8[1, 0, 0, 0, 0, 0, 0, 0]
+    @test LK._zipper_bytes(256) == UInt8[0, 1, 0, 0, 0, 0, 0, 0]
+    @test length(LK._zipper_bytes(3)) == 8
+    z = LK.zipper()
+    z.serial = 255
+    @test LK._zipper_pointer(z) == "0xff"
+    z.serial = 4096
+    @test LK._zipper_pointer(z) == "0x1000"
+    # a new zipper has no symbol and no number
+    @test LK.zipper("/a.zip").symbol == 0 && LK.zipper("/a.zip").serial == 0
+    @test LK.zipper().symbol == 0 && LK.zipper().serial == 0
 end
