@@ -4055,10 +4055,14 @@ mutable struct PL_thread_info{T}
     access_predicate::Union{Nothing, Definition{T}}     # access.predicate: the predicate in use (THR-A17)
     access_functor_table::UInt64                        # access.functor_table: the functor table in use (identity word; THR-A17)
     c_stack_low::Bool                                   # c_stack_low: the C stack ran low, a resource error was raised (THR-A18)
+    # Since THR-T8 (R5): the start of the thread. `goal` and `module_` are the goal and its context module index (0: the context module) that
+    # `thread_create/3` records; the Julia task that runs the thread is `task` (THR-A15), its OS thread id is `tid` (THR-A4).
+    goal::Union{Nothing, record{T}}                     # goal: the goal to run
+    module_::Int                                        # module: the context module of the goal (0: the context module)
 end
 
 # ORIGINAL: the thirteen members of the record that exist since THR-A4, in order; the six of THR-A15, the five of THR-A17
-# and the one of THR-A18 take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics,
+# the one of THR-A18 and the two of THR-T8 (`goal`, `module_`) take their `memset` zero (`alloc_thread`): no exit hooks, not joined, no joiner, no symbol, zero statistics,
 # no task, an empty access block, the C stack not low. The call sites of
 # `initPrologThreads!` and `alloc_thread` keep their argument lists.
 function PL_thread_info{T}(
@@ -4069,7 +4073,7 @@ function PL_thread_info{T}(
     return PL_thread_info{T}(
         pl_tid, open_count, detached, debug, has_tid, is_engine, stack_limit, status,
         tid, thread_data, class, alias, return_value, false, false, 0, UInt64(0), stats,
-        nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false
+        nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0
     )
 end
 
@@ -4145,6 +4149,7 @@ mutable struct thread_state{T}
     const gced_lock::ReentrantLock                      # ORIGINAL: the lock of `gced_threads` (upstream: compare-and-swap; THR-A23)
     thread_max::Int                                     # thread.thread_max: the capacity of upstream's thread array, doubled by `resizeThreadMax!` (THR-A24)
     engines_finished::Int                               # statistics.engines_finished: engines that have ended (THR-A24)
+    main_messages::Union{Nothing, AbstractMessageQueue}   # ORIGINAL: the main thread's own queue (`PL_local_data.thread.messages` of thread 1; made by `initPrologThreads!`; THR-T8)
 end
 function thread_state{T}() where {T}
     gc_lock = ReentrantLock()
@@ -4153,6 +4158,6 @@ function thread_state{T}() where {T}
         ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}(),
         AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock),
         counting_mutex[], Union{Nothing, AbstractThreadHandle}[], nothing, false, ReentrantLock(),
-        4, 0
+        4, 0, nothing
     )
 end

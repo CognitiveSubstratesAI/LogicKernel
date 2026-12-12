@@ -1102,6 +1102,11 @@ function _manifest_index(T)
         (LK.wakeupThreads, Tuple{GD, LD, LK.definition{T}, UInt32}, false),
         (LK.pl_thread_wait2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_thread_update2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # THR-T8 — thread_create/3, start_thread, freePrologThread, set_thread_completion (src/pl-thread.jl)
+        (LK.set_thread_completion, Tuple{GD, LD, LK.PL_thread_info{T}, Bool, Int}, false),
+        (LK.freePrologThread!, Tuple{GD, LD}, false),
+        (LK.start_thread, Tuple{GD, LK.PL_thread_info{T}}, false),
+        (LK.pl_thread_create3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -4288,7 +4293,6 @@ function _manifest_index(T)
         (LK.resetTracer, Tuple{LD}, false),
         (LK.enable_debug_on_interrupt, Tuple{LD, Bool}, false),
         # LEFTROWS — pl-trace.c portPrompt, set_max_len, initTracer, suspendTrace
-        (LK.portPrompt, Tuple{Int}, false),
         (LK.set_max_len, Tuple{Base.RefValue{Cint}, String}, false),
         (LK.initTracer, Tuple{LD}, false),
         (LK.suspendTrace, Tuple{LD, Bool}, false),
@@ -6597,9 +6601,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_totitle, Tuple{Int64}, true),
     (LK.PL_toupper, Tuple{Int64}, true),
     (LK.PL_wcwidth, Tuple{Int64}, true),
-    (LK.PL_toupper, Tuple{Int64}, true),     # LEFTROWS3
-    (LK.PL_tolower, Tuple{Int64}, true),
-    (LK.PL_totitle, Tuple{Int64}, true),
     (LK.PlBlankW, Tuple{Int64}, true),
     (LK.PlCatW, Tuple{Int64}, true),
     (LK.PlDecimalW, Tuple{Int64}, true),
@@ -6770,7 +6771,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
         f in (LK._c_sin, LK._c_cos, LK._c_tanh)
     ]...,
     (LK.ar_cputime, Tuple{LK.number}, false), (LK.CpuTime, Tuple{Int}, false),
-    (LK.CpuCount, Tuple{}, false),
     # Y1 — the OS layer (src/os/pl-os.jl, src/os/pl-files.jl, src/pl-thread.jl), the text helper, the counters
     (LK._clock_gettime, Tuple{Cint}, false), (LK.WallTime, Tuple{}, false),
     (LK.ThreadCPUTime, Tuple{Int}, false), (LK.getenv3, Tuple{String}, false),
