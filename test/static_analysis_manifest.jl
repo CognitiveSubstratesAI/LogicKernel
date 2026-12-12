@@ -2093,6 +2093,11 @@ function _manifest_index(T)
         (LK.addAtom, Tuple{LD, LK.compile_info{T}, UInt64}, false),
         (LK.addFunctor, Tuple{LD, LK.compile_info{T}, UInt64}, false),
         (LK.freeRecord, Tuple{LK.record{T}}, false),
+        # RECB4 — the write side of the external record (src/pl-rec.jl)
+        (LK._add_external_value, Tuple{LK.compile_info{T}, T}, false),
+        (LK._new_record_data, Tuple{Type{T}}, false),
+        (LK.compile_external_record, Tuple{LD, Int, LK.record_data{T}}, false),
+        (LK.PL_record_external, Tuple{LD, Int}, false),
         (LK.current_bag, Tuple{LD}, true),
         (LK.add_findall_bag, Tuple{LD, Int, Int}, false),
         (
@@ -7043,6 +7048,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.is_external, Tuple{Vector{UInt8}, Int}, false),
     (LK.PL_erase_external, Tuple{Vector{UInt8}}, true),
     # RECB4 — the big numbers' byte form (src/pl-gmp.jl)
+    (LK._string_cell_bytes, Tuple{String}, false),
     (LK.add_mpz_size_buffer, Tuple{Vector{UInt8}, Bool, Int}, false),
     (LK._mpz_magnitude_bytes, Tuple{BigInt}, false),
     (LK.add_mpz_bits_buffer, Tuple{Vector{UInt8}, Vector{UInt8}}, false),

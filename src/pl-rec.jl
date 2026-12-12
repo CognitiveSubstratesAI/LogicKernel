@@ -35,22 +35,23 @@
 # Since R2's D1, `erase/1` and `instance/2` for a CLAUSE reference (`pl_erase1_va`, `pl_instance2_va` with
 # `fixup_ssu`, below the copying: the clause blobs of src/pl-dbref.jl); since D2 the recorded database
 # (`recorda/3`, `recordz/3`, `recorded/3`, `current_key/1`, `erase/1` and `instance/2` of a record, the keys
-# and their lists). NO CODE YET for the rest of pl-rec.c — `term_complexity`, atom references and their marking
-# (`markAtomsRecord`: no atom GC; `scanAtomsRecord` is ported, with no caller), and `freeRecord` of the record's atoms
-# (a record is freed by Julia's GC; the kernel's `record` has no `flags` or `references` for `R_DUPLICATE`).
+# and their lists). The rest of pl-rec.c is LEFT: the READ side of the external record (`PL_recorded_external`, `fast_read`:
+# `copy_record` reads the kernel's opcodes, not the `PL_TYPE_EXT_*` ones), `term_complexity`, atom references and their
+# marking (`markAtomsRecord`: no atom GC), and dicts (`PL_TYPE_DICT`'s case of `copy_record`). The WRITE side is RECB4's.
 #
 # REC2: the helpers of the byte code that stand alone are ported as upstream's — `addUintBuffer`, `addChars`, `addAtomValue`,
 # `fetchFloat`, `fetchExtFloat`, `fetchAtom`, `fetchAtomW`, `fetchChars`, `skipAtom`, `skipSizeInt`, `skipLong`, `readSizeInt`,
 # `rec_error`, `record_data`/`discard_record_data`, `init_copy_vars`/`free_copy_vars`, `init_cycle`, `initRecords`,
 # `cleanupRecords`, `unregister_atom_rec`. `copyRecordToGlobal` and `compileTermToHeap` call the ones they need; the rest have their
-# callers in the external record (`PL_record_external`, `fast_read`, `fast_write`: NOT PORTED), and are tested directly.
+# callers in the external record (`PL_record_external`, `fast_write`: RECB4; `fast_read`: LEFT), and are tested directly.
 #
 # RECB: the rest of the functions that stand on those — `addUnalignedBuf`, `addFloat`, `addAtom`, `addFunctor` (the external form's
 # `compile_info.external`), `fetchOpCode` (`copy_info.version_map`), `is_external`, `PL_erase_external`, `freeRecord`,
 # `unallocRecordRef`, `unallocRecordList` and `free_recordlist_symbol` (`cleanupRecords` calls it). Tested in test/db/test_recb.jl.
-# LEFT of class B, each for its callee: `PL_record_external`, `fast_write` and `fast_term_serialized` call `compile_external_record`
-# (a second `compile_term_to_heap` writing the `PL_TYPE_EXT_*` forms, with the strings and big numbers inline: the kernel's records keep
-# those in `values`); `PL_recorded_external` and `fast_read` call `copy_record` over the `PL_TYPE_EXT_*` opcodes, which the kernel's
+# RECB4: the WRITE side of the external record — `compile_external_record` (`compile_term_to_heap` in `info.external` mode writes the
+# `PL_TYPE_EXT_*` forms, with the strings and big numbers inline: the kernel's own records keep those in `values`),
+# `PL_record_external`, and (pl-gmp.jl) `addMPZToBuffer`, `addMPQToBuffer`, `loadMPZFromCharp`, `loadMPQFromCharp`.
+# LEFT of class B, each for its callee: `PL_recorded_external` and `fast_read` call `copy_record` over the `PL_TYPE_EXT_*` opcodes, which the kernel's
 # `copy_record` does not read (and `fast_read`/`fast_write` a stream, `Sgetc`/`Sfwrite`, `PL_get_stream`).
 #
 # ATTRIBUTED VARIABLES (AV6, as upstream's `O_ATTVAR` cases): `PL_TYPE_ATTVAR` records an attributed
@@ -59,8 +60,8 @@
 # compiled the attvar cell holds the var-link word, and `restoreVars` puts its saved word back.
 
 # PORT: pl-rec.c PL_TYPE_VARIABLE
-# DIVERGES: the opcodes of what the kernel's cells hold; an indirect is `PL_REC_VALUE` (ORIGINAL),
-# not `PL_TYPE_INTEGER`, `PL_REC_MPZ`, `PL_REC_MPQ`, `PL_TYPE_FLOAT` or `PL_TYPE_STRING`.
+# DIVERGES: the opcodes of what the kernel's cells hold; an indirect of the kernel's own record is `PL_REC_VALUE` (ORIGINAL),
+# not `PL_TYPE_INTEGER`, `PL_REC_MPZ`, `PL_REC_MPQ`, `PL_TYPE_FLOAT` or `PL_TYPE_STRING` (the external form writes those).
 "Record opcode: a variable, its number following (pl-rec.c)."
 const PL_TYPE_VARIABLE = 0x01
 "Record opcode: an atom, its word following (pl-rec.c)."
@@ -103,6 +104,21 @@ const PL_TYPE_EXT_COMPOUND = 0x0d
 # PORT: pl-rec.c PL_TYPE_EXT_FLOAT
 "Record opcode: an external double, its 8 bytes in `double_byte_order` following (pl-rec.c)."
 const PL_TYPE_EXT_FLOAT = 0x0e
+# PORT: pl-rec.c PL_TYPE_INTEGER
+"Record opcode: a big integer that fits an int64, the 8 bytes of its value following (pl-rec.c)."
+const PL_TYPE_INTEGER = 0x03
+# PORT: pl-rec.c PL_TYPE_STRING
+"Record opcode: a string, the byte count of its cell's text and the bytes following (pl-rec.c)."
+const PL_TYPE_STRING = 0x06
+# PORT: pl-rec.c PL_REC_MPZ
+"Record opcode: a GMP integer, `addMPZToBuffer`'s form following (pl-rec.c)."
+const PL_REC_MPZ = 0x12
+# PORT: pl-rec.c PL_REC_MPQ
+"Record opcode: a GMP rational, `addMPQToBuffer`'s form following (pl-rec.c)."
+const PL_REC_MPQ = 0x13
+# PORT: pl-rec.c PL_TYPE_EXT_COMPOUND_V2
+"Record opcode: an external compound of version 2 records, its arity and name atom following (pl-rec.c)."
+const PL_TYPE_EXT_COMPOUND_V2 = 0x14
 
 # PORT: pl-rec.c cerror
 # DIVERGES: two constants (upstream's `typedef enum`): a `@enum` here would need a manifest entry for no reader.
@@ -117,7 +133,7 @@ const EFAST_SERIALIZE = 1
 # pointer's low bit set); `values` the indirects (see the file
 # header); `marks` is upstream's `LD->cycle.lstack` of `cycle_mark` (the functor cell's position and
 # its word); `econtext` holds atom WORDS. `external` is upstream's (RECB): `addFloat`, `addAtom` and `addFunctor` write the external
-# form; no record of the kernel is compiled so (`compile_external_record`: NOT PORTED). NOT KEPT: `lock` (no atom GC: `addAtom` registers
+# form (`compile_external_record` sets it). NOT KEPT: `lock` (no atom GC: `addAtom` registers
 # nothing). The six-argument constructor leaves `error` `ENONE`, `econtext` two zero words and `external` false.
 "The state of one `compile_term_to_heap` (pl-rec.c `compile_info`)."
 mutable struct compile_info{T}
@@ -295,10 +311,62 @@ function addFunctor(ld::PL_local_data, info::compile_info, f::word)::Bool
     return true
 end
 
+# ORIGINAL: `_string_cell_bytes` is the text of a string cell as upstream's `globalString` and
+# `globalWString` lay it (the marker byte included): `'B'` and the ISO Latin-1 bytes when every code
+# point is at most 0xff; else `'W'`, three zero bytes and the code points, 4 bytes each, little endian.
+"The bytes of the string cell holding `s`, its marker byte first (pl-alloc.c `globalString`, `globalWString`)."
+function _string_cell_bytes(s::String)::Vector{UInt8}
+    cps = UInt32[UInt32(c) for c in s]
+    if all(cp -> cp <= 0xff, cps)
+        data = UInt8[0x42]                                  # 'B'
+        append!(data, (cp % UInt8 for cp in cps))
+    else
+        data = UInt8[0x57, 0x00, 0x00, 0x00]                # 'W' and its padding
+        for cp in cps
+            for i in 0:3
+                push!(data, (cp >> (8 * i)) % UInt8)
+            end
+        end
+    end
+    return data
+end
+
+# ORIGINAL: `_add_external_value` is the part of upstream's `TAG_INTEGER`, `TAG_STRING` and `TAG_FLOAT` cases
+# that writes the opcode and the bytes; a value of no SWI type is upstream's `assert(0)`, an `error`.
+"Write the indirect value `v` of an external record inline: float, int64, big integer, rational or string (pl-rec.c)."
+function _add_external_value(info::compile_info{T}, v::T)::Nothing where {T}
+    kind = number_kind(v)
+    if kind === NUM_FLOAT
+        addFloat(info, float_value(v))
+    elseif kind === NUM_INTEGER
+        if integer_is_int64(v)
+            addOpCode(info, PL_TYPE_INTEGER)
+            addInt64(info, int64_value(v))
+        else
+            addOpCode(info, PL_REC_MPZ)
+            addMPZToBuffer(info.code, bigint_value(v))
+        end
+    elseif kind === NUM_RATIONAL
+        addOpCode(info, PL_REC_MPQ)
+        addMPQToBuffer(info.code, rational_value(v))
+    elseif kind === NUM_STRING
+        addOpCode(info, PL_TYPE_STRING)
+        data = _string_cell_bytes(string_value(v))
+        addChars(info, length(data), data)
+    else
+        error("compile_term_to_heap: no external form for $(repr(v))")    # assert(0)
+    end
+    return nothing
+end
+
 # PORT: pl-rec.c compile_term_to_heap
 # DIVERGES: on locations (`ld.walk_agenda`, dereferenced here); the cases of the kernel's words (see
-# the file header); always true (upstream fails only for an external record's blob: not ported). An
-# attributed variable's `goto again` on its attribute list is the inner loop.
+# the file header); false only for an external record's blob that has no text (`addAtom`). An external
+# record holds an indirect INLINE (`_add_external_value`: its opcode and bytes, as upstream's) where the
+# kernel's own record holds its index in `values`; `info.size` counts ONE cell per indirect either way
+# (upstream: the indirect's words plus two), so an external record's `gsize` is this kernel's and the
+# record is read back by this port only. An attributed variable's `goto again` on its attribute list
+# is the inner loop.
 "Compile the term of agenda `a` into `info` (pl-rec.c `compile_term_to_heap`)."
 function compile_term_to_heap(
     ld::PL_local_data{T}, a::cell_agenda, info::compile_info{T}
@@ -348,7 +416,9 @@ function compile_term_to_heap(
             addOpCode(info, PL_TYPE_VARIABLE)
             addSizeInt(info, Int(w >> LMASK_BITS))
         elseif isAtomW(w)                                   # TAG_ATOM: addAtom
-            if w == ld.atom_nil_w
+            if info.external
+                addAtom(ld, info, w) || return false        # a blob without text: `info.error`
+            elseif w == ld.atom_nil_w
                 addOpCode(info, PL_TYPE_NIL)
             else
                 addOpCode(info, PL_TYPE_ATOM)
@@ -368,7 +438,9 @@ function compile_term_to_heap(
                 push!(info.marks, (f, fd))                  # pushSegStack(&LD->cycle.lstack, mark)
                 ld.gstack[f] = consUInt(UInt64(info.size))  # f->definition = consUInt(info->size)
                 info.size += arity + 1
-                if fd == ld.functor_dot2                    # addFunctor
+                if info.external
+                    addFunctor(ld, info, fd) || return false
+                elseif fd == ld.functor_dot2                # addFunctor
                     addOpCode(info, PL_TYPE_CONS)
                 else
                     addOpCode(info, PL_TYPE_COMPOUND)
@@ -377,10 +449,15 @@ function compile_term_to_heap(
                 pushWorkCellAgenda!(a, arity, f + 1)
             end
         elseif _is_vword(w) || _is_side_word(w)             # an indirect (see the file header)
-            push!(info.values, _indirect_value(ld, w))
+            v = _indirect_value(ld, w)
             info.size += 1                                  # (its box)
-            addOpCode(info, PL_REC_VALUE)
-            addSizeInt(info, length(info.values))
+            if info.external
+                _add_external_value(info, v)
+            else
+                push!(info.values, v)
+                addOpCode(info, PL_REC_VALUE)
+                addSizeInt(info, length(info.values))
+            end
         else
             error("compile_term_to_heap: not a cell word: $(repr(w))")   # assert(0)
         end
@@ -448,7 +525,7 @@ end
 
 # PORT: pl-rec.c record_data
 # DIVERGES: `info` is the `compile_info`; `hdr` the header's bytes (`tmp_buffer`, a `Vector{UInt8}`). The record's header and its
-# code are written by `compile_external_record` (NOT PORTED).
+# code are written by `compile_external_record` (RECB4).
 "A record being made for the external form: whether it has no header, its compile state and its header (pl-rec.c `record_data`)."
 mutable struct record_data{T}
     simple::Bool                        # no header
@@ -481,6 +558,77 @@ function rec_error(ld::PL_local_data{T}, info::compile_info{T})::Bool where {T}
                PL_permission_error(ld, "fast_serialize", "blob", t)
     end
     error("rec_error: error code $(info.error)")                # assert(0)
+end
+
+# ORIGINAL: a `record_data` with no code yet, the state `compile_external_record` starts from (upstream: a stack
+# variable `record_data data`, filled by it).
+"A fresh `record_data{T}`: not simple, empty code, variables and header."
+function _new_record_data(::Type{T})::record_data{T} where {T}
+    info = compile_info{T}(UInt8[], Int[], T[], Tuple{Int, word}[], 0, 0)
+    return record_data{T}(false, info, UInt8[])
+end
+
+# PORT: pl-rec.c compile_external_record
+# DIVERGES: `first` is `magic` (it would shadow Base); `data` is made by `_new_record_data` (upstream: `PL_record_external`'s local); `init_cycle` and
+# the buffers' `initBuffer` are no-ops (the vectors exist). `info.size`, the global cells of the record, counts
+# one cell per indirect (see `compile_term_to_heap`), so an external record is read back by this port only. As
+# `compileTermToHeap` a record of a root variable counts its cell (`info.code[1] == PL_TYPE_VARIABLE`).
+"Make the external record of the term `t` references in `data`; false when a blob without text stops it (pl-rec.c)."
+function compile_external_record(
+    ld::PL_local_data{T}, t::term_t, data::record_data{T}
+)::Bool where {T}
+    magic = REC_HDR
+    init_cycle(ld)
+    data.info.external = true
+    v = PL_get_int64(ld, t)                                 # get_int64(*p, &v)
+    if v !== nothing                                        # integer-only record
+        magic |= (REC_INT | REC_GROUND)
+        addOpCode(data.info, magic % UInt8)
+        addInt64(data.info, v)
+        data.simple = true
+        return true
+    end
+    k, w, _ = _deref_loc(ld, -(t + 1))
+    if k == DU_WORD && isAtomW(w)                           # atom-only record
+        magic |= (REC_ATOM | REC_GROUND)
+        addOpCode(data.info, magic % UInt8)
+        addAtom(ld, data.info, w) || return false           # (no rec_error: as upstream)
+        data.simple = true
+        return true
+    end
+    data.simple = false                                     # the real stuff
+    data.info.size = 0
+    data.info.nvars = 0
+    a = ld.walk_agenda
+    initCellAgenda!(a, 1, -(t + 1))
+    rc = compile_term_to_heap(ld, a, data.info)
+    clearCellAgenda!(a)
+    data.info.nvars == 0 && (magic |= REC_GROUND)
+    restoreVars(ld, data.info)
+    unvisit(ld, data.info)
+    rc || return rec_error(ld, data.info)
+    data.info.code[1] == PL_TYPE_VARIABLE && (data.info.size += 1)   # (a root variable: its cell)
+    scode = length(data.info.code)
+    hdr = data.hdr
+    push!(hdr, magic % UInt8)                               # magic code
+    addUintBuffer(hdr, scode % UInt)                        # code size
+    addUintBuffer(hdr, data.info.size % UInt)               # size on stack
+    data.info.nvars > 0 && addUintBuffer(hdr, data.info.nvars % UInt)   # Number of variables
+    return true
+end
+
+# PORT: pl-rec.c PL_record_external
+# DIVERGES: returns the record's bytes, or `nothing` where upstream returns NULL; the length is `length(rec)` (upstream: `*len`);
+# `malloc` and `memcpy` are Julia's `copy`/`vcat`.
+"The external form of the term `t` references, as bytes, or `nothing` when it has none (pl-rec.c)."
+function PL_record_external(
+    ld::PL_local_data{T}, t::term_t
+)::Union{Nothing, Vector{UInt8}} where {T}
+    data = _new_record_data(T)
+    compile_external_record(ld, t, data) || return nothing
+    rec = data.simple ? copy(data.info.code) : vcat(data.hdr, data.info.code)
+    discard_record_data(data)
+    return rec
 end
 
 # PORT: pl-rec.c copy_info
