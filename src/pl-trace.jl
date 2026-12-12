@@ -799,6 +799,33 @@ function trace_if_space(ld::PL_local_data{T})::Bool where {T}
     return false
 end
 
+# PORT: pl-trace.c enlargeMinFreeStacks
+# DIVERGES: the three sizes are in BYTES as upstream's arguments (`8*1024*sizeof(word)`), the records `gd.stacks_params[1|2|3]`
+# (local, global, trail) hold `min_free` in WORDS, so each size is divided by `sizeof(word)` before it is compared and stored. The
+# slip of upstream is copied: the trail test compares with `l` but assigns `t`. The result is `shiftTightStacks!`'s (no collection:
+# the variables are kept). `debugmode` does not call it (its comment names the call deferred: `shiftTightStacks!` ends in
+# `clear_unused_stack`, which changes the stacks' state).
+"Raise the minimum free space of the local, global and trail stack to `l`, `g`, `t` bytes, then shift tight stacks (pl-trace.c)."
+function enlargeMinFreeStacks(
+    ld::PL_local_data{T}, l::Int, g::Int, t::Int
+)::boolex_t where {T}
+    gd = _query_gd(ld)
+    lw = l ÷ sizeof(word)
+    gw = g ÷ sizeof(word)
+    tw = t ÷ sizeof(word)
+    if gd.stacks_params[1].min_free < lw
+        gd.stacks_params[1].min_free = lw               # LD->stacks.local.min_free = l
+    end
+    if gd.stacks_params[2].min_free < gw
+        gd.stacks_params[2].min_free = gw               # LD->stacks.global.min_free = g
+    end
+    if gd.stacks_params[3].min_free < lw                # if ( LD->stacks.trail.min_free < l )
+        gd.stacks_params[3].min_free = tw               #   LD->stacks.trail.min_free = t
+    end
+
+    return shiftTightStacks!(ld)                        # no GC: we want to keep variables!
+end
+
 # PORT: pl-trace.c debugmode
 # DIVERGES: one engine, so the local data is its argument (never NULL) and the message is always sent by the calling engine
 # (`set && ld == LD`); `old` is a `Ref{Bool}` or `nothing`. The messages go through the kernel's `printMessage`
@@ -839,6 +866,49 @@ function debugmode(
         )
     end
     return true
+end
+
+# PORT: pl-trace.c pl_spy
+# (FRG("$spy", 1, pl_spy, META), pl-ext.c:143)
+# DIVERGES: UNREGISTERED: the entry of the `foreigns` table (src/pl-ext.jl) is the boot-image pin step's, as `pl_can_yield0_va`'s (a
+# new entry changes the system predicate count). The procedure is `get_procedure`'s return (`nothing`: false); `printMessage` sends
+# `spy(Spec)` as `informational`; `debugmode(ld, true, nothing, DBG_ALL)` is the kernel's (its `DBG_ALL` part is deferred there).
+"`\$spy(:Spec)`: set the spy point on the predicate `Spec` and switch debug mode on (pl-trace.c)."
+function pl_spy(ld::PL_local_data{T}, p::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    proc = get_procedure(gd, ld, p, GP_FIND)
+    if proc !== nothing
+        def = proc.definition                           # getProcDefinition(proc)
+        if (def.flags & SPY_ME) == 0
+            def.flags |= SPY_ME                         # set(def, SPY_ME)
+            if !printMessage(ld, :informational, _message_term(ld, :spy, p))
+                return FFALSE
+            end
+        end
+        return debugmode(ld, true, nothing, DBG_ALL) ? FTRUE : FFALSE
+    end
+
+    return FFALSE
+end
+
+# PORT: pl-trace.c pl_nospy
+# (FRG("$nospy", 1, pl_nospy, META), pl-ext.c:144)
+# DIVERGES: as `pl_spy` (UNREGISTERED; the procedure is returned; `GP_EXISTENCE_ERROR` raises the error in `ld`).
+"`\$nospy(:Spec)`: clear the spy point on the predicate `Spec` (pl-trace.c)."
+function pl_nospy(ld::PL_local_data{T}, p::term_t)::foreign_t where {T}
+    gd = _query_gd(ld)
+    proc = get_procedure(gd, ld, p, GP_FIND | GP_EXISTENCE_ERROR)
+    if proc !== nothing
+        def = proc.definition                           # getProcDefinition(proc)
+        if (def.flags & SPY_ME) != 0
+            def.flags &= ~SPY_ME                        # clear(def, SPY_ME)
+            return printMessage(ld, :informational, _message_term(ld, :nospy, p)) ?
+                   FTRUE : FFALSE
+        end
+        return FTRUE
+    end
+
+    return FFALSE
 end
 
 # PORT: pl-trace.c tracemode

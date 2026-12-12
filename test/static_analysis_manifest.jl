@@ -6845,7 +6845,11 @@ _manifest_wam2(::Type{T}) where {T} = begin
             false
         ),
         (LK.emptyStack, Tuple{LK.gc_stack_policy}, false),
-        (LK.gcPolicy, Tuple{LD, LK.gc_stack_policy, Int}, false)
+        (LK.gcPolicy, Tuple{LD, LK.gc_stack_policy, Int}, false),
+        # pl-trace.c: enlargeMinFreeStacks, pl_spy, pl_nospy (src/pl-trace.jl)
+        (LK.enlargeMinFreeStacks, Tuple{LD, Int, Int, Int}, false),
+        (LK.pl_spy, Tuple{LD, Int}, false),
+        (LK.pl_nospy, Tuple{LD, Int}, false)
     )
 end
 
