@@ -191,3 +191,135 @@ end
     @test bytes == vcat(UInt8[0x8a], codeunits("é.pl"))
     @test length(bytes) == 6
 end
+
+# ---- QLFB, the read side (pl-qlf.c:446-523, 596-692, 4924-4946) ---------------------------------------------------------------------------
+# The expected values are computed from the C text at the pin 18168e62: a varint is 7 bits a byte, the LOW group first, 0x80 on the LAST
+# byte; qlfGetInt64 undoes the zig-zag `(n >> 1) ^ -(n & 1)`; `Qgetc` answers -1 at the end, which has the 0x80 bit and the low bits 0x7f.
+
+"A read stream over `bytes` (a memory stream)."
+_qb_in(bytes::Vector{UInt8}) = LK.Sopen_string(copy(bytes), length(bytes), "r")
+
+"What `f(s)` answers on a read stream over `bytes`; the stream is closed."
+function _qb_read(f, bytes::Vector{UInt8})
+    s = _qb_in(bytes)
+    r = f(s)
+    LK.Sclose(s)
+    return r
+end
+
+@testset "qlfGetInt64 / qlfGetInt32 (pl-qlf.c:602-637): zig-zag varints" begin
+    rd(b) = _qb_read(LK.qlfGetInt64, b)
+    @test rd(UInt8[0x80]) == 0              # the 0x80 bit set at once: zigzag_decode(0)
+    @test rd(UInt8[0x8a]) == 5              # zigzag_decode(10) = 5
+    @test rd(UInt8[0x89]) == -5             # zigzag_decode(9) = (9 >> 1) ^ -1 = 4 ^ ~0 = -5
+    @test rd(UInt8[0x81]) == -1
+    @test rd(UInt8[0x00, 0x81]) == 64       # 0 | (1 << 7) = 128, zigzag_decode(128) = 64
+    @test rd(UInt8[0x7f, 0x7f, 0x81]) == -16384   # 127 | 127 << 7 | 1 << 14 = 32767, zigzag_decode(32767) = 16383 ^ -1
+    @test rd(UInt8[]) == -64                # EOF: c = -1, c & 0x7f = 127 = zigzag(-64)
+    @test rd(UInt8[0x8a, 0x8a]) == 5        # one value is read, the rest of the stream is left
+    # a round trip with the writer of the same file, over the edges of the groups and of Int64
+    for v in Int64[0, 1, -1, 63, -64, 64, -65, 8191, -8192, 1 << 31, -(1 << 31), typemax(Int64), typemin(Int64)]
+        _, bytes = _qb_written(w -> LK.qlfPutInt64(v, w))
+        @test rd(bytes) == v
+    end
+    # qlfGetInt32 is the low 32 bits of the same number, as a C int
+    rd32(b) = _qb_read(LK.qlfGetInt32, b)
+    @test rd32(UInt8[0x8a]) === Int32(5)
+    @test rd32(UInt8[0x81]) === Int32(-1)
+    _, big = _qb_written(w -> LK.qlfPutInt64((Int64(1) << 32) + 5, w))
+    @test rd32(big) === Int32(5)            # (int)(2^32 + 5)
+    _, big2 = _qb_written(w -> LK.qlfPutInt64(Int64(typemax(Int32)) + 1, w))
+    @test rd32(big2) === typemin(Int32)     # 2^31 wraps to INT_MIN
+end
+
+@testset "qlfGetUInt32 (pl-qlf.c:639-666): unsigned varints" begin
+    rd(b) = _qb_read(LK.qlfGetUInt32, b)
+    @test rd(UInt8[0x81]) === UInt32(1)
+    @test rd(UInt8[0x80]) === UInt32(0)
+    @test rd(UInt8[0x00, 0x81]) === UInt32(128)         # 0 | (1 << 7)
+    @test rd(UInt8[0x7f, 0x7f, 0x7f, 0x7f, 0x8f]) === typemax(UInt32)    # 4 groups of 7 bits and the top 4 bits
+    @test rd(UInt8[]) === UInt32(0x7f)                   # EOF reads as the unsigned -1: 0x80 set, value 0x7f
+    for v in UInt32[0, 1, 127, 128, 16383, 16384, 0x7fffffff, 0x80000000, typemax(UInt32)]
+        _, bytes = _qb_written(w -> LK.qlfPutUInt32(v, w))
+        @test rd(bytes) === v
+    end
+    @test _qb_read(LK.PL_qlf_get_uint32, UInt8[0x81]) === (true, UInt32(1))
+    r, bytes = _qb_written(w -> LK.PL_qlf_put_uint32(UInt32(1), w))
+    @test r === true && bytes == UInt8[0x81]
+end
+
+@testset "PL_qlf_get_int64 / PL_qlf_get_int32 (pl-qlf.c:4924-4934): (ok, value)" begin
+    @test _qb_read(LK.PL_qlf_get_int64, UInt8[0x8a]) === (true, Int64(5))
+    @test _qb_read(LK.PL_qlf_get_int64, UInt8[0x81]) === (true, Int64(-1))
+    @test _qb_read(LK.PL_qlf_get_int32, UInt8[0x8a]) === (true, Int32(5))
+    @test _qb_read(LK.PL_qlf_get_int32, UInt8[0x00, 0x81]) === (true, Int32(64))
+    # the write side's answer for the same value reads back
+    _, bytes = _qb_written(w -> LK.PL_qlf_put_int64(Int64(-300), w))
+    @test _qb_read(LK.PL_qlf_get_int64, bytes) === (true, Int64(-300))
+    _, bytes = _qb_written(w -> LK.PL_qlf_put_int32(Int32(-300), w))
+    @test _qb_read(LK.PL_qlf_get_int32, bytes) === (true, Int32(-300))
+end
+
+@testset "qlfGetDouble / PL_qlf_get_double (pl-qlf.c:675-692, 4942): eight bytes, the least significant first" begin
+    # 1.0 is 0x3ff0000000000000: the bytes come least significant first
+    one = UInt8[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f]
+    @test _qb_read(LK.qlfGetDouble, one) === 1.0
+    @test _qb_read(LK.PL_qlf_get_double, one) === (true, 1.0)
+    # -2.5 is 0xc004000000000000
+    @test _qb_read(LK.qlfGetDouble, UInt8[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0xc0]) === -2.5
+    for f in (0.0, -0.0, 1.5e300, 5.0e-324, Inf, -Inf)
+        _, bytes = _qb_written(w -> LK.qlfPutDouble(f, w))
+        @test length(bytes) == 8
+        @test _qb_read(LK.qlfGetDouble, bytes) === f
+    end
+    @test isnan(_qb_read(LK.qlfGetDouble, UInt8[0, 0, 0, 0, 0, 0, 0xf8, 0x7f]))
+    # an end of file inside the eight bytes is fatalError("Unexpected end-of-file in QLT file")
+    @test_throws ErrorException _qb_read(LK.qlfGetDouble, one[1:7])
+    @test_throws ErrorException _qb_read(LK.qlfGetDouble, UInt8[])
+end
+
+@testset "qlfGetString (pl-qlf.c:446-488): the length, then the bytes; NULL above the bound of the form" begin
+    gd, ld = _qb_db(_R)
+    gs(b, wl) = _qb_read(s -> LK.qlfGetString(ld, s, wl), b)
+    @test gs(UInt8[0x86, 0x61, 0x62, 0x63], false) == codeunits("abc")     # qlfPutInt64(3) = 0x86
+    @test gs(UInt8[0x80], false) == UInt8[]                                 # a length of 0: an empty string
+    @test gs(UInt8[0x86, 0x61, 0x62, 0x63], true) == codeunits("abc")      # the same bytes for a saved term's string
+    # a file name is at most PATH_MAX bytes (`!length && len > PATH_MAX`): PATH_MAX is read, PATH_MAX + 1 is NULL
+    _, over = _qb_written(w -> LK.qlfPutInt64(Int64(LK.PATH_MAX) + 1, w))
+    @test gs(over, false) === nothing
+    _, atmax = _qb_written() do w
+        LK.qlfPutInt64(Int64(LK.PATH_MAX), w)
+        for _ in 1:LK.PATH_MAX
+            LK.Sputc(Int('x'), w)
+        end
+    end
+    @test length(gs(atmax, false)) == LK.PATH_MAX
+    # the bound of a saved term's string is globalStackLimit() (`length && len > globalStackLimit()`), here in bytes
+    lim = Int64(ld.stacks_limit) * 8
+    _, toobig = _qb_written(w -> LK.qlfPutInt64(lim + 1, w))
+    @test gs(toobig, true) === nothing
+    # a length that is negative as an integer is huge as a size_t: NULL in both forms
+    _, neg = _qb_written(w -> LK.qlfPutInt64(Int64(-1), w))
+    @test gs(neg, false) === nothing && gs(neg, true) === nothing
+    # an end of file inside the string is fatalError("Unexpected EOF on QLF file at offset %d")
+    @test_throws ErrorException gs(UInt8[0x86, 0x61], false)
+end
+
+@testset "qlfGetStringW (pl-qlf.c:496-523): a count, then that many UTF-8 code points" begin
+    # qlfPutInt64(3) = 0x86, then "a", U+20AC (e2 82 ac) and U+1F600 (f0 9f 98 80)
+    bytes = UInt8[0x86, 0x61, 0xe2, 0x82, 0xac, 0xf0, 0x9f, 0x98, 0x80]
+    @test _qb_read(LK.qlfGetStringW, bytes) == UInt32[0x61, 0x20ac, 0x1f600]
+    @test _qb_read(LK.qlfGetStringW, UInt8[0x80]) == UInt32[]
+    # the stream's encoding is kept (`fd->encoding = oenc`)
+    s = _qb_in(bytes)
+    enc = s.encoding
+    LK.qlfGetStringW(s)
+    @test s.encoding == enc
+    LK.Sclose(s)
+    # the writer's bytes read back
+    _, wb = _qb_written(w -> LK.qlfPutStringW(UInt32[0x61, 0x20ac, 0x1f600], UInt(3), w))
+    @test wb == bytes
+    @test _qb_read(LK.qlfGetStringW, wb) == UInt32[0x61, 0x20ac, 0x1f600]
+    # a count above the code points left: fatalError("Unexpected EOF in UCS atom")
+    @test_throws ErrorException _qb_read(LK.qlfGetStringW, UInt8[0x88, 0x61])
+end
