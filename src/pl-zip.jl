@@ -174,6 +174,37 @@ function zseek64_file(opaque::Nothing, stream::IOSTREAM, offset::UInt64, origin:
     return Sseek64(stream, reinterpret(Int64, offset), origin)
 end
 
+# PORT: pl-zip.c zclose_file
+"Close the file stream `stream`: 0, or -1 (pl-zip.c)."
+function zclose_file(opaque::Nothing, stream::IOSTREAM)::Int
+    return Sclose(stream)
+end
+
+# PORT: pl-zip.c zerror_file
+"Is the stream `stream` in error: 1 or 0, -1 if it is not a stream (pl-zip.c)."
+function zerror_file(opaque::Nothing, stream::IOSTREAM)::Int
+    return Sferror(stream)
+end
+
+# PORT: pl-zip.c zopen64_stream
+# DIVERGES: the stream is the argument and the answer, as upstream's `(voidpf)stream`.
+"Open the Prolog stream `stream` for minizip: the stream itself, whatever the mode (pl-zip.c)."
+function zopen64_stream(opaque::Nothing, stream::IOSTREAM, mode::Int)::IOSTREAM
+    return stream
+end
+
+# PORT: pl-zip.c zclose_stream
+# DIVERGES: the local data is the argument (`PL_release_stream` takes it, upstream's `GET_LD`); the stream stays open: it
+# is flushed and released, a Prolog stream a zipper was opened on belongs to its caller.
+"Close minizip's use of the Prolog stream `stream`: flush it and release it, answering the flush's 0 or -1 (pl-zip.c)."
+function zclose_stream(
+    ld::PL_local_data{T}, opaque::Nothing, stream::IOSTREAM
+)::Int where {T}
+    rc = Sflush(stream)
+    PL_release_stream(ld, stream)
+    return rc
+end
+
 # ── MEMORY REGION (pl-zip.c) ─────────────────────────────────────────────────────────────────────
 
 # PORT: pl-zip.c mem_stream

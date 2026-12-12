@@ -172,3 +172,33 @@ end
     end
     rm(dir; recursive=true, force=true)
 end
+
+@testset "ZIP2: a Prolog stream, zerror_file: zopen64_stream, zclose_stream" begin
+    dir = mktempdir()
+    path = joinpath(dir, "s.bin")
+    gd = LK.PL_global_data{_ZT}()
+    ld = LK.PL_local_data{_ZT}(gd)
+    s, eno = LK.Sopen_file(path, "wb")
+    @test s isa LK.IOSTREAM && eno == 0
+    # pl-zip.c: zopen64_stream answers the stream it is given, for any mode
+    @test LK.zopen64_stream(nothing, s, LK.ZLIB_FILEFUNC_MODE_READ) === s
+    @test LK.zopen64_stream(nothing, s, LK.ZLIB_FILEFUNC_MODE_WRITE | LK.ZLIB_FILEFUNC_MODE_CREATE) === s
+    # zerror_file is Sferror: 0, then 1 once the stream is in error
+    @test LK.zerror_file(nothing, s) == 0
+    # pl-zip.c: zclose_stream flushes the stream and releases it; the stream stays open, the flush answers 0
+    @test LK.zwrite_file(nothing, s, UInt8[1, 2, 3], UInt64(3)) === UInt64(3)
+    @test s.bufp > s.buffer                            # three bytes wait in the buffer
+    @test LK.zclose_stream(ld, nothing, s) == 0
+    @test s.bufp == s.buffer                           # flushed
+    @test s.magic == LK.SIO_MAGIC                      # still open
+    @test LK.zwrite_file(nothing, s, UInt8[4], UInt64(1)) === UInt64(1)   # still usable
+    s.flags |= LK.SIO_FERR
+    @test LK.zerror_file(nothing, s) == 1
+    s.flags &= ~LK.SIO_FERR
+    @test LK.zerror_file(nothing, s) == 0
+    @test LK.zclose_file(nothing, s) == 0
+    @test read(path) == UInt8[1, 2, 3, 4]
+    # a closed stream is not a stream: Sferror answers -1
+    @test LK.zerror_file(nothing, s) == -1
+    rm(dir; recursive=true, force=true)
+end
