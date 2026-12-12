@@ -91,27 +91,34 @@ end
 @inline addOpCode(info::compile_info, code::UInt8)::Nothing =
     (push!(info.code, code); nothing)
 
-# PORT: pl-rec.c addSizeInt
-# DIVERGES: `addUintBuffer` inlined. 7 bits per byte, most significant first, every byte but the
-# last with its 8th bit set.
-"Add the size `val` (a variable number, an offset, an index) to the code (pl-rec.c)."
-function addSizeInt(info::compile_info, val::Int)::Nothing
-    # upstream's `!(val & ~0x7f)` on a size_t; `~0x7f` of a bare literal is the UInt8 0x80 in Julia, so the mask is an Int: val < 128
-    if (val & ~Int(0x7f)) == 0
-        push!(info.code, val % UInt8)
+# PORT: pl-rec.c addUintBuffer
+# DIVERGES: the buffer `b` is a `Vector{UInt8}` (upstream's `Buffer`, `addBuffer(b, c, uchar)` is `push!`); `val` is a `UInt` (`size_t`).
+# 7 bits per byte, most significant first, every byte but the last with its 8th bit set.
+"Add the size `val` to the buffer `b`: 7 bits per byte, most significant first (pl-rec.c)."
+function addUintBuffer(b::Vector{UInt8}, val::UInt)::Nothing
+    # upstream's `!(val & ~0x7f)` on a size_t; `~0x7f` of a bare literal is the UInt8 0x80 in Julia, so the mask is a UInt
+    if (val & ~UInt(0x7f)) == 0
+        push!(b, val % UInt8)
     else
-        zips = (8 * 8 + 7 - 1) ÷ 7 - 1                     # ((sizeof(val))*8+7-1)/7 - 1
+        zips = (sizeof(val) * 8 + 7 - 1) ÷ 7 - 1           # ((sizeof(val))*8+7-1)/7 - 1
         leading = true
         while zips >= 0
             d = (val >> (zips * 7)) & 0x7f
             if d != 0 || !leading
                 zips != 0 && (d |= 0x80)
-                push!(info.code, d % UInt8)
+                push!(b, d % UInt8)
                 leading = false
             end
             zips -= 1
         end
     end
+    return nothing
+end
+
+# PORT: pl-rec.c addSizeInt
+"Add the size `val` (a variable number, an offset, an index) to the code (pl-rec.c)."
+function addSizeInt(info::compile_info, val::Int)::Nothing
+    addUintBuffer(info.code, val % UInt)                        # addUintBuffer((Buffer)&info->code, val)
     return nothing
 end
 
@@ -139,6 +146,24 @@ function addWord(info::compile_info, w::word)::Nothing
     for i in 0:7
         push!(info.code, (w >> (8 * i)) % UInt8)
     end
+    return nothing
+end
+
+# PORT: pl-rec.c addChars
+# DIVERGES: `data` is a byte vector, its first `len` bytes are added (`addMultipleBuffer(&info->code, data, len, char)`).
+"Add `len` bytes of `data` to the code, after their count (pl-rec.c)."
+function addChars(info::compile_info, len::Int, data::AbstractVector{UInt8})::Nothing
+    addSizeInt(info, len)
+    append!(info.code, view(data, 1:len))
+    return nothing
+end
+
+# PORT: pl-rec.c addAtomValue
+# DIVERGES: the atom is the table's `atom` (src/pl-atom.jl), its text `a.name`'s first `a.length` bytes.
+"Add the text of the atom `a` to the code, after its length (pl-rec.c)."
+function addAtomValue(info::compile_info, a::atom)::Nothing
+    addSizeInt(info, a.length)
+    append!(info.code, view(a.name, 1:(a.length)))
     return nothing
 end
 
@@ -234,6 +259,12 @@ function compile_term_to_heap(
     end
 end
 
+# PORT: pl-rec.c init_cycle
+# DIVERGES: nothing to set. Upstream sets `LD->cycle.lstack.unit_size = sizeof(cycle_mark)`, the element size of a segstack; the
+# marks are a `Vector{Tuple{Int, word}}` (`compile_info.marks`), which knows its element type.
+"Prepare the stack of the marks `compile_term_to_heap` leaves on the compounds it visits (pl-rec.c): nothing to do."
+init_cycle(ld::PL_local_data)::Nothing = nothing
+
 # PORT: pl-rec.c unvisit
 # DIVERGES: the marks are `info`'s (upstream: `LD->cycle.lstack`).
 "Give every compound `compile_term_to_heap` visited its functor back (pl-rec.c)."
@@ -274,7 +305,8 @@ Record the term `t` references (pl-rec.c): a byte code that no longer needs the 
 undoing the bindings it was made under does not change.
 """
 function compileTermToHeap(ld::PL_local_data{T}, t::term_t)::record{T} where {T}
-    info = compile_info{T}(UInt8[], Int[], T[], Tuple{Int, word}[], 0, 0)    # init_cycle, initBuffer
+    init_cycle(ld)
+    info = compile_info{T}(UInt8[], Int[], T[], Tuple{Int, word}[], 0, 0)    # initBuffer
     a = ld.walk_agenda
     initCellAgenda!(a, 1, -(t + 1))                         # initTermAgenda(&agenda, 1, valTermRef(t))
     rc = compile_term_to_heap(ld, a, info)
@@ -284,6 +316,29 @@ function compileTermToHeap(ld::PL_local_data{T}, t::term_t)::record{T} where {T}
     @assert rc                                              # (no external record: see above)
     info.code[1] == PL_TYPE_VARIABLE && (info.size += 1)    # (a root variable: its cell)
     return record{T}(info.size, info.nvars, info.code, info.values)
+end
+
+# PORT: pl-rec.c record_data
+# DIVERGES: `info` is the `compile_info`; `hdr` the header's bytes (`tmp_buffer`, a `Vector{UInt8}`). The record's header and its
+# code are written by `compile_external_record` (NOT PORTED).
+"A record being made for the external form: whether it has no header, its compile state and its header (pl-rec.c `record_data`)."
+mutable struct record_data{T}
+    simple::Bool                        # no header
+    const info::compile_info{T}
+    const hdr::Vector{UInt8}
+end
+
+# PORT: pl-rec.c discard_record_data
+# DIVERGES: `discardBuffer` empties the vector and gives its memory back (`sizehint!` 0); the memory is Julia's GC's.
+"Discard the code buffer of `data` and, when it has a header, the header's (pl-rec.c)."
+function discard_record_data(data::record_data)::Nothing
+    empty!(data.info.code)                                      # discardBuffer(&data->info.code)
+    sizehint!(data.info.code, 0)
+    if !data.simple
+        empty!(data.hdr)                                        # discardBuffer(&data->hdr)
+        sizehint!(data.hdr, 0)
+    end
+    return nothing
 end
 
 # PORT: pl-rec.c copy_info
