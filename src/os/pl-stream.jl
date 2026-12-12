@@ -164,6 +164,22 @@ const SIO_SEEK_CUR = 1
 "Seek from the end (SWI-Stream.h)."
 const SIO_SEEK_END = 2
 
+# PORT: SWI-Stream.h SIO_GETSIZE
+"`control` action: the size of the underlying object (SWI-Stream.h)."
+const SIO_GETSIZE = 1
+# PORT: SWI-Stream.h SIO_GETFILENO
+"`control` action: the underlying file descriptor, if any (SWI-Stream.h)."
+const SIO_GETFILENO = 2
+# PORT: SWI-Stream.h SIO_SETENCODING
+"`control` action: modify the encoding of the stream (SWI-Stream.h)."
+const SIO_SETENCODING = 3
+# PORT: SWI-Stream.h SIO_FLUSHOUTPUT
+"`control` action: flush output (SWI-Stream.h)."
+const SIO_FLUSHOUTPUT = 4
+# PORT: SWI-Stream.h SIO_GETREPOSITION
+"`control` action: test whether the stream is repositionable (SWI-Stream.h)."
+const SIO_GETREPOSITION = 8
+
 # PORT: SWI-Stream.h IOENC
 "A stream's character encoding (SWI-Stream.h)."
 @enum IOENC::UInt8 begin
@@ -2001,4 +2017,52 @@ function Sfdopen(fd::Int, type::String)::Tuple{Union{Nothing, IOSTREAM}, Int}
     end
     (length(type) < 2 || type[2] != 'b') && (flags |= SIO_TEXT)
     return (Snew(Sjulia_io(Base.fdio("<fd $fd>", fd, true), true), flags, Siofunctions), 0)
+end
+
+# ── STREAM2: the memory file's remaining functions (pl-stream.c) ────────────────────────────────
+
+# PORT: pl-stream.c Sfree
+# DIVERGES: Julia's garbage collector owns every buffer: there is nothing to free, the reference is dropped.
+"Free a buffer a stream function allocated: nothing to do, the buffer is Julia's (pl-stream.c)."
+function Sfree(ptr::Union{Nothing, Vector{UInt8}})::Nothing
+    return nothing
+end
+
+# PORT: pl-stream.c Sseek_memfile
+# DIVERGES: `long` is `Clong` (64 bits on Linux); the failure's `errno` is EINVAL, as upstream sets it (here and in
+# `Sseek_memfile64`, which returns -1).
+"Move the memory file's position through the 64-bit seek; a result `long` cannot hold restores the position (pl-stream.c)."
+function Sseek_memfile(mf::memfile, offset::Int64, whence::Int)::Int64
+    old = mf.here
+    rval = Sseek_memfile64(mf, offset, whence)
+    rc = Int64(rval % Clong)
+    if rval == rc
+        return rc
+    else
+        mf.here = old
+        return -1                               # errno = EINVAL
+    end
+end
+
+# PORT: pl-stream.c Scontrol_memfile
+# DIVERGES: the result is `(rc, errno)` (upstream leaves the reason in `errno`); `arg` is a reference to what upstream's
+# pointer receives (an `int64_t *` for SIO_GETSIZE, an `int *` for SIO_GETREPOSITION, `true` as 1) and is a reference
+# for every action, unused by the others.
+"The memory file's `control` function: `(0, 0)` or `(-1, errno)` (pl-stream.c)."
+function Scontrol_memfile(
+    mf::memfile, action::Int, arg::Base.RefValue{Int64}
+)::Tuple{Int, Int}
+    if action == SIO_SETENCODING
+        return (-1, EPERM)
+    elseif action == SIO_FLUSHOUTPUT
+        return (0, 0)
+    elseif action == SIO_GETSIZE
+        arg[] = Int64(mf.here)
+        return (0, 0)
+    elseif action == SIO_GETREPOSITION
+        arg[] = 1                               # true
+        return (0, 0)
+    else
+        return (-1, EINVAL)
+    end
 end
