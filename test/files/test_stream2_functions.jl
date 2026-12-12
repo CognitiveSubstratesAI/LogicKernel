@@ -79,6 +79,8 @@ end
     @test LK.Sfputs("abcd", t) == LK.EOF
     @test (t.flags & LK.SIO_FERR) != 0
     @test small[1:3] == UInt8[0x61, 0x62, 0x63]
+    # Sclose: the function set's `close` is NULL, the stream is closed without a call (S_close_wrapped)
+    @test LK.Sclose(LK.Sopen_buffer(zeros(UInt8, 4), 4)) == 0
 end
 
 @testset "Sset_timeout (pl-stream.c:520): upstream, then downstream; a closed stream stops it" begin
@@ -96,6 +98,13 @@ end
     @test LK.Sset_timeout(a, 7) == -1                   # errno = EINVAL
     @test (a.timeout, b.timeout, c.timeout) == (7, 7, 500)    # c is checked before it is set
     @test d.timeout == 500                              # the downstream walk was not reached
+    # a closed stream downstream stops that walk with the failure too
+    e = _s2_in(UInt8[0x65])
+    f = _s2_in(UInt8[0x66])
+    e.downstream = f
+    f.magic = LK.SIO_CMAGIC
+    @test LK.Sset_timeout(e, 9) == -1
+    @test e.timeout == 9
 end
 
 @testset "Ssetttysize, Sgetttysize (pl-stream.c:2197-2216): (cols << 16) + rows" begin
