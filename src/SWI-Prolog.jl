@@ -438,6 +438,10 @@ struct PL_option_t
     type::Int                       # Type of the option
 end
 
+# PORT: SWI-Prolog.h PL_REC_VERSION
+"The version of the external form of a record, `PL_record_external()` and fastrw (SWI-Prolog.h)."
+const PL_REC_VERSION = 3
+
 # PORT: SWI-Prolog.h PL_BLOB_UNIQUE
 "Blob content is unique (SWI-Prolog.h)."
 const PL_BLOB_UNIQUE = UInt32(0x01)
