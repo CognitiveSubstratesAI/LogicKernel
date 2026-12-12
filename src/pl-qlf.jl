@@ -1591,14 +1591,13 @@ end
 
 # PORT: pl-qlf.c qlfSaveFileName
 # (pl-qlf.c:3980-3993)
-# DIVERGES: the text of the atom is its UTF-8 `String` (`PL_mb_text(&text, REP_UTF8)`); `text.length` is the count of CHARACTERS, as upstream
-# passes it with the converted text, so a name with a multi-byte character is written short, as upstream's is. A blob has no text
-# (`get_atom_text` fails): nothing is written. No string mark: no `PL_STRINGS_MARK`.
-"Write the file name `name` to the state file as a length-prefixed string (pl-qlf.c)."
+# DIVERGES: the text of the atom is its UTF-8 `String` (`PL_mb_text(&text, REP_UTF8)` leaves the text with the BYTE length of its UTF-8 form,
+# pl-text.c:1169); a blob has no text (`get_atom_text` fails): nothing is written. No `PL_STRINGS_MARK`: the text is not on a buffer stack.
+"Write the file name `name` to the state file as a length-prefixed UTF-8 string (pl-qlf.c)."
 function qlfSaveFileName(state::wic_state, name::T)::Bool where {T}
     is_blob(name) && return true
     text = sym_text(name)
 
-    qlfPutString(text, UInt(length(text)), state.wicFd::IOSTREAM)
+    qlfPutString(text, UInt(ncodeunits(text)), state.wicFd::IOSTREAM)
     return true
 end
