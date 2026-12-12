@@ -333,14 +333,17 @@ end
 
 # ORIGINAL: `_add_external_value` is the part of upstream's `TAG_INTEGER`, `TAG_STRING` and `TAG_FLOAT` cases
 # that writes the opcode and the bytes; a value of no SWI type is upstream's `assert(0)`, an `error`.
+# An integer past the tagged range is `PL_REC_MPZ`, as swipl's own bytes show (measured 2026-12-12: 2^56 and up, down to
+# -2^56-1, and `typemax(Int64)`, all `18`): upstream's `get_rational` answers `V_MPZ` for it, so `PL_TYPE_INTEGER`
+# (`V_INTEGER`) is never written here.
 "Write the indirect value `v` of an external record inline: float, int64, big integer, rational or string (pl-rec.c)."
 function _add_external_value(info::compile_info{T}, v::T)::Nothing where {T}
     kind = number_kind(v)
     if kind === NUM_FLOAT
         addFloat(info, float_value(v))
     elseif kind === NUM_INTEGER
-        if integer_is_int64(v)
-            addOpCode(info, PL_TYPE_INTEGER)
+        if integer_is_int64(v) && PLMINTAGGEDINT <= int64_value(v) <= PLMAXTAGGEDINT
+            addOpCode(info, PL_TYPE_TAGGED_INTEGER)         # (a tagged integer held as a value)
             addInt64(info, int64_value(v))
         else
             addOpCode(info, PL_REC_MPZ)
@@ -571,8 +574,9 @@ end
 # PORT: pl-rec.c compile_external_record
 # DIVERGES: `first` is `magic` (it would shadow Base); `data` is made by `_new_record_data` (upstream: `PL_record_external`'s local); `init_cycle` and
 # the buffers' `initBuffer` are no-ops (the vectors exist). `info.size`, the global cells of the record, counts
-# one cell per indirect (see `compile_term_to_heap`), so an external record is read back by this port only. As
-# `compileTermToHeap` a record of a root variable counts its cell (`info.code[1] == PL_TYPE_VARIABLE`).
+# one cell per indirect (see `compile_term_to_heap`), so an external record with an indirect is read back by this port
+# only. The root variable's cell that `compileTermToHeap` counts (`info.code[1] == PL_TYPE_VARIABLE`) is NOT counted: the bytes
+# of a root variable are swipl's (`[98,2,0,1,1,0]`), and the reader (`PL_recorded_external`) takes the cell.
 "Make the external record of the term `t` references in `data`; false when a blob without text stops it (pl-rec.c)."
 function compile_external_record(
     ld::PL_local_data{T}, t::term_t, data::record_data{T}
@@ -607,7 +611,6 @@ function compile_external_record(
     restoreVars(ld, data.info)
     unvisit(ld, data.info)
     rc || return rec_error(ld, data.info)
-    data.info.code[1] == PL_TYPE_VARIABLE && (data.info.size += 1)   # (a root variable: its cell)
     scode = length(data.info.code)
     hdr = data.hdr
     push!(hdr, magic % UInt8)                               # magic code

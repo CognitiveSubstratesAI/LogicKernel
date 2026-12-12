@@ -1,0 +1,53 @@
+# RECB4 handoff (wip/recb, piece 1 = the WRITE side). Nothing was run (edit-only).
+
+## Commits on wip/recb (on top of bf59cd222, the RECB3 note)
+- d780054d8 ADDED: addMPZToBuffer, addMPQToBuffer, loadMPZFromCharp, loadMPQFromCharp (+ helpers add_mpz_size_buffer, _mpz_magnitude_bytes,
+  add_mpz_bits_buffer, load_mpz_size, load_abs_mpz_size, load_mpz_bits) in src/pl-gmp.jl; loaders take `(data::Vector{UInt8}, pos::Int)` and return `(value, newpos)`.
+- 5a70c536d ADDED: compile_external_record, PL_record_external, `_new_record_data`, `_add_external_value`, `_string_cell_bytes`, the external mode of
+  compile_term_to_heap, consts PL_TYPE_INTEGER/STRING, PL_REC_MPZ/MPQ, PL_TYPE_EXT_COMPOUND_V2; header comments rewritten.
+- d2c2064e6 ADDED: pl_fast_term_serialized2_va (WRITE direction only; a bound A2 raises `error`), pl_fast_write2_va, `_external_record_bytes`.
+  NOT registered in `PL_predicates_from_rec` (register all three with fast_read in piece 2). Manifest rows for every new method are in.
+
+## UNCOMMITTED in the worktree (cap hit before the commit): `git diff` shows two small src/pl-rec.jl edits, commit them first
+1. `_add_external_value`: an integer indirect is `PL_TYPE_TAGGED_INTEGER`+addInt64 when `PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT`, else ALWAYS `PL_REC_MPZ`
+   (swipl 10.1.20 measured: every integer past 2^56, down to -2^56-1, and typemax(Int64) is opcode 18; PL_TYPE_INTEGER is never written). Comment added.
+2. `compile_external_record`: the root-variable `info.size += 1` is REMOVED (swipl writes `[98,2,0,1,1,0]` for a bare variable); piece 2's reader
+   (`PL_recorded_external`) must take that one cell itself (gsize + 1 when code[1] == PL_TYPE_VARIABLE) before `copy_record`.
+Commit message suggestion: "ADDED: external integers past the tagged range as PL_REC_MPZ; a root variable's record has swipl's size byte".
+
+## STILL TO DO in piece 1: tests + mutants (the test edit was blocked by the cap; nothing of it is written)
+Add to test/db/test_recb.jl (append; header comment lines 1-14 still carry the old absence wording: rewrite them without it). Design:
+`const _RBX = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})`; helpers all `::Type{T}`: `_rbx_engine(T)` = `_rb_engine(T)` + `LK.PL_open_foreign_frame(ld)`;
+atom: `PL_new_term_ref`, `PL_put_atom(ld, t, lk_sym(T, name))`; value: `LK.setSlotValue!(ld, t+1, lk_gnd(T, v))`; float `PL_put_float`; int `PL_put_int64`; `[]` `PL_put_nil`;
+variable `PL_put_variable`; compound `LK.PL_cons_functor(ld, h, LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, lk_sym(T,name)), N), args...)`; list cells `functor_dot2`.
+Record: `LK.PL_record_external(ld, t)`. Context for the `_va` functions: `ctx = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)`, args `a = PL_new_term_refs(ld, 2)`.
+Stream: `bufp = Ref{Union{Nothing,Vector{UInt8}}}(nothing); sizep = Ref(0); s = LK.Sopenmem(bufp, sizep, "w"); LK.Ssetenc(s, LK.ENC_OCTET)`, `LK.PL_unify_stream(ld, a, s)`,
+then `pl_fast_write2_va(ld, a, 2, ctx)`, `LK.Sclose(s)`, bytes `bufp[][1:sizep[]]`; a text stream (no Ssetenc) -> FFALSE (permission_error), nothing written.
+Shared subterm / cycle: lay cells by hand (`LK._alloc_compound!(ld, fd, n)`, `ld.gstack[p+i] = consPtr(q, TAG_COMPOUND|STG_GLOBAL)`, `ld.slots[t+1] = word`).
+
+Expected records (swipl 10.1.20 `fast_term_serialized/2`, measured 2026-12-12, header+code; "ours" = the size byte this kernel writes: ONE cell per indirect, swipl n+2):
+- 5 [118,1,5]; -5 [118,1,251]; 10^12 [118,6,0,232,212,165,16,0]; abc [122,11,3,97,98,99]; [] [122,9]; bare variable [98,2,0,1,1,0]
+- f(a) [114,8,2,13,1,11,1,102,11,1,97]; f(X,X) [98,9,3,1,13,2,11,1,102,1,0,1,0]; f(_) [98,7,2,1,13,1,11,1,102,1,0]; [a|b] [114,7,3,8,11,1,97,11,1,98]
+- f(a,[b,c]) [114,17,9,13,2,11,1,102,11,1,97,8,11,1,98,8,11,1,99,9]; g(a,b,7) [114,14,4,13,3,11,1,103,11,1,97,11,1,98,4,1,7]
+- shared `H=h(_), g(H,H)` [98,14,5,1,13,2,11,1,103,13,1,11,1,104,1,0,17,3]; cycle `C=f(C)` [114,7,2,13,1,11,1,102,17,0]
+- with an indirect (code identical to swipl, size byte ours): f(1.5) swipl [114,14,5,...] ours [114,14,3,13,1,11,1,102,14,0,0,0,0,0,0,248,63]; f(a,1.5) ours size 4 (swipl 6), code len 17;
+  f(0.5,"a") ours size 5 (swipl 9), code [13,2,11,1,102,14,0,0,0,0,0,0,224,63,6,2,66,97] len 18; f("abc") code [..,6,4,66,97,98,99] len 11, ours size 3 (swipl 5);
+  f("") [..6,1,66] len 8; f("é") [..6,2,66,233] len 9; f("€x") [..6,12,87,0,0,0,172,32,0,0,120,0,0,0] len 19 (a wide string cell: 'W' then 3 zero bytes then UCS-4 little endian);
+  f(2^64+1) [..18,0,0,0,9,1,0,0,0,0,0,0,0,1] len 19; f(-2^64) [..18,255,255,255,247,1,0,0,0,0,0,0,0,0]; f(2^62) [..18,0,0,0,8,64,0,0,0,0,0,0,0] len 18 (needs the uncommitted edit 1);
+  f(typemax(Int64)) [..18,0,0,0,8,127,255*7]; f(1r3) [..19,0,0,0,1,0,0,0,1,1,3] len 16; f(-2r3) [..19,255,255,255,255,0,0,0,1,2,3]; every "ours" size byte is 3 for f(<one indirect>).
+- gmp bytes (after the opcode): 2^64+1 [0,0,0,9,1,0,0,0,0,0,0,0,1]; -2^64 [255,255,255,247,1,0*8]; 2^62 [0,0,0,8,64,0*7]; -2^62-5 [255,255,255,248,64,0,0,0,0,0,0,5]; typemax [0,0,0,8,127,255*7];
+  1r3 [0,0,0,1,0,0,0,1,1,3]; -2r3 [255,255,255,255,0,0,0,1,2,3]. Round trips of the four gmp functions at a position inside a larger vector.
+- fast_term_serialized write direction: A2 unbound -> a string whose characters are the record's bytes (compare with `PL_unify(ld, A2, <gnd String(Char.(bytes))>)`).
+- a root blob (no text): compile_external_record false, `info.error == EFAST_SERIALIZE`, `PL_record_external === nothing`; a blob inside g(X,blob): nothing and the cells restored.
+Mutants (tools/mutants/RECB.py; file P="src/pl-rec.jl" or "src/pl-gmp.jl"; targets test_recb.jl, test_rec_helpers.jl, test_record_swipl.jl, test_findall_swipl.jl for pl-rec): e.g. addAtom external branch in
+compile_term_to_heap, addFunctor branch, `info.size += arity + 1`, MPZ vs tagged choice, `_string_cell_bytes` B/W, 4-byte size shifts in add_mpz_size_buffer, `neg` sign, load_mpz_bits shift, MPQ order of counts/magnitudes,
+`data.simple ? ... : vcat`, header `nvars > 0`, `REC_GROUND` when nvars == 0. Each `old` occurs once (count with `python -I`).
+
+## Piece 2 (read side) notes beyond RECB3's handoff
+- Reader must add the root-variable cell (see edit 2). `copy_record` PL_REC_MPZ/MPQ: `loadMPZFromCharp(code, b.data)` returns `(BigInt, pos)`; set `b.data = pos`; value is `mk_gnd(T, ::BigInt)` (needs a payload that holds BigInt:
+  unverified for the default fixture). String cell: PL_TYPE_STRING len includes the marker byte; `'W'` is followed by 3 zero bytes then 4-byte little endian code points.
+- Register `fast_term_serialized`, `fast_write`, `fast_read` in `PL_predicates_from_rec` (update its DIVERGES: "the fast-term family is left out") and fill the read branch of `pl_fast_term_serialized2_va`
+  (currently `error(...)` when A2 is bound).
+
+## Gate steps owed (nothing run): fmt, tools/warm.sh check, test_recb.jl on all three term types, test/test_type_discipline.jl, pkgtest_way.sh test/db/test_recb.jl, mutants push, branch-gate, D-0164 term grep.
+Risks: `digits`-free magnitude loop on BigInt unverified; `UInt32(c)` for chars; `setSlotValue!` with a BigInt/Rational gnd on `_RBX`; `PL_get_stream` over `PL_unify_stream` memory stream; a manifest row's `T` for `_string_cell_bytes`.
