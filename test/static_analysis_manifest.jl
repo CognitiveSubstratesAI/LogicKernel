@@ -2088,6 +2088,11 @@ function _manifest_index(T)
         (LK.fetchAtom, Tuple{LD, Vector{UInt8}, LK.copy_info}, false),
         (LK.fetchAtomW, Tuple{LD, Vector{UInt8}, LK.copy_info}, false),
         (LK._fetched_atom!, Tuple{LD, UInt64, Vector{UInt8}}, false),
+        # RECB — the rest of the byte code's helpers and the lists' freeing (src/pl-rec.jl)
+        (LK.addFloat, Tuple{LK.compile_info{T}, Float64}, false),
+        (LK.addAtom, Tuple{LD, LK.compile_info{T}, UInt64}, false),
+        (LK.addFunctor, Tuple{LD, LK.compile_info{T}, UInt64}, false),
+        (LK.freeRecord, Tuple{LK.record{T}}, false),
         (LK.current_bag, Tuple{LD}, true),
         (LK.add_findall_bag, Tuple{LD, Int, Int}, false),
         (
@@ -7032,6 +7037,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.skipAtom, Tuple{Vector{UInt8}, LK.copy_info}, true),
     (LK.skipSizeInt, Tuple{Vector{UInt8}, LK.copy_info}, true),    # REC1
     (LK.skipLong, Tuple{Vector{UInt8}, LK.copy_info}, true),       # REC1
+    # RECB — the byte code's helpers that name no term type (src/pl-rec.jl)
+    (LK.addUnalignedBuf, Tuple{Vector{UInt8}, Vector{UInt8}, Int}, false),
+    (LK.fetchOpCode, Tuple{Vector{UInt8}, LK.copy_info}, false),
+    (LK.is_external, Tuple{Vector{UInt8}, Int}, false),
+    (LK.PL_erase_external, Tuple{Vector{UInt8}}, true),
     (LK.clearCellAgenda!, Tuple{LK.cell_agenda}, true),
     (LK.nextCellAgendaNoDeRef!, Tuple{LK.cell_agenda}, true),
     (LK.pushWorkCellAgenda!, Tuple{LK.cell_agenda, Int, Int}, false),

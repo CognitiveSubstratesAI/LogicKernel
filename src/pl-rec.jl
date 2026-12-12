@@ -35,9 +35,8 @@
 # Since R2's D1, `erase/1` and `instance/2` for a CLAUSE reference (`pl_erase1_va`, `pl_instance2_va` with
 # `fixup_ssu`, below the copying: the clause blobs of src/pl-dbref.jl); since D2 the recorded database
 # (`recorda/3`, `recordz/3`, `recorded/3`, `current_key/1`, `erase/1` and `instance/2` of a record, the keys
-# and their lists). NOT PORTED: the rest of pl-rec.c — external records (`PL_record_external`, `PL_erase_external`,
-# `addFloat`, `addUnalignedBuf`, the `PL_TYPE_EXT_*` opcodes), `term_complexity`, atom references and their marking
-# (`markAtomsRecord`: no atom GC; `scanAtomsRecord` is ported, with no caller), dicts (`PL_TYPE_DICT`), and `freeRecord`
+# and their lists). NO CODE YET for the rest of pl-rec.c — `term_complexity`, atom references and their marking
+# (`markAtomsRecord`: no atom GC; `scanAtomsRecord` is ported, with no caller), and `freeRecord` of the record's atoms
 # (a record is freed by Julia's GC; the kernel's `record` has no `flags` or `references` for `R_DUPLICATE`).
 #
 # REC2: the helpers of the byte code that stand alone are ported as upstream's — `addUintBuffer`, `addChars`, `addAtomValue`,
@@ -45,6 +44,10 @@
 # `rec_error`, `record_data`/`discard_record_data`, `init_copy_vars`/`free_copy_vars`, `init_cycle`, `initRecords`,
 # `cleanupRecords`, `unregister_atom_rec`. `copyRecordToGlobal` and `compileTermToHeap` call the ones they need; the rest have their
 # callers in the external record (`PL_record_external`, `fast_read`, `fast_write`: NOT PORTED), and are tested directly.
+#
+# RECB: the rest of the functions that stand on those — `addUnalignedBuf`, `addFloat`, `addAtom`, `addFunctor` (the external form's
+# `compile_info.external`), `fetchOpCode` (`copy_info.version_map`), `is_external`, `PL_erase_external`, `freeRecord`,
+# `unallocRecordRef`, `unallocRecordList` and `free_recordlist_symbol` (`cleanupRecords` calls it). Tested in test/db/test_recb.jl.
 #
 # ATTRIBUTED VARIABLES (AV6, as upstream's `O_ATTVAR` cases): `PL_TYPE_ATTVAR` records an attributed
 # variable as a numbered variable followed by its attribute list, so findall/3 and bagof/3 give back
@@ -76,6 +79,27 @@ const PL_REC_ALLOCVAR = 0x10
 "Record opcode: an indirect, its index in the record's `values` following."
 const PL_REC_VALUE = 0x40
 
+# RECB: the opcodes of the external form (and of a float or the dict atom as upstream records them), written by `addFloat`,
+# `addAtom` and `addFunctor`; the kernel's own records use `PL_REC_VALUE` for a float, and have no dict atom or external opcode.
+# PORT: pl-rec.c PL_TYPE_FLOAT
+"Record opcode: a double, its 8 bytes in memory order following (pl-rec.c)."
+const PL_TYPE_FLOAT = 0x05
+# PORT: pl-rec.c PL_TYPE_DICT
+"Record opcode: the reserved atom `dict` (pl-rec.c)."
+const PL_TYPE_DICT = 0x0a
+# PORT: pl-rec.c PL_TYPE_EXT_ATOM
+"Record opcode: an external text atom, its length and bytes following (pl-rec.c)."
+const PL_TYPE_EXT_ATOM = 0x0b
+# PORT: pl-rec.c PL_TYPE_EXT_WATOM
+"Record opcode: an external wide text atom, its length in bytes and its UCS-4 code points following (pl-rec.c)."
+const PL_TYPE_EXT_WATOM = 0x0c
+# PORT: pl-rec.c PL_TYPE_EXT_COMPOUND
+"Record opcode: an external compound, its arity and its name atom following (pl-rec.c)."
+const PL_TYPE_EXT_COMPOUND = 0x0d
+# PORT: pl-rec.c PL_TYPE_EXT_FLOAT
+"Record opcode: an external double, its 8 bytes in `double_byte_order` following (pl-rec.c)."
+const PL_TYPE_EXT_FLOAT = 0x0e
+
 # PORT: pl-rec.c cerror
 # DIVERGES: two constants (upstream's `typedef enum`): a `@enum` here would need a manifest entry for no reader.
 "The error `compile_term_to_heap` may leave in `compile_info.error`: none (pl-rec.c `ENONE`)."
@@ -88,8 +112,9 @@ const EFAST_SERIALIZE = 1
 # saved word (`reinterpret`ed) under its NEGATED position (upstream: the word under `mkAttVarP(p)`, the
 # pointer's low bit set); `values` the indirects (see the file
 # header); `marks` is upstream's `LD->cycle.lstack` of `cycle_mark` (the functor cell's position and
-# its word); `econtext` holds atom WORDS. NOT KEPT: `external`, `lock` (no external records, no atom GC). The six-argument
-# constructor leaves `error` `ENONE` and `econtext` two zero words.
+# its word); `econtext` holds atom WORDS. `external` is upstream's (RECB): `addFloat`, `addAtom` and `addFunctor` write the external
+# form; no record of the kernel is compiled so (`compile_external_record`: NOT PORTED). NOT KEPT: `lock` (no atom GC: `addAtom` registers
+# nothing). The six-argument constructor leaves `error` `ENONE`, `econtext` two zero words and `external` false.
 "The state of one `compile_term_to_heap` (pl-rec.c `compile_info`)."
 mutable struct compile_info{T}
     const code::Vector{UInt8}               # code buffer
@@ -100,6 +125,7 @@ mutable struct compile_info{T}
     nvars::Int                              # # variables
     error::Int                              # cerror: `ENONE` or `EFAST_SERIALIZE`
     const econtext::Vector{word}            # atoms to give the error context (2 entries)
+    external::Bool                          # Allow for external storage
 end
 
 # ORIGINAL: the constructor of a `compile_info` with no error (upstream's `memset`/`init` of the fields it uses).
@@ -107,7 +133,9 @@ function compile_info{T}(
     code::Vector{UInt8}, vars::Vector{Int}, values::Vector{T},
     marks::Vector{Tuple{Int, word}}, size::Int, nvars::Int
 ) where {T}
-    return compile_info{T}(code, vars, values, marks, size, nvars, ENONE, zeros(word, 2))
+    return compile_info{T}(
+        code, vars, values, marks, size, nvars, ENONE, zeros(word, 2), false
+    )
 end
 
 # PORT: pl-rec.c addOpCode
@@ -189,6 +217,78 @@ function addAtomValue(info::compile_info, a::atom)::Nothing
     addSizeInt(info, a.length)
     append!(info.code, view(a.name, 1:(a.length)))
     return nothing
+end
+
+# PORT: pl-rec.c addUnalignedBuf
+# DIVERGES: the buffer `b` is a `Vector{UInt8}` and `ptr` a byte vector, its first `bytes` bytes are added (`memcpy` after `growBuffer`:
+# `append!` grows the vector, no `outOfCore`).
+"Add the first `bytes` bytes of `ptr` to the buffer `b` (pl-rec.c)."
+function addUnalignedBuf(b::Vector{UInt8}, ptr::AbstractVector{UInt8}, bytes::Int)::Nothing
+    append!(b, view(ptr, 1:bytes))
+    return nothing
+end
+
+# PORT: pl-rec.c addFloat
+# DIVERGES: `val` is the `Float64` (upstream: `void *` to the double); its bytes in memory order are the little endian ones (as `addWord`'s).
+"Add the double `val` to the code: external, its bytes in `double_byte_order` after `PL_TYPE_EXT_FLOAT`, else `PL_TYPE_FLOAT` and its bytes (pl-rec.c)."
+function addFloat(info::compile_info, val::Float64)::Nothing
+    bits = reinterpret(UInt64, val)
+    cl = UInt8[(bits >> (8 * i)) % UInt8 for i in 0:(sizeof(Float64) - 1)]  # unsigned char *cl = val
+    if info.external
+        addOpCode(info, PL_TYPE_EXT_FLOAT)
+        for i in 1:sizeof(Float64)
+            push!(info.code, cl[double_byte_order[i] + 1])          # cl[double_byte_order[i]]
+        end
+    else
+        addOpCode(info, PL_TYPE_FLOAT)
+        addUnalignedBuf(info.code, cl, sizeof(Float64))
+    end
+    return nothing
+end
+
+# PORT: pl-rec.c addAtom
+# DIVERGES: the atom is its WORD; the atom table is the engine's (`atomValue` takes `GD->atoms` there); NOT KEPT: `info->lock` (the
+# atom reference of `PL_register_atom`: no atom GC, which the kernel refuses by name); `isUCSAtom(ap)` is `ap.type === ucs_atom`
+# (pl-fli.c); the context atom is `econtext[1]`.
+"Add the atom `a` to the code; false, with `info.error` `EFAST_SERIALIZE` and the atom as context, for an external blob that is no text (pl-rec.c)."
+function addAtom(ld::PL_local_data, info::compile_info, a::word)::Bool
+    if a == ATOM_nil
+        addOpCode(info, PL_TYPE_NIL)
+    elseif a == ATOM_dict
+        addOpCode(info, PL_TYPE_DICT)
+    elseif info.external
+        ap = atomValue(ld.atoms, a)
+        if (ap.type.flags & PL_BLOB_TEXT) != 0                      # ison(ap->type, PL_BLOB_TEXT)
+            addOpCode(info, ap.type === ucs_atom ? PL_TYPE_EXT_WATOM : PL_TYPE_EXT_ATOM)
+            addAtomValue(info, ap)
+        else
+            info.error = EFAST_SERIALIZE
+            info.econtext[1] = a
+            return false
+        end
+    else
+        addOpCode(info, PL_TYPE_ATOM)
+        addWord(info, a)
+    end
+    return true
+end
+
+# PORT: pl-rec.c addFunctor
+# DIVERGES: the functor is its WORD; the functor table is the engine's (`valueFunctor` takes `GD->functors` there).
+"Add the functor `f` to the code: a list cell is `PL_TYPE_CONS`; external, its arity and name atom; else its word (pl-rec.c)."
+function addFunctor(ld::PL_local_data, info::compile_info, f::word)::Bool
+    if f == FUNCTOR_dot2
+        addOpCode(info, PL_TYPE_CONS)
+    elseif info.external
+        fd = valueFunctor(ld.functors, f)
+        addOpCode(info, PL_TYPE_EXT_COMPOUND)
+        addSizeInt(info, fd.arity)
+        return addAtom(ld, info, fd.name)
+    else
+        addOpCode(info, PL_TYPE_COMPOUND)
+        addWord(info, f)
+    end
+    return true
 end
 
 # PORT: pl-rec.c compile_term_to_heap
@@ -381,14 +481,21 @@ end
 
 # PORT: pl-rec.c copy_info
 # DIVERGES: `data` an index into the record's code; `vars` the variable cells' positions, 0 for not
-# met yet. NOT KEPT: `base`, `version_map`, `dicts`, `avars`, `vars_buf` (no external records, no
-# `avars`: no attributed variable's value is stored apart; the vector is the buffer).
+# met yet; `version_map` (RECB) is upstream's, `nothing` for `NULL`, else indexed by the opcode PLUS ONE. NOT KEPT: `base` (the code's
+# first byte is index 1), `dicts`, `avars`, `vars_buf` (no `avars`: no attributed variable's value is stored apart; the vector is
+# the buffer). The four-argument constructor leaves `version_map` `nothing`.
 "The state of one `copy_record` (pl-rec.c `copy_info`)."
 mutable struct copy_info
     data::Int                           # the next byte of the code
     const vars::Vector{Int}             # variable cells (0: not met)
     gbase::Int                          # base of term on global stack
     gstore::Int                         # current storage location
+    version_map::Union{Nothing, Vector{Int}}    # map of the opcodes of an older record version
+end
+
+# ORIGINAL: the constructor of a `copy_info` for the current record version (upstream: `b.version_map = NULL`).
+function copy_info(data::Int, vars::Vector{Int}, gbase::Int, gstore::Int)
+    return copy_info(data, vars, gbase, gstore, nothing)
 end
 
 # PORT: pl-rec.c init_copy_vars
@@ -444,6 +551,16 @@ function fetchWord(code::Vector{UInt8}, b::copy_info)::word
     end
     b.data += 8
     return w
+end
+
+# PORT: pl-rec.c fetchOpCode
+# DIVERGES: the code is an argument; a `version_map` is indexed by the opcode PLUS ONE.
+"The opcode at the copy's position, advanced past it, mapped by `b.version_map` if it has one (pl-rec.c)."
+function fetchOpCode(code::Vector{UInt8}, b::copy_info)::Int
+    tag = code[b.data]
+    b.data += 1
+    vm = b.version_map
+    return vm === nothing ? Int(tag) : vm[Int(tag) + 1]
 end
 
 # ORIGINAL: upstream's atom is its word and nothing more; here a word that goes into a cell must have an interface symbol
@@ -687,12 +804,12 @@ end
 # (upstream's `GD->recorded_db.record_lists`, a hash table) and enumerated in `gd.record_lists_order`.
 # DIVERGES, representation only: the enumeration is by creation of the key's list, upstream's by the hash
 # table (FLG H1; the rows compare sorted answers for an unbound key). No `PL_LOCK(L_RECORD)` (one thread);
-# `unallocRecordList` and `free_recordlist_symbol` have no caller (`PL_cleanup`: Julia's GC frees the lists); no atom references
+# `cleanupRecords` calls `free_recordlist_symbol` for each list (`PL_cleanup`); no atom references
 # for a key (no atom GC: `PL_register_atom`).
 
 # PORT: pl-rec.c initRecords
 # DIVERGES: the database is the argument and its tables are made with it (`const` fields): the call empties them, as a table made
-# new is empty; no `free_symbol` (`free_recordlist_symbol` is ported and has no caller: the lists are Julia's to free).
+# new is empty; no `free_symbol` hook (`free_recordlist_symbol` is `cleanupRecords`'s call, `destroyHTableWP` there).
 "Start the recorded database empty (pl-rec.c): no key has a record list."
 function initRecords(gd::PL_global_data)::Nothing
     empty!(gd.record_lists)                                     # GD->recorded_db.record_lists = newHTableWP(8)
@@ -701,10 +818,13 @@ function initRecords(gd::PL_global_data)::Nothing
 end
 
 # PORT: pl-rec.c cleanupRecords
-# DIVERGES: the database is the argument; the tables are emptied, not destroyed (`const` fields), and the lists are not freed one
-# by one (`unallocRecordList` is ported and has no caller here: Julia's GC frees them).
+# DIVERGES: the database is the argument; the tables are emptied, not destroyed (`const` fields); `destroyHTableWP` gives each list to
+# its `free_symbol`, `free_recordlist_symbol`, which is called here, in the table's order.
 "Drop every record list of the database (pl-rec.c): `PL_cleanup`'s part of the recorded database."
 function cleanupRecords(gd::PL_global_data)::Nothing
+    for (key, l) in gd.record_lists
+        free_recordlist_symbol(key, l)                          # t->free_symbol(name, value)
+    end
     empty!(gd.record_lists)                                     # destroyHTableWP(t)
     empty!(gd.record_lists_order)
     return nothing
@@ -780,20 +900,29 @@ function cleanRecordList(rl::RecordList{T})::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-rec.c freeRecord
+# DIVERGES: the kernel's `record` has no `flags` and no `references` (`PL_duplicate_record` shares it, src/pl-fli.jl) and its atoms are
+# not counted (no atom GC): `R_DUPLICATE`'s count and `scanAtomsRecord` have nothing to act on, and `PL_free` is Julia's GC. Always true.
+"Free the record `rec` (pl-rec.c): the memory is Julia's GC's, no atom reference is given back."
+function freeRecord(rec::record{T})::Bool where {T}
+    return true
+end
+
 # PORT: pl-rec.c freeRecordRef
 # DIVERGES: `freeRecord` and `freeHeap` are Julia's GC: the record is dropped (`r->record = NULL`, which
 # upstream does when a blob still names the reference, `R_DBREF`); a reference no blob names is reached by
 # nothing after its unlinking, so the two cases answer alike.
 "Free the record of `r` (pl-rec.c): a blob naming `r` answers an erased reference from now on."
 function freeRecordRef(r::RecordRef{T})::Nothing where {T}
-    r.record = nothing                                          # freeRecord(r->record); r->record = NULL
+    rec = r.record
+    rec !== nothing && freeRecord(rec)                          # freeRecord(r->record)
+    r.record = nothing                                          # r->record = NULL
     return nothing
 end
 
 # PORT: pl-rec.c unallocRecordList
 # DIVERGES: `freeHeap(rl, sizeof(*rl))` is Julia's GC; `R_NOLOCK` is set on the reference's `flags` (`record` is
-# immutable here). Nothing calls it: upstream's caller is `free_recordlist_symbol` of the record table's
-# `free_symbol`, run by `PL_cleanup`, which the kernel does not have.
+# immutable here). Its caller is `free_recordlist_symbol`, which `cleanupRecords` calls for each list.
 """
     unallocRecordList(rl)
 
@@ -812,7 +941,7 @@ function unallocRecordList(rl::RecordList{T})::Nothing where {T}
 end
 
 # PORT: pl-rec.c free_recordlist_symbol
-# DIVERGES: `name` (the table key) is the key word, unused as upstream; no caller (see `unallocRecordList`).
+# DIVERGES: `name` (the table key) is the key word, unused as upstream; `cleanupRecords` calls it.
 "The record table's `free_symbol` (pl-rec.c): free the list `l` of the key `name`."
 function free_recordlist_symbol(name::word, l::RecordList{T})::Nothing where {T}
     unallocRecordList(l)
@@ -1402,6 +1531,70 @@ end
 function unregister_atom_rec(ld::PL_local_data{T}, a::T)::Nothing where {T}
     PL_unregister_atom(ld, a)
     return nothing
+end
+
+# PORT: pl-rec.c REC_64
+"External form's first byte: the word is 64 bits (pl-rec.c)."
+const REC_64 = 0x02
+# PORT: pl-rec.c REC_INT
+"External form's first byte: the record is just an integer (pl-rec.c)."
+const REC_INT = 0x04
+# PORT: pl-rec.c REC_ATOM
+"External form's first byte: the record is just an atom (pl-rec.c)."
+const REC_ATOM = 0x08
+# PORT: pl-rec.c REC_GROUND
+"External form's first byte: the record is ground (pl-rec.c)."
+const REC_GROUND = 0x10
+# PORT: pl-rec.c REC_VSHIFT
+"External form's first byte: the shift of the version (pl-rec.c)."
+const REC_VSHIFT = 5
+# PORT: pl-rec.c REC_HDR
+# DIVERGES: `REC_SZ` is `REC_64` (a 64-bit word: the kernel's `word` is a `UInt64`).
+"External form's first byte for this word size and record version, before the flags of the record (pl-rec.c)."
+const REC_HDR = REC_64 | (PL_REC_VERSION << REC_VSHIFT)
+
+# PORT: pl-rec.c is_external
+# DIVERGES: `code` a byte vector (upstream `rec`), indexed from 1 (upstream `info.base` is index 1); the bytes in `code` at least as far as the form's
+# own size fields reach. Upstream's `assert(0)` for a first byte that is no header is an `error`. A `REC_ATOM` record whose opcode
+# is none of the four falls into the compound's case, as in the C (no `break`).
+"Whether the first `len` bytes of `code` are exactly one external record (pl-rec.c): its own size fields add up to `len`."
+function is_external(code::Vector{UInt8}, len::Int)::Bool
+    if len >= 2
+        info = copy_info(1, Int[], 0, 0)
+        m = Int(code[info.data])
+        info.data += 1                                          # fetchBuf(&info, &m, uchar)
+        fallthrough = false
+        if m == (REC_HDR | REC_INT | REC_GROUND)
+            bytes = Int(code[info.data])
+            info.data += 1                                      # *info.data++
+            return len == bytes + 2
+        elseif m == (REC_HDR | REC_ATOM | REC_GROUND)
+            op = Int(code[info.data])
+            info.data += 1                                      # fetchBuf(&info, &op, uchar)
+            if op == PL_TYPE_NIL || op == PL_TYPE_DICT
+                return len == 2
+            elseif op == PL_TYPE_EXT_WATOM || op == PL_TYPE_EXT_ATOM
+                bytes = fetchSizeInt(code, info)
+                return len == (info.data - 1) + bytes           # (info.data-info.base)+bytes
+            end
+            fallthrough = true                                  # no `break`: the next case
+        end
+        if fallthrough || m == (REC_HDR | REC_GROUND) || m == REC_HDR
+            codes = fetchSizeInt(code, info)
+            skipSizeInt(code, info)                             # global stack size
+            (m & REC_GROUND) == 0 && skipSizeInt(code, info)    # # variables
+            return len == (info.data - 1) + codes
+        end
+        error("is_external: not the first byte of an external record: $m")  # assert(0)
+    end
+    return false
+end
+
+# PORT: pl-rec.c PL_erase_external
+# DIVERGES: `PL_free(rec)` is Julia's GC: the vector is left as it is. Always true.
+"Release the external form `rec` made by `PL_record_external()` (pl-rec.c)."
+function PL_erase_external(rec::Vector{UInt8})::Bool
+    return true
 end
 
 # PORT: pl-rec.c BeginPredDefs as PL_predicates_from_rec

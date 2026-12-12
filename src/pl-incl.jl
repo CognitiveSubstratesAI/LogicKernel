@@ -2468,8 +2468,8 @@ const RECORDA = 0
 const RECORDZ = 1
 
 # PORT: pl-incl.h recordRef
-# DIVERGES: `flags` holds the RECORD's `R_ERASED` and `R_DBREF` (upstream: `record->flags`; the kernel's
-# `record` is immutable and only the recorded database's records carry these two); `record` is `nothing`
+# DIVERGES: `flags` holds the RECORD's `R_ERASED`, `R_DBREF` and `R_NOLOCK` (upstream: `record->flags`; the kernel's
+# `record` is immutable and only the recorded database's records carry these three); `record` is `nothing`
 # after `freeRecordRef` (upstream: NULL when a blob still names the reference, else the reference is freed:
 # Julia's GC frees what nothing names); `serial` the reference's number in `gd.record_refs`, the payload of
 # its `record` blob (0: none yet; src/pl-dbref.jl). L is the list's type — `recordList{T}` — a parameter
@@ -2480,7 +2480,7 @@ mutable struct recordRef{T, L}
     next::Union{Nothing, recordRef{T, L}}               # next in list
     prev::Union{Nothing, recordRef{T, L}}               # previous in list
     record::Union{Nothing, record{T}}                   # the record itself
-    flags::UInt32                                       # (record->flags: R_ERASED, R_DBREF)
+    flags::UInt32                                       # (record->flags: R_ERASED, R_DBREF, R_NOLOCK)
     serial::Int                                         # (the blob's payload, 0: none)
     # (allocHeapOrHalt in PL_record_az: `list` is set once the key's list is found, src/pl-rec.jl)
     function recordRef{T, L}(rec::record{T}) where {T, L}
