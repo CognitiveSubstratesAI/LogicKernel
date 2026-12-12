@@ -54,3 +54,55 @@ const _ZBYTES = collect(UInt8, 0x01:0x0a)              # ten bytes, 1..10
     @test Base.Libc.errno() == 13                      # EACCES, errno.h
     @test d == _ZBYTES && w.here == 3
 end
+
+@testset "ZIP2: a memory region: zseek64_mem, zclose_mem, zerror_mem, zclone_mem" begin
+    # SEEK_SET, SEEK_CUR, SEEK_END of stdio are 0, 1, 2 (ioapi.h's ZLIB_FILEFUNC_SEEK_*: the same numbers)
+    sk(m, off, org) = LK.zseek64_mem(nothing, m, UInt64(off), org)
+    m = LK.mem_stream(copy(_ZBYTES), 2, 8, 2)          # the region is bytes 3..8: start 2, end 8
+    # pl-zip.c: SEEK_SET p = start + offset
+    @test sk(m, 3, 0) == 0 && m.here == 5 && LK.ztell64_mem(nothing, m) === UInt64(3)
+    # SEEK_CUR: p = here + offset
+    @test sk(m, 1, 1) == 0 && m.here == 6
+    # SEEK_END: p = end - offset
+    @test sk(m, 1, 2) == 0 && m.here == 7
+    @test sk(m, 6, 2) == 0 && m.here == 2             # exactly the start: not before it
+    @test sk(m, 0, 0) == 0 && m.here == 2
+    @test sk(m, 0, 2) == 0 && m.here == 8             # exactly the end
+    # a position past the end is the end, not an error
+    @test sk(m, 7, 0) == 0 && m.here == 8
+    m.here = 4
+    @test sk(m, 100, 1) == 0 && m.here == 8
+    @test sk(m, 0, 1) == 0 && m.here == 8
+    # a position before the start: EINVAL, -1, `here` as it was
+    m.here = 5
+    Base.Libc.errno(0)
+    @test sk(m, 7, 2) == -1 && Base.Libc.errno() == 22 && m.here == 5   # EINVAL, errno.h
+    # an unknown origin: EINVAL, -1
+    Base.Libc.errno(0)
+    @test sk(m, 1, 3) == -1 && Base.Libc.errno() == 22 && m.here == 5
+    Base.Libc.errno(0)
+    @test sk(m, 1, -1) == -1 && Base.Libc.errno() == 22 && m.here == 5
+    # the UBSAN guard of upstream: SEEK_SET with (ZPOS64_T)-1 is EINVAL, but another origin is the sum
+    Base.Libc.errno(0)
+    @test sk(m, typemax(UInt64), 0) == -1 && Base.Libc.errno() == 22 && m.here == 5
+    @test sk(m, typemax(UInt64), 1) == 0 && m.here == 8   # CUR: a position past the end is the end (no wrap here, see the header)
+    # zseek then zread: the bytes from the new position
+    LK.zopen64_mem(nothing, m, LK.ZLIB_FILEFUNC_MODE_READ)
+    @test sk(m, 2, 0) == 0
+    buf = zeros(UInt8, 2)
+    @test LK.zread_mem(nothing, m, buf, UInt64(2)) === UInt64(2) && buf == UInt8[5, 6]
+
+    # pl-zip.c: zclose_mem answers 0 and zerror_mem answers 0
+    @test LK.zclose_mem(nothing, m) == 0
+    @test LK.zerror_mem(nothing, m) == 0
+
+    # zclone_mem: a copy of the three offsets, over the same bytes; moving the clone leaves the original
+    m.here = 6
+    c = LK.zclone_mem(nothing, m)
+    @test c !== m && c.data === m.data
+    @test (c.start, c.stop, c.here) == (2, 8, 6)
+    c.here = 3
+    @test m.here == 6
+    @test LK.zread_mem(nothing, c, buf, UInt64(2)) === UInt64(2) && buf == UInt8[4, 5]
+    @test m.here == 6 && c.here == 5
+end
