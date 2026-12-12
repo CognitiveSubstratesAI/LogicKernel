@@ -6098,7 +6098,10 @@ _manifest_zip_plain() = (
     (LK.zclose_file, Tuple{Nothing, LK.IOSTREAM}, false),
     (LK.zerror_file, Tuple{Nothing, LK.IOSTREAM}, false),
     # …over a Prolog stream
-    (LK.zopen64_stream, Tuple{Nothing, LK.IOSTREAM, Int}, false)
+    (LK.zopen64_stream, Tuple{Nothing, LK.IOSTREAM, Int}, false),
+    # the date of an entry, the path of a zipper
+    (LK.zset_time, Tuple{LK.zip_fileinfo, Float64}, false),
+    (LK.zipper_file, Tuple{LK.zipper}, false)
 )
 
 # FILESEX-1 — library(filesex)'s foreign half (packages/clib/error.jl, files.jl) and the static-extension route
