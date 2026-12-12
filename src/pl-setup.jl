@@ -128,6 +128,34 @@ function trimStacks!(ld::PL_local_data{T}, resize::Bool)::Nothing where {T}
     return nothing
 end
 
+# PORT: pl-setup.c emptyStack
+# DIVERGES: only the policy record's half: `s->top = s->base` is each stack's own reset in `emptyStacks!` (`ld.lTop = 0`,
+# `ld.gTop = 0`, `empty!(ld.trail)`), which have no common stack struct; `emptyStacks!` does not call this (`gced_size` is 0 when
+# a thread is created, and the collector sets it after each collection).
+"Forget the size after the last collection of a stack (pl-setup.c `emptyStack`)."
+function emptyStack(s::gc_stack_policy)::Nothing
+    s.gced_size = 0
+    return nothing
+end
+
+# PORT: pl-setup.c gcPolicy
+# DIVERGES: the stack is one of the three policy records in `ld.gc` (`global_policy`, `trail_policy`, `local_policy`), compared by
+# identity as upstream compares the `Stack` pointers.
+"Set a stack's collection policy: only the global and the trail stack are collected (pl-setup.c)."
+function gcPolicy(ld::PL_local_data{T}, s::gc_stack_policy, policy::Int)::Nothing where {T}
+    s.gc = (s === ld.gc.global_policy || s === ld.gc.trail_policy)
+    if s.gc
+        s.small = SMALLSTACK
+        s.factor = 3
+        s.policy = policy
+    else
+        s.small = 0
+        s.factor = 0
+        s.policy = 0
+    end
+    return nothing
+end
+
 # PORT: pl-setup.c emptyStacks as emptyStacks!
 # DIVERGES: the argument stack is emptied.
 # `BFR` and `LD->query` are cleared with the stack they point into; there is no `mark_bar`, and no
@@ -454,6 +482,9 @@ const SIG_CLAUSE_GC = SIG_PROLOG_OFFSET + 3
 const SIG_PLABORT = SIG_PROLOG_OFFSET + 4
 "Prolog signal: halt (pl-incl.h `SIG_PLHALT`)."
 const SIG_PLHALT = SIG_PROLOG_OFFSET + 5
+# PORT: pl-incl.h SIG_USER_OFFSET
+"The first signal number `PL_sigaction(0, ...)` may hand out (pl-incl.h: `SIG_PROLOG_OFFSET + VSIG_MAX`, `VSIG_MAX` 8)."
+const SIG_USER_OFFSET = SIG_PROLOG_OFFSET + 8
 
 # PORT: pl-setup.c PLSIG_USERFLAGS
 "The range of the API-visible signal flags (pl-setup.c)."
@@ -658,6 +689,83 @@ function _signal_install!(
     end
 
     return nothing
+end
+
+# PORT: SWI-Prolog.h pl_sigaction_t
+# DIVERGES: `sa_cfunction` is a handler TOKEN (`SIGH_*`, 0: none) as `sig_handler.handler`, where upstream holds a C function
+# pointer; `sa_predicate` is the Prolog handler or `nothing`. The struct is mutable so `PL_sigaction` can fill `old` in place.
+"A signal action (SWI-Prolog.h `pl_sigaction_t`): handler token, Prolog handler, `PLSIG_*` flags."
+mutable struct pl_sigaction_t{T}
+    sa_cfunction::Int
+    sa_predicate::Union{Nothing, Procedure{T}}
+    sa_flags::Int
+end
+pl_sigaction_t{T}() where {T} = pl_sigaction_t{T}(0, nothing, 0)
+
+# PORT: pl-setup.c PL_sigaction
+# DIVERGES: `errno` has no twin: the result is upstream's return value (the signal number, -1 for `EINVAL`, -2 for `EBUSY`), and the
+# callee table is the argument `handlers` (as `prepareSignal!`). Upstream's `sig == 0` search ends with `sh` set, so its `if (!sh)`
+# (`EBUSY`) can never hold and a full table would index one past the table: here the search that finds no free slot returns -2,
+# the answer upstream means. `act` and `old` are `nothing` for NULL; `act != old` is identity (`!==`).
+"Query and set the action of signal `sig`; `sig == 0` takes the first free user signal (pl-setup.c); the signal, -1 or -2."
+function PL_sigaction(
+    handlers::Vector{sig_handler{T}}, sig::Int,
+    act::Union{Nothing, pl_sigaction_t{T}}, old::Union{Nothing, pl_sigaction_t{T}}
+)::Int where {T}
+    if sig != 0 && !IS_VALID_SIGNAL(sig)
+        return -1                                       # errno = EINVAL
+    end
+
+    if sig == 0
+        found = false
+        sig = SIG_USER_OFFSET
+        while sig <= MAXSIGNAL                          # for(sig=SIG_USER_OFFSET; sig<=MAXSIGNAL; sig++)
+            if handlers[SIGNAL_INDEX(sig)].flags == 0
+                found = true
+                break
+            end
+            sig += 1
+        end
+        if !found
+            return -2                                   # errno = EBUSY
+        end
+    end
+    sh = handlers[SIGNAL_INDEX(sig)]
+
+    if old !== nothing
+        old.sa_cfunction = sh.handler                   # memset(old, 0, ...); then the three fields
+        old.sa_predicate = sh.predicate
+        old.sa_flags = sh.flags
+    end
+
+    if act !== nothing && act !== old
+        active = false
+
+        if (act.sa_flags & PLSIG_THROW) != 0 || act.sa_predicate !== nothing
+            if ((act.sa_flags & PLSIG_THROW) != 0 && act.sa_predicate !== nothing) ||
+               act.sa_cfunction != 0
+                return -1                               # errno = EINVAL
+            end
+            active = true
+        elseif act.sa_cfunction != 0 &&
+               ((sh.flags & PLSIG_PREPARED) == 0 || act.sa_cfunction != sh.saved_handler)
+            active = true
+        end
+
+        if active
+            sh.handler = act.sa_cfunction
+            sh.predicate = act.sa_predicate
+            sh.flags = (sh.flags & ~PLSIG_USERFLAGS) | act.sa_flags
+            prepareSignal!(handlers, sig, act.sa_flags)
+        else
+            unprepareSignal!(handlers, sig)
+            sh.handler = SIGH_NONE
+            sh.predicate = nothing
+            sh.flags = 0
+        end
+    end
+
+    return sig
 end
 
 # PORT: pl-setup.c initSignals as initSignals!

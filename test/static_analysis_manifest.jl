@@ -6834,7 +6834,18 @@ _manifest_g1gc3b(::Type{T}) where {T} = (
 _manifest_wam2(::Type{T}) where {T} = begin
     LD = LK.PL_local_data{T}
     (
-        (LK.print_unhandled_exception, Tuple{LD, Int, Int}, false)
+        (LK.print_unhandled_exception, Tuple{LD, Int, Int}, false),
+        # pl-setup.c: PL_sigaction, pl_sigaction_t, emptyStack, gcPolicy (src/pl-setup.jl)
+        (LK.pl_sigaction_t{T}, Tuple{}, false),
+        (
+            LK.PL_sigaction,
+            Tuple{
+                Vector{LK.sig_handler{T}}, Int, LK.pl_sigaction_t{T}, LK.pl_sigaction_t{T}
+            },
+            false
+        ),
+        (LK.emptyStack, Tuple{LK.gc_stack_policy}, false),
+        (LK.gcPolicy, Tuple{LD, LK.gc_stack_policy, Int}, false)
     )
 end
 
