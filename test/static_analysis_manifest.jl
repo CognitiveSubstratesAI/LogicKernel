@@ -2075,6 +2075,19 @@ function _manifest_index(T)
         (LK._vword_at!, Tuple{LD, T, Int}, false),
         (LK._rec_put!, Tuple{LD, Int, Int, UInt64}, true),
         (LK.copyRecordToGlobal, Tuple{LD, Int, LK.record{T}}, false),
+        # REC2 — the byte code's helpers that have no caller yet (src/pl-rec.jl), the ones that name the engine's type
+        (LK.init_cycle, Tuple{LD}, true),
+        (LK.addChars, Tuple{LK.compile_info{T}, Int, Vector{UInt8}}, false),
+        (LK.addAtomValue, Tuple{LK.compile_info{T}, LK.atom}, false),
+        (LK.discard_record_data, Tuple{LK.record_data{T}}, false),
+        (LK.rec_error, Tuple{LD, LK.compile_info{T}}, false),
+        (LK.initRecords, Tuple{GD}, false),
+        (LK.cleanupRecords, Tuple{GD}, false),
+        (LK.readSizeInt, Tuple{LD, LK.IOSTREAM, Vector{UInt8}}, false),
+        (LK.unregister_atom_rec, Tuple{LD, T}, false),
+        (LK.fetchAtom, Tuple{LD, Vector{UInt8}, LK.copy_info}, false),
+        (LK.fetchAtomW, Tuple{LD, Vector{UInt8}, LK.copy_info}, false),
+        (LK._fetched_atom!, Tuple{LD, UInt64, Vector{UInt8}}, false),
         (LK.current_bag, Tuple{LD}, true),
         (LK.add_findall_bag, Tuple{LD, Int, Int}, false),
         (
@@ -7009,6 +7022,14 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.fetchSizeInt, Tuple{Vector{UInt8}, LK.copy_info}, true),
     (LK.fetchInt64, Tuple{Vector{UInt8}, LK.copy_info}, true),
     (LK.fetchWord, Tuple{Vector{UInt8}, LK.copy_info}, true),
+    # REC2 — the byte code's helpers that name no term type (src/pl-rec.jl)
+    (LK.addUintBuffer, Tuple{Vector{UInt8}, UInt}, false),
+    (LK.init_copy_vars, Tuple{LK.copy_info, Int}, false),
+    (LK.free_copy_vars, Tuple{LK.copy_info}, false),
+    (LK.fetchFloat, Tuple{Vector{UInt8}, LK.copy_info}, true),
+    (LK.fetchExtFloat, Tuple{Vector{UInt8}, LK.copy_info}, true),
+    (LK.fetchChars, Tuple{Vector{UInt8}, LK.copy_info, Int, Vector{UInt8}}, false),
+    (LK.skipAtom, Tuple{Vector{UInt8}, LK.copy_info}, true),
     (LK.skipSizeInt, Tuple{Vector{UInt8}, LK.copy_info}, true),    # REC1
     (LK.skipLong, Tuple{Vector{UInt8}, LK.copy_info}, true),       # REC1
     (LK.clearCellAgenda!, Tuple{LK.cell_agenda}, true),
