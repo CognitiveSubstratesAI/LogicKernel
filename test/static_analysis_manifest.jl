@@ -4621,6 +4621,7 @@ _index_entry_points(T) = (
     (LK.qlfSaveFileName, Tuple{LK.wic_state{T}, T}, false),
     # QLF1B: `$file_hash` (hashStreamContent, fileContentHash) and the QLF header predicates (`$qlf_versions`, `$qlf_is_compatible`)
     (LK.PL_unify_uint64, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
+    (LK.PL_put_uint64, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
     (LK.hashStreamContent, Tuple{LK.IOSTREAM}, false),
     (LK.fileContentHash, Tuple{String}, false),
     (LK.wic_state{T}, Tuple{String}, false),
