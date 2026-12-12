@@ -2153,3 +2153,62 @@ function Sgetttysize(s::IOSTREAM)::Tuple{Int, Int16, Int16}
     s.magic != SIO_MAGIC && return (-1, Int16(0), Int16(0))     # errno = EINVAL
     return (0, (s.tty_size >> 16) % Int16, (s.tty_size & 0xffff) % Int16)
 end
+
+# ── STREAM2: UCS-2 units and words (pl-stream.c) ────────────────────────────────────────────────
+
+# PORT: pl-stream.c put_usc2
+"Write the 16-bit unit `c` as two bytes, the high one first if `be`: 0, or -1 on error (pl-stream.c)."
+function put_usc2(c::Int, s::IOSTREAM, be::Bool)::Int
+    if be
+        if put_byte(c >> 8, s) < 0 || put_byte(c & 0xff, s) < 0
+            return -1
+        end
+    else
+        if put_byte(c & 0xff, s) < 0 || put_byte(c >> 8, s) < 0
+            return -1
+        end
+    end
+    return 0
+end
+
+# PORT: pl-stream.c get_ucs2
+"Read a 16-bit unit as two bytes, the high one first if `be`: the unit, -1 at end of file, the replacement character for a lone byte (pl-stream.c)."
+function get_ucs2(s::IOSTREAM, be::Bool)::Int
+    c1 = get_byte(s)
+    c1 == EOF && return -1
+    c2 = get_byte(s)
+    if c2 == EOF
+        Sseterr(s, SIO_WARN, "EOF in unicode character")
+        return UTF8_MALFORMED_REPLACEMENT
+    else
+        if be
+            return (c1 << 8) + c2
+        else
+            return (c2 << 8) + c1
+        end
+    end
+end
+
+# PORT: pl-stream.c Sputw
+# DIVERGES: `int` is `Int32`; its bytes are written in the host's order, as upstream's pointer walk over the `int` does.
+"Write the four bytes of the word `w` to `s` as the host holds them: `w`, or -1 on error (pl-stream.c)."
+function Sputw(w::Int32, s::IOSTREAM)::Int32
+    q = reinterpret(UInt8, [w])
+    for n in 1:4
+        Sputc(Int(q[n]), s) < 0 && return Int32(-1)
+    end
+    return w
+end
+
+# PORT: pl-stream.c Sgetw
+# DIVERGES: `int` is `Int32`; the four bytes are put into the word in the host's order, as upstream's pointer walk does.
+"Read the four bytes of a word from `s`: the word, or -1 at end of file or on error (pl-stream.c)."
+function Sgetw(s::IOSTREAM)::Int32
+    q = Vector{UInt8}(undef, 4)
+    for n in 1:4
+        c = Sgetc(s)
+        c < 0 && return Int32(-1)
+        q[n] = c % UInt8
+    end
+    return reinterpret(Int32, q)[1]
+end
