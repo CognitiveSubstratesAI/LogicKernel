@@ -446,15 +446,31 @@ function fetchWord(code::Vector{UInt8}, b::copy_info)::word
     return w
 end
 
+# ORIGINAL: upstream's atom is its word and nothing more; here a word that goes into a cell must have an interface symbol
+# (`_atom_value`), which `_atom_word!` records when the atom comes from a term. An atom made from bytes has none: this gives it
+# the symbol of its text (a code point per element of `chars`), unless it has one. The word is the answer, unchanged.
+"The atom word `w`, made from the code points `chars`, with its interface symbol recorded."
+function _fetched_atom!(
+    ld::PL_local_data{T}, w::word, chars::AbstractVector{<:Integer}
+)::word where {T}
+    i = indexAtom(w)
+    if atomSymbol(ld.atom_symbols, i) === nothing
+        v = _atom_from_text(T, String(Char[Char(c) for c in chars]))
+        setAtomSymbol!(ld.atom_symbols, i, v)
+    end
+    return w
+end
+
 # PORT: pl-rec.c fetchAtom
-# DIVERGES: the atom is the answer (upstream writes `*a`); the table is `ld.atoms`; the word it gives has no interface symbol yet (the
-# kernel records one when `_atom_word!` makes the word: nothing here reads an external atom back as a term).
+# DIVERGES: the atom word is the answer (upstream writes `*a`); the table is `ld.atoms`; the atom's interface symbol is recorded
+# (`_fetched_atom!`), so the word can go into a cell (`_atom_value`); a text with the character 0 is `_atom_from_text`'s refusal.
 "The text atom of the bytes at the copy's position, advanced past them (pl-rec.c)."
 function fetchAtom(ld::PL_local_data, code::Vector{UInt8}, b::copy_info)::word
     len = fetchSizeInt(code, b)
-    a = lookupAtom(ld.atoms, code[b.data:(b.data + len - 1)], len)
+    bytes = code[b.data:(b.data + len - 1)]
+    a = lookupAtom(ld.atoms, bytes, len)
     b.data += len
-    return a
+    return _fetched_atom!(ld, a, bytes)
 end
 
 # PORT: pl-rec.c fetchAtomW
@@ -465,7 +481,7 @@ function fetchAtomW(ld::PL_local_data, code::Vector{UInt8}, b::copy_info)::word
     chars = Vector{UInt32}(reinterpret(UInt32, code[b.data:(b.data + len - 1)]))
     a = lookupUCSAtom(ld.atoms, chars, len ÷ sizeof(UInt32))
     b.data += len
-    return a
+    return _fetched_atom!(ld, a, chars)
 end
 
 # PORT: pl-rec.c double_byte_order
@@ -509,23 +525,6 @@ end
 function skipAtom(code::Vector{UInt8}, b::copy_info)::Nothing
     len = fetchSizeInt(code, b)
     b.data += len
-    return nothing
-end
-
-# PORT: pl-rec.c skipSizeInt
-"Advance the copy's position past a size int, the bytes with the 8th bit set and one more (pl-rec.c)."
-function skipSizeInt(code::Vector{UInt8}, b::copy_info)::Nothing
-    while (code[b.data] & 0x80) != 0
-        b.data += 1
-    end
-    b.data += 1
-    return nothing
-end
-
-# PORT: pl-rec.c skipLong
-"Advance the copy's position past a signed integer, its byte count and its bytes (pl-rec.c; see `addInt64`)."
-function skipLong(code::Vector{UInt8}, b::copy_info)::Nothing
-    b.data += Int(code[b.data]) + 1
     return nothing
 end
 
