@@ -4695,6 +4695,26 @@ _index_entry_points(T) = (
     (LK.qlfLoadIncludes, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
     (LK._qlf_unify_name_arity, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
     (LK.qlfModuleInfo, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
+    # QLF2A — pl-qlf.c class A: the flags, the XR table and the writer's administration, get_id, runInitialization (the type-free ones: below)
+    (LK.clauseFlags, Tuple{LK.Clause{T}}, false),
+    (LK.predicateFlags, Tuple{LK.Definition{T}, T}, false),
+    (LK.lookupXrId, Tuple{LK.wic_state{T}, UInt32}, false),
+    (LK.qlfLoadError_ctx, Tuple{LK.wic_state{T}, String, Int}, false),
+    (LK.closePredicateWic, Tuple{LK.wic_state{T}}, false),
+    (LK.initXR, Tuple{LK.wic_state{T}}, false),
+    (LK.destroyXR, Tuple{LK.wic_state{T}}, false),
+    (LK.initSourceMarks, Tuple{LK.wic_state{T}}, false),
+    (LK.get_id, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Int}, false),
+    (
+        LK.runInitialization,
+        Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Nothing},
+        false
+    ),
+    (
+        LK.runInitialization,
+        Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, LK.SourceFile{T}},
+        false
+    ),
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.control_t{T}}, false) for
         f in (
@@ -6764,6 +6784,24 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._xr_pointer_key, Tuple{Base.RefValue{Int}}, false),
     (LK._xr_pointer_key, Tuple{LK.PL_blob_t}, false),
     (LK.freeXRSymbol, Tuple{UInt64, UInt64}, false),
+    # QLF2A — pl-qlf.c class A, the type-free ones: the state file's primitives, the label states, the hook of the identifier map
+    (LK.qlfGet4BytesInt, Tuple{LK.IOSTREAM}, false),
+    (LK.qlfPut4BytesInt, Tuple{Int32, LK.IOSTREAM}, false),
+    (LK.qlfPutUInt32, Tuple{UInt32, LK.IOSTREAM}, false),
+    (LK.qlfPutString, Tuple{String, UInt, LK.IOSTREAM}, false),
+    (LK.qlfPutString, Tuple{Vector{UInt8}, UInt, LK.IOSTREAM}, false),
+    (LK.qlfPutStringW, Tuple{Vector{UInt32}, UInt, LK.IOSTREAM}, false),
+    (LK.getMagicString, Tuple{LK.IOSTREAM, Vector{UInt8}, Int}, false),
+    (LK.putMagic, Tuple{String, LK.IOSTREAM}, false),
+    (LK.putMagic, Tuple{Vector{UInt8}, LK.IOSTREAM}, false),
+    (LK._qlf_cbytes, Tuple{String}, false),
+    (LK._qlf_cbytes, Tuple{Vector{UInt8}}, false),
+    (LK.freeMapping, Tuple{UInt64, UInt64}, false),
+    (LK.init_rlabels, Tuple{LK.vm_rlabel_state}, false),
+    (LK.exit_rlabels, Tuple{LK.vm_rlabel_state}, false),
+    (LK.push_rlabel, Tuple{LK.vm_rlabel_state, UInt32, Int}, false),
+    (LK.init_wlabels, Tuple{LK.vm_wlabel_state}, false),
+    (LK.exit_wlabels, Tuple{LK.vm_wlabel_state}, false),
     # LEFTROWS11 — the stream-reference writer
     (LK.write_stream_ref, Tuple{LK.IOSTREAM, LK.stream_ref, Int}, false),
     # zip archive seek (the NULL method), LEFTROWS3 cleanupForeign (its AllocCheck flag stays true), LEFTROWS7 the directory cache keys, LEFTROWS16 getVarFromStream
