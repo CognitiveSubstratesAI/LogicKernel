@@ -1292,6 +1292,11 @@ const PL_QLF_LOADVERSION = 68
 "The QLF save version this system writes (SWI-Prolog.h, 18168e62)."
 const PL_QLF_VERSION = 72
 
+# PORT: pl-qlf.c saveMagic
+# (pl-qlf.c:232)
+"The magic string a saved state starts with (the file stores it NUL terminated)."
+const saveMagic = "SWI-Prolog state (www.swi-prolog.org)\n"
+
 # PORT: pl-qlf.c qlfMagic
 # (pl-qlf.c:233)
 "The magic string a QLF file starts with (the file stores it NUL terminated)."
@@ -2109,14 +2114,14 @@ end
 
 # PORT: pl-qlf.c loadInclude
 # (pl-qlf.c:2155-2203)
-# DIVERGES: the `skip` branch reads the entry, as `qlfModuleInfo` needs; the non-skip branch (C: `assert_term` of
-# `system:'\$included'(Path, Line, File, Time)` with the file `owner`) raises `NotPortedError`, no swipl behaviour matches it
-# (QLFB: `'\$qlf_load'/2` is refused by name, so nothing calls it); the `DEBUG` output is left out.
+# DIVERGES: the `DEBUG` output is left out; `PL_unify_term` of `system:'\$included'(Path, Line, File, Time)` is the unifications of its
+# arguments in order, one `PL_unify_*` each; `loc` is a `sourceloc{T}` and `assert_term` is `assert_term!` (the clause asserted with
+# the file `owner`, its result dropped as upstream drops it).
 "Read one include entry of the state file; unless `skip`, assert its `'\$included'/4` fact (pl-qlf.c)."
 function loadInclude(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
     fd = state.wicFd::IOSTREAM
     fid = PL_open_foreign_frame(ld)
-    PL_new_term_ref(ld)                                     # term_t t
+    t = PL_new_term_ref(ld)
 
     if state.saved_version >= 70
         fn = loadFileName(ld, state)
@@ -2134,13 +2139,20 @@ function loadInclude(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Boo
     end
 
     if !skip
-        throw(
-            NotPortedError{T}(
-                mk_sym(T, Symbol("\$included")),
-                "loadInclude: assert_term of '\$included'/4 for $(sym_text(pn)):$line (owner $(sym_text(owner)), $(sym_text(fn)), $time)",
-                "QLFB: the assert of \$included/4 is a separate piece"
-            )
-        )
+        a = PL_new_term_ref(ld)
+        b = PL_new_term_ref(ld)
+
+        PL_unify_functor(ld, t, mk_sym(T, :(:)), 2) &&
+            _PL_get_arg(ld, 1, t, a) && PL_unify_atom(ld, a, mk_sym(T, :system)) &&
+            _PL_get_arg(ld, 2, t, a) &&
+            PL_unify_functor(ld, a, mk_sym(T, Symbol("\$included")), 4) &&
+            _PL_get_arg(ld, 1, a, b) && PL_unify_atom(ld, b, pn) &&
+            _PL_get_arg(ld, 2, a, b) && PL_unify_integer(ld, b, Int(line)) &&
+            _PL_get_arg(ld, 3, a, b) && PL_unify_atom(ld, b, fn) &&
+            _PL_get_arg(ld, 4, a, b) && PL_unify_float(ld, b, time) || return false
+
+        loc = sourceloc{T}(pn, Int(line))
+        assert_term!(_query_gd(ld), ld, t, 0, CL_END, owner, loc, 0)
     end
 
     PL_discard_foreign_frame(ld, fid)
@@ -2252,6 +2264,500 @@ function qlfModuleInfo(ld::PL_local_data{T}, state::wic_state{T}, minfo::term_t)
     else
         return qlfLoadError(state)
     end
+end
+
+# ── the load side's statements (QLFB5; pl-qlf.c:914-1172, 1407-1421, 1771-1779, 1907-1935, 1954-2152) ─────────────────────────────────
+# An XR value is a word (see `loadXRc`): an atom word is its atom, a number or string word its value.
+
+# ORIGINAL (QLFB5): upstream's `PL_unify_atomic(term, w)` takes the word the XR reader made; here `PL_unify_atomic` takes the atomic TERM, so
+# the word is turned back into the term it stands for (`_atom_value` for an atom word, `_value_term` for a number or a string).
+"The atomic term the XR word `w` stands for (an atom word is its atom, a number or string word its value)."
+_qlf_atomic_term(ld::PL_local_data{T}, w::UInt64)::T where {T} =
+    isAtomW(w) ? _atom_value(ld, w) : _value_term(ld, w)
+
+# PORT: pl-qlf.c do_load_qlf_term
+# (pl-qlf.c:914-961)
+# DIVERGES: `vars` is a `Vector{term_t}` indexed from 1 (`vars[id+1]`), 0 is NULL; `PL_new_term_ref` cannot fail; the functor word `f`
+# gives its name and arity to `PL_unify_functor`; `PL_unify_atomic(term, w)` takes the term of the word (`_qlf_atomic_term`).
+"Load the term in the state file into `term`: `v <id>` a variable of the term (the first is `term`, a later one unified), `t <functor> <args>` a compound, anything else an atomic XR entry (pl-qlf.c)."
+function do_load_qlf_term(
+    ld::PL_local_data{T}, state::wic_state{T}, vars::Vector{term_t}, term::term_t
+)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+    c = Qgetc(fd)
+
+    if c == Int('v')
+        id = Int(qlfGetInt32(fd))
+
+        if vars[id + 1] != 0
+            return PL_unify(ld, term, vars[id + 1])
+        else
+            vars[id + 1] = PL_new_term_ref(ld)
+            PL_put_term(ld, vars[id + 1], term)
+            return true
+        end
+    elseif c == Int('t')
+        f = loadXR(ld, state)                               # (functor_t)loadXR(state)
+        f == 0 && return false
+        c2 = PL_new_term_ref(ld)
+        name = _atom_value(ld, nameFunctor(ld.functors, f))
+        arity = Int(arityFunctor(ld.functors, f))
+
+        if PL_unify_functor(ld, term, name, arity)
+            for n in 1:arity
+                _PL_get_arg(ld, n, term, c2)
+                do_load_qlf_term(ld, state, vars, c2) || return false
+            end
+
+            return true
+        end
+
+        return false
+    else
+        w = loadXRc(ld, state, c)
+        w != 0 && return PL_unify_atomic(ld, term, _qlf_atomic_term(ld, w))
+
+        return false
+    end
+end
+
+# PORT: pl-qlf.c loadQlfTerm
+# (pl-qlf.c:963-990)
+# DIVERGES: `vars` is a vector (upstream: `alloca` and `memset`), `NULL` for no variables is the empty vector; the `DEBUG` output is left
+# out.
+"Read a term from the state file into `term`: its variable count, then `do_load_qlf_term`; dicts are sorted (pl-qlf.c)."
+function loadQlfTerm(ld::PL_local_data{T}, state::wic_state{T}, term::term_t)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+    nvars = Int(qlfGetInt32(fd))
+    vars = nvars != 0 ? fill(term_t(0), nvars) : term_t[]
+
+    PL_put_variable(ld, term)
+    rc = do_load_qlf_term(ld, state, vars, term)
+    rc && resortDictsInTerm(ld, term)
+
+    return rc
+end
+
+# PORT: pl-qlf.c loadPredicateFlags
+# (pl-qlf.c:1152-1172)
+"Read the predicate flags of the state file and, unless `skip`, set the definition's flags they stand for (pl-qlf.c)."
+function loadPredicateFlags(
+    ld::PL_local_data{T}, state::wic_state{T}, def::Definition{T}, skip::Bool
+)::Nothing where {T}
+    flags = qlfGetUInt32(state.wicFd::IOSTREAM)
+
+    if !skip
+        lflags = UInt64(0)
+
+        (flags & PRED_SYSTEM) != 0 && (lflags |= P_LOCKED)
+        (flags & PRED_HIDE_CHILDS) != 0 && (lflags |= HIDE_CHILDS)
+        (flags & PRED_DET) != 0 && (lflags |= P_DET)
+        (flags & PRED_NON_TERMINAL) != 0 && (lflags |= P_NON_TERMINAL)
+        if hasClausesDefinition(_query_gd(ld), def) === nothing
+            (flags & PRED_DYNAMIC) != 0 && (lflags |= P_DYNAMIC | P_TRANSACT)
+            (flags & PRED_MULTIFILE) != 0 && (lflags |= P_MULTIFILE)
+        end
+
+        def.flags |= lflags                                 # set(def, lflags)
+    end
+
+    return nothing
+end
+
+# PORT: pl-qlf.c loadClauseFlags
+# (pl-qlf.c:1407-1421)
+"Read the clause flags of the state file and, unless `skip`, make them the clause's flags (pl-qlf.c)."
+function loadClauseFlags(state::wic_state, cl::Clause, skip::Bool)::Nothing
+    flags = qlfGetUInt32(state.wicFd::IOSTREAM)
+
+    if !skip
+        lflags = UInt32(0)
+
+        (flags & CLAUSE_UNIT_CLAUSE) != 0 && (lflags |= UNIT_CLAUSE)
+        (flags & CLAUSE_SSU_COMMIT) != 0 && (lflags |= SSU_COMMIT_CLAUSE)
+        (flags & CLAUSE_SSU_CHOICE) != 0 && (lflags |= SSU_CHOICE_CLAUSE)
+        (flags & CLAUSE_HEAD_TERMS) != 0 && (lflags |= CL_HEAD_TERMS)
+
+        cl.flags = lflags
+    end
+
+    return nothing
+end
+
+# ORIGINAL (QLFB5): the predicate record of a state file (`P` and `O`: `loadPredicate`, pl-qlf.c:1424-1745: the VM code of the clauses, the
+# numbers `qlf_mpz_load` and `qlf_mpq_load` read, the labels `resolve_rlabel` fixes) is the next piece of this port. This function ends
+# the load with a Julia `error` naming the piece, so a state file with a predicate does not read on in the wrong place.
+function loadPredicate(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
+    error("loadPredicate: the clause code of a predicate record is the next piece (QLFB6), $(state.wicFile)")
+end
+
+# PORT: pl-qlf.c loadImport
+# (pl-qlf.c:1771-1779)
+"Read an import record of the state file (the procedure and the import flags) and, unless `skip`, import its definition into the source module (pl-qlf.c)."
+function loadImport(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
+    gd = _query_gd(ld)
+    proc = _xr_word2ptr(state, loadXR(ld, state))::Procedure{T}
+    flags = Int(qlfGetInt32(state.wicFd::IOSTREAM))
+
+    if !skip
+        return importDefinitionModule(
+            gd, ld, gd.modules[ld.modules_source], proc.definition, flags
+        )
+    end
+
+    return true
+end
+
+# PORT: pl-qlf.c atomFileContentHash
+# (pl-qlf.c:1906-1918)
+# DIVERGES: the file name is the atom's text (UTF-8; `PL_mb_text(REP_FN)` is the identity here); a blob has no text and gives 0 as
+# `get_atom_text` failing does.
+"The content hash of the file the atom `name` names, 0 if it cannot be read (pl-qlf.c)."
+function atomFileContentHash(name::T)::UInt64 where {T}
+    is_blob(name) && return UInt64(0)
+    return fileContentHash(String(sym_text(name)))
+end
+
+# PORT: pl-qlf.c qlfSaveFileHash
+# (pl-qlf.c:1921-1925)
+"Write the content hash of the file `name` to the state file as an Int64 (pl-qlf.c)."
+function qlfSaveFileHash(state::wic_state, name::T)::Nothing where {T}
+    qlfPutInt64(reinterpret(Int64, atomFileContentHash(name)), state.wicFd::IOSTREAM)
+    return nothing
+end
+
+# PORT: pl-qlf.c qlfActivateSource
+# (pl-qlf.c:1953-1972)
+# DIVERGES: `qlfLoadSource` returns the fields it reads, so there is no `struct sourceFile` to fill; `PL_unregister_atom` has nothing to
+# do; `lookupSourceFile` is given the database.
+"Read a source entry of the state file and make its source file the current one, `startConsult`ed unless this is the boot session (pl-qlf.c)."
+function qlfActivateSource(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
+    gd = _query_gd(ld)
+    (name, mtime, system, isfile) = qlfLoadSource(ld, state)
+
+    sf = lookupSourceFile(gd, name, true)::SourceFile{T}
+    state.currentSource = sf
+    sf.mtime = mtime
+    sf.system = system
+    sf.isfile = isfile
+
+    if gd.bootsession                                       # (**)
+        sf.count += 1
+    else
+        startConsult(sf)
+    end
+
+    return true
+end
+
+# PORT: pl-qlf.c loadModuleProperties
+# (pl-qlf.c:1975-2034)
+# DIVERGES: the module `m` is the source module as the caller passes it; `addNewHTableWP(LD->modules.source->public, f, proc)` is
+# `exportProcedure` (the key is new, as `addNew` needs); the warning text is the one `warning` formats.
+"Read the module properties of the state file (`C` class, `S` super, `E` export) up to the `X` that ends them and give them to `m`; unless `skip` (pl-qlf.c)."
+function loadModuleProperties(
+    ld::PL_local_data{T}, state::wic_state{T}, m::module_t{T}, skip::Bool
+)::Bool where {T}
+    gd = _query_gd(ld)
+    fd = state.wicFd::IOSTREAM
+
+    skip || clearSupersModule(m)
+
+    while true
+        c = Qgetc(fd)
+
+        if c == Int('C')
+            cname = _atom_value(ld, loadXR(ld, state))      # word2atom(loadXR(state))
+
+            skip || (m.class = cname)
+
+            continue
+        elseif c == Int('S')
+            sname = _atom_value(ld, loadXR(ld, state))
+            s = lookupModule(gd, sname)
+
+            skip || addSuperModule(gd.modules, ld, m, s, 'Z')
+
+            continue
+        elseif c == Int('E')
+            f = loadXR(ld, state)                           # (functor_t)loadXR(state)
+            fname = _atom_value(ld, nameFunctor(ld.functors, f))
+            farity = Int(arityFunctor(ld.functors, f))
+
+            if !skip
+                src = gd.modules[ld.modules_source]
+                proc = lookupProcedure(fname, farity, src)
+
+                exportProcedure(src, proc)                  # addNewHTableWP(LD->modules.source->public, f, proc)
+                if state.currentSource !== nothing
+                    exportProcedureSource(state.currentSource, m, proc)
+                end
+            else
+                if !haskey(m.public_, (sym_key(fname), farity))
+                    warning(
+                        gd, ld,
+                        "$(state.wicFile): skipped module \"$(sym_text(m.atom))\" lacks $(sym_text(fname))/$farity"
+                    )
+                end
+            end
+
+            continue
+        elseif c == Int('X')
+            break
+        else
+            return qlfLoadError(state)
+        end
+    end
+
+    return true
+end
+
+# PORT: pl-qlf.c loadPart
+# (pl-qlf.c:2036-2130)
+# DIVERGES: the out-parameter `Module *module` is `module_ref`, a `Ref` of the module or `nothing` (the caller passes `nothing` for NULL);
+# `LD->modules.source` is `ld.modules_source`, a module index; `debugstatus.styleCheck` is `ld.debugstatus_styleCheck` and
+# `LD->prolog_flag.access_level` `ld.prolog_flag_access_level`; `declareModule` takes `nothing` for NULL_ATOM; `module->file` is
+# the source file's index (0: none); the `DEBUG` output is left out; `qlfLoadError` ends the load with a Julia `error` (`fatalError`).
+"Load one `Q` part of the state file (a module or a source file), its statements up to the `X` that ends it; the module of a `M` part goes to `module_ref` (pl-qlf.c)."
+function loadPart(
+    ld::PL_local_data{T}, state::wic_state{T},
+    module_ref::Union{Nothing, Base.RefValue{Union{Nothing, module_t{T}}}}, skip::Bool
+)::Bool where {T}
+    gd = _query_gd(ld)
+    fd = state.wicFd::IOSTREAM
+    om = ld.modules_source
+    of = state.currentSource
+    stchk = ld.debugstatus_styleCheck
+    alevel = ld.prolog_flag_access_level
+
+    c0 = Qgetc(fd)
+    if c0 == Int('M')
+        mname = _atom_value(ld, loadXR(ld, state))          # word2atom(loadXR(state))
+        c = Qgetc(fd)
+
+        if c == Int('-')
+            ld.modules_source = lookupModule(gd, mname).index  # TBD: clear module?
+        elseif c == Int('F')
+            qlfActivateSource(ld, state)
+            line = Int(qlfGetInt32(fd))
+
+            m = lookupModule(gd, mname)
+            cs = state.currentSource::SourceFile{T}
+            if m.file != 0 && m.file != cs.index
+                warning(
+                    gd, ld,
+                    "$(state.wicFile):\n\tmodule \"$(sym_text(m.atom))\" already loaded from \"$(sym_text(gd.files_array[m.file].name))\" (skipped)"
+                )
+                skip = true
+                ld.modules_source = m.index
+            else
+                declareModule(gd, ld, mname, nothing, nothing, cs, line, false) || return false
+            end
+
+            if module_ref !== nothing
+                module_ref[] = gd.modules[ld.modules_source]
+            end
+        else
+            qlfLoadError(state)
+        end
+
+        loadModuleProperties(ld, state, gd.modules[ld.modules_source], skip) || return false
+    elseif c0 == Int('F')
+        qlfActivateSource(ld, state)
+
+        if module_ref !== nothing
+            module_ref[] = nothing
+        end
+    else
+        return qlfLoadError(state)
+    end
+
+    while true
+        c = Qgetc(fd)
+
+        if c == Int('X')
+            if !gd.bootsession
+                runInitialization(gd, ld, state.currentSource)
+                if state.currentSource !== nothing
+                    endConsult(state.currentSource)
+                end
+            end
+            ld.modules_source = om
+            state.currentSource = of
+            ld.debugstatus_styleCheck = stchk
+            setAccessLevel!(ld, alevel)
+
+            return true
+        else
+            loadStatement(ld, state, c, skip)
+        end
+    end
+end
+
+# PORT: pl-qlf.c loadInModule
+# (pl-qlf.c:2132-2153)
+# DIVERGES: `LD->modules.source` is `ld.modules_source`, a module index.
+"Load the statements of an `M` record (a part in the module the record names) up to its `X` (pl-qlf.c)."
+function loadInModule(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+    mname = _atom_value(ld, loadXR(ld, state))              # word2atom(loadXR(state))
+    om = ld.modules_source
+
+    ld.modules_source = lookupModule(_query_gd(ld), mname).index
+
+    while true
+        c = Qgetc(fd)
+
+        if c == Int('X')
+            ld.modules_source = om
+            return true
+        else
+            loadStatement(ld, state, c, skip)
+        end
+    end
+end
+
+# PORT: pl-qlf.c loadStatement
+# (pl-qlf.c:1069-1150)
+# DIVERGES: `source_file_name` and `source_line_no` are `ld.read_source.file` (`nothing`: NULL_ATOM) and `ld.read_source.position.lineno`;
+# `PL_open_foreign_frame` cannot fail; `PL_FUNCTOR_CHARS "goal_failed" 2` is the message term built by unifications; the `DEBUG`
+# output is left out; `qlfLoadError` ends the load with a Julia `error`.
+"Load the statement of the state file that starts with the code `c`: predicate, import, include, directive, part or module (pl-qlf.c)."
+function loadStatement(
+    ld::PL_local_data{T}, state::wic_state{T}, c::Int, skip::Bool
+)::Bool where {T}
+    gd = _query_gd(ld)
+    fd = state.wicFd::IOSTREAM
+
+    if c == Int('P')
+        return loadPredicate(ld, state, skip)
+    elseif c == Int('O')
+        mname = _atom_value(ld, loadXR(ld, state))          # word2atom(loadXR(state))
+        om = ld.modules_source
+
+        ld.modules_source = lookupModule(gd, mname).index
+        rval = loadPredicate(ld, state, skip)
+        ld.modules_source = om
+
+        return rval
+    elseif c == Int('I')
+        return loadImport(ld, state, skip)
+    elseif c == Int('L')
+        return loadInclude(ld, state, skip)
+    elseif c == Int('D')
+        cid = PL_open_foreign_frame(ld)
+        goal = PL_new_term_ref(ld)
+        osf = ld.read_source.file
+        oln = ld.read_source.position.lineno
+
+        cs = state.currentSource
+        ld.read_source.file = cs !== nothing ? cs.name : nothing
+        ld.read_source.position.lineno = Int(qlfGetInt32(fd))
+
+        loadQlfTerm(ld, state, goal) || return false
+        if !skip
+            if !callProlog(gd, ld, MODULE_user(gd).index, goal, PL_Q_NODEBUG)
+                msg = PL_new_term_ref(ld)
+                a = PL_new_term_ref(ld)
+
+                (
+                    PL_unify_functor(ld, msg, mk_sym(T, :goal_failed), 2) &&
+                    _PL_get_arg(ld, 1, msg, a) && PL_unify_atom(ld, a, mk_sym(T, :directive)) &&
+                    _PL_get_arg(ld, 2, msg, a) && PL_unify(ld, a, goal) &&
+                    printMessage(ld, :warning, msg)
+                ) || PL_clear_exception(ld)
+            end
+        end
+        PL_discard_foreign_frame(ld, cid)
+
+        ld.read_source.file = osf
+        ld.read_source.position.lineno = oln
+
+        return true
+    elseif c == Int('Q')
+        state.load_nesting += 1
+        rc = loadPart(ld, state, nothing, skip)
+        state.load_nesting -= 1
+
+        return rc
+    elseif c == Int('M')
+        return loadInModule(ld, state, skip)
+    else
+        return qlfLoadError(state)
+    end
+end
+
+# PORT: pl-qlf.c loadWicFd
+# (pl-qlf.c:1029-1067)
+# DIVERGES: `systemDefaults.home` is `gd.defaults_home`; `GET_LD` is the argument `ld`; `fatalError` is a Julia `error`; the `W` entry reads
+# its string twice, as upstream does (the first, `store_string`d and dropped); the code `X` ends the `switch` and the loop goes on, as upstream's.
+"Load the state file `state` reads: check its magic and version, then its statements up to the trailer `T` or the end of the file (pl-qlf.c)."
+function loadWicFd(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+
+    if !qlfIsCompatible(ld, state, saveMagic) ||
+        !pushPathTranslation(ld, state, _query_gd(ld).defaults_home, PATH_ISDIR)
+        return false
+    end
+
+    while true
+        c = Qgetc(fd)
+
+        if c == EOF || c == Int('T')                        # trailer
+            popPathTranslation(ld, state)
+            return true
+        elseif c == Int('W')
+            qlfGetString(ld, fd, false)                     # store_string(qlfGetString(fd, NULL))
+            name = qlfGetString(ld, fd, false)
+            if name !== nothing
+                loadWicFile(ld, String(copy(name)))
+                continue
+            else
+                fatalError("Invalid QLF: bad string")
+                return false
+            end
+        elseif c == Int('X')
+            continue
+        else
+            loadStatement(ld, state, c, false)
+            continue
+        end
+    end
+end
+
+# PORT: pl-qlf.c loadWicFromStream
+# (pl-qlf.c:996-1010)
+# DIVERGES: `ld` is an argument; the state is a fresh `wic_state{T}()` (the `memset`).
+"Load the intermediate code state from the stream `fd`; `rcpath` is the ZIP file name (pl-qlf.c)."
+function loadWicFromStream(ld::PL_local_data{T}, rcpath::String, fd::IOSTREAM)::Bool where {T}
+    state = wic_state{T}()
+    state.wicFd = fd
+    state.wicFile = rcpath
+
+    pushXrIdTable(state)
+    rval = loadWicFd(ld, state)
+    popXrIdTable(state)
+
+    return rval
+end
+
+# PORT: pl-qlf.c loadWicFile
+# (pl-qlf.c:1012-1027)
+# DIVERGES: `Sopen_file` answers the stream and the error number; `warning` is given the database and the formatted text; the file is
+# opened "rb" (`TRACK_POS` is the stream's default here).
+"Load the state file `file` (pl-qlf.c)."
+function loadWicFile(ld::PL_local_data{T}, file::String)::Bool where {T}
+    fd, errno = Sopen_file(file, "rb")
+
+    if fd === nothing
+        warning(_query_gd(ld), ld, "Cannot open Quick Load File $file: $(OsError(errno))")
+        return false
+    end
+
+    rval = loadWicFromStream(ld, file, fd)
+    Sclose(fd)
+
+    return rval
 end
 
 # PORT: pl-qlf.c closePredicateWic

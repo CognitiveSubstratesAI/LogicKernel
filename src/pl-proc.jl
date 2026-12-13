@@ -290,6 +290,47 @@ function unshareDefinition(def::Definition)::Int
     return def.shared
 end
 
+# PORT: pl-proc.c importDefinitionModule
+# (pl-proc.c:344-380; used by pl-qlf.c `loadImport`)
+# DIVERGES: the database `gd` and the local data `ld` are arguments; the functor is the definition's name key and arity, the module
+# `m` a `module_t`; a procedure made here has `source_no` 0 and the flags `flags`; a definition nothing shares any more is
+# left to Julia's garbage collector (`lingerDefinition`); no lock. `predicateName(def)` is `_autoload_predicate_name`.
+"""
+Import the definition `def` into the module `m` with the procedure flags `flags` (pl-proc.c): a procedure of `m` that has no
+definition yet takes `def`; one that is defined is left, with a warning unless the import is weak; none makes a new procedure.
+"""
+function importDefinitionModule(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, def::Definition{T}, flags::Int
+)::Bool where {T}
+    key = (def.functor_name, def.arity)
+    rc = true
+    proc = get(m.procedures, key, nothing)             # lookupHTableWP(m->procedures, functor)
+
+    if proc !== nothing
+        if proc.definition !== def
+            if !isDefinedProcedure(gd, proc)
+                odef = proc.definition
+
+                shareDefinition(def)
+                proc.definition = def
+                unshareDefinition(odef)                 # == 0: lingerDefinition(odef), the garbage collector's
+            else
+                if (UInt32(flags) & PROC_WEAK) == 0
+                    rc = warning(
+                        gd, ld,
+                        "Failed to import $(_autoload_predicate_name(gd, def)) into $(sym_text(m.atom))"
+                    )
+                end
+            end
+        end
+    else
+        shareDefinition(def)
+        m.procedures[key] = Procedure{T}(def, UInt32(flags), UInt32(0))
+    end
+
+    return rc
+end
+
 # PORT: pl-proc.c autoImport
 # DIVERGES: the functor is its parts; the database `gd` is an argument and the super modules are
 # indices into its module table. The definition replaced in `m`'s procedure is unshared (MOD5a), and left to

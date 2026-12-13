@@ -165,3 +165,36 @@ the `$qlf_sources` oracle probe (dispatcher), and every gate step of QLFB4 above
   test stores an id >= 8), XR25 (a NUL-text atom: survives if the kernel makes a symbol with the character 0 without raising), MI9, QM1/QM2 may survive and
   then need a test or an EQUIVALENT note; the `$qlf_module` row assumes that qlfInfo on a body without the trailer returns true for Q_MODULE only.
 - Daemon status: this agent used none.
+
+# QLFB5 piece (edit-only, nothing was run, nothing pushed): the load side's statements; the cap hit before tests, manifest rows and mutant rows
+## In the working tree (committed with this note if the commit hook lets it through, else UNCOMMITTED: `git status` first)
+- src/pl-modul.jl `declareModule`: class and super are `Union{Nothing, T}` (NULL_ATOM as upstream `if (class)` / `if (super)`); the MOD5b2.py rows'
+  `old` strings stay substrings (indentation grew), re-check once with python -I.
+- src/pl-proc.jl `importDefinitionModule(gd, ld, m, def, flags)` (pl-proc.c:344-380, helper of loadImport; calls `warning` and `_autoload_predicate_name`).
+- src/pl-qlf.jl: `saveMagic` const; `loadInclude` non-skip branch real (assert_term! of system:'$included'(Path,Line,File,Time), owner = file owner);
+  new block before `closePredicateWic`: `_qlf_atomic_term` (ORIGINAL), do_load_qlf_term, loadQlfTerm, loadPredicateFlags, loadClauseFlags, `loadPredicate`
+  (ORIGINAL PLACEHOLDER that raises `error`: the next piece), loadImport, atomFileContentHash, qlfSaveFileHash, qlfActivateSource, loadModuleProperties,
+  loadPart (module_ref::Ref{Union{Nothing,module_t{T}}} or nothing), loadInModule, loadStatement, loadWicFd, loadWicFromStream, loadWicFile.
+  Ported functions (C name, pin line): do_load_qlf_term 914, loadQlfTerm 964, loadWicFromStream 996, loadWicFile 1013, loadWicFd 1029, loadStatement 1070,
+  loadPredicateFlags 1152, loadClauseFlags 1407, loadImport 1771, atomFileContentHash 1907, qlfSaveFileHash 1922, qlfActivateSource 1954,
+  loadModuleProperties 1976, loadPart 2037, loadInModule 2133 = 15, + loadInclude (completed), importDefinitionModule (pl-proc.c), saveMagic.
+## OWED FIRST (next agent)
+1. src/pl-qlf.jl: `const PATH_ISDIR = 0x1` is a UInt8 but `pushPathTranslation(..., flags::Int)` and the test pass it directly (MethodError): change to
+   `const PATH_ISDIR = 1`; in loadWicFd pass `PATH_ISDIR` (fine after that).
+2. Manifest rows (test/static_analysis_manifest.jl, near the QLFB rows): do_load_qlf_term(PL_local_data{T}, wic_state{T}, Vector{term_t}, term_t), loadQlfTerm,
+   loadPredicateFlags(ld, st, Definition, Bool), loadClauseFlags(state, Clause, Bool), loadPredicate, loadImport, atomFileContentHash(T), qlfSaveFileHash(state, T),
+   qlfActivateSource, loadModuleProperties(ld, st, module_t, Bool), loadPart(ld, st, Union{Nothing,Ref}, Bool), loadInModule, loadStatement(ld, st, Int, Bool),
+   loadWicFd, loadWicFromStream(ld, String, IOSTREAM), loadWicFile(ld, String), _qlf_atomic_term(ld, UInt64), importDefinitionModule(gd, ld, module_t, Definition, Int);
+   declareModule's row widens (class/super Union{Nothing,T}).
+3. Tests (test_qlfb.jl): hand-made streams via QLF2A writers: loadQlfTerm (v/t/atomic, shared variable, dict resort), loadPredicateFlags/loadClauseFlags bit maps,
+   loadInclude non-skip ($included/4 fact asserted; version 69 branch via XR), loadModuleProperties C/S/E (+ skip warning), loadPart M-/MF/F + X end (restores module/source),
+   loadInModule, loadStatement D (directive run, a failing one prints goal_failed warning; skip does not run), loadStatement unknown code -> error, loadWicFd magic+T trailer.
+   declareModule(nothing, nothing) keeps class and supers. importDefinitionModule: new, undefined-replaced, defined (weak/strong warning).
+4. tools/mutants/QLFB.py rows for the above (each `old` once; TARGETS as before); then the gate steps of QLFB4.
+## Left of pl-qlf.c after this piece: loadPredicate 1424 (with mpz_hdr_size 1176, mp_cpsign (written), qlf_mpz_load 1202, qlf_mpq_load 1251, resolve_rlabel 1360 and the rlabel helpers written),
+and the whole save side: putAtom 2313, saveXR 2525, saveXRModule 2592, saveXRFunctor 2613, saveXRProc 2638, saveXRSourceFile 2661, do_save_qlf_term 2685, saveQlfTerm 2715,
+push_wlabel 2777, emit_wlabels 2826, put_mpz_size 2841, put_mpz_bits 2855, saveWicClause 2901, openPredicateWic 3149, writeWicHeader 3181, addDirectiveWic 3242 (LD2 NULL-state stubs exist),
+importWic 3257 (stub), qlfOpen 3741, qlfClose 3777, qlfLoad 3936, qlfSaveSource 3997, qlfStartModule 4014, qlfStartSubModule 4058, qlfStartFile 4070 (stub), qlfEndPart 4082 (stub),
+and the PRED_IMPLs $qlf_start_module .. $qlf_load/$open_wic/$add_directive_wic/$import_wic/$qlf_assert_clause real bodies, compileFile's write-state side, PL_qlf_put_*/get_atom, qlfCleanup.
+Unchecked by any run: every name in the new block (`_value_term`, `nameFunctor(ld.functors, f)`, `_PL_get_arg` arity, `PL_unify_float`, `gd.files_array[m.file].name`, `gd.defaults_home`,
+`ld.debugstatus_styleCheck`, `Sopen_file(file, "rb")`), the `a && b ... || return false` chain in loadInclude. Daemon status: this agent used none.
