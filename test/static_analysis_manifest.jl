@@ -1740,6 +1740,7 @@ function _manifest_index(T)
         (LK.PL_get_intptr_ex, Tuple{LD, Int64}, false),
         (LK.unify_int64_ex, Tuple{LD, Int64, Int64, Bool}, false),
         (LK.PL_unify_int64, Tuple{LD, Int64, Int64}, false),
+        (LK.PL_unify_uint64, Tuple{LD, Int64, UInt64}, false),         # AR1-D: get_arith_flag's sizes
         (LK.pl_write_canonical2, Tuple{LD, Int64, Int64}, false),
         (LK.pl_write_canonical, Tuple{LD, Int64}, false),
         (LK.setDoubleQuotes, Tuple{LD, T, UInt32}, false),
@@ -2386,7 +2387,7 @@ function _manifest_index(T)
         (LK.c_copysign, Tuple{Float64, Float64}, true),
         (LK.moveNumber, Tuple{LK.number, LK.number}, true),
         (LK.check_float, Tuple{LD, LK.number}, false),
-        (LK.check_mpq, Tuple{LK.number}, true),
+        (LK.check_mpq, Tuple{LD, LK.number}, false),               # AR1-D: its error path raises the tripwire
         # L1f f2: its error path raises the global overflow (int_too_big builds the ball), as check_float's
         (LK.check_int_bits, Tuple{LD, UInt64}, false),
         # V8 — the integer size checks (GMP aborts where upstream does not check), A_ADD_FC's slow
@@ -2419,7 +2420,7 @@ function _manifest_index(T)
             f in (LK.pl_ar_add, LK.ar_minus, LK.ar_mul)
         ]...,
         (LK.mul64, Tuple{Int64, Int64}, true),
-        (LK.ar_u_minus, Tuple{LK.number, LK.number}, false),
+        (LK.ar_u_minus, Tuple{LD, LK.number, LK.number}, false),
         (LK.ar_u_plus, Tuple{LK.number, LK.number}, true),
         # arith-a (arith_funcs_design.md §2): division, sign and order, integer, bitwise, rounding
         (LK.sign_f, Tuple{Float64}, true),
@@ -2430,7 +2431,7 @@ function _manifest_index(T)
         (LK.is_min_zero, Tuple{LK.number}, true),
         (LK.ar_signbit, Tuple{LK.number}, false),
         (LK.ar_sign, Tuple{LK.number, LK.number}, false),
-        (LK.ar_copysign, Tuple{LK.number, LK.number, LK.number}, false),
+        (LK.ar_copysign, Tuple{LD, LK.number, LK.number, LK.number}, false),
         (LK.ar_abs, Tuple{LK.number, LK.number}, false),
         (LK.ar_integer, Tuple{LK.number, LK.number}, false),
         (LK.same_positive_ints, Tuple{LD, String, LK.number, LK.number}, false),
@@ -6512,7 +6513,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._same_bytes, Tuple{Vector{UInt8}, Int64, Vector{UInt8}, Int64}, false),
     (LK._strtod, Tuple{Vector{UInt8}, Int64}, false),
     (LK.addUTF8Buffer, Tuple{Vector{UInt8}, Int64}, false),
-    (LK.ar_rdiv_mpz, Tuple{LK.number, LK.number, LK.number}, false),
+    (LK.ar_rdiv_mpz, Tuple{LD, LK.number, LK.number, LK.number}, false),
     # arith-b (arith_funcs_design.md §2): the C library's functions, the constants, the integer powers
     [
         (f, Tuple{Float64}, true) for f in (

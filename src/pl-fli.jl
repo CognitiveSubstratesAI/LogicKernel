@@ -2421,6 +2421,21 @@ end
 PL_unify_int64(ld::PL_local_data{T}, t::term_t, i::Int) where {T} =
     unify_int64_ex(ld, t, i, false)
 
+# PORT: pl-fli.c PL_unify_uint64
+# DIVERGES: a value above `INT64_MAX` is unified as a `V_MPZ` number (`PL_unify_number`: bind a variable, else compare by
+# value), where upstream binds `put_uint64`'s word for a variable and compares through `mpz_to_uint64` otherwise; a
+# non-integer `t` fails (the same: `PL_get_number` then the type switch).
+"Unify the term `t` references with the unsigned integer `i` (pl-fli.c `PL_unify_uint64`)."
+function PL_unify_uint64(ld::PL_local_data{T}, t::term_t, i::UInt64)::Bool where {T}
+    if (reinterpret(Int64, i)) >= 0                         # (int64_t)i >= 0
+        return unify_int64_ex(ld, t, Int(i), true)
+    end
+    n = number()
+    n.type = V_MPZ
+    n.mpz = BigInt(i)
+    return PL_unify_number(ld, t, n)
+end
+
 # PORT: pl-fli.c get_float
 # DIVERGES: returns the value, or `nothing`, where upstream writes it through `f` and returns a Bool; the
 # number is read into a `number` (`PL_get_number`), not from the word.
