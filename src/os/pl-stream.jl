@@ -21,8 +21,8 @@
 # `void *`. NOT PORTED: locks and threads, timeouts (the field `timeout` and the filter links
 # `upstream` and `downstream` exist since STREAM2, for `Sset_timeout`; no code waits on them), `tee`,
 # filter streams, locales, ENC_ANSI (refused where a stream would use it; the UTF-16 and
-# ENC_WCHAR codecs are ported, open/4 still refuses them), the pending exception (`Sset_exception`), close hooks (pl-file.c's `freeStream`, the one
-# hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl), `Sfprintf`
+# ENC_WCHAR codecs are ported, open/4 still refuses them), the pending exception (`Sset_exception`), the close hooks' one user (pl-file.c's `freeStream`, the one
+# hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl; `Sclosehook` and `run_close_hooks` are ported), `Sfprintf`
 # and the other formatted output. Since R2's S1: the stream's `context` (an index into the
 # database's table of the streams Prolog knows, 0: none) and `erased` (closed while a reference is
 # held), reference counting (`Sacquire`, `Srelease`), `Sopen_file`, the BOM (`ScheckBOM`,
@@ -181,6 +181,16 @@ const SIO_FLUSHOUTPUT = 4
 "`control` action: test whether the stream is repositionable (SWI-Stream.h)."
 const SIO_GETREPOSITION = 8
 
+# PORT: SWI-Stream.h SIO_CLOSE_TRYLOCK
+"`Sgcclose` flag: fail if the stream cannot be locked (SWI-Stream.h)."
+const SIO_CLOSE_TRYLOCK = 0x1
+# PORT: SWI-Stream.h SIO_CLOSE_FORCE
+"`Sgcclose` flag: close regardless of the lock (SWI-Stream.h)."
+const SIO_CLOSE_FORCE = 0x2
+# PORT: pl-stream.c SIO_CLOSE_GC
+"`S__close` flag: the close is the garbage collector's, an error is not reported (pl-stream.c; internal)."
+const SIO_CLOSE_GC = 0x4
+
 # PORT: SWI-Stream.h IOENC
 "A stream's character encoding (SWI-Stream.h)."
 @enum IOENC::UInt8 begin
@@ -331,11 +341,13 @@ mutable struct IOSTREAM
     upstream::Union{Nothing, IOSTREAM}  # stream providing our input
     downstream::Union{Nothing, IOSTREAM} # stream providing our output
     tty_size::Int32                     # the console's size, `(cols<<16) + rows` (`Ssetttysize`)
+    close_hook::Union{Nothing, Function} # called with `closure` when the stream is closed (`run_close_hooks`)
+    closure::Any                        # the argument of `close_hook`
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
         ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing,
-        -1, nothing, nothing, Int32(0)
+        -1, nothing, nothing, Int32(0), nothing, nothing
     )
 end
 
@@ -1206,21 +1218,61 @@ function Snew(
     return s
 end
 
+# PORT: pl-stream.c close_hook
+# DIVERGES: the hook is a Julia function of the stream; upstream's is a C function pointer, kept in a linked list
+# (`close_hooks`) whose head is the hook registered last: here a vector, the newest first.
+"The hooks `Sclosehook` registered, newest first; each is called with the stream a close finishes (pl-stream.c)."
+const close_hooks = Any[]
+
+# PORT: pl-stream.c Sclosehook
+# DIVERGES: `hook` is a Julia function of one argument, the stream; no allocation fails (upstream answers -1 when `malloc`
+# does not give the list cell).
+"Register `hook`, to be called with every stream closed from now on: 0 (pl-stream.c)."
+function Sclosehook(hook::Function)::Int
+    pushfirst!(close_hooks, hook)
+    return 0
+end
+
+# PORT: pl-stream.c run_close_hooks
+# DIVERGES: a hook is called through `Base.invokelatest` (the list holds functions of any type, a call of an element is a
+# dynamic dispatch the static analysis would report, upstream's is a call through a pointer); the stream's own hook
+# `close_hook` is called with its `closure` first and cleared, as upstream does.
+"Run the close hook of `s` and then every registered hook (pl-stream.c)."
+function run_close_hooks(s::IOSTREAM)::Nothing
+    hook = s.close_hook
+    if hook !== nothing
+        Base.invokelatest(hook, s.closure)
+        s.close_hook = nothing
+    end
+    for h in close_hooks
+        Base.invokelatest(h, s)
+    end
+    return nothing
+end
+
 # PORT: pl-stream.c S__close
-# DIVERGES: no locks, no filter streams, no close hooks (the closers call pl-file.c's `freeStream`,
-# src/os/pl-file.jl), no `reportStreamError` on a failed close (the closers do); the stream is
-# marked closed, and `erased` when a reference is held.
+# DIVERGES: no locks (`SIO_CLOSE_TRYLOCK` and `SIO_CLOSE_FORCE` are taken and ignored); `SIO_CLOSE_GC` only decides in
+# upstream whether a failure is reported (`reportStreamError`), which the closers of src/os/pl-file.jl do, not this
+# function, so it changes nothing here; no locale to release, no `mbstate`; the stream is marked closed, and `erased`
+# when a reference is held (`unallocStream` is not called: the kernel's closers clear the stream's `context`
+# (`freeStream`) after this function returns, upstream's hook of pl-file.c before it).
 "Close `s`: 0, or -1 on error (pl-stream.c)."
-function S__close(s::IOSTREAM)::Int
+function S__close(s::IOSTREAM, flags::Int)::Int
     rval = 0
     s.magic != SIO_MAGIC && return -1           # already closed!?
     (s.flags & SIO_CLOSING) != 0 && return rval # recursive
+    if s.upstream !== nothing
+        Sseterr(s, SIO_FERR, "Locked by upstream filter")
+        Sunlock(s)
+        return -1
+    end
     s.flags |= SIO_CLOSING
     rval = S__removebuf(s)
     if S_close(s) < 0
         S__seterror(s, 0)
         rval = -1
     end
+    run_close_hooks(s)                          # deletes Prolog registration
     s.magic = SIO_CMAGIC
     s.message = nothing
     s.references == 0 || (s.erased = true)      # else unallocStream(): Julia's GC frees it
@@ -1229,7 +1281,24 @@ end
 
 # PORT: pl-stream.c Sclose
 "Close `s`: 0, or -1 on error (pl-stream.c)."
-Sclose(s::IOSTREAM)::Int = S__close(s)
+Sclose(s::IOSTREAM)::Int = S__close(s, 0)
+
+# PORT: pl-stream.c Sgcclose
+"Close `s` as the garbage collector does, `flags` as `S__close` takes them: 0, or -1 on error (pl-stream.c)."
+Sgcclose(s::IOSTREAM, flags::Int)::Int = S__close(s, SIO_CLOSE_GC | flags)
+
+# PORT: pl-stream.c unallocStream
+# DIVERGES: nothing is freed (Julia's GC owns the stream, there is no mutex, no pending exception): the result says
+# whether upstream would have freed it (not a `SIO_STATIC` stream); the warning that the stream still has a Prolog
+# `context` is written to `err` (upstream: `Sdprintf`, to `Serror`).
+"Release `s` after its close: `true` unless it is a static stream; a stream still held by Prolog is warned of (pl-stream.c)."
+function unallocStream(
+    s::IOSTREAM, err::Union{IOStream, IOBuffer, Base.TTY, Base.PipeEndpoint}
+)::Bool
+    s.context != 0 && print(err, "WARNING: unallocStream(): stream has context??\n")
+    return (s.flags & SIO_STATIC) == 0
+end
+unallocStream(s::IOSTREAM)::Bool = unallocStream(s, _std_io(Base.stderr, 2))
 
 # ORIGINAL: pl-stream.c's `Sreference` macro (pl-stream.h): no atomic increment (no threads).
 "Count one more reference to `s` (SWI-Stream.h)."
@@ -2437,3 +2506,96 @@ function Scontrol_pipe(h::Sjulia_io, action::Int, arg::Base.RefValue{Int64})::In
         return -1
     end
 end
+
+# ── STREAM2-D: the other half of the pipe functions, the file control function, the IRI open (pl-stream.c) ──
+
+# PORT: pl-stream.c Sread_pipe
+# DIVERGES: reads the Julia IO, where upstream reads the descriptor of the `FILE` of `popen`; as `read(2)` does it waits
+# for the first byte (or the end of the IO: 0) and then takes what is there, up to `size`, not `size` bytes as
+# `Sread_julia_io` does; an IO that was closed is a read of a closed descriptor (EBADF), -1 (the tty's read answers the
+# end of file, `Sread_tty`).
+"Read what a pipe holds, at most `size` bytes into `buf` at `from`: the count, 0 at its end, -1 on error (pl-stream.c)."
+function Sread_pipe(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int)::Int
+    io = h.io
+    isopen(io) || return -1                     # EBADF
+    size <= 0 && return 0
+    try
+        eof(io) && return 0
+        n = min(max(bytesavailable(io), 1), size)
+        return Int(readbytes!(io, view(buf, from:(from + n - 1)), n))
+    catch e
+        e isa Union{Base.IOError, ArgumentError, EOFError} || rethrow()
+        return -1
+    end
+end
+
+# PORT: pl-stream.c Swrite_pipe
+# DIVERGES: writes to the Julia IO (see `Sread_pipe`); an IO that was closed is a write to a closed descriptor (EBADF),
+# -1 (the tty's write takes every byte, `Swrite_tty`).
+"Write the `size` bytes of `buf` from `from` to a pipe: the count, or -1 on error (pl-stream.c)."
+function Swrite_pipe(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int)::Int
+    isopen(h.io) || return -1                   # EBADF
+    return Swrite_julia_io(h, buf, from, size)
+end
+
+# PORT: pl-stream.c Scontrol_file
+# DIVERGES: `arg` is a reference to what upstream's pointer receives (an `int64_t *` for SIO_GETSIZE, an `int *` for
+# SIO_GETFILENO), a reference for every action; the handle is a Julia IO, not a descriptor: the size of an `IOStream` is
+# `filesize` (upstream: `fstat`), any other IO has no size here (-1), and its descriptor is found as `Scontrol_pipe` finds
+# it (a buffer or a closed IO has none: -1).
+"A file's `control` function: 0, or -1 for an action it does not know or a size or descriptor it cannot give (pl-stream.c)."
+function Scontrol_file(h::Sjulia_io, action::Int, arg::Base.RefValue{Int64})::Int
+    if action == SIO_GETSIZE
+        io = h.io
+        io isa IOStream || return -1
+        try
+            arg[] = Int64(filesize(io))
+        catch e
+            e isa Union{Base.IOError, SystemError, ArgumentError} || rethrow()
+            return -1
+        end
+        return 0
+    elseif action == SIO_SETENCODING || action == SIO_FLUSHOUTPUT
+        return 0
+    elseif action == SIO_GETFILENO
+        return Scontrol_pipe(h, action, arg)
+    else
+        return -1
+    end
+end
+
+# ORIGINAL: the `iri_hook` Sopen_iri_or_file calls where no hook was given: pl-file.c's `iri_hook` calls the Prolog
+# `$iri`:iri_hook/4 of init.pl, which the kernel leaves to LB4 (src/os/pl-files.jl `_iri_hook_refused`); an IRI is refused by name.
+function _sopen_iri_refused(path::String, mname::Symbol)::Nothing
+    throw(NotPortedError{String}(path, "Sopen_iri_or_file: an IRI ($mname)", "LB4"))
+end
+
+# PORT: pl-stream.c Sopen_iri_or_file
+# DIVERGES: returns `(stream, errno)` as `Sopen_file` does; `iri_hook` is the function `(path, mname)` that opens the IRI
+# `path` for `mname` (`:read` or `:write`) and answers the stream or `nothing` (upstream's hook answers false, `errno` is
+# then left as 0 here); it is called through `Base.invokelatest` (a function of any type), and the one `Sopen_iri_or_file(path, how)`
+# passes refuses an IRI with a `NotPortedError`.
+"Open `path` as `how` says: through `iri_hook` if it is an IRI, else `Sopen_file`; the stream and 0, or `nothing` and the errno (pl-stream.c)."
+function Sopen_iri_or_file(
+    path::String, how::String, iri_hook::Function
+)::Tuple{Union{Nothing, IOSTREAM}, Int}
+    if file_name_is_iri(path) != 0
+        mname = !isempty(how) && how[1] == 'r' ? :read : :write
+        s = Base.invokelatest(iri_hook, path, mname)::Union{Nothing, IOSTREAM}
+        s === nothing && return (nothing, 0)
+        for m in chop(how; head=1, tail=0)
+            if m == 'b'
+                s.flags &= ~SIO_TEXT
+                s.encoding = ENC_OCTET
+                s.newline = SIO_NL_POSIX
+            elseif m == 'r'
+                s.flags &= ~SIO_RECORDPOS
+                s.position = nothing
+            end
+        end
+        return (s, 0)
+    end
+    return Sopen_file(path, how)
+end
+Sopen_iri_or_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, Int} =
+    Sopen_iri_or_file(path, how, _sopen_iri_refused)
