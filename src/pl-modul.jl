@@ -1383,7 +1383,7 @@ function atom_summary(name::T, maxlen::Int)::String where {T}
 end
 
 # PORT: pl-modul.c declareModule
-# DIVERGES: `class` and `super` are atoms (the one caller, `'$declare_module'/6`, gets them with `PL_get_atom_ex`); the module's file is the source file's INDEX (0: none); the
+# DIVERGES: `class` and `super` are atoms, or `nothing` for NULL_ATOM (`'$declare_module'/6` gets atoms with `PL_get_atom_ex`; pl-qlf.c `loadPart` passes NULL_ATOM for both and the module keeps its class and its supers); the module's file is the source file's INDEX (0: none); the
 # procedures are walked in the order of the module's table (Julia's), where upstream's follows its hash table (D-0149 item 1); the
 # procedures are abolished by `abolishProcedure!` (pl-proc.jl; PR1), as upstream's `abolishProcedure(proc, module)` (pl-modul.c:1338),
 # its result ignored there too; the warning `declare_module(M, abolish(PIs))` below names those that had clauses.
@@ -1395,14 +1395,16 @@ already loaded from another file is a `permission_error(redefine, module, name)`
 and the procedures it has are abolished; `super` becomes its one super module.
 """
 function declareModule(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, name::T, class::T, super::T,
-    sf::SourceFile{T}, line::Int, allow_newfile::Bool
+    gd::PL_global_data{T}, ld::PL_local_data{T}, name::T, class::Union{Nothing, T},
+    super::Union{Nothing, T}, sf::SourceFile{T}, line::Int, allow_newfile::Bool
 )::Bool where {T}
     module_ = lookupModule(gd, name)
     tmp = rdef = rtail = 0
     rc = true
 
-    module_.class = class
+    if class !== nothing                                # if ( class )
+        module_.class = class
+    end
 
     if !allow_newfile && module_.file != 0 && module_.file != sf.index
         obj = PL_new_term_ref(ld)
@@ -1446,7 +1448,9 @@ function declareModule(
         empty!(module_.public_)                             # clearHTableWP(module->public)
         empty!(module_.public_order)
     end
-    rc = setSuperModule(gd.modules, ld, module_, lookupModule(gd, super))
+    if super !== nothing                                # if ( super )
+        rc = setSuperModule(gd.modules, ld, module_, lookupModule(gd, super))
+    end
 
     if rdef != 0
         PL_unify_nil(ld, rtail) || return false
