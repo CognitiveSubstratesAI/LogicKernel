@@ -246,3 +246,19 @@ Design (verified against the reader code and the existing helpers `_qx_state/_qx
 - evidence/QLFB/qlfb5_rows.py: the 77 mutant rows (one `r(...)` call each), counted once per `old` by a script before the file was written, except QLFB5-X9 (re-counted needed; the text now carries its `# if ( super )` comment). NEXT AGENT: exec it, recount, write them into tools/mutants/QLFB.py as `dict(...)` rows (add `PR`, `M` constants; targets `TARGETS`, the two declareModule rows `TARGETS + [test_declare_destroy_swipl.jl]`), delete the helper file in that commit. tools/mutants/MOD5b2.py was re-checked: its 36 `old` strings each occur once after the declareModule change, nothing to repair.
 ## LEFT: (1) commit the test edits; (2) the rows into QLFB.py (commit); (3) tests owed before their rows can exist: the owner file and source location of the include fact (clause_property), runInitialization and endConsult at the X of a part (an `initialization(G)` in a loaded file), the restore of styleCheck and the access level, PATH_ISDIR in loadWicFd (a home that differs from the saved path), the `O` record; (4) the gate steps of QLFB5b above, in that order, then `tools/pkgtest_way.sh test/core_lang/test_qlfb.jl`.
 ## Risks (first run): `_q5_dictwords` reads the dict args at `gstack[f+1..]` as `_qx_dict` does; `m.class`/`m.supers` default values (QLFB5-P1 expects a default super that the clear removes); `$run_initialization/2` and `'$included'/4` on the booted database; `flags == LK.PROC_WEAK` compares UInt32. Daemon status: this agent used none; no daemon was started or stopped.
+
+# QLFB5d piece (edit-only, nothing was run, nothing pushed): the mutant rows are in tools/mutants/QLFB.py
+## Committed on wip/qlfb (tip after this note: see git log)
+- 43e10b51e the QLFB5c test edits (P_AUTOLOAD in the flags `defn`, marker 0x55 after the Q and M rows) and the QLFB5c state section.
+- 0b0f05ed5 tools/mutants/QLFB.py: constants `PR = "src/pl-proc.jl"` and `M = "src/pl-modul.jl"`; 77 rows QLFB5-* appended (the commit subject says 75: 77 is right); declareModule rows X8, X9 take
+  `TARGETS + [test_declare_destroy_swipl.jl]`; X1-X7 are in PR. Old row QLFB-LI2 deleted (its `old` was the NotPortedError branch the non-skip loadInclude replaced: count 0); QLFB5-N1 replaces it.
+  Recount by `python3 -I` (exec of QLFB.py, count of each `old` in its file): 235 rows, 235 unique ids, every `old` exactly once, X9 included. evidence/QLFB/qlfb5_rows.py is deleted.
+  Equivalent rows carry a reason: QLFB5-T7 (every caller passes a fresh term reference), QLFB5-E1 (qlfSaveFileHash, no caller before the save side), QLFB5-E2 (atomFileContentHash blob guard).
+## Written / left
+- Written: the load-side tests (8f30dc771, 43e10b51e) and the rows above. Nothing of QLFB5 has been run: first-run risks are those of the QLFB5b and QLFB5c sections.
+- Left (a) tests owed before their rows can exist: the owner file and source location of the include fact (clause_property; a row on the `owner`/`loc` arguments of assert_term!),
+  runInitialization and endConsult at the X of a part (an `initialization(G)` in a loaded file), the restore of styleCheck and the access level, PATH_ISDIR in loadWicFd (a home that differs from the saved path), the `O` record.
+  (b) the pending `loadPredicate` placeholder (a `P` record in a state file still stops); the save side listed in the QLFB5 section.
+## Gate order (nothing done yet): `warm.sh fmt`, `warm.sh check` (includes the Pkg.test-way run), test_qlfb.jl and test_qlf_swipl.jl on all three term types, test/test_type_discipline.jl,
+`tools/pkgtest_way.sh test/core_lang/test_qlfb.jl` (one file at a time), push `mutants/QLFB` at the WIP SHA, branch-gate, the term-scan grep (D-0164) over diff and message, then `gate/qlfb` and `mutants/QLFB` at the SAME SHA.
+Daemon status: this agent used none; no daemon was started or stopped.
