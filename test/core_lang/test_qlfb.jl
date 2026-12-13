@@ -592,3 +592,392 @@ end
         @test LK.PL_unify_uint64(ld, got[1][3], UInt64(0))
     end
 end
+
+# ---- QLFB4-2/3, the XR reader of the state file and `$qlf_module` (pl-qlf.c:349-417, 526-570, 710-905, 1936-1952, 2155-2227, 3410-3497) ------
+# Every stream is built by hand from QLF2A's writers; the expected values are the C text's at the pin 18168e62 (a comment per row names the
+# line's logic). An atom entry is XR_ATOM then `qlfPutString` (getAtom reads the length with qlfGetInt64, then the bytes).
+
+"The bytes `f(w)` writes."
+_qx_bytes(f) = _qb_written(f)[2]
+
+"The XR entry XR_ATOM of `name`."
+_qx_atom(name::String) = _qx_bytes(w -> (LK.Sputc(LK.XR_ATOM, w); LK.qlfPutString(name, LK.STR_NOLEN, w)))
+
+"The XR entry XR_REF to `id` (qlfPutUInt32)."
+_qx_ref(id::Integer) = _qx_bytes(w -> (LK.Sputc(LK.XR_REF, w); LK.qlfPutUInt32(UInt32(id), w)))
+
+"A byte vector of the codes `cs` (Int or Char)."
+_qx_code(cs...) = UInt8[UInt8(c) for c in cs]
+
+"A state of `_R` reading `bytes`, with a load state that moved nothing and a fresh XR table."
+function _qx_state(bytes::Vector{UInt8}; version::Int=72)
+    st = LK.wic_state{_R}()
+    st.wicFd = _qb_in(bytes)
+    st.saved_version = version
+    st.wicFile = "x.qlf"
+    st.load_state = LK.qlf_state{_R}("", "", false, nothing, nothing)
+    LK.pushXrIdTable(st)
+    return st
+end
+
+"The text of the atom word `w`."
+_qx_text(ld, w) = String(LK.sym_text(LK._atom_value(ld, w)))
+
+"A term reference holding the word `w`."
+function _qx_slot(ld, w)
+    r = LK.PL_new_term_ref(ld)
+    ld.slots[r + 1] = w
+    return r
+end
+
+"The message of the exception `f()` throws."
+function _qx_msg(f)
+    try
+        f()
+    catch e
+        return sprint(showerror, e)
+    end
+    return ""
+end
+
+@testset "pushXrIdTable / storeXrId / lookupXrId / popXrIdTable (pl-qlf.c:349-417): ids 1..7 in the preallocated block, then doubling blocks" begin
+    st = LK.wic_state{_R}()
+    LK.pushXrIdTable(st)
+    t1 = st.XR
+    @test t1.id == 0 && t1.previous === nothing
+    for id in (1, 2, 3, 4, 7, 8, 15, 16, 40)           # the borders: MSB(id) = 0, 1, 1, 2, 2, 3, 3, 4, 5
+        LK.storeXrId(st, UInt32(id), UInt64(1000 + id))
+    end
+    for id in (1, 2, 3, 4, 7, 8, 15, 16, 40)
+        @test LK.lookupXrId(st, UInt32(id)) == UInt64(1000 + id)
+    end
+    @test t1.blocks[4] !== nothing && length(t1.blocks[4]) == 8      # block 3 holds the ids 8..15
+    @test t1.blocks[5] !== nothing && length(t1.blocks[5]) == 16
+    @test t1.blocks[6] !== nothing && length(t1.blocks[6]) == 32
+    @test t1.blocks[7] === nothing                      # nothing above 40 was stored: the block is not made
+    # a second table is pushed above the first, its ids are its own; the pop makes the first the table again
+    LK.pushXrIdTable(st)
+    t2 = st.XR
+    @test t2 !== t1 && t2.previous === t1 && t2.id == 0
+    LK.storeXrId(st, UInt32(1), UInt64(5))
+    @test LK.lookupXrId(st, UInt32(1)) == UInt64(5)
+    LK.popXrIdTable(st)
+    @test st.XR === t1 && LK.lookupXrId(st, UInt32(1)) == UInt64(1001)
+    LK.popXrIdTable(st)
+    @test st.XR === nothing
+end
+
+@testset "_xr_ptr2word / _xr_word2ptr: a pointer is its key, NULL the word 0, the object comes back" begin
+    st = LK.wic_state{_R}()
+    LK.pushXrIdTable(st)
+    @test LK._xr_ptr2word(st, nothing) == UInt64(0)
+    @test LK._xr_word2ptr(st, UInt64(0)) === nothing
+    p = Ref(1)
+    w = LK._xr_ptr2word(st, p)
+    @test w != 0 && (w & 3) == 0                        # not a constant word (savedXRConstant's `w & 3 != 0`)
+    @test LK._xr_word2ptr(st, w) === p
+    @test LK._xr_ptr2word(st, p) == w                   # the same object, the same word
+    @test LK._xr_ptr2word(st, Ref(1)) != w              # another object, another word
+    @test_throws KeyError LK._xr_word2ptr(st, w + 4)    # a word no entry made
+end
+
+@testset "qlfLoadError (pl-qlf.c:426-434): `File: QLF format error at index = N` and the load ends" begin
+    st = _qx_state(UInt8[1, 2, 3])
+    LK.Sgetc(st.wicFd)
+    LK.Sgetc(st.wicFd)
+    @test_throws Exception LK.qlfLoadError(st)
+    msg = _qx_msg(() -> LK.qlfLoadError(st))
+    @test occursin("x.qlf: QLF format error at index = 2", msg)       # Stell after two bytes
+end
+
+@testset "getAtom / _qlf_record_atom! (pl-qlf.c:525-559): the length, the bytes, the text atom; its symbol is recorded" begin
+    gd, ld = _qb_db(_R)
+    s = _qb_in(_qx_bytes(w -> LK.qlfPutString("hello", LK.STR_NOLEN, w)))
+    w = LK.getAtom(ld, s, nothing)
+    @test w == LK.lookupAtom(ld.atoms, Vector{UInt8}(codeunits("hello")))       # one atom per text
+    @test _qx_text(ld, w) == "hello"                    # the symbol was recorded for readers
+    # the same text again: the same word
+    s = _qb_in(_qx_bytes(w -> LK.qlfPutString("hello", LK.STR_NOLEN, w)))
+    @test LK.getAtom(ld, s, nothing) == w
+    # a text with the character 0 is an atom of the table with no symbol (`AtomNotRepresentableError` to a reader)
+    z = _qb_in(_qx_bytes(w -> LK.qlfPutString(UInt8[0x61, 0x00, 0x62], UInt(3), w)))
+    wz = LK.getAtom(ld, z, nothing)
+    @test LK.atomSymbol(ld.atom_symbols, LK.indexAtom(wz)) === nothing
+    @test wz == LK.lookupAtom(ld.atoms, UInt8[0x61, 0x00, 0x62], 3)
+    # the empty atom
+    e = _qb_in(_qx_bytes(w -> LK.qlfPutString("", LK.STR_NOLEN, w)))
+    @test _qx_text(ld, LK.getAtom(ld, e, nothing)) == ""
+    # a stream that ends before its `len` bytes: fatalError "Unexpected EOF on intermediate code file at offset N"
+    short = _qb_in(_qx_bytes(w -> (LK.qlfPutInt64(Int64(5), w); LK.Sputc(Int('a'), w))))
+    @test occursin("Unexpected EOF on intermediate code file at offset", _qx_msg(() -> LK.getAtom(ld, short, nothing)))
+    # a blob type: the atom is of that type, not the text atom (the same bytes, another atom)
+    b = _qb_in(_qx_bytes(w -> LK.qlfPutString("hello", LK.STR_NOLEN, w)))
+    wb = LK.getAtom(ld, b, LK.ucs_atom)
+    @test wb != w && LK.atomValue(ld.atoms, wb).type === LK.ucs_atom
+end
+
+@testset "getBlobType (pl-qlf.c:562-570): the registered type of that name, NULL otherwise" begin
+    gd, ld = _qb_db(_R)
+    s = _qb_in(_qx_bytes(w -> LK.qlfPutString("text", LK.STR_NOLEN, w)))
+    @test LK.getBlobType(ld, s) === LK.text_atom
+    s = _qb_in(_qx_bytes(w -> LK.qlfPutString("no_such_blob_type", LK.STR_NOLEN, w)))
+    @test LK.getBlobType(ld, s) === nothing
+    s = _qb_in(UInt8[])                                  # no string at all: fatalError "Invalid blob type in QLF"
+    @test occursin("Invalid blob type in QLF", _qx_msg(() -> LK.getBlobType(ld, s)))
+end
+
+@testset "loadXR / loadXRc (pl-qlf.c:710-889): the entries, the ids they take, XR_REF" begin
+    gd, ld = _qb_db(_R)
+    # XR_ATOM takes the id 1; XR_REF 1 answers the same word with no new id
+    st = _qx_state(vcat(_qx_atom("ab"), _qx_ref(1)))
+    w = LK.loadXR(ld, st)
+    @test _qx_text(ld, w) == "ab" && st.XR.id == 1 && LK.lookupXrId(st, UInt32(1)) == w
+    @test LK.loadXR(ld, st) == w && st.XR.id == 1
+    # nine atoms: the ids 1..9 cross the preallocated blocks and the block of 8 (the first doubling block above them)
+    names = ["a$i" for i in 1:9]
+    st = _qx_state(vcat((_qx_atom(n) for n in names)..., (_qx_ref(i) for i in 1:9)...))
+    ws = [LK.loadXR(ld, st) for _ in 1:9]
+    @test st.XR.id == 9 && [_qx_text(ld, x) for x in ws] == names
+    @test [LK.loadXR(ld, st) for _ in 1:9] == ws
+    # XR_NIL and XR_CONS are the built-in words and take no id
+    st = _qx_state(vcat(_qx_code(LK.XR_NIL, LK.XR_CONS), _qx_atom("q"), _qx_ref(1)))
+    @test LK.loadXR(ld, st) == LK._atom_word!(ld, LK.mk_nil(_R))
+    @test LK.loadXR(ld, st) == LK._atom_word!(ld, LK.mk_sym(_R, LK.LIST_CONS_NAME))
+    @test st.XR.id == 0
+    wq = LK.loadXR(ld, st)
+    @test st.XR.id == 1 && LK.loadXR(ld, st) == wq
+    # XR_NULL is the word 0, no id
+    st = _qx_state(_qx_code(LK.XR_NULL))
+    @test LK.loadXR(ld, st) == UInt64(0) && st.XR.id == 0
+    # XR_INT: the zig-zag number as a Prolog integer (small: tagged; 2^62: not), no id
+    st = _qx_state(vcat(_qx_code(LK.XR_INT), _qx_bytes(w -> LK.qlfPutInt64(Int64(-5), w)),
+        _qx_code(LK.XR_INT), _qx_bytes(w -> LK.qlfPutInt64(Int64(1) << 62, w))))
+    @test LK.PL_get_int64(ld, _qx_slot(ld, LK.loadXR(ld, st))) == -5
+    @test LK.PL_get_int64(ld, _qx_slot(ld, LK.loadXR(ld, st))) == Int64(1) << 62
+    @test st.XR.id == 0
+    # XR_FLOAT: eight bytes, least significant first; a NaN of any payload is the canonical NaN (put_double)
+    st = _qx_state(vcat(_qx_code(LK.XR_FLOAT), _qx_bytes(w -> LK.qlfPutDouble(2.5, w)),
+        _qx_code(LK.XR_FLOAT), _qx_bytes(w -> LK.qlfPutDouble(reinterpret(Float64, 0x7ff8000000000001), w))))
+    @test LK.PL_get_float_ex(ld, _qx_slot(ld, LK.loadXR(ld, st))) == 2.5
+    @test isnan(LK.PL_get_float_ex(ld, _qx_slot(ld, LK.loadXR(ld, st))))
+    # XR_STRING: the length and the bytes as a Prolog string; XR_STRING_UTF8: a count of code points
+    st = _qx_state(vcat(_qx_code(LK.XR_STRING), _qx_bytes(w -> LK.qlfPutString("abc", LK.STR_NOLEN, w)),
+        _qx_code(LK.XR_STRING_UTF8), _qx_bytes(w -> LK.qlfPutStringW(UInt32[0x20ac, 0x61], UInt(2), w))))
+    @test LK.PL_get_string(ld, _qx_slot(ld, LK.loadXR(ld, st))) == codeunits("abc")
+    @test String(LK.PL_get_string(ld, _qx_slot(ld, LK.loadXR(ld, st)))) == "€a"
+    # XR_FUNCTOR takes its id BEFORE its name's entry: the functor is 1, the atom 2
+    st = _qx_state(vcat(_qx_code(LK.XR_FUNCTOR), _qx_atom("foo"), _qx_bytes(w -> LK.qlfPutInt64(Int64(2), w)),
+        _qx_ref(1), _qx_ref(2)))
+    f = LK.loadXR(ld, st)
+    @test _qx_text(ld, LK.nameFunctor(ld.functors, f)) == "foo" && LK.arityFunctor(ld.functors, f) == 2
+    @test LK.lookupXrId(st, UInt32(1)) == f && st.XR.id == 2
+    @test LK.loadXR(ld, st) == f
+    @test _qx_text(ld, LK.loadXR(ld, st)) == "foo"
+    # XR_MODULE: the module of that name (an entry of the table of the database), a pointer word
+    st = _qx_state(vcat(_qx_code(LK.XR_MODULE), _qx_atom("qmod")))
+    wm = LK.loadXR(ld, st)
+    @test LK._xr_word2ptr(st, wm) === LK.lookupModule(LK._query_gd(ld), LK.mk_sym(_R, :qmod))
+    # XR_PRED: functor, then module; the procedure foo/2 of that module
+    st = _qx_state(vcat(_qx_code(LK.XR_PRED, LK.XR_FUNCTOR), _qx_atom("foo"), _qx_bytes(w -> LK.qlfPutInt64(Int64(2), w)),
+        _qx_code(LK.XR_MODULE), _qx_atom("qmod")))
+    wp = LK.loadXR(ld, st)
+    m = LK.lookupModule(LK._query_gd(ld), LK.mk_sym(_R, :qmod))
+    @test LK._xr_word2ptr(st, wp) === LK.lookupProcedure(LK.mk_sym(_R, :foo), 2, m)
+    @test st.XR.id == 5                                     # pred 1, functor 2, atom foo 3, module 4, atom qmod 5
+end
+
+@testset "loadXRc XR_FILE (pl-qlf.c:853-885): 'u' 's' 'U' 'S' a source file, '-' none; the first sight sets mtime, system, isfile" begin
+    gd, ld = _qb_db(_R)
+    file(c, name, time) = vcat(_qx_code(LK.XR_FILE, c), _qx_atom(name), _qx_bytes(w -> LK.qlfPutDouble(time, w)))
+    st = _qx_state(vcat(file('u', "/q/u.pl", 11.5), file('s', "/q/s.pl", 12.5), file('U', "/q/U.pl", 13.5),
+        file('S', "/q/S.pl", 14.5), file('s', "/q/u.pl", 99.0), _qx_code(LK.XR_FILE, '-')))
+    sfs = [LK._xr_word2ptr(st, LK.loadXR(ld, st)) for _ in 1:4]
+    # (system, isfile) = (c is s or S, c is s or u): the C text's two `!!(...)`
+    @test [(sf.system, sf.isfile) for sf in sfs] == [(false, true), (true, true), (false, false), (true, false)]
+    @test [sf.mtime for sf in sfs] == [11.5, 12.5, 13.5, 14.5]
+    @test [sf.count for sf in sfs] == [1, 1, 1, 1]
+    # the file seen again: the same SourceFile, the count one more, the first mtime kept (it is no longer 0.0)
+    again = LK._xr_word2ptr(st, LK.loadXR(ld, st))
+    @test again === sfs[1] && again.count == 2 && again.mtime == 11.5 && again.system == false
+    # '-' is no file: the word 0
+    @test LK.loadXR(ld, st) == UInt64(0)
+    # any other byte: fatalError "Illegal XR file index N: c"
+    st = _qx_state(_qx_code(LK.XR_FILE, 'z'))
+    @test occursin("Illegal XR file index 1: z", _qx_msg(() -> LK.loadXR(ld, st)))
+end
+
+@testset "loadXRc errors (pl-qlf.c:884-889): an unknown code, `Illegal XR entry at index N: code`" begin
+    gd, ld = _qb_db(_R)
+    st = _qx_state(_qx_code(99))
+    @test _qx_msg(() -> LK.loadXR(ld, st)) == "Illegal XR entry at index 0: 99"
+    st = _qx_state(_qx_code(LK.XR_NULL + 1))                # the first code past the table
+    @test occursin("Illegal XR entry at index 0: 15", _qx_msg(() -> LK.loadXR(ld, st)))
+end
+
+@testset "XR_BLOB_TYPE / XR_BLOB / getBlob (pl-qlf.c:890-907): the type is an entry, the blob its data" begin
+    gd, ld = _qb_db(_R)
+    # a blob of the text type: getAtom with that type, the same atom as the text atom of the bytes
+    st = _qx_state(vcat(_qx_code(LK.XR_BLOB_TYPE), _qx_bytes(w -> LK.qlfPutString("text", LK.STR_NOLEN, w)),
+        _qx_code(LK.XR_BLOB), _qx_ref(1), _qx_bytes(w -> LK.qlfPutString("xyz", LK.STR_NOLEN, w))))
+    wt = LK.loadXR(ld, st)
+    @test LK._xr_word2ptr(st, wt) === LK.text_atom
+    wb = LK.loadXR(ld, st)
+    @test wb == LK.lookupAtom(ld.atoms, Vector{UInt8}(codeunits("xyz"))) && st.XR.id == 2
+    # a wide text blob: loadUCSAtom is qlfGetStringW then lookupUCSAtom
+    ucs = LK.lookupUCSAtom(ld.atoms, UInt32[0x20ac, 0x42])       # registers the type
+    st = _qx_state(vcat(_qx_code(LK.XR_BLOB_TYPE), _qx_bytes(w -> LK.qlfPutString("ucs_text", LK.STR_NOLEN, w)),
+        _qx_code(LK.XR_BLOB), _qx_ref(1), _qx_bytes(w -> LK.qlfPutStringW(UInt32[0x20ac, 0x42], UInt(2), w))))
+    @test LK._xr_word2ptr(st, LK.loadXR(ld, st)) === LK.ucs_atom
+    @test LK.loadXR(ld, st) == ucs
+    # a blob type nobody registered is the NULL type (the word 0): a Julia error where upstream dereferences NULL
+    st = _qx_state(vcat(_qx_code(LK.XR_BLOB_TYPE), _qx_bytes(w -> LK.qlfPutString("no_such_blob_type", LK.STR_NOLEN, w)),
+        _qx_code(LK.XR_BLOB), _qx_ref(1)))
+    @test LK.loadXR(ld, st) == UInt64(0)
+    @test occursin("QLF blob of an unknown type", _qx_msg(() -> LK.loadXR(ld, st)))
+end
+
+@testset "qlfLoadSource (pl-qlf.c:1936-1952): name, hash (since 72), mtime, type -> (name, mtime, system, isfile)" begin
+    gd, ld = _qb_db(_R)
+    src(c; hash=true) = vcat(_qx_bytes(w -> LK.qlfPutString("/s/x.pl", LK.STR_NOLEN, w)),
+        hash ? _qx_bytes(w -> LK.qlfPutInt64(Int64(77), w)) : UInt8[],
+        _qx_bytes(w -> LK.qlfPutDouble(12.5, w)), _qx_code(c), _qx_code(0x55))
+    for (c, sys, isf) in (('s', true, true), ('S', true, false), ('u', false, true), ('U', false, false))
+        st = _qx_state(src(c))
+        name, time, system, isfile = LK.qlfLoadSource(ld, st)
+        @test String(LK.sym_text(name)) == "/s/x.pl" && time == 12.5 && system == sys && isfile == isf
+        @test LK.Sgetc(st.wicFd) == 0x55                    # exactly the entry was read
+    end
+    st = _qx_state(src('u'; hash=false); version=71)         # before version 72 no hash follows the name
+    name, time, system, isfile = LK.qlfLoadSource(ld, st)
+    @test time == 12.5 && !system && isfile && LK.Sgetc(st.wicFd) == 0x55
+end
+
+@testset "loadInclude / qlfLoadIncludes (pl-qlf.c:2155-2227): an include entry is read whole; 'Q' ends the run" begin
+    gd, ld = _qb_db(_R)
+    s(x) = _qx_bytes(w -> LK.qlfPutString(x, LK.STR_NOLEN, w))
+    # version >= 70: file, hash, owner, path, line (int), time
+    new = vcat(s("/s/f.pl"), _qx_bytes(w -> LK.qlfPutInt64(Int64(5), w)), s("/s/o.pl"), s("/s/p.pl"),
+        _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)), _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
+    st = _qx_state(vcat(new, _qx_code(0x55)))
+    @test LK.loadInclude(ld, st, true)
+    @test LK.Sgetc(st.wicFd) == 0x55
+    # version 68: owner, path, line, file are XR entries, the line between the path and the file
+    old = vcat(_qx_atom("o"), _qx_atom("p"), _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)), _qx_atom("f"),
+        _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
+    st = _qx_state(vcat(old, _qx_code(0x55)); version=68)
+    @test LK.loadInclude(ld, st, true)
+    @test LK.Sgetc(st.wicFd) == 0x55 && st.XR.id == 3
+    # without skip the `'$included'/4` fact is asserted upstream; that branch raises NotPortedError here
+    st = _qx_state(new)
+    @test_throws LK.NotPortedError LK.loadInclude(ld, st, false)
+    # qlfLoadIncludes: 'L' and 'I' entries until 'Q'; with nothing before 'Q' it stops at once
+    st = _qx_state(vcat(_qx_code('L'), new, _qx_code('L'), new, _qx_code('Q', 0x55)))
+    @test LK.qlfLoadIncludes(ld, st, true) === nothing
+    @test LK.Sgetc(st.wicFd) == 0x55
+    st = _qx_state(vcat(_qx_code('Q', 0x55)))
+    LK.qlfLoadIncludes(ld, st, true)
+    @test LK.Sgetc(st.wicFd) == 0x55
+    st = _qx_state(vcat(_qx_code('I'), old, _qx_code('Q', 0x55)); version=68)
+    LK.qlfLoadIncludes(ld, st, true)
+    @test LK.Sgetc(st.wicFd) == 0x55
+    # any other byte is qlfLoadError
+    st = _qx_state(_qx_code('Z'))
+    @test occursin("QLF format error at index = 1", _qx_msg(() -> LK.qlfLoadIncludes(ld, st, true)))
+end
+
+"The values of the dict term reference `t`, by key text: a term reference of each value (pl-dict.c layout: tag, then value and key pairs)."
+function _qx_dict(ld, t::Int)
+    _, w, _ = LK._deref_loc(ld, -(t + 1))
+    f = LK.valPtr(w)
+    n = LK.arityFunctor(ld.functors, ld.gstack[f]) ÷ 2
+    d = Dict{String, Int}()
+    for i in 0:(n - 1)
+        r = LK.PL_new_term_ref(ld)
+        ld.slots[r + 1] = ld.gstack[f + 2 + 2i]
+        d[String(LK.sym_text(LK._atom_value(ld, ld.gstack[f + 3 + 2i])))] = r
+    end
+    return d, ld.gstack[f + 1]
+end
+
+"The `Name/Arity` of each element of the list `l`."
+function _qx_pis(ld, l::Int)
+    out = Tuple{String, String, Int}[]
+    h = LK.PL_new_term_ref(ld)
+    a = LK.PL_new_term_ref(ld)
+    t = LK.PL_copy_term_ref(ld, l)
+    while LK.PL_get_list(ld, t, h, t)
+        name, arity = LK.PL_get_name_arity(ld, h)
+        LK._PL_get_arg(ld, 1, h, a)
+        n = String(LK.sym_text(LK.PL_get_atom(ld, a)))
+        LK._PL_get_arg(ld, 2, h, a)
+        push!(out, (String(LK.sym_text(name)), n, LK.PL_get_int64(ld, a)))
+    end
+    return out
+end
+
+@testset "qlfModuleInfo / qlfInfo Q_MODULE / `\$qlf_module` (pl-qlf.c:3410-3497, 3532-3631, 3725): the module header as a dict" begin
+    gd, ld = _qb_db(_R)
+    ent(arity::Int; name) = vcat(_qx_code('E', LK.XR_FUNCTOR), _qx_atom(name),
+        _qx_bytes(w -> LK.qlfPutInt64(Int64(arity), w)))
+    # 'Q' ends the (here no) includes; 'M', the name, '-' no source, class, a super, two exports, 'X'
+    body = vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('-', 'C'), _qx_atom("system"),
+        _qx_code('S'), _qx_atom("sup"), ent(2; name="foo"), ent(3; name="bar"), _qx_code('X', 0x55))
+    st = _qx_state(body)
+    m = LK.PL_new_term_ref(ld)
+    @test LK.qlfModuleInfo(ld, st, m)
+    d, tag = _qx_dict(ld, m)
+    @test Set(keys(d)) == Set(["module", "class", "exports"])          # no source: dlen 3, no `file` key
+    @test tag == LK._atom_word!(ld, LK.mk_sym(_R, Symbol("#")))        # ATOM_dyndict is the text `#`
+    @test String(LK.sym_text(LK.PL_get_atom(ld, d["module"]))) == "mm"
+    @test String(LK.sym_text(LK.PL_get_atom(ld, d["class"]))) == "system"
+    @test _qx_pis(ld, d["exports"]) == [("/", "foo", 2), ("/", "bar", 3)]
+    @test LK.Sgetc(st.wicFd) == 0x55                                    # read up to and with the 'X'
+    # a source ('F': name, hash, mtime, type, then the line) adds `file`; class and exports absent: an unbound class, `[]` exports
+    src = vcat(_qx_bytes(w -> LK.qlfPutString("/s/m.pl", LK.STR_NOLEN, w)), _qx_bytes(w -> LK.qlfPutInt64(Int64(9), w)),
+        _qx_bytes(w -> LK.qlfPutDouble(3.5, w)), _qx_code('s'), _qx_bytes(w -> LK.qlfPutInt32(Int32(7), w)))
+    st = _qx_state(vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('F'), src, _qx_code('X')))
+    m = LK.PL_new_term_ref(ld)
+    @test LK.qlfModuleInfo(ld, st, m)
+    d, _ = _qx_dict(ld, m)
+    @test Set(keys(d)) == Set(["module", "class", "exports", "file"])
+    @test String(LK.sym_text(LK.PL_get_atom(ld, d["file"]))) == "/s/m.pl"
+    @test LK.PL_is_variable(ld, d["class"]) && _qx_pis(ld, d["exports"]) == Tuple{String, String, Int}[]
+    # includes before the module are skipped: 'L' entries, then 'Q'
+    inc = vcat(_qx_bytes(w -> LK.qlfPutString("/s/f.pl", LK.STR_NOLEN, w)), _qx_bytes(w -> LK.qlfPutInt64(Int64(5), w)),
+        _qx_bytes(w -> LK.qlfPutString("/s/o.pl", LK.STR_NOLEN, w)), _qx_bytes(w -> LK.qlfPutString("/s/p.pl", LK.STR_NOLEN, w)),
+        _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)), _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
+    st = _qx_state(vcat(_qx_code('L'), inc, _qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('-', 'X')))
+    @test LK.qlfModuleInfo(ld, st, LK.PL_new_term_ref(ld))
+    # 'F' where 'M' belongs: the file defines no module, the answer false (silently)
+    st = _qx_state(_qx_code('Q', 'F'))
+    @test !LK.qlfModuleInfo(ld, st, LK.PL_new_term_ref(ld))
+    # an unbound `minfo` that is already bound to something else: the dict does not unify, false
+    st = _qx_state(vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('-', 'X')))
+    bound = LK.PL_new_term_ref(ld)
+    LK.PL_put_atom(ld, bound, LK.mk_sym(_R, :nodict))
+    @test !LK.qlfModuleInfo(ld, st, bound)
+    # a byte that is neither 'M' nor 'F', a source that is neither '-' nor 'F', a property that is none: qlfLoadError
+    for bad in (_qx_code('Q', 'Z'), vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('Z')),
+        vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('-', 'Z')))
+        st = _qx_state(bad)
+        @test occursin("QLF format error", _qx_msg(() -> LK.qlfModuleInfo(ld, st, LK.PL_new_term_ref(ld))))
+    end
+    # through qlfInfo with Q_MODULE: the header is checked, the saved path read, the XR table pushed and popped, the stream closed
+    mktempdir() do d0
+        dir = realpath(d0)
+        file = joinpath(dir, "m.qlf")
+        write(file, vcat(_QB_MAGIC, _qx_bytes(w -> LK.qlfPutString(file, LK.STR_NOLEN, w)), body))
+        mi = LK.PL_new_term_ref(ld)
+        @test LK.qlfInfo(ld, file, 0, 0, 0, 0, 0, 0, Int(LK.Q_MODULE), mi)
+        d, _ = _qx_dict(ld, mi)
+        @test Set(keys(d)) == Set(["module", "class", "exports"])
+        @test String(LK.sym_text(LK.PL_get_atom(ld, d["module"]))) == "mm"
+        # a file with a source and no module: false
+        write(file, vcat(_QB_MAGIC, _qx_bytes(w -> LK.qlfPutString(file, LK.STR_NOLEN, w)), _qx_code('Q', 'F')))
+        @test !LK.qlfInfo(ld, file, 0, 0, 0, 0, 0, 0, Int(LK.Q_MODULE), LK.PL_new_term_ref(ld))
+        # not a QLF file: false, an exception
+        write(file, codeunits("not a qlf file\n"))
+        @test !LK.qlfInfo(ld, file, 0, 0, 0, 0, 0, 0, Int(LK.Q_MODULE), LK.PL_new_term_ref(ld))
+        LK.PL_clear_exception(ld)
+    end
+end

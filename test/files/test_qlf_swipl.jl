@@ -718,7 +718,7 @@ function _ql_hash(gd, ld, path::String)
     return r
 end
 
-@testset "the eight shells and four NULL-state predicates take the no-state branch, `\$file_hash`, `\$qlf_versions`, `\$qlf_is_compatible` and `\$qlf_sources` run; the six others are refused by name" begin
+@testset "the eight shells and four NULL-state predicates take the no-state branch, `\$file_hash`, `\$qlf_versions`, `\$qlf_is_compatible`, `\$qlf_sources` and `\$qlf_module` run; the five others are refused by name" begin
     # UNVERIFIED on the kernel: gate decides
     tbl = LK.PL_predicates_from_wic
     @test length(tbl) == 22
@@ -732,10 +732,10 @@ end
     # QLF1B: real predicates (the content hash and the header need no state)
     real = [
         ("\$file_hash", 2), ("\$qlf_versions", 6), ("\$qlf_is_compatible", 1),
-        ("\$qlf_sources", 2)
+        ("\$qlf_sources", 2), ("\$qlf_module", 2)
     ]
     refused = [
-        ("\$qlf_module", 2), ("\$qlf_load", 2),
+        ("\$qlf_load", 2),
         ("\$qlf_current_source", 1), ("\$qlf_dependency", 1),
         ("\$qlf_open", 1), ("\$open_wic", 2)
     ]
@@ -912,6 +912,45 @@ end
         @test _ql_goal(gd, ld, "\$qlf_sources", _QL[_qls(bad), mk_var(_QL, LK.fresh_var_keys!(1))])[1] === :exception
         @test _ql_goal(gd, ld, "\$qlf_sources", _QL[_qls(joinpath(d, "none.qlf")), mk_var(_QL, LK.fresh_var_keys!(1))])[1] === :exception
         @test _ql_call(gd, ld, "\$qlf_sources", _QL[mk_var(_QL, LK.fresh_var_keys!(1)), mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
+    end
+    # QLFB: '$qlf_module'/2 (pl-qlf.c:3725-3733, 3410-3497) on a hand-made module file: the header, the saved path, then the body
+    # 'Q' (no includes), 'M', the module name as an XR atom, '-' (no source), 'X' (no properties). The statuses are the C text's: a module
+    # file answers true, a file whose first entry is a source ('F') defines no module and fails, a file that is no QLF file and a missing
+    # file raise. The live swipl answer on the same bytes is owed (a probe by the dispatcher: this edit step could not run swipl).
+    mktempdir() do d0
+        d = realpath(d0)
+        header = vcat(
+            codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+        )
+        function qm_file(name::String, body::Function)
+            f = joinpath(d, name)
+            bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+            sizep = Ref(0)
+            w = LK.Sopenmem(bufp, sizep, "w")
+            for b in header
+                LK.Sputc(Int(b), w)
+            end
+            LK.qlfPutString(f, LK.STR_NOLEN, w)
+            body(w)
+            LK.Sclose(w)
+            write(f, bufp[][1:sizep[]])
+            return f
+        end
+        good = qm_file("mod.qlf", w -> begin
+            LK.Sputc(Int('Q'), w)
+            LK.Sputc(Int('M'), w)
+            LK.Sputc(LK.XR_ATOM, w)
+            LK.qlfPutString("mm", LK.STR_NOLEN, w)
+            LK.Sputc(Int('-'), w)
+            LK.Sputc(Int('X'), w)
+        end)
+        @test _ql_call(gd, ld, "\$qlf_module", _QL[_qls(good), mk_var(_QL, LK.fresh_var_keys!(1))]) === :ok
+        srcfile = qm_file("src2.qlf", w -> (LK.Sputc(Int('Q'), w); LK.Sputc(Int('F'), w)))
+        @test _ql_call(gd, ld, "\$qlf_module", _QL[_qls(srcfile), mk_var(_QL, LK.fresh_var_keys!(1))]) === :fail
+        bad = joinpath(d, "bad2.qlf")
+        write(bad, codeunits("not a qlf file\n"))
+        @test _ql_call(gd, ld, "\$qlf_module", _QL[_qls(bad), mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
+        @test _ql_call(gd, ld, "\$qlf_module", _QL[_qls(joinpath(d, "none2.qlf")), mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
     end
     for (n, ar) in refused
         gd2 = LK.PL_global_data{_QL}()
