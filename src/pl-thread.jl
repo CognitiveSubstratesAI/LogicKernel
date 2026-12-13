@@ -1136,10 +1136,10 @@ end
 # (the POSIX branch, pl-thread.c:4838-4888 at the pin; the `__WINDOWS__` branch differs only in the API it calls)
 # DIVERGES: the synchronisation fold (above). Every path of upstream's `for(;;)` returns, so the loop runs once and is left out.
 # A slice end already past returns at once, without releasing the lock (`pthread_cond_timedwait` with a past `abstime`). `queue`
-# is read only by upstream's DEBUG output. The caller holds `cond`'s lock.
+# is read only by upstream's DEBUG output and is `nothing` (NULL) for `thread_wait/2` (THR-A26). The caller holds `cond`'s lock.
 "Wait on `cond` (its lock held) until notified, `deadline` or the end of the next retry slice; a `CV_*` code (pl-thread.c `cv_timedwait`)."
 function cv_timedwait(
-    ld::PL_local_data{T}, queue::message_queue{T}, cond::Threads.Condition,
+    ld::PL_local_data{T}, queue::Union{Nothing, message_queue{T}}, cond::Threads.Condition,
     deadline::Union{Nothing, Float64}, retry_every::Union{Nothing, Float64}
 )::Int where {T}
     retry = if retry_every === nothing
