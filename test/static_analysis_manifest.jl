@@ -4656,6 +4656,19 @@ _index_entry_points(T) = (
     (LK.qlfLoadFileHash, Tuple{LK.wic_state{T}}, false),
     (LK.qlfSourceInfo, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int, Int}, false),
     (LK.qlfFilesInfo, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
+    # QLFB4-2: the XR reader of the state file (xr_table's pointers, the id table, getAtom/getBlob, loadXR/loadXRc)
+    (LK.pushXrIdTable, Tuple{LK.wic_state{T}}, false),
+    (LK.popXrIdTable, Tuple{LK.wic_state{T}}, false),
+    (LK.storeXrId, Tuple{LK.wic_state{T}, UInt32, UInt64}, false),
+    (LK.qlfLoadError, Tuple{LK.wic_state{T}}, false),
+    (LK._xr_ptr2word, Tuple{LK.wic_state{T}, LK.SourceFile{T}}, false),
+    (LK._xr_word2ptr, Tuple{LK.wic_state{T}, UInt64}, false),
+    (LK._qlf_record_atom!, Tuple{LK.PL_local_data{T}, UInt64, Vector{UInt8}}, false),
+    (LK.getAtom, Tuple{LK.PL_local_data{T}, LK.IOSTREAM, Union{Nothing, LK.PL_blob_t}}, false),
+    (LK.getBlobType, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
+    (LK.getBlob, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
+    (LK.loadXR, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
+    (LK.loadXRc, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.control_t{T}}, false) for
         f in (
