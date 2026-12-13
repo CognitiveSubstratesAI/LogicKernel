@@ -4745,6 +4745,9 @@ _index_entry_points(T) = (
         false
     ),
     (LK.saveWicClause, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Clause{T}}, false),
+    # QLFB8b — pl-qlf.c: the predicate record and the header of a state file being written
+    (LK.openPredicateWic, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Definition{T}, T}, false),
+    (LK.writeWicHeader, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (LK.loadImport, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
     (LK.atomFileContentHash, Tuple{T}, false),
     (LK.qlfSaveFileHash, Tuple{LK.wic_state{T}, T}, false),
