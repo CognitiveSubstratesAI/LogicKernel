@@ -4031,6 +4031,9 @@ const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 # `gced_threads` (the static `gced_threads`, the handles chained by `next_free` for `thread_gc_loop`), `thread_gc_running` (the static
 # `thread_gc_running`) and `gced_lock`. DIVERGES (representation only): the compare-and-swap on `gced_threads` is made under `gced_lock`;
 # a freed handle's slot in `handles` is `nothing` (upstream: `PL_free`).
+# Since THR-A24: `thread_max` (`GD->thread.thread_max`, 4 at `initPrologThreads!`, doubled by `resizeThreadMax!` when `alloc_thread` fills the last
+# slot) and `engines_finished` (`GD->statistics.engines_finished`, counted by `done_interactor!` and `destroy_interactor!`). DIVERGES
+# (representation only): `infos` is a growing `Vector` (see (1)), so `thread_max` only counts the capacity upstream's array would have.
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
@@ -4054,6 +4057,8 @@ mutable struct thread_state{T}
     gced_threads::Union{Nothing, AbstractThreadHandle}  # gced_threads: the handles awaiting `thread_gc_loop`, chained by `next_free` (THR-A23)
     thread_gc_running::Bool                             # thread_gc_running: the loop runs (THR-A23)
     const gced_lock::ReentrantLock                      # ORIGINAL: the lock of `gced_threads` (upstream: compare-and-swap; THR-A23)
+    thread_max::Int                                     # thread.thread_max: the capacity of upstream's thread array, doubled by `resizeThreadMax!` (THR-A24)
+    engines_finished::Int                               # statistics.engines_finished: engines that have ended (THR-A24)
 end
 function thread_state{T}() where {T}
     gc_lock = ReentrantLock()
@@ -4061,6 +4066,7 @@ function thread_state{T}() where {T}
         Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
         ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}(),
         AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock),
-        counting_mutex[], Union{Nothing, AbstractThreadHandle}[], nothing, false, ReentrantLock()
+        counting_mutex[], Union{Nothing, AbstractThreadHandle}[], nothing, false, ReentrantLock(),
+        4, 0
     )
 end
