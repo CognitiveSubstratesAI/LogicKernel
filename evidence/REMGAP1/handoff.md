@@ -46,7 +46,7 @@ TARGETS = [test/core_lang/test_remgap1.jl] plus the OLDER tests that reach the c
 - never mutate a loop condition (none in these functions).
 
 ## Owed at the Julia step (all unrun)
-`tools/warm.sh fmt` (the new docstring lines are long; Blue does not wrap strings), `check` (includes the Pkg.test-way run), test_remgap1.jl on all three term types, `tools/pkgtest_way.sh test/core_lang/test_remgap1.jl`, test/test_type_discipline.jl, JET on the 2 manifest rows (getVarDef, put_functor), port inventory regeneration (new names getVarDef, put_functor; 3 more DIVERGES markers), push `mutants/REMGAP1` at the WIP SHA, branch-gate, term-scan grep (diff + messages: done by eye on ac8985473 and 7fd2f20b1, no term; run the grep before the last commit), push `gate/remgap1` and `mutants/REMGAP1` at the SAME SHA.
+`tools/warm.sh fmt` (the new docstring lines are long; Blue does not wrap strings), `check` (includes the Pkg.test-way run), test_remgap1.jl on all three term types, `tools/pkgtest_way.sh test/core_lang/test_remgap1.jl`, test/test_type_discipline.jl, JET on the 2 manifest rows (getVarDef, put_functor), port inventory regeneration (new names getVarDef, put_functor; 3 more DIVERGES markers), push `mutants/REMGAP1` at the WIP SHA, branch-gate, D-0164 scan (diff + messages: done by eye on ac8985473 and 7fd2f20b1, no term; run it before the last commit), push `gate/remgap1` and `mutants/REMGAP1` at the SAME SHA.
 Cost rows owed (never hand-edited): test/pkgtest_costs.tsv `core_lang/test_remgap1.jl` (suggest 1.6, like test_arith_preds_swipl.jl; not measured) and test/unit_costs.tsv (same file, estimate 8; not measured).
 
 ## Decisions for the audit
@@ -65,5 +65,5 @@ Cost rows owed (never hand-edited): test/pkgtest_costs.tsv `core_lang/test_remga
 - TARGETS = test_remgap1.jl + test_arith_swipl.jl, test_arith_vmi_swipl.jl, test_arith_preds_swipl.jl, test_arith_curfn_swipl.jl +
   test/compile/test_{analyse_variables,head_code,body_code}_swipl.jl, test_decompile.jl, test/db/test_clause_variables.jl, test_clause_swipl.jl;
   per-row `targets` list only the files that reach that row's code (the comparison rows run the arith files, the compiler rows the compile files).
-- Still owed at the Julia step: everything of "Owed at the Julia step" above; plus the term-scan grep (diff + messages) before the last commit.
+- Still owed at the Julia step: everything of "Owed at the Julia step" above; plus the D-0164 scan (diff + messages) before the last commit.
 - No upstream finding noted. No daemon held by this lane.
