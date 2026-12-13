@@ -1,5 +1,5 @@
 # ORIGINAL: COMP3's mutant list — no swipl-devel counterpart.
-# tools/mutants/COMP3.py — the mutation battery of COMP3 (pl-comp.c: checkCodeTable, free_compiler_warnings,
+# tools/mutants/COMP3B.py — the mutation battery of COMP3 (pl-comp.c: checkCodeTable, free_compiler_warnings,
 # clearVarTable, mergeCount, addMerge, mergeSeq, mergeStep, cleanupMerge, vm_list, stepDynPC, clauseBodyContext,
 # wouldBindToDefinition, PL_unify_predicate, output_indirect, redefine_system_predicate, PL_assert), run ONCE, in CI
 # (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as MOD3a.py): `id`,

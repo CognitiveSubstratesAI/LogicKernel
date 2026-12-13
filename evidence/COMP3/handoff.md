@@ -1,11 +1,14 @@
-# COMP3 handoff (state 2026-12-13 ~07:30Z)
+# COMP3 handoff (state 2026-12-13 ~12:00Z)
 
-Worktree ~/code/lk-lane-comp3, branch wip/comp3 (base main 6852d28f6). Code committed (acbcdd04c); the test file
-test/core_lang/test_comp3_swipl.jl (c01-c09) passes 100/100 on each of the three term types (300/300, no skip); the 31 mutants of
-tools/mutants/COMP3.py are NOT yet run (CI battery, once). The lane needs a built home tree: copied from lk-lane-stackb (`cp -a home`).
-Owed, in order: (1) lk_gate_evidence.sh (check, per-file x3, type_discipline, scans); (2) push gate/comp3 + mutants/COMP3;
-(3) the local static-analysis run of the 19 manifest rows was stopped after 1 h (CI runs it): read it by name in the Evidence run.
-Next code piece: PL_assert (pl-comp.c:9235); other blocked functions are listed below.
+Worktree ~/code/lk-lane-comp3, branch wip/comp3 (base main 6852d28f6). STATE: the first push (gate/comp3 + mutants/COMP3, d9375c055)
+failed CI/battery for three reasons (survivor COMP3-M9, boot-image pin 132, gate-split header); the fix commit 7846ee541 also adds
+PL_assert (pl-comp.c:9225; testset c10, 111/111 per type; mutants P1-P4). The mutants ref must match tools/mutants/<NAME>.py, so the list
+is renamed COMP3B.py in the next commit; the second push goes to NEW names gate/comp3b + mutants/COMP3B (no force-push). gate/comp3 and
+mutants/COMP3 stay as the record of the failed run; deletion is asked for only after COMP3B is green.
+Read by name after the push: CI, Evidence (static-analysis shards for the manifest rows, boot-image, gate-split), the COMP3B battery
+(M9 must be caught; P1-P4 verdicts).
+Blocked functions still to port: getVarDef..., put_functor, the D_BREAK family, fill_ca1_info, not_breakable, vm_compile,
+vm_compile_instruction, $vm_assert, $xr_member.
 
 ## Next agent, in order
 1. Read the appended section; run `awk` for code lines > 92 cols (vm_list's signature line, the
@@ -36,7 +39,7 @@ Next code piece: PL_assert (pl-comp.c:9235); other blocked functions are listed 
    PL_unify_predicate; output_indirect! (literal operand); redefine_system_predicate on an
    existing predicate (swipl 10.1.20 is on PATH: `redefine_system_predicate(foo(_))` succeeds and
    a later `predicate_property(foo(_), redefined)` holds; type_error(callable, 1) for `1`).
-5. tools/mutants/COMP3.py (format of tools/mutants/MOD3a.py); TARGETS must name
+5. tools/mutants/COMP3B.py (format of tools/mutants/MOD3a.py); TARGETS must name
    test/core_lang/test_comp3_swipl.jl plus every file that compiles clauses (the merge table is not
    read by the compiler: initVMIMerge is the constant function, so the new merge functions are
    exercised by the COMP3 test only), test/core_lang/test_colon_body_swipl.jl for clauseBodyContext
