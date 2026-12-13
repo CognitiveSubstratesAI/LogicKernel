@@ -291,7 +291,8 @@ function _grow_pool!(
                 0, 0,
                 UInt32(0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                 foreign_context{T}(FRG_FIRST_CALL, UInt(0), nothing),
-                Any[nothing for _ in 1:PL_MAX_QUERY_DATA]
+                Any[nothing for _ in 1:PL_MAX_QUERY_DATA],
+                wakeup_state(0, UInt8(0), UInt32(0))
             )
         )
     end
