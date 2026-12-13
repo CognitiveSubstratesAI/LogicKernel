@@ -183,9 +183,30 @@ function check_float(ld::PL_local_data, n::number)::Bool
 end
 
 # PORT: pl-arith.c check_mpq
-# DIVERGES: `max_rational_size` is unlimited (its default), so there is nothing to check.
-"Check a rational result against `max_rational_size` (pl-arith.c): unlimited."
-check_mpq(n::number)::Bool = true
+# DIVERGES: the size of a part is its limb count, `abs(x.size)` of Julia's `BigInt` (its `_mp_size` field, as
+# `MPZ_LIMB_SIZE`; a `BigInt` is GMP's `mpz_t`); `promoteToFloatNumber`'s result is not read (upstream does not read it).
+"Check a rational result against `max_rational_size` (pl-arith.c): the `float` action turns it into a float, `error` raises the tripwire."
+function check_mpq(ld::PL_local_data{T}, r::number)::Bool where {T}
+    sz = ld.arith_max_rational_size
+    if sz != typemax(UInt64)                                    # (sz=LD->arith.rat.max_rational_size) != (size_t)-1
+        szn = abs(Int(numerator(r.mpq).size))                   # MPZ_LIMB_SIZE(mpq_numref(r->value.mpq))
+        szd = abs(Int(denominator(r.mpq).size))
+        if UInt64(szn + szd) * UInt64(sizeof(Base.GMP.Limb)) > sz
+            action = ld.arith_max_rational_size_action
+            if sym_key(action) == sym_key(mk_sym(T, :float))
+                promoteToFloatNumber(ld, r)
+            elseif sym_key(action) == sym_key(mk_sym(T, :error))
+                return PL_error(
+                    ld, "", 0, "requires more than max_rational_size bytes",
+                    ERR_AR_TRIPWIRE, mk_sym(T, :max_rational_size), r
+                )
+            else
+                @assert false
+            end
+        end
+    end
+    return true
+end
 
 # PORT: pl-arith.c int_too_big
 # (L1f f2: the global stack's overflow, as upstream — `outOfStack(global, STACK_OVERFLOW_RAISE)`)
@@ -212,14 +233,14 @@ promoteIntNumber(n::number)::Bool = promoteToMPZNumber(n)
 
 # PORT: pl-arith.c ar_rdiv_mpz
 "`n1 / n2` of two big integers as an exact number (pl-arith.c): an integer if it divides, else a rational."
-function ar_rdiv_mpz(n1::number, n2::number, r::number)::Bool
+function ar_rdiv_mpz(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     if rem(n1.mpz, n2.mpz) == 0                         # mpz_divisible_p
         r.type = V_MPZ
         r.mpz = div(n1.mpz, n2.mpz)                     # mpz_divexact
     else
         r.type = V_MPQ
         r.mpq = n1.mpz // n2.mpz                        # mpq_canonicalize
-        return check_mpq(r)
+        return check_mpq(ld, r)
     end
     return true
 end
@@ -244,7 +265,7 @@ function ar_add_si(ld::PL_local_data, n::number, add::Int64)::Bool
         n.mpq = Rational{BigInt}(
             numerator(n.mpq) + denominator(n.mpq) * add, denominator(n.mpq)
         )
-        return check_mpq(n)
+        return check_mpq(ld, n)
     end
     n.f += Float64(add)                                     # V_FLOAT
     return check_float(ld, n)
@@ -272,7 +293,7 @@ function pl_ar_add(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     elseif t === V_MPQ
         r.type = V_MPQ
         r.mpq = n1.mpq + n2.mpq                             # mpq_add
-        return check_mpq(r)
+        return check_mpq(ld, r)
     end
     r.f = n1.f + n2.f                                       # V_FLOAT
     r.type = V_FLOAT
@@ -301,7 +322,7 @@ function ar_minus(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     elseif t === V_MPQ
         r.type = V_MPQ
         r.mpq = n1.mpq - n2.mpq                             # mpq_sub
-        return check_mpq(r)
+        return check_mpq(ld, r)
     end
     r.f = n1.f - n2.f                                       # V_FLOAT
     r.type = V_FLOAT
@@ -337,7 +358,7 @@ function ar_mul(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     elseif t === V_MPQ
         r.type = V_MPQ
         r.mpq = n1.mpq * n2.mpq                             # mpq_mul
-        return check_mpq(r)
+        return check_mpq(ld, r)
     end
     r.f = n1.f * n2.f                                       # V_FLOAT
     r.type = V_FLOAT
@@ -346,7 +367,7 @@ end
 
 # PORT: pl-arith.c ar_u_minus
 "`-/1` (pl-arith.c `ar_u_minus`): `r = -n1`; the most negative integer becomes a bigint."
-function ar_u_minus(n1::number, r::number)::Bool
+function ar_u_minus(ld::PL_local_data, n1::number, r::number)::Bool
     r.type = n1.type
     t = n1.type
     if t === V_INTEGER
@@ -363,7 +384,7 @@ function ar_u_minus(n1::number, r::number)::Bool
         r.mpz = -n1.mpz                                     # mpz_neg
     elseif t === V_MPQ
         r.mpq = -n1.mpq                                     # mpq_neg
-        return check_mpq(r)
+        return check_mpq(ld, r)
     else
         r.f = isnan(n1.f) ? n1.f : -n1.f                    # V_FLOAT
         r.type = V_FLOAT
@@ -602,7 +623,7 @@ function ar_divide(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
             if truePrologFlag(ld, PLFLAG_RATIONAL)
                 promoteToMPZNumber(n1)
                 promoteToMPZNumber(n2)
-                return ar_rdiv_mpz(n1, n2, r)
+                return ar_rdiv_mpz(ld, n1, n2, r)
             end
         elseif t === V_MPZ
             iszero(n2.mpz) && return check_zero_div(ld, ar_sign_i(n1), r, "/", 2)
@@ -611,12 +632,12 @@ function ar_divide(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
                 r.mpz = div(n1.mpz, n2.mpz)                 # mpz_divexact
                 return true
             end
-            truePrologFlag(ld, PLFLAG_RATIONAL) && return ar_rdiv_mpz(n1, n2, r)
+            truePrologFlag(ld, PLFLAG_RATIONAL) && return ar_rdiv_mpz(ld, n1, n2, r)
         elseif t === V_MPQ
             iszero(numerator(n2.mpq)) && return check_zero_div(ld, ar_sign_i(n1), r, "/", 2)
             r.type = V_MPQ
             r.mpq = n1.mpq / n2.mpq                         # mpq_div
-            return check_mpq(r)
+            return check_mpq(ld, r)
         end                                                 # V_FLOAT: break
     end
     # TBD: How to handle Q?
@@ -795,7 +816,7 @@ end
 
 # PORT: pl-arith.c ar_copysign
 "`copysign/2` (pl-arith.c `ar_copysign`): the magnitude of `n1` with the sign of `n2`."
-function ar_copysign(n1::number, n2::number, r::number)::Bool
+function ar_copysign(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     if n1.type === V_FLOAT && n2.type === V_FLOAT
         if isnan(n1.f)
             r.f = const_nan
@@ -805,7 +826,7 @@ function ar_copysign(n1::number, n2::number, r::number)::Bool
         r.type = V_FLOAT
     else
         if ar_signbit(n1) != ar_signbit(n2)
-            return ar_u_minus(n1, r)
+            return ar_u_minus(ld, n1, r)
         else
             cpNumber(r, n1)
         end
@@ -1924,9 +1945,10 @@ function pow64(m::Int64, n::Int64)::Tuple{Bool, Int64}
     return (true, res)
 end
 
-# DIVERGES: `LD->arith.rat.max_rational_size_action`, nonzero (`ATOM_error`) by default: an inexact
-# rational power is then computed as a float (`maybe_real_mpq`); zero would raise `int_too_big`.
-"Whether `max_rational_size_action` is set (pl-arith.c): `error`, its default."
+# DIVERGES: `LD->arith.rat.max_rational_size_action` is an atom, `error` or `float` (AR1-D), never 0: upstream's
+# test (pl-arith.c:2596) is always true, an inexact rational power is computed as a float (`maybe_real_mpq`);
+# the `int_too_big` arm is dead as it is upstream.
+"Whether `max_rational_size_action` is set (pl-arith.c): always (an atom, `error` or `float`)."
 const MAX_RATIONAL_SIZE_ACTION = true
 
 # ar_pow's `doreal_mpq:` — a float base to a rational power (the branch also takes the other bases
@@ -2026,7 +2048,7 @@ function _ar_pow_mpq_int(
         pd = mpz_set_num(ndp)
         r.type = V_MPQ
         r.mpq = exp_sign > 0 ? pr // pd : pd // pr          # mpq_canonicalize
-        rc = check_mpq(r)
+        rc = check_mpq(ld, r)
     end
     _number_free!(ld, 5)
     return rc
@@ -2149,7 +2171,7 @@ function ar_pow(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
             if exp_sign == -1                               # create mpq=1/r->value
                 r.type = V_MPQ
                 r.mpq = BigInt(1) // pw                     # mpq_set_z, mpq_inv
-                return check_mpq(r)
+                return check_mpq(ld, r)
             end
             return true
         elseif t === V_MPQ
@@ -2170,7 +2192,7 @@ function ar_pow(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
             rc2 != 0 && return _ar_pow_maybe_real_mpq(ld, n1, n2, r)
             r.type = V_MPQ
             r.mpq = exp_sign == -1 ? pd // pn : pn // pd    # mpq_inv
-            return check_mpq(r)
+            return check_mpq(ld, r)
         end
         if n1.f == 0.0                                      # V_FLOAT: general case of 0.0**X
             return _ar_pow_doreal(ld, n1, n2, exp_sign, r)
@@ -2415,7 +2437,7 @@ function ar_rationalize(ld::PL_local_data, n1::number, r::number)::Bool
     isinf(f) && return PL_error(ld, ERR_AR_RAT_OVERFLOW)    # FP_INFINITE
     r.mpq = mpq_set_double(f)
     r.type = V_MPQ
-    return check_mpq(r)
+    return check_mpq(ld, r)
 end
 
 # PORT: pl-incl.h ratNumber
@@ -2429,14 +2451,14 @@ function ar_rdiv(ld::PL_local_data{T}, n1::number, n2::number, r::number)::Bool 
         promoteToMPZNumber(n1)
         promoteToMPZNumber(n2)
         iszero(n2.mpz) && return PL_error(ld, "/", 2, "", ERR_DIV_BY_ZERO)
-        return ar_rdiv_mpz(n1, n2, r)
+        return ar_rdiv_mpz(ld, n1, n2, r)
     elseif ratNumber(n1) && ratNumber(n2)
         promoteToMPQNumber(ld, n1)
         promoteToMPQNumber(ld, n2)
         iszero(numerator(n2.mpq)) && return PL_error(ld, "/", 2, "", ERR_DIV_BY_ZERO)
         r.type = V_MPQ
         r.mpq = n1.mpq / n2.mpq                             # mpq_div
-        return check_mpq(r)
+        return check_mpq(ld, r)
     elseif !ratNumber(n1)
         return PL_error(ld, "rdiv", 2, "", ERR_AR_TYPE, mk_sym(T, :rational), n1)
     end
@@ -2798,7 +2820,7 @@ function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)
     f === :xor && return ar_xor(ld, a0, a1, r)
     (f === :^ || f === _AR_POW) && return ar_pow(ld, a0, a1, r)
     (f === :atan || f === :atan2) && return ar_atan2(ld, a0, a1, r)
-    f === :copysign && return ar_copysign(a0, a1, r)
+    f === :copysign && return ar_copysign(ld, a0, a1, r)
     f === :rdiv && return ar_rdiv(ld, a0, a1, r)                # arith-c
     f === :cmpr && return ar_cmpr(ld, a0, a1, r)
     f === :maxr && return ar_maxr(a0, a1, r)
@@ -2810,7 +2832,7 @@ function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)
 end
 function _ar_call1(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
     f = ar_funcdefs[k][1]
-    f === :- && return ar_u_minus(a0, r)
+    f === :- && return ar_u_minus(ld, a0, r)
     f === :+ && return ar_u_plus(a0, r)
     f === :abs && return ar_abs(a0, r)
     f === :sign && return ar_sign(a0, r)
@@ -3904,15 +3926,20 @@ function is_arith_flag(k::T)::Bool where {T}
 end
 
 # PORT: pl-arith.c get_arith_flag
-# DIVERGES: returns the Boolean (upstream an int). `max_rational_size` and `max_integer_size` are
-# `(size_t)-1` — unlimited, the only value they have here — so they fall to the end and fail, as upstream's
-# do when unlimited; `max_rational_size_action` is `error`, its only value (`LD->arith.rat`, not ported);
-# `float_rounding` names the mode of `arith_f_flags`.
+# DIVERGES: returns the Boolean (upstream an int). `max_rational_size` and `max_integer_size` fall to the end and
+# fail while `(size_t)-1` (unlimited), as upstream's do; `max_integer_size` is never anything else here (see
+# `set_arith_flag`); `float_rounding` names the mode of `arith_f_flags`.
 "Unify `val` with the value of the arithmetic flag `k` (pl-arith.c); false if the flag has no value."
 function get_arith_flag(ld::PL_local_data{T}, val::term_t, k::T)::Bool where {T}
     name = sym_text(k)
+    if name == "max_rational_size" && ld.arith_max_rational_size != typemax(UInt64)
+        return PL_unify_uint64(ld, val, ld.arith_max_rational_size)
+    end
     if name == "max_rational_size_action"
-        return PL_unify_atom(ld, val, mk_sym(T, :error))
+        return PL_unify_atom(ld, val, ld.arith_max_rational_size_action)
+    end
+    if name == "max_integer_size" && ld.gmp_max_integer_size != typemax(UInt64)
+        return PL_unify_uint64(ld, val, ld.gmp_max_integer_size)
     end
     flags = ld.arith_f_flags
     if name == "float_overflow"
@@ -4030,36 +4057,42 @@ end
 # `set_rounding(i)`): `evalExpression_cells` applies the mode for one evaluation (see the file header).
 # So every float computation outside an arithmetic evaluation (`strtod` in `atom_number/2`, `read/1` of a float) runs in
 # `to_nearest` here and in the flag's mode in the pin (the pin's `set_arith_flag` calls `set_rounding`).
-# (2) The three limits (`max_rational_size`, `max_rational_size_action`, `max_integer_size`) are validated as
-# upstream does; the number layer is unbounded, so `infinite` and `error` (the state it has) are accepted and any
-# other value is a named refusal (`NotPortedError`) — upstream keeps it in `LD->arith.rat` and `LD->gmp`.
+# (2) `max_rational_size` and `max_rational_size_action` are real (AR1-D): stored in `LD->arith.rat` (`ld.arith_max_rational_size`,
+# `ld.arith_max_rational_size_action`) and enforced by `check_mpq`. FORCED divergence: `max_integer_size` is validated as
+# upstream does and stored when `infinite` (the state it has), but any other value is a named refusal (`NotPortedError`):
+# upstream enforces it inside GMP's allocator (`mp_alloc`/`mp_realloc` -> `gmp_check_size` -> `gmp_too_big`, pl-gmp.c:104-160),
+# and Julia's `BigInt` has no allocator hook; a check on the results would raise at other points than swipl and leave
+# the intermediates unchecked (dispatcher, AR1-D: option (a)).
 # Pin 18168e62 src/pl-arith.c: the limit arms are set_arith_flag 5183-5194 (`max_rational_size` -> `LD->arith.rat.max_rational_size`,
 # `max_rational_size_action` -> `LD->arith.rat.max_rational_size_action`, `max_integer_size` -> `LD->gmp.max_integer_size`), set_restraint
 # 5110-5124 (`infinite` stores `(size_t)-1`, else PL_get_size_ex, values below `min` raised to `min`), set_restraint_action 5128-5140; the
-# boot state is `(size_t)-1`, `(size_t)-1` and `error` (pl-arith.c 5022-5024, flags 5026-5028): the states this kernel has, so those
-# are the no-ops. The refusal sites are listed in docs/r2_owners.tsv (owner AR1).
+# boot state is `(size_t)-1`, `(size_t)-1` and `error` (pl-arith.c 5022-5024, flags 5026-5028). The refusal site that remains is
+# listed in docs/r2_owners.tsv (owner AR1).
 "Set the arithmetic flag `key` to the value of `val` (pl-arith.c); false after raising or for a key that is no arithmetic flag."
 function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {T}
     name = sym_text(key)
-    if name == "max_rational_size" || name == "max_integer_size"
-        v = set_arith_restraint(ld, val, name == "max_integer_size" ? 1000 : 0)
+    if name == "max_rational_size"
+        v = set_arith_restraint(ld, val, 0)                 # set_restraint(val, &LD->arith.rat.max_rational_size, 0)
         v === nothing && return false
-        v == typemax(UInt64) && return true                 # unlimited: the state it has
-        throw(
+        ld.arith_max_rational_size = v
+        return true
+    end
+    if name == "max_integer_size"
+        v = set_arith_restraint(ld, val, 1000)              # set_restraint(val, &LD->gmp.max_integer_size, 1000)
+        v === nothing && return false
+        v == typemax(UInt64) || throw(                      # DIVERGES (forced): see above
             NotPortedError{T}(
-                key,
-                "LD->arith.rat / LD->gmp.max_integer_size: a limit on the numbers",
-                "AR1"
+                key, "LD->gmp.max_integer_size: a limit enforced in GMP's allocator", "AR1"
             )
         )
+        ld.gmp_max_integer_size = v
+        return true
     end
     if name == "max_rational_size_action"
-        act = set_arith_restraint_action(ld, val, key)
+        act = set_arith_restraint_action(ld, val, key)      # set_restraint_action(val, key, &LD->arith.rat…)
         act === nothing && return false
-        sym_key(act) == sym_key(mk_sym(T, :error)) && return true      # the state it has
-        throw(
-            NotPortedError{T}(key, "LD->arith.rat.max_rational_size_action: float", "AR1")
-        )
+        ld.arith_max_rational_size_action = act
+        return true
     end
     a = PL_get_atom_ex(ld, val)
     a === nothing && return false
