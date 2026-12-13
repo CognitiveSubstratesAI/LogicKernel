@@ -77,6 +77,8 @@ core_lang/test_termhash.jl	11.6
 core_lang/test_thr_a19_swipl.jl	2.0
 core_lang/test_thr_a20_swipl.jl	3.0
 core_lang/test_thr_a22_swipl.jl	3.0
+core_lang/test_thra23_swipl.jl	3.0
+core_lang/test_thra24_swipl.jl	3.0
 core_lang/test_trail_words.jl	0.7
 core_lang/test_unifiable_cells.jl	4.0
 core_lang/test_unify.jl	1.3
