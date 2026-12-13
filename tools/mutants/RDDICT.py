@@ -57,7 +57,7 @@ MUTANTS = [
          old="!PL_unify_list(ld, pv + 1, pv, pv + 1)", new="!PL_unify_list(ld, pv + 1, pv + 2, pv + 1)"),
     dict(id="RDDICT-D2 read_dict_key: every number key is key_domain (KILL rd09, rd12, rd140, rd141)", file=R, targets=TARGETS,
          old="if n.type == V_INTEGER && valInt(consInt(n.i)) == n.i", new="if false && valInt(consInt(n.i)) == n.i"),
-    dict(id="RDDICT-D3 read_dict_key: a number that is no small integer is accepted (KILL rd135, rd138, rd139: 2^56, -2^56-1)", file=R, targets=TARGETS,
+    dict(id="RDDICT-D3 read_dict_key: a number that is no small integer is accepted (KILL rd135, rd138, rd139: 2^55, -2^55-1, 2^60-1)", file=R, targets=TARGETS,
          old="if n.type == V_INTEGER && valInt(consInt(n.i)) == n.i", new="if n.type == V_INTEGER"),
     dict(id="RDDICT-D4 read_dict_key: a non-integer number key answers key_expected (KILL rd58, rd59, rd135)", file=R, targets=TARGETS,
          old="syntaxError(\"key_domain\", rd)", new="syntaxError(\"key_expected\", rd)"),
