@@ -3696,7 +3696,7 @@ function put_vm_call(
     elseif op == I_CUT
         return (PL_put_atom(ld, t, mk_sym(T, Symbol("!"))), 0)     # ATOM_cut
     elseif op == I_ENTER
-        return (PL_put_atom(ld, t, mk_sym(T, :prove)), 0)          # ATOM_prove
+        return (PL_put_atom(ld, t, mk_sym(T, Symbol(":-"))), 0)    # ATOM_prove = `:-` (probe_wamgap4_goals.out)
     elseif op == I_EXIT
         return (PL_put_atom(ld, t, mk_sym(T, :exit)), 0)           # ATOM_exit
     end
