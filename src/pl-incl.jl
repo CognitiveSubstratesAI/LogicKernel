@@ -990,8 +990,9 @@ mutable struct definition{T}
     shared::Int                                             # #procedures sharing this def
     events::Union{Nothing, event_list{T, definition{T}}}    # Forward update events (EV1; nothing: NULL)
     tabling::Union{Nothing, table_props}                    # Extended properties for tabling (TAB1-min; nothing: NULL)
+    last_modified::gen_t                                    # Generation I was last modified (THR-A29)
 end
-# DIVERGES (no upstream function): `events` and `tabling` are NULL in a new definition, as upstream's memset: the
+# DIVERGES (no upstream function): `events`, `tabling` and `last_modified` are NULL (0) in a new definition, as upstream's memset: the
 # constructors of the definition's other fields do not name them.
 definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
@@ -1000,7 +1001,7 @@ definition{T}(
 ) where {T} = definition{T}(
     functor_name, arity, impl_clauses, flags, name, codes, codes_crefs, code_data,
     impl_foreign_function,
-    module_, shared, nothing, nothing
+    module_, shared, nothing, nothing, gen_t(0)
 )
 
 # PORT: pl-thread.h thread_dcell

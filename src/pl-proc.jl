@@ -591,14 +591,17 @@ newClauseRef(clause::Clause{T}, key::word) where {T} =
     ClauseRef{T}(nothing, key, clause, nothing)
 
 # PORT: pl-proc.c setLastModifiedPredicate as setLastModifiedPredicate!
-# DIVERGES: only the module's `last_modified` (the definition has no such field), no wakeup of waiting threads. The form with `ld`
-# and `flags` is upstream's (pl-proc.c:1340-1357): a generation of the transaction's space (`>= GEN_TRANSACTION_BASE`) is recorded
-# in the transaction (`transaction_set_last_modified`); the form without them is for a generation of the global space only.
-"Record that a clause of `def` was added or erased at generation `gen`: the module's `last_modified` rises to it (pl-proc.c)."
+# (pl-proc.c:1336-1355 at the pin) DIVERGES: the form with `ld` and `flags` is upstream's: a generation of the transaction's space
+# (`>= GEN_TRANSACTION_BASE`) is recorded in the transaction (`transaction_set_last_modified`); the form without them is for a
+# generation of the global space only, and wakes no waiting thread (it has no `ld`: its callers are the tests' database builders,
+# where no thread waits). The module's rise is a plain compare-and-store (upstream: a CAS loop). The wakeup of the form with `ld`
+# is upstream's `wakeupThreads(def, flags)` for a dynamic predicate (THR-A29).
+"Record that a clause of `def` was added or erased at generation `gen`: `def.last_modified` is `gen` and the module's `last_modified` rises to it (pl-proc.c)."
 function setLastModifiedPredicate!(
     gd::PL_global_data{T}, def::Definition{T}, gen::gen_t
 )::Nothing where {T}
     m = gd.modules[def.module_]
+    def.last_modified = gen                             # def->last_modified = gen
     if m.last_modified < gen
         m.last_modified = gen
     end
@@ -610,6 +613,9 @@ function setLastModifiedPredicate!(
 )::Nothing where {T}
     if gen < GEN_TRANSACTION_BASE
         setLastModifiedPredicate!(gd, def, gen)
+        if (def.flags & P_DYNAMIC) != 0                 # if ( ison(def, P_DYNAMIC) ) wakeupThreads(def, flags)
+            wakeupThreads(gd, ld, def, flags)
+        end
     else
         transaction_set_last_modified(ld, def, gen, flags)
     end
@@ -3133,8 +3139,7 @@ end
 # PORT: pl-proc.c get_predicate_attribute as pl_get_predicate_attribute3_va
 # (PRED_IMPL("$get_predicate_attribute", 3, get_predicate_attribute, PL_FA_TRANSPARENT))
 # DIVERGES: `indexed` is refused by name (`NotPortedError`: its value is a Prolog dict per index and dicts are NOT PORTED);
-# `last_modified_generation` is the module's (`last_modified`, `setLastModifiedPredicate!`'s rise: the definition has no such
-# field; pl-proc.c:3642-3645 reads `def->last_modified`); `size` is `sizeof_predicate`, the kernel's own count (pl-proc.c:3657-3659);
+# `last_modified_generation` is `def.last_modified` (pl-proc.c:3690-3699; since THR-A29, `setLastModifiedPredicate!` writes it); `size` is `sizeof_predicate`, the kernel's own count (pl-proc.c:3657-3659);
 # `erased_clause_space` is `sizeof_erased_clauses`, the kernel's own bytes (swipl: 112 a clause);
 # the tabling keys (`tbl_is_predicate_attribute`) are `tbl_get_predicate_attribute`'s (src/pl-tabling.jl), which fails for a
 # definition without `tabling` properties, as upstream does; the `P_TRANSACT` branch (3639-3641) is left to a transactions step.
@@ -3217,12 +3222,10 @@ function pl_get_predicate_attribute3_va(
         (def.flags & P_FOREIGN) != 0 && return FFALSE
         g = if (def.flags & P_TRANSACT) != 0 && ld.transaction.generation != 0     # pl-proc.c:3696-3697
             Int(
-                transaction_last_modified_predicate(
-                    ld, def, gd.modules[def.module_].last_modified
-                )
+                transaction_last_modified_predicate(ld, def, def.last_modified)
             )
         else
-            Int(gd.modules[def.module_].last_modified)
+            Int(def.last_modified)
         end
         return PL_unify_int64(ld, value, g) ? FTRUE : FFALSE
     elseif k == sym_key(mk_sym(T, :number_of_rules))

@@ -6,7 +6,8 @@
 # Format: tools/mutate_drive.py's (as THRA24.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, `targets`.
 # Killed by test/core_lang/test_thra26_swipl.jl (each id names its testset). TARGETS are that file alone (D-0238): `git grep -l` over test/ finds no
 # other test that calls any of these functions (test_thr_t5_class_a_swipl.jl names thread_wait/2 in a comment only; the section has no other caller
-# in src/: `setLastModifiedPredicate!` does not call `wakeupThreads` yet, OWED).
+# in src/ but `setLastModifiedPredicate!` (src/pl-proc.jl, since THR-A29), which calls `wakeupThreads` on every assert/retract of a dynamic predicate: with no
+# waiter registered that is a no-op, so only a row that makes `wakeupThreads` throw would reach other test files; no such row exists; TARGETS stay the one file).
 # NOT MUTATED, with the reason (the handoff, block "THR-A28 DONE", repeats them with file:line):
 #   * `new_wait_area` (one constructor call, nothing to change that a test could tell);
 #   * `ensure_wait_area_module`'s inner `if m.wait === nothing` and its `won || free_wait_area(wa)`: the race arms, one task takes the lock alone (equivalent);

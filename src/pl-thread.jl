@@ -5163,17 +5163,15 @@ function add_wait_for_module(ld::PL_local_data{T}, m::module_t{T})::Bool where {
     return add_wch(ld, wch)
 end
 
-# ORIGINAL: the generation of a predicate for `thread_wait/2`. Upstream reads `definition.last_modified`.
-# DIVERGES (THR-A26): the definition of this kernel has no `last_modified` field (src/pl-proc.jl `setLastModifiedPredicate!` raises the MODULE's), so a
-# predicate's generation is its module's: `unify_modified` reports every predicate waited for of a module in which any predicate changed. The
-# remedy is a `definition.last_modified` field written by `setLastModifiedPredicate!`: a later step; this function is the one place to change.
-"The generation `thread_wait/2` compares for the predicate `def`: its module's `last_modified` (see the note above)."
-_wait_def_last_modified(gd::PL_global_data{T}, def::definition{T}) where {T} =
-    gd.modules[def.module_].last_modified
+# ORIGINAL: the generation of a predicate for `thread_wait/2`: upstream reads `def->last_modified` (pl-thread.c:6387, :6416).
+# Since THR-A29 the definition has that field (src/pl-incl.jl), written by `setLastModifiedPredicate!` (src/pl-proc.jl); this function is kept as the one
+# place `thread_wait/2` reads it, `gd` is unused.
+"The generation `thread_wait/2` compares for the predicate `def`: `def.last_modified`."
+_wait_def_last_modified(::PL_global_data{T}, def::definition{T}) where {T} = def.last_modified
 
 # PORT: pl-thread.c thread_wait_preds
 # (pl-thread.c:6360-6399 at the pin)
-# DIVERGES: the generation is `_wait_def_last_modified` (above); `PL_permission_error` is `PL_error(ERR_PERMISSION)` with no predicate context;
+# DIVERGES: `PL_permission_error` is `PL_error(ERR_PERMISSION)` with no predicate context;
 # `lookupBodyProcedure` makes the procedure and answers a procedure every time, so upstream's second arm of that test cannot be reached. As upstream, a `wait_preds` that is no
 # list raises the type error out of `PL_get_list_ex` and the loop ends with the answer true (the exception stays pending).
 "Add a channel for each of the predicates `Name/Arity`, `+Name/Arity`, `-Name/Arity` in the list `preds` of module `m` (pl-thread.c `thread_wait_preds`)."
@@ -5225,8 +5223,7 @@ end
 
 # PORT: pl-thread.c unify_modified
 # (pl-thread.c:6402-6425 at the pin)
-# DIVERGES: the generation of a predicate is its module's (`_wait_def_last_modified`); `contextModule(environment_frame)` is the module of the
-# environment frame as `gd.modules` holds it.
+# DIVERGES: `contextModule(environment_frame)` is the module of the environment frame as `gd.modules` holds it.
 "Unify `t` with the list of the predicates waited for whose generation has changed; `[]` without a record (pl-thread.c `unify_modified`)."
 function unify_modified(
     gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t
@@ -5359,8 +5356,8 @@ end
 
 # PORT: pl-thread.h wakeupThreadsModule
 # (pl-thread.h:489-500 at the pin; a macro there)
-# DIVERGES: a function of the thread's local data `ld` (the macro reaches LD through `signal_waiting_threads`). Its caller on the producer side
-# (src/pl-proc.jl `setLastModifiedPredicate!`) does not call it yet: OWED, see evidence/THR-A26/handoff.md.
+# DIVERGES: a function of the thread's local data `ld` (the macro reaches LD through `signal_waiting_threads`). Its caller upstream is
+# `thread_update/2` (pl-thread.c:6698) here too; the predicate channel's producer is `wakeupThreads` below (THR-A29).
 "Wake the threads waiting on the module `m` when there are any (pl-thread.h `wakeupThreadsModule`)."
 function wakeupThreadsModule(
     ld::PL_local_data{T}, m::module_t{T}, wflags::UInt32=UInt32(0)
@@ -5378,7 +5375,8 @@ end
 
 # PORT: pl-thread.h wakeupThreads
 # (pl-thread.h:477-487 at the pin; a macro there)
-# DIVERGES: as `wakeupThreadsModule`; the module of `def` is `gd.modules[def.module_]`.
+# DIVERGES: as `wakeupThreadsModule`; the module of `def` is `gd.modules[def.module_]`. Called by `setLastModifiedPredicate!` (src/pl-proc.jl, the form
+# with `ld`) for a dynamic predicate, as upstream's pl-proc.c:1350 (THR-A29).
 "Wake the threads waiting on the predicate `def` or its module when there are any (pl-thread.h `wakeupThreads`)."
 function wakeupThreads(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::definition{T}, wflags::UInt32
@@ -5411,8 +5409,8 @@ const thread_wait_options = (
 # `PL_scan_options` returns (`db`: `nothing` for upstream's -1, `true` for `db == true`); `process_deadline_options` is asked for no retry
 # (upstream's NULL `rs`); the lock is the area's `ReentrantLock`, taken and released in a `try`/`finally`, and so is the unregistering with the
 # emptying of the channels (upstream's `goto out`: it also runs when the Julia code throws); `goto out_for_loop` is a `break`. A `wait_preds`
-# that is no list leaves the pending type error and goes on, as upstream. OWED: the producer's wakeup (see `wakeupThreads`): without it a
-# waiter wakes by `thread_update/2` and by its `retry_every` slice.
+# that is no list leaves the pending type error and goes on, as upstream. The producer's wakeup is `wakeupThreads`, called by
+# `setLastModifiedPredicate!` (THR-A29): an assert or retract on a dynamic predicate waked for wakes the waiter, as does `thread_update/2`.
 "`thread_wait(:Goal, +Options)`: wait until `Goal` is true, re-trying it when the database (or a predicate waited for) changes (pl-thread.c)."
 function pl_thread_wait2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}

@@ -129,8 +129,7 @@ VAL_GEN_FLAGS(ptr::tr_gen_t)::UInt32 = UInt32(ptr & 0x3)
 VAL_ADD_FLAGS(ptr::tr_gen_t, flags::UInt32)::tr_gen_t = ptr | tr_gen_t(flags)
 
 # PORT: pl-transaction.c transaction_last_modified_predicate
-# DIVERGES: the definition has no `last_modified` (src/pl-proc.jl `setLastModifiedPredicate!`): `last_modified` is the one of
-# its module, which the caller passes.
+# DIVERGES: `last_modified` (`def->last_modified`) is passed by the caller (`def.last_modified`, since THR-A29).
 "The last modification of `def` as seen inside the transaction (pl-transaction.c): `last_modified` is the global one."
 function transaction_last_modified_predicate(
     ld::PL_local_data{T}, def::Definition{T}, last_modified::gen_t
