@@ -69,3 +69,34 @@ No blocking piece is refused: the wait is real (`cv_timedwait` over `Threads.Con
 
 ## GATE STEPS OWED (all of them: nothing run so far)
 fmt (`tools/warm.sh fmt`); `tools/warm.sh check`; the new test file on all three term types (`warm.sh file <f>`); test/test_type_discipline.jl; `tools/pkgtest_way.sh test/core_lang/test_thra26_swipl.jl` (one at a time); push `mutants/THRA26` at the WIP SHA once the list exists; branch-gate-free per D-1127 (check + per-file + scans); term-scan grep (`the D-0164 term list`) over diff and message; then `gate/<step>` and `mutants/THRA26` at the SAME SHA. No daemon was used or held by this agent.
+
+## THR-A27 STATE (piece 2 DONE: the code; nothing run, no julia, no daemon used or held)
+Commits on wip/thra3 (on top of 2c99e130d), each with its manifest rows:
+- c2064cf46 `cv_timedwait` takes `queue::Union{Nothing, message_queue{T}}` (comment extended) + manifest row with `Nothing`.
+- fe4e4fa94 section "THR-A26" of src/pl-thread.jl (before `# PORT: ... BeginPredDefs as PL_predicates_from_thread`): new_wait_area, free_wait_area, free_thread_wait,
+  ensure_wait_area_module (check-and-set under L_MISC, DIVERGES), ensure_waiting_for, register_waiting, unregister_waiting, add_wch (pushes a copy), add_wait_for_module,
+  `_wait_def_last_modified` (ORIGINAL helper: the module's generation, DIVERGES), thread_wait_preds, unify_modified, wait_filter_satisfied. Manifest rows + `_enum_hash` for `twf_type`.
+- ac4140c6a signal_waiting_thread(gd, ld, wch), updating(ld, m), signal_waiting_threads(ld, m, wch), wakeupThreadsModule(ld, m, wflags), wakeupThreads(gd, ld, def, wflags).
+- a2584c129 `thread_wait_options`, `pl_thread_wait2_va`, `thread_update_options`, `pl_thread_update2_va`; BOTH REGISTERED in `PL_predicates_from_thread` with
+  `PL_FA_VARARGS | PL_FA_TRANSPARENT` (upstream `META`, pl-thread.c:8893-8894) and the table's DIVERGES/docstring extended. (The A26 handoff said "not in the table"; the A27 brief said register: registered.)
+Signatures differ from the design above only here: `thread_wait_preds(gd, ld, m, preds)`, `signal_waiting_thread(gd, ld, wch)` (gd for `gd.modules[def.module_]`), `wakeupThreadsModule(ld, m, wflags=UInt32(0))`
+(the manifest names the 3-argument form), `wakeupThreads(gd, ld, def, wflags)`, `updating(ld, m)`, `unify_modified(gd, ld, t)`, `register_waiting/unregister_waiting(gd, m, ld)`.
+
+### Risk spots (nothing was loaded: the first run may show any of these)
+1. `PL_scan_options` result types: `vals[k]::Int/Float64/T` asserts, `vals[1] === true`; `OPT_BOOL` for `db` assumed to give `nothing` when absent.
+2. `thread_wait_preds` copies upstream's loop: `PL_get_list_ex` returns false on a non-list AFTER raising the type error and the function answers `true`; thread_wait then goes on with the
+   exception pending (callProlog may assert on a pending exception: a test with `wait_preds(foo)` shows it; if it asserts, that is a faithful-port finding, report it, do not hide it).
+3. Registration: the table now holds two more `PL_extension`s; anything that counts the thread predicates (CODEMAP, a test of `PL_predicates_from_thread`, `_extension_sigs` row at manifest ~4930) may need a number changed.
+4. `get_functor(gd, ld, head, m.index, 0, GF_NAMEARITY)` returns the module INDEX as 3rd value: compared with `m.index`; `gd.modules[mi]` for the strip result likewise (as the handoff said; unverified).
+5. `Mark(ld)`/`Undo!(ld, mk::mark)` with a local mark inside a `PL_FA_VARARGS` foreign frame: `Undo!` after `callProlog` may need the foreign frame's term references to be below the mark (term refs made after `Mark`: `unify_modified` makes `head`/`tail`).
+6. `signal_waiting_threads` locks `m.wait.mutex` only when this thread is not registered (as C); the cond's lock IS that mutex, so `cv_broadcast`'s `notify(cond; all=true)` needs the lock held: with `lock_` false the thread is inside its own `thread_wait` loop holding it (registered implies it holds `wa.mutex` of its OWN module; if it updates a DIFFERENT module `m`, `lock_` is false and `m.wait.mutex` is NOT held: `notify` on a `Threads.Condition` then throws "concurrency violation"). Same in `thread_update` with `lock_` false. Upstream has the same shape (pthread allows an unlocked broadcast). If the test shows the error: take `m.wait.mutex` when `!islocked-by-this-task` (`lock(m.wait.mutex)` is reentrant, so simply always locking is safe) and name it a DIVERGES.
+7. `ensure_wait_area_module` L_MISC check-and-set; `register_waiting` links under L_MISC but `signal_waiting_threads` walks `w_head` under `wa.mutex` only (as C).
+8. The definition-level generation: `unify_modified` reports ALL waited predicates of a module once any predicate of the module changes. A test must PIN this with a comment (`thread_wait/2 modified(M)`), the swipl answer being the single changed predicate.
+
+### OWED
+- THR-A28: test file test/core_lang/test_thra26_swipl.jl (ideas in PIECE 3 above, plus the risk spots 2 and 6 as tests), tools/mutants/THRA26.py (every `old` once in src/pl-thread.jl; TARGETS: the new test, the test files that call `cv_timedwait`
+  (message-queue tests, thra24/25) and any that read `PL_predicates_from_thread`), cost rows 3.0 in test/pkgtest_costs.tsv and test/unit_costs.tsv, runner-list wiring as test_thra24_swipl.jl.
+- The producer side: `setLastModifiedPredicate!` (src/pl-proc.jl:548) must call `wakeupThreads`/`wakeupThreadsModule` (upstream pl-proc.c does); and a `definition.last_modified` field (then `_wait_def_last_modified` becomes `def.last_modified`).
+- Gates (all of them, nothing run): fmt, `tools/warm.sh check` (includes the Pkg.test-way run; first run restarts the daemon: struct changes in PL_local_data and module_t), the new test on all three term types, test/test_type_discipline.jl,
+  `tools/pkgtest_way.sh <file>` one at a time, push `mutants/THRA26` at the WIP SHA, term-scan grep, then `gate/<step>` and `mutants/THRA26` at the SAME SHA.
+- Daemon: none held by this agent (lanes.conf is the dispatcher's).
