@@ -3656,3 +3656,374 @@ function qlfSaveFileName(state::wic_state, name::T)::Bool where {T}
     qlfPutString(text, UInt(ncodeunits(text)), state.wicFd::IOSTREAM)
     return true
 end
+
+# ── the save side of the XR table and of terms, the labels, the GMP numbers (QLFB7a; pl-qlf.c:2313-2871, pl-fli.c:951) ─────────────────
+# The words are the reader's (`loadXRc`): an atom word, a functor word, a tagged integer or a value-table word; a pointer is `_xr_pointer_key`'s.
+
+# PORT: pl-fli.c saveUCSAtom
+# (pl-fli.c:950-960)
+# DIVERGES: `ld` is an argument (`atomValue`'s atom table); the text of the atom is its bytes read as 32-bit code points (`lookupUCSAtom` stores
+# them as `reinterpret(UInt8, ...)`); `PL_blob_t` has no `save` field here (see `getBlob`), so `putAtom` takes this one by its type.
+"Write the wide text of the `ucs_atom` word `w` to `fd`, as `qlfPutStringW` (pl-fli.c)."
+function saveUCSAtom(ld::PL_local_data{T}, w::UInt64, fd::IOSTREAM)::Bool where {T}
+    a = atomValue(ld.atoms, w)
+    len = a.length ÷ sizeof(UInt32)                 # a->length/sizeof(pl_wchar_t)
+    s = reinterpret(UInt32, a.name[1:(len * sizeof(UInt32))])
+
+    qlfPutStringW(s, UInt(len), fd)
+    return true
+end
+
+# PORT: pl-qlf.c putAtom
+# (pl-qlf.c:2313-2352)
+# DIVERGES: `ld` is an argument; `w` is the atom word; `PL_find_blob_type("text")` is `text_atom`; `PL_blob_t` has no `save` hook field, so the one blob
+# type with a save hook, `ucs_atom` (`saveUCSAtom`), is taken by its type (as `getBlob` does for the load hook) and the "save failed" branch
+# (`Sset_exception`, `Sseterr`) cannot be reached: `saveUCSAtom` always answers true.
+"Write the atom or blob `w` (mapped through the state's `idMap` when it has an entry): `XR_ATOM` and its text, or `XR_BLOB`, its type and its data (pl-qlf.c)."
+function putAtom(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+
+    if state.idMap !== nothing
+        mapped = lookupHTable(state.idMap, w)
+        if mapped != 0
+            @assert isAtomW(mapped)
+            w = mapped
+        end
+    end
+
+    a = atomValue(ld.atoms, w)
+    if a.type != text_atom
+        Sputc(XR_BLOB, fd)
+        saveXRBlobType(ld, state, a.type)
+        if a.type == ucs_atom                       # a->type->save
+            saveUCSAtom(ld, w, fd)
+        else
+            qlfPutString(a.name, UInt(a.length), fd)
+        end
+    else
+        Sputc(XR_ATOM, fd)
+        qlfPutString(a.name, UInt(a.length), fd)
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c saveXR
+# (pl-qlf.c:2525-2574)
+# DIVERGES: `ld` is an argument; a number or a string is a value-table word, read as its value (`_value_term`; a term type that tags no integer
+# holds even a small one there: `_untagged_int`, within the tagged range as `isTaggedInt` is), a string is `XR_STRING` when all its code points
+# fit a byte (`getCharsString`: ISO Latin-1 bytes) else `XR_STRING_UTF8`; `ATOM_dot` is the symbol of the list constructor as `loadXRc` makes it;
+# upstream's `assert(0)` (a big integer, a rational, a functor word, a non-text compound) is a Julia `error`.
+"Write the XR entry of the word `xr`: a tagged integer, a float, a string, `[]`, the list constructor, a reference to an entry saved before, or the new atom (pl-qlf.c)."
+function saveXR(ld::PL_local_data{T}, state::wic_state, xr::UInt64)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+
+    if isTaggedIntW(xr)
+        Sputc(XR_INT, fd)
+        qlfPutInt64(valInt(xr), fd)
+        return nothing
+    elseif !isAtomW(xr) && !isFunctor(xr)           # a value-table word
+        i = _untagged_int(ld, xr)
+        if i !== nothing && PLMINTAGGEDINT <= i <= PLMAXTAGGEDINT
+            Sputc(XR_INT, fd)
+            qlfPutInt64(i, fd)
+            return nothing
+        end
+
+        v = _value_term(ld, xr)
+        nk = number_kind(v)
+        if nk == NUM_FLOAT
+            Sputc(XR_FLOAT, fd)
+            qlfPutDouble(float_value(v), fd)
+            return nothing
+        elseif nk == NUM_STRING
+            cps = UInt32[UInt32(c) for c in string_value(v)]
+
+            if all(<=(UInt32(0xff)), cps)
+                Sputc(XR_STRING, fd)
+                qlfPutString(UInt8[UInt8(c) for c in cps], UInt(length(cps)), fd)
+            else
+                Sputc(XR_STRING_UTF8, fd)
+                qlfPutStringW(cps, UInt(length(cps)), fd)
+            end
+            return nothing
+        end
+        error("saveXR: assertion failed (a word that is no tagged integer, float, string or atom): $xr")  # assert(0)
+    end
+
+    if xr == ld.atom_nil_w
+        Sputc(XR_NIL, fd)
+        return nothing
+    end
+    if xr == _atom_word!(ld, mk_sym(T, LIST_CONS_NAME))
+        Sputc(XR_CONS, fd)
+        return nothing
+    end
+
+    savedXRConstant(ld, state, xr) && return nothing
+
+    if isAtomW(xr)
+        putAtom(ld, state, xr)
+        return nothing
+    end
+
+    error("saveXR: assertion failed (not an atom): $xr")                                              # assert(0)
+end
+
+# PORT: pl-qlf.c saveXRModule
+# (pl-qlf.c:2592-2608)
+# DIVERGES: `m` is a `module_t` or `nothing` (NULL); the name is its symbol's atom word (`m.atom`).
+"Write the XR entry of the module `m`: `XR_NULL`, a reference to an entry saved before, or `XR_MODULE` and its name (pl-qlf.c)."
+function saveXRModule(
+    ld::PL_local_data{T}, state::wic_state, m::Union{Nothing, module_t{T}}
+)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+
+    if m === nothing
+        Sputc(XR_NULL, fd)
+        return nothing
+    end
+
+    savedXRPointer(ld, state, m) && return nothing
+
+    Sputc(XR_MODULE, fd)
+    saveXR(ld, state, _atom_word!(ld, m.atom))
+    return nothing
+end
+
+# PORT: pl-qlf.c saveXRFunctor
+# (pl-qlf.c:2613-2633)
+# DIVERGES: `ld` is an argument (its functor table); `f` is the functor word.
+"Write the XR entry of the functor `f` (mapped through the state's `idMap`): a reference to an entry saved before, or `XR_FUNCTOR`, its name and its arity (pl-qlf.c)."
+function saveXRFunctor(ld::PL_local_data{T}, state::wic_state, f::UInt64)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+
+    savedXRConstant(ld, state, f) && return nothing
+
+    if state.idMap !== nothing
+        mapped = lookupHTable(state.idMap, f)
+        mapped != 0 && (f = mapped)
+    end
+
+    Sputc(XR_FUNCTOR, fd)
+    saveXR(ld, state, nameFunctor(ld.functors, f))
+    qlfPutInt64(Int64(arityFunctor(ld.functors, f)), fd)
+    return nothing
+end
+
+# PORT: pl-qlf.c saveXRProc
+# (pl-qlf.c:2638-2649)
+# DIVERGES: the functor of the definition is looked up by its name and arity (`lookupFunctorDef`); its module is the index `module_` in the
+# database's module table (0: NULL).
+"Write the XR entry of the procedure `p`: a reference to an entry saved before, or `XR_PRED`, its functor and its module (pl-qlf.c)."
+function saveXRProc(ld::PL_local_data{T}, state::wic_state, p::Procedure{T})::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+
+    savedXRPointer(ld, state, p) && return nothing
+
+    def = p.definition
+    Sputc(XR_PRED, fd)
+    saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity))
+    saveXRModule(ld, state, def.module_ == 0 ? nothing : _query_gd(ld).modules[def.module_])
+    return nothing
+end
+
+# PORT: pl-qlf.c src_file_status
+# (pl-qlf.c:2652-2657)
+"The status byte of the source file `f` in a state file: `s`/`u` a system/user file, `S`/`U` a system/user non-file (pl-qlf.c)."
+function src_file_status(f::SourceFile{T})::Int where {T}
+    if f.isfile
+        return f.system ? Int('s') : Int('u')
+    else
+        return f.system ? Int('S') : Int('U')
+    end
+end
+
+# PORT: pl-qlf.c saveXRSourceFile
+# (pl-qlf.c:2661-2679)
+# DIVERGES: `f` is a `SourceFile` or `nothing` (NULL).
+"Write the XR entry of the source file `f`: a reference to an entry saved before, or `XR_FILE`, its status, name and modification time; `-` for none (pl-qlf.c)."
+function saveXRSourceFile(
+    ld::PL_local_data{T}, state::wic_state, f::Union{Nothing, SourceFile{T}}
+)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+
+    savedXRPointer(ld, state, f) && return nothing
+
+    Sputc(XR_FILE, fd)
+
+    if f !== nothing
+        Sputc(src_file_status(f), fd)
+        saveXR(ld, state, _atom_word!(ld, f.name))
+        qlfPutDouble(f.mtime, fd)
+    else
+        Sputc(Int('-'), fd)
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c do_save_qlf_term
+# (pl-qlf.c:2685-2710)
+# DIVERGES: `t` is a term reference (upstream: a `Word`), dereferenced on the cells (`_deref_loc`); the arguments are visited through one fresh
+# term reference per compound (`_PL_get_arg`); `FUNCTOR_dvard1` is the compound `'$VAR$'/1` (its name's atom word and arity 1), its argument a
+# tagged integer; a `$expr/n` compound of the kernel has no upstream counterpart and is an `error`, as is a variable (`assert(isAtomic(*t))`).
+"Write the term `t` refers to: `v` and the number of a `'\$VAR\$'(N)`, `t`, the functor and the arguments of a compound, else the XR entry of the atomic (pl-qlf.c)."
+function do_save_qlf_term(ld::PL_local_data{T}, state::wic_state, t::term_t)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+    k, w, _ = _deref_loc(ld, -(t + 1))
+
+    if k == DU_WORD && _is_gcompound(w)
+        f = ld.gstack[valPtr(w)]
+        fname = nameFunctor(ld.functors, f)
+        fname == ld.atom_dexpr &&
+            error("do_save_qlf_term: a \$expr compound has no saved form")
+        arity = arityFunctor(ld.functors, f)
+
+        if arity == 1 && fname == _atom_word!(ld, mk_sym(T, Symbol("\$VAR\$")))     # f == FUNCTOR_dvard1
+            c = PL_new_term_ref(ld)
+            _PL_get_arg(ld, 1, t, c)
+            ka, wa, _ = _deref_loc(ld, -(c + 1))
+            (ka == DU_VALUE && isTaggedIntW(wa)) ||
+                error("do_save_qlf_term: the argument of \$VAR\$/1 is no tagged integer")
+            id = valInt(wa) % Int32                 # (int)valInt(argTerm(*t, 0))
+
+            Sputc(Int('v'), fd)
+            qlfPutInt64(Int64(id), fd)
+        else
+            c = PL_new_term_ref(ld)
+
+            Sputc(Int('t'), fd)
+            saveXRFunctor(ld, state, f)
+            for n in 1:arity
+                _PL_get_arg(ld, n, t, c)
+                do_save_qlf_term(ld, state, c)
+            end
+        end
+    else
+        (k == DU_WORD || k == DU_VALUE) ||
+            error("do_save_qlf_term: assertion failed (not atomic)")                # assert(isAtomic(*t))
+        saveXR(ld, state, w)
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c saveQlfTerm
+# (pl-qlf.c:2715-2745)
+# DIVERGES: the `DEBUG` output is left out; `options.functor` is the name of `FUNCTOR_dvard1`, `'\$VAR\$'` (see `nv_options`); the foreign frame is
+# opened and discarded around the numbering, as upstream, which undoes the bindings of `numberVars`.
+"Write the term `t` to the state file: the number of its variables (`numberVars` with `'\$VAR\$'/1`), then the term; the bindings are undone (pl-qlf.c)."
+function saveQlfTerm(ld::PL_local_data{T}, state::wic_state, t::term_t)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+    rc = true
+    cid = PL_open_foreign_frame(ld)
+
+    options = nv_options{T}(mk_sym(T, Symbol("\$VAR\$")), 0, AV_SKIP, 0, true)
+    nvars = numberVars(ld, t, options, 0)
+
+    if nvars != NV_ERROR
+        qlfPutInt64(Int64(nvars), fd)
+        do_save_qlf_term(ld, state, t)
+    else
+        rc = false
+    end
+
+    PL_discard_foreign_frame(ld, cid)
+
+    return rc
+end
+
+# PORT: pl-qlf.c push_wlabel
+# (pl-qlf.c:2777-2823)
+# DIVERGES: `to` is a 1-based position in the code (0: NULL); the `clause` argument and the `DEBUG` output are dropped; the buffer is a vector, kept
+# in the order of the C's (`memmove` is `insert!`), and `addBuffer(&buf, current)` pushes a COPY (the `vm_wlabel` is a mutable struct); the answer is the
+# label itself (`&state->current` or an entry of the buffer: a reference).
+"Record a label at the code position `to` and answer it: the current label, or a new one before the buffered labels of lower position (pl-qlf.c)."
+function push_wlabel(state::vm_wlabel_state, to::Int)::vm_wlabel
+    cur = state.current
+
+    if cur.address != 0
+        if to == cur.address
+            return cur
+        elseif to < cur.address
+            push!(state.buf, vm_wlabel(cur.address, cur.id))
+            cur.address = to
+            state.next_id += UInt32(1)
+            cur.id = state.next_id
+            return cur
+        else
+            buf = state.buf
+            prev = length(buf) + 1                  # top
+
+            while prev > 1 && to > buf[prev - 1].address
+                prev -= 1
+            end
+            if prev > 1 && buf[prev - 1].address == to
+                return buf[prev - 1]
+            else
+                state.next_id += UInt32(1)
+                insert!(buf, prev, vm_wlabel(to, state.next_id))
+                return buf[prev]
+            end
+        end
+    else
+        cur.address = to
+        state.next_id += UInt32(1)
+        cur.id = state.next_id
+        return cur
+    end
+end
+
+# PORT: pl-qlf.c emit_wlabels
+# (pl-qlf.c:2826-2836)
+# DIVERGES: `here` is a 1-based position in the code; `state->current = popBuffer(...)` copies the popped entry's fields into `current`, which stays the
+# same object (a label `push_wlabel` answered may alias it).
+"Write a `V_LABEL` and its id for every label standing at the code position `here` (pl-qlf.c)."
+function emit_wlabels(state::vm_wlabel_state, here::Int, fd::IOSTREAM)::Nothing
+    cur = state.current
+
+    while cur.address == here
+        qlfPutUInt32(UInt32(V_LABEL), fd)
+        qlfPutUInt32(cur.id, fd)
+
+        if !isempty(state.buf)
+            e = pop!(state.buf)
+            cur.address = e.address
+            cur.id = e.id
+        else
+            cur.address = 0
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c put_mpz_size
+# (pl-qlf.c:2841-2852)
+# DIVERGES: the number is a `BigInt`; `mpz_sizeinbase(mpz, 2)` is `ndigits(abs(mpz), base=2)` (1 for 0, as GMP's); the size is the answer (`*szp`).
+"Write the header of the GMP number `mpz`: its size in bytes, negative for a negative number; answer the size (pl-qlf.c)."
+function put_mpz_size(fd::IOSTREAM, mpz::BigInt)::Int
+    size = (ndigits(abs(mpz), base = 2) + 7) ÷ 8
+    hdrsize = mpz < 0 ? -size : size
+
+    qlfPutInt64(Int64(hdrsize), fd)
+    return size
+end
+
+# PORT: pl-qlf.c put_mpz_bits
+# (pl-qlf.c:2855-2871)
+# DIVERGES: `mpz_export(buf, &count, 1, 1, 1, 0, mpz)` is the big-endian bytes of the absolute value, none for 0 (`count == 0`, so the `assert` fails for
+# 0 as the C's does); no buffer is allocated.
+"Write the `size` bytes of the absolute value of the GMP number `mpz`, most significant first (pl-qlf.c)."
+function put_mpz_bits(fd::IOSTREAM, mpz::BigInt, size::Int)::Nothing
+    a = abs(mpz)
+    bytes = UInt8[]
+
+    if !iszero(a)
+        hex = string(a, base = 16)
+        isodd(length(hex)) && (hex = "0" * hex)
+        bytes = hex2bytes(hex)
+    end
+    @assert length(bytes) == size                   # assert(count == size)
+    for b in bytes
+        Sputc(Int(b), fd)
+    end
+    return nothing
+end
