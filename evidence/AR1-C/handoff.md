@@ -49,3 +49,33 @@ fmt, `tools/warm.sh check` (struct change restarts the daemon), every changed te
 * `PL_unify_uint64`/`PL_get_uint64` family and `put_uint64`/`PL_get_mpz` etc. (pl-fli/pl-gmp C-API; only if a foreign user appears).
 * Battery of AR1/AR1B (mutants/AR1 at an old tip: the dispatcher's open ask), equivalents.tsv rows RA3/R7/R29 wait for it (D-entry).
 * Not AR1: `lookup_vmi` (wip/measure-23).
+
+
+---
+# AR1-D (Sonnet, 2026-12-13): the restraints group WRITTEN, edit-only (no Julia process, no daemon, nothing pushed)
+
+Lane ar1eq, branch wip/ar1eq. Decision applied (dispatcher): `max_integer_size` = option (a): stored when `infinite`, NotPortedError for a finite value (forced divergence, DIVERGES comment in set_arith_flag).
+
+## Written (commits on wip/ar1eq, in order)
+1. 60212b3a0 src: `PL_local_data` fields `arith_max_rational_size::UInt64`, `arith_max_rational_size_action::T`, `gmp_max_integer_size::UInt64` (pl-global.jl struct + `_bare_local_data`:
+   a STRUCT CHANGE: the warm daemon restarts by itself); `ERR_AR_TRIPWIRE` appended to the `PL_error_code` enum + its arm in the `PL_error(.., expected::T, num::number)` method
+   (`resource_error(tripwire(Which, Num))`, pl-error.c:248-262); real `check_mpq(ld, r)` (pl-arith.c:861-885; limbs via `BigInt.size`); `ld` added to `ar_rdiv_mpz`, `ar_u_minus`, `ar_copysign` and all
+   callers (pl-arith.jl, `str_number` in pl-read.jl); `set_arith_flag` stores max_rational_size and the action; `get_arith_flag` reads them; `PL_unify_uint64` (pl-fli.jl, new);
+   manifest rows: check_mpq (now `Tuple{LD, number}`, false: it raises), ar_u_minus, ar_copysign, ar_rdiv_mpz, new PL_unify_uint64.
+2. f3d547ebe docs/r2_owners.tsv: the `max_rational_size_action` refusal row removed, the max_integer_size row re-keyed to the new NotPortedError text (the key is `first(what, 60)`: "...GMP's allocato"); test_arith_round_swipl.jl comment.
+3. ca72387c7 test/core_lang/test_arith_restraint_swipl.jl (new; rows t_f1..t_f5, t_e0..t_e18, two white-box testsets; program embedded in the file, no .pl/.out).
+4. (next commit) tools/mutants/AR1.py: new `TRS` targets list and 30 rows AR1-RS1..RS30 appended (each `old` counted once with python3 -I).
+Unchanged on purpose: test_set_flag_swipl.jl (`max_integer_size 2000` stays refused, `>= 9` bound still true), test_prolog_flag_swipl.jl:791 (unlimited still answers nothing), test_arith_round_swipl.pl rows (only error values and `infinite`/`error`).
+
+## NOT verified (owed to the dispatcher, oracle probe)
+* The whole error term of a small max_rational_size in the pin's swipl: `error(resource_error(tripwire(max_rational_size, 1r3)), context(_, 'requires more than max_rational_size bytes'))` is from the C structure; the context's predicate is NOT asserted in the test. Probe rows t_e1, t_e3, t_e4 (and t_e10) against swipl 10.1.20 / 18168e62.
+* Whether swipl's limb count agrees with Julia's `BigInt.size` for every row (GMP in both: yes by construction, the 64-bit limb): 1r3 = 2 limbs = 16 bytes is the premise of t_e1..t_e3.
+* Never run: the Julia code and the test are UNTESTED (written without a process). Likely first-run snags: `ld.exception_term` use in the white box after a PL_error without a query; `lk_answers(ld3, (t:t)...)` on a bare term ref; V_MPQ/V_MPZ exports as `LK.V_MPQ`.
+
+## Named gaps (no row covers them)
+* `check_mpq` in `ar_add_si` (A_ADD_FC under optimise), in `ar_pow`'s two root sites (pl-arith.jl ~2076, 2097), and the reader's `ar_rdiv_mpz` in `str_number` (with the float action `1r3` READS as a float, as upstream: unverified in swipl, no row).
+* `gmp_max_integer_size` is only ever `typemax` (a finite value is refused): its store and its read in get_arith_flag are unobservable, so no mutant row.
+* `gmp_check_size`/`gmp_too_big` NOT ported (option (a)); `MAX_RATIONAL_SIZE_ACTION` constant stays `true` (upstream's test at pl-arith.c:2596 is always true).
+
+## Gate steps owed (nothing done; I do not know whether a daemon is free)
+fmt, `tools/warm.sh check` (the PL_local_data struct change restarts the daemon), `test_arith_restraint_swipl.jl` on all three term types, then `test_arith_swipl.jl`, `test_arith_preds_swipl.jl`, `test_set_flag_swipl.jl`, `test_arith_round_swipl.jl`, `test_prolog_flag_swipl.jl`, `test_arith_roundopt_swipl.jl` (they call the changed functions) x3, test_type_discipline.jl, `tools/pkgtest_way.sh` per changed test file (ONE at a time), `tools/r2_status.jl` consistency (r2_owners.tsv key), mutants/AR1 push at the WIP SHA, term grep, gate/ push. The oracle probe above BEFORE the gate if the expected error term is to be trusted.
