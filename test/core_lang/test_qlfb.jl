@@ -1384,3 +1384,37 @@ end
     @test LK.qlf_mpq_load(_qb_in(vcat(_q5_i64(1), _q5_i64(1), UInt8[0x01, 0x02]))) isa Rational{BigInt}
     @test LK.qlf_mpz_load(_qb_in(vcat(_q5_i64(1), UInt8[0x01]))) isa BigInt
 end
+
+# QLFB6b — the instruction numbers of a state file: the pin's 233 VMI lines (src/pl-vmi.c at 18168e62, in file order, from 0) against the kernel's table.
+# The positions below were counted on `git show 18168e62:src/pl-vmi.c | grep '^VMI('`.
+@testset "the pin's instruction numbers (pl-vmi.c at 18168e62) map by name to the kernel's opcodes" begin
+    N = LK._PIN_VMI_NAMES
+    @test length(N) == 233 && length(unique(N)) == 233
+    for (i, n) in ((0, :D_BREAK), (1, :I_NOP), (2, :H_ATOM), (3, :H_SMALLINT), (14, :H_FUNCTOR), (40, :B_UNIFY_FC), (59, :I_ENTER),
+            (60, :I_CONTEXT), (61, :I_CALL), (65, :I_EXIT), (66, :I_EXITFACT), (69, :L_NOLCO), (80, :C_JMP), (133, :A_INTEGER),
+            (145, :A_FUNC), (191, :B_THROW), (195, :I_CALLM), (232, :T_CHECKWAKEUP))
+        @test N[i + 1] === n
+    end
+    # the nine the kernel has no entry for, and no more
+    @test Set(N[i] for i in 1:233 if LK._PIN_KERNEL_OPS[i] < 0) == Set(LK._PIN_NO_KERNEL)
+    @test length(LK._PIN_NO_KERNEL) == 9 && count(<(0), LK._PIN_KERNEL_OPS) == 9
+    for i in 0:232
+        k = LK._pin_kernel_op(i)
+        if N[i + 1] in LK._PIN_NO_KERNEL
+            @test k === nothing
+        else
+            @test k isa LK.code && LK.codeTable(k).name === N[i + 1]
+        end
+    end
+    # every kernel instruction is one a state file can name
+    @test Set(ci.name for ci in LK._CODE_TABLE) ⊆ Set(N)
+    @test length(LK._CODE_TABLE) == 224
+    # the kernel's opcodes of a few (the kernel's own numbers differ from the pin's: I_ENTER is 59 in the pin)
+    @test LK._pin_kernel_op(2) == LK.H_ATOM && LK._pin_kernel_op(66) == LK.I_EXITFACT && LK._pin_kernel_op(65) == LK.I_EXIT
+    @test LK._pin_kernel_op(61) == LK.I_CALL && LK._pin_kernel_op(195) == LK.I_CALLM && LK._pin_kernel_op(145) == LK.A_FUNC
+    @test LK._pin_kernel_op(0) === nothing && LK._pin_kernel_op(191) === nothing
+    @test LK._pin_kernel_index(:I_NOP) == 1 && LK._pin_kernel_index(:H_ATOM) == 2 && LK._pin_kernel_index(:D_BREAK) == 0
+    # the refused: the trie instructions and the supervisors' wrappers
+    @test all(LK._pin_refused, (:T_ATOM, :T_TRY_ATOM, :T_FUNCTOR, :T_DELAY, :T_CHECKWAKEUP, :S_CALLWRAPPER, :S_TABLED))
+    @test !any(LK._pin_refused, (:S_TRIE_GEN, :S_TRUSTME, :H_ATOM, :I_CALL, :B_THROW))
+end
