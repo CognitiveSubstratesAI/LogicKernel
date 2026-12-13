@@ -818,6 +818,72 @@ function closeFiles(ld::PL_local_data, all::Bool)::Nothing
     return nothing
 end
 
+# PORT: pl-file.c dieIO
+# DIVERGES: `GD->io_initialised` is the local data's `IO_initialised` (initIO sets it per local data), the tables are the
+# database's (`stream_aliases`, `stream_table` with the aliases' names and the file names behind it) and the context a standard
+# stream gives back (`freeHeap(s->context, ...)`) is its table number, set to 0 (upstream's NULL). `noprotocol()` is not
+# called: `initIO` leaves `Sprotocol` at `nothing`, so there is no protocol stream to close. `S__iob[0..2]` are the
+# standard streams of `ld` (`Suser_input`, `Suser_output`, `Suser_error`). No caller: `PL_cleanup` (src/pl-init.jl) keeps its
+# flush of the two output streams, because `PL_halt` returns the database to `CLN_NORMAL` where the seam `gd.halt_exit` is off
+# and a test that embeds the kernel halts again over the same streams.
+"Close all streams and drop the stream and alias tables, the standard streams only flushed (pl-file.c)."
+function dieIO(ld::PL_local_data)::Nothing
+    if ld.IO_initialised
+        gd = _query_gd(ld)
+        ld.IO_initialised = false
+
+        closeFiles(ld, true)
+
+        empty!(gd.stream_aliases)                   # destroyHTableWP(streamAliases)
+        for s in (Suser_input(ld), Suser_output(ld), Suser_error(ld))
+            if s !== nothing && s.context != 0
+                delete!(gd.stream_alias_names, s.context)
+                delete!(gd.stream_filenames, s)
+                s.context = 0                       # freeHeap(s->context, sizeof(stream_context)); s->context = NULL
+            end
+        end
+        empty!(gd.stream_table)                     # destroyHTablePP(streamContext)
+    end
+    return nothing
+end
+
+# PORT: pl-file.c mbsnrtowcs
+# DIVERGES: upstream compiles it only where libc has no `mbsnrtowcs` (`#ifndef HAVE_MBSNRTOWCS`); the kernel calls libc's
+# `mbrtowc` as upstream does. `dest` is `nothing` (upstream asserts `dest == NULL`: "incomplete implementation"), `src` the
+# reference to the `char *` it advances, `ps` the bytes of the `mbstate_t` (16, as `int_mbscoll`). The caller keeps the bytes `src`
+# points into alive. The `DEBUG(1, ...)` message of the bad sequence is not written. No caller: `read_pending_input`'s ENC_ANSI
+# case is the one upstream caller.
+"Count the wide characters in the `nms` bytes at `src[]`, advancing `src[]` over them: `typemax(Csize_t)` for a bad sequence (pl-file.c)."
+function mbsnrtowcs(
+    ::Nothing, src::Base.RefValue{Ptr{UInt8}}, nms::Int, len::Int, ps::Vector{UInt8}
+)::Csize_t
+    c = Ref{Cwchar_t}(0)
+    us = src[]
+    es = us + nms
+    count = Csize_t(0)
+
+    while us < es
+        skip = ccall(
+            :mbrtowc, Csize_t, (Ptr{Cwchar_t}, Ptr{UInt8}, Csize_t, Ptr{UInt8}),
+            c, us, Csize_t(es - us), ps
+        )
+
+        if skip == typemax(Csize_t)                 # (size_t)-1: error
+            return skip
+        end
+        if skip == typemax(Csize_t) - 1             # (size_t)-2: incomplete
+            src[] = us
+            return count
+        end
+
+        count += 1
+        us += skip
+    end
+
+    src[] = us
+    return count
+end
+
 # ── stream blobs (pl-file.c), since R2's S1 ─────────────────────────────────────────────────────
 
 # PORT: pl-file.c stream_ref
@@ -2280,7 +2346,7 @@ function pl_is_stream1_va(
     return get_stream_handle(ld, a, SH_UNLOCKED) === nothing ? FFALSE : FTRUE
 end
 
-# PORT: pl-file.c dalias_stream as pl_dalias_stream2_va
+# PORT: pl-file.c $alias_stream as pl_dalias_stream2_va
 # (PRED_IMPL("\$alias_stream", 2, dalias_stream, 0)) — pl-file.c:5457-5473
 "`'\$alias_stream'(+Alias, -Stream)`: the stream blob the alias names (pl-file.c)."
 function pl_dalias_stream2_va(
@@ -4096,7 +4162,7 @@ function _call_stream_property(
     return false
 end
 
-# PORT: pl-file.c dstream_property as pl_dstream_property2_va
+# PORT: pl-file.c $stream_property as pl_dstream_property2_va
 # (PRED_IMPL("\$stream_property", 2, dstream_property, 0)) — pl-file.c:5265-5300
 # DIVERGES: no `PL_LOCK(L_FILE)` (no threads).
 "`'\$stream_property'(+Stream, +Property)`: the property of the stream, the property's argument unified (pl-file.c)."
@@ -4145,7 +4211,7 @@ function unify_stream_property_list(
     return rc
 end
 
-# PORT: pl-file.c dstream_properties as pl_dstream_properties2_va
+# PORT: pl-file.c $stream_properties as pl_dstream_properties2_va
 # (PRED_IMPL("\$stream_properties", 2, dstream_properties, 0)) — pl-file.c:5344-5356
 # DIVERGES: no `PL_LOCK(L_FILE)`.
 "`'\$stream_properties'(+Stream, -PropertyList)` (pl-file.c)."
@@ -4171,7 +4237,7 @@ function unify_stream_property(
     return rc
 end
 
-# PORT: pl-file.c dstreams_properties as pl_dstreams_properties2_va
+# PORT: pl-file.c $streams_properties as pl_dstreams_properties2_va
 # (PRED_IMPL("\$streams_properties", 2, dstreams_properties, 0)) — pl-file.c:5387-5455
 # DIVERGES: `newTableEnumPP(streamContext)` is the live entries of `PL_global_data.stream_table`, in the order the
 # streams got their context (upstream: hash-table order); the table is copied first, the enumeration then sees no
@@ -5066,7 +5132,11 @@ function closeWrappedIO(s::IOSTREAM, wio::wrappedIO)::Int
     return rval
 end
 
-# NOT PORTED: controlWrappedIO (pl-file.c:6030-6044): the kernel's function sets have no `control` to pass to.
+# controlWrappedIO (pl-file.c:6030-6044), a declared-equivalent candidate (REMGAP2, for the audit): upstream's wrapper forwards the stream's
+# `control` calls to the original function set, or answers 0 when that has none. The kernel's function sets have no `control` to pass to
+# and `wrapIO` leaves `handle` and `functions` where they were (src/os/pl-stream.jl `wrappedIO`), so a wrapped stream answers a
+# control request as it does unwrapped: `_std_fileno` (file_no/1, above) and `Ssetenc` (src/os/pl-stream.jl) read the stream itself.
+# The test rows are in test/core_lang/test_remgap2.jl (testset "controlWrappedIO").
 
 # PORT: pl-file.c wrapIO
 # (swipl-devel cbf4e189, src/os/pl-file.c:6047-6068)
