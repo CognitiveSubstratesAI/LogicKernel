@@ -3168,6 +3168,7 @@ function PL_open_query(
     q.saved_bfr = ld.BFR
     q.aSave = ld.aTop
     q.solutions = 0
+    fill!(q.data, nothing)                      # a fresh queryRef: `data[]` is user data, none yet
     q.exception = 0
     q.yield_term = 0                            # qf->yield.term = 0
     q.registers_fr = 0                          # invalid
@@ -3361,6 +3362,33 @@ end
 "The engine (`PL_engine_t`) query `qid` runs on: `ld` (pl-wam.c)."
 PL_query_engine(ld::PL_local_data, qid::Int) = ld  # return qid->engine
 
+# PORT: pl-wam.c PL_set_query_data
+# DIVERGES: the user data of a query is the pool record's `data` vector (`queryFrame`; upstream keeps it in the qid's own
+# `queryRef`), so it holds any Julia value, not a `void*`, and `nothing` is upstream's NULL. An offset out of range is
+# `PL_api_error` (which throws here; upstream returns NULL after it).
+"Store `data` as query `qid`'s user data number `offset` (0 .. `PL_MAX_QUERY_DATA`-1); returns the previous value, `nothing` for none (pl-wam.c)."
+function PL_set_query_data(ld::PL_local_data, qid::Int, offset::Integer, data)
+    if 0 <= offset < PL_MAX_QUERY_DATA                  # if ( offset < PL_MAX_QUERY_DATA )
+        q = ld.queries[QueryFromQid(ld, qid)]
+        old = q.data[offset + 1]                        # void *old = qid->data[offset]
+        q.data[offset + 1] = data                       # qid->data[offset] = data
+        return old
+    end
+    PL_api_error("PL_set_query_data(): invalid offset")
+    return nothing
+end
+
+# PORT: pl-wam.c PL_query_data
+# DIVERGES: as `PL_set_query_data`: the record's `data` vector, `nothing` for NULL.
+"Query `qid`'s user data number `offset`, `nothing` for none (pl-wam.c)."
+function PL_query_data(ld::PL_local_data, qid::Int, offset::Integer)
+    if 0 <= offset < PL_MAX_QUERY_DATA                  # if ( offset < PL_MAX_QUERY_DATA )
+        return ld.queries[QueryFromQid(ld, qid)].data[offset + 1]   # return qid->data[offset]
+    end
+    PL_api_error("PL_query_data(): invalid offset")
+    return nothing
+end
+
 # PORT: pl-wam.c dbg_except_discard_frame
 # DIVERGES: `LD->environment` is `ld.environment_frame` (a frame index); the frames never move, so upstream's reason for re-reading it
 # (a GC or stack shift during the discard) does not arise, and it is re-read all the same. The debugger's `B_THROW` arm
@@ -3376,6 +3404,78 @@ function dbg_except_discard_frame(ld::PL_local_data)::Nothing
         discardFrame(ld, ld.environment_frame)
     end
     return nothing
+end
+
+# ── the break hook's helpers (pl-wam.c: protect_var, unify_gl, put_call_goal) ───────────────────────────────────────
+# PORT: pl-wam.c protect_var
+# DIVERGES: `l` is the POSITION of a frame variable (a slot; `varFrameP`), upstream's `Word`. A slot holds a reference to
+# its variable's global cell (or the value), never an unbound local cell, so the new term reference takes the slot's
+# dereferenced content (`_slot_link!`, upstream's `makeRefLok(v)`): it is a root of the collector as upstream's. The
+# reference takes no new cell (`_new_term_ref_word!`, as `PL_new_term_ref_noshift`); `assert(0)` for no room, as upstream's.
+"Make a term reference hold what the frame variable at position `l` refers to, so a collection marks it (pl-wam.c)."
+function protect_var(ld::PL_local_data{T}, l::Int)::Nothing where {T}
+    t = _new_term_ref_word!(ld, word(0))                # term_t t = PL_new_term_ref_noshift()
+    if t != 0
+        _slot_link!(ld, t + 1, l + 1)                   # *valTermRef(t) = makeRefLok(v)
+    else
+        @assert false "protect_var: cannot happen due to MINFOREIGNSIZE"
+    end
+    return nothing
+end
+
+# PORT: pl-wam.c unify_gl
+# DIVERGES: `g` is a global cell and `l` a frame variable's position. No slot is an unbound variable, so upstream's first
+# branch (an unbound local: `setVar(*g)`, `*l = makeRefG(g)`, `LTrail(l)`) cannot arise: a variable is the global cell the
+# slot refers to, and `g` gets a reference to it, which is also upstream's `needsRef` branch. `_cell_link!` (`linkValI`)
+# covers the three branches: a variable (or an attributed variable) its reference, any other term its word.
+"Store in the global cell `g` what the frame variable at position `l` refers to; `has_firstvar` first protects it (pl-wam.c)."
+function unify_gl(ld::PL_local_data, g::Int, l::Int, has_firstvar::Bool)::Nothing
+    has_firstvar && protect_var(ld, l)
+    _cell_link!(ld, g, l + 1)                           # deRef(l); the three branches, as `linkValI`
+    return nothing
+end
+
+# PORT: pl-wam.c put_call_goal
+# DIVERGES: `proc` is a `Procedure`; the functor is looked up as a word (`FunctorDef` has no record here); `NFR` is the running
+# query's `next_environment` (a local-stack position, as upstream's); the compound is laid out in one piece at `gTop` and cannot
+# fail to allocate (the stack grows), so upstream's `if ( !gt ) return false` goes.
+"Put in term reference `t` the goal of the call about to be made — the predicate of `proc` applied to the next frame's arguments (pl-wam.c)."
+function put_call_goal(
+    ld::PL_local_data{T}, t::term_t, proc::Procedure{T}
+)::Bool where {T}
+    def = proc.definition::Definition{T}
+    arity = def.arity
+
+    if arity > 0
+        NFR = ld.queries[ld.query].next_environment     # LocalFrame NFR = LD->query->next_environment
+        ap = argFrameP(NFR, 0)                          # Word ap = argFrameP(NFR, 0)
+        fw = lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), arity)
+        gt = _alloc_compound!(ld, fw, arity)            # Word gt = allocGlobal(fd->arity+1); *gp++ = fd->functor
+        for i in 0:(arity - 1)
+            unify_gl(ld, gt + 1 + i, ap + i, false)     # unify_gl(gp++, ap++, false)
+        end
+        ld.slots[t + 1] = consPtr(gt, TAG_COMPOUND | STG_GLOBAL)    # *valTermRef(t) = consCompound(gt)
+    else
+        ld.slots[t + 1] = _atom_word!(ld, def.name)     # *valTermRef(t) = fd->name
+    end
+
+    return true
+end
+
+# PORT: pl-wam.c grow_trail_ptr
+# DIVERGES: the trail is a vector that grows on demand (`_trail_push!`), so no trail space is ever missing; this keeps upstream's
+# order — make room (`ensureGlobalSpace`, which may collect and so move the cell, hence the position rides a temporary handle) —
+# and trails the global cell `p` (the only stack an address entry names here, `TRAIL_GLOBAL`). No caller yet: `Trail!`'s sites push
+# directly.
+"Trail the global cell `p` after the trail was found full: make room, then push its address (pl-wam.c)."
+function grow_trail_ptr(ld::PL_local_data, p::Int)::Bool
+    PushPtr!(ld, p)                                     # PushPtr(p)
+    rc = ensureGlobalSpace(ld, 0, ALLOW_GC)             # bool rc = ensureGlobalSpace(0, ALLOW_GC)
+    p = PopPtr!(ld)                                     # PopPtr(p)
+    rc || return false
+
+    _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL))      # (tTop++)->address = p
+    return true
 end
 
 # PORT: pl-wam.c uncachableException
@@ -3426,6 +3526,29 @@ function handles_unwind(ld::PL_local_data{T}, qid::Int, flags::UInt32)::Bool whe
         qf = q.parent
     end
     return false
+end
+
+# PORT: pl-wam.c print_unhandled_exception
+# DIVERGES: `ex` is a term reference (as upstream's); `GD->halt.cleaning` is the database's `halt_cleaning`; `printMessage` takes
+# the message term (`unhandled_exception(Ex)`, built by `_message_term` for upstream's `PL_FUNCTOR_CHARS ... PL_TERM`). No caller yet:
+# upstream's is the exception path of `PL_next_solution` when the query neither catches nor passes the exception, which prints
+# nothing here (see `b_throw_debug` in the run loop).
+"Print `unhandled_exception(Ex)` as an error unless `Ex` is an cancel, or a thread exit or halt the query handles (pl-wam.c)."
+function print_unhandled_exception(ld::PL_local_data{T}, qid::Int, ex::term_t)::Bool where {T}
+    exclass = classify_exception(ld, ex)
+    exclass == EXCEPT_ABORT && return false
+    if exclass == EXCEPT_THREAD_EXIT && handles_unwind(ld, qid, PL_Q_EXCEPT_THREAD_EXIT)
+        return false
+    end
+    if exclass == EXCEPT_HALT &&
+        (
+            handles_unwind(ld, qid, PL_Q_EXCEPT_HALT) ||
+            _query_gd(ld).halt_cleaning != CLN_NORMAL
+        )
+        return false
+    end
+
+    return printMessage(ld, :error, _message_term(ld, :unhandled_exception, ex))
 end
 
 # PORT: pl-wam.c PL_next_solution
