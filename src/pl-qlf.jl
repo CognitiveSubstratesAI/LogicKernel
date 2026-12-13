@@ -620,11 +620,14 @@ function pl_file_hash2_va(
 end
 
 # PORT: pl-qlf.c qlf_module as pl_qlf_module2_va
-# (PRED_IMPL("$qlf_module", 2, qlf_module, 0)) — refused by name
+# (PRED_IMPL("$qlf_module", 2, qlf_module, 0)) — pl-qlf.c:3725-3733
+"`'\$qlf_module'(+File, -ModuleInfo)` (pl-qlf.c): the dict `#{module:, class:, exports:, file:}` of the principal module the QLF file defines; fails if it defines none."
 function pl_qlf_module2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$qlf_module", 2)
+    name = PL_get_file_name(ld, PL__t0, Int(PL_FILE_ABSOLUTE))
+    name === nothing && return FFALSE                       # !PL_get_file_name(A1, &name, PL_FILE_ABSOLUTE)
+    return qlfInfo(ld, name, 0, 0, 0, 0, 0, 0, Int(Q_MODULE), PL__t0 + 1) ? FTRUE : FFALSE
 end
 
 # PORT: pl-qlf.c qlf_load as pl_qlf_load2_va
@@ -1751,6 +1754,11 @@ end
 "`qlfInfo` flag: unify the list of the source files the file records (`'\$qlf_sources'/2`)."
 const Q_FILES = 0x02
 
+# ORIGINAL (QLFB): upstream tests the term reference `minfo` for 0 (none), as it does `files0`; the caller of `'\$qlf_module'/2` sets this
+# flag and passes the term reference.
+"`qlfInfo` flag: unify the dict of the principal module the file defines (`'\$qlf_module'/2`)."
+const Q_MODULE = 0x04
+
 # PORT: pl-qlf.c Q_VERSION
 # (pl-qlf.c:3532)
 "`qlfInfo` flag: unify the version information (`'\$qlf_versions'/6`) instead of checking compatibility."
@@ -1758,14 +1766,13 @@ const Q_VERSION = 0x01
 
 # PORT: pl-qlf.c qlfInfo
 # (pl-qlf.c:3532-3631)
-# DIVERGES: only the arguments `'\$qlf_versions'/6`, `'\$qlf_is_compatible'/1` and `'\$qlf_sources'/2` pass (`cversion`, `minload`,
-# `fversion`, `csig`, `fsig`, `files0`, then the flags `Q_VERSION`, `Q_FILES`; 0 for a term reference not used). The `minfo` branch
-# (`'\$qlf_module'/2`: `pushXrIdTable`, `qlfModuleInfo`) is left, that predicate stays refused by name (QLF1B). The `files0` block is
-# `qlfFilesInfo`.
-"Open the QLF file `file`; with `Q_VERSION` unify the version information, else check compatibility; with `Q_FILES` list its sources; close it (pl-qlf.c)."
+# DIVERGES: `minfo` is the LAST argument (default 0) and, like `files0`, is used only when its flag (`Q_MODULE`, `Q_FILES`) is set (a term
+# reference 0 is valid here; the other term references are 0 for "not used"). The `files0` block is `qlfFilesInfo`. The goto `out` is
+# the nesting of `proceed`; the translation is popped when it was asked for, as upstream, even if the push failed.
+"Open the QLF file `file`; with `Q_VERSION` unify the version information, else check compatibility; with `Q_MODULE` unify the module dict, with `Q_FILES` list the sources; close it (pl-qlf.c)."
 function qlfInfo(
     ld::PL_local_data{T}, file::String, cversion::term_t, minload::term_t, fversion::term_t,
-    csig::term_t, fsig::term_t, files0::term_t, flags::Int
+    csig::term_t, fsig::term_t, files0::term_t, flags::Int, minfo::term_t = 0
 )::Bool where {T}
     state = wic_state{T}(file)
     s = open_qlf_file(ld, file)
@@ -1790,17 +1797,23 @@ function qlfInfo(
     end
 
     files = (flags & Q_FILES) != 0
+    module_ = (flags & Q_MODULE) != 0
     if ok
-        if files
-            if pushPathTranslation(ld, state, file, 0)
-                rval = qlfFilesInfo(ld, state, files0)
-            end
-        else
-            rval = true
+        proceed = true
+        if module_ || files                                 # if ( minfo || files0 )
+            proceed = pushPathTranslation(ld, state, file, 0)
+        end
+        if proceed && module_                               # if ( minfo )
+            pushXrIdTable(state)
+            proceed = qlfModuleInfo(ld, state, minfo)
+            popXrIdTable(state)
+        end
+        if proceed
+            rval = files ? qlfFilesInfo(ld, state, files0) : true
         end
     end
 
-    files && popPathTranslation(ld, state)                  # if ( minfo || files0 )
+    (module_ || files) && popPathTranslation(ld, state)     # if ( minfo || files0 )
     Sclose(s)
     return rval
 end
@@ -2075,6 +2088,170 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
     storeXrId(state, id, xr)
 
     return xr
+end
+
+# PORT: pl-qlf.c qlfLoadSource
+# (pl-qlf.c:1936-1952)
+# DIVERGES: the fields of the `struct sourceFile` the caller gets by pointer are returned as `(name, mtime, system, isfile)`; the
+# `memset` of the rest is the caller's (nothing else is read).
+"Read a source entry (name, hash, mtime, type) from the state file: `(name, mtime, system, isfile)` (pl-qlf.c)."
+function qlfLoadSource(
+    ld::PL_local_data{T}, state::wic_state{T}
+)::Tuple{T, Float64, Bool, Bool} where {T}
+    fd = state.wicFd::IOSTREAM
+    fname = loadFileName(ld, state)
+    qlfLoadFileHash(state)
+    time = qlfGetDouble(fd)
+    ftype = Qgetc(fd)
+
+    return (fname, time, ftype == Int('s') || ftype == Int('S'), ftype == Int('s') || ftype == Int('u'))
+end
+
+# PORT: pl-qlf.c loadInclude
+# (pl-qlf.c:2155-2203)
+# DIVERGES: the `skip` branch reads the entry, as `qlfModuleInfo` needs; the non-skip branch (C: `assert_term` of
+# `system:'\$included'(Path, Line, File, Time)` with the file `owner`) raises `NotPortedError`, no swipl behaviour matches it
+# (QLFB: `'\$qlf_load'/2` is refused by name, so nothing calls it); the `DEBUG` output is left out.
+"Read one include entry of the state file; unless `skip`, assert its `'\$included'/4` fact (pl-qlf.c)."
+function loadInclude(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+    fid = PL_open_foreign_frame(ld)
+    PL_new_term_ref(ld)                                     # term_t t
+
+    if state.saved_version >= 70
+        fn = loadFileName(ld, state)
+        qlfLoadFileHash(state)
+        owner = loadFileName(ld, state)
+        pn = loadFileName(ld, state)
+        line = qlfGetInt32(fd)
+        time = qlfGetDouble(fd)
+    else
+        owner = _atom_value(ld, loadXR(ld, state))          # word2atom(loadXR(state))
+        pn = _atom_value(ld, loadXR(ld, state))
+        line = qlfGetInt32(fd)
+        fn = _atom_value(ld, loadXR(ld, state))
+        time = qlfGetDouble(fd)
+    end
+
+    if !skip
+        throw(
+            NotPortedError{T}(
+                mk_sym(T, Symbol("\$included")),
+                "loadInclude: assert_term of '\$included'/4 for $(sym_text(pn)):$line (owner $(sym_text(owner)), $(sym_text(fn)), $time)",
+                "QLFB: the assert of \$included/4 is a separate piece"
+            )
+        )
+    end
+
+    PL_discard_foreign_frame(ld, fid)
+    return true
+end
+
+# PORT: pl-qlf.c qlfLoadIncludes
+# (pl-qlf.c:2206-2227)
+# DIVERGES: `qlfLoadError` ends the load with a Julia `error` (`fatalError`), so the loop ends at 'Q' or never.
+"Load the `{'L' <include>}` entries up to the `'Q'` that ends them; with `skip` they are only read (pl-qlf.c)."
+function qlfLoadIncludes(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+
+    while true
+        c = Qgetc(fd)
+
+        if c == Int('Q')
+            break
+        elseif c == Int('I') || c == Int('L')               # 'I': load version 68 files
+            loadInclude(ld, state, skip)
+            continue
+        else
+            qlfLoadError(state)
+        end
+
+        break
+    end
+
+    return nothing
+end
+
+# ORIGINAL (QLFB): upstream's `unify_functor(head, f, GP_NAMEARITY)` of a functor WORD `f` (pl-comp.c takes a `Definition` here): `head` is
+# unified with `Name/Arity`.
+"Unify term reference `t` with `Name/Arity` of the functor word `f` (what pl-comp.c `unify_functor` does with `GP_NAMEARITY`)."
+function _qlf_unify_name_arity(ld::PL_local_data{T}, t::term_t, f::UInt64)::Bool where {T}
+    PL_unify_functor(ld, t, mk_sym(T, :/), 2) || return false
+    a = PL_new_term_ref(ld)
+    return _PL_get_arg(ld, 1, t, a) &&
+           PL_unify_atom(ld, a, _atom_value(ld, nameFunctor(ld.functors, f))) &&
+           _PL_get_arg(ld, 2, t, a) && PL_unify_integer(ld, a, Int(arityFunctor(ld.functors, f)))
+end
+
+# PORT: pl-qlf.c qlfModuleInfo
+# (pl-qlf.c:3410-3497)
+# DIVERGES: the tag `ATOM_dyndict` is the symbol `#` (its text, pl-atom `A dyndict "#"`), the keys `mkeys` are the symbols
+# `module`, `class`, `exports`, `file`; `PL_new_term_refs` cannot fail here; `PL_unregister_atom` has nothing to do; a `'F'` file entry's
+# line is read and dropped as upstream does. The caller pushes and pops the XR table.
+"Read the module header of the state file (after its includes) and unify `minfo` with the dict `#{module:, class:, exports:, file:}`; false if the file defines none (pl-qlf.c)."
+function qlfModuleInfo(ld::PL_local_data{T}, state::wic_state{T}, minfo::term_t)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+    mkeys = T[mk_sym(T, :module), mk_sym(T, :class), mk_sym(T, :exports), mk_sym(T, :file)]
+
+    qlfLoadIncludes(ld, state, true)                        # Skip {'L' <include>}
+
+    c0 = Qgetc(fd)
+    if c0 == Int('M')
+        mname = _atom_value(ld, loadXR(ld, state))          # word2atom(loadXR(state))
+        c = Qgetc(fd)
+        av = PL_new_term_refs(ld, 4)                        # dict keys
+        exports = av + 2                                    # export list
+        head = PL_new_term_ref(ld)                          # tmp for building exports
+        extail = PL_copy_term_ref(ld, exports)              # tail of exports
+        dlen = 3                                            # #used dict keys
+
+        PL_unify_atom(ld, av, mname)                        # XR atoms are owned by the XR table
+
+        # deal with the source
+        if c == Int('-')
+            # no source
+        elseif c == Int('F')
+            sf = qlfLoadSource(ld, state)
+            PL_unify_atom(ld, av + 3, sf[1]) || return false
+            dlen += 1
+            qlfGetInt32(fd)                                 # int line
+        else
+            return qlfLoadError(state)
+        end
+
+        # deal with the properties
+        while true
+            p = Qgetc(fd)
+            if p == Int('C')                                # module class
+                class = _atom_value(ld, loadXR(ld, state))
+                PL_unify_atom(ld, av + 1, class) || return false
+                continue
+            elseif p == Int('S')                            # super
+                loadXR(ld, state)
+                continue
+            elseif p == Int('E')
+                f = loadXR(ld, state)
+
+                if PL_unify_list(ld, extail, head, extail) && _qlf_unify_name_arity(ld, head, f)
+                    continue
+                end
+                return false
+            elseif p == Int('X')
+                break
+            else
+                return qlfLoadError(state)
+            end
+        end
+        PL_unify_nil(ld, extail) || return false
+
+        rc = PL_put_dict(ld, head, mk_sym(T, Symbol("#")), dlen, mkeys, av) && PL_unify(ld, minfo, head)
+        PL_reset_term_refs(ld, av)
+        return rc
+    elseif c0 == Int('F')
+        return false
+    else
+        return qlfLoadError(state)
+    end
 end
 
 # PORT: pl-qlf.c closePredicateWic
