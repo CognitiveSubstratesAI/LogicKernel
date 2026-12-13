@@ -75,3 +75,39 @@ Julia equivalent; put_functor, the vardef helpers and the atom-reachable group s
 
 ## Dispatcher notes
 No daemon was used by this step (edit-only). Gate steps owed on the commit: fmt, check, test file x3 term types, test_type_discipline, pkgtest_way, mutants.
+
+## COMP4b STATE (2026-12-13, edit-only: no julia, no test, no push was run)
+
+Test file test/core_lang/test_comp4_break_swipl.jl (REFERENCE header, NOT ALL), cost rows `core_lang/test_comp4_break_swipl.jl<TAB>3.0` in
+test/pkgtest_costs.tsv and test/unit_costs.tsv (before `test_compare_cells.jl`: there are no comp3 rows in either file, the neighbours are the
+alphabetical ones). Oracle files: evidence/COMP4/{program.pl,driver.pl,cases.tsv,gen.sh}; `gen.sh` writes probe_<id>.pl / probe_<id>.out, ONE swipl
+10.1.20 process per case with `timeout 20` (b01-b17, plus probe_layout.* = `vm_list/1` of the three clauses). The 17 per-case lines equal one
+single-process run of all cases (checked: hermetic). The `.err` files were removed (one earlier probe, an offset that is an operand, ended the swipl
+process; that case is not a row).
+
+Testsets (10):
+- c01 layout (offsets of ca/cu/cf equal swipl's vm_list; code sizes 11/20/3), registration rows (`$break_at/3` flags, `$current_break/2` NDET), BRK_*, HAS_BREAKPOINTS 0x0004
+- c02 setBreak/clearBreak on ca: entry (clause, offset, saved), codes unchanged, flag set and kept after a clear, BRK_EXISTS, not breakable, existence_error with the culprit `break(Ref, 0)`, another clause's offset
+- c03 unify pair on cu: matching_unify_break, two entries (1, 8), clear 1 clears both, clear 8 alone, B_UNIFY_EXIT / H_FUNCTOR not breakable
+- c04 `$break_at/3` called directly: set/clear, offset == code size is domain_error(program_counter), size-1 is fine, permission, existence, bad bool, bad reference
+- c05 `$current_break/2`: empty fails, enumeration in INSERTION order (kernel answer pinned, swipl's is hash order), first argument bound, FRG_CUTTED, PL_retry(2) after the first answer
+- c06 clearBreakPointsClause: flag-less clause returns 0, entries of one clause go (pair too), flag reset, other clause kept, second call 0
+- c07 replacedBreak/replacedBreakUnlocked, free_break_symbol, cleanupBreakPoints
+- c08 rows b01-b17 on the kernel against swipl's pinned lines (the whole Prolog path: `clause/3` references, listener `prolog_listen(break, bk_cb)`, the four events `true`/`exist`/`false`/`retract`)
+- c09 non-vacuity of the rows + the divergence list is exactly `["b16"]`
+- c10 live swipl comparison of the pins (skipped with a log line when swipl is not on PATH)
+
+DIVERGENCE CHECKLIST (add to the divergence list when this lands):
+1. `$break_at` on a clause: swipl replaces the instruction word by D_BREAK; the kernel changes only the table (src/pl-comp.jl "break-points" note). Pinned: c02/c03/c07 `cl.codes == codes0`.
+2. `retract/1` of a clause with break-points: swipl calls clearBreakPointsClause (event `retract` per break, row b16 swipl `[true-0, retract-0]`); the kernel `[true-0]` (not wired, src/pl-proc.jl:813, :878). Row b16 pins both; when wired, b16 becomes exact and `_CP_DIVERGES` empties.
+3. The ORDER of `$current_break/2` answers: kernel = insertion order (c05), swipl = hash order (its rows sort).
+
+Could not verify (nothing was run):
+- every kernel answer: the whole file (the gate decides). The risky points: `clause/3` references of dynamic clauses through `PL_get_clref` in `$break_at`; `prolog_listen(break, bk_cb)` firing `callEventHook` from inside a Prolog query (PL_call_predicate of a closure-less listener, the same path as test_event_swipl.jl's `erase` rows); `msort/2`, `findall/3`, `forall/2` in the program; the error shapes of bad offset/flag/reference rows b07/b08 (swipl: `domain_error(not_less_than_zero, -1)`, `type_error(integer, foo)`, `instantiation_error`, `type_error(bool, maybe)`, `type_error(db_reference, foo)`) against the kernel's `PL_get_size_ex`/`PL_get_stdbool_ex`/`PL_get_clref`.
+- the kernel's compile of `cu(X) :- X = f(Y), cb(Y)` inlines the unification (B_UNIFY_VAR ... B_UNIFY_EXIT; c01 states swipl's layout, a different kernel layout fails c01 and the unify rows).
+- `PL_foreign_context(PL__ctx)` as the resume index of `pl_current_break2_va` (an Int / UInt mix in `tbl[i]`, `PL_retry(i)`): read, not run; c05 resumes through it.
+- clearBreakPointsClause's RETRACTNOBREAK events were NOT tested with a listener (an event listener outside a query is not set up); only its table and flag effects and its non-negative return are (c06); the event itself is swipl row b16 only.
+- `fmt` (Blue) was not run on the test file (long comment lines and `@test` lines over 92 columns); `warm.sh check`, the three term types, test_type_discipline, pkgtest_way: not run.
+- the mutant list and TARGETS: not written (next piece; rows listed in "Rows needed by the test step" above; TARGETS add the new file).
+
+Dispatcher: this piece used no daemon (edit-only; swipl 10.1.20 runs of ~0.3 s each for the probes). No daemon state to report.
