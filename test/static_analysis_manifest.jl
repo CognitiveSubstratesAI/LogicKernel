@@ -1087,6 +1087,20 @@ function _manifest_index(T)
         (LK.free_qstate, Tuple{Int}, false),
         (LK.pl_thread_local_clause_count3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_thread_local_predicate_size3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # THR-A26 — thread_wait/2 and thread_update/2: the wait-area group (pl-thread.c)
+        (LK.new_wait_area, Tuple{}, false),
+        (LK.free_wait_area, Tuple{LK.thread_wait_area}, false),
+        (LK.free_thread_wait, Tuple{LD}, false),
+        (LK.ensure_wait_area_module, Tuple{GD, LK.module_t{T}}, false),
+        (LK.ensure_waiting_for, Tuple{LD}, false),
+        (LK.register_waiting, Tuple{GD, LK.module_t{T}, LD}, false),
+        (LK.unregister_waiting, Tuple{GD, LK.module_t{T}, LD}, false),
+        (LK.add_wch, Tuple{LD, LK.thread_wait_channel{T}}, false),
+        (LK.add_wait_for_module, Tuple{LD, LK.module_t{T}}, false),
+        (LK._wait_def_last_modified, Tuple{GD, LK.definition{T}}, false),
+        (LK.thread_wait_preds, Tuple{GD, LD, LK.module_t{T}, Int}, false),
+        (LK.unify_modified, Tuple{GD, LD, Int}, false),
+        (LK.wait_filter_satisfied, Tuple{LD}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
@@ -7022,6 +7036,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (Base.Enums._enum_hash, Tuple{LK.stack_overflow_action, UInt64}, false),
     (Base.Enums._enum_hash, Tuple{LK.except_class, UInt64}, false),
     (Base.Enums._enum_hash, Tuple{LK.numtype, UInt64}, false),
+    (Base.Enums._enum_hash, Tuple{LK.twf_type, UInt64}, false),
     (LK._holds_payload, Tuple{Type, Type}, false),   # not a dispatch tuple: JET only
     (LK.number, Tuple{}, false),
     # term-type-independent parts of the VM (V4a)

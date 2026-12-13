@@ -5011,6 +5011,259 @@ function pl_thread_local_predicate_size3_va(
     )
 end
 
+# ── THR-A26: thread_wait/2 and thread_update/2, the wait-area group (pl-thread.c:6224-6725 at swipl-devel 18168e62; the data is src/pl-incl.jl) ──
+#
+# A thread waits on a MODULE (`module.wait`, a `thread_wait_area` with a lock, a condition and the chain of the waiting threads); what it waits for
+# is its list of channels (`ld.thread_waiting_for.channels`: the module, or predicates of it, with the generation seen). A writer that changes a
+# predicate or module wakes the waiters through `signal_waiting_threads`; `thread_update/2` does it by hand. The wait is the real one:
+# `cv_timedwait` over the area's `Threads.Condition` (the synchronisation fold at the top of this file).
+
+# PORT: pl-thread.c new_wait_area
+# (pl-thread.c:6224-6234 at the pin)
+# DIVERGES (the synchronisation fold): `simpleMutexInit` and `cv_init` are the `ReentrantLock` and the `Threads.Condition` of the constructor; there is
+# no allocation failure to return NULL for.
+"A new, empty wait area: its lock and condition, no waiting thread (pl-thread.c `new_wait_area`)."
+new_wait_area()::thread_wait_area = thread_wait_area()
+
+# PORT: pl-thread.c free_wait_area
+# (pl-thread.c:6237-6242 at the pin)
+# DIVERGES: `simpleMutexDelete` has nothing to delete (a `ReentrantLock` is garbage collected); `free(wa)` is the garbage collector's.
+"Free the wait area `wa`: its condition is destroyed (pl-thread.c `free_wait_area`)."
+function free_wait_area(wa::thread_wait_area)::Nothing
+    cv_destroy(wa.cond)
+    return nothing
+end
+
+# PORT: pl-thread.c free_thread_wait
+# (pl-thread.c:6244-6253 at the pin)
+# DIVERGES: `discardBuffer` is `empty!`; `free(twf)` is the garbage collector's.
+"Drop the thread's `thread_wait/2` data when the thread ends (pl-thread.c `free_thread_wait`)."
+function free_thread_wait(ld::PL_local_data)::Nothing
+    twf = ld.thread_waiting_for
+    if twf !== nothing
+        ld.thread_waiting_for = nothing
+        empty!(twf.channels)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c ensure_wait_area_module
+# (pl-thread.c:6254-6269 at the pin)
+# DIVERGES: `COMPARE_AND_SWAP_PTR(&module->wait, NULL, wa)` is a check and set under `L_MISC`: an `@atomic` field of `module_t` would break the
+# deep copy of the database (src/gd_template.jl); the thread that loses the race frees its area, as upstream. `PL_no_memory()` has no branch.
+"Make `m`'s wait area when it has none; true (pl-thread.c `ensure_wait_area_module`)."
+function ensure_wait_area_module(gd::PL_global_data, m::module_t)::Bool
+    if m.wait === nothing
+        wa = new_wait_area()
+        PL_LOCK(gd, L_MISC)
+        won = false
+        if m.wait === nothing
+            m.wait = wa
+            won = true
+        end
+        PL_UNLOCK(gd, L_MISC)
+        won || free_wait_area(wa)
+    end
+    return true
+end
+
+# PORT: pl-thread.c ensure_waiting_for
+# (pl-thread.c:6271-6283 at the pin)
+# DIVERGES: `initBuffer` is the empty vector of the constructor; `PL_no_memory()` has no branch.
+"Make the thread's `thread_wait_for` record when it has none; true (pl-thread.c `ensure_waiting_for`)."
+function ensure_waiting_for(ld::PL_local_data{T})::Bool where {T}
+    if ld.thread_waiting_for === nothing
+        ld.thread_waiting_for = thread_wait_for{T}()
+    end
+    return true
+end
+
+# PORT: pl-thread.c register_waiting
+# (pl-thread.c:6285-6313 at the pin)
+# DIVERGES: the cell is a `thread_dcell` (the garbage collector frees it; `malloc` cannot fail, so the NULL return is never made); `m.wait` is made.
+"Link the thread's cell at the tail of `m`'s waiting chain unless it is there; the cell (pl-thread.c `register_waiting`)."
+function register_waiting(
+    gd::PL_global_data{T}, m::module_t{T}, ld::PL_local_data{T}
+)::thread_dcell where {T}
+    twf = ld.thread_waiting_for::thread_wait_for{T}
+    c = twf.registered
+    if c === nothing
+        c = thread_dcell(ld, nothing, nothing)                  # c->ld = ld
+        wa = m.wait::thread_wait_area
+        PL_LOCK(gd, L_MISC)
+        t = wa.w_tail
+        if t !== nothing
+            c.prev = t
+            c.next = nothing
+            t.next = c
+            wa.w_tail = c
+        else
+            wa.w_tail = c
+            wa.w_head = c
+            c.next = nothing
+            c.prev = nothing
+        end
+        PL_UNLOCK(gd, L_MISC)
+        twf.registered = c
+    end
+    return c
+end
+
+# PORT: pl-thread.c unregister_waiting
+# (pl-thread.c:6315-6335 at the pin)
+# DIVERGES: `free(c)` is the garbage collector's.
+"Unlink the thread's cell from `m`'s waiting chain, if it is registered (pl-thread.c `unregister_waiting`)."
+function unregister_waiting(
+    gd::PL_global_data{T}, m::module_t{T}, ld::PL_local_data{T}
+)::Nothing where {T}
+    twf = ld.thread_waiting_for::thread_wait_for{T}
+    c = twf.registered
+    if c !== nothing
+        twf.registered = nothing
+        wa = m.wait::thread_wait_area
+        PL_LOCK(gd, L_MISC)
+        if c.next !== nothing
+            c.next.prev = c.prev
+        else
+            wa.w_tail = c.prev
+        end
+        if c.prev !== nothing
+            c.prev.next = c.next
+        else
+            wa.w_head = c.next
+        end
+        PL_UNLOCK(gd, L_MISC)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c add_wch
+# (pl-thread.c:6338-6345 at the pin)
+# DIVERGES (representation only): `addBuffer` copies the struct; the channel pushed is a copy, so a later change of `wch` is not seen.
+"Add a copy of the channel `wch` (not signalled) to the thread's channels; true (pl-thread.c `add_wch`)."
+function add_wch(ld::PL_local_data{T}, wch::thread_wait_channel{T})::Bool where {T}
+    wch.signalled = false
+    twf = ld.thread_waiting_for::thread_wait_for{T}
+    push!(
+        twf.channels,
+        thread_wait_channel{T}(wch.type, wch.signalled, wch.flags, wch.generation, wch.obj)
+    )
+    return true
+end
+
+# PORT: pl-thread.c add_wait_for_module
+# (pl-thread.c:6347-6358 at the pin)
+"Wait for any change of the module `m`: a TWF_MODULE channel with the module's generation; flags `m` M_WAITED_FOR (pl-thread.c)."
+function add_wait_for_module(ld::PL_local_data{T}, m::module_t{T})::Bool where {T}
+    wch = thread_wait_channel{T}()
+    wch.type = TWF_MODULE
+    wch.obj = m
+    wch.generation = m.last_modified
+    m.flags |= M_WAITED_FOR
+    return add_wch(ld, wch)
+end
+
+# ORIGINAL: the generation of a predicate for `thread_wait/2`. Upstream reads `definition.last_modified`.
+# DIVERGES (THR-A26): the definition of this kernel has no `last_modified` field (src/pl-proc.jl `setLastModifiedPredicate!` raises the MODULE's), so a
+# predicate's generation is its module's: `unify_modified` reports every predicate waited for of a module in which any predicate changed. The
+# remedy is a `definition.last_modified` field written by `setLastModifiedPredicate!`: a later step; this function is the one place to change.
+"The generation `thread_wait/2` compares for the predicate `def`: its module's `last_modified` (see the note above)."
+_wait_def_last_modified(gd::PL_global_data{T}, def::definition{T}) where {T} =
+    gd.modules[def.module_].last_modified
+
+# PORT: pl-thread.c thread_wait_preds
+# (pl-thread.c:6360-6399 at the pin)
+# DIVERGES: the generation is `_wait_def_last_modified` (above); `PL_permission_error` is `PL_error(ERR_PERMISSION)` with no predicate context;
+# `lookupBodyProcedure` makes the procedure and answers a procedure every time, so upstream's second arm of that test cannot be reached. As upstream, a `wait_preds` that is no
+# list raises the type error out of `PL_get_list_ex` and the loop ends with the answer true (the exception stays pending).
+"Add a channel for each of the predicates `Name/Arity`, `+Name/Arity`, `-Name/Arity` in the list `preds` of module `m` (pl-thread.c `thread_wait_preds`)."
+function thread_wait_preds(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, preds::term_t
+)::Bool where {T}
+    tail = PL_copy_term_ref(ld, preds)
+    head = PL_new_term_ref(ld)
+
+    while PL_get_list_ex(ld, tail, head, tail)
+        wch = thread_wait_channel{T}()
+        wch.flags = TWF_ASSERT | TWF_RETRACT
+
+        if PL_is_functor(ld, head, mk_sym(T, :-), 1)
+            wch.flags &= ~TWF_ASSERT
+            _PL_get_arg(ld, 1, head, head)
+        elseif PL_is_functor(ld, head, mk_sym(T, :+), 1)
+            wch.flags &= ~TWF_RETRACT
+            _PL_get_arg(ld, 1, head, head)
+        end
+
+        name, arity, mi2 = get_functor(gd, ld, head, m.index, 0, GF_NAMEARITY)
+        arity < 0 && return false
+        if m.index != mi2
+            PL_error(
+                ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :thread_wait),
+                mk_sym(T, :external_procedure), head
+            )
+            return false
+        end
+        proc = lookupBodyProcedure(gd, name, arity, m)
+        def = proc.definition                                   # getProcDefinition(proc)
+        wch.type = TWF_PREDICATE
+        wch.obj = def
+        wch.generation = _wait_def_last_modified(gd, def)
+        if (def.flags & P_THREAD_LOCAL) != 0
+            PL_error(
+                ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :thread_wait),
+                mk_sym(T, :thread_local), head
+            )
+            return false
+        end
+        def.flags |= P_WAITED_FOR
+        add_wch(ld, wch)
+    end
+
+    return true
+end
+
+# PORT: pl-thread.c unify_modified
+# (pl-thread.c:6402-6425 at the pin)
+# DIVERGES: the generation of a predicate is its module's (`_wait_def_last_modified`); `contextModule(environment_frame)` is the module of the
+# environment frame as `gd.modules` holds it.
+"Unify `t` with the list of the predicates waited for whose generation has changed; `[]` without a record (pl-thread.c `unify_modified`)."
+function unify_modified(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t
+)::Bool where {T}
+    twf = ld.thread_waiting_for
+    if twf !== nothing
+        head = PL_new_term_ref(ld)
+        tail = PL_copy_term_ref(ld, t)
+        m = gd.modules[contextModule(gd, ld, ld.environment_frame)]
+
+        for ch in twf.channels
+            if ch.type == TWF_PREDICATE
+                def = ch.obj::definition{T}
+                if ch.generation != _wait_def_last_modified(gd, def)
+                    if !PL_unify_list_ex(ld, tail, head, tail) ||
+                        !unify_definition(gd, ld, m, head, def, 0, GP_HIDESYSTEM | GP_NAMEARITY)
+                        return false
+                    end
+                end
+            end
+        end
+        return PL_unify_nil(ld, tail)
+    end
+
+    return PL_unify_nil(ld, t)
+end
+
+# PORT: pl-thread.c wait_filter_satisfied
+# (pl-thread.c:6541-6550 at the pin)
+"Was the thread signalled since the last test? Clears the flag (pl-thread.c `wait_filter_satisfied`)."
+function wait_filter_satisfied(ld::PL_local_data{T})::Bool where {T}
+    twf = ld.thread_waiting_for::thread_wait_for{T}
+    signalled = twf.signalled
+    twf.signalled = false
+    return signalled
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
