@@ -506,6 +506,8 @@ function _manifest_index(T)
         (LK.decode, Tuple{PCd}, true), (LK.stepPC, Tuple{PCd}, true),
         (LK.skipArgs, Tuple{PCd, Int, Int}, true), (LK.argKey, Tuple{PCd, Int}, true),
         (LK.prevPC, Tuple{C, PCd}, false),                   # DBG1: prolog_frame_attribute/3 (`is_meta_call`)
+        (LK.forAtomsInCodes, Tuple{SNK, GD, PCd, Int}, false),   # COMPGAP1: `func` is a type parameter (the sink, as upstream's callback)
+        (LK.forAtomsInClause, Tuple{SNK, GD, C}, false),
         (LK.indexableCompound, Tuple{PCd}, true),
         (LK.isIndexedVarTerm, Tuple{CInfo, T}, false),
         (LK._comp_arg, Tuple{T, Int, Int}, true),
