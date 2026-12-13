@@ -1939,7 +1939,7 @@ function _manifest_index(T)
         (LK.unallocRecordList, Tuple{LK.recordList{T}}, false),                 # REC1
         (LK.free_recordlist_symbol, Tuple{UInt64, LK.recordList{T}}, false),    # REC1
         (LK.unallocRecordRef, Tuple{LK.recordRef{T, LK.recordList{T}}}, false), # REC1
-        (LK.scanAtomsRecord, Tuple{LD, LK.record{T}, Function}, false),         # REC1
+        (LK.scanAtomsRecord, Tuple{LD, LK.record{T}, typeof(_manifest_sink)}, false),   # REC1: `func` is a type parameter, so the call is static
         (LK.acquire_record, Tuple{LK.recordRef{T, LK.recordList{T}}}, false),
         (LK.release_record, Tuple{LK.recordRef{T, LK.recordList{T}}}, false),
         (LK.recref_record, Tuple{GD, T}, false),
