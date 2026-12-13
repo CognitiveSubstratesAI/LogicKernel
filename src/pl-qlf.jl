@@ -1626,7 +1626,7 @@ end
 # PORT: pl-qlf.c PATH_ISDIR
 # (pl-qlf.c:424)
 "`pushPathTranslation` flag: the load name is a directory, not a file."
-const PATH_ISDIR = 0x1
+const PATH_ISDIR = 1
 
 # PORT: pl-qlf.c pushPathTranslation
 # (pl-qlf.c:3818-3869)
