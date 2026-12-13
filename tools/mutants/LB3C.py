@@ -142,8 +142,7 @@ MUTANTS = [
     dict(id="LB3-P4 $import_wic/3 fails with no state (the brief's refusal read as failure) (KILL tbl)", file=Q, targets=TQ,
          old="function pl_import_wic3_va(\n    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}\n)::foreign_t where {T}\n    return FTRUE\n",
          new="function pl_import_wic3_va(\n    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}\n)::foreign_t where {T}\n    return FFALSE\n"),
-    dict(id="LB3-P5 $qlf_load/2 succeeds instead of being refused by name (KILL tbl)", file=Q, targets=TQ,
-         old='_qlf_refused(T, "\\$qlf_load", 2)', new="FTRUE"),
+    # LB3-P5 (`$qlf_load/2` refused by name) dropped in QLFB10: QLFB9 made `$qlf_load/2` load, the code the row targeted is gone (an old step's list, not run again).
     dict(id="LB3-P6 $add_directive_wic/1 is not transparent (KILL tbl)", file=Q, targets=TT,
          old='pl_add_directive_wic1_va,\n        PL_FA_TRANSPARENT | PL_FA_VARARGS',
          new='pl_add_directive_wic1_va,\n        PL_FA_VARARGS'),

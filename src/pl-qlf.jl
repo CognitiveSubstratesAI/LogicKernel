@@ -604,8 +604,8 @@ function pl_qlf_assert_clause2_va(
     return FTRUE
 end
 
-# The 14 predicates that read or write a QLF file are refused by name: calling one raises `NotPortedError` with
-# its indicator (LD2; the QLF reader and writer are not ported — the boot compiles from source).
+# The two predicates that open a QLF file for writing (`$qlf_open/1`, `$open_wic/2`: they store the new state in `LD->qlf.write_state`,
+# typed `Nothing` in this kernel, LD2) are refused by name: calling one raises `NotPortedError` with its indicator.
 "Raise `NotPortedError` for the predicate `name/arity` of pl-qlf.c's table (refused by name, LD2)."
 function _qlf_refused(::Type{T}, name::String, arity::Int)::Union{} where {T}
     throw(
