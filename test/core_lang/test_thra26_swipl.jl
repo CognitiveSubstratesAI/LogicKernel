@@ -1,11 +1,11 @@
-# ORIGINAL: LK-ONLY — the wait-area group of THR-A26 (pl-thread.c at swipl-devel 18168e62: new_wait_area, free_wait_area, free_thread_wait, ensure_wait_area_module, ensure_waiting_for, register_waiting, unregister_waiting, add_wch, add_wait_for_module, thread_wait_preds, unify_modified, wait_filter_satisfied, signal_waiting_thread, updating, signal_waiting_threads, the wakeupThreads macros of pl-thread.h, thread_wait/2, thread_update/2). Expected values of the predicates are taken from swipl 10.1.20 (evidence/THR-A26/probe_wait.pl and probe_wait.out, one process per case): thread_wait(true, []) and thread_wait(true, [modified(M)]) (M = []), `wait_preds([p/1, +q/2, -r/0])`, `db(true)`, `module(M)` and `[bad_option]` succeed; `thread_wait(fail, [timeout(0)])`, `timeout(0.1)` with `retry_every(0.05)` and `timeout(-1)` (even on `true`) fail without an exception; the errors are `uninstantiation_error(foo)` for `modified(foo)`, `type_error(bool, foo)`, `type_error(float, a)` for `retry_every(a)`, `type_error(atom, 1)` for `module(1)`, `type_error(list, foo)` and `instantiation_error` for an option list that is no list, a variable or a partial list, `type_error(predicate_indicator, 1)`, `type_error(integer, a)` for `foo/a`, `type_error(predicate_indicator, p)` for a bare name and `type_error(predicate_indicator, -(p/1))` for `-(-(p/1))`, `permission_error(thread_wait, external_procedure, lists:append/3)`, `permission_error(thread, wait, true)` inside a transaction, `existence_error(message_queue, Q)` from a goal; `thread_update(true, [])` and the options `notify(signal)`, `notify(broadcast)`, `module(M)` succeed, `thread_update(fail, [])` fails, `notify(foo)` raises `domain_error(notify_option, foo)`, `notify(1)` and `module(1)` `type_error(atom, 1)`, an option list `foo` `type_error(list, foo)`; a thread that waits for a flag is woken by `thread_update(assertz(Flag), [notify(broadcast or signal)])`, a wait with `timeout(0.3)` ends false, a goal that becomes true when a message arrives is found by `retry_every(0.05)` alone, and the modified list after a change of `p/1` of `[p/1, q/2]` is `[p/1]`. KNOWN DIFFERENCES (named, not tested): (1) swipl blocks (probe rc=124) in `thread_wait(thread_wait(true, []), [])`, `thread_update(thread_wait(true, []), [])`, `thread_wait(thread_update(true, []), [])` and `thread_update(thread_update(true, []), [])` (cases w28, u12, u13, u14): these are not tested; the `ReentrantLock` of the Julia wait area would not hang on the nested relock. (2) `thread_wait(true, [wait_preds([thread_local_pred/1])])` succeeds in swipl 10.1.20 (case w29); the C code at the pin (pl-thread.c:6360-6399) raises `permission_error(thread_wait, thread_local, PI)`, so that row is hand-written from the C. (3) the predicate generation is the module's (`_wait_def_last_modified`, the definition of this kernel has no `last_modified`): the modified list is `[p/1, q/2]` where swipl answers `[p/1]`; pinned in r05 and r12 and named in the checklist. (4) `wait_preds(foo)` and a partial `wait_preds` list make swipl answer true with the type or instantiation error left pending ("foreign predicate did not clear exception", cases w07 and w31); the rows of r10 that read this are guarded. (5) `throw(oops)` as a goal (w17, u10) is not tested: whether `throw/1` is built in for a database that was not booted is not known here. The producer side (`setLastModifiedPredicate!` calling `wakeupThreads`) is OWED, so a waiter on predicate channels alone is tested only through a direct `wakeupThreads` call. NOTHING WAS RUN when this file was written: the expected values are read, not measured.
+# ORIGINAL: LK-ONLY — the wait-area group of THR-A26 (pl-thread.c at swipl-devel 18168e62: new_wait_area, free_wait_area, free_thread_wait, ensure_wait_area_module, ensure_waiting_for, register_waiting, unregister_waiting, add_wch, add_wait_for_module, thread_wait_preds, unify_modified, wait_filter_satisfied, signal_waiting_thread, updating, signal_waiting_threads, the wakeupThreads macros of pl-thread.h, thread_wait/2, thread_update/2). Expected values of the predicates are taken from swipl 10.1.20 (evidence/THR-A26/probe_wait.pl and probe_wait.out, one process per case): thread_wait(true, []) and thread_wait(true, [modified(M)]) (M = []), `wait_preds([p/1, +q/2, -r/0])`, `db(true)`, `module(M)` and `[bad_option]` succeed; `thread_wait(fail, [timeout(0)])`, `timeout(0.1)` with `retry_every(0.05)` and `timeout(-1)` (even on `true`) fail without an exception; the errors are `uninstantiation_error(foo)` for `modified(foo)`, `type_error(bool, foo)`, `type_error(float, a)` for `retry_every(a)`, `type_error(atom, 1)` for `module(1)`, `type_error(list, foo)` and `instantiation_error` for an option list that is no list, a variable or a partial list, `type_error(predicate_indicator, 1)`, `type_error(integer, a)` for `foo/a`, `type_error(predicate_indicator, p)` for a bare name and `type_error(predicate_indicator, -(p/1))` for `-(-(p/1))`, `permission_error(thread_wait, external_procedure, lists:append/3)`, `permission_error(thread, wait, true)` inside a transaction, `existence_error(message_queue, Q)` from a goal; `thread_update(true, [])` and the options `notify(signal)`, `notify(broadcast)`, `module(M)` succeed, `thread_update(fail, [])` fails, `notify(foo)` raises `domain_error(notify_option, foo)`, `notify(1)` and `module(1)` `type_error(atom, 1)`, an option list `foo` `type_error(list, foo)`; a thread that waits for a flag is woken by `thread_update(assertz(Flag), [notify(broadcast or signal)])`, a wait with `timeout(0.3)` ends false, a goal that becomes true when a message arrives is found by `retry_every(0.05)` alone, and the modified list after a change of `p/1` of `[p/1, q/2]` is `[p/1]`. KNOWN DIFFERENCES (named, not tested): (1) swipl blocks (probe rc=124) in `thread_wait(thread_wait(true, []), [])`, `thread_update(thread_wait(true, []), [])`, `thread_wait(thread_update(true, []), [])` and `thread_update(thread_update(true, []), [])` (cases w28, u12, u13, u14): these are not tested; the `ReentrantLock` of the Julia wait area would not hang on the nested relock. (2) `thread_wait(true, [wait_preds([thread_local_pred/1])])` succeeds in swipl 10.1.20 (case w29); the C code at the pin (pl-thread.c:6360-6399) raises `permission_error(thread_wait, thread_local, PI)`, so that row is hand-written from the C. (3) the predicate generation is the module's (`_wait_def_last_modified`, the definition of this kernel has no `last_modified`): the modified list is `[p/1, q/2]` where swipl answers `[p/1]`; pinned in r05 and r12 and named in the checklist. (4) `wait_preds(foo)` and a partial `wait_preds` list make swipl answer true with the type or instantiation error left pending ("foreign predicate did not clear exception", cases w07 and w31); the rows of r10 that read this are guarded. (5) `throw(oops)` as a goal (w17, u10) is not tested: whether `throw/1` is built in for a database that was not booted is not known here. The producer side (`setLastModifiedPredicate!` calling `wakeupThreads`, THR-A29) has no test row yet (a later step: see evidence/THR-A26/handoff.md), so a waiter on predicate channels alone is tested only through a direct `wakeupThreads` call. NOTHING WAS RUN when this file was written: the expected values are read, not measured.
 # allow-new-artifact: THR-A26, the test of thread_wait/2, thread_update/2 and the wait-area group (pl-thread.c)
 # test/core_lang/test_thra26_swipl.jl — what THR-A26 added, checked on the code (pin 18168e62; the code is src/pl-thread.jl section THR-A26):
 #   * r01 `new_wait_area`, `free_wait_area`, `ensure_wait_area_module`, `ensure_waiting_for`, `free_thread_wait`;
 #   * r02 `register_waiting`, `unregister_waiting` (the chain of three threads);
 #   * r03 `add_wch` (a copy), `add_wait_for_module`;
 #   * r04 `thread_wait_preds` (flags, P_WAITED_FOR, the errors);
-#   * r05 `unify_modified` (and the module-level generation, pinned);
+#   * r05 `unify_modified` (and the per-predicate generation);
 #   * r06 `wait_filter_satisfied`;
 #   * r07 `signal_waiting_thread`;
 #   * r08 `updating`;
@@ -259,7 +259,7 @@ _def(gd, name::Symbol, arity::Int, m) = LK.lookupBodyProcedure(gd, _sym(name), a
     defs = [_def(gd, :thra26_p, 1, m), _def(gd, :thra26_q, 2, m), _def(gd, :thra26_r, 0, m)]
     @test all(i -> chs[i].obj === defs[i], 1:3)
     @test all(d -> (d.flags & LK.P_WAITED_FOR) != 0, defs)
-    @test all(c -> c.generation == m.last_modified, chs)
+    @test all(i -> chs[i].generation == defs[i].last_modified, 1:3)               # the predicate's own generation (THR-A29)
     # `[]` and `[+p/1]`: nothing, one channel (swipl w30, w32)
     empty!(chs)
     @test LK.thread_wait_preds(gd, ld, m, _ref(ld, _nil())) && isempty(chs) && _noexc(ld)
@@ -292,7 +292,7 @@ _def(gd, name::Symbol, arity::Int, m) = LK.lookupBodyProcedure(gd, _sym(name), a
     end
 end
 
-@testset "THR-A26 r05 unify_modified, and the module-level generation (pl-thread.c:6402-6425; swipl w04, e05)" begin
+@testset "THR-A26 r05 unify_modified, and the per-predicate generation (pl-thread.c:6402-6425; swipl w04, e05)" begin
     gd, ld = _gd_ld()
     m = LK.MODULE_user(gd)
     # no record: []
@@ -308,20 +308,23 @@ end
     t = _ref_var(ld)
     @test LK.unify_modified(gd, ld, t) && lk_eq(_ans(ld, t), _nil())             # nothing changed
     # a channel whose generation is old is listed, one that is current is not (the compare is per channel)
-    m.last_modified += 1
-    chs[3].generation = m.last_modified
+    defp = _def(gd, :thra26_p, 1, m)
+    defq = _def(gd, :thra26_q, 2, m)
+    defp.last_modified += 1
+    chs[3].generation = defq.last_modified
     t = _ref_var(ld)
     @test LK.unify_modified(gd, ld, t) && lk_eq(_ans(ld, t), _l(_pi(:thra26_p, 1)))
     # the list is unified, not made: a term that does not match fails
     @test !LK.unify_modified(gd, ld, _ref(ld, _l(_a(:x))))
-    # PINNED DIVERGENCE (module-level generation, `_wait_def_last_modified`): one change of the module raises the generation of every predicate waited
-    # for in it, so BOTH are listed; swipl lists only the changed predicate (case e05: `[thra26_p/1]`). Checklist line; to change with a
-    # `definition.last_modified` field written by `setLastModifiedPredicate!`.
+    # the generation is per predicate (THR-A29; swipl case e05): a change of one predicate lists only it, a change of the MODULE's generation lists none
     m.last_modified += 1
+    t = _ref_var(ld)
+    @test LK.unify_modified(gd, ld, t) && lk_eq(_ans(ld, t), _l(_pi(:thra26_p, 1)))
+    defq.last_modified += 1
     t = _ref_var(ld)
     @test LK.unify_modified(gd, ld, t) &&
         lk_eq(_ans(ld, t), _l(_pi(:thra26_p, 1), _pi(:thra26_q, 2)))
-    @test LK._wait_def_last_modified(gd, _def(gd, :thra26_q, 2, m)) == m.last_modified
+    @test LK._wait_def_last_modified(gd, defq) == defq.last_modified
 end
 
 @testset "THR-A26 r06 wait_filter_satisfied (pl-thread.c:6541-6550)" begin
@@ -697,7 +700,7 @@ end
     end
 end
 
-@testset "THR-A26 r12d the modified list of a woken waiter (swipl e05; module-level generation pinned)" begin
+@testset "THR-A26 r12d the modified list of a woken waiter (swipl e05; per-predicate generation)" begin
     _run() do gd, ld
         m = LK.MODULE_user(gd)
         ld2 = _engine2(gd)
@@ -712,14 +715,14 @@ end
         task = _spawn_wait(ld2, goal, mkopts(_v()))
         @test _await_registered(ld2)
         # the first test of the goal bound `modified` to [] and `Undo!` unbound it again: the waiter holds no binding of M here
-        # a change of the module (the writer's `setLastModifiedPredicate!` is OWED: its effect is made by hand), then thread_update/2 wakes the waiter
-        m.last_modified += 1
+        # a change of `thra26_p/1` (the writer's `setLastModifiedPredicate!` has no clause to add here: its effect is made by hand), then thread_update/2 wakes the waiter
+        _def(gd, :thra26_p, 1, m).last_modified += 1
         ok, _ = _call(ld, _UPDATE, _c(:thread_send_message, _a(:thra26_q), _a(:go)), _nil())
         @test ok
         res = fetch(task)
         @test res[1] && res[3]
-        # PINNED DIVERGENCE: both waited predicates are listed (the generation is the module's); swipl lists only `thra26_p/1` (case e05)
-        @test lk_eq(res[2], mkopts(_l(_pi(:thra26_p, 1), _pi(:thra26_q, 2))))
+        # only the changed predicate is listed, as swipl (case e05)
+        @test lk_eq(res[2], mkopts(_l(_pi(:thra26_p, 1))))
         @test _idle(ld2, m)
     end
 end

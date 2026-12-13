@@ -77,6 +77,7 @@ function unify_closure(
     )
     cdef.tabling = def.tabling
     cdef.events = def.events
+    cdef.last_modified = def.last_modified                      # c.def = *def copies it
     c = closure{T}(cdef, def, supervisor, supervisor_crefs)    # impl.wrapped.predicate / .supervisor
     push!(gd.closure_refs, c)
     # DIVERGES (WRAP1, docs/architecture.md): upstream's `impl` union holds `impl.closure` (the `wrapped` member) in the
