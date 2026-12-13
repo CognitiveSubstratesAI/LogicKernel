@@ -6,7 +6,7 @@
 # name or its comment). swipl is not asked: a row calls a C function with its C arguments and reads its C result, the
 # bytes it moved and the stream's fields, which a Prolog query does not see; the byte order of Sputw/Sgetw is the host's
 # (little endian: the guard below).
-# TERM TYPES PER CHUNK: ALL — the stream layer's functions, over no term: src/os/pl-stream.jl
+# TERM TYPES PER CHUNK: REFERENCE — the stream layer's functions over no term (src/os/pl-stream.jl); every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 using Test, LogicKernel
 const LK = LogicKernel
