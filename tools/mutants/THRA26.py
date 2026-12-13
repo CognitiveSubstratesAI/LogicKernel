@@ -4,7 +4,7 @@
 # wait_filter_satisfied, signal_waiting_thread, updating, signal_waiting_threads, wakeupThreadsModule, wakeupThreads, the two option tables,
 # pl_thread_wait2_va = thread_wait/2 and pl_thread_update2_va = thread_update/2), run ONCE, in CI (.github/workflows/mutation.yml).
 # Format: tools/mutate_drive.py's (as THRA24.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, `targets`.
-# Killed by test/core_lang/test_thra26_swipl.jl (each id names its testset). TARGETS are that file alone (D-0238): `git grep -l` over test/ finds no
+# Killed by test/core_lang/test_thra26_swipl.jl (each id names its testset). TARGETS are that file alone (D-0238) for the A26 rows; the list is widened at the end of the file for the A30 rows: `git grep -l` over test/ finds no
 # other test that calls any of these functions (test_thr_t5_class_a_swipl.jl names thread_wait/2 in a comment only; the section has no other caller
 # in src/ but `setLastModifiedPredicate!` (src/pl-proc.jl, since THR-A29), which calls `wakeupThreads` on every assert/retract of a dynamic predicate: with no
 # waiter registered that is a no-op, so only a row that makes `wakeupThreads` throw would reach other test files; no such row exists; TARGETS stay the one file).
@@ -411,3 +411,92 @@ _ROWS = [
 ]
 
 MUTANTS = [M(i + 1, what, old, new, tg) for i, (what, old, new, tg) in enumerate(_ROWS)]
+
+
+# ---- THR-A30: the producer side of the wait-area (THR-A29): `setLastModifiedPredicate!` (src/pl-proc.jl), its callers' flags, the transaction commit
+# (src/pl-transaction.jl), the closure copy (src/pl-wrap.jl), `$get_predicate_attribute(last_modified_generation)` (src/pl-proc.jl) and the reader
+# `_wait_def_last_modified` (src/pl-thread.jl). Rows differ in `file` (the format of mutate_drive.py takes one per row). Every `old` was counted exactly once in its
+# own file (python3 -I, no Julia run). KILLED by test/core_lang/test_thra29_swipl.jl (the id names the testset a01-c01). TARGETS are D-0238's: the new file AND every
+# older test that reaches the mutated code: test_transaction_swipl.jl (every commit and `last_modified_generation` row of txx05*), test_pr1_swipl.jl (pr99/pr100 read
+# `last_modified_generation`; every assert of the file runs the producer), test_module_swipl.jl (the module's generation rises with each assert and retract, :237-240),
+# test_thra26_swipl.jl for the reader `_wait_def_last_modified` (r05, r12d), and test_wrap_swipl.jl / test_tabling_tb5wrap_swipl.jl for the closure copy (they build
+# closures through `unify_closure`; none reads the copy's generation: only a04 does).
+# NO MUTANT HANGS: every waiting row of c01 has a deadline (15 s, or 3 s where nothing may wake it); a dropped wake shows as the 30 s slice cut short by the deadline
+# (a false answer), never as a hang; no row touches a loop or a lock.
+# NOT MUTATED: `if gen < GEN_TRANSACTION_BASE` made `<=` (a generation equal to the base is a transaction's: no test makes one in the global arm: equivalent in every test);
+# `if m.last_modified < gen` made `<=` (stores the same value: equivalent); the `transaction_last_modified_predicate(ld, def, def.last_modified)` argument of the inside-transaction
+# read of `last_modified_generation` made the module's generation: a SURVIVOR by design (swipl case g05 differs inside a transaction; the rows of txx05* have one predicate, so both
+# give the same relations): a missing test, owed with the inside-transaction read.
+A29 = "test/core_lang/test_thra29_swipl.jl"
+TXN = "test/core_lang/test_transaction_swipl.jl"
+PR1 = "test/core_lang/test_pr1_swipl.jl"
+MOD = "test/core_lang/test_module_swipl.jl"
+WRAP = "test/core_lang/test_wrap_swipl.jl"
+TB5WRAP = "test/core_lang/test_tabling_tb5wrap_swipl.jl"
+PROC = "src/pl-proc.jl"
+TRN = "src/pl-transaction.jl"
+WRP = "src/pl-wrap.jl"
+PRODUCER = [A29, TXN, PR1, MOD]
+TARGETS = [A26, A29, TXN, PR1, MOD, WRAP, TB5WRAP]
+ALLOC_TARGETS = TARGETS
+
+
+def M30(n, what, file, old, new, targets):
+    return dict(id="A30-M%d %s" % (n, what), file=file, targets=targets, old=old, new=new)
+
+
+_ROWS30 = [
+    ("setLastModifiedPredicate!: the wake of the waiters is dropped (KILL a02, c01)", PROC,
+     "            wakeupThreads(gd, ld, def, flags)\n        end\n    else\n        transaction_set_last_modified(ld, def, gen, flags)",
+     "            nothing\n        end\n    else\n        transaction_set_last_modified(ld, def, gen, flags)", PRODUCER),
+    ("setLastModifiedPredicate!: a STATIC predicate wakes, a dynamic one does not (KILL a02, c01)", PROC,
+     "        if (def.flags & P_DYNAMIC) != 0                 # if ( ison(def, P_DYNAMIC) ) wakeupThreads(def, flags)",
+     "        if (def.flags & P_DYNAMIC) == 0                 # if ( ison(def, P_DYNAMIC) ) wakeupThreads(def, flags)", PRODUCER),
+    ("setLastModifiedPredicate!: every predicate wakes, also a static one (KILL a02)", PROC,
+     "        if (def.flags & P_DYNAMIC) != 0                 # if ( ison(def, P_DYNAMIC) ) wakeupThreads(def, flags)",
+     "        if true                                         # if ( ison(def, P_DYNAMIC) ) wakeupThreads(def, flags)", PRODUCER),
+    ("setLastModifiedPredicate!: the wake always signals the assert flag (KILL a02 retract row, c01 plus_retract)", PROC,
+     "            wakeupThreads(gd, ld, def, flags)",
+     "            wakeupThreads(gd, ld, def, TWF_ASSERT)", PRODUCER),
+    ("setLastModifiedPredicate!: the wake always signals both flags (KILL a02, c01 plus_retract and minus_assert)", PROC,
+     "            wakeupThreads(gd, ld, def, flags)",
+     "            wakeupThreads(gd, ld, def, TWF_ASSERT | TWF_RETRACT)", PRODUCER),
+    ("setLastModifiedPredicate!: def.last_modified is not set (KILL a01, a02, b01, b02)", PROC,
+     "    def.last_modified = gen                             # def->last_modified = gen",
+     "    nothing                                             # def->last_modified = gen", PRODUCER),
+    ("setLastModifiedPredicate!: def.last_modified only rises (KILL a01: a lower generation is taken as it is)", PROC,
+     "    def.last_modified = gen                             # def->last_modified = gen",
+     "    def.last_modified = max(def.last_modified, gen)     # def->last_modified = gen", PRODUCER),
+    ("setLastModifiedPredicate!: the module's generation rises when the new one is lower (KILL a01)", PROC,
+     "    if m.last_modified < gen\n        m.last_modified = gen\n    end\n    return nothing",
+     "    if m.last_modified > gen\n        m.last_modified = gen\n    end\n    return nothing", PRODUCER),
+    ("setLastModifiedPredicate!: the transaction arm records nothing (KILL a03, txx05*)", PROC,
+     "        transaction_set_last_modified(ld, def, gen, flags)",
+     "        nothing", PRODUCER),
+    ("assert: the wake carries the retract flag (KILL c01 minus_assert, a02)", PROC,
+     "setLastModifiedPredicate!(gd, ld, def, clause.generation_created, TWF_ASSERT)\n",
+     "setLastModifiedPredicate!(gd, ld, def, clause.generation_created, TWF_RETRACT)\n", PRODUCER),
+    ("retract: the wake carries the assert flag (KILL c01 plus_retract)", PROC,
+     "setLastModifiedPredicate!(gd, ld, def, clause.generation_erased, TWF_RETRACT)",
+     "setLastModifiedPredicate!(gd, ld, def, clause.generation_erased, TWF_ASSERT)", PRODUCER),
+    ("$get_predicate_attribute last_modified_generation: the module's generation (KILL b01, the pre-THR-A29 behaviour)", PROC,
+     "            Int(def.last_modified)\n        end\n        return PL_unify_int64(ld, value, g)",
+     "            Int(gd.modules[def.module_].last_modified)\n        end\n        return PL_unify_int64(ld, value, g)", PRODUCER),
+    ("set_modified: the flags of the commit are lost (KILL a03, c01 commit)", TRN,
+     "setLastModifiedPredicate!(gd, ld, def, gen, VAL_GEN_FLAGS(v))",
+     "setLastModifiedPredicate!(gd, ld, def, gen, UInt32(0))", PRODUCER),
+    ("set_modified: the changed predicates are kept (KILL a03)", TRN,
+     "        tr.predicates = nothing\n    end\n    return nothing\nend\n\n# PORT: pl-transaction.c retract_clause_gen",
+     "    end\n    return nothing\nend\n\n# PORT: pl-transaction.c retract_clause_gen", PRODUCER),
+    ("transaction_set_last_modified: the flags do not accumulate (KILL a03)", TRN,
+     "table[def] = LGEN_FLAGS_VAL(tr, gen, oflags | flags)",
+     "table[def] = LGEN_FLAGS_VAL(tr, gen, flags)", PRODUCER),
+    ("unify_closure: the closure copy has no last_modified (KILL a04)", WRP,
+     "    cdef.last_modified = def.last_modified                      # c.def = *def copies it\n",
+     "", [A29, WRAP, TB5WRAP]),
+    ("_wait_def_last_modified: the module's generation (KILL r05, r12d of thra26; the pre-THR-A29 behaviour)", "src/pl-thread.jl",
+     "_wait_def_last_modified(::PL_global_data{T}, def::definition{T}) where {T} = def.last_modified",
+     "_wait_def_last_modified(gd::PL_global_data{T}, def::definition{T}) where {T} = gd.modules[def.module_].last_modified", [A26, A29]),
+]
+
+MUTANTS += [M30(100 + i + 1, what, f, old, new, tg) for i, (what, f, old, new, tg) in enumerate(_ROWS30)]
