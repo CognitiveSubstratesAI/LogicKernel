@@ -260,7 +260,7 @@ Design (verified against the reader code and the existing helpers `_qx_state/_qx
   runInitialization and endConsult at the X of a part (an `initialization(G)` in a loaded file), the restore of styleCheck and the access level, PATH_ISDIR in loadWicFd (a home that differs from the saved path), the `O` record.
   (b) the pending `loadPredicate` placeholder (a `P` record in a state file still stops); the save side listed in the QLFB5 section.
 ## Gate order (nothing done yet): `warm.sh fmt`, `warm.sh check` (includes the Pkg.test-way run), test_qlfb.jl and test_qlf_swipl.jl on all three term types, test/test_type_discipline.jl,
-`tools/pkgtest_way.sh test/core_lang/test_qlfb.jl` (one file at a time), push `mutants/QLFB` at the WIP SHA, branch-gate, the term-scan grep (D-0164) over diff and message, then `gate/qlfb` and `mutants/QLFB` at the SAME SHA.
+`tools/pkgtest_way.sh test/core_lang/test_qlfb.jl` (one file at a time), push `mutants/QLFB` at the WIP SHA, branch-gate, the D-0164 term grep over diff and message, then `gate/qlfb` and `mutants/QLFB` at the SAME SHA.
 Daemon status: this agent used none; no daemon was started or stopped.
 
 # QLFB6 piece (edit-only, nothing was run, nothing pushed): qlf_mpz_load and qlf_mpq_load committed; loadPredicate NOT started (design below); the save side NOT started
@@ -516,3 +516,34 @@ TO DO, in order (the next agent, ~15 reading calls):
 6. Then the QLFB7 gate order: fmt, check, test_qlfb_save2.jl + test_qlfb.jl on all three term types (the file's header says REFERENCE only: confirm the
    `term_under_test.jl` mechanism), test_type_discipline.jl, `tools/pkgtest_way.sh test/core_lang/test_qlfb_save2.jl`, push mutants/QLFB8 at the WIP SHA, branch-gate, D-0164 grep, gate push.
 Daemon: none used or started by this agent; whether one is free is lanes.conf (dispatcher).
+
+## QLFB8e (fixes applied, re-read, mutant rows) — edit-only; nothing run (no julia, no warm.sh, no tests, no push); no daemon used, started or stopped
+Commits on wip/qlfb after 0ddd462ab: 4e7552cab (`TEST: QLFB8d — tests for the pl-qlf.c clause and file-open group`: qlfb8d_fixes.py applied, all count asserts held, no hand fix of the
+script was needed; plus the re-read change below), 0f852544d (`TEST: QLFB8d — QLFB8-* mutant rows`: evidence/QLFB/qlfb8_rows_gen.py, tools/mutants/QLFB8.py), then this note.
+`function src_file_status` occurs once in src/pl-qlf.jl (line 1171; commit e13dac5f9), untouched.
+### Re-read of test_qlfb_save2.jl against src/pl-qlf.jl (ONE change)
+Every name, arity, field and type the test uses was checked against the source: the 12 functions' signatures, `_PIN_VMI_NAMES`/`_KERNEL_PIN_OPS`/`_pin_refused`, the clause,
+module, sourceFile and wic_state fields, `UNIT_CLAUSE` (kernel flag) vs `CLAUSE_UNIT_CLAUSE` (state-file flag), `V_*_INTEGER`, `PL_QLF_VERSION`, `VM_SIGNATURE`, `saveMagic`/`qlfMagic`,
+`putMagic` (magic + NUL), `qlfSaveFileName` (a plain string), `fileContentHash` (0 for an unreadable file), `lookupModule`, `lookupProcedure`, `exportProcedure`, `PL_get_file_name`,
+every `LK.<instruction>` name in the table, `CA1_*`, `rules_common.jl` helpers (`_rops` answers decoded opcodes). The one wrong expectation: `I_DEPART` (and `I_CALL`, `I_LCALL`) take
+`CA1_LPROC`, which the saver writes as the functor entry ALONE (`saveXRFunctor`), not as `XR_PRED`; the exact-bytes needle of `qx2 :- qx3` was `pred = XR_PRED, functor, module`,
+now `x.func("qx3", 1)`. `CA1_PROC` (an `XR_PRED` entry) is used by `I_CALLM/I_DEPARTM/I_CALLATM*` only (round trip `bd_callm`; no exact-bytes row for the XR_PRED form).
+### Rows per function (112; ids QLFB8-<tag>; TARGETS = test_qlfb_save2.jl and test_qlfb.jl)
+P1-P3 `_pin_number`, `_kernel_pin_op`, `_qlf_literal_bigint`; S1-S5 `_qlf_put_string_operand`; O1-O19 `_qlf_save_operand!` (PROC, LPROC x2, MODULE x2, FUNC, AFUNC, DATA x3, JUMP x2,
+VAR x3, FLOAT, STRING, MPZ, the no-writer error); I1-I9 `_qlf_save_instruction!`; C1-C7 `saveWicClause`; W1-W11 `openPredicateWic`; H1-H8 `writeWicHeader`; Q1-Q10 `qlfOpen`;
+Z1-Z8 `qlfClose`; F1-F8 `qlfSaveSource`; M1-M15 `qlfStartModule`; B1-B3 `qlfStartSubModule`, B4-B6 `qlfStartFile`, B7-B9 `qlfEndPart`.
+### Not written
+- UNTESTABLE with this term type: the `CA1_MPQ` branch (`H_MPQ/B_MPQ/A_MPQ`: no MPQ value in `Union{Int64,Float64,String}`) and a true big `CA1_MPZ` (only Int64 values beyond the tagged range reach `H_MPZ`; the `bigint_value` arm of `_qlf_literal_bigint` is unreached).
+- No test row reaches (a mutant would survive; a test gap, not an equivalence): the `num >= 0` guard (an instruction with no pin number), the `n == nargs` guard, `owner_no` vs `source_no` swapped (the tests give both the same file), the `fd.encoding` restore in the `finally` of `_qlf_put_string_operand` (bytes after a `W` string are single bytes), the B/W choice at the boundary 0xff (a round trip reads either form), the `CA1_INTEGER` branch for `L_SMALLINT`/`A_ADD_FC`/`I_CALLN` (not asserted to be emitted), `absname === nothing` and `name === nothing` returns of `qlfOpen`, `_qlf_literal_bigint`'s `NUM_INTEGER` check.
+- EQUIVALENT (not written): `_kernel_pin_op` `kop < length` vs `<=` (src/pl-qlf.jl:3996: a `kop` equal to the table length is no instruction); `kind == 0x00 && break` -> `continue` (4134: the zero kinds are trailing in every table entry); `ld.qlf_write_state = nothing` (4283: the field is typed `Nothing`); `exit_wlabels` (4171: only asserts an empty buffer); `proc === nothing && continue` (4342: `public_order` keys are in `public_`).
+- No row removes a position advance (`return pc + 1 + nargs` x3): the loop in `saveWicClause` would not end.
+### Unverified claims (the first run decides)
+1. Every GUESS of the QLFB8d section (the compiler emits the family instructions asserted per row; the loaded `procedures` equal the compiled ones; `H_SMALLINT` operand is the tagged word; `AbsoluteFile` of an absolute path is the path; a fresh module's `supers`/`class`; the nonexistent file hash is 0).
+2. Rows S1-S4 and the byte-string/wide-string rows assume the loader fails (not hangs) on a mis-sized string operand; if a battery job runs to its timeout the row is a hang, drop it.
+3. Rows M9-M11 (`supers`) survive if a fresh module has no supers; O8/O9 depend on `H_ATOM`/`B_ATOM` being emitted for the atoms of rows `hd_atom_int`, `bd_args`; C5 survives if `prolog_vars == variables` in every row; I5/I6 and the `A_*` rows depend on `A_INTEGER` being emitted under `PLFLAG_OPTIMISE`.
+4. `UInt8['X', 'P']` style literals (a `Char` into `UInt8[]`) are used as test_fli_cla_wb.jl:222 does.
+### Owed gate steps (in order; the dispatcher sets the daemon)
+`tools/warm.sh fmt`; `tools/warm.sh check` (with the Pkg.test-way run, D-0222); test/core_lang/test_qlfb_save.jl, test_qlfb_save2.jl and test_qlfb.jl on all three term types (`warm.sh file <f>`,
+no impl); test/test_type_discipline.jl; `tools/pkgtest_way.sh test/core_lang/test_qlfb_save2.jl` (one at a time, ~3 GB; test_qlfb_save.jl too if it changed); push `mutants/QLFB7` and `mutants/QLFB8`
+at the WIP SHA once green; branch-gate; the D-0164 term grep over diff and message; then `gate/qlfb` and `mutants/QLFB7`+`mutants/QLFB8` at the SAME SHA. Expect a first-run fix round (nothing in test_qlfb_save2.jl or QLFB7/QLFB8 has run).
+Daemon: this agent used none and started or stopped none; whether one is free and since when is lanes.conf (dispatcher, D-0225), unknown to me.
