@@ -3967,3 +3967,207 @@ function put_mpz_bits(fd::IOSTREAM, mpz::BigInt, size::Int)::Nothing
     end
     return nothing
 end
+
+# ── the save side of a clause (QLFB8a; pl-qlf.c:2888-3108) ─────────────────────────────────────────────────────────────────────────────
+# DIVERGES (the inverse of the loader's operand builders above; audit D-0408 item 2): the kernel DOES hold what the save side walks: a `Clause`'s
+# `codes` (the kernel's opcodes and operand words, `1 + codeTable(op).arguments` words an instruction), `literals` and `procedures`, built by `pl-comp.jl`
+# and by `loadPredicate`. The saver names each instruction by the pin's number (`_KERNEL_PIN_OPS`, the inverse of `_PIN_KERNEL_OPS`) and writes each
+# operand from the kernel's word as `_qlf_operand!` reads it back: a literal operand is the literal's word (`_word_of!`) for `CA1_DATA`, the float,
+# string or GMP number of the literal for `CA1_FLOAT`/`CA1_STRING`/`CA1_MPZ`/`CA1_MPQ`; a call's procedure, a module and a functor are the XR entries of
+# `clause.procedures[i]`, `gd.modules[i]` and `functor_operand_word`; a jump is the label of its target (`push_wlabel`). The same refusals as the loader:
+# a kernel instruction with no number in the pin (`_KERNEL_PIN_OPS` -1), the trie instructions and `S_CALLWRAPPER`/`S_TABLED` (`_pin_refused`) are
+# `NotPortedError`; a `CA1_WORD`, `CA1_FOREIGN`, `CA1_CLAUSEREF` or `CA1_TRIE_NODE` operand is an `error` (upstream's `fatalError` default case).
+
+# ORIGINAL (QLFB8a): the pin's number (0-based, `_PIN_VMI_NAMES`) of the instruction `name`, -1 if the pin has none.
+"The number the pin's state file gives the instruction `name` (0-based, pl-vmi.c order), -1 for an instruction the pin has none of."
+function _pin_number(name::Symbol)::Int
+    for i in 1:length(_PIN_VMI_NAMES)
+        _PIN_VMI_NAMES[i] === name && return i - 1
+    end
+    return -1
+end
+
+# ORIGINAL (QLFB8a): for each kernel opcode (index + 1), the pin's number of the instruction of that name, -1 for one the pin has none of.
+const _KERNEL_PIN_OPS = ntuple(i -> _pin_number(_CODE_TABLE[i].name), length(_CODE_TABLE))
+
+# ORIGINAL (QLFB8a): the pin's number of the kernel opcode `kop`; -1 if the pin has none (or `kop` is no instruction).
+"The pin's number of the kernel's opcode `kop`, -1 if the pin's state file has no such instruction."
+function _kernel_pin_op(kop::code)::Int
+    kop < length(_KERNEL_PIN_OPS) || return -1
+    return _KERNEL_PIN_OPS[Int(kop) + 1]
+end
+
+# ORIGINAL (QLFB8a): the integer of a literal that is a big or small integer, as a `BigInt` (the `H_MPZ`/`B_MPZ` literal `_qlf_put_integer!` makes).
+"The value of the integer `lit` as a `BigInt`."
+function _qlf_literal_bigint(lit)::BigInt
+    number_kind(lit) == NUM_INTEGER || error("a CA1_MPZ operand whose literal is no integer")
+    return integer_is_int64(lit) ? BigInt(int64_value(lit)) : bigint_value(lit)
+end
+
+# ORIGINAL (QLFB8a): the writer of a `CA1_STRING` operand, the inverse of `_qlf_string_operand`. Upstream decides `B` or `W` by the string's storage
+# (`*s == 'B'`); the kernel's literal has no storage, so a string whose code points are all below 0x100 is `B`: its length counts the marker byte and its
+# bytes are the ISO Latin-1 text; any other string is `W`, the number of code points, the marker and the code points in UTF-8 (the stream's encoding set and
+# restored as upstream does).
+"Write the string operand `s` of a state file: its length, the marker `B` or `W`, and the text (pl-qlf.c `CA1_STRING`)."
+function _qlf_put_string_operand(fd::IOSTREAM, s::AbstractString)::Nothing
+    cps = Int[Int(c) for c in s]
+
+    if all(<=(0xff), cps)
+        qlfPutInt64(Int64(length(cps) + 1), fd)                 # the length counts the marker
+        Sputc(Int('B'), fd)
+        for c in cps
+            Sputc(c, fd)
+        end
+    else
+        oenc = fd.encoding
+        qlfPutInt64(Int64(length(cps)), fd)
+        Sputc(Int('W'), fd)
+        fd.encoding = ENC_UTF8
+        try
+            for c in cps
+                Sputcode(c, fd)
+            end
+        finally
+            fd.encoding = oenc
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c saveWicClause (the operand loop, pl-qlf.c:2974-3104)
+# DIVERGES: see the block above; `name` is the instruction (the kernel's name for the pin's), `pc` the 1-based position of its first word in `clause.codes`
+# (upstream's `si`), `w` the operand word, `nargs` the instruction's word count after the opcode (`stepPC(si) = si + 1 + arguments`). `CA1_PROC` and
+# `CA1_LPROC` take the procedure at the 1-based index `w` of `clause.procedures`; `CA1_LPROC` writes the functor of its definition; `CA1_MODULE` the module at
+# index `w` of the database's module table (0: NULL); `CA1_FUNC` the functor word the packed operand holds (`functor_operand_word`); `CA1_AFUNC` the functor
+# of the 0-based arithmetic function `w` (`functorArithFunction`); `CA1_DATA` the XR word of the literal (an atom word for `H_ATOM`, `B_ATOM`, `L_ATOM`:
+# the literal of the packed operand), a literal that is neither atom nor value (an opaque `NUM_OTHER`) is an `error` from `saveXR`; `CA1_JUMP` the label
+# of the target position `pc + 1 + nargs + w` (the loader's `resolve_rlabel` distance); `CA1_INTEGER` the 64-bit integer (`L_SMALLINT`: the tagged word's
+# value); `CA1_VAR`/`CA1_FVAR`/`CA1_CHP` the slot number (`VARNUM`, upstream's `VAR_OFFSET`); the GMP numbers via `put_mpz_size`/`put_mpz_bits`.
+"Write the operand word `w` of kind `kind` of the instruction `name` at position `pc` of `clause` to the state file (pl-qlf.c)."
+function _qlf_save_operand!(
+    ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}, lstate::vm_wlabel_state, name::Symbol, kind::UInt8, w::code, pc::Int,
+    nargs::Int, n::Int
+)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+    gd = _query_gd(ld)
+
+    if kind == CA1_PROC
+        saveXRProc(ld, state, clause.procedures[Int(w)])
+    elseif kind == CA1_LPROC
+        def = clause.procedures[Int(w)].definition
+        saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity))
+    elseif kind == CA1_MODULE
+        saveXRModule(ld, state, w == 0 ? nothing : gd.modules[Int(w)])
+    elseif kind == CA1_FUNC
+        saveXRFunctor(ld, state, functor_operand_word(w))
+    elseif kind == CA1_AFUNC
+        (aname, aarity) = functorArithFunction(Int(w))
+        saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, aname)), aarity))
+    elseif kind == CA1_DATA
+        lit = (name === :H_ATOM || name === :B_ATOM || name === :L_ATOM) ? atom_literal(w) : Int(w)
+        saveXR(ld, state, _word_of!(ld, clause.literals[lit]))
+    elseif kind == CA1_JUMP
+        lbl = push_wlabel(lstate, pc + 1 + nargs + Int(reinterpret(Int64, w)))
+        qlfPutUInt32(lbl.id, fd)
+    elseif kind == CA1_INTEGER
+        qlfPutInt64(name === :L_SMALLINT ? valInt(w) : reinterpret(Int64, w), fd)
+    elseif kind == CA1_VAR || kind == CA1_FVAR || kind == CA1_CHP
+        qlfPutInt64(Int64(VARNUM(w)), fd)
+    elseif kind == CA1_FLOAT
+        qlfPutDouble(float_value(clause.literals[Int(w)]), fd)
+    elseif kind == CA1_STRING
+        _qlf_put_string_operand(fd, string_value(clause.literals[Int(w)]))
+    elseif kind == CA1_MPZ
+        x = _qlf_literal_bigint(clause.literals[Int(w)])
+        sz = put_mpz_size(fd, x)
+        put_mpz_bits(fd, x, sz)
+    elseif kind == CA1_MPQ
+        q = rational_value(clause.literals[Int(w)])
+        num_size = put_mpz_size(fd, numerator(q))
+        den_size = put_mpz_size(fd, denominator(q))
+        put_mpz_bits(fd, numerator(q), num_size)
+        put_mpz_bits(fd, denominator(q), den_size)
+    else                                                        # CA1_WORD, CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE, ...
+        error("No support for VM argtype $kind (arg $(n - 1) of $name)")     # fatalError
+    end
+
+    return nothing
+end
+
+# PORT: pl-qlf.c saveWicClause (the instruction loop, pl-qlf.c:2927-2972)
+# DIVERGES: see the block above; the instruction is at the 1-based position `pc` of the clause's code, its number the pin's (`_KERNEL_PIN_OPS`); the
+# small-integer instructions (`H_SMALLINT`, `B_SMALLINT`, `A_INTEGER`) are the pseudo ops `V_H_INTEGER`, `V_B_INTEGER`, `V_A_INTEGER` with the value
+# (`CODES_PER_WORD` is 1, so there are no `*W` forms to fold in); the instruction must take as many words as the table says and as many operands as it
+# has argument kinds. Answers the position of the next instruction.
+"Write the instruction at position `pc` of `clause` (its label records first, then its pin number and operands); answer the position after it (pl-qlf.c)."
+function _qlf_save_instruction!(
+    ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}, lstate::vm_wlabel_state, pc::Int
+)::Int where {T}
+    fd = state.wicFd::IOSTREAM
+    kop = clause.codes[pc]
+    info = codeTable(kop)
+    name = info.name
+    nargs = info.arguments
+
+    emit_wlabels(lstate, pc, fd)                                # emit_wlabels(&lstate, si, fd)
+    pc + nargs <= length(clause.codes) ||
+        error("the clause ends inside the instruction $name at word $pc (code size $(length(clause.codes)))")
+
+    if name === :H_SMALLINT || name === :B_SMALLINT
+        qlfPutUInt32(UInt32(name === :H_SMALLINT ? V_H_INTEGER : V_B_INTEGER), fd)
+        qlfPutInt64(valInt(clause.codes[pc + 1]), fd)           # the operand is the tagged word (`consInt`)
+        return pc + 1 + nargs
+    elseif name === :A_INTEGER
+        qlfPutUInt32(UInt32(V_A_INTEGER), fd)
+        qlfPutInt64(reinterpret(Int64, clause.codes[pc + 1]), fd)
+        return pc + 1 + nargs
+    end
+
+    _pin_refused(name) && throw(NotPortedError{T}(mk_sym(T, name), "saving the VM instruction $name to a state file", "QLFB8a"))
+    num = _kernel_pin_op(kop)
+    num >= 0 || error("the kernel's instruction $name has no number in the state file of the pin")
+    qlfPutUInt32(UInt32(num), fd)                               # qlfPutUInt32(op, fd)
+
+    n = 0
+    for k in 1:length(info.argtype)
+        kind = info.argtype[k]
+        kind == 0x00 && break
+        n += 1
+        _qlf_save_operand!(ld, state, clause, lstate, name, kind, clause.codes[pc + k], pc, nargs, k)
+    end
+    n == nargs || error("the operands of $name are $n kinds, the table says $nargs words")
+
+    return pc + 1 + nargs
+end
+
+# PORT: pl-qlf.c saveWicClause
+# (pl-qlf.c:2901-3108)
+# DIVERGES: the clause is a `Clause` of the kernel (the instruction and operand loops above write its `codes`, `literals` and `procedures`), its owner and
+# source files are the database's `indexToSourceFile` of `owner_no` and `source_no` (`nothing` for NULL, as for an obfuscated state); `GET_LD` is the
+# argument `ld`; `lstate` is a `vm_wlabel_state`; the `DEBUG` lines are dropped; `(uint32_t)` casts are `UInt32`. The loop runs over the code positions
+# 1 to `length(clause.codes)` (`ep = bp + code_size`), a label whose target is the end of the code is left out, as upstream's.
+"Write the clause `clause` to the state file: the record `C`, its line, owner and source files, variable counts, flags, and its instructions (pl-qlf.c)."
+function saveWicClause(ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T})::Nothing where {T}
+    gd = _query_gd(ld)
+    fd = state.wicFd::IOSTREAM
+    obf = state.obfuscate != 0
+
+    Sputc(Int('C'), fd)
+    qlfPutUInt32(obf ? UInt32(0) : UInt32(clause.line_no), fd)
+    saveXRSourceFile(ld, state, obf ? nothing : indexToSourceFile(gd, clause.owner_no))
+    saveXRSourceFile(ld, state, obf ? nothing : indexToSourceFile(gd, clause.source_no))
+    qlfPutUInt32(UInt32(clause.prolog_vars), fd)
+    qlfPutUInt32(UInt32(clause.variables), fd)
+    qlfPutUInt32(clauseFlags(clause), fd)
+
+    lstate = vm_wlabel_state()
+    init_wlabels(lstate)
+
+    pc = 1
+    while pc <= length(clause.codes)
+        pc = _qlf_save_instruction!(ld, state, clause, lstate, pc)
+    end
+
+    exit_wlabels(lstate)
+    return nothing
+end
