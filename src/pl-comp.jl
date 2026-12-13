@@ -603,7 +603,7 @@ function push_compiler_warnings(ld::PL_local_data{T}, ci::compileInfo{T})::Bool 
             w = mk_expr(T, T[mk_sym(T, cw.def.name); cw.argv])  # PL_cons_functor_v(tmp, f, cw->av)
             l = mk_expr(T, T[mk_sym(T, LIST_CONS_NAME), w, l])  # PL_cons_list(…)
         end
-        ci.warnings = nothing                                   # free_compiler_warnings(ci)
+        free_compiler_warnings!(ci)                             # free_compiler_warnings(ci)
     end
     ex = ci.cell_export
     if ex === nothing
@@ -4772,6 +4772,31 @@ function pl_predefine_foreign1_va(
     return FTRUE
 end
 
+# PORT: pl-comp.c redefine_system_predicate as pl_redefine_system_predicate1_va
+# (PRED_IMPL("redefine_system_predicate", 1, redefine_system_predicate, PL_FA_TRANSPARENT)) — pl-comp.c:5244-5265
+# DIVERGES: the unqualified context module is `user` when no frame is running, as `PL_strip_module` does; `lookupProcedure`
+# makes the procedure, so the `else` arm (upstream's `return false`) is unreachable; `abolishProcedure!`'s answer is dropped as upstream's is.
+"`redefine_system_predicate(:Head)` (pl-comp.c): abolish the predicate of `Head`'s module and flag it redefined."
+function pl_redefine_system_predicate1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    pred = PL__t0
+    head = PL_new_term_ref(ld)
+    ok, mi = PL_strip_module(gd, ld, pred, 0, head)
+    ok || return FFALSE
+    fd = PL_get_functor(ld, head)
+    if fd === nothing
+        PL_error(ld, ERR_TYPE, mk_sym(T, :callable), pred)
+        return FFALSE
+    end
+    m = gd.modules[mi]
+    proc = lookupProcedure(fd[1], fd[2], m)
+    abolishProcedure!(gd, ld, proc, m)
+    proc.definition.flags |= P_REDEFINED                        # flag as redefined
+    return FTRUE
+end
+
 # PORT: pl-comp.c BeginPredDefs as PL_predicates_from_comp
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
 # (c:9202-9232); `META` is `PL_FA_TRANSPARENT` (c:9199) and `PRED_DEF` ors in `PL_FA_VARARGS`.
@@ -4791,6 +4816,10 @@ const PL_predicates_from_comp = (
     PL_extension("assert", 2, pl_assertz2_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),
     PL_extension("assertz", 2, pl_assertz2_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),
     PL_extension("asserta", 2, pl_asserta2_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),
+    PL_extension(
+        "redefine_system_predicate", 1, pl_redefine_system_predicate1_va,
+        PL_FA_TRANSPARENT | PL_FA_VARARGS
+    ),
     PL_extension(
         "compile_predicates",
         1,
@@ -6286,4 +6315,233 @@ function pl_clause!(
         popped || popPredicateAccess!(ld, def)
     end
     return nothing
+end
+
+# ── COMP3: the table set-up, the VMI lister, the merge-table builders and small readers (pl-comp.c) ──
+# `I_HIGHEST` ends upstream's `vmi` enum (generated pl-vmi.h): the first number past the declared
+# instructions, the sentinel `code` of a merge table's entries and the count `checkCodeTable` checks.
+"The first opcode past the declared instructions (the end of upstream's generated `vmi` enum)."
+const I_HIGHEST = Int(T_CHECKWAKEUP) + 1
+
+# PORT: pl-comp.c free_compiler_warnings as free_compiler_warnings!
+# DIVERGES: the warnings are a Julia vector; freeing the chain is dropping the reference.
+"Release the compiler warnings collected in `ci` (pl-comp.c `free_compiler_warnings`)."
+function free_compiler_warnings!(ci::compileInfo)::Nothing
+    ci.warnings = nothing
+    return nothing
+end
+
+# PORT: pl-comp.c clearVarTable as clearVarTable!
+# DIVERGES: the table is a `BitVector` whose length is `vartablesize` (upstream's `used_var->isize = n`
+# is the length already); every entry is cleared.
+"Clear the used-variable table of `ci` (pl-comp.c `clearVarTable`): every variable is first again."
+function clearVarTable!(ci::compileInfo)::Nothing
+    fill!(ci.used_var, false)
+    return nothing
+end
+
+# PORT: pl-comp.c checkCodeTable
+# DIVERGES: a `code_info` has no `code` field (the table is indexed by opcode + 1), so each entry's
+# `name` must be the constant whose value is its place; the count is `I_HIGHEST`; `sysError` raises.
+"Check the instruction table against the opcode constants (pl-comp.c `checkCodeTable`)."
+function checkCodeTable()::Nothing
+    n = 0
+    for info in _CODE_TABLE
+        if getglobal(@__MODULE__, info.name)::code != code(n)
+            sysError("Wrong entry in codeTable: $n")
+        end
+        n += 1
+    end
+    n != I_HIGHEST && sysError("Mismatch in checkCodeTable()")
+    return nothing
+end
+
+# PORT: pl-comp.c initWamTable
+# DIVERGES: the `VMCODE_IS_ADDRESS == 0` variant of upstream's (instructions are not threaded): the
+# table check, the supervisors (returned: one set per database) and the merge table, which here is
+# `initVMIMerge`'s constant function, so nothing is built.
+"Set up the instruction tables (pl-comp.c `initWamTable`): check the table, make the supervisors."
+function initWamTable()::PL_code_data
+    checkCodeTable()
+    cd = initSupervisors()
+    return cd
+end
+
+# PORT: pl-comp.c cleanupWamTable
+# DIVERGES: `cleanupMerge` has no table of its own to free (`initVMIMerge` is a constant function).
+"Release the instruction tables (pl-comp.c `cleanupWamTable`)."
+cleanupWamTable()::Nothing = nothing
+
+# PORT: pl-comp.c separate_vmi
+# DIVERGES: upstream's is a no-op placed in the threaded variant only (`VMCODE_IS_ADDRESS`), so that
+# two instructions of one body do not merge into one label; instructions here are plain words.
+"The `SEPARATE_VMI` hook (pl-comp.c `separate_vmi`): does nothing."
+separate_vmi(nop::Int)::Nothing = nothing
+
+# A merge table as upstream's `merge_def[I_HIGHEST]` builds it: slot `c1 + 1` holds the entries of
+# instruction `c1`, ended by an entry whose `code` is `I_HIGHEST`, or `nothing`.
+"One merge table (pl-comp.c `merge_def`): per instruction its entries, ended by an `I_HIGHEST` entry."
+const MergeTable = Vector{Union{Nothing, Vector{vmi_merge}}}
+
+"An empty merge table (pl-comp.c `merge_def`, all NULL)."
+new_merge_table()::MergeTable = MergeTable(nothing, I_HIGHEST)
+
+# the entry that ends a merge list: `m.code = I_HIGHEST`
+_merge_end()::vmi_merge = vmi_merge(code(I_HIGHEST), 0, code(0), 0, code(0))
+
+# PORT: pl-comp.c mergeCount
+# DIVERGES: the list is a `Vector{vmi_merge}` ended by the `I_HIGHEST` entry, counted the same way.
+"The number of entries of merge list `m`, up to the `I_HIGHEST` entry (pl-comp.c `mergeCount`)."
+function mergeCount(m::Vector{vmi_merge})::Int
+    count = 0
+    while m[count + 1].code != I_HIGHEST
+        count += 1
+    end
+    return count
+end
+
+# PORT: pl-comp.c addMerge as addMerge!
+# DIVERGES: the table is an argument (upstream's `merge_def` is a file-level array); `realloc` is
+# overwriting the end entry and pushing a new one.
+"Add merge entry `m` for instruction `c` to `merge_def`, keeping the `I_HIGHEST` end (pl-comp.c `addMerge`)."
+function addMerge!(merge_def::MergeTable, c::code, m::vmi_merge)::Nothing
+    cur = merge_def[Int(c) + 1]
+    if cur !== nothing
+        n = mergeCount(cur)
+        cur[n + 1] = m
+        push!(cur, _merge_end())
+    else
+        merge_def[Int(c) + 1] = vmi_merge[m, _merge_end()]
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c mergeSeq as mergeSeq!
+# DIVERGES: the table is an argument, and the kernel's `vmi_merge` holds ONE operand (`merge_av`), so
+# `ac` is 0 or 1 and the operand `av` (upstream's variable arguments) is given when `ac` is 1.
+"`c1` followed by `c2` is replaced by `op` with `ac` operand `av` (pl-comp.c `mergeSeq`)."
+function mergeSeq!(
+    merge_def::MergeTable, c1::code, c2::code, op::code, ac::Int, av::code=code(0)
+)::Nothing
+    ac in (0, 1) || throw(ArgumentError("mergeSeq!: ac $ac, a vmi_merge holds one operand"))
+    m = vmi_merge(c2, VMI_REPLACE, op, ac, ac == 1 ? av : code(0))
+    addMerge!(merge_def, c1, m)
+    return nothing
+end
+
+# PORT: pl-comp.c mergeStep as mergeStep!
+# DIVERGES: the table is an argument.
+"`c1` followed by `c2` steps the argument of `c1` (pl-comp.c `mergeStep`)."
+function mergeStep!(merge_def::MergeTable, c1::code, c2::code)::Nothing
+    m = vmi_merge(c2, VMI_STEP_ARGUMENT, code(0), 0, code(0))
+    addMerge!(merge_def, c1, m)
+    return nothing
+end
+
+# PORT: pl-comp.c cleanupMerge as cleanupMerge!
+# DIVERGES: the table is an argument; dropping the lists is `nothing` in every slot.
+"Empty every slot of `merge_def` (pl-comp.c `cleanupMerge`)."
+function cleanupMerge!(merge_def::MergeTable)::Nothing
+    for i in 1:I_HIGHEST
+        merge_def[i] = nothing
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c vm_list
+# DIVERGES: the output stream is an argument (upstream prints with `Sdprintf`, to the error stream)
+# and `end_` is `nothing` for upstream's NULL: list up to and including the first exit instruction.
+"List the instructions of `start` up to `end_` (or the first exit) as `offset name` lines (pl-comp.c `vm_list`)."
+function vm_list(io::IO, start::Code{T}, end_::Union{Nothing, Code{T}})::Nothing where {T}
+    PC = start
+    while end_ === nothing || PC.pc < end_.pc
+        op = decode(PC)
+        info = codeTable(op)
+        print(io, rpad(string(PC.pc - start.pc), 3), " ", info.name, "\n")
+        if end_ === nothing
+            if op == I_EXIT || op == I_EXITFACT || op == I_EXITCATCH || op == I_EXITRESET ||
+                op == I_EXITQUERY || op == I_FEXITDET || op == I_FEXITNDET ||
+                op == I_FCALLDETVA || op == I_FREDO || op == S_TRUSTME || op == S_LIST
+                return nothing
+            end
+        end
+        PC = stepPC(PC)
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c stepDynPC
+# DIVERGES: `PC` is the position of the operands, as upstream's; no instruction has a dynamic
+# operand count (a literal is ONE word, see `code_info`), so the step is the table's count.
+"The position after the operands of the instruction `info` at `PC` (pl-comp.c `stepDynPC`)."
+function stepDynPC(PC::Code{T}, info::code_info)::Code{T} where {T}
+    return Code{T}(PC.codes, PC.literals, PC.pc + info.arguments)
+end
+
+# PORT: pl-comp.c clauseBodyContext
+# DIVERGES: the database `gd` is an argument (a module is an index into its table); the code walk
+# reads the instruction words (`fetchop` and `D_BREAK` are not needed: the kernel has no break words).
+"The module the body of `cl` runs in: the operand of its `I_CONTEXT`, else its predicate's (pl-comp.c)."
+function clauseBodyContext(gd::PL_global_data{T}, cl::Clause{T})::module_t{T} where {T}
+    if (cl.flags & CL_BODY_CONTEXT) != 0
+        PC = Code(cl, 1)
+        while true
+            op = decode(PC)
+            if op == I_CONTEXT
+                return gd.modules[Int(PC.codes[PC.pc + 1])]
+            elseif op == I_EXIT || op == I_EXITFACT
+                @assert false "clauseBodyContext: no I_CONTEXT in the clause"
+                break
+            end
+            PC = stepPC(PC)
+        end
+    end
+    return gd.modules[cl.predicate.module_]
+end
+
+# PORT: pl-comp.c wouldBindToDefinition
+# DIVERGES: the database `gd` is an argument; a module's first super is `m.supers[1]` (an index); the
+# functor is the definition's name key and arity; `getProcDefinition` is the procedure's `definition`.
+"""
+Whether a call to `from` from its module would end in definition `to`, looking through the super
+modules while `from` is undefined (pl-comp.c `wouldBindToDefinition`).
+"""
+function wouldBindToDefinition(
+    gd::PL_global_data{T}, from::Definition{T}, to::Definition{T}
+)::Bool where {T}
+    m = gd.modules[from.module_]
+    def::Union{Nothing, Definition{T}} = from
+    while true
+        if def !== nothing
+            def === to && return true                           # found it
+            if _impl_any_defined(def) || (def.flags & PROC_DEFINED) != 0 ||
+                getUnknownModule(gd, gd.modules[def.module_]) == UNKNOWN_FAIL
+                return false                                    # defined and not the same
+            end
+        end
+        isempty(m.supers) && break
+        m = gd.modules[m.supers[1]]                             # TBD (upstream): multiple supers
+        proc = isCurrentProcedure(from.functor_name, from.arity, m)
+        def = proc === nothing ? nothing : proc.definition
+    end
+    return false
+end
+
+# PORT: pl-comp.c PL_unify_predicate
+# DIVERGES: the database and the local data are arguments, the predicate is its `Procedure`.
+"Unify `head` with the reference of predicate `pred` as seen from `user` (pl-comp.c `PL_unify_predicate`)."
+function PL_unify_predicate(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, head::term_t, pred::Procedure{T}, how::Int
+)::Bool where {T}
+    return unify_definition(gd, ld, MODULE_user(gd), head, pred.definition, 0, how)
+end
+
+# PORT: pl-comp.c output_indirect as output_indirect!
+# DIVERGES: an indirect (a big integer, a rational or a string) is ONE literal of the clause's
+# table here: the instruction takes the literal's index as its single operand, where upstream
+# copies the data words after the instruction (`Output_an`).
+"Emit instruction `op` with the indirect `t` as its literal operand (pl-comp.c `output_indirect`)."
+function output_indirect!(ci::compileInfo{T}, op::code, t::T)::Bool where {T}
+    Output_1!(ci, op, addLiteral!(ci, t))
+    return true
 end
