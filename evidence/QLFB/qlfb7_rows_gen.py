@@ -71,11 +71,11 @@ row('P2', 'saveXRProc writes the procedure with the code of a functor', 'saveXRP
     'Sputc(XR_PRED, fd)\n    saveXRFunctor', 'Sputc(XR_FUNCTOR, fd)\n    saveXRFunctor')
 # src_file_status / saveXRSourceFile
 row('S1', 'src_file_status swaps the letters of a system and a user file', 'src_file_status / saveXRSourceFile',
-    "function src_file_status(f::SourceFile{T})::Int where {T}\n    if f.isfile\n        return f.system ? Int('s') : Int('u')", "function src_file_status(f::SourceFile{T})::Int where {T}\n    if f.isfile\n        return f.system ? Int('u') : Int('s')")
+    "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n        return f.system ? Int('s') : Int('u')", "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n        return f.system ? Int('u') : Int('s')")
 row('S2', 'src_file_status swaps the letters of a system and a user non-file', 'src_file_status / saveXRSourceFile',
-    "function src_file_status(f::SourceFile{T})::Int where {T}\n    if f.isfile\n        return f.system ? Int('s') : Int('u')\n    else\n        return f.system ? Int('S') : Int('U')", "function src_file_status(f::SourceFile{T})::Int where {T}\n    if f.isfile\n        return f.system ? Int('s') : Int('u')\n    else\n        return f.system ? Int('U') : Int('S')")
+    "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n        return f.system ? Int('s') : Int('u')\n    else\n        return f.system ? Int('S') : Int('U')", "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n        return f.system ? Int('s') : Int('u')\n    else\n        return f.system ? Int('U') : Int('S')")
 row('S3', 'src_file_status takes a file for a non-file', 'src_file_status / saveXRSourceFile',
-    "function src_file_status(f::SourceFile{T})::Int where {T}\n    if f.isfile\n", "function src_file_status(f::SourceFile{T})::Int where {T}\n    if !f.isfile\n")
+    "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n", "function src_file_status(f::SourceFile)::Int\n    if !f.isfile\n")
 row('S4', 'saveXRSourceFile never refers back to a file saved before', 'src_file_status / saveXRSourceFile',
     'savedXRPointer(ld, state, f) && return nothing\n\n    Sputc(XR_FILE, fd)', 'false && return nothing\n\n    Sputc(XR_FILE, fd)')
 row('S5', 'saveXRSourceFile writes NULL as another letter', 'src_file_status / saveXRSourceFile',
