@@ -8,7 +8,7 @@
 # query is opened with and the codes `PL_next_solution` returns (decision 1); since V5a2 the types
 # and the registration record of the foreign interface (decision 5). Not ported: the flags
 # of the parts decision 1 leaves out — `PL_Q_TRACE_WITH_YIELD` — and the yield
-# codes `PL_S_YIELD_DEBUG`, `PL_S_YIELD`. `PL_Q_EXCEPT_THREAD_EXIT` is declared since THREAD-EXIT, for
+# code `PL_S_YIELD` (`PL_S_YIELD_DEBUG` is declared since SMALLGAP5). `PL_Q_EXCEPT_THREAD_EXIT` is declared since THREAD-EXIT, for
 # thread_exit/1's test; no query of the kernel opens with it (`start_thread` is not ported).
 # Since HALT1: `PL_Q_EXCEPT_HALT` and the halt flags `PL_CLEANUP_*`,
 # `PL_HALT_WITH_EXCEPTION`. `PL_Q_ALLOW_YIELD` is declared (since CONT1) for `I_YIELD`'s test; no query opens
@@ -87,6 +87,9 @@ const PL_S_TRUE = 1
 # PORT: SWI-Prolog.h PL_S_LAST
 "The query succeeded without a choice point (SWI-Prolog.h)."
 const PL_S_LAST = 2
+# PORT: SWI-Prolog.h PL_S_YIELD_DEBUG
+"`PL_next_solution` returned to yield on behalf of the debugger (SWI-Prolog.h; `debug_yield`, src/pl-wam.jl)."
+const PL_S_YIELD_DEBUG = 254
 
 # ── the foreign interface (decision 5; V5a2) ─────────────────────────────────────────────────────
 # PORT: SWI-Prolog.h term_t

@@ -2236,6 +2236,8 @@ function _manifest_index(T)
         (LK.callBreakHook, Tuple{LD, Int, Int, Int, UInt64}, false),
         (LK._break_default_action, Tuple{LD}, false),
         (LK._vm_functor, Tuple{LD, Symbol, Int}, false),
+        (LK.debug_yield, Tuple{LD, Int}, false),                               # SMALLGAP5
+        (LK.is_yieled_exception, Tuple{LD, Int}, false),                       # SMALLGAP5 (needs wakeup_state_exception, SMALLGAP3)
         (LK.queryOfFrame, Tuple{LD, Int}, true), (LK.parentFrame, Tuple{LD, Int}, true),
         (LK.setLTop!, Tuple{LD, Int}, true),
         # (L1c: a store may copy a compound onto the stack — the cold import allocates)
