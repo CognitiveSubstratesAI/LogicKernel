@@ -144,3 +144,18 @@ NOT DONE (owed by the next agent; the hook cap hit at ~150k before these):
    Upstream's CA1_MPZ test uses `isMPQNum` (pin 18168e629eab); here integers are accepted. Both are noted in the file.
 
 COMMIT STATE: src/pl-comp.jl (the code above) is UNCOMMITTED in the worktree (the commit hook blocked it on the wording of a comment of the group note, about line 5277 of src/pl-comp.jl: reworded since; the agent hit the 150k cap and could not edit src). Check with: git diff --stat src/pl-comp.jl (evidence/COMP4/handoff.md)
+
+## COMP4d STATE (2026-12-13, edit-only: no julia, no test, no push was run)
+
+Committed (wip/comp4): b0b9bfa35 `ADDED: pl-comp.c vm_compile_instruction, vm_compile, $vm_assert/3` (code + the five manifest rows, the comment reworded);
+the next commit is the test file test/core_lang/test_comp4_vmassert_swipl.jl (+ cost rows in test/unit_costs.tsv and test/pkgtest_costs.tsv).
+Swipl 10.1.20 evidence: probe_vmassert.pl/.out and probe_vmassert2.pl/.out (one process each; the pins of the test's c07 are lines of probe_vmassert.out).
+FINDING: every error of upstream's `$vm_assert/3` in 10.1.20 is the `type_error(db_reference, PI)` that `PL_get_clref` leaves pending (swipl prints "did not clear
+exception"), a later call even died of a signal 11 in a probe with many errors: the error rows of c06 are the kernel's by upstream's source, not swipl's answers.
+Test file: c01 registration + `_vm_lookup_vmi`; c02 fact; c03 rule + procedure table; c04 variable counts; c05 replacement keeps the place + line copy + append; c06 errors; c07 live pins.
+Unverified (nothing ran): the whole file; `PL_strip_module(gd, ld, A2, 0, A2)` with a foreign frame and no environment; list terms built as `[|]` compounds (`_list`) accepted by
+`PL_get_list`; `cl.generation_erased` changing by the retract; `_chain` over `def.impl_clauses.first_clause`; `number_kind` of a non-number in the `h_float(f(1))` row;
+`fmt` (Blue) on the test file; manifest check; the three term types; pkgtest_way.
+Left: the mutant list and TARGETS (mutants: UNIT_CLAUSE not set on I_EXITFACT; `pv[]` not raised for CA1_VAR; the retract of the replaced clause dropped; line/source not copied;
+procedure operand not added to the table); the static-predicate permission row (needs the loader to make a static predicate); `warm.sh check`, per-file runs, gate.
+Dispatcher: this piece used no daemon.
