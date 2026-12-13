@@ -1101,6 +1101,11 @@ function _manifest_index(T)
         (LK.thread_wait_preds, Tuple{GD, LD, LK.module_t{T}, Int}, false),
         (LK.unify_modified, Tuple{GD, LD, Int}, false),
         (LK.wait_filter_satisfied, Tuple{LD}, false),
+        (LK.signal_waiting_thread, Tuple{GD, LD, LK.thread_wait_channel{T}}, false),
+        (LK.updating, Tuple{LD, LK.module_t{T}}, false),
+        (LK.signal_waiting_threads, Tuple{LD, LK.module_t{T}, LK.thread_wait_channel{T}}, false),
+        (LK.wakeupThreadsModule, Tuple{LD, LK.module_t{T}, UInt32}, false),
+        (LK.wakeupThreads, Tuple{GD, LD, LK.definition{T}, UInt32}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
