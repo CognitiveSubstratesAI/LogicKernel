@@ -1,12 +1,13 @@
 # QLFB7b mutant-row generator (NOT YET RUN: the context cap hit before the first run).
 # Run from ~/code/lk-lane-qlfb as:  python3 -I evidence/QLFB/qlfb7_rows_gen.py
-# It counts every `old` in src/pl-qlf.jl (must be exactly 1), then WRITES tools/mutants/QLFB7.py (all QLFB7-* rows). A "COUNT <tag> <n>" line means that `old` text must be
+# It counts every `old` in src/pl-qlf.jl (must be exactly 1), then appends the QLFB7-* rows and a
+# TARGETS7 line to tools/mutants/QLFB.py. A "COUNT <tag> <n>" line means that `old` text must be
 # fixed against the real source (the texts were typed from memory of src/pl-qlf.jl lines 3611-3980);
 # fix or drop the row, never loosen the check. Afterwards: python3 -I tools/mutate_ci.py plan (exit 0).
 import sys
 
 Q = "/home/shivaji1012/code/lk-lane-qlfb/src/pl-qlf.jl"
-M = "/home/shivaji1012/code/lk-lane-qlfb/tools/mutants/QLFB7.py"
+M = "/home/shivaji1012/code/lk-lane-qlfb/tools/mutants/QLFB.py"
 src = open(Q).read()
 rows = []
 
@@ -71,11 +72,11 @@ row('P2', 'saveXRProc writes the procedure with the code of a functor', 'saveXRP
     'Sputc(XR_PRED, fd)\n    saveXRFunctor', 'Sputc(XR_FUNCTOR, fd)\n    saveXRFunctor')
 # src_file_status / saveXRSourceFile
 row('S1', 'src_file_status swaps the letters of a system and a user file', 'src_file_status / saveXRSourceFile',
-    "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n        return f.system ? Int('s') : Int('u')", "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n        return f.system ? Int('u') : Int('s')")
+    "return f.system ? Int('s') : Int('u')", "return f.system ? Int('u') : Int('s')")
 row('S2', 'src_file_status swaps the letters of a system and a user non-file', 'src_file_status / saveXRSourceFile',
-    "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n        return f.system ? Int('s') : Int('u')\n    else\n        return f.system ? Int('S') : Int('U')", "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n        return f.system ? Int('s') : Int('u')\n    else\n        return f.system ? Int('U') : Int('S')")
+    "return f.system ? Int('S') : Int('U')", "return f.system ? Int('U') : Int('S')")
 row('S3', 'src_file_status takes a file for a non-file', 'src_file_status / saveXRSourceFile',
-    "function src_file_status(f::SourceFile)::Int\n    if f.isfile\n", "function src_file_status(f::SourceFile)::Int\n    if !f.isfile\n")
+    'if f.isfile\n        return f.system', 'if !f.isfile\n        return f.system')
 row('S4', 'saveXRSourceFile never refers back to a file saved before', 'src_file_status / saveXRSourceFile',
     'savedXRPointer(ld, state, f) && return nothing\n\n    Sputc(XR_FILE, fd)', 'false && return nothing\n\n    Sputc(XR_FILE, fd)')
 row('S5', 'saveXRSourceFile writes NULL as another letter', 'src_file_status / saveXRSourceFile',
@@ -151,21 +152,19 @@ ids = [t for t, *_ in rows]
 assert len(set(ids)) == len(ids)
 if bad:
     sys.exit(1)
+mut = open(M).read()
+assert mut.rstrip().endswith(']')
+for tag, *_ in rows:
+    assert ('QLFB7-' + tag + ' ') not in mut
 out = []
 for tag, d, k, old, new in rows:
-    out.append("    dict(id=%r,\n         file=Q, targets=TARGETS,\n         old=%r,\n         new=%r),\n"
+    out.append("    dict(id=%r,\n         file=Q, targets=TARGETS7,\n         old=%r,\n         new=%r),\n"
                % ('QLFB7-%s %s (KILL `%s`)' % (tag, d, k), old, new))
-head = """# ORIGINAL: QLFB7's mutant list; no swipl-devel counterpart.
-# tools/mutants/QLFB7.py: the mutation battery of the save side of pl-qlf.c that QLFB7a ported in src/pl-qlf.jl: saveUCSAtom, putAtom, saveXR,
-# saveXRModule, saveXRFunctor, saveXRProc, src_file_status, saveXRSourceFile, do_save_qlf_term, saveQlfTerm, push_wlabel, emit_wlabels,
-# put_mpz_size, put_mpz_bits. Run ONCE, in CI (.github/workflows/mutation.yml); a push to mutants/QLFB7 takes this list. A separate list from
-# QLFB.py: that one holds 288 rows and a matrix is at most 256 jobs (tools/mutate_ci.py plan).
-# Format: tools/mutate_drive.py's (as QLFB.py): `id`, `file`, `old` (must occur EXACTLY once), `new`. Each id names the function it KILLs.
-# Verdicts: written by the battery, not yet run (no Julia was run by the coding agent; the `old` strings were counted once by a script at write time).
-# TARGETS (audit D-0238): only test/core_lang/test_qlfb_save.jl calls these functions (nothing else saves a state file by them).
-TARGETS = ["test/core_lang/test_qlfb_save.jl"]
-Q = "src/pl-qlf.jl"
-MUTANTS = [
-"""
-open(M, 'w').write(head + ''.join(out) + ']\n')
+body = mut.rstrip()
+assert body.endswith('\n]')
+body = body[:-1] + ''.join(out) + ']\n'
+anchor = 'Q = "src/pl-qlf.jl"\n'
+assert body.count(anchor) == 1
+body = body.replace(anchor, anchor + '# QLFB7a (the save side): only test/core_lang/test_qlfb_save.jl calls these functions, so it is the one target (D-0238).\nTARGETS7 = ["test/core_lang/test_qlfb_save.jl"]\n')
+open(M, 'w').write(body)
 print(len(rows), "rows written")

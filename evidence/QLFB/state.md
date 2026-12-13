@@ -400,3 +400,31 @@ Decisions beyond the design above (check them in the tests): (1) saveXR reads a 
 Risks, none verified (nothing was run): `reinterpret(UInt32, a.name[1:4len])` in saveUCSAtom (ReinterpretArray as AbstractVector{UInt32} for qlfPutStringW; if JET objects, `collect` it); the `_deref_loc` kinds of an argument slot after `_PL_get_arg` (a side-value integer comes back as DU_VALUE with the side word, assumed readable by `_untagged_int`/`_value_term`); the T row types for `saveXRModule` etc. may need a second variant if the manifest's `MOD` type is not `module_t{T}`.
 Owed next (QLFB7b): the test file test/core_lang/test_qlfb_save.jl (round trips through loadXR/loadQlfTerm and byte comparisons, as the QLFB7 section), cost rows in test/unit_costs.tsv and test/pkgtest_costs.tsv, tools/mutants/QLFB.py rows `QLFB7-*`, then the gate order of the QLFB7 section (fmt first: Blue will reflow; check; the file on all three term types; test_type_discipline; pkgtest_way).
 Daemon status: this agent used none and started or stopped none; whether one is free is lanes.conf (dispatcher, D-0225).
+
+## QLFB7b piece (agent hit the 150k context cap before the commit; state at hand-back)
+
+Written, UNCOMMITTED at hand-back (check `git status` in this clone):
+- test/core_lang/test_qlfb_save.jl (new, never run): round trips and exact bytes for the 15 save
+  functions (saveXR, saveUCSAtom/putAtom, saveXRModule, saveXRFunctor, saveXRProc, src_file_status /
+  saveXRSourceFile, do_save_qlf_term incl. the dvard atom-word check, saveQlfTerm, push_wlabel /
+  emit_wlabels, put_mpz_size / put_mpz_bits). Helpers are prefixed `_qs_`.
+- evidence/QLFB/qlfb7_rows_gen.py: generator for the QLFB7-* mutant rows (51 rows, TARGETS7 = the
+  new test file only, D-0238: nothing else calls these functions). NOT YET RUN. The `old` texts were
+  typed from memory of src/pl-qlf.jl 3611-3980; run `python3 -I evidence/QLFB/qlfb7_rows_gen.py`, fix
+  every "COUNT <tag> <n>" line against the real source (each `old` must occur exactly once), then
+  `python3 -I tools/mutate_ci.py plan` must exit 0. tools/mutants/QLFB.py is NOT yet edited.
+- Cost rows (test/unit_costs.tsv, test/pkgtest_costs.tsv): skipped. unit_costs says "never
+  hand-edited" and test_qlfb.jl has no row in either file.
+
+Owed, in order: run the generator and fix counts; (re-read the test file once); commit on wip/qlfb
+with subject `ADDED: QLFB7b — tests and mutant rows for the pl-qlf.c save side (nothing run)`;
+then the gate order: `warm.sh fmt`, `warm.sh check`, test_qlfb_save.jl and test_qlfb.jl on all three
+term types, test/test_type_discipline.jl, `tools/pkgtest_way.sh test/core_lang/test_qlfb_save.jl`
+(one at a time), push `mutants/QLFB` at the WIP SHA, branch-gate, term-scan grep (D-0164), then
+`gate/qlfb` + `mutants/QLFB` at the same SHA.
+
+Known risks the first run decides: `LK.ucs_atom.name` may not be a String; the generic-blob and ucs
+round trips depend on getBlobType/getAtom; the SourceFile name may be canonicalised by the reader; the
+tagged-range maximum is assumed below 2^62 (the 2^62 ErrorException row); put_mpz_bits(0) is expected
+to raise an AssertionError. Untested paths: module_ == 0 (XR_NULL in saveXRProc), the saveQlfTerm
+NV_ERROR -> false path, the `$expr` compound error. Daemons: none used by this agent.
