@@ -140,9 +140,10 @@ MUTANTS = [
          file=TAB, targets=[T2C, TI, TR7],
          old="elseif (def.flags & P_THREAD_LOCAL) != 0\n            idg_dependency_error_dyncall(ld",
          new="elseif (def.flags & P_DYNAMIC) != 0\n            idg_dependency_error_dyncall(ld"),
-    dict(id='TAB2C-F8 trie_for_dynamic_predicate falls through to the refusal after the dyncall error for a given definition (KILL ta05)',
+    dict(id='TAB2C-F8 trie_for_dynamic_predicate falls through to the refusal after the dyncall error for a given definition (equivalent)',
          file=TAB, targets=[T2C, TI, TR7],
          old="            idg_dependency_error_dyncall(ld, ctrie.IDG::idg_node{T}, variant)\n            return nothing\n        end\n        tbl_refuse(",
-         new="            idg_dependency_error_dyncall(ld, ctrie.IDG::idg_node{T}, variant)\n        end\n        tbl_refuse("),
+         new="            idg_dependency_error_dyncall(ld, ctrie.IDG::idg_node{T}, variant)\n        end\n        tbl_refuse(",
+         equivalent='the dyncall error is built only for a SHARED current table (pl-tabling.c:8449-8462), and idg_dependency_error_dyncall then reads variant_table(shared), which is refused by name (TH1) before the function returns, so the statement after the call (return nothing) is never reached; ta05 e3/e4 pin the refusal text variant_table'),
 ]
 TARGETS = [T2C, TI, TR7, TMIN, TM]

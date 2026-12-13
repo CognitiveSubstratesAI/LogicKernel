@@ -148,9 +148,9 @@ end
 end
 
 @testset "ta02: the same term as swipl 10.1.20 raises for a shared table over a private one (live)" begin
-    if Sys.which("swipl") === nothing
-        @test_skip false
-    else
+    # The live comparison needs swipl on PATH; the kernel side is asserted against the pinned term either way, so a
+    # run without swipl still asserts (the inert-testset guard refuses a leaf of skips only).
+    if Sys.which("swipl") !== nothing
         out = mktempdir() do d
             f = joinpath(d, "tab2c_swipl.pl")
             write(f, _TA_SWIPL_PROGRAM)
@@ -162,12 +162,12 @@ end
             )
         end
         @test chomp(out) == _TA_PIN
-
-        gd, ld, dp, dr, dd = _ta_db()
-        np = _ta_table!(ld, dp, "ti_p")[2]
-        nr = _ta_table!(ld, dr, "ti_r")[2]
-        @test _ta_raised(ld, () -> LK.idg_dependency_error(ld, np, nr))[2] == chomp(out)
     end
+
+    gd, ld, dp, dr, dd = _ta_db()
+    np = _ta_table!(ld, dp, "ti_p")[2]
+    nr = _ta_table!(ld, dr, "ti_r")[2]
+    @test _ta_raised(ld, () -> LK.idg_dependency_error(ld, np, nr))[2] == _TA_PIN
 end
 
 @testset "ta03: idg_dependency_error_dyncall raises error(idg_dependency_error(shared(Parent), private(Call)), _) (pl-tabling.c:8136-8151)" begin
