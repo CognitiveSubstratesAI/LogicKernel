@@ -1,0 +1,160 @@
+# ORIGINAL: WAMGAP1's mutant list - no swipl-devel counterpart.
+# tools/mutants/WAMGAP1.py - the mutation battery of WAMGAP1 piece 1 (pl-wam.c: PL_set_query_data, PL_query_data, protect_var, unify_gl,
+# put_call_goal, grow_trail_ptr, print_unhandled_exception, and the query-data reset in PL_open_query; handles_unwind, which
+# print_unhandled_exception reads). Run ONCE, in CI (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's
+# (as WRAP1.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent`, `targets`. Written edit-only (no Julia ran);
+# the kill each id names is the testset DESIGNED to fail in test/core_lang/test_wamgap1_swipl.jl (W): its six testsets are named in the ids
+# (QD query data, PV protect_var, UG unify_gl, PC put_call_goal, GT grow_trail_ptr, PU print_unhandled_exception).
+# `old` was counted EXACTLY once in its file by a python3 -I script at the commit that adds this list; RE-FIT any `old` that
+# `tools/warm.sh fmt` rewraps.
+# LOOPS (audit D-0423 item 4): no row can send a loop round forever: every row changes a bound, an index, an operand or deletes a
+# statement of straight-line code (the one loop, put_call_goal's argument copy, gets a SHORTER range or a different cell, never a longer one).
+# EQUIVALENT, with the code reason: none declared. Rows that may survive and why (a survivor is read, not auto-accepted):
+#   * WAMGAP1-GT2 (grow_trail_ptr's `p = PopPtr!(ld)` dropped): killed only when the collection inside `ensureGlobalSpace` moves the cell; the
+#     test's GC row runs FIRST with `ld.gc_force = true` for that. A survivor means the collection did not move it (src/pl-gc.jl compaction).
+# TARGETS (audit D-0238): every test file that runs the mutated code. The new functions have no kernel caller: only W reaches them. The query-data
+# reset sits in PL_open_query, which every query test runs, but only W reads `data`; the query tests listed run it on a pool record
+# that earlier queries used. handles_unwind has two kernel callers: raise_halt_exception (src/pl-pro.jl:195; test_halt_swipl.jl) and
+# thread_exit (src/pl-thread.jl:371; test_thread_exit_swipl.jl).
+W = "test/core_lang/test_wamgap1_swipl.jl"
+HALT = "test/core_lang/test_halt_swipl.jl"
+TEX = "test/core_lang/test_thread_exit_swipl.jl"
+EXC = "test/core_lang/test_exception.jl"
+FQ = "test/foreign/test_query.jl"
+TARGETS = [W, HALT, TEX, EXC, FQ]             # the baseline's targets (mutate_ci.py plan reads TARGETS): every file a mutant lists
+WAM = "src/pl-wam.jl"
+MUTANTS = [
+    # ── PL_open_query's reset and the query data (PL_set_query_data, PL_query_data) ──
+    dict(id="WAMGAP1-QD1 PL_open_query keeps the data of the pool record's earlier query (KILL W: QD, reused record reads nothing)",
+         file=WAM, targets=[W],
+         old="    fill!(q.data, nothing) ",
+         new="    nothing "),
+    dict(id="WAMGAP1-QD2 PL_set_query_data accepts offset 2 (KILL W: QD, offset 2 raises)",
+         file=WAM, targets=[W],
+         old="    if 0 <= offset < PL_MAX_QUERY_DATA                  # if ( offset < PL_MAX_QUERY_DATA )\n        q = ld.queries[QueryFromQid(ld, qid)]\n        old = q.data[offset + 1]",
+         new="    if 0 <= offset <= PL_MAX_QUERY_DATA                  # if ( offset < PL_MAX_QUERY_DATA )\n        q = ld.queries[QueryFromQid(ld, qid)]\n        old = q.data[offset + 1]"),
+    dict(id="WAMGAP1-QD3 PL_set_query_data refuses offset 0 (KILL W: QD, set/get on offset 0)",
+         file=WAM, targets=[W],
+         old="    if 0 <= offset < PL_MAX_QUERY_DATA                  # if ( offset < PL_MAX_QUERY_DATA )\n        q = ld.queries[QueryFromQid(ld, qid)]\n        old = q.data[offset + 1]",
+         new="    if 1 <= offset < PL_MAX_QUERY_DATA                  # if ( offset < PL_MAX_QUERY_DATA )\n        q = ld.queries[QueryFromQid(ld, qid)]\n        old = q.data[offset + 1]"),
+    dict(id="WAMGAP1-QD4 PL_set_query_data returns the new value (KILL W: QD, the old value is returned)",
+         file=WAM, targets=[W],
+         old="        q.data[offset + 1] = data                       # qid->data[offset] = data\n        return old",
+         new="        q.data[offset + 1] = data                       # qid->data[offset] = data\n        return data"),
+    dict(id="WAMGAP1-QD5 PL_set_query_data stores at index 1 whatever the offset (KILL W: QD, offset 1 holds its own value)",
+         file=WAM, targets=[W],
+         old="        q.data[offset + 1] = data                       # qid->data[offset] = data",
+         new="        q.data[1] = data                                # qid->data[offset] = data"),
+    dict(id="WAMGAP1-QD6 PL_query_data reads index 1 whatever the offset (KILL W: QD, offset 1 holds its own value)",
+         file=WAM, targets=[W],
+         old="return ld.queries[QueryFromQid(ld, qid)].data[offset + 1]",
+         new="return ld.queries[QueryFromQid(ld, qid)].data[1]"),
+    dict(id="WAMGAP1-QD7 PL_query_data reads the running query, not qid (KILL W: QD, a nested query has its own data)",
+         file=WAM, targets=[W],
+         old="return ld.queries[QueryFromQid(ld, qid)].data[offset + 1]",
+         new="return ld.queries[ld.query].data[offset + 1]"),
+    # ── protect_var, unify_gl ──
+    dict(id="WAMGAP1-PV1 protect_var leaves the new term reference unlinked (KILL W: PV, the slot equals the variable's reference)",
+         file=WAM, targets=[W],
+         old="        _slot_link!(ld, t + 1, l + 1)                   # *valTermRef(t) = makeRefLok(v)",
+         new="        nothing                                         # *valTermRef(t) = makeRefLok(v)"),
+    dict(id="WAMGAP1-PV2 protect_var links the slot below the variable's (KILL W: PV, the slot equals the variable's reference)",
+         file=WAM, targets=[W],
+         old="        _slot_link!(ld, t + 1, l + 1)                   # *valTermRef(t) = makeRefLok(v)",
+         new="        _slot_link!(ld, t + 1, l)                       # *valTermRef(t) = makeRefLok(v)"),
+    dict(id="WAMGAP1-UG1 unify_gl protects the variable whatever has_firstvar says (KILL W: UG, has_firstvar false leaves lTop)",
+         file=WAM, targets=[W],
+         old="    has_firstvar && protect_var(ld, l)\n",
+         new="    protect_var(ld, l)\n"),
+    dict(id="WAMGAP1-UG2 unify_gl never protects the variable (KILL W: UG, has_firstvar true makes lTop +1)",
+         file=WAM, targets=[W],
+         old="    has_firstvar && protect_var(ld, l)\n",
+         new="    false && protect_var(ld, l)\n"),
+    dict(id="WAMGAP1-UG3 unify_gl links from the slot below the variable's (KILL W: UG, the cell receives the variable's reference or word)",
+         file=WAM, targets=[W],
+         old="    _cell_link!(ld, g, l + 1)                           # deRef(l); the three branches, as `linkValI`",
+         new="    _cell_link!(ld, g, l)                               # deRef(l); the three branches, as `linkValI`"),
+    dict(id="WAMGAP1-UG4 unify_gl stores nothing in the cell (KILL W: UG, atom, compound, small int and bound rows)",
+         file=WAM, targets=[W],
+         old="    _cell_link!(ld, g, l + 1)                           # deRef(l); the three branches, as `linkValI`",
+         new="    nothing                                             # deRef(l); the three branches, as `linkValI`"),
+    # ── put_call_goal ──
+    dict(id="WAMGAP1-PC1 put_call_goal builds a compound for arity 0 (KILL W: PC, arity 0 gives the atom)",
+         file=WAM, targets=[W],
+         old="    if arity > 0\n        NFR = ld.queries[ld.query].next_environment",
+         new="    if arity >= 0\n        NFR = ld.queries[ld.query].next_environment"),
+    dict(id="WAMGAP1-PC2 put_call_goal's atom case stores no atom (KILL W: PC, arity 0 gives the atom)",
+         file=WAM, targets=[W],
+         old="        ld.slots[t + 1] = _atom_word!(ld, def.name)     # *valTermRef(t) = fd->name",
+         new="        ld.slots[t + 1] = word(0)                       # *valTermRef(t) = fd->name"),
+    dict(id="WAMGAP1-PC3 put_call_goal copies the first argument into every position (KILL W: PC, arities 2, 3, 4)",
+         file=WAM, targets=[W],
+         old="            unify_gl(ld, gt + 1 + i, ap + i, false)     # unify_gl(gp++, ap++, false)",
+         new="            unify_gl(ld, gt + 1 + i, ap, false)         # unify_gl(gp++, ap++, false)"),
+    dict(id="WAMGAP1-PC4 put_call_goal writes the arguments over the functor cell (KILL W: PC, arities 2, 3, 4)",
+         file=WAM, targets=[W],
+         old="            unify_gl(ld, gt + 1 + i, ap + i, false)     # unify_gl(gp++, ap++, false)",
+         new="            unify_gl(ld, gt + i, ap + i, false)         # unify_gl(gp++, ap++, false)"),
+    dict(id="WAMGAP1-PC5 put_call_goal leaves the last argument out (KILL W: PC, arities 2, 3, 4)",
+         file=WAM, targets=[W],
+         old="        for i in 0:(arity - 1)\n            unify_gl(ld, gt + 1 + i, ap + i, false)",
+         new="        for i in 0:(arity - 2)\n            unify_gl(ld, gt + 1 + i, ap + i, false)"),
+    dict(id="WAMGAP1-PC6 put_call_goal reads the frame's arguments one position late (KILL W: PC, arities 2, 3, 4)",
+         file=WAM, targets=[W],
+         old="        ap = argFrameP(NFR, 0)                          # Word ap = argFrameP(NFR, 0)",
+         new="        ap = argFrameP(NFR, 0) + 1                      # Word ap = argFrameP(NFR, 0)"),
+    # ── grow_trail_ptr ──
+    dict(id="WAMGAP1-GT1 grow_trail_ptr does not keep the position across the collection (KILL W: GT, the tmp_top balance row)",
+         file=WAM, targets=[W],
+         old="    PushPtr!(ld, p)                                     # PushPtr(p)\n    rc = ensureGlobalSpace(ld, 0, ALLOW_GC)",
+         new="    rc = ensureGlobalSpace(ld, 0, ALLOW_GC)"),
+    dict(id="WAMGAP1-GT2 grow_trail_ptr trails the position it had before the collection (KILL W: GT, the GC row moves the entry below r)",
+         file=WAM, targets=[W],
+         old="    p = PopPtr!(ld)                                     # PopPtr(p)\n    rc || return false",
+         new="    PopPtr!(ld)                                         # PopPtr(p)\n    rc || return false"),
+    dict(id="WAMGAP1-GT3 grow_trail_ptr pushes no trail entry (KILL W: GT, trail length +1, Undo! resets the cell)",
+         file=WAM, targets=[W],
+         old="    _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL))      # (tTop++)->address = p",
+         new="    nothing                                             # (tTop++)->address = p"),
+    dict(id="WAMGAP1-GT4 grow_trail_ptr trails a stack-code-1 address (KILL W: GT, the entry is _trail_addr(p, TRAIL_GLOBAL))",
+         file=WAM, targets=[W],
+         old="    _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL))      # (tTop++)->address = p",
+         new="    _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL + 1))   # (tTop++)->address = p"),
+    # ── print_unhandled_exception and handles_unwind ──
+    dict(id="WAMGAP1-PU1 print_unhandled_exception prints an cancel ball (KILL W: PU, cancel is silent)",
+         file=WAM, targets=[W],
+         old="    exclass == EXCEPT_ABORT && return false\n    if exclass == EXCEPT_THREAD_EXIT && handles_unwind(",
+         new="    if exclass == EXCEPT_THREAD_EXIT && handles_unwind("),
+    dict(id="WAMGAP1-PU2 print_unhandled_exception asks the halt flag for a thread exit (KILL W: PU, thread_exit with and without PL_Q_EXCEPT_THREAD_EXIT)",
+         file=WAM, targets=[W],
+         old="    if exclass == EXCEPT_THREAD_EXIT && handles_unwind(ld, qid, PL_Q_EXCEPT_THREAD_EXIT)",
+         new="    if exclass == EXCEPT_THREAD_EXIT && handles_unwind(ld, qid, PL_Q_EXCEPT_HALT)"),
+    dict(id="WAMGAP1-PU3 print_unhandled_exception asks the thread-exit flag for a halt (KILL W: PU, halt with and without PL_Q_EXCEPT_HALT)",
+         file=WAM, targets=[W],
+         old="            handles_unwind(ld, qid, PL_Q_EXCEPT_HALT) ||\n            _query_gd(ld).halt_cleaning != CLN_NORMAL",
+         new="            handles_unwind(ld, qid, PL_Q_EXCEPT_THREAD_EXIT) ||\n            _query_gd(ld).halt_cleaning != CLN_NORMAL"),
+    dict(id="WAMGAP1-PU4 print_unhandled_exception drops the halt_cleaning clause (KILL W: PU, halt_cleaning = CLN_PROLOG silences halt)",
+         file=WAM, targets=[W],
+         old="            handles_unwind(ld, qid, PL_Q_EXCEPT_HALT) ||\n            _query_gd(ld).halt_cleaning != CLN_NORMAL",
+         new="            handles_unwind(ld, qid, PL_Q_EXCEPT_HALT) ||\n            false"),
+    dict(id="WAMGAP1-PU5 print_unhandled_exception reads halt_cleaning as 'is normal' (KILL W: PU, halt printed in normal state)",
+         file=WAM, targets=[W],
+         old="            _query_gd(ld).halt_cleaning != CLN_NORMAL",
+         new="            _query_gd(ld).halt_cleaning == CLN_NORMAL"),
+    dict(id="WAMGAP1-PU6 print_unhandled_exception prints the ball, not unhandled_exception(Ball) (KILL W: PU, any other ball prints unhandled_exception(Ball))",
+         file=WAM, targets=[W],
+         old="    return printMessage(ld, :error, _message_term(ld, :unhandled_exception, ex))",
+         new="    return printMessage(ld, :error, ex)"),
+    dict(id="WAMGAP1-PU7 handles_unwind sees only the named query, not its parents (KILL W: PU, a parent's flag; test_halt_swipl, test_thread_exit_swipl)",
+         file=WAM, targets=[W, HALT, TEX],
+         old="        (q.flags & flags) != 0 && return true           # ison(qf, flags)\n        qf = q.parent",
+         new="        (q.flags & flags) != 0 && return true           # ison(qf, flags)\n        qf = 0"),
+    dict(id="WAMGAP1-PU8 handles_unwind answers true when no flag of the set is on (KILL W: PU, halt printed; test_halt_swipl, test_thread_exit_swipl)",
+         file=WAM, targets=[W, HALT, TEX],
+         old="        (q.flags & flags) != 0 && return true           # ison(qf, flags)",
+         new="        (q.flags & flags) == 0 && return true           # ison(qf, flags)"),
+    dict(id="WAMGAP1-PU9 handles_unwind with qid 0 reads the first query record, not the running one (KILL W: PU, qid 0 with running; test_halt_swipl)",
+         file=WAM, targets=[W, HALT, TEX],
+         old="    qf = qid == 0 ? ld.query : QueryFromQid(ld, qid)",
+         new="    qf = qid == 0 ? 1 : QueryFromQid(ld, qid)"),
+]
