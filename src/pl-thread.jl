@@ -4121,6 +4121,285 @@ function msg_statistics(
     return nothing
 end
 
+# ── THR-A23: the thread handle blob and the collector of finished threads' handles (pl-thread.c at swipl-devel 18168e62) ──
+# DIVERGES (for the block): (1) the blob type has no hook slots (`PL_blob_t` has none, as `message_queue_blob`): `write_thread_handle`,
+# `release_thread_handle`, `save_thread` and `load_thread` are plain functions that nothing calls through the blob (no atom GC, no qlf
+# saving of blobs); they are written to be called by the code that gains those paths. (2) The payload of a thread blob is the handle's
+# NUMBER in `gd.thread.handles` (upstream: the 8 bytes of the `thread_handle *`); a freed handle's slot is `nothing` (`PL_free`).
+# (3) `info.symbol` of this port's record is the blob's atom word (`lookupBlob`'s `w`), 0 for none. (4) `thread_handle` keeps `info`,
+# `symbol`, `alias`, `engine_id`, `flags` and `next_free` of upstream and flattens `interactor` as `interactor_*`; the alias of this
+# port's threads is still `info.alias` (pl-incl.jl `PL_thread_info`): `th.alias` is `nothing` until the code that makes aliases
+# writes it (`PL_get_thread_alias` and `symbol_alias` read `info.alias`). (5) `GD->thread` statics `gced_threads` and
+# `thread_gc_running` are fields of `gd.thread`. (6) `destroy_interactor` belongs to the engines work (wip/thr-q1): `discard_thread` takes it
+# as its last argument and `thread_gc_loop` as its optional second; the default raises.
+
+# PORT: pl-thread.h TH_IS_INTERACTOR
+"The handle is an interactor (engine) (pl-thread.h `TH_IS_INTERACTOR`)."
+const TH_IS_INTERACTOR = UInt32(0x0001)
+
+# PORT: pl-thread.h TH_INTERACTOR_NOMORE
+"An interactor has no more answers (pl-thread.h `TH_INTERACTOR_NOMORE`)."
+const TH_INTERACTOR_NOMORE = UInt32(0x0002)
+
+# PORT: pl-thread.h TH_INTERACTOR_DONE
+"An interactor has answered its last answer (pl-thread.h `TH_INTERACTOR_DONE`)."
+const TH_INTERACTOR_DONE = UInt32(0x0004)
+
+# PORT: pl-thread.h thread_handle
+# (pl-thread.h:161-177 at the pin; DIVERGES (4) above). `serial` is ORIGINAL: the number of the handle in `gd.thread.handles`.
+"The handle of a thread or engine, what its blob names (pl-thread.h `thread_handle`)."
+mutable struct thread_handle{T} <: AbstractThreadHandle
+    info::Union{Nothing, PL_thread_info{T}}             # info: represented engine
+    symbol::Union{Nothing, T}                           # symbol: associated symbol
+    alias::Union{Nothing, T}                            # alias: alias name of the thread
+    engine_id::Int                                      # engine_id: numeric engine id
+    flags::UInt32                                       # flags: symbol flags (TH_*)
+    serial::Int                                         # ORIGINAL: the number in gd.thread.handles (the blob's payload)
+    interactor_query::Int                               # interactor.query: query handle (0: none)
+    interactor_argv::Int                                # interactor.argv: the arguments (0: none)
+    interactor_package::Union{Nothing, record{T}}       # interactor.package: exchanged term
+    interactor_mutex::Union{Nothing, ReentrantLock}     # interactor.mutex: sync access (an engine's handle only)
+    interactor_thread::Union{Nothing, T}                # interactor.thread: associated thread
+    next_free::Union{Nothing, thread_handle{T}}         # next_free: free for GC
+end
+
+# PORT: pl-thread.c thread_blob
+# (pl-thread.c:1650-1659 at the pin: PL_BLOB_UNIQUE, name "thread"; the hooks are not slots of `PL_blob_t`, DIVERGES (1))
+"The blob type of a thread handle (pl-thread.c `thread_blob`): unique by payload, named `thread`."
+const thread_blob = PL_blob_t(PL_BLOB_UNIQUE, "thread")
+
+# ORIGINAL: the payload of a thread blob (upstream: the 8 bytes of a `thread_handle *`), as `_mqref_bytes`.
+"The 8 bytes of a thread blob: the handle's number in `gd.thread.handles`, little-endian."
+_thread_handle_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))
+
+# PORT: pl-thread.c symbol_thread_handle
+# DIVERGES: the database is an argument; the handle is found by the number in the blob's payload; a handle that was freed reads as NULL.
+"The handle the thread blob `a` names, or `nothing` when `a` is no thread blob (pl-thread.c)."
+function symbol_thread_handle(
+    gd::PL_global_data{T}, a::T
+)::Union{Nothing, thread_handle{T}} where {T}
+    is_blob(a) || return nothing                    # a && (data=PL_blob_data(a, &len, &type))
+    at = atomValue(gd.atoms, blob_handle(a))
+    at.type === thread_blob || return nothing       # type == &thread_blob
+    serial = Int(reinterpret(Int64, at.name[1:8])[1])
+    (1 <= serial <= length(gd.thread.handles)) || return nothing
+    return gd.thread.handles[serial]::Union{Nothing, thread_handle{T}}
+end
+
+# PORT: pl-thread.c create_thread_handle
+# DIVERGES: the database is an argument; `PL_malloc` does not fail (the NULL result is not made); the handle's mutex is a `ReentrantLock`
+# (`simpleMutexInit`); `info->symbol` is the blob's atom word (DIVERGES (3)).
+"The handle of the thread `info`: the one it has, else a new one with its blob (pl-thread.c)."
+function create_thread_handle(
+    gd::PL_global_data{T}, info::PL_thread_info{T}
+)::thread_handle{T} where {T}
+    if info.symbol != 0                             # if ( (symbol=info->symbol) )
+        a = _blob_term!(gd.atoms, gd.atom_symbols, T, info.symbol)
+        return symbol_thread_handle(gd, a)::thread_handle{T}
+    end
+    mutex = info.is_engine ? ReentrantLock() : nothing  # ref->interactor.mutex = ...; simpleMutexInit(...)
+    ref = thread_handle{T}(                         # memset(ref, 0, sizeof(*ref))
+        info, nothing, nothing, info.pl_tid, UInt32(0), 0, 0, 0, nothing, mutex, nothing,
+        nothing
+    )
+    push!(gd.thread.handles, ref)
+    ref.serial = length(gd.thread.handles)
+    bytes = _thread_handle_bytes(ref.serial)
+    w, new = lookupBlob(gd.atoms, bytes, length(bytes), thread_blob)
+    @assert new                                     # assert(new)
+    ref.symbol = _blob_term!(gd.atoms, gd.atom_symbols, T, w)
+    info.symbol = w                                 # info->symbol = ref->symbol
+    return ref
+end
+
+# ORIGINAL: `PL_free(ref)` of a handle: its slot in `gd.thread.handles` is cleared.
+"Free the handle `ref`: its slot in `gd.thread.handles` becomes `nothing`."
+function _free_thread_handle!(gd::PL_global_data, ref::thread_handle)::Nothing
+    if 1 <= ref.serial <= length(gd.thread.handles) && gd.thread.handles[ref.serial] === ref
+        gd.thread.handles[ref.serial] = nothing
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c write_thread_handle
+# DIVERGES: the database is an argument and the stream is a Julia `IO` (`Sfprintf`); `%p` of the handle is `0x` and the handle's number
+# in hex. `flags` is unused, as upstream's.
+"Write the thread blob `eref` as `<thread>(Id,Ptr)` or `<engine>(Id,Ptr)` (pl-thread.c)."
+function write_thread_handle(
+    gd::PL_global_data{T}, s::IO, eref::T, flags::Integer
+)::Bool where {T}
+    ref = symbol_thread_handle(gd, eref)::thread_handle{T}
+    kind = (ref.flags & TH_IS_INTERACTOR) != 0 ? "engine" : "thread"
+    print(s, "<", kind, ">(", ref.engine_id, ",0x", string(ref.serial; base = 16), ")")
+    return true
+end
+
+# PORT: pl-thread.c gc_thread
+# DIVERGES: the `O_PLMT` branch only (the `#else` makes `destroy_interactor` of the handle); `PL_free` is `_free_thread_handle!`;
+# the compare-and-swap loop is made under `gced_lock`.
+"Hand the handle `ref` of a finished thread to the collector of handles, or free it when the system is terminating (pl-thread.c)."
+function gc_thread(gd::PL_global_data{T}, ref::thread_handle{T})::Nothing where {T}
+    ts = gd.thread
+    if gd.halt_cleaning == CLN_NORMAL               # otherwise we are terminating
+        lock(ts.gced_lock)
+        try
+            ref.next_free = ts.gced_threads::Union{Nothing, thread_handle{T}}   # do { h = gced_threads; ref->next_free = h; } while CAS
+            ts.gced_threads = ref
+        finally
+            unlock(ts.gced_lock)
+        end
+        start_thread_gc_thread(gd)
+    else
+        _free_thread_handle!(gd, ref)               # PL_free(ref)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c release_thread_handle
+# DIVERGES: the database is an argument; the handle is the blob `aref`'s (a blob without a handle is released as no thread: true).
+"The thread blob `aref` is released: its handle goes to the collector, or is freed when it names no thread (pl-thread.c)."
+function release_thread_handle(gd::PL_global_data{T}, aref::T)::Bool where {T}
+    ref = symbol_thread_handle(gd, aref)
+    ref === nothing && return true
+    info = ref.info
+    if info !== nothing                             # if ( (info=ref->info) )
+        info.symbol = 0                             # TBD: Dubious
+        gc_thread(gd, ref)
+    else
+        _free_thread_handle!(gd, ref)               # PL_free(ref)
+    end
+    return true
+end
+
+# PORT: pl-thread.c save_thread
+# DIVERGES: the database and the local data are arguments; `fd` (unused, as upstream's) is kept; the text goes through `PL_warningX`; `%p`
+# is `0x` and the handle's number in hex.
+"Saving a thread handle (to qlf) is refused with a warning: `Cannot save reference to <thread>(Id,Ptr)`; false (pl-thread.c)."
+function save_thread(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, aref::T, fd
+)::Bool where {T}
+    ref = symbol_thread_handle(gd, aref)::thread_handle{T}
+    kind = (ref.flags & TH_IS_INTERACTOR) != 0 ? "engine" : "thread"
+    return PL_warningX(
+        gd, ld,
+        string(
+            "Cannot save reference to <", kind, ">(", ref.engine_id, ",0x",
+            string(ref.serial; base = 16), ")"
+        )
+    )
+end
+
+# PORT: pl-thread.c load_thread
+# DIVERGES: the database is an argument; the atom is a new text atom (`PL_new_atom`), as a term; `fd` is unused, as upstream's.
+"Loading a saved thread handle gives the atom `<saved-thread-handle>` (pl-thread.c)."
+function load_thread(gd::PL_global_data{T}, fd)::T where {T}
+    return mk_sym(T, Symbol("<saved-thread-handle>"))   # PL_new_atom("<saved-thread-handle>")
+end
+
+# PORT: pl-thread.c discard_thread
+# DIVERGES: (1) `pthread_detach` of a thread with a task marks it detached, `pthread_join` is `wait(info.task)` (a failed task is joined all
+# the same); the compare-and-swap on `joining_by` is made under `L_THREAD`. (2) `destroy_interactor` is the last argument (DIVERGES (6)
+# of the block). (3) Upstream dereferences `info` after `(info=h->info) && ...` also when it is NULL: here a handle without a record
+# is left alone.
+"Release what is left of the finished thread of the handle `h`: detach or join it, wait for its data to go, free its record (pl-thread.c)."
+function discard_thread(
+    gd::PL_global_data{T}, h::thread_handle{T}, destroy_interactor::F = _no_destroy_interactor
+)::Nothing where {T, F}
+    if (h.flags & TH_IS_INTERACTOR) != 0
+        destroy_interactor(h, true, false)          # cannot be running
+        return nothing
+    end
+    alive = false
+    PL_LOCK(gd, L_THREAD)
+    info = h.info
+    if info !== nothing
+        alive = is_alive(info.status)
+        if alive && !info.detached
+            if info.has_tid
+                info.detached = true                # pthread_detach(info->tid) == 0
+            end
+        end
+    end
+    PL_UNLOCK(gd, L_THREAD)
+    info === nothing && return nothing              # DIVERGES (3)
+
+    if !alive
+        delay = 0.0001
+        join = false
+        PL_LOCK(gd, L_THREAD)
+        if !info.detached && info.joining_by == 0   # COMPARE_AND_SWAP_INT(&info->joining_by, 0, -1)
+            info.joining_by = -1
+            join = true
+        end
+        PL_UNLOCK(gd, L_THREAD)
+        if join && info.task !== nothing
+            try
+                wait(info.task)                     # pthread_join
+            catch err
+                err isa TaskFailedException || rethrow()
+            end
+        end
+        while info.thread_data !== nothing
+            Pause(delay)
+            if delay < 0.01
+                delay *= 2
+            end
+        end
+        free_thread_info(gd, info)
+    end
+    return nothing
+end
+
+# ORIGINAL: the default of `discard_thread`'s `destroy_interactor` (DIVERGES (6) of the block).
+function _no_destroy_interactor(h, gc::Bool, unlock::Bool)
+    error("destroy_interactor: the engines work (wip/thr-q1) supplies it")
+end
+
+# PORT: pl-thread.c thread_gc_loop
+# DIVERGES: the database is an argument and the function runs as a `Task` (`start_thread_gc_thread`): the signal mask is not set;
+# `destroy_interactor` is the optional argument handed to `discard_thread`; the pop of `gced_threads` is made under `gced_lock`.
+"Discard and free every handle on the chain of handles awaiting collection, then clear `thread_gc_running` (pl-thread.c)."
+function thread_gc_loop(
+    gd::PL_global_data{T}, destroy_interactor::F = _no_destroy_interactor
+)::Nothing where {T, F}
+    ts = gd.thread
+    while true
+        local h::Union{Nothing, thread_handle{T}}
+        lock(ts.gced_lock)
+        try
+            h = ts.gced_threads::Union{Nothing, thread_handle{T}}   # do { h = gced_threads; } while ( h && !CAS(..., h->next_free) )
+            h === nothing || (ts.gced_threads = h.next_free)
+        finally
+            unlock(ts.gced_lock)
+        end
+        if h !== nothing
+            if gd.halt_cleaning == CLN_NORMAL
+                discard_thread(gd, h, destroy_interactor)
+            end
+            _free_thread_handle!(gd, h)             # PL_free(h)
+        else
+            break
+        end
+    end
+    ts.thread_gc_running = false
+    return nothing
+end
+
+# PORT: pl-thread.c start_thread_gc_thread
+# DIVERGES: the detached pthread running `thread_gc_loop` is a scheduled `Task`, which is the result (upstream: void; `nothing` when
+# the loop runs already); the `rc != 0` branch (`Failed to start thread gc thread`) cannot be taken.
+"Start the task that collects the handles of finished threads, unless it runs (pl-thread.c)."
+function start_thread_gc_thread(gd::PL_global_data)::Union{Nothing, Task}
+    ts = gd.thread
+    if !ts.thread_gc_running
+        ts.thread_gc_running = true
+        t = Task(() -> thread_gc_loop(gd))          # pthread_create(&thr, &attr, thread_gc_loop, NULL)
+        schedule(t)
+        return t
+    end
+    return nothing
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
