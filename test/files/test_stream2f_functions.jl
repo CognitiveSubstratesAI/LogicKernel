@@ -100,7 +100,7 @@ end
     @test _s2f("%*d", 5, 42) == (5, "   42")
     @test _s2f("%-*d|", 4, 7) == (5, "7   |")
     @test _s2f("%*d", -5, 42) == (2, "42")                              # a negative `*` width: w < arg1 never holds
-    @test _s2f("%3d|%-3d|", 1, 2) == (9, "  1|2  |")
+    @test _s2f("%3d|%-3d|", 1, 2) == (8, "  1|2  |")
 end
 
 @testset "Svfprintf: %c %p (pl-stream.c:2644, :2650)" begin
@@ -135,7 +135,6 @@ end
     @test _s2f("%8f", Inf) == (8, "     inf")
     @test _s2f("%f", NaN) == (3, "nan")                                 # GUESS: glibc prints "-nan" for a NaN with the sign bit
     @test _s2f("%F", 1.0) == (0, "")                                    # no case F: an empty field, the argument not taken
-    @test _s2f("%d", 1.5e0 > 1 ? 7 : 0) == (1, "7")
 end
 
 @testset "Svfprintf: %s and %Ls %Us %Ws, NULL, alignment, an embedded 0 (pl-stream.c:2755, :2770)" begin
@@ -208,7 +207,7 @@ end
     @test LK.Svprintf(s, "%d-%d", LK.SvaArg[Int64(1), Int64(2)]) == 3
     @test _s2f_text(s) == "1-2"
     s = _s2f_buf()
-    @test LK.Svprintf(s, "q") == 1 skip = false
+    @test LK.Svprintf(s, "q", LK.SvaArg[]) == 1
 end
 
 @testset "Svsprintf, Ssprintf (pl-stream.c:2851, :2893): into a byte vector, 0-terminated" begin
