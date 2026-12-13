@@ -177,6 +177,9 @@ end
 # term moved, is kept in `compileInfo.arg_value` by the argument's slot (this record has no term
 # type); `arg_pos` identifies the `=/2` goal moved (see `annotate_unify!`). `name` is the atom's
 # name as a `Symbol` (`nothing`: upstream's 0).
+# DIVERGES: (pl-comp.c resetVars) upstream's `resetVars()` undoes the analysis' marks, `*vd->address = vd->saved` for
+# the `filledVars` records, giving the variables their cells back; this record has no `address` or `saved` and the
+# analysis writes nothing into the term, so there is nothing to restore (the call sites say so: `getTargetModule!`).
 "The analysis of one variable of a clause (pl-comp.c `vardef`)."
 mutable struct VarDef
     index::Int          # slot assigned by the analysis
@@ -286,6 +289,9 @@ const TARGET_MODULE_NONE = target_module(TM_NONE, 0, 0)
 # (`var` 0) until a condition sets a local one (since V9d). `variables` is `ci->clause->variables`,
 # the frame size: the Prolog variables, then one slot per condition (`allocChoiceVar!`). `module_` is
 # upstream's `module`, a Julia keyword.
+# DIVERGES: (pl-comp.c freeVarDefs) upstream's `freeVarDefs(ld)` (pl-setup.c:1774, when a thread's local data is freed)
+# `freeHeap`s every `vardef` of `ld->comp.vardefs` and the array; `vardefs` here is a Dict owned by this
+# compileInfo, collected with it, so there is nothing to free.
 "The state of one clause compilation (pl-comp.c `compileInfo`)."
 
 mutable struct compileInfo{T}
@@ -327,6 +333,11 @@ mutable struct compileInfo{T}
     const gd::PL_global_data{T}                             # (GD: its atom table, L1b C6b)
 end
 
+# PORT: pl-comp.c resetVarDefs as compileInfo
+# DIVERGES: upstream's `resetVarDefs(n)` (called by `analyse_variables`) sets the `address` of the first `n` (= arity)
+# records of `LD->comp.vardefs` to NULL, allocating the missing ones; this constructor starts a compilation with an
+# EMPTY `vardefs` Dict, so no variable has a record and there is nothing to clear: the records of the arguments are
+# made on first sight by `analyseVariables2!` (see `getVarDef` there).
 """
 A fresh compilation, into module `m`, of a clause of procedure `proc`, whose predicate has `arity`
 arguments (pl-comp.c `compileClause`).
@@ -923,6 +934,11 @@ end
 # throws, where upstream returns `AVARS_MAX` and unwinds its stack and branch buffer: nothing
 # outside `ci` has changed, and `ci` is dropped with the error. The control functors are the global
 # data's (`gd`), where upstream reads `CONTROL_F` from GD's functor table (`valueFunctor`).
+# DIVERGES: (pl-comp.c getVarDef) upstream's `getVarDef(i)` returns the `i`-th record of `LD->comp.vardefs`, growing the
+# array (32, then doubling) and making a zeroed `vardef` with `functor = FUNCTOR_dvard1` on first use; here the get-or-create
+# is inline below, `get(ci.vardefs, var_key(head), nothing)` then `VarDef(index, ...)` stored under the variable's key:
+# the records are a Dict by variable, not an array by slot, so no growth and no `functor` field (the variable's cell is
+# not overwritten with a reference to the record).
 """
 Walk `head` giving each variable a slot — a variable standing as head argument `i` gets slot `i`,
 any other the next slot above the arity — and counting its occurrences (pl-comp.c). With `control`
@@ -6745,6 +6761,11 @@ end
 # atom word, as upstream's (pl-vmi.jl). No `#ifdef O_ATOMGC` guard: nothing in the kernel frees an atom, so the only
 # readers are the tests until a clause registers its atoms (pl-proc.c `register_atom_clause` and `unregister_atom_clause`,
 # pl-trie.c `register_trie_clause_atom`, the callbacks upstream passes as `func`: no code yet, nothing to count while no atom is freed).
+# DIVERGES: (pl-comp.c make_atom_reachable, make_atoms_reachable) upstream's third callback of `forAtomsInCodes`, `make_atom_reachable`
+# (pushes a non-built-in atom of a clause on the local stack), and its caller `make_atoms_reachable` (called by `compileClause`
+# when it places a clause on the local stack, the `else` of the heap-clause branch) are inside `#if SIZEOF_CODE < SIZEOF_WORD` (pl-comp.c:2253 call, :2288-:2340 bodies, :436 declaration at
+# 18168e62); `SIZEOF_CODE` is `SIZEOF_VOIDP` (pl-incl.h:884) and `SIZEOF_WORD` is 8 (pl-incl.h:841), so on LP64 the test is `8 < 8`, false: both
+# are compiled out. Here `code` and `word` are both `UInt64` (src/pl-incl.jl), the same test, so there is no code for them.
 """
     forAtomsInCodes(func, gd, PC, size) -> Bool
 
@@ -7320,6 +7341,11 @@ function vm_list(io::IO, start::Code{T}, end_::Union{Nothing, Code{T}})::Nothing
     end
     return nothing
 end
+
+# DIVERGES: (pl-comp.c fill_ca1_info) upstream's `fill_ca1_info()` (pl-comp.c:8097, called by `$vmi_property`'s `argv`) fills the
+# static `ca1_info[]` with `PL_new_atom(ca1_name[i])` on first use; a Julia symbol IS the atom (`mk_sym(T, ca1_name[kind])` at the
+# use), so there is no table to fill. The same line sits with `ca1_name` on wip/port-i1, where `$vmi_property` is (the duplicate is
+# the dispatcher's to drop when the two merge; this base has no `ca1_name` yet).
 
 # PORT: pl-comp.c stepDynPC
 # DIVERGES: `PC` is the position of the operands, as upstream's; no instruction has a dynamic
