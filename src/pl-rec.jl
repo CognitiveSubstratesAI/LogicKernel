@@ -641,8 +641,8 @@ Call `func(atom_word)` for every atom `r`'s code names, in the order of the code
 and an atom (`PL_TYPE_ATOM`); the scan ends when the opcodes of the one term are used up (`work`).
 """
 function scanAtomsRecord(
-    ld::PL_local_data{T}, r::record{T}, func::Function
-)::Nothing where {T}
+    ld::PL_local_data{T}, r::record{T}, func::F
+)::Nothing where {T, F}
     code = r.code
     b = copy_info(1, Int[], 0, 0)                               # ci.base = ci.data = dataRecord(record)
     work = 0
