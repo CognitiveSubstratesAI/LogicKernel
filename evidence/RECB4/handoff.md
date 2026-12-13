@@ -95,3 +95,18 @@ _string_from_cell_bytes, EXT_COMPOUND_V2 fetchAtom, fast_read `size <= 8`, end_o
 _string_cell_bytes B/W, add_mpz_size_buffer shifts, `neg` sign, load_mpz_bits shift, MPQ order, `data.simple ?`, header `nvars > 0`, `REC_GROUND` when nvars == 0). The mutants file name must be RECB.py.
 Gate steps owed: fmt (JuliaFormatter, margin 92; long test lines certainly need it), tools/warm.sh check, test_recb.jl on all three term types, test/test_type_discipline.jl, pkgtest_way.sh test/db/test_recb.jl,
 mutants push at the WIP SHA, branch-gate, D-0164 term grep. A daemon: none used by this agent.
+
+# RECB4-4 (agent 4, edit-only): MUTANT ROWS WRITTEN, the two small risks resolved
+Nothing was run (no Julia). Written:
+- tools/mutants/RECB.py: the file already existed (164 lines, the earlier RECB functions); 80 rows APPENDED (132 rows in all; `G = "src/pl-gmp.jl"` added next to `P`). IDs RECB-EA/EF/CT/AV/SC/CE/PR/EB/G/RD/SR/RC/PE/FT/FW/RF.
+  Every `old` occurs exactly once in its file (a python -I count over all 132 rows, 0 bad); ids are unique; `python3 -I tools/mutate_ci.py plan tools/mutants/RECB.py` exits 0 (count=132, TARGETS = the four files).
+  Repaired the old row RECB-CP1 (`old` no longer matched: copy_info's 4-argument constructor now passes `nothing, 0`).
+  Declared EQUIVALENT (code reason in the row): RECB-PR3, RECB-G8, RECB-G18 (plus the old AF6, FR2). Verdicts are the battery's.
+  TEST GAPS found while choosing rows (no mutant written, a row would SURVIVE today; header comment of RECB.py lists them): big number/rational followed by more code, a version 2 compound
+  record (v2_map entry 12), `[]`-named and dict compounds (`b.dicts`), the tagged branch of `_add_external_value`, a short `Sfwrite`, a non-canonical NaN, the PLMINTAGGEDINT/PLMAXTAGGEDINT boundaries, count bytes of 256+.
+  A test agent may add those rows to test_recb.jl first, then the mutants.
+- test/db/test_recb.jl: `_rbx_fast_read` collected into `Int[]`; foreign_t is `UInt` (src/SWI-Prolog.jl:97), `push!` converted and `==` against `FTRUE` held, but the vector is now `typeof(LK.FTRUE)[]`.
+  The comment above the opcode-3 rows named PL_TYPE_EXT_FLOAT where the row uses PL_TYPE_FLOAT (5): reworded (the EXT_FLOAT read is the f(1.5) row at line 673).
+Left: gate steps (nothing run): fmt (JuliaFormatter margin 92; RECB.py is not Julia), `tools/warm.sh check`, test_recb.jl on all three term types, test/test_type_discipline.jl, `tools/pkgtest_way.sh test/db/test_recb.jl`
+(one at a time), push `mutants/RECB4` at the WIP SHA, branch-gate, D-0164 term grep, then `gate/recb4` and `mutants/RECB4` at the same SHA. First run may show test failures the edit-only agents could not see (see the UNCHECKED lists above).
+Risks: rows that sit on test gaps may survive only if a gap row listed above is wrong; RECB-FT3 now maps ENC_WCHAR -> ENC_OCTET (a wide text is no longer refused); RECB-RF13 and CE-rows depend on the test reading a size int of 1 byte at least; a daemon: none used.
