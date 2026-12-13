@@ -143,6 +143,20 @@ end
         @test e1 isa LK.IOENC
         @test e1 === LK._ld_encoding[]
         @test e1 === LK.init_locale()                           # the same environment, the same answer
+        # the answer follows the locale: in the C locale the codeset is none of `enc_map`'s, `ENC_ANSI` (the C locale is
+        # what `LC_ALL=C` selects, whatever the host's own environment says)
+        LK._ld_encoding[] = LK.ENC_UNKNOWN
+        withenv("LC_ALL" => "C") do
+            @test LK.initEncoding() === LK.ENC_ANSI
+            @test LK._ld_encoding[] === LK.ENC_ANSI
+        end
+        # …and in a UTF-8 locale `ENC_UTF8`; a host without the locale makes `setlocale` fail, which `init_locale`
+        # answers with `ENC_ISO_LATIN_1` (so the test names both)
+        LK._ld_encoding[] = LK.ENC_UNKNOWN
+        withenv("LC_ALL" => "C.UTF-8") do
+            @test LK.initEncoding() in (LK.ENC_UTF8, LK.ENC_ISO_LATIN_1)
+            @test LK.initEncoding() === LK._ld_encoding[]
+        end
         # a cell that is not ENC_UNKNOWN is returned as it is: `if ( !LD->encoding )` calls `init_locale` only once
         LK._ld_encoding[] = LK.ENC_OCTET
         @test LK.initEncoding() === LK.ENC_OCTET
