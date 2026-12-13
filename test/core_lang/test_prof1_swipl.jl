@@ -14,7 +14,7 @@
 #   * the chain around it: `stopProfiler` (inactive: true; active: the refusal that names `setitimer`), `startProfiler` (the sample
 #     period default before the refusal, not for the exact modes, a preset period kept), `activateProfiler` (the refusal, the status
 #     unchanged), `resetProfiler` (every counter and the tree cleared).
-# Mutation-tested by tools/mutants/PROF1.py.
+# Mutation-tested by tools/mutants/PROF1B.py.
 # UNVERIFIED on the kernel: gate decides (nothing in this file was run when it was written).
 using Test, LogicKernel
 const LK = LogicKernel

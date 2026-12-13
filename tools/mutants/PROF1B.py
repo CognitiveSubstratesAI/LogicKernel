@@ -1,5 +1,5 @@
 # ORIGINAL: PROF1's mutant list (lane F, pl-prof.c) — no swipl-devel counterpart.
-# tools/mutants/PROF1.py — the mutation battery of src/pl-prof.jl (the call tree and its readers, profiler/2, '$profile'/4, the statistics,
+# tools/mutants/PROF1B.py — the mutation battery of src/pl-prof.jl (the call tree and its readers, profiler/2, '$profile'/4, the statistics,
 # reset_profiler/0). Format: tools/mutate_drive.py's (as COVERAGE.py): `id`, `file`, `old` (EXACTLY once in its file), `new`, `targets`,
 # optional `equivalent`. NOT RUN YET: written edit-only on wip/lane-f, nothing compiled; every `old` was counted exactly once with python3 -I.
 # Each id names the rows of test/core_lang/test_prof_swipl.jl (test_prof_swipl.pl) that must fail: tN = the swipl rows, kN = the hand-built
