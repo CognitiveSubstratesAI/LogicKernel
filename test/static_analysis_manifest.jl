@@ -541,6 +541,10 @@ function _manifest_index(T)
         (LK.PL_unify_predicate, Tuple{GD, LD, Int, PR, Int}, false),
         (LK.PL_assert, Tuple{GD, LD, Int, Int, Int}, false),
         (LK.output_indirect!, Tuple{CInfo, UInt64, T}, false),
+        # COMP3C: $xr_member/2 (pl-comp.c:7703) and not_breakable (:8621)
+        (LK._xr_data_literal, Tuple{PCd, UInt64, Int}, false),
+        (LK.pl_xr_member2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK.not_breakable, Tuple{GD, LD, T, C, Int}, false),
         (
             LK.pl_redefine_system_predicate1_va,
             Tuple{LD, Int, Int, LK.foreign_context{T}},

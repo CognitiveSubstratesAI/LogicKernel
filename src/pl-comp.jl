@@ -4800,6 +4800,176 @@ function pl_redefine_system_predicate1_va(
     return FTRUE
 end
 
+# ── '$xr_member'/2 (pl-comp.c, the debugger's reading of a clause's operands; before the registration table that names it) ──
+# THE OPERAND OF A `CA1_DATA` KIND (DIVERGES): upstream's operand IS the word (`code2word(PC[an])`); here it is the literal
+# of the clause's table that `H_ATOM`, `B_ATOM` and `L_ATOM`'s second operand name (`atom_operand`), or the plain literal index
+# of `B_UNIFY_FC`, `B_UNIFY_VC`, `B_EQ_VC` and `B_NEQ_VC`'s second operand (`addLiteral!`). The other instructions with a
+# `CA1_DATA` operand (the supervisors' `S_CALLWRAPPER`, `S_TABLED`, the trie-index `T_ATOM`, `T_TRY_ATOM`) are never in a user clause
+# and give `nothing`; so does a literal that is no atomic term (a compound literal has no `PL_unify_atomic`).
+"The atomic literal the `CA1_DATA` operand `an` (1-based) of the instruction `op` at `PC` names, or `nothing` (pl-comp.c `\$xr_member`)."
+function _xr_data_literal(PC::Code{T}, op::code, an::Int)::Union{Nothing, T} where {T}
+    x = PC.codes[PC.pc + an]
+    lit::Union{Nothing, T} = nothing
+    if op == H_ATOM || op == B_ATOM || (op == L_ATOM && an == 2)
+        lit = PC.literals[atom_literal(x)]
+    elseif (op == B_UNIFY_FC || op == B_UNIFY_VC || op == B_EQ_VC || op == B_NEQ_VC) &&
+        an == 2
+        lit = PC.literals[Int(x)]
+    end
+    (lit !== nothing && (kind(lit) === SYM || kind(lit) === GND)) || return nothing
+    return lit
+end
+
+# PORT: pl-comp.c xr_member as pl_xr_member2_va
+# (PRED_IMPL("$xr_member", 2, xr_member, PL_FA_NONDETERMINISTIC), pl-comp.c:7703; the table's PRED_DEF flags NDET, :9282, under O_DEBUGGER)
+# DIVERGES: (1) the redo context is `((pc - 1) << 3) + an` with `pc` the 1-based position of the instruction and `an` the number of
+# operands read (upstream: the byte offset of the code array, the same bit layout, `ForeignRedoInt`); (2) a procedure operand
+# is an index into the clause's procedure table, a functor operand a `functor_operand`, a module operand an index into the
+# database's table (see the operand paragraph of src/pl-vmi.jl), a `CA1_DATA` operand `_xr_data_literal`'s; (3) an operand that
+# names no module (`I_CALLATM`'s 0, "the clause's module": upstream's NULL, which its unbound branch dereferences) and a functor
+# whose head is no symbol (`$expr/n`) are skipped; (4) `get_procedure(.., GP_FINDHERE|GP_TYPE_QUIET)` is
+# `get_procedure_findhere` with a pending type error cleared and a term without a functor never asked. `acquire_def` is no-op.
+"`'\$xr_member'(+ClauseRef, ?Object)` (pl-comp.c): `Object` is an atom, number, module, functor or predicate the clause's code names; one per answer."
+function pl_xr_member2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2 = PL__t0, PL__t0 + 1
+    ctl = PL_foreign_control(PL__ctx)
+    ctl == FRG_CUTTED && return FTRUE                       # if ( CTX_CNTRL == FRG_CUTTED ) succeed
+    rc, clause = PL_get_clref(gd, ld, A1)
+    rc == 1 || return FFALSE                                # PL_get_clref(A1, &clause) != true
+    clause = clause::Clause{T}
+    codes = clause.codes
+    last = length(codes)                                    # end = &PC[clause->code_size]
+    term = A2
+
+    if PL_is_variable(ld, term)
+        pc = 1
+        an = 0
+        if ctl != FRG_FIRST_CALL
+            i = PL_foreign_context(PL__ctx)                 # size_t i = CTX_INT
+            pc += i >> 3
+            an = i & 0x7
+        end
+        while pc <= last
+            PC = Code(clause, pc)
+            op = decode(PC)
+            info = codeTable(op)
+            while an < 4 && info.argtype[an + 1] != 0       # while(ats[an])
+                k = info.argtype[an + 1]
+                an += 1
+                hit = false
+                rc2 = false
+                if k == CA1_PROC || k == CA1_LPROC
+                    proc = clause.procedures[Int(codes[pc + an])]
+                    rc2 = unify_definition(
+                        gd, ld, MODULE_user(gd), term, proc.definition, 0, 0
+                    )
+                    hit = true
+                elseif k == CA1_FUNC
+                    f = functor_operand_word(codes[pc + an])
+                    nw = nameFunctor(ld.functors, f)
+                    if nw != ld.atom_dexpr
+                        rc2 = PL_unify_functor(
+                            ld, term, _atom_value(ld, nw), arityFunctor(ld.functors, f)
+                        )
+                        hit = true
+                    end
+                elseif k == CA1_DATA
+                    lit = _xr_data_literal(PC, op, an)
+                    if lit !== nothing
+                        rc2 = PL_unify_atomic(ld, term, lit)
+                        hit = true
+                    end
+                elseif k == CA1_MODULE
+                    mi = Int(codes[pc + an])
+                    if mi != 0
+                        rc2 = PL_unify_atom(ld, term, gd.modules[mi].atom)
+                        hit = true
+                    end
+                end
+                if hit
+                    rc2 || return FFALSE                    # out of stack
+                    return PL_retry(((pc - 1) << 3) + an)   # ForeignRedoInt(i)
+                end
+            end
+            pc += 1 + info.arguments                        # PC = stepPC(PC)
+            an = 0
+        end
+        return FFALSE
+    end
+
+    # instantiated
+    if PL_is_atomic(ld, term)
+        pc = 1
+        while pc <= last
+            PC = Code(clause, pc)
+            op = decode(PC)
+            info = codeTable(op)
+            an = 0
+            while an < 4 && info.argtype[an + 1] != 0
+                k = info.argtype[an + 1]
+                an += 1
+                if k == CA1_DATA
+                    lit = _xr_data_literal(PC, op, an)
+                    lit !== nothing && PL_unify_atomic(ld, term, lit) && return FTRUE
+                elseif k == CA1_MODULE
+                    mi = Int(codes[pc + an])
+                    mi != 0 && PL_unify_atom(ld, term, gd.modules[mi].atom) && return FTRUE
+                end
+            end
+            pc += 1 + info.arguments
+        end
+    end
+
+    fd = PL_get_functor(ld, term)
+    if fd !== nothing && !PL_is_functor(ld, term, mk_sym(T, :(:)), 2)   # fd != FUNCTOR_colon2
+        fw = lookupFunctorDef(ld.functors, _atom_word!(ld, fd[1]), fd[2])
+        pc = 1
+        while pc <= last
+            PC = Code(clause, pc)
+            info = codeTable(decode(PC))
+            an = 0
+            while an < 4 && info.argtype[an + 1] != 0
+                k = info.argtype[an + 1]
+                an += 1
+                k == CA1_FUNC && functor_operand_word(codes[pc + an]) == fw && return FTRUE
+            end
+            pc += 1 + info.arguments
+        end
+    end
+
+    if fd !== nothing
+        m = gd.modules[contextModule(gd, ld, ld.environment_frame)]
+        proc = get_procedure_findhere(gd, ld, term, m)      # GP_FINDHERE|GP_TYPE_QUIET
+        PL_clear_exception(ld)                              # (quiet: `m:1` raised a type error above)
+        if proc !== nothing
+            pd = proc.definition
+            pc = 1
+            while pc <= last
+                PC = Code(clause, pc)
+                info = codeTable(decode(PC))
+                an = 0
+                while an < 4 && info.argtype[an + 1] != 0
+                    k = info.argtype[an + 1]
+                    an += 1
+                    if k == CA1_PROC || k == CA1_LPROC
+                        def = clause.procedures[Int(codes[pc + an])].definition
+                        def === pd && return FTRUE
+                        if def.functor_name == pd.functor_name && def.arity == pd.arity &&
+                            wouldBindToDefinition(gd, def, pd)
+                            return FTRUE
+                        end
+                    end
+                end
+                pc += 1 + info.arguments
+            end
+        end
+    end
+    return FFALSE
+end
+
 # PORT: pl-comp.c BeginPredDefs as PL_predicates_from_comp
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
 # (c:9202-9232); `META` is `PL_FA_TRANSPARENT` (c:9199) and `PRED_DEF` ors in `PL_FA_VARARGS`.
@@ -4856,6 +5026,9 @@ const PL_predicates_from_comp = (
     PL_extension(                                   # PRED_DEF("nth_clause", 3, nth_clause, META|NDET)
         "nth_clause", 3, pl_nth_clause3_va,
         PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # PRED_DEF("$xr_member", 2, xr_member, NDET), under O_DEBUGGER
+        "\$xr_member", 2, pl_xr_member2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     )
 )
 
@@ -6699,4 +6872,25 @@ end
 function output_indirect!(ci::compileInfo{T}, op::code, t::T)::Bool where {T}
     Output_1!(ci, op, addLiteral!(ci, t))
     return true
+end
+
+# ── not_breakable (pl-comp.c, the debugger's refusal; its table is still to come) ──────
+# PORT: pl-comp.c not_breakable
+# (pl-comp.c:8621 at the pin 18168e62)
+# DIVERGES: the database `gd` is an argument and the offset is an `Integer`; the culprit `break(ClauseRef, Offset)` is built
+# by `PL_unify_functor` and two argument unifications (upstream: `PL_unify_term` with `PL_FUNCTOR`, `PL_TERM`, `PL_INT`). The
+# caller of upstream's (the break-point table, `D_BREAK`) comes later: the kernel declares no break instruction yet.
+"Raise `permission_error(Op, break, break(Clause, Offset))`; always false (pl-comp.c `not_breakable`)."
+function not_breakable(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, op::T, clause::Clause{T}, offset::Integer
+)::Bool where {T}
+    av = PL_new_term_refs(ld, 2)
+    tmp = PL_new_term_ref(ld)
+    PL_put_clref(gd, ld, av + 1, clause)                        # PL_put_clref(av+1, clause)
+    if PL_unify_functor(ld, av, mk_sym(T, :break), 2) &&        # PL_FUNCTOR, FUNCTOR_break2
+        _PL_get_arg(ld, 1, av, tmp) && PL_unify(ld, tmp, av + 1) &&      # PL_TERM, av+1
+        _PL_get_arg(ld, 2, av, tmp) && PL_unify_integer(ld, tmp, Int(offset))   # PL_INT, offset
+        return PL_error(ld, "", 0, "", ERR_PERMISSION, op, mk_sym(T, :break), av)
+    end
+    return false
 end
