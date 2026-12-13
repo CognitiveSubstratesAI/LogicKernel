@@ -1,0 +1,84 @@
+w01: true
+w02: false
+w03: false
+w04: true []
+w05: true []
+w06: exception error(uninstantiation_error(foo),context(system:thread_wait/2,_90))
+w06: false
+Thread 1 (main): foreign predicate system:thread_wait/2 did not clear exception:
+	error(type_error(list,foo),context(system:thread_wait/2,_9550))
+w07: true
+w08: exception error(permission_error(thread_wait,external_procedure,lists:append/3),context(system:thread_wait/2,_106))
+w08: false
+w09: false
+w10: true
+w11: exception error(type_error(bool,foo),context(system:thread_wait/2,_92))
+w11: false
+w12: exception error(type_error(float,a),context(system:thread_wait/2,_92))
+w12: false
+w13: exception error(type_error(atom,1),context(system:thread_wait/2,_92))
+w13: false
+w14: exception error(type_error(predicate_indicator,1),context(system:thread_wait/2,_92))
+w14: false
+w15: exception error(type_error(integer,a),context(system:thread_wait/2,_92))
+w15: false
+w16: exception error(existence_error(procedure,nosuch_thra26/0),context(system:'$c_call_prolog'/0,_150))
+w16: false
+w17: exception oops
+w17: false
+w18: exception error(instantiation_error,context(system:thread_wait/2,_86))
+w18: false
+w19: exception error(type_error(list,foo),context(system:thread_wait/2,_92))
+w19: false
+w20: exception error(instantiation_error,context(system:thread_wait/2,_86))
+w20: false
+w21: false
+w22: exception error(instantiation_error,context(system:thread_wait/2,_86))
+w22: false
+w23: true
+w24: exception error(type_error(predicate_indicator,thra26_p),context(system:thread_wait/2,_92))
+w24: false
+w25: true
+w26: exception error(type_error(predicate_indicator,- (thra26_p/1)),context(system:thread_wait/2,_102))
+w26: false
+w27: exception error(permission_error(thread,wait,true),context(thread_wait/2,'in transaction'))
+w27: false
+w28: rc=124 (124=TIMEOUT)
+u01: true
+u02: false
+u03: true
+u04: true
+u05: exception error(domain_error(notify_option,foo),context(system:thread_update/2,_92))
+u05: false
+u06: true
+u07: exception error(type_error(atom,1),context(system:thread_update/2,_92))
+u07: false
+u08: exception error(type_error(list,foo),context(system:thread_update/2,_92))
+u08: false
+u09: exception error(instantiation_error,context(system:thread_update/2,_86))
+u09: false
+u10: exception oops
+u10: false
+u11: exception error(instantiation_error,context(system:thread_update/2,_86))
+u11: false
+u12: rc=124 (124=TIMEOUT)
+u13: rc=124 (124=TIMEOUT)
+u14: rc=124 (124=TIMEOUT)
+u15: exception error(type_error(atom,1),context(system:thread_update/2,_92))
+u15: false
+e01: true
+e02: true
+e03: true
+e04: true _9420
+g01: exception error(existence_error(message_queue,thra26_nosuchq),context(system:thread_peek_message/2,_150))
+g01: false
+g02: exception error(existence_error(message_queue,thra26_nosuchq),context(system:thread_peek_message/2,_140))
+g02: false
+g03: true
+w29: true
+w30: true
+Thread 1 (main): foreign predicate system:thread_wait/2 did not clear exception:
+	error(instantiation_error,context(system:thread_wait/2,_9356))
+w31: true
+w32: true
+e05: true [thra26_p/1]

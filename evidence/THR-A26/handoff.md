@@ -100,3 +100,32 @@ Signatures differ from the design above only here: `thread_wait_preds(gd, ld, m,
 - Gates (all of them, nothing run): fmt, `tools/warm.sh check` (includes the Pkg.test-way run; first run restarts the daemon: struct changes in PL_local_data and module_t), the new test on all three term types, test/test_type_discipline.jl,
   `tools/pkgtest_way.sh <file>` one at a time, push `mutants/THRA26` at the WIP SHA, term-scan grep, then `gate/<step>` and `mutants/THRA26` at the SAME SHA.
 - Daemon: none held by this agent (lanes.conf is the dispatcher's).
+
+## THR-A28 STATE (agent a8aac58, forced hand-back at 152k context, nothing run)
+
+Done: swipl 10.1.20 probe of the wait/update arms, evidence/THR-A26/probe_wait.pl and probe_wait.out
+(cases w01-w32, u01-u15, e01-e05, g01-g03; each case run in its own process with a 20 s limit).
+NOT done: test/core_lang/test_thra26_swipl.jl, the two cost rows, tools/mutants/THRA26.py, the final handoff block.
+
+Design settled for the test file (next agent writes it, one piece per agent):
+- Header `# TERM TYPES PER CHUNK: REFERENCE ...`, helpers copied from test_thra24_swipl.jl
+  (`_CTX`, `_call(ld, f, args...)`, direct `f(ld, t0, n, _CTX)` calls; goals resolve through callProlog in an unbooted gd,
+  where true/fail/atom/1/thread_peek_message/2/thread_send_message/2/message_queue_create/1 are built-in).
+- thread_wait/2 on an already-true goal with each option; short timeouts everywhere; concurrency by @async on one thread,
+  bounded timedwait polling, second engine PL_local_data{_P}(gd) with ld2.GD = gd and an open foreign frame
+  (TLD_set_LD writes task_local_storage()[PL_ldata]).
+- Module-level generation divergence pinned in a test: `_wait_def_last_modified(gd, def)` returns the module's last_modified,
+  so unify_modified reports ALL waited predicates of a module once any one changes; upstream reports only the changed
+  definition (per-definition last_modified). Checklist line owed in the final handoff block.
+- Nested thread_wait inside thread_update hangs in swipl (probe rc=124); not tested; the Julia ReentrantLock would not hang (known difference).
+- thread_local in wait_preds: 10.1.20 has no such permission error (w29), so hand-write from the C with a comment why.
+Unverified (to list in the final block): wait_preds(foo) pending exception path; PL_scan_options result type asserts; exact
+formal/context of Julia errors for w14/w15/w24/w26 and the 'in transaction' / 'recursive call' messages; the unlocked notify
+raising ConcurrencyViolationError when a registered signaller updates another module without that module's lock;
+the second-engine @async setup; Mark/Undo! inside a varargs foreign frame.
+Producer side (setLastModifiedPredicate! calling wakeupThreads) is OWED, so predicate-channel-only waiters are tested only through a direct wakeupThreads call.
+Mutant file: format of tools/mutants/THRA24.py; TARGETS = new test + every older test reaching cv_timedwait/PL_LOCK paths this step
+changed (check with git grep -l over named test files); each `old` once in src/pl-thread.jl (python3 -I); no row that can hang.
+Gate steps owed: fmt; check with the Pkg.test-way run; the test on all three term types; type_discipline; pkgtest_way; mutants push;
+term-scan grep; gate/ push at the same SHA (the first run restarts the daemon: struct change).
+No daemon used or held.
