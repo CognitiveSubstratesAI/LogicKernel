@@ -6675,6 +6675,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_qlf_put_double, Tuple{Float64, LK.IOSTREAM}, false),
     (LK.mp_cpsign, Tuple{Int, Int}, false),
     (LK.mpz_hdr_size, Tuple{Int}, false),
+    (LK._qlf_mpz_magnitude, Tuple{Vector{UInt8}}, false),
+    (LK.qlf_mpz_load, Tuple{LK.IOSTREAM}, false),
+    (LK.qlf_mpq_load, Tuple{LK.IOSTREAM}, false),
     # QLFB — pl-qlf.c: the key of a pointer in the XR table, the hook of that table
     (LK._xr_pointer_key, Tuple{Base.RefValue{Int}}, false),
     (LK._xr_pointer_key, Tuple{LK.PL_blob_t}, false),

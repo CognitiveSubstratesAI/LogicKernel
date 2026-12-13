@@ -7,7 +7,7 @@
 # UNVERIFIED on the kernel: gate decides (nothing in this file was run when it was written).
 using Test, LogicKernel
 
-# TERM TYPES PER CHUNK: ALL — src/pl-qlf.jl: the rows that hold atoms (qlfSaveFileName, the source of a state) use the term type under test
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rf`, `_rnil`, `_RDB_unbooted`, `_radd!`
@@ -1334,4 +1334,53 @@ end
     sup = LK.lookupModule(gd, _q5_atom(:qdsup))
     @test LK.declareModule(gd, ld, _q5_atom(:qdm), _q5_atom(:library), _q5_atom(:qdsup), sf, 18, false)
     @test _q5_text(dm.class) == "library" && dm.supers == [sup.index] && dm.line_no == 18
+end
+
+# QLFB6 — the numbers of a clause's code: qlf_mpz_load / qlf_mpq_load (pl-qlf.c:1202-1333). The bytes are the C text's: the header size
+# (qlfPutInt64, the sign is its sign), then ABS(hdrsize) bytes by Qgetc, most significant first (`mpz_import(..., 1, 1, 1, 0, buf)`: order 1,
+# size 1, endian 1).
+@testset "qlf_mpz_load (pl-qlf.c:1202): the header size with the sign, then the magnitude's bytes, most significant first" begin
+    mpz(hdr, bytes...) = vcat(_q5_i64(hdr), UInt8[bytes...], _qx_code(0x55))
+    function rd(b)
+        s = _qb_in(b)
+        v = LK.qlf_mpz_load(s)
+        next = LK.Sgetc(s)
+        LK.Sclose(s)
+        return (v, next)
+    end
+    @test rd(mpz(0)) == (0, 0x55)                           # no bytes: mpz_import of nothing is 0
+    @test rd(mpz(1, 0x07)) == (7, 0x55)
+    @test rd(mpz(2, 0x01, 0x00)) == (256, 0x55)            # most significant byte first
+    @test rd(mpz(-2, 0x01, 0x00)) == (-256, 0x55)          # the sign is the header size's
+    @test rd(mpz(9, 0x01, 0, 0, 0, 0, 0, 0, 0, 0)) == (BigInt(2)^64, 0x55)   # more than a limb
+    @test rd(mpz(-9, 0x01, 0, 0, 0, 0, 0, 0, 0, 0)) == (-BigInt(2)^64, 0x55)
+    # the bytes are the stored magnitude and no more: the rest of the stream is left
+    @test rd(mpz(3, 0xff, 0xff, 0xff)) == (2^24 - 1, 0x55)
+    # a short stream: Qgetc gives (char)-1 = 0xff for the missing byte (the C loop has no test for the end of the file)
+    s = _qb_in(vcat(_q5_i64(2), UInt8[0x01]))
+    @test LK.qlf_mpz_load(s) == 0x01ff
+    LK.Sclose(s)
+    # a round trip: the bytes of a big integer, as the writer of the same file writes them (put_mpz_bits is a later piece), by hand
+    big = BigInt(2)^130 + 12345
+    mag = hex2bytes(lpad(string(big; base=16), 34, '0'))
+    @test rd(mpz(length(mag), mag...)) == (big, 0x55)
+end
+
+@testset "qlf_mpq_load (pl-qlf.c:1251): both header sizes first, then the numerator's bytes, then the denominator's" begin
+    mpq(nh, dh, bytes...) = vcat(_q5_i64(nh), _q5_i64(dh), UInt8[bytes...], _qx_code(0x55))
+    function rd(b)
+        s = _qb_in(b)
+        v = LK.qlf_mpq_load(s)
+        next = LK.Sgetc(s)
+        LK.Sclose(s)
+        return (v, next)
+    end
+    @test rd(mpq(1, 1, 0x02, 0x03)) == (2 // 3, 0x55)       # nbuf = [02], dbuf = nbuf + num_bytes = [03]
+    @test rd(mpq(-1, 1, 0x05, 0x07)) == (-5 // 7, 0x55)     # the numerator's header is the signed one
+    @test rd(mpq(2, 1, 0x01, 0x00, 0x03)) == (256 // 3, 0x55)
+    @test rd(mpq(1, 2, 0x01, 0x01, 0x00)) == (1 // 256, 0x55)
+    @test rd(mpq(9, 1, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0x03)) == (BigInt(2)^64 // 3, 0x55)
+    # the values are of the type the kernel keeps for a rational literal
+    @test LK.qlf_mpq_load(_qb_in(vcat(_q5_i64(1), _q5_i64(1), UInt8[0x01, 0x02]))) isa Rational{BigInt}
+    @test LK.qlf_mpz_load(_qb_in(vcat(_q5_i64(1), UInt8[0x01]))) isa BigInt
 end
