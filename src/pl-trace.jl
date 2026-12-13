@@ -768,6 +768,24 @@ const SKIP_VERY_DEEP = typemax(UInt)
 "The skip level of a redo inside a skip, `SKIP_VERY_DEEP-1` (pl-incl.h)."
 const SKIP_REDO_IN_SKIP = SKIP_VERY_DEEP - UInt(1)
 
+# PORT: pl-trace.c have_space_for_debugging
+# DIVERGES: the three stacks' use is `_used_stack` (bytes), the limit `8 * ld.stacks_limit` (the one limit over the three, as `considerGarbageCollect`).
+"Whether the stacks leave room to start the tracer: their use plus 100000 words is below the limit (pl-trace.c)."
+function have_space_for_debugging(ld::PL_local_data{T})::Bool where {T}
+    return _used_stack(ld, :local) + _used_stack(ld, :global) + _used_stack(ld, :trail) +
+           100000 * 8 < 8 * ld.stacks_limit
+end
+
+# PORT: pl-trace.c trace_if_space
+"Switch the tracer on when there is room for it (used to trace an uncaught overflow exception); true when it was switched on (pl-trace.c)."
+function trace_if_space(ld::PL_local_data{T})::Bool where {T}
+    if have_space_for_debugging(ld)
+        tracemode(ld, true, nothing)
+        return true
+    end
+    return false
+end
+
 # PORT: pl-trace.c debugmode
 # DIVERGES: one engine, so the local data is its argument (never NULL) and the message is always sent by the calling engine
 # (`set && ld == LD`); `old` is a `Ref{Bool}` or `nothing`. The messages go through the kernel's `printMessage`
