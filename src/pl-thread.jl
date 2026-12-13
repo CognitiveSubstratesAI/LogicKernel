@@ -150,6 +150,7 @@ function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
     ts.infos[1] = info                              # GD->thread.threads[1] = info
     ts.highest_allocated = 1
     ts.highest_id = 1
+    ts.thread_max = 4                               # GD->thread.thread_max = 4; /* see resizeThreadMax() */
     name = mk_sym(T, :main)
     info.alias = name                               # aliasThread(1, ATOM_thread, ATOM_main)
     ts.thread_table[sym_key(name)] = 1
@@ -159,7 +160,7 @@ end
 
 # PORT: pl-thread.c alloc_thread
 # DIVERGES: (1) no free list: the ids count up and are never reused (upstream pops `GD->thread.free` and reuses the slot, and
-# `resizeThreadMax` doubles the array; here `infos` grows by one). (2) the local data is `_bare_local_data`: upstream's is a zeroed
+# `resizeThreadMax` doubles the array; here `infos` grows by one and, since THR-A24, `resizeThreadMax!` doubles the count `thread_max`). (2) the local data is `_bare_local_data`: upstream's is a zeroed
 # `PL_local_data_t`, the stacks made by `initialise_thread` in the new thread. (3) `ld->thread.seq_id` has no field yet.
 # `ATOMIC_INC(&GD->statistics.threads_created)` is made under L_THREAD (the counter is a plain field).
 "A new thread record with status RESERVED and a local data of its own; its id is the next one never handed out (pl-thread.c)."
@@ -169,6 +170,7 @@ function alloc_thread(gd::PL_global_data{T})::PL_thread_info{T} where {T}
     ts = gd.thread
     ts.highest_allocated += 1
     i = ts.highest_allocated                        # i = info->pl_tid = ++GD->thread.highest_allocated
+    i == ts.thread_max && resizeThreadMax!(gd)      # if ( i == GD->thread.thread_max ) resizeThreadMax();
     i > ts.peak_id && (ts.peak_id = i)
     @assert length(ts.infos) == i - 1 "alloc_thread: slot $i is taken"
     info = PL_thread_info{T}(
@@ -4398,6 +4400,250 @@ function start_thread_gc_thread(gd::PL_global_data)::Union{Nothing, Task}
         return t
     end
     return nothing
+end
+
+# ── THR-A24: engines as interactors, the thread array's capacity and the console (pl-thread.c at swipl-devel 18168e62) ──
+# DIVERGES (for the block): (1) the database and the engine's local data are arguments (`GET_LD`, `GD`); the current engine is the calling task's
+# slot (THR-T3), which `activate_interactor`, `suspend_interactor`, `PL_create_engine` and `PL_destroy_engine` read and write as upstream does.
+# (2) `free_thread_info` of this line does not know the handle (upstream sets `th->info = NULL` and unaliases a thread's handle there): the
+# functions that end an engine here, `done_interactor!` and `destroy_interactor!`, make `th.info` `nothing` themselves and first copy the
+# record's alias into `th.alias`, where `unalias_thread` reads it upstream (this line's alias lives on `PL_thread_info`). (3) LEFT TO OTHER LINES OR BUILDS:
+# `$engine_create`/3, `engine_destroy/1`, `interactor_post_answer*` (the engine predicates; the other thread lines hold them over their own
+# `thread_handle`), `GCmain` (needs a Prolog `'$gc'/0` run in a new thread), `dummy_handler` and `reinit_threads_after_fork` (compiled only on other builds:
+# the `HAVE_SEM_TIMEDWAIT` branch, `O_ATFORK` "not yet default"), the procps cache and `Sync*CPU` (dead on a Linux build, where `PTHREAD_CPUCLOCKS`
+# selects `pthread_getcpuclockid`), `deleteMutexes`, `W32initMutexes`, `DllMain` and the other Windows functions.
+
+# PORT: pl-thread.c resizeThreadMax
+# (pl-thread.c:1675-1687 at the pin)
+# DIVERGES: `infos` grows by `push!` (see `alloc_thread`), so there is no new array to copy into and no old one to `linger`: only the capacity
+# count `thread_max` doubles, which is what `alloc_thread` tests.
+"Double the capacity count of the thread array, `thread_max` (pl-thread.c)."
+function resizeThreadMax!(gd::PL_global_data)::Nothing
+    ts = gd.thread
+    newmax = ts.thread_max * 2                      # int newmax = GD->thread.thread_max*2;
+    ts.thread_max = newmax                          # GD->thread.thread_max = newmax;
+    return nothing
+end
+
+# ORIGINAL: the engine's local data the handle `th` names; `nothing` when the engine has ended.
+"The local data of the engine the handle `th` names, or `nothing` when it has none (`th->info->thread_data`)."
+function _handle_engine(th::thread_handle{T})::Union{Nothing, PL_local_data{T}} where {T}
+    info = th.info
+    info === nothing && return nothing
+    ld = info.thread_data
+    return ld isa PL_local_data{T} ? ld : nothing
+end
+
+# ORIGINAL: the symbol (the blob atom) of the thread whose id is `tid`: from its record when it has one, else from the handle of an engine
+# that has ended (its record is gone, its handle and alias stay). Upstream's `threadTable` holds the symbol itself; this line's holds the id.
+"The thread blob of the thread `tid`, or `nothing` when it has no handle."
+function _symbol_of_tid(gd::PL_global_data{T}, tid::Int)::Union{Nothing, T} where {T}
+    ts = gd.thread
+    info = (1 <= tid <= length(ts.infos)) ? ts.infos[tid] : nothing
+    if info !== nothing && info.symbol != 0
+        return _blob_term!(gd.atoms, gd.atom_symbols, T, info.symbol)
+    end
+    for h in ts.handles                             # an engine that has ended: its handle stays
+        if h isa thread_handle{T} && h.engine_id == tid && h.symbol !== nothing
+            return h.symbol::T
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c get_interactor
+# (pl-thread.c:4048-4093 at the pin)
+# DIVERGES: the result is the handle or `nothing` (upstream: a Bool and `*thp`); the database and the local data are arguments; the alias
+# table gives the thread's id and `_symbol_of_tid` the symbol (upstream: the table holds the symbol); an alias that names a thread without a
+# handle reads as a handle that is no interactor (`type_error(engine, T)`), as upstream's `from_symbol` does for such a symbol.
+"The handle of the engine `t` names (its blob, or its alias), else `nothing`; the error is raised when `warn` (pl-thread.c)."
+function get_interactor(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, warn::Bool
+)::Union{Nothing, thread_handle{T}} where {T}
+    a = PL_get_atom(ld, t)
+    if a === nothing
+        warn && PL_type_error(ld, "engine", t)      # PL_type_error("engine", t)
+        return nothing
+    end
+    symbol::T = a
+    while true                                      # from_symbol:
+        th = symbol_thread_handle(gd, symbol)
+        if th !== nothing && (th.flags & TH_IS_INTERACTOR) != 0
+            if th.info !== nothing || (th.flags & (TH_INTERACTOR_NOMORE | TH_INTERACTOR_DONE)) != 0
+                return th
+            end
+            warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :engine), t)
+            return nothing
+        elseif !is_blob(symbol)                     # isTextAtom(symbol)
+            tid = get(gd.thread.thread_table, sym_key(symbol), 0)   # lookupHTable(threadTable, symbol)
+            if tid != 0
+                s2 = _symbol_of_tid(gd, tid)
+                if s2 !== nothing
+                    symbol = s2                     # symbol = word2atom(w); goto from_symbol
+                    continue
+                end
+                warn && PL_type_error(ld, "engine", t)
+                return nothing
+            end
+            warn && PL_error(ld, ERR_EXISTENCE, mk_sym(T, :engine), t)
+            return nothing
+        else
+            warn && PL_type_error(ld, "engine", t)
+            return nothing
+        end
+    end
+end
+
+# PORT: pl-thread.c activate_interactor
+# (pl-thread.c:4266-4278 at the pin)
+# DIVERGES: the OS thread is the calling task: `set_system_thread_id` writes `has_tid` and the id (upstream sets `tid = pthread_self()` and
+# `has_tid` first, then calls it).
+"Make the engine of the handle `th` the calling task's current one and mark it as running on this thread; returns its local data (pl-thread.c)."
+function activate_interactor(th::thread_handle{T})::PL_local_data{T} where {T}
+    ld = (th.info::PL_thread_info{T}).thread_data::PL_local_data{T}     # PL_local_data_t *ld = th->info->thread_data;
+    TLD_set_LD(ld)                                  # TLD_set_LD(ld);
+    set_system_thread_id(ld.thread_info)            # ld->thread.info->tid = pthread_self(); has_tid = true; set_system_thread_id(...)
+    return ld
+end
+
+# PORT: pl-thread.c suspend_interactor
+# (pl-thread.c:4281-4290 at the pin)
+"Leave the engine of the handle `th`, if it still has one, and make `me` the calling task's current engine again; returns `me` (pl-thread.c)."
+function suspend_interactor(
+    me::Union{Nothing, AbstractLocalData}, th::thread_handle
+)::Union{Nothing, AbstractLocalData}
+    info = th.info
+    if info !== nothing
+        detach_engine!(info.thread_data::PL_local_data)         # detach_engine(th->info->thread_data)
+    end
+    TLD_set_LD(me)                                  # TLD_set_LD(me);
+    return me
+end
+
+# PORT: pl-thread.c PL_create_engine
+# (pl-thread.c:7118-7132 at the pin)
+# DIVERGES: the main engine `ldmain` is an argument (`PL_thread_attach_engine`'s source of the copied state); the result is the engine's local data
+# or `nothing` (NULL). `PL_set_engine` answers `(code, old)`.
+"Make a new engine and leave the calling task attached to the engine it had; `nothing` when none can be made (pl-thread.c)."
+function PL_create_engine(
+    ldmain::PL_local_data{T}, attributes::Union{Nothing, PL_thread_attr}=nothing
+)::Union{Nothing, PL_local_data{T}} where {T}
+    _, current = PL_set_engine(nothing)             # PL_set_engine(NULL, &current);
+    e = nothing
+    if PL_thread_attach_engine(ldmain, attributes) >= 0
+        e = PL_current_engine()                     # e = PL_current_engine();
+    end
+    PL_set_engine(current)                          # PL_set_engine(current, NULL);
+    return e isa PL_local_data{T} ? e : nothing
+end
+
+# PORT: pl-thread.c PL_destroy_engine
+# (pl-thread.c:7134-7155 at the pin)
+# DIVERGES: `ldmain` is not an argument: `PL_ENGINE_MAIN` as `e` answers false (`PL_set_engine` cannot name the main engine without it).
+"Destroy the engine `e`: attach to it, let go of it as `PL_thread_destroy_engine` does, and attach again to the engine the task had (pl-thread.c)."
+function PL_destroy_engine(
+    e::Union{Nothing, AbstractLocalData, PL_engine_special}
+)::Bool
+    if e === PL_current_engine()
+        return PL_thread_destroy_engine()           # rc = PL_thread_destroy_engine();
+    end
+    code, current = PL_set_engine(e)                # if ( PL_set_engine(e, &current) == PL_ENGINE_SET )
+    if code == PL_ENGINE_SET
+        rc = PL_thread_destroy_engine()
+        PL_set_engine(current)                      # PL_set_engine(current, NULL);
+        return rc
+    end
+    return false
+end
+
+# ORIGINAL: `unalias_thread` over a handle (the form upstream has; the record form above is this line's): the alias `th.alias` leaves the
+# thread table and the handle.
+"Remove the alias of the handle `th` from the thread table (pl-thread.c `unalias_thread`, over the handle)."
+function _unalias_handle!(gd::PL_global_data, th::thread_handle)::Nothing
+    name = th.alias
+    if name !== nothing
+        if pop!(gd.thread.thread_table, sym_key(name), 0) != 0      # deleteHTable(threadTable, th->alias)
+            th.alias = nothing                      # th->alias = NULL_ATOM;
+        end
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c destroy_interactor
+# (pl-thread.c:4179-4206 at the pin)
+# DIVERGES: see (2) of the block: the alias is copied from the record to the handle before the engine goes and `th.info` is cleared here. The query
+# is closed in the engine's own local data (`PL_set_engine` to it and back). `PL_erase` of the package is the garbage collector's; the mutex is a
+# `ReentrantLock` (`simpleMutexUnlock`, `simpleMutexDelete`: unlock, then drop it); the `O_PLMT` branch only.
+"End the interactor `th`: its query is closed, its engine destroyed, its package and mutex dropped and its alias removed (pl-thread.c)."
+function destroy_interactor!(
+    gd::PL_global_data{T}, th::thread_handle{T}, gc::Bool, unlock::Bool
+)::Nothing where {T}
+    if th.interactor_query != 0
+        eld = _handle_engine(th)::PL_local_data{T}
+        _, me = PL_set_engine(eld)                  # PL_set_engine(th->info->thread_data, &me);
+        PL_close_query(eld, th.interactor_query)    # PL_close_query(th->interactor.query);
+        PL_set_engine(me)                           # PL_set_engine(me, NULL);
+        th.interactor_query = 0
+    end
+    info = th.info
+    if info !== nothing
+        th.alias === nothing && (th.alias = info.alias)     # DIVERGES (2)
+        PL_destroy_engine(info.thread_data)         # PL_destroy_engine(th->info->thread_data);
+        gd.thread.engines_finished += 1             # ATOMIC_INC(&GD->statistics.engines_finished);
+        th.info = nothing                           # assert(th->info == NULL || gc): free_thread_info does it upstream
+    end
+    th.interactor_package = nothing                 # PL_erase(th->interactor.package); th->interactor.package = 0;
+    th.flags &= ~(TH_INTERACTOR_NOMORE | TH_INTERACTOR_DONE)    # clear(th, (TH_INTERACTOR_NOMORE|TH_INTERACTOR_DONE));
+    mutex = th.interactor_mutex
+    if unlock && mutex !== nothing
+        Base.unlock(mutex)                          # simpleMutexUnlock(th->interactor.mutex); (`engine_destroy` locked it)
+    end
+    th.interactor_mutex = nothing                   # simpleMutexDelete(th->interactor.mutex); th->interactor.mutex = NULL;
+    _unalias_handle!(gd, th)                        # unalias_thread(th);
+    return nothing
+end
+
+# PORT: pl-thread.c done_interactor
+# (pl-thread.c:4216-4230 at the pin)
+# DIVERGES: see (2) of the block. The asserts of the `#ifndef NDEBUG` branch are `@assert`s over the engine's record.
+"The engine of the handle `th` computed its last result: destroy the engine, keep the handle and its alias valid for the last `engine_next/2` (pl-thread.c)."
+function done_interactor!(gd::PL_global_data{T}, th::thread_handle{T})::Nothing where {T}
+    info = th.info::PL_thread_info{T}
+    @assert info.open_count == 1                    # assert(e->thread.info->open_count == 1);
+    @assert info.thread_data === PL_current_engine()    # assert(e == LD);
+    th.flags |= TH_INTERACTOR_DONE                  # set(th, TH_INTERACTOR_DONE);
+    th.alias === nothing && (th.alias = info.alias) # DIVERGES (2)
+    PL_thread_destroy_engine()                      # PL_thread_destroy_engine();
+    gd.thread.engines_finished += 1                 # ATOMIC_INC(&GD->statistics.engines_finished);
+    th.info = nothing                               # assert(th->info == NULL): free_thread_info does it upstream
+    return nothing
+end
+
+# PORT: pl-thread.c copy_debug_mode
+# (pl-thread.c:4252-4264 at the pin)
+# DIVERGES: the engine's local data is an argument of `debugmode` and `tracemode` (upstream: `WITH_LD(to)`).
+"Give the engine `to` the debug mode and the trace mode of the engine `from` (pl-thread.c)."
+function copy_debug_mode!(to::PL_local_data{T}, from::PL_local_data{T})::Nothing where {T}
+    if to.debugstatus_debugging != from.debugstatus_debugging
+        debugmode(to, from.debugstatus_debugging, nothing, UInt32(0))   # debugmode(to, from->_debugstatus.debugging, NULL, 0)
+    end
+    if to.debugstatus_tracing != from.debugstatus_tracing
+        tracemode(to, from.debugstatus_tracing, nothing)                # tracemode(from->_debugstatus.tracing, NULL)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c attachConsole
+# (pl-thread.c:7026-7040 at the pin)
+# DIVERGES: the database and the local data are arguments; `PL_predicate("attach_console", 0, "user")` is `lookupProcedure` in module `user`
+# (it makes the procedure when there is none, as `PL_predicate` does).
+"Call `user:attach_console/0` without debugging in a foreign frame that is discarded after; its answer (pl-thread.c)."
+function attachConsole(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where {T}
+    fid = PL_open_foreign_frame(ld)                 # fid_t fid = PL_open_foreign_frame();
+    pred = lookupProcedure(mk_sym(T, :attach_console), 0, MODULE_user(gd))
+    rval = PL_call_predicate(gd, ld, nothing, PL_Q_NODEBUG, pred, 0)    # PL_call_predicate(NULL, PL_Q_NODEBUG, pred, 0)
+    PL_discard_foreign_frame(ld, fid)               # PL_discard_foreign_frame(fid);
+    return rval
 end
 
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
