@@ -3389,6 +3389,26 @@ function PL_query_data(ld::PL_local_data, qid::Int, offset::Integer)
     return nothing
 end
 
+# PORT: pl-wam.c dbg_except_start_tracer
+# DIVERGES: the `DEBUG(MSG_STACK_OVERFLOW, ...)` line is left out (no debug-message switch); `LD->critical` is `ld.critical`
+# (`startCritical`/`endCritical` would also test pending signals: upstream only counts, so the field is). `trace_if_space`
+# is src/pl-trace.jl's. NOT CALLED YET: its caller is the debugger's `b_throw_unwind_debug` (pl-vmi.c:5196, DBG1).
+"Before the tracer shows an uncaught exception: collect and trim, and start the tracer when there is room; true when it started (pl-wam.c)."
+function dbg_except_start_tracer(ld::PL_local_data{T})::Bool where {T}
+    exceptionUnwindGC(ld)
+    if trace_if_space(ld)
+        ld.critical += 1                                # LD->critical++; do not handle signals
+        trimStacks!(ld, false)
+        if !printMessage(ld, :error, ld.exception_term)
+            println(stderr, "Failed to print exception message")   # Sdprintf(...)
+        end
+        ld.critical -= 1
+        return true
+    end
+
+    return false
+end
+
 # PORT: pl-wam.c dbg_except_discard_frame
 # DIVERGES: `LD->environment` is `ld.environment_frame` (a frame index); the frames never move, so upstream's reason for re-reading it
 # (a GC or stack shift during the discard) does not arise, and it is re-read all the same. The debugger's `B_THROW` arm
@@ -3549,6 +3569,138 @@ function print_unhandled_exception(ld::PL_local_data{T}, qid::Int, ex::term_t)::
     end
 
     return printMessage(ld, :error, _message_term(ld, :unhandled_exception, ex))
+end
+
+# PORT: pl-wam.c isCaughtInOuterQuery
+# DIVERGES: frames are INDICES, so the result is the catching frame's index (upstream's `consTermRef(fr)`), `-1` for "caught in
+# C" (upstream's `(term_t)-1`) and 0 for none; a frame arrives by index, never re-read through `valTermRef` (the frames do
+# not move). The catcher and the ball are compared by location (`can_unify_cells`, as `findCatcher`'s unification); `qid` is
+# the query that threw. No caller yet but `exception_hook` (below), itself not called by `b_throw` (see there).
+"The frame running catch/3 in an outer query whose catcher unifies with `ball`, `-1` when the exception is caught by C code, else 0 (pl-wam.c)."
+function isCaughtInOuterQuery(ld::PL_local_data{T}, qid::Int, ball::term_t)::Int where {T}
+    catch3 = _query_gd(ld).procedures_catch3.definition
+    qf = QueryFromQid(ld, qid)
+
+    while qf != 0 && (ld.queries[qf].flags & PL_Q_PASS_EXCEPTION) != 0
+        fr = ld.queries[qf].saved_environment
+        fr == 0 && break                                # if ( !fr ) break;
+
+        while fr != 0
+            f = ld.frames[fr]
+            if f.predicate === catch3
+                catcher = argFrameP(f.base, 1)          # Word catcher = argFrameP(fr, 1); deRef(catcher)
+                k, w, _ = _deref_loc(ld, -(catcher + 1))
+                if !(k == DU_WORD && w == ATOM_garbage_collected) &&
+                    can_unify_cells(ld, -(catcher + 1), -(ball + 1), 0)     # may shift
+                    return fr
+                end
+            end
+
+            if f.parent != 0                            # if ( fr->parent ) fr = fr->parent;
+                fr = f.parent
+            else
+                qf = queryOfFrame(ld, fr)               # else qf = queryOfFrame(fr); break;
+                break
+            end
+        end
+    end
+
+    if qf != 0 && (ld.queries[qf].flags & (PL_Q_CATCH_EXCEPTION | PL_Q_PASS_EXCEPTION)) != 0
+        return -1
+    end
+    return 0
+end
+
+# PORT: pl-wam.c exception_hook
+# DIVERGES: `fr` and `catchfr_ref` are frame INDICES (0 for none, -1 for "caught in C"); `PROCEDURE_exception_hook5` is looked up
+# each call (`prolog:prolog_exception_hook/5`, pl-ext.c:383), upstream caches it; `LD->exception.in_hook` and `fr_rewritten` are
+# `ld.exception_in_hook` and `ld.exception_fr_rewritten`; `wstate.flags |= ...` makes a new immutable `wakeup_state`; `debugstatus`
+# is the `debugstatus_*` fields. `PL_warning` is `PL_warningX`. NOT CALLED YET: `b_throw` runs its rewrite loop through this only
+# once the debugger's throw path (`b_throw_debug`, DBG1) is ported, so no exception is rewritten by a user hook yet. UNVERIFIED:
+# nothing here was run.
+"Run `prolog:prolog_exception_hook/5` for the exception pending; true when it raised a (rewritten) exception to use instead (pl-wam.c)."
+function exception_hook(
+    ld::PL_local_data{T}, pqid::Int, fr::Int, catchfr_ref::Int
+)::Bool where {T}
+    gd = _query_gd(ld)
+    proc = lookupProcedure(
+        mk_sym(T, :prolog_exception_hook), 5, lookupModule(gd, mk_sym(T, :prolog))
+    )                                                   # PROCEDURE_exception_hook5
+
+    if proc.definition.impl_clauses.first_clause !== nothing
+        if !ld.exception_in_hook
+            ld.exception_in_hook = true
+            wstate = saveWakeup(ld, true)
+            wstate === nothing && return false          # if ( !saveWakeup(&wstate, true) ) return false;
+
+            av = PL_new_term_refs(ld, 5)
+            PL_put_term(ld, av + 0, ld.exception_bin)
+            PL_put_frame(ld, av + 2, fr)
+
+            rc = false
+            if catchfr_ref == 0
+                catchfr_ref = isCaughtInOuterQuery(ld, pqid, ld.exception_bin)
+            end
+            skip = false
+            if catchfr_ref == -1
+                PL_put_atom(ld, av + 3, mk_sym(T, :C))  # PL_put_atom_chars(av+3, "C")
+            elseif catchfr_ref != 0 && catchfr_ref == ld.exception_fr_rewritten
+                skip = true                             # Already rewritting exception for frame (rc = false; goto done)
+            elseif catchfr_ref != 0
+                PL_put_frame(ld, av + 3, parentFrame(ld, catchfr_ref))
+                ld.exception_fr_rewritten = catchfr_ref
+            else
+                PL_put_frame(ld, av + 3, 0)             # puts 'none'
+            end
+
+            if !skip
+                PL_put_bool(ld, av + 4, ld.debugstatus_debugging)
+
+                startCritical(ld)
+                qid = PL_open_query(
+                    gd, ld, MODULE_user(gd), PL_Q_NODEBUG | PL_Q_CATCH_EXCEPTION, proc, av
+                )
+                rc = PL_next_solution(gd, ld, qid) != 0
+                rc = endCritical(ld) && rc
+                debug = ld.debugstatus_debugging
+                trace = ld.debugstatus_tracing
+                ex = 0
+                if rc                                   # pass user setting trace/debug
+                    PL_cut_query(ld, qid)
+                    debug && (ld.debugstatus_debugging = debug)
+                    trace && (ld.debugstatus_tracing = true)
+                    PL_is_variable(ld, av + 1) || (ex = av + 1)
+                else
+                    ex = PL_exception(ld, qid)
+                    if ex != 0
+                        PL_put_term(ld, av + 1, ex)
+                        ex = av + 1
+                    end
+                    PL_cut_query(ld, qid)
+                end
+
+                if ex != 0 &&
+                    (ld.exception_term == 0 || !PL_same_term(ld, ex, ld.exception_term))
+                    PL_raise_exception(ld, ex)          # copy term again
+                    wstate = wakeup_state(
+                        wstate.fid, wstate.outofstack, wstate.flags | WAKEUP_STATE_SKIP_EXCEPTION
+                    )
+                    rc = true                           # handled
+                else
+                    rc = false
+                end
+            end
+
+            restoreWakeup(ld, wstate)                   # done:
+            ld.exception_in_hook = false
+
+            return rc
+        else
+            PL_warningX(gd, ld, "Recursive exception in prolog:prolog_exception_hook/5")
+        end
+    end
+
+    return false
 end
 
 # PORT: pl-wam.c PL_next_solution

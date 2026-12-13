@@ -2204,6 +2204,9 @@ function _manifest_index(T)
         (LK.unify_gl, Tuple{LD, Int, Int, Bool}, false),
         (LK.put_call_goal, Tuple{LD, Int, LK.Procedure{T}}, false),
         (LK.grow_trail_ptr, Tuple{LD, Int}, false),
+        (LK.isCaughtInOuterQuery, Tuple{LD, Int, Int}, false),
+        (LK.exception_hook, Tuple{LD, Int, Int, Int}, false),
+        (LK.dbg_except_start_tracer, Tuple{LD}, false),
         (LK.queryOfFrame, Tuple{LD, Int}, true), (LK.parentFrame, Tuple{LD, Int}, true),
         (LK.setLTop!, Tuple{LD, Int}, true),
         # (L1c: a store may copy a compound onto the stack — the cold import allocates)
@@ -3744,6 +3747,8 @@ function _manifest_index(T)
         (LK.debugmode, Tuple{LD, Bool, Base.RefValue{Bool}, UInt32}, false),
         (LK.tracemode, Tuple{LD, Bool, Nothing}, false),
         (LK.tracemode, Tuple{LD, Bool, Base.RefValue{Bool}}, false),
+        (LK.have_space_for_debugging, Tuple{LD}, false),
+        (LK.trace_if_space, Tuple{LD}, false),
         (LK.setPrologRunMode!, Tuple{LD, UInt64}, false),
         (LK.clearPrologRunMode!, Tuple{LD, UInt64}, false),
         # BOOTPRED3 — '$memberchk'/3 (src/pl-list.jl), '$inc_message_count'/1 (src/pl-error.jl), '$notrace'/2 and
