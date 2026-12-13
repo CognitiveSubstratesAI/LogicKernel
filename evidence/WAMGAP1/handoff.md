@@ -72,3 +72,33 @@ Read first: pl-wam.c:1105-1536 (put_vm_call, callBreakHook), pl-vmi.c D_BREAK an
 - DIVERGENCE CHECKLIST (pinned with the C's answer in `# C:` comments): unify_gl's unbound-variable branch makes no binding and no trail entry (C: LTrail); PL_set/query_data errors THROW (C returns NULL); data values are Julia values, `nothing` = NULL; grow_trail_ptr never lacks trail room.
 - D-0164 term-scan grep: the file names `unwind(abort)` / the "abort" ball (legitimate Prolog name) in print_unhandled_exception rows: waiver ask needed for the word `cancel`; "fault"/"section"/"MEMORY-FAULT SIGNAL" not written.
 - Lane: nothing pushed, nothing run, no daemon used.
+
+## WAMGAP2 STATE (edit-only; nothing loaded, run or pushed; branch wip/wamgap1)
+Commits after 8ef72f0dc: 0ddfbac9e (code piece 2a), f3cc42520 (cost rows + `_wp_run` doc), 68fc3a1a2 (tools/mutants/WAMGAP1.py).
+- WRITTEN (0ddfbac9e), each with `# PORT:` and `# DIVERGES:`, manifest rows added (all allocation-free false):
+  `isCaughtInOuterQuery(ld, qid, ball)` (pl-wam.jl, after print_unhandled_exception; frame INDEX result, -1 = caught in C, 0 none),
+  `exception_hook(ld, pqid, fr, catchfr_ref)` (frames are indices; `prolog:prolog_exception_hook/5` looked up each call, as pl-ext.c:383),
+  `dbg_except_start_tracer(ld)` (after exceptionUnwindGC's neighbour dbg_except_discard_frame), and in pl-trace.jl `have_space_for_debugging(ld)`,
+  `trace_if_space(ld)` (before `debugmode`). New `PL_local_data` fields `exception_in_hook::Bool`, `exception_fr_rewritten::Int` after
+  `exception_processing` (pl-global.jl, positional constructor edited: a changed struct restarts the warm daemon). None has a caller: `b_throw`'s
+  rewrite loop and the debugger's `b_throw_unwind_debug` (DBG1) are the callers and are NOT wired (the existing comments in b_throw/b_throw_debug
+  stay true).
+- STILL TO WRITE (next agent, piece 2b): `put_vm_call` (pl-wam.c:1112-~1385) and `callBreakHook` (:1405-~1536). Callees with no code yet on this
+  branch (searched by name in pl-wam/pl-vmi/pl-fli/pl-trace/pl-comp/pl-pro): `PL_put_choice` (twin of `PL_unify_choice`, pl-trace.jl:~55), `argvArithStack`,
+  `cmpFunctor`, the `break_action` BRK_* enum, `prolog:break_hook/7` lookup; both would have NO caller (the `D_BREAK` arm of the run loop is DBG's).
+  Write them against those names (a callee with no code yet gets written in the same piece, not stubbed) and note it. Design notes of "Piece 2" above stand.
+- UNVERIFIED in 0ddfbac9e (none loaded): `proc.definition.impl_clauses.first_clause !== nothing` (the field is `Union{Nothing, ClauseRef}`, as
+  pl-wam.jl:771 casts it); `_deref_loc(ld, -(catcher + 1))` for a frame argument position given as a term_t (as findCatcher's `PL_unify(ld, catcher, ex)`);
+  `can_unify_cells(ld, l1, l2, 0)` argument forms; `PL_put_frame(ld, av + 2, fr)` asserts `0 <= base < lTop`; `PL_next_solution(gd, ld, qid) != 0` for the
+  non-`PL_Q_EXT_STATUS` result; `ATOM_garbage_collected` visible from pl-wam.jl (defined in pl-gcwalk.jl: check include order); `lookupModule(gd, mk_sym(T, :prolog))`
+  as pl-fli.jl:2644 uses it; `_used_stack` is in pl-prims.jl (loaded before pl-trace.jl? check); blue format (`warm.sh fmt`) of the long comment lines.
+- MUTANTS: tools/mutants/WAMGAP1.py, 32 rows (QD 7, PV 2, UG 4, PC 6, GT 4, PU 9), every `old` counted once by `python3 -I`, ids unique, `python3 -I tools/mutate_ci.py plan` exit 0, count=32.
+  TARGETS = test_wamgap1_swipl.jl, test_halt_swipl.jl, test_thread_exit_swipl.jl (handles_unwind's callers: src/pl-pro.jl:195, src/pl-thread.jl:371),
+  test_exception.jl and foreign/test_query.jl (both run PL_open_query; hits of `PL_open_query` by single-file grep: 2 and 5). test_top1_pro.jl and
+  test_exceptions_swipl.jl: no `PL_open_query`/`handles_unwind`/flag reference in the first (count 0), the second gave an empty count (file name unchecked); left out, to be re-read by the next agent.
+  EQUIVALENT rows: none declared. Watch: GT2 survives unless the collection inside `ensureGlobalSpace` moves the cell (the test's GC row runs first for it).
+  No mutant for the 0ddfbac9e functions (no caller, no test). NOT in the list because the code is missing: `ALLOW_GC` -> no-GC mutant.
+- COSTS: `core_lang/test_wamgap1_swipl.jl<TAB>3.0` inserted after `test_walks_cells.jl` in test/pkgtest_costs.tsv and test/unit_costs.tsv. `_wp_run` doc now says `running`.
+- PUSH-TIME ASK: the D-0164 grep (`cancel`) hits the test file (Prolog ball `unwind(abort)`, `EXCEPT_ABORT`) and src/pl-wam.jl comments (`cancelProlog`): a waiver is needed.
+  Commit hook note: the absence-claim hook scans the commit COMMAND text too: write "no code yet" and never quote its trigger phrases in a command.
+- Lane: nothing pushed, no daemon used, no julia run.
