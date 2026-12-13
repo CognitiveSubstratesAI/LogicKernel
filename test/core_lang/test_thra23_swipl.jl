@@ -304,8 +304,11 @@ end
     # someone joins already: the joiner is kept, the record is freed
     ig = _dead_info!(gd)
     ig.joining_by = 5
+    not_waited = Ref(false)
+    ig.task = @async (sleep(0.05); not_waited[] = true)
     LK.discard_thread(gd, LK.create_thread_handle(gd, ig))
     @test ig.joining_by == 5
+    @test !not_waited[]                                         # a thread someone else joins is not waited for here
     @test ig.status == LK.PL_THREAD_UNUSED && ts.infos[ig.pl_tid] === nothing
     # a task that ends later is waited for (pthread_join)
     ih = _dead_info!(gd)
