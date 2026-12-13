@@ -5264,6 +5264,137 @@ function wait_filter_satisfied(ld::PL_local_data{T})::Bool where {T}
     return signalled
 end
 
+# PORT: pl-thread.c signal_waiting_thread
+# (pl-thread.c:6552-6612 at the pin)
+# DIVERGES: `gd` is an argument (the module of a predicate channel is `gd.modules[def.module_]`); the DEBUG output is left out; the `default:
+# assert(0)` arms are `error`s; the `ld` of a chain cell is held as an `AbstractLocalData` and asserted here.
+"Mark the channels of the thread `ld` that the channel `wch` of a change hits as signalled; the number hit (pl-thread.c `signal_waiting_thread`)."
+function signal_waiting_thread(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, wch::thread_wait_channel{T}
+)::Int where {T}
+    done = 0
+    twf = ld.thread_waiting_for
+
+    if twf !== nothing && !twf.signalled && ld.transaction.generation == 0
+        if wch.type == TWF_PREDICATE || wch.type == TWF_MODULE
+            def = nothing
+            m = nothing
+            if wch.type == TWF_PREDICATE
+                def = wch.obj::definition{T}
+                m = gd.modules[def.module_]
+            else
+                m = wch.obj::module_t{T}
+            end
+
+            for ch in twf.channels
+                if ch.type == TWF_DB
+                    ch.signalled = true
+                    done += 1
+                elseif ch.type == TWF_MODULE
+                    if ch.obj === m
+                        ch.signalled = true
+                        done += 1
+                    end
+                elseif ch.type == TWF_PREDICATE
+                    if ch.obj === def && (ch.flags & wch.flags) != 0
+                        ch.signalled = true
+                        done += 1
+                    end
+                else
+                    error("signal_waiting_thread: unknown channel type")    # default: assert(0)
+                end
+            end
+        else
+            error("signal_waiting_thread: unused channel type")             # assert(0); not yet used
+        end
+
+        done != 0 && (twf.signalled = true)
+    end
+
+    return done
+end
+
+# PORT: pl-thread.c updating
+# (pl-thread.c:6622-6634 at the pin)
+"Is this thread inside `thread_update/2` of the module `m`? (pl-thread.c `updating`)"
+function updating(ld::PL_local_data{T}, m::module_t{T})::Bool where {T}
+    twf = ld.thread_waiting_for
+    if twf !== nothing
+        mc = twf.updating
+        while mc !== nothing
+            mc.module_ === m && return true
+            mc = mc.prev
+        end
+    end
+    return false
+end
+
+# PORT: pl-thread.c signal_waiting_threads
+# (pl-thread.c:6637-6659 at the pin)
+# DIVERGES: the lock is released in a `finally` (upstream has no unwind); `m.wait` is made by the callers (`wakeupThreads*` test it first).
+"Signal the threads waiting on `m` that `wch` changed, and wake them; the number signalled (pl-thread.c `signal_waiting_threads`)."
+function signal_waiting_threads(
+    ld::PL_local_data{T}, m::module_t{T}, wch::thread_wait_channel{T}
+)::Int where {T}
+    gd = _query_gd(ld)
+    twf = ld.thread_waiting_for
+    lock_ = twf === nothing || twf.registered === nothing
+
+    updating(ld, m) && return 0
+    wa = m.wait::thread_wait_area
+    done = 0
+    lock_ && lock(wa.mutex)
+    try
+        c = wa.w_head
+        while c !== nothing
+            done += signal_waiting_thread(gd, c.ld::PL_local_data{T}, wch)
+            c = c.next
+        end
+        done != 0 && cv_broadcast(wa.cond)
+    finally
+        lock_ && unlock(wa.mutex)
+    end
+    return done
+end
+
+# PORT: pl-thread.h wakeupThreadsModule
+# (pl-thread.h:489-500 at the pin; a macro there)
+# DIVERGES: a function of the thread's local data `ld` (the macro reaches LD through `signal_waiting_threads`). Its caller on the producer side
+# (src/pl-proc.jl `setLastModifiedPredicate!`) does not call it yet: OWED, see evidence/THR-A26/handoff.md.
+"Wake the threads waiting on the module `m` when there are any (pl-thread.h `wakeupThreadsModule`)."
+function wakeupThreadsModule(
+    ld::PL_local_data{T}, m::module_t{T}, wflags::UInt32=UInt32(0)
+)::Nothing where {T}
+    wa = m.wait
+    if wa !== nothing && wa.w_head !== nothing
+        wch = thread_wait_channel{T}()
+        wch.type = TWF_MODULE
+        wch.obj = m
+        wch.flags = wflags
+        signal_waiting_threads(ld, m, wch)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.h wakeupThreads
+# (pl-thread.h:477-487 at the pin; a macro there)
+# DIVERGES: as `wakeupThreadsModule`; the module of `def` is `gd.modules[def.module_]`.
+"Wake the threads waiting on the predicate `def` or its module when there are any (pl-thread.h `wakeupThreads`)."
+function wakeupThreads(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::definition{T}, wflags::UInt32
+)::Nothing where {T}
+    m = gd.modules[def.module_]
+    wa = m.wait
+    if wa !== nothing && wa.w_head !== nothing
+        wch = thread_wait_channel{T}()
+        wch.type = TWF_PREDICATE
+        wch.obj = def
+        wch.flags = wflags
+        signal_waiting_threads(ld, m, wch)
+    end
+    return nothing
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
