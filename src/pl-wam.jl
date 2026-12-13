@@ -577,6 +577,33 @@ end
     return nothing
 end
 
+# ── yield debug ──────────────────────────────────────────────────────────────────────────────────
+# PORT: pl-wam.c YIELD_TERM_FOREIGN
+"`yield_term` of a query frame that yielded in `PL_yield_address()` (pl-wam.c: `(term_t)-1`)."
+const YIELD_TERM_FOREIGN = -1
+# PORT: pl-wam.c YIELD_TERM_DEBUG
+"`yield_term` of a query frame that yielded for the debugger (pl-wam.c: `(term_t)-2`)."
+const YIELD_TERM_DEBUG = -2
+
+# PORT: pl-wam.c debug_yield
+# DIVERGES: `ld` is an argument; `qf->yield.wstate` and `qf->yield.term` are the pool record's `yield_wstate` and `yield_term`, and
+# `LD->trace.yield.port` is `ld.trace_yield_port` (SMALLGAP5). `saveWakeup` returns `nothing` where upstream's returns false (no
+# space for the foreign frame); upstream ignores that result and keeps `state.fid` 0 with the flags 0 and `outofstack` set, which is
+# the state built here. Nothing calls it yet: its callers are the debugger's VM helpers (pl-vmi.c `debug_call_continue` and the
+# four others of the `PL_TRACE_ACTION_YIELD` switch), and no query of the kernel opens with `PL_Q_ALLOW_YIELD`.
+"Set the state of the debugger aside for a yield at `port`; the status `PL_next_solution` returns (pl-wam.c)."
+function debug_yield(ld::PL_local_data{T}, port::Integer)::Int where {T}
+    qf = ld.queries[ld.query]                       # QueryFrame qf = LD->query
+
+    ld.trace_yield_port = Int(port)                 # LD->trace.yield.port = port (a `short`: the port masks are `UInt16`)
+    st = saveWakeup(ld, true)                       # saveWakeup(&qf->yield.wstate, true)
+    qf.yield_wstate =
+        st === nothing ? wakeup_state(0, _stack_code(ld.outofstack), UInt32(0)) : st
+    qf.yield_term = YIELD_TERM_DEBUG                # qf->yield.term = YIELD_TERM_DEBUG
+
+    return PL_S_YIELD_DEBUG
+end
+
 # ── last-call arguments ─────────────────────────────────────────────────────────────────────────
 # PORT: pl-wam.c copyFrameArguments
 # DIVERGES: the frames are given by their base positions: upstream's caller passes `lTop` cast to a
@@ -3290,6 +3317,7 @@ function PL_open_query(
     fill!(q.data, nothing)                      # a fresh queryRef: `data[]` is user data, none yet
     q.exception = 0
     q.yield_term = 0                            # qf->yield.term = 0
+    q.yield_wstate = wakeup_state(0, UInt8(0), UInt32(0))   # qf->yield.wstate.fid = 0
     q.registers_fr = 0                          # invalid
     q.next_environment = 0                      # see D_BREAK
     # fill frame arguments
@@ -3546,6 +3574,21 @@ function dbg_except_discard_frame(ld::PL_local_data)::Nothing
         discardFrame(ld, ld.environment_frame)
     end
     return nothing
+end
+
+# PORT: pl-wam.c is_yieled_exception
+# DIVERGES: `ld` is an argument; `LD->query->yield.wstate` is the current query's pool record's `yield_wstate`, and the saved ball's
+# term reference is `wakeup_state_exception`'s (src/pl-attvar.jl, SMALLGAP3). No caller yet (the resume branch of
+# `PL_next_solution` for `YIELD_TERM_DEBUG`, pl-wam.c:3884, has no code yet).
+"Whether the exception `ex` is the one that `debug_yield` set aside, at the exception port (pl-wam.c)."
+function is_yieled_exception(ld::PL_local_data{T}, ex::term_t)::Bool where {T}
+    if ld.trace_yield_port == EXCEPTION_PORT        # if ( LD->trace.yield.port == EXCEPTION_PORT )
+        yielded = wakeup_state_exception(ld, ld.queries[ld.query].yield_wstate)
+
+        return yielded != 0 && PL_same_term(ld, yielded, ex)    # return yielded && PL_same_term(yielded, ex)
+    end
+
+    return false
 end
 
 # ── the break hook's helpers (pl-wam.c: protect_var, unify_gl, put_call_goal) ───────────────────────────────────────

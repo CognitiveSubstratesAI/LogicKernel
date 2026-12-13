@@ -968,6 +968,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     slow_unify::Bool                                            # slow_unify: do not use inline unification (updateAlerted; VMIC1)
     depth_info_limit::Int                                       # depth_info.limit (P3): DEPTH_NO_LIMIT when none
     depth_info_reached::Int                                     # depth_info.reached
+    trace_yield_port::Int                                       # trace.yield.port: the port `debug_yield` yielded at (NO_PORT: 0)
     inference_limit_limit::Int                                  # inference_limit.limit (LD, P3): INFERENCE_NO_LIMIT when none
     tmp_h::Int                                                  # tmp.h: the first of TMP_PTR_SIZE consecutive references
     tmp_top::Int                                                # tmp.top
@@ -1126,6 +1127,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         # slow_unify: `updateAlerted`'s value for the copied flag mask and occurs_check false (pl-thread.c:7002 runs it on a new engine)
         (gd.prolog_flag.mask & prologFlagMask(PLFLAG_VMI_BUILTIN)) == 0,
         DEPTH_NO_LIMIT, 0,                      # depth_info: limit (pl-setup.c: DEPTH_NO_LIMIT), reached
+        0,                                      # trace.yield.port: NO_PORT
         INFERENCE_NO_LIMIT,                     # inference_limit.limit (pl-setup.c: INFERENCE_NO_LIMIT)
         0, 0, 0,                                # tmp: set by emptyStacks!
         false, false, 0,                        # exception.processing, in_hook, fr_rewritten

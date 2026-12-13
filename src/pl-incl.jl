@@ -2325,9 +2325,9 @@ foreign_state_pool{S}() where {S} = foreign_state_pool{S}(S[], Int[], 0)
 # `exception` a term reference, `foreign_frame` a foreign-frame handle. `aSave` is the argument
 # stack's height. `registers.pc`
 # is a `Code`. `yield.term` is `yield_term`, a term reference (0 = none; an engine's I_YIELD sets it,
-# TH1). Not kept, but counted in `SIZEOF_QUERYFRAME`: the depth limit (`O_LIMIT_DEPTH`; no
-# depth limit), `yield.wstate` (the debugger's yield, left out; the foreign-yield sentinels
-# `YIELD_TERM_FOREIGN` and `YIELD_TERM_DEBUG` are left out too), `debugSave` and `flags_saved` (the debugger and
+# TH1; the foreign-yield sentinels `YIELD_TERM_FOREIGN` and `YIELD_TERM_DEBUG` are constants of src/pl-wam.jl) and
+# `yield.wstate` is `yield_wstate` (SMALLGAP5, the debugger's yield). Not kept, but counted in `SIZEOF_QUERYFRAME`: the depth limit
+# (`O_LIMIT_DEPTH`; no depth limit), `debugSave` and `flags_saved` (the debugger and
 # the run-mode flags, not ported), `qid` (the query is identified by its position, decision 1).
 # `data` is the `data` array of upstream's `queryRef` (the qid's own record, made fresh by each `PL_open_query`): here the pool
 # record keeps it and `PL_open_query` clears it.
@@ -2356,6 +2356,7 @@ mutable struct queryFrame{T}
     saved_depth_reached::Int        # LD->depth_info.reached (P3)
     fndet_context::foreign_context{T}   # (the run loop's FNDET_CONTEXT; see foreign_context)
     data::Vector{Any}               # queryRef.data: user data, `PL_MAX_QUERY_DATA` slots (`PL_set_query_data`)
+    yield_wstate::wakeup_state      # yield.wstate: what the debugger's yield set aside (SMALLGAP5; `debug_yield`)
 end
 
 # PORT: pl-incl.h argFrameP
