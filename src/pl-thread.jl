@@ -2927,7 +2927,7 @@ function set_thread_class(
     return true
 end
 
-# PORT: pl-thread.c debug_thread_class as pl_debug_thread_class4_va
+# PORT: pl-thread.c $debug_thread_class as pl_debug_thread_class4_va
 # (PRED_IMPL("$debug_thread_class", 4, debug_thread_class, 0), pl-thread.c:3099-3140)
 # DIVERGES: the threads are those with local data (`_thread_ld`); `info->in_exit_hooks` is not kept (a thread that is in its exit
 # hooks is not counted); `acquire_ldata(info)` (which locks the thread's data) is `_thread_ld`. The predicate is NOT in
@@ -3533,7 +3533,7 @@ function GCthread(gd::PL_global_data)::Int
     return ts.gc_id
 end
 
-# PORT: pl-thread.c gc_wait as pl_gc_wait1_va
+# PORT: pl-thread.c $gc_wait as pl_gc_wait1_va
 # (PRED_IMPL("$gc_wait", 1, gc_wait, 0), pl-thread.c:7312-7336)
 # DIVERGES: `pthread_cond_wait` is `wait` on `gc_cond` (a task that waits is not interrupted by a signal); not in `PL_predicates_from_thread`.
 "`\$gc_wait(-Action)`: block until a collector request is pending; `Action` is the atom of the stop request (the quoted atom of that name), `garbage_collect_atoms` or `garbage_collect_clauses` (pl-thread.c)."
@@ -3567,7 +3567,7 @@ function pl_gc_wait1_va(
     end
 end
 
-# PORT: pl-thread.c gc_clear as pl_gc_clear1_va
+# PORT: pl-thread.c $gc_clear as pl_gc_clear1_va
 # (PRED_IMPL("$gc_clear", 1, gc_clear, 0), pl-thread.c:7338-7360); not in `PL_predicates_from_thread`.
 "`\$gc_clear(+Action)`: clear the request for `garbage_collect_atoms` or `garbage_collect_clauses` (pl-thread.c)."
 function pl_gc_clear1_va(
@@ -3594,7 +3594,7 @@ function pl_gc_clear1_va(
     return FTRUE
 end
 
-# PORT: pl-thread.c gc_stop as pl_gc_stop0_va
+# PORT: pl-thread.c $gc_stop as pl_gc_stop0_va
 # (PRED_IMPL("$gc_stop", 0, gc_stop, 0), pl-thread.c:7362-7370); not in `PL_predicates_from_thread`.
 "`\$gc_stop`: ask a running collector thread to stop; false when none runs (pl-thread.c)."
 function pl_gc_stop0_va(
@@ -4644,6 +4644,286 @@ function attachConsole(gd::PL_global_data{T}, ld::PL_local_data{T})::Bool where 
     rval = PL_call_predicate(gd, ld, nothing, PL_Q_NODEBUG, pred, 0)    # PL_call_predicate(NULL, PL_Q_NODEBUG, pred, 0)
     PL_discard_foreign_frame(ld, fid)               # PL_discard_foreign_frame(fid);
     return rval
+end
+
+# ── THR-A25: the PRED_IMPLs and helpers left, and the named refusals (pl-thread.c at swipl-devel 18168e62) ──
+# DIVERGES (for the block): (1) a function that needs a kernel piece this line does not have is written as a NAMED REFUSAL: it raises
+# `NotPortedError` (culprit `thread`, what = the function and its C line, step = the piece that is missing) and does nothing else. (2) Every
+# PRED_IMPL of this block is NOT in `PL_predicates_from_thread`; its marker names the PREDICATE (`$name`), as the progress tool reads it.
+
+# PORT: pl-thread.c is_pointer_like as _thread_is_pointer_like
+# (pl-thread.c:8761-8771 at the pin; a static inline copy of the one in pl-gc.c)
+# DIVERGES: the work is `is_pointer_like` of src/pl-gc.jl (a Julia reference has no alignment: only the NULL arm remains); this forwards.
+"Is `ptr` a non-NULL, pointer-aligned reference (pl-thread.c; the work is pl-gc.jl's `is_pointer_like`)?"
+_thread_is_pointer_like(ptr::Union{Nothing, Definition})::Bool = is_pointer_like(ptr)
+
+# PORT: pl-thread.c mutex_statistics
+# (PRED_IMPL("mutex_statistics", 0, mutex_statistics, 0), pl-thread.c:413-447; the O_CONTENTION_STATISTICS form, pl-mutex.h:143)
+# DIVERGES: the work is `mutex_statistics(gd, s::IO)`, the predicate writes it to `Scurout`. `SfprintfX("%-56Us %8ld")` is `rpad` of the
+# name (in characters) and `lpad` of the count; the `LOCKS:` column compares with the lock's own count (`_PL_mutexes[L_MUTEX]` is
+# `gd.mutexes[L_MUTEX + 1]`, whose count includes the lock this call holds).
+"Print the table of the counted mutexes that were locked, with their contention counts (pl-thread.c `mutex_statistics/0`)."
+function mutex_statistics(gd::PL_global_data, s::IO)::Bool
+    print(
+        s,
+        "Name                                                       locked collisions\n",
+        "----------------------------------------------------------------------------\n"
+    )
+    PL_LOCK(gd, L_MUTEX)
+    try
+        lmutex = gd.mutexes[L_MUTEX + 1]
+        for cm in gd.thread.mutexes                 # for(cm = GD->thread.mutexes; cm; cm = cm->next)
+            cm.count == 0 && continue
+            print(s, rpad(cm.name, 56), " ", lpad(string(cm.count), 8))
+            print(s, " ", lpad(string(cm.collisions), 8))
+            lc = (cm === lmutex ? 1 : 0)
+            if cm.lock_count > lc
+                print(s, " LOCKS: ", Int(cm.lock_count) - lc, "\n")
+            else
+                print(s, "\n")
+            end
+        end
+    finally
+        PL_UNLOCK(gd, L_MUTEX)
+    end
+    return true
+end
+
+# PORT: pl-thread.c mutex_statistics as pl_mutex_statistics0_va
+# DIVERGES: see `mutex_statistics`; not in `PL_predicates_from_thread`.
+"`mutex_statistics/0`: print the mutex statistics on the current output (pl-thread.c)."
+function pl_mutex_statistics0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    io = IOBuffer()
+    mutex_statistics(_query_gd(ld), io)
+    Sfputs(take!(io), Scurout(ld))
+    return FTRUE
+end
+
+# PORT: pl-thread.c free_prolog_thread
+# (pl-thread.c:872-877 at the pin: `freePrologThread(ld, false)`)
+# DIVERGES: NAMED REFUSAL. `freePrologThread` (exit hooks, `$thread_exit`, the queue, the completion status) is the work of the lines with
+# thread creation, not of this line (`free_thread_info` here does only the record).
+"The pthread-key destructor of a Prolog thread: refused, `freePrologThread` is not on this line (pl-thread.c)."
+function free_prolog_thread(gd::PL_global_data{T}, data::PL_local_data{T})::Nothing where {T}
+    throw(
+        NotPortedError{T}(
+            mk_sym(T, :thread), "free_prolog_thread (pl-thread.c:872)", "freePrologThread (thread creation)"
+        )
+    )
+end
+
+# PORT: pl-thread.c reinit_threads_after_fork
+# (pl-thread.c:910-962 at the pin, `#ifdef O_ATFORK`, "Not yet default")
+# DIVERGES: NAMED REFUSAL. It re-initialises every mutex and makes the forking thread thread 1; the kernel has no fork (`PL_cleanup_fork`
+# is a no-op) and no `will_exec` flag.
+"Restore the thread table in a forked child: refused, the kernel has no fork handling (pl-thread.c, O_ATFORK)."
+function reinit_threads_after_fork(gd::PL_global_data{T})::Nothing where {T}
+    throw(
+        NotPortedError{T}(
+            mk_sym(T, :thread), "reinit_threads_after_fork (pl-thread.c:910)", "fork handling (O_ATFORK)"
+        )
+    )
+end
+
+# PORT: pl-thread.c GCmain
+# (pl-thread.c:7187-7298 at the pin)
+# DIVERGES: NAMED REFUSAL. It attaches an engine in the new collector thread and runs `'$gc'/0` there until `$gc_stop`; the kernel has
+# the request word and the signals (`signalGCThread`, `$gc_wait`) but no collector thread (`start_gc_thread` here only sets state).
+"The collector thread's body: refused, no collector thread exists (pl-thread.c `GCmain`)."
+function GCmain(gd::PL_global_data{T})::Nothing where {T}
+    throw(
+        NotPortedError{T}(mk_sym(T, :thread), "GCmain (pl-thread.c:7187)", "the GC thread (attach + '\$gc'/0)")
+    )
+end
+
+# PORT: pl-thread.c close_procps_entry
+# (pl-thread.c:7600-7608 at the pin, `#ifndef PTHREAD_CPUCLOCKS`, `LINUX_PROCFS`)
+# DIVERGES: NAMED REFUSAL, with the next three and `SyncUserCPU`/`SyncSystemCPU`: the /proc cache of the thread CPU times is compiled only
+# where `PTHREAD_CPUCLOCKS` is not defined (cmake/Config.cmake:433 defines it on Linux); `ThreadCPUTime` reads the CPU clock.
+"Close a /proc entry of the CPU-time cache: refused, the cache is not built where `PTHREAD_CPUCLOCKS` is (pl-thread.c)."
+function close_procps_entry(gd::PL_global_data{T})::Nothing where {T}
+    throw(
+        NotPortedError{T}(mk_sym(T, :thread), "close_procps_entry (pl-thread.c:7600)", "the procps cache (no PTHREAD_CPUCLOCKS)")
+    )
+end
+
+# PORT: pl-thread.c reclaim_procps_entry
+# (pl-thread.c:7609-7632 at the pin; DIVERGES as `close_procps_entry`)
+"Reclaim the /proc entries of the CPU-time cache: refused (pl-thread.c)."
+function reclaim_procps_entry(gd::PL_global_data{T})::Nothing where {T}
+    throw(
+        NotPortedError{T}(mk_sym(T, :thread), "reclaim_procps_entry (pl-thread.c:7609)", "the procps cache (no PTHREAD_CPUCLOCKS)")
+    )
+end
+
+# PORT: pl-thread.c open_procps_entry
+# (pl-thread.c:7633-7662 at the pin; DIVERGES as `close_procps_entry`)
+"Open the /proc entry of a thread for the CPU-time cache: refused (pl-thread.c)."
+function open_procps_entry(gd::PL_global_data{T}, tid::Int)::Nothing where {T}
+    throw(
+        NotPortedError{T}(mk_sym(T, :thread), "open_procps_entry (pl-thread.c:7633)", "the procps cache (no PTHREAD_CPUCLOCKS)")
+    )
+end
+
+# PORT: pl-thread.c get_procps_entry
+# (pl-thread.c:7663-7745 at the pin; DIVERGES as `close_procps_entry`)
+"Find or open the /proc entry of thread `tid`: refused (pl-thread.c)."
+function get_procps_entry(gd::PL_global_data{T}, tid::Int)::Nothing where {T}
+    throw(
+        NotPortedError{T}(mk_sym(T, :thread), "get_procps_entry (pl-thread.c:7663)", "the procps cache (no PTHREAD_CPUCLOCKS)")
+    )
+end
+
+# PORT: pl-thread.c SyncUserCPU
+# (pl-thread.c:7746-7764 and 7773-7783 at the pin: the LINUX_CPUCLOCKS and the /proc forms; DIVERGES as `close_procps_entry`)
+# DIVERGES: NAMED REFUSAL. The signal handler of the cross-thread CPU-time request (`SIG_SYNCTIME`): a Julia task has no signal to take.
+"The `SIG_SYNCTIME` handler that posts the user CPU time: refused (pl-thread.c)."
+function SyncUserCPU(gd::PL_global_data{T}, sig::Int)::Nothing where {T}
+    throw(NotPortedError{T}(mk_sym(T, :thread), "SyncUserCPU (pl-thread.c:7746)", "SIG_SYNCTIME (no PTHREAD_CPUCLOCKS)"))
+end
+
+# PORT: pl-thread.c SyncSystemCPU
+# (pl-thread.c:7765-7772 and 7784-7794 at the pin; DIVERGES as `SyncUserCPU`)
+"The `SIG_SYNCTIME` handler that posts the system CPU time: refused (pl-thread.c)."
+function SyncSystemCPU(gd::PL_global_data{T}, sig::Int)::Nothing where {T}
+    throw(NotPortedError{T}(mk_sym(T, :thread), "SyncSystemCPU (pl-thread.c:7765)", "SIG_SYNCTIME (no PTHREAD_CPUCLOCKS)"))
+end
+
+# PORT: pl-thread.c $sig_unblock as pl_sig_unblock0_va
+# (PRED_IMPL("$sig_unblock", 0, sig_unblock, 0), pl-thread.c:3897-3904: `unblock_signals(); return true;`)
+# DIVERGES: NAMED REFUSAL. `unblock_signals` walks `LD->thread.sig_head` (the thread-signal queue of `thread_signal/2`), which this line
+# does not have; not in `PL_predicates_from_thread`.
+"`'\$sig_unblock'/0`: refused, no thread-signal queue on this line (pl-thread.c)."
+function pl_sig_unblock0_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    throw(NotPortedError{T}(mk_sym(T, :thread), "\$sig_unblock (pl-thread.c:3897)", "the thread-signal queue (unblock_signals)"))
+end
+
+# PORT: pl-thread.c thread_wait_signal
+# (pl-thread.c:1944-2003 at the pin)
+# DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (as `handleSignals`; bit `sig - SIG_PROLOG_OFFSET`). The BLOCKING arm
+# (`sigwait` on SIG_ALERT or the `signal.alert_cv` condition) is a NAMED REFUSAL: nothing here posts a thread signal or signals that
+# condition (no `thread_signal/2`), so a wait would never end; a call with a signal pending takes the scan. `dispatch_signal` is
+# `_dispatch_gc_signal`, as in `handleSignals`.
+"Wait for a signal and answer its number; -1 when the signal queue ran or an exception is pending (pl-thread.c)."
+function thread_wait_signal(ld::PL_local_data{T})::Int where {T}
+    if !is_signalled(ld)                            # while( !is_signalled() )
+        throw(
+            NotPortedError{T}(
+                mk_sym(T, :thread), "thread_wait_signal (pl-thread.c:1944): the wait", "alert_cv / thread signals (thread_signal)"
+            )
+        )
+    end
+    while ld.gc.sig_pending != 0                    # while( LD->signal.pending[i] )
+        sig = SIG_PROLOG_OFFSET
+        mask = UInt64(1)
+        while mask != 0
+            if (ld.gc.sig_pending & mask) != 0
+                ld.gc.sig_pending &= ~mask          # ATOMIC_AND(&LD->signal.pending[i], ~mask);
+                if sig == SIG_THREAD_SIGNAL
+                    _dispatch_gc_signal(ld, sig)    # dispatch_signal(sig, true);
+                    ld.exception_term != 0 && return -1
+                else
+                    return sig
+                end
+            end
+            mask <<= 1
+            sig += 1
+        end
+    end
+    return -1                                       # cannot happen
+end
+
+# PORT: pl-thread.c $thread_sigwait as pl_thread_sigwait1_va
+# (PRED_IMPL("$thread_sigwait", 1, thread_sigwait, 0), pl-thread.c:2005-2015); not in `PL_predicates_from_thread`.
+"`'\$thread_sigwait'(-Signal)`: wait for a signal and unify its name (pl-thread.c)."
+function pl_thread_sigwait1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    sig = thread_wait_signal(ld)
+    sig >= 0 && return PL_unify_atom(ld, A1, mk_sym(T, Symbol(signal_name(sig)))) ? FTRUE : FFALSE
+    return FFALSE
+end
+
+
+# PORT: pl-thread.c thread_affinity
+# (PRED_IMPL("thread_affinity", 3, thread_affinity, 0), pl-thread.c:3548-3606; `HAVE_SCHED_SETAFFINITY && PID_IDENTIFIES_THREAD`, Linux)
+# DIVERGES: `cpu_set_t` is a 128-byte buffer (1024 CPUs, glibc's `CPU_SETSIZE`) filled by `sched_getaffinity` through `ccall`; `CPU_COUNT`
+# and `CPU_ISSET` are bit tests on it; `info->pid` is `info.tid` (the OS thread id, 0 until the thread has run). The failures of the two
+# system calls are `PL_error(ERR_SYSCALL, op)` with the C `errno` (`ThError(rc)` is the error number upstream reads). `get_cpuset` answers
+# a `BitSet` (see there), written back into the buffer by `CPU_SET`. Not in `PL_predicates_from_thread`.
+"`thread_affinity(+Thread, -Old, +New)`: unify `Old` with the CPUs `Thread` may run on and, when `New` differs, set them (pl-thread.c)."
+function pl_thread_affinity3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    A3 = PL__t0 + 2
+    gd = _query_gd(ld)
+    rc = false
+    PL_LOCK(gd, L_THREAD)
+    try
+        info = get_thread(ld, A1, true)
+        if info !== nothing
+            rc = true
+            buf = zeros(UInt8, 128)                 # cpu_set_t
+            r = Int(
+                ccall(
+                    (:sched_getaffinity, LIBC), Cint, (Cint, Csize_t, Ptr{UInt8}), Cint(info.tid),
+                    Csize_t(128), buf
+                )
+            )
+            if r == 0
+                count = sum(count_ones, buf)        # CPU_COUNT(&cpuset)
+                tail = PL_copy_term_ref(ld, A2)
+                head = PL_new_term_ref(ld)
+                i = 0
+                n = 0
+                while n < count
+                    if (buf[(i >> 3) + 1] >> (i & 7)) & 0x01 != 0       # CPU_ISSET(i, &cpuset)
+                        n += 1
+                        if !PL_unify_list_ex(ld, tail, head, tail) || !PL_unify_integer(ld, head, i)
+                            return FFALSE           # goto error; rc == 0 (false)
+                        end
+                    end
+                    i += 1
+                end
+                PL_unify_nil_ex(ld, tail) || return FFALSE
+            else
+                PL_error(ld, "", 0, "", ERR_SYSCALL, "sched_getaffinity", Int(Libc.errno()))
+                return FFALSE
+            end
+
+            if PL_compare(ld, A2, A3) != 0
+                set = get_cpuset(ld, A3)
+                if set !== nothing
+                    fill!(buf, 0x00)
+                    for c in set                    # CPU_SET(c, &cpuset), done by get_cpuset upstream
+                        buf[(c >> 3) + 1] |= UInt8(1) << (c & 7)
+                    end
+                    r = Int(
+                        ccall(
+                            (:sched_setaffinity, LIBC), Cint, (Cint, Csize_t, Ptr{UInt8}),
+                            Cint(info.tid), Csize_t(128), buf
+                        )
+                    )
+                    if r != 0
+                        PL_error(ld, "", 0, "", ERR_SYSCALL, "sched_setaffinity", Int(Libc.errno()))
+                        rc = false
+                    end
+                else
+                    rc = false
+                end
+            end
+        end
+    finally
+        PL_UNLOCK(gd, L_THREAD)                     # error: PL_UNLOCK(L_THREAD);
+    end
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
