@@ -15,3 +15,51 @@ Nothing was run: no julia, no fmt, no check, no tests, no push. All code below i
 | grow_trail_ptr | WRITTEN (piece 1) | src/pl-wam.jl |
 | print_unhandled_exception | WRITTEN (piece 1); the design comment in b_throw_debug that names it is left as is: the function now exists, nothing calls it | src/pl-wam.jl |
 | PL_set_query_data, PL_query_data | WRITTEN (piece 1): new field `data::Vector{Any}` of `queryFrame` (pl-incl.jl), constructor arg in `_grow_pool!` (pl-gc.jl), `PL_MAX_QUERY_DATA = 2` (SWI-Prolog.jl), cleared in `PL_open_query` | src/pl-wam.jl |
+| put_vm_call, callBreakHook | CODE STILL TO WRITE (piece 2, design below) | - |
+| exception_hook | CODE STILL TO WRITE (needs isCaughtInOuterQuery first, below) | - |
+| dbg_except_start_tracer | CODE STILL TO WRITE (needs trace_if_space, below) | - |
+| debug_yield, is_yieled_exception | LEAVE with the existing design: they read `LD->trace.yield.port`, `qf->yield.wstate/term`, `YIELD_TERM_DEBUG`, `PL_S_YIELD_DEBUG`; yields are asserted away in this kernel (decision 1: `YIELD_PTR`, src/pl-wam.jl discardForeignFrame, I_FEXITNDET) and `queryFrame` keeps no `yield` | - |
+
+## Name search done
+Single-name `git grep -n` on HEAD (= main 90454472c) of src/pl-wam.jl, pl-vmi.jl, pl-fli.jl, pl-trace.jl, pl-gc.jl, pl-pro.jl, pl-setup.jl for protect_var, unify_gl,
+put_call_goal, put_vm_call, callBreakHook, grow_trail_ptr, debug_yield, is_yieled_exception, PL_set_query_data, PL_query_data, FOREACH_VMH: no hit.
+`capability_search.sh` on break_hook, PL_query_data, query_data: no hit. A scan of the other wip/* refs (2264 refs) was started and cut off
+before it finished: another branch may hold one of these names; the dispatcher's merge will show a duplicate definition if so.
+`print_unhandled_exception`, `exception_hook`, `dbg_except_start_tracer`: named only in design comments (pl-wam.jl b_throw / b_throw_debug / garbageCollect notes).
+
+## Piece 1 (commit a2b320ef6): functions written, in src/pl-wam.jl
+`PL_set_query_data`, `PL_query_data` (after `PL_query_engine`), `print_unhandled_exception` (after `handles_unwind`), `protect_var`, `unify_gl`, `put_call_goal`,
+`grow_trail_ptr` (after `dbg_except_discard_frame`). Other edits: `queryFrame.data` (pl-incl.jl), `_grow_pool!` constructor arg (pl-gc.jl), `PL_MAX_QUERY_DATA` (SWI-Prolog.jl),
+`fill!(q.data, nothing)` in `PL_open_query`. test/static_analysis_manifest.jl: 8 rows added (all allocation-free flag false).
+Diverges named in each `# DIVERGES:`: no slot is an unbound local variable, so `unify_gl`/`protect_var` go through `_cell_link!`/`_slot_link!`; the trail is a vector
+(`grow_trail_ptr` only keeps upstream's order: room, then push); query data lives in the pool record (a Julia value, `nothing` = NULL).
+
+## Rows needed for tests (a later step; none written here)
+- queryFrame.data: set/get on offsets 0 and 1, the old value returned, offset 2 and -1 raise `PL_api_error`, a fresh `PL_open_query` on a reused pool record reads `nothing`.
+- grow_trail_ptr: trail length +1, the entry is `_trail_addr(p, TRAIL_GLOBAL)`; the cell is reset on backtracking (`Undo!`).
+- put_call_goal: needs a running query with `next_environment` set (a call from inside a foreign predicate / `D_BREAK`-like state): the goal term equals the next frame's args; arity 0 gives the atom.
+- unify_gl: slot holding an unbound variable cell, an atom, a compound, a small integer; the cell receives a reference or the word. protect_var: `ld.lTop` +1, the new slot equals the variable's reference.
+- print_unhandled_exception: cancel ball false; thread_exit/halt ball with and without the PL_Q flag; any other ball prints `unhandled_exception(Ball)` on the message stream.
+- Mutants: TARGETS must list every test file that reaches `PL_open_query` (the query data reset) as well as the new test file.
+
+## What could NOT be verified (nothing was loaded)
+- That the file loads: `Procedure{T}.definition`, `Definition.name`, `ld.query` as the current query's index, `_query_gd(ld)` (src/pl-comp.jl), `_message_term` (pl-error.jl), `_new_term_ref_word!(ld, word(0))` (pl-prims.jl) all read from neighbours, none run.
+- `_new_term_ref_word!` + `_slot_link!` in `protect_var`: the fresh slot holds word 0 until linked; if `_slot_link!` reads the destination first it would need a different seed.
+- Blue format (margin 92): comment lines are long as in the neighbours; run `warm.sh fmt`.
+- A subtlety in `put_call_goal`: upstream reads the next frame's arguments at `NFR`; here a query with `next_environment == 0` reads position `ARGOFFSET` of nothing: callers must set it (D_BREAK documents it: pl-wam.jl `q.next_environment = 0 # see D_BREAK`).
+- That `queryFrame` has no other positional constructor or copy (`grep "queryFrame{T}("` found only `_grow_pool!`); a changed struct restarts the warm daemon.
+
+## Piece 2 (the next agent): design notes
+Read first: pl-wam.c:1105-1536 (put_vm_call, callBreakHook), pl-vmi.c D_BREAK and `b_throw_debug` (:5189-5200). The Julia run loop has NO `D_BREAK` instruction handler
+(`next_environment` is set to 0 "see D_BREAK" only), so both functions would have no caller: write them and the `D_BREAK` arm is a separate DBG step.
+- `put_vm_call(ld, t, frref, PC, op, has_firstvar) -> (Bool, pop)`: returns the pop count as a second value (upstream's `int *pop`). Dependencies with no code yet (searched
+  by name): `PL_put_choice` (the put twin of `PL_unify_choice`, pl-trace.jl), `argvArithStack` (the arith stack of A_* instructions: check how pl-arith.jl keeps it),
+  `cmpFunctor` (pl-comp.c, A_CMP_*). Functor words come from `_err_functor(ld, name, arity)` / `_cont_functor`. `setVar(*a)` of a first variable is `_slot_new_var!(ld, a+1)`
+  (cell variable referenced from the slot). `B_ARG_CF`, `B_EQ_VC` etc. lay compounds with `_alloc_compound!` and `unify_gl`.
+- `callBreakHook`: `prolog:break_hook/7` via `lookupProcedure(:break_hook, 7, prolog module)` and its `defined` test; `stepPC` (pl-comp.jl) and `codeTable[op]` argtypes for the CA1_FVAR test;
+  `saveWakeup`/`restoreWakeup` (pl-attvar.jl), `PL_open_query`/`PL_next_solution`/`PL_cut_query` (pl-wam.jl, `PL_Q_NODEBUG|PL_Q_PASS_EXCEPTION`), `PL_put_frame`/`PL_put_clref`.
+  `SAVE_PTRS`/`RESTORE_PTRS` are the PushPtr of the registers: positions do not move here except by GC compaction, see `PushPtr!`. `break_action` (BRK_*) enum has no code yet.
+- `exception_hook`: first `isCaughtInOuterQuery` (pl-wam.c ~2200, no code yet; it walks frames up and reads `PL_Q_CATCH_EXCEPTION|PL_Q_PASS_EXCEPTION`), then the `LD->exception.in_hook` flag
+  and `fr_rewritten` (pl-wam.jl:2828 says `fr_rewritten` is not kept), `PROCEDURE_exception_hook5`, `startCritical/endCritical` (`ld.critical`). The b_throw rewrite loop only calls it
+  when `'$exception_hook'/5` has clauses (existing comment at pl-wam.jl b_throw); wiring it in changes behaviour: a separate step.
+- `dbg_except_start_tracer`: `exceptionUnwindGC` (exists), `trace_if_space` (pl-trace.c, no code yet), `trimStacks!(ld, false)` (pl-setup.jl), `printMessage(ld, :error, ball)`; `ld.critical` +/- 1.
