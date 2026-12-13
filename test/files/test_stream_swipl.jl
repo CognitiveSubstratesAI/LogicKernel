@@ -143,8 +143,8 @@ end
     s.encoding = LK.ENC_ISO_LATIN_1
     @test LK.Sputcode(Int(0x263a), s) == -1 && LK.Sferror(s) == 1   # reperror: no SIO_REP* flag
     @test LK.Scanrepresent(Int(0x263a), s) == -1 && LK.Scanrepresent(Int(0xe9), s) == 0
-    s.encoding = LK.ENC_UTF16LE
-    @test_throws LK.NotPortedError LK.Sputcode(Int('a'), s)    # UTF-8 only (user, 2026-10-07)
+    s.encoding = LK.ENC_ANSI                                   # the C library's multibyte codec: refused by name
+    @test_throws LK.NotPortedError LK.Sputcode(Int('a'), s)
 end
 
 const _ST_SWIPL = (
