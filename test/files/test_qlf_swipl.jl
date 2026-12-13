@@ -9,7 +9,7 @@
 #     two runs byte-identical (2026-10-31); with `swipl` on PATH the live answers are compared with the pins too.
 #   * White-box rows from the C code (kernel only: swipl's consult differs there): `'$:-'`, the nesting bound, an unmatched `:- endif`,
 #     `elif` (not a conditional), a missing file, a syntax error, a failing directive collected, `compileFileList` up to `-c`, the boot
-#     entry's state, the 22-entry registration table (eight shells, 14 refused by name).
+#     entry's state, the 22-entry registration table (eight shells, four NULL-state, five real, three of QLFB9, two refused by name).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -718,7 +718,7 @@ function _ql_hash(gd, ld, path::String)
     return r
 end
 
-@testset "the eight shells and four NULL-state predicates take the no-state branch, `\$file_hash`, `\$qlf_versions`, `\$qlf_is_compatible`, `\$qlf_sources` and `\$qlf_module` run; the five others are refused by name" begin
+@testset "the eight shells and four NULL-state predicates take the no-state branch, `\$file_hash`, `\$qlf_versions`, `\$qlf_is_compatible`, `\$qlf_sources` and `\$qlf_module` run; the two others are refused by name" begin
     # UNVERIFIED on the kernel: gate decides
     tbl = LK.PL_predicates_from_wic
     @test length(tbl) == 22
@@ -766,7 +766,6 @@ end
     @test _ql_call(gd, ld, "\$qlf_include", _QL[foo, foo, foo, foo, lk_gnd(_QL, 1.0)]) ===
         :exception
     @test _ql_call(gd, ld, "\$qlf_include", _QL[foo, foo, one, foo, foo]) === :fail     # PL_get_float is not the _ex form
-    # pl-qlf.c:4250-4258, 4360-4374, 4422-4477 with `write_state == NULL`: close succeeds, close_wic fails, map_id raises
     # QLFB9: pl-qlf.c:4152-4163 and 4202-4218 with `write_state == NULL`: `$qlf_current_source` fails, `$qlf_dependency` fails after its
     # atom check (a variable is an instantiation_error)
     let gd4 = LK.PL_global_data{_QL}(), ld4 = LK.PL_local_data{_QL}(gd4)
@@ -774,6 +773,7 @@ end
         @test _ql_call(gd4, ld4, "\$qlf_dependency", _QL[_qls("foo")]) === :fail
         @test _ql_call(gd4, ld4, "\$qlf_dependency", _QL[mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
     end
+    # pl-qlf.c:4250-4258, 4360-4374, 4422-4477 with `write_state == NULL`: close succeeds, close_wic fails, map_id raises
     # permission_error(map, identifier, A1), unmap_id succeeds (swipl with no state open answers the same: the NULL branches of the C)
     for (n, ar, want) in (
         ("\$qlf_close", 0, :ok), ("\$close_wic", 0, :fail), ("\$map_id", 2, :exception),
