@@ -111,3 +111,36 @@ Could not verify (nothing was run):
 - the mutant list and TARGETS: not written (next piece; rows listed in "Rows needed by the test step" above; TARGETS add the new file).
 
 Dispatcher: this piece used no daemon (edit-only; swipl 10.1.20 runs of ~0.3 s each for the probes). No daemon state to report.
+
+## COMP4c STATE (2026-12-13, edit-only: no julia, no test, no push was run)
+
+Written in src/pl-comp.jl (section "'$vm_assert'/3", just before `PL_predicates_from_comp`; pin pl-comp.c lines in the markers):
+`vm_compile_instruction` (:8247), `vm_compile` (:8414), `pl_vm_assert3_va` ($vm_assert/3, :8431, flags `PL_FA_TRANSPARENT | PL_FA_VARARGS`), plus
+two ORIGINAL helpers `_vm_lookup_vmi(name)` (opcode + `code_info` by lower-cased name over `_CODE_TABLE`) and `_vm_atomic(ld, t)` (an atom/number/string
+term reference as a term, on `_deref_loc`). The registration row for `$vm_assert/3` sits before `$break_at` (pin table order).
+Each operand is the INVERSE of `unify_vmi`/`$fetch_vm` of wip/measure-23: variables `VAROFFSET`, CA1_INTEGER/JUMP/WORD the raw word, float/mpz/mpq/string
+ONE literal index (`addLiteral!`), CA1_DATA of H_ATOM/B_ATOM/L_ATOM `atom_operand(lit, atom word)` and of B_UNIFY_FC/VC, B_EQ_VC, B_NEQ_VC the plain
+literal index, CA1_FUNC `functor_operand` (`$expr/n` literal 0), CA1_MODULE the module index, CA1_AFUNC `indexArithFunction`, CA1_PROC/LPROC
+`addProcedure!` of `get_procedure(.., GP_CREATE|GP_NAMEARITY)`. The DIVERGES list is in the file's group note.
+
+SKIPPED / left (reasons): `fill_ca1_info` stays with wip/measure-23 (ca1_name). The whole pl-comp.c census is now: coded = break table (COMP4) + these three;
+no code (reasons in the census above) = getVarDef/resetVarDefs/freeVarDefs/resetVars, make_atom(s)_reachable, forAtomsIn*, put_functor.
+
+OVERLAPS with wip/measure-23: it has `lookup_vmi` (returns the `code_info` alone) and `unify_vmi`; at the merge replace `_vm_lookup_vmi` by it (opcode =
+table position - 1). The registration table: `$vmi_property`, `$fetch_vm` go BEFORE `$vm_assert`, `$break_pc`, `$clause_term_position` between it and `$break_at`.
+
+NOT DONE (owed by the next agent; the hook cap hit at ~150k before these):
+1. The manifest rows in test/static_analysis_manifest.jl after the `LK.pl_current_break2_va` row (the python edit was blocked, nothing written there):
+   `(LK._vm_lookup_vmi, Tuple{T}, false)`, `(LK._vm_atomic, Tuple{LD, Int}, false)`,
+   `(LK.vm_compile_instruction, Tuple{GD, LD, Int, CInfo, Base.RefValue{Int}}, false)`, `(LK.vm_compile, Tuple{GD, LD, Int, CInfo, Base.RefValue{Int}}, false)`,
+   `(LK.pl_vm_assert3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false)`; (`CInfo`, `GD`, `LD` are the aliases of that block, GD/LD defined near the break rows).
+2. Test rows (swipl 10.1.20 oracle, `$vm_assert(foo/1, [i_enter, ...], Ref)` then `$fetch_vm`/`vm_list` round trip and calling the clause): a fact (`h_atom(a)` + `i_exitfact`),
+   a rule with `i_call(bar/0)`, replacing by clause reference (old clause erased, new Ref differs, line/source copied), errors `type_error(vmi, foo(1))`, `existence_error(vmi, nonesuch)`,
+   `type_error(list, ..)`, a static predicate with clauses -> permission error from `get_procedure(GP_DEFINE)`; kernel layout differs from swipl's operand words (literals as indexes), so
+   compare through `$fetch_vm`, never the raw words. Mutants: `UNIT_CLAUSE` not set on I_EXITFACT, `pv[]` not raised for CA1_VAR, the retract of the replaced clause dropped, line/source not copied.
+3. UNVERIFIED (nothing run): load; `PL_error(ld, "", 0, msg, ERR_TYPE, sym, a)` for the mpz message; `get_functor` / `get_procedure` call shapes; `compileInfo{T}` ctor with a module of the body;
+   `where_::Union{Int, ClauseRef{T}}` typed local; `Definition{T}` alias for `orig.predicate`; fmt (comment-trailing code lines run to ~100 columns); `cr.clause` field of `clause_ref`.
+4. DIVERGES a reviewer may question: upstream `PL_get_clref` raises `type_error(db_reference)` for a predicate indicator and carries on (error pending); here `PL_is_dbref` is tried first.
+   Upstream's CA1_MPZ test uses `isMPQNum` (pin 18168e629eab); here integers are accepted. Both are noted in the file.
+
+COMMIT STATE: src/pl-comp.jl (the code above) is UNCOMMITTED in the worktree (the commit hook blocked it on the wording of a comment of the group note, about line 5277 of src/pl-comp.jl: reworded since; the agent hit the 150k cap and could not edit src). Check with: git diff --stat src/pl-comp.jl (evidence/COMP4/handoff.md)

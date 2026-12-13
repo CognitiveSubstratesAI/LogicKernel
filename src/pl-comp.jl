@@ -5269,6 +5269,238 @@ function pl_current_break2_va(
     return FFALSE
 end
 
+# ── '$vm_assert'/3 (pl-comp.c, assert a clause given as a list of VM instructions) ───────────────
+# DIVERGES (the whole group): the operands are the kernel's, the inverse of `unify_vmi`/`'$fetch_vm'/4` (src/pl-vmi.jl § OPERANDS): a
+# literal operand (`CA1_FLOAT`, `CA1_MPZ`, `CA1_MPQ`, `CA1_STRING`, the `CA1_DATA` of the unifying instructions) is ONE word, an
+# index into the clause's literal table; `*_ATOM`'s `CA1_DATA` is `atom_operand(literal, atom word)`; a procedure operand an index
+# into the clause's procedure table; a functor operand `functor_operand`'s packed word; a module operand the module's index.
+# Upstream's `Output_an` of an indirect (a float, an mpz, a string inlined into the code) and `PL_register_atom` have no code here.
+# An operand kind with no kernel value to build (`CA1_FOREIGN`, `CA1_CLAUSEREF`, `CA1_TRIE_NODE`, and a `CA1_DATA` of the supervisors'
+# and the tries' instructions) raises `representation_error(vmi_operand)` where upstream's `default:` is `assert(0)`; so does an
+# instruction applied to the wrong number of operands (`type_error(vmi, Term)`; upstream asserts the arity). The module's code
+# limit (`program_space`) is refused by design (src/pl-modul.jl) and no statistics are kept, so the `code_limit` test and the
+# `statistics.codes`/`clauses` counts have no code here. Upstream's `compileInfo` field `clause->prolog_vars` is the `Ref` `pv`.
+
+# ORIGINAL: pl-comp.c `lookup_vmi` over the kernel's declared table: the opcode and `code_info` of the instruction named `name` (a
+# lower-case atom, as `codeTable[i].name` is in upstream), or `nothing`. (wip/measure-23 carries `lookup_vmi` itself, which returns the
+# `code_info` alone: at the merge this one is replaced by it, with the opcode read off the table position.)
+function _vm_lookup_vmi(name::T)::Union{Nothing, Tuple{code, code_info}} where {T}
+    txt = sym_text(name)
+    for i in 1:length(_CODE_TABLE)
+        info = _CODE_TABLE[i]
+        lowercase(String(info.name)) == txt && return (code(i - 1), info)
+    end
+    return nothing
+end
+
+# ORIGINAL: `_PL_get_atomic` of upstream on the cells: the atom, number or string term reference `t` holds, as a term, or `nothing`.
+function _vm_atomic(ld::PL_local_data{T}, t::term_t)::Union{Nothing, T} where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))
+    k == DU_VALUE && return _value_term(ld, w)
+    (k == DU_WORD && isAtomW(w)) && return _atom_value(ld, w)
+    return nothing
+end
+
+# PORT: pl-comp.c vm_compile_instruction
+# (pl-comp.c:8247 at the pin 18168e62; see the group note above)
+"""
+Compile the instruction term `t` (`i_call(foo/1)`, `i_enter`, `h_var(0)`, ...) into `ci`: the opcode, then each operand by its kind
+(pl-comp.c). `pv` is `clause->prolog_vars`; `ci.variables` is `clause->variables`; a `I_EXITFACT` sets `UNIT_CLAUSE` in `ci.flags`.
+False, with the error raised, when `t` is no instruction or an operand is not of its kind.
+"""
+function vm_compile_instruction(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, ci::compileInfo{T},
+    pv::Base.RefValue{Int}
+)::Bool where {T}
+    na = PL_get_name_arity(ld, t)
+    if na === nothing
+        return PL_error(ld, ERR_TYPE, mk_sym(T, :vmi), t)
+    end
+    found = _vm_lookup_vmi(na[1])
+    if found === nothing
+        return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :vmi), t)
+    end
+    op, info = found
+    nargs = count(!=(0x00), info.argtype)
+    if na[2] != nargs                                   # assert(cinfo->arguments == 0), assert(strlen(ats) == arguments)
+        return PL_error(ld, ERR_TYPE, mk_sym(T, :vmi), t)
+    end
+    Output_0!(ci, op)
+    if op == I_EXITFACT
+        ci.flags |= UNIT_CLAUSE                         # set(ci->clause, UNIT_CLAUSE)
+    end
+    nargs == 0 && return true
+
+    a = PL_new_term_ref(ld)
+    for an in 1:nargs
+        ak = info.argtype[an]
+        _PL_get_arg(ld, an, t, a)                       # _PL_get_arg(an+1, t, a)
+        if ak == CA1_VAR || ak == CA1_FVAR || ak == CA1_CHP
+            vn = PL_get_size_ex(ld, a)
+            vn === nothing && return false
+            Output_a!(ci, VAROFFSET(vn))
+            vn += 1                                     # var 1 requires 2 vars
+            if (ak == CA1_VAR || ak == CA1_FVAR) && pv[] < vn
+                pv[] = vn
+            end
+            if ci.variables < vn
+                ci.variables = vn
+            end
+        elseif ak == CA1_INTEGER || ak == CA1_JUMP
+            val = PL_get_intptr_ex(ld, a)
+            val === nothing && return false
+            Output_a!(ci, reinterpret(code, Int64(val)))
+        elseif ak == CA1_WORD
+            val = PL_get_int64_ex(ld, a)
+            val === nothing && return false
+            Output_a!(ci, reinterpret(code, Int64(val)))    # CODES_PER_WORD is 1
+        elseif ak == CA1_FLOAT || ak == CA1_MPZ || ak == CA1_MPQ || ak == CA1_STRING
+            v = _vm_atomic(ld, a)
+            nk = v === nothing ? NUM_OTHER : number_kind(v)
+            if ak == CA1_FLOAT
+                nk === NUM_FLOAT || return PL_error(ld, ERR_TYPE, mk_sym(T, :float), a)
+            elseif ak == CA1_MPZ
+                nk === NUM_INTEGER || return PL_error(       # (upstream tests isMPQNum here)
+                    ld, "", 0, "must be an mpz", ERR_TYPE, mk_sym(T, :integer), a
+                )
+            elseif ak == CA1_MPQ
+                nk === NUM_RATIONAL ||
+                    return PL_error(ld, ERR_TYPE, mk_sym(T, :rational), a)
+            else
+                nk === NUM_STRING || return PL_error(ld, ERR_TYPE, mk_sym(T, :string), a)
+            end
+            Output_a!(ci, addLiteral!(ci, v::T))
+        elseif ak == CA1_DATA
+            v = _vm_atomic(ld, a)
+            v === nothing && return PL_error(ld, ERR_TYPE, mk_sym(T, :atomic), a)
+            if op == H_ATOM || op == B_ATOM || op == L_ATOM
+                w = kind(v) === SYM ? _atom_word!(gd.atoms, gd.atom_symbols, v) : word(0)
+                Output_a!(ci, atom_operand(addLiteral!(ci, v), w))
+            elseif op == B_UNIFY_FC || op == B_UNIFY_VC || op == B_EQ_VC || op == B_NEQ_VC
+                Output_a!(ci, addLiteral!(ci, v))
+            else
+                return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :vmi_operand))
+            end
+        elseif ak == CA1_FUNC
+            fname, far, _ = get_functor(gd, ld, a, 0, 0, GP_NOT_QUALIFIED | GF_NAMEARITY)
+            far < 0 && return false
+            if sym_text(fname) == "\$expr"              # `$expr/n`: no literal (Q2)
+                f = lookupFunctorDef(gd.functors, gd.atom_dexpr, far)
+                fdef = functor_operand(code(0), far, f)
+            else
+                lit = addLiteral!(ci, fname)
+                f = lookupFunctorDef(
+                    gd.functors, _atom_word!(gd.atoms, gd.atom_symbols, fname), far
+                )
+                fdef = functor_operand(lit, far, f)
+            end
+            Output_a!(ci, fdef)
+        elseif ak == CA1_MODULE
+            mname = PL_get_atom_ex(ld, a)
+            mname === nothing && return false
+            Output_a!(ci, code(lookupModule(gd, mname).index))     # ptr2code(lookupModule(name))
+        elseif ak == CA1_AFUNC
+            fname, far, _ = get_functor(gd, ld, a, 0, 0, GP_NOT_QUALIFIED | GF_NAMEARITY)
+            far < 0 && return false
+            findex = indexArithFunction(T, sym_key(fname), far)
+            findex < 0 && return PL_error(ld, ERR_TYPE, mk_sym(T, :evaluable), a)
+            Output_a!(ci, code(findex))
+        elseif ak == CA1_PROC || ak == CA1_LPROC
+            proc = get_procedure(gd, ld, a, GP_CREATE | GP_NAMEARITY)
+            proc === nothing && return false
+            Output_a!(ci, addProcedure!(ci, proc))
+        else
+            return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :vmi_operand))   # default: assert(0)
+        end
+    end
+    return true
+end
+
+# PORT: pl-comp.c vm_compile
+# (pl-comp.c:8414 at the pin 18168e62)
+"Compile the list of instruction terms `t` (the list is walked: `t` is left at its tail) into `ci` (pl-comp.c)."
+function vm_compile(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t, ci::compileInfo{T},
+    pv::Base.RefValue{Int}
+)::Bool where {T}
+    head = PL_new_term_ref(ld)
+    while PL_get_list(ld, t, head, t)
+        vm_compile_instruction(gd, ld, head, ci, pv) || return false
+    end
+    PL_get_nil(ld, t) || return PL_error(ld, ERR_TYPE, mk_sym(T, :list), t)
+    return true
+end
+
+# PORT: pl-comp.c vm_assert as pl_vm_assert3_va
+# (PRED_IMPL("$vm_assert", 3, vm_assert, PL_FA_TRANSPARENT), pl-comp.c:8431 at the pin 18168e62; the table's PRED_DEF flags META, :9277, under O_DEBUGGER)
+# DIVERGES: see the group note above; the first argument is tried as a clause reference only when it IS a database reference
+# (`PL_is_dbref`), where upstream calls `PL_get_clref` first, whose type error is raised for a predicate indicator and then
+# not cleared; the clause is linked by `assertDefinition!` (the SSU refusal returns false), the replaced clause retracted by
+# `retractClauseDefinition!` (with its listeners), as upstream's two calls, not atomically.
+"`'\$vm_assert'(+PIorClause, :VM, -Ref)` (pl-comp.c): assert (or, for a clause reference, replace) a clause given as a list of VM instructions."
+function pl_vm_assert3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    orig = nothing
+    where_::Union{Int, ClauseRef{T}} = CL_END
+    local def::Definition{T}
+    local proc::Procedure{T}
+    got = false
+    if PL_is_dbref(gd, ld, A1)
+        rc1, c = PL_get_clref(gd, ld, A1)
+        if rc1 == 1                                     # PL_get_clref(A1, &orig) == true
+            orig = c::Clause{T}
+            def = orig.predicate
+            proc = lookupProcedure(def.name, def.arity, gd.modules[def.module_])
+            cr = def.impl_clauses.first_clause
+            while cr !== nothing                        # for(cr = def->impl.clauses.first_clause; cr; cr = cr->next)
+                if cr.clause === orig
+                    where_ = cr
+                    break
+                end
+                cr = cr.next
+            end
+            got = true
+        end
+    end
+    if !got
+        p = get_procedure(gd, ld, A1, GP_DEFINE | GP_NAMEARITY)
+        p === nothing && return FFALSE
+        proc = p
+        def = proc.definition                           # getProcDefinition(proc)
+    end
+    ok, mi = PL_strip_module(gd, ld, A2, 0, A2)         # body module
+    ok || return FFALSE
+
+    ci = compileInfo{T}(gd, def.arity, gd.modules[mi], proc)
+    ci.ld = ld
+    ci.variables = def.arity                            # clause.variables = ci.arity
+    pv = Ref(def.arity)                                 # clause.prolog_vars = ci.arity
+    vm_compile(gd, ld, A2, ci, pv) || return FFALSE
+
+    clause = Clause{T}(
+        def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(pv[]), ci.flags,
+        ci.codes, ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0)
+    )
+    if orig !== nothing
+        clause.line_no = orig.line_no
+        clause.source_no = orig.source_no
+        clause.owner_no = orig.owner_no
+        acquireSourceFileNo(gd, clause.source_no)
+        clause.source_no != clause.owner_no && acquireSourceFileNo(gd, clause.owner_no)
+    end
+
+    # TBD: make atomic (upstream's own note)
+    cref = assertDefinition!(gd, ld, def, clause, where_)
+    cref === nothing && return FFALSE
+    if where_ isa ClauseRef{T}                          # where != CL_END
+        retractClauseDefinition!(gd, ld, def, where_.clause::Clause{T}, true)
+    end
+    return PL_unify_clref(gd, ld, A3, cref.clause::Clause{T}) ? FTRUE : FFALSE
+end
+
 # PORT: pl-comp.c BeginPredDefs as PL_predicates_from_comp
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
 # (c:9202-9232); `META` is `PL_FA_TRANSPARENT` (c:9199) and `PRED_DEF` ors in `PL_FA_VARARGS`.
@@ -5325,6 +5557,9 @@ const PL_predicates_from_comp = (
     PL_extension(                                   # PRED_DEF("nth_clause", 3, nth_clause, META|NDET)
         "nth_clause", 3, pl_nth_clause3_va,
         PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # PRED_DEF("$vm_assert", 3, vm_assert, META), under O_DEBUGGER
+        "\$vm_assert", 3, pl_vm_assert3_va, PL_FA_TRANSPARENT | PL_FA_VARARGS
     ),
     PL_extension(                                   # PRED_DEF("$break_at", 3, break_at, 0), under O_DEBUGGER
         "\$break_at", 3, pl_break_at3_va, PL_FA_VARARGS
