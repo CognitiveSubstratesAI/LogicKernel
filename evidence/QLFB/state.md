@@ -547,3 +547,45 @@ Z1-Z8 `qlfClose`; F1-F8 `qlfSaveSource`; M1-M15 `qlfStartModule`; B1-B3 `qlfStar
 no impl); test/test_type_discipline.jl; `tools/pkgtest_way.sh test/core_lang/test_qlfb_save2.jl` (one at a time, ~3 GB; test_qlfb_save.jl too if it changed); push `mutants/QLFB7` and `mutants/QLFB8`
 at the WIP SHA once green; branch-gate; the D-0164 term grep over diff and message; then `gate/qlfb` and `mutants/QLFB7`+`mutants/QLFB8` at the SAME SHA. Expect a first-run fix round (nothing in test_qlfb_save2.jl or QLFB7/QLFB8 has run).
 Daemon: this agent used none and started or stopped none; whether one is free and since when is lanes.conf (dispatcher, D-0225), unknown to me.
+
+## QLFB9 (code piece; edit-only; nothing run: no julia, no warm.sh, no tests, no push) — state at the 150k cap hook
+### Real remaining list (derived, not taken from the count)
+`upstream_names('src/pl-qlf.c')` at 18168e629eab = 155 names. On this branch before QLFB9, 205 distinct `# PORT: pl-qlf.c` names; 23 of the 155 had no marker of that exact name:
+`importWic`, `qlfLoad`, and 21 PRED_IMPLs whose marker carried the C name (`qlf_open`) instead of the quoted name (`$qlf_open`). The other branches add nothing: `wip/lb3-qlfpred2`
+has an `importWic` of an older design (`wic_writer`, `saveXRProc(gd, state, def)`; not usable here), no other ref checked has `importWic` or `qlfLoad`.
+So after the renames only `importWic` and `qlfLoad` were open; both are written now (below). The count should read 155 of 155 once the working tree is committed (not re-run: no julia/lk_progress run here; the
+name check was a python3 -I over `upstream_names` and the markers of src/pl-qlf.jl, before the edits).
+### Commits on wip/qlfb (tip 7dbf7f13b)
+- 8c58270e2 `CLEANUP: QLFB9 — the PORT markers of the 21 pl-qlf.c predicates carry the quoted predicate name` (21 marker lines, no code).
+- 7dbf7f13b `ADDED: QLFB9 — pl-qlf.c addClauseWic, addDirectiveWic and importWic with a state`: `addClauseWic(gd, ld, state::wic_state{T}, term, file::T)` (openPredicateWic + saveWicClause),
+  `addDirectiveWic(ld, state::wic_state{T}, term)`, `importWic(ld, state::wic_state{T}, proc::Procedure{T}, strength::T)`; the `Nothing` methods stay (compileFile and its mutant row LB3C
+  `addDirectiveWic(state, directive)` are untouched). Manifest rows for the three added.
+### UNCOMMITTED in the working tree of lk-lane-qlfb (the commit hook blocked at the 150k cap): commit them first, in two commits
+1. src/pl-qlf.jl: `qlfLoad(ld, state::wic_state{T}, module_ref)::Bool` (after `loadWicFile`; pl-qlf.c 3935-3977; `# PORT: pl-qlf.c qlfLoad` + DIVERGES); `pl_qlf_load2_va` now loads
+   (`$qlf_load(:Stream, -ModuleOut)`: strip module, `term_stream_handle(SH_ERRORS|SH_ALIAS)`, `fd.encoding = ENC_OCTET` and `ld.modules_source` restored in a `finally`, `streamStatus`,
+   unify the module's atom or 0); `pl_qlf_current_source1_va` (NULL state: fails) and `pl_qlf_dependency1_va` (`PL_get_atom_ex`, then fails) take their NULL-state branches.
+   Still refused by name via `_qlf_refused`: `$qlf_open/1` and `$open_wic/2` (both store the new state in `LD->qlf.write_state`, typed `Nothing`: LD2).
+2. test/files/test_qlf_swipl.jl: `refused` is now the two; a `qlfb9` list holds the three; `Set(names)` equation updated; new `let` block for `$qlf_current_source` (:fail) and
+   `$qlf_dependency` (atom :fail, var :exception). KNOWN LEFT: the comment line `# pl-qlf.c:4250-4258, 4360-4374, 4422-4477 ...` (~line 769) now sits ABOVE the new `# QLFB9:` block instead of
+   above the `# permission_error(map ...` line it belongs to: move it down by hand (cosmetic). The testset title (line 721) still says "the five others are refused by name": say "the two". The header
+   comment (line 12) says "14 refused by name".
+3. NOT DONE (needs the next agent): manifest row for `qlfLoad`: `(LK.qlfLoad, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Union{Nothing, Base.RefValue{Union{Nothing, LK.module_t{T}}}}}, false)` in
+   test/static_analysis_manifest.jl next to `LK.loadPart` (~line 4308); the doc comment above `_qlf_refused` (src/pl-qlf.jl ~606) still says "The 14 predicates ... refused by name": now two.
+   `tools/mutants/LB3C.py` row LB3-P5 (`old='_qlf_refused(T, "\\$qlf_load", 2)'`) no longer matches src: that list is an old step's, not run again; the next mutant list must not reuse it.
+### Missing kernel piece (named refusals, not written)
+`PL_local_data.qlf_write_state` is typed `::Nothing` (src/pl-global.jl:992; pl-global.jl is included before `wic_state{T}`, and `test/test_type_discipline.jl` allows exactly two abstractly typed
+fields, so a `Union{Nothing, AbstractX}` field is refused). Typing it needs `wic_state{T}` (and `qlf_state`, `xr_table`, `source_mark`, `freeMapping` Table type) moved BEFORE pl-global.jl: a refactor that
+restarts the daemon. Until then: `$qlf_open`, `$open_wic` (refused), the eight state-branch bodies of `$qlf_start_*`, `$qlf_include`, `$qlf_end_part`, `$qlf_close`, `$close_wic`, `$map_id`, `$unmap_id`,
+`$add_directive_wic`, `$import_wic`, `$qlf_assert_clause`, `$qlf_current_source`, `$qlf_dependency` keep their NULL-state branches; the stateful FUNCTIONS (`addClauseWic`, `addDirectiveWic`, `importWic`,
+`qlfStartFile`, `qlfEndPart`, `qlfOpen`, `qlfClose`, `saveWicClause`) exist and are callable with an explicit state. `compileFile`/`compileFileList` take `Nothing` only (widening
+`compileFile` would change the line `addDirectiveWic(state, directive)` that mutant row LB3-F* anchors on; do it with the typed field). `writeWicTrailer`, `$close_wic`'s real body and `$map_id`'s `get_id` are not written.
+### Owed, in order (next agent)
+a. Commit the working tree (items 1-3 above, manifest row first). b. test/core_lang/test_qlfb9_load.jl (header `# TERM TYPES PER CHUNK: REFERENCE ...` as test_qlfb_save2.jl): round trips through the
+QLFB8 helpers (`_s8_*`): save with `addClauseWic`/`addDirectiveWic`/`importWic` into a memory or temp-file state, load with `loadWicFd`/`qlfLoad`; `qlfLoad` of a `qlfOpen`ed file with a module part
+(`qlfStartModule` ... `qlfEndPart`, `qlfClose`) then `$qlf_load` through `_ql_call`-style query (module atom answered; 0 for a source-file part; a non-QLF stream is an exception). c. tools/mutants/QLFB9.py
+(every `old` once in src/pl-qlf.jl by `python3 -I`; `python3 -I tools/mutate_ci.py plan` exits 0; TARGETS: test_qlfb9_load.jl, test_qlfb.jl, test_qlfb_save2.jl, test/files/test_qlf_swipl.jl; rows for qlfLoad's
+`absloadname` test, the `qlfMagic` check, `pushXrIdTable`/`popXrIdTable` pair, the `invalid_wide_chars` branch, `$qlf_load`'s encoding and `modules_source` restore, `lm === nothing` -> 0; addClauseWic's
+`:development`, importWic's `'I'` and flag, addDirectiveWic's `'D'` and line). d. The gate order of the QLFB8 section, plus test/files/test_qlf_swipl.jl on all three term types and `tools/pkgtest_way.sh` on each changed test file.
+Unverified claims (first run decides): `PL_strip_module(gd, ld, A1, oldsrc, stream)` with a module index; `term_stream_handle` accepts the stream atom of `stream`; `ENC_OCTET` is in scope in pl-qlf.jl; `fileNameStream` is a
+Symbol-text atom (`String(sym_text(file))`); `gd.modules[m]` for the stripped index; `Procedure{T}` and `Clause.predicate::Definition{T}` as used.
+Daemon: this agent used none and started or stopped none; whether one is free and since when is lanes.conf (dispatcher, D-0225), unknown to me.
