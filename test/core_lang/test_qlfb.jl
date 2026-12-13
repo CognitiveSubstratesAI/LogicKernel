@@ -1076,7 +1076,7 @@ end
 @testset "loadPredicateFlags / loadClauseFlags (pl-qlf.c:1152-1172, 1407-1421): each bit of the state file's flags to its flag" begin
     db = _RDB_unbooted(); gd, ld = db.gd, db.ld
     mask = LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DET | LK.P_NON_TERMINAL | LK.P_DYNAMIC | LK.P_TRANSACT | LK.P_MULTIFILE
-    defn(n) = (d = LK.lookupProcedure(_q5_atom(n), 0, db.user).definition; d.flags &= ~mask; d)
+    defn(n) = (d = LK.lookupProcedure(_q5_atom(n), 0, db.user).definition; d.flags &= ~mask; d.flags |= LK.P_AUTOLOAD; d)
     cases = [(0x01, LK.P_LOCKED), (0x02, LK.HIDE_CHILDS), (0x04, LK.P_DET), (0x08, LK.P_MULTIFILE),
         (0x10, LK.P_DYNAMIC | LK.P_TRANSACT), (0x20, LK.P_NON_TERMINAL)]
     for (i, (bit, expect)) in enumerate(cases)
@@ -1084,6 +1084,7 @@ end
         st = _qx_state(vcat(_q5_u32(bit), _qx_code(0x55)))
         LK.loadPredicateFlags(ld, st, def, false)
         @test (def.flags & mask) == expect
+        @test (def.flags & ~mask) == LK.P_AUTOLOAD          # the flags are OR-ed in (`set(def, lflags)`), the others stay
         @test LK.Sgetc(st.wicFd) == 0x55
     end
     def = defn("pfall")
@@ -1243,12 +1244,12 @@ end
     @test LK.loadStatement(ld, st, Int('D'), false)
     @test any(occursin("goal_failed(directive,fail)", x) for x in _q5_msgs(ld))
     # Q: a nested part, the nesting depth back to 0; M dispatches to loadInModule; I to loadImport; the predicate record is the next piece
-    st = _qx_state(vcat(_qx_code('M'), _qx_atom("pq"), _qx_code('-', 'X', 'X')))
-    @test LK.loadStatement(ld, st, Int('Q'), false) && st.load_nesting == 0
+    st = _qx_state(vcat(_qx_code('M'), _qx_atom("pq"), _qx_code('-', 'X', 'X', 0x55)))
+    @test LK.loadStatement(ld, st, Int('Q'), false) && st.load_nesting == 0 && LK.Sgetc(st.wicFd) == 0x55
     qa = LK.lookupModule(gd, _q5_atom(:qa))
     def = LK.lookupProcedure(_q5_atom(:qst), 1, qa).definition
-    st = _qx_state(vcat(_qx_atom("lmod3"), _qx_code('X')))
-    @test LK.loadStatement(ld, st, Int('M'), false)
+    st = _qx_state(vcat(_qx_atom("lmod3"), _qx_code('X', 0x55)))
+    @test LK.loadStatement(ld, st, Int('M'), false) && LK.Sgetc(st.wicFd) == 0x55
     ld.modules_source = LK.lookupModule(gd, _q5_atom(:lmod4)).index
     st = _qx_state(vcat(_q5_pred("qst", 1, "qa"), _q5_i32(0)))
     @test LK.loadStatement(ld, st, Int('I'), false)
