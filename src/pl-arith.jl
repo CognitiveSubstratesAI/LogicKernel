@@ -917,6 +917,9 @@ function ar_gcd(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
 end
 
 # PORT: pl-arith.c ar_disjunct
+# DIVERGES: (pl-arith.c BINAIRY_INT_FUNCTION) the macro (pl-arith.c:2258) makes `ar_disjunct`,
+# `ar_conjunct` and `ar_xor` (the `O_BIGNUM` arm, V_INTEGER and V_MPZ): each is written out as the
+# expansion (the macro's name is in its docstring), where upstream instantiates one body.
 "`\\//2` (pl-arith.c `ar_disjunct`, BINAIRY_INT_FUNCTION): bitwise or."
 function ar_disjunct(
     ld::PL_local_data{T}, n1::number, n2::number, r::number
@@ -1360,6 +1363,11 @@ end
 _libm_sqrt(x::Float64)::Float64 = ccall((:sqrt, LIBM), Float64, (Float64,), x)
 
 # PORT: pl-arith.c ar_sin
+# DIVERGES: (pl-arith.c UNAIRY_FLOAT_FUNCTION) the macro makes `ar_sin`, `ar_cos`, `ar_tan`, `ar_atan`,
+# `ar_exp`, `ar_sinh`, `ar_cosh`, `ar_tanh`, `ar_asinh`, `ar_acosh`, `ar_atanh`, `ar_erf` and `ar_erfc`
+# (instantiated at pin lines 2242-2254) from one body: `promoteToFloatNumber`, the libm call, `check_float`. Each of
+# the 13 is written out as that expansion (the macro's name is in its docstring), where upstream
+# instantiates the body.
 "`sin/1` (pl-arith.c `ar_sin`, UNAIRY_FLOAT_FUNCTION)."
 function ar_sin(ld::PL_local_data, n1::number, r::number)::Bool
     promoteToFloatNumber(ld, n1) || return false
@@ -1405,6 +1413,8 @@ function ar_exp(ld::PL_local_data, n1::number, r::number)::Bool
 end
 
 # PORT: pl-arith.c ar_atan2
+# DIVERGES: (pl-arith.c BINAIRY_FLOAT_FUNCTION) the macro (pl-arith.c:2256) makes `ar_atan2` alone:
+# its expansion is written out here, as the 13 members of `UNAIRY_FLOAT_FUNCTION` are (see `ar_sin`).
 "`atan/2` and `atan2/2` (pl-arith.c `ar_atan2`, BINAIRY_FLOAT_FUNCTION): the angle of the point `(n2, n1)`."
 function ar_atan2(ld::PL_local_data, n1::number, n2::number, r::number)::Bool
     (promoteToFloatNumber(ld, n1) && promoteToFloatNumber(ld, n2)) || return false
