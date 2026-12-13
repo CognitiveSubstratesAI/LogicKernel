@@ -150,7 +150,9 @@ end
     @test LK.mbscasecoll(_z("ABC"), _z("abc")) == 0               # case folded by wstolower
     @test LK.mbscasecoll(_z("ABC"), _z("abd")) < 0
     @test LK.mbscasecoll(_z("abd"), _z("ABC")) > 0
-    @test LK.int_mbscoll(_z("abc"), _z("abd"), false) == LK.mbscoll(_z("abc"), _z("abd"))
+    # only the sign is comparable: wcscoll's magnitude is libc-defined and CI saw -1 vs -3 and -1 vs -4 for the same call
+    @test sign(LK.int_mbscoll(_z("abc"), _z("abd"), false)) ==
+        sign(LK.mbscoll(_z("abc"), _z("abd")))
     @test LK.int_mbscoll(_z("ABC"), _z("abc"), true) == 0
     @test LK.mbscoll(_b("abc"), _b("abc")) == 0                  # no NUL in the vectors: the end stands for it
     # both sides are folded under icase (C: `wstolower(w1)` and `wstolower(w2)`): only an equal result tells the second fold present
