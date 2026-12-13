@@ -970,6 +970,8 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     tmp_top::Int                                                # tmp.top
     tmp_cells::Int                                              # (tmp.h[0]'s PERMANENT cell; tmp.h[i]'s +i, as exception_cells)
     exception_processing::Bool                                  # exception.processing
+    exception_in_hook::Bool                                     # exception.in_hook (WAMGAP2): `exception_hook` is running
+    exception_fr_rewritten::Int                                 # exception.fr_rewritten (WAMGAP2): the catching frame (an index) whose ball it rewrote last (0: none)
     outofstack::Union{Nothing, Symbol}                          # outofstack: the Stack we are out of (nothing: NULL)
     unusable::Bool                                              # (after a second overflow)
     trim_stack_requested::Bool                                  # trim_stack_requested (G1-A): perform a trim-stack
@@ -1123,7 +1125,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         DEPTH_NO_LIMIT, 0,                      # depth_info: limit (pl-setup.c: DEPTH_NO_LIMIT), reached
         INFERENCE_NO_LIMIT,                     # inference_limit.limit (pl-setup.c: INFERENCE_NO_LIMIT)
         0, 0, 0,                                # tmp: set by emptyStacks!
-        false, nothing, false, false, 0,        # exception.processing, outofstack, unusable, trim_stack_requested, fast_condition
+        false, false, 0,                        # exception.processing, in_hook, fr_rewritten
+        nothing, false, false, 0,               # outofstack, unusable, trim_stack_requested, fast_condition
         ClauseChoice{T}(nothing, word(0)), e,
         gd,                                     # GD: the engine's database (PL_open_query sets it again)
         source_location{T}(nothing, IOPOS()),
