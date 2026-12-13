@@ -4926,6 +4926,91 @@ function pl_thread_affinity3_va(
     return rc ? FTRUE : FFALSE
 end
 
+# PORT: pl-thread.c destroy_thread_message_queue as destroy_thread_message_queue!
+# (pl-thread.c:5180-5204 at the pin)
+# DIVERGES: the loop waits for the waiters to leave as upstream's does; `yield()` is added to it (a Julia task that spins on a lock it
+# gives up at once would keep the waiter it waits for from running on a single thread). The C function returns `fail` from a `void`
+# function: the answer is nothing.
+"Mark a thread's own message queue destroyed, wake every waiter, wait until none is left and release it (pl-thread.c)."
+function destroy_thread_message_queue!(q::message_queue)::Nothing
+    q.initialized || return nothing                 # if (!q->initialized ) return;
+    done = false
+    while !done
+        lock(q.mutex)                               # simpleMutexLock(&q->mutex);
+        try
+            q.destroyed = true
+            if q.waiting != 0 || q.wait_for_drain != 0
+                q.waiting != 0 && cv_broadcast(q.cond_var)
+                q.wait_for_drain != 0 && cv_broadcast(q.drain_var::Threads.Condition)
+            else
+                done = true
+            end
+        finally
+            unlock(q.mutex)                         # simpleMutexUnlock(&q->mutex);
+        end
+        done || yield()
+    end
+    destroy_message_queue!(q)
+    return nothing
+end
+
+# PORT: pl-thread.c free_qstate
+# (pl-thread.c:5955-5961 at the pin)
+# DIVERGES: the enumeration state of `message_queue_property/2` is an `Int` (`_qpenc`, see its DIVERGES): there is no table enumerator to
+# free (`freeTableEnum`) and no foreign state to hand back (`freeForeignState`); the answer is nothing.
+"Release the enumeration state of `message_queue_property/2`: nothing is held (pl-thread.c)."
+free_qstate(state::Int)::Nothing = nothing
+
+# PORT: pl-thread.c $thread_local_clause_count as pl_thread_local_clause_count3_va
+# (PRED_IMPL("$thread_local_clause_count", 3, thread_local_clause_count, 0), pl-thread.c:8189-8216)
+# DIVERGES: the code up to the lookup is upstream's. `getProcDefinitionForThread(def, tid)` is a NAMED REFUSAL: this line has the build
+# ENGINES=OFF form of thread-local predicates (src/pl-proc.jl `setThreadLocalDefinition!`: no per-thread clause vector), so the copy of
+# another thread's definition does not exist. Not in `PL_predicates_from_thread`.
+"`'\$thread_local_clause_count'(:Head, +Thread, -Count)`: the number of clauses of the thread-local `Head` in `Thread` (pl-thread.c)."
+function pl_thread_local_clause_count3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    pred = PL__t0
+    thread = PL__t0 + 1
+    gd = _query_gd(ld)
+    proc = get_procedure(gd, ld, pred, GP_RESOLVE)
+    proc === nothing && return FFALSE
+    def = proc.definition
+    (def.flags & P_THREAD_LOCAL) == 0 && return FFALSE         # isoff(def, P_THREAD_LOCAL)
+    info = get_thread(ld, thread, false)
+    info === nothing && return FFALSE
+    throw(
+        NotPortedError{T}(
+            mk_sym(T, :thread), "\$thread_local_clause_count (pl-thread.c:8189): getProcDefinitionForThread",
+            "per-thread copies of thread-local predicates (O_ENGINES form of pl-proc.c)"
+        )
+    )
+end
+
+# PORT: pl-thread.c $thread_local_predicate_size as pl_thread_local_predicate_size3_va
+# (PRED_IMPL("$thread_local_predicate_size", 3, thread_local_predicate_size, 0), pl-thread.c:8229-8260)
+# DIVERGES: as `$thread_local_clause_count`: the code up to `getProcDefinitionForThread` is upstream's, the lookup is the named refusal.
+"`'\$thread_local_predicate_size'(:Head, +Thread, -Bytes)`: the memory used by `Thread`'s copy of the thread-local `Head` (pl-thread.c)."
+function pl_thread_local_predicate_size3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    pred = PL__t0
+    thread = PL__t0 + 1
+    gd = _query_gd(ld)
+    proc = get_procedure(gd, ld, pred, GP_RESOLVE)
+    proc === nothing && return FFALSE
+    def = proc.definition
+    (def.flags & P_THREAD_LOCAL) == 0 && return FFALSE
+    info = get_thread(ld, thread, false)
+    info === nothing && return FFALSE
+    throw(
+        NotPortedError{T}(
+            mk_sym(T, :thread), "\$thread_local_predicate_size (pl-thread.c:8229): getProcDefinitionForThread",
+            "per-thread copies of thread-local predicates (O_ENGINES form of pl-proc.c)"
+        )
+    )
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).

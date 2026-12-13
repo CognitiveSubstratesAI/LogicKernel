@@ -26,3 +26,26 @@ new_wait_area ... thread_update (6225-6668), $gc_wait/$gc_clear/$gc_stop (7299-7
 $thread_local_predicate_size (8229), is_pointer_like (8762: forwards to pl-gc.jl's, which carries the pl-gc.c marker).
 (Where a function turned out not portable or only partly, the "STATE" block below says so.)
 
+## STATE (edit-only, nothing run; no fmt/check/tests as briefed; no daemon used or held; nothing pushed)
+Commits on wip/thra3: a2af3d873 (this list), 9f1a3a788 (batch 1), the third (batch 2 + this block). Code in src/pl-thread.jl, section "THR-A25"
+before `PL_predicates_from_thread`; rows in test/static_analysis_manifest.jl after the THR-A24 rows (each function has `# PORT:` marker, C line range, DIVERGES).
+WRITTEN (24): `_thread_is_pointer_like` (forwards to pl-gc.jl), mutex_statistics + pl_mutex_statistics0_va, pl_thread_affinity3_va (ccall sched_getaffinity),
+thread_wait_signal + pl_thread_sigwait1_va (scan of `ld.gc.sig_pending`; the BLOCKING arm is a named refusal), destroy_thread_message_queue!, free_qstate (no-op),
+pl_thread_local_clause_count3_va / pl_thread_local_predicate_size3_va (upstream's code up to `getProcDefinitionForThread`, which is a named refusal: ENGINES=OFF form of
+pl-proc.c has no per-thread copy). NAMED REFUSALS (NotPortedError, culprit `thread`): free_prolog_thread (needs freePrologThread of the thread-creation lines),
+reinit_threads_after_fork (O_ATFORK, fork handling), GCmain, close/reclaim/open/get_procps_entry, SyncUserCPU, SyncSystemCPU, pl_sig_unblock0_va (needs the thread_sig queue).
+MARKER RENAMES (existing functions, name only): `$gc_wait`, `$gc_clear`, `$gc_stop`, `$debug_thread_class` (the extractor reads a PRED_IMPL by its predicate name). If
+docs/port_inventory.md or a test greps the old marker names (`gc_wait as ...`), re-read it.
+LEFT, with reason:
+- `$engine_create` (4098): needs PL_open_query + the yield path and the predicate table (A24: on wip/thr-q1); the next piece may write it as a refusal over A24's engine core.
+- THE WAIT-AREA GROUP (13 functions + 3 preds, 6225-6668): new_wait_area, free_wait_area, free_thread_wait, ensure_wait_area_module, ensure_waiting_for, register_waiting,
+  unregister_waiting, add_wch, add_wait_for_module, thread_wait_preds, unify_modified, thread_wait (PRED), wait_filter_satisfied, signal_waiting_thread, updating,
+  signal_waiting_threads, thread_update (PRED). Needs new fields (`ld.thread.waiting_for`, `module.wait`, `alert_cv`/ALERT_LOCK_CV, `LD->thread.wait`) in pl-incl.jl: a struct change, one
+  coherent piece; the C is read nowhere yet. Not started for the cap, not for difficulty.
+- Windows/macOS/!HAVE_SEM_TIMEDWAIT: dropped above.
+RISK SPOTS to look at first when this is run: (a) `pl_thread_affinity3_va`: `return FFALSE` inside `try ... finally` (unlock runs), the buffer is a `Vector{UInt8}` passed as `Ptr{UInt8}`;
+(b) `mutex_statistics`: `gd.mutexes[L_MUTEX + 1]` and `gd.thread.mutexes` hold the same counting_mutex objects (link_mutexes), else `lc` is wrong; (c) the `$thread_local_*` bodies end in `throw`: the
+return type `foreign_t` is never reached, JET may note it; (d) `_thread_is_pointer_like` relies on `is_pointer_like(::Union{Nothing,Definition})` of pl-gc.jl:35;
+(e) the `$` in the marker lines and in docstrings (`'\$gc'`) in strings; (f) `destroy_thread_message_queue!` locks `q.mutex`, which is the lock of `q.cond_var` (message_queue ctor), so `notify` is legal.
+GATE ORDER OWED (next steps): fmt; check (Pkg.test-way); a test file for A25 on three term types + test_type_discipline.jl; mutants; test ideas: mutex_statistics output header and a locked mutex
+row; thread_affinity read of the current thread's mask equals `Sys.CPU_THREADS` bits set / unify list; refusals raise NotPortedError with the named `what`; thread_wait_signal with sig_pending bit set returns that signal and clears it.
