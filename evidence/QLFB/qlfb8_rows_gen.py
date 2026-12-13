@@ -1,7 +1,7 @@
 # QLFB8d mutant-row generator (NOT YET RUN against Julia: the rows are counted against the source only).
 # Run from ~/code/lk-lane-qlfb as:  python3 -I evidence/QLFB/qlfb8_rows_gen.py
 # It counts every `old` in src/pl-qlf.jl (must be exactly 1), then WRITES tools/mutants/QLFB8.py (all QLFB8-* rows). A "COUNT <tag> <n>" line means that
-# `old` text must be fixed against the real source; fix or drop the row, never loosen the check. No row removes an index advance (a loop would never end).
+# `old` text must be fixed against the real source; fix or drop the row, never loosen the check. No row removes an index advance (a loop would hang).
 # Afterwards: python3 -I tools/mutate_ci.py plan tools/mutants/QLFB8.py (exit 0).
 import sys
 
