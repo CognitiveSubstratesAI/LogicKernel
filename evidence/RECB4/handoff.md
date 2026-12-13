@@ -77,3 +77,21 @@ agent; rows needed for PL_recorded_external, pl_fast_read2_va, _fast_read_size!,
 4. gate steps: fmt, `tools/warm.sh check`, test_recb.jl x3 term types, test/test_type_discipline.jl, `tools/pkgtest_way.sh test/db/test_recb.jl`, push mutants/RECB4, branch-gate, D-0164 term grep.
 Risks: `(z, b.data) = loadMPZFromCharp(...)` destructuring into a field (check it parses/infers); `copy_record` is a hot path (findall) and gained `fetchOpCode` plus ~9 elseif tests AFTER the old ones; registering 3 predicates may
 move a test that counts system predicates; a test fixture `Term{Union{BigInt,Float64,String}}` holds Int64 as BigInt (`_tagged_int_word` returns 0 there: ints go through `_rec_value!`); `PL_get_stream` over a `PL_unify_stream` memory stream unverified.
+
+# RECB4-3 (agent 3, edit-only, hit the 150k cap): comments, manifest rows, test_recb.jl write+read testsets WRITTEN, mutants/RECB.py rows STILL OWED
+Nothing was run. Commits on wip/recb after 840a85cc9: e63e718f7 (pl-rec.jl comments: header, copy_record, pl-fast-read DIVERGES with the handoff's exact text; the `(z, b.data) = ...`
+destructuring in copy_record's MPZ/MPQ cases rewritten as `rz = loadMPZFromCharp(code, b.data)::Tuple{BigInt, Int}; b.data = rz[2]` and the MPQ twin), 5f5dc6565 (manifest rows: PL_recorded_external,
+_fast_read_size!, _rec_value!, _rec_integer! in the per-type block, pl_fast_read2_va in the `_va` comprehension, _string_from_cell_bytes and REC_COMPAT(Tuple{Int}) in the no-term-type block, all `false`
+= may allocate), 68e08ac1c (test_recb.jl: header rewritten, write side). The READ-SIDE testsets of test_recb.jl (round trips, values, swipl size bytes, header refusals, fast_term_serialized read
+direction, fast_write/fast_read through binary memory streams, text-stream permission errors, syntax errors) are appended and committed with this note (the commit may carry the label
+"TEST: ... read side"); the term-type header stays `ALL — src/pl-rec.jl` as the file had it (test_gate_split.jl names no pl-rec).
+UNCHECKED, read before the first run (nothing was executed): (1) `foreign_t` / FTRUE type: `_rbx_fast_read` pushes results into `Int[]` (change to `Vector{typeof(LK.FTRUE)}` if foreign_t is not Int);
+(2) `lk_value` on a BigInt/Rational gnd of `_RBX` and `lk_gnd(T, Int64)` words; (3) `PL_unify_stream(ld, a, s)` over a Sopenmem stream and `PL_get_stream` on it; (4) NUL characters in the string
+of a `fast_term_serialized` read row (bytes 0); (5) `LK.PL_exception(ld, 0) == 0` meaning "none pending"; (6) the dict-compound read (`_{a:1}`, b.dicts, resortDictsInTerm) is NOT tested: only the dict atom;
+(7) the comment line above the opcode-3 rows mentions PL_TYPE_EXT_FLOAT; the row uses 5 (PL_TYPE_FLOAT); the EXT_FLOAT read is covered by the f(1.5) rows.
+STILL OWED: tools/mutants/RECB.py rows (file P=src/pl-rec.jl or src/pl-gmp.jl, `old` once, count with `python -I`; TARGETS test/db/test_recb.jl, test_rec_helpers.jl, test_record_swipl.jl, test_findall_swipl.jl)
+for: copy_record cases MPZ/MPQ (`rz[2]`), `b.dicts += 1`, REC_COMPAT mask, v2_map entry 12, root variable `gsize += 1` in PL_recorded_external, `<=` vs `==` in the assert, the 'W' vs 'B' branch of
+_string_from_cell_bytes, EXT_COMPOUND_V2 fetchAtom, fast_read `size <= 8`, end_of_file; and the write side (addAtom external branch, addFunctor branch, `info.size += arity + 1`, MPZ vs tagged choice,
+_string_cell_bytes B/W, add_mpz_size_buffer shifts, `neg` sign, load_mpz_bits shift, MPQ order, `data.simple ?`, header `nvars > 0`, `REC_GROUND` when nvars == 0). The mutants file name must be RECB.py.
+Gate steps owed: fmt (JuliaFormatter, margin 92; long test lines certainly need it), tools/warm.sh check, test_recb.jl on all three term types, test/test_type_discipline.jl, pkgtest_way.sh test/db/test_recb.jl,
+mutants push at the WIP SHA, branch-gate, D-0164 term grep. A daemon: none used by this agent.
