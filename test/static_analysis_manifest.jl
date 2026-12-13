@@ -4781,6 +4781,14 @@ _index_entry_points(T) = (
         },
         false
     ),
+    (
+        LK.qlfLoad,
+        Tuple{
+            LK.PL_local_data{T}, LK.wic_state{T},
+            Union{Nothing, Base.RefValue{Union{Nothing, LK.module_t{T}}}},
+        },
+        false
+    ),
     (LK.loadInModule, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
     (LK.loadStatement, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int, Bool}, false),
     (LK.loadWicFd, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
