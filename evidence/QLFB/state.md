@@ -484,3 +484,35 @@ All in src/pl-qlf.jl (appended at the end), each with `# PORT:` marker, C line r
 9. NOT done and owed (the next agents): `addClauseWic` still has only the stateless variant (pl-qlf.jl:191): wiring it to `openPredicateWic` + `saveWicClause` when a state exists needs `ld.qlf_write_state` typed (LD2); `importWic` (3257), `qlfLoad` (3936) and the other save-side writers (`addDirectiveWic` with a state, `$qlf_start_*` predicates) remain; kernel pieces missing for them: a typed `qlf_write_state` and `assert_term!` returning a clause the writer can walk (it does: `Clause{T}`), nothing else was found missing.
 ### Owed (QLFB8d, the next step): the test file (extend test/core_lang/test_qlfb_save.jl or a new test_qlfb_save2.jl: compile a clause, `saveWicClause` to a memory stream, load it with `loadPredicate` and compare `codes`/`literals`/`procedures` per instruction family: head/body integers incl. out of tagged range (H_MPZ), floats, strings `B` and `W`, MPZ/MPQ, atoms, functors, arithmetic `A_FUNC*`, jumps/labels (if-then-else, disjunction), `I_CALL`/`I_DEPART` procedures, `I_CONTEXT` module, a trie instruction -> NotPortedError); tests for openPredicateWic (P vs O record, same def twice writes once), writeWicHeader (bytes), qlfOpen/qlfClose (a temp file, header read back by `qlfIsCompatible`/`loadWicFd`), qlfStartModule/SubModule/File/EndPart (exact bytes); `QLFB8-*` mutant rows (TARGETS = the new test file(s) AND test_qlfb.jl where it exercises loadPredicate, D-0238); then the gate order of the QLFB7 section (fmt, check, three term types, test_type_discipline, pkgtest_way).
 Daemon status: this agent used none and started or stopped none; whether one is free and since when is lanes.conf (dispatcher, D-0225), unknown to me.
+
+## QLFB8d (the tests of the clause and file-open group) — state at the context cap (edit-only; nothing run)
+Written, NOT committed (the 150k cap hook blocked everything but evidence/): test/core_lang/test_qlfb_save2.jl (new; 12 testsets: round trips per
+family via a shared writer state `saveXRFunctor` + `qlfPutUInt32(0)` + `saveWicClause` + `X` then `loadPredicate` (head args, body args and calls, jumps,
+arithmetic under `PLFLAG_OPTIMISE`), I_CONTEXT/refusals/errors, exact bytes of saveWicClause, openPredicateWic, writeWicHeader, qlfSaveSource and the
+part writers, qlfStartModule, qlfOpen/qlfClose on a mktempdir file). Helpers are prefixed `_s8_`; expected bytes come from `_s8_xr()` (a hand simulation of
+the XR ids) and the pin's `_PIN_VMI_NAMES` order, never from the saver.
+TO DO, in order (the next agent, ~15 reading calls):
+1. `python3 -I evidence/QLFB/qlfb8d_fixes.py` (the read-through fixes: `do..end[2]`, `lookupProcedure` for `_s8_defof`, `kind/nchildren/SYM` unqualified,
+   the table entry has no `.opcode` (opcode = table index - 1), flags `&= ~UInt32(...)`, the readable tail of the exact-bytes testset, the I_DEPART needle).
+2. Re-read the rest once against src/pl-qlf.jl 3971-4391 for names (items I did NOT check): `LK.PLMAXTAGGEDINT/PLMINTAGGEDINT` (used by test_qlfb_save.jl, ok),
+   `LK.setPrologFlagMask!/clearPrologFlagMask!` (test_firstvar_swipl.jl:133), `LK.PL_put_atom(ld, t, atom)` (pl-fli.jl:301), `LK.Stell`, `LK.CLAUSE_UNIT_CLAUSE`,
+   `LK.PRED_*`, `LK.P_LOCKED/HIDE_CHILDS/P_DET/P_MULTIFILE`, `LK.exportProcedure(m, proc)` (pl-modul.jl:732), `LK.lookupModule(gd, atom)`, `m.class/m.supers/m.file/m.line_no`,
+   `db.gd.defaults_home` (mutable field), `LK._CODE_TABLE[i].name/.argtype/.arguments`, `_rit/_rnot/_ror/_rconj/_rcons/_rlist/_rops/_rcanonical` (rules_common.jl).
+3. GUESSES the first run decides: the compiler emits the family instructions asserted per row (`_s8_family`'s `ops`); a literal table with the same order as the
+   loader's (no dedup difference: every literal in a row is distinct, except `"bd_args"`'s none); `AbsoluteFile` of an absolute path is the path; a fresh module's
+   `supers`; the loaded clause's `procedures` are the same `Procedure` objects; `cl.codes[1] == H_SMALLINT` for `qx1(5)`; the nonexistent-file hash is 0.
+4. Commit the test file: `TEST: QLFB8d — tests for the pl-qlf.c clause and file-open group (nothing run)`.
+5. Write tools/mutants/QLFB8.py from a generator evidence/QLFB/qlfb8_rows_gen.py (copy qlfb7_rows_gen.py; ids `QLFB8-*`; TARGETS = test/core_lang/test_qlfb_save2.jl AND
+   test/core_lang/test_qlfb.jl (D-0238); each `old` exactly once in src/pl-qlf.jl, counted with `python3 -I`; `python3 -I tools/mutate_ci.py plan tools/mutants/QLFB8.py` exits 0).
+   Rows to write (src/pl-qlf.jl lines as of 017def2f1): saveWicClause 4155 (`Sputc(Int('C'), fd)` -> 'D'), 4156 line (`obf ? UInt32(0)` swapped), 4157/4158 owner/source swapped,
+   4159/4160 prolog_vars/variables swapped, 4161 flags dropped, 4167 `while pc <= length` -> `<`; _qlf_save_instruction! (4116-4138: `V_H_INTEGER`<->`V_B_INTEGER`, the `valInt` dropped,
+   `A_INTEGER` raw, `_pin_refused` test removed, `num >= 0` removed, `n == nargs` removed); _qlf_save_operand! (every kind's branch: PROC index, LPROC, MODULE `w == 0`, FUNC, AFUNC, DATA's
+   `atom_literal` choice, JUMP `pc + 1 + nargs` -> `pc + nargs`, INTEGER `L_SMALLINT`, VAR, FLOAT, STRING, MPZ, MPQ: MPQ and a true big MPZ are NOT reachable with this term
+   type, record those two as untestable); _qlf_put_string_operand (the `<=(0xff)` test, the `+ 1`, 'B'/'W', the UTF-8 encoding); openPredicateWic (4185 `!==` test, 4193 `!=` P/O,
+   'O'/'P' letters, the mode); writeWicHeader (magic, version, signature, `<no home>`, `initXR`); qlfOpen ("wb", the magic `qlfMagic`, absname, wicFile/mkWicFile, initSourceMarks);
+   qlfClose (closePredicateWic, writeSourceMarks, the parent check, `rc == 0`, `ld.qlf_write_state`); qlfSaveSource ('F', hash, mtime, status, currentSource); qlfStartModule
+   ('Q','M','-','C','S','E','X', the `m.file == 0` test, `qlfPutInt64(m.line_no)`); qlfStartSubModule/qlfStartFile/qlfEndPart (the letters, closePredicateWic).
+   Commit: `TEST: QLFB8d — QLFB8-* mutant rows (nothing run)`. Cost rows: skip.
+6. Then the QLFB7 gate order: fmt, check, test_qlfb_save2.jl + test_qlfb.jl on all three term types (the file's header says REFERENCE only: confirm the
+   `term_under_test.jl` mechanism), test_type_discipline.jl, `tools/pkgtest_way.sh test/core_lang/test_qlfb_save2.jl`, push mutants/QLFB8 at the WIP SHA, branch-gate, D-0164 grep, gate push.
+Daemon: none used or started by this agent; whether one is free is lanes.conf (dispatcher).
