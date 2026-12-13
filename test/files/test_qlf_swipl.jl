@@ -734,14 +734,12 @@ end
         ("\$file_hash", 2), ("\$qlf_versions", 6), ("\$qlf_is_compatible", 1),
         ("\$qlf_sources", 2), ("\$qlf_module", 2)
     ]
-    refused = [
-        ("\$qlf_load", 2),
-        ("\$qlf_current_source", 1), ("\$qlf_dependency", 1),
-        ("\$qlf_open", 1), ("\$open_wic", 2)
-    ]
+    # QLFB9: `$qlf_load` loads (test_qlfb9_load.jl); `$qlf_current_source` and `$qlf_dependency` take their NULL-state branch (they fail)
+    qlfb9 = [("\$qlf_load", 2), ("\$qlf_current_source", 1), ("\$qlf_dependency", 1)]
+    refused = [("\$qlf_open", 1), ("\$open_wic", 2)]
     # QLFB: the four predicates whose NULL-state branch is all that is reachable (`LD->qlf.write_state` is NULL: LD2)
     nullstate = [("\$qlf_close", 0), ("\$close_wic", 0), ("\$map_id", 2), ("\$unmap_id", 1)]
-    @test Set(names) == Set(vcat(shells, nullstate, real, refused))
+    @test Set(names) == Set(vcat(shells, nullstate, real, qlfb9, refused))
     # registered after read_clause/3's table and the thread table, before the file table's, in both dispatch tables
     # (pl-ext.c initBuildIns: read, thread, profile, wic, file; the kernel registers its profile table later)
     i = findfirst(==(LK.PL_predicates_from_wic), LK._PRED_TABLES)
@@ -769,6 +767,13 @@ end
         :exception
     @test _ql_call(gd, ld, "\$qlf_include", _QL[foo, foo, one, foo, foo]) === :fail     # PL_get_float is not the _ex form
     # pl-qlf.c:4250-4258, 4360-4374, 4422-4477 with `write_state == NULL`: close succeeds, close_wic fails, map_id raises
+    # QLFB9: pl-qlf.c:4152-4163 and 4202-4218 with `write_state == NULL`: `$qlf_current_source` fails, `$qlf_dependency` fails after its
+    # atom check (a variable is an instantiation_error)
+    let gd4 = LK.PL_global_data{_QL}(), ld4 = LK.PL_local_data{_QL}(gd4)
+        @test _ql_call(gd4, ld4, "\$qlf_current_source", _QL[mk_var(_QL, LK.fresh_var_keys!(1))]) === :fail
+        @test _ql_call(gd4, ld4, "\$qlf_dependency", _QL[_qls("foo")]) === :fail
+        @test _ql_call(gd4, ld4, "\$qlf_dependency", _QL[mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
+    end
     # permission_error(map, identifier, A1), unmap_id succeeds (swipl with no state open answers the same: the NULL branches of the C)
     for (n, ar, want) in (
         ("\$qlf_close", 0, :ok), ("\$close_wic", 0, :fail), ("\$map_id", 2, :exception),
