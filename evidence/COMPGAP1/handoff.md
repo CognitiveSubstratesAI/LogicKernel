@@ -162,3 +162,33 @@ order above. One mutant under debug is fine locally; the battery is CI's.
 2. forAtomsInClause has no caller: keep the walker (testable logic, now tested), do NOT port the atom-GC callers until an atom GC exists.
 3. real_gaps.tsv is stale for the 17 (a*) names: regenerate it against the merged line before the next GAPS pass; no textual conflict expected for the
    region before `skipArgs` (my edit is the only one there).
+
+## COMPGAP3 DONE (edit-only; nothing run, nothing pushed)
+
+Commit 0d8b999e3 (over 2c822a9aa), comments only (diff has no code line; one blank line). Rows for the ledger: evidence/COMPGAP1/queue_rows.tsv
+(evidence/QUEUETABLES is not on this base).
+
+| name | outcome |
+|---|---|
+| resetVarDefs | `# PORT: pl-comp.c resetVarDefs as compileInfo` + `# DIVERGES:` over the compileInfo constructor, src/pl-comp.jl:336 (a fresh compilation = empty vardefs Dict) |
+| getVarDef | NO marker possible: the get-or-create is inline in analyseVariables2!; DIVERGES line only, pl-comp.jl:937 |
+| put_functor | NO marker possible: it is `_alloc_compound!` in pl-inline.jl, whose UPSTREAM lines do not list pl-comp.c (a marker = MARKER-FILE-UNKNOWN; adding the header line changes the generated port_inventory table); DIVERGES only, pl-inline.jl:471 |
+| freeVarDefs | DIVERGES (by design; pl-setup.c:1774 is its only caller, a Dict is collected), pl-comp.jl:292 |
+| resetVars | verified: the older site is getTargetModule!'s DIVERGES (names it as an omitted call); added the real reason at the VarDef block, pl-comp.jl:180 (no `address`/`saved`) |
+| make_atom_reachable, make_atoms_reachable | DIVERGES, pl-comp.jl:6048; verified at the pin: implementations pl-comp.c:2288-2340, decl :436, call :2253, all `#if SIZEOF_CODE < SIZEOF_WORD`; SIZEOF_CODE = SIZEOF_VOIDP (pl-incl.h:884), SIZEOF_WORD 8 (:841): false on LP64. The label "not #defined at the pin" is the nearest taxonomy entry (the macros ARE defined; the `<` test is false) |
+| fill_ca1_info | DIVERGES at pl-comp.jl:6548 (after vm_list; this base has no `$vmi_property`/`ca1_name`). DUPLICATE of the line wip/port-i1 keeps with `ca1_name` (:~4615): drop one on merge |
+
+Why two names got no marker (port_check, read in tools/port_check.jl): a `# PORT: <file> <name> [as <jl>]` must be followed, before the next marker, by a definition
+named <jl> (MARKER-ORPHAN / DEF-MISMATCH), and a marker's file must be one of the file's UPSTREAM lines (MARKER-FILE-UNKNOWN). Comment-only edits cannot create a
+definition. DIVERGES form: `# DIVERGES: (pl-comp.c <name>) ...` (colon form, as the ledger's returned.tsv asks; port_check attaches it to the PORT marker above,
+which only matters for its non-empty-reason check).
+
+### Design question (numbered)
+1. getVarDef and put_functor: (A) next code step adds a one-line function each: `getVarDef!(ci, key, index)` (the get-or-create, called by analyseVariables2!)
+   in pl-comp.jl with the marker, and `put_functor` in pl-comp.jl calling `_alloc_compound!` (used by `_dput_functor!`), then done.tsv rows; (B) accept the
+   DIVERGES line as the ledger evidence (excluded.tsv, "implemented inline", rows in queue_rows.tsv). Recommendation: B now, A only if the queue must count them DONE.
+
+### UNVERIFIED
+No run: port_check.jl not run (the `compileInfo{T}(...) where {T} =` constructor is a definition named compileInfo by `_defname`, read, not executed; two
+markers over defs of one name is not checked by a rule I read); lk_queue_tables.py not run. Format (Blue) not run: comment lines only, no wrapping rule read.
+Daemon: none used. D-0164 terms over the diff: no match (grep below in the report).
