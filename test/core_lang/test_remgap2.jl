@@ -77,6 +77,12 @@ end
     LK.aliasStream(gd, s, lk_sym(_RG, :remgap2_alias))
     @test !isempty(gd.stream_aliases)
     @test s.magic == LK.SIO_MAGIC
+    # a standard stream is not closed by closeFiles, so its alias, alias names and file name stay for dieIO's own drops
+    LK.aliasStream(gd, sout, lk_sym(_RG, :remgap2_std_alias))
+    gd.stream_filenames[sout] = lk_sym(_RG, :remgap2_std_file)
+    sctx = sout.context
+    @test haskey(gd.stream_alias_names, sctx)
+    @test haskey(gd.stream_filenames, sout)
 
     LK.dieIO(ld)
 
@@ -84,6 +90,8 @@ end
     @test s.magic != LK.SIO_MAGIC                            # closeFiles(true) closed it
     @test isempty(gd.stream_aliases)                         # destroyHTableWP(streamAliases)
     @test isempty(gd.stream_table)                           # destroyHTablePP(streamContext)
+    @test !haskey(gd.stream_alias_names, sctx)               # delete the standard stream's context data ...
+    @test !haskey(gd.stream_filenames, sout)                 # ... its file name
     @test sin.context == 0 && sout.context == 0 && serr.context == 0   # freeHeap(s->context), s->context = NULL
     # "Standard I/O is only flushed!": closeStream flushes the three, they are not closed
     @test sin.magic == LK.SIO_MAGIC && sout.magic == LK.SIO_MAGIC && serr.magic == LK.SIO_MAGIC
