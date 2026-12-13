@@ -88,7 +88,7 @@ end
 _s8_atom(s) = LK.mk_sym(_R, Symbol(s))
 
 "The definition of the procedure `name/ar` of `user`."
-_s8_defof(db, name, ar) = LK.isCurrentProcedure(LK.sym_key(_s8_atom(name)), ar, db.user).definition
+_s8_defof(db, name, ar) = LK.lookupProcedure(_s8_atom(name), ar, db.user).definition
 
 """
 The bytes of the record of a predicate `name/ar`, as `loadPredicate` reads it: the functor entry, the flags 0, the clause `cl` and `X`. ONE writer state
@@ -96,13 +96,14 @@ writes all three, so the ids of the reader's table agree with the saver's.
 """
 function _s8_record(db, cl, name::String, ar::Integer; obfuscate::Int=0)
     ld = db.ld
-    return _s8_run(; obfuscate=obfuscate) do st
+    _, bytes = _s8_run(; obfuscate=obfuscate) do st
         LK.saveXRFunctor(ld, st, LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _s8_atom(name)), ar))
         LK.qlfPutUInt32(UInt32(0), st.wicFd)
         LK.saveWicClause(ld, st, cl)
         LK.Sputc(Int('X'), st.wicFd)
         nothing
-    end[2]
+    end
+    return bytes
 end
 
 "Save `cl` as the record of `lname/ar` and load it: the clause `loadPredicate` made (the first of `lname/ar`)."
@@ -131,8 +132,8 @@ function _s8_family(db, label::String, head::_R, body, ops)
     for op in ops
         @test (UInt64(op) in present)
     end
-    ar = LK.nchildren(head) - 1
-    cl2 = _s8_load(db, cl, "qrl_" * label, ar < 0 ? 0 : ar)
+    ar = kind(head) === SYM ? 0 : nchildren(head) - 1
+    cl2 = _s8_load(db, cl, "qrl_" * label, ar)
     @test cl2.codes == cl.codes
     @test cl2.procedures == cl.procedures
     @test _s8_lits(cl2) == _s8_lits(cl)
@@ -239,19 +240,20 @@ end
     @test any(i -> bytes[i:(i + 2)] == vcat(_s8_u32(_s8_pin(:I_CONTEXT)), UInt8[14]), 1:(length(bytes) - 2))
     # a trie instruction and the wrapper supervisors: NotPortedError, as the loader's (the operand words are zero; nothing is written after the refusal)
     for name in (:T_ATOM, :T_FUNCTOR, :S_CALLWRAPPER, :S_TABLED)
-        kop = LK._CODE_TABLE[findfirst(e -> e.name === name, LK._CODE_TABLE)].opcode
+        kop = LK.code(findfirst(e -> e.name === name, LK._CODE_TABLE) - 1)            # the opcode is the table index minus one
         cl = fact("qs3")
         pushfirst!(cl.codes, kop, fill(LK.code(0), LK.codeTable(kop).arguments)...)
         @test_throws LK.NotPortedError{_R} _s8_run(st -> LK.saveWicClause(ld, st, cl))
     end
     # an operand kind the loader cannot read either (CA1_WORD, CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE): an `error` naming the instruction
-    bad = findfirst(LK._CODE_TABLE) do e
+    bad = findfirst(1:length(LK._CODE_TABLE)) do i
+        e = LK._CODE_TABLE[i]
         any(k -> k in (LK.CA1_WORD, LK.CA1_FOREIGN, LK.CA1_CLAUSEREF), e.argtype) && !LK._pin_refused(e.name) &&
-            LK._KERNEL_PIN_OPS[Int(e.opcode) + 1] >= 0 && e.name !== :H_SMALLINT && e.name !== :B_SMALLINT && e.name !== :A_INTEGER
+            LK._KERNEL_PIN_OPS[i] >= 0 && e.name !== :H_SMALLINT && e.name !== :B_SMALLINT && e.name !== :A_INTEGER
     end
     @test bad !== nothing                    # GUESS: the table has such an instruction (I_FCALL*, S_* of a supervisor)
     if bad !== nothing
-        kop = LK._CODE_TABLE[bad].opcode
+        kop = LK.code(bad - 1)
         cl = fact("qs4")
         pushfirst!(cl.codes, kop, fill(LK.code(0), LK.codeTable(kop).arguments)...)
         @test_throws ErrorException _s8_run(st -> LK.saveWicClause(ld, st, cl))
@@ -276,11 +278,12 @@ end
     ld = db.ld
     cl = _radd!(db, _rf("qx1", _rg(5)), nothing)
     @test cl.codes[1] == LK.H_SMALLINT && cl.codes[end] == LK.I_EXITFACT && length(cl.codes) == 3        # GUESS: [H_SMALLINT, 5, I_EXITFACT]
-    tail = vcat(
-        _s8_u32(cl.prolog_vars), _s8_u32(cl.variables), _s8_u32(LK.clauseFlags(cl)),
+    counts(flags) = vcat(_s8_u32(cl.prolog_vars), _s8_u32(cl.variables), _s8_u32(flags))
+    instr = vcat(
         _s8_u32(LK.V_H_INTEGER), _s8_i64(5),                         # H_SMALLINT is the pseudo op V_H_INTEGER and the value (qlfPutInt64)
         _s8_u32(_s8_pin(:I_EXITFACT)),                               # the pin's number
     )
+    tail = vcat(counts(LK.clauseFlags(cl)), instr)
     @test (LK.clauseFlags(cl) & LK.CLAUSE_UNIT_CLAUSE) != 0
     # no source files (owner_no, source_no 0): saveXRSourceFile(NULL) is XR_FILE '-' the first time (id 1), then XR_REF 1
     cl.line_no = 7
@@ -302,17 +305,17 @@ end
         UInt8['C'], _s8_u32(7), UInt8[9, UInt8('u'), 3], _s8_str("/q8/clause.pl"), _s8_f64(12.5), UInt8[0, 0x81], tail,
     )
     # the flags are the state file's (clauseFlags), not the kernel's: a clause with no unit flag writes none
-    cl.flags &= ~LK.UNIT_CLAUSE
+    cl.flags = cl.flags & ~UInt32(LK.UNIT_CLAUSE)
     @test LK.clauseFlags(cl) == 0
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl); obfuscate=1)
-    @test bytes[(end - length(tail) + 1):end] == vcat(_s8_u32(cl.prolog_vars), _s8_u32(cl.variables), _s8_u32(0), tail[(end - length(_s8_u32(LK.V_H_INTEGER)) - length(_s8_i64(5)) - length(_s8_u32(_s8_pin(:I_EXITFACT)) ) + 1):end])
-    # instructions with no operand and a call: the pin's number, and the procedure's XR_PRED entry (id 1, functor 2, name 3, module 4, name 5)
+    @test bytes == vcat(UInt8['C'], _s8_u32(0), UInt8[9, UInt8('-')], UInt8[0, 0x81], counts(0), instr)
+    # a last call: I_DEPART's operand is CA1_LPROC, written as the functor's entry only (XR_FUNCTOR, its name's atom, the arity; ids 1 and 2), not an XR_PRED
     cl = _radd!(db, _rf("qx2", _rv(1)), _rf("qx3", _rv(1)))
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl); obfuscate=1)
     x = _s8_xr()
-    pred = vcat(UInt8[5], x.func("qx3", 1), UInt8[10], x.atom("user"))       # saveXRProc: XR_PRED, the functor's entry, the module's entry (pointer ids first: pred 1, functor 2, ...)
-    @test _s8_pin(:I_DEPART) >= 0
-    @test any(i -> bytes[i:(i + length(pred) - 1)] == pred, 1:(length(bytes) - length(pred) + 1))     # GUESS on the module entry's own id order: see test_qlfb_save.jl saveXRProc
+    pred = x.func("qx3", 1)                                                   # saveXRFunctor of the definition's name and arity (CA1_LPROC)
+    needle = vcat(_s8_u32(_s8_pin(:I_DEPART)), pred)
+    @test any(i -> bytes[i:(i + length(needle) - 1)] == needle, 1:(length(bytes) - length(needle) + 1))
 end
 
 # ── openPredicateWic and writeWicHeader (pl-qlf.c:3145-3196) ───────────────────────────────────────────────────────────────────────────
