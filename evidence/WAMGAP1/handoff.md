@@ -102,3 +102,32 @@ Commits after 8ef72f0dc: 0ddfbac9e (code piece 2a), f3cc42520 (cost rows + `_wp_
 - PUSH-TIME ASK: the D-0164 grep (`cancel`) hits the test file (Prolog ball `unwind(abort)`, `EXCEPT_ABORT`) and src/pl-wam.jl comments (`cancelProlog`): a waiver is needed.
   Commit hook note: the absence-claim hook scans the commit COMMAND text too: write "no code yet" and never quote its trigger phrases in a command.
 - Lane: nothing pushed, no daemon used, no julia run.
+
+## WAMGAP3 STATE (edit-only; nothing loaded, run or pushed; branch wip/wamgap1)
+Commits after ee85b8fde: b7f07b634 (code: put_vm_call, callBreakHook), then the fix of three `:true`/`:(=)` Symbol literals and this note.
+- WRITTEN, each with `# PORT:` and `# DIVERGES:`, manifest rows added (allocation-free false):
+  src/pl-wam.jl (between put_call_goal and grow_trail_ptr): `BRK_ERROR/CONTINUE/TRACE/DEBUG/CALL` (0..4, pl-wam.c break_action), `_vm_functor(ld, name, arity)`,
+  `put_vm_call(ld, t, fr, PC, op, has_firstvar) -> (Bool, pop)`, `_break_default_action(ld)`, `callBreakHook(ld, frame, bfr, PC, op) -> (action, pop)`.
+  src/pl-trace.jl `PL_put_choice(ld, t, ch)` (after PL_unify_choice); src/pl-arith.jl `argvArithStack(ld, n) -> Int` (index in `ld.arith_numbers` of the first of the top n).
+- CALLEES USED: PL_put_choice, argvArithStack written here (small). `cmpFunctor` has NO use at the pin: put_vm_call at 18168e62 has A_LT..A_NE as separate opcodes (`FUNCTOR_smaller2` ...);
+  cmpFunctor (pl-comp.c:4031) is in the newer swipl-devel tree only, so the WAMGAP2 note naming it was wrong. The BRK_* break_action enum is pl-wam.c:1017 (BRK_ERROR = 0 ...),
+  distinct from wip/comp4's rc_brk_t `BRK_NOTSET/SET/EXISTS` (pl-comp.jl:5036): no clash of names. Reused from this tree: put_call_goal, unify_gl, protect_var (WAMGAP1b),
+  `_type_test_name`, `_arith_goal_name` (pl-comp.jl), `_impl_any_defined`, saveWakeup/restoreWakeup, PL_put_frame, PL_put_clref, PL_cons_functor_v, PL_put_number, `_slot_new_var!`, `_slot_link_loc!`.
+  wip/trace1 and wip/comp4 hold none of the written callees (pl-trace.jl PL_put_frame/PL_unify_choice were here already).
+- CONVENTIONS (the D_BREAK arm must follow them): `PC` = 1-based position of the OPCODE in `clause.codes` (operand k is `codes[PC+k]`; the offset sent to the hook is `PC - 1`);
+  procedure operand = index in `clause.procedures`, module operand = index in `gd.modules`, the constant of B_EQ_VC/B_NEQ_VC/B_UNIFY_VC/B_UNIFY_FC = `clause.literals[operand]`
+  (put as `_word_of!`), the integer of B_ARG_CF/A_ADD_FC = signed code (`reinterpret(Int64, ...)`, `consInt`; assumed in tagged range). frame and bfr = indices (0 none).
+  `ld.queries[ld.query].next_environment` must be set (as put_call_goal) for I_CALL1, I_CALLN, A_IS and the call/1 reply.
+- DIVERGES worth a test row: `LD->slow_unify = true` (B_UNIFY_VAR, B_UNIFY_FIRSTVAR) has no field to set, so only the default action is returned; the B_UNIFY_EXIT branch is in both
+  places upstream and here; the parent query's `registers.pc` is an immutable `Code`, replaced +/- pc_offset; `prolog:break_hook/7` looked up per call; the safe-point name `:callBreakHook`
+  passed to `ensureGlobalSpace` needs a row in docs/g1gc_safe_points.md when the D_BREAK arm is wired.
+- UNVERIFIED (none loaded): `PL_put_atom(ld, t, m.atom)` with a module record's `atom` (T); `gd.modules[Int(...)]` for a module operand; `consInt` on `reinterpret(Int64, code)`;
+  `ld.queries[ld.queries[ld.query].parent]` after PL_open_query; `ld.arith_numbers[i]` is the `number` PL_put_number takes; `PL_put_term(ld, av, A)` right after `_slot_new_var!(ld, A+1)`;
+  `_deref_loc` / `_slot_link_loc!` forms for the call/1 reply; Blue format (several lines past 92 columns: run `warm.sh fmt`); `Tuple{LD, Int, Int, Int, UInt64, Bool}` of the manifest rows
+  (`code` = UInt64, pl-incl.jl:69).
+- STILL TO DO: (1) the white-box test file test/core_lang/test_wamgap2_swipl.jl for exception_hook, dbg_except_start_tracer, isCaughtInOuterQuery, trace_if_space,
+  have_space_for_debugging, put_vm_call, callBreakHook, PL_put_choice, argvArithStack (header `# TERM TYPES PER CHUNK: REFERENCE ...`; cost rows in test/pkgtest_costs.tsv and
+  test/unit_costs.tsv): NOT written, the code piece used the context. put_vm_call is testable by hand: a clause with the instruction compiled, a frame on it, `PC` found by walking
+  `codes` with `1 + codeTable(op).arguments`; callBreakHook with a `prolog:break_hook/7` clause set by assert. (2) tools/mutants/WAMGAP1.py rows for the WAMGAP2/WAMGAP3 functions
+  after the test exists (TARGETS = that test). (3) `warm.sh fmt`, `check`, per-file runs x3, then the gate: all by a Julia lane, none done.
+- Lane: nothing pushed, no daemon used, no julia run. D-0164 terms: none written in this piece.
