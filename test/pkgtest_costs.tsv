@@ -44,6 +44,7 @@ core_lang/test_builtins_cells.jl	4.4
 core_lang/test_catch_swipl.jl	9.6
 core_lang/test_cleanup_swipl.jl	9.2
 core_lang/test_colon_body_swipl.jl	1.5
+core_lang/test_comp4_break_swipl.jl	3.0
 core_lang/test_compare_cells.jl	8.2
 core_lang/test_compare_swipl.jl	0.3
 core_lang/test_compound_cells.jl	1.5

@@ -24,6 +24,7 @@ core_lang/test_bips.jl	2.7
 core_lang/test_builtins_cells.jl	5.4
 core_lang/test_catch_swipl.jl	9.3
 core_lang/test_cleanup_swipl.jl	8.8
+core_lang/test_comp4_break_swipl.jl	3.0
 core_lang/test_compare_cells.jl	6.6
 core_lang/test_compare_swipl.jl	3.6
 core_lang/test_compound_cells.jl	1.3
