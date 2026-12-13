@@ -4970,6 +4970,305 @@ function pl_xr_member2_va(
     return FFALSE
 end
 
+# ── break-points (pl-comp.c, the break table of the source level debugger) ───────────────────────
+# DIVERGES (the whole group, owner: the debugger step): the kernel declares no `D_BREAK` instruction, so a break-point is an entry
+# of the break table `gd.comp_breakpoints` ALONE: `setBreak` records the instruction it would have replaced and `clearBreak`
+# restores it (an identical word), but the clause's code is never changed and the run loop never stops at a break. The
+# Prolog-visible effects of `'$break_at'/3` and `'$current_break'/2` (the table, the `HAS_BREAKPOINTS` flag, the events) are
+# upstream's; `fetchop_unlocked`/`stepPC_unlocked` are `decode`/`stepPC` (no word is ever `D_BREAK`). An offset is 0-based, as
+# `'$break_pc'/3` hands it out; a position in the code vector is `offset + 1`.
+
+# ORIGINAL: `lookupHTablePP(breakTable, PC)` on the vector table: the index of the break-point at `offset` of `clause`, or `nothing`.
+function _lookup_break(
+    gd::PL_global_data{T}, clause::Clause{T}, offset::Integer
+)::Union{Nothing, Int} where {T}
+    tbl = gd.comp_breakpoints
+    for i in 1:length(tbl)
+        bp = tbl[i]
+        bp.clause === clause && bp.offset == offset && return i
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c matching_unify_break
+# (pl-comp.c:8952 at the pin 18168e62)
+# DIVERGES: the offsets are Ints (0-based); `stepPC_unlocked` and `fetchop_unlocked` are `stepPC` and `decode` (see above).
+"""
+The offset of the `B_UNIFY_EXIT` that ends the inlined unification starting at `offset` when `op` is `B_UNIFY_VAR` or
+`B_UNIFY_FIRSTVAR`, else 0 — a matching unify can never be at 0 (pl-comp.c `matching_unify_break`).
+"""
+function matching_unify_break(clause::Clause{T}, offset::Integer, op::code)::Int where {T}
+    if op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR
+        PC = Code(clause, Int(offset) + 1)
+        last = length(clause.codes)                     # clause->codes + clause->code_size
+        while PC.pc <= last
+            decode(PC) == B_UNIFY_EXIT && return PC.pc - 1
+            PC = stepPC(PC)
+        end
+        @assert false                                   # assert(0)
+    end
+    return 0                                            # a matching unify can never be at 0
+end
+
+# PORT: pl-comp.c free_break_symbol
+# (pl-comp.c:8973 at the pin 18168e62)
+# DIVERGES: the table's symbol is the break-point itself (its clause and offset give upstream's key, the address `PC`); `freeHeap` is
+# the garbage collector's.
+"Put back the instruction `bp` saved, as the table frees the break-point (pl-comp.c `free_break_symbol`)."
+function free_break_symbol(bp::break_point{T})::Nothing where {T}
+    bp.clause.codes[bp.offset + 1] = bp.saved_instruction       # *PC = bp->saved_instruction
+    return nothing
+end
+
+# PORT: pl-comp.c cleanupBreakPoints
+# (pl-comp.c:8983 at the pin 18168e62)
+# DIVERGES: the database is an argument; `destroyHTablePP` calls `free_symbol` on each entry, then the table is empty (upstream: NULL).
+"Free the break table: every saved instruction is put back (pl-comp.c `cleanupBreakPoints`)."
+function cleanupBreakPoints(gd::PL_global_data{T})::Nothing where {T}
+    if !isempty(gd.comp_breakpoints)                    # if ( breakTable )
+        for bp in gd.comp_breakpoints
+            free_break_symbol(bp)
+        end
+        empty!(gd.comp_breakpoints)
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c rc_brk_t
+"`setBreak`'s answers (pl-comp.c `rc_brk_t`): not set."
+const BRK_NOTSET = 0
+"`setBreak`'s answers (pl-comp.c `rc_brk_t`): the break-point was set."
+const BRK_SET = 1
+"`setBreak`'s answers (pl-comp.c `rc_brk_t`): there is a break-point at this place already."
+const BRK_EXISTS = 2
+
+# PORT: pl-comp.c setBreak
+# (pl-comp.c:8997 at the pin 18168e62; "must hold L_BREAK")
+# DIVERGES: the database and the local data are arguments; the table is `gd.comp_breakpoints`, "is a `D_BREAK` already" is "is in the
+# table", and the word is not replaced by `D_BREAK` (see above); `not_breakable` returns its false as `BRK_NOTSET`.
+"""
+Set a break-point at `offset` of `clause`: `BRK_SET`, `BRK_EXISTS`, or `BRK_NOTSET` after the `permission_error` of an
+instruction that cannot hold one; a unification gets a second break-point at its `B_UNIFY_EXIT` (pl-comp.c `setBreak`).
+"""
+function setBreak(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, clause::Clause{T}, offset0::Integer
+)::Int where {T}
+    second_bp = false
+    offset = Int(offset0)
+    while true                                          # set_second:
+        op = clause.codes[offset + 1]                   # PC = clause->codes + offset; op = *PC
+        dop = op                                        # dop = decode(op)
+
+        _lookup_break(gd, clause, offset) === nothing || return BRK_EXISTS   # if ( dop == D_BREAK )
+
+        if (codeTable(dop).flags & VIF_BREAK) != 0 || second_bp
+            push!(gd.comp_breakpoints, break_point{T}(clause, offset, op))   # addNewHTablePP(breakTable, PC, bp)
+            # *PC = encode(D_BREAK);                    (no D_BREAK: see above)
+            clause.flags |= HAS_BREAKPOINTS
+
+            next = matching_unify_break(clause, offset, dop)
+            if next != 0
+                offset = next
+                second_bp = true
+                continue                                # goto set_second
+            end
+
+            return BRK_SET
+        else
+            nb = not_breakable(gd, ld, mk_sym(T, :set), clause, offset)
+            return nb ? BRK_SET : BRK_NOTSET
+        end
+    end
+end
+
+# PORT: pl-comp.c clearBreak
+# (pl-comp.c:9040 at the pin 18168e62; "must hold L_BREAK")
+# DIVERGES: the database and the local data are arguments; the culprit `break(ClauseRef, Offset)` is built as `not_breakable` builds
+# it (upstream: `PL_unify_term` with `PL_FUNCTOR`, `PL_TERM`, `PL_INT`); the table is the vector (see above).
+"""
+Clear the break-point at `offset` of `clause`, and the matching one of an inlined unification; `existence_error(break,
+break(Clause, Offset))` when there is none (pl-comp.c `clearBreak`).
+"""
+function clearBreak(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, clause::Clause{T}, offset0::Integer
+)::Bool where {T}
+    second_bp = false
+    offset = Int(offset0)
+    while true                                          # clear_second:
+        i = _lookup_break(gd, clause, offset)
+        if i === nothing
+            second_bp && return true
+            brk = PL_new_term_ref(ld)
+            cl = PL_new_term_ref(ld)
+            tmp = PL_new_term_ref(ld)
+            if PL_unify_clref(gd, ld, cl, clause) &&
+                PL_unify_functor(ld, brk, mk_sym(T, :break), 2) &&           # PL_FUNCTOR, FUNCTOR_break2
+                _PL_get_arg(ld, 1, brk, tmp) && PL_unify(ld, tmp, cl) &&     # PL_TERM, cl
+                _PL_get_arg(ld, 2, brk, tmp) && PL_unify_integer(ld, tmp, offset)   # PL_INT, offset
+                return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :break), brk)
+            end
+            return false                                # resource error
+        end
+
+        bp = gd.comp_breakpoints[i]
+        clause.codes[offset + 1] = bp.saved_instruction         # *PC = bp->saved_instruction
+        deleteat!(gd.comp_breakpoints, i)                       # deleteHTablePP(breakTable, PC0)
+
+        next = matching_unify_break(clause, offset, clause.codes[offset + 1])   # decode(*PC)
+        if next != 0
+            offset = next
+            second_bp = true
+            continue                                    # goto clear_second
+        end
+
+        return true
+    end
+end
+
+# PORT: pl-comp.c clearBreakPointsClause
+# (pl-comp.c:9081 at the pin 18168e62)
+# DIVERGES: the database and the local data are arguments; the walk is over a copy of the table, and a break-point `clearBreak` already
+# removed (the second of a unification) is not visited, as upstream's `FOR_TABLE` does not see a deleted entry.
+"""
+Clear every break-point of `clause`, raising `PLEV_RETRACTNOBREAK` for each: -1 when a listener raised, else the number of events
+sent (pl-comp.c `clearBreakPointsClause`).
+"""
+function clearBreakPointsClause(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, clause::Clause{T}
+)::Int where {T}
+    if !isempty(gd.comp_breakpoints) && (clause.flags & HAS_BREAKPOINTS) != 0
+        rc = true
+
+        delayEvents(ld)
+        PL_LOCK(gd, L_BREAK)
+        try
+            for bp in copy(gd.comp_breakpoints)         # FOR_TABLE(breakTable, name, value)
+                if bp.clause === clause && _lookup_break(gd, clause, bp.offset) !== nothing
+                    offset = bp.offset
+                    clearBreak(gd, ld, clause, bp.offset)
+                    rc = callEventHook(gd, ld, PLEV_RETRACTNOBREAK, clause, offset) && rc
+                end
+            end
+        finally
+            PL_UNLOCK(gd, L_BREAK)
+        end
+        clause.flags &= ~HAS_BREAKPOINTS
+        return sendDelayedEvents(gd, ld, rc)            # returns -1 on error
+    end
+
+    return 0
+end
+
+# PORT: pl-comp.c replacedBreakUnlocked
+# (pl-comp.c:9105 at the pin 18168e62)
+# DIVERGES: the database is an argument and `PC` a `Code`. No word of a clause is `D_BREAK`, so the instruction at `PC` is the one the
+# break replaced; the table is read for a break-point there all the same, and its saved instruction is returned. The `sysError`
+# of upstream (a `D_BREAK` without an entry) cannot happen.
+"The instruction at `PC` before a break-point replaced it (pl-comp.c `replacedBreakUnlocked`)."
+function replacedBreakUnlocked(gd::PL_global_data{T}, PC::Code{T})::code where {T}
+    c = decode(PC)
+    for bp in gd.comp_breakpoints
+        if bp.clause.codes === PC.codes && bp.offset + 1 == PC.pc
+            return bp.saved_instruction
+        end
+    end
+    return c
+end
+
+# PORT: pl-comp.c replacedBreak
+# (pl-comp.c:9125 at the pin 18168e62)
+# DIVERGES: the database is an argument.
+"`replacedBreakUnlocked` with `L_BREAK` held (pl-comp.c `replacedBreak`)."
+function replacedBreak(gd::PL_global_data{T}, PC::Code{T})::code where {T}
+    PL_LOCK(gd, L_BREAK)
+    try
+        return replacedBreakUnlocked(gd, PC)
+    finally
+        PL_UNLOCK(gd, L_BREAK)
+    end
+end
+
+# PORT: pl-comp.c break_at as pl_break_at3_va
+# (PRED_IMPL("$break_at", 3, break_at, 0), pl-comp.c:9144 at the pin 18168e62; the table's PRED_DEF flags 0, :9267, under O_DEBUGGER)
+# DIVERGES: `L_BREAK` is taken with `try`/`finally`; the break-point is set in the table only (see the group note above).
+"`'\$break_at'(+ClauseRef, +PC, +Bool)` (pl-comp.c): set or clear the break-point at offset `PC` of the clause; det."
+function pl_break_at3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    rc1, clause = PL_get_clref(gd, ld, A1)
+    rc1 == 1 || return FFALSE                           # PL_get_clref(A1, &clause) != true
+    clause = clause::Clause{T}
+    doit = PL_get_stdbool_ex(ld, A3)
+    doit === nothing && return FFALSE
+    offset = PL_get_size_ex(ld, A2)
+    offset === nothing && return FFALSE
+    if offset >= length(clause.codes)                   # offset >= (size_t)clause->code_size
+        PL_error(ld, ERR_DOMAIN, mk_sym(T, :program_counter), A2)
+        return FFALSE
+    end
+
+    et = PLEV_BREAK
+    rc = false
+    PL_LOCK(gd, L_BREAK)
+    try
+        if doit
+            r = setBreak(gd, ld, clause, offset)
+            if r == BRK_NOTSET
+                rc = false
+            elseif r == BRK_SET
+                rc = true
+            else                                        # BRK_EXISTS
+                rc = true
+                et = PLEV_BREAK_EXISTS
+            end
+        else
+            rc = clearBreak(gd, ld, clause, offset)
+            et = PLEV_NOBREAK
+        end
+    finally
+        PL_UNLOCK(gd, L_BREAK)
+    end
+
+    if rc
+        startCritical(ld)                               # Call event handler sig_atomic
+        rc = callEventHook(gd, ld, et, clause, offset)
+        rc = endCritical(ld) && rc
+    end
+
+    return rc ? FTRUE : FFALSE
+end
+
+# PORT: pl-comp.c current_break as pl_current_break2_va
+# (PRED_IMPL("$current_break", 2, current_break, PL_FA_NONDETERMINISTIC), pl-comp.c:9183 at the pin 18168e62; the table's PRED_DEF flags NDET, :9268)
+# DIVERGES: the enumeration state (`TableEnum`) is the index of the next break-point of the table, an integer `PL_retry` context.
+"`'\$current_break'(-ClauseRef, -PC)` (pl-comp.c): enumerate the break-points set; non-deterministic."
+function pl_current_break2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2 = PL__t0, PL__t0 + 1
+    tbl = gd.comp_breakpoints
+    isempty(tbl) && return FFALSE                       # if ( !breakTable ) fail
+
+    ctl = PL_foreign_control(PL__ctx)
+    ctl == FRG_CUTTED && return FTRUE                   # freeTableEnum(e); succeed
+    i = ctl == FRG_FIRST_CALL ? 1 : PL_foreign_context(PL__ctx)
+
+    while i <= length(tbl)                              # while( advanceTableEnum(e, NULL, &tv) )
+        bp = tbl[i]
+        i += 1
+        cid = PL_open_foreign_frame(ld)
+        if PL_unify_clref(gd, ld, A1, bp.clause) && PL_unify_integer(ld, A2, bp.offset)
+            return PL_retry(i)                          # ForeignRedoPtr(e)
+        end
+        PL_discard_foreign_frame(ld, cid)
+    end
+
+    return FFALSE
+end
+
 # PORT: pl-comp.c BeginPredDefs as PL_predicates_from_comp
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order
 # (c:9202-9232); `META` is `PL_FA_TRANSPARENT` (c:9199) and `PRED_DEF` ors in `PL_FA_VARARGS`.
@@ -5026,6 +5325,12 @@ const PL_predicates_from_comp = (
     PL_extension(                                   # PRED_DEF("nth_clause", 3, nth_clause, META|NDET)
         "nth_clause", 3, pl_nth_clause3_va,
         PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # PRED_DEF("$break_at", 3, break_at, 0), under O_DEBUGGER
+        "\$break_at", 3, pl_break_at3_va, PL_FA_VARARGS
+    ),
+    PL_extension(                                   # PRED_DEF("$current_break", 2, current_break, NDET), under O_DEBUGGER
+        "\$current_break", 2, pl_current_break2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
     ),
     PL_extension(                                   # PRED_DEF("$xr_member", 2, xr_member, NDET), under O_DEBUGGER
         "\$xr_member", 2, pl_xr_member2_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
@@ -6879,7 +7184,7 @@ end
 # (pl-comp.c:8621 at the pin 18168e62)
 # DIVERGES: the database `gd` is an argument and the offset is an `Integer`; the culprit `break(ClauseRef, Offset)` is built
 # by `PL_unify_functor` and two argument unifications (upstream: `PL_unify_term` with `PL_FUNCTOR`, `PL_TERM`, `PL_INT`). The
-# caller of upstream's (the break-point table, `D_BREAK`) comes later: the kernel declares no break instruction yet.
+# caller of upstream's is `setBreak` (below): the kernel declares no break instruction, so the break table alone records the break.
 "Raise `permission_error(Op, break, break(Clause, Offset))`; always false (pl-comp.c `not_breakable`)."
 function not_breakable(
     gd::PL_global_data{T}, ld::PL_local_data{T}, op::T, clause::Clause{T}, offset::Integer

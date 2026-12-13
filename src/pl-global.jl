@@ -284,6 +284,7 @@ mutable struct PL_global_data{T}
     statistics_threads_finished::Int                            # statistics.threads_finished: starts at 0 (pl-thread.c:953; TH1-B)
     const mutexes::Vector{counting_mutex}                       # _PL_mutexes[]: the L_* lock table, indexed by id + 1 (pl-thread.c:302; DIVERGES, TH1-B: one table per database)
     const thread::thread_state{T}                               # thread: the thread table: the records by id, the id counters, the alias table (pl-global.h; THR-T2)
+    const comp_breakpoints::Vector{break_point{T}}              # comp.breakpoints: the break-points `$break_at/3` set, in the order set (pl-global.h; COMP4; DIVERGES: a vector, not a hash table)
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with
@@ -322,6 +323,8 @@ end
 # `record_lists_order` (its entries in creation order: upstream enumerates the table, we cannot, see src/pl-rec.jl) and
 # `record_refs` (the records a `record` blob names, as `clause_refs`). The constructor that fills them is
 # src/pl-setup.jl's `setupProlog`.
+# Since COMP4: `comp_breakpoints`, `GD->comp.breakpoints` (pl-global.h), appended LAST: the break table of src/pl-comp.jl (`setBreak`,
+# `clearBreak`, `'$current_break'/2`); empty until the first `'$break_at'/3`.
 # Since TAB1-min: `closure_refs` (the closures a `closure` blob names, as `clause_refs`; pl-wrap.c keeps the `struct closure`
 # in the blob's payload, src/pl-wrap.jl).
 # Since TAB1 TR1: `tries` (the tries a `trie` blob names, as `closure_refs`; pl-trie.c `trie_symbol` makes the blob with the
