@@ -508,6 +508,31 @@ function pl_code_type2_va(
     return do_char_type(ld, PL__t0, PL__t0 + 1, PL__ctx, :code)
 end
 
+# PORT: pl-ctype.c iswctype as pl_iswctype2_va
+# (PRED_IMPL("iswctype", 2, iswctype, 0))
+# DIVERGES: upstream has this predicate inside `#if 0` (it is not compiled, and `BeginPredDefs(ctype)` does not list it);
+# it is written here with the same body and, as upstream, NOT registered (`PL_predicates_from_ctype_pred` below has no
+# entry for it). `wctype` and `iswctype` are libc's, through `ccall` (glibc: `wctype_t` is `unsigned long`, `wint_t`
+# `unsigned int`); `_ctype_chars` (src/pl-sys.jl) is `PL_get_chars(A2, &s, CVT_ATOM|CVT_EXCEPTION)`.
+"`iswctype(+Char, +Type)`: does libc's class `Type` hold for the character `Char` (pl-ctype.c, `#if 0` upstream; not registered)."
+function pl_iswctype2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    chr = PL_get_char_ex(ld, A1, false)
+    chr === nothing && return FFALSE
+    s = _ctype_chars(ld, A2)
+    s === nothing && return FFALSE
+
+    t = ccall((:wctype, LIBC), Culong, (Cstring,), s)
+    if t == 0
+        PL_error(ld, ERR_EXISTENCE, mk_sym(T, :type), A2)
+        return FFALSE
+    end
+
+    return ccall((:iswctype, LIBC), Cint, (Cuint, Culong), UInt32(chr), t) != 0 ? FTRUE : FFALSE
+end
+
 # ── the text half of pl-ctype.c (CT1c): the case predicates and normalize_space/2 ───────────────────
 
 # PORT: pl-ctype.c get_chr_from_text as ctype_get_chr_from_text
@@ -522,11 +547,33 @@ function ctype_get_chr_from_text(cps::Vector{Int}, index::Int)::Tuple{Int, Int}
     return (cps[index], index + 1)
 end
 
+# PORT: pl-ctype.c modify_case_latin_1_to_wide
+# DIVERGES: a text that `PL_get_text` gives is UTF-8 here (never ISO Latin-1 or `wchar_t`), so upstream's two encoding
+# branches of `modify_case_atom` are one, and this function (which upstream calls for a Latin-1 text one of whose
+# characters leaves Latin-1: 0xB5 and 0xFF upcase to 0x39C and 0x178) is that one branch. It takes the code points of
+# the text and returns the text of the mapped code points, UTF-8 and not canonical (`PL_unify_text` demotes it where
+# every code point is below 0x100, which is upstream's by-hand Latin-1 result); the buffer is a `Vector{UInt8}`.
+"The text of the code points `cin` mapped to lower (`down`) or upper case, as one wide text (pl-ctype.c)."
+function modify_case_latin_1_to_wide(cin::Vector{Int}, down::Bool)::PL_chars_t
+    bytes = UInt8[]
+    sizehint!(bytes, length(cin))
+    if down
+        for c in cin
+            utf8_put_char(bytes, ftolower(c))
+        end
+    else                                # upcase
+        for c in cin
+            utf8_put_char(bytes, ftoupper(c))
+        end
+    end
+    return PL_chars_t(bytes, length(cin), ENC_UTF8, false)
+end
+
 # PORT: pl-ctype.c modify_case_atom
-# DIVERGES: `modify_case_latin_1_to_wide` is not a function of its own: the Latin-1 text whose mapping leaves Latin-1
-# (the characters 0xB5 and 0xFF upcase to 0x39C and 0x178) is made one text of the mapped code points, and
-# `PL_unify_text` canonicalises it, which is the demotion or widening upstream does by hand. The text is UTF-8 in
-# `PL_chars_t`; its code points are read with `_text_code_points`. `down` and `text_type` are as upstream's.
+# DIVERGES: the Latin-1 text whose mapping leaves Latin-1 and the `wchar_t` text are one branch (see
+# `modify_case_latin_1_to_wide`): `PL_unify_text` canonicalises its result, which is the demotion or widening upstream
+# does by hand. The text is UTF-8 in `PL_chars_t`; its code points are read with `_text_code_points`. `down` and
+# `text_type` are as upstream's.
 "Unify `out` with the text of `in_` mapped to lower (`down`) or upper case, as an atom or a string `text_type` (pl-ctype.c)."
 function modify_case_atom(
     ld::PL_local_data{T}, in_::term_t, out::term_t, down::Bool, text_type::Int
@@ -553,12 +600,7 @@ function modify_case_atom(
             end
         end
     elseif PL_is_variable(ld, out)
-        bytes = UInt8[]
-        sizehint!(bytes, length(cin))
-        for c in cin
-            utf8_put_char(bytes, down ? ftolower(c) : ftoupper(c))
-        end
-        res = PL_chars_t(bytes, length(cin), ENC_UTF8, false)
+        res = modify_case_latin_1_to_wide(cin, down)
         return PL_unify_text(ld, out, 0, res, text_type) ? FTRUE : FFALSE
     else
         PL_error(
@@ -720,6 +762,36 @@ function init_locale()::IOENC
     _libc_setlocale(LC_TIME, "")
     _libc_setlocale(LC_COLLATE, "")
     return rc
+end
+
+# ORIGINAL: the cell that holds `LD->encoding` (pl-ctype.c initEncoding): the local data has no `encoding` field (a
+# text stream is UTF-8 whatever the locale says, src/os/pl-stream.jl, and the `encoding` flag is the constant UTF-8 of F1),
+# so it is one process-wide cell, `ENC_UNKNOWN` (upstream's 0) until the first `initEncoding`.
+"`LD->encoding`: the encoding of the locale's LC_CTYPE, found by `init_locale` on the first call (pl-ctype.c)."
+const _ld_encoding = Ref(ENC_UNKNOWN)
+
+# PORT: pl-ctype.c initEncoding
+# DIVERGES: `LD->encoding` is `_ld_encoding`; there is one local data (`HAS_LD` always holds, so upstream's `ENC_ANSI` return for a
+# thread without one is never reached). Nothing calls this at boot (upstream's callers are the stream and flag set-up,
+# which fix the encoding to UTF-8 here).
+"The encoding of the process locale, from `init_locale` at the first call, as `LD->encoding` after it (pl-ctype.c)."
+function initEncoding()::IOENC
+    if _ld_encoding[] == ENC_UNKNOWN                        # !LD->encoding
+        if Sys.isapple() && !haskey(ENV, "LANG") && !haskey(ENV, "LC_CTYPE")
+            ENV["LC_CTYPE"] = "UTF-8"                       # #if __APPLE__: putenv("LC_CTYPE=UTF-8")
+        end
+
+        _ld_encoding[] = init_locale()
+    end
+
+    return _ld_encoding[]
+end
+
+# PORT: pl-ctype.c initCharTypes
+"Initialise the character types: finds the locale's encoding (pl-ctype.c)."
+function initCharTypes()::Nothing
+    initEncoding()
+    return nothing
 end
 
 # PORT: pl-ctype.c BeginPredDefs as PL_predicates_from_ctype_pred
