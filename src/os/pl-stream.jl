@@ -20,8 +20,8 @@
 # the three function sets, and `handle` their record, where upstream holds function pointers and a
 # `void *`. NOT PORTED: locks and threads, timeouts (the field `timeout` and the filter links
 # `upstream` and `downstream` exist since STREAM2, for `Sset_timeout`; no code waits on them), `tee`,
-# filter streams, locales, ENC_ANSI, ENC_UTF16* and ENC_WCHAR (refused where a stream would use
-# them), the pending exception (`Sset_exception`), close hooks (pl-file.c's `freeStream`, the one
+# filter streams, locales, ENC_ANSI (refused where a stream would use it; the UTF-16 and
+# ENC_WCHAR codecs are ported, open/4 still refuses them), the pending exception (`Sset_exception`), close hooks (pl-file.c's `freeStream`, the one
 # hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl), `Sfprintf`
 # and the other formatted output. Since R2's S1: the stream's `context` (an index into the
 # database's table of the streams Prolog knows, 0: none) and `erased` (closed while a reference is
@@ -865,8 +865,27 @@ function reperror(c::Int, s::IOSTREAM)::Int
     return -1
 end
 
+# PORT: pl-stream.c put_utf16
+# DIVERGES: none; `be` is unused, as upstream's (the byte order is read from `s.encoding`).
+"Write `c` as one UTF-16 unit, or as a surrogate pair above 0xffff: 0, or -1 on error (pl-stream.c)."
+function put_utf16(c::Int, s::IOSTREAM, be::Bool)::Int
+    if c > 0xffff
+        c1, c2 = utf16_encode(c)
+        if put_usc2(c1, s, s.encoding == ENC_UTF16BE) < 0 ||
+            put_usc2(c2, s, s.encoding == ENC_UTF16BE) < 0
+            return -1
+        end
+    elseif IS_UTF16_SURROGATE(c)
+        reperror(c, s) < 0 && return -1
+    else
+        put_usc2(c, s, s.encoding == ENC_UTF16BE) < 0 && return -1
+    end
+    return 0
+end
+
 # PORT: pl-stream.c put_code
-# DIVERGES: ENC_ANSI, ENC_UTF16* and ENC_WCHAR are refused (not ported).
+# DIVERGES: ENC_ANSI is refused (wcrtomb and the multibyte state need a locale design); ENC_WCHAR is the four-byte
+# `wchar_t` of Linux, written in the host's order (upstream's `SIZEOF_WCHAR_T == 4` branch).
 "Write character `c` to `s` in its encoding: `c`, or -1 on error (pl-stream.c)."
 function put_code(c::Int, s::IOSTREAM)::Int
     IS_UTF16_SURROGATE(c) && return reperror(c, s)
@@ -893,12 +912,20 @@ function put_code(c::Int, s::IOSTREAM)::Int
                 put_byte(Int(b), s) < 0 && return -1
             end
         end
+    elseif enc == ENC_UTF16BE
+        put_utf16(c, s, true) < 0 && return -1
+    elseif enc == ENC_UTF16LE
+        put_utf16(c, s, false) < 0 && return -1
+    elseif enc == ENC_WCHAR
+        for b in reinterpret(UInt8, [c % Int32])        # pl_wchar_t chr = c; its bytes in memory order
+            put_byte(Int(b), s) < 0 && return -1
+        end
     elseif enc == ENC_UNKNOWN
         return -1
     else
         throw(
             NotPortedError{Nothing}(
-                nothing, "put_code: encoding $enc", "UTF-8 only (R1, user 2026-10-07)"
+                nothing, "put_code: encoding $enc", "ENC_ANSI is refused (needs a locale design)"
             )
         )
     end
@@ -942,7 +969,8 @@ function Scanrepresent(c::Int, s::IOSTREAM)::Int
 end
 
 # PORT: pl-stream.c Sgetcode
-# DIVERGES: ENC_ANSI, ENC_UTF16* and ENC_WCHAR are refused (not ported); no `tee`.
+# DIVERGES: ENC_ANSI is refused (mbrtowc and the multibyte state need a locale design); ENC_WCHAR is the four-byte
+# `wchar_t` of Linux, read in the host's order (upstream's `SIZEOF_WCHAR_T == 4` branch); no `tee`.
 "The next character of `s` in its encoding, or -1 at end of file (pl-stream.c)."
 function Sgetcode(s::IOSTREAM)::Int
     while true                                  # retry:
@@ -984,10 +1012,32 @@ function Sgetcode(s::IOSTREAM)::Int
                     end
                 end
             end
+        elseif enc == ENC_UTF16BE
+            c = get_utf16(s, true)
+        elseif enc == ENC_UTF16LE
+            c = get_utf16(s, false)
+        elseif enc == ENC_WCHAR
+            chr = Vector{UInt8}(undef, 4)
+            short = false
+            for n in 1:4
+                c1 = get_byte(s)
+                if c1 == EOF
+                    if n == 1
+                        c = -1
+                    else
+                        Sseterr(s, SIO_WARN, "EOF in UCS character")
+                        c = UTF8_MALFORMED_REPLACEMENT
+                    end
+                    short = true                # goto out
+                    break
+                end
+                chr[n] = c1 % UInt8             # *p++ = (char)c1
+            end
+            short || (c = Int(reinterpret(Int32, chr)[1]))
         else
             throw(
                 NotPortedError{Nothing}(
-                    nothing, "Sgetcode: encoding $enc", "UTF-8 only (R1, user 2026-10-07)"
+                    nothing, "Sgetcode: encoding $enc", "ENC_ANSI is refused (needs a locale design)"
                 )
             )
         end
@@ -2202,6 +2252,29 @@ function Sputw(w::Int32, s::IOSTREAM)::Int32
         Sputc(Int(q[n]), s) < 0 && return Int32(-1)
     end
     return w
+end
+
+# PORT: pl-stream.c get_utf16
+"Read one UTF-16 unit, or a surrogate pair: the code point, -1 at end of file, the replacement character for a damaged pair (pl-stream.c)."
+function get_utf16(s::IOSTREAM, be::Bool)::Int
+    c = get_ucs2(s, be)
+    if IS_UTF16_LEAD(c)
+        c2 = get_ucs2(s, be)
+        if c2 == EOF
+            Sseterr(s, SIO_WARN, "EOF in unicode character")
+            return UTF8_MALFORMED_REPLACEMENT
+        elseif !IS_UTF16_TRAIL(c2)
+            Sseterr(s, SIO_WARN, "Illegal UTF-16 continuation")
+            return UTF8_MALFORMED_REPLACEMENT
+        else
+            return utf16_decode(c, c2)
+        end
+    elseif IS_UTF16_TRAIL(c)
+        Sseterr(s, SIO_WARN, "Lone UTF-16 trail surrogate")
+        return UTF8_MALFORMED_REPLACEMENT
+    else
+        return c
+    end
 end
 
 # PORT: pl-stream.c Sgetw

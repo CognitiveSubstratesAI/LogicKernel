@@ -7909,12 +7909,12 @@ os/pl-file.c (`seek/4` :5613, `set_stream_position/2` :5569, `setStandardStream`
   `tools/mutants/SEEK.py`. Known difference, pinned there: `set_end_of_stream/1` on a pipe raises
   `permission_error(set_end_of_stream, stream, S)` (swipl: `existence_error(stream, S)`, from `ftruncate`).
 
-Known-difference checklist item (SEEK rows): test/files/test_seek_swipl.jl compares 95 of its 99 rows with swipl's answers and pins the
-kernel's refusal of the other four (`_SEEK_REFUSED`), swipl's answer in a comment beside each pin and in the .out. **t21, t22** (owner:
-ENC1) call `get_code/2` on a UTF-16BE stream: `NotPortedError`, "Sgetcode: encoding ENC_UTF16BE" (swipl: `r(2,
-'$stream_position'(2,1,0,4), 25958)` and `2-25958`). **t35, t90** (owner: ATOM1) read a file's text holding the character 0 into an atom:
-`NotPortedError`, "an atom containing the character 0 (a Symbol cannot hold it)" (swipl: `4-'ab\0\0c'` and `'ab\0\0'`). Each pin is
-replaced by swipl's row when its owner step lands.
+Known-difference checklist item (SEEK rows): test/files/test_seek_swipl.jl compares 97 of its 99 rows with swipl's answers and pins the
+kernel's refusal of the other two (`_SEEK_REFUSED`), swipl's answer in a comment beside each pin and in the .out. **t35, t90** (owner: ATOM1)
+read a file's text holding the character 0 into an atom: `NotPortedError`, "an atom containing the character 0 (a Symbol cannot hold it)"
+(swipl: `4-'ab\0\0c'` and `'ab\0\0'`). Each pin is replaced by swipl's row when its owner step lands. **t21, t22** (`get_code/2` of a UTF-16BE
+stream; swipl: `r(2, '$stream_position'(2,1,0,4), 25958)` and `2-25958`) were pins until STREAM2-C ported put_utf16 and get_utf16 into
+Sgetcode: they are compared now (UNVERIFIED until the gate runs them).
 
 ## TAB1-min — the load-time slice of tabling: pl-tabling.c's reserved node and attributes, pl-wrap.c's closure and `'$c_wrap_predicate'/5`, pl-supervisor.c's wrapper branch (R2, swipl-devel cbf4e189)
 
