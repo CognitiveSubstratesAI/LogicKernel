@@ -12,7 +12,7 @@
 # Expected values: where swipl 10.1.20 can answer (the Goal and the action a real `$break_at` breakpoint gives `prolog:break_hook/7`) the value is its — the
 # probes are evidence/WAMGAP1/probe_wamgap4_goals.pl/.out and probe_wamgap4_actions.pl/.out, and each row says which line it follows. What swipl cannot answer
 # (the frame handed to the hook, the pop count, the C helpers' layout, B_UNIFY_EXIT's arguments (swipl gave the next frame's garbage), I_CALLATM and I_DEPARTATM(V):
-# the hook entered on I_DEPARTATM ends the swipl 10.1.20 process with signal 11 [probe note], so those rows are hand-written from the C) is HAND-WRITTEN from the C
+# no swipl result for the I_CALLATM/I_DEPARTATM rows; hand-written from the C) is HAND-WRITTEN from the C
 # at the pin; each row names the C lines. Rows that differ from the C by design carry a `# C:` comment and are in the handoff's divergence checklist.
 # Mutation-tested by tools/mutants/WAMGAP1.py (the WAMGAP4 rows).
 # UNVERIFIED on the kernel: gate decides (nothing in this file was run when it was written).
@@ -57,7 +57,7 @@ function _wg2_open(
     q = ld.queries[LK.QueryFromQid(ld, qid)]
     q.next_environment = ld.frames[q.frame].base
     ld.frames[q.frame].clause = pr.definition.impl_clauses.first_clause
-    return (; fid, qid, q, fr=q.frame, PC=2, cl, base=ld.frames[q.frame].base)
+    return (; fid, qid, q, a, fr=q.frame, PC=2, cl, base=ld.frames[q.frame].base)
 end
 
 function _wg2_close(db::_RDB, s)
@@ -70,7 +70,10 @@ function _wg2_close(db::_RDB, s)
     return nothing
 end
 
-"`put_vm_call` on a fresh fixture: `(rc, pop, text, ld-term-ref, state)`; the caller closes the state with `_wg2_close`."
+"""
+`put_vm_call` on a fresh fixture: `(rc, pop, text, t, s, dl, dg)` with the local-stack and global-stack growth `dl`, `dg` around the put call alone;
+the caller closes the state `s` with `_wg2_close`.
+"""
 function _wg2_put(
     db::_RDB, op::LK.code, operands::Vector{LK.code}, args::Vector{_R};
     lits::Vector{_R}=_R[], procs=[], has_firstvar::Bool=false
@@ -78,8 +81,10 @@ function _wg2_put(
     ld = db.ld
     s = _wg2_open(db, op, operands, args; lits, procs)
     t = LK.PL_new_term_ref(ld)
+    l0, g0 = ld.lTop, ld.gTop
     rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, op, has_firstvar)
-    return (; rc, pop, text=_rcanonical(lk_answer(ld, t)), t, s)
+    dl, dg = ld.lTop - l0, ld.gTop - g0
+    return (; rc, pop, text=_rcanonical(lk_answer(ld, t)), t, s, dl, dg)
 end
 
 _wg2_call(g::_R) = _rf("call", g)
@@ -101,7 +106,7 @@ end
 # C (pl-wam.c put_vm_call at the pin): I_CALL/I_DEPART `put_call_goal(t, PC[1])` then `call/1`; I_CALLM/I_DEPARTM `call(M:Goal)`; I_CALLATM/I_DEPARTATM
 # `call(@(ProcM:Goal, ContextM))`; the `V` forms take the context module from the frame variable PC[2]; I_CALL1 `call(Arg0)`; I_CALLN `call(call(Arg0, ..))`.
 # swipl 10.1.20 (probe_wamgap4_goals.out): `t_last/1-2-call(bar(1))` (I_CALL), `t_callm/1-4-call(lists:append([],[],A))` (I_CALLM), `t_call1/1-2-call(true)`,
-# `t_calln/1-4-call(call(true,1))`. The `@` forms are hand-written (the pin's process ends with signal 11 on a hook entered at I_DEPARTATM).
+# `t_calln/1-4-call(call(true,1))`. The `@` forms: no swipl result for the I_CALLATM/I_DEPARTATM rows; hand-written from the C.
 @testset "WAMGAP4: put_vm_call: the call opcodes" begin
     db = _RDB()
     ld, gd = db.ld, db.gd
@@ -161,12 +166,10 @@ end
 
     # I_FAIL and I_TRUE: `call(fail)`, `call(true)` (probe: `t_fail/0-1-call(fail)`), one binary compound, two cells
     for (op, nm) in ((LK.I_FAIL, "fail"), (LK.I_TRUE, "true"))
-        ld.arith_top = 0
-        g0 = ld.gTop
         r = _wg2_put(db, op, LK.code[], _R[_rs("a")])
         @test r.rc === true && r.pop == 0
         @test r.text == _rcanonical(_wg2_call(_rs(nm)))
-        @test ld.gTop - g0 >= 2
+        @test r.dg == 2                                     # the functor cell and its argument: one `call/1` compound
         _wg2_close(db, r.s)
     end
 
@@ -201,18 +204,17 @@ end
 
     # an unbound variable stays THE variable: binding the frame's argument shows in the goal (unify_gl)
     r = _wg2_put(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rv(1)])
-    @test LK.PL_unify_atom(ld, r.s.base + LK.ARGOFFSET, _rs("z"))
+    @test LK.PL_unify_atom(ld, r.s.a + 0, _rs("z"))
     @test _rcanonical(lk_answer(ld, r.t)) == _rcanonical(_wg2_call(_rf("var", _rs("z"))))
     _wg2_close(db, r.s)
 
-    # has_firstvar: one term reference more (protect_var), the goal is the same
-    l0 = ld.lTop
-    r = _wg2_put(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rv(1)]; has_firstvar=true)
-    @test ld.lTop - l0 >= 2                                # the new reference of `t`, and the protect_var reference
+    # has_firstvar: one term reference more (protect_var) around the put call, the goal is the same
+    r1 = _wg2_put(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rv(1)]; has_firstvar=true)
     r0 = _wg2_put(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rv(1)]; has_firstvar=false)
-    @test (ld.lTop - l0) - 2 >= 1
+    @test r1.dl - r0.dl == 1
+    @test r1.text == r0.text
     _wg2_close(db, r0.s)
-    _wg2_close(db, r.s)
+    _wg2_close(db, r1.s)
 
     # B_EQ_VV, B_NEQ_VV, B_UNIFY_VV: two frame variables
     for (op, nm) in ((LK.B_EQ_VV, "=="), (LK.B_NEQ_VV, "\\=="), (LK.B_UNIFY_VV, "="))
@@ -281,9 +283,9 @@ end
     rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, LK.A_IS, false)
     @test rc === true && pop == 1
     @test _rcanonical(lk_answer(ld, t)) == _rcanonical(_wg2_call(_rf("is", _rv(1), _rg(5))))
-    # R is the argument's own variable: binding it by the query is seen in the goal
-    @test LK.PL_unify(ld, s.base + LK.ARGOFFSET, LK.PL_new_term_ref(ld) |> x -> (LK.PL_put_integer(ld, x, 5); x))
-    @test _rcanonical(lk_answer(ld, t)) == _rcanonical(_wg2_call(_rf("is", _rg(5), _rg(5))))
+    # R is the argument's own variable: binding it through the query's argument is seen in the goal (`call(z is 5)`)
+    @test LK.PL_unify_atom(ld, s.a + 0, _rs("z"))
+    @test _rcanonical(lk_answer(ld, t)) == _rcanonical(_wg2_call(_rf("is", _rs("z"), _rg(5))))
     _wg2_close(db, s)
 
     # A_FIRSTVAR_IS: the frame variable PC[1] (argument 1) is made fresh, then `call(V is 5)`, pops 1
@@ -335,7 +337,8 @@ end
     db = _RDB()
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
-    qid = LK.PL_open_query(db.gd, ld, nothing, LK.PL_Q_NORMAL, _rproc(db, _rs("true")), 0)
+    args = LK.PL_new_term_refs(ld, 0)
+    qid = LK.PL_open_query(db.gd, ld, nothing, LK.PL_Q_NORMAL, _rproc(db, _rs("true")), args)
     q = ld.queries[LK.QueryFromQid(ld, qid)]
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_put_choice(ld, t, 0) === true
@@ -451,7 +454,6 @@ end
     )
     s = _wg2_open(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")])
     @test _wg2_hookcall(db, s, LK.I_VAR) == (LK.BRK_TRACE, 0)
-    # the debug flag is `true` while debugging: that hook does not match, the default action is TRACE for another reason, so ask for a hook that wants `true`
     _wg2_close(db, s)
 
     db = _RDB()
@@ -474,7 +476,7 @@ end
 
 # C: `call(Goal)` as the answer: `argFrame(NFR, 0) = Goal's argument` and BRK_CALL; `*pop` is what put_vm_call put there.
 @testset "WAMGAP4: callBreakHook: call(Goal) replies, the pop count, B_UNIFY_EXIT, the clause reference" begin
-    # the hook answers `call(G)` for the goal G it is given (`call(var(a))`): the next frame's argument 0 becomes `call(var(a))`... G's argument
+    # the hook answers `call(G)` for the goal G it is given (`call(var(a))`): the next frame's argument 0 becomes that goal
     db = _RDB()
     _wg2_hook!(db, _R[_rv(1), _rv(2), _rv(3), _rv(4), _rv(5), _rv(6), _rf("call", _rv(5))])
     s = _wg2_open(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")])
