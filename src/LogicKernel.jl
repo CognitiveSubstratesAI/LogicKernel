@@ -61,6 +61,7 @@ include("pl-alloc.jl")         # swipl-devel src/pl-alloc.c — raising a stack 
 include("pl-wam.jl")           # swipl-devel src/pl-wam.c — the local stack's operations; the query API and the run loop
 include("pl-fli.jl")           # swipl-devel src/pl-fli.c — term references; raising an exception
 include("pl-attvar.jl")        # swipl-devel src/pl-attvar.c — saveWakeup/restoreWakeup: the pending exception set aside
+include("pl-rsort.jl")         # swipl-devel src/pl-rsort.c — sort_r, the reentrant sort with a context argument (SMALLGAP3)
 include("pl-error.jl")         # swipl-devel src/pl-error.c — error terms (the occurs-check error)
 include("pl-allocpool.jl")     # swipl-devel src/pl-allocpool.c — the allocation pool the table_space flag and the trie nodes charge (TAB1 TB0)
 include("pl-idgset.jl")        # swipl-devel src/pl-idgset.c — the IDG edge sets and the registry of IDG nodes (TAB1 TB6)

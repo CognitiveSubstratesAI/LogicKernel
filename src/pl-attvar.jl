@@ -25,8 +25,8 @@
 # AV8 when/2's C half (`$eval_when_condition/2`, `$suspend/3`). Since AV9 call_residue_vars/2's C half:
 # `trail_new_attvar`, `get_value`, `deRefM`, `has_attributes_after`, `scan_trail`,
 # `$attvars_after_choicepoint/2`, `$call_residue_vars_start/0`, `$call_residue_vars_end/0`
-# (call_residue_vars/2 itself is a boot stand-in, src/pl-ext.jl). NOT PORTED: `on_attvar_chain` (a
-# CHK_SECURE check only) and `wakeup_state_exception`.
+# (call_residue_vars/2 itself is a boot stand-in, src/pl-ext.jl). Since SMALLGAP3 `on_attvar_chain` (the check the
+# CHK_SECURE asserts and `checkData` make) and `wakeup_state_exception` (the saved ball, for the yield test of pl-wam.c).
 
 # PORT: pl-attvar.c saveWakeup
 # DIVERGES: returns the state, or `nothing` for upstream's false (no space for the foreign frame). The
@@ -87,6 +87,28 @@ function restore_wakeup(ld::PL_local_data{T}, p::Int)::Nothing where {T}
     ld.gstack[h] = ld.slots[p + 1]              # *valTermRef(LD->attvar.head) = p[0]
     ld.gstack[h + 1] = ld.slots[p + 2]          # *valTermRef(LD->attvar.tail) = p[1]
     return nothing
+end
+
+# PORT: pl-attvar.c wakeup_state_exception
+# DIVERGES: `ld` is an argument; the saved ball is the term reference at the position above the frame's header (`(Word)(fr+1)`, as
+# `restoreWakeup` reads it), so `consTermRef(p)` is `p` itself and `classify_exception_p(p)` is `classify_exception(ld, p)`; the frame is
+# found by its handle (`fliFrameOfFid`).
+"The term reference of the exception `saveWakeup` set aside in `state`, 0 if none, or a more urgent one is pending now (pl-attvar.c)."
+function wakeup_state_exception(ld::PL_local_data{T}, state::wakeup_state)::Int where {T}
+    if state.fid != 0 && (state.flags & WAKEUP_STATE_EXCEPTION) != 0    # state->fid && ison(state, WAKEUP_STATE_EXCEPTION)
+        fr = fliFrameOfFid(ld, state.fid)                               # FliFrame fr = (FliFrame) valTermRef(state->fid)
+        @assert fr != 0 "wakeup_state_exception(): illegal frame: $(state.fid)"
+        p = ld.fliframes[fr].base + SIZEOF_FLIFRAME                     # Word p = (Word)(fr+1)
+
+        if (state.flags & WAKEUP_KEEP_URGENT_EXCEPTION) != 0 &&
+            classify_exception(ld, p) < classify_exception(ld, ld.exception_term)
+            return 0
+        end
+
+        return p                                                        # consTermRef(p)
+    end
+
+    return 0
 end
 
 # PORT: pl-attvar.c restoreWakeup
@@ -214,6 +236,25 @@ function registerWakeup(ld::PL_local_data{T}, name::Int, vw::word)::Nothing wher
         ld.alerted |= ALERT_WAKEUP                          #   LD->alerted |= ALERT_WAKEUP
     end
     return nothing
+end
+
+# PORT: pl-attvar.c on_attvar_chain
+# DIVERGES: `ld` is an argument and `avp` a position on the global stack; the `DEBUG(0, Sdprintf("%s: not on attvar chain\n", …))` print before
+# the `false` is not carried (a debug topic's output).
+"Is the attributed variable at global position `avp` on the chain of the attributed variables created since `call_residue_vars/2` (pl-attvar.c)?"
+function on_attvar_chain(ld::PL_local_data{T}, avp::Int)::Bool where {T}
+    p = ld.attvar_attvars                                   # p = LD->attvar.attvars
+    while p != 0                                            # for( ; p; p = next)
+        avp0 = p + 1                                        #   Word avp0 = p+1
+        lw = ld.gstack[p]
+        next = isRef(lw) ? unRef(lw) : 0                    #   next = isRef(*p) ? unRef(*p) : NULL
+        @assert next < p "on_attvar_chain: the chain does not descend at $p"    # assert(next < p)
+
+        avp0 == avp && return true                          #   if ( avp0 == avp ) return true
+        p = next
+    end
+
+    return false
 end
 
 # PORT: pl-attvar.c assignAttVar

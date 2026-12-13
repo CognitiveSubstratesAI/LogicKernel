@@ -2297,6 +2297,8 @@ function _manifest_index(T)
         (LK.saveWakeup, Tuple{LD, Bool}, false),
         (LK.restore_exception, Tuple{LD, Int}, false),
         (LK.restoreWakeup, Tuple{LD, LK.wakeup_state}, false),
+        (LK.wakeup_state_exception, Tuple{LD, LK.wakeup_state}, false),     # SMALLGAP3 (src/pl-attvar.jl)
+        (LK.on_attvar_chain, Tuple{LD, Int}, false),
         # AV3 — the binding and the wakeup list (src/pl-attvar.jl; the wakeup itself is the run loop's)
         (LK._attvar_head_cell, Tuple{LD}, true),
         (LK._functor_wakeup3, Tuple{LD}, false),
@@ -5603,6 +5605,12 @@ const _MANIFEST_TB6_FREE = (
     (LK.reg_block_size, Tuple{Int}, false)
 )
 
+# SMALLGAP3: pl-rsort.c `sort_r` (src/pl-rsort.jl): the comparison is a function argument, so the entry names a concrete one
+_smallgap3_cmp(a::Int, b::Int, arg::Int)::Int = (a - b) * arg
+const _MANIFEST_SMALLGAP3_FREE = (
+    (LK.sort_r!, Tuple{Vector{Int}, typeof(_smallgap3_cmp), Int}, false),
+)
+
 # TAB1 TB7 — monotonic tabling: the MONOTONIC TABLING block of src/pl-tabling.jl (pl-tabling.c:9883-11100) and its sixteen
 # foreign predicates. The dependency chains are `idg_mdep{T, idg_node{T}}` (`LK.IdgMdep{T}`), so every function is checked for
 # every payload type. `idg_free_mdeps` gained its `ld` argument (its TB6 entry changed with it).
@@ -7369,6 +7377,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_tb6(_M2)...,
     _manifest_tb6(_M3)...,
     _MANIFEST_TB6_FREE...,
+    _MANIFEST_SMALLGAP3_FREE...,
     _manifest_tb7(_M1)...,
     _manifest_tb7(_M2)...,
     _manifest_tb7(_M3)...,
