@@ -1196,6 +1196,7 @@ mutable struct xr_table
     previous::Union{Nothing, xr_table}              # stack
     blocks::Vector{Union{Nothing, Vector{UInt64}}}  # main table
     preallocated::Vector{UInt64}                    # word preallocated[7]
+    pointers::Dict{UInt64, Any}                     # ORIGINAL (QLFB): the objects the pointer words stand for (`_xr_ptr2word`)
 end
 
 # ORIGINAL (QLF2): the state upstream's `pushXrIdTable` makes (`memset` 0, `t->id = 0`, `INIT_DYN_ARRAY(t)`, `t->previous = state->XR`),
@@ -1207,7 +1208,7 @@ function xr_table(previous::Union{Nothing, xr_table})::xr_table
     blocks[1] = pre
     blocks[2] = pre
     blocks[3] = pre
-    return xr_table(UInt32(0), previous, blocks, pre)
+    return xr_table(UInt32(0), previous, blocks, pre, Dict{UInt64, Any}())
 end
 
 # PORT: pl-qlf.c path_translated as path_translated
@@ -1828,6 +1829,252 @@ function qlfLoadError_ctx(state::wic_state, file::String, line::Int)::Bool
     )
 
     return false
+end
+
+# ── the XR reader of the state file (QLFB4-2; pl-qlf.c:349-417, 526-570, 710-905), written against QLF2A's `xr_table` ─────────────────
+# An XR value is a `word` (`UInt64`), as upstream's: an atom or a functor word, a number or a string as the global stack holds it (`_word_of!`),
+# or a pointer. A pointer has no address here: it is the key `_xr_pointer_key` (the writer's own), the object is kept in `xr_table.pointers`.
+
+# ORIGINAL (QLFB): upstream's `ptr2word(p)` of an XR entry (a module, a procedure, a source file, a blob type); NULL is the word 0.
+"The word of the object `p` in the XR table of `state` (`nothing`: the word 0); the object is kept in the table."
+function _xr_ptr2word(state::wic_state, p)::UInt64
+    p === nothing && return UInt64(0)
+    key = _xr_pointer_key(p)
+    (state.XR::xr_table).pointers[key] = p
+    return key
+end
+
+# ORIGINAL (QLFB): upstream's `word2ptr(type, w)` of an XR entry; the word 0 is NULL (`nothing`). A word that no entry of the table made is a bug.
+"The object the pointer word `w` stands for in the XR table of `state`, `nothing` for 0."
+function _xr_word2ptr(state::wic_state, w::UInt64)
+    w == 0 && return nothing
+    return (state.XR::xr_table).pointers[w]
+end
+
+# PORT: pl-qlf.c qlfLoadError
+# (the macro `qlfLoadError(state)`: `qlfLoadError_ctx(state, __FILE__, __LINE__)`, pl-qlf.c:434)
+# DIVERGES: `__FILE__` is "pl-qlf.c", `__LINE__` is 0 (no Julia line is upstream's).
+"Report a malformed state file at the stream's position (pl-qlf.c macro): `qlfLoadError_ctx` with upstream's file name."
+qlfLoadError(state::wic_state)::Bool = qlfLoadError_ctx(state, "pl-qlf.c", 0)
+
+# PORT: pl-qlf.c pushXrIdTable
+# (pl-qlf.c:349-358)
+# DIVERGES: the table is made by `xr_table(previous)` (`memset` 0, `t->id = 0`, `INIT_DYN_ARRAY`, `t->previous = state->XR`).
+"Push a new, empty XR table on `state` (pl-qlf.c)."
+function pushXrIdTable(state::wic_state)::Nothing
+    state.XR = xr_table(state.XR)
+    return nothing
+end
+
+# PORT: pl-qlf.c popXrIdTable
+# (pl-qlf.c:361-389)
+# DIVERGES: the atoms the entries hold are not unregistered (`PL_unregister_atom` has nothing to do: no atom GC) and the blocks are
+# not freed (the table is dropped).
+"Pop the XR table of `state`: the table below it is the table again (pl-qlf.c)."
+function popXrIdTable(state::wic_state)::Nothing
+    t = state.XR::xr_table
+    state.XR = t.previous                                   # pop the stack
+    return nothing
+end
+
+# PORT: pl-qlf.c storeXrId
+# (pl-qlf.c:403-417)
+# DIVERGES: the block `idx` is a `Vector{UInt64}` of `1<<idx` words with the id `1<<idx` at the place 1 (`lookupXrId`); the blocks 0..2
+# are `xr_table.preallocated`, already there. `allocHeapOrHalt` is `zeros`.
+"Store the word `value` as the XR entry `id` of the current table of `state` (pl-qlf.c)."
+function storeXrId(state::wic_state, id::UInt32, value::UInt64)::Nothing
+    t = state.XR::xr_table
+    idx = MSB(id)
+
+    if t.blocks[idx + 1] === nothing
+        bs = 1 << idx
+        t.blocks[idx + 1] = zeros(UInt64, bs)
+    end
+    blk = t.blocks[idx + 1]::Vector{UInt64}
+
+    if idx < 3
+        blk[Int(id)] = value
+    else
+        blk[Int(id) - (1 << idx) + 1] = value
+    end
+    return nothing
+end
+
+# ORIGINAL (QLFB): the symbol of the text atom of `w` for the engine's database, as `_atom_word!` records it: every atom word that is read
+# back as a term (`_atom_value`) has one. `getAtom` makes its atom in the table (`lookupAtom`), not through a symbol; a text with the
+# character 0 has no symbol (the kernel's `AtomNotRepresentableError`), and only text atoms are recorded here.
+"Record the symbol of the text atom `w`, whose text is the ISO Latin-1 bytes `bytes`, unless it has one or holds the character 0."
+function _qlf_record_atom!(
+    ld::PL_local_data{T}, w::UInt64, bytes::Vector{UInt8}
+)::Nothing where {T}
+    i = indexAtom(w)
+    atomSymbol(ld.atom_symbols, i) === nothing || return nothing
+    any(iszero, bytes) && return nothing
+    setAtomSymbol!(ld.atom_symbols, i, mk_sym(T, Symbol(String(Char[Char(b) for b in bytes]))))
+    return nothing
+end
+
+# PORT: pl-qlf.c getAtom
+# (pl-qlf.c:525-559)
+# DIVERGES: `ld` is an argument (`GET_LD`: its atom table); `type` is `nothing` for NULL; the buffer is a vector (`buf[1024]` or
+# `allocHeapOrHalt`); `fatalError` is a Julia `error` with upstream's text; the atom's symbol is recorded for a text atom (`_qlf_record_atom!`).
+"Read the length and the bytes of an atom from `fd` and look it up as a text atom, or as a blob of `type` (pl-qlf.c)."
+function getAtom(
+    ld::PL_local_data{T}, fd::IOSTREAM, type::Union{Nothing, PL_blob_t}
+)::UInt64 where {T}
+    len = Int(qlfGetInt64(fd))
+    tmp = Vector{UInt8}(undef, len)
+
+    for i in 1:len
+        c = Qgetc(fd)
+        c == EOF && error("Unexpected EOF on intermediate code file at offset $(Stell64(fd))")  # fatalError
+        tmp[i] = c % UInt8                                  # *s++ = (char)c
+    end
+
+    if type !== nothing
+        a, _ = lookupBlob(ld.atoms, tmp, len, type)
+    else
+        a = lookupAtom(ld.atoms, tmp, len)
+    end
+    (type === nothing || type == text_atom) && _qlf_record_atom!(ld, a, tmp)
+
+    return a
+end
+
+# PORT: pl-qlf.c getBlobType
+# (pl-qlf.c:562-570)
+# DIVERGES: `PL_find_blob_type` finds a registration of the engine's database; the type is its `type` field, `nothing` is NULL;
+# `fatalError` is a Julia `error`.
+"Read the name of a blob type from `fd` and find the registered type of that name (pl-qlf.c); `nothing` if there is none."
+function getBlobType(ld::PL_local_data, fd::IOSTREAM)::Union{Nothing, PL_blob_t}
+    name = qlfGetString(ld, fd, false)
+    name === nothing && error("Invalid blob type in QLF")   # fatalError
+    reg = PL_find_blob_type(ld.atoms, String(copy(name)))
+
+    return reg === nothing ? nothing : reg.type
+end
+
+# PORT: pl-qlf.c getBlob
+# (pl-qlf.c:890-907)
+# DIVERGES: `PL_blob_t` has no `load` field here: the one blob type of the kernel with a load hook is `ucs_atom` (`loadUCSAtom`,
+# pl-fli.c: `qlfGetStringW` then `lookupUCSAtom`), so it is taken by its type; `LD->qlf.read_state` is not set (no hook reads it); a NULL type
+# is a Julia `error` (upstream dereferences it).
+"Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data (pl-qlf.c)."
+function getBlob(ld::PL_local_data, state::wic_state)::UInt64
+    type = _xr_word2ptr(state, loadXR(ld, state))
+    type === nothing && error("QLF blob of an unknown type")
+    fd = state.wicFd::IOSTREAM
+
+    if type == ucs_atom                                     # type->load: loadUCSAtom()
+        return lookupUCSAtom(ld.atoms, qlfGetStringW(fd))
+    else
+        return getAtom(ld, fd, type::PL_blob_t)
+    end
+end
+
+# PORT: pl-qlf.c loadXR
+# (pl-qlf.c:710-714)
+"Load one XR entry: read its code and `loadXRc` it (pl-qlf.c)."
+function loadXR(ld::PL_local_data, state::wic_state)::UInt64
+    return loadXRc(ld, state, Qgetc(state.wicFd::IOSTREAM))
+end
+
+# PORT: pl-qlf.c loadXRc
+# (pl-qlf.c:722-889)
+# DIVERGES: `ld` is an argument; a pointer (blob type, module, procedure, source file) is `_xr_ptr2word`'s key; an atom is `getAtom`'s
+# word, a functor `lookupFunctorDef`'s, a number or a string its word on the global stack (`_word_of!`: `put_int64`, `put_double`,
+# `globalString`, `globalWString`; the NaN is the canonical one as `PL_put_float`'s; no float-flag check of `put_double`); a procedure
+# is looked up by the name (the atom's symbol) and arity of its functor word; a string of bytes is ISO Latin-1 text and one of
+# code points the text of those; `fatalError` is a Julia `error` with upstream's text; the `XR_STRING` bound failure raises the stack
+# overflow and returns 0 as upstream.
+"Load the XR entry of the code `c` (already read) from the state file and return its word; new entries are stored under the next id (pl-qlf.c)."
+function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 where {T}
+    fd = state.wicFd::IOSTREAM
+    t = state.XR::xr_table
+    xr = UInt64(0)
+    id = UInt32(0)                                          # make gcc happy!
+
+    if c == XR_REF
+        xrid = qlfGetUInt32(fd)
+        return lookupXrId(state, xrid)
+    elseif c == XR_NIL
+        return _atom_word!(ld, mk_nil(T))                   # ATOM_nil
+    elseif c == XR_CONS
+        return _atom_word!(ld, mk_sym(T, LIST_CONS_NAME))   # ATOM_dot
+    elseif c == XR_ATOM
+        id = (t.id += UInt32(1))
+        xr = getAtom(ld, fd, nothing)
+    elseif c == XR_BLOB
+        id = (t.id += UInt32(1))
+        xr = getBlob(ld, state)
+    elseif c == XR_BLOB_TYPE
+        id = (t.id += UInt32(1))
+        xr = _xr_ptr2word(state, getBlobType(ld, fd))
+    elseif c == XR_FUNCTOR
+        id = (t.id += UInt32(1))
+        name = loadXR(ld, state)                            # word2atom(loadXR(state))
+        arity = Int(qlfGetInt64(fd))                        # (size_t)
+        xr = lookupFunctorDef(ld.functors, name, arity)
+    elseif c == XR_PRED
+        id = (t.id += UInt32(1))
+        f = loadXR(ld, state)                               # word2functor(loadXR(state))
+        m = _xr_word2ptr(state, loadXR(ld, state))::module_t{T}
+        pname = _atom_value(ld, nameFunctor(ld.functors, f))
+        xr = _xr_ptr2word(state, lookupProcedure(pname, arityFunctor(ld.functors, f), m))
+    elseif c == XR_MODULE
+        id = (t.id += UInt32(1))
+        name = _atom_value(ld, loadXR(ld, state))           # word2atom(loadXR(state))
+        xr = _xr_ptr2word(state, lookupModule(_query_gd(ld), name))
+    elseif c == XR_INT
+        i = qlfGetInt64(fd)
+        return _word_of!(ld, mk_gnd(T, i))                  # put_int64(&w, i)
+    elseif c == XR_FLOAT
+        f = qlfGetDouble(fd)
+        isnan(f) && (f = PL_nan())
+        return _word_of!(ld, mk_gnd(T, f))                  # put_double(&w, f)
+    elseif c == XR_STRING
+        s = qlfGetString(ld, fd, true)
+        if s !== nothing
+            return _word_of!(ld, mk_gnd(T, String(Char[Char(b) for b in s])))   # globalString(len, s)
+        else
+            raiseStackOverflow(ld, GLOBAL_OVERFLOW)
+            return UInt64(0)
+        end
+    elseif c == XR_STRING_UTF8
+        cps = qlfGetStringW(fd)
+        return _word_of!(ld, mk_gnd(T, String(Char[Char(cp) for cp in cps])))   # globalWString(...)
+    elseif c == XR_FILE
+        id = (t.id += UInt32(1))
+        c2 = Qgetc(fd)
+
+        if c2 == Int('u') || c2 == Int('s') || c2 == Int('U') || c2 == Int('S')
+            name = _atom_value(ld, loadXR(ld, state))       # word2atom(loadXR(state))
+            time = qlfGetDouble(fd)
+            sf = lookupSourceFile(
+                _query_gd(ld), qlfFixSourcePath(ld, state, sym_text(name)), true
+            )::SourceFile{T}
+
+            if sf.mtime == 0.0
+                sf.mtime = time
+                sf.system = (c2 == Int('s') || c2 == Int('S'))
+                sf.isfile = (c2 == Int('s') || c2 == Int('u'))
+            end
+            sf.count += 1
+            xr = _xr_ptr2word(state, sf)                    # do not release sf; part of state
+        elseif c2 == Int('-')
+            xr = UInt64(0)
+        else
+            error("Illegal XR file index $(Stell64(fd) - 1): $(Char(c2 % UInt8))")   # fatalError
+        end
+    elseif c == XR_NULL
+        return UInt64(0)
+    else
+        error("Illegal XR entry at index $(Stell64(fd) - 1): $c")                    # fatalError
+    end
+
+    storeXrId(state, id, xr)
+
+    return xr
 end
 
 # PORT: pl-qlf.c closePredicateWic
