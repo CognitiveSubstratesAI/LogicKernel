@@ -232,8 +232,9 @@ end
     r = _wg2_put(db, LK.B_UNIFY_FV, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("junk"), _rg(1)])
     @test r.text == _rcanonical(_wg2_call(_rf("=", _rv(1), _rg(1))))                 # probe: `call(A=1)`
     _wg2_close(db, r.s)
-    r = _wg2_put(db, LK.B_UNIFY_VF, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rg(1), _rs("junk")])
-    @test r.text == _rcanonical(_wg2_call(_rf("=", _rg(1), _rv(1))))
+    # B_UNIFY_VF is B_UNIFY_FV with the operands swapped by the compiler (pl-vmi.jl: both have CA1_FVAR first): the FIRST operand is the fresh one
+    r = _wg2_put(db, LK.B_UNIFY_VF, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("junk"), _rg(1)])
+    @test r.text == _rcanonical(_wg2_call(_rf("=", _rv(1), _rg(1))))
     _wg2_close(db, r.s)
     r = _wg2_put(db, LK.B_UNIFY_FF, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("j1"), _rs("j2")])
     @test r.text == _rcanonical(_wg2_call(_rf("=", _rv(1), _rv(2))))                 # two different fresh variables
