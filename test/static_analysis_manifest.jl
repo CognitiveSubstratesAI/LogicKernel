@@ -2207,6 +2207,10 @@ function _manifest_index(T)
         (LK.isCaughtInOuterQuery, Tuple{LD, Int, Int}, false),
         (LK.exception_hook, Tuple{LD, Int, Int, Int}, false),
         (LK.dbg_except_start_tracer, Tuple{LD}, false),
+        (LK.put_vm_call, Tuple{LD, Int, Int, Int, UInt64, Bool}, false),
+        (LK.callBreakHook, Tuple{LD, Int, Int, Int, UInt64}, false),
+        (LK._break_default_action, Tuple{LD}, false),
+        (LK._vm_functor, Tuple{LD, Symbol, Int}, false),
         (LK.queryOfFrame, Tuple{LD, Int}, true), (LK.parentFrame, Tuple{LD, Int}, true),
         (LK.setLTop!, Tuple{LD, Int}, true),
         # (L1c: a store may copy a compound onto the stack — the cold import allocates)
@@ -2668,6 +2672,7 @@ function _manifest_index(T)
         (LK.MODULE_system, Tuple{GD}, true),
         (LK.PL_unify_frame, Tuple{LD, Int, Int}, false),
         (LK.PL_unify_choice, Tuple{LD, Int, Int}, false),
+        (LK.PL_put_choice, Tuple{LD, Int, Int}, false),
         (LK.put_frame_goal, Tuple{LD, Int, Int}, false),     # SSU2: the matching-rule error's goal
         (LK.pl_prolog_current_frame, Tuple{LD, Int}, false),
         (LK.PL_get_frame, Tuple{LD, Int}, false),            # DBG1: prolog_frame_attribute/3 and its helpers
@@ -2802,6 +2807,7 @@ function _manifest_index(T)
         (LK.cmpNumbers, Tuple{LD, LK.number, LK.number}, false),
         (LK._holds_payload, Tuple{Type{T}, Type{BigInt}}, true),
         (LK._number_alloc!, Tuple{LD}, false), (LK._number_free!, Tuple{LD, Int}, true),
+        (LK.argvArithStack, Tuple{LD, Int}, false),
         (LK.cpNumber, Tuple{LK.number, LK.number}, true),
         (LK.freeArithLocalData, Tuple{LD}, false),               # LEFTROWS6: pl-arith.c rows
         (LK.clearInteger, Tuple{LK.number}, false),

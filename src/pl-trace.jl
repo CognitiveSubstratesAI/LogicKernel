@@ -55,6 +55,18 @@ function PL_unify_choice(ld::PL_local_data{T}, t::term_t, ch::Int)::Bool where {
     return PL_unify_atom(ld, t, mk_sym(T, :none))
 end
 
+# PORT: pl-trace.c PL_put_choice
+# DIVERGES: `ch` is a choice-point INDEX (0 for none), its position `ld.choices[ch].base`; as `PL_put_frame`.
+"Make `t` hold choice point `ch`'s position, or `none` for no choice point (pl-trace.c): `callBreakHook`'s fourth argument."
+function PL_put_choice(ld::PL_local_data{T}, t::term_t, ch::Int)::Bool where {T}
+    if ch != 0
+        b = ld.choices[ch].base
+        @assert 0 <= b < ld.lTop                        # ch >= lBase && ch < lTop
+        return PL_put_intptr(ld, t, b)                  # (Word)ch - (Word)lBase
+    end
+    return PL_put_atom(ld, t, mk_sym(T, :none))
+end
+
 # PORT: pl-trace.c put_frame_goal
 # DIVERGES: on the cells. A frame's arguments all lie on the GLOBAL stack (a caller's fresh variable
 # is a global cell: `B_VOID`, `B_ARGFIRSTVAR`), below the compound laid here, so upstream's

@@ -3482,6 +3482,349 @@ function put_call_goal(
     return true
 end
 
+# ── the break hook: put_vm_call and callBreakHook (pl-wam.c) ─────────────────────────────────────────────────────────
+# PORT: pl-wam.c break_action
+"What `callBreakHook` decides (pl-wam.c `break_action`): an exception."
+const BRK_ERROR = 0
+"What `callBreakHook` decides (pl-wam.c `break_action`): continue execution."
+const BRK_CONTINUE = 1
+"What `callBreakHook` decides (pl-wam.c `break_action`): trace from here."
+const BRK_TRACE = 2
+"What `callBreakHook` decides (pl-wam.c `break_action`): debug from here."
+const BRK_DEBUG = 3
+"What `callBreakHook` decides (pl-wam.c `break_action`): call the term the hook returned."
+const BRK_CALL = 4
+
+# The functor word of `name/arity` (upstream's `FUNCTOR_*` constants and `PL_new_functor`).
+_vm_functor(ld::PL_local_data{T}, name::Symbol, arity::Int) where {T} =
+    lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, name)), arity)
+
+# PORT: pl-wam.c put_vm_call
+# DIVERGES: `fr` is the frame INDEX, upstream's `frref` (a term reference holding the frame, re-read through `valTermRef(frref)`
+# because a stack shift may move it; frames and choice points are indices here and never move). `PC` is the position of the
+# instruction's opcode in the frame's clause `codes` (1-based, as the run loop's `PC`), so `PC[k]` is `codes[PC + k]`; a
+# procedure operand is an index in the clause's procedure table, a module operand an index in `gd.modules`, the constant of
+# `B_EQ_VC` & co a literal (`clause.literals[operand]`, put as `_word_of!`), the integer of `B_ARG_CF` and `A_ADD_FC` a signed
+# code. `pop` is returned as the second value (upstream's `int *pop`). The compounds are laid in ONE block by
+# `allocGlobalCells!` (upstream's `allocGlobal`), which cannot fail, so `if ( !gt ) return false` goes; `setVar(*a)` of a first
+# variable is `_slot_new_var!`; the arithmetic operands are the numbers of `ld.arith_numbers` (`argvArithStack`). `FUNCTOR_*`
+# are looked up (`_vm_functor`). NOT CALLED YET (its caller is `callBreakHook`, whose caller is the `D_BREAK` arm of the run loop).
+"""
+    put_vm_call(ld, t, fr, PC, op, has_firstvar) -> (Bool, pop)
+
+Put in term reference `t` the description of the instruction `op` at `PC` of frame `fr`'s clause a break-point applies to, a
+`call(Goal)` term, and the number of arithmetic-stack entries it consumed `pop` (pl-wam.c).
+"""
+function put_vm_call(
+    ld::PL_local_data{T}, t::term_t, fr::Int, PC::Int, op::code, has_firstvar::Bool
+)::Tuple{Bool, Int} where {T}
+    gd = _query_gd(ld)
+    fl = ld.frames[fr]
+    cl = (fl.clause::ClauseRef{T}).clause::Clause{T}
+    codes = cl.codes
+    base = fl.base
+    call1 = _vm_functor(ld, :call, 1)                   # FUNCTOR_call1
+    cons(p::Int) = consPtr(p, TAG_COMPOUND | STG_GLOBAL)    # consCompound(p)
+
+    if op == I_CALL || op == I_DEPART                   # procedure
+        proc = cl.procedures[Int(codes[PC + 1])]
+        return (put_call_goal(ld, t, proc) && PL_cons_functor_v(ld, t, call1, t), 0)
+    elseif op == I_CALLM || op == I_DEPARTM             # module, procedure
+        m = gd.modules[Int(codes[PC + 1])]
+        av = PL_new_term_refs(ld, 2)
+        rc =
+            av != 0 &&
+            PL_put_atom(ld, av + 0, m.atom) &&
+            put_call_goal(ld, av + 1, cl.procedures[Int(codes[PC + 2])]) &&
+            PL_cons_functor_v(ld, t, _vm_functor(ld, :(:), 2), av) &&
+            PL_cons_functor_v(ld, t, call1, t)
+        return (rc, 0)
+    elseif op == I_CALLATM || op == I_DEPARTATM         # procm, contextm, proc: call(@(procm:g, contextm))
+        procm = gd.modules[Int(codes[PC + 1])]
+        contextm = gd.modules[Int(codes[PC + 2])]
+        av = PL_new_term_refs(ld, 2)
+        rc =
+            av != 0 &&
+            PL_put_atom(ld, av + 0, procm.atom) &&
+            put_call_goal(ld, av + 1, cl.procedures[Int(codes[PC + 3])]) &&
+            PL_cons_functor_v(ld, av + 0, _vm_functor(ld, :(:), 2), av) &&
+            PL_put_atom(ld, av + 1, contextm.atom) &&
+            PL_cons_functor_v(ld, t, _vm_functor(ld, Symbol("@"), 2), av) &&
+            PL_cons_functor_v(ld, t, call1, t)
+        return (rc, 0)
+    elseif op == I_CALLATMV || op == I_DEPARTATMV       # procm, contextm (a variable), proc
+        procm = gd.modules[Int(codes[PC + 1])]
+        cmv = varFrameP(base, Int(codes[PC + 2]))       # consTermRef(varFrameP(fr, PC[2]))
+        av = PL_new_term_refs(ld, 2)
+        rc =
+            av != 0 &&
+            PL_put_atom(ld, av + 0, procm.atom) &&
+            put_call_goal(ld, av + 1, cl.procedures[Int(codes[PC + 3])]) &&
+            PL_cons_functor_v(ld, av + 0, _vm_functor(ld, :(:), 2), av) &&
+            PL_put_term(ld, av + 1, cmv) &&
+            PL_cons_functor_v(ld, t, _vm_functor(ld, Symbol("@"), 2), av) &&
+            PL_cons_functor_v(ld, t, call1, t)
+        return (rc, 0)
+    elseif op == I_CALL1
+        NFR = ld.queries[ld.query].next_environment     # LocalFrame NFR = LD->query->next_environment
+        g = argFrameP(NFR, 0)                           # term_t g = consTermRef(argFrameP(NFR, 0))
+        return (PL_cons_functor_v(ld, t, call1, g), 0)
+    elseif op == I_CALLN                                # call(call(G, ...))
+        extra = Int(codes[PC + 1])
+        cf = _vm_functor(ld, :call, 1 + extra)          # PL_new_functor(ATOM_call, 1+extra)
+        NFR = ld.queries[ld.query].next_environment
+        g = argFrameP(NFR, 0)
+        return (PL_cons_functor_v(ld, t, cf, g) && PL_cons_functor_v(ld, t, call1, t), 0)
+    elseif op == I_FAIL || op == I_TRUE
+        gt = allocGlobalCells!(ld, 2)                   # Word gt = allocGlobal(2)
+        ld.gstack[gt] = call1
+        ld.gstack[gt + 1] = _atom_word!(ld, mk_sym(T, op == I_FAIL ? :fail : :true))
+        ld.slots[t + 1] = cons(gt)                      # *valTermRef(t) = consCompound(gt)
+        return (true, 0)
+    elseif op == B_ARG_CF                               # call(arg(C,T,F))
+        gt = allocGlobalCells!(ld, 2 + 1 + 3)
+        tm = varFrameP(base, Int(codes[PC + 2]))
+        a = varFrameP(base, Int(codes[PC + 3]))
+        _slot_new_var!(ld, a + 1)                       # setVar(*a)
+        ld.gstack[gt] = _vm_functor(ld, :arg, 3)        # FUNCTOR_arg3
+        ld.gstack[gt + 1] = consInt(reinterpret(Int64, codes[PC + 1]))     # gt[1] = (word)PC[1]
+        unify_gl(ld, gt + 2, tm, has_firstvar)
+        unify_gl(ld, gt + 3, a, has_firstvar)
+        ld.gstack[gt + 4] = call1
+        ld.gstack[gt + 5] = cons(gt)
+        ld.slots[t + 1] = cons(gt + 4)
+        return (true, 0)
+    elseif op == B_EQ_VC || op == B_NEQ_VC || op == B_UNIFY_VC || op == B_UNIFY_FC
+        clean = op == B_UNIFY_FC ? 0x1 : 0x0
+        ftor = _vm_functor(ld, op == B_EQ_VC ? :(==) : op == B_NEQ_VC ? Symbol("\\==") : :(=), 2)
+        gt = allocGlobalCells!(ld, 2 + 1 + 2)           # call(f(V,C))
+        v1 = varFrameP(base, Int(codes[PC + 1]))
+        (clean & 0x1) != 0 && _slot_new_var!(ld, v1 + 1)    # setVar(*v1)
+        ld.gstack[gt] = ftor
+        unify_gl(ld, gt + 1, v1, has_firstvar)
+        ld.gstack[gt + 2] = _word_of!(ld, cl.literals[Int(codes[PC + 2])])     # gt[2] = (word)PC[2]
+        ld.gstack[gt + 3] = call1
+        ld.gstack[gt + 4] = cons(gt)
+        ld.slots[t + 1] = cons(gt + 3)
+        return (true, 0)
+    elseif op == B_EQ_VV || op == B_NEQ_VV || op == B_UNIFY_FF || op == B_UNIFY_VF ||
+        op == B_UNIFY_FV || op == B_UNIFY_VV
+        clean = op == B_UNIFY_FF ? 0x3 : (op == B_UNIFY_VF || op == B_UNIFY_FV) ? 0x1 : 0x0
+        ftor = _vm_functor(ld, op == B_EQ_VV ? :(==) : op == B_NEQ_VV ? Symbol("\\==") : :(=), 2)
+        gt = allocGlobalCells!(ld, 2 + 1 + 2)           # call(A=B)
+        v1 = varFrameP(base, Int(codes[PC + 1]))
+        v2 = varFrameP(base, Int(codes[PC + 2]))
+        (clean & 0x1) != 0 && _slot_new_var!(ld, v1 + 1)
+        (clean & 0x2) != 0 && _slot_new_var!(ld, v2 + 1)
+        ld.gstack[gt] = ftor
+        unify_gl(ld, gt + 1, v1, has_firstvar)
+        unify_gl(ld, gt + 2, v2, has_firstvar)
+        ld.gstack[gt + 3] = call1
+        ld.gstack[gt + 4] = cons(gt)
+        ld.slots[t + 1] = cons(gt + 3)
+        return (true, 0)
+    elseif op == B_UNIFY_EXIT
+        if ld.debugstatus_debugging
+            return (
+                put_call_goal(ld, t, gd.procedures_equals2) &&
+                PL_cons_functor_v(ld, t, call1, t), 0
+            )
+        end
+        return (PL_put_atom(ld, t, mk_sym(T, :unify_exit)), 0)
+    elseif op == I_VAR || op == I_NONVAR || op == I_INTEGER || op == I_FLOAT ||
+        op == I_NUMBER || op == I_ATOMIC || op == I_ATOM || op == I_STRING ||
+        op == I_COMPOUND || op == I_CALLABLE
+        gt = allocGlobalCells!(ld, 1 + 1 + 2)           # call(f(A))
+        v1 = varFrameP(base, Int(codes[PC + 1]))
+        ld.gstack[gt] = _vm_functor(ld, _type_test_name(op), 1)
+        unify_gl(ld, gt + 1, v1, has_firstvar)
+        ld.gstack[gt + 2] = call1
+        ld.gstack[gt + 3] = cons(gt)
+        ld.slots[t + 1] = cons(gt + 2)
+        return (true, 0)
+    elseif op == A_LT || op == A_LE || op == A_GT || op == A_GE || op == A_EQ || op == A_NE
+        ftor = _vm_functor(ld, _arith_goal_name(op), 2)
+        n1 = argvArithStack(ld, 2)                      # Number n1 = argvArithStack(2); n2 = n1+1
+        av = PL_new_term_refs(ld, 2)
+        rc =
+            av != 0 &&
+            PL_put_number(ld, av + 0, ld.arith_numbers[n1]) &&
+            PL_put_number(ld, av + 1, ld.arith_numbers[n1 + 1]) &&
+            PL_cons_functor_v(ld, t, ftor, av) &&
+            PL_cons_functor_v(ld, t, call1, t)
+        return (rc, 2)
+    elseif op == A_IS
+        val = argvArithStack(ld, 1)
+        NFR = ld.queries[ld.query].next_environment
+        r = argFrameP(NFR, 0)
+        av = PL_new_term_refs(ld, 2)
+        rc =
+            av != 0 &&
+            PL_put_term(ld, av + 0, r) &&
+            PL_put_number(ld, av + 1, ld.arith_numbers[val]) &&
+            PL_cons_functor_v(ld, t, _vm_functor(ld, :is, 2), av) &&
+            PL_cons_functor_v(ld, t, call1, t)
+        return (rc, 1)
+    elseif op == A_FIRSTVAR_IS                          # call(A is B)
+        val = argvArithStack(ld, 1)
+        A = varFrameP(base, Int(codes[PC + 1]))
+        _slot_new_var!(ld, A + 1)                       # setVar(*A)
+        av = PL_new_term_refs(ld, 2)
+        rc =
+            av != 0 &&
+            PL_put_term(ld, av + 0, A) &&               # r = consTermRef(A)
+            PL_put_number(ld, av + 1, ld.arith_numbers[val]) &&
+            PL_cons_functor_v(ld, t, _vm_functor(ld, :is, 2), av) &&
+            PL_cons_functor_v(ld, t, call1, t)
+        return (rc, 1)
+    elseif op == A_ADD_FC                               # call(A is B+Int)
+        gt = allocGlobalCells!(ld, 2 + 1 + 2 + 1 + 2)
+        A = varFrameP(base, Int(codes[PC + 1]))
+        B = varFrameP(base, Int(codes[PC + 2]))
+        add = reinterpret(Int64, codes[PC + 3])         # intptr_t add = (intptr_t)PC[3]
+        _slot_new_var!(ld, A + 1)                       # setVar(*A)
+        ld.gstack[gt] = _vm_functor(ld, :(+), 2)
+        unify_gl(ld, gt + 1, B, has_firstvar)
+        ld.gstack[gt + 2] = consInt(add)
+        ld.gstack[gt + 3] = _vm_functor(ld, :is, 2)
+        unify_gl(ld, gt + 4, A, has_firstvar)
+        ld.gstack[gt + 5] = cons(gt)
+        ld.gstack[gt + 6] = call1
+        ld.gstack[gt + 7] = cons(gt + 3)
+        ld.slots[t + 1] = cons(gt + 6)
+        return (true, 0)
+    elseif op == I_CUT
+        return (PL_put_atom(ld, t, mk_sym(T, Symbol("!"))), 0)     # ATOM_cut
+    elseif op == I_ENTER
+        return (PL_put_atom(ld, t, mk_sym(T, :prove)), 0)          # ATOM_prove
+    elseif op == I_EXIT
+        return (PL_put_atom(ld, t, mk_sym(T, :exit)), 0)           # ATOM_exit
+    end
+
+    @assert false "put_vm_call: no goal for $(codeTable(op).name)"     # assert(0)
+    return (PL_put_atom(ld, t, mk_sym(T, codeTable(op).name)), 0)      # PL_put_atom_chars(t, codeTable[op].name)
+end
+
+# The action of `callBreakHook` when the hook decides nothing (pl-wam.c `default_action:`).
+function _break_default_action(ld::PL_local_data)::Int
+    ld.exception_term != 0 && return BRK_ERROR          # if ( exception_term )
+    ld.debugstatus_debugging && return BRK_TRACE        # if ( debugstatus.debugging )
+    return BRK_CONTINUE
+end
+
+# PORT: pl-wam.c callBreakHook
+# DIVERGES: `frame` and `bfr` are frame and choice-point INDICES (0 for none), `PC` the position of the opcode in the frame's
+# clause `codes` (see `put_vm_call`); nothing moves, so `SAVE_PTRS`/`RESTORE_PTRS` have nothing to do. Returns `(action, pop)`, the
+# `break_action` and upstream's `*pop`. `prolog:break_hook/7` is looked up each call (upstream caches it in
+# `GD->procedures.prolog_break_hook7`); `getProcDefinition` is `proc.definition`. `LD->slow_unify = true` for `B_UNIFY_VAR`/
+# `B_UNIFY_FIRSTVAR` has no field to set (`_slow_unify` reads the occurs-check flag, src/pl-wam.jl): the run loop's `D_BREAK` arm
+# owns it. `pc_offset` is the length of the instruction (`stepPC(PC) - PC`, `1 + arguments`); the parent query's saved `PC` is its
+# `registers_pc` (an immutable `Code`, replaced). The global-space check names its safe point `:callBreakHook`: the audit's table
+# (docs/g1gc_safe_points.md) needs a row when the `D_BREAK` arm is wired. `PL_warning` is `PL_warningX`. NOT CALLED YET: the
+# `D_BREAK` arm of the run loop (pl-vmi.c) is the debugger's (DBG). UNVERIFIED: nothing here was run.
+"""
+    callBreakHook(ld, frame, bfr, PC, op) -> (action, pop)
+
+Call `prolog:break_hook(+Clause, +PC, +Frame, +Choice, +Goal, +Debug, -Action)` for the break-point at `PC` of `frame`'s clause:
+`BRK_CONTINUE`, `BRK_TRACE`, `BRK_DEBUG`, `BRK_CALL` (the hook returned `call(Goal)`, now the next frame's first argument) or
+`BRK_ERROR`; and the arithmetic-stack entries to pop (pl-wam.c).
+"""
+function callBreakHook(
+    ld::PL_local_data{T}, frame::Int, bfr::Int, PC::Int, op::code
+)::Tuple{Int, Int} where {T}
+    gd = _query_gd(ld)
+    pop = 0                                             # *pop = 0
+    if op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR
+        return (_break_default_action(ld), pop)         # LD->slow_unify = true; goto default_action
+    end
+    proc = lookupProcedure(mk_sym(T, :break_hook), 7, lookupModule(gd, mk_sym(T, :prolog)))
+    _impl_any_defined(proc.definition) || return (_break_default_action(ld), pop)
+
+    # strchr(VM_ARGTYPES(&codeTable[op]), CA1_FVAR)
+    pc_offset = CA1_FVAR in codeTable(op).argtype ? 1 + codeTable(op).arguments : 0
+
+    # make enough space to avoid GC/shift in the critical region
+    ensureGlobalSpace(ld, 10, ALLOW_GC, :callBreakHook) || return (BRK_ERROR, pop)
+
+    wstate = saveWakeup(ld, false)
+    if wstate !== nothing
+        cid = PL_open_foreign_frame(ld)
+        if cid != 0
+            argv = PL_new_term_refs(ld, 7)
+
+            clause = (ld.frames[frame].clause::ClauseRef{T}).clause::Clause{T}
+            PL_put_frame(ld, argv + 2, frame)           # first, as it may move
+            PL_put_clref(gd, ld, argv + 0, clause)
+            PL_put_intptr(ld, argv + 1, PC - 1)         # PC - clause->codes
+            PL_put_choice(ld, argv + 3, bfr)
+            PL_put_bool(ld, argv + 5, ld.debugstatus_debugging)
+            ok = false
+            if op == B_UNIFY_EXIT &&
+                put_call_goal(ld, argv + 4, gd.procedures_equals2) &&
+                PL_cons_functor_v(ld, argv + 4, _vm_functor(ld, :call, 1), argv + 4)
+                ok = true
+            else
+                ok, pop = put_vm_call(ld, argv + 4, frame, PC, op, pc_offset != 0)
+            end
+            if ok
+                qid = PL_open_query(
+                    gd, ld, MODULE_user(gd), PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION, proc, argv
+                )
+                if qid != 0
+                    pq = ld.queries[ld.queries[ld.query].parent]    # LD->query->parent
+                    pq.registers_pc = Code{T}(       # LD->query->parent->registers.pc += pc_offset; see (*)
+                        pq.registers_pc.codes,
+                        pq.registers_pc.literals,
+                        pq.registers_pc.pc + pc_offset
+                    )
+                    rc = PL_next_solution(gd, ld, qid) != 0
+                    pq.registers_pc = Code{T}(
+                        pq.registers_pc.codes,
+                        pq.registers_pc.literals,
+                        pq.registers_pc.pc - pc_offset
+                    )
+                    PL_cut_query(ld, qid)
+
+                    if rc
+                        action = -1
+                        a_action = PL_get_atom(ld, argv + 6)
+                        if a_action !== nothing
+                            if sym_key(a_action) == sym_key(mk_sym(T, :continue))
+                                action = BRK_CONTINUE
+                            elseif sym_key(a_action) == sym_key(mk_sym(T, :trace))
+                                action = BRK_TRACE
+                            elseif sym_key(a_action) == sym_key(mk_sym(T, :debug))
+                                action = BRK_DEBUG
+                            end
+                        elseif PL_is_functor(ld, argv + 6, mk_sym(T, :call), 1)
+                            NFR = ld.queries[ld.query].next_environment
+                            k, w, _ = _deref_loc(ld, -(argv + 6 + 1))       # p = valTermRef(argv+6); deRef(p)
+                            @assert k == DU_WORD && _is_gcompound(w)        # hasFunctor(p[0], FUNCTOR_call1)
+                            # p = argTermP(*p, 0); deRef(p); argFrame(NFR, 0) = *p
+                            _slot_link_loc!(ld, argFrameP(NFR, 0) + 1, _deref_loc(ld, valPtr(w) + 1))
+                            PL_close_foreign_frame(ld, cid)
+                            restoreWakeup(ld, wstate)
+                            return (BRK_CALL, pop)
+                        end
+
+                        if action != -1
+                            PL_close_foreign_frame(ld, cid)
+                            restoreWakeup(ld, wstate)
+                            return (action, pop)
+                        end
+                        PL_warningX(gd, ld, "prolog:break_hook/7: invalid action")  # invalid_action:
+                    end
+                end
+            end
+
+            PL_discard_foreign_frame(ld, cid)
+        end
+        restoreWakeup(ld, wstate)
+    end
+
+    return (_break_default_action(ld), pop)             # default_action:
+end
+
 # PORT: pl-wam.c grow_trail_ptr
 # DIVERGES: the trail is a vector that grows on demand (`_trail_push!`), so no trail space is ever missing; this keeps upstream's
 # order — make room (`ensureGlobalSpace`, which may collect and so move the cell, hence the position rides a temporary handle) —
