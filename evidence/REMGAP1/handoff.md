@@ -53,3 +53,17 @@ Cost rows owed (never hand-edited): test/pkgtest_costs.tsv `core_lang/test_remga
 1. The six comparison predicates and the three macros: nothing to write; the gap tool should class the six as RENAME-ONLY-by-PRED_IMPL (credited by `coverage_credits` through the C-function marker) and the three macros MACRO-EXPANDED. Recommendation: regenerate real_gaps2.tsv with that rule.
 2. getVarDef/put_functor are written as small functions (COMPGAP3's option A) instead of only a DIVERGES line: the behaviour is unchanged, they have callers, and they count DONE by marker. If the audit prefers option B, revert ac8985473's pl-comp.jl hunks (keep the macro DIVERGES lines).
 3. Daemon: none used (edit-only); lanes.conf is the dispatcher's.
+
+## DONE (MUT1 piece B, edit-only; nothing run)
+- tools/mutants/REMGAP1.py written: 46 rows. RG1-LT..EQ and CMP7-CMP9 (nine comparison-predicate rows, `compareNumbers(ld, A1, A2, X)` in
+  pl_lt2_va ... pl_eq2_va), F1-F13 (the 13 libm calls of UNAIRY_FLOAT_FUNCTION), F14-F15 (ar_atan2), I1-I9 (ar_disjunct, ar_conjunct, ar_xor:
+  operator and the operand named in the type error), V1-V8 (getVarDef fields and its call), P1-P5 (put_functor size and position, its caller
+  `_dput_functor!`). Each `old` once in its file (python3 -I); ids unique; `python3 -I tools/mutate_ci.py plan tools/mutants/REMGAP1.py` exits 0.
+- NO row is declared equivalent: V2 (offset 0) and V6/V7 are killed only by the white-box getVarDef testset (every non-void variable's offset is
+  overwritten at src/pl-comp.jl:1316), so a survivor there is a test fault, not an equivalence. If the comparison rows RG1-LT..CMP9 survive, first
+  check whether the VM compiles `<` inline for the rows (then pl_*2_va runs only through call/N): the rows need a `call(<, X, Y)` variant.
+- TARGETS = test_remgap1.jl + test_arith_swipl.jl, test_arith_vmi_swipl.jl, test_arith_preds_swipl.jl, test_arith_curfn_swipl.jl +
+  test/compile/test_{analyse_variables,head_code,body_code}_swipl.jl, test_decompile.jl, test/db/test_clause_variables.jl, test_clause_swipl.jl;
+  per-row `targets` list only the files that reach that row's code (the comparison rows run the arith files, the compiler rows the compile files).
+- Still owed at the Julia step: everything of "Owed at the Julia step" above; plus the term-scan grep (diff + messages) before the last commit.
+- No upstream finding noted. No daemon held by this lane.
