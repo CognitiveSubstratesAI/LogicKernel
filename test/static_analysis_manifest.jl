@@ -4618,6 +4618,19 @@ _index_entry_points(T) = (
     (LK.writeSourceMarks, Tuple{LK.wic_state{T}}, false),
     (LK.writeWicTrailer, Tuple{LK.wic_state{T}}, false),
     (LK.qlfSaveFileName, Tuple{LK.wic_state{T}, T}, false),
+    # QLFB7a — pl-qlf.c: the save side of the XR table and of terms (pl-fli.c saveUCSAtom)
+    (LK.saveUCSAtom, Tuple{LK.PL_local_data{T}, UInt64, LK.IOSTREAM}, false),
+    (LK.putAtom, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, UInt64}, false),
+    (LK.saveXR, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, UInt64}, false),
+    (LK.saveXRModule, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Nothing}, false),
+    (LK.saveXRModule, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.module_t{T}}, false),
+    (LK.saveXRFunctor, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, UInt64}, false),
+    (LK.saveXRProc, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Procedure{T}}, false),
+    (LK.src_file_status, Tuple{LK.SourceFile{T}}, false),
+    (LK.saveXRSourceFile, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Nothing}, false),
+    (LK.saveXRSourceFile, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.SourceFile{T}}, false),
+    (LK.do_save_qlf_term, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
+    (LK.saveQlfTerm, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
     # QLF1B: `$file_hash` (hashStreamContent, fileContentHash) and the QLF header predicates (`$qlf_versions`, `$qlf_is_compatible`)
     (LK.PL_unify_uint64, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
     (LK.PL_put_uint64, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
@@ -6687,6 +6700,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._pin_refused, Tuple{Symbol}, false),
     (LK.resolve_rlabel, Tuple{LK.vm_rlabel_state, UInt32, Vector{LK.code}}, false),
     (LK._qlf_string_operand, Tuple{LK.IOSTREAM}, false),
+    # QLFB7a — pl-qlf.c: the labels of a clause being saved, the GMP numbers
+    (LK.push_wlabel, Tuple{LK.vm_wlabel_state, Int}, false),
+    (LK.emit_wlabels, Tuple{LK.vm_wlabel_state, Int, LK.IOSTREAM}, false),
+    (LK.put_mpz_size, Tuple{LK.IOSTREAM, BigInt}, false),
+    (LK.put_mpz_bits, Tuple{LK.IOSTREAM, BigInt, Int}, false),
     # QLFB — pl-qlf.c: the key of a pointer in the XR table, the hook of that table
     (LK._xr_pointer_key, Tuple{Base.RefValue{Int}}, false),
     (LK._xr_pointer_key, Tuple{LK.PL_blob_t}, false),
