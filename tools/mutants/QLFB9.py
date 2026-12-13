@@ -1,6 +1,3 @@
-# DRAFT of tools/mutants/QLFB9.py (written by QLFB10 at the 150k cap; the context cap hook blocked a Write under tools/). NEXT AGENT: `git mv` it to
-# tools/mutants/QLFB9.py, delete this line, then check (python3 -I) that every `old` occurs EXACTLY ONCE in src/pl-qlf.jl (the `old` strings were taken from the source
-# by eye, NOT counted) and run `python3 -I tools/mutate_ci.py plan tools/mutants/QLFB9.py` (must exit 0). 40 rows. Keep `equivalent=` rows only if the code reason holds.
 # ORIGINAL: QLFB9's mutant list; no swipl-devel counterpart. Format: tools/mutate_drive.py's (as QLFB8.py): id, file, targets, old (EXACTLY once), new.
 TARGETS = [
     "test/core_lang/test_qlfb9_load.jl",
