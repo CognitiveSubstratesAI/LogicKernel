@@ -593,3 +593,245 @@ end
         @test lk_value(ans) == String(Char.(bytes))         # one character per byte (ISO Latin-1)
     end
 end
+
+"`fast_write(Stream, Term)` of the term reference `t` on a fresh memory stream: `(result, the bytes written)`. `enc` is the stream's encoding."
+function _rbx_fast_write(ld::LK.PL_local_data{T}, t::Int, enc = LK.ENC_OCTET) where {T}
+    bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
+    sizep = Ref(0)
+    s = LK.Sopenmem(bufp, sizep, "w")
+    LK.Ssetenc(s, enc)
+    a = LK.PL_new_term_refs(ld, 2)
+    LK.PL_unify_stream(ld, a, s)
+    LK.PL_put_term(ld, a + 1, t)
+    rc = LK.pl_fast_write2_va(ld, a, 2, _rbx_ctx(T))
+    LK.Sclose(s)
+    return rc, (sizep[] == 0 ? UInt8[] : bufp[][1:sizep[]])
+end
+
+"`fast_read(Stream, Term)` over a memory stream holding `bytes`, `n` times: the results and the term references of A2."
+function _rbx_fast_read(
+    ld::LK.PL_local_data{T}, bytes::Vector{UInt8}, n::Int = 1, enc = LK.ENC_OCTET
+) where {T}
+    s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r")
+    LK.Ssetenc(s, enc)
+    results = Int[]
+    refs = Int[]
+    for _ in 1:n
+        a = LK.PL_new_term_refs(ld, 2)
+        LK.PL_unify_stream(ld, a, s)
+        push!(results, LK.pl_fast_read2_va(ld, a, 2, _rbx_ctx(T)))
+        push!(refs, a + 1)
+        results[end] == LK.FTRUE || break
+    end
+    LK.Sclose(s)
+    return results, refs
+end
+
+"The term reference holding the term of the record `bytes`, or `nothing` where `PL_recorded_external` says false."
+function _rbx_read(ld::LK.PL_local_data{T}, bytes::Vector{UInt8}) where {T}
+    t = LK.PL_new_term_ref(ld)
+    return LK.PL_recorded_external(ld, bytes, t) ? t : nothing
+end
+
+@testset "pl-rec.c PL_recorded_external: what was written reads back, and writes again as the same bytes" begin
+    T = _RBX
+    ld = _rbx_engine(T)
+    for (label, term, bytes) in _rbx_rows(T)
+        t = _rbx_read(ld, bytes)
+        @test t !== nothing
+        t === nothing || @test LK.PL_record_external(ld, t) == bytes
+    end
+    for (label, t, bytes) in _rbx_shared_rows(ld)
+        t2 = _rbx_read(ld, bytes)
+        @test t2 !== nothing
+        t2 === nothing || @test LK.PL_record_external(ld, t2) == bytes
+    end
+    # the shapes: a compound met twice is ONE compound after the read (swipl: `same_term/2`), a cycle is a cycle
+    shared = _rbx_read(ld, UInt8[98, 14, 5, 1, 13, 2, 11, 1, 103, 13, 1, 11, 1, 104, 1, 0, 17, 3])
+    p = LK.PL_new_term_refs(ld, 2)
+    @test LK._PL_get_arg(ld, 1, shared, p) && LK._PL_get_arg(ld, 2, shared, p + 1)
+    @test LK.PL_is_compound(ld, p)
+    @test LK.PL_same_compound(ld, p, p + 1)
+    cyc = _rbx_read(ld, UInt8[114, 7, 2, 13, 1, 11, 1, 102, 17, 0])
+    q = LK.PL_new_term_ref(ld)
+    @test LK._PL_get_arg(ld, 1, cyc, q)
+    @test LK.PL_same_compound(ld, q, cyc)
+    # the bare variable record and the variables of f(X,X), f(_)
+    v = _rbx_read(ld, UInt8[98, 2, 0, 1, 1, 0])
+    @test v !== nothing && LK.PL_is_variable(ld, v)
+    xx = _rbx_read(ld, UInt8[98, 9, 3, 1, 13, 2, 11, 1, 102, 1, 0, 1, 0])
+    out = lk_answer(ld, xx)
+    @test kind(out) === EXPR && nchildren(out) == 3
+    @test kind(child(out, 2)) === VAR && kind(child(out, 3)) === VAR
+    @test LK.compareStandard(child(out, 2), child(out, 3), true) == 0      # one variable
+end
+
+@testset "pl-rec.c PL_recorded_external: the values" begin
+    T = _RBX
+    ld = _rbx_engine(T)
+    arg2(bytes) = lk_value(child(lk_answer(ld, _rbx_read(ld, bytes)), 2))
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 14, 0, 0, 0, 0, 0, 0, 248, 63))) === 1.5
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 6, 4, 66, 97, 98, 99))) == "abc"
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 6, 1, 66))) == ""
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 6, 2, 66, 233))) == "é"
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 6, 12, 87, 0, 0, 0, 172, 32, 0, 0, 120, 0, 0, 0))) == "€x"
+    for (i, want) in ((1, big(2)^64 + 1), (2, -big(2)^64), (3, big(2)^62), (5, big(typemax(Int64))))
+        @test arg2(_rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[i][2]))) == want
+    end
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[1][2]))) == big(1) // big(3)
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[2][2]))) == big(-2) // big(3)
+    # the opcodes the kernel never writes but swipl's reader accepts: PL_TYPE_INTEGER (3) with the 8 bytes of an int64 (hand: the
+    # C's `fetchInt64`, little endian, 2^60), PL_TYPE_FLOAT (5) and PL_TYPE_EXT_FLOAT (14) with the same 8 bytes, PL_TYPE_TAGGED_INTEGER (4)
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 3, 0, 0, 0, 0, 0, 0, 0, 16))) == Int64(2)^60
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 5, 0, 0, 0, 0, 0, 0, 248, 63))) === 1.5
+    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 4, 1, 7))) == 7
+    # the primitive records: an integer, an atom, `[]`, the reserved atom `dict`
+    t = _rbx_read(ld, UInt8[118, 1, 251])
+    @test LK.PL_get_int64(ld, t) == -5
+    t = _rbx_read(ld, UInt8[118, 6, 0, 232, 212, 165, 16, 0])
+    @test LK.PL_get_int64(ld, t) == Int64(10)^12
+    t = _rbx_read(ld, UInt8[122, 9])
+    @test lk_name(lk_answer(ld, t)) == lk_name(_rbx_nil(T))
+    for bytes in (UInt8[122, 10], UInt8[122, 12, 8, 172, 32, 0, 0, 120, 0, 0, 0], UInt8[122, 11, 3, 97, 98, 99])
+        @test LK.PL_record_external(ld, _rbx_read(ld, bytes)) == bytes
+    end
+    @test String(lk_name(lk_answer(ld, _rbx_read(ld, UInt8[122, 11, 3, 97, 98, 99])))) == "abc"
+    @test String(lk_name(lk_answer(ld, _rbx_read(ld, UInt8[122, 12, 8, 172, 32, 0, 0, 120, 0, 0, 0])))) == "€x"
+end
+
+@testset "pl-rec.c PL_recorded_external: records swipl wrote, with its larger global stack size" begin
+    # swipl's size byte is n + 2 words per indirect where this kernel needs one cell: the read takes the cells the record says and
+    # leaves the rest unbound (`b.gstore <= gTop`); written again, the record has OUR size byte and every other byte swipl's
+    T = _RBX
+    ld = _rbx_engine(T)
+    swipl = (
+        (
+            _u8(114, 14, 5, _RBX_F1, 14, 0, 0, 0, 0, 0, 0, 248, 63),               # f(1.5): swipl 5
+            _rbx_rec(3, _u8(_RBX_F1, 14, 0, 0, 0, 0, 0, 0, 248, 63))
+        ),
+        (
+            _u8(114, 17, 6, 13, 2, 11, 1, 102, 11, 1, 97, 14, 0, 0, 0, 0, 0, 0, 248, 63),   # f(a,1.5): swipl 6
+            _rbx_rec(4, _u8(13, 2, 11, 1, 102, 11, 1, 97, 14, 0, 0, 0, 0, 0, 0, 248, 63))
+        ),
+        (
+            _u8(114, 18, 9, 13, 2, 11, 1, 102, 14, 0, 0, 0, 0, 0, 0, 224, 63, 6, 2, 66, 97),   # f(0.5,"a"): swipl 9
+            _rbx_rec(5, _u8(13, 2, 11, 1, 102, 14, 0, 0, 0, 0, 0, 0, 224, 63, 6, 2, 66, 97))
+        ),
+        (
+            _u8(114, 11, 5, _RBX_F1, 6, 4, 66, 97, 98, 99),                          # f("abc"): swipl 5
+            _rbx_rec(3, _u8(_RBX_F1, 6, 4, 66, 97, 98, 99))
+        )
+    )
+    for (theirs, ours) in swipl
+        @test LK.is_external(theirs, length(theirs))
+        t = _rbx_read(ld, theirs)
+        @test t !== nothing
+        t === nothing || @test LK.PL_record_external(ld, t) == ours
+    end
+end
+
+@testset "pl-rec.c PL_recorded_external: records it does not understand" begin
+    T = _RBX
+    ld = _rbx_engine(T)
+    @test _rbx_read(ld, UInt8[97, 1, 5]) === nothing        # REC_32: a 32-bit word (hand: no swipl of this word size writes it)
+    @test _rbx_read(ld, UInt8[130, 1, 5]) === nothing       # version 4 (hand: the future's)
+    # version 2 records: the opcodes go through `v2_map`; an integer record is the same bytes (hand: 86 = version 2, int64, ground)
+    t = _rbx_read(ld, UInt8[86, 1, 5])
+    @test t !== nothing && LK.PL_get_int64(ld, t) == 5
+end
+
+@testset "pl-rec.c fast_term_serialized/2, read direction" begin
+    T = _RBX
+    ld = _rbx_engine(T)
+    all_rows = vcat(
+        Tuple{String, Vector{UInt8}}[(l, b) for (l, _, b) in _rbx_rows(T)],
+        Tuple{String, Vector{UInt8}}[(l, b) for (l, _, b) in _rbx_shared_rows(ld)]
+    )
+    for (label, bytes) in all_rows
+        a = LK.PL_new_term_refs(ld, 2)
+        LK.PL_put_variable(ld, a)
+        LK.putSlotValue!(ld, a + 2, _rbx_g(T, String(Char.(bytes))))
+        @test LK.pl_fast_term_serialized2_va(ld, a, 2, _rbx_ctx(T)) == LK.FTRUE
+        @test LK.PL_record_external(ld, a) == bytes
+    end
+    # a string that is no whole record: the call fails, nothing is raised (hand: `is_external` false: [118,1] says one byte, has none)
+    a = LK.PL_new_term_refs(ld, 2)
+    LK.PL_put_variable(ld, a)
+    LK.putSlotValue!(ld, a + 2, _rbx_g(T, String(Char.(UInt8[118, 1]))))
+    @test LK.pl_fast_term_serialized2_va(ld, a, 2, _rbx_ctx(T)) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) == 0
+    # a wide string cannot hold bytes: representation_error (hand: upstream's `PL_mb_text` for ISO Latin-1)
+    a = LK.PL_new_term_refs(ld, 2)
+    LK.PL_put_variable(ld, a)
+    LK.putSlotValue!(ld, a + 2, _rbx_g(T, "€"))
+    @test LK.pl_fast_term_serialized2_va(ld, a, 2, _rbx_ctx(T)) == LK.FFALSE
+    @test _rbx_formal(ld)[1] == "representation_error"
+    # a bound term and a bound string: the string is read and unified with the term
+    a = LK.PL_new_term_refs(ld, 2)
+    LK.putSlotValue!(ld, a + 1, _rbx_f(T, "f", _rbx_a(T, "a")))
+    LK.putSlotValue!(ld, a + 2, _rbx_g(T, String(Char.(UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]))))
+    @test LK.pl_fast_term_serialized2_va(ld, a, 2, _rbx_ctx(T)) == LK.FTRUE
+    a = LK.PL_new_term_refs(ld, 2)
+    LK.putSlotValue!(ld, a + 1, _rbx_f(T, "f", _rbx_a(T, "b")))
+    LK.putSlotValue!(ld, a + 2, _rbx_g(T, String(Char.(UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]))))
+    @test LK.pl_fast_term_serialized2_va(ld, a, 2, _rbx_ctx(T)) == LK.FFALSE
+end
+
+@testset "pl-rec.c fast_write/2, fast_read/2: through a binary memory stream" begin
+    T = _RBX
+    ld = _rbx_engine(T)
+    for (label, term, bytes) in _rbx_rows(T)
+        t = _rbx_put(ld, term)
+        rc, written = _rbx_fast_write(ld, t)
+        @test rc == LK.FTRUE
+        @test written == bytes
+        results, refs = _rbx_fast_read(ld, bytes)
+        @test results == [LK.FTRUE]
+        results == [LK.FTRUE] && @test LK.PL_record_external(ld, refs[1]) == bytes
+    end
+    for (label, t, bytes) in _rbx_shared_rows(ld)
+        rc, written = _rbx_fast_write(ld, t)
+        @test rc == LK.FTRUE && written == bytes
+        results, refs = _rbx_fast_read(ld, bytes)
+        @test results == [LK.FTRUE]
+        results == [LK.FTRUE] && @test LK.PL_record_external(ld, refs[1]) == bytes
+    end
+    # several records on one stream, then the end of the file: `end_of_file`
+    recs = [UInt8[118, 1, 5], UInt8[122, 9], UInt8[122, 10], UInt8[98, 2, 0, 1, 1, 0], UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]]
+    results, refs = _rbx_fast_read(ld, reduce(vcat, recs), length(recs) + 1)
+    @test results == fill(LK.FTRUE, length(recs) + 1)
+    for (i, rec) in enumerate(recs)
+        i <= length(refs) && @test LK.PL_record_external(ld, refs[i]) == rec
+    end
+    @test String(lk_name(lk_answer(ld, refs[end]))) == "end_of_file"
+    results, refs = _rbx_fast_read(ld, UInt8[])
+    @test results == [LK.FTRUE]
+    @test String(lk_name(lk_answer(ld, refs[1]))) == "end_of_file"
+end
+
+@testset "pl-rec.c fast_write/2, fast_read/2: a text stream, and what is no record" begin
+    T = _RBX
+    ld = _rbx_engine(T)
+    # a stream that is not binary: permission_error(fast_write, stream, S), nothing written
+    rc, written = _rbx_fast_write(ld, _rbx_put(ld, _rbx_g(T, Int64(5))), LK.ENC_UTF8)
+    @test rc == LK.FFALSE
+    @test isempty(written)
+    @test _rbx_formal(ld) == ("permission_error", "fast_write")
+    results, refs = _rbx_fast_read(ld, UInt8[118, 1, 5], 1, LK.ENC_UTF8)
+    @test results == [LK.FFALSE]
+    @test _rbx_formal(ld) == ("permission_error", "fast_read")
+    # the syntax errors, one per kind of damage (upstream's messages, `PL_syntax_error(msg, NULL)`)
+    for (bytes, msg) in (
+        (UInt8[85, 0], "fastrw_magic_expected"),               # a first byte that is no header
+        (UInt8[118, 3, 1, 2], "fastrw_integer"),               # an integer record cut short
+        (UInt8[118, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9], "fastrw_integer"),   # more than 8 bytes of integer
+        (UInt8[122, 99], "fastrw_atom_type"),                  # an atom record with an opcode that is none
+        (UInt8[122, 11, 5, 97], "fastrw_atom"),                # an atom's text cut short
+        (UInt8[114, 10, 3, 13, 1], "fastrw_term"),             # a term's code cut short
+        (UInt8[98, 10, 3, 1, 13, 1], "fastrw_term")            # as above, with the number of variables
+    )
+        results, refs = _rbx_fast_read(ld, bytes)
+        @test results == [LK.FFALSE]
+        @test _rbx_formal(ld) == ("syntax_error", msg)
+    end
+end
