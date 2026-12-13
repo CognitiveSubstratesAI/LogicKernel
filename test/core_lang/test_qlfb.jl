@@ -867,9 +867,7 @@ end
     st = _qx_state(vcat(old, _qx_code(0x55)); version=68)
     @test LK.loadInclude(ld, st, true)
     @test LK.Sgetc(st.wicFd) == 0x55 && st.XR.id == 3
-    # without skip the `'$included'/4` fact is asserted upstream; that branch raises NotPortedError here
-    st = _qx_state(new)
-    @test_throws LK.NotPortedError LK.loadInclude(ld, st, false)
+    # without skip the `'$included'/4` fact is asserted: the testset of QLFB5 below runs that branch on a booted database
     # qlfLoadIncludes: 'L' and 'I' entries until 'Q'; with nothing before 'Q' it stops at once
     st = _qx_state(vcat(_qx_code('L'), new, _qx_code('L'), new, _qx_code('Q', 0x55)))
     @test LK.qlfLoadIncludes(ld, st, true) === nothing
@@ -980,4 +978,359 @@ end
         @test !LK.qlfInfo(ld, file, 0, 0, 0, 0, 0, 0, Int(LK.Q_MODULE), LK.PL_new_term_ref(ld))
         LK.PL_clear_exception(ld)
     end
+end
+
+# ---- QLFB5, the load side of pl-qlf.c (1029-1167, 1407-1421, 1771-1779, 1975-2227, 914-990) and pl-proc.c importDefinitionModule -------------
+# A state file is built by hand from QLF2A's writers; the expected values are the C text's at the pin 18168e62, a comment per row naming the
+# logic. UNVERIFIED on the kernel: the gate decides (nothing here was run when it was written). Rows that run a directive, a part, an include
+# or a warning use the BOOTED database (`$run_initialization/2`, `print_message/2` and `'$included'/4` come from boot/init.pl).
+
+_q5_i32(n) = _qx_bytes(w -> LK.qlfPutInt32(Int32(n), w))
+_q5_u32(n) = _qx_bytes(w -> LK.qlfPutUInt32(UInt32(n), w))
+_q5_i64(n) = _qx_bytes(w -> LK.qlfPutInt64(Int64(n), w))
+"An XR_INT entry."
+_q5_int(n) = vcat(_qx_code(LK.XR_INT), _q5_i64(n))
+"An XR_FUNCTOR entry (always a new id: no XR_REF is used with these rows)."
+_q5_func(name, ar) = vcat(_qx_code(LK.XR_FUNCTOR), _qx_atom(name), _q5_i64(ar))
+"A compound term of the state file: `t`, the functor entry, the arguments."
+_q5_cmp(name, args...) = vcat(_qx_code('t'), _q5_func(name, length(args)), args...)
+"A variable of the term: `v` and its number."
+_q5_var(i) = vcat(_qx_code('v'), _q5_i32(i))
+"The term record of a directive or a clause: the variable count, then the term."
+_q5_term(nvars, body) = vcat(_q5_i32(nvars), body)
+"A directive statement: `D`, the line, the term."
+_q5_dir(line, term) = vcat(_qx_code('D'), _q5_i32(line), term)
+"A source entry (qlfLoadSource): name, hash (version 72), mtime 12.5, the type letter `c`."
+_q5_src(name, c) = vcat(_qx_bytes(w -> LK.qlfPutString(name, LK.STR_NOLEN, w)), _q5_i64(0),
+    _qx_bytes(w -> LK.qlfPutDouble(12.5, w)), _qx_code(c))
+"An XR_PRED entry of `name/ar` in the module `mod`."
+_q5_pred(name, ar, mod) = vcat(_qx_code(LK.XR_PRED), _q5_func(name, ar), _qx_code(LK.XR_MODULE), _qx_atom(mod))
+"The directive `assertz(qd_ran(n))`."
+_q5_assertz(n) = _q5_term(0, _q5_cmp("assertz", _q5_cmp("qd_ran", _q5_int(n))))
+"The header of a state file saved as `path`: the state magic, a NUL, the version and the VM signature of `_QB_MAGIC`, the saved path."
+_q5_hdr(path) = vcat(codeunits(LK.saveMagic), UInt8[0], _QB_MAGIC[23:end], _qx_bytes(w -> LK.qlfPutString(path, LK.STR_NOLEN, w)))
+_q5_atom(s) = LK.mk_sym(_R, Symbol(s))
+_q5_text(w) = String(LK.sym_text(w))
+
+"A BOOTED database whose `qd_ran/1` is dynamic, with the message collector installed and an open foreign frame."
+function _q5_db()
+    db = _RDB()
+    LK.setDynamicDefinition!(LK.lookupProcedure(_rs(:qd_ran), 1, db.user).definition, true)
+    LK.PL_open_foreign_frame(db.ld)
+    lk_install_message_collector!(db.gd, db.ld)
+    lk_take_messages!(db.ld)
+    return db
+end
+"The `qd_ran(N)` facts the directives asserted, as canonical texts, sorted."
+_q5_ran(db) = sort!([t for (t, _) in _rcall(db, _rf("qd_ran", _rv(1)))])
+"The canonical texts of the messages collected since the last call."
+_q5_msgs(ld) = [_rcanonical(t) for (_, t) in lk_take_messages!(ld)]
+
+"The words of the dict term reference `t`: the tag, then each value and key (pl-dict.c layout)."
+function _q5_dictwords(ld, t::Int)
+    _, w, _ = LK._deref_loc(ld, -(t + 1))
+    f = LK.valPtr(w)
+    return [ld.gstack[f + i] for i in 1:LK.arityFunctor(ld.functors, ld.gstack[f])]
+end
+
+@testset "loadQlfTerm / do_load_qlf_term (pl-qlf.c:914-990): variables shared by number, compounds, atomic entries, dicts resorted" begin
+    gd, ld = _qb_db(_R)
+    atomof(r) = _q5_text(LK.PL_get_atom(ld, r))
+    arg(n, t) = (a = LK.PL_new_term_ref(ld); LK._PL_get_arg(ld, n, t, a); a)
+    # f(A, A, a, 7, g(A)), one variable: `v 0` first puts the variable, the later ones unify with it
+    body = _q5_cmp("f", _q5_var(0), _q5_var(0), _qx_atom("a"), _q5_int(7), _q5_cmp("g", _q5_var(0)))
+    st = _qx_state(vcat(_q5_term(1, body), _qx_code(0x55)))
+    t = LK.PL_new_term_ref(ld)
+    @test LK.loadQlfTerm(ld, st, t)
+    name, arity = LK.PL_get_name_arity(ld, t)
+    @test _q5_text(name) == "f" && arity == 5
+    @test LK.Sgetc(st.wicFd) == 0x55                        # exactly the record was read
+    @test atomof(arg(3, t)) == "a" && LK.PL_get_int64(ld, arg(4, t)) == 7
+    @test LK.PL_unify_atom(ld, arg(1, t), _q5_atom(:zz))
+    @test atomof(arg(2, t)) == "zz"                         # the second `v 0` is the same variable
+    @test atomof(arg(1, arg(5, t))) == "zz"                 # and so is the one inside g
+    # f(A, B, B), two variables: the first argument is independent of the other two
+    st = _qx_state(_q5_term(2, _q5_cmp("f", _q5_var(0), _q5_var(1), _q5_var(1))))
+    t = LK.PL_new_term_ref(ld)
+    @test LK.loadQlfTerm(ld, st, t)
+    @test LK.PL_unify_atom(ld, arg(2, t), _q5_atom(:qq))
+    @test atomof(arg(3, t)) == "qq" && LK.PL_is_variable(ld, arg(1, t))
+    # an atomic entry alone is the term; XR_NULL as the atomic entry, or as the functor of a compound, is false
+    st = _qx_state(_q5_term(0, _q5_int(7)))
+    t = LK.PL_new_term_ref(ld)
+    @test LK.loadQlfTerm(ld, st, t) && LK.PL_get_int64(ld, t) == 7
+    st = _qx_state(_q5_term(0, _qx_code(LK.XR_NULL)))
+    @test !LK.loadQlfTerm(ld, st, LK.PL_new_term_ref(ld))
+    st = _qx_state(_q5_term(0, _qx_code('t', LK.XR_NULL)))
+    @test !LK.loadQlfTerm(ld, st, LK.PL_new_term_ref(ld))
+    # a dict saved with its keys in the other order is resorted: both streams give the same words (dict/5: tag, value, key, value, key)
+    da = _q5_term(0, _q5_cmp("dict", _qx_atom("tg"), _q5_int(1), _qx_atom("ka"), _q5_int(2), _qx_atom("kb")))
+    db_ = _q5_term(0, _q5_cmp("dict", _qx_atom("tg"), _q5_int(2), _qx_atom("kb"), _q5_int(1), _qx_atom("ka")))
+    ta, tb = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
+    @test LK.loadQlfTerm(ld, _qx_state(da), ta) && LK.loadQlfTerm(ld, _qx_state(db_), tb)
+    @test _q5_dictwords(ld, ta) == _q5_dictwords(ld, tb)
+    d, _ = _qx_dict(ld, tb)
+    @test LK.PL_get_int64(ld, d["ka"]) == 1 && LK.PL_get_int64(ld, d["kb"]) == 2
+end
+
+@testset "loadPredicateFlags / loadClauseFlags (pl-qlf.c:1152-1172, 1407-1421): each bit of the state file's flags to its flag" begin
+    db = _RDB_unbooted(); gd, ld = db.gd, db.ld
+    mask = LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DET | LK.P_NON_TERMINAL | LK.P_DYNAMIC | LK.P_TRANSACT | LK.P_MULTIFILE
+    defn(n) = (d = LK.lookupProcedure(_q5_atom(n), 0, db.user).definition; d.flags &= ~mask; d)
+    cases = [(0x01, LK.P_LOCKED), (0x02, LK.HIDE_CHILDS), (0x04, LK.P_DET), (0x08, LK.P_MULTIFILE),
+        (0x10, LK.P_DYNAMIC | LK.P_TRANSACT), (0x20, LK.P_NON_TERMINAL)]
+    for (i, (bit, expect)) in enumerate(cases)
+        def = defn("pf$i")
+        st = _qx_state(vcat(_q5_u32(bit), _qx_code(0x55)))
+        LK.loadPredicateFlags(ld, st, def, false)
+        @test (def.flags & mask) == expect
+        @test LK.Sgetc(st.wicFd) == 0x55
+    end
+    def = defn("pfall")
+    LK.loadPredicateFlags(ld, _qx_state(_q5_u32(0x3f)), def, false)
+    @test (def.flags & mask) == mask
+    # a definition that has clauses takes neither DYNAMIC nor MULTIFILE (pl-qlf.c:1166-1170), the other four bits as before
+    _radd!(db, _q5_atom("pfcl"))
+    def = defn("pfcl")
+    LK.loadPredicateFlags(ld, _qx_state(_q5_u32(0x3f)), def, false)
+    @test (def.flags & mask) == (LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DET | LK.P_NON_TERMINAL)
+    # skip reads the bytes and sets nothing
+    def = defn("pfskip")
+    st = _qx_state(vcat(_q5_u32(0x3f), _qx_code(0x55)))
+    LK.loadPredicateFlags(ld, st, def, true)
+    @test (def.flags & mask) == 0 && LK.Sgetc(st.wicFd) == 0x55
+    # the clause flags REPLACE the clause's flags (`cl->flags = lflags`)
+    cl = _radd!(db, _q5_atom("cfx"))
+    for (bit, expect) in ((0x01, LK.UNIT_CLAUSE), (0x02, LK.SSU_COMMIT_CLAUSE), (0x04, LK.SSU_CHOICE_CLAUSE), (0x08, LK.CL_HEAD_TERMS))
+        cl.flags = UInt32(0xffff)
+        st = _qx_state(vcat(_q5_u32(bit), _qx_code(0x55)))
+        LK.loadClauseFlags(st, cl, false)
+        @test cl.flags == expect && LK.Sgetc(st.wicFd) == 0x55
+    end
+    cl.flags = UInt32(0xffff)
+    LK.loadClauseFlags(_qx_state(_q5_u32(0x0f)), cl, true)
+    @test cl.flags == 0xffff
+end
+
+@testset "loadInclude non-skip (pl-qlf.c:2155-2203): `'\$included'(Path, Line, File, Time)` asserted in `system`, owned by the owner" begin
+    db = _q5_db(); gd, ld = db.gd, db.ld
+    s(x) = _qx_bytes(w -> LK.qlfPutString(x, LK.STR_NOLEN, w))
+    new = vcat(s("/s/f.pl"), _q5_i64(5), s("/s/o.pl"), s("/s/p.pl"), _q5_i32(42), _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
+    old = vcat(_qx_atom("o"), _qx_atom("p"), _q5_i32(42), _qx_atom("f"), _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
+    incl() = [t for (t, _) in _rcall(db, _rf(":", _rs(:system), _rf("\$included", _rv(1), _rv(2), _rv(3), _rv(4))))]
+    n0 = length(incl())
+    st = _qx_state(vcat(new, _qx_code(0x55)))
+    @test LK.loadInclude(ld, st, false) && LK.Sgetc(st.wicFd) == 0x55
+    r = incl()
+    @test length(r) == n0 + 1 && any(occursin("'/s/p.pl',42,'/s/f.pl',1.5", x) for x in r)   # path, line, file, time
+    st = _qx_state(vcat(old, _qx_code(0x55)); version=68)    # version 68: owner, path, line, file
+    @test LK.loadInclude(ld, st, false)
+    r = incl()
+    @test length(r) == n0 + 2 && any(occursin("p,42,f,1.5", x) for x in r)
+    st = _qx_state(new)                                      # skip: nothing asserted
+    @test LK.loadInclude(ld, st, true)
+    @test length(incl()) == n0 + 2
+end
+
+@testset "loadImport / loadInModule (pl-qlf.c:1771-1779, 2132-2153): the import goes into the source module; the source module is restored" begin
+    db = _q5_db(); gd, ld = db.gd, db.ld
+    qa = LK.lookupModule(gd, _q5_atom(:qa))
+    def = LK.lookupProcedure(_q5_atom(:qld), 2, qa).definition
+    key = (def.functor_name, def.arity)
+    lm = LK.lookupModule(gd, _q5_atom(:lmod))
+    ld.modules_source = lm.index
+    st = _qx_state(vcat(_q5_pred("qld", 2, "qa"), _q5_i32(1)))
+    @test LK.loadImport(ld, st, true)
+    @test !haskey(lm.procedures, key)                        # skip: read, not imported
+    st = _qx_state(vcat(_q5_pred("qld", 2, "qa"), _q5_i32(1)))
+    @test LK.loadImport(ld, st, false)
+    @test lm.procedures[key].definition === def && lm.procedures[key].flags == 1
+    # loadInModule: the atom of the module, statements up to X; the import lands in `lmod2`, the source module is `user` again
+    ld.modules_source = db.user.index
+    st = _qx_state(vcat(_qx_atom("lmod2"), _qx_code('I'), _q5_pred("qld", 2, "qa"), _q5_i32(0), _qx_code('X')))
+    @test LK.loadInModule(ld, st, false)
+    lm2 = LK.lookupModule(gd, _q5_atom(:lmod2))
+    @test lm2.procedures[key].definition === def
+    @test ld.modules_source == db.user.index
+end
+
+@testset "loadModuleProperties (pl-qlf.c:1975-2034): class, super, export; skipped: a warning for an export the module lacks" begin
+    db = _q5_db(); gd, ld = db.gd, db.ld
+    ent(name, ar) = vcat(_qx_code('E', LK.XR_FUNCTOR), _qx_atom(name), _q5_i64(ar))
+    props = vcat(_qx_code('C'), _qx_atom("library"), _qx_code('S'), _qx_atom("qsup"), ent("foo", 2), _qx_code('X', 0x55))
+    m = LK.lookupModule(gd, _q5_atom(:qpm))
+    ld.modules_source = m.index
+    st = _qx_state(props)
+    @test LK.loadModuleProperties(ld, st, m, false)
+    @test _q5_text(m.class) == "library"
+    @test [_q5_text(gd.modules[i].atom) for i in m.supers] == ["qsup"]      # the old supers cleared, the new one added
+    @test haskey(m.public_, (LK.sym_key(_q5_atom(:foo)), 2))
+    @test LK.Sgetc(st.wicFd) == 0x55
+    # skip: nothing is set, the export the module lacks is warned about
+    m2 = LK.lookupModule(gd, _q5_atom(:qpm2))
+    ld.modules_source = m2.index
+    class0, supers0 = m2.class, copy(m2.supers)
+    lk_take_messages!(ld)
+    st = _qx_state(props)
+    @test LK.loadModuleProperties(ld, st, m2, true)
+    @test m2.class == class0 && m2.supers == supers0 && !haskey(m2.public_, (LK.sym_key(_q5_atom(:foo)), 2))
+    msgs = _q5_msgs(ld)
+    @test any(occursin("skipped module", x) && occursin("qpm2", x) && occursin("lacks foo/2", x) for x in msgs)
+    @test LK.Sgetc(st.wicFd) == 0x55
+    # a byte that is none of C S E X
+    st = _qx_state(_qx_code('Z'))
+    @test occursin("QLF format error", _qx_msg(() -> LK.loadModuleProperties(ld, st, m, false)))
+end
+
+@testset "loadPart (pl-qlf.c:2036-2130): a module part, a module already loaded from another file (skipped), a source part, the restore" begin
+    db = _q5_db(); gd, ld = db.gd, db.ld
+    ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
+    ld.modules_source = db.user.index
+    # 'M' name 'F' source line, properties up to X, a directive, X
+    part1 = vcat(_qx_code('M'), _qx_atom("pm2"), _qx_code('F'), _q5_src("/s/pm2.pl", 'u'), _q5_i32(9),
+        _qx_code('C'), _qx_atom("library"), _qx_code('X'), _q5_dir(3, _q5_assertz(1)), _qx_code('X', 0x55))
+    st = _qx_state(part1)
+    @test LK.loadPart(ld, st, ref, false)
+    m = ref[]
+    @test m !== nothing && _q5_text(m.atom) == "pm2" && m.line_no == 9
+    @test m.file != 0 && _q5_text(gd.files_array[m.file].name) == "/s/pm2.pl"
+    @test _q5_text(m.class) == "library"
+    @test _q5_ran(db) == ["qd_ran(1)"]
+    @test ld.modules_source == db.user.index && st.currentSource === nothing     # restored at the X
+    @test LK.Sgetc(st.wicFd) == 0x55
+    # the same module from another file: the warning, the properties and the directive skipped, the module is still pm2's
+    lk_take_messages!(ld)
+    part2 = vcat(_qx_code('M'), _qx_atom("pm2"), _qx_code('F'), _q5_src("/s/other.pl", 'u'), _q5_i32(11),
+        _qx_code('C'), _qx_atom("system"), _qx_code('X'), _q5_dir(4, _q5_assertz(2)), _qx_code('X'))
+    ref2 = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
+    st = _qx_state(part2)
+    @test LK.loadPart(ld, st, ref2, false)
+    msgs = _q5_msgs(ld)
+    @test any(occursin("already loaded from", x) && occursin("/s/pm2.pl", x) for x in msgs)
+    @test ref2[] === m && _q5_text(m.class) == "library" && m.line_no == 9
+    @test _q5_ran(db) == ["qd_ran(1)"]
+    # a source part ('F'): the source file is known with the mtime, type and the module out-parameter is nothing
+    ref3 = Ref{Union{Nothing, LK.module_t{_R}}}(m)
+    st = _qx_state(vcat(_qx_code('F'), _q5_src("/s/plain.pl", 's'), _qx_code('X')))
+    @test LK.loadPart(ld, st, ref3, false)
+    sf = LK.lookupSourceFile(gd, _q5_atom("/s/plain.pl"), false)
+    @test sf !== nothing && sf.mtime == 12.5 && sf.system && sf.isfile && ref3[] === nothing
+    # 'M' with no source: the source module is that module while the part runs and `ld.modules_source` is restored
+    st = _qx_state(vcat(_qx_code('M'), _qx_atom("pm3"), _qx_code('-'), _qx_code('X'), _qx_code('X')))
+    @test LK.loadPart(ld, st, nothing, false) && ld.modules_source == db.user.index
+    # a first byte that is neither M nor F
+    st = _qx_state(_qx_code('Z'))
+    @test occursin("QLF format error", _qx_msg(() -> LK.loadPart(ld, st, nothing, false)))
+end
+
+@testset "loadStatement (pl-qlf.c:1069-1150): D runs the directive, a failed one warns; Q, M, I dispatch; the read position is restored" begin
+    db = _q5_db(); gd, ld = db.gd, db.ld
+    sf = LK.lookupSourceFile(gd, _q5_atom("/s/dd.pl"), true)
+    ld.read_source.file = nothing
+    ld.read_source.position.lineno = 7
+    st = _qx_state(vcat(_q5_i32(33), _q5_assertz(1), _qx_code(0x55)))
+    st.currentSource = sf
+    @test LK.loadStatement(ld, st, Int('D'), false)
+    @test _q5_ran(db) == ["qd_ran(1)"] && LK.Sgetc(st.wicFd) == 0x55
+    @test ld.read_source.file === nothing && ld.read_source.position.lineno == 7
+    # skip: the term is read (marker follows), nothing runs, no message
+    lk_take_messages!(ld)
+    st = _qx_state(vcat(_q5_i32(34), _q5_assertz(2), _qx_code(0x55)))
+    @test LK.loadStatement(ld, st, Int('D'), true) && LK.Sgetc(st.wicFd) == 0x55
+    @test _q5_ran(db) == ["qd_ran(1)"] && isempty(_q5_msgs(ld))
+    # a goal that fails: true, and the warning goal_failed(directive, Goal)
+    st = _qx_state(vcat(_q5_i32(35), _q5_term(0, _qx_atom("fail"))))
+    @test LK.loadStatement(ld, st, Int('D'), false)
+    @test any(occursin("goal_failed(directive,fail)", x) for x in _q5_msgs(ld))
+    # Q: a nested part, the nesting depth back to 0; M dispatches to loadInModule; I to loadImport; the predicate record is the next piece
+    st = _qx_state(vcat(_qx_code('M'), _qx_atom("pq"), _qx_code('-', 'X', 'X')))
+    @test LK.loadStatement(ld, st, Int('Q'), false) && st.load_nesting == 0
+    qa = LK.lookupModule(gd, _q5_atom(:qa))
+    def = LK.lookupProcedure(_q5_atom(:qst), 1, qa).definition
+    st = _qx_state(vcat(_qx_atom("lmod3"), _qx_code('X')))
+    @test LK.loadStatement(ld, st, Int('M'), false)
+    ld.modules_source = LK.lookupModule(gd, _q5_atom(:lmod4)).index
+    st = _qx_state(vcat(_q5_pred("qst", 1, "qa"), _q5_i32(0)))
+    @test LK.loadStatement(ld, st, Int('I'), false)
+    @test LK.lookupModule(gd, _q5_atom(:lmod4)).procedures[(def.functor_name, 1)].definition === def
+    @test_throws ErrorException LK.loadStatement(ld, _qx_state(UInt8[]), Int('P'), false)
+    @test occursin("QLF format error", _qx_msg(() -> LK.loadStatement(ld, _qx_state(UInt8[]), Int('Z'), false)))
+end
+
+@testset "loadWicFd / loadWicFromStream / loadWicFile (pl-qlf.c:996-1067): header, statements, trailer, nested W" begin
+    db = _q5_db(); gd, ld = db.gd, db.ld
+    gd.defaults_home = "/qh"
+    # statements, an X (ignored by the loop), the trailer T
+    st = _qx_state(vcat(_q5_hdr("/qh"), _q5_dir(1, _q5_assertz(1)), _qx_code('X', 'T')))
+    @test LK.loadWicFd(ld, st)
+    @test _q5_ran(db) == ["qd_ran(1)"]
+    # the end of the file ends the load like T
+    st = _qx_state(vcat(_q5_hdr("/qh"), _q5_dir(2, _q5_assertz(2))))
+    @test LK.loadWicFd(ld, st)
+    @test _q5_ran(db) == ["qd_ran(1)", "qd_ran(2)"]
+    mktempdir() do d0
+        dir = realpath(d0)
+        inner = joinpath(dir, "inner.qlf")
+        write(inner, vcat(_q5_hdr("/qh"), _q5_dir(3, _q5_assertz(3)), _qx_code('T')))
+        # W: a string (dropped), then the file name of another state file, loaded in turn
+        s(x) = _qx_bytes(w -> LK.qlfPutString(x, LK.STR_NOLEN, w))
+        st = _qx_state(vcat(_q5_hdr("/qh"), _qx_code('W'), s("ignored"), s(inner), _qx_code('T')))
+        @test LK.loadWicFd(ld, st)
+        @test _q5_ran(db) == ["qd_ran(1)", "qd_ran(2)", "qd_ran(3)"]
+        # loadWicFile of that file loads it again; of a path with no file it warns and answers false
+        write(inner, vcat(_q5_hdr("/qh"), _q5_dir(4, _q5_assertz(4)), _qx_code('T')))
+        @test LK.loadWicFile(ld, inner)
+        @test "qd_ran(4)" in _q5_ran(db)
+        lk_take_messages!(ld)
+        @test !LK.loadWicFile(ld, joinpath(dir, "nofile.qlf"))
+        @test any(occursin("Cannot open Quick Load File", x) for x in _q5_msgs(ld))
+    end
+    # loadWicFromStream: the stream is read, the XR table pushed and popped
+    bytes = vcat(_q5_hdr("/qh"), _q5_dir(5, _q5_assertz(5)), _qx_code('T'))
+    @test LK.loadWicFromStream(ld, "rc/x.qlf", _qb_in(bytes))
+    @test "qd_ran(5)" in _q5_ran(db)
+    # a .qlf file where a state is expected: false (the format error is raised as a Prolog exception)
+    st = _qx_state(vcat(_QB_MAGIC, _qx_bytes(w -> LK.qlfPutString("/qh", LK.STR_NOLEN, w))))
+    @test !LK.loadWicFd(ld, st)
+    LK.PL_clear_exception(ld)
+end
+
+@testset "importDefinitionModule (pl-proc.c:344-380) and declareModule with NULL class and super (pl-modul.c): new, replaced, defined" begin
+    db = _q5_db(); gd, ld = db.gd, db.ld
+    qa = LK.lookupModule(gd, _q5_atom(:qa))
+    def = LK.lookupProcedure(_q5_atom(:qimp), 1, qa).definition
+    key = (def.functor_name, def.arity)
+    # a module with no such procedure gets a new one: the definition shared, the flags as given
+    m1 = LK.lookupModule(gd, _q5_atom(:qm1))
+    s0 = def.shared
+    @test LK.importDefinitionModule(gd, ld, m1, def, Int(LK.PROC_WEAK))
+    @test m1.procedures[key].definition === def && m1.procedures[key].flags == LK.PROC_WEAK && def.shared == s0 + 1
+    # the same definition again: true, nothing shared again
+    @test LK.importDefinitionModule(gd, ld, m1, def, 0) && def.shared == s0 + 1
+    # an undefined procedure of the module takes the definition, the old one is unshared
+    m2 = LK.lookupModule(gd, _q5_atom(:qm2))
+    p2 = LK.lookupProcedure(_q5_atom(:qimp), 1, m2)
+    odef = p2.definition
+    o0 = odef.shared
+    @test LK.importDefinitionModule(gd, ld, m2, def, 0)
+    @test p2.definition === def && odef.shared == o0 - 1 && def.shared == s0 + 2
+    # a defined procedure is left: the warning `Failed to import ... into user` unless the import is weak
+    _radd!(db, _rf("qimp", _rg(1)))
+    udef = LK.lookupProcedure(_q5_atom(:qimp), 1, db.user).definition
+    lk_take_messages!(ld)
+    @test !LK.importDefinitionModule(gd, ld, db.user, def, 0)
+    @test any(occursin("Failed to import", x) && occursin("qimp/1", x) && occursin("into user", x) for x in _q5_msgs(ld))
+    @test LK.lookupProcedure(_q5_atom(:qimp), 1, db.user).definition === udef
+    @test LK.importDefinitionModule(gd, ld, db.user, def, Int(LK.PROC_WEAK)) && isempty(_q5_msgs(ld))
+    @test LK.lookupProcedure(_q5_atom(:qimp), 1, db.user).definition === udef
+    # declareModule(nothing, nothing, ...): class and supers kept, the file and line set, the source module is the module
+    dm = LK.lookupModule(gd, _q5_atom(:qdm))
+    class0, supers0 = dm.class, copy(dm.supers)
+    sf = LK.lookupSourceFile(gd, _q5_atom("/s/dm.pl"), true)
+    @test LK.declareModule(gd, ld, _q5_atom(:qdm), nothing, nothing, sf, 17, false)
+    @test dm.class == class0 && dm.supers == supers0 && dm.file == sf.index && dm.line_no == 17 && ld.modules_source == dm.index
+    # with a class and a super: the class replaced, the super the only one
+    sup = LK.lookupModule(gd, _q5_atom(:qdsup))
+    @test LK.declareModule(gd, ld, _q5_atom(:qdm), _q5_atom(:library), _q5_atom(:qdsup), sf, 18, false)
+    @test _q5_text(dm.class) == "library" && dm.supers == [sup.index] && dm.line_no == 18
 end
