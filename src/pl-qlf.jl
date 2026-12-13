@@ -4220,3 +4220,56 @@ function saveWicClause(ld::PL_local_data{T}, state::wic_state{T}, clause::Clause
     exit_wlabels(lstate)
     return nothing
 end
+
+# ── the predicate record and the header of a state file being written (QLFB8b; pl-qlf.c:3144-3196) ─────────────────────────────────────
+
+# PORT: pl-qlf.c openPredicateWic
+# (pl-qlf.c:3145-3167)
+# DIVERGES: `GET_LD` is the argument `ld`; `def->module` is the index `def.module_` in the database's module table and `LD->modules.source` the index
+# `ld.modules_source`; the module's name is the atom word of `m.atom`; the functor of the definition is looked up by its name and arity
+# (`lookupFunctorDef`, as `saveXRProc`); `sclass` is the class atom (`ATOM_development` from `addClauseWic`), compared by `predicateFlags`. A definition
+# with no module (`module_` 0) is an `error`: upstream's `def->module` is never NULL.
+"Start the record of the predicate `def` in the state file unless it is the current one: `P` (in the source module) or `O` and the module, its functor and its flags (pl-qlf.c)."
+function openPredicateWic(ld::PL_local_data{T}, state::wic_state{T}, def::Definition{T}, sclass::T)::Nothing where {T}
+    if state.currentPred !== def
+        fd = state.wicFd::IOSTREAM
+        mode = predicateFlags(def, sclass)
+
+        closePredicateWic(state)
+        state.currentPred = def
+
+        def.module_ == 0 && error("openPredicateWic: the definition of $(sym_text(def.name))/$(def.arity) has no module")
+        if def.module_ != ld.modules_source
+            Sputc(Int('O'), fd)
+            saveXR(ld, state, _atom_word!(ld, _query_gd(ld).modules[def.module_].atom))
+        else
+            Sputc(Int('P'), fd)
+        end
+
+        saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity))
+        qlfPutUInt32(mode, fd)
+    end
+    return nothing
+end
+
+# PORT: pl-qlf.c writeWicHeader
+# (pl-qlf.c:3180-3196)
+# DIVERGES: `systemDefaults.home` is `gd.defaults_home` (`nothing` for NULL: the text `<no home>`); `GET_LD` is an argument for that database.
+# Answers true as upstream's `succeed`.
+"Write the header of the state file: the magic, the save version, the VM signature and the home directory, and start the XR administration (pl-qlf.c)."
+function writeWicHeader(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+    home = _query_gd(ld).defaults_home
+
+    putMagic(saveMagic, fd)
+    qlfPutInt64(Int64(PL_QLF_VERSION), fd)
+    qlfPutInt64(Int64(VM_SIGNATURE), fd)
+    if home !== nothing
+        qlfPutString(home, STR_NOLEN, fd)
+    else
+        qlfPutString("<no home>", STR_NOLEN, fd)
+    end
+
+    initXR(state)
+    return true
+end
