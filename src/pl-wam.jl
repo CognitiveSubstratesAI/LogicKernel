@@ -3578,7 +3578,7 @@ function put_vm_call(
     elseif op == I_FAIL || op == I_TRUE
         gt = allocGlobalCells!(ld, 2)                   # Word gt = allocGlobal(2)
         ld.gstack[gt] = call1
-        ld.gstack[gt + 1] = _atom_word!(ld, mk_sym(T, op == I_FAIL ? :fail : :true))
+        ld.gstack[gt + 1] = _atom_word!(ld, mk_sym(T, op == I_FAIL ? Symbol("fail") : Symbol("true")))
         ld.slots[t + 1] = cons(gt)                      # *valTermRef(t) = consCompound(gt)
         return (true, 0)
     elseif op == B_ARG_CF                               # call(arg(C,T,F))
@@ -3596,7 +3596,7 @@ function put_vm_call(
         return (true, 0)
     elseif op == B_EQ_VC || op == B_NEQ_VC || op == B_UNIFY_VC || op == B_UNIFY_FC
         clean = op == B_UNIFY_FC ? 0x1 : 0x0
-        ftor = _vm_functor(ld, op == B_EQ_VC ? :(==) : op == B_NEQ_VC ? Symbol("\\==") : :(=), 2)
+        ftor = _vm_functor(ld, op == B_EQ_VC ? Symbol("==") : op == B_NEQ_VC ? Symbol("\\==") : Symbol("="), 2)
         gt = allocGlobalCells!(ld, 2 + 1 + 2)           # call(f(V,C))
         v1 = varFrameP(base, Int(codes[PC + 1]))
         (clean & 0x1) != 0 && _slot_new_var!(ld, v1 + 1)    # setVar(*v1)
@@ -3610,7 +3610,7 @@ function put_vm_call(
     elseif op == B_EQ_VV || op == B_NEQ_VV || op == B_UNIFY_FF || op == B_UNIFY_VF ||
         op == B_UNIFY_FV || op == B_UNIFY_VV
         clean = op == B_UNIFY_FF ? 0x3 : (op == B_UNIFY_VF || op == B_UNIFY_FV) ? 0x1 : 0x0
-        ftor = _vm_functor(ld, op == B_EQ_VV ? :(==) : op == B_NEQ_VV ? Symbol("\\==") : :(=), 2)
+        ftor = _vm_functor(ld, op == B_EQ_VV ? Symbol("==") : op == B_NEQ_VV ? Symbol("\\==") : Symbol("="), 2)
         gt = allocGlobalCells!(ld, 2 + 1 + 2)           # call(A=B)
         v1 = varFrameP(base, Int(codes[PC + 1]))
         v2 = varFrameP(base, Int(codes[PC + 2]))
