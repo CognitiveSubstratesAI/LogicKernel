@@ -3827,17 +3827,6 @@ function saveXRProc(ld::PL_local_data{T}, state::wic_state, p::Procedure{T})::No
     return nothing
 end
 
-# PORT: pl-qlf.c src_file_status
-# (pl-qlf.c:2652-2657)
-"The status byte of the source file `f` in a state file: `s`/`u` a system/user file, `S`/`U` a system/user non-file (pl-qlf.c)."
-function src_file_status(f::SourceFile{T})::Int where {T}
-    if f.isfile
-        return f.system ? Int('s') : Int('u')
-    else
-        return f.system ? Int('S') : Int('U')
-    end
-end
-
 # PORT: pl-qlf.c saveXRSourceFile
 # (pl-qlf.c:2661-2679)
 # DIVERGES: `f` is a `SourceFile` or `nothing` (NULL).
