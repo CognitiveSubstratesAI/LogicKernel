@@ -468,6 +468,10 @@ end
 
 # ORIGINAL: upstream's in-place layout (pl-vmi.c B_RFUNCTOR: `*ARGP++ = f; setVar(*ap++)…; gTop =
 # ap`) as one call: the functor word and `n` unbound arguments at `gTop`.
+# DIVERGES: (pl-comp.c put_functor) the same layout as upstream's `put_functor(p, f)` (pl-comp.c:7095: `a = t = gTop; gTop += 1+arity;
+# *a = f; setVar(*++a)…; *p = consCompound(t)`, used by the decompiler), and the cells are made unbound by `allocGlobalCells!`; but the
+# CALLER stores the compound word (`consPtr(a, TAG_COMPOUND | STG_GLOBAL)`: `_dput_functor!`), where upstream writes `*p`, and
+# there is no `GLOBAL_OVERFLOW` result: the stack grows (`_growGlobalStack!`).
 "Lay out a compound of functor word `f` with `n` unbound arguments on the global stack; its position."
 @inline function _alloc_compound!(ld::PL_local_data, f::word, n::Int)::Int
     p = allocGlobalCells!(ld, 1 + n)
