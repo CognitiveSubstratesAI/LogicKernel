@@ -22,8 +22,8 @@
 # `upstream` and `downstream` exist since STREAM2, for `Sset_timeout`; no code waits on them), `tee`,
 # filter streams, locales, ENC_ANSI (refused where a stream would use it; the UTF-16 and
 # ENC_WCHAR codecs are ported, open/4 still refuses them), the pending exception (`Sset_exception`), the close hooks' one user (pl-file.c's `freeStream`, the one
-# hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl; `Sclosehook` and `run_close_hooks` are ported), `Sfprintf`
-# and the other formatted output. Since R2's S1: the stream's `context` (an index into the
+# hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl; `Sclosehook` and `run_close_hooks` are ported). Formatted output (`Svfprintf`, `Sfprintf` and the other
+# functions of pl-stream.c's PRINTF section) is ported as of STREAM2-F, over a typed argument vector (`SvaArg`). Since R2's S1: the stream's `context` (an index into the
 # database's table of the streams Prolog knows, 0: none) and `erased` (closed while a reference is
 # held), reference counting (`Sacquire`, `Srelease`), `Sopen_file`, the BOM (`ScheckBOM`,
 # `SwriteBOM`) and `Ssize`.
@@ -2599,3 +2599,479 @@ function Sopen_iri_or_file(
 end
 Sopen_iri_or_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, Int} =
     Sopen_iri_or_file(path, how, _sopen_iri_refused)
+
+# ── STREAM2-F: formatted output (pl-stream.c, section PRINTF) ───────────────────────────────────
+# DIVERGES, the whole section: C's variable argument list (`...`, `va_list`) is a `Vector{SvaArg}` consumed from the front
+# (the caller's vector is not changed: a `va_list` passed on is a copy); a conversion that finds the vector empty or an
+# argument of another kind throws an `ArgumentError` (upstream: undefined behaviour). The format `fm` is a byte vector read
+# to its first 0 byte (or its end), or a `String` (its UTF-8 bytes). `char` is signed as on x86-64: a format byte >= 0x80
+# reaches `Sputcode` negative and the call fails with -1 (upstream does the same; a non-ASCII literal belongs in a `%Us` argument).
+# The `SLOCK`/`SUNLOCK` macros are empty (no stream mutex). The process-global `Soutput` and `Serror` are the arguments
+# `soutput` and `serror` (see `Sgets`). NOT PORTED: `Sdprintf_ex` (`O_DEBUG` only), `Svfscanf` (`#if 0`), `%As` (it calls
+# pl-write.c's `writeAtomText`, which needs the atom database: a named refusal), `%#g` (the `#` flag of `g` keeps trailing zeros).
+
+# ORIGINAL: pl-stream.c's `va_arg` kinds as the arguments of the Julia functions: an integer (`Int64`, or `UInt64` for a
+# pointer or a `size_t`), a `double`, a `char *` (`nothing` is NULL; a `String` or the bytes of a C string), a `wchar_t *` (`Vector{Int32}`).
+"One argument of a C variable argument list, as `Svfprintf` consumes it."
+const SvaArg = Union{Nothing, Int64, UInt64, Float64, String, Vector{UInt8}, Vector{Int32}}
+
+# PORT: pl-stream.c TMPBUFSIZE
+"The temporary buffer of `Svfprintf` for an unbuffered stream (pl-stream.c)."
+const TMPBUFSIZE = 256
+
+# ORIGINAL: pl-stream.c's `A_LEFT`/`A_RIGHT` defines of Svfprintf (`A_RIGHT` is taken by pl-comp.c's constant of that name).
+const _SVF_A_LEFT = 0
+const _SVF_A_RIGHT = 1
+
+# PORT: pl-stream.c INT_INT
+"`int_type`: the C type of an integer conversion: `int` (`%d`) (pl-stream.c)."
+const INT_INT = 0
+# PORT: pl-stream.c INT_LONG
+"`int_type`: `long` (`%ld`) (pl-stream.c)."
+const INT_LONG = 1
+# PORT: pl-stream.c INT_LONG_LONG
+"`int_type`: `long long` (`%lld`) (pl-stream.c)."
+const INT_LONG_LONG = 2
+# PORT: pl-stream.c INT_SIZE_T
+"`int_type`: `size_t` (`%zd`) (pl-stream.c)."
+const INT_SIZE_T = 3
+# PORT: pl-stream.c INT_PTRDIFF_T
+"`int_type`: `ptrdiff_t` (`%td`) (pl-stream.c)."
+const INT_PTRDIFF_T = 4
+
+# ORIGINAL: `va_arg(args, T)` of Svfprintf: the argument at index `ai` of `args`, the conversion `conv` named in the error.
+function _sva_next(args::Vector{SvaArg}, ai::Int, conv::Int)::SvaArg
+    ai <= length(args) ||
+        throw(ArgumentError("Svfprintf: no argument left for the conversion `$(Char(conv))'"))
+    return args[ai]
+end
+
+# ORIGINAL: `va_arg(args, int)`, `va_arg(args, long)`, `va_arg(args, int64_t)`, `va_arg(args, size_t)`: an integer, `UInt64` as its bits.
+function _sva_int(args::Vector{SvaArg}, ai::Int, conv::Int)::Int64
+    x = _sva_next(args, ai, conv)
+    x isa Int64 && return x
+    x isa UInt64 && return x % Int64
+    throw(ArgumentError("Svfprintf: the conversion `$(Char(conv))' wants an integer"))
+end
+
+# ORIGINAL: `va_arg(args, double)`: a `Float64`.
+function _sva_double(args::Vector{SvaArg}, ai::Int, conv::Int)::Float64
+    x = _sva_next(args, ai, conv)
+    x isa Float64 && return x
+    throw(ArgumentError("Svfprintf: the conversion `$(Char(conv))' wants a Float64"))
+end
+
+# ORIGINAL: `va_arg(args, char *)` / `va_arg(args, wchar_t *)`: `nothing` (NULL), a `Vector{Int32}` for `%Ws`, else bytes (a `String`'s UTF-8 bytes).
+function _sva_cstr(
+    args::Vector{SvaArg}, ai::Int, enc::IOENC
+)::Union{Nothing, Vector{UInt8}, Vector{Int32}}
+    x = _sva_next(args, ai, Int('s'))
+    x === nothing && return nothing
+    if enc == ENC_WCHAR
+        x isa Vector{Int32} && return x
+        x isa String && return Int32[Int32(codepoint(c)) for c in x]
+    else
+        x isa Vector{UInt8} && return x
+        x isa String && return Vector{UInt8}(codeunits(x))
+    end
+    throw(ArgumentError("Svfprintf: the conversion `s' wants text of the encoding $enc"))
+end
+
+# ORIGINAL: pl-utf8.h's `text_next_char` as `Svfprintf`'s `OUTFS` loops use it, here for a whole byte vector at once (a
+# port of that header function is left to its own step): the encodings that cannot represent all code points (anything but
+# ANSI, ISO Latin-1, UTF-8, WCHAR) never reach it. ENC_ANSI is a byte as a character, as upstream.
+"The character codes of the bytes `b` in the encoding `enc` (pl-utf8.h)."
+function _svf_text_chars(b::Vector{UInt8}, enc::IOENC)::Vector{Int}
+    out = Int[]
+    if enc == ENC_UTF8
+        i = 1
+        while i <= length(b)
+            i, c = utf8_get_char(b, i)
+            push!(out, c)
+        end
+    else
+        for x in b
+            push!(out, Int(x))
+        end
+    end
+    return out
+end
+
+# ORIGINAL: the `SNPRINTF3` of the integer conversions of Svfprintf (`%d %i %o %u %x %X`, `%#` for `modified`): C's `snprintf` of
+# `v` as the `int_type` `islong` says, without width or precision (the field is aligned by the caller).
+function _svf_int(conv::Int, islong::Int, modified::Bool, v::Int64)::Vector{UInt8}
+    if conv == Int('d') || conv == Int('i')
+        sv = islong == INT_INT ? Int64(v % Int32) : v
+        return Vector{UInt8}(codeunits(string(sv)))
+    end
+    u = islong == INT_INT ? UInt64(v % UInt32) : v % UInt64
+    if conv == Int('u')
+        return Vector{UInt8}(codeunits(string(u)))
+    elseif conv == Int('o')
+        d = string(u; base=8)
+        return Vector{UInt8}(codeunits((modified && u != 0 ? "0" : "") * d))
+    end
+    d = string(u; base=16)
+    if conv == Int('X')
+        d = uppercase(d)
+    end
+    pre = modified && u != 0 ? (conv == Int('X') ? "0X" : "0x") : ""
+    return Vector{UInt8}(codeunits(pre * d))
+end
+
+# ORIGINAL: the `SNPRINTF3`/`SNPRINTF4` of the floating point conversions of Svfprintf (`%f %e %E %g %G`): `pl-fmt.jl`'s
+# `_fmt_c_printf_float` (C's `snprintf` of one `double`); `modified` (`%#f`, `%#e`) keeps the decimal point of a zero
+# precision, `%#g` is refused.
+function _svf_float(conv::Int, modified::Bool, has_prec::Bool, prec::Int, v::Float64)::Vector{UInt8}
+    if modified && (conv == Int('g') || conv == Int('G'))
+        throw(
+            NotPortedError{Nothing}(
+                nothing, "Svfprintf: %#g", "STREAM2-F: the # flag of g keeps trailing zeros"
+            )
+        )
+    end
+    p = has_prec && prec >= 0 ? prec : 6
+    str = _fmt_c_printf_float(v, conv, p)
+    if modified && isfinite(v) && !occursin('.', str)
+        ei = findfirst(c -> c == 'e' || c == 'E', str)
+        str = ei === nothing ? str * "." : str[1:(ei - 1)] * "." * str[ei:end]
+    end
+    return Vector{UInt8}(codeunits(str))
+end
+
+# PORT: pl-stream.c Svfprintf
+# DIVERGES: see the section above (the argument list, the format, the empty locks). The `OUTCHR`, `OUTFS`, `SNPRINTF3/4` and
+# `valdigit` macros are inlined, the sub-formatted field is a byte vector (`fbuf`) decoded with the encoding of the
+# conversion (`%c` is UTF-8, numbers ANSI), the field of `%s` a decoded vector; the width of a right aligned field is
+# what upstream counts (`%c`: the UTF-8 bytes; `%s`: bytes for ANSI, characters for UTF-8, elements for WCHAR; `%Ls`: upstream
+# asserts, as the `@assert` here). Upstream's `fs_malloced` (a field larger than 100 bytes) has no counterpart. `%As` and `%#g`
+# throw a `NotPortedError`. As upstream, an error leaves the stream's temporary buffer in place.
+"Write the format `fm` with the arguments `args` to `s`: the number of characters written, or -1 on error (pl-stream.c)."
+function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
+    printed = 0
+    nz = findfirst(==(0x00), fm)
+    n = nz === nothing ? length(fm) : nz - 1
+    ai = 1
+    tmpbuf = false
+
+    if s.buffer == 0 && (s.flags & SIO_NBUF) != 0
+        S__setbuf(s, Vector{UInt8}(undef, TMPBUFSIZE), TMPBUFSIZE)
+        tmpbuf = true
+    end
+
+    i = 1
+    while i <= n
+        c0 = Int(fm[i])
+        if c0 == Int('%')
+            i += 1
+            if i <= n && fm[i] == UInt8('%')
+                printed += 1
+                Sputcode(Int('%'), s) < 0 && return -1
+                i += 1
+                continue
+            end
+            align = _SVF_A_RIGHT
+            modified = false
+            has_arg1 = false
+            has_arg2 = false
+            arg1 = 0
+            arg2 = 0
+            islong = 0
+            pad = Int(' ')
+            enc = ENC_ANSI
+            chars = Int[]                   # the field, as the characters OUTFS writes
+            fw = 0                          # the width a right aligned field counts
+            lat1 = false                    # an ISO Latin-1 `%s`: upstream's `assert(0)` of the width
+
+            while i <= n
+                f = Int(fm[i])
+                if f == Int('+')
+                    align = _SVF_A_RIGHT
+                elseif f == Int('-')
+                    align = _SVF_A_LEFT
+                elseif f == Int('0')
+                    pad = Int('0')
+                elseif f == Int(' ')
+                    pad = Int(' ')
+                elseif f == Int('#')
+                    modified = true
+                else
+                    break
+                end
+                i += 1
+            end
+
+            if i <= n && fm[i] == UInt8('*')
+                has_arg1 = true
+                i += 1
+                arg1 = Int(_sva_int(args, ai, Int('*')) % Int32)
+                ai += 1
+            elseif i <= n && UInt8('0') <= fm[i] <= UInt8('9')
+                fm[i] == UInt8('0') && (pad = Int('0'))
+                arg1 = Int(fm[i]) - Int('0')
+                has_arg1 = true
+                i += 1
+                while i <= n && UInt8('0') <= fm[i] <= UInt8('9')
+                    arg1 = arg1 * 10 + (Int(fm[i]) - Int('0'))
+                    i += 1
+                end
+            end
+            if i <= n && fm[i] == UInt8('.')
+                has_arg2 = true
+                i += 1
+                if i <= n && fm[i] == UInt8('*')
+                    arg2 = Int(_sva_int(args, ai, Int('*')) % Int32)
+                    ai += 1
+                    i += 1
+                else
+                    arg2 = 0
+                    while i <= n && UInt8('0') <= fm[i] <= UInt8('9')
+                        arg2 = arg2 * 10 + (Int(fm[i]) - Int('0'))
+                        i += 1
+                    end
+                end
+            end
+
+            if i <= n && fm[i] == UInt8('l')
+                islong = INT_LONG
+                i += 1
+            end
+            f = i <= n ? Int(fm[i]) : 0
+            if f == Int('l')
+                islong = INT_LONG_LONG
+                i += 1
+            elseif f == Int('z')
+                islong = INT_SIZE_T
+                i += 1
+            elseif f == Int('t')
+                islong = INT_PTRDIFF_T
+                i += 1
+            elseif f == Int('L')
+                enc = ENC_ISO_LATIN_1
+                i += 1
+            elseif f == Int('U')
+                enc = ENC_UTF8
+                i += 1
+            elseif f == Int('W')
+                enc = ENC_WCHAR
+                i += 1
+            end
+
+            conv = i <= n ? Int(fm[i]) : 0
+            if conv == Int('A') && i < n && fm[i + 1] == UInt8('s')
+                throw(
+                    NotPortedError{Nothing}(
+                        nothing, "Svfprintf: %As", "STREAM2-F: writeAtomText (pl-write.c) needs the atom database"
+                    )
+                )
+            end
+
+            if conv == Int('c')
+                cv = Int(_sva_int(args, ai, conv) % Int32)
+                ai += 1
+                bytes = UInt8[]
+                utf8_put_char(bytes, cv)
+                enc = ENC_UTF8
+                chars = _svf_text_chars(bytes, enc)
+                fw = length(bytes)
+            elseif conv == Int('p')
+                pv = _sva_int(args, ai, conv) % UInt64
+                ai += 1
+                bytes = Vector{UInt8}(codeunits("0x" * string(pv; base=16)))
+                chars = _svf_text_chars(bytes, enc)
+                fw = length(bytes)
+            elseif conv == Int('d') || conv == Int('i') || conv == Int('o') || conv == Int('u') ||
+                conv == Int('x') || conv == Int('X')
+                iv = _sva_int(args, ai, conv)
+                ai += 1
+                bytes = _svf_int(conv, islong, modified, iv)
+                chars = _svf_text_chars(bytes, enc)
+                fw = length(bytes)
+            elseif conv == Int('f') || conv == Int('e') || conv == Int('E') || conv == Int('g') ||
+                conv == Int('G')
+                dv = _sva_double(args, ai, conv)
+                ai += 1
+                bytes = _svf_float(conv, modified, has_arg2, arg2, dv)
+                chars = _svf_text_chars(bytes, enc)
+                fw = length(bytes)
+            elseif conv == Int('s')
+                txt = _sva_cstr(args, ai, enc)
+                ai += 1
+                if txt === nothing
+                    txt = Vector{UInt8}(codeunits("(null)"))
+                    enc = ENC_ISO_LATIN_1
+                end
+                if txt isa Vector{Int32}
+                    z = findfirst(==(Int32(0)), txt)
+                    nel = z === nothing ? length(txt) : z - 1
+                    chars = Int[Int(txt[k]) for k in 1:nel]
+                    fw = nel
+                else
+                    z = findfirst(==(0x00), txt)
+                    nb = z === nothing ? length(txt) : z - 1
+                    sb = txt[1:nb]
+                    chars = _svf_text_chars(sb, enc)
+                    if enc == ENC_ANSI
+                        fw = nb
+                    elseif enc == ENC_UTF8
+                        fw = utf8_strlen(sb, 1, nb)
+                    else
+                        lat1 = true
+                    end
+                end
+            end
+
+            if has_arg1
+                if align == _SVF_A_LEFT
+                    for ch in chars
+                        printed += 1
+                        Sputcode(ch, s) < 0 && return -1
+                    end
+                    w = length(chars)
+                    while w < arg1
+                        printed += 1
+                        Sputcode(pad, s) < 0 && return -1
+                        w += 1
+                    end
+                else
+                    lat1 && @assert false "Svfprintf: right aligned %Ls (upstream: assert(0))"
+                    if fw < arg1
+                        w = arg1 - fw
+                        while w > 0
+                            printed += 1
+                            Sputcode(pad, s) < 0 && return -1
+                            w -= 1
+                        end
+                    end
+                    for ch in chars
+                        printed += 1
+                        Sputcode(ch, s) < 0 && return -1
+                    end
+                end
+            else
+                for ch in chars
+                    printed += 1
+                    Sputcode(ch, s) < 0 && return -1
+                end
+            end
+            i += 1
+        elseif c0 == Int('\\') && i < n
+            printed += 1
+            Sputcode(Int(fm[i + 1] % Int8), s) < 0 && return -1
+            i += 2
+        else
+            printed += 1
+            Sputcode(Int(fm[i] % Int8), s) < 0 && return -1
+            i += 1
+        end
+    end
+
+    if tmpbuf
+        S__removebuf(s) < 0 && return -1
+    end
+    return printed
+end
+Svfprintf(s::IOSTREAM, fm::String, args::Vector{SvaArg})::Int =
+    Svfprintf(s, Vector{UInt8}(codeunits(fm)), args)
+
+# PORT: pl-stream.c Sfprintf
+# DIVERGES: the arguments are the trailing `args` (see the section above).
+"Write the format `fm` with `args` to `s`: the characters written, or -1 (pl-stream.c)."
+function Sfprintf(s::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::SvaArg...)::Int
+    return Svfprintf(s, fm, SvaArg[args...])
+end
+
+# PORT: pl-stream.c SfprintfX
+# DIVERGES: as `Sfprintf` (upstream differs only in its header's "check format" attribute).
+"`Sfprintf` without the format check (pl-stream.c)."
+function SfprintfX(s::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::SvaArg...)::Int
+    return Svfprintf(s, fm, SvaArg[args...])
+end
+
+# PORT: pl-stream.c Sprintf
+# DIVERGES: the process-global `Soutput` is the argument `soutput` (see `Sgets`).
+"Write the format `fm` with `args` to `soutput`: the characters written, or -1 (pl-stream.c)."
+function Sprintf(soutput::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::SvaArg...)::Int
+    return Svfprintf(soutput, fm, SvaArg[args...])
+end
+
+# PORT: pl-stream.c Svprintf
+# DIVERGES: the process-global `Soutput` is the argument `soutput` (see `Sgets`); `args` is the `va_list`.
+"`Sprintf` with the argument list as one vector (pl-stream.c)."
+function Svprintf(soutput::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::Vector{SvaArg})::Int
+    return Svfprintf(soutput, fm, args)
+end
+
+# PORT: pl-stream.c Svsprintf
+# DIVERGES: the buffer is the stream's memory and its length is the limit (upstream: `limitp = ~0`, no limit, an overflow is
+# memory damage): a result longer than `length(buf) - 1` bytes fails with -1; the 0 byte is written at the end only
+# if the result is not -1.
+"Write the format `fm` with `args` into `buf`, 0-terminated: the characters written, or -1 (pl-stream.c)."
+function Svsprintf(
+    buf::Vector{UInt8}, fm::Union{String, Vector{UInt8}}, args::Vector{SvaArg}
+)::Int
+    s = Sopen_buffer(buf, length(buf))
+    rval = Svfprintf(s, fm, args)
+    rval >= 0 && (s.mem[s.bufp] = 0x00)
+    return rval
+end
+
+# PORT: pl-stream.c Ssprintf
+"Write the format `fm` with `args` into `buf`, 0-terminated: the characters written, or -1 (pl-stream.c)."
+function Ssprintf(buf::Vector{UInt8}, fm::Union{String, Vector{UInt8}}, args::SvaArg...)::Int
+    return Svsprintf(buf, fm, SvaArg[args...])
+end
+
+# PORT: pl-stream.c Svsnprintf
+# DIVERGES: `Sopen_buffer` and `Sclose_buffer` make and end the stream of `buf`'s first `size` bytes, as the section's note on `Svsprintf`.
+"Write at most `size - 1` bytes of the format `fm` with `args` into `buf`, 0-terminated: the characters written, or -1 (pl-stream.c)."
+function Svsnprintf(
+    buf::Vector{UInt8}, size::Int, fm::Union{String, Vector{UInt8}}, args::Vector{SvaArg}
+)::Int
+    s = Sopen_buffer(buf, size)
+    rval = Svfprintf(s, fm, args)
+    Sclose_buffer(s)
+    return rval
+end
+
+# PORT: pl-stream.c Ssnprintf
+"Write at most `size - 1` bytes of the format `fm` with `args` into `buf`, 0-terminated (pl-stream.c)."
+function Ssnprintf(
+    buf::Vector{UInt8}, size::Int, fm::Union{String, Vector{UInt8}}, args::SvaArg...
+)::Int
+    return Svsnprintf(buf, size, fm, SvaArg[args...])
+end
+
+# PORT: pl-stream.c SsnprintfX
+# DIVERGES: as `Ssnprintf` (upstream differs only in its header's "check format" attribute).
+"`Ssnprintf` without the format check (pl-stream.c)."
+function SsnprintfX(
+    buf::Vector{UInt8}, size::Int, fm::Union{String, Vector{UInt8}}, args::SvaArg...
+)::Int
+    return Svsnprintf(buf, size, fm, SvaArg[args...])
+end
+
+# PORT: pl-stream.c Svdprintf
+# DIVERGES: the process-global `Serror` is the argument `serror` (see `Sgets`); `Slock` is not ported (no locks): the
+# `Sunlock` at the end is the step of the last release (an unbuffered output stream's bytes are written out); the Windows debugger output is not.
+"Write the format `fm` with `args` to `serror` and flush it: the characters written, or -1 (pl-stream.c)."
+function Svdprintf(serror::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::Vector{SvaArg})::Int
+    rval = Svfprintf(serror, fm, args)
+    Sflush(serror) != 0 && (rval = -1)
+    Sunlock(serror)
+    return rval
+end
+
+# PORT: pl-stream.c Sdprintf
+# DIVERGES: the process-global `Serror` is the argument `serror` (see `Sgets`).
+"Write the format `fm` with `args` to `serror` and flush it (pl-stream.c)."
+function Sdprintf(serror::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::SvaArg...)::Int
+    return Svdprintf(serror, fm, SvaArg[args...])
+end
+
+# PORT: pl-stream.c SdprintfX
+# DIVERGES: as `Sdprintf` (upstream differs only in its header's "check format" attribute).
+"`Sdprintf` without the format check (pl-stream.c)."
+function SdprintfX(serror::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::SvaArg...)::Int
+    return Svdprintf(serror, fm, SvaArg[args...])
+end
