@@ -111,3 +111,14 @@ The wip/comp3 tip is the handoff commit; gate/comp3b (90454472c) is still the pu
 - Header `# TERM TYPES PER CHUNK: ALL` was set per the brief on a file whose helpers use the global `_P` (as test_thr_t7_class_a_swipl.jl, also ALL).
 - NOT done and why: vm_compile, vm_compile_instruction, `$vm_assert` wait for the measure-23 merge (lookup_vmi); the wouldBindToDefinition branch of `$xr_member`
   has no mutant row (its test needs a callee found only through a super module).
+
+## COMP3C CI result (2026-12-13, gate/comp3c 1bdab9fa1) — read from the CI logs, nothing run locally
+- CI `Julia 1 · files 1/3` (job 151198511637) and Evidence `reference · files 2/2` (job 151198511618) both fail the SAME line:
+  `int_mbscoll, mbscoll, mbscasecoll (pl-string.c)`: test/core_text/test_os_string_utf8.jl:153
+  (`LK.int_mbscoll(_z("abc"), _z("abd"), false) == LK.mbscoll(_z("abc"), _z("abd"))`; 69410 passed / 1 failed in CI, 41047 passed / 1 failed in Evidence).
+- COMP3C touches neither that test file nor src/os/pl-string.jl (`git diff origin/main..HEAD --stat` lists: src/pl-comp.jl, test_comp3_swipl.jl,
+  test_boot_image_swipl.jl, static_analysis_manifest.jl, COMP3B.py, port_inventory.md, this handoff). The earlier run at gate/comp3 d9375c055 did not fail there
+  (it failed test_boot_image_swipl.jl:370 and test_gate_split.jl:165 only). main 90454472 Evidence is green.
+- Both sides of line 153 are one function with one input; a difference needs libc's locale to change between the two calls (src/os/pl-string.jl:142 calls
+  mbsrtowcs/wcscoll under the process locale). Cause not yet shown; do not claim it is a flake until the Evidence types 1 and 2 are read.
+- Before a third wait: read the per-type result of the Evidence run, and whether `test_comp3_swipl.jl` shares a process with test_os_string_utf8.jl in the failing groups.
