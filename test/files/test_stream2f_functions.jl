@@ -44,6 +44,8 @@ end
     @test _s2f("a%qb") == (2, "ab")                   # no case for q: an empty field, the `q` consumed, no argument taken
     @test _s2f("%5q") == (5, "     ")                 # the empty field is padded: has_arg1, w = 0
     @test _s2f("ab%") == (2, "ab")                    # a `%` at the end: an empty field
+    @test _s2f("%A") == (0, "")                       # `A` at the end of the format is no `%As`
+    @test _s2f("%Ax") == (1, "x")                     # `A` without `s` is an unknown conversion
     @test _s2f(UInt8[0x61, 0x25, 0x64, 0x00, 0x7a], Int64(5)) == (2, "a5")   # the format is read to its first 0 byte
     @test _s2f("é") == (-1, "")                        # a byte >= 0x80 is a negative `char`: Sputcode fails (x86-64 `char`: GUESS on other targets)
     s = _s2f_buf()
@@ -86,6 +88,7 @@ end
     @test _s2f("%#X", 255) == (4, "0XFF")
     @test _s2f("%#d", 5) == (1, "5")                                    # `#` is no flag of d
     @test _s2f("%d%d", 1, 2) == (2, "12")                               # the arguments in order
+    @test _s2f("%td", Int64(2)^32 + 5) == (10, "4294967301")            # INT_PTRDIFF_T is 64 bits
 end
 
 @testset "Svfprintf: width, `-`, `0`, ` ` and `*` (pl-stream.c:2548, :2770)" begin
@@ -96,6 +99,8 @@ end
     @test _s2f("%-05d|", 42) == (6, "42000|")                           # the pad is the `0`, on the right
     @test _s2f("%0 5d", 42) == (5, "   42")                             # ` ` after `0` sets the pad back
     @test _s2f("%+d", 5) == (1, "5")                                    # `+` is A_RIGHT
+    @test _s2f("%+5d", 42) == (5, "   42")
+    @test _s2f("%10d", 42) == (10, "        42")                        # two digits of width
     @test _s2f("%1d", 123) == (3, "123")                                # wider than the width
     @test _s2f("%*d", 5, 42) == (5, "   42")
     @test _s2f("%-*d|", 4, 7) == (5, "7   |")
@@ -105,13 +110,15 @@ end
 
 @testset "Svfprintf: %c %p (pl-stream.c:2644, :2650)" begin
     @test _s2f("%c", 65) == (1, "A")
-    @test _s2f("%c", 0xe9) == (1, "é")                                  # fe = utf8_put_char: the stream writes U+00E9 as UTF-8
-    @test _s2f("%3c", 0xe9) == (2, " é")                                # right aligned: w = fe - fs = 2 BYTES, one pad
+    @test _s2f("%c", Int64(0xe9)) == (1, "é")                                  # fe = utf8_put_char: the stream writes U+00E9 as UTF-8
+    @test _s2f("%3c", Int64(0xe9)) == (2, " é")                                # right aligned: w = fe - fs = 2 BYTES, one pad
     @test _s2f("%-3c|", 65) == (4, "A  |")
+    @test _s2f("%-3c|", Int64(0xe9)) == (4, "é  |")                      # left aligned: the pad counts CHARACTERS (w = 1)
     @test _s2f("%c", 0) == (1, "\0")                                    # a 0 byte is output (fs == fbuf: fe, not the NUL, ends it)
     @test _s2f("%p", UInt64(255)) == (4, "0xff")                        # not the platform's %p
     @test _s2f("%p", 0) == (3, "0x0")                                   # glibc would print "(nil)"
     @test _s2f("%8p|", UInt64(255)) == (9, "    0xff|")
+    @test _s2f("%p", UInt64(2)^40) == (13, "0x10000000000")              # a pointer is 64 bits
 end
 
 @testset "Svfprintf: %f %e %E %g %G, precision `.n` and `.*`, `%#` (pl-stream.c:2729)" begin
@@ -120,6 +127,7 @@ end
     @test _s2f("%.0f", 3.0) == (1, "3")
     @test _s2f("%.f", 3.0) == (1, "3")                                  # `.` alone is precision 0
     @test _s2f("%.*f", 2, 3.14159) == (4, "3.14")
+    @test _s2f("%.10f", 0.5) == (12, "0.5000000000")                    # two digits of precision
     @test _s2f("%.*f", -1, 2.5) == (8, "2.500000")                      # a negative precision is none: C's default 6
     @test _s2f("%e", 12345.678) == (12, "1.234568e+04")
     @test _s2f("%E", 0.5) == (12, "5.000000E-01")
@@ -130,6 +138,9 @@ end
     @test _s2f("%8.3f", 3.14159) == (8, "   3.142")
     @test _s2f("%-8.1f|", 2.25) == (9, "2.2     |")                     # an exact tie rounds to even
     @test _s2f("%#.0f", 3.0) == (2, "3.")
+    @test _s2f("%#f", 3.5) == (8, "3.500000")                           # a point already there: no second one
+    @test _s2f("%#.0e", 3.0) == (6, "3.e+00")                           # the point goes before the exponent
+    @test _s2f("%#f", Inf) == (3, "inf")                                # no point after inf
     @test _s2f("%f", Inf) == (3, "inf")
     @test _s2f("%E", -Inf) == (4, "-INF")
     @test _s2f("%8f", Inf) == (8, "     inf")
@@ -224,6 +235,9 @@ end
     buf = fill(0xff, 4)
     @test LK.Ssprintf(buf, "abcd") == -1                                # DIVERGES: upstream has no limit; here the buffer's end is an error
     @test buf[4] == 0xff                                                # no 0 byte after a failure
+    buf = fill(0xff, 4)
+    @test LK.Ssprintf(buf, "") == 0                                     # an empty result is 0-terminated too
+    @test buf[1] == 0x00
 end
 
 @testset "Svsnprintf, Ssnprintf, SsnprintfX (pl-stream.c:2864, :2917): at most size-1 bytes, 0-terminated" begin
@@ -240,6 +254,15 @@ end
     buf = fill(0xff, 16)
     @test LK.Svsnprintf(buf, 16, "%s", LK.SvaArg["hi"]) == 2
     @test buf[1:3] == UInt8[0x68, 0x69, 0x00]
+end
+
+@testset "Svfprintf into a full buffer: every failing put is -1 (a 4-byte buffer takes 3 bytes)" begin
+    for fm in ("abcdef", "%d", "%-2d", "%2d", "%9q", "%-9q", "%%%%%%%%", "\\a\\b\\c\\d")
+        buf = fill(0xff, 4)
+        @test LK.Ssnprintf(buf, 4, fm, Int64(12345)) == -1
+    end
+    buf = fill(0xff, 4)
+    @test LK.Ssnprintf(buf, 4, "%d", Int64(12)) == 2                    # the same formats fit when short
 end
 
 @testset "Svdprintf, Sdprintf, SdprintfX (pl-stream.c:2930-2977): write to the error stream and flush it" begin
