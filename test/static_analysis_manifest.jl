@@ -3246,6 +3246,17 @@ function _manifest_index(T)
             false
         ),
         (
+            LK.cv_timedwait,
+            Tuple{
+                LD,
+                Nothing,
+                Threads.Condition,
+                Union{Nothing, Float64},
+                Union{Nothing, Float64}
+            },
+            false
+        ),
+        (
             LK.dispatch_cond_wait,
             Tuple{
                 LD,
