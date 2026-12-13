@@ -636,9 +636,10 @@ end
 
 # PORT: pl-rec.c copy_info
 # DIVERGES: `data` an index into the record's code; `vars` the variable cells' positions, 0 for not
-# met yet; `version_map` (RECB) is upstream's, `nothing` for `NULL`, else indexed by the opcode PLUS ONE. NOT KEPT: `base` (the code's
-# first byte is index 1), `dicts`, `avars`, `vars_buf` (no `avars`: no attributed variable's value is stored apart; the vector is
-# the buffer). The four-argument constructor leaves `version_map` `nothing`.
+# met yet; `version_map` (RECB) is upstream's, `nothing` for `NULL`, else indexed by the opcode PLUS ONE; `dicts` (the number of
+# dicts `copy_record` found, upstream `uint dicts`) is the last field. NOT KEPT: `base` (the code's
+# first byte is index 1), `avars`, `vars_buf` (no `avars`: no attributed variable's value is stored apart; the vector is
+# the buffer). The four- and five-argument constructors leave `version_map` `nothing` (and `dicts` 0).
 "The state of one `copy_record` (pl-rec.c `copy_info`)."
 mutable struct copy_info
     data::Int                           # the next byte of the code
@@ -646,11 +647,19 @@ mutable struct copy_info
     gbase::Int                          # base of term on global stack
     gstore::Int                         # current storage location
     version_map::Union{Nothing, Vector{Int}}    # map of the opcodes of an older record version
+    dicts::Int                          # number of dicts found
 end
 
-# ORIGINAL: the constructor of a `copy_info` for the current record version (upstream: `b.version_map = NULL`).
+# ORIGINAL: the constructors of a `copy_info`: for the current record version (upstream: `b.version_map = NULL`), or for a
+# version map; no dict met yet.
 function copy_info(data::Int, vars::Vector{Int}, gbase::Int, gstore::Int)
-    return copy_info(data, vars, gbase, gstore, nothing)
+    return copy_info(data, vars, gbase, gstore, nothing, 0)
+end
+function copy_info(
+    data::Int, vars::Vector{Int}, gbase::Int, gstore::Int,
+    version_map::Union{Nothing, Vector{Int}}
+)
+    return copy_info(data, vars, gbase, gstore, version_map, 0)
 end
 
 # PORT: pl-rec.c init_copy_vars
@@ -821,6 +830,57 @@ end
     return nothing
 end
 
+# ORIGINAL: the laying of a value of the value table by `copy_record` (the `PL_REC_VALUE` case, and the inline numbers and
+# strings of an external record): one box cell of the block at `b.gstore`, the value's word in the location `p` (0: the
+# root, the slot's side).
+@inline function _rec_value!(
+    ld::PL_local_data{T}, slot::Int, p::Int, b::copy_info, v::T
+)::Nothing where {T}
+    box = b.gstore
+    b.gstore += 1
+    w = _vword_at!(ld, v, box)
+    if p == 0
+        _slot_link_loc!(ld, slot, (DU_VALUE, w, box))
+    else
+        ld.gstack[p] = w
+    end
+    return nothing
+end
+
+# ORIGINAL: an inline integer of an external record: a tagged integer is its word (the block keeps its box cell unused,
+# see `PL_recorded_external`), any other the value of `_rec_value!`.
+@inline function _rec_integer!(
+    ld::PL_local_data{T}, slot::Int, p::Int, b::copy_info, v::T
+)::Nothing where {T}
+    tw = _tagged_int_word(T, v)
+    if tw != 0
+        _rec_put!(ld, slot, p, tw)
+    else
+        _rec_value!(ld, slot, p, b, v)
+    end
+    return nothing
+end
+
+# ORIGINAL: the string of the bytes of a string cell, marker first, as `_string_cell_bytes` lays them: `'B'` and ISO
+# Latin-1 bytes, or `'W'`, three bytes of padding and 4-byte little endian code points (pl-alloc.c `globalString`,
+# `globalWString`).
+"The string of the cell bytes `data` of a string indirect (marker byte first)."
+function _string_from_cell_bytes(data::Vector{UInt8})::String
+    if data[1] == 0x57                                      # 'W'
+        n = (length(data) - 4) ÷ 4
+        chars = Char[]
+        for i in 0:(n - 1)
+            cp = UInt32(0)
+            for j in 0:3
+                cp |= UInt32(data[5 + 4 * i + j]) << (8 * j)
+            end
+            push!(chars, Char(cp))
+        end
+        return String(chars)
+    end
+    return String(Char[Char(c) for c in view(data, 2:length(data))])   # 'B'
+end
+
 # PORT: pl-rec.c variantRecords
 # DIVERGES: the record is `record{T}` (the code vector and the indirect values): two records are variants when `gsize`, `nvars`
 # and the code are equal and the indirects are equal pairwise in SWI's identity (`gnd_equal`; upstream compares the bytes after
@@ -840,7 +900,12 @@ end
 # cell of the block, an indirect stored as `_slot_link_loc!` stores one; the agenda is
 # `ld.walk_agenda`; the cells were laid out unbound by `allocGlobalCells!` (setVar). `goto
 # right_recursion` (`PL_REC_ALLOCVAR`, `PL_TYPE_ATTVAR`) is `continue` with the new `p`. No external
-# opcode; nothing allocates fallibly (no `MEMORY_OVERFLOW`).
+# opcodes of an older record version are mapped by `fetchOpCode`; nothing allocates fallibly (no `MEMORY_OVERFLOW`). The
+# external opcodes (`PL_TYPE_EXT_*`, `PL_TYPE_INTEGER`, `PL_TYPE_FLOAT`, `PL_TYPE_STRING`, `PL_REC_MPZ`, `PL_REC_MPQ`,
+# `PL_TYPE_DICT`) lay a value as the value table's entry (`_rec_value!`: ONE box cell, where upstream lays the indirect's
+# header, words and header: an external record's `gsize` is the kernel's, see `compile_term_to_heap`); the atoms of the
+# external form are made from their bytes (`fetchAtom`, `fetchAtomW`, which record the interface symbol), so upstream's
+# `PL_unregister_atom` after them is left (no atom GC).
 "Lay record `r`'s code out from `b.gstore`, its root in slot `slot` (pl-rec.c `copy_record`)."
 function copy_record(
     ld::PL_local_data{T}, slot::Int, r::record{T}, b::copy_info
@@ -850,8 +915,7 @@ function copy_record(
     p = 0
     is_compound = false
     while true
-        tag = code[b.data]                                  # fetchOpCode(b)
-        b.data += 1
+        tag = fetchOpCode(code, b)
         if tag == PL_TYPE_VARIABLE
             n = fetchSizeInt(code, b) + 1
             if p == 0                                       # (a root variable: its cell)
@@ -896,19 +960,59 @@ function copy_record(
         elseif tag == PL_TYPE_TAGGED_INTEGER
             _rec_put!(ld, slot, p, consInt(fetchInt64(code, b)))
         elseif tag == PL_REC_VALUE                          # (see the file header)
-            box = b.gstore
-            b.gstore += 1
-            w = _vword_at!(ld, r.values[fetchSizeInt(code, b)], box)
-            if p == 0
-                _slot_link_loc!(ld, slot, (DU_VALUE, w, box))
-            else
-                ld.gstack[p] = w
-            end
+            _rec_value!(ld, slot, p, b, r.values[fetchSizeInt(code, b)])
+        elseif tag == PL_TYPE_DICT
+            _rec_put!(ld, slot, p, _atom_word!(ld, mk_reserved_symbol(T, :dict)))   # *p = ATOM_dict
+        elseif tag == PL_TYPE_EXT_ATOM
+            _rec_put!(ld, slot, p, fetchAtom(ld, code, b))
+        elseif tag == PL_TYPE_EXT_WATOM
+            _rec_put!(ld, slot, p, fetchAtomW(ld, code, b))
+        elseif tag == PL_TYPE_INTEGER
+            _rec_integer!(ld, slot, p, b, mk_gnd(T, fetchInt64(code, b)))
+        elseif tag == PL_REC_MPZ
+            (z, b.data) = loadMPZFromCharp(code, b.data)
+            _rec_integer!(ld, slot, p, b, put_mpz(T, z))
+        elseif tag == PL_REC_MPQ
+            (q, b.data) = loadMPQFromCharp(code, b.data)
+            _rec_value!(ld, slot, p, b, _put_big(T, q))
+        elseif tag == PL_TYPE_FLOAT || tag == PL_TYPE_EXT_FLOAT
+            f = tag == PL_TYPE_FLOAT ? fetchFloat(code, b) : fetchExtFloat(code, b)
+            isnan(f) && (f = PL_nan())
+            _rec_value!(ld, slot, p, b, mk_gnd(T, f))
+        elseif tag == PL_TYPE_STRING
+            len = fetchSizeInt(code, b)
+            data = Vector{UInt8}(undef, len)
+            fetchChars(code, b, len, data)
+            _rec_value!(ld, slot, p, b, mk_gnd(T, _string_from_cell_bytes(data)))
         elseif tag == PL_REC_CYCLE
             off = fetchSizeInt(code, b)
             _rec_put!(ld, slot, p, consPtr(b.gbase + off, TAG_COMPOUND | STG_GLOBAL))
-        elseif tag == PL_TYPE_COMPOUND || tag == PL_TYPE_CONS
-            fdef = tag == PL_TYPE_CONS ? ld.functor_dot2 : fetchWord(code, b)
+        elseif tag == PL_TYPE_COMPOUND || tag == PL_TYPE_CONS ||
+               tag == PL_TYPE_EXT_COMPOUND || tag == PL_TYPE_EXT_COMPOUND_V2
+            if tag == PL_TYPE_CONS
+                fdef = ld.functor_dot2
+            elseif tag == PL_TYPE_COMPOUND
+                fdef = fetchWord(code, b)
+            elseif tag == PL_TYPE_EXT_COMPOUND
+                arity = fetchSizeInt(code, b)
+                opcode_atom = fetchOpCode(code, b)
+                if opcode_atom == PL_TYPE_EXT_ATOM
+                    name = fetchAtom(ld, code, b)
+                elseif opcode_atom == PL_TYPE_EXT_WATOM
+                    name = fetchAtomW(ld, code, b)
+                elseif opcode_atom == PL_TYPE_NIL
+                    name = ld.atom_nil_w
+                elseif opcode_atom == PL_TYPE_DICT
+                    b.dicts += 1
+                    name = _atom_word!(ld, mk_reserved_symbol(T, :dict))
+                else
+                    error("copy_record: opcode $opcode_atom as a functor name")   # assert(0)
+                end
+                fdef = lookupFunctorDef(ld.functors, name, arity)
+            else                                            # PL_TYPE_EXT_COMPOUND_V2
+                arity = fetchSizeInt(code, b)
+                fdef = lookupFunctorDef(ld.functors, fetchAtom(ld, code, b), arity)
+            end
             arity = arityFunctor(ld.functors, fdef)
             c = b.gstore
             _rec_put!(ld, slot, p, consPtr(c, TAG_COMPOUND | STG_GLOBAL))
@@ -1708,6 +1812,37 @@ const REC_VSHIFT = 5
 "External form's first byte for this word size and record version, before the flags of the record (pl-rec.c)."
 const REC_HDR = REC_64 | (PL_REC_VERSION << REC_VSHIFT)
 
+# PORT: pl-rec.c REC_32
+"External form's first byte: the word is 32 bits (pl-rec.c)."
+const REC_32 = 0x01
+# PORT: pl-rec.c REC_VMASK
+"External form's first byte: the mask of the version (pl-rec.c)."
+const REC_VMASK = 0xe0
+# PORT: pl-rec.c REC_SZMASK
+"External form's first byte: the mask of the word size (pl-rec.c)."
+const REC_SZMASK = REC_32 | REC_64
+# PORT: pl-rec.c REC_SZ
+# DIVERGES: `REC_64` only (a 64-bit word: the kernel's `word` is a `UInt64`), as `REC_HDR`.
+"External form's first byte: the word size of this kernel (pl-rec.c)."
+const REC_SZ = REC_64
+
+# PORT: pl-rec.c REC_COMPAT
+"Whether the first byte `m` of an external record is of this version and word size (pl-rec.c)."
+REC_COMPAT(m::Integer)::Bool = (m & (REC_VMASK | REC_SZMASK)) == REC_HDR
+
+# PORT: pl-rec.c v2_map
+# DIVERGES: indexed by the opcode PLUS ONE (a Julia vector), as `copy_info.version_map` is.
+"The opcodes of the record version 2 as the current version's (pl-rec.c)."
+const v2_map = Int[
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9,                           # variable..string
+    11, 12, PL_TYPE_EXT_COMPOUND_V2, 14, 15, 16, 17, 18
+]
+
+# PORT: pl-rec.c v_maps
+# DIVERGES: indexed by the version PLUS ONE; `nothing` for `NULL`.
+"The opcode map of each record version, 3 bits of version (pl-rec.c)."
+const v_maps = Union{Nothing, Vector{Int}}[nothing, nothing, v2_map, nothing, nothing, nothing, nothing, nothing]
+
 # PORT: pl-rec.c is_external
 # DIVERGES: `code` a byte vector (upstream `rec`), indexed from 1 (upstream `info.base` is index 1); the bytes in `code` at least as far as the form's
 # own size fields reach. Upstream's `assert(0)` for a first byte that is no header is an `error`. A `REC_ATOM` record whose opcode
@@ -1752,6 +1887,63 @@ function PL_erase_external(rec::Vector{UInt8})::Bool
     return true
 end
 
+# PORT: pl-rec.c PL_recorded_external
+# DIVERGES: `rec` is the record's bytes, indexed from 1 (upstream: a `const char *`); `copy_record` lays the code of `rec`
+# as a `record` with no values; the diagnostics `Sdprintf` writes for an incompatible word length or version are left out
+# (the answer is false). The global cells are the record's `gsize` (see `compile_term_to_heap`: an external record of
+# this kernel counts one cell per indirect, swipl's own more): a record made by swipl is read, its cells left over
+# unbound (`b.gstore <= gTop`, where upstream asserts `==`). A ROOT variable takes one cell, which `gsize` of the
+# record does not count (as the swipl's does not: the variable is the term reference there). The atoms are
+# `fetchAtom`'s (no `PL_unregister_atom`: no atom GC).
+"Make term reference `t` hold the term of the external record `rec`; false when its word size or version is not understood (pl-rec.c)."
+function PL_recorded_external(ld::PL_local_data{T}, rec::Vector{UInt8}, t::term_t)::Bool where {T}
+    b = copy_info(1, Int[], 0, 0)
+    m = Int(rec[b.data])
+    b.data += 1                                             # fetchBuf(&b, &m, uchar)
+
+    if !REC_COMPAT(m)
+        (m & REC_SZMASK) != REC_SZ && return false          # incompatible word length
+        save_version = (m & REC_VMASK) >> REC_VSHIFT
+        b.version_map = v_maps[save_version + 1]
+        b.version_map === nothing && return false           # incompatible version
+    end
+
+    if (m & (REC_INT | REC_ATOM)) != 0                      # primitive cases
+        if (m & REC_INT) != 0
+            return PL_put_int64(ld, t, fetchInt64(rec, b))
+        end
+        code = fetchOpCode(rec, b)
+        if code == PL_TYPE_NIL
+            return PL_put_nil(ld, t)
+        elseif code == PL_TYPE_DICT
+            return PL_put_atom(ld, t, mk_reserved_symbol(T, :dict))      # ATOM_dict
+        elseif code == PL_TYPE_EXT_ATOM
+            a = fetchAtom(ld, rec, b)
+        elseif code == PL_TYPE_EXT_WATOM
+            a = fetchAtomW(ld, rec, b)
+        else
+            error("PL_recorded_external: opcode $code of an atom record")   # assert(0)
+        end
+        return PL_put_atom(ld, t, _atom_value(ld, a))
+    end
+
+    skipSizeInt(rec, b)                                     # code-size
+    gsize = fetchSizeInt(rec, b)
+    nvars = (m & REC_GROUND) == 0 ? fetchSizeInt(rec, b) : 0
+    rec[b.data] == PL_TYPE_VARIABLE && (gsize += 1)         # (a root variable: its cell)
+    ensureGlobalSpace(ld, gsize, 0, :PL_recorded_external) || return false   # G1-GC safe point: PL_recorded_external
+    gbase = gsize > 0 ? allocGlobalCells!(ld, gsize) : ld.gTop + 1   # allocGlobal(gsize)
+    b.gbase = gbase
+    b.gstore = gbase
+    b.dicts = 0
+    init_copy_vars(b, nvars)
+    copy_record(ld, t + 1, record{T}(gsize, nvars, rec, T[]), b)
+    free_copy_vars(b)
+    @assert b.gstore <= ld.gTop + 1                         # assert(b.gstore == gTop)
+    b.dicts > 0 && resortDictsInTerm(ld, t)
+    return true
+end
+
 # ORIGINAL: the bytes of a finished external record, `data.info.code` alone when it is simple, else the header and the code.
 "The bytes of the external record in `data` (what `PL_record_external` and `fast_write` write)."
 function _external_record_bytes(data::record_data)::Vector{UInt8}
@@ -1760,28 +1952,36 @@ end
 
 # PORT: pl-rec.c fast_term_serialized as pl_fast_term_serialized2_va
 # (PRED_IMPL("fast_term_serialized", 2, fast_term_serialized, 0))
-# DIVERGES: RECB4 is the WRITE direction (`A2` unbound): the string is made by `PL_unify_chars` of the record's bytes
-# as ISO Latin-1 text, which is what upstream's `PL_unify_string_nchars` and its `'B'` + header + code string cell hold.
-# The READ direction (`A2` bound: `PL_get_nchars`, `is_external`, `PL_recorded_external`) is RECB's piece 2 and raises an
-# `error` until then, so the predicate is not in `PL_predicates_from_rec` yet (registered with the read side).
-"`fast_term_serialized(?Term, ?String)`: the external record of `Term` as a string (pl-rec.c)."
+# DIVERGES: the string of the write direction (`A2` unbound) is made by `PL_unify_chars` of the record's bytes as ISO
+# Latin-1 text, which is what upstream's `PL_unify_string_nchars` and its `'B'` + header + code string cell hold. The read
+# direction (`A2` bound): `PL_get_nchars(A2, …, CVT_STRING|BUF_STACK|REP_ISO_LATIN_1|CVT_EXCEPTION)` is `PL_get_text` and
+# `PL_canonicalise_text_ex`, then the refusal of a wide text (`representation_error(encoding)` for ISO Latin-1, as
+# upstream's `PL_mb_text`); the bytes are a fresh vector (`txt.text`, of `txt.length` bytes).
+"`fast_term_serialized(?Term, ?String)`: the external record of `Term` as a string, or the term of the record `String` holds (pl-rec.c)."
 function pl_fast_term_serialized2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2 = PL__t0, PL__t0 + 1
-    PL_is_variable(ld, A2) ||
-        error("fast_term_serialized: the read direction needs PL_recorded_external")
-    data = _new_record_data(T)
-    compile_external_record(ld, A1, data) || return FFALSE
-    bytes = _external_record_bytes(data)
-    rc = PL_unify_chars(ld, A2, PL_STRING, length(bytes), bytes)
-    discard_record_data(data)
-    return rc ? FTRUE : FFALSE
+    if PL_is_variable(ld, A2)
+        data = _new_record_data(T)
+        compile_external_record(ld, A1, data) || return FFALSE
+        bytes = _external_record_bytes(data)
+        rc = PL_unify_chars(ld, A2, PL_STRING, length(bytes), bytes)
+        discard_record_data(data)
+        return rc ? FTRUE : FFALSE
+    end
+    txt = PL_get_text(ld, A2, CVT_STRING | CVT_EXCEPTION)
+    txt === nothing && return FFALSE
+    PL_canonicalise_text_ex(ld, txt) || return FFALSE
+    txt.encoding === ENC_WCHAR && return text_representation_error(ld, ENC_ISO_LATIN_1) ? FTRUE : FFALSE
+    len = txt.length
+    rec = txt.text[1:len]
+    tmp = PL_new_term_ref(ld)
+    return (tmp != 0 && is_external(rec, len) && PL_recorded_external(ld, rec, tmp) && PL_unify(ld, A1, tmp)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-rec.c fast_write as pl_fast_write2_va
 # (PRED_IMPL("fast_write", 2, fast_write, 0))
-# Not in `PL_predicates_from_rec` yet: the three predicates of the family are registered together with `fast_read`.
 # DIVERGES: `PL_get_stream(A1, &out, SIO_OUTPUT)` is `PL_get_stream(ld, A1, SIO_OUTPUT)`, the stream or `nothing`; the header
 # and the code are written as one vector (upstream: two `Sfwrite`, the second only when the first wrote everything).
 "`fast_write(+Stream, +Term)`: write the external record of `Term` to the binary `Stream` (pl-rec.c)."
@@ -1805,9 +2005,106 @@ function pl_fast_write2_va(
     return (PL_release_stream(ld, out) && rc) ? FTRUE : FFALSE
 end
 
+# ORIGINAL: `fast_read`'s growing buffer of the record being read (upstream: `fast[FASTRW_FAST]` and `realloc_record`): the
+# `n` bytes of a size int `readSizeInt` read into `to` go to the end of `rec`.
+function _fast_read_size!(
+    ld::PL_local_data, in::IOSTREAM, rec::Vector{UInt8}
+)::Union{Nothing, UInt}
+    to = Vector{UInt8}(undef, 11)
+    r = readSizeInt(ld, in, to)
+    r === nothing && return nothing
+    (n, sz) = r
+    append!(rec, view(to, 1:n))
+    return sz
+end
+
+# PORT: pl-rec.c fast_read as pl_fast_read2_va
+# (PRED_IMPL("fast_read", 2, fast_read, 0))
+# DIVERGES: the record is built in a growing `Vector{UInt8}` (upstream: `fast[FASTRW_FAST]`, `realloc_record`, `free`); the
+# syntax errors are `PL_syntax_error(msg, NULL)`'s (location unbound, where upstream's names the stream); `readSizeInt`
+# raises its own `fastrw_size` for what upstream turns into `fastrw_term`/`fastrw_atom` (it returns NULL there without
+# one for a size int longer than 10 bytes: here the error is raised at once); `PL_get_stream(A1, &in, SIO_INPUT)` is
+# `PL_get_stream(ld, A1, SIO_INPUT)`, the stream or `nothing`.
+"`fast_read(+Stream, -Term)`: read the external record `fast_write/2` wrote from the binary `Stream` (pl-rec.c)."
+function pl_fast_read2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    in = PL_get_stream(ld, A1, SIO_INPUT)
+    in === nothing && return FFALSE
+    if in.encoding != ENC_OCTET
+        rc = PL_permission_error(ld, "fast_read", "stream", A1)
+        return (PL_release_stream(ld, in) && rc) ? FTRUE : FFALSE
+    end
+    rec = UInt8[]
+    m = Sgetc(in)
+    rc = false
+    if m == -1
+        rc = PL_unify_atom(ld, A2, mk_sym(T, :end_of_file))
+        return (PL_release_stream(ld, in) && rc) ? FTRUE : FFALSE
+    elseif m == (REC_HDR | REC_INT | REC_GROUND)
+        size = Sgetc(in) & 0xff
+        if size <= 8
+            push!(rec, m % UInt8)
+            push!(rec, size % UInt8)
+            body = Vector{UInt8}(undef, size)
+            if Sfread(body, 1, size, in) != size
+                rc = PL_syntax_error(ld, "fastrw_integer", nothing)
+            else
+                append!(rec, body)
+                rc = true
+            end
+        else
+            rc = PL_syntax_error(ld, "fastrw_integer", nothing)
+        end
+    elseif m == (REC_HDR | REC_ATOM | REC_GROUND)
+        op = Sgetc(in)
+        if op == PL_TYPE_NIL
+            rc = PL_unify_nil(ld, A2)
+            return (PL_release_stream(ld, in) && rc) ? FTRUE : FFALSE
+        elseif op == PL_TYPE_DICT
+            rc = PL_unify_atom(ld, A2, mk_reserved_symbol(T, :dict))
+            return (PL_release_stream(ld, in) && rc) ? FTRUE : FFALSE
+        elseif op == PL_TYPE_EXT_WATOM || op == PL_TYPE_EXT_ATOM
+            push!(rec, m % UInt8)
+            push!(rec, op % UInt8)
+            bytes = _fast_read_size!(ld, in, rec)
+            if bytes !== nothing
+                body = Vector{UInt8}(undef, Int(bytes))
+                if Sfread(body, 1, Int(bytes), in) == Int(bytes)
+                    append!(rec, body)
+                    rc = true
+                end
+            end
+            rc || (rc = PL_syntax_error(ld, "fastrw_atom", nothing))
+        else
+            rc = PL_syntax_error(ld, "fastrw_atom_type", nothing)
+        end
+    elseif m == (REC_HDR | REC_GROUND) || m == REC_HDR
+        push!(rec, m % UInt8)
+        codes = _fast_read_size!(ld, in, rec)
+        gsize = codes === nothing ? nothing : _fast_read_size!(ld, in, rec)
+        nvars = (gsize === nothing || (m & REC_GROUND) != 0) ? gsize : _fast_read_size!(ld, in, rec)
+        if nvars !== nothing
+            body = Vector{UInt8}(undef, Int(codes))
+            if Sfread(body, 1, Int(codes), in) == Int(codes)
+                append!(rec, body)
+                rc = true
+            end
+        end
+        rc || (rc = PL_syntax_error(ld, "fastrw_term", nothing))
+    else
+        rc = PL_syntax_error(ld, "fastrw_magic_expected", nothing)
+    end
+    if rc
+        tmp = PL_new_term_ref(ld)
+        rc = tmp != 0 && PL_recorded_external(ld, rec, tmp) && PL_unify(ld, A2, tmp)
+    end
+    return (PL_release_stream(ld, in) && rc) ? FTRUE : FFALSE
+end
+
 # PORT: pl-rec.c BeginPredDefs as PL_predicates_from_rec
-# DIVERGES: the entries of the predicates the kernel has ported (the fast-term family, `fast_term_serialized/2`,
-# `fast_write/2`, `fast_read/2`, is left out); `PRED_DEF` and `PRED_SHARE` or in `PL_FA_VARARGS` (the arity is
+# DIVERGES: `PRED_DEF` and `PRED_SHARE` or in `PL_FA_VARARGS` (the arity is
 # the call's `PL__ac`: recorded/2,3, recordz/2,3 and recorda/2,3 each share ONE function over both arities).
 "pl-rec.c's registration table (`BeginPredDefs(rec)`), in upstream's order: the ported entries."
 const PL_predicates_from_rec = (
@@ -1821,5 +2118,8 @@ const PL_predicates_from_rec = (
     PL_extension("instance", 2, pl_instance2_va, PL_FA_VARARGS),
     PL_extension(
         "current_key", 1, pl_current_key1_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
-    )
+    ),
+    PL_extension("fast_term_serialized", 2, pl_fast_term_serialized2_va, PL_FA_VARARGS),
+    PL_extension("fast_write", 2, pl_fast_write2_va, PL_FA_VARARGS),
+    PL_extension("fast_read", 2, pl_fast_read2_va, PL_FA_VARARGS)
 )

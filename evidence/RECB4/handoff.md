@@ -51,3 +51,29 @@ compile_term_to_heap, addFunctor branch, `info.size += arity + 1`, MPZ vs tagged
 
 ## Gate steps owed (nothing run): fmt, tools/warm.sh check, test_recb.jl on all three term types, test/test_type_discipline.jl, pkgtest_way.sh test/db/test_recb.jl, mutants push, branch-gate, D-0164 term grep.
 Risks: `digits`-free magnitude loop on BigInt unverified; `UInt32(c)` for chars; `setSlotValue!` with a BigInt/Rational gnd on `_RBX`; `PL_get_stream` over `PL_unify_stream` memory stream; a manifest row's `T` for `_string_cell_bytes`.
+
+# RECB4-2 (agent 2, edit-only, hit the 150k cap): THE READ SIDE IS WRITTEN IN src/pl-rec.jl (one commit), tests + mutants + manifest STILL OWED
+Nothing was run. Written (all in src/pl-rec.jl, committed together with this note):
+- `copy_info` has the 6th field `dicts::Int`; the 4-arg and 5-arg (version_map) constructors kept (both call the 6-arg).
+- consts `REC_32`, `REC_VMASK`, `REC_SZMASK`, `REC_SZ`, `REC_COMPAT(m)`, `v2_map`, `v_maps` (indexed version+1) before `is_external`.
+- helpers `_rec_value!(ld, slot, p, b, v)` (one box cell, as the PL_REC_VALUE case; that case now calls it), `_rec_integer!` (a tagged integer is its word via
+  `_tagged_int_word`, box cell left unused), `_string_from_cell_bytes(::Vector{UInt8})` ('B' Latin-1 / 'W' + 3 pad + UCS-4 LE).
+- `copy_record`: opcode by `fetchOpCode`; new cases PL_TYPE_DICT, EXT_ATOM, EXT_WATOM, PL_TYPE_INTEGER, PL_REC_MPZ (`put_mpz`), PL_REC_MPQ (`_put_big`), FLOAT/EXT_FLOAT
+  (NaN canonical), STRING (`mk_gnd(T, String)`), and EXT_COMPOUND / EXT_COMPOUND_V2 joined to the COMPOUND branch (dict name counts `b.dicts`).
+- `PL_recorded_external(ld, rec::Vector{UInt8}, t)::Bool` after the REC consts/`is_external`: root-variable cell (`rec[b.data] == PL_TYPE_VARIABLE` -> gsize+1);
+  `@assert b.gstore <= ld.gTop + 1` (DIVERGES: a swipl-made record with indirects has a larger gsize; leftover cells stay unbound; upstream asserts ==).
+- `pl_fast_term_serialized2_va` read branch (PL_get_text CVT_STRING|CVT_EXCEPTION, canonicalise, wide -> text_representation_error, `is_external`, `PL_recorded_external`, `PL_unify`),
+  `_fast_read_size!`, `pl_fast_read2_va`, and `PL_predicates_from_rec` now registers fast_term_serialized/2, fast_write/2, fast_read/2.
+UNCOMMITTED/UNDONE (blocked by the cap): (a) the DIVERGES comment of `pl_fast_read2_va` should read: "the kernel's `readSizeInt` raises `fastrw_size` itself where upstream returns NULL
+for a size int longer than 10 bytes, and the caller's `fastrw_term`/`fastrw_atom` follows as upstream's does after EOF" (the committed text says something vaguer); (b) the header comment
+lines 38-55 and the DIVERGES of `copy_record` ("No external opcode") / `PL_predicates_from_rec` were rewritten only partly: reread lines 38-55 (they still say the read side is LEFT).
+STILL OWED, in this order: 1. manifest rows in test/static_analysis_manifest.jl (grep how `pl_fast_write2_va`, `compile_external_record`, `loadMPZFromCharp`, `_string_cell_bytes` are listed: none were found by this
+agent; rows needed for PL_recorded_external, pl_fast_read2_va, _fast_read_size!, _rec_value!, _rec_integer!, _string_from_cell_bytes, REC_COMPAT, and `copy_info` with 6 fields if a row names the constructor);
+2. test/db/test_recb.jl: rewrite header lines 1-14 and append the write-side + read-side testsets per the "Design"/"Expected records" lists above (read side: every expected record read back and
+   compared by writing it again with PL_record_external == the same bytes; swipl's own f(1.5) bytes [98..] `[114,14,5,13,1,11,1,102,14,0,0,0,0,0,0,248,63]` read back with leftover cells; a bare
+   variable record [98,2,0,1,1,0]; dict atom; incompatible header byte -> false; fast_term_serialized read direction; fast_write then fast_read through Sopenmem "w" then "r" (bufp/sizep, SIO_OCTET via Ssetenc);
+   fast_read of an empty stream -> end_of_file; bad magic -> syntax error); 3. tools/mutants/RECB.py rows (file P=src/pl-rec.jl or src/pl-gmp.jl, `old` once, count with python -I) for the read opcodes
+   (PL_REC_MPZ/MPQ case, `b.dicts += 1`, REC_COMPAT mask, v2_map entry 12, root variable `gsize += 1`, `<=` vs `==`, 'W' vs 'B' branch, EXT_COMPOUND_V2 fetchAtom, fast_read size <= 8 bound, end_of_file);
+4. gate steps: fmt, `tools/warm.sh check`, test_recb.jl x3 term types, test/test_type_discipline.jl, `tools/pkgtest_way.sh test/db/test_recb.jl`, push mutants/RECB4, branch-gate, D-0164 term grep.
+Risks: `(z, b.data) = loadMPZFromCharp(...)` destructuring into a field (check it parses/infers); `copy_record` is a hot path (findall) and gained `fetchOpCode` plus ~9 elseif tests AFTER the old ones; registering 3 predicates may
+move a test that counts system predicates; a test fixture `Term{Union{BigInt,Float64,String}}` holds Int64 as BigInt (`_tagged_int_word` returns 0 there: ints go through `_rec_value!`); `PL_get_stream` over a `PL_unify_stream` memory stream unverified.
