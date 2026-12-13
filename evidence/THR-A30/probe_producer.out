@@ -1,0 +1,17 @@
+g01: p_unchanged_by_q=true q_after_p=true
+g02: retract_raises_p=true q_unchanged=true p_after_q=true
+g03: second_assert_raises=true
+g04: commit_raises_p=true q_unchanged=true
+g05: in_transaction_unchanged=false
+g06: commit_retract_p_after_q=true q_unchanged=true
+w01: exited(woken) 
+fast
+w02: exited(woken) fast
+w03: exited(failed) deadline
+w04: exited(failed) deadline
+w05: exited(failed) deadline
+w06: exited(woken) fast
+w07: exited(failed) deadline
+w08: exited(woken) fast
+w09: exited(woken) fast
+w10: exited(woken) fast
