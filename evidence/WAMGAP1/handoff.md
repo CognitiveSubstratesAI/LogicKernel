@@ -131,3 +131,35 @@ Commits after ee85b8fde: b7f07b634 (code: put_vm_call, callBreakHook), then the 
   `codes` with `1 + codeTable(op).arguments`; callBreakHook with a `prolog:break_hook/7` clause set by assert. (2) tools/mutants/WAMGAP1.py rows for the WAMGAP2/WAMGAP3 functions
   after the test exists (TARGETS = that test). (3) `warm.sh fmt`, `check`, per-file runs x3, then the gate: all by a Julia lane, none done.
 - Lane: nothing pushed, no daemon used, no julia run. D-0164 terms: none written in this piece.
+
+## WAMGAP4 STATE (edit-only; nothing loaded, run or pushed; branch wip/wamgap1; forced hand-back at the 150k cap)
+Commits after 384734e9c: a5db3490f (FIXED: put_vm_call I_ENTER gives `:-`, plus the two swipl probes under evidence/WAMGAP1/), then one WIP commit with test/core_lang/test_wamgap2_swipl.jl and this block.
+- PROBES (swipl 10.1.20, `$break_at/3` + `prolog:break_hook/7`; evidence/WAMGAP1/probe_wamgap4_goals.pl/.out, probe_wamgap4_actions.pl/.out): the Goal per opcode family
+  (I_CALLM `call(lists:append([],[],A))`, I_CALL1 `call(true)`, I_CALLN `call(call(true,1))`, I_FAIL `call(fail)`, type tests `call(atom(a))`, A_LT.. `call(1<2)`, `=<` `>` `>=` `=:=` `=\=`,
+  A_IS `call(A is 2)`, A_ADD_FC `call(A is 1+3)`, B_UNIFY_FV `call(A=1)`, B_EQ_VV `call(a==a)`, B_NEQ_VC `call(b\==a)`, I_CUT `!`, I_ENTER `:-`, I_EXIT `exit`); B_UNIFY_EXIT in the hook
+  gave `call(448=439)` (put_call_goal(=/2) on the next frame's raw arguments, debug false): callBreakHook's own branch, as ported.
+  FOUND: ATOM_prove is `:-`: the code said `prove`, fixed in a5db3490f. Actions: continue goes on; call(G) replaces the instruction; call(fail) fails the clause; a failing hook = default
+  action; a throwing hook raises its ball; `debug` sets the debug flag; an invalid answer (bogus / unbound / 42 / call(1,2)) prints `prolog:break_hook/7: invalid action` and swipl then STARTS THE TRACER
+  (debug_on_error of PL_warning, not default_action; the port's PL_warningX only prints: DIVERGES, pinned in the test). A `trace` answer also enters the tracer (needs a tty).
+  Upstream finding (private register, pin 10.1.20): the hook entered on an I_DEPARTATM instruction ends the process with signal 11, so the `@` rows are hand-written from the C. (Name it by pin only.)
+- WRITTEN: test/core_lang/test_wamgap2_swipl.jl (header `# TERM TYPES PER CHUNK: REFERENCE`), 11 testsets: put_vm_call calls / type tests+comparisons+B_ARG_CF / arithmetic (pops 2,1,0) /
+  B_UNIFY_EXIT by debug flag + assert(0) opcode; PL_put_choice + argvArithStack; BRK numbering; callBreakHook default action, answers (continue/trace/debug/fail/throw/invalid), received
+  arguments (PC-1, frame integer, `none`, debug flag), call(Goal) replies (pop count, B_UNIFY_EXIT, clause reference atom), B_UNIFY_VAR/FIRSTVAR default action, parent PC restored.
+  Fixture: `_wg2_open` = hand-built clause `h(A1..An) :- g(..)` with codes replaced by `I_ENTER, op, operands, I_EXIT` (PC = 2), an UNRUN query on it, `frames[q.frame].clause` set, `next_environment = base`.
+- CLEAN-UP STILL OWED in the test file (written, not fixed, at the cap): (1) the has_firstvar row is muddled: measure `ld.lTop` around the put call inside `_wg2_put` and assert
+  delta(true) - delta(false) == 1; (2) the A_IS row binds the argument through a `|>` lambda: return `a = PL_new_term_refs` from `_wg2_open` as `s.a` and use `LK.PL_unify_atom(ld, s.a + 0, _rs("z"))`
+  (also in the type-test binding row, as test_wamgap1_swipl does with `r.args + k`), expecting `call(z is 5)`; (3) the I_FAIL/I_TRUE row's `ld.gTop - g0 >= 2` is meaningless (g0 before the fixture): measure
+  `dg` around the put call and assert 2; (4) delete two stray comment lines in "what the hook receives" ("the debug flag is `true` ... ask for a hook") and the garbled first comment of "call(Goal) replies";
+  (5) the PL_put_choice row opens `PL_open_query(..., true, 0)`: use `args = LK.PL_new_term_refs(ld, 0)` as `_wq_open` does; (6) check every `LK.<name>` used exists (I_*, B_*, A_*, H_VOID, V_INTEGER,
+  VAROFFSET, ARGOFFSET, lookupModule, PL_clear_exception, QueryFromQid): not grepped.
+- NOT DONE: (a) cost rows `core_lang/test_wamgap2_swipl.jl<TAB>6.0` in test/pkgtest_costs.tsv and test/unit_costs.tsv (after the test_wamgap1_swipl.jl row); (b) the WAMGAP4 mutant rows in tools/mutants/WAMGAP1.py
+  (TARGETS gets the new file; ideas: `PC - 1` -> `PC` (hook offset), `:-` -> `prove`, I_CALLM/I_CALLATM module operand order, `pop` 2 -> 1 for A_LT.., `argvArithStack` `+1` dropped, `_break_default_action`
+  order of the exception / debugging tests swapped, B_UNIFY_VAR early return dropped, the restoring `pc - pc_offset` -> `+`, BRK_TRACE/BRK_DEBUG constants swapped, the `debug` atom compared as `trace`,
+  A_ADD_FC operand index, B_UNIFY_FC clean flag, B_EQ_VV/B_NEQ_VV functor swapped, PL_put_choice `none` -> integer; the FIRST `pc + pc_offset` is equivalent (the hook cannot read the parent's PC);
+  each `old` once in src/pl-wam.jl / pl-trace.jl / pl-arith.jl via `python3 -I`, keep the 256-row cap, no hang); (c) the final form of this block.
+  Julia step needed: `warm.sh fmt`, `check`, the file on all three term types, `tools/pkgtest_way.sh test/core_lang/test_wamgap2_swipl.jl`, then the gate.
+- UNVERIFIED (nothing run): the file loads; `ld.frames[q.frame].clause = pr.definition.impl_clauses.first_clause`; `gd.modules[m.index] === m` (first test row); the hook's `PL_open_query` while an unrun
+  query is the running one; `PL_put_choice(ld, t, q.choice)` assertion `0 <= base < lTop`; the `.pc` field of `registers_pc`; `exception_term = 1` as a pending exception for the default action;
+  the 6-argument `LK.compileClause` for the prolog module; `_rcanonical` of singleton variables on both sides.
+- D-0164 term-scan hits: none in the diff (grepped the added probe files: 0); the test header says "signal 11" only. No `cancel` written.
+- Daemon: none used; lane wamgap1 holds nothing running.
