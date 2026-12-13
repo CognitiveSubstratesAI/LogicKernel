@@ -2500,11 +2500,328 @@ function _pin_refused(name::Symbol)::Bool
     return name === :S_CALLWRAPPER || name === :S_TABLED || startswith(String(name), "T_")
 end
 
-# ORIGINAL (QLFB5): the predicate record of a state file (`P` and `O`: `loadPredicate`, pl-qlf.c:1424-1745: the VM code of the clauses, the
-# numbers `qlf_mpz_load` and `qlf_mpq_load` read, the labels `resolve_rlabel` fixes) is the next piece of this port. This function ends
-# the load with a Julia `error` naming the piece, so a state file with a predicate does not read on in the wrong place.
+# ── the clause code of a state file (pl-qlf.c:1424-1745): the operand builders ───────────────────────────────────────────────────
+# DIVERGES (audit D-0408 item 2, with the instruction numbers above): the operands are the KERNEL's, by what its compiler emits (pl-comp.jl), not
+# upstream's code words. A literal operand (atom, float, big number, string, a functor's name) is the index of the literal in the clause's literal
+# table; a call's procedure the index in `clause.procedures`; a module the module's index (0: none); a small integer the tagged word (`consInt`), an
+# integer outside the tagged range `H_MPZ`/`B_MPZ` with a literal; a functor `functor_operand`; an atom `atom_operand`; an arithmetic function
+# `indexArithFunction` (0-based); a jump its label until `resolve_rlabel` turns it into a distance in the kernel's words. `CA1_FOREIGN`,
+# `CA1_CLAUSEREF` and `CA1_TRIE_NODE` operands, and a `CA1_WORD` (the kernel has none), are `fatalError` as upstream's default case; the trie
+# instructions (`T_*`) and `S_CALLWRAPPER`/`S_TABLED` are refused with `NotPortedError` (`_pin_refused`); a clause with a dict functor too, until
+# `resortDictsInClause` is ported (the kernel has none). The three constants below are upstream's.
+
+# PORT: pl-qlf.c V_LABEL
+"The pseudo opcode of a label in the code of a state file (pl-qlf.c)."
+const V_LABEL = 256
+# PORT: pl-qlf.c V_H_INTEGER
+"The pseudo opcode of an integer of a head (`H_SMALLINT` or `H_SMALLINTW`) in the code of a state file (pl-qlf.c)."
+const V_H_INTEGER = 257
+# PORT: pl-qlf.c V_B_INTEGER
+"The pseudo opcode of an integer of a body (`B_SMALLINT` or `B_SMALLINTW`) in the code of a state file (pl-qlf.c)."
+const V_B_INTEGER = 258
+# PORT: pl-qlf.c V_A_INTEGER
+"The pseudo opcode of an integer of an arithmetic expression (`A_INTEGER` or `A_INTEGERW`) in the code of a state file (pl-qlf.c)."
+const V_A_INTEGER = 259
+
+# ORIGINAL (QLFB6c): upstream's `I_HIGHEST`, the number of the pin's instructions (the first op number that is none).
+"The number of instructions of the pin (pl-vmi.h `I_HIGHEST`): an op of a state file must be below it."
+const _PIN_I_HIGHEST = length(_PIN_VMI_NAMES)
+
+# ORIGINAL (QLFB6c): the clause upstream's `loadPredicate` builds in a `tmp_buffer` (the `struct clause` header and its code words), as the kernel's
+# separate vectors, with the label state, the context module `ctx` (the module a procedure operand is looked up in), `has_dicts`' place (the
+# clause refused, below) and the flag `I_CONTEXT` sets on the clause.
+"The code, literals and procedures of a clause being loaded from a state file, its label state and the module of its code (pl-qlf.c `loadPredicate`'s locals)."
+mutable struct qlf_clause_code{T}
+    codes::Vector{code}
+    literals::Vector{T}
+    procedures::Vector{Procedure{T}}
+    lstate::vm_rlabel_state
+    ctx::module_t{T}                                # Module ctx = def->module
+    skip::Bool                                      # the clause is read and dropped
+    body_context::Bool                              # an I_CONTEXT was seen: CL_BODY_CONTEXT on the clause, P_MFCONTEXT on the predicate
+end
+
+"A clause being loaded: no code, the code of `ctx`."
+function qlf_clause_code(ctx::module_t{T}, skip::Bool) where {T}
+    return qlf_clause_code{T}(code[], T[], Procedure{T}[], vm_rlabel_state(), ctx, skip, false)
+end
+
+# ORIGINAL (QLFB6c): the integer instruction of the `V_*_INTEGER` pseudo ops and of `H_SMALLINT`/`B_SMALLINT` of a state file. `CODES_PER_WORD` is 1
+# (pl-qlf.c:1491): upstream adds `encode(op)` and the value as one code; the kernel's small integer is the tagged word (`consInt`), so an integer
+# outside the tagged range (or a term type whose integers are not an `Int64`) is `H_MPZ`/`B_MPZ` with the integer as a literal, as `_gnd_code`
+# chooses; an `A_INTEGER`'s operand is the integer as a code, always.
+"Add the instruction `op` (`:H_SMALLINT`, `:B_SMALLINT` or `:A_INTEGER`) for the integer `v` to the clause being loaded."
+function _qlf_put_integer!(b::qlf_clause_code{T}, op::Symbol, v::Int64)::Nothing where {T}
+    if op === :A_INTEGER
+        push!(b.codes, A_INTEGER)
+        push!(b.codes, reinterpret(code, v))
+    elseif _holds_payload(T, Int64) && PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT
+        push!(b.codes, op === :H_SMALLINT ? H_SMALLINT : B_SMALLINT)
+        push!(b.codes, consInt(v))
+    else
+        push!(b.codes, op === :H_SMALLINT ? H_MPZ : B_MPZ)
+        push!(b.literals, mk_gnd(T, BigInt(v)))
+        push!(b.codes, code(length(b.literals)))
+    end
+    return nothing
+end
+
+# ORIGINAL (QLFB6c): the string of a `CA1_STRING` operand: `'B'` the bytes of an ISO Latin-1 text (the length counts the marker), `'W'` that many
+# code points in UTF-8 (the stream's encoding set and restored as upstream does). `pl_wchar_t` is 4 bytes, so no code point is invalid.
+"Read the string operand of a state file: its length, the marker `B` or `W`, and the text (pl-qlf.c `CA1_STRING`)."
+function _qlf_string_operand(fd::IOSTREAM)::String
+    l = Int(qlfGetInt64(fd))
+    c0 = Qgetc(fd)
+
+    if c0 == Int('B')
+        return String(Char[Char(Qgetc(fd) % UInt8) for _ in 1:(l - 1)])
+    end
+    c0 == Int('W') || error("assertion failed: c0 == 'W' ($c0)")      # assert(c0 == 'W')
+
+    oenc = fd.encoding
+    fd.encoding = ENC_UTF8
+    try
+        return String(Char[Char(Sgetcode(fd) % UInt32) for _ in 1:l])
+    finally
+        fd.encoding = oenc
+    end
+end
+
+# PORT: pl-qlf.c loadPredicate (the operand loop, pl-qlf.c:1554-1693)
+# DIVERGES: see the block above; `n` is the 1-based place of the operand; `name` the instruction; `ctx` is `b.ctx`; `PL_register_atom` is dropped (no atom
+# garbage collection); a `CA1_AFUNC` of an unknown function is an `error` (upstream's `assert(i>0)`, whose index starts at 1 where the kernel's is 0-based);
+# the `CA1_LPROC` of version 71 or later is looked up as upstream does, and the procedure is an index in `b.procedures`; a `CA1_MODULE` of `I_CONTEXT` sets
+# `b.ctx` and `b.body_context`; the word of a `CA1_DATA` is an atom (`H_ATOM`, `B_ATOM`, `L_ATOM`: `atom_operand`) or the constant of `B_UNIFY_FC`,
+# `B_UNIFY_VC`, `B_EQ_VC`, `B_NEQ_VC` (a literal); a dict functor is `NotPortedError` unless the clause is skipped.
+"Read one operand of the kind `kind` of the instruction `name` from the state file and add it to the clause being loaded (pl-qlf.c)."
+function _qlf_operand!(
+    ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}, name::Symbol, kind::UInt8, n::Int
+)::Nothing where {T}
+    fd = state.wicFd::IOSTREAM
+    gd = _query_gd(ld)
+
+    if kind == CA1_LPROC && state.saved_version >= 71
+        f = loadXR(ld, state)
+        pname = _atom_value(ld, nameFunctor(ld.functors, f))
+        arity = arityFunctor(ld.functors, f)
+        proc = isCurrentProcedure(sym_key(pname), arity, MODULE_system(gd))
+        if proc === nothing || (proc.definition.flags & P_ISO) == 0
+            proc = lookupProcedure(pname, arity, b.ctx)
+        end
+        push!(b.procedures, proc)
+        push!(b.codes, code(length(b.procedures)))
+    elseif kind == CA1_PROC || kind == CA1_LPROC
+        push!(b.procedures, _xr_word2ptr(state, loadXR(ld, state))::Procedure{T})
+        push!(b.codes, code(length(b.procedures)))
+    elseif kind == CA1_FUNC
+        w = loadXR(ld, state)
+        fname = nameFunctor(ld.functors, w)
+        arity = arityFunctor(ld.functors, w)
+        if fname == ATOM_dict && !b.skip
+            throw(NotPortedError{T}(mk_sym(T, :dict), "a clause with a dict functor (resortDictsInClause)", "QLFB6c"))
+        end
+        lit = code(0)                                           # `$expr/n`: no literal
+        if fname != ld.atom_dexpr
+            push!(b.literals, _atom_value(ld, fname))
+            lit = code(length(b.literals))
+        end
+        push!(b.codes, functor_operand(lit, arity, w))
+    elseif kind == CA1_DATA
+        w = loadXR(ld, state)
+        isatom = isAtomW(w)
+        push!(b.literals, isatom ? _atom_value(ld, w) : _value_term(ld, w))
+        lit = code(length(b.literals))
+        if name === :H_ATOM || name === :B_ATOM || name === :L_ATOM
+            push!(b.codes, atom_operand(lit, isatom ? w : word(0)))
+        else
+            push!(b.codes, lit)
+        end
+    elseif kind == CA1_AFUNC
+        f = word(loadXR(ld, state))
+        aname = _atom_value(ld, nameFunctor(ld.functors, f))
+        i = indexArithFunction(T, sym_key(aname), arityFunctor(ld.functors, f))
+        i >= 0 || error("assertion failed: no arithmetic function for the functor of an A_FUNC at $(Stell64(fd))")
+        push!(b.codes, code(i))
+    elseif kind == CA1_MODULE
+        m = _xr_word2ptr(state, loadXR(ld, state))
+        push!(b.codes, m === nothing ? code(0) : code(m.index))
+        if name === :I_CONTEXT && m !== nothing
+            b.ctx = m
+        end
+    elseif kind == CA1_JUMP
+        lbl = qlfGetUInt32(fd)
+        off = length(b.codes)
+        push!(b.codes, code(lbl))
+        push_rlabel(b.lstate, lbl, off)
+    elseif kind == CA1_INTEGER
+        v = qlfGetInt64(fd)
+        if name === :L_SMALLINT
+            _holds_payload(T, Int64) && PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT ||
+                throw(NotPortedError{T}(mk_sym(T, :L_SMALLINT), "an L_SMALLINT of an integer outside the tagged range", "QLFB6c"))
+            push!(b.codes, consInt(v))
+        else
+            push!(b.codes, reinterpret(code, v))
+        end
+    elseif kind == CA1_VAR || kind == CA1_FVAR || kind == CA1_CHP
+        push!(b.codes, VAROFFSET(Int(qlfGetInt64(fd))))
+    elseif kind == CA1_FLOAT
+        push!(b.literals, mk_gnd(T, qlfGetDouble(fd)))
+        push!(b.codes, code(length(b.literals)))
+    elseif kind == CA1_STRING
+        push!(b.literals, mk_gnd(T, _qlf_string_operand(fd)))
+        push!(b.codes, code(length(b.literals)))
+    elseif kind == CA1_MPZ
+        push!(b.literals, mk_gnd(T, qlf_mpz_load(fd)))
+        push!(b.codes, code(length(b.literals)))
+    elseif kind == CA1_MPQ
+        push!(b.literals, mk_gnd(T, qlf_mpq_load(fd)))
+        push!(b.codes, code(length(b.literals)))
+    else                                                        # CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE, CA1_WORD, ...
+        error("No support for VM argtype $kind (arg $(n - 1) of $name)")     # fatalError
+    end
+
+    return nothing
+end
+
+# PORT: pl-qlf.c loadPredicate (the instruction loop, pl-qlf.c:1460-1553)
+# DIVERGES: see the block above; the clause's code is `b`'s, `lstate.soi` is the count of code words before the instruction; the integer ops write the
+# kernel's operand (`_qlf_put_integer!`); an op the kernel has no instruction for, an op number from `I_HIGHEST` up and an op the pin names but the kernel
+# does not emit are an `error` (upstream's `fatalError` of "Illegal op-code"); the instruction must take as many words as the table says. Returns true
+# when the instruction ends the clause (`I_EXIT`, `I_EXITFACT`).
+"Read one instruction (its op number `op` already read) of a clause of the state file and add its code to the clause being loaded; true at its last (pl-qlf.c)."
+function _qlf_instruction!(
+    ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}, op::UInt32
+)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+    b.lstate.soi = length(b.codes)                              # lstate.soi = entriesBuffer(&buf, code)
+
+    if op == V_LABEL
+        lbl = qlfGetUInt32(fd)
+        resolve_rlabel(b.lstate, lbl, b.codes)
+        return false
+    elseif op == V_H_INTEGER || op == V_B_INTEGER || op == V_A_INTEGER
+        v = qlfGetInt64(fd)
+        _qlf_put_integer!(b, op == V_H_INTEGER ? :H_SMALLINT : op == V_B_INTEGER ? :B_SMALLINT : :A_INTEGER, v)
+        return false
+    end
+
+    op >= _PIN_I_HIGHEST && error("Illegal op-code ($op) at $(Stell64(fd))")
+    name = _PIN_VMI_NAMES[Int(op) + 1]
+    kop = _pin_kernel_op(op)
+    kop === nothing && error("Illegal op-code ($op, $name) at $(Stell64(fd)): the kernel has no such instruction")
+    _pin_refused(name) && throw(NotPortedError{T}(mk_sym(T, name), "loading the VM instruction $name of a state file", "QLFB6c"))
+
+    if name === :H_SMALLINT || name === :B_SMALLINT
+        _qlf_put_integer!(b, name, qlfGetInt64(fd))
+        return false
+    end
+
+    if name === :I_CONTEXT
+        b.body_context = true                                   # set(clause, CL_BODY_CONTEXT); set(def, P_MFCONTEXT)
+    end
+    start = length(b.codes)
+    push!(b.codes, kop)
+    info = codeTable(kop)
+    for n in 1:length(info.argtype)
+        kind = info.argtype[n]
+        kind == 0x00 && break
+        _qlf_operand!(ld, state, b, name, kind, n)
+    end
+    length(b.codes) - start == 1 + info.arguments ||
+        error("the operands of $name are $(length(b.codes) - start - 1) words, the table says $(info.arguments)")
+
+    return kop == I_EXITFACT || kop == I_EXIT
+end
+
+# PORT: pl-qlf.c loadPredicate
+# (pl-qlf.c:1424-1745)
+# DIVERGES: the instructions of a clause are `_qlf_instruction!`'s (the kernel's opcodes and operand tables, see "operands are the kernel's"),
+# the clause is built at the end from the three vectors of the `qlf_clause_code` (no `tmp_buffer`, no `memcpy`), `statistics.codes` is not
+# kept, and a clause with a dict functor is a `NotPortedError` (`has_dicts`, `resortDictsInClause`) unless it is skipped.
+# `lookupProcedureToDefine` answering `nothing` (an exception is set) returns false where upstream goes on with a NULL `proc`; a source
+# file word of 0 for `sf` takes no `acquireSourceFile` or `addProcedureSourceFile` (upstream's NULL test is on `sf` for the first and on `of`
+# for the second, then calls them with the other pointer: a NULL dereference), and `of` of 0 is not acquired; the end of the file inside the
+# record is a `qlfLoadError` (upstream's `Qgetc` of -1 matches no `case` and loops for ever).
+"Read the record of a predicate: its flags and its clauses (VM code with the kernel's opcodes), asserted into the procedure unless `skip` (pl-qlf.c)."
 function loadPredicate(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
-    error("loadPredicate: the clause code of a predicate record is the next piece (QLFB6), $(state.wicFile)")
+    gd = _query_gd(ld)
+    fd = state.wicFd::IOSTREAM
+    f = loadXR(ld, state)
+    csf = nothing                                       # SourceFile csf = NULL
+    proc = lookupProcedureToDefine(
+        gd, ld, _atom_value(ld, nameFunctor(ld.functors, f)), Int(arityFunctor(ld.functors, f)),
+        gd.modules[ld.modules_source]
+    )
+    proc === nothing && return false
+    def = proc.definition
+
+    if !skip && state.currentSource !== nothing
+        sf0 = state.currentSource::SourceFile{T}
+        if _impl_any_defined(def)
+            if !redefineProcedure(gd, ld, proc, sf0, Int(DISCONTIGUOUS_STYLE))
+                printMessage(ld, :error, ld.exception_term)
+                PL_clear_exception(ld)
+                skip = true
+            end
+        end
+        addProcedureSourceFile(sf0, proc)
+    end
+    loadPredicateFlags(ld, state, def, skip)
+
+    while true
+        c = Qgetc(fd)
+        if c == Int('X')
+            return true
+        elseif c == Int('L')
+            loadInclude(ld, state, false)
+        elseif c == Int('C')                            # next clause
+            b = qlf_clause_code(gd.modules[def.module_], skip)
+            init_rlabels(b.lstate)
+            clause = Clause{T}(
+                def, gen_t(0), gen_t(0), clsize_t(0), clsize_t(0), UInt32(0), code[], T[],
+                Procedure{T}[], UInt32(0), UInt32(0), UInt32(0)
+            )
+            clause.line_no = qlfGetUInt32(fd)
+
+            of = _xr_word2ptr(state, loadXR(ld, state))
+            sf = _xr_word2ptr(state, loadXR(ld, state))
+            if sf !== nothing
+                acquireSourceFile(sf)
+                of !== sf && of !== nothing && acquireSourceFile(of)
+            end
+            clause.owner_no = UInt32(of === nothing ? 0 : of.index)
+            clause.source_no = UInt32(sf === nothing ? 0 : sf.index)
+            if of !== nothing && of !== csf
+                sf !== nothing && addProcedureSourceFile(sf, proc)
+                csf = of
+            end
+
+            clause.prolog_vars = clsize_t(qlfGetUInt32(fd) % UInt16)
+            clause.variables = clsize_t(qlfGetUInt32(fd) % UInt16)
+            loadClauseFlags(state, clause, skip)
+
+            while true
+                op = qlfGetUInt32(fd)
+                _qlf_instruction!(ld, state, b, op) && break
+            end
+            exit_rlabels(b.lstate)
+
+            if b.body_context
+                clause.flags |= CL_BODY_CONTEXT         # set(clause, CL_BODY_CONTEXT)
+                def.flags |= P_MFCONTEXT                # set(def, P_MFCONTEXT)
+            end
+
+            if !skip
+                clause.codes = b.codes
+                clause.literals = b.literals
+                clause.procedures = b.procedures
+                csf !== nothing && (csf.current_procedure = proc)
+                assertProcedureSource(gd, ld, csf, proc, clause)
+            end
+        elseif c < 0
+            return qlfLoadError(state)
+        end                                             # any other byte: the `switch` has no default, the loop reads on
+    end
 end
 
 # PORT: pl-qlf.c loadImport
