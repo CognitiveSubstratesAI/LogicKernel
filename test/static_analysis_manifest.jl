@@ -2101,8 +2101,13 @@ function _manifest_index(T)
         (LK._external_record_bytes, Tuple{LK.record_data{T}}, false),
         [
             (f, Tuple{LD, Int, Int, LK.foreign_context{T}}, false) for
-            f in (LK.pl_fast_term_serialized2_va, LK.pl_fast_write2_va)
+            f in (LK.pl_fast_term_serialized2_va, LK.pl_fast_write2_va, LK.pl_fast_read2_va)
         ]...,
+        # RECB4 — the read side of the external record (src/pl-rec.jl)
+        (LK.PL_recorded_external, Tuple{LD, Vector{UInt8}, Int}, false),
+        (LK._fast_read_size!, Tuple{LD, LK.IOSTREAM, Vector{UInt8}}, false),
+        (LK._rec_value!, Tuple{LD, Int, Int, LK.copy_info, T}, false),
+        (LK._rec_integer!, Tuple{LD, Int, Int, LK.copy_info, T}, false),
         (LK.current_bag, Tuple{LD}, true),
         (LK.add_findall_bag, Tuple{LD, Int, Int}, false),
         (
@@ -7054,6 +7059,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PL_erase_external, Tuple{Vector{UInt8}}, true),
     # RECB4 — the big numbers' byte form (src/pl-gmp.jl)
     (LK._string_cell_bytes, Tuple{String}, false),
+    (LK._string_from_cell_bytes, Tuple{Vector{UInt8}}, false),
+    (LK.REC_COMPAT, Tuple{Int}, false),
     (LK.add_mpz_size_buffer, Tuple{Vector{UInt8}, Bool, Int}, false),
     (LK._mpz_magnitude_bytes, Tuple{BigInt}, false),
     (LK.add_mpz_bits_buffer, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
