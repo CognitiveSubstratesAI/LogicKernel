@@ -614,7 +614,7 @@ function _rbx_fast_read(
 ) where {T}
     s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r")
     LK.Ssetenc(s, enc)
-    results = Int[]
+    results = typeof(LK.FTRUE)[]
     refs = Int[]
     for _ in 1:n
         a = LK.PL_new_term_refs(ld, 2)
@@ -681,7 +681,8 @@ end
     @test arg2(_rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[1][2]))) == big(1) // big(3)
     @test arg2(_rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[2][2]))) == big(-2) // big(3)
     # the opcodes the kernel never writes but swipl's reader accepts: PL_TYPE_INTEGER (3) with the 8 bytes of an int64 (hand: the
-    # C's `fetchInt64`, little endian, 2^60), PL_TYPE_FLOAT (5) and PL_TYPE_EXT_FLOAT (14) with the same 8 bytes, PL_TYPE_TAGGED_INTEGER (4)
+    # C's `fetchInt64`, little endian, 2^60), PL_TYPE_FLOAT (5) with the 8 bytes of a double (PL_TYPE_EXT_FLOAT (14) is read by swipl's own
+    # f(1.5) bytes above), PL_TYPE_TAGGED_INTEGER (4)
     @test arg2(_rbx_rec(3, _u8(_RBX_F1, 3, 0, 0, 0, 0, 0, 0, 0, 16))) == Int64(2)^60
     @test arg2(_rbx_rec(3, _u8(_RBX_F1, 5, 0, 0, 0, 0, 0, 0, 248, 63))) === 1.5
     @test arg2(_rbx_rec(3, _u8(_RBX_F1, 4, 1, 7))) == 7
