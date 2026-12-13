@@ -589,3 +589,41 @@ QLFB8 helpers (`_s8_*`): save with `addClauseWic`/`addDirectiveWic`/`importWic` 
 Unverified claims (first run decides): `PL_strip_module(gd, ld, A1, oldsrc, stream)` with a module index; `term_stream_handle` accepts the stream atom of `stream`; `ENC_OCTET` is in scope in pl-qlf.jl; `fileNameStream` is a
 Symbol-text atom (`String(sym_text(file))`); `gd.modules[m]` for the stripped index; `Procedure{T}` and `Clause.predicate::Definition{T}` as used.
 Daemon: this agent used none and started or stopped none; whether one is free and since when is lanes.conf (dispatcher, D-0225), unknown to me.
+
+## QLFB10 (edit-only; nothing run: no julia, no warm.sh, no tests, no push) — stopped at the 150k cap hook, piece 3 left as a draft
+### Commits on wip/qlfb (tip before this handoff commit: fda91cb96)
+- 20f2c8ecf `CLEANUP: QLFB10 — loose ends of QLFB9`: manifest row for qlfLoad (next to loadPart); the pl-qlf.c:4250.. comment moved back above its permission_error line in
+  test_qlf_swipl.jl; testset title "the two others"; header "(eight shells, four NULL-state, five real, three of QLFB9, two refused by name)"; the doc comment above `_qlf_refused`
+  names its two callers (`$qlf_open/1`, `$open_wic/2`; counted from the code); LB3-P5 DROPPED from tools/mutants/LB3C.py with a note (the refusal of `$qlf_load/2` is gone).
+- fda91cb96 `ADDED: QLFB10 — test_qlfb9_load.jl`: 7 testsets, see below. A later one-line edit (the `st.XR === nothing && st.load_state === nothing` row in the first testset, right after
+  `@test st.saved_version == 72`) is committed with this handoff commit.
+### test/core_lang/test_qlfb9_load.jl (helpers `_q9_*` are copies of the QLFB8 `_s8_*` ones; `_q9_put(ld, t)` = new ref + `putSlotValue!(ld, r + 1, t, PutVarMap())`)
+1. qlfLoad, unnamed stream: `_q9_save_module` (qlfOpen, qlfStartModule with one export, importWic weak, 3 addClauseWic, addDirectiveWic `assertz(user:qd_ran(7))`, qlfEndPart, qlfClose) in a
+   `_RDB()`, loaded into a `_q9_db()` through `Sopen_file(path,"rb")`; `_q9_check_loaded` compares name/class/export/import (flags == PROC_WEAK)/answers (`_rcall`, both sides length 2)/directive.
+2. qlfLoad, named stream (`setFileNameStream`): `st.wicFile == path`; the file copied to another directory (has_moved) still loads.
+3. qlfLoad refuses a non-QLF file and a state-file header (false + pending exception); the wide-character message only when `invalid_wide_chars != 0`.
+4. loadWicFd round trip with `writeWicHeader` + explicit-state addClauseWic/addDirectiveWic/importWic (strong).
+5. `$qlf_load/2` through `pl_qlf_load2_va`: module atom for a module part, integer 0 for a source-file part (qlfStartFile), encoding and source module restored, non-QLF: FFALSE + exception, non-stream argument: FFALSE.
+6. exact bytes: addClauseWic (== openPredicateWic(:development) + saveWicClause of the asserted clause; the failing term: false, no bytes, "Failed to compile: " collected), addDirectiveWic (`D`, line, saveQlfTerm bytes; open predicate closed first; Nothing method), importWic (`I`, saveXRProc, flag; weak vs strong; open predicate closed; "sloppy" -> AssertionError).
+7. NULL-state `$qlf_current_source` / `$qlf_dependency` (atom: false; integer and variable: exception) and `$qlf_open` / `$open_wic` raise NotPortedError naming `qlf_open/1`, `open_wic/2`.
+### Piece 3 NOT committed: tools/mutants/QLFB9.py
+The cap hook blocked a Write under tools/. The complete draft (40 rows, ids QLFB9-L1..L11, Q1..Q7, N1..N5, C1..C6, D1..D4, I1..I6, TARGETS = test_qlfb9_load.jl, test_qlfb_save2.jl, test/files/test_qlf_swipl.jl)
+is evidence/QLFB/QLFB9.py.draft. Next agent: `git mv` it to tools/mutants/QLFB9.py, drop the first comment lines, count each `old` in src/pl-qlf.jl with `python3 -I` (they were NOT counted: several
+share text, e.g. L5/L6 and N2/N3 and C2/C3 and I4/I5 use the same `old` for two rows, which is allowed, but each `old` must be one occurrence in the file), run `python3 -I tools/mutate_ci.py plan tools/mutants/QLFB9.py`
+(exit 0), commit. Equivalent rows (file:line by reason, line numbers to be read at the commit): L10 `absloadname === nothing && return false` in qlfLoad (src/pl-qlf.jl ~3317; no test makes AbsoluteFile fail),
+L11 `qlfLoadIncludes(ld, state, false)` (~3325; the QLFB8 writers write no `L` entry), Q6 `ld.modules_source = oldsrc` in `$qlf_load/2`'s finally (~722; the stripped module is oldsrc for an unqualified
+stream and a part restores its own module), Q7 `mref = Ref{..}(gd.modules[m])` (~717). Not written: `absloadname = AbsoluteFile(...)` -> nothing (same reason as L10), `$qlf_load/2`'s `ok || return FFALSE` and `streamStatus`
+(no test reaches/observes them), every row that removes an index advance or loop exit.
+### Unverified claims (the first run decides)
+`gd.modules[m]` for the stripped module index; `term_stream_handle` accepts `unify_stream_ref`'s blob; `fd.encoding` is assignable and `LK.ENC_UTF8`/`ENC_OCTET` are in scope; `qlfIsCompatible` with a wrong magic returns false with the exception pending
+(not an `error`); `assert_term!` of an integer returns nothing with the exception pending; `ld.messages` holds `(:error, atom)` for the text collected by `_qlf_Sdprintf!` (no collector installed in `_RDB()`); `m.public_` has one entry per export;
+`m2.procedures[(def.functor_name, def.arity)]` after the import; a directive of a loaded part runs `assertz(user:qd_ran(7))` in a booted `_RDB()` with `user:qd_ran/1` dynamic; `LK.writeWicHeader(ld, s)` of a state without XR is
+what the QLFB8 test calls; `st.XR === nothing && st.load_state === nothing` after qlfLoad (both start nothing, `wic_state{T}()` and `popPathTranslation`, read).
+### Owed gate steps (in order; the dispatcher sets the daemon)
+`tools/warm.sh fmt`; `tools/warm.sh check` (with the Pkg.test-way run, D-0222); test/core_lang/test_qlfb_save.jl, test_qlfb_save2.jl, test_qlfb9_load.jl, test_qlfb.jl and test/files/test_qlf_swipl.jl on all three term types
+(`warm.sh file <f>`, no impl); test/test_type_discipline.jl; `tools/pkgtest_way.sh <file>` one at a time for each changed test file (test_qlfb9_load.jl, test_qlf_swipl.jl, test_qlfb_save2.jl if changed); push `mutants/QLFB7`, `mutants/QLFB8`, `mutants/QLFB9`
+at the WIP SHA once the lists exist (QLFB9.py after piece 3); branch-gate; the D-0164 term grep over diff and message; then `gate/qlfb` and `mutants/QLFB7`+`QLFB8`+`QLFB9` at the SAME SHA. Expect a first-run fix round (nothing in QLFB8/QLFB9 has run).
+### OPEN DECISION for the dispatcher
+`ld.qlf_write_state` is typed `Nothing` (src/pl-global.jl:992). Typing it moves `wic_state{T}` and its dependents (`qlf_state`, `xr_table`, `source_mark`, the `freeMapping` Table type) BEFORE pl-global.jl: a struct refactor, a daemon restart.
+Until then `$qlf_open`, `$open_wic` stay refused by name and the other state predicates keep their NULL-state branches; the stateful FUNCTIONS are callable with an explicit state (what this step tests). Recommended: its own step.
+Daemon: this agent used none and started or stopped none; whether one is free and since when is lanes.conf (dispatcher, D-0225), unknown to me.
