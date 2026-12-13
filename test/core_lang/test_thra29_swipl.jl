@@ -155,9 +155,10 @@ end
     @test dq.last_modified == LK.gen_t(0)                                        # another predicate of the module is not touched
     LK.setLastModifiedPredicate!(gd, dq, base + LK.gen_t(9))
     @test dq.last_modified == base + LK.gen_t(9) && m.last_modified == base + LK.gen_t(9) && dp.last_modified == base + LK.gen_t(5)
-    # the definition takes the generation as it is (upstream: `def->last_modified = gen`, no maximum); the module's generation only rises
-    LK.setLastModifiedPredicate!(gd, dp, base + LK.gen_t(7))
-    @test dp.last_modified == base + LK.gen_t(7)
+    # the definition takes the generation as it is, also a LOWER one (upstream: `def->last_modified = gen`, no maximum; hand-written, a producer never goes down);
+    # the module's generation only rises
+    LK.setLastModifiedPredicate!(gd, dp, base + LK.gen_t(3))
+    @test dp.last_modified == base + LK.gen_t(3)
     @test m.last_modified == base + LK.gen_t(9)
     # a module with no wait area and a predicate of it: nothing to wake, no error
     m3 = LK.lookupModule(gd, _sym(:thra29n))
