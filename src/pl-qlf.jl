@@ -4273,3 +4273,81 @@ function writeWicHeader(ld::PL_local_data{T}, state::wic_state{T})::Bool where {
     initXR(state)
     return true
 end
+
+# ── opening and closing a state file being written (QLFB8c; pl-qlf.c:3736-3797) ───────────────────────────────────────────────────────
+
+# PORT: pl-qlf.c qlfOpen
+# (pl-qlf.c:3737-3774)
+# DIVERGES: `ld` is an argument (the file name and the permission error need it); the answer is the new `wic_state` or `nothing` (NULL, with the
+# exception raised); `PL_get_file_name(file, &name, 0)` and `AbsoluteFile` are the kernel's (a `String` or `nothing`); `Sopen_file(name, "wb")` answers
+# `(stream, errno)`; `store_string` is the `String` itself; `memset` is `wic_state{T}()`. The save-side of the state is NOT yet linked to the
+# compiler (`addClauseWic` has the stateless variant only: LD2), so nothing writes `saveWicClause` records into this stream until that is wired.
+"Open the state file named by `file` for writing: the stream, the XR administration, the source marks, the magic, version, VM signature and the absolute file name (pl-qlf.c)."
+function qlfOpen(ld::PL_local_data{T}, file::term_t)::Union{Nothing, wic_state{T}} where {T}
+    name = PL_get_file_name(ld, file, 0)
+    name === nothing && return nothing
+    absname = AbsoluteFile(ld, name)
+    absname === nothing && return nothing
+
+    (out, _) = Sopen_file(name, "wb")
+    if out === nothing
+        PL_error(ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :write), mk_sym(T, :file), file)
+        return nothing
+    end
+
+    state = wic_state{T}()
+    state.wicFile = name
+    state.mkWicFile = name
+    state.wicFd = out
+    initXR(state)
+    initSourceMarks(state)
+
+    putMagic(qlfMagic, out)
+    qlfPutInt64(Int64(PL_QLF_VERSION), out)
+    qlfPutInt64(Int64(VM_SIGNATURE), out)
+
+    qlfPutString(absname, STR_NOLEN, out)
+
+    return state
+end
+
+# PORT: pl-qlf.c qlfClose
+# (pl-qlf.c:3776-3797)
+# DIVERGES: `LD->qlf.write_state = state->parent` is a field typed `Nothing` (LD2: the state is never made the compiler's): only a state with no parent
+# can be closed, a parent is an `error` naming the missing kernel piece (a typed `ld.qlf_write_state`); `remove_string` and `freeHeap` have nothing to
+# release; the answer is `Sclose(fd) == 0`.
+"Close the state file being written: the open predicate, the source marks, the stream and the XR administration; true when the stream closed without error (pl-qlf.c)."
+function qlfClose(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
+    state.parent === nothing ||
+        error("qlfClose: a state with a parent needs `ld.qlf_write_state` typed beyond Nothing (LD2: pl-global.jl qlf_write_state)")
+
+    closePredicateWic(state)
+    writeSourceMarks(state)
+    rc = Sclose(state.wicFd::IOSTREAM)
+    state.wicFd = nothing
+    state.wicFile = nothing
+    state.mkWicFile = nothing
+    destroyXR(state)
+
+    ld.qlf_write_state = nothing                    # LD->qlf.write_state = state->parent (NULL)
+
+    return rc == 0
+end
+
+# PORT: pl-qlf.c qlfSaveSource
+# (pl-qlf.c:3996-4009)
+# DIVERGES: `src_file_status` answers the status byte as an `Int`; the name and its hash are written from the file's name atom.
+"Write the entry `F` of the source file `f` (its name, content hash, modification time and status) and make it the current source (pl-qlf.c)."
+function qlfSaveSource(state::wic_state{T}, f::SourceFile{T})::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+
+    sourceMark(state)
+    Sputc(Int('F'), fd)
+    qlfSaveFileName(state, f.name)
+    qlfSaveFileHash(state, f.name)
+    qlfPutDouble(f.mtime, fd)
+    Sputc(src_file_status(f), fd)
+    state.currentSource = f
+
+    return true
+end
