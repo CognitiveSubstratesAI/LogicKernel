@@ -4737,6 +4737,22 @@ _index_entry_points(T) = (
         false
     ),
     (LK.loadPredicate, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
+    # QLFB8a — pl-qlf.c: the save side of a clause (saveWicClause and its operand writers)
+    (LK._qlf_literal_bigint, Tuple{T}, false),
+    (
+        LK._qlf_save_operand!,
+        Tuple{
+            LK.PL_local_data{T}, LK.wic_state{T}, LK.Clause{T}, LK.vm_wlabel_state,
+            Symbol, UInt8, LK.code, Int, Int, Int,
+        },
+        false
+    ),
+    (
+        LK._qlf_save_instruction!,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Clause{T}, LK.vm_wlabel_state, Int},
+        false
+    ),
+    (LK.saveWicClause, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Clause{T}}, false),
     (LK.loadImport, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
     (LK.atomFileContentHash, Tuple{T}, false),
     (LK.qlfSaveFileHash, Tuple{LK.wic_state{T}, T}, false),
@@ -6708,6 +6724,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._pin_refused, Tuple{Symbol}, false),
     (LK.resolve_rlabel, Tuple{LK.vm_rlabel_state, UInt32, Vector{LK.code}}, false),
     (LK._qlf_string_operand, Tuple{LK.IOSTREAM}, false),
+    # QLFB8a — pl-qlf.c: the pin's numbers of the kernel's instructions, the string operand writer
+    (LK._pin_number, Tuple{Symbol}, false),
+    (LK._kernel_pin_op, Tuple{LK.code}, false),
+    (LK._qlf_put_string_operand, Tuple{LK.IOSTREAM, String}, false),
     # QLFB7a — pl-qlf.c: the labels of a clause being saved, the GMP numbers
     (LK.push_wlabel, Tuple{LK.vm_wlabel_state, Int}, false),
     (LK.emit_wlabels, Tuple{LK.vm_wlabel_state, Int, LK.IOSTREAM}, false),
