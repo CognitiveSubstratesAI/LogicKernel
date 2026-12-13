@@ -153,6 +153,9 @@ const TMP_PTR_SIZE = 4
 # PORT: pl-incl.h CL_ERASED
 "Clause flag: the clause was erased (pl-incl.h)."
 const CL_ERASED = UInt32(0x0001)
+# PORT: pl-incl.h HAS_BREAKPOINTS
+"Clause flag: the clause has break-points in the break table (pl-incl.h)."
+const HAS_BREAKPOINTS = UInt32(0x0004)
 # PORT: pl-incl.h DBREF_CLAUSE
 # (DBREF_ERASED_CLAUSE, 0x0040, is NOT PORTED: only `freeClause` sets it and a clause is freed by Julia's GC.)
 "Clause flag: the clause has a database reference, a clause blob (pl-incl.h)."
@@ -1298,6 +1301,20 @@ clause_choice{R}() where {R} = clause_choice{R}(nothing, word(0))
 # PORT: pl-incl.h Clause
 "A clause of terms `T` (pl-incl.h `Clause`)."
 const Clause{T} = clause{T, definition{T}}
+
+# PORT: pl-comp.c break_point
+# DIVERGES: the clause's position is its `offset`, 0-based as the Prolog `'$break_at'/3` sees it, where upstream's table is keyed by
+# the instruction's address; `saved_instruction` is the word the break replaced. The table is `gd.comp_breakpoints`, a vector in
+# the order the break-points were set (upstream: a hash table, `GD->comp.breakpoints`).
+"""
+One break-point (pl-comp.c `break_point`): the clause, the offset of the instruction and the instruction the
+break replaced.
+"""
+struct break_point{T}
+    clause::Clause{T}                   # Associated clause
+    offset::Int                         # Offset of the instruction
+    saved_instruction::code             # The instruction saved
+end
 # PORT: pl-incl.h ClauseList
 "A clause list of terms `T` (pl-incl.h `ClauseList`)."
 const ClauseList{T} = clause_list{Clause{T}}
