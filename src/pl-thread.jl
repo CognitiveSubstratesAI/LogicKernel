@@ -5395,10 +5395,201 @@ function wakeupThreads(
     return nothing
 end
 
+# PORT: pl-thread.c thread_wait_options
+"The option table of thread_wait/2: `db(Bool)`, `wait_preds(List)`, `modified(Var)`, `retry_every(Secs)`, `module(Atom)` (pl-thread.c)."
+const thread_wait_options = (
+    PL_option_t(:db, OPT_BOOL),
+    PL_option_t(:wait_preds, OPT_TERM),
+    PL_option_t(:modified, OPT_TERM),
+    PL_option_t(:retry_every, OPT_DOUBLE),
+    PL_option_t(:module, OPT_ATOM)
+)
+
+# PORT: pl-thread.c thread_wait as pl_thread_wait2_va
+# (PRED_IMPL("thread_wait", 2, thread_wait, 0), pl-thread.c:6445-6540; registered as `META`, i.e. transparent)
+# DIVERGES: the DEBUG output is left out; `Mark`/`Undo` of `fli_context->mark` are a local mark (as src/pl-tabling.jl); the options are the vector
+# `PL_scan_options` returns (`db`: `nothing` for upstream's -1, `true` for `db == true`); `process_deadline_options` is asked for no retry
+# (upstream's NULL `rs`); the lock is the area's `ReentrantLock`, taken and released in a `try`/`finally`, and so is the unregistering with the
+# emptying of the channels (upstream's `goto out`: it also runs when the Julia code throws); `goto out_for_loop` is a `break`. A `wait_preds`
+# that is no list leaves the pending type error and goes on, as upstream. OWED: the producer's wakeup (see `wakeupThreads`): without it a
+# waiter wakes by `thread_update/2` and by its `retry_every` slice.
+"`thread_wait(:Goal, +Options)`: wait until `Goal` is true, re-trying it when the database (or a predicate waited for) changes (pl-thread.c)."
+function pl_thread_wait2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+    rc = false
+    options = PL_new_term_ref(ld)
+
+    ok, mi = PL_strip_module(gd, ld, A2, 0, options)
+    ok || return FFALSE
+    module_ = gd.modules[mi]
+    ok, dlop, _ = process_deadline_options(ld, options, false)
+    ok || return FFALSE
+    vals = PL_scan_options(ld, options, 0, "thread_wait_options", thread_wait_options)
+    vals === nothing && return FFALSE
+    db = vals[1] === true                                       # db == true
+    wait_preds::Int = vals[2] === nothing ? 0 : vals[2]::Int
+    modified::Int = vals[3] === nothing ? 0 : vals[3]::Int
+    retry_every::Float64 = vals[4] === nothing ? 1.0 : vals[4]::Float64
+    mname = vals[5]
+
+    if mname !== nothing
+        module_ = lookupModule(gd, mname::T)
+    end
+
+    mk = nothing
+    if modified != 0
+        if !PL_is_variable(ld, modified)
+            PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 0, modified)
+            return FFALSE
+        end
+        mk = Mark(ld)                                           # Mark(fli_context->mark)
+    end
+
+    if ld.transaction.generation != 0
+        PL_error(
+            ld, "thread_wait", 2, "in transaction", ERR_PERMISSION, mk_sym(T, :thread),
+            mk_sym(T, :wait), A1
+        )
+        return FFALSE
+    end
+
+    (ensure_waiting_for(ld) && ensure_wait_area_module(gd, module_)) || return FFALSE
+    twf = ld.thread_waiting_for::thread_wait_for{T}
+    wa = module_.wait::thread_wait_area
+
+    if twf.registered !== nothing
+        PL_error(
+            ld, "thread_wait", 2, "recursive call", ERR_PERMISSION, mk_sym(T, :thread),
+            mk_sym(T, :wait), A1
+        )
+        return FFALSE
+    end
+
+    try
+        proceed = wait_preds == 0 || thread_wait_preds(gd, ld, module_, wait_preds)
+        if proceed
+            if db || isempty(twf.channels)
+                add_wait_for_module(ld, module_)
+            end
+
+            retry = timespec_set_dbl(retry_every)
+
+            twf.signalled = false
+            ign_filter = true
+            lock(wa.mutex)
+            try
+                while true
+                    if ign_filter || wait_filter_satisfied(ld)
+                        rc = (modified == 0 || unify_modified(gd, ld, modified)) &&
+                            callProlog(gd, ld, 0, A1, PL_Q_PASS_EXCEPTION)
+                        (rc || PL_exception(ld, 0) != 0) && break
+                    end
+
+                    if modified != 0
+                        Undo!(ld, mk::mark)                     # Undo(fli_context->mark)
+                    end
+
+                    register_waiting(gd, module_, ld)
+                    ign_filter = false
+                    wrc = cv_timedwait(ld, nothing, wa.cond, dlop, retry)
+                    if wrc == CV_INTR
+                        PL_handle_signals(ld) >= 0 && continue
+                        rc = false
+                        break
+                    elseif wrc == CV_TIMEDOUT
+                        rc = false
+                        break
+                    elseif wrc == CV_MAYBE
+                        ign_filter = true
+                    elseif wrc != CV_READY
+                        error("thread_wait: unknown cv_timedwait code")     # default: assert(0)
+                    end
+                end
+            finally
+                unlock(wa.mutex)
+            end
+        end
+    finally
+        unregister_waiting(gd, module_, ld)
+        empty!(twf.channels)                                    # emptyBuffer(.., 1024)
+    end
+    return rc ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c thread_update_options
+"The option table of thread_update/2: `notify(Atom)` and `module(Atom)` (pl-thread.c)."
+const thread_update_options = (PL_option_t(:notify, OPT_ATOM), PL_option_t(:module, OPT_ATOM))
+
+# PORT: pl-thread.c thread_update as pl_thread_update2_va
+# (PRED_IMPL("thread_update", 2, thread_update, PL_FA_TRANSPARENT), pl-thread.c:6667-6725)
+# DIVERGES: the DEBUG output is left out; the updating cell is popped in a `finally` (upstream has no unwind, a Julia exception must not leave
+# the cell in the chain), and so is the lock. `lock_` is read before `ensure_waiting_for`, as upstream.
+"`thread_update(:Goal, +Options)`: run `Goal`, then wake the threads waiting on the module (`notify(broadcast|signal)`, `module(M)`) (pl-thread.c)."
+function pl_thread_update2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+    twf0 = ld.thread_waiting_for
+    lock_ = twf0 === nothing || twf0.registered === nothing
+    options = PL_new_term_ref(ld)
+
+    ok, mi = PL_strip_module(gd, ld, A2, 0, options)
+    ok || return FFALSE
+    module_ = gd.modules[mi]
+    vals = PL_scan_options(ld, options, 0, "thread_update_options", thread_update_options)
+    vals === nothing && return FFALSE
+    broadcast = mk_sym(T, :broadcast)
+    notify::T = vals[1] === nothing ? broadcast : vals[1]::T
+    is_broadcast = sym_key(notify) == sym_key(broadcast)
+    if !is_broadcast && sym_key(notify) != sym_key(mk_sym(T, :signal))
+        ex = PL_new_term_ref(ld)
+        PL_put_atom(ld, ex, notify)
+        PL_domain_error(ld, "notify_option", ex)
+        return FFALSE
+    end
+    if vals[2] !== nothing
+        module_ = lookupModule(gd, vals[2]::T)
+    end
+
+    (ensure_waiting_for(ld) && ensure_wait_area_module(gd, module_)) || return FFALSE
+    twf = ld.thread_waiting_for::thread_wait_for{T}
+    wa = module_.wait::thread_wait_area
+
+    wakeupThreadsModule(ld, module_, UInt32(0))
+
+    rc = false
+    lock_ && lock(wa.mutex)
+    try
+        mc = module_cell{T}(module_, twf.updating)
+        twf.updating = mc
+        try
+            rc = callProlog(gd, ld, 0, A1, PL_Q_PASS_EXCEPTION)
+        finally
+            twf.updating = mc.prev
+        end
+
+        if rc
+            if is_broadcast
+                cv_broadcast(wa.cond)
+            else
+                cv_signal(wa.cond)
+            end
+        end
+    finally
+        lock_ && unlock(wa.mutex)
+    end
+    return rc ? FTRUE : FFALSE
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1."
+# Since THR-A26: thread_wait/2 and thread_update/2 (`META`, i.e. PL_FA_TRANSPARENT, pl-thread.c:8893-8894).
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_wait/2, thread_update/2."
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
@@ -5434,5 +5625,7 @@ const PL_predicates_from_thread = (
         PL_FA_VARARGS | PL_FA_NONDETERMINISTIC | PL_FA_ISO
     ),
     PL_extension("message_queue_set", 2, pl_message_queue_set2_va, PL_FA_VARARGS),
-    PL_extension("is_message_queue", 1, pl_is_message_queue1_va, PL_FA_VARARGS)
+    PL_extension("is_message_queue", 1, pl_is_message_queue1_va, PL_FA_VARARGS),
+    PL_extension("thread_wait", 2, pl_thread_wait2_va, PL_FA_VARARGS | PL_FA_TRANSPARENT),
+    PL_extension("thread_update", 2, pl_thread_update2_va, PL_FA_VARARGS | PL_FA_TRANSPARENT)
 )
