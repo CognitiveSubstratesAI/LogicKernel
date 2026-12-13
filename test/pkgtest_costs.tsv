@@ -282,6 +282,7 @@ core_lang/test_vmiplan1_swipl.jl	3.0
 core_lang/test_vmiplan2_swipl.jl	2.0
 core_lang/test_walks_cells.jl	10.5
 core_lang/test_wamgap1_swipl.jl	3.0
+core_lang/test_wamgap2_swipl.jl	6.0
 core_lang/test_with_output_to_swipl.jl	2.2
 core_lang/test_words.jl	0.7
 core_lang/test_wrap_swipl.jl	7.5
