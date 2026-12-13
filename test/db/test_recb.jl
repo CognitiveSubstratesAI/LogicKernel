@@ -1,9 +1,12 @@
-# ORIGINAL: the unit test of the pl-rec.c functions of RECB (src/pl-rec.jl): `addUnalignedBuf`, `addFloat`, `addAtom`, `addFunctor`,
-# `fetchOpCode`, `is_external`, `PL_erase_external`, `freeRecord`, `unallocRecordRef`, `unallocRecordList`, `free_recordlist_symbol`
-# and `cleanupRecords`' call of the last.
-# test/db/test_recb.jl — upstream's callers of the first group are the external record (`fast_term_serialized/2`, `fast_read/2`:
-# not ported), so the functions are called directly and their bytes compared with swipl's. Expected values: swipl 10.1.20
-# `fast_term_serialized/2` (measured 2026-12-12), the bytes after the header byte: abc [11,3,97,98,99], `[]` [9], `€x`
+# ORIGINAL: the unit test of the pl-rec.c functions of RECB and RECB4 (src/pl-rec.jl, src/pl-gmp.jl): `addUnalignedBuf`, `addFloat`,
+# `addAtom`, `addFunctor`, `fetchOpCode`, `is_external`, `PL_erase_external`, `freeRecord`, `unallocRecordRef`, `unallocRecordList`,
+# `free_recordlist_symbol` and `cleanupRecords`' call of the last; then (RECB4) the external record: the WRITE side
+# (`compile_external_record`, `PL_record_external`, `fast_term_serialized/2` with A2 unbound, `fast_write/2`, the four functions of
+# pl-gmp.jl) and the READ side (`copy_record` over the `PL_TYPE_EXT_*`, MPZ, MPQ, string and dict opcodes, `PL_recorded_external`,
+# `fast_term_serialized/2` with A2 bound, `fast_read/2`).
+# test/db/test_recb.jl — the first group's callers are the external record, so those functions are called directly and their bytes
+# compared with swipl's. Expected values: swipl 10.1.20 `fast_term_serialized/2` (measured 2026-12-12), the bytes after the header
+# byte: abc [11,3,97,98,99], `[]` [9], `€x`
 # [12,8,172,32,0,0,120,0,0,0], f(abc) [13,1,11,1,102, 11,3,97,98,99] (EXT_COMPOUND, arity, name atom, the argument), foo(bar,..)
 # [13,2,11,3,102,111,111,...], a dict `_{a:1}` [13,3,10,...] (the reserved atom `dict` is the one byte 10), [a|b] [8,...], the floats 1.5
 # [14,0,0,0,0,0,0,248,63], -0.0 [14,0,0,0,0,0,0,0,128], 1.5e300 [14,53,88,0,102,45,235,65,126]; a blob in a term raises
@@ -13,6 +16,13 @@
 # reason: the non-external float and word bytes (the C's `memcpy` of the memory order, the machine's little endian), the
 # `version_map` (the C's `v2_map`), the fall-through of `is_external` (the C has no `break` after the atom's switch), the freeing of
 # the lists (no Prolog goal reads a record list after `PL_cleanup`).
+# RECB4's records are swipl's whole records too (same measurement), except for ONE byte: the global-stack size byte of a record with an
+# indirect (a float, string, big integer or rational), where this kernel counts one cell per indirect and swipl `n + 2` words
+# (src/pl-rec.jl `compile_term_to_heap`): those rows say "ours" in their comment and the swipl size where it is known. Every other
+# byte, the code included, is swipl's. Hand values with their reason: the round trips (write, read, write: the same bytes), the
+# header bytes that no swipl version of this word size writes (a 32-bit word, an unknown version), the version 2 integer record,
+# the stream errors of `fast_read/2` (the syntax errors' texts are upstream's `PL_syntax_error` strings).
+# UNVERIFIED on the kernel when it was written: the gate decides (RECB4-3 ran nothing). Mutation-tested by tools/mutants/RECB.py.
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -290,4 +300,296 @@ end
     @test all(r -> r.record === nothing && (r.flags & LK.R_NOLOCK) != 0, vcat(refs1, refs2))
     @test isempty(gd.record_lists)
     @test isempty(gd.record_lists_order)
+end
+
+# ───────────────────────────────────────── RECB4: the external record, write and read ─────────────────────────────────────────
+const _RBX = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
+
+"A byte vector from integers and vectors of integers, in order."
+_u8(xs...) = UInt8[Iterators.flatten(x isa Integer ? (x,) : x for x in xs)...]
+
+_rbx_a(::Type{T}, s) where {T} = lk_sym(T, Symbol(s))
+_rbx_g(::Type{T}, v) where {T} = lk_gnd(T, v)
+_rbx_v(::Type{T}, k::Integer) where {T} = lk_var(T, UInt64(k))
+_rbx_f(::Type{T}, name, xs::T...) where {T} = mk_expr(T, T[lk_sym(T, Symbol(name)), xs...])
+_rbx_nil(::Type{T}) where {T} = LK.mk_nil(T)
+
+"A fresh engine of the term type `T` with a foreign frame open."
+function _rbx_engine(::Type{T}) where {T}
+    ld = _rb_engine(T)
+    LK.PL_open_foreign_frame(ld)
+    return ld
+end
+
+"The control argument of a foreign predicate's first call."
+_rbx_ctx(::Type{T}) where {T} = LK.foreign_context{T}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+
+"A new term reference holding the term `v` (one `putSlotValue!`: a variable met twice in `v` is one variable)."
+function _rbx_put(ld::LK.PL_local_data{T}, v::T) where {T}
+    t = LK.PL_new_term_ref(ld)
+    LK.putSlotValue!(ld, t + 1, v)
+    return t
+end
+
+"The pending exception's formal as `(name, first argument text)`, and clear the exception (as test_file_leftrows11.jl's)."
+function _rbx_formal(ld)
+    ex = LK.PL_exception(ld, 0)
+    ex == 0 && return ("none", "")
+    f = LK.PL_new_term_refs(ld, 2)
+    LK._PL_get_arg(ld, 1, ex, f) || return ("noformal", "")
+    na = LK.PL_get_name_arity(ld, f)
+    na === nothing && return ("noname", "")
+    name = String(lk_name(na[1]))
+    a1 = ""
+    if na[2] >= 1 && LK._PL_get_arg(ld, 1, f, f + 1)
+        a = LK.PL_get_atom(ld, f + 1)
+        a === nothing || (a1 = String(lk_name(a)))
+    end
+    LK.PL_clear_exception(ld)
+    return name, a1
+end
+
+"A ground record's bytes: the header byte, the code size, the global stack size, the code."
+_rbx_rec(gsize::Integer, code::Vector{UInt8}) = _u8(114, length(code), gsize, code)
+"A record with variables: as `_rbx_rec`, with the number of variables after the global stack size."
+_rbx_recv(gsize::Integer, nvars::Integer, code::Vector{UInt8}) = _u8(98, length(code), gsize, nvars, code)
+
+"The code of f(<one argument>): EXT_COMPOUND, arity 1, the atom `f`."
+const _RBX_F1 = UInt8[13, 1, 11, 1, 102]
+
+# The magnitude bytes of the big integers, after the opcode (swipl 10.1.20, measured 2026-12-12; see the header).
+const _RBX_GMP = (
+    (big(2)^64 + 1, _u8(0, 0, 0, 9, 1, fill(0, 7), 1)),
+    (-big(2)^64, _u8(255, 255, 255, 247, 1, fill(0, 8))),
+    (big(2)^62, _u8(0, 0, 0, 8, 64, fill(0, 7))),
+    (-big(2)^62 - 5, _u8(255, 255, 255, 248, 64, fill(0, 6), 5)),
+    (big(typemax(Int64)), _u8(0, 0, 0, 8, 127, fill(255, 7)))
+)
+const _RBX_MPQ = (
+    (big(1) // big(3), _u8(0, 0, 0, 1, 0, 0, 0, 1, 1, 3)),
+    (big(-2) // big(3), _u8(255, 255, 255, 255, 0, 0, 0, 1, 2, 3))
+)
+
+"""
+`(label, term, bytes)`: terms whose external record swipl 10.1.20 writes as `bytes`. Where the term has an indirect, the size
+byte is this kernel's (ONE cell per indirect; swipl's `n + 2` is in the comment), every other byte swipl's.
+"""
+function _rbx_rows(::Type{T}) where {T}
+    a(s) = _rbx_a(T, s)
+    g(v) = _rbx_g(T, v)
+    x(k) = _rbx_v(T, k)
+    f(name, xs::T...) = _rbx_f(T, name, xs...)
+    cons(h::T, t::T) = f("[|]", h, t)
+    nil = _rbx_nil(T)
+    rows = Tuple{String, T, Vector{UInt8}}[
+        ("5", g(Int64(5)), UInt8[118, 1, 5]),
+        ("-5", g(Int64(-5)), UInt8[118, 1, 251]),
+        ("10^12", g(Int64(10)^12), UInt8[118, 6, 0, 232, 212, 165, 16, 0]),
+        ("abc", a("abc"), UInt8[122, 11, 3, 97, 98, 99]),
+        ("[]", nil, UInt8[122, 9]),
+        ("a variable", x(1), UInt8[98, 2, 0, 1, 1, 0]),
+        ("f(a)", f("f", a("a")), UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]),
+        ("f(X,X)", f("f", x(1), x(1)), UInt8[98, 9, 3, 1, 13, 2, 11, 1, 102, 1, 0, 1, 0]),
+        ("f(_)", f("f", x(1)), UInt8[98, 7, 2, 1, 13, 1, 11, 1, 102, 1, 0]),
+        ("[a|b]", cons(a("a"), a("b")), UInt8[114, 7, 3, 8, 11, 1, 97, 11, 1, 98]),
+        (
+            "f(a,[b,c])",
+            f("f", a("a"), cons(a("b"), cons(a("c"), nil))),
+            UInt8[114, 17, 9, 13, 2, 11, 1, 102, 11, 1, 97, 8, 11, 1, 98, 8, 11, 1, 99, 9]
+        ),
+        (
+            "g(a,b,7)",
+            f("g", a("a"), a("b"), g(Int64(7))),
+            UInt8[114, 14, 4, 13, 3, 11, 1, 103, 11, 1, 97, 11, 1, 98, 4, 1, 7]
+        ),
+        # an indirect: ours is size 3 (swipl 5)
+        ("f(1.5)", f("f", g(1.5)), _rbx_rec(3, _u8(_RBX_F1, 14, 0, 0, 0, 0, 0, 0, 248, 63))),
+        # f(a,1.5): ours 4 (swipl 6)
+        (
+            "f(a,1.5)",
+            f("f", a("a"), g(1.5)),
+            _rbx_rec(4, _u8(13, 2, 11, 1, 102, 11, 1, 97, 14, 0, 0, 0, 0, 0, 0, 248, 63))
+        ),
+        # f(0.5,"a"): ours 5 (swipl 9); the code is 18 bytes
+        (
+            "f(0.5,\"a\")",
+            f("f", g(0.5), g("a")),
+            _rbx_rec(
+                5, _u8(13, 2, 11, 1, 102, 14, 0, 0, 0, 0, 0, 0, 224, 63, 6, 2, 66, 97)
+            )
+        ),
+        # strings: the string cell's bytes, 'B' + Latin-1 or 'W' + three zero bytes + UCS-4 little endian; ours 3 (swipl 5 for "abc")
+        ("f(\"abc\")", f("f", g("abc")), _rbx_rec(3, _u8(_RBX_F1, 6, 4, 66, 97, 98, 99))),
+        ("f(\"\")", f("f", g("")), _rbx_rec(3, _u8(_RBX_F1, 6, 1, 66))),
+        ("f(\"é\")", f("f", g("é")), _rbx_rec(3, _u8(_RBX_F1, 6, 2, 66, 233))),
+        (
+            "f(\"€x\")",
+            f("f", g("€x")),
+            _rbx_rec(3, _u8(_RBX_F1, 6, 12, 87, 0, 0, 0, 172, 32, 0, 0, 120, 0, 0, 0))
+        ),
+        # big integers, past the tagged range: PL_REC_MPZ (18) whatever their size, typemax(Int64) included; rationals PL_REC_MPQ (19)
+        ("f(2^64+1)", f("f", g(big(2)^64 + 1)), _rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[1][2]))),
+        ("f(-2^64)", f("f", g(-big(2)^64)), _rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[2][2]))),
+        ("f(2^62)", f("f", g(Int64(2)^62)), _rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[3][2]))),
+        (
+            "f(typemax(Int64))",
+            f("f", g(typemax(Int64))),
+            _rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[5][2]))
+        ),
+        ("f(1r3)", f("f", g(big(1) // big(3))), _rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[1][2]))),
+        ("f(-2r3)", f("f", g(big(-2) // big(3))), _rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[2][2])))
+    ]
+    return rows
+end
+
+"""
+The term references of the two terms laid out by hand through the C interface (a compound met twice, a cycle), and swipl's
+whole record of each: `H = h(_), g(H, H)` and `C = f(C)` (swipl 10.1.20, measured 2026-12-12).
+"""
+function _rbx_shared_rows(ld::LK.PL_local_data{T}) where {T}
+    fd(name, n) = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _rbx_a(T, name)), n)
+    hv = LK.PL_new_term_ref(ld)
+    LK.PL_put_variable(ld, hv)
+    h = LK.PL_new_term_ref(ld)
+    LK.PL_cons_functor(ld, h, fd("h", 1), hv)
+    g = LK.PL_new_term_ref(ld)
+    LK.PL_cons_functor(ld, g, fd("g", 2), h, h)                 # the SAME compound twice
+    c = LK.PL_new_term_ref(ld)
+    LK.PL_put_variable(ld, c)
+    fc = LK.PL_new_term_ref(ld)
+    LK.PL_cons_functor(ld, fc, fd("f", 1), c)
+    LK.PL_unify(ld, c, fc)                                      # C = f(C): a cycle
+    return Tuple{String, Int, Vector{UInt8}}[
+        (
+            "H=h(_), g(H,H)",
+            g,
+            UInt8[98, 14, 5, 1, 13, 2, 11, 1, 103, 13, 1, 11, 1, 104, 1, 0, 17, 3]
+        ),
+        ("C=f(C)", c, UInt8[114, 7, 2, 13, 1, 11, 1, 102, 17, 0])
+    ]
+end
+
+@testset "pl-gmp.c addMPZToBuffer, addMPQToBuffer: swipl's bytes" begin
+    for (z, bytes) in _RBX_GMP
+        b = UInt8[]
+        @test LK.addMPZToBuffer(b, z) === nothing
+        @test b == bytes
+    end
+    for (q, bytes) in _RBX_MPQ
+        b = UInt8[]
+        @test LK.addMPQToBuffer(b, q) === nothing
+        @test b == bytes
+    end
+    b = UInt8[7]                                            # appended, nothing before it touched
+    LK.addMPZToBuffer(b, big(2)^64 + 1)
+    @test b == vcat(UInt8[7], _RBX_GMP[1][2])
+    # the sign and the size count apart: -2^64 is the count -9, 2^64 the count 9 (hand: the same magnitude, the sign of the count)
+    pos = UInt8[]
+    LK.addMPZToBuffer(pos, big(2)^64)
+    neg = UInt8[]
+    LK.addMPZToBuffer(neg, -big(2)^64)
+    @test pos[1:4] == UInt8[0, 0, 0, 9]
+    @test neg[1:4] == UInt8[255, 255, 255, 247]
+    @test pos[5:end] == neg[5:end]
+end
+
+@testset "pl-gmp.c loadMPZFromCharp, loadMPQFromCharp: round trips at a position" begin
+    for (z, bytes) in _RBX_GMP
+        v = vcat(UInt8[9, 9], bytes, UInt8[7])              # at position 3 of a larger vector
+        @test LK.loadMPZFromCharp(v, 3) == (z, 3 + length(bytes))
+        @test LK.loadMPZFromCharp(bytes, 1) == (z, length(bytes) + 1)
+        b = UInt8[]
+        LK.addMPZToBuffer(b, z)
+        @test LK.loadMPZFromCharp(b, 1) == (z, length(b) + 1)   # write, read
+    end
+    for (q, bytes) in _RBX_MPQ
+        v = vcat(UInt8[9, 9, 9], bytes, UInt8[7, 7])
+        @test LK.loadMPQFromCharp(v, 4) == (q, 4 + length(bytes))
+        b = UInt8[]
+        LK.addMPQToBuffer(b, q)
+        @test LK.loadMPQFromCharp(b, 1) == (q, length(b) + 1)
+    end
+    # the pieces: the four byte big endian signed count, then the magnitude (hand: the C's `load_mpz_size`)
+    @test LK.load_mpz_size(UInt8[0, 0, 0, 9], 1) == (9, 5)
+    @test LK.load_mpz_size(UInt8[255, 255, 255, 247], 1) == (-9, 5)
+end
+
+@testset "pl-rec.c _string_cell_bytes, _string_from_cell_bytes" begin
+    for (s, cell) in (
+        ("abc", UInt8[66, 97, 98, 99]),
+        ("", UInt8[66]),
+        ("é", UInt8[66, 233]),
+        ("€x", UInt8[87, 0, 0, 0, 172, 32, 0, 0, 120, 0, 0, 0]),
+        ("a€", UInt8[87, 0, 0, 0, 97, 0, 0, 0, 172, 32, 0, 0])
+    )
+        @test LK._string_cell_bytes(s) == cell
+        @test LK._string_from_cell_bytes(cell) == s
+    end
+    @test LK.REC_COMPAT(98) && LK.REC_COMPAT(122) && LK.REC_COMPAT(118) && LK.REC_COMPAT(114)
+    @test !LK.REC_COMPAT(97)                                # the word size 32 (REC_32), version 3
+    @test !LK.REC_COMPAT(66)                                # version 2
+    @test !LK.REC_COMPAT(130)                               # version 4
+    @test !LK.REC_COMPAT(0)
+end
+
+@testset "pl-rec.c PL_record_external, compile_external_record: swipl's records" begin
+    T = _RBX
+    ld = _rbx_engine(T)
+    for (label, term, bytes) in _rbx_rows(T)
+        t = _rbx_put(ld, term)
+        rec = LK.PL_record_external(ld, t)
+        @test rec == bytes
+        rec === nothing || @test LK.is_external(rec, length(rec))
+        data = LK._new_record_data(T)
+        @test LK.compile_external_record(ld, t, data)
+        @test LK._external_record_bytes(data) == bytes
+        @test data.simple == (bytes[1] != 98 && bytes[1] != 114)   # the integer-only and atom-only forms
+    end
+    for (label, t, bytes) in _rbx_shared_rows(ld)
+        @test LK.PL_record_external(ld, t) == bytes
+    end
+end
+
+@testset "pl-rec.c compile_external_record: a blob without text" begin
+    T = _RBX
+    ld = _rbx_engine(T)
+    ty = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "recb_blob")
+    wb = first(LK.lookupBlob(ld.atoms, UInt8[1, 2, 3], 3, ty))
+    tb = LK.PL_new_term_ref(ld)
+    ld.slots[tb + 1] = wb
+    # a root blob: false, the error recorded in `info`, nothing raised (upstream: `addAtom` fails, `rec_error` is not called)
+    data = LK._new_record_data(T)
+    @test !LK.compile_external_record(ld, tb, data)
+    @test data.info.error == LK.EFAST_SERIALIZE
+    @test LK.PL_record_external(ld, tb) === nothing
+    # a blob inside g(X, blob): `permission_error(fast_serialize, blob, B)`, the cells of the term restored
+    x = LK.PL_new_term_ref(ld)
+    LK.PL_put_variable(ld, x)
+    g = LK.PL_new_term_ref(ld)
+    gfd = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _rbx_a(T, "g")), 2)
+    LK.PL_cons_functor(ld, g, gfd, x, tb)
+    @test LK.PL_record_external(ld, g) === nothing
+    @test _rbx_formal(ld) == ("permission_error", "fast_serialize")
+    @test LK.PL_is_variable(ld, x)
+    out = lk_answer(ld, g)
+    @test kind(out) === EXPR && nchildren(out) == 3
+    # the same through fast_term_serialized/2
+    a = LK.PL_new_term_refs(ld, 2)
+    LK.PL_put_term(ld, a, g)
+    LK.PL_put_variable(ld, a + 1)
+    @test LK.pl_fast_term_serialized2_va(ld, a, 2, _rbx_ctx(T)) == LK.FFALSE
+    @test _rbx_formal(ld)[1] == "permission_error"
+end
+
+@testset "pl-rec.c fast_term_serialized/2, write direction: the record as a string" begin
+    T = _RBX
+    ld = _rbx_engine(T)
+    for (label, term, bytes) in _rbx_rows(T)
+        a = LK.PL_new_term_refs(ld, 2)
+        LK.putSlotValue!(ld, a + 1, term)                   # A1: the term (term reference a, slot a + 1)
+        LK.PL_put_variable(ld, a + 1)                       # A2: unbound
+        @test LK.pl_fast_term_serialized2_va(ld, a, 2, _rbx_ctx(T)) == LK.FTRUE
+        ans = lk_answer(ld, a + 1)
+        @test lk_value(ans) == String(Char.(bytes))         # one character per byte (ISO Latin-1)
+    end
 end
