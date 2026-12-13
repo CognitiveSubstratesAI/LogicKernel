@@ -183,13 +183,13 @@ const SIO_GETREPOSITION = 8
 
 # PORT: SWI-Stream.h SIO_CLOSE_TRYLOCK
 "`Sgcclose` flag: fail if the stream cannot be locked (SWI-Stream.h)."
-const SIO_CLOSE_TRYLOCK = 0x1
+const SIO_CLOSE_TRYLOCK = 1
 # PORT: SWI-Stream.h SIO_CLOSE_FORCE
 "`Sgcclose` flag: close regardless of the lock (SWI-Stream.h)."
-const SIO_CLOSE_FORCE = 0x2
+const SIO_CLOSE_FORCE = 2
 # PORT: pl-stream.c SIO_CLOSE_GC
 "`S__close` flag: the close is the garbage collector's, an error is not reported (pl-stream.c; internal)."
-const SIO_CLOSE_GC = 0x4
+const SIO_CLOSE_GC = 4
 
 # PORT: SWI-Stream.h IOENC
 "A stream's character encoding (SWI-Stream.h)."
