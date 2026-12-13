@@ -6,7 +6,7 @@
 # tree, krN = the named refusals, "redos" = the node_redos testset.
 # TARGETS (audit D-0238): the code is reached by test_prof_swipl.jl alone (the manifest entries are static analysis, not tests).
 TP = "test/core_lang/test_prof_swipl.jl"
-TARGETS = [TP]
+TARGETS = [TP, "test/core_lang/test_prof1_swipl.jl"]  # the second file holds the reset_profiler rows (TARGETS2 below)
 P = "src/pl-prof.jl"
 MUTANTS = [
     dict(id="PROF1-1 a node's redos leave out its fails (KILL k0)",
