@@ -148,3 +148,20 @@ via lookupBlob text_atom; NUL bytes pass: the length is explicit), atomSymbol/se
 Vector{UInt32}, len) (pl-fli.jl:2822), PL_find_blob_type(atoms, name) -> blob_registration with `.type` (pl-atom.jl:2367). No wrong name found.
 ## Still owed: mutant rows (tools/mutants/QLFB.py) for the second half and the XR reader (none written), the `$qlf_module` row in test_qlf_swipl.jl,
 the `$qlf_sources` oracle probe (dispatcher), and every gate step of QLFB4 above. Daemon status: this agent used none.
+
+# QLFB4-4 piece (edit-only, nothing was run, nothing pushed): commits, owed edits done, mutant rows
+- 89819cfe6 src/pl-qlf.jl + manifest + state (reworded loadInclude comment and error text: "the assert of \$included/4 is a separate piece").
+- 1da3ed667 test_qlfb.jl (the +392 lines, XR_PRED `st.XR.id == 5`, dead `body` and the unused `ent` argument gone, `_qx_code` = `UInt8(c)`, the stale
+  XR_REF comment trimmed) and test_qlf_swipl.jl (`$qlf_module` moved to `real`; a `_ql_call` row on a hand-made module file: good file :ok, a file
+  whose first entry is a source 'F' :fail, a non-QLF file and a missing file :exception; no swipl oracle answer is invented, the comment says the
+  probe is owed).
+- 7e8e6fcd2 tools/mutants/QLFB.py: 52 rows (XR1-XR28, SL1-2, LI1-5, NA1-2, MI1-10, QM1-5), 159 in all; every `old` occurs once in its file (python3 -I
+  over the whole list); QI3/QI4 `old` follow qlfInfo's new text; TARGETS = test_qlfb.jl, test_qlf_swipl.jl, test_qlf2_classa.jl,
+  test_srcfile_qlf_leftrows13.jl.
+- Written, UNCHECKED by any run: fmt, check, the three term types of test_qlfb.jl and test_qlf_swipl.jl, test_type_discipline.jl, the Pkg.test-way
+  run (`tools/pkgtest_way.sh` per changed test file), the mutants push (`mutants/QLFB` at the WIP SHA once the list exists), branch-gate, the term-scan
+  grep, `gate/qlfb` + `mutants/QLFB` at the same SHA: all owed. The `$qlf_sources` and `$qlf_module` swipl probes are owed (dispatcher).
+- Risks a run decides: the checklist under 'Unchecked by any run' above; the rows XR7 (functor id order), XR20/XR21 (ids from 9 on: they survive if no
+  test stores an id >= 8), XR25 (a NUL-text atom: survives if the kernel makes a symbol with the character 0 without raising), MI9, QM1/QM2 may survive and
+  then need a test or an EQUIVALENT note; the `$qlf_module` row assumes that qlfInfo on a body without the trailer returns true for Q_MODULE only.
+- Daemon status: this agent used none.
