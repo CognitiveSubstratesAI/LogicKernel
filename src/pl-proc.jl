@@ -300,8 +300,7 @@ Import the definition `def` into the module `m` with the procedure flags `flags`
 definition yet takes `def`; one that is defined is left, with a warning unless the import is weak; none makes a new procedure.
 """
 function importDefinitionModule(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, def::Definition{T},
-    flags::Int
+    gd::PL_global_data{T}, ld::PL_local_data{T}, m::module_t{T}, def::Definition{T}, flags::Int
 )::Bool where {T}
     key = (def.functor_name, def.arity)
     rc = true
