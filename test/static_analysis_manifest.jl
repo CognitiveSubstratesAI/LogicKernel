@@ -4633,7 +4633,7 @@ _index_entry_points(T) = (
     (LK.qlfVersion, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String}, false),
     (LK.qlfIsCompatible, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String}, false),
     (LK.open_qlf_file, Tuple{LK.PL_local_data{T}, String}, false),
-    (LK.qlfInfo, Tuple{LK.PL_local_data{T}, String, Int, Int, Int, Int, Int, Int, Int}, false),
+    (LK.qlfInfo, Tuple{LK.PL_local_data{T}, String, Int, Int, Int, Int, Int, Int, Int, Int}, false),
     # QLFB: `$qlf_sources` and the path translation it reads the source names through (written against QLF2A's qlf_state{T})
     (
         LK.pushPathTranslation,
@@ -4659,6 +4659,12 @@ _index_entry_points(T) = (
     (LK.getBlob, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (LK.loadXR, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (LK.loadXRc, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
+    # QLFB4-3: the module header of the state file (`$qlf_module`) and the include entries it skips
+    (LK.qlfLoadSource, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
+    (LK.loadInclude, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
+    (LK.qlfLoadIncludes, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
+    (LK._qlf_unify_name_arity, Tuple{LK.PL_local_data{T}, Int, UInt64}, false),
+    (LK.qlfModuleInfo, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
     [
         (f, Tuple{LK.PL_local_data{T}, Int, Int, LK.control_t{T}}, false) for
         f in (
