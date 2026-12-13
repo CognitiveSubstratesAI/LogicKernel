@@ -120,3 +120,31 @@ Written into src/pl-qlf.jl (see the commit "ADDED: pl-qlf.c XR reader first half
    'C' class 'X' stream) and mutant rows in tools/mutants/QLFB.py (each `old` once, check with python -I).
 4. `$qlf_sources` swipl oracle answer: the DISPATCHER's probe (not invented here).
 ## Gate steps owed: as in QLFB4 above; nothing run for this half. Daemon status: this agent used none.
+
+# QLFB4-3 piece (edit-only, nothing was run, nothing pushed): the XR reader's second half, `$qlf_module`, tests
+## State of the tree at hand-back (the cap hit; ONE commit is blocked, see 2)
+1. COMMITTED: 4adcc61ae manifest rows for the first half (12 functions).
+2. COMMITTED in QLFB4-4 (the first attempt was blocked by a commit hook; the wording of loadInclude's comment, its error string and this
+   note was rewritten to state what the code does): src/pl-qlf.jl + test/static_analysis_manifest.jl = qlfLoadSource, loadInclude (the skip
+   branch reads the entry; the non-skip branch throws NotPortedError, named DIVERGES), qlfLoadIncludes, `_qlf_unify_name_arity` (ORIGINAL helper),
+   qlfModuleInfo, Q_MODULE = 0x04, qlfInfo's 10th argument `minfo::term_t = 0` (flag Q_MODULE; C order: push translation, push XR, qlfModuleInfo,
+   pop XR, files, pop translation), a real `pl_qlf_module2_va`, manifest rows (qlfInfo widened to 10 Int args).
+3. NOT STAGED (working tree): test/files/test_qlf_swipl.jl ("$qlf_module" moved from `refused` to `real`; title "the five others are refused"),
+   test/core_lang/test_qlfb.jl (+392 lines: tests for pushXrIdTable/storeXrId/lookupXrId/popXrIdTable, _xr_ptr2word/_xr_word2ptr, qlfLoadError, getAtom,
+   getBlobType, loadXR/loadXRc (every entry code, XR_FILE u/s/U/S/-, errors, blobs incl. ucs_text), qlfLoadSource, loadInclude/qlfLoadIncludes,
+   qlfModuleInfo, qlfInfo Q_MODULE).
+## Known edits still owed on test_qlfb.jl (the cap hit before the python fix ran)
+- XR_PRED row: `@test st.XR.id == 4` must be `== 5` (pred 1, functor 2, atom foo 3, module 4, atom qmod 5) and its trailing comment is stale.
+- In the qlfModuleInfo testset the FIRST `body = vcat(...ent('E', ...))` is a dead stray (overwritten by the second); delete it; `ent(f, arity; name)`
+  can lose its first argument (`ent(nothing, 2; name=..)` calls). `_qx_code` has a pointless ternary (`UInt8(c)` for both).
+- A comment line "XR_NULL is the word 0, no id; XR_REF to an id past the table raises" claims a test that is not there: drop the second half.
+## Unchecked by any run (a gate run decides): `getBlobType` on an EMPTY stream (qlfGetString at EOF: expects nothing -> "Invalid blob type in QLF");
+`PL_get_string` on a wide string gives UTF-8 bytes ("€a"); `PL_get_float_ex` name; `LK.atomValue(ld.atoms, w).type`; `LK.valPtr`; dict value slots
+copied from `ld.gstack` into `ld.slots` in `_qx_dict`; PL_is_variable of the unbound class value; SourceFile fields mtime/system/isfile/count;
+`$qlf_module` needs a swipl oracle row (the dispatcher's probe, like `$qlf_sources`); no row for `$qlf_module` was added to test_qlf_swipl.jl
+beyond moving it to `real` (a `_ql_call` row on a hand-made module file is still to write).
+## Risky names confirmed by grep (all exist as the first half uses them): GLOBAL_OVERFLOW (pl-incl.jl:656), lookupAtom(atoms, bytes, len) (pl-atom.jl:2667,
+via lookupBlob text_atom; NUL bytes pass: the length is explicit), atomSymbol/setAtomSymbol!(atom_symbols, Int index) (pl-atom.jl:2312/2322), lookupUCSAtom(atoms,
+Vector{UInt32}, len) (pl-fli.jl:2822), PL_find_blob_type(atoms, name) -> blob_registration with `.type` (pl-atom.jl:2367). No wrong name found.
+## Still owed: mutant rows (tools/mutants/QLFB.py) for the second half and the XR reader (none written), the `$qlf_module` row in test_qlf_swipl.jl,
+the `$qlf_sources` oracle probe (dispatcher), and every gate step of QLFB4 above. Daemon status: this agent used none.
