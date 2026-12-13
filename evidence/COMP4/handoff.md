@@ -159,3 +159,26 @@ Unverified (nothing ran): the whole file; `PL_strip_module(gd, ld, A2, 0, A2)` w
 Left: the mutant list and TARGETS (mutants: UNIT_CLAUSE not set on I_EXITFACT; `pv[]` not raised for CA1_VAR; the retract of the replaced clause dropped; line/source not copied;
 procedure operand not added to the table); the static-predicate permission row (needs the loader to make a static predicate); `warm.sh check`, per-file runs, gate.
 Dispatcher: this piece used no daemon.
+
+## COMP4e DONE (2026-12-13, edit-only: no julia, no test, no push was run)
+
+Committed (wip/comp4): 3f130eebd `ADDED: tools/mutants/COMP4.py` (87 rows, 327 lines). Checked with python3 -I only: every `old` occurs exactly once in
+src/pl-comp.jl, ids unique (first word), `python3 -I tools/mutate_ci.py plan tools/mutants/COMP4.py` exits 0 (count=87, <= 256).
+TARGETS (D-0238), 4 files: test_comp4_break_swipl.jl, test_comp4_vmassert_swipl.jl, test_comp3_swipl.jl (reads `PL_predicates_from_comp`, `not_breakable`),
+test_boot_image_swipl.jl (counts the foreign rows `PL_predicates_from_comp` registers). test_nth_clause_swipl.jl was grepped and dropped (no hit).
+Rows: _lookup_break 2, setBreak 9 + matching_unify_break 3, free_break_symbol 1, cleanupBreakPoints 2, clearBreak 9, clearBreakPointsClause 7,
+replacedBreak(Unlocked) 4, `$break_at` 11, `$current_break` 7, registration rows 3, _vm_lookup_vmi/_vm_atomic 2, vm_compile_instruction 17, vm_compile 2, pl_vm_assert3_va 8.
+EQUIVALENT (declared, must survive): COMP4-CB4 (clearBreak reads matching_unify_break's instruction from bp.saved_instruction instead of the word at the offset),
+COMP4-CB5 (clearBreak's restore write `clause.codes[offset + 1] = bp.saved_instruction`), COMP4-P4 (clearBreakPointsClause's `bp.clause === clause`, redundant with
+`_lookup_break`), COMP4-R2 (replacedBreakUnlocked's `return bp.saved_instruction` against `return c`). CB4, CB5, R2 all rest on the DIVERGES note: setBreak never writes D_BREAK.
+RISK OF THE BATTERY (read, not run): 
+- test_boot_image_swipl.jl: `_BI_KERNEL_MISSING_FOREIGN = 131` (line 285) was NOT moved for the three rows COMP4 registers (`$vm_assert/3`, `$break_at/3`, `$current_break/2`);
+  if swipl's boot .out lists them as foreign rows of `system` the pin is 128 and the baseline is red until the gate measures it (D-0083: a count of a registration table).
+- rows that kill by an exception rather than a failed `@test` (COMP4-S9 offset+1 on the last offset, K1 `>` with offset == size): fine for the verdict, they are a BoundsError in the run.
+- COMP4-P6 / VA5 / VA6 and the event rows K4-K7, K10, K11 rest on c08's listener rows (the whole Prolog path), which nothing has run yet.
+SURVIVORS BY DESIGN: none listed as a row. The GAPS of the tests (a row would survive, so it is NOT in the list; each is in the file header): `_vm_atomic`'s number arm;
+`Output_a!(ci, VAROFFSET(vn))` (no test reads the operand word); the CA1_CHP exclusion of the pv raise and prolog_vars vs variables (equal in every row); the CA1_INTEGER/WORD/FLOAT/MPZ/MPQ/STRING
+success arms, CA1_FUNC, CA1_MODULE, CA1_AFUNC and the B_UNIFY_FC/VC, B_EQ_VC, B_NEQ_VC arm; the copy of source_no/owner_no; the RETRACTNOBREAK event in clearBreakPointsClause;
+replacedBreakUnlocked's `bp.clause.codes === PC.codes` guard (needs `replacedBreak(gd, Code(cu, 3))` with ca's offset 2 set); `PL_discard_foreign_frame` in `$current_break`.
+Loop-condition mutants (matching_unify_break's `stepPC`, `$current_break`'s `-1` resume) are left out as hang risks.
+Dispatcher: no daemon was used by this piece (edit-only). Gate steps still owed: fmt, check, both test files x3 term types, test_type_discipline, pkgtest_way, push `mutants/COMP4` at the gate SHA.
