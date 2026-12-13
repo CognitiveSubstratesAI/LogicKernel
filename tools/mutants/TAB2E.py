@@ -143,8 +143,9 @@ MUTANTS = [
          file=SRC, targets=DEP,
          old="    for i in 1:4                                        # Continuation, TargetSkeleton, TargetWL, Delays\n        unify_arg_term(",
          new="    for i in 1:3                                        # Continuation, TargetSkeleton, TargetWL, Delays\n        unify_arg_term("),
-    dict(id='TAB2E-U6 unify_dependency ignores a failing source skeleton argument (KILL TW)',
+    dict(id='TAB2E-U6 (equivalent) unify_dependency ignores a failing source skeleton argument (te05b pins the failure path, cannot tell this apart)',
          file=SRC, targets=DEP,
+         equivalent='unify_arg_term(ld, srcskel, dependency, 1, a) can fail only through `_PL_get_arg` (srcskel is a fresh variable: its unify cannot fail), and `_PL_get_arg` (src/pl-fli.jl, `_PL_get_arg`) fails only when `dependency` is not a compound, whatever the index; the first loop call `unify_arg_term(ld, a0 + 1, dependency, 2, a) || return false` then fails the same way, before any binding of a0 or any use of wl/answer, so result and state are identical to the original. Reached 239 times by the worklist files because the success path runs every time; the failure path is pinned by te05b (non-compound dependency: false, A0..A0+4 unbound) but no input separates the mutant from the original',
          old="unify_arg_term(ld, srcskel, dependency, 1, a) || return false",
          new="unify_arg_term(ld, srcskel, dependency, 1, a) || true"),
     # ---- collect_orphan_dynamic_table ----

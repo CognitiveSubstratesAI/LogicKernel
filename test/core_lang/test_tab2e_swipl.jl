@@ -159,6 +159,21 @@ end
     @test LK.PL_is_variable(ld, a6)
 end
 
+@testset "te05b: unify_dependency fails on a dependency that is no compound and binds none of A0..A0+4 (pl-tabling.c:5482-5540)" begin
+    gd = LK.PL_global_data{_TE}()
+    ld = LK.PL_local_data{_TE}(gd)
+    wl = LK.tbl_worklist{_TE}()
+    a0 = LK.PL_new_term_refs(ld, 5)
+    n = LK.PL_new_term_refs(ld, 1)
+    LK.putSlotValue!(ld, n + 1, lk_gnd(_TE, 3), LK.PutVarMap())
+    for (answer, unified) in ((0, false), (0, true), (5, false), (5, true))
+        @test !LK.unify_dependency(ld, a0, n, wl, answer, unified)
+        for i in 0:4
+            @test LK.PL_is_variable(ld, a0 + i)
+        end
+    end
+end
+
 # ---- collect_orphan_dynamic_table (pl-tabling.c:4584-4594) ----
 # the program of test_tab2c_swipl.jl: private incremental tables `ti_p/1` over `ti_r/1`
 const _TE_PROGRAM = raw"""
