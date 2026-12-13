@@ -1077,6 +1077,10 @@ function _manifest_index(T)
         (LK.pl_sig_unblock0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.thread_wait_signal, Tuple{LD}, false),
         (LK.pl_thread_sigwait1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.destroy_thread_message_queue!, Tuple{LK.message_queue{T}}, false),
+        (LK.free_qstate, Tuple{Int}, false),
+        (LK.pl_thread_local_clause_count3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_thread_local_predicate_size3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # clause/2 (src/pl-comp.jl)
         (LK.pl_clause!, Tuple{GD, LD, D, Int, SNK}, false),
         (LK._head_argv, Tuple{LD, D, Int}, false),
