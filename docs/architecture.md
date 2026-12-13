@@ -1290,6 +1290,7 @@ graph LR
     pl_comp --> pl_setup
     pl_comp --> pl_proc
     pl_comp --> pl_srcfile
+    pl_comp --> pl_supervisor
     pl_comp --> pl_init
     pl_comp --> pl_gvar
     pl_comp --> pl_tabling
