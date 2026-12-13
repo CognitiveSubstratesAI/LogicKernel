@@ -8,6 +8,7 @@ compile/test_body_code_swipl.jl	141.8
 compile/test_call_operands.jl	9.2
 compile/test_compiler_warnings_swipl.jl	20.8
 compile/test_decompile.jl	45.9
+compile/test_foratoms.jl	12.0
 compile/test_head_code_swipl.jl	12.4
 compile/test_portable_smallint_swipl.jl	6.6
 core_lang/test_acyclic_cells.jl	5.9
