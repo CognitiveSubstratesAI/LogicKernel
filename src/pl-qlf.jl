@@ -2991,6 +2991,44 @@ function push_rlabel(state::vm_rlabel_state, id::UInt32, offset::Int)::Nothing
     return nothing
 end
 
+# PORT: pl-qlf.c resolve_rlabel
+# (pl-qlf.c:1360-1405)
+# DIVERGES: `base` is the clause's `Vector{code}` (1-based; the offsets of `vm_rlabel` stay upstream's 0-based entry counts, so the code at offset `o`
+# is `base[o + 1]`); `stepPC` is `1 + codeTable(op).arguments` (every kernel instruction has fixed operand words), so the jump written is a distance in
+# the KERNEL's words; the `clause` argument (the debug message's) and the DEBUG output are dropped; `top`/`bottom` are indexes in the vector, `memmove`
+# of the tail is `append!` of its copy. An entry the loop resolves stays in the buffer unless a larger id lies below it (upstream's loop does not
+# shrink the buffer when it ends without one): kept as is.
+"Patch every jump waiting for the label `id` with the distance from the end of its instruction to the current instruction start `state.soi` (pl-qlf.c)."
+function resolve_rlabel(state::vm_rlabel_state, id::UInt32, base::Vector{code})::Nothing
+    buf = state.buf
+    copy = 0                                        # size_t copy = 0
+    t = length(buf)                                 # --top
+
+    while t >= 1                                    # top >= bottom
+        e = buf[t]
+        if e.id < id
+            copy += 1
+        elseif e.id == id
+            pc = e.soi + 1 + codeTable(base[e.soi + 1]).arguments       # pc = stepPC(&base[top->soi])
+            @assert base[e.offset + 1] == code(id)
+            jmp = state.soi - pc                    # &base[state->soi] - pc
+            base[e.offset + 1] = reinterpret(code, Int64(jmp))
+        else                                        # top->id > id
+            if copy > 0
+                moved = buf[(end - copy + 1):end]   # memmove(top, cptop - copy, cpsize)
+                resize!(buf, t)
+                append!(buf, moved)
+            else
+                resize!(buf, t)                     # state->buf.top = top
+            end
+            break
+        end
+        t -= 1
+    end
+
+    return nothing
+end
+
 # PORT: pl-qlf.c init_wlabels
 # (pl-qlf.c:2762-2768)
 "Start collecting the labels of a clause being saved: none, the current one at no address, ids from 1 (pl-qlf.c)."

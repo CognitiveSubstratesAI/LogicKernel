@@ -1418,3 +1418,62 @@ end
     @test all(LK._pin_refused, (:T_ATOM, :T_TRY_ATOM, :T_FUNCTOR, :T_DELAY, :T_CHECKWAKEUP, :S_CALLWRAPPER, :S_TABLED))
     @test !any(LK._pin_refused, (:S_TRIE_GEN, :S_TRUSTME, :H_ATOM, :I_CALL, :B_THROW))
 end
+
+# QLFB6b — resolve_rlabel (pl-qlf.c:1360-1405). Offsets are the C's 0-based entry counts; the value written is `&base[state->soi] - stepPC(&base[top->soi])`,
+# stepPC being 1 + the instruction's operand words in the kernel's table (C_JMP 1, C_IFTHENELSE 2).
+@testset "resolve_rlabel (pl-qlf.c:1360): the distance from the end of the jumping instruction to the label, the buffer after" begin
+    c(x) = LK.code(x)
+    mk(ids_soi_off) = begin
+        st = LK.vm_rlabel_state()
+        for (id, soi, off) in ids_soi_off
+            st.soi = soi
+            LK.push_rlabel(st, UInt32(id), off)
+        end
+        st
+    end
+    # one jump: [C_JMP 5 I_NOP | label here at 3]: the instruction ends at 2, the label is at 3: 1
+    st = mk([(5, 0, 1)])
+    base = LK.code[LK.C_JMP, c(5), LK.I_NOP, LK.I_NOP]
+    st.soi = 3
+    LK.resolve_rlabel(st, UInt32(5), base)
+    @test base[2] == c(1) && base[1] == LK.C_JMP && base[3] == LK.I_NOP
+    @test [e.id for e in st.buf] == [5]                     # no larger id below it: the loop ends without shrinking the buffer
+    # a two-operand instruction ends one word later: [C_IFTHENELSE chp 6 NOP NOP | label at 4]: end 3, distance 1; the chp operand is untouched
+    st = mk([(6, 0, 2)])
+    base = LK.code[LK.C_IFTHENELSE, c(9), c(6), LK.I_NOP, LK.I_NOP]
+    st.soi = 4
+    LK.resolve_rlabel(st, UInt32(6), base)
+    @test base[3] == c(1) && base[2] == c(9)
+    # two jumps to one label, a distance each
+    st = mk([(5, 0, 1), (5, 2, 3)])
+    base = LK.code[LK.C_JMP, c(5), LK.C_JMP, c(5), LK.I_NOP, LK.I_NOP]
+    st.soi = 5
+    LK.resolve_rlabel(st, UInt32(5), base)
+    @test base[2] == c(3) && base[4] == c(1)
+    # a label no jump waits for changes nothing
+    st = mk([(5, 0, 1)])
+    base = LK.code[LK.C_JMP, c(5), LK.I_NOP]
+    st.soi = 2
+    LK.resolve_rlabel(st, UInt32(4), base)
+    @test base[2] == c(5) && [e.id for e in st.buf] == [5]
+    # the buffer is in descending order of ids (the top is the smallest); resolving the middle one drops it and keeps larger below, smaller after
+    st = mk([(7, 0, 1), (5, 2, 3), (2, 4, 5)])
+    @test [e.id for e in st.buf] == [7, 5, 2]
+    base = LK.code[LK.C_JMP, c(7), LK.C_JMP, c(5), LK.C_JMP, c(2), LK.I_NOP]
+    st.soi = 6
+    LK.resolve_rlabel(st, UInt32(5), base)
+    @test base[4] == c(2) && base[2] == c(7) && base[6] == c(2)
+    @test [e.id for e in st.buf] == [7, 2]
+    # nothing larger below it: upstream's loop ends without shrinking the buffer, the resolved entry stays (bug for bug)
+    st = mk([(5, 0, 1), (3, 2, 3)])
+    base = LK.code[LK.C_JMP, c(5), LK.C_JMP, c(3), LK.I_NOP]
+    st.soi = 4
+    LK.resolve_rlabel(st, UInt32(5), base)
+    @test base[2] == c(2) && base[4] == c(3) && [e.id for e in st.buf] == [5, 3]
+    # the entry that is the largest of those left goes with the larger-below rule
+    st = mk([(5, 0, 1), (3, 2, 3)])
+    base = LK.code[LK.C_JMP, c(5), LK.C_JMP, c(3), LK.I_NOP]
+    st.soi = 4
+    LK.resolve_rlabel(st, UInt32(3), base)
+    @test base[4] == c(0) && base[2] == c(5) && [e.id for e in st.buf] == [5]
+end
