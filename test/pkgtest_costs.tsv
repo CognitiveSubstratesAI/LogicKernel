@@ -232,6 +232,7 @@ core_lang/test_thr_a20_swipl.jl	3.0
 core_lang/test_thr_a22_swipl.jl	3.0
 core_lang/test_thra23_swipl.jl	3.0
 core_lang/test_thra24_swipl.jl	3.0
+core_lang/test_thra26_swipl.jl	3.0
 core_lang/test_thr_a3_class_a_swipl.jl	2.0
 core_lang/test_thr_a7_class_a_swipl.jl	2.0
 core_lang/test_thr_a9_swipl.jl	2.0
