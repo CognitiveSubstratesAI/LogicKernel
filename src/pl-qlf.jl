@@ -4302,3 +4302,90 @@ function qlfSaveSource(state::wic_state{T}, f::SourceFile{T})::Bool where {T}
 
     return true
 end
+
+# ── the parts of a state file being written (QLFB8c; pl-qlf.c:4011-4098) ──────────────────────────────────────────────────────────────
+
+# PORT: pl-qlf.c qlfStartModule
+# (pl-qlf.c:4013-4055)
+# DIVERGES: `GET_LD` is the argument `ld`; the module's name and class are atom words (`m.atom`, `m.class`); its file is the database's source file at the
+# index `m.file` (0: NULL, `indexToSourceFile`); its supers are indexes in the module table; the public table is walked in the order the predicates were
+# made public (`m.public_order`), where upstream's `FOR_TABLE` follows its hash order, so the `E` records may differ in order from swipl's (a state file
+# loads the same: `loadModuleProperties` reads them as a set); a key no longer in `m.public_` is left out; each functor is looked up by the predicate's
+# name and arity (`lookupFunctorDef`). The `DEBUG` lines are dropped.
+"Start a module in the state file: `Q`, `M`, the name, its source file and line (or `-`), its class, its supers and the functors it exports, then `X` (pl-qlf.c)."
+function qlfStartModule(ld::PL_local_data{T}, state::wic_state{T}, m::module_t{T})::Bool where {T}
+    gd = _query_gd(ld)
+    fd = state.wicFd::IOSTREAM
+
+    closePredicateWic(state)
+    Sputc(Int('Q'), fd)
+    Sputc(Int('M'), fd)
+    saveXR(ld, state, _atom_word!(ld, m.atom))
+
+    f = m.file == 0 ? nothing : indexToSourceFile(gd, m.file)
+    if f !== nothing
+        qlfSaveSource(state, f)
+        qlfPutInt64(Int64(m.line_no), fd)
+    else
+        Sputc(Int('-'), fd)
+    end
+
+    Sputc(Int('C'), fd)
+    saveXR(ld, state, _atom_word!(ld, m.class))
+    for s in m.supers
+        Sputc(Int('S'), fd)
+        saveXR(ld, state, _atom_word!(ld, gd.modules[s].atom))
+    end
+
+    for key in m.public_order
+        proc = get(m.public_, key, nothing)
+        proc === nothing && continue
+        def = proc.definition
+
+        Sputc(Int('E'), fd)
+        saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity))
+    end
+
+    Sputc(Int('X'), fd)
+
+    return true
+end
+
+# PORT: pl-qlf.c qlfStartSubModule
+# (pl-qlf.c:4057-4067)
+# DIVERGES: `GET_LD` is the argument `ld`.
+"Start a sub-module part in the state file: `M` and the module's name (pl-qlf.c)."
+function qlfStartSubModule(ld::PL_local_data{T}, state::wic_state{T}, m::module_t{T})::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+
+    closePredicateWic(state)
+    Sputc(Int('M'), fd)
+    saveXR(ld, state, _atom_word!(ld, m.atom))
+
+    return true
+end
+
+# PORT: pl-qlf.c qlfStartFile
+# (pl-qlf.c:4069-4079)
+"Start the part of the source file `f` in the state file: `Q` and the source entry (pl-qlf.c)."
+function qlfStartFile(state::wic_state{T}, f::SourceFile{T})::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+
+    closePredicateWic(state)
+    Sputc(Int('Q'), fd)
+    qlfSaveSource(state, f)
+
+    return true
+end
+
+# PORT: pl-qlf.c qlfEndPart
+# (pl-qlf.c:4081-4090)
+"End the current part of the state file: close the open predicate and write `X` (pl-qlf.c)."
+function qlfEndPart(state::wic_state)::Bool
+    fd = state.wicFd::IOSTREAM
+
+    closePredicateWic(state)
+    Sputc(Int('X'), fd)
+
+    return true
+end
