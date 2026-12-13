@@ -97,6 +97,7 @@ core_lang/test_variant_swipl.jl	7.5
 core_lang/test_vmiplan1_swipl.jl	3.0
 core_lang/test_vmiplan2_swipl.jl	2.0
 core_lang/test_walks_cells.jl	10.2
+core_lang/test_wamgap1_swipl.jl	3.0
 core_lang/test_words.jl	0.8
 core_lang/test_write_cells.jl	7.8
 core_lang/test_zero_exports.jl	4.3

@@ -374,7 +374,7 @@ end
 # `handles_unwind(qid, PL_Q_EXCEPT_THREAD_EXIT)` -> false; EXCEPT_HALT and (`handles_unwind(qid, PL_Q_EXCEPT_HALT)` or `GD->halt.cleaning != CLN_NORMAL`)
 # -> false; else `printMessage(ATOM_error, unhandled_exception(ex))`. `handles_unwind` walks the query and its parents (qid 0: the running one).
 # The message is read through the `user:message_hook/3` collector of test/term_under_test.jl (an `error` message is recorded, not printed).
-"Run `print_unhandled_exception` on `ball`: with no query (`chain` empty), or inside the queries opened with the flags of `chain`, innermost named (or qid 0 with `zero`)."
+"Run `print_unhandled_exception` on `ball`: with no query (`chain` empty), or inside the queries opened with the flags of `chain`, innermost named (or qid 0 with `running`)."
 function _wp_run(
     db::_RDB, ball::_R, chain::Vector{UInt32}=UInt32[]; running::Bool=false
 )
