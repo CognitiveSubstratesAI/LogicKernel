@@ -298,6 +298,9 @@ const SPY_ME = FLAG64(26)
 # PORT: pl-incl.h P_VOLATILE
 "Predicate flag: clauses are not saved (pl-incl.h)."
 const P_VOLATILE = FLAG64(13)
+# PORT: pl-incl.h P_WAITED_FOR
+"Predicate flag: a thread waits for a change of this predicate, `thread_wait/2` (pl-incl.h)."
+const P_WAITED_FOR = FLAG64(30)
 # PORT: pl-incl.h P_NOPROFILE
 "Predicate flag: profile children, not me (pl-incl.h)."
 const P_NOPROFILE = FLAG64(19)
@@ -1000,6 +1003,31 @@ definition{T}(
     module_, shared, nothing, nothing
 )
 
+# PORT: pl-thread.h thread_dcell
+# DIVERGES (representation only; THR-A26): `ld` is held as the `AbstractLocalData` of the thread (`PL_local_data` is defined after this file; the readers
+# assert the type); `next` and `prev` are references, `nothing` for NULL. The cell is a mutable record, as upstream's malloc'd one.
+"A cell of the doubly linked list of the threads waiting on a module (pl-thread.h `struct thread_dcell`)."
+mutable struct thread_dcell
+    ld::AbstractLocalData                               # The thread
+    next::Union{Nothing, thread_dcell}                  # next in chain
+    prev::Union{Nothing, thread_dcell}                  # previous in chain
+end
+
+# PORT: pl-thread.h thread_wait_area
+# DIVERGES (THR-A26): the synchronisation fold of src/pl-thread.jl: `mutex` is a `ReentrantLock` (upstream: a `simpleMutex`) and `cond` a
+# `Threads.Condition` over that same lock (upstream: a `pthread_cond_t` that is waited on with `mutex`). The head and tail are `nothing` for NULL.
+"The data a module keeps for the threads waiting on it, `thread_wait/2` and `thread_update/2` (pl-thread.h `struct thread_wait_area`)."
+mutable struct thread_wait_area
+    const mutex::ReentrantLock                          # mutex
+    const cond::Threads.Condition                       # cond (over `mutex`)
+    w_head::Union{Nothing, thread_dcell}                # waiting thread head
+    w_tail::Union{Nothing, thread_dcell}                # waiting thread tail
+end
+function thread_wait_area()
+    m = ReentrantLock()
+    return thread_wait_area(m, Threads.Condition(m), nothing, nothing)
+end
+
 # PORT: pl-incl.h module as module_t
 # DIVERGES: a MUTABLE struct with upstream's fields (MOD1; audit D-0149, MQ1: `set_module/1`,
 # `add_import_module/3` and the flags of `set_prolog_flag/2` write a module after it is made). Per field:
@@ -1017,8 +1045,10 @@ definition{T}(
 # src/pl-op.jl); it is created with the module, where upstream allocates it at the first `op/3`;
 # `code_data` (no upstream field) is the database's shared supervisors, which a new procedure starts with
 # (`SUPERVISOR(virgin)`). `line_no` is an `Int` (upstream: `unsigned int`).
-# NOT PORTED: `lingering` (a replaced definition is left to Julia's garbage collector), `mutex` and `wait`
-# (no threads), `hook` (`O_PROLOG_HOOK`). `code_size` is not kept up to date as clauses come and go (that is
+# Since THR-A26: `wait` (`module->wait`, the `thread_wait_area`, `nothing` until `thread_wait/2` or `thread_update/2` makes it). DIVERGES: it is
+# made by a check-and-set under `L_MISC` (`ensure_wait_area_module`), where upstream compare-and-swaps it.
+# NOT PORTED: `lingering` (a replaced definition is left to Julia's garbage collector), `mutex`
+# (no module lock), `hook` (`O_PROLOG_HOOK`). `code_size` is not kept up to date as clauses come and go (that is
 # the hot path of assert and retract, bench H1): `\$module_property/2` computes the kernel's own count
 # (src/pl-modul.jl `sizeof_module`), and `code_limit` stays 0 (`set_module(program_space(N))` refuses
 # N > 0: D-0149 MQ3). Named `module_t` (SWI-Prolog.h's own name for a module): `module` is a Julia keyword
@@ -1044,7 +1074,16 @@ mutable struct module_t{T}
     references::Int                                             # see acquireModule()
     last_modified::gen_t                                        # Generation I was last modified
     const code_data::PL_code_data                               # the database's shared supervisors
+    wait::Union{Nothing, thread_wait_area}                      # Manage waiting threads (THR-A26)
 end
+# DIVERGES (no upstream function): `wait` is NULL in a new module, as upstream's memset: the constructors name every other field.
+module_t{T}(
+    name, atom, index, class, file, procedures, public_, public_order, operators, supers,
+    code_size, code_limit, level, line_no, flags, var_prefix, references, last_modified, code_data
+) where {T} = module_t{T}(
+    name, atom, index, class, file, procedures, public_, public_order, operators, supers,
+    code_size, code_limit, level, line_no, flags, var_prefix, references, last_modified, code_data, nothing
+)
 
 # PORT: pl-global.h modules as module_table
 # DIVERGES: upstream's `GD->tables.modules` (a hash table by name, made by pl-modul.c `initModules`) is a
@@ -1181,6 +1220,9 @@ const O_RATIONAL_SYNTAX = RAT_COMPAT
 # PORT: pl-incl.h M_DESTROYED
 "Module flag: the module was destroyed (`'\$destroy_module'/1`); its name left the table (pl-incl.h)."
 const M_DESTROYED = UInt32(0x00010000)
+# PORT: pl-incl.h M_WAITED_FOR
+"Module flag: a thread waits on this module, `thread_wait/2` (pl-incl.h)."
+const M_WAITED_FOR = UInt32(0x00020000)
 # PORT: pl-incl.h M_RDSTRING_TERM
 "Read flag: read/1 and friends demand a term (pl-incl.h)."
 const M_RDSTRING_TERM = UInt32(0x00040000)
@@ -1224,6 +1266,49 @@ const ClauseIndex{T} = clause_index{ClauseRef{T}}
 # PORT: pl-incl.h Definition
 "A predicate of terms `T` (pl-incl.h `Definition`)."
 const Definition{T} = definition{T}
+
+# ── thread_wait/2 and thread_update/2: the per-thread data (THR-A26; the code is src/pl-thread.jl) ─────────────────────────────
+# PORT: pl-thread.h twf_type
+"What a wait channel listens on (pl-thread.h `twf_type`): any change, a module, a predicate."
+@enum twf_type::Int8 begin
+    TWF_DB = 0
+    TWF_MODULE = 1
+    TWF_PREDICATE = 2
+end
+
+# PORT: pl-thread.h thread_wait_channel
+# DIVERGES (representation only): `obj` is the union of upstream's `any`, `module` and `predicate` as a Julia union (`nothing`: NULL); `signalled` is a
+# `Bool` (upstream: `int`), `flags` a `UInt32` of the `TWF_*` bits, `generation` a `gen_t`. A channel is a MUTABLE record because
+# `signal_waiting_thread` sets `signalled` in the buffer's copy; `add_wch` stores a copy, as `addBuffer` does.
+"One thing a thread waits for, `thread_wait/2` (pl-thread.h `struct thread_wait_channel`): its type, flags, the generation seen and the module or predicate."
+mutable struct thread_wait_channel{T}
+    type::twf_type                                      # TWF_*
+    signalled::Bool                                     # Is signalled
+    flags::UInt32                                       # TWF_ASSERT/RETRACT
+    generation::gen_t                                   # Overall generation
+    obj::Union{Nothing, module_t{T}, definition{T}}     # Module or Definition (obj.any)
+end
+# ORIGINAL: the zeroed struct `= {0}` of upstream's declarations.
+thread_wait_channel{T}() where {T} = thread_wait_channel{T}(TWF_DB, false, UInt32(0), gen_t(0), nothing)
+
+# PORT: pl-thread.c module_cell
+# (pl-thread.c:6660-6664 at the pin; the type is here because `thread_wait_for.updating` holds it)
+"A cell of the chain of the modules `thread_update/2` is updating in one thread (pl-thread.c `struct module_cell`)."
+mutable struct module_cell{T}
+    module_::module_t{T}                                # module (`module` is a Julia keyword)
+    prev::Union{Nothing, module_cell{T}}                # prev
+end
+
+# PORT: pl-thread.h thread_wait_for
+# DIVERGES (representation only): `channels` is a `Vector` where upstream has a `buffer` of channels (`discardBuffer`, `emptyBuffer` are `empty!`).
+"The data one thread keeps for `thread_wait/2` and `thread_update/2` (pl-thread.h `struct thread_wait_for`): its channels, its cell in a wait area and the modules it updates."
+mutable struct thread_wait_for{T}
+    channels::Vector{thread_wait_channel{T}}            # channels we listen on
+    signalled::Bool                                     # are we signalled?
+    registered::Union{Nothing, thread_dcell}            # cell in thread_wait_area
+    updating::Union{Nothing, module_cell{T}}            # thread_update/2 modules
+end
+thread_wait_for{T}() where {T} = thread_wait_for{T}(thread_wait_channel{T}[], false, nothing, nothing)
 
 # ── transactions: the data (TX1a; the code is src/pl-transaction.jl) ────────────────────────────
 # PORT: pl-transaction.h TR_TRANSACTION

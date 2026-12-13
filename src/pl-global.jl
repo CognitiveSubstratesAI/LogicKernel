@@ -848,6 +848,8 @@ end
 # fields are written by the owner and read by the thread that alerts it, under L_ALERT as upstream's.
 # `thread_sig` (pl-thread.c:3624-3630) is defined here because the local data holds its queue.
 # Since THR-T4: `thread_messages` (`LD->thread.messages`, pl-global.h), appended last: `nothing` until a thread's own queue is made (thread create, R5).
+# Since THR-A26: `thread_waiting_for` (`LD->thread.waiting_for`, pl-global.h:882, a `thread_wait_for`: `nothing` until `thread_wait/2` or `thread_update/2`
+# makes it, `ensure_waiting_for`), appended last.
 # Since THR-T2: `thread_info` (`LD->thread.info`, pl-global.h:872), appended last, and `PL_global_data.thread` (`GD->thread`, the thread table,
 # `thread_state`, src/pl-incl.jl). A new local data names the main thread's record, `gd.thread.infos[1]`, which `initPrologThreads!`
 # makes with the database; `alloc_thread` (src/pl-thread.jl) makes a record and a local data of its own. DIVERGES: every local data
@@ -1034,6 +1036,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     thread_sig_tail::Union{Nothing, thread_sig{T}}              # thread.sig_tail: the last queued thread signal (THR-T1)
     thread_info::PL_thread_info{T}                              # thread.info: the record of the thread this local data belongs to (main thread's until a thread is made; THR-T2)
     thread_messages::Union{Nothing, AbstractMessageQueue}       # thread.messages: the thread's own queue (nothing until a thread's queue is made: R5; THR-T4)
+    thread_waiting_for::Union{Nothing, thread_wait_for{T}}      # thread.waiting_for: the thread_wait/2 data (nothing until made: `ensure_waiting_for`; THR-A26)
 end
 function PL_local_data{T}(gd::PL_global_data{T}) where {T}
     ld = _bare_local_data(gd)
@@ -1176,7 +1179,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         nothing,                                # thread.sig_head: no queued signal (THR-T1)
         nothing,                                # thread.sig_tail (THR-T1)
         gd.thread.infos[1]::PL_thread_info{T},  # thread.info: the main thread's record (`initPrologThreads!`, made with the database; THR-T2)
-        nothing                                 # thread.messages: none yet (THR-T4: `get_message_queue_unlocked` reads it; the creators are R5's)
+        nothing,                                # thread.messages: none yet (THR-T4: `get_message_queue_unlocked` reads it; the creators are R5's)
+        nothing                                 # thread.waiting_for: none yet (THR-A26: `ensure_waiting_for` makes it)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
     emptyStacks!(ld)
