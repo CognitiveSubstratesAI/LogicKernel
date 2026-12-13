@@ -137,3 +137,19 @@ end
     b = LK.PL_blob_t(LK.PL_BLOB_TEXT, "sg5")
     @test b.flags == LK.PL_BLOB_TEXT && b.name == "sg5"
 end
+
+@testset "API_STUB (declared equivalent): the one PL_open_foreign_frame(ld) opens and closes nested frames" begin
+    # pl-wam.c:366 `API_STUB(fid_t)(PL_open_foreign_frame)(void)` is the macro that makes upstream's exported no-LD wrapper of
+    # `PL_open_foreign_frame()`; the Julia function takes `ld` itself (src/pl-wam.jl:646), so there is one function, not two
+    db, _ = _sg5_db()
+    ld = db.ld
+    top0 = ld.lTop
+    f1 = LK.PL_open_foreign_frame(ld)
+    @test f1 != 0
+    f2 = LK.PL_open_foreign_frame(ld)
+    @test f2 > f1                                   # nested: the newer frame is above
+    @test ld.lTop > top0
+    LK.PL_close_foreign_frame(ld, f2)
+    LK.PL_close_foreign_frame(ld, f1)
+    @test ld.lTop == f1                             # lTop = (LocalFrame) fr: the frame's base
+end
