@@ -10,6 +10,7 @@ compile/test_body_code_swipl.jl	412.9
 compile/test_call_operands.jl	353.6
 compile/test_compiler_warnings_swipl.jl	0.3
 compile/test_decompile.jl	146.3
+compile/test_foratoms.jl	25.0
 compile/test_head_code_swipl.jl	9.9
 compile/test_portable_smallint_swipl.jl	0.2
 compile/test_ssu_compile_swipl.jl	109.8
