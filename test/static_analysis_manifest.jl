@@ -1370,7 +1370,14 @@ function _manifest_index(T)
         (LK.destroyModule, Tuple{GD, LD, MOD}, false),
         (LK._text_summary, Tuple{String, Int}, false),
         (LK.atom_summary, Tuple{T, Int}, false),                                  # LEFTROWS9
-        (LK.declareModule, Tuple{GD, LD, T, T, T, LK.SourceFile{T}, Int, Bool}, false),
+        (
+            LK.declareModule,
+            Tuple{
+                GD, LD, T, Union{Nothing, T}, Union{Nothing, T}, LK.SourceFile{T}, Int,
+                Bool,
+            },
+            false
+        ),
         (LK._message_term, Tuple{LD, Symbol, Int}, false),
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
@@ -4682,6 +4689,51 @@ _index_entry_points(T) = (
             LK.pl_unmap_id1_va
         )
     ]...,
+    # QLFB5: the load side's statements (do_load_qlf_term .. loadWicFile), importDefinitionModule
+    (LK._qlf_atomic_term, Tuple{LK.PL_local_data{T}, UInt64}, false),
+    (
+        LK.do_load_qlf_term,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Vector{Int}, Int},
+        false
+    ),
+    (LK.loadQlfTerm, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
+    (
+        LK.loadPredicateFlags,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Definition{T}, Bool},
+        false
+    ),
+    (LK.loadClauseFlags, Tuple{LK.wic_state{T}, LK.Clause{T}, Bool}, false),
+    (LK.loadPredicate, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
+    (LK.loadImport, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
+    (LK.atomFileContentHash, Tuple{T}, false),
+    (LK.qlfSaveFileHash, Tuple{LK.wic_state{T}, T}, false),
+    (LK.qlfActivateSource, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
+    (
+        LK.loadModuleProperties,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.module_t{T}, Bool},
+        false
+    ),
+    (
+        LK.loadPart,
+        Tuple{
+            LK.PL_local_data{T}, LK.wic_state{T},
+            Union{Nothing, Base.RefValue{Union{Nothing, LK.module_t{T}}}}, Bool,
+        },
+        false
+    ),
+    (LK.loadInModule, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
+    (LK.loadStatement, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int, Bool}, false),
+    (LK.loadWicFd, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
+    (LK.loadWicFromStream, Tuple{LK.PL_local_data{T}, String, LK.IOSTREAM}, false),
+    (LK.loadWicFile, Tuple{LK.PL_local_data{T}, String}, false),
+    (
+        LK.importDefinitionModule,
+        Tuple{
+            LK.PL_global_data{T}, LK.PL_local_data{T}, LK.module_t{T},
+            LK.Definition{T}, Int,
+        },
+        false
+    ),
     (LK.push_input_context, Tuple{LK.PL_local_data{T}, T}, false),
     (LK.pop_input_context, Tuple{LK.PL_local_data{T}}, false),
     (LK.pl_see, Tuple{LK.PL_local_data{T}, Int}, false),
