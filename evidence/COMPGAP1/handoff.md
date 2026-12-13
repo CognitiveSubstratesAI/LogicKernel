@@ -98,3 +98,67 @@ fmt, check, any test, JET, the three term types, pkgtest_way, mutants: all unrun
 `check` fails: `T_ATOM`/`T_TRY_ATOM`/`B_UNIFY_FC` etc. are consts from src/pl-vmi.jl (used inside pl-comp.jl bodies, resolved at run time),
 and `Code(clause, 1)` takes the `clause{T}` struct (pl-incl.jl:758) as prevPC does.
 Daemon: none used (edit-only). D-0164 term scan over the code diff: 0 matches (the report repeats it).
+
+## COMPGAP2 DONE (edit-only; nothing run, nothing pushed)
+
+Commits (on wip/compgap1, over c02601335): 1781da981 test + probe + cost rows; 007322a6d tools/mutants/COMPGAP1.py; b1d3dadc8 comment-only
+DIVERGES naming the callbacks; (this block: next commit).
+
+### Files
+- test/compile/test_foratoms.jl (TERM-GENERIC, REFERENCE header; discovered by its include of term_under_test.jl): rows r01-r14 = swipl's atoms
+  (14 compiled clauses/tries), H1-H7 hand-built code. Cost rows: test/pkgtest_costs.tsv 25.0 and test/unit_costs.tsv 12.0 (ESTIMATES, no run:
+  replace from the first CI run).
+- evidence/COMPGAP1/probe_foratoms.pl + probe_foratoms.out: swipl 10.1.20 (pin 18168e62 lib), the C switch applied to library(vm) clause_vm/2.
+- tools/mutants/COMPGAP1.py: 29 mutants, one declared equivalent (COMPGAP1-29, `length - 1`), TARGETS = the new test only (the manifest rows are static
+  analysis, not behaviour; add test_static_analysis only if the Julia step finds a mutant it alone catches). `plan` exits 0, every `old` occurs once
+  (python3 -I check), ids unique, 29 <= 256, no loop condition or stepPC mutated.
+
+### What the probe showed (corrects the table's section "Tests owed")
+- `X = f(y)` is NOT "nothing": swipl compiles it `b_unify_firstvar, b_functor(f/1), b_atom(y)`, so `y` IS visited through B_ATOM (r10 = [y]).
+- `p2 :- q(b)` has TWO atom operands, `l_atom(0,b)` (the LCO copy) and `b_atom(b)`; upstream's switch has no L_ATOM case, so `b` is named ONCE (r05).
+  The kernel's L_ATOM is `(slot, atom)` (pl-vmi.jl:885): COMPGAP1-4 (adding L_ATOM to the branch) is killed by r05 if the kernel compiles the LCO copy
+  (the test asserts `_has(cl, L_ATOM)`; if the kernel's compiler emits none, that @test fails: look there first).
+- `X == 1` -> `b_eq_vc(0,1)` (r09): no call. The head numbers/strings/floats call nothing (r02-r04).
+- A trie of atom keys: `t_try_atom('L1',a)` ... `t_atom(c)` -> [a,b,c]; with values `x`,`y` -> [a,b,x,c,y] (r12-r14; a value `true` is an atom too: [k,true]).
+- M9 of the table (`length - 1`) is EQUIVALENT, not killable: `size` counts words, the loop tests where an instruction starts, and an atom-bearing
+  instruction has an operand, so it starts at most at `length - 1 < ep`. COMPGAP1-29 declares it (src/pl-comp.jl:6041,6043); H7 pins it (size-1 still
+  visits the last atom, size-2 does not) and COMPGAP1-26 (`- 2`) is the killable form.
+
+### UNVERIFIED (everything: no Julia ran)
+1. The test was never loaded. First look if it fails: `LK.compileClause` argument order and `lookupProcedure` (copied from test_body_code_swipl.jl
+   `_bclause`); `LK.H_STRING/H_FLOAT/H_SMALLINT/B_UNIFY_FIRSTVAR/L_ATOM` exist (read in code_testlib/pl-vmi, not loaded); `_FGD.tries[end].clause_cref.clause`
+   after a directive `:- trie_new(T), trie_insert(T,...), '$trie_compile'(T,_)` loaded by `load_file!` (pattern of test_trie_compiled_swipl TR4-S5, but with a
+   directive, not a called row); the clause `fp3 :- X = c, q(X)` compiled with the variable `_fv(1)` (a term variable key, as test_body_code uses).
+2. A mutant that makes `_fvisit` THROW (COMPGAP1-8, -9, -28) is judged by mutate_drive's `judge` from a test error line, not a `Test Failed` line; if the
+   verdict is NO VERDICT (no failing test), guard the call (`try ... catch` -> `@test false`).
+3. Cost rows are estimates. The probe .out's atoms are swipl's NAMES; the kernel words are compared through `_atom_word!`, so the r-rows also pin that
+   compileClause and the walker intern in the same table (`gd.atoms`).
+4. Gate order still to run: fmt, check (incl. Pkg.test-way), the new file on all 3 term types (LOGICKERNEL_TERM=reference|alt|alt_interned),
+   test_type_discipline, `tools/pkgtest_way.sh test/compile/test_foratoms.jl`, JET on the 2 manifest rows (they exist since 598908d27), push
+   mutants/COMPGAP1 at the WIP SHA, branch-gate, term-scan grep (diff scanned: no match), push gate/compgap1 and mutants/COMPGAP1 at the SAME SHA.
+
+### The Julia step needed (COMPGAP3, one agent, needs a daemon slot; lanes.conf is the dispatcher's)
+`tools/warm.sh fmt`, then `check`; run test/compile/test_foratoms.jl on the three term types and fix what the first load shows (item 1); then the gate
+order above. One mutant under debug is fine locally; the battery is CI's.
+
+### Design questions: DECIDED (recommendation taken)
+1. Markers for the 8 names that carry none. How the ledger works (workflows/lk_queue_tables.py; evidence/QUEUETABLES/ on wip/lane-queuetables, not on this
+   base): a name counts DONE by a `# PORT:` marker (done.tsv row: C file | C function | marker name | Julia place file:line | the marker line | status), and is
+   EXCLUDED only when a `# DIVERGES:` line in the Julia code NAMES the C function (reasons: by design | debug-only | not #defined at the pin | dead at the pin
+   (no caller)); a row whose DIVERGES does not name it is RETURNED (returned.tsv), not excluded. None of the 8 names occurs as a word in src/pl-comp.jl or
+   src/pl-inline.jl today (read with `grep -w`), except resetVars (pl-comp.jl:371, already an excluded.tsv row on wip/lane-queuetables). DECIDED, by group:
+   - (a) getVarDef, resetVarDefs, put_functor: one `# PORT: pl-comp.c <name> as <julia name>` + `# DIVERGES:` line each, at the existing code: getVarDef at the
+     get-or-create in `analyseVariables2!` (src/pl-comp.jl:943-953; above the function if port_check wants a function head: UNVERIFIED, the Julia step runs
+     `tools/port_check.jl`), resetVarDefs at the compileInfo constructor (:338), put_functor at `_alloc_compound!` (src/pl-inline.jl:472). Then a done.tsv row
+     each. Comment-only edits (the manifest does not change): owed to the Julia step.
+   - (c) freeVarDefs, make_atom_reachable, make_atoms_reachable, fill_ca1_info (+ resetVars, already named): a `# DIVERGES:` line naming each C function in
+     src/pl-comp.jl, then an excluded.tsv row: freeVarDefs = by design (a Julia Dict is collected; pl-comp.c:631); make_atom_reachable and make_atoms_reachable =
+     not #defined at the pin (`#if SIZEOF_CODE < SIZEOF_WORD`, pl-comp.c ~2310-2340, false on x86_64 where code == word, src/pl-incl.jl:60,69); fill_ca1_info =
+     by design (wip/port-i1's `$vmi_property` builds the atom with `mk_sym(ca1_name[kind])`, no table to fill; the DIVERGES sits on that branch, so the row
+     waits for it). The rows go into evidence/QUEUETABLES/excluded.tsv ONCE that directory is on the kernel main (today it is the dispatcher's lane
+     wip/lane-queuetables): the dispatcher decides when; no second ledger here.
+   - forAtomsInCodes/forAtomsInClause carry markers (counted). b1d3dadc8 added the names of upstream's callbacks to the DIVERGES, which is what the three
+     returned.tsv rows (register_atom_clause, unregister_atom_clause, register_trie_clause_atom) ask for.
+2. forAtomsInClause has no caller: keep the walker (testable logic, now tested), do NOT port the atom-GC callers until an atom GC exists.
+3. real_gaps.tsv is stale for the 17 (a*) names: regenerate it against the merged line before the next GAPS pass; no textual conflict expected for the
+   region before `skipArgs` (my edit is the only one there).
