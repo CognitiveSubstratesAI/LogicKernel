@@ -4,7 +4,7 @@
 # wouldBindToDefinition, PL_unify_predicate, output_indirect, redefine_system_predicate, PL_assert), run ONCE, in CI
 # (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as MOD3a.py): `id`,
 # `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`. Killed by
-# test/core_lang/test_comp3_swipl.jl (testsets c01-c10, named in each id's KILL).
+# test/core_lang/test_comp3_swipl.jl (testsets c01-c12, named in each id's KILL; COMP3C: c11-c12, and the boot-image pin file).
 # The `old` strings are written against the formatted source (`tools/warm.sh fmt` ran): RE-FIT any that a later fmt rewraps.
 # NOT LISTED (each with its reason):
 #   * checkCodeTable's `sysError` arms made unreachable (`if false`) and initWamTable without its `checkCodeTable()` call:
@@ -14,7 +14,13 @@
 #   * redefine_system_predicate's `abolishProcedure!` call: the test (c09) names procedures that have no clauses, so abolishing
 #     them changes nothing observable; PENDING a row that defines the predicate first.
 #   * cleanupWamTable, separate_vmi: one-line `nothing` bodies.
-TARGETS = ["test/core_lang/test_comp3_swipl.jl"]
+#   * `$xr_member` (COMP3C; rows below, KILL c12): NOT LISTED, each with its reason: the `an == 2` guards of `_xr_data_literal` and
+#     the B_UNIFY_FC/B_UNIFY_VC/B_EQ_VC/B_NEQ_VC and L_ATOM arms (argtype (CA1_FVAR, CA1_DATA) makes the guard redundant: EQUIVALENT,
+#     read not run, and no test clause carries those instructions); the unbound branch's `mi != 0` guard and the `$expr` skip
+#     (an operand 0 is I_CALLATM's "the clause's module": no clause of the test has one); the `wouldBindToDefinition` branch (the
+#     test's calls resolve to the procedure itself: PENDING a clause whose callee is found through a super module); the loop bounds
+#     `pc <= last` (the last instruction of a clause has no operand a mutant could skip).
+TARGETS = ["test/core_lang/test_comp3_swipl.jl", "test/db/test_boot_image_swipl.jl"]
 C = "src/pl-comp.jl"
 MUTANTS = [
     # ── checkCodeTable ──
@@ -131,4 +137,56 @@ MUTANTS = [
     dict(id="COMP3-R3 redefine_system_predicate names the wrong type in its error (KILL c09)", file=C,
          old="    if fd === nothing\n        PL_error(ld, ERR_TYPE, mk_sym(T, :callable), pred)\n        return FFALSE\n    end\n    m = gd.modules[mi]\n",
          new="    if fd === nothing\n        PL_error(ld, ERR_TYPE, mk_sym(T, :callabl), pred)\n        return FFALSE\n    end\n    m = gd.modules[mi]\n"),
+    # ── $xr_member/2 (COMP3C) and not_breakable ──
+    dict(id="COMP3-XR1 $xr_member answers no B_ATOM operand (KILL c12)", file=C,
+         old='    if op == H_ATOM || op == B_ATOM || (op == L_ATOM && an == 2)\n',
+         new='    if op == H_ATOM || (op == L_ATOM && an == 2)\n'),
+    dict(id="COMP3-XR2 $xr_member does not reset the operand count per instruction (KILL c12)", file=C,
+         old='            pc += 1 + info.arguments                        # PC = stepPC(PC)\n            an = 0\n',
+         new='            pc += 1 + info.arguments                        # PC = stepPC(PC)\n'),
+    dict(id="COMP3-XR3 $xr_member steps one slot per instruction, past no operands (KILL c12)", file=C,
+         old='            pc += 1 + info.arguments                        # PC = stepPC(PC)\n',
+         new='            pc += 1                                         # PC = stepPC(PC)\n'),
+    dict(id="COMP3-XR4 $xr_member resumes at the wrong instruction on redo (KILL c12)", file=C,
+         old='            pc += i >> 3\n',
+         new='            pc += i >> 2\n'),
+    dict(id="COMP3-XR5 $xr_member resumes at operand 0 of the instruction on redo (KILL c12)", file=C,
+         old='            an = i & 0x7\n',
+         new='            an = 0\n'),
+    dict(id="COMP3-XR6 $xr_member's redo context names the operand before (KILL c12)", file=C,
+         old='return PL_retry(((pc - 1) << 3) + an)',
+         new='return PL_retry(((pc - 1) << 3) + an - 1)'),
+    dict(id="COMP3-XR7 $xr_member searches the functor `:`/2 too (KILL c12)", file=C,
+         old='fd !== nothing && !PL_is_functor(ld, term, mk_sym(T, :(:)), 2)',
+         new='fd !== nothing'),
+    dict(id="COMP3-XR8 $xr_member fails when it is cut (KILL c12)", file=C,
+         old='ctl == FRG_CUTTED && return FTRUE',
+         new='ctl == FRG_CUTTED && return FFALSE'),
+    dict(id="COMP3-XR9 $xr_member accepts an erased clause (KILL c12)", file=C,
+         old='    rc == 1 || return FFALSE',
+         new='    rc != 0 || return FFALSE'),
+    dict(id="COMP3-XR10 $xr_member's instantiated module answer fails (KILL c12)", file=C,
+         old='mi != 0 && PL_unify_atom(ld, term, gd.modules[mi].atom) && return FTRUE',
+         new='mi != 0 && PL_unify_atom(ld, term, gd.modules[mi].atom) && return FFALSE'),
+    dict(id="COMP3-XR11 $xr_member's module answer binds nothing (KILL c12)", file=C,
+         old='rc2 = PL_unify_atom(ld, term, gd.modules[mi].atom)',
+         new='rc2 = true'),
+    dict(id="COMP3-XR12 $xr_member's data answer binds nothing (KILL c12)", file=C,
+         old='rc2 = PL_unify_atomic(ld, term, lit)',
+         new='rc2 = true'),
+    dict(id="COMP3-XR13 $xr_member's instantiated data answer fails (KILL c12)", file=C,
+         old='                    lit !== nothing && PL_unify_atomic(ld, term, lit) && return FTRUE\n',
+         new='                    lit !== nothing && PL_unify_atomic(ld, term, lit) && return FFALSE\n'),
+    dict(id="COMP3-XR14 $xr_member's functor answer has the wrong arity (KILL c12)", file=C,
+         old='_atom_value(ld, nw), arityFunctor(ld.functors, f)',
+         new='_atom_value(ld, nw), arityFunctor(ld.functors, f) + 1'),
+    dict(id="COMP3-NB1 not_breakable puts the clause reference in the wrong slot (KILL c11)", file=C,
+         old='    PL_put_clref(gd, ld, av + 1, clause) ',
+         new='    PL_put_clref(gd, ld, av, clause) '),
+    dict(id="COMP3-NB2 not_breakable's culprit holds the offset plus one (KILL c11)", file=C,
+         old='PL_unify_integer(ld, tmp, Int(offset))',
+         new='PL_unify_integer(ld, tmp, Int(offset) + 1)'),
+    dict(id="COMP3-NB3 not_breakable names the wrong type (KILL c11)", file=C,
+         old='ERR_PERMISSION, op, mk_sym(T, :break), av)',
+         new='ERR_PERMISSION, op, mk_sym(T, :brake), av)'),
 ]
