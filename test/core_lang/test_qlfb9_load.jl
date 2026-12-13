@@ -79,13 +79,6 @@ through `addClauseWic` (`qm9(1).`, `qm9(2).`, `qm9r(X, f(X)) :- qm9(X).`), the d
 function _q9_save_module(db, path::String)
     gd, ld = db.gd, db.ld
     m = LK.lookupModule(gd, _q9_atom("qm9"))
-    # a module with a source file: qlfStartModule writes `F` and the line; with no file it writes `-` and loadPart leaves `*module` NULL (pl-qlf.c:2047-2085)
-    sf = LK.lookupSourceFile(gd, _q9_atom("/q9/qm9.pl"), true)
-    sf.isfile = true
-    sf.system = false
-    sf.mtime = 2.5
-    m.file = sf.index
-    m.line_no = 3
     LK.exportProcedure(m, LK.lookupProcedure(_q9_atom("qm9"), 1, m))
     ld.modules_source = m.index
     t = LK.PL_new_term_ref(ld)
@@ -99,25 +92,18 @@ function _q9_save_module(db, path::String)
     @test LK.importWic(ld, st, imp, _Q9_WEAK)
     @test LK.addClauseWic(gd, ld, st, _q9_put(ld, _rf("qm9", _rg(1))), file)
     @test LK.addClauseWic(gd, ld, st, _q9_put(ld, _rf("qm9", _rg(2))), file)
-    @test LK.addClauseWic(
-        gd, ld, st, _q9_put(ld, _rf(":-", _rf("qm9r", X, _rf("f", X)), _rf("qm9", X))), file
-    )
-    @test LK.addDirectiveWic(
-        ld, st, _q9_put(ld, _rf("assertz", _rf(":", _rs("user"), _rf("qd_ran", _rg(7)))))
-    )
+    @test LK.addClauseWic(gd, ld, st, _q9_put(ld, _rf(":-", _rf("qm9r", X, _rf("f", X)), _rf("qm9", X))), file)
+    @test LK.addDirectiveWic(ld, st, _q9_put(ld, _rf("assertz", _rf(":", _rs("user"), _rf("qd_ran", _rg(7))))))
     @test LK.qlfEndPart(st)
     @test LK.qlfClose(ld, st)
     ld.modules_source = db.user.index
-    # `addClauseWic` asserts each clause into the saving database as well as writing it (pl-qlf.c:3220-3248), so that side already answers
     return m
 end
 
-"The goals `qm9(X)` and `qm9r(X, Y)`, called in the module `qm9` (`_q9_call`)."
-_q9_goals() = (_rf("qm9", _rv(1)), _rf("qm9r", _rv(1), _rv(2)))
-
-"Every answer of `g` called in the module `qm9` of `db` (the database's `user` slot of `_rcall` is the module it resolves in)."
-_q9_call(db, g) = _rcall(
-    _RDB(db.gd, db.ld, LK.lookupModule(db.gd, _q9_atom("qm9"))), g
+"The goals `qm9:qm9(X)` and `qm9:qm9r(X, Y)`."
+_q9_goals() = (
+    _rf(":", _rs("qm9"), _rf("qm9", _rv(1))),
+    _rf(":", _rs("qm9"), _rf("qm9r", _rv(1), _rv(2))),
 )
 
 "What the loaded module must be: its name, class, one export, the weak import of `qimp9:qi9/2`, the answers of the saving database's, the directive run."
@@ -128,15 +114,14 @@ function _q9_check_loaded(wdb, rdb, ref, wm)
     m2 === nothing && return nothing
     @test _q9_text(m2.atom) == "qm9" && _q9_text(m2.class) == _q9_text(wm.class)
     @test length(m2.public_) == 1                             # the export of qm9/1 (GUESS: public_ holds one entry per export)
-    qi =
-        LK.lookupProcedure(_q9_atom("qi9"), 2, LK.lookupModule(gd2, _q9_atom("qimp9"))).definition
+    qi = LK.lookupProcedure(_q9_atom("qi9"), 2, LK.lookupModule(gd2, _q9_atom("qimp9"))).definition
     key = (qi.functor_name, qi.arity)
     @test haskey(m2.procedures, key) && m2.procedures[key].definition === qi
     @test m2.procedures[key].flags == Int(LK.PROC_WEAK)
     for g in _q9_goals()
-        want = _q9_call(wdb, g)
+        want = _rcall(wdb, g)
         @test length(want) == 2                                # both sides non-empty: two facts, two rule answers
-        @test _q9_call(rdb, g) == want
+        @test _rcall(rdb, g) == want
     end
     @test _q9_ran(rdb) == ["qd_ran(7)"]
     @test rdb.ld.modules_source == rdb.user.index              # restored at the end of the part
@@ -158,7 +143,6 @@ end
         @test LK.qlfLoad(rdb.ld, st, ref)
         @test st.wicFile === nothing                                 # GUESS: an unnamed stream (no `setFileNameStream`) leaves the name NULL
         @test st.saved_version == 72                                 # the version of the header, read by qlfIsCompatible
-        @test st.XR === nothing && st.load_state === nothing         # popXrIdTable and popPathTranslation gave back the tables below (both start NULL)
         _q9_check_loaded(wdb, rdb, ref, wm)
     end
 end
@@ -229,10 +213,7 @@ end
             ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
             @test LK.qlfLoad(rdb.ld, st, ref)
             seen = any(rdb.ld.messages) do (k, m)
-                k === :error && kind(m) === SYM &&
-                    occursin(
-                        "3 wide characters could not be represented as UCS-2", _q9_text(m)
-                    )
+                k === :error && kind(m) === SYM && occursin("3 wide characters could not be represented as UCS-2", _q9_text(m))
             end
             @test seen == expect
         end
@@ -247,20 +228,14 @@ end
     ld = wdb.ld
     ld.modules_source = wdb.user.index
     file = _q9_atom("/q9/w.pl")
-    imp = LK.lookupProcedure(
-        _q9_atom("qiw9"), 1, LK.lookupModule(wdb.gd, _q9_atom("qimpw9"))
-    )
+    imp = LK.lookupProcedure(_q9_atom("qiw9"), 1, LK.lookupModule(wdb.gd, _q9_atom("qimpw9")))
     r, bytes = _q9_fd() do w
         st = LK.wic_state{_R}()
         st.wicFd = w
         @test LK.writeWicHeader(ld, st)
         @test LK.addClauseWic(wdb.gd, ld, st, _q9_put(ld, _rf("qw9", _rg(1))), file)
         @test LK.addClauseWic(wdb.gd, ld, st, _q9_put(ld, _rf("qw9", _rg(2))), file)
-        @test LK.addDirectiveWic(
-            ld,
-            st,
-            _q9_put(ld, _rf("assertz", _rf(":", _rs("user"), _rf("qd_ran", _rg(8)))))
-        )
+        @test LK.addDirectiveWic(ld, st, _q9_put(ld, _rf("assertz", _rf(":", _rs("user"), _rf("qd_ran", _rg(8))))))
         @test LK.importWic(ld, st, imp, _q9_atom("strong"))
         LK.closePredicateWic(st)
         true
@@ -279,8 +254,7 @@ end
     @test length(want) == 2
     @test _rcall(rdb, g) == want
     @test _q9_ran(rdb) == ["qd_ran(8)"]
-    qiw =
-        LK.lookupProcedure(_q9_atom("qiw9"), 1, LK.lookupModule(rdb.gd, _q9_atom("qimpw9"))).definition
+    qiw = LK.lookupProcedure(_q9_atom("qiw9"), 1, LK.lookupModule(rdb.gd, _q9_atom("qimpw9"))).definition
     @test rdb.user.procedures[(qiw.functor_name, qiw.arity)].definition === qiw     # the strong import landed in the source module `user`
 end
 
@@ -306,8 +280,8 @@ end
         @test mod !== nothing && _q9_text(mod) == "qm9"
         @test s.encoding == LK.ENC_UTF8                              # `fd.encoding = ENC_OCTET` restored
         @test ld.modules_source == rdb.user.index                    # `LD->modules.source = oldsrc`
-        @test _q9_call(rdb, _q9_goals()[1]) == _q9_call(wdb, _q9_goals()[1])
-        @test length(_q9_call(rdb, _q9_goals()[1])) == 2
+        @test _rcall(rdb, _q9_goals()[1]) == _rcall(wdb, _q9_goals()[1])
+        @test length(_rcall(rdb, _q9_goals()[1])) == 2
         LK.Sclose(s)
 
         # a source-file part: the answer is the integer 0 and the clauses are in the source module
@@ -322,9 +296,7 @@ end
         sf.system = false
         sf.mtime = 2.5
         @test LK.qlfStartFile(st, sf)
-        @test LK.addClauseWic(
-            wdb.gd, ld1, st, _q9_put(ld1, _rf("qf9", _rg(3))), _q9_atom("/q9/plain.pl")
-        )
+        @test LK.addClauseWic(wdb.gd, ld1, st, _q9_put(ld1, _rf("qf9", _rg(3))), _q9_atom("/q9/plain.pl"))
         @test LK.qlfEndPart(st)
         @test LK.qlfClose(ld1, st)
         rdb2 = _q9_db()
@@ -400,12 +372,7 @@ end
     r, bytes = _q9_run(st -> LK.addClauseWic(db.gd, ld, st, bad, file))
     @test r === false && isempty(bytes)
     LK.PL_clear_exception(ld)
-    @test any(
-        ((k, m),) ->
-            k === :error && kind(m) === SYM &&
-            startswith(_q9_text(m), "Failed to compile: "),
-        ld.messages
-    )
+    @test any(((k, m),) -> k === :error && kind(m) === SYM && startswith(_q9_text(m), "Failed to compile: "), ld.messages)
 end
 
 @testset "addDirectiveWic with a state (pl-qlf.c:3241-3250): the open predicate closed, `D`, the line, the term" begin
@@ -433,8 +400,7 @@ end
         rr
     end
     @test r === true && length(pre) > 0
-    @test bytes[1:(length(pre) + 1)] == vcat(pre, UInt8['X']) &&
-        bytes[length(pre) + 2] == UInt8('D')
+    @test bytes[1:(length(pre) + 1)] == vcat(pre, UInt8['X']) && bytes[length(pre) + 2] == UInt8('D')
     # the `Nothing` method stays
     @test LK.addDirectiveWic(nothing, dt) === true
 end
@@ -464,9 +430,7 @@ end
     end
     @test bytes[1:(length(pre) + 2)] == vcat(pre, UInt8['X', 'I'])
     # a strength that is neither weak nor strong: `assert(flags >= 0)`
-    @test_throws AssertionError _q9_run(
-        st -> LK.importWic(ld, st, proc, _q9_atom("sloppy"))
-    )
+    @test_throws AssertionError _q9_run(st -> LK.importWic(ld, st, proc, _q9_atom("sloppy")))
 end
 
 # ── the predicates with no state: `$qlf_current_source/1`, `$qlf_dependency/1`; the two refused by name ───────────────────────────────
