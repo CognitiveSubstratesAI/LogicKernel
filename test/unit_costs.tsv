@@ -80,6 +80,7 @@ core_lang/test_thr_a22_swipl.jl	3.0
 core_lang/test_thra23_swipl.jl	3.0
 core_lang/test_thra24_swipl.jl	3.0
 core_lang/test_thra26_swipl.jl	3.0
+core_lang/test_thra29_swipl.jl	3.0
 core_lang/test_trail_words.jl	0.7
 core_lang/test_unifiable_cells.jl	4.0
 core_lang/test_unify.jl	1.3
