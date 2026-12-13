@@ -4713,6 +4713,18 @@ _index_entry_points(T) = (
         false
     ),
     (LK.loadClauseFlags, Tuple{LK.wic_state{T}, LK.Clause{T}, Bool}, false),
+    (LK.qlf_clause_code, Tuple{LK.module_t{T}, Bool}, false),
+    (LK._qlf_put_integer!, Tuple{LK.qlf_clause_code{T}, Symbol, Int64}, false),
+    (
+        LK._qlf_operand!,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.qlf_clause_code{T}, Symbol, UInt8, Int},
+        false
+    ),
+    (
+        LK._qlf_instruction!,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.qlf_clause_code{T}, UInt32},
+        false
+    ),
     (LK.loadPredicate, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
     (LK.loadImport, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Bool}, false),
     (LK.atomFileContentHash, Tuple{T}, false),
@@ -6684,6 +6696,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._pin_kernel_op, Tuple{Int}, false),
     (LK._pin_refused, Tuple{Symbol}, false),
     (LK.resolve_rlabel, Tuple{LK.vm_rlabel_state, UInt32, Vector{LK.code}}, false),
+    (LK._qlf_string_operand, Tuple{LK.IOSTREAM}, false),
     # QLFB — pl-qlf.c: the key of a pointer in the XR table, the hook of that table
     (LK._xr_pointer_key, Tuple{Base.RefValue{Int}}, false),
     (LK._xr_pointer_key, Tuple{LK.PL_blob_t}, false),
