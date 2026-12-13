@@ -454,6 +454,19 @@ function pushTargetModule!(ci::compileInfo{T}, tm::target_module)::Nothing where
     return nothing
 end
 
+# PORT: pl-comp.c getVarDef
+# DIVERGES: no array of records by slot (`LD->comp.vardefs`, grown by doubling from 32 and reused
+# by the next compilation, with `resetVarDefs` clearing it): a compilation holds its records in
+# `compileInfo.vardefs`, keyed by the variable (`var_key`), and `analyseVariables2!` asks for the
+# record of a slot when it meets the variable the first time, so the record is made there, with
+# the occurrence count 1 where upstream's `memset` gives 0 and the caller counts the first
+# occurrence itself (`vd->times++ == 0`). No `functor` word (`FUNCTOR_dvard1`: the record is
+# never written into the term) and no `outOfCore()`.
+"The record of the variable that gets slot `index`, as first met (pl-comp.c)."
+function getVarDef(index::Int)::VarDef
+    return VarDef(index, -1, 1, UInt32(0), 0, nothing)
+end
+
 # PORT: pl-comp.c pushBranchVar
 "Record that variable `v` was met in the current branch (pl-comp.c)."
 function pushBranchVar!(ci::compileInfo, v::VarDef)::Nothing
@@ -965,7 +978,7 @@ function analyseVariables2!(
                 index = ci.arity + nvars
                 nvars += 1
             end
-            vd = VarDef(index, -1, 1, UInt32(0), 0, nothing)
+            vd = getVarDef(index)
             ci.vardefs[var_key(head)] = vd
             if ci.branch_vars !== nothing
                 pushBranchVar!(ci, vd)
@@ -5990,10 +6003,20 @@ function _dvar!(di::decompileInfo{T}, nested::Int, index::code)::Nothing where {
     return nothing
 end
 
+# PORT: pl-comp.c put_functor
+# DIVERGES: the position `t` of the compound is returned, where upstream stores `consCompound(t)`
+# through its argument `p` (the caller of this port makes the word, `consPtr(t, TAG_COMPOUND |
+# STG_GLOBAL)`); `GLOBAL_OVERFLOW` is not returned: the global stack grows (`allocGlobalCells!`)
+# instead of the `gTop+1+arity > gMax` test.
+"Lay out a compound of functor word `f` on the global stack, its arguments unbound; its position (pl-comp.c)."
+function put_functor(ld::PL_local_data, f::word)::Int
+    return _alloc_compound!(ld, f, arityFunctor(ld.functors, f))
+end
+
 # PORT: pl-comp.c common_bfunctor as _dput_functor!
 "Put a compound of functor word `f` on the global stack at ARGP; its position."
 function _dput_functor!(di::decompileInfo{T}, f::word)::Int where {T}
-    a = _alloc_compound!(di.ld, f, arityFunctor(di.ld.functors, f))
+    a = put_functor(di.ld, f)
     _dpush!(di, consPtr(a, TAG_COMPOUND | STG_GLOBAL))          # *ARGP++ = w
     return a
 end
