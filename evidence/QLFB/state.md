@@ -262,3 +262,40 @@ Design (verified against the reader code and the existing helpers `_qx_state/_qx
 ## Gate order (nothing done yet): `warm.sh fmt`, `warm.sh check` (includes the Pkg.test-way run), test_qlfb.jl and test_qlf_swipl.jl on all three term types, test/test_type_discipline.jl,
 `tools/pkgtest_way.sh test/core_lang/test_qlfb.jl` (one file at a time), push `mutants/QLFB` at the WIP SHA, branch-gate, the term-scan grep (D-0164) over diff and message, then `gate/qlfb` and `mutants/QLFB` at the SAME SHA.
 Daemon status: this agent used none; no daemon was started or stopped.
+
+# QLFB6 piece (edit-only, nothing was run, nothing pushed): qlf_mpz_load and qlf_mpq_load committed; loadPredicate NOT started (design below); the save side NOT started
+## Committed on wip/qlfb
+- 5c4d695c2 src/pl-qlf.jl: `_qlf_mpz_magnitude` (ORIGINAL), `qlf_mpz_load(fd)::BigInt`, `qlf_mpq_load(fd)::Rational{BigInt}` (C 1202-1333; DIVERGES: no limb buffer; header size sign = the number's sign;
+  bytes by Qgetc, most significant first = mpz_import(..,1,1,1,0,..); short stream reads 0xff); manifest rows (3); tests (two testsets at the end of test/core_lang/test_qlfb.jl);
+  tools/mutants/QLFB.py rows QLFB6-N1..N6 (241 rows, 241 unique ids, every `old` once, python3 -I recount done); the test file's header now `# TERM TYPES PER CHUNK: REFERENCE ...` (it read `ALL — src/pl-qlf.jl`).
+## Left (the next agent): loadPredicate (C 1424-1745), then the save side (list in the QLFB5 section)
+Design read this piece (one design question for the dispatcher, see Q1) for `loadPredicate(ld, state, skip)`; the placeholder at src/pl-qlf.jl (search `function loadPredicate`) stays until then.
+- Structure to port as is: loadXR -> functor word f; `lookupProcedureToDefine(gd, ld, name, arity, ld.modules_source module)` (pl-proc.jl:1679: takes name::T, arity, module); `if !skip && state.currentSource`: if the
+  definition is defined, `redefineProcedure(...)` (pl-proc.jl:1617; check its signature) and on failure printMessage(error, exception) + PL_clear_exception + skip = true; `addProcedureSourceFile(sf, proc)` (pl-srcfile.jl:290);
+  `loadPredicateFlags(ld, state, def, skip)`; then the loop on Qgetc: 'X' return true; 'L' loadInclude(ld, state, false); 'C' a clause (below); the clause end `done` -> unless skip build the Clause and
+  `assertProcedureSource(gd, ld, csf, proc, clause)` (pl-srcfile.jl:533; `csf` is the clause's owner source: `csf.current_procedure = proc` first).
+- Clause header: line_no = qlfGetUInt32; `of`, `sf` = two loadXR words -> source files (`_xr_word2ptr`, nothing for the word 0); owner_no/source_no = their `.index` or 0; acquireSourceFile(sf) (pl-srcfile.jl:114) and of when of != sf;
+  `if of && of != csf: addProcedureSourceFile(sf, proc); csf = of`; prolog_vars, variables = qlfGetUInt32; loadClauseFlags (exists). Kernel `clause{T,D}` fields: predicate, generation_created (`global_generation(gd)`),
+  generation_erased (`GEN_INFINITE`), variables, prolog_vars, flags, codes::Vector{code}, literals::Vector{T}, procedures::Vector{procedure{D}}, line_no, source_no, owner_no
+  (constructor shape: `Clause{T}(def, global_generation(gd), GEN_INFINITE, clsize_t(variables), clsize_t(prolog_vars), flags, codes, literals, procedures, line, source_no, owner_no)`, see pl-comp.jl `_compileGoalClause!` end).
+- Instruction loop: op = qlfGetUInt32; V_LABEL=256 (read the label id, resolve_rlabel: NOT YET WRITTEN, the C is at 1360-1405; the buffer helpers push_rlabel/init_rlabels/exit_rlabels exist), V_H_INTEGER=257/V_B_INTEGER=258/V_A_INTEGER=259
+  (qlfGetInt64 then H_SMALLINT/B_SMALLINT/A_INTEGER; CODES_PER_WORD == 1 so no *W form), `op >= I_HIGHEST` fatal.
+## Q1 DESIGN QUESTION (for the dispatcher; blocks loadPredicate): the kernel's VM is NOT upstream's, so the instruction loop cannot add upstream's code words as is
+1. Opcode numbers: the file's `op` is the PIN's index (pl-vmi.c order, 233 VMI() lines, all active on a 64-bit build with O_ATTVAR, O_DEBUGGER, O_COMPILE_IS, O_PROFILE, O_CALL_AT_MODULE, O_PLMT, O_BIGNUM,
+   O_CATCHTHROW, O_TRIE_ATTVAR, O_LOGICAL_UPDATE; D_BREAK is 0). The kernel's table (`_CODE_TABLE`, pl-vmi.jl:835, 224 entries, indexed op+1) has its own order; names of the pin missing from the kernel:
+   D_BREAK, H_SMALLINTW, B_SMALLINTW, L_SMALLINTW, S_THREAD_LOCAL, A_INTEGERW, B_THROW, T_TRY_SMALLINTW, T_SMALLINTW. The pin order list was extracted by a script into
+   /tmp/claude-1000/s/999818198650/scratchpad/pinops.txt (scratchpad: may be gone; regenerate: `git show 18168e629eab:src/pl-vmi.c | grep -E '^VMI\('`, keep file order; the file's `#if` blocks are all active but `CODES_PER_WORD > 1` ones hold no VMI lines).
+   Recommendation: an ORIGINAL constant `_PIN_VMI_NAMES` (233 Symbols, pin order) in src/pl-qlf.jl and a name -> kernel opcode map built from `_CODE_TABLE`; an op the kernel lacks raises the QLF error text of fatalError.
+2. Operands are the KERNEL's, per op, not per kind (verified in pl-comp.jl): H_ATOM/B_ATOM/L_ATOM(2nd) = `atom_operand(addLiteral literal index, atom word)` (pl-comp.jl:1519); B_UNIFY_FC/VC, B_EQ_VC = the plain literal index (2156, 2216);
+   H_FUNCTOR/B_FUNCTOR/H_RFUNCTOR = `functor_operand(lit, arity, functor word)` (literal 0 for `$expr`); H_SMALLINT/B_SMALLINT/L_SMALLINT = `consInt(v)` (only if `_holds_payload(T, Int64)`, else H_MPZ/B_MPZ with a literal);
+   H_FLOAT/MPZ/MPQ/STRING (and B_) = the literal index (term `mk_gnd(T, Float64 | BigInt | Rational{BigInt} | String)`); calls = the index into clause.procedures (`addProcedure!`); I_CONTEXT/I_CALLM/... module = the module index;
+   VAR/FVAR/CHP = `VAROFFSET(n)` (pl-comp.jl:1761); INTEGER = the integer as a code; AFUNC = `indexArithFunction(T, name, arity)` (pl-arith.jl:2859); JUMP = the label first, patched by resolve_rlabel to a distance in KERNEL operand words
+   (`1 + codeTable(op).arguments` steps an instruction, as pl-comp.jl:3127). CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE and the CA1_DATA of T_* and S_CALLWRAPPER/S_TABLED: refuse (the C itself fatals on FOREIGN/CLAUSEREF/TRIE_NODE).
+   `has_dicts` needs `resortDictsInClause`, which the kernel does not have (pl-dict.jl:366 says nothing calls resortDictsInTerm's clause twin): raise NotPortedError naming it when a dict functor is loaded and !skip.
+   This is a DIVERGES block of its own (D-0408 item 2: "the QLF step renumbers the whole table with its own row"). If the dispatcher wants it narrower (a subset of ops), say which; otherwise write it as above.
+## Still unread (the next agent reads first): redefineProcedure's signature (pl-proc.jl:1617), NotPortedError's constructor (grep in src/pl-qlf.jl:555 area), fatalError's signature (pl-init.jl:1040), `_atom_value`/`_word_of!`/`lookupFunctorDef` homes, `PL_register_atom` (no-op), `acquireSourceFile`.
+## Tests owed for loadPredicate: a hand-made 'P'-less state: loadPredicate directly on a stream: functor entry, 'C' clause with H_ATOM/I_EXITFACT as pin numbers (H_ATOM = pin index 2, I_EXITFACT per the list), the clause lands in the procedure (`def.clauses`), `skip` leaves the
+database alone, 'L' include, 'X' end; then loadStatement's 'P' row (currently expects the ErrorException of the placeholder: replace). Mutant rows QLFB6-P*.
+## Gate order (nothing run): `warm.sh fmt`, `warm.sh check` (includes the Pkg.test-way run), test_qlfb.jl and test_qlf_swipl.jl on all three term types, test/test_type_discipline.jl, `tools/pkgtest_way.sh test/core_lang/test_qlfb.jl` (one file at a time), push `mutants/QLFB` at the WIP SHA, branch-gate, the term-scan grep, then `gate/qlfb` + `mutants/QLFB` at the same SHA.
+## Risks: `bytes2hex` on a SubArray (qlf_mpq_load passes `view(nbuf, ..)`: the helper takes AbstractVector{UInt8}, the manifest row names Vector only); `parse(BigInt, hex; base=16)` of a 2-digit string; `Qgetc(fd) % UInt8` of -1; `Rational{BigInt}` from `//`.
+Daemon status: this agent used none; no daemon was started or stopped.
