@@ -2329,6 +2329,8 @@ foreign_state_pool{S}() where {S} = foreign_state_pool{S}(S[], Int[], 0)
 # depth limit), `yield.wstate` (the debugger's yield, left out; the foreign-yield sentinels
 # `YIELD_TERM_FOREIGN` and `YIELD_TERM_DEBUG` are left out too), `debugSave` and `flags_saved` (the debugger and
 # the run-mode flags, not ported), `qid` (the query is identified by its position, decision 1).
+# `data` is the `data` array of upstream's `queryRef` (the qid's own record, made fresh by each `PL_open_query`): here the pool
+# record keeps it and `PL_open_query` clears it.
 "A query on the local stack (pl-incl.h `struct queryFrame`)."
 mutable struct queryFrame{T}
     base::Int                       # its position (upstream: its address)
@@ -2353,6 +2355,7 @@ mutable struct queryFrame{T}
     saved_depth_limit::Int          # LD->depth_info.limit a PL_Q_NODEBUG query replaced (P3)
     saved_depth_reached::Int        # LD->depth_info.reached (P3)
     fndet_context::foreign_context{T}   # (the run loop's FNDET_CONTEXT; see foreign_context)
+    data::Vector{Any}               # queryRef.data: user data, `PL_MAX_QUERY_DATA` slots (`PL_set_query_data`)
 end
 
 # PORT: pl-incl.h argFrameP

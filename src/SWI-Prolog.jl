@@ -37,6 +37,9 @@ const PL_Q_EXT_STATUS = UInt32(0x0040)
 # PORT: SWI-Prolog.h PL_Q_EXCEPT_HALT
 "Query flag: the query handles `unwind(halt(Status))` (SWI-Prolog.h; HALT1)."
 const PL_Q_EXCEPT_HALT = UInt32(0x0080)
+# PORT: SWI-Prolog.h PL_MAX_QUERY_DATA
+"Number of user-data slots of a query, offsets `0 … PL_MAX_QUERY_DATA-1` (SWI-Prolog.h `PL_set_query_data`)."
+const PL_MAX_QUERY_DATA = 2
 # PORT: SWI-Prolog.h PL_Q_ALLOW_YIELD
 "Query flag: support `I_YIELD` (SWI-Prolog.h); set by the engines only (TH1)."
 const PL_Q_ALLOW_YIELD = UInt32(0x0020)

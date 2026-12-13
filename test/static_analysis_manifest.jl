@@ -2200,6 +2200,10 @@ function _manifest_index(T)
         (LK.discardChoicesAfter, Tuple{LD, Int, LK.finished}, false),
         (LK.dbg_discardChoicesAfter, Tuple{LD, Int, LK.finished}, false),
         (LK.dbg_except_discard_frame, Tuple{LD}, false),
+        (LK.protect_var, Tuple{LD, Int}, false),
+        (LK.unify_gl, Tuple{LD, Int, Int, Bool}, false),
+        (LK.put_call_goal, Tuple{LD, Int, LK.Procedure{T}}, false),
+        (LK.grow_trail_ptr, Tuple{LD, Int}, false),
         (LK.queryOfFrame, Tuple{LD, Int}, true), (LK.parentFrame, Tuple{LD, Int}, true),
         (LK.setLTop!, Tuple{LD, Int}, true),
         # (L1c: a store may copy a compound onto the stack — the cold import allocates)
@@ -2570,6 +2574,8 @@ function _manifest_index(T)
         (LK.PL_can_yield, Tuple{LD}, false),
         (LK.PL_yielded, Tuple{LD, Int}, false),
         (LK.PL_query_engine, Tuple{LD, Int}, true),
+        (LK.PL_set_query_data, Tuple{LD, Int, Int, Nothing}, false),
+        (LK.PL_query_data, Tuple{LD, Int, Int}, false),
         (LK.uncachableException, Tuple{LD, Int}, false),
         (LK.resourceException, Tuple{LD, Int}, false),
         (LK.PL_next_solution, Tuple{GD, LD, Int}, false),
@@ -3731,6 +3737,7 @@ function _manifest_index(T)
         (LK.pl_abort0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.raise_halt_exception, Tuple{LD, Int, Bool}, false),
         (LK.handles_unwind, Tuple{LD, Int, UInt32}, false),
+        (LK.print_unhandled_exception, Tuple{LD, Int, Int}, false),
         (LK._halt_exit!, Tuple{GD, Int}, false),
         # R2 F1c — the debug flag (pl-trace.c debugmode, tracemode; pl-incl.h run mode)
         (LK.debugmode, Tuple{LD, Bool, Nothing, UInt32}, false),
