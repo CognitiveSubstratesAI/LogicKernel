@@ -882,6 +882,57 @@ function mpz_hdr_size(hdrsize::Int)::Tuple{Int, Int}
     return (limpsize, wsize)
 end
 
+# ORIGINAL (QLFB6): the magnitude of the big-endian bytes `bytes`, the effect of `mpz_import(mpz, n, 1, 1, 1, 0, buf)` (most significant
+# word first, one byte a word, big endian bytes, no nails).
+"The non-negative integer the big-endian bytes `bytes` hold; zero bytes are 0."
+function _qlf_mpz_magnitude(bytes::AbstractVector{UInt8})::BigInt
+    isempty(bytes) && return BigInt(0)
+    return parse(BigInt, bytes2hex(bytes); base=16)
+end
+
+# PORT: pl-qlf.c qlf_mpz_load
+# (pl-qlf.c:1202-1249; `O_BIGNUM`)
+# DIVERGES: the integer is returned as a `BigInt` where upstream builds its indirect on the buffer `buf` (the header word, the limb size
+# with the sign of the header size `mp_cpsign`, the exponent of the `O_BF` build, the limbs padded to words): a Julia `BigInt` has no such
+# layout, so `mpz_hdr_size`'s word count and `mp_cpsign` are not needed. What is read is upstream's: the header size as an Int64, then
+# `ABS(hdrsize)` bytes by `Qgetc` (an end of file reads as `(char)-1`, a byte 0xff), most significant first; the sign is the header
+# size's.
+"Read an integer of a state file (its header size, with the sign, then the bytes of its magnitude, most significant first) (pl-qlf.c)."
+function qlf_mpz_load(fd::IOSTREAM)::BigInt
+    hdrsize = qlfGetInt64(fd)                       # (size_t)qlfGetInt64(fd)
+    nbytes = Int(abs(hdrsize))
+    cbuf = Vector{UInt8}(undef, nbytes)
+
+    for i in 1:nbytes
+        cbuf[i] = Qgetc(fd) % UInt8                 # (char)Qgetc(fd)
+    end
+
+    mag = _qlf_mpz_magnitude(cbuf)
+    return hdrsize >= 0 ? mag : -mag
+end
+
+# PORT: pl-qlf.c qlf_mpq_load
+# (pl-qlf.c:1251-1333; `O_BIGNUM`)
+# DIVERGES: as `qlf_mpz_load`: the rational is a `Rational{BigInt}`, not a buffer of the two integers' limbs. Both header sizes are read
+# first (numerator, then denominator), then the numerator's bytes, then the denominator's, as upstream's one `nbuf`/`dbuf` loop reads.
+# A stored rational is canonical; `//` keeps it so (a zero denominator raises, upstream's is undefined).
+"Read a rational of a state file: the two header sizes, the numerator's bytes, the denominator's bytes (pl-qlf.c)."
+function qlf_mpq_load(fd::IOSTREAM)::Rational{BigInt}
+    num_hdrsize = qlfGetInt64(fd)
+    den_hdrsize = qlfGetInt64(fd)
+    num_bytes = Int(abs(num_hdrsize))
+    den_bytes = Int(abs(den_hdrsize))
+    nbuf = Vector{UInt8}(undef, num_bytes + den_bytes)
+
+    for i in 1:(num_bytes + den_bytes)
+        nbuf[i] = Qgetc(fd) % UInt8                 # (char)Qgetc(fd)
+    end
+
+    num = _qlf_mpz_magnitude(view(nbuf, 1:num_bytes))
+    den = _qlf_mpz_magnitude(view(nbuf, (num_bytes + 1):(num_bytes + den_bytes)))
+    return (num_hdrsize >= 0 ? num : -num) // (den_hdrsize >= 0 ? den : -den)
+end
+
 # PORT: pl-qlf.c BeginPredDefs as PL_predicates_from_wic
 # DIVERGES: all 22 entries of the table, in upstream's order (pl-qlf.c:4953-4976): eight take the NULL-state branch
 # (`'\$add_directive_wic'/1` `PL_FA_TRANSPARENT`, as the table's flags), 14 are refused by name. `PRED_DEF` ors in
