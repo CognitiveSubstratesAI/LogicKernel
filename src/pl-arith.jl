@@ -63,6 +63,15 @@ function _number_free!(ld::PL_local_data, k::Int)::Nothing
     return nothing
 end
 
+# PORT: pl-arith.h argvArithStack
+# DIVERGES: returns the INDEX in `ld.arith_numbers` of the `n`th number from the top (upstream: a pointer `top - n`), so the
+# first of `n` arguments is at the result and the others follow at `+1`, `+2`, … as upstream's `Number` arithmetic.
+"The index in `ld.arith_numbers` of the first of the top `n` numbers of the arithmetic stack (pl-arith.h)."
+function argvArithStack(ld::PL_local_data, n::Int)::Int
+    @assert ld.arith_top - n >= 0                       # assert(LD->arith.stack.top - n >= LD->arith.stack.base)
+    return ld.arith_top - n + 1
+end
+
 # PORT: pl-arith.c freeArithLocalData
 # DIVERGES: MEMORY: the pool (`ld.arith_numbers`, upstream's `arith.stack.base`) and the Mersenne twister
 # state (`ld.random_state`, upstream's `arith.random.state`, empty = not `initialised`) are emptied, where
