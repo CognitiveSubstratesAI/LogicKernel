@@ -1032,6 +1032,9 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     prolog_flag_occurs_check::occurs_check_t                    # prolog_flag.occurs_check
     prolog_flag_incomparable_error::Bool                        # prolog_flag.incomparable_error: flag incomparable=error (CHEAPROWS4)
     arith_f_flags::UInt32                                       # arith.f.flags (V6c)
+    arith_max_rational_size::UInt64                             # arith.rat.max_rational_size ((size_t)-1: unlimited; AR1-D)
+    arith_max_rational_size_action::T                           # arith.rat.max_rational_size_action (`error` | `float`)
+    gmp_max_integer_size::UInt64                                # gmp.max_integer_size ((size_t)-1: unlimited; the flag only, AR1-D)
     arith_numbers::Vector{number}                               # (the numbers' C stack, pooled)
     arith_top::Int                                              # (how many of them are in use)
     arith_cells::Vector{Int}                                    # evalExpression_cells' term_stack (L1d)
@@ -1215,6 +1218,8 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         OCCURS_CHECK_FALSE,
         false,                                  # prolog_flag.incomparable_error: the flag's default is `arbitrary`
         UInt32(0x0081),                         # FLT_ROUND_NEAREST|FLT_UNDERFLOW (initArith)
+        typemax(UInt64), mk_sym(T, :error),     # max_rational_size, its action (initArith: unlimited, ATOM_error)
+        typemax(UInt64),                        # gmp.max_integer_size (unlimited)
         number[], 0, Int[],
         cell_agendaLR(0, 0, 0, 0, NTuple{4, Int}[]),               # do_unify_cells (L1c-4)
         cell_agendaLR(0, 0, 0, 0, NTuple{4, Int}[]),               # compare on cells (L1d)
