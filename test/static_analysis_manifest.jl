@@ -525,6 +525,7 @@ function _manifest_index(T)
         (LK.mergeCount, Tuple{Vector{LK.vmi_merge}}, false),
         (LK.addMerge!, Tuple{LK.MergeTable, UInt64, LK.vmi_merge}, false),
         (LK.mergeSeq!, Tuple{LK.MergeTable, UInt64, UInt64, UInt64, Int, UInt64}, false),
+        (LK.mergeSeq!, Tuple{LK.MergeTable, UInt64, UInt64, UInt64, Int}, false),   # the default `av`
         (LK.mergeStep!, Tuple{LK.MergeTable, UInt64, UInt64}, false),
         (LK.cleanupMerge!, Tuple{LK.MergeTable}, false),
         (LK.vm_list, Tuple{IOBuffer, PCd, Union{Nothing, PCd}}, false),
