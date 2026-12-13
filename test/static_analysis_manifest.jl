@@ -2103,6 +2103,7 @@ function _manifest_index(T)
         (LK.PL_release_stream_noerror, Tuple{LD, LK.IOSTREAM}, false),
         (LK.tryGetStream, Tuple{LK.IOSTREAM}, false),                         # LEFTROWS11
         (LK.closeFiles, Tuple{LD, Bool}, false),
+        (LK.dieIO, Tuple{LD}, false),                                          # REMGAP2
         (LK.file_name_to_atom, Tuple{LD, Vector{UInt8}}, false),
         (LK.PL_atom_to_encoding, Tuple{T}, false),
         (LK.bad_encoding, Tuple{LD, String, T}, false),
@@ -7676,6 +7677,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.strlwr, Tuple{Vector{UInt8}}, true),
     (LK.stripostfix, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
     (LK.wstolower, Tuple{Vector{Cwchar_t}, Int64}, false),
+    (LK.mbsnrtowcs, Tuple{Nothing, Base.RefValue{Ptr{UInt8}}, Int64, Int64, Vector{UInt8}}, false),   # REMGAP2
     (LK.int_mbscoll, Tuple{Vector{UInt8}, Vector{UInt8}, Bool}, false),
     (LK.mbscoll, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
     (LK.mbscasecoll, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
