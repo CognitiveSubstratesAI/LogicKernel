@@ -1,0 +1,17 @@
+b01	bk_clear, bk_one(ca(_), Ref), '$break_at'(Ref, 0, true), bk_cur(Ref, L1), '$break_at'(Ref, 0, false), bk_cur(Ref, L2), R = L1-L2
+b02	bk_clear, bk_one(ca(_), Ref), '$break_at'(Ref, 10, true), '$break_at'(Ref, 0, true), '$break_at'(Ref, 8, true), bk_cur(Ref, L1), '$break_at'(Ref, 8, false), bk_cur(Ref, L2), R = L1-L2
+b03	bk_clear, ( '$current_break'(_, _) -> R = yes ; R = no )
+b04	bk_clear, bk_one(ca(_), Ref), bk_try(Ref, '$break_at'(Ref, 0, false), R)
+b05	bk_clear, bk_one(ca(_), Ref), bk_one(cf(_), Rf), bk_try(Ref, '$break_at'(Ref, 11, true), R1), bk_try(Ref, '$break_at'(Ref, 99, false), R2), bk_try(Rf, '$break_at'(Rf, 3, true), R3), bk_try(Ref, '$break_at'(Ref, 10, true), R4), R = [R1, R2, R3, R4]
+b06	bk_clear, bk_one(ca(_), Ref), bk_one(cf(_), Rf), bk_try(Ref, '$break_at'(Ref, 1, true), R1), bk_try(Rf, '$break_at'(Rf, 0, true), R2), bk_try(Rf, '$break_at'(Rf, 0, false), R3), bk_all(N), R = [R1, R2, R3, N]
+b07	bk_clear, bk_one(ca(_), Ref), bk_try(Ref, '$break_at'(Ref, -1, true), R1), bk_try(Ref, '$break_at'(Ref, foo, true), R2), bk_try(Ref, '$break_at'(Ref, _, true), R3), bk_try(Ref, '$break_at'(Ref, 0, maybe), R4), bk_try(Ref, '$break_at'(Ref, 0, _), R5), bk_try(Ref, '$break_at'(Ref, foo, maybe), R6), R = [R1, R2, R3, R4, R5, R6]
+b08	bk_clear, bk_try(_, '$break_at'(foo, 0, true), R1), bk_try(_, '$break_at'(1, 0, true), R2), bk_try(_, '$break_at'(_, 0, true), R3), R = [R1, R2, R3]
+b09	bk_clear, bk_one(cu(_), Ref), '$break_at'(Ref, 1, true), bk_cur(Ref, L1), '$break_at'(Ref, 1, false), bk_cur(Ref, L2), R = L1-L2
+b10	bk_clear, bk_one(cu(_), Ref), bk_try(Ref, '$break_at'(Ref, 8, true), R1), bk_try(Ref, '$break_at'(Ref, 3, true), R2), bk_all(N), R = [R1, R2, N]
+b11	bk_clear, bk_one(cu(_), Ref), '$break_at'(Ref, 1, true), '$break_at'(Ref, 8, false), bk_cur(Ref, L1), bk_try(Ref, '$break_at'(Ref, 8, false), R1), '$break_at'(Ref, 1, false), bk_cur(Ref, L2), R = L1-R1-L2
+b12	bk_clear, bk_one(cu(_), Ref), '$break_at'(Ref, 1, true), bk_try(Ref, '$break_at'(Ref, 1, true), R1), bk_cur(Ref, L1), R = R1-L1
+b13	bk_clear, bk_one(ca(_), Ra), bk_one(cu(_), Ru), '$break_at'(Ra, 0, true), '$break_at'(Ru, 1, true), bk_cur(Ra, L1), bk_cur(Ru, L2), bk_all(N), findall(x, '$current_break'(_, 0), L3), R = [L1, L2, N, L3]
+b14	bk_clear, bk_one(ca(_), Ref), prolog_listen(break, bk_cb), '$break_at'(Ref, 0, true), '$break_at'(Ref, 0, true), '$break_at'(Ref, 0, false), bk_get(L), bk_cur(Ref, Os), R = L-Os
+b15	bk_clear, bk_one(cu(_), Ref), prolog_listen(break, bk_cb), '$break_at'(Ref, 1, true), bk_try(Ref, '$break_at'(Ref, 3, true), R1), '$break_at'(Ref, 1, false), bk_try(Ref, '$break_at'(Ref, 1, false), R2), bk_try(Ref, '$break_at'(Ref, 99, true), R3), bk_get(L), R = L-R1-R2-R3
+b16	bk_clear, assertz((cr(X) :- cb(X))), bk_one(cr(_), Ref), prolog_listen(break, bk_cb), '$break_at'(Ref, 0, true), retract((cr(_) :- cb(_))), bk_get(L), R = L
+b17	bk_clear, bk_one(ca(_), Ref), prolog_listen(break, bk_cb), '$break_at'(Ref, 0, true), prolog_unlisten(break, bk_cb), '$break_at'(Ref, 0, false), '$break_at'(Ref, 2, true), bk_get(L), bk_cur(Ref, Os), R = L-Os
