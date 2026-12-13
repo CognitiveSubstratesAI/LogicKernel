@@ -688,27 +688,73 @@ function pl_qlf_module2_va(
 end
 
 # PORT: pl-qlf.c $qlf_load as pl_qlf_load2_va
-# (PRED_IMPL("$qlf_load", 2, qlf_load, PL_FA_TRANSPARENT)) — refused by name
+# (PRED_IMPL("$qlf_load", 2, qlf_load, PL_FA_TRANSPARENT)) — pl-qlf.c:4273-4312
+# DIVERGES: `GET_LD` is the argument `ld`; `LD->modules.source` is the index `ld.modules_source`; `PL_strip_module` and `PL_get_stream_handle` are the
+# kernel's (`term_stream_handle` with `SH_ERRORS|SH_ALIAS`, as `$put_token`'s); the module the load defines (`Module m`, in and out) is a
+# `Ref` of the module or `nothing`; `memset(&state, 0, ...)` is `wic_state{T}()`; `remove_string(state.wicFile)` has nothing to free;
+# `PL_release_stream(fd)` is `streamStatus`; the module source and the encoding are restored in a `finally`, so an `error` of the loader
+# (`fatalError`) leaves them as upstream's normal path does.
+"`'\$qlf_load'(:Stream, -ModuleOut)`: load the QLF data from `Stream`; `ModuleOut` is the name of the module loaded, or 0 if the object is not a module (pl-qlf.c)."
 function pl_qlf_load2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$qlf_load", 2)
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+    oldsrc = ld.modules_source
+    stream = PL_new_term_ref(ld)
+
+    ok, m = PL_strip_module(gd, ld, A1, oldsrc, stream)
+    ok || return FFALSE
+    fd = term_stream_handle(ld, stream, SH_ERRORS | SH_ALIAS)   # PL_get_stream_handle(stream, &fd)
+    fd === nothing && return FFALSE
+
+    state = wic_state{T}()
+    state.wicFd = fd
+
+    saved_enc = fd.encoding
+    fd.encoding = ENC_OCTET
+    ld.modules_source = m
+    mref = Ref{Union{Nothing, module_t{T}}}(gd.modules[m])
+    local rval::Bool
+    try
+        rval = qlfLoad(ld, state, mref)
+    finally
+        ld.modules_source = oldsrc
+        fd.encoding = saved_enc
+    end
+
+    streamStatus(ld, fd)                                        # PL_release_stream(fd)
+
+    if rval
+        lm = mref[]
+        lm === nothing && return PL_unify_integer(ld, A2, 0) ? FTRUE : FFALSE
+        return PL_unify_atom(ld, A2, lm.atom) ? FTRUE : FFALSE
+    end
+
+    return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_current_source as pl_qlf_current_source1_va
-# (PRED_IMPL("$qlf_current_source", 1, qlf_current_source, 0)) — refused by name
+# (PRED_IMPL("$qlf_current_source", 1, qlf_current_source, 0)) — pl-qlf.c:4152-4163
+# DIVERGES: the NULL state's branch only (it fails): `LD->qlf.write_state` is NULL here (LD2: typed `Nothing`), so `state->currentSource` is not
+# reached. FLAG: with `ld.qlf_write_state` typed beyond `Nothing` this reads `state.currentSource` and unifies its name.
+"`'\$qlf_current_source'(-File)` (pl-qlf.c): the source file being written to the state file; with no state, false."
 function pl_qlf_current_source1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$qlf_current_source", 1)
+    return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_dependency as pl_qlf_dependency1_va
-# (PRED_IMPL("$qlf_dependency", 1, $qlf_dependency, 0)) — refused by name
+# (PRED_IMPL("$qlf_dependency", 1, $qlf_dependency, 0)) — pl-qlf.c:4202-4218
+# DIVERGES: the NULL state's branch only: the argument is checked (`PL_get_atom_ex`), then the predicate FAILS (`LD->qlf.write_state` is NULL, LD2),
+# so `sourceMark`, `Sputc('D')`, `qlfSaveFileName` and `qlfSaveFileHash` are not reached.
+"`'\$qlf_dependency'(+File)` (pl-qlf.c): record a dependency in the state file; with no state, false."
 function pl_qlf_dependency1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$qlf_dependency", 1)
+    PL_get_atom_ex(ld, PL__t0) === nothing && return FFALSE
+    return FFALSE                                               # (state=LD->qlf.write_state): NULL
 end
 
 # PORT: pl-qlf.c $qlf_open as pl_qlf_open1_va
@@ -3246,6 +3292,47 @@ function loadWicFile(ld::PL_local_data{T}, file::String)::Bool where {T}
 
     rval = loadWicFromStream(ld, file, fd)
     Sclose(fd)
+
+    return rval
+end
+
+# PORT: pl-qlf.c qlfLoad
+# (pl-qlf.c:3935-3977)
+# DIVERGES: `GET_LD` is the argument `ld`; the out-parameter `Module *module` is `module_ref` (as `loadPart`'s); `fileNameStream` is the kernel's
+# (the database's table of stream names) and the atom's text is its `sym_text` (a symbol: `get_atom_text` and `PL_mb_text(REP_FN)` cannot fail),
+# `store_string` is the `String` itself; `AbsoluteFile` takes `ld` and answers a `String` or `nothing`; `qlfLoadIncludes(state, false)` answers
+# `Nothing` (upstream: void); `Sdprintf` is `_qlf_Sdprintf!` (collected).
+"Load the QLF data from the stream of `state`: check the magic, version and VM signature, the path translation, the includes, then the part; the module it defines goes to `module_ref` (pl-qlf.c)."
+function qlfLoad(
+    ld::PL_local_data{T}, state::wic_state{T},
+    module_ref::Union{Nothing, Base.RefValue{Union{Nothing, module_t{T}}}}
+)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+    absloadname = nothing
+    file = fileNameStream(_query_gd(ld), fd)
+
+    if file !== nothing
+        state.wicFile = String(sym_text(file))
+        absloadname = AbsoluteFile(ld, state.wicFile)
+        absloadname === nothing && return false
+    end
+
+    qlfIsCompatible(ld, state, qlfMagic) || return false
+
+    pushPathTranslation(ld, state, absloadname, 0) || return false
+
+    pushXrIdTable(state)
+    qlfLoadIncludes(ld, state, false)
+    rval = loadPart(ld, state, module_ref, false)
+    popXrIdTable(state)
+    popPathTranslation(ld, state)
+
+    if state.invalid_wide_chars != 0        # TODO: Should no longer be needed
+        _qlf_Sdprintf!(
+            ld,
+            "WARNING: $(state.invalid_wide_chars) wide characters could not be represented as UCS-2\n"
+        )
+    end
 
     return rval
 end
