@@ -143,6 +143,7 @@ end
         @test LK.qlfLoad(rdb.ld, st, ref)
         @test st.wicFile === nothing                                 # GUESS: an unnamed stream (no `setFileNameStream`) leaves the name NULL
         @test st.saved_version == 72                                 # the version of the header, read by qlfIsCompatible
+        @test st.XR === nothing && st.load_state === nothing         # popXrIdTable and popPathTranslation gave back the tables below (both start NULL)
         _q9_check_loaded(wdb, rdb, ref, wm)
     end
 end
