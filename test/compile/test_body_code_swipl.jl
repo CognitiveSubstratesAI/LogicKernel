@@ -1110,23 +1110,33 @@ const _BC_ARITH_O = [
     ("a rational: A_MPQ", _bf("ib6", _bv(1)),
         _bconj(_bf("is", _bv(2), _bf("*", _bg(1 // big(3)), _bv(1))), _bf("q", _bv(2))),
         "i_enter a_enter a_var0 a_mpq(q:1/3) a_mul a_firstvar_is(1) " * _ba_tail(1)),
-    ("2^56-1 is inline", _bf("ic1", _bv(1)),
-        _bconj(_bf("is", _bv(2), _bf("*", _bg(2^56 - 1), _bv(1))), _bf("q", _bv(2))),
-        "i_enter a_enter a_var0 a_integer(i:72057594037927935) a_mul a_firstvar_is(1) " *
+    # TAG1 C6: the tagged edge is +-2^55 (8 mask bits, pl-data.h af9e2e7e), values from python3 (2^55 = 36028797018963968),
+    # not from swipl: the live differential below runs against the pinned oracle, which has 7 mask bits and disagrees on ic1-ic6 by design.
+    ("2^55-1 is inline", _bf("ic1", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(2^55 - 1), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_integer(i:36028797018963967) a_mul a_firstvar_is(1) " *
         _ba_tail(1)),
-    ("2^56 is a_mpz", _bf("ic2", _bv(1)),
-        _bconj(_bf("is", _bv(2), _bf("*", _bg(big(2)^56), _bv(1))), _bf("q", _bv(2))),
-        "i_enter a_enter a_var0 a_mpz(i:72057594037927936) a_mul a_firstvar_is(1) " *
+    ("2^55 is a_mpz", _bf("ic2", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(big(2)^55), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_mpz(i:36028797018963968) a_mul a_firstvar_is(1) " *
         _ba_tail(1)),
-    ("-2^56 is inline", _bf("ic3", _bv(1)),
-        _bconj(_bf("is", _bv(2), _bf("*", _bg(-(2^56)), _bv(1))), _bf("q", _bv(2))),
-        "i_enter a_enter a_var0 a_integer(i:-72057594037927936) a_mul a_firstvar_is(1) " *
+    ("-2^55 is inline", _bf("ic3", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(-(2^55)), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_integer(i:-36028797018963968) a_mul a_firstvar_is(1) " *
         _ba_tail(1)),
-    ("-2^56-1 is a_mpz", _bf("ic4", _bv(1)),
+    ("-2^55-1 is a_mpz", _bf("ic4", _bv(1)),
         _bconj(
-            _bf("is", _bv(2), _bf("*", _bg(-(big(2)^56) - 1), _bv(1))),
+            _bf("is", _bv(2), _bf("*", _bg(-(big(2)^55) - 1), _bv(1))),
             _bf("q", _bv(2))),
-        "i_enter a_enter a_var0 a_mpz(i:-72057594037927937) a_mul a_firstvar_is(1) " *
+        "i_enter a_enter a_var0 a_mpz(i:-36028797018963969) a_mul a_firstvar_is(1) " *
+        _ba_tail(1)),
+    ("an Int64 2^56-1 is a_mpz", _bf("ic5", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(2^56 - 1), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_mpz(i:72057594037927935) a_mul a_firstvar_is(1) " *
+        _ba_tail(1)),
+    ("an Int64 -2^56 is a_mpz", _bf("ic6", _bv(1)),
+        _bconj(_bf("is", _bv(2), _bf("*", _bg(-(2^56)), _bv(1))), _bf("q", _bv(2))),
+        "i_enter a_enter a_var0 a_mpz(i:-72057594037927936) a_mul a_firstvar_is(1) " *
         _ba_tail(1))
 ]
 
@@ -1865,10 +1875,12 @@ const _BC_ARITH_DECOMPILED = Dict{String, String}(
     "ib3" => "':-'(ib3(A),','(is(B,'+'(0,A)),q(B)))",
     "ib4" => "':-'(ib4(A),','(is(B,'+'(1114111,A)),q(B)))",
     "ib6" => "':-'(ib6(A),','(is(B,'*'(1r3,A)),q(B)))",
-    "ic1" => "':-'(ic1(A),','(is(B,'*'(72057594037927935,A)),q(B)))",
-    "ic2" => "':-'(ic2(A),','(is(B,'*'(72057594037927936,A)),q(B)))",
-    "ic3" => "':-'(ic3(A),','(is(B,'*'(-72057594037927936,A)),q(B)))",
-    "ic4" => "':-'(ic4(A),','(is(B,'*'(-72057594037927937,A)),q(B)))"
+    "ic1" => "':-'(ic1(A),','(is(B,'*'(36028797018963967,A)),q(B)))",
+    "ic2" => "':-'(ic2(A),','(is(B,'*'(36028797018963968,A)),q(B)))",
+    "ic3" => "':-'(ic3(A),','(is(B,'*'(-36028797018963968,A)),q(B)))",
+    "ic4" => "':-'(ic4(A),','(is(B,'*'(-36028797018963969,A)),q(B)))",
+    "ic5" => "':-'(ic5(A),','(is(B,'*'(72057594037927935,A)),q(B)))",
+    "ic6" => "':-'(ic6(A),','(is(B,'*'(-72057594037927936,A)),q(B)))"
 )
 
 # What `decompile!` rebuilds from each cell's code, variables renamed in order (`_bnorm`): pinned,

@@ -1653,7 +1653,7 @@ function ar_random(ld::PL_local_data{T}, n1::number, r::number)::Bool where {T}
 end
 
 # ORIGINAL: upstream's `PL_get_number` answers `V_MPZ` for an integer beyond the tagged range
-# (`max_tagged_integer`, 2^56-1 at the pin); the kernel's term layer holds every `Int64` as `V_INTEGER`
+# (`max_tagged_integer`: 2^56-1 at the pin, 2^55-1 at af9e2e7e); the kernel's term layer holds every `Int64` as `V_INTEGER`
 # (`get_rational`). `set_random/1` takes the two as upstream takes the `V_MPZ`.
 "Whether `n` is a `V_INTEGER` past the tagged range (an upstream `V_MPZ`)."
 _is_big_int64(n::number)::Bool =

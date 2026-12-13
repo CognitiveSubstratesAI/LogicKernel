@@ -16,7 +16,7 @@
 #     `mpz_init`/`clearNumber` have nothing to do.
 #   * A term is read through the term interface (`number_kind` and the typed getters), never by its
 #     tag, and written with `mk_gnd`; the V_INTEGER/V_MPZ split is `Int64`, where upstream's is the
-#     tagged range (±2^56). That changes the storage only: the values, and every operation on them,
+#     tagged range (±2^55 since the 8-bit cell mask, ±2^56 at 10.1.16). That changes the storage only: the values, and every operation on them,
 #     are the same.
 #   * The rounding mode is the hardware's, as upstream's (`fegetround`/`fesetround`, below): `roundtoward/2` and the
 #     `float_rounding` flag set it for the duration of an evaluation (`evalExpression_cells`'s scope, pl-arith.jl), so
