@@ -88,3 +88,35 @@ Commit the two working-tree edits, then: fmt (Blue 92; several new code lines in
 for test_qlfb.jl and test/files/test_qlf_swipl.jl, test_type_discipline.jl, `tools/pkgtest_way.sh test/core_lang/test_qlfb.jl` then
 test_qlf_swipl.jl (one at a time), inventory regen, mutants/QLFB at the WIP SHA, branch-gate, term-scan grep, gate/ + mutants/ at one SHA.
 Daemon status: this agent never used a daemon.
+
+# QLFB4-2 piece (edit-only, nothing was run, nothing pushed): the XR reader, FIRST HALF
+Written into src/pl-qlf.jl (see the commit "ADDED: pl-qlf.c XR reader first half"; if `git status` shows src/pl-qlf.jl modified, commit it first):
+- xr_table gained a 5th field `pointers::Dict{UInt64,Any}` (ORIGINAL; the object a pointer word stands for); `xr_table(previous)` fills it.
+- New block before `closePredicateWic`: `_xr_ptr2word`, `_xr_word2ptr` (pointer word = the writer's `_xr_pointer_key`), `qlfLoadError(state)`,
+  `pushXrIdTable`, `popXrIdTable`, `storeXrId(state, id::UInt32, value::UInt64)`, `_qlf_record_atom!`, `getAtom(ld, fd, type)`,
+  `getBlobType(ld, fd)`, `getBlob(ld, state)`, `loadXR(ld, state)`, `loadXRc(ld, state, c)`. All words are UInt64; XR_INT/FLOAT/STRING via
+  `_word_of!(ld, mk_gnd(T, ..))`; XR_PRED via lookupProcedure(name T, arity, module); XR_MODULE via lookupModule(_query_gd(ld), name);
+  XR_FILE via lookupSourceFile(_query_gd(ld), qlfFixSourcePath(..), true). The upstream text was read at pin 18168e62
+  (`git show 18168e629eab:src/pl-qlf.c` in ~/dev-zone/swipl-devel; the checkout itself is at a later SHA).
+- Unchecked by any run: the name GLOBAL_OVERFLOW (grep src/pl-alloc.jl), `lookupAtom(atoms, bytes, len)` with NUL bytes, `atomSymbol` /
+  `setAtomSymbol!` on `ld.atom_symbols`, `_atom_value(ld, w)` for the builtin words ATOM_nil/ATOM_dot (XR_NIL returns `_atom_word!(ld, mk_nil(T))`),
+  `mk_gnd(T, Float64/Int64/String)`, `lookupUCSAtom(ld.atoms, Vector{UInt32})`, `PL_find_blob_type(ld.atoms, name)`.
+## LEFT (next agent, in this order)
+1. Manifest rows (test/static_analysis_manifest.jl, near the QLFB rows ~line 4169): storeXrId (wic_state{T}, UInt32, UInt64), getAtom,
+   getBlobType, getBlob, loadXR, loadXRc (PL_local_data{T}, wic_state{T}, Int), pushXrIdTable, popXrIdTable, qlfLoadError (wic_state{T}),
+   _xr_ptr2word, _xr_word2ptr, _qlf_record_atom!.
+2. Second half: qlfLoadSource(ld, state) -> (name::T, mtime, system, isfile) (C 1937-1950: loadFileName, qlfLoadFileHash, qlfGetDouble, Qgetc);
+   loadInclude (C 2156-2200; the `skip` branch only, the non-skip branch raises NotPortedError{T}(mk_sym(T,Symbol("$qlf_load")),..) as
+   pl-qlf.jl:555 does); qlfLoadIncludes (C 2206-2225); qlfModuleInfo (C 3410-3497: dict keys module/class/exports/file, tag
+   mk_sym(T,Symbol("#")) = ATOM_dyndict, PL_put_dict(ld, head, tag, dlen, keys::Vector{T}, av); the 'E' case: PL_unify_list(ld, extail, head, extail)
+   then Name/Arity from the functor word via PL_unify_functor(ld, head, mk_sym(T,:/), 2) and its two args: unify_functor takes a Definition here,
+   so write a small ORIGINAL helper); `const Q_MODULE = 0x04` (ORIGINAL, as Q_FILES); qlfInfo gets a 10th arg `minfo::term_t=0` and the C order
+   (pushPathTranslation if files||module; pushXrIdTable; qlfModuleInfo; popXrIdTable; files block else rval=true; popPathTranslation);
+   `pl_qlf_module2_va` real: qlfInfo(ld, name, 0,0,0,0,0, 0, Int(Q_MODULE), PL__t0 + 1); move "$qlf_module" from the refused list to the real
+   rows in test/files/test_qlf_swipl.jl; manifest rows.
+3. Tests in test/core_lang/test_qlfb.jl (hand-made byte streams via QLF2A writers; expected values from the C logic: XR_ATOM then XR_REF gives the
+   same word; ids 1..8 across the preallocated / blocks[4] border; XR_NIL/XR_CONS words; XR_INT zigzag; XR_FUNCTOR name/arity; XR_MODULE; XR_FILE
+   'u','s','-'; illegal code -> error text "Illegal XR entry at index ..: N"; getBlobType unknown name -> nothing; qlfModuleInfo on a 'Q' 'M' name '-'
+   'C' class 'X' stream) and mutant rows in tools/mutants/QLFB.py (each `old` once, check with python -I).
+4. `$qlf_sources` swipl oracle answer: the DISPATCHER's probe (not invented here).
+## Gate steps owed: as in QLFB4 above; nothing run for this half. Daemon status: this agent used none.
