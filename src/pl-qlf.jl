@@ -563,7 +563,7 @@ function _qlf_refused(::Type{T}, name::String, arity::Int)::Union{} where {T}
     )
 end
 
-# PORT: pl-qlf.c qlf_versions as pl_qlf_versions6_va
+# PORT: pl-qlf.c $qlf_versions as pl_qlf_versions6_va
 # (PRED_IMPL("$qlf_versions", 6, qlf_versions, 0)) — pl-qlf.c:3648-3660
 "`'\$qlf_versions'(+File, -CurrentVersion, -MinLoadVersion, -FileVersion, -CurrentSignature, -FileSignature)` (pl-qlf.c); does not verify compatibility."
 function pl_qlf_versions6_va(
@@ -576,7 +576,7 @@ function pl_qlf_versions6_va(
     ) ? FTRUE : FFALSE
 end
 
-# PORT: pl-qlf.c qlf_is_compatible as pl_qlf_is_compatible1_va
+# PORT: pl-qlf.c $qlf_is_compatible as pl_qlf_is_compatible1_va
 # (PRED_IMPL("$qlf_is_compatible", 1, qlf_is_compatible, 0)) — pl-qlf.c:3662-3680
 "`'\$qlf_is_compatible'(+File)` (pl-qlf.c): raises `qlf_format_error` if File is not compatible with this version."
 function pl_qlf_is_compatible1_va(
@@ -587,7 +587,7 @@ function pl_qlf_is_compatible1_va(
     return qlfInfo(ld, name, 0, 0, 0, 0, 0, 0, 0) ? FTRUE : FFALSE
 end
 
-# PORT: pl-qlf.c qlf_sources as pl_qlf_sources2_va
+# PORT: pl-qlf.c $qlf_sources as pl_qlf_sources2_va
 # (PRED_IMPL("$qlf_sources", 2, qlf_sources, 0)) — pl-qlf.c:3686-3695
 "`'\$qlf_sources'(+File, -Files)` (pl-qlf.c): `Files` is a list of `source(File, Hash)`, `include(File, Hash)`, `dependency(File, Hash)` as the QLF file records them."
 function pl_qlf_sources2_va(
@@ -611,7 +611,7 @@ function fileContentHash(name::String)::UInt64
     return hash
 end
 
-# PORT: pl-qlf.c file_hash as pl_file_hash2_va
+# PORT: pl-qlf.c $file_hash as pl_file_hash2_va
 # (PRED_IMPL("$file_hash", 2, file_hash, 0)) — pl-qlf.c:3708-3716
 "`'\$file_hash'(+File, -Hash)` (pl-qlf.c): Hash is the FNV-1a 64 hash of the content of File, 0 if it cannot be read."
 function pl_file_hash2_va(
@@ -622,7 +622,7 @@ function pl_file_hash2_va(
     return PL_unify_uint64(ld, PL__t0 + 1, fileContentHash(name)) ? FTRUE : FFALSE
 end
 
-# PORT: pl-qlf.c qlf_module as pl_qlf_module2_va
+# PORT: pl-qlf.c $qlf_module as pl_qlf_module2_va
 # (PRED_IMPL("$qlf_module", 2, qlf_module, 0)) — pl-qlf.c:3725-3733
 "`'\$qlf_module'(+File, -ModuleInfo)` (pl-qlf.c): the dict `#{module:, class:, exports:, file:}` of the principal module the QLF file defines; fails if it defines none."
 function pl_qlf_module2_va(
@@ -634,13 +634,7 @@ function pl_qlf_module2_va(
 end
 
 # PORT: pl-qlf.c $qlf_load as pl_qlf_load2_va
-# (PRED_IMPL("$qlf_load", 2, qlf_load, PL_FA_TRANSPARENT)) — pl-qlf.c:4273-4312
-# DIVERGES: `GET_LD` is the argument `ld`; `LD->modules.source` is the index `ld.modules_source`; `PL_strip_module` and `PL_get_stream_handle` are the
-# kernel's (`term_stream_handle` with `SH_ERRORS|SH_ALIAS`, as `$put_token`'s); the module the load defines (`Module m`, in and out) is a
-# `Ref` of the module or `nothing`; `memset(&state, 0, ...)` is `wic_state{T}()`; `remove_string(state.wicFile)` has nothing to free;
-# `PL_release_stream(fd)` is `streamStatus`; the module source and the encoding are restored in a `finally`, so an `error` of the loader
-# (`fatalError`) leaves them as upstream's normal path does.
-"`'\$qlf_load'(:Stream, -ModuleOut)`: load the QLF data from `Stream`; `ModuleOut` is the name of the module loaded, or 0 if the object is not a module (pl-qlf.c)."
+# (PRED_IMPL("$qlf_load", 2, qlf_load, PL_FA_TRANSPARENT)) — refused by name
 function pl_qlf_load2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
@@ -681,10 +675,7 @@ function pl_qlf_load2_va(
 end
 
 # PORT: pl-qlf.c $qlf_current_source as pl_qlf_current_source1_va
-# (PRED_IMPL("$qlf_current_source", 1, qlf_current_source, 0)) — pl-qlf.c:4152-4163
-# DIVERGES: the NULL state's branch only (it fails): `LD->qlf.write_state` is NULL here (LD2: typed `Nothing`), so `state->currentSource` is not
-# reached. FLAG: with `ld.qlf_write_state` typed beyond `Nothing` this reads `state.currentSource` and unifies its name.
-"`'\$qlf_current_source'(-File)` (pl-qlf.c): the source file being written to the state file; with no state, false."
+# (PRED_IMPL("$qlf_current_source", 1, qlf_current_source, 0)) — refused by name
 function pl_qlf_current_source1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
@@ -711,7 +702,7 @@ function pl_qlf_open1_va(
     _qlf_refused(T, "\$qlf_open", 1)
 end
 
-# PORT: pl-qlf.c qlf_close as pl_qlf_close0_va
+# PORT: pl-qlf.c $qlf_close as pl_qlf_close0_va
 # (PRED_IMPL("$qlf_close", 0, qlf_close, 0)) — pl-qlf.c:4250-4258
 # DIVERGES: the NULL state's branch only (it succeeds), as `$import_wic`'s: `LD->qlf.write_state` is NULL here (LD2), so `qlfClose` is not reached.
 "`'\$qlf_close'` (pl-qlf.c): close the state file being written; with no state, true."
@@ -729,7 +720,7 @@ function pl_open_wic2_va(
     _qlf_refused(T, "\$open_wic", 2)
 end
 
-# PORT: pl-qlf.c close_wic as pl_close_wic0_va
+# PORT: pl-qlf.c $close_wic as pl_close_wic0_va
 # (PRED_IMPL("$close_wic", 0, close_wic, 0)) — pl-qlf.c:4360-4374
 # DIVERGES: the NULL state's branch only (it fails): `LD->qlf.write_state` is NULL here (LD2), so `writeWicTrailer` is not reached.
 "`'\$close_wic'` (pl-qlf.c): end the state being written; with no state, false."
@@ -739,7 +730,7 @@ function pl_close_wic0_va(
     return FFALSE
 end
 
-# PORT: pl-qlf.c map_id as pl_map_id2_va
+# PORT: pl-qlf.c $map_id as pl_map_id2_va
 # (PRED_IMPL("$map_id", 2, map_id, 0)) — pl-qlf.c:4422-4460
 # DIVERGES: the NULL state's branch only (a permission error `map` `identifier` on A1): `LD->qlf.write_state` is NULL here (LD2), so
 # `get_id`, the identifier map and `freeMapping`'s table are not reached.
@@ -750,7 +741,7 @@ function pl_map_id2_va(
     return PL_permission_error(ld, "map", "identifier", PL__t0) ? FTRUE : FFALSE
 end
 
-# PORT: pl-qlf.c unmap_id as pl_unmap_id1_va
+# PORT: pl-qlf.c $unmap_id as pl_unmap_id1_va
 # (PRED_IMPL("$unmap_id", 1, unmap_id, 0)) — pl-qlf.c:4461-4477
 # DIVERGES: the NULL state's branch only (it succeeds): `LD->qlf.write_state` is NULL here (LD2), so `get_id` and `deleteHTable` are not reached.
 "`'\$unmap_id'(+From)` (pl-qlf.c): remove a mapping while a state is written; with no state, true."
