@@ -558,6 +558,11 @@ function _manifest_index(T)
         (LK.replacedBreak, Tuple{GD, PCd}, false),
         (LK.pl_break_at3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
         (LK.pl_current_break2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
+        (LK._vm_lookup_vmi, Tuple{T}, false),
+        (LK._vm_atomic, Tuple{LD, Int}, false),
+        (LK.vm_compile_instruction, Tuple{GD, LD, Int, CInfo, Base.RefValue{Int}}, false),
+        (LK.vm_compile, Tuple{GD, LD, Int, CInfo, Base.RefValue{Int}}, false),
+        (LK.pl_vm_assert3_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),
         (
             LK.pl_redefine_system_predicate1_va,
             Tuple{LD, Int, Int, LK.foreign_context{T}},
