@@ -5189,7 +5189,7 @@ function replacedBreak(gd::PL_global_data{T}, PC::Code{T})::code where {T}
 end
 
 # PORT: pl-comp.c break_at as pl_break_at3_va
-# (PRED_IMPL("$break_at", 3, break_at, 0), pl-comp.c:9144 at the pin 18168e62; the table's PRED_DEF flags 0, :9267, under O_DEBUGGER)
+# (PRED_IMPL("$break_at", 3, break_at, 0), pl-comp.c:9144 at the pin 18168e62; the table's PRED_DEF flags 0, :9280, under O_DEBUGGER)
 # DIVERGES: `L_BREAK` is taken with `try`/`finally`; the break-point is set in the table only (see the group note above).
 "`'\$break_at'(+ClauseRef, +PC, +Bool)` (pl-comp.c): set or clear the break-point at offset `PC` of the clause; det."
 function pl_break_at3_va(
@@ -5241,7 +5241,7 @@ function pl_break_at3_va(
 end
 
 # PORT: pl-comp.c current_break as pl_current_break2_va
-# (PRED_IMPL("$current_break", 2, current_break, PL_FA_NONDETERMINISTIC), pl-comp.c:9183 at the pin 18168e62; the table's PRED_DEF flags NDET, :9268)
+# (PRED_IMPL("$current_break", 2, current_break, PL_FA_NONDETERMINISTIC), pl-comp.c:9183 at the pin 18168e62; the table's PRED_DEF flags NDET, :9281, under O_DEBUGGER)
 # DIVERGES: the enumeration state (`TableEnum`) is the index of the next break-point of the table, an integer `PL_retry` context.
 "`'\$current_break'(-ClauseRef, -PC)` (pl-comp.c): enumerate the break-points set; non-deterministic."
 function pl_current_break2_va(
