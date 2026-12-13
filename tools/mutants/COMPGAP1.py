@@ -100,5 +100,5 @@ MUTANTS = [
     dict(id="COMPGAP1-29 forAtomsInClause walks one word short (EQUIVALENT)", file=P, targets=T,
          old="forAtomsInCodes(func, gd, Code(clause, 1), length(clause.codes))",
          new="forAtomsInCodes(func, gd, Code(clause, 1), length(clause.codes) - 1)",
-         equivalent="src/pl-comp.jl:6040,6042 - `size` counts words but the loop tests where an instruction STARTS (`PC.pc < ep`, ep = 1 + size); every atom-bearing instruction (H_ATOM, B_ATOM, B_EQ_VC, B_UNIFY_FC, B_UNIFY_VC, T_ATOM, T_TRY_ATOM) has at least one operand, so it starts at most at length(codes) - 1 < ep, and the instruction at length(codes) alone (a one-word I_EXIT*/T_* with no operand) names no atom; H7 pins this (size - 1 still visits the last atom, size - 2 does not)"),
+         equivalent="src/pl-comp.jl:6041,6043 - `size` counts words but the loop tests where an instruction STARTS (`PC.pc < ep`, ep = 1 + size); every atom-bearing instruction (H_ATOM, B_ATOM, B_EQ_VC, B_UNIFY_FC, B_UNIFY_VC, T_ATOM, T_TRY_ATOM) has at least one operand, so it starts at most at length(codes) - 1 < ep, and the instruction at length(codes) alone (a one-word I_EXIT*/T_* with no operand) names no atom; H7 pins this (size - 1 still visits the last atom, size - 2 does not)"),
 ]

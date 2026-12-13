@@ -6743,7 +6743,8 @@ end
 # the clause's table where upstream's `PC[2]` is the constant word, so the test `isAtom(w)` is "the literal is a
 # symbol" and its word is looked up in the atom table (`_atom_word!`). `T_ATOM` and `T_TRY_ATOM` operands ARE the
 # atom word, as upstream's (pl-vmi.jl). No `#ifdef O_ATOMGC` guard: nothing in the kernel frees an atom, so the only
-# readers are the tests until a clause registers its atoms (pl-proc.c `register_atom_clause`: no code yet).
+# readers are the tests until a clause registers its atoms (pl-proc.c `register_atom_clause` and `unregister_atom_clause`,
+# pl-trie.c `register_trie_clause_atom`, the callbacks upstream passes as `func`: no code yet, nothing to count while no atom is freed).
 """
     forAtomsInCodes(func, gd, PC, size) -> Bool
 
