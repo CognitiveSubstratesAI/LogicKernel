@@ -6733,6 +6733,59 @@ function prevPC(clause::Clause{T}, pc::Code{T})::Union{Nothing, Code{T}} where {
     return nothing
 end
 
+# ── the atoms a clause's code names (pl-comp.c ATOM-GC) ─────────────────────────────────────────
+# PORT: pl-comp.c forAtomsInCodes
+# DIVERGES: upstream's `(size, PC, func, ctx)` is `(func, gd, PC, size)`: `ctx` is whatever `func` closes over,
+# `func(a)::Bool` replaces `int func(atom_t, void*)`, and `a` is the atom WORD (`code2atom`), upstream's `atom_t`.
+# `gd` is the database whose atom table names a literal's atom: `H_ATOM`/`B_ATOM` hold a packed operand
+# (`atom_operand`, L1b C6b) whose atom word is `atom_operand_word` (0: an opaque literal of a grounded value SWI has
+# no type for, no atom, so `func` is not called); `B_EQ_VC`/`B_UNIFY_FC`/`B_UNIFY_VC` hold the INDEX of a literal in
+# the clause's table where upstream's `PC[2]` is the constant word, so the test `isAtom(w)` is "the literal is a
+# symbol" and its word is looked up in the atom table (`_atom_word!`). `T_ATOM` and `T_TRY_ATOM` operands ARE the
+# atom word, as upstream's (pl-vmi.jl). No `#ifdef O_ATOMGC` guard: nothing in the kernel frees an atom, so the only
+# readers are the tests until a clause registers its atoms (pl-proc.c `register_atom_clause`: no code yet).
+"""
+    forAtomsInCodes(func, gd, PC, size) -> Bool
+
+Call `func(atom_word)` for each atom the `size` code words from `PC` name (pl-comp.c); stop at the first call that
+returns `false` and return `false`, else `true`.
+"""
+function forAtomsInCodes(
+    func::F, gd::PL_global_data{T}, PC::Code{T}, size::Int
+)::Bool where {F, T}
+    ep = PC.pc + size                                           # ep = PC + size
+
+    while PC.pc < ep
+        c = decode(PC)
+
+        if c == H_ATOM || c == B_ATOM
+            w = atom_operand_word(PC.codes[PC.pc + 1])          # w = PC[1]; isAtom(w)
+            if w != 0 && !func(w)
+                return false
+            end
+        elseif c == B_EQ_VC || c == B_UNIFY_FC || c == B_UNIFY_VC   # var, const
+            lit = PC.literals[PC.codes[PC.pc + 2]]              # w = PC[2]
+            if kind(lit) === SYM && !func(_atom_word!(gd.atoms, gd.atom_symbols, lit))
+                return false
+            end
+        elseif c == T_ATOM                                      # compiled tries own their atoms
+            func(word(PC.codes[PC.pc + 1])) || return false
+        elseif c == T_TRY_ATOM
+            func(word(PC.codes[PC.pc + 2])) || return false     # PC[1] is the else offset
+        end
+
+        PC = stepPC(PC)
+    end
+
+    return true
+end
+
+# PORT: pl-comp.c forAtomsInClause
+# DIVERGES: as `forAtomsInCodes`; `clause->code_size` is `length(clause.codes)`.
+"`forAtomsInCodes` over the whole code of `clause` (pl-comp.c)."
+forAtomsInClause(func::F, gd::PL_global_data{T}, clause::Clause{T})::Bool where {F, T} =
+    forAtomsInCodes(func, gd, Code(clause, 1), length(clause.codes))
+
 # PORT: pl-comp.c skipArgs
 # DIVERGES: returns `(position, in_hvoid)` where upstream updates `*in_hvoid` through a pointer.
 """
