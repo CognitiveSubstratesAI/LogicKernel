@@ -3990,6 +3990,9 @@ end
 "The supertype of `message_queue{T}` (src/pl-thread.jl), here so that the database's structs can hold queues."
 abstract type AbstractMessageQueue end
 
+"The supertype of `thread_handle{T}` (src/pl-thread.jl), here so that the thread table can hold the handles (THR-A23)."
+abstract type AbstractThreadHandle end
+
 "The `free_symbol` hook of the queue table: the queue its value numbers in `refs` is handed to `free_queue_symbol` (src/pl-thread.jl)."
 struct QueueFreeHook{T}
     refs::Vector{Union{Nothing, AbstractMessageQueue}}
@@ -4024,6 +4027,10 @@ const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 # Since THR-A20: `mutexes` (`GD->thread.mutexes`, the chain of the counted mutexes `initSimpleMutex` links, newest first). DIVERGES
 # (representation only): a `Vector` where upstream chains `counting_mutex.next`/`prev` (as `ld_free_list` above); the L_* table is
 # `PL_global_data.mutexes`, a different thing.
+# Since THR-A23: `handles` (the `thread_handle` records, by number: the 8 payload bytes of a thread blob; upstream: the pointer),
+# `gced_threads` (the static `gced_threads`, the handles chained by `next_free` for `thread_gc_loop`), `thread_gc_running` (the static
+# `thread_gc_running`) and `gced_lock`. DIVERGES (representation only): the compare-and-swap on `gced_threads` is made under `gced_lock`;
+# a freed handle's slot in `handles` is `nothing` (upstream: `PL_free`).
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)
@@ -4043,6 +4050,10 @@ mutable struct thread_state{T}
     const gc_mutex::ReentrantLock                       # thread.gc.mutex (THR-A18)
     const gc_cond::Threads.Condition                    # thread.gc.cond, over `gc_mutex` (THR-A18)
     const mutexes::Vector{counting_mutex}               # thread.mutexes: the chain of the counted mutexes `initSimpleMutex` made, newest first (THR-A20)
+    const handles::Vector{Union{Nothing, AbstractThreadHandle}}   # ORIGINAL: the thread handles by number, the payload of a thread blob (THR-A23)
+    gced_threads::Union{Nothing, AbstractThreadHandle}  # gced_threads: the handles awaiting `thread_gc_loop`, chained by `next_free` (THR-A23)
+    thread_gc_running::Bool                             # thread_gc_running: the loop runs (THR-A23)
+    const gced_lock::ReentrantLock                      # ORIGINAL: the lock of `gced_threads` (upstream: compare-and-swap; THR-A23)
 end
 function thread_state{T}() where {T}
     gc_lock = ReentrantLock()
@@ -4050,6 +4061,6 @@ function thread_state{T}() where {T}
         Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
         ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}(),
         AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock),
-        counting_mutex[]
+        counting_mutex[], Union{Nothing, AbstractThreadHandle}[], nothing, false, ReentrantLock()
     )
 end
