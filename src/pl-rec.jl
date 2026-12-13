@@ -35,24 +35,24 @@
 # Since R2's D1, `erase/1` and `instance/2` for a CLAUSE reference (`pl_erase1_va`, `pl_instance2_va` with
 # `fixup_ssu`, below the copying: the clause blobs of src/pl-dbref.jl); since D2 the recorded database
 # (`recorda/3`, `recordz/3`, `recorded/3`, `current_key/1`, `erase/1` and `instance/2` of a record, the keys
-# and their lists). The rest of pl-rec.c is LEFT: the READ side of the external record (`PL_recorded_external`, `fast_read`:
-# `copy_record` reads the kernel's opcodes, not the `PL_TYPE_EXT_*` ones), `term_complexity`, atom references and their
-# marking (`markAtomsRecord`: no atom GC), and dicts (`PL_TYPE_DICT`'s case of `copy_record`). The WRITE side is RECB4's.
+# and their lists). The rest of pl-rec.c is LEFT: `term_complexity`, and atom references and their marking
+# (`markAtomsRecord`: no atom GC). The external record, both sides, is RECB4's (below).
 #
 # REC2: the helpers of the byte code that stand alone are ported as upstream's — `addUintBuffer`, `addChars`, `addAtomValue`,
 # `fetchFloat`, `fetchExtFloat`, `fetchAtom`, `fetchAtomW`, `fetchChars`, `skipAtom`, `skipSizeInt`, `skipLong`, `readSizeInt`,
 # `rec_error`, `record_data`/`discard_record_data`, `init_copy_vars`/`free_copy_vars`, `init_cycle`, `initRecords`,
 # `cleanupRecords`, `unregister_atom_rec`. `copyRecordToGlobal` and `compileTermToHeap` call the ones they need; the rest have their
-# callers in the external record (`PL_record_external`, `fast_write`: RECB4; `fast_read`: LEFT), and are tested directly.
+# callers in the external record (`PL_record_external`, `PL_recorded_external`, `fast_write`, `fast_read`: RECB4), and are tested directly.
 #
 # RECB: the rest of the functions that stand on those — `addUnalignedBuf`, `addFloat`, `addAtom`, `addFunctor` (the external form's
 # `compile_info.external`), `fetchOpCode` (`copy_info.version_map`), `is_external`, `PL_erase_external`, `freeRecord`,
 # `unallocRecordRef`, `unallocRecordList` and `free_recordlist_symbol` (`cleanupRecords` calls it). Tested in test/db/test_recb.jl.
-# RECB4: the WRITE side of the external record — `compile_external_record` (`compile_term_to_heap` in `info.external` mode writes the
+# RECB4: the external record. The WRITE side: `compile_external_record` (`compile_term_to_heap` in `info.external` mode writes the
 # `PL_TYPE_EXT_*` forms, with the strings and big numbers inline: the kernel's own records keep those in `values`),
-# `PL_record_external`, and (pl-gmp.jl) `addMPZToBuffer`, `addMPQToBuffer`, `loadMPZFromCharp`, `loadMPQFromCharp`.
-# LEFT of class B, each for its callee: `PL_recorded_external` and `fast_read` call `copy_record` over the `PL_TYPE_EXT_*` opcodes, which the kernel's
-# `copy_record` does not read (and `fast_read`/`fast_write` a stream, `Sgetc`/`Sfwrite`, `PL_get_stream`).
+# `PL_record_external`, `fast_write/2`, and (pl-gmp.jl) `addMPZToBuffer`, `addMPQToBuffer`, `loadMPZFromCharp`, `loadMPQFromCharp`.
+# The READ side: `copy_record` reads the `PL_TYPE_EXT_*`, `PL_TYPE_INTEGER`, `PL_TYPE_FLOAT`, `PL_TYPE_STRING`, `PL_REC_MPZ`, `PL_REC_MPQ`
+# and `PL_TYPE_DICT` opcodes (and the older record versions' opcodes through `fetchOpCode`), `PL_recorded_external`, `fast_read/2`
+# and the read direction of `fast_term_serialized/2`.
 #
 # ATTRIBUTED VARIABLES (AV6, as upstream's `O_ATTVAR` cases): `PL_TYPE_ATTVAR` records an attributed
 # variable as a numbered variable followed by its attribute list, so findall/3 and bagof/3 give back
@@ -899,8 +899,8 @@ end
 # DIVERGES: location 0 is the root, slot `slot` (upstream's `valTermRef(copy)`): a root variable is a
 # cell of the block, an indirect stored as `_slot_link_loc!` stores one; the agenda is
 # `ld.walk_agenda`; the cells were laid out unbound by `allocGlobalCells!` (setVar). `goto
-# right_recursion` (`PL_REC_ALLOCVAR`, `PL_TYPE_ATTVAR`) is `continue` with the new `p`. No external
-# opcodes of an older record version are mapped by `fetchOpCode`; nothing allocates fallibly (no `MEMORY_OVERFLOW`). The
+# right_recursion` (`PL_REC_ALLOCVAR`, `PL_TYPE_ATTVAR`) is `continue` with the new `p`. The opcodes
+# of an older record version are mapped by `fetchOpCode`; nothing allocates fallibly (no `MEMORY_OVERFLOW`). The
 # external opcodes (`PL_TYPE_EXT_*`, `PL_TYPE_INTEGER`, `PL_TYPE_FLOAT`, `PL_TYPE_STRING`, `PL_REC_MPZ`, `PL_REC_MPQ`,
 # `PL_TYPE_DICT`) lay a value as the value table's entry (`_rec_value!`: ONE box cell, where upstream lays the indirect's
 # header, words and header: an external record's `gsize` is the kernel's, see `compile_term_to_heap`); the atoms of the
@@ -970,11 +970,13 @@ function copy_record(
         elseif tag == PL_TYPE_INTEGER
             _rec_integer!(ld, slot, p, b, mk_gnd(T, fetchInt64(code, b)))
         elseif tag == PL_REC_MPZ
-            (z, b.data) = loadMPZFromCharp(code, b.data)
-            _rec_integer!(ld, slot, p, b, put_mpz(T, z))
+            rz = loadMPZFromCharp(code, b.data)::Tuple{BigInt, Int}
+            b.data = rz[2]
+            _rec_integer!(ld, slot, p, b, put_mpz(T, rz[1]))
         elseif tag == PL_REC_MPQ
-            (q, b.data) = loadMPQFromCharp(code, b.data)
-            _rec_value!(ld, slot, p, b, _put_big(T, q))
+            rq = loadMPQFromCharp(code, b.data)::Tuple{Rational{BigInt}, Int}
+            b.data = rq[2]
+            _rec_value!(ld, slot, p, b, _put_big(T, rq[1]))
         elseif tag == PL_TYPE_FLOAT || tag == PL_TYPE_EXT_FLOAT
             f = tag == PL_TYPE_FLOAT ? fetchFloat(code, b) : fetchExtFloat(code, b)
             isnan(f) && (f = PL_nan())
@@ -2021,9 +2023,9 @@ end
 # PORT: pl-rec.c fast_read as pl_fast_read2_va
 # (PRED_IMPL("fast_read", 2, fast_read, 0))
 # DIVERGES: the record is built in a growing `Vector{UInt8}` (upstream: `fast[FASTRW_FAST]`, `realloc_record`, `free`); the
-# syntax errors are `PL_syntax_error(msg, NULL)`'s (location unbound, where upstream's names the stream); `readSizeInt`
-# raises its own `fastrw_size` for what upstream turns into `fastrw_term`/`fastrw_atom` (it returns NULL there without
-# one for a size int longer than 10 bytes: here the error is raised at once); `PL_get_stream(A1, &in, SIO_INPUT)` is
+# syntax errors are `PL_syntax_error(msg, NULL)`'s (location unbound, where upstream's names the stream); the kernel's
+# `readSizeInt` raises `fastrw_size` itself where upstream returns NULL for a size int longer than 10 bytes, and the caller's
+# `fastrw_term`/`fastrw_atom` follows as upstream's does after EOF; `PL_get_stream(A1, &in, SIO_INPUT)` is
 # `PL_get_stream(ld, A1, SIO_INPUT)`, the stream or `nothing`.
 "`fast_read(+Stream, -Term)`: read the external record `fast_write/2` wrote from the binary `Stream` (pl-rec.c)."
 function pl_fast_read2_va(
