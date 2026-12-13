@@ -278,7 +278,9 @@ const _BI_KERNEL_COLUMNS = String[]       # rows on both sides whose columns dif
 # PL_predicates_from_thread); the count is read from the run's own answer, a count of a registration table (D-0083).
 # 146 - 13 = 133 (STACK-A = sl1r2 + thr-a, 2026-12-11, DERIVED, NOT YET MEASURED): the two stacks register disjoint rows (the 2 of the CLA-ATOM line and the 13
 # message queue predicates of THR-T4..T7); PIN NEEDS A WARM RUN: the first run's `PIN (_BI_KERNEL_MISSING_FOREIGN)` line decides (D-0083).
-const _BI_KERNEL_MISSING_FOREIGN = 133    # derived 148 - 2 - 13; see the lines above
+# COMP3 (2026-12-13): redefine_system_predicate/1 (pl-comp.c) is registered, one more foreign row of `system`: 133 - 1 = 132, MEASURED in CI job 151001204240 at
+# gate/comp3 d9375c055 (`missing_foreign == _BI_KERNEL_MISSING_FOREIGN`: 132 == 133 failed on all three types; D-0083: a count of a registration table).
+const _BI_KERNEL_MISSING_FOREIGN = 132    # derived 148 - 2 - 13 - 1; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave

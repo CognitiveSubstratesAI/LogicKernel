@@ -6536,6 +6536,21 @@ function PL_unify_predicate(
     return unify_definition(gd, ld, MODULE_user(gd), head, pred.definition, 0, how)
 end
 
+# PORT: pl-comp.c PL_assert
+# DIVERGES: the database and the local data are arguments, the module is its id (0: `user`, or the source module).
+"""
+Assert the clause in `term` into `module_`: `PL_ASSERTA` in `flags` puts it at the start, else at the end;
+only `PL_CREATE_THREAD_LOCAL` and `PL_CREATE_INCREMENTAL` pass on to `assert_term!` (pl-comp.c `PL_assert`).
+"""
+function PL_assert(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, term::term_t, module_::Int, flags::Integer
+)::Bool where {T}
+    f = Int(flags)                                              # the flag constants are UInt16
+    where_ = (f & PL_ASSERTA) != 0 ? CL_START : CL_END
+    f &= (PL_CREATE_THREAD_LOCAL | PL_CREATE_INCREMENTAL)
+    return assert_term!(gd, ld, term, module_, where_, nothing, nothing, f) !== nothing
+end
+
 # PORT: pl-comp.c output_indirect as output_indirect!
 # DIVERGES: an indirect (a big integer, a rational or a string) is ONE literal of the clause's
 # table here: the instruction takes the literal's index as its single operand, where upstream

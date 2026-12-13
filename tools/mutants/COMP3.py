@@ -1,10 +1,10 @@
 # ORIGINAL: COMP3's mutant list — no swipl-devel counterpart.
 # tools/mutants/COMP3.py — the mutation battery of COMP3 (pl-comp.c: checkCodeTable, free_compiler_warnings,
 # clearVarTable, mergeCount, addMerge, mergeSeq, mergeStep, cleanupMerge, vm_list, stepDynPC, clauseBodyContext,
-# wouldBindToDefinition, PL_unify_predicate, output_indirect, redefine_system_predicate), run ONCE, in CI
+# wouldBindToDefinition, PL_unify_predicate, output_indirect, redefine_system_predicate, PL_assert), run ONCE, in CI
 # (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as MOD3a.py): `id`,
 # `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`. Killed by
-# test/core_lang/test_comp3_swipl.jl (testsets c01-c09, named in each id's KILL).
+# test/core_lang/test_comp3_swipl.jl (testsets c01-c10, named in each id's KILL).
 # The `old` strings are written against the formatted source (`tools/warm.sh fmt` ran): RE-FIT any that a later fmt rewraps.
 # NOT LISTED (each with its reason):
 #   * checkCodeTable's `sysError` arms made unreachable (`if false`) and initWamTable without its `checkCodeTable()` call:
@@ -108,6 +108,19 @@ MUTANTS = [
     dict(id="COMP3-O2 output_indirect! answers false (KILL c08)", file=C,
          old="    Output_1!(ci, op, addLiteral!(ci, t))\n    return true\n",
          new="    Output_1!(ci, op, addLiteral!(ci, t))\n    return false\n"),
+    # ── PL_assert ──
+    dict(id="COMP3-P1 PL_assert puts a PL_ASSERTA clause at the end (KILL c10)", file=C,
+         old="    where_ = (f & PL_ASSERTA) != 0 ? CL_START : CL_END\n",
+         new="    where_ = (f & PL_ASSERTA) != 0 ? CL_END : CL_END\n"),
+    dict(id="COMP3-P2 PL_assert puts a PL_ASSERTZ clause at the start (KILL c10)", file=C,
+         old="    where_ = (f & PL_ASSERTA) != 0 ? CL_START : CL_END\n",
+         new="    where_ = (f & PL_ASSERTA) != 0 ? CL_START : CL_START\n"),
+    dict(id="COMP3-P3 PL_assert answers true whatever assert_term! did (KILL c10)", file=C,
+         old="nothing, nothing, f) !== nothing\n",
+         new="nothing, nothing, f) === nothing || true\n"),
+    dict(id="COMP3-P4 PL_assert drops the creation flags (KILL c10)", file=C,
+         old="    f &= (PL_CREATE_THREAD_LOCAL | PL_CREATE_INCREMENTAL)\n",
+         new="    f = 0\n"),
     # ── redefine_system_predicate/1 ──
     dict(id="COMP3-R1 redefine_system_predicate does not flag the predicate redefined (KILL c09)", file=C,
          old="    proc.definition.flags |= P_REDEFINED                        # flag as redefined\n",

@@ -508,6 +508,12 @@ const PL_DISPATCH_WAIT = 1
 # PORT: SWI-Prolog.h PL_DISPATCH_INSTALLED
 "`PL_dispatch` mode: is a dispatch function installed (SWI-Prolog.h)?"
 const PL_DISPATCH_INSTALLED = 2
+# PORT: SWI-Prolog.h PL_ASSERTZ
+"`PL_assert()` flag: add the clause at the end (SWI-Prolog.h:483 at 18168e629eab)."
+const PL_ASSERTZ = 0x0000
+# PORT: SWI-Prolog.h PL_ASSERTA
+"`PL_assert()` flag: add the clause at the start (SWI-Prolog.h:484 at 18168e629eab)."
+const PL_ASSERTA = 0x0001
 # PORT: SWI-Prolog.h PL_CREATE_THREAD_LOCAL
 "`PL_assert()` flag: create the predicate thread-local (SWI-Prolog.h:498 at 18168e629eab)."
 const PL_CREATE_THREAD_LOCAL = 0x0010

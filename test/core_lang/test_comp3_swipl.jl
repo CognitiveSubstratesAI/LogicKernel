@@ -11,7 +11,7 @@
 using Test, LogicKernel
 const LK = LogicKernel
 
-# TERM TYPES PER CHUNK: ALL — src/pl-comp.jl
+# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const _P = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
@@ -163,6 +163,14 @@ end
     # cleanupMerge!: every slot empty again
     @test LK.cleanupMerge!(t) === nothing
     @test length(t) == LK.I_HIGHEST && all(isnothing, t)
+    # ... also the LAST slot (the table the C code frees is filled to its end; kills COMP3-M9)
+    t5 = LK.new_merge_table()
+    for i in 1:LK.I_HIGHEST
+        t5[i] = [LK._merge_end()]
+    end
+    @test !any(isnothing, t5)
+    @test LK.cleanupMerge!(t5) === nothing
+    @test all(isnothing, t5)
 end
 
 @testset "COMP3 c04: vm_list and stepDynPC" begin
@@ -327,4 +335,33 @@ end
     @test length(es) == 1
     @test es[1].arity == 1 && es[1].function_ === LK.pl_redefine_system_predicate1_va
     @test (es[1].flags & LK.PL_FA_TRANSPARENT) != 0 && (es[1].flags & LK.PL_FA_VARARGS) != 0
+end
+
+@testset "COMP3 c10: PL_assert (pl-comp.c:9225-9234)" begin
+    gd, ld = _db()
+    user = LK.MODULE_user(gd)
+    fact(x::Symbol) = _ref(ld, _c(:comp3_pa, _sym(x)))
+    pl() = LK.lookupProcedure(_sym(:comp3_pa), 1, user).definition.impl_clauses
+    # PL_assertz (flags 0) puts the clause at the end; the first one is both first and last
+    @test LK.PL_assert(gd, ld, fact(:a), 0, LK.PL_ASSERTZ)
+    c1 = pl().first_clause.clause
+    @test c1 !== nothing && pl().last_clause.clause === c1
+    # PL_ASSERTA puts the next one at the start
+    @test LK.PL_assert(gd, ld, fact(:b), 0, LK.PL_ASSERTA)
+    c2 = pl().first_clause.clause
+    @test c2 !== c1 && pl().first_clause.next.clause === c1 &&
+        pl().last_clause.clause === c1
+    # PL_ASSERTZ again: at the end
+    @test LK.PL_assert(gd, ld, fact(:c), 0, LK.PL_ASSERTZ)
+    @test pl().first_clause.clause === c2
+    @test pl().last_clause.clause !== c1 && pl().first_clause.next.next.clause !== nothing
+    @test pl().number_of_clauses == 3
+    # a head that is no callable term: the call fails (assert_term! raises the error and returns nothing)
+    @test !LK.PL_assert(gd, ld, _ref(ld, lk_gnd(_P, 1)), 0, LK.PL_ASSERTZ)
+    # the flag constants of the header (SWI-Prolog.h:483-486)
+    @test (LK.PL_ASSERTZ, LK.PL_ASSERTA) == (0x0000, 0x0001)
+    # PL_CREATE_THREAD_LOCAL on a new predicate is refused by name (TH1), as in assert_term!
+    @test_throws LK.NotPortedError LK.PL_assert(
+        gd, ld, _ref(ld, _c(:comp3_pt, _sym(:a))), 0, LK.PL_CREATE_THREAD_LOCAL
+    )
 end
