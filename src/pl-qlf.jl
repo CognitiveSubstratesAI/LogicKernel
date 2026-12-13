@@ -2484,6 +2484,71 @@ function loadClauseFlags(state::wic_state, cl::Clause, skip::Bool)::Nothing
     return nothing
 end
 
+# ── the instruction numbers of a state file (pl-vmi.c, pl-qlf.c:1424-1745) ──────────────────────────────────────────────────────
+# DIVERGES (audit D-0408 item 2, the QLF step's own row; D-1004 Q1 taken as recommended): a state file holds the PIN's instruction numbers
+# (the order of the 233 `VMI()` lines of pl-vmi.c at 18168e62, `D_BREAK` = 0, `I_HIGHEST` = 233), `encode(op)` upstream's identity on this
+# build. The kernel's table (`_CODE_TABLE`) is in its own order, so the loader names the pin's instruction by `_PIN_VMI_NAMES` and finds the
+# kernel's opcode of that name. The nine instructions of the pin the kernel has no entry for (below) cannot be loaded.
+
+# ORIGINAL (QLFB6b): the names of the 233 `VMI()` lines of pl-vmi.c (18168e62) in file order: the index in this tuple (from 0) is the op of a state file.
+const _PIN_VMI_NAMES = (
+   :D_BREAK, :I_NOP, :H_ATOM, :H_SMALLINT, :H_SMALLINTW, :H_NIL, :H_FLOAT, :H_MPZ, :H_MPQ, :H_STRING, :H_VOID, :H_VOID_N,
+   :H_VAR, :H_FIRSTVAR, :H_FUNCTOR, :H_RFUNCTOR, :H_LIST, :H_RLIST, :H_POP, :H_LIST_FF, :B_ATOM, :B_SMALLINT, :B_SMALLINTW,
+   :B_NIL, :B_FLOAT, :B_MPZ, :B_MPQ, :B_STRING, :B_ARGVAR, :B_VAR0, :B_VAR1, :B_VAR2, :B_VAR, :B_UNIFY_FIRSTVAR, :B_UNIFY_VAR,
+   :B_UNIFY_EXIT, :B_UNIFY_FF, :B_UNIFY_VF, :B_UNIFY_FV, :B_UNIFY_VV, :B_UNIFY_FC, :B_UNIFY_VC, :B_EQ_VV, :B_EQ_VC, :B_NEQ_VV,
+   :B_NEQ_VC, :B_ARG_CF, :B_ARG_VF, :B_ARGFIRSTVAR, :B_FIRSTVAR, :B_VOID, :B_FUNCTOR, :B_RFUNCTOR, :B_LIST, :B_RLIST, :B_POP,
+   :I_CHP, :I_SSU_CHOICE, :I_SSU_COMMIT, :I_ENTER, :I_CONTEXT, :I_CALL, :I_DEPART, :I_DEPARTATM, :I_DEPARTM, :I_EXIT,
+   :I_EXITFACT, :I_EXITQUERY, :I_YIELD, :L_NOLCO, :L_VAR, :L_VOID, :L_ATOM, :L_NIL, :L_SMALLINT, :L_SMALLINTW, :I_LCALL,
+   :I_TCALL, :I_DET, :I_CUT, :C_JMP, :C_OR, :C_SOFTIFTHEN, :C_IFTHEN, :C_DET, :C_DETTRUE, :C_DETFALSE, :C_NOT, :C_IFTHENELSE,
+   :C_FASTCOND, :C_FASTCUT, :C_VAR, :C_VAR_N, :C_LSCUT, :C_LCUT, :I_CUTCHP, :C_SCUT, :C_LCUTIFTHEN, :C_CUT, :C_SOFTIF,
+   :C_SOFTCUT, :C_END, :C_FAIL, :I_FAIL, :I_TRUE, :I_VAR, :I_NONVAR, :I_INTEGER, :I_RATIONAL, :I_FLOAT, :I_NUMBER, :I_ATOMIC,
+   :I_ATOM, :I_STRING, :I_COMPOUND, :I_CALLABLE, :S_VIRGIN, :S_UNDEF, :S_STATIC, :S_DYNAMIC, :S_THREAD_LOCAL, :S_INCR_DYNAMIC,
+   :S_WRAP, :S_MULTIFILE, :S_TRUSTME, :S_CALLWRAPPER, :S_TABLED, :S_LIST, :S_MQUAL, :S_LMQUAL, :S_SSU_DET, :S_DET, :A_ENTER,
+   :A_INTEGER, :A_INTEGERW, :A_MPZ, :A_MPQ, :A_DOUBLE, :A_VAR, :A_VAR0, :A_VAR1, :A_VAR2, :A_FUNC0, :A_FUNC1, :A_FUNC2,
+   :A_FUNC, :A_ROUNDTOWARDS_A, :A_ROUNDTOWARDS_V, :A_ADD, :A_MUL, :A_ADD_FC, :A_LT, :A_LE, :A_GT, :A_GE, :A_EQ, :A_NE, :A_IS,
+   :A_FIRSTVAR_IS, :I_FCALLDETVA, :I_FCALLDET0, :I_FCALLDET1, :I_FCALLDET2, :I_FCALLDET3, :I_FCALLDET4, :I_FCALLDET5,
+   :I_FCALLDET6, :I_FCALLDET7, :I_FCALLDET8, :I_FCALLDET9, :I_FCALLDET10, :I_FEXITDET, :I_FOPENNDET, :I_FCALLNDETVA,
+   :I_FCALLNDET0, :I_FCALLNDET1, :I_FCALLNDET2, :I_FCALLNDET3, :I_FCALLNDET4, :I_FCALLNDET5, :I_FCALLNDET6, :I_FCALLNDET7,
+   :I_FCALLNDET8, :I_FCALLNDET9, :I_FCALLNDET10, :I_FEXITNDET, :I_FREDO, :I_CALLCLEANUP, :I_EXITCLEANUP, :I_CATCH,
+   :I_EXITCATCH, :B_THROW, :I_CALLATM, :I_DEPARTATMV, :I_CALLATMV, :I_CALLM, :I_CALL1, :I_CALLN, :I_RESET, :I_EXITRESET,
+   :I_CALLCONT, :I_SHIFT, :I_SHIFTCP, :S_TRIE_GEN, :T_TRIE_GEN2, :T_TRIE_GEN3, :T_VALUE, :T_DELAY, :T_TRY_FUNCTOR, :T_FUNCTOR,
+   :T_POP, :T_POPN, :T_TRY_VAR, :T_VAR, :T_TRY_ATTVARA, :T_ATTVARA, :T_TRY_ATTVARZ, :T_ATTVARZ, :T_TRY_ATTVARZT, :T_ATTVARZT,
+   :T_TRY_FLOAT, :T_FLOAT, :T_TRY_MPZ, :T_MPZ, :T_TRY_STRING, :T_STRING, :T_TRY_ATOM, :T_ATOM, :T_TRY_SMALLINT, :T_SMALLINT,
+   :T_TRY_SMALLINTW, :T_SMALLINTW, :T_CHECKWAKEUP
+)
+
+# ORIGINAL (QLFB6b): the pin's instructions that have no entry in the kernel's `_CODE_TABLE`: `D_BREAK` (the debugger's break; never saved), the
+# `*W` forms (`CODES_PER_WORD` is 1 on this build: the saver writes `V_*_INTEGER` for an integer of any size, the loader makes `H_SMALLINT`
+# or `A_INTEGER`), `S_THREAD_LOCAL`, `B_THROW`, and the two trie instructions with a word operand.
+const _PIN_NO_KERNEL = (
+    :D_BREAK, :H_SMALLINTW, :B_SMALLINTW, :L_SMALLINTW, :S_THREAD_LOCAL, :A_INTEGERW, :B_THROW, :T_TRY_SMALLINTW, :T_SMALLINTW,
+)
+
+# ORIGINAL (QLFB6b): the index in `_CODE_TABLE` of the instruction named `name` (the opcode + 1), 0 if the kernel has none.
+function _pin_kernel_index(name::Symbol)::Int
+    for i in 1:length(_CODE_TABLE)
+        _CODE_TABLE[i].name === name && return i
+    end
+    return 0
+end
+
+# ORIGINAL (QLFB6b): for each pin op (index + 1), the kernel's opcode (index in the table - 1), -1 for an instruction the kernel has none of.
+const _PIN_KERNEL_OPS = ntuple(i -> _pin_kernel_index(_PIN_VMI_NAMES[i]) - 1, length(_PIN_VMI_NAMES))
+
+# ORIGINAL (QLFB6b): the kernel's opcode of the pin's instruction number `op` (the number in a state file); `nothing` for one the kernel has no entry
+# for (`_PIN_NO_KERNEL`). An `op` of `I_HIGHEST` or more is the caller's fatal error (pl-qlf.c:1479).
+function _pin_kernel_op(op::Integer)::Union{Nothing, code}
+    k = _PIN_KERNEL_OPS[Int(op) + 1]
+    return k < 0 ? nothing : code(k)
+end
+
+# ORIGINAL (QLFB6b): whether the pin's instruction `name` is one this loader refuses with NotPortedError: the trie instructions (`T_*`, whose CA1_DATA
+# and CA1_TRIE_NODE operands name objects of a trie) and `S_CALLWRAPPER`, `S_TABLED` (the CA1_DATA operands of a supervisor's wrapper), as the
+# the kernel's operands for them (a trie's atom, functor and node words; a wrapper's data) are not a clause's to load. `S_TRIE_GEN` has no operand: not refused here.
+function _pin_refused(name::Symbol)::Bool
+    return name === :S_CALLWRAPPER || name === :S_TABLED || startswith(String(name), "T_")
+end
+
 # ORIGINAL (QLFB5): the predicate record of a state file (`P` and `O`: `loadPredicate`, pl-qlf.c:1424-1745: the VM code of the clauses, the
 # numbers `qlf_mpz_load` and `qlf_mpq_load` read, the labels `resolve_rlabel` fixes) is the next piece of this port. This function ends
 # the load with a Julia `error` naming the piece, so a state file with a predicate does not read on in the wrong place.
