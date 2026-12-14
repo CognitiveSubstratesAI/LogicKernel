@@ -129,7 +129,7 @@ const ZLIB_FILEFUNC_MODE_CREATE = 8
 # ── ACCESS ARCHIVES AS STREAMS (pl-zip.c) ──────────────────────────────────────────────────────────
 
 # (*) As we map the resource file, we should not write it in place. If we do so anyway, a Prolog process running on this state
-# will fault if it tries to access its resources. (upstream's note, kept: a file made to be written is removed first and made
+# is left with unreadable resources once it tries to access them. (upstream's note, reworded: a file made to be written is removed first and made
 # read-only.)
 
 # PORT: pl-zip.c zopen64_file
