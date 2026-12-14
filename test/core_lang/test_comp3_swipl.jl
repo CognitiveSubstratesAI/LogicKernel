@@ -514,3 +514,26 @@ end
         (es[1].flags & LK.PL_FA_VARARGS) != 0
     @test (es[1].flags & LK.PL_FA_TRANSPARENT) == 0
 end
+
+@testset "COMP3 c13: freeVarDefs and make_atom_reachable have no code: what Julia does instead (pl-comp.c:631, :2317; GAP-W3)" begin
+    # freeVarDefs (pl-comp.c:631): upstream frees `ld->comp.vardefs` when the local data goes (pl-setup.c:1774); here `vardefs` is a Dict of the
+    # `compileInfo` of ONE compilation (src/pl-comp.jl DIVERGES on `compileInfo`), so no variable state survives a compile: a clause compiled again
+    # on the same `ld`, after another clause that used the same variables in another order, gives the same code and the same frame size. The expected
+    # values are written by hand from the C lines (swipl cannot answer: the vardefs are internal).
+    gd, ld = _db()
+    x, y, z = _v(), _v(), _v()
+    head = _c(:comp3_fv, x, y)
+    body = _c(:comp3_fvq, y, x)
+    c1 = _clause(gd, ld, head, body)
+    other = _clause(gd, ld, _c(:comp3_fw, y, z, x), _c(:comp3_fvq, z, y))      # the same variables, another order, one more
+    c2 = _clause(gd, ld, head, body)
+    @test !isempty(c1.codes) && !isempty(other.codes)
+    @test c2.codes == c1.codes                                               # no leftover of `other`'s compile
+    @test c2.variables == c1.variables && c2.prolog_vars == c1.prolog_vars
+    @test other.codes != c1.codes                                            # the control: the other clause is not the same code
+    # make_atom_reachable (pl-comp.c:2317, inside `#if SIZEOF_CODE < SIZEOF_WORD`, pl-comp.c:2253, :2288): `code` and `word` are the same size, so the
+    # test is false and neither it nor `make_atoms_reachable` is compiled (pl-incl.h:841, :884; the types: src/pl-incl.jl `word`, `code`)
+    @test sizeof(LK.code) == sizeof(LK.word)
+    @test !(sizeof(LK.code) < sizeof(LK.word))
+    @test sizeof(LK.word) == 8
+end
