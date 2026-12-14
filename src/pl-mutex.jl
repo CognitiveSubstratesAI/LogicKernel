@@ -76,7 +76,7 @@ function write_mutexref(ld::PL_local_data, s::IOSTREAM, aref::word, flags::Int):
 end
 
 # PORT: pl-mutex.c release_mutexref
-# (pl-mutex.c:70-102 at the pin; the `release` slot of `mutex_blob`)
+# (pl-mutex.c:70-101 at the pin; the `release` slot of `mutex_blob`)
 # DIVERGES: the local data is an argument (`GET_LD`); `DEBUG(MSG_MUTEX_GC, ...)` is left out; `pthread_mutex_unlock` is
 # `sys_mutex_unlock` and `pthread_mutex_destroy` marks the system lock uninitialised (`destroy_mutex`); the `Sdprintf` is collected on
 # the local data's messages (`_qlf_Sdprintf!`), with the mutex's number for `%p` and the thread's number for `%d`. A slot of `mutex_refs`
@@ -148,7 +148,7 @@ const mutex_blob = PL_blob_t(
 )
 
 # PORT: pl-mutex.c initMutexRef
-# (pl-mutex.c:134-139 at the pin; called by `initMutexes`)
+# (pl-mutex.c:134-138 at the pin; called by `initMutexes`)
 # DIVERGES: the database's atom table is the argument; `mutex_blob.atom_name = ATOM_mutex` is the name atom given to the registration
 # (`PL_register_blob_type`, whose registration lives in the database, `blob_registration`). Since MUTEX1 the type is registered when
 # `initMutexes` runs (the database's construction, `initPrologThreads!`), where THR-T12 left it to `lookupBlob`'s first use at an
