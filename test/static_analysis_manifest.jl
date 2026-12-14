@@ -6110,7 +6110,17 @@ _manifest_zip_plain() = (
     (LK.write_zipper, Tuple{LK.IOSTREAM, LK.zipper, Int}, false),
     (LK.acquire_zipper, Tuple{LK.zipper, UInt64}, false),
     (LK._zipper_bytes, Tuple{Int}, false),
-    (LK._zipper_pointer, Tuple{LK.zipper}, false)
+    (LK._zipper_pointer, Tuple{LK.zipper}, false),
+    # ZIP1-MAP: the mapping of pl-zip.c (`map_file`, `unmap_file` and libc's five calls); no term type, once. They allocate (`stat`'s status).
+    (LK.map_file, Tuple{String}, false),
+    (LK.map_file, Tuple{String, typeof(LK.MAPFILE_LIBC)}, false),
+    (LK.unmap_file, Tuple{LK.mapped_file}, false),
+    (LK.unmap_file, Tuple{LK.mapped_file, typeof(LK.MAPFILE_LIBC)}, false),
+    (LK._mapfile_open, Tuple{String}, false),
+    (LK._mapfile_fstat, Tuple{Int}, false),
+    (LK._mapfile_mmap, Tuple{Int64, Int}, false),
+    (LK._mapfile_close, Tuple{Int}, false),
+    (LK._mapfile_munmap, Tuple{Ptr{UInt8}, Int}, false)
 )
 
 # FILESEX-1 — library(filesex)'s foreign half (packages/clib/error.jl, files.jl) and the static-extension route
