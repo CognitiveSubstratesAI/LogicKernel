@@ -19,7 +19,7 @@
 # `mem` (`buffer == 0` for upstream's NULL buffer); the function table is `functions`, an enum over
 # the function sets, and `handle` their record, where upstream holds function pointers and a
 # `void *`; the open set (`Sfilterfunctions`, STREAMX) takes its callbacks from an `AbstractSfilter` in `filter`, and
-# `Sset_filter` links a filter to the stream it filters (`upstream`, `downstream`). NOT PORTED: locks and threads,
+# `Sset_filter` links a filter to the stream it filters (`upstream`, `downstream`). No code yet: locks and threads,
 # timeouts (the field `timeout` exists since STREAM2, for `Sset_timeout`; no code waits on it), `tee`,
 # locales, ENC_ANSI (refused where a stream would use it; the UTF-16 and
 # ENC_WCHAR codecs are ported, open/4 still refuses them), the EINTR and timeout call sites of `Sset_exception` (the kernel has no signals; the recorded exception itself is ported), the close hooks' one user (pl-file.c's `freeStream`, the one
@@ -1418,7 +1418,7 @@ function Snew(impl::AbstractSfilter, flags::UInt32, functions::IOFUNCTIONS)::IOS
 end
 
 # PORT: pl-stream.c Sset_filter
-# DIVERGES: `filter->timeout = parent->timeout` is absent (the kernel has no timeouts); `unallocStream` frees nothing (Julia's
+# DIVERGES: `filter->timeout = parent->timeout` has no code here (the kernel has no timeouts); `unallocStream` frees nothing (Julia's
 # GC owns the stream), `Srelease` only says whether it would have.
 """
 Link `filter` to `parent` in a pipeline, or unlink the one on `parent` if `filter` is `nothing`: 0, or -1 (pl-stream.c).
@@ -3266,8 +3266,8 @@ function Svprintf(soutput::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::Vec
 end
 
 # PORT: pl-stream.c Svsprintf
-# DIVERGES: the buffer is the stream's memory and its length is the limit (upstream: `limitp = ~0`, no limit, an overflow is
-# memory damage): a result longer than `length(buf) - 1` bytes fails with -1; the 0 byte is written at the end only
+# DIVERGES: the buffer is the stream's memory and its length is the limit (upstream: `limitp = ~0`, no limit, an overflow
+# writes past the buffer): a result longer than `length(buf) - 1` bytes fails with -1; the 0 byte is written at the end only
 # if the result is not -1.
 "Write the format `fm` with `args` into `buf`, 0-terminated: the characters written, or -1 (pl-stream.c)."
 function Svsprintf(
