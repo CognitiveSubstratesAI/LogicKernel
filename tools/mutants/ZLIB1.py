@@ -9,7 +9,7 @@
 # add their own test files and extend TARGETS), so test_zlib_ccall.jl is the complete TARGETS of this piece. The offsets of fields the code never reads
 # (state, zalloc, zfree, opaque, data_type, reserved; text, extra*, name*, comment*, hcrc), the offset of `msg` (a wrong one makes unsafe_string dereference a non-pointer: the process dies, there is no verdict) and the mutation of an alloc size to a SMALLER record (heap overflow in
 # libz, not a verdict) are not mutated. Two rows are declared EQUIVALENT (the two frees: a leak is not observable).
-T = ["test/core_lang/test_zlib_ccall.jl"]
+T = ["test/core_lang/test_zlib_ccall.jl"] + ["test/core_lang/test_minizip.jl", "test/core_lang/test_minizip_zip.jl"]   # D-0238: src/minizip/unzip.jl and zip.jl call the wrappers too (inflate/deflate/crc32)
 TARGETS = T
 Z = "src/pl-zlib.jl"
 MUTANTS = [
