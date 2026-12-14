@@ -134,3 +134,20 @@ MUTANTS = [
         new='ld, "", 0, "Alias taken", ERR_PERMISSION',
     ),
 ]
+
+# ---- THREAD7 (audit D-0238 re-check): test files that run the mutated code and were not in the lists above. Each row below
+# gets the files named in its group; TARGETS (the baseline) gets their union. Chosen by `git grep -lw <function>` over test/ and
+# a read of the matching line (a testset title or a comment alone did not count); a widely shared function (setupProlog,
+# compileClause, assert_term, the PL_thread_info constructor) is left to the files that test its mutated branch.
+_T7_GROUPS = [
+    (['test/core_lang/test_thr_rest1_class_a_swipl.jl', 'test/core_lang/test_thr_t12_class_a_swipl.jl', 'test/core_lang/test_thr_t13_class_a_swipl.jl', 'test/core_lang/test_thr_t14_class_a_swipl.jl'], ['T8-M12', 'T8-M13', 'T8-M14', 'T8-M15', 'T8-M16', 'T8-M17']),
+    (['test/core_lang/test_thr_a3_class_a_swipl.jl'], ['T8-M18']),
+]
+_T7_IDS = {i: g for g, ids in _T7_GROUPS for i in ids}
+for _m in MUTANTS:
+    _g = _T7_IDS.get(_m['id'].split()[0])
+    if _g is not None:
+        _t = list(_m.get('targets') or TARGETS)
+        _m['targets'] = _t + [x for x in _g if x not in _t]
+TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
+TARGETS = list(dict.fromkeys(TARGETS))

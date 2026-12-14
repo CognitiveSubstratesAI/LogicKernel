@@ -500,3 +500,20 @@ _ROWS30 = [
 ]
 
 MUTANTS += [M30(100 + i + 1, what, f, old, new, tg) for i, (what, f, old, new, tg) in enumerate(_ROWS30)]
+
+# ---- THREAD7 (audit D-0238 re-check): test files that run the mutated code and were not in the lists above. Each row below
+# gets the files named in its group; TARGETS (the baseline) gets their union. Chosen by `git grep -lw <function>` over test/ and
+# a read of the matching line (a testset title or a comment alone did not count); a widely shared function (setupProlog,
+# compileClause, assert_term, the PL_thread_info constructor) is left to the files that test its mutated branch.
+_T7_GROUPS = [
+    (['test/core_lang/test_thra29_swipl.jl'], ['A26-M4', 'A26-M5', 'A26-M6', 'A26-M7', 'A26-M8', 'A26-M9', 'A26-M10', 'A26-M11', 'A26-M12', 'A26-M13', 'A26-M14', 'A26-M15', 'A26-M89', 'A26-M90', 'A26-M91', 'A26-M92', 'A26-M93', 'A26-M114', 'A26-M115', 'A26-M116', 'A26-M117', 'A26-M118', 'A26-M119', 'A26-M120', 'A26-M121', 'A26-M122', 'A26-M123', 'A26-M124', 'A26-M125', 'A26-M126', 'A26-M127', 'A26-M128', 'A26-M129', 'A26-M130', 'A26-M131', 'A26-M132', 'A26-M133', 'A26-M134', 'A26-M135', 'A26-M136']),
+    (['test/core_lang/test_util_clause_no.jl'], ['A30-M111']),
+]
+_T7_IDS = {i: g for g, ids in _T7_GROUPS for i in ids}
+for _m in MUTANTS:
+    _g = _T7_IDS.get(_m['id'].split()[0])
+    if _g is not None:
+        _t = list(_m.get('targets') or TARGETS)
+        _m['targets'] = _t + [x for x in _g if x not in _t]
+TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
+TARGETS = list(dict.fromkeys(TARGETS))
