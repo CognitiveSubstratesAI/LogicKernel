@@ -218,3 +218,19 @@ MUTANTS = [
     bl("MUTEX1-blobt-load-set (KILL r01: a type made by the constructor has no load hook)",
        BT_CTOR, BT_CTOR.replace("nothing, nothing, nothing, nothing)", "nothing, nothing, nothing, identity)")),
 ]
+
+# ---- THREAD7 (audit D-0238 re-check): test files that run the mutated code and were not in the lists above. Each row below
+# gets the files named in its group; TARGETS (the baseline) gets their union. Chosen by `git grep -lw <function>` over test/ and
+# a read of the matching line (a testset title or a comment alone did not count); a widely shared function (setupProlog,
+# compileClause, assert_term, the PL_thread_info constructor) is left to the files that test its mutated branch.
+_T7_GROUPS = [
+    (['test/core_lang/test_mutex3.jl', 'test/core_lang/test_mutex4.jl'], ['MUTEX1-write-name', 'MUTEX1-write-no-close', 'MUTEX1-write-no-text', 'MUTEX1-write-returns-false', 'MUTEX1-write-adds-newline', 'MUTEX1-blob-flags-none', 'MUTEX1-blob-name', 'MUTEX1-blob-write-save-swapped', 'MUTEX1-blob-release-slot-empty', 'MUTEX1-blob-write-slot-empty', 'MUTEX1-blob-save-slot-empty', 'MUTEX1-blob-load-slot-empty', 'MUTEX1-register-name-atom', 'MUTEX1-register-none', 'MUTEX1-init-call-dropped']),
+]
+_T7_IDS = {i: g for g, ids in _T7_GROUPS for i in ids}
+for _m in MUTANTS:
+    _g = _T7_IDS.get(_m['id'].split()[0])
+    if _g is not None:
+        _t = list(_m.get('targets') or TARGETS)
+        _m['targets'] = _t + [x for x in _g if x not in _t]
+TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
+TARGETS = list(dict.fromkeys(TARGETS))

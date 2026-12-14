@@ -135,3 +135,19 @@ MUTANTS = [
     dict(id="A17-M46 the functor scan passes over the highest thread (KILL r08)", file=TH, targets=TARGETS,
          old="    w = _access_word(ft)\n    for i in 1:ts.highest_id", new="    w = _access_word(ft)\n    for i in 1:(ts.highest_id - 1)"),
 ]
+
+# ---- THREAD7 (audit D-0238 re-check): test files that run the mutated code and were not in the lists above. Each row below
+# gets the files named in its group; TARGETS (the baseline) gets their union. Chosen by `git grep -lw <function>` over test/ and
+# a read of the matching line (a testset title or a comment alone did not count); a widely shared function (setupProlog,
+# compileClause, assert_term, the PL_thread_info constructor) is left to the files that test its mutated branch.
+_T7_GROUPS = [
+    (['test/core_lang/test_thr_a15_swipl.jl'], ['A17-M5', 'A17-M6']),
+]
+_T7_IDS = {i: g for g, ids in _T7_GROUPS for i in ids}
+for _m in MUTANTS:
+    _g = _T7_IDS.get(_m['id'].split()[0])
+    if _g is not None:
+        _t = list(_m.get('targets') or TARGETS)
+        _m['targets'] = _t + [x for x in _g if x not in _t]
+TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
+TARGETS = list(dict.fromkeys(TARGETS))

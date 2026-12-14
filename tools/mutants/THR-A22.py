@@ -126,3 +126,19 @@ MUTANTS = [
     dict(id="A22-M45 msg_statistics: the label is changed (KILL r06)", file=TH, targets=TARGETS,
          old="\"get_message: $getmsg", new="\"get_msg: $getmsg"),
 ]
+
+# ---- THREAD7 (audit D-0238 re-check): test files that run the mutated code and were not in the lists above. Each row below
+# gets the files named in its group; TARGETS (the baseline) gets their union. Chosen by `git grep -lw <function>` over test/ and
+# a read of the matching line (a testset title or a comment alone did not count); a widely shared function (setupProlog,
+# compileClause, assert_term, the PL_thread_info constructor) is left to the files that test its mutated branch.
+_T7_GROUPS = [
+    (['test/core_lang/test_thr_a20_swipl.jl'], ['A22-M2', 'A22-M3', 'A22-M4', 'A22-M5', 'A22-M6', 'A22-M7', 'A22-M8', 'A22-M9', 'A22-M10', 'A22-M11', 'A22-M12', 'A22-M13', 'A22-M14', 'A22-M15', 'A22-M16', 'A22-M17', 'A22-M18', 'A22-M19', 'A22-M20', 'A22-M21', 'A22-M22', 'A22-M23', 'A22-M24', 'A22-M25', 'A22-M26', 'A22-M27', 'A22-M28', 'A22-M29', 'A22-M30', 'A22-M31', 'A22-M32', 'A22-M33', 'A22-M34']),
+]
+_T7_IDS = {i: g for g, ids in _T7_GROUPS for i in ids}
+for _m in MUTANTS:
+    _g = _T7_IDS.get(_m['id'].split()[0])
+    if _g is not None:
+        _t = list(_m.get('targets') or TARGETS)
+        _m['targets'] = _t + [x for x in _g if x not in _t]
+TARGETS = list(TARGETS) + [x for g, _ in _T7_GROUPS for x in g if x not in TARGETS]
+TARGETS = list(dict.fromkeys(TARGETS))
