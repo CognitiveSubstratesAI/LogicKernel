@@ -7616,9 +7616,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     _manifest_g1gc3b(_M2)...,
     # G1-6a/6b: the compaction of the collector (src/pl-gccompact.jl)
     _manifest_g1gc6a(_M2)...,
-    # THR (src/pl-thread.jl): the keyword constructor of the thread attributes, the blob payload of a queue, the state codes of message_queue_property/2 and the call method of the queue table's hook (AllocCheck-false)
+    # THR (src/pl-thread.jl, src/pl-mutex.jl): the keyword constructor of the thread attributes, the blob payloads of queues and mutexes, the state codes of message_queue_property/2 and mutex_property/2, and the call methods of the two table hooks (AllocCheck-false)
     (Core.kwcall, Tuple{NamedTuple{(), Tuple{}}, Type{LK.PL_thread_attr}}, false),
-    (LK._mqref_bytes, Tuple{Int}, false),
+    (LK._mqref_bytes, Tuple{Int}, false), (LK._mutexref_bytes, Tuple{Int}, false),
     (LK._qpenc, Tuple{Int, Int, Int, Int}, false), (LK._qpdec, Tuple{Int}, false),
     (LK._tpenc, Tuple{Int, Int, Int, Int}, false), (LK._tpdec, Tuple{Int}, false),
     (LK._os_gettid, Tuple{}, false),
@@ -7961,6 +7961,12 @@ const DISPATCH_EXEMPT = (
             LK.QueueFreeHook{_M2}(Union{Nothing, LK.AbstractMessageQueue}[]),
             Tuple{UInt64, UInt64}
         ) => "THR: the call method of the callable struct QueueFreeHook (src/pl-thread.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
+    ),
+    (
+        (
+            LK.MutexFreeHook{_M2}(Union{Nothing, LK.AbstractUserMutex}[]),
+            Tuple{UInt64, UInt64}
+        ) => "THR: the call method of the callable struct MutexFreeHook (src/pl-mutex.jl); a manifest entry cannot name an instance, so it is analysed through the entry of _manifest_call_hook"
     ),
     (
         (

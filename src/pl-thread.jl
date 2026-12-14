@@ -2922,7 +2922,7 @@ end
 # PORT: pl-thread.c debug_thread_class
 # (pl-thread.c:2852-2859 at the pin)
 # DIVERGES: `GD` is the engine's database; the table maps a class Symbol to a Bool (see `thread_state`), a class not in it is false.
-"Whether the threads of class `class` run in debug mode, as `'$debug_thread_class'/4` set it (pl-thread.c)."
+"Whether the threads of class `class` run in debug mode, as `'\$debug_thread_class'/4` set it (pl-thread.c)."
 function debug_thread_class(ld::PL_local_data{T}, class::Symbol)::Bool where {T}
     return get(_query_gd(ld).thread.debug_classes, class, false)   # lookupHTable(GD->thread.debug_classes, class) == ATOM_true
 end
