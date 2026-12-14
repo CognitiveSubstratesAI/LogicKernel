@@ -10,7 +10,7 @@
 # a caller in src/ (dieIO: PL_cleanup keeps its own flush; mbsnrtowcs: read_pending_input's ENC_ANSI case is on another branch), so
 # only test_remgap2.jl can kill a row; the others are listed because they run the code around it.
 # NOT LISTED (with its reason):
-#   * `closeFiles(ld, true)` -> `closeFiles(ld, false)`: no row reads the `close_on_abort` message the false branch prints (the
+#   * `closeFiles(ld, true)` -> `closeFiles(ld, false)`: no row reads the informational message the false branch prints (the
 #     unbooted printMessage collects it on ld.messages), and the plain stream is closed either way.
 #   * the `while us < es` condition of mbsnrtowcs and any wait: mbrtowc returns 0 for a NUL byte and `us += skip` then does not
 #     advance (upstream's behaviour, copied); a mutant of the condition would stop the run, no test feeds NUL.
