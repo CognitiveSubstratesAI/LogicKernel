@@ -147,7 +147,7 @@ MUTANTS = [
        RL_INIT, RL_INIT.replace("m.initialized = false ", "m.initialized = true  ")),
     mu("MUTEX1-release-init-always (equivalent: an uninitialised lock is marked uninitialised again)",
        RL_INIT, RL_INIT.replace("if m.initialized\n", "if true\n"),
-       equivalent="src/pl-mutex.jl:113-115: the branch only sets `initialized` to false; run on a record whose flag is already false it changes nothing"),
+       equivalent="src/pl-mutex.jl:113-115: the branch only sets `initialized` to false; run on a record whose flag is already false it leaves it false"),
     mu("MUTEX1-release-no-unalloc (KILL r05, r06, r07: the record is freed)",
        RL_INIT, RL_INIT.replace("        unalloc_mutex(gd, m)\n", "")),
     mu("MUTEX1-release-returns-false (KILL r05, r06, r07: the answer is true)",

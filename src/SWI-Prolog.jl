@@ -472,7 +472,7 @@ const PL_BLOB_WCHAR = UInt32(0x08)
 # is the code that runs where upstream's does: `write` is called by `writeAtom` (src/pl-write.jl, by an `isa` test of the hook
 # it knows: a call of a function held in a field is a runtime dispatch, which the JET gate refuses); `release` by the atom
 # garbage collector (the kernel has none, so a caller of `release` exists only in a test); `save` and `load` by the
-# qlf writer and reader (no caller yet). NOT PORTED: `magic` (a Julia type is its check) and the slots `compare`,
+# qlf writer and reader (no caller yet). NO CODE YET: `magic` (a Julia type is its check) and the slots `compare`,
 # `acquire` and `write_ex` (each comes with its first reader: the comparison of blobs, `lookupBlob`'s acquire,
 # `writeUCSAtom`).
 "A blob type (SWI-Prolog.h `PL_blob_t`): its flags (`PL_BLOB_*`), its name and the hooks `release`, `write`, `save` and `load`."
