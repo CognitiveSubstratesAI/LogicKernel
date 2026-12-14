@@ -382,11 +382,11 @@ function _wopts(pred::Union{Nothing, _P}, deadline::Float64)
         _l(_c(:db, _a(:true)), _c(:retry_every, _f(30.0)), _c(:timeout, _f(deadline)))
     else
         _l(
-        _c(:wait_preds, _l(pred)),
-        _c(:db, _a(:false)),
-        _c(:retry_every, _f(30.0)),
-        _c(:timeout, _f(deadline))
-    )
+            _c(:wait_preds, _l(pred)),
+            _c(:db, _a(:false)),
+            _c(:retry_every, _f(30.0)),
+            _c(:timeout, _f(deadline))
+        )
     end
 end
 
