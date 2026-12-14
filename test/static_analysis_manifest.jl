@@ -6066,6 +6066,12 @@ _manifest_zip(T) = begin
         (LK.get_zipper, Tuple{LD, Int}, false),
         # ZIPB: the blob of the archive (the hooks with the zipper as argument, `unify_zipper` with its registry)
         (LK.unify_zipper, Tuple{GD, LD, Int, LK.zipper, Vector{LK.zipper}}, false),
+        (LK.unify_zipper, Tuple{LD, Int, LK.zipper}, false),
+        (LK.zown, Tuple{LD, LK.zipper}, false),
+        (LK.zlock, Tuple{LD, LK.zipper}, false),
+        (LK.zunlock, Tuple{LD, LK.zipper}, false),
+        (LK.zacquire, Tuple{LD, LK.zipper, Int, String}, false),
+        (LK._zip_permission_error, Tuple{LD, String, Int}, false),
         (LK.save_zipper, Tuple{GD, LD, LK.zipper, LK.IOSTREAM}, false),
         (LK.load_zipper, Tuple{LD, LK.IOSTREAM}, false),
         (LK.zip_open_archive, Tuple{LD, String, Int}, false),
@@ -6106,6 +6112,12 @@ _manifest_zip_plain() = (
     (LK.zopen64_stream, Tuple{Nothing, LK.IOSTREAM, Int}, false),
     # the date of an entry, the path of a zipper
     (LK.zset_time, Tuple{LK.zip_fileinfo, Float64}, false),
+    (LK.zdisown, Tuple{LK.zipper}, false),
+    (LK.zrelease, Tuple{LK.zipper}, false),
+    (LK.close_zipper, Tuple{LK.zipper}, false),
+    (LK.release_zipper, Tuple{LK.zipper}, false),
+    (LK.zget_time, Tuple{LK.unz_file_info64}, false),
+    (LK.zip_close_archive, Tuple{LK.zipper}, false),
     (LK.zipper_file, Tuple{LK.zipper}, false),
     # ZIPB: the blob of the archive
     (LK.write_zipper, Tuple{LK.IOSTREAM, LK.zipper, Int}, false),
