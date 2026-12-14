@@ -2893,7 +2893,7 @@ Sopen_iri_or_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, In
 # to its first 0 byte (or its end), or a `String` (its UTF-8 bytes). `char` is signed as on x86-64: a format byte >= 0x80
 # reaches `Sputcode` negative and the call fails with -1 (upstream does the same; a non-ASCII literal belongs in a `%Us` argument).
 # The `SLOCK`/`SUNLOCK` macros are empty (no stream mutex). The process-global `Soutput` and `Serror` are the arguments
-# `soutput` and `serror` (see `Sgets`). No code yet: `Sdprintf_ex` (`O_DEBUG` only), `Svfscanf` (`#if 0`), `%#g` (the `#` flag of
+# `soutput` and `serror` (see `Sgets`). No code yet: `Svfscanf` (`#if 0`), `%#g` (the `#` flag of
 # `g` keeps trailing zeros: a named refusal). `%As` is pl-write.c's `writeAtomText` (src/pl-write.jl).
 
 # ORIGINAL: pl-stream.c's `va_arg` kinds as the arguments of the Julia functions: an integer (`Int64`, or `UInt64` for a
@@ -3394,5 +3394,26 @@ end
 # DIVERGES: as `Sdprintf` (upstream differs only in its header's "check format" attribute).
 "`Sdprintf` without the format check (pl-stream.c)."
 function SdprintfX(serror::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::SvaArg...)::Int
+    return Svdprintf(serror, fm, SvaArg[args...])
+end
+
+# PORT: pl-stream.c Sdprintf_ex
+# DIVERGES: the process-global `Serror` is the argument `serror` (see `Sgets`); upstream defines it under `O_DEBUG` only (and then
+# redefines `Sdprintf` as a macro that calls it with the file and line): a function here, called with the channel (`nothing`: none),
+# the file and the line by the caller. The channel and the file are ASCII (indexed as bytes).
+"`Sdprintf` of the arguments after the format, preceded by `[channel] file:line: ` when `serror` is at the start of a line (pl-stream.c)."
+function Sdprintf_ex(
+    serror::IOSTREAM, channel::Union{Nothing, String}, file::String, line::Int,
+    fm::Union{String, Vector{UInt8}}, args::SvaArg...
+)::Int
+    if serror.position !== nothing && serror.position.linepos == 0 && channel !== nothing
+        logfmt = "[%s] %s:%d: "
+        if startswith(channel, "DBG_LEVEL")
+            channel = channel[10:end]
+            logfmt = "<%s> %s:%d: "
+        end
+        startswith(file, "../") && (file = file[4:end])
+        Sdprintf(serror, logfmt, channel, file, line)
+    end
     return Svdprintf(serror, fm, SvaArg[args...])
 end
