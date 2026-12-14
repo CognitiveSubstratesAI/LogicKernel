@@ -1,6 +1,6 @@
 # QLF1 — stack S04 QLF on origin/main 202366c80 (edit-only; nothing run, nothing pushed)
 
-Branch `wip/s04-qlf`, worktree `~/code/lk-lane-s04`. 62 commits over main before this note (60 lane commits, 1 fit commit, plus this note on top).
+Branch `wip/s04-qlf`, worktree `~/code/lk-lane-s04`. 63 commits over main: 59 of wip/qlfb, 2 of wip/qlf2a, 1 fit commit (re-anchored rows, QLFB split, wording), and this note on top.
 No Julia, no daemon, no push. Author and committer are the repo identity; every message ends with the Sonnet 5.5 line.
 
 ## Lanes
