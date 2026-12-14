@@ -262,8 +262,8 @@ MUTANTS = [
          old="    push!(ld.messages, (:error, export_cells(ld, cell_export{T}(), -(t + 1))))\n",
          new="    nothing\n"),
     dict(id="LB4B2-W2 addClauseWic's pl_write(term) dropped (KILL test_qlf_swipl.jl 'Failed to compile': the term after the text)", file=QL, targets=TQ,
-         old="    _qlf_pl_write!(ld, term)                        # pl_write(term)\n    return false\nend\n\n# ── the boot loop (pl-qlf.c:4691-4820)",
-         new="    return false\nend\n\n# ── the boot loop (pl-qlf.c:4691-4820)"),
+         old="    _qlf_pl_write!(ld, term)                        # pl_write(term)\n    return false\nend\n\n# PORT: pl-qlf.c addClauseWic\n",
+         new="    return false\nend\n\n# PORT: pl-qlf.c addClauseWic\n"),
     # ── src/pl-qlf.jl: H11, the boot's leftover as upstream's compileFile leaves it (pl-qlf.c:4726-4741) ──
     dict(id="LB4B2-H11a the end_of_file frame is discarded before the break: one frame fewer (KILL H11 at the boot, every boot test; test_qlf_swipl.jl's leftover rows)", file=QL, targets=TQ,
          old="        (eof !== nothing && sym_key(eof) == sym_key(mk_sym(T, :end_of_file))) && break\n",
