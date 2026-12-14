@@ -486,15 +486,18 @@ end
     )
 end
 
-@testset "the refusals that stay: unicode_atoms (read_clause/3), quasi_quotations (read_term_from_atom/3)" begin
+@testset "unicode_atoms(nfc) in read_clause/3 reads (ENC1), the refusal that stays: quasi_quotations (read_term_from_atom/3)" begin
     db = _rp_db()
     # comments(C) and var_prefix are honoured since RD2a (test_read_comments_swipl.jl)
+    # A KNOWN DIFFERENCE, pinned (the kernel's NFC normaliser is Julia's `Unicode.normalize`, always present): swipl 10.1.20
+    # raises existence_error(source_sink, library(unicode)) here, the library being absent from this swipl; the kernel reads `a`.
     LK.set_standard_stream!(db[2], LK.SNO_USER_INPUT, IOBuffer("a."))
-    rc, _ = _rp_call(
+    rc, ans = _rp_call(
         db, "read_clause",
         _RP[_rps("user_input"), _rp_var(), _rp_opts([("unicode_atoms", Symbol("nfc"))])]
     )
-    @test rc === :notported
+    @test rc === :solved
+    @test ans[2] == _rps("a")
     rc, _ = _rp_call(
         db, "read_term_from_atom",
         _RP[_rps("a"), _rp_var(), _rp_opts([("quasi_quotations", nothing)])]
