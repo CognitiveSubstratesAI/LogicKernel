@@ -174,27 +174,20 @@ function getVarTagFlag(::Type{T}, flags::UInt32)::T where {T}
 end
 
 # PORT: pl-prologflag.c ensure_unicode_normalize_hook
-# DIVERGES: the kernel has no normalisation hook (`GD->atoms.normalize_hook`, which library(unicode)'s foreign
-# code registers through `$install_unicode_normalize_hook/0`, a boot predicate): a mandatory request is REFUSED
-# (`NotPortedError`) where upstream loads the library, and a request that is not mandatory answers false (the
-# hook is not there), as upstream does once its load attempt failed.
-"Whether the normalisation hook is available (pl-prologflag.c); a mandatory request the kernel cannot meet is refused."
+# DIVERGES: the normalisation hook is always there: the kernel's normaliser is Julia's `Unicode.normalize(s, :NFC)`
+# (Base's Unicode stdlib, `_normalize_hook` in pl-read.jl; the dispatcher's design call, ENC1), where upstream's
+# `GD->atoms.normalize_hook` is registered by library(unicode)'s foreign code through `$install_unicode_normalize_hook/0`
+# and a mandatory request loads that library. So `nfc` loads nothing and cannot raise the load's `existence_error`.
+"Whether the normalisation hook is available (pl-prologflag.c): always, the hook is Julia's."
 function ensure_unicode_normalize_hook(
     ld::PL_local_data{T}, mandatory::Bool
 )::Bool where {T}
-    mandatory || return false
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :unicode_normalize),
-            "the unicode normalisation hook (unicode_atoms(nfc))",
-            "none: no normaliser (library(unicode)'s foreign hook)"
-        )
-    )
+    return true
 end
 
 # PORT: pl-prologflag.c atom_to_unicode_atoms_ex
 # DIVERGES: the local data is an argument; the answer is the mode, or `nothing` after `domain_error(unicode_atoms, A)`
-# (upstream's `false` with the mode in `*m`); `nfc` ends in `ensure_unicode_normalize_hook`'s refusal.
+# (upstream's `false` with the mode in `*m`); `nfc` asks `ensure_unicode_normalize_hook`, which is always true.
 "The `Sunicode_atoms_t` the atom `a` names, or `nothing` after `domain_error(unicode_atoms, A)` (pl-prologflag.c)."
 function atom_to_unicode_atoms_ex(
     ld::PL_local_data{T}, a::T, ensure_hook::Bool
