@@ -3197,6 +3197,10 @@ function _manifest_index(T)
         (LK.find_if_then_end, Tuple{LK.Code{T}}, false),   # PORT-I1
         (LK.add_node, Tuple{LD, Int, Int}, false),   # PORT-I1
         (LK.add_1_if_not_at_end, Tuple{LD, LK.Code{T}, Int, Int}, false),   # PORT-I1
+        (LK.lookup_vmi, Tuple{T}, false),   # PORT-I1
+        (LK.pl_vmi_property2_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # PORT-I1
+        (LK.unify_vmi, Tuple{GD, LD, Int, PCd, Vector{PR}}, false),   # PORT-I1
+        (LK.pl_fetch_vm4_va, Tuple{LD, Int, Int, LK.foreign_context{T}}, false),   # PORT-I1
         (LK.clause_functor, Tuple{LD, UInt32}, false),
         (LK._rule_term, Tuple{LD, C, Int, Int}, false),
         (LK.alloc_foreign_state!, Tuple{LK.foreign_state_pool{CH}}, false),
