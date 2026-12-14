@@ -803,7 +803,7 @@ fixed it or a public issue exists.
 | `src/pl-srcfile.jl` | source files (R1f): the record of each consulted file (`lookupSourceFile`, numbered as upstream), the procedures it defines (`addProcedureSourceFile`), a clause added on its behalf (`assertProcedureSource`), `startConsult`/`endConsult`, `setAttrProcedureSource` — a FIRST load (a reconsult refused) | `src/pl-srcfile.c` |
 | `src/pl-global.jl` | the database state — upstream's GD and LD, as values the caller passes; GD holds the control functors the clause compiler reads and, since V5c, the module table (`system`, `user`), LD the bindings, the trail, the `occurs_check` flag and the local stack (its cells, record pools and registers), since V9c the running query's database (`GD`, which a built-in reads), and since V5d the local stack's spare, `exception.processing`, `outofstack` and the unusable mark; since R1c `source_location`; since R1f the source files (`files.table`, `files.array`), the streams' file names, `LD->read_source`, the style checks, `modules.source`, the messages `printMessage` collects; since R1e's write/1 family the standard streams (`IO.streams`), `stream_type_check`, the numbervars frame, and the flags `unknown_option`, `write_attributes`, `character_escapes_unicode`; since L1d 8a the `=@=` walk's side vector, node buffer and agenda (`vt_node`, `vt_pairs`: pl-variant.c's `node`, `argPairs`); since Y1 the LD statistics (`ld_statistics`: inferences, the cputime/walltime bases) | `src/pl-global.h`, `src/pl-incl.h`, `src/pl-init.h`, `src/os/pl-locale.h`, `src/pl-variant.c`, `src/os/pl-file.c`, `src/pl-gc.c`, `src/os/pl-os.c` |
 | `src/pl-inline.jl` | clause visibility, the database generation, key cleaning; the binding primitives `deRef`, `linkValI`, `Trail!`, `Mark`, `DiscardMark`, `NoMark`, `Undo!` (kept at or above the frozen ball's cells: `freezeGlobal!`, L1e e5a); `hasLocalSpace` | `src/pl-inline.h`, `src/pl-incl.h`, `src/pl-data.h`, `src/pl-gvar.c` |
-| `src/pl-thread.jl`, `src/pl-gc.jl` | the predicate references an enumeration registers, so clause GC keeps what it can still see; since THR-QTS the timespec helpers of the queue code (a timespec is a Float64 of seconds) and the queue message (`thread_message`, `create_thread_message`, `free_thread_message!`); the message queue as upstream has it (`message_queue`: a linked list of `thread_message`s, `head` to `tail`, with `size`, `max_size`, `sequence_next`, the waiting counts, a `ReentrantLock` and two `Threads.Condition`s; `init_message_queue!`, `queue_message!`, `wait_queue_message`, `get_message!` — it unlinks the matching node wherever it is —, `destroy_message_queue!`, `free_queue_symbol`, and over the conditions `cv_timedwait` with a `Timer`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`; `is_signalled_unblocked` and the alert record are stubs until the thread core); growing the local stack (`growLocalSpace`, `growStacks`, `ensureLocalSpace` — the only allocating path; since V5d with the spare on top, and the limit stretched by 1 MiB while an exception is processed) | `src/pl-thread.c`, `src/pl-thread.h`, `src/pl-gc.c`, `src/pl-gc.h`, `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-builtin.h` |
+| `src/pl-thread.jl`, `src/pl-gc.jl` | the predicate references an enumeration registers, so clause GC keeps what it can still see; since THR-QTS the timespec helpers of the queue code (a timespec is a Float64 of seconds) and the queue message (`thread_message`, `create_thread_message`, `free_thread_message!`); the message queue as upstream has it (`message_queue`: a linked list of `thread_message`s, `head` to `tail`, with `size`, `max_size`, `sequence_next`, the waiting counts, a `ReentrantLock` and two `Threads.Condition`s; `init_message_queue!`, `queue_message!`, `wait_queue_message`, `get_message!` — it unlinks the matching node wherever it is —, `destroy_message_queue!`, `free_queue_symbol`, and over the conditions `cv_timedwait` with a `Timer`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`; `is_signalled_unblocked` and the alert record are stubs until the thread core); growing the local stack (`growLocalSpace`, `growStacks`, `ensureLocalSpace` — the only allocating path; since V5d with the spare on top, and the limit stretched by 1 MiB while an exception is processed) | `src/pl-thread.c`, `src/pl-thread.h`, `src/pl-gc.c`, `src/pl-gc.h`, `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-builtin.h` , `src/pl-mutex.h`, `src/pl-incl.h`, `src/SWI-Prolog.h` |
 | `src/pl-gcmark.jl` | G1 (the stack garbage collector, in pieces): the MARK phase's cell-bit helpers, `mark_variable` (pointer reversal), the term-reference roots and the per-frame marking helpers; cells are addressed by an Int (global position, or a negated local slot index); it moves and frees nothing | `src/pl-gc.c`, `src/pl-data.h`, `src/pl-incl.h`, `src/pl-fli.c` |
 | `src/pl-gcwalk.jl` | G1: the drivers of the mark phase — the collector's own walk over a clause's byte code (`walk_and_mark_gc`), `mark_alt_clauses`, early reset of the trail (`early_reset_vars`), `mark_choicepoints`, `mark_environments`, `mark_query_stacks`, `mark_stacks`, `mark_phase` and `unmark_*` (pl-gc.c) | `src/pl-gc.c` |
 | `src/pl-gctrail.jl` | G1: the trail half of the collector — `compact_trail`, `tag_trail`/`untag_trail`, `is_dead_attvar`, `clean_attvar_chain` (pl-gc.c) | `src/pl-gc.c` |
@@ -811,7 +811,7 @@ fixed it or a public issue exists.
 | `src/pl-gccompact.jl` | G1: the compaction — `compact_global`, `downskip_combine_garbage`, `collect_phase`, the `unsweep_*` family and the passes that join the trail half to the sweep, pl-gc.c | `src/pl-gc.c` |
 | `src/pl-gcdriver.jl` | G1: the driver — `garbageCollect`, the space check before it (`gcEnsureSpace`), the VM state at the safe point (`get_vmi_state`, `restore_vmi_state`) and the tightness check after it (`tight`, `shiftTightStacks`, `clear_unused_stack`); it owns no phase of its own (pl-gc.c) | `src/pl-gc.c`, `src/pl-incl.h` |
 | `src/pl-alloc.jl` | raising a local-stack overflow — since V5d as upstream's `error(resource_error(stack), Ctx)` (`raiseStackOverflow`, `outOfStack!`; Ctx a `stack_overflow` dict for both stacks, built by `push_overflow_context` with the counts of `env_frames` and `choice_points`: the fixed keys and, with an environment frame, one of `cycle`, `non_terminating` or `stack`, the goals of `push_goal`), the spare enabled (`enableSpareStack!`), a second overflow before recovery marking the local data unusable; growing the argument stack; the global stack's limit (`ensureGlobalSpace` — L1f f2); `thread_idle/2` and `trim_heap/0` (Q10, `PL_predicates_from_alloc`) | `src/pl-alloc.c`, `src/pl-gc.h`, `src/pl-incl.h` |
-| `src/pl-wam.jl` | the local stack's operations (V3): `newChoice`, `copyFrameArguments`, the foreign frames; the record discipline — pushing a record (upstream's casts of a position), dropping the records above a lowered `lTop`; THE RUN LOOP (V4a): `PL_next_solution_guarded`, one function holding pl-vmi.c's head, exit and supervisor instructions and its backtracking and throw paths as labels, inside one `try` (`PL_next_solution`); the query API (`PL_open_query`, `PL_next_solution`, `PL_cut_query`, `PL_close_query`, `PL_exception`, `PL_current_query`); RULES (V4b): the calls and last calls (`I_ENTER`, `I_CALL`, `normal_call`, `I_DEPART`, the `L_*` block, `I_LCALL`, `I_TCALL`) and the body arguments (`B_*`, through the head's builder); since V5b the undefined procedure (`S_UNDEF`); since V6a the cut (`I_CUT`); since V6b1 the type tests (`I_VAR` … `I_CALLABLE`, `TYPE_TEST`); since V8 `A_ADD_FC`; since V9a the inline unification family (`B_UNIFY_*`, `unify_var_cont`, `debug_equals2`, `B_EQ_*`, `B_NEQ_*`, `C_VAR`, `I_TRUE`, `I_FAIL`); since V5d `b_throw`'s emergency space and `resumeAfterException` giving the spare back, and `PL_open_query` refusing an unusable local data; since V5c `getProcDefinedDefinition` where upstream calls it (`PL_open_query`, `I_LCALL`, `S_VIRGIN`); since V9d (`;`) `C_OR`, `C_JMP`, `C_VAR_N` and backtracking into a `CHP_JUMP` choice point (`shallow_backtrack`, `deep_backtrack`); since V9d (`->`) `C_IFTHENELSE`, `C_IFTHEN`, `C_CUT` (`c_cut`, `in_continuation`), `C_FASTCOND`/`C_FASTCUT` (`FASTCOND_FAILED`), `C_END`, (`\+`) `C_NOT`, `C_FAIL`, and (the local cut) `C_LCUT`, `C_LCUTIFTHEN`; since L1c compounds BUILT IN PLACE on the global stack (`B_RFUNCTOR`/`H_RFUNCTOR`/`H_LIST_FF` as pl-vmi.c's, `ARGP_GLOBAL`), read mode and the argument moves on words, `S_LIST` on words (sub-commit 2), the transitional term boundary (`_compound_term` the counted cold export with its identity memo, `_compound_word!` the counted cold import), and the ORIGINAL Julia-facing `query_answers(db, goal; limit=nothing)` with `PrologException` (stable from v0.1.0-pre.1: signature, return shape, the exception; exported) | `src/pl-wam.c`, `src/pl-vmi.c`, `src/pl-incl.h`, `src/pl-gc.c` |
+| `src/pl-wam.jl` | the local stack's operations (V3): `newChoice`, `copyFrameArguments`, the foreign frames; the record discipline — pushing a record (upstream's casts of a position), dropping the records above a lowered `lTop`; THE RUN LOOP (V4a): `PL_next_solution_guarded`, one function holding pl-vmi.c's head, exit and supervisor instructions and its backtracking and throw paths as labels, inside one `try` (`PL_next_solution`); the query API (`PL_open_query`, `PL_next_solution`, `PL_cut_query`, `PL_close_query`, `PL_exception`, `PL_current_query`); RULES (V4b): the calls and last calls (`I_ENTER`, `I_CALL`, `normal_call`, `I_DEPART`, the `L_*` block, `I_LCALL`, `I_TCALL`) and the body arguments (`B_*`, through the head's builder); since V5b the undefined procedure (`S_UNDEF`); since V6a the cut (`I_CUT`); since V6b1 the type tests (`I_VAR` … `I_CALLABLE`, `TYPE_TEST`); since V8 `A_ADD_FC`; since V9a the inline unification family (`B_UNIFY_*`, `unify_var_cont`, `debug_equals2`, `B_EQ_*`, `B_NEQ_*`, `C_VAR`, `I_TRUE`, `I_FAIL`); since V5d `b_throw`'s emergency space and `resumeAfterException` giving the spare back, and `PL_open_query` refusing an unusable local data; since V5c `getProcDefinedDefinition` where upstream calls it (`PL_open_query`, `I_LCALL`, `S_VIRGIN`); since V9d (`;`) `C_OR`, `C_JMP`, `C_VAR_N` and backtracking into a `CHP_JUMP` choice point (`shallow_backtrack`, `deep_backtrack`); since V9d (`->`) `C_IFTHENELSE`, `C_IFTHEN`, `C_CUT` (`c_cut`, `in_continuation`), `C_FASTCOND`/`C_FASTCUT` (`FASTCOND_FAILED`), `C_END`, (`\+`) `C_NOT`, `C_FAIL`, and (the local cut) `C_LCUT`, `C_LCUTIFTHEN`; since L1c compounds BUILT IN PLACE on the global stack (`B_RFUNCTOR`/`H_RFUNCTOR`/`H_LIST_FF` as pl-vmi.c's, `ARGP_GLOBAL`), read mode and the argument moves on words, `S_LIST` on words (sub-commit 2), the transitional term boundary (`_compound_term` the counted cold export with its identity memo, `_compound_word!` the counted cold import), and the ORIGINAL Julia-facing `query_answers(db, goal; limit=nothing)` with `PrologException` (stable from v0.1.0-pre.1: signature, return shape, the exception; exported) | `src/pl-wam.c`, `src/pl-vmi.c`, `src/pl-incl.h`, `src/pl-gc.c` , `src/pl-wam.h` |
 | `src/pl-fli.jl` | term references: positions on the local stack inside the innermost foreign frame (`PL_new_term_refs`, `PL_new_term_ref` — the unchecked LD forms, as pl-fli.c:450-508 — `PL_reset_term_refs`, `PL_copy_term_ref`, `PL_put_term`); since ENG3 the foreign-environment check (pl-fli.c:535-550 at cbf4e189) is in the API stubs `PL_new_term_ref_api`, `PL_new_term_refs_api`, which src/pl-wam.jl `query_answers` calls; `PL_raise_exception`, with upstream's class rule since V5b (`classify_exception`, `classify_exception_p`; `error(resource_error(_), _)` is the resource class since upstream's `85d0cc2`); since V5a2 the subset built-ins use (`PL_unify`, `PL_unify_atomic`/`_atom`/`_integer`, `PL_is_variable`, `PL_put_intptr`, `PL_compare`, `PL_clear_exception`, `PL_clear_foreign_exception`); since V6b1 the type tests on a term reference (`PL_is_integer` … `PL_is_callable`, `isCallable`); since V5d the ball copied with its cycles kept as untrailed bindings (`copy_exception!`), and `has_emergency_space`; since V5c `PL_strip_module_ex`; since R1a `charCode`; since R1b `PL_get_atom`, `PL_get_integer`, `PL_get_list`, `PL_get_nil`, `PL_is_list`, `PL_strip_module`; since R1e's write/1 family `atom_to_bool`, `PL_get_stdbool`, `PL_get_bool`, `PL_get_name_arity`, `_PL_get_arg`, `PL_is_functor`; since T1 `codeToAtom`; since Y1 `PL_get_float`, `PL_get_float_ex`; since FILESEX-1 `bindForeign` and `notify_registered_foreign`, reached from a static extension's install function (src/pl-load.jl) | `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-atom.c`, `src/pl-incl.h`, `src/os/pl-file.c` |
 | `src/SWI-Prolog.jl` | the query API's flags (`PL_Q_*`) and return codes (`PL_S_*`); the foreign interface's types (`term_t`, `fid_t`, `foreign_t`), registration flags (`PL_FA_*`) and record (`PL_extension`); since R1c `PL_CTYPE_SPACE`; since R1d the text conversion flags (`CVT_*`), the text types `PL_ATOM`, `PL_STRING`, and since R1e every write flag (`PL_WRT_*`, as `Int`); since R1e's write/1 family the option types (`OPT_*`) and `PL_option_t` | `src/SWI-Prolog.h` |
 | `src/pl-supervisor.jl` | supervisors: the code a call enters first — `S_VIRGIN` installing `S_UNDEF`, `S_DYNAMIC`, `S_MULTIFILE`, `S_TRUSTME`, `S_LIST` or `S_STATIC` (`createSupervisor`, `setDefaultSupervisor`), reset when the clauses change (`freeCodesDefinition!`); since V5c `createUndefSupervisor` | `src/pl-supervisor.c` |
@@ -820,7 +820,7 @@ fixed it or a public issue exists.
 | `src/pl-attvar.jl` | `saveWakeup`, `restoreWakeup`, `restore_exception` — the pending exception set aside while `findCatcher` unifies the ball with the catchers (since V9f); `varBindConst` (L1c: the VM's `bindConst` of a global cell); `bindConst` (AV1: its attributed-variable branch is refused, a `NotPortedError` naming AV3, until AV3); since AV2 the attribute STORE — `PL_get_attr`, `link_attvar`, `make_new_attvar`, `put_new_attvar`, `find_attr`, `put_att_value`, `put_attr`, `get_attr`, `del_attr` and attvar/1, put_attr/3, get_attr/3, del_attr/2, del_attrs/1, get_attrs/2, put_attrs/2, `$attv_unify/2` (`PL_predicates_from_attvar`; `PL_is_attvar` in src/pl-fli.jl); binding and waking them is AV3's — AV1 ported their word layer (`DU_ATTVAR`/`DREF_ATTVAR`, `linkValI` by `needsRef`, the index key, the chain: `register_attvar` in src/pl-inline.jl, `reclaim_attvars` in src/pl-wam.jl) | `src/pl-attvar.c`, `src/pl-attvar.h` |
 | `src/pl-string.jl` | the string predicates (since T2, R2): atom_string/2, string_codes/2, string_chars/2, text_to_string/2, string_length/2, string_concat/3, sub_string/5 (`sub_text`, shared with sub_atom/5), string_code/3, get_string_code/3, split_string/4, string_bytes/3, read_string/3,5, open_string/2 (`PL_predicates_from_strings`, src/pl-ext.jl); the UTF-16 decode and `PL_text_recode` of string_bytes/3 are local to this file | `src/pl-string.c`, `src/pl-prims.c`, `src/pl-privitf.c`, `src/pl-error.c`, `src/os/pl-text.c`, `src/os/pl-text.h`, `src/os/pl-utf8.h`, `src/os/pl-file.c` |
 | `src/pl-pro.jl` | `callProlog` — a goal called from foreign code, in a query of its own — and `sig_atomic/1`, through which the cleanup family runs its Setup goal (since V9g); since HALT1 also `raise_halt_exception` (the `unwind(halt(Status))` ball) and the other entries of the HALT1 block; since TOP1b also `prologToplevel`, `pl_break1`, `pl_break` (`break/0`), `currentBreakLevel` and `PL_toplevel` (`pl-fli.c`); the metacut is left out | `src/pl-pro.c`, `src/pl-fli.c`, `src/pl-funct.c` |
-| `src/pl-mutex.jl` | since BOOTPRED, `with_mutex/2` (`pl_with_mutex`) in the form pl-mutex.c has for a build without threads: `once/1` through `callProlog`, the mutex argument not examined (swipl 10.1.19 examines it); the mutex table and the `mutex_*` predicates are not ported | `src/pl-mutex.c` |
+| `src/pl-mutex.jl` | since BOOTPRED, `with_mutex/2` (`pl_with_mutex`) in the form pl-mutex.c has for a build without threads: `once/1` through `callProlog`, the mutex argument not examined (swipl 10.1.19 examines it); since the S02 THREAD stack the mutex table, the `mutex_*` predicates and the blob callbacks are written (the stack's own rows hold them) | `src/pl-mutex.c` , `src/pl-thread.h` |
 | `src/pl-init.jl` | since HALT1, `PL_cleanup`, the clean-up `halt/1` ends with, in a reduced form (`exit_status` flag, `'$run_at_halt'/0` as one query, flush of the standard streams; the command line, the saved states and the foreign hook lists are left out), `_query_run_at_halt`, `MAX_HALT_CANCELLED`; `PL_halt`, `haltProlog` and `PL_abort_process` stay in `src/pl-fli.jl` (pl-fli.c), `signal_index` and `PL_get_signum_ex` in `src/pl-setup.jl`, `halt/1` in `src/pl-prims.jl`; see the HALT1 block | `src/pl-init.c` |
 | `src/pl-load.jl` | since FILESEX-1, the static-extension route of pl-load.c only (`activate_static_extension`, `'$activate_static_extension'/1`, the table `static_extensions`): how `use_foreign_library/1` reaches a library whose foreign half is ported to Julia (packages/clib/files.jl), the binding of its predicates being `bindForeign` in src/pl-fli.jl; the shared-object loader of pl-load.c is not ported | `src/pl-load.c` |
 | `src/pl-qlf.jl` | since LB3 (R2), the boot loop of pl-qlf.c with no state file (LD2): `compileFile` (see the file, read terms, `:- if`/`else`/`endif`, directives, clauses), `compileFileList`, `boot_from_source!` (pl-init.c's `bootsession` branch), `directiveClause`, `update_conditional_compilation`, the 8 write-side shells and the 14 predicates refused by name (`PL_predicates_from_wic`, src/pl-ext.jl) | `src/pl-qlf.c` |
@@ -1110,6 +1110,7 @@ graph LR
     pl_incl --> pl_comp
     pl_incl --> pl_variant
     pl_incl --> pl_coverage
+    pl_incl --> pl_thread
     pl_incl --> pl_arith
     pl_incl --> os_pl_text
     pl_incl --> pl_tabling
@@ -1335,6 +1336,7 @@ graph LR
     pl_rec --> pl_ressymbol
     pl_rec --> pl_comp
     pl_rec --> pl_coverage
+    pl_rec --> pl_thread
     pl_rec --> pl_alloc
     pl_rec --> pl_wam
     pl_rec --> pl_fli
@@ -1428,14 +1430,19 @@ graph LR
     pl_prof --> pl_trie
     pl_thread --> term_interface
     pl_thread --> default_term
+    pl_thread --> os_pl_stream
     pl_thread --> pl_incl
     pl_thread --> SWI_Prolog
     pl_thread --> pl_atom
     pl_thread --> pl_index
+    pl_thread --> pl_funct
     pl_thread --> pl_global
+    pl_thread --> pl_modul
     pl_thread --> pl_inline
+    pl_thread --> pl_prims
     pl_thread --> pl_comp
     pl_thread --> pl_rec
+    pl_thread --> pl_gc
     pl_thread --> pl_alloc
     pl_thread --> pl_wam
     pl_thread --> pl_fli
@@ -1449,10 +1456,16 @@ graph LR
     pl_thread --> os_pl_file
     pl_thread --> pl_setup
     pl_thread --> pl_proc
+    pl_thread --> pl_supervisor
     pl_thread --> pl_trace
+    pl_thread --> pl_pro
+    pl_thread --> pl_init
+    pl_thread --> pl_transaction
+    pl_thread --> pl_mutex
     pl_thread --> pl_tabling
     pl_thread --> pl_write
     pl_thread --> pl_read
+    pl_thread --> pl_qlf
     pl_gc --> term_interface
     pl_gc --> default_term
     pl_gc --> pl_incl
@@ -1596,6 +1609,7 @@ graph LR
     pl_wam --> pl_inline
     pl_wam --> pl_prims
     pl_wam --> pl_comp
+    pl_wam --> pl_thread
     pl_wam --> pl_gc
     pl_wam --> pl_gcdriver
     pl_wam --> pl_cont
@@ -1914,6 +1928,7 @@ graph LR
     pl_zip --> os_pl_stream
     pl_zip --> pl_incl
     pl_zip --> SWI_Prolog
+    pl_zip --> pl_atom
     pl_zip --> pl_global
     pl_zip --> pl_comp
     pl_zip --> pl_fli
@@ -1944,10 +1959,12 @@ graph LR
     pl_setup --> os_pl_prologflag
     pl_setup --> os_pl_text
     pl_setup --> os_pl_os
+    pl_setup --> pl_zip
     pl_setup --> pl_proc
     pl_setup --> pl_supervisor
     pl_setup --> pl_init
     pl_setup --> pl_undo
+    pl_setup --> pl_mutex
     pl_setup --> pl_tabling
     pl_setup --> pl_wrap
     pl_setup --> pl_trie
@@ -2002,6 +2019,7 @@ graph LR
     pl_srcfile --> os_pl_text
     pl_srcfile --> pl_proc
     pl_srcfile --> pl_supervisor
+    pl_srcfile --> pl_event
     pl_srcfile --> pl_tabling
     pl_srcfile --> pl_qlf
     pl_srcfile --> os_pl_tai
@@ -2022,6 +2040,7 @@ graph LR
     pl_supervisor --> pl_trie
     pl_trace --> term_interface
     pl_trace --> default_term
+    pl_trace --> os_pl_stream
     pl_trace --> pl_incl
     pl_trace --> SWI_Prolog
     pl_trace --> pl_atom
@@ -2039,7 +2058,10 @@ graph LR
     pl_trace --> pl_arith
     pl_trace --> os_pl_prologflag
     pl_trace --> os_pl_text
+    pl_trace --> os_pl_table
+    pl_trace --> os_pl_file
     pl_trace --> pl_proc
+    pl_trace --> pl_write
     pl_pro --> term_interface
     pl_pro --> default_term
     pl_pro --> os_pl_stream
@@ -2142,10 +2164,24 @@ graph LR
     pl_undo --> pl_attvar
     pl_undo --> pl_error
     pl_undo --> pl_proc
+    pl_mutex --> term_interface
+    pl_mutex --> default_term
+    pl_mutex --> os_pl_stream
+    pl_mutex --> pl_incl
     pl_mutex --> SWI_Prolog
+    pl_mutex --> pl_atom
     pl_mutex --> pl_global
+    pl_mutex --> pl_inline
     pl_mutex --> pl_comp
+    pl_mutex --> pl_thread
+    pl_mutex --> pl_fli
+    pl_mutex --> pl_error
+    pl_mutex --> os_pl_option
+    pl_mutex --> os_pl_table
+    pl_mutex --> pl_setup
     pl_mutex --> pl_pro
+    pl_mutex --> pl_init
+    pl_mutex --> pl_qlf
     pl_bag --> term_interface
     pl_bag --> default_term
     pl_bag --> pl_incl
@@ -2221,6 +2257,7 @@ graph LR
     pl_tabling --> pl_variant
     pl_tabling --> pl_copyterm
     pl_tabling --> pl_termhash
+    pl_tabling --> pl_thread
     pl_tabling --> pl_alloc
     pl_tabling --> pl_wam
     pl_tabling --> pl_fli
@@ -2325,6 +2362,7 @@ graph LR
     pl_write --> os_pl_text
     pl_write --> os_pl_file
     pl_write --> pl_proc
+    pl_write --> pl_mutex
     pl_write --> pl_tabling
     pl_write --> pl_wrap
     pl_write --> pl_trie
@@ -2656,11 +2694,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 396 | 0 | 26 | 3 | 1 |
-| refusal sites | 0 | 86 | 0 | 0 | 8 |
-| Prolog flags | 66 | 10 | 20 | 0 | 30 |
+| predicates (C-defined, reached by the boot) | 401 | 0 | 21 | 3 | 1 |
+| refusal sites | 0 | 97 | 0 | 0 | 20 |
+| Prolog flags | 66 | 11 | 20 | 0 | 31 |
 | VM instructions | 224 | 0 | 9 | 0 | 0 |
-| **total** | 686 | 96 | 55 | 3 | 39 |
+| **total** | 691 | 108 | 50 | 3 | 52 |
 
 #### The boot and library files
 
@@ -2668,15 +2706,15 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 
 | file | state | done | missing | platform |
 |---|---|---:|---:|---:|
-| `boot/init.pl` | loaded | 160 | 1 | 1 |
+| `boot/init.pl` | loaded | 161 | 0 | 1 |
 | `boot/load.pl` | loaded | 5 | 0 | 0 |
 | `boot/gc.pl` | loaded | 7 | 2 | 0 |
 | `boot/expand.pl` | loaded | 55 | 0 | 0 |
 | `boot/dcg.pl` | loaded | 20 | 0 | 0 |
 | `boot/license.pl` | loaded | 5 | 0 | 0 |
-| `boot/syspred.pl` | loaded | 105 | 8 | 0 |
+| `boot/syspred.pl` | loaded | 108 | 5 | 0 |
 | `boot/messages.pl` | loaded | 83 | 2 | 1 |
-| `boot/toplevel.pl` | loaded | 91 | 8 | 2 |
+| `boot/toplevel.pl` | loaded | 92 | 7 | 2 |
 | `boot/attvar.pl` | loaded | 29 | 0 | 0 |
 | `boot/bags.pl` | loaded | 22 | 0 | 0 |
 | `boot/apply.pl` | loaded | 4 | 0 | 0 |
@@ -2703,11 +2741,11 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
-| TH1 | 16 | 13 | 3 | `$engine_create/3`, `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `$sig_unblock/0`, `engine_next/2`, `is_engine/1`, `set_thread/2`, … +8 |
 | ENC1 | 15 | 0 | 15 | `refusal set_stream/2's unicode_atoms(nfc)`, `refusal open/4's unicode_atoms(Mode) option`, `refusal string("open/4 with the stream encoding …`, `refusal the unicode normalisation hook (unicode_…`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, … +7 |
 | REFUSED | 15 | 7 | 8 | `A_INTEGERW`, `B_SMALLINTW`, `B_THROW`, `H_SMALLINTW`, `L_SMALLINTW`, `T_SMALLINTW`, `T_TRY_SMALLINTW`, `refusal the size and base of the C stack ('getrl…`, … +7 |
 | LB3 | 14 | 0 | 14 | `refusal QLF predicate $close_wic/0`, `refusal QLF predicate $file_hash/2`, `refusal QLF predicate $map_id/2`, `refusal QLF predicate $open_wic/2`, `refusal QLF predicate $qlf_close/0`, `refusal QLF predicate $qlf_current_source/1`, `refusal QLF predicate $qlf_dependency/1`, `refusal QLF predicate $qlf_is_compatible/1`, … +6 |
 | ZIP1 | 13 | 0 | 13 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal zipClose and unzClose of a zipper (pl-zi…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal unzOpen2_64: a zip reader needs minizip …`, `refusal zipOpen2_64: a zip writer needs minizip …`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, … +5 |
+| TH1 | 11 | 8 | 3 | `$engine_create/3`, `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `engine_next/2`, `is_engine/1`, `thread_property/2`, `S_THREAD_LOCAL`, … +3 |
 | DBG1 | 10 | 9 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `notrace/0`, `prolog_choice_attribute/3`, `trace/0`, `tracing/0`, … +2 |
 | S2b | 4 | 0 | 4 | `refusal a stream pair`, `refusal open(pipe(Command), …)`, `refusal open/4's lock(Lock) option (advisory fil…`, `refusal closing a stream pair` |
 | CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
@@ -2719,7 +2757,6 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
 | LB4 | 1 | 0 | 1 | `refusal PL_get_file_name flag PL_FILE_SEARCH (sy…` |
-| LB6 | 1 | 0 | 1 | `refusal consulting a file again (reconsult)` |
 | PR1 | 1 | 1 | 0 | `$foreign_predicate_source/2` |
 | PR1b | 1 | 0 | 1 | `refusal indexed(L): the Prolog dict of an index …` |
 | PROF1 | 1 | 0 | 1 | `refusal what` |
@@ -2728,7 +2765,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
 | WRAP1 | 1 | 0 | 1 | `refusal freeCodesDefinition! of a wrapped predic…` |
-| NO OWNER | 39 | 21 | 18 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, … +31 |
+| NO OWNER | 52 | 21 | 31 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, … +44 |
 
 #### Missing and refused per category
 
@@ -2737,8 +2774,8 @@ xychart-beta
     title "R2: missing (bars) and refused (line) rows"
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
-    bar [26, 0, 20, 9]
-    line [0, 86, 10, 0]
+    bar [21, 0, 20, 9]
+    line [0, 97, 11, 0]
 ```
 
 <!-- END GENERATED R2 status -->

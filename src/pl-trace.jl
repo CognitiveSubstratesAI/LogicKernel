@@ -1153,7 +1153,7 @@ function put_frame_message(
     return rc && PL_cons_functor_v(ld, t, frame4, av)
 end
 
-# PORT: pl-trace.c helpTrace
+# PORT: pl-trace.c helpTrace as _TRACE_COMMANDS
 # DIVERGES: the table of commands is `_TRACE_COMMANDS` (without the `[level] D` row, which is `#if O_DEBUG`, off in the kernel's
 # build); the text is built by `_help_trace_text` (ORIGINAL) and written to `Sdout`, which is `Suser_error`.
 "The tracer's commands, as (keys, comment) rows (pl-trace.c `helpTrace`)."
@@ -1238,7 +1238,7 @@ function helpTrace(ld::PL_local_data{T})::Nothing where {T}
     return nothing
 end
 
-# PORT: pl-trace.c helpInterrupt
+# PORT: pl-trace.c helpInterrupt as _HELP_INTERRUPT_TEXT
 "The text of the interrupt handler's help (pl-trace.c `helpInterrupt`)."
 const _HELP_INTERRUPT_TEXT = string(
     "Options:\n",

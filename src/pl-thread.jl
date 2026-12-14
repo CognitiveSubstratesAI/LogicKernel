@@ -1,6 +1,9 @@
 # UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-thread.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-builtin.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-mutex.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1999-2026, University of Amsterdam,
 # COPYRIGHT: VU University Amsterdam
@@ -5001,7 +5004,7 @@ function pl_thread_sigwait1_va(
 end
 
 
-# PORT: pl-thread.c thread_affinity
+# PORT: pl-thread.c thread_affinity as pl_thread_affinity3_va
 # (PRED_IMPL("thread_affinity", 3, thread_affinity, 0), pl-thread.c:3548-3606; `HAVE_SCHED_SETAFFINITY && PID_IDENTIFIES_THREAD`, Linux)
 # DIVERGES: `cpu_set_t` is a 128-byte buffer (1024 CPUs, glibc's `CPU_SETSIZE`) filled by `sched_getaffinity` through `ccall`; `CPU_COUNT`
 # and `CPU_ISSET` are bit tests on it; `info->pid` is `info.tid` (the OS thread id, 0 until the thread has run). The failures of the two
