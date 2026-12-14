@@ -4406,6 +4406,242 @@ function pl_nth_clause3_va(
     return FTRUE
 end
 
+# ── '$clause_term_position'/3 (pl-comp.c, the source level debugger) ────────────────────────────
+# PORT: pl-comp.c find_code1
+# (pl-comp.c:8492 at the pin 18168e62; `PC`, `fop`, `ctx` as upstream's, `PC[1]` is the operand after the instruction)
+# DIVERGES: a position is a `Code` (1-based into the clause's code vector), so `ctx == PC[1]` reads `codes[pc + 1]`.
+"The first instruction at or after `PC` that is `fop` with first operand `ctx` (pl-comp.c)."
+function find_code1(PC::Code{T}, fop::code, ctx::code)::Code{T} where {T}
+    while true
+        op = decode(PC)
+        (fop == op && ctx == PC.codes[PC.pc + 1]) && return PC
+        @assert op != I_EXIT
+        PC = stepPC(PC)
+    end
+end
+
+# PORT: pl-comp.c find_if_then_end
+# (pl-comp.c:8507 at the pin 18168e62)
+# DIVERGES: `base` is not read (upstream passes it to its debug message only), so it is not an argument; jump operands are
+# read as non-negative `Int`s, as the decompiler reads them (the kernel's jumps are forward).
+"The position of the `C_END` closing the if-then construct whose condition ends at `PC` (pl-comp.c)."
+function find_if_then_end(PC::Code{T})::Code{T} where {T}
+    while true
+        op = decode(PC)
+        nextpc = stepPC(PC)
+        op == C_END && return PC
+        @assert op != I_EXIT
+        if op == C_OR
+            jmploc = Code{T}(PC.codes, PC.literals, nextpc.pc + Int(PC.codes[PC.pc + 1]))
+            PC = Code{T}(PC.codes, PC.literals, jmploc.pc + Int(PC.codes[jmploc.pc - 1]))
+        elseif op == C_NOT
+            PC = Code{T}(PC.codes, PC.literals, nextpc.pc + Int(PC.codes[PC.pc + 2]))
+        elseif op == C_SOFTIF || op == C_IFTHENELSE || op == C_FASTCOND
+            elseloc = Code{T}(PC.codes, PC.literals, nextpc.pc + Int(PC.codes[PC.pc + 2]))
+            PC = Code{T}(PC.codes, PC.literals, elseloc.pc + Int(PC.codes[elseloc.pc - 1]))
+        elseif op == C_IFTHEN
+            cutloc = find_code1(nextpc, C_CUT, PC.codes[PC.pc + 1])
+            e = find_if_then_end(Code{T}(PC.codes, PC.literals, cutloc.pc + 2))  # returns the location of C_END
+            PC = Code{T}(PC.codes, PC.literals, e.pc + 1)
+        else
+            PC = nextpc
+        end
+    end
+end
+
+# PORT: pl-comp.c add_node
+"Add the argument number `n` to the open list `tail` (pl-comp.c); the term reference `tail` moves to the new tail."
+function add_node(ld::PL_local_data{T}, tail::term_t, n::Int)::Bool where {T}
+    h = PL_new_term_ref(ld)
+    rval = PL_unify_list(ld, tail, h, tail) && PL_unify_integer(ld, h, n)
+    PL_reset_term_refs(ld, h)
+    return rval
+end
+
+# PORT: pl-comp.c add_1_if_not_at_end
+"Add argument number 1 to `tail` unless only variable-clearing instructions are left before `endpc` (pl-comp.c)."
+function add_1_if_not_at_end(
+    ld::PL_local_data{T}, PC::Code{T}, endpc::Int, tail::term_t
+)::Nothing where {T}
+    while PC.pc < endpc && (decode(PC) == C_VAR || decode(PC) == C_VAR_N)
+        PC = stepPC(PC)
+    end
+    PC.pc != endpc && add_node(ld, tail, 1)
+    return nothing
+end
+
+# PORT: pl-comp.c clause_term_position as pl_clause_term_position3_va
+# (PRED_IMPL("$clause_term_position", 3, clause_term_position, 0), pl-comp.c:8629 at the pin 18168e62; the table's PRED_DEF flags 0, :9269)
+# DIVERGES: positions are 1-based `Code` indexes, so `pcoffset` (0-based, the argument) is `loc = pcoffset + 1`, and `end` is `code_size`
+# (upstream `&PC[code_size - 1]`, the final exit), compared as the integers `.pc`; `jmp` operands read as `Int`; the debug
+# messages (`DEBUG(MSG_SRCLOC, …)`) are left out. The walk's `I_EXIT*` arm leaves `PC` unchanged when `loc != nextpc`, as upstream's
+# `continue` does; see the private register for what that does.
+"`'\$clause_term_position'(+ClauseRef, +PCoffset, -TermPos)` (pl-comp.c): the list of argument numbers that leads from the clause term to the subterm whose call has `PCoffset` as its continuation."
+function pl_clause_term_position3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    tail = PL_copy_term_ref(ld, A3)
+
+    rc, clause = PL_get_clref(gd, ld, A1)
+    rc == 1 || return FFALSE                                # !PL_get_clref(A1, &clause)
+    clause = clause::Clause{T}
+    pcoffset = PL_get_integer_ex(ld, A2)
+    pcoffset === nothing && return FFALSE
+    code_size = length(clause.codes)
+    if pcoffset < 0 || pcoffset > code_size
+        PL_error(
+            ld, "", 0, "not in clause executable code", ERR_DOMAIN,
+            mk_sym(T, :program_counter), A2
+        )
+        return FFALSE
+    end
+
+    PC = Code(clause, 1)
+    loc = 1 + pcoffset                                      # loc = &PC[pcoffset]
+    endpc = code_size                                       # end = &PC[clause->code_size - 1]: forget the final I_EXIT
+    @assert decode(Code(clause, endpc)) in (I_EXIT, I_EXITFACT, I_EXITCATCH, I_EXITRESET)
+
+    pcoffset == code_size && return PL_unify_atom(ld, A3, mk_sym(T, :exit)) ? FTRUE : FFALSE
+
+    (clause.flags & GOAL_CLAUSE) != 0 && add_node(ld, tail, 2)       # $call :- <Body>
+
+    codes, literals = clause.codes, clause.literals
+    mk(pc::Int) = Code{T}(codes, literals, pc)
+    while PC.pc < loc
+        op = decode(PC)
+        nextpc = stepPC(PC)
+
+        if op == I_ENTER || op == I_SSU_CHOICE || op == I_SSU_COMMIT
+            if loc == nextpc.pc
+                add_node(ld, tail, 1)
+                return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
+            end
+            add_node(ld, tail, 2)
+            PC = nextpc
+            continue
+        elseif op == I_EXIT || op == I_EXITFACT || op == I_EXITCATCH || op == I_EXITRESET ||
+            op == I_EXITCLEANUP
+            loc == nextpc.pc && return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
+            continue
+        elseif op == C_OR || op == C_NOT || op == C_SOFTIF || op == C_IFTHENELSE ||
+            op == C_FASTCOND || op == C_IFTHEN
+            endloc = 0
+            if op == C_OR                                   # C_OR <jmp1> <A> C_JMP <jmp2> <B>
+                jmploc = mk(nextpc.pc + Int(PC.codes[PC.pc + 1]))
+                endloc = jmploc.pc + Int(PC.codes[jmploc.pc - 1])
+                PC = nextpc
+                if loc <= endloc                            # loc is in the disjunction
+                    add_1_if_not_at_end(ld, mk(endloc), endpc, tail)
+                    if loc <= jmploc.pc                     # loc is in first branch
+                        add_node(ld, tail, 1)
+                        endpc = jmploc.pc - 2
+                        continue
+                    end
+                    add_node(ld, tail, 2)                   # loc is in second branch
+                    PC = jmploc
+                    endpc = endloc
+                    continue
+                end
+            elseif op == C_NOT                              # C_NOT <var> <jmp> <A> C_CUT <var>, C_FAIL, [C_JUMP <N>, C_VAR*]
+                endloc = nextpc.pc + Int(PC.codes[PC.pc + 2])
+                PC = nextpc
+                endnot = endloc - 3
+                if PC.codes[endnot] != C_CUT
+                    endnot -= 2
+                    @assert PC.codes[endnot] == C_CUT
+                end
+                if loc <= endnot                            # in the \+ argument
+                    add_1_if_not_at_end(ld, mk(endloc), endpc, tail)
+                    add_node(ld, tail, 1)
+                    endpc = endnot                          # C_CUT <var>, C_FAIL
+                    continue
+                elseif loc <= endloc
+                    PL_error(
+                        ld, "", 0, "not a possible continuation", ERR_DOMAIN,
+                        mk_sym(T, :program_counter), A2
+                    )
+                    return FFALSE
+                end
+            elseif op == C_IFTHEN                           # C_IFTHEN <var> <A> C_CUT <var> <B> C_END
+                cutloc = find_code1(nextpc, C_CUT, PC.codes[PC.pc + 1])
+                endloc = find_if_then_end(mk(cutloc.pc + 2)).pc + 1
+                PC = nextpc
+                if loc <= endloc
+                    add_1_if_not_at_end(ld, mk(endloc), endpc, tail)
+                    if loc <= cutloc.pc                     # a
+                        add_node(ld, tail, 1)
+                        PC = nextpc
+                        endpc = cutloc.pc
+                    else                                    # b
+                        add_node(ld, tail, 2)
+                        PC = mk(cutloc.pc + 2)
+                        endpc = endloc - 1                  # point at the C_END
+                    end
+                    continue
+                end
+            else                                            # C_SOFTIF, C_IFTHENELSE, C_FASTCOND: <IF> C_CUT <THEN> C_JMP <jmp2> <ELSE>
+                elseloc = mk(nextpc.pc + Int(PC.codes[PC.pc + 2]))
+                cut = op == C_IFTHENELSE ? C_CUT : op == C_FASTCOND ? C_FASTCUT : C_SOFTCUT
+                endloc = elseloc.pc + Int(PC.codes[elseloc.pc - 1])
+                if loc <= endloc
+                    add_1_if_not_at_end(ld, mk(endloc), endpc, tail)
+                    if loc <= elseloc.pc                    # a->b
+                        cutloc = find_code1(nextpc, cut, PC.codes[PC.pc + 1])
+                        add_node(ld, tail, 1)
+                        if loc <= cutloc.pc                 # a
+                            add_node(ld, tail, 1)
+                            endpc = cutloc.pc
+                            PC = nextpc
+                        else                                # b
+                            add_node(ld, tail, 2)
+                            PC = mk(cutloc.pc + 2)
+                            endpc = elseloc.pc - 2
+                        end
+                        continue
+                    end
+                    add_node(ld, tail, 2)                   # c
+                    PC = elseloc
+                    endpc = endloc
+                    continue
+                end
+            end
+            add_node(ld, tail, 2)                           # after_construct: loc is after the construct
+            PC = mk(endloc)
+            continue
+        elseif op == I_CONTEXT                              # used to compile m:head :- body
+            PC = nextpc
+            add_node(ld, tail, 2)
+            continue
+        elseif op == B_UNIFY_FIRSTVAR || op == B_UNIFY_VAR  # child frame ptr after B_UNIFY_EXIT; see also '$break_pc'/3
+            while true
+                PC = nextpc
+                op = decode(PC)
+                nextpc = stepPC(PC)
+                op == B_UNIFY_EXIT && break
+            end
+            if loc == nextpc.pc
+                add_1_if_not_at_end(ld, nextpc, endpc, tail)
+                return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
+            end
+            add_node(ld, tail, 2)
+            PC = nextpc
+            continue
+        else
+            if loc == nextpc.pc
+                add_1_if_not_at_end(ld, nextpc, endpc, tail)
+                return PL_unify_nil(ld, tail) ? FTRUE : FFALSE
+            end
+            (codeTable(op).flags & VIF_BREAK) != 0 && add_node(ld, tail, 2)
+            PC = nextpc
+            continue
+        end
+    end
+
+    return FFALSE                                           # fail; /* assert(0) */
+end
+
 # ── assert/1, assertz/1, asserta/1 (pl-comp.c) ───────────────────────────────────────────────
 # PORT: pl-comp.c is_neck
 # DIVERGES: returns `(neck, flags)` where upstream returns the Boolean and writes `*flags` through a
@@ -5713,6 +5949,9 @@ const PL_predicates_from_comp = (
     ),
     PL_extension(                                   # PRED_DEF("$break_pc", 3, break_pc, NDET) (pl-comp.c:9278)
         "\$break_pc", 3, pl_break_pc3_va, PL_FA_NONDETERMINISTIC | PL_FA_VARARGS
+    ),
+    PL_extension(                                   # PRED_DEF("$clause_term_position", 3, clause_term_position, 0) (O_DEBUGGER)
+        "\$clause_term_position", 3, pl_clause_term_position3_va, PL_FA_VARARGS
     )
 )
 
