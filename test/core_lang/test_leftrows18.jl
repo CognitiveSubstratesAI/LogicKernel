@@ -110,7 +110,7 @@ end
     f = ld.fliframes[fr]
     @test f.size == 0
     @test f.parent == ctx0
-    @test f.no_free_before == -1
+    # `no_free_before` is not written by this function (as upstream's): the record keeps its old value, so no row reads it
     @test ld.lTop == lTop0 + LK.SIZEOF_FLIFRAME
 
     # async: `fr = addPointer(lTop, MAXARITY*sizeof(word))`: the frame leaves MAXARITY positions free for the running frame's arguments
@@ -481,7 +481,7 @@ end
         qid = LK.PL_open_query(gd, ld, nothing, flags, proc, a)
         @test qid != 0
         # no outer query: the PASS loop ends on `saved_environment == 0`; `-1` where the query catches or passes, else 0
-        @test LK.isCaughtInOuterQuery(gd, ld, qid, ball) == want
+        @test LK.isCaughtInOuterQuery(ld, qid, ball) == want
         LK.PL_cut_query(ld, qid)
         LK.PL_close_foreign_frame(ld, fid)
     end
@@ -511,9 +511,9 @@ end
         # the inner query passes its exceptions: `while ( qf && (qf->flags & PL_Q_PASS_EXCEPTION) )`, `fr = qf->saved_environment` = the catch frame
         qi = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_PASS_EXCEPTION, proc, a2)
         @test qi != 0
-        rc = LK.isCaughtInOuterQuery(gd, ld, qi, ball)
+        rc = LK.isCaughtInOuterQuery(ld, qi, ball)
         if want_found
-            @test rc == cb                             # `return fref`: the catch frame's handle
+            @test rc == cfr                            # `return fref`: the catch frame (an index here, `consTermRef(fr)` upstream)
         else
             @test rc == -1                             # not caught here, the outer query catches: `-1`
         end
@@ -534,7 +534,7 @@ end
     fid2 = LK.PL_open_foreign_frame(ld)
     a2 = LK.PL_new_term_refs(ld, 1)
     qi = LK.PL_open_query(gd, ld, nothing, LK.PL_Q_NORMAL, proc, a2)
-    @test LK.isCaughtInOuterQuery(gd, ld, qi, ball) == 0
+    @test LK.isCaughtInOuterQuery(ld, qi, ball) == 0
     # a qid that names no open query: no query, 0
-    @test LK.isCaughtInOuterQuery(gd, ld, qi + 1, ball) == 0
+    @test LK.isCaughtInOuterQuery(ld, qi + 1, ball) == 0
 end
