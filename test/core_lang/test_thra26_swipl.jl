@@ -279,7 +279,7 @@ _def(gd, name::Symbol, arity::Int, m) =
         chs[3].flags == LK.TWF_RETRACT
     # a predicate of another module: permission_error (swipl w08)
     empty!(chs)
-    lp = _c(:/, _colon(:lists, _a(:append)), _i(3))                              # lists:append/3 is (lists:append)/3
+    lp = _colon(:lists, _pi(:append, 3))                                         # lists:append/3 is lists:(append/3): `:` is 600, `/` 400 (op table)
     @test !LK.thread_wait_preds(gd, ld, m, _ref(ld, _l(lp)))
     @test _formal(ld) ==
         ["permission_error", "thread_wait", "external_procedure", "<other>"]
@@ -603,7 +603,7 @@ end
             ld,
             _WAIT,
             _a(:true),
-            _l(_c(:wait_preds, _l(_c(:/, _colon(:lists, _a(:append)), _i(3)))))
+            _l(_c(:wait_preds, _l(_colon(:lists, _pi(:append, 3)))))
         )
         @test !ok &&
             _formal(ld) ==
