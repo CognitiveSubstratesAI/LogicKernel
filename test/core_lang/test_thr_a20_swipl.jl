@@ -303,9 +303,9 @@ end
     gd, ld = _gd_ld()
     gd.thread_enabled = true
     m = LK.counting_mutex("reused")
-    m.count = 5
-    m.lock_count = 3
-    m.collisions = 2
+    m.count = UInt64(5)
+    m.lock_count = UInt32(3)
+    m.collisions = UInt32(2)
     @atomic m.owner = current_task()
     @test LK.initSimpleMutex(gd, m) === nothing
     @test m.count == 0 && m.lock_count == 0 && m.collisions == 0 && _owner(m) === nothing
@@ -314,7 +314,7 @@ end
     # each counter is reset on its own: a mutex with only one of them set
     for fld in (:count, :lock_count, :collisions)
         x = LK.counting_mutex("x-" * String(fld))
-        setfield!(x, fld, 7)
+        setfield!(x, fld, convert(fieldtype(typeof(x), fld), 7))
         LK.initSimpleMutex(gd, x)
         @test x.count == 0 && x.lock_count == 0 && x.collisions == 0
         @test gd.thread.mutexes[1] === x

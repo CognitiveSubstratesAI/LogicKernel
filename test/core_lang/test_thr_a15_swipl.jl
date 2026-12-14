@@ -72,7 +72,7 @@ end
     @test LK.ThError(2) == "No such file or directory"                 # ENOENT (Linux)
     @test LK.ThError(13) == "Permission denied"                        # EACCES
     @test LK.ThError(Int32(2)) == LK.ThError(2)
-    psize = Int(Sys.pagesize())
+    psize = Int(ccall(:sysconf, Clong, (Cint,), Cint(30)))   # sysconf(_SC_PAGESIZE): Julia has no Sys.pagesize
     @test LK.round_pages(0) == 0
     @test LK.round_pages(1) == psize
     @test LK.round_pages(psize - 1) == psize

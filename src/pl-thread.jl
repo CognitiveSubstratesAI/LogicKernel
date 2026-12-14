@@ -3197,10 +3197,11 @@ end
 
 # PORT: pl-thread.c round_pages
 # (pl-thread.c:488-499 at the pin: `ROUND(n, psize)` = `((n + psize - 1) & ~(psize - 1))`, pl-incl.h:621)
-# DIVERGES: `psize` is `Sys.pagesize()` (the answer of `sysconf(_SC_PAGESIZE)`); the fallback 8192 of the C code cannot be reached.
+# DIVERGES: `psize` is `sysconf(_SC_PAGESIZE)` (30 on Linux), as upstream's `sysconf(_SC_PAGESIZE)`; the fallback 8192 of the C code is used for an answer below 1.
 "Round the stack size `n` up to a multiple of the page size, which the pthread stack size must be (pl-thread.c)."
 function round_pages(n::Integer)::Int
-    psize = Int(Sys.pagesize())
+    psize = Int(ccall((:sysconf, LIBC), Clong, (Cint,), Cint(30)))   # sysconf(_SC_PAGESIZE)
+    psize < 1 && (psize = 8192)
     return (Int(n) + psize - 1) & ~(psize - 1)
 end
 

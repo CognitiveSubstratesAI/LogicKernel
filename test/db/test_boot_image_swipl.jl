@@ -291,7 +291,10 @@ const _BI_KERNEL_COLUMNS = String[
 # RECB (2026-12-14): pl-rec.jl registers fast_term_serialized/2, fast_write/2 and fast_read/2 (pl-rec.c), three more foreign rows of `system`:
 # 132 - 3 = 129, MEASURED on wip/recb5 (local warm run of this file, all three term types: `PIN (_BI_KERNEL_MISSING_FOREIGN): 129`,
 # `Evaluated: 129 == 132` on each, the only failure of 228; D-0083: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 129    # derived 148 - 2 - 13 - 1 - 3; see the lines above
+# THREAD10 (2026-12-14): the S02 thread stack registers 29 more foreign rows of swipl's boot modules: 132 - 29 = 103, MEASURED by
+# `warm.sh file test/db/test_boot_image_swipl.jl` on all three term types (`PIN (_BI_KERNEL_MISSING_FOREIGN): 103`; D-0083: a count of a registration table).
+# S02-REB (2026-12-15): the two stacks stack: 132 - 3 (RECB) - 29 (THREAD10) = 100, DERIVED on the rebase (no run); the gate's first warm run of this file decides (D-0083).
+const _BI_KERNEL_MISSING_FOREIGN = 100    # derived 148 - 2 - 13 - 1 - 3 - 29; see the lines above
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
