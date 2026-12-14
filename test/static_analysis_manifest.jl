@@ -1140,6 +1140,12 @@ function _manifest_index(T)
         (LK.unalloc_mutex, Tuple{GD, LK.pl_mutex{T}}, false),
         (LK.destroy_mutex, Tuple{GD, LK.pl_mutex{T}}, false),
         (LK.initMutexes, Tuple{GD}, false),
+        # MUTEX1 — the blob type's hooks of the user mutexes (src/pl-mutex.jl)
+        (LK.write_mutexref, Tuple{LD, LK.IOSTREAM, UInt64, Int}, false),
+        (LK.release_mutexref, Tuple{LD, UInt64}, false),
+        (LK.save_mutexref, Tuple{LD, UInt64, LK.IOSTREAM}, false),
+        (LK.load_mutexref, Tuple{LD, LK.IOSTREAM}, false),
+        (LK._mutexref_serial, Tuple{GD, UInt64}, false),
         (LK.unify_mutex, Tuple{LD, Int, LK.pl_mutex{T}}, false),
         (LK.mutexCreate, Tuple{LD, Union{Nothing, T}}, false),
         (LK.unlocked_pl_mutex_create, Tuple{LD, Int}, false),
@@ -6793,6 +6799,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._std_io, Tuple{IOContext{IOStream}, Int64}, false),
     (LK.HAS_OPT_MODE, Tuple{Int64, Int64}, true),
     (LK.PL_option_t, Tuple{Symbol, Int64}, false),
+    # MUTEX1 (src/SWI-Prolog.jl, src/pl-mutex.jl): the blob type without hooks, the registration of the mutex type, the text of `%p`
+    (LK.PL_blob_t, Tuple{UInt32, String}, false),
+    (LK.initMutexRef, Tuple{LK.atoms_t}, false),
+    (LK._mutexref_ptr, Tuple{Int64}, false),
     (LK.Sopen_string, Tuple{Vector{UInt8}, Int64, String}, false),
     (
         LK.Sopenmem,
