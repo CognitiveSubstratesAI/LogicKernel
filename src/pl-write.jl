@@ -907,6 +907,17 @@ function writeAtom(a::T, options::write_options{T})::Int where {T}
     end
 
     if is_blob(a)                                   # atom->type->write (a blob type's)
+        # MUTEX1: a blob type with a `write` hook (`PL_blob_t.write`) is written by it, raw, and `!Sferror(options->out)` decides, as upstream's
+        # `(*atom->type->write)(options->out, a, options->flags) && !Sferror(options->out)`. DIVERGES: the call is static, one `isa`
+        # test per hook the kernel has (the gate refuses a runtime dispatch on a function held in a field: JET_DISPATCH_ALLOWED);
+        # the hooks are `write_mutexref` (src/pl-mutex.jl); a type's new `write` hook adds its test here.
+        hook = atomValue(options.gd.atoms, blob_handle(a)).type.write
+        if hook isa typeof(write_mutexref)
+            return (
+                write_mutexref(options.ld, options.out, blob_handle(a), options.flags) &&
+                Sferror(options.out) == 0
+            ) ? 1 : 0
+        end
         # WRAP1: the blob type's `write` hook of a closure is `write_closure` (src/pl-wrap.jl): `<closure>(m:p/1)`, written
         # through `PutToken` (a token break, as the other blobs'), where upstream's `Sfprintf` writes raw.
         wc = closure_of_word(options.gd, blob_handle(a))
@@ -914,7 +925,7 @@ function writeAtom(a::T, options::write_options{T})::Int where {T}
             str = write_closure(options.gd, wc)
             return PutToken(str, options.out, 0) != 0 && Sferror(options.out) == 0 ? 1 : 0
         end
-        # DIVERGES: no payload and no per-type `write` hook: `<type>(0x<handle>)`, the shape of a
+        # DIVERGES: no payload and no `write` hook of the type (MUTEX1: a type's hook is called above): `<type>(0x<handle>)`, the shape of a
         # stream's `write` (pl-file.c `write_stream_ref`); upstream's default (`writeBlob`) prints the
         # payload as `<#hex>`.
         return if PutToken(

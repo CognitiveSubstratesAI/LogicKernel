@@ -19,7 +19,8 @@
 # the pin sync's). The table (`gd.thread.mutex_table`, a `Table`) is changed under `L_UMUTEX`.
 # An anonymous mutex is a blob of type `mutex` (`PL_BLOB_UNIQUE`) whose payload is the mutex's number in `gd.thread.mutex_refs`
 # (upstream: the pointer). The kernel has no atom GC: `PL_register_atom`/`PL_unregister_atom` are left out, and the
-# blob is reclaimed with mutex_destroy/1 only (`release_mutexref`, `save_mutexref`, `load_mutexref` and `write_mutexref` have no slot in `PL_blob_t`).
+# blob is reclaimed with mutex_destroy/1 only: `release_mutexref` (the `release` slot of `PL_blob_t`) has no caller but the atom GC, which has no code yet
+# (MUTEX1: `write_mutexref`, `release_mutexref`, `save_mutexref`, `load_mutexref` and `initMutexRef` are the blob type's slots and registration below).
 
 # ORIGINAL (design R4 (a)): the `pthread_mutex_t` of `pl_mutex`: a flag `locked` guarded by the condition `cond` (its own lock), on which a waiter for the held lock waits: a pthread mutex
 # has no owning task while a `ReentrantLock` does, and an engine may lock in one task and unlock in another (design R4 (a)).
@@ -48,14 +49,115 @@ mutable struct pl_mutex{T} <: AbstractUserMutex
     initialized::Bool                               # the system mutex is initialised
 end
 
-# PORT: pl-mutex.c mutex_blob
-# DIVERGES: no `release`, `write`, `acquire`, `save` or `load` slots (`PL_blob_t` has none): see the file header.
-"The blob type of an anonymous mutex (pl-mutex.c `mutex_blob`): unique by payload, named `mutex`."
-const mutex_blob = PL_blob_t(PL_BLOB_UNIQUE, "mutex")
-
 # ORIGINAL: the payload of an anonymous mutex's blob (upstream: the 8 bytes of a `mutexref`, the mutex pointer), as `_mqref_bytes`.
 "The 8 bytes of a mutex blob: the mutex's number in `gd.thread.mutex_refs`, little-endian."
 _mutexref_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[serial]))
+
+# ORIGINAL: upstream's `PL_blob_data(aref, NULL, NULL)` of a mutex blob, read as the payload `_mutexref_bytes` made: the mutex's number
+# in `gd.thread.mutex_refs`, which stands where `ref->mutex` (the pointer) is.
+"The number in `gd.thread.mutex_refs` of the mutex the blob atom `aref` holds."
+_mutexref_serial(gd::PL_global_data, aref::word)::Int =
+    Int(reinterpret(Int64, atomValue(gd.atoms, aref).name[1:8])[1])
+
+# ORIGINAL: the text of `%p` for the mutex of a blob: upstream prints the pointer, here the mutex's number as a pointer value
+# (`0x` and lower-case hexadecimal, as glibc's `%p`).
+"The text `%p` gives for the mutex number `serial`."
+_mutexref_ptr(serial::Int)::String = "0x" * string(serial; base=16)
+
+# PORT: pl-mutex.c write_mutexref
+# (pl-mutex.c:60-67 at the pin; the `write` slot of `mutex_blob`, called by `writeAtom`, src/pl-write.jl)
+# DIVERGES: the local data is an argument and the pointer printed by `%p` is the mutex's number (`_mutexref_ptr`). The text is raw
+# (`Sfprintf`), with no token break before it, as upstream.
+"The `write` hook of the mutex blob: `<mutex>(0x...)` on `s` (pl-mutex.c)."
+function write_mutexref(ld::PL_local_data, s::IOSTREAM, aref::word, flags::Int)::Bool
+    serial = _mutexref_serial(_query_gd(ld), aref)
+    Sfputs("<mutex>(" * _mutexref_ptr(serial) * ")", s)     # Sfprintf(s, "<mutex>(%p)", ref->mutex)
+    return true
+end
+
+# PORT: pl-mutex.c release_mutexref
+# (pl-mutex.c:70-102 at the pin; the `release` slot of `mutex_blob`)
+# DIVERGES: the local data is an argument (`GET_LD`); `DEBUG(MSG_MUTEX_GC, ...)` is left out; `pthread_mutex_unlock` is
+# `sys_mutex_unlock` and `pthread_mutex_destroy` marks the system lock uninitialised (`destroy_mutex`); the `Sdprintf` is collected on
+# the local data's messages (`_qlf_Sdprintf!`), with the mutex's number for `%p` and the thread's number for `%d`. A slot of `mutex_refs`
+# that is empty (the record was released) answers true: upstream reads freed memory there.
+# THE GC: the kernel has no atom GC, so NOTHING in the kernel calls this function: its only caller is the atom GC
+# (`pl-atom.c` `PL_atom_gc`, through `atom->type->release`), which has no code yet. Every statement of the body is reached only
+# through that call; the tests call it directly, as the GC would, for an atom that nothing references any more.
+"The `release` hook of the mutex blob: delete the mutex from the table, unlock it when the calling thread holds it, free its record (pl-mutex.c)."
+function release_mutexref(ld::PL_local_data{T}, aref::word)::Bool where {T}
+    gd = _query_gd(ld)
+    ts = gd.thread
+    serial = _mutexref_serial(gd, aref)
+    m = ts.mutex_refs[serial]::Union{Nothing, pl_mutex{T}}  # ref->mutex
+
+    if m !== nothing                                        # if ( (m=ref->mutex) )
+        if !m.destroyed
+            deleteHTable(ts.mutex_table::MutexTable, sym_key(m.id))     # deleteHTableWP(GD->thread.mutexTable, m->id)
+        end
+
+        if m.owner != 0
+            _qlf_Sdprintf!(                                 # Sdprintf("WARNING: <mutex>(%p) garbage collected while owned by thread %d\n", m, m->owner)
+                ld,
+                "WARNING: <mutex>(" * _mutexref_ptr(serial) * ") garbage collected " *
+                "while owned by thread " * string(m.owner) * "\n"
+            )
+
+            if m.owner == PL_thread_self(ld)
+                sys_mutex_unlock(m.mutex)                   # pthread_mutex_unlock(&m->mutex)
+            else
+                return true
+            end
+        end
+
+        if m.initialized
+            m.initialized = false                           # pthread_mutex_destroy(&m->mutex)
+        end
+        unalloc_mutex(gd, m)
+    end
+
+    return true
+end
+
+# PORT: pl-mutex.c save_mutexref
+# (pl-mutex.c:104-110 at the pin; the `save` slot of `mutex_blob`)
+# DIVERGES: the local data is an argument (`PL_warning` reports through `warning`, src/pl-init.jl, which needs the database and the
+# local data) and the mutex's number stands for the `%p` pointer. No qlf writer calls it yet (no code yet).
+"The `save` hook of the mutex blob: a warning that a reference to a mutex cannot be saved; false (pl-mutex.c)."
+function save_mutexref(ld::PL_local_data, aref::word, fd::IOSTREAM)::Bool
+    gd = _query_gd(ld)
+    serial = _mutexref_serial(gd, aref)
+    return warning(gd, ld, "Cannot save reference to <mutex>(" * _mutexref_ptr(serial) * ")")   # PL_warning(...)
+end
+
+# PORT: pl-mutex.c load_mutexref
+# (pl-mutex.c:113-118 at the pin; the `load` slot of `mutex_blob`)
+# DIVERGES: the local data is an argument (`PL_new_atom` is `lookupAtom` of the database's atom table); the atom is its word. No qlf
+# reader calls it yet (no code yet).
+"The `load` hook of the mutex blob: the text atom `<saved-mutex-ref>` (pl-mutex.c)."
+function load_mutexref(ld::PL_local_data, fd::IOSTREAM)::word
+    return lookupAtom(_query_gd(ld).atoms, Vector{UInt8}(codeunits("<saved-mutex-ref>")))   # PL_new_atom("<saved-mutex-ref>")
+end
+
+# PORT: pl-mutex.c mutex_blob
+# DIVERGES: the slots are `release`, `write`, `save` and `load` of `PL_blob_t` (src/SWI-Prolog.jl), `compare`, `acquire` and
+# `write_ex` are `NULL` there as in upstream's initialiser; `PL_BLOB_MAGIC` is the Julia type.
+"The blob type of an anonymous mutex (pl-mutex.c `mutex_blob`): unique by payload, named `mutex`, with its four hooks."
+const mutex_blob = PL_blob_t(
+    PL_BLOB_UNIQUE, "mutex", release_mutexref, write_mutexref, save_mutexref, load_mutexref
+)
+
+# PORT: pl-mutex.c initMutexRef
+# (pl-mutex.c:134-139 at the pin; called by `initMutexes`)
+# DIVERGES: the database's atom table is the argument; `mutex_blob.atom_name = ATOM_mutex` is the name atom given to the registration
+# (`PL_register_blob_type`, whose registration lives in the database, `blob_registration`). Since MUTEX1 the type is registered when
+# `initMutexes` runs (the database's construction, `initPrologThreads!`), where THR-T12 left it to `lookupBlob`'s first use at an
+# anonymous mutex; `lookupBlob` finds it registered.
+"Register the blob type of the user mutexes in `atoms`, its name atom the built-in `mutex` (pl-mutex.c)."
+function initMutexRef(atoms::atoms_t)::Nothing
+    PL_register_blob_type(atoms, mutex_blob, builtin_atom("mutex"))   # mutex_blob.atom_name = ATOM_mutex; PL_register_blob_type(&mutex_blob)
+    return nothing
+end
 
 # PORT: pl-mutex.c unalloc_mutex
 # DIVERGES: the memory is the garbage collector's; the slot of the mutex in `mutex_refs` is emptied (the table value and the blob payload
@@ -90,12 +192,12 @@ end
 
 # PORT: pl-mutex.c initMutexes
 # (pl-mutex.c:745-751 at the pin; called from `initPrologThreads`, pl-thread.c:1050)
-# DIVERGES: the hook is fixed when the table is made (`newHTable(16, nothing, MutexFreeHook{T}(refs))`, see `Table`); `initMutexRef` is
-# `lookupBlob`'s registration of `mutex_blob` at the first anonymous mutex.
+# DIVERGES: the hook is fixed when the table is made (`newHTable(16, nothing, MutexFreeHook{T}(refs))`, see `Table`).
 "Make the mutex table of the database `gd` (pl-mutex.c)."
 function initMutexes(gd::PL_global_data{T})::Nothing where {T}
     ts = gd.thread
     ts.mutex_table = newHTable(16, nothing, MutexFreeHook{T}(ts.mutex_refs))   # GD->thread.mutexTable = newHTableWP(16); free_symbol = ...
+    initMutexRef(gd.atoms)                              # initMutexRef()
     return nothing
 end
 

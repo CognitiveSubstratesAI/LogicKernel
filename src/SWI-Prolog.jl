@@ -462,17 +462,31 @@ const PL_BLOB_NOCOPY = UInt32(0x04)
 const PL_BLOB_WCHAR = UInt32(0x08)
 
 # PORT: SWI-Prolog.h PL_blob_t
-# DIVERGES: the type's identity — its flags and its name — only, an immutable value: what
+# DIVERGES: the type's identity (its flags and its name) and four of its hooks, an immutable value: what
 # `PL_register_blob_type` writes into upstream's struct (`registered`, `rank`, `padding`,
 # `atom_name`, `next`) is kept per database (`blob_registration`, src/pl-atom.jl), as the kernel
-# keeps no mutable state at module level. NOT PORTED: `magic` (a Julia type is its check), the
-# hooks (`release`, `compare`, `write`, `acquire`, `save`, `load`, `write_ex`) — each comes with its
-# first reader (the writer, the comparison of blobs, qlf).
-"A blob type (SWI-Prolog.h `PL_blob_t`): its flags (`PL_BLOB_*`) and its name."
+# keeps no mutable state at module level. The hooks are Julia functions taking the local data first
+# (upstream's `GET_LD` finds it in the thread): `release(ld, aref)::Bool`, `write(ld, out, aref, flags)::Bool`,
+# `save(ld, aref, fd)::Bool` and `load(ld, fd)::atom`, `nothing` where upstream's slot is NULL (the order of
+# upstream's struct: release, compare, write, acquire, save, load, write_ex). A caller of a hook
+# is the code that runs where upstream's does: `write` is called by `writeAtom` (src/pl-write.jl, by an `isa` test of the hook
+# it knows: a call of a function held in a field is a runtime dispatch, which the JET gate refuses); `release` by the atom
+# garbage collector (the kernel has none, so a caller of `release` exists only in a test); `save` and `load` by the
+# qlf writer and reader (no caller yet). NOT PORTED: `magic` (a Julia type is its check) and the slots `compare`,
+# `acquire` and `write_ex` (each comes with its first reader: the comparison of blobs, `lookupBlob`'s acquire,
+# `writeUCSAtom`).
+"A blob type (SWI-Prolog.h `PL_blob_t`): its flags (`PL_BLOB_*`), its name and the hooks `release`, `write`, `save` and `load`."
 struct PL_blob_t
     flags::UInt32                   # PL_BLOB_*
     name::String                    # name of the type
+    release::Union{Nothing, Function}   # release(ld, aref)::Bool: the atom is reclaimed
+    write::Union{Nothing, Function}     # write(ld, out, aref, flags)::Bool: write the blob to `out`
+    save::Union{Nothing, Function}      # save(ld, aref, fd)::Bool: save the blob to the qlf stream `fd`
+    load::Union{Nothing, Function}      # load(ld, fd)::atom: load a blob from the qlf stream `fd`
 end
+
+"A blob type of `flags` and `name` with no hooks (the C initialiser's `NULL` slots)."
+PL_blob_t(flags::UInt32, name::String) = PL_blob_t(flags, name, nothing, nothing, nothing, nothing)
 
 # PORT: SWI-Prolog.h PL_FILE_ABSOLUTE
 "`PL_get_file_name` flag: return the absolute path (SWI-Prolog.h)."
