@@ -67,10 +67,10 @@ MUTANTS = [
         new='        info.joining_by = 0\n',
     ),
     dict(
-        id='T9-M8 the status exception/1 and exited/1 are swapped (KILL b3, b4)',
+        id='T9-M8 the status exited/1 is read back as exception/1 (KILL b3, b4)',
         file=T,
-        old='stat == PL_THREAD_EXITED ? :exited : :exception',
-        new='stat == PL_THREAD_EXITED ? :exception : :exited',
+        old='mk_sym(T, :exited), 1) &&',
+        new='mk_sym(T, :exception), 1) &&',
     ),
     dict(
         id='T9-M9 a thread that succeeded joins as false (KILL b1)',
@@ -81,8 +81,8 @@ MUTANTS = [
     dict(
         id='T9-M10 thread_detach/1 detaches nothing (KILL T9 r03, b6 shape)',
         file=T,
-        old='        info.detached = true ',
-        new='        info.detached = false ',
+        old='        info.detached = true                            # pthread_detach(info->tid) succeeded',
+        new='        info.detached = false                           # pthread_detach(info->tid) succeeded',
     ),
     dict(
         id='T9-M11 a thread being joined is detached (KILL T9 r02)',
