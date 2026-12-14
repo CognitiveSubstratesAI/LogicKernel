@@ -80,6 +80,7 @@ end
             before = _nfds()
             mf = LK.map_file(path)
             @test mf isa LK.mapped_file
+            mf isa LK.mapped_file || continue                      # (nothing is read through a failed mapping)
             @test mf.stop - mf.start == n                          # `mf->end = mf->start + buf.st_size` (1243-1244)
             @test mf.start != LK.MAP_FAILED
             @test copy(unsafe_wrap(Vector{UInt8}, mf.start, n)) == data   # PROT_READ over the file's bytes
@@ -95,11 +96,13 @@ end
         write(path, b"PK\x03\x04abc")
         mf = LK.map_file(path, LK.MAPFILE_LIBC)
         @test mf isa LK.mapped_file
-        @test copy(unsafe_wrap(Vector{UInt8}, mf.start, 7)) == b"PK\x03\x04abc"
-        LK.unmap_file(mf, LK.MAPFILE_LIBC)
+        if mf isa LK.mapped_file
+            @test copy(unsafe_wrap(Vector{UInt8}, mf.start, 7)) == b"PK\x03\x04abc"
+            LK.unmap_file(mf, LK.MAPFILE_LIBC)
+        end
         mf = LK.map_file(path)                                     # a second mapping of the same file
         @test mf isa LK.mapped_file
-        LK.unmap_file(mf)
+        mf isa LK.mapped_file && LK.unmap_file(mf)
     end
 end
 
@@ -187,13 +190,15 @@ end
         @test LK._mapfile_fstat(fd) == 100                         # st_size
         p = LK._mapfile_mmap(Int64(100), fd)
         @test p != LK.MAP_FAILED
-        @test copy(unsafe_wrap(Vector{UInt8}, p, 100)) == collect(UInt8, 1:100)
+        if p != LK.MAP_FAILED
+            @test copy(unsafe_wrap(Vector{UInt8}, p, 100)) == collect(UInt8, 1:100)
+        end
         @test LK._mapfile_close(fd) == 0
         @test LK._mapfile_fstat(1_000_000) == -1                   # a descriptor that is not open: `fstat` fails (EBADF)
         @test LK._mapfile_fstat(-1) == -1
         @test LK._mapfile_mmap(Int64(100), 1_000_000) == LK.MAP_FAILED   # no such descriptor, no mapping
         @test LK._mapfile_close(1_000_000) == -1                   # `close` of it fails
-        @test LK._mapfile_munmap(p, 100) == 0
+        p != LK.MAP_FAILED && @test LK._mapfile_munmap(p, 100) == 0
         fd = LK._mapfile_open(path)
         @test LK._mapfile_mmap(Int64(0), fd) == LK.MAP_FAILED      # length 0: EINVAL
         LK._mapfile_close(fd)
