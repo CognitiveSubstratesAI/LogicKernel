@@ -7446,6 +7446,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sseek_memfile64, Tuple{LK.memfile, Int64, Int64}, false),
     # PORT-Q6: pl-stream.c S__lock (the rest of the class A rows are STREAM2's)
     (LK.S__lock, Tuple{LK.IOSTREAM}, false),
+    (LK.Slock, Tuple{LK.IOSTREAM}, false),
+    (LK.StryLock, Tuple{LK.IOSTREAM}, false),
     (LK.Sseterr, Tuple{LK.IOSTREAM, UInt32, Nothing}, false),
     (LK.Sseterr, Tuple{LK.IOSTREAM, UInt32, String}, false),
     (LK.Sungetc, Tuple{Int64, LK.IOSTREAM}, false),
