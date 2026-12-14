@@ -519,7 +519,9 @@ end
     # the record, the local data, the three stacks and their spares (the main thread's data is `ld`, the caller's own); the spares are
     # set apart so that each term of the sum is told from the others
     want(l) = sizeof(LK.PL_thread_info{_P}) + sizeof(LK.PL_local_data{_P}) + 8 * length(l.gstack) + 8 * l.lMax + 8 * length(l.trail) +
-        8 * l.global_spare + 8 * l.local_spare + 8 * l.trail_spare
+        8 * l.global_spare + 8 * l.local_spare + 8 * l.trail_spare +
+        (LK._thread_queue(l) === nothing ? 0 : LK.sizeof_message_queue(LK._thread_queue(l))) + LK.sizeof_local_definitions(l)
+    @test LK.sizeof_local_definitions(ld) == 0                          # no thread-local predicate localised
     eld = i2.thread_data
     eld.global_spare, eld.local_spare, eld.trail_spare = 5, 7, 11
     ld.global_spare, ld.local_spare, ld.trail_spare = 13, 17, 19
