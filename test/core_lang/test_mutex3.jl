@@ -11,7 +11,7 @@ const LK = LogicKernel
 #   * what the registration leaves as it was: the name atom, one record of the type, `initMutexes`' second call of `initMutexRef`
 #     (pl-mutex.c:749) a no-op, the ranks of `text` (1) and `reserved_symbol` (0, which gives `nontext_rank` back, pl-ressymbol.c:97-99);
 #   * an anonymous mutex (mutex_create/1): a blob of type `mutex` whose rank is the type's, written `<mutex>(0x<hex>)`.
-# MUTEX4 changed the rank chain of this file: message_queue and thread are registered right after mutex (pl-thread.c:5543-5548) and the zipper
+# MUTEX4 moved the ranks in the chain of this file: message_queue and thread are registered right after mutex (pl-thread.c:5543-5548) and the zipper
 # between trie and undo (pl-zip.c:1480); the rows below read the chain as the C gives it (mutex -1, message_queue -2, thread -3, record -4, ...);
 # test_mutex4.jl pins the whole order and what swipl 10.1.20 sorts.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).

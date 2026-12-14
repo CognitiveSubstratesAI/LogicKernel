@@ -1,7 +1,7 @@
 # MUTEX4 handoff: message_queue, thread and zipper blob types registered where the C registers them
 
 Worktree ~/code/lk-lane-mutex4, branch wip/mutex4 (off wip/mutex3 e4847e460). Pin 18168e629eab. Edit-only: nothing was run, no daemon used,
-~/code/lanes.conf untouched, nothing pushed. STATE: pieces 1-3 committed; tools/mutants/MUTEX4.py NOT written yet (forced hand-back at the context cap).
+~/code/lanes.conf untouched, nothing pushed. STATE: pieces 1-4 committed; tools/mutants/MUTEX4.py written (see DONE block at the end).
 
 ## The C order at the pin (file:line), non-text blob types
 1. pl-init.c:1498 initPrologThreads (before any atom) and pl-atom.c:2070 (do_init_atoms calls it first): pl-thread.c:1050 initMutexes -> pl-mutex.c:749
@@ -39,7 +39,7 @@ thread -3, record -4, clause -5, trie -6, zipper -7, undo -8, closure -9 (stream
 - The atom `zipper` is a new text atom after the 1066 built-ins: every later dynamic atom's index shifts by 1 (tests pinning counts: test_atom_table.jl:92 uses a table made by
   do_init_atoms! alone: unaffected; test_gd_template and test_constant_words read counts relatively). The boot image is regenerated from setupProlog: boot_image constants
   ("measured 155" in STATUS) may need a re-measure; look at test/db/test_gd_template.jl and test/core_lang/test_boot_image*.jl on the gate.
-- test_clause_ref_swipl.jl:577-580 and test_mutex3 r01/r03 were changed by arithmetic only.
+- test_clause_ref_swipl.jl:577-580 and test_mutex3 r01/r03 were adjusted by arithmetic only.
 
 ## TO DO (next piece: a new agent)
 1. tools/mutants/MUTEX4.py (format ~/code/lk-lane-locgap1/tools/mutants/LOCGAP1.py; file src/pl-setup.jl / src/pl-thread.jl / src/pl-zip.jl; reuse MQ, ZIP, SYMS, DBREF, TRIES(+ZIP), UNDO, WRAP
@@ -59,11 +59,24 @@ thread -3, record -4, clause -5, trie -6, zipper -7, undo -8, closure -9 (stream
 
 ## Owed gates (the dispatcher's lane)
 fmt, check (incl. the Pkg.test-way run), test_mutex4.jl / test_mutex3.jl / test_clause_ref_swipl.jl (db) on all three term types, test/test_type_discipline.jl,
-`tools/pkgtest_way.sh test/core_lang/test_mutex4.jl` one at a time (and the other changed test files), the rank files (record, atom_table, blob) , mutants push at the WIP SHA once
-MUTEX4.py exists, branch-gate, the term-scan grep, then gate/ and mutants/ at the same SHA.
+`tools/pkgtest_way.sh test/core_lang/test_mutex4.jl` one at a time (and the other edited test files), the rank files (record, atom_table, blob) , mutants push at the WIP SHA once
+MUTEX4.py exists, branch-gate, the D-0164 scan, then gate/ and mutants/ at the same SHA.
 Owed rows, never hand-edited: cost TSV row for test/core_lang/test_mutex4.jl; docs/port_inventory.md rows for thread_blob, initMessageQueues, zipper_blob, initZip! (4 new Julia items).
 
 Daemon: none used. Whether one is free is the dispatcher's lanes.conf.
 
+
+## DONE (MUTEX5, edit-only)
+tools/mutants/MUTEX4.py: 13 rows, unique ids, each `old` exactly once in its file (python3 -I), new != old, `python3 -I tools/mutate_ci.py plan tools/mutants/MUTEX4.py`
+exits 0 (count=13). 12 KILL rows (r01/r04: message-queue call dropped, after initDBRef!, after initWrap!, zip block after initUndo!, zip block before initTries!, the two
+registrations swapped; r02: wrong name atom for message_queue and for thread, flags zipper NOCOPY->UNIQUE, thread and message_queue UNIQUE->NOCOPY, the zipper
+setAtomSymbol! line dropped) and 1 EQUIVALENT (the `initMessageQueues(gd.atoms)` call in initPrologThreads! dropped: src/pl-atom.jl:2346-2349 returns the found record;
+setupProlog registered both types earlier). TARGETS: test_mutex4.jl, MUTEX3's 10 files, test_thr_t4/t6/t7/t8, test_zip1_swipl.jl, test_r2_status.jl,
+test/thread/test_message_queue_class_a_swipl.jl (from `git grep -lE "message_queue|zip_open|zipper|<thread>" -- test`).
+D-0164 scan done over the added lines of e4847e460..HEAD, this file and the commit messages: the only hits were a substring of an ordinary verb (five places,
+reworded); no word-boundary hits.
+Remaining: the owed gates above (fmt, check incl. Pkg.test-way, per-file runs on three term types, type discipline, push mutants/MUTEX4 at the WIP SHA, branch-gate,
+gate/ and mutants/ at one SHA), all the dispatcher's lane. Nothing was run; no daemon used; lanes.conf untouched.
+
 MUTEX4 = blob/mutex rank order; one step.
-Number of functions written (b): 2 (initMessageQueues, initZip!); plus 2 const type values (thread_blob, zipper_blob)
+Number of functions written (b): 0 in this piece (the step's earlier pieces: 2, initMessageQueues and initZip!, plus 2 const type values thread_blob, zipper_blob)

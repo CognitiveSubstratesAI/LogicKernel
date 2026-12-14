@@ -9,7 +9,7 @@ const LK = LogicKernel
 #     and the order of the `next` chain (`atoms.types`);
 #   * what each registration records: the name atoms (`ATOM_message_queue`, `ATOM_thread` built-in; `zipper` made by `PL_new_atom`, no ATOM_zipper
 #     in src/ATOMS), the flags of the type values, the symbol of the atom `zipper`, the booted database the same;
-#   * what the registration leaves as it was: a second `initMessageQueues`, `initZip!` or `initPrologThreads!` changes nothing; a queue blob made
+#   * what the registration leaves as it was: a second `initMessageQueues`, `initZip!` or `initPrologThreads!` leaves the table alone; a queue blob made
 #     afterwards finds its type registered (no new entry in `atoms.types`);
 #   * the order a program sees (swipl 10.1.20): stream < zipper < trie < clause < record < thread < message_queue < mutex, and a live queue and a live
 #     mutex compare in that order.
