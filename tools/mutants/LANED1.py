@@ -7,14 +7,17 @@
 # the worker). Verdicts: written by the battery, not yet run. UNTESTED: nothing was compiled when this list was written.
 # Every `old` was checked to occur exactly once in the source at wip/lane-d (a text count, no Julia); RE-FIT any that fmt rewraps.
 # NOT LISTED: flush_output/0 -> FTRUE is EQUIVALENT in the rows (close flushes before the read-back).
-TL = ["test/core_lang/test_lane_d_swipl.jl"]
-TP = ["test/core_lang/test_lane_d_swipl.jl", "test/core_lang/test_s2a_swipl.jl"]
+# TARGETS (D-0238, S05H): every test file that runs get/put/get_byte/put_byte/peek/set_input/set_output: test_byteio_swipl.jl,
+# test_file4_swipl.jl, test_stream_filter_swipl.jl and test_open_close_swipl.jl join lane D's own file.
+TL = ["test/core_lang/test_lane_d_swipl.jl", "test/files/test_byteio_swipl.jl", "test/core_lang/test_file4_swipl.jl",
+      "test/files/test_stream_filter_swipl.jl", "test/files/test_open_close_swipl.jl"]
+TP = TL + ["test/core_lang/test_s2a_swipl.jl"]
 TARGETS = TP
 F = "src/os/pl-file.jl"
 MUTANTS = [
     dict(id="LD1-1 get_nonblank returns a blank character (KILL: the get rows over blanks)", file=F, targets=TL,
-         old="            isBlankW(c) || return PL_unify_integer(ld, chr, c)\n",
-         new="            isBlankW(c) && return PL_unify_integer(ld, chr, c)\n"),
+         old="            if !isBlankW(c)\n",
+         new="            if isBlankW(c)\n"),
     dict(id="LD1-2 get_nonblank answers 0 at the end of the stream, not -1 (KILL: the get rows at end of file)", file=F, targets=TL,
          old="                PL_unify_integer(ld, chr, -1) || return false\n",
          new="                PL_unify_integer(ld, chr, 0) || return false\n"),
@@ -31,14 +34,14 @@ MUTANTS = [
          old="    return skip(ld, 0, PL__t0) ? FTRUE : FFALSE\n",
          new="    skip(ld, 0, PL__t0)\n    return FTRUE\n"),
     dict(id="LD1-7 put/1 succeeds without writing (KILL: the put/1 rows)", file=F, targets=TL,
-         old="    return put_code(ld, 0, PL__t0) ? FTRUE : FFALSE\nend\n\n# PORT: pl-file.c put_byte\n",
-         new="    return FTRUE\nend\n\n# PORT: pl-file.c put_byte\n"),
+         old="    return put_code(ld, 0, PL__t0) ? FTRUE : FFALSE\nend\n\n# ── byte output",
+         new="    return FTRUE\nend\n\n# ── byte output"),
     dict(id="LD1-8 put_byte accepts 256 (KILL: the put_byte range row)", file=F, targets=TL,
          old="    if c === nothing || c < 0 || c > 255\n        PL_error(ld, ERR_TYPE, mk_sym(T, :byte), byte)\n",
          new="    if c === nothing || c < 0 || c > 256\n        PL_error(ld, ERR_TYPE, mk_sym(T, :byte), byte)\n"),
     dict(id="LD1-9 put_byte takes a text stream too (KILL: the put_byte permission-error row)", file=F, targets=TL,
-         old="    s = getOutputStream(ld, stream, S_BINARY)       # getBinaryOutputStream\n",
-         new="    s = getOutputStream(ld, stream, S_DONTCARE)       # getBinaryOutputStream\n"),
+         old="    s = getBinaryOutputStream(ld, stream)\n",
+         new="    s = getOutputStream(ld, stream, S_DONTCARE)\n"),
     dict(id="LD1-10 put_byte never writes the byte (KILL: the put_byte read-back rows)", file=F, targets=TL,
          old="    Sputc(c, s)\n\n    return streamStatus(ld, s)\nend\n\n# PORT: pl-file.c put_byte2 as pl_put_byte2_va\n",
          new="    return streamStatus(ld, s)\nend\n\n# PORT: pl-file.c put_byte2 as pl_put_byte2_va\n"),
@@ -46,8 +49,8 @@ MUTANTS = [
          old="    return put_byte(ld, 0, PL__t0) ? FTRUE : FFALSE\n",
          new="    return put_byte(ld, PL__t0, PL__t0) ? FTRUE : FFALSE\n"),
     dict(id="LD1-12 get_byte takes a text stream too (KILL: the get_byte permission-error row)", file=F, targets=TL,
-         old="    s = getInputStream(ld, in, S_BINARY)            # getBinaryInputStream\n",
-         new="    s = getInputStream(ld, in, S_DONTCARE)            # getBinaryInputStream\n"),
+         old="    s = getBinaryInputStream(ld, in)\n",
+         new="    s = getInputStream(ld, in, S_DONTCARE)\n"),
     dict(id="LD1-13 get_byte ignores a stream error after the read (KILL: the get_byte error row, if one reaches it)", file=F, targets=TL,
          old="        PL_unify_integer(ld, chr, c) && return streamStatus(ld, s)\n",
          new="        PL_unify_integer(ld, chr, c) && return true\n"),
@@ -58,7 +61,7 @@ MUTANTS = [
          old="    s = getInputStream(ld, stream, how === :byte ? S_BINARY : S_TEXT)\n",
          new="    s = getInputStream(ld, stream, S_TEXT)\n"),
     dict(id="LD1-16 peek_byte leaves the byte read: the next get_byte sees the following one (KILL: d069)", file=F, targets=TP,
-         old="        c != EOF && Sungetc(c, s)\n",
+         old="        b != EOF && Sungetc(b, s)\n",
          new="        nothing\n"),
     dict(id="LD1-17 peek_byte/1 reads the stream named by its own argument (KILL: the peek_byte/1 rows)", file=F, targets=TP,
          old="    return peek(ld, 0, PL__t0, :byte) ? FTRUE : FFALSE\n",
@@ -73,9 +76,9 @@ MUTANTS = [
          old="    n = (s.position::IOPOS).charno\n",
          new="    n = (s.position::IOPOS).byteno\n"),
     dict(id="LD1-21 set_input sets the current output (KILL: the set_input rows)", file=F, targets=TL,
-         old="        setStandardStream(ld, SNO_CURRENT_INPUT, s)\n        return FTRUE\n    end\n    return FFALSE\nend\n\n# PORT: pl-file.c set_output",
-         new="        setStandardStream(ld, SNO_CURRENT_OUTPUT, s)\n        return FTRUE\n    end\n    return FFALSE\nend\n\n# PORT: pl-file.c set_output"),
+         old="        setStandardStream(ld, SNO_CURRENT_INPUT, s)\n        releaseStream(s)\n",
+         new="        setStandardStream(ld, SNO_CURRENT_OUTPUT, s)\n        releaseStream(s)\n"),
     dict(id="LD1-22 set_output sets the current input (KILL: the set_output rows)", file=F, targets=TL,
-         old="        setStandardStream(ld, SNO_CURRENT_OUTPUT, s)\n        return FTRUE\n    end\n    return FFALSE\nend\n\n# PORT: pl-file.c tab\n",
-         new="        setStandardStream(ld, SNO_CURRENT_INPUT, s)\n        return FTRUE\n    end\n    return FFALSE\nend\n\n# PORT: pl-file.c tab\n"),
+         old="        setStandardStream(ld, SNO_CURRENT_OUTPUT, s)\n        releaseStream(s)\n        return FTRUE\n    end\n    return FFALSE\nend\n\n# PORT: pl-file.c is_stream_blob",
+         new="        setStandardStream(ld, SNO_CURRENT_INPUT, s)\n        releaseStream(s)\n        return FTRUE\n    end\n    return FFALSE\nend\n\n# PORT: pl-file.c is_stream_blob"),
 ]
