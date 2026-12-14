@@ -583,7 +583,7 @@ function zset_time(info::zip_fileinfo, t::Float64)::Nothing
     return nothing
 end
 
-# ── MAPPING (pl-zip.c 1198-1340): a zip file read through a read-only shared mapping ─────────────────────────────────────
+# ── MAPPING (pl-zip.c 1201-1322): a zip file read through a read-only shared mapping ─────────────────────────────────────
 
 # PORT: pl-zip.c mapped_file
 # DIVERGES: the POSIX fields only (header, 7); `end` is a keyword, so `stop`; an immutable value, where upstream's is a malloc'ed
@@ -595,7 +595,7 @@ struct mapped_file
 end
 
 # PORT: pl-zip.c MAP_FAILED
-"What `mmap` answers when it fails: `(void *)-1` (pl-zip.c 1202-1204 defines it when <sys/mman.h> does not)."
+"What `mmap` answers when it fails: `(void *)-1` (pl-zip.c 1203-1205 defines it when <sys/mman.h> does not)."
 const MAP_FAILED = Ptr{UInt8}(typemax(UInt))
 
 # ORIGINAL (ZIP1-MAP): the values of <fcntl.h> `O_RDONLY` and <sys/mman.h> `PROT_READ`, `MAP_SHARED` that `map_file` passes (the same
