@@ -2,7 +2,7 @@
 # test/files/test_stream2d_functions.jl — Sread_pipe, Swrite_pipe, Scontrol_file, Sclosehook, run_close_hooks, S__close(s, flags)
 # (the upstream-filter refusal, the close hooks, Sclose(s) == S__close(s, 0)), Sgcclose, unallocStream, Sopen_iri_or_file.
 # THE EXPECTED VALUES are hand-written from pl-stream.c as read in ~/dev-zone/swipl-devel (the line of each C function is in
-# the testset's name; the checkout's HEAD was cf6960c295 when this was written, the pin is 18168e629eab: the implementations were not
+# the testset's name; the checkout's HEAD was cf6960c295 when this was written, the pin is 18168e629eab: the function texts were not
 # diffed against the pin). swipl is not asked: a row calls a C function with its C arguments and reads its C result, the
 # hook calls and the stream's fields, which a Prolog query does not see. A value marked "GUESS" is what the Julia IO does
 # where C's `read(2)` or `fstat(2)` would answer in a way the Julia IO cannot show; it is pinned as the port's choice.
