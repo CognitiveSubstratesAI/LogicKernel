@@ -287,19 +287,22 @@ end
 "The record of a stream over the functions `Sfilterfunctions`: a filter (zlib, hash) or a stream the caller supplies the functions of."
 abstract type AbstractSfilter end
 
-# PORT: SWI-Stream.h Sread_function (the default: a filter without a read function is never read)
+# PORT: SWI-Stream.h Sread_function as Sfilter_read
+# (the default: a filter without a read function is never read)
 "Read up to `size` bytes into `mem` at `from`: the count, 0 at end of file, -1 on error. Default -1."
 Sfilter_read(::AbstractSfilter, ::Vector{UInt8}, ::Int, ::Int)::Int = -1
 
-# PORT: SWI-Stream.h Swrite_function (the default: a filter without a write function is never written)
+# PORT: SWI-Stream.h Swrite_function as Sfilter_write
+# (the default: a filter without a write function is never written)
 "Write the `size` bytes of `mem` from `from`: the count, -1 on error. Default -1."
 Sfilter_write(::AbstractSfilter, ::Vector{UInt8}, ::Int, ::Int)::Int = -1
 
-# PORT: SWI-Stream.h Sclose_function (the default: a NULL `close` closes nothing, as `S_close_wrapped` of `Sstderrfunctions`)
+# PORT: SWI-Stream.h Sclose_function as Sfilter_close
+# (the default: a NULL `close` closes nothing, as `S_close_wrapped` of `Sstderrfunctions`)
 "Close the filter's context: 0, or -1 on error. Default 0."
 Sfilter_close(::AbstractSfilter)::Int = 0
 
-# PORT: SWI-Stream.h Scontrol_function (the default: a NULL `control`)
+# The default of `Scontrol_function` (SWI-Stream.h; the marker is on `S_control` below): a NULL `control`.
 "Control the filter (`op` is one of the `SIO_*` actions): 0 if handled, -1 if not; `SCONTROL_NONE` (the default) is a NULL `control`."
 Sfilter_control(::AbstractSfilter, ::Int, ::Any)::Int = SCONTROL_NONE
 
@@ -347,8 +350,8 @@ mutable struct wrappedIO
     saved_flags::UInt32                 # SIO_flags we must restore
 end
 
-# PORT: pl-stream.c the `record_t exception` of an IOSTREAM
-# DIVERGES: `record_t` is `record{T}` (src/pl-incl.jl), defined after this file and parametrised by the term type: the stream holds
+# The pending exception of an IOSTREAM (pl-stream.c: its `record_t exception` field).
+# `record_t` is `record{T}` (src/pl-incl.jl), defined after this file and parametrised by the term type: the stream holds
 # it behind this supertype, and `StreamException{T}` (src/os/pl-file.jl, the one subtype) wraps the record.
 "The pending exception of a stream (`IOSTREAM.exception`): upstream's `record_t`, whose one subtype is `StreamException{T}` (src/os/pl-file.jl)."
 abstract type AbstractStreamException end
@@ -1289,8 +1292,8 @@ function Sclearerr(s::IOSTREAM)::Nothing
     return nothing
 end
 
-# PORT: pl-stream.c Sset_exception
-# DIVERGES: the core of it: the exception is a `StreamException{T}` already recorded (`record_t` of upstream's `term_t`: the recording
+# The core of `Sset_exception` (pl-stream.c; the marker is on the wrapper `Sset_exception(ld, s, ex)` in src/os/pl-file.jl):
+# the exception is a `StreamException{T}` already recorded (`record_t` of upstream's `term_t`: the recording
 # and the clearing of an equal pending exception are src/os/pl-file.jl's wrapper, `Sset_exception(ld, s, ex)`); `ex === nothing` is
 # upstream's `ex == 0`. Ported as is: `upstream` is not followed (only `s`
 # itself is changed); a stream whose magic is wrong answers -1 (`errno = EINVAL`).
@@ -1371,7 +1374,7 @@ function Snew(
     return s
 end
 
-# PORT: pl-stream.c close_hook
+# PORT: pl-stream.c close_hook as close_hooks
 # DIVERGES: the hook is a Julia function of the stream; upstream's is a C function pointer, kept in a linked list
 # (`close_hooks`) whose head is the hook registered last: here a vector, the newest first.
 "The hooks `Sclosehook` registered, newest first; each is called with the stream a close finishes (pl-stream.c)."
@@ -1403,9 +1406,8 @@ function run_close_hooks(s::IOSTREAM)::Nothing
     return nothing
 end
 
-# PORT: pl-stream.c Snew
-# DIVERGES: the functions are the `AbstractSfilter` `impl` (the context and the callbacks together, where upstream gives a context
-# and a table), `functions` must be `Sfilterfunctions`; the stream has no `handle`.
+# A second method of `Snew` (the marker is on the first): the functions are the `AbstractSfilter` `impl` (the context and the
+# callbacks together, where upstream gives a context and a table), `functions` must be `Sfilterfunctions`; the stream has no `handle`.
 "A new stream over the filter functions `impl` (a `Snew(ctx, flags, &myfunctions)` of a package such as zlib4pl.c) (pl-stream.c)."
 function Snew(impl::AbstractSfilter, flags::UInt32, functions::IOFUNCTIONS)::IOSTREAM
     @assert functions == Sfilterfunctions
