@@ -202,9 +202,9 @@ end
     ld = _rh_engine(_RH)
     info = _rh_info(_RH)
     @test info.error == LK.ENONE                              # the six-argument constructor: no error, two zero words
-    @test info.econtext == zeros(LK.word, 2)
+    @test info.econtext == (LK.word(0), LK.word(0))
     info.error = LK.EFAST_SERIALIZE
-    info.econtext[1] = LK._atom_word!(ld, _rhs(_RH, :some_blob))
+    info.econtext = (LK._atom_word!(ld, _rhs(_RH, :some_blob)), info.econtext[2])
     @test LK.rec_error(ld, info) === false
     @test lk_eq(
         _rh_formal(ld),

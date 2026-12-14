@@ -146,7 +146,7 @@ mutable struct compile_info{T}
     size::Int                               # size on global stack
     nvars::Int                              # # variables
     error::Int                              # cerror: `ENONE` or `EFAST_SERIALIZE`
-    const econtext::Vector{word}            # atoms to give the error context (2 entries)
+    econtext::NTuple{2, word}               # atoms to give the error context (2 entries; a tuple: no array per record, D-0245's allocation pin)
     external::Bool                          # Allow for external storage
 end
 
@@ -156,7 +156,7 @@ function compile_info{T}(
     marks::Vector{Tuple{Int, word}}, size::Int, nvars::Int
 ) where {T}
     return compile_info{T}(
-        code, vars, values, marks, size, nvars, ENONE, zeros(word, 2), false
+        code, vars, values, marks, size, nvars, ENONE, (word(0), word(0)), false
     )
 end
 
@@ -285,7 +285,7 @@ function addAtom(ld::PL_local_data, info::compile_info, a::word)::Bool
             addAtomValue(info, ap)
         else
             info.error = EFAST_SERIALIZE
-            info.econtext[1] = a
+            info.econtext = (a, info.econtext[2])
             return false
         end
     else
@@ -648,7 +648,7 @@ mutable struct copy_info
     const vars::Vector{Int}             # variable cells (0: not met)
     gbase::Int                          # base of term on global stack
     gstore::Int                         # current storage location
-    version_map::Union{Nothing, Vector{Int}}    # map of the opcodes of an older record version
+    version_map::Union{Nothing, NTuple{18, Int}}    # map of the opcodes of an older record version
     dicts::Int                          # number of dicts found
 end
 
@@ -659,7 +659,7 @@ function copy_info(data::Int, vars::Vector{Int}, gbase::Int, gstore::Int)
 end
 function copy_info(
     data::Int, vars::Vector{Int}, gbase::Int, gstore::Int,
-    version_map::Union{Nothing, Vector{Int}}
+    version_map::Union{Nothing, NTuple{18, Int}}
 )
     return copy_info(data, vars, gbase, gstore, version_map, 0)
 end
@@ -1835,19 +1835,20 @@ const REC_SZ = REC_64
 REC_COMPAT(m::Integer)::Bool = (m & (REC_VMASK | REC_SZMASK)) == REC_HDR
 
 # PORT: pl-rec.c v2_map
-# DIVERGES: indexed by the opcode PLUS ONE (a Julia vector), as `copy_info.version_map` is.
+# DIVERGES: indexed by the opcode PLUS ONE (a Julia tuple: a module-level table is frozen, test_lint_globals.jl), as `copy_info.version_map` is.
 "The opcodes of the record version 2 as the current version's (pl-rec.c)."
-const v2_map = Int[
+const v2_map = (
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9,                           # variable..string
-    11, 12, PL_TYPE_EXT_COMPOUND_V2, 14, 15, 16, 17, 18
-]
+    11, 12, Int(PL_TYPE_EXT_COMPOUND_V2), 14, 15, 16, 17, 18
+)::NTuple{18, Int}
 
 # PORT: pl-rec.c v_maps
-# DIVERGES: indexed by the version PLUS ONE; `nothing` for `NULL`.
+# DIVERGES: indexed by the version PLUS ONE; `nothing` for `NULL`; a tuple (frozen), as `v2_map`.
 "The opcode map of each record version, 3 bits of version (pl-rec.c)."
-const v_maps = Union{Nothing, Vector{Int}}[
-    nothing, nothing, v2_map, nothing, nothing, nothing, nothing, nothing
-]
+const v_maps = convert(
+    NTuple{8, Union{Nothing, NTuple{18, Int}}},
+    (nothing, nothing, v2_map, nothing, nothing, nothing, nothing, nothing)
+)
 
 # PORT: pl-rec.c is_external
 # DIVERGES: `code` a byte vector (upstream `rec`), indexed from 1 (upstream `info.base` is index 1); the bytes in `code` at least as far as the form's
@@ -2105,7 +2106,7 @@ function pl_fast_read2_va(
         else
             _fast_read_size!(ld, in, rec)
         end
-        if nvars !== nothing
+        if nvars !== nothing && codes !== nothing
             body = Vector{UInt8}(undef, Int(codes))
             if Sfread(body, 1, Int(codes), in) == Int(codes)
                 append!(rec, body)
