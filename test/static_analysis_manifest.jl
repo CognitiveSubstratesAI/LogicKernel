@@ -1368,18 +1368,6 @@ function _manifest_index(T)
         (LK.contextModule, Tuple{GD, LD, Int}, true),
         (LK.setContextModule__!, Tuple{LK.localFrame{T}, Int}, true),
         (LK.setContextModule!, Tuple{LK.localFrame{T}, Int}, true),
-        # WAM1 — the leaf helpers of the break hook (pl-wam.c): protect_var, unify_gl, put_call_goal
-        (LK.protect_var, Tuple{LD, Int}, false),
-        (LK.unify_gl, Tuple{LD, Int, Int, Bool}, false),
-        (LK.put_call_goal, Tuple{LD, Int, LK.Procedure{T}}, false),
-        # WAM2 — the exception hook and the query user data (pl-wam.c): isCaughtInOuterQuery, exception_hook, PL_set_query_data, PL_query_data
-        (LK.isCaughtInOuterQuery, Tuple{GD, LD, Int, Int}, false),
-        (LK.exception_hook, Tuple{GD, LD, Int, Int, Int}, false),
-        (LK._exception_hook_done, Tuple{LD, LK.wakeup_state, Bool}, false),
-        (LK.resourceException, Tuple{LD, Int}, false),           # WAM2C: b_throw's rewrite loop (pl-wam.c)
-        (LK.suspendTrace, Tuple{LD, Bool}, false),               # WAM2D: debugstatus.suspendTrace (pl-trace.c)
-        (LK.PL_set_query_data, Tuple{LD, Int, Int, Int}, false),
-        (LK.PL_query_data, Tuple{LD, Int, Int}, false),
         # WAM3 — pl-wam.c's leaves: do_undo, PL_open_signal_foreign_frame, findStartChoice, dbg_except_unwind_ltop, PL_query_arguments
         (LK.do_undo, Tuple{LD, LK.mark}, false),
         (LK.PL_open_signal_foreign_frame, Tuple{LD, Bool}, false),
