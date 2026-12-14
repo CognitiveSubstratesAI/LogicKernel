@@ -146,7 +146,7 @@ const _G_VERDICT = r"\b(SAFE-REGISTERS|SAFE|NEEDS-ROOT|NEEDS-REFACTOR|NOT-A-SAFE
     end
     @test length(ds) >= 18
     vs = src_vm_sites(joinpath(_G_ROOT, "src"))
-    @test length(unique(first.(vs))) == 15                            # G1-C6: the 15 VMI names of the 18 macro calls (G1-C4), each a SITE line
+    @test length(unique(first.(vs))) == 16                            # G1-C6: the 15 VMI names of the 18 macro calls (G1-C4) + A_ADD_FC (VMIA1), each a SITE line
     @test all(v -> v in ds, unique(vs))
     # the rows: Table A has the 129 upstream sites; B and C have rows of their own; each row has one verdict word
     a = split(text, "## Table A")[2]
