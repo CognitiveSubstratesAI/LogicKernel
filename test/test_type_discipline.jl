@@ -207,14 +207,16 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "(_read_lconv), which takes nothing and returns the pointer to libc's `struct lconv`, read at once"
     ),
     "pl-thread.jl ccall" => (
-        5,
+        7,
         "_os_gettid (pl-thread.c set_system_thread_id): the C library's gettid(2), as upstream's `info->pid = gettid()` reads the OS " *
         "id of the calling thread for `thread_property(T, system_thread_id(Id))`; it takes nothing and returns an integer. " *
         "pl_thread_setconcurrency2_va (pl-thread.c thread_setconcurrency/2): pthread_getconcurrency() (takes nothing, returns the " *
         "level) and pthread_setconcurrency(level) (one integer), the two calls upstream makes, the level a checked Prolog integer. " *
         "set_os_thread_name_from_charp (pl-thread.c set_os_thread_name_from_charp): pthread_self() (takes nothing, returns the " *
         "thread handle) and pthread_setname_np(handle, name), the two calls upstream makes, the name a NUL-terminated byte vector " *
-        "of at most 15 bytes"
+        "of at most 15 bytes. " *
+        "pl_thread_affinity3_va (pl-thread.c thread_affinity/3): sched_getaffinity(tid, 128, buf) and sched_setaffinity(tid, 128, buf), the two calls " *
+        "upstream makes, each handed an integer thread id, the size 128 and a 128-byte Julia vector (cpu_set_t) that outlives the call"
     ),
     "os/pl-locale.jl unsafe_load" => (
         3,
@@ -270,14 +272,15 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         bad = abstract_fields_beyond(LogicKernel)
         isempty(bad) || foreach(b -> println(stderr, "  ", b), bad)
         @test isempty(bad)
-        # both sides non-empty, through the one extractor: the tree has exactly the four listed fields
+        # both sides non-empty, through the one extractor: the tree has exactly the nine listed fields
         found = nonconcrete_fields(LogicKernel)
-        @test length(found) == 4
+        @test length(found) == 9
         @test sort!([first(split(f, "::")) for f in found]) ==
             sort!(collect(keys(ABSTRACT_FIELD_ALLOWED)))
         @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) == [
+            "PL_blob_t.load", "PL_blob_t.release", "PL_blob_t.save", "PL_blob_t.write",
             "PL_local_data.thread_messages", "PL_thread_info.thread_data",
-            "thread_dcell.ld", "thread_state.main_messages"
+            "thread_dcell.ld", "thread_state.gced_threads", "thread_state.main_messages"
         ]
         @test all(
             v -> length(v[1]) > 5 && length(v[2]) > 20, values(ABSTRACT_FIELD_ALLOWED)
