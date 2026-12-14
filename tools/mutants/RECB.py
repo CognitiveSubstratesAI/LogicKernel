@@ -14,7 +14,7 @@
 #  - freeRecordRef's `freeRecord(rec)` call (RECB-FR2): freeRecord is the garbage collector's and answers true; nothing reads the call.
 # RECB4 rows (RECB-EA.. to RECB-RF.., the write and read side of the external record; file P = src/pl-rec.jl, G = src/pl-gmp.jl): each `old`
 # was counted exactly once in its file at the wip/recb head (a text count, no Julia). EQUIVALENT (with a code reason): RECB-PR3 (the header of a
-# simple record is empty), RECB-G8 (a Rational's denominator is positive), RECB-G18 (-0 == 0). TEST GAPS, no mutant written (a row would
+# simple record is empty), RECB-RD5 (double_byte_order is the identity, as RECB-AF6), RECB-G8 (a Rational's denominator is positive), RECB-G18 (-0 == 0). TEST GAPS, no mutant written (a row would
 # SURVIVE today; a later test agent adds the row to test_recb.jl, then the mutant): (1) the position after a big integer / rational in
 # `copy_record` (`b.data = rz[2]`, `rq[2]`): needs a record with code AFTER the number, e.g. f(2^64+1, a); (2) a version 2 compound record
 # (`v2_map` entry 12, EXT_COMPOUND_V2 and its fetchAtom): the tests read only a version 2 integer record; (3) a compound named `[]` and a dict
@@ -73,14 +73,14 @@ MUTANTS = [
          old="ap.type === ucs_atom ? PL_TYPE_EXT_WATOM : PL_TYPE_EXT_ATOM",
          new="ap.type === ucs_atom ? PL_TYPE_EXT_ATOM : PL_TYPE_EXT_WATOM"),
     dict(id="RECB-AA5 addAtom: the blob error answers true (KILL addAtom blob row, `=== false`)", file=P, targets=T,
-         old="info.econtext[1] = a\n            return false",
-         new="info.econtext[1] = a\n            return true"),
+         old="info.econtext = (a, info.econtext[2])\n            return false",
+         new="info.econtext = (a, info.econtext[2])\n            return true"),
     dict(id="RECB-AA6 addAtom: the context atom is not kept (KILL addAtom blob row, econtext)", file=P, targets=T,
-         old="info.econtext[1] = a\n",
-         new="info.econtext[1] = word(0)\n"),
+         old="info.econtext = (a, info.econtext[2])\n",
+         new="info.econtext = (word(0), info.econtext[2])\n"),
     dict(id="RECB-AA7 addAtom: the error code is not set (KILL addAtom blob row, error)", file=P, targets=T,
-         old="info.error = EFAST_SERIALIZE\n            info.econtext[1] = a",
-         new="info.error = ENONE\n            info.econtext[1] = a"),
+         old="info.error = EFAST_SERIALIZE\n            info.econtext = (a, info.econtext[2])",
+         new="info.error = ENONE\n            info.econtext = (a, info.econtext[2])"),
     dict(id="RECB-AA8 addAtom: the internal word is shifted (KILL addAtom text row, internal)", file=P, targets=T,
          old="addOpCode(info, PL_TYPE_ATOM)\n        addWord(info, a)",
          new="addOpCode(info, PL_TYPE_ATOM)\n        addWord(info, a >> 1)"),
@@ -167,11 +167,11 @@ MUTANTS = [
          new="nothing"),
     # --- the constructors ---
     dict(id="RECB-CI1 compile_info 6-argument constructor: external by default (KILL addFloat `!info.external`)", file=P, targets=T,
-         old="code, vars, values, marks, size, nvars, ENONE, zeros(word, 2), false",
-         new="code, vars, values, marks, size, nvars, ENONE, zeros(word, 2), true"),
-    dict(id="RECB-CP1 copy_info 4-argument constructor: an empty version map (KILL fetchOpCode `version_map === nothing`)", file=P, targets=T,
+         old="code, vars, values, marks, size, nvars, ENONE, (word(0), word(0)), false",
+         new="code, vars, values, marks, size, nvars, ENONE, (word(0), word(0)), true"),
+    dict(id="RECB-CP1 copy_info 4-argument constructor: a map of zeros (KILL fetchOpCode `version_map === nothing`)", file=P, targets=T,
          old="return copy_info(data, vars, gbase, gstore, nothing, 0)",
-         new="return copy_info(data, vars, gbase, gstore, Int[], 0)"),
+         new="return copy_info(data, vars, gbase, gstore, ntuple(_ -> 0, 18), 0)"),
     # === RECB4: the write side of the external record (compile_external_record, _add_external_value, _string_cell_bytes, the external
     # branches of addAtom/addFunctor/compile_term_to_heap) and its read side (copy_record's external opcodes, PL_recorded_external,
     # fast_term_serialized, fast_write, fast_read); the number forms are PG in src/pl-gmp.jl. Killed by the write-side and read-side
@@ -184,8 +184,8 @@ MUTANTS = [
          old="ap.type === ucs_atom ? PL_TYPE_EXT_WATOM : PL_TYPE_EXT_ATOM",
          new="ap.type === ucs_atom ? PL_TYPE_EXT_ATOM : PL_TYPE_EXT_WATOM"),
     dict(id="RECB-EA3 addAtom: a blob without text is answered true (KILL the blob rows: record is nothing, error set)", file=P, targets=T,
-         old="info.econtext[1] = a\n            return false",
-         new="info.econtext[1] = a\n            return true"),
+         old="info.econtext = (a, info.econtext[2])\n            return false",
+         new="info.econtext = (a, info.econtext[2])\n            return true"),
     dict(id="RECB-EF1 addFunctor: the arity is written one too many (KILL addFunctor external rows, f(a) bytes)", file=P, targets=T,
          old="addSizeInt(info, fd.arity)\n        return addAtom",
          new="addSizeInt(info, fd.arity + 1)\n        return addAtom"),
@@ -288,7 +288,7 @@ MUTANTS = [
     dict(id="RECB-G1 add_mpz_size_buffer: the count of a negative number is positive (KILL -2^64, -2r3 bytes)", file=G, targets=T,
          old="hdrsize = neg ? -size : size",
          new="hdrsize = size"),
-    dict(id="RECB-G2 add_mpz_size_buffer: the high byte of the count is the second (KILL -2^64 bytes [255,255,255,247])", file=G, targets=T,
+    dict(id="RECB-G2 add_mpz_size_buffer: the high byte of the count is the second (KILL the counts of 2^524288 and -2^524288, [0,1,0,1] and [255,254,255,255], and the direct count rows)", file=G, targets=T,
          old="push!(b, ((hdrsize >> 24) & 0xff) % UInt8)",
          new="push!(b, ((hdrsize >> 16) & 0xff) % UInt8)"),
     dict(id="RECB-G3 add_mpz_size_buffer: the low byte of the count is masked to 4 bits (KILL the count 9 and -9 rows)", file=G, targets=T,
@@ -348,7 +348,8 @@ MUTANTS = [
     dict(id="RECB-RD4 copy_record: an external atom is made from its text as a wide one (KILL the atom rows read back)", file=P, targets=T,
          old="elseif tag == PL_TYPE_EXT_ATOM\n            _rec_put!(ld, slot, p, fetchAtom(ld, code, b))",
          new="elseif tag == PL_TYPE_EXT_ATOM\n            _rec_put!(ld, slot, p, fetchAtomW(ld, code, b))"),
-    dict(id="RECB-RD5 copy_record: a float and an external float are read with each other's reader (KILL the float rows, swipl's f(1.5) bytes)", file=P, targets=T,
+    dict(id="RECB-RD5 copy_record: a float and an external float are read with each other's reader (EQUIVALENT: double_byte_order is the identity)", file=P, targets=T,
+         equivalent="src/pl-rec.jl:773: double_byte_order is the identity (0..7), PINNED by test/db/test_rec_helpers.jl:154 (asserts the tuple; a later edit fails that test and reopens this row), so fetchExtFloat (byte i of the record to bit 8*i) reads the same bits as fetchFloat (fetchWord, byte i to bit 8*i)",
          old="f = tag == PL_TYPE_FLOAT ? fetchFloat(code, b) : fetchExtFloat(code, b)",
          new="f = tag == PL_TYPE_FLOAT ? fetchExtFloat(code, b) : fetchFloat(code, b)"),
     dict(id="RECB-RD6 copy_record: a string's length is read one too short (KILL the string rows)", file=P, targets=T,
@@ -358,7 +359,7 @@ MUTANTS = [
     dict(id="RECB-SR1 _string_from_cell_bytes: the wide marker is tested as 'B' (KILL the string rows read back, both forms)", file=P, targets=T,
          old="if data[1] == 0x57",
          new="if data[1] == 0x42"),
-    dict(id="RECB-SR2 _string_from_cell_bytes: the wide form's count of code points is one too many (KILL f(\"€x\") read)", file=P, targets=T,
+    dict(id="RECB-SR2 _string_from_cell_bytes: the wide form's count of code points is one too many (KILL the wide cell of 11 bytes: a partial last code point is not read)", file=P, targets=T,
          old="n = (length(data) - 4) ÷ 4",
          new="n = (length(data) - 3) ÷ 4"),
     dict(id="RECB-SR3 _string_from_cell_bytes: the code points are read big endian (KILL f(\"€x\") read)", file=P, targets=T,
@@ -429,7 +430,7 @@ MUTANTS = [
     dict(id="RECB-RF4 fast_read: an integer record may have 9 bytes (KILL the 9-byte integer row: fastrw_integer)", file=P, targets=T,
          old="if size <= 8",
          new="if size <= 9"),
-    dict(id="RECB-RF5 fast_read: an integer record may have 7 bytes at most (KILL a record of 8 bytes of integer)", file=P, targets=T,
+    dict(id="RECB-RF5 fast_read: an integer record may have 7 bytes at most (KILL the records [118,8,64,0..] and [118,8,192,0..] of swipl, read)", file=P, targets=T,
          old="if size <= 8",
          new="if size < 8"),
     dict(id="RECB-RF6 fast_read: a short integer body is taken as read (KILL the cut short integer row: fastrw_integer)", file=P, targets=T,

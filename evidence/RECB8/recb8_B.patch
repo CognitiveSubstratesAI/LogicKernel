@@ -1,0 +1,52 @@
+diff --git a/src/pl-rec.jl b/src/pl-rec.jl
+index 9ce713a76..bff52c8c8 100644
+--- a/src/pl-rec.jl
++++ b/src/pl-rec.jl
+@@ -149 +149 @@ mutable struct compile_info{T}
+-    const econtext::Vector{word}            # atoms to give the error context (2 entries)
++    econtext::NTuple{2, word}               # atoms to give the error context (2 entries; a tuple: no array per record, D-0245's allocation pin)
+@@ -159 +159 @@ function compile_info{T}(
+-        code, vars, values, marks, size, nvars, ENONE, zeros(word, 2), false
++        code, vars, values, marks, size, nvars, ENONE, (word(0), word(0)), false
+@@ -288 +288 @@ function addAtom(ld::PL_local_data, info::compile_info, a::word)::Bool
+-            info.econtext[1] = a
++            info.econtext = (a, info.econtext[2])
+diff --git a/test/db/test_rec_helpers.jl b/test/db/test_rec_helpers.jl
+index a4701871c..ca66b3d9c 100644
+--- a/test/db/test_rec_helpers.jl
++++ b/test/db/test_rec_helpers.jl
+@@ -205 +205 @@ end
+-    @test info.econtext == zeros(LK.word, 2)
++    @test info.econtext == (LK.word(0), LK.word(0))
+@@ -207 +207 @@ end
+-    info.econtext[1] = LK._atom_word!(ld, _rhs(_RH, :some_blob))
++    info.econtext = (LK._atom_word!(ld, _rhs(_RH, :some_blob)), info.econtext[2])
+diff --git a/tools/mutants/RECB.py b/tools/mutants/RECB.py
+index aa05b8b62..58f2265bc 100644
+--- a/tools/mutants/RECB.py
++++ b/tools/mutants/RECB.py
+@@ -76,2 +76,2 @@ MUTANTS = [
+-         old="info.econtext[1] = a\n            return false",
+-         new="info.econtext[1] = a\n            return true"),
++         old="info.econtext = (a, info.econtext[2])\n            return false",
++         new="info.econtext = (a, info.econtext[2])\n            return true"),
+@@ -79,2 +79,2 @@ MUTANTS = [
+-         old="info.econtext[1] = a\n",
+-         new="info.econtext[1] = word(0)\n"),
++         old="info.econtext = (a, info.econtext[2])\n",
++         new="info.econtext = (word(0), info.econtext[2])\n"),
+@@ -82,2 +82,2 @@ MUTANTS = [
+-         old="info.error = EFAST_SERIALIZE\n            info.econtext[1] = a",
+-         new="info.error = ENONE\n            info.econtext[1] = a"),
++         old="info.error = EFAST_SERIALIZE\n            info.econtext = (a, info.econtext[2])",
++         new="info.error = ENONE\n            info.econtext = (a, info.econtext[2])"),
+@@ -170,2 +170,2 @@ MUTANTS = [
+-         old="code, vars, values, marks, size, nvars, ENONE, zeros(word, 2), false",
+-         new="code, vars, values, marks, size, nvars, ENONE, zeros(word, 2), true"),
++         old="code, vars, values, marks, size, nvars, ENONE, (word(0), word(0)), false",
++         new="code, vars, values, marks, size, nvars, ENONE, (word(0), word(0)), true"),
+@@ -187,2 +187,2 @@ MUTANTS = [
+-         old="info.econtext[1] = a\n            return false",
+-         new="info.econtext[1] = a\n            return true"),
++         old="info.econtext = (a, info.econtext[2])\n            return false",
++         new="info.econtext = (a, info.econtext[2])\n            return true"),

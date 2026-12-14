@@ -1,0 +1,53 @@
+diff --git a/test/db/test_recb.jl b/test/db/test_recb.jl
+index 1c35c6390..7f68f9309 100644
+--- a/test/db/test_recb.jl
++++ b/test/db/test_recb.jl
+@@ -510,0 +511,19 @@ end
++    # the count's four bytes each apart (RECB-G2): swipl 10.1.20 writes 2^524288 (65537 magnitude bytes) as the count [0,1,0,1] and
++    # -2^524288 as [255,254,255,255] (measured 2026-12-14, `fast_term_serialized/2`); the first byte is the count's bits 24..31 (hand)
++    big_pos = UInt8[]
++    LK.addMPZToBuffer(big_pos, big(2)^524288)
++    @test big_pos[1:4] == UInt8[0, 1, 0, 1] && length(big_pos) == 4 + 65537
++    big_neg = UInt8[]
++    LK.addMPZToBuffer(big_neg, -big(2)^524288)
++    @test big_neg[1:4] == UInt8[255, 254, 255, 255]
++    for (neg, size, bytes) in (
++        (false, 16777216, UInt8[1, 0, 0, 0]),              # hand: 2^24, the first byte alone
++        (true, 16777216, UInt8[255, 0, 0, 0]),
++        (false, 2^31 - 1, UInt8[127, 255, 255, 255]),
++        (false, 65536, UInt8[0, 1, 0, 0]),
++        (false, 258, UInt8[0, 0, 1, 2])
++    )
++        b = UInt8[]
++        @test LK.add_mpz_size_buffer(b, neg, size) === nothing
++        @test b == bytes
++    end
+@@ -544,0 +564,3 @@ end
++    # a wide cell whose length is not a multiple of 4 (RECB-SR2): the count of code points is the integer division
++    # `(len - 4) / 4` (hand: pl-rec.c's `(size - sizeof(wchar_t)) / sizeof(wchar_t)`), a partial last code point is not read
++    @test LK._string_from_cell_bytes(UInt8[87, 0, 0, 0, 65, 0, 0, 0, 66, 0, 0]) == "A"
+@@ -846 +868,3 @@ end
+-        UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]
++        UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97],
++        UInt8[118, 8, 64, 0, 0, 0, 0, 0, 0, 0],             # swipl's 2^62 and -2^62: an integer record of 8 bytes (RECB-RF5)
++        UInt8[118, 8, 192, 0, 0, 0, 0, 0, 0, 0]
+diff --git a/tools/mutants/RECB.py b/tools/mutants/RECB.py
+index aa05b8b62..58f2265bc 100644
+--- a/tools/mutants/RECB.py
++++ b/tools/mutants/RECB.py
+@@ -17 +17 @@
+-# simple record is empty), RECB-G8 (a Rational's denominator is positive), RECB-G18 (-0 == 0). TEST GAPS, no mutant written (a row would
++# simple record is empty), RECB-RD5 (double_byte_order is the identity, as RECB-AF6), RECB-G8 (a Rational's denominator is positive), RECB-G18 (-0 == 0). TEST GAPS, no mutant written (a row would
+@@ -291 +291 @@ MUTANTS = [
+-    dict(id="RECB-G2 add_mpz_size_buffer: the high byte of the count is the second (KILL -2^64 bytes [255,255,255,247])", file=G, targets=T,
++    dict(id="RECB-G2 add_mpz_size_buffer: the high byte of the count is the second (KILL the counts of 2^524288 and -2^524288, [0,1,0,1] and [255,254,255,255], and the direct count rows)", file=G, targets=T,
+@@ -351 +351,2 @@ MUTANTS = [
+-    dict(id="RECB-RD5 copy_record: a float and an external float are read with each other's reader (KILL the float rows, swipl's f(1.5) bytes)", file=P, targets=T,
++    dict(id="RECB-RD5 copy_record: a float and an external float are read with each other's reader (EQUIVALENT: double_byte_order is the identity)", file=P, targets=T,
++         equivalent="src/pl-rec.jl:773: double_byte_order is the identity (0..7), so fetchExtFloat (byte i of the record to bit 8*i) reads the same bits as fetchFloat (fetchWord, byte i to bit 8*i)",
+@@ -361 +362 @@ MUTANTS = [
+-    dict(id="RECB-SR2 _string_from_cell_bytes: the wide form's count of code points is one too many (KILL f(\"€x\") read)", file=P, targets=T,
++    dict(id="RECB-SR2 _string_from_cell_bytes: the wide form's count of code points is one too many (KILL the wide cell of 11 bytes: a partial last code point is not read)", file=P, targets=T,
+@@ -432 +433 @@ MUTANTS = [
+-    dict(id="RECB-RF5 fast_read: an integer record may have 7 bytes at most (KILL a record of 8 bytes of integer)", file=P, targets=T,
++    dict(id="RECB-RF5 fast_read: an integer record may have 7 bytes at most (KILL the records [118,8,64,0..] and [118,8,192,0..] of swipl, read)", file=P, targets=T,

@@ -1,0 +1,49 @@
+diff --git a/src/pl-rec.jl b/src/pl-rec.jl
+index 9ce713a76..bff52c8c8 100644
+--- a/src/pl-rec.jl
++++ b/src/pl-rec.jl
+@@ -651 +651 @@ mutable struct copy_info
+-    version_map::Union{Nothing, Vector{Int}}    # map of the opcodes of an older record version
++    version_map::Union{Nothing, NTuple{18, Int}}    # map of the opcodes of an older record version
+@@ -662 +662 @@ function copy_info(
+-    version_map::Union{Nothing, Vector{Int}}
++    version_map::Union{Nothing, NTuple{18, Int}}
+@@ -1838 +1838 @@ REC_COMPAT(m::Integer)::Bool = (m & (REC_VMASK | REC_SZMASK)) == REC_HDR
+-# DIVERGES: indexed by the opcode PLUS ONE (a Julia vector), as `copy_info.version_map` is.
++# DIVERGES: indexed by the opcode PLUS ONE (a Julia tuple: a module-level table is frozen, test_lint_globals.jl), as `copy_info.version_map` is.
+@@ -1840 +1840 @@ REC_COMPAT(m::Integer)::Bool = (m & (REC_VMASK | REC_SZMASK)) == REC_HDR
+-const v2_map = Int[
++const v2_map = (
+@@ -1842,2 +1842,2 @@ const v2_map = Int[
+-    11, 12, PL_TYPE_EXT_COMPOUND_V2, 14, 15, 16, 17, 18
+-]
++    11, 12, Int(PL_TYPE_EXT_COMPOUND_V2), 14, 15, 16, 17, 18
++)::NTuple{18, Int}
+@@ -1846 +1846 @@ const v2_map = Int[
+-# DIVERGES: indexed by the version PLUS ONE; `nothing` for `NULL`.
++# DIVERGES: indexed by the version PLUS ONE; `nothing` for `NULL`; a tuple (frozen), as `v2_map`.
+@@ -1848,3 +1848,4 @@ const v2_map = Int[
+-const v_maps = Union{Nothing, Vector{Int}}[
+-    nothing, nothing, v2_map, nothing, nothing, nothing, nothing, nothing
+-]
++const v_maps = convert(
++    NTuple{8, Union{Nothing, NTuple{18, Int}}},
++    (nothing, nothing, v2_map, nothing, nothing, nothing, nothing, nothing)
++)
+diff --git a/test/db/test_recb.jl b/test/db/test_recb.jl
+index 1c35c6390..7f68f9309 100644
+--- a/test/db/test_recb.jl
++++ b/test/db/test_recb.jl
+@@ -209 +209 @@ end
+-    v2 = Int[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 20, 14, 15, 16, 17, 18]
++    v2 = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 20, 14, 15, 16, 17, 18)
+diff --git a/tools/mutants/RECB.py b/tools/mutants/RECB.py
+index aa05b8b62..58f2265bc 100644
+--- a/tools/mutants/RECB.py
++++ b/tools/mutants/RECB.py
+@@ -172 +172 @@ MUTANTS = [
+-    dict(id="RECB-CP1 copy_info 4-argument constructor: an empty version map (KILL fetchOpCode `version_map === nothing`)", file=P, targets=T,
++    dict(id="RECB-CP1 copy_info 4-argument constructor: a map of zeros (KILL fetchOpCode `version_map === nothing`)", file=P, targets=T,
+@@ -174 +174 @@ MUTANTS = [
+-         new="return copy_info(data, vars, gbase, gstore, Int[], 0)"),
++         new="return copy_info(data, vars, gbase, gstore, ntuple(_ -> 0, 18), 0)"),

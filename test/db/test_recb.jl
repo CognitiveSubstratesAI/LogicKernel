@@ -206,7 +206,7 @@ end
     @test LK.fetchOpCode(code, b) === 13
     @test b.data == 3
     # a version map: `v2_map` of pl-rec.c (hand: the C's table), indexed by the tag PLUS ONE
-    v2 = Int[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 20, 14, 15, 16, 17, 18]
+    v2 = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 20, 14, 15, 16, 17, 18)
     b = LK.copy_info(1, Int[], 0, 0, v2)
     @test b.version_map === v2
     @test LK.fetchOpCode(code, b) === 20                    # tag 12 is PL_TYPE_EXT_COMPOUND_V2
@@ -508,6 +508,25 @@ end
     @test pos[1:4] == UInt8[0, 0, 0, 9]
     @test neg[1:4] == UInt8[255, 255, 255, 247]
     @test pos[5:end] == neg[5:end]
+    # the count's four bytes each apart (RECB-G2): swipl 10.1.20 writes 2^524288 (65537 magnitude bytes) as the count [0,1,0,1] and
+    # -2^524288 as [255,254,255,255] (measured 2026-12-14, `fast_term_serialized/2`); the first byte is the count's bits 24..31 (hand)
+    big_pos = UInt8[]
+    LK.addMPZToBuffer(big_pos, big(2)^524288)
+    @test big_pos[1:4] == UInt8[0, 1, 0, 1] && length(big_pos) == 4 + 65537
+    big_neg = UInt8[]
+    LK.addMPZToBuffer(big_neg, -big(2)^524288)
+    @test big_neg[1:4] == UInt8[255, 254, 255, 255]
+    for (neg, size, bytes) in (
+        (false, 16777216, UInt8[1, 0, 0, 0]),              # hand: 2^24, the first byte alone
+        (true, 16777216, UInt8[255, 0, 0, 0]),
+        (false, 2^31 - 1, UInt8[127, 255, 255, 255]),
+        (false, 65536, UInt8[0, 1, 0, 0]),
+        (false, 258, UInt8[0, 0, 1, 2])
+    )
+        b = UInt8[]
+        @test LK.add_mpz_size_buffer(b, neg, size) === nothing
+        @test b == bytes
+    end
 end
 
 @testset "pl-gmp.c loadMPZFromCharp, loadMPQFromCharp: round trips at a position" begin
@@ -542,6 +561,9 @@ end
         @test LK._string_cell_bytes(s) == cell
         @test LK._string_from_cell_bytes(cell) == s
     end
+    # a wide cell whose length is not a multiple of 4 (RECB-SR2): the count of code points is the integer division
+    # `(len - 4) / 4` (hand: pl-rec.c's `(size - sizeof(wchar_t)) / sizeof(wchar_t)`), a partial last code point is not read
+    @test LK._string_from_cell_bytes(UInt8[87, 0, 0, 0, 65, 0, 0, 0, 66, 0, 0]) == "A"
     @test LK.REC_COMPAT(98) && LK.REC_COMPAT(122) && LK.REC_COMPAT(118) &&
         LK.REC_COMPAT(114)
     @test !LK.REC_COMPAT(97)                                # the word size 32 (REC_32), version 3
@@ -843,7 +865,9 @@ end
         UInt8[122, 9],
         UInt8[122, 10],
         UInt8[98, 2, 0, 1, 1, 0],
-        UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]
+        UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97],
+        UInt8[118, 8, 64, 0, 0, 0, 0, 0, 0, 0],             # swipl's 2^62 and -2^62: an integer record of 8 bytes (RECB-RF5)
+        UInt8[118, 8, 192, 0, 0, 0, 0, 0, 0, 0]
     ]
     results, refs = _rbx_fast_read(ld, reduce(vcat, recs), length(recs) + 1)
     @test results == fill(LK.FTRUE, length(recs) + 1)
