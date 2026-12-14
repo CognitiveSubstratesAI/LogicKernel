@@ -8,12 +8,10 @@
 # instructions of one clause each, t32-t44 clause_term_position over every boundary of a clause); "white box" is none: the rows are the aim.
 # NOT IN THIS LIST: the GOAL_CLAUSE and I_CONTEXT arms of the position walk, `$expr` functors, the `exit` shared supervisor, a clause
 # with setup_call_cleanup/3 (no row: see the header of the .pl) and the predicate-indicator path for a predicate with no code (no row).
-# TARGETS (audit D-0238): the new test/db/test_clause_vm_swipl.jl, test_break_pc_swipl.jl (the same program shape, '$break_pc'/3's
-# positions are the walk's boundaries) and test/compile/test_body_code_swipl.jl (it lists every instruction's operand kinds through
+# TARGETS (audit D-0238): the new test/db/test_clause_vm_swipl.jl and test/compile/test_body_code_swipl.jl (it lists every instruction's operand kinds through
 # '$vmi_property'(Name, argv(Types)), so lookup_vmi and ca1_name run there); no other test file runs these predicates (grep of test/*/).
 TARGETS = [
     "test/db/test_clause_vm_swipl.jl",
-    "test/db/test_break_pc_swipl.jl",
     "test/compile/test_body_code_swipl.jl",
 ]
 C = "src/pl-comp.jl"
