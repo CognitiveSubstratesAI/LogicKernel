@@ -75,8 +75,10 @@ SPEC=(
     '_abo''rt_head'
     'EXCEPT_ABO''RT'
     'printCra''shContext'
+    'GCREQUEST_ABO''RT'
+    'a                 abo''rt to toplevel     | A              alternatives'
 )
-SPEC_N=22
+SPEC_N=24
 if [ "${#D0164_ALLOW[@]}" = "${#SPEC[@]}" ] && [ "${#SPEC[@]}" = "$SPEC_N" ] && [ "${D0164_ALLOW[*]}" = "${SPEC[*]}" ]; then
     ok "the allowlist is the reviewed list of D-0650 item 1 ($SPEC_N tokens, in order)"
 else bad "the allowlist differs from the reviewed list" "has ${#D0164_ALLOW[@]}: ${D0164_ALLOW[*]}"; fi
@@ -337,6 +339,38 @@ refused "D1367-c11: X$NEXA" "X$NEXA"
 refused "D1367-c12: ${NEXA}S" "${NEXA}S"
 refused "D1367-c13: x$NPCC" "x$NPCC"
 refused "D1367-c14: ${NPCC}s" "${NPCC}s"
+
+# --- D-1456 item 1 (2026-12-14): the C macro GCREQUEST_ABO''RT and ONE exact tracer-help line (rows "D1456-*") ---------------
+# The macro is a whole token (pl-thread.h:73); the line is the rendered help row of pl-trace.c:908/946 that
+# test_thr_a9_swipl.jl pins. No bare word, no phrase entry, no regex. (Each entry also runs the generic loops above.)
+GCA='GCREQUEST_ABO''RT'
+HLINE="a                 ${ABO} to toplevel     | A              alternatives"
+allowed "D1456-a1: $GCA alone on a line" "$GCA"
+allowed "D1456-a2: $GCA in a Julia test line" "@test t2.gc_requests == (LK.GCREQUEST_CGC | LK.$GCA)"
+allowed "D1456-a3: $GCA in a const row with a trailing comment" "const $GCA = 4   # the 0x04 request"
+allowed "D1456-a4: the help line alone" "$HLINE"
+allowed "D1456-a5: the help line as the test file pins it" "        \"$HLINE\\n\","
+refused "D1456-b1: the bare word beside $GCA" "$GCA $ABO"
+refused "D1456-b2: another strong term beside $GCA" "$GCA $SEG"
+refused "D1456-b3: the bare word of the help text" "the $ABO of the run"
+refused "D1456-b4: the phrase alone" "${ABO} to toplevel"
+refused "D1456-b5: the phrase in the table row of pl-trace.c" "    { \"a\", \"${ABO} to toplevel\" },"
+refused "D1456-b6: the help line with one space of padding fewer" "a                ${ABO} to toplevel     | A              alternatives"
+refused "D1456-b7: the help line with the padding after the phrase altered" "a                 ${ABO} to toplevel    | A              alternatives"
+refused "D1456-b8: the help line with a different right key" "a                 ${ABO} to toplevel     | B              alternatives"
+refused "D1456-b9: the left half of the help line only" "a                 ${ABO} to toplevel"
+refused "D1456-b10: another strong term beside the help line" "$HLINE $CRA"
+refused "D1456-b11: the help line, then the bare word" "$HLINE $ABO"
+refused "D1456-b12: the help line with the phrase in upper case" "a                 ${ABO^^} to toplevel     | A              alternatives"
+refused "D1456-c1: x$GCA" "x$GCA"
+refused "D1456-c2: ${GCA}X" "${GCA}X"
+refused "D1456-c3: _$GCA" "_$GCA"
+refused "D1456-c4: ${GCA}9" "${GCA}9"
+refused "D1456-c5: the help line glued after (alternativesy)" "${HLINE}y"
+refused "D1456-c6: the help line glued after (a digit)" "${HLINE}9"
+refused "D1456-c7: the help line glued before (xa)" "x$HLINE"
+refused "D1456-c8: the help line glued before (an underscore)" "_$HLINE"
+refused "D1456-c9: the help line with a second A glued before the first key (aa)" "a$HLINE"
 
 echo "test_dterm: $pass ok, $fail failed"
 [ "$fail" = 0 ] && [ "$pass" -gt 0 ]

@@ -48,6 +48,15 @@ D0164_ALLOW=(
     '_abo''rt_head'
     'EXCEPT_ABO''RT'
     'printCra''shContext'
+    # 2026-12-14, audit D-1456 item 1 (S02 term tokens): the C macro GCREQUEST_ABO''RT (pl-thread.h:73 of swipl-devel,
+    # read there: `#define GCREQUEST_ABO''RT 0x04`, used in pl-thread.c:7270 and :7318), as a whole token; no bare word.
+    'GCREQUEST_ABO''RT'
+    # the same entry's neighbour, ONE exact line (D-1456 item 1): swipl-devel's tracer help table prints the row
+    # { "a", "<abo''rt> to toplevel" } of pl-trace.c:908 as the line below (the two columns are padded by the "%-*s %-*s | %-*s %s"
+    # of pl-trace.c:946), and test/core_lang/test_thr_a9_swipl.jl pins it byte for byte. The entry is that line's text
+    # only (letters, the padding and the `|`), never the word and never the phrase alone: another line that holds
+    # the phrase, or this line with the padding altered, still matches the strong terms.
+    'a                 abo''rt to toplevel     | A              alternatives'
 )
 
 # FAIL CLOSED (audit D-0652 item 1). A filter that emits nothing would pass every line to "no hit": a silent
