@@ -175,9 +175,17 @@ end
 # forward reference); each read of such a field in src/ is narrowed (typeassert, `isa`, a test against `nothing`) before use.
 # `ANY_ALLOWED` stays empty: this is a separate table, and no field may be typed `Any`.
 const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
+    "thread_dcell.ld" => (
+        "AbstractLocalData",
+        "cycle module_t.wait -> thread_wait_area -> thread_dcell -> ld -> PL_local_data{T} -> module_t"
+    ),
     "PL_thread_info.thread_data" => (
         "Union{Nothing, AbstractLocalData}",
         "cycle PL_global_data{T}.thread -> thread_state -> PL_thread_info -> PL_local_data{T}.GD -> PL_global_data"
+    ),
+    "thread_state.main_messages" => (
+        "Union{Nothing, AbstractMessageQueue}",
+        "forward reference: message_queue{T} is defined in pl-thread.jl, after PL_global_data{T}.thread -> thread_state which holds it"
     ),
     "PL_local_data.thread_messages" => (
         "Union{Nothing, AbstractMessageQueue}",
