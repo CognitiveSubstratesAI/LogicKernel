@@ -725,6 +725,11 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
     top_clause, top_cref = initVM(dc_proc)
     system.procedures[(sym_key(dc), 0)] = dc_proc
     atoms = do_init_atoms!(atoms_t())          # initAtoms (setup: before everything here)
+    # MUTEX3: upstream's do_init_atoms (pl-atom.c:2070) calls initPrologThreads first, which runs initMutexes -> initMutexRef (pl-thread.c:1050,
+    # pl-mutex.c:749): the mutex type is the FIRST non-text blob type, before initDBRef (setup:146). Here the database `gd` that
+    # initPrologThreads! needs does not exist yet, so the registration is made on the atom table now (text and reserved_symbol take no
+    # non-text rank: reserved_symbol puts `nontext_rank` back), giving upstream's ranks: stream < clause < record < mutex (swipl 10.1.20).
+    initMutexRef(atoms)                        # initMutexRef (pl-mutex.c:134-138)
     syms = atom_symbols{T}()                   # (the atoms' symbols: filled as words are made)
     registerBuiltinAtomSymbols!(atoms, syms)   # (the built-in atoms' symbols: upstream's a->name, pl-atom.c:1977)
     functors = initFunctors!(functors_t())     # initFunctors (after the atoms, as upstream's)
