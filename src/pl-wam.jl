@@ -3885,7 +3885,254 @@ end
 # `B_UNIFY_FIRSTVAR` has no field to set (`_slow_unify` reads the occurs-check flag, src/pl-wam.jl): the run loop's `D_BREAK` arm
 # owns it. `pc_offset` is the length of the instruction (`stepPC(PC) - PC`, `1 + arguments`); the parent query's saved `PC` is its
 # `registers_pc` (an immutable `Code`, replaced). The global-space check names its safe point `:callBreakHook`: the audit's table
-# (docs/g1gc_safe_points.md) needs a row when the `D_BREAK` arm is wired. `PL_warning` is `PL_warningX`. Called from b_throw's rewrite loop (pl-vmi.c:4996-5043, `@label b_throw`; wired by the WAM2D piece).
+# (docs/g1gc_safe_points.md) needs a row when the `D_BREAK` arm is wired. `PL_warning` is `PL_warningX`. NOT CALLED YET: the
+# `D_BREAK` arm of the run loop (pl-vmi.c) is the debugger's (DBG). UNVERIFIED: nothing here was run.
+"""
+    callBreakHook(ld, frame, bfr, PC, op) -> (action, pop)
+
+Call `prolog:break_hook(+Clause, +PC, +Frame, +Choice, +Goal, +Debug, -Action)` for the break-point at `PC` of `frame`'s clause:
+`BRK_CONTINUE`, `BRK_TRACE`, `BRK_DEBUG`, `BRK_CALL` (the hook returned `call(Goal)`, now the next frame's first argument) or
+`BRK_ERROR`; and the arithmetic-stack entries to pop (pl-wam.c).
+"""
+function callBreakHook(
+    ld::PL_local_data{T}, frame::Int, bfr::Int, PC::Int, op::code
+)::Tuple{Int, Int} where {T}
+    gd = _query_gd(ld)
+    pop = 0                                             # *pop = 0
+    if op == B_UNIFY_VAR || op == B_UNIFY_FIRSTVAR
+        return (_break_default_action(ld), pop)         # LD->slow_unify = true; goto default_action
+    end
+    proc = lookupProcedure(mk_sym(T, :break_hook), 7, lookupModule(gd, mk_sym(T, :prolog)))
+    _impl_any_defined(proc.definition) || return (_break_default_action(ld), pop)
+
+    # strchr(VM_ARGTYPES(&codeTable[op]), CA1_FVAR)
+    pc_offset = CA1_FVAR in codeTable(op).argtype ? 1 + codeTable(op).arguments : 0
+
+    # make enough space to avoid GC/shift in the critical region
+    ensureGlobalSpace(ld, 10, ALLOW_GC, :callBreakHook) || return (BRK_ERROR, pop)
+
+    wstate = saveWakeup(ld, false)
+    if wstate !== nothing
+        cid = PL_open_foreign_frame(ld)
+        if cid != 0
+            argv = PL_new_term_refs(ld, 7)
+
+            clause = (ld.frames[frame].clause::ClauseRef{T}).clause::Clause{T}
+            PL_put_frame(ld, argv + 2, frame)           # first, as it may move
+            PL_put_clref(gd, ld, argv + 0, clause)
+            PL_put_intptr(ld, argv + 1, PC - 1)         # PC - clause->codes
+            PL_put_choice(ld, argv + 3, bfr)
+            PL_put_bool(ld, argv + 5, ld.debugstatus_debugging)
+            ok = false
+            if op == B_UNIFY_EXIT &&
+                put_call_goal(ld, argv + 4, gd.procedures_equals2) &&
+                PL_cons_functor_v(ld, argv + 4, _vm_functor(ld, :call, 1), argv + 4)
+                ok = true
+            else
+                ok, pop = put_vm_call(ld, argv + 4, frame, PC, op, pc_offset != 0)
+            end
+            if ok
+                qid = PL_open_query(
+                    gd, ld, MODULE_user(gd), PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION, proc, argv
+                )
+                if qid != 0
+                    pq = ld.queries[ld.queries[ld.query].parent]    # LD->query->parent
+                    pq.registers_pc = Code{T}(       # LD->query->parent->registers.pc += pc_offset; see (*)
+                        pq.registers_pc.codes,
+                        pq.registers_pc.literals,
+                        pq.registers_pc.pc + pc_offset
+                    )
+                    rc = PL_next_solution(gd, ld, qid) != 0
+                    pq.registers_pc = Code{T}(
+                        pq.registers_pc.codes,
+                        pq.registers_pc.literals,
+                        pq.registers_pc.pc - pc_offset
+                    )
+                    PL_cut_query(ld, qid)
+
+                    if rc
+                        action = -1
+                        a_action = PL_get_atom(ld, argv + 6)
+                        if a_action !== nothing
+                            if sym_key(a_action) == sym_key(mk_sym(T, :continue))
+                                action = BRK_CONTINUE
+                            elseif sym_key(a_action) == sym_key(mk_sym(T, :trace))
+                                action = BRK_TRACE
+                            elseif sym_key(a_action) == sym_key(mk_sym(T, :debug))
+                                action = BRK_DEBUG
+                            end
+                        elseif PL_is_functor(ld, argv + 6, mk_sym(T, :call), 1)
+                            NFR = ld.queries[ld.query].next_environment
+                            k, w, _ = _deref_loc(ld, -(argv + 6 + 1))       # p = valTermRef(argv+6); deRef(p)
+                            @assert k == DU_WORD && _is_gcompound(w)        # hasFunctor(p[0], FUNCTOR_call1)
+                            # p = argTermP(*p, 0); deRef(p); argFrame(NFR, 0) = *p
+                            _slot_link_loc!(ld, argFrameP(NFR, 0) + 1, _deref_loc(ld, valPtr(w) + 1))
+                            PL_close_foreign_frame(ld, cid)
+                            restoreWakeup(ld, wstate)
+                            return (BRK_CALL, pop)
+                        end
+
+                        if action != -1
+                            PL_close_foreign_frame(ld, cid)
+                            restoreWakeup(ld, wstate)
+                            return (action, pop)
+                        end
+                        PL_warningX(gd, ld, "prolog:break_hook/7: invalid action")  # invalid_action:
+                    end
+                end
+            end
+
+            PL_discard_foreign_frame(ld, cid)
+        end
+        restoreWakeup(ld, wstate)
+    end
+
+    return (_break_default_action(ld), pop)             # default_action:
+end
+
+# PORT: pl-wam.c grow_trail_ptr
+# DIVERGES: the trail is a vector that grows on demand (`_trail_push!`), so no trail space is ever missing; this keeps upstream's
+# order — make room (`ensureGlobalSpace`, which may collect and so move the cell, hence the position rides a temporary handle) —
+# and trails the global cell `p` (the only stack an address entry names here, `TRAIL_GLOBAL`). No caller yet: `Trail!`'s sites push
+# directly.
+"Trail the global cell `p` after the trail was found full: make room, then push its address (pl-wam.c)."
+function grow_trail_ptr(ld::PL_local_data, p::Int)::Bool
+    PushPtr!(ld, p)                                     # PushPtr(p)
+    rc = ensureGlobalSpace(ld, 0, ALLOW_GC)             # bool rc = ensureGlobalSpace(0, ALLOW_GC)
+    p = PopPtr!(ld)                                     # PopPtr(p)
+    rc || return false
+
+    _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL))      # (tTop++)->address = p
+    return true
+end
+
+# PORT: pl-wam.c uncachableException
+# DIVERGES: on the WORDS (`_deref_loc`): the functor is looked up, not a generated constant (as `classify_exception_cells`); the word
+# returned is the ball's compound word, 0 for none. The pin's `return *p`.
+"The word of the ball `t` when it is `unwind(_)`, else 0 (pl-wam.c)."
+function uncachableException(ld::PL_local_data{T}, t::term_t)::word where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))              # Word p = valTermRef(t); deRef(p)
+    if k == DU_WORD && _is_gcompound(w) &&          # hasFunctor(*p, FUNCTOR_unwind1)
+        ld.gstack[valPtr(w)] ==
+        lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :unwind)), 1)
+        return w                                    # return *p
+    end
+
+    return word(0)
+end
+
+# PORT: pl-wam.c resourceException
+# DIVERGES: see `uncachableException`. The word returned is the resource's, whatever kind it is: an unbound variable reads as 0 (upstream's
+# `*p` of a variable is 0, the same "none").
+"The word of the resource `R` when the ball `t` is `error(resource_error(R), _)`, else 0 (pl-wam.c)."
+function resourceException(ld::PL_local_data{T}, t::term_t)::word where {T}
+    k, w, _ = _deref_loc(ld, -(t + 1))              # Word p = valTermRef(t); deRef(p)
+    if k == DU_WORD && _is_gcompound(w) &&          # hasFunctor(*p, FUNCTOR_error2)
+        ld.gstack[valPtr(w)] ==
+        lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :error)), 2)
+        ka, wa, _ = _deref_loc(ld, valPtr(w) + 1)   # p = argTermP(*p, 0); deRef(p)
+        if ka == DU_WORD && _is_gcompound(wa) &&    # hasFunctor(*p, FUNCTOR_resource_error1)
+            ld.gstack[valPtr(wa)] ==
+            lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, :resource_error)), 1)
+            kb, wb, _ = _deref_loc(ld, valPtr(wa) + 1)  # p = argTermP(*p, 0); deRef(p)
+            return kb == DU_CELL ? word(0) : wb     # return *p
+        end
+    end
+
+    return word(0)
+end
+
+# PORT: pl-wam.c handles_unwind
+# DIVERGES: `qid` 0 stands for upstream's null handle (the running query: `LD->query->qid`); `HAS_LD` is always true here,
+# and a database with no open query handles none (upstream reads `LD->query->qid` of a running query only).
+"Whether the query `qid` (0: the running one) or one of its parents was opened with a flag in `flags`, e.g. `PL_Q_EXCEPT_HALT` (pl-wam.c)."
+function handles_unwind(ld::PL_local_data{T}, qid::Int, flags::UInt32)::Bool where {T}
+    qf = qid == 0 ? ld.query : QueryFromQid(ld, qid)    # if ( !qid ) qid = LD->query->qid
+    while qf != 0                                       # for(qf = QueryFromQid(qid); qf; qf = qf->parent)
+        q = ld.queries[qf]
+        (q.flags & flags) != 0 && return true           # ison(qf, flags)
+        qf = q.parent
+    end
+    return false
+end
+
+# PORT: pl-wam.c print_unhandled_exception
+# DIVERGES: `ex` is a term reference (as upstream's); `GD->halt.cleaning` is the database's `halt_cleaning`; `printMessage` takes
+# the message term (`unhandled_exception(Ex)`, built by `_message_term` for upstream's `PL_FUNCTOR_CHARS ... PL_TERM`). No caller yet:
+# upstream's is the exception path of `PL_next_solution` when the query neither catches nor passes the exception, which prints
+# nothing here (see `b_throw_debug` in the run loop).
+"Print `unhandled_exception(Ex)` as an error unless `Ex` is an cancel, or a thread exit or halt the query handles (pl-wam.c)."
+function print_unhandled_exception(ld::PL_local_data{T}, qid::Int, ex::term_t)::Bool where {T}
+    exclass = classify_exception(ld, ex)
+    exclass == EXCEPT_ABORT && return false
+    if exclass == EXCEPT_THREAD_EXIT && handles_unwind(ld, qid, PL_Q_EXCEPT_THREAD_EXIT)
+        return false
+    end
+    if exclass == EXCEPT_HALT &&
+        (
+            handles_unwind(ld, qid, PL_Q_EXCEPT_HALT) ||
+            _query_gd(ld).halt_cleaning != CLN_NORMAL
+        )
+        return false
+    end
+
+    return printMessage(ld, :error, _message_term(ld, :unhandled_exception, ex))
+end
+
+# PORT: pl-wam.c isCaughtInOuterQuery
+# DIVERGES: frames are INDICES, so the result is the catching frame's index (upstream's `consTermRef(fr)`), `-1` for "caught in
+# C" (upstream's `(term_t)-1`) and 0 for none; a frame arrives by index, never re-read through `valTermRef` (the frames do
+# not move). The catcher and the ball are compared by location (`can_unify_cells`, as `findCatcher`'s unification); `qid` is
+# the query that threw. No caller yet but `exception_hook` (below), itself not called by `b_throw` (see there).
+"The frame running catch/3 in an outer query whose catcher unifies with `ball`, `-1` when the exception is caught by C code, else 0 (pl-wam.c)."
+function isCaughtInOuterQuery(ld::PL_local_data{T}, qid::Int, ball::term_t)::Int where {T}
+    catch3 = _query_gd(ld).procedures_catch3.definition
+    qf = QueryFromQid(ld, qid)
+
+    while qf != 0 && (ld.queries[qf].flags & PL_Q_PASS_EXCEPTION) != 0
+        fr = ld.queries[qf].saved_environment
+        fr == 0 && break                                # if ( !fr ) break;
+
+        while fr != 0
+            f = ld.frames[fr]
+            if f.predicate === catch3
+                catcher = argFrameP(f.base, 1)          # Word catcher = argFrameP(fr, 1); deRef(catcher)
+                k, w, _ = _deref_loc(ld, -(catcher + 1))
+                if !(k == DU_WORD && w == ATOM_garbage_collected) &&
+                    can_unify_cells(ld, -(catcher + 1), -(ball + 1), 0)     # may shift
+                    return fr
+                end
+            end
+
+            if f.parent != 0                            # if ( fr->parent ) fr = fr->parent;
+                fr = f.parent
+            else
+                qf = queryOfFrame(ld, fr)               # else qf = queryOfFrame(fr); break;
+                break
+            end
+        end
+    end
+
+    if qf != 0 && (ld.queries[qf].flags & (PL_Q_CATCH_EXCEPTION | PL_Q_PASS_EXCEPTION)) != 0
+        return -1
+    end
+    return 0
+end
+
+# PORT: pl-wam.c FUNCTOR_error2
+# (the handle itself is generated into pl-funct.ih from src/ATOMS; resourceException reads it)
+"The functor word of `error/2` (pl-funct.ih `FUNCTOR_error2`): the same in every database."
+const FUNCTOR_error2 = builtin_functor("error", 2)
+# PORT: pl-wam.c FUNCTOR_resource_error1
+# (the handle itself is generated into pl-funct.ih from src/ATOMS; resourceException reads it)
+"The functor word of `resource_error/1` (pl-funct.ih `FUNCTOR_resource_error1`): the same in every database."
+const FUNCTOR_resource_error1 = builtin_functor("resource_error", 1)
+
+# PORT: pl-wam.c exception_hook
+# DIVERGES: `fr` and `catchfr_ref` are frame INDICES (0 for none, -1 for "caught in C"); `PROCEDURE_exception_hook5` is looked up
+# each call (`prolog:prolog_exception_hook/5`, pl-ext.c:383), upstream caches it; `LD->exception.in_hook` and `fr_rewritten` are
+# `ld.exception_in_hook` and `ld.exception_fr_rewritten`; `wstate.flags |= ...` makes a new immutable `wakeup_state`; `debugstatus`
+# is the `debugstatus_*` fields. `PL_warning` is `PL_warningX`. Called from b_throw's rewrite loop (pl-vmi.c:4996-5043, `@label b_throw`; wired by the WAM2D piece).
 "Run `prolog:prolog_exception_hook/5` for the exception pending; true when it raised a (rewritten) exception to use instead (pl-wam.c)."
 function exception_hook(
     ld::PL_local_data{T}, pqid::Int, fr::Int, catchfr_ref::Int
