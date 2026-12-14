@@ -48,7 +48,7 @@ const _CREATE3 = LK.pl_thread_create3_va
 const _SEND2 = LK.pl_thread_send_message2_va
 const _LDEFS = LK.pl_local_definitions2_va
 
-_ended(info)::Bool = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok && !istaskfailed(info.tid::Task)
+_ended(info)::Bool = timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok && !istaskfailed(info.task::Task)
 _opts(xs::_R...) = _rlist(xs...)
 function _spawn(gd, ld, alias::String)
     ok, _ = _call(ld, _CREATE3, _rs("t14_wait"), _ref_var(ld), _opts(_rf("alias", _rs(alias))))
