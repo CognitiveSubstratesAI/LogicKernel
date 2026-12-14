@@ -4332,6 +4332,32 @@ end
 "The functor word of `'\$recover_and_rethrow'/2` (pl-funct.ih `FUNCTOR_drecover_and_rethrow2`): the same in every database."
 const FUNCTOR_drecover_and_rethrow2 = builtin_functor("drecover_and_rethrow", 2)
 
+# PORT: pl-wam.c FOREACH_VMH
+# DIVERGES: the C macro (pl-vmi.h:102, pl-wam.c:3500-3530) walks the VMH list that mkvmi generates from pl-vmi.c and, by
+# `VMH_ARGSTRUCT`/`VMH_ARGS`, declares one `struct helper_args_<Name>` per helper for `VMH_GOTO` to fill. Here the macro is
+# expanded by design, not iterated: each ported helper is a `@label` of the run loop (`PL_next_solution_guarded`) under its own
+# `# PORT: pl-vmi.c <name>` marker, and its arguments are locals named for the helper (no struct, no `VMH_GOTO` macro: each site
+# assigns the locals and takes an `@goto`). This constant is the list the macro iterates, as pl-vmi.c's `VMH(` definitions give
+# it (57 names, file order); it is documentation of the coverage, no code reads it. A helper's `@label` can carry another Julia
+# name (`a_cmp_out` is `a_cmp`); which of the 57 have no label yet is read from the `# PORT: pl-vmi.c` markers, not from here.
+"The names of the VM helpers (`VMH`) of pl-vmi.c, in file order: the list upstream's `FOREACH_VMH` iterates (pl-vmi.h)."
+const FOREACH_VMH = Tuple(
+    Symbol.(
+        split(
+            """
+wakeup retry h_const bvar_cont bvar_globalise unify_var_cont debug_equals2 debug_eq_vv debug_neq_vv arg3_fast
+arg3_slow i_enter_alerted normal_call normal_call_grow depart_or_retry_continue depart_alerted i_exit_alerted
+exit_continue exit_det_error exit_watched exit_profile exit_checking_wakeup tcall_watched c_lcut_cont c_cut
+debug_pred1 a_var_n common_an a_cmp_out a_cmp_slow I_FEXITDET foreign_redo foreign_resume I_FEXITNDET b_throw
+b_throw_debug b_throw_unwind_debug b_throw_unwind b_throw_resume i_metacall_common call_type_error
+max_arity_overflow mcall_cont shift_common trie_gen_single t_attvarz t_const unify_backtrack
+shallow_backtrack deep_backtrack debug_call_continue debug_exit_continue debug_unify_continue
+debug_redo_continue debug_cut_call_continue debug_cut_exit_continue debug_resume
+"""
+        )
+    )
+)
+
 # PORT: pl-wam.c PL_next_solution_guarded
 # DIVERGES: upstream's `switch` build (`!VMCODE_IS_ADDRESS`; user, 2026-10-05), as ONE function: every
 # instruction and helper of pl-vmi.c is a `@label` here, with its `# PORT: pl-vmi.c` marker, in
