@@ -26,7 +26,7 @@
 # Since THR-T4 the queue table (`gd.thread.queue_table`, `QueueFreeHook`, `unlocked_message_queue_create`, `get_message_queue_unlocked`, `get_message_queue`, `release_message_queue`, `unify_queue`, the message-queue blob) and the queue half of `aliasThread!`'s taken-name test.
 # Since THR-T5 the deadline options (`timeout_options`, `DBL_MAX`, `process_deadline_options`).
 # Since THR-T6 the message wrappers and predicates (`thread_send_message`, `thread_get_message`, `peek_message`, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_create/1,2, message_queue_destroy/1) and `PL_predicates_from_thread` at the end of the file.
-# Since THR-A3 the thread status and the property functions of thread_property/2: `is_alive`, `threadName`, `symbol_alias`, `unify_thread_status`, `unify_engine_status` and the `thread_*_property` functions (`PL_thread_info` holds `return_value`). Since THR-A4: `tid` and `system_thread_id`/`thread_tid_property`, `tprop_list`, `advance_state`, `_thread_get_prop_def`, `thread_property/2` and `is_thread/1` (not registered in `PL_predicates_from_thread`).
+# Since THR-A3 the thread status and the property functions of thread_property/2: `is_alive`, `threadName`, `symbol_alias`, `unify_thread_status`, `unify_engine_status` and the `thread_*_property` functions (`PL_thread_info` holds `return_value`). Since THR-A4: `tid` and `system_thread_id`/`thread_tid_property`, `tprop_list`, `advance_state`, `_thread_get_prop_def`, `thread_property/2` and `is_thread/1`.
 # Since THR-T8 the thread's start (R5 (a): a task): `make_thread_options`, `set_thread_completion`, `freePrologThread!`, `start_thread`, thread_create/3 (`pl_thread_create3_va`); the thread's own queue is made by `copy_local_data!`, the main thread's by `initPrologThreads!` (`destroy_thread_message_queue!` is THR-A25's).
 
 # Since THR-T14 the per-thread definitions (R12, first half): `new_ldef_vector`, `registerLocalDefinition`, `unregisterLocalDefinition`, `free_ldef_vector`, `destroyLocalDefinitions`, `localiseDefinition`, `cleanupLocalDefinitions` (called by `freePrologThread!`).
@@ -2965,8 +2965,7 @@ end
 # PORT: pl-thread.c $debug_thread_class as pl_debug_thread_class4_va
 # (PRED_IMPL("$debug_thread_class", 4, debug_thread_class, 0), pl-thread.c:3099-3140)
 # DIVERGES: the threads are those with local data (`_thread_ld`); `info->in_exit_hooks` is not kept (a thread that is in its exit
-# hooks is not counted); `acquire_ldata(info)` (which locks the thread's data) is `_thread_ld`. The predicate is NOT in
-# `PL_predicates_from_thread` (see there).
+# hooks is not counted); `acquire_ldata(info)` (which locks the thread's data) is `_thread_ld`.
 "`'\$debug_thread_class'(+Class, +Debug, -Matching, -Set)`: set the debug flag of the thread class and apply it to the running threads of that class (pl-thread.c)."
 function pl_debug_thread_class4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3019,7 +3018,7 @@ end
 # (PRED_IMPL("set_thread", 2, set_thread, 0), pl-thread.c:3050-3097)
 # DIVERGES: the `alias` property enters the alias for `PL_thread_self()` as upstream does (the calling thread, not `A1`'s: upstream's
 # line); `info->symbol && symbol_alias(info->symbol)` is `info.alias`; a thread with no local data (`_thread_ld`) gives no
-# `debug_mode` answer (false; upstream's NULL `thread_data`). Not in `PL_predicates_from_thread` (see there).
+# `debug_mode` answer (false; upstream's NULL `thread_data`).
 "`set_thread(+Thread, +Property)`: set `alias(Alias)`, `debug(Bool)`, `debug_mode(Bool)` or `class(Class)` of a thread; `Thread` may be `self` (pl-thread.c)."
 function pl_set_thread2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -3089,7 +3088,7 @@ end
 # PORT: pl-thread.c thread_setconcurrency as pl_thread_setconcurrency2_va
 # (PRED_IMPL("thread_setconcurrency", 2, thread_setconcurrency, 0), pl-thread.c:3523-3544; the `HAVE_PTHREAD_SETCONCURRENCY` branch)
 # DIVERGES: `ThError(rc)` is `strerror(rc)` (`MSG_ERRNO` of `PL_error` with the code `rc`). As upstream, the predicate succeeds
-# when `A1` does not unify with the current level (the first argument is the old value). Not in `PL_predicates_from_thread` (see there).
+# when `A1` does not unify with the current level (the first argument is the old value).
 "`thread_setconcurrency(-Old, +New)`: the C library's concurrency level, set to `New` when `Old` and `New` differ (pl-thread.c)."
 function pl_thread_setconcurrency2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -4684,7 +4683,7 @@ end
 # ── THR-A25: the PRED_IMPLs and helpers left, and the named refusals (pl-thread.c at swipl-devel 18168e62) ──
 # DIVERGES (for the block): (1) a function that needs a kernel piece this line does not have is written as a NAMED REFUSAL: it raises
 # `NotPortedError` (culprit `thread`, what = the function and its C line, step = the piece that is missing) and does nothing else. (2) Every
-# PRED_IMPL of this block is NOT in `PL_predicates_from_thread`; its marker names the PREDICATE (`$name`), as the progress tool reads it.
+# PRED_IMPL of this block is in `PL_predicates_from_thread` only where that table lists it; its marker names the PREDICATE (`$name`), as the progress tool reads it.
 
 # PORT: pl-thread.c is_pointer_like as _thread_is_pointer_like
 # (pl-thread.c:8761-8771 at the pin; a static inline copy of the one in pl-gc.c)
@@ -4862,7 +4861,7 @@ function thread_wait_signal(ld::PL_local_data{T})::Int where {T}
 end
 
 # PORT: pl-thread.c $thread_sigwait as pl_thread_sigwait1_va
-# (PRED_IMPL("$thread_sigwait", 1, thread_sigwait, 0), pl-thread.c:2005-2015); not in `PL_predicates_from_thread`.
+# (PRED_IMPL("$thread_sigwait", 1, thread_sigwait, 0), pl-thread.c:2005-2015).
 "`'\$thread_sigwait'(-Signal)`: wait for a signal and unify its name (pl-thread.c)."
 function pl_thread_sigwait1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -4879,7 +4878,7 @@ end
 # DIVERGES: `cpu_set_t` is a 128-byte buffer (1024 CPUs, glibc's `CPU_SETSIZE`) filled by `sched_getaffinity` through `ccall`; `CPU_COUNT`
 # and `CPU_ISSET` are bit tests on it; `info->pid` is `info.tid` (the OS thread id, 0 until the thread has run). The failures of the two
 # system calls are `PL_error(ERR_SYSCALL, op)` with the C `errno` (`ThError(rc)` is the error number upstream reads). `get_cpuset` answers
-# a `BitSet` (see there), written back into the buffer by `CPU_SET`. Not in `PL_predicates_from_thread`.
+# a `BitSet` (see there), written back into the buffer by `CPU_SET`.
 "`thread_affinity(+Thread, -Old, +New)`: unify `Old` with the CPUs `Thread` may run on and, when `New` differs, set them (pl-thread.c)."
 function pl_thread_affinity3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -5047,52 +5046,57 @@ free_qstate(state::Int)::Nothing = nothing
 
 # PORT: pl-thread.c $thread_local_clause_count as pl_thread_local_clause_count3_va
 # (PRED_IMPL("$thread_local_clause_count", 3, thread_local_clause_count, 0), pl-thread.c:8189-8216)
-# DIVERGES: the code up to the lookup is upstream's. `getProcDefinitionForThread(def, tid)` is a NAMED REFUSAL: this line has the build
-# ENGINES=OFF form of thread-local predicates (src/pl-proc.jl `setThreadLocalDefinition!`: no per-thread clause vector), so the copy of
-# another thread's definition does not exist. Not in `PL_predicates_from_thread`.
-"`'\$thread_local_clause_count'(:Head, +Thread, -Count)`: the number of clauses of the thread-local `Head` in `Thread` (pl-thread.c)."
+# DIVERGES: THREAD: the clause count of a thread's copy is read under L_THREAD while that thread may assert into it (the count is a plain word,
+# the value read is one of before or after); the clauses are not pinned (the Julia GC keeps the copy while it is read).
+"`'\$thread_local_clause_count'(:Head, +Thread, -Count)`: the number of clauses of the thread-local `Head` in `Thread`; fails when the thread never localised it (pl-thread.c)."
 function pl_thread_local_clause_count3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    pred = PL__t0
-    thread = PL__t0 + 1
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
     gd = _query_gd(ld)
-    proc = get_procedure(gd, ld, pred, GP_RESOLVE)
+
+    proc = get_procedure(gd, ld, A1, GP_RESOLVE)
     proc === nothing && return FFALSE
     def = proc.definition
     (def.flags & P_THREAD_LOCAL) == 0 && return FFALSE         # isoff(def, P_THREAD_LOCAL)
-    info = get_thread(ld, thread, false)
+    info = get_thread(ld, A2, false)
     info === nothing && return FFALSE
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :thread), "\$thread_local_clause_count (pl-thread.c:8189): getProcDefinitionForThread",
-            "per-thread copies of thread-local predicates (O_ENGINES form of pl-proc.c)"
-        )
-    )
+
+    number_of_clauses = 0
+    PL_LOCK(gd, L_THREAD)
+    ldef = getProcDefinitionForThread(def, info.pl_tid)
+    ldef === nothing || (number_of_clauses = Int(ldef.impl_clauses.number_of_clauses))
+    PL_UNLOCK(gd, L_THREAD)
+
+    return PL_unify_integer(ld, A3, number_of_clauses) ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c $thread_local_predicate_size as pl_thread_local_predicate_size3_va
 # (PRED_IMPL("$thread_local_predicate_size", 3, thread_local_predicate_size, 0), pl-thread.c:8229-8260)
-# DIVERGES: as `$thread_local_clause_count`: the code up to `getProcDefinitionForThread` is upstream's, the lookup is the named refusal.
-"`'\$thread_local_predicate_size'(:Head, +Thread, -Bytes)`: the memory used by `Thread`'s copy of the thread-local `Head` (pl-thread.c)."
+# DIVERGES: the size is `sizeof_predicate`'s (src/pl-proc.jl: the kernel's own byte count, not the C structs'); THREAD: as
+# `pl_thread_local_clause_count3_va`, the size is that of the moment it is read.
+"`'\$thread_local_predicate_size'(:Head, +Thread, -Bytes)`: the memory the thread-local `Head` uses in `Thread`; fails as `\$thread_local_clause_count`/3 (pl-thread.c)."
 function pl_thread_local_predicate_size3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    pred = PL__t0
-    thread = PL__t0 + 1
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
     gd = _query_gd(ld)
-    proc = get_procedure(gd, ld, pred, GP_RESOLVE)
+
+    proc = get_procedure(gd, ld, A1, GP_RESOLVE)
     proc === nothing && return FFALSE
     def = proc.definition
     (def.flags & P_THREAD_LOCAL) == 0 && return FFALSE
-    info = get_thread(ld, thread, false)
+    info = get_thread(ld, A2, false)
     info === nothing && return FFALSE
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :thread), "\$thread_local_predicate_size (pl-thread.c:8229): getProcDefinitionForThread",
-            "per-thread copies of thread-local predicates (O_ENGINES form of pl-proc.c)"
-        )
-    )
+
+    size = 0
+    PL_LOCK(gd, L_THREAD)
+    ldef = getProcDefinitionForThread(def, info.pl_tid)
+    found = ldef !== nothing
+    found && (size = sizeof_predicate(ldef::Definition{T}))
+    PL_UNLOCK(gd, L_THREAD)
+
+    return found && PL_unify_int64(ld, A3, size) ? FTRUE : FFALSE
 end
 
 # ── THR-A26: thread_wait/2 and thread_update/2, the wait-area group (pl-thread.c:6224-6725 at swipl-devel 18168e62; the data is src/pl-incl.jl) ──
@@ -6655,7 +6659,9 @@ end
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
 # the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3; THR-T9 adds thread_join/2 and thread_detach/1; THR-T10 adds thread_signal/2, sig_pending/1, sig_remove/2 and $sig_unblock/0; THR-T13 adds mutex_statistics/0; THR-REST1 adds thread_statistics/3).
 # Since THR-A26: thread_wait/2 and thread_update/2 (`META`, i.e. PL_FA_TRANSPARENT, pl-thread.c:8893-8894).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, thread_wait/2, thread_update/2, mutex_statistics/0, thread_statistics/3."
+# Since THR-REST1: is_thread/1, set_thread/2, thread_setconcurrency/2, thread_affinity/3, `\$thread_sigwait/1`, `\$debug_thread_class/4`, debug_reset_from_class/0,
+# `\$thread_local_clause_count/3` and `\$thread_local_predicate_size/3` (their functions are above; the two thread-local ones read the per-thread definition, THR-T14).
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, thread_wait/2, thread_update/2, mutex_statistics/0, thread_statistics/3, is_thread/1, set_thread/2, thread_setconcurrency/2, thread_affinity/3, \$thread_sigwait/1, \$debug_thread_class/4, debug_reset_from_class/0, \$thread_local_clause_count/3, \$thread_local_predicate_size/3."
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
@@ -6709,4 +6715,17 @@ const PL_predicates_from_thread = (
     PL_extension("\$sig_unblock", 0, pl_sig_unblock0_va, PL_FA_VARARGS),
     PL_extension("mutex_statistics", 0, pl_mutex_statistics0_va, PL_FA_VARARGS),
     PL_extension("thread_statistics", 3, pl_thread_statistics3_va, PL_FA_VARARGS),
+    PL_extension("is_thread", 1, pl_is_thread1_va, PL_FA_VARARGS),
+    PL_extension("set_thread", 2, pl_set_thread2_va, PL_FA_VARARGS),
+    PL_extension("thread_setconcurrency", 2, pl_thread_setconcurrency2_va, PL_FA_VARARGS),
+    PL_extension("thread_affinity", 3, pl_thread_affinity3_va, PL_FA_VARARGS),
+    PL_extension("\$thread_sigwait", 1, pl_thread_sigwait1_va, PL_FA_VARARGS),
+    PL_extension("\$debug_thread_class", 4, pl_debug_thread_class4_va, PL_FA_VARARGS),
+    PL_extension("debug_reset_from_class", 0, pl_debug_reset_from_class0_va, PL_FA_VARARGS),
+    PL_extension(
+        "\$thread_local_clause_count", 3, pl_thread_local_clause_count3_va, PL_FA_VARARGS
+    ),
+    PL_extension(
+        "\$thread_local_predicate_size", 3, pl_thread_local_predicate_size3_va, PL_FA_VARARGS
+    )
 )
