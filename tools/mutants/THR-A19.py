@@ -21,10 +21,10 @@ TH = "src/pl-thread.jl"
 OS = "src/os/pl-os.jl"
 MUTANTS = [
     # ---- CpuCount and cgc_stats (r01) ----
-    dict(id="A19-M1 CpuCount asks for _SC_NPROCESSORS_ONLN 85 (KILL r01)", file=OS, targets=TARGETS,
-         old="Cint(84)))     # (int)sysconf", new="Cint(85)))     # (int)sysconf"),
+    # Re-fit on wip/s02-thread: main's CpuCount (`Sys.CPU_THREADS`) is the one definition; the sysconf form of THR-A19 is dropped, so A19-M1 (the
+    # sysconf selector) has no code to mutate and is removed.
     dict(id="A19-M2 CpuCount is one too many (KILL r01)", file=OS, targets=TARGETS,
-         old="return Int(ccall((:sysconf, LIBC), Clong, (Cint,), Cint(84)))", new="return Int(ccall((:sysconf, LIBC), Clong, (Cint,), Cint(84))) + 1"),
+         old="CpuCount()::Int = Sys.CPU_THREADS", new="CpuCount()::Int = Sys.CPU_THREADS + 1"),
     dict(id="A19-M3 cgc_stats() starts with one thread (KILL r01)", file=TH, targets=TARGETS,
          old="cgc_stats() = cgc_stats(0, 0, 0, 0)", new="cgc_stats() = cgc_stats(1, 0, 0, 0)"),
     dict(id="A19-M4 cgc_stats() starts with erased_skipped 1 (KILL r01)", file=TH, targets=TARGETS,

@@ -1,0 +1,231 @@
+SWI-Prolog.h REP_ISO_LATIN_1
+SWI-Prolog.h REP_MB
+SWI-Prolog.h rc_cancel as PL_THREAD_CANCEL_FAILED
+pl-incl.h M_WAITED_FOR
+pl-incl.h P_WAITED_FOR
+pl-incl.h cgc_stats
+pl-mutex.h recursiveMutex
+pl-mutex.h recursiveMutexDelete
+pl-mutex.h recursiveMutexLock
+pl-mutex.h recursiveMutexTryLock
+pl-mutex.h recursiveMutexUnlock
+pl-os.c CpuCount
+pl-read.c PL_chars_to_term
+pl-read.c PL_is_decimal
+pl-read.c PL_is_id_continue
+pl-read.c PL_is_id_start
+pl-read.c PL_is_layout
+pl-read.c PL_is_uppercase
+pl-read.c PL_put_term_from_chars
+pl-read.c PL_wchars_to_term
+pl-read.c checkASCII
+pl-read.c digit_chars
+pl-read.c mpz_from_digits
+pl-read.c scan_decimal_mpz
+pl-read.c scan_number_mpz
+pl-thread.c $debug_thread_class as pl_debug_thread_class4_va
+pl-thread.c $gc_clear as pl_gc_clear1_va
+pl-thread.c $gc_stop as pl_gc_stop0_va
+pl-thread.c $gc_wait as pl_gc_wait1_va
+pl-thread.c $thread_local_clause_count as pl_thread_local_clause_count3_va
+pl-thread.c $thread_local_predicate_size as pl_thread_local_predicate_size3_va
+pl-thread.c $thread_sigwait as pl_thread_sigwait1_va
+pl-thread.c BeginPredDefs as PL_predicates_from_thread
+pl-thread.c GCmain
+pl-thread.c GCthread
+pl-thread.c PL_cleanup_fork
+pl-thread.c PL_create_engine
+pl-thread.c PL_destroy_engine
+pl-thread.c PL_thread_raise
+pl-thread.c SyncSystemCPU
+pl-thread.c SyncUserCPU
+pl-thread.c ThError
+pl-thread.c activate_interactor
+pl-thread.c add_wait_for_module
+pl-thread.c add_wch
+pl-thread.c advance_state
+pl-thread.c allocSimpleMutex
+pl-thread.c append_signal
+pl-thread.c attachConsole
+pl-thread.c cancelGCThread
+pl-thread.c cgc_thread_stats
+pl-thread.c cleanThreadSignals
+pl-thread.c clean_ld_free_list
+pl-thread.c cleanupThreads
+pl-thread.c clear_low_c_stack
+pl-thread.c close_procps_entry
+pl-thread.c close_signals
+pl-thread.c copy_debug_mode
+pl-thread.c create_thread_handle
+pl-thread.c debug_reset_from_class as pl_debug_reset_from_class0_va
+pl-thread.c debug_thread_class
+pl-thread.c def_ref
+pl-thread.c deleteSimpleMutex
+pl-thread.c destroy_interactor
+pl-thread.c destroy_thread_message_queue as destroy_thread_message_queue!
+pl-thread.c discard_thread
+pl-thread.c done_interactor
+pl-thread.c ensure_wait_area_module
+pl-thread.c ensure_waiting_for
+pl-thread.c executeThreadSignals
+pl-thread.c exitPrologThreads
+pl-thread.c forThreadLocalDataUnsuspended
+pl-thread.c freePrologThread
+pl-thread.c freeSimpleMutex
+pl-thread.c freeThreadSignals
+pl-thread.c free_local_data
+pl-thread.c free_predicate_references
+pl-thread.c free_prolog_thread
+pl-thread.c free_qstate
+pl-thread.c free_thread_wait
+pl-thread.c free_wait_area
+pl-thread.c gc_running
+pl-thread.c gc_sig_request
+pl-thread.c gc_thread
+pl-thread.c get_cpuset
+pl-thread.c get_interactor
+pl-thread.c get_procps_entry
+pl-thread.c get_prop_def as _thread_get_prop_def
+pl-thread.c initSimpleMutex
+pl-thread.c init_predicate_references
+pl-thread.c isSignalledGCThread
+pl-thread.c is_alive
+pl-thread.c is_pointer_like as _thread_is_pointer_like
+pl-thread.c is_thread as pl_is_thread1_va
+pl-thread.c ldata_in_use
+pl-thread.c link_mutexes
+pl-thread.c load_message_queue
+pl-thread.c load_thread
+pl-thread.c make_thread_options
+pl-thread.c markAtomsMessageQueue
+pl-thread.c markAtomsMessageQueues
+pl-thread.c markAtomsThreadMessageQueue
+pl-thread.c maybe_free_local_data
+pl-thread.c module_cell
+pl-thread.c msg_statistics
+pl-thread.c mutex_statistics
+pl-thread.c mutex_statistics as pl_mutex_statistics0_va
+pl-thread.c new_wait_area
+pl-thread.c open_procps_entry
+pl-thread.c pl_atom_bucket_in_use
+pl-thread.c pl_atom_buckets_in_use
+pl-thread.c pl_atom_table_in_use
+pl-thread.c pl_functor_table_in_use
+pl-thread.c pl_kvs_in_use
+pl-thread.c pl_thread_create as pl_thread_create3_va
+pl-thread.c predicates_in_use
+pl-thread.c pthread_join_interruptible
+pl-thread.c reclaim_procps_entry
+pl-thread.c recursiveMutexDelete
+pl-thread.c recursiveMutexInit
+pl-thread.c recursiveMutexLock
+pl-thread.c recursiveMutexTryLock
+pl-thread.c recursiveMutexUnlock
+pl-thread.c recursive_attr
+pl-thread.c register_waiting
+pl-thread.c reinit_threads_after_fork
+pl-thread.c release_message_queue_ref as release_message_queue_ref!
+pl-thread.c release_thread_handle
+pl-thread.c require_c_stack
+pl-thread.c resizeThreadMax
+pl-thread.c round_pages
+pl-thread.c save_message_queue
+pl-thread.c save_thread
+pl-thread.c set_affinity
+pl-thread.c set_os_thread_name
+pl-thread.c set_os_thread_name_from_charp
+pl-thread.c set_thread as pl_set_thread2_va
+pl-thread.c set_thread_class
+pl-thread.c set_thread_completion
+pl-thread.c sig_pending as pl_sig_pending1_va
+pl-thread.c sig_remove as pl_sig_remove2_va
+pl-thread.c sig_unblock as pl_sig_unblock0_va
+pl-thread.c siglist
+pl-thread.c signalGCThread
+pl-thread.c signalGCThreadCond
+pl-thread.c signal_is_blocked
+pl-thread.c signal_waiting_thread
+pl-thread.c signal_waiting_threads
+pl-thread.c sizeof_message_queue
+pl-thread.c stack_avail
+pl-thread.c start_thread
+pl-thread.c start_thread_gc_thread
+pl-thread.c suspend_interactor
+pl-thread.c symbol_alias
+pl-thread.c symbol_thread_handle
+pl-thread.c system_thread_id
+pl-thread.c threadName
+pl-thread.c thread_affinity
+pl-thread.c thread_alias_property
+pl-thread.c thread_blob
+pl-thread.c thread_class_property
+pl-thread.c thread_debug_mode_property
+pl-thread.c thread_debug_property
+pl-thread.c thread_detach as pl_thread_detach1_va
+pl-thread.c thread_detached_property
+pl-thread.c thread_engine_property
+pl-thread.c thread_gc_loop
+pl-thread.c thread_id_property
+pl-thread.c thread_join as pl_thread_join2_va
+pl-thread.c thread_property as pl_thread_property2_va
+pl-thread.c thread_setconcurrency as pl_thread_setconcurrency2_va
+pl-thread.c thread_signal as pl_thread_signal2_va
+pl-thread.c thread_status_property
+pl-thread.c thread_thread_property
+pl-thread.c thread_tid_property
+pl-thread.c thread_update as pl_thread_update2_va
+pl-thread.c thread_update_options
+pl-thread.c thread_wait as pl_thread_wait2_va
+pl-thread.c thread_wait_options
+pl-thread.c thread_wait_preds
+pl-thread.c thread_wait_signal
+pl-thread.c tprop_list
+pl-thread.c unblock_signals
+pl-thread.c unify_engine_status
+pl-thread.c unify_modified
+pl-thread.c unify_thread_status
+pl-thread.c unregister_waiting
+pl-thread.c updatePendingThreadSignals
+pl-thread.c update_debug_mode_from_class
+pl-thread.c updating
+pl-thread.c wait_filter_satisfied
+pl-thread.c write_message_queue_ref
+pl-thread.c write_thread_handle
+pl-thread.h C_STACK_MIN
+pl-thread.h GCREQUEST_AGC
+pl-thread.h PL_thread_info_t as PL_thread_final_statistics
+pl-thread.h TH_INTERACTOR_DONE
+pl-thread.h TH_INTERACTOR_NOMORE
+pl-thread.h TH_IS_INTERACTOR
+pl-thread.h thread_dcell
+pl-thread.h thread_handle
+pl-thread.h thread_wait_area
+pl-thread.h thread_wait_channel
+pl-thread.h thread_wait_for
+pl-thread.h twf_type
+pl-thread.h wakeupThreads
+pl-thread.h wakeupThreadsModule
+pl-trace.c PL_get_choice
+pl-trace.c PL_get_context
+pl-trace.c PL_put_choice
+pl-trace.c PL_step_context
+pl-trace.c WFG_BACKTRACE
+pl-trace.c WFG_CHOICE
+pl-trace.c WFG_TRACING
+pl-trace.c choice_type_atom
+pl-trace.c clear_skip
+pl-trace.c frameAtLevel
+pl-trace.c have_space_for_debugging
+pl-trace.c helpInterrupt
+pl-trace.c helpTrace
+pl-trace.c in_clause_jump
+pl-trace.c pl_context_t
+pl-trace.c pl_notrace
+pl-trace.c pl_trace
+pl-trace.c pl_tracing
+pl-trace.c prolog_choice_attribute
+pl-trace.c prolog_choice_attribute as pl_prolog_choice_attribute3_va
+pl-trace.c put_frame_message
+pl-trace.c put_frame_port
+pl-trace.c trace_if_space
+pl-trace.c valid_choice
