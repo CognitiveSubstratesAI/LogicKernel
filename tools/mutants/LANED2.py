@@ -6,8 +6,11 @@
 # Every `old` was checked to occur exactly once in src/os/pl-file.jl at wip/lane-d (a text count, no Julia).
 # NOT LISTED (equivalent, read not run): `freeStream`'s `delete!(gd.stream_context_flags, s.context)`: a closed stream's table entry is
 # `nothing` and `findStreamFromFile` skips it, and a new stream gets a new context number, so a stale flag is never read.
-TL = ["test/core_lang/test_lane_d_swipl.jl"]
-TS = ["test/core_lang/test_lane_d_swipl.jl", "test/files/test_open_close_swipl.jl", "test/db/test_boot_image_swipl.jl"]
+# TARGETS (D-0238, S05H): every test file that calls see/tell/seeing/telling/told: test_file6_swipl.jl, test_seek_swipl.jl (tell),
+# test_srcfile_qlf_leftrows13.jl (tell) join lane D's own file.
+TL = ["test/core_lang/test_lane_d_swipl.jl", "test/core_lang/test_file6_swipl.jl", "test/files/test_seek_swipl.jl",
+      "test/core_lang/test_srcfile_qlf_leftrows13.jl"]
+TS = TL + ["test/files/test_open_close_swipl.jl", "test/db/test_boot_image_swipl.jl"]
 TARGETS = TS
 F = "src/os/pl-file.jl"
 MUTANTS = [
@@ -30,8 +33,8 @@ MUTANTS = [
          old="        ld.IO_streams[SNO_CURRENT_INPUT + 1] = Suser_input(ld)   # Scurin = Suser_input\n",
          new="        nothing\n"),
     dict(id="LD2-7 seeing/1 answers the stream even for user (KILL: d073, d074)", file=F, targets=TL,
-         old="    if Scurin(ld) === Suser_input(ld)\n        return PL_unify_atom(ld, PL__t0, mk_sym(T, :user)) ? FTRUE : FFALSE\n",
-         new="    if false\n        return PL_unify_atom(ld, PL__t0, mk_sym(T, :user)) ? FTRUE : FFALSE\n"),
+         old="    if cur === Suser_input(ld)                      # Scurin == Suser_input\n",
+         new="    if false\n"),
     dict(id="LD2-8 tell/1 opens for append (KILL: d082, d096)", file=F, targets=TL,
          old="    return do_tell(ld, PL__t0, mk_sym(T, :write)) ? FTRUE : FFALSE\n",
          new="    return do_tell(ld, PL__t0, mk_sym(T, :append)) ? FTRUE : FFALSE\n"),
@@ -45,10 +48,10 @@ MUTANTS = [
          old="    pushOutputContext(ld, s)\n    return true\nend\n\n# PORT: pl-file.c tell as pl_tell1_va",
          new="    setStandardStream(ld, SNO_CURRENT_OUTPUT, s)\n    return true\nend\n\n# PORT: pl-file.c tell as pl_tell1_va"),
     dict(id="LD2-12 tell(user) selects nothing (KILL: d085)", file=F, targets=TL,
-         old="        setStandardStream(ld, SNO_CURRENT_OUTPUT, Suser_output(ld)::IOSTREAM)\n",
-         new="        nothing\n"),
+         old="        setStandardStream(ld, SNO_CURRENT_OUTPUT, Suser_output(ld))\n        return true\n    end\n    s = findStreamFromFile(gd, a, IO_TELL)\n",
+         new="        nothing\n        return true\n    end\n    s = findStreamFromFile(gd, a, IO_TELL)\n"),
     dict(id="LD2-13 telling/1 answers the stream for user (KILL: d084, d085)", file=F, targets=TL,
-         old="    if Scurout(ld) === Suser_output(ld)\n",
+         old="    if cur === Suser_output(ld)                     # Scurout == Suser_output\n",
          new="    if false\n"),
     dict(id="LD2-14 told does not close the stream (KILL: d086, d087: the second open of the file finds it unflushed or open)", file=F, targets=TL,
          old="    s !== nothing && return closeStream(ld, s) ? FTRUE : FFALSE\n\n    return symbol_no_stream(ld, mk_sym(T, :current_output)) ? FTRUE : FFALSE\n",
