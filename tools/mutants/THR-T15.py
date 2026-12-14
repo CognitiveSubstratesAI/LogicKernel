@@ -38,7 +38,8 @@ MUTANTS = [
     # ---- setThreadLocalDefinition! (pl-proc.c:3797-3838, O_ENGINES)
     dict(id="TL-M1 setThreadLocalDefinition!: no early return for a predicate that already has (or lacks) the attribute (KILL tl08: the third thread_local/1 meets a clause; tl17 tl22 tl24)",
          file=PR, targets=TL + NTH,
-         old='''    if (val && (def.flags & P_THREAD_LOCAL) != 0) || (!val && (def.flags & P_THREAD_LOCAL) == 0)
+         old='''    if (val && (def.flags & P_THREAD_LOCAL) != 0) ||
+        (!val && (def.flags & P_THREAD_LOCAL) == 0)
         return true
     end
 ''',
@@ -48,7 +49,8 @@ MUTANTS = [
 '''),
     dict(id="TL-M2 setThreadLocalDefinition!: the early return only for val true (KILL tl17 tl22 tl24, white-box: false on a static predicate)",
          file=PR, targets=TL + NTH,
-         old='''    if (val && (def.flags & P_THREAD_LOCAL) != 0) || (!val && (def.flags & P_THREAD_LOCAL) == 0)
+         old='''    if (val && (def.flags & P_THREAD_LOCAL) != 0) ||
+        (!val && (def.flags & P_THREAD_LOCAL) == 0)
         return true
     end
 ''',
@@ -58,7 +60,8 @@ MUTANTS = [
 '''),
     dict(id="TL-M3 setThreadLocalDefinition!: the early return only for val false (KILL tl08, white-box: true twice keeps the vector)",
          file=PR, targets=TL + NTH,
-         old='''    if (val && (def.flags & P_THREAD_LOCAL) != 0) || (!val && (def.flags & P_THREAD_LOCAL) == 0)
+         old='''    if (val && (def.flags & P_THREAD_LOCAL) != 0) ||
+        (!val && (def.flags & P_THREAD_LOCAL) == 0)
         return true
     end
 ''',

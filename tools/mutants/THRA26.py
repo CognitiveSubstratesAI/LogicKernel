@@ -196,8 +196,8 @@ _ROWS = [
      "        return PL_unify_nil(ld, tail)\n    end\n\n    return PL_unify_nil(ld, t)",
      "        return PL_unify_nil(ld, tail)\n    end\n\n    return true", None),
     ("unify_modified: a failed list unification goes on (KILL r05)",
-     "                        !unify_definition(gd, ld, m, head, def, 0, GP_HIDESYSTEM | GP_NAMEARITY)\n                        return false",
-     "                        !unify_definition(gd, ld, m, head, def, 0, GP_HIDESYSTEM | GP_NAMEARITY)\n                        return true", None),
+     "                        !unify_definition(\n                        gd, ld, m, head, def, 0, GP_HIDESYSTEM | GP_NAMEARITY\n                    )\n                        return false",
+     "                        !unify_definition(\n                        gd, ld, m, head, def, 0, GP_HIDESYSTEM | GP_NAMEARITY\n                    )\n                        return true", None),
     # ---- wait_filter_satisfied (r06) ----
     ("wait_filter_satisfied: the flag is not cleared (KILL r06)",
      "    signalled = twf.signalled\n    twf.signalled = false\n", "    signalled = twf.signalled\n", None),
@@ -315,9 +315,9 @@ _ROWS = [
     ("thread_wait_options: db is a term (KILL r12d)",
      "PL_option_t(:db, OPT_BOOL),", "PL_option_t(:db, OPT_TERM),", None),
     ("thread_update_options: notify is a term (KILL r11)",
-     "(PL_option_t(:notify, OPT_ATOM), PL_option_t(:module, OPT_ATOM))", "(PL_option_t(:notify, OPT_TERM), PL_option_t(:module, OPT_ATOM))", None),
+     "(\n    PL_option_t(:notify, OPT_ATOM), PL_option_t(:module, OPT_ATOM)\n)", "(\n    PL_option_t(:notify, OPT_TERM), PL_option_t(:module, OPT_ATOM)\n)", None),
     ("thread_update_options: module is a term (KILL r11)",
-     "(PL_option_t(:notify, OPT_ATOM), PL_option_t(:module, OPT_ATOM))", "(PL_option_t(:notify, OPT_ATOM), PL_option_t(:module, OPT_TERM))", None),
+     "(\n    PL_option_t(:notify, OPT_ATOM), PL_option_t(:module, OPT_ATOM)\n)", "(\n    PL_option_t(:notify, OPT_ATOM), PL_option_t(:module, OPT_TERM)\n)", None),
     # ---- thread_wait/2 (r10, r10b, r12) ----
     ("thread_wait/2: the module option is ignored (KILL r10)",
      "    if mname !== nothing\n        module_ = lookupModule(gd, mname::T)", "    if false\n        module_ = lookupModule(gd, mname::T)", None),
@@ -357,8 +357,8 @@ _ROWS = [
     ("thread_wait/2: the first test of the goal is not skipped (KILL r10)",
      "            twf.signalled = false\n            ign_filter = true\n", "            twf.signalled = false\n            ign_filter = false\n", None),
     ("thread_wait/2: the modified list is not made (KILL r10)",
-     "                        rc = (modified == 0 || unify_modified(gd, ld, modified)) &&\n",
-     "                        rc = true &&\n", None),
+     "                        rc =\n                            (modified == 0 || unify_modified(gd, ld, modified)) &&\n",
+     "                        rc =\n                            true &&\n", None),
     ("thread_wait/2: the goal is not run (KILL r10)",
      "                            callProlog(gd, ld, 0, A1, PL_Q_PASS_EXCEPTION)\n                        (rc ||",
      "                            true\n                        (rc ||", None),
@@ -495,8 +495,8 @@ _ROWS30 = [
      "    cdef.last_modified = def.last_modified                      # c.def = *def copies it\n",
      "", [A29, WRAP, TB5WRAP]),
     ("_wait_def_last_modified: the module's generation (KILL r05, r12d of thra26; the pre-THR-A29 behaviour)", "src/pl-thread.jl",
-     "_wait_def_last_modified(::PL_global_data{T}, def::definition{T}) where {T} = def.last_modified",
-     "_wait_def_last_modified(gd::PL_global_data{T}, def::definition{T}) where {T} = gd.modules[def.module_].last_modified", [A26, A29]),
+     "_wait_def_last_modified(::PL_global_data{T}, def::definition{T}) where {T} =\n    def.last_modified",
+     "_wait_def_last_modified(gd::PL_global_data{T}, def::definition{T}) where {T} =\n    gd.modules[def.module_].last_modified", [A26, A29]),
 ]
 
 MUTANTS += [M30(100 + i + 1, what, f, old, new, tg) for i, (what, f, old, new, tg) in enumerate(_ROWS30)]

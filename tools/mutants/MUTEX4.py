@@ -52,7 +52,13 @@ SYMS = (
 DBREF = "    initDBRef!(atoms)                          # initDBRef (setup:146): the clause blob type (D1)\n"
 TRIES0 = "    initTries!(atoms)                          # initTries (setup:149): the trie blob type (TAB1 TR1)\n"
 ZIP_CALL = "    initZip!(atoms)                            # initZip (setup:150): the zipper blob type (MUTEX4); makes the atom `zipper`, as PL_new_atom does\n"
-ZIP_SYM = "    setAtomSymbol!(syms, indexAtom(_blob_registration(atoms, zipper_blob).atom_name), mk_sym(T, :zipper))   # the symbol of the atom initZip made (as the built-ins')\n"
+ZIP_SYM = (
+    "    setAtomSymbol!(\n"
+    "        syms,\n"
+    "        indexAtom(_blob_registration(atoms, zipper_blob).atom_name),\n"
+    "        mk_sym(T, :zipper)\n"
+    "    )   # the symbol of the atom initZip made (as the built-ins')\n"
+)
 ZIP = ZIP_CALL + ZIP_SYM
 UNDO = "    initUndo!(atoms)                           # initUndo (setup:151): the undo blob type (TX1e)\n"
 WRAP = "    initWrap!(atoms)                           # initWrap (setup:152): the closure blob type (TAB1-min)\n"

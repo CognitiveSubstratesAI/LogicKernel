@@ -37,7 +37,11 @@ MQ = (
 )
 ZIP = (
     "    initZip!(atoms)                            # initZip (setup:150): the zipper blob type (MUTEX4); makes the atom `zipper`, as PL_new_atom does\n"
-    "    setAtomSymbol!(syms, indexAtom(_blob_registration(atoms, zipper_blob).atom_name), mk_sym(T, :zipper))   # the symbol of the atom initZip made (as the built-ins')\n"
+    "    setAtomSymbol!(\n"
+    "        syms,\n"
+    "        indexAtom(_blob_registration(atoms, zipper_blob).atom_name),\n"
+    "        mk_sym(T, :zipper)\n"
+    "    )   # the symbol of the atom initZip made (as the built-ins')\n"
 )
 SYMS = MQ + (
     "    syms = atom_symbols{T}()                   # (the atoms' symbols: filled as words are made)\n"

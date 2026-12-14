@@ -293,7 +293,7 @@ MUTANTS = [
     dict(id="A9-M102 _help_trace_text: a pair is printed as two single rows (KILL help testset)", file=TR, targets=TARGETS_A9,
          old="        if i + 1 <= n\n            print(\n", new="        if i + 1 < n\n            print(\n"),
     dict(id="A9-M103 _TRACE_COMMANDS: a comment differs (KILL help testset)", file=TR, targets=TARGETS_A9,
-         old='    ("C", "toggle show context"),', new='    ("C", "toggle show contexts"),'),
+         old='    ("C", "toggle show context")\n)', new='    ("C", "toggle show contexts")\n)'),
     dict(id="A9-M104 _TRACE_COMMANDS: a key differs (KILL help testset)", file=TR, targets=TARGETS_A9,
          old='    ("[level] S", "save goal [at level]"),', new='    ("[level] s", "save goal [at level]"),'),
     dict(id="A9-M105 _HELP_INTERRUPT_TEXT: the last line differs (KILL help testset)", file=TR, targets=TARGETS_A9,

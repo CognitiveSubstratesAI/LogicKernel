@@ -161,7 +161,7 @@ MUTANTS = [
          new='            return PL_domain_error(ld, "thread_properties", A2) ? FTRUE : FFALSE\n'),
     dict(id="TR1-S3 set_thread/2: alias(Name) aliases no thread (EXPECTED SURVIVOR: no row succeeds in aliasing, state.md d)",
          file=PT, targets=T1,
-         old="                return aliasThread!(ld, PL_thread_self(ld), mk_sym(T, :thread), alias::T) ?\n                       FTRUE : FFALSE\n",
+         old="                return if aliasThread!(ld, PL_thread_self(ld), mk_sym(T, :thread), alias::T)\n                    FTRUE\n                else\n                    FFALSE\n                end\n",
          new="                return FTRUE\n"),
     # TR1-S4 RETIRED (THREAD6): update_debug_mode_from_class on this branch has no `notify` argument (debugmode of the engine `tld` is called as `debugmode(ld, ...)`): no code to mutate.
     # ---- thread_setconcurrency/2
@@ -171,8 +171,8 @@ MUTANTS = [
          new="        if PL_compare(ld, PL__t0, PL__t0 + 1) == 0\n            v = PL_get_integer_ex(ld, PL__t0 + 1)\n"),
     dict(id="TR1-M32 thread_setconcurrency/2: a failing pthread_setconcurrency is not an error (KILL r07 -1 -> system_error)",
          file=PT, targets=T1,
-         old="                if rc != 0\n                    return PL_error(\n                        ld, \"\", 0, MSG_ERRNO, ERR_SYSCALL,",
-         new="                if rc == 12345\n                    return PL_error(\n                        ld, \"\", 0, MSG_ERRNO, ERR_SYSCALL,"),
+         old="                if rc != 0\n                    return if PL_error(\n                        ld, \"\", 0, MSG_ERRNO, ERR_SYSCALL,",
+         new="                if rc == 12345\n                    return if PL_error(\n                        ld, \"\", 0, MSG_ERRNO, ERR_SYSCALL,"),
     dict(id="TR1-M33 thread_setconcurrency/2: fails at the end (upstream's `succeed` is outside the `if`) (KILL r07 Old that does not unify)",
          file=PT, targets=T1,
          old="    return FTRUE                                    # succeed",
