@@ -7087,8 +7087,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.FLAG64, Tuple{Int}, true), (LK.tagex, Tuple{UInt64}, true),
     (LK.isFunctor, Tuple{UInt64}, true), (LK.MK_ATOM, Tuple{UInt64}, true),
     (LK.MK_FUNCTOR, Tuple{UInt64, UInt64}, true), (LK.codeTable, Tuple{UInt64}, true),
-    (LK.mergeSeq, Tuple{UInt64, UInt64, Int, UInt64}, true),
-    (LK.mergeStep, Tuple{UInt64}, true),
     (LK.initVMIMerge, Tuple{UInt64}, true),
     (LK.functor_operand, Tuple{UInt64, Int, UInt64}, false),
     (LK.functor_operand_word, Tuple{UInt64}, true),

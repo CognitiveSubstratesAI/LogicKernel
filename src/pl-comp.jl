@@ -95,21 +95,6 @@ struct vmi_merge
     merge_av::code          # Argument vector — upstream's `merge_av[1]`
 end
 
-# PORT: pl-comp.c mergeSeq
-# DIVERGES: the call returns the entry; upstream's `addMerge(c1, &m)` appends it to `merge_def[c1]`, which `initVMIMerge` below builds
-# as a tuple (so `c1` is not an argument here). One argument at most (`merge_av[1]`), given as `av` (`code(0)` for none).
-"The entry `mergeSeq(c1, c2, op, ac, ...)` (pl-comp.c) adds for `c1`: `c2` after it is replaced by `op` with `ac` arguments `av`."
-function mergeSeq(c2::code, op::code, ac::Int, av::code)::vmi_merge
-    return vmi_merge(c2, VMI_REPLACE, op, ac, av)           # m.code = c2; m.how = VMI_REPLACE; m.merge_op = op; m.merge_ac = ac; m.merge_av[i] = va_arg(args, code)
-end
-
-# PORT: pl-comp.c mergeStep
-# DIVERGES: the call returns the entry; upstream's `addMerge(c1, &m)` appends it to `merge_def[c1]` (see `mergeSeq`), so `c1` is not an argument here.
-"The entry `mergeStep(c1, c2)` (pl-comp.c) adds for `c1`: `c2` after it steps `c1`'s argument."
-function mergeStep(c2::code)::vmi_merge
-    return vmi_merge(c2, VMI_STEP_ARGUMENT, code(0), 0, code(0))    # memset(&m, 0, sizeof(m)); m.code = c2; m.how = VMI_STEP_ARGUMENT
-end
-
 # PORT: pl-comp.c initVMIMerge
 # DIVERGES: a constant table read through a function instead of `merge_def[]` filled at start-up
 # (no module-level mutable state); each instruction's entries in upstream's order (pl-comp.c:1876-1888).
@@ -121,21 +106,21 @@ The merges of instruction `c1` with the instruction that follows it (pl-comp.c `
 function initVMIMerge(c1::code)::Union{Nothing, NTuple{6, vmi_merge}}
     if c1 == H_VOID_N
         return (
-            mergeStep(H_VOID),                                  # mergeStep(H_VOID_N, H_VOID)
-            mergeSeq(I_ENTER, I_ENTER, 0, code(0)),
-            mergeSeq(I_EXITFACT, I_EXITFACT, 0, code(0)),
-            mergeSeq(I_SSU_COMMIT, I_SSU_COMMIT, 0, code(0)),  # (SSU1, pl-comp.c:1884)
-            mergeSeq(I_SSU_CHOICE, I_SSU_CHOICE, 0, code(0)),  # (SSU1, pl-comp.c:1886)
-            mergeSeq(H_POP, H_POP, 0, code(0))
+            vmi_merge(H_VOID, VMI_STEP_ARGUMENT, code(0), 0, code(0)),  # mergeStep(H_VOID_N, H_VOID)
+            vmi_merge(I_ENTER, VMI_REPLACE, I_ENTER, 0, code(0)),
+            vmi_merge(I_EXITFACT, VMI_REPLACE, I_EXITFACT, 0, code(0)),
+            vmi_merge(I_SSU_COMMIT, VMI_REPLACE, I_SSU_COMMIT, 0, code(0)),  # (SSU1, pl-comp.c:1884)
+            vmi_merge(I_SSU_CHOICE, VMI_REPLACE, I_SSU_CHOICE, 0, code(0)),  # (SSU1, pl-comp.c:1886)
+            vmi_merge(H_POP, VMI_REPLACE, H_POP, 0, code(0))
         )
     elseif c1 == H_VOID
         return (
-            mergeSeq(H_VOID, H_VOID_N, 1, code(2)),             # mergeSeq(H_VOID, H_VOID, H_VOID_N, 1, 2)
-            mergeSeq(I_ENTER, I_ENTER, 0, code(0)),
-            mergeSeq(I_EXITFACT, I_EXITFACT, 0, code(0)),
-            mergeSeq(I_SSU_COMMIT, I_SSU_COMMIT, 0, code(0)),  # (SSU1, pl-comp.c:1883)
-            mergeSeq(I_SSU_CHOICE, I_SSU_CHOICE, 0, code(0)),  # (SSU1, pl-comp.c:1885)
-            mergeSeq(H_POP, H_POP, 0, code(0))
+            vmi_merge(H_VOID, VMI_REPLACE, H_VOID_N, 1, code(2)),     # mergeSeq(H_VOID, H_VOID, H_VOID_N, 1, 2)
+            vmi_merge(I_ENTER, VMI_REPLACE, I_ENTER, 0, code(0)),
+            vmi_merge(I_EXITFACT, VMI_REPLACE, I_EXITFACT, 0, code(0)),
+            vmi_merge(I_SSU_COMMIT, VMI_REPLACE, I_SSU_COMMIT, 0, code(0)),  # (SSU1, pl-comp.c:1883)
+            vmi_merge(I_SSU_CHOICE, VMI_REPLACE, I_SSU_CHOICE, 0, code(0)),  # (SSU1, pl-comp.c:1885)
+            vmi_merge(H_POP, VMI_REPLACE, H_POP, 0, code(0))
         )
     end
     return nothing
