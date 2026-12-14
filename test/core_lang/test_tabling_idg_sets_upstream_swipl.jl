@@ -611,6 +611,19 @@ function _tt_ask(gd, ld, pred::String)::String
     return pred * join(" " .* sols)
 end
 
+"""
+The driver's line for a THREAD-BOUND row, with a deadline: since the kernel runs threads, a row whose thread ends in an error (a private builtin the
+kernel leaves undefined) leaves its parent in `thread_get_message` for ever, as upstream's would if the child never sent. The row runs on its own task;
+past `secs` seconds its line is `<pred> timeout(<secs>)`, a line that differs from the pin (the thread-bound testset records it as @test_broken)
+and the task is left parked (the row's kernel is discarded).
+"""
+function _tt_ask_deadline(gd, ld, pred::String, secs::Float64)::String
+    t = Threads.@spawn _tt_ask(gd, ld, pred)
+    timedwait(() -> istaskdone(t), secs) === :ok ||
+        return pred * " timeout(" * string(Int(secs)) * ")"
+    return fetch(t)::String
+end
+
 "The part of a driver line after `t_<id> c[...]/1(`: the answer, as `_TT_UPSTREAM` holds it."
 function _tt_answer(line::String)::String
     k = findfirst("/1(", line)::UnitRange{Int}
@@ -637,7 +650,14 @@ _tt_corrupt(s::String) = s[1:(end - 2)] * (s[end - 1] == '0' ? "1" : "0") * s[en
         isempty(kl) && (st = s)
         @test s == "ok"
         isempty(kl) && push!(kl, s)
-        push!(kl, _tt_ask(gd, ld, "t_$id"))
+        push!(
+            kl,
+            if id in _TT_THREAD_IDS
+                _tt_ask_deadline(gd, ld, "t_$id", 30.0)
+            else
+                _tt_ask(gd, ld, "t_$id")
+            end
+        )
     end
     _TT_KL[] = kl
     @test st == "ok"
