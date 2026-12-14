@@ -133,8 +133,8 @@ function _run_lost(gd, ld, goal::_R)::Bool
 end
 
 _ended(info)::Bool =
-    timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
-    !istaskfailed(info.tid::Task)
+    timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok &&
+    !istaskfailed(info.task::Task)
 
 # create a thread running `goal` with `alias`; its record
 function _spawn(gd, ld, goal::_R, alias::String)

@@ -104,8 +104,8 @@ function _run(gd, ld, goal::_R)::Bool
 end
 
 _ended(info)::Bool =
-    timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
-    !istaskfailed(info.tid::Task)
+    timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok &&
+    !istaskfailed(info.task::Task)
 
 @testset "THR-T10 r01: thread_signal/2 to the calling thread queues the goal, the handler runs it in order (pl-thread.c:3644-3731, 3944-4012)" begin
     gd, ld = _gd_ld()
