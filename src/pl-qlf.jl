@@ -1556,7 +1556,7 @@ end
 
 # PORT: pl-qlf.c qlfGetUInt32
 # (pl-qlf.c:639-666)
-# DIVERGES: a seventh group (corrupt input; the C shifts by 35, undefined) shifts out to 0; at the end of the file `Qgetc` answers
+# DIVERGES: a seventh group (damaged input; the C shifts by 35, undefined) shifts out to 0; at the end of the file `Qgetc` answers
 # -1, which the C's `unsigned int c` reads as 0xffffffff (`c & 0x80` set, the value 0x7f): the same here (`-1 % UInt32`).
 "Read an unsigned varint from `fd`: 7 bits a byte, low group first, 0x80 on the last byte (pl-qlf.c)."
 function qlfGetUInt32(fd::IOSTREAM)::UInt32
@@ -1659,7 +1659,7 @@ end
 # PORT: pl-qlf.c open_qlf_file
 # (pl-qlf.c:3498-3530)
 # DIVERGES: returns the stream, or `nothing` after raising the file error (upstream: a Bool and `*sp`); an IRI
-# (`file_name_is_iri`) calls `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`, which is NOT PORTED (LB4: init.pl's `$iri`
+# (`file_name_is_iri`) calls `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`, which has no code yet (LB4: init.pl's `$iri`
 # hook) and raises `NotPortedError`.
 "Open the QLF file `file` for reading in binary, without position recording (pl-qlf.c)."
 function open_qlf_file(ld::PL_local_data{T}, file::String)::Union{Nothing, IOSTREAM} where {T}
