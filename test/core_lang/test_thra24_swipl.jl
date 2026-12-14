@@ -70,7 +70,7 @@ function _formal(ld)::Union{Nothing, Vector{String}}
 end
 
 # an engine that is an interactor: `is_engine` BEFORE the handle (the handle then has its mutex), the flag set; the calling task keeps its slot
-function _interactor!(gd, ld, attr = nothing)
+function _interactor!(gd, ld, attr=nothing)
     e = LK.PL_create_engine(ld, attr)
     info = e.thread_info
     info.is_engine = true
@@ -137,8 +137,9 @@ end
         @test ts.thread_max == 8                                    # the id 4 doubled the count
         LK.TLD_set_LD(nothing)
         # the attributes
-        e5 = LK.PL_create_engine(ld, LK.PL_thread_attr(alias = "eng"))
-        @test e5.thread_info.alias !== nothing && LK.sym_key(e5.thread_info.alias) == _key(:eng)
+        e5 = LK.PL_create_engine(ld, LK.PL_thread_attr(alias="eng"))
+        @test e5.thread_info.alias !== nothing &&
+            LK.sym_key(e5.thread_info.alias) == _key(:eng)
         @test ts.thread_table[_key(:eng)] == e5.thread_info.pl_tid
         @test LK.GLOBAL_LD() === nothing
         # no engine can be made: nothing, and no record
@@ -234,7 +235,7 @@ end
     _clean() do
         gd, ld = _gd_ld()
         ts = gd.thread
-        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias = "eng"))
+        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng"))
         # by its blob
         t = _ref_blob(ld, h.symbol)
         @test LK.get_interactor(gd, ld, t, true) === h
@@ -300,7 +301,7 @@ end
     _clean() do
         gd, ld = _gd_ld()
         ts = gd.thread
-        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias = "eng"))
+        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng"))
         tid = info.pl_tid
         LK.activate_interactor(h)
         @test info.open_count == 1 && LK.GLOBAL_LD() === e
@@ -328,7 +329,7 @@ end
     _clean() do
         gd, ld = _gd_ld()
         ts = gd.thread
-        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias = "eng"))
+        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng"))
         tid = info.pl_tid
         mx = h.interactor_mutex
         @test mx isa ReentrantLock
@@ -364,7 +365,7 @@ end
         unlock(mx3)
         @test ts.engines_finished == 3
         # after done_interactor!: the engine is gone already, nothing is counted again, DONE is cleared, the alias is removed
-        e4, info4, h4 = _interactor!(gd, ld, LK.PL_thread_attr(alias = "eng4"))
+        e4, info4, h4 = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng4"))
         LK.activate_interactor(h4)
         LK.done_interactor!(gd, h4)
         @test ts.engines_finished == 4 && haskey(ts.thread_table, _key(:eng4))
@@ -380,7 +381,7 @@ end
     _clean() do
         gd, ld = _gd_ld()
         ts = gd.thread
-        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias = "eng"))
+        e, info, h = _interactor!(gd, ld, LK.PL_thread_attr(alias="eng"))
         # a handle without an alias: nothing
         @test LK._unalias_handle!(gd, h) === nothing
         @test h.alias === nothing && haskey(ts.thread_table, _key(:eng))

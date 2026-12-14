@@ -741,7 +741,11 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
     initDBRef!(atoms)                          # initDBRef (setup:146): the clause blob type (D1)
     initTries!(atoms)                          # initTries (setup:149): the trie blob type (TAB1 TR1)
     initZip!(atoms)                            # initZip (setup:150): the zipper blob type (MUTEX4); makes the atom `zipper`, as PL_new_atom does
-    setAtomSymbol!(syms, indexAtom(_blob_registration(atoms, zipper_blob).atom_name), mk_sym(T, :zipper))   # the symbol of the atom initZip made (as the built-ins')
+    setAtomSymbol!(
+        syms,
+        indexAtom(_blob_registration(atoms, zipper_blob).atom_name),
+        mk_sym(T, :zipper)
+    )   # the symbol of the atom initZip made (as the built-ins')
     initUndo!(atoms)                           # initUndo (setup:151): the undo blob type (TX1e)
     initWrap!(atoms)                           # initWrap (setup:152): the closure blob type (TAB1-min)
     dexpr = first(lookupBlob(atoms, Vector{UInt8}(codeunits("\$expr")), 5, reserved_symbol))

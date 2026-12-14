@@ -115,8 +115,15 @@ const _IST = LK.pl_is_thread1_va
 
 # the thread of an answer and the name of its property, as texts
 _th(r) =
-    lk_eq(r[1], _a(:main)) ? "main" :
-    lk_eq(r[1], _a(:w7)) ? "w7" : lk_eq(r[1], _i(4)) ? "4" : "?"
+    if lk_eq(r[1], _a(:main))
+        "main"
+    elseif lk_eq(r[1], _a(:w7))
+        "w7"
+    elseif lk_eq(r[1], _i(4))
+        "4"
+    else
+        "?"
+    end
 _pn(r) = LK.sym_text(LK.child(r[2], 1))
 
 @testset "THR-A3 r01: is_alive (pl-thread.c:3634-3643)" begin
@@ -424,8 +431,10 @@ end
     for tid in (1, 2, 17), et in (0, 1), ep in (0, 1), p in 1:11
         @test LK._tpdec(LK._tpenc(tid, et, ep, p)) == (tid, et, ep, p)
     end
-    @test length(unique(LK._tpenc(t, e, q, p) for t in 1:3, e in 0:1, q in 0:1, p in 1:11)) ==
-          3 * 2 * 2 * 11
+    @test length(
+        unique(LK._tpenc(t, e, q, p) for t in 1:3, e in 0:1, q in 0:1, p in 1:11)
+    ) ==
+        3 * 2 * 2 * 11
     gd, ld = _gd_ld()
     ts = gd.thread
     # one thread
@@ -467,7 +476,7 @@ end
     res = _all(ld, _TP, _a(:main), _v())
     @test [_pn(r) for r in res] ==
         ["id", "alias", "status", "detached", "debug", "debug_mode", "engine",
-         "system_thread_id"]
+        "system_thread_id"]
     @test all(r -> lk_eq(r[1], _a(:main)), res)
     @test lk_eq(res[1][2], _c(:id, _i(1))) && lk_eq(res[2][2], _c(:alias, _a(:main)))
     @test lk_eq(res[3][2], _c(:status, _a(:running)))
@@ -739,7 +748,7 @@ end
         (_v(), _c(:class, _a(:a)), ["instantiation_error"]),
         (_f(1.5), _c(:class, _a(:a)), ["type_error", "thread", "<other>"]),
         (_a(:self), _c(:debug_mode, _a(:foo)), ["type_error", "bool", "foo"]),
-        (_a(:self), _c(:debug_mode, _v()), ["instantiation_error"]),
+        (_a(:self), _c(:debug_mode, _v()), ["instantiation_error"])
     )
         ok, _ = sd(th, prop)
         @test !ok && _formal(ld) == want
@@ -772,7 +781,7 @@ end
         (_i(1), _TRUE, ["type_error", "atom", "<other>"]),
         (_v(), _TRUE, ["instantiation_error"]),
         (_a(:foo), _v(), ["instantiation_error"]),
-        (_a(:foo), _a(:bar), ["type_error", "bool", "bar"]),
+        (_a(:foo), _a(:bar), ["type_error", "bool", "bar"])
     )
         ok, _ = dtc(c, b)
         @test !ok && _formal(ld) == want

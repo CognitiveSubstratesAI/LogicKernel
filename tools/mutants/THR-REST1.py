@@ -217,6 +217,6 @@ MUTANTS = [
          new="                if sig == -1\n"),
     dict(id="TR1-M45 \\$thread_sigwait/1: succeeds whatever A1 holds (KILL r09 non-unifying argument)",
          file=PT, targets=T1,
-         old="    sig >= 0 && return PL_unify_atom(ld, A1, mk_sym(T, Symbol(signal_name(sig)))) ? FTRUE : FFALSE\n",
-         new="    sig >= 0 && return (PL_unify_atom(ld, A1, mk_sym(T, Symbol(signal_name(sig)))); FTRUE)\n"),
+         old="    sig >= 0 &&\n        return PL_unify_atom(ld, A1, mk_sym(T, Symbol(signal_name(sig)))) ? FTRUE : FFALSE\n    ",
+         new="    sig >= 0 &&\n        return (PL_unify_atom(ld, A1, mk_sym(T, Symbol(signal_name(sig)))); FTRUE)\n    "),
 ]

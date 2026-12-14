@@ -486,7 +486,8 @@ struct PL_blob_t
 end
 
 "A blob type of `flags` and `name` with no hooks (the C initialiser's `NULL` slots)."
-PL_blob_t(flags::UInt32, name::String) = PL_blob_t(flags, name, nothing, nothing, nothing, nothing)
+PL_blob_t(flags::UInt32, name::String) =
+    PL_blob_t(flags, name, nothing, nothing, nothing, nothing)
 
 # PORT: SWI-Prolog.h PL_FILE_ABSOLUTE
 "`PL_get_file_name` flag: return the absolute path (SWI-Prolog.h)."

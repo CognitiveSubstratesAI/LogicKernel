@@ -47,7 +47,8 @@ end
     @test LK.TH_IS_INTERACTOR == UInt32(1)
     @test LK.TH_INTERACTOR_NOMORE == UInt32(2)
     @test LK.TH_INTERACTOR_DONE == UInt32(4)
-    @test LK.TH_IS_INTERACTOR isa UInt32 && LK.TH_INTERACTOR_NOMORE isa UInt32 && LK.TH_INTERACTOR_DONE isa UInt32
+    @test LK.TH_IS_INTERACTOR isa UInt32 && LK.TH_INTERACTOR_NOMORE isa UInt32 &&
+        LK.TH_INTERACTOR_DONE isa UInt32
     @test LK.thread_blob.name == "thread"                       # PL_BLOB_UNIQUE, "thread"
     @test LK.thread_blob.flags == LK.PL_BLOB_UNIQUE
     # the payload: the handle's number, 8 bytes, little-endian
@@ -118,7 +119,9 @@ end
     # freeing again, or freeing a handle that is not in its slot, changes nothing
     LK._free_thread_handle!(gd, h2)
     @test ts.handles[2] === h3
-    stray = LK.thread_handle{_P}(nothing, nothing, nothing, 0, UInt32(0), 2, 0, 0, nothing, nothing, nothing, nothing)
+    stray = LK.thread_handle{_P}(
+        nothing, nothing, nothing, 0, UInt32(0), 2, 0, 0, nothing, nothing, nothing, nothing
+    )
     LK._free_thread_handle!(gd, stray)
     @test ts.handles[2] === h3
 end
@@ -259,13 +262,17 @@ end
     ia.has_tid = true
     ha = LK.create_thread_handle(gd, ia)
     ha.flags |= LK.TH_IS_INTERACTOR
-    @test LK.discard_thread(gd, ha, (h, gc, unlock) -> push!(calls, (h, gc, unlock))) === nothing
-    @test length(calls) == 1 && calls[1][1] === ha && calls[1][2] === true && calls[1][3] === false
+    @test LK.discard_thread(gd, ha, (h, gc, unlock) -> push!(calls, (h, gc, unlock))) ===
+        nothing
+    @test length(calls) == 1 && calls[1][1] === ha && calls[1][2] === true &&
+        calls[1][3] === false
     @test !ia.detached && ts.infos[ia.pl_tid] === ia && ia.status == LK.PL_THREAD_RUNNING
     # the default destroy_interactor raises: the engines work supplies it
     @test_throws ErrorException LK.discard_thread(gd, ha)
     # a handle without a record is left alone
-    hn = LK.thread_handle{_P}(nothing, nothing, nothing, 0, UInt32(0), 0, 0, 0, nothing, nothing, nothing, nothing)
+    hn = LK.thread_handle{_P}(
+        nothing, nothing, nothing, 0, UInt32(0), 0, 0, 0, nothing, nothing, nothing, nothing
+    )
     @test LK.discard_thread(gd, hn) === nothing
     # an alive thread with a thread id: pthread_detach, the record stays
     ib = LK.alloc_thread(gd)
@@ -275,7 +282,8 @@ end
     @test !ib.detached
     @test LK.discard_thread(gd, hb) === nothing
     @test ib.detached
-    @test ts.infos[ib.pl_tid] === ib && ib.status == LK.PL_THREAD_RUNNING && ib.joining_by == 0
+    @test ts.infos[ib.pl_tid] === ib && ib.status == LK.PL_THREAD_RUNNING &&
+        ib.joining_by == 0
     # a CREATED thread is alive too
     ic = LK.alloc_thread(gd)
     ic.status = LK.PL_THREAD_CREATED
@@ -305,7 +313,7 @@ end
     ig = _dead_info!(gd)
     ig.joining_by = 5
     not_waited = Ref(false)
-    ig.task = @async (sleep(0.05); not_waited[] = true)
+    ig.task = @async (sleep(0.05); not_waited[]=true)
     LK.discard_thread(gd, LK.create_thread_handle(gd, ig))
     @test ig.joining_by == 5
     @test !not_waited[]                                         # a thread someone else joins is not waited for here
@@ -313,7 +321,7 @@ end
     # a task that ends later is waited for (pthread_join)
     ih = _dead_info!(gd)
     done = Ref(false)
-    ih.task = @async (sleep(0.02); done[] = true)
+    ih.task = @async (sleep(0.02); done[]=true)
     LK.discard_thread(gd, LK.create_thread_handle(gd, ih))
     @test done[]
     @test istaskdone(ih.task::Task) && ih.joining_by == -1
@@ -322,7 +330,14 @@ end
     ii = _dead_info!(gd)
     t = Task(() -> error("thra23 failed task"))
     schedule(t)
-    @test (try; wait(t); false; catch err; err isa TaskFailedException; end)
+    @test (
+        try
+            wait(t)
+            false
+        catch err
+            err isa TaskFailedException
+        end
+    )
     ii.task = t
     @test LK.discard_thread(gd, LK.create_thread_handle(gd, ii)) === nothing
     @test ii.joining_by == -1 && ii.status == LK.PL_THREAD_UNUSED
@@ -330,10 +345,11 @@ end
     ij = _dead_info!(gd)
     ij.thread_data = LK.PL_local_data{_P}(gd)
     cleared = Ref(false)
-    @async (sleep(0.02); cleared[] = true; ij.thread_data = nothing)
+    @async (sleep(0.02); cleared[]=true; ij.thread_data=nothing)
     LK.discard_thread(gd, LK.create_thread_handle(gd, ij))
     @test cleared[]
-    @test ij.thread_data === nothing && ij.status == LK.PL_THREAD_UNUSED && ts.infos[ij.pl_tid] === nothing
+    @test ij.thread_data === nothing && ij.status == LK.PL_THREAD_UNUSED &&
+        ts.infos[ij.pl_tid] === nothing
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
 
@@ -351,7 +367,8 @@ end
     for h in hs
         LK.release_thread_handle(gd, h.symbol)
     end
-    @test ts.gced_threads === hs[3] && hs[3].next_free === hs[2] && hs[2].next_free === hs[1]
+    @test ts.gced_threads === hs[3] && hs[3].next_free === hs[2] &&
+        hs[2].next_free === hs[1]
     @test LK.thread_gc_loop(gd) === nothing
     @test ts.gced_threads === nothing
     @test !ts.thread_gc_running
@@ -367,7 +384,8 @@ end
     LK.release_thread_handle(gd, h2.symbol)
     seen = Any[]
     LK.thread_gc_loop(gd, (h, gc, unlock) -> push!(seen, (h, gc, unlock)))
-    @test length(seen) == 1 && seen[1][1] === h1 && seen[1][2] === true && seen[1][3] === false
+    @test length(seen) == 1 && seen[1][1] === h1 && seen[1][2] === true &&
+        seen[1][3] === false
     @test i2.status == LK.PL_THREAD_UNUSED
     @test ts.handles[h1.serial] === nothing && ts.handles[h2.serial] === nothing
     @test !ts.thread_gc_running

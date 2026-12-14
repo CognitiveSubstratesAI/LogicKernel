@@ -58,8 +58,8 @@ _a(name::Symbol) = _sym(name)
 _i(n::Int) = lk_gnd(_P, n)
 _f(x::Float64) = lk_gnd(_P, x)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
-_l(xs::_P...; tail::_P = LK.mk_nil(_P)) =
-    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init = tail)
+_l(xs::_P...; tail::_P=LK.mk_nil(_P)) =
+    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init=tail)
 _nil() = LK.mk_nil(_P)
 _pi(name::Symbol, arity::Int) = _c(:/, _a(name), _i(arity))        # Name/Arity
 _colon(m::Symbol, x::_P) = LK.mk_expr(_P, _P[_sym(Symbol(":")), _a(m), x])
@@ -125,7 +125,7 @@ const _SEND2 = LK.pl_thread_send_message2_va
 function _idle(ld, m)
     twf = ld.thread_waiting_for
     return twf !== nothing && twf.registered === nothing && isempty(twf.channels) &&
-        twf.updating === nothing && m.wait !== nothing && !islocked(m.wait.mutex)
+           twf.updating === nothing && m.wait !== nothing && !islocked(m.wait.mutex)
 end
 
 # a waiter: thread_wait(goal, opts) on the engine `ld2`, in a task of its own; the task answers (true or false, the options after the call, no exception pending)
@@ -138,8 +138,9 @@ function _spawn_wait(ld2, goal::_P, opts::_P)
 end
 
 # has the waiter on `ld2` registered in its area? (it holds the area's lock from then on until it is inside `wait`)
-_registered(ld2) = (twf = ld2.thread_waiting_for; twf !== nothing && twf.registered !== nothing)
-_await_registered(ld2) = timedwait(() -> _registered(ld2), 10.0; pollint = 0.01) === :ok
+_registered(ld2) =
+    (twf=ld2.thread_waiting_for; twf !== nothing && twf.registered !== nothing)
+_await_registered(ld2) = timedwait(() -> _registered(ld2), 10.0; pollint=0.01) === :ok
 
 @testset "THR-A26 r01 new_wait_area, free_wait_area, ensure_wait_area_module, ensure_waiting_for, free_thread_wait (pl-thread.c:6224-6283)" begin
     gd, ld = _gd_ld()
@@ -155,7 +156,8 @@ _await_registered(ld2) = timedwait(() -> _registered(ld2), 10.0; pollint = 0.01)
     @test LK.ensure_wait_area_module(gd, m) && m.wait === wa1                    # made once
     m2 = LK.lookupModule(gd, _sym(:thra26m))
     @test m2 !== m && m2.wait === nothing                                        # each module has its own
-    @test LK.ensure_wait_area_module(gd, m2) && m2.wait isa LK.thread_wait_area && m2.wait !== wa1
+    @test LK.ensure_wait_area_module(gd, m2) && m2.wait isa LK.thread_wait_area &&
+        m2.wait !== wa1
     # the thread's record
     @test ld.thread_waiting_for === nothing
     @test LK.ensure_waiting_for(ld)
@@ -239,11 +241,13 @@ end
     @test (m2.flags & LK.M_WAITED_FOR) != 0
     @test (m.flags & LK.M_WAITED_FOR) == 0
     @test length(chs) == 2
-    @test chs[2].type == LK.TWF_MODULE && chs[2].obj === m2 && chs[2].generation == LK.gen_t(9) && !chs[2].signalled
+    @test chs[2].type == LK.TWF_MODULE && chs[2].obj === m2 &&
+        chs[2].generation == LK.gen_t(9) && !chs[2].signalled
 end
 
 # a procedure's definition in the module `m`
-_def(gd, name::Symbol, arity::Int, m) = LK.lookupBodyProcedure(gd, _sym(name), arity, m).definition
+_def(gd, name::Symbol, arity::Int, m) =
+    LK.lookupBodyProcedure(gd, _sym(name), arity, m).definition
 
 @testset "THR-A26 r04 thread_wait_preds: flags, P_WAITED_FOR and the errors (pl-thread.c:6360-6399; swipl w05, w08, w14, w15, w24, w26, w30, w32)" begin
     gd, ld = _gd_ld()
@@ -255,7 +259,8 @@ _def(gd, name::Symbol, arity::Int, m) = LK.lookupBodyProcedure(gd, _sym(name), a
     @test LK.thread_wait_preds(gd, ld, m, _ref(ld, preds))
     @test _noexc(ld) && length(chs) == 3
     @test all(c -> c.type == LK.TWF_PREDICATE && !c.signalled, chs)
-    @test [c.flags for c in chs] == [LK.TWF_ASSERT | LK.TWF_RETRACT, LK.TWF_ASSERT, LK.TWF_RETRACT]
+    @test [c.flags for c in chs] ==
+        [LK.TWF_ASSERT | LK.TWF_RETRACT, LK.TWF_ASSERT, LK.TWF_RETRACT]
     defs = [_def(gd, :thra26_p, 1, m), _def(gd, :thra26_q, 2, m), _def(gd, :thra26_r, 0, m)]
     @test all(i -> chs[i].obj === defs[i], 1:3)
     @test all(d -> (d.flags & LK.P_WAITED_FOR) != 0, defs)
@@ -263,15 +268,20 @@ _def(gd, name::Symbol, arity::Int, m) = LK.lookupBodyProcedure(gd, _sym(name), a
     # `[]` and `[+p/1]`: nothing, one channel (swipl w30, w32)
     empty!(chs)
     @test LK.thread_wait_preds(gd, ld, m, _ref(ld, _nil())) && isempty(chs) && _noexc(ld)
-    @test LK.thread_wait_preds(gd, ld, m, _ref(ld, _l(_c(:+, _pi(:thra26_p, 1))))) && length(chs) == 1
+    @test LK.thread_wait_preds(gd, ld, m, _ref(ld, _l(_c(:+, _pi(:thra26_p, 1))))) &&
+        length(chs) == 1
     @test chs[1].flags == LK.TWF_ASSERT
-    @test LK.thread_wait_preds(gd, ld, m, _ref(ld, _l(_c(:+, _pi(:thra26_p, 1)), _c(:-, _pi(:thra26_p, 1))))) # swipl w25: true
-    @test length(chs) == 3 && chs[2].obj === chs[3].obj && chs[2].flags == LK.TWF_ASSERT && chs[3].flags == LK.TWF_RETRACT
+    @test LK.thread_wait_preds(
+        gd, ld, m, _ref(ld, _l(_c(:+, _pi(:thra26_p, 1)), _c(:-, _pi(:thra26_p, 1))))
+    ) # swipl w25: true
+    @test length(chs) == 3 && chs[2].obj === chs[3].obj && chs[2].flags == LK.TWF_ASSERT &&
+        chs[3].flags == LK.TWF_RETRACT
     # a predicate of another module: permission_error (swipl w08)
     empty!(chs)
     lp = _c(:/, _colon(:lists, _a(:append)), _i(3))                              # lists:append/3 is (lists:append)/3
     @test !LK.thread_wait_preds(gd, ld, m, _ref(ld, _l(lp)))
-    @test _formal(ld) == ["permission_error", "thread_wait", "external_procedure", "<other>"]
+    @test _formal(ld) ==
+        ["permission_error", "thread_wait", "external_procedure", "<other>"]
     @test isempty(chs)
     # a thread_local predicate: permission_error. HAND-WRITTEN from pl-thread.c:6384-6392: swipl 10.1.20 answers true (case w29), see the header.
     tl = _def(gd, :thra26_tl, 1, m)
@@ -284,7 +294,10 @@ _def(gd, name::Symbol, arity::Int, m) = LK.lookupBodyProcedure(gd, _sym(name), a
         (_i(1), ["type_error", "predicate_indicator", "<other>"]),               # w14
         (_c(:/, _a(:foo), _a(:a)), ["type_error", "integer", "a"]),              # w15
         (_a(:thra26_p), ["type_error", "predicate_indicator", "thra26_p"]),      # w24
-        (_c(:-, _c(:-, _pi(:thra26_p, 1))), ["type_error", "predicate_indicator", "<other>"]),   # w26
+        (
+            _c(:-, _c(:-, _pi(:thra26_p, 1))),
+            ["type_error", "predicate_indicator", "<other>"]
+        )   # w26
     )
         @test !LK.thread_wait_preds(gd, ld, m, _ref(ld, _l(bad)))
         @test _formal(ld) == want
@@ -303,7 +316,9 @@ end
     @test LK.unify_modified(gd, ld, t) && lk_eq(_ans(ld, t), _nil())             # a record without channels
     chs = ld.thread_waiting_for.channels
     LK.add_wait_for_module(ld, m)                                                # a module channel is never listed
-    @test LK.thread_wait_preds(gd, ld, m, _ref(ld, _l(_pi(:thra26_p, 1), _pi(:thra26_q, 2))))
+    @test LK.thread_wait_preds(
+        gd, ld, m, _ref(ld, _l(_pi(:thra26_p, 1), _pi(:thra26_q, 2)))
+    )
     @test length(chs) == 3
     t = _ref_var(ld)
     @test LK.unify_modified(gd, ld, t) && lk_eq(_ans(ld, t), _nil())             # nothing changed
@@ -346,7 +361,8 @@ function _waiting_engine(gd, m, chans...)
     LK.register_waiting(gd, m, e)
     return e
 end
-_chan(type, obj, flags = UInt32(0)) = LK.thread_wait_channel{_P}(type, false, UInt32(flags), LK.gen_t(0), obj)
+_chan(type, obj, flags=UInt32(0)) =
+    LK.thread_wait_channel{_P}(type, false, UInt32(flags), LK.gen_t(0), obj)
 
 @testset "THR-A26 r07 signal_waiting_thread (pl-thread.c:6552-6612)" begin
     gd, ld = _gd_ld()
@@ -358,8 +374,15 @@ _chan(type, obj, flags = UInt32(0)) = LK.thread_wait_channel{_P}(type, false, UI
     LK.ensure_waiting_for(e)
     twf = e.thread_waiting_for
     mk() = (empty!(twf.channels);
-        append!(twf.channels, [_chan(LK.TWF_DB, nothing), _chan(LK.TWF_MODULE, m), _chan(LK.TWF_PREDICATE, def, LK.TWF_ASSERT)]);
-        twf.signalled = false)
+        append!(
+            twf.channels,
+            [
+                _chan(LK.TWF_DB, nothing),
+                _chan(LK.TWF_MODULE, m),
+                _chan(LK.TWF_PREDICATE, def, LK.TWF_ASSERT)
+            ]
+        );
+        twf.signalled=false)
     sig() = [c.signalled for c in twf.channels]
     # a retract of the predicate hits the db channel and the module channel, not the assert-only predicate channel
     mk()
@@ -486,10 +509,20 @@ end
         tmo0 = _c(:timeout, _i(0))
         # a goal that is true: at once, with every option (swipl w01, w04, w05, w09 shape, w10, w23, w25)
         for opts in (
-            _nil(), _l(_c(:db, _a(:true))), _l(_a(:bad_option)), _l(tmo0), _l(_c(:retry_every, _f(0.5))),
-            _l(_c(:wait_preds, _l(_pi(:thra26_p, 1), _c(:+, _pi(:thra26_q, 2)), _c(:-, _pi(:thra26_r, 0))))),
+            _nil(), _l(_c(:db, _a(:true))), _l(_a(:bad_option)), _l(tmo0),
+            _l(_c(:retry_every, _f(0.5))),
+            _l(
+                _c(
+                    :wait_preds,
+                    _l(
+                        _pi(:thra26_p, 1),
+                        _c(:+, _pi(:thra26_q, 2)),
+                        _c(:-, _pi(:thra26_r, 0))
+                    )
+                )
+            ),
             _l(_c(:wait_preds, _l(_c(:+, _pi(:thra26_p, 1)), _c(:-, _pi(:thra26_p, 1))))),
-            _l(_c(:wait_preds, _nil())),
+            _l(_c(:wait_preds, _nil()))
         )
             ok, _ = _call(ld, _WAIT, _a(:true), opts)
             @test ok && _noexc(ld) && _idle(ld, m)
@@ -497,19 +530,37 @@ end
         # modified(M): [] when nothing changed (swipl w04, w05)
         ok, t0 = _call(ld, _WAIT, _a(:true), _l(_c(:modified, _v())))
         @test ok && lk_eq(_ans(ld, t0 + 1), _l(_c(:modified, _nil()))) && _idle(ld, m)
-        ok, t0 = _call(ld, _WAIT, _a(:true), _l(_c(:wait_preds, _l(_pi(:thra26_p, 1), _c(:+, _pi(:thra26_q, 2)))), _c(:modified, _v())))
-        @test ok && lk_eq(_ans(ld, t0 + 1), _l(_c(:wait_preds, _l(_pi(:thra26_p, 1), _c(:+, _pi(:thra26_q, 2)))), _c(:modified, _nil())))
+        ok, t0 = _call(
+            ld,
+            _WAIT,
+            _a(:true),
+            _l(
+                _c(:wait_preds, _l(_pi(:thra26_p, 1), _c(:+, _pi(:thra26_q, 2)))),
+                _c(:modified, _v())
+            )
+        )
+        @test ok && lk_eq(
+            _ans(ld, t0 + 1),
+            _l(
+                _c(:wait_preds, _l(_pi(:thra26_p, 1), _c(:+, _pi(:thra26_q, 2)))),
+                _c(:modified, _nil())
+            )
+        )
         @test (_def(gd, :thra26_p, 1, m).flags & LK.P_WAITED_FOR) != 0 && _idle(ld, m)
         # a goal that is false, with timeout(0): false, no exception (swipl w02)
         ok, _ = _call(ld, _WAIT, _a(:fail), _l(tmo0))
         @test !ok && _noexc(ld) && _idle(ld, m)
         # a deadline that the retry slice does not reach: false after the timeout (swipl w03, e03)
         t = time_ns()
-        ok, _ = _call(ld, _WAIT, _a(:fail), _l(_c(:timeout, _f(0.1)), _c(:retry_every, _f(0.05))))
+        ok, _ = _call(
+            ld, _WAIT, _a(:fail), _l(_c(:timeout, _f(0.1)), _c(:retry_every, _f(0.05)))
+        )
         el = (time_ns() - t) / 1.0e9
         @test !ok && _noexc(ld) && _idle(ld, m) && 0.09 <= el < 5.0
         t = time_ns()
-        ok, _ = _call(ld, _WAIT, _a(:fail), _l(_c(:timeout, _f(0.2)), _c(:retry_every, _f(30.0))))
+        ok, _ = _call(
+            ld, _WAIT, _a(:fail), _l(_c(:timeout, _f(0.2)), _c(:retry_every, _f(30.0)))
+        )
         el = (time_ns() - t) / 1.0e9
         @test !ok && _noexc(ld) && _idle(ld, m) && 0.19 <= el < 5.0               # the deadline cuts the 30 s slice
         # a negative timeout fails before the goal is run (swipl w21: false even for `true`)
@@ -520,7 +571,8 @@ end
         ok, _ = _call(ld, _WAIT, _a(:fail), _l(tmo0, _c(:module, _a(:thra26m))))
         @test !ok && _noexc(ld)
         m2 = LK.lookupModule(gd, _sym(:thra26m))
-        @test m2.wait isa LK.thread_wait_area && !islocked(m2.wait.mutex) && ld.thread_waiting_for.registered === nothing
+        @test m2.wait isa LK.thread_wait_area && !islocked(m2.wait.mutex) &&
+            ld.thread_waiting_for.registered === nothing
         # the option errors (swipl w06, w11, w12, w13, w19, w20, w22)
         for (opts, want) in (
             (_l(_c(:modified, _a(:foo))), ["uninstantiation_error", "foo"]),                  # w06
@@ -529,7 +581,7 @@ end
             (_l(_c(:module, _i(1))), ["type_error", "atom", "<other>"]),                      # w13
             (_a(:foo), ["type_error", "list", "foo"]),                                        # w19
             (_v(), ["instantiation_error"]),                                                  # w20
-            (_l(tmo0; tail = _v()), ["instantiation_error"]),                                 # w22
+            (_l(tmo0; tail=_v()), ["instantiation_error"])                                 # w22
         )
             ok, _ = _call(ld, _WAIT, _a(:true), opts)
             @test !ok && _formal(ld) == want
@@ -538,21 +590,35 @@ end
         for (bad, want) in (
             (_i(1), ["type_error", "predicate_indicator", "<other>"]),
             (_a(:thra26_p), ["type_error", "predicate_indicator", "thra26_p"]),
-            (_c(:-, _c(:-, _pi(:thra26_p, 1))), ["type_error", "predicate_indicator", "<other>"]),
+            (
+                _c(:-, _c(:-, _pi(:thra26_p, 1))),
+                ["type_error", "predicate_indicator", "<other>"]
+            )
         )
             ok, _ = _call(ld, _WAIT, _a(:true), _l(_c(:wait_preds, _l(bad))))
             @test !ok && _formal(ld) == want && _idle(ld, m)
         end
-        ok, _ = _call(ld, _WAIT, _a(:true), _l(_c(:wait_preds, _l(_c(:/, _colon(:lists, _a(:append)), _i(3))))))
-        @test !ok && _formal(ld) == ["permission_error", "thread_wait", "external_procedure", "<other>"] && _idle(ld, m)   # w08
+        ok, _ = _call(
+            ld,
+            _WAIT,
+            _a(:true),
+            _l(_c(:wait_preds, _l(_c(:/, _colon(:lists, _a(:append)), _i(3)))))
+        )
+        @test !ok &&
+            _formal(ld) ==
+            ["permission_error", "thread_wait", "external_procedure", "<other>"] &&
+            _idle(ld, m)   # w08
         # an exception of the goal ends the wait and is passed on (swipl g01), the thread stays idle
         q = _c(:thread_peek_message, _a(:thra26_nosuchq), _a(:x))
         ok, _ = _call(ld, _WAIT, q, _l(tmo0))
-        @test !ok && _formal(ld) == ["existence_error", "message_queue", "thra26_nosuchq"] && _idle(ld, m)
+        @test !ok &&
+            _formal(ld) == ["existence_error", "message_queue", "thra26_nosuchq"] &&
+            _idle(ld, m)
         # an undefined procedure as the goal (swipl w16): the same pending error kind; the exact term is the kernel's
         ok, _ = _call(ld, _WAIT, _a(:nosuch_thra26), _l(tmo0))
         f = _formal(ld)
-        @test !ok && f !== nothing && length(f) >= 2 && f[1:2] == ["existence_error", "procedure"] && _idle(ld, m)
+        @test !ok && f !== nothing && length(f) >= 2 &&
+            f[1:2] == ["existence_error", "procedure"] && _idle(ld, m)
         # an unbound goal (swipl w18)
         r = _try(() -> _call(ld, _WAIT, _v(), _l(tmo0)))
         @test r isa Tuple
@@ -591,7 +657,7 @@ end
         # finding of the faithful port (report it), the guard keeps the other rows of this testset alive.
         for (bad, want) in (
             (_a(:foo), ["type_error", "list", "foo"]),
-            (_l(_pi(:thra26_p, 1); tail = _v()), ["instantiation_error"]),
+            (_l(_pi(:thra26_p, 1); tail=_v()), ["instantiation_error"])
         )
             r = _try(() -> _call(ld, _WAIT, _a(:true), _l(_c(:wait_preds, bad))))
             @test r isa Tuple
@@ -609,7 +675,12 @@ end
 @testset "THR-A26 r11 thread_update/2 on one task (pl-thread.c:6663-6725; swipl u01-u11, u15, g02)" begin
     _run() do gd, ld
         m = LK.MODULE_user(gd)
-        for opts in (_nil(), _l(_c(:notify, _a(:signal))), _l(_c(:notify, _a(:broadcast))), _l(_c(:module, _a(:thra26m))))
+        for opts in (
+            _nil(),
+            _l(_c(:notify, _a(:signal))),
+            _l(_c(:notify, _a(:broadcast))),
+            _l(_c(:module, _a(:thra26m)))
+        )
             ok, _ = _call(ld, _UPDATE, _a(:true), opts)
             @test ok && _noexc(ld)
         end
@@ -617,7 +688,8 @@ end
         @test m.wait isa LK.thread_wait_area
         twf = ld.thread_waiting_for
         @test twf !== nothing && twf.updating === nothing && twf.registered === nothing
-        @test !islocked(m.wait.mutex) && !islocked(LK.lookupModule(gd, _sym(:thra26m)).wait.mutex)
+        @test !islocked(m.wait.mutex) &&
+            !islocked(LK.lookupModule(gd, _sym(:thra26m)).wait.mutex)
         ok, _ = _call(ld, _UPDATE, _a(:fail), _nil())                                          # u02
         @test !ok && _noexc(ld) && twf.updating === nothing && !islocked(m.wait.mutex)
         # the option errors
@@ -626,7 +698,7 @@ end
             (_l(_c(:notify, _i(1))), ["type_error", "atom", "<other>"]),                       # u07
             (_a(:foo), ["type_error", "list", "foo"]),                                         # u08
             (_v(), ["instantiation_error"]),                                                   # u09
-            (_l(_c(:module, _i(1))), ["type_error", "atom", "<other>"]),                       # u15
+            (_l(_c(:module, _i(1))), ["type_error", "atom", "<other>"])                       # u15
         )
             ok, _ = _call(ld, _UPDATE, _a(:true), opts)
             @test !ok && _formal(ld) == want
@@ -640,7 +712,8 @@ end
         r = _try(() -> _call(ld, _UPDATE, _v(), _nil()))
         @test r isa Tuple
         if r isa Tuple
-            @test !r[1] && _formal(ld) == ["instantiation_error"] && twf.updating === nothing && !islocked(m.wait.mutex)
+            @test !r[1] && _formal(ld) == ["instantiation_error"] &&
+                twf.updating === nothing && !islocked(m.wait.mutex)
         end
         # a successful update when nobody waits: the cell is gone again (the cell during the goal is checked on `updating` in r08/r09)
         ok, _ = _call(ld, _UPDATE, _a(:true), _nil())
@@ -648,7 +721,10 @@ end
     end
 end
 
-@testset "THR-A26 r12 a second engine waits, thread_update/2 of the first wakes it (swipl e01, e02)" for notify in (:broadcast, :signal)
+@testset "THR-A26 r12 a second engine waits, thread_update/2 of the first wakes it (swipl e01, e02)" for notify in
+                                                                                                         (
+    :broadcast, :signal
+)
     _run() do gd, ld
         m = LK.MODULE_user(gd)
         ld2 = _engine2(gd)
@@ -662,7 +738,12 @@ end
         LK.TLD_set_LD(ld)                                                        # in case a task shares the slot of its parent
         @test !istaskdone(task)
         t = time_ns()
-        ok, _ = _call(ld, _UPDATE, _c(:thread_send_message, _a(:thra26_q), _a(:go)), _l(_c(:notify, _a(notify))))
+        ok, _ = _call(
+            ld,
+            _UPDATE,
+            _c(:thread_send_message, _a(:thra26_q), _a(:go)),
+            _l(_c(:notify, _a(notify)))
+        )
         @test ok
         res = fetch(task)
         @test res[1] && res[3]                                                   # true: woken, not timed out
@@ -679,7 +760,9 @@ end
         ok, _ = _call(ld, _CREATE1, _a(:thra26_q))
         @test ok
         goal = _c(:thread_peek_message, _a(:thra26_q), _a(:go))
-        task = _spawn_wait(ld2, goal, _l(_c(:retry_every, _f(0.05)), _c(:timeout, _f(10.0))))
+        task = _spawn_wait(
+            ld2, goal, _l(_c(:retry_every, _f(0.05)), _c(:timeout, _f(10.0)))
+        )
         @test _await_registered(ld2)
         ok, _ = _call(ld, _SEND2, _a(:thra26_q), _a(:go))                         # a plain send: no wake-up, no thread_update/2
         @test ok
@@ -693,7 +776,9 @@ end
         m = LK.MODULE_user(gd)
         ld2 = _engine2(gd)
         t = time_ns()
-        task = _spawn_wait(ld2, _a(:fail), _l(_c(:retry_every, _f(30.0)), _c(:timeout, _f(0.3))))
+        task = _spawn_wait(
+            ld2, _a(:fail), _l(_c(:retry_every, _f(30.0)), _c(:timeout, _f(0.3)))
+        )
         res = fetch(task)
         @test !res[1] && res[3] && _idle(ld2, m)
         @test 0.29 <= (time_ns() - t) / 1.0e9 < 8.0

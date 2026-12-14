@@ -651,7 +651,10 @@ const _PR_RD_VM_PENDING = Dict{String, String}()
         k == p || k == alt || println(stderr, "  ours  ", k, "\n  swipl ", p)
         @test k == p || k == alt
     end
-    @test all(((id, alt),) -> only(filter(l -> startswith(l, id * " "), _PR_RD_PINNED)) != alt, _PR_RD_VM_PENDING)
+    @test all(
+        ((id, alt),) -> only(filter(l -> startswith(l, id * " "), _PR_RD_PINNED)) != alt,
+        _PR_RD_VM_PENDING
+    )
     @test _PR_RD_PINNED[1] == "ok"                       # both files loaded
     @test any(l -> startswith(l, "t_rd4 ") && endswith(l, "(i1)"), _PR_RD_PINNED)  # the first file's clauses are gone
 end

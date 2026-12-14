@@ -577,7 +577,8 @@ end
     zreg = LK._blob_registration(gd.atoms, LK.zipper_blob)
     @test zreg !== nothing
     @test creg.rank == rreg.rank - 1 && treg.rank == creg.rank - 1 &&
-        zreg.rank == treg.rank - 1 && ureg.rank == zreg.rank - 1 && wreg.rank == ureg.rank - 1
+        zreg.rank == treg.rank - 1 && ureg.rank == zreg.rank - 1 &&
+        wreg.rank == ureg.rank - 1
     @test creg.atom_name == LK.builtin_atom("clause")
 end
 

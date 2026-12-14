@@ -52,8 +52,8 @@ _a(name::Symbol) = _sym(name)
 _i(n::Int) = lk_gnd(_P, n)
 _f(x::Float64) = lk_gnd(_P, x)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
-_l(xs::_P...; tail::_P = LK.mk_nil(_P)) =
-    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init = tail)
+_l(xs::_P...; tail::_P=LK.mk_nil(_P)) =
+    foldr((h, t) -> LK.mk_expr(_P, _P[_sym(Symbol("[|]")), h, t]), collect(xs); init=tail)
 _nil() = LK.mk_nil(_P)
 _pi(name::Symbol, arity::Int) = _c(:/, _a(name), _i(arity))        # Name/Arity
 _colon(m::Symbol, x::_P) = LK.mk_expr(_P, _P[_sym(Symbol(":")), _a(m), x])
@@ -102,7 +102,8 @@ const _TRANSACTION = LK.pl_transaction2_va
 const _GETATTR = LK.pl_get_predicate_attribute3_va
 
 # a procedure's definition in the module `m`
-_def(gd, name::Symbol, arity::Int, m) = LK.lookupBodyProcedure(gd, _sym(name), arity, m).definition
+_def(gd, name::Symbol, arity::Int, m) =
+    LK.lookupBodyProcedure(gd, _sym(name), arity, m).definition
 
 # a waiting engine of the module `m` with the channels `chans`, registered in `m`'s area
 function _waiting_engine(gd, m, chans...)
@@ -112,14 +113,15 @@ function _waiting_engine(gd, m, chans...)
     LK.register_waiting(gd, m, e)
     return e
 end
-_chan(type, obj, flags = UInt32(0)) = LK.thread_wait_channel{_P}(type, false, UInt32(flags), LK.gen_t(0), obj)
+_chan(type, obj, flags=UInt32(0)) =
+    LK.thread_wait_channel{_P}(type, false, UInt32(flags), LK.gen_t(0), obj)
 _sg(e) = e.thread_waiting_for.signalled
 
 # thread_wait/2 left nothing behind: not registered, no channels, no update in progress, the area's lock free
 function _idle(ld, m)
     twf = ld.thread_waiting_for
     return twf !== nothing && twf.registered === nothing && isempty(twf.channels) &&
-        twf.updating === nothing && m.wait !== nothing && !islocked(m.wait.mutex)
+           twf.updating === nothing && m.wait !== nothing && !islocked(m.wait.mutex)
 end
 
 # a waiter: thread_wait(goal, opts) on the engine `ld2`, in a task of its own; the task answers (true or false, the options after the call, no exception pending)
@@ -130,8 +132,9 @@ function _spawn_wait(ld2, goal::_P, opts::_P)
         (ok, _ans(ld2, t0 + 1), _noexc(ld2))
     end
 end
-_registered(ld2) = (twf = ld2.thread_waiting_for; twf !== nothing && twf.registered !== nothing)
-_await_registered(ld2) = timedwait(() -> _registered(ld2), 10.0; pollint = 0.01) === :ok
+_registered(ld2) =
+    (twf=ld2.thread_waiting_for; twf !== nothing && twf.registered !== nothing)
+_await_registered(ld2) = timedwait(() -> _registered(ld2), 10.0; pollint=0.01) === :ok
 
 _pcl(x::Int) = _colon(:user, _c(:thra29_p, _i(x)))                  # user:thra29_p(x)
 _qcl(x::Int) = _colon(:user, _c(:thra29_q, _i(x)))                  # user:thra29_q(x)
@@ -154,7 +157,8 @@ end
     @test dp.last_modified == base + LK.gen_t(5) && m.last_modified == base + LK.gen_t(5)
     @test dq.last_modified == LK.gen_t(0)                                        # another predicate of the module is not touched
     LK.setLastModifiedPredicate!(gd, dq, base + LK.gen_t(9))
-    @test dq.last_modified == base + LK.gen_t(9) && m.last_modified == base + LK.gen_t(9) && dp.last_modified == base + LK.gen_t(5)
+    @test dq.last_modified == base + LK.gen_t(9) && m.last_modified == base + LK.gen_t(9) &&
+        dp.last_modified == base + LK.gen_t(5)
     # the definition takes the generation as it is, also a LOWER one (upstream: `def->last_modified = gen`, no maximum; hand-written, a producer never goes down);
     # the module's generation only rises
     LK.setLastModifiedPredicate!(gd, dp, base + LK.gen_t(3))
@@ -166,7 +170,8 @@ end
     d3.flags |= LK.P_DYNAMIC
     @test m3.wait === nothing
     @test LK.setLastModifiedPredicate!(gd, ld, d3, LK.gen_t(4), LK.TWF_ASSERT) === nothing
-    @test d3.last_modified == LK.gen_t(4) && m3.last_modified >= LK.gen_t(4) && m3.wait === nothing
+    @test d3.last_modified == LK.gen_t(4) && m3.last_modified >= LK.gen_t(4) &&
+        m3.wait === nothing
 end
 
 @testset "THR-A30 a02 setLastModifiedPredicate! with ld wakes the waiters of a DYNAMIC predicate by the flag masks (pl-proc.c:1336-1355; swipl w01-w05, w09)" begin
@@ -260,7 +265,8 @@ end
         gen_commit = LK.gen_t(30)
         @test LK.set_modified(gd, ld, gen_commit) === nothing
         @test tr.predicates === nothing
-        @test dp.last_modified == gen_commit && dq.last_modified == gen_commit && m.last_modified >= gen_commit
+        @test dp.last_modified == gen_commit && dq.last_modified == gen_commit &&
+            m.last_modified >= gen_commit
         @test _sg(e1) && _sg(e3)
     finally
         tr.gen_base = gb0
@@ -298,7 +304,8 @@ end
         @test ok
         dq = _def(gd, :thra29_q, 1, m)
         gq = dq.last_modified
-        @test dp.last_modified == g1 && gq > g1 && gq == LK.global_generation(gd) && m.last_modified == gq
+        @test dp.last_modified == g1 && gq > g1 && gq == LK.global_generation(gd) &&
+            m.last_modified == gq
         @test _lm_attr(ld, :thra29_p, 1, g1) && _lm_attr(ld, :thra29_q, 1, gq)
         # g03: a second assert of the first predicate raises it, the other stays
         ok, _ = _call(ld, _ASSERTZ, _pcl(2))
@@ -310,7 +317,8 @@ end
         ok, _ = _call(ld, _RETRACTALL, _colon(:user, _c(:thra29_p, _v())))
         @test ok
         g4 = dp.last_modified
-        @test g4 > g3 && g4 == LK.global_generation(gd) && dq.last_modified == gq && m.last_modified == g4
+        @test g4 > g3 && g4 == LK.global_generation(gd) && dq.last_modified == gq &&
+            m.last_modified == g4
         @test _lm_attr(ld, :thra29_p, 1, g4) && _lm_attr(ld, :thra29_q, 1, gq)
         # retract/1 goes the same way (guarded: the first call of a non-deterministic predicate)
         ok, _ = _call(ld, _ASSERTZ, _pcl(5))
@@ -319,7 +327,8 @@ end
         r = _try(() -> _call(ld, _RETRACT, _pcl(5)))
         @test r isa Tuple
         if r isa Tuple
-            @test r[1] && dp.last_modified > g5 && dp.last_modified == LK.global_generation(gd) && dq.last_modified == gq
+            @test r[1] && dp.last_modified > g5 &&
+                dp.last_modified == LK.global_generation(gd) && dq.last_modified == gq
         end
     end
 end
@@ -337,20 +346,31 @@ end
         gq = dq.last_modified
         @test gq > g1
         # g04: an assert in a transaction
-        r = _try(() -> _call(ld, _TRANSACTION, _colon(:user, _c(:assertz, _pcl(2))), _nil()))
+        r = _try(
+            () -> _call(ld, _TRANSACTION, _colon(:user, _c(:assertz, _pcl(2))), _nil())
+        )
         @test r isa Tuple
         if r isa Tuple
             @test r[1]
             g3 = dp.last_modified
-            @test g3 > g1 && g3 > gq && g3 == LK.global_generation(gd) && dq.last_modified == gq
+            @test g3 > g1 && g3 > gq && g3 == LK.global_generation(gd) &&
+                dq.last_modified == gq
             @test ld.transaction.predicates === nothing && ld.transaction.generation == 0
             @test _lm_attr(ld, :thra29_p, 1, g3)
             # g06: a retract in a transaction
-            r = _try(() -> _call(ld, _TRANSACTION, _colon(:user, _c(:retractall, _colon(:user, _c(:thra29_p, _v())))), _nil()))
+            r = _try(
+                () -> _call(
+                    ld,
+                    _TRANSACTION,
+                    _colon(:user, _c(:retractall, _colon(:user, _c(:thra29_p, _v())))),
+                    _nil()
+                )
+            )
             @test r isa Tuple
             if r isa Tuple
                 @test r[1]
-                @test dp.last_modified > g3 && dq.last_modified == gq && dp.last_modified > dq.last_modified
+                @test dp.last_modified > g3 && dq.last_modified == gq &&
+                    dp.last_modified > dq.last_modified
             end
         end
     end
@@ -358,9 +378,16 @@ end
 
 # the opts of a waiter: the predicate channel list (nothing: `db(true)` and no predicate), the slice of 30 s, the deadline
 function _wopts(pred::Union{Nothing, _P}, deadline::Float64)
-    return pred === nothing ?
-        _l(_c(:db, _a(:true)), _c(:retry_every, _f(30.0)), _c(:timeout, _f(deadline))) :
-        _l(_c(:wait_preds, _l(pred)), _c(:db, _a(:false)), _c(:retry_every, _f(30.0)), _c(:timeout, _f(deadline)))
+    return if pred === nothing
+        _l(_c(:db, _a(:true)), _c(:retry_every, _f(30.0)), _c(:timeout, _f(deadline)))
+    else
+        _l(
+        _c(:wait_preds, _l(pred)),
+        _c(:db, _a(:false)),
+        _c(:retry_every, _f(30.0)),
+        _c(:timeout, _f(deadline))
+    )
+    end
 end
 
 # (name, the waited predicate, a clause is there before the waiter starts, the change, woken at once)
@@ -371,18 +398,22 @@ const _C_CASES = [
     (:db_true, nothing, false, :assert_q, true),                                # w09: any predicate of the module
     (:plus_retract, _c(:+, _pi(:thra29_p, 1)), true, :retractall_p, false),     # w03: `+` is assert only
     (:minus_assert, _c(:-, _pi(:thra29_p, 1)), false, :assert_p, false),        # w04: `-` is retract only
-    (:other_predicate, _pi(:thra29_p, 1), false, :assert_q, false),             # w05
+    (:other_predicate, _pi(:thra29_p, 1), false, :assert_q, false)             # w05
 ]
 
 function _change(ld, what::Symbol)
     what === :assert_p && return _call(ld, _ASSERTZ, _pcl(1))
     what === :assert_q && return _call(ld, _ASSERTZ, _qcl(1))
-    what === :retractall_p && return _call(ld, _RETRACTALL, _colon(:user, _c(:thra29_p, _v())))
-    what === :commit_p && return _call(ld, _TRANSACTION, _colon(:user, _c(:assertz, _pcl(1))), _nil())
+    what === :retractall_p &&
+        return _call(ld, _RETRACTALL, _colon(:user, _c(:thra29_p, _v())))
+    what === :commit_p &&
+        return _call(ld, _TRANSACTION, _colon(:user, _c(:assertz, _pcl(1))), _nil())
     error("no change named $what")
 end
 
-@testset "THR-A30 c01 a second engine waits, a real $(cs[1]) of the first engine wakes it before its 30 s slice" for cs in _C_CASES
+@testset "THR-A30 c01 a second engine waits, a real $(cs[1]) of the first engine wakes it before its 30 s slice" for cs in
+                                                                                                                     _C_CASES
+
     name, pred, pre, what, woken = cs
     _run() do gd, ld
         m = LK.MODULE_user(gd)

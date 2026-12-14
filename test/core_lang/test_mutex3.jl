@@ -56,13 +56,15 @@ _index(atoms, type)::Int = something(findfirst(r -> r.type === type, atoms.types
     # the first non-text type takes `--nontext_rank` from 0 (pl-atom.c:615): -1; reserved_symbol put the counter back (pl-ressymbol.c:99)
     @test mreg.rank == -1
     # each later type one rank lower: record, clause, trie, undo, closure (the order of pl-setup.c:146-152)
-    @test rreg.rank == mreg.rank - 3 && creg.rank == rreg.rank - 1 && treg.rank == creg.rank - 1 &&
+    @test rreg.rank == mreg.rank - 3 && creg.rank == rreg.rank - 1 &&
+        treg.rank == creg.rank - 1 &&
         ureg.rank == treg.rank - 2 && wreg.rank == ureg.rank - 1       # message_queue and thread between mutex and record; the zipper between trie and undo
     @test atoms.nontext_rank <= wreg.rank        # the counter is at or below the closure type's (initLocale! registers the locale type after it)
     # the standard order of blobs (the lower rank sorts first): stream < clause < record < mutex
     @test creg.rank < rreg.rank < mreg.rank
     # the chain `next` of the types (upstream appends at the tail): mutex before record before clause
-    @test 0 < _index(atoms, LK.mutex_blob) < _index(atoms, LK.record_blob) < _index(atoms, LK.clause_blob)
+    @test 0 < _index(atoms, LK.mutex_blob) < _index(atoms, LK.record_blob) <
+        _index(atoms, LK.clause_blob)
 end
 
 @testset "MUTEX3 r02: the registration of the mutex type, its name atom, text and reserved_symbol unmoved (pl-mutex.c:134-138, pl-atom.c:2087, pl-ressymbol.c:95-99)" begin

@@ -962,7 +962,11 @@ function _manifest_index(T)
         (LK.debug_thread_class, Tuple{LD, Symbol}, false),
         (LK.update_debug_mode_from_class, Tuple{LD, Nothing}, false),
         (LK.update_debug_mode_from_class, Tuple{LD, Base.RefValue{Bool}}, false),
-        (LK.set_thread_class, Tuple{LD, LK.PL_thread_info{T}, Union{Nothing, Symbol}}, false),
+        (
+            LK.set_thread_class,
+            Tuple{LD, LK.PL_thread_info{T}, Union{Nothing, Symbol}},
+            false
+        ),
         (LK.pl_debug_thread_class4_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_debug_reset_from_class0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_set_thread2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
@@ -972,11 +976,16 @@ function _manifest_index(T)
         # THR-A15 — the thread table scans, round_pages, the predicate references, the message-queue blob hooks
         (LK.ThError, Tuple{Int}, false), (LK.round_pages, Tuple{Int}, false),
         (LK.ldata_in_use, Tuple{GD, LD}, false),
-        (LK.forThreadLocalDataUnsuspended, Tuple{LD, typeof(LK.debug_thread_class), Symbol}, false),
+        (
+            LK.forThreadLocalDataUnsuspended,
+            Tuple{LD, typeof(LK.debug_thread_class), Symbol},
+            false
+        ),
         (LK.init_predicate_references!, Tuple{LD}, false),
         (LK.free_predicate_references!, Tuple{LD}, false),
         (LK.def_ref, Tuple{Vector{LK.definition_ref{T}}, Int}, false),
-        (LK._mqref_serial, Tuple{GD, T}, false), (LK._record_size, Tuple{LK.record{T}}, false),
+        (LK._mqref_serial, Tuple{GD, T}, false),
+        (LK._record_size, Tuple{LK.record{T}}, false),
         (LK.sizeof_message_queue, Tuple{LK.message_queue{T}}, false),
         (LK.write_message_queue_ref, Tuple{LD, LK.IOSTREAM, T, Int}, false),
         (LK.release_message_queue_ref!, Tuple{LD, T}, false),
@@ -1015,7 +1024,11 @@ function _manifest_index(T)
         (LK.get_cpuset, Tuple{LD, Int}, false),
         (LK.set_affinity, Tuple{LD, Int}, false),
         # THR-A20 — the counted-mutex chain, the recursive mutex, the message queues' atom marking
-        (LK.markAtomsMessageQueue, Tuple{LK.message_queue{T}, typeof(LK._mark_record_nothing)}, false),
+        (
+            LK.markAtomsMessageQueue,
+            Tuple{LK.message_queue{T}, typeof(LK._mark_record_nothing)},
+            false
+        ),
         (LK.markAtomsThreadMessageQueue, Tuple{LD, typeof(LK._mark_record_nothing)}, false),
         (LK.markAtomsMessageQueues, Tuple{GD, typeof(LK._mark_record_nothing)}, false),
         (LK.initSimpleMutex, Tuple{GD, LK.counting_mutex}, false),
@@ -1034,7 +1047,11 @@ function _manifest_index(T)
         (LK.recursiveMutexLock, Tuple{LK.recursiveMutexOwned}, false),
         (LK.recursiveMutexTryLock, Tuple{LK.recursiveMutexOwned}, false),
         (LK.recursiveMutexUnlock, Tuple{LK.recursiveMutexOwned}, false),
-        (LK.recursiveMutexUnlock, Tuple{LK.recursiveMutexOwned, typeof(LK._mark_record_nothing)}, false),
+        (
+            LK.recursiveMutexUnlock,
+            Tuple{LK.recursiveMutexOwned, typeof(LK._mark_record_nothing)},
+            false
+        ),
         (LK.link_mutexes, Tuple{GD}, false),
         (LK.msg_statistics, Tuple{LD, Int, Int, Int}, false),
         # THR-A23 — the thread handle blob and the collector of finished threads' handles (pl-thread.c)
@@ -1047,7 +1064,11 @@ function _manifest_index(T)
         (LK.save_thread, Tuple{GD, LD, T, Nothing}, false),
         (LK.load_thread, Tuple{GD, Nothing}, false),
         (LK.discard_thread, Tuple{GD, LK.thread_handle{T}}, false),
-        (LK.discard_thread, Tuple{GD, LK.thread_handle{T}, typeof(LK._no_destroy_interactor)}, false),
+        (
+            LK.discard_thread,
+            Tuple{GD, LK.thread_handle{T}, typeof(LK._no_destroy_interactor)},
+            false
+        ),
         (LK.thread_gc_loop, Tuple{GD}, false),
         (LK.thread_gc_loop, Tuple{GD, typeof(LK._no_destroy_interactor)}, false),
         (LK.start_thread_gc_thread, Tuple{GD}, false),
@@ -1056,7 +1077,8 @@ function _manifest_index(T)
         (LK._handle_engine, Tuple{LK.thread_handle{T}}, false),
         (LK._symbol_of_tid, Tuple{GD, Int}, false),
         (LK.get_interactor, Tuple{GD, LD, Int, Bool}, false),
-        (LK.pl_is_engine1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false), (LK.thread_symbol, Tuple{LD}, false),
+        (LK.pl_is_engine1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.thread_symbol, Tuple{LD}, false),
         (LK.activate_interactor, Tuple{LK.thread_handle{T}}, false),
         (LK.suspend_interactor, Tuple{LD, LK.thread_handle{T}}, false),
         (LK.suspend_interactor, Tuple{Nothing, LK.thread_handle{T}}, false),
@@ -1088,7 +1110,11 @@ function _manifest_index(T)
         (LK.destroy_thread_message_queue!, Tuple{LK.message_queue{T}}, false),
         (LK.free_qstate, Tuple{Int}, false),
         (LK.pl_thread_local_clause_count3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
-        (LK.pl_thread_local_predicate_size3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (
+            LK.pl_thread_local_predicate_size3_va,
+            Tuple{LD, Int, Int, LK.control_t{T}},
+            false
+        ),
         # THR-A26 — thread_wait/2 and thread_update/2: the wait-area group (pl-thread.c)
         (LK.new_wait_area, Tuple{}, false),
         (LK.free_wait_area, Tuple{LK.thread_wait_area}, false),
@@ -1105,7 +1131,11 @@ function _manifest_index(T)
         (LK.wait_filter_satisfied, Tuple{LD}, false),
         (LK.signal_waiting_thread, Tuple{GD, LD, LK.thread_wait_channel{T}}, false),
         (LK.updating, Tuple{LD, LK.module_t{T}}, false),
-        (LK.signal_waiting_threads, Tuple{LD, LK.module_t{T}, LK.thread_wait_channel{T}}, false),
+        (
+            LK.signal_waiting_threads,
+            Tuple{LD, LK.module_t{T}, LK.thread_wait_channel{T}},
+            false
+        ),
         (LK.wakeupThreadsModule, Tuple{LD, LK.module_t{T}, UInt32}, false),
         (LK.wakeupThreads, Tuple{GD, LD, LK.definition{T}, UInt32}, false),
         (LK.pl_thread_wait2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
@@ -2459,7 +2489,8 @@ function _manifest_index(T)
         (LK._end_query, Tuple{LD, Int, Bool}, false),
         (LK.PL_cut_query, Tuple{LD, Int}, false),
         (LK.PL_close_query, Tuple{LD, Int}, false),
-        (LK.PL_exception, Tuple{LD, Int}, false), (LK.PL_current_query, Tuple{LD}, true), (LK.PL_can_yield, Tuple{LD}, false),
+        (LK.PL_exception, Tuple{LD, Int}, false), (LK.PL_current_query, Tuple{LD}, true),
+        (LK.PL_can_yield, Tuple{LD}, false),
         (LK.PL_query_engine, Tuple{LD, Int}, true),
         (LK.uncachableException, Tuple{LD, Int}, false),
         (LK.resourceException, Tuple{LD, Int}, false),
@@ -2576,7 +2607,11 @@ function _manifest_index(T)
         (LK.portPrompt, Tuple{Int}, false),
         (LK.clear_skip, Tuple{LD, Int, Int, Int}, false),
         (LK.put_frame_port, Tuple{LD, Int, Int, Int, Union{Nothing, LK.Code{T}}}, false),
-        (LK.put_frame_message, Tuple{LD, Int, Int, Int, Union{Nothing, LK.Code{T}}, Int}, false),
+        (
+            LK.put_frame_message,
+            Tuple{LD, Int, Int, Int, Union{Nothing, LK.Code{T}}, Int},
+            false
+        ),
         (LK._help_trace_text, Tuple{}, false),
         (LK.helpTrace, Tuple{LD}, false),
         (LK.helpInterrupt, Tuple{LD}, false),

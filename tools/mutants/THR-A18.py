@@ -81,7 +81,7 @@ MUTANTS = [
     dict(id="A18-M21 the waiter is not woken (KILL r03, r07)", file=TH, targets=TARGETS,
          old="        notify(ts.gc_cond; all = false)\n", new="        nothing\n"),
     dict(id="A18-M22 every waiter is woken (KILL r03: two waiters)", file=TH, targets=TARGETS,
-         old="notify(ts.gc_cond; all = false)", new="notify(ts.gc_cond; all = true)"),
+         old="notify(ts.gc_cond; all=false)", new="notify(ts.gc_cond; all=true)"),
     dict(id="A18-M23 the request mutex is left locked (KILL r03)", file=TH, targets=TARGETS,
          old="    finally\n        unlock(ts.gc_mutex)\n    end\n    return true\nend", new="    finally\n    end\n    return true\nend"),
     dict(id="A18-M24 the call answers false (KILL r03)", file=TH, targets=TARGETS,

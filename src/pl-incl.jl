@@ -1113,10 +1113,13 @@ end
 # DIVERGES (no upstream function): `wait` is NULL in a new module, as upstream's memset: the constructors name every other field.
 module_t{T}(
     name, atom, index, class, file, procedures, public_, public_order, operators, supers,
-    code_size, code_limit, level, line_no, flags, var_prefix, references, last_modified, code_data
+    code_size, code_limit, level, line_no, flags, var_prefix, references, last_modified,
+    code_data
 ) where {T} = module_t{T}(
-    name, atom, index, class, file, procedures, public_, public_order, operators, supers,
-    code_size, code_limit, level, line_no, flags, var_prefix, references, last_modified, code_data, nothing
+    name, atom, index, class, file, procedures, public_, public_order, operators,
+    supers,
+    code_size, code_limit, level, line_no, flags, var_prefix, references, last_modified,
+    code_data, nothing
 )
 
 # PORT: pl-global.h modules as module_table
@@ -1323,7 +1326,8 @@ mutable struct thread_wait_channel{T}
     obj::Union{Nothing, module_t{T}, definition{T}}     # Module or Definition (obj.any)
 end
 # ORIGINAL: the zeroed struct `= {0}` of upstream's declarations.
-thread_wait_channel{T}() where {T} = thread_wait_channel{T}(TWF_DB, false, UInt32(0), gen_t(0), nothing)
+thread_wait_channel{T}() where {T} =
+    thread_wait_channel{T}(TWF_DB, false, UInt32(0), gen_t(0), nothing)
 
 # PORT: pl-thread.c module_cell
 # (pl-thread.c:6660-6664 at the pin; the type is here because `thread_wait_for.updating` holds it)
@@ -1342,7 +1346,8 @@ mutable struct thread_wait_for{T}
     registered::Union{Nothing, thread_dcell}            # cell in thread_wait_area
     updating::Union{Nothing, module_cell{T}}            # thread_update/2 modules
 end
-thread_wait_for{T}() where {T} = thread_wait_for{T}(thread_wait_channel{T}[], false, nothing, nothing)
+thread_wait_for{T}() where {T} =
+    thread_wait_for{T}(thread_wait_channel{T}[], false, nothing, nothing)
 
 # ── transactions: the data (TX1a; the code is src/pl-transaction.jl) ────────────────────────────
 # PORT: pl-transaction.h TR_TRANSACTION
@@ -4207,8 +4212,9 @@ function thread_state{T}() where {T}
         Union{Nothing, PL_thread_info{T}}[nothing], 0, 0, 0, Dict{UInt64, Int}(), nothing,
         ReentrantLock(), Union{Nothing, AbstractMessageQueue}[], Dict{Symbol, Bool}(),
         AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock),
-        counting_mutex[], Union{Nothing, AbstractThreadHandle}[], nothing, false, ReentrantLock(),
+        counting_mutex[], Union{Nothing, AbstractThreadHandle}[], nothing, false,
+        ReentrantLock(),
         4, 0, nothing,
-            nothing, Union{Nothing, AbstractUserMutex}[]
+        nothing, Union{Nothing, AbstractUserMutex}[]
     )
 end

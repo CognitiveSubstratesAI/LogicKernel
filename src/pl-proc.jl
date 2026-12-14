@@ -1948,7 +1948,8 @@ end
 function setThreadLocalDefinition!(
     ld::PL_local_data{T}, def::Definition{T}, val::Bool
 )::Bool where {T}
-    if (val && (def.flags & P_THREAD_LOCAL) != 0) || (!val && (def.flags & P_THREAD_LOCAL) == 0)
+    if (val && (def.flags & P_THREAD_LOCAL) != 0) ||
+        (!val && (def.flags & P_THREAD_LOCAL) == 0)
         return true
     end
     if val                                              # static --> local
@@ -3283,7 +3284,8 @@ function pl_get_predicate_attribute3_va(
     elseif k == sym_key(mk_sym(T, :number_of_rules))
         (def.flags & P_FOREIGN) != 0 && return FFALSE
         def = getProcDefinition(gd, ld, proc)
-        def.impl_clauses.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 && return FFALSE
+        def.impl_clauses.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 &&
+            return FFALSE
         return if PL_unify_integer(ld, value, num_visible_clauses(gd, ld, def, true))
             FTRUE
         else
@@ -3528,7 +3530,8 @@ function pl_local_definitions2_va(
                     cc = Int(ldef.impl_clauses.number_of_clauses)
                     if cc != 0 && (rc = PL_unify_list(ld, list, pair, list))
                         info = gd.thread.infos[tid]::PL_thread_info{T}
-                        rc = PL_put_variable(ld, tit) && unify_thread_id(ld, tit, info) &&
+                        rc =
+                            PL_put_variable(ld, tit) && unify_thread_id(ld, tit, info) &&
                             PL_unify(ld, pair, _message_term(ld, :-, tit, _err_int(ld, cc)))
                     end
                 end
@@ -3567,6 +3570,7 @@ const PL_predicates_from_proc = (
         PL_FA_TRANSPARENT | PL_FA_NONDETERMINISTIC | PL_FA_ISO | PL_FA_VARARGS
     ),
     PL_extension(                                   # (pl-proc.c:4232, O_ENGINES; since THR-T14)
-        "\$local_definitions", 2, pl_local_definitions2_va, PL_FA_TRANSPARENT | PL_FA_VARARGS
+        "\$local_definitions", 2, pl_local_definitions2_va,
+        PL_FA_TRANSPARENT | PL_FA_VARARGS
     )
 )

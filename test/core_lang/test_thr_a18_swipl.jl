@@ -135,13 +135,13 @@ end
     t4 = gd4.thread
     ws = [
         @async begin
-                lock(t4.gc_mutex)
-                try
-                    wait(t4.gc_cond)
-                finally
-                    unlock(t4.gc_mutex)
-                end
-            end for _ in 1:2
+            lock(t4.gc_mutex)
+            try
+                wait(t4.gc_cond)
+            finally
+                unlock(t4.gc_mutex)
+            end
+        end for _ in 1:2
     ]
     yield()
     @test !any(istaskdone, ws)
@@ -167,7 +167,12 @@ end
     i3.status = LK.PL_THREAD_RUNNING
     @test LK.gc_running(gd) == 3
     # a thread that ended
-    for st in (LK.PL_THREAD_EXITED, LK.PL_THREAD_SUCCEEDED, LK.PL_THREAD_FAILED, LK.PL_THREAD_CREATED)
+    for st in (
+        LK.PL_THREAD_EXITED,
+        LK.PL_THREAD_SUCCEEDED,
+        LK.PL_THREAD_FAILED,
+        LK.PL_THREAD_CREATED
+    )
         i3.status = st
         @test LK.gc_running(gd) == 0
     end
@@ -196,7 +201,8 @@ end
     ts.gc_requests = LK.GCREQUEST_AGC
     @test LK.cancelGCThread(gd, 7) == 2
     @test ts.gc_requests == (LK.GCREQUEST_AGC | LK.GCREQUEST_ABORT)
-    @test LK.cancelGCThread(gd, 7) == LK.PL_THREAD_CANCEL_MUST_JOIN != LK.PL_THREAD_CANCEL_FAILED
+    @test LK.cancelGCThread(gd, 7) == LK.PL_THREAD_CANCEL_MUST_JOIN !=
+        LK.PL_THREAD_CANCEL_FAILED
     @test ts.gc_requests == 5
 end
 
@@ -206,7 +212,8 @@ end
     # the first start: the request mutex and condition are marked made, the requests are kept, the start did not happen
     ts.gc_requests = 1
     @test LK.GCthread(gd) == 0
-    @test ts.gc_initialized && !ts.gc_starting && ts.gc_requests == 1 && !islocked(ts.gc_mutex)
+    @test ts.gc_initialized && !ts.gc_starting && ts.gc_requests == 1 &&
+        !islocked(ts.gc_mutex)
     # a later start clears the requests
     ts.gc_requests = 3
     @test LK.GCthread(gd) == 0
@@ -230,7 +237,8 @@ end
     gd4.thread.gc_id = -1
     gd4.thread.gc_requests = 2
     @test LK.GCthread(gd4) == -1
-    @test gd4.thread.gc_initialized && !gd4.thread.gc_starting && gd4.thread.gc_requests == 2
+    @test gd4.thread.gc_initialized && !gd4.thread.gc_starting &&
+        gd4.thread.gc_requests == 2
 end
 
 @testset "THR-A18 r07: \$gc_wait (pl-thread.c:7312-7336)" begin
@@ -238,10 +246,10 @@ end
     ts = gd.thread
     # the request word as it stands: stop first, then the atom collection, then the clause collection
     for (req, name) in (
-            (7, "abort"), (5, "abort"), (4, "abort"), (3, "garbage_collect_atoms"),
-            (1, "garbage_collect_atoms"), (2, "garbage_collect_clauses"),
-            (6, "abort"), (10, "garbage_collect_clauses"),
-        )
+        (7, "abort"), (5, "abort"), (4, "abort"), (3, "garbage_collect_atoms"),
+        (1, "garbage_collect_atoms"), (2, "garbage_collect_clauses"),
+        (6, "abort"), (10, "garbage_collect_clauses")
+    )
         ts.gc_requests = req
         t0 = _ref_var(ld)
         @test LK.pl_gc_wait1_va(ld, t0, 1, _CTX) == LK.FTRUE
@@ -270,7 +278,8 @@ end
     ts.gc_requests = 7
     @test LK.pl_gc_clear1_va(ld, _ref_atom(ld, :garbage_collect_atoms), 1, _CTX) == LK.FTRUE
     @test ts.gc_requests == 6 && !islocked(ts.gc_mutex)
-    @test LK.pl_gc_clear1_va(ld, _ref_atom(ld, :garbage_collect_clauses), 1, _CTX) == LK.FTRUE
+    @test LK.pl_gc_clear1_va(ld, _ref_atom(ld, :garbage_collect_clauses), 1, _CTX) ==
+        LK.FTRUE
     @test ts.gc_requests == 4
     # a request that is not there stays absent; the stop bit is never cleared by a clear
     @test LK.pl_gc_clear1_va(ld, _ref_atom(ld, :garbage_collect_atoms), 1, _CTX) == LK.FTRUE

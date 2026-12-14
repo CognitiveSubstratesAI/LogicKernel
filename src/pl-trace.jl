@@ -673,7 +673,8 @@ function choice_type_atom(ld::PL_local_data{T}, ch::Int)::T where {T}
     c = ld.choices[ch]
     if c.type == CHP_JUMP && in_clause_jump(ld, ch) == -1
         def = ld.frames[c.frame].predicate
-        if def !== nothing && (def.flags & P_FOREIGN) != 0 && 1 <= c.value_pc <= length(def.codes) &&
+        if def !== nothing && (def.flags & P_FOREIGN) != 0 &&
+            1 <= c.value_pc <= length(def.codes) &&
             def.codes[c.value_pc] == I_FREDO            # decode(ch->value.pc[0]) == I_FREDO
             return mk_sym(T, :foreign)
         end
@@ -742,7 +743,7 @@ end
 "Whether the stacks leave room for the debugger: their use plus 100000 words is below the stack limit (pl-trace.c)."
 function have_space_for_debugging(ld::PL_local_data{T})::Bool where {T}
     return _used_stack(ld, :local) + _used_stack(ld, :global) + _used_stack(ld, :trail) +
-        100000 * 8 < 8 * ld.stacks_limit
+           100000 * 8 < 8 * ld.stacks_limit
 end
 
 # PORT: pl-trace.c trace_if_space
@@ -1089,7 +1090,7 @@ function put_frame_port(
         portname = :choice
     elseif port == EXCEPTION_PORT
         return PL_unify_functor(ld, t, mk_sym(T, :exception), 1) &&
-            PL_unify_arg(ld, 1, t, ld.exception_pending)        # PL_TERM, LD->exception.pending
+               PL_unify_arg(ld, 1, t, ld.exception_pending)        # PL_TERM, LD->exception.pending
     elseif port == CUT_CALL_PORT
         portfunc = :cut_call
     elseif port == CUT_EXIT_PORT
@@ -1180,7 +1181,7 @@ const _TRACE_COMMANDS = (
     ("p", "print goals"),
     ("w", "(quoted) write goals"),
     ("m", "exception details"),
-    ("C", "toggle show context"),
+    ("C", "toggle show context")
 )
 
 # ORIGINAL: `set_max_len` takes a `Ref{Cint}` (the C's `int *`); the help text keeps its widths as plain Ints.

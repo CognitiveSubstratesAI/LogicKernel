@@ -92,7 +92,9 @@ end
     @test q3.size == 3 && q3.head !== nothing && q3.head.message === recs3[1]
     # the walk of one queue does not take the queue's gc_mutex (markAtomsThreadMessageQueue and markAtomsMessageQueues do)
     held = Bool[]
-    LK.markAtomsMessageQueue(q3, r -> push!(held, islocked(q3.gc_mutex) || islocked(q3.mutex)))
+    LK.markAtomsMessageQueue(
+        q3, r -> push!(held, islocked(q3.gc_mutex) || islocked(q3.mutex))
+    )
     @test length(held) == 3 && !any(held)
     # the default `mark` (no atom GC) visits nothing that anybody can see, and answers nothing
     @test LK.markAtomsMessageQueue(q3) === nothing
@@ -122,7 +124,12 @@ end
     gc_held = Bool[]
     mx_held = Bool[]
     @test LK.markAtomsThreadMessageQueue(
-        ld, r -> (push!(seen, r); push!(gc_held, islocked(q.gc_mutex)); push!(mx_held, islocked(q.mutex)))
+        ld,
+        r -> (
+            push!(seen, r);
+            push!(gc_held, islocked(q.gc_mutex));
+            push!(mx_held, islocked(q.mutex))
+        )
     ) === nothing
     @test length(seen) == 2 && seen[1] === recs[1] && seen[2] === recs[2]
     @test gc_held == [true, true] && mx_held == [false, false]
@@ -132,7 +139,9 @@ end
     @test LK.markAtomsThreadMessageQueue(ld) === nothing
     @test !islocked(q.gc_mutex)
     # a callback that raises: the gc_mutex is released all the same (the walk is a try/finally), the error reaches the caller
-    @test_throws ErrorException LK.markAtomsThreadMessageQueue(ld, r -> error("THR-A20 callback"))
+    @test_throws ErrorException LK.markAtomsThreadMessageQueue(
+        ld, r -> error("THR-A20 callback")
+    )
     @test !islocked(q.gc_mutex)
     # an empty own queue: gc_mutex taken and released, no call
     ld2 = LK.PL_local_data{_P}(gd)
@@ -176,7 +185,12 @@ end
     gc_held = Int[]          # how many queues have a held gc_mutex when the callback runs: the one being walked
     tb_held = Bool[]         # queueTable_mutex is released before the walk (simpleMutexUnlock(&queueTable_mutex))
     @test LK.markAtomsMessageQueues(
-        gd, r -> (push!(seen, r); push!(gc_held, count(q -> islocked(q.gc_mutex), qs)); push!(tb_held, islocked(ts.queueTable_mutex)))
+        gd,
+        r -> (
+            push!(seen, r);
+            push!(gc_held, count(q -> islocked(q.gc_mutex), qs));
+            push!(tb_held, islocked(ts.queueTable_mutex))
+        )
     ) === nothing
     @test length(seen) == 6                                   # 2 + 1 + 3 messages, each once
     @test _in_order(seen, ra) && _in_order(seen, rb) && _in_order(seen, rc)
@@ -198,14 +212,19 @@ end
     ts.queue_refs[2] = nothing
     seen = Any[]
     gc_held = Int[]
-    LK.markAtomsMessageQueues(gd, r -> (push!(seen, r); push!(gc_held, count(q -> islocked(q.gc_mutex), qs))))
+    LK.markAtomsMessageQueues(
+        gd, r -> (push!(seen, r); push!(gc_held, count(q -> islocked(q.gc_mutex), qs)))
+    )
     @test length(seen) == 5 && _pos(seen, rb[1]) === nothing
     @test _in_order(seen, ra) && _in_order(seen, rc)
     @test gc_held == fill(1, 5)
-    @test !islocked(ts.queueTable_mutex) && !any(q -> islocked(q.gc_mutex), qs) && qt.kvs.accesses == acc0
+    @test !islocked(ts.queueTable_mutex) && !any(q -> islocked(q.gc_mutex), qs) &&
+        qt.kvs.accesses == acc0
     # a callback that raises: the queue's gc_mutex and the enumerator are released all the same
     ts.queue_refs[2] = qb
-    @test_throws ErrorException LK.markAtomsMessageQueues(gd, r -> error("THR-A20 callback"))
+    @test_throws ErrorException LK.markAtomsMessageQueues(
+        gd, r -> error("THR-A20 callback")
+    )
     @test !islocked(ts.queueTable_mutex) && !any(q -> islocked(q.gc_mutex), qs)
     @test qt.kvs.accesses == acc0
     # a queue that was emptied is visited (no call) and the others still are
@@ -236,10 +255,12 @@ _owner(m::LK.counting_mutex) = @atomic m.owner
     # allocSimpleMutex: a counted mutex with the name, zero counters, first on the chain (m->next = GD->thread.mutexes)
     m1 = LK.allocSimpleMutex(gd, "mutex-one")
     @test m1 isa LK.counting_mutex && m1.name == "mutex-one"
-    @test m1.count == 0 && m1.lock_count == 0 && m1.collisions == 0 && _owner(m1) === nothing
+    @test m1.count == 0 && m1.lock_count == 0 && m1.collisions == 0 &&
+        _owner(m1) === nothing
     @test length(chain) == 1 && chain[1] === m1
     # PL_LOCK(L_MUTEX) / PL_UNLOCK(L_MUTEX) once, and it is free again
-    @test lm.count == c0 + 1 && lm.lock_count == 0 && !islocked(lm.mutex) && !LK.holdsLock(gd, LK.L_MUTEX)
+    @test lm.count == c0 + 1 && lm.lock_count == 0 && !islocked(lm.mutex) &&
+        !LK.holdsLock(gd, LK.L_MUTEX)
     m2 = LK.allocSimpleMutex(gd, "mutex-two")
     m3 = LK.allocSimpleMutex(gd, "mutex-three")
     @test lm.count == c0 + 3 && lm.lock_count == 0 && _owner(lm) === nothing
@@ -319,7 +340,8 @@ end
     m1 = LK.allocSimpleMutex(gd, "no-mt-one")
     m2 = LK.allocSimpleMutex(gd, "no-mt-two")
     # the chain is kept, L_MUTEX is not counted
-    @test length(gd.thread.mutexes) == 2 && gd.thread.mutexes[1] === m2 && gd.thread.mutexes[2] === m1
+    @test length(gd.thread.mutexes) == 2 && gd.thread.mutexes[1] === m2 &&
+        gd.thread.mutexes[2] === m1
     @test lm.count == c0 && lm.lock_count == 0 && !islocked(lm.mutex)
     LK.deleteSimpleMutex(gd, m2)
     LK.freeSimpleMutex(gd, m1)
@@ -398,7 +420,12 @@ end
     @test !islocked(m.lock)
     # another task locks a FREE mutex and releases it itself (no waiting; a mutex that is not free here is not handed to a task that would wait for it)
     if !islocked(m.lock)
-        @test _in_task(() -> (rc = LK.recursiveMutexLock(m); (rc, islocked(m.lock), LK.recursiveMutexUnlock(m)))) == (0, true, 0)
+        @test _in_task(
+            () -> (
+                rc=LK.recursiveMutexLock(m);
+                (rc, islocked(m.lock), LK.recursiveMutexUnlock(m))
+            )
+        ) == (0, true, 0)
         @test !islocked(m.lock)
     else
         @test false
@@ -425,7 +452,9 @@ end
     @test LK.recursiveMutexUnlock(m) == 0
     @test !islocked(m.lock)
     # free again: another task takes it (0) and gives it back (0)
-    @test _in_task(() -> (rc = LK.recursiveMutexTryLock(m); (rc, LK.recursiveMutexUnlock(m)))) == (0, 0)
+    @test _in_task(
+        () -> (rc=LK.recursiveMutexTryLock(m); (rc, LK.recursiveMutexUnlock(m)))
+    ) == (0, 0)
     @test !islocked(m.lock)
     @test LK.recursiveMutexTryLock(m) == 0
     @test LK.recursiveMutexUnlock(m) == 0

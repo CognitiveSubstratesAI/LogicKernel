@@ -913,10 +913,14 @@ function writeAtom(a::T, options::write_options{T})::Int where {T}
         # the hooks are `write_mutexref` (src/pl-mutex.jl); a type's new `write` hook adds its test here.
         hook = atomValue(options.gd.atoms, blob_handle(a)).type.write
         if hook isa typeof(write_mutexref)
-            return (
+            return if (
                 write_mutexref(options.ld, options.out, blob_handle(a), options.flags) &&
                 Sferror(options.out) == 0
-            ) ? 1 : 0
+            )
+                1
+            else
+                0
+            end
         end
         # WRAP1: the blob type's `write` hook of a closure is `write_closure` (src/pl-wrap.jl): `<closure>(m:p/1)`, written
         # through `PutToken` (a token break, as the other blobs'), where upstream's `Sfprintf` writes raw.

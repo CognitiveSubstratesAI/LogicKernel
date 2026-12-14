@@ -25,7 +25,7 @@ _bytes(s::String) = Vector{UInt8}(codeunits(s))
 _z(s::String) = UInt8[codeunits(s); 0x00]
 
 "The status, the term and whether an exception was pending after `PL_put_term_from_chars`."
-function _from_chars(text::Vector{UInt8}; flags::UInt32 = LK.REP_ISO_LATIN_1, len::Int = -1)
+function _from_chars(text::Vector{UInt8}; flags::UInt32=LK.REP_ISO_LATIN_1, len::Int=-1)
     ld = _LD
     fid = LK.PL_open_foreign_frame(ld)
     t = LK.PL_new_term_ref(ld)
@@ -73,7 +73,7 @@ end
         (1648, false, true, false, false, false),       # a combining mark: continues only
         (8255, false, true, false, false, false),       # ‿ UNDERTIE: continues only
         (8226, false, false, false, false, false),      # • BULLET
-        (8551, true, true, false, false, false),        # Ⅷ ROMAN NUMERAL EIGHT (atom start)
+        (8551, true, true, false, false, false)        # Ⅷ ROMAN NUMERAL EIGHT (atom start)
     ]
     for (c, ids, idc, up, dec, lay) in rows
         c = Int(c)
@@ -113,9 +113,9 @@ end
     end
     # titlecase: UnicodeData's simple titlecase mapping (a letter without one: its uppercase, a non-letter: itself)
     for (c, ti) in (
-            (97, 65), (65, 65), (454, 453), (453, 453), (452, 453), (8115, 8124),
-            (223, 223), (49, 49), (233, 201), (955, 923)
-        )
+        (97, 65), (65, 65), (454, 453), (453, 453), (452, 453), (8115, 8124),
+        (223, 223), (49, 49), (233, 201), (955, 923)
+    )
         @test LK.PL_totitle(c) == ti
     end
 end
@@ -150,14 +150,14 @@ end
 
 @testset "THR-A11 scan_decimal_mpz (pl-read.c): value, next index, grouped" begin
     ascii_zero = Int('0')
-    function sd(s; neg = false, grouped = false, zero_code = ascii_zero)
+    function sd(s; neg=false, grouped=false, zero_code=ascii_zero)
         n = LK.number()
         rc, nx, g = LK.scan_decimal_mpz(_z(s), 1, zero_code, neg, n, grouped)
         return rc, nx, g, n
     end
     rc, nx, g, n = sd("1000000000000000000000x")
     @test rc == LK.NUM_OK && nx == 23 && !g && n.type === LK.V_MPZ && n.mpz == big"10"^21
-    rc, nx, g, n = sd("1000000000000000000000x"; neg = true)
+    rc, nx, g, n = sd("1000000000000000000000x"; neg=true)
     @test rc == LK.NUM_OK && nx == 23 && n.mpz == -big"10"^21
     # digit groups: ' ' and '_' separators, as swipl reads 1 000 000 … and 1_000_000 …
     rc, nx, g, n = sd("1 000 000 000 000 000 000 000x")
@@ -168,15 +168,15 @@ end
     rc, nx, g, n = sd("1000000000000000000000 x")
     @test rc == LK.NUM_OK && nx == 23 && !g && n.mpz == big"10"^21
     # `grouped` is the flag so far: true in stays true
-    rc, nx, g, n = sd("1000000000000000000000x"; grouped = true)
+    rc, nx, g, n = sd("1000000000000000000000x"; grouped=true)
     @test g
     # a non-ASCII zero (ARABIC-INDIC DIGITS: zero is U+0660; each digit two bytes)
-    rc, nx, g, n = sd("٣" ^ 20 * "x"; zero_code = 0x660)
+    rc, nx, g, n = sd("٣" ^ 20 * "x"; zero_code=0x660)
     @test rc == LK.NUM_OK && nx == 41 && n.mpz == parse(BigInt, "3" ^ 20)
 end
 
 @testset "THR-A11 scan_number_mpz (pl-read.c): bases, separators, next index" begin
-    function sn(s, base; neg = false)
+    function sn(s, base; neg=false)
         n = LK.number()
         rc, nx = LK.scan_number_mpz(_z(s), 1, neg, base, n)
         return rc, nx, n
@@ -184,7 +184,7 @@ end
     rc, nx, n = sn("ffffffffffffffffffx", 16)
     @test rc == LK.NUM_OK && nx == 19 && n.type === LK.V_MPZ
     @test n.mpz == big"4722366482869645213695"
-    rc, nx, n = sn("ffffffffffffffffffx", 16; neg = true)
+    rc, nx, n = sn("ffffffffffffffffffx", 16; neg=true)
     @test rc == LK.NUM_OK && n.mpz == -big"4722366482869645213695"
     rc, nx, n = sn("ffff_ffff_ffff_ffff_ffffx", 16)
     @test rc == LK.NUM_OK && nx == 25 && n.mpz == big"2"^80 - 1
@@ -202,7 +202,7 @@ end
 end
 
 @testset "THR-A11 scan_decimal / scan_number: the Int64 boundary and past it" begin
-    function dec(s; neg = false)
+    function dec(s; neg=false)
         n = LK.number()
         rc, nx, g = LK.scan_decimal(_z(s), 1, Int('0'), neg, n)
         return rc, nx, g, n
@@ -212,9 +212,9 @@ end
     rc, nx, g, n = dec("9223372036854775808x")
     @test rc == LK.NUM_OK && nx == 20 && n.type === LK.V_MPZ
     @test n.mpz == big"9223372036854775808"
-    rc, nx, g, n = dec("9223372036854775808x"; neg = true)
+    rc, nx, g, n = dec("9223372036854775808x"; neg=true)
     @test rc == LK.NUM_OK && nx == 20 && n.type === LK.V_INTEGER && n.i == typemin(Int64)
-    rc, nx, g, n = dec("9223372036854775809x"; neg = true)
+    rc, nx, g, n = dec("9223372036854775809x"; neg=true)
     @test rc == LK.NUM_OK && nx == 20 && n.type === LK.V_MPZ
     @test n.mpz == -big"9223372036854775809"
     rc, nx, g, n = dec("18446744073709551616x")
@@ -231,7 +231,7 @@ end
     # no digit at the start
     @test dec("x")[1] == LK.NUM_ERROR
 
-    function num(s, base; neg = false)
+    function num(s, base; neg=false)
         n = LK.number()
         rc, nx = LK.scan_number(_z(s), 1, neg, base, n)
         return rc, nx, n
@@ -241,9 +241,9 @@ end
     rc, nx, n = num("8000000000000000x", 16)
     @test rc == LK.NUM_OK && nx == 17 && n.type === LK.V_MPZ
     @test n.mpz == big"9223372036854775808"
-    rc, nx, n = num("8000000000000000x", 16; neg = true)
+    rc, nx, n = num("8000000000000000x", 16; neg=true)
     @test rc == LK.NUM_OK && n.type === LK.V_INTEGER && n.i == typemin(Int64)
-    rc, nx, n = num("8000000000000001x", 16; neg = true)
+    rc, nx, n = num("8000000000000001x", 16; neg=true)
     @test rc == LK.NUM_OK && nx == 17 && n.type === LK.V_MPZ
     @test n.mpz == -big"9223372036854775809"
     rc, nx, n = num("1_ffff_ffff_ffff_ffffx", 16)
@@ -280,7 +280,7 @@ end
         ("0x8000000000000000", big"9223372036854775808"),
         ("-0x8000000000000000", big"-9223372036854775808"),
         ("-0x8000000000000001", big"-9223372036854775809"),
-        ("0'1", big"49"),
+        ("0'1", big"49")
     ]
     for (text, v) in rows
         b = _z(text)
@@ -289,7 +289,13 @@ end
         @test rc == LK.NUM_OK
         # the whole text, up to the EOS
         @test e == length(b)
-        got = n.type === LK.V_INTEGER ? BigInt(n.i) : n.type === LK.V_MPZ ? n.mpz : nothing
+        got = if n.type === LK.V_INTEGER
+            BigInt(n.i)
+        elseif n.type === LK.V_MPZ
+            n.mpz
+        else
+            nothing
+        end
         @test got == v
     end
 end
@@ -297,12 +303,12 @@ end
 @testset "THR-A11 PL_put_term_from_chars: the number shortcut and the reader" begin
     # numbers (the shortcut: first byte a digit or '-', last a digit)
     for (text, v) in (
-            ("12", 12), ("-12", -12), ("0'1", 49), ("1.5e3", 1500.0),
-            ("123456789012345678901234567890", big"123456789012345678901234567890"),
-            ("-9223372036854775809", big"-9223372036854775809"),
-            ("1 000 000 000 000 000 000 000", big"10"^21),
-            ("0xffffffffffffffffff", big"4722366482869645213695"),
-        )
+        ("12", 12), ("-12", -12), ("0'1", 49), ("1.5e3", 1500.0),
+        ("123456789012345678901234567890", big"123456789012345678901234567890"),
+        ("-9223372036854775809", big"-9223372036854775809"),
+        ("1 000 000 000 000 000 000 000", big"10"^21),
+        ("0xffffffffffffffffff", big"4722366482869645213695")
+    )
         rc, ans, pending = _from_chars(_bytes(text))
         @test rc
         @test !pending
@@ -334,11 +340,11 @@ end
     @test !pending
     @test LK.sym_text(LK.child(LK.child(ans, 2), 1)) == "syntax_error"
     # `len` cuts the text: 12 of "12345"; an over-long len is cut to the text
-    rc, ans, _ = _from_chars(_bytes("12345"); len = 2)
+    rc, ans, _ = _from_chars(_bytes("12345"); len=2)
     @test rc && lk_value(ans) == 12
-    rc, ans, _ = _from_chars(_bytes("12345"); len = 99)
+    rc, ans, _ = _from_chars(_bytes("12345"); len=99)
     @test rc && lk_value(ans) == 12345
-    rc, ans, _ = _from_chars(_bytes("foo(1, 2)"); len = 3)
+    rc, ans, _ = _from_chars(_bytes("foo(1, 2)"); len=3)
     @test rc && LK.sym_text(ans) == "foo"
 end
 
@@ -346,17 +352,17 @@ end
     # ISO Latin-1: the byte 0xE9 is é; UTF-8 (REP_UTF8) and the locale's multibyte (REP_MB: UTF-8 here): é is C3 A9
     rc, ans, _ = _from_chars(UInt8[0xe9])
     @test rc && LK.sym_text(ans) == "é"
-    rc, ans, _ = _from_chars(_bytes("é"); flags = LK.REP_UTF8)
+    rc, ans, _ = _from_chars(_bytes("é"); flags=LK.REP_UTF8)
     @test rc && LK.sym_text(ans) == "é"
-    rc, ans, _ = _from_chars(_bytes("foo(É, é, λ)"); flags = LK.REP_UTF8)
+    rc, ans, _ = _from_chars(_bytes("foo(É, é, λ)"); flags=LK.REP_UTF8)
     @test rc && LK.nchildren(ans) == 4 && LK.kind(LK.child(ans, 2)) === LK.VAR
     @test LK.sym_text(LK.child(ans, 3)) == "é" && LK.sym_text(LK.child(ans, 4)) == "λ"
-    rc, ans, _ = _from_chars(_bytes("λ"); flags = LK.REP_MB)
+    rc, ans, _ = _from_chars(_bytes("λ"); flags=LK.REP_MB)
     @test rc && LK.sym_text(ans) == "λ"
     @test LK.REP_MB == 0x00200000 && LK.REP_ISO_LATIN_1 == 0x00000000
     @test LK.REP_MB != LK.REP_UTF8
     # CVT_EXCEPTION raises the syntax error instead of putting it in the term
-    rc, ans, pending = _from_chars(_bytes("12abc"); flags = LK.CVT_EXCEPTION)
+    rc, ans, pending = _from_chars(_bytes("12abc"); flags=LK.CVT_EXCEPTION)
     @test !rc
     @test pending
     # the source location is what it was before the read

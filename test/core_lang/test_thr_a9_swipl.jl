@@ -118,12 +118,12 @@ end
     @test LK.PORT_MASK == 511
     @test (LK.WFG_TRACING, LK.WFG_BACKTRACE, LK.WFG_CHOICE) == (0x2000, 0x4000, 0x8000)
     for (p, s) in (
-            (LK.CALL_PORT, " Call:  "), (LK.REDO_PORT, " Redo:  "),
-            (LK.FAIL_PORT, " Fail:  "), (LK.EXIT_PORT, " Exit:  "),
-            (LK.UNIFY_PORT, " Unify: "),
-            (LK.EXCEPTION_PORT, " Exception: "), (LK.CUT_CALL_PORT, " Cut call: "),
-            (LK.CUT_EXIT_PORT, " Cut exit: "), (LK.NO_PORT, ""), (3, ""), (LK.CUT_PORT, ""),
-        )
+        (LK.CALL_PORT, " Call:  "), (LK.REDO_PORT, " Redo:  "),
+        (LK.FAIL_PORT, " Fail:  "), (LK.EXIT_PORT, " Exit:  "),
+        (LK.UNIFY_PORT, " Unify: "),
+        (LK.EXCEPTION_PORT, " Exception: "), (LK.CUT_CALL_PORT, " Cut call: "),
+        (LK.CUT_EXIT_PORT, " Cut exit: "), (LK.NO_PORT, ""), (3, ""), (LK.CUT_PORT, "")
+    )
         @test LK.portPrompt(p) == s
     end
 end
@@ -226,12 +226,12 @@ end
     # the errors (the level stays)
     ld.debugstatus_skiplevel = UInt(3)
     for (new, formal) in (
-            (_a(:foo), ["type_error", "integer", "foo"]),
-            (_i(-1), ["domain_error", "not_less_than_zero", "<other>"]),
-            (_f(1.5), ["type_error", "integer", "<other>"]),
-            (_c(:f, _a(:x)), ["type_error", "integer", "<other>"]),
-            (_v(), ["instantiation_error"]),
-        )
+        (_a(:foo), ["type_error", "integer", "foo"]),
+        (_i(-1), ["domain_error", "not_less_than_zero", "<other>"]),
+        (_f(1.5), ["type_error", "integer", "<other>"]),
+        (_c(:f, _a(:x)), ["type_error", "integer", "<other>"]),
+        (_v(), ["instantiation_error"])
+    )
         @test !_psl(ld, _v(), new)[1]
         @test _formal(ld) == formal
         @test ld.debugstatus_skiplevel == UInt(3)
@@ -255,19 +255,19 @@ end
     gd, ld, cl, h = _hand(_P)
     pc = LK.Code(cl, 3)
     for (flags, name) in (
-            (LK.NO_PORT, :none), (LK.CALL_PORT, :call), (LK.EXIT_PORT, :exit),
-            (LK.FAIL_PORT, :fail), (LK.UNIFY_PORT, :unify),
-            (LK.WFG_BACKTRACE, :backtrace), (LK.WFG_CHOICE, :choice),
-            (LK.CALL_PORT | LK.WFG_TRACING, :call),
-        )
+        (LK.NO_PORT, :none), (LK.CALL_PORT, :call), (LK.EXIT_PORT, :exit),
+        (LK.FAIL_PORT, :fail), (LK.UNIFY_PORT, :unify),
+        (LK.WFG_BACKTRACE, :backtrace), (LK.WFG_CHOICE, :choice),
+        (LK.CALL_PORT | LK.WFG_TRACING, :call)
+    )
         ok, ans = _pfp(ld, h.fr1, flags, pc)
         @test ok && lk_eq(ans, _a(name))
     end
     # a port with a PC: the offset in the clause of the frame (a `Code` indexes from 1)
     for (flags, name) in (
-            (LK.REDO_PORT, :redo), (LK.CUT_CALL_PORT, :cut_call),
-            (LK.CUT_EXIT_PORT, :cut_exit),
-        )
+        (LK.REDO_PORT, :redo), (LK.CUT_CALL_PORT, :cut_call),
+        (LK.CUT_EXIT_PORT, :cut_exit)
+    )
         ok, ans = _pfp(ld, h.fr1, flags, pc)
         @test ok && lk_eq(ans, _c(name, _i(2)))
         ok, ans = _pfp(ld, h.fr1, flags, LK.Code(cl, 1))
