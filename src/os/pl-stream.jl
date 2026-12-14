@@ -944,98 +944,6 @@ function Sungetc(c::Int, s::IOSTREAM)::Int
     return -1
 end
 
-# PORT: pl-stream.c Sfread
-# DIVERGES: `data` is a byte vector filled from index 1 (upstream's `void *`); `size` 0 reads nothing (upstream divides by it).
-"Read up to `elms` elements of `size` bytes from `s` into `data`: the number of whole elements read (pl-stream.c)."
-function Sfread(data::Vector{UInt8}, size::Int, elms::Int, s::IOSTREAM)::Int
-    size == 0 && return 0
-    chars = size * elms
-    bi = 1                                      # `buf`: the next index of `data`
-    if s.position !== nothing
-        while chars > 0
-            c = Sgetc(s)
-            c == EOF && break
-            data[bi] = c % UInt8
-            bi += 1
-            chars -= 1
-        end
-    else
-        while chars > 0
-            if s.bufp < s.limitp
-                avail = s.limitp - s.bufp
-                if chars <= avail
-                    copyto!(data, bi, s.mem, s.bufp, chars)
-                    s.bufp += chars
-                    return elms
-                else
-                    copyto!(data, bi, s.mem, s.bufp, avail)
-                    chars -= avail
-                    bi += avail
-                    s.bufp += avail
-                end
-            end
-            c = S__fillbuf(s)
-            c == EOF && break
-            data[bi] = c % UInt8
-            bi += 1
-            chars -= 1
-        end
-    end
-    return (size * elms - chars) ÷ size
-end
-
-# PORT: pl-stream.c Sfwrite
-# DIVERGES: `data` is a byte vector read from index 1 (upstream's `void *`); `size` 0 writes nothing (upstream divides by it).
-"Write `elms` elements of `size` bytes from `data` to `s`: the number of whole elements written (pl-stream.c)."
-function Sfwrite(data::Vector{UInt8}, size::Int, elms::Int, s::IOSTREAM)::Int
-    size == 0 && return 0
-    chars = size * elms
-    bi = 1
-    while chars > 0
-        Sputc(Int(data[bi]), s) < 0 && break
-        bi += 1
-        chars -= 1
-    end
-    return (size * elms - chars) ÷ size
-end
-
-# PORT: SWI-Stream.h SIO_RP_BLOCK
-"`Sread_pending` flag: wait for new input if nothing is buffered (SWI-Stream.h)."
-const SIO_RP_BLOCK = 0x1
-# PORT: SWI-Stream.h SIO_RP_NOPOS
-"`Sread_pending` flag: do not update the position (SWI-Stream.h)."
-const SIO_RP_NOPOS = 0x2
-
-# PORT: pl-stream.c Sread_pending
-# DIVERGES: `buf` is a byte vector filled from index 1 (upstream's `char *`); the count is the bytes delivered, an end of file the
-# stream's own (`Sfpasteof`) is 0, any other failure -1.
-"Read what is buffered on `s` (at most `limit` bytes) into `buf`; with `SIO_RP_BLOCK` fill the buffer first if it is empty: the count (pl-stream.c)."
-function Sread_pending(s::IOSTREAM, buf::Vector{UInt8}, limit::Int, flags::Int)::Int
-    done = 0
-    if s.bufp >= s.limitp && (flags & SIO_RP_BLOCK) != 0
-        c = S__fillbuf(s)
-        if c < 0
-            (s.flags & SIO_FEOF) != 0 && Sfpasteof(s) != 1 && return 0
-            return c
-        end
-        buf[1] = c % UInt8
-        limit -= 1
-        done = 1
-    end
-    n = s.limitp - s.bufp
-    n > limit && (n = limit)
-    copyto!(buf, done + 1, s.mem, s.bufp, n)
-    if s.position !== nothing && (flags & SIO_RP_NOPOS) == 0
-        p = s.position
-        for i in 1:(done + n)
-            update_linepos(s, Int(buf[i]))
-            p.charno += 1
-        end
-    end
-    s.bufp += n
-    return done + n
-end
-
 # PORT: pl-stream.c Spending
 # DIVERGES: the control function is a filter's (`S_control`, `SIO_GETPENDING`, a `Ref{Int}`); no other function set has one.
 "The number of bytes pending on `s`: the buffered ones, else what the control function says (pl-stream.c)."
@@ -1995,15 +1903,6 @@ function Sread_pending(s::IOSTREAM, buf::Vector{UInt8}, limit::Int, flags::Int):
     end
     s.bufp += n
     return done + n
-end
-
-# PORT: pl-stream.c Spending
-# DIVERGES: the function sets have no `control` entry, where upstream asks it `SIO_GETPENDING` if nothing is
-# buffered (none of pl-stream.c's own function sets answers it): the count is then 0.
-"The number of bytes pending on `s`: the buffered ones (pl-stream.c)."
-function Spending(s::IOSTREAM)::Int
-    s.bufp < s.limitp && return s.limitp - s.bufp
-    return 0
 end
 
 # PORT: pl-stream.c bomdefs
