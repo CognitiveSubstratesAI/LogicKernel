@@ -1,10 +1,10 @@
-# ORIGINAL: LK-ONLY — thread_statistics/3 of THR-REST1 (pl-thread.c thread_statistics; the lane's other nine predicates are THR-A's: not registered here)
+# ORIGINAL: LK-ONLY — the ten remaining thread predicates of THR-REST1 (pl-thread.c is_thread, set_thread, thread_statistics, thread_sigwait / thread_wait_signal, thread_affinity / get_cpuset, thread_setconcurrency, debug_thread_class, debug_reset_from_class, update_debug_mode_from_class, thread_local_clause_count, thread_local_predicate_size). Expected values: swipl 10.1.20 (the pin build, on PATH) answered every goal and error formal below (queried 2026-12-08, `swipl -q q.pl` with `catch/3` around each goal). Hand-written, with the reason at the row: the machine's CPU list, the numbers `thread_statistics/3` returns (only the type is pinned), the byte size of a thread-local predicate (the kernel's own count), the state of the records (`info.debug`, `info.class`, `debugstatus_debugging`: swipl answers these through thread_property/2 and the flag `debug`, which the kernel does not have yet), `$thread_sigwait/1` with a Prolog signal (swipl cannot raise one from Prolog), the refusal that is a DIVERGES (a mask different from the current one cannot be set). Nothing prints in a thread.
 using Test, LogicKernel
 const LK = LogicKernel
 
-# test/core_lang/test_thr_rest1_class_a_swipl.jl — r01 registration of thread_statistics/3; r03 thread_statistics/3.
-# (r02, r04-r09 of the lane's file are not taken: their predicates are THR-A's definitions and are not registered here.)
-# Kill rows are `@test`s INSIDE testsets.
+# test/core_lang/test_thr_rest1_class_a_swipl.jl — r01 registration; r02 is_thread/1; r03 thread_statistics/3; r04 set_thread/2;
+# r05 $debug_thread_class/4 + debug_reset_from_class/0; r06 $thread_local_clause_count/3 + $thread_local_predicate_size/3;
+# r07 thread_setconcurrency/2; r09 $thread_sigwait/1 (the lane's r08, thread_affinity/3, is not taken: its pin is the lane's refusal of a different mask, where the branch's function sets the mask). Kill rows are `@test`s INSIDE testsets.
 
 # TERM TYPES PER CHUNK: ALL — src/pl-thread.jl, src/pl-prims.jl, src/pl-incl.jl, src/pl-trace.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
@@ -78,9 +78,41 @@ _worker(tag::String, before::_R...) = _rconj(before...,
 _main(gd) = gd.thread.infos[1]
 
 @testset "THR-REST1 r01: registration (pl-thread.c BeginPredDefs)" begin
-    es = [e for e in LK.PL_predicates_from_thread if e.predicate_name == "thread_statistics" && e.arity == 3]
-    @test length(es) == 1
-    @test length(es) == 1 && (es[1].flags & LK.PL_FA_VARARGS) != 0
+    for (name, arity) in (("is_thread", 1), ("set_thread", 2), ("thread_statistics", 3),
+        ("\$thread_sigwait", 1), ("thread_affinity", 3), ("thread_setconcurrency", 2),
+        ("\$debug_thread_class", 4), ("debug_reset_from_class", 0),
+        ("\$thread_local_clause_count", 3), ("\$thread_local_predicate_size", 3))
+        es = [e for e in LK.PL_predicates_from_thread if e.predicate_name == name && e.arity == arity]
+        @test length(es) == 1
+        @test length(es) == 1 && (es[1].flags & LK.PL_FA_VARARGS) != 0
+    end
+end
+
+@testset "THR-REST1 r02: is_thread/1 (swipl 10.1.20)" begin
+    gd, ld = _gd_ld()
+    # swipl: main and 1 true; nonexist, foo(x), a variable, 3.5, 0, 99999 and `self` false, none raises
+    @test _ok(gd, ld, _rf("is_thread", _rs("main")))
+    @test _ok(gd, ld, _rf("is_thread", _rg(1)))
+    @test _fails(gd, ld, _rf("is_thread", _rs("nonexist")))
+    @test _fails(gd, ld, _rf("is_thread", _rf("foo", _rs("x"))))
+    @test _fails(gd, ld, _rf("is_thread", _vv()))
+    @test _fails(gd, ld, _rf("is_thread", _rg(3.5)))
+    @test _fails(gd, ld, _rf("is_thread", _rg(0)))
+    @test _fails(gd, ld, _rf("is_thread", _rg(99999)))
+    @test _fails(gd, ld, _rf("is_thread", _rs("self")))
+    # inside a thread (swipl): is_thread(main) true, is_thread(self) false, is_thread(own alias) true
+    info = _spawn(gd, ld, _worker("r02", _rf("is_thread", _rs("main")),
+        _rf("\\+", _rf("is_thread", _rs("self"))), _rf("is_thread", _rs("r02w"))), "r02w")
+    @test _getmsg(gd, ld, "r02_ready")
+    @test _ok(gd, ld, _rf("is_thread", _rs("r02w")))
+    @test _ok(gd, ld, _rf("is_thread", _rg(info.pl_tid)))
+    @test _send(gd, ld, "r02w", "r02_go")
+    @test _ended(info)
+    # swipl: an ended thread that is not joined is still a thread; joined, neither alias nor number is
+    @test _ok(gd, ld, _rf("is_thread", _rs("r02w")))
+    @test _join(gd, ld, "r02w")
+    @test _fails(gd, ld, _rf("is_thread", _rs("r02w")))
+    @test _fails(gd, ld, _rf("is_thread", _rg(info.pl_tid)))
 end
 
 @testset "THR-REST1 r03: thread_statistics/3 (swipl 10.1.20 errors; values: only the type, the kernel's counts differ)" begin
@@ -125,4 +157,255 @@ end
     @test _join(gd, ld, "r03w")
     @test _err(gd, ld, ts(_rs("r03w"), _rs("errors"), _vv()), _rf("existence_error", _rs("thread"), _rs("r03w")))
     # NOT tested (named refusal, NotPortedError): thread_statistics of the MAIN thread asked from another thread (swipl answers).
+end
+
+@testset "THR-REST1 r04: set_thread/2 (swipl 10.1.20 errors; the record's state hand-written: thread_property/2 and the flag `debug` are not in the kernel)" begin
+    gd, ld = _gd_ld()
+    st(t, p) = _rf("set_thread", t, p)
+    inst = _rs("instantiation_error")
+    typ(a, b) = _rf("type_error", _rs(a), b)
+    @test _err(gd, ld, st(_rs("foo"), _rf("debug", _rs("false"))), _rf("existence_error", _rs("thread"), _rs("foo")))
+    @test _err(gd, ld, st(_vv(), _rf("debug", _rs("false"))), inst)
+    @test _err(gd, ld, st(_rf("foo", _rs("x")), _rf("debug", _rs("false"))), typ("thread", _rf("foo", _rs("x"))))
+    # swipl: 3, foo, foo(1,2) -> type_error(property,P); foo(1) -> domain_error(thread_property,foo(1)); a variable -> instantiation_error
+    @test _err(gd, ld, st(_rs("main"), _rg(3)), typ("property", _rg(3)))
+    @test _err(gd, ld, st(_rs("main"), _vv()), inst)
+    @test _err(gd, ld, st(_rs("main"), _rs("foo")), typ("property", _rs("foo")))
+    @test _err(gd, ld, st(_rs("main"), _rf("foo", _rg(1), _rg(2))), typ("property", _rf("foo", _rg(1), _rg(2))))
+    @test _err(gd, ld, st(_rs("main"), _rf("foo", _rg(1))), _rf("domain_error", _rs("thread_property"), _rf("foo", _rg(1))))
+    # swipl: debug(x) / debug_mode(x) type_error(bool,x); debug(_), class(_), alias(_), debug_mode(_) instantiation_error; class(3), alias(3) type_error(atom,3)
+    @test _err(gd, ld, st(_rs("main"), _rf("debug", _rs("x"))), typ("bool", _rs("x")))
+    @test _err(gd, ld, st(_rs("main"), _rf("debug", _vv())), inst)
+    @test _err(gd, ld, st(_rs("main"), _rf("class", _vv())), inst)
+    @test _err(gd, ld, st(_rs("main"), _rf("class", _rg(3))), typ("atom", _rg(3)))
+    @test _err(gd, ld, st(_rs("main"), _rf("alias", _vv())), inst)
+    @test _err(gd, ld, st(_rs("main"), _rf("alias", _rg(3))), typ("atom", _rg(3)))
+    @test _err(gd, ld, st(_rs("self"), _rf("debug_mode", _rs("x"))), typ("bool", _rs("x")))
+    @test _err(gd, ld, st(_rs("self"), _rf("debug_mode", _vv())), inst)
+    # swipl: a thread that has an alias cannot get another: permission_error(re-alias,thread,main)
+    @test _err(gd, ld, st(_rs("main"), _rf("alias", _rs("x"))),
+        _rf("permission_error", _rs("re-alias"), _rs("thread"), _rs("main")))
+    # debug(Bool): `self`, `main`, 1 name the calling thread (swipl: thread_property(main,debug(B)) follows)
+    @test _ok(gd, ld, st(_rs("self"), _rf("debug", _rs("false"))))
+    @test _main(gd).debug == false
+    @test _ok(gd, ld, st(_rs("main"), _rf("debug", _rs("true"))))
+    @test _main(gd).debug == true
+    @test _ok(gd, ld, st(_rg(1), _rf("debug", _rs("false"))))
+    @test _main(gd).debug == false
+    # class(Atom) (swipl: thread_property(main,class(C)) follows)
+    @test _ok(gd, ld, st(_rs("main"), _rf("class", _rs("r04c"))))
+    @test _main(gd).class === :r04c
+    @test _ok(gd, ld, st(_rs("main"), _rf("class", _rs("user"))))
+    @test _main(gd).class === :user
+    # debug_mode(Bool) (swipl: the flag `debug` follows; `on` is accepted)
+    @test _ok(gd, ld, st(_rs("main"), _rf("debug_mode", _rs("true"))))
+    @test ld.debugstatus_debugging == true
+    @test _ok(gd, ld, st(_rs("main"), _rf("debug_mode", _rs("false"))))
+    @test ld.debugstatus_debugging == false
+    @test _ok(gd, ld, st(_rs("main"), _rf("debug_mode", _rs("on"))))
+    @test ld.debugstatus_debugging == true
+    @test _ok(gd, ld, st(_rs("main"), _rf("debug_mode", _rs("false"))))
+    # a worker (swipl: debug(true), class(cls1), debug_mode(true) true; alias(zz) permission_error(re-alias,thread,w))
+    info = _spawn(gd, ld, _worker("r04"), "r04w", _rf("class", _rs("r04wc")))
+    @test _getmsg(gd, ld, "r04_ready")
+    @test info.class === :r04wc
+    @test _err(gd, ld, st(_rs("r04w"), _rf("alias", _rs("r04zz"))),
+        _rf("permission_error", _rs("re-alias"), _rs("thread"), _rs("r04w")))
+    @test _ok(gd, ld, st(_rs("r04w"), _rf("debug", _rs("true"))))
+    @test info.debug == true
+    @test _ok(gd, ld, st(_rs("r04w"), _rf("class", _rs("r04c2"))))
+    @test info.class === :r04c2
+    wld = LK._thread_ld(ld, info)
+    @test _ok(gd, ld, st(_rs("r04w"), _rf("debug_mode", _rs("true"))))
+    @test wld.debugstatus_debugging == true
+    @test _ok(gd, ld, st(_rs("r04w"), _rf("debug_mode", _rs("false"))))
+    @test wld.debugstatus_debugging == false
+    @test _send(gd, ld, "r04w", "r04_go")
+    @test _ended(info)
+    @test _join(gd, ld, "r04w")
+    # swipl: a joined thread -> existence_error(thread,w)
+    @test _err(gd, ld, st(_rs("r04w"), _rf("debug", _rs("true"))), _rf("existence_error", _rs("thread"), _rs("r04w")))
+end
+
+@testset "THR-REST1 r05: \$debug_thread_class/4, debug_reset_from_class/0 (swipl 10.1.20)" begin
+    gd, ld = _gd_ld()
+    dtc(c, d, m, s) = _rf("\$debug_thread_class", c, d, m, s)
+    inst = _rs("instantiation_error")
+    unbound(g, M, S) = _ok(gd, ld, g, _rf("var", M), _rf("var", S))
+    counts(g, M, S, m, s) = _ok(gd, ld, g, _rf("==", M, _rg(m)), _rf("==", S, _rg(s)))
+    # swipl: var class instantiation_error, 3 type_error(atom,3), var, debug-flag instantiation_error, foo type_error(bool,foo)
+    @test _err(gd, ld, dtc(_vv(), _rs("false"), _vv(), _vv()), inst)
+    @test _err(gd, ld, dtc(_rg(3), _rs("false"), _vv(), _vv()), _rf("type_error", _rs("atom"), _rg(3)))
+    @test _err(gd, ld, dtc(_rs("r05c"), _vv(), _vv(), _vv()), inst)
+    @test _err(gd, ld, dtc(_rs("r05c"), _rs("foo"), _vv(), _vv()), _rf("type_error", _rs("bool"), _rs("foo")))
+    # swipl: a class nobody has, set true: true with 0 and 0; the same again: true with the outputs UNBOUND (C returns true without
+    # unifying A3, A4 when the table says so already); `1` and `on` are the Booleans true
+    M = _vv(); S = _vv()
+    @test counts(dtc(_rs("r05n"), _rs("true"), M, S), M, S, 0, 0)
+    M = _vv(); S = _vv()
+    @test unbound(dtc(_rs("r05n"), _rg(1), M, S), M, S)
+    M = _vv(); S = _vv()
+    @test unbound(dtc(_rs("r05n"), _rs("on"), M, S), M, S)
+    # the main thread with a class (swipl: counted, its mode set, the flag `debug` follows).  Kernel: counted only when MAIN calls
+    # (the loop in pl_debug_thread_class4_va uses `_thread_ld`; this piece's src fix, commit it with the test)
+    @test _ok(gd, ld, _rf("set_thread", _rs("main"), _rf("debug_mode", _rs("false"))))
+    @test _ok(gd, ld, _rf("set_thread", _rs("main"), _rf("class", _rs("r05m"))))
+    M = _vv(); S = _vv()
+    @test unbound(dtc(_rs("r05m"), _rs("false"), M, S), M, S)
+    M = _vv(); S = _vv()
+    @test counts(dtc(_rs("r05m"), _rs("true"), M, S), M, S, 1, 1)
+    @test ld.debugstatus_debugging == true
+    M = _vv(); S = _vv()
+    @test unbound(dtc(_rs("r05m"), _rs("true"), M, S), M, S)
+    M = _vv(); S = _vv()
+    @test counts(dtc(_rs("r05m"), _rs("false"), M, S), M, S, 1, 1)
+    @test ld.debugstatus_debugging == false
+    # debug_reset_from_class (swipl: table true, set_thread(main,debug_mode(false)), reset -> flag true)
+    M = _vv(); S = _vv()
+    @test _ok(gd, ld, dtc(_rs("r05m"), _rs("true"), M, S))
+    @test _ok(gd, ld, _rf("set_thread", _rs("main"), _rf("debug_mode", _rs("false"))))
+    @test ld.debugstatus_debugging == false
+    @test _ok(gd, ld, _rs("debug_reset_from_class"))
+    @test ld.debugstatus_debugging == true
+    @test _ok(gd, ld, _rf("set_thread", _rs("main"), _rf("class", _rs("r05n2"))))   # a class whose table entry is the default false
+    @test ld.debugstatus_debugging == false
+    @test _ok(gd, ld, _rf("set_thread", _rs("main"), _rf("debug_mode", _rs("true"))))
+    @test _ok(gd, ld, _rs("debug_reset_from_class"))
+    @test ld.debugstatus_debugging == false
+    # another thread of a class (swipl: (cls,true) 1,1 for a running thread, again unbound, (cls,false) 1,1)
+    @test _ok(gd, ld, _rf("set_thread", _rs("main"), _rf("debug_mode", _rs("false"))))
+    info = _spawn(gd, ld, _worker("r05"), "r05w", _rf("class", _rs("r05wc")))
+    @test _getmsg(gd, ld, "r05_ready")
+    wld = LK._thread_ld(ld, info)
+    M = _vv(); S = _vv()
+    @test counts(dtc(_rs("r05wc"), _rs("true"), M, S), M, S, 1, 1)
+    @test wld.debugstatus_debugging == true
+    M = _vv(); S = _vv()
+    @test unbound(dtc(_rs("r05wc"), _rs("true"), M, S), M, S)
+    M = _vv(); S = _vv()
+    @test counts(dtc(_rs("r05wc"), _rs("false"), M, S), M, S, 1, 1)
+    @test wld.debugstatus_debugging == false
+    @test _send(gd, ld, "r05w", "r05_go")
+    @test _ended(info)
+    @test _join(gd, ld, "r05w")
+    # swipl: joined, the class has no thread left -> 0, 0
+    M = _vv(); S = _vv()
+    @test counts(dtc(_rs("r05wc"), _rs("true"), M, S), M, S, 0, 0)
+    @test _fails(gd, ld, _rf("debug_reset_from_class", _vv()))   # swipl: debug_reset_from_class/1 does not exist
+end
+
+@testset "THR-REST1 r06: \$thread_local_clause_count/3, \$thread_local_predicate_size/3 (swipl 10.1.20; the byte size is the kernel's)" begin
+    gd, ld = _gd_ld()
+    # the head must be module-qualified (swipl: an unqualified head answers false, the predicate is not transparent)
+    cnt(h, t, n) = _rf("\$thread_local_clause_count", _rf(":", _rs("user"), h), t, n)
+    siz(h, t, n) = _rf("\$thread_local_predicate_size", _rf(":", _rs("user"), h), t, n)
+    @test _ok(gd, ld, _rf("thread_local", _rf("/", _rs("r06tl"), _rg(1))))
+    @test _ok(gd, ld, _rf("dynamic", _rf("/", _rs("r06dy"), _rg(1))))
+    @test _ok(gd, ld, _rf("assertz", _rf("r06st", _rg(1))))
+    info = _spawn(gd, ld, _worker("r06", _rf("assertz", _rf("r06tl", _rg(1))),
+        _rf("assertz", _rf("r06tl", _rg(2))), _rf("assertz", _rf("r06tl", _rg(3)))), "r06w")
+    @test _getmsg(gd, ld, "r06_ready")
+    head = _rf("r06tl", _vv())
+    # swipl: count(user:tl(_), w1, 5) for the five clauses the thread asserted; by number too; a wrong count or a non-integer fails
+    @test _ok(gd, ld, cnt(head, _rs("r06w"), _rg(3)))
+    @test _ok(gd, ld, cnt(head, _rg(info.pl_tid), _rg(3)))
+    N = _vv()
+    @test _ok(gd, ld, cnt(head, _rs("r06w"), N), _rf("==", N, _rg(3)))
+    @test _fails(gd, ld, cnt(head, _rs("r06w"), _rg(2)))
+    @test _fails(gd, ld, cnt(head, _rs("r06w"), _rs("a")))
+    # swipl: size an integer > 0 (upstream's test: > 100*24 for 100 clauses; the kernel's sizeof_predicate is its own count: only > 0)
+    B = _vv()
+    @test _ok(gd, ld, siz(head, _rs("r06w"), B), _rf("integer", B), _rf(">", B, _rg(0)))
+    B = _vv()
+    @test _ok(gd, ld, siz(head, _rg(info.pl_tid), B), _rf("integer", B))
+    @test _fails(gd, ld, siz(head, _rs("r06w"), _rs("a")))
+    # swipl: false for an unknown thread, a non-thread term, a variable thread, a dynamic predicate that is not thread-local,
+    # a static one, an undefined one
+    for mk in (cnt, siz)
+        @test _fails(gd, ld, mk(head, _rs("nonexist"), _vv()))
+        @test _fails(gd, ld, mk(head, _rf("foo", _rs("x")), _vv()))
+        @test _fails(gd, ld, mk(head, _vv(), _vv()))
+        @test _fails(gd, ld, mk(_rf("r06dy", _vv()), _rs("main"), _vv()))
+        @test _fails(gd, ld, mk(_rf("r06dy", _vv()), _rs("r06w"), _vv()))
+        @test _fails(gd, ld, mk(_rf("r06st", _vv()), _rs("main"), _vv()))
+        @test _fails(gd, ld, mk(_rf("r06nopred", _vv()), _rs("main"), _vv()))
+    end
+    # swipl: a variable head instantiation_error; the head 3 type_error(callable,3)
+    @test _err(gd, ld, cnt(_vv(), _rs("main"), _vv()), _rs("instantiation_error"))
+    @test _err(gd, ld, _rf("\$thread_local_clause_count", _rg(3), _rs("main"), _vv()), _rf("type_error", _rs("callable"), _rg(3)))
+    @test _err(gd, ld, _rf("\$thread_local_predicate_size", _vv(), _rs("main"), _vv()), _rs("instantiation_error"))
+    # swipl: main declared it and never used it: count 0 (true), size FAILS; after assertz(r06tl(9)) in main: count 1, size an integer
+    # (the kernel's answer for the first two rows is the least certain of the file: `getProcDefinitionForThread(def, 1)` for main)
+    N = _vv()
+    @test _ok(gd, ld, cnt(head, _rs("main"), N), _rf("==", N, _rg(0)))
+    @test _fails(gd, ld, siz(head, _rs("main"), _vv()))
+    @test _ok(gd, ld, _rf("assertz", _rf("r06tl", _rg(9))))
+    N = _vv()
+    @test _ok(gd, ld, cnt(head, _rs("main"), N), _rf("==", N, _rg(1)))
+    B = _vv()
+    @test _ok(gd, ld, siz(head, _rs("main"), B), _rf("integer", B))
+    # swipl: the thread joined, neither answers for it
+    @test _send(gd, ld, "r06w", "r06_go")
+    @test _ended(info)
+    @test _join(gd, ld, "r06w")
+    @test _fails(gd, ld, cnt(head, _rs("r06w"), _vv()))
+    @test _fails(gd, ld, siz(head, _rs("r06w"), _vv()))
+end
+
+@testset "THR-REST1 r07: thread_setconcurrency/2 (swipl 10.1.20: 0 at start, the set value reads back, -1 -> system_error 'Invalid argument')" begin
+    gd, ld = _gd_ld()
+    tsc(o, n) = _rf("thread_setconcurrency", o, n)
+    # the level is the process's (libc keeps one word): the start value is read and restored, not assumed (swipl: 0 in a fresh process)
+    O = _vv(); C = _vv(); C2 = _vv()
+    @test _ok(gd, ld, tsc(O, O), _rf("integer", O), tsc(_vv(), _rg(3)), tsc(C, C), _rf("==", C, _rg(3)),
+        tsc(_vv(), O), tsc(C2, C2), _rf("==", C2, O))
+    # swipl: the call that sets the new value answers the old one (0 -> 3: Old = 0)
+    O = _vv(); B = _vv()
+    @test _ok(gd, ld, tsc(O, O), tsc(B, _rg(3)), _rf("==", B, O), tsc(_vv(), O))
+    # swipl: -1 -> error(system_error, context(system:thread_setconcurrency/2, 'Invalid argument'))
+    E = _vv(); M = _vv()
+    @test _ok(gd, ld, _rf("catch", tsc(_vv(), _rg(-1)), _rf("error", E, _rf("context", _vv(), M)), _rs("true")),
+        _rf("==", E, _rs("system_error")), _rf("==", M, _rs("Invalid argument")))
+    # swipl: the C `succeed` is outside the `if`: an Old that does not unify (7) and a New that is no integer both succeed; swipl leaves the
+    # type_error(integer,a) pending ("did not clear exception", printed); the kernel clears it silently (a deliberate difference)
+    @test _ok(gd, ld, tsc(_rg(7), _rg(3)))
+    @test _ok(gd, ld, tsc(_vv(), _rs("a")))
+    @test _ok(gd, ld, tsc(_vv(), _rg(0)))
+end
+
+@testset "THR-REST1 r09: \$thread_sigwait/1 (swipl 10.1.20: a signalled goal ends the wait with false; a signalled throw with that exception)" begin
+    gd, ld = _gd_ld()
+    # swipl: the waiting thread runs the signalled goal, the call then fails (thread_wait_signal returns -1), the thread's status is `false`;
+    # throw(boom) -> exception(boom). The message after the wait is never sent.
+    for (tag, goal, status) in (("r09a", _rs("true"), _rs("false")),
+        ("r09b", _rf("throw", _rs("boom")), _rf("exception", _rs("boom"))))
+        info = _spawn(gd, ld, _rconj(_rf("thread_send_message", _rs("main"), _rs(tag * "_ready")),
+            _rf("\$thread_sigwait", _vv()),
+            _rf("thread_send_message", _rs("main"), _rs(tag * "_passed"))), tag * "w")
+        @test _getmsg(gd, ld, tag * "_ready")
+        @test _ok(gd, ld, _rf("thread_signal", _rs(tag * "w"), goal))
+        @test _ended(info)
+        S = _vv()
+        @test _ok(gd, ld, _rf("thread_join", _rs(tag * "w"), S), _rf("==", S, status))
+        @test _fails(gd, ld, _rf("thread_get_message", _rs("main"), _rs(tag * "_passed"),
+            _rlist(_rf("timeout", _rg(0)))))
+    end
+    # a Prolog signal (hand-written: swipl cannot raise one from Prolog): returned as its name, its bit cleared. Raised on the calling engine and
+    # the foreign function called DIRECTLY: no Prolog step can dispatch it first
+    @test LK.raiseGcSignal!(ld, LK.SIG_CLAUSE_GC)
+    ok, t0 = _call(ld, LK.pl_thread_sigwait1_va, _vv())
+    @test ok && lk_eq(lk_answer(ld, t0), _rs("prolog:clause_gc"))
+    @test !LK.pendingGcSignal(ld, LK.SIG_CLAUSE_GC)
+    LK.updateAlerted(ld)
+    # two pending: the lower number first (the loop walks the bits upwards), the other stays
+    @test LK.raiseGcSignal!(ld, LK.SIG_CLAUSE_GC)
+    @test LK.raiseGcSignal!(ld, LK.SIG_ATOM_GC)
+    ok, t0 = _call(ld, LK.pl_thread_sigwait1_va, _vv())
+    @test ok && lk_eq(lk_answer(ld, t0), _rs("prolog:atom_gc"))
+    @test LK.pendingGcSignal(ld, LK.SIG_CLAUSE_GC) && !LK.pendingGcSignal(ld, LK.SIG_ATOM_GC)
+    # an argument that does not unify with the name: false, the signal is consumed all the same
+    ok, _ = _call(ld, LK.pl_thread_sigwait1_va, _rs("foo"))
+    @test !ok
+    @test !LK.pendingGcSignal(ld, LK.SIG_CLAUSE_GC)
+    LK.updateAlerted(ld)
 end
