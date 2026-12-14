@@ -3,17 +3,17 @@
 # that swipl 10.1.20 cannot be asked about from Prolog, so each testset names the C lines it follows (the same convention as
 # test_locgap1.jl). test/core_lang/test_zip1.jl — on every term type (the rows build no term):
 #   * the happy path on REAL files under a mktempdir and libc's own calls (`MAPFILE_LIBC`): the bytes read through the mapping are
-#     the file's, `stop - start` is `st_size` (1243-1244, for a size that is no page and for one that is), the descriptor is closed
-#     again (1249), the region is in /proc/self/maps until `unmap_file` (1310-1311) and gone after it;
-#   * the failure branches: a file that cannot be opened (1237-1238, 1253), an empty file (mmap refuses length 0, 1239-1244 then 1253),
-#     a directory (opens, fstat answers, mmap fails: 1253), each by the real call, and each by an injected fake (open fails, fstat
-#     fails, mmap fails) with the exact calls it makes (the descriptor 0 is a valid one: `fd >= 0`, 1237);
-#   * `unmap_file`: `munmap(start, end - start)` when `start` is set, nothing when it is NULL (1310-1311), by a fake and by the real call;
-#   * the pins: `MAP_FAILED` is `(void *)-1` (1202-1204); `O_RDONLY`, `PROT_READ` and `MAP_SHARED` have the values of <fcntl.h> and
+#     the file's, `stop - start` is `st_size` (1238, for a size that is no page and for one that is), the descriptor is closed
+#     again (1241), the region is in /proc/self/maps until `unmap_file` (1307-1308) and gone after it;
+#   * the failure branches: a file that cannot be opened (1219, 1244-1247), an empty file (mmap refuses length 0, 1232-1238, then 1244-1247),
+#     a directory (opens, fstat answers, mmap fails: 1244-1247), each by the real call, and each by an injected fake (open fails, fstat
+#     fails, mmap fails) with the exact calls it makes (the descriptor 0 is a valid one: `fd >= 0`, 1219);
+#   * `unmap_file`: `munmap(start, end - start)` when `start` is set, nothing when it is NULL (1307-1308), by a fake and by the real call;
+#   * the pins: `MAP_FAILED` is `(void *)-1` (1203-1205); `O_RDONLY`, `PROT_READ` and `MAP_SHARED` have the values of <fcntl.h> and
 #     <sys/mman.h> (Linux, macOS); libc's five calls (`_mapfile_*`) each by itself.
-# NOT HERE: the Windows arm (1252-1293: `CreateFileW` ...), the arm without mmap and the `SIZEOF_VOIDP < 8` size test (1226-1232): none is
-# compiled for this kernel (file header 5, src/pl-zip.jl); `malloc` failing (1213-1214) cannot happen. The callers of the two functions
-# (zip_open_archive, 1337-1345; the release at 504-506; the clone's `mapped_file = NULL`, 668) wait for the zipper (header 1).
+# NOT HERE: the Windows arm (1250-1300: `CreateFileW` ...), the arm without mmap and the `SIZEOF_VOIDP < 8` size test (1224-1230): none is
+# compiled for this kernel (file header 5, src/pl-zip.jl); `malloc` failing (1211-1212) cannot happen. The callers of the two functions
+# (zip_open_archive, 1340-1345; the release at 504-506; the clone's `mapped_file = NULL`, 668) wait for the zipper (header 1).
 # Mutation-tested by tools/mutants/ZIP1MAP.py.
 # UNVERIFIED on the kernel: gate decides (nothing in this file was run when it was written).
 using Test, LogicKernel
@@ -55,7 +55,7 @@ function _mapped(p::Ptr{UInt8})
     return false
 end
 
-@testset "pins: MAP_FAILED, O_RDONLY, PROT_READ, MAP_SHARED, mapped_file (pl-zip.c:45-52, 1202-1204)" begin
+@testset "pins: MAP_FAILED, O_RDONLY, PROT_READ, MAP_SHARED, mapped_file (pl-zip.c:45-52, 1203-1205)" begin
     # UNVERIFIED on the kernel: gate decides
     @test UInt(LK.MAP_FAILED) == typemax(UInt)                     # `((void *)-1)`
     @test LK.MAP_FAILED isa Ptr{UInt8}
@@ -81,14 +81,14 @@ end
             mf = LK.map_file(path)
             @test mf isa LK.mapped_file
             mf isa LK.mapped_file || continue                      # (nothing is read through a failed mapping)
-            @test mf.stop - mf.start == n                          # `mf->end = mf->start + buf.st_size` (1243-1244)
+            @test mf.stop - mf.start == n                          # `mf->end = mf->start + buf.st_size` (1238)
             @test mf.start != LK.MAP_FAILED
             @test copy(unsafe_wrap(Vector{UInt8}, mf.start, n)) == data   # PROT_READ over the file's bytes
-            @test _nfds() == before                                # `close(fd)` (1249): no descriptor kept
+            @test _nfds() == before                                # `close(fd)` (1241): no descriptor kept
             inmap = _mapped(mf.start)
             inmap === nothing || @test inmap                       # mapped until `unmap_file`
             @test LK.unmap_file(mf) === nothing
-            inmap === nothing || @test !_mapped(mf.start)          # `munmap(mf->start, mf->end - mf->start)` (1310-1311)
+            inmap === nothing || @test !_mapped(mf.start)          # `munmap(mf->start, mf->end - mf->start)` (1307-1308)
             @test _nfds() == before
         end
         # the default argument is libc's: the same file, mapped through `MAPFILE_LIBC`
@@ -106,7 +106,7 @@ end
     end
 end
 
-@testset "map_file (pl-zip.c:1235-1253), real failures: no file, empty file, a directory -> NULL, and no descriptor kept" begin
+@testset "map_file (pl-zip.c:1218-1247), real failures: no file, empty file, a directory -> NULL, and no descriptor kept" begin
     # UNVERIFIED on the kernel: gate decides
     mktempdir() do d
         before = _nfds()
@@ -114,14 +114,14 @@ end
         @test _nfds() == before
         empty = joinpath(d, "empty.zip")
         write(empty, UInt8[])
-        @test LK.map_file(empty) === nothing                       # mmap of length 0 is EINVAL: MAP_FAILED (1239-1244, 1253)
+        @test LK.map_file(empty) === nothing                       # mmap of length 0 is EINVAL: MAP_FAILED (1232-1238, 1244-1247)
         @test _nfds() == before                                    # and `close(fd)` ran all the same
         @test LK.map_file(d) === nothing                           # a directory opens, `fstat` answers, mmap fails (ENODEV)
         @test _nfds() == before
     end
 end
 
-@testset "map_file (pl-zip.c:1235-1255), injected calls: the exact call sequence of each branch" begin
+@testset "map_file (pl-zip.c:1218-1249), injected calls: the exact call sequence of each branch" begin
     # UNVERIFIED on the kernel: gate decides
     log = Any[]
     # the happy path: open, fstat, mmap(st_size, fd), close; the answer holds start and start + st_size
@@ -130,7 +130,7 @@ end
     @test mf isa LK.mapped_file
     @test UInt(mf.start) == 0x1000
     @test UInt(mf.stop) == 0x1005
-    # descriptor 0 is a valid one (`fd >= 0`, 1237)
+    # descriptor 0 is a valid one (`fd >= 0`, 1219)
     empty!(log)
     mf = LK.map_file("a.zip", mkapi(log; fd=0, size=9, addr=UInt(0x2000)))
     @test log == Any[(:open, "a.zip"), (:fstat, 0), (:mmap, 9, 0), (:close, 0)]
@@ -160,7 +160,7 @@ end
     @test log == Any[(:open, "dir/b c.zip")]
 end
 
-@testset "unmap_file (pl-zip.c:1306-1322): munmap(start, end - start) when start is set, nothing for NULL" begin
+@testset "unmap_file (pl-zip.c:1304-1320): munmap(start, end - start) when start is set, nothing for NULL" begin
     # UNVERIFIED on the kernel: gate decides
     log = Any[]
     api = mkapi(log)
@@ -171,7 +171,7 @@ end
     mf = LK.mapped_file(Ptr{UInt8}(UInt(0x4000)), Ptr{UInt8}(UInt(0x6000)))
     LK.unmap_file(mf, api)
     @test log == Any[(:munmap, 0x4000, 0x2000)]
-    # `if (mf->start)`: a zeroed struct (`memset(mf, 0, ...)`, 1215) is not unmapped
+    # `if (mf->start)`: a zeroed struct (`memset(mf, 0, ...)`, 1213) is not unmapped
     empty!(log)
     @test LK.unmap_file(LK.mapped_file(Ptr{UInt8}(C_NULL), Ptr{UInt8}(C_NULL)), api) === nothing
     @test isempty(log)
