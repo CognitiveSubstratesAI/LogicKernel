@@ -11,8 +11,9 @@ const LK = LogicKernel
 #   * what the registration leaves as it was: the name atom, one record of the type, `initMutexes`' second call of `initMutexRef`
 #     (pl-mutex.c:749) a no-op, the ranks of `text` (1) and `reserved_symbol` (0, which gives `nontext_rank` back, pl-ressymbol.c:97-99);
 #   * an anonymous mutex (mutex_create/1): a blob of type `mutex` whose rank is the type's, written `<mutex>(0x<hex>)`.
-# NOT covered: the zipper (pl-zip.c:1480), message_queue and thread blob types of the C order (no code at construction: message_queue is
-# registered at its first queue, a `thread` blob type has no code yet), so the ranks here are consecutive where the C numbers have gaps.
+# MUTEX4 changed the rank chain of this file: message_queue and thread are registered right after mutex (pl-thread.c:5543-5548) and the zipper
+# between trie and undo (pl-zip.c:1480); the rows below read the chain as the C gives it (mutex -1, message_queue -2, thread -3, record -4, ...);
+# test_mutex4.jl pins the whole order and what swipl 10.1.20 sorts.
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 
 # TERM TYPES PER CHUNK: ALL — src/pl-setup.jl, src/pl-mutex.jl
@@ -55,8 +56,8 @@ _index(atoms, type)::Int = something(findfirst(r -> r.type === type, atoms.types
     # the first non-text type takes `--nontext_rank` from 0 (pl-atom.c:615): -1; reserved_symbol put the counter back (pl-ressymbol.c:99)
     @test mreg.rank == -1
     # each later type one rank lower: record, clause, trie, undo, closure (the order of pl-setup.c:146-152)
-    @test rreg.rank == mreg.rank - 1 && creg.rank == rreg.rank - 1 && treg.rank == creg.rank - 1 &&
-        ureg.rank == treg.rank - 1 && wreg.rank == ureg.rank - 1
+    @test rreg.rank == mreg.rank - 3 && creg.rank == rreg.rank - 1 && treg.rank == creg.rank - 1 &&
+        ureg.rank == treg.rank - 2 && wreg.rank == ureg.rank - 1       # message_queue and thread between mutex and record; the zipper between trie and undo
     @test atoms.nontext_rank <= wreg.rank        # the counter is at or below the closure type's (initLocale! registers the locale type after it)
     # the standard order of blobs (the lower rank sorts first): stream < clause < record < mutex
     @test creg.rank < rreg.rank < mreg.rank
@@ -90,7 +91,7 @@ end
     rreg = _reg(atoms, LK.record_blob)
     creg = _reg(atoms, LK.clause_blob)
     @test mreg !== nothing && rreg !== nothing && creg !== nothing
-    @test mreg.rank == -1 && rreg.rank == mreg.rank - 1 && creg.rank == rreg.rank - 1
+    @test mreg.rank == -1 && rreg.rank == mreg.rank - 3 && creg.rank == rreg.rank - 1
     # the stream type is registered at the first stream, after all of them: swipl 10.1.20 answered stream < clause < record < mutex
     LK.lookupBlob(
         atoms, UInt8[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16, LK.stream_blob

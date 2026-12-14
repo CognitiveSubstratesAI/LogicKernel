@@ -562,8 +562,8 @@ end
 # be asked for a blob type's registration order (the standard order of blobs is observable only per live blob), so this pins the
 # order the pin's pl-setup.c gives. TAB1 TX1 added the undo blob (initUndo!, src/pl-undo.jl) between trie and closure, as pl-setup.c:146-155
 # does (D-0083, the same kind of change: an internal-identity expectation, the rank chain, by design). The pin's order is record, clause,
-# trie, zipper (initZip, pl-zip.c:1480), undo, closure: the zipper's registration goes between trie and undo when the zip line lands
-# (WAITS-FOR-LINE: the zip line, owner ZIP/zipper).
+# trie, zipper (initZip, pl-zip.c:1480), undo, closure: MUTEX4 put the zipper's registration between trie and undo, so the undo type is
+# two ranks below the trie type (the zipper's rank lies between), as the pin's order gives.
 @testset "initDBRef! registers the clause blob type in a fresh database, before any clause reference: record, clause, trie, undo, closure ranks (pl-setup.c:146-155)" begin
     gd = LK.setupProlog(_TL)       # the unbooted database: no boot clause has made a reference
     @test isempty(gd.clause_refs) && isempty(gd.clause_serials)
@@ -574,8 +574,10 @@ end
     wreg = LK._blob_registration(gd.atoms, LK.closure_blob)
     @test rreg !== nothing && creg !== nothing && treg !== nothing && ureg !== nothing &&
         wreg !== nothing
+    zreg = LK._blob_registration(gd.atoms, LK.zipper_blob)
+    @test zreg !== nothing
     @test creg.rank == rreg.rank - 1 && treg.rank == creg.rank - 1 &&
-        ureg.rank == treg.rank - 1 && wreg.rank == ureg.rank - 1
+        zreg.rank == treg.rank - 1 && ureg.rank == zreg.rank - 1 && wreg.rank == ureg.rank - 1
     @test creg.atom_name == LK.builtin_atom("clause")
 end
 
