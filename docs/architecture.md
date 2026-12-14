@@ -1323,12 +1323,16 @@ graph LR
     pl_copyterm --> pl_error
     pl_rec --> term_interface
     pl_rec --> default_term
+    pl_rec --> os_pl_stream
     pl_rec --> pl_incl
     pl_rec --> SWI_Prolog
+    pl_rec --> pl_atom
     pl_rec --> pl_termwalk
+    pl_rec --> pl_funct
     pl_rec --> pl_global
     pl_rec --> pl_inline
     pl_rec --> pl_prims
+    pl_rec --> pl_ressymbol
     pl_rec --> pl_comp
     pl_rec --> pl_coverage
     pl_rec --> pl_alloc
@@ -1336,13 +1340,17 @@ graph LR
     pl_rec --> pl_fli
     pl_rec --> pl_error
     pl_rec --> pl_dbref
+    pl_rec --> pl_gmp
     pl_rec --> pl_arith
     pl_rec --> os_pl_text
+    pl_rec --> os_pl_file
     pl_rec --> pl_proc
     pl_rec --> pl_event
+    pl_rec --> pl_dict
     pl_rec --> pl_tabling
     pl_rec --> pl_trie
     pl_rec --> pl_read
+    pl_rec --> pl_string
     pl_flag --> term_interface
     pl_flag --> default_term
     pl_flag --> pl_incl
