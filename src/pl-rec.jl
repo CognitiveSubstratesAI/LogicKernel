@@ -120,10 +120,12 @@ const PL_REC_MPQ = 0x13
 "Record opcode: an external compound of version 2 records, its arity and name atom following (pl-rec.c)."
 const PL_TYPE_EXT_COMPOUND_V2 = 0x14
 
-# PORT: pl-rec.c cerror
-# DIVERGES: two constants (upstream's `typedef enum`): a `@enum` here would need a manifest entry for no reader.
+# PORT: pl-rec.c ENONE
+# DIVERGES: the two enumerators of upstream's `typedef enum { ENONE, EFAST_SERIALIZE } cerror` are two constants: a `@enum` here would need a
+# manifest entry for no reader.
 "The error `compile_term_to_heap` may leave in `compile_info.error`: none (pl-rec.c `ENONE`)."
 const ENONE = 0
+# PORT: pl-rec.c EFAST_SERIALIZE
 "A blob that has no external form met while recording (pl-rec.c `EFAST_SERIALIZE`)."
 const EFAST_SERIALIZE = 1
 

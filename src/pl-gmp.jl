@@ -866,8 +866,7 @@ function add_mpz_size_buffer(b::Vector{UInt8}, neg::Bool, size::Int)::Nothing
     return nothing
 end
 
-# PORT: pl-gmp.c mpz_export
-# DIVERGES: not a function of pl-gmp.c but the libgmp call `add_mpz_bits_buffer` makes
+# ORIGINAL: not a function of pl-gmp.c but the libgmp call `add_mpz_bits_buffer` makes
 # (`mpz_export(top, &count, 1, 1, 1, 0, mpz)`): the magnitude's bytes, most significant first; none for zero.
 "The bytes of the magnitude of `z`, most significant first (libgmp `mpz_export` with order 1, size 1, endian 1)."
 function _mpz_magnitude_bytes(z::BigInt)::Vector{UInt8}
