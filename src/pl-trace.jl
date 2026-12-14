@@ -1221,18 +1221,6 @@ function initTracer(ld::PL_local_data)::Nothing
     return nothing
 end
 
-# PORT: pl-trace.c suspendTrace
-# DIVERGES: the local data is an argument (upstream's `GET_LD`); `suspend` is a `Bool` (`int suspend`, only its truth is read).
-"Suspend (`true`) or resume (`false`) the tracer: a counter, so the calls nest (pl-trace.c)."
-function suspendTrace(ld::PL_local_data, suspend::Bool)::Nothing
-    if suspend
-        ld.debugstatus_suspendTrace += 1
-    else
-        ld.debugstatus_suspendTrace -= 1
-    end
-    return nothing
-end
-
 # PORT: pl-trace.c prolog_skip_level as pl_prolog_skip_level2_va
 # (PRED_IMPL("prolog_skip_level", 2, prolog_skip_level, PL_FA_NOTRACE), pl-trace.c:2305-2339 at the pin 18168e62)
 # DIVERGES: `debugstatus` is the local data's `debugstatus_*` fields (one engine). `PL_unify_integer(old, size_t)` takes an `intptr_t` in C, so
