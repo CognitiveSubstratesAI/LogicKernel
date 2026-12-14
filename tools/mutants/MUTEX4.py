@@ -102,6 +102,6 @@ MUTANTS = [
       S, ZIP_SYM, ""),
     m("MUTEX4-initPrologThreads-call-dropped (EQUIVALENT: setupProlog already registered both types)",
       TH, PT_CALL, "",
-      equivalent="src/pl-atom.jl:2346-2349 (PL_register_blob_type): a type already registered returns the found record, so a second registration changes nothing; "
+      equivalent="src/pl-atom.jl:2346-2349 (PL_register_blob_type): a type already registered returns the found record, so a second registration leaves the table alone; "
                  "src/pl-setup.jl (setupProlog) registers both types before the database exists, and initPrologThreads! only runs afterwards, in the database constructor"),
 ]
