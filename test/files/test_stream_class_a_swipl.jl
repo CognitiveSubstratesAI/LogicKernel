@@ -135,6 +135,20 @@ end
     @test e.locks == 0 && e.references == 0
 end
 
+@testset "Slock and StryLock: S__lock without a mutex" begin
+    for lockf in (LK.Slock, LK.StryLock)
+        s = LK.Snew(nothing, LK.SIO_NBUF | LK.SIO_OUTPUT, LK.Smemfunctions)
+        @test lockf(s) == 0
+        @test s.locks == 1 && s.references == 1 && s.bufsize == LK.TMPBUFSIZE   # the lock count and the temporary buffer
+        @test lockf(s) == 0
+        @test s.locks == 2 && s.references == 2
+        e = LK.Snew(nothing, LK.SIO_NBUF | LK.SIO_OUTPUT, LK.Smemfunctions)
+        e.erased = true
+        @test lockf(e) == -1                                     # an erased stream cannot be locked
+        @test e.locks == 0
+    end
+end
+
 @testset "Sgcclose and Sclosehook" begin
     s = _q6_in("abc")
     @test LK.Sgcclose(s, LK.SIO_CLOSE_GC) == 0

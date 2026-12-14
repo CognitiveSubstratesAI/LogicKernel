@@ -1501,6 +1501,18 @@ function S__lock(s::IOSTREAM)::Int
     return 0
 end
 
+# PORT: pl-stream.c Slock
+# DIVERGES: no mutex: upstream's `SLOCK(s)` locks the stream's recursive mutex when it has one (only in a threaded build), so
+# this is `S__lock`; a second thread that used the stream would find it unlocked (owner TH1, the thread data model).
+"Lock `s`: 0, or -1 if it is erased or an unbuffered output stream gets no temporary buffer (pl-stream.c)."
+Slock(s::IOSTREAM)::Int = S__lock(s)
+
+# PORT: pl-stream.c StryLock
+# DIVERGES: no mutex: `STRYLOCK(s)` is `(true)` as in a build without threads (it cannot be busy), so this is `S__lock`;
+# upstream answers -1 for a stream whose mutex `recursiveMutexTryLock` finds busy (owner TH1).
+"Lock `s` if it is free: 0, or -1 if it is held, erased or gets no temporary buffer (pl-stream.c)."
+StryLock(s::IOSTREAM)::Int = S__lock(s)
+
 # PORT: pl-stream.c unallocStream
 # DIVERGES: nothing is freed (Julia's GC owns the stream, there is no mutex, no pending exception): the result says
 # whether upstream would have freed it (not a `SIO_STATIC` stream); the warning that the stream still has a Prolog
