@@ -1119,7 +1119,6 @@ function _manifest_index(T)
         (LK.exitPrologThreads!, Tuple{GD, LD}, false),
         # THR-T10 — thread_signal/2, sig_pending/1, sig_remove/2, $sig_unblock/0,
         # executeThreadSignals (src/pl-thread.jl)
-        (LK.is_alive, Tuple{Int}, false),
         (LK.PL_thread_raise, Tuple{LD, Int, Int}, false),
         (LK.pl_thread_signal2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.updatePendingThreadSignals, Tuple{LD}, false),
