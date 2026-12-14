@@ -2500,6 +2500,7 @@ function _manifest_index(T)
         (LK.PL_close_query, Tuple{LD, Int}, false),
         (LK.PL_exception, Tuple{LD, Int}, false), (LK.PL_current_query, Tuple{LD}, true),
         (LK.PL_can_yield, Tuple{LD}, false),
+        (LK.PL_yielded, Tuple{LD, Int}, false),
         (LK.PL_query_engine, Tuple{LD, Int}, true),
         (LK.uncachableException, Tuple{LD, Int}, false),
         (LK.resourceException, Tuple{LD, Int}, false),
