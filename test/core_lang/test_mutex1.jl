@@ -37,6 +37,15 @@ function _anon(ld)
     return m
 end
 
+# an anonymous mutex whose number is 10 or more (its text has a hexadecimal letter or differs from the decimal one)
+function _anon_hex(ld)
+    m = _anon(ld)
+    while m.serial < 10
+        m = _anon(ld)
+    end
+    return m
+end
+
 _memstream() = (bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing); sizep = Ref(0); (LK.Sopenmem(bufp, sizep, "w"), bufp, sizep))
 _memtext(bufp, sizep)::String = sizep[] == 0 ? "" : String(bufp[][1:sizep[]])
 
@@ -220,7 +229,7 @@ end
     gd, ld = _gd_ld()
     ts = gd.thread
     me = LK.PL_thread_self(ld)
-    m = _anon(ld)
+    m = _anon_hex(ld)
     @test LK.PL_mutex_lock(ld, m) && m.owner == me && m.mutex.locked
     n0 = length(_msgs(ld))
     @test LK.release_mutexref(ld, LK.blob_handle(m.id)) === true
@@ -237,7 +246,7 @@ end
     gd, ld = _gd_ld()
     ts = gd.thread
     me = LK.PL_thread_self(ld)
-    m = _anon(ld)
+    m = _anon_hex(ld)
     m.destroyed = true                                             # keeps the table delete out of the way: the slot shows the record
     @test LK.sys_mutex_trylock(m.mutex)                            # held, by a thread the test names
     m.owner = me + 98
@@ -264,7 +273,7 @@ end
 
 @testset "MUTEX1 r09: save_mutexref warns `Cannot save reference to <mutex>(0x..)` and answers false (pl-mutex.c:104-110, PL_warning)" begin
     gd, ld = _gd_ld()
-    m = _anon(ld)
+    m = _anon_hex(ld)
     err = IOBuffer()
     LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, err)
     fd, _, _ = _memstream()
