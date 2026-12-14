@@ -3,8 +3,8 @@
 # put_call_goal were deleted with those copies (the stack carries WAMGAP1's versions; tools/mutants/WAMGAP1.py mutates them).
 # (src/pl-wam.jl). Format: tools/mutate_drive.py's: `id`, `file`, `old` (EXACTLY once), `new`, `targets`, optional `equivalent`.
 # TARGETS (audit D-0238): the four functions have no caller yet (callBreakHook, their only upstream caller, is left for a later
-# piece), so the one test file that calls them is the whole list.
-T = ["test/core_lang/test_wam1_swipl.jl"]
+# piece), so the two test files that call grow_trail_ptr (test_wam1 and test_wamgap1) are the whole list.
+T = ["test/core_lang/test_wam1_swipl.jl", "test/core_lang/test_wamgap1_swipl.jl"]   # grow_trail_ptr is also run by test_wamgap1 (D-0238)
 TARGETS = T
 F = "src/pl-wam.jl"
 
