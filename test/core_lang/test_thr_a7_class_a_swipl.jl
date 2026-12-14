@@ -417,13 +417,13 @@ end
     ld.debugstatus_debugging = false
     @test !LK.trace_if_space(ld)
     @test !ld.debugstatus_tracing && !ld.debugstatus_debugging
-    # set_max_len: the larger of the old maximum and the length in bytes
-    @test LK.set_max_len(3, "ab") == 3
-    @test LK.set_max_len(3, "abcd") == 4
-    @test LK.set_max_len(3, "abc") == 3
-    @test LK.set_max_len(0, "") == 0
-    @test LK.set_max_len(0, "é") == 2                   # two bytes, one character
-    @test LK.set_max_len(5, "é") == 5
+    # set_max_len (over `_grow_width`): the larger of the old maximum and the length in bytes
+    @test LK._grow_width(3, "ab") == 3
+    @test LK._grow_width(3, "abcd") == 4
+    @test LK._grow_width(3, "abc") == 3
+    @test LK._grow_width(0, "") == 0
+    @test LK._grow_width(0, "é") == 2                   # two bytes, one character
+    @test LK._grow_width(5, "é") == 5
 end
 
 @testset "THR-A7 set_os_thread_name, set_os_thread_name_from_charp" begin

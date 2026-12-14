@@ -30,7 +30,7 @@ TARGETS = [
 ]
 TH = "src/pl-thread.jl"
 IN = "src/pl-incl.jl"
-CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false\n    )"
+CT = "nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), false, nothing, 0\n    )"
 TS = "AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock)"
 GCT = "        lock(ts.gc_mutex)\n        try\n            if !ts.gc_starting                      # COMPARE_AND_SWAP_INT(&GC_starting, false, true)\n                ts.gc_starting = true\n                won = true\n            end\n        finally\n            unlock(ts.gc_mutex)\n        end\n"
 SYM = 'Symbol("abort")'   # the atom, spelled so that the D-0164 whole-token filter accepts it
@@ -51,7 +51,7 @@ MUTANTS = [
          old="const C_STACK_MIN = 32 * 1024", new="const C_STACK_MIN = 16 * 1024"),
     # ---- the members and their defaults (r01) ----
     dict(id="A18-M8 a made record starts with the C stack low (KILL r01)", file=IN, targets=TARGETS,
-         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), true\n    )"),
+         old=CT, new="nothing, nothing, UInt64(0), UInt64(0), nothing, UInt64(0), true, nothing, 0\n    )"),
     dict(id="A18-M9 the database starts with a collector thread id 1 (KILL r01)", file=IN, targets=TARGETS,
          old=TS, new="AbstractLocalData[], 1, false, false, 0, gc_lock, Threads.Condition(gc_lock)"),
     dict(id="A18-M10 the database starts with a start under way (KILL r01)", file=IN, targets=TARGETS,
@@ -146,7 +146,7 @@ MUTANTS = [
     dict(id="A18-M60 a request word without a bit of ours ends the call (KILL r07: the woken waiter reads 0 first)", file=TH, targets=TARGETS,
          old="        else\n            continue\n        end", new="        else\n            return FFALSE\n        end"),
     dict(id="A18-M61 the answer is always true (KILL r07: stop against garbage_collect_atoms)", file=TH, targets=TARGETS,
-         old="        return PL_unify_atom(ld, A1, action) ? FTRUE : FFALSE\n    end\nend\n\n# PORT: pl-thread.c gc_clear", new="        PL_unify_atom(ld, A1, action)\n        return FTRUE\n    end\nend\n\n# PORT: pl-thread.c gc_clear"),
+         old="        return PL_unify_atom(ld, A1, action) ? FTRUE : FFALSE\n    end\nend\n\n# PORT: pl-thread.c $gc_clear", new="        PL_unify_atom(ld, A1, action)\n        return FTRUE\n    end\nend\n\n# PORT: pl-thread.c $gc_clear"),
     # ---- $gc_clear (r08) ----
     dict(id="A18-M63 the atom action clears the clause bit (KILL r08)", file=TH, targets=TARGETS,
          old="        mask = GCREQUEST_AGC\n", new="        mask = GCREQUEST_CGC\n"),
