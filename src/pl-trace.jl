@@ -892,6 +892,8 @@ const CUT_EXIT_PORT = 0x080
 const EXCEPTION_PORT = 0x100
 "Both cut ports (pl-incl.h)."
 const CUT_PORT = CUT_CALL_PORT | CUT_EXIT_PORT
+"The mask of every port bit (pl-incl.h `PORT_MASK`)."
+const PORT_MASK = 0x1ff
 
 # PORT: pl-trace.c WFG_TRACING
 "`writeFrameGoal`'s flag: we are tracing (pl-trace.c:62)."
