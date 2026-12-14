@@ -1,0 +1,6 @@
+# struct fields added vs main 202366c80 by the first five lanes of S05 (a changed struct restarts the daemon at gating)
+IOSTREAM (src/os/pl-stream.jl), in constructor order: timeout::Int, upstream, downstream, tty_size::Int32, close_hook, closure (STREAM2 lanes);
+  filter (STREAMX filter lane), fileno::Int, exception (filter lane: Sset_exception), locks::Int (port-q6 S__lock, added by hand in the merge)
+IOFUNCTIONS enum (pl-stream.jl): + Sbufferfunctions (stream2), Sfilterfunctions (filter lane), Snullfunctions (file1)
+PL_global_data (src/pl-global.jl, constructor in src/pl-setup.jl): + stream_context_flags::Dict{Int,Int} (file1 FILE6)
+New types: AbstractSfilter, AbstractStreamException, StreamException{T} (pl-file.jl), fdentry, _PollFd (file1 wait_for_input)
