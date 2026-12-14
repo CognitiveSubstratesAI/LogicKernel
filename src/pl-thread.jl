@@ -2750,12 +2750,30 @@ function thread_tid_property(
     return false
 end
 
+# PORT: pl-thread.c sizeof_local_definitions
+# (pl-thread.c:8182-8196 at the pin)
+# DIVERGES: the cells' definitions are `definition{T}` (`nothing`: an unregistered cell, skipped); the `assert(ison(def, P_THREAD_LOCAL))` is not made.
+"The summed `sizeof_predicate` of the thread-local definitions the thread of `ld` has localised (pl-thread.c)."
+function sizeof_local_definitions(ld::PL_local_data{T})::Int where {T}
+    ch = ld.thread_local_definitions
+    size = 0
+    while ch !== nothing
+        def = ch.definition
+        if def !== nothing
+            local_ = getProcDefinitionForThread(def, ld.thread_info.pl_tid)
+            local_ === nothing || (size += sizeof_predicate(local_))
+        end
+        ch = ch.next
+    end
+    return size
+end
+
 # PORT: pl-thread.c sizeof_thread
 # (pl-thread.c:3156-3183 at the pin)
 # DIVERGES: the kernel's own count in bytes, not upstream's: `sizeof(*info)` and `sizeof(*ld)` are the sizes of the Julia records, and
 # `sizeStackP` of a stack is `_size_stack` (8 bytes a word) plus the stack's spare as `ld.global_spare`, `ld.local_spare` and
-# `ld.trail_spare` hold it. NOT counted, named: the argument stack (the kernel has none), the message queue (`sizeof_message_queue`), the
-# thread-local definitions (`sizeof_local_definitions`) and the tabling node pool. The record of the main thread keeps no local data
+# `ld.trail_spare` hold it. NOT counted, named: the argument stack (the kernel has none) and the tabling node pool. The message queue is the
+# thread's `_thread_queue` (the main thread's is the database's). The record of the main thread keeps no local data
 # (`thread_data` is `nothing`, see `initPrologThreads!`): `ld` counts when it is the main thread's own (`ld.thread_info === info`), else
 # only the record counts.
 "The bytes the thread `info` uses, 0 when it is not running (pl-thread.c)."
@@ -2776,6 +2794,9 @@ function sizeof_thread(
         size += _size_stack(eld, :global) + 8 * eld.global_spare
         size += _size_stack(eld, :local) + 8 * eld.local_spare
         size += _size_stack(eld, :trail) + 8 * eld.trail_spare
+        q = _thread_queue(eld)
+        q === nothing || (size += sizeof_message_queue(q))
+        size += sizeof_local_definitions(eld)
     end
     return size
 end
