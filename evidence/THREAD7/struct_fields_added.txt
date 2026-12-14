@@ -1,0 +1,26 @@
+# struct fields (and new structs) added over origin/main by wip/s02-thread (THREAD2..THREAD5 picks), derived by evidence/THREAD7 (python3 -I, field lines `name::Type` of col-0 structs)
+
+src/SWI-Prolog.jl: struct PL_blob_t: +4: release::Union{Nothing, Function}; write::Union{Nothing, Function}; save::Union{Nothing, Function}; load::Union{Nothing, Function}
+src/pl-global.jl: struct PL_local_data: +2: thread_waiting_for::Union{Nothing, thread_wait_for{T}}; thread_local_definitions::Union{Nothing, definition_chain{definition{T}}}
+src/pl-incl.jl: NEW struct definition_chain (2 fields)
+src/pl-incl.jl: NEW struct ldef_block (0 fields)
+src/pl-incl.jl: NEW struct local_definitions (1 fields)
+src/pl-incl.jl: struct definition: +2: last_modified::gen_t; local_::Union{Nothing, local_definitions{definition{T}}}
+src/pl-incl.jl: NEW struct thread_dcell (3 fields)
+src/pl-incl.jl: NEW struct thread_wait_area (2 fields)
+src/pl-incl.jl: struct module_t: +1: wait::Union{Nothing, thread_wait_area}
+src/pl-incl.jl: NEW struct thread_wait_channel (5 fields)
+src/pl-incl.jl: NEW struct module_cell (2 fields)
+src/pl-incl.jl: NEW struct thread_wait_for (4 fields)
+src/pl-incl.jl: NEW struct PL_thread_final_statistics (2 fields)
+src/pl-incl.jl: struct PL_thread_info: +16: tid::Int; return_value::Union{Nothing, record{T}}; in_exit_hooks::Bool; joined_by_creator::Bool; joining_by::Int; symbol::UInt64; statistics::PL_thread_final_statistics; task::Union{Nothing, Task}; access_kvs::Union{Nothing, KVS}; access_atom_table::UInt64; access_atom_bucket::UInt64; access_predicate::Union{Nothing, Definition{T}}; access_functor_table::UInt64; c_stack_low::Bool; goal::Union{Nothing, record{T}}; module_::Int
+src/pl-incl.jl: NEW struct MutexFreeHook (1 fields)
+src/pl-incl.jl: struct thread_state: +10: gc_id::Int; gc_starting::Bool; gc_initialized::Bool; gc_requests::Int; gced_threads::Union{Nothing, AbstractThreadHandle}; thread_gc_running::Bool; thread_max::Int; engines_finished::Int; main_messages::Union{Nothing, AbstractMessageQueue}; mutex_table::Union{Nothing, MutexTable{T}}
+src/pl-mutex.jl: NEW struct sys_mutex (1 fields)
+src/pl-mutex.jl: NEW struct pl_mutex (6 fields)
+src/pl-thread.jl: NEW struct cgc_stats (4 fields)
+src/pl-thread.jl: NEW struct recursiveMutex (1 fields)
+src/pl-thread.jl: NEW struct recursiveMutexOwned (3 fields)
+src/pl-thread.jl: NEW struct thread_handle (12 fields)
+src/pl-thread.jl: NEW struct siglist (5 fields)
+src/pl-trace.jl: NEW struct pl_context_t (4 fields)

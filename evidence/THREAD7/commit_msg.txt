@@ -1,0 +1,10 @@
+DOC: THREAD7 handoff (rows, TARGETS, end scan, marker count, manifest and term checks), struct fields added
+
+Records the THREAD7 step: the three open mutant rows re-fit, TARGETS re-checked
+for 16 files, the block-end scan (one split function fixed), the marker count
+against the 259 of S02 with the names that have no marker, the duplicate
+manifest row, the term-scan counts, and the gate list still owed. The struct
+fields added by the thread picks are consolidated in
+evidence/THREAD7/struct_fields_added.txt.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
