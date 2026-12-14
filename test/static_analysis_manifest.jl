@@ -1026,6 +1026,9 @@ function _manifest_index(T)
         (LK.markAtomsThreadMessageQueue, Tuple{LD, typeof(LK._mark_record_nothing)}, false),
         (LK.markAtomsMessageQueues, Tuple{GD, typeof(LK._mark_record_nothing)}, false),
         (LK._mark_record_nothing, Tuple{Any}, false),
+        (LK.markAtomsMessageQueue, Tuple{LK.message_queue}, false),
+        (LK.markAtomsThreadMessageQueue, Tuple{LD}, false),
+        (LK.markAtomsMessageQueues, Tuple{GD}, false),
         (LK._no_destroy_interactor, Tuple{Any, Bool, Bool}, false),
         (LK._thread_handle_bytes, Tuple{Int}, false),
         (LK._thread_queue, Tuple{LD}, false),
@@ -1135,6 +1138,7 @@ function _manifest_index(T)
             false
         ),
         (LK.wakeupThreadsModule, Tuple{LD, LK.module_t{T}, UInt32}, false),
+        (LK.wakeupThreadsModule, Tuple{LD, LK.module_t{T}}, false),
         (LK.wakeupThreads, Tuple{GD, LD, LK.definition{T}, UInt32}, false),
         (LK.pl_thread_wait2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_thread_update2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
