@@ -349,3 +349,22 @@ end
     s = _s2f_buf()
     @test LK.Sdprintf(s, "x") == -1                                      # the bytes are buffered, Sflush calls Swrite_buffer: -1
 end
+
+@testset "Sdprintf_ex (pl-stream.c:2982): the `[channel] file:line: ` prefix only at the start of a line, `<n>` for DBG_LEVELn, `../` cut" begin
+    s, io = _s2f_io()
+    @test LK.Sdprintf_ex(s, "DBG_LEVEL3", "../src/x.c", 12, "hi %d\n", 5) == 5      # the result counts the format's output only
+    @test String(take!(io)) == "<3> src/x.c:12: hi 5\n"
+    @test LK.Sdprintf_ex(s, "gc", "pl-gc.c", 7, "go\n") == 3
+    @test String(take!(io)) == "[gc] pl-gc.c:7: go\n"
+    @test LK.Sdprintf_ex(s, "gc", "x/../y.c", 8, "k\n") == 2                         # only a leading `../` is cut
+    @test String(take!(io)) == "[gc] x/../y.c:8: k\n"
+    @test LK.Sdprintf_ex(s, nothing, "x.c", 1, "plain\n") == 6                       # no channel: no prefix
+    @test String(take!(io)) == "plain\n"
+    @test LK.Sdprintf(s, "start") == 5                                               # the stream is in the middle of a line now
+    @test String(take!(io)) == "start"
+    @test LK.Sdprintf_ex(s, "gc", "pl-gc.c", 7, "rest\n") == 5                       # linepos != 0: no prefix
+    @test String(take!(io)) == "rest\n"
+    s.position = nothing                                                            # a stream with no position: no prefix
+    @test LK.Sdprintf_ex(s, "gc", "pl-gc.c", 7, "np\n") == 3
+    @test String(take!(io)) == "np\n"
+end

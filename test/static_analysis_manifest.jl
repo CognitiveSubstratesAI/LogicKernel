@@ -7321,6 +7321,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Svdprintf, Tuple{LK.IOSTREAM, String, Vector{LK.SvaArg}}, false),
     (LK.Sdprintf, Tuple{LK.IOSTREAM, String, Int64}, false),
     (LK.SdprintfX, Tuple{LK.IOSTREAM, String, Int64}, false),
+    (LK.Sdprintf_ex, Tuple{LK.IOSTREAM, Nothing, String, Int64, String, Int64}, false),
+    (LK.Sdprintf_ex, Tuple{LK.IOSTREAM, String, String, Int64, String, Int64}, false),
     (LK._sva_next, Tuple{Vector{LK.SvaArg}, Int64, Int64}, false),
     (LK._sva_int, Tuple{Vector{LK.SvaArg}, Int64, Int64}, false),
     (LK._sva_double, Tuple{Vector{LK.SvaArg}, Int64, Int64}, false),
