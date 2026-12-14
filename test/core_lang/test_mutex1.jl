@@ -102,7 +102,7 @@ end
     @test String(copy(LK.atomValue(atoms, reg.atom_name).name)) == "mutex"
     @test reg.rank < 0                                             # a non-text blob type
     @test count(r -> r.type === LK.mutex_blob, atoms.types) == 1
-    # registering again changes nothing and finds the same record
+    # registering again leaves the table as it was and finds the same record
     n = length(atoms.types)
     @test LK.initMutexRef(atoms) === nothing
     @test length(atoms.types) == n && LK._blob_registration(atoms, LK.mutex_blob) === reg
