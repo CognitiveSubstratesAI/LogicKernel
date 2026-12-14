@@ -19,7 +19,8 @@ MOD3A = T + [
     "test/core_lang/test_colon_body_swipl.jl",
     "test/core_lang/test_context_module_swipl.jl",
 ]
-TARGETS = MOD3A                                # the baseline's (mutate_ci.py plan reads TARGETS): the union
+CBC = T + ["test/core_lang/test_comp3_swipl.jl"]   # clauseBodyContext is also called by COMP3's c05 (D-0238; COMP3's second copy was deleted, COMP8)
+TARGETS = MOD3A + ["test/core_lang/test_comp3_swipl.jl"]   # the baseline's (mutate_ci.py plan reads TARGETS): the union
 C = "src/pl-comp.jl"
 P = "src/pl-proc.jl"
 
@@ -48,19 +49,19 @@ DC_RET = "    _PL_get_arg(ld, 2, body, body)\n    return pc + 2\nend\n"
 
 MUTANTS = [
     # ---- clauseBodyContext (src/pl-comp.jl)
-    m("COMPP1-flag-negated (KILL bc01 bc05 wb)", C, FLAG, FLAG.replace("!= 0 ", "== 0 ")),
-    m("COMPP1-flag-wrong-bit (KILL bc01 wb)", C, FLAG, FLAG.replace("clause.flags & CL_BODY_CONTEXT", "clause.flags & UNIT_CLAUSE")),
-    m("COMPP1-flag-ignored (KILL bc03 bc05 wb)", C, FLAG, "    if true\n"),
-    m("COMPP1-flag-never (KILL bc01 bc09 wb)", C, FLAG, "    if false\n"),
-    m("COMPP1-operand-is-opcode (KILL bc01 wb)", C, FOUND, FOUND.replace("PC.pc + 1]", "PC.pc]")),
-    m("COMPP1-operand-plus-one (KILL bc01 wb)", C, FOUND, FOUND.replace("return Int(PC.codes[PC.pc + 1])", "return Int(PC.codes[PC.pc + 1]) + 1")),
-    m("COMPP1-match-enter (KILL bc01 wb)", C, FOUND, FOUND.replace("op == I_CONTEXT", "op == I_ENTER")),
-    m("COMPP1-no-match (KILL bc01 wb)", C, FOUND, "            op == I_CONTEXT && nothing\n"),
-    m("COMPP1-exit-only-fact (KILL wb: bc05 with the flag)", C, EXITS, "            if op == I_EXITFACT\n"),
-    m("COMPP1-exit-only-rule (KILL wb: bc03 with the flag)", C, EXITS, "            if op == I_EXIT\n"),
-    m("COMPP1-no-error-pred (KILL wb)", C, ERR, "                return Int(clause.predicate.module_)\n"),
-    m("COMPP1-pred-is-user (KILL bc03 bc05 wb)", C, PRED, "    return 1\n"),
-    m("COMPP1-pred-plus-one (KILL bc03 bc05 wb)", C, PRED, "    return Int(clause.predicate.module_) + 1\n"),
+    m("COMPP1-flag-negated (KILL bc01 bc05 wb)", C, FLAG, FLAG.replace("!= 0 ", "== 0 "), CBC),
+    m("COMPP1-flag-wrong-bit (KILL bc01 wb)", C, FLAG, FLAG.replace("clause.flags & CL_BODY_CONTEXT", "clause.flags & UNIT_CLAUSE"), CBC),
+    m("COMPP1-flag-ignored (KILL bc03 bc05 wb)", C, FLAG, "    if true\n", CBC),
+    m("COMPP1-flag-never (KILL bc01 bc09 wb)", C, FLAG, "    if false\n", CBC),
+    m("COMPP1-operand-is-opcode (KILL bc01 wb)", C, FOUND, FOUND.replace("PC.pc + 1]", "PC.pc]"), CBC),
+    m("COMPP1-operand-plus-one (KILL bc01 wb)", C, FOUND, FOUND.replace("return Int(PC.codes[PC.pc + 1])", "return Int(PC.codes[PC.pc + 1]) + 1"), CBC),
+    m("COMPP1-match-enter (KILL bc01 wb)", C, FOUND, FOUND.replace("op == I_CONTEXT", "op == I_ENTER"), CBC),
+    m("COMPP1-no-match (KILL bc01 wb)", C, FOUND, "            op == I_CONTEXT && nothing\n", CBC),
+    m("COMPP1-exit-only-fact (KILL wb: bc05 with the flag)", C, EXITS, "            if op == I_EXITFACT\n", CBC),
+    m("COMPP1-exit-only-rule (KILL wb: bc03 with the flag)", C, EXITS, "            if op == I_EXIT\n", CBC),
+    m("COMPP1-no-error-pred (KILL wb)", C, ERR, "                return Int(clause.predicate.module_)\n", CBC),
+    m("COMPP1-pred-is-user (KILL bc03 bc05 wb)", C, PRED, "    return 1\n", CBC),
+    m("COMPP1-pred-plus-one (KILL bc03 bc05 wb)", C, PRED, "    return Int(clause.predicate.module_) + 1\n", CBC),
     # ---- '$get_clause_attribute'(module) (src/pl-proc.jl)
     m("COMPP1-attr-predicate-module (KILL bc01 bc04 bc13 bc16 nth module row)", P, READ,
       READ.replace("clauseBodyContext(clause)", "clause.predicate.module_")),
