@@ -116,15 +116,6 @@ end
 "The text of the resource error `eno`: upstream knows one (pl-zip.c)."
 rc_strerror(eno::Int)::String = "Unknown resource error"
 
-# ORIGINAL: minizip's `ZLIB_FILEFUNC_MODE_READ` (src/minizip/ioapi.h): the mode of a file function's `open` for reading.
-"The mode `open` of minizip's file functions is called with for reading (ioapi.h)."
-const ZLIB_FILEFUNC_MODE_READ = 1
-# ORIGINAL: minizip's `ZLIB_FILEFUNC_MODE_WRITE` (src/minizip/ioapi.h): the mode of a file function's `open` for writing.
-"The mode `open` of minizip's file functions is called with for writing (ioapi.h)."
-const ZLIB_FILEFUNC_MODE_WRITE = 2
-# ORIGINAL: minizip's `ZLIB_FILEFUNC_MODE_CREATE` (src/minizip/ioapi.h): the mode bit of a file function's `open` that creates the file.
-"The mode bit `open` of minizip's file functions is called with to create the file (ioapi.h)."
-const ZLIB_FILEFUNC_MODE_CREATE = 8
 
 # ── ACCESS ARCHIVES AS STREAMS (pl-zip.c) ──────────────────────────────────────────────────────────
 
@@ -542,27 +533,6 @@ end
 
 # ── HANDLE ENTRIES (pl-zip.c) ──────────────────────────────────────────────────────────────────
 
-# ORIGINAL: minizip's `tm_zip` (src/minizip/zip.h): the date of an entry in the fields `struct tm` has, as far as `zset_time` fills them.
-"The date of a zip entry (minizip's `tm_zip`): seconds, minutes, hours, day of the month, month since January, years since 1900."
-mutable struct tm_zip
-    tm_sec::Int32
-    tm_min::Int32
-    tm_hour::Int32
-    tm_mday::Int32
-    tm_mon::Int32
-    tm_year::Int32
-end
-tm_zip() = tm_zip(0, 0, 0, 0, 0, 0)
-
-# ORIGINAL: minizip's `zip_fileinfo` (src/minizip/zip.h): what `zipOpenNewFileInZip4_64` is told of an entry (`zset_time` fills its date).
-"What a zip entry is made with (minizip's `zip_fileinfo`): its date, DOS date and the internal and external file attributes."
-mutable struct zip_fileinfo
-    tmz_date::tm_zip
-    dosDate::UInt64
-    internal_fa::UInt64
-    external_fa::UInt64
-end
-zip_fileinfo() = zip_fileinfo(tm_zip(), 0, 0, 0)
 
 # PORT: pl-zip.c zset_time
 # DIVERGES: `PL_localtime_r` answers false where `localtime_r` gives NULL (a time with no year `struct tm` holds): upstream reads
