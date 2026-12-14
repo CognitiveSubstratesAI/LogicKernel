@@ -72,7 +72,7 @@ _w2_seen(a::_R, b::_R, c::_R) = _rcanonical(_rf("seen", a, b, c))
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === true
+    @test LK.exception_hook(ld, 0, 0, 0) === true
     @test _w2_ball(ld) == _rcanonical(_rf("rewritten", _w2_x()))     # probe: rewrite: rewritten(foo(x))
     @test ld.exception_in_hook === false
     LK.PL_clear_exception(ld)
@@ -82,7 +82,7 @@ _w2_seen(a::_R, b::_R, c::_R) = _rcanonical(_rf("seen", a, b, c))
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === false
+    @test LK.exception_hook(ld, 0, 0, 0) === false
     @test _w2_ball(ld) == _rcanonical(_w2_x())                      # probe: fail: foo(x)
     @test ld.exception_in_hook === false
     LK.PL_clear_exception(ld)
@@ -92,7 +92,7 @@ _w2_seen(a::_R, b::_R, c::_R) = _rcanonical(_rf("seen", a, b, c))
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === false
+    @test LK.exception_hook(ld, 0, 0, 0) === false
     @test _w2_ball(ld) == _rcanonical(_w2_x())                      # probe: unbound: foo(x)
     @test ld.exception_in_hook === false
     LK.PL_clear_exception(ld)
@@ -104,7 +104,7 @@ _w2_seen(a::_R, b::_R, c::_R) = _rcanonical(_rf("seen", a, b, c))
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === true
+    @test LK.exception_hook(ld, 0, 0, 0) === true
     @test _w2_ball(ld) == _rcanonical(_rs("other"))                 # probe: throw: other
     @test ld.exception_in_hook === false
     LK.PL_clear_exception(ld)
@@ -116,7 +116,7 @@ _w2_seen(a::_R, b::_R, c::_R) = _rcanonical(_rf("seen", a, b, c))
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === true
+    @test LK.exception_hook(ld, 0, 0, 0) === true
     @test _w2_ball(ld) == _rcanonical(_w2_x())                      # probe: same: foo(x)
     LK.PL_clear_exception(ld)
 
@@ -125,7 +125,7 @@ _w2_seen(a::_R, b::_R, c::_R) = _rcanonical(_rf("seen", a, b, c))
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === false
+    @test LK.exception_hook(ld, 0, 0, 0) === false
     @test _w2_ball(ld) == _rcanonical(_w2_x())                      # probe: noclauses: foo(x)
     @test ld.exception_in_hook === false
     LK.PL_clear_exception(ld)
@@ -137,14 +137,14 @@ end
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === true
+    @test LK.exception_hook(ld, 0, 0, 0) === true
     @test _w2_ball(ld) == _w2_seen(_rs("none"), _rs("none"), _rs("false"))
     LK.PL_clear_exception(ld)
 
     # the debugger on: Debug true
     ld.debugstatus_debugging = true
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, 0, 0, 0) === true
+    @test LK.exception_hook(ld, 0, 0, 0) === true
     @test _w2_ball(ld) == _w2_seen(_rs("none"), _rs("none"), _rs("true"))
     @test ld.debugstatus_debugging === true
     ld.debugstatus_debugging = false
@@ -157,7 +157,7 @@ end
     qid = _w2_open(db, LK.PL_Q_CATCH_EXCEPTION)
     @test qid != 0
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, qid, 0, 0) === true
+    @test LK.exception_hook(ld, qid, 0, 0) === true
     @test _w2_ball(ld) == _w2_seen(_rs("none"), _rs("C"), _rs("false"))
     LK.PL_clear_exception(ld)
     LK.PL_close_query(ld, qid)
@@ -171,12 +171,12 @@ end
     q = ld.queries[LK.QueryFromQid(ld, qid)]
     fr, top = q.frame, q.top_frame                                   # the query's frame; its parent is the top frame
     _w2_raise!(ld, _w2_x())
-    @test LK.exception_hook(db.gd, ld, qid, fr, fr) === true
+    @test LK.exception_hook(ld, qid, fr, fr) === true
     @test _w2_ball(ld) ==
         _w2_seen(_rg(ld.frames[fr].base), _rg(ld.frames[top].base), _rs("false"))
     @test ld.exception_fr_rewritten == fr
     seen1 = _w2_ball(ld)
-    @test LK.exception_hook(db.gd, ld, qid, fr, fr) === false
+    @test LK.exception_hook(ld, qid, fr, fr) === false
     @test _w2_ball(ld) == seen1
     @test ld.exception_in_hook === false
     LK.PL_clear_exception(ld)
@@ -200,14 +200,14 @@ end
     fid = LK.PL_open_foreign_frame(ld)
     ball = LK.PL_new_term_ref(ld)
     LK.putSlotValue!(ld, ball + 1, _w2_x(), LK.PutVarMap())
-    @test LK.isCaughtInOuterQuery(db.gd, ld, 0, ball) == 0           # no query at all
+    @test LK.isCaughtInOuterQuery(ld, 0, ball) == 0           # no query at all
     q1 = _w2_open(db, LK.PL_Q_NORMAL)
-    @test LK.isCaughtInOuterQuery(db.gd, ld, q1, ball) == 0          # neither CATCH nor PASS
+    @test LK.isCaughtInOuterQuery(ld, q1, ball) == 0          # neither CATCH nor PASS
     q2 = _w2_open(db, LK.PL_Q_CATCH_EXCEPTION)
-    @test LK.isCaughtInOuterQuery(db.gd, ld, q2, ball) == -1         # a C caller catches
+    @test LK.isCaughtInOuterQuery(ld, q2, ball) == -1         # a C caller catches
     LK.PL_close_query(ld, q2)
     q3 = _w2_open(db, LK.PL_Q_PASS_EXCEPTION)
-    @test LK.isCaughtInOuterQuery(db.gd, ld, q3, ball) == -1         # passes on to a C caller (no saved environment)
+    @test LK.isCaughtInOuterQuery(ld, q3, ball) == -1         # passes on to a C caller (no saved environment)
     LK.PL_close_query(ld, q3)
     LK.PL_close_query(ld, q1)
 end
