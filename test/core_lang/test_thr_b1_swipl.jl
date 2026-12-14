@@ -232,8 +232,8 @@ function _run_lost(gd, ld, n::Int)::Bool
 end
 
 _ended(info)::Bool =
-    timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok &&
-    !istaskfailed(info.tid::Task)
+    timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok &&
+    !istaskfailed(info.task::Task)
 
 @testset "THR-B1 b1-b4: a joined thread answers true, false, exception(x), exited(foo) (pl-thread.c:2147-2174, 2698-2765)" begin
     gd, ld = _gd_ld()
