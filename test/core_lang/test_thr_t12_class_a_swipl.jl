@@ -42,6 +42,15 @@ end
 _ref_var(ld)::Int = LK.PL_new_term_ref(ld)
 
 # the formal part of the pending exception as texts (a symbol as its name, any other child as "<other>") and the message of its context ("" when none), the exception cleared (nothing: none pending)
+
+# a symbol that is a blob (a mutex) has no text: `sym_text` refuses it (ArgumentError), the formal term shows it as "<other>"
+_symtext_or_other(c) =
+    try
+        LK.sym_text(c)
+    catch e
+        e isa ArgumentError ? "<other>" : rethrow()
+    end
+
 function _exc(ld)::Union{Nothing, Tuple{Vector{String}, String}}
     ex = LK.PL_exception(ld, 0)
     ex == 0 && return nothing
@@ -53,7 +62,7 @@ function _exc(ld)::Union{Nothing, Tuple{Vector{String}, String}}
     else
         for i in 1:LK.nchildren(f)
             c = LK.child(f, i)
-            push!(out, LK.kind(c) === LK.SYM ? LK.sym_text(c) : "<other>")
+            push!(out, LK.kind(c) === LK.SYM ? _symtext_or_other(c) : "<other>")
         end
     end
     msg = ""

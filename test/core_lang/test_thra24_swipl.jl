@@ -56,6 +56,15 @@ function _ref_int(ld, n::Int)::Int
 end
 
 # the formal part of the pending exception as texts, the exception cleared (nothing: none pending)
+
+# a symbol that is a blob (an engine, a thread) has no text: `sym_text` refuses it (ArgumentError), the formal term shows it as "<other>"
+_symtext_or_other(c) =
+    try
+        LK.sym_text(c)
+    catch e
+        e isa ArgumentError ? "<other>" : rethrow()
+    end
+
 function _formal(ld)::Union{Nothing, Vector{String}}
     ex = LK.PL_exception(ld, 0)
     ex == 0 && return nothing
@@ -63,7 +72,7 @@ function _formal(ld)::Union{Nothing, Vector{String}}
     out = String[]
     for i in 1:LK.nchildren(f)
         c = LK.child(f, i)
-        push!(out, LK.kind(c) === LK.SYM ? LK.sym_text(c) : "<other>")
+        push!(out, LK.kind(c) === LK.SYM ? _symtext_or_other(c) : "<other>")
     end
     LK.PL_clear_exception(ld)
     return out

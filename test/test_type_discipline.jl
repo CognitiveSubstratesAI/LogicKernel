@@ -207,7 +207,7 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "(_read_lconv), which takes nothing and returns the pointer to libc's `struct lconv`, read at once"
     ),
     "pl-thread.jl ccall" => (
-        7,
+        8,
         "_os_gettid (pl-thread.c set_system_thread_id): the C library's gettid(2), as upstream's `info->pid = gettid()` reads the OS " *
         "id of the calling thread for `thread_property(T, system_thread_id(Id))`; it takes nothing and returns an integer. " *
         "pl_thread_setconcurrency2_va (pl-thread.c thread_setconcurrency/2): pthread_getconcurrency() (takes nothing, returns the " *
@@ -216,7 +216,8 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "thread handle) and pthread_setname_np(handle, name), the two calls upstream makes, the name a NUL-terminated byte vector " *
         "of at most 15 bytes. " *
         "pl_thread_affinity3_va (pl-thread.c thread_affinity/3): sched_getaffinity(tid, 128, buf) and sched_setaffinity(tid, 128, buf), the two calls " *
-        "upstream makes, each handed an integer thread id, the size 128 and a 128-byte Julia vector (cpu_set_t) that outlives the call"
+        "upstream makes, each handed an integer thread id, the size 128 and a 128-byte Julia vector (cpu_set_t) that outlives the call. " *
+        "round_pages (pl-thread.c round_pages): the C library's sysconf(_SC_PAGESIZE), as upstream calls it, handed the integer 30 and returning an integer"
     ),
     "os/pl-locale.jl unsafe_load" => (
         3,

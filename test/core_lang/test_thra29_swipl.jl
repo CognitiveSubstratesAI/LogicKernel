@@ -49,6 +49,7 @@ end
 _sym(name::Symbol) = LK.mk_sym(_P, name)
 _c(name::Symbol, args::_P...) = LK.mk_expr(_P, _P[_sym(name), args...])
 _a(name::Symbol) = _sym(name)
+_a(b::Bool) = _sym(Symbol(b))       # `:true` and `:false` read as the Bool literals
 _i(n::Int) = lk_gnd(_P, n)
 _f(x::Float64) = lk_gnd(_P, x)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
