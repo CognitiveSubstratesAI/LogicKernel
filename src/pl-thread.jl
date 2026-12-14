@@ -6192,6 +6192,20 @@ function pl_thread_detach1_va(
     return FTRUE
 end
 
+# PORT: pl-thread.c halt_grace_time
+# (swipl-devel 18168e62, src/pl-thread.c:1142-1159) The database is an argument (`GET_LD`'s `GD`).
+"The seconds a halt waits for the other threads to end: the flag `halt_grace_time`, else 1.0 (pl-thread.c `halt_grace_time`)."
+function halt_grace_time(gd::PL_global_data{T}, ld::PL_local_data{T})::Float64 where {T}
+    fid = PL_open_foreign_frame(ld)
+    tmp = PL_new_term_ref(ld)
+    t = nothing
+    if PL_get_prolog_flag(gd, ld, mk_sym(T, :halt_grace_time), tmp)
+        t = PL_get_float(ld, tmp)
+    end
+    PL_discard_foreign_frame(ld, fid)
+    return t === nothing ? 1.0 : Float64(t)
+end
+
 # PORT: pl-thread.c exitPrologThreads
 # (pl-thread.c:1161-1380 at the pin)
 # DIVERGES: a function of the database and the calling thread's local data. Only the first loop's finished-thread arm is ported: a thread
