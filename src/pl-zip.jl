@@ -25,8 +25,8 @@
 # Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
 # `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease` (102-224: they work on
 # a `zipper` struct and its mutex), the entry streams `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zget_time`
-# (858-875), the mapping `map_file`, `unmap_file` (1207-1322) and `zip_close_archive` (1414-1421): none is
-# called before a zipper exists. Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); `unmap_file` (munmap) stays out. The queue's `zip_file_info_` and `zip_close_` are the
+# (858-875), the mapping (`map_file`, `unmap_file`: ZIP1-MAP below) and `zip_close_archive` (1414-1421): none is
+# called before a zipper exists. Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); the queue's `zip_file_info_` and `zip_close_` are the
 # predicate names of `zip_file_info` and `zip_close` (`pl_zip_file_info3_va`, `pl_zip_close2_va`).
 # ZIP2 ported the pieces that call no minizip function: minizip's file functions (`zopen64_file` ... `zclone_mem`, pl-zip.c
 # 235-449: the callbacks `unzOpen2_64` and `zipOpen2_64` are handed, over a file, a Prolog stream and a memory region), `zset_time`
@@ -36,6 +36,9 @@
 # `load_zipper` (the hooks of `zipper_blob`, each with the zipper as the argument: `PL_blob_t` has no hook slots) and `unify_zipper` (with
 # a registry of zippers as the argument, see there). `zacquire` and `zrelease` wait for `zown` and `zdisown` (the locks), `zip_close_archive`
 # for `close_zipper` (zipClose, unzClose, munmap).
+# ZIP1-MAP adds the mapping of pl-zip.c (the typedef `mapped_file`, 45-52; `map_file` and `unmap_file`, 1207-1322): the two functions
+# stand alone, no zipper field holds the result (`z->mapped_file`, pl-zip.h:77, and its callers at 504-506, 668, 1340-1345 wait for
+# the zipper, DIVERGES 1).
 #
 # DIVERGES (file-wide):
 #   1. NO ZIPPER BLOB: `zipper` holds `path` only and `get_zipper` can never return one (upstream: a pointer to
@@ -55,6 +58,13 @@
 #   6. A MEMORY REGION is a `mem_stream` of a byte vector and offsets from 0 (upstream: three pointers); `zclone_mem` shares the
 #      vector as the struct copy shares the region, `zclose_mem` has no `free` to call (the GC), and `zseek64_mem` adds its offset
 #      to the offsets without the wrap of a pointer sum (upstream's own guard for `-1` is kept).
+#   7. THE MAPPING (`mapped_file`, `map_file`, `unmap_file`) is the POSIX arm of pl-zip.c's `#ifdef HAVE_MMAP` and nothing else:
+#      the Windows arm (`CreateFileW`, `CreateFileMapping`, `MapViewOfFile`; the handles `hfile` and `hmap`) and the arm of a system
+#      without mmap are not compiled on Linux/macOS either; the `#if SIZEOF_VOIDP < 8` test of `st_size > SIZE_MAX` (a
+#      `size_t` representation error) is not compiled for the 64-bit kernel. The system calls `open`, `fstat`, `mmap`, `close`,
+#      `munmap` are the fields of a `MapFileApi` (its default, `MAPFILE_LIBC`, is libc's own: `ccall`s into `LIBC`; `fstat` is Julia's
+#      `stat` of the descriptor); a caller-owned value, so a test can fail each call. `malloc` failing (`return NULL`) cannot
+#      happen for an immutable value; `free(mf)` is the garbage collector's.
 
 # PORT: pl-zip.h RC_RDONLY
 "The flag of `zip_open_archive`: open for reading (pl-zip.h)."
@@ -570,6 +580,106 @@ function zset_time(info::zip_fileinfo, t::Float64)::Nothing
     tmzip.tm_mday = rb.tm_mday
     tmzip.tm_mon = rb.tm_mon
     tmzip.tm_year = rb.tm_year
+    return nothing
+end
+
+# ── MAPPING (pl-zip.c 1198-1340): a zip file read through a read-only shared mapping ─────────────────────────────────────
+
+# PORT: pl-zip.c mapped_file
+# DIVERGES: the POSIX fields only (header, 7); `end` is a keyword, so `stop`; an immutable value, where upstream's is a malloc'ed
+# struct that `unmap_file` frees.
+"A file mapped into memory (pl-zip.c `struct mapped_file`): `start` is its first byte, `stop` one past its last."
+struct mapped_file
+    start::Ptr{UInt8}
+    stop::Ptr{UInt8}
+end
+
+# PORT: pl-zip.c MAP_FAILED
+"What `mmap` answers when it fails: `(void *)-1` (pl-zip.c 1202-1204 defines it when <sys/mman.h> does not)."
+const MAP_FAILED = Ptr{UInt8}(typemax(UInt))
+
+# ORIGINAL (ZIP1-MAP): the values of <fcntl.h> `O_RDONLY` and <sys/mman.h> `PROT_READ`, `MAP_SHARED` that `map_file` passes (the same
+# on Linux and macOS).
+"`O_RDONLY` (<fcntl.h>): the flag of `map_file`'s `open`."
+const MAPFILE_O_RDONLY = Cint(0)
+"`PROT_READ` (<sys/mman.h>): the protection of `map_file`'s `mmap`."
+const MAPFILE_PROT_READ = Cint(1)
+"`MAP_SHARED` (<sys/mman.h>): the flags of `map_file`'s `mmap`."
+const MAPFILE_MAP_SHARED = Cint(1)
+
+# ORIGINAL (ZIP1-MAP): the five system calls of `map_file` and `unmap_file`, as the fields of a caller-owned value (header, 7).
+# `open(name)` answers the descriptor or -1; `fstat(fd)` answers `st_size`, or -1 when `fstat` fails; `mmap(size, fd)` answers the
+# address or `MAP_FAILED`; `close(fd)` and `munmap(start, length)` answer libc's result.
+"The system calls `map_file` and `unmap_file` make: `open`, `fstat`, `mmap`, `close`, `munmap` (`MAPFILE_LIBC` is libc's)."
+struct MapFileApi{O, S, M, C, U}
+    open::O
+    fstat::S
+    mmap::M
+    close::C
+    munmap::U
+end
+
+# ORIGINAL (ZIP1-MAP): libc's `open(name, O_RDONLY)`: the descriptor, or -1.
+_mapfile_open(name::String)::Int =
+    Int(ccall((:open, LIBC), Cint, (Cstring, Cint), name, MAPFILE_O_RDONLY))
+
+# ORIGINAL (ZIP1-MAP): `fstat(fd)`: the file's size in bytes, or -1 when the descriptor cannot be examined. Julia's `stat` of the
+# descriptor (as `Sfdopen`'s check), which raises an `IOError` for some failures and answers a status with `ioerrno` set for others.
+function _mapfile_fstat(fd::Int)::Int64
+    st = try
+        stat(RawFD(fd))
+    catch e
+        e isa Base.IOError || rethrow()
+        return Int64(-1)
+    end
+    return st.ioerrno == 0 ? Int64(st.size) : Int64(-1)
+end
+
+# ORIGINAL (ZIP1-MAP): libc's `mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0)`: the address, or `MAP_FAILED`.
+_mapfile_mmap(size::Int64, fd::Int)::Ptr{UInt8} =
+    ccall(
+        (:mmap, LIBC), Ptr{UInt8}, (Ptr{Cvoid}, Csize_t, Cint, Cint, Cint, Int64),
+        C_NULL, size % Csize_t, MAPFILE_PROT_READ, MAPFILE_MAP_SHARED, fd, 0
+    )
+
+# ORIGINAL (ZIP1-MAP): libc's `close(fd)`.
+_mapfile_close(fd::Int)::Int = Int(ccall((:close, LIBC), Cint, (Cint,), fd))
+
+# ORIGINAL (ZIP1-MAP): libc's `munmap(start, length)`.
+_mapfile_munmap(start::Ptr{UInt8}, len::Int)::Int =
+    Int(ccall((:munmap, LIBC), Cint, (Ptr{Cvoid}, Csize_t), start, len % Csize_t))
+
+"libc's `open`, `fstat`, `mmap`, `close` and `munmap`: the default of `map_file` and `unmap_file`."
+const MAPFILE_LIBC = MapFileApi(
+    _mapfile_open, _mapfile_fstat, _mapfile_mmap, _mapfile_close, _mapfile_munmap
+)
+
+# PORT: pl-zip.c map_file
+# DIVERGES: header, 7. The result is a `mapped_file` value, or `nothing` where upstream answers NULL (the file cannot be opened or
+# examined, or `mmap` fails: an empty file is one, `mmap` refuses length 0); a name with a NUL byte is an `ArgumentError` at the
+# `ccall` (C would read the name up to the NUL).
+"The file `name` mapped read-only and shared, or `nothing` (pl-zip.c `map_file`): the descriptor is closed again whatever `mmap` did."
+function map_file(name::String, api::MapFileApi=MAPFILE_LIBC)::Union{Nothing, mapped_file}
+    start = MAP_FAILED                                  # `mf->start = MAP_FAILED`
+    stop = Ptr{UInt8}(C_NULL)                           # `memset(mf, 0, sizeof(*mf))`
+    fd = api.open(name)
+    if fd >= 0
+        size = api.fstat(fd)
+        if size >= 0                                    # `fstat(fd, &buf) == 0`
+            start = api.mmap(size, fd)
+            stop = start + size                         # `mf->end = mf->start + st_size`
+        end
+        api.close(fd)
+    end
+    start == MAP_FAILED && return nothing
+    return mapped_file(start, stop)
+end
+
+# PORT: pl-zip.c unmap_file
+# DIVERGES: header, 7: `free(mf)` is the garbage collector's, so the value stays readable after the call.
+"Unmap the file `mf` (pl-zip.c `unmap_file`): `munmap` of its bytes when it has a start."
+function unmap_file(mf::mapped_file, api::MapFileApi=MAPFILE_LIBC)::Nothing
+    mf.start != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, mf.stop - mf.start)
     return nothing
 end
 
