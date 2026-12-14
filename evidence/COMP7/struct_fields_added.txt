@@ -1,0 +1,20 @@
+src/pl-incl.jl: NEW STRUCT break_point (3 lines)
+src/pl-incl.jl struct localFrame: +1 -0
+    + prof_node::Int
+src/pl-incl.jl struct choice: +1 -0
+    + prof_node::Int
+src/pl-incl.jl struct queryFrame: +3 -0
+    + data::Vector{Any}
+    + yield_wstate::wakeup_state
+    + yield_term::Int
+src/pl-global.jl struct PL_global_data: +4 -0
+    + procedures_is2::Procedure{T}
+    + procedures_strict_equal2::Procedure{T}
+    + procedures_not_strict_equal2::Procedure{T}
+    + const comp_breakpoints::Vector{break_point{T}}
+src/pl-global.jl struct PL_local_data: +5 -0
+    + prolog_flag_incomparable_error::Bool
+    + slow_unify::Bool
+    + trace_yield_port::Int
+    + exception_in_hook::Bool
+    + exception_fr_rewritten::Int
