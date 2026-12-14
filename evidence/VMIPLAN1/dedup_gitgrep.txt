@@ -4,7 +4,7 @@ HEAD:src/pl-comp.jl:2538:# a rational `A_MPQ`; `A_INTEGERW` is not emitted (`COD
 HEAD:src/pl-comp.jl:4966:# is a BitVector, `nothing` where upstream's is NULL. The head's first `I_NOP`/`I_CHP` are stepped
 HEAD:src/pl-comp.jl:5005:            bvar_access[argn + 1] && c != I_NOP && c != I_CHP
 HEAD:src/pl-comp.jl:5018:        if c == I_NOP || c == I_CHP
-HEAD:src/pl-comp.jl:5282:# upstream's `(code)-1`; `until` is an index, 0 for NULL. NOT PORTED: `D_BREAK` (no debugger); the
+HEAD:src/pl-comp.jl:5282:# upstream's `(code)-1`; `until` is an index, 0 for NULL. no code yet: `D_BREAK` (no debugger); the
 HEAD:src/pl-comp.jl:5285:# `B_FLOAT`/`B_MPZ`: the operand is a literal; `A_INTEGERW` is never emitted).
 HEAD:src/pl-comp.jl:5309:        if op == A_ENTER || op == I_NOP || op == I_CHP
 HEAD:src/pl-comp.jl:6080:        elseif c == I_NOP || c == I_CHP
@@ -14,7 +14,7 @@ HEAD:src/pl-gc.jl:452:# operand is one word (`code_get_indirect`'s block is the 
 HEAD:src/pl-gcdriver.jl:96:# (3) the `assert`s are debug-only upstream and are not kept; (4) `H_SMALLINTW` and the other `CODES_PER_WORD` variants do not exist; (5) as at the pin there is NO case
 HEAD:src/pl-gcdriver.jl:231:# a collector-side helper must not allocate. Callers upstream: B_THROW (pl-vmi.c:5148) and deep_backtrack (:6959), G1-C/D.
 HEAD:src/pl-gcdriver.jl:251:# the raise of `lTop` over the argument frame under construction (the in-body arm of `get_vmi_state`); `restore_vmi_state` is NOT called. Its caller D_BREAK has no kernel instruction
-HEAD:src/pl-gcwalk.jl:86:# (`H_SMALLINTW` and `D_BREAK` have no counterpart: the kernel declares neither; `A_VAR`, `A_VAR0`-`A_VAR2`
+HEAD:src/pl-gcwalk.jl:86:# (`H_SMALLINTW` and `D_BREAK` have no twin: the kernel declares neither; `A_VAR`, `A_VAR0`-`A_VAR2`
 HEAD:src/pl-incl.jl:2164:    next_environment::Int           # See D_BREAK and get_vmi_state() (a position; 0 = NULL)
 HEAD:src/pl-proc.jl:1846:# no refusal, no early return, no per-thread clause vector and no `S_THREAD_LOCAL` supervisor: the predicate's own clause list is the
 HEAD:src/pl-supervisor.jl:20:# non-deterministic ones (`I_FOPENNDET` …, V9) and `S_THREAD_LOCAL` — neither subsystem exists (`S_TRIE_GEN`, compiled tries, is in since TR4,
@@ -26,19 +26,19 @@ HEAD:src/pl-vmi.jl:144:const I_NOP = code(0)
 HEAD:src/pl-vmi.jl:730:# TR4 (compiled tries): `S_TRIE_GEN` (pl-vmi.c:5937) and the `T_*` family (pl-vmi.c:6134-6660) in pl-vmi.c's order. `T_SMALLINTW`/
 HEAD:src/pl-vmi.jl:731:# `T_TRY_SMALLINTW` are not declared, as `H_SMALLINTW` (`CODES_PER_WORD == 1`: compile_trie never emits them, pl-trie.c:4645).
 HEAD:src/pl-vmi.jl:838:    code_info(:I_NOP, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
-HEAD:src/pl-wam.jl:1983:# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), NOT PORTED — only the
+HEAD:src/pl-wam.jl:1983:# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), no code yet — only the
 HEAD:src/pl-wam.jl:2864:# kernel caller of `garbageCollect` is. Its one caller upstream, `dbg_except_start_tracer` (pl-wam.c:2857, from `b_throw_unwind_debug`
 HEAD:src/pl-wam.jl:3014:    q.next_environment = 0                      # see D_BREAK
-HEAD:src/pl-wam.jl:3835:    # frame slot (L1c), so NOT PORTED: the `isVar(*p)` test and its helper `bvar_globalise`. It moves WORDS: into an argument slot (`_slot_link!`, L1b C6a), into a
-HEAD:src/pl-wam.jl:4141:    # NOT PORTED: the `vmi_builtin=false` branch (`debug_eq_vv`; only the debugger clears the flag).
+HEAD:src/pl-wam.jl:3835:    # frame slot (L1c), so no code yet: the `isVar(*p)` test and its helper `bvar_globalise`. It moves WORDS: into an argument slot (`_slot_link!`, L1b C6a), into a
+HEAD:src/pl-wam.jl:4141:    # no code yet: the `vmi_builtin=false` branch (`debug_eq_vv`; only the debugger clears the flag).
 HEAD:src/pl-wam.jl:4745:    # DIVERGES: the operand IS the tagged word (`consInt`), as `H_SMALLINT`'s; T_SMALLINTW (CODES_PER_WORD == 1 collapses it,
 HEAD:src/pl-wam.jl:4824:    # (`debug_unify_continue`).
-HEAD:src/pl-wam.jl:5609:    # DIVERGES: NOT PORTED: the `LD->alerted` test and its helper `i_exit_alerted` (the debugger's
+HEAD:src/pl-wam.jl:5609:    # DIVERGES: no code yet: the `LD->alerted` test and its helper `i_exit_alerted` (the debugger's
 HEAD:src/pl-wam.jl:5617:    # `exit_profile`.
-HEAD:src/pl-wam.jl:5645:    # (`S_DET` sets the `det` property's `FR_DET`). NOT PORTED: `exit_profile` (the profiler),
+HEAD:src/pl-wam.jl:5645:    # (`S_DET` sets the `det` property's `FR_DET`). no code yet: `exit_profile` (the profiler),
 HEAD:src/pl-wam.jl:5663:    @goto next_instruction                          # VMH_GOTO(exit_profile)
-HEAD:src/pl-wam.jl:6253:    # DIVERGES: NOT PORTED: the `vmi_builtin=false` branch (`debug_pred1`; see `TYPE_TEST`). On the WORDS
-HEAD:src/pl-wam.jl:6358:    # NOT PORTED: `A_INTEGERW` (`CODES_PER_WORD` is 1 here: upstream asserts it is not executed).
+HEAD:src/pl-wam.jl:6253:    # DIVERGES: no code yet: the `vmi_builtin=false` branch (`debug_pred1`; see `TYPE_TEST`). On the WORDS
+HEAD:src/pl-wam.jl:6358:    # no code yet: `A_INTEGERW` (`CODES_PER_WORD` is 1 here: upstream asserts it is not executed).
 HEAD:src/pl-wam.jl:7497:    # swipl prints it under `PL_Q_NORMAL`, the kernel never prints). With it `b_throw_unwind_debug` (owner DBG1), which holds
 ### wip/dbg1-break
 wip/dbg1-break:src/pl-comp.jl:1811:# copies the operand word too; `B_ATOM`'s is the packed `atom_operand`, L1b C6b); no `B_SMALLINTW`
@@ -75,7 +75,7 @@ wip/dbg1-break:src/pl-incl.jl:68:"A break point of a clause (pl-comp.c `break_po
 wip/dbg1-break:src/pl-incl.jl:91:# `D_BREAK` replaced (pl-comp.h:99-135); built from a clause by `Code(clause, pc)` (below, after `clause`).
 wip/dbg1-break:src/pl-incl.jl:168:"Clause flag: the clause has break points, instructions `D_BREAK` replaced (pl-incl.h)."
 wip/dbg1-break:src/pl-incl.jl:1965:    next_environment::Int           # See D_BREAK and get_vmi_state()
-wip/dbg1-break:src/pl-proc.jl:1706:# per-thread clause vector (`new_ldef_vector()`) and no `SUPERVISOR(thread_local)` (`S_THREAD_LOCAL` is not ported): the clauses live in
+wip/dbg1-break:src/pl-proc.jl:1706:# per-thread clause vector (`new_ldef_vector()`) and no `SUPERVISOR(thread_local)` (`S_THREAD_LOCAL` has no code yet): the clauses live in
 wip/dbg1-break:src/pl-supervisor.jl:21:# `S_THREAD_LOCAL` — none of their subsystems exists (`S_TRIE_GEN`, compiled tries, is in since TR4). Since TAB1-min (T3/T4/T5) the wrapper supervisors
 wip/dbg1-break:src/pl-trace.jl:331:# everywhere in the kernel (src/pl-gc.jl `clearUninitialisedVarsFrame`; a `D_BREAK` steps as the instruction it replaced): the operands of the indirect instructions (strings, 
 wip/dbg1-break:src/pl-trace.jl:341:            n = p + 1 + codeTable(fetchop(bt, codes, p)).arguments   # stepPC(p): a D_BREAK steps as the instruction it replaced
@@ -90,19 +90,19 @@ wip/dbg1-break:src/pl-vmi.jl:737:# PORT: pl-vmi.c D_BREAK
 wip/dbg1-break:src/pl-vmi.jl:742:const D_BREAK = code(197)
 wip/dbg1-break:src/pl-vmi.jl:760:    code_info(:I_NOP, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
 wip/dbg1-break:src/pl-vmi.jl:957:    code_info(:D_BREAK, 0x00, 0, (0x00, 0x00, 0x00, 0x00))
-wip/dbg1-break:src/pl-wam.jl:1975:# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), NOT PORTED — only the
+wip/dbg1-break:src/pl-wam.jl:1975:# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), no code yet — only the
 wip/dbg1-break:src/pl-wam.jl:2646:    q.next_environment = 0                      # see D_BREAK
 wip/dbg1-break:src/pl-wam.jl:2980:    # `D_BREAK` (pl-vmi.c:280-355 at the pin, DBG1-BREAK): the break-point instruction `setBreak` writes over a clause's
 wip/dbg1-break:src/pl-wam.jl:2987:            thiscode == D_BREAK ? "DBG1" : "V4b and later"
-wip/dbg1-break:src/pl-wam.jl:3432:    # frame slot (L1c), so NOT PORTED: the `isVar(*p)` test and its helper `bvar_globalise`. It moves WORDS: into an argument slot (`_slot_link!`, L1b C6a), into a
-wip/dbg1-break:src/pl-wam.jl:3738:    # NOT PORTED: the `vmi_builtin=false` branch (`debug_eq_vv`; only the debugger clears the flag).
+wip/dbg1-break:src/pl-wam.jl:3432:    # frame slot (L1c), so no code yet: the `isVar(*p)` test and its helper `bvar_globalise`. It moves WORDS: into an argument slot (`_slot_link!`, L1b C6a), into a
+wip/dbg1-break:src/pl-wam.jl:3738:    # no code yet: the `vmi_builtin=false` branch (`debug_eq_vv`; only the debugger clears the flag).
 wip/dbg1-break:src/pl-wam.jl:4342:    # DIVERGES: the operand IS the tagged word (`consInt`), as `H_SMALLINT`'s; T_SMALLINTW (CODES_PER_WORD == 1 collapses it,
 wip/dbg1-break:src/pl-wam.jl:4419:    # (`debug_unify_continue`).
-wip/dbg1-break:src/pl-wam.jl:5052:    # DIVERGES: NOT PORTED: the `LD->alerted` test and its helper `i_exit_alerted` (the debugger's
+wip/dbg1-break:src/pl-wam.jl:5052:    # DIVERGES: no code yet: the `LD->alerted` test and its helper `i_exit_alerted` (the debugger's
 wip/dbg1-break:src/pl-wam.jl:5060:    # `exit_profile`.
-wip/dbg1-break:src/pl-wam.jl:5088:    # `det` property's `FR_DET` is still set by nothing). NOT PORTED: `exit_profile` (the profiler),
+wip/dbg1-break:src/pl-wam.jl:5088:    # `det` property's `FR_DET` is still set by nothing). no code yet: `exit_profile` (the profiler),
 wip/dbg1-break:src/pl-wam.jl:5106:    @goto next_instruction                          # VMH_GOTO(exit_profile)
-wip/dbg1-break:src/pl-wam.jl:5704:    # DIVERGES: NOT PORTED: the `vmi_builtin=false` branch (`debug_pred1`; see `TYPE_TEST`). On the WORDS
+wip/dbg1-break:src/pl-wam.jl:5704:    # DIVERGES: no code yet: the `vmi_builtin=false` branch (`debug_pred1`; see `TYPE_TEST`). On the WORDS
 wip/dbg1-break:src/pl-wrap.jl:114:# `$break_at/3` puts a `D_BREAK` into clause code only, so there is no break table to look the word up in and no replaced instruction.
 ### wip/ar1-pin
 wip/ar1-pin:src/pl-comp.jl:1831:# copies the operand word too; `B_ATOM`'s is the packed `atom_operand`, L1b C6b); no `B_SMALLINTW`
@@ -114,7 +114,7 @@ wip/ar1-pin:src/pl-comp.jl:5179:                    mk_sym(T, :break_at), "break
 wip/ar1-pin:src/pl-comp.jl:5889:# is a BitVector, `nothing` where upstream's is NULL. The head's first `I_NOP`/`I_CHP` are stepped
 wip/ar1-pin:src/pl-comp.jl:5928:            bvar_access[argn + 1] && c != I_NOP && c != I_CHP
 wip/ar1-pin:src/pl-comp.jl:5941:        if c == I_NOP || c == I_CHP
-wip/ar1-pin:src/pl-comp.jl:6205:# upstream's `(code)-1`; `until` is an index, 0 for NULL. NOT PORTED: `D_BREAK` (no debugger); the
+wip/ar1-pin:src/pl-comp.jl:6205:# upstream's `(code)-1`; `until` is an index, 0 for NULL. no code yet: `D_BREAK` (no debugger); the
 wip/ar1-pin:src/pl-comp.jl:6208:# `B_FLOAT`/`B_MPZ`: the operand is a literal; `A_INTEGERW` is never emitted).
 wip/ar1-pin:src/pl-comp.jl:6232:        if op == A_ENTER || op == I_NOP || op == I_CHP
 wip/ar1-pin:src/pl-comp.jl:6980:        elseif c == I_NOP || c == I_CHP
@@ -127,7 +127,7 @@ wip/ar1-pin:src/pl-gcdriver.jl:231:# a collector-side helper must not allocate. 
 wip/ar1-pin:src/pl-gcdriver.jl:251:# the raise of `lTop` over the argument frame under construction (the in-body arm of `get_vmi_state`); `restore_vmi_state` is NOT called. Its caller D_BREAK has no kernel inst
 wip/ar1-pin:src/pl-gcwalk.jl:86:# (`H_SMALLINTW`, `A_VAR`, `A_VAR0`-`A_VAR2`, `A_FIRSTVAR_IS`, `A_MPZ`, `A_MPQ` and `D_BREAK` have no
 wip/ar1-pin:src/pl-incl.jl:2207:    next_environment::Int           # See D_BREAK and get_vmi_state()
-wip/ar1-pin:src/pl-proc.jl:1855:# per-thread clause vector (`new_ldef_vector()`) and no `SUPERVISOR(thread_local)` (`S_THREAD_LOCAL` is not ported): the clauses live in
+wip/ar1-pin:src/pl-proc.jl:1855:# per-thread clause vector (`new_ldef_vector()`) and no `SUPERVISOR(thread_local)` (`S_THREAD_LOCAL` has no code yet): the clauses live in
 wip/ar1-pin:src/pl-supervisor.jl:20:# non-deterministic ones (`I_FOPENNDET` …, V9) and `S_THREAD_LOCAL` — neither subsystem exists (`S_TRIE_GEN`, compiled tries, is in since TR4,
 wip/ar1-pin:src/pl-trie.jl:3388:# DIVERGES: CODES_PER_WORD == 1, so always `c1` (`c2`, the W form, is never emitted: the kernel declares no T_SMALLINTW); the operand
 wip/ar1-pin:src/pl-vmi.jl:39:# the pin has besides `A_ADD_FC`, which is earlier in the table; `A_INTEGERW` is the exception, see NOT EMITTED),
@@ -137,23 +137,23 @@ wip/ar1-pin:src/pl-vmi.jl:144:const I_NOP = code(0)
 wip/ar1-pin:src/pl-vmi.jl:730:# TR4 (compiled tries): `S_TRIE_GEN` (pl-vmi.c:5937) and the `T_*` family (pl-vmi.c:6134-6660) in pl-vmi.c's order. `T_SMALLINTW`/
 wip/ar1-pin:src/pl-vmi.jl:731:# `T_TRY_SMALLINTW` are not declared, as `H_SMALLINTW` (`CODES_PER_WORD == 1`: compile_trie never emits them, pl-trie.c:4645).
 wip/ar1-pin:src/pl-vmi.jl:838:    code_info(:I_NOP, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
-wip/ar1-pin:src/pl-wam.jl:1983:# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), NOT PORTED — only the
+wip/ar1-pin:src/pl-wam.jl:1983:# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), no code yet — only the
 wip/ar1-pin:src/pl-wam.jl:3271:# kernel caller of `garbageCollect` is. Its one caller upstream, `dbg_except_start_tracer` (pl-wam.c:2857, from `b_throw_unwind_debug`
 wip/ar1-pin:src/pl-wam.jl:3422:    q.next_environment = 0                      # see D_BREAK
-wip/ar1-pin:src/pl-wam.jl:4269:    # frame slot (L1c), so NOT PORTED: the `isVar(*p)` test and its helper `bvar_globalise`. It moves WORDS: into an argument slot (`_slot_link!`, L1b C6a), into a
-wip/ar1-pin:src/pl-wam.jl:4575:    # NOT PORTED: the `vmi_builtin=false` branch (`debug_eq_vv`; only the debugger clears the flag).
+wip/ar1-pin:src/pl-wam.jl:4269:    # frame slot (L1c), so no code yet: the `isVar(*p)` test and its helper `bvar_globalise`. It moves WORDS: into an argument slot (`_slot_link!`, L1b C6a), into a
+wip/ar1-pin:src/pl-wam.jl:4575:    # no code yet: the `vmi_builtin=false` branch (`debug_eq_vv`; only the debugger clears the flag).
 wip/ar1-pin:src/pl-wam.jl:5168:    # DIVERGES: the operand IS the tagged word (`consInt`), as `H_SMALLINT`'s; T_SMALLINTW (CODES_PER_WORD == 1 collapses it,
 wip/ar1-pin:src/pl-wam.jl:5254:    # (`debug_unify_continue`).
-wip/ar1-pin:src/pl-wam.jl:5954:    # DIVERGES: since COV1 the `LD->alerted` test goes to `i_exit_alerted`, which keeps the coverage hook only. NOT PORTED:
+wip/ar1-pin:src/pl-wam.jl:5954:    # DIVERGES: since COV1 the `LD->alerted` test goes to `i_exit_alerted`, which keeps the coverage hook only. no code yet:
 wip/ar1-pin:src/pl-wam.jl:5957:    ld.alerted != 0 && @goto i_exit_alerted         # if ( unlikely(LD->alerted != 0) )
 wip/ar1-pin:src/pl-wam.jl:5960:    # PORT: pl-vmi.c i_exit_alerted
 wip/ar1-pin:src/pl-wam.jl:5962:    # (`debug_exit_continue`).
 wip/ar1-pin:src/pl-wam.jl:5963:    @label i_exit_alerted
 wip/ar1-pin:src/pl-wam.jl:5970:    # `exit_profile`.
-wip/ar1-pin:src/pl-wam.jl:5998:    # (`S_DET` sets the `det` property's `FR_DET`). NOT PORTED: `exit_profile` (the profiler),
+wip/ar1-pin:src/pl-wam.jl:5998:    # (`S_DET` sets the `det` property's `FR_DET`). no code yet: `exit_profile` (the profiler),
 wip/ar1-pin:src/pl-wam.jl:6016:    @goto next_instruction                          # VMH_GOTO(exit_profile)
-wip/ar1-pin:src/pl-wam.jl:6571:    # DIVERGES: NOT PORTED: the `vmi_builtin=false` branch (`debug_pred1`; see `TYPE_TEST`). On the WORDS
-wip/ar1-pin:src/pl-wam.jl:6676:    # NOT PORTED: `A_INTEGERW` (`CODES_PER_WORD` is 1 here: upstream asserts it is not executed).
+wip/ar1-pin:src/pl-wam.jl:6571:    # DIVERGES: no code yet: the `vmi_builtin=false` branch (`debug_pred1`; see `TYPE_TEST`). On the WORDS
+wip/ar1-pin:src/pl-wam.jl:6676:    # no code yet: `A_INTEGERW` (`CODES_PER_WORD` is 1 here: upstream asserts it is not executed).
 wip/ar1-pin:src/pl-wam.jl:7755:    # swipl prints it under `PL_Q_NORMAL`, the kernel never prints). With it `b_throw_unwind_debug` (owner DBG1), which holds
 ### wip/measure-19
 wip/measure-19:src/pl-comp.jl:1833:# copies the operand word too; `B_ATOM`'s is the packed `atom_operand`, L1b C6b); no `B_SMALLINTW`
@@ -163,7 +163,7 @@ wip/measure-19:src/pl-comp.jl:4333:# `D_BREAK`), so `fetchop(PC)` is `decode(PC)
 wip/measure-19:src/pl-comp.jl:5008:# is a BitVector, `nothing` where upstream's is NULL. The head's first `I_NOP`/`I_CHP` are stepped
 wip/measure-19:src/pl-comp.jl:5047:            bvar_access[argn + 1] && c != I_NOP && c != I_CHP
 wip/measure-19:src/pl-comp.jl:5060:        if c == I_NOP || c == I_CHP
-wip/measure-19:src/pl-comp.jl:5324:# upstream's `(code)-1`; `until` is an index, 0 for NULL. NOT PORTED: `D_BREAK` (no debugger); the
+wip/measure-19:src/pl-comp.jl:5324:# upstream's `(code)-1`; `until` is an index, 0 for NULL. no code yet: `D_BREAK` (no debugger); the
 wip/measure-19:src/pl-comp.jl:5327:# `B_FLOAT`/`B_MPZ`: the operand is a literal; `A_INTEGERW` is never emitted).
 wip/measure-19:src/pl-comp.jl:5351:        if op == A_ENTER || op == I_NOP || op == I_CHP
 wip/measure-19:src/pl-comp.jl:6099:        elseif c == I_NOP || c == I_CHP
@@ -173,7 +173,7 @@ wip/measure-19:src/pl-gc.jl:452:# operand is one word (`code_get_indirect`'s blo
 wip/measure-19:src/pl-gcdriver.jl:96:# (3) the `assert`s are debug-only upstream and are not kept; (4) `H_SMALLINTW` and the other `CODES_PER_WORD` variants do not exist; (5) as at the pin there is NO case
 wip/measure-19:src/pl-gcdriver.jl:231:# a collector-side helper must not allocate. Callers upstream: B_THROW (pl-vmi.c:5148) and deep_backtrack (:6959), G1-C/D.
 wip/measure-19:src/pl-gcdriver.jl:251:# the raise of `lTop` over the argument frame under construction (the in-body arm of `get_vmi_state`); `restore_vmi_state` is NOT called. Its caller D_BREAK has no kernel i
-wip/measure-19:src/pl-gcwalk.jl:86:# (`H_SMALLINTW` and `D_BREAK` have no counterpart: the kernel declares neither; `A_VAR`, `A_VAR0`-`A_VAR2`
+wip/measure-19:src/pl-gcwalk.jl:86:# (`H_SMALLINTW` and `D_BREAK` have no twin: the kernel declares neither; `A_VAR`, `A_VAR0`-`A_VAR2`
 wip/measure-19:src/pl-incl.jl:839:    thread_local::Vector{code}  # S_THREAD_LOCAL (THR-TL1)
 wip/measure-19:src/pl-incl.jl:2245:    next_environment::Int           # See D_BREAK and get_vmi_state() (a position; 0 = NULL)
 wip/measure-19:src/pl-proc.jl:1914:"Make `def` thread-local (`val`): refused when it has clauses; dynamic, transactional, volatile, with a per-thread table and the `S_THREAD_LOCAL` supervisor. Clearing it is re
@@ -191,21 +191,21 @@ wip/measure-19:src/pl-vmi.jl:734:# TR4 (compiled tries): `S_TRIE_GEN` (pl-vmi.c:
 wip/measure-19:src/pl-vmi.jl:735:# `T_TRY_SMALLINTW` are not declared, as `H_SMALLINTW` (`CODES_PER_WORD == 1`: compile_trie never emits them, pl-trie.c:4645).
 wip/measure-19:src/pl-vmi.jl:842:    code_info(:I_NOP, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
 wip/measure-19:src/pl-vmi.jl:1004:    code_info(:S_THREAD_LOCAL, 0x00, 0, (0x00, 0x00, 0x00, 0x00)),
-wip/measure-19:src/pl-wam.jl:1990:# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), NOT PORTED — only the
+wip/measure-19:src/pl-wam.jl:1990:# names the predicate of the `vmi_builtin=false` branch (`debug_pred1`), no code yet — only the
 wip/measure-19:src/pl-wam.jl:2713:    :S_THREAD_LOCAL                                 # THR-TL1
 wip/measure-19:src/pl-wam.jl:2742:# `S_THREAD_LOCAL` supervisor `setThreadLocalDefinition!` installs, `S_VIRGIN` and `getProcDefinedDefinition`; the database
 wip/measure-19:src/pl-wam.jl:2944:# kernel caller of `garbageCollect` is. Its one caller upstream, `dbg_except_start_tracer` (pl-wam.c:2857, from `b_throw_unwind_debug`
 wip/measure-19:src/pl-wam.jl:3095:    q.next_environment = 0                      # see D_BREAK
-wip/measure-19:src/pl-wam.jl:3950:    # frame slot (L1c), so NOT PORTED: the `isVar(*p)` test and its helper `bvar_globalise`. It moves WORDS: into an argument slot (`_slot_link!`, L1b C6a), into a
-wip/measure-19:src/pl-wam.jl:4256:    # NOT PORTED: the `vmi_builtin=false` branch (`debug_eq_vv`; only the debugger clears the flag).
+wip/measure-19:src/pl-wam.jl:3950:    # frame slot (L1c), so no code yet: the `isVar(*p)` test and its helper `bvar_globalise`. It moves WORDS: into an argument slot (`_slot_link!`, L1b C6a), into a
+wip/measure-19:src/pl-wam.jl:4256:    # no code yet: the `vmi_builtin=false` branch (`debug_eq_vv`; only the debugger clears the flag).
 wip/measure-19:src/pl-wam.jl:4889:    # DIVERGES: the operand IS the tagged word (`consInt`), as `H_SMALLINT`'s; T_SMALLINTW (CODES_PER_WORD == 1 collapses it,
 wip/measure-19:src/pl-wam.jl:4968:    # (`debug_unify_continue`).
-wip/measure-19:src/pl-wam.jl:5758:    # DIVERGES: NOT PORTED: the `LD->alerted` test and its helper `i_exit_alerted` (the debugger's
+wip/measure-19:src/pl-wam.jl:5758:    # DIVERGES: no code yet: the `LD->alerted` test and its helper `i_exit_alerted` (the debugger's
 wip/measure-19:src/pl-wam.jl:5766:    # `exit_profile`.
-wip/measure-19:src/pl-wam.jl:5794:    # (`S_DET` sets the `det` property's `FR_DET`). NOT PORTED: `exit_profile` (the profiler),
+wip/measure-19:src/pl-wam.jl:5794:    # (`S_DET` sets the `det` property's `FR_DET`). no code yet: `exit_profile` (the profiler),
 wip/measure-19:src/pl-wam.jl:5812:    @goto next_instruction                          # VMH_GOTO(exit_profile)
-wip/measure-19:src/pl-wam.jl:6402:    # DIVERGES: NOT PORTED: the `vmi_builtin=false` branch (`debug_pred1`; see `TYPE_TEST`). On the WORDS
-wip/measure-19:src/pl-wam.jl:6507:    # NOT PORTED: `A_INTEGERW` (`CODES_PER_WORD` is 1 here: upstream asserts it is not executed).
+wip/measure-19:src/pl-wam.jl:6402:    # DIVERGES: no code yet: the `vmi_builtin=false` branch (`debug_pred1`; see `TYPE_TEST`). On the WORDS
+wip/measure-19:src/pl-wam.jl:6507:    # no code yet: `A_INTEGERW` (`CODES_PER_WORD` is 1 here: upstream asserts it is not executed).
 wip/measure-19:src/pl-wam.jl:6883:    # PORT: pl-vmi.c S_THREAD_LOCAL
 wip/measure-19:src/pl-wam.jl:6886:    @label S_THREAD_LOCAL
 wip/measure-19:src/pl-wam.jl:7666:    # swipl prints it under `PL_Q_NORMAL`, the kernel never prints). With it `b_throw_unwind_debug` (owner DBG1), which holds

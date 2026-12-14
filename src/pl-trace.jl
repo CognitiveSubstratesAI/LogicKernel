@@ -1109,7 +1109,7 @@ function valid_choice(ld::PL_local_data{T}, ch::Int)::Bool where {T}
 end
 
 # PORT: pl-trace.c clear_skip
-# DIVERGES: `frame` is the pool index of the frame. Its tracer callers (`tracePort`, `PL_set_trace_action`) are not ported (DBG1).
+# DIVERGES: `frame` is the pool index of the frame. Its tracer callers (`tracePort`, `PL_set_trace_action`) have no code yet (DBG1).
 "End a skip: where `port` is none of call, cut or unify and the debugger skips at `frame`'s level, clear `FR_SKIPPED` and the skip level; returns `action` (pl-trace.c)."
 function clear_skip(ld::PL_local_data{T}, port::Int, frame::Int, action::Int)::Int where {T}
     f = ld.frames[frame]
@@ -1181,7 +1181,7 @@ end
 # PORT: pl-trace.c put_frame_message
 # DIVERGES: `frame` and `bfr` are pool indexes (`bfr` 0 for NULL), `PC` as `put_frame_port`'s; no SAVE_PTRS3/RESTORE_PTRS3 (the pools
 # do not move). The fourth argument is `foreign` for a foreign predicate, the code offset `PC.pc - 1` where a clause runs, else `[]`.
-# Its callers (`writeFrameGoal`, `PL_get_trace_context`) are not ported (DBG1; the latter needs `LD->trace.yield`).
+# Its callers (`writeFrameGoal`, `PL_get_trace_context`) have no code yet (DBG1; the latter needs `LD->trace.yield`).
 "Put `frame(Frame, Choice, Port, PC)` into `t`: the message the tracer sends to `message_hook` (pl-trace.c)."
 function put_frame_message(
     ld::PL_local_data{T}, t::term_t, frame::Int, bfr::Int, PC::Union{Nothing, Code{T}}, flags::Int

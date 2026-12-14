@@ -3,7 +3,7 @@
 # test/core_lang/test_wam2_swipl.jl — the small functions of pl-wam.c, pl-setup.c and pl-trace.c WAM2 adds.
 #   * PL_can_yield: true while the innermost open query was opened with `PL_Q_ALLOW_YIELD` (swipl's `'$can_yield'` answers `no` at its
 #     toplevel, queried on the pin, swipl 10.1.20: the toplevel's query has no such flag).
-#   * print_unhandled_exception: a ball is printed unless it is an unwind its query handles (cancel; thread_exit with `PL_Q_EXCEPT_THREAD_EXIT`;
+#   * print_unhandled_exception: a ball is printed unless it is an unwind its query handles (`unwind(abort)`; thread_exit with `PL_Q_EXCEPT_THREAD_EXIT`;
 #     halt with `PL_Q_EXCEPT_HALT` or while `gd.halt_cleaning != CLN_NORMAL`). The unbooted database has no print_message/2, so the message
 #     is collected on `ld.messages` (printMessage's fallback, `_qlf_pl_write!`).
 #   * PL_sigaction: the C copied row by row (EINVAL, the free user slot, old, the THROW/predicate/cfunction cases, deactivation); no swipl twin
@@ -42,7 +42,7 @@ function _w_close(db::_RDB, qid::Int)::Nothing
 end
 
 const _W_CAN = LK.PL_Q_NORMAL | LK.PL_Q_ALLOW_YIELD
-const _W_CANCEL = _rf("unwind", _rs("abort"))
+const _W_UNWINDBALL = _rf("unwind", _rs("abort"))
 const _W_EXIT = _rf("unwind", _rf("thread_exit", _rs("x")))
 const _W_HALT = _rf("unwind", _rf("halt", _rg(0)))
 const _W_ERROR = _rf("error", _rs("foo"), _rv(1))
@@ -88,9 +88,9 @@ function _w_pue(
 end
 
 @testset "print_unhandled_exception: printed unless the query handles the unwind" begin
-    # cancel is never printed
-    @test _w_pue(_W_CANCEL, LK.PL_Q_NORMAL) == (false, 0)
-    @test _w_pue(_W_CANCEL, LK.PL_Q_NORMAL | LK.PL_Q_EXCEPT_HALT) == (false, 0)
+    # unwind(abort) is never printed
+    @test _w_pue(_W_UNWINDBALL, LK.PL_Q_NORMAL) == (false, 0)
+    @test _w_pue(_W_UNWINDBALL, LK.PL_Q_NORMAL | LK.PL_Q_EXCEPT_HALT) == (false, 0)
     # thread_exit: printed without PL_Q_EXCEPT_THREAD_EXIT, not with it (the flag of a parent query counts)
     rc, added = _w_pue(_W_EXIT, LK.PL_Q_NORMAL)
     @test rc && added > 0

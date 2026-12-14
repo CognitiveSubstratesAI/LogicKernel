@@ -14,7 +14,7 @@
 # vm_compile, _vm_lookup_vmi, `PL_predicates_from_comp`) is one of these four; the tests that name `assertDefinition!`,
 # `retractClauseDefinition!`, `clause_property`, vm_list reach the OLD code those two functions are, not a line a row below mutates.
 # EQUIVALENT rows (declared, each with its reason): COMP4-CB4, COMP4-CB5, COMP4-P4, COMP4-R2.
-# NOT LISTED (each with its reason; each is a GAP of the tests or a hang risk, for the test step to close, not a row to ship red):
+# NOT LISTED (each with its reason; each is a GAP of the tests or a risk of a loop that never ends, for the test step to close, not a row to ship red):
 #   * `_vm_atomic`'s `DU_VALUE` arm (a number operand of `CA1_DATA`): no test row gives `h_atom(1)` or a number to a literal operand
 #     (the `h_float(f(1))` row fails the float kind with or without the arm).
 #   * `Output_a!(ci, VAROFFSET(vn))`: the variable rows compare layouts and the two counts, never the operand word.
@@ -31,7 +31,7 @@
 #   * `pl_current_break2_va`'s `PL_discard_foreign_frame`: a failed unify of the clause reference binds nothing.
 #   * `matching_unify_break`'s start `Int(offset) + 1` (the layout of cu has no earlier B_UNIFY_EXIT) and its `return 0` (a mutant
 #     `return 1` is safe but the same row `== 0` kills it: not listed to keep the list short), `PC = stepPC(PC)` (a loop-step
-#     mutant, a hang); `_lookup_break`'s loop; `$current_break`'s `-1` resume index (a hang in the Prolog-path rows).
+#     mutant, a loop that never ends); `_lookup_break`'s loop; `$current_break`'s `-1` resume index (a loop that never ends in the Prolog-path rows).
 TARGETS = [
     "test/core_lang/test_comp4_break_swipl.jl",
     "test/core_lang/test_comp4_vmassert_swipl.jl",

@@ -39,4 +39,4 @@ blocked the commit call). Nothing was run (no fmt, no check, no Julia).
 
 ## Gate steps left (a later Julia step)
 `tools/warm.sh fmt`, `check`, the new test file on all three term types, `test/test_type_discipline.jl`, `tools/pkgtest_way.sh test/core_lang/test_wam2_swipl.jl`,
-mutants push (`mutants/WAM2` at the WIP SHA), branch-gate, term-scan grep, then `gate/wam2` and `mutants/WAM2` at the SAME SHA.
+mutants push (`mutants/WAM2` at the WIP SHA), branch-gate, D-0164-term grep, then `gate/wam2` and `mutants/WAM2` at the SAME SHA.

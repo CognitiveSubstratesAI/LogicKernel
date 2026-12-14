@@ -27,8 +27,8 @@ accepted. What I edited, because `check` compares each block with its generator:
    `vmi:D_BREAK` and `vmi:S_THREAD_LOCAL` stay (still missing).
 
 ## Still to read at the gate
-* Comments `NOT PORTED: ... bvar_globalise` (src/pl-wam.jl:3836) and `NOT PORTED: A_INTEGERW` (:6359) are left as written; a step-wait scan
-  reads comments starting with NOT PORTED, check that it does not now flag them.
+* Comments `no code yet: ... bvar_globalise` (src/pl-wam.jl:3836) and `no code yet: A_INTEGERW` (:6359) are left as written; a step-wait scan
+  reads comments starting with no code yet, check that it does not now flag them.
 * Hand-written statement in docs/architecture.md:8215 (`refused rows like H_SMALLINTW`) is prose, now slightly stale (no longer refused rows).
 * Gates not run: fmt, check, per-file runs on the three term types (the test builds no term, but loads term_under_test.jl), pubscan result in the report.
 * Absence-claim hook: it did not block.

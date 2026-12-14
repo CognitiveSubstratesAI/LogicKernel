@@ -8,7 +8,7 @@
 # test_wam3_swipl.jl), so every mutant reaches [W3] only. The many files that call `Undo!` exercise `Undo!`, whose body no mutant here
 # changes: `do_undo`'s one statement is the mutated code. Their callers (the debugger's arms, dispatch_signal) come with later steps:
 # TARGETS grows then.
-# NO MUTANT CAN HANG: findStartChoice's `ch = c.parent` (the step of its walk) and dbg_except_unwind_ltop's `fli_context` step are
+# NO MUTANT CAN LOOP FOREVER: findStartChoice's `ch = c.parent` (the step of its walk) and dbg_except_unwind_ltop's `fli_context` step are
 # mutated only to forms that END a walk early (`ch = 0`, `while` -> `if`), never to a form that stops advancing.
 # NOT MUTATED (the test does not reach them, a gap and not an equivalent): the synchronous arm of PL_open_signal_foreign_frame that
 # grows the local stack and its refusal (`growLocalSpace` with a forged `lTop`); dbg_except_unwind_ltop's strict `>` (a foreign frame

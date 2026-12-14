@@ -18,7 +18,7 @@ Written at the context cap. State: code COMMITTED, test file written (committed 
 ## Skipped, with reason (left for a later piece)
 - put_vm_call, callBreakHook: the VMI (instruction operands, code2ptr, FUNCTOR_call1, break_hook/7 with the debugger state).
 - exception_hook: needs a new LD field (`exception.in_hook`), `PROCEDURE_exception_hook5` in GD, `isCaughtInOuterQuery` (none exist), PL_open_query from inside the throw.
-- debug_yield, is_yieled_exception: need `LD->trace.yield.port` and `queryFrame.yield.wstate` (yield is not ported, decision 1: pl-incl.jl:2155).
+- debug_yield, is_yieled_exception: need `LD->trace.yield.port` and `queryFrame.yield.wstate` (yield has no code yet, decision 1: pl-incl.jl:2155).
 - PL_set_query_data, PL_query_data: upstream's `data[PL_MAX_QUERY_DATA]` (=2, SWI-Prolog.h:442) lives in the `queryRef` that IS the qid; here the qid is a position, so a new field on `queryFrame` (struct change, one constructor site src/pl-gc.jl:289, reset in pushQuery!) is needed. Option for the next piece: add `data::Vector{Any}` (length 2) to queryFrame.
 - DbgPrintInstruction: `#ifdef O_DEBUG` only, prints through the debugger/codeTable.
 

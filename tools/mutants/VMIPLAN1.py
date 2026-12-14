@@ -11,7 +11,7 @@
 # leaves a stale slot word for ==/2 to read: an internal error, not a verdict); m04 calls ==/2 in B_NEQ_VC (swapping \==/2's
 # arguments gives the same answer: equivalent); m08 negates the constant; m09 passes B to is/2 instead of A's fresh variable (a
 # dropped `globaliseFirstVar` leaves a stale slot word, as m02); m11 replaces I_TRUE's flag test (one site per mutant).
-# HANG WATCH (read, not run): m01 and m06 change every call of their instruction while the flag is TRUE (m01) or false (m06); each
+# LOOP WATCH (read, not run): m01 and m06 change every call of their instruction while the flag is TRUE (m01) or false (m06); each
 # called predicate is a foreign one (==/2, fail/0), so the run ends with a verdict. Piece B: m13/m18 call var/1 / nonvar/1 for every
 # I_VAR / I_NONVAR while the flag is TRUE, m22 integer/1 for every TYPE_TEST while it is false; all foreign, each call ends.
 # Piece B leaves out I_RATIONAL's name swapped for integer (no rational that is not an integer among the rows: the reader's

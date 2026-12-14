@@ -36,7 +36,7 @@ MUTANTS = [
          old="           ld.queries[ld.query].magic == QID_MAGIC &&       # LD->query->magic == QID_MAGIC\n",
          new="           true &&       # LD->query->magic == QID_MAGIC\n",
          equivalent="src/pl-wam.jl PL_can_yield: `ld.query` names a record `pushQuery!` made and PL_open_query sets `q.magic = QID_MAGIC` right after; PL_close_query pops the record, so no reachable query has another magic"),
-    dict(id="WM-U1 print_unhandled_exception prints an cancel ball (KILL the cancel rows)",
+    dict(id="WM-U1 print_unhandled_exception prints the unwind(abort) ball (KILL the unwind(abort) rows)",
          file=W, targets=TARGETS,
          old="    exclass == EXCEPT_ABORT && return false\n",
          new="    exclass == EXCEPT_ABORT && return true\n"),
