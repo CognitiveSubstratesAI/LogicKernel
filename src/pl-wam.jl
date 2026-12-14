@@ -5150,6 +5150,11 @@ function PL_next_solution_guarded(
     ld.gstack[_attvar_head_cell(ld)] != 0 && @goto wakeup   # if ( *valTermRef(LD->attvar.head) ) ATTVAR_WAKEUP
     @goto next_instruction
 
+    # The macro `VMH(Name, na, at, an)` (pl-vmi.c:195 first use, `wakeup`; defined at pl-wam.c:3454 as `_VMH_DECLARATION` plus a
+    # braced prologue, closed by `END_VMH`) declares a helper: a label that a `VMH_GOTO(Name, ...)` enters with the arguments
+    # as locals. It has no Julia definition: each helper is an `@label` of this loop under its own `# PORT: pl-vmi.c <name>`
+    # (`wakeup`, `shift_common`, `trie_gen_single`, `normal_call`, `normal_call_grow`, ...), and each `VMH_GOTO` site is an
+    # assignment of the arguments (named in a comment at the site) and an `@goto` (GAP-W2, result 2).
     # PORT: pl-vmi.c wakeup
     # DIVERGES: the new frame is the record pushed at `lTop`, as `debug_equals2`'s; its argument is the
     # head cell's word (the first `wakeup/3` compound), and the head and tail cells are cleared
