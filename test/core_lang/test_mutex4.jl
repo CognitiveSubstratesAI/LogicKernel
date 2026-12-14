@@ -107,7 +107,9 @@ end
         LK.thread_blob.name == "thread" && LK.zipper_blob.name == "zipper"
     # the zipper type's name atom: no ATOM_zipper in src/ATOMS, so PL_new_atom made it (a text atom after the built-ins)
     @test LK.indexAtom(zp.atom_name) > 1066
-    @test String(copy(LK.atomValue(atoms, zp.atom_name).name)) == "zipper"
+    # `lookupBlob` stores a text atom's bytes plus its padding (one NUL, `reg.padding`): the text is the first `length` bytes
+    zav = LK.atomValue(atoms, zp.atom_name)
+    @test String(zav.name[1:zav.length]) == "zipper" && zav.length == 6
     @test LK.lookupAtom(atoms, Vector{UInt8}(codeunits("zipper"))) == zp.atom_name   # the one atom of that text
     sym = LK.atomSymbol(gd.atom_symbols, LK.indexAtom(zp.atom_name))
     @test sym !== nothing && LK.sym_key(sym) == LK.sym_key(LK.mk_sym(_R, :zipper))

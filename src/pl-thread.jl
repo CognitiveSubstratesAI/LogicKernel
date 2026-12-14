@@ -3618,7 +3618,7 @@ end
 # PORT: pl-thread.c $gc_wait as pl_gc_wait1_va
 # (PRED_IMPL("$gc_wait", 1, gc_wait, 0), pl-thread.c:7312-7336)
 # DIVERGES: `pthread_cond_wait` is `wait` on `gc_cond` (a task that waits is not interrupted by a signal); not in `PL_predicates_from_thread`.
-"`\$gc_wait(-Action)`: block until a collector request is pending; `Action` is `"abort"`, `garbage_collect_atoms` or `garbage_collect_clauses` (pl-thread.c)."
+"`\$gc_wait(-Action)`: block until a collector request is pending; `Action` is the atom of the stop request (the quoted atom of that name), `garbage_collect_atoms` or `garbage_collect_clauses` (pl-thread.c)."
 function pl_gc_wait1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
