@@ -93,9 +93,9 @@ MUTANTS = [
          old='''    sf.mtime = mtime''',
          new='''    sf.mtime = 0.0'''),
     dict(id="LB2-18 $end_consult does not release the lookup's reference", file=SF, targets=S,
-         old='''            rc = endConsult(sf)
+         old='''            rc = endConsult(gd, ld, sf)
             releaseSourceFile(sf)''',
-         new='''            rc = endConsult(sf)'''),
+         new='''            rc = endConsult(gd, ld, sf)'''),
     dict(id="LB2-19 $fixup_reconsult does not release the lookup's reference", file=SF, targets=S,
          old='''            releaseSourceFile(sf)
             sf.current_procedure = nothing''',
@@ -108,8 +108,8 @@ MUTANTS = [
          old='''    push!(sf.modules, m)''',
          new='''    pushfirst!(sf.modules, m)'''),
     dict(id="LB2-22 highSourceFileIndex is off by one", file=SF, targets=S,
-         old='''length(gd.files_array) + 1''',
-         new='''length(gd.files_array)'''),
+         old='''Int = length(gd.files_array) + 1''',
+         new='''Int = length(gd.files_array)'''),
     dict(id="LB2-23 a boot-session file is not a system file", file=SF, targets=S,
          old='''boot = gd.bootsession ''',
          new='''boot = false '''),

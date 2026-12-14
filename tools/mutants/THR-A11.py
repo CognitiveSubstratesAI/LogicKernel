@@ -29,6 +29,8 @@ TARGETS_NUM = [
     "test/core_lang/test_read_swipl.jl",
     "test/core_text/test_read.jl",
 ]
+# the baseline job's list: the union of every mutant's targets (a mutate_ci.py plan rule)
+TARGETS = TARGETS_NUM
 RD = "src/pl-read.jl"
 MUTANTS = [
     # ---- the classifiers (testset "the Unicode classifiers") ----
