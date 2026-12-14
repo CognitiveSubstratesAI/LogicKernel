@@ -1102,6 +1102,9 @@ function _manifest_index(T)
         (LK.wakeupThreads, Tuple{GD, LD, LK.definition{T}, UInt32}, false),
         (LK.pl_thread_wait2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_thread_update2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        # THR-REST1 — thread_statistics/3 (src/pl-thread.jl)
+        (LK._main_ld_refused, Tuple{LD, LK.PL_thread_info{T}, String}, false),
+        (LK.pl_thread_statistics3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # THR-T8 — thread_create/3, start_thread, freePrologThread, set_thread_completion (src/pl-thread.jl)
         (LK.set_thread_completion, Tuple{GD, LD, LK.PL_thread_info{T}, Bool, Int}, false),
         (LK.freePrologThread!, Tuple{GD, LD}, false),
@@ -2979,6 +2982,7 @@ function _manifest_index(T)
         (LK.PL_get_float, Tuple{LD, Int}, false),
         (LK.PL_get_float_ex, Tuple{LD, Int}, false),
         (LK.pl_statistics_ld, Tuple{LD, Int, Int}, false),
+        (LK.pl_statistics_ld, Tuple{LD, LD, Int, Int}, false),
         (LK.qp_statistics, Tuple{LD, Symbol, Vector{Int64}}, false),
         (LK.swi_statistics, Tuple{LD, Symbol, LK.number}, false),
         (LK._used_stack, Tuple{LD, Symbol}, false),
