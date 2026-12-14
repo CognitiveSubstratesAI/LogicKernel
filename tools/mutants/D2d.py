@@ -60,7 +60,7 @@ MUTANTS = [
          old='''        (r.flags & R_ERASED) != 0 && remove_record(r)''',
          new='''        false && remove_record(r)'''),
     dict(id="D2-12 a removed record keeps its term (freeRecordRef) (KILL r66, wb: rr1.record === nothing)", file=R, targets=TR,
-         old='''    r.record = nothing                                          # freeRecord(r->record); r->record = NULL''',
+         old='''    r.record = nothing                                          # r->record = NULL''',
          new='''    nothing'''),
 
     # ---- erase/1's record branch (pl-rec.c:2464-2480)

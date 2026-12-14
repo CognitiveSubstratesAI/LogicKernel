@@ -22,6 +22,6 @@ PREC = "src/pl-rec.jl"
 MUTANTS = [
     dict(id="RECSIZEINT-1 the one-byte test masks with a UInt8 (0x80): a size of 256 is written as the single byte 0 (KILL R: rows r102-r108)",
          file=PREC, targets=TARGETS,
-         old="    if (val & ~Int(0x7f)) == 0\n",
+         old="    if (val & ~UInt(0x7f)) == 0\n",
          new="    if (val & ~0x7f) == 0\n"),
 ]

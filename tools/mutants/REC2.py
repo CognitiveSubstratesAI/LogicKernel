@@ -10,7 +10,7 @@
 # reach addUintBuffer/addChars/addAtomValue (compileTermToHeap), fetchSizeInt/fetchAtom/fetchFloat/skip* (copyRecordToGlobal) and
 # init_cycle/init_copy_vars/free_copy_vars end to end (test_record_swipl.jl, test_findall_swipl.jl, test_slot_indirects.jl).
 # UNREACHABLE / EQUIVALENT notes:
-#  - init_cycle (src/pl-rec.jl:291) has no behaviour: its only mutant (REC2-IC) changes the declared return type and dies as a TypeError.
+#  - init_cycle (src/pl-rec.jl:291) has no behaviour: its only mutant (REC2-IC) alters the declared return type and dies as a TypeError.
 #  - record_data (src/pl-rec.jl:345-351) is a struct: its behaviour is discard_record_data's (REC2-DR-*).
 #  - readSizeInt's `d == -1` guard (src/pl-rec.jl:1294): REC2-RS-eof is EQUIVALENT: Sgetc keeps answering -1, (char)-1 = 0xff has the 8th bit
 #    set, so the loop runs on until `n > 10` raises the same fastrw_size error with the same `nothing`.
@@ -80,8 +80,8 @@ MUTANTS = [
          old="function initRecords(gd::PL_global_data)::Nothing\n    empty!(gd.record_lists)",
          new="function initRecords(gd::PL_global_data)::Nothing\n    nothing"),
     dict(id="REC2-CR1 cleanupRecords: the lists are kept (KILL cleanupRecords: a new list after the call)", file=P, targets=T,
-         old="function cleanupRecords(gd::PL_global_data)::Nothing\n    empty!(gd.record_lists)",
-         new="function cleanupRecords(gd::PL_global_data)::Nothing\n    nothing"),
+         old="    empty!(gd.record_lists)                                     # destroyHTableWP(t)",
+         new="    nothing                                                     # destroyHTableWP(t)"),
     # --- readSizeInt ---
     dict(id="REC2-RS-eof readSizeInt: the end of the stream is -2 (EQUIVALENT: the loop then ends in the n > 10 error, same answer)", file=P, targets=T,
          old="if d == -1\n            PL_syntax_error",
@@ -138,8 +138,8 @@ MUTANTS = [
          new="code[b.data:(b.data + len - 5)]))\n    a = lookupUCSAtom"),
     # --- skipAtom, skipSizeInt, skipLong ---
     dict(id="REC2-SA1 skipAtom: the position moves one byte too far (KILL skipAtom `b.data == 5`, 2)", file=P, targets=T,
-         old="b.data += len\n    return nothing\nend\n\n# PORT: pl-rec.c skipSizeInt",
-         new="b.data += len + 1\n    return nothing\nend\n\n# PORT: pl-rec.c skipSizeInt"),
+         old="len = fetchSizeInt(code, b)\n    b.data += len\n",
+         new="len = fetchSizeInt(code, b)\n    b.data += len + 1\n"),
     dict(id="REC2-SS1 skipSizeInt: the loop runs while the 8th bit is CLEAR (KILL skipSizeInt rows; a BoundsError)", file=P, targets=T,
          old="while (code[b.data] & 0x80) != 0",
          new="while (code[b.data] & 0x80) == 0"),

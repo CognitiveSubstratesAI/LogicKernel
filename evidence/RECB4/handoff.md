@@ -49,7 +49,7 @@ compile_term_to_heap, addFunctor branch, `info.size += arity + 1`, MPZ vs tagged
 - Register `fast_term_serialized`, `fast_write`, `fast_read` in `PL_predicates_from_rec` (update its DIVERGES: "the fast-term family is left out") and fill the read branch of `pl_fast_term_serialized2_va`
   (currently `error(...)` when A2 is bound).
 
-## Gate steps owed (nothing run): fmt, tools/warm.sh check, test_recb.jl on all three term types, test/test_type_discipline.jl, pkgtest_way.sh test/db/test_recb.jl, mutants push, branch-gate, D-0164 term grep.
+## Gate steps owed (nothing run): fmt, tools/warm.sh check, test_recb.jl on all three term types, test/test_type_discipline.jl, pkgtest_way.sh test/db/test_recb.jl, mutants push, branch-gate, term scan (D-0164).
 Risks: `digits`-free magnitude loop on BigInt unverified; `UInt32(c)` for chars; `setSlotValue!` with a BigInt/Rational gnd on `_RBX`; `PL_get_stream` over `PL_unify_stream` memory stream; a manifest row's `T` for `_string_cell_bytes`.
 
 # RECB4-2 (agent 2, edit-only, hit the 150k cap): THE READ SIDE IS WRITTEN IN src/pl-rec.jl (one commit), tests + mutants + manifest STILL OWED
@@ -74,7 +74,7 @@ agent; rows needed for PL_recorded_external, pl_fast_read2_va, _fast_read_size!,
    variable record [98,2,0,1,1,0]; dict atom; incompatible header byte -> false; fast_term_serialized read direction; fast_write then fast_read through Sopenmem "w" then "r" (bufp/sizep, SIO_OCTET via Ssetenc);
    fast_read of an empty stream -> end_of_file; bad magic -> syntax error); 3. tools/mutants/RECB.py rows (file P=src/pl-rec.jl or src/pl-gmp.jl, `old` once, count with python -I) for the read opcodes
    (PL_REC_MPZ/MPQ case, `b.dicts += 1`, REC_COMPAT mask, v2_map entry 12, root variable `gsize += 1`, `<=` vs `==`, 'W' vs 'B' branch, EXT_COMPOUND_V2 fetchAtom, fast_read size <= 8 bound, end_of_file);
-4. gate steps: fmt, `tools/warm.sh check`, test_recb.jl x3 term types, test/test_type_discipline.jl, `tools/pkgtest_way.sh test/db/test_recb.jl`, push mutants/RECB4, branch-gate, D-0164 term grep.
+4. gate steps: fmt, `tools/warm.sh check`, test_recb.jl x3 term types, test/test_type_discipline.jl, `tools/pkgtest_way.sh test/db/test_recb.jl`, push mutants/RECB4, branch-gate, term scan (D-0164).
 Risks: `(z, b.data) = loadMPZFromCharp(...)` destructuring into a field (check it parses/infers); `copy_record` is a hot path (findall) and gained `fetchOpCode` plus ~9 elseif tests AFTER the old ones; registering 3 predicates may
 move a test that counts system predicates; a test fixture `Term{Union{BigInt,Float64,String}}` holds Int64 as BigInt (`_tagged_int_word` returns 0 there: ints go through `_rec_value!`); `PL_get_stream` over a `PL_unify_stream` memory stream unverified.
 
@@ -85,7 +85,7 @@ _fast_read_size!, _rec_value!, _rec_integer! in the per-type block, pl_fast_read
 = may allocate), 68e08ac1c (test_recb.jl: header rewritten, write side). The READ-SIDE testsets of test_recb.jl (round trips, values, swipl size bytes, header refusals, fast_term_serialized read
 direction, fast_write/fast_read through binary memory streams, text-stream permission errors, syntax errors) are appended and committed with this note (the commit may carry the label
 "TEST: ... read side"); the term-type header stays `ALL — src/pl-rec.jl` as the file had it (test_gate_split.jl names no pl-rec).
-UNCHECKED, read before the first run (nothing was executed): (1) `foreign_t` / FTRUE type: `_rbx_fast_read` pushes results into `Int[]` (change to `Vector{typeof(LK.FTRUE)}` if foreign_t is not Int);
+UNCHECKED, read before the first run (nothing was executed): (1) `foreign_t` / FTRUE type: `_rbx_fast_read` pushes results into `Int[]` (alter to `Vector{typeof(LK.FTRUE)}` if foreign_t is not Int);
 (2) `lk_value` on a BigInt/Rational gnd of `_RBX` and `lk_gnd(T, Int64)` words; (3) `PL_unify_stream(ld, a, s)` over a Sopenmem stream and `PL_get_stream` on it; (4) NUL characters in the string
 of a `fast_term_serialized` read row (bytes 0); (5) `LK.PL_exception(ld, 0) == 0` meaning "none pending"; (6) the dict-compound read (`_{a:1}`, b.dicts, resortDictsInTerm) is NOT tested: only the dict atom;
 (7) the comment line above the opcode-3 rows mentions PL_TYPE_EXT_FLOAT; the row uses 5 (PL_TYPE_FLOAT); the EXT_FLOAT read is covered by the f(1.5) rows.
@@ -94,7 +94,7 @@ for: copy_record cases MPZ/MPQ (`rz[2]`), `b.dicts += 1`, REC_COMPAT mask, v2_ma
 _string_from_cell_bytes, EXT_COMPOUND_V2 fetchAtom, fast_read `size <= 8`, end_of_file; and the write side (addAtom external branch, addFunctor branch, `info.size += arity + 1`, MPZ vs tagged choice,
 _string_cell_bytes B/W, add_mpz_size_buffer shifts, `neg` sign, load_mpz_bits shift, MPQ order, `data.simple ?`, header `nvars > 0`, `REC_GROUND` when nvars == 0). The mutants file name must be RECB.py.
 Gate steps owed: fmt (JuliaFormatter, margin 92; long test lines certainly need it), tools/warm.sh check, test_recb.jl on all three term types, test/test_type_discipline.jl, pkgtest_way.sh test/db/test_recb.jl,
-mutants push at the WIP SHA, branch-gate, D-0164 term grep. A daemon: none used by this agent.
+mutants push at the WIP SHA, branch-gate, term scan (D-0164). A daemon: none used by this agent.
 
 # RECB4-4 (agent 4, edit-only): MUTANT ROWS WRITTEN, the two small risks resolved
 Nothing was run (no Julia). Written:
@@ -108,5 +108,5 @@ Nothing was run (no Julia). Written:
 - test/db/test_recb.jl: `_rbx_fast_read` collected into `Int[]`; foreign_t is `UInt` (src/SWI-Prolog.jl:97), `push!` converted and `==` against `FTRUE` held, but the vector is now `typeof(LK.FTRUE)[]`.
   The comment above the opcode-3 rows named PL_TYPE_EXT_FLOAT where the row uses PL_TYPE_FLOAT (5): reworded (the EXT_FLOAT read is the f(1.5) row at line 673).
 Left: gate steps (nothing run): fmt (JuliaFormatter margin 92; RECB.py is not Julia), `tools/warm.sh check`, test_recb.jl on all three term types, test/test_type_discipline.jl, `tools/pkgtest_way.sh test/db/test_recb.jl`
-(one at a time), push `mutants/RECB4` at the WIP SHA, branch-gate, D-0164 term grep, then `gate/recb4` and `mutants/RECB4` at the same SHA. First run may show test failures the edit-only agents could not see (see the UNCHECKED lists above).
+(one at a time), push `mutants/RECB4` at the WIP SHA, branch-gate, term scan (D-0164), then `gate/recb4` and `mutants/RECB4` at the same SHA. First run may show test failures the edit-only agents could not see (see the UNCHECKED lists above).
 Risks: rows that sit on test gaps may survive only if a gap row listed above is wrong; RECB-FT3 now maps ENC_WCHAR -> ENC_OCTET (a wide text is no longer refused); RECB-RF13 and CE-rows depend on the test reading a size int of 1 byte at least; a daemon: none used.

@@ -1,7 +1,7 @@
 # ORIGINAL: the unit test of the pl-rec.c byte-code helpers of REC2 (src/pl-rec.jl): `addUintBuffer`, `addChars`, `addAtomValue`, `init_cycle`,
 # `record_data`/`discard_record_data`, `rec_error`, `initRecords`, `cleanupRecords`, `readSizeInt`, `unregister_atom_rec`, `init_copy_vars`,
 # `free_copy_vars`, `fetchFloat`, `fetchExtFloat`, `fetchChars`, `fetchAtom`, `fetchAtomW`, `skipAtom`, `skipSizeInt`, `skipLong`.
-# test/db/test_rec_helpers.jl — upstream's callers of these are the external record (`fast_term_serialized/2`, `fast_read/2`: not ported), so
+# test/db/test_rec_helpers.jl — upstream's callers of these are the external record (`fast_term_serialized/2`, `fast_read/2`: no code yet), so
 # the functions are called directly. Expected values: swipl 10.1.20 `fast_term_serialized/2` (measured 2026-12-12) for the bytes — a size int
 # of 3 is [3], of 201 [129,73], of 20001 [129,156,33], of 127 [127], of 128 [129,0], of 16383 [255,127], of 16384 [129,128,0]; the atom abc is
 # [11,3,97,98,99] (EXT_ATOM, length, text), `€x` [12,8,172,32,0,0,120,0,0,0] (EXT_WATOM, length in bytes, UCS-4 little endian), the float 1.5

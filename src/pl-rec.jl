@@ -39,7 +39,7 @@
 # (`markAtomsRecord`: no atom GC). The external record, both sides, is RECB4's (below).
 #
 # REC2: the helpers of the byte code that stand alone are ported as upstream's — `addUintBuffer`, `addChars`, `addAtomValue`,
-# `fetchFloat`, `fetchExtFloat`, `fetchAtom`, `fetchAtomW`, `fetchChars`, `skipAtom`, `skipSizeInt`, `skipLong`, `readSizeInt`,
+# `fetchFloat`, `fetchExtFloat`, `fetchAtom`, `fetchAtomW`, `fetchChars`, `skipAtom`, `readSizeInt` (`skipSizeInt` and `skipLong` are REC1's, below),
 # `rec_error`, `record_data`/`discard_record_data`, `init_copy_vars`/`free_copy_vars`, `init_cycle`, `initRecords`,
 # `cleanupRecords`, `unregister_atom_rec`. `copyRecordToGlobal` and `compileTermToHeap` call the ones they need; the rest have their
 # callers in the external record (`PL_record_external`, `PL_recorded_external`, `fast_write`, `fast_read`: RECB4), and are tested directly.
@@ -729,7 +729,7 @@ end
 
 # ORIGINAL: upstream's atom is its word and nothing more; here a word that goes into a cell must have an interface symbol
 # (`_atom_value`), which `_atom_word!` records when the atom comes from a term. An atom made from bytes has none: this gives it
-# the symbol of its text (a code point per element of `chars`), unless it has one. The word is the answer, unchanged.
+# the symbol of its text (a code point per element of `chars`), unless it has one. The word is the answer, as it is.
 "The atom word `w`, made from the code points `chars`, with its interface symbol recorded."
 function _fetched_atom!(
     ld::PL_local_data{T}, w::word, chars::AbstractVector{<:Integer}
