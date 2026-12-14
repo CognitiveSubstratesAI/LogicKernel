@@ -33,7 +33,7 @@ get_utf16/put_code/Sgetcode UTF-16 arms (stream2), the SH_NOPAIR second copy, ge
 of identical text).
 
 SHAs of items 5-8: 0848f28fb (Sopen_pipe), acad97ea4 (bd24dfb43), f79bcf1de (e9810e002), 13e12e81e (ecc74e1cb = tip).
-## The tree state at hand-back: CLEAN at tip 13e12e81e. The pick of 6c7941ece was started and CANCELLED (`git cherry-pick --cancel` done); evidence/STREAM-S05F/
+## The tree state at hand-back: CLEAN at tip 13e12e81e. The pick of 6c7941ece was started and then left (`pick undone); evidence/STREAM-S05F/
 is untracked and goes into the next commit.
 Design notes for 6c7941ece, which is NOT a clean carry:
 - HEAD already has atom_text_has_non_ascii/atom_text_not_in_nfc (pl-read.jl:2229+), `atom_to_unicode_atoms_ex` and `ensure_unicode_normalize_hook`
