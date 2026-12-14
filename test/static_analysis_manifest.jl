@@ -1166,7 +1166,6 @@ function _manifest_index(T)
         (LK.pl_mutex_trylock1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_mutex_unlock1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.pl_mutex_unlock_all0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
-        (LK.pl_mutex_statistics0_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.get_prop_def, Tuple{LD, Int, Symbol, NTuple{4, Symbol}}, false),
         (LK.get_prop_def, Tuple{LD, Int, Symbol, NTuple{2, Symbol}}, false),
         (LK.unify_mutex_owner, Tuple{LD, Int, Int}, false),
