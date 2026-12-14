@@ -22,6 +22,8 @@
 #     reposition) and the stream argument (`PL_get_stream`), read before the archive is touched, with
 #     upstream's errors;
 #   * `zipper_open_new_file_in_zip/4` and `'$rc_handle'/1` are the two exceptions, see DIVERGES 2 and 3.
+# (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
+# `zip_close_archive` are written below, over the zipper of 12 fields; the entry streams wait, see the handoff PICK-S13.)
 # Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
 # `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease` (102-224: they work on
 # a `zipper` struct and its mutex), the entry streams `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zget_time`
@@ -65,6 +67,16 @@
 #      `munmap` are the fields of a `MapFileApi` (its default, `MAPFILE_LIBC`, is libc's own: `ccall`s into `LIBC`; `fstat` is Julia's
 #      `stat` of the descriptor); a caller-owned value, so a test can fail each call. `malloc` failing (`return NULL`) cannot
 #      happen for an immutable value; `free(mf)` is the garbage collector's.
+#   1b. `free(path)`, `free(z)` and `unmap_file` of `close_zipper` and `zip_close_archive` are dropping the references to the values (the GC).
+#   23. THE LOCKS ARE THE ONE-THREAD FORM (as src/pl-mutex.jl): no `simpleMutex`, only `owner` and `lock_count`; the
+#      debug `assert(z->owner == tid)` of `zdisown` is omitted (NDEBUG); `zip_clone`'s `simpleMutexInit(&z->lock)`
+#      (on the original: an upstream slip) has no twin.
+#   26. `zipper_state` and the flags are `Int` constants (no `@enum`); `zacquire` returns `(Bool, prev_state)` where C
+#      writes `*prev_state` (`ZIP_END` when it fails, the caller's initial value).
+#   29. `release_zipper` is the `release` hook of upstream's `zipper_blob`; `PL_blob_t` has no hook slot here (see `zipper_blob`), so nothing calls
+#      it (no atom GC); `GD->resources.DB` has no twin (no resource database).
+#   30. `PL_register_atom(z->symbol)` of the delayed close in `zip_close_/2` and `Sclose_zip_entry` is omitted (no atom GC).
+#   (notes 23, 26, 30 are the numbers of wip/zip1-r1, src/pl-zip.jl 1-60, S13 pick; 27 and 31-32 belong to code not picked here.)
 
 # PORT: pl-zip.h RC_RDONLY
 "The flag of `zip_open_archive`: open for reading (pl-zip.h)."
@@ -82,6 +94,36 @@ const RC_TRUNC = Int(0x08)
 "The flags of `zip_open_archive`: open for reading and writing (pl-zip.h)."
 const RC_RDWR = RC_RDONLY | RC_WRONLY
 
+# PORT: pl-zip.h zipper_state as ZIP_IDLE
+"The state of a zipper (pl-zip.h `zipper_state`): idle (DIVERGES 26)."
+const ZIP_IDLE = 0
+"The state of a zipper: scanning the entries (pl-zip.h)."
+const ZIP_SCAN = 1
+"The state of a zipper: an entry is open for reading (pl-zip.h)."
+const ZIP_READ_ENTRY = 2
+"The state of a zipper: an entry is open for writing (pl-zip.h)."
+const ZIP_WRITE_ENTRY = 3
+"The state of a zipper: closed (pl-zip.h)."
+const ZIP_CLOSE = 4
+"The end mark of `valid_transitions` and the failed previous state of `zacquire` (pl-zip.h)."
+const ZIP_END = -1
+
+# PORT: pl-zip.h ZIP_RELEASE_ON_CLOSE
+# The two flags of a zipper (ZIP_CLOSE_STREAM_ON_CLOSE below).
+"The flag of a zipper: release it when its entry stream is closed (pl-zip.h `ZIP_RELEASE_ON_CLOSE`)."
+const ZIP_RELEASE_ON_CLOSE = 1
+# PORT: pl-zip.h ZIP_CLOSE_STREAM_ON_CLOSE
+"The flag of a zipper: close the input stream with the zipper (pl-zip.h `ZIP_CLOSE_STREAM_ON_CLOSE`)."
+const ZIP_CLOSE_STREAM_ON_CLOSE = 2
+
+# PORT: pl-zip.h zipper_input as ZIP_FILE
+"The input type of a zipper: a file (pl-zip.h `ZIP_FILE`)."
+const ZIP_FILE = 0
+"The input type of a zipper: a Prolog stream (pl-zip.h `ZIP_STREAM`)."
+const ZIP_STREAM = 1
+"The input type of a zipper: a memory region (pl-zip.h `ZIP_MEMORY`)."
+const ZIP_MEMORY = 2
+
 # PORT: pl-zip.h zipper
 # DIVERGES: the fields `path` and `symbol` (0: none) are upstream's; `serial` is the zipper's number in a registry of zippers, the payload
 # of its blob and what stands for the pointer `%p` prints (ZIPB, see `unify_zipper`); the rest (`writer`, `reader`, `input`, `input_type`,
@@ -92,7 +134,19 @@ mutable struct zipper
     path::Union{Nothing, String}
     symbol::UInt64                              # <zipper>(address) blob; 0: none yet
     serial::Int                                 # the number in a registry of zippers; 0: none yet
+    writer::Union{Nothing, zip64_internal}
+    reader::Union{Nothing, unz64_s}
+    input::Union{Nothing, IOSTREAM, ZMemStream}
+    input_type::Int
+    state::Int
+    flags::Int
+    owner::Int
+    lock_count::Int
+    mapped_file::Any                            # Nothing, or the `mapped_file` of `map_file` (defined below this struct)
 end
+zipper(path::Union{Nothing, String}, symbol::UInt64, serial::Int) = zipper(
+    path, symbol, serial, nothing, nothing, nothing, ZIP_FILE, ZIP_IDLE, 0, 0, 0, nothing
+)
 zipper(path::Union{Nothing, String}) = zipper(path, UInt64(0), 0)
 zipper() = zipper(nothing)
 
@@ -328,6 +382,153 @@ function get_zipper(ld::PL_local_data{T}, t::term_t)::Union{Nothing, zipper} whe
     return nothing
 end
 
+# ORIGINAL: the 3-argument form of `unify_zipper` that the lane's `zunlock` and `zacquire` call, over a registry of the module: the
+# registry the 5-argument form takes, in one place (the pointer `%p` of an error term then names the same zipper).
+"The registry of zippers `unify_zipper(ld, t, z)` numbers a zipper in."
+const _ZIPPER_REFS = zipper[]
+
+"Unify `t` with the blob of the zipper `z`, numbered in `_ZIPPER_REFS` (the call `zunlock` and `zacquire` make)."
+unify_zipper(ld::PL_local_data{T}, t::term_t, z::zipper)::Bool where {T} =
+    unify_zipper(_query_gd(ld), ld, t, z, _ZIPPER_REFS)
+
+# PORT: pl-zip.c zown
+# pl-zip.c 102-110
+# DIVERGES: 23.
+"Make the calling thread the owner of the zipper (pl-zip.c `zown`)."
+function zown(ld::PL_local_data{T}, z::zipper)::Nothing where {T}
+    tid = PL_thread_self(ld)
+    z.owner != tid && (z.owner = tid)
+    return nothing
+end
+
+# PORT: pl-zip.c zdisown
+# pl-zip.c 112-124
+# DIVERGES: 23.
+"Give up the ownership of the zipper unless it is locked (pl-zip.c `zdisown`)."
+function zdisown(z::zipper)::Nothing
+    z.lock_count == 0 && (z.owner = 0)
+    return nothing
+end
+
+# PORT: pl-zip.c zlock
+# pl-zip.c 126-139
+# DIVERGES: 23.
+"Lock the zipper for the calling thread (pl-zip.c `zlock`)."
+function zlock(ld::PL_local_data{T}, z::zipper)::Bool where {T}
+    tid = PL_thread_self(ld)
+    if z.owner != tid
+        z.owner = tid
+        z.lock_count = 1
+    else
+        z.lock_count += 1
+    end
+    return true
+end
+
+# PORT: pl-zip.c zunlock
+# pl-zip.c 141-165
+# DIVERGES: 23.
+"Release one lock of the zipper; `permission_error(unlock, zipper, Z)` when the caller holds none (pl-zip.c `zunlock`)."
+function zunlock(ld::PL_local_data{T}, z::zipper)::Bool where {T}
+    tid = PL_thread_self(ld)
+    if z.owner == tid && z.lock_count != 0
+        z.lock_count -= 1
+        z.lock_count == 0 && (z.owner = 0)
+        return true
+    end
+    t = PL_new_term_ref(ld)
+    return t != 0 && unify_zipper(ld, t, z) && _zip_permission_error(ld, "unlock", t)
+end
+
+# PORT: pl-zip.c valid_transitions
+# pl-zip.c 168-181
+"The allowed state changes of a zipper, ended by `(ZIP_END, ZIP_END)` (pl-zip.c `valid_transitions`)."
+const valid_transitions = (
+    (ZIP_IDLE, ZIP_SCAN), (ZIP_SCAN, ZIP_SCAN), (ZIP_SCAN, ZIP_READ_ENTRY),
+    (ZIP_IDLE, ZIP_WRITE_ENTRY), (ZIP_IDLE, ZIP_CLOSE), (ZIP_SCAN, ZIP_CLOSE),
+    (ZIP_READ_ENTRY, ZIP_CLOSE), (ZIP_END, ZIP_END)
+)
+
+# PORT: pl-zip.c zacquire
+# pl-zip.c 185-215
+# DIVERGES: 26. Returns `(ok, previous state)`; the `DEBUG(MSG_ZIP_STATE, ...)` trace has no twin.
+"Move the zipper to `state` if that is a valid transition, else raise `permission_error(Action, zipper, Z)` (pl-zip.c `zacquire`)."
+function zacquire(
+    ld::PL_local_data{T}, z::zipper, state::Int, action::String
+)::Tuple{Bool, Int} where {T}
+    zown(ld, z)
+    for (from, to) in valid_transitions
+        from == ZIP_END && break
+        if from == z.state && to == state
+            prev = z.state
+            z.state = state
+            return (true, prev)
+        end
+    end
+    t = PL_new_term_ref(ld)
+    ok = t != 0 && unify_zipper(ld, t, z) && _zip_permission_error(ld, action, t)
+    return (ok, ZIP_END)
+end
+
+# PORT: pl-zip.c zrelease
+# pl-zip.c 217-224
+"Return the zipper to the idle state and give up its ownership (pl-zip.c `zrelease`)."
+function zrelease(z::zipper)::Bool
+    z.state = ZIP_IDLE
+    zdisown(z)
+    return true
+end
+
+# PORT: pl-zip.c PL_permission_error as _zip_permission_error
+# DIVERGES: the kernel has no wrapper: `PL_error(..., ERR_PERMISSION, ...)` as src/pl-rec.jl `rec_error`.
+"Raise `permission_error(Action, zipper, Culprit)`; false."
+function _zip_permission_error(
+    ld::PL_local_data{T}, action::String, t::term_t
+)::Bool where {T}
+    return PL_error(
+        ld, "", 0, "", ERR_PERMISSION, mk_sym(T, Symbol(action)), mk_sym(T, :zipper), t
+    )
+end
+
+# PORT: pl-zip.c close_zipper
+# pl-zip.c 471-512
+# DIVERGES: 1b (`free(path)`, `unmap_file` are dropping the references).
+"Close the minizip handle and the input of the zipper; the minizip result (pl-zip.c `close_zipper`; may be called twice)."
+function close_zipper(z::zipper)::Int
+    rc = 0
+    zf = z.writer
+    uzf = z.reader
+    if zf !== nothing
+        z.writer = nothing
+        rc = zipClose(zf, nothing)
+    elseif uzf !== nothing
+        z.reader = nothing
+        rc = unzClose(uzf)
+    end
+    z.path = nothing
+    inp = z.input
+    if inp !== nothing
+        if z.input_type == ZIP_STREAM
+            if (z.flags & ZIP_CLOSE_STREAM_ON_CLOSE) != 0
+                z.input = nothing
+                Sclose(inp::IOSTREAM)
+            end
+        end
+        z.input = nothing
+    end
+    z.mapped_file = nothing
+    return Int(rc)
+end
+
+# PORT: pl-zip.c release_zipper
+# pl-zip.c 514-528
+# DIVERGES: 29 (`GD->resources.DB` has no twin: no resource database).
+"The `release` hook: close the zipper (pl-zip.c `release_zipper`); never runs (no atom GC)."
+function release_zipper(z::zipper)::Nothing
+    close_zipper(z)
+    return nothing
+end
+
 # PORT: pl-zip.c zip_open_stream_options
 "The options of `zip_open_stream/3` (pl-zip.c)."
 const zip_open_stream_options = (PL_option_t(:close_parent, OPT_BOOL),)
@@ -555,6 +756,22 @@ end
 
 # ── MAPPING (pl-zip.c 1201-1322): a zip file read through a read-only shared mapping ─────────────────────────────────────
 
+# PORT: pl-zip.c zget_time
+# pl-zip.c 859-873
+"The modification time of the entry `info` describes, as a Unix time (pl-zip.c `zget_time`)."
+function zget_time(info::unz_file_info64)::Float64
+    t = info.tmu_date
+    tm = CTm()
+    tm.tm_sec = Int32(t.tm_sec)
+    tm.tm_min = Int32(t.tm_min)
+    tm.tm_hour = Int32(t.tm_hour)
+    tm.tm_mday = Int32(t.tm_mday)
+    tm.tm_mon = Int32(t.tm_mon)
+    tm.tm_year = Int32(Int(t.tm_year) - 1900)
+    tm.tm_isdst = Int32(-1)
+    return Float64(_c_mktime(tm))
+end
+
 # PORT: pl-zip.c mapped_file
 # DIVERGES: the POSIX fields only (header, 7); `end` is a keyword, so `stop`; an immutable value, where upstream's is a malloc'ed
 # struct that `unmap_file` frees.
@@ -680,6 +897,12 @@ function zip_open_archive_mem(
         )
     )
 end
+
+# PORT: pl-zip.c zip_close_archive
+# pl-zip.c 1415-1421
+# DIVERGES: 1b (`free(z)`).
+"Close the archive `z` (pl-zip.c): the minizip result."
+zip_close_archive(z::zipper)::Int = close_zipper(z)
 
 # PORT: pl-zip.c SopenZIP
 # DIVERGES: refused by name: a stream on an archive entry needs a zipper.
