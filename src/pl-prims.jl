@@ -4930,8 +4930,9 @@ end
 # DIVERGES: the local data is the one argument (`PASS_AS_LD(ld)`): the statistics are those of the calling thread. The key's atom
 # is read as its text, a Symbol. The method below is upstream's with a third thread's data (thread_statistics/3).
 "`statistics/2` for the local data `ld`: unify the value of the key `k` with `value` (pl-prims.c)."
-pl_statistics_ld(ld::PL_local_data{T}, k::term_t, value::term_t)::Bool where {T} =
-    pl_statistics_ld(ld, ld, k, value)
+function pl_statistics_ld(ld::PL_local_data{T}, k::term_t, value::term_t)::Bool where {T}
+    return pl_statistics_ld(ld, ld, k, value)
+end
 
 # PORT: pl-prims.c pl_statistics_ld
 # DIVERGES: upstream's `pl_statistics_ld(k, value, ld)` reads the terms through the calling thread's `LD` and the statistics from `ld`
