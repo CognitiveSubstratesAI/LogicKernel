@@ -19,7 +19,7 @@
 #      protocol, never compressed bytes.
 #   2. `z_stream` and `gz_header` are `Libc.calloc`'ed by `z_stream_alloc`/`gz_header_alloc` (the C embeds them in `z_context`, allocated with
 #      `PL_malloc` + `memset`) and released by `z_stream_free`/`gz_header_free` in the close path after `inflateEnd`/`deflateEnd`; there is NO
-#      finalizer (a ccall from the GC thread against an ended stream risks a repeated release). zalloc/zfree/opaque stay NULL: zlib's own allocator. The
+#      finalizer (a ccall from the GC thread against an ended stream risks releasing the record twice). zalloc/zfree/opaque stay NULL: zlib's own allocator. The
 #      records must not move for the life of the stream (zlib keeps `state->strm == strm` and, for `inflateGetHeader`, the header pointer).
 #   3. The `inflateInit`, `inflateInit2`, `deflateInit` and `deflateInit2` macros of zlib.h are the `_` entry points. The version argument is the
 #      library's own `zlibVersion()` string, not the header's `ZLIB_VERSION` (zlib compares only its first character); the size argument is
