@@ -56,7 +56,17 @@ const _TYPES = (
     LK.mutex_blob, LK.message_queue_blob, LK.thread_blob, LK.record_blob, LK.clause_blob,
     LK.trie_blob, LK.zipper_blob, LK.undo_blob, LK.closure_blob
 )
-const _NAMES = ["mutex", "message_queue", "thread", "record", "clause", "trie", "zipper", "undo", "closure"]
+const _NAMES = [
+    "mutex",
+    "message_queue",
+    "thread",
+    "record",
+    "clause",
+    "trie",
+    "zipper",
+    "undo",
+    "closure"
+]
 
 # the names of the registered types of `atoms` that swipl can show, by ascending rank (the standard order of blobs)
 function _sorted_names(atoms, names)
@@ -74,7 +84,7 @@ end
     @test [r.rank for r in regs] == collect(-1:-1:-9)
     # the chain `next` of the types (upstream appends at the tail): the same order
     idx = [_index(atoms, t) for t in _TYPES]
-    @test all(>(0), idx) && issorted(idx; lt=<) && allunique(idx)
+    @test all(>(0), idx) && issorted(idx; lt=(<)) && allunique(idx)
     @test atoms.nontext_rank <= -9               # the counter is at or below the closure type's (the locale and stream types come later)
     # the text types keep their own counter: text 1, reserved_symbol 0
     @test _reg(atoms, LK.text_atom).rank == 1
@@ -90,9 +100,11 @@ end
     @test mq.atom_name == LK.builtin_atom("message_queue")       # message_queue_blob.atom_name = ATOM_message_queue
     @test th.atom_name == LK.builtin_atom("thread")              # thread_blob.atom_name = ATOM_thread
     @test mq.padding == 0 && th.padding == 0 && zp.padding == 0  # a non-text type has no padding
-    @test LK.message_queue_blob.flags == LK.PL_BLOB_UNIQUE && LK.thread_blob.flags == LK.PL_BLOB_UNIQUE   # pl-thread.c:5529-5539, :1651-1661
+    @test LK.message_queue_blob.flags == LK.PL_BLOB_UNIQUE &&
+        LK.thread_blob.flags == LK.PL_BLOB_UNIQUE   # pl-thread.c:5529-5539, :1651-1661
     @test LK.zipper_blob.flags == LK.PL_BLOB_NOCOPY              # pl-zip.c:547
-    @test LK.message_queue_blob.name == "message_queue" && LK.thread_blob.name == "thread" && LK.zipper_blob.name == "zipper"
+    @test LK.message_queue_blob.name == "message_queue" &&
+        LK.thread_blob.name == "thread" && LK.zipper_blob.name == "zipper"
     # the zipper type's name atom: no ATOM_zipper in src/ATOMS, so PL_new_atom made it (a text atom after the built-ins)
     @test LK.indexAtom(zp.atom_name) > 1066
     @test String(copy(LK.atomValue(atoms, zp.atom_name).name)) == "zipper"
@@ -134,8 +146,22 @@ end
     @test sreg.rank < regs[end].rank
     # swipl 10.1.20: msort/2 of a stream, a zipper, a trie, a clause, a record, a thread, a queue and a mutex, then blob/2 of each, answered
     # [stream, zipper, trie, clause, record, thread, message_queue, mutex]
-    @test _sorted_names(atoms, ["stream", "zipper", "trie", "clause", "record", "thread", "message_queue", "mutex"]) ==
-        ["stream", "zipper", "trie", "clause", "record", "thread", "message_queue", "mutex"]
+    @test _sorted_names(
+        atoms,
+        [
+            "stream",
+            "zipper",
+            "trie",
+            "clause",
+            "record",
+            "thread",
+            "message_queue",
+            "mutex"
+        ]
+    ) ==
+        [
+        "stream", "zipper", "trie", "clause", "record", "thread", "message_queue", "mutex"
+    ]
 end
 
 @testset "MUTEX4 r05: a live queue and a live mutex: the queue blob has the type's rank -2 and sorts before the mutex, after a record (pl-thread.c:5543-5548; swipl 10.1.20 `<`)" begin
@@ -152,12 +178,18 @@ end
     @test LK.blob_rank(m.id) == -1
     @test LK.atomValue(atoms, LK.blob_handle(q.id)).type === LK.message_queue_blob
     # the standard order: queue < mutex (swipl: compare(O, Q, M) is `<`), and above the record and clause types
-    _cmpb(a, b) = LK.compareAtomsBlob(LK.blob_rank(a), UInt64(LK.blob_handle(a)), LK.blob_rank(b), UInt64(LK.blob_handle(b)))
+    _cmpb(a, b) = LK.compareAtomsBlob(
+        LK.blob_rank(a),
+        UInt64(LK.blob_handle(a)),
+        LK.blob_rank(b),
+        UInt64(LK.blob_handle(b))
+    )
     @test _cmpb(q.id, m.id) < 0 && _cmpb(m.id, q.id) > 0
     @test qreg.rank > _reg(atoms, LK.record_blob).rank
     @test qreg.rank > _reg(atoms, LK.clause_blob).rank
     # a second queue: the same type, the same rank
     q2 = _anon_queue(gd, ld)
-    @test LK.blob_type(q2.id) === :message_queue && LK.blob_rank(q2.id) == LK.blob_rank(q.id)
+    @test LK.blob_type(q2.id) === :message_queue &&
+        LK.blob_rank(q2.id) == LK.blob_rank(q.id)
     @test length(atoms.types) == n
 end

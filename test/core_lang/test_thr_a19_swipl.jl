@@ -36,7 +36,7 @@ end
 _ref_var(ld)::Int = LK.PL_new_term_ref(ld)
 
 # a term reference holding the list of `xs` with the tail term reference `tail` (a fresh `[]` when none)
-function _ref_list(ld, xs::Vector{Int}; tail::Int = 0)::Int
+function _ref_list(ld, xs::Vector{Int}; tail::Int=0)::Int
     l = LK.PL_new_term_ref(ld)
     if tail == 0
         LK.PL_put_nil(ld, l)
@@ -71,9 +71,16 @@ function _formal(ld)::Union{Nothing, Vector{String}}
     else
         for i in 1:LK.nchildren(f)
             c = LK.child(f, i)
-            push!(out,
-                LK.kind(c) === LK.SYM && !LK.is_blob(c) ? LK.sym_text(c) :
-                LK.kind(c) === LK.GND && lk_value(c) isa Integer ? "int:" * string(lk_value(c)) : "<other>")
+            push!(
+                out,
+                if LK.kind(c) === LK.SYM && !LK.is_blob(c)
+                    LK.sym_text(c)
+                elseif LK.kind(c) === LK.GND && lk_value(c) isa Integer
+                    "int:" * string(lk_value(c))
+                else
+                    "<other>"
+                end
+            )
         end
     end
     LK.PL_clear_exception(ld)
@@ -90,7 +97,8 @@ _alerted(ld) = (ld.alerted & LK.ALERT_SIGNAL) != 0
     s = LK.cgc_stats()
     @test (s.threads, s.local_size, s.dirty_pred_clauses, s.erased_skipped) == (0, 0, 0, 0)
     s2 = LK.cgc_stats(1, 2, 3, 4)
-    @test (s2.threads, s2.local_size, s2.dirty_pred_clauses, s2.erased_skipped) == (1, 2, 3, 4)
+    @test (s2.threads, s2.local_size, s2.dirty_pred_clauses, s2.erased_skipped) ==
+        (1, 2, 3, 4)
     s2.local_size += 5
     @test s2.local_size == 7 && s.local_size == 0
 end
@@ -224,7 +232,8 @@ end
     s.dirty_pred_clauses = 11
     s.erased_skipped = 13
     @test LK.cgc_thread_stats(ld, s) === true
-    @test (s.threads, s.local_size, s.dirty_pred_clauses, s.erased_skipped) == (4, 128, 11, 13)
+    @test (s.threads, s.local_size, s.dirty_pred_clauses, s.erased_skipped) ==
+        (4, 128, 11, 13)
     # the sizes are read, not cached
     i4.thread_data = ld
     s = LK.cgc_stats()
@@ -287,11 +296,11 @@ end
     # not a list: type_error(list, foo), also as the tail; an unbound list or tail is an instantiation error
     @test LK.get_cpuset(ld, _ref_atom(ld, :foo)) === nothing
     @test _formal(ld) == ["type_error", "list", "foo"]
-    @test LK.get_cpuset(ld, _ref_list(ld, [0]; tail = _ref_atom(ld, :foo))) === nothing
+    @test LK.get_cpuset(ld, _ref_list(ld, [0]; tail=_ref_atom(ld, :foo))) === nothing
     @test _formal(ld) == ["type_error", "list", "foo"]
     @test LK.get_cpuset(ld, _ref_var(ld)) === nothing
     @test _formal(ld) == ["instantiation_error"]
-    @test LK.get_cpuset(ld, _ref_list(ld, [0]; tail = _ref_var(ld))) === nothing
+    @test LK.get_cpuset(ld, _ref_list(ld, [0]; tail=_ref_var(ld))) === nothing
     @test _formal(ld) == ["instantiation_error"]
     # the empty list: domain_error(cpu_affinity, [])
     @test LK.get_cpuset(ld, _ref_list(ld, Int[])) === nothing

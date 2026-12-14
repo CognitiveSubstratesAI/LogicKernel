@@ -193,12 +193,8 @@ MUTANTS = [
 '''),
     dict(id="TL-M23 `$get_predicate_attribute` number_of_rules reads the shared definition (KILL tl30)",
          file=PR, targets=TL + NTH + OTHER,
-         old='''        def = getProcDefinition(gd, ld, proc)
-        def.impl_clauses.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 && return FFALSE
-''',
-         new='''        def = proc.definition
-        def.impl_clauses.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 && return FFALSE
-'''),
+         old="        def = getProcDefinition(gd, ld, proc)\n        def.impl_clauses.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 &&\n            return FFALSE\n        ",
+         new="        def = proc.definition\n        def.impl_clauses.number_of_clauses == 0 && (def.flags & P_DYNAMIC) == 0 &&\n            return FFALSE\n        "),
     dict(id="TL-M24 `$get_predicate_attribute` size reads the shared definition (KILL tl31)",
          file=PR, targets=TL + NTH + OTHER,
          old='''        def = getProcDefinition(gd, ld, proc)

@@ -167,7 +167,8 @@ end
     @test !LK.pl_atom_bucket_in_use(gd, UInt64(12))
     i4 = LK.alloc_thread(gd)
     i4.access_atom_bucket = UInt64(12)
-    @test LK.pl_atom_bucket_in_use(gd, UInt64(12)) && LK.pl_atom_bucket_in_use(gd, UInt64(11))
+    @test LK.pl_atom_bucket_in_use(gd, UInt64(12)) &&
+        LK.pl_atom_bucket_in_use(gd, UInt64(11))
     LK.free_thread_info(gd, i4)
     @test !LK.pl_atom_bucket_in_use(gd, UInt64(12))
     gd.thread.infos[1].access_atom_bucket = UInt64(13)

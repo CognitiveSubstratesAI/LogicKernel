@@ -51,8 +51,8 @@ MUTANTS = [
     dict(
         id='T9-M5 the join refusal names another operation (KILL b5, b6, T9 r02)',
         file=T,
-        old='ERR_PERMISSION, mk_sym(T, :join), mk_sym(T, :thread), A1\n',
-        new='ERR_PERMISSION, mk_sym(T, :detach), mk_sym(T, :thread), A1\n',
+        old="ERR_PERMISSION, mk_sym(T, :join), mk_sym(T, :thread),\n            A1\n        ",
+        new="ERR_PERMISSION, mk_sym(T, :detach), mk_sym(T, :thread),\n            A1\n        ",
     ),
     dict(
         id='T9-M6 the join names another predicate in the context of its refusals (KILL b5, b6)',

@@ -147,9 +147,11 @@ end
     @test LK.recursiveMutexUnlock(g, s -> push!(seen, s)) == -1   # result = -1
     @test length(seen) == 2
     # Sdprintf("unlocking unowned mutex %p,not done!!\n", m) -- the pointer is the mutex's objectid in hex
-    @test seen[1] == "unlocking unowned mutex $(string(objectid(g), base = 16)),not done!!\n"
+    @test seen[1] ==
+        "unlocking unowned mutex $(string(objectid(g), base = 16)),not done!!\n"
     # Sdprintf("\tlocking thread was %u , unlocking is %u\n", m->owner, self)
-    @test seen[2] == "\tlocking thread was $(objectid(t)) , unlocking is $(objectid(current_task()))\n"
+    @test seen[2] ==
+        "\tlocking thread was $(objectid(t)) , unlocking is $(objectid(current_task()))\n"
     # nothing changed
     @test g.owner === t
     @test g.count == 1
@@ -225,10 +227,12 @@ end
     @test ld.messages[end][2] == _sym(Symbol("get_message: 0, unified: 0, skipped: 0\n"))
     LK.msg_statistics(ld, 9223372036854775807, 10, 456)
     @test length(ld.messages) == before + 3
-    @test ld.messages[end][2] == _sym(Symbol("get_message: 9223372036854775807, unified: 10, skipped: 456\n"))
+    @test ld.messages[end][2] ==
+        _sym(Symbol("get_message: 9223372036854775807, unified: 10, skipped: 456\n"))
     # an unsigned counter is printed in decimal
     LK.msg_statistics(ld, UInt64(7), UInt64(8), UInt64(9))
     @test ld.messages[end][2] == _sym(Symbol("get_message: 7, unified: 8, skipped: 9\n"))
     # the earlier messages stay
-    @test ld.messages[before + 1][2] == _sym(Symbol("get_message: 3, unified: 2, skipped: 1\n"))
+    @test ld.messages[before + 1][2] ==
+        _sym(Symbol("get_message: 3, unified: 2, skipped: 1\n"))
 end

@@ -46,7 +46,11 @@ function _anon_hex(ld)
     return m
 end
 
-_memstream() = (bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing); sizep = Ref(0); (LK.Sopenmem(bufp, sizep, "w"), bufp, sizep))
+_memstream() = (
+    bufp=Ref{Union{Nothing, Vector{UInt8}}}(nothing);
+    sizep=Ref(0);
+    (LK.Sopenmem(bufp, sizep, "w"), bufp, sizep)
+)
 _memtext(bufp, sizep)::String = sizep[] == 0 ? "" : String(bufp[][1:sizep[]])
 
 # the text PL_write_term writes for `t`
@@ -79,7 +83,8 @@ _hex(n::Int) = "0x" * string(n; base=16)
     @test fieldnames(LK.PL_blob_t) == (:flags, :name, :release, :write, :save, :load)
     t = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "mutex1_probe")
     @test t.flags == LK.PL_BLOB_UNIQUE && t.name == "mutex1_probe"
-    @test t.release === nothing && t.write === nothing && t.save === nothing && t.load === nothing
+    @test t.release === nothing && t.write === nothing && t.save === nothing &&
+        t.load === nothing
     # the C initialiser: PL_BLOB_UNIQUE only (not text, not no-copy), name "mutex", release/write/save/load set, compare/acquire/write_ex NULL
     b = LK.mutex_blob
     @test b.flags == LK.PL_BLOB_UNIQUE
@@ -176,11 +181,13 @@ end
     @test _wr(gd, ld, _rf("f", bt)) == "f(" * dflt * ")"
     # a type with a hook of another kind than the mutex's is not given to write_mutexref: the default branch
     other = LK.PL_blob_t(
-        LK.PL_BLOB_UNIQUE, "mutex1_other", nothing, (ld, out, aref, flags) -> true, nothing, nothing
+        LK.PL_BLOB_UNIQUE, "mutex1_other", nothing, (ld, out, aref, flags) -> true, nothing,
+        nothing
     )
     w2, _ = LK.lookupBlob(gd.atoms, payload, length(payload), other)
     bt2 = LK._blob_term!(gd.atoms, gd.atom_symbols, _R, w2)
-    @test _wr(gd, ld, bt2) == "<mutex1_other>(0x" * string(LK.blob_handle(bt2); base=16) * ")"
+    @test _wr(gd, ld, bt2) ==
+        "<mutex1_other>(0x" * string(LK.blob_handle(bt2); base=16) * ")"
 end
 
 @testset "MUTEX1 r05: release_mutexref on an unowned mutex: the table entry goes, the record is freed, the system lock is marked destroyed, true (pl-mutex.c:70-101)" begin
@@ -237,7 +244,9 @@ end
     @test length(msgs) == n0 + 1
     sev, txt = msgs[end]
     @test sev === :error
-    @test txt == "WARNING: <mutex>(" * _hex(m.serial) * ") garbage collected while owned by thread " * string(me) * "\n"
+    @test txt ==
+        "WARNING: <mutex>(" * _hex(m.serial) *
+          ") garbage collected while owned by thread " * string(me) * "\n"
     @test !m.mutex.locked                                          # pthread_mutex_unlock
     @test !_intable(ts, m) && ts.mutex_refs[m.serial] === nothing && !m.initialized
 end
@@ -257,7 +266,8 @@ end
     @test length(msgs) == n0 + 1
     @test msgs[end][1] === :error
     @test msgs[end][2] ==
-          "WARNING: <mutex>(" * _hex(m.serial) * ") garbage collected while owned by thread " * string(me + 98) * "\n"
+        "WARNING: <mutex>(" * _hex(m.serial) *
+          ") garbage collected while owned by thread " * string(me + 98) * "\n"
     @test m.mutex.locked                                           # NOT unlocked: not the owner
     @test ts.mutex_refs[m.serial] === m                            # not freed
     @test m.initialized                                            # not destroyed
@@ -286,7 +296,8 @@ end
     LK.Sflush(LK.Suser_error(ld))
     LK.Sclose(fd)
     @test rc === false
-    @test String(take!(err)) == "ERROR: Cannot save reference to <mutex>(" * _hex(m.serial) * ")\n"
+    @test String(take!(err)) ==
+        "ERROR: Cannot save reference to <mutex>(" * _hex(m.serial) * ")\n"
 end
 
 @testset "MUTEX1 r10: load_mutexref answers the text atom `<saved-mutex-ref>` (pl-mutex.c:113-118, PL_new_atom)" begin
