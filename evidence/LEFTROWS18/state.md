@@ -25,7 +25,7 @@ NOT YET WRITTEN: test/core_lang/test_leftrows18.jl, tools/mutants/LEFTROWS18.py 
   argtype strings, `PL_put_clref`, `stepPC`, `registers.pc` of the parent query, `LD->slow_unify`): DESIGN (DBG1, debugger code; no instruction decoder on the Julia side). `unify_gl`, `protect_var`: NOT APPLICABLE
   (a slot is never a local variable, CLAMISC1 ruling, pl-fli.jl:127), only put_vm_call/put_call_goal call them.
 - `debug_yield`: DESIGN/STRUCT (needs `LD->trace.yield.port`, `qf->yield.wstate/term`, `YIELD_TERM_DEBUG`, `PL_S_YIELD_DEBUG`; yield is a thread-resumable feature DBG1/YIELD owner).
-- `grow_trail_ptr`: NO COUNTERPART (the trail is a Vector: `push!` grows it; `ensureGlobalSpace(0, ALLOW_GC)` then `tTop++`), MEMORY divergence; record only.
+- `grow_trail_ptr`: no Julia twin (the trail is a Vector: `push!` grows it; `ensureGlobalSpace(0, ALLOW_GC)` then `tTop++`), MEMORY divergence; record only.
 - `DbgPrintInstruction`: DEBUG-ONLY (`#ifdef O_DEBUG`, MSG_VMI). `FOREACH_VMH`: a macro, no function (the VMH table).
 ### pl-trace.c (20 rows) -- C read only for PL_put_choice, valid_choice, clear_skip, PL_get_trace_context, exitFromDebugger, canUnifyTermWithGoal (first lines), alternatives (declaration only)
 - BENIGN, TO PORT in piece 2 (src/pl-trace.jl, pool records): `PL_put_choice(ld, t, ch)` (copy of PL_unify_choice at pl-trace.jl:~47 with PL_put_intptr/PL_put_atom `none`);
@@ -47,7 +47,7 @@ NOT YET WRITTEN: test/core_lang/test_leftrows18.jl, tools/mutants/LEFTROWS18.py 
   `get_mpq_from_code` (read limbs from VM code: no `Code` limb layout for bignums on the Julia side: DESIGN/STRUCT), `isascii` (a fallback `#define` under a platform `#if`: PLATFORM, not applicable). The C of those three was NOT read.
 ### pl-init.c (13 rows): all CLAIMED by LEFTROWS10 (state.md:30-34: platform/exit/signals, "class C")
 - abort_sig, cleanupPaths, fatalNoResources, findHome, findHomeFromFramework, initDefaults, initPaths, printCrashContext, searchHome, set_cleanup_timeout, setupGNUEmacsInferiorMode, vfatalError, vsysError:
-  platform (Windows/macOS), OS (exit, cancel, setitimer), debug output. `vfatalError` has a DIVERGES at pl-init.jl:1035. Not re-read.
+  platform (Windows/macOS), OS (exit, the SIGABRT call, setitimer), debug output. `vfatalError` has a DIVERGES at pl-init.jl:1035. Not re-read.
 ### pl-fli.c (12 rows): all CLAIMED by LEFTROWS8 (state.md:40-41, 114, 122, 131-134) or already ported
 - ALREADY: PL_free_term_ref, PL_new_nil_ref, in_foreign_frame, resolveModule (markers pl-fli.jl:2697-2740). Documented absent: bArgVar, globalizeTermRef (no local variables, pl-fli.jl:127),
   linkVal, linkValG, linkValNoG (`_slot_link_loc!`, `_cell_link!`), in_foreign_argv, in_query_arguments (O_VALIDATE_API gate, owner FLI1), input_on_stream (poll/select on an fd; only PL_dispatch calls it).
@@ -90,7 +90,7 @@ WFG_CHOICE 0x8000, FUNCTOR_redo1/cut_call1/cut_exit1/exception1/frame4 (`builtin
 PC nothing/pc 0, predicate foreign, or frame.clause nothing). Block sits before `# PORT: pl-trace.c initTracer`, PL_put_choice after PL_unify_choice.
 DECISIONS for the other pl-trace.c rows (C read at 18168e62):
 - canUnifyTermWithGoal, keep_searching: STRUCT-MISSING (`LD->trace.find`, `find_data`, no `ld.trace`); would need a struct change. frameAtLevel, saveGoal:
-  need PL_get_context/PL_step_context (pl-backtrace/pl-trace.c:~1700, not ported) and Sdout/`PL_record_az`; listGoal: `$prolog_list_goal` call with Scurout rebound to Sdout. DBG1.
+  need PL_get_context/PL_step_context (pl-backtrace/pl-trace.c:~1700, no code yet) and Sdout/`PL_record_az`; listGoal: `$prolog_list_goal` call with Scurout rebound to Sdout. DBG1.
 - alternatives, writeFrameGoal: tracer UI (Suser_error rebinding, `printMessage(debug,..)`, `debugger_write_options`, `pl_write_term3`, saveWakeup/gc_status): DBG1.
 - PL_get_trace_context: STRUCT-MISSING (`LD->trace.yield.port`, `LD->query->registers.pc`). process_trace_action: STRUCT-MISSING (`debugstatus.retryFrame`,
   PL_TRACE_ACTION_*, PL_warning). traceInterception (calls prolog_trace_interception/4 in user, PL_open_query + put_frame_port), traceAction (reads user input), tracePort: DBG1.
@@ -146,7 +146,7 @@ Also still open: manifest rows done for the five pl-trace functions; `warm.sh in
 - `get_mpz_from_code(pc, mpz)` / `get_mpq_from_code(pc, mpq)`: `pc = code_get_indirect(pc, &m, &data); get_mpz_from_stack(data, mpz); return pc`. Callers: pl-vmi.c:3879/3895
   (A_MPZ/A_MPQ), pl-qlf.c:3077/3089 (loading a .qlf). SKIPPED, STRUCT/DESIGN: the kernel's code holds no limbs: an `H_MPZ/H_MPQ/A_MPZ/A_MPQ/B_MPZ` operand is an index into
   `Code.literals` (pl-comp.jl:1362-1368), so there is no indirect block for `code_get_indirect` to skip and the number is read as `literals[op]` at the VMI. A port would be a
-  function with no counterpart for its one job (skipping the block); .qlf is not read by the kernel. Same reason as LEFTROWS4's get_mpz_from_stack / get_mpq_from_stack.
+  function with no twin for its one job (skipping the block); .qlf is not read by the kernel. Same reason as LEFTROWS4's get_mpz_from_stack / get_mpq_from_stack.
 - `isascii(int c)`: under `#ifdef __WINDOWS__` only ("missing from gmp.lib"), `c >= 0 && c < 128`. SKIPPED, PLATFORM (Julia has `isascii`).
 - This closes the class C rows of pl-gmp.c: none remain open.
 

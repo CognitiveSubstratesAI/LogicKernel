@@ -135,7 +135,7 @@ DIVERGES naming the callbacks; (this block: next commit).
    compileClause and the walker intern in the same table (`gd.atoms`).
 4. Gate order still to run: fmt, check (incl. Pkg.test-way), the new file on all 3 term types (LOGICKERNEL_TERM=reference|alt|alt_interned),
    test_type_discipline, `tools/pkgtest_way.sh test/compile/test_foratoms.jl`, JET on the 2 manifest rows (they exist since 598908d27), push
-   mutants/COMPGAP1 at the WIP SHA, branch-gate, term-scan grep (diff scanned: no match), push gate/compgap1 and mutants/COMPGAP1 at the SAME SHA.
+   mutants/COMPGAP1 at the WIP SHA, branch-gate, D-0164-term grep (diff scanned: no match), push gate/compgap1 and mutants/COMPGAP1 at the SAME SHA.
 
 ### The Julia step needed (COMPGAP3, one agent, needs a daemon slot; lanes.conf is the dispatcher's)
 `tools/warm.sh fmt`, then `check`; run test/compile/test_foratoms.jl on the three term types and fix what the first load shows (item 1); then the gate

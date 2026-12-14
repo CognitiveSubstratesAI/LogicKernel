@@ -409,7 +409,7 @@ function _xr_operands(cl)::Int
 end
 
 # every answer of `'$xr_member'(Clause, X)` as text, in the order given, through the redo idiom of test_thr_t7_class_a_swipl.jl
-# (`limit` answers at most: a resume that does not advance cannot hang the test)
+# (`limit` answers at most: a resume that does not advance cannot run forever in the test)
 function _xr_all(gd, ld, cl; limit::Int=64)::Vector{String}
     out = String[]
     ctx = LK.foreign_context{_P}(LK.FRG_FIRST_CALL, UInt(0), nothing)

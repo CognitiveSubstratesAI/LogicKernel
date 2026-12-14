@@ -42,4 +42,4 @@ Next agent: `git commit` them first (message below), then continue with the piec
 - Mutants: `tools/mutants/WAM2.py`, model `tools/mutants/THREAD-EXIT.py` (dict(id, file, targets, old, new), each `old` exactly once). TARGETS: every test file that runs the mutated code (D-0238): `test_wam2_swipl.jl` plus `test_halt_swipl.jl`/`test_thread_exit_swipl.jl` for anything touching `handles_unwind`.
 - Cost rows: `core_lang/test_wam2_swipl.jl 3.0` in `test/pkgtest_costs.tsv` and `test/unit_costs.tsv` (sorted position; flag the guess in the commit message).
 
-## Gate steps left (a later Julia step): `tools/warm.sh fmt`, `check`, the new test file on all three term types, `test/test_type_discipline.jl`, `tools/pkgtest_way.sh test/core_lang/test_wam2_swipl.jl`, the mutants push, term-scan grep.
+## Gate steps left (a later Julia step): `tools/warm.sh fmt`, `check`, the new test file on all three term types, `test/test_type_discipline.jl`, `tools/pkgtest_way.sh test/core_lang/test_wam2_swipl.jl`, the mutants push, D-0164-term grep.

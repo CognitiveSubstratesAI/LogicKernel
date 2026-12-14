@@ -39,7 +39,7 @@
 # answers `CMP_UNDECIDED`.
 #
 # The `incomparable` flag's `error` value is ported (CHEAPROWS4: `compare_std_cells`, `compareStandard_cells`,
-# `compareStandardOrder_cells`, `raiseIncomparable_cells`, `CMP_ERROR`); NOT PORTED, deliberately: the
+# `compareStandardOrder_cells`, `raiseIncomparable_cells`, `CMP_ERROR`); no code yet, deliberately: the
 # stack-overflow retry loops. (An attributed variable orders as a variable — `compare_primitives`, AV3, row av18; unification binds it and wakes its hooks — AV3/AV4.)
 
 # ── results and modes (pl-incl.h `cmp_t`/`cmpex_t`, pl-prims.c `cmp_mode`) ───────────────────────

@@ -9,9 +9,9 @@ PLAN; the rows are in `evidence/VMIPLAN1/test_vmiplan1_swipl.jl.draft` (not run,
 
 | class | entries | state |
 |---|---|---|
-| VMI executed by the run loop (`VMI_RUN`, src/pl-wam.jl ~2668) | 223 | ported; 38 inner "NOT PORTED" sites in 28 labels (section 2) |
+| VMI executed by the run loop (`VMI_RUN`, src/pl-wam.jl ~2668) | 223 | ported; 38 inner "no code yet" sites in 28 labels (section 2) |
 | VMI not executed | 10 | `D_BREAK`, `I_NOP`, `B_THROW`, `S_THREAD_LOCAL`, six `*W` |
-| VMH with a label in `PL_next_solution_guarded` | 40 | ported (a few with inner NOT PORTED sites) |
+| VMH with a label in `PL_next_solution_guarded` | 40 | ported (a few with inner no code yet sites) |
 | VMH without a label | 16 | `retry`, `bvar_globalise`, `debug_eq_vv`, `debug_neq_vv`, `debug_pred1`, `i_exit_alerted`, `exit_profile`, `foreign_resume`, `b_throw_unwind_debug`, `debug_call_continue`, `debug_exit_continue`, `debug_unify_continue`, `debug_redo_continue`, `debug_cut_call_continue`, `debug_cut_exit_continue`, `debug_resume` |
 
 26 whole entries are open, plus the inner sites. The open ones split into: the `vmi_builtin=false` family (observable through
@@ -26,13 +26,13 @@ macro-based (`VMI(NAME, flags, argc, (types))` / `VMH(name, argc, (types), (args
 (`    # PORT: pl-vmi.c NAME` inside the run loop). A 0 here is the vocabulary missing, not "done".
 
 So the list was built by hand and mechanically (the table is `evidence/VMIPLAN1/vmi_table.tsv`, 289 rows: name, kind, C line, C length,
-Julia twin, declaration, status, inner NOT PORTED sites):
+Julia twin, declaration, status, inner no code yet sites):
 
 1. the 289 `^(VMI|VMH)\(` entries of the pin's `pl-vmi.c` (copy kept in `~/backups/lk-reports/gapscan/pl-vmi.c`; the `~/dev-zone/swipl-devel`
    checkout is NEWER than the pin (cf6960c2, 7405 lines), so its line numbers differ: all C lines in this file are the pin's);
 2. a VMI is RUN when its name is in the `VMI_RUN` tuple (223 names); the dispatcher raises `NotPortedError` for everything else;
    a VMH is a LABEL when `@label name` exists in `src/pl-wam.jl` 3265-7609, OPEN otherwise;
-3. the inner sites are the `NOT PORTED` words in comments of the labels (38 lines, listed in section 2).
+3. the inner sites are the `no code yet` words in comments of the labels (38 lines, listed in section 2).
 
 **Julia twin.** The VM is a dispatcher: `src/pl-vmi.jl` declares each opcode (`code(n)`, `_CODE_TABLE` row, operand kinds) and the
 run loop `PL_next_solution_guarded` (src/pl-wam.jl 3265-7609) has one `@label` per VMI/VMH with a `# PORT: pl-vmi.c NAME` marker;
@@ -60,7 +60,7 @@ one label here; their twin cell is "-" but status RUN).
 | `S_THREAD_LOCAL` | 3499 (10) | per-thread clause list supervisor | none; THR-TL1 (11 refs in the dedup) |
 | `H_SMALLINTW`, `B_SMALLINTW`, `L_SMALLINTW`, `A_INTEGERW`, `T_TRY_SMALLINTW`, `T_SMALLINTW` | 487, 962, 2537, 3818, 6622, 6628 | the `CODES_PER_WORD==2` forms | `assert(0)` upstream on 64-bit; never emitted: marker only |
 
-### 1.2 The inner NOT PORTED sites (pl-wam.jl line: what is missing)
+### 1.2 The inner no code yet sites (pl-wam.jl line: what is missing)
 
 3835 `isVar`/`bvar_globalise` (B_VAR cont) . 4030 B_UNIFY_VV `CHECK_WAKEUP` (the comment is STALE: line 4047 does it). 4141 B_EQ_VV and
 4154 B_EQ_VC `vmi_builtin=false` . 4269/4278 I_YIELD (TH1: raises NotPortedError) . 4798 I_SSU_COMMIT debugger port . 4823
@@ -224,7 +224,7 @@ pieces A-C. The only hits besides HEAD's comments:
 * `D_BREAK`: wip/dbg1-break (src/pl-comp.jl `setBreak`, pl-global.jl `comp_breakpoints`) — piece F's prerequisite;
 * `S_THREAD_LOCAL`: 11 THR-TL1 refs (thread-local supervisor) — piece G;
 * `i_exit_alerted`: 33 refs, COV1 on wip/ar1-pin — piece E;
-* `debug_eq_vv`, `debug_pred1`, `exit_profile`: only the same "NOT PORTED" comments in every ref (their line numbers differ per ref).
+* `debug_eq_vv`, `debug_pred1`, `exit_profile`: only the same "no code yet" comments in every ref (their line numbers differ per ref).
 `B_THROW`, `I_NOP`: pl-vmi.jl:142-144 (the declaration), pl-comp.jl (stepPC skips I_NOP), pl-gcdriver.jl:231 (a comment naming B_THROW's caller).
 
 ## 6. Notes
