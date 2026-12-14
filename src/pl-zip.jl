@@ -29,7 +29,7 @@
 # `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zset_time`, `zget_time` (842-875), the mapping
 # `map_file`, `unmap_file` (1207-1322) and `zip_close_archive` (1414-1421), `zipper_file` (1467-1471),
 # `initZip` (1478-1482): none is
-# called before a zipper exists. Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); `load_zipper`, `save_zipper`
+# called before a zipper exists, except `initZip` (1478-1482), which is `initZip!` below (MUTEX4). Of those, `Sseek_zip_entry` (a seek that is ESPIPE) is ported (below); `load_zipper`, `save_zipper`
 # (the blob's PL_save/PL_load hooks: no saved states), `unmap_file` (munmap) stay out. The queue's `zip_file_info_` and `zip_close_` are the
 # predicate names of `zip_file_info` and `zip_close` (`pl_zip_file_info3_va`, `pl_zip_close2_va`).
 #
@@ -66,6 +66,22 @@ const RC_RDWR = RC_RDONLY | RC_WRONLY
 # DIVERGES: an empty struct that nothing constructs (see the file header, 1).
 "A zipper (pl-zip.h `struct zipper`): the zip archive a `<zipper>(Address)` blob names. No value exists."
 struct zipper end
+
+# PORT: pl-zip.c zipper_blob
+# (pl-zip.c:545-555 at the pin: PL_BLOB_NOCOPY, name "zipper"; the release, write, acquire, save and load hooks are not slots of `PL_blob_t`)
+# DIVERGES: only the type exists here (no zipper blob is ever made, see the file header, 1); it has no user but `initZip!`.
+"The blob type of a zipper (pl-zip.c `zipper_blob`): not copied, non-text, named `zipper`."
+const zipper_blob = PL_blob_t(PL_BLOB_NOCOPY, "zipper")
+
+# PORT: pl-zip.c initZip
+# (pl-zip.c:1478-1482 at the pin; called by pl-setup.c:150, after `initTries`, before `initUndo`)
+# DIVERGES: the database's atom table is the argument. Upstream's `zipper_blob.atom_name` is not set before the registration and `ATOM_zipper`
+# does not exist (src/ATOMS), so `PL_register_blob_type` makes the atom `zipper` (`PL_new_atom(type->name)`): here the same, `lookupAtom`.
+"Register the zipper blob type in `atoms` (pl-zip.c `initZip`)."
+function initZip!(atoms::atoms_t)::Nothing
+    PL_register_blob_type(atoms, zipper_blob)
+    return nothing
+end
 
 # PORT: pl-zip.c rc_strerror
 "The text of the resource error `eno`: upstream knows one (pl-zip.c)."

@@ -6802,6 +6802,9 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # MUTEX1 (src/SWI-Prolog.jl, src/pl-mutex.jl): the blob type without hooks, the registration of the mutex type, the text of `%p`
     (LK.PL_blob_t, Tuple{UInt32, String}, false),
     (LK.initMutexRef, Tuple{LK.atoms_t}, false),
+    # MUTEX4 (src/pl-thread.jl, src/pl-zip.jl): the registrations of the message_queue, thread and zipper blob types
+    (LK.initMessageQueues, Tuple{LK.atoms_t}, false),
+    (LK.initZip!, Tuple{LK.atoms_t}, false),
     (LK._mutexref_ptr, Tuple{Int64}, false),
     (LK.Sopen_string, Tuple{Vector{UInt8}, Int64, String}, false),
     (
