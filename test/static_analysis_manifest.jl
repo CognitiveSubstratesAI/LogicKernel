@@ -293,7 +293,6 @@ _manifest_per_type(T) = (
     (LK.PL_factorize_term, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
     (LK.PL_var_occurs_in, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK.TrailAssignment!, Tuple{LK.PL_local_data{T}, Int}, false),
-    (LK.grow_trail_ptr, Tuple{LK.PL_local_data{T}, Int}, false),    # WAM1 (pl-wam.c)
     # the walks on cells (L1d step 5): the visited stack, the side vector and the term references may
     # grow; the boundary allocates
     (LK.ph_visited_cells, Tuple{LK.PL_local_data{T}, Int, Bool}, true),
