@@ -1,0 +1,29 @@
+# THREAD4 handoff (PARTIAL: stopped at the context cap; step A and ruling (1) done, B-F owed)
+
+Worktree /home/shivaji1012/code/lk-lane-s02, branch wip/s02-thread. Start 84fb557ec (THREAD3 handoff). Tools: evidence/THREAD2/tools (scratch copy in
+/tmp/claude-1000/s/999818198650/scratchpad/keep/THREAD2/tools: drv.py, cont.py, res.py `FILE h|t|b ...`, mutcheck.py = the plan check of step D).
+Hooks seen: a commit and an edit never share a Bash call (write the message file with the Write tool); the commit hook refuses untracked files; use the Write tool for message files.
+
+## Done (commits in order, after 84fb557ec)
+- fa00dfe69 T14DIAG test edits (1c03605d8 8f8338626, the task read from info.task) and owned_methods sort key (c1e1d2d40).
+- b4e5f95e6 b2d53f601 (T17 manifest rows, Blue form), a91053a4a (idg_sets thread rows with a deadline), b4c6aa68b (mutex_unlock_all typed on T; manifest rows for _mpenc/_mpdec and MutexFreeHook{_M1..3}, which the T12 pick lacked; the rest of b4c6aa68b was in).
+- 01f58a6c6 5d2ef1d0b (thread_signal/wait/update meta specs, sys_mutex_timedlock single exit, check_ssu(gd, ld, r), with_mutex pin row, _dirty_registration walks def.local_, three thread-local rows in _BI_KERNEL_COLUMNS).
+- 7a9dc2a47 (type-discipline allowlist: the stack's thread_dcell.ld and thread_state.main_messages named; test_type_discipline expects 4 keys; evidence/THR-ABS1 not taken).
+- c74ce47b5 manifest: `_mutexref_bytes` row, DISPATCH_EXEMPT row of MutexFreeHook{_M2}; debug_thread_class docstring escapes its dollar (f4fe5cd88 form).
+- 35a5f9292 718029547 source/test parts (T12 comment block moved above thread_state, MutexFreeHook call method plain comment, pl-wam.h UPSTREAM header, t14 comment); docs of that commit NOT taken.
+- 6ea09c015 docs/r2_owners.tsv: stale reconsult refusal row dropped (main's regenerated files otherwise, regeneration owed).
+- 3f8072b3b ruling (1): PL_predicates_from_thread lists is_thread, set_thread, thread_setconcurrency, thread_affinity, $thread_sigwait, $debug_thread_class, debug_reset_from_class,
+  $thread_local_clause_count, $thread_local_predicate_size (9 names, PL_FA_VARARGS); the two thread-local NotPortedError stubs replaced by the lane's bodies (5203a4b04: getProcDefinitionForThread + sizeof_predicate);
+  "Not in PL_predicates_from_thread" comments of those names removed. Other A25 names (thread_property/2, $gc_clear, $gc_stop, ...) stay unregistered.
+- Last commit (this handoff): test/core_lang/test_thr_rest1_class_a_swipl.jl = the lane's e9488b8fc file, r08 (thread_affinity: lane pin is a refusal, branch's function sets the mask) removed, info.tid::Task -> info.task::Task; NOT run, term-generic;
+  r02/r04/r05/r07/r09 pins are the lane's against thra3's function bodies: the first run decides. Also tools/mutants/THR-REST1.py = e9488b8fc as taken, 50 rows, NOT re-fit (its rows name the lane's bodies; run mutcheck).
+- Not taken (decided): 6b1d91bf7 (Blue format of 25 files: `warm.sh fmt` at gating instead), d8534a4a7 (the b4c6aa68b form is in), 346b206b2/8f011a534/1cefc24de (docs), 718029547's docs and its second unify_thread_status.
+
+## OWED to the next agent (steps B-F of the brief, nothing done yet)
+B. Mutex lanes: MUTEX1 1fb6ec62e f64bfec61 7279d4e7e 6b9f2b017 7aeab913d, MUTEX3 bc18644c4 4d869b641 e4847e460, MUTEX4 0b93bf6f5 a9414646c f51c44523 69c537e78 fbcf96487 525972437 (initMutexRef at the C position, MUTEX4's rank move: message_queue -2, thread -3, record -4, clause -5, trie -6, zipper -7, undo -8, closure -9; atom `zipper` shifts later atom indices: LIST the atom-count constants of test/db/test_boot_image_swipl.jl in this file, do not guess; _BI_KERNEL_MISSING_FOREIGN stays main's). T12/T13 are in already; MUTEX1/3/4 contain the same T12/T13 patches: skip duplicates (`newdefs.py`, `defdup.py`).
+C. th1-clean (74f44b05d): list its `# PORT:` names (`git show 74f44b05d | grep '^+# PORT:'`), add by hand on main's model only if small and standalone; else list as owed.
+D. `python3 -I tools/mutate_ci.py plan tools/mutants/<F>.py` exit 0 for THR-T12..T15, T18, THR-REST1 (50 rows, re-fit onto thra3's bodies for the 7 names thra3 defines; rows on the two thread-local bodies and thread_statistics fit as taken), the 17 files of THREAD2, MUTEX*. The 45 rows of evidence/THREAD2/mutcheck_wip.txt (THR-A17 M1-M4, A18 M8 M61, A20 M45 M47 M49 M50, A3 M64, A7 M55-M58, A9 M1-M11/M41.., T9 M8 M10, THRA26 M150): re-fit or delete with a reason. <=256 rows, unique ids, new != old, old once. Report row totals per file. REST1 TARGETS name test_bootpred3_swipl.jl, test_boot_clauses_swipl.jl, test_boot_image_swipl.jl, test_event_threads_off_swipl.jl, test_thr_t8_*: all exist.
+E. Checks (scripts): marker count vs 259 (THREAD2: 231), `# PORT:` directly followed by its definition, no double definitions in src/, no double manifest row, struct fields added -> evidence/THREAD4/struct_fields_added.txt (this step added none; THREAD3's list: thread_state.mutex_table, mutex_refs, Definition.local_, PL_local_data.thread_local_definitions, T14 structs), term scan of added lines and messages (banned wording list of the brief; `\bhang` over added lines), D-1447 (j): git grep lock_children and idg_set_ callers, ONE xos_access_state in pl-uxnt.jl, add/add of pl-bf.jl/pl-main.jl/pl-rsort.jl keep both sides. NotPortedError line counts to report.
+F. Handoff update + gate list: fmt; check incl. Pkg.test-way run; each new test on all three term types (test_thr_t12..t15, t18?, thr_rest1, plus THREAD2's list); test_type_discipline.jl; tools/pkgtest_way.sh one file at a time; mutants push; gate push.
+Regeneration owed at gating: docs/port_inventory.md, docs/architecture.md blocks, test/*costs.tsv (this branch carries the lanes' rows). Registered-predicate counts (boot image PIN lines, tests that count `PL_predicates_from_thread`) move by 9 names: measure at gating.
+Daemon free: not known to this agent (no daemon touched).
