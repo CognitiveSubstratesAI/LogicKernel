@@ -5732,6 +5732,7 @@ function pl_thread_update2_va(
         lock_ && unlock(wa.mutex)
     end
     return rc ? FTRUE : FFALSE
+end
 
 # PORT: pl-thread.c freePrologThread
 # (pl-thread.c:723-868 at the pin)
