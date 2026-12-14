@@ -190,6 +190,26 @@ const ABSTRACT_FIELD_ALLOWED = Dict{String, Tuple{String, String}}(
     "PL_local_data.thread_messages" => (
         "Union{Nothing, AbstractMessageQueue}",
         "forward reference: message_queue{T} is defined in pl-thread.jl, after PL_local_data{T} (pl-global.jl) which holds it"
+    ),
+    "thread_state.gced_threads" => (
+        "Union{Nothing, AbstractThreadHandle}",
+        "forward reference: thread_handle{T} is defined in pl-thread.jl, after PL_global_data{T}.thread -> thread_state which holds it"
+    ),
+    "PL_blob_t.release" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and a reader narrows it with `isa` before the call"
+    ),
+    "PL_blob_t.write" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot, and writeAtom narrows it with `isa` before the call"
+    ),
+    "PL_blob_t.save" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot (no reader of this slot yet)"
+    ),
+    "PL_blob_t.load" => (
+        "Union{Nothing, Function}",
+        "a hook the caller of PL_register_blob_type supplies: every Julia function has its own type, so no concrete type fits; nothing is upstream's NULL slot (no reader of this slot yet)"
     )
 )
 

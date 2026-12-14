@@ -3905,7 +3905,7 @@ end
 
 # ORIGINAL: the `mark` of the functions above and below when a caller gives none: the kernel's `markAtomsRecord` (no atom GC).
 "The default `mark` of `markAtomsMessageQueue`: there is no atom GC to tell."
-_mark_record_nothing(::Any)::Nothing = nothing
+_mark_record_nothing(_)::Nothing = nothing
 
 # PORT: pl-thread.c markAtomsThreadMessageQueue
 # DIVERGES: the thread's own queue is `ld.thread_messages`, which is `nothing` until the thread's queue is made (the main thread has none
