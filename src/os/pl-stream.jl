@@ -2837,8 +2837,8 @@ Sopen_iri_or_file(path::String, how::String)::Tuple{Union{Nothing, IOSTREAM}, In
 # to its first 0 byte (or its end), or a `String` (its UTF-8 bytes). `char` is signed as on x86-64: a format byte >= 0x80
 # reaches `Sputcode` negative and the call fails with -1 (upstream does the same; a non-ASCII literal belongs in a `%Us` argument).
 # The `SLOCK`/`SUNLOCK` macros are empty (no stream mutex). The process-global `Soutput` and `Serror` are the arguments
-# `soutput` and `serror` (see `Sgets`). NOT PORTED: `Sdprintf_ex` (`O_DEBUG` only), `Svfscanf` (`#if 0`), `%As` (it calls
-# pl-write.c's `writeAtomText`, which needs the atom database: a named refusal), `%#g` (the `#` flag of `g` keeps trailing zeros).
+# `soutput` and `serror` (see `Sgets`). No code yet: `Sdprintf_ex` (`O_DEBUG` only), `Svfscanf` (`#if 0`), `%#g` (the `#` flag of
+# `g` keeps trailing zeros: a named refusal). `%As` is pl-write.c's `writeAtomText` (src/pl-write.jl).
 
 # ORIGINAL: pl-stream.c's `va_arg` kinds as the arguments of the Julia functions: an integer (`Int64`, or `UInt64` for a
 # pointer or a `size_t`), a `double`, a `char *` (`nothing` is NULL; a `String` or the bytes of a C string), a `wchar_t *` (`Vector{Int32}`).
@@ -2907,10 +2907,33 @@ function _sva_cstr(
     throw(ArgumentError("Svfprintf: the conversion `s' wants text of the encoding $enc"))
 end
 
-# ORIGINAL: pl-utf8.h's `text_next_char` as `Svfprintf`'s `OUTFS` loops use it, here for a whole byte vector at once (a
-# port of that header function is left to its own step): the encodings that cannot represent all code points (anything but
-# ANSI, ISO Latin-1, UTF-8, WCHAR) never reach it. ENC_ANSI is a byte as a character, as upstream.
-"The character codes of the bytes `b` in the encoding `enc` (pl-utf8.h)."
+# PORT: pl-utf8.h text_next_char
+# DIVERGES: `b` and `i` in place of `const char **s`: the result is `(the index after the character, the character)`; the
+# encodings that cannot represent all code points answer -1 without moving, as upstream (its callers never pass them: the
+# loop would not end). `ENC_WCHAR` is the method on a `Vector{Int32}`, the wide characters one element each, which is
+# `get_wchar` where `sizeof(wchar_t)` is 4 (the `SIZEOF_WCHAR_T == 2` branch, UTF-16 pairs, is Windows'); a byte vector in
+# `ENC_WCHAR`, or wide characters in another encoding, answer -1 too. Past the end of `b` a byte is read as 0, as `_byte`.
+"The character at index `i` of the bytes `b` in `enc` (`ENC_ANSI` is ISO Latin-1 here) and the index after it (pl-utf8.h)."
+function text_next_char(b::AbstractVector{UInt8}, i::Int, enc::IOENC)::Tuple{Int, Int}
+    if enc == ENC_ANSI || enc == ENC_ISO_LATIN_1
+        return (i + 1, _byte(b, i))
+    elseif enc == ENC_UTF8
+        _, next, cp = _PL__utf8_code_point(b, i, 0)
+        return (next, cp)
+    end
+    return (i, -1)
+end
+"The `ENC_WCHAR` case of `text_next_char`: the wide character at index `i` of `w` and the index after it (pl-utf8.h)."
+function text_next_char(w::AbstractVector{Int32}, i::Int, enc::IOENC)::Tuple{Int, Int}
+    enc == ENC_WCHAR || return (i, -1)
+    return (i + 1, Int(w[i]))
+end
+
+# ORIGINAL: `Svfprintf`'s `OUTFS` loops (they call `text_next_char`), here for a whole byte vector at once: UTF-8 is read by
+# `utf8_get_char`, which decodes as the `PL_utf8_code_point` of `text_next_char` does (`_PL__utf8_get_char` calls `_PL__utf8_code_point`).
+# The encodings that cannot represent all code points (anything but ANSI, ISO Latin-1, UTF-8, WCHAR) never reach it. ENC_ANSI is
+# a byte as a character, as upstream.
+"The character codes of the bytes `b` in the encoding `enc` (pl-stream.c)."
 function _svf_text_chars(b::Vector{UInt8}, enc::IOENC)::Vector{Int}
     out = Int[]
     if enc == ENC_UTF8
@@ -2974,8 +2997,9 @@ end
 # `valdigit` macros are inlined, the sub-formatted field is a byte vector (`fbuf`) decoded with the encoding of the
 # conversion (`%c` is UTF-8, numbers ANSI), the field of `%s` a decoded vector; the width of a right aligned field is
 # what upstream counts (`%c`: the UTF-8 bytes; `%s`: bytes for ANSI, characters for UTF-8, elements for WCHAR; `%Ls`: upstream
-# asserts, as the `@assert` here). Upstream's `fs_malloced` (a field larger than 100 bytes) has no counterpart. `%As` and `%#g`
-# throw a `NotPortedError`. As upstream, an error leaves the stream's temporary buffer in place.
+# asserts, as the `@assert` here). Upstream's `fs_malloced` (a field larger than 100 bytes) has no code here. `%As` is
+# `writeAtomText` (src/pl-write.jl; its precision is in elements, `%WAs` takes a `Vector{Int32}`); `%#g` throws a `NotPortedError`.
+# As upstream, an error leaves the stream's temporary buffer in place.
 "Write the format `fm` with the arguments `args` to `s`: the number of characters written, or -1 on error (pl-stream.c)."
 function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
     printed = 0
@@ -3088,12 +3112,23 @@ function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
             end
 
             conv = i <= n ? Int(fm[i]) : 0
+            # %As, %UAs, ...: the string as a Prolog atom (pl-write.c writeAtomText); the precision is its length in elements,
+            # and it writes to `s` itself, so the field width does not apply (the `continue` skips the field code below)
             if conv == Int('A') && i < n && fm[i + 1] == UInt8('s')
-                throw(
-                    NotPortedError{Nothing}(
-                        nothing, "Svfprintf: %As", "STREAM2-F: writeAtomText (pl-write.c) needs the atom database"
-                    )
-                )
+                atext = _sva_cstr(args, ai, enc)
+                ai += 1
+                alen = -1
+                if atext === nothing
+                    atext = Vector{UInt8}(codeunits("(null)"))
+                    enc = ENC_ISO_LATIN_1
+                elseif has_arg2 && arg2 >= 0
+                    alen = arg2
+                end
+                an = writeAtomText(s, atext, alen, enc)
+                an < 0 && return -1
+                printed += an
+                i += 2
+                continue
             end
 
             if conv == Int('c')

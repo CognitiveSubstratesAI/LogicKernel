@@ -7319,6 +7319,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._sva_int, Tuple{Vector{LK.SvaArg}, Int64, Int64}, false),
     (LK._sva_double, Tuple{Vector{LK.SvaArg}, Int64, Int64}, false),
     (LK._sva_cstr, Tuple{Vector{LK.SvaArg}, Int64, LK.IOENC}, false),
+    (LK.text_next_char, Tuple{Vector{UInt8}, Int64, LK.IOENC}, false),
+    (LK.text_next_char, Tuple{Vector{Int32}, Int64, LK.IOENC}, false),
     (LK._svf_text_chars, Tuple{Vector{UInt8}, LK.IOENC}, false),
     (LK._svf_int, Tuple{Int64, Int64, Bool, Int64}, false),
     (LK._svf_float, Tuple{Int64, Bool, Bool, Int64, Float64}, false),
@@ -7742,6 +7744,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.PutCloseBrace, Tuple{LK.IOSTREAM}, false),
     (LK.unicode_quoted_escape, Tuple{Int64}, false),
     (LK.putQuoted, Tuple{Int64, Int64, Int64, LK.IOSTREAM}, false),
+    (LK.writeAtomText, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, LK.IOENC}, false),
+    (LK.writeAtomText, Tuple{LK.IOSTREAM, Vector{Int32}, Int64, LK.IOENC}, false),
     (LK.separate_number, Tuple{LK.IOSTREAM, Bool, String}, false),
     # R1e's floats: pl-write.c format_float and its NaN/Inf texts
     (LK.format_float, Tuple{Float64, Int64, Char}, false),
