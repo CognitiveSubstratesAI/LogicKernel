@@ -37,11 +37,9 @@ const MAXU32 = 0xffffffff                         # ioapi.h:47
 const ZLIB_FILEFUNC_SEEK_CUR = 1                  # ioapi.h:55
 const ZLIB_FILEFUNC_SEEK_END = 2                  # ioapi.h:56
 const ZLIB_FILEFUNC_SEEK_SET = 0                  # ioapi.h:57
-const ZLIB_FILEFUNC_MODE_READ = 1                 # ioapi.h:59
-const ZLIB_FILEFUNC_MODE_WRITE = 2                # ioapi.h:60
+# ioapi.h:59, 60, 64 ZLIB_FILEFUNC_MODE_READ, _WRITE, _CREATE: defined once, in src/pl-zip.jl (the tree's copy, same values; included first)
 const ZLIB_FILEFUNC_MODE_READWRITEFILTER = 3      # ioapi.h:61
 const ZLIB_FILEFUNC_MODE_EXISTING = 4             # ioapi.h:63
-const ZLIB_FILEFUNC_MODE_CREATE = 8               # ioapi.h:64
 
 # DIVERGES: 2. The address the memory region of `ZMemStream` pretends to start at.
 const ZMEM_BASE = UInt64(0x0000_1000_0000_0000)
