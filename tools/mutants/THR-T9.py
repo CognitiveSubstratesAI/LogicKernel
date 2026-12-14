@@ -33,20 +33,20 @@ MUTANTS = [
     dict(
         id='T9-M2 the message of the join of the calling thread (KILL b5)',
         file=T,
-        old='info === ld.thread_info ? "Cannot join self"',
-        new='info === ld.thread_info ? "Cannot join myself"',
+        old='elseif info === ld.thread_info\n            "Cannot join self"',
+        new='elseif info === ld.thread_info\n            "Cannot join myself"',
     ),
     dict(
         id='T9-M3 the message of the join of a detached thread (KILL b6)',
         file=T,
-        old='info.detached ? "Cannot join detached thread"',
-        new='info.detached ? "Cannot join detached"',
+        old='elseif info.detached\n            "Cannot join detached thread"',
+        new='elseif info.detached\n            "Cannot join detached"',
     ),
     dict(
         id='T9-M4 the message of a join of a thread being joined (KILL T9 r02)',
         file=T,
-        old='info.joining_by != 0 ? "Already being joined"',
-        new='info.joining_by != 0 ? "Being joined"',
+        old='msg = if info.joining_by != 0\n            "Already being joined"',
+        new='msg = if info.joining_by != 0\n            "Being joined"',
     ),
     dict(
         id='T9-M5 the join refusal names another operation (KILL b5, b6, T9 r02)',
@@ -87,8 +87,8 @@ MUTANTS = [
     dict(
         id='T9-M11 a thread being joined is detached (KILL T9 r02)',
         file=T,
-        old='        if info.joining_by != 0\n            PL_UNLOCK(gd, L_THREAD)\n            return PL_error(\n                ld, "", 0, "Thread is being joined"',
-        new='        if false\n            PL_UNLOCK(gd, L_THREAD)\n            return PL_error(\n                ld, "", 0, "Thread is being joined"',
+        old='        if info.joining_by != 0\n            PL_UNLOCK(gd, L_THREAD)\n            return if PL_error(\n                ld, "", 0, "Thread is being joined"',
+        new='        if false\n            PL_UNLOCK(gd, L_THREAD)\n            return if PL_error(\n                ld, "", 0, "Thread is being joined"',
     ),
     dict(
         id='T9-M12 a failing signal handler does not interrupt the join wait (KILL T9 r05)',
