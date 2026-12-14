@@ -406,8 +406,8 @@ _ROWS = [
     ("thread_update/2: the signal is not made (KILL r12)",
      "                cv_broadcast(wa.cond)\n            else\n                cv_signal(wa.cond)", "                cv_broadcast(wa.cond)\n            else\n                nothing", None),
     ("thread_update/2: the answer is always true (KILL r11)",
-     "    return rc ? FTRUE : FFALSE\nend\n\n# PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread",
-     "    return FTRUE\nend\n\n# PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread", None),
+     "    return rc ? FTRUE : FFALSE\nend\n\n# PORT: pl-thread.c freePrologThread",
+     "    return FTRUE\nend\n\n# PORT: pl-thread.c freePrologThread", None),
 ]
 
 MUTANTS = [M(i + 1, what, old, new, tg) for i, (what, old, new, tg) in enumerate(_ROWS)]
