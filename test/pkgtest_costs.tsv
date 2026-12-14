@@ -296,6 +296,8 @@ db/test_index_swipl.jl	29.7
 db/test_jit.jl	10.2
 db/test_nth_clause_swipl.jl	102.5
 db/test_procedures.jl	3.2
+db/test_rec_helpers.jl	16.5
+db/test_recb.jl	49.1
 db/test_record_swipl.jl	4.1
 db/test_reload_blocks_swipl.jl	10.7
 db/test_retract_swipl.jl	1.2

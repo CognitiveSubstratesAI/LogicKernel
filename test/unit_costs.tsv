@@ -106,6 +106,8 @@ db/test_index_context.jl	0.9
 db/test_index_swipl.jl	29.0
 db/test_jit.jl	18.7
 db/test_procedures.jl	3.3
+db/test_rec_helpers.jl	16.5
+db/test_recb.jl	49.1
 db/test_update_view_gc.jl	2.0
 files/test_load_swipl.jl	15.7
 files/test_stream_swipl.jl	1.0
