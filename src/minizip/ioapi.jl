@@ -37,7 +37,15 @@ const MAXU32 = 0xffffffff                         # ioapi.h:47
 const ZLIB_FILEFUNC_SEEK_CUR = 1                  # ioapi.h:55
 const ZLIB_FILEFUNC_SEEK_END = 2                  # ioapi.h:56
 const ZLIB_FILEFUNC_SEEK_SET = 0                  # ioapi.h:57
-# ioapi.h:59, 60, 64 ZLIB_FILEFUNC_MODE_READ, _WRITE, _CREATE: defined once, in src/pl-zip.jl (the tree's copy, same values; included first)
+# ORIGINAL: minizip's `ZLIB_FILEFUNC_MODE_READ` (src/minizip/ioapi.h): the mode of a file function's `open` for reading.
+"The mode `open` of minizip's file functions is called with for reading (ioapi.h)."
+const ZLIB_FILEFUNC_MODE_READ = 1
+# ORIGINAL: minizip's `ZLIB_FILEFUNC_MODE_WRITE` (src/minizip/ioapi.h): the mode of a file function's `open` for writing.
+"The mode `open` of minizip's file functions is called with for writing (ioapi.h)."
+const ZLIB_FILEFUNC_MODE_WRITE = 2
+# ORIGINAL: minizip's `ZLIB_FILEFUNC_MODE_CREATE` (src/minizip/ioapi.h): the mode bit of a file function's `open` that creates the file.
+"The mode bit `open` of minizip's file functions is called with to create the file (ioapi.h)."
+const ZLIB_FILEFUNC_MODE_CREATE = 8
 const ZLIB_FILEFUNC_MODE_READWRITEFILTER = 3      # ioapi.h:61
 const ZLIB_FILEFUNC_MODE_EXISTING = 4             # ioapi.h:63
 

@@ -75,7 +75,27 @@ const SIZECENTRALHEADER = 0x2e                    # zip.c:121 (46)
 
 const zip_copyright = " zip 1.01 Copyright 1998-2004 Gilles Vollant - http://www.winimage.com/zLibDll"
 
-# zip.h:89-107 `tm_zip` and `zip_fileinfo`: defined once, in src/pl-zip.jl (the tree's copy, same fields; it is included first)
+# ORIGINAL: minizip's `tm_zip` (src/minizip/zip.h): the date of an entry in the fields `struct tm` has, as far as `zset_time` fills them.
+"The date of a zip entry (minizip's `tm_zip`): seconds, minutes, hours, day of the month, month since January, years since 1900."
+mutable struct tm_zip
+    tm_sec::Int32
+    tm_min::Int32
+    tm_hour::Int32
+    tm_mday::Int32
+    tm_mon::Int32
+    tm_year::Int32
+end
+tm_zip() = tm_zip(0, 0, 0, 0, 0, 0)
+
+# ORIGINAL: minizip's `zip_fileinfo` (src/minizip/zip.h): what `zipOpenNewFileInZip4_64` is told of an entry (`zset_time` fills its date).
+"What a zip entry is made with (minizip's `zip_fileinfo`): its date, DOS date and the internal and external file attributes."
+mutable struct zip_fileinfo
+    tmz_date::tm_zip
+    dosDate::UInt64
+    internal_fa::UInt64
+    external_fa::UInt64
+end
+zip_fileinfo() = zip_fileinfo(tm_zip(), 0, 0, 0)
 
 # zip.c:123-130 `linkedlist_datablock_internal`
 mutable struct linkedlist_datablock_internal
