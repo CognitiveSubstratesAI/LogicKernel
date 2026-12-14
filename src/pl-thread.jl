@@ -5023,6 +5023,22 @@ function destroy_thread_message_queue!(q::message_queue)::Nothing
     done = false
     while !done
         lock(q.mutex)                               # simpleMutexLock(&q->mutex);
+        try
+            q.destroyed = true
+            if q.waiting != 0 || q.wait_for_drain != 0
+                q.waiting != 0 && cv_broadcast(q.cond_var)
+                q.wait_for_drain != 0 && cv_broadcast(q.drain_var::Threads.Condition)
+            else
+                done = true
+            end
+        finally
+            unlock(q.mutex)                         # simpleMutexUnlock(&q->mutex);
+        end
+        done || yield()
+    end
+    destroy_message_queue!(q)
+    return nothing
+end
 
 # ── THR-T8 (R5, first half): thread creation and start (pl-thread.c at swipl-devel 18168e62) ─────────────────────────────────────
 # DIVERGES (for the block; audit D-1271, decision R5 (a)): a Prolog thread is a `Threads.@spawn` task, not a `pthread_t`: the task may move
@@ -5081,22 +5097,6 @@ function set_thread_completion(
         info.status = PL_THREAD_FAILED
     end
     PL_UNLOCK(gd, L_THREAD)
-    return nothing
-end
-        try
-            q.destroyed = true
-            if q.waiting != 0 || q.wait_for_drain != 0
-                q.waiting != 0 && cv_broadcast(q.cond_var)
-                q.wait_for_drain != 0 && cv_broadcast(q.drain_var::Threads.Condition)
-            else
-                done = true
-            end
-        finally
-            unlock(q.mutex)                         # simpleMutexUnlock(&q->mutex);
-        end
-        done || yield()
-    end
-    destroy_message_queue!(q)
     return nothing
 end
 
