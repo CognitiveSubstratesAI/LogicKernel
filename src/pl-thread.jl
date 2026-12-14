@@ -5561,14 +5561,16 @@ end
 
 # PORT: pl-thread.c signal_waiting_threads
 # (pl-thread.c:6637-6659 at the pin)
-# DIVERGES: the lock is released in a `finally` (upstream has no unwind); `m.wait` is made by the callers (`wakeupThreads*` test it first).
+# DIVERGES: the lock is released in a `finally` (upstream has no unwind), and is always taken (see the note in the body); `m.wait` is made by the callers (`wakeupThreads*` test it first).
 "Signal the threads waiting on `m` that `wch` changed, and wake them; the number signalled (pl-thread.c `signal_waiting_threads`)."
 function signal_waiting_threads(
     ld::PL_local_data{T}, m::module_t{T}, wch::thread_wait_channel{T}
 )::Int where {T}
     gd = _query_gd(ld)
-    twf = ld.thread_waiting_for
-    lock_ = twf === nothing || twf.registered === nothing
+    # Divergence (THREAD11, thra26 r09b; named in the DIVERGES line above): upstream skips the lock when the caller is registered, because it holds the lock of ITS area; that area
+    # need not be `m.wait` (a caller registered on `m` that changes `m2`), and `notify` of a Julia `Condition` throws unless its lock is held
+    # (pthread_cond_broadcast needs none). The lock is therefore always taken: a `ReentrantLock`, so the holder of the same area relocks it.
+    lock_ = true
 
     updating(ld, m) && return 0
     wa = m.wait::thread_wait_area
