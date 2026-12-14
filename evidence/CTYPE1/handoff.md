@@ -58,7 +58,7 @@ Manifest rows (test/static_analysis_manifest.jl): `initUnicodeAtoms` (alloc-free
 2. test/core_text/test_ctype1_swipl.jl and test/core_text/test_ctype_text_swipl.jl on all three term types
    (`tools/warm.sh file <f>`), then `tools/pkgtest_way.sh test/core_text/test_ctype1_swipl.jl` (one at a time).
 3. test/test_type_discipline.jl; test/test_manifest_entries.jl if the check does not cover it.
-4. Push `mutants/CTYPE1` at the WIP SHA, branch-gate, the term-scan scan (D-0164), then `gate/ctype1` and
+4. Push `mutants/CTYPE1` at the WIP SHA, branch-gate, the D-0164 term scan, then `gate/ctype1` and
    `mutants/CTYPE1` at the SAME SHA.
 5. Re-fit any `old` string of tools/mutants/CTYPE1.py that fmt rewraps.
 6. Decide the merge with wip/port-q2 (risk 1) before landing either.
