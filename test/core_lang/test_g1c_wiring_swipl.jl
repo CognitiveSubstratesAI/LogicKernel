@@ -224,7 +224,7 @@ end
 @testset "G1-C: w2 under gc_force collects at the VM's @ENSURE_GLOBAL_SPACE sites, each recorded by its VMI name" begin
     vmtable = Set(Symbol(first(s)) for s in src_vm_sites(joinpath(_W_ROOT, "src")))
     table = Set(Symbol(first(s)) for s in doc_sites(read(_W_DOC, String)))
-    @test length(vmtable) == 15 && issubset(vmtable, table)
+    @test length(vmtable) == 16 && issubset(vmtable, table)   # 15 (G1-C6) + A_ADD_FC (VMIA1)
     expected = String.(readlines(_W_OUT))
     lines, hits, coll = run_rows(_W_PL, ["w2"]; force=true)
     @test lines == expected[[1, 3]]                                   # ok, w2 40000200000
