@@ -6840,11 +6840,11 @@ _manifest_g1gc3b(::Type{T}) where {T} = (
     (LK._userpred, Tuple{T}, true)   # pl-proc.c resetProcedure's `userpred` (the name's first byte, in place)
 )
 
-# WAM2 — pl-wam.c print_unhandled_exception (src/pl-wam.jl); PL_can_yield is a row of the thread stack's query block above.
+# WAM2 — pl-setup.c rows below; print_unhandled_exception is WAMGAP1's copy, PL_can_yield a row of the thread stack's query block.
 _manifest_wam2(::Type{T}) where {T} = begin
     LD = LK.PL_local_data{T}
     (
-        (LK.print_unhandled_exception, Tuple{LD, Int, Int}, false),
+        # (print_unhandled_exception: one copy, WAMGAP1's, its row is above)
         # pl-setup.c: PL_sigaction, pl_sigaction_t, emptyStack, gcPolicy (src/pl-setup.jl)
         (LK.pl_sigaction_t{T}, Tuple{}, false),
         (
