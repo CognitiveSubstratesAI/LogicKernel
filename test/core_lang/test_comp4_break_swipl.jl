@@ -1,14 +1,14 @@
 # ORIGINAL: LK-ONLY — COMP4 of pl-comp.c: the break table (`setBreak`, `clearBreak`, `clearBreakPointsClause`, `replacedBreak*`, `cleanupBreakPoints`, `free_break_symbol`, `matching_unify_break`, `'$break_at'/3`, `'$current_break'/2`). The Prolog-visible answers are swipl 10.1.20's (evidence/COMP4/probe_*.out); the table internals are written by hand from the C source (pin 18168e62).
 # allow-new-artifact: COMP4b, the test of the break table of pl-comp.c (evidence/COMP4/handoff.md)
 # test/core_lang/test_comp4_break_swipl.jl — what COMP4 added, checked (pin 18168e62):
-#   * rows b01-b17: a PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` (the driver and the layout of test_event_swipl.jl):
+#   * rows b01-b19: a PROGRAM consulted by the kernel's loader and cases `t_<id>(R)` (the driver and the layout of test_event_swipl.jl):
 #     `'$break_at'/3` and `'$current_break'/2` through `clause/3` references, the errors, the unify pair, the four events (`prolog_listen(break, G)`).
 #     Every answer line is swipl 10.1.20's, PINNED (evidence/COMP4/cases.tsv, one swipl process per case, 20 s limit: probe_<id>.pl, probe_<id>.out);
 #     with `swipl` on PATH the live answers are compared with the pins too.
 #   * KNOWN DIFFERENCES (named in src/pl-comp.jl, "break-points"): (1) the kernel has no `D_BREAK` instruction, a break-point is a table entry
 #     alone and the clause code is NOT changed (swipl replaces the instruction); no row can see it through Prolog, the Julia testsets below pin
 #     it (`codes` before == after). (2) was `retract/1` not calling `clearBreakPointsClause`: wired in BRK1 (`retract_clause!`, pl-proc.c:1704),
-#     rows b16 and b18 (swipl: the event `retract` for each break-point, the table emptied of the clause's entries) are exact now. A row whose
+#     rows b16, b18 and b19 (swipl: the event `retract` for each break-point, the table emptied of the clause's entries) are exact now. A row whose
 #     two lines differ must be listed in `_CP_DIVERGES` and the other way round; the list is empty.
 #   * no row: an offset that is an OPERAND (swipl 10.1.20 ends its process on `'$break_at'(Ref, 2, true)` for `cu/1`, where 2 is the operand of
 #     `b_unify_var`; the answer is undefined upstream, so nothing is pinned); the order of `'$current_break'/2` answers (swipl's is its hash
@@ -553,6 +553,10 @@ const _CP_CASES = [
     (
         "b18",
         raw"bk_clear, bk_one(ca(_), Rca), assertz((cr(X) :- cb(X), cc)), bk_one(cr(_), Ref), prolog_listen(break, bk_cb), '$break_at'(Rca, 0, true), '$break_at'(Ref, 0, true), '$break_at'(Ref, 10, true), erase(Ref), bk_get(L0), msort(L0, L), bk_all(N), R = L-N"
+    ),
+    (
+        "b19",
+        raw"bk_clear, assertz(cr(1)), ( retract(cr(1)) -> R = true ; R = false )"
     )
 ]
 
@@ -576,7 +580,8 @@ const _CP_SWIPL = [
     "t_b15 c[116,95,98,49,53]/1(c[45]/2(c[45]/2(c[45]/2(c[91,124,93]/2(c[45]/2(a[116,114,117,101],i1),c[91,124,93]/2(c[45]/2(a[102,97,108,115,101],i1),nil)),c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[115,101,116],a[98,114,101,97,107],c[98,114,101,97,107]/2(a[115,97,109,101],i3)))),c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[98,114,101,97,107],c[98,114,101,97,107]/2(a[115,97,109,101],i1)))),c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[112,114,111,103,114,97,109,95,99,111,117,110,116,101,114],i99))))",
     "t_b16 c[116,95,98,49,54]/1(c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),c[91,124,93]/2(c[45]/2(a[114,101,116,114,97,99,116],i0),nil)))",
     "t_b17 c[116,95,98,49,55]/1(c[45]/2(c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),nil),c[91,124,93]/2(i2,nil)))",
-    "t_b18 c[116,95,98,49,56]/1(c[45]/2(c[91,124,93]/2(c[45]/2(a[114,101,116,114,97,99,116],i0),c[91,124,93]/2(c[45]/2(a[114,101,116,114,97,99,116],i10),c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),c[91,124,93]/2(c[45]/2(a[116,114,117,101],i10),nil))))),i1))"
+    "t_b18 c[116,95,98,49,56]/1(c[45]/2(c[91,124,93]/2(c[45]/2(a[114,101,116,114,97,99,116],i0),c[91,124,93]/2(c[45]/2(a[114,101,116,114,97,99,116],i10),c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),c[91,124,93]/2(c[45]/2(a[116,114,117,101],i10),nil))))),i1))",
+    "t_b19 c[116,95,98,49,57]/1(a[116,114,117,101])"
 ]
 
 # the kernel's lines: swipl's, except where a KNOWN DIFFERENCE is pinned (`_CP_DIVERGES`); none since BRK1 wired retract_clause! to
@@ -652,7 +657,7 @@ function _cp_ask(gd, ld, pred::String)::String
     return pred * join(" " .* sols)
 end
 
-@testset "COMP4 c08: '\$break_at'/3, '\$current_break'/2 and the break events as swipl's (rows b01-b17)" begin
+@testset "COMP4 c08: '\$break_at'/3, '\$current_break'/2 and the break events as swipl's (rows b01-b19)" begin
     f, names = _cp_file()
     gd, ld, st = _cp_load(f)
     kl = [st; [_cp_ask(gd, ld, n) for n in names]]
@@ -685,6 +690,7 @@ end
     @test occursin("a[114,101,116,114,97,99,116]", only(filter(l -> startswith(l, "t_b16 "), _CP_SWIPL)))
     @test occursin("a[114,101,116,114,97,99,116]", only(filter(l -> startswith(l, "t_b16 "), _CP_KERNEL)))
     b18 = only(filter(l -> startswith(l, "t_b18 "), _CP_SWIPL))
+    @test only(filter(l -> startswith(l, "t_b19 "), _CP_SWIPL)) == "t_b19 c[116,95,98,49,57]/1(a[116,114,117,101])"   # a clause with no break-point retracts: `true`
     @test count("a[114,101,116,114,97,99,116]", b18) == 2 && endswith(b18, ",i1))")    # two retract events, one break-point left (ca's)
 end
 
