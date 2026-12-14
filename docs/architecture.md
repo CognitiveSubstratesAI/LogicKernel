@@ -5556,6 +5556,8 @@ machinery with them. The entries without `ld` stay, for resolved (finite) terms,
 * **NOT PORTED:** the `incomparable` flag's `error` value — it raises a ball holding the cyclic pair,
   which `PL_raise_exception` cannot copy yet (it resolves the ball) — so an incomparable pair keeps
   the fast order, as swipl's default `incomparable=arbitrary` does; `CMP_MODE_PARTIAL`.
+  Since CHEAPROWS4 the value is written by `setIncomparable` and `compareStandard_cells` reads it (`ld.prolog_flag_incomparable_error`,
+  src/pl-prims.jl); this note records the state before that row.
 * **Found, not guessed — the missing `w1 == w2`:** the first differential run did not finish. A
   backtrace taken from the running daemon (SIGUSR1) showed it in `_cyclic_deref`, from the new
   `do_compare`: two sides reaching the SAME compound object, with no link followed, were linked to
@@ -7387,8 +7389,9 @@ evidence/LB4B1/bench_note.md and NOT RUN.
   `determinism_error` are deleted, so the compiler, the VM and `write` read the flags as upstream does, and
   `determinism_error_flag` reads the table. The side effects of a flag whose subsystem has no kernel counterpart yet
   (debugger, threads, terminal, signals, tabling, the arithmetic flags, the clause-indexing flags,
-  `autoload`, `incomparable`, `encoding`) are refused by name with `NotPortedError` at the write, after the
-  type and `oneof` checks (design D4). A new engine starts from the database's mask while `set_flag_value` writes the
+  `autoload`, `encoding`) are refused by name with `NotPortedError` at the write, after the
+  type and `oneof` checks (design D4). Since CHEAPROWS4 `incomparable` is written (`setIncomparable`, src/os/pl-prologflag.jl) and since
+  CHEAPROWS3 `theme` is (`setTheme`): both are off the refused list. A new engine starts from the database's mask while `set_flag_value` writes the
   calling engine's mask: the audit decides whether the database mask follows (design H5). Rows:
   `test/core_lang/test_set_flag_swipl.jl` (sf01-sf89 against swipl 10.1.19); mutants: `tools/mutants/F1B.py`.
 * **Known-difference checklist item (R2 F1b `set_stack_limit`, pending a byte-exact limit): `stack_limit` not a multiple of 8.** The flag and
