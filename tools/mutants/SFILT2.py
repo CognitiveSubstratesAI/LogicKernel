@@ -15,12 +15,13 @@ TX = [
 TF = ["test/files/test_stream_filter_swipl.jl"]
 TW = ["test/files/test_stream_wchar_swipl.jl"]
 # The ENC_WCHAR branches (b) run only in TW; S__fileno runs at every filter stream's Snew (TF), the constructor default at every stream.
-TARGETS = TP + TW + TX
 TE = ["test/core_lang/test_stream_exception_swipl.jl"]
 S = "src/os/pl-stream.jl"
 # (c) Sset_exception: the new file, then the files that reach Sclearerr/reportStreamError (the filter walks, the stream predicates, the io_warning row).
 TEX = TE + ["test/files/test_stream_filter_swipl.jl", "test/files/test_stream_swipl.jl", "test/core_lang/test_s2a_swipl.jl", "test/foreign/test_exceptions_swipl.jl"]
 F = "src/os/pl-file.jl"
+# the baseline's (mutate_ci.py plan reads TARGETS): every file any row below runs, rows X1 .. X17 (TEX) included
+TARGETS = sorted(set(TP + TW + TX + TEX))
 
 MUTANTS = [
     # ── (a) Sread_pending ──
