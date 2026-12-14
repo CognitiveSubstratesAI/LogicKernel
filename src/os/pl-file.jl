@@ -614,7 +614,7 @@ function PL_unify_stream(ld::PL_local_data, t::term_t, s::IOSTREAM)::Bool
     return unify_stream_ref(ld, t, s)
 end
 
-# PORT: pl-stream.c the `record_t exception` of an IOSTREAM
+# The exception a stream records (pl-stream.c: the `record_t exception` field of an IOSTREAM).
 "The exception a stream records (`IOSTREAM.exception`): the record of the ball `Sset_exception` was given (pl-stream.c)."
 struct StreamException{T} <: AbstractStreamException
     record::record{T}
@@ -2775,7 +2775,7 @@ function pl_put_code1_va(
     return put_code(ld, 0, PL__t0) ? FTRUE : FFALSE
 end
 
-# PORT: pl-file.c put as pl_put2_va
+# PORT: pl-file.c put2 as pl_put2_va
 # (PRED_IMPL("put", 2, put2, 0)) — pl-file.c:3505
 "`put(+Stream, +Code)`: write the character `Code` to `Stream`, as `put_code/2` (pl-file.c)."
 function pl_put2_va(
@@ -2784,7 +2784,7 @@ function pl_put2_va(
     return put_code(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
-# PORT: pl-file.c put as pl_put1_va
+# PORT: pl-file.c put1 as pl_put1_va
 # (PRED_IMPL("put", 1, put1, 0)) — pl-file.c:3513
 "`put(+Code)`: write the character `Code` to the current output, as `put_code/1` (pl-file.c)."
 function pl_put1_va(
@@ -2992,7 +2992,7 @@ function pl_skip2_va(
     return skip(ld, PL__t0, PL__t0 + 1) ? FTRUE : FFALSE
 end
 
-# PORT: pl-file.c fill_buffer
+# PORT: pl-file.c fill_buffer as pl_fill_buffer1_va
 # (PRED_IMPL("fill_buffer", 1, fill_buffer, 0)) — pl-file.c:5905-5929 (pin 18168e62)
 # DIVERGES: `PL_release_stream(s)` is `PL_release_stream(ld, s)` (`streamStatus`); `bufp--` is `s.bufp -= 1` on the index into `mem`.
 "`fill_buffer(+Stream)`: read the next block into the buffer of the input stream `Stream`, leaving it unread (pl-file.c)."
@@ -3017,7 +3017,7 @@ function pl_fill_buffer1_va(
     return PL_release_stream(ld, s) ? FTRUE : FFALSE
 end
 
-# PORT: pl-file.c peek_string
+# PORT: pl-file.c peek_string as pl_peek_string3_va
 # (PRED_IMPL("peek_string", 3, peek_string, 0)) — pl-file.c:3373-3436 (pin 18168e62)
 # DIVERGES: `text.text.t = s->bufp` is the bytes `s.mem[bufp:limitp-1]` (a copy: `PL_chars_t` owns its bytes), `PL_STRINGS_MARK`/
 # `PL_free_text` are not needed (Julia's GC owns the text); `PL_unify_text_range(A3, &text, 0, len, PL_STRING)` and

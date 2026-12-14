@@ -5040,6 +5040,7 @@ _index_entry_points(T) = (
             LK.pl_flush_output0_va, LK.pl_open_null_stream1_va,
             LK.pl_get_char2_va, LK.pl_peek_char2_va, LK.pl_skip2_va, LK.pl_get1_va,
             LK.pl_get2_va,
+            LK.pl_get_char2_va, LK.pl_peek_char2_va, LK.pl_skip2_va,
             LK.pl_get_char1_va, LK.pl_peek_char1_va, LK.pl_peek_code1_va,
             LK.pl_peek_code2_va,
             LK.pl_get_single_char1_va, LK.pl_dstream_property2_va,
@@ -5048,7 +5049,6 @@ _index_entry_points(T) = (
         )
     ]...,
     (LK.prompt1, Tuple{LK.PL_local_data{T}, T}, false),
-    (LK.get_nonblank, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     # FILE6 (pl-file.c): fill_buffer/1, peek_string/3, copy_stream_data/2,3
     (LK.copy_stream_data, Tuple{LK.PL_local_data{T}, Int, Int, Int}, false),
     [
