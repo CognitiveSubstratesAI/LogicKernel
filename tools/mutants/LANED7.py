@@ -3,7 +3,16 @@
 # (pl-file.c), then the groups after them. Format: as LANED6.py. Killed by test/core_lang/test_lane_d_swipl.jl (rows d254 on).
 # UNTESTED: nothing was compiled. Every `old` was checked to occur exactly once in its file at wip/lane-d.
 # TARGETS: only test_lane_d_swipl.jl reaches peek_string / copy_stream_data (the other test files use neither).
-TL = ["test/core_lang/test_lane_d_swipl.jl"]
+# S05H: LD7-6 (peek_pending_text) and LD7-29 (S_has_seek: a pipe seeks as a file) are deleted: on HEAD peek_string builds its
+# PL_chars_t inline (no peek_pending_text) and S_has_seek answers for every Julia IO (Sseek_julia_io answers ESPIPE for a pipe).
+# TARGETS (D-0238, S05H): every test file that runs peek_string, copy_stream_data, protocol, pipe open/4 or the reposition test:
+# lane D's rows, test_file6_swipl.jl, test_io.jl, test_file2_class_a.jl, test_process_streams_swipl.jl, test_open_close_swipl.jl,
+# test_seek_swipl.jl, test_stream2c_functions.jl and the four stream files that open pipes (test_file1_rest, test_stream2d_functions,
+# test_stream2_functions, test_stream_class_a_swipl).
+TL = ["test/core_lang/test_lane_d_swipl.jl", "test/core_lang/test_file6_swipl.jl", "test/core_text/test_io.jl",
+      "test/files/test_file2_class_a.jl", "test/files/test_process_streams_swipl.jl", "test/files/test_open_close_swipl.jl",
+      "test/files/test_seek_swipl.jl", "test/files/test_stream2c_functions.jl", "test/files/test_file1_rest.jl",
+      "test/files/test_stream2d_functions.jl", "test/files/test_stream2_functions.jl", "test/files/test_stream_class_a_swipl.jl"]
 TARGETS = TL
 F = "src/os/pl-file.jl"
 T = "src/os/pl-text.jl"
@@ -16,17 +25,14 @@ MUTANTS = [
          old='            Ssetbuffer(s, nothing, s.bufsize * 2)\n',
          new='            Ssetbuffer(s, nothing, s.bufsize)\n'),
     dict(id="LD7-3 peek_string: the EOF flag stays set after the last fill (KILL: d261, d284)", file=F, targets=TL,
-         old='            s.flags &= ~SIO_FEOF\n\n            text = peek_pending_text(s)\n',
-         new='            text = peek_pending_text(s)\n'),
+         old="            s.flags &= ~SIO_FEOF\n\n            text = PL_chars_t(\n",
+         new="            text = PL_chars_t(\n"),
     dict(id="LD7-4 peek_string: the fill leaves its byte consumed (KILL: d254, d270)", file=F, targets=TL,
          old='        s.bufp -= 1\n    end\nend\n\n# PORT: pl-file.c copy_stream_data\n',
          new='    end\nend\n\n# PORT: pl-file.c copy_stream_data\n'),
     dict(id="LD7-5 peek_string: a stream error is not reported (KILL: d280, d281)", file=F, targets=TL,
-         old='            Sferror(s) != 0 && return streamStatus(ld, s) ? FTRUE : FFALSE\n\n            s.flags &= ~SIO_FEOF',
-         new='            s.flags &= ~SIO_FEOF'),
-    dict(id="LD7-6 peek_pending_text: a wchar stream counts bytes (KILL: no row peeks a wchar stream: equivalent for the rows)", file=F, targets=TL, eq=True,
-         old='s.encoding == ENC_WCHAR ? n ÷ 4 : n',
-         new='n'),
+         old="            if Sferror(s) != 0\n                return streamStatus(ld, s) ? FTRUE : FFALSE\n            end\n            s.flags &= ~SIO_FEOF\n",
+         new="            s.flags &= ~SIO_FEOF\n"),
     dict(id="LD7-7 PL_canonicalise_text: the UTF-16 length counts units (no row: the pin has no oracle for UTF-16 peek_string, see DIVERGES)", file=T, targets=TL, eq=True,
          old='            text.length = r.encoding === ENC_WCHAR ? length(r.text) ÷ 4 : length(r.text)\n',
          new='            text.length = length(r.text)\n'),
@@ -34,8 +40,8 @@ MUTANTS = [
          old='    if len == 0\n        while (c = Sgetcode(i)) != EOF',
          new='    if len != 0\n        while (c = Sgetcode(i)) != EOF'),
     dict(id="LD7-9 copy_stream_data: the length loop runs once more (KILL: d287)", file=F, targets=TL,
-         old='        while n > 0 && (c = Sgetcode(i)) != EOF\n',
-         new='        while n >= 0 && (c = Sgetcode(i)) != EOF\n'),
+         old="            more = n > 0                            # n-- > 0\n",
+         new="            more = n >= 0\n"),
     dict(id="LD7-10 copy_stream_data: the input stream status is not checked (KILL: unknown, a stream error after a copy: d308/d309 if they set one)", file=F, targets=TL,
          old='    rc = streamStatus(ld, i) && rc\n',
          new='    rc = rc\n'),
@@ -52,11 +58,11 @@ MUTANTS = [
          old='    PL_extension("copy_stream_data", 2, pl_copy_stream_data2_va, PL_FA_VARARGS),\n',
          new=''),
     dict(id="LD7-15 noprotocol/0 fails (KILL: d310, d311)", file=F, targets=TL,
-         old='    ld.IO_streams[SNO_PROTOCOL + 1] === nothing || error("noprotocol: a protocol stream without `tee`")\n    return FTRUE\n',
-         new='    return FFALSE\n'),
+         old="    return noprotocol(ld) ? FTRUE : FFALSE\n",
+         new="    return FFALSE\n"),
     dict(id="LD7-16 protocolling/1 succeeds (KILL: d312)", file=F, targets=TL,
-         old='    ld.IO_streams[SNO_PROTOCOL + 1] === nothing || error("protocolling: a protocol stream without `tee`")\n    return FFALSE\n',
-         new='    return FTRUE\n'),
+         old="            return PL_unify_stream_or_alias(ld, PL__t0, s) ? FTRUE : FFALSE\n        end\n    end\n    return FFALSE\n",
+         new="            return PL_unify_stream_or_alias(ld, PL__t0, s) ? FTRUE : FFALSE\n        end\n    end\n    return FTRUE\n"),
     dict(id="LD7-17 protocol/1 is accepted without a protocol (KILL: the refusal testset)", file=F, targets=TL,
          old='    return openProtocol(ld, PL__t0, false) ? FTRUE : FFALSE\n',
          new='    return FTRUE\n'),
@@ -93,9 +99,6 @@ MUTANTS = [
     dict(id="LD7-28 Sclose_julia_io: the child is not waited for (no row sees it: equivalent for the rows)", file=G, targets=TL, eq=True,
          old='    proc === nothing || wait(proc)',
          new='    proc === nothing || nothing'),
-    dict(id="LD7-29 S_has_seek: a pipe seeks as a file (KILL: d336, d337, d340: ESPIPE becomes a Julia error)", file=G, targets=TL,
-         old='        return h isa Sjulia_io && h.io isa IOStream\n    end\n    return false\nend\n',
-         new='        return h isa Sjulia_io\n    end\n    return false\nend\n'),
     dict(id="LD7-30 open/4: a non-atom pipe command is not a type error (KILL: d326)", file=F, targets=TL,
          old='            PL_error(ld, ERR_TYPE, mk_sym(T, :atom), a)\n            return nothing\n        end\n        s, errno = Sopen_pipe',
          new='            return nothing\n        end\n        s, errno = Sopen_pipe'),
