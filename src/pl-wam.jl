@@ -182,25 +182,6 @@ function TrailAssignment!(ld::PL_local_data{T}, p::Int)::Nothing where {T}
     return nothing
 end
 
-# PORT: pl-wam.c grow_trail_ptr
-# (pl-wam.c:1528-1538 at the pin: "Trail a raw pointer after we know there is insufficient tail space."
-#     PushPtr(p); rc = ensureGlobalSpace(0, ALLOW_GC); PopPtr(p);
-#     if ( !rc ) return false;  (tTop++)->address = p;  return true; )
-# DIVERGES: `p` is a global POSITION and the entry the trail's global-address entry
-# (`_trail_addr(p, TRAIL_GLOBAL)`, `_trail_push!`). `PushPtr`/`PopPtr` keep a raw pointer valid over
-# a stack shift: a position does not move, and the trail has no capacity of its own (it grows on
-# demand), so they have nothing to do. `ensureGlobalSpace(0)` is called without `ALLOW_GC`: the
-# collector's safe points are the audited sites only (docs/g1gc_safe_points.md), and this function has
-# no caller yet (the trail macro of pl-inline.h pushes without it); with it the call is the limit check
-# that raises the global overflow, and a refusal pushes nothing.
-"Push the global cell `p` onto the trail after making sure the stacks have room; false when the limit refuses (pl-wam.c)."
-function grow_trail_ptr(ld::PL_local_data{T}, p::Int)::Bool where {T}
-    rc = ensureGlobalSpace(ld, 0, 0, :grow_trail_ptr)   # PushPtr(p); rc = ensureGlobalSpace(0, ALLOW_GC); PopPtr(p)
-    rc || return false                              # if ( !rc ) return false
-    _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL))  # (tTop++)->address = p
-    return true
-end
-
 # PORT: pl-wam.c reclaim_attvars
 # DIVERGES: positions, 0 for upstream's NULL; `gTop` is the last cell in use, so upstream's
 # `attvars >= after` (a link cell at or above the new first free cell) is `attvars > after` here, as
