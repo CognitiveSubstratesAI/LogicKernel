@@ -3309,6 +3309,16 @@ function PL_current_query(ld::PL_local_data{T})::Int where {T}
     return 0
 end
 
+# PORT: pl-wam.c PL_can_yield
+# (pl-wam.c:3253-3261 at the pin)
+# DIVERGES: `HAS_LD` is always true here (the local data is an argument).
+"Whether the innermost query was opened with `PL_Q_ALLOW_YIELD`, so the VM may yield from it (pl-wam.c)."
+function PL_can_yield(ld::PL_local_data)::Bool
+    return ld.query != 0 &&                                             # LD->query
+           ld.queries[ld.query].magic == QID_MAGIC &&                   # LD->query->magic == QID_MAGIC
+           (ld.queries[ld.query].flags & PL_Q_ALLOW_YIELD) != 0         # ison(LD->query, PL_Q_ALLOW_YIELD)
+end
+
 # PORT: pl-wam.c PL_query_engine
 # DIVERGES: a query handle is a position in ONE engine's local stack (`QueryFromQid`), no record holds an `engine` field: the engine
 # of a query is the `ld` it is opened on, which is passed in.

@@ -311,6 +311,15 @@ function get_thread(
     return info
 end
 
+# PORT: pl-thread.c PL_get_thread_id_ex
+# (pl-thread.c at the pin: `get_thread(t, &info, true)`, then `*idp = info->pl_tid`)
+# DIVERGES: the local data is an argument; the id is the result (`nothing`: false, the error raised by `get_thread`), not an out parameter.
+"The Prolog id of the thread `t` names (an integer or an alias), `nothing` with the error raised when there is none (pl-thread.c)."
+function PL_get_thread_id_ex(ld::PL_local_data{T}, t::term_t)::Union{Nothing, Int} where {T}
+    info = get_thread(ld, t, true)
+    return info === nothing ? nothing : info.pl_tid
+end
+
 # PORT: pl-thread.c PL_thread_self
 # DIVERGES: the local data is an argument (`GET_LD`). Every local data names a record (`ld.thread_info`), so upstream's `-1`, a
 # thread with no Prolog thread, cannot be reached.
@@ -4540,6 +4549,46 @@ function get_interactor(
             return nothing
         end
     end
+end
+
+# PORT: pl-thread.c is_engine as pl_is_engine1_va
+# (PRED_IMPL("is_engine", 1, is_engine, 0), pl-thread.c:4504-4510 at the pin)
+# DIVERGES: not in `PL_predicates_from_thread` yet (the engine predicates are registered together, with `engine_create/3,4`).
+"`is_engine(@Term)`: true when `Term` is a live engine, or one whose last answer is still to be taken (pl-thread.c)."
+function pl_is_engine1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    return get_interactor(_query_gd(ld), ld, PL__t0, false) !== nothing ? FTRUE : FFALSE   # return get_interactor(A1, &th, false)
+end
+
+# PORT: pl-thread.c make_engine_options
+# DIVERGES: a tuple of `PL_option_t` rows without the `NULL_ATOM` terminator; no code scans it yet (`engine_create/3,4` is not on this branch).
+"The option table of `engine_create/4`: `stack_limit(Size)`, `alias(Atom)`, `inherit_from(Term)` (pl-thread.c)."
+const make_engine_options = (
+    PL_option_t(:stack_limit, OPT_SIZE | OPT_INF),
+    PL_option_t(:alias, OPT_ATOM),
+    PL_option_t(:inherit_from, OPT_TERM)
+)
+
+# PORT: pl-thread.c YIELD_ENGINE_YIELD
+# (#define YIELD_ENGINE_YIELD 256, pl-thread.c:4290: the code `engine_yield/1` makes `PL_next_solution` return)
+"The result code with which `engine_yield/1` leaves `PL_next_solution` (pl-thread.c)."
+const YIELD_ENGINE_YIELD = 256
+
+# PORT: pl-thread.c thread_symbol
+# (pl-thread.c:4391-4398 at the pin)
+# DIVERGES: the database is read from `ld`; the symbol is the atom (`T`), `nothing` where the C returns NULL_ATOM (a record with no handle yet).
+"The symbol the thread of `ld` is known by: inside an engine its caller thread, else its own handle's symbol (pl-thread.c)."
+function thread_symbol(ld::PL_local_data{T})::Union{Nothing, T} where {T}
+    gd = _query_gd(ld)
+    info = ld.thread_info
+    info.symbol == 0 && return nothing
+    a = _blob_term!(gd.atoms, gd.atom_symbols, T, info.symbol)
+    if info.is_engine                               # ld->thread.info->is_engine
+        th = symbol_thread_handle(gd, a)::thread_handle{T}      # symbol_thread_handle(ld->thread.info->symbol)
+        return th.interactor_thread                 # th->interactor.thread
+    end
+    return a                                        # ld->thread.info->symbol
 end
 
 # PORT: pl-thread.c activate_interactor
