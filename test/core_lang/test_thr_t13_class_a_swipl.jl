@@ -100,7 +100,7 @@ function _run(gd, ld, goal::_R)::Bool
     LK.putSlotValue!(ld, g + 1, goal)
     return LK.callProlog(gd, ld, LK.MODULE_user(gd).index, g, LK.PL_Q_PASS_EXCEPTION)
 end
-_ended(info)::Bool = timedwait(() -> istaskdone(info.tid::Task), 120.0) === :ok && !istaskfailed(info.tid::Task)
+_ended(info)::Bool = timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok && !istaskfailed(info.task::Task)
 
 _opts(xs::_R...) = _rlist(xs...)
 function _spawn(gd, ld, goal::_R, alias::String)
