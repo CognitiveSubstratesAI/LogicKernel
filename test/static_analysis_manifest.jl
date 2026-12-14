@@ -7361,10 +7361,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Sshare, Tuple{LK.IOSTREAM}, true),
     (LK.Ssize, Tuple{LK.IOSTREAM}, false),
     # STREAMX: the filter streams (pl-stream.c Sset_filter, the open function set); the callbacks' defaults are exempt
-    (LK.Sfread, Tuple{Vector{UInt8}, Int64, Int64, LK.IOSTREAM}, false),
-    (LK.Sfwrite, Tuple{Vector{UInt8}, Int64, Int64, LK.IOSTREAM}, false),
-    (LK.Sread_pending, Tuple{LK.IOSTREAM, Vector{UInt8}, Int64, Int64}, false),
-    (LK.Spending, Tuple{LK.IOSTREAM}, false), (LK.S__fileno, Tuple{LK.IOSTREAM}, false),
+    (LK.S__fileno, Tuple{LK.IOSTREAM}, false),
     (LK.Sfileno, Tuple{LK.IOSTREAM}, false),
     (LK.Sset_exception, Tuple{LK.IOSTREAM, Nothing}, false),
     (LK.Sset_filter, Tuple{LK.IOSTREAM, LK.IOSTREAM}, false),
