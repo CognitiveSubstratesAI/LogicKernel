@@ -6,6 +6,7 @@
 # TARGETS (audit D-0238): every test file that exercises the mutated code; `write_trie_ref` has no caller in src/ and no other test file
 # calls it (grep over test/*/*.jl at write time), so the new file is the only one.
 TTRIE = ["test/core_lang/test_trie_leftrows14c.jl"]
+TARGETS = TTRIE                                # the baseline's (mutate_ci.py plan reads TARGETS)
 R = "src/pl-trie.jl"
 MUTANTS = [
     # pl-trie.c write_trie_ref

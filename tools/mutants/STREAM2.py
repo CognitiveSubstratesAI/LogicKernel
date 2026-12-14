@@ -11,6 +11,12 @@
 #   - `Sset_timeout`, read by set_stream/2's timeout(T) in src/os/pl-file.jl (TARGETS_TMO);
 #   - `EPERM`, read by src/pl-error.jl's errno mapping (TARGETS_IO).
 OWN = "test/files/test_stream2_functions.jl"
+# The stream-filter lane's four test files (S05 merge, audit D-0238): they build streams (the IOSTREAM constructor), write and close
+# them (S_write, S_close_wrapped), and read and write characters (put_code, Sgetcode), so a mutant of those pieces is run on them too.
+FILT = [
+    "test/files/test_stream_filter_swipl.jl", "test/files/test_stream_pending_swipl.jl", "test/files/test_stream_wchar_swipl.jl",
+    "test/core_lang/test_stream_exception_swipl.jl",
+]
 TARGETS_OWN = [OWN]
 TARGETS_IO = [
     OWN,
@@ -18,7 +24,7 @@ TARGETS_IO = [
     "test/files/test_stream_swipl.jl", "test/files/test_tmp_files_swipl.jl",
     "test/core_lang/test_file_leftrows11.jl", "test/core_lang/test_fli_left8_wb.jl", "test/core_lang/test_s2a_swipl.jl",
     "test/core_lang/test_top1b_wrap_swipl.jl", "test/core_lang/test_top1_pro.jl", "test/db/test_gd_template.jl",
-]
+] + FILT
 TARGETS_TMO = [
     OWN,
     "test/core_lang/test_s2a_swipl.jl", "test/core_lang/test_prolog_flag_swipl.jl", "test/files/test_lb2b_swipl.jl",
@@ -26,7 +32,7 @@ TARGETS_TMO = [
 ]
 TARGETS_C = [
     "test/files/test_stream2c_functions.jl", "test/files/test_seek_swipl.jl", "test/files/test_stream_swipl.jl",
-]
+] + FILT
 TARGETS_D = ["test/files/test_stream2d_functions.jl"]
 # STREAM2-F (Svfprintf .. SdprintfX, the _svf_*/_sva_* helpers, TMPBUFSIZE, INT_INT): no caller in src/ but their own methods (grep of the
 # names over src/ and test/ at wip/stream2), so the STREAM2-F file is the only target.
