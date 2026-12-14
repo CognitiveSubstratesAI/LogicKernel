@@ -3161,10 +3161,18 @@ function _manifest_index(T)
         (LK.fix_module, Tuple{MOD, LK.m_reload{T}}, false),
         (LK.delete_old_predicate, Tuple{GD, LD, LK.SourceFile{T}, PR}, false),
         (LK.delete_old_predicates, Tuple{GD, LD, LK.SourceFile{T}}, false),
-        (LK.delete_pending_clauses, Tuple{GD, LD, LK.SourceFile{T}, D, LK.p_reload{T}}, false),
+        (
+            LK.delete_pending_clauses,
+            Tuple{GD, LD, LK.SourceFile{T}, D, LK.p_reload{T}},
+            false
+        ),
         (LK.end_reconsult_proc, Tuple{GD, LD, LK.SourceFile{T}, PR, LK.p_reload{T}}, false),
         (LK.endReconsult, Tuple{GD, LD, LK.SourceFile{T}}, false),
-        (LK.reconsultFinalizePredicate, Tuple{GD, LD, LK.sf_reload{T}, D, LK.p_reload{T}}, false),
+        (
+            LK.reconsultFinalizePredicate,
+            Tuple{GD, LD, LK.sf_reload{T}, D, LK.p_reload{T}},
+            false
+        ),
         (LK.highSourceFileIndex, Tuple{GD}, false),
         (LK.addModuleSourceFile, Tuple{LK.SourceFile{T}, MOD}, false),
         (LK._atom_is, Tuple{LD, T, Symbol}, false),
@@ -7609,6 +7617,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M1}, UInt64, UInt64}, false),
     (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M2}, UInt64, UInt64}, false),
     (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M3}, UInt64, UInt64}, false),
+    (LK._mpenc, Tuple{Int, Int, Int, Int}, false), (LK._mpdec, Tuple{Int}, false),
+    (_manifest_call_hook, Tuple{LK.MutexFreeHook{_M1}, UInt64, UInt64}, false),
+    (_manifest_call_hook, Tuple{LK.MutexFreeHook{_M2}, UInt64, UInt64}, false),
+    (_manifest_call_hook, Tuple{LK.MutexFreeHook{_M3}, UInt64, UInt64}, false),
     # CONT1: the continuations' run side (src/pl-cont.jl, src/pl-gc.jl, src/pl-fli.jl)
     _manifest_cont(_M2)...,
     # G1-3a: the mark phase (src/pl-gcmark.jl)
