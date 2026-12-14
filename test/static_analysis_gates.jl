@@ -251,7 +251,11 @@ function owned_methods(mod::Module)::Vector{Method}
             return nothing
         push!(ms, m)
     end
-    return sort!(ms; by=m -> (String(m.name), string(m.sig)))
+    # The sort key is computed ONCE per method: `sort!(ms; by = m -> (String(m.name), string(m.sig)))` recomputed
+    # `string(m.sig)` at every comparison (n log n calls; measured 584 s vs 12 s on 5596 methods, which alone ran
+    # the preflight's `format_port_check` stage past the client's 1800 s limit). `sortperm` is stable like `sort!`.
+    sort_keys = [(String(m.name), string(m.sig)) for m in ms]
+    return ms[sortperm(sort_keys)]
 end
 
 """
