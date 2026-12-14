@@ -1454,7 +1454,7 @@ end
     st.soi = 5
     LK.resolve_rlabel(st, UInt32(5), base)
     @test base[2] == c(3) && base[4] == c(1)
-    # a label no jump waits for changes nothing
+    # a label no jump waits for alters nothing
     st = mk([(5, 0, 1)])
     base = LK.code[LK.C_JMP, c(5), LK.I_NOP]
     st.soi = 2
@@ -1559,7 +1559,7 @@ end
     LK._qlf_instruction!(db.ld, st, b, _q6_op(:I_NOP))
     LK._qlf_instruction!(db.ld, st, b, UInt32(LK.V_LABEL))
     @test b.codes == [LK.C_JMP, c(1), LK.I_NOP]                                     # the label adds no code
-    # a label nothing waits for adds nothing and changes nothing
+    # a label nothing waits for adds nothing and alters nothing
     st = _qx_state(_q5_u32(9))
     LK._qlf_instruction!(db.ld, st, b, UInt32(LK.V_LABEL))
     @test b.codes == [LK.C_JMP, c(1), LK.I_NOP]
@@ -1639,7 +1639,7 @@ end
     b = LK.qlf_clause_code(db.user, false)
     LK._qlf_instruction!(ld, st, b, _q6_op(:B_FUNCTOR))
     @test isempty(b.literals) && LK.functor_literal(b.codes[2]) == 0 && LK.functor_arity(b.codes[2]) == 3
-    # a dict functor is refused while the clause is kept (resortDictsInClause is not ported), read as any other when it is skipped
+    # a dict functor is refused while the clause is kept (resortDictsInClause has no code yet), read as any other when it is skipped
     @test_throws LK.NotPortedError{_R} _q6_run(:H_FUNCTOR, _q5_func("dict", 3); db=db)
     r, b, = _q6_run(:H_FUNCTOR, _q5_func("dict", 3); db=db, skip=true)
     @test LK.functor_arity(b.codes[2]) == 3
@@ -1675,7 +1675,7 @@ end
     @test b.codes == [LK.I_CALL, c(1)] && b.procedures == [callee]
     # CA1_PROC of I_CALLM: module index then the procedure entry
     r, b, = _q6_run(:I_CALLM, vcat(_qx_code(LK.XR_MODULE), _qx_atom("qa6"), _q5_pred("qcallee", 1, "user")); db=db)
-    @test b.codes == [LK.I_CALLM, c(qa.index), c(1)] && b.procedures == [callee] && b.ctx === db.user   # only I_CONTEXT changes the context
+    @test b.codes == [LK.I_CALLM, c(qa.index), c(1)] && b.procedures == [callee] && b.ctx === db.user   # only I_CONTEXT alters the context
     # the NULL module word of I_CALLATM is the module index 0
     r, b, = _q6_run(:I_CALLATM, vcat(_qx_code(LK.XR_NULL), _qx_code(LK.XR_MODULE), _qx_atom("qa6"), _q5_pred("qcallee", 1, "user")); db=db)
     @test b.codes == [LK.I_CALLATM, c(0), c(qa.index), c(1)]

@@ -56,8 +56,8 @@ MUTANTS = [
          new="z === nothing ? length(s) : z"),
     dict(id="QLF2A-S6 qlfPutStringW leaves the stream in UTF-8 (KILL `qlfPutStringW`)",
          file=Q, targets=TARGETS,
-         old="    fd.encoding = oenc\n",
-         new="    fd.encoding = ENC_UTF8\n"),
+         old="\n    fd.encoding = oenc\n    return nothing",
+         new="\n    fd.encoding = ENC_UTF8\n    return nothing"),
     # getMagicString / putMagic
     dict(id="QLF2A-M1 getMagicString accepts a magic whose NUL is the last slot (KILL `getMagicString`)",
          file=Q, targets=TARGETS,
