@@ -2121,7 +2121,7 @@ const ALERT_SIGNAL = Int32(0x001)
 const ALERT_PROFILE = Int32(0x004)
 
 # PORT: pl-incl.h ALERT_WAKEUP
-# NOT PORTED: the other `ALERT_*` bits (the debugger, buffered output, exit requests, coverage, …) — nothing here
+# no code yet: the other `ALERT_*` bits (the debugger, buffered output, exit requests, coverage, …) — nothing here
 # sets them; `LD->alerted` carries the signal and the wakeup bits (G1-C), since TX1e the undo bit, since P3 the two limit bits and
 # since VMID1 the profile bit.
 "Alert bit: the wakeup list is not empty (pl-incl.h `ALERT_WAKEUP`)."

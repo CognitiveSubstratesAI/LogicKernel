@@ -30,7 +30,7 @@ naming the branch as open); no ref codes it.
 - The driver's string clause now writes `s"..."` by `write/1` (the old `format("s\"~w\"")` becomes `"s"~w""` in a Julia raw
   string, a syntax error in the live swipl check; piece A had no string answers).
 - tools/mutants/VMIPLAN1.py m13-m25 (13 new, 25 in all): `mutchk.py` bad 0, union == TARGETS. m19 (setNextFrameFlags omitted) may
-  survive as m10 may: then record it equivalent with the code reason or add a row. HANG WATCH: m13/m18/m22 call foreign
+  survive as m10 may: then record it equivalent with the code reason or add a row. LOOP WATCH: m13/m18/m22 call foreign
   predicates only.
 - Nothing was run on the kernel: the pins are swipl's; the gate decides.
 

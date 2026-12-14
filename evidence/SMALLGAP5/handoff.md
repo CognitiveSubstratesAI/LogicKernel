@@ -39,7 +39,7 @@ Platform candidates: none. Group (a): none (no code under another name found).
 3. Mutants: tools/mutants/SMALLGAP5.py (13 rows, plan OK, every `old` once) is written; check it is committed (see git log).
 4. Cost rows owed (never hand-edited): test/pkgtest_costs.tsv and test/unit_costs.tsv for test/core_lang/test_smallgap5.jl.
 5. docs/port_inventory.md is generated: regenerate (pl-wam.c markers +2 plus YIELD_TERM_FOREIGN/DEBUG, SWI-Prolog.h PL_S_YIELD_DEBUG).
-6. Term-scan grep over diff and messages: the diff was grepped for the D-0164 terms and the absence wording by hand (one hit reworded); the final grep over the commit messages is OWED.
+6. D-0164-term grep over diff and messages: the diff was grepped for the D-0164 terms and the absence wording by hand (one hit reworded); the final grep over the commit messages is OWED.
 7. Not tested: the `st === nothing` fallback of `debug_yield` (no space), a pending wakeup list in `debug_yield` (saveWakeup is tested in test_attvar_wakeup.jl).
 
 ## Decisions for the audit

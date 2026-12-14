@@ -180,5 +180,5 @@ SURVIVORS BY DESIGN: none listed as a row. The GAPS of the tests (a row would su
 `Output_a!(ci, VAROFFSET(vn))` (no test reads the operand word); the CA1_CHP exclusion of the pv raise and prolog_vars vs variables (equal in every row); the CA1_INTEGER/WORD/FLOAT/MPZ/MPQ/STRING
 success arms, CA1_FUNC, CA1_MODULE, CA1_AFUNC and the B_UNIFY_FC/VC, B_EQ_VC, B_NEQ_VC arm; the copy of source_no/owner_no; the RETRACTNOBREAK event in clearBreakPointsClause;
 replacedBreakUnlocked's `bp.clause.codes === PC.codes` guard (needs `replacedBreak(gd, Code(cu, 3))` with ca's offset 2 set); `PL_discard_foreign_frame` in `$current_break`.
-Loop-condition mutants (matching_unify_break's `stepPC`, `$current_break`'s `-1` resume) are left out as hang risks.
+Loop-condition mutants (matching_unify_break's `stepPC`, `$current_break`'s `-1` resume) are left out as risks of a loop that never ends.
 Dispatcher: no daemon was used by this piece (edit-only). Gate steps still owed: fmt, check, both test files x3 term types, test_type_discipline, pkgtest_way, push `mutants/COMP4` at the gate SHA.

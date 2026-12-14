@@ -136,7 +136,7 @@ MUTANTS = [
          old="    _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL))      # (tTop++)->address = p",
          new="    _trail_push!(ld, _trail_addr(p, TRAIL_GLOBAL + 1))   # (tTop++)->address = p"),
     # ── print_unhandled_exception and handles_unwind ──
-    dict(id="WAMGAP1-PU1 print_unhandled_exception prints an cancel ball (KILL W: PU, cancel is silent)",
+    dict(id="WAMGAP1-PU1 print_unhandled_exception prints the unwind(abort) ball (KILL W: PU, unwind(abort) is silent)",
          file=WAM, targets=[W, WAM2BT],
          old="    exclass == EXCEPT_ABORT && return false\n    if exclass == EXCEPT_THREAD_EXIT && handles_unwind(",
          new="    if exclass == EXCEPT_THREAD_EXIT && handles_unwind("),

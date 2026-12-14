@@ -38,7 +38,7 @@ LEFT (next agent, edit-only):
    :unwind), 1) &&` dropped (KILL t8(0)); `resourceException(ld, ld.exception_term) == 0` -> `true` (KILL t3); `continue` -> `break` (KILL t6);
    FR_CAUGHT clear dropped (KILL t1: uncaught). suspendTrace: `+= 1` -> `-= 1` (src/pl-trace.jl); resetTracer's `= 0` line dropped;
    `suspendTrace(ld, true)                              # suspendTrace(true)` dropped and `suspendTrace(ld, false)                     #   suspendTrace(false)`
-   dropped (targets QRY). None can hang (the loop is 0:1). NOT MUTATED (unreached, a gap): getSingleChar's and pl_break1's calls,
+   dropped (targets QRY). None can loop forever (the loop is 0:1). NOT MUTATED (unreached, a gap): getSingleChar's and pl_break1's calls,
    PL_rewind_foreign_frame (no row observes it), the QF re-read (positions do not move). Then mutchk bad 0, union==TARGETS.
 2. Cost rows unchanged (2.0 guess, cb4819273). 3. pubscan `bash ~/backups/lk-tools/pubscan.sh 64e102c1a..HEAD wam2` (0/0/0). 4. Gate agent.
 
@@ -59,7 +59,7 @@ Uncommitted on wip/wam1 (tip 64e102c1a), to be committed by the next agent after
   test -> `true`; the inner `_deref_loc` dropped (returns the compound); first arg `valPtr(w) + 1` -> `+ 2`; `return word(0)` ->
   `word(1)`. Trim the four WIDE mutants (push-data-kept, push-data-zero, pool-one-slot, pool-three-slots) to targets [W2] plus
   test/foreign/test_query.jl: `queryFrame.data` has no reader in src/ but PL_(set_)query_data, which only test_wam2_swipl.jl calls;
-  then TARGETS = union, mutchk bad 0. No hang mutant exists in the list.) No pubscan, no commit.
+  then TARGETS = union, mutchk bad 0. No endless-loop mutant exists in the list.) No pubscan, no commit.
 
 ### STOP — design question (numbered): b_throw's condition needs `debugstatus.suspendTrace`, which needs a NEW FIELD
 Upstream pl-vmi.c:5021 tests `debugstatus.suspendTrace == false`; the counter is raised by every PL_Q_NODEBUG query
@@ -123,7 +123,7 @@ Written at the context cap. Edit-only: nothing was run (no Julia), nothing pushe
 ## Skipped, with reason
 - b_throw's rewrite loop (pl-vmi.c:4996-5042) is NOT wired to `exception_hook`: it is the VMI (`uncachableException`/`resourceException`, `debugstatus.suspendTrace`, `PL_rewind_foreign_frame`,
   clearing FR_CAUGHT, the `for rewritten` loop around findCatcher); the two comments in b_throw say so. A user hook therefore never rewrites a ball in a running program yet.
-- `startCritical/endCritical` around the hook query: not ported (src/pl-pro.jl documents it); `endCritical() && rc` is `rc`.
+- `startCritical/endCritical` around the hook query: no code yet (src/pl-pro.jl documents it); `endCritical() && rc` is `rc`.
 - debug_yield, is_yieled_exception, put_vm_call, callBreakHook, DbgPrintInstruction: unchanged from WAM1's list.
 
 ## DONE by WAM2B (edit-only, nothing run)
@@ -163,7 +163,7 @@ Wiring, in the block between `bt_fid = ...` and `PL_close_foreign_frame(ld, bt_f
 1. a `for rewritten in 0:1` loop around the `findCatcher` call; the `@SAVE_REGISTERS/@LOAD_REGISTERS(QID)` pair goes around findCatcher AND around the hook call.
 2. the condition `!rewritten`, the ball is not `unwind(_)` and not a resource error. Neither is a function: upstream `uncachableException` (pl-wam.c:2286,
    `hasFunctor(*p, FUNCTOR_unwind1)`) is inlined at pl-wam.jl:7842 as `PL_is_functor(ld, ld.exception_term, mk_sym(T, :unwind), 1)`; `resourceException`
-   (pl-wam.c:2298) is not ported (read it first). `debugstatus.suspendTrace` is not kept (src/pl-pro.jl:494, src/pl-trace.jl:680: DBG1), so that test is
+   (pl-wam.c:2298) has no code yet (read it first). `debugstatus.suspendTrace` is not kept (src/pl-pro.jl:494, src/pl-trace.jl:680: DBG1), so that test is
    `true` until the debugger lands: say so in the DIVERGES.
 3. the call `exception_hook(gd, ld, QID, FR, bt_catchfr)`: FR is a frame index, `bt_catchfr` 0 or an index (the port already takes indices; `-1` is made inside).
 4. on true: `PL_rewind_foreign_frame(ld, bt_fid)` (src/pl-wam.jl:638), then `bt_catchfr != 0 && (ld.frames[bt_catchfr].flags &= ~FR_CAUGHT)` (findCatcher sets

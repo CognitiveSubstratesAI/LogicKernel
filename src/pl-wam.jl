@@ -215,7 +215,7 @@ end
 # Since TX1e `ALERT_UNDO` while undo goals are scheduled (pl-wam.c:245); since P3 the depth and inference limit bits; since VMIC1
 # `LD->slow_unify` (pl-wam.c:216-220, swipl-devel 18168e629eab), the field the body unification instructions read (`_slow_unify`);
 # since VMID1 `ALERT_PROFILE` while `ld.profile.active` (pl-wam.c:222-224 at the pin).
-# NOT PORTED: the other masks (exit requests, the debugger, string buffers, coverage).
+# no code yet: the other masks (exit requests, the debugger, string buffers, coverage).
 "Recompute `ld.alerted` from the engine's state: `ALERT_SIGNAL` while a signal is pending, `ALERT_WAKEUP` while the wakeup list is not empty, `ALERT_UNDO` while undo goals wait, the limit bits while a limit is set; and `ld.slow_unify` from the `vmi_builtin` and `occurs_check` flags (pl-wam.c)."
 function updateAlerted(ld::PL_local_data)::Nothing
     mask = Int32(0)
@@ -1107,7 +1107,7 @@ end
 # so a caller holding it — a built-in that ran this cleanup, a nested fast path — reads its own again
 # (upstream: one on the C stack per call); a new one only outside any query. A new record per call
 # was one of the two allocations per findall/3 sync-2 added (D-0140). The profiler test `!LD->profile.active` since VMID1
-# (pl-wam.c:760-762 at swipl-devel 18168e629eab). NOT PORTED: the debugger test (`debugstatus.debugging` is set by `debug/0` and
+# (pl-wam.c:760-762 at swipl-devel 18168e629eab). no code yet: the debugger test (`debugstatus.debugging` is set by `debug/0` and
 # read only in S_TABLED).
 """
     call_internal_det_foreign(gd, ld, proc, av) -> (used, rc)
@@ -3275,7 +3275,7 @@ const DET_EXIT = PL_Q_DETERMINISTIC | PL_Q_EXT_STATUS
 # (decision 1). It records its database in `ld.GD` (since V9c), which a built-in reads where
 # upstream reads its global `GD` (src/pl-global.jl), and refuses a local data that a second stack
 # overflow made unusable (since V5d; `outOfStack!`, src/pl-alloc.jl).
-# NOT PORTED: `globalizeTermRef` (a slot is never an unbound variable, L1c), the
+# no code yet: `globalizeTermRef` (a slot is never an unbound variable, L1c), the
 # debugger state `PL_Q_NODEBUG` saves (all but `FR_HIDE_CHILDS`). `updateAlerted` since AV3 (the
 # wakeup bit); the context module of a transparent predicate since MOD2 (`ctx`, a module record, or
 # `nothing` for upstream's NULL). The profiler's nodes since VMID1 (pl-wam.c:3016-3021, 3091-3094 at
@@ -4106,7 +4106,7 @@ end
 # the message term (`unhandled_exception(Ex)`, built by `_message_term` for upstream's `PL_FUNCTOR_CHARS ... PL_TERM`). No caller yet:
 # upstream's is the exception path of `PL_next_solution` when the query neither catches nor passes the exception, which prints
 # nothing here (see `b_throw_debug` in the run loop).
-"Print `unhandled_exception(Ex)` as an error unless `Ex` is an cancel, or a thread exit or halt the query handles (pl-wam.c)."
+"Print `unhandled_exception(Ex)` as an error unless `Ex` is the `unwind(abort)` ball, or a thread exit or halt the query handles (pl-wam.c)."
 function print_unhandled_exception(ld::PL_local_data{T}, qid::Int, ex::term_t)::Bool where {T}
     exclass = classify_exception(ld, ex)
     exclass == EXCEPT_ABORT && return false
@@ -6029,7 +6029,7 @@ function PL_next_solution_guarded(
 
     # PORT: pl-vmi.c depart_or_retry_continue
     # DIVERGES: the `LD->alerted` test goes to `depart_alerted` for the signal bit (G1-C), the two limit bits (P3), the undo bit (TX1e)
-    # and the profile bit (VMID1, swipl-devel 18168e629eab), not for the wakeup bit; the debugger is not ported. Upstream's order inside `depart_alerted` is kept:
+    # and the profile bit (VMID1, swipl-devel 18168e629eab), not for the wakeup bit; the debugger has no code yet. Upstream's order inside `depart_alerted` is kept:
     # the autoloader's early exit, the pending signals (`is_signalled`, a SAFE POINT of the stack collector), the scheduled undo goals
     # (`run_undo_hooks`; an exception it leaves is thrown), then the depth limit, then the inference limit.
     @label depart_or_retry_continue
@@ -6083,7 +6083,7 @@ function PL_next_solution_guarded(
     # `handleSignals` serves a pending `SIG_GC`, pl-setup.c `gc_handler`) is ported, between the autoloader's early exit and the undo goals.
     # DIVERGES: `enterDefinition(DEF)` is `(void)0` without threads (pl-incl.h:1349), so it has no line; `PROCEDURE_catch3` is `gd.procedures_catch3`.
     # Since VMID1 the profiler's call port, `Profile(FR->prof_node = profCall(DEF))` (pl-vmi.c:1995 at swipl-devel 18168e629eab).
-    # NOT PORTED: `getProcDefinedDefinition`'s other users, the coverage and debugger ports (none is ported).
+    # no code yet: `getProcDefinedDefinition`'s other users, the coverage and debugger ports (none is ported).
     # `levelFrame(FR)` is the frame's `UInt32` level, compared as `Int`.
     @label depart_alerted
     setLTop!(ld, argFrameP(ld.frames[FR].base, DEF.arity))      # lTop = argFrameP(FR, DEF->functor->arity)
@@ -7845,7 +7845,7 @@ function PL_next_solution_guarded(
 
     # ── supervisors (pl-vmi.c) ────────────────────────────────────────────────────────────────────
     # PORT: pl-vmi.c S_VIRGIN
-    # NOT PORTED: thread-local predicates (no threads). The profiler's `profSetHandle` since VMID1 (pl-vmi.c:3337-3340 at
+    # no code yet: thread-local predicates (no threads). The profiler's `profSetHandle` since VMID1 (pl-vmi.c:3337-3340 at
     # swipl-devel 18168e629eab); the node pointer is an index (src/pl-prof.jl file-wide 1), so the node is read through `prof_node_at`.
     @label S_VIRGIN
     setLTop!(

@@ -45,7 +45,7 @@ UPSTREAM message (prepared, pubscan-clean words):
      frame above -> call -> lTop == argFrameP(fr base, 2), fli_context == the one before, clause === nothing. Second row: newChoice(CHP_JUMP,
      fr) above the arguments, a foreign frame above it -> lTop == choice base + SIZEOF_CHOICE. Close the query.
 3. tools/mutants/WAM3.py (~25; copy tools/mutants/WAM2.py's format; TARGETS = test_wam3_swipl.jl plus every test file calling Undo!/do_undo
-   for the do_undo mutant (D-0238: `git grep -l 'Undo!\|PL_rewind_foreign_frame\|PL_discard_foreign_frame' -- test`). NO HANG: never drop
+   for the do_undo mutant (D-0238: `git grep -l 'Undo!\|PL_rewind_foreign_frame\|PL_discard_foreign_frame' -- test`). NO ENDLESS LOOP: never drop
    `ch = c.parent` in findStartChoice or the fli_context step. `python3 -I ~/backups/lk-reports/mutchk.py tools/mutants/WAM3.py` bad 0.
 4. Cost rows `core_lang/test_wam3_swipl.jl 3.0` in test/pkgtest_costs.tsv and test/unit_costs.tsv (a guess; flag it in the commit message).
 5. `bash ~/backups/lk-tools/pubscan.sh 472938257..HEAD wam3` expecting 0/0/0.
@@ -66,7 +66,7 @@ Done: LEFT items 2-5 above.
   choice points are popped (a close with forged `CHP_CLAUSE`/`CHP_DEBUG` choices above the frame would walk them in discardChoicesAfter).
 - tools/mutants/WAM3.py: 37 mutants, 2 declared equivalent (`qargs-magic-test-dropped`, `fsc-bound-inclusive`); mutchk: bad 0,
   union==TARGETS (TARGETS = the new file only: the five functions have no caller in src/ or in another test file; the files that call
-  `Undo!` do not reach `do_undo`'s mutated statement). Hang-free by construction (see its header).
+  `Undo!` do not reach `do_undo`'s mutated statement). Loop-free by construction (see its header).
 - Cost rows `core_lang/test_wam3_swipl.jl 3.0` in test/pkgtest_costs.tsv and test/unit_costs.tsv: a GUESS, re-measure at the gate.
 - pubscan f0b21a7da..HEAD: 0 / 0 / 0.
 

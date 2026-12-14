@@ -9,7 +9,7 @@
 # src/ besides it. `resumeAfterException` is reached by the files that name it (HOOK_RESUME). `pushQuery!`'s `fill!` and `_grow_pool!`'s
 # two slots feed `queryFrame.data`, whose only readers are PL_(set_)query_data: test_wam2_swipl.jl and test/foreign/test_query.jl
 # (QRY). `suspendTrace`'s two calls in PL_open_query / restore_after_query: [W2] observes the counter, QRY opens NODEBUG queries.
-# `resetTracer` is also called by test_top1_pro.jl. The loop runs at most twice (`for rewritten in 0:1`): no mutant can hang.
+# `resetTracer` is also called by test_top1_pro.jl. The loop runs at most twice (`for rewritten in 0:1`): no mutant can loop forever.
 # NOT MUTATED (the test does not reach them, a gap and not an equivalent): `in_hook = true`'s set, the recursive-hook warning,
 # the `debug`/`trace` pass-through after the hook query (a hook that changes the status), the catch/3 arm of isCaughtInOuterQuery,
 # `PL_same_term`'s negation and `exception_term == 0 ||` (exception_term is 0 after saveWakeup, so the same-term test is not reached

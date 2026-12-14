@@ -6,7 +6,7 @@ No Julia process, no push, no daemon. Code commit: 57b0caa0c (src/pl-wam.jl, src
 * The `vmi_builtin` comments now say the flag is an ordinary Prolog flag (`set_prolog_flag/2` sets it, `debug/0` clears it):
   `_slow_unify` (pl-wam.jl ~1916), `TYPE_TEST` DIVERGES, `B_EQ_VV`, `C_FASTCOND`, `I_FAIL`, `A_ADD_FC`.
   (`B_EQ_VC`, `I_TRUE`, `I_VAR` comments name no clearer: unchanged.)
-* `B_UNIFY_VV`: the stale `NOT PORTED: CHECK_WAKEUP` line is a plain comment pointing at the `ALERT_WAKEUP -> check_wakeup` test below it.
+* `B_UNIFY_VV`: the stale `no code yet: CHECK_WAKEUP` line is a plain comment pointing at the `ALERT_WAKEUP -> check_wakeup` test below it.
 * pl-vmi.jl (after the NOT EMITTED block): a prose note for `I_NOP` (declared, stepped over by `stepPC`, no emit, no `VMI_RUN` entry),
   `B_THROW` (undeclared, throw/1 compiles as a call), `bvar_globalise` (no label, cells), and the six `*W` instructions.
 
@@ -33,7 +33,7 @@ Pieces A-G need the Opus word (plan.md section 3): the first is A (ten labels, t
 
 ## Gates not run (edit-only)
 fmt, check, per-file runs, pubscan: pubscan of d8f5a86cd..HEAD is in the report. Comment-only change: a changed comment is read by
-`tools/port_check.jl`'s step-wait scan only where it starts with DIVERGES or NOT PORTED; the ones edited keep their start, the
+`tools/port_check.jl`'s step-wait scan only where it starts with DIVERGES or no code yet; the ones edited keep their start, the
 B_UNIFY_VV line no longer starts a marker (its sibling `# DIVERGES:` line stays).
 
 ## Daemons

@@ -8,7 +8,7 @@
 #   * unify_gl: the global cell takes the frame variable's content (variable, bound chain, atom, compound, small integer), `has_firstvar` protects it first;
 #   * put_call_goal: the goal `Name(Arg1 .. ArgN)` of the call about to be made, built from the next frame's arguments, sharing their variables;
 #   * grow_trail_ptr: one address entry on the trail, the position rides the temporary handle over a collection, `Undo!` resets the cell;
-#   * print_unhandled_exception: `unhandled_exception(Ball)` as an error message, except for the cancel ball, a thread-exit ball a query handles, and a halt
+#   * print_unhandled_exception: `unhandled_exception(Ball)` as an error message, except for the `unwind(abort)` ball, a thread-exit ball a query handles, and a halt
 #     ball a query handles or sent while the halt cleanup runs.
 # Expected values: swipl cannot be queried for any of these (they are C-level: the query record, the frame cells, the trail, a C function that has no
 # Prolog entry), so EVERY expectation is HAND-WRITTEN from the C at the pin; each testset says which lines. Rows that differ from the C by design are
@@ -397,12 +397,12 @@ function _wp_run(
     return (rc, lk_take_messages!(ld))
 end
 
-@testset "WAMGAP1: print_unhandled_exception prints unhandled_exception(Ball), except cancel and the unwinds a query handles" begin
+@testset "WAMGAP1: print_unhandled_exception prints unhandled_exception(Ball), except unwind(abort) and the unwinds a query handles" begin
     db = _RDB()
     ld = db.ld
     lk_install_message_collector!(db.gd, ld)
     lk_take_messages!(ld)
-    cancel_ball = _rf("unwind", _rs("abort"))
+    unwind_ball = _rf("unwind", _rs("abort"))
     halt3 = _rf("unwind", _rf("halt", _rg(3)))
     texit = _rf("unwind", _rf("thread_exit", _rs("x")))
     other = _rf("boom", _rg(1))
@@ -425,9 +425,9 @@ end
         @test isempty(msgs)
     end
 
-    # cancel: never printed (C: EXCEPT_ABORT), with or without a query, whatever its flags
-    silent(_wp_run(db, cancel_ball)...)
-    silent(_wp_run(db, cancel_ball, UInt32[NORMAL | HALT | TEXIT])...)
+    # unwind(abort): never printed (C: EXCEPT_ABORT), with or without a query, whatever its flags
+    silent(_wp_run(db, unwind_ball)...)
+    silent(_wp_run(db, unwind_ball, UInt32[NORMAL | HALT | TEXIT])...)
 
     # the other classes print: an ordinary ball, an error ball, no query at all
     printed(_wp_run(db, other)..., other)

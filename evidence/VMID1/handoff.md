@@ -8,7 +8,7 @@ this file sit in the worktree /home/shivaji1012/code/lk-lane-compplan1 (`git dif
 ## Upstream read (swipl-devel 18168e629eab)
 Every `prof_node` / `Profile()` site of the VM: pl-vmi.c 1926 (depart_or_retry_continue `FR->prof_node = NULL`), 1995
 (depart_alerted `Profile(FR->prof_node = profCall(DEF))`, after the undo hooks, before coverage and the depth limit), 2035-2037
-(the DEBUGGER arm of depart_alerted: profSetHandle after getProcDefinedDefinition; not ported, the debugger arm is absent),
+(the DEBUGGER arm of depart_alerted: profSetHandle after getProcDefinedDefinition; no code yet, the debugger arm has no code yet),
 2227-2230 (exit_continue -> exit_profile when active), 2251 (exit_det_error -> exit_profile always), 2265 (exit_watched
 profResumeParent), 2276-2280 (VMH exit_profile), 2380-2389 (I_EXITQUERY: profResumeParent(parent->prof_node or NULL)),
 3337-3340 (S_VIRGIN profSetHandle), 5590-5592 (i_metacall_common, the compiled-clause path: NFR->prof_node = FR->prof_node),
@@ -22,7 +22,7 @@ queryOfFrame, unmark_stacks) and pl-gc.c 4424-4534 (garbage_collect's own profCa
 ## Coded (uncommitted; `git diff 4ce294564`)
 1. src/pl-incl.jl: `localFrame.prof_node::Int` (after `flags`, pl-incl.h order) and `choice.prof_node::Int` (after `frame`);
    0 = NULL, a node index into `ld.profile.node_table`. Struct comments updated (no longer "not kept"). New
-   `# PORT: pl-incl.h ALERT_PROFILE` const `Int32(0x004)` above ALERT_WAKEUP; ALERT_WAKEUP's NOT PORTED text updated.
+   `# PORT: pl-incl.h ALERT_PROFILE` const `Int32(0x004)` above ALERT_WAKEUP; ALERT_WAKEUP's no code yet text updated.
    BOTH RECORDS CHANGE LAYOUT: the warm daemon restarts by itself on the first run.
 2. src/pl-gc.jl `_grow_pool!`: the two positional constructors get the new `0` (the only constructors; git grep checked).
 3. src/pl-wam.jl: updateAlerted sets ALERT_PROFILE (after the slow_unify block, upstream order); newChoice stores
@@ -34,7 +34,7 @@ queryOfFrame, unmark_stacks) and pl-gc.c 4424-4534 (garbage_collect's own profCa
    `prof_node_at(...)::call_node{T}` when `prof_node != 0`; i_metacall_clause `mc_f2.prof_node = ld.frames[FR].prof_node`;
    mcall_cont `mc_nf.prof_node = 0`; deep_backtrack's alerted block restructured to `if ld.alerted != 0` { undo branch;
    profFail(ld, db_c.prof_node) when active } (the undo branch's lines are unchanged, one indent deeper).
-   Every `Profile(...)` is spelled `if ld.profile.active != PROF_INACTIVE`. Comments that said "NOT PORTED: the profiler" at
+   Every `Profile(...)` is spelled `if ld.profile.active != PROF_INACTIVE`. Comments that said "no code yet: the profiler" at
    these labels and at PL_open_query are rewritten to name VMID1 and the pin.
 4. src/pl-prof.jl: header paragraph and file-wide DIVERGES 3 rewritten (VM now charges the tree; prof_clear_stacks still
    absent, explained: the profiler is started by no predicate, so there is no running query to clear; it comes with PROF1).
