@@ -77,7 +77,6 @@ include("os/pl-glob.jl")       # swipl-devel src/os/pl-glob.c — wildcard_match
 include("os/pl-cstack.jl")     # swipl-devel src/os/pl-cstack.c — the C-stack fallbacks, named refusals (lane F)
 include("os/pl-table.jl")      # swipl-devel src/os/pl-table.c — the lock-free hash tables, word -> word (lane F; bucket order)
 include("os/pl-file.jl")       # swipl-devel src/os/pl-file.c — the file an open stream reads (the loader); the output redirect, with_output_to/2 (O1B)
-include("pl-zip.jl")          # swipl-devel src/pl-zip.c — zip archives: the argument checks, minizip refused by name (lane F, ZIP1)
 include("pl-setup.jl")         # swipl-devel src/pl-setup.c — emptying the stacks of a new LD
 include("pl-proc.jl")          # swipl-devel src/pl-proc.c — predicates, assert, retract, clause GC
 include("pl-srcfile.jl")       # swipl-devel src/pl-srcfile.c — source files: consulting a file (first load)
@@ -115,6 +114,7 @@ include("pl-zlib.jl")          # packages/zlib/zlib4pl.c — the carrier binding
 include("minizip/ioapi.jl")    # swipl-devel src/minizip/ioapi.c, ioapi.h and the three archive sources of src/pl-zip.c — the IO layer of the minizip hand port (ZIP1-1)
 include("minizip/unzip.jl")    # swipl-devel src/minizip/unzip.c, unzip.h — the reader: structs, central-directory search, unzOpen2_64, unzClose, unzClone (ZIP1-1, part 1)
 include("minizip/zip.jl")      # swipl-devel src/minizip/zip.c, zip.h — the writer, part 1: the structs, zipOpen2_64, zipOpenNewFileInZip4_64, the local header writer (ZIP1-4a)
+include("pl-zip.jl")          # swipl-devel src/pl-zip.c — the zipper, its locks, the argument checks and the entry streams over the minizip port (lane F, ZIP1; after minizip/*.jl: the zipper holds their types)
 include("pl-ext.jl")           # swipl-devel src/pl-ext.c — registering the built-ins; their dispatch
 include("gd_template.jl")       # ORIGINAL — the template database: a copy of a booted PL_global_data{T} per new database (LB4 b1, dormant)
 include("boot_image.jl")       # ORIGINAL — the readers of a booted database: T1 predicates, T3 source files (LB4 b1-3)
