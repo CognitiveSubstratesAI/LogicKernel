@@ -2750,13 +2750,54 @@ function thread_tid_property(
     return false
 end
 
+# PORT: pl-thread.c sizeof_thread
+# (pl-thread.c:3156-3183 at the pin)
+# DIVERGES: the kernel's own count in bytes, not upstream's: `sizeof(*info)` and `sizeof(*ld)` are the sizes of the Julia records, and
+# `sizeStackP` of a stack is `_size_stack` (8 bytes a word) plus the stack's spare as `ld.global_spare`, `ld.local_spare` and
+# `ld.trail_spare` hold it. NOT counted, named: the argument stack (the kernel has none), the message queue (`sizeof_message_queue`), the
+# thread-local definitions (`sizeof_local_definitions`) and the tabling node pool. The record of the main thread keeps no local data
+# (`thread_data` is `nothing`, see `initPrologThreads!`): `ld` counts when it is the main thread's own (`ld.thread_info === info`), else
+# only the record counts.
+"The bytes the thread `info` uses, 0 when it is not running (pl-thread.c)."
+function sizeof_thread(
+    ld::PL_local_data{T}, info::PL_thread_info{T}
+)::Int where {T}
+    size = sizeof(PL_thread_info{T})
+    tld = info.thread_data
+    if info.status != PL_THREAD_RUNNING
+        return 0
+    end
+    if tld === nothing && ld.thread_info === info
+        tld = ld
+    end
+    if tld !== nothing
+        eld = tld::PL_local_data{T}
+        size += sizeof(PL_local_data{T})
+        size += _size_stack(eld, :global) + 8 * eld.global_spare
+        size += _size_stack(eld, :local) + 8 * eld.local_spare
+        size += _size_stack(eld, :trail) + 8 * eld.trail_spare
+    end
+    return size
+end
+
+# PORT: pl-thread.c thread_size_property
+# (pl-thread.c:3326-3338 at the pin)
+"`thread_property(Thread, size(Bytes))`: the memory the thread uses, when it is running (pl-thread.c)."
+function thread_size_property(
+    ld::PL_local_data{T}, info::PL_thread_info{T}, prop::term_t
+)::Bool where {T}
+    size = sizeof_thread(ld, info)
+    if size != 0
+        return PL_unify_int64(ld, prop, size)
+    end
+    return false
+end
+
 # PORT: pl-thread.c tprop_list
 # (pl-thread.c:3356-3369 at the pin)
 # DIVERGES: the functors' names only (arity 1 each, upstream's `FUNCTOR_id1` ... `FUNCTOR_class1`); the function of entry `i` is the
-# `i`-th of the property functions, called through `_thread_prop_call`. Entry 10, `size`, is listed (so `size(_)` is no domain error
-# and keeps its place in the enumeration) but its function is NOT ported: `sizeof_thread` and `thread_size_property` need
-# `sizeStackP` of the four stacks, `sizeof_message_queue` and `sizeof_local_definitions`, none of which is ported; the entry fails
-# (upstream answers the size of a running thread).
+# `i`-th of the property functions, called through `_thread_prop_call`. Entry 10, `size`, answers `thread_size_property` (the sizes it
+# leaves out are named at `sizeof_thread`).
 "The properties of a thread, in upstream's order (pl-thread.c `tprop_list`)."
 const tprop_list = (
     :id, :alias, :status, :detached, :debug, :debug_mode, :engine, :thread,
@@ -2777,7 +2818,7 @@ function _thread_prop_call(
     fn == 7 && return thread_engine_property(ld, info, arg)
     fn == 8 && return thread_thread_property(ld, info, arg)
     fn == 9 && return thread_tid_property(ld, info, arg)
-    fn == 10 && return false                        # thread_size_property: not ported, see `tprop_list`
+    fn == 10 && return thread_size_property(ld, info, arg)
     return thread_class_property(ld, info, arg)
 end
 

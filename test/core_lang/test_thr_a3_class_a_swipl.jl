@@ -6,7 +6,7 @@
 #   * `unify_thread_status` and `unify_engine_status` (pl-thread.c:2695-2765): every status, the return value record, `lock`;
 #   * the property functions `thread_{id,alias,status,detached,debug,debug_mode,engine,thread,class}_property` (pl-thread.c:3197-3360) and `symbol_alias`;
 #   * `free_thread_info` clears `return_value` (pl-thread.c:2818).
-# THR-A4 (r09-r15), swipl 10.1.20 answers: `thread_property(main, P)` gives id(1), alias(main), status(running), detached(false), debug(true), debug_mode(false), engine(false), system_thread_id(N), size(N), class(console) in that order (this port gives no size(N), no class(console): `size` is not ported, the main thread has no class: rows r12/r14 pin them); `thread_property(T, id(X))` gives one answer per thread (`main`, then a running `w7`), `thread_property(T, alias(w7))` the thread `w7`, `thread_property(main, alias(x))`, `(main, thread(_))` fail; the errors are `domain_error(thread_property, foo(_))`, `domain_error(thread_property, foo)`, `type_error(thread_property, 1)`, `domain_error(thread_property, id(_,_))`, `existence_error(thread, nosuch)`, `type_error(thread, 1.5)` and `type_error(thread, f(x))`, and after a join `existence_error(thread, w6)`; `is_thread` is true for `main`, 1 and a running thread's alias, false for 2 (none), foo, `_`, 1.5, f(x), "main", 0, -1 and a joined thread's alias. The retry state, `advance_state`, the table order and the OS thread id's value are not answered by a goal: hand-written from the C.
+# THR-A4 (r09-r15), swipl 10.1.20 answers: `thread_property(main, P)` gives id(1), alias(main), status(running), detached(false), debug(true), debug_mode(false), engine(false), system_thread_id(N), size(N), class(console) in that order (this port gives size(N) as the kernel counts it, no class(console): the main thread has no class: rows r12/r14 pin them); `thread_property(T, id(X))` gives one answer per thread (`main`, then a running `w7`), `thread_property(T, alias(w7))` the thread `w7`, `thread_property(main, alias(x))`, `(main, thread(_))` fail; the errors are `domain_error(thread_property, foo(_))`, `domain_error(thread_property, foo)`, `type_error(thread_property, 1)`, `domain_error(thread_property, id(_,_))`, `existence_error(thread, nosuch)`, `type_error(thread, 1.5)` and `type_error(thread, f(x))`, and after a join `existence_error(thread, w6)`; `is_thread` is true for `main`, 1 and a running thread's alias, false for 2 (none), foo, `_`, 1.5, f(x), "main", 0, -1 and a joined thread's alias. The retry state, `advance_state`, the table order and the OS thread id's value are not answered by a goal: hand-written from the C.
 #   * THR-A4: `system_thread_id` and `thread_tid_property` (pl-thread.c:2040-2064, 3305-3320), `tprop_list` (3356-3369), `get_prop_def` (8407-8430), `advance_state` (3380-3402), `thread_property/2` (3405-3512) and `is_thread/1` (3514-3519).
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 using Test, LogicKernel
@@ -472,11 +472,11 @@ end
 @testset "THR-A4 r12: thread_property/2 of one thread (pl-thread.c:3405-3512)" begin
     os_tid = Int(ccall((:gettid, "libc.so.6"), Cint, ()))
     gd, ld, main, i2, i3, i4 = _threads_db()
-    # all properties of main, in upstream's order (swipl also gives size(N) and class(console): not ported, see the header)
+    # all properties of main, in upstream's order (swipl also gives class(console): the main thread has no class here, see the header)
     res = _all(ld, _TP, _a(:main), _v())
     @test [_pn(r) for r in res] ==
         ["id", "alias", "status", "detached", "debug", "debug_mode", "engine",
-        "system_thread_id"]
+        "system_thread_id", "size"]
     @test all(r -> lk_eq(r[1], _a(:main)), res)
     @test lk_eq(res[1][2], _c(:id, _i(1))) && lk_eq(res[2][2], _c(:alias, _a(:main)))
     @test lk_eq(res[3][2], _c(:status, _a(:running)))
@@ -500,7 +500,9 @@ end
     res = _all(ld, _TP, _a(:main), _c(:engine, _v()))
     @test length(res) == 1 && lk_eq(res[1][2], _c(:engine, _FALSE))
     @test isempty(_all(ld, _TP, _a(:main), _c(:class, _v())))         # swipl: class(console); the main thread has no class here
-    @test isempty(_all(ld, _TP, _a(:main), _c(:size, _v())))          # swipl: size(N); not ported, but no domain error
+    res = _all(ld, _TP, _a(:main), _c(:size, _v()))                   # swipl: size(N); the kernel's own count of the running thread
+    @test length(res) == 1 && _pn(res[1]) == "size" && LK.kind(LK.child(res[1][2], 2)) === LK.GND
+    @test isempty(_all(ld, _TP, _i(4), _c(:size, _v())))
     @test LK.PL_exception(ld, 0) == 0
     # the exited thread 4, by number: its status carries the exit value, it has no alias
     res = _all(ld, _TP, _i(4), _c(:status, _v()))
@@ -510,6 +512,27 @@ end
     ok, _ = _call(ld, _TP, _i(3), _c(:id, _v()))
     @test !ok && _formal(ld) == ["existence_error", "thread", "<other>"]
     @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+@testset "THR-A4 r12b: sizeof_thread (pl-thread.c:3156-3183): the kernel's own count of a running thread" begin
+    gd, ld, main, i2, i3, i4 = _threads_db()
+    # the record, the local data, the three stacks and their spares (the main thread's data is `ld`, the caller's own); the spares are
+    # set apart so that each term of the sum is told from the others
+    want(l) = sizeof(LK.PL_thread_info{_P}) + sizeof(LK.PL_local_data{_P}) + 8 * length(l.gstack) + 8 * l.lMax + 8 * length(l.trail) +
+        8 * l.global_spare + 8 * l.local_spare + 8 * l.trail_spare
+    eld = i2.thread_data
+    eld.global_spare, eld.local_spare, eld.trail_spare = 5, 7, 11
+    ld.global_spare, ld.local_spare, ld.trail_spare = 13, 17, 19
+    @test LK.sizeof_thread(ld, main) == want(ld)
+    @test LK.sizeof_thread(ld, i2) == want(eld)
+    t = LK.PL_new_term_ref(ld)                                        # thread_size_property: the integer, as sizeof_thread counts it
+    @test LK.thread_size_property(ld, i2, t) && lk_eq(lk_answer(ld, t), _i(want(eld)))
+    @test !LK.thread_size_property(ld, i4, LK.PL_new_term_ref(ld))
+    @test LK.sizeof_thread(eld, main) == sizeof(LK.PL_thread_info{_P}) # not the main thread's own data: only the record counts
+    @test LK.sizeof_thread(ld, i4) == 0 && LK.sizeof_thread(ld, i3) == 0 # exited and reserved: no size
+    ld.global_spare, ld.local_spare, ld.trail_spare = 0, 0, 0
+    eld.global_spare, eld.local_spare, eld.trail_spare = 0, 0, 0
+    @test LK.sizeof_thread(ld, main) == want(ld)
 end
 
 @testset "THR-A4 r13: thread_property/2 of every thread (pl-thread.c:3405-3512)" begin
@@ -538,9 +561,9 @@ end
     res = _all(ld, _TP, _v(), _v())
     @test ["$(_th(r)):$(_pn(r))" for r in res] == [
         "main:id", "main:alias", "main:status", "main:detached", "main:debug",
-        "main:debug_mode", "main:engine", "main:system_thread_id",
+        "main:debug_mode", "main:engine", "main:system_thread_id", "main:size",
         "w7:id", "w7:alias", "w7:status", "w7:detached", "w7:debug", "w7:debug_mode",
-        "w7:engine",
+        "w7:engine", "w7:size",
         "4:id", "4:status", "4:detached", "4:debug", "4:debug_mode", "4:engine",
         "4:class"
     ]
@@ -548,9 +571,9 @@ end
     LK.free_thread_info(gd, i4)
     res = _all(ld, _TP, _v(), _c(:id, _v()))
     @test [_th(r) for r in res] == ["main", "w7"]
-    # a named thread with no property given: every property it has (w7: 7 answers, no system_thread_id), the thread stays as given
+    # a named thread with no property given: every property it has (w7: 8 answers, size(N) but no system_thread_id), the thread stays as given
     res = _all(ld, _TP, _a(:w7), _v())
-    @test length(res) == 7 && all(r -> lk_eq(r[1], _a(:w7)), res)
+    @test length(res) == 8 && all(r -> lk_eq(r[1], _a(:w7)), res)
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
 
