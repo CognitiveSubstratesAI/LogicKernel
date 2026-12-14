@@ -26,13 +26,26 @@ TARGETS = T + [
 S = "src/pl-setup.jl"
 
 CALL = "    initMutexRef(atoms)                        # initMutexRef (pl-mutex.c:134-138)\n"
-SYMS = (
+# MUTEX4 put the message-queue registration (a comment of 4 lines and one call) between the mutex call and `syms`, and the zipper registration
+# (two lines) between initTries! and initUndo!: the olds below read them as part of SYMS and TRIES so every row still matches once.
+MQ = (
+    "    # MUTEX4: initPrologThreads goes on to initMessageQueues (pl-thread.c:1058, :5543-5548): message_queue, then thread, right after mutex and\n"
+    "    # before record (pl-dbref.c:306), so the C ranks are mutex -1, message_queue -2, thread -3, record -4, clause -5, trie -6, zipper -7, undo -8,\n"
+    "    # closure -9, then the stream type at its first stream (initIO, pl-file.c:547); swipl 10.1.20 sorts stream < zipper < trie < clause < record\n"
+    "    # < thread < message_queue < mutex.\n"
+    "    initMessageQueues(atoms)                   # initMessageQueues (pl-thread.c:5543-5548)\n"
+)
+ZIP = (
+    "    initZip!(atoms)                            # initZip (setup:150): the zipper blob type (MUTEX4); makes the atom `zipper`, as PL_new_atom does\n"
+    "    setAtomSymbol!(syms, indexAtom(_blob_registration(atoms, zipper_blob).atom_name), mk_sym(T, :zipper))   # the symbol of the atom initZip made (as the built-ins')\n"
+)
+SYMS = MQ + (
     "    syms = atom_symbols{T}()                   # (the atoms' symbols: filled as words are made)\n"
     "    registerBuiltinAtomSymbols!(atoms, syms)   # (the built-in atoms' symbols: upstream's a->name, pl-atom.c:1977)\n"
     "    functors = initFunctors!(functors_t())     # initFunctors (after the atoms, as upstream's)\n"
 )
 DBREF = "    initDBRef!(atoms)                          # initDBRef (setup:146): the clause blob type (D1)\n"
-TRIES = "    initTries!(atoms)                          # initTries (setup:149): the trie blob type (TAB1 TR1)\n"
+TRIES = "    initTries!(atoms)                          # initTries (setup:149): the trie blob type (TAB1 TR1)\n" + ZIP
 UNDO = "    initUndo!(atoms)                           # initUndo (setup:151): the undo blob type (TX1e)\n"
 WRAP = "    initWrap!(atoms)                           # initWrap (setup:152): the closure blob type (TAB1-min)\n"
 
