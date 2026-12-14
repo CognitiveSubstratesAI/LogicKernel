@@ -1,0 +1,61 @@
+thread_waiting_for::Union{Nothing, thread_wait_for{T}}
+last_modified::gen_t
+mutable struct thread_dcell
+ld::AbstractLocalData
+next::Union{Nothing, thread_dcell}
+prev::Union{Nothing, thread_dcell}
+mutable struct thread_wait_area
+mutex::ReentrantLock
+cond::Threads.Condition
+w_head::Union{Nothing, thread_dcell}
+w_tail::Union{Nothing, thread_dcell}
+wait::Union{Nothing, thread_wait_area}
+mutable struct thread_wait_channel{T}
+type::twf_type
+signalled::Bool
+flags::UInt32
+generation::gen_t
+obj::Union{Nothing, module_t{T}, definition{T}}
+mutable struct module_cell{T}
+module_::module_t{T}
+prev::Union{Nothing, module_cell{T}}
+mutable struct thread_wait_for{T}
+channels::Vector{thread_wait_channel{T}}
+signalled::Bool
+registered::Union{Nothing, thread_dcell}
+updating::Union{Nothing, module_cell{T}}
+mutable struct PL_thread_final_statistics
+cputime::Float64
+inferences::UInt64
+tid::Int
+return_value::Union{Nothing, record{T}}
+in_exit_hooks::Bool
+joined_by_creator::Bool
+joining_by::Int
+symbol::UInt64
+statistics::PL_thread_final_statistics
+task::Union{Nothing, Task}
+access_kvs::Union{Nothing, KVS}
+access_atom_table::UInt64
+access_atom_bucket::UInt64
+access_predicate::Union{Nothing, Definition{T}}
+access_functor_table::UInt64
+c_stack_low::Bool
+goal::Union{Nothing, record{T}}
+module_::Int
+debug_classes::Dict{Symbol, Bool}
+ld_free_list::Vector{AbstractLocalData}
+gc_id::Int
+gc_starting::Bool
+gc_initialized::Bool
+gc_requests::Int
+gc_mutex::ReentrantLock
+gc_cond::Threads.Condition
+mutexes::Vector{counting_mutex}
+handles::Vector{Union{Nothing, AbstractThreadHandle}}
+gced_threads::Union{Nothing, AbstractThreadHandle}
+thread_gc_running::Bool
+gced_lock::ReentrantLock
+thread_max::Int
+engines_finished::Int
+main_messages::Union{Nothing, AbstractMessageQueue}
