@@ -4124,10 +4124,6 @@ end
 "The type of `queueTable` (pl-thread.c): queue key --> queue number, with the `free_queue_symbol` hook (of the database's term type `T`, so the hook's call on a queue is no runtime dispatch)."
 const QueueTable{T} = Table{Nothing, QueueFreeHook{T}}
 
-# Since THR-T12 (R4): `mutex_table` (`GD->thread.mutexTable`, pl-global.h:458: name --> mutex, a `Table` with the `free_symbol` hook
-# `unalloc_mutex_symbol`, made by `initMutexes`) and `mutex_refs` (ORIGINAL, as `queue_refs`: the mutexes by number, the value of the table
-# and the payload of an anonymous mutex's blob). `AbstractUserMutex` is the supertype of `pl_mutex{T}` (src/pl-mutex.jl), `MutexFreeHook` the
-# hook of the table (its method is in src/pl-mutex.jl).
 "The supertype of `pl_mutex{T}` (src/pl-mutex.jl), here so that the database's structs can hold user mutexes."
 abstract type AbstractUserMutex end
 
@@ -4172,7 +4168,10 @@ const MutexTable{T} = Table{Nothing, MutexFreeHook{T}}
 # Since THR-A24: `thread_max` (`GD->thread.thread_max`, 4 at `initPrologThreads!`, doubled by `resizeThreadMax!` when `alloc_thread` fills the last
 # slot) and `engines_finished` (`GD->statistics.engines_finished`, counted by `done_interactor!` and `destroy_interactor!`). DIVERGES
 # (representation only): `infos` is a growing `Vector` (see (1)), so `thread_max` only counts the capacity upstream's array would have.
-
+# Since THR-T12 (R4): `mutex_table` (`GD->thread.mutexTable`, pl-global.h:458: name --> mutex, a `Table` with the `free_symbol` hook
+# `unalloc_mutex_symbol`, made by `initMutexes`) and `mutex_refs` (ORIGINAL, as `queue_refs`: the mutexes by number, the value of the table
+# and the payload of an anonymous mutex's blob). `AbstractUserMutex` is the supertype of `pl_mutex{T}` (src/pl-mutex.jl), `MutexFreeHook` the
+# hook of the table (its method is in src/pl-mutex.jl).
 "The thread table of a database: the thread records by id, the id counters and the alias table (pl-global.h `GD->thread`); since THR-T4 the queue table."
 mutable struct thread_state{T}
     const infos::Vector{Union{Nothing, PL_thread_info{T}}}    # thread.threads: by pl_tid (index 1 is thread 1)

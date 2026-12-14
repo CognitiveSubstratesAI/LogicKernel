@@ -329,8 +329,9 @@ end
     @test all(b -> (@atomic b.v) === nothing, v.blocks)                             # free_ldef_vector dropped every block
     @test LK.getProcDefinitionForThread(def, me) === nothing && LK.getProcDefinitionForThread(def, i1.pl_tid) === nothing
     @test t1.thread_local_definitions.definition === nothing                        # unregistered in the chain of a thread that has local data
-    @test ld.thread_local_definitions.definition === def                            # DIVERGES: thread 1 has no `thread_data` (pl-thread.jl initPrologThreads): its cell stays
-    @test LK.cleanupLocalDefinitions(gd, ld) === nothing && ld.thread_local_definitions === nothing   # and is skipped there, the vector being gone
+    @test ld.thread_local_definitions.definition === def                            # note: thread 1 has no `thread_data` (pl-thread.jl initPrologThreads): its cell stays
+    @test LK.cleanupLocalDefinitions(gd, ld) === nothing &&
+        ld.thread_local_definitions === nothing   # and is skipped there, the vector being gone
     @test _ncl(d0) == 0 && _ncl(d1) == 0                                          # destroyLocalDefinition emptied both
     @test LK.getLocalProcDefinition(gd, ld, def) === def                            # no vector left: the predicate's own definition
     @test lk_eq(_ldefs(ld, _rf("t14m", _vv())), _rnil())
