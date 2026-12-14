@@ -1694,11 +1694,11 @@ end
 # by one, which is quadratic in the number of digits. The digits are copied to a buffer as plain ASCII digits,
 # the digit group separators removed.
 
-# PORT: pl-read.c digit_chars
+# ORIGINAL (THR-A11): `digit_chars` is a helper of this port, not a function of pl-read.c (the C reads the digits through `mpz_set_str` inside `scan_decimal and scan_number`).
 "The digit characters, by value, as `mpz_set_str` reads them (pl-read.c)."
 const digit_chars = "0123456789abcdefghijklmnopqrstuvwxyz"
 
-# PORT: pl-read.c mpz_from_digits
+# ORIGINAL (THR-A11): `mpz_from_digits` is a helper of this port, not a function of pl-read.c (the C reads the digits through `mpz_set_str` inside `scan_decimal and scan_number`).
 # DIVERGES: the digits are a byte vector without the terminating 0 upstream adds; `tryparse` takes the place of
 # `mpz_set_str` (both refuse a digit outside the base).
 "The big integer of the ASCII digits `b` in `base`, negated if `negative`, into `n` (pl-read.c): `NUM_OK` or `NUM_IOVERFLOW`."
@@ -1713,7 +1713,7 @@ function mpz_from_digits(b::Vector{UInt8}, base::Int, negative::Bool, n::number)
     return NUM_OK
 end
 
-# PORT: pl-read.c scan_decimal_mpz
+# ORIGINAL (THR-A11): `scan_decimal_mpz` is a helper of this port, not a function of pl-read.c (the C reads the digits through `mpz_set_str` inside `scan_decimal`).
 # DIVERGES: returns `(status, next, grouped)`, where upstream moves `*sp` (only when the status is `NUM_OK`) and
 # updates `*grouped`; `grouped` is the flag so far.
 "Scan the decimal digits from `zero` at `s` into the big integer `n`: `(status, next, grouped)` (pl-read.c)."
@@ -1755,7 +1755,7 @@ function scan_decimal_mpz(
     return (rc, rc == NUM_OK ? s : s0, grouped)
 end
 
-# PORT: pl-read.c scan_number_mpz
+# ORIGINAL (THR-A11): `scan_number_mpz` is a helper of this port, not a function of pl-read.c (the C reads the digits through `mpz_set_str` inside `scan_number`).
 # DIVERGES: returns `(status, next)`, where upstream moves `*sp` (only when the status is `NUM_OK`).
 "Scan the digits of base `base` at `q` into the big integer `n`: `(status, next)` (pl-read.c)."
 function scan_number_mpz(
