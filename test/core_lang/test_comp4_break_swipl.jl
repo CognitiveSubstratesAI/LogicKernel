@@ -7,10 +7,9 @@
 #     with `swipl` on PATH the live answers are compared with the pins too.
 #   * KNOWN DIFFERENCES (named in src/pl-comp.jl, "break-points"): (1) the kernel has no `D_BREAK` instruction, a break-point is a table entry
 #     alone and the clause code is NOT changed (swipl replaces the instruction); no row can see it through Prolog, the Julia testsets below pin
-#     it (`codes` before == after). (2) `retract/1` of a clause that has break-points does not call `clearBreakPointsClause` yet (pl-proc.jl
-#     carries "no breakpoints"): swipl raises the event `retract` for each (row b16: swipl `[true-0, retract-0]`, kernel `[true-0]`). A row whose two
-#     lines differ must be listed in `_CP_DIVERGES` and the other way round. CHECKLIST: when the call is wired the row b16 becomes exact and
-#     `_CP_DIVERGES` empties.
+#     it (`codes` before == after). (2) was `retract/1` not calling `clearBreakPointsClause`: wired in BRK1 (`retract_clause!`, pl-proc.c:1704),
+#     rows b16 and b18 (swipl: the event `retract` for each break-point, the table emptied of the clause's entries) are exact now. A row whose
+#     two lines differ must be listed in `_CP_DIVERGES` and the other way round; the list is empty.
 #   * no row: an offset that is an OPERAND (swipl 10.1.20 ends its process on `'$break_at'(Ref, 2, true)` for `cu/1`, where 2 is the operand of
 #     `b_unify_var`; the answer is undefined upstream, so nothing is pinned); the order of `'$current_break'/2` answers (swipl's is its hash
 #     table's: the pins sort, the Julia testset c05 pins the kernel's insertion order and says so).
@@ -381,6 +380,10 @@ end
     @test LK.replacedBreak(gd, LK.Code(cl, 1)) == LK.I_ENTER
     @test LK.replacedBreak(gd, LK.Code(cu, 4)) == LK.H_FUNCTOR
     @test LK.replacedBreakUnlocked(gd, LK.Code(cu, 4)) == LK.H_FUNCTOR
+    # the same position as `cl`'s break (offset 2) in a clause that has none there: its own instruction, not `cl`'s saved I_CALL
+    cf = _cf(gd, ld)
+    @test LK.decode(LK.Code(cf, 3)) == LK.I_EXITFACT
+    @test LK.replacedBreak(gd, LK.Code(cf, 3)) == LK.I_EXITFACT == LK.replacedBreakUnlocked(gd, LK.Code(cf, 3))
     # free_break_symbol puts the saved instruction back at the offset
     bp = gd.comp_breakpoints[1]
     cl.codes[3] = LK.I_EXIT
@@ -546,6 +549,10 @@ const _CP_CASES = [
     (
         "b17",
         raw"bk_clear, bk_one(ca(_), Ref), prolog_listen(break, bk_cb), '$break_at'(Ref, 0, true), prolog_unlisten(break, bk_cb), '$break_at'(Ref, 0, false), '$break_at'(Ref, 2, true), bk_get(L), bk_cur(Ref, Os), R = L-Os"
+    ),
+    (
+        "b18",
+        raw"bk_clear, bk_one(ca(_), Rca), assertz((cr(X) :- cb(X), cc)), bk_one(cr(_), Ref), prolog_listen(break, bk_cb), '$break_at'(Rca, 0, true), '$break_at'(Ref, 0, true), '$break_at'(Ref, 10, true), erase(Ref), bk_get(L0), msort(L0, L), bk_all(N), R = L-N"
     )
 ]
 
@@ -568,18 +575,14 @@ const _CP_SWIPL = [
     "t_b14 c[116,95,98,49,52]/1(c[45]/2(c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),c[91,124,93]/2(c[45]/2(a[101,120,105,115,116],i0),c[91,124,93]/2(c[45]/2(a[102,97,108,115,101],i0),nil))),nil))",
     "t_b15 c[116,95,98,49,53]/1(c[45]/2(c[45]/2(c[45]/2(c[91,124,93]/2(c[45]/2(a[116,114,117,101],i1),c[91,124,93]/2(c[45]/2(a[102,97,108,115,101],i1),nil)),c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[115,101,116],a[98,114,101,97,107],c[98,114,101,97,107]/2(a[115,97,109,101],i3)))),c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[98,114,101,97,107],c[98,114,101,97,107]/2(a[115,97,109,101],i1)))),c[114,97,105,115,101,100]/1(c[100,111,109,97,105,110,95,101,114,114,111,114]/2(a[112,114,111,103,114,97,109,95,99,111,117,110,116,101,114],i99))))",
     "t_b16 c[116,95,98,49,54]/1(c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),c[91,124,93]/2(c[45]/2(a[114,101,116,114,97,99,116],i0),nil)))",
-    "t_b17 c[116,95,98,49,55]/1(c[45]/2(c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),nil),c[91,124,93]/2(i2,nil)))"
+    "t_b17 c[116,95,98,49,55]/1(c[45]/2(c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),nil),c[91,124,93]/2(i2,nil)))",
+    "t_b18 c[116,95,98,49,56]/1(c[45]/2(c[91,124,93]/2(c[45]/2(a[114,101,116,114,97,99,116],i0),c[91,124,93]/2(c[45]/2(a[114,101,116,114,97,99,116],i10),c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),c[91,124,93]/2(c[45]/2(a[116,114,117,101],i10),nil))))),i1))"
 ]
 
-# the kernel's lines: swipl's, except where a KNOWN DIFFERENCE is pinned (`_CP_DIVERGES`)
-#   b16: swipl `[true-0, retract-0]` (retract/1 raises the event `retract`, pl-comp.c clearBreakPointsClause via freeClause);
-#        the kernel `[true-0]`: retract/1 does not call clearBreakPointsClause yet (src/pl-proc.jl "no breakpoints")
-const _CP_KERNEL = [
-    startswith(l, "t_b16 ") ?
-    "t_b16 c[116,95,98,49,54]/1(c[91,124,93]/2(c[45]/2(a[116,114,117,101],i0),nil))" : l
-    for l in _CP_SWIPL
-]
-const _CP_DIVERGES = ["b16"]
+# the kernel's lines: swipl's, except where a KNOWN DIFFERENCE is pinned (`_CP_DIVERGES`); none since BRK1 wired retract_clause! to
+# clearBreakPointsClause (b16: `[true-0, retract-0]`, b18: a retracted clause's two break-points raise `retract`, the other clause's stays)
+const _CP_KERNEL = copy(_CP_SWIPL)
+const _CP_DIVERGES = String[]
 
 function _cp_file()::Tuple{String, Vector{String}}
     names = ["t_$(id)" for (id, _) in _CP_CASES]
@@ -672,15 +675,17 @@ end
     @test differ == _CP_DIVERGES                    # a difference cannot be silent
     nonempty(id) = !endswith(only(filter(l -> startswith(l, "t_$id "), _CP_SWIPL)), "(nil)")
     @test nonempty("b01") && nonempty("b09") && nonempty("b13")          # a break was enumerated
-    @test nonempty("b14") && nonempty("b15") && nonempty("b16") && nonempty("b17")   # events were delivered
+    @test nonempty("b14") && nonempty("b15") && nonempty("b16") && nonempty("b17") && nonempty("b18")   # events were delivered
     # the event rows: set `true`, again `exist`, clear `false` (c[...] is the atom's codes: t=116 e=101 f=102 x=120)
     b14 = only(filter(l -> startswith(l, "t_b14 "), _CP_SWIPL))
     @test occursin("a[116,114,117,101],i0", b14) && occursin("a[101,120,105,115,116],i0", b14) &&
         occursin("a[102,97,108,115,101],i0", b14)
     @test count(l -> occursin("c[114,97,105,115,101,100]/1", l), _CP_SWIPL) >= 8      # errors were raised
-    # the swipl-only and kernel-only event of b16 (`retract`)
+    # the event of b16 and b18 (`retract`: r=114 e=101 t=116 a=97 c=99): swipl's lines carry it, and so do the kernel's
     @test occursin("a[114,101,116,114,97,99,116]", only(filter(l -> startswith(l, "t_b16 "), _CP_SWIPL)))
-    @test !occursin("a[114,101,116,114,97,99,116]", only(filter(l -> startswith(l, "t_b16 "), _CP_KERNEL)))
+    @test occursin("a[114,101,116,114,97,99,116]", only(filter(l -> startswith(l, "t_b16 "), _CP_KERNEL)))
+    b18 = only(filter(l -> startswith(l, "t_b18 "), _CP_SWIPL))
+    @test count("a[114,101,116,114,97,99,116]", b18) == 2 && endswith(b18, ",i1))")    # two retract events, one break-point left (ca's)
 end
 
 @testset "COMP4 c10: the pins are swipl's (live, when swipl is on PATH)" begin
