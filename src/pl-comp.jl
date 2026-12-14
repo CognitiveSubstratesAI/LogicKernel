@@ -7531,27 +7531,6 @@ function stepDynPC(PC::Code{T}, info::code_info)::Code{T} where {T}
     return Code{T}(PC.codes, PC.literals, PC.pc + info.arguments)
 end
 
-# PORT: pl-comp.c clauseBodyContext
-# DIVERGES: the database `gd` is an argument (a module is an index into its table); the code walk
-# reads the instruction words (`fetchop` and `D_BREAK` are not needed: the kernel has no break words).
-"The module the body of `cl` runs in: the operand of its `I_CONTEXT`, else its predicate's (pl-comp.c)."
-function clauseBodyContext(gd::PL_global_data{T}, cl::Clause{T})::module_t{T} where {T}
-    if (cl.flags & CL_BODY_CONTEXT) != 0
-        PC = Code(cl, 1)
-        while true
-            op = decode(PC)
-            if op == I_CONTEXT
-                return gd.modules[Int(PC.codes[PC.pc + 1])]
-            elseif op == I_EXIT || op == I_EXITFACT
-                @assert false "clauseBodyContext: no I_CONTEXT in the clause"
-                break
-            end
-            PC = stepPC(PC)
-        end
-    end
-    return gd.modules[cl.predicate.module_]
-end
-
 # PORT: pl-comp.c wouldBindToDefinition
 # DIVERGES: the database `gd` is an argument; a module's first super is `m.supers[1]` (an index); the
 # functor is the definition's name key and arity; `getProcDefinition` is the procedure's `definition`.
