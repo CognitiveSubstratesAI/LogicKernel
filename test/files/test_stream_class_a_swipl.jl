@@ -298,43 +298,37 @@ end
 @testset "Sgets/Sputs on the standard streams" begin
     sin = _q6_in("abc\ndef")
     sout, bufp, sizep = _q6_out()
-    ld = _q6_engine(sin, sout, nothing)
     # Sgets: a line without its newline (the newline byte becomes the terminator)
-    b1 = zeros(UInt8, LK.Slinesize)
-    r1 = LK.Sgets(ld, b1)
+    b1 = zeros(UInt8, LK.Slinesize[])
+    r1 = LK.Sgets(b1, sin)
     @test r1 === b1
     @test b1[1:4] == UInt8[0x61, 0x62, 0x63, 0x00]
-    b2 = zeros(UInt8, LK.Slinesize)
-    r2 = LK.Sgets(ld, b2)                                     # the last line has no newline: terminated at the end
+    b2 = zeros(UInt8, LK.Slinesize[])
+    r2 = LK.Sgets(b2, sin)                                     # the last line has no newline: terminated at the end
     @test r2 === b2
     @test b2[1:4] == UInt8[0x64, 0x65, 0x66, 0x00]
-    b3 = zeros(UInt8, LK.Slinesize)
-    @test LK.Sgets(ld, b3) === nothing                        # the end of file: NULL
+    b3 = zeros(UInt8, LK.Slinesize[])
+    @test LK.Sgets(b3, sin) === nothing                        # the end of file: NULL
     # Sputs: the bytes up to the first 0, to the output
-    @test LK.Sputs(ld, "hi there") == 0
-    @test LK.Sputs(ld, UInt8[0x61, 0x62, 0x00, 0x63]) == 0    # "ab": the C string ends at the 0
+    @test LK.Sputs("hi there", sout) == 0
+    @test LK.Sputs(UInt8[0x61, 0x62, 0x00, 0x63], sout) == 0    # "ab": the C string ends at the 0
     LK.Sclose(sout)
     @test String(_q6_bytes(bufp, sizep)) == "hi thereab"
-    # no standard stream: the input gives NULL, the output the end-of-file code
-    ld2 = _q6_engine(nothing, nothing, nothing)
-    @test LK.Sgets(ld2, zeros(UInt8, LK.Slinesize)) === nothing
-    @test LK.Sputs(ld2, "x") == LK.EOF
 end
 
 @testset "Sreset: the buffers of the standard streams are dropped" begin
     sin = _q6_in("abcdef")
     sout, _, _ = _q6_out()
     serr, _, _ = _q6_out()
-    ld = _q6_engine(sin, sout, serr)
     @test LK.Sgetc(sin) == Int('a')
     @test sin.bufp > sin.buffer && sin.limitp > sin.buffer       # something is buffered: precondition of the row
     @test LK.Sputc(Int(0x78), sout) == Int(0x78)
     @test LK.Sputc(Int(0x79), serr) == Int(0x79)
     @test sout.bufp > sout.buffer && serr.bufp > serr.buffer
-    @test LK.Sreset(ld) === nothing
+    @test LK.Sreset(sin, sout, serr) === nothing
     @test sin.bufp == sin.buffer && sin.limitp == sin.buffer
     @test sout.bufp == sout.buffer
     @test serr.bufp == serr.buffer
     # a missing stream is passed over
-    @test LK.Sreset(_q6_engine(nothing, nothing, nothing)) === nothing
+    @test LK.Sreset(nothing, nothing, nothing) === nothing
 end
