@@ -48,8 +48,38 @@ const _CREATE3 = LK.pl_thread_create3_va
 const _SEND2 = LK.pl_thread_send_message2_va
 const _LDEFS = LK.pl_local_definitions2_va
 
-_ended(info)::Bool = timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok && !istaskfailed(info.task::Task)
+function _ended(info)::Bool
+    ok = timedwait(() -> istaskdone(info.task::Task), 120.0) === :ok
+    if ok && istaskfailed(info.task::Task)
+        # T14DIAG: the exception a failed thread task ended with (CI: `_ended` sees a failed task, the cause is not in the log)
+        println(
+            "T14DIAG _ended: tid=",
+            info.pl_tid,
+            " failed with ",
+            sprint(showerror, (info.task::Task).result)
+        )
+    end
+    return ok && !istaskfailed(info.task::Task)
+end
 _opts(xs::_R...) = _rlist(xs...)
+
+# T14DIAG (wip/thr-t18e): why does a thread of these rows end early in the CI shard (alone it never does)? Prints the state of a record that is
+# already gone (thread_data cleared or its task done), with the exception the task ended with; nothing is printed while the thread waits.
+function _diag(label::String, info)
+    t = info.task
+    gone = info.thread_data === nothing || (t isa Task && istaskdone(t))
+    gone || return nothing
+    println(
+        "T14DIAG ", label, ": tid=", info.pl_tid, " status=", info.status,
+        " thread_data=", info.thread_data === nothing ? "nothing" : "set",
+        " task_done=", t isa Task ? istaskdone(t) : "n/a",
+        " task_failed=", t isa Task ? istaskfailed(t) : "n/a",
+        " result=", t isa Task && istaskdone(t) ? sprint(show, t.result) : "-",
+        " nthreads=", Threads.nthreads()
+    )
+    return nothing
+end
+
 function _spawn(gd, ld, alias::String)
     ok, _ = _call(ld, _CREATE3, _rs("t14_wait"), _ref_var(ld), _opts(_rf("alias", _rs(alias))))
     @assert ok
@@ -156,6 +186,8 @@ end
     d0 = LK.getLocalProcDefinition(gd, ld, def)
     d1 = LK.getLocalProcDefinition(gd, t1, def)
     d2 = LK.getLocalProcDefinition(gd, t2, def)
+    _diag("r04 w1", i1)
+    _diag("r04 w2", i2)
     @test d0 !== d1 && d1 !== d2 && d0 !== d2 && all(d -> d !== def, (d0, d1, d2))
     @test LK.getLocalProcDefinition(gd, t1, def) === d1 && LK.getLocalProcDefinition(gd, t2, def) === d2
     @test LK.getProcDefinitionForThread(def, i1.pl_tid) === d1 && LK.getProcDefinitionForThread(def, i2.pl_tid) === d2
@@ -219,6 +251,9 @@ end
     def, def2 = pr.definition, pr2.definition
     aliases = ["t14x$i" for i in 1:7]
     infos = [_spawn(gd, ld, a) for a in aliases]
+    for (k, i) in enumerate(infos)
+        _diag("r06 w$k", i)
+    end
     tlds = [LK._thread_ld(ld, i) for i in infos]
     tids = [i.pl_tid for i in infos]
     @test all(!isnothing, tlds) && allunique(tids)
