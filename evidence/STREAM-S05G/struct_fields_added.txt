@@ -1,0 +1,4 @@
+STREAM-S05G: struct fields added on wip/s05-stream-file since origin/main 202366c80 (this step added none; the three below came with S05E/S05F picks)
+Sjulia_io.proc::Union{Nothing,Base.Process}  src/os/pl-stream.jl  (S05F, Sopen_pipe; 2-argument outer constructor Sjulia_io(io, close_io) added)
+PL_global_data.stream_context_flags::Dict{Int,Int}  src/pl-global.jl  (S05E, see/tell flags; const field)
+PL_global_data.clauses_cgc_space_factor::Int  src/pl-global.jl (+ src/pl-setup.jl initialiser)  (S05E, file2, $cgc_params/6)
