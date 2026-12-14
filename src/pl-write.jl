@@ -762,6 +762,62 @@ function putQuoted(c::Int, qc::Int, flags::Int, stream::IOSTREAM)::Int
     return 1
 end
 
+# PORT: pl-write.c writeAtomText
+# DIVERGES: `text` is a vector of `len` elements (`len` in bytes upstream, and for `ENC_WCHAR` times `sizeof(wchar_t)`; -1: up to
+# the first 0 element or the vector's end, upstream's `strlen`/`wcslen`), the bytes of the encodings `ENC_ANSI` (Latin-1 here),
+# `ENC_ISO_LATIN_1`, `ENC_UTF8`, or for `ENC_WCHAR` a `Vector{Int32}` of wide characters; a `len` past the vector is cut to
+# its end (upstream reads past it). Its characters, as `text_next_char` (src/os/pl-stream.jl) reads them, are put into a
+# `String` for `unquoted_text` and `text_has_combining` (which take a String); a text with a character that is no code point
+# (`VALID_CODE_POINT`) cannot be one, and is written quoted. Another encoding, or one that does not fit the vector's
+# element type, is an `ArgumentError` (upstream's `text_next_char` answers -1 without moving: a loop that does not end).
+"""
+    writeAtomText(s, text, len, enc) -> Int
+
+Write `text` to `s` as an atom, quoted and escaped where that is needed to read it back (the `%As` of `Svfprintf`):
+the number of characters written, or -1 (pl-write.c).
+"""
+function writeAtomText(
+    s::IOSTREAM, text::AbstractVector{T}, len::Int, enc::IOENC
+)::Int where {T <: Union{UInt8, Int32}}
+    flags = PL_WRT_CHARESCAPES
+    if T === Int32 ? enc != ENC_WCHAR : !(enc == ENC_ANSI || enc == ENC_ISO_LATIN_1 || enc == ENC_UTF8)
+        throw(ArgumentError("writeAtomText: the encoding $enc does not fit text of $T"))
+    end
+    if len == -1
+        z = findfirst(iszero, text)
+        len = z === nothing ? length(text) : z - 1
+    end
+    len = min(len, length(text))
+    chars = Int[]
+    i = 1
+    while i <= len                                  # `p < e`
+        i, c = text_next_char(text, i, enc)
+        push!(chars, c)
+    end
+    printed = 0
+    if all(VALID_CODE_POINT, chars)
+        str = String(Char.(chars))
+        if unquoted_text(str, s, flags) && !text_has_combining(str)
+            for c in chars
+                Putc(c, s) || return -1
+                printed += 1
+            end
+            return printed
+        end
+    end
+    quote_c = Int('\'')
+    Putc(quote_c, s) || return -1
+    printed += 1
+    for c in chars
+        n = putQuoted(c, quote_c, flags, s)
+        n < 0 && return -1
+        printed += n
+    end
+    Putc(quote_c, s) || return -1
+    printed += 1
+    return printed
+end
+
 # ── atoms, strings and numbers (pl-write.c) ─────────────────────────────────────────────────────
 
 # PORT: pl-write.c write_chars
