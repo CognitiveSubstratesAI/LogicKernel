@@ -537,7 +537,6 @@ function _manifest_index(T)
         (LK.cleanupMerge!, Tuple{LK.MergeTable}, false),
         (LK.vm_list, Tuple{IOBuffer, PCd, Union{Nothing, PCd}}, false),
         (LK.stepDynPC, Tuple{PCd, LK.code_info}, false),
-        (LK.clauseBodyContext, Tuple{GD, C}, false),
         (LK.wouldBindToDefinition, Tuple{GD, D, D}, false),
         (LK.PL_unify_predicate, Tuple{GD, LD, Int, PR, Int}, false),
         (LK.PL_assert, Tuple{GD, LD, Int, Int, Int}, false),

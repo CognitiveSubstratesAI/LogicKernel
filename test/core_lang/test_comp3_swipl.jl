@@ -214,20 +214,20 @@ end
     # a fact, and a rule compiled into its own module: the predicate's module
     cl1 = _clause(gd, ld, _c(:comp3_c1, _v()))
     @test (cl1.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(gd, cl1).index == user.index
+    @test LK.clauseBodyContext(cl1) == user.index
     cl2 = _clause(gd, ld, _c(:comp3_c2, _sym(:x)), _sym(:comp3_g))
     @test (cl2.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(gd, cl2).index == user.index
+    @test LK.clauseBodyContext(cl2) == user.index
     # a rule of a predicate of `user` compiled in module `qm`: the body runs in `qm` (I_CONTEXT's operand)
     cl3 = _clause(gd, ld, _c(:comp3_c3, _sym(:x)), _sym(:comp3_g); m=qm)
     @test (cl3.flags & LK.CL_BODY_CONTEXT) != 0
     @test LK.I_CONTEXT in [LK.decode(LK.Code(cl3, pc)) for (pc, _) in _walk(cl3)]
-    @test LK.clauseBodyContext(gd, cl3).index == qm.index
-    @test LK.clauseBodyContext(gd, cl3).index != cl3.predicate.module_   # not the predicate's module
+    @test LK.clauseBodyContext(cl3) == qm.index
+    @test LK.clauseBodyContext(cl3) != cl3.predicate.module_   # not the predicate's module
     # a rule of a predicate of `qm`, compiled in `qm`: no context word, the predicate's module (not `user`)
     cl4 = _clause(gd, ld, _c(:comp3_c4, _sym(:x)), _sym(:comp3_g); m=qm, pm=qm)
     @test (cl4.flags & LK.CL_BODY_CONTEXT) == 0
-    @test LK.clauseBodyContext(gd, cl4).index == qm.index
+    @test LK.clauseBodyContext(cl4) == qm.index
 end
 
 @testset "COMP3 c06: wouldBindToDefinition" begin

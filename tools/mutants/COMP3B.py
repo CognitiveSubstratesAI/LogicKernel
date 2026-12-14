@@ -1,12 +1,14 @@
 # ORIGINAL: COMP3's mutant list — no swipl-devel counterpart.
 # tools/mutants/COMP3B.py — the mutation battery of COMP3 (pl-comp.c: checkCodeTable, free_compiler_warnings,
-# clearVarTable, mergeCount, addMerge, mergeSeq, mergeStep, cleanupMerge, vm_list, stepDynPC, clauseBodyContext,
+# clearVarTable, mergeCount, addMerge, mergeSeq, mergeStep, cleanupMerge, vm_list, stepDynPC,
 # wouldBindToDefinition, PL_unify_predicate, output_indirect, redefine_system_predicate, PL_assert), run ONCE, in CI
 # (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as MOD3a.py): `id`,
 # `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`. Killed by
 # test/core_lang/test_comp3_swipl.jl (testsets c01-c12, named in each id's KILL; COMP3C: c11-c12, and the boot-image pin file).
 # The `old` strings are written against the formatted source (`tools/warm.sh fmt` ran): RE-FIT any that a later fmt rewraps.
 # NOT LISTED (each with its reason):
+#   * clauseBodyContext: COMP3's own copy `(gd, cl)::module_t` was deleted (COMP8: main's `(clause)::Int` stays, one definition); its rows B1-B3 are
+#     deleted with it. c05 now calls main's form; the mutants of the definition are tools/mutants/COMPP1.py's (13 rows, targets add test_comp3).
 #   * checkCodeTable's `sysError` arms made unreachable (`if false`) and initWamTable without its `checkCodeTable()` call:
 #     EQUIVALENT on the shipped table, read not run — the check's only effect is raising on a table that disagrees with the
 #     opcode constants, and the table is a compile-time constant; c01 calls it directly (the raising arms are killed by the
@@ -81,16 +83,6 @@ MUTANTS = [
     dict(id="COMP3-S1 stepDynPC steps one word too far (KILL c04)", file=C,
          old="    return Code{T}(PC.codes, PC.literals, PC.pc + info.arguments)\n",
          new="    return Code{T}(PC.codes, PC.literals, PC.pc + info.arguments + 1)\n"),
-    # ── clauseBodyContext ──
-    dict(id="COMP3-B1 clauseBodyContext never reads the context word (KILL c05)", file=C,
-         old="    if (cl.flags & CL_BODY_CONTEXT) != 0\n        PC = Code(cl, 1)\n",
-         new="    if false\n        PC = Code(cl, 1)\n"),
-    dict(id="COMP3-B2 clauseBodyContext takes the predicate's module also for a context word (KILL c05)", file=C,
-         old="                return gd.modules[Int(PC.codes[PC.pc + 1])]\n",
-         new="                return gd.modules[cl.predicate.module_]\n"),
-    dict(id="COMP3-B3 clauseBodyContext defaults to user, not the predicate's module (KILL c05)", file=C,
-         old="    return gd.modules[cl.predicate.module_]\nend\n",
-         new="    return MODULE_user(gd)\nend\n"),
     # ── wouldBindToDefinition ──
     dict(id="COMP3-D1 wouldBindToDefinition does not accept the same definition at once (KILL c06)", file=C,
          old="            def === to && return true                           # found it\n",
