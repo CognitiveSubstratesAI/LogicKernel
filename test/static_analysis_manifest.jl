@@ -2636,7 +2636,6 @@ function _manifest_index(T)
                 LK.pl_variant2_va, LK.pl_not_variant2_va, LK.pl_prolog_current_choice1_va,
                 LK.pl_prolog_frame_attribute3_va,                                    # DBG1
                 LK.pl_prolog_choice_attribute3_va,                                   # THR-A7
-                LK.pl_prolog_skip_level2_va,                                         # THR-A9
                 LK.pl_copy_term2_va, LK.pl_copy_term_nat2_va, LK.pl_duplicate_term2_va,
                 LK.pl_fast_record2_va, LK.pl_fast_recorded2_va,                             # (FAST-RECORD)
                 LK.pl_copy_term4_va, LK.pl_copy_term_nat4_va, LK.pl_size_abstract_term3_va,   # PRIMS-B2
