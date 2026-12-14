@@ -3163,7 +3163,7 @@ end
 
 # PORT: pl-wam.c resumeAfterException
 # DIVERGES: `outofstack` is the overflowing stack's name or `nothing` (NULL), `outofstack->gc` its policy's `gc` (`_outofstack_gc`; G1-C decision 2);
-# the `gced_size`s are `ld.gc.global_policy`/`trail_policy`'s; `fr_rewritten` is not kept.
+# the `gced_size`s are `ld.gc.global_policy`/`trail_policy`'s; `fr_rewritten` is a frame index (WAM2).
 # NOT PORTED: `clear_low_c_stack` (no C stack) and `updatePendingThreadSignals` (no threads).
 """
     resumeAfterException(ld, clear, outofstack)
@@ -3176,6 +3176,7 @@ function resumeAfterException(
 )::Nothing where {T}
     if clear
         ld.exception_term = 0
+        ld.exception_fr_rewritten = 0                           # LD->exception.fr_rewritten = 0
         _reset_exception_slot!(ld, ld.exception_bin, 0)         # setVar(*valTermRef(LD->exception.bin))
         _reset_exception_slot!(ld, ld.exception_printed, 1)     # setVar(*valTermRef(LD->exception.printed))
         _reset_exception_slot!(ld, ld.exception_pending, 3)     # setVar(*valTermRef(LD->exception.pending))
