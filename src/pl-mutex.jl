@@ -152,7 +152,9 @@ const mutex_blob = PL_blob_t(
 # DIVERGES: the database's atom table is the argument; `mutex_blob.atom_name = ATOM_mutex` is the name atom given to the registration
 # (`PL_register_blob_type`, whose registration lives in the database, `blob_registration`). Since MUTEX1 the type is registered when
 # `initMutexes` runs (the database's construction, `initPrologThreads!`), where THR-T12 left it to `lookupBlob`'s first use at an
-# anonymous mutex; `lookupBlob` finds it registered.
+# anonymous mutex; `lookupBlob` finds it registered. Since MUTEX3 `setupProlog` calls it first, right after `do_init_atoms!` and
+# before `initDBRef!` (upstream: initPrologThreads is the first call of do_init_atoms, pl-atom.c:2070), so the call of `initMutexes`
+# later finds the type registered and changes nothing.
 "Register the blob type of the user mutexes in `atoms`, its name atom the built-in `mutex` (pl-mutex.c)."
 function initMutexRef(atoms::atoms_t)::Nothing
     PL_register_blob_type(atoms, mutex_blob, builtin_atom("mutex"))   # mutex_blob.atom_name = ATOM_mutex; PL_register_blob_type(&mutex_blob)
