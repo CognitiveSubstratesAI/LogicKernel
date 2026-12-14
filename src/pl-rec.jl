@@ -990,7 +990,7 @@ function copy_record(
             off = fetchSizeInt(code, b)
             _rec_put!(ld, slot, p, consPtr(b.gbase + off, TAG_COMPOUND | STG_GLOBAL))
         elseif tag == PL_TYPE_COMPOUND || tag == PL_TYPE_CONS ||
-               tag == PL_TYPE_EXT_COMPOUND || tag == PL_TYPE_EXT_COMPOUND_V2
+            tag == PL_TYPE_EXT_COMPOUND || tag == PL_TYPE_EXT_COMPOUND_V2
             if tag == PL_TYPE_CONS
                 fdef = ld.functor_dot2
             elseif tag == PL_TYPE_COMPOUND
@@ -1843,7 +1843,9 @@ const v2_map = Int[
 # PORT: pl-rec.c v_maps
 # DIVERGES: indexed by the version PLUS ONE; `nothing` for `NULL`.
 "The opcode map of each record version, 3 bits of version (pl-rec.c)."
-const v_maps = Union{Nothing, Vector{Int}}[nothing, nothing, v2_map, nothing, nothing, nothing, nothing, nothing]
+const v_maps = Union{Nothing, Vector{Int}}[
+    nothing, nothing, v2_map, nothing, nothing, nothing, nothing, nothing
+]
 
 # PORT: pl-rec.c is_external
 # DIVERGES: `code` a byte vector (upstream `rec`), indexed from 1 (upstream `info.base` is index 1); the bytes in `code` at least as far as the form's
@@ -1898,7 +1900,9 @@ end
 # record does not count (as the swipl's does not: the variable is the term reference there). The atoms are
 # `fetchAtom`'s (no `PL_unregister_atom`: no atom GC).
 "Make term reference `t` hold the term of the external record `rec`; false when its word size or version is not understood (pl-rec.c)."
-function PL_recorded_external(ld::PL_local_data{T}, rec::Vector{UInt8}, t::term_t)::Bool where {T}
+function PL_recorded_external(
+    ld::PL_local_data{T}, rec::Vector{UInt8}, t::term_t
+)::Bool where {T}
     b = copy_info(1, Int[], 0, 0)
     m = Int(rec[b.data])
     b.data += 1                                             # fetchBuf(&b, &m, uchar)
@@ -1975,11 +1979,19 @@ function pl_fast_term_serialized2_va(
     txt = PL_get_text(ld, A2, CVT_STRING | CVT_EXCEPTION)
     txt === nothing && return FFALSE
     PL_canonicalise_text_ex(ld, txt) || return FFALSE
-    txt.encoding === ENC_WCHAR && return text_representation_error(ld, ENC_ISO_LATIN_1) ? FTRUE : FFALSE
+    txt.encoding === ENC_WCHAR &&
+        return text_representation_error(ld, ENC_ISO_LATIN_1) ? FTRUE : FFALSE
     len = txt.length
     rec = txt.text[1:len]
     tmp = PL_new_term_ref(ld)
-    return (tmp != 0 && is_external(rec, len) && PL_recorded_external(ld, rec, tmp) && PL_unify(ld, A1, tmp)) ? FTRUE : FFALSE
+    return if (
+        tmp != 0 && is_external(rec, len) && PL_recorded_external(ld, rec, tmp) &&
+        PL_unify(ld, A1, tmp)
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: pl-rec.c fast_write as pl_fast_write2_va
@@ -2086,7 +2098,11 @@ function pl_fast_read2_va(
         push!(rec, m % UInt8)
         codes = _fast_read_size!(ld, in, rec)
         gsize = codes === nothing ? nothing : _fast_read_size!(ld, in, rec)
-        nvars = (gsize === nothing || (m & REC_GROUND) != 0) ? gsize : _fast_read_size!(ld, in, rec)
+        nvars = if (gsize === nothing || (m & REC_GROUND) != 0)
+            gsize
+        else
+            _fast_read_size!(ld, in, rec)
+        end
         if nvars !== nothing
             body = Vector{UInt8}(undef, Int(codes))
             if Sfread(body, 1, Int(codes), in) == Int(codes)
