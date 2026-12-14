@@ -10,7 +10,7 @@
 # `add_data_in_datablock`, `free_linkedlist`), the writers (`zip64local_putValue`, `zip64local_putValue_inmemory`, `zip64local_TmzDateToDosDate`), `zipOpen3`/`zipOpen2_64`
 # (a NEW archive), `Write_LocalFileHeader`, `zipOpenNewFileInZip4_64`, `zip64FlushWriteBuffer` (ZIP1-4a), then `zipWriteInFileInZip`, `zipCloseFileInZipRaw64`,
 # `zipCloseFileInZipRaw`, `zipCloseFileInZip`, the end-record writers and `zipClose` (ZIP1-4b).
-# Not ported (never reached, plan section 0 finding 2): append mode (`LoadCentralDirectoryRecord` and both `SearchCentralDir*` of zip.c, ~365 lines), the
+# No code yet, by design (never reached, plan section 0 finding 2): append mode (`LoadCentralDirectoryRecord` and both `SearchCentralDir*` of zip.c, ~365 lines), the
 # 32-bit API (`zipOpen`, `zipOpen2`, `zipOpen64`, `zipOpenNewFileInZip`..`zipOpenNewFileInZip3_64`, `zipOpenNewFileInZip4`), crypt, bzip2 (`HAVE_BZIP2` is unset
 # in the SWI build), `zipRemoveExtraInfoBlock`. Nothing here has run (no Julia process was started when this file was written).
 #
@@ -18,7 +18,7 @@
 #  14. `zipFile` (a `void *` to a `zip64_internal`) is the `zip64_internal{H,S}` object itself, `NULL` is `nothing`: `zipOpen3` and `zipOpen2_64` answer
 #      `Union{Nothing, zip64_internal}`; `zipOpenNewFileInZip4_64(::Nothing, ...)` is the `file == NULL` test (`ZIP_PARAMERROR`; the `NOCRYPT` password test
 #      before it answers the same). The struct is parametrised by the handle type `H` and the source `S` of src/minizip/ioapi.jl (its DIVERGES 1).
-#      `ZFilefunc64_32` is the 64-bit table only (ioapi.jl DIVERGES 1); a NULL table (`pzlib_filefunc_def == NULL`, the stdio default) is not ported
+#      `ZFilefunc64_32` is the 64-bit table only (ioapi.jl DIVERGES 1); a NULL table (`pzlib_filefunc_def == NULL`, the stdio default) has no code yet (by design)
 #      (ioapi.jl DIVERGES 5): `zipOpen2_64` requires its table.
 #  15. THE NAME `Z_BUFSIZE` is taken by src/pl-zlib.jl (`SIO_BUFSIZE`, zlib4pl's buffer), so zip.c's `Z_BUFSIZE` (64*1024) is `ZIP_BUFSIZE` here.
 #  16. APPEND MODE. `zipOpen3` is ported for `append` `APPEND_STATUS_CREATE` and `APPEND_STATUS_CREATEAFTER` only (the seek to the end is two lines). pl-zip.c
@@ -29,8 +29,8 @@
 #      unzOpenInternal, DIVERGES 3): nothing between the open and the copy reads it. `ALLOC` failures (a NULL return) are not modelled.
 #  17. CRYPT. zip.c compiles its crypt code in (`NOCRYPT` is not defined by the build) but pl-zip.c always passes `password == NULL`, so every `password != NULL`
 #      branch (the `flag |= 1`, the `crypthead` write, `zencode` in `zip64FlushWriteBuffer`, the `keys`/`pcrc_32_tab`/`crypt_header_size` fields, `encrypt` != 0)
-#      is dead and not ported; a non-NULL password answers `ZIP_PARAMERROR`, as the `NOCRYPT` `#ifdef` at the head of `zipOpenNewFileInZip4_64` does. `encrypt` stays
-#      a field (always 0). The `HAVE_BZIP2` branches (`bstream`, `Z_BZIP2ED` init) are absent: the method test at the head of the function refuses 12.
+#      is dead and has no code; a non-NULL password answers `ZIP_PARAMERROR`, as the `NOCRYPT` `#ifdef` at the head of `zipOpenNewFileInZip4_64` does. `encrypt` stays
+#      a field (always 0). The `HAVE_BZIP2` branches (`bstream`, `Z_BZIP2ED` init) are left out by design: the method test at the head of the function refuses 12.
 #  18. STRINGS AND BUFFERS. A `const char *` (file name, comment) and a `const void *` (extra field) is `nothing` (NULL) or a `Vector{UInt8}` without NUL (`strlen` is
 #      its length, ZIP1-2's DIVERGES 8); the sizes (`size_t`, `uLong`) are `UInt`; a size above the vector's length is a BoundsError (undefined in the C). `char *central_header`
 #      is a `Vector{UInt8}` of `size_centralheader + size_centralExtraFree` zeros (`ALLOC` is uninitialised), `buffered_data[Z_BUFSIZE]` a vector of `ZIP_BUFSIZE`
@@ -45,7 +45,7 @@
 #      `x` is a `UInt64`; callers write the C's `(uLong)` casts as `UInt64(...)`.
 #  22. ZIP1-4b. `zipWriteInFileInZip(zi, buf, len)`: `buf` is a `Vector{UInt8}` and `len` a `UInt`; `len` beyond `length(buf)` is a BoundsError (the C reads past the
 #      buffer); `(uInt)len` is `% Cuint`; the stream's `next_in`/`avail_in`/`next_out`/`avail_out` go through the pl-zlib.jl accessors, `total_in`/`total_out` by their
-#      offsets (19); the `Z_BZIP2ED` branches are absent (17). `zipCloseFileInZipRaw64`: `crypt_header_size` is 0 (17); `free(central_header)`, `free_datablock`
+#      offsets (19); the `Z_BZIP2ED` branches are left out by design (17). `zipCloseFileInZipRaw64`: `crypt_header_size` is 0 (17); `free(central_header)`, `free_datablock`
 #      (`free_linkedlist` only empties the list), `free(zi->globalcomment)` and `free(zi)` are the GC's; `zipClose` frees the shared z_stream with `z_stream_free` (19:
 #      the entry's close has run `deflateEnd`). `zipCloseFileInZipRaw`'s `uLong` arguments are `UInt`.
 
@@ -75,25 +75,7 @@ const SIZECENTRALHEADER = 0x2e                    # zip.c:121 (46)
 
 const zip_copyright = " zip 1.01 Copyright 1998-2004 Gilles Vollant - http://www.winimage.com/zLibDll"
 
-# zip.h:89-97 `tm_zip`: date/time info
-mutable struct tm_zip
-    tm_sec::Cint
-    tm_min::Cint
-    tm_hour::Cint
-    tm_mday::Cint
-    tm_mon::Cint
-    tm_year::Cint
-end
-tm_zip() = tm_zip(0, 0, 0, 0, 0, 0)
-
-# zip.h:99-107 `zip_fileinfo`
-mutable struct zip_fileinfo
-    tmz_date::tm_zip                              # date in understandable format
-    dosDate::UInt                                 # if dosDate == 0, tmz_date is used
-    internal_fa::UInt                             # internal file attributes, 2 bytes
-    external_fa::UInt                             # external file attributes, 4 bytes
-end
-zip_fileinfo() = zip_fileinfo(tm_zip(), 0, 0, 0)
+# zip.h:89-107 `tm_zip` and `zip_fileinfo`: defined once, in src/pl-zip.jl (the tree's copy, same fields; it is included first)
 
 # zip.c:123-130 `linkedlist_datablock_internal`
 mutable struct linkedlist_datablock_internal
@@ -314,7 +296,7 @@ function zipOpen3(
 
     # now we add file in a zipfile
     if append == APPEND_STATUS_ADDINZIP
-        # Read and Cache Central Directory Records: LoadCentralDirectoryRecord is not ported (DIVERGES: 16)
+        # Read and Cache Central Directory Records: LoadCentralDirectoryRecord has no code yet (by design) (DIVERGES: 16)
         err = ZIP_INTERNALERROR
     end
 
@@ -449,7 +431,7 @@ end
 function zipCloseFileInZip end
 
 # NOTE (zip.c 1022-1028). When writing RAW the ZIP64 extended information in extrafield_local and extrafield_global needs to be stripped before calling
-# this function (zipRemoveExtraInfoBlock, not ported: pl-zip.c passes raw = 0).
+# this function (zipRemoveExtraInfoBlock, no code yet (by design): pl-zip.c passes raw = 0).
 # PORT: zip.c zipOpenNewFileInZip4_64 (1029-1247): start a new entry: the local header is written, the deflater initialised
 # DIVERGES: 14, 17, 18, 19, 20.
 zipOpenNewFileInZip4_64(::Nothing, ::Any...)::Cint = ZIP_PARAMERROR   # file == NULL (and, before it, the NOCRYPT password test)
@@ -609,7 +591,7 @@ function zipOpenNewFileInZip4_64(
     unsafe_store!(Ptr{Cint}(strm + Z_STREAM_OFF_DATA_TYPE), Z_BINARY)
 
     if err == ZIP_OK && zi.ci.method == Z_DEFLATED && zi.ci.raw == 0
-        # (the `Z_BZIP2ED` branch is absent: DIVERGES 17)
+        # (the `Z_BZIP2ED` branch is left out by design: DIVERGES 17)
         unsafe_store!(Ptr{Ptr{Cvoid}}(strm + Z_STREAM_OFF_ZALLOC), C_NULL)
         unsafe_store!(Ptr{Ptr{Cvoid}}(strm + Z_STREAM_OFF_ZFREE), C_NULL)
         unsafe_store!(Ptr{Ptr{Cvoid}}(strm + Z_STREAM_OFF_OPAQUE), C_NULL)
@@ -676,7 +658,7 @@ function zipWriteInFileInZip(zi::zip64_internal, buf::Vector{UInt8}, len::UInt):
     GC.@preserve buf begin
         zi.ci.crc32 = zlib_crc32(zi.ci.crc32, pointer(buf), len % Cuint)
 
-        # (the `Z_BZIP2ED` branch is absent: DIVERGES 17)
+        # (the `Z_BZIP2ED` branch is left out by design: DIVERGES 17)
         z_stream_set_next_in!(strm, pointer(buf))
         z_stream_set_avail_in!(strm, len % UInt32)                      # dubious cast
 
@@ -958,7 +940,7 @@ zipCloseFileInZip(file::Union{Nothing, zip64_internal})::Cint =
 
 # ── closing the archive: zip.c 1722-1912 ─────────────────────────────────────────────────────────────────────────────────
 
-# PORT: zip.c free_linkedlist (224-227): the blocks themselves are the GC's (DIVERGES: 22, `free_datablock` is not ported)
+# PORT: zip.c free_linkedlist (224-227): the blocks themselves are the GC's (DIVERGES: 22, `free_datablock` has no code yet (by design))
 function free_linkedlist(ll::linkedlist_data)::Nothing
     ll.first_block = nothing
     ll.last_block = nothing

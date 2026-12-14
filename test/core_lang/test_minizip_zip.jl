@@ -221,7 +221,7 @@ const _TEXT = Vector{UInt8}(repeat("hello world ", 20))   # 240 bytes, periodic:
     @test b2c.pos == 0
     @test z2c.begin_pos == 0
 
-    # APPEND_STATUS_ADDINZIP is not ported (the load of the central directory): NULL, with *globalcomment already stored, mode EXISTING
+    # APPEND_STATUS_ADDINZIP has no code yet (by design) (the load of the central directory): NULL, with *globalcomment already stored, mode EXISTING
     b3 = _wbuf(; data=_b("12345"))
     gc3 = Ref{Union{Nothing, Vector{UInt8}}}(_b("junk"))
     @test _zopen(b3; append=2, gc=gc3) === nothing
