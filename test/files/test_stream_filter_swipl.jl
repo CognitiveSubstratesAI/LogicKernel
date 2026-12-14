@@ -473,7 +473,7 @@ end
         @test LK.Sfread(buf, 2, 5, s) == 3
         @test buf[1:7] == data[1:7]
         @test LK.Sclose(s) == 0
-    end                                                       # size 0 has a zero divisor in upstream: not tested
+    end                                                       # size 0 (a case upstream's C does not guard): not tested
     big = UInt8[i % 251 for i in 1:10000]
     for with_position in (true, false)
         s = _sf_in(big)
