@@ -842,9 +842,10 @@ assertProcedure!(
 ) where {T} = assertDefinition!(gd, ld, getProcDefinition(gd, ld, proc), clause, where_)
 
 # PORT: pl-proc.c retract_clause
-# DIVERGES: no statistics, breakpoints or incremental-tabling notification. `ld` is `nothing` where there is no local data (the
-# tests' database builders, `retractClauseDefinition!` without `ld`): then no transaction runs and `setLastModifiedPredicate!` takes
-# the global generation. The transaction branch (pl-proc.c:1652-1664) gives the clause its erase generation from the transaction's
+# DIVERGES: no statistics or incremental-tabling notification. The break-points of the clause are cleared with
+# `clearBreakPointsClause` (pl-proc.c:1704, BRK1) when there is local data to run the listeners in. `ld` is `nothing` where there is
+# no local data (the tests' database builders, `retractClauseDefinition!` without `ld`): then no transaction runs, no break-point is
+# cleared and `setLastModifiedPredicate!` takes the global generation. The transaction branch (pl-proc.c:1652-1664) gives the clause its erase generation from the transaction's
 # space for a predicate with P_TRANSACT; `GEN_TR_DISCARD_ASSERT` (a discarded transaction's clause) does not set the last-modified
 # mark (pl-proc.c:1701).
 """
@@ -897,7 +898,8 @@ function retract_clause!(
             setLastModifiedPredicate!(gd, ld, def, clause.generation_erased, TWF_RETRACT)
         end
     end
-    return true
+    ld === nothing && return true                       # DIVERGES: no local data, no listener to run (see above)
+    return clearBreakPointsClause(gd, ld, clause) >= 0  # -1: a listener of the event `retract` raised
 end
 "`retract_clause!` without local data: no transaction (pl-proc.c)."
 function retract_clause!(
@@ -907,7 +909,7 @@ function retract_clause!(
 end
 
 # PORT: pl-proc.c retractClauseDefinition
-# DIVERGES: no breakpoints; the database and the local data are arguments. The method without `ld` raises no
+# DIVERGES: the database and the local data are arguments (the break-points are cleared in `retract_clause!`). The method without `ld` raises no
 # update event (`notify` is kept for the signature: the tests' database builders, which have no local data).
 "Retract `clause` of `def` (pl-proc.c) without telling the listeners of `def`."
 retractClauseDefinition!(
