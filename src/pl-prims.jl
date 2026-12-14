@@ -4927,23 +4927,35 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
 end
 
 # PORT: pl-prims.c pl_statistics_ld
-# DIVERGES: the local data is the one argument (`PASS_AS_LD(ld)`): there is one thread. The key's atom
-# is read as its text, a Symbol.
+# DIVERGES: the local data is the one argument (`PASS_AS_LD(ld)`): the statistics are those of the calling thread. The key's atom
+# is read as its text, a Symbol. The method below is upstream's with a third thread's data (thread_statistics/3).
 "`statistics/2` for the local data `ld`: unify the value of the key `k` with `value` (pl-prims.c)."
-function pl_statistics_ld(ld::PL_local_data{T}, k::term_t, value::term_t)::Bool where {T}
+pl_statistics_ld(ld::PL_local_data{T}, k::term_t, value::term_t)::Bool where {T} =
+    pl_statistics_ld(ld, ld, k, value)
+
+# PORT: pl-prims.c pl_statistics_ld
+# DIVERGES: upstream's `pl_statistics_ld(k, value, ld)` reads the terms through the calling thread's `LD` and the statistics from `ld`
+# (thread_statistics/3, pl-thread.c); the two local data are the arguments `ld` (the caller's: the term references, the error) and `sld`
+# (the statistics' source). The source is read while another task may be running on it: a THREAD DIVERGES, the values are those of the
+# moment (upstream reads the same plain members under L_THREAD only, which does not stop the thread either); a collection moving
+# its stacks gives a stack size of before or after, as upstream's.
+"`statistics/2` of the thread whose local data is `sld`, the terms of `ld`: unify the value of the key `k` with `value` (pl-prims.c)."
+function pl_statistics_ld(
+    ld::PL_local_data{T}, sld::PL_local_data{T}, k::term_t, value::term_t
+)::Bool where {T}
     a = PL_get_atom_ex(ld, k)
     a === nothing && return false
     key = Symbol(sym_text(a))
 
     if !PL_is_list(ld, value)
         result = number()
-        if swi_statistics(ld, key, result) == 1
+        if swi_statistics(sld, key, result) == 1
             return PL_unify_number(ld, value, result)
         end
     end
 
     v = zeros(Int64, 4)
-    rc = qp_statistics(ld, key, v)
+    rc = qp_statistics(sld, key, v)
     if rc >= 0
         tail = PL_copy_term_ref(ld, value)
         head = PL_new_term_ref(ld)

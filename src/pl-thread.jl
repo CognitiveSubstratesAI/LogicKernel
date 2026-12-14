@@ -6575,11 +6575,87 @@ function cleanupLocalDefinitions(gd::PL_global_data{T}, ld::PL_local_data{T})::N
     return nothing
 end
 
+# ── THR-REST1 (pl-thread.c at swipl-devel 18168e62): thread_statistics/3, the one predicate of the lane's REST1 that THR-A had no code for ──────────
+# DIVERGES (for the block): a thread is a task (R5 (a)); the main thread's record holds no local data (`PL_thread_info` DIVERGES (2)), so an
+# operation on the data of ANOTHER thread's main (a target that is thread 1, asked from another thread) has no data to read:
+# `_main_ld_refused` raises the named refusal where upstream reads `GD->thread.threads[1]->thread_data`.
+
+# ORIGINAL: the refusal for the local data of the main thread asked from another thread (see the block's DIVERGES).
+function _main_ld_refused(
+    ::PL_local_data{T}, info::PL_thread_info{T}, what::String
+)::Nothing where {T}
+    if info.pl_tid == 1 && info.status == PL_THREAD_RUNNING
+        throw(
+            NotPortedError{T}(
+                mk_sym(T, :thread), what, "THR-T11 (the engine of the main thread in its record)"
+            )
+        )
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c thread_statistics as pl_thread_statistics3_va
+# (PRED_IMPL("thread_statistics", 3, thread_statistics, 0), pl-thread.c:7416-7460 at the pin)
+# DIVERGES: (1) THREAD: the statistics are read from the target's local data while its task may run (see `pl_statistics_ld`); a second
+# thread that ends meanwhile keeps its data reachable here, a collection of the target moves its stacks and the size read is one of
+# before or after. (2) `cputime`, `runtime` and `system_time` are recomputed only for the CALLING thread: a task's CPU clock is not
+# reachable from another task (`ThreadCPUTime` DIVERGES), so for another thread the value `statistics/2` of that thread last stored is read.
+# (3) `warnings` and `errors` are the database's counts (`swi_statistics`), upstream's are `ld->statistics.warnings` and `.errors` of the
+# thread: the kernel keeps no per-thread count, so the branch upstream answers before `pl_statistics_ld` is the same call here. (4) the
+# main thread asked from another thread is the named refusal (`_main_ld_refused`); a thread that has ended has no data: the permission error.
+"`thread_statistics(+Thread, +Key, -Value)`: `statistics/2` of another thread (pl-thread.c)."
+function pl_thread_statistics3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    gd = _query_gd(ld)
+
+    PL_LOCK(gd, L_THREAD)
+    info = get_thread(ld, A1, true)
+    if info === nothing
+        PL_UNLOCK(gd, L_THREAD)
+        return FFALSE
+    end
+
+    tld0 = _thread_ld(ld, info)
+    if tld0 === nothing
+        PL_UNLOCK(gd, L_THREAD)
+        _main_ld_refused(ld, info, "thread_statistics/3 of the main thread from another thread")
+        return if PL_error(
+            ld, "", 0, "", ERR_PERMISSION, mk_sym(T, :statistics), mk_sym(T, :thread), A1
+        )
+            FTRUE
+        else
+            FFALSE
+        end
+    end
+
+    k = PL_get_atom(ld, A2)                             # if ( !PL_get_atom(A2, &k) ) k = 0
+    key = k === nothing ? :_ : Symbol(sym_text(k))
+    tld = tld0::PL_local_data{T}
+    if key === :heapused                                # the same on all threads: our own
+        tld = ld
+    elseif key === :cputime || key === :runtime
+        tld === ld && (tld.statistics.user_cputime = ThreadCPUTime(CPU_USER))
+    elseif key === :system_time
+        tld === ld && (tld.statistics.system_cputime = ThreadCPUTime(CPU_SYSTEM))
+    end
+
+    if tld === ld                                       # self: unlock first to avoid deadlock
+        PL_UNLOCK(gd, L_THREAD)
+        return pl_statistics_ld(ld, A2, A3) ? FTRUE : FFALSE
+    end
+
+    rval = pl_statistics_ld(ld, tld, A2, A3)
+    PL_UNLOCK(gd, L_THREAD)
+    return rval ? FTRUE : FFALSE
+end
+
 # PORT: pl-thread.c BeginPredDefs as PL_predicates_from_thread
 # DIVERGES: the ported entries only (upstream's table is under `O_ENGINES` and `O_PLMT`, pl-thread.c): `thread_exit/1` and, since THR-T6,
-# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3; THR-T9 adds thread_join/2 and thread_detach/1; THR-T10 adds thread_signal/2, sig_pending/1, sig_remove/2 and $sig_unblock/0; THR-T13 adds mutex_statistics/0).
+# the message predicates (the flags of upstream's `PRED_DEF` lines; THR-T7 adds message_queue_property/2, message_queue_set/2 and is_message_queue/1; THR-T8 adds thread_create/3; THR-T9 adds thread_join/2 and thread_detach/1; THR-T10 adds thread_signal/2, sig_pending/1, sig_remove/2 and $sig_unblock/0; THR-T13 adds mutex_statistics/0; THR-REST1 adds thread_statistics/3).
 # Since THR-A26: thread_wait/2 and thread_update/2 (`META`, i.e. PL_FA_TRANSPARENT, pl-thread.c:8893-8894).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, thread_wait/2, thread_update/2, mutex_statistics/0."
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, thread_wait/2, thread_update/2, mutex_statistics/0, thread_statistics/3."
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
@@ -6632,4 +6708,5 @@ const PL_predicates_from_thread = (
     PL_extension("sig_remove", 2, pl_sig_remove2_va, PL_FA_VARARGS | PL_FA_TRANSPARENT),
     PL_extension("\$sig_unblock", 0, pl_sig_unblock0_va, PL_FA_VARARGS),
     PL_extension("mutex_statistics", 0, pl_mutex_statistics0_va, PL_FA_VARARGS),
+    PL_extension("thread_statistics", 3, pl_thread_statistics3_va, PL_FA_VARARGS),
 )
