@@ -162,6 +162,7 @@ function initPrologThreads!(gd::PL_global_data{T})::Nothing where {T}
     init_message_queue!(mq, 0)                      # init_message_queue(&PL_local_data.thread.messages, 0) (THR-T8; see `_thread_queue`)
     ts.main_messages = mq
     initMutexes(gd)                                 # initMutexes() (THR-T12)
+    initMessageQueues(gd.atoms)                     # initMessageQueues() (MUTEX4)
     PL_UNLOCK(gd, L_THREAD)
     return nothing
 end
@@ -1462,13 +1463,33 @@ end
 # A table holds words, so its value is the queue's NUMBER in `gd.thread.queue_refs`, upstream's `message_queue*`; the key is the `sym_key` of
 # the queue's id atom (upstream: the atom word). The payload of a queue blob (`mqref`, `ref->queue`) is the same number. `PL_register_atom` /
 # `PL_unregister_atom` (reference counts for atom GC) are left out; atom GC (`release_message_queue_ref`) is blocked on it. The
-# blob type is registered by `lookupBlob` at the first anonymous queue, so its rank among the blob types is that of its first use
-# (upstream registers it in `initMessageQueues`, called from `initPrologThreads`).
+# blob type is registered by `initMessageQueues`, as upstream's `initPrologThreads` does (MUTEX4): right after the mutex type, before the
+# record type, so its rank is upstream's.
 
 # PORT: pl-thread.c message_queue_blob
 # (pl-thread.c:5529-5539 at the pin: PL_BLOB_UNIQUE, name "message_queue"; the release, write, save and load hooks are not slots of `PL_blob_t`)
 "The blob type of an anonymous message queue (pl-thread.c `message_queue_blob`): unique by payload, named `message_queue`."
 const message_queue_blob = PL_blob_t(PL_BLOB_UNIQUE, "message_queue")
+
+# PORT: pl-thread.c thread_blob
+# (pl-thread.c:1651-1661 at the pin: PL_BLOB_UNIQUE, name "thread"; the release, write, save and load hooks are not slots of `PL_blob_t`)
+# DIVERGES: only the registration of the type exists here (MUTEX4): no code makes a `thread` blob yet (a thread without an alias is named by its
+# number), so the type has no user but `initMessageQueues`; its rank is the C one, between the mutex and the record types.
+"The blob type of an anonymous thread (pl-thread.c `thread_blob`): unique by payload, named `thread`."
+const thread_blob = PL_blob_t(PL_BLOB_UNIQUE, "thread")
+
+# PORT: pl-thread.c initMessageQueues
+# (pl-thread.c:5543-5548 at the pin; called at the end of `initPrologThreads`, pl-thread.c:1058)
+# DIVERGES: the database's atom table is the argument; `message_queue_blob.atom_name = ATOM_message_queue` and `thread_blob.atom_name = ATOM_thread`
+# are the name atoms given to the registrations (`PL_register_blob_type`, whose registration lives in the database, `blob_registration`).
+# `setupProlog` calls it right after `initMutexRef`, where upstream's `do_init_atoms` reaches it (pl-atom.c:2070), so the later call of
+# `initPrologThreads!` finds both types registered and does nothing.
+"Register the blob types of the message queues and of the threads in `atoms`: `message_queue`, then `thread` (pl-thread.c)."
+function initMessageQueues(atoms::atoms_t)::Nothing
+    PL_register_blob_type(atoms, message_queue_blob, builtin_atom("message_queue"))   # message_queue_blob.atom_name = ATOM_message_queue
+    PL_register_blob_type(atoms, thread_blob, builtin_atom("thread"))                 # thread_blob.atom_name = ATOM_thread
+    return nothing
+end
 
 # ORIGINAL: the payload of a queue blob (upstream: the 8 bytes of an `mqref`, the queue pointer), as `_recref_bytes`.
 "The 8 bytes of a queue blob: the queue's number in `gd.thread.queue_refs`, little-endian."
