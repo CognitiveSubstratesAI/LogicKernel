@@ -1185,7 +1185,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         nothing,                                # thread.sig_tail (THR-T1)
         gd.thread.infos[1]::PL_thread_info{T},  # thread.info: the main thread's record (`initPrologThreads!`, made with the database; THR-T2)
         nothing,                                # thread.messages: none yet (THR-T4: `get_message_queue_unlocked` reads it; the creators are R5's)
-        nothing                                 # thread.waiting_for: none yet (THR-A26: `ensure_waiting_for` makes it),
+        nothing,                                # thread.waiting_for: none yet (THR-A26: `ensure_waiting_for` makes it)
         nothing                                 # thread.local_definitions: none yet (THR-T14: `registerLocalDefinition` pushes)
     )
     allocStacks!(ld)                            # the initial local stack, its spare reserved
