@@ -1319,6 +1319,33 @@ function check_no_bidi_override(start::Int, e::Int, rd::read_data{T})::Bool wher
     return true
 end
 
+# ORIGINAL: the normalisation hook (`GD->atoms.normalize_hook`, upstream: library(unicode)'s `unicode_nfkc`
+# installed through `$install_unicode_normalize_hook`): the kernel's normaliser is Julia's
+# `Unicode.normalize(s, :NFC)` (Base.Unicode, the stdlib; dispatcher's design call, ENC1), always present.
+# DIVERGES: the pin's hook is its own table; the two agree on the normal forms Julia's utf8proc implements.
+"The NFC form of the UTF-8 text `str` (the kernel's `normalize_hook`)."
+_normalize_hook(str::String)::String = Base.Unicode.normalize(str, :NFC)
+
+# PORT: pl-read.c checkASCII
+# DIVERGES: the name is the Latin-1 reading of the bytes (`PL_NCHARS`), as upstream; false when
+# `print_message` raised, true otherwise (also when it was not defined: the message is then collected).
+"Warn `non_ascii(Name, Type)` if the bytes of `b` hold a non-ASCII byte (pl-read.c): false after an exception."
+function checkASCII(
+    rd::read_data{T}, start::Int, len::Int, type::String
+)::Bool where {T}
+    b = rd._rb.base
+    for i in 0:(len - 1)
+        if b[start + i] >= 128
+            ld = rd.ld
+            msg = PL_new_term_refs(ld, 1)
+            name = mk_sym(T, Symbol(String(Char.(b[start:(start + len - 1)]))))
+            setSlotValue!(ld, msg + 1, mk_expr(T, T[mk_sym(T, :non_ascii), name, mk_sym(T, Symbol(type))]))
+            return printMessage(ld, :warning, msg)
+        end
+    end
+    return true
+end
+
 # PORT: pl-read.c syntaxError
 "Record syntax error `what`; false, always (pl-read.c)."
 syntaxError(what::String, rd::read_data{T}) where {T} = errorWarning(what, nothing, rd)
@@ -2335,26 +2362,31 @@ function atom_text_has_non_ascii(b::AbstractVector{UInt8}, s::Int, len::Int)::Bo
 end
 
 # PORT: pl-read.c atom_text_not_in_nfc
-# DIVERGES: the kernel has no normalisation hook (`GD->atoms.normalize_hook` is NULL, see
-# `ensure_unicode_normalize_hook`), so only upstream's no-hook ending is here: the presence of a
-# combining mark (a code point at or above U+0300 with `wcwidth < 1`) answers "not in NFC".
-"Is the UTF-8 text of `len` bytes at index `s` of `b` definitely not in NFC (a combining mark in it)? (pl-read.c)"
+# DIVERGES: the normalisation hook is always registered (`_normalize_hook`, Julia's `Unicode.normalize`; see
+# `ensure_unicode_normalize_hook`), so upstream's exact test (the hook's text against the atom's) runs
+# whenever a combining mark (a code point at or above U+0300 with `wcwidth < 1`) was seen.
+"Is the UTF-8 text of `len` bytes at index `s` of `b` definitely not in NFC? (pl-read.c)"
 function atom_text_not_in_nfc(b::AbstractVector{UInt8}, s::Int, len::Int)::Bool
     p = s
     e = s + len
+    any_combining = false
     while p < e
         p, c = utf8_get_char(b, p)
-        c >= 0x300 && PL_wcwidth(c) < 1 && return true
+        if c >= 0x300 && PL_wcwidth(c) < 1
+            any_combining = true
+            break
+        end
     end
-    return false
+    any_combining || return false
+    str = String(b[s:(s + len - 1)])
+    return _normalize_hook(str) != str
 end
 
 # PORT: pl-read.c get_token
 # DIVERGES: a string token's value is the term (`term_value`), where upstream holds a term
-# reference; a variable token's is the variable's index. NOT PORTED: blobs (`<type>(…)`, SWI-7
-# reads them only with the `blobs` read option), the `charset` style check, the NFC normalisation of
-# an atom under `unicode_atoms(nfc)` (no hook: the text is kept; the `error` and `reject` policies are
-# honoured since READ-OPTIONS-1). The `quasi_quotations` flag is
+# reference; a variable token's is the variable's index. No code yet for blobs (`<type>(…)`, SWI-7
+# reads them only with the `blobs` read option). Since ENC1: the `charset` style check (`checkASCII`) and the
+# `unicode_atoms` policies (accept, nfc, error, reject; the NFC normaliser is Julia's). The `quasi_quotations` flag is
 # `truePrologFlag(rd.ld, PLFLAG_QUASI_QUOTES)` (since R2 F1a; ON, SWI-7's default, until then without the
 # test): `{|` is TK_QQ_OPEN and `||` TK_QQ_BAR.
 """
@@ -2427,11 +2459,14 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
     if cls == LC                                    # lower:
         rd.here = SkipAtomIdCont(b, rd.here)
         check_no_bidi_override(start, rd.here, rd) || return nothing
-        @goto functor
+        @goto symbol
     elseif cls == UC                                # upper: variable:
         @label variable
         rd.here = SkipVarIdCont(b, rd.here)
         check_no_bidi_override(start, rd.here, rd) || return nothing
+        if (rd.styleCheck & CHARSET_CHECK) != 0
+            checkASCII(rd, start, rd.here - start, "variable") || return nothing
+        end
         # (no allow_variable_name_as_functor: off by default)
         if isAnonVarNameN(b, start, rd.here - start) && rd.variables == 0     # report them
             tok.type = _byte(b, rd.here) == Int('{') ? TK_VOID_DICT : TK_VOID
@@ -2482,7 +2517,7 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
                 end
             end
         end
-        @goto functor                               # goto symbol
+        @goto symbol
     elseif cls == PU
         # (O_QUASIQUOTATIONS)
         if c == Int('{') && _byte(b, rd.here) == Int('|') &&
@@ -2563,19 +2598,30 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
     end
     error("read/1: tokeniser internal error")       # sysError
 
-    @label functor                                  # symbol: functor: (lower)
-    if rd.unicode_atoms == S_UATOMS_ERROR           # switch (_PL_rd->unicode_atoms); ACCEPT and NFC (no hook) keep the text
-        if atom_text_not_in_nfc(b, start, rd.here - start)
-            errorWarning("non_nfc_atom", nothing, rd)
-            return nothing
-        end
-    elseif rd.unicode_atoms == S_UATOMS_REJECT
-        if atom_text_has_non_ascii(b, start, rd.here - start)
-            errorWarning("non_ascii_atom", nothing, rd)
-            return nothing
-        end
+    @label symbol
+    if (rd.styleCheck & CHARSET_CHECK) != 0
+        checkASCII(rd, start, rd.here - start, "atom") || return nothing
     end
-    tok.atom = _text_atom(T, b, start, rd.here - start)
+
+    @label functor                                  # functor: (lower)
+    if rd.unicode_atoms == S_UATOMS_NFC             # normalize_hook(start, &txt.length)
+        tok.atom = _atom_from_text(
+            T, _normalize_hook(String(b[start:(rd.here - 1)]))
+        )
+    else
+        if rd.unicode_atoms == S_UATOMS_ERROR       # switch (_PL_rd->unicode_atoms); ACCEPT keeps the text
+            if atom_text_not_in_nfc(b, start, rd.here - start)
+                errorWarning("non_nfc_atom", nothing, rd)
+                return nothing
+            end
+        elseif rd.unicode_atoms == S_UATOMS_REJECT
+            if atom_text_has_non_ascii(b, start, rd.here - start)
+                errorWarning("non_ascii_atom", nothing, rd)
+                return nothing
+            end
+        end
+        tok.atom = _text_atom(T, b, start, rd.here - start)
+    end
     nx = _byte(b, rd.here)
     tok.type = if nx == Int('(')
         TK_FUNCTOR
@@ -4837,8 +4883,7 @@ end
 # DIVERGES: of the read options (`PL_scan_options`), `variable_names` and `syntax_errors` are
 # honoured (since R1g), `term_position` and `subterm_positions` since LB1, `comments`, `var_prefix` and
 # `process_comment` (the hook `prolog:comment_hook/4`, looked up at each call: upstream caches the procedure, and boot/init.pl declares it multifile, which `read_clause` does here) since RD2a; the
-# one the kernel cannot honour is REFUSED (`NotPortedError`), as `read_term_from_stream`'s: `unicode_atoms(nfc)`, in the option or
-# the stream's mode (`ensure_unicode_normalize_hook`: no normalizer; `accept`, `error` and `reject` are honoured since READ-OPTIONS-1);
+# `unicode_atoms` is honoured since ENC1 (the NFC normaliser is Julia's `Unicode.normalize`; `ensure_unicode_normalize_hook` is always true);
 # `blob(Mode)` is accepted as read_term's (`atom_to_blob_mode_ex`). The foreign frame is closed before returning,
 # where upstream leaves it to its caller's.
 """
@@ -5105,8 +5150,8 @@ end
 
 # PORT: pl-read.c read_term_from_stream
 # DIVERGES: the options the kernel cannot honour are REFUSED (`NotPortedError`) where upstream
-# honours them: `quasi_quotations` (none are read), and `unicode_atoms(nfc)` (no normalisation hook:
-# `ensure_unicode_normalize_hook`; `accept`, `error` and `reject` are honoured since READ-OPTIONS-1); `blob(dead|resolve)` is
+# honours them: `quasi_quotations` (none are read); `unicode_atoms` is honoured since ENC1 (the NFC normaliser
+# is Julia's, `ensure_unicode_normalize_hook` is always true); `blob(dead|resolve)` is
 # accepted but `<type>(…)` is then refused when read (`atom_to_blob_mode_ex`; owner: the blob step);
 # `term_position` and `subterm_positions` are honoured since LB1, `comments` and `var_prefix` since RD2a.
 # The module is the kernel's table's; a syntax error is reported through `printMessage` (`reportReadError`); the retry on a
