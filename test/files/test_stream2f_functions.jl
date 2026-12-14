@@ -7,6 +7,7 @@
 # `snprintf` does there. swipl is not asked: a row calls a C function with its C arguments and reads its C result and the
 # bytes it wrote, which a Prolog query does not show. A value marked "GUESS" is the port's choice or my reading of C where the C
 # text does not decide (`assert(0)` compiled out, glibc's `nan`, the flush of an unbuffered Julia IO).
+# EXCEPTION: the `%As` rows (pl-write.c writeAtomText) are `writeq` of swipl 10.1.20 (the pin), asked in a Prolog query.
 # TERM TYPES PER CHUNK: REFERENCE — the stream layer's functions over no term (src/os/pl-stream.jl); every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 using Test, LogicKernel
@@ -174,6 +175,74 @@ end
     @test _s2f("[%s|%d|%s]", "a", 5, "b") == (7, "[a|5|b]")
 end
 
+@testset "Svfprintf: %As (writeAtomText, pl-write.c)" begin
+    # the text of `writeq(Atom)`: unquoted when it reads back as the atom, else quoted and escaped; each expected value is
+    # the output of `writeq` of swipl 10.1.20 (the pin), asked in a Prolog query
+    @test _s2f("%As", "ab") == (2, "ab")                      # writeq(ab) = ab
+    @test _s2f("%As", "a b") == (5, "'a b'")                  # writeq('a b') = 'a b'
+    @test _s2f("%As", "") == (2, "''")                        # writeq('') = ''
+    @test _s2f("%As", "Ab") == (4, "'Ab'")                    # writeq('Ab') = 'Ab'
+    @test _s2f("%As", "hello_World1") == (12, "hello_World1")
+    @test _s2f("%As", "a'b") == (6, "'a\\'b'")                 # writeq('a\'b') = 'a\'b'
+    @test _s2f("%As", "a\nb") == (6, "'a\\nb'")                # writeq('a\nb') = 'a\nb'
+    @test _s2f("%As", "a\x01b") == (8, "'a\\x1\\b'")          # writeq('a\u0001b') = 'a\x1\b'
+    @test _s2f("%As", "a.b") == (5, "'a.b'")                  # writeq('a.b') = 'a.b'
+    @test _s2f("%As", "+") == (1, "+")                        # a solo or a symbol-char atom is unquoted
+    @test _s2f("%As", "++") == (2, "++")
+    @test _s2f("%As", nothing) == (8, "'(null)'")             # a NULL string is the text "(null)": writeq('(null)')
+    # the precision is the length in elements: `%.1As` of ab writes the atom `a`
+    @test _s2f("%.1As", "ab") == (1, "a")
+    @test _s2f("%.2As", "a bc") == (4, "'a '")                # the first two characters, `a ` (a space), quoted
+    @test _s2f("%.0As", "ab") == (2, "''")                    # the precision 0 is a length 0, not "0-terminated"
+    @test _s2f("%.*As", 1, "ab") == (1, "a")
+    # `%UAs` reads UTF-8, `%LAs` Latin-1, `%WAs` the wide characters (a `Vector{Int32}`); a letter is unquoted, as writeq(é)
+    @test _s2f("%UAs", UInt8[0xc3, 0xa9]) == (1, "é")
+    @test _s2f("%UAs", "é") == (1, "é")
+    @test _s2f("%LAs", UInt8[0xe9]) == (1, "é")
+    @test _s2f("%WAs", Int32[0x61, 0x20, 0x62]) == (5, "'a b'")
+    @test _s2f("%WAs", Int32[0x4e2d, 0x61]) == (2, "中a")       # writeq('中a') = 中a
+    @test _s2f("%.1WAs", Int32[0x61, 0x20, 0x62]) == (1, "a")  # the precision of `%WAs` counts elements
+    @test _s2f("%WAs", Int32[0x61, 0, 0x62]) == (1, "a")      # no precision: up to the first 0 element
+    # a combining mark (width 0, at or above U+0300) quotes the text, `text_has_combining`; writeq('e\u0301') quotes it
+    @test _s2f("%UAs", "e\u0301") == (4, "'e\u0301'")
+    @test _s2f("%UAs", "\u0301") == (3, "'\u0301'")
+    @test _s2f("%UAs", "\u00e9\u00e9") == (2, "éé")          # writeq(éé) = éé
+    # the field width does not apply to %As (it writes to `s` itself)
+    @test _s2f("%10As", "ab") == (2, "ab")
+    @test _s2f("%-10As|", "ab") == (3, "ab|")
+    # text before and after, and the arguments around it are taken in order
+    @test _s2f("<%As>", "a b") == (7, "<'a b'>")
+    @test _s2f("%d%As%d", 1, "a b", 2) == (8, "1'a b'2")
+    # writeAtomText itself: `len == -1` is "up to the first 0 byte"; a `len` is the number of elements
+    s = _s2f_buf()
+    @test LK.writeAtomText(s, UInt8[0x61, 0x62, 0x00, 0x63], -1, LK.ENC_UTF8) == 2
+    @test _s2f_text(s) == "ab"
+    s = _s2f_buf()
+    @test LK.writeAtomText(s, UInt8[0x61, 0x62, 0x00, 0x63], 4, LK.ENC_ISO_LATIN_1) == 6   # writeq('ab\0\c') = 'ab<NUL>c': quoted, the NUL as it is
+    @test _s2f_text(s) == "'ab\0c'"
+    s = _s2f_buf()
+    @test LK.writeAtomText(s, UInt8[0x61, 0x62], 9, LK.ENC_UTF8) == 2                     # a `len` past the vector is cut to its end
+    @test _s2f_text(s) == "ab"
+    # an encoding that does not fit the element type is an ArgumentError (upstream's text_next_char answers -1 forever)
+    s = _s2f_buf()
+    @test_throws ArgumentError LK.writeAtomText(s, UInt8[0x61], 1, LK.ENC_WCHAR)
+    @test_throws ArgumentError LK.writeAtomText(s, Int32[0x61], 1, LK.ENC_UTF8)
+    @test_throws ArgumentError LK.writeAtomText(s, UInt8[0x61], 1, LK.ENC_OCTET)
+end
+
+@testset "text_next_char (pl-utf8.h)" begin
+    @test LK.text_next_char(UInt8[0x61, 0x62], 1, LK.ENC_UTF8) == (2, 0x61)
+    @test LK.text_next_char(UInt8[0xe9], 1, LK.ENC_ISO_LATIN_1) == (2, 0xe9)
+    @test LK.text_next_char(UInt8[0xe9], 1, LK.ENC_ANSI) == (2, 0xe9)
+    @test LK.text_next_char(UInt8[0xc3, 0xa9, 0x61], 1, LK.ENC_UTF8) == (3, 0xe9)       # the index after the character
+    @test LK.text_next_char(UInt8[0xe2, 0x82, 0xac], 1, LK.ENC_UTF8) == (4, 0x20ac)
+    @test LK.text_next_char(UInt8[0x61], 1, LK.ENC_OCTET) == (1, -1)                    # an encoding that cannot hold all code points: -1, not moved
+    @test LK.text_next_char(Int32[0x20ac, 0x61], 1, LK.ENC_WCHAR) == (2, 0x20ac)
+    @test LK.text_next_char(Int32[0x20ac, 0x61], 2, LK.ENC_WCHAR) == (3, 0x61)
+    @test LK.text_next_char(Int32[0x61], 1, LK.ENC_UTF8) == (1, -1)                     # wide characters in a byte encoding
+    @test LK.text_next_char(UInt8[0x61], 1, LK.ENC_WCHAR) == (1, -1)
+end
+
 @testset "Svfprintf: refusals and bad arguments" begin
     @test_throws ArgumentError _s2f("%d")                               # no argument left
     @test_throws ArgumentError _s2f("%d", "x")
@@ -181,8 +250,6 @@ end
     @test_throws ArgumentError _s2f("%s", 1)
     @test_throws ArgumentError _s2f("%Ws", UInt8[0x41])
     @test_throws ArgumentError _s2f("%s", Int32[0x41])
-    @test_throws LK.NotPortedError _s2f("%As", "x")
-    @test_throws LK.NotPortedError _s2f("%UAs", "x")
     @test_throws LK.NotPortedError _s2f("%#g", 1.0)
     @test_throws LK.NotPortedError _s2f("%#G", 1.0)
 end
