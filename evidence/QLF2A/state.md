@@ -55,4 +55,4 @@ TO DO (small, next agent):
    Not verified by running: Stell on a Sopen_string stream (row copies LEFTROWS13's `s.position = s.posbuf; s.posbuf.byteno = N` trick),
    Sputcode to a Sopenmem stream with ENC_UTF8, get_id of `user:p(a)` on an unbooted db, runInitialization with a system fact.
 3. Gate steps left: fmt (many test lines exceed margin 92: JuliaFormatter will reflow), check, per-file x3 of test_qlf2_classa.jl, test_type_discipline,
-   inventory regen (docs/port_inventory.md), tools/pkgtest_way.sh test/core_lang/test_qlf2_classa.jl, push mutants/QLF2A at the WIP SHA, term-scan grep, gate push.
+   inventory regen (docs/port_inventory.md), tools/pkgtest_way.sh test/core_lang/test_qlf2_classa.jl, push mutants/QLF2A at the WIP SHA, D-0164 grep, gate push.
