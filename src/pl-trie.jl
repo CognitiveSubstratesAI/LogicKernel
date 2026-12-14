@@ -1716,8 +1716,8 @@ function trie_of_word(gd::PL_global_data{T}, w::word)::Union{Nothing, trie{T}} w
     return gd.tries[Int(serial)]
 end
 
-# PORT: pl-trie.c write_trie_ref
-# DIVERGES: NOT CALLED: `trie_blob` (`PL_blob_t`) has no `write` hook (see its note), `write` prints `<trie>(0x...)` itself. The `%p` of
+# The method of `write_trie_ref` that writes to the stream, as upstream does (pl-trie.c; the marker is on the text-returning
+# method below, which `save_trie` calls). NOT CALLED: `trie_blob` (`PL_blob_t`) has no `write` hook (see its note), `write` prints `<trie>(0x...)` itself. The `%p` of
 # upstream's trie pointer is the trie's number in `gd.tries` (`tr.serial`), printed in hex with `0x` as `%p` does; the database is an
 # argument; `aref` is the blob atom WORD; `flags` is unused, as upstream. `Sfprintf` is the port of pl-stream.c's (LEFTROWS14).
 "Write the trie blob `aref` as `<trie>(0x...)` to `s` (pl-trie.c `write_trie_ref`); true."
