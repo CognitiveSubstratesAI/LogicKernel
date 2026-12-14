@@ -73,7 +73,7 @@ _rh_stream(bytes::Vector{UInt8}) = LK.Sopen_string(copy(bytes), length(bytes), "
     end
     # the largest: 64 bits are one bit and nine more groups of 7 (the format's own: swipl's sizes never get here)
     @test _rh_size(typemax(UInt)) ==
-          UInt8[0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f]
+        UInt8[0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f]
     # `addSizeInt` is `addUintBuffer` on the code
     info = _rh_info(_RH)
     LK.addSizeInt(info, 201)

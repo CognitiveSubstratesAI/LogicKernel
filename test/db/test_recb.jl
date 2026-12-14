@@ -352,7 +352,8 @@ end
 "A ground record's bytes: the header byte, the code size, the global stack size, the code."
 _rbx_rec(gsize::Integer, code::Vector{UInt8}) = _u8(114, length(code), gsize, code)
 "A record with variables: as `_rbx_rec`, with the number of variables after the global stack size."
-_rbx_recv(gsize::Integer, nvars::Integer, code::Vector{UInt8}) = _u8(98, length(code), gsize, nvars, code)
+_rbx_recv(gsize::Integer, nvars::Integer, code::Vector{UInt8}) =
+    _u8(98, length(code), gsize, nvars, code)
 
 "The code of f(<one argument>): EXT_COMPOUND, arity 1, the atom `f`."
 const _RBX_F1 = UInt8[13, 1, 11, 1, 102]
@@ -403,7 +404,11 @@ function _rbx_rows(::Type{T}) where {T}
             UInt8[114, 14, 4, 13, 3, 11, 1, 103, 11, 1, 97, 11, 1, 98, 4, 1, 7]
         ),
         # an indirect: ours is size 3 (swipl 5)
-        ("f(1.5)", f("f", g(1.5)), _rbx_rec(3, _u8(_RBX_F1, 14, 0, 0, 0, 0, 0, 0, 248, 63))),
+        (
+            "f(1.5)",
+            f("f", g(1.5)),
+            _rbx_rec(3, _u8(_RBX_F1, 14, 0, 0, 0, 0, 0, 0, 248, 63))
+        ),
         # f(a,1.5): ours 4 (swipl 6)
         (
             "f(a,1.5)",
@@ -428,7 +433,11 @@ function _rbx_rows(::Type{T}) where {T}
             _rbx_rec(3, _u8(_RBX_F1, 6, 12, 87, 0, 0, 0, 172, 32, 0, 0, 120, 0, 0, 0))
         ),
         # big integers, past the tagged range: PL_REC_MPZ (18) whatever their size, typemax(Int64) included; rationals PL_REC_MPQ (19)
-        ("f(2^64+1)", f("f", g(big(2)^64 + 1)), _rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[1][2]))),
+        (
+            "f(2^64+1)",
+            f("f", g(big(2)^64 + 1)),
+            _rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[1][2]))
+        ),
         ("f(-2^64)", f("f", g(-big(2)^64)), _rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[2][2]))),
         ("f(2^62)", f("f", g(Int64(2)^62)), _rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[3][2]))),
         (
@@ -436,8 +445,16 @@ function _rbx_rows(::Type{T}) where {T}
             f("f", g(typemax(Int64))),
             _rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[5][2]))
         ),
-        ("f(1r3)", f("f", g(big(1) // big(3))), _rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[1][2]))),
-        ("f(-2r3)", f("f", g(big(-2) // big(3))), _rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[2][2])))
+        (
+            "f(1r3)",
+            f("f", g(big(1) // big(3))),
+            _rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[1][2]))
+        ),
+        (
+            "f(-2r3)",
+            f("f", g(big(-2) // big(3))),
+            _rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[2][2]))
+        )
     ]
     return rows
 end
@@ -525,7 +542,8 @@ end
         @test LK._string_cell_bytes(s) == cell
         @test LK._string_from_cell_bytes(cell) == s
     end
-    @test LK.REC_COMPAT(98) && LK.REC_COMPAT(122) && LK.REC_COMPAT(118) && LK.REC_COMPAT(114)
+    @test LK.REC_COMPAT(98) && LK.REC_COMPAT(122) && LK.REC_COMPAT(118) &&
+        LK.REC_COMPAT(114)
     @test !LK.REC_COMPAT(97)                                # the word size 32 (REC_32), version 3
     @test !LK.REC_COMPAT(66)                                # version 2
     @test !LK.REC_COMPAT(130)                               # version 4
@@ -595,7 +613,7 @@ end
 end
 
 "`fast_write(Stream, Term)` of the term reference `t` on a fresh memory stream: `(result, the bytes written)`. `enc` is the stream's encoding."
-function _rbx_fast_write(ld::LK.PL_local_data{T}, t::Int, enc = LK.ENC_OCTET) where {T}
+function _rbx_fast_write(ld::LK.PL_local_data{T}, t::Int, enc=LK.ENC_OCTET) where {T}
     bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
     sizep = Ref(0)
     s = LK.Sopenmem(bufp, sizep, "w")
@@ -610,9 +628,11 @@ end
 
 "`fast_read(Stream, Term)` over a memory stream holding `bytes`, `n` times: the results and the term references of A2."
 function _rbx_fast_read(
-    ld::LK.PL_local_data{T}, bytes::Vector{UInt8}, n::Int = 1, enc = LK.ENC_OCTET
+    ld::LK.PL_local_data{T}, bytes::Vector{UInt8}, n::Int=1, enc=LK.ENC_OCTET
 ) where {T}
-    s = LK.Sopenmem(Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r")
+    s = LK.Sopenmem(
+        Ref{Union{Nothing, Vector{UInt8}}}(copy(bytes)), Ref(length(bytes)), "r"
+    )
     LK.Ssetenc(s, enc)
     results = typeof(LK.FTRUE)[]
     refs = Int[]
@@ -647,7 +667,9 @@ end
         t2 === nothing || @test LK.PL_record_external(ld, t2) == bytes
     end
     # the shapes: a compound met twice is ONE compound after the read (swipl: `same_term/2`), a cycle is a cycle
-    shared = _rbx_read(ld, UInt8[98, 14, 5, 1, 13, 2, 11, 1, 103, 13, 1, 11, 1, 104, 1, 0, 17, 3])
+    shared = _rbx_read(
+        ld, UInt8[98, 14, 5, 1, 13, 2, 11, 1, 103, 13, 1, 11, 1, 104, 1, 0, 17, 3]
+    )
     p = LK.PL_new_term_refs(ld, 2)
     @test LK._PL_get_arg(ld, 1, shared, p) && LK._PL_get_arg(ld, 2, shared, p + 1)
     @test LK.PL_is_compound(ld, p)
@@ -674,8 +696,11 @@ end
     @test arg2(_rbx_rec(3, _u8(_RBX_F1, 6, 4, 66, 97, 98, 99))) == "abc"
     @test arg2(_rbx_rec(3, _u8(_RBX_F1, 6, 1, 66))) == ""
     @test arg2(_rbx_rec(3, _u8(_RBX_F1, 6, 2, 66, 233))) == "é"
-    @test arg2(_rbx_rec(3, _u8(_RBX_F1, 6, 12, 87, 0, 0, 0, 172, 32, 0, 0, 120, 0, 0, 0))) == "€x"
-    for (i, want) in ((1, big(2)^64 + 1), (2, -big(2)^64), (3, big(2)^62), (5, big(typemax(Int64))))
+    @test arg2(
+        _rbx_rec(3, _u8(_RBX_F1, 6, 12, 87, 0, 0, 0, 172, 32, 0, 0, 120, 0, 0, 0))
+    ) == "€x"
+    for (i, want) in
+        ((1, big(2)^64 + 1), (2, -big(2)^64), (3, big(2)^62), (5, big(typemax(Int64))))
         @test arg2(_rbx_rec(3, _u8(_RBX_F1, 18, _RBX_GMP[i][2]))) == want
     end
     @test arg2(_rbx_rec(3, _u8(_RBX_F1, 19, _RBX_MPQ[1][2]))) == big(1) // big(3)
@@ -693,11 +718,20 @@ end
     @test LK.PL_get_int64(ld, t) == Int64(10)^12
     t = _rbx_read(ld, UInt8[122, 9])
     @test lk_name(lk_answer(ld, t)) == lk_name(_rbx_nil(T))
-    for bytes in (UInt8[122, 10], UInt8[122, 12, 8, 172, 32, 0, 0, 120, 0, 0, 0], UInt8[122, 11, 3, 97, 98, 99])
+    for bytes in (
+        UInt8[122, 10],
+        UInt8[122, 12, 8, 172, 32, 0, 0, 120, 0, 0, 0],
+        UInt8[122, 11, 3, 97, 98, 99]
+    )
         @test LK.PL_record_external(ld, _rbx_read(ld, bytes)) == bytes
     end
-    @test String(lk_name(lk_answer(ld, _rbx_read(ld, UInt8[122, 11, 3, 97, 98, 99])))) == "abc"
-    @test String(lk_name(lk_answer(ld, _rbx_read(ld, UInt8[122, 12, 8, 172, 32, 0, 0, 120, 0, 0, 0])))) == "€x"
+    @test String(lk_name(lk_answer(ld, _rbx_read(ld, UInt8[122, 11, 3, 97, 98, 99])))) ==
+        "abc"
+    @test String(
+        lk_name(
+            lk_answer(ld, _rbx_read(ld, UInt8[122, 12, 8, 172, 32, 0, 0, 120, 0, 0, 0]))
+        )
+    ) == "€x"
 end
 
 @testset "pl-rec.c PL_recorded_external: records swipl wrote, with its larger global stack size" begin
@@ -716,7 +750,9 @@ end
         ),
         (
             _u8(114, 18, 9, 13, 2, 11, 1, 102, 14, 0, 0, 0, 0, 0, 0, 224, 63, 6, 2, 66, 97),   # f(0.5,"a"): swipl 9
-            _rbx_rec(5, _u8(13, 2, 11, 1, 102, 14, 0, 0, 0, 0, 0, 0, 224, 63, 6, 2, 66, 97))
+            _rbx_rec(
+                5, _u8(13, 2, 11, 1, 102, 14, 0, 0, 0, 0, 0, 0, 224, 63, 6, 2, 66, 97)
+            )
         ),
         (
             _u8(114, 11, 5, _RBX_F1, 6, 4, 66, 97, 98, 99),                          # f("abc"): swipl 5
@@ -770,11 +806,15 @@ end
     # a bound term and a bound string: the string is read and unified with the term
     a = LK.PL_new_term_refs(ld, 2)
     LK.putSlotValue!(ld, a + 1, _rbx_f(T, "f", _rbx_a(T, "a")))
-    LK.putSlotValue!(ld, a + 2, _rbx_g(T, String(Char.(UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]))))
+    LK.putSlotValue!(
+        ld, a + 2, _rbx_g(T, String(Char.(UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97])))
+    )
     @test LK.pl_fast_term_serialized2_va(ld, a, 2, _rbx_ctx(T)) == LK.FTRUE
     a = LK.PL_new_term_refs(ld, 2)
     LK.putSlotValue!(ld, a + 1, _rbx_f(T, "f", _rbx_a(T, "b")))
-    LK.putSlotValue!(ld, a + 2, _rbx_g(T, String(Char.(UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]))))
+    LK.putSlotValue!(
+        ld, a + 2, _rbx_g(T, String(Char.(UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97])))
+    )
     @test LK.pl_fast_term_serialized2_va(ld, a, 2, _rbx_ctx(T)) == LK.FFALSE
 end
 
@@ -798,7 +838,13 @@ end
         results == [LK.FTRUE] && @test LK.PL_record_external(ld, refs[1]) == bytes
     end
     # several records on one stream, then the end of the file: `end_of_file`
-    recs = [UInt8[118, 1, 5], UInt8[122, 9], UInt8[122, 10], UInt8[98, 2, 0, 1, 1, 0], UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]]
+    recs = [
+        UInt8[118, 1, 5],
+        UInt8[122, 9],
+        UInt8[122, 10],
+        UInt8[98, 2, 0, 1, 1, 0],
+        UInt8[114, 8, 2, 13, 1, 11, 1, 102, 11, 1, 97]
+    ]
     results, refs = _rbx_fast_read(ld, reduce(vcat, recs), length(recs) + 1)
     @test results == fill(LK.FTRUE, length(recs) + 1)
     for (i, rec) in enumerate(recs)
