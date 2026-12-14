@@ -579,17 +579,22 @@ end
     @test any(l -> startswith(l, "t_bp107 ") && endswith(l, "(a[35])"), _BP_PINNED)
 end
 
-# KNOWN DIFFERENCE (single-thread form, pl-mutex.c:768-772): swipl 10.1.19 examines the mutex argument (`get_mutex`); the kernel does not.
-@testset "with_mutex/2 does not examine its mutex (the single-thread form; swipl's answers in the comments)" begin
-    # swipl: with_mutex(_, true) raises instantiation_error; with_mutex(1.5, true) raises type_error(mutex, 1.5)
+# THR-T12 ported pl-mutex.c: with_mutex/2 examines its mutex argument (`get_mutex`) as swipl does. This row was a KNOWN DIFFERENCE
+# (the single-thread form did not examine it) until then.
+@testset "with_mutex/2 examines its mutex (swipl's answers in the comments)" begin
+    # swipl: with_mutex(_, true) raises error(instantiation_error, _); with_mutex(1.5, true) raises error(type_error(mutex, 1.5), _)
     f = joinpath(mktempdir(), "bootpred_diff.pl")
     write(
         f,
-        "t_d1(R) :- with_mutex(_, R = z).\nt_d2(R) :- with_mutex(1.5, R = z).\n"
+        "t_d1(R) :- catch(with_mutex(_, R = z), error(E, _), R = raised(E)).\n" *
+        "t_d2(R) :- catch(with_mutex(1.5, R = z), error(E, _), R = raised(E)).\n"
     )
     kl, _, _ = _bp_kernel(f, ["t_d1", "t_d2"])
-    @test kl[2] == "t_d1 c[116,95,100,49]/1(a[122])"
-    @test kl[3] == "t_d2 c[116,95,100,50]/1(a[122])"
+    code(t) = "[" * join(Int.(collect(t)), ",") * "]"
+    @test occursin(code("raised"), kl[2]) && occursin(code("instantiation_error"), kl[2])
+    @test !occursin(code("z"), kl[2])
+    @test occursin(code("raised"), kl[3]) && occursin(code("type_error"), kl[3])
+    @test occursin(code("mutex"), kl[3]) && !occursin(code("z"), kl[3])
 end
 
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin
