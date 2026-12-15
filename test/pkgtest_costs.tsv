@@ -141,6 +141,7 @@ core_lang/test_rec1_swipl.jl	3.5
 core_lang/test_repeat_swipl.jl	0.6
 core_lang/test_resource_error.jl	0.6
 core_lang/test_rules_swipl.jl	77.9
+core_lang/test_s02_eng_swipl.jl	8.0
 core_lang/test_s2a_swipl.jl	3.0
 core_lang/test_same_term_swipl.jl	3.0
 core_lang/test_set_flag_swipl.jl	5.6
