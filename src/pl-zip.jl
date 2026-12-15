@@ -396,8 +396,9 @@ end
 const _ZIPPER_REFS = zipper[]
 
 "Unify `t` with the blob of the zipper `z`, numbered in `_ZIPPER_REFS` (the call `zunlock` and `zacquire` make)."
-unify_zipper(ld::PL_local_data{T}, t::term_t, z::zipper)::Bool where {T} =
-    unify_zipper(_query_gd(ld), ld, t, z, _ZIPPER_REFS)
+function unify_zipper(ld::PL_local_data{T}, t::term_t, z::zipper)::Bool where {T}
+    return unify_zipper(_query_gd(ld), ld, t, z, _ZIPPER_REFS)
+end
 
 # PORT: pl-zip.c zown
 # pl-zip.c 102-110
