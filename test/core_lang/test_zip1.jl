@@ -217,40 +217,15 @@ end
 # NOT HERE: `SIO_GETSIZE`'s failure branch (`unzGetCurrentFileInfo64` != UNZ_OK: no archive state makes the call fail from outside),
 # `errno = EPERM` of a read or write with no reader or writer (no twin, DIVERGES 32).
 
-# a source that WRITES into a byte vector (the writer's file functions: open, write, tell, seek, close, error)
-mutable struct _ZEBuf
-    data::Vector{UInt8}
-    pos::Int
-end
-struct _ZESource <: LK.ZipSource{_ZEBuf} end
-LK.zio_open(::_ZESource, b::_ZEBuf, mode::Int) = b
-function LK.zio_write(::_ZESource, b::_ZEBuf, buf::Vector{UInt8}, size::UInt)::UInt
-    n = Int(size)
-    b.pos + n > length(b.data) && resize!(b.data, b.pos + n)
-    n > 0 && copyto!(b.data, b.pos + 1, buf, 1, n)
-    b.pos += n
-    return size
-end
-LK.zio_tell(::_ZESource, b::_ZEBuf)::UInt64 = UInt64(b.pos)
-function LK.zio_seek(::_ZESource, b::_ZEBuf, offset::UInt64, origin::Int)::Int
-    if origin == LK.ZLIB_FILEFUNC_SEEK_SET
-        b.pos = Int(offset)
-    elseif origin == LK.ZLIB_FILEFUNC_SEEK_CUR
-        b.pos += Int(offset % Int64)
-    else
-        b.pos = length(b.data) - Int(offset)
-    end
-    return 0
-end
-LK.zio_close(::_ZESource, b::_ZEBuf)::Int = 0
-LK.zio_error(::_ZESource, b::_ZEBuf)::Int = 0
+# the writer of these rows is over a FILE (`ZFileSource`): a zipper holds a reader or writer over one of the three sources of pl-zip.c (file, stream,
+# memory), and the memory source cannot write (zwrite_mem answers -1). `b` is the path; the bytes are read back after `zipClose`.
 
 const _ZE_TEXT = Vector{UInt8}(repeat("zip entry text ", 30))     # 450 bytes
 
 # a writer over a fresh byte vector with the entry `a.txt` opened (zipOpenNewFileInZip4_64 as pl-zip.c passes the defaults)
 function _ze_writer()
-    b = _ZEBuf(UInt8[], 0)
-    zi = LK.zipOpen2_64(b, Cint(0), nothing, _ZESource())
+    b = joinpath(mktempdir(), "ze.zip")
+    zi = LK.zipOpen2_64(b, Cint(0), nothing, LK.ZFileSource())
     rc = LK.zipOpenNewFileInZip4_64(
         zi, Vector{UInt8}("a.txt"), nothing, nothing, UInt(0), nothing, UInt(0), nothing,
         Cint(8), Cint(-1), Cint(0), Cint(15), Cint(8), Cint(0), nothing, UInt(0), UInt(0),
@@ -266,7 +241,7 @@ function _ze_archive(data::Vector{UInt8})
     @assert LK.zipWriteInFileInZip(zi, data, UInt(length(data))) == LK.ZIP_OK
     @assert LK.zipCloseFileInZip(zi) == LK.ZIP_OK
     @assert LK.zipClose(zi, nothing) == LK.ZIP_OK
-    return b.data
+    return read(b)
 end
 
 # the first entry of the archive `bytes` opened for reading
@@ -328,7 +303,7 @@ end
     @test LK.Sfilter_write(e, _ZE_TEXT, 1, 10) == -1
     # the archive holds the two writes in this order
     @test LK.zipClose(zi, nothing) == LK.ZIP_OK
-    u = _ze_reader(b.data)
+    u = _ze_reader(read(b))
     @test _ze_readall(u) == vcat(_ZE_TEXT, _ZE_TEXT)
     @test LK.unzCloseCurrentFile(u) == LK.UNZ_OK
     LK.unzClose(u)
@@ -362,7 +337,7 @@ end
     @test z.owner == 0
     @test z.writer === nothing                  # close_zipper
     @test z.path === nothing
-    u = LK.unzOpen2_64(LK.ZMemStream(b.data), LK.ZMemSource())
+    u = LK.unzOpen2_64(LK.ZMemStream(read(b)), LK.ZMemSource())
     @test u !== nothing                         # the central directory was written by zipClose
     if u !== nothing
         @test LK.unzGoToFirstFile(u) == LK.UNZ_OK

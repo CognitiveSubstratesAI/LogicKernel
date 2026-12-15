@@ -86,6 +86,8 @@ struct ZMemSource <: ZipSource{ZMemStream} end
 struct ZFilefunc64_32{H, S}
     zfile_func64::S
 end
+# `H` is the handle type of the source `S <: ZipSource{H}` (the parameters carry no bound, so the field checker can instantiate them).
+ZFilefunc64_32(src::S) where {H, S <: ZipSource{H}} = ZFilefunc64_32{H, S}(src)
 
 # ── the file source: pl-zip.c 233-296 ────────────────────────────────────────────────────────────────────────────────────
 
