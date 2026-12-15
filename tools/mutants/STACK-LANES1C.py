@@ -1,8 +1,8 @@
 # ORIGINAL: STACK-LANES1C's combined mutant list — no swipl-devel counterpart.
 # tools/mutants/STACK-LANES1C.py — one of FOUR contiguous lists that together carry every mutant of the 18 lists of the stack (audit D-1348 (2);
 # one list of 768 exceeds tools/mutate_ci.py MATRIX_MAX = 256, GitHub creates no jobs for a larger matrix). This one: LEFTROWS10, LEFTROWS11, LEFTROWS12, LEFTROWS13.
-# The family: STACK-LANES1 (CLAB2, CLAPROC2, CLAPROC2U, LEFTROWS2..5), STACK-LANES1B (LEFTROWS6, 7, 7D, 8, 9), STACK-LANES1C
-# (LEFTROWS10..13), STACK-LANES1D (LEFTROWS15, 16). The 18 original files stay the SINGLE SOURCE: this file runs each of its groups
+# The family: STACK-LANES2 (CLAB2, CLAPROC2, CLAPROC2U, LEFTROWS2..5), STACK-LANES1B (LEFTROWS6, 7, 7D, 8, 9), STACK-LANES1C
+# (LEFTROWS10..13), STACK-LANES2D (LEFTROWS15, 16). The 18 original files stay the SINGLE SOURCE: this file runs each of its groups
 # (runpy, as LB4B2.py does for AUTOLOAD1.py) and takes its MUTANTS; nothing is copied. A push of the SHA to `mutants/STACK-LANES1C` runs this
 # list with the TARGETS below (.github/workflows/mutation.yml). TARGETS (audit D-0238) = the union of its groups' TARGETS and every
 # mutant's own `targets`, in first-seen order (duplicates dropped); each mutant keeps its own `targets`. A name that two lists share
