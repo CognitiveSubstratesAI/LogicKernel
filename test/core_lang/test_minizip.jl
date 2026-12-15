@@ -613,8 +613,8 @@ end
     @test fi.disk_num_start == 0
     @test fi.internal_fa == 0
     @test fi.external_fa == 0
-    # the date 0x0021: day 1, month field 0, year 1980, time 0
-    @test (fi.tmu_date.tm_year, fi.tmu_date.tm_mon, fi.tmu_date.tm_mday) == (1980, -1, 1)
+    # the date 0x0021: day 1 (0x21 & 0x1F), month field 1 ((0x21 & 0x1E0) / 0x20), year 1980, time 0: tm_mon = 1 - 1 = 0 (unzip.c 8-bit date)
+    @test (fi.tmu_date.tm_year, fi.tmu_date.tm_mon, fi.tmu_date.tm_mday) == (1980, 0, 1)
     @test (fi.tmu_date.tm_hour, fi.tmu_date.tm_min, fi.tmu_date.tm_sec) == (0, 0, 0)
     @test nb[1:5] == _NAME
     @test nb[6] == 0x00                       # the name fits: NUL behind it
