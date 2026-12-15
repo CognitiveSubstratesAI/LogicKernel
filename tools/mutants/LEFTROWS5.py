@@ -42,8 +42,8 @@ MUTANTS = [
          old="        return Int((ld.gc.sig_pending >> (sig - SIG_PROLOG_OFFSET)) & UInt64(1))  # WSIGMASK_ISSET(ld->signal.pending, sig)\n",
          new="        return Int((ld.gc.sig_pending >> (sig - SIG_PROLOG_OFFSET + 1)) & UInt64(1))  # WSIGMASK_ISSET(ld->signal.pending, sig)\n"),
     dict(id="LR5-P4 pendingSignal answers 0 for an invalid number (KILL G1C: `== -1` for 0 and MAXSIGNAL + 1)", file=PW, targets=[G1C, TT],
-         old="    end\n\n    return -1\nend\n\n# ── choice points",
-         new="    end\n\n    return 0\nend\n\n# ── choice points"),
+         old="    end\n\n    return -1\nend\n\n# THR-T11 (design row R6 (b))",
+         new="    end\n\n    return 0\nend\n\n# THR-T11 (design row R6 (b))"),
     # ── PL_query_engine ──
     dict(id="LR5-Q1 PL_query_engine answers `nothing` (KILL QU: `PL_query_engine(ld, qid) === ld`)", file=PW, targets=[QU, TT],
          old="PL_query_engine(ld::PL_local_data, qid::Int) = ld  # return qid->engine\n",
