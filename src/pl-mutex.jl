@@ -810,10 +810,21 @@ function advance_mstate(
     return (false, x, p)
 end
 
+# PORT: pl-mutex.c free_mstate
+# (pl-mutex.c:612-618 at the pin)
+# DIVERGES: the state is the `Int` of `_mpenc` (a value held by the foreign context, not a record), so `freeTableEnum(state->e)` has no
+# enumerator to free (`e` is a flag, see `_next_mutex`) and `freeForeignState(state, sizeof(*state))` has no memory to give back: the
+# function is called where upstream calls it (the cut of `mutex_property/2`) and releases nothing.
+"Release the state of `mutex_property/2` (pl-mutex.c `free_mstate`): nothing to release, the state is an `Int`."
+function free_mstate(state::Int)::Nothing
+    return nothing                                   # if (state->e) freeTableEnum(state->e); freeForeignState(state, sizeof(*state))
+end
+
 # PORT: pl-mutex.c mutex_property as pl_mutex_property2_va
 # (PRED_IMPL("mutex_property", 2, mutex_property, PL_FA_NONDETERMINISTIC), pl-mutex.c:622-735)
 # DIVERGES: the retry state is an `Int` (`_mpenc`), as message_queue_property/2's (src/pl-thread.jl): there is no foreign state to free
-# on a cut (`free_mstate`) and no table enumerator to free. For a mutex given as the first argument the state names it by its number in
+# and no table enumerator (`free_mstate` is called on the cut and releases nothing; upstream's other two calls, at the exits of the
+# enumeration, free a heap state that does not exist here). For a mutex given as the first argument the state names it by its number in
 # `mutex_refs`; `get_mutex(..., false)` raises `existence_error(mutex, M)` for an unknown mutex, as upstream. The control flow is upstream's.
 "`mutex_property(?Mutex, ?Property)`, non-deterministic: `alias(Name)` and `status(Status)` of one mutex or of every mutex (pl-mutex.c)."
 function pl_mutex_property2_va(
@@ -858,10 +869,7 @@ function pl_mutex_property2_va(
     elseif ctl == FRG_REDO
         x, e, ep, p = _mpdec(PL_foreign_context(PL__ctx))
     elseif ctl == FRG_CUTTED
-        # DIVERGES (pl-mutex.c `free_mstate`, audit D-1461 item 2): no function is written. Upstream frees the `mprop_enum` it
-        # allocated on the first call and its table enumerator (`freeTableEnum`); here the retry state is the
-        # `Int` of `_mpenc`, a value held by the foreign context and not a record, and there is no enumerator, so a cut has nothing
-        # to release. The cut branch answers true as upstream's does (`FRG_CUTTED` succeeds after `free_mstate(state)`).
+        free_mstate(PL_foreign_context(PL__ctx))         # state = CTX_PTR; free_mstate(state)
         return FTRUE
     else
         return FFALSE
