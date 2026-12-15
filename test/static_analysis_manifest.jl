@@ -5060,7 +5060,11 @@ _index_entry_points(T) = (
         )
     ]...,
     # lane D: flush_output/0 and skip/1 (src/os/pl-file.jl; pl-file.c)
-    (LK.pl_flush_output0_va, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false),
+    (
+        LK.pl_flush_output0_va,
+        Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}},
+        false
+    ),
     (LK.pl_skip1_va, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false),
     (LK.prompt1, Tuple{LK.PL_local_data{T}, T}, false),
     # FILE6 (pl-file.c): fill_buffer/1, peek_string/3, copy_stream_data/2,3
@@ -7683,7 +7687,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.strlwr, Tuple{Vector{UInt8}}, true),
     (LK.stripostfix, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
     (LK.wstolower, Tuple{Vector{Cwchar_t}, Int64}, false),
-    (LK.mbsnrtowcs, Tuple{Nothing, Base.RefValue{Ptr{UInt8}}, Int64, Int64, Vector{UInt8}}, false),   # REMGAP2
+    (
+        LK.mbsnrtowcs,
+        Tuple{Nothing, Base.RefValue{Ptr{UInt8}}, Int64, Int64, Vector{UInt8}},
+        false
+    ),   # REMGAP2
     (LK.int_mbscoll, Tuple{Vector{UInt8}, Vector{UInt8}, Bool}, false),
     (LK.mbscoll, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
     (LK.mbscasecoll, Tuple{Vector{UInt8}, Vector{UInt8}}, false),
@@ -8386,41 +8394,41 @@ const JET_ANALYSED_THROUGH = Dict(
 "Runtime dispatches the JET gate lets through: the call (`callee`, `argtypes`) in the function `caller`, and why."
 const JET_DISPATCH_ALLOWED = [
     (
-    caller=LK.S_read,
-    callee=LK.Sread_user,
-    argtypes=Tuple{
-        Union{Nothing, LK.AbstractLocalData}, LK.IOSTREAM, LK.wrappedIO, Vector{UInt8},
-        Int, Int
-    },
-    reason="pl-file.c:5987-5997 Sread_user: an indirect call per buffer fill, same as upstream (audit D-0433)"
-),
+        caller=LK.S_read,
+        callee=LK.Sread_user,
+        argtypes=Tuple{
+            Union{Nothing, LK.AbstractLocalData}, LK.IOSTREAM, LK.wrappedIO, Vector{UInt8},
+            Int, Int
+        },
+        reason="pl-file.c:5987-5997 Sread_user: an indirect call per buffer fill, same as upstream (audit D-0433)"
+    ),
     # STREAMX (pending Shivaji's word, Q2): the filter streams' callbacks are the open set's indirect call, upstream's
     # `(*s->functions->read)(s->handle, ...)` of pl-stream.c (S_read/S_write/S_close and the control calls); each barrier
     # function holds exactly one such call.
     (
-    caller=LK.Sread_filter,
-    callee=LK.Sfilter_read,
-    argtypes=Tuple{LK.AbstractSfilter, Vector{UInt8}, Int, Int},
-    reason="pl-stream.c S__fillbuf: (*s->functions->read)(s->handle, ...), an indirect call per buffer fill of a filter stream, same as upstream (STREAMX)"
-),
+        caller=LK.Sread_filter,
+        callee=LK.Sfilter_read,
+        argtypes=Tuple{LK.AbstractSfilter, Vector{UInt8}, Int, Int},
+        reason="pl-stream.c S__fillbuf: (*s->functions->read)(s->handle, ...), an indirect call per buffer fill of a filter stream, same as upstream (STREAMX)"
+    ),
     (
-    caller=LK.Swrite_filter,
-    callee=LK.Sfilter_write,
-    argtypes=Tuple{LK.AbstractSfilter, Vector{UInt8}, Int, Int},
-    reason="pl-stream.c S__flushbuf: (*s->functions->write)(s->handle, ...), an indirect call per buffer flush of a filter stream, same as upstream (STREAMX)"
-),
+        caller=LK.Swrite_filter,
+        callee=LK.Sfilter_write,
+        argtypes=Tuple{LK.AbstractSfilter, Vector{UInt8}, Int, Int},
+        reason="pl-stream.c S__flushbuf: (*s->functions->write)(s->handle, ...), an indirect call per buffer flush of a filter stream, same as upstream (STREAMX)"
+    ),
     (
-    caller=LK.Sclose_filter,
-    callee=LK.Sfilter_close,
-    argtypes=Tuple{LK.AbstractSfilter},
-    reason="pl-stream.c S__close: (*s->functions->close)(s->handle), one indirect call per close of a filter stream, same as upstream (STREAMX)"
-),
+        caller=LK.Sclose_filter,
+        callee=LK.Sfilter_close,
+        argtypes=Tuple{LK.AbstractSfilter},
+        reason="pl-stream.c S__close: (*s->functions->close)(s->handle), one indirect call per close of a filter stream, same as upstream (STREAMX)"
+    ),
     (
-    caller=LK.S_control,
-    callee=LK.Sfilter_control,
-    argtypes=Tuple{LK.AbstractSfilter, Int, Any},
-    reason="pl-stream.c Ssetenc, Sflush, S__seterror, Ssize: (*s->functions->control)(s->handle, op, arg), an indirect call per control action of a filter stream, same as upstream (STREAMX)"
-)
+        caller=LK.S_control,
+        callee=LK.Sfilter_control,
+        argtypes=Tuple{LK.AbstractSfilter, Int, Any},
+        reason="pl-stream.c Ssetenc, Sflush, S__seterror, Ssize: (*s->functions->control)(s->handle, op, arg), an indirect call per control action of a filter stream, same as upstream (STREAMX)"
+    )
 ]
 
 "The stream function family around the allowed dispatch: `(f, argument types, the JET reports of f's analysis)`; every report of `S_read` is the allowed one."
