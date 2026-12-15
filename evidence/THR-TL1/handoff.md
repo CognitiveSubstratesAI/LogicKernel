@@ -1,3 +1,20 @@
+# THR-TL1 handoff (THR-TL1c, Opus, edit-only, 2026-12-03): TOP BLOCK, supersedes the blocks below
+Worktree ~/code/lk-thrtl1, branch wip/thr-tl1. Nothing run (no Julia), nothing pushed. Report: ~/backups/lk-reports/thr_tl1c.md.
+- 29ae4ddb piece B (committed by the dispatcher). Field-count script at 29ae4ddb: gd 88/88, ld 172/172; PL_code_data 10 fields, both
+  positional sites 10 args (pl-global.jl:1168, pl-supervisor.jl initSupervisors): no fix needed.
+- e074ae2a piece 2: `$local_definitions/2`; get_predicate_attribute's five getProcDefinition keys + `indexed`; assert_term's second read;
+  tbl_implementation; tl25-tl29 rows; `_TLO_DIVERGES`, `_TLO_KERNEL_DIFF`, `_NTH_OFF` empty; TH1AA.py holds 7 successor mutants
+  (TH1AA-E1..E7; an empty list fails tools/test_mutate_ci.py `check_lists`: "no mutant").
+- localiseDefinition's supervisor (risk named by THR-TL1b) CLOSED BY READING: the copy has P_THREAD_LOCAL cleared, so
+  createSupervisor -> dynamicSupervisor gives `code_data.dynamic`; equalSupervisors(thread_local, dynamic) is false (shared blocks by
+  identity) -> `def.codes = dynamic`, as upstream.
+- Upstream getProcDefinition callers with NO kernel entry (nothing to route): pl-comp.c 7687 wouldBindToDefinition, 7743/7818/7829
+  $xr_member, 8460 $vm_assert; pl-proc.c 2799/4368/4389 check_definition/check_procedure/list_generations, 4135-4146
+  copy_predicate_clauses; pl-srcfile.c:1856 $clause_from_source; pl-transaction.c:811 pred_generations; pl-trace.c 1568/2348/2369;
+  pl-wam.c:1422 callBreakHook; pl-modul.c:1440 sizeof_module (the kernel's own count walks no definition).
+- LEFT: `_predicate_number_of_clauses(gd, def)` (boot_image.jl reader, gd only) to route through getLocalProcDefinition once piece C's
+  GET_LD exists; pieces C (reload_generation move), D (test_thread_local.jl, TL1.py, manifest), E (end checks).
+
 # THR-TL1 handoff (THR-TL1b, Opus, edit-only; forced hand-back at the 150k cap, 2026-12-03)
 Worktree ~/code/lk-thrtl1, branch wip/thr-tl1. Nothing run (no Julia), nothing pushed.
 
