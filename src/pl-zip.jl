@@ -876,7 +876,7 @@ end
 # DIVERGES: header, 7: `free(mf)` is the garbage collector's, so the value stays readable after the call.
 "Unmap the file `mf` (pl-zip.c `unmap_file`): `munmap` of its bytes when it has a start."
 function unmap_file(mf::mapped_file, api::MapFileApi=MAPFILE_LIBC)::Nothing
-    mf.start != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, mf.stop - mf.start)
+    mf.start != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, Int(mf.stop - mf.start))
     return nothing
 end
 
