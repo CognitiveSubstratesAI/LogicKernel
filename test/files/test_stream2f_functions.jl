@@ -300,7 +300,7 @@ end
     @test LK.Ssprintf(buf, "abc") == 3                                  # `length(buf) - 1` bytes fit
     @test buf == UInt8[0x61, 0x62, 0x63, 0x00]
     buf = fill(0xff, 4)
-    @test LK.Ssprintf(buf, "abcd") == -1                                # DIVERGES: upstream has no limit; here the buffer's end is an error
+    @test LK.Ssprintf(buf, "abcd") == -1                                # differs from upstream: it has no limit; here the buffer's end is an error
     @test buf[4] == 0xff                                                # no 0 byte after a failure
     buf = fill(0xff, 4)
     @test LK.Ssprintf(buf, "") == 0                                     # an empty result is 0-terminated too
