@@ -2791,8 +2791,9 @@ function Scontrol_pipe(h::Sjulia_io, action::Int, arg::Base.RefValue{Int64})::In
         # `Base.fd` has a method for a file only (Julia 1.13.4); a terminal or a pipe is asked through `Base._fd`, which
         # answers an invalid descriptor (-1) for an IO that was closed.
         rawfd::RawFD = io isa IOStream ? Base.fd(io) : Base._fd(io)
-        rawfd.fd < 0 && return -1
-        arg[] = Int64(rawfd.fd)
+        fdnum = Int64(Base.cconvert(Cint, rawfd))   # RawFD is a primitive type (Julia 1.13): its number is not a field
+        fdnum < 0 && return -1
+        arg[] = fdnum
         return 0
     elseif action == SIO_FLUSHOUTPUT || action == SIO_SETENCODING
         return 0

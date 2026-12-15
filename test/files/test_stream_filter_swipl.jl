@@ -109,6 +109,12 @@ its encoding copied (`s2->encoding = s->encoding`), then linked with Sset_filter
 function _sf_filter(parent::LK.IOSTREAM, impl::LK.AbstractSfilter)
     flags = (parent.flags & (LK.SIO_INPUT | LK.SIO_OUTPUT | LK.SIO_TEXT | LK.SIO_RECORDPOS)) | LK.SIO_FBUF
     s2 = LK.Snew(impl, flags, LK.Sfilterfunctions)
+    if impl isa XorFilter
+        # pl-stream.c Snew (3582): `s->fileno = S__fileno(s)` asks the control function for SIO_GETFILENO once, at the creation of the
+        # stream; the rows below count the calls made after it, so that one is checked and dropped here.
+        @test impl.log == ["control$(LK.SIO_GETFILENO)"]
+        empty!(impl.log)
+    end
     s2.encoding = parent.encoding
     @test LK.Sset_filter(parent, s2) == 0
     return s2
@@ -342,14 +348,14 @@ end
     @test LK.Ssize(filter) == 7
     f2 = LK.Snew(NoControlFilter(parent), LK.SIO_INPUT | LK.SIO_FBUF, LK.Sfilterfunctions)
     @test LK.Ssize(f2) == -1
-    @test LK.Ssize(parent) == -1                             # a memory stream has no size to give
+    @test LK.Ssize(parent) == 0                              # pl-stream.c Scontrol_memfile SIO_GETSIZE: `*szp = mf->here`, an empty read memory file is at 0
     @test LK.Sset_filter(parent, nothing) == 0
     @test LK.Sclose(filter) == 0
     @test LK.Sclose(parent) == 0
 end
 
 # f10: the filter's position counts what it delivers; the parent's counts what the filter pulled through Sgetc (which updates
-# the character, line and line position, not the byte count: get_byte does) or pushed through Sputc (put_byte counts bytes)
+# the character, line, line position and byte count: S__fupdatefilepos_getc, pl-stream.c:907) or pushed through Sputc (put_byte counts bytes)
 @testset "f10 position counting" begin
     pos(s) = (Int(s.position.charno), s.position.lineno, s.position.linepos, Int(s.position.byteno))
     parent = _sf_in(collect(codeunits("ab\ncd")))
@@ -358,12 +364,12 @@ end
     @test pos(filter) == (0, 1, 0, 0)
     @test LK.Sgetcode(filter) == Int('a')
     @test pos(filter) == (1, 1, 1, 1)
-    @test pos(parent) == (5, 2, 2, 0)                         # the whole buffer was pulled at the first fill
+    @test pos(parent) == (5, 2, 2, 5)                         # the whole buffer was pulled at the first fill
     for _ in 1:4
         LK.Sgetcode(filter)
     end
     @test pos(filter) == (5, 2, 2, 5)
-    @test pos(parent) == (5, 2, 2, 0)
+    @test pos(parent) == (5, 2, 2, 5)
     @test LK.Sclose(filter) == 0
     # output: the filter counts what the application wrote, the parent what the flush pushed through
     parent, bufp, sizep = _sf_out()
