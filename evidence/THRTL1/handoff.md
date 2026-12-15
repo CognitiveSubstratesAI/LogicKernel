@@ -53,25 +53,32 @@ where the whole file is s02-r1's.
   Next agent: `git show 168252399:tools/mutants/TL1.py`, drop the 23 void rows, re-fit the 21 rows one by one (read each target function body, copy the exact text), each `old` exactly once by script, then
   `python3 -I tools/mutate_ci.py plan tools/mutants/TL1.py` and `python3 -I tools/test_mutate_ci.py`.
 
-## Piece 2 (tests; NOT done)
-tl01-tl08 test/thread/test_thread_local.jl (series commits 9, 10, 14 files: evidence/THR-TL1/test_thread_local.jl.draft then the rename), 3c83d8429 docstring
-(s02-r1 has its own docstring at pl-thread.jl:5580: take it), manifest rows (b14897c73: take s02-r1's rows, add only rows for functions that exist after
-resolution; check `git log wip/s02-r1 -- test/static_analysis_manifest.jl`), cf620c7a2, tools/bench_tl1.jl (90309c2c4, written not run; it uses GLOBAL_LD
--> read it, it probably needs the D1 re-aim), docs/architecture.md section (37efd4196: merge with s02-r1's THREAD-LOCAL text at line 6882).
-_TLO_VM_PENDING / _NTH_VM_PENDING: leave as is until a gate run shows the rows exact.
-test/compile/test_vmi_property_swipl.jl (wip/place1, not an ancestor): when place1 lands, add `vmi_name(s_thread_local).` between i_cutchp and
-s_incr_dynamic in the .pl and the line `s_thread_local -(false,[])` in the .out (257 -> 258 lines); VMI1.py:42 "224 rows" -> 225.
+## Piece 2 (THR-TL1-EDIT3): DONE, commit 925e152ad (test/thread/test_thread_local.jl; nothing run)
+Overlap, row by row (series tl01-tl08 vs s02-r1): tl01, tl02 KEPT (the off file's tl25-tl31 read through clause/2, predicate_property and
+`$local_definitions` and never CALL the predicate from the thread); tl03 (count/size) covered by test_thr_rest1 r06; tl04/tl05 (`$local_definitions`,
+exit frees the copy) covered by test_thr_t14 and tl28 of the off file; tl06 not a thread-local row; tl07 KEPT (a3 asserts only the 0); tl08 VOID (GET_LD, D-1478).
+The file has tl01-tl05: tl01 two threads assert and CALL (swipl `r([1,11],[2,12],[])`), tl02 a new thread's call sees none (`r([],[99])`), tl03 an instance without
+clauses fails (`r(yes,no,[5],[1])`), tl04 two live threads (`r([1],[2])`), tl05 kernel-only sizeof_local_definitions over one and two held copies. The four swipl
+lines are from swipl 10.1.20 (run twice here, identical) and are checked live when swipl is on PATH. It is a standalone file (own program, `ld.GD = gd`,
+`TLD_set_LD(ld)`, as `_tlo_load` of the off file); the series' draft used `pl_thread_create`/`pl_thread_join` FLI functions that s02-r1 does not have
+(threads here are Prolog `thread_create/3`). No list edit: test files are found by glob, pkgtest_costs.tsv/unit_costs.tsv are never hand-edited, no new src
+function, no manifest row. `_TLO_VM_PENDING = ["tl23"]` and `_NTH_VM_PENDING` untouched (the new rows do not use them; the gate decides).
+OWED (never run): `tools/warm.sh file test/thread/test_thread_local.jl` on the three term types, then `tools/pkgtest_way.sh test/thread/test_thread_local.jl`.
+Risks to read first if the file is red: (1) `_tlt_show` for the term-kind constants (VAR/SYM/GND are used as the off file's `_tlo_enc` does); (2) tl04 needs
+`thread_send_message(Alias, go)` to a thread alias; (3) tl05 assumes the chain holds only the predicates the main thread localised in a FRESH kernel
+(`ld.thread_local_definitions === nothing` first); (4) `# TERM TYPES PER CHUNK: ALL` names three src files (pl-wam, pl-thread, pl-proc).
 
-## Piece 3 (TL1.py; NOT done)
-Series commit 168252399 (48 rows). D-1478 conditions: record the drop of 40301fa3f as a divergence row (no evidence/divergences dir exists in the repo:
-write it in the commit message of the drop and here), the 23 voided rows: GD1 GD2 TS1 GT1 GT2 NS1 NS2 NS3 RG1 RG2 RD1 RD2 RD3 RD4 RD5 RD6 RD7 RD8 RD9
-RD10 RD11 RD12 RD13. Series commits 6 (40301fa3f GET_LD / reload.generation to the local data) and its dependents are NOT picked: GLOBAL_LD, TLD_set_LD, GET_LD
-are not on this branch and must not be added; later commits that read the moved field (the tests test_clause_ref_swipl.jl, test_reload_blocks_swipl.jl edits,
-tools/mutants LB6A/OVFDICT1/PR1c/TX1 re-aims, bench_tl1.jl's GLOBAL_LD parts) are re-aimed to gd.reload_generation or dropped. Order: re-run
-`python3 -I tools/mutate_ci.py plan tools/mutants/TL1.py` and the count of rows whose `old` occurs exactly once, both from one python extractor, show both
-non-empty; the six rows that occur twice need more context (TL1-GD2, TS1, GT1, GT2 are in the voided set; SZ1 and TZ2 need one more line); five TARGETS files
-are not on s02-r1 (test/thread/test_thread_create.jl, test/files/test_reload_swipl.jl, test/core_lang/test_queues_swipl.jl, test/core_lang/test_engines_swipl.jl; test_thread_local.jl
-arrives with piece 2): re-aim by behaviour (D-0238), s02-r1 has test_message_queue_class_a_swipl.jl, test_queue_timeout_class_a_swipl.jl, test_th1b_locks.jl, test_thread_exit_swipl.jl.
+## Piece 3 (THR-TL1-EDIT3): DONE, commit e26bfbfc8 (tools/mutants/TL1.py; python only)
+One extractor (exec of the file text, `m["old"]` counted with str.count in `m["file"]`): series file 48 rows; void 23 (GD1 GD2 TS1 GT1 GT2 NS1 NS2 NS3 RG1 RG2 RD1-RD13,
+the stated refusal, listed in the file header and in docs/architecture.md TL-GET-LD); applying 25; rows in the new file 25; rows whose `old` occurs exactly once 25
+(zero 0, more than once 0); `python3 -I tools/mutate_ci.py plan tools/mutants/TL1.py` -> count=25, 22 targets, all of them present on this tree; `python3 -I tools/test_mutate_ci.py` -> 25 tests OK.
+TARGETS re-aimed by behaviour: test_thread_create -> test_thr_t8_class_a_swipl.jl + the two thread/ queue files; test_queues -> test_message_queue_class_a_swipl.jl;
+test_engines -> test_s02_eng_swipl.jl; test_reload_swipl -> none (only the void RD rows read it). Added TW: test_thr_t14, test_thr_rest1, test_thr_a3, test_pr1.
+Changes of meaning: LC2 is no longer `equivalent` (test_thr_t14 reads P_LOCALISED); LC5 is "the copy starts with one more clause" (the master's count is always 0);
+TC4/TC1/TC2 re-fitted to `info = get_thread(ld, A2, false)`; LD22 reads `gd.thread.infos[1]`. SZ1 and TZ2 occurred once on this tree (the twin text of the merged tree is not here).
+The mutants are written, never run: each `new` compiles only if the gate runs them; the battery is CI's (push mutants/TL1 at the gate's SHA).
+LEFT for the gate agent: fmt, check, per-file runs (test_thread_local.jl, test_cont_boot_swipl.jl, test_tabling_min_swipl.jl, test_thread_local_off_swipl.jl, test_nth_clause_swipl.jl) on three
+term types, pkgtest_way one at a time, test_type_discipline.jl, mutants/TL1 + gate/ at the same SHA. wip/place1's VMI1 lines (above) still owed when place1 lands.
 
 ## Daemon, pins, forbidden edits
 - `PL_code_data.thread_local` (commit 2) is a struct change: the warm daemon restarts itself at the first run (announce it in the A-entry before that run).
