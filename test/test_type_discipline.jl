@@ -178,6 +178,22 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "so that a file open/4's create(Modes) option makes gets its mode less the umask, as " *
         "upstream's open(2) gives it; it passes and returns an unsigned integer only"
     ),
+    "os/pl-ctype-pred.jl ccall" => (
+        2,
+        "pl_iswctype2_va (pl-ctype.c iswctype, `#if 0` upstream, not registered): libc's wctype(3) and iswctype(3), as " *
+        "upstream calls them; wctype is handed the Cstring of the class name `_ctype_chars` answered (Julia's conversion " *
+        "refuses a NUL) and returns an unsigned long compared with 0 before it is used, iswctype is handed a code " *
+        "point as an unsigned int and that class value, and returns an int; no pointer is passed, no buffer written"
+    ),
+    "os/pl-file.jl ccall" => (
+        2,
+        "mbsnrtowcs (pl-file.c, the fallback where libc has none): libc's mbrtowc(3), as upstream calls it, handed the " *
+        "one-element `c` Ref, `us` (inside the `nms` bytes the caller keeps alive; `es - us` bounds each call) and the " *
+        "16-byte mbstate_t vector `ps`, and its (size_t)-1 and -2 answers are tested before `us` advances; " *
+        "pl_wait_for_input3_va (pl-file.c wait_for_input): poll(2) on the `_PollFd` vector `poll_map` with " *
+        "`nfds = length(poll_map)`, exactly the array the ADD_FD pushes filled, held by the call for its duration; " *
+        "its result is read as the count or -1 with errno, EINTR retried"
+    ),
     "os/pl-tai.jl ccall" => (
         6,
         "TAI1: the six libc calls of pl-tai.c and pl-os.c, as upstream makes them, for the host's local time " *
