@@ -66,6 +66,6 @@ MUTANTS = [
          old="    if isVar(w) || isAttVar(w)                              # an attvar cell too (AV5): canBind\n",
          new="    if isVar(w)                                             # an attvar cell too (AV5): canBind\n"),
     dict(id="AV5-V3 unvisit_cells does not clear an attributed variable's visit mark (a second term_variables sees it visited; av19)", file=P, targets=TN,
-         old="        if isVar(w) || isAttVar(w)\n",
-         new="        if isVar(w)\n"),
+         old="        if isVar(w) || isAttVar(w)\n            ld.tv_seen[p] = false\n        else\n            ld.gstack[p] = w & ~(MARK_MASK | FIRST_MASK)",
+         new="        if isVar(w)\n            ld.tv_seen[p] = false\n        else\n            ld.gstack[p] = w & ~(MARK_MASK | FIRST_MASK)"),
 ]
