@@ -23,21 +23,35 @@ where the whole file is s02-r1's.
    `python3 -I tools/renumber_vmi.py --check` -> `renumber_vmi --check: 225 opcodes, 0 mismatches, 0 unresolved`.
 3. (this handoff commit)
 
-## Commit 3 (e074ae2aa) NOT committed: how to redo it (it was mid-resolution; the tree was reset)
-`git cherry-pick -n e074ae2aa`, conflicts in src/pl-comp.jl, src/pl-proc.jl, test/db/test_nth_clause_swipl.jl, test/db/test_thread_local_off_swipl.jl.
-- src/pl-comp.jl, src/pl-proc.jl: `git checkout --ours` (whole file). s02-r1 already routes every getProcDefinition site (THR-T15) and already
-  has pl_local_definitions2_va (src/pl-proc.jl:3494) and its registration (:3573); the series' second copy would be a DUPLICATE function and a
-  duplicate PL_extension row (the auto-merged part, not a conflict hunk: that is why the whole file is ours). The series' `:indexed`
-  attribute arm (`unify_index_pattern`) is NOT taken: s02-r1 has a NotPortedError("R3") there, a different step.
-- src/pl-tabling.jl: merged clean (2 lines). READ `git diff HEAD -- src/pl-tabling.jl` before accepting: it should be a getProcDefinition site
-  re-aimed at getLocalProcDefinition(gd, ld, proc.definition); on s02-r1 the 4-argument `getProcDefinition(gd, ld, proc)` exists (pl-wam.jl),
-  so use that spelling or drop the hunk if s02-r1 already routes the site.
-- test/db/test_nth_clause_swipl.jl (7 hunks) and test_thread_local_off_swipl.jl: resolve to s02-r1's structure (`_NTH_VM_PENDING`,
-  `_TLO_VM_PENDING = ["tl23"]`, `_tlo_accept`); do NOT empty the pending sets: only the gate shows tl23 exact (checklist at test_thread_local_off_swipl.jl :33).
-- tools/mutants/TH1AA.py merged clean to seven successor rows on the series' text of setThreadLocalDefinition! (`impl_local`, its own
-  wording): their `old` text must be re-fitted to s02-r1's body (`def.local_ = new_ldef_vector(T)`, `def.codes = def.code_data.thread_local`,
-  `PL_error(ld, ERR_MODIFY_STATIC_PROC, ...)`); count each `old` with a python text count (exactly once) before keeping the row; test_mutate_ci.py
-  refuses an empty MUTANTS list, so TH1AA.py must keep at least one row (currently, after commit 2, it has `MUTANTS = []`: commit 3 must fix that).
+## Piece 1b (THR-TL1-EDIT2): DONE, commits above 8d29197fe (nothing run: no Julia, no warm.sh, no push)
+- ba8109836 (series e074ae2aa, partial): src/pl-comp.jl, src/pl-proc.jl, test_nth_clause_swipl.jl, test_thread_local_off_swipl.jl taken whole from s02-r1
+  (`_NTH_VM_PENDING`, `_TLO_VM_PENDING = ["tl23"]`, `_tlo_accept` untouched; both pending sets are the landing slots, do not empty them before a gate shows the rows exact).
+  Taken: src/pl-tabling.jl tbl_implementation (both sites `getProcDefinition(gd, ld, proc)`, s02-r1's 4-argument form) and tools/mutants/TH1AA.py: seven rows E1-E7
+  fitted to s02-r1's setThreadLocalDefinition! (def.local_, def.code_data.thread_local); each `old` counted exactly once in src/pl-proc.jl by a python text count
+  (7 of 7), `python3 -I tools/test_mutate_ci.py`: 25 tests OK. The series' `:indexed` arm (unify_index_pattern) is NOT taken (s02-r1: NotPortedError R3).
+- 922922119, 95f9b4d37 (series 8c5ac0bf2, 2dd52ff7e): the series' own handoff notes in evidence/THR-TL1/handoff.md; they describe the GET_LD plan, void since D-1478.
+- 40301fa3f DROPPED (D-1478 (1)). Recorded in the message of ab7b30920 and in docs/architecture.md (TL-GET-LD): the 23 voided TL1.py rows GD1 GD2 TS1 GT1 GT2 NS1 NS2 NS3 RG1 RG2 RD1-RD13.
+  DROPPED with it (D-1478 (1c); list for the A-entry): b14897c73 (every function row it adds already exists on s02-r1's manifest; its three noalloc flags existed only
+  for GLOBAL_LD), 90309c2c4 (tools/bench_tl1.jl measures GLOBAL_LD/reload.generation only), tl08 of test_thread_local.jl (GET_LD), the LB6A/OVFDICT1/PR1c/TX1 re-aims and the
+  test_clause_ref/test_reload_blocks edits of 40301fa3f (not picked, so nothing to re-aim: reload_generation is still gd.reload_generation).
+- be367fc6e (series 3c83d8429, adapted): docstrings of pl_thread_local_clause_count3_va (answers 0 for a thread that never localised it; body at src/pl-thread.jl:5598)
+  and pl_thread_local_predicate_size3_va (fails when the thread has no instance).
+- ab7b30920 (series 37efd4196, adapted): docs/architecture.md section appended at the end (TL-UNALLOC, TL-TH1AA, TL-GET-LD = the divergence row for the drop).
+  The older text at docs/architecture.md:6879-6888 (kernel MULTI_THREADED=OFF, `#else` body, `_NTH_OFF`) is STALE since s02-r1 itself (not touched here).
+- cf620c7a2 NOT picked: `_eline` is used at test_thread_local_off_swipl.jl:310 on s02-r1; `_eraised` (:76) looks unused, harmless; leave.
+- `python3 -I tools/renumber_vmi.py --check` after the last commit that touched pl-vmi.jl (commit 2) and again at the end: `renumber_vmi --check: 225 opcodes, 0 mismatches, 0 unresolved`.
+- Not picked yet: 8dc55823f + b517c0a96 (piece 2: test/thread/test_thread_local.jl; tl01-tl07 are two-thread rows, tl08 is void; s02-r1's test_thread_local_off_swipl.jl
+  rows tl25-tl31 already do two threads, so check overlap BEFORE adding the file; `git show b517c0a96:test/thread/test_thread_local.jl`), 168252399 (piece 3, TL1.py), cc7abc450 (series DOC handoff, nothing to carry).
+
+## Piece 3 state: TL1.py row check (series 168252399, 48 rows, through one python extractor on the tree after ba8109836..ab7b30920)
+- 48 rows; 23 void (stated refusal above); 25 apply. Of the 25, 4 have `old` occurring exactly once on this tree (ST1, ST2, SZ1, TZ2; check that they hit the intended function and not a same-text twin),
+  21 occur 0 times and need re-fit to s02-r1's bodies: LD1 LD2 LD3 GL1 GL2 (src/pl-wam.jl: localDefinition, getLocalProcDefinition), LC1-LC5 CL1 CL2 TC1-TC4 TZ1 (src/pl-thread.jl:
+  localiseDefinition, cleanupLocalDefinitions, thread_local_clause_count3_va / predicate_size3_va), LD21 LD22 LD23 NC1 (src/pl-proc.jl: pl_local_definitions2_va, the nth_clause site).
+  The count of rows that will apply after the re-fit is 25 (non-empty); the extractor is `exec` of the file text, `m['old']` counted with str.count in `m['file']` (script: scratchpad, 15 lines).
+- TARGETS (18) include files not on s02-r1: test/thread/test_thread_create.jl, test/files/test_reload_swipl.jl, test/core_lang/test_queues_swipl.jl, test/core_lang/test_engines_swipl.jl;
+  re-aim by behaviour (D-0238): test_message_queue_class_a_swipl.jl, test_queue_timeout_class_a_swipl.jl, test_th1b_locks.jl, test_thread_exit_swipl.jl, test_thread_local_off_swipl.jl, test_nth_clause_swipl.jl, and test_thread_local.jl once piece 2 lands.
+  Next agent: `git show 168252399:tools/mutants/TL1.py`, drop the 23 void rows, re-fit the 21 rows one by one (read each target function body, copy the exact text), each `old` exactly once by script, then
+  `python3 -I tools/mutate_ci.py plan tools/mutants/TL1.py` and `python3 -I tools/test_mutate_ci.py`.
 
 ## Piece 2 (tests; NOT done)
 tl01-tl08 test/thread/test_thread_local.jl (series commits 9, 10, 14 files: evidence/THR-TL1/test_thread_local.jl.draft then the rename), 3c83d8429 docstring
