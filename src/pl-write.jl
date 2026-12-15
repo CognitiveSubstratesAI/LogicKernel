@@ -780,11 +780,12 @@ function writeAtomText(
     s::IOSTREAM, text::AbstractVector{T}, len::Int, enc::IOENC
 )::Int where {T <: Union{UInt8, Int32}}
     flags = PL_WRT_CHARESCAPES
-    if if T === Int32
-        enc != ENC_WCHAR
+    fits = if T === Int32
+        enc == ENC_WCHAR
     else
-        !(enc == ENC_ANSI || enc == ENC_ISO_LATIN_1 || enc == ENC_UTF8)
+        enc == ENC_ANSI || enc == ENC_ISO_LATIN_1 || enc == ENC_UTF8
     end
+    if !fits
         throw(ArgumentError("writeAtomText: the encoding $enc does not fit text of $T"))
     end
     if len == -1
