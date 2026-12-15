@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/os/pl-files.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-files.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-file.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2023, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam

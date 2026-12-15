@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/os/pl-stream.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/SWI-Stream.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/pl-utf8.h @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2011-2026, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -2282,7 +2283,8 @@ end
 
 # ── pipes (pl-stream.c Sopen_pipe), lane D ──────────────────────────────────────────────────────
 
-# PORT: pl-stream.c Sopen_pipe (+ Sread_pipe, Swrite_pipe, Sclose_pipe, Scontrol_pipe, `Spipefunctions`) — pl-stream.c:3967-4072 (pin 18168e62)
+# Sopen_pipe with its callbacks Sread_pipe, Swrite_pipe, Sclose_pipe, Scontrol_pipe and `Spipefunctions`: pl-stream.c:3967-4072 (pin 18168e62); the callbacks carry their own PORT markers below.
+# PORT: pl-stream.c Sopen_pipe
 # DIVERGES: the child is Julia's (`open(Cmd(["/bin/sh", "-c", command]), …)`) in place of `popen`, its pipe end a `Sjulia_io` of
 # `Siofunctions` (`Sjulia_io.proc` is `pclose`'s child); a `r` child reads `/dev/null` for its stdin, a `w` child shares the process's
 # stdout; no seek function (a pipe: `S_has_seek` is false, so `Sseek64` sets ESPIPE), `SIO_GETFILENO` has no twin. The type string:
