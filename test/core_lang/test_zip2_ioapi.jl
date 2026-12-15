@@ -141,12 +141,16 @@ end
     @test LK.ztell64_file(nothing, r) === UInt64(3)
     @test LK.zread_file(nothing, r, buf, UInt64(2)) === UInt64(0)     # at the end
     # the three origins
-    @test LK.zseek64_file(nothing, r, UInt64(1), 0) == 0 && LK.ztell64_file(nothing, r) === UInt64(1)
+    @test LK.zseek64_file(nothing, r, UInt64(1), 0) == 0 &&
+        LK.ztell64_file(nothing, r) === UInt64(1)
     fill!(buf, 0x00)
     @test LK.zread_file(nothing, r, buf, UInt64(1)) === UInt64(1) && buf[1] == 8
-    @test LK.zseek64_file(nothing, r, UInt64(0), 1) == 0 && LK.ztell64_file(nothing, r) === UInt64(2)
-    @test LK.zseek64_file(nothing, r, UInt64(0), 2) == 0 && LK.ztell64_file(nothing, r) === UInt64(3)
-    @test LK.zseek64_file(nothing, r, UInt64(0), 0) == 0 && LK.ztell64_file(nothing, r) === UInt64(0)
+    @test LK.zseek64_file(nothing, r, UInt64(0), 1) == 0 &&
+        LK.ztell64_file(nothing, r) === UInt64(2)
+    @test LK.zseek64_file(nothing, r, UInt64(0), 2) == 0 &&
+        LK.ztell64_file(nothing, r) === UInt64(3)
+    @test LK.zseek64_file(nothing, r, UInt64(0), 0) == 0 &&
+        LK.ztell64_file(nothing, r) === UInt64(0)
     LK.zclose_file(nothing, r)
     # the unsigned offset reaches `Sseek64` as the signed one: (ZPOS64_T)-1 is a seek to -1, which fails
     r = LK.zopen64_file(nothing, path, LK.ZLIB_FILEFUNC_MODE_READ)
@@ -154,7 +158,8 @@ end
     LK.zclose_file(nothing, r)
     # a file that is not there: NULL and the errno of the open (ENOENT)
     Base.Libc.errno(0)
-    @test LK.zopen64_file(nothing, joinpath(dir, "missing"), LK.ZLIB_FILEFUNC_MODE_READ) === nothing
+    @test LK.zopen64_file(nothing, joinpath(dir, "missing"), LK.ZLIB_FILEFUNC_MODE_READ) ===
+        nothing
     @test Base.Libc.errno() == 2                       # ENOENT, errno.h
     # a file that cannot be removed: NULL and the errno of the removal (EACCES: a directory nobody may write to; root may)
     if Base.Libc.getuid() != 0
@@ -184,7 +189,9 @@ end
     @test s isa LK.IOSTREAM && eno == 0
     # pl-zip.c: zopen64_stream answers the stream it is given, for any mode
     @test LK.zopen64_stream(nothing, s, LK.ZLIB_FILEFUNC_MODE_READ) === s
-    @test LK.zopen64_stream(nothing, s, LK.ZLIB_FILEFUNC_MODE_WRITE | LK.ZLIB_FILEFUNC_MODE_CREATE) === s
+    @test LK.zopen64_stream(
+        nothing, s, LK.ZLIB_FILEFUNC_MODE_WRITE | LK.ZLIB_FILEFUNC_MODE_CREATE
+    ) === s
     # zerror_file is Sferror: 0, then 1 once the stream is in error
     @test LK.zerror_file(nothing, s) == 0
     # pl-zip.c: zclose_stream flushes the stream and releases it; the stream stays open, the flush answers 0
@@ -212,7 +219,10 @@ end
         d = info.tmz_date
         return (d.tm_sec, d.tm_min, d.tm_hour, d.tm_mday, d.tm_mon, d.tm_year)
     end
-    oracle(t) = (tm = Base.Libc.TmStruct(trunc(t)); (tm.sec, tm.min, tm.hour, tm.mday, tm.month, tm.year))
+    oracle(t) = (
+        tm=Base.Libc.TmStruct(trunc(t));
+        (tm.sec, tm.min, tm.hour, tm.mday, tm.month, tm.year)
+    )
     for t in (0.0, 1.0e9, 1.7e9, 1.7e9 + 0.999, 86399.5, 951782400.0, 4.1e9)
         info = LK.zip_fileinfo()
         @test LK.zset_time(info, t) === nothing
@@ -238,7 +248,13 @@ end
     # a time `localtime_r` has no answer for (NaN and the x86 cast of 1e30 are both INT64_MIN, a year no `int` holds): upstream reads
     # through the NULL; here the entry stays as it was (DIVERGES, src/pl-zip.jl). The oracle: libc answers NULL for it
     tm = Base.Libc.TmStruct()
-    @test ccall(:localtime_r, Ptr{Base.Libc.TmStruct}, (Ref{Int}, Ref{Base.Libc.TmStruct}), typemin(Int), tm) == C_NULL
+    @test ccall(
+        :localtime_r,
+        Ptr{Base.Libc.TmStruct},
+        (Ref{Int}, Ref{Base.Libc.TmStruct}),
+        typemin(Int),
+        tm
+    ) == C_NULL
     for t in (NaN, 1.0e30, -Inf)
         info = LK.zip_fileinfo()
         LK.zset_time(info, 1.0e9)
@@ -272,7 +288,8 @@ end
     wreg = LK._blob_registration(atoms, LK.closure_blob)
     @test treg !== nothing && zreg !== nothing && ureg !== nothing && wreg !== nothing
     # each type registered later ranks one lower: not text, so `nontext_rank` counts down
-    @test zreg.rank == treg.rank - 1 && ureg.rank == zreg.rank - 1 && wreg.rank == ureg.rank - 1
+    @test zreg.rank == treg.rank - 1 && ureg.rank == zreg.rank - 1 &&
+        wreg.rank == ureg.rank - 1
     @test zreg.rank < 0 && zreg.padding == 0
     # the registration made the atom `zipper`: the one lookup finds it
     @test zreg.atom_name == LK.lookupAtom(atoms, Vector{UInt8}(codeunits("zipper")))
