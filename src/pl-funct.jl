@@ -573,10 +573,14 @@ functors_t() = functors_t(
     0
 )
 
+# PORT: pl-table.h PTR_HASH_SHIFT
+"`#define PTR_HASH_SHIFT 7` (pl-table.h: \"drop alignment and tag bits\"): a LITERAL 7 upstream, it does not follow `LMASK_BITS` (8 since TAG1)."
+const PTR_HASH_SHIFT = 7
+
 # PORT: pl-table.h pointerHashValue
 "The bucket of word `p` in a table of `size` buckets (os/pl-table.h; `size` a power of 2)."
 pointerHashValue(p::UInt64, size::Int)::Int =
-    Int(((p >> LMASK_BITS) ⊻ (p >> (LMASK_BITS + 5)) ⊻ p) & UInt64(size - 1))
+    Int(((p >> PTR_HASH_SHIFT) ⊻ (p >> (PTR_HASH_SHIFT + 5)) ⊻ p) & UInt64(size - 1))
 
 # PORT: pl-funct.c allocateFunctorBlock
 # DIVERGES: block `idx` is `array[idx + 1]`, indexed from 1 (see `fetchFunctorArray`).

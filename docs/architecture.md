@@ -6229,9 +6229,9 @@ What AV9 ports:
 - **boot/attvar.pl** call_residue_vars/2 (two clauses: `setup_call_cleanup` over run_crv/4, then `(Det == true -> ! ; true)`; the
   second clause fails) and run_crv/4, as the boot stand-in `_boot_call_residue_vars!` (src/pl-ext.jl, after `_boot_when!`,
   `system`, `P_LOCKED`; design Q2 (a)). No `meta_predicate call_residue_vars(0, -)` before R2 (design Q4 (a)).
-- **THE MARK (representation, AS IS — no side set, no DIVERGES):** `scan_trail` sets and clears upstream's `MARK_MASK`, bit 5 of the
-  assigned cell's word. The bit is free in every word here (src/pl-prims.jl "THE BITS": tag bits 0-2, storage 3-4, MARK 5, FIRST 6,
-  payload from 7; `isRef`/`isAttVar`/`isTermW` read the tag bits, `unRef`/`valPtr` the payload). Every trailed assignment is of a
+- **THE MARK (representation, AS IS — no side set, no DIVERGES):** `scan_trail` sets and clears upstream's `MARK_MASK`, bit 6 of the
+  assigned cell's word. The bit is free in every word here (src/pl-prims.jl "THE BITS": tag bits 0-2, storage 3-4, variant 5, MARK 6, FIRST 7,
+  payload from 8; `isRef`/`isAttVar`/`isTermW` read the tag bits, `unRef`/`valPtr` the payload). Every trailed assignment is of a
   global cell (`TrailAssignment!`, which asserts MARK clear), and `scan_trail(ld, ch, false)` clears every mark before the predicate
   returns, as upstream. A bare `trail_new_attvar` entry is skipped by `scan_trail` (only value entries step down) and undone by
   `Undo!`'s `_untrail!` (`setVar(*p)`), as upstream's. It matters where backtracking keeps the global stack: a compound ball

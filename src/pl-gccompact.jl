@@ -93,7 +93,7 @@ end
 # ORIGINAL: the `needsRelocation(&mark.trailtop); alien_into_relocation_chain(&mark.trailtop, STG_TRAIL,
 # STG_LOCAL)` of `mark_foreign_frame` and `early_reset_choicepoint` (pl-gc.c:1695, :2370), left to the sweep
 # by G1-3 (`# G1-5:` comments) and by G1-5 to G1-4: ONE pass over the marks after `tag_trail` and before
-# `compact_trail`. It cannot run inside the mark phase (the trail is untagged until `tag_trail`, and bits 5-6
+# `compact_trail`. It cannot run inside the mark phase (the trail is untagged until `tag_trail`, and bits 6-7
 # of an untagged entry are its position). Each field holds the plain entry COUNT: `alien_into_relocation_chain`
 # chains the entry at index count + 1 itself. `mark_foreign_frame` already counted `needs_relocation` for the
 # foreign frames, so only the choicepoints are counted here. The choicepoints are walked in place, as

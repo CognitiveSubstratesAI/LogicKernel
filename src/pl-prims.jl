@@ -994,11 +994,11 @@ unify_ptrs_cells(ld::PL_local_data{T}, l1::Int, l2::Int) where {T} =
 
 # ── is_acyclic on CELLS (L1d step 3; the workspace's L1_plan/stageL1d_design.md) ─────────────────
 # THE BITS (user, 2026-10-16: name them): a word is tag (bits 0-2, TAG_MASK) | storage (bits 3-4,
-# STG_MASK) | MARK_MASK (bit 5) | FIRST_MASK (bit 6) | payload from bit LMASK_BITS = 7. A functor word
-# keeps its arity at bits 7-11 (F_ARITY_BITS) and its index above; a cycle link (`_link_cells!`) is a
-# reference word, its position also from bit 7. So ACYCLIC_TEMP_MASK = FIRST_MASK (bit 6) and
-# ACYCLIC_PERM_MASK = MARK_MASK (bit 5) are free in every word: `arityFunctor`/`indexFunctor` shift
-# past them, `isFunctor`/`tagex` read bits 0-4, `isRef`/`tag` bits 0-2. THE ORDER (upstream: do_compare
+# STG_MASK; bit 5 is the VARIANT_BIT) | MARK_MASK (bit 6) | FIRST_MASK (bit 7) | payload from bit LMASK_BITS = 8.
+# A functor word keeps its arity at bits 8-12 (F_ARITY_BITS = 5) and its index above; a cycle link (`_link_cells!`) is a
+# reference word, its position also from bit 8. So ACYCLIC_TEMP_MASK = FIRST_MASK (bit 7) and
+# ACYCLIC_PERM_MASK = MARK_MASK (bit 6) are free in every word: `arityFunctor`/`indexFunctor` shift
+# past them, `isFunctor`/`tagex` read bits 0-5, `isRef`/`tag` bits 0-2. THE ORDER (upstream: do_compare
 # exits its links before compare_std calls is_acyclic): no cycle link may be in place while the marks
 # are — a linked functor cell holds a reference, not its functor; asserted at the entry.
 "ACYCLIC_TEMP_MASK (pl-prims.c): a functor cell whose term chain is being walked (= FIRST_MASK)."

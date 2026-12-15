@@ -61,7 +61,9 @@ TRIES = [TT, TP, TG, TC, TA, TH, TI2]                                  # the fil
 PS = "test/compile/test_portable_smallint_swipl.jl"
 AW = "test/core_lang/test_attvar_wakeup.jl"
 PCT = [PS, BC, RU, AW]                                                 # the files that compile a constant into ==, \==, =
-TARGETS = sorted(set(L + IDX + TRIES + PCT))
+FT = "test/core_lang/test_functor_table.jl"
+HTT = [HT, FT]                                                         # the files that reach pointerHashValue (C8)
+TARGETS = sorted(set(L + IDX + TRIES + PCT + HTT))
 INC = "src/pl-incl.jl"
 
 
@@ -192,4 +194,9 @@ MUTANTS = [
     m('TAG1-Q4 compile_trie_node emits a rational as T_FLOAT: the inner case TAG_INTEGER loses the MPQ (KILL RT the compile row: `T_MPZ in codes` for 1r3)',
       '                if tx == TAGEX_INDIRECT_INT || tx == TAGEX_INDIRECT_MPQ    # case TAG_INTEGER: both kinds are T_MPZ',
       '                if tx == TAGEX_INDIRECT_INT    # case TAG_INTEGER: both kinds are T_MPZ', TRIES, file="src/pl-trie.jl"),
+    # ---- C8: pointerHashValue's literal shift (HTS = the testset "pl-table.h: pointerHashValue shifts by the literal PTR_HASH_SHIFT 7, not by LMASK_BITS (TAG1 C8)"
+    # of test/core_lang/test_htable.jl; its rows are python3 derivations from os/pl-table.h at 18168e629eab). TARGETS (D-0238): the table file and the functor table,
+    # whose buckets `pointerHashValue` also picks (src/pl-funct.jl). ----
+    m("TAG1-H10 PTR_HASH_SHIFT 8, the LMASK_BITS of the cell (KILL HTS `PTR_HASH_SHIFT == 7`, the ten bucket rows of both sizes, the enumeration order 4096, 4660, 300, 1000)",
+      "const PTR_HASH_SHIFT = 7\n", "const PTR_HASH_SHIFT = 8\n", HTT, file="src/pl-funct.jl"),
 ]
