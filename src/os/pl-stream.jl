@@ -307,7 +307,7 @@ Sfilter_close(::AbstractSfilter)::Int = 0
 
 # The default of `Scontrol_function` (SWI-Stream.h; the marker is on `S_control` below): a NULL `control`.
 "Control the filter (`op` is one of the `SIO_*` actions): 0 if handled, -1 if not; `SCONTROL_NONE` (the default) is a NULL `control`."
-Sfilter_control(::AbstractSfilter, ::Int, ::Any)::Int = SCONTROL_NONE
+Sfilter_control(::AbstractSfilter, ::Int, _)::Int = SCONTROL_NONE
 
 # ORIGINAL (R2 TOP1b E): the thread-local `LD` of upstream (pl-global.h `LD`/`GLOBAL_LD`) is found by thread; the kernel has
 # one thread and `PL_local_data{T}` is defined AFTER this file (it holds `IOSTREAM`s), so a stream names its local
@@ -359,6 +359,12 @@ end
 "The pending exception of a stream (`IOSTREAM.exception`): upstream's `record_t`, whose one subtype is `StreamException{T}` (src/os/pl-file.jl)."
 abstract type AbstractStreamException end
 
+# The `void *closure` of a stream's `close_hook` (pl-stream.c `io_stream.closure`): upstream's pointer is any object; here
+# it is an instance of a subtype of this abstract type (a caller's own struct), held in `IOSTREAM.closure` behind a
+# `Base.RefValue` as `filter` and `exception` are (a concrete field type: `field_type_ok`).
+"The closure of a stream's close hook (`IOSTREAM.closure`): a caller's struct, handed to `close_hook` when the stream closes."
+abstract type AbstractCloseClosure end
+
 # PORT: SWI-Stream.h io_stream as IOSTREAM
 # DIVERGES: see the file's header — the buffer pointers are indices into `mem`, `functions` names a
 # function set (`filter` holds the callbacks of `Sfilterfunctions`, where upstream's `functions` and `handle` are
@@ -393,8 +399,8 @@ mutable struct IOSTREAM
     upstream::Union{Nothing, IOSTREAM}  # stream providing our input (the filter on this stream; SWI-Stream.h)
     downstream::Union{Nothing, IOSTREAM}  # stream providing our output (the stream this filter filters)
     tty_size::Int32                     # the console's size, `(cols<<16) + rows` (`Ssetttysize`)
-    close_hook::Union{Nothing, Function} # called with `closure` when the stream is closed (`run_close_hooks`)
-    closure::Any                        # the argument of `close_hook`
+    close_hook::Union{Nothing, Base.RefValue{Function}} # called with `closure` when the stream is closed (`run_close_hooks`)
+    closure::Union{Nothing, Base.RefValue{AbstractCloseClosure}}  # the argument of `close_hook` (`nothing`: a NULL closure)
     filter::Union{Nothing, Base.RefValue{AbstractSfilter}}  # the functions and context of a `Sfilterfunctions` stream
     fileno::Int                         # the cached file number (`Sfileno`), -1: none
     exception::Union{Nothing, Base.RefValue{AbstractStreamException}}  # the recorded exception (`Sset_exception`)
@@ -1381,7 +1387,7 @@ end
 # DIVERGES: the hook is a Julia function of the stream; upstream's is a C function pointer, kept in a linked list
 # (`close_hooks`) whose head is the hook registered last: here a vector, the newest first.
 "The hooks `Sclosehook` registered, newest first; each is called with the stream a close finishes (pl-stream.c)."
-const close_hooks = Any[]
+const close_hooks = Function[]
 
 # PORT: pl-stream.c Sclosehook
 # DIVERGES: `hook` is a Julia function of one argument, the stream; no allocation fails (upstream answers -1 when `malloc`
@@ -1395,12 +1401,14 @@ end
 # PORT: pl-stream.c run_close_hooks
 # DIVERGES: a hook is called through `Base.invokelatest` (the list holds functions of any type, a call of an element is a
 # dynamic dispatch the static analysis would report, upstream's is a call through a pointer); the stream's own hook
-# `close_hook` is called with its `closure` first and cleared, as upstream does.
+# `close_hook` is called with its `closure` first and cleared, as upstream does (DIVERGES: `close_hook` and `closure` are held
+# behind a `Base.RefValue`, `closure` is an `AbstractCloseClosure`, a NULL closure is `nothing`).
 "Run the close hook of `s` and then every registered hook (pl-stream.c)."
 function run_close_hooks(s::IOSTREAM)::Nothing
     hook = s.close_hook
     if hook !== nothing
-        Base.invokelatest(hook, s.closure)
+        c = s.closure
+        Base.invokelatest(hook[], c === nothing ? nothing : c[])
         s.close_hook = nothing
     end
     for h in close_hooks
