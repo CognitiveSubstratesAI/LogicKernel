@@ -516,7 +516,7 @@ end
         rc = _newfile(zk; zipfi=_fi(; dos=_DOS), xl=xl)
         @test rc == LK.ZIP_ERRNO
         @test bk.nwrites == k                           # no write after the failed one
-        @test bk.data == full[1:sum(sizes[1:(k - 1)])]
+        @test bk.data == full[1:sum(sizes[1:(k - 1)]; init=0)]
         @test zk.in_opened_file_inzip == 0
         @test zk.ci.stream_initialised == 0             # the deflater is not started
     end
@@ -798,9 +798,9 @@ function _rndw(n::Int)::Vector{UInt8}                      # incompressible-look
     return out
 end
 
-# the local file header with the crc and sizes patched in
-function _lhp(crc, cs, us; kw...)
-    h = _lh(; kw...)
+# the local file header with the crc and sizes patched in; the date is 0 unless given: an entry opened without a zip_fileinfo has dosDate 0 (zip.c 1088-1090)
+function _lhp(crc, cs, us; dos=0, kw...)
+    h = _lh(; dos=dos, kw...)
     h[15:18] = _le(crc, 4)
     h[19:22] = _le(cs, 4)
     h[23:26] = _le(us, 4)
