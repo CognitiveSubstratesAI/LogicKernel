@@ -119,37 +119,43 @@ end
 # PORT: packages/zlib/zlib4pl.c sync_stream (112-121), zread (140-147), zwrite4 (264-277): the next_in/avail_in/next_out/avail_out/total_*/msg/adler fields
 # DIVERGES: 4. The field readers and writers; the writers take the pointer (`next_*`) or the count (`avail_*`).
 "`strm->next_in`."
-z_stream_next_in(strm::Ptr{Cvoid})::Ptr{UInt8} = unsafe_load(Ptr{Ptr{UInt8}}(strm + Z_STREAM_OFF_NEXT_IN))
+z_stream_next_in(strm::Ptr{Cvoid})::Ptr{UInt8} =
+    unsafe_load(Ptr{Ptr{UInt8}}(strm + Z_STREAM_OFF_NEXT_IN))
 "Set `strm->next_in`."
 function z_stream_set_next_in!(strm::Ptr{Cvoid}, p::Ptr{UInt8})::Nothing
     unsafe_store!(Ptr{Ptr{UInt8}}(strm + Z_STREAM_OFF_NEXT_IN), p)
     return nothing
 end
 "`strm->avail_in`."
-z_stream_avail_in(strm::Ptr{Cvoid})::UInt32 = unsafe_load(Ptr{UInt32}(strm + Z_STREAM_OFF_AVAIL_IN))
+z_stream_avail_in(strm::Ptr{Cvoid})::UInt32 =
+    unsafe_load(Ptr{UInt32}(strm + Z_STREAM_OFF_AVAIL_IN))
 "Set `strm->avail_in`."
 function z_stream_set_avail_in!(strm::Ptr{Cvoid}, n::UInt32)::Nothing
     unsafe_store!(Ptr{UInt32}(strm + Z_STREAM_OFF_AVAIL_IN), n)
     return nothing
 end
 "`strm->total_in`."
-z_stream_total_in(strm::Ptr{Cvoid})::UInt = unsafe_load(Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_IN))
+z_stream_total_in(strm::Ptr{Cvoid})::UInt =
+    unsafe_load(Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_IN))
 "`strm->next_out`."
-z_stream_next_out(strm::Ptr{Cvoid})::Ptr{UInt8} = unsafe_load(Ptr{Ptr{UInt8}}(strm + Z_STREAM_OFF_NEXT_OUT))
+z_stream_next_out(strm::Ptr{Cvoid})::Ptr{UInt8} =
+    unsafe_load(Ptr{Ptr{UInt8}}(strm + Z_STREAM_OFF_NEXT_OUT))
 "Set `strm->next_out`."
 function z_stream_set_next_out!(strm::Ptr{Cvoid}, p::Ptr{UInt8})::Nothing
     unsafe_store!(Ptr{Ptr{UInt8}}(strm + Z_STREAM_OFF_NEXT_OUT), p)
     return nothing
 end
 "`strm->avail_out`."
-z_stream_avail_out(strm::Ptr{Cvoid})::UInt32 = unsafe_load(Ptr{UInt32}(strm + Z_STREAM_OFF_AVAIL_OUT))
+z_stream_avail_out(strm::Ptr{Cvoid})::UInt32 =
+    unsafe_load(Ptr{UInt32}(strm + Z_STREAM_OFF_AVAIL_OUT))
 "Set `strm->avail_out`."
 function z_stream_set_avail_out!(strm::Ptr{Cvoid}, n::UInt32)::Nothing
     unsafe_store!(Ptr{UInt32}(strm + Z_STREAM_OFF_AVAIL_OUT), n)
     return nothing
 end
 "`strm->total_out`."
-z_stream_total_out(strm::Ptr{Cvoid})::UInt = unsafe_load(Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_OUT))
+z_stream_total_out(strm::Ptr{Cvoid})::UInt =
+    unsafe_load(Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_OUT))
 "`strm->adler`: the Adler-32 (zlib wrapper) or CRC-32 (gzip wrapper) of the data so far."
 z_stream_adler(strm::Ptr{Cvoid})::UInt = unsafe_load(Ptr{UInt}(strm + Z_STREAM_OFF_ADLER))
 
@@ -166,7 +172,8 @@ gz_header_done(head::Ptr{Cvoid})::Cint = unsafe_load(Ptr{Cint}(head + GZ_HEADER_
 "`head->os`, the operating-system byte of the gzip header."
 gz_header_os(head::Ptr{Cvoid})::Cint = unsafe_load(Ptr{Cint}(head + GZ_HEADER_OFF_OS))
 "`head->xflags`, the extra-flags byte of the gzip header."
-gz_header_xflags(head::Ptr{Cvoid})::Cint = unsafe_load(Ptr{Cint}(head + GZ_HEADER_OFF_XFLAGS))
+gz_header_xflags(head::Ptr{Cvoid})::Cint =
+    unsafe_load(Ptr{Cint}(head + GZ_HEADER_OFF_XFLAGS))
 "`head->time`, the modification time of the gzip header."
 gz_header_time(head::Ptr{Cvoid})::UInt = unsafe_load(Ptr{UInt}(head + GZ_HEADER_OFF_TIME))
 
@@ -231,10 +238,12 @@ end
 # DIVERGES: 3.
 "`deflateInit2`: start a deflater with `method` (`Z_DEFLATED`), `windowBits` (`MAX_WBITS+16` gzip, `-MAX_WBITS` raw deflate), `memLevel` and `strategy`; `Z_OK` or an error code."
 function zlib_deflate_init2!(
-        strm::Ptr{Cvoid}, level::Cint, method::Cint, window_bits::Cint, mem_level::Cint, strategy::Cint
-    )::Cint
+    strm::Ptr{Cvoid}, level::Cint, method::Cint, window_bits::Cint, mem_level::Cint,
+    strategy::Cint
+)::Cint
     return ccall(
-        (:deflateInit2_, libz), Cint, (Ptr{Cvoid}, Cint, Cint, Cint, Cint, Cint, Ptr{UInt8}, Cint),
+        (:deflateInit2_, libz), Cint,
+        (Ptr{Cvoid}, Cint, Cint, Cint, Cint, Cint, Ptr{UInt8}, Cint),
         strm, level, method, window_bits, mem_level, strategy,
         _zlib_version_ptr(), Cint(Z_STREAM_SIZE)
     )
