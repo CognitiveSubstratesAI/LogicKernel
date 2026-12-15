@@ -50,3 +50,39 @@ pl-stream.jl Sflush (d2e599fe8), test_stream_swipl.jl:147 (2e4814480). The rows/
 5. Owed to gate: fmt; tests for the 9 names (lane rows kz*/kw* in test_zip1_swipl.jl and ZP-* mutant rows quote the lane's text, re-quote against this file);
    mutant rows with TARGETS test_zip1_swipl.jl + test_zip1.jl + test_zip2_ioapi.jl + test_zipb_blob.jl (D-0238); regenerate docs/port_inventory.md, r2_owners.tsv,
    pkgtest_costs.tsv, unit_costs.tsv, code graph, architecture.md R2 block; tree-filter scan.
+
+# S13-ZIP2 (second agent, edit-only): the stream-layer dependency and the 4 entry-stream names
+
+## Route taken: REBASE AFTER S05, not a cherry-pick (audit D-1461 item 1)
+- Carrier 1c11623f3 is an ANCESTOR of wip/s05-stream-file (88f141a8c): S05's stack already holds the layer, and later than that carrier: `AbstractSfilter`,
+  `Sfilter_read/write/close/control`, `Sfilterfunctions`, `SCONTROL_NONE`, `Sset_filter`, and SIO_GETSIZE/SIO_GETFILENO/SIO_SETENCODING/SIO_FLUSHOUTPUT/SIO_LASTERROR/
+  SIO_GETPENDING/SIO_GETREPOSITION in src/os/pl-stream.jl. Nothing had to be written in the S05 worktree.
+- 41d878918 and def918807 are earlier copies of the same STREAMX piece 1 (same subject, only on wip/replay-1b*): superseded by 1c11623f3 on S05; not taken.
+- A trial `git cherry-pick -x 1c11623f3` onto S13 gave 4 conflicts in src/os/pl-stream.jl and would have pulled the fields (timeout, tty_size, close_hook, closure)
+  of 50+ other S05 commits into one commit: aborted. A trial merge of S05 into S13 was clean; the rebase was clean too.
+- Result: NEW BRANCH `wip/s13-zip-on-s05` = the 45 commits of wip/s13-zip (202366c80..9f7a76e6c) rebased `--onto wip/s05-stream-file` (no conflict) + the 3 commits below.
+  `wip/s13-zip` is untouched (old tip 9f7a76e6c). The branch is 48 commits above S05's tip 88f141a8c. It lands AFTER S05 (S05 must be on main, or the two gate as a stack).
+  A rebased branch gets a new name (never force); the dispatcher decides whether wip/s13-zip is deleted.
+
+## Commits (on wip/s13-zip-on-s05, after the rebased 45)
+- 87a03480a ADDED: pl-zip.c Sread_zip_entry, Swrite_zip_entry, Sclose_zip_entry, Scontrol_zip_entry as `Sfilter_*` methods of `ZipEntry <: AbstractSfilter` (+4 manifest rows,
+  DIVERGES 31, 32 in the file-wide list; the markers are `# PORT: pl-zip.c <name> as Sfilter_<x>`, one per C name, plus `Szipfunctions as ZipEntry` for the record;
+  text = wip/zip1-r1 lines 447-530, re-read against pl-zip.c 732-835; `print(stderr, ...)` for the `Sdprintf` line as in the lane).
+- f2bba5368 TEST: 5 testsets appended to test/core_lang/test_zip1.jl (own byte-vector write source `_ZESource`; writer, reader, control rows; the three closing ways).
+- 0daa7ae9a TEST: 33 `ZIP1MAP-ZE-*` rows appended to tools/mutants/ZIP1MAP.py (TARGETS test_zip1.jl, the one file that reaches them); `python3 -I tools/mutate_ci.py plan
+  tools/mutants/ZIP1MAP.py` exit 0, 62 mutants. 2 rows equivalent with the code reason; BLIND: the stderr line of the SIO_GETSIZE failure, errno = EPERM.
+
+## Names now on the stack tip: 13 of 13 (zown, zdisown, zlock, zacquire, zrelease, close_zipper, release_zipper, zget_time, zip_close_archive + the 4 entry streams),
+code unloaded and tests unrun. `Sseek_zip_entry` was already there.
+
+## Gate owes (nothing was run: no Julia)
+1. `tools/warm.sh fmt`, then `tools/warm.sh check` (loadable test) FIRST: load order of pl-zip.jl AFTER minizip/*.jl and after src/os/pl-stream.jl (ZipEntry's supertype and the SIO_*
+   constants must exist when pl-zip.jl loads; confirm in src/LogicKernel.jl); the 12-field `zipper` struct.
+2. Per-file runs on all three term types: test_zip1.jl (new: the five ZE testsets; the open question is `unzReadCurrentFile` returning 800 in one call for len 2000 and
+   `zipWriteInFileInZip` with a 3-byte-offset copy), test_zip1_swipl.jl, test_zip2_ioapi.jl, test_zipb_blob.jl, test_minizip.jl, test_minizip_zip.jl; test/test_type_discipline.jl;
+   `tools/pkgtest_way.sh test/core_lang/test_zip1.jl` (one at a time, ~3 GB).
+3. JET_DISPATCH_FAMILY / JET_DISPATCH_ALLOWED counts in test/static_analysis_manifest.jl (S05's rows for the `Sfilter_*` dispatch): a second method of each `Sfilter_*` function now exists, so the
+   JET report counts of Sread_filter/Swrite_filter/Sclose_filter/S_control were "to be measured on the lane": the gate decides them.
+4. Regenerate docs/port_inventory.md, r2_owners.tsv, pkgtest_costs.tsv, unit_costs.tsv, the code graph, the architecture.md R2 block (main's version taken at conflicts; none arose);
+   the tree-filter scan; the lane's rows kz*/kw* of test_zip1_swipl.jl (Prolog level, need zipper_open_current) are still not picked (see "NOT picked" above).
+5. The mutant list ZIP1MAP.py: battery in CI only; the S05 stack's mutants for the stream layer are S05's.
