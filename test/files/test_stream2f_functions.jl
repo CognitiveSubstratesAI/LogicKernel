@@ -14,7 +14,7 @@ using Test, LogicKernel
 const LK = LogicKernel
 
 "A buffer stream with room for `n` bytes (output, UTF-8)."
-_s2f_buf(n::Int = 256)::LK.IOSTREAM = LK.Sopen_buffer(zeros(UInt8, n), n)
+_s2f_buf(n::Int=256)::LK.IOSTREAM = LK.Sopen_buffer(zeros(UInt8, n), n)
 
 "The text written to the buffer stream `s` so far."
 _s2f_text(s::LK.IOSTREAM)::String = String(s.mem[1:(s.bufp - 1)])
@@ -27,7 +27,7 @@ function _s2f(fm::Union{String, Vector{UInt8}}, args::LK.SvaArg...)::Tuple{Int, 
 end
 
 "A text stream over the new IOBuffer `io`, as `Sopen_julia_io` makes it."
-function _s2f_io(; nbuf::Bool = false)::Tuple{LK.IOSTREAM, IOBuffer}
+function _s2f_io(; nbuf::Bool=false)::Tuple{LK.IOSTREAM, IOBuffer}
     io = IOBuffer()
     s = LK.Sopen_julia_io(io, "w", false)::LK.IOSTREAM
     if nbuf
@@ -255,7 +255,7 @@ end
 end
 
 @testset "Svfprintf on an unbuffered stream: the temporary buffer of 256 bytes, removed again (pl-stream.c:2524, :2833)" begin
-    s, io = _s2f_io(; nbuf = true)
+    s, io = _s2f_io(; nbuf=true)
     @test s.buffer == 0
     @test LK.Svfprintf(s, "ab%d", LK.SvaArg[Int64(1)]) == 3
     @test s.buffer == 0                                                 # S__removebuf: the buffer is gone, its bytes written
@@ -341,7 +341,7 @@ end
     s, io = _s2f_io()
     @test LK.Svdprintf(s, "v%s", LK.SvaArg["x"]) == 2
     @test String(take!(io)) == "vx"
-    s, io = _s2f_io(; nbuf = true)                                       # the unbuffered error stream, as Serror is
+    s, io = _s2f_io(; nbuf=true)                                       # the unbuffered error stream, as Serror is
     @test LK.Sdprintf(s, "u") == 1
     @test s.buffer == 0
     @test String(take!(io)) == "u"                                       # GUESS: Sunlock writes an unbuffered Julia IO out

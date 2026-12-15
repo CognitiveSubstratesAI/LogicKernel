@@ -1074,7 +1074,8 @@ function put_code(c::Int, s::IOSTREAM)::Int
     else
         throw(
             NotPortedError{Nothing}(
-                nothing, "put_code: encoding $enc", "ENC_ANSI is refused (needs a locale design)"
+                nothing, "put_code: encoding $enc",
+                "ENC_ANSI is refused (needs a locale design)"
             )
         )
     end
@@ -1186,7 +1187,8 @@ function Sgetcode(s::IOSTREAM)::Int
         else
             throw(
                 NotPortedError{Nothing}(
-                    nothing, "Sgetcode: encoding $enc", "ENC_ANSI is refused (needs a locale design)"
+                    nothing, "Sgetcode: encoding $enc",
+                    "ENC_ANSI is refused (needs a locale design)"
                 )
             )
         end
@@ -1309,7 +1311,11 @@ end
 "Record `ex` as the pending exception of `s` and set `SIO_FERR`, or with `nothing` drop it and clear `SIO_FERR` and `SIO_WARN`: 0, -1 on a closed stream (pl-stream.c)."
 function Sset_exception(s::IOSTREAM, ex::Union{Nothing, AbstractStreamException})::Int
     s.magic == SIO_MAGIC || return -1
-    nflags = ex !== nothing ? ((s.flags & ~SIO_WARN) | SIO_FERR) : (s.flags & ~(SIO_FERR | SIO_WARN))
+    nflags = if ex !== nothing
+        ((s.flags & ~SIO_WARN) | SIO_FERR)
+    else
+        (s.flags & ~(SIO_FERR | SIO_WARN))
+    end
     s.exception = ex === nothing ? nothing : Ref{AbstractStreamException}(ex)
     s.flags = nflags
     return 0
@@ -1503,7 +1509,7 @@ function S__lock(s::IOSTREAM)::Int
     s.erased && return -1
     if s.locks == 0
         if (s.flags & (SIO_NBUF | SIO_OUTPUT)) == (SIO_NBUF | SIO_OUTPUT) &&
-           S__setbuf(s, nothing, TMPBUFSIZE) == -1
+            S__setbuf(s, nothing, TMPBUFSIZE) == -1
             return -1
         end
     end
@@ -2938,7 +2944,9 @@ const INT_PTRDIFF_T = 4
 # ORIGINAL: `va_arg(args, T)` of Svfprintf: the argument at index `ai` of `args`, the conversion `conv` named in the error.
 function _sva_next(args::Vector{SvaArg}, ai::Int, conv::Int)::SvaArg
     ai <= length(args) ||
-        throw(ArgumentError("Svfprintf: no argument left for the conversion `$(Char(conv))'"))
+        throw(
+            ArgumentError("Svfprintf: no argument left for the conversion `$(Char(conv))'")
+        )
     return args[ai]
 end
 
@@ -3041,7 +3049,9 @@ end
 # ORIGINAL: the `SNPRINTF3`/`SNPRINTF4` of the floating point conversions of Svfprintf (`%f %e %E %g %G`): `pl-fmt.jl`'s
 # `_fmt_c_printf_float` (C's `snprintf` of one `double`); `modified` (`%#f`, `%#e`) keeps the decimal point of a zero
 # precision, `%#g` is refused.
-function _svf_float(conv::Int, modified::Bool, has_prec::Bool, prec::Int, v::Float64)::Vector{UInt8}
+function _svf_float(
+    conv::Int, modified::Bool, has_prec::Bool, prec::Int, v::Float64
+)::Vector{UInt8}
     if modified && (conv == Int('g') || conv == Int('G'))
         throw(
             NotPortedError{Nothing}(
@@ -3211,14 +3221,16 @@ function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
                 bytes = Vector{UInt8}(codeunits("0x" * string(pv; base=16)))
                 chars = _svf_text_chars(bytes, enc)
                 fw = length(bytes)
-            elseif conv == Int('d') || conv == Int('i') || conv == Int('o') || conv == Int('u') ||
+            elseif conv == Int('d') || conv == Int('i') || conv == Int('o') ||
+                conv == Int('u') ||
                 conv == Int('x') || conv == Int('X')
                 iv = _sva_int(args, ai, conv)
                 ai += 1
                 bytes = _svf_int(conv, islong, modified, iv)
                 chars = _svf_text_chars(bytes, enc)
                 fw = length(bytes)
-            elseif conv == Int('f') || conv == Int('e') || conv == Int('E') || conv == Int('g') ||
+            elseif conv == Int('f') || conv == Int('e') || conv == Int('E') ||
+                conv == Int('g') ||
                 conv == Int('G')
                 dv = _sva_double(args, ai, conv)
                 ai += 1
@@ -3265,7 +3277,8 @@ function Svfprintf(s::IOSTREAM, fm::Vector{UInt8}, args::Vector{SvaArg})::Int
                         w += 1
                     end
                 else
-                    lat1 && @assert false "Svfprintf: right aligned %Ls (upstream: assert(0))"
+                    lat1 &&
+                        @assert false "Svfprintf: right aligned %Ls (upstream: assert(0))"
                     if fw < arg1
                         w = arg1 - fw
                         while w > 0
@@ -3329,7 +3342,9 @@ end
 # PORT: pl-stream.c Svprintf
 # DIVERGES: the process-global `Soutput` is the argument `soutput` (see `Sgets`); `args` is the `va_list`.
 "`Sprintf` with the argument list as one vector (pl-stream.c)."
-function Svprintf(soutput::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::Vector{SvaArg})::Int
+function Svprintf(
+    soutput::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::Vector{SvaArg}
+)::Int
     return Svfprintf(soutput, fm, args)
 end
 
@@ -3349,7 +3364,9 @@ end
 
 # PORT: pl-stream.c Ssprintf
 "Write the format `fm` with `args` into `buf`, 0-terminated: the characters written, or -1 (pl-stream.c)."
-function Ssprintf(buf::Vector{UInt8}, fm::Union{String, Vector{UInt8}}, args::SvaArg...)::Int
+function Ssprintf(
+    buf::Vector{UInt8}, fm::Union{String, Vector{UInt8}}, args::SvaArg...
+)::Int
     return Svsprintf(buf, fm, SvaArg[args...])
 end
 
@@ -3386,7 +3403,9 @@ end
 # DIVERGES: the process-global `Serror` is the argument `serror` (see `Sgets`); `Slock` is not ported (no locks): the
 # `Sunlock` at the end is the step of the last release (an unbuffered output stream's bytes are written out); the Windows debugger output is not.
 "Write the format `fm` with `args` to `serror` and flush it: the characters written, or -1 (pl-stream.c)."
-function Svdprintf(serror::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::Vector{SvaArg})::Int
+function Svdprintf(
+    serror::IOSTREAM, fm::Union{String, Vector{UInt8}}, args::Vector{SvaArg}
+)::Int
     rval = Svfprintf(serror, fm, args)
     Sflush(serror) != 0 && (rval = -1)
     Sunlock(serror)
