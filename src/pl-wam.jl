@@ -2744,7 +2744,8 @@ const VMI_RUN = (
     :T_TRY_FLOAT, :T_FLOAT, :T_TRY_MPZ, :T_MPZ, :T_TRY_STRING, :T_STRING, :T_TRY_ATOM,
     :T_ATOM,
     :T_TRY_SMALLINT, :T_SMALLINT, :T_CHECKWAKEUP,
-    :S_INCR_DYNAMIC                                 # TAB1 TB6
+    :S_INCR_DYNAMIC,                                # TAB1 TB6
+    :S_THREAD_LOCAL                                 # THR-TL1
 )
 
 "Jump to the label named after instruction `x`, one of those `table` names (a balanced tree of compares)."
@@ -2846,9 +2847,9 @@ end
 
 # PORT: pl-wam.c getProcDefinedDefinition
 # DIVERGES: the database `gd` is an argument (`trapUndefined` reads its modules), and the local data `ld`
-# as upstream's `DECL_LD`. Since THR-T14 the thread-local branch is upstream's (`getLocalProcDefinition`). The other call sites that read
-# `proc.definition` where upstream calls `getProcDefinition(proc)` in the VM (the `S_THREAD_LOCAL` supervisor and the call instructions of the
-# run loop below) are engine core and are listed in evidence/THR-T15/handoff.md; the non-run-loop sites are routed since THR-T15.
+# as upstream's `DECL_LD`. Since THR-T14 the thread-local branch is upstream's (`getLocalProcDefinition`). The `S_THREAD_LOCAL` supervisor
+# is the run-loop label below since THR-TL1; the other call sites that read `proc.definition` where upstream calls `getProcDefinition(proc)`
+# in the VM (the call instructions of the run loop) are listed in evidence/THR-T15/handoff.md; the non-run-loop sites are routed since THR-T15.
 "`def`, or the definition `trapUndefined` resolves it to when it is not defined, or the calling thread's instance when `def` is thread-local (pl-wam.c)."
 function getProcDefinedDefinition(
     gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
@@ -6944,6 +6945,20 @@ function PL_next_solution_guarded(
     @label S_DYNAMIC
     # enterDefinition(DEF): (void)0 upstream (pl-incl.h:1347)
     @goto S_STATIC                                  # SEPARATE_VMI1; VMI_GOTO(S_STATIC)
+
+    # PORT: pl-vmi.c S_THREAD_LOCAL
+    # (pl-vmi.c:3496-3508 at 18168e629eab; THR-TL1.) The calling thread's own definition of the thread-local predicate, made at its
+    # first use (`localDefinition`); its supervisor runs next. The supervisor's code has no literals (`gd.no_literals`, as S_VIRGIN).
+    @label S_THREAD_LOCAL
+    DEF = getLocalProcDefinition(gd, ld, DEF)
+    setFramePredicate(ld.frames[FR], DEF)
+    setGenerationFrame(gd, ld, FR)
+
+    @assert !isempty(DEF.codes)                     # assert(DEF->codes)
+    PCc = DEF.codes
+    PCl = gd.no_literals
+    PC = 1
+    @goto next_instruction
 
     # PORT: pl-vmi.c S_INCR_DYNAMIC
     # (pl-vmi.c:3522-3553 at 18168e629eab; TAB1 TB6.) The supervisor of an incremental dynamic predicate: while a table with an
