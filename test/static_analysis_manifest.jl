@@ -6117,6 +6117,11 @@ _manifest_zip_plain() = (
     (LK.release_zipper, Tuple{LK.zipper}, false),
     (LK.zget_time, Tuple{LK.unz_file_info64}, false),
     (LK.zip_close_archive, Tuple{LK.zipper}, false),
+    # the entry streams: the methods of `ZipEntry <: AbstractSfilter` (S13-ZIP2)
+    (LK.Sfilter_read, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}, false),
+    (LK.Sfilter_write, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}, false),
+    (LK.Sfilter_close, Tuple{LK.ZipEntry}, false),
+    (LK.Sfilter_control, Tuple{LK.ZipEntry, Int, Base.RefValue{Int64}}, false),
     (LK.zipper_file, Tuple{LK.zipper}, false),
     # ZIPB: the blob of the archive
     (LK.write_zipper, Tuple{LK.IOSTREAM, LK.zipper, Int}, false),
