@@ -173,9 +173,11 @@ end
     @test log == Any[(:munmap, 0x4000, 0x2000)]
     # `if (mf->start)`: a zeroed struct (`memset(mf, 0, ...)`, 1213) is not unmapped
     empty!(log)
-    @test LK.unmap_file(LK.mapped_file(Ptr{UInt8}(C_NULL), Ptr{UInt8}(C_NULL)), api) === nothing
+    @test LK.unmap_file(LK.mapped_file(Ptr{UInt8}(C_NULL), Ptr{UInt8}(C_NULL)), api) ===
+        nothing
     @test isempty(log)
-    @test LK.unmap_file(LK.mapped_file(Ptr{UInt8}(C_NULL), Ptr{UInt8}(UInt(0x10))), api) === nothing
+    @test LK.unmap_file(LK.mapped_file(Ptr{UInt8}(C_NULL), Ptr{UInt8}(UInt(0x10))), api) ===
+        nothing
     @test isempty(log)
 end
 
@@ -293,10 +295,13 @@ end
     @test e.z === z
     @test e.buf == UInt8[]
     # the default methods of the abstract type are replaced, not inherited: a method of ZipEntry exists for each callback
-    @test which(LK.Sfilter_read, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}).sig.parameters[2] === LK.ZipEntry
-    @test which(LK.Sfilter_write, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}).sig.parameters[2] === LK.ZipEntry
+    @test which(LK.Sfilter_read, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}).sig.parameters[2] ===
+        LK.ZipEntry
+    @test which(LK.Sfilter_write, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}).sig.parameters[2] ===
+        LK.ZipEntry
     @test which(LK.Sfilter_close, Tuple{LK.ZipEntry}).sig.parameters[2] === LK.ZipEntry
-    @test which(LK.Sfilter_control, Tuple{LK.ZipEntry, Int, Any}).sig.parameters[2] === LK.ZipEntry
+    @test which(LK.Sfilter_control, Tuple{LK.ZipEntry, Int, Any}).sig.parameters[2] ===
+        LK.ZipEntry
 end
 
 @testset "Swrite_zip_entry, Sclose_zip_entry: the written entry (pl-zip.c 746-756, 768-791)" begin
@@ -426,7 +431,15 @@ end
     @test LK.Sfilter_control(e, LK.SIO_SETENCODING, Ref(LK.ENC_UTF8)) == 0
     @test sz[] == 450
     # the others fail
-    for op in (LK.SIO_GETFILENO, LK.SIO_LASTERROR, LK.SIO_GETPENDING, LK.SIO_GETREPOSITION, 0, 6, 99)
+    for op in (
+        LK.SIO_GETFILENO,
+        LK.SIO_LASTERROR,
+        LK.SIO_GETPENDING,
+        LK.SIO_GETREPOSITION,
+        0,
+        6,
+        99
+    )
         @test LK.Sfilter_control(e, op, nothing) == -1
     end
     LK.unzCloseCurrentFile(u)
