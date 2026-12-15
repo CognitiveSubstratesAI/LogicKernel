@@ -2772,7 +2772,9 @@ end
 # (pl-thread.c:3156-3183 at the pin)
 # DIVERGES: the kernel's own count in bytes, not upstream's: `sizeof(*info)` and `sizeof(*ld)` are the sizes of the Julia records, and
 # `sizeStackP` of a stack is `_size_stack` (8 bytes a word) plus the stack's spare as `ld.global_spare`, `ld.local_spare` and
-# `ld.trail_spare` hold it. NOT counted, named: the argument stack (the kernel has none) and the tabling node pool. The message queue is the
+# `ld.trail_spare` hold it. NOT counted, named: upstream's `sizeStackP(&ld->stacks.argument)` (the kernel has no argument stack) and
+# `ld->tabling.node_pool->size` (the tabling node pool is not a block of the local data here), so `thread_property(T, size(S))` is
+# smaller by those two terms than swipl's. The message queue is the
 # thread's `_thread_queue` (the main thread's is the database's). The record of the main thread keeps no local data
 # (`thread_data` is `nothing`, see `initPrologThreads!`): `ld` counts when it is the main thread's own (`ld.thread_info === info`), else
 # only the record counts.
