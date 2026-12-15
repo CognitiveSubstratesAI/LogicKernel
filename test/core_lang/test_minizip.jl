@@ -412,10 +412,20 @@ end
     @test _open(_plain(; size=52)) === nothing
     @test _open(_plain(; size=50)) !== nothing                # a smaller directory leaves a gap that counts as bytes before the zip: accepted
     @test _open(_plain(; size=50)).byte_before_the_zipfile == 1
-    # a record cut off after the signature: a read error at the end
+    # a record cut off after the signature. A signature alone (4 bytes) is not found: the scan needs more than 4 bytes behind it (unzip.c 361-414).
     @test _open(UInt8[0x50, 0x4b, 0x05, 0x06]) === nothing
-    @test _open(UInt8[0x50, 0x4b, 0x05, 0x06, 0x00]) === nothing
-    @test _open(vcat(_plain(), UInt8[])[1:(end - 3)]) === nothing
+    # A short read of a field is NOT an error in the C: unz64local_getShort/getLong answer UNZ_EOF when the read is short and the source reports no error,
+    # and UNZ_EOF is (0) = UNZ_OK (unzip.h:77), so unzOpenInternal (unzip.c 640-675) sees UNZ_OK, the field is 0 and the open goes on. Only a source that
+    # reports an error (ZERROR64 != 0, UNZ_ERRNO) refuses; the memory region never does (pl-zip.c zerror_mem answers 0). So the cut records open, every missing field 0.
+    s5 = _open(UInt8[0x50, 0x4b, 0x05, 0x06, 0x00])
+    @test s5 !== nothing
+    @test s5.gi.number_entry == 0 && s5.size_central_dir == 0 && s5.offset_central_dir == 0 && s5.gi.size_comment == 0
+    @test s5.central_pos == 0 && s5.byte_before_the_zipfile == 0
+    # the end record minus its last 3 bytes: the offset field is short (0), the comment length is missing (0): the size field 51 stays
+    s3 = _open(vcat(_plain(), UInt8[])[1:(end - 3)])
+    @test s3 !== nothing
+    @test s3.size_central_dir == _CD_LEN && s3.offset_central_dir == 0 && s3.gi.size_comment == 0
+    @test s3.byte_before_the_zipfile == _EOCD_POS - _CD_LEN
     # unsigned: an offset of 0xffffffff plus the size does not wrap into acceptance
     @test _open(_plain(; offset=0xffffffff, size=0xffffffff)) === nothing
 end
@@ -1598,8 +1608,9 @@ end
     @test s.pos_in_central_dir == 0
     @test LK.unzGetOffset64(s) == 0
     @test LK.unzOpenCurrentFile(s) == LK.UNZ_PARAMERROR
-    # an offset past the end of the archive: the seek fails
-    @test LK.unzSetOffset64(s, UInt64(100000)) == LK.UNZ_ERRNO
+    # an offset past the end of the archive: the memory seek CLAMPS to the end and answers 0 (pl-zip.c:397-399), so it does not fail; the magic read at the
+    # end is short, unz64local_getLong answers UNZ_EOF = (0) = UNZ_OK (unzip.h:77) with the value 0, and 0 is not 0x02014b50: UNZ_BADZIPFILE (unzip.c 828-836)
+    @test LK.unzSetOffset64(s, UInt64(100000)) == LK.UNZ_BADZIPFILE
     @test s.current_file_ok == 0
     @test LK.unzGetOffset64(s) == 0
     # a good offset again makes the entry usable
