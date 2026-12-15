@@ -204,3 +204,240 @@ end
         LK._mapfile_close(fd)
     end
 end
+
+# ── S13-ZIP2: the entry streams of pl-zip.c (Sread_zip_entry 732-744, Swrite_zip_entry 746-756, Sclose_zip_entry 768-791,
+# Scontrol_zip_entry 793-818) as the methods `Sfilter_read/write/close/control` of `ZipEntry <: AbstractSfilter`. The expected values are
+# the C at the pin, hand-written: the four are file-local statics (the stream layer calls them through `Szipfunctions`), so no Prolog
+# call reaches them without `SopenZIP` (a named refusal). The rows build the zipper by hand (`zipper()` and its fields) over a writer
+# (`zipOpen2_64` on a byte vector) and a reader (`unzOpen2_64` on a memory region). Mutation-tested by tools/mutants/ZIP1MAP.py (ZE-*).
+# NOT HERE: `SIO_GETSIZE`'s failure branch (`unzGetCurrentFileInfo64` != UNZ_OK: no archive state makes the call fail from outside),
+# `errno = EPERM` of a read or write with no reader or writer (no twin, DIVERGES 32).
+
+# a source that WRITES into a byte vector (the writer's file functions: open, write, tell, seek, close, error)
+mutable struct _ZEBuf
+    data::Vector{UInt8}
+    pos::Int
+end
+struct _ZESource <: LK.ZipSource{_ZEBuf} end
+LK.zio_open(::_ZESource, b::_ZEBuf, mode::Int) = b
+function LK.zio_write(::_ZESource, b::_ZEBuf, buf::Vector{UInt8}, size::UInt)::UInt
+    n = Int(size)
+    b.pos + n > length(b.data) && resize!(b.data, b.pos + n)
+    n > 0 && copyto!(b.data, b.pos + 1, buf, 1, n)
+    b.pos += n
+    return size
+end
+LK.zio_tell(::_ZESource, b::_ZEBuf)::UInt64 = UInt64(b.pos)
+function LK.zio_seek(::_ZESource, b::_ZEBuf, offset::UInt64, origin::Int)::Int
+    if origin == LK.ZLIB_FILEFUNC_SEEK_SET
+        b.pos = Int(offset)
+    elseif origin == LK.ZLIB_FILEFUNC_SEEK_CUR
+        b.pos += Int(offset % Int64)
+    else
+        b.pos = length(b.data) - Int(offset)
+    end
+    return 0
+end
+LK.zio_close(::_ZESource, b::_ZEBuf)::Int = 0
+LK.zio_error(::_ZESource, b::_ZEBuf)::Int = 0
+
+const _ZE_TEXT = Vector{UInt8}(repeat("zip entry text ", 30))     # 450 bytes
+
+# a writer over a fresh byte vector with the entry `a.txt` opened (zipOpenNewFileInZip4_64 as pl-zip.c passes the defaults)
+function _ze_writer()
+    b = _ZEBuf(UInt8[], 0)
+    zi = LK.zipOpen2_64(b, Cint(0), nothing, _ZESource())
+    rc = LK.zipOpenNewFileInZip4_64(
+        zi, Vector{UInt8}("a.txt"), nothing, nothing, UInt(0), nothing, UInt(0), nothing,
+        Cint(8), Cint(-1), Cint(0), Cint(15), Cint(8), Cint(0), nothing, UInt(0), UInt(0),
+        UInt(0), Cint(0)
+    )
+    return b, zi, rc
+end
+
+# an archive of the one entry `a.txt` holding `data`
+function _ze_archive(data::Vector{UInt8})
+    b, zi, rc = _ze_writer()
+    @assert rc == LK.ZIP_OK
+    @assert LK.zipWriteInFileInZip(zi, data, UInt(length(data))) == LK.ZIP_OK
+    @assert LK.zipCloseFileInZip(zi) == LK.ZIP_OK
+    @assert LK.zipClose(zi, nothing) == LK.ZIP_OK
+    return b.data
+end
+
+# the first entry of the archive `bytes` opened for reading
+function _ze_reader(bytes::Vector{UInt8})
+    u = LK.unzOpen2_64(LK.ZMemStream(bytes), LK.ZMemSource())
+    @assert u !== nothing
+    @assert LK.unzGoToFirstFile(u) == LK.UNZ_OK
+    @assert LK.unzOpenCurrentFile(u) == LK.UNZ_OK
+    return u
+end
+
+# every byte of the open entry of `u`
+function _ze_readall(u)::Vector{UInt8}
+    out = UInt8[]
+    buf = zeros(UInt8, 4096)
+    while true
+        r = LK.unzReadCurrentFile(u, buf, UInt(length(buf)))
+        r <= 0 && break
+        append!(out, buf[1:Int(r)])
+    end
+    return out
+end
+
+@testset "ZipEntry: the record of an entry stream (pl-zip.c Szipfunctions)" begin
+    z = LK.zipper()
+    e = LK.ZipEntry(z)
+    @test e isa LK.AbstractSfilter
+    @test e.z === z
+    @test e.buf == UInt8[]
+    # the default methods of the abstract type are replaced, not inherited: a method of ZipEntry exists for each callback
+    @test which(LK.Sfilter_read, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}).sig.parameters[2] === LK.ZipEntry
+    @test which(LK.Sfilter_write, Tuple{LK.ZipEntry, Vector{UInt8}, Int, Int}).sig.parameters[2] === LK.ZipEntry
+    @test which(LK.Sfilter_close, Tuple{LK.ZipEntry}).sig.parameters[2] === LK.ZipEntry
+    @test which(LK.Sfilter_control, Tuple{LK.ZipEntry, Int, Any}).sig.parameters[2] === LK.ZipEntry
+end
+
+@testset "Swrite_zip_entry, Sclose_zip_entry: the written entry (pl-zip.c 746-756, 768-791)" begin
+    b, zi, rc = _ze_writer()
+    @test rc == LK.ZIP_OK
+    z = LK.zipper()
+    z.writer = zi
+    z.state = LK.ZIP_WRITE_ENTRY
+    z.owner = 7
+    e = LK.ZipEntry(z)
+    # `size` bytes of `mem` from index 1: the count, the bytes reach the entry
+    @test LK.Sfilter_write(e, _ZE_TEXT, 1, 450) == 450
+    # from an index above 1: the bytes `from:from+size-1` only
+    padded = vcat(UInt8[0xff, 0xff, 0xff], _ZE_TEXT, UInt8[0xee, 0xee])
+    @test LK.Sfilter_write(e, padded, 4, 450) == 450
+    # the entry closes with minizip's code; a zipper in no special state goes back to idle and keeps its owner
+    @test LK.Sfilter_close(e) == LK.ZIP_OK
+    @test z.state == LK.ZIP_IDLE
+    @test z.owner == 7
+    @test z.writer === zi
+    # a write after the close: minizip answers an error, the stream answers -1
+    @test LK.Sfilter_write(e, _ZE_TEXT, 1, 10) == -1
+    # the archive holds the two writes in this order
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+    u = _ze_reader(b.data)
+    @test _ze_readall(u) == vcat(_ZE_TEXT, _ZE_TEXT)
+    @test LK.unzCloseCurrentFile(u) == LK.UNZ_OK
+    LK.unzClose(u)
+    # no writer: -1
+    @test LK.Sfilter_write(LK.ZipEntry(LK.zipper()), _ZE_TEXT, 1, 10) == -1
+end
+
+@testset "Sclose_zip_entry: the three ways out (pl-zip.c 768-791)" begin
+    # release(true): the zipper goes idle and gives up the ownership
+    b, zi, rc = _ze_writer()
+    z = LK.zipper()
+    z.writer = zi
+    z.state = LK.ZIP_WRITE_ENTRY
+    z.flags = LK.ZIP_RELEASE_ON_CLOSE
+    z.owner = 7
+    @test LK.Sfilter_close(LK.ZipEntry(z)) == LK.ZIP_OK
+    @test z.state == LK.ZIP_IDLE
+    @test z.owner == 0
+    @test z.writer === zi                       # the archive stays open
+    @test LK.zipClose(zi, nothing) == LK.ZIP_OK
+
+    # a delayed zip_close_/2 (state ZIP_CLOSE): the zipper is released AND closed now
+    b, zi, rc = _ze_writer()
+    @test LK.zipWriteInFileInZip(zi, _ZE_TEXT, UInt(450)) == LK.ZIP_OK
+    z = LK.zipper("a.zip")
+    z.writer = zi
+    z.state = LK.ZIP_CLOSE
+    z.owner = 7
+    @test LK.Sfilter_close(LK.ZipEntry(z)) == LK.ZIP_OK
+    @test z.state == LK.ZIP_IDLE                # zrelease
+    @test z.owner == 0
+    @test z.writer === nothing                  # close_zipper
+    @test z.path === nothing
+    u = LK.unzOpen2_64(LK.ZMemStream(b.data), LK.ZMemSource())
+    @test u !== nothing                         # the central directory was written by zipClose
+    if u !== nothing
+        @test LK.unzGoToFirstFile(u) == LK.UNZ_OK
+        @test LK.unzOpenCurrentFile(u) == LK.UNZ_OK
+        @test _ze_readall(u) == _ZE_TEXT
+        LK.unzClose(u)
+    end
+
+    # a read entry: unzCloseCurrentFile's code; the reader stays
+    u = _ze_reader(_ze_archive(_ZE_TEXT))
+    z = LK.zipper()
+    z.reader = u
+    z.state = LK.ZIP_READ_ENTRY
+    z.owner = 7
+    @test _ze_readall(u) == _ZE_TEXT
+    @test LK.Sfilter_close(LK.ZipEntry(z)) == LK.UNZ_OK
+    @test u.pfile_in_zip_read === nothing
+    @test z.state == LK.ZIP_IDLE
+    @test z.owner == 7
+    @test z.reader === u
+    LK.unzClose(u)
+
+    # neither: rc stays -1 and the zipper goes idle
+    z = LK.zipper()
+    z.state = LK.ZIP_READ_ENTRY
+    @test LK.Sfilter_close(LK.ZipEntry(z)) == -1
+    @test z.state == LK.ZIP_IDLE
+end
+
+@testset "Sread_zip_entry: the read entry (pl-zip.c 732-744)" begin
+    data = vcat(_ZE_TEXT, reverse(_ZE_TEXT))        # 900 bytes
+    u = _ze_reader(_ze_archive(data))
+    z = LK.zipper()
+    z.reader = u
+    e = LK.ZipEntry(z)
+    # 100 bytes into mem at index 11: nothing else of mem is touched
+    mem = zeros(UInt8, 200)
+    @test LK.Sfilter_read(e, mem, 11, 100) == 100
+    @test mem[11:110] == data[1:100]
+    @test all(==(0x00), mem[1:10])
+    @test all(==(0x00), mem[111:200])
+    # the next read goes on where the last stopped; a read larger than what is left answers what is left
+    big = zeros(UInt8, 2000)
+    @test LK.Sfilter_read(e, big, 1, 2000) == 800
+    @test big[1:800] == data[101:900]
+    @test all(==(0x00), big[801:2000])
+    # the end of the entry: 0
+    @test LK.Sfilter_read(e, big, 1, 2000) == 0
+    LK.unzCloseCurrentFile(u)
+    LK.unzClose(u)
+    # no reader: -1, and mem is not touched
+    mem2 = zeros(UInt8, 10)
+    @test LK.Sfilter_read(LK.ZipEntry(LK.zipper()), mem2, 1, 10) == -1
+    @test all(==(0x00), mem2)
+end
+
+@testset "Scontrol_zip_entry: the actions (pl-zip.c 793-818)" begin
+    u = _ze_reader(_ze_archive(_ZE_TEXT))
+    z = LK.zipper()
+    z.reader = u
+    e = LK.ZipEntry(z)
+    # SIO_GETSIZE: the uncompressed size of the current entry, through the Ref
+    sz = Ref{Int64}(-5)
+    @test LK.Sfilter_control(e, LK.SIO_GETSIZE, sz) == 0
+    @test sz[] == 450
+    # a flush and a new encoding are accepted and do nothing
+    @test LK.Sfilter_control(e, LK.SIO_FLUSHOUTPUT, nothing) == 0
+    @test LK.Sfilter_control(e, LK.SIO_SETENCODING, Ref(LK.ENC_UTF8)) == 0
+    @test sz[] == 450
+    # the others fail
+    for op in (LK.SIO_GETFILENO, LK.SIO_LASTERROR, LK.SIO_GETPENDING, LK.SIO_GETREPOSITION, 0, 6, 99)
+        @test LK.Sfilter_control(e, op, nothing) == -1
+    end
+    LK.unzCloseCurrentFile(u)
+    LK.unzClose(u)
+    # SIO_GETSIZE with no reader (an entry being written): -1 and the Ref is not written
+    b, zi, rc = _ze_writer()
+    zw = LK.zipper()
+    zw.writer = zi
+    sz2 = Ref{Int64}(-5)
+    @test LK.Sfilter_control(LK.ZipEntry(zw), LK.SIO_GETSIZE, sz2) == -1
+    @test sz2[] == -5
+    LK.zipCloseFileInZip(zi)
+    LK.zipClose(zi, nothing)
+end
