@@ -55,7 +55,7 @@ end
     # pl-zip.c: `(void)fd; return PL_new_atom("<zipper>")`; the stream is not read
     a = LK.load_zipper(ld, s)
     @test LK.sym_text(a) == "<zipper>"
-    @test LK.load_zipper(ld, s) == a                  # the same atom
+    @test LK.compareStandard(LK.load_zipper(ld, s), a, true) == 0   # the same atom
     @test s.magic == LK.SIO_MAGIC && s.bufp == s.buffer   # the stream is untouched
     # pl-zip.c: save_zipper answers `PL_warning(...)`, which is false; the text goes to user_error through `warning` (here the boot
     # session's way, the text on user_error as `ERROR: Text`: pl-init.c vwarning's `bootsession` branch)
