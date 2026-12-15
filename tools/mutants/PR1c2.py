@@ -1,5 +1,5 @@
 # ORIGINAL: PR1's mutant list — no swipl-devel counterpart.
-# tools/mutants/PR1c.py — the mutation battery of PR1 (pl-proc.c: abolish/1,2 with resetProcedure, removeClausesPredicate,
+# tools/mutants/PR1c2.py (was PR1c.py: `mutants/PR1c` on the remote is at an older SHA, so the re-fitted rows run under a new name; MREF-S02) — the mutation battery of PR1 (pl-proc.c: abolish/1,2 with resetProcedure, removeClausesPredicate,
 # abolishProcedure, do_abolish, get_arity; pl-index.c deleteIndexes; `$c_current_predicate`/2 with PL_strip_module_nocreate;
 # current_predicate/1; `$get_predicate_attribute`/3 with unify_meta_argument, unify_meta_pattern, num_visible_clauses,
 # sizeof_predicate; the registrations in pl-ext.jl and pl-proc.jl), run ONCE, in CI (.github/workflows/mutation.yml; locally:
