@@ -70,3 +70,18 @@ Helpers (ORIGINAL, no PORT marker): `_unify_handle_id(ld, id, info)` and `_lock_
   NOT MUTATED, to name in the list header: `copy_debug_mode!(eld, me)` (both engines have equal debug modes: equivalent), `th.flags |= TH_INTERACTOR_DONE` in the NOMORE branch (done_interactor! set it already: equivalent), `destroy_interactor!(gd, th, false, true)` last argument (the mutex object is dropped right after: equivalent), the `catch` + `rethrow()` of PL_next_solution and the default (unknown code) branch (no row reaches them), `PL_resource_error` no-memory branch, `PL_erase`, the `islocked`/`locked_by` test of `_lock_interactor!` (hang risk), `th.interactor_thread = thread_symbol(ld)` (not read), the destroy `_lock_interactor!` op string (a refusal there needs engine A to destroy engine B while the task holds B's lock: not in the rows).
   Then: `python3 -I tools/mutate_ci.py plan tools/mutants/S02ENG.py` must exit 0; write your own row checker in the scratchpad (old counted once in its file, new != old, ids unique, <= 256).
 - Gate owes (in addition to the list above): the per-file run of test_s02_eng_swipl.jl on all three term types FIRST (nothing of it has run: expect to fix expected values), then pkgtest_way.sh on it; test_type_discipline; `mutants/S02ENG` push at the WIP SHA once the list exists.
+
+## S02-ENG3 (piece 3 of 3: the mutant list; commit 45743b572)
+- tools/mutants/S02ENG.py: 77 rows (ids ENG-M1..ENG-M77); `python3 -I tools/mutate_ci.py plan tools/mutants/S02ENG.py` exit 0; own checker (python -I): every `old` occurs
+  exactly once in its file, new != old, ids unique, <= 256. Files: src/pl-thread.jl 73 rows, src/pl-prims.jl 2 (engines, engines_created), src/pl-error.jl 2 (PL_existence_error3).
+  Nothing was run (edit-only); the verdicts come from the battery.
+- TARGETS (list): test_s02_eng_swipl.jl, test_thra24_swipl.jl, test_sys_swipl.jl, test_sortlist_swipl.jl, test_dict_preds_swipl.jl. Engine rows: the first two; statistics rows: the
+  engine test and test_sys_swipl.jl (the only other file that reads the keys; it checks types only, so those rows depend on r07); PL_existence_error3 rows: engine, thra24, sort, dict.
+- Blind rows (named in the list header, no mutant): copy_debug_mode!; `th.flags |= TH_INTERACTOR_DONE` in the NOMORE branch (equivalent); the last argument of
+  `destroy_interactor!(gd, th, false, true)` (equivalent); the catch/rethrow, the default (unknown code) branch and the yield branch of nolock (not reached); PL_resource_error,
+  PL_erase, `th.interactor_thread = thread_symbol(ld)`; the whole `islocked`/`locked_by`/`lock(m)` test of `_lock_interactor!` (a mutant would run the engine's running query again
+  or wait on its own lock); the op string "destroy" of the lock in engine_destroy; the predicate name and arity in engine_fetch's error context (the test reads the message only).
+- To read at the first battery: M16 (no PL_Q_EXT_STATUS) and M18 (ignore/1 for call/1) assume r03 sees the change; M2 (inverted stack test) gives the engine limit 0, which may end as a
+  Julia error instead of a failed assert (still a kill). The PL_existence_error3 rows survive unless the sort/dict tests read the existence_error/3 formal.
+- PUSH LINE (only together with the gate branch, at the same SHA): `git push origin HEAD:refs/heads/mutants/S02ENG`. The gate owes the first per-file run of test_s02_eng_swipl.jl
+  (three term types; expect to fix expected values: the doubtful list above), then pkgtest_way.sh on it, test_type_discipline, fmt, check.
