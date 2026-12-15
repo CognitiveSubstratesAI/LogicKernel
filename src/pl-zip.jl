@@ -132,30 +132,50 @@ const ZIP_STREAM = 1
 "The input type of a zipper: a memory region (pl-zip.h `ZIP_MEMORY`)."
 const ZIP_MEMORY = 2
 
+# PORT: pl-zip.c mapped_file
+# DIVERGES: the POSIX fields only (header, 7); `end` is a keyword, so `stop`; an immutable value, where upstream's is a malloc'ed
+# struct that `unmap_file` frees.
+"A file mapped into memory (pl-zip.c `struct mapped_file`): `start` is its first byte, `stop` one past its last."
+struct mapped_file
+    start::Ptr{UInt8}
+    stop::Ptr{UInt8}
+end
+
 # PORT: pl-zip.h zipper
 # DIVERGES: the fields `path` and `symbol` (0: none) are upstream's; `serial` is the zipper's number in a registry of zippers, the payload
 # of its blob and what stands for the pointer `%p` prints (ZIPB, see `unify_zipper`); the rest (`writer`, `reader`, `input`, `input_type`,
 # `state`, `flags`, `owner`, `lock_count`, `mapped_file`, `lock`) belongs to minizip and the locks (see the file header, 1). Nothing
 # makes a value but the tests.
 "A zipper (pl-zip.h `struct zipper`): the zip archive a `<zipper>(Address)` blob names; here its path, blob atom word and registry number."
-mutable struct zipper
+mutable struct zipper{LD}
     path::Union{Nothing, String}
     symbol::UInt64                              # <zipper>(address) blob; 0: none yet
     serial::Int                                 # the number in a registry of zippers; 0: none yet
-    writer::Union{Nothing, zip64_internal}
-    reader::Union{Nothing, unz64_s}
+    writer::Union{
+        Nothing, zip64_internal{IOSTREAM, ZFileSource},
+        zip64_internal{IOSTREAM, ZStreamSource{LD}}, zip64_internal{ZMemStream, ZMemSource}
+    }
+    reader::Union{
+        Nothing, unz64_s{IOSTREAM, ZFileSource}, unz64_s{IOSTREAM, ZStreamSource{LD}},
+        unz64_s{ZMemStream, ZMemSource}
+    }
     input::Union{Nothing, IOSTREAM, ZMemStream}
     input_type::Int
     state::Int
     flags::Int
     owner::Int
     lock_count::Int
-    mapped_file::Any                            # Nothing, or the `mapped_file` of `map_file` (defined below this struct)
+    mapped_file::Union{Nothing, mapped_file}    # Nothing, or the `mapped_file` of `map_file`
 end
-zipper(path::Union{Nothing, String}, symbol::UInt64, serial::Int) = zipper(
-    path, symbol, serial, nothing, nothing, nothing, ZIP_FILE, ZIP_IDLE, 0, 0, 0,
-    nothing
-)
+# `LD` is the type of the local data a stream source (`ZStreamSource{LD}`, the input of type ZIP_STREAM) releases its stream with; the
+# three sources (file, stream, memory) are the only ones pl-zip.c opens a reader or writer over. A zipper made without it is `zipper{Nothing}`.
+zipper{LD}(path::Union{Nothing, String}, symbol::UInt64, serial::Int) where {LD} =
+    zipper{LD}(
+        path, symbol, serial, nothing, nothing, nothing, ZIP_FILE, ZIP_IDLE, 0, 0, 0,
+        nothing
+    )
+zipper(path::Union{Nothing, String}, symbol::UInt64, serial::Int) =
+    zipper{Nothing}(path, symbol, serial)
 zipper(path::Union{Nothing, String}) = zipper(path, UInt64(0), 0)
 zipper() = zipper(nothing)
 
@@ -782,14 +802,7 @@ function zget_time(info::unz_file_info64)::Float64
     return Float64(_c_mktime(tm))
 end
 
-# PORT: pl-zip.c mapped_file
-# DIVERGES: the POSIX fields only (header, 7); `end` is a keyword, so `stop`; an immutable value, where upstream's is a malloc'ed
-# struct that `unmap_file` frees.
-"A file mapped into memory (pl-zip.c `struct mapped_file`): `start` is its first byte, `stop` one past its last."
-struct mapped_file
-    start::Ptr{UInt8}
-    stop::Ptr{UInt8}
-end
+# (`struct mapped_file`, pl-zip.c 45-52, is defined above `zipper`, whose field `mapped_file` holds it.)
 
 # PORT: pl-zip.c MAP_FAILED
 "What `mmap` answers when it fails: `(void *)-1` (pl-zip.c 1203-1205 defines it when <sys/mman.h> does not)."
@@ -934,11 +947,11 @@ end
 # Sclose_zip_entry 768-791, Scontrol_zip_entry 793-818, Szipfunctions 820-826, Szipfunctions_repositioning 829-835)
 # DIVERGES: 31, 32.
 "The record of an entry stream (pl-zip.c: the `zipper` is the stream's `handle`): the zipper and a scratch vector of the reads."
-mutable struct ZipEntry <: AbstractSfilter
-    z::zipper
+mutable struct ZipEntry{LD} <: AbstractSfilter
+    z::zipper{LD}
     buf::Vector{UInt8}
 end
-ZipEntry(z::zipper) = ZipEntry(z, UInt8[])
+ZipEntry(z::zipper{LD}) where {LD} = ZipEntry{LD}(z, UInt8[])
 
 # PORT: pl-zip.c Sread_zip_entry as Sfilter_read
 # pl-zip.c 732-744
