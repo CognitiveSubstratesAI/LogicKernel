@@ -7,7 +7,6 @@
 pred:$call_no_catch/1	DBG1	seed: missing_c_preds.tsv
 pred:$can_yield/0	DBG1	seed: missing_c_preds.tsv
 pred:$clause_term_position/3	LB5-LB7	seed: missing_c_preds.tsv
-pred:$engine_create/3	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:$foreign_predicate_source/2	PR1	seed: missing_c_preds.tsv
 pred:$gc_clear/1	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:$gc_stop/0	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
@@ -15,10 +14,8 @@ pred:$gc_wait/1	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:$leash/2	DBG1	seed: missing_c_preds.tsv
 pred:$unload_file/1	SRC2	seed: missing_c_preds.tsv
 pred:$visible/2	DBG1	seed: missing_c_preds.tsv
-pred:engine_next/2	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:get/1	S2a	seed: missing_c_preds.tsv
 pred:get/2	S2a	seed: missing_c_preds.tsv
-pred:is_engine/1	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:notrace/0	DBG1	seed: missing_c_preds.tsv
 pred:prolog_choice_attribute/3	DBG1	seed: missing_c_preds.tsv
 pred:thread_property/2	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
