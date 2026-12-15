@@ -90,7 +90,7 @@ end
     for (enc, bytes) in (
         (LK.ENC_UTF16BE, UInt8[0x00, 0x41, 0xd8, 0x3d, 0xde, 0x00, 0x20, 0xac]),
         (LK.ENC_UTF16LE, UInt8[0x41, 0x00, 0x3d, 0xd8, 0x00, 0xde, 0xac, 0x20]),
-        (LK.ENC_WCHAR, UInt8[0x41, 0, 0, 0, 0x00, 0xf6, 0x01, 0, 0xac, 0x20, 0, 0]),
+        (LK.ENC_WCHAR, UInt8[0x41, 0, 0, 0, 0x00, 0xf6, 0x01, 0, 0xac, 0x20, 0, 0])
     )
         buf = zeros(UInt8, 16)
         s = _s2c_out(buf, enc)
@@ -116,7 +116,9 @@ end
     nl = _s2c_in(UInt8[0x00, 0x61, 0x00, 0x0a, 0x00, 0x62], LK.ENC_UTF16BE)
     nl.position = LK.IOPOS(0, 0, 1, 0, 0)         # a stream starts at line 1
     @test [LK.Sgetcode(nl) for _ in 1:3] == [0x61, 0x0a, 0x62]
-    @test (nl.position.lineno, nl.position.linepos, nl.position.charno, nl.position.byteno) == (2, 1, 3, 6)
+    @test (
+        nl.position.lineno, nl.position.linepos, nl.position.charno, nl.position.byteno
+    ) == (2, 1, 3, 6)
 end
 
 @testset "Sgetcode (pl-stream.c:1310): ENC_WCHAR at the end of file, and ENC_ANSI refused" begin
@@ -140,7 +142,9 @@ end
     @test cr.newline == LK.SIO_NL_DOS
     # ENC_ANSI is the one encoding left to the C library's multibyte functions: refused by name
     @test_throws LK.NotPortedError LK.Sgetcode(_s2c_in(UInt8[0x41], LK.ENC_ANSI))
-    @test_throws LK.NotPortedError LK.Sputcode(Int('A'), _s2c_out(zeros(UInt8, 4), LK.ENC_ANSI))
+    @test_throws LK.NotPortedError LK.Sputcode(
+        Int('A'), _s2c_out(zeros(UInt8, 4), LK.ENC_ANSI)
+    )
     err = try
         LK.Sputcode(Int('A'), _s2c_out(zeros(UInt8, 4), LK.ENC_ANSI))
     catch e

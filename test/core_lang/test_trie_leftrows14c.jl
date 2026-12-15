@@ -29,7 +29,7 @@ end
     # `Sfprintf(s, "<trie>(%p)", t)` then `return true`; `%p` of the number `tr.serial` is `0x` and its hex digits
     r, txt = _wt_written(w -> LK.write_trie_ref(gd, w, aref, 0))
     @test r === true
-    @test txt == "<trie>(0x" * string(tr.serial; base = 16) * ")"
+    @test txt == "<trie>(0x" * string(tr.serial; base=16) * ")"
     # `flags` is unused (`(void)flags`)
     r2, txt2 = _wt_written(w -> LK.write_trie_ref(gd, w, aref, 12345))
     @test r2 === true && txt2 == txt
@@ -38,7 +38,7 @@ end
     aref2 = LK.trie_symbol(gd, tr2)
     @test tr2.serial != tr.serial
     _, txt3 = _wt_written(w -> LK.write_trie_ref(gd, w, aref2, 0))
-    @test txt3 == "<trie>(0x" * string(tr2.serial; base = 16) * ")"
+    @test txt3 == "<trie>(0x" * string(tr2.serial; base=16) * ")"
     @test txt3 != txt
     # a number above 15 has two hex digits: sixteen more tries
     last = tr2
@@ -48,5 +48,6 @@ end
     end
     @test last.serial > 15
     _, txt4 = _wt_written(w -> LK.write_trie_ref(gd, w, last.symbol, 0))
-    @test txt4 == "<trie>(0x" * string(last.serial; base = 16) * ")" && length(txt4) == length("<trie>(0x") + 2 + 1
+    @test txt4 == "<trie>(0x" * string(last.serial; base=16) * ")" &&
+        length(txt4) == length("<trie>(0x") + 2 + 1
 end
