@@ -4810,7 +4810,8 @@ end
 # (upstream's `succeed` and -1). `c_stack` is 0 (`CStackSize()` has no answer for a Julia task), `atom_space`
 # is `atom_space(ld.atoms)` (the C layout's byte count over this table's atoms, MEMORY-DIVERGES, see src/pl-atom.jl: not
 # swipl's number) and `functor_space` is `functor_space` of the functor table, `threads` 1 and `threads_created` 1 (the
-# one thread; upstream's O_PLMT counters give the same at startup), `engines` and `engines_created` 0,
+# one thread; upstream's O_PLMT counters give the same at startup), `engines` and `engines_created` the engine counters (S02-ENG: the
+# thread state's `engines_created` less `engines_finished`, and `engines_created`),
 # `thread_cputime` 0.0, `threads_peak` 0; `indexes_created` and `indexes_destroyed` 0 (not counted); `warnings` and
 # `errors` are upstream's, the database's `statistics_warnings` and `statistics_errors`; `table_space_used` is the size of `ld.tabling.node_pool` (0 without one, since TAB1 TB0: the pool is charged by
 # the trie nodes, TR1); `shared_table_space_used` 0 (upstream reads the shared node pool's size and
@@ -4900,11 +4901,16 @@ function swi_statistics(ld::PL_local_data{T}, key::Symbol, v::number)::Int where
     elseif key === :trail_shifts
         v.i = ld.shift_status.trail_shifts
     elseif key === :agc ||
-        key === :agc_gained || key === :cgc || key === :cgc_gained || key === :engines ||
-        key === :engines_created || key === :threads_peak ||
+        key === :agc_gained || key === :cgc || key === :cgc_gained ||
+        key === :threads_peak ||
         key === :shared_table_space_used ||
         key === :indexes_created || key === :indexes_destroyed
         v.i = 0
+    elseif key === :engines                     # GD->statistics.engines_created - engines_finished (pl-prims.c:6246)
+        ts = _query_gd(ld).thread
+        v.i = ts.engines_created - ts.engines_finished
+    elseif key === :engines_created             # GD->statistics.engines_created (pl-prims.c:6252)
+        v.i = _query_gd(ld).thread.engines_created
     elseif key === :table_space_used            # LD->tabling.node_pool->size, 0 without a pool (pl-prims.c:6260; TAB1 TB0)
         pool = ld.tabling.node_pool
         v.i = pool === nothing ? 0 : pool.size

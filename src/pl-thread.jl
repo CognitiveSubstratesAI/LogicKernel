@@ -4571,8 +4571,8 @@ end
 # (2) `free_thread_info` of this line does not know the handle (upstream sets `th->info = NULL` and unaliases a thread's handle there): the
 # functions that end an engine here, `done_interactor!` and `destroy_interactor!`, make `th.info` `nothing` themselves and first copy the
 # record's alias into `th.alias`, where `unalias_thread` reads it upstream (this line's alias lives on `PL_thread_info`). (3) LEFT TO OTHER LINES OR BUILDS:
-# `$engine_create`/3, `engine_destroy/1`, `interactor_post_answer*` (the engine predicates; the other thread lines hold them over their own
-# `thread_handle`), `GCmain` (needs a Prolog `'$gc'/0` run in a new thread), `dummy_handler` and `reinit_threads_after_fork` (compiled only on other builds:
+# (the engine predicates `$engine_create`/3, `engine_destroy/1`, `engine_post/2,3`, `engine_fetch/1`, `engine_next/2` and `interactor_post_answer*` are
+# the block "S02-ENG" below), `GCmain` (needs a Prolog `'$gc'/0` run in a new thread), `dummy_handler` and `reinit_threads_after_fork` (compiled only on other builds:
 # the `HAVE_SEM_TIMEDWAIT` branch, `O_ATFORK` "not yet default"), the procps cache and `Sync*CPU` (dead on a Linux build, where `PTHREAD_CPUCLOCKS`
 # selects `pthread_getcpuclockid`), `deleteMutexes`, `W32initMutexes`, `DllMain` and the other Windows functions.
 
@@ -4660,7 +4660,7 @@ end
 
 # PORT: pl-thread.c is_engine as pl_is_engine1_va
 # (PRED_IMPL("is_engine", 1, is_engine, 0), pl-thread.c:4504-4510 at the pin)
-# DIVERGES: not in `PL_predicates_from_thread` yet (the engine predicates are registered together, with `engine_create/3,4`).
+# DIVERGES: registered in `PL_predicates_from_thread` with the engine predicates (S02-ENG).
 "`is_engine(@Term)`: true when `Term` is a live engine, or one whose last answer is still to be taken (pl-thread.c)."
 function pl_is_engine1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
@@ -4669,7 +4669,7 @@ function pl_is_engine1_va(
 end
 
 # PORT: pl-thread.c make_engine_options
-# DIVERGES: a tuple of `PL_option_t` rows without the `NULL_ATOM` terminator; no code scans it yet (`engine_create/3,4` is not on this branch).
+# DIVERGES: a tuple of `PL_option_t` rows without the `NULL_ATOM` terminator; `pl_engine_create3_va` scans it.
 "The option table of `engine_create/4`: `stack_limit(Size)`, `alias(Atom)`, `inherit_from(Term)` (pl-thread.c)."
 const make_engine_options = (
     PL_option_t(:stack_limit, OPT_SIZE | OPT_INF),
@@ -4835,6 +4835,315 @@ function copy_debug_mode!(to::PL_local_data{T}, from::PL_local_data{T})::Nothing
         tracemode(to, from.debugstatus_tracing, nothing)                # tracemode(from->_debugstatus.tracing, NULL)
     end
     return nothing
+end
+
+# ── S02-ENG: the engine predicates (pl-thread.c:4097-4502 at swipl-devel 18168e62) ──
+# DIVERGES (for the block): (1) the database and the calling engine are arguments (`PRED_LD`, `GD`); the new engine is a copy of the calling one
+# (upstream copies the main thread's `PL_local_data`, which the record of thread 1 does not hold: see `PL_create_engine`).
+# (2) TH1, the interactor's mutex: upstream's `simpleMutexLock(th->interactor.mutex)` waits when another thread runs the engine, and this block
+# waits likewise (`lock` of the handle's `ReentrantLock`); when the CALLING task holds it (the engine calls itself, or the engine that called
+# it: upstream waits for a mutex it holds) `_lock_interactor!` raises `permission_error(destroy|post_to|resume, engine, E)` instead.
+# (3) `initialise_thread` of this line makes the engine's local data the task's current one and runs no `$thread_init` goals: an engine
+# starts without the thread initialisation goals and the `thread_init` event, as a thread created by `thread_create/3` here.
+# (4) the thread's id is given as upstream's `unify_thread_id` gives it, over the handle (`_unify_handle_id`): the alias, else the handle's blob;
+# `unify_thread_id` of this line answers the integer id. (5) records hold their own values: a term recorded in one engine is read in another
+# (`PL_record`/`PL_recorded` take the local data), so the answer and the package need no `duplicate_term`.
+
+# ORIGINAL: pl-thread.c `unify_thread_id` over the thread handle (the body at pl-thread.c:2662-2672 at the pin): the alias, else the handle's blob.
+"Unify `id` with the alias of the thread `info`, else the blob of its handle, which `create_thread_handle` makes when it has none (pl-thread.c)."
+function _unify_handle_id(
+    ld::PL_local_data{T}, id::term_t, info::PL_thread_info{T}
+)::Bool where {T}
+    th = create_thread_handle(_query_gd(ld), info)
+    name = info.alias !== nothing ? info.alias::T : th.symbol::T    # th->alias ? th->alias : th->symbol
+    return PL_unify_atom(ld, id, name)
+end
+
+# ORIGINAL: `simpleMutexLock(th->interactor.mutex)` of the engine predicates, with the named TH1 divergence of the block (2).
+"Take the mutex of the engine `th`; false, `permission_error(Op, engine, Ref)` raised, when this task holds it already (pl-thread.c `simpleMutexLock`)."
+function _lock_interactor!(
+    ld::PL_local_data{T}, th::thread_handle{T}, op::String, ref::term_t
+)::Bool where {T}
+    m = th.interactor_mutex::ReentrantLock
+    if islocked(m) && m.locked_by === current_task()    # DIVERGES (TH1): upstream waits for a mutex this thread holds
+        PL_permission_error(ld, op, "engine", ref)
+        return false
+    end
+    lock(m)                                         # simpleMutexLock(th->interactor.mutex)
+    return true
+end
+
+# PORT: pl-thread.c $engine_create as pl_engine_create3_va
+# (PRED_IMPL("$engine_create", 3, engine_create, 0), pl-thread.c:4097-4170 at the pin)
+# DIVERGES: see the block. `stack_limit` is in bytes: the record keeps it so (`attrs.stack_limit`), the engine's local data in positions (words),
+# `min(bytes ÷ 8, typemax(Int) >> 8)` as `initPrologStacks!` keeps the limit; with none the engine takes the creator's `stacks_limit`. The
+# `inherit_from` option is scanned and not used, as upstream. `PL_no_memory()` is `resource_error(memory)`. `PL_unregister_atom(th->symbol)` is not
+# made (no atom GC). The `assert(0)` of upstream (TBD: copy exception) is an assertion; the creator's engine is made current again first.
+"`\$engine_create(-Handle, +GoalAndTemplate, +Options)`: make an engine that runs `Goal` and answers `Template` (pl-thread.c)."
+function pl_engine_create3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    gd = _query_gd(ld)
+    vals = PL_scan_options(ld, A3, 0, "engine_option", make_engine_options)
+    vals === nothing && return FFALSE               # if ( !PL_scan_options(...) ) return false;
+    stack = vals[1] === nothing ? 0 : vals[1]::Int
+    alias = vals[2] === nothing ? nothing : vals[2]::T
+    attrs = PL_thread_attr()                        # PL_thread_attr_t attrs = {0};
+    if stack != 0
+        attrs.stack_limit = stack                   # attrs.stack_limit = stack
+        limit = min(stack ÷ 8, typemax(Int) >> 8)
+    else
+        attrs.stack_limit = Int(min(widen(ld.stacks_limit) * 8, typemax(Int)))     # attrs.stack_limit = LD->stacks.limit
+        limit = ld.stacks_limit
+    end
+
+    new = PL_create_engine(ld, attrs)               # if ( (new = PL_create_engine(&attrs)) )
+    new === nothing && return PL_resource_error(ld, "memory") ? FTRUE : FFALSE      # return PL_no_memory()
+    new.stacks_limit = limit
+    info = new.thread_info::PL_thread_info{T}
+    info.is_engine = true                           # new->thread.info->is_engine = true
+    th = create_thread_handle(gd, info)             # th = create_thread_handle(new->thread.info)
+    th.flags |= TH_IS_INTERACTOR                    # set(th, TH_IS_INTERACTOR)
+    gd.thread.engines_created += 1                  # ATOMIC_INC(&GD->statistics.engines_created)
+
+    if alias !== nothing
+        if !aliasThread!(ld, info.pl_tid, mk_sym(T, :engine), alias)
+            destroy_interactor!(gd, th, false, false)
+            return FFALSE
+        end
+    end
+
+    if !_unify_handle_id(ld, A1, info)              # unify_thread_id(A1, new->thread.info)
+        destroy_interactor!(gd, th, false, false)
+        if PL_exception(ld, 0) == 0
+            return PL_error(ld, "", 0, "", ERR_UNINSTANTIATION, 0, A1) ? FTRUE : FFALSE
+        end
+        return FFALSE
+    end
+
+    pred = lookupProcedure(mk_sym(T, :call), 1, MODULE_system(gd))     # _PL_predicate("call", 1, "system", ...)
+    r = PL_record(ld, A2)
+    rc, me = PL_set_engine(new)                     # rc = PL_set_engine(new, &me)
+    @assert rc == PL_ENGINE_SET
+    t = PL_new_term_ref(new)                        # WITH_LD(new)
+    argv = PL_new_term_refs(new, 2)
+    th.interactor_argv = argv
+    if t != 0 && argv != 0 && PL_recorded(new, r, t) && _PL_get_arg(new, 1, t, argv) &&
+        _PL_get_arg(new, 2, t, argv + 1)
+        th.interactor_query = PL_open_query(
+            gd, new, nothing, PL_Q_CATCH_EXCEPTION | PL_Q_ALLOW_YIELD | PL_Q_EXT_STATUS,
+            pred, argv + 1
+        )
+        PL_set_engine(me)                           # PL_set_engine(me, NULL)
+    else
+        PL_set_engine(me)
+        @assert false "\$engine_create/3: the goal could not be copied into the engine"  # assert(0); /* TBD: copy exception */
+    end
+    PL_erase(r)                                     # PL_erase(r)
+    return FTRUE
+end
+
+# PORT: pl-thread.c engine_destroy as pl_engine_destroy1_va
+# (PRED_IMPL("engine_destroy", 1, engine_destroy, 0), pl-thread.c:4233-4247 at the pin)
+# DIVERGES: see the block (2): `_lock_interactor!` refuses when the calling task holds the engine's mutex (`permission_error(destroy, engine, E)`).
+"`engine_destroy(+Engine)`: destroy the engine (pl-thread.c)."
+function pl_engine_destroy1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    gd = _query_gd(ld)
+    th = get_interactor(gd, ld, A1, true)
+    th === nothing && return FFALSE                 # if ( get_interactor(A1, &th, true) )
+    if th.info === ld.thread_info                   # if ( th->info == LD->thread.info )
+        return PL_permission_error(ld, "destroy", "engine", A1) ? FTRUE : FFALSE
+    end
+
+    _lock_interactor!(ld, th, "destroy", A1) || return FFALSE      # simpleMutexLock(th->interactor.mutex)
+    destroy_interactor!(gd, th, false, true)        # destroy_interactor(th, false, true): it unlocks
+    return FTRUE
+end
+
+# PORT: pl-thread.c interactor_post_answer_nolock
+# (pl-thread.c:4293-4389 at the pin; the `#define YIELD_ENGINE_YIELD` is above)
+# DIVERGES: the database and the calling engine `me` are arguments (`LD`); `WITH_LD(activate_interactor(th))` is `activate_interactor` and the
+# engine's local data `eld` passed on; `WITH_LD(suspend_interactor(me, th))` is `suspend_interactor(me, th)` and `ld` (`me`). The default case
+# (an unknown code) leaves the engine first and raises in the caller's local data (upstream raises with the engine still current). A Julia
+# error from the engine's query leaves the engine and is raised again. `r`, the answer, is a record of the engine's local data, read in the caller's.
+"Run the engine `th` to its next answer and unify it with `term`; `package` is the term handed to it, if any (pl-thread.c)."
+function interactor_post_answer_nolock(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, th::thread_handle{T}, ref::term_t,
+    package::Union{Nothing, term_t}, term::term_t
+)::Bool where {T}
+    me = ld                                         # PL_engine_t me = LD;
+
+    if package !== nothing && th.interactor_package !== nothing
+        return PL_permission_error(ld, "post_to", "engine", ref)
+    end
+
+    if th.interactor_query == 0
+        if (th.flags & TH_INTERACTOR_NOMORE) != 0
+            th.flags &= ~TH_INTERACTOR_NOMORE       # clear(th, TH_INTERACTOR_NOMORE)
+            th.flags |= TH_INTERACTOR_DONE          # set(th, TH_INTERACTOR_DONE)
+            return false
+        end
+        return PL_existence_error(ld, "engine", ref)
+    end
+
+    if package !== nothing
+        th.interactor_package = PL_record(ld, package)
+    end
+
+    eld = activate_interactor(th)                   # WITH_LD ( activate_interactor(th) )
+    local r::record{T}
+
+    copy_debug_mode!(eld, me)                       # copy_debug_mode(LD, me)
+    q = th.interactor_query
+    rc = try
+        PL_next_solution(gd, eld, q)                # int rc = PL_next_solution(th->interactor.query)
+    catch
+        suspend_interactor(me, th)
+        rethrow()
+    end
+
+    if rc == PL_S_TRUE
+        r = PL_record(eld, th.interactor_argv)
+    elseif rc == PL_S_LAST
+        r = PL_record(eld, th.interactor_argv)
+        PL_close_query(eld, q)
+        th.interactor_query = 0
+        done_interactor!(gd, th)
+        th.flags |= TH_INTERACTOR_NOMORE            # set(th, TH_INTERACTOR_NOMORE)
+    elseif rc == PL_S_FALSE
+        PL_close_query(eld, q)
+        th.interactor_query = 0
+        done_interactor!(gd, th)
+        suspend_interactor(me, th)
+        return false
+    elseif rc == PL_S_EXCEPTION
+        er = PL_record(eld, PL_exception(eld, q))   # record_t r = PL_record(PL_exception(th->interactor.query))
+        PL_close_query(eld, q)
+        th.interactor_query = 0
+        done_interactor!(gd, th)
+        suspend_interactor(me, th)                  # WITH_LD(suspend_interactor(me, th))
+        ex = PL_new_term_ref(ld)
+        ok = ex != 0 && PL_recorded(ld, er, ex) && PL_raise_exception(ld, ex)
+        PL_erase(er)
+        return ok
+    elseif rc == YIELD_ENGINE_YIELD                 # engine_yield/1
+        r = PL_record(eld, PL_yielded(eld, q))      # r = PL_record(PL_yielded(th->interactor.query))
+    else
+        suspend_interactor(me, th)                  # DIVERGES: see above
+        ex = PL_new_term_ref(ld)
+        return ex != 0 && PL_put_integer(ld, ex, rc) &&
+               PL_domain_error(ld, "engine_yield_code", ex)
+    end
+
+    suspend_interactor(me, th)                      # WITH_LD(suspend_interactor(me, th))
+    t = PL_new_term_ref(ld)
+    ok = t != 0 && PL_recorded(ld, r, t) && PL_unify(ld, term, t)
+    PL_erase(r)
+    return ok
+end
+
+# PORT: pl-thread.c interactor_post_answer
+# (pl-thread.c:4402-4423 at the pin)
+# DIVERGES: see the block (2): the mutex is refused when this task holds it (`permission_error(resume, engine, Ref)`), and released by `finally`.
+"Post `package` (if any) to the engine `ref` names and unify its next answer with `term` (pl-thread.c)."
+function interactor_post_answer(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, ref::term_t,
+    package::Union{Nothing, term_t}, term::term_t
+)::Bool where {T}
+    th = get_interactor(gd, ld, ref, true)
+    th === nothing && return false                  # if ( get_interactor(ref, &th, true) )
+    _lock_interactor!(ld, th, "resume", ref) || return false    # simpleMutexLock(th->interactor.mutex)
+    mutex = th.interactor_mutex::ReentrantLock
+    try
+        th.interactor_thread = thread_symbol(ld)    # th->interactor.thread = thread_symbol(LD)
+        rc = interactor_post_answer_nolock(gd, ld, th, ref, package, term)
+        th.interactor_thread = nothing              # th->interactor.thread = NULL_ATOM
+        return rc
+    finally
+        unlock(mutex)                               # simpleMutexUnlock(th->interactor.mutex)
+    end
+end
+
+# PORT: pl-thread.c engine_next as pl_engine_next2_va
+# (PRED_IMPL("engine_next", 2, engine_next, 0), pl-thread.c:4428-4433 at the pin)
+"`engine_next(+Engine, -Next)`: run the engine to its next answer (pl-thread.c)."
+function pl_engine_next2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    return interactor_post_answer(_query_gd(ld), ld, A1, nothing, A2) ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c engine_post as pl_engine_post2_va
+# (PRED_IMPL("engine_post", 2, engine_post, 0), pl-thread.c:4437-4461 at the pin)
+# DIVERGES: see the block (2): `permission_error(post_to, engine, E)` also when this task holds the engine's mutex. The record is made in the
+# calling engine's local data and read by `engine_fetch/1` in the engine's.
+"`engine_post(+Engine, +Term)`: make `Term` available to `engine_fetch/1` of the engine (pl-thread.c)."
+function pl_engine_post2_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2 = PL__t0, PL__t0 + 1
+    gd = _query_gd(ld)
+    th = get_interactor(gd, ld, A1, true)
+    th === nothing && return FFALSE                 # if ( get_interactor(A1, &th, true) )
+    _lock_interactor!(ld, th, "post_to", A1) || return FFALSE   # simpleMutexLock(th->interactor.mutex)
+    mutex = th.interactor_mutex::ReentrantLock
+    try
+        if th.interactor_package === nothing        # if ( !th->interactor.package )
+            th.interactor_package = PL_record(ld, A2)
+            return FTRUE
+        end
+        return PL_permission_error(ld, "post_to", "engine", A1) ? FTRUE : FFALSE
+    finally
+        unlock(mutex)                               # simpleMutexUnlock(th->interactor.mutex)
+    end
+end
+
+# PORT: pl-thread.c engine_post as pl_engine_post3_va
+# (PRED_IMPL("engine_post", 3, engine_post, 0), pl-thread.c:4465-4470 at the pin)
+"`engine_post(+Engine, +Term, -Next)`: `engine_post/2` and `engine_next/2` in one (pl-thread.c)."
+function pl_engine_post3_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+    return interactor_post_answer(_query_gd(ld), ld, A1, A2, A3) ? FTRUE : FFALSE
+end
+
+# PORT: pl-thread.c engine_fetch as pl_engine_fetch1_va
+# (PRED_IMPL("engine_fetch", 1, engine_fetch, 0), pl-thread.c:4473-4502 at the pin)
+# DIVERGES: the thread's identifier in the error is `_unify_handle_id` (see the block (4)).
+"`engine_fetch(-Term)`: the term `engine_post/2,3` delivered to the running engine (pl-thread.c)."
+function pl_engine_fetch1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    A1 = PL__t0
+    gd = _query_gd(ld)
+    info = ld.thread_info                           # PL_thread_info_t *info = LD->thread.info
+    if info.is_engine
+        a = _blob_term!(gd.atoms, gd.atom_symbols, T, info.symbol)
+        th = symbol_thread_handle(gd, a)::thread_handle{T}      # symbol_thread_handle(info->symbol)
+        if th.interactor_package !== nothing        # if ( th->interactor.package )
+            tmp = PL_new_term_ref(ld)
+            rc = tmp != 0 && PL_recorded(ld, th.interactor_package::record{T}, tmp) &&
+                PL_unify(ld, A1, tmp)
+            PL_erase(th.interactor_package::record{T})
+            th.interactor_package = nothing         # th->interactor.package = 0
+            return rc ? FTRUE : FFALSE
+        end
+    end
+
+    exv = PL_new_term_refs(ld, 2)
+    return (
+        exv != 0 && PL_unify_atom(ld, exv, mk_sym(T, :delivery)) &&
+        _unify_handle_id(ld, exv + 1, info) &&
+        PL_existence_error3(
+            ld, mk_sym(T, :term), exv, exv + 1, "engine_fetch", 1, "Use engine_post/2,3"
+        )
+    ) ? FTRUE : FFALSE
 end
 
 # PORT: pl-thread.c attachConsole
@@ -6951,9 +7260,17 @@ end
 # Since THR-A26: thread_wait/2 and thread_update/2 (`META`, i.e. PL_FA_TRANSPARENT, pl-thread.c:8893-8894).
 # Since THR-REST1: is_thread/1, set_thread/2, thread_setconcurrency/2, thread_affinity/3, `\$thread_sigwait/1`, `\$debug_thread_class/4`, debug_reset_from_class/0,
 # `\$thread_local_clause_count/3` and `\$thread_local_predicate_size/3` (their functions are above; the two thread-local ones read the per-thread definition, THR-T14).
-"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, thread_wait/2, thread_update/2, mutex_statistics/0, thread_statistics/3, is_thread/1, set_thread/2, thread_setconcurrency/2, thread_affinity/3, \$thread_sigwait/1, \$debug_thread_class/4, debug_reset_from_class/0, \$thread_local_clause_count/3, \$thread_local_predicate_size/3."
+# Since S02-ENG: `\$engine_create/3`, engine_destroy/1, engine_next/2, engine_post/2,3, engine_fetch/1 and is_engine/1 (`PL_FA_VARARGS` as the rows above).
+"pl-thread.c's registration table (`BeginPredDefs(thread)`): thread_exit/1, \$engine_create/3, engine_destroy/1, engine_next/2, engine_post/2,3, engine_fetch/1, is_engine/1, message_queue_create/1,2, thread_send_message/2,3, thread_get_message/1,2,3, thread_peek_message/1,2, message_queue_destroy/1, message_queue_property/2, message_queue_set/2, is_message_queue/1, thread_create/3, thread_join/2, thread_detach/1, thread_signal/2, sig_pending/1, sig_remove/2, \$sig_unblock/0, thread_wait/2, thread_update/2, mutex_statistics/0, thread_statistics/3, is_thread/1, set_thread/2, thread_setconcurrency/2, thread_affinity/3, \$thread_sigwait/1, \$debug_thread_class/4, debug_reset_from_class/0, \$thread_local_clause_count/3, \$thread_local_predicate_size/3."
 const PL_predicates_from_thread = (
     PL_extension("thread_exit", 1, pl_thread_exit1_va, PL_FA_VARARGS),
+    PL_extension("\$engine_create", 3, pl_engine_create3_va, PL_FA_VARARGS),
+    PL_extension("engine_destroy", 1, pl_engine_destroy1_va, PL_FA_VARARGS),
+    PL_extension("engine_next", 2, pl_engine_next2_va, PL_FA_VARARGS),
+    PL_extension("engine_post", 2, pl_engine_post2_va, PL_FA_VARARGS),
+    PL_extension("engine_post", 3, pl_engine_post3_va, PL_FA_VARARGS),
+    PL_extension("engine_fetch", 1, pl_engine_fetch1_va, PL_FA_VARARGS),
+    PL_extension("is_engine", 1, pl_is_engine1_va, PL_FA_VARARGS),
     PL_extension("message_queue_create", 1, pl_message_queue_create1_va, PL_FA_VARARGS),
     PL_extension(
         "message_queue_create", 2, pl_message_queue_create2_va, PL_FA_VARARGS | PL_FA_ISO

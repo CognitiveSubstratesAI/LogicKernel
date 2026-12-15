@@ -1092,6 +1092,21 @@ function _manifest_index(T)
         (LK.destroy_interactor!, Tuple{GD, LK.thread_handle{T}, Bool, Bool}, false),
         (LK.done_interactor!, Tuple{GD, LK.thread_handle{T}}, false),
         (LK.copy_debug_mode!, Tuple{LD, LD}, false),
+        # S02-ENG — the engine predicates (pl-thread.c:4097-4502)
+        (LK._unify_handle_id, Tuple{LD, Int, LK.PL_thread_info{T}}, false),
+        (LK._lock_interactor!, Tuple{LD, LK.thread_handle{T}, String, Int}, false),
+        (LK.pl_engine_create3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_engine_destroy1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (
+            LK.interactor_post_answer_nolock,
+            Tuple{GD, LD, LK.thread_handle{T}, Int, Union{Nothing, Int}, Int},
+            false,
+        ),
+        (LK.interactor_post_answer, Tuple{GD, LD, Int, Union{Nothing, Int}, Int}, false),
+        (LK.pl_engine_next2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_engine_post2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_engine_post3_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
+        (LK.pl_engine_fetch1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         (LK.attachConsole, Tuple{GD, LD}, false),
         # THR-A25 — mutex_statistics, thread_affinity, the PRED_IMPLs and named refusals left (pl-thread.c)
         (LK._thread_is_pointer_like, Tuple{Union{Nothing, LK.Definition{T}}}, false),
@@ -2431,6 +2446,7 @@ function _manifest_index(T)
         (LK.extract_key_cells, Tuple{LD, Int, Vector{Union{Int, T}}}, false),
         (LK.get_key_arg_ex, Tuple{LD, Int, Bool}, false),
         (LK.PL_existence_error3, Tuple{LD, T, Int, Int}, false),
+        (LK.PL_existence_error3, Tuple{LD, T, Int, Int, String, Int, String}, false),
         # the sort family on cells (L1d step 9)
         (LK.skip_list_cells, Tuple{LD, Int}, false),
         (LK._is_list_word, Tuple{LD, UInt8, UInt64}, true),

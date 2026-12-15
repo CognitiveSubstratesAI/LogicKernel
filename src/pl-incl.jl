@@ -4185,7 +4185,8 @@ const MutexTable{T} = Table{Nothing, MutexFreeHook{T}}
 # `thread_gc_running`) and `gced_lock`. DIVERGES (representation only): the compare-and-swap on `gced_threads` is made under `gced_lock`;
 # a freed handle's slot in `handles` is `nothing` (upstream: `PL_free`).
 # Since THR-A24: `thread_max` (`GD->thread.thread_max`, 4 at `initPrologThreads!`, doubled by `resizeThreadMax!` when `alloc_thread` fills the last
-# slot) and `engines_finished` (`GD->statistics.engines_finished`, counted by `done_interactor!` and `destroy_interactor!`). DIVERGES
+# slot) and `engines_finished` (`GD->statistics.engines_finished`, counted by `done_interactor!` and `destroy_interactor!`; `engines_created`
+# is counted by `$engine_create/3` since S02-ENG, and `statistics/2` reads both for `engines` and `engines_created`). DIVERGES
 # (representation only): `infos` is a growing `Vector` (see (1)), so `thread_max` only counts the capacity upstream's array would have.
 # Since THR-T12 (R4): `mutex_table` (`GD->thread.mutexTable`, pl-global.h:458: name --> mutex, a `Table` with the `free_symbol` hook
 # `unalloc_mutex_symbol`, made by `initMutexes`) and `mutex_refs` (ORIGINAL, as `queue_refs`: the mutexes by number, the value of the table
@@ -4216,6 +4217,7 @@ mutable struct thread_state{T}
     const gced_lock::ReentrantLock                      # ORIGINAL: the lock of `gced_threads` (upstream: compare-and-swap; THR-A23)
     thread_max::Int                                     # thread.thread_max: the capacity of upstream's thread array, doubled by `resizeThreadMax!` (THR-A24)
     engines_finished::Int                               # statistics.engines_finished: engines that have ended (THR-A24)
+    engines_created::Int                                # statistics.engines_created: engines `$engine_create/3` made (S02-ENG)
     main_messages::Union{Nothing, AbstractMessageQueue}   # ORIGINAL: the main thread's own queue (`PL_local_data.thread.messages` of thread 1; made by `initPrologThreads!`; THR-T8)
     mutex_table::Union{Nothing, MutexTable{T}}             # mutexTable: mutex key --> number in mutex_refs (made by `initMutexes`; THR-T12)
     const mutex_refs::Vector{Union{Nothing, AbstractUserMutex}}   # ORIGINAL: the user mutexes by number (a table value, the payload of a mutex blob; THR-T12)
@@ -4228,7 +4230,7 @@ function thread_state{T}() where {T}
         AbstractLocalData[], 0, false, false, 0, gc_lock, Threads.Condition(gc_lock),
         counting_mutex[], Union{Nothing, AbstractThreadHandle}[], nothing, false,
         ReentrantLock(),
-        4, 0, nothing,
+        4, 0, 0, nothing,
         nothing, Union{Nothing, AbstractUserMutex}[]
     )
 end
