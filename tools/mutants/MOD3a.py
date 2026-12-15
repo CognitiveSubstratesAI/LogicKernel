@@ -86,11 +86,11 @@ MUTANTS = [
          new="    if false\n        Output_1!(ci, B_FUNCTOR, _colon_functor_operand(ci))"),
     # ── pl-comp.c compileClause: P_MFCONTEXT + I_CONTEXT ──
     dict(id="MOD3a-P1 P_MFCONTEXT only for multifile: `qm:H :- B` from user gets no I_CONTEXT (KILL b17, b24, b42, b44, bc p4, p5)", file=C, targets=COMP,
-         old="            (m.index != def.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n",
+         old="            (m.index != sdef.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n",
          new="            ((proc.definition.flags & P_MULTIFILE) != 0)\n"),
     dict(id="MOD3a-P2 P_MFCONTEXT not for a multifile predicate (KILL b25, bc multifile pin)", file=C, targets=COMP,
-         old="            (m.index != def.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n",
-         new="            (m.index != def.module_)\n"),
+         old="            (m.index != sdef.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n",
+         new="            (m.index != sdef.module_)\n"),
     # ── pl-comp.c decompile, decompileBody ──
     dict(id="MOD3a-K1 decompile skips I_CONTEXT handling (KILL b24, b25, b44)", file=C, targets=DEC,
          old="    clause.codes[pc] == I_CONTEXT || return pc\n",
