@@ -106,14 +106,14 @@ end
     s = LK.Snew(nothing, LK.SIO_OUTPUT, LK.Smemfunctions)
     @test LK.Ssetttysize(s, Int16(640), Int16(480)) == 0
     @test s.tty_size == (Int32(640) << 16) + Int32(480)
-    @test LK.Sgetttysize(s) == (Int16(640), Int16(480))
+    @test LK.Sgetttysize(s) == (0, Int16(640), Int16(480))     # the port answers (rc, cols, rows): pl-stream.c writes *cols and *rows
     @test LK.Ssetttysize(s, Int16(80), Int16(24)) == 0
-    @test LK.Sgetttysize(s) == (Int16(80), Int16(24))
-    # a stream that no longer is one: -1 and `nothing`
+    @test LK.Sgetttysize(s) == (0, Int16(80), Int16(24))
+    # a stream that no longer is one: -1 (EINVAL) and the zero size
     dead = LK.IOSTREAM()
     dead.magic = 0
     @test LK.Ssetttysize(dead, Int16(1), Int16(1)) == -1
-    @test LK.Sgetttysize(dead) === nothing
+    @test LK.Sgetttysize(dead) == (-1, Int16(0), Int16(0))
 end
 
 @testset "S__lock: the temporary buffer, the lock count and the reference" begin
@@ -171,19 +171,19 @@ end
 end
 
 @testset "get_mode: the first byte read for each of the three digits" begin
-    @test LK.get_mode("755") == 0o777                        # pl-stream.c's loop does not advance: 7, 7, 7
-    @test LK.get_mode("1") == 0o111
-    @test LK.get_mode("0") == 0
-    @test LK.get_mode("644") == 0o666
-    @test LK.get_mode("8") === nothing
-    @test LK.get_mode("x7") === nothing
-    @test LK.get_mode("") === nothing                        # the end of the string reads as the 0 byte
+    @test LK.get_mode("755") == (true, 0o777)                        # pl-stream.c's loop does not advance: 7, 7, 7
+    @test LK.get_mode("1") == (true, 0o111)
+    @test LK.get_mode("0") == (true, 0)
+    @test LK.get_mode("644") == (true, 0o666)
+    @test LK.get_mode("8") == (false, 0)
+    @test LK.get_mode("x7") == (false, 0)
+    @test LK.get_mode("") == (false, 0)                        # the end of the string reads as the 0 byte
 end
 
 @testset "Sopen_buffer/Swrite_buffer/Sclose_buffer: a fixed buffer that fails when full" begin
     @test LK.Swrite_buffer(nothing, UInt8[1, 2], 1, 2) == -1
     buf = zeros(UInt8, 8)
-    s = LK.Sopen_buffer(LK.IOSTREAM(), buf, 8)
+    s = LK.Sopen_buffer(buf, 8)
     @test s.magic == LK.SIO_MAGIC
     @test s.functions === LK.Sbufferfunctions
     @test s.mem === buf
@@ -194,7 +194,7 @@ end
     @test buf[1:7] == UInt8.(collect("abcdefg"))
     # a shorter write, then the terminator
     buf2 = fill(UInt8(0xff), 8)
-    s2 = LK.Sopen_buffer(LK.IOSTREAM(), buf2, 8)
+    s2 = LK.Sopen_buffer(buf2, 8)
     for ch in "abc"
         LK.Sputc(Int(ch), s2)
     end
@@ -248,14 +248,15 @@ end
 @testset "Sclose_pipe/Scontrol_pipe on a Julia IO" begin
     h = LK.Sjulia_io(IOBuffer("abc"), true)
     # GETFILENO: the descriptor in `arg`, -1 for an IO that has none
-    fd = Ref(0)
-    @test LK.Scontrol_pipe(h, LK.SIO_GETFILENO, fd) == 0
-    @test fd[] == -1
-    @test LK.Scontrol_pipe(h, LK.SIO_GETFILENO, nothing) == -1
-    @test LK.Scontrol_pipe(h, LK.SIO_FLUSHOUTPUT, nothing) == 0
-    @test LK.Scontrol_pipe(h, LK.SIO_SETENCODING, nothing) == 0
-    @test LK.Scontrol_pipe(h, LK.SIO_GETSIZE, nothing) == -1         # no other action
-    @test LK.Scontrol_pipe(h, 99, nothing) == -1
+    fd = Ref(Int64(-7))
+    @test LK.Scontrol_pipe(h, LK.SIO_GETFILENO, fd) == -1            # an in-memory buffer has none: the answer is -1, `fd` is not written
+    @test fd[] == -7
+    arg = Ref(Int64(-7))                                             # the argument is a reference for every action
+    @test LK.Scontrol_pipe(h, LK.SIO_FLUSHOUTPUT, arg) == 0
+    @test LK.Scontrol_pipe(h, LK.SIO_SETENCODING, arg) == 0
+    @test LK.Scontrol_pipe(h, LK.SIO_GETSIZE, arg) == -1             # no other action
+    @test LK.Scontrol_pipe(h, 99, arg) == -1
+    @test arg[] == -7
     # the close: 0, the IO closed; a second close is still 0 (the result of pclose is dropped)
     @test LK.Sclose_pipe(h) == 0
     @test !isopen(h.io)
@@ -284,11 +285,12 @@ end
     rp = Ref(-7)
     @test LK.Scontrol_memfile(mf, LK.SIO_GETREPOSITION, rp) == (0, 0)
     @test rp[] == 1
-    @test LK.Scontrol_memfile(mf, LK.SIO_FLUSHOUTPUT, nothing) == (0, 0)
-    @test LK.Scontrol_memfile(mf, LK.SIO_SETENCODING, nothing) == (-1, LK.EPERM)
-    @test LK.Scontrol_memfile(mf, LK.SIO_GETFILENO, nothing) == (-1, LK.EINVAL)
-    @test LK.Scontrol_memfile(mf, 99, nothing) == (-1, LK.EINVAL)
-    @test LK.Scontrol_memfile(mf, LK.SIO_GETSIZE, nothing) == (-1, LK.EINVAL)   # no place for the size
+    arg = Ref(Int64(-7))
+    @test LK.Scontrol_memfile(mf, LK.SIO_FLUSHOUTPUT, arg) == (0, 0)
+    @test LK.Scontrol_memfile(mf, LK.SIO_SETENCODING, arg) == (-1, LK.EPERM)
+    @test LK.Scontrol_memfile(mf, LK.SIO_GETFILENO, arg) == (-1, LK.EINVAL)
+    @test LK.Scontrol_memfile(mf, 99, arg) == (-1, LK.EINVAL)
+    @test arg[] == -7                                                # none of them writes it
     LK.Sclose(s)
 end
 
