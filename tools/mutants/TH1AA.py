@@ -16,6 +16,36 @@ TARGETS = [
 ]
 V = "src/pl-proc.jl"
 # TH1AA-M1 .. TH1AA-M10 RETIRED (THR-TL1): they mutated the `#else` body of setThreadLocalDefinition!; the kernel runs the O_ENGINES
-# body (pl-proc.c:3797-3828) since THR-TL1, which has none of that text. Their successors, on the O_ENGINES body, are in
-# tools/mutants/TL1.py.
-MUTANTS = []
+# body (pl-proc.c:3797-3828) since THR-TL1, which has none of that text. Their successors, on the O_ENGINES body, are the rows below
+# (THR-TL1c: the list stays here, with its TARGETS, as tools/test_mutate_ci.py refuses a list with no mutant); the rest of THR-TL1's
+# mutants (the per-thread table, the call path, `$local_definitions/2`) are tools/mutants/TL1.py.
+MUTANTS = [
+    dict(id="TH1AA-E1 setThreadLocalDefinition! takes a predicate WITH clauses (aimed by tl13 tl14 tl15, t02 t03 t09, the white-box wb_s refusal)",
+         file=V, targets=TARGETS,
+         old="        if def.impl_clauses.first_clause !== nothing\n            return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, \"\")\n        end\n        def.local_ = new_ldef_vector(T)",
+         new="        def.local_ = new_ldef_vector(T)"),
+    dict(id="TH1AA-E2 setThreadLocalDefinition! has no early return for val true: a repeated declaration drops the per-thread table (aimed by tl08, t05, t14)",
+         file=V, targets=TARGETS,
+         old="    if (val && (def.flags & P_THREAD_LOCAL) != 0) ||\n",
+         new="    if (false && (def.flags & P_THREAD_LOCAL) != 0) ||\n"),
+    dict(id="TH1AA-E3 setThreadLocalDefinition! has no early return for val false: a predicate that is not thread-local is refused (aimed by tl17 tl18 tl22 tl24, t07)",
+         file=V, targets=TARGETS,
+         old="        (!val && (def.flags & P_THREAD_LOCAL) == 0)\n        return true\n    end\n    if val ",
+         new="        (false && (def.flags & P_THREAD_LOCAL) == 0)\n        return true\n    end\n    if val "),
+    dict(id="TH1AA-E4 setThreadLocalDefinition! leaves P_VOLATILE off (aimed by tl04)",
+         file=V, targets=TARGETS,
+         old="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL\n",
+         new="        def.flags |= P_DYNAMIC | P_TRANSACT | P_THREAD_LOCAL\n"),
+    dict(id="TH1AA-E5 setThreadLocalDefinition! installs S_DYNAMIC, not S_THREAD_LOCAL: a call reads the shared definition (aimed by tl01 tl05, t01, the white-box `SUPERVISOR(thread_local)` test)",
+         file=V, targets=TARGETS,
+         old="        def.codes = def.code_data.thread_local ",
+         new="        def.codes = def.code_data.dynamic #"),
+    dict(id="TH1AA-E6 setThreadLocalDefinition! answers true for local --> static (aimed by tl16 tl19, t06 t17, the white-box refusal)",
+         file=V, targets=TARGETS,
+         old="        return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, \"predicate is thread-local\")\n",
+         new="        return true\n"),
+    dict(id="TH1AA-E7 setThreadLocalDefinition! refuses local --> static with no message (aimed by t06: swipl's line carries `predicate is thread-local`)",
+         file=V, targets=TARGETS,
+         old="        return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, \"predicate is thread-local\")\n",
+         new="        return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, \"\")\n"),
+]
