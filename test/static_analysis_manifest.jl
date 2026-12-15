@@ -1101,7 +1101,7 @@ function _manifest_index(T)
         (
             LK.interactor_post_answer_nolock,
             Tuple{GD, LD, LK.thread_handle{T}, Int, Union{Nothing, Int}, Int},
-            false,
+            false
         ),
         (LK.interactor_post_answer, Tuple{GD, LD, Int, Union{Nothing, Int}, Int}, false),
         (LK.pl_engine_next2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
@@ -3718,7 +3718,9 @@ function _manifest_index(T)
         ),
         (
             LK.register_event_function,
-            Tuple{GD, LD, LK.event_location{T}, Union{Nothing, T}, Bool, Any, Any, Int, UInt32},
+            Tuple{
+                GD, LD, LK.event_location{T}, Union{Nothing, T}, Bool, Any, Any, Int, UInt32
+            },
             false
         ),
         (LK.get_event_listp, Tuple{GD, LD, Int}, false),
@@ -7698,6 +7700,11 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._qpenc, Tuple{Int, Int, Int, Int}, false), (LK._qpdec, Tuple{Int}, false),
     (LK._tpenc, Tuple{Int, Int, Int, Int}, false), (LK._tpdec, Tuple{Int}, false),
     (LK._os_gettid, Tuple{}, false),
+    (
+        LK.unalloc_mutex_symbol,
+        Tuple{Vector{Union{Nothing, LK.AbstractUserMutex}}, UInt64},
+        false
+    ),
     (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M1}, UInt64, UInt64}, false),
     (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M2}, UInt64, UInt64}, false),
     (_manifest_call_hook, Tuple{LK.QueueFreeHook{_M3}, UInt64, UInt64}, false),

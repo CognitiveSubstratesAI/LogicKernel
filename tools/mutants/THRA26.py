@@ -268,7 +268,7 @@ _ROWS = [
      "    updating(ld, m) && return 0\n    wa = m.wait::thread_wait_area\n    done = 0\n    lock_ && lock(wa.mutex)",
      "    wa = m.wait::thread_wait_area\n    done = 0\n    lock_ && lock(wa.mutex)", None),
     ("signal_waiting_threads: the caller never takes the lock (KILL r09)",
-     "    lock_ = twf === nothing || twf.registered === nothing\n\n    updating(ld, m) && return 0",
+     "    lock_ = true\n\n    updating(ld, m) && return 0",
      "    lock_ = false\n\n    updating(ld, m) && return 0", None),
     ("signal_waiting_threads: the lock is not taken (KILL r09)",
      "    done = 0\n    lock_ && lock(wa.mutex)\n    try\n        c = wa.w_head",
