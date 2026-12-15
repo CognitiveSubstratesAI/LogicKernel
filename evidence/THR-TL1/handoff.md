@@ -14,6 +14,20 @@ Worktree ~/code/lk-thrtl1, branch wip/thr-tl1. Nothing run (no Julia), nothing p
   pl-wam.c:1422 callBreakHook; pl-modul.c:1440 sizeof_module (the kernel's own count walks no definition).
 - LEFT: `_predicate_number_of_clauses(gd, def)` (boot_image.jl reader, gd only) to route through getLocalProcDefinition once piece C's
   GET_LD exists; pieces C (reload_generation move), D (test_thread_local.jl, TL1.py, manifest), E (end checks).
+- THR-TL1c forced hand-back at the 150k cap during piece C's reading (no piece C edit made; worktree clean at 8c5ac0bf + this file).
+  PIECE C NOTES (read, for the next agent; option A):
+  * Sites (grep at 8c5ac0bf): gd-only readers pl-proc.jl 205/212 (hasClausesDefinition), 3090/3098/3115 (num_visible_clauses gd form),
+    pl-supervisor.jl 137 (getClauses), 330/333 (setDefaultSupervisor); readers with ld: pl-inline.jl 110, pl-index.jl 671/697,
+    pl-proc.jl 3284 (`primary_index` key: ld in scope), writers pl-srcfile.jl 272/805; field pl-global.jl:354, init pl-setup.jl:708;
+    comments pl-global.jl 144/181/429/940/1248, pl-index.jl 68-69/107/2623, pl-inline.jl 72/107, pl-thread.jl 123.
+    Tests reading it: test/db/test_reload_blocks_swipl.jl, test/db/test_clause_ref_swipl.jl; mutant lists LB6A.py, TX1.py, PR1c.py.
+  * Where to bind GET_LD: every Prolog run goes through PL_next_solution (pl-wam.jl:3304; load_file! runs through query_answers;
+    start_thread -> callProlog; an engine's resume is a PL_next_solution call in the caller's task, upstream's PL_set_engine), so
+    set the task-local current local data there and restore it in a `finally` (save/restore = PL_set_engine back). Outside any
+    query (Julia-API callers) GET_LD is `nothing`: the readers then use GEN_INVALID (no reload in progress), and
+    `_predicate_number_of_clauses` keeps the master definition. PL_open_query already sets `ld.GD = gd` (pl-wam.jl:3040).
+  * Upstream for the header: pl-incl.h GET_LD / GLOBAL_LD (TLD_get(PL_ldata)), pl-global.h `reload.generation` in PL_local_data,
+    pl-thread.c copy_local_data (read these at the pin before writing the port markers).
 
 # THR-TL1 handoff (THR-TL1b, Opus, edit-only; forced hand-back at the 150k cap, 2026-12-03)
 Worktree ~/code/lk-thrtl1, branch wip/thr-tl1. Nothing run (no Julia), nothing pushed.
