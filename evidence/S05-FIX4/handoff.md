@@ -16,3 +16,14 @@ Branch wip/s05-stream-file, base a51cb6f1e. Nothing pushed. Logs: ~/backups/lk-r
     openStream open(pipe), openStream unicode_atoms(Mode), pl_close; pl-files.jl _iri_hook_refused; pl-prologflag.jl ensure_unicode_normalize_hook).
     ABSTRACT_FIELD_ALLOWED / ANY_ALLOWED untouched; boot pin untouched.
 `warm.sh fmt`: 0 files rewritten.
+
+## Results (so far)
+- Commit 55651d122 "FIXED: port_check, manifest and R2 owner rows of the S05 stream layer" holds all of (a)-(d) and the `_stream_ref_text` change below.
+- First `warm.sh check` (s05fix4_check.log): port_check clean (508 files); the manifest stage then said `NOT IN THE MANIFEST`: `hex`, a LOCAL function inside
+  `_stream_ref_text` (pl-file.jl:978, the manifest wants a row per method). Fixed by writing the hex text inline (same output), no local function.
+- Second `warm.sh check` (s05fix4_check2.log): "PASS (format, port_check, manifest, term scopes, meta files, inert guard, source greps) in 1974s" (it restarted the
+  daemon once itself for the leftover `hex` methods of the first run; the Pkg.test-way step was over budget and left to the branch-gate).
+- `warm.sh static --summary` (s05fix4_static.log): the CLIENT timed out at 3600 s on seq=56; the daemon (pid 117364) kept running the file. Its verdict lands in
+  .warm/out.txt (status in .warm/status) when `.warm/done` reaches 56. Not a JET/Aqua/AllocCheck finding: no verdict read yet.
+- `tools/pkgtest_way.sh` for test_stream2f_functions.jl (a comment reworded) and test_static_analysis.jl (the manifest): NOT run (a 3 GB run beside the 4.7 GB daemon
+  would exceed the lane slice); owed.
