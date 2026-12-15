@@ -47,7 +47,9 @@ _nfds() = isdir("/proc/self/fd") ? length(readdir("/proc/self/fd")) : nothing
 function _mapped(p::Ptr{UInt8})
     isfile("/proc/self/maps") || return nothing
     a = UInt(p)
-    for line in eachline("/proc/self/maps")
+    # read the whole file first: an early `return` out of `eachline(path)` would leave its descriptor open until the GC
+    # (the descriptor count of the row that calls this is under test)
+    for line in readlines("/proc/self/maps")
         m = match(r"^([0-9a-f]+)-([0-9a-f]+) ", line)
         m === nothing && continue
         parse(UInt, m[1]; base=16) <= a < parse(UInt, m[2]; base=16) && return true
