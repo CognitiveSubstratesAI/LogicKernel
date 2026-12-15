@@ -185,14 +185,21 @@ function destroy_mutex(gd::PL_global_data, m::pl_mutex)::Nothing
     return nothing
 end
 
-# PORT: pl-mutex.c unalloc_mutex_symbol as MutexFreeHook
+# PORT: pl-mutex.c unalloc_mutex_symbol
 # DIVERGES: the table passes the mutex's number; the mutex is found in `refs`, handed to `unalloc_mutex` (its slot emptied).
 "The `free_symbol` hook of the mutex table: release the record of the mutex the number `value` names (pl-mutex.c `unalloc_mutex_symbol`)."
-function (h::MutexFreeHook{T})(name::UInt64, value::UInt64)::Nothing where {T}
-    if h.refs[Int(value)] !== nothing
-        h.refs[Int(value)] = nothing                   # unalloc_mutex(val2ptr(value))
+function unalloc_mutex_symbol(
+    refs::Vector{Union{Nothing, AbstractUserMutex}}, value::UInt64
+)::Nothing
+    if refs[Int(value)] !== nothing
+        refs[Int(value)] = nothing                   # unalloc_mutex(val2ptr(value))
     end
     return nothing
+end
+
+# The call method of `MutexFreeHook`: the table passes the mutex's number to `unalloc_mutex_symbol`.
+function (h::MutexFreeHook{T})(name::UInt64, value::UInt64)::Nothing where {T}
+    return unalloc_mutex_symbol(h.refs, value)
 end
 
 # PORT: pl-mutex.c initMutexes

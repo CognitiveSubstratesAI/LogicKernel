@@ -75,8 +75,11 @@ _stext(c) =
         end
     ) : "<other>"
 _flat(f) =
-    LK.kind(f) === LK.SYM ? String[_stext(f)] :
-    String[_stext(LK.child(f, i)) for i in 1:LK.nchildren(f)]
+    if LK.kind(f) === LK.SYM
+        String[_stext(f)]
+    else
+        String[_stext(LK.child(f, i)) for i in 1:LK.nchildren(f)]
+    end
 
 # the formal part of the pending `error(Formal, Context)` as texts, the exception cleared; nothing: none pending
 function _formal(ld)::Union{Nothing, Vector{String}}
@@ -117,7 +120,7 @@ function _next(ld, h::Int)
     return ok, t0 + 1
 end
 _th(gd, ld, h::Int) = LK.get_interactor(gd, ld, h, false)
-_stat(ld, key::Symbol)::Int = (v = LK.number(); LK.swi_statistics(ld, key, v); Int(v.i))
+_stat(ld, key::Symbol)::Int = (v=LK.number(); LK.swi_statistics(ld, key, v); Int(v.i))
 _canon(ld, t::Int) = _rcanonical(lk_answer(ld, t))
 _between() = _rf("between", _rg(1), _rg(3), _X)
 
@@ -159,7 +162,8 @@ end
         ok, h2 = _new(ld, _between(), _alias_opts("eng"))
         @test ok && _canon(ld, h2) == "eng"
         th2 = LK.get_interactor(gd, ld, h2, true)
-        @test th2.info.alias !== nothing && LK.sym_key(th2.info.alias) == LK.sym_key(LK.mk_sym(_R, :eng))
+        @test th2.info.alias !== nothing &&
+            LK.sym_key(th2.info.alias) == LK.sym_key(LK.mk_sym(_R, :eng))
         @test ts.thread_table[LK.sym_key(LK.mk_sym(_R, :eng))] == th2.info.pl_tid
         @test _call(ld, _ISENGINE, _rs("eng"))[1]
         @test _stat(ld, :engines_created) == 2
@@ -207,14 +211,16 @@ end
         ok, a = _next(ld, h)
         @test ok && _canon(ld, a) == "3"
         @test th.interactor_query == 0 && th.info === nothing
-        @test th.flags & LK.TH_INTERACTOR_NOMORE != 0 && th.flags & LK.TH_INTERACTOR_DONE != 0
+        @test th.flags & LK.TH_INTERACTOR_NOMORE != 0 &&
+            th.flags & LK.TH_INTERACTOR_DONE != 0
         @test ts.engines_finished == 1 && _stat(ld, :engines) == 0
         @test LK.GLOBAL_LD() === ld && !islocked(th.interactor_mutex)
         @test _call(ld, _ISENGINE, h)[1]                              # "or one whose last answer is still to be taken"
         # after the last answer: query == 0 and NOMORE: the flag is cleared, DONE set, the call fails with no error
         ok, _ = _next(ld, h)
         @test !ok && LK.PL_exception(ld, 0) == 0
-        @test th.flags & LK.TH_INTERACTOR_NOMORE == 0 && th.flags & LK.TH_INTERACTOR_DONE != 0
+        @test th.flags & LK.TH_INTERACTOR_NOMORE == 0 &&
+            th.flags & LK.TH_INTERACTOR_DONE != 0
         # then there is no engine left: existence_error(engine, E)
         ok, _ = _next(ld, h)
         @test !ok
@@ -319,7 +325,8 @@ end
         @test haskey(ts.thread_table, key)
         @test _call(ld, _EDESTROY, h)[1]
         # destroy_interactor: the query closed, the record gone, the engine counted, the alias free, the mutex deleted
-        @test th.interactor_query == 0 && th.info === nothing && th.interactor_mutex === nothing
+        @test th.interactor_query == 0 && th.info === nothing &&
+            th.interactor_mutex === nothing
         @test ts.engines_finished == 1 && _stat(ld, :engines) == 0
         @test !haskey(ts.thread_table, key)
         @test LK.GLOBAL_LD() === ld
@@ -335,11 +342,15 @@ end
         @test !ok && _formal(ld) == ["type_error", "engine", "<other>"]
 
         # an engine that destroys ITSELF: `th->info == LD->thread.info`: permission_error(destroy, engine, E), before the lock is taken
-        ok, hs = _new(ld, _rf("catch", _rf("engine_destroy", _H), _rf("error", _X, _rv(2)), _rs("true")))
+        ok, hs = _new(
+            ld,
+            _rf("catch", _rf("engine_destroy", _H), _rf("error", _X, _rv(2)), _rs("true"))
+        )
         @test ok
         ok, a = _next(ld, hs)
         @test ok
-        @test _flat(lk_answer(ld, a)) == ["permission_error", "destroy", "engine", "<other>"]
+        @test _flat(lk_answer(ld, a)) ==
+            ["permission_error", "destroy", "engine", "<other>"]
         ths = _th(gd, ld, hs)
         @test ths.flags & LK.TH_INTERACTOR_NOMORE != 0                  # the goal went on and exited (catch/3 recovered): the engine is done
         @test LK.GLOBAL_LD() === ld
@@ -351,23 +362,48 @@ end
         ts = gd.thread
         # engine_next/2 inside the engine of the same handle: the calling task holds the engine's mutex (engine_next/2 above it took it);
         # upstream's simpleMutexLock waits for ever, this line raises permission_error(resume, engine, E)
-        ok, h = _new(ld, _rf("catch", _rf("engine_next", _H, _rv(2)), _rf("error", _X, _rv(3)), _rs("true")))
+        ok, h = _new(
+            ld,
+            _rf(
+                "catch",
+                _rf("engine_next", _H, _rv(2)),
+                _rf("error", _X, _rv(3)),
+                _rs("true")
+            )
+        )
         @test ok
         ok, a = _next(ld, h)
         @test ok
         @test _flat(lk_answer(ld, a)) == ["permission_error", "resume", "engine", "<other>"]
         @test !islocked(_th(gd, ld, h).interactor_mutex)
         # engine_post/2 inside the engine: permission_error(post_to, engine, E) (the lock is the same)
-        ok, h2 = _new(ld, _rf("catch", _rf("engine_post", _H, _rs("x")), _rf("error", _X, _rv(3)), _rs("true")))
+        ok, h2 = _new(
+            ld,
+            _rf(
+                "catch",
+                _rf("engine_post", _H, _rs("x")),
+                _rf("error", _X, _rv(3)),
+                _rs("true")
+            )
+        )
         @test ok
         ok, a = _next(ld, h2)
         @test ok
-        @test _flat(lk_answer(ld, a)) == ["permission_error", "post_to", "engine", "<other>"]
+        @test _flat(lk_answer(ld, a)) ==
+            ["permission_error", "post_to", "engine", "<other>"]
         th2 = _th(gd, ld, h2)
         @test th2.interactor_package === nothing                        # nothing was recorded
         @test !islocked(th2.interactor_mutex)
         # engine_post/3 inside the engine: permission_error(resume, engine, E) (interactor_post_answer takes the lock first)
-        ok, h3 = _new(ld, _rf("catch", _rf("engine_post", _H, _rs("x"), _rv(2)), _rf("error", _X, _rv(3)), _rs("true")))
+        ok, h3 = _new(
+            ld,
+            _rf(
+                "catch",
+                _rf("engine_post", _H, _rs("x"), _rv(2)),
+                _rf("error", _X, _rv(3)),
+                _rs("true")
+            )
+        )
         @test ok
         ok, a = _next(ld, h3)
         @test ok
@@ -380,7 +416,8 @@ end
         ok, a = _next(ld, ho)
         @test ok && _canon(ld, a) == "inner"
         @test _th(gd, ld, hb).flags & LK.TH_INTERACTOR_NOMORE != 0
-        @test !islocked(_th(gd, ld, hb).interactor_mutex) && !islocked(_th(gd, ld, ho).interactor_mutex)
+        @test !islocked(_th(gd, ld, hb).interactor_mutex) &&
+            !islocked(_th(gd, ld, ho).interactor_mutex)
         @test LK.GLOBAL_LD() === ld
     end
 end
@@ -396,12 +433,14 @@ end
         ok, _ = _new(ld, _between(), _alias_opts("eng"))
         @test !ok
         LK.PL_clear_exception(ld)
-        @test _stat(ld, :engines_created) == 3 && _stat(ld, :engines) == 2 && ts.engines_finished == 1
+        @test _stat(ld, :engines_created) == 3 && _stat(ld, :engines) == 2 &&
+            ts.engines_finished == 1
         # engine_destroy/1: engines - 1, created as it was
         @test _call(ld, _EDESTROY, h1)[1]
         @test _stat(ld, :engines_created) == 3 && _stat(ld, :engines) == 1
         # an engine that gives its last answer is finished: engines - 1
         @test _next(ld, h2)[1]
-        @test _stat(ld, :engines_created) == 3 && _stat(ld, :engines) == 0 && ts.engines_finished == 3
+        @test _stat(ld, :engines_created) == 3 && _stat(ld, :engines) == 0 &&
+            ts.engines_finished == 3
     end
 end

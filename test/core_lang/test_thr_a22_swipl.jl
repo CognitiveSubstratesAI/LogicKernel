@@ -224,7 +224,9 @@ end
     @test lk_eq(a, _sym(Symbol("get_message: 3, unified: 2, skipped: 1\n")))
     LK.msg_statistics(ld, 0, 0, 0)
     @test length(ld.messages) == before + 2
-    @test lk_eq(ld.messages[end][2], _sym(Symbol("get_message: 0, unified: 0, skipped: 0\n")))
+    @test lk_eq(
+        ld.messages[end][2], _sym(Symbol("get_message: 0, unified: 0, skipped: 0\n"))
+    )
     LK.msg_statistics(ld, 9223372036854775807, 10, 456)
     @test length(ld.messages) == before + 3
     @test lk_eq(
@@ -233,7 +235,9 @@ end
     )
     # an unsigned counter is printed in decimal
     LK.msg_statistics(ld, UInt64(7), UInt64(8), UInt64(9))
-    @test lk_eq(ld.messages[end][2], _sym(Symbol("get_message: 7, unified: 8, skipped: 9\n")))
+    @test lk_eq(
+        ld.messages[end][2], _sym(Symbol("get_message: 7, unified: 8, skipped: 9\n"))
+    )
     # the earlier messages stay
     @test lk_eq(
         ld.messages[before + 1][2], _sym(Symbol("get_message: 3, unified: 2, skipped: 1\n"))

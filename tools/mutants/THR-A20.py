@@ -32,7 +32,7 @@ MUTANTS = [
     dict(id="A20-M4 markAtomsMessageQueue: only the head is visited (KILL r01)", file=TH, targets=TARGETS,
          old="        msg = msg.next\n    end\n    return nothing\nend\n\n# ORIGINAL: the `mark` of the functions above", new="        msg = nothing\n    end\n    return nothing\nend\n\n# ORIGINAL: the `mark` of the functions above"),
     dict(id="A20-M5 _mark_record_nothing: the default mark raises (KILL r01)", file=TH, targets=TARGETS,
-         old="_mark_record_nothing(::Any)::Nothing = nothing", new='_mark_record_nothing(::Any)::Nothing = error("marked")'),
+         old="_mark_record_nothing(_)::Nothing = nothing", new='_mark_record_nothing(_)::Nothing = error("marked")'),
     # ---- markAtomsThreadMessageQueue (r02) ----
     dict(id="A20-M6 markAtomsThreadMessageQueue: a thread with no queue is walked (KILL r02)", file=TH, targets=TARGETS,
          old="    q === nothing && return nothing\n    lock((q::message_queue{T}).gc_mutex)", new="    q === nothing && nothing\n    lock((q::message_queue{T}).gc_mutex)"),

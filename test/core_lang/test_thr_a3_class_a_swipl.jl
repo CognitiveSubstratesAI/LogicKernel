@@ -501,7 +501,8 @@ end
     @test length(res) == 1 && lk_eq(res[1][2], _c(:engine, _FALSE))
     @test isempty(_all(ld, _TP, _a(:main), _c(:class, _v())))         # swipl: class(console); the main thread has no class here
     res = _all(ld, _TP, _a(:main), _c(:size, _v()))                   # swipl: size(N); the kernel's own count of the running thread
-    @test length(res) == 1 && _pn(res[1]) == "size" && LK.kind(LK.child(res[1][2], 2)) === LK.GND
+    @test length(res) == 1 && _pn(res[1]) == "size" &&
+        LK.kind(LK.child(res[1][2], 2)) === LK.GND
     @test isempty(_all(ld, _TP, _i(4), _c(:size, _v())))
     @test LK.PL_exception(ld, 0) == 0
     # the exited thread 4, by number: its status carries the exit value, it has no alias
@@ -518,9 +519,17 @@ end
     gd, ld, main, i2, i3, i4 = _threads_db()
     # the record, the local data, the three stacks and their spares (the main thread's data is `ld`, the caller's own); the spares are
     # set apart so that each term of the sum is told from the others
-    want(l) = sizeof(LK.PL_thread_info{_P}) + sizeof(LK.PL_local_data{_P}) + 8 * length(l.gstack) + 8 * l.lMax + 8 * length(l.trail) +
+    want(l) =
+        sizeof(LK.PL_thread_info{_P}) + sizeof(LK.PL_local_data{_P}) +
+        8 * length(l.gstack) + 8 * l.lMax + 8 * length(l.trail) +
         8 * l.global_spare + 8 * l.local_spare + 8 * l.trail_spare +
-        (LK._thread_queue(l) === nothing ? 0 : LK.sizeof_message_queue(LK._thread_queue(l))) + LK.sizeof_local_definitions(l)
+        (
+            if LK._thread_queue(l) === nothing
+                0
+            else
+                LK.sizeof_message_queue(LK._thread_queue(l))
+            end
+        ) + LK.sizeof_local_definitions(l)
     @test LK.sizeof_local_definitions(ld) == 0                          # no thread-local predicate localised
     eld = i2.thread_data
     eld.global_spare, eld.local_spare, eld.trail_spare = 5, 7, 11

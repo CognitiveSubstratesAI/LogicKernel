@@ -857,7 +857,9 @@ function PL_thread_at_exit(
     gd::PL_global_data{T}, ld::PL_local_data{T}, func, closure, is_global::Bool
 )::Bool where {T}
     loc = event_location{T}(is_global ? PLEV_THREAD_EXIT : PLEV_THIS_THREAD_EXIT, nothing)
-    return register_event_function(gd, ld, loc, nothing, false, func, closure, 0, EV_CALLBACK_VOID)
+    return register_event_function(
+        gd, ld, loc, nothing, false, func, closure, 0, EV_CALLBACK_VOID
+    )
 end
 
 # PORT: pl-thread.c PL_thread_destroy_engine
@@ -5130,7 +5132,8 @@ function pl_engine_fetch1_va(
         th = symbol_thread_handle(gd, a)::thread_handle{T}      # symbol_thread_handle(info->symbol)
         if th.interactor_package !== nothing        # if ( th->interactor.package )
             tmp = PL_new_term_ref(ld)
-            rc = tmp != 0 && PL_recorded(ld, th.interactor_package::record{T}, tmp) &&
+            rc =
+                tmp != 0 && PL_recorded(ld, th.interactor_package::record{T}, tmp) &&
                 PL_unify(ld, A1, tmp)
             PL_erase(th.interactor_package::record{T})
             th.interactor_package = nothing         # th->interactor.package = 0
@@ -5139,13 +5142,17 @@ function pl_engine_fetch1_va(
     end
 
     exv = PL_new_term_refs(ld, 2)
-    return (
+    return if (
         exv != 0 && PL_unify_atom(ld, exv, mk_sym(T, :delivery)) &&
         _unify_handle_id(ld, exv + 1, info) &&
         PL_existence_error3(
             ld, mk_sym(T, :term), exv, exv + 1, "engine_fetch", 1, "Use engine_post/2,3"
         )
-    ) ? FTRUE : FFALSE
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: pl-thread.c attachConsole
