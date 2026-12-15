@@ -948,6 +948,7 @@ function _manifest_index(T)
         (LK.thread_tid_property, Tuple{LD, LK.PL_thread_info{T}, Int}, false),
         (LK.sizeof_thread, Tuple{LD, LK.PL_thread_info{T}}, false),
         (LK.thread_size_property, Tuple{LD, LK.PL_thread_info{T}, Int}, false),
+        (LK.sizeof_local_definitions, Tuple{LD}, false),
         (LK._thread_prop_call, Tuple{LD, Int, LK.PL_thread_info{T}, Int}, false),
         (LK._thread_get_prop_def, Tuple{LD, Int}, false),
         (LK.advance_state, Tuple{LK.thread_state{T}, Int, Int, Int, Int}, false),
@@ -1234,6 +1235,7 @@ function _manifest_index(T)
         (LK._mprop_call, Tuple{LD, Int, LK.pl_mutex{T}, Int}, false),
         (LK._next_mutex, Tuple{LK.thread_state{T}, Int}, false),
         (LK.advance_mstate, Tuple{LK.thread_state{T}, Int, Int, Int, Int}, false),
+        (LK.free_mstate, Tuple{Int}, false),
         (LK.pl_mutex_property2_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
         # THR-T14 — per-thread definitions (src/pl-thread.jl, src/pl-wam.jl, src/pl-proc.jl)
         (LK.new_ldef_vector, Tuple{Type{T}}, false),

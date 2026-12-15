@@ -4875,7 +4875,7 @@ function _lock_interactor!(
     return true
 end
 
-# PORT: pl-thread.c $engine_create as pl_engine_create3_va
+# PORT: pl-thread.c engine_create as pl_engine_create3_va
 # (PRED_IMPL("$engine_create", 3, engine_create, 0), pl-thread.c:4097-4170 at the pin)
 # DIVERGES: see the block. `stack_limit` is in bytes: the record keeps it so (`attrs.stack_limit`), the engine's local data in positions (words),
 # `min(bytes ÷ 8, typemax(Int) >> 8)` as `initPrologStacks!` keeps the limit; with none the engine takes the creator's `stacks_limit`. The
