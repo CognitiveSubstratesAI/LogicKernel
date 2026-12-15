@@ -2784,7 +2784,8 @@ end
 
 # PORT: pl-stream.c Scontrol_pipe
 # DIVERGES: `arg` is a reference to what upstream's `int *` receives, a reference for every action; the descriptor is
-# the Julia IO's (`fd`), an in-memory buffer or a closed IO has none (-1).
+# the Julia IO's (`fd`); an in-memory buffer or a closed IO has none: the answer is -1 and `arg` is not written, where
+# upstream's `fileno(fp)` of a stream without a descriptor stores -1 and answers 0 (`S__fileno` reads -1 either way).
 "A pipe's `control` function: 0, or -1 for an action it does not know (pl-stream.c)."
 function Scontrol_pipe(h::Sjulia_io, action::Int, arg::Base.RefValue{Int64})::Int
     if action == SIO_GETFILENO
