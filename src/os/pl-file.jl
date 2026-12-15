@@ -3,6 +3,7 @@
 # UPSTREAM: swipl-devel src/pl-global.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-stream.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/os/SWI-Stream.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-privitf.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-prologflag.c @ 18168e629eab
 # CLASS: code
@@ -974,10 +975,10 @@ end
 # `<stream>(0x…)` or `<stream>(0x…,0x…)`, the numbers in the table as the `%p`s.
 "The text `<stream>(0x…)` of the stream blob `ref`."
 function _stream_ref_text(ref::stream_ref)::String
-    hex(n::Int) = "0x" * string(n; base=16)
     ref.read != 0 && ref.write != 0 &&
-        return "<stream>(" * hex(ref.read) * "," * hex(ref.write) * ")"
-    return "<stream>(" * hex(ref.read != 0 ? ref.read : ref.write) * ")"
+        return "<stream>(0x" * string(ref.read; base=16) * ",0x" *
+               string(ref.write; base=16) * ")"
+    return "<stream>(0x" * string(ref.read != 0 ? ref.read : ref.write; base=16) * ")"
 end
 
 # PORT: pl-file.c gc_close_stream
