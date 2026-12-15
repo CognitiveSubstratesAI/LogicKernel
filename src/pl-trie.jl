@@ -1721,7 +1721,9 @@ end
 # upstream's trie pointer is the trie's number in `gd.tries` (`tr.serial`), printed in hex with `0x` as `%p` does; the database is an
 # argument; `aref` is the blob atom WORD; `flags` is unused, as upstream. `Sfprintf` is the port of pl-stream.c's (LEFTROWS14).
 "Write the trie blob `aref` as `<trie>(0x...)` to `s` (pl-trie.c `write_trie_ref`); true."
-function write_trie_ref(gd::PL_global_data{T}, s::IOSTREAM, aref::word, flags::Int)::Bool where {T}
+function write_trie_ref(
+    gd::PL_global_data{T}, s::IOSTREAM, aref::word, flags::Int
+)::Bool where {T}
     tr = trie_of_word(gd, aref)::trie{T}                        # PL_blob_data(aref, NULL, NULL)
     Sfprintf(s, "<trie>(%p)", tr.serial)
     return true
