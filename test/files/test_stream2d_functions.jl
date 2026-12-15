@@ -80,6 +80,11 @@ end
     @test arg[] == -1
 end
 
+# the closure of a stream's close hook is a caller's struct (`IOSTREAM.closure` holds an `AbstractCloseClosure`)
+struct _S2dClosure <: LK.AbstractCloseClosure
+    name::String
+end
+
 @testset "Sclosehook, run_close_hooks (pl-stream.c:4617-4640): both called, newest first, the stream still open" begin
     seen = Tuple{Symbol, Int}[]
     h1 = s -> push!(seen, (:first, s.magic))
@@ -110,10 +115,10 @@ end
     try
         LK.Sclosehook(reg)
         t = _s2d_buf()
-        t.close_hook = own
-        t.closure = "the closure"
+        t.close_hook = Ref{Function}(own)
+        t.closure = Ref{LK.AbstractCloseClosure}(_S2dClosure("the closure"))
         @test LK.Sclose(t) == 0
-        @test calls == Any["the closure"]
+        @test calls == Any[_S2dClosure("the closure")]
         @test order == [:own, :registered]
         @test t.close_hook === nothing
     finally
@@ -125,8 +130,8 @@ end
     # run_close_hooks by itself: the hooks run, the stream is not closed
     u = _s2d_buf()
     n = Ref(0)
-    u.close_hook = _ -> (n[] += 1)
-    @test LK.run_close_hooks(u) === nothing
+    u.close_hook = Ref{Function}(_ -> (n[] += 1))
+    @test LK.run_close_hooks(u) === nothing          # a NULL closure (`nothing`) is what the hook gets
     @test n[] == 1
     @test u.close_hook === nothing
     @test u.magic == LK.SIO_MAGIC
