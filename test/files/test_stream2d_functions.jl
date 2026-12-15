@@ -64,7 +64,7 @@ end
             @test arg[] == 5
             arg = Ref(Int64(-1))
             @test LK.Scontrol_file(h, LK.SIO_GETFILENO, arg) == 0   # `*p = fd`
-            @test arg[] == Int64(Base.fd(file).fd)
+            @test arg[] == Int64(Base.cconvert(Cint, Base.fd(file)))
             @test arg[] > 2
         end
     end
