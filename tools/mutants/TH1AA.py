@@ -15,45 +15,34 @@ TARGETS = [
     "test/core_lang/test_pr1_swipl.jl",
 ]
 V = "src/pl-proc.jl"
+# TH1AA-M1 .. M10 RE-FIT (MREF-S02, tip of the S02 stack): the kernel's setThreadLocalDefinition! is the O_ENGINES body since THR-T15 (pl-proc.c
+# 3797-3828: refuse a predicate with clauses, `new_ldef_vector`, flags `P_DYNAMIC|P_TRANSACT|P_VOLATILE|P_THREAD_LOCAL`, local --> static refused),
+# the `#else` body the ten rows mutated (`setDynamicDefinition!(def, val)`, set or clear `P_VOLATILE|P_THREAD_LOCAL`) is gone. 10 rows before =
+# 4 applied (M1, M2, M3, M10: re-aimed by behaviour on the new body, the same fault each) + 6 VOID (removed from MUTANTS, listed here):
+#   M4  false does not clear P_THREAD_LOCAL      VOID: false never clears a flag now (a thread-local predicate is not made static)
+#   M5  false does not clear P_VOLATILE          VOID: the same
+#   M6  false leaves the predicate dynamic       VOID: no `setDynamicDefinition!(def, val)` call; false is refused or a no-op
+#   M7  the refusal of a predicate with clauses is back   VOID: that refusal IS the code now (the row's `new` text equals it)
+#   M8  the early return for false is back       VOID: the early return exists (`(!val && ... == 0)` returns true)
+#   M9  the refusal of thread-local to static is back     VOID: that refusal IS the code now
+# The successors of the removed faults on the O_ENGINES body (refusal of clauses, the early returns, local --> static, P_VOLATILE) are rows
+# E1-E7 of wip/thr-tl1-s02's own TH1AA.py (E1-E4, E6, E7 anchor on this tree too; E5 needs that branch's S_THREAD_LOCAL source).
+# The new M3 and its E4 are one fault (P_VOLATILE dropped): whichever list lands second may drop it.
 MUTANTS = [
     dict(id="TH1AA-M1 thread_local does not make the predicate dynamic (KILL tl03 (the `dynamic` property), the white-box testset; assertz would still create it)",
          file=V, targets=TARGETS,
-         old="    setDynamicDefinition!(def, val)\n    if val\n",
-         new="    if val\n"),
+         old="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL\n",
+         new="        def.flags |= P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL\n"),
     dict(id="TH1AA-M2 thread_local does not set P_THREAD_LOCAL (KILL tl02, the white-box testset, test_pr1 rd7, test_load's redefine row)",
          file=V, targets=TARGETS,
-         old="        def.flags |= P_VOLATILE | P_THREAD_LOCAL\n",
-         new="        def.flags |= P_VOLATILE\n"),
+         old="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL\n",
+         new="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE\n"),
     dict(id="TH1AA-M3 thread_local does not set P_VOLATILE (KILL tl04, the white-box testset)",
          file=V, targets=TARGETS,
-         old="        def.flags |= P_VOLATILE | P_THREAD_LOCAL\n",
-         new="        def.flags |= P_THREAD_LOCAL\n"),
-    dict(id="TH1AA-M4 thread_local false does not clear P_THREAD_LOCAL (KILL tl16, the white-box testset, nth t06 t17)",
-         file=V, targets=TARGETS,
-         old="        def.flags &= ~(P_VOLATILE | P_THREAD_LOCAL)\n",
-         new="        def.flags &= ~P_VOLATILE\n"),
-    dict(id="TH1AA-M5 thread_local false does not clear P_VOLATILE (KILL the white-box testset)",
-         file=V, targets=TARGETS,
-         old="        def.flags &= ~(P_VOLATILE | P_THREAD_LOCAL)\n",
-         new="        def.flags &= ~P_THREAD_LOCAL\n"),
-    dict(id="TH1AA-M6 thread_local false leaves the predicate dynamic: setDynamicDefinition! always gets true (KILL tl17 tl18, the white-box testset)",
-         file=V, targets=TARGETS,
-         old="    setDynamicDefinition!(def, val)\n",
-         new="    setDynamicDefinition!(def, true)\n"),
-    dict(id="TH1AA-M7 the O_ENGINES refusal is back: a predicate with clauses is not accepted (KILL tl13 tl14 tl15, nth t02 t03 t09, the white-box testset)",
-         file=V, targets=TARGETS,
-         old="    setDynamicDefinition!(def, val)\n    if val\n",
-         new="    val && def.impl_clauses.first_clause !== nothing &&\n        return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, \"\")\n    setDynamicDefinition!(def, val)\n    if val\n"),
-    dict(id="TH1AA-M8 the O_ENGINES early return is back for a predicate that is not thread-local: false is a no-op (KILL tl17, tl18)",
-         file=V, targets=TARGETS,
-         old="    setDynamicDefinition!(def, val)\n    if val\n",
-         new="    !val && (def.flags & P_THREAD_LOCAL) == 0 && return true\n    setDynamicDefinition!(def, val)\n    if val\n"),
-    dict(id="TH1AA-M9 the O_ENGINES refusal of thread-local to static is back (KILL tl16 tl19, nth t06 t17, the white-box testset)",
-         file=V, targets=TARGETS,
-         old="    setDynamicDefinition!(def, val)\n    if val\n",
-         new="    !val && (def.flags & P_THREAD_LOCAL) != 0 &&\n        return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, \"predicate is thread-local\")\n    setDynamicDefinition!(def, val)\n    if val\n"),
+         old="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL\n",
+         new="        def.flags |= P_DYNAMIC | P_TRANSACT | P_THREAD_LOCAL\n"),
     dict(id="TH1AA-M10 setThreadLocalDefinition! answers false (KILL tl01 and every row that declares a thread-local predicate, nth t01)",
          file=V, targets=TARGETS,
-         old="        def.flags &= ~(P_VOLATILE | P_THREAD_LOCAL)\n    end\n    return true\n",
-         new="        def.flags &= ~(P_VOLATILE | P_THREAD_LOCAL)\n    end\n    return false\n"),
+         old="        freeCodesDefinition!(_query_gd(ld), def, true)  # def->codes = SUPERVISOR(thread_local): reset to S_VIRGIN\n        return true\n",
+         new="        freeCodesDefinition!(_query_gd(ld), def, true)  # def->codes = SUPERVISOR(thread_local): reset to S_VIRGIN\n        return false\n"),
 ]
