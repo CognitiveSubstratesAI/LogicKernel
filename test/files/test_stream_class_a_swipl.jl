@@ -13,7 +13,8 @@
 using Test, LogicKernel
 const LK = LogicKernel
 
-# TERM TYPES PER CHUNK: ALL — src/os/pl-stream.jl, src/os/pl-file.jl
+# TERM TYPES PER CHUNK: ALL — the standard-stream rows run on an engine whose local data holds `IO_streams`: src/pl-global.jl
+# (the stream layer under test is os/pl-stream.jl and os/pl-file.jl; the gate's extractor, test/term_scope.jl, names top-level sources only)
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "..", "core_lang", "rules_common.jl"))
 
