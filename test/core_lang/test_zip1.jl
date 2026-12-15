@@ -73,7 +73,7 @@ end
 @testset "map_file (pl-zip.c:1207-1301), real files: the bytes, the size, the closed descriptor, the region" begin
     # UNVERIFIED on the kernel: gate decides
     mktempdir() do d
-        for n in (300, Sys.pagesize(), Sys.pagesize() + 1)         # a size that is no page, one page, one page and a byte
+        for n in (300, Sys.PAGESIZE, Sys.PAGESIZE + 1)       # a size that is no page, one page, one page and a byte
             path = joinpath(d, "f$n.zip")
             data = UInt8[UInt8((i * 7 + 3) % 256) for i in 1:n]
             write(path, data)
