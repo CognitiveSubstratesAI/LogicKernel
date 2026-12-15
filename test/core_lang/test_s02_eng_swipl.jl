@@ -198,6 +198,7 @@ end
         ok, a = _next(ld, h)
         @test ok && _canon(ld, a) == "1"
         @test th.interactor_query != 0 && th.info !== nothing && ts.engines_finished == 0
+        @test th.interactor_thread === nothing                        # th->interactor.thread = NULL_ATOM at the end of the call
         @test LK.GLOBAL_LD() === ld && !islocked(th.interactor_mutex)
         ok, a = _next(ld, h)
         @test ok && _canon(ld, a) == "2" && th.interactor_query != 0
@@ -294,6 +295,8 @@ end
         ok, _ = _next(ld, h3)
         @test !ok
         @test _msg(ld) == "Use engine_post/2,3"
+        # the third argument is the engine's handle (unify_thread_id(exv+1, info)): its blob, not an unbound variable
+        @test LK.is_blob(LK.child(LK.child(lk_answer(ld, LK.PL_exception(ld, 0)), 2), 4))
         @test _formal(ld) == ["existence_error", "term", "delivery", "<other>"]
         # engine_fetch/1 in the main thread (no engine): the same error
         ok, _ = _call(ld, _FETCH, _rv(5))
