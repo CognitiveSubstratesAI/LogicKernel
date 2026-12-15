@@ -45,3 +45,41 @@ added by hand `[[deps.Libdl]]` and `[[deps.Zlib_jll]]` (1.3.2+0, as lk-int2's). 
    /tmp/claude-1000/s/999818198650/scratchpad/s13-check/files.sh's list; run it with `systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 -p TasksMax=512 <script>` in the background).
 2. test_zlib_ccall.jl (S13-changed, formatted) and test_clause_ref_swipl.jl per-file, test_package.jl if it is a file run; test_type_discipline.jl; `warm.sh static` for the JET rows (old counts unknown: read the run);
    pkgtest_way one file at a time; check again (S05 failures stay).
+
+# S13-CHECK2 (third agent) — state at the context limit
+
+Logs: ~/backups/lk-reports/s13check2_*.log. Warm daemon (unit logickernel-warm-98226ed0) untouched.
+
+## Fixes (sha: what)
+- 6b15d1885 test_minizip.jl: the three open rows (417, 418, 1602) were WRONG, the port was right. unzip.h:77 `#define UNZ_EOF (0)` = UNZ_OK, so
+  unz64local_getShort/getLong answer OK for a short read from a source without an error (zerror_mem answers 0): a record cut off after its signature opens
+  (every missing field 0; a bare 4-byte signature is still not found by the scan), and unzSetOffset64 past the end reads magic 0 after the clamped seek and
+  answers UNZ_BADZIPFILE (-103), not UNZ_ERRNO. Probed on the warm endpoint (getLong/getShort returned (0,0) on the short read). test_minizip.jl 957/957.
+- 0359fe6ae test_minizip_zip.jl (first run of the file ever: 765 pass, 5 fail, 1 error): `sum(())` of an empty tuple (init=0), and `_lhp` defaulted the date to the
+  arbitrary _DOS while entries opened without zip_fileinfo have dosDate 0 (zip.c 1088-1090): `_lhp(...; dos=0)`. 771/771.
+
+## Stage verdicts
+- test_minizip.jl GREEN 957 (s13check2_minizip.log). test_minizip_zip.jl GREEN 771 (s13check2_test_minizip_zip2.log). test_zlib_ccall.jl GREEN 606
+  (s13check2_test_zlib_ccall.log). test_clause_ref_swipl.jl GREEN 747 = 249 x 3 types, 9m57s (the 36 "Warning" lines are swipl's own singleton-variable
+  notes of the driver program, no SKIP). Those files use no term type except clause_ref: warm.sh file ran one pass for them.
+- test_type_discipline.jl RED, 52 pass 5 fail (s13check2_type_discipline.log). S13-owned items, OPEN:
+  1. `Any` scan (no Any beyond the allowlist, ANY_ALLOWED must stay empty): src/pl-zip.jl:153 `mapped_file::Any`; src/minizip/unzip.jl:500 and :937 and
+     src/minizip/zip.jl:457 `(::Nothing, ::Any...)` NULL-handle methods (fix: write the typed signature of each; the callers' argument types are in the C
+     prototypes / `_newfile` in test_minizip_zip.jl). (S05-owned also in the list: os/pl-stream.jl:308, :396, :1382.)
+  2. abstract struct fields (ABSTRACT_FIELD_ALLOWED holds exactly 2 cycle entries): zipper.writer::Union{Nothing,zip64_internal}, zipper.reader::Union{Nothing,unz64_s},
+     zipper.mapped_file::Any, and the parametric structs ZFilefunc64_32, ZStreamSource, file_in_zip64_read_info_s, unz64_s, zip64_internal ("cannot instantiate
+     its parameters with Int64"). DESIGN QUESTION: (a) make `zipper` concrete: the writer/reader are only ever opened over pl-zip's own sources (ZStreamSource / ZMemSource /
+     ZFileSource), so field types `Union{Nothing, zip64_internal{IOSTREAM,ZStreamSource}}` etc. and parametrisable by a type the checker can instantiate; (b) add the
+     fields to ABSTRACT_FIELD_ALLOWED with the cycle reason (needs the user's word: the list is "the only loosening", D-0433 style). Recommendation (a) for reader/writer/
+     mapped_file; the checker's instantiation with Int64 fails for H,S parameters: decide whether the parameters get a bound it can instantiate or the checker learns
+     `S <: ZipSource{H}`.
+  3. unchecked-access allowlist (_TD_UNCHECKED_ALLOWED in the test, each entry a reason > 20 chars) lacks S13's rows: minizip/unzip.jl unsafe_load 1, unsafe_store! 9;
+     minizip/zip.jl unsafe_load 2, unsafe_store! 10; pl-zip.jl ccall 4; pl-zlib.jl ccall 11, unsafe_load 12, unsafe_store! 4, unsafe_string 2 (counts measured by
+     /tmp/claude-1000/s/999818198650/scratchpad/s13-check2/p4.jl on the warm endpoint). Each row needs the reason read from its site (z_stream field accessors etc.).
+  S05-owned in the same test: os/pl-ctype-pred.jl ccall 2 and os/pl-file.jl ccall 2 missing rows, IOSTREAM.close_hook / closure abstract fields.
+- Stage 4 (static / JET rows), stage 6 (check): NOT RUN (context). Stage 5: pkgtest_way started in the background (script scratchpad s13-check2/pkg.sh, summary
+  ~/backups/lk-reports/s13check2_pkgtest_summary.txt, per-file s13check2_pkgtest_<name>.log); see the hand-back report for the verdicts if they finished.
+
+## Next agent
+1. test_type_discipline.jl items 1-3 above (design answer for 2 first), rerun it.  2. `tools/warm.sh static` and the JET_DISPATCH rows (static_analysis_manifest.jl ~7750-7810).
+3. `tools/warm.sh fmt` then `tools/warm.sh check`; list S05-owned failures only.  4. pkgtest_way verdicts for any file that was not run.
