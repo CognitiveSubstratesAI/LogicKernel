@@ -83,3 +83,8 @@ Logs: ~/backups/lk-reports/s13check2_*.log. Warm daemon (unit logickernel-warm-9
 ## Next agent
 1. test_type_discipline.jl items 1-3 above (design answer for 2 first), rerun it.  2. `tools/warm.sh static` and the JET_DISPATCH rows (static_analysis_manifest.jl ~7750-7810).
 3. `tools/warm.sh fmt` then `tools/warm.sh check`; list S05-owned failures only.  4. pkgtest_way verdicts for any file that was not run.
+
+## Stage 5 result (pkgtest_way, one at a time, all passed the way Pkg.test runs it, peaks 426-506 MiB, no oom_kill)
+test_minizip, test_minizip_zip, test_zip1, test_zip2_ioapi, test_zipb_blob, test_zlib_ccall: all GREEN
+(logs ~/backups/lk-reports/s13check2_pkgtest_<name>.log, summary s13check2_pkgtest_summary.txt). Note: they ran at 0359fe6ae's tree; they must be rerun
+only for a test file changed afterwards. Stages 4 and 6 and test_type_discipline.jl remain for the next agent.
