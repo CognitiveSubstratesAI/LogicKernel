@@ -258,7 +258,7 @@ end
             arg = Ref(Int64(-1))
             @test LK.Scontrol_pipe(hf, LK.SIO_GETFILENO, arg) == 0
             @test arg[] > 2                             # a descriptor above stdin, stdout and stderr
-            @test arg[] == Int64(Base.fd(file).fd)
+            @test arg[] == Int64(Base.cconvert(Cint, Base.fd(file)))
         end
     end
     hb = LK.Sjulia_io(IOBuffer("x"), false)
