@@ -88,3 +88,47 @@ Logs: ~/backups/lk-reports/s13check2_*.log. Warm daemon (unit logickernel-warm-9
 test_minizip, test_minizip_zip, test_zip1, test_zip2_ioapi, test_zipb_blob, test_zlib_ccall: all GREEN
 (logs ~/backups/lk-reports/s13check2_pkgtest_<name>.log, summary s13check2_pkgtest_summary.txt). Note: they ran at 0359fe6ae's tree; they must be rerun
 only for a test file changed afterwards. Stages 4 and 6 and test_type_discipline.jl remain for the next agent.
+
+# S13-CHECK3 (fourth agent) - state at the context limit (150k hook)
+
+Logs ~/backups/lk-reports/s13check3_*.log. Commits on wip/s13-zip-on-s05: 54bb4e4bc (type discipline fixes), 626772767 (ZFilefunc64_32(src) outer
+constructor + test_zip1 writer over a ZFileSource file). The one-line removal of a stale manifest row (below) is committed with this handoff.
+
+## Task 1: test_type_discipline.jl (log s13check3_type_discipline.log): ALL S13 ITEMS GREEN
+- Any scan: the three `(::Nothing, ::Any...)` methods (unzip.jl unz64local_GetCurrentFileInfoInternal, unzOpenCurrentFile3; zip.jl zipOpenNewFileInZip4_64) now
+  carry the typed signatures of the real methods; pl-zip.jl `mapped_file::Any` is `Union{Nothing, mapped_file}` (the `mapped_file` struct moved above `zipper`).
+  ANY_ALLOWED stays empty.
+- Abstract fields, option 1 DONE, nothing added to ABSTRACT_FIELD_ALLOWED: `zipper{LD}` (LD = local-data type of the stream source; `zipper()` and the
+  3-arg constructor make `zipper{Nothing}`), writer/reader are the Union of the three sources of pl-zip.c (`zip64_internal{IOSTREAM,ZFileSource}`,
+  `{IOSTREAM,ZStreamSource{LD}}`, `{ZMemStream,ZMemSource}`; same for `unz64_s`), `ZipEntry{LD}` holds `zipper{LD}`. The bounds `S <: ZipSource{H}` and
+  `LD <: PL_local_data` are dropped (the checker instantiates every parameter with Int64, a bound cannot hold; no other struct in the tree has one);
+  `ZFilefunc64_32(src)` has an outer constructor that infers H from `S <: ZipSource{H}`. CONSEQUENCE: a zipper cannot hold a reader/writer over a test-defined
+  source: test_zip1.jl's writer now goes over a ZFileSource temp file (ZMemSource cannot write).
+- Unchecked-access rows added (counts re-measured by hand against the checker's names: unzip.jl load 1/store 9, zip.jl load 2/store 10, pl-zip.jl ccall 4,
+  pl-zlib.jl ccall 11/load 12/store 4/string 2; the test no longer lists them as missing).
+- Remaining RED (52 pass, 5 fail, all S05-owned): Any at os/pl-stream.jl:308, :396, :1382; abstract IOSTREAM.close_hook, IOSTREAM.closure (and the
+  `length(found) == 2` / key-list asserts that follow from them); unchecked ccall rows os/pl-ctype-pred.jl 2 and os/pl-file.jl 2 missing.
+
+## Task 2: per-file runs after the struct edits (three term types where the file is term-generic), no SKIP/Warning lines
+test_zip1 447 (149x3), test_zip1_swipl, test_zip2_ioapi 432 (144x3), test_zipb_blob, test_zlib_ccall: green; test_minizip 957, test_minizip_zip 771: green.
+Logs s13check3_file_<name>.log (first round, before the constructor fix: 12/35/29 MethodErrors for ZFilefunc64_32(::Source)) and s13check3b_file_<name>.log (green).
+Files.txt: s13check3_files.txt, s13check3_files2.txt.
+
+## Task 3: warm.sh static: NOT MEASURED YET, JET rows UNCHANGED (JET_DISPATCH_FAMILY old: S_read 2, S_write 1, S_close 1, S_read_wrapped 1, S_close_wrapped 1,
+S_seek64 0, Swrite_stderr 0, Sread_filter 1, Swrite_filter 1, Sclose_filter 1, S_control 1)
+- Run 1: the manifest load failed: test/static_analysis_manifest.jl:4374 `LK._atom_to_unicode_atoms` is a STALE S05 row (the function was renamed to
+  `atom_to_unicode_atoms_ex`, which has its row at :3402). I removed that one row (committed with this handoff) so the manifest loads.
+- Run 2: the daemon was OOM-killed at the unit's 6 GB cap (it held ~3 GB from the test runs before the static run; journal: "killed by the OOM killer", seq=48).
+- Run 3: warm.sh static answered "not running" (OOM-killed daemon; `tools/warm.sh start` was needed and was run: pid 3382834, unit logickernel-warm-98226ed0).
+- Run 4 (fresh daemon, rss 0.5 GB at start): `warm.sh static` client TIMED OUT after 3600 s on seq=49; the daemon was still running it at rss 4.5 GB when I stopped
+  (it may finish: look at .warm/ in the worktree for the newest snippet output / summary_*.log, and `tools/warm.sh status`). The client log is
+  s13check3_static.log (3 lines). NEXT: if the daemon is idle, `tools/warm.sh static --summary` once more in a capped background (read .warm/summary_static.log), set
+  JET_DISPATCH_FAMILY / JET_DISPATCH_ALLOWED (test/static_analysis_manifest.jl ~7750-7810) from the printed `_sa_opt_reports` counts; report old and new. If memory is the
+  limit (rss near 6 GB), report that to the dispatcher: a second manifest-wide static run on one daemon needs a fresh daemon and no other run before it.
+
+## Tasks 4, 5: NOT RUN
+- fmt: `tools/warm.sh fmt` ran after the struct edits (pl-zip.jl reformatted, in 54bb4e4bc); it must run again for test_zip1.jl and the constructor (626772767 was
+  committed without a second fmt) - then `tools/warm.sh check`; the S05-owned list stays as in S13-CHECK2 (22 unformatted base files, test_stream_class_a_swipl term scopes,
+  Julia 1.13.5 pin WARN, the Any/abstract/ccall rows above).
+- tools/pkgtest_way.sh one file at a time for the test files changed after 0359fe6ae: test_zip1.jl only (changed in 626772767) - plus test_minizip/test_minizip_zip/test_zip2_ioapi
+  only if the src change (struct edits) is judged to touch them: they were green per-file; the earlier pkgtest runs predate the struct edits, so a rerun of all six is the safe choice.
