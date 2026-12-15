@@ -9,13 +9,13 @@
 # call (pl_ar_add, ar_minus, PL_unify_number) are mutated by the lists that own them, with test_arith_swipl.jl as target.
 TL = ["test/core_lang/test_arith_preds_swipl.jl"]
 TR = ["test/core_lang/test_arith_random_swipl.jl", "test/core_lang/test_arith_swipl.jl"]  # group 2: set_random/1, random_property/1, random/1, random_float/0
-TV2 = ['test/core_lang/test_arith_vmi_swipl.jl', 'test/core_lang/test_arith_wakeup_swipl.jl', 'test/core_lang/test_arith_roundopt_swipl.jl', 'test/compile/test_body_code_swipl.jl']  # the A_* run-loop arms: the white-box rows, the A_IS wakeup rows, the rounding-mode rows, and the clause-code rows (D-0238: every test that runs or reads the arms)
+TV2 = ['test/core_lang/test_arith_vmi_swipl.jl', 'test/core_lang/test_arith_wakeup_swipl.jl', 'test/core_lang/test_arith_roundopt_swipl.jl', 'test/compile/test_body_code_swipl.jl', 'test/core_lang/test_arith_compile_swipl.jl']  # the A_* run-loop arms: the white-box rows, the A_IS wakeup rows, the rounding-mode rows, and the clause-code rows (D-0238: every test that runs or reads the arms)
 TB = ["test/core_lang/test_arith_round_swipl.jl", "test/core_lang/test_arith_swipl.jl", "test/core_lang/test_prolog_flag_swipl.jl", "test/core_lang/test_arith_roundopt_swipl.jl"]  # group (b): directed rounding (+ the compiled-under-optimise rows, D-0238)
 TBF = TB + ["test/core_lang/test_set_flag_swipl.jl"]
 TC = ["test/core_lang/test_arith_curfn_swipl.jl"]  # group (c): current_arithmetic_function/1 (the only test that calls it)
 TD1 = TC  # group (d1): the function-index helpers: the white-box testset of the curfn test; (d2/d3) add the compile test below
 TRO = ['test/core_lang/test_arith_roundopt_swipl.jl', 'test/core_lang/test_arith_vmi_swipl.jl', 'test/core_lang/test_arith_wakeup_swipl.jl']  # the rounding mode of the A_* arms under optimise: the roundopt rows (+ the VMI and wakeup rows that run the same arms)
-TD3 = ["test/compile/test_body_code_swipl.jl", "test/core_lang/test_arith_vmi_swipl.jl", "test/compile/test_decompile.jl"]  # d3 (compileArith!/compileArithArgument!): the clause-code rows, the VMI rows, and the decompile test (D-0238)
+TD3 = ["test/compile/test_body_code_swipl.jl", "test/core_lang/test_arith_vmi_swipl.jl", "test/compile/test_decompile.jl", "test/core_lang/test_arith_compile_swipl.jl"]  # d3 (compileArith!/compileArithArgument!): the clause-code rows, the VMI rows, and the decompile test (D-0238)
 TCB = ["test/core_lang/test_cont_boot_swipl.jl"]  # AR1-D8/D9: the opcode-order testset and the code-table rows (it reads the pinned swipl-devel checkout)
 # TARGETS (below the list): the union of the own `targets` of the mutants of THIS list, as the one list AR1 had it before the split.
 A = "src/pl-arith.jl"
