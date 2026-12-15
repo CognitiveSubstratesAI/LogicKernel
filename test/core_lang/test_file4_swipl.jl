@@ -42,7 +42,8 @@ end
 const _F4_PL = joinpath(@__DIR__, "test_file4_swipl.pl")
 const _F4_OUT = joinpath(@__DIR__, "test_file4_swipl.out")
 
-_f4_names() = unique([String(m[1]) for m in eachmatch(r"^(t\d+)\(R\) :-"m, read(_F4_PL, String))])
+_f4_names() =
+    unique([String(m[1]) for m in eachmatch(r"^(t\d+)\(R\) :-"m, read(_F4_PL, String))])
 
 # run `f` in a fresh directory that holds the rows' input files
 function _f4_in_fixture_dir(f::Function)
@@ -301,7 +302,8 @@ end
     LK.Sgetcode(s)
     b = s.buffer
     LK.re_buffer(s, UInt8[0x58], 1, 1)
-    @test s.mem[b:(b + 9)] == UInt8[0x58, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x6a]
+    @test s.mem[b:(b + 9)] ==
+        UInt8[0x58, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x6a]
     @test (s.bufp, s.limitp) == (b, b + 1)
 end
 

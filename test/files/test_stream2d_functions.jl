@@ -12,7 +12,7 @@ using Test, LogicKernel
 const LK = LogicKernel
 
 "A buffer stream with room for `n` bytes (output)."
-_s2d_buf(n::Int = 8)::LK.IOSTREAM = LK.Sopen_buffer(zeros(UInt8, n), n)
+_s2d_buf(n::Int=8)::LK.IOSTREAM = LK.Sopen_buffer(zeros(UInt8, n), n)
 
 @testset "Sread_pipe (pl-stream.c:3995): what is there, at most `size`; 0 at the end; a closed IO is -1" begin
     buf = zeros(UInt8, 8)
@@ -172,7 +172,8 @@ end
         a = _s2d_buf()
         b = _s2d_buf()
         @test LK.Sclose(a) == LK.S__close(b, 0) == 0
-        @test (a.magic, a.flags, a.message, a.erased) == (b.magic, b.flags, b.message, b.erased)
+        @test (a.magic, a.flags, a.message, a.erased) ==
+            (b.magic, b.flags, b.message, b.erased)
         @test !a.erased && !b.erased                       # no reference held: erased stays false
         @test hooked[] == 3
         # a reference held: the stream is `erased` as it closes (`s->erased = true`)
@@ -192,7 +193,12 @@ end
     hooked = Ref(0)
     try
         LK.Sclosehook(s -> (hooked[] += 1))
-        for flags in (0, LK.SIO_CLOSE_TRYLOCK, LK.SIO_CLOSE_FORCE, LK.SIO_CLOSE_TRYLOCK | LK.SIO_CLOSE_FORCE)
+        for flags in (
+            0,
+            LK.SIO_CLOSE_TRYLOCK,
+            LK.SIO_CLOSE_FORCE,
+            LK.SIO_CLOSE_TRYLOCK | LK.SIO_CLOSE_FORCE
+        )
             s = _s2d_buf()
             before = hooked[]
             @test LK.Sgcclose(s, flags) == 0
@@ -257,8 +263,10 @@ end
         @test LK.Sclose(s2) == 0
     end
     @test isempty(asked)
-    @test LK.Sopen_iri_or_file("/no-such-directory-stream2d/x", "r", mk) == LK.Sopen_file("/no-such-directory-stream2d/x", "r")
-    @test LK.Sopen_iri_or_file("/no-such-directory-stream2d/x", "r", mk) == (nothing, LK.ENOENT)
+    @test LK.Sopen_iri_or_file("/no-such-directory-stream2d/x", "r", mk) ==
+        LK.Sopen_file("/no-such-directory-stream2d/x", "r")
+    @test LK.Sopen_iri_or_file("/no-such-directory-stream2d/x", "r", mk) ==
+        (nothing, LK.ENOENT)
     # one letter before "://" is not an IRI (file_name_is_iri: two letters at least)
     LK.Sopen_iri_or_file("c://stream2d-none", "r", mk)
     @test isempty(asked)

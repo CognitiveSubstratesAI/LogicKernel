@@ -95,18 +95,27 @@ end
 
 # the code points the class tests are compared over: Latin-1 and its neighbours, the Greek and Arabic-Indic digit
 # blocks, a CJK ideograph, a non-BMP letter and a non-BMP emoji
-const _SAMPLE = vcat(collect(0:0x2ff), [0x3a3, 0x3c3, 0x661, 0x2003, 0x4e2d, 0x1d400, 0x1f600, 0xffff, 0x10ffff])
+const _SAMPLE = vcat(
+    collect(0:0x2ff),
+    [0x3a3, 0x3c3, 0x661, 0x2003, 0x4e2d, 0x1d400, 0x1f600, 0xffff, 0x10ffff]
+)
 
 @testset "CTYPE1 c01: @mkctype (pl-ctype.c:88-91)" begin
     # the thirteen lines `mkctype(name, PL_CTYPE_NAME)` (pl-ctype.c:93-105) generate the thirteen written-out tests:
     # the same answer on every sample, and the sample holds both answers for each (so neither side can be a constant)
     for (name, mine, upstream) in (
-        ("alnum", _CtypeMk1.f_is_alnum, LK.f_is_alnum), ("alpha", _CtypeMk1.f_is_alpha, LK.f_is_alpha),
-        ("blank", _CtypeMk1.f_is_blank, LK.f_is_blank), ("cntrl", _CtypeMk1.f_is_cntrl, LK.f_is_cntrl),
-        ("digit", _CtypeMk1.f_is_digit, LK.f_is_digit), ("eol", _CtypeMk1.f_is_eol, LK.f_is_eol),
-        ("graph", _CtypeMk1.f_is_graph, LK.f_is_graph), ("lower", _CtypeMk1.f_is_lower, LK.f_is_lower),
-        ("print", _CtypeMk1.f_is_print, LK.f_is_print), ("punct", _CtypeMk1.f_is_punct, LK.f_is_punct),
-        ("space", _CtypeMk1.f_is_space, LK.f_is_space), ("sterm", _CtypeMk1.f_is_sterm, LK.f_is_sterm),
+        ("alnum", _CtypeMk1.f_is_alnum, LK.f_is_alnum),
+        ("alpha", _CtypeMk1.f_is_alpha, LK.f_is_alpha),
+        ("blank", _CtypeMk1.f_is_blank, LK.f_is_blank),
+        ("cntrl", _CtypeMk1.f_is_cntrl, LK.f_is_cntrl),
+        ("digit", _CtypeMk1.f_is_digit, LK.f_is_digit),
+        ("eol", _CtypeMk1.f_is_eol, LK.f_is_eol),
+        ("graph", _CtypeMk1.f_is_graph, LK.f_is_graph),
+        ("lower", _CtypeMk1.f_is_lower, LK.f_is_lower),
+        ("print", _CtypeMk1.f_is_print, LK.f_is_print),
+        ("punct", _CtypeMk1.f_is_punct, LK.f_is_punct),
+        ("space", _CtypeMk1.f_is_space, LK.f_is_space),
+        ("sterm", _CtypeMk1.f_is_sterm, LK.f_is_sterm),
         ("upper", _CtypeMk1.f_is_upper, LK.f_is_upper)
     )
         got = [mine(c) for c in _SAMPLE]
@@ -118,9 +127,11 @@ const _SAMPLE = vcat(collect(0:0x2ff), [0x3a3, 0x3c3, 0x661, 0x2003, 0x4e2d, 0x1
     @test [_CtypeMk1.f_is_alnum_or_punct(c) for c in _SAMPLE] ==
         [LK.f_is_alnum(c) || LK.f_is_punct(c) for c in _SAMPLE]
     # spot values (swipl 10.1.20: code_type(0'a, alnum), code_type(0'_, alnum) fails, code_type(0'-, punct) holds)
-    @test _CtypeMk1.f_is_alnum(Int('a')) && !_CtypeMk1.f_is_alnum(Int('_')) && _CtypeMk1.f_is_punct(Int('-'))
+    @test _CtypeMk1.f_is_alnum(Int('a')) && !_CtypeMk1.f_is_alnum(Int('_')) &&
+        _CtypeMk1.f_is_punct(Int('-'))
     # the result is a Bool (upstream: `int`, 0 or 1)
-    @test _CtypeMk1.f_is_digit(Int('7')) === true && _CtypeMk1.f_is_digit(Int('x')) === false
+    @test _CtypeMk1.f_is_digit(Int('7')) === true &&
+        _CtypeMk1.f_is_digit(Int('x')) === false
 end
 
 @testset "CTYPE1 c02: initUnicodeAtoms (pl-ctype.c:1040-1048)" begin
@@ -135,7 +146,10 @@ end
 
 @testset "CTYPE1 c03: initEncoding, initCharTypes (pl-ctype.c:1018-1054)" begin
     # the process locale is changed by `init_locale` (LC_CTYPE, LC_TIME, LC_COLLATE): save and restore all three
-    saved = [(c, LK._libc_setlocale(c, nothing)[1]) for c in (LK.LC_CTYPE, LK.LC_TIME, LK.LC_COLLATE)]
+    saved = [
+        (c, LK._libc_setlocale(c, nothing)[1]) for
+        c in (LK.LC_CTYPE, LK.LC_TIME, LK.LC_COLLATE)
+    ]
     try
         LK._ld_encoding[] = LK.ENC_UNKNOWN
         # first call: the encoding `init_locale` finds, kept in the cell (upstream: LD->encoding = init_locale())
@@ -244,7 +258,7 @@ end
 @testset "CTYPE1 c06: the case predicates over the function (pl-ctype.c:581-690)" begin
     gd, ld = _db()
     ctx = LK.foreign_context{_P}(LK.FRG_FIRST_CALL, UInt(0), nothing)
-    go(f, x::_P) = (a = _refs(ld, x, _v()); (f(ld, a, 2, ctx), lk_answer(ld, a + 1)))
+    go(f, x::_P) = (a=_refs(ld, x, _v()); (f(ld, a, 2, ctx), lk_answer(ld, a + 1)))
     mix = _atom_of([0xb5, 0x41, 0xff, 0x42])
     # upcase_atom('µAÿB', X): swipl [924,65,376,66]; downcase_atom: [181,97,255,98]
     rc, out = go(LK.pl_upcase_atom2_va, mix)

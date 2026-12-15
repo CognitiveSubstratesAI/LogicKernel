@@ -530,7 +530,11 @@ function pl_iswctype2_va(
         return FFALSE
     end
 
-    return ccall((:iswctype, LIBC), Cint, (Cuint, Culong), UInt32(chr), t) != 0 ? FTRUE : FFALSE
+    return if ccall((:iswctype, LIBC), Cint, (Cuint, Culong), UInt32(chr), t) != 0
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # ── the text half of pl-ctype.c (CT1c): the case predicates and normalize_space/2 ───────────────────

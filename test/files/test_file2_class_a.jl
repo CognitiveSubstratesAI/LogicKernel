@@ -47,7 +47,8 @@ function _f2_cgc(ld, args::Vector)
         end
     end
     rc = LK.pl_cgc_params6_va(ld, a, 6, _f2_ctx())
-    return rc, (LK.PL_get_integer(ld, a), LK.PL_get_float(ld, a + 1), LK.PL_get_float(ld, a + 2))
+    return rc,
+    (LK.PL_get_integer(ld, a), LK.PL_get_float(ld, a + 1), LK.PL_get_float(ld, a + 2))
 end
 
 "The pending exception's formal as `(name, first argument text or \"\")`; the exception is cleared."
@@ -71,25 +72,47 @@ end
 @testset "`\$cgc_params/6` (pl-proc.c:2333-2343): query and set, swipl 10.1.20's answers" begin
     gd, ld = _f2_engine()
     # the defaults of pl-setup.c:180-182, kept in the database
-    @test (gd.clauses_cgc_space_factor, gd.clauses_cgc_stack_factor, gd.clauses_cgc_clause_factor) == (8, 0.03, 1.0)
+    @test (
+        gd.clauses_cgc_space_factor,
+        gd.clauses_cgc_stack_factor,
+        gd.clauses_cgc_clause_factor
+    ) == (8, 0.03, 1.0)
     # '$cgc_params'(S,K,C,8,0.03,1.0) -> 8, 0.03, 1.0
-    @test _f2_cgc(ld, [nothing, nothing, nothing, 8, 0.03, 1.0]) == (LK.FTRUE, (8, 0.03, 1.0))
+    @test _f2_cgc(ld, [nothing, nothing, nothing, 8, 0.03, 1.0]) ==
+        (LK.FTRUE, (8, 0.03, 1.0))
     # '$cgc_params'(9,_,_,8,0.03,1.0) fails: A1 (8) is unified first, and the new values are not read
     @test _f2_cgc(ld, [9, nothing, nothing, 1, 0.5, 2.0])[1] == LK.FFALSE
-    @test (gd.clauses_cgc_space_factor, gd.clauses_cgc_stack_factor, gd.clauses_cgc_clause_factor) == (8, 0.03, 1.0)
+    @test (
+        gd.clauses_cgc_space_factor,
+        gd.clauses_cgc_stack_factor,
+        gd.clauses_cgc_clause_factor
+    ) == (8, 0.03, 1.0)
     # '$cgc_params'(_,_,_,3,0.5,2.0) stores; the next call reads them back
-    @test _f2_cgc(ld, [nothing, nothing, nothing, 3, 0.5, 2.0]) == (LK.FTRUE, (8, 0.03, 1.0))
-    @test (gd.clauses_cgc_space_factor, gd.clauses_cgc_stack_factor, gd.clauses_cgc_clause_factor) == (3, 0.5, 2.0)
+    @test _f2_cgc(ld, [nothing, nothing, nothing, 3, 0.5, 2.0]) ==
+        (LK.FTRUE, (8, 0.03, 1.0))
+    @test (
+        gd.clauses_cgc_space_factor,
+        gd.clauses_cgc_stack_factor,
+        gd.clauses_cgc_clause_factor
+    ) == (3, 0.5, 2.0)
     @test _f2_cgc(ld, [nothing, nothing, nothing, 3, 0.5, 2.0]) == (LK.FTRUE, (3, 0.5, 2.0))
     # an integer is accepted as a float (PL_get_float_ex): '$cgc_params'(_,_,_,1,2,1.0) stores 1, 2.0, 1.0
     @test _f2_cgc(ld, [nothing, nothing, nothing, 1, 2, 1.0])[1] == LK.FTRUE
-    @test (gd.clauses_cgc_space_factor, gd.clauses_cgc_stack_factor, gd.clauses_cgc_clause_factor) == (1, 2.0, 1.0)
+    @test (
+        gd.clauses_cgc_space_factor,
+        gd.clauses_cgc_stack_factor,
+        gd.clauses_cgc_clause_factor
+    ) == (1, 2.0, 1.0)
     # A1 of the wrong type does not unify: '$cgc_params'(1.0,_,_,...) fails
     @test _f2_cgc(ld, [1.0, nothing, nothing, 8, 0.03, 1.0])[1] == LK.FFALSE
     # a matching old float: '$cgc_params'(_,2.0,_,8,0.03,1.0) succeeds, a different one ('0.04' for 2.0) fails
     @test _f2_cgc(ld, [nothing, 2.0, nothing, 8, 0.03, 1.0])[1] == LK.FTRUE
     @test _f2_cgc(ld, [nothing, 0.04, nothing, 8, 0.03, 1.0])[1] == LK.FFALSE
-    @test (gd.clauses_cgc_space_factor, gd.clauses_cgc_stack_factor, gd.clauses_cgc_clause_factor) == (8, 0.03, 1.0)
+    @test (
+        gd.clauses_cgc_space_factor,
+        gd.clauses_cgc_stack_factor,
+        gd.clauses_cgc_clause_factor
+    ) == (8, 0.03, 1.0)
 end
 
 @testset "`\$cgc_params/6`: the errors and the partial store" begin
@@ -103,15 +126,25 @@ end
     # '$cgc_params'(_,_,_,10000000000,1.0,1.0): representation_error(int) (an int is 32 bits)
     @test _f2_cgc(ld, [nothing, nothing, nothing, 10000000000, 1.0, 1.0])[1] == LK.FFALSE
     @test _f2_formal(ld) == ("representation_error", "int")
-    @test (gd.clauses_cgc_space_factor, gd.clauses_cgc_stack_factor, gd.clauses_cgc_clause_factor) == (8, 0.03, 1.0)
+    @test (
+        gd.clauses_cgc_space_factor,
+        gd.clauses_cgc_stack_factor,
+        gd.clauses_cgc_clause_factor
+    ) == (8, 0.03, 1.0)
     # '$cgc_params'(_,_,_,7,b,2.0): type_error(float, b); A4 is stored already (7), A5 and A6 are not: swipl reads back 7, 0.5, 2.0
     # after a store of 0.5 and 2.0
     @test _f2_cgc(ld, [nothing, nothing, nothing, 3, 0.5, 2.0])[1] == LK.FTRUE
     @test _f2_cgc(ld, [nothing, nothing, nothing, 7, :b, 2.0])[1] == LK.FFALSE
     @test _f2_formal(ld)[1] == "type_error"
-    @test (gd.clauses_cgc_space_factor, gd.clauses_cgc_stack_factor, gd.clauses_cgc_clause_factor) == (7, 0.5, 2.0)
+    @test (
+        gd.clauses_cgc_space_factor,
+        gd.clauses_cgc_stack_factor,
+        gd.clauses_cgc_clause_factor
+    ) == (7, 0.5, 2.0)
     # the predicate is registered where pl-proc.c registers it (PRED_DEF("$cgc_params", 6, cgc_params, 0))
-    @test any(e -> e.arity == 6 && e.predicate_name == "\$cgc_params", LK.PL_predicates_from_proc)
+    @test any(
+        e -> e.arity == 6 && e.predicate_name == "\$cgc_params", LK.PL_predicates_from_proc
+    )
 end
 
 @testset "noprotocol/0 and protocolling/1 with no protocol (pl-file.c:2102-2130, 3759-3774)" begin
@@ -156,7 +189,9 @@ end
     # a static predicate with a clause: swipl, with `protect_static_code` true, answers
     # permission_error(modify, static_procedure, p/1) to `dynamic(p/1)`
     pr = LK.lookupProcedure(_f2_sym(:f2p), 1, user)
-    cl = LK.compileClause(gd, ld, mk_expr(_F2, _F2[_f2_sym(:f2p), lk_gnd(_F2, 1)]), nothing, pr, user)
+    cl = LK.compileClause(
+        gd, ld, mk_expr(_F2, _F2[_f2_sym(:f2p), lk_gnd(_F2, 1)]), nothing, pr, user
+    )
     LK.assertDefinition!(gd, pr.definition, cl, LK.CL_END)
     d = pr.definition
     @test (d.flags & LK.P_DYNAMIC) == 0

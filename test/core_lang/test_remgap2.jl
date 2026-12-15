@@ -94,7 +94,8 @@ end
     @test !haskey(gd.stream_filenames, sout)                 # ... its file name
     @test sin.context == 0 && sout.context == 0 && serr.context == 0   # freeHeap(s->context), s->context = NULL
     # "Standard I/O is only flushed!": closeStream flushes the three, they are not closed
-    @test sin.magic == LK.SIO_MAGIC && sout.magic == LK.SIO_MAGIC && serr.magic == LK.SIO_MAGIC
+    @test sin.magic == LK.SIO_MAGIC && sout.magic == LK.SIO_MAGIC &&
+        serr.magic == LK.SIO_MAGIC
     @test LK.PL_exception(ld, 0) == 0
 
     # a second call does nothing: `if ( GD->io_initialised )` is false
@@ -176,7 +177,11 @@ end
     @test _rg_formal(ld) == ("instantiation_error", "")
 
     # q1..q4: the atom property `input` / `output` of the standard streams
-    for (st, prop, want) in ((:user_input, :input, true), (:user_output, :input, false), (:user_output, :output, true))
+    for (st, prop, want) in (
+        (:user_input, :input, true),
+        (:user_output, :input, false),
+        (:user_output, :output, true)
+    )
         p = _rg_vars(ld, 2)
         @test LK.PL_put_atom(ld, p, lk_sym(_RG, st))
         @test LK.PL_put_atom(ld, p + 1, lk_sym(_RG, prop))
