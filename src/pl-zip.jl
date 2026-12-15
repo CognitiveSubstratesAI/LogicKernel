@@ -153,7 +153,8 @@ mutable struct zipper
     mapped_file::Any                            # Nothing, or the `mapped_file` of `map_file` (defined below this struct)
 end
 zipper(path::Union{Nothing, String}, symbol::UInt64, serial::Int) = zipper(
-    path, symbol, serial, nothing, nothing, nothing, ZIP_FILE, ZIP_IDLE, 0, 0, 0, nothing
+    path, symbol, serial, nothing, nothing, nothing, ZIP_FILE, ZIP_IDLE, 0, 0, 0,
+    nothing
 )
 zipper(path::Union{Nothing, String}) = zipper(path, UInt64(0), 0)
 zipper() = zipper(nothing)
@@ -1036,7 +1037,7 @@ _zipper_bytes(serial::Int)::Vector{UInt8} = collect(reinterpret(UInt8, Int64[ser
 
 # ORIGINAL: the text `%p` makes of the zipper's address: its registry number in hexadecimal (a zipper has no address here).
 "The pointer text of the zipper `z`: `0x` and its registry number in hexadecimal."
-_zipper_pointer(z::zipper)::String = "0x" * string(z.serial; base = 16)
+_zipper_pointer(z::zipper)::String = "0x" * string(z.serial; base=16)
 
 # PORT: pl-zip.c write_zipper
 # DIVERGES: the zipper is the argument (upstream: `PL_blob_data(aref, NULL, NULL)`, the blob's hook slot `write` has no twin in `PL_blob_t`);
