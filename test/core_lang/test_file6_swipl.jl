@@ -46,7 +46,8 @@ end
 const _F6_PL = joinpath(@__DIR__, "test_file6_swipl.pl")
 const _F6_OUT = joinpath(@__DIR__, "test_file6_swipl.out")
 
-_f6_names() = unique([String(m[1]) for m in eachmatch(r"^(t\d+)\(R\) :-"m, read(_F6_PL, String))])
+_f6_names() =
+    unique([String(m[1]) for m in eachmatch(r"^(t\d+)\(R\) :-"m, read(_F6_PL, String))])
 
 # run `f` in a fresh directory that holds the rows' input files
 function _f6_in_fixture_dir(f::Function)
@@ -124,7 +125,8 @@ function _f6_row(gd, ld, name::String)::Vector{String}
 end
 
 # the line of a set-up row `name(R)` that ended with R = ok
-_f6_okline(name::String) = String[name * " c" * _f6_codes(name) * "/1(a" * _f6_codes("ok") * ")"]
+_f6_okline(name::String) =
+    String[name * " c" * _f6_codes(name) * "/1(a" * _f6_codes("ok") * ")"]
 
 # the open stream of the database `gd` that carries the file name `file` (the first one, in the table's order)
 function _f6_stream_of(gd, file::String)

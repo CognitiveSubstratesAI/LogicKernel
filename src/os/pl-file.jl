@@ -657,7 +657,7 @@ function Sset_exception(ld::PL_local_data{T}, s::IOSTREAM, ex::term_t)::Int wher
     r = PL_record(ld, ex)
     pending = PL_exception(ld, 0)
     if pending != 0 &&
-            compareStandard_cells(ld, -(ex + 1), -(pending + 1), true) == CMPEX_EQUAL
+        compareStandard_cells(ld, -(ex + 1), -(pending + 1), true) == CMPEX_EQUAL
         PL_clear_exception(ld)
     end
     return Sset_exception(s, StreamException{T}(r))
@@ -974,8 +974,9 @@ end
 # `<stream>(0x…)` or `<stream>(0x…,0x…)`, the numbers in the table as the `%p`s.
 "The text `<stream>(0x…)` of the stream blob `ref`."
 function _stream_ref_text(ref::stream_ref)::String
-    hex(n::Int) = "0x" * string(n; base = 16)
-    ref.read != 0 && ref.write != 0 && return "<stream>(" * hex(ref.read) * "," * hex(ref.write) * ")"
+    hex(n::Int) = "0x" * string(n; base=16)
+    ref.read != 0 && ref.write != 0 &&
+        return "<stream>(" * hex(ref.read) * "," * hex(ref.write) * ")"
     return "<stream>(" * hex(ref.read != 0 ? ref.read : ref.write) * ")"
 end
 
@@ -998,7 +999,11 @@ function gc_close_stream(ld::PL_local_data, ref::stream_ref, s::IOSTREAM)::Nothi
 
             serr = Suser_error(ld)
             if serr !== nothing && s !== serr
-                msg = rc == 0 ? "WARNING: AGC: closed " : "WARNING: AGC: failed to close (locked) "
+                msg = if rc == 0
+                    "WARNING: AGC: closed "
+                else
+                    "WARNING: AGC: failed to close (locked) "
+                end
                 Sfputs(msg * _stream_ref_text(ref) * "\n", serr)
             end
         end
@@ -4767,7 +4772,11 @@ function read_pending_input(
         return streamStatus(ld, s) && PL_unify(ld, list, tail) && PL_unify_nil(ld, list)
     end
     p = s.position
-    pos0 = p === nothing ? IOPOS() : IOPOS(p.byteno, p.charno, p.lineno, p.linepos, p.esc_state)
+    pos0 = if p === nothing
+        IOPOS()
+    else
+        IOPOS(p.byteno, p.charno, p.lineno, p.linepos, p.esc_state)
+    end
 
     codes = Int[]
     failed = false
@@ -4787,7 +4796,8 @@ function read_pending_input(
     elseif enc == ENC_ANSI
         throw(
             NotPortedError{Nothing}(
-                nothing, "read_pending_codes/3 on an ENC_ANSI stream", "no multibyte state in the kernel's streams"
+                nothing, "read_pending_codes/3 on an ENC_ANSI stream",
+                "no multibyte state in the kernel's streams"
             )
         )
     elseif enc == ENC_UTF8
@@ -4887,7 +4897,9 @@ function read_pending_input(
         count = n ÷ 4
 
         for i in 1:count
-            c = Int(buf[4i - 3]) | (Int(buf[4i - 2]) << 8) | (Int(buf[4i - 1]) << 16) | (Int(buf[4i]) << 24)
+            c =
+                Int(buf[4i - 3]) | (Int(buf[4i - 2]) << 8) | (Int(buf[4i - 1]) << 16) |
+                (Int(buf[4i]) << 24)
 
             c == Int('\r') && skip_cr(s) && continue
             p !== nothing && S__fupdatefilepos_getc(s, c)
@@ -5515,7 +5527,13 @@ function pl_with_tty_raw1_va(
 
     Sflush(stream)
     if save
-        throw(NotPortedError{T}(mk_sym(T, :user_input), "with_tty_raw/1 on a terminal", "PushTty (pl-os.c tty modes)"))
+        throw(
+            NotPortedError{T}(
+                mk_sym(T, :user_input),
+                "with_tty_raw/1 on a terminal",
+                "PushTty (pl-os.c tty modes)"
+            )
+        )
     end
 
     rval = callProlog(_query_gd(ld), ld, 0, PL__t0, PL_Q_PASS_EXCEPTION)
@@ -5566,5 +5584,5 @@ const PL_predicates_from_redirect = (
     ),
     PL_extension(
         "with_tty_raw", 1, pl_with_tty_raw1_va, PL_FA_VARARGS | PL_FA_TRANSPARENT
-    ),
+    )
 )
