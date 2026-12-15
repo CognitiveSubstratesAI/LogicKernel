@@ -37,15 +37,17 @@ function _enc(t)::String
            join([_enc(child(t, i)) for i in 2:nchildren(t)], ",") * ")"
 end
 
-_term_of(ld, x) = (t = LK.PL_new_term_ref(ld); LK.PL_put_atom(ld, t, x); t)
+_term_of(ld, x) = (t=LK.PL_new_term_ref(ld); LK.PL_put_atom(ld, t, x); t)
 
 @testset "FILE1: PL_get_stream_handle (pl-file.c:985-990) is term_stream_handle(SH_ERRORS|SH_ALIAS|SH_NOPAIR)" begin
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     fid = LK.PL_open_foreign_frame(ld)
     # an alias names its stream
-    @test LK.PL_get_stream_handle(ld, _term_of(ld, _tls(:user_output))) === LK.Suser_output(ld)
-    @test LK.PL_get_stream_handle(ld, _term_of(ld, _tls(:user_input))) === LK.Suser_input(ld)
+    @test LK.PL_get_stream_handle(ld, _term_of(ld, _tls(:user_output))) ===
+        LK.Suser_output(ld)
+    @test LK.PL_get_stream_handle(ld, _term_of(ld, _tls(:user_input))) ===
+        LK.Suser_input(ld)
     @test LK.PL_exception(ld, 0) == 0
     # a number is no stream: domain_error(stream_or_alias, 1.5), the answer swipl gives for nl(1.5)
     t = LK.PL_new_term_ref(ld)
@@ -101,7 +103,8 @@ end
     fid = LK.PL_open_foreign_frame(ld)
     @test LK.newline_domain_error(ld, _tls(:foo), "") === false
     @test _formal_text(ld) ==
-        "c" * _codes("domain_error") * "/2(a" * _codes("newline") * ",a" * _codes("foo") * ")"
+        "c" * _codes("domain_error") * "/2(a" * _codes("newline") * ",a" * _codes("foo") *
+          ")"
     LK.PL_clear_exception(ld)
     @test LK.PL_exception(ld, 0) == 0
     # the caller `atom_to_newline_mode` reaches it for every atom that is no mode, and for `detect` on an output stream
@@ -151,13 +154,23 @@ end
     dir = mktempdir()
     try
         f, _ = LK.Sopen_file(joinpath(dir, "x"), "w")
-        for i in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR, LK.SNO_CURRENT_INPUT, LK.SNO_CURRENT_OUTPUT, LK.SNO_PROTOCOL)
+        for i in (
+            LK.SNO_USER_INPUT,
+            LK.SNO_USER_OUTPUT,
+            LK.SNO_USER_ERROR,
+            LK.SNO_CURRENT_INPUT,
+            LK.SNO_CURRENT_OUTPUT,
+            LK.SNO_PROTOCOL
+        )
             @test LK.shareStandardStream(ld, f, i, true) === f
         end
         @test LK.shareStandardStream(ld, f, LK.SNO_USER_INPUT, false) === LK.Suser_input(ld)
-        @test LK.shareStandardStream(ld, f, LK.SNO_CURRENT_INPUT, false) === LK.Suser_input(ld)
-        @test LK.shareStandardStream(ld, f, LK.SNO_USER_OUTPUT, false) === LK.Suser_output(ld)
-        @test LK.shareStandardStream(ld, f, LK.SNO_CURRENT_OUTPUT, false) === LK.Suser_output(ld)
+        @test LK.shareStandardStream(ld, f, LK.SNO_CURRENT_INPUT, false) ===
+            LK.Suser_input(ld)
+        @test LK.shareStandardStream(ld, f, LK.SNO_USER_OUTPUT, false) ===
+            LK.Suser_output(ld)
+        @test LK.shareStandardStream(ld, f, LK.SNO_CURRENT_OUTPUT, false) ===
+            LK.Suser_output(ld)
         @test LK.shareStandardStream(ld, f, LK.SNO_USER_ERROR, false) === LK.Suser_error(ld)
         @test LK.shareStandardStream(ld, f, LK.SNO_PROTOCOL, false) === nothing        # the `default:` case
         @test LK.shareStandardStream(ld, nothing, LK.SNO_USER_OUTPUT, false) === nothing # a NULL stream stays NULL
@@ -244,7 +257,8 @@ end
         # a blob of no known stream, and a blob whose stream is still referenced: nothing closed
         @test LK.release_stream_ref(ld, LK.stream_ref(0, 0))
         @test LK.release_stream_ref(ld, LK.stream_ref(99999, 0))
-        LK.Sacquire(s); LK.Sacquire(s)
+        LK.Sacquire(s)
+        LK.Sacquire(s)
         @test LK.release_stream_ref(ld, ref)
         @test s.references == 1
         @test s.magic == LK.SIO_MAGIC
@@ -268,7 +282,8 @@ end
         @test LK.release_stream_ref(ld, ref)
         @test s.magic != LK.SIO_MAGIC
         LK.Sflush(serr)
-        @test String(take!(errio)) == "WARNING: AGC: closed <stream>(0x" * string(s.context; base = 16) * ")\n"
+        @test String(take!(errio)) ==
+            "WARNING: AGC: closed <stream>(0x" * string(s.context; base=16) * ")\n"
         LK.PL_close_foreign_frame(ld, fid)
     finally
         rm(dir; recursive=true, force=true)
@@ -332,7 +347,7 @@ end
             (ld, a) -> LK.PL_put_integer(ld, a, 0),
             (ld, a) -> LK.PL_put_integer(ld, a, -5),
             (ld, a) -> LK.PL_put_float(ld, a, 0.0),
-            (ld, a) -> LK.PL_put_float(ld, a, -1.5),
+            (ld, a) -> LK.PL_put_float(ld, a, -1.5)
         )
             rc, t = _wfi_call(ld, [r1, r2], put)
             @test rc == LK.FTRUE
@@ -344,7 +359,7 @@ end
             (ld, a) -> LK.PL_put_integer(ld, a, 0),
             (ld, a) -> LK.PL_put_integer(ld, a, 1),
             (ld, a) -> LK.PL_put_float(ld, a, 0.25),
-            (ld, a) -> LK.PL_put_atom(ld, a, _tls(:infinite)),
+            (ld, a) -> LK.PL_put_atom(ld, a, _tls(:infinite))
         )
             rc, t = _wfi_call(ld, [r1, r2], put)
             @test rc == LK.FTRUE
@@ -379,10 +394,10 @@ end
     LK.PL_clear_exception(ld)
     @test call_with(
         (ld, a) -> (
-            h = LK.PL_new_term_ref(ld); v = LK.PL_new_term_ref(ld);
+            h=LK.PL_new_term_ref(ld); v=LK.PL_new_term_ref(ld);
             LK.PL_put_integer(ld, h, 3); LK.PL_cons_list(ld, a, h, v)
         ),
-        zero_timeout,
+        zero_timeout
     ) == LK.FFALSE
     @test _formal_text(ld) == "a" * _codes("instantiation_error")
     LK.PL_clear_exception(ld)
@@ -393,11 +408,11 @@ end
     # an element that names no stream: existence_error (PL_get_stream with SH_ALIAS, C 2815)
     @test call_with(
         (ld, a) -> (
-            h = LK.PL_new_term_ref(ld);
+            h=LK.PL_new_term_ref(ld);
             LK.PL_put_atom(ld, h, _tls(:zz_no_such));
             LK.PL_put_nil(ld, a); LK.PL_cons_list(ld, a, h, a)
         ),
-        zero_timeout,
+        zero_timeout
     ) == LK.FFALSE
     @test occursin(_codes("existence_error"), _formal_text(ld))
     LK.PL_clear_exception(ld)
@@ -412,7 +427,8 @@ end
     @test call_with(
         (ld, a) -> LK.PL_put_nil(ld, a), (ld, a) -> LK.PL_put_integer(ld, a, 3_000_000)
     ) == LK.FFALSE
-    @test _formal_text(ld) == "c" * _codes("representation_error") * "/1(a" * _codes("timeout") * ")"
+    @test _formal_text(ld) ==
+        "c" * _codes("representation_error") * "/1(a" * _codes("timeout") * ")"
     LK.PL_clear_exception(ld)
     # a float timeout whose milliseconds exceed INT_MAX: domain_error(timeout, 1.0e9) (C 2873-2880)
     @test call_with(
