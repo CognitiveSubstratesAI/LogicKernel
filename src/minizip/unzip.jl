@@ -132,7 +132,7 @@ Base.copy(f::unz_file_info64_internal) = unz_file_info64_internal(f.offset_curfi
 # unzip.c 140-166 `file_in_zip64_read_info_s`: the entry being read and decompressed. `stream` is the `z_stream` record of src/pl-zlib.jl
 # (`z_stream_alloc`, a null pointer while no inflater runs; the C embeds it), `read_buffer` the compressed-data buffer (`char *`).
 # `HAVE_BZIP2`'s `bstream` is not there. Filled by ZIP1-2 (`unzOpenCurrentFile3`).
-mutable struct file_in_zip64_read_info_s{H, S <: ZipSource{H}}
+mutable struct file_in_zip64_read_info_s{H, S}
     read_buffer::Vector{UInt8}
     stream::Ptr{Cvoid}
     pos_in_zipfile::UInt64
@@ -153,7 +153,7 @@ mutable struct file_in_zip64_read_info_s{H, S <: ZipSource{H}}
 end
 
 # unzip.c 171-199 `unz64_s`: internal information about the archive
-mutable struct unz64_s{H, S <: ZipSource{H}}
+mutable struct unz64_s{H, S}
     z_filefunc::ZFilefunc64_32{H, S}
     is64bitOpenFunction::Cint
     filestream::H                                 # io structure of the zipfile
@@ -497,7 +497,11 @@ end
 # The three optional buffers (`nothing` is NULL) are byte vectors at least as long as their size argument, except that a name or a comment that
 # fits gets its NUL at index `size + 1` (the C's `*(szFileName+size_filename)='\0'`).
 # DIVERGES: 2. 5. 6. 7. 8. 9.
-unz64local_GetCurrentFileInfoInternal(::Nothing, ::Any...)::Cint = UNZ_PARAMERROR  # file==NULL
+unz64local_GetCurrentFileInfoInternal(
+    ::Nothing, ::Union{Nothing, unz_file_info64},
+    ::Union{Nothing, unz_file_info64_internal}, ::Union{Nothing, Vector{UInt8}}, ::UInt,
+    ::Union{Nothing, Vector{UInt8}}, ::UInt, ::Union{Nothing, Vector{UInt8}}, ::UInt
+)::Cint = UNZ_PARAMERROR  # file==NULL
 function unz64local_GetCurrentFileInfoInternal(
     s::unz64_s{H, S}, pfile_info::Union{Nothing, unz_file_info64},
     pfile_info_internal::Union{Nothing, unz_file_info64_internal},
@@ -934,7 +938,10 @@ end
 
 # PORT: unzip.c unzOpenCurrentFile3 (1377-1545): open for reading data the current file in the zipfile; UNZ_OK when it is opened
 # DIVERGES: 5. 12.
-unzOpenCurrentFile3(::Nothing, ::Any...)::Cint = UNZ_PARAMERROR         # file==NULL
+unzOpenCurrentFile3(
+    ::Nothing, ::Union{Nothing, Base.RefValue{Cint}}, ::Union{Nothing, Base.RefValue{Cint}},
+    ::Cint, ::Union{Nothing, Vector{UInt8}}
+)::Cint = UNZ_PARAMERROR         # file==NULL
 function unzOpenCurrentFile3(
     s::unz64_s{H, S}, method::Union{Nothing, Base.RefValue{Cint}},
     level::Union{Nothing, Base.RefValue{Cint}}, raw::Cint,
