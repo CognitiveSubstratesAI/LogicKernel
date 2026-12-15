@@ -858,7 +858,11 @@ function pl_mutex_property2_va(
     elseif ctl == FRG_REDO
         x, e, ep, p = _mpdec(PL_foreign_context(PL__ctx))
     elseif ctl == FRG_CUTTED
-        return FTRUE                                             # free_mstate(state): nothing is held
+        # DIVERGES (pl-mutex.c `free_mstate`, audit D-1461 item 2): no function is written. Upstream frees the `mprop_enum` it
+        # allocated on the first call and its table enumerator (`freeTableEnum`); here the retry state is the
+        # `Int` of `_mpenc`, a value held by the foreign context and not a record, and there is no enumerator, so a cut has nothing
+        # to release. The cut branch answers true as upstream's does (`FRG_CUTTED` succeeds after `free_mstate(state)`).
+        return FTRUE
     else
         return FFALSE
     end
