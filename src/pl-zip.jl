@@ -23,7 +23,7 @@
 #     upstream's errors;
 #   * `zipper_open_new_file_in_zip/4` and `'$rc_handle'/1` are the two exceptions, see DIVERGES 2 and 3.
 # (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
-# `zip_close_archive` are written below, over the zipper of 12 fields; the entry streams wait, see the handoff PICK-S13.)
+# `zip_close_archive` are written below, over the zipper of 12 fields; `Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry` and `Scontrol_zip_entry` are the methods of `ZipEntry <: AbstractSfilter`, S13-ZIP2, over the stream layer of S05.)
 # Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
 # `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease` (102-224: they work on
 # a `zipper` struct and its mutex), the entry streams `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zget_time`
@@ -76,7 +76,15 @@
 #   29. `release_zipper` is the `release` hook of upstream's `zipper_blob`; `PL_blob_t` has no hook slot here (see `zipper_blob`), so nothing calls
 #      it (no atom GC); `GD->resources.DB` has no twin (no resource database).
 #   30. `PL_register_atom(z->symbol)` of the delayed close in `zip_close_/2` and `Sclose_zip_entry` is omitted (no atom GC).
-#   (notes 23, 26, 30 are the numbers of wip/zip1-r1, src/pl-zip.jl 1-60, S13 pick; 27 and 31-32 belong to code not picked here.)
+#   31. ONE ENTRY STREAM TYPE. upstream's two `IOFUNCTIONS` tables, `Szipfunctions` and `Szipfunctions_repositioning`, differ only in
+#      `Sseek_zip_entry`, which always fails (`errno = ESPIPE`, -1); the stream layer's filter has no seek slot (src/os/pl-stream.jl
+#      `AbstractSfilter`), so both are `ZipEntry` and `Sseek_zip_entry` stays the plain function below it. The `reposition(true)`
+#      buffer sizing is the caller's (`SopenZIP`, a named refusal).
+#   32. The `SIO_GETSIZE` answer is written through the `Ref{Int64}` the stream layer passes (upstream: `int64_t *`); `Sdprintf("Failed to get
+#      size\n")` is `print(stderr, ...)`. The buffers the entry functions get are the array and an index (src/os/pl-stream.jl), so a read goes
+#      through a scratch vector of the entry and a write passes `mem` itself when `from == 1`, a copy otherwise: minizip's functions take a
+#      vector from index 1. `errno = EPERM` of a read or write with no reader or writer has no twin (the filter answers -1 only).
+#   (notes 23, 26, 30-32 are the numbers of wip/zip1-r1, src/pl-zip.jl 1-60, S13 pick; 27 belongs to code not picked here.)
 
 # PORT: pl-zip.h RC_RDONLY
 "The flag of `zip_open_archive`: open for reading (pl-zip.h)."
@@ -917,6 +925,92 @@ function SopenZIP(
             "ZIP1"
         )
     )
+end
+
+# PORT: pl-zip.c Szipfunctions as ZipEntry
+# ENTRY STREAMS (Sread_zip_entry 732-744, Swrite_zip_entry 746-756, Sseek_zip_entry 758-766,
+# Sclose_zip_entry 768-791, Scontrol_zip_entry 793-818, Szipfunctions 820-826, Szipfunctions_repositioning 829-835)
+# DIVERGES: 31, 32.
+"The record of an entry stream (pl-zip.c: the `zipper` is the stream's `handle`): the zipper and a scratch vector of the reads."
+mutable struct ZipEntry <: AbstractSfilter
+    z::zipper
+    buf::Vector{UInt8}
+end
+ZipEntry(z::zipper) = ZipEntry(z, UInt8[])
+
+# PORT: pl-zip.c Sread_zip_entry as Sfilter_read
+# pl-zip.c 732-744
+# DIVERGES: 32 (the buffer is the array and an index; `errno = EPERM` has no twin: the stream layer reads only -1).
+"Read up to `size` bytes of the current entry into `mem` at `from`: the count, 0 at its end, -1 on error (pl-zip.c)."
+function Sfilter_read(e::ZipEntry, mem::Vector{UInt8}, from::Int, size::Int)::Int
+    z = e.z
+    r = z.reader
+    r === nothing && return -1
+    length(e.buf) < size && resize!(e.buf, size)
+    n = Int(unzReadCurrentFile(r, e.buf, UInt(size)))
+    n > 0 && copyto!(mem, from, e.buf, 1, n)
+    return n
+end
+
+# PORT: pl-zip.c Swrite_zip_entry as Sfilter_write
+# pl-zip.c 746-756
+# DIVERGES: 32 (`mem` itself when `from == 1`, a copy otherwise; no `errno = EPERM`).
+"Write the `size` bytes of `mem` at `from` to the entry being written: `size`, or -1 (pl-zip.c)."
+function Sfilter_write(e::ZipEntry, mem::Vector{UInt8}, from::Int, size::Int)::Int
+    w = e.z.writer
+    w === nothing && return -1
+    buf = from == 1 ? mem : mem[from:(from + size - 1)]
+    rc = zipWriteInFileInZip(w, buf, UInt(size))
+    return rc == ZIP_OK ? size : -1
+end
+
+# PORT: pl-zip.c Sclose_zip_entry as Sfilter_close
+# pl-zip.c 768-791
+# DIVERGES: 30.
+"Close the entry; a delayed `zip_close_/2` closes the zipper now, a `release(true)` entry releases it (pl-zip.c)."
+function Sfilter_close(e::ZipEntry)::Int
+    z = e.z
+    rc = -1
+    w = z.writer
+    r = z.reader
+    if w !== nothing
+        rc = Int(zipCloseFileInZip(w))
+    elseif r !== nothing
+        rc = Int(unzCloseCurrentFile(r))
+    end
+    if z.state == ZIP_CLOSE
+        zrelease(z)
+        close_zipper(z)
+    elseif (z.flags & ZIP_RELEASE_ON_CLOSE) != 0
+        zrelease(z)
+    else
+        z.state = ZIP_IDLE
+    end
+    return rc
+end
+
+# PORT: pl-zip.c Scontrol_zip_entry as Sfilter_control
+# pl-zip.c 793-818
+# DIVERGES: 32.
+"`SIO_GETSIZE` is the uncompressed size of the current entry, a flush or a new encoding is accepted, the rest fails (pl-zip.c)."
+function Sfilter_control(e::ZipEntry, op::Int, arg)::Int
+    if op == SIO_GETSIZE
+        r = e.z.reader
+        if r !== nothing
+            info = unz_file_info64()
+            if unzGetCurrentFileInfo64(
+                r, info, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+            ) == UNZ_OK
+                arg[] = reinterpret(Int64, info.uncompressed_size)
+                return 0
+            end
+            print(stderr, "Failed to get size\n")
+        end
+        return -1
+    elseif op == SIO_FLUSHOUTPUT || op == SIO_SETENCODING
+        return 0
+    end
+    return -1
 end
 
 # PORT: pl-zip.c Sseek_zip_entry
