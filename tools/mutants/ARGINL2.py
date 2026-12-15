@@ -1,5 +1,5 @@
 # ORIGINAL: ARGINL's mutant list — no swipl-devel counterpart.
-# tools/mutants/ARGINL.py — the mutation battery of ARGINL (`arg/3` inline in a clause body: pl-comp.c compileBodyArg3,
+# tools/mutants/ARGINL2.py (was ARGINL.py: `mutants/ARGINL` on the remote is at an older SHA; MREF-S02) — the mutation battery of ARGINL (`arg/3` inline in a clause body: pl-comp.c compileBodyArg3,
 # pl-vmi.c B_ARG_CF, B_ARG_VF, arg3_fast, arg3_slow, decompileBodyNoShift's B_ARG_CF/B_ARG_VF case, pl-gc.c
 # clearUninitialisedVarsFrame's B_ARG_CF/B_ARG_VF case), run ONCE, in CI (.github/workflows/mutation.yml; locally:
 # tools/mutate.sh run). Format: tools/mutate_drive.py's (as MOD3b.py): `id`, `file`, `old` (must occur EXACTLY once),

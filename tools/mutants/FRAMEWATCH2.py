@@ -1,6 +1,6 @@
 # ORIGINAL: FRAMEWATCH's mutant list — no swipl-devel counterpart (the code mutated is the port of pl-vmi.c I_DEPART :2074, I_EXITQUERY :2373,
 # I_LCALL :2574, I_TCALL/tcall_watched :2604-2631 and pl-trace.c prolog_frame_attribute :2706 at swipl-devel 18168e62).
-# tools/mutants/FRAMEWATCH.py — the mutation battery of step FRAMEWATCH: the `FR_WATCHED` blocks of the four call instructions that report a frame's exit
+# tools/mutants/FRAMEWATCH2.py (was FRAMEWATCH.py: `mutants/FRAMEWATCH` on the remote is at an older SHA; MREF-S02) — the mutation battery of step FRAMEWATCH: the `FR_WATCHED` blocks of the four call instructions that report a frame's exit
 # (src/pl-wam.jl), their THROW tests, the `lTop`/`next_environment` bracket of I_DEPART, the `HIDE_CHILDS` lines, the exit_watched assert of 0c5db819, the
 # `FR_NOTIFY` that `prolog_frame_attribute/3` sets (src/pl-trace.jl) and some of that predicate's keys. Run ONCE, in CI (.github/workflows/mutation.yml).
 # Format: tools/mutate_drive.py's (as EV1d.py): `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `equivalent` and `targets`.
