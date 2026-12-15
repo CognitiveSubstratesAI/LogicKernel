@@ -73,7 +73,7 @@ abstract type ZipSource{H} end
 struct ZFileSource <: ZipSource{IOSTREAM} end
 
 # pl-zip.c 316 `zstream_functions`: a Prolog stream the caller holds; `ld` is for `PL_release_stream` (DIVERGES: 4).
-struct ZStreamSource{LD <: PL_local_data} <: ZipSource{IOSTREAM}
+struct ZStreamSource{LD} <: ZipSource{IOSTREAM}
     ld::LD
 end
 
@@ -83,7 +83,7 @@ struct ZMemSource <: ZipSource{ZMemStream} end
 """
 `zlib_filefunc64_32_def` (ioapi.h): the table `unzOpenInternal` and `zipOpen3` keep. Only the 64-bit table is modelled (DIVERGES: 1).
 """
-struct ZFilefunc64_32{H, S <: ZipSource{H}}
+struct ZFilefunc64_32{H, S}
     zfile_func64::S
 end
 

@@ -140,7 +140,7 @@ curfile64_info(stream::Ptr{Cvoid}) = curfile64_info(
 )
 
 # zip.c:174-190 `zip64_internal` (DIVERGES: 14, 16)
-mutable struct zip64_internal{H, S <: ZipSource{H}}
+mutable struct zip64_internal{H, S}
     z_filefunc::ZFilefunc64_32{H, S}
     filestream::H                                 # io structure of the zipfile
     central_dir::linkedlist_data                  # datablock with central dir in construction
@@ -454,7 +454,12 @@ function zipCloseFileInZip end
 # this function (zipRemoveExtraInfoBlock, no code yet (by design): pl-zip.c passes raw = 0).
 # PORT: zip.c zipOpenNewFileInZip4_64 (1029-1247): start a new entry: the local header is written, the deflater initialised
 # DIVERGES: 14, 17, 18, 19, 20.
-zipOpenNewFileInZip4_64(::Nothing, ::Any...)::Cint = ZIP_PARAMERROR   # file == NULL (and, before it, the NOCRYPT password test)
+zipOpenNewFileInZip4_64(
+    ::Nothing, ::Union{Nothing, Vector{UInt8}}, ::Union{Nothing, zip_fileinfo},
+    ::Union{Nothing, Vector{UInt8}}, ::UInt, ::Union{Nothing, Vector{UInt8}}, ::UInt,
+    ::Union{Nothing, Vector{UInt8}}, ::Cint, ::Cint, ::Cint, ::Cint, ::Cint, ::Cint,
+    ::Union{Nothing, Vector{UInt8}}, ::UInt, ::UInt, ::UInt, ::Cint
+)::Cint = ZIP_PARAMERROR   # file == NULL (and, before it, the NOCRYPT password test)
 function zipOpenNewFileInZip4_64(
     zi::zip64_internal, filename::Union{Nothing, Vector{UInt8}},
     zipfi::Union{Nothing, zip_fileinfo}, extrafield_local::Union{Nothing, Vector{UInt8}},
