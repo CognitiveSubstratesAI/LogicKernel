@@ -23,9 +23,12 @@ const _IND1_VR = UInt32(0x40000000) | UInt32(0x80000000)   # VALID | RESERVED, w
     @test LK.INDIRECT_REF_COUNT_MASK == UInt32(0x3FFFFFFF)
     @test LK.MAX_INDIRECT_BLOCKS == 32 && LK.PREALLOCATED_INDIRECT_BLOCKS == 32
     @test LK.INDIRECT_IS_FREE(UInt32(0)) && LK.INDIRECT_IS_FREE(UInt32(7))      # the count alone is still free
-    @test !LK.INDIRECT_IS_FREE(UInt32(0x40000000)) && !LK.INDIRECT_IS_FREE(UInt32(0x80000000))
-    @test LK.INDIRECT_IS_RESERVED(UInt32(0x80000001)) && !LK.INDIRECT_IS_RESERVED(UInt32(0x40000001))
-    @test LK.INDIRECT_IS_VALID(UInt32(0x40000001)) && !LK.INDIRECT_IS_VALID(UInt32(0x80000001))
+    @test !LK.INDIRECT_IS_FREE(UInt32(0x40000000)) &&
+        !LK.INDIRECT_IS_FREE(UInt32(0x80000000))
+    @test LK.INDIRECT_IS_RESERVED(UInt32(0x80000001)) &&
+        !LK.INDIRECT_IS_RESERVED(UInt32(0x40000001))
+    @test LK.INDIRECT_IS_VALID(UInt32(0x40000001)) &&
+        !LK.INDIRECT_IS_VALID(UInt32(0x80000001))
     @test LK.INDIRECT_REF_COUNT(_IND1_VR | UInt32(7)) == UInt32(7)
     @test LK.INDIRECT_REF_COUNT(UInt32(0xFFFFFFFF)) == UInt32(0x3FFFFFFF)
 end
@@ -44,19 +47,23 @@ function _ind1_rows(::Type{T}) where {T}
     @test tab.references[1] == _IND1_VR | UInt32(3)
     @test LK.intern_indirect(tab, lk_gnd(T, 4.5), false) == 0 && length(tab.references) == 1     # not found: nothing made, nothing counted
     h2 = LK.intern_indirect(tab, lk_gnd(T, "s"), true)
-    @test LK.valTagged(h2) == 2 && tab.references == UInt32[_IND1_VR | UInt32(3), _IND1_VR | UInt32(1)]
+    @test LK.valTagged(h2) == 2 &&
+        tab.references == UInt32[_IND1_VR | UInt32(3), _IND1_VR | UInt32(1)]
 
     # bump_ref: the count of indirect i goes up by one; a stale `refs` is re-read (the retry) and still counts
-    @test LK.bump_ref(tab, 2, tab.references[2]) && tab.references[2] == _IND1_VR | UInt32(2)
+    @test LK.bump_ref(tab, 2, tab.references[2]) &&
+        tab.references[2] == _IND1_VR | UInt32(2)
     @test LK.bump_ref(tab, 2, UInt32(0)) && tab.references[2] == _IND1_VR | UInt32(3)           # stale 0: the C re-reads, finds it VALID
     # a state that has lost VALID answers false and is left as it is
     tab.references[2] = UInt32(0x80000000) | UInt32(5)
-    @test !LK.bump_ref(tab, 2, UInt32(4)) && tab.references[2] == UInt32(0x80000000) | UInt32(5)
+    @test !LK.bump_ref(tab, 2, UInt32(4)) &&
+        tab.references[2] == UInt32(0x80000000) | UInt32(5)
     tab.references[2] = UInt32(0)
     @test !LK.bump_ref(tab, 2, UInt32(9)) && tab.references[2] == UInt32(0)
     # a found indirect that is not VALID is not answered (the C tests INDIRECT_IS_VALID(ref) first)
     tab.references[1] = UInt32(0x80000000) | UInt32(3)
-    @test LK.intern_indirect(tab, lk_gnd(T, 3.5), false) == 0 && tab.references[1] == UInt32(0x80000000) | UInt32(3)
+    @test LK.intern_indirect(tab, lk_gnd(T, 3.5), false) == 0 &&
+        tab.references[1] == UInt32(0x80000000) | UInt32(3)
 
     # allocate_indirect_block: sets the flag of block idx once, makes no entry
     tab = LK.new_indirect_table(T)
@@ -64,14 +71,16 @@ function _ind1_rows(::Type{T}) where {T}
     @test LK.allocate_indirect_block(tab, 5) === nothing && tab.blocks[6]
     @test count(tab.blocks) == 6 && isempty(tab.values) && isempty(tab.references)
     @test LK.allocate_indirect_block(tab, 5) === nothing && count(tab.blocks) == 6              # already there: no second one
-    @test LK.allocate_indirect_block(tab, 31) === nothing && tab.blocks[32] && count(tab.blocks) == 7
+    @test LK.allocate_indirect_block(tab, 31) === nothing && tab.blocks[32] &&
+        count(tab.blocks) == 7
 
     # reserve_indirect's rule: the first indirect of block idx = MSB(index) allocates it (numbers 32, 64, 128 open blocks 5, 6, 7)
     tab = LK.new_indirect_table(T)
     flags = Bool[]
     for i in 1:130
         LK.intern_indirect(tab, lk_gnd(T, Int64(i)), true)
-        i in (31, 32, 63, 64, 127, 128, 130) && push!(flags, tab.blocks[6], tab.blocks[7], tab.blocks[8])
+        i in (31, 32, 63, 64, 127, 128, 130) &&
+            push!(flags, tab.blocks[6], tab.blocks[7], tab.blocks[8])
     end
     @test flags == Bool[
         false, false, false,    # 31: blocks 0 .. 4 only
@@ -82,7 +91,8 @@ function _ind1_rows(::Type{T}) where {T}
         true, true, true,       # 128: block 7
         true, true, true        # 130
     ]
-    @test !tab.blocks[9] && length(tab.references) == 130 && all(==(_IND1_VR | UInt32(1)), tab.references)
+    @test !tab.blocks[9] && length(tab.references) == 130 &&
+        all(==(_IND1_VR | UInt32(1)), tab.references)
 
     # clean_block: the indirects with data in the block of `size` slots from number `first`; 130 are held, numbers 1 .. 130
     @test LK.clean_block(tab, 0, 32) == 31                  # the preallocated array: slot 0 holds none
@@ -101,7 +111,8 @@ function _ind1_rows(::Type{T}) where {T}
     @test length(tab.values) == 70 && count(tab.blocks) == 7
     LK.destroy_indirect_table(tr)
     @test tr.indirects === nothing
-    @test isempty(tab.values) && isempty(tab.buckets) && isempty(tab.wild) && isempty(tab.references)
+    @test isempty(tab.values) && isempty(tab.buckets) && isempty(tab.wild) &&
+        isempty(tab.references)
     @test !any(tab.blocks)
     @test LK.destroy_indirect_table(tr) === nothing         # no table: nothing to do
     w = LK.trie_intern_indirect(tr, lk_gnd(T, Int64(70)), true)
@@ -116,7 +127,8 @@ function _ind1_rows(::Type{T}) where {T}
     tab = tr.indirects::LK.indirect_table{T}
     @test length(tab.values) == 40
     @test LK.empty_trie(gd, tr, v -> nothing)
-    @test tr.indirects === nothing && isempty(tab.values) && isempty(tab.references) && !any(tab.blocks)
+    @test tr.indirects === nothing && isempty(tab.values) && isempty(tab.references) &&
+        !any(tab.blocks)
     return nothing
 end
 

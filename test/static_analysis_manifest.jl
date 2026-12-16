@@ -6982,8 +6982,10 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.fetchAtomArray, Tuple{LK.atoms_t, Int}, true),
     (LK.ATOM_IS_FREE, Tuple{UInt32}, true), (LK.ATOM_IS_RESERVED, Tuple{UInt32}, true),
     (LK.ATOM_IS_VALID, Tuple{UInt32}, true),
-    (LK.INDIRECT_IS_FREE, Tuple{UInt32}, true), (LK.INDIRECT_IS_RESERVED, Tuple{UInt32}, true),   # INDIR1
-    (LK.INDIRECT_IS_VALID, Tuple{UInt32}, true), (LK.INDIRECT_REF_COUNT, Tuple{UInt32}, true),
+    (LK.INDIRECT_IS_FREE, Tuple{UInt32}, true),
+    (LK.INDIRECT_IS_RESERVED, Tuple{UInt32}, true),   # INDIR1
+    (LK.INDIRECT_IS_VALID, Tuple{UInt32}, true),
+    (LK.INDIRECT_REF_COUNT, Tuple{UInt32}, true),
     (LK.initReservedSymbols!, Tuple{LK.atoms_t}, false),
     (LK._PL_atoms, Tuple{}, false),
     (LK.new_reserved_symbol, Tuple{LK.atoms_t, Int, Vector{UInt8}}, false),

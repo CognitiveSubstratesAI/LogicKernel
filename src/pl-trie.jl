@@ -1274,7 +1274,8 @@ function intern_indirect(tab::indirect_table{T}, v::T, create::Bool)::word where
     if k === nothing                                            # a wildcard: compare with every value
         for i in eachindex(tab.values)
             ref = tab.references[i]
-            INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) && bump_ref(tab, i, ref) &&
+            INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) &&
+                bump_ref(tab, i, ref) &&
                 return consTagged(i, indirect_tagex(tab.values[i]))
         end
     else
@@ -1282,13 +1283,15 @@ function intern_indirect(tab::indirect_table{T}, v::T, create::Bool)::word where
         if b !== nothing
             for i in b
                 ref = tab.references[i]
-                INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) && bump_ref(tab, i, ref) &&
+                INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) &&
+                    bump_ref(tab, i, ref) &&
                     return consTagged(i, indirect_tagex(v))
             end
         end
         for i in tab.wild
             ref = tab.references[i]
-            INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) && bump_ref(tab, i, ref) &&
+            INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) &&
+                bump_ref(tab, i, ref) &&
                 return consTagged(i, indirect_tagex(v))
         end
     end
@@ -1296,7 +1299,9 @@ function intern_indirect(tab::indirect_table{T}, v::T, create::Bool)::word where
     idx = MSB(length(tab.values) + 1)                           # reserve_indirect: idx = MSB(index)
     tab.blocks[idx + 1] || allocate_indirect_block(tab, idx)
     push!(tab.values, v)
-    push!(tab.references, UInt32(1) | INDIRECT_VALID_REFERENCE | INDIRECT_RESERVED_REFERENCE)
+    push!(
+        tab.references, UInt32(1) | INDIRECT_VALID_REFERENCE | INDIRECT_RESERVED_REFERENCE
+    )
     i = length(tab.values)
     if k === nothing
         push!(tab.wild, i)
