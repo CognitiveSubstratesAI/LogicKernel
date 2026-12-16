@@ -2700,6 +2700,7 @@ function _manifest_index(T)
         (LK.PL_type_error, Tuple{LD, String, Int}, false),
         (LK.PL_domain_error, Tuple{LD, String, Int}, false),
         (LK.PL_resource_error, Tuple{LD, String}, false),   # group F (D-0123): enterPortray
+        (LK.PL_no_memory, Tuple{LD}, false),
         (LK.PL_is_variable, Tuple{LD, Int}, false),   # L1c: the cold export (words: L1d/L1e)
         (LK.PL_unify, Tuple{LD, Int, Int}, false),
         (LK.PL_unify_atomic, Tuple{LD, Int, T}, false),
@@ -2870,6 +2871,14 @@ function _manifest_index(T)
         (LK.moveNumber, Tuple{LK.number, LK.number}, true),
         (LK.check_float, Tuple{LD, LK.number}, false),
         (LK.check_mpq, Tuple{LD, LK.number}, false),               # AR1-D: its error path raises the tripwire
+        # AR1-PORT: the result size check against max_integer_size (pl-gmp.c gmp_check_size, gmp_too_big): their error paths raise
+        (LK.gmp_too_big, Tuple{LD, LK.gmp_tb}, false),
+        (LK._mpz_limbs, Tuple{BigInt}, false),
+        (LK.gmp_check_size, Tuple{LD, UInt64}, false),
+        (LK.gmp_check_number, Tuple{LD, LK.number}, false),
+        (LK.gmp_check_number, Tuple{LD, LK.number, UInt64}, false),
+        (LK._ar_call2_dispatch, Tuple{LD, Int, LK.number, LK.number, LK.number}, false),
+        (LK._ar_call1_dispatch, Tuple{LD, Int, LK.number, LK.number}, false),
         # L1f f2: its error path raises the global overflow (int_too_big builds the ball), as check_float's
         (LK.check_int_bits, Tuple{LD, UInt64}, false),
         # V8 — the integer size checks (GMP aborts where upstream does not check), A_ADD_FC's slow
@@ -7997,6 +8006,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.variableHash, Tuple{LK.variable}, false),
     # the enums R1c adds
     (Base.Enums._enum_hash, Tuple{LK.av_action, UInt64}, false),
+    (Base.Enums._enum_hash, Tuple{LK.gmp_tb, UInt64}, false),
     (Base.Enums._enum_hash, Tuple{LK.cb_kind, UInt64}, false),
     (Base.Enums._enum_hash, Tuple{LK.target_module_type, UInt64}, false),   # MOD3a
     (Base.Enums._enum_hash, Tuple{LK.IOENC, UInt64}, false),

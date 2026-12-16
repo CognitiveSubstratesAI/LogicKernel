@@ -342,6 +342,88 @@ const MPZ_MAX_BYTES = typemax(UInt64) ÷ 8 - 1024
 "The largest big integer, in bytes, the kernel creates (pl-gmp.h): the stack limit or GMP's."
 maxBigIntSize(ld::PL_local_data)::UInt64 = min(UInt64(ld.stacks_limit) * 8, MPZ_MAX_BYTES)
 
+# ── max_integer_size (pl-gmp.c) ──────────────────────────────────────────────────────────────────
+# PORT: pl-gmp.h MPZ_LIMB_SIZE as _mpz_limbs
+# DIVERGES: the limbs of the magnitude from its bit length (`ndigits`), where upstream reads `abs(_mp_size)`: the same
+# count for a nonzero integer (a zero is one limb here, none there; no limit compares to it).
+"The number of 64-bit limbs of the magnitude of `x` (pl-gmp.h `MPZ_LIMB_SIZE`, unsigned)."
+_mpz_limbs(x::BigInt)::UInt64 = UInt64(cld(ndigits(x; base = 2), 64))
+
+# PORT: pl-gmp.c gmp_tb
+"Why a big integer is refused (pl-gmp.c `gmp_tb`; upstream spells the first `GMO_TB_OK`)."
+@enum gmp_tb::UInt8 begin
+    GMO_TB_OK = 0
+    GMP_TB_RESTRAINT
+    GMP_TB_STACK
+    GMP_TB_MALLOC
+end
+
+# PORT: pl-gmp.c gmp_too_big
+# DIVERGES (forced, decision 1 of docs/architecture.md, "Exceptions crossing Julia"): upstream's `PL_rethrow()` and the `longjmp`
+# of `outOfStack(.., STACK_OVERFLOW_THROW)` leave GMP's allocator through `LD->exception.throw_environment`; here the exception is
+# pending and the call returns false, so each case ends at once. Upstream's call after the switch ("just in case the above fails")
+# is not reached by any case and, as `outOfStack!` returns false with the ball laid, would replace the ball: it is left out, as is
+# the `#else` of `O_THROW` (`PL_fatal_error`). The caller is `gmp_check_size`, which `gmp_check_number` (pl-arith.jl, through
+# `_ar_call1`/`_ar_call2`/`_ar_call3`) calls on a size; upstream's caller is `mp_alloc`.
+"Raise the resource error of `why` (pl-gmp.c `gmp_too_big`): `resource_error(tripwire(max_integer_size, Max))`, the global stack's overflow, or `resource_error(memory)`; false."
+function gmp_too_big(ld::PL_local_data{T}, why::gmp_tb)::Bool where {T}
+    if why == GMP_TB_RESTRAINT
+        max = number()                                      # number max = { .type = V_INTEGER };
+        max.type = V_INTEGER
+        max.i = reinterpret(Int64, ld.gmp_max_integer_size) # max.value.i = LD->gmp.max_integer_size (size_t to int64_t: a limit past 2^63 wraps, as there)
+        PL_error(
+            ld, "", 0, "requires more than max_integer_size bytes", ERR_AR_TRIPWIRE,
+            mk_sym(T, :max_integer_size), max
+        )
+        return false                                        # PL_rethrow()
+    elseif why == GMP_TB_STACK
+        outOfStack!(ld, STACK_OVERFLOW_THROW, :global)      # outOfStack(&LD->stacks.global, STACK_OVERFLOW_THROW)
+        return false
+    end
+    PL_no_memory(ld)                                        # case GMP_TB_MALLOC: default:
+    return false                                            # PL_rethrow()
+end
+
+# PORT: pl-gmp.c gmp_check_size
+# DIVERGES: `globalStackLimit()` is upstream's `stacks.limit` in BYTES; the kernel's `stacks_limit` counts positions (words), so it is
+# multiplied by the word size, as `maxBigIntSize` above does (without its `MPZ_MAX_BYTES` bound, which upstream's test has not).
+# Upstream calls it from `mp_alloc`, GMP's allocator, for every block GMP asks for; Julia's BigInt allocates by itself and has no
+# allocator hook (`mp_alloc`, `mp_realloc`, `mp_free` and `mp_cleanup` stay evidence-only, D-1473), so the caller is `gmp_check_number`
+# on the result of a function. The path to close it: a BigInt-free number layer that allocates through the engine.
+"Whether a block of `bytes` may be allocated (pl-gmp.c `gmp_check_size`): at most 1000 bytes always; else raise through `gmp_too_big` and return false."
+function gmp_check_size(ld::PL_local_data, bytes::UInt64)::Bool
+    why = GMO_TB_OK                                         # gmp_tb why = GMO_TB_OK;
+    bytes <= 1000 && return true
+    if bytes > ld.gmp_max_integer_size
+        why = GMP_TB_RESTRAINT
+    elseif bytes > UInt64(ld.stacks_limit) * 8              # (size_t)globalStackLimit()
+        why = GMP_TB_STACK
+    else
+        return true
+    end
+    gmp_too_big(ld, why)
+    return false
+end
+
+# ORIGINAL: the size of a function's result against `max_integer_size`: the bytes of the limbs of an integer plus `extra`
+# limbs, or of a rational's numerator and denominator. Measured on swipl 10.1.20 (GMP's allocation of the result): an integer
+# result of `+`, `-` (binary), `<<` and `>>` is allocated one limb larger than it is (`extra` = 1: `1<<7999`, 125 limbs, raises
+# under 1000 bytes; `(1<<4000)*(1<<4000)+1` raises under 1008, the product alone does not), every other function's result and
+# each part of a rational are their limbs (`rdiv(1<<4000,3)*rdiv(1<<4000,3)`, a numerator of 126 limbs: raises under 1007, passes
+# under 1008). The intermediate blocks of a function (`2**8000` raises under 1024) are not modelled: see `gmp_check_size`.
+"Whether the integer or rational `r` is within `max_integer_size` (the tripwire is raised otherwise); true for any other type."
+function gmp_check_number(ld::PL_local_data, r::number, extra::UInt64 = UInt64(0))::Bool
+    ld.gmp_max_integer_size == typemax(UInt64) && return true
+    t = r.type
+    if t === V_MPZ
+        return gmp_check_size(ld, (_mpz_limbs(r.mpz) + extra) * 8)
+    elseif t === V_MPQ
+        gmp_check_size(ld, _mpz_limbs(r.mpq.num) * 8) || return false
+        return gmp_check_size(ld, _mpz_limbs(r.mpq.den) * 8)
+    end
+    return true
+end
+
 # ── the rounding mode (<fenv.h>) ─────────────────────────────────────────────────────────────────
 # ORIGINAL: C's `FE_TONEAREST`, `FE_UPWARD`, `FE_DOWNWARD`, `FE_TOWARDZERO`, `fegetround()` and `fesetround()`, which
 # the rounding code of pl-gmp.c and pl-arith.c calls. The constants are Julia's own of the running platform
