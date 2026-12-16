@@ -913,13 +913,13 @@ mutable struct event_callback{T, D}
     flags::UInt32                                       # EV_CALLBACK_*
 end
 
-# KERNEL-ONLY (no upstream struct of its own: the `function` and `closure.pointer` fields of pl-event.h `event_callback`): the C function pointer is a Julia callable and the `void *` closure any value; the function takes the database and
+# KERNEL-ONLY (no upstream struct of its own: the `function` and `closure.pointer` fields of pl-event.h `event_callback`): the C function pointer is a Julia callable and the `void *` closure any value, each typed by a parameter of the struct (`F`, `C`: the `PL_extension{F}` convention, no `Any` field); the function takes the database and
 # the local data as its first two arguments (upstream reads them from the thread's `LD`: there is no thread-local here), then the
 # closure, then the event's term references (`argv+1`, `argv+2`) for a callback of `argc` 1 or 2.
 "The C function of an event listener and its closure (pl-event.h `event_callback.function`, `closure.pointer`)."
-struct event_function
-    fn::Any                                             # the function (void (*)(void *) etc.)
-    closure::Any                                        # closure.pointer
+struct event_function{F, C}
+    fn::F                                               # the function (void (*)(void *) etc.): its own (singleton) type
+    closure::C                                          # closure.pointer: its own type
 end
 
 # PORT: pl-event.h event_list
