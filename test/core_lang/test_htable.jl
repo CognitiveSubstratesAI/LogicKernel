@@ -46,7 +46,10 @@ end
     @test ht.size == 1
     @test LK.addHTable(ht, UInt64(3), UInt64(32)) == UInt64(32)             # a tombstoned name takes a value again
     @test ht.size == 2
-    @test LK.sizeofTable(LK.newHTable(16)) == 32 + 40 + 16 * 16
+    # white-box, from upstream's formula (sizeofTable: `sizeof(struct table)` + `sizeof(struct kvs)` + `len` symbols); `struct kvs` has
+    # 48 bytes at swipl-devel af9e2e7e (the `int copied` after `resizing`; len 8, three ints 12 + 4 padding, next, prev, entries 24) and 40 at the pin
+    @test LK.sizeofTable(LK.newHTable(16)) == 32 + 48 + 16 * 16
+    @test LK.SIZEOF_KVS == 48
 end
 
 @testset "pl-table.c: the enumeration order is the bucket order, with reprobing" begin
@@ -156,6 +159,54 @@ end
     end
     @test sort(got) == [(k, k * 10) for k in UInt64(1):UInt64(4)]   # old-map bucket order is 4,1,2,3; its dead entries are read through the new map
     LK.freeTableEnum(e4)
+end
+
+@testset "pl-table.c: a resize marks the old map copied; htable_advance_kvs moves ht.kvs to the first map not copied (TAG1 C9, af9e2e7e)" begin
+    # os/pl-table.h af9e2e7e: `int copied; /* all entries are in next */`; htable_resize sets `kvs->copied = true` after
+    # htable_copy_kvs and calls htable_advance_kvs(ht), `while ( (kvs=ht->kvs)->copied ) CAS(&ht->kvs, kvs, kvs->next)`.
+    ht = LK.newHTable(4)
+    @test !ht.kvs.copied                                       # a fresh map is not copied
+    old = ht.kvs
+    for k in UInt64(1):UInt64(5)                               # the fifth insert resizes (see the testset above)
+        LK.updateHTable(ht, k, k * 10)
+    end
+    @test old.copied                                           # the map the entries were moved out of
+    @test ht.kvs !== old && ht.kvs === old.next && ht.kvs.len == 16
+    @test !ht.kvs.copied                                       # ht->kvs is the first map NOT completely copied
+    # a chain built by hand: k1 -> k2 -> k3
+    ht2 = LK.newHTable(4)
+    k1 = ht2.kvs
+    k2 = LK.htable_alloc_kvs(8)
+    k3 = LK.htable_alloc_kvs(16)
+    k1.next = k2
+    k2.prev = k1
+    k2.next = k3
+    k3.prev = k2
+    LK.htable_advance_kvs(ht2)
+    @test ht2.kvs === k1                                       # k1 is not copied: ht->kvs stays
+    k1.copied = true
+    LK.htable_advance_kvs(ht2)
+    @test ht2.kvs === k2                                       # one step: k2 is not copied
+    k2.copied = true
+    LK.htable_advance_kvs(ht2)
+    @test ht2.kvs === k3                                       # k3 is the last map and not copied
+    LK.htable_advance_kvs(ht2)
+    @test ht2.kvs === k3                                       # a second call stays
+    # two maps copied at once (a nested resize finished first): one call walks past both
+    ht3 = LK.newHTable(4)
+    j1 = ht3.kvs
+    j2 = LK.htable_alloc_kvs(8)
+    j3 = LK.htable_alloc_kvs(16)
+    j1.next = j2
+    j2.prev = j1
+    j2.next = j3
+    j3.prev = j2
+    j2.copied = true                                           # j1 still copying: ht->kvs may not advance past it
+    LK.htable_advance_kvs(ht3)
+    @test ht3.kvs === j1
+    j1.copied = true
+    LK.htable_advance_kvs(ht3)
+    @test ht3.kvs === j3
 end
 
 @testset "pl-table.c: clear, free_symbol, copy, copy_symbol" begin

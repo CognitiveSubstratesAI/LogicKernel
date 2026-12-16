@@ -2918,12 +2918,14 @@ struct symbol
 end
 
 # PORT: pl-table.h kvs as KVS
-# DIVERGES: `entries` is a vector (index `i` of upstream is `entries[i + 1]`), `resizing` a `Bool`, the `next`
-# and `prev` pointers `nothing` for NULL.
+# DIVERGES: `entries` is a vector (index `i` of upstream is `entries[i + 1]`), `resizing` and `copied` are `Bool`s, the `next`
+# and `prev` pointers `nothing` for NULL. `copied` is the field of swipl-devel af9e2e7e (os/pl-table.h): all entries of the
+# map are in `next`.
 "A map of key-value pairs of one size (pl-table.h `struct kvs`): the tables of a resize form a chain."
 mutable struct KVS
     len::Int                        # size of key-value map
     resizing::Bool                  # true while resizing
+    copied::Bool                    # all entries are in next
     accesses::Int                   # number of accesses
     next::Union{Nothing, KVS}       # next map
     prev::Union{Nothing, KVS}       # last map
@@ -3423,8 +3425,8 @@ const SIZEOF_IDG_NODE = 80
 const SIZEOF_IDG_MONO = 24
 "`sizeof(struct table)` at the pin (os/pl-table.h): 32 (two `int`s and three pointers)."
 const SIZEOF_TABLE = 32
-"`sizeof(struct kvs)` at the pin (os/pl-table.h): 40."
-const SIZEOF_KVS = 40
+"`sizeof(struct kvs)` (os/pl-table.h, swipl-devel af9e2e7e): 48, with the `int copied` after `resizing` (40 at the pin 18168e62)."
+const SIZEOF_KVS = 48
 "`sizeof(struct symbol)` at the pin (os/pl-table.h): 16 (a key and a value)."
 const SIZEOF_SYMBOL = 16
 

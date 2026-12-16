@@ -100,7 +100,9 @@ end
 # PORT: pl-table.c htable_alloc_kvs
 "A new, empty key-value map of `len` entries."
 function htable_alloc_kvs(len::Int)::KVS
-    return KVS(len, false, 0, nothing, nothing, fill(symbol(NULL_KEY, NULL_VALUE), len))
+    return KVS(
+        len, false, false, 0, nothing, nothing, fill(symbol(NULL_KEY, NULL_VALUE), len)
+    )
 end
 
 # PORT: pl-table.c htable_free_kvs
@@ -188,6 +190,22 @@ function htable_copy_kvs(ht::Table, old_kvs::KVS, new_kvs::KVS)::Nothing
     return nothing
 end
 
+# PORT: pl-table.c htable_advance_kvs
+# DIVERGES: the `COMPARE_AND_SWAP_PTR(&ht->kvs, kvs, kvs->next)` is a store (one engine; the precedent: `htable_cas_new_kvs`).
+# The two `MEMORY_BARRIER()` calls and the retry loop of `acquire_kvs` that swipl-devel af9e2e7e adds (os/pl-table.c, O_PLMT
+# only) have no code here: the `#else` form of `acquire_kvs` is the one ported (file header).
+"""Make `ht.kvs` the first map that is not completely copied to its successor.
+
+Operations start at `ht.kvs` and only look forward, so it may not advance past a map from which entries are still being
+copied; resizes may be nested (a thread that is directed to the new map while it is being filled may resize the new map)."""
+function htable_advance_kvs(ht::Table)::Nothing
+    while true
+        kvs = ht.kvs
+        kvs.copied || return nothing                # while ( (kvs=ht->kvs)->copied )
+        ht.kvs = kvs.next::KVS                      # COMPARE_AND_SWAP_PTR(&ht->kvs, kvs, kvs->next)
+    end
+end
+
 # PORT: pl-table.c htable_resize
 "Resize the table whose map `kvs` is full or reprobed too often: the new map (`kvs.next` when one exists)."
 function htable_resize(ht::Table, kvs::KVS)::KVS
@@ -213,7 +231,8 @@ function htable_resize(ht::Table, kvs::KVS)::KVS
         htable_copy_kvs(ht, kvs, new_kvs)
         new_kvs.resizing = false
 
-        ht.kvs = new_kvs
+        kvs.copied = true
+        htable_advance_kvs(ht)
 
         htable_maybe_free_kvs(ht)
     else
@@ -533,11 +552,11 @@ function advanceTableEnum(e::TableEnum)::Tuple{Bool, UInt64, UInt64}
 end
 
 # PORT: pl-table.c sizeofTable
-# DIVERGES: the sizes of upstream's structs on a 64-bit machine (`struct table` 32 bytes, `struct kvs` 40, `struct symbol` 16),
-# not Julia's.
+# DIVERGES: the sizes of upstream's structs on a 64-bit machine (`SIZEOF_TABLE` 32 bytes, `SIZEOF_KVS` 48, `SIZEOF_SYMBOL` 16,
+# src/pl-incl.jl), not Julia's.
 "The memory usage of `ht` in bytes, as upstream counts it."
 function sizeofTable(ht::Table)::Int
-    return 32 + 40 + ht.kvs.len * 16
+    return SIZEOF_TABLE + SIZEOF_KVS + ht.kvs.len * SIZEOF_SYMBOL
 end
 
 # PORT: pl-table.c PL_new_hash_table

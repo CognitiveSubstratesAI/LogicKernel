@@ -63,7 +63,9 @@ AW = "test/core_lang/test_attvar_wakeup.jl"
 PCT = [PS, BC, RU, AW]                                                 # the files that compile a constant into ==, \==, =
 FT = "test/core_lang/test_functor_table.jl"
 HTT = [HT, FT]                                                         # the files that reach pointerHashValue (C8)
-TARGETS = sorted(set(L + IDX + TRIES + PCT + HTT))
+COV = "test/core_lang/test_coverage_swipl.jl"
+KT = [HT, COV]                                                         # the files that reach os/pl-table.jl: the table file, the coverage table (C9)
+TARGETS = sorted(set(L + IDX + TRIES + PCT + HTT + KT))
 INC = "src/pl-incl.jl"
 
 
@@ -199,4 +201,21 @@ MUTANTS = [
     # whose buckets `pointerHashValue` also picks (src/pl-funct.jl). ----
     m("TAG1-H10 PTR_HASH_SHIFT 8, the LMASK_BITS of the cell (KILL HTS `PTR_HASH_SHIFT == 7`, the ten bucket rows of both sizes, the enumeration order 4096, 4660, 300, 1000)",
       "const PTR_HASH_SHIFT = 7\n", "const PTR_HASH_SHIFT = 8\n", HTT, file="src/pl-funct.jl"),
+    # ---- C9: `struct kvs` gains `copied` (os/pl-table.h af9e2e7e), htable_resize marks the old map copied and htable_advance_kvs moves ht.kvs forward
+    # (HK = the testset "pl-table.c: a resize marks the old map copied; htable_advance_kvs moves ht.kvs to the first map not copied (TAG1 C9, af9e2e7e)" of
+    # test/core_lang/test_htable.jl; KT = the table file and the coverage test, whose table is a `Table`). The SIZEOF_KVS 48 constant is TBP-K2
+    # (tools/mutants/TBP.py) and the `sizeofTable` formula PLTABLE-14. ----
+    m("TAG1-K1 htable_resize does not mark the old map copied (KILL HK `old.copied`, `ht.kvs === old.next`; the table's map never advances)",
+      "        kvs.copied = true\n        htable_advance_kvs(ht)\n", "        htable_advance_kvs(ht)\n", KT, file="src/os/pl-table.jl"),
+    m("TAG1-K2 htable_resize marks the NEW map copied (KILL HK `old.copied`, `!ht.kvs.copied`)",
+      "        kvs.copied = true\n", "        new_kvs.copied = true\n", KT, file="src/os/pl-table.jl"),
+    m("TAG1-K3 htable_advance_kvs never advances (KILL HK `ht.kvs !== old` after the resize and the hand-built chain rows `ht2.kvs === k2`)",
+      "        kvs.copied || return nothing                # while ( (kvs=ht->kvs)->copied )\n", "        return nothing\n", KT, file="src/os/pl-table.jl"),
+    m("TAG1-K4 htable_advance_kvs advances over a map not copied (KILL HK `ht2.kvs === k1` while k1 is not copied)",
+      "        kvs.copied || return nothing                # while ( (kvs=ht->kvs)->copied )\n", "        kvs.next === nothing && return nothing\n", KT, file="src/os/pl-table.jl"),
+    m("TAG1-K5 htable_advance_kvs steps once (KILL HK the `j1`..`j3` row: both copied, one call must reach j3)",
+      "        ht.kvs = kvs.next::KVS                      # COMPARE_AND_SWAP_PTR(&ht->kvs, kvs, kvs->next)\n    end\n",
+      "        ht.kvs = kvs.next::KVS\n        return nothing\n    end\n", KT, file="src/os/pl-table.jl"),
+    m("TAG1-K6 a fresh map starts copied (KILL HK `!ht.kvs.copied` on a new table)",
+      "        len, false, false, 0, nothing, nothing,", "        len, false, true, 0, nothing, nothing,", KT, file="src/os/pl-table.jl"),
 ]

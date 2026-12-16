@@ -3206,10 +3206,10 @@ end
 
 # PORT: pl-table.h sizeofTablePP
 # (os/pl-table.c sizeofTable)
-# DIVERGES: upstream's is `sizeof(struct table) + sizeof(struct kvs) + ht->kvs->len * sizeof(struct symbol)` (32, 40 and 16 bytes at the pin);
+# DIVERGES: upstream's is `sizeof(struct table) + sizeof(struct kvs) + ht->kvs->len * sizeof(struct symbol)` (32, 48 and 16 bytes at af9e2e7e; `struct kvs` has 40 at the pin 18168e62);
 # the kernel's table is an `IdDict` that keeps no `kvs->len`, so the capacity is modelled: `newHTablePP(4)` (pl-tabling.c:8267, :10117), doubled
 # while the table holds more than half of it; upstream's `len` follows its resize and reprobe history (os/pl-table.c:259-272 `htable_resize`, :334 and
-# :380 the reprobe limit), the kernel's follows the rule above. The ONE row that compares it with swipl's pins a table of one entry, 136 bytes
+# :380 the reprobe limit), the kernel's follows the rule above. The ONE row that compares it with swipl's pins a table of one entry, 144 bytes (136 at the pin)
 # (test/core_lang/test_trie_property_idg_swipl.jl tp05): beyond one entry no row compares the number.
 "`sizeofTablePP(ht)`: the bytes a pointer table takes, with the capacity modelled (pl-table.h)."
 function sizeofTablePP(ht::IdDict)::Int
@@ -3235,7 +3235,7 @@ end
 # `IDG_SET_LINEAR_MAX` 8: pl-idgset.jl:171, :204, pl-idgset.c:245, :284), 56 bytes for a block of four (80 + 56 = 136, pinned); `SIZEOF_IDG_MONO` (24) is
 # charged for an `idg->mono` without deps as upstream. THE ONLY MODELLED PART is the capacity inside `sizeofTablePP` of the monotonic dependency
 # table `mono.deps` (see there): swipl's capacity follows its reprobe history, the kernel's a doubling rule; the match is pinned for ONE entry
-# (240 = 80 + 24 + 136, tp05) and is not claimed for more. Larger edge sets are not pinned by any row (no test grows a set past a block of four);
+# (248 = 80 + 24 + 144, tp05; 240 at the pin) and is not claimed for more. Larger edge sets are not pinned by any row (no test grows a set past a block of four);
 # `wait` and `deadlock` (`trie->stats.wait`, `.deadlock`, O_PLMT) are the constant 0: single-threaded, owner TH1. `invalidated`, `reevaluated`
 # (O_TRIE_STATS, defined at the pin) and the `idg_*` names fail for a trie without an IDG node, as upstream: `(idg=trie->data.IDG)` is false.
 "`\$trie_property(+Trie, ?Property)`: one statistic of `Trie`, the property named by `Property`'s functor with one argument (pl-trie.c)."
