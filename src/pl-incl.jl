@@ -7,6 +7,7 @@
 # UPSTREAM: swipl-devel src/pl-gmp.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-arith.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-proc.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-comp.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-op.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-prologflag.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-prologflag.c @ 18168e629eab
