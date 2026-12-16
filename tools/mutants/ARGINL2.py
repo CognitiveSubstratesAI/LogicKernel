@@ -36,12 +36,16 @@ TDC = [
 TDET = ["test/core_lang/test_det_swipl.jl"]
 RUN = TS + TR
 COMP = TS + TB + TR
-COMP_TB = TB + TS + TR   # the code cells first: ARGINL-C3 (STALL-1)
-# ARGINL-C3 (STALL-1, run 49705430154: NO VERDICT, the job ran into its 45-minute cap): a run of the clauses with the result variable not marked seen
-# ended in no target within the 1500 s cut (the stalled spot was not shown by the log); mutate_drive's `run_targets` stops only at a target that DECIDES, so
-# the 4 cuts added to 6000 s. test_body_code_swipl.jl only compiles and compares the code of the cells with swipl's (no clause is run; its goals are
-# `bg0`-`bg5`, never arg/3), so it cannot stall, and ab1 and ab8 differ at once (`B_ARG_CF` then a first-variable instruction for the result instead of
-# the seen-variable one): C3 lists it FIRST. Twin C4 was caught by test_arg_body_swipl.jl in 219 s, and keeps its order.
+COMP_TB = TB   # ARGINL-C3 only: the code cells alone (STALL-2)
+# ARGINL-C3 (STALL-1, STALL-2; runs 49705430154 and 49717856048 both NO VERDICT, the job cancelled at its 45-minute cap, the step at 2560 s):
+# mutate_drive's `run_targets` stops only at a target that DECIDES, and a target cut at LIMIT_S (1500 s) does not decide, so each stalling target costs a
+# whole 1500 s against the cap: a precompile plus two such targets is past it. mutate_ci prints nothing until its end (the log of a cancelled job holds no
+# target, no CUT record, no time), so the stalled spot is not shown. By reading: with the result variable not marked seen, the next goal's use of it
+# compiles as a FIRST occurrence (`B_ARGFIRSTVAR`: a fresh variable, not the value); test_arg_body_swipl.jl RUNS such clauses (a query is one `PL_next_solution`
+# call, the `n <= 50` bound does not stop a single run that never returns), so it is the target that can stall, and test_rules and test_p1 run clauses too.
+# test_body_code_swipl.jl compiles and compares only, and the twin C5 was caught by it at :1457 (`ours[k] == theirs[k]`, the same loop where ab1 and ab8 differ).
+# So C3 lists test_body_code_swipl.jl ALONE: at most ONE target, so at most one 1500 s cut (+ the precompile) fits the cap, and the verdict is caught
+# (ab1, ab8), or SURVIVED / TIMEOUT with the SIGQUIT stack in the record: a verdict either way, never the cap. Twin C4 was caught by test_arg_body_swipl.jl in 219 s.
 DEC = TS + TB + TDC
 GC = TS + TDET
 TARGETS = TS + TB + TR + TDC + TDET   # the baseline's (mutate_ci.py plan reads TARGETS)
