@@ -72,7 +72,7 @@ def try_entry(label, outlined=False):
 MUTANTS = [
     # ---- the emitters (TC rows t0, t7, t8, t10-t12)
     m("TR4-E1 add_else!: the else slot chain is not linked (KILL TC t7/t8: nested else slots, fixup_else! restores a 0 chain)",
-      "    push!(st.codes, code(st.else_loc))\n", "    push!(st.codes, code(0))\n"),
+      "    add_code!(st, code(st.else_loc))\n", "    add_code!(st, code(0))\n"),
     m("TR4-E3 fixup_else!: the distance is one too long (KILL TC t0: the skip of every T_TRY_* lands one code late)",
       "    st.codes[el + 1] = code(pc - el - 1)", "    st.codes[el + 1] = code(pc - el)"),
     m("TR4-E4 fixup_else!: the chain is not popped (KILL TC t8: after an inner fixup the outer else slot is lost; the assert of compile_trie)",
@@ -83,7 +83,7 @@ MUTANTS = [
       "add_smallint!(st::trie_compile_state, c1::code, c2::code, w::word)::Nothing =\n    add_vmi_d!(st, c1, code(w))",
       "add_smallint!(st::trie_compile_state, c1::code, c2::code, w::word)::Nothing =\n    add_vmi_d!(st, c1, code(w + word(1)))"),
     m("TR4-E7 add_vmi_else_i!: the operand is not the tagged word (KILL TC t11, t12: T_TRY_SMALLINT)",
-      "    add_else!(st)\n    push!(st.codes, code(w))\n", "    add_else!(st)\n    push!(st.codes, code(w + word(1)))\n"),
+      "    add_else!(st)\n    add_code!(st, code(w))\n", "    add_else!(st)\n    add_code!(st, code(w + word(1)))\n"),
     m("TR4-E9 add_smallint!: the instruction is c2 (EQUIVALENT: every call passes the same code twice)",
       "add_smallint!(st::trie_compile_state, c1::code, c2::code, w::word)::Nothing =\n    add_vmi_d!(st, c1, code(w))",
       "add_smallint!(st::trie_compile_state, c1::code, c2::code, w::word)::Nothing =\n    add_vmi_d!(st, c2, code(w))",

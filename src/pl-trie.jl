@@ -3042,10 +3042,26 @@ function trie_gen_unify_data(
     return unify_node_id(ld, Data, tr, nid, nothing)
 end
 
+# PORT: pl-trie.c move_buffer
+# DIVERGES: a buffer is a Vector: it has no static part, so there is no base that points into the struct that holds it and no
+# second case where the large one is handed to a new owner; both are the one copy of upstream's first case: `to` is emptied (`initBuffer(to)`),
+# given the capacity of `from` and the elements of `from` in their order, and `from` keeps its own. The elements are the same
+# objects (records such as `trie_choice` are not duplicated: upstream's `memcpy` moves a stack that is dead afterwards). Nothing in
+# `trie_gen_raw` calls it: its state is a record of `ld.trie_gens` from the first call on, so there is no stack copy to move into a
+# heap state at the first retry (see the DIVERGES of `trie_gen_raw`); it is the move such a copy would make.
+"Move the contents of the buffer `from` into the buffer `to`, in order (pl-trie.c `move_buffer`)."
+function move_buffer!(to::Vector{E}, from::Vector{E})::Nothing where {E}
+    to === from && return nothing
+    empty!(to)                                                  # initBuffer(to)
+    sizehint!(to, length(from))                                 # to->max
+    append!(to, from)                                           # memcpy(to->base, from->base, bytes); to->top
+    return nothing
+end
+
 # PORT: pl-trie.c trie_gen_raw
 # DIVERGES: the trie, the root (a node id) and the data kind are arguments (`Data` is a term reference or 0; `data_kind` selects what it
 # is unified with, see `trie_gen_unify_data`: 1 the node's handle `trie_node_handle`, upstream's `unify_node_id` through `unify_data`: `PL_unify_pointer`); the state is a record
-# of `ld.trie_gens` from the first call on (upstream: a C-stack copy until the first retry); `Mark`/`Undo` are a foreign frame
+# of `ld.trie_gens` from the first call on (upstream: a C-stack copy until the first retry, its buffers moved by `move_buffer!`); `Mark`/`Undo` are a foreign frame
 # (`PL_rewind_foreign_frame`), closed before a retry (as nb_current/2); a GLOBAL_OVERFLOW from `unify_trie_path!` is raised by
 # `raiseStackOverflow` (no `makeMoreStackSpace` retry, the stacks grow on demand); an exception (a `TrieRefusal` of `unify_key`)
 # releases the state and is rethrown; `gd` is the query's database (`clear_trie_state!`). On the first call `tr` is the trie, on a
@@ -3309,7 +3325,9 @@ end
 # PORT: pl-trie.c trie_compile_state
 # DIVERGES: ONE pass into growing vectors. Upstream compiles twice, a sizing pass and a pass into a buffer of the size it found
 # (`sizing`, `elses`, `grow_codes`, `start_trie_code`, `clean_trie_compile_state`, :4483-4565, a C memory device); the kernel takes
-# the non-sizing branch of `add_else`/`fixup_else` only. `codes` is the clause's code, `literals` its literal table (the operands of
+# the non-sizing branch of `add_else`/`fixup_else` only. `cmax` is upstream's `cmax`, the bytes allocated for the code, and `grow_codes!`
+# keeps its rule (512 bytes, then doubled) as the capacity the vector `codes` is given; as no sizing pass has fixed it, `cmax` starts at 0
+# and every code is emitted through `add_code!`, the `addCode` of upstream's non-sizing pass (`ctop` is `length(codes) * sizeof(code)`). `codes` is the clause's code, `literals` its literal table (the operands of
 # T_FLOAT/T_MPZ/T_STRING, see the OPERANDS note in src/pl-vmi.jl); `try_` is upstream's `try`; `tr` is upstream's `trie`; `else_loc`
 # is a 0-based code index as upstream's `entriesCodes` (0: none; code 0 is always T_TRIE_GEN2/3, never an else slot).
 "The state of compiling a trie into a clause (pl-trie.c `trie_compile_state`)."
@@ -3322,22 +3340,54 @@ mutable struct trie_compile_state{T}
     maxvar::Int                                                 # the highest variable number
     codes::Vector{code}                                         # the code
     literals::Vector{T}                                         # the literal table of the code
+    cmax::Int                                                   # the bytes allocated for the code (`grow_codes!`)
 end
 
 # PORT: pl-trie.c init_trie_compile_state
 "A new compile state for `tr` (pl-trie.c `init_trie_compile_state`)."
 init_trie_compile_state(tr::trie{T}) where {T} =
-    trie_compile_state{T}(tr, false, false, false, 0, 0, code[], T[])
+    trie_compile_state{T}(tr, false, false, false, 0, 0, code[], T[], 0)
+
+# PORT: pl-trie.c grow_codes
+# DIVERGES: the buffer is the vector `st.codes`, not a `PL_realloc`'d clause: the size rule is upstream's (the allocated bytes `cmax`, at
+# least 512, doubled until `ctop + minfree` fit) and its result is `cmax` and the capacity given to the vector (`sizehint!`, in codes:
+# the bytes over `sizeof(code)`); `ctop` is `length(codes) * sizeof(code)` and there is no clause header (`clauseBytes`: the
+# kernel's clause is made from the vectors by `create_trie_clause`). The vector grows by itself too: `cmax` is the contract, not the memory.
+"Make room for `minfree` more bytes of code: `cmax` becomes 512 or its value, doubled until they fit (pl-trie.c `grow_codes`)."
+function grow_codes!(st::trie_compile_state, minfree::Int)::Nothing
+    sz = st.cmax
+    if sz < 512
+        sz = 512
+    end
+    ctop = length(st.codes) * sizeof(code)
+    while ctop + minfree > sz
+        sz *= 2
+    end
+    sizehint!(st.codes, sz ÷ sizeof(code))                      # PL_realloc(state->clause, clauseBytes(sz))
+    st.cmax = sz
+    return nothing
+end
+
+# ORIGINAL: upstream's `addCode` macro of the non-sizing pass (pl-trie.c :4489-4497) as a function: the check against `cmax`, then the
+# store. Every emitter goes through it, so `grow_codes!` is reached as upstream's is; the sizing branch is not here (one pass).
+"Append the code `obj`, growing the allocation first when it does not fit (the `addCode` of pl-trie.c)."
+function add_code!(st::trie_compile_state, obj::code)::Nothing
+    if length(st.codes) * sizeof(code) + sizeof(code) > st.cmax
+        grow_codes!(st, sizeof(code))
+    end
+    push!(st.codes, obj)
+    return nothing
+end
 
 # PORT: pl-trie.c add_vmi
 "Add the instruction `c` (pl-trie.c `add_vmi`)."
-add_vmi!(st::trie_compile_state, c::code)::Nothing = (push!(st.codes, c); nothing)
+add_vmi!(st::trie_compile_state, c::code)::Nothing = add_code!(st, c)
 
 # PORT: pl-trie.c add_vmi_d
 "Add the instruction `c` with the operand `d` (pl-trie.c `add_vmi_d`)."
 function add_vmi_d!(st::trie_compile_state, c::code, d::code)::Nothing
-    push!(st.codes, c)
-    push!(st.codes, d)
+    add_code!(st, c)
+    add_code!(st, d)
     return nothing
 end
 
@@ -3350,7 +3400,7 @@ add_vmi_w!(st::trie_compile_state, c::code, d::word)::Nothing = add_vmi_d!(st, c
 "Add the else slot of a T_TRY_* instruction and push it on the else chain; `fixup_else!` fills it (pl-trie.c `add_else`)."
 function add_else!(st::trie_compile_state)::Nothing
     el = length(st.codes)                                       # entriesCodes(state), 0-based
-    push!(st.codes, code(st.else_loc))
+    add_code!(st, code(st.else_loc))
     st.else_loc = el
     return nothing
 end
@@ -3358,9 +3408,9 @@ end
 # PORT: pl-trie.c add_vmi_else_d
 "Add the T_TRY_* instruction `c`, its else slot and the operand `d` (pl-trie.c `add_vmi_else_d`)."
 function add_vmi_else_d!(st::trie_compile_state, c::code, d::code)::Nothing
-    push!(st.codes, c)
+    add_code!(st, c)
     add_else!(st)
-    push!(st.codes, d)
+    add_code!(st, d)
     return nothing
 end
 
@@ -3404,9 +3454,9 @@ add_smallint!(st::trie_compile_state, c1::code, c2::code, w::word)::Nothing =
 # DIVERGES: as `add_smallint!`: always `c1`, the operand is the tagged word.
 "Add the T_TRY_* small-integer instruction `c1`, its else slot and the integer `w` (pl-trie.c `add_vmi_else_i`)."
 function add_vmi_else_i!(st::trie_compile_state, c1::code, c2::code, w::word)::Nothing
-    push!(st.codes, c1)
+    add_code!(st, c1)
     add_else!(st)
-    push!(st.codes, code(w))
+    add_code!(st, code(w))
     return nothing
 end
 
@@ -3928,10 +3978,12 @@ end
 
 # PORT: pl-trie.c start_trie_code
 # DIVERGES: one pass (see `trie_compile_state`): there is no sizing pass to end and no clause to allocate, so what the second
-# pass starts from is an empty code and literal table (upstream: `ctop = 0`, a `memset` clause) and the flags it resets.
+# pass starts from is an empty code and literal table (upstream: `ctop = 0`, a `memset` clause) and the flags it resets; `cmax` is 0
+# (upstream: the size the first pass found), so the first code makes `grow_codes!` allocate 512 bytes.
 "Prepare `st` for the pass that emits the code: empty tables, no pending else, the flags reset (pl-trie.c `start_trie_code`)."
 function start_trie_code(st::trie_compile_state)::Bool
     st.else_loc == 0 || error("start_trie_code: an else is pending")   # assert(state->else_loc == 0)
+    st.cmax = 0                                                 # no clause yet: `grow_codes!` allocates the first 512 bytes
     empty!(st.codes)
     empty!(st.literals)
     st.try_ = false
@@ -3949,6 +4001,7 @@ function clean_trie_compile_state(st::trie_compile_state)::Nothing
     empty!(st.codes)
     empty!(st.literals)
     st.else_loc = 0
+    st.cmax = 0
     return nothing
 end
 

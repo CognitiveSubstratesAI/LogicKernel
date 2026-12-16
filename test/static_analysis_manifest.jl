@@ -4446,6 +4446,10 @@ _manifest_tr1(T) = begin
         (LK.unify_node_id, Tuple{LD, Int, TR, Int, Nothing}, false),
         (LK.start_trie_code, Tuple{LK.trie_compile_state{T}}, false),
         (LK.clean_trie_compile_state, Tuple{LK.trie_compile_state{T}}, false),
+        # TRIEBUF1: the allocation size rule of the code buffer, its checked append, the buffer move of a gen state
+        (LK.grow_codes!, Tuple{LK.trie_compile_state{T}, Int}, false),
+        (LK.add_code!, Tuple{LK.trie_compile_state{T}, UInt64}, false),
+        (LK.move_buffer!, Tuple{Vector{LK.trie_choice}, Vector{LK.trie_choice}}, false),
         # TR1 A2b: the indirect table, the lookup, the flat lookup and insert, the walk and the statistics
         (LK.new_indirect_table, Tuple{Type{T}}, false),
         (LK.destroy_indirect_table, Tuple{TR}, false),
