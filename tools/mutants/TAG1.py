@@ -65,7 +65,8 @@ FT = "test/core_lang/test_functor_table.jl"
 HTT = [HT, FT]                                                         # the files that reach pointerHashValue (C8)
 COV = "test/core_lang/test_coverage_swipl.jl"
 KT = [HT, COV]                                                         # the files that reach os/pl-table.jl: the table file, the coverage table (C9)
-TARGETS = sorted(set(L + IDX + TRIES + PCT + HTT + KT))
+THT = "test/core_lang/test_termhash.jl"                                # the file that runs MurmurHashWide (C9b)
+TARGETS = sorted(set(L + IDX + TRIES + PCT + HTT + KT + [THT]))
 INC = "src/pl-incl.jl"
 
 
@@ -218,4 +219,20 @@ MUTANTS = [
       "        ht.kvs = kvs.next::KVS\n        return nothing\n    end\n", KT, file="src/os/pl-table.jl"),
     m("TAG1-K6 a fresh map starts copied (KILL HK `!ht.kvs.copied` on a new table)",
       "        len, false, false, 0, nothing, nothing,", "        len, false, true, 0, nothing, nothing,", KT, file="src/os/pl-table.jl"),
+    # ---- C9b: MurmurHashWide (src/pl-hash.jl, pl-hash.c af9e2e7e; THT = the testset "MurmurHashWide: the code points as little-endian 32-bit blocks (pl-hash.c, af9e2e7e)" of
+    # test/core_lang/test_termhash.jl, whose rows are python3's copy of the C text). TARGETS (D-0238): that file is the only one that calls the function (the kernel's own
+    # hash sites use MurmurHashAligned2 today). The `W4`/`W6` anchors carry context: `h ⊻= h >> 13` and `k ⊻= k >> r` also occur in MurmurHashAligned2. ----
+    m("TAG1-W1 MurmurHashWide leaves the length out of the seed, h = seed (KILL THT every pinned row, the equality with MurmurHashAligned2 of the bytes, the [0] / [0,0] row)",
+      "    h = seed ⊻ ((length(cps) * 4) % UInt32)", "    h = seed", [THT], file="src/pl-hash.jl"),
+    m("TAG1-W2 MurmurHashWide puts the code-point count, not the byte length n*4, into the seed (KILL THT the pinned rows, the equality with MurmurHashAligned2)",
+      "    h = seed ⊻ ((length(cps) * 4) % UInt32)", "    h = seed ⊻ (length(cps) % UInt32)", [THT], file="src/pl-hash.jl"),
+    m("TAG1-W3 MurmurHashWide keeps only the low 16 bits of a code point (KILL THT the rows 0x1f600 and 0x10ffff, the Int[0x1f600] row)",
+      "        k = c % UInt32 ", "        k = (c % UInt16) % UInt32 ", [THT], file="src/pl-hash.jl"),
+    m("TAG1-W4 MurmurHashWide's final mix shifts by 12, not 13 (KILL THT every pinned row)",
+      "        h ⊻= k\n    end\n    h ⊻= h >> 13\n", "        h ⊻= k\n    end\n    h ⊻= h >> 12\n", [THT], file="src/pl-hash.jl"),
+    m("TAG1-W5 MurmurHashWide takes the code points last first (KILL THT every pinned row of two or more code points, the equality with MurmurHashAligned2 for n >= 2)",
+      "    for c in cps\n", "    for c in Iterators.reverse(cps)\n", [THT], file="src/pl-hash.jl"),
+    m("TAG1-W6 MurmurHashWide's MIX omits the second k *= m (KILL THT every pinned row with a code point)",
+      "        k ⊻= k >> r\n        k *= m\n        h *= m\n        h ⊻= k\n    end\n    h ⊻= h >> 13\n",
+      "        k ⊻= k >> r\n        h *= m\n        h ⊻= k\n    end\n    h ⊻= h >> 13\n", [THT], file="src/pl-hash.jl"),
 ]

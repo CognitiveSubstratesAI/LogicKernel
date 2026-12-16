@@ -5739,6 +5739,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.MurmurHashAligned2, Tuple{NTuple{4, UInt64}, Int, UInt32}, true),
     (LK.MurmurHashAligned2, Tuple{NTuple{1, UInt64}, Int, UInt32}, true),
     (LK.MurmurHashAligned2, Tuple{Vector{UInt8}, Int, UInt32}, true),
+    (LK.MurmurHashWide, Tuple{Vector{UInt32}, UInt32}, true),
     # SHA-1 and the incremental MurmurHash (src/pl-termhash.jl)
     (LK.sha1_ctx, Tuple{}, false), (LK.rotl32, Tuple{UInt32, Int}, true),
     (LK.rotr32, Tuple{UInt32, Int}, true), (LK.bswap_32, Tuple{UInt32}, true),

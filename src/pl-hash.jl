@@ -64,3 +64,34 @@ function MurmurHashAligned2(key, len::Int, seed::UInt32)::UInt32
     h ⊻= h >> 15
     return h
 end
+
+# PORT: pl-hash.c MurmurHashWide
+# DIVERGES: takes the code points themselves (an `AbstractVector` of integer scalar values) instead of a `wchar_t` buffer and
+# its byte length `len`; upstream's `len` is `4*length(cps)` (the `n*4` of its portable branch, which is also what
+# `MurmurHashAligned2()` computes on a little-endian machine with a 4-byte `wchar_t`, the branch ported here). The surrogate-pair
+# joining of upstream's `SIZEOF_WCHAR_T == 2` build has no case: Julia's text is code points. Callers upstream (swipl-devel
+# af9e2e7e): `pl-atom.c` (the hash of a wide atom's text) and `pl-termhash.c` (wide text of term_hash/2 and variant_sha1/2);
+# the kernel's two callers hash the text as `MurmurHashAligned2` of a byte buffer today and do not call this function yet.
+"""
+    MurmurHashWide(cps, seed) -> UInt32
+
+MurmurHash2 of the code points `cps` taken as little-endian 32-bit blocks, so the hash does not depend on the byte order or
+on the size of `wchar_t` (pl-hash.c, swipl-devel af9e2e7e).
+"""
+function MurmurHashWide(cps::AbstractVector{<:Integer}, seed::UInt32)::UInt32
+    m = 0x5bd1e995
+    r = 24
+    h = seed ⊻ ((length(cps) * 4) % UInt32)             # h = seed ^ (unsigned int)(n*4)
+    for c in cps
+        k = c % UInt32                                  # unsigned int k = (unsigned int)*s++
+        k *= m                                          # MIX(h,k,m)
+        k ⊻= k >> r
+        k *= m
+        h *= m
+        h ⊻= k
+    end
+    h ⊻= h >> 13
+    h *= m
+    h ⊻= h >> 15
+    return h
+end

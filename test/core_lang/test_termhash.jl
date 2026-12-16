@@ -19,6 +19,7 @@ using LogicKernel:
     hash_end,
     HASH_BLOCK_SIZE,
     MurmurHashAligned2,
+    MurmurHashWide,
     MURMUR_SEED
 
 # TERM TYPES PER CHUNK: ALL — the term layer: src/pl-termhash.jl
@@ -108,6 +109,36 @@ end
         @test MurmurHashAligned2(buf[(off + 1):end], len, UInt32(seed)) == want
     end
     @test MURMUR_SEED == 0x1a3be34a                              # pl-hash.h
+end
+
+# ── MurmurHashWide (pl-hash.c, swipl-devel af9e2e7e; TAG1 C9b) ─────────────────────────────────────
+# Upstream: "hashes wide text of `len` bytes as little-endian 32-bit code points ... `h = seed ^ (n*4)`, one MIX per code point, no tail".
+# The expected values are python3's (no af9e2e7e build exists locally): the portable branch of pl-hash.c written out in python3, and checked
+# there to equal a python3 MurmurHashAligned2 of the little-endian bytes for every row below (the equality upstream's own comment states).
+@testset "MurmurHashWide: the code points as little-endian 32-bit blocks (pl-hash.c, af9e2e7e)" begin
+    for (cps, want_seed, want_zero) in (
+        (UInt32[], 0x6823ddff, 0x00000000), (UInt32[0x61], 0x3341874a, 0x3946647c),
+        (UInt32[0x61, 0x62, 0x63], 0xa4cff69f, 0x65b6ac70), (UInt32[0x1f600], 0xa4778c6f, 0x523db0a1),
+        (UInt32[0x10ffff, 0, 1, 2, 3], 0x85bb3575, 0x92652431),
+        (UInt32[0x68, 0x65, 0x6c, 0x6c, 0x6f], 0xbf9b1d68, 0x35c81172),
+        (UInt32[0x3b1, 0x3b2, 0x3b3, 0x3b4], 0x0afb27c2, 0x60b5f35d)
+    )
+        @test MurmurHashWide(cps, MURMUR_SEED) == want_seed
+        @test MurmurHashWide(cps, 0x00000000) == want_zero
+    end
+    # the empty text is the seed run through the final mix, and the seed 0 keeps it 0 (len 0: no block)
+    @test MurmurHashWide(UInt32[], MURMUR_SEED) == MurmurHashAligned2(UInt8[], 0, MURMUR_SEED) == 1747181055
+    # upstream's equality with MurmurHashAligned2 of the little-endian bytes (a 4-byte wchar_t on a little-endian host)
+    for n in 0:9, seed in (MURMUR_SEED, 0xdeadbeef)
+        cps = UInt32[UInt32((i * 2654435 + n * 977) % 0x110000) for i in 1:n]
+        bytes = UInt8[(c >> (8 * j)) % UInt8 for c in cps for j in 0:3]
+        @test MurmurHashWide(cps, seed) == MurmurHashAligned2(bytes, 4 * n, seed)
+    end
+    # the length enters the seed: two texts that differ only in length hash apart even when the blocks are zero
+    @test MurmurHashWide(UInt32[0], MURMUR_SEED) != MurmurHashWide(UInt32[0, 0], MURMUR_SEED)
+    # an `Integer` vector of another width gives the same hash (the code point is what is hashed)
+    @test MurmurHashWide([0x61, 0x62, 0x63], MURMUR_SEED) == 0xa4cff69f
+    @test MurmurHashWide(Int[0x1f600], MURMUR_SEED) == 0xa4778c6f
 end
 
 @testset "incremental MurmurHash (hash_state)" begin
