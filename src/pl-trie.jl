@@ -329,7 +329,7 @@ function clear_nodes(
     clear_node(gd, tr, 1, CN_ALL, vt)
     free_lingering_blocks(tr)
     free_node_chunks(tr)
-    tr.indirects = nothing                                      # destroy_indirect_table
+    destroy_indirect_table(tr)
     resize!(tr.nodes, 1)                                        # the arenas: nothing of the nodes is kept
     empty!(tr.free_ids)
     empty!(tr.blocks)
@@ -1149,16 +1149,107 @@ end
 
 # ---- INDIRECTS (trie_intern_indirect, pl-indirect.c) ----
 
+# PORT: pl-indirect.h MAX_INDIRECT_BLOCKS
+"The blocks of the array of indirects of a table (pl-indirect.h)."
+const MAX_INDIRECT_BLOCKS = 32
+# PORT: pl-indirect.h PREALLOCATED_INDIRECT_BLOCKS
+"The indirects numbered below this are in the table's own array, not in a block of their own (pl-indirect.h)."
+const PREALLOCATED_INDIRECT_BLOCKS = 32
+# PORT: pl-indirect.c INDIRECT_STATE_MASK
+"The two state bits of a reference word of an indirect: `INTBITSIZE` is 32 (pl-indirect.c)."
+const INDIRECT_STATE_MASK = UInt32(0x3) << 30
+# PORT: pl-indirect.c INDIRECT_RESERVED_REFERENCE
+const INDIRECT_RESERVED_REFERENCE = UInt32(0x1) << 31
+# PORT: pl-indirect.c INDIRECT_VALID_REFERENCE
+const INDIRECT_VALID_REFERENCE = UInt32(0x1) << 30
+# PORT: pl-indirect.c INDIRECT_IS_FREE
+INDIRECT_IS_FREE(ref::UInt32)::Bool = (ref & INDIRECT_STATE_MASK) == 0
+# PORT: pl-indirect.c INDIRECT_IS_RESERVED
+INDIRECT_IS_RESERVED(ref::UInt32)::Bool = (ref & INDIRECT_RESERVED_REFERENCE) != 0
+# PORT: pl-indirect.c INDIRECT_IS_VALID
+INDIRECT_IS_VALID(ref::UInt32)::Bool = (ref & INDIRECT_VALID_REFERENCE) != 0
+# PORT: pl-indirect.c INDIRECT_REF_COUNT_MASK
+const INDIRECT_REF_COUNT_MASK = ~INDIRECT_STATE_MASK
+# PORT: pl-indirect.c INDIRECT_REF_COUNT
+INDIRECT_REF_COUNT(ref::UInt32)::UInt32 = ref & INDIRECT_REF_COUNT_MASK
+
 # PORT: pl-indirect.c new_indirect_table
+# DIVERGES: the preallocated blocks (`blocks[i] = arr->preallocated` for `i < MSB(PREALLOCATED_INDIRECT_BLOCKS)`) are the flags set in
+# `blocks`; the bucket array, `no_hole_before`, `highest` and the mutex are not kept (see `indirect_table`).
 "A new, empty table of interned indirects of terms `T` (pl-indirect.c)."
-new_indirect_table(::Type{T}) where {T} =
-    indirect_table{T}(T[], Dict{UInt64, Vector{Int}}(), Int[])
+function new_indirect_table(::Type{T})::indirect_table{T} where {T}
+    blocks = fill(false, MAX_INDIRECT_BLOCKS)
+    for i in 0:(MSB(PREALLOCATED_INDIRECT_BLOCKS) - 1)
+        blocks[i + 1] = true                                    # arr->blocks[i] = arr->preallocated
+    end
+    return indirect_table{T}(T[], Dict{UInt64, Vector{Int}}(), Int[], UInt32[], blocks)
+end
+
+# PORT: pl-indirect.c clean_block
+# DIVERGES: the block is the range `first` to `first + size - 1` of the table's indirect numbers (upstream: a pointer to `size` indirect
+# structs) and the data of an indirect is its entry in `tab.values`: the entries in the range are counted (upstream: one `PL_free` of
+# `b->data` each) and the memory is Julia's, so the table is emptied by the caller (`destroy_indirect_table`). Index 0 holds none.
+"The number of indirects of `tab` in the block of `size` slots from number `first` that hold data (pl-indirect.c `clean_block`)."
+function clean_block(tab::indirect_table{T}, first::Int, size::Int)::Int where {T}
+    lo = max(first, 1)                                          # b = block
+    hi = min(first + size - 1, length(tab.values))              # end = block+size
+    return max(hi - lo + 1, 0)                                  # each `if ( b->data ) PL_free(b->data)`
+end
 
 # PORT: pl-indirect.c destroy_indirect_table
-# DIVERGES: nothing is freed (Julia's garbage collector): the trie drops the table.
-"Drop the table of interned indirects of `tr` (pl-indirect.c `destroy_indirect_table`)."
+# DIVERGES: the memory is Julia's: the table is emptied (every value, bucket and count dropped: a holder of the table sees an empty one)
+# and the trie drops it; no mutex, no bucket chain to free. The blocks are walked as upstream does (the preallocated ones, then each
+# allocated block from `MSB(PREALLOCATED_INDIRECT_BLOCKS)` up) and every indirect must lie in one of them.
+"Destroy the table of interned indirects of `tr` (pl-indirect.c `destroy_indirect_table`)."
 function destroy_indirect_table(tr::trie{T})::Nothing where {T}
+    tab = tr.indirects
+    if tab !== nothing
+        freed = clean_block(tab, 0, PREALLOCATED_INDIRECT_BLOCKS)
+        for i in MSB(PREALLOCATED_INDIRECT_BLOCKS):(MAX_INDIRECT_BLOCKS - 1)
+            if tab.blocks[i + 1]
+                bs = 1 << i
+                freed += clean_block(tab, bs, bs)
+            end
+        end
+        @assert freed == length(tab.values)
+        empty!(tab.values)
+        empty!(tab.buckets)
+        empty!(tab.wild)
+        empty!(tab.references)
+        fill!(tab.blocks, false)
+    end
     tr.indirects = nothing
+    return nothing
+end
+
+# PORT: pl-indirect.c bump_ref
+# DIVERGES: the indirect is the number `i` in `tab` (its count is `tab.references[i]`, upstream: `h->references`) and the
+# compare-and-swap is one step (single thread, as pl-atom.jl): the retry branch is kept as the C has it.
+"Raise the reference count of indirect `i` from `refs`; false when it is no longer valid (pl-indirect.c `bump_ref`)."
+function bump_ref(tab::indirect_table{T}, i::Int, refs::UInt32)::Bool where {T}
+    while true
+        if tab.references[i] == refs                            # COMPARE_AND_SWAP_UINT(&h->references, refs, refs+1)
+            tab.references[i] = refs + UInt32(1)
+            return true
+        else
+            refs = tab.references[i]
+            INDIRECT_IS_VALID(refs) || return false
+        end
+    end
+end
+
+# PORT: pl-indirect.c allocate_indirect_block
+# DIVERGES: block `idx` is not a separate array: its indirects are the entries `2^idx` to `2^(idx+1) - 1` of `tab.values` and
+# `tab.references`, which are made room for (`sizehint!`, Julia's growth is the allocation) and the flag `tab.blocks[idx + 1]` is set;
+# no mutex, no zeroing (an entry is made by `intern_indirect`), no `outOfCore` (Julia raises its out-of-memory error).
+"Allocate block `idx` of the array of indirects of `tab`, unless it is there (pl-indirect.c `allocate_indirect_block`)."
+function allocate_indirect_block(tab::indirect_table{T}, idx::Int)::Nothing where {T}
+    if !tab.blocks[idx + 1]
+        last = (2 << idx) - 1                                   # the last number of the block
+        sizehint!(tab.values, last)
+        sizehint!(tab.references, last)
+        tab.blocks[idx + 1] = true
+    end
     return nothing
 end
 
@@ -1174,28 +1265,38 @@ end
 
 # PORT: pl-indirect.c intern_indirect
 # DIVERGES: the table holds the values themselves (see `indirect_table`): found by `gnd_key` and `gnd_equal` where upstream hashes the
-# bytes and compares header and data; no reference counts (the handle is the index of the value, 1-based as upstream's).
+# bytes and compares header and data; the count of a found value is raised by `bump_ref` and a new one starts at 1 with the valid and
+# reserved bits, as upstream (the handle is the index of the value, 1-based as upstream's); the block of a new index is allocated
+# first (`allocate_indirect_block`, upstream's `reserve_indirect`).
 "The handle of the indirect `v` in `tab`: its index with the extended tag `tx`; a new one if `create`, else 0 when it is not there (pl-indirect.c)."
 function intern_indirect(tab::indirect_table{T}, v::T, create::Bool)::word where {T}
     k = gnd_key(v)
     if k === nothing                                            # a wildcard: compare with every value
         for i in eachindex(tab.values)
-            gnd_equal(tab.values[i], v) &&
+            ref = tab.references[i]
+            INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) && bump_ref(tab, i, ref) &&
                 return consTagged(i, indirect_tagex(tab.values[i]))
         end
     else
         b = get(tab.buckets, k, nothing)
         if b !== nothing
             for i in b
-                gnd_equal(tab.values[i], v) && return consTagged(i, indirect_tagex(v))
+                ref = tab.references[i]
+                INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) && bump_ref(tab, i, ref) &&
+                    return consTagged(i, indirect_tagex(v))
             end
         end
         for i in tab.wild
-            gnd_equal(tab.values[i], v) && return consTagged(i, indirect_tagex(v))
+            ref = tab.references[i]
+            INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) && bump_ref(tab, i, ref) &&
+                return consTagged(i, indirect_tagex(v))
         end
     end
     create || return word(0)
+    idx = MSB(length(tab.values) + 1)                           # reserve_indirect: idx = MSB(index)
+    tab.blocks[idx + 1] || allocate_indirect_block(tab, idx)
     push!(tab.values, v)
+    push!(tab.references, UInt32(1) | INDIRECT_VALID_REFERENCE | INDIRECT_RESERVED_REFERENCE)
     i = length(tab.values)
     if k === nothing
         push!(tab.wild, i)

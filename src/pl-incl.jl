@@ -1572,13 +1572,18 @@ end
 # DIVERGES (audit D-0453 Q3): upstream hashes the bytes of the interned indirect (MurmurHash) and compares header and data;
 # here the table holds the values (`values[i]` is upstream's indirect number `i`; the handle is `consTagged(i, tagex)`, as
 # `create_indirect`) in buckets by `gnd_key`, compared with `gnd_equal`; a value whose `gnd_key` is `nothing` is a WILDCARD
-# (in `wild`, searched with every lookup, and a lookup of such a value searches every value). No reference counts
-# (a trie never releases a single indirect; the table dies with `clear_nodes`).
+# (in `wild`, searched with every lookup, and a lookup of such a value searches every value). The reference count of indirect
+# `i` is `references[i]` (upstream's `indirect.references`, kept by `intern_indirect` and `bump_ref`; nothing lowers it: a trie
+# never releases a single indirect, the table dies with `clear_nodes`). The block array is the flags `blocks`: `blocks[i + 1]` is
+# upstream's `blocks[i] != NULL` (block `i` holds the indirects numbered `2^i` to `2^(i+1) - 1`; the memory is that of `values`,
+# see `allocate_indirect_block`). Upstream's `no_hole_before`, `highest`, `count` and the mutex are not kept (no hole is ever made).
 "The interned indirects of a trie (pl-indirect.h `indirect_table`)."
 mutable struct indirect_table{T}
     const values::Vector{T}                             # the indirect values, number 1.. = index 1..
     const buckets::Dict{UInt64, Vector{Int}}            # gnd_key -> indexes in `values` (of the values with that key)
     const wild::Vector{Int}                             # indexes in `values` of the values whose gnd_key is `nothing` (WILDCARDS)
+    const references::Vector{UInt32}                    # the reference count and state bits of `values[i]` (`indirect.references`)
+    const blocks::Vector{Bool}                          # `blocks[i + 1]`: block `i` of the array is allocated (`blocks[i]` of upstream)
 end
 
 # MOVED up from "recorded terms" below (TAB1 TR1): `trie{T}` holds the records of its values, a field type must be defined before it.

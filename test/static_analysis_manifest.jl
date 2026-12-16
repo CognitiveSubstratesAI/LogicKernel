@@ -4449,6 +4449,10 @@ _manifest_tr1(T) = begin
         # TR1 A2b: the indirect table, the lookup, the flat lookup and insert, the walk and the statistics
         (LK.new_indirect_table, Tuple{Type{T}}, false),
         (LK.destroy_indirect_table, Tuple{TR}, false),
+        # INDIR1: clean_block, bump_ref, allocate_indirect_block (pl-indirect.c)
+        (LK.clean_block, Tuple{LK.indirect_table{T}, Int, Int}, true),
+        (LK.bump_ref, Tuple{LK.indirect_table{T}, Int, UInt32}, false),
+        (LK.allocate_indirect_block, Tuple{LK.indirect_table{T}, Int}, false),
         (LK.indirect_tagex, Tuple{T}, false),
         (LK.intern_indirect, Tuple{LK.indirect_table{T}, T, Bool}, false),
         (LK.extern_indirect, Tuple{LK.indirect_table{T}, UInt64}, false),
@@ -6978,6 +6982,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.fetchAtomArray, Tuple{LK.atoms_t, Int}, true),
     (LK.ATOM_IS_FREE, Tuple{UInt32}, true), (LK.ATOM_IS_RESERVED, Tuple{UInt32}, true),
     (LK.ATOM_IS_VALID, Tuple{UInt32}, true),
+    (LK.INDIRECT_IS_FREE, Tuple{UInt32}, true), (LK.INDIRECT_IS_RESERVED, Tuple{UInt32}, true),   # INDIR1
+    (LK.INDIRECT_IS_VALID, Tuple{UInt32}, true), (LK.INDIRECT_REF_COUNT, Tuple{UInt32}, true),
     (LK.initReservedSymbols!, Tuple{LK.atoms_t}, false),
     (LK._PL_atoms, Tuple{}, false),
     (LK.new_reserved_symbol, Tuple{LK.atoms_t, Int, Vector{UInt8}}, false),
