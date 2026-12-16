@@ -64,9 +64,11 @@ end
 _qs_i64(n::Integer) = _qs_bytes(w -> LK.qlfPutInt64(Int64(n), w))
 _qs_f64(f::Float64) = _qs_bytes(w -> LK.qlfPutDouble(f, w))
 "The XR entry XR_ATOM of `name` (the reader's input)."
-_qs_atom(name::String) = vcat(_qs_code(LK.XR_ATOM), _qs_bytes(w -> LK.qlfPutString(name, LK.STR_NOLEN, w)))
+_qs_atom(name::String) =
+    vcat(_qs_code(LK.XR_ATOM), _qs_bytes(w -> LK.qlfPutString(name, LK.STR_NOLEN, w)))
 "The XR entry XR_FUNCTOR of `name/ar` (the reader's input)."
-_qs_func(name::String, ar::Integer) = vcat(_qs_code(LK.XR_FUNCTOR), _qs_atom(name), _qs_i64(ar))
+_qs_func(name::String, ar::Integer) =
+    vcat(_qs_code(LK.XR_FUNCTOR), _qs_atom(name), _qs_i64(ar))
 "An XR_INT entry."
 _qs_int(n::Integer) = vcat(_qs_code(LK.XR_INT), _qs_i64(n))
 "A compound term of the state file: `t`, the functor entry, the arguments."
@@ -84,7 +86,8 @@ _qs_text(ld, w) = String(LK.sym_text(LK._atom_value(ld, w)))
 "A new term reference holding the term of the record `nvars` + `body` (read by `loadQlfTerm`)."
 function _qs_load(ld, nvars, body)
     t = LK.PL_new_term_ref(ld)
-    LK.loadQlfTerm(ld, _qs_rstate(_qs_term(nvars, body)), t) || error("_qs_load: the record did not load")
+    LK.loadQlfTerm(ld, _qs_rstate(_qs_term(nvars, body)), t) ||
+        error("_qs_load: the record did not load")
     return t
 end
 
@@ -96,19 +99,27 @@ _qs_ascii(s::String) = collect(codeunits(s))
 
 @testset "saveXR (pl-qlf.c:2525-2574): tagged integers, floats, strings, [], the list constructor, atoms with ids and references" begin
     gd, ld = _qs_db()
-    bytes_of(ws...) = _qs_run(st -> (foreach(x -> LK.saveXR(ld, st, x), ws); st.savedXRTableId))
+    bytes_of(ws...) =
+        _qs_run(st -> (foreach(x -> LK.saveXR(ld, st, x), ws); st.savedXRTableId))
     # isTaggedInt: XR_INT, qlfPutInt64(valInt): 5 -> zig-zag 10 -> 0x8a, -5 -> 9 -> 0x89; no id is taken
     r, bytes = bytes_of(_qs_word(ld, _qs_int(5)), _qs_word(ld, _qs_int(-5)))
     @test bytes == UInt8[6, 0x8a, 6, 0x89] && r == 0
     # the two ends of the tagged range are still XR_INT (a guess at the range's names: PLMINTAGGEDINT/PLMAXTAGGEDINT of the kernel)
-    r, bytes = bytes_of(_qs_word(ld, _qs_int(LK.PLMAXTAGGEDINT)), _qs_word(ld, _qs_int(LK.PLMINTAGGEDINT)))
-    @test bytes == vcat(UInt8[6], _qs_i64(LK.PLMAXTAGGEDINT), UInt8[6], _qs_i64(LK.PLMINTAGGEDINT)) && r == 0
+    r, bytes = bytes_of(
+        _qs_word(ld, _qs_int(LK.PLMAXTAGGEDINT)), _qs_word(ld, _qs_int(LK.PLMINTAGGEDINT))
+    )
+    @test bytes == vcat(
+        UInt8[6], _qs_i64(LK.PLMAXTAGGEDINT), UInt8[6], _qs_i64(LK.PLMINTAGGEDINT)
+    ) && r == 0
     # an integer beyond the tagged range is no XR entry: upstream's assert(0), here an `error`
-    @test_throws ErrorException _qs_run(s -> LK.saveXR(ld, s, _qs_word(ld, _qs_int(Int64(1) << 62))))
+    @test_throws ErrorException _qs_run(
+        s -> LK.saveXR(ld, s, _qs_word(ld, _qs_int(Int64(1) << 62)))
+    )
     # isFloat: XR_FLOAT and the eight bytes, least significant first: 2.5 = 0x4004000000000000, -0.0 = 0x8000000000000000
     r, bytes = bytes_of(_qs_word(ld, vcat(_qs_code(LK.XR_FLOAT), _qs_f64(2.5))),
         _qs_word(ld, vcat(_qs_code(LK.XR_FLOAT), _qs_f64(-0.0))))
-    @test bytes == UInt8[7, 0, 0, 0, 0, 0, 0, 0x04, 0x40, 7, 0, 0, 0, 0, 0, 0, 0, 0x80] && r == 0
+    @test bytes == UInt8[7, 0, 0, 0, 0, 0, 0, 0x04, 0x40, 7, 0, 0, 0, 0, 0, 0, 0, 0x80] &&
+        r == 0
     # isString: getCharsString answers (all code points <= 0xff) XR_STRING and the BYTES; else XR_STRING_UTF8 and the code points
     str(code) = _qs_word(ld, code)
     r, bytes = bytes_of(
@@ -117,7 +128,7 @@ _qs_ascii(s::String) = collect(codeunits(s))
         str(vcat(_qs_code(LK.XR_STRING), _qs_i64(1), UInt8[0xe9])),                             # U+00E9 is a byte
         str(vcat(_qs_code(LK.XR_STRING), _qs_i64(1), UInt8[0xff])),                             # U+00FF: the last byte one
         str(vcat(_qs_code(LK.XR_STRING_UTF8), _qs_i64(1), UInt8[0xc4, 0x80])),                  # U+0100: the first wide one
-        str(vcat(_qs_code(LK.XR_STRING_UTF8), _qs_i64(2), UInt8[0xe2, 0x82, 0xac, 0x61])),      # "€a"
+        str(vcat(_qs_code(LK.XR_STRING_UTF8), _qs_i64(2), UInt8[0xe2, 0x82, 0xac, 0x61]))      # "€a"
     )
     @test bytes == vcat(
         UInt8[8, 0x86], _qs_ascii("abc"),
@@ -125,7 +136,7 @@ _qs_ascii(s::String) = collect(codeunits(s))
         UInt8[8, 0x82, 0xe9],
         UInt8[8, 0x82, 0xff],
         UInt8[13, 0x82, 0xc4, 0x80],                    # qlfPutStringW: the count (1), then the UTF-8 text of U+0100
-        UInt8[13, 0x84, 0xe2, 0x82, 0xac, 0x61],
+        UInt8[13, 0x84, 0xe2, 0x82, 0xac, 0x61]
     ) && r == 0
     # ATOM_nil is XR_NIL, ATOM_dot XR_CONS: no id, however often
     nilw = _qs_word(ld, _qs_code(LK.XR_NIL))
@@ -136,9 +147,18 @@ _qs_ascii(s::String) = collect(codeunits(s))
     foow = _qs_word(ld, _qs_atom("foo"))
     barw = _qs_word(ld, _qs_atom("bar"))
     r, bytes = bytes_of(foow, foow, barw, foow, barw)
-    @test bytes == vcat(UInt8[3, 0x86], _qs_ascii("foo"), UInt8[0, 0x81], UInt8[3, 0x86], _qs_ascii("bar"), UInt8[0, 0x81, 0, 0x82]) && r == 2
+    @test bytes == vcat(
+        UInt8[3, 0x86],
+        _qs_ascii("foo"),
+        UInt8[0, 0x81],
+        UInt8[3, 0x86],
+        _qs_ascii("bar"),
+        UInt8[0, 0x81, 0, 0x82]
+    ) && r == 2
     # a functor word is no XR entry for saveXR (not an atom): the assert(0)
-    @test_throws ErrorException _qs_run(s -> LK.saveXR(ld, s, _qs_word(ld, _qs_func("foo", 2))))
+    @test_throws ErrorException _qs_run(
+        s -> LK.saveXR(ld, s, _qs_word(ld, _qs_func("foo", 2)))
+    )
 end
 
 @testset "saveUCSAtom / putAtom (pl-fli.c:950, pl-qlf.c:2313): the text atom, a wide text blob, another blob type, the identifier map" begin
@@ -150,20 +170,43 @@ end
     # putAtom of a text atom: XR_ATOM and the bytes of the text with their count; no id (putAtom asks no table); a UTF-8 text is its bytes
     foow = _qs_word(ld, _qs_atom("foo"))
     ew = _qs_word(ld, _qs_atom("é"))
-    r, bytes = _qs_run(st -> (LK.putAtom(ld, st, foow); LK.putAtom(ld, st, foow); LK.putAtom(ld, st, ew); st.savedXRTableId))
-    @test bytes == vcat(UInt8[3, 0x86], _qs_ascii("foo"), UInt8[3, 0x86], _qs_ascii("foo"), UInt8[3, 0x84, 0xc3, 0xa9]) && r == 0
+    r, bytes = _qs_run(
+        st -> (
+            LK.putAtom(ld, st, foow);
+            LK.putAtom(ld, st, foow);
+            LK.putAtom(ld, st, ew);
+            st.savedXRTableId
+        )
+    )
+    @test bytes == vcat(
+        UInt8[3, 0x86],
+        _qs_ascii("foo"),
+        UInt8[3, 0x86],
+        _qs_ascii("foo"),
+        UInt8[3, 0x84, 0xc3, 0xa9]
+    ) && r == 0
     # a blob of the wide text type: XR_BLOB, its type (XR_BLOB_TYPE and the type's name, the id 1), then the type's save hook; a second one: the type is a reference
     tname = _qs_bytes(w -> LK.qlfPutString(LK.ucs_atom.name, LK.STR_NOLEN, w))
     ucs2 = LK.lookupUCSAtom(ld.atoms, UInt32[0x62])
-    r, bytes = _qs_run(st -> (LK.putAtom(ld, st, ucs); LK.putAtom(ld, st, ucs2); st.savedXRTableId))
-    @test bytes == vcat(UInt8[11, 12], tname, UInt8[0x84, 0xe2, 0x82, 0xac, 0x61], UInt8[11, 0, 0x81], UInt8[0x82, 0x62]) && r == 1
+    r, bytes = _qs_run(
+        st -> (LK.putAtom(ld, st, ucs); LK.putAtom(ld, st, ucs2); st.savedXRTableId)
+    )
+    @test bytes == vcat(
+        UInt8[11, 12],
+        tname,
+        UInt8[0x84, 0xe2, 0x82, 0xac, 0x61],
+        UInt8[11, 0, 0x81],
+        UInt8[0x82, 0x62]
+    ) && r == 1
     # ... and the reader gives the atom back
-    @test _qs_word(ld, vcat(UInt8[11, 12], tname, UInt8[0x84, 0xe2, 0x82, 0xac, 0x61])) == ucs
+    @test _qs_word(ld, vcat(UInt8[11, 12], tname, UInt8[0x84, 0xe2, 0x82, 0xac, 0x61])) ==
+        ucs
     # a blob of a type with no save hook: XR_BLOB, the type, then qlfPutString of its data
     otype = LK.PL_blob_t(LK.PL_BLOB_UNIQUE, "qs_blob")
     ow, _ = LK.lookupBlob(ld.atoms, UInt8[1, 2, 3], 3, otype)
     r, bytes = _qs_run(st -> (LK.putAtom(ld, st, ow); st.savedXRTableId))
-    @test bytes == vcat(UInt8[11, 12, 0x8e], _qs_ascii("qs_blob"), UInt8[0x86, 1, 2, 3]) && r == 1
+    @test bytes == vcat(UInt8[11, 12, 0x8e], _qs_ascii("qs_blob"), UInt8[0x86, 1, 2, 3]) &&
+        r == 1
     @test _qs_word(ld, bytes) == ow
     # the identifier map: a word with an entry is written as the word it maps to; saveXR keys its table on the word asked for (not the mapped one)
     barw = _qs_word(ld, _qs_atom("bar"))
@@ -176,7 +219,15 @@ end
         LK.putAtom(ld, st, barw)
         st.savedXRTableId
     end
-    @test bytes == vcat(UInt8[3, 0x86], _qs_ascii("bar"), UInt8[3, 0x86], _qs_ascii("bar"), UInt8[0, 0x81], UInt8[3, 0x86], _qs_ascii("bar")) && r == 1
+    @test bytes == vcat(
+        UInt8[3, 0x86],
+        _qs_ascii("bar"),
+        UInt8[3, 0x86],
+        _qs_ascii("bar"),
+        UInt8[0, 0x81],
+        UInt8[3, 0x86],
+        _qs_ascii("bar")
+    ) && r == 1
 end
 
 @testset "saveXRModule (pl-qlf.c:2592-2608): NULL is XR_NULL (no id), a module XR_MODULE and its name's entry, then a reference" begin
@@ -197,7 +248,13 @@ end
         LK.saveXRModule(ld, st, m2)
         st.savedXRTableId
     end
-    @test bytes == vcat(UInt8[10, 3, 0x88], _qs_ascii("qmod"), UInt8[0, 0x81, 0, 0x82], UInt8[10, 3, 0x8a], _qs_ascii("qmod2")) && r == 4
+    @test bytes == vcat(
+        UInt8[10, 3, 0x88],
+        _qs_ascii("qmod"),
+        UInt8[0, 0x81, 0, 0x82],
+        UInt8[10, 3, 0x8a],
+        _qs_ascii("qmod2")
+    ) && r == 4
     # the reader gives the module back
     st = _qs_rstate(vcat(UInt8[10, 3, 0x88], _qs_ascii("qmod")))
     @test LK._xr_word2ptr(st, LK.loadXR(ld, st)) === m
@@ -215,8 +272,15 @@ end
         LK.saveXRFunctor(ld, st, cons2)
         st.savedXRTableId
     end
-    @test bytes == vcat(UInt8[4, 3, 0x86], _qs_ascii("foo"), UInt8[0x84], UInt8[0, 0x81, 0, 0x82], UInt8[4, 2, 0x84]) && r == 3
-    @test LK.nameFunctor(ld.functors, _qs_word(ld, bytes[1:7])) == LK._atom_word!(ld, LK.mk_sym(_R, :foo))     # the reader: foo/2 back
+    @test bytes == vcat(
+        UInt8[4, 3, 0x86],
+        _qs_ascii("foo"),
+        UInt8[0x84],
+        UInt8[0, 0x81, 0, 0x82],
+        UInt8[4, 2, 0x84]
+    ) && r == 3
+    @test LK.nameFunctor(ld.functors, _qs_word(ld, bytes[1:7])) ==
+        LK._atom_word!(ld, LK.mk_sym(_R, :foo))     # the reader: foo/2 back
     # the map (functor -> functor): bar/1 is written for foo/2, but the table is keyed on foo/2 (savedXRConstant comes first)
     bar1 = _qs_word(ld, _qs_func("bar", 1))
     r, bytes = _qs_run() do st
@@ -226,7 +290,8 @@ end
         LK.saveXRFunctor(ld, st, foo2)
         st.savedXRTableId
     end
-    @test bytes == vcat(UInt8[4, 3, 0x86], _qs_ascii("bar"), UInt8[0x82], UInt8[0, 0x81]) && r == 2
+    @test bytes == vcat(UInt8[4, 3, 0x86], _qs_ascii("bar"), UInt8[0x82], UInt8[0, 0x81]) &&
+        r == 2
 end
 
 @testset "saveXRProc (pl-qlf.c:2638-2649): XR_PRED, the functor's entry, the module's entry; a procedure saved before is a reference" begin
@@ -242,9 +307,10 @@ end
         st.savedXRTableId
     end
     @test bytes == vcat(
-        UInt8[5, 4, 3, 0x86], _qs_ascii("foo"), UInt8[0x84], UInt8[10, 3, 0x88], _qs_ascii("qmod"),
+        UInt8[5, 4, 3, 0x86], _qs_ascii("foo"), UInt8[0x84], UInt8[10, 3, 0x88],
+        _qs_ascii("qmod"),
         UInt8[5, 4, 3, 0x86], _qs_ascii("bar"), UInt8[0x82], UInt8[0, 0x84],
-        UInt8[0, 0x81],
+        UInt8[0, 0x81]
     ) && r == 8
     # the reader gives the procedures back
     st = _qs_rstate(bytes)
@@ -256,13 +322,23 @@ end
 @testset "src_file_status / saveXRSourceFile (pl-qlf.c:2652-2679): the status letter, the name, the time; NULL is XR_FILE '-'; a reference the second time" begin
     gd, ld = _qs_db()
     file(c, name, time) = vcat(_qs_code(LK.XR_FILE, c), _qs_atom(name), _qs_f64(time))
-    st = _qs_rstate(vcat(file('u', "/q/u.pl", 11.5), file('s', "/q/s.pl", 12.5), file('U', "/q/U.pl", 13.5), file('S', "/q/S.pl", 14.5)))
+    st = _qs_rstate(
+        vcat(
+            file('u', "/q/u.pl", 11.5),
+            file('s', "/q/s.pl", 12.5),
+            file('U', "/q/U.pl", 13.5),
+            file('S', "/q/S.pl", 14.5)
+        )
+    )
     sfs = [LK._xr_word2ptr(st, LK.loadXR(ld, st)) for _ in 1:4]
     # `isfile ? (system ? 's' : 'u') : (system ? 'S' : 'U')`
     @test [LK.src_file_status(sf) for sf in sfs] == [Int('u'), Int('s'), Int('U'), Int('S')]
-    @test [String(LK.sym_text(sf.name)) for sf in sfs] == ["/q/u.pl", "/q/s.pl", "/q/U.pl", "/q/S.pl"]      # GUESS: the reader keeps the path as given
+    @test [String(LK.sym_text(sf.name)) for sf in sfs] ==
+        ["/q/u.pl", "/q/s.pl", "/q/U.pl", "/q/S.pl"]      # GUESS: the reader keeps the path as given
     # per file: XR_FILE (id), the status byte, the name's entry (XR_ATOM, the next id), the mtime; 11.5 = 0x4027..., 12.5 = 0x4029..., 13.5 = 0x402b..., 14.5 = 0x402d...
-    entry(c, name, hi) = vcat(UInt8[9, UInt8(c), 3, 0x8e], _qs_ascii(name), UInt8[0, 0, 0, 0, 0, 0, hi, 0x40])
+    entry(c, name, hi) = vcat(
+        UInt8[9, UInt8(c), 3, 0x8e], _qs_ascii(name), UInt8[0, 0, 0, 0, 0, 0, hi, 0x40]
+    )
     r, bytes = _qs_run() do st2
         foreach(sf -> LK.saveXRSourceFile(ld, st2, sf), sfs)
         LK.saveXRSourceFile(ld, st2, sfs[1])           # saved before: XR_REF 1
@@ -271,8 +347,9 @@ end
         st2.savedXRTableId
     end
     @test bytes == vcat(
-        entry('u', "/q/u.pl", 0x27), entry('s', "/q/s.pl", 0x29), entry('U', "/q/U.pl", 0x2b), entry('S', "/q/S.pl", 0x2d),
-        UInt8[0, 0x81], UInt8[9, UInt8('-')], UInt8[0, 0x89],
+        entry('u', "/q/u.pl", 0x27), entry('s', "/q/s.pl", 0x29),
+        entry('U', "/q/U.pl", 0x2b), entry('S', "/q/S.pl", 0x2d),
+        UInt8[0, 0x81], UInt8[9, UInt8('-')], UInt8[0, 0x89]
     ) && r == 9
     # the reader: the same four files (by name, kind, time) and then no file
     st3 = _qs_rstate(bytes)
@@ -294,15 +371,25 @@ end
     @test bytes == UInt8[0x76, 0x8e] && r == 0
     # '$VAR'(7) (no trailing $) is an ordinary compound: `t` (0x74), the functor $VAR/1 (id 1, the atom id 2), the argument 7 as XR_INT
     r, bytes = save(_qs_load(ld, 0, _qs_cmp("\$VAR", _qs_int(7))))
-    @test bytes == vcat(UInt8[0x74, 4, 3, 0x88], _qs_ascii("\$VAR"), UInt8[0x82, 6, 0x8e]) && r == 2
+    @test bytes ==
+          vcat(UInt8[0x74, 4, 3, 0x88], _qs_ascii("\$VAR"), UInt8[0x82, 6, 0x8e]) && r == 2
     # '$VAR$'(1, 2) has the arity 2: not FUNCTOR_dvard1, an ordinary compound
     r, bytes = save(_qs_load(ld, 0, _qs_cmp("\$VAR\$", _qs_int(1), _qs_int(2))))
-    @test bytes == vcat(UInt8[0x74, 4, 3, 0x8a], _qs_ascii("\$VAR\$"), UInt8[0x84, 6, 0x82, 6, 0x84]) && r == 2
+    @test bytes == vcat(
+        UInt8[0x74, 4, 3, 0x8a], _qs_ascii("\$VAR\$"), UInt8[0x84, 6, 0x82, 6, 0x84]
+    ) && r == 2
     # '$VAR$'(a): the argument is no tagged integer (the C's valInt of an atom word is garbage): an `error`
     @test_throws ErrorException save(_qs_load(ld, 0, _qs_cmp("\$VAR\$", _qs_atom("a"))))
     # g(a, [], 7): `t`, the functor g/3 and in order the arguments: the atom a (XR_ATOM), [] (XR_NIL), 7 (XR_INT)
-    r, bytes = save(_qs_load(ld, 0, _qs_cmp("g", _qs_atom("a"), _qs_code(LK.XR_NIL), _qs_int(7))))
-    @test bytes == vcat(UInt8[0x74, 4, 3, 0x82, UInt8('g'), 0x86], UInt8[3, 0x82, UInt8('a')], UInt8[1], UInt8[6, 0x8e]) && r == 3
+    r, bytes = save(
+        _qs_load(ld, 0, _qs_cmp("g", _qs_atom("a"), _qs_code(LK.XR_NIL), _qs_int(7)))
+    )
+    @test bytes == vcat(
+        UInt8[0x74, 4, 3, 0x82, UInt8('g'), 0x86],
+        UInt8[3, 0x82, UInt8('a')],
+        UInt8[1],
+        UInt8[6, 0x8e]
+    ) && r == 3
     # an atomic top term: the saveXR entry alone
     r, bytes = save(_qs_load(ld, 0, _qs_atom("zz")))
     @test bytes == UInt8[3, 0x84, UInt8('z'), UInt8('z')] && r == 1
@@ -314,31 +401,57 @@ end
 
 @testset "saveQlfTerm (pl-qlf.c:2715-2745): the variable count, the term numbered '\$VAR\$'(N) from 0, the bindings undone" begin
     gd, ld = _qs_db()
-    arg(n, t) = (a = LK.PL_new_term_ref(ld); LK._PL_get_arg(ld, n, t, a); a)
+    arg(n, t) = (a=LK.PL_new_term_ref(ld); LK._PL_get_arg(ld, n, t, a); a)
     # f(A, A, a, 7, g(B)): two variables, numbered in order of their first occurrence: A is 0 (twice), B is 1
-    t = _qs_load(ld, 2, _qs_cmp("f", _qs_var(0), _qs_var(0), _qs_atom("a"), _qs_int(7), _qs_cmp("g", _qs_var(1))))
+    t = _qs_load(
+        ld,
+        2,
+        _qs_cmp(
+            "f", _qs_var(0), _qs_var(0), _qs_atom("a"), _qs_int(7), _qs_cmp("g", _qs_var(1))
+        )
+    )
     r, bytes = _qs_run(st -> (LK.saveQlfTerm(ld, st, t), st.savedXRTableId))
     @test bytes == vcat(
         UInt8[0x84],                                                    # nvars 2
         UInt8[0x74, 4, 3, 0x82, UInt8('f'), 0x8a],                      # t, f/5 (id 1, atom id 2)
         UInt8[0x76, 0x80, 0x76, 0x80],                                  # v 0, v 0
         UInt8[3, 0x82, UInt8('a')], UInt8[6, 0x8e],                     # a (id 3), 7
-        UInt8[0x74, 4, 3, 0x82, UInt8('g'), 0x82, 0x76, 0x82],          # g/1 (ids 4, 5), v 1
+        UInt8[0x74, 4, 3, 0x82, UInt8('g'), 0x82, 0x76, 0x82]          # g/1 (ids 4, 5), v 1
     )
     @test r == (true, 5)
     # numberVars ran inside a foreign frame that was discarded: the variables are free again, and still ONE variable twice
     @test LK.PL_is_variable(ld, arg(1, t)) && LK.PL_is_variable(ld, arg(2, t))
-    @test LK.PL_unify_atom(ld, arg(1, t), LK.mk_sym(_R, :zz)) && _qs_atext(LK.PL_get_atom(ld, arg(2, t))) == "zz"
+    @test LK.PL_unify_atom(ld, arg(1, t), LK.mk_sym(_R, :zz)) &&
+        _qs_atext(LK.PL_get_atom(ld, arg(2, t))) == "zz"
     # a ground term: the count 0 (0x80); a list [a]: the functor '[|]'/2 with the name XR_CONS, then a and XR_NIL
-    lst = _qs_load(ld, 0, vcat(_qs_code('t', LK.XR_FUNCTOR, LK.XR_CONS), _qs_i64(2), _qs_atom("a"), _qs_code(LK.XR_NIL)))
+    lst = _qs_load(
+        ld,
+        0,
+        vcat(
+            _qs_code('t', LK.XR_FUNCTOR, LK.XR_CONS),
+            _qs_i64(2),
+            _qs_atom("a"),
+            _qs_code(LK.XR_NIL)
+        )
+    )
     r, bytes = _qs_run(st -> LK.saveQlfTerm(ld, st, lst))
     @test r === true && bytes == UInt8[0x80, 0x74, 4, 2, 0x84, 3, 0x82, UInt8('a'), 1]
     # atomic top terms: a float, an integer, a string
-    r, bytes = _qs_run(st -> LK.saveQlfTerm(ld, st, _qs_load(ld, 0, vcat(_qs_code(LK.XR_FLOAT), _qs_f64(2.5)))))
+    r, bytes = _qs_run(
+        st -> LK.saveQlfTerm(
+            ld, st, _qs_load(ld, 0, vcat(_qs_code(LK.XR_FLOAT), _qs_f64(2.5)))
+        )
+    )
     @test bytes == UInt8[0x80, 7, 0, 0, 0, 0, 0, 0, 0x04, 0x40]
     r, bytes = _qs_run(st -> LK.saveQlfTerm(ld, st, _qs_load(ld, 0, _qs_int(5))))
     @test bytes == UInt8[0x80, 6, 0x8a]
-    r, bytes = _qs_run(st -> LK.saveQlfTerm(ld, st, _qs_load(ld, 0, vcat(_qs_code(LK.XR_STRING), _qs_i64(2), _qs_ascii("hi")))))
+    r, bytes = _qs_run(
+        st -> LK.saveQlfTerm(
+            ld,
+            st,
+            _qs_load(ld, 0, vcat(_qs_code(LK.XR_STRING), _qs_i64(2), _qs_ascii("hi")))
+        )
+    )
     @test bytes == UInt8[0x80, 8, 0x84, UInt8('h'), UInt8('i')]
     # the round trip: loadQlfTerm of what was saved is the same term (the variable count is read by qlfGetInt32 as the C does)
     t2 = _qs_load(ld, 2, _qs_cmp("f", _qs_var(0), _qs_var(1), _qs_var(0)))
@@ -347,7 +460,8 @@ end
     @test LK.loadQlfTerm(ld, _qs_rstate(bytes), t3)
     name, arity = LK.PL_get_name_arity(ld, t3)
     @test _qs_atext(name) == "f" && arity == 3
-    @test LK.PL_unify_atom(ld, arg(3, t3), LK.mk_sym(_R, :yy)) && _qs_atext(LK.PL_get_atom(ld, arg(1, t3))) == "yy"
+    @test LK.PL_unify_atom(ld, arg(3, t3), LK.mk_sym(_R, :yy)) &&
+        _qs_atext(LK.PL_get_atom(ld, arg(1, t3))) == "yy"
     @test LK.PL_is_variable(ld, arg(2, t3))
 end
 
@@ -367,14 +481,16 @@ end
     @test c === st.current && (c.address, c.id) == (3, 3) && L(st) == [(10, 1), (5, 2)]
     # a HIGHER address between the buffered ones: inserted so the buffer stays in descending order of address (bottom to top)
     d = LK.push_wlabel(st, 7)
-    @test d === st.buf[2] && (d.address, d.id) == (7, 4) && L(st) == [(10, 1), (7, 4), (5, 2)]
+    @test d === st.buf[2] && (d.address, d.id) == (7, 4) &&
+        L(st) == [(10, 1), (7, 4), (5, 2)]
     @test LK.push_wlabel(st, 7) === d && st.next_id == 4          # found, not made again
     @test LK.push_wlabel(st, 10) === st.buf[1] && st.next_id == 4  # the bottom one found
     @test LK.push_wlabel(st, 5) === st.buf[3] && st.next_id == 4   # the top one found
     @test LK.push_wlabel(st, 3) === st.current && st.next_id == 4
     # above every buffered label: inserted at the bottom
     e = LK.push_wlabel(st, 20)
-    @test e === st.buf[1] && (e.address, e.id) == (20, 5) && L(st) == [(20, 5), (10, 1), (7, 4), (5, 2)]
+    @test e === st.buf[1] && (e.address, e.id) == (20, 5) &&
+        L(st) == [(20, 5), (10, 1), (7, 4), (5, 2)]
     # emit_wlabels: V_LABEL (256: 0x00 0x82) and the id for the label AT `here`, then the next one in order comes in; none at `here`: nothing
     r, bytes = _qs_fd() do w
         LK.emit_wlabels(st, 2, w)
@@ -382,12 +498,17 @@ end
     end
     @test bytes == UInt8[] && (st.current.address, st.current.id) == (3, 3)
     emitted(here) = _qs_fd(w -> LK.emit_wlabels(st, here, w))[2]
-    @test emitted(3) == UInt8[0x00, 0x82, 0x83] && (st.current.address, st.current.id) == (5, 2) && L(st) == [(20, 5), (10, 1), (7, 4)]
-    @test emitted(5) == UInt8[0x00, 0x82, 0x82] && (st.current.address, st.current.id) == (7, 4)
-    @test emitted(7) == UInt8[0x00, 0x82, 0x84] && (st.current.address, st.current.id) == (10, 1)
-    @test emitted(10) == UInt8[0x00, 0x82, 0x81] && (st.current.address, st.current.id) == (20, 5)
+    @test emitted(3) == UInt8[0x00, 0x82, 0x83] &&
+        (st.current.address, st.current.id) == (5, 2) && L(st) == [(20, 5), (10, 1), (7, 4)]
+    @test emitted(5) == UInt8[0x00, 0x82, 0x82] &&
+        (st.current.address, st.current.id) == (7, 4)
+    @test emitted(7) == UInt8[0x00, 0x82, 0x84] &&
+        (st.current.address, st.current.id) == (10, 1)
+    @test emitted(10) == UInt8[0x00, 0x82, 0x81] &&
+        (st.current.address, st.current.id) == (20, 5)
     # the last one: the buffer is empty, current becomes NULL (address 0)
-    @test emitted(20) == UInt8[0x00, 0x82, 0x85] && st.current.address == 0 && isempty(st.buf)
+    @test emitted(20) == UInt8[0x00, 0x82, 0x85] && st.current.address == 0 &&
+        isempty(st.buf)
     @test emitted(20) == UInt8[]                                   # nothing more
     # a label pushed after the pop reuses `current` (the same object) with a fresh id
     f = LK.push_wlabel(st, 30)
@@ -409,14 +530,23 @@ end
     @test bits(255, 1) == UInt8[0xff]
     @test bits(256, 2) == UInt8[0x01, 0x00]
     @test bits(-256, 2) == UInt8[0x01, 0x00]
-    @test bits(parse(BigInt, "0102030405060708090a"; base=16), 10) == UInt8[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    @test bits(parse(BigInt, "0102030405060708090a"; base=16), 10) ==
+        UInt8[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     @test bits(parse(BigInt, "0f"; base=16), 1) == UInt8[0x0f]          # an odd count of hex digits
     # assert(count == size): 0 exports no byte (the size 1 of put_mpz_size is then wrong, as in the C), and a wrong size
     @test_throws AssertionError bits(0, 1)
     @test_throws AssertionError bits(255, 2)
     @test_throws AssertionError bits(256, 1)
     # round trip with qlf_mpz_load (header, then the bytes)
-    for n in (BigInt(1), BigInt(-1), BigInt(255), BigInt(-256), BigInt(2)^64, -(BigInt(2)^64) - 1, BigInt(10)^40)
+    for n in (
+        BigInt(1),
+        BigInt(-1),
+        BigInt(255),
+        BigInt(-256),
+        BigInt(2)^64,
+        -(BigInt(2)^64) - 1,
+        BigInt(10)^40
+    )
         _, bytes = _qs_fd() do w
             size = LK.put_mpz_size(w, n)
             LK.put_mpz_bits(w, n, size)
