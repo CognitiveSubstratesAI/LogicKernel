@@ -873,8 +873,11 @@ function pl_nospy(ld::PL_local_data{T}, p::term_t)::foreign_t where {T}
         def = proc.definition                           # getProcDefinition(proc)
         if (def.flags & SPY_ME) != 0
             def.flags &= ~SPY_ME                        # clear(def, SPY_ME)
-            return printMessage(ld, :informational, _message_term(ld, :nospy, p)) ?
-                   FTRUE : FFALSE
+            return if printMessage(ld, :informational, _message_term(ld, :nospy, p))
+                FTRUE
+            else
+                FFALSE
+            end
         end
         return FTRUE
     end

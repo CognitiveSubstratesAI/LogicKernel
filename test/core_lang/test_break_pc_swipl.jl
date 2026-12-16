@@ -68,7 +68,10 @@ function _bp_rows()
             _rconj(
                 _rf("clause", _rf("bp2", _rv(6)), _rv(7), R),
                 _rf(
-                    ";", _rf("->", _rf("\$break_pc", R, _rg(99), _rv(8)), _rf("=", G, _rs("yes"))),
+                    ";",
+                    _rf(
+                        "->", _rf("\$break_pc", R, _rg(99), _rv(8)), _rf("=", G, _rs("yes"))
+                    ),
                     _rf("=", G, _rs("no"))
                 )
             )

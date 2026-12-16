@@ -689,7 +689,8 @@ vp_report(Rs) :- vp_pis(Ps), findall(R, ( member(PI, Ps), vp_row(PI, R) ), Rs).
 """
 
 # the swipl side of piece D: the encoder of `_VI_DRIVER`, then drv.pl's `vp_*` part (evidence/VMID2/drv.pl)
-const _VP_DRIVER = _VI_DRIVER * raw"""
+const _VP_DRIVER =
+    _VI_DRIVER * raw"""
 vp_case(G-none) :- !, ( catch(G, _, fail) -> S = true ; S = false ), vp_line(G, none, S).
 vp_case(G-P) :- ( catch('$profile'(G, cputime, P, 1000.0), _, fail) -> S = true ; S = false ), vp_line(G, P, S).
 vp_line(G, P, S) :- vp_report(Rs), format("~w ~w ~w ", [G, P, S]), enc(Rs), nl.
@@ -736,7 +737,9 @@ const _VP_PINNED = [
     raw"p_after none true [|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[|](d(1,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[]),[|](r(:(user,/(p_det,1)),1,0,0),[])),[|](none,[|](none,[|](d(2,0,0,[|](r(:(user,/(p_det,1)),2,0,0),[]),[]),[|](none,[|](d(2,0,0,[|](r(:(system,/($c_call_prolog,0)),1,0,0),[|](r(:(user,/(p_m8,0)),1,0,0),[])),[|](r(:(user,/(p_c,1)),2,0,0),[])),[|](none,[|](none,[|](none,[|](none,[|](none,[|](none,[])))))))))))))))))))"
 ]
 
-const _VP_PORTS = Dict("classic" => LK.PROFC_CLASSIC, "true" => LK.PROFC_TRUE, "false" => LK.PROFC_FALSE)
+const _VP_PORTS = Dict(
+    "classic" => LK.PROFC_CLASSIC, "true" => LK.PROFC_TRUE, "false" => LK.PROFC_FALSE
+)
 
 "The swipl lines for `cases` over the program in `path` (`vp_run/2`, options before the file: after it they are the script's argv)."
 function _vp_swipl_lines(path::String, cases::Vector{Tuple{String, String}})::Vector{String}
@@ -746,7 +749,8 @@ function _vp_swipl_lines(path::String, cases::Vector{Tuple{String, String}})::Ve
         goal = "vp_run('$path', [" * join(["$g-$p" for (g, p) in cases], ",") * "]),halt"
         read(
             pipeline(
-                addenv(`swipl -q -g $goal $f`, "LC_ALL" => "C"); stdin=devnull, stderr=devnull
+                addenv(`swipl -q -g $goal $f`, "LC_ALL" => "C"); stdin=devnull,
+                stderr=devnull
             ),
             String
         )
@@ -841,7 +845,8 @@ end
         (g, p) => _vp_rows(l) for ((g, p), l) in zip(_VP_CASES, _VP_PINNED[2:end])
     )
     for g in ["p_m$i" for i in 1:8]
-        @test any(r -> r[3] > 0, rows[(g, "true")]) && any(r -> r[1] > 0, rows[(g, "false")])
+        @test any(r -> r[3] > 0, rows[(g, "true")]) &&
+            any(r -> r[1] > 0, rows[(g, "false")])
         @test all(r -> r[3] == 0, rows[(g, "false")]) && !isempty(rows[(g, "false")])
         @test rows[(g, "classic")] == rows[(g, "true")]
     end
@@ -850,7 +855,9 @@ end
     # the backtracking row's Redos and the recursion's `<recursive>` caller: p_m1's p_b is redone twice, p_m3 keeps the one p_cnt
     # (the recursive calls are not Calls of the entry: swipl's `<recursive>` edge)
     @test any(r -> r[2] == 2, rows[("p_m1", "true")])
-    @test occursin("r(<recursive>,4,0,0)", _VP_PINNED[1 + findfirst(==(("p_m3", "true")), _VP_CASES)])
+    @test occursin(
+        "r(<recursive>,4,0,0)", _VP_PINNED[1 + findfirst(==(("p_m3", "true")), _VP_CASES)]
+    )
 end
 
 @testset "the pins of the profiler rows are swipl's (live, when swipl is on PATH)" begin

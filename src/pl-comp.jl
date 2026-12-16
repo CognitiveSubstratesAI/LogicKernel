@@ -4583,7 +4583,13 @@ function pl_clause_term_position3_va(
                 end
             else                                            # C_SOFTIF, C_IFTHENELSE, C_FASTCOND: <IF> C_CUT <THEN> C_JMP <jmp2> <ELSE>
                 elseloc = mk(nextpc.pc + Int(PC.codes[PC.pc + 2]))
-                cut = op == C_IFTHENELSE ? C_CUT : op == C_FASTCOND ? C_FASTCUT : C_SOFTCUT
+                cut = if op == C_IFTHENELSE
+                    C_CUT
+                elseif op == C_FASTCOND
+                    C_FASTCUT
+                else
+                    C_SOFTCUT
+                end
                 endloc = elseloc.pc + Int(PC.codes[elseloc.pc - 1])
                 if loc <= endloc
                     add_1_if_not_at_end(ld, mk(endloc), endpc, tail)

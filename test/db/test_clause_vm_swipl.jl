@@ -159,21 +159,31 @@ _cv_count(lines, word) = sum(l -> length(findall(word, l)), lines; init=0)
     # not a vacuous agreement: the .out has a line per row, and the rows' own evidence is in it
     @test names == ["t$i" for i in 0:44]
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
-    @test all(i -> startswith(expected[i + 1], names[i] * " ") || expected[i + 1] == names[i], eachindex(names))
+    @test all(
+        i -> startswith(expected[i + 1], names[i] * " ") || expected[i + 1] == names[i],
+        eachindex(names)
+    )
     body = expected[2:end]
     # `c[45]/2` is `PC-Instruction` and `Boundary-Position`; the error kinds, once or twice each; the instructions the rows list
     @test _cv_count(body, "c[45]/2") >= 100
-    @test _cv_count(body, _cv_codes("instantiation_error")) == 1 && _cv_count(body, _cv_codes("type_error")) == 2
-    @test _cv_count(body, _cv_codes("domain_error")) == 12 && _cv_count(body, _cv_codes("existence_error")) == 1
-    @test _cv_count(body, _cv_codes("i_call")) == 3 && _cv_count(body, _cv_codes("i_depart")) == 2
-    @test _cv_count(body, _cv_codes("i_exitfact")) >= 5 && _cv_count(body, _cv_codes("h_mpz")) == 1
-    @test _cv_count(body, _cv_codes("h_float")) == 1 && _cv_count(body, _cv_codes("h_string")) == 2
+    @test _cv_count(body, _cv_codes("instantiation_error")) == 1 &&
+        _cv_count(body, _cv_codes("type_error")) == 2
+    @test _cv_count(body, _cv_codes("domain_error")) == 12 &&
+        _cv_count(body, _cv_codes("existence_error")) == 1
+    @test _cv_count(body, _cv_codes("i_call")) == 3 &&
+        _cv_count(body, _cv_codes("i_depart")) == 2
+    @test _cv_count(body, _cv_codes("i_exitfact")) >= 5 &&
+        _cv_count(body, _cv_codes("h_mpz")) == 1
+    @test _cv_count(body, _cv_codes("h_float")) == 1 &&
+        _cv_count(body, _cv_codes("h_string")) == 2
     @test _cv_count(body, "a" * _cv_codes("failed")) >= 10
 
     kl = _cv_kernel_lines(_CVT, _CV_PL, names)
     @test length(kl) == length(expected)
-    for w in ("c[45]/2", _cv_codes("instantiation_error"), _cv_codes("type_error"), _cv_codes("domain_error"),
-              _cv_codes("existence_error"), _cv_codes("i_call"), _cv_codes("h_mpz"), "a" * _cv_codes("failed"))
+    for w in ("c[45]/2", _cv_codes("instantiation_error"), _cv_codes("type_error"),
+        _cv_codes("domain_error"),
+        _cv_codes("existence_error"), _cv_codes("i_call"), _cv_codes("h_mpz"),
+        "a" * _cv_codes("failed"))
         @test _cv_count(kl[2:min(end, length(expected))], w) == _cv_count(body, w)
     end
     for i in eachindex(kl)

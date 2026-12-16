@@ -273,7 +273,11 @@ _manifest_per_type(T) = (
     ),
     (LK.compareStandard_cells, Tuple{LK.PL_local_data{T}, Int, Int, Bool}, false),
     # CHEAPROWS4: the `incomparable` flag's `error` value (raises: allocates)
-    (LK.compareStandardOrder_cells, Tuple{LK.PL_local_data{T}, Int, Int, Vector{Int}}, false),
+    (
+        LK.compareStandardOrder_cells,
+        Tuple{LK.PL_local_data{T}, Int, Int, Vector{Int}},
+        false
+    ),
     (LK.raiseIncomparable_cells, Tuple{LK.PL_local_data{T}, Int, Int}, false),
     (LK._identical_atomic, Tuple{LK.PL_local_data{T}, Int, T}, false),
     # the occurs check on cells (L1d step 2): the visited stack may grow; the boundary allocates
@@ -2538,7 +2542,7 @@ function _manifest_index(T)
             LK.nat_sort,
             Tuple{
                 LD, LK.List_Record_cells, Int, Bool, LK.sort_order, Vector{Int},
-                Base.RefValue{Int},
+                Base.RefValue{Int}
             },
             false
         ),
@@ -6849,7 +6853,8 @@ _manifest_wam2(::Type{T}) where {T} = begin
         (
             LK.PL_sigaction,
             Tuple{
-                Vector{LK.sig_handler{T}}, Int, LK.pl_sigaction_t{T}, LK.pl_sigaction_t{T}
+                Vector{LK.sig_handler{T}}, Int, LK.pl_sigaction_t{T},
+                LK.pl_sigaction_t{T}
             },
             false
         ),

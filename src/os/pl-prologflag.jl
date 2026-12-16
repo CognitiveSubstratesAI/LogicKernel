@@ -1103,8 +1103,9 @@ function setTheme(
         )
         fid = PL_open_foreign_frame(ld)
         av = PL_new_term_ref(ld)
-        rc = PL_put_atom(ld, av, a) &&
-             PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, av)
+        rc =
+            PL_put_atom(ld, av, a) &&
+            PL_call_predicate(gd, ld, nothing, PL_Q_PASS_EXCEPTION, pred, av)
         PL_close_foreign_frame(ld, fid)
         rc || return false
     end

@@ -185,7 +185,8 @@ end
     b = LK.getVarDef(3)
     @test a isa LK.VarDef
     @test a !== b                                                  # one record per variable, never shared
-    @test (a.index, a.offset, a.times, a.flags, a.arg_pos, a.name) == (3, -1, 1, UInt32(0), 0, nothing)
+    @test (a.index, a.offset, a.times, a.flags, a.arg_pos, a.name) ==
+        (3, -1, 1, UInt32(0), 0, nothing)
     @test LK.getVarDef(0).index == 0 && LK.getVarDef(40).index == 40   # no limit of 32 slots (upstream grows its array by doubling)
     a.times += 1
     @test b.times == 1 && LK.getVarDef(3).times == 1

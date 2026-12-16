@@ -94,7 +94,9 @@ function _ns_clauses()
                 _rf(
                     "catch",
                     _rf("get_char", S, _rv(9)),
-                    _rf("error", _rf("permission_error", _rv(10), _rv(11), _rv(12)), _rv(13)),
+                    _rf(
+                        "error", _rf("permission_error", _rv(10), _rv(11), _rv(12)), _rv(13)
+                    ),
                     _rf("=", R, _rlist(_rv(10), _rv(11)))
                 ),
                 close_
