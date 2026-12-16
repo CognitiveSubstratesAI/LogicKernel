@@ -12,7 +12,8 @@ include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
 @testset "VMIPLAN3: pl-vmi.c names with no code here" begin
     wide = (
-        :H_SMALLINTW, :B_SMALLINTW, :L_SMALLINTW, :A_INTEGERW, :T_TRY_SMALLINTW, :T_SMALLINTW
+        :H_SMALLINTW, :B_SMALLINTW, :L_SMALLINTW, :A_INTEGERW, :T_TRY_SMALLINTW,
+        :T_SMALLINTW
     )
     @testset "$n: a function of one word operand that returns nothing" for n in wide
         f = getfield(LK, n)

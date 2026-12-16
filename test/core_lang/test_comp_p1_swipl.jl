@@ -64,18 +64,42 @@ end
 
 # ---- (id, the module the clause is asserted in (assertz(M:C, R); "user": assertz(C, R)), clause, swipl's module(M), swipl's clause/3 body)
 const _BC = [
-    ("bc01", "user", _r(_q("m2", _f("i", _i(1))), _q("m3", _tls("foo"))), "user", "user:m3:foo"),  # a rule asserted from user into m2
+    (
+        "bc01",
+        "user",
+        _r(_q("m2", _f("i", _i(1))), _q("m3", _tls("foo"))),
+        "user",
+        "user:m3:foo"
+    ),  # a rule asserted from user into m2
     ("bc02", "user", _q("m2", _r(_f("i", _i(2)), _tls("foo"))), "m2", "m2:foo"),       # the whole clause qualified; i/1 has P_MFCONTEXT
     ("bc03", "user", _q("m2", _f("k", _i(1))), "m2", "true"),                          # a fact: the predicate's module
     ("bc04", "user", _r(_q("m2", _f("i", _i(4))), _tls("foo")), "user", "user:foo"),
     ("bc05", "m2", _r(_f("j", _i(1)), _tls("bar")), "m2", "bar"),                       # context == predicate module: no I_CONTEXT
-    ("bc06", "user", _r(_q("m2", _f("j", _i(2))), _q("m2", _tls("bar"))), "user", "user:m2:bar"),
-    ("bc07", "user", _r(_q("m2", _f("j", _i(3))), _q("user", _tls("bar"))), "user", "user:bar"),
+    (
+        "bc06",
+        "user",
+        _r(_q("m2", _f("j", _i(2))), _q("m2", _tls("bar"))),
+        "user",
+        "user:m2:bar"
+    ),
+    (
+        "bc07",
+        "user",
+        _r(_q("m2", _f("j", _i(3))), _q("user", _tls("bar"))),
+        "user",
+        "user:bar"
+    ),
     ("bc08", "user", _r(_q("mm", _f("p", _i(1))), _tls("true")), "mm", "true"),       # multifile mm:p/1, a unit clause
     ("bc09", "user", _r(_q("mm", _f("p", _i(2))), _tls("foo")), "user", "user:foo"),  # multifile: always a context
     ("bc10", "mm", _r(_f("p", _i(3)), _tls("foo")), "mm", "mm:foo"),
-    ("bc11", "user", _r(_q("m5", _f("p5", _i(1))), _q("m5", _tls("z"))), "user", "user:m5:z"),  # sets P_MFCONTEXT on m5:p5/1 ...
-    ("bc12", "m5", _r(_f("p5", _i(2)), _tls("z")), "m5", "m5:z"),                     # ... so this rule from m5 is a context clause too
+    (
+        "bc11",
+        "user",
+        _r(_q("m5", _f("p5", _i(1))), _q("m5", _tls("z"))),
+        "user",
+        "user:m5:z"
+    ),  # sets P_MFCONTEXT on m5:p5/1 ...
+    ("bc12", "m5", _r(_f("p5", _i(2)), _tls("z")), "m5", "m5:z")                     # ... so this rule from m5 is a context clause too
 ]
 
 # the database the rows build, in the rows' order (bc11 then bc12 share p5/1; bc02 follows bc01 on i/1): the references by id
@@ -83,8 +107,12 @@ function _bc_db()
     gd = LK.PL_global_data{_TL}()
     ld = LK.PL_local_data{_TL}(gd)
     pi_ = _q("mm", _f("/", _tls("p"), _i(1)))
-    @assert kcall(gd, ld, "\$set_predicate_attribute", _TL[pi_, _tls("multifile"), _tls("true")])[1] === :true
-    @assert kcall(gd, ld, "\$set_predicate_attribute", _TL[pi_, _tls("dynamic"), _tls("true")])[1] === :true
+    @assert kcall(
+        gd, ld, "\$set_predicate_attribute", _TL[pi_, _tls("multifile"), _tls("true")]
+    )[1] === :true
+    @assert kcall(
+        gd, ld, "\$set_predicate_attribute", _TL[pi_, _tls("dynamic"), _tls("true")]
+    )[1] === :true
     refs = Dict{String, _TL}()
     for (id, in_, c, _, _) in _BC
         st, ans = kcall(gd, ld, "assertz", _TL[in_ == "user" ? c : _q(in_, c), _v()])
@@ -110,7 +138,9 @@ end
 @testset "clauseBodyContext: an erased clause, a non-reference, a bound value, nth_clause (bc13-bc16, swipl 10.1.20)" begin
     gd, ld, _ = _bc_db()
     # bc13: an erased context clause still answers its body context (swipl: b13(user))
-    st, a = kcall(gd, ld, "assertz", _TL[_r(_q("m2", _f("i", _i(13))), _q("m3", _tls("foo"))), _v()])
+    st, a = kcall(
+        gd, ld, "assertz", _TL[_r(_q("m2", _f("i", _i(13))), _q("m3", _tls("foo"))), _v()]
+    )
     @test st === :true
     r13 = a[2]
     @test kcall(gd, ld, "erase", _TL[r13])[1] === :true
@@ -120,14 +150,19 @@ end
     st, a = attr(gd, ld, _tls("foo"), "module")
     @test st === :exception && _txt(child(a[1], 2)) == "type_error(db_reference,foo)"
     # bc15: a bound value: the predicate's module fails, the body context succeeds (swipl: b15(no,yes))
-    st, a = kcall(gd, ld, "assertz", _TL[_r(_q("m2", _f("i", _i(15))), _q("m3", _tls("foo"))), _v()])
+    st, a = kcall(
+        gd, ld, "assertz", _TL[_r(_q("m2", _f("i", _i(15))), _q("m3", _tls("foo"))), _v()]
+    )
     r15 = a[2]
     @test attr(gd, ld, r15, "module", _tls("m2"))[1] === :false
     @test attr(gd, ld, r15, "module", _tls("user"))[1] === :true
     # bc16: nth_clause over m2:n/1, a context rule then a fact: clause/3's head and body and the module of each
-    @test kcall(gd, ld, "assertz", _TL[_r(_q("m2", _f("n", _i(16))), _q("m3", _tls("foo")))])[1] === :true
+    @test kcall(
+        gd, ld, "assertz", _TL[_r(_q("m2", _f("n", _i(16))), _q("m3", _tls("foo")))]
+    )[1] === :true
     @test kcall(gd, ld, "assertz", _TL[_q("m2", _f("n", _i(17)))])[1] === :true
-    for (n, head, body, mod) in ((1, "m2:n(16)", "user:m3:foo", "user"), (2, "m2:n(17)", "true", "m2"))
+    for (n, head, body, mod) in
+        ((1, "m2:n(16)", "user:m3:foo", "user"), (2, "m2:n(17)", "true", "m2"))
         st, a = kcall(gd, ld, "nth_clause", _TL[_q("m2", _f("n", _v())), _i(n), _v()])
         @test st === :true
         ref = a[3]
@@ -149,10 +184,12 @@ end
     @test (c1.flags & LK.CL_BODY_CONTEXT) != 0 && c1.codes[1] != LK.I_CONTEXT
     @test (c5.flags & LK.CL_BODY_CONTEXT) == 0 && (c3.flags & LK.CL_BODY_CONTEXT) == 0
     @test LK.clauseBodyContext(c1) == user && modname(c1.predicate.module_) == "m2"
-    @test LK.clauseBodyContext(c5) == c5.predicate.module_ && modname(LK.clauseBodyContext(c5)) == "m2"
+    @test LK.clauseBodyContext(c5) == c5.predicate.module_ &&
+        modname(LK.clauseBodyContext(c5)) == "m2"
     @test modname(LK.clauseBodyContext(c3)) == "m2"
     # bc12: flagged, and its I_CONTEXT names the predicate's own module m5
-    @test (c12.flags & LK.CL_BODY_CONTEXT) != 0 && modname(LK.clauseBodyContext(c12)) == "m5"
+    @test (c12.flags & LK.CL_BODY_CONTEXT) != 0 &&
+        modname(LK.clauseBodyContext(c12)) == "m5"
     # the flag decides: without it the flagged rule answers its predicate's module
     f1 = c1.flags
     c1.flags = f1 & ~LK.CL_BODY_CONTEXT

@@ -116,13 +116,17 @@ end
         "( catch(current_predicate(system:'\$track_atom'/2),_,fail) -> format(\"cur=yes~n\") ; format(\"cur=no~n\") )," *
         "catch(call('\$track_atom'(x,[])), error(E,_), (format(\"err=~q~n\", [E])))"
     )
-    live === nothing || @test live == "cur=no\nerr=existence_error(procedure,'\$track_atom'/2)\n"
+    live === nothing ||
+        @test live == "cur=no\nerr=existence_error(procedure,'\$track_atom'/2)\n"
     db, _ = _sg5_db()
-    @test LK.isCurrentProcedure(sym_key(_rs("\$track_atom")), 2, LK.MODULE_system(db.gd)) === nothing
+    @test LK.isCurrentProcedure(
+        sym_key(_rs("\$track_atom")), 2, LK.MODULE_system(db.gd)
+    ) === nothing
     @test !("\$track_atom" in [e.predicate_name for e in LK.PL_predicates_from_atom])
     @test !("track_atom" in [e.predicate_name for e in LK.PL_predicates_from_atom])
     goal = _rf(
-        "catch", _rf("\$track_atom", _rs("x"), _rnil()), _rf("error", _rv(1), _rv(2)), _rs("true")
+        "catch", _rf("\$track_atom", _rs("x"), _rnil()), _rf("error", _rv(1), _rv(2)),
+        _rs("true")
     )
     ans = _rcall(db, goal)
     @test length(ans) == 1

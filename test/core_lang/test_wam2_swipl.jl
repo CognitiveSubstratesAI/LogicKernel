@@ -63,7 +63,10 @@ end
 _w2_rewrite() =
     (_w2_head(_w2_x(), _rf("rewritten", _w2_x()), _rv(1), _rv(2), _rv(3)), nothing)
 _w2_args() =
-    (_w2_head(_w2_x(), _rf("seen", _rv(1), _rv(2), _rv(3)), _rv(1), _rv(2), _rv(3)), nothing)
+    (
+        _w2_head(_w2_x(), _rf("seen", _rv(1), _rv(2), _rv(3)), _rv(1), _rv(2), _rv(3)),
+        nothing
+    )
 _w2_seen(a::_R, b::_R, c::_R) = _rcanonical(_rf("seen", a, b, c))
 
 @testset "exception_hook: the pending ball after the hook is the probe's (swipl 10.1.20)" begin
@@ -247,31 +250,52 @@ prolog:prolog_exception_hook(w(X), w(w(X)), _, _, _).
 prolog:prolog_exception_hook(error(F, _), error(F, rewritten), _, _, _).
 """
 _w2_loop_hooks() = (
-    (_w2_head(_rf("foo", _rv(1)), _rf("w", _rf("foo", _rv(1))), _rv(2), _rv(3), _rv(4)), nothing),
-    (_w2_head(_rf("w", _rv(1)), _rf("w", _rf("w", _rv(1))), _rv(2), _rv(3), _rv(4)), nothing),
+    (
+        _w2_head(_rf("foo", _rv(1)), _rf("w", _rf("foo", _rv(1))), _rv(2), _rv(3), _rv(4)),
+        nothing
+    ),
+    (
+        _w2_head(_rf("w", _rv(1)), _rf("w", _rf("w", _rv(1))), _rv(2), _rv(3), _rv(4)),
+        nothing
+    ),
     (
         _w2_head(
-            _rf("error", _rv(1), _rv(2)), _rf("error", _rv(1), _rs("rewritten")), _rv(3), _rv(4),
+            _rf("error", _rv(1), _rv(2)), _rf("error", _rv(1), _rs("rewritten")),
+            _rv(3), _rv(4),
             _rv(5)
         ),
         nothing
-    ),
+    )
 )
 _w2_catch(g::_R, c::_R, r::_R) = _rf("catch", g, c, r)
 _w2_throw_caught(ball::_R) = _w2_catch(_rf("throw", ball), _rv(1), _rs("true"))
 _w2_loop_clauses() = [
     (_rf("t1", _rv(1)), _w2_throw_caught(_w2_x())),
-    (_rf("t2", _rv(1)), _w2_throw_caught(_rf("error", _rf("type_error", _rs("a"), _rs("b")), _rs("c")))),
-    (_rf("t3", _rv(1)), _w2_throw_caught(_rf("error", _rf("resource_error", _rs("memory")), _rs("c")))),
-    (_rf("t4", _rv(1)), _w2_throw_caught(_rf("error", _rf("resource_error", _rv(2)), _rs("c")))),
+    (
+        _rf("t2", _rv(1)),
+        _w2_throw_caught(_rf("error", _rf("type_error", _rs("a"), _rs("b")), _rs("c")))
+    ),
+    (
+        _rf("t3", _rv(1)),
+        _w2_throw_caught(_rf("error", _rf("resource_error", _rs("memory")), _rs("c")))
+    ),
+    (
+        _rf("t4", _rv(1)),
+        _w2_throw_caught(_rf("error", _rf("resource_error", _rv(2)), _rs("c")))
+    ),
     (_rs("t5"), _rf("throw", _w2_x())),
     (
         _rf("t6", _rv(1)),
-        _w2_catch(_w2_catch(_rf("throw", _w2_x()), _rf("foo", _rv(2)), _rs("fail")), _rv(1), _rs("true"))
-    ),
+        _w2_catch(
+            _w2_catch(_rf("throw", _w2_x()), _rf("foo", _rv(2)), _rs("fail")),
+            _rv(1),
+            _rs("true")
+        )
+    )
 ]
 _w2_loop_goals() = [
-    _rf("t1", _rv(1)), _rf("t2", _rv(1)), _rf("t3", _rv(1)), _rf("t4", _rv(1)), _rs("t5"), _rf("t6", _rv(1))
+    _rf("t1", _rv(1)), _rf("t2", _rv(1)), _rf("t3", _rv(1)), _rf("t4", _rv(1)),
+    _rs("t5"), _rf("t6", _rv(1))
 ]
 "A database with the loop's hook clauses and the user clauses t1-t6."
 function _w2_loop_db()
@@ -293,7 +317,7 @@ end
         "t3(error(resource_error(memory),c)) det", "end",
         "t4(error(resource_error(_),rewritten)) det", "end",
         "exception(w(foo(x))) det", "end",
-        "t6(w(foo(x))) det", "end",
+        "t6(w(foo(x))) det", "end"
     ]
     db = _w2_loop_db()
     ours = _rlines(db, _w2_loop_goals())
@@ -301,7 +325,8 @@ end
     @test db.ld.exception_in_hook === false
     @test db.ld.debugstatus_suspendTrace == 0
     if _R_SWIPL
-        @test _rswipl(_w2_loop_clauses(), _w2_loop_goals(); extra=_W2_LOOP_HOOK_TEXT) == probe
+        @test _rswipl(_w2_loop_clauses(), _w2_loop_goals(); extra=_W2_LOOP_HOOK_TEXT) ==
+            probe
     elseif _R_SWIPL_REQUIRED
         @test false
     end
@@ -311,8 +336,9 @@ end
 # The hook counts its calls for unwind(_) in flag/3's w2_unwind and fails. t7's own end is not compared: swipl ends the program on
 # an unknown unwind ball (hook_probe_b_throw.out), the row reads only the count.
 @testset "b_throw's rewrite loop: unwind(_) is not offered to the hook" begin
-    count =
-        _rconj(_rf("flag", _rs("w2_unwind"), _rv(6), _rf("+", _rv(6), _rg(1))), _rs("fail"))
+    count = _rconj(
+        _rf("flag", _rs("w2_unwind"), _rv(6), _rf("+", _rv(6), _rg(1))), _rs("fail")
+    )
     db = _w2_db((_w2_head(_rf("unwind", _rv(1)), _rv(2), _rv(3), _rv(4), _rv(5)), count))
     _radd!(db, _rs("t7"), _w2_throw_caught(_rf("unwind", _rs("x"))))
     _radd!(db, _rf("t8", _rv(1)), _rf("flag", _rs("w2_unwind"), _rv(1), _rv(1)))

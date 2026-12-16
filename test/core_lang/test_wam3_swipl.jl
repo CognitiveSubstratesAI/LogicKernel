@@ -72,7 +72,8 @@ end
     @test ld.frozen_bar <= m.globaltop                  # (the guard: Undo!'s `max(frozen_bar, globaltop)` is `globaltop`)
     LK._bind_const!(ld, cell(0), LK._atom_word!(ld, _rs("b")))   # bound after it: undone
     LK.allocGlobalCells!(ld, 3)                          # cells allocated after it: freed
-    @test !LK.PL_is_variable(ld, t) && !LK.PL_is_variable(ld, t + 1) && LK.PL_is_variable(ld, t + 2)
+    @test !LK.PL_is_variable(ld, t) && !LK.PL_is_variable(ld, t + 1) &&
+        LK.PL_is_variable(ld, t + 2)
     @test length(ld.trail) > m.trailtop && ld.gTop == m.globaltop + 3
 
     @test LK.do_undo(ld, m) === nothing
@@ -242,7 +243,8 @@ end
     fid = LK.PL_open_signal_foreign_frame(ld, true)
     @test fid == l0
     f = ld.fliframes[ld.fli_context]
-    @test f.base == l0 && f.parent == outer && f.size == 0 && ld.lTop == l0 + LK.SIZEOF_FLIFRAME   # (the record of the last frame: size reset)
+    @test f.base == l0 && f.parent == outer && f.size == 0 &&
+        ld.lTop == l0 + LK.SIZEOF_FLIFRAME   # (the record of the last frame: size reset)
     LK.PL_discard_foreign_frame(ld, fid)
     @test ld.fli_context == outer && ld.lTop == l0
 

@@ -743,12 +743,12 @@ function PL_sigaction(
 
         if (act.sa_flags & PLSIG_THROW) != 0 || act.sa_predicate !== nothing
             if ((act.sa_flags & PLSIG_THROW) != 0 && act.sa_predicate !== nothing) ||
-               act.sa_cfunction != 0
+                act.sa_cfunction != 0
                 return -1                               # errno = EINVAL
             end
             active = true
         elseif act.sa_cfunction != 0 &&
-               ((sh.flags & PLSIG_PREPARED) == 0 || act.sa_cfunction != sh.saved_handler)
+            ((sh.flags & PLSIG_PREPARED) == 0 || act.sa_cfunction != sh.saved_handler)
             active = true
         end
 

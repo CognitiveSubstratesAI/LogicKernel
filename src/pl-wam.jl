@@ -221,7 +221,7 @@ function updateAlerted(ld::PL_local_data)::Nothing
     mask = Int32(0)
     is_signalled(ld) && (mask |= ALERT_SIGNAL)     # if ( is_signalled() ) mask |= ALERT_SIGNAL;
     if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN) ||   # if ( !truePrologFlag(PLFLAG_VMI_BUILTIN) ||
-       ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE  #      ld->prolog_flag.occurs_check != OCCURS_CHECK_FALSE )
+        ld.prolog_flag_occurs_check != OCCURS_CHECK_FALSE  #      ld->prolog_flag.occurs_check != OCCURS_CHECK_FALSE )
         ld.slow_unify = true                        # ld->slow_unify = true;  /* see VMI B_UNIFY_VAR */
     else
         ld.slow_unify = false                       # ld->slow_unify = false;
@@ -1777,7 +1777,9 @@ function dbgRedoFrame(ld::PL_local_data{T}, fr::Int, cht::choice_type)::Int wher
         return fr                                   # normal user code
     end
     while fr != 0 && ld.frames[fr].parent != 0 &&
-        ((ld.frames[ld.frames[fr].parent].predicate::Definition{T}).flags & HIDE_CHILDS) != 0
+          (
+              (ld.frames[ld.frames[fr].parent].predicate::Definition{T}).flags & HIDE_CHILDS
+          ) != 0
         fr = ld.frames[fr].parent                   # find top of hidden children
     end
     if fr != 0 && (ld.frames[fr].flags & FR_INBOX) == 0
@@ -3787,7 +3789,9 @@ function put_vm_call(
     elseif op == I_FAIL || op == I_TRUE
         gt = allocGlobalCells!(ld, 2)                   # Word gt = allocGlobal(2)
         ld.gstack[gt] = call1
-        ld.gstack[gt + 1] = _atom_word!(ld, mk_sym(T, op == I_FAIL ? Symbol("fail") : Symbol("true")))
+        ld.gstack[gt + 1] = _atom_word!(
+            ld, mk_sym(T, op == I_FAIL ? Symbol("fail") : Symbol("true"))
+        )
         ld.slots[t + 1] = cons(gt)                      # *valTermRef(t) = consCompound(gt)
         return (true, 0)
     elseif op == B_ARG_CF                               # call(arg(C,T,F))
@@ -3805,7 +3809,17 @@ function put_vm_call(
         return (true, 0)
     elseif op == B_EQ_VC || op == B_NEQ_VC || op == B_UNIFY_VC || op == B_UNIFY_FC
         clean = op == B_UNIFY_FC ? 0x1 : 0x0
-        ftor = _vm_functor(ld, op == B_EQ_VC ? Symbol("==") : op == B_NEQ_VC ? Symbol("\\==") : Symbol("="), 2)
+        ftor = _vm_functor(
+            ld,
+            if op == B_EQ_VC
+                Symbol("==")
+            elseif op == B_NEQ_VC
+                Symbol("\\==")
+            else
+                Symbol("=")
+            end,
+            2
+        )
         gt = allocGlobalCells!(ld, 2 + 1 + 2)           # call(f(V,C))
         v1 = varFrameP(base, Int(codes[PC + 1]))
         (clean & 0x1) != 0 && _slot_new_var!(ld, v1 + 1)    # setVar(*v1)
@@ -3818,8 +3832,24 @@ function put_vm_call(
         return (true, 0)
     elseif op == B_EQ_VV || op == B_NEQ_VV || op == B_UNIFY_FF || op == B_UNIFY_VF ||
         op == B_UNIFY_FV || op == B_UNIFY_VV
-        clean = op == B_UNIFY_FF ? 0x3 : (op == B_UNIFY_VF || op == B_UNIFY_FV) ? 0x1 : 0x0
-        ftor = _vm_functor(ld, op == B_EQ_VV ? Symbol("==") : op == B_NEQ_VV ? Symbol("\\==") : Symbol("="), 2)
+        clean = if op == B_UNIFY_FF
+            0x3
+        elseif (op == B_UNIFY_VF || op == B_UNIFY_FV)
+            0x1
+        else
+            0x0
+        end
+        ftor = _vm_functor(
+            ld,
+            if op == B_EQ_VV
+                Symbol("==")
+            elseif op == B_NEQ_VV
+                Symbol("\\==")
+            else
+                Symbol("=")
+            end,
+            2
+        )
         gt = allocGlobalCells!(ld, 2 + 1 + 2)           # call(A=B)
         v1 = varFrameP(base, Int(codes[PC + 1]))
         v2 = varFrameP(base, Int(codes[PC + 2]))
@@ -3836,7 +3866,7 @@ function put_vm_call(
         if ld.debugstatus_debugging
             return (
                 put_call_goal(ld, t, gd.procedures_equals2) &&
-                PL_cons_functor_v(ld, t, call1, t), 0
+                    PL_cons_functor_v(ld, t, call1, t), 0
             )
         end
         return (PL_put_atom(ld, t, mk_sym(T, :unify_exit)), 0)
@@ -4010,7 +4040,9 @@ function callBreakHook(
                             k, w, _ = _deref_loc(ld, -(argv + 6 + 1))       # p = valTermRef(argv+6); deRef(p)
                             @assert k == DU_WORD && _is_gcompound(w)        # hasFunctor(p[0], FUNCTOR_call1)
                             # p = argTermP(*p, 0); deRef(p); argFrame(NFR, 0) = *p
-                            _slot_link_loc!(ld, argFrameP(NFR, 0) + 1, _deref_loc(ld, valPtr(w) + 1))
+                            _slot_link_loc!(
+                                ld, argFrameP(NFR, 0) + 1, _deref_loc(ld, valPtr(w) + 1)
+                            )
                             PL_close_foreign_frame(ld, cid)
                             restoreWakeup(ld, wstate)
                             return (BRK_CALL, pop)
@@ -4106,7 +4138,9 @@ end
 # upstream's is the exception path of `PL_next_solution` when the query neither catches nor passes the exception, which prints
 # nothing here (see `b_throw_debug` in the run loop).
 "Print `unhandled_exception(Ex)` as an error unless `Ex` is the `unwind(abort)` ball, or a thread exit or halt the query handles (pl-wam.c)."
-function print_unhandled_exception(ld::PL_local_data{T}, qid::Int, ex::term_t)::Bool where {T}
+function print_unhandled_exception(
+    ld::PL_local_data{T}, qid::Int, ex::term_t
+)::Bool where {T}
     exclass = classify_exception(ld, ex)
     exclass == EXCEPT_ABORT && return false
     if exclass == EXCEPT_THREAD_EXIT && handles_unwind(ld, qid, PL_Q_EXCEPT_THREAD_EXIT)
@@ -4114,9 +4148,9 @@ function print_unhandled_exception(ld::PL_local_data{T}, qid::Int, ex::term_t)::
     end
     if exclass == EXCEPT_HALT &&
         (
-            handles_unwind(ld, qid, PL_Q_EXCEPT_HALT) ||
-            _query_gd(ld).halt_cleaning != CLN_NORMAL
-        )
+        handles_unwind(ld, qid, PL_Q_EXCEPT_HALT) ||
+        _query_gd(ld).halt_cleaning != CLN_NORMAL
+    )
         return false
     end
 
@@ -4242,7 +4276,8 @@ function exception_hook(
                     (ld.exception_term == 0 || !PL_same_term(ld, ex, ld.exception_term))
                     PL_raise_exception(ld, ex)          # copy term again
                     wstate = wakeup_state(
-                        wstate.fid, wstate.outofstack, wstate.flags | WAKEUP_STATE_SKIP_EXCEPTION
+                        wstate.fid, wstate.outofstack,
+                        wstate.flags | WAKEUP_STATE_SKIP_EXCEPTION
                     )
                     rc = true                           # handled
                 else
@@ -6084,7 +6119,10 @@ function PL_next_solution_guarded(
     (dc_inf & INFERENCE_SAFEPOINT_MASK) == 0 && inference_safepoint(ld)     # THR-T11: the safepoint cadence (cold arm)
     (
         ld.alerted &
-        (ALERT_SIGNAL | ALERT_PROFILE | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT | ALERT_UNDO)
+        (
+            ALERT_SIGNAL | ALERT_PROFILE | ALERT_DEPTHLIMIT | ALERT_INFERENCELIMIT |
+            ALERT_UNDO
+        )
     ) != 0 &&
         @goto depart_alerted   # if ( unlikely(LD->alerted) )
     PCc = DEF.codes

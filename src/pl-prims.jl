@@ -1664,9 +1664,9 @@ function compare_std_cells(
         rc2, i1, i2 = compare_descend_cells(ld, l1, l2, mode)
         if rc2 == CMP_UNDECIDED || rc2 == CMP_INCOMPARABLE
             if (
-                    mode == CMP_MODE_PARTIAL ||
-                        (rc2 == CMP_INCOMPARABLE && ld.prolog_flag_incomparable_error)
-                ) && cul isa Vector{Int}
+                mode == CMP_MODE_PARTIAL ||
+                (rc2 == CMP_INCOMPARABLE && ld.prolog_flag_incomparable_error)
+            ) && cul isa Vector{Int}
                 (cul::Vector{Int})[1] = i1                 # *c1 = i1
                 cul[2] = i2                                # *c2 = i2
                 rc = rc2

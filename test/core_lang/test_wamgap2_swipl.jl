@@ -129,23 +129,42 @@ end
     for op in (LK.I_CALLM, LK.I_DEPARTM)
         r = _wg2_put(db, op, LK.code[LK.code(user_i), LK.code(1)], _R[_rs("a")]; procs=[b1])
         @test r.rc === true && r.pop == 0
-        @test r.text == _rcanonical(_wg2_call(_rf(":", _rs("user"), _rf("wg2_b", _rs("a")))))
+        @test r.text ==
+            _rcanonical(_wg2_call(_rf(":", _rs("user"), _rf("wg2_b", _rs("a")))))
         _wg2_close(db, r.s)
     end
 
     # I_CALLATM and I_DEPARTATM: `call(@(system:wg2_b(a), user))` (ProcM, ContextM, Proc)
     for op in (LK.I_CALLATM, LK.I_DEPARTATM)
-        r = _wg2_put(db, op, LK.code[LK.code(sys_i), LK.code(user_i), LK.code(1)], _R[_rs("a")]; procs=[b1])
+        r = _wg2_put(
+            db,
+            op,
+            LK.code[LK.code(sys_i), LK.code(user_i), LK.code(1)],
+            _R[_rs("a")];
+            procs=[b1]
+        )
         @test r.rc === true && r.pop == 0
-        @test r.text == _rcanonical(_wg2_call(_rf("@", _rf(":", _rs("system"), _rf("wg2_b", _rs("a"))), _rs("user"))))
+        @test r.text == _rcanonical(
+            _wg2_call(
+                _rf("@", _rf(":", _rs("system"), _rf("wg2_b", _rs("a"))), _rs("user"))
+            )
+        )
         _wg2_close(db, r.s)
     end
 
     # I_CALLATMV and I_DEPARTATMV: the context module is the frame variable PC[2] (argument 1: here the atom `ctx`)
     for op in (LK.I_CALLATMV, LK.I_DEPARTATMV)
-        r = _wg2_put(db, op, LK.code[LK.code(sys_i), _wg2_var(1), LK.code(1)], _R[_rs("a"), _rs("ctx")]; procs=[b1])
+        r = _wg2_put(
+            db,
+            op,
+            LK.code[LK.code(sys_i), _wg2_var(1), LK.code(1)],
+            _R[_rs("a"), _rs("ctx")];
+            procs=[b1]
+        )
         @test r.rc === true && r.pop == 0
-        @test r.text == _rcanonical(_wg2_call(_rf("@", _rf(":", _rs("system"), _rf("wg2_b", _rs("a"))), _rs("ctx"))))
+        @test r.text == _rcanonical(
+            _wg2_call(_rf("@", _rf(":", _rs("system"), _rf("wg2_b", _rs("a"))), _rs("ctx")))
+        )
         _wg2_close(db, r.s)
     end
 
@@ -191,10 +210,13 @@ end
 
     # the ten type tests: `call(Test(Arg))` of the frame variable (probe: var(A) unbound, atom(a), integer(1), float(1.0), string("s"), compound(f(a)))
     for (op, nm, arg) in (
-        (LK.I_VAR, "var", _rv(1)), (LK.I_NONVAR, "nonvar", _rg(1)), (LK.I_INTEGER, "integer", _rg(1)),
-        (LK.I_FLOAT, "float", _rg(1.0)), (LK.I_NUMBER, "number", _rg(1)), (LK.I_ATOMIC, "atomic", _rs("a")),
+        (LK.I_VAR, "var", _rv(1)), (LK.I_NONVAR, "nonvar", _rg(1)),
+        (LK.I_INTEGER, "integer", _rg(1)),
+        (LK.I_FLOAT, "float", _rg(1.0)), (LK.I_NUMBER, "number", _rg(1)),
+        (LK.I_ATOMIC, "atomic", _rs("a")),
         (LK.I_ATOM, "atom", _rs("a")), (LK.I_STRING, "string", _rg("s")),
-        (LK.I_COMPOUND, "compound", _rf("f", _rs("a"))), (LK.I_CALLABLE, "callable", _rs("a")),
+        (LK.I_COMPOUND, "compound", _rf("f", _rs("a"))),
+        (LK.I_CALLABLE, "callable", _rs("a"))
     )
         r = _wg2_put(db, op, LK.code[_wg2_var(0)], _R[arg])
         @test r.rc === true && r.pop == 0
@@ -229,33 +251,54 @@ end
     _wg2_close(db, r.s)
 
     # B_UNIFY_FV / B_UNIFY_VF / B_UNIFY_FF: the first-occurrence variable is made fresh first (setVar), the other is read
-    r = _wg2_put(db, LK.B_UNIFY_FV, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("junk"), _rg(1)])
+    r = _wg2_put(
+        db, LK.B_UNIFY_FV, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("junk"), _rg(1)]
+    )
     @test r.text == _rcanonical(_wg2_call(_rf("=", _rv(1), _rg(1))))                 # probe: `call(A=1)`
     _wg2_close(db, r.s)
     # B_UNIFY_VF is B_UNIFY_FV with the operands swapped by the compiler (pl-vmi.jl: both have CA1_FVAR first): the FIRST operand is the fresh one
-    r = _wg2_put(db, LK.B_UNIFY_VF, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("junk"), _rg(1)])
+    r = _wg2_put(
+        db, LK.B_UNIFY_VF, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("junk"), _rg(1)]
+    )
     @test r.text == _rcanonical(_wg2_call(_rf("=", _rv(1), _rg(1))))
     _wg2_close(db, r.s)
-    r = _wg2_put(db, LK.B_UNIFY_FF, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("j1"), _rs("j2")])
+    r = _wg2_put(
+        db, LK.B_UNIFY_FF, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("j1"), _rs("j2")]
+    )
     @test r.text == _rcanonical(_wg2_call(_rf("=", _rv(1), _rv(2))))                 # two different fresh variables
     _wg2_close(db, r.s)
 
     # B_EQ_VC, B_NEQ_VC, B_UNIFY_VC: the frame variable and the clause's literal (probe: `call(a==a)`, `call(b\==a)`)
-    for (op, nm, v) in ((LK.B_EQ_VC, "==", "a"), (LK.B_NEQ_VC, "\\==", "b"), (LK.B_UNIFY_VC, "=", "a"))
-        r = _wg2_put(db, op, LK.code[_wg2_var(0), LK.code(1)], _R[_rs(v)]; lits=_R[_rs("a")])
+    for (op, nm, v) in
+        ((LK.B_EQ_VC, "==", "a"), (LK.B_NEQ_VC, "\\==", "b"), (LK.B_UNIFY_VC, "=", "a"))
+        r = _wg2_put(
+            db, op, LK.code[_wg2_var(0), LK.code(1)], _R[_rs(v)]; lits=_R[_rs("a")]
+        )
         @test r.rc === true && r.pop == 0
         @test r.text == _rcanonical(_wg2_call(_rf(nm, _rs(v), _rs("a"))))
         _wg2_close(db, r.s)
     end
     # B_UNIFY_FC: the variable is fresh (first occurrence), the constant the literal
-    r = _wg2_put(db, LK.B_UNIFY_FC, LK.code[_wg2_var(0), LK.code(1)], _R[_rs("junk")]; lits=_R[_rs("a")])
+    r = _wg2_put(
+        db,
+        LK.B_UNIFY_FC,
+        LK.code[_wg2_var(0), LK.code(1)],
+        _R[_rs("junk")];
+        lits=_R[_rs("a")]
+    )
     @test r.text == _rcanonical(_wg2_call(_rf("=", _rv(1), _rs("a"))))
     _wg2_close(db, r.s)
 
     # B_ARG_CF: `call(arg(N, T, F))`, N the code's integer, T the variable's term, F a fresh variable (probe: `call(arg(1,f(a),A))`)
-    r = _wg2_put(db, LK.B_ARG_CF, LK.code[_wg2_int(2), _wg2_var(0), _wg2_var(1)], _R[_rf("f", _rs("a"), _rs("b")), _rs("junk")])
+    r = _wg2_put(
+        db,
+        LK.B_ARG_CF,
+        LK.code[_wg2_int(2), _wg2_var(0), _wg2_var(1)],
+        _R[_rf("f", _rs("a"), _rs("b")), _rs("junk")]
+    )
     @test r.rc === true && r.pop == 0
-    @test r.text == _rcanonical(_wg2_call(_rf("arg", _rg(2), _rf("f", _rs("a"), _rs("b")), _rv(1))))
+    @test r.text ==
+        _rcanonical(_wg2_call(_rf("arg", _rg(2), _rf("f", _rs("a"), _rs("b")), _rv(1))))
     _wg2_close(db, r.s)
 end
 
@@ -266,14 +309,22 @@ end
 @testset "WAMGAP4: put_vm_call: the arithmetic opcodes and the entries they pop" begin
     db = _RDB()
     ld = db.ld
-    for (op, nm) in ((LK.A_LT, "<"), (LK.A_LE, "=<"), (LK.A_GT, ">"), (LK.A_GE, ">="), (LK.A_EQ, "=:="), (LK.A_NE, "=\\="))
+    for (op, nm) in (
+        (LK.A_LT, "<"),
+        (LK.A_LE, "=<"),
+        (LK.A_GT, ">"),
+        (LK.A_GE, ">="),
+        (LK.A_EQ, "=:="),
+        (LK.A_NE, "=\\=")
+    )
         s = _wg2_open(db, op, LK.code[], _R[_rs("a")])
         _wg2_stack!(ld, 7, 1, 2)                           # 7 under the pair: it must stay out of the goal
         t = LK.PL_new_term_ref(ld)
         rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, op, false)
         @test rc === true
         @test pop == 2
-        @test _rcanonical(lk_answer(ld, t)) == _rcanonical(_wg2_call(_rf(nm, _rg(1), _rg(2))))
+        @test _rcanonical(lk_answer(ld, t)) ==
+            _rcanonical(_wg2_call(_rf(nm, _rg(1), _rg(2))))
         _wg2_close(db, s)
     end
 
@@ -286,7 +337,8 @@ end
     @test _rcanonical(lk_answer(ld, t)) == _rcanonical(_wg2_call(_rf("is", _rv(1), _rg(5))))
     # R is the argument's own variable: binding it through the query's argument is seen in the goal (`call(z is 5)`)
     @test LK.PL_unify_atom(ld, s.a + 0, _rs("z"))
-    @test _rcanonical(lk_answer(ld, t)) == _rcanonical(_wg2_call(_rf("is", _rs("z"), _rg(5))))
+    @test _rcanonical(lk_answer(ld, t)) ==
+        _rcanonical(_wg2_call(_rf("is", _rs("z"), _rg(5))))
     _wg2_close(db, s)
 
     # A_FIRSTVAR_IS: the frame variable PC[1] (argument 1) is made fresh, then `call(V is 5)`, pops 1
@@ -300,11 +352,17 @@ end
 
     # A_ADD_FC: `call(A is B+3)`, B read (here 1), A fresh (probe: `call(A is 1+3)`), pops 0; a negative addend keeps its sign
     for add in (3, -2)
-        s = _wg2_open(db, LK.A_ADD_FC, LK.code[_wg2_var(0), _wg2_var(1), _wg2_int(add)], _R[_rs("junk"), _rg(1)])
+        s = _wg2_open(
+            db,
+            LK.A_ADD_FC,
+            LK.code[_wg2_var(0), _wg2_var(1), _wg2_int(add)],
+            _R[_rs("junk"), _rg(1)]
+        )
         t = LK.PL_new_term_ref(ld)
         rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, LK.A_ADD_FC, false)
         @test rc === true && pop == 0
-        @test _rcanonical(lk_answer(ld, t)) == _rcanonical(_wg2_call(_rf("is", _rv(1), _rf("+", _rg(1), _rg(add)))))
+        @test _rcanonical(lk_answer(ld, t)) ==
+            _rcanonical(_wg2_call(_rf("is", _rv(1), _rf("+", _rg(1), _rg(add)))))
         _wg2_close(db, s)
     end
 end
@@ -325,7 +383,8 @@ end
     rc, pop = LK.put_vm_call(ld, t, s.fr, s.PC, LK.B_UNIFY_EXIT, false)
     ld.debugstatus_debugging = false
     @test rc === true && pop == 0
-    @test _rcanonical(lk_answer(ld, t)) == _rcanonical(_wg2_call(_rf("=", _rs("x"), _rs("y"))))
+    @test _rcanonical(lk_answer(ld, t)) ==
+        _rcanonical(_wg2_call(_rf("=", _rs("x"), _rs("y"))))
     # C: `assert(0)` for an opcode that has no goal here (the type is Julia's AssertionError)
     t = LK.PL_new_term_ref(ld)
     @test_throws AssertionError LK.put_vm_call(ld, t, s.fr, s.PC, LK.H_VOID, false)
@@ -339,7 +398,9 @@ end
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     args = LK.PL_new_term_refs(ld, 0)
-    qid = LK.PL_open_query(db.gd, ld, nothing, LK.PL_Q_NORMAL, _rproc(db, _rs("true")), args)
+    qid = LK.PL_open_query(
+        db.gd, ld, nothing, LK.PL_Q_NORMAL, _rproc(db, _rs("true")), args
+    )
     q = ld.queries[LK.QueryFromQid(ld, qid)]
     t = LK.PL_new_term_ref(ld)
     @test LK.PL_put_choice(ld, t, 0) === true
@@ -371,14 +432,17 @@ function _wg2_hook!(db::_RDB, args::Vector{_R}, body::Union{Nothing, _R}=nothing
 end
 
 # a hook whose action is `act` whatever it is asked
-_wg2_always!(db::_RDB, act::_R) = _wg2_hook!(db, _R[_rv(1), _rv(2), _rv(3), _rv(4), _rv(5), _rv(6), act])
+_wg2_always!(db::_RDB, act::_R) =
+    _wg2_hook!(db, _R[_rv(1), _rv(2), _rv(3), _rv(4), _rv(5), _rv(6), act])
 
 "`callBreakHook(ld, fr, bfr, PC, op)` on the fixture `s` (opcode `op`); `(action, pop)`."
-_wg2_hookcall(db::_RDB, s, op::LK.code; bfr::Int=0) = LK.callBreakHook(db.ld, s.fr, bfr, s.PC, op)
+_wg2_hookcall(db::_RDB, s, op::LK.code; bfr::Int=0) =
+    LK.callBreakHook(db.ld, s.fr, bfr, s.PC, op)
 
 # the action constants as upstream numbers them (pl-wam.c break_action)
 @testset "WAMGAP4: BRK_* numbering" begin
-    @test (LK.BRK_ERROR, LK.BRK_CONTINUE, LK.BRK_TRACE, LK.BRK_DEBUG, LK.BRK_CALL) == (0, 1, 2, 3, 4)
+    @test (LK.BRK_ERROR, LK.BRK_CONTINUE, LK.BRK_TRACE, LK.BRK_DEBUG, LK.BRK_CALL) ==
+        (0, 1, 2, 3, 4)
 end
 
 # C (callBreakHook at the pin): `if (!def->impl.any.defined) goto default_action` and default_action: `exception_term ? BRK_ERROR : debugging ? BRK_TRACE : BRK_CONTINUE`.
@@ -401,7 +465,8 @@ end
 # swipl 10.1.20 (probe_wamgap4_actions.out): `continue` goes on, `debug` goes on with the debug flag set, `fail` is the default action (the instruction runs),
 # `throw(B)` raises B. The BRK numbers are C's; swipl shows the effect.
 @testset "WAMGAP4: callBreakHook: the answers of a hook" begin
-    for (ans, expected) in (("continue", LK.BRK_CONTINUE), ("trace", LK.BRK_TRACE), ("debug", LK.BRK_DEBUG))
+    for (ans, expected) in
+        (("continue", LK.BRK_CONTINUE), ("trace", LK.BRK_TRACE), ("debug", LK.BRK_DEBUG))
         db = _RDB()
         _wg2_always!(db, _rs(ans))
         s = _wg2_open(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")])
@@ -421,7 +486,11 @@ end
 
     # a hook that THROWS: the exception is pending, so the default action is BRK_ERROR (probe `throw`: the ball is raised in the clause)
     db = _RDB()
-    _wg2_hook!(db, _R[_rv(1), _rv(2), _rv(3), _rv(4), _rv(5), _rv(6), _rv(7)], _rf("throw", _rs("wg2_ball")))
+    _wg2_hook!(
+        db,
+        _R[_rv(1), _rv(2), _rv(3), _rv(4), _rv(5), _rv(6), _rv(7)],
+        _rf("throw", _rs("wg2_ball"))
+    )
     s = _wg2_open(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")])
     @test _wg2_hookcall(db, s, LK.I_VAR) == (LK.BRK_ERROR, 0)
     @test db.ld.exception_term != 0
@@ -450,8 +519,16 @@ end
     fr = _rv(3)
     _wg2_hook!(
         db,
-        _R[_rv(1), _rg(1), fr, _rs("none"), _wg2_call(_rf("var", _rs("a"))), _rs("false"), _rv(7)],
-        _rf(",", _rf("integer", fr), _rf("=", _rv(7), _rs("trace"))),
+        _R[
+            _rv(1),
+            _rg(1),
+            fr,
+            _rs("none"),
+            _wg2_call(_rf("var", _rs("a"))),
+            _rs("false"),
+            _rv(7)
+        ],
+        _rf(",", _rf("integer", fr), _rf("=", _rv(7), _rs("trace")))
     )
     s = _wg2_open(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")])
     @test _wg2_hookcall(db, s, LK.I_VAR) == (LK.BRK_TRACE, 0)
@@ -468,7 +545,11 @@ end
 
     # a choice point is its position (an integer), not `none`
     db = _RDB()
-    _wg2_hook!(db, _R[_rv(1), _rv(2), _rv(3), _rv(4), _rv(5), _rv(6), _rv(7)], _rf(",", _rf("integer", _rv(4)), _rf("=", _rv(7), _rs("debug"))))
+    _wg2_hook!(
+        db,
+        _R[_rv(1), _rv(2), _rv(3), _rv(4), _rv(5), _rv(6), _rv(7)],
+        _rf(",", _rf("integer", _rv(4)), _rf("=", _rv(7), _rs("debug")))
+    )
     s = _wg2_open(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")])
     @test _wg2_hookcall(db, s, LK.I_VAR) == (LK.BRK_CONTINUE, 0)        # bfr 0: `none` is no integer
     @test _wg2_hookcall(db, s, LK.I_VAR; bfr=s.q.choice) == (LK.BRK_DEBUG, 0)
@@ -483,7 +564,8 @@ end
     s = _wg2_open(db, LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")])
     act, pop = _wg2_hookcall(db, s, LK.I_VAR)
     @test act == LK.BRK_CALL && pop == 0
-    @test _rcanonical(lk_answer(db.ld, LK.argFrameP(s.base, 0))) == _rcanonical(_wg2_call(_rf("var", _rs("a"))))
+    @test _rcanonical(lk_answer(db.ld, LK.argFrameP(s.base, 0))) ==
+        _rcanonical(_wg2_call(_rf("var", _rs("a"))))
     _wg2_close(db, s)
 
     # A_LT: the pop count 2 comes back with BRK_CALL, the goal is `call(1<2)` (put_vm_call's)
@@ -493,7 +575,8 @@ end
     _wg2_stack!(db.ld, 1, 2)
     act, pop = _wg2_hookcall(db, s, LK.A_LT)
     @test act == LK.BRK_CALL && pop == 2
-    @test _rcanonical(lk_answer(db.ld, LK.argFrameP(s.base, 0))) == _rcanonical(_wg2_call(_rf("<", _rg(1), _rg(2))))
+    @test _rcanonical(lk_answer(db.ld, LK.argFrameP(s.base, 0))) ==
+        _rcanonical(_wg2_call(_rf("<", _rg(1), _rg(2))))
     _wg2_close(db, s)
 
     # B_UNIFY_EXIT: the goal is `x=y` of the next frame's arguments whatever the debug flag (callBreakHook calls put_call_goal itself;
@@ -503,7 +586,8 @@ end
     s = _wg2_open(db, LK.B_UNIFY_EXIT, LK.code[], _R[_rs("x"), _rs("y")])
     act, pop = _wg2_hookcall(db, s, LK.B_UNIFY_EXIT)
     @test act == LK.BRK_CALL && pop == 0
-    @test _rcanonical(lk_answer(db.ld, LK.argFrameP(s.base, 0))) == _rcanonical(_wg2_call(_rf("=", _rs("x"), _rs("y"))))
+    @test _rcanonical(lk_answer(db.ld, LK.argFrameP(s.base, 0))) ==
+        _rcanonical(_wg2_call(_rf("=", _rs("x"), _rs("y"))))
     _wg2_close(db, s)
 
     # the first argument is the clause's reference: the same atom as PL_put_clref gives
@@ -539,7 +623,7 @@ end
 @testset "WAMGAP4: callBreakHook: the parent query's PC is put back" begin
     for (op, operands, args) in (
         (LK.B_UNIFY_FV, LK.code[_wg2_var(0), _wg2_var(1)], _R[_rs("junk"), _rg(1)]),
-        (LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")]),
+        (LK.I_VAR, LK.code[_wg2_var(0)], _R[_rs("a")])
     )
         for ans in ("continue", "bogus")
             db = _RDB()

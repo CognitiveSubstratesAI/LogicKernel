@@ -39,7 +39,8 @@ function _l18_enc(t)::String
         v = lk_value(t)
         return v isa AbstractString ? "\"" * String(v) * "\"" : string(v)
     end
-    return _l18_enc(child(t, 1)) * "(" * join([_l18_enc(child(t, i)) for i in 2:nchildren(t)], ",") * ")"
+    return _l18_enc(child(t, 1)) * "(" *
+           join([_l18_enc(child(t, i)) for i in 2:nchildren(t)], ",") * ")"
 end
 
 "The text of the term reference `r`."
@@ -50,8 +51,9 @@ The definition of `name/arity` in module `m` (user by default) with its TRACE_ME
 flags of a fresh definition are left as they are, and the flags the rows read are written, so the rows do not depend on a default.
 """
 function _l18_def(
-    gd::LK.PL_global_data{T}, name::Symbol, arity::Int; trace_me::Bool = true, hide_childs::Bool = false,
-    foreign::Bool = false, m = nothing
+    gd::LK.PL_global_data{T}, name::Symbol, arity::Int; trace_me::Bool=true,
+    hide_childs::Bool=false,
+    foreign::Bool=false, m=nothing
 ) where {T}
     mod = m === nothing ? LK.MODULE_user(gd) : m
     def = LK.lookupProcedure(lk_sym(T, name), arity, mod).definition
@@ -64,7 +66,9 @@ function _l18_def(
 end
 
 "A frame record of `def` at `lTop` (normal_call's fill, without a query): its index; `lTop` goes above its arguments."
-function _l18_frame!(ld::LK.PL_local_data{T}, def; parent::Int = 0, level::Int = 1, clause = nothing) where {T}
+function _l18_frame!(
+    ld::LK.PL_local_data{T}, def; parent::Int=0, level::Int=1, clause=nothing
+) where {T}
     fr = LK.pushFrame!(ld, ld.lTop)
     f = ld.frames[fr]
     f.predicate = def
@@ -185,18 +189,20 @@ end
     @test cb != fb
     # the type is the switch of `chp_chars`: JUMP, CLAUSE, TOP, DEBUG, CATCH
     for (ty, txt) in (
-        (LK.CHP_JUMP, "JUMP"), (LK.CHP_CLAUSE, "CLAUSE"), (LK.CHP_TOP, "TOP"), (LK.CHP_DEBUG, "DEBUG"), (LK.CHP_CATCH, "CATCH")
+        (LK.CHP_JUMP, "JUMP"), (LK.CHP_CLAUSE, "CLAUSE"), (LK.CHP_TOP, "TOP"),
+        (LK.CHP_DEBUG, "DEBUG"), (LK.CHP_CATCH, "CATCH")
     )
         ld.choices[ch].type = ty
-        @test LK.chp_chars(gd, ld, ch) == "Choice at #$cb for frame #$fb (lr18_p/2), type $txt"
+        @test LK.chp_chars(gd, ld, ch) ==
+            "Choice at #$cb for frame #$fb (lr18_p/2), type $txt"
     end
     # predicateName: a predicate of another module than user is prefixed `module:`
     m = LK.lookupModule(gd, lk_sym(_L18, :lr18_m))
-    def2 = _l18_def(gd, :lr18_r, 3; m = m)
+    def2 = _l18_def(gd, :lr18_r, 3; m=m)
     fr2 = _l18_frame!(ld, def2)
     ch2 = LK.newChoice(ld, LK.CHP_TOP, fr2)
     @test LK.chp_chars(gd, ld, ch2) ==
-          "Choice at #$(ld.choices[ch2].base) for frame #$(ld.frames[fr2].base) (lr18_m:lr18_r/3), type TOP"
+        "Choice at #$(ld.choices[ch2].base) for frame #$(ld.frames[fr2].base) (lr18_m:lr18_r/3), type TOP"
 end
 
 # ── pl-wam.c findStartChoice ──
@@ -210,7 +216,7 @@ end
     c3 = LK.newChoice(ld, LK.CHP_CLAUSE, fr2)          # a newer frame's choice: not fr1's
     fr3 = _l18_frame!(ld, def)
     j3 = LK.newChoice(ld, LK.CHP_JUMP, fr3)            # a JUMP is all fr3 has
-    fdef = _l18_def(gd, :lr18_fo, 0; foreign = true)
+    fdef = _l18_def(gd, :lr18_fo, 0; foreign=true)
     fr4 = _l18_frame!(ld, fdef)
     j4 = LK.newChoice(ld, LK.CHP_JUMP, fr4)            # a JUMP of a FOREIGN frame counts
 
@@ -236,10 +242,10 @@ end
     @test (ld.frames[u].flags & LK.FR_INBOX) == 0
 
     # a hidden frame whose parent hides its children: the top of the hidden children, FR_INBOX set; a second retry: 0
-    gdef = _l18_def(gd, :lr18_g, 0; hide_childs = true)
-    hdef = _l18_def(gd, :lr18_h, 0; trace_me = false)
+    gdef = _l18_def(gd, :lr18_g, 0; hide_childs=true)
+    hdef = _l18_def(gd, :lr18_h, 0; trace_me=false)
     p = _l18_frame!(ld, gdef)
-    c = _l18_frame!(ld, hdef; parent = p)
+    c = _l18_frame!(ld, hdef; parent=p)
     @test LK.dbgRedoFrame(ld, c, cht) == p
     @test (ld.frames[p].flags & LK.FR_INBOX) != 0      # `set(fr, FR_INBOX)`: External retry
     @test (ld.frames[c].flags & LK.FR_INBOX) == 0
@@ -247,15 +253,15 @@ end
 
     # two levels of hidden children: the top one
     a = _l18_frame!(ld, gdef)
-    b = _l18_frame!(ld, gdef; parent = a)
-    d = _l18_frame!(ld, hdef; parent = b)
+    b = _l18_frame!(ld, gdef; parent=a)
+    d = _l18_frame!(ld, hdef; parent=b)
     @test LK.dbgRedoFrame(ld, d, cht) == a
     @test (ld.frames[a].flags & LK.FR_INBOX) != 0
     @test (ld.frames[b].flags & LK.FR_INBOX) == 0
 
     # a hidden frame whose parent does not hide its children is its own top
     e = _l18_frame!(ld, udef)
-    g = _l18_frame!(ld, hdef; parent = e)
+    g = _l18_frame!(ld, hdef; parent=e)
     @test LK.dbgRedoFrame(ld, g, cht) == g
     @test (ld.frames[g].flags & LK.FR_INBOX) != 0
     @test LK.dbgRedoFrame(ld, g, cht) == 0
@@ -274,7 +280,7 @@ end
     fid0 = LK.PL_open_foreign_frame(ld)
     ctx0 = ld.fli_context
     def = _l18_def(gd, :lr18_x, 2)
-    fr = _l18_frame!(ld, def; clause = gd.clauses_top_cref)
+    fr = _l18_frame!(ld, def; clause=gd.clauses_top_cref)
     ch = LK.newChoice(ld, LK.CHP_CLAUSE, fr)
     ctop = ld.choices[ch].base + LK.SIZEOF_CHOICE
     ld.environment_frame = fr
@@ -291,7 +297,7 @@ end
     gd, ld = _l18_engine()
     c0 = LK.newChoice(ld, LK.CHP_TOP, 0)
     def = _l18_def(gd, :lr18_y, 2)
-    fr = _l18_frame!(ld, def; clause = gd.clauses_top_cref)
+    fr = _l18_frame!(ld, def; clause=gd.clauses_top_cref)
     etop = LK.argFrameP(ld.frames[fr].base, 2)
     @test etop > ld.choices[c0].base + LK.SIZEOF_CHOICE
     ld.environment_frame = fr
@@ -331,7 +337,10 @@ end
     gd, ld = _l18_engine()
     def = _l18_def(gd, :lr18_vc, 0)
     fr = _l18_frame!(ld, def)
-    chs = [LK.newChoice(ld, ty, fr) for ty in (LK.CHP_JUMP, LK.CHP_CLAUSE, LK.CHP_TOP, LK.CHP_CATCH, LK.CHP_DEBUG)]
+    chs = [
+        LK.newChoice(ld, ty, fr) for
+        ty in (LK.CHP_JUMP, LK.CHP_CLAUSE, LK.CHP_TOP, LK.CHP_CATCH, LK.CHP_DEBUG)
+    ]
     for ch in chs
         @test LK.valid_choice(ld, ch)                  # every type up to CHP_DEBUG
     end
@@ -358,17 +367,29 @@ end
 @testset "clear_skip (pl-trace.c): a skip ends at any port but call, cut and unify, on the skipping frame's level" begin
     gd, ld = _l18_engine()
     def = _l18_def(gd, :lr18_cs, 0)
-    fr = _l18_frame!(ld, def; level = 5)
+    fr = _l18_frame!(ld, def; level=5)
     f = ld.frames[fr]
-    arm() = (f.flags |= LK.FR_SKIPPED; ld.debugstatus_skiplevel = UInt(5))
+    arm() = (f.flags |= LK.FR_SKIPPED; ld.debugstatus_skiplevel=UInt(5))
     # `if ( !(port&(CALL_PORT|CUT_PORT|UNIFY_PORT)) && debugstatus.skiplevel == levelFrame(frame) ) { clear(frame, FR_SKIPPED); skiplevel = SKIP_VERY_DEEP }`
-    for port in (Int(LK.EXIT_PORT), Int(LK.FAIL_PORT), Int(LK.REDO_PORT), Int(LK.EXCEPTION_PORT), Int(LK.NO_PORT))
+    for port in (
+        Int(LK.EXIT_PORT),
+        Int(LK.FAIL_PORT),
+        Int(LK.REDO_PORT),
+        Int(LK.EXCEPTION_PORT),
+        Int(LK.NO_PORT)
+    )
         arm()
         @test LK.clear_skip(ld, port, fr, 42) == 42    # `return action`
         @test (f.flags & LK.FR_SKIPPED) == 0
         @test ld.debugstatus_skiplevel == LK.SKIP_VERY_DEEP
     end
-    for port in (Int(LK.CALL_PORT), Int(LK.UNIFY_PORT), Int(LK.CUT_CALL_PORT), Int(LK.CUT_EXIT_PORT), Int(LK.CUT_PORT))
+    for port in (
+        Int(LK.CALL_PORT),
+        Int(LK.UNIFY_PORT),
+        Int(LK.CUT_CALL_PORT),
+        Int(LK.CUT_EXIT_PORT),
+        Int(LK.CUT_PORT)
+    )
         arm()
         @test LK.clear_skip(ld, port, fr, 7) == 7
         @test (f.flags & LK.FR_SKIPPED) != 0
@@ -390,7 +411,7 @@ end
 
 # ── pl-trace.c put_frame_port ──
 "`put_frame_port` on a fresh variable: `(result, the term as text)`."
-function _l18_port(ld, fr::Int, flags::Int, PC = nothing)
+function _l18_port(ld, fr::Int, flags::Int, PC=nothing)
     t = LK.PL_new_term_refs(ld, 1)
     LK.PL_put_variable(ld, t)
     ok = LK.put_frame_port(ld, t, fr, flags, PC)
@@ -400,11 +421,12 @@ end
 @testset "put_frame_port (pl-trace.c): the port's name as an atom or `redo(PC)`, `cut_call(PC)`, `cut_exit(PC)`, `exception(Ball)`" begin
     gd, ld = _l18_engine()
     def = _l18_def(gd, :lr18_fp, 1)
-    fr = _l18_frame!(ld, def; clause = gd.clauses_top_cref)
+    fr = _l18_frame!(ld, def; clause=gd.clauses_top_cref)
     pc = LK.Code(gd.clauses_top_clause, 5)             # `PC - frame->clause->value.clause->codes`: offset 4
     # the plain ports
     for (port, name) in (
-        (Int(LK.NO_PORT), "none"), (Int(LK.CALL_PORT), "call"), (Int(LK.EXIT_PORT), "exit"), (Int(LK.FAIL_PORT), "fail"), (Int(LK.UNIFY_PORT), "unify"),
+        (Int(LK.NO_PORT), "none"), (Int(LK.CALL_PORT), "call"), (Int(LK.EXIT_PORT), "exit"),
+        (Int(LK.FAIL_PORT), "fail"), (Int(LK.UNIFY_PORT), "unify"),
         (Int(LK.WFG_BACKTRACE), "backtrace"), (Int(LK.WFG_CHOICE), "choice")
     )
         @test _l18_port(ld, fr, port) == (true, name)
@@ -418,10 +440,11 @@ end
     @test _l18_port(ld, fr, Int(LK.CUT_EXIT_PORT), pc) == (true, "cut_exit(4)")
     # no code: 0
     @test _l18_port(ld, fr, Int(LK.REDO_PORT)) == (true, "redo(0)")
-    @test _l18_port(ld, fr, Int(LK.REDO_PORT), LK.Code(gd.clauses_top_clause, 0)) == (true, "redo(0)")
+    @test _l18_port(ld, fr, Int(LK.REDO_PORT), LK.Code(gd.clauses_top_clause, 0)) ==
+        (true, "redo(0)")
     # a foreign frame has no clause code, a frame with no clause none either
-    fdef = _l18_def(gd, :lr18_ffo, 0; foreign = true)
-    ff = _l18_frame!(ld, fdef; clause = gd.clauses_top_cref)
+    fdef = _l18_def(gd, :lr18_ffo, 0; foreign=true)
+    ff = _l18_frame!(ld, fdef; clause=gd.clauses_top_cref)
     @test _l18_port(ld, ff, Int(LK.REDO_PORT), pc) == (true, "redo(0)")
     nc = _l18_frame!(ld, def)
     @test _l18_port(ld, nc, Int(LK.CUT_EXIT_PORT), pc) == (true, "cut_exit(0)")
@@ -438,7 +461,7 @@ end
 @testset "put_frame_message (pl-trace.c): `frame(Frame, Choice, Port, PC)`" begin
     gd, ld = _l18_engine()
     def = _l18_def(gd, :lr18_fm, 1)
-    fr = _l18_frame!(ld, def; clause = gd.clauses_top_cref)
+    fr = _l18_frame!(ld, def; clause=gd.clauses_top_cref)
     ch = LK.newChoice(ld, LK.CHP_CLAUSE, fr)
     fb = ld.frames[fr].base
     cb = ld.choices[ch].base
@@ -456,14 +479,17 @@ end
     @test msg(fr, 0, pc, Int(LK.FAIL_PORT)) == (true, "frame($fb,none,fail,4)")
     # no PC: the fourth argument is `[]`
     @test msg(fr, ch, nothing, Int(LK.CALL_PORT)) == (true, "frame($fb,$cb,call,[])")
-    @test msg(fr, ch, LK.Code(gd.clauses_top_clause, 0), Int(LK.CALL_PORT)) == (true, "frame($fb,$cb,call,[])")
+    @test msg(fr, ch, LK.Code(gd.clauses_top_clause, 0), Int(LK.CALL_PORT)) ==
+        (true, "frame($fb,$cb,call,[])")
     # a frame with no clause has no code either
     nc = _l18_frame!(ld, def)
-    @test msg(nc, ch, pc, Int(LK.CALL_PORT)) == (true, "frame($(ld.frames[nc].base),$cb,call,[])")
+    @test msg(nc, ch, pc, Int(LK.CALL_PORT)) ==
+        (true, "frame($(ld.frames[nc].base),$cb,call,[])")
     # a foreign frame: `foreign`
-    fdef = _l18_def(gd, :lr18_fmf, 0; foreign = true)
-    ff = _l18_frame!(ld, fdef; clause = gd.clauses_top_cref)
-    @test msg(ff, ch, pc, Int(LK.CALL_PORT)) == (true, "frame($(ld.frames[ff].base),$cb,call,foreign)")
+    fdef = _l18_def(gd, :lr18_fmf, 0; foreign=true)
+    ff = _l18_frame!(ld, fdef; clause=gd.clauses_top_cref)
+    @test msg(ff, ch, pc, Int(LK.CALL_PORT)) ==
+        (true, "frame($(ld.frames[ff].base),$cb,call,foreign)")
     # a port that is none: the message is not made
     @test msg(fr, ch, pc, Int(0x020))[1] == false
 end
@@ -502,7 +528,7 @@ end
         qfo = LK.QueryFromQid(ld, qo)
         # a catch/3 frame in the outer query, called from its frame: argument 2 (index 1) is the catcher
         cdef = gd.procedures_catch3.definition
-        cfr = _l18_frame!(ld, cdef; parent = ld.queries[qfo].frame)
+        cfr = _l18_frame!(ld, cdef; parent=ld.queries[qfo].frame)
         cb = ld.frames[cfr].base
         LK.putSlotValue!(ld, LK.argFrameP(cb, 1) + 1, lk_sym(_L18, catcher))
         ld.environment_frame = cfr
