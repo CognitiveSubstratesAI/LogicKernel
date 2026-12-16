@@ -885,7 +885,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     arith_f_flags::UInt32                                       # arith.f.flags (V6c)
     arith_max_rational_size::UInt64                             # arith.rat.max_rational_size ((size_t)-1: unlimited; AR1-D)
     arith_max_rational_size_action::T                           # arith.rat.max_rational_size_action (`error` | `float`)
-    gmp_max_integer_size::UInt64                                # gmp.max_integer_size ((size_t)-1: unlimited; the flag only, AR1-D)
+    gmp_max_integer_size::UInt64                                # gmp.max_integer_size ((size_t)-1: unlimited; checked by gmp_check_number)
     arith_numbers::Vector{number}                               # (the numbers' C stack, pooled)
     arith_top::Int                                              # (how many of them are in use)
     arith_cells::Vector{Int}                                    # evalExpression_cells' term_stack (L1d)

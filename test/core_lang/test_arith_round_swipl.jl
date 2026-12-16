@@ -176,9 +176,8 @@ end
 # white box: the hardware mode helpers and the scope of one evaluation
 # The limit flags (rows t397..t407, t432..t434 of the .pl): the error rows and `infinite` / `error`, the boot state of the pin
 # (pl-arith.c 5022-5024: (size_t)-1, (size_t)-1, ATOM_error); none sets a finite size, so these rows do not meet the restraints
-# (AR1-D: max_rational_size and its action are real, tested in test_arith_restraint_swipl.jl). A finite max_integer_size is the
-# named refusal NotPortedError("AR1") of set_arith_flag (forced divergence, listed in docs/r2_owners.tsv); it is tested in
-# test_set_flag_swipl.jl (_SF_REFUSED: max_integer_size 2000, ...).
+# (AR1-D: max_rational_size and its action are real, tested in test_arith_restraint_swipl.jl). A finite max_integer_size is
+# stored and checked on the result of an arithmetic function (gmp_check_number): its rows are in test_arith_limits_swipl.jl.
 @testset "AR1: fegetround/fesetround, the mode scope of evalExpression_cells" begin
     @test LK.fegetround() == LK.FE_TONEAREST
     for m in (LK.FE_UPWARD, LK.FE_DOWNWARD, LK.FE_TOWARDZERO, LK.FE_TONEAREST)

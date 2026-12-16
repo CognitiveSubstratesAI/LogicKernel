@@ -213,6 +213,9 @@ int_bits_ok(ld::PL_local_data, bits::UInt64)::Bool =
     bits <= 10000 || bits ÷ 8 <= maxBigIntSize(ld)
 
 # PORT: pl-arith.c check_int_bits
+# The size is an upper bound of the result's bits; `max_integer_size` is checked on the result (`gmp_check_number`), as GMP's
+# allocator checks the block it allocates, not this estimate (swipl 10.1.20: `2**8000`, estimated at 2000 bytes, passes under 1100;
+# `1<<100000000000` under a limit of 1000 raises the stack's resource error, not the tripwire).
 "`int_bits_ok`, else `int_too_big` (pl-arith.c)."
 check_int_bits(ld::PL_local_data, bits::UInt64)::Bool =
     int_bits_ok(ld, bits) ? true : int_too_big(ld)
@@ -2781,7 +2784,9 @@ end
 
 # The call of `ar_funcdefs` entry `k` (upstream's `(*(ArithF2)f)(a0, a1, n)` and arity 1, 0 and 3), by
 # the entry's name.
-function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)::Bool
+function _ar_call2_dispatch(
+    ld::PL_local_data, k::Int, a0::number, a1::number, r::number
+)::Bool
     f = ar_funcdefs[k][1]
     f === :+ && return pl_ar_add(ld, a0, a1, r)
     f === :- && return ar_minus(ld, a0, a1, r)
@@ -2811,7 +2816,7 @@ function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)
     f === :roundtoward && return ar_roundtoward(ld, a0, a1, r)
     return ar_getbit(ld, a0, a1, r)                         # :getbit
 end
-function _ar_call1(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
+function _ar_call1_dispatch(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
     f = ar_funcdefs[k][1]
     f === :- && return ar_u_minus(ld, a0, r)
     f === :+ && return ar_u_plus(a0, r)
@@ -2854,6 +2859,18 @@ function _ar_call1(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
     f === :popcount && return ar_popcount(ld, a0, r)
     return ar_eval(a0, r)                                   # :eval
 end
+# The call of an `ar_funcdefs` entry with the size of its result checked against `max_integer_size` (`gmp_check_number`:
+# upstream's check is GMP's allocator, see `gmp_check_size`).
+function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)::Bool
+    _ar_call2_dispatch(ld, k, a0, a1, r) || return false
+    f = ar_funcdefs[k][1]
+    extra = (f === :+ || f === :- || f === :<< || f === :>>) ? UInt64(1) : UInt64(0)
+    return gmp_check_number(ld, r, extra)
+end
+function _ar_call1(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
+    _ar_call1_dispatch(ld, k, a0, r) || return false
+    return gmp_check_number(ld, r)
+end
 # The call of the arity-0 `ar_funcdefs` entry `k` (upstream's `(*(ArithF0)f)(n)`), by the entry's name.
 function _ar_call0(ld::PL_local_data, k::Int, r::number)::Bool
     f = ar_funcdefs[k][1]
@@ -2869,7 +2886,8 @@ end
 function _ar_call3(
     ld::PL_local_data, k::Int, a0::number, a1::number, a2::number, r::number
 )::Bool
-    return ar_powm(ld, a0, a1, a2, r)
+    ar_powm(ld, a0, a1, a2, r) || return false
+    return gmp_check_number(ld, r)
 end
 
 # ── virtual machine support (pl-arith.c, `#if O_COMPILE_ARITH`) ──────────────────────────────────
@@ -3872,8 +3890,7 @@ end
 # `initPrologFlags!`, which runs where `initPrologFlags` runs, so the flags are created in upstream's
 # order within the group (upstream: `initArith` last, after the built-ins). `max_rational_size`,
 # `max_rational_size_action` and `max_integer_size` are the limits `LD->arith.rat`/`LD->gmp` hold; the
-# kernel's are their defaults (unlimited, `error`), which nothing can set before `set_prolog_flag/2`
-# (R2 F1b, which refuses a SET by name).
+# kernel's are their defaults (unlimited, `error`), which nothing can set before `set_prolog_flag/2`.
 "Define the Prolog flags of the arithmetic (pl-arith.c `initArith`)."
 function initArith!(gd::PL_global_data{T})::Nothing where {T}
     setPrologFlag(gd, "max_rational_size", FT_INTEGER, -1)
@@ -3908,8 +3925,7 @@ end
 
 # PORT: pl-arith.c get_arith_flag
 # DIVERGES: returns the Boolean (upstream an int). `max_rational_size` and `max_integer_size` fall to the end and
-# fail while `(size_t)-1` (unlimited), as upstream's do; `max_integer_size` is never anything else here (see
-# `set_arith_flag`); `float_rounding` names the mode of `arith_f_flags`.
+# fail while `(size_t)-1` (unlimited), as upstream's do; `float_rounding` names the mode of `arith_f_flags`.
 "Unify `val` with the value of the arithmetic flag `k` (pl-arith.c); false if the flag has no value."
 function get_arith_flag(ld::PL_local_data{T}, val::term_t, k::T)::Bool where {T}
     name = sym_text(k)
@@ -4039,16 +4055,15 @@ end
 # So every float computation outside an arithmetic evaluation (`strtod` in `atom_number/2`, `read/1` of a float) runs in
 # `to_nearest` here and in the flag's mode in the pin (the pin's `set_arith_flag` calls `set_rounding`).
 # (2) `max_rational_size` and `max_rational_size_action` are real (AR1-D): stored in `LD->arith.rat` (`ld.arith_max_rational_size`,
-# `ld.arith_max_rational_size_action`) and enforced by `check_mpq`. FORCED divergence: `max_integer_size` is validated as
-# upstream does and stored when `infinite` (the state it has), but any other value is a named refusal (`NotPortedError`):
-# upstream enforces it inside GMP's allocator (`mp_alloc`/`mp_realloc` -> `gmp_check_size` -> `gmp_too_big`, pl-gmp.c:104-160),
-# and Julia's `BigInt` has no allocator hook; a check on the results would raise at other points than swipl and leave
-# the intermediates unchecked (dispatcher, AR1-D: option (a)).
+# `ld.arith_max_rational_size_action`) and enforced by `check_mpq`; `max_integer_size` is stored in `LD->gmp.max_integer_size`
+# (`ld.gmp_max_integer_size`), validated as upstream does. DIVERGES: upstream enforces it inside GMP's allocator
+# (`mp_alloc`/`mp_realloc` -> `gmp_check_size` -> `gmp_too_big`, pl-gmp.c:104-160), and Julia's `BigInt` has no allocator hook;
+# the kernel enforces it on the RESULT of an arithmetic function (`gmp_check_number`, called by `_ar_call1`/`_ar_call2`/`_ar_call3`),
+# so the intermediate blocks of a function are not checked (see `gmp_check_size`, pl-gmp.jl; audit D-1495).
 # Pin 18168e62 src/pl-arith.c: the limit arms are set_arith_flag 5183-5194 (`max_rational_size` -> `LD->arith.rat.max_rational_size`,
 # `max_rational_size_action` -> `LD->arith.rat.max_rational_size_action`, `max_integer_size` -> `LD->gmp.max_integer_size`), set_restraint
 # 5110-5124 (`infinite` stores `(size_t)-1`, else PL_get_size_ex, values below `min` raised to `min`), set_restraint_action 5128-5140; the
-# boot state is `(size_t)-1`, `(size_t)-1` and `error` (pl-arith.c 5022-5024, flags 5026-5028). The refusal site that remains is
-# listed in docs/r2_owners.tsv (owner AR1).
+# boot state is `(size_t)-1`, `(size_t)-1` and `error` (pl-arith.c 5022-5024, flags 5026-5028).
 "Set the arithmetic flag `key` to the value of `val` (pl-arith.c); false after raising or for a key that is no arithmetic flag."
 function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {T}
     name = sym_text(key)
@@ -4061,13 +4076,7 @@ function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {
     if name == "max_integer_size"
         v = set_arith_restraint(ld, val, 1000)              # set_restraint(val, &LD->gmp.max_integer_size, 1000)
         v === nothing && return false
-        v == typemax(UInt64) || throw(                      # DIVERGES (forced): see above
-            NotPortedError{T}(
-                key, "LD->gmp.max_integer_size: a limit enforced in GMP's allocator",
-                "AR1"
-            )
-        )
-        ld.gmp_max_integer_size = v
+        ld.gmp_max_integer_size = v                         # LD->gmp.max_integer_size
         return true
     end
     if name == "max_rational_size_action"

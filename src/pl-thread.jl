@@ -692,9 +692,9 @@ end
 # PORT: pl-thread.c copy_local_data
 # DIVERGES: only the members the kernel's `PL_local_data` has are copied: the prompts, the source and typein modules, the debug status
 # (`debugging`, `tracing`, `skiplevel`, `showContext`, `styleCheck`; `retryFrame`, `suspendTrace` have no field), the Prolog flags
-# `mask`, `occurs_check`, `access_level`, `unknown_option`, and `arith.f.flags`. NOT COPIED, left to the thread-create step (R5) and the
+# `mask`, `occurs_check`, `access_level`, `unknown_option`, `arith.rat`, `gmp.max_integer_size` and `arith.f.flags`. NOT COPIED, left to the thread-create step (R5) and the
 # file step: the standard streams (`copyStandardStreams`), the locale, `encoding`, the flag table (`copyHTableWP`), the tabling
-# pool and restraint, `table_flags`, `prolog_flag.incomparable_error`, `arith.rat`, `gmp.max_integer_size`, the string-buffer tripwire,
+# pool and restraint, `table_flags`, `prolog_flag.incomparable_error`, the string-buffer tripwire,
 # the message queue (`init_message_queue`) and the predicate references. The first lines (`if ( !LD ) TLD_set_LD(ldnew)`) write the
 # slot as upstream.
 "Copy the settings a new thread inherits from `ldold` into `ldnew` (pl-thread.c)."
@@ -723,6 +723,9 @@ function copy_local_data!(
     ldnew.prolog_flag_occurs_check = ldold.prolog_flag_occurs_check
     ldnew.prolog_flag_access_level = ldold.prolog_flag_access_level
     ldnew.prolog_flag_unknown_option = ldold.prolog_flag_unknown_option
+    ldnew.arith_max_rational_size = ldold.arith_max_rational_size   # ldnew->arith.rat = ldold->arith.rat;
+    ldnew.arith_max_rational_size_action = ldold.arith_max_rational_size_action
+    ldnew.gmp_max_integer_size = ldold.gmp_max_integer_size         # ldnew->gmp.max_integer_size = ldold->gmp.max_integer_size;
     ldnew.arith_f_flags = ldold.arith_f_flags       # ldnew->arith.f = ldold->arith.f;
     if !ldnew.thread_info.debug                     # if ( !ldnew->thread.info->debug )
         ldnew.debugstatus_tracing = false
