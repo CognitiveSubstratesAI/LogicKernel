@@ -2421,6 +2421,7 @@ function _manifest_index(T)
         ]...,
         (LK.mul64, Tuple{Int64, Int64}, true),
         (LK.ar_u_minus, Tuple{LD, LK.number, LK.number}, false),
+        (LK.ar_rdiv_mpz, Tuple{LD, LK.number, LK.number, LK.number}, false),   # AR1-D: takes ld for check_mpq (per type: ld::PL_local_data{T})
         (LK.ar_u_plus, Tuple{LK.number, LK.number}, true),
         # arith-a (arith_funcs_design.md §2): division, sign and order, integer, bitwise, rounding
         (LK.sign_f, Tuple{Float64}, true),
@@ -6513,7 +6514,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._same_bytes, Tuple{Vector{UInt8}, Int64, Vector{UInt8}, Int64}, false),
     (LK._strtod, Tuple{Vector{UInt8}, Int64}, false),
     (LK.addUTF8Buffer, Tuple{Vector{UInt8}, Int64}, false),
-    (LK.ar_rdiv_mpz, Tuple{LD, LK.number, LK.number, LK.number}, false),
     # arith-b (arith_funcs_design.md §2): the C library's functions, the constants, the integer powers
     [
         (f, Tuple{Float64}, true) for f in (
