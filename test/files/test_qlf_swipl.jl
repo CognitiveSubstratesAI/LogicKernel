@@ -769,9 +769,13 @@ end
     # QLFB9: pl-qlf.c:4152-4163 and 4202-4218 with `write_state == NULL`: `$qlf_current_source` fails, `$qlf_dependency` fails after its
     # atom check (a variable is an instantiation_error)
     let gd4 = LK.PL_global_data{_QL}(), ld4 = LK.PL_local_data{_QL}(gd4)
-        @test _ql_call(gd4, ld4, "\$qlf_current_source", _QL[mk_var(_QL, LK.fresh_var_keys!(1))]) === :fail
+        @test _ql_call(
+            gd4, ld4, "\$qlf_current_source", _QL[mk_var(_QL, LK.fresh_var_keys!(1))]
+        ) === :fail
         @test _ql_call(gd4, ld4, "\$qlf_dependency", _QL[_qls("foo")]) === :fail
-        @test _ql_call(gd4, ld4, "\$qlf_dependency", _QL[mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
+        @test _ql_call(
+            gd4, ld4, "\$qlf_dependency", _QL[mk_var(_QL, LK.fresh_var_keys!(1))]
+        ) === :exception
     end
     # pl-qlf.c:4250-4258, 4360-4374, 4422-4477 with `write_state == NULL`: close succeeds, close_wic fails, map_id raises
     # permission_error(map, identifier, A1), unmap_id succeeds (swipl with no state open answers the same: the NULL branches of the C)
@@ -802,11 +806,18 @@ end
             (joinpath(d, "missing.pl"), "0"), (d, "0")
         )
             @test _ql_hash(gd, ld, f) == parse(BigInt, h)
-            @test _ql_call(gd, ld, "\$file_hash", _QL[_qls(f), lk_gnd(_QL, parse(BigInt, h))]) === :ok
+            @test _ql_call(
+                gd, ld, "\$file_hash", _QL[_qls(f), lk_gnd(_QL, parse(BigInt, h))]
+            ) === :ok
             @test _ql_call(gd, ld, "\$file_hash", _QL[_qls(f), lk_gnd(_QL, 1)]) === :fail
             @test _ql_call(gd, ld, "\$file_hash", _QL[_qls(f), foo]) === :fail
         end
-        @test _ql_call(gd, ld, "\$file_hash", _QL[mk_var(_QL, LK.fresh_var_keys!(1)), mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception   # File unbound: instantiation_error
+        @test _ql_call(
+            gd,
+            ld,
+            "\$file_hash",
+            _QL[mk_var(_QL, LK.fresh_var_keys!(1)), mk_var(_QL, LK.fresh_var_keys!(1))]
+        ) === :exception   # File unbound: instantiation_error
     end
     # QLF1B: '$qlf_versions'/6 and '$qlf_is_compatible'/1 on header bytes (pl-qlf.c:3498-3680, 3802-3932). `real.qlf` is the first 29
     # bytes of a file swipl 10.1.20 18168e62's qcompile/1 wrote (magic, NUL, version 72, signature 0xe5ee110c: a header is all the
@@ -814,12 +825,17 @@ end
     mktempdir() do d
         magic = "SWI-Prolog .qlf file\n\0"
         sig = UInt8[0x18, 0x44, 0x70, 0x5e, 0x9c]
-        mk(name, bytes) = (f = joinpath(d, name); write(f, bytes); f)
+        mk(name, bytes) = (f=joinpath(d, name); write(f, bytes); f)
         realq = mk("real.qlf", vcat(codeunits(magic), UInt8[0x10, 0x81], sig))
         old = mk("old.qlf", vcat(codeunits(magic), UInt8[0x08, 0x81], sig))      # file version 68: the oldest loaded
         tooold = mk("tooold.qlf", vcat(codeunits(magic), UInt8[0x06, 0x81], sig))  # 67
-        badsig = mk("badsig.qlf", vcat(codeunits(magic), UInt8[0x10, 0x81, 0x02, 0x00, 0x00, 0x00, 0x80]))
-        badmagic = mk("badmagic.qlf", vcat(codeunits("not a qlf file at all\n\0"), UInt8[0x10, 0x81]))
+        badsig = mk(
+            "badsig.qlf",
+            vcat(codeunits(magic), UInt8[0x10, 0x81, 0x02, 0x00, 0x00, 0x00, 0x80])
+        )
+        badmagic = mk(
+            "badmagic.qlf", vcat(codeunits("not a qlf file at all\n\0"), UInt8[0x10, 0x81])
+        )
         trunc = mk("trunc.qlf", vcat(codeunits(magic), UInt8[0x10]))         # EOF reads as byte 0xff...: -1 & 0x7f
         empty = mk("empty.qlf", UInt8[])
         nonul = mk("nonul.qlf", codeunits("SWI-Prolog .qlf file\n"))
@@ -827,7 +843,12 @@ end
         csig = "3857584396"
         qfe(f, m) = _ql_enc(mk_expr(_QL, _QL[_qls("qlf_format_error"), _qls(f), _qls(m)]))
         function versions(f)
-            st, ans = _ql_goal(gd, ld, "\$qlf_versions", _QL[_qls(f), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...])
+            st, ans = _ql_goal(
+                gd,
+                ld,
+                "\$qlf_versions",
+                _QL[_qls(f), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...]
+            )
             return st, [_ql_enc(a) for a in ans]
         end
         i(x) = _ql_enc(lk_gnd(_QL, x))
@@ -836,9 +857,21 @@ end
         for (f, vs, cm) in (
             (realq, (72, 68, 72, 3857584396, 3857584396), nothing),
             (old, (72, 68, 68, 3857584396, 3857584396), nothing),
-            (tooold, (72, 68, 67, 3857584396, 3857584396), "incompatible version (file: 67, Prolog: 72)"),
-            (badsig, (72, 68, 72, 3857584396, 1), "incompatible VM-signature (file: 0x1; Prolog: 0xe5ee110c)"),
-            (trunc, (72, 68, 8136, 3857584396, 4294967232), "incompatible VM-signature (file: 0xffffffc0; Prolog: 0xe5ee110c)")
+            (
+                tooold,
+                (72, 68, 67, 3857584396, 3857584396),
+                "incompatible version (file: 67, Prolog: 72)"
+            ),
+            (
+                badsig,
+                (72, 68, 72, 3857584396, 1),
+                "incompatible VM-signature (file: 0x1; Prolog: 0xe5ee110c)"
+            ),
+            (
+                trunc,
+                (72, 68, 8136, 3857584396, 4294967232),
+                "incompatible VM-signature (file: 0xffffffc0; Prolog: 0xe5ee110c)"
+            )
         )
             st, ans = versions(f)
             @test st === :true
@@ -854,7 +887,10 @@ end
         for f in (badmagic, empty, nonul)                    # `Not a SWI-Prolog .qlf file\n`, from both predicates
             for (n, args) in (
                 ("\$qlf_is_compatible", _QL[_qls(f)]),
-                ("\$qlf_versions", _QL[_qls(f), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...])
+                (
+                    "\$qlf_versions",
+                    _QL[_qls(f), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...]
+                )
             )
                 st, ans = _ql_goal(gd, ld, n, args)
                 @test st === :exception
@@ -863,11 +899,25 @@ end
         end
         # a missing file: existence_error(source_sink, File) from open_qlf_file; an unbound or a non-text File from PL_get_file_name
         @test _ql_call(gd, ld, "\$qlf_is_compatible", _QL[_qls(missing)]) === :exception
-        @test _ql_goal(gd, ld, "\$qlf_versions", _QL[_qls(missing), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...])[1] === :exception
+        @test _ql_goal(
+            gd,
+            ld,
+            "\$qlf_versions",
+            _QL[_qls(missing), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...]
+        )[1] === :exception
         @test _ql_call(gd, ld, "\$qlf_is_compatible", v1()) === :exception
-        @test _ql_call(gd, ld, "\$qlf_versions", _QL[mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:6]) === :exception
+        @test _ql_call(
+            gd, ld, "\$qlf_versions", _QL[mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:6]
+        ) === :exception
         # a bound answer position is unified, not overwritten: the right values succeed, a wrong one fails
-        right = _QL[_qls(realq), lk_gnd(_QL, 72), lk_gnd(_QL, 68), lk_gnd(_QL, 72), lk_gnd(_QL, 3857584396), lk_gnd(_QL, 3857584396)]
+        right = _QL[
+            _qls(realq),
+            lk_gnd(_QL, 72),
+            lk_gnd(_QL, 68),
+            lk_gnd(_QL, 72),
+            lk_gnd(_QL, 3857584396),
+            lk_gnd(_QL, 3857584396)
+        ]
         @test _ql_call(gd, ld, "\$qlf_versions", right) === :ok
         for k in 2:6
             wrong = copy(right)
@@ -882,9 +932,14 @@ end
         d = realpath(d0)
         file = joinpath(d, "src.qlf")
         header = vcat(
-            codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+            codeunits("SWI-Prolog .qlf file\n\0"),
+            UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
         )
-        ents = [('F', "/s/a.pl", Int64(0x1234)), ('L', "/s/b.pl", Int64(0)), ('D', "/s/c.pl", Int64(-1))]
+        ents = [
+            ('F', "/s/a.pl", Int64(0x1234)),
+            ('L', "/s/b.pl", Int64(0)),
+            ('D', "/s/c.pl", Int64(-1))
+        ]
         bufp = Ref{Union{Nothing, Vector{UInt8}}}(nothing)
         sizep = Ref(0)
         w = LK.Sopenmem(bufp, sizep, "w")
@@ -903,7 +958,9 @@ end
         LK.qlfPut4BytesInt(Int32(length(offs)), w)
         LK.Sclose(w)
         write(file, bufp[][1:sizep[]])
-        st, ans = _ql_goal(gd, ld, "\$qlf_sources", _QL[_qls(file), mk_var(_QL, LK.fresh_var_keys!(1))])
+        st, ans = _ql_goal(
+            gd, ld, "\$qlf_sources", _QL[_qls(file), mk_var(_QL, LK.fresh_var_keys!(1))]
+        )
         @test st === :true
         enc = _ql_enc(ans[3])
         pos = [findfirst(_ql_codes(n), enc) for (_, n, _) in ents]
@@ -914,9 +971,21 @@ end
         # a file that is no QLF file raises qlf_format_error; a missing file raises a file error; an unbound File is an instantiation error
         bad = joinpath(d, "bad.qlf")
         write(bad, codeunits("not a qlf file\n"))
-        @test _ql_goal(gd, ld, "\$qlf_sources", _QL[_qls(bad), mk_var(_QL, LK.fresh_var_keys!(1))])[1] === :exception
-        @test _ql_goal(gd, ld, "\$qlf_sources", _QL[_qls(joinpath(d, "none.qlf")), mk_var(_QL, LK.fresh_var_keys!(1))])[1] === :exception
-        @test _ql_call(gd, ld, "\$qlf_sources", _QL[mk_var(_QL, LK.fresh_var_keys!(1)), mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
+        @test _ql_goal(
+            gd, ld, "\$qlf_sources", _QL[_qls(bad), mk_var(_QL, LK.fresh_var_keys!(1))]
+        )[1] === :exception
+        @test _ql_goal(
+            gd,
+            ld,
+            "\$qlf_sources",
+            _QL[_qls(joinpath(d, "none.qlf")), mk_var(_QL, LK.fresh_var_keys!(1))]
+        )[1] === :exception
+        @test _ql_call(
+            gd,
+            ld,
+            "\$qlf_sources",
+            _QL[mk_var(_QL, LK.fresh_var_keys!(1)), mk_var(_QL, LK.fresh_var_keys!(1))]
+        ) === :exception
     end
     # QLFB: '$qlf_module'/2 (pl-qlf.c:3725-3733, 3410-3497) on a hand-made module file: the header, the saved path, then the body
     # 'Q' (no includes), 'M', the module name as an XR atom, '-' (no source), 'X' (no properties). The statuses are the C text's: a module
@@ -925,7 +994,8 @@ end
     mktempdir() do d0
         d = realpath(d0)
         header = vcat(
-            codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+            codeunits("SWI-Prolog .qlf file\n\0"),
+            UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
         )
         function qm_file(name::String, body::Function)
             f = joinpath(d, name)
@@ -949,13 +1019,24 @@ end
             LK.Sputc(Int('-'), w)
             LK.Sputc(Int('X'), w)
         end)
-        @test _ql_call(gd, ld, "\$qlf_module", _QL[_qls(good), mk_var(_QL, LK.fresh_var_keys!(1))]) === :ok
+        @test _ql_call(
+            gd, ld, "\$qlf_module", _QL[_qls(good), mk_var(_QL, LK.fresh_var_keys!(1))]
+        ) === :ok
         srcfile = qm_file("src2.qlf", w -> (LK.Sputc(Int('Q'), w); LK.Sputc(Int('F'), w)))
-        @test _ql_call(gd, ld, "\$qlf_module", _QL[_qls(srcfile), mk_var(_QL, LK.fresh_var_keys!(1))]) === :fail
+        @test _ql_call(
+            gd, ld, "\$qlf_module", _QL[_qls(srcfile), mk_var(_QL, LK.fresh_var_keys!(1))]
+        ) === :fail
         bad = joinpath(d, "bad2.qlf")
         write(bad, codeunits("not a qlf file\n"))
-        @test _ql_call(gd, ld, "\$qlf_module", _QL[_qls(bad), mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
-        @test _ql_call(gd, ld, "\$qlf_module", _QL[_qls(joinpath(d, "none2.qlf")), mk_var(_QL, LK.fresh_var_keys!(1))]) === :exception
+        @test _ql_call(
+            gd, ld, "\$qlf_module", _QL[_qls(bad), mk_var(_QL, LK.fresh_var_keys!(1))]
+        ) === :exception
+        @test _ql_call(
+            gd,
+            ld,
+            "\$qlf_module",
+            _QL[_qls(joinpath(d, "none2.qlf")), mk_var(_QL, LK.fresh_var_keys!(1))]
+        ) === :exception
     end
     for (n, ar) in refused
         gd2 = LK.PL_global_data{_QL}()

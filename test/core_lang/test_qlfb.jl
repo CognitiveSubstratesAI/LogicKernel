@@ -42,8 +42,10 @@ end
 
 @testset "XR_* (pl-qlf.c:198-212): the codes of the entries, 0 to 14" begin
     codes = (
-        LK.XR_REF, LK.XR_NIL, LK.XR_CONS, LK.XR_ATOM, LK.XR_FUNCTOR, LK.XR_PRED, LK.XR_INT, LK.XR_FLOAT,
-        LK.XR_STRING, LK.XR_FILE, LK.XR_MODULE, LK.XR_BLOB, LK.XR_BLOB_TYPE, LK.XR_STRING_UTF8, LK.XR_NULL
+        LK.XR_REF, LK.XR_NIL, LK.XR_CONS, LK.XR_ATOM, LK.XR_FUNCTOR, LK.XR_PRED, LK.XR_INT,
+        LK.XR_FLOAT,
+        LK.XR_STRING, LK.XR_FILE, LK.XR_MODULE, LK.XR_BLOB, LK.XR_BLOB_TYPE,
+        LK.XR_STRING_UTF8, LK.XR_NULL
     )
     @test collect(codes) == collect(0:14)                       # #define XR_REF 0 ... XR_NULL 14, in this order
 end
@@ -74,7 +76,10 @@ end
     gd, ld = _qb_db(_R)
     r, bytes = _qb_written() do w
         st = _qb_state(w)
-        (LK.savedXRConstant(ld, st, UInt64(0x1235)), LK.savedXRConstant(ld, st, UInt64(0x1235)))
+        (
+            LK.savedXRConstant(ld, st, UInt64(0x1235)),
+            LK.savedXRConstant(ld, st, UInt64(0x1235))
+        )
     end
     @test r == (false, true)
     @test bytes == UInt8[0x00, 0x81]                           # second call: XR_REF, id 1
@@ -218,7 +223,21 @@ end
     @test rd(UInt8[]) == -64                # EOF: c = -1, c & 0x7f = 127 = zigzag(-64)
     @test rd(UInt8[0x8a, 0x8a]) == 5        # one value is read, the rest of the stream is left
     # a round trip with the writer of the same file, over the edges of the groups and of Int64
-    for v in Int64[0, 1, -1, 63, -64, 64, -65, 8191, -8192, 1 << 31, -(1 << 31), typemax(Int64), typemin(Int64)]
+    for v in Int64[
+        0,
+        1,
+        -1,
+        63,
+        -64,
+        64,
+        -65,
+        8191,
+        -8192,
+        1 << 31,
+        -(1 << 31),
+        typemax(Int64),
+        typemin(Int64)
+    ]
         _, bytes = _qb_written(w -> LK.qlfPutInt64(v, w))
         @test rd(bytes) == v
     end
@@ -266,7 +285,9 @@ end
     @test _qb_read(LK.qlfGetDouble, one) === 1.0
     @test _qb_read(LK.PL_qlf_get_double, one) === (true, 1.0)
     # -2.5 is 0xc004000000000000
-    @test _qb_read(LK.qlfGetDouble, UInt8[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0xc0]) === -2.5
+    @test _qb_read(
+        LK.qlfGetDouble, UInt8[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0xc0]
+    ) === -2.5
     for f in (0.0, -0.0, 1.5e300, 5.0e-324, Inf, -Inf)
         _, bytes = _qb_written(w -> LK.qlfPutDouble(f, w))
         @test length(bytes) == 8
@@ -351,7 +372,9 @@ end
 # bytes test/files/test_qlf_swipl.jl reads), the path the file was saved as (pushPathTranslation's qlfGetString), the source entries (a
 # letter, the file name, the hash as qlfPutInt64), then the index: the 4-byte offset of every entry and their count last.
 
-const _QB_MAGIC = vcat(codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c])
+const _QB_MAGIC = vcat(
+    codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x10, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+)
 
 "The bytes of a state file saved as `savedas`, with source entries `(letter, name, hash)`."
 function _qb_qlf(savedas::String, entries; version72::Bool=true)
@@ -406,7 +429,9 @@ function _qb_list(ld, l::Int)
         LK._PL_get_arg(ld, 2, h, b)
         hv = LK.PL_new_term_ref(ld)
         LK.PL_put_term(ld, hv, b)
-        push!(out, (String(LK.sym_text(name)), String(LK.sym_text(LK.PL_get_atom(ld, a))), hv))
+        push!(
+            out, (String(LK.sym_text(name)), String(LK.sym_text(LK.PL_get_atom(ld, a))), hv)
+        )
     end
     return out, LK.PL_get_nil(ld, t)
 end
@@ -437,10 +462,12 @@ end
         st = _qb_reader(_qb_qlf(file, []); skip=length(_QB_MAGIC))
         @test LK.pushPathTranslation(ld, st, file, 0)
         ls = st.load_state
-        @test ls !== nothing && !ls.has_moved && ls.translated === nothing && ls.previous === nothing
+        @test ls !== nothing && !ls.has_moved && ls.translated === nothing &&
+            ls.previous === nothing
         a = LK.qlfFixSourcePath(ld, st, "/a/./b.pl")        # canonicalisePath removes the `.`
         @test String(LK.sym_text(a)) == "/a/b.pl"
-        @test ls.translated !== nothing && String(LK.sym_text(ls.translated.from)) == "/a/./b.pl" &&
+        @test ls.translated !== nothing &&
+            String(LK.sym_text(ls.translated.from)) == "/a/./b.pl" &&
             String(LK.sym_text(ls.translated.to)) == "/a/b.pl"
         c = LK.qlfFixSourcePath(ld, st, "/a/c.pl")          # already canonical: nothing recorded
         @test String(LK.sym_text(c)) == "/a/c.pl"
@@ -456,7 +483,8 @@ end
         st = _qb_reader(_qb_qlf("/old/sub/x.qlf", []))
         @test LK.pushPathTranslation(ld, st, file, 0)
         ls = st.load_state
-        @test ls.has_moved && ls.save_dir == "/old/" && ls.load_dir == joinpath(d, "new") * "/"
+        @test ls.has_moved && ls.save_dir == "/old/" &&
+            ls.load_dir == joinpath(d, "new") * "/"
         moved = LK.qlfFixSourcePath(ld, st, "/old/sub/a.pl")
         @test String(LK.sym_text(moved)) == joinpath(d, "new", "sub", "a.pl")
         other = LK.qlfFixSourcePath(ld, st, "/elsewhere/b.pl")   # not under the saved directory: kept
@@ -498,7 +526,9 @@ end
         st = _qb_reader(_qb_qlf(file, []))
         LK.pushPathTranslation(ld, st, file, 0)
         LK.Sclose(st.wicFd)
-        st.wicFd = _qb_in(_qb_written(w -> LK.qlfPutString("/q/./r.pl", LK.STR_NOLEN, w))[2])
+        st.wicFd = _qb_in(
+            _qb_written(w -> LK.qlfPutString("/q/./r.pl", LK.STR_NOLEN, w))[2]
+        )
         @test String(LK.sym_text(LK.loadFileName(ld, st))) == "/q/r.pl"
         LK.Sclose(st.wicFd)
         st.wicFd = _qb_in(UInt8[0x8a])                      # length 5, then the end of the file
@@ -516,7 +546,11 @@ end
         d = realpath(d0)
         file = joinpath(d, "x.qlf")
         big = typemax(UInt64)
-        entries = [('F', "/s/a.pl", UInt64(0x1234)), ('L', "/s/b.pl", UInt64(0)), ('D', "/s/c.pl", big)]
+        entries = [
+            ('F', "/s/a.pl", UInt64(0x1234)),
+            ('L', "/s/b.pl", UInt64(0)),
+            ('D', "/s/c.pl", big)
+        ]
         bytes = _qb_qlf(file, entries)
         write(file, bytes)
         # qlfFilesInfo reads the index at the end of the file
@@ -574,15 +608,26 @@ end
         @test !LK.qlfInfo(ld, bad, 0, 0, 0, 0, 0, LK.PL_new_term_ref(ld), Int(LK.Q_FILES))
         LK.PL_clear_exception(ld)
         # an entry of a file saved before version 72 has no hash: 0
-        old = vcat(codeunits("SWI-Prolog .qlf file\n\0"), UInt8[0x08, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c])  # version 68
+        old = vcat(
+            codeunits("SWI-Prolog .qlf file\n\0"),
+            UInt8[0x08, 0x81, 0x18, 0x44, 0x70, 0x5e, 0x9c]
+        )  # version 68
         _, rest = _qb_written() do w
             LK.qlfPutString(file, LK.STR_NOLEN, w)
             LK.Sputc(Int('F'), w)
             LK.qlfPutString("/s/o.pl", LK.STR_NOLEN, w)
         end
         body = vcat(old, rest)
-        off = Int32(length(old) + length(_qb_written(w -> LK.qlfPutString(file, LK.STR_NOLEN, w))[2]))
-        full = vcat(body, _qb_written(w -> (LK.qlfPut4BytesInt(off, w); LK.qlfPut4BytesInt(Int32(1), w)))[2])
+        off = Int32(
+            length(old) +
+            length(_qb_written(w -> LK.qlfPutString(file, LK.STR_NOLEN, w))[2])
+        )
+        full = vcat(
+            body,
+            _qb_written(
+                w -> (LK.qlfPut4BytesInt(off, w); LK.qlfPut4BytesInt(Int32(1), w))
+            )[2]
+        )
         oldfile = joinpath(d, "old.qlf")
         write(oldfile, full)
         l = LK.PL_new_term_ref(ld)
@@ -601,10 +646,12 @@ end
 _qx_bytes(f) = _qb_written(f)[2]
 
 "The XR entry XR_ATOM of `name`."
-_qx_atom(name::String) = _qx_bytes(w -> (LK.Sputc(LK.XR_ATOM, w); LK.qlfPutString(name, LK.STR_NOLEN, w)))
+_qx_atom(name::String) =
+    _qx_bytes(w -> (LK.Sputc(LK.XR_ATOM, w); LK.qlfPutString(name, LK.STR_NOLEN, w)))
 
 "The XR entry XR_REF to `id` (qlfPutUInt32)."
-_qx_ref(id::Integer) = _qx_bytes(w -> (LK.Sputc(LK.XR_REF, w); LK.qlfPutUInt32(UInt32(id), w)))
+_qx_ref(id::Integer) =
+    _qx_bytes(w -> (LK.Sputc(LK.XR_REF, w); LK.qlfPutUInt32(UInt32(id), w)))
 
 "A byte vector of the codes `cs` (Int or Char)."
 _qx_code(cs...) = UInt8[UInt8(c) for c in cs]
@@ -709,7 +756,10 @@ end
     @test _qx_text(ld, LK.getAtom(ld, e, nothing)) == ""
     # a stream that ends before its `len` bytes: fatalError "Unexpected EOF on intermediate code file at offset N"
     short = _qb_in(_qx_bytes(w -> (LK.qlfPutInt64(Int64(5), w); LK.Sputc(Int('a'), w))))
-    @test occursin("Unexpected EOF on intermediate code file at offset", _qx_msg(() -> LK.getAtom(ld, short, nothing)))
+    @test occursin(
+        "Unexpected EOF on intermediate code file at offset",
+        _qx_msg(() -> LK.getAtom(ld, short, nothing))
+    )
     # a blob type: the atom is of that type, not the text atom (the same bytes, another atom)
     b = _qb_in(_qx_bytes(w -> LK.qlfPutString("hello", LK.STR_NOLEN, w)))
     wb = LK.getAtom(ld, b, LK.ucs_atom)
@@ -750,36 +800,53 @@ end
     st = _qx_state(_qx_code(LK.XR_NULL))
     @test LK.loadXR(ld, st) == UInt64(0) && st.XR.id == 0
     # XR_INT: the zig-zag number as a Prolog integer (small: tagged; 2^62: not), no id
-    st = _qx_state(vcat(_qx_code(LK.XR_INT), _qx_bytes(w -> LK.qlfPutInt64(Int64(-5), w)),
-        _qx_code(LK.XR_INT), _qx_bytes(w -> LK.qlfPutInt64(Int64(1) << 62, w))))
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_INT), _qx_bytes(w -> LK.qlfPutInt64(Int64(-5), w)),
+            _qx_code(LK.XR_INT), _qx_bytes(w -> LK.qlfPutInt64(Int64(1) << 62, w)))
+    )
     @test LK.PL_get_int64(ld, _qx_slot(ld, LK.loadXR(ld, st))) == -5
     @test LK.PL_get_int64(ld, _qx_slot(ld, LK.loadXR(ld, st))) == Int64(1) << 62
     @test st.XR.id == 0
     # XR_FLOAT: eight bytes, least significant first; a NaN of any payload is the canonical NaN (put_double)
-    st = _qx_state(vcat(_qx_code(LK.XR_FLOAT), _qx_bytes(w -> LK.qlfPutDouble(2.5, w)),
-        _qx_code(LK.XR_FLOAT), _qx_bytes(w -> LK.qlfPutDouble(reinterpret(Float64, 0x7ff8000000000001), w))))
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_FLOAT), _qx_bytes(w -> LK.qlfPutDouble(2.5, w)),
+            _qx_code(LK.XR_FLOAT),
+            _qx_bytes(w -> LK.qlfPutDouble(reinterpret(Float64, 0x7ff8000000000001), w)))
+    )
     @test LK.PL_get_float_ex(ld, _qx_slot(ld, LK.loadXR(ld, st))) == 2.5
     @test isnan(LK.PL_get_float_ex(ld, _qx_slot(ld, LK.loadXR(ld, st))))
     # XR_STRING: the length and the bytes as a Prolog string; XR_STRING_UTF8: a count of code points
-    st = _qx_state(vcat(_qx_code(LK.XR_STRING), _qx_bytes(w -> LK.qlfPutString("abc", LK.STR_NOLEN, w)),
-        _qx_code(LK.XR_STRING_UTF8), _qx_bytes(w -> LK.qlfPutStringW(UInt32[0x20ac, 0x61], UInt(2), w))))
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_STRING),
+            _qx_bytes(w -> LK.qlfPutString("abc", LK.STR_NOLEN, w)),
+            _qx_code(LK.XR_STRING_UTF8),
+            _qx_bytes(w -> LK.qlfPutStringW(UInt32[0x20ac, 0x61], UInt(2), w)))
+    )
     @test LK.PL_get_string(ld, _qx_slot(ld, LK.loadXR(ld, st))) == codeunits("abc")
     @test String(LK.PL_get_string(ld, _qx_slot(ld, LK.loadXR(ld, st)))) == "€a"
     # XR_FUNCTOR takes its id BEFORE its name's entry: the functor is 1, the atom 2
-    st = _qx_state(vcat(_qx_code(LK.XR_FUNCTOR), _qx_atom("foo"), _qx_bytes(w -> LK.qlfPutInt64(Int64(2), w)),
-        _qx_ref(1), _qx_ref(2)))
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_FUNCTOR), _qx_atom("foo"),
+            _qx_bytes(w -> LK.qlfPutInt64(Int64(2), w)),
+            _qx_ref(1), _qx_ref(2))
+    )
     f = LK.loadXR(ld, st)
-    @test _qx_text(ld, LK.nameFunctor(ld.functors, f)) == "foo" && LK.arityFunctor(ld.functors, f) == 2
+    @test _qx_text(ld, LK.nameFunctor(ld.functors, f)) == "foo" &&
+        LK.arityFunctor(ld.functors, f) == 2
     @test LK.lookupXrId(st, UInt32(1)) == f && st.XR.id == 2
     @test LK.loadXR(ld, st) == f
     @test _qx_text(ld, LK.loadXR(ld, st)) == "foo"
     # XR_MODULE: the module of that name (an entry of the table of the database), a pointer word
     st = _qx_state(vcat(_qx_code(LK.XR_MODULE), _qx_atom("qmod")))
     wm = LK.loadXR(ld, st)
-    @test LK._xr_word2ptr(st, wm) === LK.lookupModule(LK._query_gd(ld), LK.mk_sym(_R, :qmod))
+    @test LK._xr_word2ptr(st, wm) ===
+        LK.lookupModule(LK._query_gd(ld), LK.mk_sym(_R, :qmod))
     # XR_PRED: functor, then module; the procedure foo/2 of that module
-    st = _qx_state(vcat(_qx_code(LK.XR_PRED, LK.XR_FUNCTOR), _qx_atom("foo"), _qx_bytes(w -> LK.qlfPutInt64(Int64(2), w)),
-        _qx_code(LK.XR_MODULE), _qx_atom("qmod")))
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_PRED, LK.XR_FUNCTOR), _qx_atom("foo"),
+            _qx_bytes(w -> LK.qlfPutInt64(Int64(2), w)),
+            _qx_code(LK.XR_MODULE), _qx_atom("qmod"))
+    )
     wp = LK.loadXR(ld, st)
     m = LK.lookupModule(LK._query_gd(ld), LK.mk_sym(_R, :qmod))
     @test LK._xr_word2ptr(st, wp) === LK.lookupProcedure(LK.mk_sym(_R, :foo), 2, m)
@@ -788,17 +855,27 @@ end
 
 @testset "loadXRc XR_FILE (pl-qlf.c:853-885): 'u' 's' 'U' 'S' a source file, '-' none; the first sight sets mtime, system, isfile" begin
     gd, ld = _qb_db(_R)
-    file(c, name, time) = vcat(_qx_code(LK.XR_FILE, c), _qx_atom(name), _qx_bytes(w -> LK.qlfPutDouble(time, w)))
-    st = _qx_state(vcat(file('u', "/q/u.pl", 11.5), file('s', "/q/s.pl", 12.5), file('U', "/q/U.pl", 13.5),
-        file('S', "/q/S.pl", 14.5), file('s', "/q/u.pl", 99.0), _qx_code(LK.XR_FILE, '-')))
+    file(c, name, time) = vcat(
+        _qx_code(LK.XR_FILE, c),
+        _qx_atom(name),
+        _qx_bytes(w -> LK.qlfPutDouble(time, w))
+    )
+    st = _qx_state(
+        vcat(file('u', "/q/u.pl", 11.5), file('s', "/q/s.pl", 12.5),
+            file('U', "/q/U.pl", 13.5),
+            file('S', "/q/S.pl", 14.5), file('s', "/q/u.pl", 99.0),
+            _qx_code(LK.XR_FILE, '-'))
+    )
     sfs = [LK._xr_word2ptr(st, LK.loadXR(ld, st)) for _ in 1:4]
     # (system, isfile) = (c is s or S, c is s or u): the C text's two `!!(...)`
-    @test [(sf.system, sf.isfile) for sf in sfs] == [(false, true), (true, true), (false, false), (true, false)]
+    @test [(sf.system, sf.isfile) for sf in sfs] ==
+        [(false, true), (true, true), (false, false), (true, false)]
     @test [sf.mtime for sf in sfs] == [11.5, 12.5, 13.5, 14.5]
     @test [sf.count for sf in sfs] == [1, 1, 1, 1]
     # the file seen again: the same SourceFile, the count one more, the first mtime kept (it is no longer 0.0)
     again = LK._xr_word2ptr(st, LK.loadXR(ld, st))
-    @test again === sfs[1] && again.count == 2 && again.mtime == 11.5 && again.system == false
+    @test again === sfs[1] && again.count == 2 && again.mtime == 11.5 &&
+        again.system == false
     # '-' is no file: the word 0
     @test LK.loadXR(ld, st) == UInt64(0)
     # any other byte: fatalError "Illegal XR file index N: c"
@@ -817,21 +894,32 @@ end
 @testset "XR_BLOB_TYPE / XR_BLOB / getBlob (pl-qlf.c:890-907): the type is an entry, the blob its data" begin
     gd, ld = _qb_db(_R)
     # a blob of the text type: getAtom with that type, the same atom as the text atom of the bytes
-    st = _qx_state(vcat(_qx_code(LK.XR_BLOB_TYPE), _qx_bytes(w -> LK.qlfPutString("text", LK.STR_NOLEN, w)),
-        _qx_code(LK.XR_BLOB), _qx_ref(1), _qx_bytes(w -> LK.qlfPutString("xyz", LK.STR_NOLEN, w))))
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_BLOB_TYPE),
+            _qx_bytes(w -> LK.qlfPutString("text", LK.STR_NOLEN, w)),
+            _qx_code(LK.XR_BLOB), _qx_ref(1),
+            _qx_bytes(w -> LK.qlfPutString("xyz", LK.STR_NOLEN, w)))
+    )
     wt = LK.loadXR(ld, st)
     @test LK._xr_word2ptr(st, wt) === LK.text_atom
     wb = LK.loadXR(ld, st)
     @test wb == LK.lookupAtom(ld.atoms, Vector{UInt8}(codeunits("xyz"))) && st.XR.id == 2
     # a wide text blob: loadUCSAtom is qlfGetStringW then lookupUCSAtom
     ucs = LK.lookupUCSAtom(ld.atoms, UInt32[0x20ac, 0x42])       # registers the type
-    st = _qx_state(vcat(_qx_code(LK.XR_BLOB_TYPE), _qx_bytes(w -> LK.qlfPutString("ucs_text", LK.STR_NOLEN, w)),
-        _qx_code(LK.XR_BLOB), _qx_ref(1), _qx_bytes(w -> LK.qlfPutStringW(UInt32[0x20ac, 0x42], UInt(2), w))))
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_BLOB_TYPE),
+            _qx_bytes(w -> LK.qlfPutString("ucs_text", LK.STR_NOLEN, w)),
+            _qx_code(LK.XR_BLOB), _qx_ref(1),
+            _qx_bytes(w -> LK.qlfPutStringW(UInt32[0x20ac, 0x42], UInt(2), w)))
+    )
     @test LK._xr_word2ptr(st, LK.loadXR(ld, st)) === LK.ucs_atom
     @test LK.loadXR(ld, st) == ucs
     # a blob type nobody registered is the NULL type (the word 0): a Julia error where upstream dereferences NULL
-    st = _qx_state(vcat(_qx_code(LK.XR_BLOB_TYPE), _qx_bytes(w -> LK.qlfPutString("no_such_blob_type", LK.STR_NOLEN, w)),
-        _qx_code(LK.XR_BLOB), _qx_ref(1)))
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_BLOB_TYPE),
+            _qx_bytes(w -> LK.qlfPutString("no_such_blob_type", LK.STR_NOLEN, w)),
+            _qx_code(LK.XR_BLOB), _qx_ref(1))
+    )
     @test LK.loadXR(ld, st) == UInt64(0)
     @test occursin("QLF blob of an unknown type", _qx_msg(() -> LK.loadXR(ld, st)))
 end
@@ -841,10 +929,12 @@ end
     src(c; hash=true) = vcat(_qx_bytes(w -> LK.qlfPutString("/s/x.pl", LK.STR_NOLEN, w)),
         hash ? _qx_bytes(w -> LK.qlfPutInt64(Int64(77), w)) : UInt8[],
         _qx_bytes(w -> LK.qlfPutDouble(12.5, w)), _qx_code(c), _qx_code(0x55))
-    for (c, sys, isf) in (('s', true, true), ('S', true, false), ('u', false, true), ('U', false, false))
+    for (c, sys, isf) in
+        (('s', true, true), ('S', true, false), ('u', false, true), ('U', false, false))
         st = _qx_state(src(c))
         name, time, system, isfile = LK.qlfLoadSource(ld, st)
-        @test String(LK.sym_text(name)) == "/s/x.pl" && time == 12.5 && system == sys && isfile == isf
+        @test String(LK.sym_text(name)) == "/s/x.pl" && time == 12.5 && system == sys &&
+            isfile == isf
         @test LK.Sgetc(st.wicFd) == 0x55                    # exactly the entry was read
     end
     st = _qx_state(src('u'; hash=false); version=71)         # before version 72 no hash follows the name
@@ -856,13 +946,16 @@ end
     gd, ld = _qb_db(_R)
     s(x) = _qx_bytes(w -> LK.qlfPutString(x, LK.STR_NOLEN, w))
     # version >= 70: file, hash, owner, path, line (int), time
-    new = vcat(s("/s/f.pl"), _qx_bytes(w -> LK.qlfPutInt64(Int64(5), w)), s("/s/o.pl"), s("/s/p.pl"),
-        _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)), _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
+    new = vcat(s("/s/f.pl"), _qx_bytes(w -> LK.qlfPutInt64(Int64(5), w)), s("/s/o.pl"),
+        s("/s/p.pl"),
+        _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)),
+        _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
     st = _qx_state(vcat(new, _qx_code(0x55)))
     @test LK.loadInclude(ld, st, true)
     @test LK.Sgetc(st.wicFd) == 0x55
     # version 68: owner, path, line, file are XR entries, the line between the path and the file
-    old = vcat(_qx_atom("o"), _qx_atom("p"), _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)), _qx_atom("f"),
+    old = vcat(_qx_atom("o"), _qx_atom("p"), _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)),
+        _qx_atom("f"),
         _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
     st = _qx_state(vcat(old, _qx_code(0x55)); version=68)
     @test LK.loadInclude(ld, st, true)
@@ -880,7 +973,9 @@ end
     @test LK.Sgetc(st.wicFd) == 0x55
     # any other byte is qlfLoadError
     st = _qx_state(_qx_code('Z'))
-    @test occursin("QLF format error at index = 1", _qx_msg(() -> LK.qlfLoadIncludes(ld, st, true)))
+    @test occursin(
+        "QLF format error at index = 1", _qx_msg(() -> LK.qlfLoadIncludes(ld, st, true))
+    )
 end
 
 "The values of the dict term reference `t`, by key text: a term reference of each value (pl-dict.c layout: tag, then value and key pairs)."
@@ -919,7 +1014,8 @@ end
         _qx_bytes(w -> LK.qlfPutInt64(Int64(arity), w)))
     # 'Q' ends the (here no) includes; 'M', the name, '-' no source, class, a super, two exports, 'X'
     body = vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('-', 'C'), _qx_atom("system"),
-        _qx_code('S'), _qx_atom("sup"), ent(2; name="foo"), ent(3; name="bar"), _qx_code('X', 0x55))
+        _qx_code('S'), _qx_atom("sup"), ent(2; name="foo"), ent(3; name="bar"),
+        _qx_code('X', 0x55))
     st = _qx_state(body)
     m = LK.PL_new_term_ref(ld)
     @test LK.qlfModuleInfo(ld, st, m)
@@ -931,20 +1027,30 @@ end
     @test _qx_pis(ld, d["exports"]) == [("/", "foo", 2), ("/", "bar", 3)]
     @test LK.Sgetc(st.wicFd) == 0x55                                    # read up to and with the 'X'
     # a source ('F': name, hash, mtime, type, then the line) adds `file`; class and exports absent: an unbound class, `[]` exports
-    src = vcat(_qx_bytes(w -> LK.qlfPutString("/s/m.pl", LK.STR_NOLEN, w)), _qx_bytes(w -> LK.qlfPutInt64(Int64(9), w)),
-        _qx_bytes(w -> LK.qlfPutDouble(3.5, w)), _qx_code('s'), _qx_bytes(w -> LK.qlfPutInt32(Int32(7), w)))
-    st = _qx_state(vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('F'), src, _qx_code('X')))
+    src = vcat(_qx_bytes(w -> LK.qlfPutString("/s/m.pl", LK.STR_NOLEN, w)),
+        _qx_bytes(w -> LK.qlfPutInt64(Int64(9), w)),
+        _qx_bytes(w -> LK.qlfPutDouble(3.5, w)), _qx_code('s'),
+        _qx_bytes(w -> LK.qlfPutInt32(Int32(7), w)))
+    st = _qx_state(
+        vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('F'), src, _qx_code('X'))
+    )
     m = LK.PL_new_term_ref(ld)
     @test LK.qlfModuleInfo(ld, st, m)
     d, _ = _qx_dict(ld, m)
     @test Set(keys(d)) == Set(["module", "class", "exports", "file"])
     @test String(LK.sym_text(LK.PL_get_atom(ld, d["file"]))) == "/s/m.pl"
-    @test LK.PL_is_variable(ld, d["class"]) && _qx_pis(ld, d["exports"]) == Tuple{String, String, Int}[]
+    @test LK.PL_is_variable(ld, d["class"]) &&
+        _qx_pis(ld, d["exports"]) == Tuple{String, String, Int}[]
     # includes before the module are skipped: 'L' entries, then 'Q'
-    inc = vcat(_qx_bytes(w -> LK.qlfPutString("/s/f.pl", LK.STR_NOLEN, w)), _qx_bytes(w -> LK.qlfPutInt64(Int64(5), w)),
-        _qx_bytes(w -> LK.qlfPutString("/s/o.pl", LK.STR_NOLEN, w)), _qx_bytes(w -> LK.qlfPutString("/s/p.pl", LK.STR_NOLEN, w)),
-        _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)), _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
-    st = _qx_state(vcat(_qx_code('L'), inc, _qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('-', 'X')))
+    inc = vcat(_qx_bytes(w -> LK.qlfPutString("/s/f.pl", LK.STR_NOLEN, w)),
+        _qx_bytes(w -> LK.qlfPutInt64(Int64(5), w)),
+        _qx_bytes(w -> LK.qlfPutString("/s/o.pl", LK.STR_NOLEN, w)),
+        _qx_bytes(w -> LK.qlfPutString("/s/p.pl", LK.STR_NOLEN, w)),
+        _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)),
+        _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
+    st = _qx_state(
+        vcat(_qx_code('L'), inc, _qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('-', 'X'))
+    )
     @test LK.qlfModuleInfo(ld, st, LK.PL_new_term_ref(ld))
     # 'F' where 'M' belongs: the file defines no module, the answer false (silently)
     st = _qx_state(_qx_code('Q', 'F'))
@@ -955,27 +1061,45 @@ end
     LK.PL_put_atom(ld, bound, LK.mk_sym(_R, :nodict))
     @test !LK.qlfModuleInfo(ld, st, bound)
     # a byte that is neither 'M' nor 'F', a source that is neither '-' nor 'F', a property that is none: qlfLoadError
-    for bad in (_qx_code('Q', 'Z'), vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('Z')),
+    for bad in
+        (_qx_code('Q', 'Z'), vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('Z')),
         vcat(_qx_code('Q', 'M'), _qx_atom("mm"), _qx_code('-', 'Z')))
         st = _qx_state(bad)
-        @test occursin("QLF format error", _qx_msg(() -> LK.qlfModuleInfo(ld, st, LK.PL_new_term_ref(ld))))
+        @test occursin(
+            "QLF format error",
+            _qx_msg(() -> LK.qlfModuleInfo(ld, st, LK.PL_new_term_ref(ld)))
+        )
     end
     # through qlfInfo with Q_MODULE: the header is checked, the saved path read, the XR table pushed and popped, the stream closed
     mktempdir() do d0
         dir = realpath(d0)
         file = joinpath(dir, "m.qlf")
-        write(file, vcat(_QB_MAGIC, _qx_bytes(w -> LK.qlfPutString(file, LK.STR_NOLEN, w)), body))
+        write(
+            file,
+            vcat(_QB_MAGIC, _qx_bytes(w -> LK.qlfPutString(file, LK.STR_NOLEN, w)), body)
+        )
         mi = LK.PL_new_term_ref(ld)
         @test LK.qlfInfo(ld, file, 0, 0, 0, 0, 0, 0, Int(LK.Q_MODULE), mi)
         d, _ = _qx_dict(ld, mi)
         @test Set(keys(d)) == Set(["module", "class", "exports"])
         @test String(LK.sym_text(LK.PL_get_atom(ld, d["module"]))) == "mm"
         # a file with a source and no module: false
-        write(file, vcat(_QB_MAGIC, _qx_bytes(w -> LK.qlfPutString(file, LK.STR_NOLEN, w)), _qx_code('Q', 'F')))
-        @test !LK.qlfInfo(ld, file, 0, 0, 0, 0, 0, 0, Int(LK.Q_MODULE), LK.PL_new_term_ref(ld))
+        write(
+            file,
+            vcat(
+                _QB_MAGIC,
+                _qx_bytes(w -> LK.qlfPutString(file, LK.STR_NOLEN, w)),
+                _qx_code('Q', 'F')
+            )
+        )
+        @test !LK.qlfInfo(
+            ld, file, 0, 0, 0, 0, 0, 0, Int(LK.Q_MODULE), LK.PL_new_term_ref(ld)
+        )
         # not a QLF file: false, an exception
         write(file, codeunits("not a qlf file\n"))
-        @test !LK.qlfInfo(ld, file, 0, 0, 0, 0, 0, 0, Int(LK.Q_MODULE), LK.PL_new_term_ref(ld))
+        @test !LK.qlfInfo(
+            ld, file, 0, 0, 0, 0, 0, 0, Int(LK.Q_MODULE), LK.PL_new_term_ref(ld)
+        )
         LK.PL_clear_exception(ld)
     end
 end
@@ -1004,11 +1128,17 @@ _q5_dir(line, term) = vcat(_qx_code('D'), _q5_i32(line), term)
 _q5_src(name, c) = vcat(_qx_bytes(w -> LK.qlfPutString(name, LK.STR_NOLEN, w)), _q5_i64(0),
     _qx_bytes(w -> LK.qlfPutDouble(12.5, w)), _qx_code(c))
 "An XR_PRED entry of `name/ar` in the module `mod`."
-_q5_pred(name, ar, mod) = vcat(_qx_code(LK.XR_PRED), _q5_func(name, ar), _qx_code(LK.XR_MODULE), _qx_atom(mod))
+_q5_pred(name, ar, mod) =
+    vcat(_qx_code(LK.XR_PRED), _q5_func(name, ar), _qx_code(LK.XR_MODULE), _qx_atom(mod))
 "The directive `assertz(qd_ran(n))`."
 _q5_assertz(n) = _q5_term(0, _q5_cmp("assertz", _q5_cmp("qd_ran", _q5_int(n))))
 "The header of a state file saved as `path`: the state magic, a NUL, the version and the VM signature of `_QB_MAGIC`, the saved path."
-_q5_hdr(path) = vcat(codeunits(LK.saveMagic), UInt8[0], _QB_MAGIC[23:end], _qx_bytes(w -> LK.qlfPutString(path, LK.STR_NOLEN, w)))
+_q5_hdr(path) = vcat(
+    codeunits(LK.saveMagic),
+    UInt8[0],
+    _QB_MAGIC[23:end],
+    _qx_bytes(w -> LK.qlfPutString(path, LK.STR_NOLEN, w))
+)
 _q5_atom(s) = LK.mk_sym(_R, Symbol(s))
 _q5_text(w) = String(LK.sym_text(w))
 
@@ -1036,9 +1166,11 @@ end
 @testset "loadQlfTerm / do_load_qlf_term (pl-qlf.c:914-990): variables shared by number, compounds, atomic entries, dicts resorted" begin
     gd, ld = _qb_db(_R)
     atomof(r) = _q5_text(LK.PL_get_atom(ld, r))
-    arg(n, t) = (a = LK.PL_new_term_ref(ld); LK._PL_get_arg(ld, n, t, a); a)
+    arg(n, t) = (a=LK.PL_new_term_ref(ld); LK._PL_get_arg(ld, n, t, a); a)
     # f(A, A, a, 7, g(A)), one variable: `v 0` first puts the variable, the later ones unify with it
-    body = _q5_cmp("f", _q5_var(0), _q5_var(0), _qx_atom("a"), _q5_int(7), _q5_cmp("g", _q5_var(0)))
+    body = _q5_cmp(
+        "f", _q5_var(0), _q5_var(0), _qx_atom("a"), _q5_int(7), _q5_cmp("g", _q5_var(0))
+    )
     st = _qx_state(vcat(_q5_term(1, body), _qx_code(0x55)))
     t = LK.PL_new_term_ref(ld)
     @test LK.loadQlfTerm(ld, st, t)
@@ -1064,8 +1196,18 @@ end
     st = _qx_state(_q5_term(0, _qx_code('t', LK.XR_NULL)))
     @test !LK.loadQlfTerm(ld, st, LK.PL_new_term_ref(ld))
     # a dict saved with its keys in the other order is resorted: both streams give the same words (dict/5: tag, value, key, value, key)
-    da = _q5_term(0, _q5_cmp("dict", _qx_atom("tg"), _q5_int(1), _qx_atom("ka"), _q5_int(2), _qx_atom("kb")))
-    db_ = _q5_term(0, _q5_cmp("dict", _qx_atom("tg"), _q5_int(2), _qx_atom("kb"), _q5_int(1), _qx_atom("ka")))
+    da = _q5_term(
+        0,
+        _q5_cmp(
+            "dict", _qx_atom("tg"), _q5_int(1), _qx_atom("ka"), _q5_int(2), _qx_atom("kb")
+        )
+    )
+    db_ = _q5_term(
+        0,
+        _q5_cmp(
+            "dict", _qx_atom("tg"), _q5_int(2), _qx_atom("kb"), _q5_int(1), _qx_atom("ka")
+        )
+    )
     ta, tb = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
     @test LK.loadQlfTerm(ld, _qx_state(da), ta) && LK.loadQlfTerm(ld, _qx_state(db_), tb)
     @test _q5_dictwords(ld, ta) == _q5_dictwords(ld, tb)
@@ -1074,10 +1216,19 @@ end
 end
 
 @testset "loadPredicateFlags / loadClauseFlags (pl-qlf.c:1152-1172, 1407-1421): each bit of the state file's flags to its flag" begin
-    db = _RDB_unbooted(); gd, ld = db.gd, db.ld
-    mask = LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DET | LK.P_NON_TERMINAL | LK.P_DYNAMIC | LK.P_TRANSACT | LK.P_MULTIFILE
-    defn(n) = (d = LK.lookupProcedure(_q5_atom(n), 0, db.user).definition; d.flags &= ~mask; d.flags |= LK.P_AUTOLOAD; d)
-    cases = [(0x01, LK.P_LOCKED), (0x02, LK.HIDE_CHILDS), (0x04, LK.P_DET), (0x08, LK.P_MULTIFILE),
+    db = _RDB_unbooted()
+    gd, ld = db.gd, db.ld
+    mask =
+        LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DET | LK.P_NON_TERMINAL | LK.P_DYNAMIC |
+        LK.P_TRANSACT | LK.P_MULTIFILE
+    defn(n) = (
+        d=LK.lookupProcedure(_q5_atom(n), 0, db.user).definition;
+        d.flags &= ~mask;
+        d.flags |= LK.P_AUTOLOAD;
+        d
+    )
+    cases = [(0x01, LK.P_LOCKED), (0x02, LK.HIDE_CHILDS), (0x04, LK.P_DET),
+        (0x08, LK.P_MULTIFILE),
         (0x10, LK.P_DYNAMIC | LK.P_TRANSACT), (0x20, LK.P_NON_TERMINAL)]
     for (i, (bit, expect)) in enumerate(cases)
         def = defn("pf$i")
@@ -1094,7 +1245,8 @@ end
     _radd!(db, _q5_atom("pfcl"))
     def = defn("pfcl")
     LK.loadPredicateFlags(ld, _qx_state(_q5_u32(0x3f)), def, false)
-    @test (def.flags & mask) == (LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DET | LK.P_NON_TERMINAL)
+    @test (def.flags & mask) ==
+        (LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DET | LK.P_NON_TERMINAL)
     # skip reads the bytes and sets nothing
     def = defn("pfskip")
     st = _qx_state(vcat(_q5_u32(0x3f), _qx_code(0x55)))
@@ -1102,7 +1254,12 @@ end
     @test (def.flags & mask) == 0 && LK.Sgetc(st.wicFd) == 0x55
     # the clause flags REPLACE the clause's flags (`cl->flags = lflags`)
     cl = _radd!(db, _q5_atom("cfx"))
-    for (bit, expect) in ((0x01, LK.UNIT_CLAUSE), (0x02, LK.SSU_COMMIT_CLAUSE), (0x04, LK.SSU_CHOICE_CLAUSE), (0x08, LK.CL_HEAD_TERMS))
+    for (bit, expect) in (
+        (0x01, LK.UNIT_CLAUSE),
+        (0x02, LK.SSU_COMMIT_CLAUSE),
+        (0x04, LK.SSU_CHOICE_CLAUSE),
+        (0x08, LK.CL_HEAD_TERMS)
+    )
         cl.flags = UInt32(0xffff)
         st = _qx_state(vcat(_q5_u32(bit), _qx_code(0x55)))
         LK.loadClauseFlags(st, cl, false)
@@ -1114,11 +1271,30 @@ end
 end
 
 @testset "loadInclude non-skip (pl-qlf.c:2155-2203): `'\$included'(Path, Line, File, Time)` asserted in `system`, owned by the owner" begin
-    db = _q5_db(); gd, ld = db.gd, db.ld
+    db = _q5_db()
+    gd, ld = db.gd, db.ld
     s(x) = _qx_bytes(w -> LK.qlfPutString(x, LK.STR_NOLEN, w))
-    new = vcat(s("/s/f.pl"), _q5_i64(5), s("/s/o.pl"), s("/s/p.pl"), _q5_i32(42), _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
-    old = vcat(_qx_atom("o"), _qx_atom("p"), _q5_i32(42), _qx_atom("f"), _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
-    incl() = [t for (t, _) in _rcall(db, _rf(":", _rs(:system), _rf("\$included", _rv(1), _rv(2), _rv(3), _rv(4))))]
+    new = vcat(
+        s("/s/f.pl"),
+        _q5_i64(5),
+        s("/s/o.pl"),
+        s("/s/p.pl"),
+        _q5_i32(42),
+        _qx_bytes(w -> LK.qlfPutDouble(1.5, w))
+    )
+    old = vcat(
+        _qx_atom("o"),
+        _qx_atom("p"),
+        _q5_i32(42),
+        _qx_atom("f"),
+        _qx_bytes(w -> LK.qlfPutDouble(1.5, w))
+    )
+    incl() = [
+        t for (t, _) in _rcall(
+            db,
+            _rf(":", _rs(:system), _rf("\$included", _rv(1), _rv(2), _rv(3), _rv(4)))
+        )
+    ]
     n0 = length(incl())
     st = _qx_state(vcat(new, _qx_code(0x55)))
     @test LK.loadInclude(ld, st, false) && LK.Sgetc(st.wicFd) == 0x55
@@ -1134,7 +1310,8 @@ end
 end
 
 @testset "loadImport / loadInModule (pl-qlf.c:1771-1779, 2132-2153): the import goes into the source module; the source module is restored" begin
-    db = _q5_db(); gd, ld = db.gd, db.ld
+    db = _q5_db()
+    gd, ld = db.gd, db.ld
     qa = LK.lookupModule(gd, _q5_atom(:qa))
     def = LK.lookupProcedure(_q5_atom(:qld), 2, qa).definition
     key = (def.functor_name, def.arity)
@@ -1148,7 +1325,15 @@ end
     @test lm.procedures[key].definition === def && lm.procedures[key].flags == 1
     # loadInModule: the atom of the module, statements up to X; the import lands in `lmod2`, the source module is `user` again
     ld.modules_source = db.user.index
-    st = _qx_state(vcat(_qx_atom("lmod2"), _qx_code('I'), _q5_pred("qld", 2, "qa"), _q5_i32(0), _qx_code('X')))
+    st = _qx_state(
+        vcat(
+            _qx_atom("lmod2"),
+            _qx_code('I'),
+            _q5_pred("qld", 2, "qa"),
+            _q5_i32(0),
+            _qx_code('X')
+        )
+    )
     @test LK.loadInModule(ld, st, false)
     lm2 = LK.lookupModule(gd, _q5_atom(:lmod2))
     @test lm2.procedures[key].definition === def
@@ -1156,9 +1341,17 @@ end
 end
 
 @testset "loadModuleProperties (pl-qlf.c:1975-2034): class, super, export; skipped: a warning for an export the module lacks" begin
-    db = _q5_db(); gd, ld = db.gd, db.ld
+    db = _q5_db()
+    gd, ld = db.gd, db.ld
     ent(name, ar) = vcat(_qx_code('E', LK.XR_FUNCTOR), _qx_atom(name), _q5_i64(ar))
-    props = vcat(_qx_code('C'), _qx_atom("library"), _qx_code('S'), _qx_atom("qsup"), ent("foo", 2), _qx_code('X', 0x55))
+    props = vcat(
+        _qx_code('C'),
+        _qx_atom("library"),
+        _qx_code('S'),
+        _qx_atom("qsup"),
+        ent("foo", 2),
+        _qx_code('X', 0x55)
+    )
     m = LK.lookupModule(gd, _q5_atom(:qpm))
     ld.modules_source = m.index
     st = _qx_state(props)
@@ -1174,22 +1367,31 @@ end
     lk_take_messages!(ld)
     st = _qx_state(props)
     @test LK.loadModuleProperties(ld, st, m2, true)
-    @test m2.class == class0 && m2.supers == supers0 && !haskey(m2.public_, (LK.sym_key(_q5_atom(:foo)), 2))
+    @test m2.class == class0 && m2.supers == supers0 &&
+        !haskey(m2.public_, (LK.sym_key(_q5_atom(:foo)), 2))
     msgs = _q5_msgs(ld)
-    @test any(occursin("skipped module", x) && occursin("qpm2", x) && occursin("lacks foo/2", x) for x in msgs)
+    @test any(
+        occursin("skipped module", x) && occursin("qpm2", x) && occursin("lacks foo/2", x)
+        for x in msgs
+    )
     @test LK.Sgetc(st.wicFd) == 0x55
     # a byte that is none of C S E X
     st = _qx_state(_qx_code('Z'))
-    @test occursin("QLF format error", _qx_msg(() -> LK.loadModuleProperties(ld, st, m, false)))
+    @test occursin(
+        "QLF format error", _qx_msg(() -> LK.loadModuleProperties(ld, st, m, false))
+    )
 end
 
 @testset "loadPart (pl-qlf.c:2036-2130): a module part, a module already loaded from another file (skipped), a source part, the restore" begin
-    db = _q5_db(); gd, ld = db.gd, db.ld
+    db = _q5_db()
+    gd, ld = db.gd, db.ld
     ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
     ld.modules_source = db.user.index
     # 'M' name 'F' source line, properties up to X, a directive, X
-    part1 = vcat(_qx_code('M'), _qx_atom("pm2"), _qx_code('F'), _q5_src("/s/pm2.pl", 'u'), _q5_i32(9),
-        _qx_code('C'), _qx_atom("library"), _qx_code('X'), _q5_dir(3, _q5_assertz(1)), _qx_code('X', 0x55))
+    part1 = vcat(_qx_code('M'), _qx_atom("pm2"), _qx_code('F'), _q5_src("/s/pm2.pl", 'u'),
+        _q5_i32(9),
+        _qx_code('C'), _qx_atom("library"), _qx_code('X'), _q5_dir(3, _q5_assertz(1)),
+        _qx_code('X', 0x55))
     st = _qx_state(part1)
     @test LK.loadPart(ld, st, ref, false)
     m = ref[]
@@ -1201,8 +1403,10 @@ end
     @test LK.Sgetc(st.wicFd) == 0x55
     # the same module from another file: the warning, the properties and the directive skipped, the module is still pm2's
     lk_take_messages!(ld)
-    part2 = vcat(_qx_code('M'), _qx_atom("pm2"), _qx_code('F'), _q5_src("/s/other.pl", 'u'), _q5_i32(11),
-        _qx_code('C'), _qx_atom("system"), _qx_code('X'), _q5_dir(4, _q5_assertz(2)), _qx_code('X'))
+    part2 = vcat(_qx_code('M'), _qx_atom("pm2"), _qx_code('F'), _q5_src("/s/other.pl", 'u'),
+        _q5_i32(11),
+        _qx_code('C'), _qx_atom("system"), _qx_code('X'), _q5_dir(4, _q5_assertz(2)),
+        _qx_code('X'))
     ref2 = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
     st = _qx_state(part2)
     @test LK.loadPart(ld, st, ref2, false)
@@ -1217,7 +1421,9 @@ end
     sf = LK.lookupSourceFile(gd, _q5_atom("/s/plain.pl"), false)
     @test sf !== nothing && sf.mtime == 12.5 && sf.system && sf.isfile && ref3[] === nothing
     # 'M' with no source: the source module is that module while the part runs and `ld.modules_source` is restored
-    st = _qx_state(vcat(_qx_code('M'), _qx_atom("pm3"), _qx_code('-'), _qx_code('X'), _qx_code('X')))
+    st = _qx_state(
+        vcat(_qx_code('M'), _qx_atom("pm3"), _qx_code('-'), _qx_code('X'), _qx_code('X'))
+    )
     @test LK.loadPart(ld, st, nothing, false) && ld.modules_source == db.user.index
     # a first byte that is neither M nor F
     st = _qx_state(_qx_code('Z'))
@@ -1225,7 +1431,8 @@ end
 end
 
 @testset "loadStatement (pl-qlf.c:1069-1150): D runs the directive, a failed one warns; Q, M, I dispatch; the read position is restored" begin
-    db = _q5_db(); gd, ld = db.gd, db.ld
+    db = _q5_db()
+    gd, ld = db.gd, db.ld
     sf = LK.lookupSourceFile(gd, _q5_atom("/s/dd.pl"), true)
     ld.read_source.file = nothing
     ld.read_source.position.lineno = 7
@@ -1245,7 +1452,8 @@ end
     @test any(occursin("goal_failed(directive,fail)", x) for x in _q5_msgs(ld))
     # Q: a nested part, the nesting depth back to 0; M dispatches to loadInModule; I to loadImport; the predicate record is the next piece
     st = _qx_state(vcat(_qx_code('M'), _qx_atom("pq"), _qx_code('-', 'X', 'X', 0x55)))
-    @test LK.loadStatement(ld, st, Int('Q'), false) && st.load_nesting == 0 && LK.Sgetc(st.wicFd) == 0x55
+    @test LK.loadStatement(ld, st, Int('Q'), false) && st.load_nesting == 0 &&
+        LK.Sgetc(st.wicFd) == 0x55
     qa = LK.lookupModule(gd, _q5_atom(:qa))
     def = LK.lookupProcedure(_q5_atom(:qst), 1, qa).definition
     st = _qx_state(vcat(_qx_atom("lmod3"), _qx_code('X', 0x55)))
@@ -1253,17 +1461,24 @@ end
     ld.modules_source = LK.lookupModule(gd, _q5_atom(:lmod4)).index
     st = _qx_state(vcat(_q5_pred("qst", 1, "qa"), _q5_i32(0)))
     @test LK.loadStatement(ld, st, Int('I'), false)
-    @test LK.lookupModule(gd, _q5_atom(:lmod4)).procedures[(def.functor_name, 1)].definition === def
+    @test LK.lookupModule(gd, _q5_atom(:lmod4)).procedures[(def.functor_name, 1)].definition ===
+        def
     # P: the predicate record (its functor, the predicate flags, 'X'): the procedure is created in the source module and the load goes on
     ld.modules_source = LK.lookupModule(gd, _q5_atom(:lmod4)).index
     st = _qx_state(vcat(_q5_func("qlp6d", 0), _q5_u32(0), _qx_code('X', 0x55)))
     @test LK.loadStatement(ld, st, Int('P'), false) && LK.Sgetc(st.wicFd) == 0x55
-    @test LK.isCurrentProcedure(LK.sym_key(_q5_atom("qlp6d")), 0, LK.lookupModule(gd, _q5_atom(:lmod4))) !== nothing
-    @test occursin("QLF format error", _qx_msg(() -> LK.loadStatement(ld, _qx_state(UInt8[]), Int('Z'), false)))
+    @test LK.isCurrentProcedure(
+        LK.sym_key(_q5_atom("qlp6d")), 0, LK.lookupModule(gd, _q5_atom(:lmod4))
+    ) !== nothing
+    @test occursin(
+        "QLF format error",
+        _qx_msg(() -> LK.loadStatement(ld, _qx_state(UInt8[]), Int('Z'), false))
+    )
 end
 
 @testset "loadWicFd / loadWicFromStream / loadWicFile (pl-qlf.c:996-1067): header, statements, trailer, nested W" begin
-    db = _q5_db(); gd, ld = db.gd, db.ld
+    db = _q5_db()
+    gd, ld = db.gd, db.ld
     gd.defaults_home = "/qh"
     # statements, an X (ignored by the loop), the trailer T
     st = _qx_state(vcat(_q5_hdr("/qh"), _q5_dir(1, _q5_assertz(1)), _qx_code('X', 'T')))
@@ -1279,7 +1494,9 @@ end
         write(inner, vcat(_q5_hdr("/qh"), _q5_dir(3, _q5_assertz(3)), _qx_code('T')))
         # W: a string (dropped), then the file name of another state file, loaded in turn
         s(x) = _qx_bytes(w -> LK.qlfPutString(x, LK.STR_NOLEN, w))
-        st = _qx_state(vcat(_q5_hdr("/qh"), _qx_code('W'), s("ignored"), s(inner), _qx_code('T')))
+        st = _qx_state(
+            vcat(_q5_hdr("/qh"), _qx_code('W'), s("ignored"), s(inner), _qx_code('T'))
+        )
         @test LK.loadWicFd(ld, st)
         @test _q5_ran(db) == ["qd_ran(1)", "qd_ran(2)", "qd_ran(3)"]
         # loadWicFile of that file loads it again; of a path with no file it warns and answers false
@@ -1301,7 +1518,8 @@ end
 end
 
 @testset "importDefinitionModule (pl-proc.c:344-380) and declareModule with NULL class and super (pl-modul.c): new, replaced, defined" begin
-    db = _q5_db(); gd, ld = db.gd, db.ld
+    db = _q5_db()
+    gd, ld = db.gd, db.ld
     qa = LK.lookupModule(gd, _q5_atom(:qa))
     def = LK.lookupProcedure(_q5_atom(:qimp), 1, qa).definition
     key = (def.functor_name, def.arity)
@@ -1309,7 +1527,8 @@ end
     m1 = LK.lookupModule(gd, _q5_atom(:qm1))
     s0 = def.shared
     @test LK.importDefinitionModule(gd, ld, m1, def, Int(LK.PROC_WEAK))
-    @test m1.procedures[key].definition === def && m1.procedures[key].flags == LK.PROC_WEAK && def.shared == s0 + 1
+    @test m1.procedures[key].definition === def &&
+        m1.procedures[key].flags == LK.PROC_WEAK && def.shared == s0 + 1
     # the same definition again: true, nothing shared again
     @test LK.importDefinitionModule(gd, ld, m1, def, 0) && def.shared == s0 + 1
     # an undefined procedure of the module takes the definition, the old one is unshared
@@ -1324,19 +1543,26 @@ end
     udef = LK.lookupProcedure(_q5_atom(:qimp), 1, db.user).definition
     lk_take_messages!(ld)
     @test !LK.importDefinitionModule(gd, ld, db.user, def, 0)
-    @test any(occursin("Failed to import", x) && occursin("qimp/1", x) && occursin("into user", x) for x in _q5_msgs(ld))
+    @test any(
+        occursin("Failed to import", x) && occursin("qimp/1", x) &&
+            occursin("into user", x) for x in _q5_msgs(ld)
+    )
     @test LK.lookupProcedure(_q5_atom(:qimp), 1, db.user).definition === udef
-    @test LK.importDefinitionModule(gd, ld, db.user, def, Int(LK.PROC_WEAK)) && isempty(_q5_msgs(ld))
+    @test LK.importDefinitionModule(gd, ld, db.user, def, Int(LK.PROC_WEAK)) &&
+        isempty(_q5_msgs(ld))
     @test LK.lookupProcedure(_q5_atom(:qimp), 1, db.user).definition === udef
     # declareModule(nothing, nothing, ...): class and supers kept, the file and line set, the source module is the module
     dm = LK.lookupModule(gd, _q5_atom(:qdm))
     class0, supers0 = dm.class, copy(dm.supers)
     sf = LK.lookupSourceFile(gd, _q5_atom("/s/dm.pl"), true)
     @test LK.declareModule(gd, ld, _q5_atom(:qdm), nothing, nothing, sf, 17, false)
-    @test dm.class == class0 && dm.supers == supers0 && dm.file == sf.index && dm.line_no == 17 && ld.modules_source == dm.index
+    @test dm.class == class0 && dm.supers == supers0 && dm.file == sf.index &&
+        dm.line_no == 17 && ld.modules_source == dm.index
     # with a class and a super: the class replaced, the super the only one
     sup = LK.lookupModule(gd, _q5_atom(:qdsup))
-    @test LK.declareModule(gd, ld, _q5_atom(:qdm), _q5_atom(:library), _q5_atom(:qdsup), sf, 18, false)
+    @test LK.declareModule(
+        gd, ld, _q5_atom(:qdm), _q5_atom(:library), _q5_atom(:qdsup), sf, 18, false
+    )
     @test _q5_text(dm.class) == "library" && dm.supers == [sup.index] && dm.line_no == 18
 end
 
@@ -1385,7 +1611,8 @@ end
     @test rd(mpq(1, 2, 0x01, 0x01, 0x00)) == (1 // 256, 0x55)
     @test rd(mpq(9, 1, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0x03)) == (BigInt(2)^64 // 3, 0x55)
     # the values are of the type the kernel keeps for a rational literal
-    @test LK.qlf_mpq_load(_qb_in(vcat(_q5_i64(1), _q5_i64(1), UInt8[0x01, 0x02]))) isa Rational{BigInt}
+    @test LK.qlf_mpq_load(_qb_in(vcat(_q5_i64(1), _q5_i64(1), UInt8[0x01, 0x02]))) isa
+        Rational{BigInt}
     @test LK.qlf_mpz_load(_qb_in(vcat(_q5_i64(1), UInt8[0x01]))) isa BigInt
 end
 
@@ -1394,9 +1621,12 @@ end
 @testset "the pin's instruction numbers (pl-vmi.c at 18168e62) map by name to the kernel's opcodes" begin
     N = LK._PIN_VMI_NAMES
     @test length(N) == 233 && length(unique(N)) == 233
-    for (i, n) in ((0, :D_BREAK), (1, :I_NOP), (2, :H_ATOM), (3, :H_SMALLINT), (14, :H_FUNCTOR), (40, :B_UNIFY_FC), (59, :I_ENTER),
-            (60, :I_CONTEXT), (61, :I_CALL), (65, :I_EXIT), (66, :I_EXITFACT), (69, :L_NOLCO), (80, :C_JMP), (133, :A_INTEGER),
-            (145, :A_FUNC), (191, :B_THROW), (195, :I_CALLM), (232, :T_CHECKWAKEUP))
+    for (i, n) in
+        ((0, :D_BREAK), (1, :I_NOP), (2, :H_ATOM), (3, :H_SMALLINT), (14, :H_FUNCTOR),
+        (40, :B_UNIFY_FC), (59, :I_ENTER),
+        (60, :I_CONTEXT), (61, :I_CALL), (65, :I_EXIT), (66, :I_EXITFACT), (69, :L_NOLCO),
+        (80, :C_JMP), (133, :A_INTEGER),
+        (145, :A_FUNC), (191, :B_THROW), (195, :I_CALLM), (232, :T_CHECKWAKEUP))
         @test N[i + 1] === n
     end
     # the nine the kernel has no entry for, and no more
@@ -1414,12 +1644,26 @@ end
     @test Set(ci.name for ci in LK._CODE_TABLE) ⊆ Set(N)
     @test length(LK._CODE_TABLE) == 224
     # the kernel's opcodes of a few (the kernel's own numbers differ from the pin's: I_ENTER is 59 in the pin)
-    @test LK._pin_kernel_op(2) == LK.H_ATOM && LK._pin_kernel_op(66) == LK.I_EXITFACT && LK._pin_kernel_op(65) == LK.I_EXIT
-    @test LK._pin_kernel_op(61) == LK.I_CALL && LK._pin_kernel_op(195) == LK.I_CALLM && LK._pin_kernel_op(145) == LK.A_FUNC
+    @test LK._pin_kernel_op(2) == LK.H_ATOM && LK._pin_kernel_op(66) == LK.I_EXITFACT &&
+        LK._pin_kernel_op(65) == LK.I_EXIT
+    @test LK._pin_kernel_op(61) == LK.I_CALL && LK._pin_kernel_op(195) == LK.I_CALLM &&
+        LK._pin_kernel_op(145) == LK.A_FUNC
     @test LK._pin_kernel_op(0) === nothing && LK._pin_kernel_op(191) === nothing
-    @test LK._pin_kernel_index(:I_NOP) == 1 && LK._pin_kernel_index(:H_ATOM) == 2 && LK._pin_kernel_index(:D_BREAK) == 0
+    @test LK._pin_kernel_index(:I_NOP) == 1 && LK._pin_kernel_index(:H_ATOM) == 2 &&
+        LK._pin_kernel_index(:D_BREAK) == 0
     # the refused: the trie instructions and the supervisors' wrappers
-    @test all(LK._pin_refused, (:T_ATOM, :T_TRY_ATOM, :T_FUNCTOR, :T_DELAY, :T_CHECKWAKEUP, :S_CALLWRAPPER, :S_TABLED))
+    @test all(
+        LK._pin_refused,
+        (
+            :T_ATOM,
+            :T_TRY_ATOM,
+            :T_FUNCTOR,
+            :T_DELAY,
+            :T_CHECKWAKEUP,
+            :S_CALLWRAPPER,
+            :S_TABLED
+        )
+    )
     @test !any(LK._pin_refused, (:S_TRIE_GEN, :S_TRUSTME, :H_ATOM, :I_CALL, :B_THROW))
 end
 
@@ -1489,7 +1733,14 @@ _q6_mpz(n::Integer, bytes...) = vcat(_q5_i64(n), UInt8[bytes...])
 _q6_str(l, marker::Char, bytes::Vector{UInt8}) = vcat(_q5_i64(l), _qx_code(marker), bytes)
 
 "A fresh clause being loaded in `user`, a database and a state reading `bytes`; the instruction `name` is read; the result (the done flag) and the clause."
-function _q6_run(name::Symbol, bytes::Vector{UInt8}; skip::Bool=false, version::Int=72, db=_RDB_unbooted(), b=nothing)
+function _q6_run(
+    name::Symbol,
+    bytes::Vector{UInt8};
+    skip::Bool=false,
+    version::Int=72,
+    db=_RDB_unbooted(),
+    b=nothing
+)
     st = _qx_state(bytes; version=version)
     b === nothing && (b = LK.qlf_clause_code(db.user, skip))
     r = LK._qlf_instruction!(db.ld, st, b, _q6_op(name))
@@ -1511,7 +1762,14 @@ end
     @test b.lstate.soi == 1 && b.codes == [LK.I_NOP, LK.I_ENTER]
     # an op from I_HIGHEST up, D_BREAK (the pin has it, the kernel not) and B_THROW: fatalError
     db = _RDB_unbooted()
-    msg(op) = _qx_msg(() -> LK._qlf_instruction!(db.ld, _qx_state(UInt8[]), LK.qlf_clause_code(db.user, false), UInt32(op)))
+    msg(op) = _qx_msg(
+        () -> LK._qlf_instruction!(
+            db.ld,
+            _qx_state(UInt8[]),
+            LK.qlf_clause_code(db.user, false),
+            UInt32(op)
+        )
+    )
     @test LK._PIN_I_HIGHEST == 233
     @test occursin("Illegal op-code (233) at ", msg(233))
     @test occursin("Illegal op-code (400) at ", msg(400))
@@ -1520,10 +1778,15 @@ end
 end
 
 @testset "_qlf_instruction! (pl-qlf.c:1472-1489, 1491-1497): V_LABEL and the three V_*_INTEGER pseudo ops" begin
-    @test (LK.V_LABEL, LK.V_H_INTEGER, LK.V_B_INTEGER, LK.V_A_INTEGER) == (256, 257, 258, 259)
+    @test (LK.V_LABEL, LK.V_H_INTEGER, LK.V_B_INTEGER, LK.V_A_INTEGER) ==
+        (256, 257, 258, 259)
     c(n) = LK.code(n)
     db = _RDB_unbooted()
-    run(op, bytes) = (b = LK.qlf_clause_code(db.user, false); r = LK._qlf_instruction!(db.ld, _qx_state(bytes), b, UInt32(op)); (r, b))
+    run(op, bytes) = (
+        b=LK.qlf_clause_code(db.user, false);
+        r=LK._qlf_instruction!(db.ld, _qx_state(bytes), b, UInt32(op));
+        (r, b)
+    )
     r, b = run(LK.V_H_INTEGER, _q5_i64(7))
     @test !r && b.codes == [LK.H_SMALLINT, LK.consInt(Int64(7))]                  # the operand is the tagged word
     r, b = run(LK.V_B_INTEGER, _q5_i64(-7))
@@ -1532,9 +1795,11 @@ end
     @test b.codes == [LK.A_INTEGER, reinterpret(LK.code, Int64(-3))]               # A_INTEGER's operand is the integer as a code
     big = Int64(1) << 60                                                            # beyond PLMAXTAGGEDINT: H_MPZ with a literal
     r, b = run(LK.V_H_INTEGER, _q5_i64(big))
-    @test b.codes == [LK.H_MPZ, c(1)] && LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, BigInt(big)))
+    @test b.codes == [LK.H_MPZ, c(1)] &&
+        LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, BigInt(big)))
     r, b = run(LK.V_B_INTEGER, _q5_i64(-big))
-    @test b.codes == [LK.B_MPZ, c(1)] && LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, BigInt(-big)))
+    @test b.codes == [LK.B_MPZ, c(1)] &&
+        LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, BigInt(-big)))
     r, b = run(LK.V_A_INTEGER, _q5_i64(big))
     @test b.codes == [LK.A_INTEGER, reinterpret(LK.code, big)] && isempty(b.literals)   # an A_INTEGER is a whole code, never a literal
     # the bounds of the tagged range
@@ -1575,50 +1840,68 @@ end
     @test b.codes == [LK.H_FIRSTVAR, LK.VAROFFSET(2)]                              # CA1_FVAR
     r, b, = _q6_run(:C_IFTHENELSE, vcat(_q5_i64(4), _q5_u32(9)))
     @test b.codes == [LK.C_IFTHENELSE, LK.VAROFFSET(4), c(9)]                      # CA1_CHP, then the label as the jump
-    @test length(b.lstate.buf) == 1 && b.lstate.buf[1].offset == 2 && b.lstate.buf[1].id == 9    # the jump is the operand at offset 2
+    @test length(b.lstate.buf) == 1 && b.lstate.buf[1].offset == 2 &&
+        b.lstate.buf[1].id == 9    # the jump is the operand at offset 2
     r, b, = _q6_run(:L_SMALLINT, vcat(_q5_i64(1), _q5_i64(8)))
     @test b.codes == [LK.L_SMALLINT, LK.VAROFFSET(1), LK.consInt(Int64(8))]       # L_SMALLINT's second operand is the tagged word
     db = _RDB_unbooted()
-    @test_throws LK.NotPortedError{_R} _q6_run(:L_SMALLINT, vcat(_q5_i64(1), _q5_i64(Int64(1) << 60)); db=db)
+    @test_throws LK.NotPortedError{_R} _q6_run(
+        :L_SMALLINT, vcat(_q5_i64(1), _q5_i64(Int64(1) << 60)); db=db
+    )
     # a float: one literal, the operand is its index
     r, b, = _q6_run(:H_FLOAT, _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
     @test b.codes == [LK.H_FLOAT, c(1)] && LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, 1.5))
     # big numbers: the saved header size and magnitude bytes
     r, b, = _q6_run(:H_MPZ, _q6_mpz(2, 0x01, 0x00))
-    @test b.codes == [LK.H_MPZ, c(1)] && LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, BigInt(256)))
+    @test b.codes == [LK.H_MPZ, c(1)] &&
+        LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, BigInt(256)))
     r, b, = _q6_run(:B_MPQ, vcat(_q5_i64(1), _q5_i64(1), UInt8[0x02, 0x03]))
-    @test b.codes == [LK.B_MPQ, c(1)] && LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, Rational{BigInt}(2, 3)))
+    @test b.codes == [LK.B_MPQ, c(1)] &&
+        LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, Rational{BigInt}(2, 3)))
     # strings: 'B' counts its marker in the length and holds Latin-1 bytes; 'W' counts code points and holds UTF-8
     r, b, = _q6_run(:H_STRING, _q6_str(4, 'B', UInt8[0x61, 0x62, 0xe9]))
-    @test b.codes == [LK.H_STRING, c(1)] && LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, "abé"))
-    st = _qx_state(vcat(_q6_str(2, 'W', UInt8[0xc3, 0xa9, 0xe2, 0x82, 0xac]), _qx_code(0x55)))
+    @test b.codes == [LK.H_STRING, c(1)] &&
+        LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, "abé"))
+    st = _qx_state(
+        vcat(_q6_str(2, 'W', UInt8[0xc3, 0xa9, 0xe2, 0x82, 0xac]), _qx_code(0x55))
+    )
     oenc = st.wicFd.encoding
     wdb = _RDB_unbooted()
     b = LK.qlf_clause_code(wdb.user, false)
     LK._qlf_instruction!(wdb.ld, st, b, _q6_op(:B_STRING))
-    @test b.codes == [LK.B_STRING, c(1)] && LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, "é€")) && LK.Sgetc(st.wicFd) == 0x55
+    @test b.codes == [LK.B_STRING, c(1)] &&
+        LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, "é€")) && LK.Sgetc(st.wicFd) == 0x55
     @test st.wicFd.encoding === oenc                                                # the stream's encoding is restored
-    @test LK.gnd_equal(_q6_run(:H_STRING, _q6_str(1, 'B', UInt8[]))[2].literals[1], LK.mk_gnd(_R, ""))
-    @test occursin("assertion failed", _qx_msg(() -> _q6_run(:H_STRING, _q6_str(1, 'Z', UInt8[]))))
+    @test LK.gnd_equal(
+        _q6_run(:H_STRING, _q6_str(1, 'B', UInt8[]))[2].literals[1], LK.mk_gnd(_R, "")
+    )
+    @test occursin(
+        "assertion failed", _qx_msg(() -> _q6_run(:H_STRING, _q6_str(1, 'Z', UInt8[])))
+    )
 end
 
 @testset "_qlf_operand! (pl-qlf.c:1554-1693): atom, data, functor and arithmetic-function operands" begin
     c(n) = LK.code(n)
-    db = _RDB_unbooted(); ld = db.ld
+    db = _RDB_unbooted()
+    ld = db.ld
     foo = _q5_atom("qfoo")
     # H_ATOM / B_ATOM / L_ATOM: atom_operand(literal, atom word)
     r, b, = _q6_run(:H_ATOM, _qx_atom("qfoo"); db=db)
-    @test b.codes == [LK.H_ATOM, LK.atom_operand(c(1), LK._atom_word!(ld, foo))] && b.literals == [foo]
-    @test LK.atom_literal(b.codes[2]) == 1 && LK.atom_operand_word(b.codes[2]) == LK._atom_word!(ld, foo)
+    @test b.codes == [LK.H_ATOM, LK.atom_operand(c(1), LK._atom_word!(ld, foo))] &&
+        b.literals == [foo]
+    @test LK.atom_literal(b.codes[2]) == 1 &&
+        LK.atom_operand_word(b.codes[2]) == LK._atom_word!(ld, foo)
     r, b, = _q6_run(:B_ATOM, _qx_atom("qfoo"); db=db)
     @test b.codes[1] == LK.B_ATOM && LK.atom_literal(b.codes[2]) == 1
     r, b, = _q6_run(:L_ATOM, vcat(_q5_i64(2), _qx_atom("qfoo")); db=db)
-    @test b.codes == [LK.L_ATOM, LK.VAROFFSET(2), LK.atom_operand(c(1), LK._atom_word!(ld, foo))]
+    @test b.codes ==
+        [LK.L_ATOM, LK.VAROFFSET(2), LK.atom_operand(c(1), LK._atom_word!(ld, foo))]
     # B_UNIFY_FC / B_UNIFY_VC / B_EQ_VC / B_NEQ_VC: the plain literal index, an atom or an integer constant
     r, b, = _q6_run(:B_UNIFY_FC, vcat(_q5_i64(1), _qx_atom("qfoo")); db=db)
     @test b.codes == [LK.B_UNIFY_FC, LK.VAROFFSET(1), c(1)] && b.literals == [foo]
     r, b, = _q6_run(:B_UNIFY_VC, vcat(_q5_i64(2), _q5_int(7)); db=db)
-    @test b.codes == [LK.B_UNIFY_VC, LK.VAROFFSET(2), c(1)] && LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, 7))
+    @test b.codes == [LK.B_UNIFY_VC, LK.VAROFFSET(2), c(1)] &&
+        LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, 7))
     r, b, = _q6_run(:B_EQ_VC, vcat(_q5_i64(2), _q5_int(7)); db=db)
     @test b.codes == [LK.B_EQ_VC, LK.VAROFFSET(2), c(1)]
     r, b, = _q6_run(:B_NEQ_VC, vcat(_q5_i64(2), _qx_atom("qfoo")); db=db)
@@ -1632,28 +1915,36 @@ end
     r, b, = _q6_run(:H_FUNCTOR, _q5_func("qfoo", 2); db=db)
     f = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, foo), 2)
     @test b.codes == [LK.H_FUNCTOR, LK.functor_operand(c(1), 2, f)] && b.literals == [foo]
-    @test LK.functor_literal(b.codes[2]) == 1 && LK.functor_arity(b.codes[2]) == 2 && LK.functor_operand_word(b.codes[2]) == f
+    @test LK.functor_literal(b.codes[2]) == 1 && LK.functor_arity(b.codes[2]) == 2 &&
+        LK.functor_operand_word(b.codes[2]) == f
     # `$expr/n` has no literal: the literal 0
     st = _qx_state(vcat(_qx_code(LK.XR_FUNCTOR), _qx_ref(5), _q5_i64(3)))
     LK.storeXrId(st, UInt32(5), ld.atom_dexpr)
     b = LK.qlf_clause_code(db.user, false)
     LK._qlf_instruction!(ld, st, b, _q6_op(:B_FUNCTOR))
-    @test isempty(b.literals) && LK.functor_literal(b.codes[2]) == 0 && LK.functor_arity(b.codes[2]) == 3
+    @test isempty(b.literals) && LK.functor_literal(b.codes[2]) == 0 &&
+        LK.functor_arity(b.codes[2]) == 3
     # a dict functor is refused while the clause is kept (resortDictsInClause has no code yet), read as any other when it is skipped
     @test_throws LK.NotPortedError{_R} _q6_run(:H_FUNCTOR, _q5_func("dict", 3); db=db)
     r, b, = _q6_run(:H_FUNCTOR, _q5_func("dict", 3); db=db, skip=true)
     @test LK.functor_arity(b.codes[2]) == 3
     # an arithmetic function: the index in ar_funcdefs (0-based); A_FUNC has the arity as its second operand
     r, b, = _q6_run(:A_FUNC2, _q5_func("+", 2); db=db)
-    @test b.codes == [LK.A_FUNC2, LK.code(LK.indexArithFunction(_R, LK.sym_key(_q5_atom("+")), 2))]
+    @test b.codes ==
+        [LK.A_FUNC2, LK.code(LK.indexArithFunction(_R, LK.sym_key(_q5_atom("+")), 2))]
     r, b, = _q6_run(:A_FUNC, vcat(_q5_func("+", 2), _q5_i64(2)); db=db)
     @test b.codes[1] == LK.A_FUNC && length(b.codes) == 3 && b.codes[3] == c(2)
-    @test occursin("no arithmetic function", _qx_msg(() -> _q6_run(:A_FUNC2, _q5_func("qnofun", 2); db=db)))
+    @test occursin(
+        "no arithmetic function",
+        _qx_msg(() -> _q6_run(:A_FUNC2, _q5_func("qnofun", 2); db=db))
+    )
 end
 
 @testset "_qlf_operand! (pl-qlf.c:1554-1693): procedure and module operands" begin
     c(n) = LK.code(n)
-    db = _RDB_unbooted(); ld = db.ld; gd = db.gd
+    db = _RDB_unbooted()
+    ld = db.ld
+    gd = db.gd
     callee = LK.lookupProcedure(_q5_atom("qcallee"), 1, db.user)
     # CA1_LPROC, version >= 71: looked up by functor in the context module
     r, b, = _q6_run(:I_CALL, _q5_func("qcallee", 1); db=db)
@@ -1669,35 +1960,82 @@ end
     qa = LK.lookupModule(gd, _q5_atom("qa6"))
     bc = LK.qlf_clause_code(qa, false)
     LK._qlf_instruction!(ld, _qx_state(_q5_func("qcallee", 1)), bc, _q6_op(:I_CALL))
-    @test bc.procedures[1] === LK.lookupProcedure(_q5_atom("qcallee"), 1, qa) && bc.procedures[1] !== callee
+    @test bc.procedures[1] === LK.lookupProcedure(_q5_atom("qcallee"), 1, qa) &&
+        bc.procedures[1] !== callee
     # before version 71 a CA1_LPROC is the XR procedure entry
     r, b, = _q6_run(:I_CALL, _q5_pred("qcallee", 1, "user"); db=db, version=70)
     @test b.codes == [LK.I_CALL, c(1)] && b.procedures == [callee]
     # CA1_PROC of I_CALLM: module index then the procedure entry
-    r, b, = _q6_run(:I_CALLM, vcat(_qx_code(LK.XR_MODULE), _qx_atom("qa6"), _q5_pred("qcallee", 1, "user")); db=db)
-    @test b.codes == [LK.I_CALLM, c(qa.index), c(1)] && b.procedures == [callee] && b.ctx === db.user   # only I_CONTEXT alters the context
+    r, b, = _q6_run(
+        :I_CALLM,
+        vcat(_qx_code(LK.XR_MODULE), _qx_atom("qa6"), _q5_pred("qcallee", 1, "user"));
+        db=db
+    )
+    @test b.codes == [LK.I_CALLM, c(qa.index), c(1)] && b.procedures == [callee] &&
+        b.ctx === db.user   # only I_CONTEXT alters the context
     # the NULL module word of I_CALLATM is the module index 0
-    r, b, = _q6_run(:I_CALLATM, vcat(_qx_code(LK.XR_NULL), _qx_code(LK.XR_MODULE), _qx_atom("qa6"), _q5_pred("qcallee", 1, "user")); db=db)
+    r, b, = _q6_run(
+        :I_CALLATM,
+        vcat(
+            _qx_code(LK.XR_NULL),
+            _qx_code(LK.XR_MODULE),
+            _qx_atom("qa6"),
+            _q5_pred("qcallee", 1, "user")
+        );
+        db=db
+    )
     @test b.codes == [LK.I_CALLATM, c(0), c(qa.index), c(1)]
     # I_CONTEXT: the module's index, the new context, the clause's flag is to be set
     r, b, = _q6_run(:I_CONTEXT, vcat(_qx_code(LK.XR_MODULE), _qx_atom("qa6")); db=db)
     @test b.codes == [LK.I_CONTEXT, c(qa.index)] && b.ctx === qa && b.body_context
-    r, b, = _q6_run(:I_CALLM, vcat(_qx_code(LK.XR_MODULE), _qx_atom("qa6"), _q5_pred("qcallee", 1, "user")); db=db)
+    r, b, = _q6_run(
+        :I_CALLM,
+        vcat(_qx_code(LK.XR_MODULE), _qx_atom("qa6"), _q5_pred("qcallee", 1, "user"));
+        db=db
+    )
     @test !b.body_context
 end
 
 @testset "_qlf_operand! / _qlf_instruction! (pl-qlf.c:1693): the operands upstream's loader refuses, and the ones this one does" begin
-    db = _RDB_unbooted(); ld = db.ld
+    db = _RDB_unbooted()
+    ld = db.ld
     # CA1_FOREIGN and CA1_CLAUSEREF: the C's `fatalError("No support for VM argtype ...")`
-    @test occursin("No support for VM argtype 15 (arg 0 of I_FCALLDET0)", _qx_msg(() -> _q6_run(:I_FCALLDET0, UInt8[]; db=db)))
-    @test occursin("No support for VM argtype 16 (arg 0 of S_TRUSTME)", _qx_msg(() -> _q6_run(:S_TRUSTME, UInt8[]; db=db)))
+    @test occursin(
+        "No support for VM argtype 15 (arg 0 of I_FCALLDET0)",
+        _qx_msg(() -> _q6_run(:I_FCALLDET0, UInt8[]; db=db))
+    )
+    @test occursin(
+        "No support for VM argtype 16 (arg 0 of S_TRUSTME)",
+        _qx_msg(() -> _q6_run(:S_TRUSTME, UInt8[]; db=db))
+    )
     st = _qx_state(UInt8[])
     @test occursin("No support for VM argtype 19 (arg 2 of T_DELAY)",
-        _qx_msg(() -> LK._qlf_operand!(ld, st, LK.qlf_clause_code(db.user, false), :T_DELAY, LK.CA1_TRIE_NODE, 3)))
+        _qx_msg(
+            () -> LK._qlf_operand!(
+                ld,
+                st,
+                LK.qlf_clause_code(db.user, false),
+                :T_DELAY,
+                LK.CA1_TRIE_NODE,
+                3
+            )
+        ))
     @test occursin("No support for VM argtype 6 (arg 0 of X)",
-        _qx_msg(() -> LK._qlf_operand!(ld, st, LK.qlf_clause_code(db.user, false), :X, LK.CA1_WORD, 1)))
+        _qx_msg(
+            () -> LK._qlf_operand!(
+                ld, st, LK.qlf_clause_code(db.user, false), :X, LK.CA1_WORD, 1
+            )
+        ))
     # the trie instructions and the supervisors' data are refused with NotPortedError before an operand is read, nothing added
-    for name in (:T_ATOM, :T_TRY_ATOM, :T_FUNCTOR, :T_DELAY, :T_CHECKWAKEUP, :S_CALLWRAPPER, :S_TABLED)
+    for name in (
+        :T_ATOM,
+        :T_TRY_ATOM,
+        :T_FUNCTOR,
+        :T_DELAY,
+        :T_CHECKWAKEUP,
+        :S_CALLWRAPPER,
+        :S_TABLED
+    )
         b = LK.qlf_clause_code(db.user, false)
         st = _qx_state(UInt8[])
         @test_throws LK.NotPortedError{_R} LK._qlf_instruction!(ld, st, b, _q6_op(name))
@@ -1712,57 +2050,149 @@ end
 # the predicate's functor, its flags, then `C` clauses (line, the two source-file words, prolog_vars, variables, flags, the instructions of the pin's
 # numbers: `_q6_op`), `L` includes, `X`. The expected code words are the kernel's. UNRUN (edit-only step).
 @testset "loadPredicate (pl-qlf.c:1424-1745): the clauses of a predicate record land in the procedure" begin
-    db = _q5_db(); gd, ld = db.gd, db.ld
+    db = _q5_db()
+    gd, ld = db.gd, db.ld
     ld.modules_source = db.user.index
     nul = _qx_code(LK.XR_NULL)
     ins(name) = _q5_u32(_q6_op(name))
-    rec(name, ar, items...; pf=0) = vcat(_q5_func(name, ar), _q5_u32(pf), items..., _qx_code('X'))
-    cls(line, of, sf, pv, nv, cf, items...) = vcat(_qx_code('C'), _q5_u32(line), of, sf, _q5_u32(pv), _q5_u32(nv), _q5_u32(cf), items...)
-    defof(name, ar) = LK.isCurrentProcedure(LK.sym_key(_q5_atom(name)), ar, db.user).definition
+    rec(name, ar, items...; pf=0) =
+        vcat(_q5_func(name, ar), _q5_u32(pf), items..., _qx_code('X'))
+    cls(line, of, sf, pv, nv, cf, items...) = vcat(
+        _qx_code('C'),
+        _q5_u32(line),
+        of,
+        sf,
+        _q5_u32(pv),
+        _q5_u32(nv),
+        _q5_u32(cf),
+        items...
+    )
+    defof(name, ar) =
+        LK.isCurrentProcedure(LK.sym_key(_q5_atom(name)), ar, db.user).definition
     first_clause(def) = def.impl_clauses.first_clause.clause
 
     # a fact: header, flags and code; the stream is left after `X`
-    st = _qx_state(vcat(rec("qlpa", 1, cls(7, nul, nul, 1, 2, LK.CLAUSE_UNIT_CLAUSE, ins(:H_ATOM), _qx_atom("qfoo"), ins(:I_EXITFACT)); pf=LK.PRED_MULTIFILE), _qx_code(0x55)))
+    st = _qx_state(
+        vcat(
+            rec(
+                "qlpa",
+                1,
+                cls(
+                    7,
+                    nul,
+                    nul,
+                    1,
+                    2,
+                    LK.CLAUSE_UNIT_CLAUSE,
+                    ins(:H_ATOM),
+                    _qx_atom("qfoo"),
+                    ins(:I_EXITFACT)
+                );
+                pf=LK.PRED_MULTIFILE
+            ),
+            _qx_code(0x55)
+        )
+    )
     @test LK.loadPredicate(ld, st, false) && LK.Sgetc(st.wicFd) == 0x55
     def = defof("qlpa", 1)
     cl = first_clause(def)
-    @test cl.predicate === def && cl.line_no == 7 && cl.prolog_vars == 1 && cl.variables == 2
+    @test cl.predicate === def && cl.line_no == 7 && cl.prolog_vars == 1 &&
+        cl.variables == 2
     @test (cl.flags & LK.UNIT_CLAUSE) != 0 && cl.owner_no == 0 && cl.source_no == 0
-    @test length(cl.codes) == 3 && cl.codes[1] == LK.H_ATOM && cl.codes[3] == LK.I_EXITFACT && length(cl.literals) == 1
-    @test def.impl_clauses.first_clause.next === nothing && (def.flags & LK.P_MULTIFILE) != 0     # the predicate's flags are applied
+    @test length(cl.codes) == 3 && cl.codes[1] == LK.H_ATOM &&
+        cl.codes[3] == LK.I_EXITFACT && length(cl.literals) == 1
+    @test def.impl_clauses.first_clause.next === nothing &&
+        (def.flags & LK.P_MULTIFILE) != 0     # the predicate's flags are applied
 
     # skip: the clause is read to its end and dropped; the procedure exists, without a clause
-    st = _qx_state(vcat(rec("qlpb", 1, cls(7, nul, nul, 1, 2, 0, ins(:H_ATOM), _qx_atom("qfoo"), ins(:I_EXITFACT)); pf=LK.PRED_MULTIFILE), _qx_code(0x55)))
+    st = _qx_state(
+        vcat(
+            rec(
+                "qlpb",
+                1,
+                cls(7, nul, nul, 1, 2, 0, ins(:H_ATOM), _qx_atom("qfoo"), ins(:I_EXITFACT));
+                pf=LK.PRED_MULTIFILE
+            ),
+            _qx_code(0x55)
+        )
+    )
     @test LK.loadPredicate(ld, st, true) && LK.Sgetc(st.wicFd) == 0x55
-    @test defof("qlpb", 1).impl_clauses.first_clause === nothing && (defof("qlpb", 1).flags & LK.P_MULTIFILE) == 0   # skipped: no flags either
+    @test defof("qlpb", 1).impl_clauses.first_clause === nothing &&
+        (defof("qlpb", 1).flags & LK.P_MULTIFILE) == 0   # skipped: no flags either
 
     # two clauses, an unknown byte between them (the C's `switch` has no default: it reads on), and an `L` include record (old format, version 68)
-    old = vcat(_qx_atom("o"), _qx_atom("p"), _q5_i32(42), _qx_atom("f"), _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
-    st = _qx_state(vcat(rec("qlpc", 0,
-        cls(1, nul, nul, 0, 0, 0, ins(:I_EXITFACT)), _qx_code('Z', 'L'), old,
-        cls(2, nul, nul, 0, 0, 0, ins(:I_ENTER), ins(:I_EXIT))), _qx_code(0x55)); version=68)
+    old = vcat(
+        _qx_atom("o"),
+        _qx_atom("p"),
+        _q5_i32(42),
+        _qx_atom("f"),
+        _qx_bytes(w -> LK.qlfPutDouble(1.5, w))
+    )
+    st = _qx_state(
+        vcat(
+            rec("qlpc", 0,
+                cls(1, nul, nul, 0, 0, 0, ins(:I_EXITFACT)), _qx_code('Z', 'L'), old,
+                cls(2, nul, nul, 0, 0, 0, ins(:I_ENTER), ins(:I_EXIT))), _qx_code(0x55)); version=68)
     @test LK.loadPredicate(ld, st, false) && LK.Sgetc(st.wicFd) == 0x55
     ref = defof("qlpc", 0).impl_clauses.first_clause
-    @test ref.clause.line_no == 1 && ref.next.clause.line_no == 2 && ref.next.clause.codes == [LK.I_ENTER, LK.I_EXIT]
+    @test ref.clause.line_no == 1 && ref.next.clause.line_no == 2 &&
+        ref.next.clause.codes == [LK.I_ENTER, LK.I_EXIT]
 
     # a forward jump: C_IFTHENELSE var 4, label 9, then I_NOP, V_LABEL 9: the distance is the one word of I_NOP
-    st = _qx_state(vcat(rec("qlpd", 0, cls(3, nul, nul, 0, 5, 0,
-        ins(:C_IFTHENELSE), _q5_i64(4), _q5_u32(9), ins(:I_NOP), _q5_u32(LK.V_LABEL), _q5_u32(9), ins(:I_EXITFACT)))))
+    st = _qx_state(
+        vcat(
+            rec(
+                "qlpd",
+                0,
+                cls(3, nul, nul, 0, 5, 0,
+                    ins(:C_IFTHENELSE), _q5_i64(4), _q5_u32(9), ins(:I_NOP),
+                    _q5_u32(LK.V_LABEL), _q5_u32(9), ins(:I_EXITFACT))
+            )
+        )
+    )
     @test LK.loadPredicate(ld, st, false)
     cl = first_clause(defof("qlpd", 0))
-    @test cl.codes == [LK.C_IFTHENELSE, LK.VAROFFSET(4), reinterpret(LK.code, Int64(1)), LK.I_NOP, LK.I_EXITFACT]
+    @test cl.codes == [
+        LK.C_IFTHENELSE,
+        LK.VAROFFSET(4),
+        reinterpret(LK.code, Int64(1)),
+        LK.I_NOP,
+        LK.I_EXITFACT
+    ]
 
     # I_CONTEXT: the clause is a body-context clause and the predicate is a meta-predicate-context one (P_MFCONTEXT)
-    st = _qx_state(vcat(rec("qlpe", 0, cls(4, nul, nul, 0, 0, 0,
-        ins(:I_CONTEXT), _qx_code(LK.XR_MODULE), _qx_atom("qa6d"), ins(:I_EXITFACT)))))
+    st = _qx_state(
+        vcat(
+            rec(
+                "qlpe",
+                0,
+                cls(4, nul, nul, 0, 0, 0,
+                    ins(:I_CONTEXT), _qx_code(LK.XR_MODULE), _qx_atom("qa6d"),
+                    ins(:I_EXITFACT))
+            )
+        )
+    )
     @test LK.loadPredicate(ld, st, false)
     def = defof("qlpe", 0)
-    @test (first_clause(def).flags & LK.CL_BODY_CONTEXT) != 0 && (def.flags & LK.P_MFCONTEXT) != 0
+    @test (first_clause(def).flags & LK.CL_BODY_CONTEXT) != 0 &&
+        (def.flags & LK.P_MFCONTEXT) != 0
     @test (defof("qlpa", 1).flags & LK.P_MFCONTEXT) == 0
 
     # source files: owner and source of the clause are the files' indexes (the same file read twice is one object)
-    sfw(path) = vcat(_qx_code(LK.XR_FILE, 'u'), _qx_atom(path), _qx_bytes(w -> LK.qlfPutDouble(12.5, w)))
-    st = _qx_state(vcat(rec("qlpf", 0, cls(5, sfw("/qlfb6d/o.pl"), sfw("/qlfb6d/f.pl"), 0, 0, 0, ins(:I_EXITFACT)))))
+    sfw(path) = vcat(
+        _qx_code(LK.XR_FILE, 'u'),
+        _qx_atom(path),
+        _qx_bytes(w -> LK.qlfPutDouble(12.5, w))
+    )
+    st = _qx_state(
+        vcat(
+            rec(
+                "qlpf",
+                0,
+                cls(5, sfw("/qlfb6d/o.pl"), sfw("/qlfb6d/f.pl"), 0, 0, 0, ins(:I_EXITFACT))
+            )
+        )
+    )
     st.currentSource = LK.lookupSourceFile(gd, _q5_atom("/qlfb6d/cur.pl"), true)
     @test LK.loadPredicate(ld, st, false)
     cl = first_clause(defof("qlpf", 0))
@@ -1770,16 +2200,28 @@ end
     @test cl.source_no != st.currentSource.index && cl.owner_no != st.currentSource.index
     sfs = [p for p in values(st.XR.pointers) if p isa LK.SourceFile]
     owner = only(p for p in sfs if p.index == cl.owner_no)
-    @test owner.current_procedure === LK.isCurrentProcedure(LK.sym_key(_q5_atom("qlpf")), 0, db.user)   # csf->current_procedure = proc
+    @test owner.current_procedure ===
+        LK.isCurrentProcedure(LK.sym_key(_q5_atom("qlpf")), 0, db.user)   # csf->current_procedure = proc
 
     # refusals and errors: a T_* instruction, a dict functor (unless skipped), the end of the file inside the record
     st = _qx_state(rec("qlpg", 0, cls(1, nul, nul, 0, 0, 0, ins(:T_ATOM))))
     @test_throws LK.NotPortedError{_R} LK.loadPredicate(ld, st, false)
-    bytes = rec("qlph", 0, cls(1, nul, nul, 0, 0, 0, ins(:H_FUNCTOR), _q5_func("dict", 3), ins(:I_EXITFACT)))
+    bytes = rec(
+        "qlph",
+        0,
+        cls(1, nul, nul, 0, 0, 0, ins(:H_FUNCTOR), _q5_func("dict", 3), ins(:I_EXITFACT))
+    )
     @test_throws LK.NotPortedError{_R} LK.loadPredicate(ld, _qx_state(bytes), false)
     @test LK.loadPredicate(ld, _qx_state(bytes), true)
     @test defof("qlph", 0).impl_clauses.first_clause === nothing
-    @test occursin("QLF format error", _qx_msg(() -> LK.loadPredicate(ld, _qx_state(vcat(_q5_func("qlpi", 0), _q5_u32(0))), false)))
+    @test occursin(
+        "QLF format error",
+        _qx_msg(
+            () -> LK.loadPredicate(
+                ld, _qx_state(vcat(_q5_func("qlpi", 0), _q5_u32(0))), false
+            )
+        )
+    )
 end
 
 @testset "_qlf_operand! CA1_LPROC: a state file of version 71 holds the functor of the procedure (pl-qlf.c:1580)" begin
