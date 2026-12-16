@@ -168,7 +168,16 @@ _al_count(lines, word) = sum(l -> length(findall(_codes(word), l)), lines; init=
     @test length(expected) == length(names) + 1 && expected[1] == "ok"
     @test all(i -> startswith(expected[i + 1], names[i] * " "), eachindex(names))
     body = expected[2:end]
-    words = ("tripwire", "max_integer_size", "max_rational_size", "resource_error", "type_error", "domain_error", "failed", "true")
+    words = (
+        "tripwire",
+        "max_integer_size",
+        "max_rational_size",
+        "resource_error",
+        "type_error",
+        "domain_error",
+        "failed",
+        "true"
+    )
     for w in words
         @test _al_count(body, w) >= 1
     end
@@ -209,7 +218,9 @@ end
     stack = row(59)
     memory = "c" * _codes("resource_error") * "/1(a" * _codes("memory") * ")"
     # not a vacuous comparison: each expected formal is the one swipl raised, and they differ
-    @test startswith(tripwire(1000), "c" * _codes("resource_error") * "/1(c" * _codes("tripwire") * "/2(")
+    @test startswith(
+        tripwire(1000), "c" * _codes("resource_error") * "/1(c" * _codes("tripwire") * "/2("
+    )
     @test endswith(tripwire(1000), ",i1000))") && endswith(tripwire(1000000), ",i1000000))")
     @test row(62) == tripwire(1000000)                         # t62, swipl's own ball under a limit of 1000000, is the written one
     @test stack == "c" * _codes("resource_error") * "/1(a" * _codes("stack") * ")"
@@ -238,7 +249,8 @@ end
     setlimit!(1000)
     @test refused(() -> LK.gmp_too_big(ld, LK.GMP_TB_RESTRAINT)) == (false, tripwire(1000))
     setlimit!(1_000_000)
-    @test refused(() -> LK.gmp_too_big(ld, LK.GMP_TB_RESTRAINT)) == (false, tripwire(1000000))
+    @test refused(() -> LK.gmp_too_big(ld, LK.GMP_TB_RESTRAINT)) ==
+        (false, tripwire(1000000))
     @test refused(() -> LK.gmp_too_big(ld, LK.GMP_TB_STACK)) == (false, stack)
     @test refused(() -> LK.gmp_too_big(ld, LK.GMP_TB_MALLOC)) == (false, memory)
     @test refused(() -> LK.gmp_too_big(ld, LK.GMO_TB_OK)) == (false, memory)   # upstream's `default:` arm
@@ -254,9 +266,11 @@ end
     @test refused(() -> LK.gmp_check_size(ld, UInt64(1_000_000))) == (true, "no ball")
     @test refused(() -> LK.gmp_check_size(ld, UInt64(1_000_001))) == (false, stack)
     @test refused(() -> LK.gmp_check_size(ld, UInt64(2_000_000))) == (false, stack)
-    @test refused(() -> LK.gmp_check_size(ld, UInt64(2_000_001))) == (false, tripwire(2000000))
+    @test refused(() -> LK.gmp_check_size(ld, UInt64(2_000_001))) ==
+        (false, tripwire(2000000))
     setlimit!(1_000_000)                                       # past both: the limit max_integer_size first
-    @test refused(() -> LK.gmp_check_size(ld, UInt64(1_000_001))) == (false, tripwire(1000000))
+    @test refused(() -> LK.gmp_check_size(ld, UInt64(1_000_001))) ==
+        (false, tripwire(1000000))
     ld.gmp_max_integer_size = typemax(UInt64)                  # the boot state: unlimited; the stack limit still answers
     @test refused(() -> LK.gmp_check_size(ld, UInt64(1_000_000))) == (true, "no ball")
     @test refused(() -> LK.gmp_check_size(ld, UInt64(1_000_001))) == (false, stack)
