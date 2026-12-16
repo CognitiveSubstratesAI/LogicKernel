@@ -264,8 +264,8 @@ MUTANTS = [
          new="    vtrie = gd.tries[vi]\n"),
     dict(id="TB5-O5 the sweep collects no orphan: `push!(b, atrie)` is skipped (KILL o504 of group O5 of test_tabling_tb5rows_swipl.jl: 1100 dynamic variants lose their only dependent in two reevaluations; the sweep of the next completed root component leaves 6 tables, `i6`; the mutant keeps 1106 (o501-o503 are the controls). Pinned from swipl and checked live; the group runs on the kernel since ENG1)",
          file=TAB, targets=[AB, T5R],
-         old="                orphan_dynamic_table(atrie) && push!(b, atrie)\n",
-         new="                orphan_dynamic_table(atrie) && nothing\n"),
+         old="        orphan_dynamic_table(atrie) && push!(b, atrie)\n",
+         new="        orphan_dynamic_table(atrie) && nothing\n"),
     # ── reset_table_bulk, sort_table_values!, empty_variant_table (pl-tabling.c) ──
     dict(id="TB5-E1 reset_table_bulk keeps the table's node: `atrie.variant = 0` is dropped (KILL AB R-A: `all(a -> a.variant == 0, atries)` after clear_variant_table)",
          file=TAB, targets=TABLS,

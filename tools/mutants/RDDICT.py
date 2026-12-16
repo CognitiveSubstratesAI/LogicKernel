@@ -123,7 +123,7 @@ MUTANTS = [
     dict(id="RDDICT-L3 build_labeled_subterm: the label's variable is not marked labeled (KILL rm19, rm21)", file=R, targets=TARGETS,
          old="var.labeled = true", new="nothing"),
     dict(id="RDDICT-O1 dict_order_term_refs: the keys are not sorted (KILL rd57, rd79, rd83: a duplicate that is not adjacent)", file=D, targets=[TD, TT],
-         old="ord = sortperm(word[words[base + indexes[i] * 2] for i in 1:count])", new="ord = collect(1:count)"),
+         old="    ord = sortperm(                                 # sort_r(indexes, count, …, compare_term_refs)\n        indexes[1:count]; lt=(a, b) -> compare_term_refs(words, base, a, b) < 0\n    )\n", new="    ord = collect(1:count)\n"),
     dict(id="RDDICT-O2 dict_order_term_refs: the duplicate check needs three keys (KILL rd57, rd78, rd83)", file=D, targets=[TD, TT],
          old="if count > 1", new="if count > 2"),
     dict(id="RDDICT-O3 dict_order_term_refs: each key is compared with the first only (KILL rd133, rd134)", file=D, targets=[TD, TT],

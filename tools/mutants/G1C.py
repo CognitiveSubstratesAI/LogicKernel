@@ -139,8 +139,8 @@ MUTANTS = [
       "makeMoreStackSpace(ld, GLOBAL_OVERFLOW, ALLOW_SHIFT) || return false",
       [W] + CTR + STK, "src/pl-copyterm.jl"),
     m("G1C-P1 the compiler never returns CHECK_INTERRUPT (KILL W: the testset \"G1C-P1: assert_term! serves SIG_GC ...\", sig_pending stays 1 and no collection after the assert)",
-      "        if ci.progress % 32768 == 0 && (sl = ci.ld) !== nothing && is_signalled(sl)",
-      "        if false",
+      "        if ci.progress % 32768 == 0 && (sl = ci.ld) !== nothing &&\n            is_signalled_unblocked(sl)\n",
+      "        if false\n",
       [W] + META + ASRT, "src/pl-comp.jl"),
     # ---- the VM's signal points (G1-C8; W's testset "G1C-A: ...", one row per point, each the only point between the raise and the answer)
     m("G1C-A1 depart_alerted serves no signal (KILL W A: the a_wrap row raised before the first call keeps SIG_GC pending, no collection)",
