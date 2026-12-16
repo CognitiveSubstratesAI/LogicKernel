@@ -36,11 +36,11 @@ ERR = "                error(\"clauseBodyContext: CL_BODY_CONTEXT clause without
 PRED = "    return Int(clause.predicate.module_)                    # cl->predicate->module\n"
 READ = "        return if PL_unify_atom(ld, value, gd.modules[clauseBodyContext(clause)].atom)\n"
 MF = (
-    "        if (def.flags & P_MFCONTEXT) == 0 &&\n"
-    "            (m.index != def.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n"
+    "        if (sdef.flags & P_MFCONTEXT) == 0 &&\n"
+    "            (m.index != sdef.module_ || (proc.definition.flags & P_MULTIFILE) != 0)\n"
 )
-SETMF = "            def.flags |= P_MFCONTEXT                           # set(def, P_MFCONTEXT)\n"
-ISMF = "        if (def.flags & P_MFCONTEXT) != 0\n            flags |= CL_BODY_CONTEXT"
+SETMF = "            sdef.flags |= P_MFCONTEXT                          # set(def, P_MFCONTEXT)\n"
+ISMF = "        if (sdef.flags & P_MFCONTEXT) != 0\n            flags |= CL_BODY_CONTEXT"
 SETCL = "            flags |= CL_BODY_CONTEXT                           # set(&clause, CL_BODY_CONTEXT)\n"
 OUT = "            Output_1!(ci, I_CONTEXT, code(m.index))            # ptr2code(ci->module)\n"
 DC_TEST = "    clause.codes[pc] == I_CONTEXT || return pc\n"
@@ -71,7 +71,7 @@ MUTANTS = [
       "    elseif k == sym_key(mk_sym(T, :module))\n", "    elseif k == sym_key(mk_sym(T, :modulx))\n"),
     # ---- MOD3a: compileClause sets P_MFCONTEXT, CL_BODY_CONTEXT and writes I_CONTEXT (src/pl-comp.jl)
     m("COMPP1-mf-guard-negated (KILL bc01 wb)", C, MF, MF.replace("P_MFCONTEXT) == 0", "P_MFCONTEXT) != 0"), MOD3A),
-    m("COMPP1-mf-same-module (KILL bc01 bc05)", C, MF, MF.replace("m.index != def.module_", "m.index == def.module_"), MOD3A),
+    m("COMPP1-mf-same-module (KILL bc01 bc05)", C, MF, MF.replace("m.index != sdef.module_", "m.index == sdef.module_"), MOD3A),
     m("COMPP1-mf-not-set (KILL bc02 bc12 wb)", C, SETMF, "", MOD3A),
     m("COMPP1-cl-flag-test-negated (KILL bc01 bc05)", C, ISMF, ISMF.replace("P_MFCONTEXT) != 0", "P_MFCONTEXT) == 0"), MOD3A),
     m("COMPP1-cl-flag-not-set (KILL bc01 bc09 wb)", C, SETCL, "", MOD3A),
