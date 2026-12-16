@@ -303,7 +303,7 @@ const _HSWIPL_REQUIRED = get(ENV, "LOGICKERNEL_REQUIRE_SWIPL", "") == "1"
             ]
             if lk_range_edge_skip(
                 @__FILE__, "random heads with an edge integer: $(length(edge_rows))";
-                edge=!isempty(edge_rows)
+                edge=(!isempty(edge_rows))
             )
                 bad = setdiff(bad, edge_rows)
             end

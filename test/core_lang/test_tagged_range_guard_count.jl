@@ -90,7 +90,7 @@ end
     @test !lk_range_edge_in_band("i:36028797018963968", blo, bhi, blo, bhi)   # the same range twice
     # a row id is the whole first word: t_r1 is not t_r17
     @test lk_range_edge_drop_rows(["t_r1 a", "t_r17 b", "t_r19 c"], ("t_r17",)) ==
-          ["t_r1 a", "t_r19 c"]
+        ["t_r1 a", "t_r19 c"]
     @test lk_range_edge_drop_rows(["t_r1 a", "t_r17 b"], ("t_r1",)) == ["t_r17 b"]
 end
 

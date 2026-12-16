@@ -114,7 +114,7 @@ MUTANTS = [
     m("TAG1G-K6 test_head_code_swipl.jl: the pinned heads are always compared whole (KILL its own `theirs_l == want`: heads 6 and 7 differ)",
       HC, 'if lk_range_edge_skip(@__FILE__, "pinned heads 6 and 7', 'if false && lk_range_edge_skip(@__FILE__, "pinned heads 6 and 7', targets=[HC, CT]),
     m("TAG1G-K7 test_head_code_swipl.jl: no random head is an edge head (KILL its own `isempty(bad)`: the heads with 2^55 .. 2^56 differ)",
-      HC, "edge=!isempty(edge_rows)", "edge=false", targets=[HC, CT]),
+      HC, "edge=(!isempty(edge_rows))", "edge=false", targets=[HC, CT]),
     m("TAG1G-K8 test_body_code_swipl.jl: no -O arithmetic row is an edge row (KILL its own `ours[k] == theirs[k]`: a_mpz against a_integer)",
       BC, '"-O arithmetic row: $(_BC_ARITH_O[k][1])";\n                edge=lk_range_edge_in_band(ours[k]) || lk_range_edge_in_band(theirs[k])',
       '"-O arithmetic row: $(_BC_ARITH_O[k][1])";\n                edge=false', targets=[BC, CT]),

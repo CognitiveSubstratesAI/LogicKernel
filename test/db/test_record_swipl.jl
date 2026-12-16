@@ -574,7 +574,7 @@ end
         # gate). The two rows are left out of both sides while the live range is not the branch's; every other row is compared.
         if lk_range_edge_skip(@__FILE__, "r17 and r19: record keys 2^55 and -2^55-1")
             @test lk_range_edge_drop_rows(live, ("t_r17", "t_r19")) ==
-                  lk_range_edge_drop_rows(_RC_PINNED, ("t_r17", "t_r19"))
+                lk_range_edge_drop_rows(_RC_PINNED, ("t_r17", "t_r19"))
         else
             @test live == _RC_PINNED
         end

@@ -294,7 +294,7 @@ end
         # every other row is compared.
         if lk_range_edge_skip(@__FILE__, "fg29 and fg31: flag values 2^55 and -2^55-1")
             @test lk_range_edge_drop_rows(live, ("t_fg29", "t_fg31")) ==
-                  lk_range_edge_drop_rows(_FG_PINNED, ("t_fg29", "t_fg31"))
+                lk_range_edge_drop_rows(_FG_PINNED, ("t_fg29", "t_fg31"))
         else
             @test live == _FG_PINNED
         end

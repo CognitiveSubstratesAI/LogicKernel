@@ -771,7 +771,7 @@ end
         # of both sides while the live range is not the branch's; every other row is compared.
         if lk_range_edge_skip(@__FILE__, "rd135 and rd138: dict keys 2^55 and -2^55-1")
             @test lk_range_edge_drop_rows(live, ("t_rd135", "t_rd138")) ==
-                  lk_range_edge_drop_rows(_RDD_PINNED, ("t_rd135", "t_rd138"))
+                lk_range_edge_drop_rows(_RDD_PINNED, ("t_rd135", "t_rd138"))
         else
             @test live == _RDD_PINNED
         end
