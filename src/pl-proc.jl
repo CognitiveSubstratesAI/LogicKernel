@@ -3,6 +3,7 @@
 # UPSTREAM: swipl-devel src/pl-util.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-index.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-tabling.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-thread.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
