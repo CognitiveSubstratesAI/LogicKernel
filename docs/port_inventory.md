@@ -141,7 +141,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-dict.c` | code | `18168e629eab` | `src/pl-dict.jl` | 63 | 42 |
 | swipl-devel `src/pl-dict.h` | code | `18168e629eab` | `src/pl-dict.jl` | 2 | 0 |
 | swipl-devel `src/pl-dwim.c` | code | `18168e629eab` | `src/pl-dwim.jl` | 9 | 2 |
-| swipl-devel `src/pl-error.c` | code | `18168e629eab` | `src/pl-error.jl` | 38 | 27 |
+| swipl-devel `src/pl-error.c` | code | `18168e629eab` | `src/pl-error.jl` | 39 | 27 |
 | swipl-devel `src/pl-error.c` | code | `18168e629eab` | `src/pl-string.jl` | 3 | 3 |
 | swipl-devel `src/pl-error.h` | code | `18168e629eab` | `src/pl-error.jl` | 1 | 1 |
 | swipl-devel `src/pl-event.c` | code | `18168e629eab` | `src/pl-event.jl` | 29 | 21 |
@@ -176,8 +176,8 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-global.h` | code | `18168e629eab` | `src/pl-global.jl` | 11 | 10 |
 | swipl-devel `src/pl-global.h` | code | `18168e629eab` | `src/pl-incl.jl` | 8 | 4 |
 | swipl-devel `src/pl-gmp.c` | code | `18168e629eab` | `src/pl-arith.jl` | 1 | 0 |
-| swipl-devel `src/pl-gmp.c` | code | `18168e629eab` | `src/pl-gmp.jl` | 54 | 33 |
-| swipl-devel `src/pl-gmp.h` | code | `18168e629eab` | `src/pl-gmp.jl` | 4 | 2 |
+| swipl-devel `src/pl-gmp.c` | code | `18168e629eab` | `src/pl-gmp.jl` | 57 | 34 |
+| swipl-devel `src/pl-gmp.h` | code | `18168e629eab` | `src/pl-gmp.jl` | 5 | 3 |
 | swipl-devel `src/pl-gmp.h` | code | `18168e629eab` | `src/pl-incl.jl` | 4 | 0 |
 | swipl-devel `src/pl-gvar.c` | code | `18168e629eab` | `src/pl-gvar.jl` | 25 | 15 |
 | swipl-devel `src/pl-gvar.c` | code | `18168e629eab` | `src/pl-incl.jl` | 1 | 1 |
@@ -383,7 +383,7 @@ checkout is pulled.
 | swipl-devel `src/pl-dict.c` | `18168e629eab` | 49 | 57 | 37 | src/pl-dict.jl |
 | swipl-devel `src/pl-dict.h` | `18168e629eab` | 1 | 2 | 0 | src/pl-dict.jl |
 | swipl-devel `src/pl-dwim.c` | `18168e629eab` | 9 | 9 | 2 | src/pl-dwim.jl |
-| swipl-devel `src/pl-error.c` | `18168e629eab` | 33 | 39 | 25 | src/pl-error.jl, src/pl-string.jl |
+| swipl-devel `src/pl-error.c` | `18168e629eab` | 34 | 39 | 25 | src/pl-error.jl, src/pl-string.jl |
 | swipl-devel `src/pl-error.h` | `18168e629eab` | 0 | 0 | 0 | src/pl-error.jl |
 | swipl-devel `src/pl-event.c` | `18168e629eab` | 21 | 22 | 19 | src/pl-event.jl, src/pl-incl.jl |
 | swipl-devel `src/pl-event.h` | `18168e629eab` | 2 | 2 | 2 | src/pl-event.jl, src/pl-incl.jl |
@@ -395,7 +395,7 @@ checkout is pulled.
 | swipl-devel `src/pl-gc.c` | `18168e629eab` | 103 | 160 | 76 | src/pl-gc.jl, src/pl-gccompact.jl, src/pl-gcdriver.jl, src/pl-gcmark.jl, src/pl-gcsweep.jl, src/pl-gctrail.jl, src/pl-gcwalk.jl, src/pl-global.jl, src/pl-wam.jl |
 | swipl-devel `src/pl-gc.h` | `18168e629eab` | 1 | 2 | 1 | src/pl-alloc.jl, src/pl-gc.jl |
 | swipl-devel `src/pl-global.h` | `18168e629eab` | 0 | 0 | 0 | src/os/pl-file.jl, src/pl-global.jl, src/pl-incl.jl |
-| swipl-devel `src/pl-gmp.c` | `18168e629eab` | 54 | 78 | 32 | src/pl-arith.jl, src/pl-gmp.jl |
+| swipl-devel `src/pl-gmp.c` | `18168e629eab` | 56 | 78 | 33 | src/pl-arith.jl, src/pl-gmp.jl |
 | swipl-devel `src/pl-gmp.h` | `18168e629eab` | 6 | 8 | 1 | src/pl-gmp.jl, src/pl-incl.jl |
 | swipl-devel `src/pl-gvar.c` | `18168e629eab` | 23 | 23 | 15 | src/pl-gvar.jl, src/pl-incl.jl, src/pl-inline.jl |
 | swipl-devel `src/pl-hash.c` | `18168e629eab` | 1 | 3 | 1 | src/pl-hash.jl |
@@ -473,7 +473,7 @@ checkout is pulled.
 | swipl-devel `tests/db/test_db.pl` | `18168e629eab` | 2 | 10 | 0 | test/db/test_db.jl |
 | swipl-devel `tests/db/test_jit.pl` | `18168e629eab` | 16 | 21 | 0 | test/db/test_jit.jl |
 | swipl-devel `tests/rational/test_ieee754.pl` | `18168e629eab` | 0 | 15 | 0 | test/rational/test_ieee754.jl |
-| **total** | | **3840** | **5689** | **2386** | |
+| **total** | | **3843** | **5689** | **2387** | |
 <!-- END GENERATED coverage -->
 
 ### Not ported: unreachable upstream
