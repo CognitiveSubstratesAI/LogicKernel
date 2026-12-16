@@ -26,7 +26,7 @@
 #   * `isTextAtom(a)` in prolog_skip_level: no row builds a blob atom as the new level: a GAP.
 #   * `put_frame_message`'s `av == 0 && return false` (a term reference is never 0 unless the stack is out) and `rc &&` (the
 #     put_* calls cannot fail on a bare database): EQUIVALENT, declared below.
-TARGETS_A9 = ["test/core_lang/test_thr_a9_swipl.jl"]
+TARGETS_A9 = ["test/core_lang/test_thr_a9_swipl.jl", "test/core_lang/test_leftrows18.jl"]   # D-0238: leftrows18 also runs put_frame_port, put_frame_message, clear_skip
 # the port masks, portPrompt and prolog_skip_level/2 are also read by main's test_notrace_swipl.jl (nt01-nt33, portPrompt, the masks)
 TARGETS_NT = TARGETS_A9 + ["test/core_lang/test_notrace_swipl.jl"]
 TARGETS = TARGETS_NT                                         # the baseline job's list: the union of every mutant's targets
