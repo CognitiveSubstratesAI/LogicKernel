@@ -56,18 +56,6 @@ function PL_unify_choice(ld::PL_local_data{T}, t::term_t, ch::Int)::Bool where {
     return PL_unify_atom(ld, t, mk_sym(T, :none))
 end
 
-# PORT: pl-trace.c PL_put_choice
-# DIVERGES: `ch` is a choice-point INDEX (0 for none), its position `ld.choices[ch].base`; as `PL_put_frame`.
-"Make `t` hold choice point `ch`'s position, or `none` for no choice point (pl-trace.c): `callBreakHook`'s fourth argument."
-function PL_put_choice(ld::PL_local_data{T}, t::term_t, ch::Int)::Bool where {T}
-    if ch != 0
-        b = ld.choices[ch].base
-        @assert 0 <= b < ld.lTop                        # ch >= lBase && ch < lTop
-        return PL_put_intptr(ld, t, b)                  # (Word)ch - (Word)lBase
-    end
-    return PL_put_atom(ld, t, mk_sym(T, :none))
-end
-
 # PORT: pl-trace.c put_frame_goal
 # DIVERGES: on the cells. A frame's arguments all lie on the GLOBAL stack (a caller's fresh variable
 # is a global cell: `B_VOID`, `B_ARGFIRSTVAR`), below the compound laid here, so upstream's
@@ -617,6 +605,7 @@ end
 # `onStack(local, ch->frame)` is tested: a live frame record whose position lies below `lTop`.
 "Whether choice point `ch` names a live frame (pl-trace.c)."
 function valid_choice(ld::PL_local_data{T}, ch::Int)::Bool where {T}
+    1 <= ch <= ld.nchoices || return false         # a `ch` that names no record is false (upstream's `PL_get_choice` range-checks first)
     c = ld.choices[ch]
     0 <= Int(c.type) <= Int(CHP_DEBUG) || return false
     fr = c.frame
@@ -780,24 +769,6 @@ const SKIP_VERY_DEEP = typemax(UInt)
 # Not in pl-trace.c: pl-incl.h's SKIP_REDO_IN_SKIP.
 "The skip level of a redo inside a skip, `SKIP_VERY_DEEP-1` (pl-incl.h)."
 const SKIP_REDO_IN_SKIP = SKIP_VERY_DEEP - UInt(1)
-
-# PORT: pl-trace.c have_space_for_debugging
-# DIVERGES: the three stacks' use is `_used_stack` (bytes), the limit `8 * ld.stacks_limit` (the one limit over the three, as `considerGarbageCollect`).
-"Whether the stacks leave room to start the tracer: their use plus 100000 words is below the limit (pl-trace.c)."
-function have_space_for_debugging(ld::PL_local_data{T})::Bool where {T}
-    return _used_stack(ld, :local) + _used_stack(ld, :global) + _used_stack(ld, :trail) +
-           100000 * 8 < 8 * ld.stacks_limit
-end
-
-# PORT: pl-trace.c trace_if_space
-"Switch the tracer on when there is room for it (used to trace an uncaught overflow exception); true when it was switched on (pl-trace.c)."
-function trace_if_space(ld::PL_local_data{T})::Bool where {T}
-    if have_space_for_debugging(ld)
-        tracemode(ld, true, nothing)
-        return true
-    end
-    return false
-end
 
 # PORT: pl-trace.c enlargeMinFreeStacks
 # DIVERGES: the three sizes are in BYTES as upstream's arguments (`8*1024*sizeof(word)`), the records `gd.stacks_params[1|2|3]`
@@ -1069,141 +1040,6 @@ function set_max_len(i::Base.RefValue{Cint}, s::AbstractString)::Nothing
         i[] = len % Cint                                         # *i = (int)len
     end
     return nothing
-end
-
-# LEFTROWS18: the tracer's frame-message and skip helpers, over the pools.
-# Not in pl-trace.c: pl-trace.c's own `WFG_*` flags (pl-trace.c:63-64) and pl-incl.h's `PORT_MASK`.
-"The mask of the port bits of a flag word (pl-incl.h)."
-const PORT_MASK = 0x1ff
-"`writeFrameGoal`/`put_frame_port` flag: the frame is part of a backtrace (pl-trace.c:63)."
-const WFG_BACKTRACE = 0x04000
-"`writeFrameGoal`/`put_frame_port` flag: the frame has a choice point left (pl-trace.c:64)."
-const WFG_CHOICE = 0x08000
-
-# Not in pl-trace.c: pl-funct.ih's `FUNCTOR_redo1` etc. (generated from src/ATOMS).
-"The functor word of `redo/1` (pl-funct.ih)."
-const FUNCTOR_redo1 = builtin_functor("redo", 1)
-"The functor word of `cut_call/1` (pl-funct.ih)."
-const FUNCTOR_cut_call1 = builtin_functor("cut_call", 1)
-"The functor word of `cut_exit/1` (pl-funct.ih)."
-const FUNCTOR_cut_exit1 = builtin_functor("cut_exit", 1)
-"The functor word of `exception/1` (pl-funct.ih)."
-const FUNCTOR_exception1 = builtin_functor("exception", 1)
-"The functor word of `frame/4` (pl-funct.ih)."
-const FUNCTOR_frame4 = builtin_functor("frame", 4)
-
-# PORT: pl-trace.c valid_choice
-# DIVERGES: `ch` is the pool index of the choice point (as `PL_unify_choice` hands out its position). `(int)ch->type >= 0 &&
-# <= CHP_DEBUG` is the enum's range test (a record holds a `choice_type`, so it is always in range, kept as upstream writes it);
-# `onStack(local, ch->frame)` is "the frame index names a live frame record whose `base` lies below `lTop`", as `existingChoice`
-# (src/pl-wam.jl) tests it. A `ch` that names no live record is false (upstream's `PL_get_choice` range-checks the address first).
-"True if choice point `ch` has a type in range and a frame on the local stack (pl-trace.c)."
-function valid_choice(ld::PL_local_data{T}, ch::Int)::Bool where {T}
-    1 <= ch <= ld.nchoices || return false
-    c = ld.choices[ch]
-    if Int(c.type) >= 0 && Int(c.type) <= Int(CHP_DEBUG)
-        fr = c.frame
-        return 1 <= fr <= ld.nframes && 0 <= ld.frames[fr].base < ld.lTop   # onStack(local, ch->frame)
-    end
-    return false
-end
-
-# PORT: pl-trace.c clear_skip
-# DIVERGES: `frame` is the pool index of the frame. Its tracer callers (`tracePort`, `PL_set_trace_action`) have no code yet (DBG1).
-"End a skip: where `port` is none of call, cut or unify and the debugger skips at `frame`'s level, clear `FR_SKIPPED` and the skip level; returns `action` (pl-trace.c)."
-function clear_skip(ld::PL_local_data{T}, port::Int, frame::Int, action::Int)::Int where {T}
-    f = ld.frames[frame]
-    if (port & (CALL_PORT | CUT_PORT | UNIFY_PORT)) == 0 &&
-        ld.debugstatus_skiplevel == UInt(levelFrame(f))
-        f.flags &= ~FR_SKIPPED                          # clear(frame, FR_SKIPPED): skip finished
-        ld.debugstatus_skiplevel = SKIP_VERY_DEEP
-    end
-    return action
-end
-
-# PORT: pl-trace.c put_frame_port
-# DIVERGES: `frame` is a pool index; `PC` is a `Code` (or `nothing` for NULL, also a `Code` whose `pc` is 0): the code offset upstream
-# computes as `PC - frame->clause->value.clause->codes` is `PC.pc - 1` (a 0-based offset in the kernel's code words, as
-# `prolog_frame_attribute`'s `pc`). Upstream's SAVE_PTRS2/RESTORE_PTRS2 guard against a stack shift in `PL_unify_term`: the pools do not
-# move. The `default:` branch is `assert(0)` upstream (a release build returns false): false here. `PL_unify_term` of
-# `PL_FUNCTOR` + `PL_INTPTR` is `PL_unify_compound` + `PL_unify_arg` of a fresh integer reference. Its callers
-# (`put_frame_message`, `traceInterception`) are not run by the kernel (DBG1).
-"Put the name of port `flags & PORT_MASK` into `t`: an atom, `redo(PC)`, `cut_call(PC)`, `cut_exit(PC)` or `exception(Ball)` (pl-trace.c)."
-function put_frame_port(
-    ld::PL_local_data{T}, t::term_t, frame::Int, flags::Int, PC::Union{Nothing, Code{T}}
-)::Bool where {T}
-    portname = nothing
-    portfunc = UInt64(0)
-    port = flags & (PORT_MASK | WFG_BACKTRACE | WFG_CHOICE)
-
-    if port == NO_PORT
-        portname = :none
-    elseif port == CALL_PORT
-        portname = :call
-    elseif port == REDO_PORT
-        portfunc = FUNCTOR_redo1
-    elseif port == EXIT_PORT
-        portname = :exit
-    elseif port == FAIL_PORT
-        portname = :fail
-    elseif port == UNIFY_PORT
-        portname = :unify
-    elseif port == WFG_BACKTRACE
-        portname = :backtrace
-    elseif port == WFG_CHOICE
-        portname = :choice
-    elseif port == EXCEPTION_PORT
-        return PL_unify_compound(ld, t, FUNCTOR_exception1) &&
-               PL_unify_arg(ld, 1, t, ld.exception_pending)     # PL_TERM, LD->exception.pending
-    elseif port == CUT_CALL_PORT
-        portfunc = FUNCTOR_cut_call1
-    elseif port == CUT_EXIT_PORT
-        portfunc = FUNCTOR_cut_exit1
-    else
-        return false                                    # assert(0)
-    end
-
-    if portname !== nothing
-        return PL_put_atom(ld, t, mk_sym(T, portname))
-    end
-
-    f = ld.frames[frame]
-    pcn = 0
-    if PC !== nothing && PC.pc != 0 && ((f.predicate::Definition{T}).flags & P_FOREIGN) == 0 && f.clause !== nothing
-        pcn = PC.pc - 1                                 # PC - frame->clause->value.clause->codes
-    end
-    a = PL_new_term_ref(ld)
-    a == 0 && return false
-    PL_put_intptr(ld, a, pcn)
-    return PL_unify_compound(ld, t, portfunc) && PL_unify_arg(ld, 1, t, a)
-end
-
-# PORT: pl-trace.c put_frame_message
-# DIVERGES: `frame` and `bfr` are pool indexes (`bfr` 0 for NULL), `PC` as `put_frame_port`'s; no SAVE_PTRS3/RESTORE_PTRS3 (the pools
-# do not move). The fourth argument is `foreign` for a foreign predicate, the code offset `PC.pc - 1` where a clause runs, else `[]`.
-# Its callers (`writeFrameGoal`, `PL_get_trace_context`) have no code yet (DBG1; the latter needs `LD->trace.yield`).
-"Put `frame(Frame, Choice, Port, PC)` into `t`: the message the tracer sends to `message_hook` (pl-trace.c)."
-function put_frame_message(
-    ld::PL_local_data{T}, t::term_t, frame::Int, bfr::Int, PC::Union{Nothing, Code{T}}, flags::Int
-)::Bool where {T}
-    av = PL_new_term_refs(ld, 4)
-    av == 0 && return false
-
-    PL_put_frame(ld, av + 0, frame) || return false
-    PL_put_choice(ld, av + 1, bfr) || return false
-    put_frame_port(ld, av + 2, frame, flags, PC) || return false
-
-    f = ld.frames[frame]
-    rc = true
-    if ((f.predicate::Definition{T}).flags & P_FOREIGN) != 0
-        rc = PL_put_atom(ld, av + 3, mk_sym(T, :foreign))
-    elseif PC !== nothing && PC.pc != 0 && f.clause !== nothing
-        rc = PL_put_intptr(ld, av + 3, PC.pc - 1)       # PC - frame->clause->value.clause->codes
-    else
-        rc = PL_put_nil(ld, av + 3)
-    end
-
-    return rc && PL_cons_functor_v(ld, t, FUNCTOR_frame4, av)
 end
 
 # PORT: pl-trace.c initTracer
