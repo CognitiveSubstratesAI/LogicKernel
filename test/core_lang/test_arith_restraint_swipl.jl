@@ -187,7 +187,8 @@ t_o5i(R) :- y(Y), lim(infinite, error, V, a5(Y, V), R).
 """
 
 # the rows' names, in the order of the program
-_rs_names(prog::String=_RS_PROGRAM) = unique([String(m[1]) for m in eachmatch(r"^(t_\w+)\(R\) :-"m, prog)])
+_rs_names(prog::String=_RS_PROGRAM) =
+    unique([String(m[1]) for m in eachmatch(r"^(t_\w+)\(R\) :-"m, prog)])
 
 # the answer of the row `name`/1 (each row is deterministic): `enc` of R
 function _rs_row(gd, ld, name::String)::Vector{String}
@@ -234,7 +235,8 @@ const _RS_EXPECTED = Dict{String, Vector{String}}(
     # 1r3 is two limbs (16 bytes): 8 and 15 raise, 16 passes (the comparison is `>`)
     "t_e1" => [_rs_tw("q1r3")], "t_e2" => [_rs_ok("q1r3")], "t_e3" => [_rs_tw("q1r3")],
     # 2^64 is two limbs: 3 limbs = 24 bytes
-    "t_e4" => [_rs_tw("q18446744073709551616r3")], "t_e5" => [_rs_ok("q18446744073709551616r3")],
+    "t_e4" => [_rs_tw("q18446744073709551616r3")],
+    "t_e5" => [_rs_ok("q18446744073709551616r3")],
     # an integer result (the divisible branch of ar_rdiv_mpz) is no rational: nothing is checked
     "t_e6" => [_rs_ok("i2")],
     # the action float: the result is the float
@@ -267,10 +269,13 @@ const _RS_EXPECTED = Dict{String, Vector{String}}(
     "t_g15e" => [_rs_tw("q-2r3")], "t_g15f" => [_rs_tw("q-1r3")],  # 1r3 - 1, copysign(1r3, -1)
     # the guards: swipl raises nothing under limit 8
     "t_u1" => [_rs_ok("q1r3")], "t_u2" => [_rs_ok("q1r3")], "t_u3" => [_rs_ok("i1")],
-    "t_u4" => [_rs_ok("q1r3")], "t_u5" => [_rs_ok("q1r3")], "t_u6" => [_rs_ok("q1r3")], "t_u7" => [_rs_ok("q1r3")],
+    "t_u4" => [_rs_ok("q1r3")], "t_u5" => [_rs_ok("q1r3")], "t_u6" => [_rs_ok("q1r3")],
+    "t_u7" => [_rs_ok("q1r3")],
     "t_u8" => [_rs_ok("q1r3")], "t_u9" => [_rs_ok(_rs_f(_RS_THIRD))],
-    "t_u10" => [_rs_ok("i0")], "t_u11" => [_rs_ok("i0")], "t_u12" => [_rs_ok("i0")], "t_u13" => [_rs_ok("i1")],
-    "t_u14" => [_rs_ok("i0")], "t_u15" => [_rs_ok("q1r3")], "t_u16" => [_rs_ok("i1")], "t_u17" => [_rs_ok("i3")],
+    "t_u10" => [_rs_ok("i0")], "t_u11" => [_rs_ok("i0")], "t_u12" => [_rs_ok("i0")],
+    "t_u13" => [_rs_ok("i1")],
+    "t_u14" => [_rs_ok("i0")], "t_u15" => [_rs_ok("q1r3")], "t_u16" => [_rs_ok("i1")],
+    "t_u17" => [_rs_ok("i3")],
     "t_u18" => [_rs_ok("i-1")],
     "t_u19" => [_rs_ok("q6004799503160661r18014398509481984")],    # ar_rational has no check
     "t_u20" => [_rs_ok("q1r2")], "t_u21" => [_rs_ok("i1")],
@@ -283,13 +288,24 @@ const _RS_EXPECTED = Dict{String, Vector{String}}(
 
 # the optimise program's rows (swipl 10.1.20): the tripwire has FOUR arguments here (W, N, the context's predicate, M)
 _rs_tw4(n::String, pred::String) =
-    _rs_c("tripwire", _rs_a("max_rational_size"), n, _rs_c("/", _rs_a(pred), "i2"), _rs_a(_RS_MSG))
+    _rs_c(
+        "tripwire",
+        _rs_a("max_rational_size"),
+        n,
+        _rs_c("/", _rs_a(pred), "i2"),
+        _rs_a(_RS_MSG)
+    )
 const _RS_EXPECTED_O = Dict{String, Vector{String}}(
-    "t_o1e" => [_rs_tw4("q4r3", "a1")], "t_o1f" => [_rs_ok(_rs_f(1.3333333333333333))], "t_o1i" => [_rs_ok("q4r3")],
-    "t_o2e" => [_rs_tw4("q-2r3", "a2")], "t_o2f" => [_rs_ok(_rs_f(-0.6666666666666666))], "t_o2i" => [_rs_ok("q-2r3")],
-    "t_o3e" => [_rs_tw4("q4r3", "a3")], "t_o3f" => [_rs_ok(_rs_f(1.3333333333333333))], "t_o3i" => [_rs_ok("q4r3")],
-    "t_o4e" => [_rs_tw4("q-8r3", "a4")], "t_o4f" => [_rs_ok(_rs_f(-2.6666666666666665))], "t_o4i" => [_rs_ok("q-8r3")],
-    "t_o5e" => [_rs_tw4("q-14r3", "a5")], "t_o5f" => [_rs_ok(_rs_f(-4.666666666666667))], "t_o5i" => [_rs_ok("q-14r3")]
+    "t_o1e" => [_rs_tw4("q4r3", "a1")], "t_o1f" => [_rs_ok(_rs_f(1.3333333333333333))],
+    "t_o1i" => [_rs_ok("q4r3")],
+    "t_o2e" => [_rs_tw4("q-2r3", "a2")], "t_o2f" => [_rs_ok(_rs_f(-0.6666666666666666))],
+    "t_o2i" => [_rs_ok("q-2r3")],
+    "t_o3e" => [_rs_tw4("q4r3", "a3")], "t_o3f" => [_rs_ok(_rs_f(1.3333333333333333))],
+    "t_o3i" => [_rs_ok("q4r3")],
+    "t_o4e" => [_rs_tw4("q-8r3", "a4")], "t_o4f" => [_rs_ok(_rs_f(-2.6666666666666665))],
+    "t_o4i" => [_rs_ok("q-8r3")],
+    "t_o5e" => [_rs_tw4("q-14r3", "a5")], "t_o5f" => [_rs_ok(_rs_f(-4.666666666666667))],
+    "t_o5i" => [_rs_ok("q-14r3")]
 )
 
 @testset "AR1-D: max_rational_size and its action" begin

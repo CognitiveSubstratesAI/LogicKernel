@@ -4082,7 +4082,8 @@ function set_arith_flag(ld::PL_local_data{T}, val::term_t, key::T)::Bool where {
         v === nothing && return false
         v == typemax(UInt64) || throw(                      # DIVERGES (forced): see above
             NotPortedError{T}(
-                key, "LD->gmp.max_integer_size: a limit enforced in GMP's allocator", "AR1"
+                key, "LD->gmp.max_integer_size: a limit enforced in GMP's allocator",
+                "AR1"
             )
         )
         ld.gmp_max_integer_size = v
