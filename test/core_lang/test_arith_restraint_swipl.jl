@@ -1,7 +1,7 @@
 # ORIGINAL: AR1-D's gate — the arithmetic restraints max_rational_size and max_rational_size_action (pl-arith.c check_mpq 861-885, get_arith_flag 5076-5091, set_arith_flag 5183-5194; pl-error.c ERR_AR_TRIPWIRE 248-262; pl-fli.c PL_unify_uint64), pin 18168e62
 # test/core_lang/test_arith_restraint_swipl.jl — a program of rows `tN(R)` consulted by the kernel, each row running one arithmetic goal under a
 # limit and answering what it gave: `ok(Value)` or `tripwire(Which, Number, Msg)`.
-# THE EXPECTED VALUES ARE FROM A swipl RUN: every row (t_f*, t_e*, and the rows t_g*, t_u*, t_c*, t_o* added by AR1REM) was run in swipl 10.1.20
+# THE EXPECTED VALUES ARE FROM A swipl RUN: every row (t_f*, t_e*, and the rows t_g*, t_u*, t_c*, t_o* added by AR1REM, and t_r* by AR1LEFT) was run in swipl 10.1.20
 # (the pin's), the t_g/t_u/t_c/t_o rows twice with identical answers; there is no .out. `check_mpq` compares (limbs(num) + limbs(den)) * 8 with
 # the limit, the action `float` makes the result a float, `error` raises error(resource_error(tripwire(max_rational_size, Number)),
 # context(Pred, 'requires more than max_rational_size bytes')). The rows t_c1/t_c2 pin Pred for `X is E` called through call/1 (swipl:
@@ -149,6 +149,27 @@ t_u25(R) :- lim(8, error, X, X is 2 ^ -3, R).
 % AR1REM: the context predicate of the tripwire, through call/1 of `X is E`
 t_c1(R) :- y(Y), limc(8, _ is Y + Y, R).
 t_c2(R) :- limc(8, _ is 1 rdiv 3, R).
+
+% AR1LEFT: the reader's `ar_rdiv_mpz` (pl-read.c str_number, the `1r3` syntax) under the action float: the number READS as a float. With
+% the limit at or above the size, or unlimited, it reads as the rational; an integer quotient and a failed read are no rational.
+t_r1(R) :- lim(8, float, X, atom_number('1r3', X), R).
+t_r2(R) :- lim(8, float, X, term_to_atom(X, '1r3'), R).
+t_r3(R) :- lim(8, float, X, number_codes(X, "1r3"), R).
+t_r4(R) :- lim(8, float, X, atom_to_term('1r3', X, _), R).
+t_r5(R) :- lim(8, float, X, read_term_from_atom('1r3', X, []), R).
+t_r6(R) :- lim(infinite, float, X, atom_number('1r3', X), R).
+t_r7(R) :- lim(16, float, X, atom_number('1r3', X), R).
+t_r8(R) :- lim(8, float, X, atom_number('2r6', X), R).
+t_r9(R) :- lim(8, float, X, atom_number('4r2', X), R).
+t_r10(R) :- lim(8, float, X, atom_number('-1r3', X), R).
+t_r11(R) :- lim(8, float, X, atom_number('1/3', X), R).
+t_r12(R) :- lim(8, float, X, term_to_atom(X, '1r3+1r3'), R).
+t_r13(R) :- lim(8, float, X, atom_number('1r0', X), R).
+t_r14(R) :- lim(24, float, X, atom_number('18446744073709551616r3', X), R).
+t_r15(R) :- lim(16, float, X, atom_number('18446744073709551616r3', X), R).
+t_r16(R) :- lim(8, float, X, atom_number('3r1', X), R).
+t_r17(R) :- lim(8, float, X, atom_number('0r5', X), R).
+t_r18(R) :- lim(8, float, X, atom_number('12r8', X), R).
 """
 
 # AR1REM: the same goals as A_ADD_FC under `optimise` (`X is Y + 1, V = X`: the first variable of the result is a firstvar, so the clause
@@ -283,7 +304,22 @@ const _RS_EXPECTED = Dict{String, Vector{String}}(
     "t_u24" => [_rs_ok(_rs_f(0.125))], "t_u25" => [_rs_ok(_rs_f(0.125))],
     # the context predicate of a tripwire raised by `is/2` called through call/1: system:(is)/2
     "t_c1" => [_rs_c(":", _rs_a("system"), _rs_c("/", _rs_a("is"), "i2"))],
-    "t_c2" => [_rs_c(":", _rs_a("system"), _rs_c("/", _rs_a("is"), "i2"))]
+    "t_c2" => [_rs_c(":", _rs_a("system"), _rs_c("/", _rs_a("is"), "i2"))],
+    # AR1LEFT (swipl 10.1.20, two identical runs): the reader under (8, float) reads 1r3 as the float; the five readers share str_number
+    "t_r1" => [_rs_ok(_rs_f(_RS_THIRD))], "t_r2" => [_rs_ok(_rs_f(_RS_THIRD))],
+    "t_r3" => [_rs_ok(_rs_f(_RS_THIRD))], "t_r4" => [_rs_ok(_rs_f(_RS_THIRD))],
+    "t_r5" => [_rs_ok(_rs_f(_RS_THIRD))],
+    "t_r6" => [_rs_ok("q1r3")], "t_r7" => [_rs_ok("q1r3")],        # unlimited / limit 16: the rational (two limbs = 16 bytes passes)
+    "t_r8" => [_rs_ok(_rs_f(_RS_THIRD))],                          # 2r6 canonicalises to 1r3 first
+    "t_r9" => [_rs_ok("i2")],                                      # 4r2: the divisible branch, an integer
+    "t_r10" => [_rs_ok(_rs_f(-_RS_THIRD))],
+    "t_r11" => [_rs_a("failed")],                                  # 1/3 is no number syntax (atom_number fails)
+    "t_r12" => [_rs_ok(_rs_c("+", _rs_f(_RS_THIRD), _rs_f(_RS_THIRD)))],
+    "t_r13" => [_rs_a("failed")],                                  # the denominator 0 is a syntax error: atom_number fails
+    "t_r14" => [_rs_ok("q18446744073709551616r3")],                # 3 limbs = 24 bytes passes a limit of 24
+    "t_r15" => [_rs_ok(_rs_f(18446744073709551616 / 3))],         # ... and not a limit of 16
+    "t_r16" => [_rs_ok("i3")], "t_r17" => [_rs_ok("i0")],
+    "t_r18" => [_rs_ok(_rs_f(1.5))]                                # 12r8 = 3r2, two limbs: a float
 )
 
 # the optimise program's rows (swipl 10.1.20): the tripwire has FOUR arguments here (W, N, the context's predicate, M)
