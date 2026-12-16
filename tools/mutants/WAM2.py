@@ -49,7 +49,7 @@ IN_HOOK = "        if !ld.exception_in_hook\n            ld.exception_in_hook = 
 FRAME = "            PL_put_frame(ld, av + 2, fr)\n"
 RC_INIT = "            rc = false\n            if catchfr_ref == 0\n"
 ARM_FIRST = "            elseif catchfr_ref != 0\n                PL_put_frame(ld, av + 3, parentFrame(ld, catchfr_ref))\n                ld.exception_fr_rewritten = catchfr_ref\n"   # unchanged text, still one match
-SKIP = "                    wstate = wakeup_state(\n                        wstate.fid, wstate.outofstack, wstate.flags | WAKEUP_STATE_SKIP_EXCEPTION\n                    )\n"
+SKIP = "                    wstate = wakeup_state(\n                        wstate.fid, wstate.outofstack,\n                        wstate.flags | WAKEUP_STATE_SKIP_EXCEPTION\n                    )\n"
 DONE = "            restoreWakeup(ld, wstate)                   # done:\n            ld.exception_in_hook = false\n\n            return rc\n"
 CAUGHT_END = "    if qf != 0 && (ld.queries[qf].flags & (PL_Q_CATCH_EXCEPTION | PL_Q_PASS_EXCEPTION)) != 0\n        return -1\n    end\n    return 0\n"
 SETQ = "        old = q.data[offset + 1]                        # void *old = qid->data[offset]\n        q.data[offset + 1] = data                       # qid->data[offset] = data\n        return old\n"
