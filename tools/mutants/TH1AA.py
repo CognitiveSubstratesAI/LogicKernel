@@ -22,6 +22,12 @@ V = "src/pl-proc.jl"
 # body (pl-proc.c:3797-3828) since THR-TL1, which has none of that text. Their successors, on the O_ENGINES body, are the rows below
 # (THR-TL1c: the list stays here, with its TARGETS, as tools/test_mutate_ci.py refuses a list with no mutant); the rest of THR-TL1's
 # mutants (the per-thread table, the call path, `$local_definitions/2`) are tools/mutants/TL1.py.
+# M2 (STALL-1, run 49703741618: NO VERDICT, the job ran into its 45-minute cap): the row as first written dropped P_THREAD_LOCAL and kept
+# `def.codes = def.code_data.thread_local`. A call of such a predicate runs the `S_THREAD_LOCAL` label (src/pl-wam.jl), whose
+# `getLocalProcDefinition` answers `def` itself when the flag is off, so `PCc = DEF.codes` is the same supervisor again: the label jumps to itself and
+# no target ever ends (read, not run). Every target declares a thread-local predicate and calls it, so each one ran to its own 1500 s cut and the
+# four together passed the cap. The row now also installs the dynamic supervisor (the same word E5 uses): the calls end, the predicate lacks the flag,
+# and tl02 (the `thread_local` property), the white-box testset, rd7 and the redefine row see the wrong answer.
 MUTANTS = [
     dict(id="TH1AA-E1 setThreadLocalDefinition! takes a predicate WITH clauses (aimed by tl13 tl14 tl15, t02 t03 t09, the white-box wb_s refusal)",
          file=V, targets=TARGETS,
@@ -55,10 +61,10 @@ MUTANTS = [
          file=V, targets=TARGETS,
          old="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL\n",
          new="        def.flags |= P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL\n"),
-    dict(id="TH1AA-M2 thread_local does not set P_THREAD_LOCAL (KILL tl02, the white-box testset, test_pr1 rd7, test_load's redefine row)",
+    dict(id="TH1AA-M2 thread_local does not set P_THREAD_LOCAL, and the codes are the dynamic supervisor (KILL tl02, the white-box testset, test_pr1 rd7, test_load's redefine row)",
          file=V, targets=TARGETS,
-         old="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL\n",
-         new="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE\n"),
+         old="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL\n        def.codes = def.code_data.thread_local         # def->codes = SUPERVISOR(thread_local)\n",
+         new="        def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE\n        def.codes = def.code_data.dynamic              # (STALL-1: the dynamic supervisor, see the note above MUTANTS)\n"),
     dict(id="TH1AA-M10 setThreadLocalDefinition! answers false (KILL tl01 and every row that declares a thread-local predicate, nth t01)",
          file=V, targets=TARGETS,
          old="        def.codes = def.code_data.thread_local         # def->codes = SUPERVISOR(thread_local)\n        return true\n",

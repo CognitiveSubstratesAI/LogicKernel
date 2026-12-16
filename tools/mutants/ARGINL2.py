@@ -36,6 +36,12 @@ TDC = [
 TDET = ["test/core_lang/test_det_swipl.jl"]
 RUN = TS + TR
 COMP = TS + TB + TR
+COMP_TB = TB + TS + TR   # the code cells first: ARGINL-C3 (STALL-1)
+# ARGINL-C3 (STALL-1, run 49705430154: NO VERDICT, the job ran into its 45-minute cap): a run of the clauses with the result variable not marked seen
+# ended in no target within the 1500 s cut (the stalled spot was not shown by the log); mutate_drive's `run_targets` stops only at a target that DECIDES, so
+# the 4 cuts added to 6000 s. test_body_code_swipl.jl only compiles and compares the code of the cells with swipl's (no clause is run; its goals are
+# `bg0`-`bg5`, never arg/3), so it cannot stall, and ab1 and ab8 differ at once (`B_ARG_CF` then a first-variable instruction for the result instead of
+# the seen-variable one): C3 lists it FIRST. Twin C4 was caught by test_arg_body_swipl.jl in 219 s, and keeps its order.
 DEC = TS + TB + TDC
 GC = TS + TDET
 TARGETS = TS + TB + TR + TDC + TDET   # the baseline's (mutate_ci.py plan reads TARGETS)
@@ -50,7 +56,7 @@ MUTANTS = [
     dict(id="ARGINL-C2 compileBodyArg3 emits B_ARG_CF for a variable index (KILL bc ab2, g_vf1, g_vfenum)", file=C, targets=COMP,
          old="Output_3!(ci, B_ARG_VF, VAROFFSET(v1), VAROFFSET(v2), VAROFFSET(v3))",
          new="Output_3!(ci, B_ARG_CF, VAROFFSET(v1), VAROFFSET(v2), VAROFFSET(v3))"),
-    dict(id="ARGINL-C3 the constant-index form does not mark the third variable seen: the next goal's use is a first occurrence (KILL bc ab1, ab8)", file=C, targets=COMP,
+    dict(id="ARGINL-C3 the constant-index form does not mark the third variable seen: the next goal's use is a first occurrence (KILL bc ab1, ab8)", file=C, targets=COMP_TB,
          old="                isFirstVarSet!(ci.used_var, v3)\n                Output_3!(ci, B_ARG_CF,",
          new="                Output_3!(ci, B_ARG_CF,"),
     dict(id="ARGINL-C4 the variable-index form does not mark the third variable seen (KILL bc ab2)", file=C, targets=COMP,
