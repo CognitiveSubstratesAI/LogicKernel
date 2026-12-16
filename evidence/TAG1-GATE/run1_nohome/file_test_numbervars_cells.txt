@@ -1,0 +1,6 @@
+file: FAIL(rc=1) in 63s — warm: test_numbervars_cells.jl                                                             |    3     24     2
+1 file run(s): pass 3, fail 0, error 24, total 27
+failing: none recognised — last lines of the log:
+  LoadError: Some tests did not pass: 3 passed, 0 failed, 24 errored, 0 broken.
+  in expression starting at /home/shivaji1012/code/lk-lane-tag1ar1/.warm/snippet_23.jl:1
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_numbervars_cells.log

@@ -1,0 +1,6 @@
+file: FAIL(rc=1) in 58s — warm: test_arith_preds_swipl.jl                                                                               
+1 file run(s): pass 822, fail 0, error 3, total 825
+failing: none recognised — last lines of the log:
+  LoadError: Some tests did not pass: 822 passed, 0 failed, 3 errored, 0 broken.
+  in expression starting at /home/shivaji1012/code/lk-lane-tag1ar1/.warm/snippet_19.jl:1
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_arith_preds_swipl.log

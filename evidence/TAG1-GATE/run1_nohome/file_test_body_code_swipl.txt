@@ -1,0 +1,6 @@
+file: FAIL(rc=1) in 5276s — warm: test_body_code_swipl.jl            |     3      3  87m51.6s
+1 file run(s): pass 0, fail 0, error 3, total 3
+failing: none recognised — last lines of the log:
+  LoadError: Some tests did not pass: 0 passed, 0 failed, 3 errored, 0 broken.
+  in expression starting at /home/shivaji1012/code/lk-lane-tag1ar1/.warm/snippet_14.jl:1
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_body_code_swipl.log

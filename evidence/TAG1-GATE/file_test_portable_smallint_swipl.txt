@@ -1,0 +1,6 @@
+file: FAIL(rc=1) in 51s — warm: test_portable_smallint_swipl.jl                                            |  141     6    147  47.5s
+1 file run(s): pass 141, fail 6, error 0, total 147
+failing: none recognised — last lines of the log:
+  LoadError: Some tests did not pass: 141 passed, 6 failed, 0 errored, 0 broken.
+  in expression starting at /home/shivaji1012/code/lk-lane-tag1ar1/.warm/snippet_35.jl:1
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_portable_smallint_swipl.log

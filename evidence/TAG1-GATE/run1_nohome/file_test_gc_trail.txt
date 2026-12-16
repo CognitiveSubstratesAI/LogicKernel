@@ -1,0 +1,6 @@
+file: FAIL(rc=1) in 49s — warm: test_gc_trail.jl                                                                       |    3     33    
+1 file run(s): pass 3, fail 0, error 33, total 36
+failing: none recognised — last lines of the log:
+  LoadError: Some tests did not pass: 3 passed, 0 failed, 33 errored, 0 broken.
+  in expression starting at /home/shivaji1012/code/lk-lane-tag1ar1/.warm/snippet_20.jl:1
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_gc_trail.log

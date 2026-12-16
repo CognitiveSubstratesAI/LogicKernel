@@ -1,0 +1,6 @@
+file: FAIL(rc=1) in 2164s — warm: test_trie_swipl.jl                                                                                      
+1 file run(s): pass 333, fail 0, error 66, total 399
+failing: none recognised — last lines of the log:
+  LoadError: Some tests did not pass: 333 passed, 0 failed, 66 errored, 0 broken.
+  in expression starting at /home/shivaji1012/code/lk-lane-tag1ar1/.warm/snippet_26.jl:1
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_trie_swipl.log

@@ -1,0 +1,3 @@
+file: PASS in 19s — warm: test_functor_table.jl | 15370  15370  16.2s
+1 file run(s): pass 15370, fail 0, error 0, total 15370
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_functor_table.log

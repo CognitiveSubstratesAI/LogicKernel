@@ -1,0 +1,6 @@
+file: FAIL(rc=1) in 72s — warm: test_read_dict_swipl.jl                                                     |  135     3     21    159  
+1 file run(s): pass 135, fail 3, error 21, total 159
+failing: none recognised — last lines of the log:
+  LoadError: Some tests did not pass: 135 passed, 3 failed, 21 errored, 0 broken.
+  in expression starting at /home/shivaji1012/code/lk-lane-tag1ar1/.warm/snippet_24.jl:1
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_read_dict_swipl.log

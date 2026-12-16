@@ -1,0 +1,6 @@
+file: FAIL(rc=1) in 23s — warm: test_functor_table.jl                                                             | 1426      1   1427  
+1 file run(s): pass 1426, fail 0, error 1, total 1427
+failing: none recognised — last lines of the log:
+  LoadError: Some tests did not pass: 1426 passed, 0 failed, 1 errored, 0 broken.
+  in expression starting at /home/shivaji1012/code/lk-lane-tag1ar1/.warm/snippet_30.jl:1
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_functor_table.log

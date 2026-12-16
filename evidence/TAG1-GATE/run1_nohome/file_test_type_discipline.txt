@@ -1,0 +1,6 @@
+file: FAIL(rc=1) in 1785s — warm: test_type_discipline.jl                                                               |   26      2     
+1 file run(s): pass 26, fail 0, error 2, total 28
+failing: none recognised — last lines of the log:
+  LoadError: Some tests did not pass: 26 passed, 0 failed, 2 errored, 0 broken.
+  in expression starting at /home/shivaji1012/code/lk-lane-tag1ar1/.warm/snippet_31.jl:1
+log: /home/shivaji1012/code/lk-lane-tag1ar1/.warm/summary_file_test_type_discipline.log
