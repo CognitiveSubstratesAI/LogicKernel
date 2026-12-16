@@ -567,7 +567,17 @@ end
         @info "D2 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
         f, names = _rc_file()
-        @test _rc_swipl_lines(f, names) == _RC_PINNED
+        live = _rc_swipl_lines(f, names)
+        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): r17 records under the key 2^55 and r19 under -2^55-1. The branch
+        # expects af9e2e7e's tagged range (+-2^55): both pins are `err(type_error(key, K))`; swipl 10.1.20 (+-2^56) takes both keys and
+        # answers `true`, as r18 (the key -2^55) does (derived from r18, the failing line is elided in the TAG1-GATE log: confirm at the
+        # gate). The two rows are left out of both sides while the live range is not the branch's; every other row is compared.
+        if lk_range_edge_skip(@__FILE__, "r17 and r19: record keys 2^55 and -2^55-1")
+            @test lk_range_edge_drop_rows(live, ("t_r17", "t_r19")) ==
+                  lk_range_edge_drop_rows(_RC_PINNED, ("t_r17", "t_r19"))
+        else
+            @test live == _RC_PINNED
+        end
     end
 end
 

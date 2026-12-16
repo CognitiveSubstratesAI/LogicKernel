@@ -286,6 +286,17 @@ end
         @info "FL1b LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
         f, names = _fg_file()
-        @test _fg_swipl_lines(f, names) == _FG_PINNED
+        live = _fg_swipl_lines(f, names)
+        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): fg29 sets a flag to 2^55 (36028797018963968) and fg31 to -2^55-1
+        # (-36028797018963969). The branch expects af9e2e7e's tagged range (+-2^55): both pins are
+        # raised(representation_error(int64_t)); swipl 10.1.20 (+-2^56) stores both and the row's answer is an unbound R
+        # (`V0`, measured in the TAG1-GATE log). The two rows are left out of both sides while the live range is not the branch's;
+        # every other row is compared.
+        if lk_range_edge_skip(@__FILE__, "fg29 and fg31: flag values 2^55 and -2^55-1")
+            @test lk_range_edge_drop_rows(live, ("t_fg29", "t_fg31")) ==
+                  lk_range_edge_drop_rows(_FG_PINNED, ("t_fg29", "t_fg31"))
+        else
+            @test live == _FG_PINNED
+        end
     end
 end

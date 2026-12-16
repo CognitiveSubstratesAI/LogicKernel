@@ -82,10 +82,23 @@ _nv_clauses() = Tuple{_R, Union{Nothing, _R}}[
     )
 ]
 
+# TAG1G: the lines of `lines` without the lines of the k-th goal (each goal's answers end with an "end" line).
+function _nv_drop_goal(lines::Vector{String}, k::Int)::Vector{String}
+    out = String[]
+    g = 1
+    for l in lines
+        g == k || push!(out, l)
+        l == "end" && (g += 1)
+    end
+    return out
+end
+
 @testset "numbervars/3,4 on cells, as swipl" begin
     db = _rdb(_nv_clauses())
     A, B, C, E, X = _rv(50), _rv(51), _rv(52), _rv(53), _rv(54)
     st = _rf("singletons", _rs("true"))
+    # the second variable overflows the tagged range of af9e2e7e (it is numbered 2^55)
+    edge_goal = _rf("nv", _rf("f", A, B), _ki(36028797018963967), E)
     goals = _R[
         _rf("nv", _rf("f", A, B, A), _ki(0), E), _rf("nv", _rf("f", A, B), _ki(23), E),
         _rf("nv", _rf("g", A, _rf("h", B, A), _rlist(C, B)), _ki(0), E),
@@ -97,7 +110,7 @@ _nv_clauses() = Tuple{_R, Union{Nothing, _R}}[
         _rf("nv", _rf("f", A), _rs("a"), E), _rf("nv", _rf("f", A), _rg(1.0), E),
         _rf("nv", _rf("f", A), B, E),
         _rf("nv", _rf("f", A), _ki(4611686018427387904), E),           # past the tagged range
-        _rf("nv", _rf("f", A, B), _ki(36028797018963967), E),          # the second overflows
+        edge_goal,
         _rf("nv4", _rf("f", A, B, A), _ki(0), E, _rlist(st)),
         _rf("nv4", _rf("f", _rf("\$VAR", B), B, A), _ki(0), E, _rlist(st)),
         _rf("nv4", _rf("f", _rf("\$VAR", B), A), _ki(0), E, _rlist(st)),
@@ -126,11 +139,22 @@ _nv_clauses() = Tuple{_R, Union{Nothing, _R}}[
     @test "cyc(1,'\$VAR'(0)) det" in ours
     if _R_SWIPL
         theirs = _rswipl(_nv_clauses(), goals)
-        @test ours == theirs
-        if ours != theirs
-            for i in eachindex(ours)
-                if i > length(theirs) || ours[i] != theirs[i]
-                    @info "first difference" i ours[i] get(theirs, i, "—")
+        # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): numbervars(f(A,B), 36028797018963967, E) numbers B 2^55,
+        # past the branch's tagged range (+-2^55, af9e2e7e): ours answers `exception(representation_error(tagged_integer)) det`;
+        # swipl 10.1.20 (+-2^56) answers
+        # `nv(f('$VAR'(36028797018963967),'$VAR'(36028797018963968)),36028797018963967,36028797018963969) det`.
+        # While the live range is not the branch's that ONE goal is left out of both line lists; every other goal is compared.
+        ours_c, theirs_c = ours, theirs
+        if lk_range_edge_skip(@__FILE__, "numbervars(f(A,B), 2^55-1, E): B gets 2^55")
+            ek = findfirst(g -> g === edge_goal, goals)
+            ek === nothing && error("the range-edge goal is not in the goal list")
+            ours_c, theirs_c = _nv_drop_goal(ours, ek), _nv_drop_goal(theirs, ek)
+        end
+        @test ours_c == theirs_c
+        if ours_c != theirs_c
+            for i in eachindex(ours_c)
+                if i > length(theirs_c) || ours_c[i] != theirs_c[i]
+                    @info "first difference" i ours_c[i] get(theirs_c, i, "—")
                     break
                 end
             end

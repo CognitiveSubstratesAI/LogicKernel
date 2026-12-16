@@ -1163,6 +1163,14 @@ const _BC_ARITH_O = [
         @test length(theirs) == length(_BC_ARITH_O)
         for k in eachindex(_BC_ARITH_O)
             k <= length(theirs) || break
+            # TAG1G (audit D-1501 item 2; guard comes out in the pin-move step): a row whose code holds an integer between the two
+            # tagged ranges. The branch (+-2^55, af9e2e7e) emits a_mpz(i:N) for 2^55 .. 2^56-1 and -2^56 .. -2^55-1 (the rows below
+            # say "is a_mpz"); swipl 10.1.20 (+-2^56) emits the tagged operand a_integer(i:N) there (TAG1-GATE: a_mpz(i:36028797018963968)
+            # ours against swipl's a_integer(...)). Such a row is skipped, the others are compared.
+            lk_range_edge_skip(
+                @__FILE__, "-O arithmetic row: $(_BC_ARITH_O[k][1])";
+                edge=lk_range_edge_in_band(ours[k]) || lk_range_edge_in_band(theirs[k])
+            ) && continue
             ours[k] == theirs[k] || println(stderr, "  -O ", _BC_ARITH_O[k][1],
                 "\n    ours  ", ours[k], "\n    swipl ", theirs[k])
             @test ours[k] == theirs[k]
@@ -1469,6 +1477,11 @@ const _BC_IS_REFUSED = ()
         for (k, (shape, h, b, instr)) in enumerate(_BC_IS_CELLS)
             k <= length(theirs) || break
             if ours[k] !== nothing                                  # compiled: swipl's own code
+                # TAG1G: as the -O rows above, a cell whose code holds an integer between the two tagged ranges is skipped
+                lk_range_edge_skip(
+                    @__FILE__, "is/2 cell row: $shape";
+                    edge=lk_range_edge_in_band(ours[k]) || lk_range_edge_in_band(theirs[k])
+                ) && continue
                 ours[k] == theirs[k] ||
                     println(stderr, "  ", shape, "\n    ours  ", ours[k],
                         "\n    swipl ", theirs[k])
