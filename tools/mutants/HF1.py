@@ -46,7 +46,7 @@ TBALL = TH + ["test/core_lang/test_catch_swipl.jl", "test/foreign/test_exception
 TD = "test/core_lang/test_debug_flag_swipl.jl"
 TS = "test/core_lang/test_set_flag_swipl.jl"
 TP = "test/core_lang/test_prolog_flag_swipl.jl"
-TF = [TD, TS, TP]
+TF = [TD, TS, TP, "test/core_lang/test_leftrows18.jl"]   # D-0238: leftrows18 also runs clear_skip (the F1C-C rows on pl-trace.jl)
 TARGETS = TH + TF                                   # the baseline's targets (mutate_ci.py plan reads TARGETS): each step's own baseline, joined
 # each mutant's own targets are in TARGETS: the baseline runs them unmutated (mutate_ci.py plan refuses the list else)
 TARGETS = TARGETS + [
@@ -284,8 +284,8 @@ MUTANTS = [
          old="                ld,\n                :trace_mode,\n",
          new="                ld,\n                :debug_mode,\n"),
     dict(id="F1C-C4 tracemode on does not reset a lowered skip level (KILL white-box: skiplevel 0, tracemode(true) again)", file=TR, targets=TF,
-         old="        ld.debugstatus_skiplevel = SKIP_VERY_DEEP\n    end\n",
-         new="        nothing\n    end\n"),
+         old="# make sure trace works inside skip\n        ld.debugstatus_skiplevel = SKIP_VERY_DEEP\n    end\n",
+         new="# make sure trace works inside skip\n        nothing\n    end\n"),
     dict(id="F1C-C5 tracemode writes the new mode to old (KILL white-box: the first tracemode(true, Ref(true)) answers false)", file=TR, targets=TF,
          old="old === nothing || (old[] = ld.debugstatus_tracing)\n",
          new="old === nothing || (old[] = doit)\n"),

@@ -20,7 +20,7 @@
 #   * a text atom against a BLOB named `type`/`parent`/... in `prolog_choice_attribute` (`isTextAtom`): no row builds a blob key: a GAP.
 #   * `choice_type_atom`'s `(def.flags & P_FOREIGN) != 0`: no user predicate's code holds an `I_FREDO`, so the word test alone decides.
 #   * `have_space_for_debugging`'s trail term: no row puts entries on the trail (a GAP).
-TARGETS = ["test/core_lang/test_thr_a7_class_a_swipl.jl"]
+TARGETS = ["test/core_lang/test_thr_a7_class_a_swipl.jl", "test/core_lang/test_leftrows18.jl"]   # D-0238: leftrows18 also runs PL_put_choice, valid_choice, the tracer helpers
 TR = "src/pl-trace.jl"
 TH = "src/pl-thread.jl"
 MUTANTS = [
