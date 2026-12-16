@@ -171,8 +171,12 @@ MUTANTS = [
     # ---- the stubs' check removed
     dict(id="ENG3-3 PL_new_term_ref_api makes no check (KILL test_query.jl: @test_throws _Q_NO_ENV_REF, two testsets)",
          file=F, targets=TAPI,
-         old='''    _check_foreign_environment(ld, "PL_new_term_ref")''',
-         new='''    nothing'''),
+         old='''    _check_foreign_environment(ld, "PL_new_term_ref")
+
+    return PL_new_term_ref(ld)''',
+         new='''    nothing
+
+    return PL_new_term_ref(ld)'''),
     dict(id="ENG3-4 PL_new_term_refs_api makes no check (KILL test_query.jl: @test_throws _Q_NO_ENV_REFS)",
          file=F, targets=TAPI,
          old='''    _check_foreign_environment(ld, "PL_new_term_refs")''',
@@ -180,8 +184,12 @@ MUTANTS = [
     # ---- the stubs' texts (pl-fli.c:538, 547)
     dict(id="ENG3-5 PL_new_term_ref_api reports PL_new_term_refs's text (KILL test_query.jl: _Q_NO_ENV_REF's message)",
          file=F, targets=TAPI,
-         old='''    _check_foreign_environment(ld, "PL_new_term_ref")''',
-         new='''    _check_foreign_environment(ld, "PL_new_term_refs")'''),
+         old='''    _check_foreign_environment(ld, "PL_new_term_ref")
+
+    return PL_new_term_ref(ld)''',
+         new='''    _check_foreign_environment(ld, "PL_new_term_refs")
+
+    return PL_new_term_ref(ld)'''),
     dict(id="ENG3-6 the check's text without its suffix (KILL test_query.jl: _Q_NO_ENV_REF, _Q_NO_ENV_REFS)",
          file=F, targets=TAPI,
          old='''        error(what * "(): No foreign environment")''',

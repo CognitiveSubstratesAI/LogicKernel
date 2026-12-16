@@ -286,6 +286,6 @@ MUTANTS = [
          old='''    return stream_ref(Int(v[1]), Int(v[2]))''',
          new='''    return stream_ref(0, Int(v[2]))'''),
     dict(id="S1-65 a file name is not given to the stream", file=F, targets=T,
-         old='''    setFileNameStream(gd, s, mk_sym(T, Symbol(path)))''',
-         new='''    nothing'''),
+         old='''    setFileNameStream_unlocked(gd, s, mk_sym(T, Symbol(path)))   # (no lock held by the caller either)\n''',
+         new='''    nothing\n'''),
 ]
