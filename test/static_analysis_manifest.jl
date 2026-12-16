@@ -1298,6 +1298,9 @@ function _manifest_index(T)
         (LK.init_term_stack, Tuple{LK.read_data{T}}, false),
         (LK.free_read_data, Tuple{LK.read_data{T}}, false),         # READ1
         (LK.discard_pframe, Tuple{LK.pframe{T}}, false),            # READ1
+        (LK.S__wait, Tuple{LD, LK.IOSTREAM, Int, Int}, false),      # GAPB
+        (LK.S__wait, Tuple{LD, LK.IOSTREAM, Int, Int, typeof(LK.S__poll)}, false),   # GAPB
+        (LK.S__poll, Tuple{Int, Int, Int}, false),                  # GAPB
         (LK.alloc_term, Tuple{LK.read_data{T}}, false),
         (LK.term_av, Tuple{Int64, LK.read_data{T}}, true),
         (LK.truncate_term_stack, Tuple{Int64, LK.read_data{T}}, true),

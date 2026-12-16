@@ -18,7 +18,7 @@
 # DIVERGES, the representation: a C pointer into a buffer is an INDEX into the stream's byte vector
 # `mem` (`buffer == 0` for upstream's NULL buffer); the function table is `functions`, an enum over
 # the three function sets, and `handle` their record, where upstream holds function pointers and a
-# `void *`. NOT PORTED: locks and threads, timeouts, `tee`, filter streams (`upstream`,
+# `void *`. NOT PORTED: locks and threads, timeouts (but for `S__wait`, below, which nothing calls), `tee`, filter streams (`upstream`,
 # `downstream`), locales, ENC_ANSI, ENC_UTF16* and ENC_WCHAR (refused where a stream would use
 # them), the pending exception (`Sset_exception`), close hooks (pl-file.c's `freeStream`, the one
 # hook upstream registers, is called by the kernel's closers instead: src/os/pl-file.jl), `Sfprintf`
@@ -506,8 +506,74 @@ function S__flushbufc(c::Int, s::IOSTREAM)::Int
     return c
 end
 
+# ── timeouts: waiting for a descriptor (pl-stream.c:441-517, `#ifdef HAVE_SELECT`) ──────────────
+
+# PORT: SWI-Stream.h EPLEXCEPTION
+"`errno` value that says a Prolog exception is pending (SWI-Stream.h)."
+const EPLEXCEPTION = 1001
+
+# PORT: pl-stream.c INVALID_SOCKET
+"The descriptor of a stream that has none (pl-stream.c, `#ifndef __WINDOWS__`)."
+const INVALID_SOCKET = -1
+
+# ORIGINAL: `POLLIN` and `POLLOUT` of <poll.h> (Linux values: the kernel runs on Linux, as `EPERM` of src/pl-error.jl assumes), and `struct pollfd`
+# of the same header, the argument of `poll(2)` that `S__wait` builds.
+const POLLIN = 1
+const POLLOUT = 4
+struct pollfd
+    fd::Cint
+    events::Cshort
+    revents::Cshort
+end
+
+# ORIGINAL: the call `rc = poll(fds, 1, s->timeout)` of `S__wait` (pl-stream.c:483-486), with the `errno` it leaves, as the pair `(rc, errno)`
+# (`errno` is read at once, 0 when `rc >= 0`): the one place where the C library is called, so a test can stand in for it.
+"`poll(2)` on one descriptor `fd` for `events`, waiting `timeout` ms: `(rc, errno)`."
+function S__poll(fd::Int, events::Int, timeout::Int)::Tuple{Int, Int}
+    fds = Ref(pollfd(Cint(fd), Cshort(events), Cshort(0)))
+    rc = ccall(:poll, Cint, (Ref{pollfd}, Culong, Cint), fds, 1, Cint(timeout))
+    return rc < 0 ? (Int(rc), Int(Base.Libc.errno())) : (Int(rc), 0)
+end
+
+# PORT: pl-stream.c S__wait
+# (static int S__wait(IOSTREAM *s), pl-stream.c:460-515 at the pin, the `HAVE_POLL` form: cmake/Config.cmake:168 has poll on every Unix)
+# DIVERGES: the stream layer has neither a `timeout` field nor a descriptor (`Sset_timeout` and `Sfileno` are the stream layer's own step; src/os/pl-file.jl
+# `_std_fileno`), so `Swinsock(s)` and `s->timeout` are the arguments `fd` and `timeout` (ms); `ld` is `GET_LD`, for `PL_handle_signals`; the C
+# library's `poll` is the last argument (`S__poll`), a stand-in for a test. `errno` is the stream's `io_errno` (set where upstream sets `errno`
+# and a caller then reads it). The pending exception (`Sset_exception(s, PL_exception(0))`) is not copied into the stream: the stream has no field for it
+# and the exception stays in `ld`, where the kernel's callers read it; `-1` with `EPLEXCEPTION` as upstream. Nothing calls it yet: `S__flushbuf` and
+# `S__fillbuf` call it only when `s->timeout >= 0` (pl-stream.c:595-600, :664-670), and no stream here has a timeout.
+"Wait until the descriptor `fd` of `s` is ready for the stream's direction or `timeout` ms are over: 0 when it is, -1 on a timeout or an error (pl-stream.c)."
+function S__wait(
+    ld::AbstractLocalData, s::IOSTREAM, fd::Int, timeout::Int, poll=S__poll
+)::Int
+    if fd == INVALID_SOCKET                             # if ( fd == INVALID_SOCKET )
+        s.io_errno = EPERM                              # errno = EPERM: no permission to select
+        Sseterr(s, SIO_FERR, "not a socket")
+        return -1
+    end
+    rc = 0
+    while true                                          # for(;;)
+        events = (s.flags & SIO_INPUT) != 0 ? POLLIN : POLLOUT   # fds[0].events = (s->flags & SIO_INPUT) ? POLLIN : POLLOUT
+        rc, err = poll(fd, events, timeout)             # rc = poll(fds, 1, s->timeout)
+        if rc < 0 && err == Base.Libc.EINTR
+            if PL_handle_signals(ld) < 0
+                s.io_errno = EPLEXCEPTION               # Sset_exception(s, PL_exception(0)); errno = EPLEXCEPTION
+                return -1
+            end
+            continue
+        end
+        break
+    end
+    if rc == 0
+        Sseterr(s, SIO_TIMEOUT | SIO_FERR, nothing)
+        return -1
+    end
+    return 0                                            # ok, data available
+end
+
 # PORT: pl-stream.c S__fillbuf
-# DIVERGES: no timeouts (`S__wait`), no signal handling on EINTR.
+# DIVERGES: no timeouts (`S__wait` is ported, but a stream has no `timeout` to ask for it), no signal handling on EINTR.
 "Refill `s`'s buffer and return its first byte, or -1 at end of file or on error (pl-stream.c)."
 function S__fillbuf(s::IOSTREAM)::Int
     s.magic != SIO_MAGIC && return -1

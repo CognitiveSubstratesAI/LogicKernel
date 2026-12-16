@@ -1098,9 +1098,11 @@ graph LR
     os_pl_stream --> os_pl_utf8
     os_pl_stream --> pl_incl
     os_pl_stream --> pl_comp
+    os_pl_stream --> pl_error
     os_pl_stream --> pl_idgset
     os_pl_stream --> pl_arith
     os_pl_stream --> os_pl_file
+    os_pl_stream --> pl_setup
     os_pl_stream --> pl_read
     pl_incl --> term_interface
     pl_incl --> default_term
