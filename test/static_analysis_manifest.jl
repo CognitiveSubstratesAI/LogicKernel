@@ -5198,6 +5198,8 @@ _manifest_prof(T) = begin
         (LK.unify_relatives, Tuple{GD, LD, Int, Vector{REF}}, false),
         (LK.get_def, Tuple{GD, LD, Int}, false),
         (LK.get_handle, Tuple{GD, LD, Int}, false),
+        (LK.prof_release_def, Tuple{GD, LD, DEF}, false),
+        (LK.free_relatives, Tuple{Vector{REF}}, false),
         (LK.collectSiblingsNode, Tuple{LD, NODE}, false),
         (LK.collectSiblingsTime, Tuple{LD}, false),
         (LK.freeProfileNode, Tuple{LD, Int}, false),

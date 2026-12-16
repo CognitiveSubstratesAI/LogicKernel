@@ -29,12 +29,14 @@
 #   4. `get_def`: `get_procedure(..., GP_FIND|GP_NAMEARITY|GP_TYPE_QUIET)` is `get_procedure_namearity` (src/pl-proc.jl), which has no
 #      quiet flag; GP_TYPE_QUIET only silences the "no Name/Arity" error in upstream's get_functor (pl-proc.c:661), so `get_def`
 #      checks for `/`/2 or `//`/2 first and fails without an error, every other error (bad name, arity) is raised as upstream.
-#   5. MEMORY: no `allocHeap`, no `releaseModule` (`prof_release_def`: no module GC), the `prof_ref` chains are vectors
-#      (new references are pushed at the end and unified from the end, upstream's order of `r->next = callers; callers = r`).
-#   6. NOT PORTED (read at the pin 18168e62, LEFTROWS11): `prof_release_def` is the `release` entry of the profile-type table
-#      (`PL_prof_type_t`, which this file refuses, see `PL_register_profile_type`) and its whole body is `releaseModule(def->module)`,
-#      the reference `prof_call` took with `acquireModulePtr`: neither exists here (5); `free_relatives` is the `freeHeap` of a
-#      `prof_ref` chain, which is a Vector here (5); `node_name` exists under `#ifdef O_DEBUG` only, for `DEBUG(MSG_PROF_CALL, ..)` lines.
+#   5. MEMORY: no `allocHeap`; the `prof_ref` chains are vectors (new references are pushed at the end and unified from the end,
+#      upstream's order of `r->next = callers; callers = r`), so `free_relatives` empties a vector where C `freeHeap`s each link.
+#   6. THE MODULE REFERENCE (PROF1, third piece; read at the pin 18168e62): `profCall` takes a reference on the definition's module
+#      with `acquireModulePtr` (pl-prof.c:1731), and `freeProfileNode` gives it back through the default profile type's `release`
+#      entry, `prof_release_def` (`releaseModule(def->module)`, pl-prof.c:1345, 1925); both are ported. As upstream, a ROOT node's
+#      references are never released (only the children of a freed node are: `freeProfileData` frees the roots without the release),
+#      and a call that finds its node again takes a reference too. The foreign types' own `release` stays refused with
+#      `PL_register_profile_type`. NOT PORTED: `node_name` exists under `#ifdef O_DEBUG` only, for `DEBUG(MSG_PROF_CALL, ..)` lines.
 
 "Raise the named refusal of a collection entry point (step PROF1)."
 # No upstream twin (kept as a comment, not a header line): the refusal every collection entry point raises (step PROF1).
@@ -242,6 +244,14 @@ mutable struct node_sum{T}
 end
 node_sum{T}() where {T} = node_sum{T}(0, 0, 0, 0, 0, 0, prof_ref{T}[], prof_ref{T}[])
 
+# PORT: pl-prof.c free_relatives
+# DIVERGES: file-wide 5: the chain is a Vector, emptied where C walks `r->next` and `freeHeap`s each link.
+"Free a chain of callers or callees (pl-prof.c)."
+function free_relatives(refs::Vector{prof_ref{T}})::Nothing where {T}
+    empty!(refs)
+    return nothing
+end
+
 # PORT: pl-prof.c node_redos
 "The redos of a node: its exits and fails beyond its calls (a call still running counts none; pl-prof.c)."
 function node_redos(n::call_node{T})::Int where {T}
@@ -436,6 +446,17 @@ end
 get_handle(gd::PL_global_data{T}, ld::PL_local_data{T}, t::term_t) where {T} =
     get_def(gd, ld, t)
 
+# PORT: pl-prof.c prof_release_def
+# DIVERGES: the database and the local data are arguments (`releaseModule` frees a destroyed module through `unallocModule`, which
+# resets the source and typein modules); `def->module` is the index `def.module_` into the database's module table.
+"Give back the module reference `profCall` took for `def`: the default profile type's `release` (pl-prof.c)."
+function prof_release_def(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, def::Definition{T}
+)::Nothing where {T}
+    releaseModule(gd, ld, gd.modules[def.module_])
+    return nothing
+end
+
 # PORT: pl-prof.c prof_procedure_data as pl_prof_procedure_data8_va
 # (PRED_IMPL("$prof_procedure_data", 8, prof_procedure_data, PL_FA_TRANSPARENT))
 # DIVERGES: the context module of the transparent predicate is `user` (as compile_predicates/1: the caller's context is left out).
@@ -458,7 +479,7 @@ function pl_prof_procedure_data8_va(
 
     count == 0 && return FFALSE                         # nothing known about this one
 
-    return if (
+    rc = (
         PL_unify_int64(ld, PL__t0 + 1, sum.ticks) &&
         PL_unify_int64(ld, PL__t0 + 2, sum.sibling_ticks) &&
         PL_unify_int64(ld, PL__t0 + 3, sum.calls) &&
@@ -467,10 +488,11 @@ function pl_prof_procedure_data8_va(
         unify_relatives(gd, ld, PL__t0 + 6, sum.callers) &&
         unify_relatives(gd, ld, PL__t0 + 7, sum.callees)
     )
-        FTRUE
-    else
-        FFALSE
-    end
+
+    free_relatives(sum.callers)
+    free_relatives(sum.callees)
+
+    return rc ? FTRUE : FFALSE
 end
 
 # PORT: pl-prof.c prof_statistics as pl_prof_statistics8_va
@@ -533,14 +555,22 @@ function collectSiblingsTime(ld::PL_local_data{T})::Nothing where {T}
 end
 
 # PORT: pl-prof.c freeProfileNode
-# DIVERGES: file-wide 3 and 5 (`prof_release_def`: no module reference to release; the slot keeps `nothing`).
-"Free the node `ptr` and its subtree (pl-prof.c)."
+# DIVERGES: the node's slot keeps `nothing`. A child whose `handle` is `nothing` (a node `new_call_node!` made without a definition: no
+# C node of the default type has no handle) has no module to release and is skipped; the profile type is its index (`PROF_TYPE_DEFAULT`
+# is the one type whose `release` is set: `n->type && n->type->release`).
+"Free the node `ptr` and its subtree, releasing the module reference of each child (pl-prof.c)."
 function freeProfileNode(ld::PL_local_data{T}, ptr::Int)::Nothing where {T}
     node = prof_node_at(ld, ptr)::call_node{T}
     n = node.siblings
     while n != 0
         nn = prof_node_at(ld, n)::call_node{T}
         nxt = nn.next
+
+        h = nn.handle
+        if nn.type == PROF_TYPE_DEFAULT && h isa Definition{T}
+            prof_release_def(_query_gd(ld), ld, h)              # (*n->type->release)(n->handle)
+        end
+
         freeProfileNode(ld, n)
         n = nxt
     end
@@ -1055,10 +1085,13 @@ function prof_call(
 end
 
 # PORT: pl-prof.c profCall
-# DIVERGES: file-wide 5 (`acquireModulePtr`: no module reference count).
-"A call to `def`: the node's pointer (the current node's, for a predicate not profiled; pl-prof.c)."
+# DIVERGES: `def->module` is the index `def.module_` into the database's module table.
+"A call to `def`: the node's pointer (the current node's, for a predicate not profiled), taking a reference on its module (pl-prof.c)."
 function profCall(ld::PL_local_data{T}, def::Definition{T})::Int where {T}
     (def.flags & P_NOPROFILE) != 0 && return ld.profile.current
+
+    acquireModulePtr(_query_gd(ld).modules[def.module_])
+
     return prof_call(ld, def, PROF_TYPE_DEFAULT)
 end
 

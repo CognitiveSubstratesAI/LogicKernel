@@ -22,8 +22,8 @@ The rest of pl-prof.c is already in src/pl-prof.jl (call-node accounting, sumPro
 | prof_clear_environments | pl-prof.c:1444 | no-twin (frames) | walks `fr->parent` setting `FR_MARKED` and clearing `fr->prof_node`; the kernel's frames carry no `prof_node` (file-wide 3); `LD->gc._local_frames` is not kept |
 | prof_clear_choicepoints | pl-prof.c:1465 | no-twin (frames) | same walk over `ch->parent`; `LD->gc._choice_count` is not kept |
 | prof_clear_stacks | pl-prof.c:1474 | no-twin (frames) | the loop over query frames (`qf->saved_environment`, `saved_bfr`) around the two above; `resetProfiler` has the DIVERGES |
-| free_relatives | pl-prof.c:1118 | Julia-twin (nothing to do) | `freeHeap` of a `prof_ref` chain; the chains are Vectors (file-wide 5), Julia's GC frees them (note 6) |
-| prof_release_def | pl-prof.c:1345 | no-twin (module GC) | `releaseModule(def->module)` for the foreign type table's release entry; no module reference was acquired (note 6, file-wide 5) |
+| free_relatives | pl-prof.c:1118 | PORTED (third piece) | `free_relatives(refs)` empties the Vector chain, called after the unifications of `$prof_procedure_data`/8 as C does (file-wide 5; supersedes the first reading) |
+| prof_release_def | pl-prof.c:1345 | PORTED (third piece) | `prof_release_def(gd, ld, def)` = `releaseModule` of the definition's module; `profCall` now takes the reference (`acquireModulePtr`, :1731) and `freeProfileNode` gives it back for each child (:1925); `acquireModulePtr`/`releaseModule` were ported in pl-modul.jl after the first reading (supersedes it) |
 | node_name | pl-prof.c:1622 | no-twin (debug) | `#ifdef O_DEBUG` only, for `DEBUG(MSG_PROF_CALL, ..)` lines; the build has no O_DEBUG (note 6) |
 
 Observable from Prolog: none of the twelve. swipl 10.1.20 cannot answer the rows of `sig_profile`/`profile`, so
