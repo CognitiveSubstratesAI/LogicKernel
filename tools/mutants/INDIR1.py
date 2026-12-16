@@ -8,7 +8,7 @@
 # makes a trie (clear_nodes -> destroy_indirect_table); the list is the files that name a trie function in test/core_lang and test/db.
 # NOT LISTED (no row): the wildcard loop of `intern_indirect` (the reference term type keys every value, so no test reaches it); `if tab.blocks[i + 1]`
 # in destroy_indirect_table (turning it into `if true` makes clean_block count a block with no entries: 0, so the sum is the same: EQUIVALENT);
-# `if !tab.blocks[idx + 1]` in allocate_indirect_block (`if true` repeats the sizehint! and sets the flag again: EQUIVALENT).
+# `if !tab.blocks[idx + 1]` in allocate_indirect_block (`if true` sets the flag again: EQUIVALENT).
 T = "test/core_lang/test_indir1.jl"
 TRIES = [
     "test/core_lang/test_leftrows12.jl",
@@ -94,12 +94,12 @@ MUTANTS = [
       "    idx = MSB(length(tab.values) + 1)                           # reserve_indirect: idx = MSB(index)\n",
       "    idx = MSB(length(tab.values))                               # reserve_indirect: idx = MSB(index)\n", TARGETS),
     m("INDIR1-I1 a new indirect starts without the RESERVED bit (aimed by T: references == VALID | RESERVED | 1)", R,
-      "UInt32(1) | INDIRECT_VALID_REFERENCE | INDIRECT_RESERVED_REFERENCE)\n",
-      "UInt32(1) | INDIRECT_VALID_REFERENCE)\n", TARGETS),
+      "        tab.references, UInt32(1) | INDIRECT_VALID_REFERENCE | INDIRECT_RESERVED_REFERENCE\n",
+      "        tab.references, UInt32(1) | INDIRECT_VALID_REFERENCE\n", TARGETS),
     m("INDIR1-I2 a value found in its bucket is not counted (aimed by T: references[1] == VALID | RESERVED | 3)", R,
       "bump_ref(tab, i, ref) &&\n                    return consTagged(i, indirect_tagex(v))\n            end\n        end\n",
       "true &&\n                    return consTagged(i, indirect_tagex(v))\n            end\n        end\n", TARGETS),
     m("INDIR1-I3 a value whose state lost VALID is still answered (aimed by T: intern_indirect of 3.5 is 0 after references[1] loses VALID)", R,
-      "                INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) && bump_ref(tab, i, ref) &&\n                    return consTagged(i, indirect_tagex(v))\n            end\n        end\n",
-      "                gnd_equal(tab.values[i], v) && bump_ref(tab, i, ref) &&\n                    return consTagged(i, indirect_tagex(v))\n            end\n        end\n", TARGETS),
+      "                INDIRECT_IS_VALID(ref) && gnd_equal(tab.values[i], v) &&\n                    bump_ref(tab, i, ref) &&\n                    return consTagged(i, indirect_tagex(v))\n            end\n        end\n",
+      "                gnd_equal(tab.values[i], v) &&\n                    bump_ref(tab, i, ref) &&\n                    return consTagged(i, indirect_tagex(v))\n            end\n        end\n", TARGETS),
 ]

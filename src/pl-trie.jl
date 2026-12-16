@@ -1241,14 +1241,13 @@ end
 
 # PORT: pl-indirect.c allocate_indirect_block
 # DIVERGES: block `idx` is not a separate array: its indirects are the entries `2^idx` to `2^(idx+1) - 1` of `tab.values` and
-# `tab.references`, which are made room for (`sizehint!`, Julia's growth is the allocation) and the flag `tab.blocks[idx + 1]` is set;
-# no mutex, no zeroing (an entry is made by `intern_indirect`), no `outOfCore` (Julia raises its out-of-memory error).
+# `tab.references`, and only the flag `tab.blocks[idx + 1]` is set; the C takes the whole block at once (`PL_malloc(bs*sizeof(*newblock))`
+# and `memset`, pl-indirect.c:246-252: the last block is 2^31 entries), here an entry gets its memory when `intern_indirect` pushes it
+# (Julia's growth is the allocation; a `sizehint!` of the whole block raised OutOfMemoryError for block 31 on GitHub, D-1512);
+# no mutex, no zeroing, no `outOfCore` (Julia raises its out-of-memory error).
 "Allocate block `idx` of the array of indirects of `tab`, unless it is there (pl-indirect.c `allocate_indirect_block`)."
 function allocate_indirect_block(tab::indirect_table{T}, idx::Int)::Nothing where {T}
     if !tab.blocks[idx + 1]
-        last = (2 << idx) - 1                                   # the last number of the block
-        sizehint!(tab.values, last)
-        sizehint!(tab.references, last)
         tab.blocks[idx + 1] = true
     end
     return nothing

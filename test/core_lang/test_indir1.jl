@@ -71,8 +71,9 @@ function _ind1_rows(::Type{T}) where {T}
     @test LK.allocate_indirect_block(tab, 5) === nothing && tab.blocks[6]
     @test count(tab.blocks) == 6 && isempty(tab.values) && isempty(tab.references)
     @test LK.allocate_indirect_block(tab, 5) === nothing && count(tab.blocks) == 6              # already there: no second one
+    # the last block (2^31 entries upstream) is opened by its flag alone: no entry is made, no memory is taken for its extent
     @test LK.allocate_indirect_block(tab, 31) === nothing && tab.blocks[32] &&
-        count(tab.blocks) == 7
+        count(tab.blocks) == 7 && isempty(tab.values) && isempty(tab.references)
 
     # reserve_indirect's rule: the first indirect of block idx = MSB(index) allocates it (numbers 32, 64, 128 open blocks 5, 6, 7)
     tab = LK.new_indirect_table(T)
