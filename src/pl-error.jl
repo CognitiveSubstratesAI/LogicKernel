@@ -294,7 +294,7 @@ function PL_error(
     actual = new_term_ref(ld)
     _PL_put_number(ld, actual, num)                                 # _PL_put_number(actual, num)
     if id == ERR_AR_TRIPWIRE
-        # PORT: pl-error.c PL_error ERR_AR_TRIPWIRE
+        # (pl-error.c PL_error, the case ERR_AR_TRIPWIRE; the function's marker is above)
         # `PL_unify_term(formal, PL_FUNCTOR, FUNCTOR_resource_error1, PL_FUNCTOR, FUNCTOR_tripwire2, PL_ATOM, tripwire, PL_TERM, actual)`
         tw = new_term_ref(ld)
         PL_cons_functor(

@@ -2657,10 +2657,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 396 | 0 | 26 | 3 | 1 |
-| refusal sites | 0 | 86 | 0 | 0 | 8 |
+| refusal sites | 0 | 85 | 0 | 0 | 8 |
 | Prolog flags | 66 | 11 | 20 | 0 | 31 |
 | VM instructions | 224 | 0 | 9 | 0 | 0 |
-| **total** | 686 | 97 | 55 | 3 | 40 |
+| **total** | 686 | 96 | 55 | 3 | 40 |
 
 #### The boot and library files
 
@@ -2712,9 +2712,9 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | S2b | 4 | 0 | 4 | `refusal a stream pair`, `refusal open(pipe(Command), …)`, `refusal open/4's lock(Lock) option (advisory fil…`, `refusal closing a stream pair` |
 | CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
 | RD2 | 3 | 0 | 3 | `refusal read_term's quasi_quotations option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
-| AR1 | 2 | 0 | 2 | `refusal LD->arith.rat / LD->gmp.max_integer_size…`, `refusal LD->arith.rat.max_rational_size_action: …` |
 | LB5-LB7 | 2 | 1 | 1 | `$clause_term_position/3`, `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
 | S2a | 2 | 2 | 0 | `get/1`, `get/2` |
+| AR1 | 1 | 0 | 1 | `refusal LD->gmp.max_integer_size: a limit enforc…` |
 | ATOM1 | 1 | 0 | 1 | `refusal an atom containing the character 0 (a Sy…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
@@ -2738,7 +2738,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [26, 0, 20, 9]
-    line [0, 86, 11, 0]
+    line [0, 85, 11, 0]
 ```
 
 <!-- END GENERATED R2 status -->
