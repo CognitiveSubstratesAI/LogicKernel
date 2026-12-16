@@ -6443,6 +6443,37 @@ function make_atom_reachable(
     return true
 end
 
+# PORT: pl-comp.c make_atoms_reachable
+# DIVERGES: like `make_atom_reachable` upstream compiles it only `#if SIZEOF_CODE < SIZEOF_WORD`, for a clause
+# compiled on the local stack (its one caller, pl-comp.c:2253, is inside `compileClause`'s local-stack arm, which the
+# kernel does not have: its `code` is as wide as `word` and nothing collects atoms), so nothing calls this. Upstream's
+# `(base, size, code)` (`DECL_LD` first) is `(ld, base, PC, size)`, the order of `forAtomsInCodes`; `base` and the
+# result are positions in the local stack's cells (`ld.slots`, as `mkatom_reach_t`'s `here` and `max` are), and the
+# NULL of "a pushed atom did not fit" is `nothing`. `lMax` is `ld.lMax`; the walk's database is `ld.GD`, which
+# upstream names as the global `GD`. The callback is `forAtomsInCodes`'s third parameter, a closure over `ld` and
+# the context where upstream passes `(make_atom_reachable, &ctx)`.
+"""
+    make_atoms_reachable(ld, base, PC, size) -> Union{Int, Nothing}
+
+Push every atom the `size` code words from `PC` name, but the built-in ones, on the local stack from the cell after
+`base` (pl-comp.c `make_atoms_reachable`): the position after the last cell written, `base` itself when the code
+names no atom to push, `nothing` when the stack is full.
+"""
+function make_atoms_reachable(
+    ld::PL_local_data{T}, base::Int, PC::Code{T}, size::Int
+)::Union{Int, Nothing} where {T}
+    ctx = mkatom_reach_t(base, ld.lMax)                         # mkatom_reach_t ctx = {.here = base, .max = (Word)lMax}
+
+    gd = ld.GD::PL_global_data{T}
+    func = a -> make_atom_reachable(ld, a, ctx)
+
+    if forAtomsInCodes(func, gd, PC, size)
+        return ctx.here                                       # return ctx.here
+    end
+
+    return nothing                                              # return NULL
+end
+
 # PORT: pl-comp.c checkCodeTable
 # DIVERGES: a `code_info` has no `code` field (the table is indexed by opcode + 1), so each entry's
 # `name` must be the constant whose value is its place; the count is `I_HIGHEST`; `sysError` raises.

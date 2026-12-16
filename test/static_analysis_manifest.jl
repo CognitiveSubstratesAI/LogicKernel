@@ -524,6 +524,7 @@ function _manifest_index(T)
         # COMP1: freeVarDefs and make_atom_reachable (pl-comp.c)
         (LK.freeVarDefs, Tuple{CInfo}, false),
         (LK.make_atom_reachable, Tuple{LD, UInt64, LK.mkatom_reach_t}, false),
+        (LK.make_atoms_reachable, Tuple{LD, Int, PCd, Int}, false),   # LEFT2: a closure over `ld` and the context, nothing measured
         (LK.checkCodeTable, Tuple{}, false), (LK.initWamTable, Tuple{}, false),
         (LK.cleanupWamTable, Tuple{}, false), (LK.separate_vmi, Tuple{Int}, true),
         (LK.new_merge_table, Tuple{}, false), (LK._merge_end, Tuple{}, false),
