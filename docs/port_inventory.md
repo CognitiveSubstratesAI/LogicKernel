@@ -209,8 +209,9 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-index.c` | code | `18168e629eab` | `src/os/pl-prologflag.jl` | 4 | 4 |
 | swipl-devel `src/pl-index.c` | code | `18168e629eab` | `src/pl-index.jl` | 116 | 39 |
 | swipl-devel `src/pl-index.c` | code | `18168e629eab` | `src/pl-proc.jl` | 5 | 4 |
-| swipl-devel `src/pl-indirect.c` | code | `18168e629eab` | `src/pl-trie.jl` | 5 | 4 |
+| swipl-devel `src/pl-indirect.c` | code | `18168e629eab` | `src/pl-trie.jl` | 16 | 8 |
 | swipl-devel `src/pl-indirect.h` | code | `18168e629eab` | `src/pl-incl.jl` | 1 | 0 |
+| swipl-devel `src/pl-indirect.h` | code | `18168e629eab` | `src/pl-trie.jl` | 2 | 0 |
 | swipl-devel `src/pl-init.c` | code | `18168e629eab` | `src/pl-init.jl` | 50 | 26 |
 | swipl-devel `src/pl-init.h` | code | `18168e629eab` | `src/pl-global.jl` | 1 | 0 |
 | swipl-devel `src/pl-inline.h` | code | `18168e629eab` | `src/pl-arith.jl` | 1 | 0 |
@@ -404,8 +405,8 @@ checkout is pulled.
 | swipl-devel `src/pl-idgset.h` | `18168e629eab` | 2 | 2 | 1 | src/pl-idgset.jl, src/pl-incl.jl |
 | swipl-devel `src/pl-incl.h` | `18168e629eab` | 2 | 7 | 1 | src/os/pl-file.jl, src/os/pl-prologflag.jl, src/pl-alloc.jl, src/pl-arith.jl, src/pl-atom.jl, src/pl-comp.jl, src/pl-fli.jl, src/pl-funct.jl, src/pl-gcdriver.jl, src/pl-gcmark.jl, src/pl-global.jl, src/pl-incl.jl, src/pl-inline.jl, src/pl-modul.jl, src/pl-prims.jl, src/pl-setup.jl, src/pl-vmi.jl, src/pl-wam.jl, src/pl-write.jl |
 | swipl-devel `src/pl-index.c` | `18168e629eab` | 104 | 124 | 41 | src/os/pl-prologflag.jl, src/pl-index.jl, src/pl-proc.jl |
-| swipl-devel `src/pl-indirect.c` | `18168e629eab` | 5 | 12 | 4 | src/pl-trie.jl |
-| swipl-devel `src/pl-indirect.h` | `18168e629eab` | 0 | 0 | 0 | src/pl-incl.jl |
+| swipl-devel `src/pl-indirect.c` | `18168e629eab` | 8 | 12 | 8 | src/pl-trie.jl |
+| swipl-devel `src/pl-indirect.h` | `18168e629eab` | 0 | 0 | 0 | src/pl-incl.jl, src/pl-trie.jl |
 | swipl-devel `src/pl-init.c` | `18168e629eab` | 38 | 68 | 23 | src/pl-init.jl |
 | swipl-devel `src/pl-init.h` | `18168e629eab` | 0 | 0 | 0 | src/pl-global.jl |
 | swipl-devel `src/pl-inline.h` | `18168e629eab` | 20 | 50 | 15 | src/pl-arith.jl, src/pl-gmp.jl, src/pl-inline.jl |
@@ -473,7 +474,7 @@ checkout is pulled.
 | swipl-devel `tests/db/test_db.pl` | `18168e629eab` | 2 | 10 | 0 | test/db/test_db.jl |
 | swipl-devel `tests/db/test_jit.pl` | `18168e629eab` | 16 | 21 | 0 | test/db/test_jit.jl |
 | swipl-devel `tests/rational/test_ieee754.pl` | `18168e629eab` | 0 | 15 | 0 | test/rational/test_ieee754.jl |
-| **total** | | **3839** | **5689** | **2385** | |
+| **total** | | **3842** | **5689** | **2389** | |
 <!-- END GENERATED coverage -->
 
 ### Not ported: unreachable upstream

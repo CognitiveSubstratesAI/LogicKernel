@@ -1,6 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-trie.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-trie.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-indirect.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-indirect.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-tabling.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-table.h @ 18168e629eab
 # CLASS: code
