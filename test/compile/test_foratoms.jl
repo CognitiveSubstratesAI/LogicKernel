@@ -80,15 +80,23 @@ _fcompiled() = [
     ("r05", _fclause(_fs("fp2"), _fe("q", _fs("b"))), LK.B_ATOM),
     ("r06", _fclause(_fs("fp3"), _fconj(_fe("=", _fv(1), _fs("c")), _fe("q", _fv(1)))),
         LK.B_UNIFY_FC),
-    ("r07", _fclause(_fs("fp4"),
-        _fconj(_fe("q", _fv(1)), _fe("=", _fv(1), _fs("c")), _fe("r", _fv(1)))), LK.B_UNIFY_VC),
+    ("r07",
+        _fclause(_fs("fp4"),
+            _fconj(_fe("q", _fv(1)), _fe("=", _fv(1), _fs("c")), _fe("r", _fv(1)))), LK.B_UNIFY_VC),
     ("r08", _fclause(_fs("fp5"), _fconj(_fe("q", _fv(1)), _fe("==", _fv(1), _fs("d")))),
         LK.B_EQ_VC),
     ("r09", _fclause(_fs("fp5"), _fconj(_fe("q", _fv(1)), _fe("==", _fv(1), _fg(1)))),
         LK.B_EQ_VC),
-    ("r10", _fclause(_fs("fp5"), _fconj(_fe("=", _fv(1), _fe("f", _fs("y"))), _fe("q", _fv(1)))),
+    ("r10",
+        _fclause(
+            _fs("fp5"), _fconj(_fe("=", _fv(1), _fe("f", _fs("y"))), _fe("q", _fv(1)))
+        ),
         LK.B_UNIFY_FIRSTVAR),
-    ("r11", _fclause(_fe("fp7", _fs("a"), _fs("b")), _fe("q", _fs("c"), _fs("d"))), LK.H_ATOM)
+    (
+        "r11",
+        _fclause(_fe("fp7", _fs("a"), _fs("b")), _fe("q", _fs("c"), _fs("d"))),
+        LK.H_ATOM
+    )
 ]
 
 "A fresh trie made by the goals `inserts` (a conjunction of trie_insert(T, K, V) calls), compiled by `'\$trie_compile'/2`; its clause."
@@ -130,8 +138,16 @@ end
 
 @testset "COMPGAP2 forAtomsInClause: a compiled trie names the atoms of its keys and values (T_ATOM, T_TRY_ATOM)" begin
     for (name, inserts, ops) in (
-        ("r12", "trie_insert(T, a, 1), trie_insert(T, b, 2), trie_insert(T, c, 3)", (LK.T_ATOM, LK.T_TRY_ATOM)),
-        ("r13", "trie_insert(T, f(a, b), x), trie_insert(T, f(a, c), y)", (LK.T_ATOM, LK.T_TRY_ATOM)),
+        (
+            "r12",
+            "trie_insert(T, a, 1), trie_insert(T, b, 2), trie_insert(T, c, 3)",
+            (LK.T_ATOM, LK.T_TRY_ATOM)
+        ),
+        (
+            "r13",
+            "trie_insert(T, f(a, b), x), trie_insert(T, f(a, c), y)",
+            (LK.T_ATOM, LK.T_TRY_ATOM)
+        ),
         ("r14", "trie_insert(T, k, true)", (LK.T_ATOM,))
     )
         @testset "$name" begin
@@ -158,12 +174,26 @@ end
     end
     @testset "H2: an opaque literal (atom index 0) is no atom: func is not called" begin
         for op in (LK.H_ATOM, LK.B_ATOM)
-            r, got = _fvisit(_hb(UInt64[op, LK.atom_operand(UInt64(1), UInt64(0)), LK.I_EXITFACT], _FT[_fs("a")]), 3)
+            r, got = _fvisit(
+                _hb(
+                    UInt64[op, LK.atom_operand(UInt64(1), UInt64(0)), LK.I_EXITFACT],
+                    _FT[_fs("a")]
+                ),
+                3
+            )
             @test r === true
             @test isempty(got)
         end
         # an opaque literal does not hide the atoms after it
-        r, got = _fvisit(_hb(vcat(UInt64[LK.H_ATOM, LK.atom_operand(UInt64(1), UInt64(0))], ha(wb), exitf), _FT[_fs("a")]), 5)
+        r, got = _fvisit(
+            _hb(
+                vcat(
+                    UInt64[LK.H_ATOM, LK.atom_operand(UInt64(1), UInt64(0))], ha(wb), exitf
+                ),
+                _FT[_fs("a")]
+            ),
+            5
+        )
         @test r === true && got == [wb]
     end
     @testset "H3: B_EQ_VC / B_UNIFY_FC / B_UNIFY_VC read operand 2 as a literal INDEX; only a symbol is an atom" begin
@@ -181,7 +211,9 @@ end
     end
     @testset "H4: T_ATOM operand 1, T_TRY_ATOM operand 2 (operand 1 is the else offset, never passed)" begin
         else_off = UInt64(0x0dead)
-        code = UInt64[LK.T_TRY_ATOM, else_off, wa, LK.T_ATOM, wb, LK.T_TRY_ATOM, else_off, wc]
+        code = UInt64[
+            LK.T_TRY_ATOM, else_off, wa, LK.T_ATOM, wb, LK.T_TRY_ATOM, else_off, wc
+        ]
         r, got = _fvisit(_hb(code), 8)
         @test r === true
         @test got == [wa, wb, wc]
@@ -190,11 +222,40 @@ end
     @testset "H5: stop at the first false, at each of the four return points" begin
         lits = _FT[_fs("a")]
         shapes = (
-            ("H_ATOM", UInt64[LK.H_ATOM, LK.atom_operand(UInt64(1), wa), LK.H_ATOM, LK.atom_operand(UInt64(1), wb)]),
-            ("B_ATOM", UInt64[LK.B_ATOM, LK.atom_operand(UInt64(1), wa), LK.B_ATOM, LK.atom_operand(UInt64(1), wb)]),
-            ("B_EQ_VC", UInt64[LK.B_EQ_VC, LK.VAROFFSET(0), 1, LK.B_EQ_VC, LK.VAROFFSET(0), 1]),
-            ("B_UNIFY_FC", UInt64[LK.B_UNIFY_FC, LK.VAROFFSET(0), 1, LK.B_UNIFY_FC, LK.VAROFFSET(0), 1]),
-            ("B_UNIFY_VC", UInt64[LK.B_UNIFY_VC, LK.VAROFFSET(0), 1, LK.B_UNIFY_VC, LK.VAROFFSET(0), 1]),
+            (
+                "H_ATOM",
+                UInt64[
+                    LK.H_ATOM,
+                    LK.atom_operand(UInt64(1), wa),
+                    LK.H_ATOM,
+                    LK.atom_operand(UInt64(1), wb)
+                ]
+            ),
+            (
+                "B_ATOM",
+                UInt64[
+                    LK.B_ATOM,
+                    LK.atom_operand(UInt64(1), wa),
+                    LK.B_ATOM,
+                    LK.atom_operand(UInt64(1), wb)
+                ]
+            ),
+            (
+                "B_EQ_VC",
+                UInt64[LK.B_EQ_VC, LK.VAROFFSET(0), 1, LK.B_EQ_VC, LK.VAROFFSET(0), 1]
+            ),
+            (
+                "B_UNIFY_FC",
+                UInt64[
+                    LK.B_UNIFY_FC, LK.VAROFFSET(0), 1, LK.B_UNIFY_FC, LK.VAROFFSET(0), 1
+                ]
+            ),
+            (
+                "B_UNIFY_VC",
+                UInt64[
+                    LK.B_UNIFY_VC, LK.VAROFFSET(0), 1, LK.B_UNIFY_VC, LK.VAROFFSET(0), 1
+                ]
+            ),
             ("T_ATOM", UInt64[LK.T_ATOM, wa, LK.T_ATOM, wb]),
             ("T_TRY_ATOM", UInt64[LK.T_TRY_ATOM, 5, wa, LK.T_TRY_ATOM, 5, wb])
         )

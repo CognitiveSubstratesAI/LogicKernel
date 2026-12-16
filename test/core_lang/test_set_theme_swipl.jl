@@ -123,7 +123,10 @@ w_seen(R) :- findall(S, zz_th_seen(S), R).
 # (id, goal), run IN ORDER
 const _TH_CASES = [
     ("th01", raw"current_prolog_flag(theme, R)"),
-    ("th02", raw"zz_th_reset, set_prolog_flag(theme, default), findall(S, zz_th_seen(S), R)"),
+    (
+        "th02",
+        raw"zz_th_reset, set_prolog_flag(theme, default), findall(S, zz_th_seen(S), R)"
+    ),
     (
         "th03",
         raw"zz_th_reset, set_prolog_flag(theme, zz_th_a), current_prolog_flag(theme, F), findall(S, zz_th_seen(S), L), set_prolog_flag(theme, default), R = F-L"
@@ -283,30 +286,39 @@ end
     set(:zz_th_boot)
     gd.bootsession = false
     @test theme() == "zz_th_boot"
-    @test _th_query(gd, ld, "w_seen") == "w_seen " * _th_enc(
+    @test _th_query(gd, ld, "w_seen") ==
+        "w_seen " * _th_enc(
         mk_expr(_TH, _TH[_ths(:w_seen), mk_nil(_TH)])
     )
     # outside the boot session the change is recorded by the hook and stored
     set(:zz_th_after)
     @test theme() == "zz_th_after"
-    @test _th_query(gd, ld, "w_seen") == "w_seen " * _th_enc(
+    @test _th_query(gd, ld, "w_seen") ==
+        "w_seen " * _th_enc(
         mk_expr(
             _TH,
             _TH[
                 _ths(:w_seen),
-                mk_expr(_TH, _TH[mk_sym(_TH, LK.LIST_CONS_NAME), _ths(:zz_th_after), mk_nil(_TH)])
+                mk_expr(
+                    _TH,
+                    _TH[mk_sym(_TH, LK.LIST_CONS_NAME), _ths(:zz_th_after), mk_nil(_TH)]
+                )
             ]
         )
     )
     # the unchanged value: no second record
     set(:zz_th_after)
     @test theme() == "zz_th_after"
-    @test _th_query(gd, ld, "w_seen") == "w_seen " * _th_enc(
+    @test _th_query(gd, ld, "w_seen") ==
+        "w_seen " * _th_enc(
         mk_expr(
             _TH,
             _TH[
                 _ths(:w_seen),
-                mk_expr(_TH, _TH[mk_sym(_TH, LK.LIST_CONS_NAME), _ths(:zz_th_after), mk_nil(_TH)])
+                mk_expr(
+                    _TH,
+                    _TH[mk_sym(_TH, LK.LIST_CONS_NAME), _ths(:zz_th_after), mk_nil(_TH)]
+                )
             ]
         )
     )

@@ -312,7 +312,8 @@ end
     @test r.grown == 4
     @test r.text == _rcanonical(p3)
     @test LK.PL_unify_atom(ld, r.args, _rs("z"))
-    @test _rcanonical(lk_answer(ld, r.t)) == _rcanonical(_rf("wg1_p3", _rs("z"), _rs("a"), _rs("z")))
+    @test _rcanonical(lk_answer(ld, r.t)) ==
+        _rcanonical(_rf("wg1_p3", _rs("z"), _rs("a"), _rs("z")))
     done(r)
 
     # arity 4: a small integer, a compound argument, an atom and a variable, every argument in its place

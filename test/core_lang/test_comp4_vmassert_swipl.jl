@@ -137,7 +137,7 @@ end
     rc, cl = _vm_assert(gd, ld, _pi(:vmf, 1), _fact_body(:a))
     @test rc == LK.FTRUE && cl !== nothing
     @test _formal(ld) === nothing
-    cl === nothing && return
+    cl === nothing && return nothing
     @test _layout(cl) == [(0, "H_ATOM"), (2, "I_EXITFACT")]        # swipl: 0 h_atom(a)  2 i_exitfact
     ref = _fact(gd, ld, :vmf, :a)
     @test cl.codes == ref.codes                                     # the kernel's compile of vmf(a): the same words
@@ -153,7 +153,7 @@ end
     body = _list(_P[_sym(:i_enter), _c(:i_depart, _pi(:vmcc, 0)), _sym(:i_exit)])
     rc, cl = _vm_assert(gd, ld, _pi(:vmr, 0), body)
     @test rc == LK.FTRUE && cl !== nothing
-    cl === nothing && return
+    cl === nothing && return nothing
     # swipl: 0 i_enter  1 i_depart(cc/0)  3 i_exit
     @test _layout(cl) == [(0, "I_ENTER"), (1, "I_DEPART"), (3, "I_EXIT")]
     @test (cl.flags & LK.UNIT_CLAUSE) == 0                          # only i_exitfact sets it
@@ -168,16 +168,20 @@ end
     body = _list(_P[_c(:h_firstvar, _i(0)), _c(:h_var, _i(0)), _sym(:i_exitfact)])
     rc, cl = _vm_assert(gd, ld, _pi(:vmw, 2), body)
     @test rc == LK.FTRUE && cl !== nothing
-    cl === nothing && return
+    cl === nothing && return nothing
     @test _layout(cl) == [(0, "H_FIRSTVAR"), (2, "H_VAR"), (4, "I_EXITFACT")]
     @test cl.variables == 2 && cl.prolog_vars == 2                  # the arity covers variable 0
     # variable 3 on a unary predicate: `var 3 requires 4 vars` (C: pl-comp.c, `vn++`), both counts grow
-    rc, cl = _vm_assert(gd, ld, _pi(:vmv, 1), _list(_P[_c(:h_var, _i(3)), _sym(:i_exitfact)]))
+    rc, cl = _vm_assert(
+        gd, ld, _pi(:vmv, 1), _list(_P[_c(:h_var, _i(3)), _sym(:i_exitfact)])
+    )
     @test rc == LK.FTRUE && cl !== nothing
-    cl === nothing && return
+    cl === nothing && return nothing
     @test cl.variables == 4 && cl.prolog_vars == 4
     # a negative variable number is not a size
-    rc, cl = _vm_assert(gd, ld, _pi(:vmv, 1), _list(_P[_c(:h_var, _i(-1)), _sym(:i_exitfact)]))
+    rc, cl = _vm_assert(
+        gd, ld, _pi(:vmv, 1), _list(_P[_c(:h_var, _i(-1)), _sym(:i_exitfact)])
+    )
     @test rc == LK.FFALSE && _formal(ld) !== nothing
 end
 
@@ -189,14 +193,14 @@ end
         @test rc == LK.FTRUE && cl !== nothing
         push!(cls, cl)
     end
-    any(isnothing, cls) && return
+    any(isnothing, cls) && return nothing
     def = _def(gd, :vmd, 1)
     @test _live(def) == cls
     cls[2].line_no = UInt32(42)
     gen = cls[2].generation_erased
     rc, new = _vm_assert(gd, ld, cls[2], _fact_body(:q))
     @test rc == LK.FTRUE && new !== nothing
-    new === nothing && return
+    new === nothing && return nothing
     @test new !== cls[2]                                           # swipl: c_other
     @test cls[2].generation_erased != gen                          # swipl: c_old_erased
     @test _live(def) == [cls[1], new, cls[3]]                      # swipl: [x,q,z], the new clause where the old one was
@@ -277,7 +281,10 @@ function _vm_swipl_lines()::Vector{String}
         keep = String[]
         for l in split(out, '\n')
             s = strip(replace(l, r"^L\d+:" => ""))
-            (occursin(r"^\d+ \S", replace(s, r"\s+" => " ")) || occursin(r"^([a-e]_|\[)", s)) || continue
+            (
+                occursin(r"^\d+ \S", replace(s, r"\s+" => " ")) ||
+                occursin(r"^([a-e]_|\[)", s)
+            ) || continue
             push!(keep, replace(s, r"\s+" => " "))
         end
         return keep

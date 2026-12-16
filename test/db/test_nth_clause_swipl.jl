@@ -800,7 +800,7 @@ end
     @test st === :true
     st, a = attr(ans[2], "module")
     @test st === :true && sym_text(a[3]) == "user"
-    pi_ =attr(ans[2], "predicate_indicator")[2][3]                      # am3:i/1
+    pi_ = attr(ans[2], "predicate_indicator")[2][3]                      # am3:i/1
     @test kind(pi_) === EXPR && sym_text(child(pi_, 2)) == "am3"
     # a bound value that is not the answer fails; an unknown attribute fails; a non-reference is the type error
     @test attr(ref, "module", _tls("nomodule"))[1] === :false

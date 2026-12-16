@@ -84,7 +84,9 @@ end
 # the three clauses of the program of the rows (evidence/COMP4/program.pl)
 function _ca(gd, ld)
     x = _v()
-    return _clause(gd, ld, _c(:comp4_ca, x), _c(Symbol(","), _c(:comp4_cb, x), _sym(:comp4_cc)))
+    return _clause(
+        gd, ld, _c(:comp4_ca, x), _c(Symbol(","), _c(:comp4_cb, x), _sym(:comp4_cc))
+    )
 end
 function _cu(gd, ld)
     x = _v()
@@ -160,7 +162,8 @@ end
     ]
     # swipl: cu(X) :- X = f(Y), cb(Y).   the inlined unification between b_unify_var (1) and b_unify_exit (8)
     @test _layout(_cu(gd, ld)) == [
-        (0, "I_ENTER"), (1, "B_UNIFY_VAR"), (3, "H_FUNCTOR"), (5, "H_FIRSTVAR"), (7, "H_POP"),
+        (0, "I_ENTER"), (1, "B_UNIFY_VAR"), (3, "H_FUNCTOR"), (5, "H_FIRSTVAR"),
+        (7, "H_POP"),
         (8, "B_UNIFY_EXIT"), (9, "L_NOLCO"), (11, "L_VAR"), (14, "I_LCALL"), (16, "B_VAR1"),
         (17, "I_DEPART"), (19, "I_EXIT")
     ]
@@ -170,11 +173,13 @@ end
     # the registration table (pl-comp.c:9280-9281): '$break_at'/3 deterministic, '$current_break'/2 non-deterministic, neither transparent
     es = [e for e in LK.PL_predicates_from_comp if e.predicate_name == "\$break_at"]
     @test length(es) == 1 && es[1].arity == 3 && es[1].function_ === LK.pl_break_at3_va
-    @test (es[1].flags & LK.PL_FA_VARARGS) != 0 && (es[1].flags & LK.PL_FA_NONDETERMINISTIC) == 0
+    @test (es[1].flags & LK.PL_FA_VARARGS) != 0 &&
+        (es[1].flags & LK.PL_FA_NONDETERMINISTIC) == 0
     @test (es[1].flags & LK.PL_FA_TRANSPARENT) == 0
     es = [e for e in LK.PL_predicates_from_comp if e.predicate_name == "\$current_break"]
     @test length(es) == 1 && es[1].arity == 2 && es[1].function_ === LK.pl_current_break2_va
-    @test (es[1].flags & LK.PL_FA_NONDETERMINISTIC) != 0 && (es[1].flags & LK.PL_FA_VARARGS) != 0
+    @test (es[1].flags & LK.PL_FA_NONDETERMINISTIC) != 0 &&
+        (es[1].flags & LK.PL_FA_VARARGS) != 0
     @test (es[1].flags & LK.PL_FA_TRANSPARENT) == 0
     @test (LK.BRK_NOTSET, LK.BRK_SET, LK.BRK_EXISTS) == (0, 1, 2)
     @test LK.HAS_BREAKPOINTS == 0x0004                                       # pl-incl.h:1142
@@ -210,13 +215,15 @@ end
     @test [b.offset for b in gd.comp_breakpoints] == [0, 10, 2]
     @test cl.codes == codes0
     @test (cl.flags & LK.HAS_BREAKPOINTS) != 0
-    @test LK.clearBreak(gd, ld, cl, 0) && LK.clearBreak(gd, ld, cl, 2) && LK.clearBreak(gd, ld, cl, 10)
+    @test LK.clearBreak(gd, ld, cl, 0) && LK.clearBreak(gd, ld, cl, 2) &&
+        LK.clearBreak(gd, ld, cl, 10)
     @test isempty(gd.comp_breakpoints)
     @test _formal(ld) === nothing
     # clearing a break that is not there: swipl `existence_error(break, break(Ref, 0))` (row b04), false
     @test !LK.clearBreak(gd, ld, cl, 0)
     f = _formal_term(ld)
-    @test f !== nothing && _show(LK.child(f, 1)) == "existence_error" && _show(LK.child(f, 2)) == "break"
+    @test f !== nothing && _show(LK.child(f, 1)) == "existence_error" &&
+        _show(LK.child(f, 2)) == "break"
     culprit = LK.child(f, 3)
     @test _show(LK.child(culprit, 1)) == "break" && lk_value(LK.child(culprit, 3)) == 0
     tref = LK.PL_new_term_ref(ld)
@@ -280,7 +287,8 @@ end
     # row b05: offset == code size is a domain_error(program_counter, 11), the last word (10) is fine
     @test _break_at(gd, ld, cl, n, :true) == LK.FFALSE
     f = _formal_term(ld)
-    @test f !== nothing && _show(LK.child(f, 1)) == "domain_error" && _show(LK.child(f, 2)) == "program_counter"
+    @test f !== nothing && _show(LK.child(f, 1)) == "domain_error" &&
+        _show(LK.child(f, 2)) == "program_counter"
     @test lk_value(LK.child(f, 3)) == n
     @test _break_at(gd, ld, cl, 99, :false) == LK.FFALSE
     @test _formal(ld) == ["domain_error", "program_counter", "<other>"]
@@ -373,7 +381,8 @@ end
     @test LK.setBreak(gd, ld, cl, 2) == LK.BRK_SET
     @test LK.setBreak(gd, ld, cu, 1) == LK.BRK_SET
     # the instruction at a break-point is the one it replaced
-    @test LK.replacedBreak(gd, LK.Code(cl, 3)) == LK.I_CALL == LK.replacedBreakUnlocked(gd, LK.Code(cl, 3))
+    @test LK.replacedBreak(gd, LK.Code(cl, 3)) == LK.I_CALL ==
+        LK.replacedBreakUnlocked(gd, LK.Code(cl, 3))
     @test LK.replacedBreak(gd, LK.Code(cu, 2)) == LK.B_UNIFY_VAR
     @test LK.replacedBreak(gd, LK.Code(cu, 9)) == LK.B_UNIFY_EXIT                 # the second break of the pair
     # a position without a break-point: the instruction itself; the same offset in ANOTHER clause is not the break
@@ -383,7 +392,8 @@ end
     # the same position as `cl`'s break (offset 2) in a clause that has none there: its own instruction, not `cl`'s saved I_CALL
     cf = _cf(gd, ld)
     @test LK.decode(LK.Code(cf, 3)) == LK.I_EXITFACT
-    @test LK.replacedBreak(gd, LK.Code(cf, 3)) == LK.I_EXITFACT == LK.replacedBreakUnlocked(gd, LK.Code(cf, 3))
+    @test LK.replacedBreak(gd, LK.Code(cf, 3)) == LK.I_EXITFACT ==
+        LK.replacedBreakUnlocked(gd, LK.Code(cf, 3))
     # free_break_symbol puts the saved instruction back at the offset
     bp = gd.comp_breakpoints[1]
     cl.codes[3] = LK.I_EXIT
@@ -421,7 +431,8 @@ function _cp_enc(t::_P, seen::Vector{UInt64}=UInt64[])::String
         return "?$(typeof(v))"
     end
     h = LK.child(t, 1)
-    return (LK.is_nil(h) ? "c[]" : "c" * _cp_codes(LK.sym_text(h))) * "/$(LK.nchildren(t) - 1)(" *
+    return (LK.is_nil(h) ? "c[]" : "c" * _cp_codes(LK.sym_text(h))) *
+           "/$(LK.nchildren(t) - 1)(" *
            join([_cp_enc(LK.child(t, i), seen) for i in 2:LK.nchildren(t)], ",") * ")"
 end
 
@@ -642,7 +653,9 @@ function _cp_ask(gd, ld, pred::String)::String
         if rc == LK.PL_S_TRUE || rc == LK.PL_S_LAST
             push!(
                 sols,
-                _cp_enc(LK.mk_expr(_P, _P[_sym(Symbol(pred)), lk_answers(ld, (a:a)...)...]))
+                _cp_enc(
+                    LK.mk_expr(_P, _P[_sym(Symbol(pred)), lk_answers(ld, (a:a)...)...])
+                )
             )
             rc == LK.PL_S_LAST && break
         elseif rc == LK.PL_S_EXCEPTION
@@ -680,17 +693,26 @@ end
     @test differ == _CP_DIVERGES                    # a difference cannot be silent
     nonempty(id) = !endswith(only(filter(l -> startswith(l, "t_$id "), _CP_SWIPL)), "(nil)")
     @test nonempty("b01") && nonempty("b09") && nonempty("b13")          # a break was enumerated
-    @test nonempty("b14") && nonempty("b15") && nonempty("b16") && nonempty("b17") && nonempty("b18")   # events were delivered
+    @test nonempty("b14") && nonempty("b15") && nonempty("b16") && nonempty("b17") &&
+        nonempty("b18")   # events were delivered
     # the event rows: set `true`, again `exist`, clear `false` (c[...] is the atom's codes: t=116 e=101 f=102 x=120)
     b14 = only(filter(l -> startswith(l, "t_b14 "), _CP_SWIPL))
-    @test occursin("a[116,114,117,101],i0", b14) && occursin("a[101,120,105,115,116],i0", b14) &&
+    @test occursin("a[116,114,117,101],i0", b14) &&
+        occursin("a[101,120,105,115,116],i0", b14) &&
         occursin("a[102,97,108,115,101],i0", b14)
     @test count(l -> occursin("c[114,97,105,115,101,100]/1", l), _CP_SWIPL) >= 8      # errors were raised
     # the event of b16 and b18 (`retract`: r=114 e=101 t=116 a=97 c=99): swipl's lines carry it, and so do the kernel's
-    @test occursin("a[114,101,116,114,97,99,116]", only(filter(l -> startswith(l, "t_b16 "), _CP_SWIPL)))
-    @test occursin("a[114,101,116,114,97,99,116]", only(filter(l -> startswith(l, "t_b16 "), _CP_KERNEL)))
+    @test occursin(
+        "a[114,101,116,114,97,99,116]",
+        only(filter(l -> startswith(l, "t_b16 "), _CP_SWIPL))
+    )
+    @test occursin(
+        "a[114,101,116,114,97,99,116]",
+        only(filter(l -> startswith(l, "t_b16 "), _CP_KERNEL))
+    )
     b18 = only(filter(l -> startswith(l, "t_b18 "), _CP_SWIPL))
-    @test only(filter(l -> startswith(l, "t_b19 "), _CP_SWIPL)) == "t_b19 c[116,95,98,49,57]/1(a[116,114,117,101])"   # a clause with no break-point retracts: `true`
+    @test only(filter(l -> startswith(l, "t_b19 "), _CP_SWIPL)) ==
+        "t_b19 c[116,95,98,49,57]/1(a[116,114,117,101])"   # a clause with no break-point retracts: `true`
     @test count("a[114,101,116,114,97,99,116]", b18) == 2 && endswith(b18, ",i1))")    # two retract events, one break-point left (ca's)
 end
 
