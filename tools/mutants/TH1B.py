@@ -4,6 +4,9 @@
 # tools/mutate_drive.py's: `id`, `file`, `old` (must occur EXACTLY once), `new`, optional `targets`. The "aimed by" lists name the rows
 # (r01-r14 of test/thread/test_th1b_locks.jl) each mutant is WRITTEN to be caught by (read, not run): the battery's verdict is the evidence. Every `old` was
 # counted in its file with a throwaway `python3 -I` script (a text count, no Julia). No mutant is suspected equivalent.
+# M8, M14, M18, M21 act on L_FLAG ONLY: the test files build a database at load (`PL_global_data{_P}()` takes and releases L_THREAD, L_OSDIR, L_UMUTEX,
+# L_MUTEX, L_ALERT pairs), and an unconditional one-sided edit there stops the load on its first pair (run 49703750115: "NO VERDICT (does not load)").
+# No non-test code locks L_FLAG (src/ call sites: L_THREAD, L_ALERT, L_MUTEX, L_MISC, L_OSDIR, L_UMUTEX), so the load runs as before and r04/r05/r09 reach it.
 # TARGETS (audit D-0238): every test file that reaches the mutated code: the new file, and test/db/test_gd_template.jl (it copies a database, so it
 # reaches the copy of the lock table: `Base.deepcopy_internal` of `counting_mutex` and the new GD fields).
 TARGETS = [
@@ -46,10 +49,10 @@ MUTANTS = [
          file=T, targets=TARGETS,
          old="    cm.count += UInt64(1)\n",
          new="    cm.count += UInt64(2)\n"),
-    dict(id="TH1B-M8 a lock does not open a hold: lock_count stays (aimed by r04, r05, r08)",
+    dict(id="TH1B-M8 a lock does not open a hold: lock_count stays, for L_FLAG (aimed by r04, r05, r09)",
          file=T, targets=TARGETS,
          old="    cm.lock_count += UInt32(1)\n",
-         new=""),
+         new='    cm.name == "L_FLAG" || (cm.lock_count += UInt32(1))\n'),
     dict(id="TH1B-M9 a collision is not counted (aimed by r08)",
          file=T, targets=TARGETS,
          old="        cm.collisions += UInt32(1)\n",
@@ -70,10 +73,10 @@ MUTANTS = [
          file=T, targets=TARGETS,
          old="    cm.lock_count -= UInt32(1)\n",
          new=""),
-    dict(id="TH1B-M14 an unlock leaves the owner (aimed by r04, r06, r08)",
+    dict(id="TH1B-M14 an unlock leaves the owner, for L_FLAG (aimed by r04, r05, r09)",
          file=T, targets=TARGETS,
          old="    @atomic cm.owner = nothing\n",
-         new=""),
+         new='    cm.name == "L_FLAG" || (@atomic cm.owner = nothing)\n'),
     dict(id="TH1B-M15 an unlock without an open hold is accepted: the requirement is gone (aimed by r07)",
          file=T, targets=TARGETS,
          old='    @assert cm.lock_count > 0 "countingMutexUnlock: $(cm.name) is not locked"\n',
@@ -87,10 +90,10 @@ MUTANTS = [
          file=T, targets=TARGETS,
          old=LOCK_LINE,
          new="    gd.thread_enabled && countingMutexLock(gd.mutexes[id + 1])\n"),
-    dict(id="TH1B-M18 PL_LOCK takes entry id, not id + 1 (aimed by r04, r05)",
+    dict(id="TH1B-M18 PL_LOCK takes entry id, not id + 1, for L_FLAG (aimed by r04, r05, r09)",
          file=T, targets=TARGETS,
          old=LOCK_LINE,
-         new="    (id == L_THREAD || gd.thread_enabled) && countingMutexLock(gd.mutexes[id])\n"),
+         new="    (id == L_THREAD || gd.thread_enabled) && countingMutexLock(gd.mutexes[id == L_FLAG ? id : id + 1])\n"),
     dict(id="TH1B-M19 PL_UNLOCK always releases the mutex: IF_MT is gone (aimed by r09)",
          file=T, targets=TARGETS,
          old=UNLOCK_LINE,
@@ -99,10 +102,10 @@ MUTANTS = [
          file=T, targets=TARGETS,
          old=UNLOCK_LINE,
          new="    gd.thread_enabled && countingMutexUnlock(gd.mutexes[id + 1])\n"),
-    dict(id="TH1B-M21 PL_UNLOCK releases entry id, not id + 1 (aimed by r04, r05)",
+    dict(id="TH1B-M21 PL_UNLOCK releases entry id, not id + 1, for L_FLAG (aimed by r04, r05, r09)",
          file=T, targets=TARGETS,
          old=UNLOCK_LINE,
-         new="    (id == L_THREAD || gd.thread_enabled) && countingMutexUnlock(gd.mutexes[id])\n"),
+         new="    (id == L_THREAD || gd.thread_enabled) && countingMutexUnlock(gd.mutexes[id == L_FLAG ? id : id + 1])\n"),
     dict(id="TH1B-M22 holdsLock needs two open holds (aimed by r04, r05, r06)",
          file=T, targets=TARGETS,
          old="    return gd.mutexes[id + 1].lock_count > 0\n",
