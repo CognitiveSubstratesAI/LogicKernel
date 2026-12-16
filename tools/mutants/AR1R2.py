@@ -363,7 +363,7 @@ MUTANTS = [
          new='code_info(:A_FIRSTVAR_IS, VIF_BREAK, 0, (0x00, 0x00, 0x00, 0x00))'),
     # ---- AR1-D (restraints): max_rational_size, max_rational_size_action, check_mpq's callers, ERR_AR_TRIPWIRE, PL_unify_uint64 (rows: test_arith_restraint_swipl.jl).
     # Every `old` counted once with python3 -I (a text count, no Julia run). NOT covered by a row (named gaps): check_mpq in ar_add_si (A_ADD_FC under
-    # optimise), the two roots' sites of ar_pow, the reader's ar_rdiv_mpz (str_number), and the gmp_max_integer_size state (unobservable: a finite value is refused).
+    # optimise), the two roots' sites of ar_pow, the reader's ar_rdiv_mpz (str_number), and the gmp_max_integer_size state (observable since AR1-PORT: test_arith_limits_swipl.jl rows t0, t2, t5; rows ARLIM-27, 30, 31, 48 of AR1P.py).
     dict(id='AR1-RS1 check_mpq: the limit is read when UNLIMITED instead (KILL t_e1, t_e0)', file=A, targets=TRS,
          old='sz != typemax(UInt64)',
          new='sz == typemax(UInt64)'),
@@ -397,9 +397,7 @@ MUTANTS = [
     dict(id='AR1-RS11 set_arith_flag: the action is not stored (KILL t_f2, t_e7)', file=A, targets=TRS,
          old='ld.arith_max_rational_size_action = act',
          new='ld.arith_max_rational_size_action = ld.arith_max_rational_size_action'),
-    dict(id='AR1-RS12 set_arith_flag: a finite max_integer_size is no longer refused (KILL test_set_flag_swipl.jl _SF_REFUSED)', file=A, targets=TRS,
-         old='v == typemax(UInt64) || throw(',
-         new='true || throw('),
+    # AR1-RS12 (a finite max_integer_size is no longer refused) is RETIRED on this branch: the refusal it mutates is gone (AR1-PORT); rows ARLIM-27, 30, 31, 48 of AR1P.py kill the stored limit.
     dict(id='AR1-RS13 get_arith_flag: the action answers error always (KILL t_f2)', file=A, targets=TRS,
          old='return PL_unify_atom(ld, val, ld.arith_max_rational_size_action)',
          new='return PL_unify_atom(ld, val, mk_sym(T, :error))'),

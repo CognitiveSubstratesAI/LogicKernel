@@ -164,8 +164,14 @@ end
         ld.debugstatus_skiplevel = UInt(5)                          # not SKIP_VERY_DEEP
         ld.debugstatus_tracing = true
         ld.debugstatus_debugging = true
+        ld.arith_max_rational_size = UInt64(4321)                   # arith.rat (pl-thread.c:2304)
+        ld.arith_max_rational_size_action = _sym(:float)
+        ld.gmp_max_integer_size = UInt64(9876)                      # gmp.max_integer_size (pl-thread.c:2305)
         @test LK.PL_thread_attach_engine(ld) == 2
         n = gd.thread.infos[2].thread_data
+        @test n.arith_max_rational_size == UInt64(4321)             # the thread reads the parent's restraints
+        @test LK.sym_key(n.arith_max_rational_size_action::_P) == _key(:float)
+        @test n.gmp_max_integer_size == UInt64(9876)
         @test LK.sym_key(n.prompt_current) == _key(:foo) &&
             LK.sym_key(n.prompt_first::_P) == _key(:bar)
         @test n.modules_source == 7 && n.modules_typein == 8 &&
