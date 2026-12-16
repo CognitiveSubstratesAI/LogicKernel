@@ -235,7 +235,9 @@ end
 # DIVERGES: `GET_LD` is the argument `ld` (first, as for every function of the file that reads the local data); `source_line_no` is
 # `ld.read_source.position.lineno`. `compileFile` still calls the `Nothing` method (no state, LD2).
 "Record the directive `term` in the state file `state`: the open predicate's `X`, `D`, the source line and the term (`saveQlfTerm`) (pl-qlf.c)."
-function addDirectiveWic(ld::PL_local_data{T}, state::wic_state{T}, term::term_t)::Bool where {T}
+function addDirectiveWic(
+    ld::PL_local_data{T}, state::wic_state{T}, term::term_t
+)::Bool where {T}
     fd = state.wicFd::IOSTREAM
 
     closePredicateWic(state)
@@ -628,9 +630,14 @@ function pl_qlf_versions6_va(
 )::foreign_t where {T}
     name = PL_get_file_name(ld, PL__t0, Int(PL_FILE_ABSOLUTE))
     name === nothing && return FFALSE                       # !PL_get_file_name(A1, &name, PL_FILE_ABSOLUTE)
-    return qlfInfo(
-        ld, name, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5, 0, Int(Q_VERSION)
-    ) ? FTRUE : FFALSE
+    return if qlfInfo(
+        ld, name, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4, PL__t0 + 5, 0,
+        Int(Q_VERSION)
+    )
+        FTRUE
+    else
+        FFALSE
+    end
 end
 
 # PORT: pl-qlf.c $qlf_is_compatible as pl_qlf_is_compatible1_va
@@ -1636,7 +1643,9 @@ end
 # PORT: pl-qlf.c qlfIsCompatible
 # (pl-qlf.c:3914-3932)
 "Verify the version and VM signature of a QLF file whose magic is `magic`; else raise `qlf_format_error` (pl-qlf.c)."
-function qlfIsCompatible(ld::PL_local_data{T}, state::wic_state, magic::String)::Bool where {T}
+function qlfIsCompatible(
+    ld::PL_local_data{T}, state::wic_state, magic::String
+)::Bool where {T}
     lversion = qlfVersion(ld, state, magic)
     lversion === nothing && return false
     if lversion < PL_QLF_LOADVERSION
@@ -1665,7 +1674,9 @@ end
 # (`file_name_is_iri`) calls `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`, which has no code yet (LB4: init.pl's `$iri`
 # hook) and raises `NotPortedError`.
 "Open the QLF file `file` for reading in binary, without position recording (pl-qlf.c)."
-function open_qlf_file(ld::PL_local_data{T}, file::String)::Union{Nothing, IOSTREAM} where {T}
+function open_qlf_file(
+    ld::PL_local_data{T}, file::String
+)::Union{Nothing, IOSTREAM} where {T}
     if file_name_is_iri(file) != 0
         _iri_hook_refused(ld, file, "IRI_OPEN")
     end
@@ -1692,7 +1703,8 @@ const PATH_ISDIR = 1
 # `store_string` is a plain copy; a `DirName` that fails (NULL) is the same representation error.
 "Read the path the QLF file was saved from and push the translation to the directory it is loaded from, if it moved (pl-qlf.c)."
 function pushPathTranslation(
-    ld::PL_local_data{T}, state::wic_state{T}, absloadname::Union{Nothing, String}, flags::Int
+    ld::PL_local_data{T}, state::wic_state{T}, absloadname::Union{Nothing, String},
+    flags::Int
 )::Bool where {T}
     new = qlf_state{T}("", "", false, nothing, state.load_state)
     state.load_state = new
@@ -1806,7 +1818,9 @@ function qlfFixSourcePath(
     translated = mk_sym(T, Symbol(canonical))
 
     if raw != canonical
-        ls.translated = path_translated{T}(ls.translated, mk_sym(T, Symbol(raw)), translated)
+        ls.translated = path_translated{T}(
+            ls.translated, mk_sym(T, Symbol(raw)), translated
+        )
     end
 
     return translated
@@ -1934,7 +1948,7 @@ const Q_VERSION = 0x01
 "Open the QLF file `file`; with `Q_VERSION` unify the version information, else check compatibility; with `Q_MODULE` unify the module dict, with `Q_FILES` list the sources; close it (pl-qlf.c)."
 function qlfInfo(
     ld::PL_local_data{T}, file::String, cversion::term_t, minload::term_t, fversion::term_t,
-    csig::term_t, fsig::term_t, files0::term_t, flags::Int, minfo::term_t = 0
+    csig::term_t, fsig::term_t, files0::term_t, flags::Int, minfo::term_t=0
 )::Bool where {T}
     state = wic_state{T}(file)
     s = open_qlf_file(ld, file)
@@ -2085,7 +2099,9 @@ function _qlf_record_atom!(
     i = indexAtom(w)
     atomSymbol(ld.atom_symbols, i) === nothing || return nothing
     any(iszero, bytes) && return nothing
-    setAtomSymbol!(ld.atom_symbols, i, mk_sym(T, Symbol(String(Char[Char(b) for b in bytes]))))
+    setAtomSymbol!(
+        ld.atom_symbols, i, mk_sym(T, Symbol(String(Char[Char(b) for b in bytes])))
+    )
     return nothing
 end
 
@@ -2102,7 +2118,8 @@ function getAtom(
 
     for i in 1:len
         c = Qgetc(fd)
-        c == EOF && error("Unexpected EOF on intermediate code file at offset $(Stell64(fd))")  # fatalError
+        c == EOF &&
+            error("Unexpected EOF on intermediate code file at offset $(Stell64(fd))")  # fatalError
         tmp[i] = c % UInt8                                  # *s++ = (char)c
     end
 
@@ -2266,7 +2283,12 @@ function qlfLoadSource(
     time = qlfGetDouble(fd)
     ftype = Qgetc(fd)
 
-    return (fname, time, ftype == Int('s') || ftype == Int('S'), ftype == Int('s') || ftype == Int('u'))
+    return (
+        fname,
+        time,
+        ftype == Int('s') || ftype == Int('S'),
+        ftype == Int('s') || ftype == Int('u')
+    )
 end
 
 # PORT: pl-qlf.c loadInclude
@@ -2300,13 +2322,13 @@ function loadInclude(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Boo
         b = PL_new_term_ref(ld)
 
         PL_unify_functor(ld, t, mk_sym(T, :(:)), 2) &&
-            _PL_get_arg(ld, 1, t, a) && PL_unify_atom(ld, a, mk_sym(T, :system)) &&
-            _PL_get_arg(ld, 2, t, a) &&
-            PL_unify_functor(ld, a, mk_sym(T, Symbol("\$included")), 4) &&
-            _PL_get_arg(ld, 1, a, b) && PL_unify_atom(ld, b, pn) &&
-            _PL_get_arg(ld, 2, a, b) && PL_unify_integer(ld, b, Int(line)) &&
-            _PL_get_arg(ld, 3, a, b) && PL_unify_atom(ld, b, fn) &&
-            _PL_get_arg(ld, 4, a, b) && PL_unify_float(ld, b, time) || return false
+        _PL_get_arg(ld, 1, t, a) && PL_unify_atom(ld, a, mk_sym(T, :system)) &&
+        _PL_get_arg(ld, 2, t, a) &&
+        PL_unify_functor(ld, a, mk_sym(T, Symbol("\$included")), 4) &&
+        _PL_get_arg(ld, 1, a, b) && PL_unify_atom(ld, b, pn) &&
+        _PL_get_arg(ld, 2, a, b) && PL_unify_integer(ld, b, Int(line)) &&
+        _PL_get_arg(ld, 3, a, b) && PL_unify_atom(ld, b, fn) &&
+        _PL_get_arg(ld, 4, a, b) && PL_unify_float(ld, b, time) || return false
 
         loc = sourceloc{T}(pn, Int(line))
         assert_term!(_query_gd(ld), ld, t, 0, CL_END, owner, loc, 0)
@@ -2320,7 +2342,9 @@ end
 # (pl-qlf.c:2206-2227)
 # DIVERGES: `qlfLoadError` ends the load with a Julia `error` (`fatalError`), so the loop ends at 'Q' or never.
 "Load the `{'L' <include>}` entries up to the `'Q'` that ends them; with `skip` they are only read (pl-qlf.c)."
-function qlfLoadIncludes(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Nothing where {T}
+function qlfLoadIncludes(
+    ld::PL_local_data{T}, state::wic_state{T}, skip::Bool
+)::Nothing where {T}
     fd = state.wicFd::IOSTREAM
 
     while true
@@ -2349,7 +2373,8 @@ function _qlf_unify_name_arity(ld::PL_local_data{T}, t::term_t, f::UInt64)::Bool
     a = PL_new_term_ref(ld)
     return _PL_get_arg(ld, 1, t, a) &&
            PL_unify_atom(ld, a, _atom_value(ld, nameFunctor(ld.functors, f))) &&
-           _PL_get_arg(ld, 2, t, a) && PL_unify_integer(ld, a, Int(arityFunctor(ld.functors, f)))
+           _PL_get_arg(ld, 2, t, a) &&
+           PL_unify_integer(ld, a, Int(arityFunctor(ld.functors, f)))
 end
 
 # PORT: pl-qlf.c qlfModuleInfo
@@ -2358,7 +2383,9 @@ end
 # `module`, `class`, `exports`, `file`; `PL_new_term_refs` cannot fail here; `PL_unregister_atom` has nothing to do; a `'F'` file entry's
 # line is read and dropped as upstream does. The caller pushes and pops the XR table.
 "Read the module header of the state file (after its includes) and unify `minfo` with the dict `#{module:, class:, exports:, file:}`; false if the file defines none (pl-qlf.c)."
-function qlfModuleInfo(ld::PL_local_data{T}, state::wic_state{T}, minfo::term_t)::Bool where {T}
+function qlfModuleInfo(
+    ld::PL_local_data{T}, state::wic_state{T}, minfo::term_t
+)::Bool where {T}
     fd = state.wicFd::IOSTREAM
     mkeys = T[mk_sym(T, :module), mk_sym(T, :class), mk_sym(T, :exports), mk_sym(T, :file)]
 
@@ -2401,7 +2428,8 @@ function qlfModuleInfo(ld::PL_local_data{T}, state::wic_state{T}, minfo::term_t)
             elseif p == Int('E')
                 f = loadXR(ld, state)
 
-                if PL_unify_list(ld, extail, head, extail) && _qlf_unify_name_arity(ld, head, f)
+                if PL_unify_list(ld, extail, head, extail) &&
+                    _qlf_unify_name_arity(ld, head, f)
                     continue
                 end
                 return false
@@ -2413,7 +2441,9 @@ function qlfModuleInfo(ld::PL_local_data{T}, state::wic_state{T}, minfo::term_t)
         end
         PL_unify_nil(ld, extail) || return false
 
-        rc = PL_put_dict(ld, head, mk_sym(T, Symbol("#")), dlen, mkeys, av) && PL_unify(ld, minfo, head)
+        rc =
+            PL_put_dict(ld, head, mk_sym(T, Symbol("#")), dlen, mkeys, av) &&
+            PL_unify(ld, minfo, head)
         PL_reset_term_refs(ld, av)
         return rc
     elseif c0 == Int('F')
@@ -2483,7 +2513,9 @@ end
 # DIVERGES: `vars` is a vector (upstream: `alloca` and `memset`), `NULL` for no variables is the empty vector; the `DEBUG` output is left
 # out.
 "Read a term from the state file into `term`: its variable count, then `do_load_qlf_term`; dicts are sorted (pl-qlf.c)."
-function loadQlfTerm(ld::PL_local_data{T}, state::wic_state{T}, term::term_t)::Bool where {T}
+function loadQlfTerm(
+    ld::PL_local_data{T}, state::wic_state{T}, term::term_t
+)::Bool where {T}
     fd = state.wicFd::IOSTREAM
     nvars = Int(qlfGetInt32(fd))
     vars = nvars != 0 ? fill(term_t(0), nvars) : term_t[]
@@ -2549,36 +2581,59 @@ end
 
 # ORIGINAL (QLFB6b): the names of the 233 `VMI()` lines of pl-vmi.c (18168e62) in file order: the index in this tuple (from 0) is the op of a state file.
 const _PIN_VMI_NAMES = (
-   :D_BREAK, :I_NOP, :H_ATOM, :H_SMALLINT, :H_SMALLINTW, :H_NIL, :H_FLOAT, :H_MPZ, :H_MPQ, :H_STRING, :H_VOID, :H_VOID_N,
-   :H_VAR, :H_FIRSTVAR, :H_FUNCTOR, :H_RFUNCTOR, :H_LIST, :H_RLIST, :H_POP, :H_LIST_FF, :B_ATOM, :B_SMALLINT, :B_SMALLINTW,
-   :B_NIL, :B_FLOAT, :B_MPZ, :B_MPQ, :B_STRING, :B_ARGVAR, :B_VAR0, :B_VAR1, :B_VAR2, :B_VAR, :B_UNIFY_FIRSTVAR, :B_UNIFY_VAR,
-   :B_UNIFY_EXIT, :B_UNIFY_FF, :B_UNIFY_VF, :B_UNIFY_FV, :B_UNIFY_VV, :B_UNIFY_FC, :B_UNIFY_VC, :B_EQ_VV, :B_EQ_VC, :B_NEQ_VV,
-   :B_NEQ_VC, :B_ARG_CF, :B_ARG_VF, :B_ARGFIRSTVAR, :B_FIRSTVAR, :B_VOID, :B_FUNCTOR, :B_RFUNCTOR, :B_LIST, :B_RLIST, :B_POP,
-   :I_CHP, :I_SSU_CHOICE, :I_SSU_COMMIT, :I_ENTER, :I_CONTEXT, :I_CALL, :I_DEPART, :I_DEPARTATM, :I_DEPARTM, :I_EXIT,
-   :I_EXITFACT, :I_EXITQUERY, :I_YIELD, :L_NOLCO, :L_VAR, :L_VOID, :L_ATOM, :L_NIL, :L_SMALLINT, :L_SMALLINTW, :I_LCALL,
-   :I_TCALL, :I_DET, :I_CUT, :C_JMP, :C_OR, :C_SOFTIFTHEN, :C_IFTHEN, :C_DET, :C_DETTRUE, :C_DETFALSE, :C_NOT, :C_IFTHENELSE,
-   :C_FASTCOND, :C_FASTCUT, :C_VAR, :C_VAR_N, :C_LSCUT, :C_LCUT, :I_CUTCHP, :C_SCUT, :C_LCUTIFTHEN, :C_CUT, :C_SOFTIF,
-   :C_SOFTCUT, :C_END, :C_FAIL, :I_FAIL, :I_TRUE, :I_VAR, :I_NONVAR, :I_INTEGER, :I_RATIONAL, :I_FLOAT, :I_NUMBER, :I_ATOMIC,
-   :I_ATOM, :I_STRING, :I_COMPOUND, :I_CALLABLE, :S_VIRGIN, :S_UNDEF, :S_STATIC, :S_DYNAMIC, :S_THREAD_LOCAL, :S_INCR_DYNAMIC,
-   :S_WRAP, :S_MULTIFILE, :S_TRUSTME, :S_CALLWRAPPER, :S_TABLED, :S_LIST, :S_MQUAL, :S_LMQUAL, :S_SSU_DET, :S_DET, :A_ENTER,
-   :A_INTEGER, :A_INTEGERW, :A_MPZ, :A_MPQ, :A_DOUBLE, :A_VAR, :A_VAR0, :A_VAR1, :A_VAR2, :A_FUNC0, :A_FUNC1, :A_FUNC2,
-   :A_FUNC, :A_ROUNDTOWARDS_A, :A_ROUNDTOWARDS_V, :A_ADD, :A_MUL, :A_ADD_FC, :A_LT, :A_LE, :A_GT, :A_GE, :A_EQ, :A_NE, :A_IS,
-   :A_FIRSTVAR_IS, :I_FCALLDETVA, :I_FCALLDET0, :I_FCALLDET1, :I_FCALLDET2, :I_FCALLDET3, :I_FCALLDET4, :I_FCALLDET5,
-   :I_FCALLDET6, :I_FCALLDET7, :I_FCALLDET8, :I_FCALLDET9, :I_FCALLDET10, :I_FEXITDET, :I_FOPENNDET, :I_FCALLNDETVA,
-   :I_FCALLNDET0, :I_FCALLNDET1, :I_FCALLNDET2, :I_FCALLNDET3, :I_FCALLNDET4, :I_FCALLNDET5, :I_FCALLNDET6, :I_FCALLNDET7,
-   :I_FCALLNDET8, :I_FCALLNDET9, :I_FCALLNDET10, :I_FEXITNDET, :I_FREDO, :I_CALLCLEANUP, :I_EXITCLEANUP, :I_CATCH,
-   :I_EXITCATCH, :B_THROW, :I_CALLATM, :I_DEPARTATMV, :I_CALLATMV, :I_CALLM, :I_CALL1, :I_CALLN, :I_RESET, :I_EXITRESET,
-   :I_CALLCONT, :I_SHIFT, :I_SHIFTCP, :S_TRIE_GEN, :T_TRIE_GEN2, :T_TRIE_GEN3, :T_VALUE, :T_DELAY, :T_TRY_FUNCTOR, :T_FUNCTOR,
-   :T_POP, :T_POPN, :T_TRY_VAR, :T_VAR, :T_TRY_ATTVARA, :T_ATTVARA, :T_TRY_ATTVARZ, :T_ATTVARZ, :T_TRY_ATTVARZT, :T_ATTVARZT,
-   :T_TRY_FLOAT, :T_FLOAT, :T_TRY_MPZ, :T_MPZ, :T_TRY_STRING, :T_STRING, :T_TRY_ATOM, :T_ATOM, :T_TRY_SMALLINT, :T_SMALLINT,
-   :T_TRY_SMALLINTW, :T_SMALLINTW, :T_CHECKWAKEUP
+    :D_BREAK, :I_NOP, :H_ATOM, :H_SMALLINT, :H_SMALLINTW, :H_NIL, :H_FLOAT, :H_MPZ, :H_MPQ,
+    :H_STRING, :H_VOID, :H_VOID_N,
+    :H_VAR, :H_FIRSTVAR, :H_FUNCTOR, :H_RFUNCTOR, :H_LIST, :H_RLIST, :H_POP, :H_LIST_FF,
+    :B_ATOM, :B_SMALLINT, :B_SMALLINTW,
+    :B_NIL, :B_FLOAT, :B_MPZ, :B_MPQ, :B_STRING, :B_ARGVAR, :B_VAR0, :B_VAR1, :B_VAR2,
+    :B_VAR, :B_UNIFY_FIRSTVAR, :B_UNIFY_VAR,
+    :B_UNIFY_EXIT, :B_UNIFY_FF, :B_UNIFY_VF, :B_UNIFY_FV, :B_UNIFY_VV, :B_UNIFY_FC,
+    :B_UNIFY_VC, :B_EQ_VV, :B_EQ_VC, :B_NEQ_VV,
+    :B_NEQ_VC, :B_ARG_CF, :B_ARG_VF, :B_ARGFIRSTVAR, :B_FIRSTVAR, :B_VOID, :B_FUNCTOR,
+    :B_RFUNCTOR, :B_LIST, :B_RLIST, :B_POP,
+    :I_CHP, :I_SSU_CHOICE, :I_SSU_COMMIT, :I_ENTER, :I_CONTEXT, :I_CALL, :I_DEPART,
+    :I_DEPARTATM, :I_DEPARTM, :I_EXIT,
+    :I_EXITFACT, :I_EXITQUERY, :I_YIELD, :L_NOLCO, :L_VAR, :L_VOID, :L_ATOM, :L_NIL,
+    :L_SMALLINT, :L_SMALLINTW, :I_LCALL,
+    :I_TCALL, :I_DET, :I_CUT, :C_JMP, :C_OR, :C_SOFTIFTHEN, :C_IFTHEN, :C_DET, :C_DETTRUE,
+    :C_DETFALSE, :C_NOT, :C_IFTHENELSE,
+    :C_FASTCOND, :C_FASTCUT, :C_VAR, :C_VAR_N, :C_LSCUT, :C_LCUT, :I_CUTCHP, :C_SCUT,
+    :C_LCUTIFTHEN, :C_CUT, :C_SOFTIF,
+    :C_SOFTCUT, :C_END, :C_FAIL, :I_FAIL, :I_TRUE, :I_VAR, :I_NONVAR, :I_INTEGER,
+    :I_RATIONAL, :I_FLOAT, :I_NUMBER, :I_ATOMIC,
+    :I_ATOM, :I_STRING, :I_COMPOUND, :I_CALLABLE, :S_VIRGIN, :S_UNDEF, :S_STATIC,
+    :S_DYNAMIC, :S_THREAD_LOCAL, :S_INCR_DYNAMIC,
+    :S_WRAP, :S_MULTIFILE, :S_TRUSTME, :S_CALLWRAPPER, :S_TABLED, :S_LIST, :S_MQUAL,
+    :S_LMQUAL, :S_SSU_DET, :S_DET, :A_ENTER,
+    :A_INTEGER, :A_INTEGERW, :A_MPZ, :A_MPQ, :A_DOUBLE, :A_VAR, :A_VAR0, :A_VAR1, :A_VAR2,
+    :A_FUNC0, :A_FUNC1, :A_FUNC2,
+    :A_FUNC, :A_ROUNDTOWARDS_A, :A_ROUNDTOWARDS_V, :A_ADD, :A_MUL, :A_ADD_FC, :A_LT, :A_LE,
+    :A_GT, :A_GE, :A_EQ, :A_NE, :A_IS,
+    :A_FIRSTVAR_IS, :I_FCALLDETVA, :I_FCALLDET0, :I_FCALLDET1, :I_FCALLDET2, :I_FCALLDET3,
+    :I_FCALLDET4, :I_FCALLDET5,
+    :I_FCALLDET6, :I_FCALLDET7, :I_FCALLDET8, :I_FCALLDET9, :I_FCALLDET10, :I_FEXITDET,
+    :I_FOPENNDET, :I_FCALLNDETVA,
+    :I_FCALLNDET0, :I_FCALLNDET1, :I_FCALLNDET2, :I_FCALLNDET3, :I_FCALLNDET4,
+    :I_FCALLNDET5, :I_FCALLNDET6, :I_FCALLNDET7,
+    :I_FCALLNDET8, :I_FCALLNDET9, :I_FCALLNDET10, :I_FEXITNDET, :I_FREDO, :I_CALLCLEANUP,
+    :I_EXITCLEANUP, :I_CATCH,
+    :I_EXITCATCH, :B_THROW, :I_CALLATM, :I_DEPARTATMV, :I_CALLATMV, :I_CALLM, :I_CALL1,
+    :I_CALLN, :I_RESET, :I_EXITRESET,
+    :I_CALLCONT, :I_SHIFT, :I_SHIFTCP, :S_TRIE_GEN, :T_TRIE_GEN2, :T_TRIE_GEN3, :T_VALUE,
+    :T_DELAY, :T_TRY_FUNCTOR, :T_FUNCTOR,
+    :T_POP, :T_POPN, :T_TRY_VAR, :T_VAR, :T_TRY_ATTVARA, :T_ATTVARA, :T_TRY_ATTVARZ,
+    :T_ATTVARZ, :T_TRY_ATTVARZT, :T_ATTVARZT,
+    :T_TRY_FLOAT, :T_FLOAT, :T_TRY_MPZ, :T_MPZ, :T_TRY_STRING, :T_STRING, :T_TRY_ATOM,
+    :T_ATOM, :T_TRY_SMALLINT, :T_SMALLINT,
+    :T_TRY_SMALLINTW, :T_SMALLINTW, :T_CHECKWAKEUP
 )
 
 # ORIGINAL (QLFB6b): the pin's instructions that have no entry in the kernel's `_CODE_TABLE`: `D_BREAK` (the debugger's break; never saved), the
 # `*W` forms (`CODES_PER_WORD` is 1 on this build: the saver writes `V_*_INTEGER` for an integer of any size, the loader makes `H_SMALLINT`
 # or `A_INTEGER`), `S_THREAD_LOCAL`, `B_THROW`, and the two trie instructions with a word operand.
 const _PIN_NO_KERNEL = (
-    :D_BREAK, :H_SMALLINTW, :B_SMALLINTW, :L_SMALLINTW, :S_THREAD_LOCAL, :A_INTEGERW, :B_THROW, :T_TRY_SMALLINTW, :T_SMALLINTW,
+    :D_BREAK, :H_SMALLINTW, :B_SMALLINTW, :L_SMALLINTW, :S_THREAD_LOCAL, :A_INTEGERW,
+    :B_THROW, :T_TRY_SMALLINTW, :T_SMALLINTW
 )
 
 # ORIGINAL (QLFB6b): the index in `_CODE_TABLE` of the instruction named `name` (the opcode + 1), 0 if the kernel has none.
@@ -2590,7 +2645,9 @@ function _pin_kernel_index(name::Symbol)::Int
 end
 
 # ORIGINAL (QLFB6b): for each pin op (index + 1), the kernel's opcode (index in the table - 1), -1 for an instruction the kernel has none of.
-const _PIN_KERNEL_OPS = ntuple(i -> _pin_kernel_index(_PIN_VMI_NAMES[i]) - 1, length(_PIN_VMI_NAMES))
+const _PIN_KERNEL_OPS = ntuple(
+    i -> _pin_kernel_index(_PIN_VMI_NAMES[i]) - 1, length(_PIN_VMI_NAMES)
+)
 
 # ORIGINAL (QLFB6b): the kernel's opcode of the pin's instruction number `op` (the number in a state file); `nothing` for one the kernel has no entry
 # for (`_PIN_NO_KERNEL`). An `op` of `I_HIGHEST` or more is the caller's fatal error (pl-qlf.c:1479).
@@ -2649,7 +2706,9 @@ end
 
 "A clause being loaded: no code, the code of `ctx`."
 function qlf_clause_code(ctx::module_t{T}, skip::Bool) where {T}
-    return qlf_clause_code{T}(code[], T[], Procedure{T}[], vm_rlabel_state(), ctx, skip, false)
+    return qlf_clause_code{T}(
+        code[], T[], Procedure{T}[], vm_rlabel_state(), ctx, skip, false
+    )
 end
 
 # ORIGINAL (QLFB6c): the integer instruction of the `V_*_INTEGER` pseudo ops and of `H_SMALLINT`/`B_SMALLINT` of a state file. `CODES_PER_WORD` is 1
@@ -2702,7 +2761,8 @@ end
 # `B_UNIFY_VC`, `B_EQ_VC`, `B_NEQ_VC` (a literal); a dict functor is `NotPortedError` unless the clause is skipped.
 "Read one operand of the kind `kind` of the instruction `name` from the state file and add it to the clause being loaded (pl-qlf.c)."
 function _qlf_operand!(
-    ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}, name::Symbol, kind::UInt8, n::Int
+    ld::PL_local_data{T}, state::wic_state{T}, b::qlf_clause_code{T}, name::Symbol,
+    kind::UInt8, n::Int
 )::Nothing where {T}
     fd = state.wicFd::IOSTREAM
     gd = _query_gd(ld)
@@ -2725,7 +2785,13 @@ function _qlf_operand!(
         fname = nameFunctor(ld.functors, w)
         arity = arityFunctor(ld.functors, w)
         if fname == ATOM_dict && !b.skip
-            throw(NotPortedError{T}(mk_sym(T, :dict), "a clause with a dict functor (resortDictsInClause)", "QLFB6c"))
+            throw(
+                NotPortedError{T}(
+                    mk_sym(T, :dict),
+                    "a clause with a dict functor (resortDictsInClause)",
+                    "QLFB6c"
+                )
+            )
         end
         lit = code(0)                                           # `$expr/n`: no literal
         if fname != ld.atom_dexpr
@@ -2747,7 +2813,9 @@ function _qlf_operand!(
         f = word(loadXR(ld, state))
         aname = _atom_value(ld, nameFunctor(ld.functors, f))
         i = indexArithFunction(T, sym_key(aname), arityFunctor(ld.functors, f))
-        i >= 0 || error("assertion failed: no arithmetic function for the functor of an A_FUNC at $(Stell64(fd))")
+        i >= 0 || error(
+            "assertion failed: no arithmetic function for the functor of an A_FUNC at $(Stell64(fd))"
+        )
         push!(b.codes, code(i))
     elseif kind == CA1_MODULE
         m = _xr_word2ptr(state, loadXR(ld, state))
@@ -2764,7 +2832,13 @@ function _qlf_operand!(
         v = qlfGetInt64(fd)
         if name === :L_SMALLINT
             _holds_payload(T, Int64) && PLMINTAGGEDINT <= v <= PLMAXTAGGEDINT ||
-                throw(NotPortedError{T}(mk_sym(T, :L_SMALLINT), "an L_SMALLINT of an integer outside the tagged range", "QLFB6c"))
+                throw(
+                    NotPortedError{T}(
+                        mk_sym(T, :L_SMALLINT),
+                        "an L_SMALLINT of an integer outside the tagged range",
+                        "QLFB6c"
+                    )
+                )
             push!(b.codes, consInt(v))
         else
             push!(b.codes, reinterpret(code, v))
@@ -2809,15 +2883,33 @@ function _qlf_instruction!(
         return false
     elseif op == V_H_INTEGER || op == V_B_INTEGER || op == V_A_INTEGER
         v = qlfGetInt64(fd)
-        _qlf_put_integer!(b, op == V_H_INTEGER ? :H_SMALLINT : op == V_B_INTEGER ? :B_SMALLINT : :A_INTEGER, v)
+        _qlf_put_integer!(
+            b,
+            if op == V_H_INTEGER
+                :H_SMALLINT
+            elseif op == V_B_INTEGER
+                :B_SMALLINT
+            else
+                :A_INTEGER
+            end,
+            v
+        )
         return false
     end
 
     op >= _PIN_I_HIGHEST && error("Illegal op-code ($op) at $(Stell64(fd))")
     name = _PIN_VMI_NAMES[Int(op) + 1]
     kop = _pin_kernel_op(op)
-    kop === nothing && error("Illegal op-code ($op, $name) at $(Stell64(fd)): the kernel has no such instruction")
-    _pin_refused(name) && throw(NotPortedError{T}(mk_sym(T, name), "loading the VM instruction $name of a state file", "QLFB6c"))
+    kop === nothing && error(
+        "Illegal op-code ($op, $name) at $(Stell64(fd)): the kernel has no such instruction"
+    )
+    _pin_refused(name) && throw(
+        NotPortedError{T}(
+            mk_sym(T, name),
+            "loading the VM instruction $name of a state file",
+            "QLFB6c"
+        )
+    )
 
     if name === :H_SMALLINT || name === :B_SMALLINT
         _qlf_put_integer!(b, name, qlfGetInt64(fd))
@@ -2836,7 +2928,9 @@ function _qlf_instruction!(
         _qlf_operand!(ld, state, b, name, kind, n)
     end
     length(b.codes) - start == 1 + info.arguments ||
-        error("the operands of $name are $(length(b.codes) - start - 1) words, the table says $(info.arguments)")
+        error(
+            "the operands of $name are $(length(b.codes) - start - 1) words, the table says $(info.arguments)"
+        )
 
     return kop == I_EXITFACT || kop == I_EXIT
 end
@@ -2851,13 +2945,16 @@ end
 # for the second, then calls them with the other pointer: a NULL dereference), and `of` of 0 is not acquired; the end of the file inside the
 # record is a `qlfLoadError` (upstream's `Qgetc` of -1 matches no `case` and loops for ever).
 "Read the record of a predicate: its flags and its clauses (VM code with the kernel's opcodes), asserted into the procedure unless `skip` (pl-qlf.c)."
-function loadPredicate(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
+function loadPredicate(
+    ld::PL_local_data{T}, state::wic_state{T}, skip::Bool
+)::Bool where {T}
     gd = _query_gd(ld)
     fd = state.wicFd::IOSTREAM
     f = loadXR(ld, state)
     csf = nothing                                       # SourceFile csf = NULL
     proc = lookupProcedureToDefine(
-        gd, ld, _atom_value(ld, nameFunctor(ld.functors, f)), Int(arityFunctor(ld.functors, f)),
+        gd, ld, _atom_value(ld, nameFunctor(ld.functors, f)),
+        Int(arityFunctor(ld.functors, f)),
         gd.modules[ld.modules_source]
     )
     proc === nothing && return false
@@ -3092,7 +3189,8 @@ function loadPart(
                 skip = true
                 ld.modules_source = m.index
             else
-                declareModule(gd, ld, mname, nothing, nothing, cs, line, false) || return false
+                declareModule(gd, ld, mname, nothing, nothing, cs, line, false) ||
+                    return false
             end
 
             if module_ref !== nothing
@@ -3203,7 +3301,8 @@ function loadStatement(
 
                 (
                     PL_unify_functor(ld, msg, mk_sym(T, :goal_failed), 2) &&
-                    _PL_get_arg(ld, 1, msg, a) && PL_unify_atom(ld, a, mk_sym(T, :directive)) &&
+                    _PL_get_arg(ld, 1, msg, a) &&
+                    PL_unify_atom(ld, a, mk_sym(T, :directive)) &&
                     _PL_get_arg(ld, 2, msg, a) && PL_unify(ld, a, goal) &&
                     printMessage(ld, :warning, msg)
                 ) || PL_clear_exception(ld)
@@ -3270,7 +3369,9 @@ end
 # (pl-qlf.c:996-1010)
 # DIVERGES: `ld` is an argument; the state is a fresh `wic_state{T}()` (the `memset`).
 "Load the intermediate code state from the stream `fd`; `rcpath` is the ZIP file name (pl-qlf.c)."
-function loadWicFromStream(ld::PL_local_data{T}, rcpath::String, fd::IOSTREAM)::Bool where {T}
+function loadWicFromStream(
+    ld::PL_local_data{T}, rcpath::String, fd::IOSTREAM
+)::Bool where {T}
     state = wic_state{T}()
     state.wicFd = fd
     state.wicFile = rcpath
@@ -3847,7 +3948,9 @@ function saveXR(ld::PL_local_data{T}, state::wic_state, xr::UInt64)::Nothing whe
             end
             return nothing
         end
-        error("saveXR: assertion failed (a word that is no tagged integer, float, string or atom): $xr")  # assert(0)
+        error(
+            "saveXR: assertion failed (a word that is no tagged integer, float, string or atom): $xr"
+        )  # assert(0)
     end
 
     if xr == ld.atom_nil_w
@@ -3915,14 +4018,18 @@ end
 # DIVERGES: the functor of the definition is looked up by its name and arity (`lookupFunctorDef`); its module is the index `module_` in the
 # database's module table (0: NULL).
 "Write the XR entry of the procedure `p`: a reference to an entry saved before, or `XR_PRED`, its functor and its module (pl-qlf.c)."
-function saveXRProc(ld::PL_local_data{T}, state::wic_state, p::Procedure{T})::Nothing where {T}
+function saveXRProc(
+    ld::PL_local_data{T}, state::wic_state, p::Procedure{T}
+)::Nothing where {T}
     fd = state.wicFd::IOSTREAM
 
     savedXRPointer(ld, state, p) && return nothing
 
     def = p.definition
     Sputc(XR_PRED, fd)
-    saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity))
+    saveXRFunctor(
+        ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity)
+    )
     saveXRModule(ld, state, def.module_ == 0 ? nothing : _query_gd(ld).modules[def.module_])
     return nothing
 end
@@ -3956,7 +4063,9 @@ end
 # term reference per compound (`_PL_get_arg`); `FUNCTOR_dvard1` is the compound `'$VAR$'/1` (its name's atom word and arity 1), its argument a
 # tagged integer; a `$expr/n` compound of the kernel has no upstream counterpart and is an `error`, as is a variable (`assert(isAtomic(*t))`).
 "Write the term `t` refers to: `v` and the number of a `'\$VAR\$'(N)`, `t`, the functor and the arguments of a compound, else the XR entry of the atomic (pl-qlf.c)."
-function do_save_qlf_term(ld::PL_local_data{T}, state::wic_state, t::term_t)::Nothing where {T}
+function do_save_qlf_term(
+    ld::PL_local_data{T}, state::wic_state, t::term_t
+)::Nothing where {T}
     fd = state.wicFd::IOSTREAM
     k, w, _ = _deref_loc(ld, -(t + 1))
 
@@ -4089,7 +4198,7 @@ end
 # DIVERGES: the number is a `BigInt`; `mpz_sizeinbase(mpz, 2)` is `ndigits(abs(mpz), base=2)` (1 for 0, as GMP's); the size is the answer (`*szp`).
 "Write the header of the GMP number `mpz`: its size in bytes, negative for a negative number; answer the size (pl-qlf.c)."
 function put_mpz_size(fd::IOSTREAM, mpz::BigInt)::Int
-    size = (ndigits(abs(mpz), base = 2) + 7) ÷ 8
+    size = (ndigits(abs(mpz); base=2) + 7) ÷ 8
     hdrsize = mpz < 0 ? -size : size
 
     qlfPutInt64(Int64(hdrsize), fd)
@@ -4106,7 +4215,7 @@ function put_mpz_bits(fd::IOSTREAM, mpz::BigInt, size::Int)::Nothing
     bytes = UInt8[]
 
     if !iszero(a)
-        hex = string(a, base = 16)
+        hex = string(a; base=16)
         isodd(length(hex)) && (hex = "0" * hex)
         bytes = hex2bytes(hex)
     end
@@ -4149,7 +4258,8 @@ end
 # ORIGINAL (QLFB8a): the integer of a literal that is a big or small integer, as a `BigInt` (the `H_MPZ`/`B_MPZ` literal `_qlf_put_integer!` makes).
 "The value of the integer `lit` as a `BigInt`."
 function _qlf_literal_bigint(lit)::BigInt
-    number_kind(lit) == NUM_INTEGER || error("a CA1_MPZ operand whose literal is no integer")
+    number_kind(lit) == NUM_INTEGER ||
+        error("a CA1_MPZ operand whose literal is no integer")
     return integer_is_int64(lit) ? BigInt(int64_value(lit)) : bigint_value(lit)
 end
 
@@ -4195,7 +4305,8 @@ end
 # value); `CA1_VAR`/`CA1_FVAR`/`CA1_CHP` the slot number (`VARNUM`, upstream's `VAR_OFFSET`); the GMP numbers via `put_mpz_size`/`put_mpz_bits`.
 "Write the operand word `w` of kind `kind` of the instruction `name` at position `pc` of `clause` to the state file (pl-qlf.c)."
 function _qlf_save_operand!(
-    ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}, lstate::vm_wlabel_state, name::Symbol, kind::UInt8, w::code, pc::Int,
+    ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}, lstate::vm_wlabel_state,
+    name::Symbol, kind::UInt8, w::code, pc::Int,
     nargs::Int, n::Int
 )::Nothing where {T}
     fd = state.wicFd::IOSTREAM
@@ -4205,16 +4316,26 @@ function _qlf_save_operand!(
         saveXRProc(ld, state, clause.procedures[Int(w)])
     elseif kind == CA1_LPROC
         def = clause.procedures[Int(w)].definition
-        saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity))
+        saveXRFunctor(
+            ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity)
+        )
     elseif kind == CA1_MODULE
         saveXRModule(ld, state, w == 0 ? nothing : gd.modules[Int(w)])
     elseif kind == CA1_FUNC
         saveXRFunctor(ld, state, functor_operand_word(w))
     elseif kind == CA1_AFUNC
         (aname, aarity) = functorArithFunction(Int(w))
-        saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, aname)), aarity))
+        saveXRFunctor(
+            ld,
+            state,
+            lookupFunctorDef(ld.functors, _atom_word!(ld, mk_sym(T, aname)), aarity)
+        )
     elseif kind == CA1_DATA
-        lit = (name === :H_ATOM || name === :B_ATOM || name === :L_ATOM) ? atom_literal(w) : Int(w)
+        lit = if (name === :H_ATOM || name === :B_ATOM || name === :L_ATOM)
+            atom_literal(w)
+        else
+            Int(w)
+        end
         saveXR(ld, state, _word_of!(ld, clause.literals[lit]))
     elseif kind == CA1_JUMP
         lbl = push_wlabel(lstate, pc + 1 + nargs + Int(reinterpret(Int64, w)))
@@ -4252,7 +4373,8 @@ end
 # has argument kinds. Answers the position of the next instruction.
 "Write the instruction at position `pc` of `clause` (its label records first, then its pin number and operands); answer the position after it (pl-qlf.c)."
 function _qlf_save_instruction!(
-    ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}, lstate::vm_wlabel_state, pc::Int
+    ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}, lstate::vm_wlabel_state,
+    pc::Int
 )::Int where {T}
     fd = state.wicFd::IOSTREAM
     kop = clause.codes[pc]
@@ -4262,7 +4384,9 @@ function _qlf_save_instruction!(
 
     emit_wlabels(lstate, pc, fd)                                # emit_wlabels(&lstate, si, fd)
     pc + nargs <= length(clause.codes) ||
-        error("the clause ends inside the instruction $name at word $pc (code size $(length(clause.codes)))")
+        error(
+            "the clause ends inside the instruction $name at word $pc (code size $(length(clause.codes)))"
+        )
 
     if name === :H_SMALLINT || name === :B_SMALLINT
         qlfPutUInt32(UInt32(name === :H_SMALLINT ? V_H_INTEGER : V_B_INTEGER), fd)
@@ -4274,9 +4398,14 @@ function _qlf_save_instruction!(
         return pc + 1 + nargs
     end
 
-    _pin_refused(name) && throw(NotPortedError{T}(mk_sym(T, name), "saving the VM instruction $name to a state file", "QLFB8a"))
+    _pin_refused(name) && throw(
+        NotPortedError{T}(
+            mk_sym(T, name), "saving the VM instruction $name to a state file", "QLFB8a"
+        )
+    )
     num = _kernel_pin_op(kop)
-    num >= 0 || error("the kernel's instruction $name has no number in the state file of the pin")
+    num >= 0 ||
+        error("the kernel's instruction $name has no number in the state file of the pin")
     qlfPutUInt32(UInt32(num), fd)                               # qlfPutUInt32(op, fd)
 
     n = 0
@@ -4284,7 +4413,9 @@ function _qlf_save_instruction!(
         kind = info.argtype[k]
         kind == 0x00 && break
         n += 1
-        _qlf_save_operand!(ld, state, clause, lstate, name, kind, clause.codes[pc + k], pc, nargs, k)
+        _qlf_save_operand!(
+            ld, state, clause, lstate, name, kind, clause.codes[pc + k], pc, nargs, k
+        )
     end
     n == nargs || error("the operands of $name are $n kinds, the table says $nargs words")
 
@@ -4298,7 +4429,9 @@ end
 # argument `ld`; `lstate` is a `vm_wlabel_state`; the `DEBUG` lines are dropped; `(uint32_t)` casts are `UInt32`. The loop runs over the code positions
 # 1 to `length(clause.codes)` (`ep = bp + code_size`), a label whose target is the end of the code is left out, as upstream's.
 "Write the clause `clause` to the state file: the record `C`, its line, owner and source files, variable counts, flags, and its instructions (pl-qlf.c)."
-function saveWicClause(ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T})::Nothing where {T}
+function saveWicClause(
+    ld::PL_local_data{T}, state::wic_state{T}, clause::Clause{T}
+)::Nothing where {T}
     gd = _query_gd(ld)
     fd = state.wicFd::IOSTREAM
     obf = state.obfuscate != 0
@@ -4332,7 +4465,9 @@ end
 # (`lookupFunctorDef`, as `saveXRProc`); `sclass` is the class atom (`ATOM_development` from `addClauseWic`), compared by `predicateFlags`. A definition
 # with no module (`module_` 0) is an `error`: upstream's `def->module` is never NULL.
 "Start the record of the predicate `def` in the state file unless it is the current one: `P` (in the source module) or `O` and the module, its functor and its flags (pl-qlf.c)."
-function openPredicateWic(ld::PL_local_data{T}, state::wic_state{T}, def::Definition{T}, sclass::T)::Nothing where {T}
+function openPredicateWic(
+    ld::PL_local_data{T}, state::wic_state{T}, def::Definition{T}, sclass::T
+)::Nothing where {T}
     if state.currentPred !== def
         fd = state.wicFd::IOSTREAM
         mode = predicateFlags(def, sclass)
@@ -4340,7 +4475,9 @@ function openPredicateWic(ld::PL_local_data{T}, state::wic_state{T}, def::Defini
         closePredicateWic(state)
         state.currentPred = def
 
-        def.module_ == 0 && error("openPredicateWic: the definition of $(sym_text(def.name))/$(def.arity) has no module")
+        def.module_ == 0 && error(
+            "openPredicateWic: the definition of $(sym_text(def.name))/$(def.arity) has no module"
+        )
         if def.module_ != ld.modules_source
             Sputc(Int('O'), fd)
             saveXR(ld, state, _atom_word!(ld, _query_gd(ld).modules[def.module_].atom))
@@ -4348,7 +4485,9 @@ function openPredicateWic(ld::PL_local_data{T}, state::wic_state{T}, def::Defini
             Sputc(Int('P'), fd)
         end
 
-        saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity))
+        saveXRFunctor(
+            ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity)
+        )
         qlfPutUInt32(mode, fd)
     end
     return nothing
@@ -4421,7 +4560,9 @@ end
 "Close the state file being written: the open predicate, the source marks, the stream and the XR administration; true when the stream closed without error (pl-qlf.c)."
 function qlfClose(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
     state.parent === nothing ||
-        error("qlfClose: a state with a parent needs `ld.qlf_write_state` typed beyond Nothing (LD2: pl-global.jl qlf_write_state)")
+        error(
+            "qlfClose: a state with a parent needs `ld.qlf_write_state` typed beyond Nothing (LD2: pl-global.jl qlf_write_state)"
+        )
 
     closePredicateWic(state)
     writeSourceMarks(state)
@@ -4464,7 +4605,9 @@ end
 # loads the same: `loadModuleProperties` reads them as a set); a key no longer in `m.public_` is left out; each functor is looked up by the predicate's
 # name and arity (`lookupFunctorDef`). The `DEBUG` lines are dropped.
 "Start a module in the state file: `Q`, `M`, the name, its source file and line (or `-`), its class, its supers and the functors it exports, then `X` (pl-qlf.c)."
-function qlfStartModule(ld::PL_local_data{T}, state::wic_state{T}, m::module_t{T})::Bool where {T}
+function qlfStartModule(
+    ld::PL_local_data{T}, state::wic_state{T}, m::module_t{T}
+)::Bool where {T}
     gd = _query_gd(ld)
     fd = state.wicFd::IOSTREAM
 
@@ -4494,7 +4637,9 @@ function qlfStartModule(ld::PL_local_data{T}, state::wic_state{T}, m::module_t{T
         def = proc.definition
 
         Sputc(Int('E'), fd)
-        saveXRFunctor(ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity))
+        saveXRFunctor(
+            ld, state, lookupFunctorDef(ld.functors, _atom_word!(ld, def.name), def.arity)
+        )
     end
 
     Sputc(Int('X'), fd)
@@ -4506,7 +4651,9 @@ end
 # (pl-qlf.c:4057-4067)
 # DIVERGES: `GET_LD` is the argument `ld`.
 "Start a sub-module part in the state file: `M` and the module's name (pl-qlf.c)."
-function qlfStartSubModule(ld::PL_local_data{T}, state::wic_state{T}, m::module_t{T})::Bool where {T}
+function qlfStartSubModule(
+    ld::PL_local_data{T}, state::wic_state{T}, m::module_t{T}
+)::Bool where {T}
     fd = state.wicFd::IOSTREAM
 
     closePredicateWic(state)

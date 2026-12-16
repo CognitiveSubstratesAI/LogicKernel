@@ -1373,7 +1373,7 @@ function _manifest_index(T)
             LK.declareModule,
             Tuple{
                 GD, LD, T, Union{Nothing, T}, Union{Nothing, T}, LK.SourceFile{T}, Int,
-                Bool,
+                Bool
             },
             false
         ),
@@ -4626,7 +4626,11 @@ _index_entry_points(T) = (
     (LK.saveXRProc, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Procedure{T}}, false),
     (LK.src_file_status, Tuple{LK.SourceFile{T}}, false),
     (LK.saveXRSourceFile, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Nothing}, false),
-    (LK.saveXRSourceFile, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.SourceFile{T}}, false),
+    (
+        LK.saveXRSourceFile,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.SourceFile{T}},
+        false
+    ),
     (LK.do_save_qlf_term, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
     (LK.saveQlfTerm, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, Int}, false),
     # QLF1B: `$file_hash` (hashStreamContent, fileContentHash) and the QLF header predicates (`$qlf_versions`, `$qlf_is_compatible`)
@@ -4653,7 +4657,11 @@ _index_entry_points(T) = (
     (LK.qlfVersion, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String}, false),
     (LK.qlfIsCompatible, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, String}, false),
     (LK.open_qlf_file, Tuple{LK.PL_local_data{T}, String}, false),
-    (LK.qlfInfo, Tuple{LK.PL_local_data{T}, String, Int, Int, Int, Int, Int, Int, Int, Int}, false),
+    (
+        LK.qlfInfo,
+        Tuple{LK.PL_local_data{T}, String, Int, Int, Int, Int, Int, Int, Int, Int},
+        false
+    ),
     # QLFB: `$qlf_sources` and the path translation it reads the source names through (written against QLF2A's qlf_state{T})
     (
         LK.pushPathTranslation,
@@ -4674,7 +4682,11 @@ _index_entry_points(T) = (
     (LK._xr_ptr2word, Tuple{LK.wic_state{T}, LK.SourceFile{T}}, false),
     (LK._xr_word2ptr, Tuple{LK.wic_state{T}, UInt64}, false),
     (LK._qlf_record_atom!, Tuple{LK.PL_local_data{T}, UInt64, Vector{UInt8}}, false),
-    (LK.getAtom, Tuple{LK.PL_local_data{T}, LK.IOSTREAM, Union{Nothing, LK.PL_blob_t}}, false),
+    (
+        LK.getAtom,
+        Tuple{LK.PL_local_data{T}, LK.IOSTREAM, Union{Nothing, LK.PL_blob_t}},
+        false
+    ),
     (LK.getBlobType, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
     (LK.getBlob, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (LK.loadXR, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
@@ -4738,7 +4750,14 @@ _index_entry_points(T) = (
     (LK._qlf_put_integer!, Tuple{LK.qlf_clause_code{T}, Symbol, Int64}, false),
     (
         LK._qlf_operand!,
-        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.qlf_clause_code{T}, Symbol, UInt8, Int},
+        Tuple{
+            LK.PL_local_data{T},
+            LK.wic_state{T},
+            LK.qlf_clause_code{T},
+            Symbol,
+            UInt8,
+            Int
+        },
         false
     ),
     (
@@ -4753,7 +4772,7 @@ _index_entry_points(T) = (
         LK._qlf_save_operand!,
         Tuple{
             LK.PL_local_data{T}, LK.wic_state{T}, LK.Clause{T}, LK.vm_wlabel_state,
-            Symbol, UInt8, LK.code, Int, Int, Int,
+            Symbol, UInt8, LK.code, Int, Int, Int
         },
         false
     ),
@@ -4764,14 +4783,22 @@ _index_entry_points(T) = (
     ),
     (LK.saveWicClause, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Clause{T}}, false),
     # QLFB8b — pl-qlf.c: the predicate record and the header of a state file being written
-    (LK.openPredicateWic, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Definition{T}, T}, false),
+    (
+        LK.openPredicateWic,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.Definition{T}, T},
+        false
+    ),
     (LK.writeWicHeader, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     # QLFB8c — pl-qlf.c: opening and closing a state file being written, the source entry
     (LK.qlfOpen, Tuple{LK.PL_local_data{T}, Int}, false),
     (LK.qlfClose, Tuple{LK.PL_local_data{T}, LK.wic_state{T}}, false),
     (LK.qlfSaveSource, Tuple{LK.wic_state{T}, LK.SourceFile{T}}, false),
     (LK.qlfStartModule, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.module_t{T}}, false),
-    (LK.qlfStartSubModule, Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.module_t{T}}, false),
+    (
+        LK.qlfStartSubModule,
+        Tuple{LK.PL_local_data{T}, LK.wic_state{T}, LK.module_t{T}},
+        false
+    ),
     (LK.qlfStartFile, Tuple{LK.wic_state{T}, LK.SourceFile{T}}, false),
     (LK.qlfEndPart, Tuple{LK.wic_state{T}}, false),
     # QLFB9 — pl-qlf.c: addClauseWic, addDirectiveWic and importWic with a state
@@ -4795,7 +4822,7 @@ _index_entry_points(T) = (
         LK.loadPart,
         Tuple{
             LK.PL_local_data{T}, LK.wic_state{T},
-            Union{Nothing, Base.RefValue{Union{Nothing, LK.module_t{T}}}}, Bool,
+            Union{Nothing, Base.RefValue{Union{Nothing, LK.module_t{T}}}}, Bool
         },
         false
     ),
@@ -4803,7 +4830,7 @@ _index_entry_points(T) = (
         LK.qlfLoad,
         Tuple{
             LK.PL_local_data{T}, LK.wic_state{T},
-            Union{Nothing, Base.RefValue{Union{Nothing, LK.module_t{T}}}},
+            Union{Nothing, Base.RefValue{Union{Nothing, LK.module_t{T}}}}
         },
         false
     ),
@@ -4816,7 +4843,7 @@ _index_entry_points(T) = (
         LK.importDefinitionModule,
         Tuple{
             LK.PL_global_data{T}, LK.PL_local_data{T}, LK.module_t{T},
-            LK.Definition{T}, Int,
+            LK.Definition{T}, Int
         },
         false
     ),
