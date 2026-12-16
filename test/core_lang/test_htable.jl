@@ -94,17 +94,17 @@ end
     # the comment, so a row that reads the other shift fails.   key: (size 16, size 64)   shift-8 answers
     @test LK.PTR_HASH_SHIFT == 7
     for (p, b16, b64) in (
-            (128, 1, 1),         # shift 8: 0, 0
-            (256, 2, 2),         # shift 8: 1, 1
-            (384, 3, 3),         # shift 8: 1, 1
-            (640, 5, 5),         # shift 8: 2, 2
-            (300, 14, 46),       # shift 8: 13, 45
-            (1000, 15, 47),      # shift 8: 11, 43
-            (4096, 1, 33),       # shift 8: 0, 16
-            (4660, 1, 17),       # shift 8: 6, 38
-            (5000, 14, 46),      # shift 8: 11, 27
-            (65666, 3, 19),      # shift 8: 10, 10
-        )
+        (128, 1, 1),         # shift 8: 0, 0
+        (256, 2, 2),         # shift 8: 1, 1
+        (384, 3, 3),         # shift 8: 1, 1
+        (640, 5, 5),         # shift 8: 2, 2
+        (300, 14, 46),       # shift 8: 13, 45
+        (1000, 15, 47),      # shift 8: 11, 43
+        (4096, 1, 33),       # shift 8: 0, 16
+        (4660, 1, 17),       # shift 8: 6, 38
+        (5000, 14, 46),      # shift 8: 11, 27
+        (65666, 3, 19)      # shift 8: 10, 10
+    )
         @test LK.pointerHashValue(UInt64(p), 16) == b16
         @test LK.pointerHashValue(UInt64(p), 64) == b64
     end

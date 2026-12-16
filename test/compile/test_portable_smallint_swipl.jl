@@ -32,6 +32,7 @@ end
 # `(word)(sword)(int32_t)(uint32_t)w == w` under portable_vmi. The word is `i << 8 | TAG_INTEGER` (LMASK_BITS 8,
 # bb4ccf71), so the bound is -2^23 <= i < 2^23, NOT the ±2^24 of 10.1.20 (7 mask bits) and NOT
 # PLMINTAGGEDINT32 (that stays ±2^24). Expected values: python3, `w = (i << 8 | 3) mod 2^64`, int32 round trip.
+# TERM TYPES PER CHUNK: ALL — is_portable_constant on every term type: src/pl-comp.jl
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 using LogicKernel:
     is_portable_constant, PLMINTAGGEDINT32, PLMAXTAGGEDINT32, mk_nil, mk_expr

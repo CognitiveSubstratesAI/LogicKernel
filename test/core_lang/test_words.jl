@@ -33,16 +33,21 @@ const _WD_STGS = (LK.STG_STATIC, LK.STG_GLOBAL, LK.STG_LOCAL, LK.STG_RESERVED)
     # #define VARIANT_BIT (0x1<<5); TAGEX_MASK (TAG_MASK|STG_MASK|VARIANT_BIT); TAGEX_COUNT 64;
     # KIND_MPQ (TAG_INTEGER|VARIANT_BIT); CELL_VAL_SHIFT LMASK_BITS; INDHDR_BIT STG_LOCAL
     @test LK.VARIANT_BIT == 0x20 && LK.TAGEX_MASK == 0x3f && LK.TAGEX_COUNT == 64
-    @test LK.KIND_MPQ == 0x23 && LK.CELL_VAL_SHIFT == LK.LMASK_BITS && LK.INDHDR_BIT == LK.STG_LOCAL
+    @test LK.KIND_MPQ == 0x23 && LK.CELL_VAL_SHIFT == LK.LMASK_BITS &&
+        LK.INDHDR_BIT == LK.STG_LOCAL
     # the low byte is exactly the kind and the two GC bits: no overlap, no gap
     @test LK.TAGEX_MASK | LK.MARK_MASK | LK.FIRST_MASK == 0xff
-    @test count_ones(LK.TAGEX_MASK) + count_ones(LK.MARK_MASK) + count_ones(LK.FIRST_MASK) == 8
+    @test count_ones(LK.TAGEX_MASK) + count_ones(LK.MARK_MASK) +
+          count_ones(LK.FIRST_MASK) == 8
     # TAGEX_INDIRECT_MPQ (KIND_MPQ|STG_GLOBAL), TAGEX_PTRINT (TAG_INTEGER|STG_INLINE|VARIANT_BIT)
     @test LK.TAGEX_INDIRECT_MPQ == 0x2b && LK.TAGEX_PTRINT == 0x23
     @test LK.TAGEX_INDIRECT_INT == 0x0b && LK.TAGEX_INDIRECT_MPQ != LK.TAGEX_INDIRECT_INT
     # every tagex value is below TAGEX_COUNT
-    @test all(<(LK.TAGEX_COUNT), (LK.TAGEX_VAR, LK.TAGEX_INDIRECT_MPQ, LK.TAGEX_PTRINT,
-        LK.TAGEX_INDIRECT_FLOAT, LK.TAGEX_INDIRECT_STRING, LK.TAGEX_TRIE_ATTVAR_END))
+    @test all(
+        <(LK.TAGEX_COUNT),
+        (LK.TAGEX_VAR, LK.TAGEX_INDIRECT_MPQ, LK.TAGEX_PTRINT,
+            LK.TAGEX_INDIRECT_FLOAT, LK.TAGEX_INDIRECT_STRING, LK.TAGEX_TRIE_ATTVAR_END)
+    )
 end
 
 @testset "every tag × storage × variant triple: tag, storage, tagex, indKind and the tests on a word" begin
@@ -61,7 +66,8 @@ end
         # isTaggedInt: (w & (TAG_MASK|STG_MASK)) == (TAG_INTEGER|STG_INLINE): the variant bit is ignored (a pointer integer is one)
         @test LK.isTaggedIntW(w) == (t == LK.TAG_INTEGER && s == LK.STG_STATIC)
         # isPtrInt: tagex == TAGEX_PTRINT
-        @test LK.isPtrInt(w) == (t == LK.TAG_INTEGER && s == LK.STG_STATIC && v == LK.VARIANT_BIT)
+        @test LK.isPtrInt(w) ==
+            (t == LK.TAG_INTEGER && s == LK.STG_STATIC && v == LK.VARIANT_BIT)
         # INDIRECT_BM: INTEGER (also with the variant bit: KIND_MPQ), FLOAT, STRING with STG_GLOBAL or STG_LOCAL
         @test LK.isIndirect(w) ==
             (
@@ -86,7 +92,8 @@ end
     # a rational's indirect and an integer's differ only in the variant bit, on both storages
     for s in (LK.STG_GLOBAL, LK.STG_LOCAL)
         @test LK.isIndirect(LK.KIND_MPQ | s) && LK.isIndirect(LK.TAG_INTEGER | s)
-        @test LK.indKind(LK.KIND_MPQ | s) == LK.KIND_MPQ && LK.indKind(LK.TAG_INTEGER | s) == LK.TAG_INTEGER
+        @test LK.indKind(LK.KIND_MPQ | s) == LK.KIND_MPQ &&
+            LK.indKind(LK.TAG_INTEGER | s) == LK.TAG_INTEGER
     end
     # consIndirect(p, kind) = consPtr(p, kind|STG_GLOBAL): the kind survives
     @test LK.tagex(LK.consPtr(9, LK.KIND_MPQ | LK.STG_GLOBAL)) == LK.TAGEX_INDIRECT_MPQ
@@ -94,7 +101,8 @@ end
 
 @testset "MK_ATOM and the functor word start their value at LMASK_BITS" begin
     # MK_ATOM(n) = (n << LMASK_BITS) | TAG_ATOM | STG_STATIC; MK_FUNCTOR(n, a) = ((n << F_ARITY_BITS | a) << LMASK_BITS) | TAG_ATOM | STG_GLOBAL
-    @test LK.MK_ATOM(UInt64(5)) == (UInt64(5) << 8) | LK.TAG_ATOM && LK.indexAtom(LK.MK_ATOM(UInt64(5))) == 5
+    @test LK.MK_ATOM(UInt64(5)) == (UInt64(5) << 8) | LK.TAG_ATOM &&
+        LK.indexAtom(LK.MK_ATOM(UInt64(5))) == 5
     fw = LK.MK_FUNCTOR(UInt64(7), UInt64(2))
     @test fw == (((UInt64(7) << 5) | 2) << 8) | LK.TAG_ATOM | LK.STG_GLOBAL
     @test LK.indexFunctor(fw) == 7 && LK._arityFunc_(fw) == 2 && LK.isFunctor(fw)
@@ -129,7 +137,8 @@ end
     @test LK.consUInt(UInt64(7)) == (UInt64(7) << 8) | LK.TAG_INTEGER
     @test LK.valUInt(LK.consUInt(UInt64(2)^55)) == UInt64(2)^55
     # the value of a small integer starts at CELL_VAL_SHIFT; the low byte of a plain one is the tag alone
-    @test LK.consInt(5) == (UInt64(5) << LK.CELL_VAL_SHIFT) | LK.TAG_INTEGER && LK.consInt(-1) & 0xff == LK.TAG_INTEGER
+    @test LK.consInt(5) == (UInt64(5) << LK.CELL_VAL_SHIFT) | LK.TAG_INTEGER &&
+        LK.consInt(-1) & 0xff == LK.TAG_INTEGER
 end
 
 @testset "pointer integers: consPtrInt, isPtrInt, isTaggedIntW (0bf03c7f)" begin
@@ -148,7 +157,9 @@ end
 
 @testset "the indirect headers and pl-gmp.h's size words" begin
     # mkIndHdr(size, tag) = size << (LMASK_BITS+PADBITS) | tag | STG_LOCAL
-    for n in (1, 2, 1000, 2^40), t in (LK.TAG_FLOAT, LK.TAG_INTEGER, LK.TAG_STRING, LK.KIND_MPQ)
+    for n in (1, 2, 1000, 2^40),
+        t in (LK.TAG_FLOAT, LK.TAG_INTEGER, LK.TAG_STRING, LK.KIND_MPQ)
+
         h = LK.mkIndHdr(n, t)
         @test LK.wsizeofInd(h) == n && LK.indKind(h) == t && LK.storage(h) == LK.STG_LOCAL
         @test LK.tag(h) == (t & LK.TAG_MASK)            # a rational's header keeps TAG_INTEGER as its tag and the variant bit beside it
@@ -163,9 +174,11 @@ end
         z = LK.mpz_size_stack(sz)
         @test z == reinterpret(UInt64, Int64(sz)) && LK.mpz_stack_size(z) == sz
     end
-    @test LK.mpz_size_stack(Int32(3)) == 3 && LK.mpz_size_stack(Int32(-3)) == typemax(UInt64) - 2
+    @test LK.mpz_size_stack(Int32(3)) == 3 &&
+        LK.mpz_size_stack(Int32(-3)) == typemax(UInt64) - 2
     # bb4ccf71 removed MP_RAT_MASK, mpq_size_stack and mpq_stack_size: the cell kind tells MPZ from MPQ
-    @test !isdefined(LK, :MP_RAT_MASK) && !isdefined(LK, :mpq_size_stack) && !isdefined(LK, :mpq_stack_size)
+    @test !isdefined(LK, :MP_RAT_MASK) && !isdefined(LK, :mpq_size_stack) &&
+        !isdefined(LK, :mpq_stack_size)
 end
 
 @testset "isMarkedOrIndHdr and nonFunctorKey (pl-data.h)" begin
@@ -175,7 +188,8 @@ end
     @test !LK.isMarkedOrIndHdr(LK.MK_ATOM(UInt64(4))) && !LK.isMarkedOrIndHdr(LK.consInt(9))
     @test !LK.isMarkedOrIndHdr(LK.consPtrInt(9))              # the variant bit alone is no stop
     @test !LK.isMarkedOrIndHdr(LK.consPtr(3, LK.KIND_MPQ | LK.STG_GLOBAL))
-    @test LK.isMarkedOrIndHdr(plain | LK.MARK_MASK) && LK.isMarkedOrIndHdr(plain | LK.FIRST_MASK)
+    @test LK.isMarkedOrIndHdr(plain | LK.MARK_MASK) &&
+        LK.isMarkedOrIndHdr(plain | LK.FIRST_MASK)
     @test LK.isMarkedOrIndHdr(plain | LK.MARK_MASK | LK.FIRST_MASK)
     # the guard of an indirect is `kind|STG_LOCAL`
     for t in (LK.TAG_FLOAT, LK.TAG_INTEGER, LK.TAG_STRING, LK.KIND_MPQ)
@@ -185,9 +199,11 @@ end
     # #define nonFunctorKey(k) ((k) & ~consTagged(0, STG_GLOBAL)): never a functor_t, the value untouched
     fw = LK.MK_FUNCTOR(UInt64(5), UInt64(2))
     @test LK.isFunctor(fw) && !LK.isFunctor(LK.nonFunctorKey(fw))
-    @test LK.nonFunctorKey(fw) == fw & ~LK.STG_GLOBAL && LK.nonFunctorKey(fw) >> LK.LMASK_BITS == fw >> LK.LMASK_BITS
+    @test LK.nonFunctorKey(fw) == fw & ~LK.STG_GLOBAL &&
+        LK.nonFunctorKey(fw) >> LK.LMASK_BITS == fw >> LK.LMASK_BITS
     ik = LK.consTagged(3, LK.TAGEX_INDIRECT_INT)
-    @test !LK.isFunctor(LK.nonFunctorKey(ik)) && LK.tagex(LK.nonFunctorKey(ik)) == LK.TAG_INTEGER
+    @test !LK.isFunctor(LK.nonFunctorKey(ik)) &&
+        LK.tagex(LK.nonFunctorKey(ik)) == LK.TAG_INTEGER
     am = LK.MK_ATOM(UInt64(11))
     @test LK.nonFunctorKey(am) == am && LK.nonFunctorKey(UInt64(0)) == 0
 end

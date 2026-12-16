@@ -2112,11 +2112,11 @@ function unify_key(ld::PL_local_data{T}, st::ukey_state{T}, key::word)::boolex_t
         else
             _unify_const_loc(ld, p, v) || return BOOLEX_FALSE
         end
-    # DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): upstream's unify_key lists `case TAG_INTEGER:` and `case TAGEX_PTRINT:` together
-    # with the atom (pl-trie.c af9e2e7e:3320-3321); `isTaggedIntW` ignores the variant bit, so a pointer-integer key would take this arm too and
-    # `w != key` keeps it apart from the plain integer. No trie key is a pointer integer here (no kernel term is one), so the arm is exercised
-    # by plain integers only. The key is a word of the trie, not of a stack, and the arm writes or binds one cell by position, as every other arm of
-    # this function does: a pointer integer asks nothing of a second thread (its own `st`) or of GC beyond what a plain integer already does.
+        # DIVERGES (TAG1, docs/tag1_design.md Q1(a), deferred): upstream's unify_key lists `case TAG_INTEGER:` and `case TAGEX_PTRINT:` together
+        # with the atom (pl-trie.c af9e2e7e:3320-3321); `isTaggedIntW` ignores the variant bit, so a pointer-integer key would take this arm too and
+        # `w != key` keeps it apart from the plain integer. No trie key is a pointer integer here (no kernel term is one), so the arm is exercised
+        # by plain integers only. The key is a word of the trie, not of a stack, and the arm writes or binds one cell by position, as every other arm of
+        # this function does: a pointer integer asks nothing of a second thread (its own `st`) or of GC beyond what a plain integer already does.
     elseif isAtomW(key) || isTaggedIntW(key)
         if st.write
             ld.gstack[p] = key
@@ -3614,10 +3614,10 @@ function compile_trie_node(
                 else
                     add_vmi_d!(st, T_ATOM, code(key))
                 end
-            # DIVERGES (TAG1, Q1(a), deferred): upstream's `case TAGEX_PTRINT:` emits `T_TRY_PTRINT` (with `try`) or `add_int`, whose `isPtrInt(w)`
-            # arm emits `T_PTRINT` with `valInt(key)` (pl-trie.c af9e2e7e:5084-5089, 4752-4759); no kernel key is a pointer integer, so neither
-            # instruction is declared and a pointer-integer key would be emitted as `T_SMALLINT` (the same operand word, the variant bit kept).
-            # The compile reads the key and the code array of this thread's `st`: a second thread and GC are not involved.
+                # DIVERGES (TAG1, Q1(a), deferred): upstream's `case TAGEX_PTRINT:` emits `T_TRY_PTRINT` (with `try`) or `add_int`, whose `isPtrInt(w)`
+                # arm emits `T_PTRINT` with `valInt(key)` (pl-trie.c af9e2e7e:5084-5089, 4752-4759); no kernel key is a pointer integer, so neither
+                # instruction is declared and a pointer-integer key would be emitted as `T_SMALLINT` (the same operand word, the variant bit kept).
+                # The compile reads the key and the code array of this thread's `st`: a second thread and GC are not involved.
             elseif isTaggedIntW(key)
                 if st.try_
                     add_vmi_else_i!(st, T_TRY_SMALLINT, T_TRY_SMALLINT, key)

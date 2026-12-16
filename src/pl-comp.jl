@@ -5035,9 +5035,9 @@ function decompile_head!(
         elseif c == H_ATOM
             PL_unify_atomic(ld, argp, PC.literals[atom_literal(PC.codes[PC.pc + 1])]) ||
                 return false
-        # DIVERGES (TAG1, Q1(a)): upstream's decompile_head has `case H_PTRINT: PL_unify_atomic(argp, consPtrInt((uint64_t)*PC++))` after this arm
-        # (pl-comp.c af9e2e7e:6963-6964); the opcode list (pl-vmi.jl) declares no `H_PTRINT`, and `_gnd_code` returns `H_SMALLINT` or `H_MPZ` for an integer, so this chain has no case for it. The unified word is built from the operand, a code-array
-        # integer that GC does not move; a second thread decompiling the clause builds the plain integer in its own `ld`.
+            # DIVERGES (TAG1, Q1(a)): upstream's decompile_head has `case H_PTRINT: PL_unify_atomic(argp, consPtrInt((uint64_t)*PC++))` after this arm
+            # (pl-comp.c af9e2e7e:6963-6964); the opcode list (pl-vmi.jl) declares no `H_PTRINT`, and `_gnd_code` returns `H_SMALLINT` or `H_MPZ` for an integer, so this chain has no case for it. The unified word is built from the operand, a code-array
+            # integer that GC does not move; a second thread decompiling the clause builds the plain integer in its own `ld`.
         elseif c == H_SMALLINT
             PL_unify_atomic(ld, argp, mk_gnd(T, valInt(PC.codes[PC.pc + 1]))) ||
                 return false
@@ -5326,8 +5326,8 @@ function decompileBodyNoShift!(
         elseif op == B_ATOM || op == H_ATOM
             _dpush!(di, _word_of!(ld, lits[atom_literal(codes[di.pc])]))
             di.pc += 1
-        # DIVERGES (TAG1, Q1(a)): upstream's decompileBodyIter pushes `consPtrInt((uint64_t)*PC++)` for `H_PTRINT`/`B_PTRINT` (pl-comp.c af9e2e7e:7463-7465); the opcode
-        # list (pl-vmi.jl) declares neither, and `_gnd_code` returns the SMALLINT or MPZ code for an integer, so this chain has no case for them. The word is built from a code-array operand: GC does not move it, and each thread builds it in its own `ld`.
+            # DIVERGES (TAG1, Q1(a)): upstream's decompileBodyIter pushes `consPtrInt((uint64_t)*PC++)` for `H_PTRINT`/`B_PTRINT` (pl-comp.c af9e2e7e:7463-7465); the opcode
+            # list (pl-vmi.jl) declares neither, and `_gnd_code` returns the SMALLINT or MPZ code for an integer, so this chain has no case for them. The word is built from a code-array operand: GC does not move it, and each thread builds it in its own `ld`.
         elseif op == B_SMALLINT || op == H_SMALLINT
             _dpush!(di, _word_of!(ld, mk_gnd(T, valInt(codes[di.pc]))))  # the tagged word's integer (L1d step 4)
             di.pc += 1
@@ -6047,9 +6047,9 @@ function skipArgs(PC::Code{T}, skip::Int, in_hvoid::Int)::Tuple{Code{T}, Int} wh
             if nested < 0
                 return (PC, in_hvoid)
             end
-        # DIVERGES (TAG1, Q1(a)): upstream's skipArgs lists `H_PTRINT` after `H_SMALLINTW` and `B_PTRINT` after `B_SMALLINTW` among the one-operand
-        # instructions (pl-comp.c af9e2e7e:6252-6270); they are not declared here, so they are not in the list. The function reads only the code array: no second
-        # thread's stack and no GC-moved cell is involved.
+            # DIVERGES (TAG1, Q1(a)): upstream's skipArgs lists `H_PTRINT` after `H_SMALLINTW` and `B_PTRINT` after `B_SMALLINTW` among the one-operand
+            # instructions (pl-comp.c af9e2e7e:6252-6270); they are not declared here, so they are not in the list. The function reads only the code array: no second
+            # thread's stack and no GC-moved cell is involved.
         elseif c == H_ATOM || c == H_SMALLINT || c == H_NIL || c == H_FLOAT || c == H_MPZ ||
             c == H_MPQ || c == H_STRING || c == H_FIRSTVAR || c == H_VAR || c == H_VOID ||
             c == H_LIST_FF
@@ -6176,8 +6176,8 @@ function arg1Key(PC::Code{T})::Tuple{Bool, word} where {T}
             return (true, functor_operand_word(op))             # the functor word (L1d step 4)
         elseif c == H_ATOM
             return (true, _code_atom_key(PC))
-        # DIVERGES (TAG1, Q1(a)): upstream's arg1Key has `case H_PTRINT: *key = consPtrInt((uint64_t)*PC)` after this arm (pl-comp.c af9e2e7e:6453-6455); absent here
-        # for the reason given at `argKey` (no `H_PTRINT` is compiled); the key reads the code array only, so a second thread and GC are not involved.
+            # DIVERGES (TAG1, Q1(a)): upstream's arg1Key has `case H_PTRINT: *key = consPtrInt((uint64_t)*PC)` after this arm (pl-comp.c af9e2e7e:6453-6455); absent here
+            # for the reason given at `argKey` (no `H_PTRINT` is compiled); the key reads the code array only, so a second thread and GC are not involved.
         elseif c == H_SMALLINT                              # (L1d step 4: the operand is the word)
             return (true, _code_smallint_key(PC))
         elseif c == H_NIL

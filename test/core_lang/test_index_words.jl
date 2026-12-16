@@ -169,7 +169,7 @@ end
         LK.TAG_INTEGER | LK.STG_INLINE,
         LK.TAGEX_PTRINT,
         LK.TAG_COMPOUND | LK.STG_GLOBAL,
-        LK.TAG_ATOM | LK.MARK_MASK | LK.FIRST_MASK,
+        LK.TAG_ATOM | LK.MARK_MASK | LK.FIRST_MASK
     )
     for tx in txs
         @test hi(77, tx, 64) == 37

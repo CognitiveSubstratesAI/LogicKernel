@@ -1849,7 +1849,7 @@ end
         LK.TAG_INTEGER | LK.STG_INLINE,
         LK.TAGEX_PTRINT,
         LK.TAG_COMPOUND | LK.STG_GLOBAL,
-        LK.TAG_ATOM | LK.MARK_MASK | LK.FIRST_MASK,
+        LK.TAG_ATOM | LK.MARK_MASK | LK.FIRST_MASK
     )
     for tx in txs
         @test LK.child_hash(LK.consTagged(77, tx), 6) == 37
@@ -1864,7 +1864,8 @@ function _tr_rational_rows(::Type{T}) where {T}
     q13 = lk_gnd(T, Rational{BigInt}(1, 3))
     big = lk_gnd(T, BigInt(2)^100)
     tab = LK.new_indirect_table(T)
-    @test LK.indirect_tagex(q13) == LK.TAGEX_INDIRECT_MPQ && LK.indirect_tagex(big) == LK.TAGEX_INDIRECT_INT
+    @test LK.indirect_tagex(q13) == LK.TAGEX_INDIRECT_MPQ &&
+        LK.indirect_tagex(big) == LK.TAGEX_INDIRECT_INT
     hq = LK.intern_indirect(tab, q13, true)
     @test LK.tagex(hq) == LK.TAGEX_INDIRECT_MPQ && LK.valTagged(hq) == 1
     @test LK.tagex(hq) != LK.TAGEX_INDIRECT_INT
