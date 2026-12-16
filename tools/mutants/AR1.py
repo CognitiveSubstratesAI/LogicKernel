@@ -454,5 +454,14 @@ MUTANTS = [
     dict(id='AR1-RS30 PL_unify_uint64: a value above INT64_MAX is one too big (KILL the white box 2^63)', file="src/pl-fli.jl", targets=TRS,
          old='n.mpz = BigInt(i)\n    return PL_unify_number(ld, t, n)',
          new='n.mpz = BigInt(i) + 1\n    return PL_unify_number(ld, t, n)'),
+    dict(id='AR1-RS31 ar_add_si: a rational sum with a small integer is not checked (KILL t_g15c, t_g15d, t_g15e, t_o1e, t_o2e, t_o3e, t_o4e, t_o5e)', file=A, targets=TRS,
+         old='denominator(n.mpq) * add, denominator(n.mpq)\n        )\n        return check_mpq(ld, n)',
+         new='denominator(n.mpq) * add, denominator(n.mpq)\n        )\n        return true'),
+    dict(id='AR1-RS32 ar_pow: the integer ^ negative rational root is not checked (KILL t_g7, t_g12)', file=A, targets=TRS,
+         old='# mpq_set_z, mpq_inv\n                return check_mpq(ld, r)',
+         new='# mpq_set_z, mpq_inv\n                return true'),
+    dict(id='AR1-RS33 ar_pow: the rational ^ rational root is not checked (KILL t_g9, t_g10, t_g11)', file=A, targets=TRS,
+         old='# mpq_inv\n            return check_mpq(ld, r)',
+         new='# mpq_inv\n            return true'),
 ]
 TARGETS = list(dict.fromkeys(t for m in MUTANTS for t in m["targets"]))  # every file a mutant of this list targets
