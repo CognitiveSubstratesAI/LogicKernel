@@ -61,9 +61,9 @@ function _with_lmax(f, ld, m::Int)
 end
 
 "`T_ATOM w` for each of `ws`: the instruction whose operand IS the atom word (2 words each)."
-_tatoms(ws::UInt64...) = reduce(vcat, [UInt64[LK.T_ATOM, w] for w in ws]; init = UInt64[])
+_tatoms(ws::UInt64...) = reduce(vcat, [UInt64[LK.T_ATOM, w] for w in ws]; init=UInt64[])
 
-_code(codes::Vector{UInt64}, pc::Int = 1) = LK.Code{_P}(codes, _P[], pc)
+_code(codes::Vector{UInt64}, pc::Int=1) = LK.Code{_P}(codes, _P[], pc)
 
 @testset "LEFT2 l01: make_atoms_reachable pushes the atoms from base, in code order" begin
     gd, ld = _db()
