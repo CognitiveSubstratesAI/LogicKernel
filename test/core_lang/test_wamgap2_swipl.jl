@@ -520,7 +520,7 @@ end
 end
 
 # C: `case B_UNIFY_VAR: case B_UNIFY_FIRSTVAR: LD->slow_unify = true; goto default_action` — whatever a hook is defined, it is not called.
-# DIVERGES: there is no `slow_unify` field to set, so only the default action is the answer.
+# Divergence: there is no `slow_unify` field to set, so only the default action is the answer.
 @testset "WAMGAP4: callBreakHook: B_UNIFY_VAR and B_UNIFY_FIRSTVAR take the default action" begin
     for op in (LK.B_UNIFY_VAR, LK.B_UNIFY_FIRSTVAR)
         db = _RDB()

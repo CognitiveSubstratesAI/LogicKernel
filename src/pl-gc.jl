@@ -1300,7 +1300,6 @@ end
 # `gc_stat_start!` and `gc_stat_end!` around a collection.
 
 # PORT: pl-fli.c PL_raise as raiseGcSignal!
-# PORT: pl-wam.c raiseSignal as raiseGcSignal!
 # DIVERGES: the pending virtual signals are the bits of `ld.gc.sig_pending` (bit `sig - SIG_PROLOG_OFFSET`), and only the two collector
 # signals (`SIG_GC`, `SIG_TUNE_GC`) are ever raised; `PL_raise` is `raiseSignal(LD, sig)` (pl-wam.c:258-273), whose `WSIGMASK_SET` is the bit
 # and whose compare-and-swap loop sets `ALERT_SIGNAL` in `alerted` (G1-C; one engine per thread: a plain or). True, as upstream's.

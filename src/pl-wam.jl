@@ -1727,7 +1727,6 @@ function dbg_discardChoicesAfter(
 end
 
 # PORT: pl-wam.c loffset
-# PORT: pl-trace.c loffset
 # DIVERGES: a position IS the word offset from `lBase` (src/pl-incl.jl § the local stack), so the function is the identity; upstream's
 # `NULL` is the position 0. The `IS_WORD_ALIGNED` check has no code here (a position is an integer).
 "The word offset of the local-stack position `p` from `lBase` (pl-wam.c, pl-trace.c): `p`."
@@ -3693,7 +3692,7 @@ function put_call_goal(
 end
 
 # ── the break hook: put_vm_call and callBreakHook (pl-wam.c) ─────────────────────────────────────────────────────────
-# PORT: pl-wam.c break_action
+# PORT: pl-wam.c break_action as BRK_ERROR
 "What `callBreakHook` decides (pl-wam.c `break_action`): an exception."
 const BRK_ERROR = 0
 "What `callBreakHook` decides (pl-wam.c `break_action`): continue execution."

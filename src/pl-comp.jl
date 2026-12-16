@@ -5575,7 +5575,7 @@ function cleanupBreakPoints(gd::PL_global_data{T})::Nothing where {T}
     return nothing
 end
 
-# PORT: pl-comp.c rc_brk_t
+# PORT: pl-comp.c rc_brk_t as BRK_NOTSET
 "`setBreak`'s answers (pl-comp.c `rc_brk_t`): not set."
 const BRK_NOTSET = 0
 "`setBreak`'s answers (pl-comp.c `rc_brk_t`): the break-point was set."
