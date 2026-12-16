@@ -1658,8 +1658,9 @@ function redefineProcedure(
                 )
             ) || return false
             # again, _after_ the printMessage()
-            # pl-proc.c:4014 (`ison(def, P_THREAD_LOCAL)` -> ERR_MODIFY_THREAD_LOCAL_PROC) is dead upstream: `def` is the local
-            # definition there, which has P_THREAD_LOCAL cleared (pl-proc.c:8102); measured on swipl 10.1.19: the warning
+            # pl-proc.c:4056 (`ison(def, P_THREAD_LOCAL)` -> ERR_MODIFY_THREAD_LOCAL_PROC) is dead upstream: `def` is the local
+            # definition there (`getLocalProcDefinition` above), which has P_THREAD_LOCAL cleared (`localiseDefinition`, pl-thread.c);
+            # the branch is left out. Measured on swipl 10.1.19: the warning
             # `Redefined static procedure`, then abolishProcedure()'s permission_error (pl-proc.c:1537), here `abolishProcedure!`'s.
             return abolishProcedure!(gd, ld, proc, gd.modules[def.module_])
         end
@@ -1937,11 +1938,11 @@ end
 #       return PL_error(NULL, 0, "predicate is thread-local", ERR_MODIFY_STATIC_PREDICATE, def); }  )
 # DIVERGES: `ld` stays an argument (the refusal raises through it), no lock (`LOCKDEF`/`UNLOCKDEF`; one definition is switched by one thread
 # at a time here, as `setDynamicDefinition!`). `def->impl.local.local` is the field `local_` (its own field, the union of upstream's `impl`
-# is not kept), so the first-clause test precedes the vector as upstream's does. `def->codes = SUPERVISOR(thread_local)` is replaced by
-# `freeCodesDefinition!` (reset to `S_VIRGIN`): the kernel has no `S_THREAD_LOCAL` supervisor yet (it is a run-loop label of src/pl-wam.jl, engine
-# core: see evidence/THR-T15/handoff.md "blocked on engine core"), so a call that reaches the VM through `proc.definition` reads this shared
-# definition (flags `P_THREAD_LOCAL`, no clauses) until that label is ported; the callers that go through `getProcDefinition`/`getLocalProcDefinition`
-# read the thread's own instance. The ENGINES=OFF branch (`setDynamicDefinition(def, val)`, then `P_VOLATILE|P_THREAD_LOCAL`) and the shared
+# is not kept), so the first-clause test precedes the vector as upstream's does. `def->codes = SUPERVISOR(thread_local)` is
+# `def.codes = def.code_data.thread_local`, the shared `S_THREAD_LOCAL` block (since THR-TL1; before it the kernel had no such
+# supervisor and reset the codes to `S_VIRGIN`): a call that reaches the VM through `proc.definition` runs the `S_THREAD_LOCAL` label
+# of src/pl-wam.jl, which continues in the calling thread's own instance (`getLocalProcDefinition`). The callers that go through
+# `getProcDefinition`/`getLocalProcDefinition` read the thread's own instance directly. The ENGINES=OFF branch (`setDynamicDefinition(def, val)`, then `P_VOLATILE|P_THREAD_LOCAL`) and the shared
 # clause list as the thread's own are gone (THR-T14's DIVERGES lists replaced: the rows `tl13`-`tl19` of test/db/test_thread_local_off_swipl.jl
 # answer as swipl 10.1.20 does).
 "Make `def` thread-local (`val`: refused with a clause in its list) or refuse to make a thread-local predicate static; the per-thread vector is `new_ldef_vector` (pl-proc.c, the `O_ENGINES` branch)."
@@ -1958,7 +1959,7 @@ function setThreadLocalDefinition!(
         end
         def.local_ = new_ldef_vector(T)
         def.flags |= P_DYNAMIC | P_TRANSACT | P_VOLATILE | P_THREAD_LOCAL
-        freeCodesDefinition!(_query_gd(ld), def, true)  # def->codes = SUPERVISOR(thread_local): reset to S_VIRGIN
+        def.codes = def.code_data.thread_local         # def->codes = SUPERVISOR(thread_local)
         return true
     else                                                # local --> static
         return PL_error(ld, ERR_MODIFY_STATIC_PROC, def, "predicate is thread-local")

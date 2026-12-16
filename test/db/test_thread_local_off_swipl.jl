@@ -458,6 +458,7 @@ end
     @test ld.exception_term == 0
     @test nd.local_ !== nothing
     @test (nd.flags & (both | tl)) == (both | tl)
+    @test nd.codes === nd.code_data.thread_local        # def->codes = SUPERVISOR(thread_local) (THR-TL1)
     # again: early true, the same vector
     v = nd.local_
     fl = nd.flags

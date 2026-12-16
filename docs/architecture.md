@@ -9236,3 +9236,25 @@ Tests: rows rt304 and rt324-rt338 of test/core_text/test_read_stream_swipl.jl (v
   2^63 compounds, so no answer differs. PATH TO CLOSE: a UInt-wide limit in the copy engine, not planned. Site: the DIVERGES comment above `pl_size_abstract_term3_va` in
   src/pl-copyterm.jl (commit 82670eb2). Rows of test/core_lang/test_copy_term4_swipl.jl, all plain equal-to-swipl rows (no known-difference row): c44 (2^63), c45 (2^64-1),
   c47 (typemax(Int)), b44 (-1: `domain_error(not_less_than_zero, -1)`), c46 (2^64: `representation_error(size_t)`); pins from swipl 10.1.20.
+
+## THREAD-LOCAL, the `S_THREAD_LOCAL` supervisor (swipl-devel 18168e62; THR-TL1 onto S02; edit-only when written, the gate decides)
+
+Ported from pl-vmi.c (`S_THREAD_LOCAL`), pl-wam.c (the supervisor in `setDefaultSupervisor`) and pl-proc.c (`setThreadLocalDefinition`, `destroyDefinition`'s drop of a thread-local
+predicate's per-thread definitions). Files: src/pl-vmi.jl (`S_THREAD_LOCAL = code(162)`; every opcode after it moved up by one), src/pl-incl.jl and src/pl-global.jl
+(`PL_code_data.thread_local`), src/pl-supervisor.jl, src/pl-wam.jl (the `S_THREAD_LOCAL` label of the run loop), src/pl-proc.jl (`setThreadLocalDefinition!` sets
+`def.codes = def.code_data.thread_local`), src/pl-modul.jl (`unallocModule` calls `destroyLocalDefinitions`). The per-thread table, `localDefinition`, `localiseDefinition`,
+`cleanupLocalDefinitions` and the `$local_definitions/2`, `$thread_local_clause_count/3` and `$thread_local_predicate_size/3` predicates are THR-T14/T15/T18's and are described above.
+A call to a thread-local predicate that reaches the VM through `proc.definition` runs the `S_THREAD_LOCAL` label, which continues in the calling thread's own instance
+(`getLocalProcDefinition`); the callers that go through `getProcDefinition(gd, ld, proc)` read the instance directly (THR-T15, plus `tbl_implementation` since THR-TL1).
+
+**THREAD-LOCAL DIVERGES ledger (owner THR-TL1).**
+- **TL-UNALLOC (hook).** The kernel has no `destroyDefinition` (definitions and clauses are Julia's memory, `GD->statistics.predicates` and `code_size` are not kept for a definition):
+  the one visible effect that remains, the drop of a thread-local predicate's per-thread definitions, is called from `unallocModule` (src/pl-modul.jl) where the share count reads 1 or less
+  (the count is read, not decremented).
+- **TL-TH1AA (retired rows).** TH1AA-M1 .. M10 mutated the `#else` body of `setThreadLocalDefinition!`; the body is the O_ENGINES one (pl-proc.c:3797-3828) on S02, and
+  tools/mutants/TH1AA.py holds the successors E1-E7.
+- **TL-GET-LD (REFUSED, D-1478 (1), 2026-12-15).** The THR-TL1 series' commit 40301fa3f (`GET_LD` as a task-local current local data, `GLOBAL_LD`/`TLD_set_LD`, and
+  `LD->reload.generation` moved from the database to the local data) is NOT taken. Reason: the commit was written for a kernel with one OS thread (its own comment); S02 has real threads, each with its
+  own `PL_local_data`, and keeps `gd.reload_generation`. The 23 TL1.py rows aimed at that code are void: GD1 GD2 TS1 GT1 GT2 NS1 NS2 NS3 RG1 RG2 RD1 RD2 RD3 RD4 RD5 RD6 RD7 RD8 RD9 RD10 RD11 RD12 RD13.
+  The series commits that read the moved field (b14897c73's three `noalloc` flags, tools/bench_tl1.jl, tl08 of test_thread_local.jl, the test_clause_ref/test_reload_blocks edits, the LB6A/OVFDICT1/PR1c/TX1
+  re-aims) are dropped with it. Revisiting the thread model is its own step with its own gate (D-1478 (2)).

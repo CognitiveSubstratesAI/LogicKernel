@@ -840,6 +840,7 @@ struct PL_code_data
     undef::Vector{code}         # S_UNDEF
     dynamic::Vector{code}       # S_DYNAMIC
     incr_dynamic::Vector{code}  # S_INCR_DYNAMIC (TAB1 TB6)
+    thread_local::Vector{code}  # S_THREAD_LOCAL (THR-TL1)
     multifile::Vector{code}     # S_MULTIFILE
     staticp::Vector{code}       # S_STATIC
     wrapper::Vector{code}       # S_WRAP: the supervisor of a closure's copy of a wrapped predicate (TAB1-min)

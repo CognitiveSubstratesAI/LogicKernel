@@ -5584,7 +5584,7 @@ free_qstate(state::Int)::Nothing = nothing
 # (PRED_IMPL("$thread_local_clause_count", 3, thread_local_clause_count, 0), pl-thread.c:8189-8216)
 # DIVERGES: THREAD: the clause count of a thread's copy is read under L_THREAD while that thread may assert into it (the count is a plain word,
 # the value read is one of before or after); the clauses are not pinned (the Julia GC keeps the copy while it is read).
-"`'\$thread_local_clause_count'(:Head, +Thread, -Count)`: the number of clauses of the thread-local `Head` in `Thread`; fails when the thread never localised it (pl-thread.c)."
+"`'\$thread_local_clause_count'(:Head, +Thread, -Count)`: the number of clauses of the thread-local `Head` in `Thread`; fails when it names no thread-local predicate or no thread, and answers 0 for a thread that never localised it (pl-thread.c)."
 function pl_thread_local_clause_count3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
@@ -5611,7 +5611,7 @@ end
 # (PRED_IMPL("$thread_local_predicate_size", 3, thread_local_predicate_size, 0), pl-thread.c:8229-8260)
 # DIVERGES: the size is `sizeof_predicate`'s (src/pl-proc.jl: the kernel's own byte count, not the C structs'); THREAD: as
 # `pl_thread_local_clause_count3_va`, the size is that of the moment it is read.
-"`'\$thread_local_predicate_size'(:Head, +Thread, -Bytes)`: the memory the thread-local `Head` uses in `Thread`; fails as `\$thread_local_clause_count`/3 (pl-thread.c)."
+"`'\$thread_local_predicate_size'(:Head, +Thread, -Bytes)`: the memory the thread-local `Head` uses in `Thread`; fails when it names no thread-local predicate or no thread, or for a thread that never localised it (pl-thread.c)."
 function pl_thread_local_predicate_size3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
