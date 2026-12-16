@@ -97,7 +97,9 @@ writes all three, so the ids of the reader's table agree with the saver's.
 function _s8_record(db, cl, name::String, ar::Integer; obfuscate::Int=0)
     ld = db.ld
     _, bytes = _s8_run(; obfuscate=obfuscate) do st
-        LK.saveXRFunctor(ld, st, LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _s8_atom(name)), ar))
+        LK.saveXRFunctor(
+            ld, st, LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, _s8_atom(name)), ar)
+        )
         LK.qlfPutUInt32(UInt32(0), st.wicFd)
         LK.saveWicClause(ld, st, cl)
         LK.Sputc(Int('X'), st.wicFd)
@@ -149,20 +151,49 @@ end
     a, b = _rs("a"), _rs("b")
     X, Y, Z = _rv(1), _rv(2), _rv(3)
     # atoms and small integers (the tagged range, negative too): H_ATOM, H_SMALLINT -> V_H_INTEGER and back
-    _s8_family(db, "hd_atom_int", _rf("qr1", a, _rg(5), _rg(-3), b, _rg(0)), nothing, (LK.H_ATOM, LK.H_SMALLINT, LK.I_EXITFACT))
+    _s8_family(
+        db,
+        "hd_atom_int",
+        _rf("qr1", a, _rg(5), _rg(-3), b, _rg(0)),
+        nothing,
+        (LK.H_ATOM, LK.H_SMALLINT, LK.I_EXITFACT)
+    )
     # a float, byte strings (the empty one, an ASCII one, a U+00E9 one: `B`), a wide one (`W`: U+20AC and an astral code point)
     _s8_family(db, "hd_float", _rf("qr2", _rg(1.5), _rg(-0.0)), nothing, (LK.H_FLOAT,))
-    _s8_family(db, "hd_str_b", _rf("qr3", _rg("abc"), _rg(""), _rg("hé")), nothing, (LK.H_STRING,))
-    _s8_family(db, "hd_str_w", _rf("qr4", _rg("a€"), _rg("\U0001F600")), nothing, (LK.H_STRING,))
+    _s8_family(
+        db, "hd_str_b", _rf("qr3", _rg("abc"), _rg(""), _rg("hé")), nothing, (LK.H_STRING,)
+    )
+    _s8_family(
+        db, "hd_str_w", _rf("qr4", _rg("a€"), _rg("\U0001F600")), nothing, (LK.H_STRING,)
+    )
     # integers beyond the tagged range but inside Int64: H_MPZ, the GMP number of qlf_mpz_load (a true big integer is no value of this term type: GUESS)
     hi = Int64(LK.PLMAXTAGGEDINT) + 1
     lo = Int64(LK.PLMINTAGGEDINT) - 1
-    _s8_family(db, "hd_mpz", _rf("qr5", _rg(hi), _rg(lo), _rg(typemax(Int64)), _rg(typemin(Int64))), nothing, (LK.H_MPZ,))
+    _s8_family(
+        db,
+        "hd_mpz",
+        _rf("qr5", _rg(hi), _rg(lo), _rg(typemax(Int64)), _rg(typemin(Int64))),
+        nothing,
+        (LK.H_MPZ,)
+    )
     # the ends of the tagged range are still H_SMALLINT
-    _s8_family(db, "hd_tagged_ends", _rf("qr6", _rg(Int64(LK.PLMAXTAGGEDINT)), _rg(Int64(LK.PLMINTAGGEDINT))), nothing, (LK.H_SMALLINT,))
+    _s8_family(
+        db,
+        "hd_tagged_ends",
+        _rf("qr6", _rg(Int64(LK.PLMAXTAGGEDINT)), _rg(Int64(LK.PLMINTAGGEDINT))),
+        nothing,
+        (LK.H_SMALLINT,)
+    )
     # compounds, lists, [] and variables: H_FUNCTOR (CA1_FUNC), H_LIST, H_NIL, H_POP, H_VAR / H_FIRSTVAR / H_VOID (CA1_VAR)
     _s8_family(db, "hd_struct",
-        _rf("qr7", _rf("f", a, X), _rcons(X, Y), _rf("g", _rf("h", _rg(1)), _rnil()), Y, _rv(9)), nothing,
+        _rf(
+            "qr7",
+            _rf("f", a, X),
+            _rcons(X, Y),
+            _rf("g", _rf("h", _rg(1)), _rnil()),
+            Y,
+            _rv(9)
+        ), nothing,
         (LK.H_FUNCTOR, LK.H_LIST, LK.H_NIL, LK.H_POP))
 end
 
@@ -172,18 +203,59 @@ end
     X, Y = _rv(1), _rv(2)
     # the arguments of a call: B_ARGVAR, B_ATOM, B_SMALLINT, B_FLOAT, B_STRING, B_FUNCTOR, B_NIL, B_LIST, B_VAR; the call itself I_DEPART (the last one)
     _s8_family(db, "bd_args",
-        _rf("qb1", X), _rf("qc", X, a, _rg(3), _rg(2.5), _rg("s"), _rf("f", X, Y), _rnil(), _rlist(_rg(1)), Y),
-        (LK.I_ENTER, LK.B_ATOM, LK.B_SMALLINT, LK.B_FLOAT, LK.B_STRING, LK.B_FUNCTOR, LK.I_DEPART))
-    _s8_family(db, "bd_mpz", _rf("qb2", X), _rf("qc", _rg(Int64(LK.PLMAXTAGGEDINT) + 1), X), (LK.B_MPZ,))
+        _rf("qb1", X),
+        _rf(
+            "qc",
+            X,
+            a,
+            _rg(3),
+            _rg(2.5),
+            _rg("s"),
+            _rf("f", X, Y),
+            _rnil(),
+            _rlist(_rg(1)),
+            Y
+        ),
+        (
+            LK.I_ENTER,
+            LK.B_ATOM,
+            LK.B_SMALLINT,
+            LK.B_FLOAT,
+            LK.B_STRING,
+            LK.B_FUNCTOR,
+            LK.I_DEPART
+        ))
+    _s8_family(
+        db,
+        "bd_mpz",
+        _rf("qb2", X),
+        _rf("qc", _rg(Int64(LK.PLMAXTAGGEDINT) + 1), X),
+        (LK.B_MPZ,)
+    )
     # two calls then a last call of the predicate itself: I_CALL, I_DEPART, each with its entry in `procedures`
-    cl = _s8_family(db, "bd_calls", _rf("qb3", X), _rconj(_rf("qc", X), _rf("qd", X, _rg(1)), _rf("qb3", X)), (LK.I_CALL, LK.I_DEPART))
+    cl = _s8_family(
+        db,
+        "bd_calls",
+        _rf("qb3", X),
+        _rconj(_rf("qc", X), _rf("qd", X, _rg(1)), _rf("qb3", X)),
+        (LK.I_CALL, LK.I_DEPART)
+    )
     @test length(cl.procedures) >= 3
     # a module-qualified call: CA1_MODULE (the module's index in the database's table) and CA1_PROC
-    _s8_family(db, "bd_callm", _rf("qb4", X), _rconj(_rf(":", _rs("qmod8"), _rf("qe", X)), _rf(":", _rs("qmod8"), _rf("qf", X))),
+    _s8_family(db, "bd_callm", _rf("qb4", X),
+        _rconj(_rf(":", _rs("qmod8"), _rf("qe", X)), _rf(":", _rs("qmod8"), _rf("qf", X))),
         (LK.I_CALLM, LK.I_DEPARTM))
     # unification and comparison: the CA1_DATA operand of B_UNIFY_FC / B_UNIFY_VC / B_EQ_VC / B_NEQ_VC is the plain literal index (GUESS at the instructions)
     _s8_family(db, "bd_unify",
-        _rf("qb5", X, Y), _rconj(_rf("=", X, a), _rf("=", Y, _rg(5)), _rf("==", X, _rs("b")), _rf("\\==", Y, _rg(2)), _rf("=", X, Y), _rf("qc", X)),
+        _rf("qb5", X, Y),
+        _rconj(
+            _rf("=", X, a),
+            _rf("=", Y, _rg(5)),
+            _rf("==", X, _rs("b")),
+            _rf("\\==", Y, _rg(2)),
+            _rf("=", X, Y),
+            _rf("qc", X)
+        ),
         (LK.I_ENTER,))
 end
 
@@ -191,14 +263,29 @@ end
     db = _RDB()
     X = _rv(1)
     q(n, args...) = _rf(n, args...)
-    _s8_family(db, "j_ite", _rf("qj1", X), _ror(_rit(_rf("=", X, _rs("a")), q("qc", _rg(1))), q("qd", _rg(2))), (LK.C_IFTHENELSE,))
+    _s8_family(
+        db,
+        "j_ite",
+        _rf("qj1", X),
+        _ror(_rit(_rf("=", X, _rs("a")), q("qc", _rg(1))), q("qd", _rg(2))),
+        (LK.C_IFTHENELSE,)
+    )
     _s8_family(db, "j_or", _rf("qj2", X), _ror(q("qc", X), q("qd", X)), (LK.C_OR,))
     _s8_family(db, "j_not", _rf("qj3", X), _rnot(q("qc", X)), (LK.C_NOT,))
-    _s8_family(db, "j_softcut", _rf("qj4", X), _ror(_rf("*->", q("qc", X), q("qd", X)), q("qe", X)), (LK.C_SOFTIF,))
-    _s8_family(db, "j_cut", _rf("qj5", X), _rconj(q("qc", X), _rs("!"), q("qd", X)), (LK.I_ENTER,))
+    _s8_family(
+        db,
+        "j_softcut",
+        _rf("qj4", X),
+        _ror(_rf("*->", q("qc", X), q("qd", X)), q("qe", X)),
+        (LK.C_SOFTIF,)
+    )
+    _s8_family(
+        db, "j_cut", _rf("qj5", X), _rconj(q("qc", X), _rs("!"), q("qd", X)), (LK.I_ENTER,)
+    )
     # nested: a jump over a jump
     _s8_family(db, "j_nested", _rf("qj6", X),
-        _ror(_rit(q("qc", X), _ror(q("qd", X), q("qe", X))), _rit(q("qf", X), q("qg", X))), (LK.C_OR,))
+        _ror(_rit(q("qc", X), _ror(q("qd", X), q("qe", X))), _rit(q("qf", X), q("qg", X))),
+        (LK.C_OR,))
 end
 
 @testset "saveWicClause / loadPredicate round trip: arithmetic compiled under optimise (A_ENTER, A_INTEGER, A_MPZ, A_DOUBLE, A_FUNC0/1/2, A_VAR, A_IS, A_LT)" begin
@@ -207,14 +294,44 @@ end
     X, Y = _rv(1), _rv(2)
     isx(e) = _rf("is", X, e)
     try
-        _s8_family(db, "a_add", _rf("qa1", Y, X), isx(_rf("+", Y, _rg(1))), (LK.A_ENTER, LK.A_INTEGER, LK.A_IS))
-        _s8_family(db, "a_func0", _rf("qa2", Y, X), isx(_rf("+", _rs("pi"), Y)), (LK.A_FUNC0,))
+        _s8_family(
+            db,
+            "a_add",
+            _rf("qa1", Y, X),
+            isx(_rf("+", Y, _rg(1))),
+            (LK.A_ENTER, LK.A_INTEGER, LK.A_IS)
+        )
+        _s8_family(
+            db, "a_func0", _rf("qa2", Y, X), isx(_rf("+", _rs("pi"), Y)), (LK.A_FUNC0,)
+        )
         _s8_family(db, "a_func1", _rf("qa3", Y, X), isx(_rf("sin", Y)), (LK.A_FUNC1,))
-        _s8_family(db, "a_func2", _rf("qa4", Y, X), isx(_rf("max", Y, _rg(3))), (LK.A_FUNC2,))
-        _s8_family(db, "a_double", _rf("qa5", Y, X), isx(_rf("*", Y, _rg(2.5))), (LK.A_DOUBLE,))
-        _s8_family(db, "a_mpz", _rf("qa6", Y, X), isx(_rf("+", Y, _rg(Int64(LK.PLMAXTAGGEDINT) + 1))), (LK.A_MPZ,))
-        _s8_family(db, "a_cmp", _rf("qa7", Y, X), _rconj(_rf("<", Y, _rg(3)), _rf("=:=", X, _rg(1.0))), (LK.A_LT,))
-        _s8_family(db, "a_nested", _rf("qa8", Y, X), isx(_rf("+", _rf("*", Y, _rf("abs", _rg(-2))), _rf("min", Y, _rg(7)))), (LK.A_ENTER,))
+        _s8_family(
+            db, "a_func2", _rf("qa4", Y, X), isx(_rf("max", Y, _rg(3))), (LK.A_FUNC2,)
+        )
+        _s8_family(
+            db, "a_double", _rf("qa5", Y, X), isx(_rf("*", Y, _rg(2.5))), (LK.A_DOUBLE,)
+        )
+        _s8_family(
+            db,
+            "a_mpz",
+            _rf("qa6", Y, X),
+            isx(_rf("+", Y, _rg(Int64(LK.PLMAXTAGGEDINT) + 1))),
+            (LK.A_MPZ,)
+        )
+        _s8_family(
+            db,
+            "a_cmp",
+            _rf("qa7", Y, X),
+            _rconj(_rf("<", Y, _rg(3)), _rf("=:=", X, _rg(1.0))),
+            (LK.A_LT,)
+        )
+        _s8_family(
+            db,
+            "a_nested",
+            _rf("qa8", Y, X),
+            isx(_rf("+", _rf("*", Y, _rf("abs", _rg(-2))), _rf("min", Y, _rg(7)))),
+            (LK.A_ENTER,)
+        )
     finally
         LK.clearPrologFlagMask!(db.ld, LK.PLFLAG_OPTIMISE)
     end
@@ -228,16 +345,22 @@ end
     cl = fact("qs1")
     pushfirst!(cl.codes, LK.I_CONTEXT, LK.code(db.user.index))
     cl2 = _s8_load(db, cl, "qrl_ctx", 1)
-    @test cl2.codes == cl.codes && cl2.codes[1] == LK.I_CONTEXT && cl2.codes[2] == LK.code(db.user.index)
+    @test cl2.codes == cl.codes && cl2.codes[1] == LK.I_CONTEXT &&
+        cl2.codes[2] == LK.code(db.user.index)
     # the saved bytes: the instruction's pin number and the module entry (XR_MODULE 10, the module's name, the id 1 and 2)
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl))
     ctx = vcat(_s8_u32(_s8_pin(:I_CONTEXT)), UInt8[10], _s8_code(3), _s8_str("user"))
-    @test any(i -> bytes[i:(i + length(ctx) - 1)] == ctx, 1:(length(bytes) - length(ctx) + 1))
+    @test any(
+        i -> bytes[i:(i + length(ctx) - 1)] == ctx, 1:(length(bytes) - length(ctx) + 1)
+    )
     # a module operand 0 is NULL: XR_NULL
     cl = fact("qs2")
     pushfirst!(cl.codes, LK.I_CONTEXT, LK.code(0))
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl))
-    @test any(i -> bytes[i:(i + 2)] == vcat(_s8_u32(_s8_pin(:I_CONTEXT)), UInt8[14]), 1:(length(bytes) - 2))
+    @test any(
+        i -> bytes[i:(i + 2)] == vcat(_s8_u32(_s8_pin(:I_CONTEXT)), UInt8[14]),
+        1:(length(bytes) - 2)
+    )
     # a trie instruction and the wrapper supervisors: NotPortedError, as the loader's (the operand words are zero; nothing is written after the refusal)
     for name in (:T_ATOM, :T_FUNCTOR, :S_CALLWRAPPER, :S_TABLED)
         kop = LK.code(findfirst(e -> e.name === name, LK._CODE_TABLE) - 1)            # the opcode is the table index minus one
@@ -248,8 +371,10 @@ end
     # an operand kind the loader cannot read either (CA1_WORD, CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE): an `error` naming the instruction
     bad = findfirst(1:length(LK._CODE_TABLE)) do i
         e = LK._CODE_TABLE[i]
-        any(k -> k in (LK.CA1_WORD, LK.CA1_FOREIGN, LK.CA1_CLAUSEREF), e.argtype) && !LK._pin_refused(e.name) &&
-            LK._KERNEL_PIN_OPS[i] >= 0 && e.name !== :H_SMALLINT && e.name !== :B_SMALLINT && e.name !== :A_INTEGER
+        any(k -> k in (LK.CA1_WORD, LK.CA1_FOREIGN, LK.CA1_CLAUSEREF), e.argtype) &&
+            !LK._pin_refused(e.name) &&
+            LK._KERNEL_PIN_OPS[i] >= 0 && e.name !== :H_SMALLINT &&
+            e.name !== :B_SMALLINT && e.name !== :A_INTEGER
     end
     @test bad !== nothing                    # GUESS: the table has such an instruction (I_FCALL*, S_* of a supervisor)
     if bad !== nothing
@@ -277,11 +402,12 @@ end
     db = _RDB()
     ld = db.ld
     cl = _radd!(db, _rf("qx1", _rg(5)), nothing)
-    @test cl.codes[1] == LK.H_SMALLINT && cl.codes[end] == LK.I_EXITFACT && length(cl.codes) == 3        # GUESS: [H_SMALLINT, 5, I_EXITFACT]
+    @test cl.codes[1] == LK.H_SMALLINT && cl.codes[end] == LK.I_EXITFACT &&
+        length(cl.codes) == 3        # GUESS: [H_SMALLINT, 5, I_EXITFACT]
     counts(flags) = vcat(_s8_u32(cl.prolog_vars), _s8_u32(cl.variables), _s8_u32(flags))
     instr = vcat(
         _s8_u32(LK.V_H_INTEGER), _s8_i64(5),                         # H_SMALLINT is the pseudo op V_H_INTEGER and the value (qlfPutInt64)
-        _s8_u32(_s8_pin(:I_EXITFACT)),                               # the pin's number
+        _s8_u32(_s8_pin(:I_EXITFACT))                               # the pin's number
     )
     tail = vcat(counts(LK.clauseFlags(cl)), instr)
     @test (LK.clauseFlags(cl) & LK.CLAUSE_UNIT_CLAUSE) != 0
@@ -302,20 +428,26 @@ end
     # with the files: the line, the entry of the source file (XR_FILE, its status 'u', its name's atom, its time: id 1 and 2) twice: the owner then the source
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl))
     @test bytes == vcat(
-        UInt8['C'], _s8_u32(7), UInt8[9, UInt8('u'), 3], _s8_str("/q8/clause.pl"), _s8_f64(12.5), UInt8[0, 0x81], tail,
+        UInt8['C'], _s8_u32(7), UInt8[9, UInt8('u'), 3], _s8_str("/q8/clause.pl"),
+        _s8_f64(12.5), UInt8[0, 0x81], tail
     )
     # the flags are the state file's (clauseFlags), not the kernel's: a clause with no unit flag writes none
     cl.flags = cl.flags & ~UInt32(LK.UNIT_CLAUSE)
     @test LK.clauseFlags(cl) == 0
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl); obfuscate=1)
-    @test bytes == vcat(UInt8['C'], _s8_u32(0), UInt8[9, UInt8('-')], UInt8[0, 0x81], counts(0), instr)
+    @test bytes == vcat(
+        UInt8['C'], _s8_u32(0), UInt8[9, UInt8('-')], UInt8[0, 0x81], counts(0), instr
+    )
     # a last call: I_DEPART's operand is CA1_LPROC, written as the functor's entry only (XR_FUNCTOR, its name's atom, the arity; ids 1 and 2), not an XR_PRED
     cl = _radd!(db, _rf("qx2", _rv(1)), _rf("qx3", _rv(1)))
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl); obfuscate=1)
     x = _s8_xr()
     pred = x.func("qx3", 1)                                                   # saveXRFunctor of the definition's name and arity (CA1_LPROC)
     needle = vcat(_s8_u32(_s8_pin(:I_DEPART)), pred)
-    @test any(i -> bytes[i:(i + length(needle) - 1)] == needle, 1:(length(bytes) - length(needle) + 1))
+    @test any(
+        i -> bytes[i:(i + length(needle) - 1)] == needle,
+        1:(length(bytes) - length(needle) + 1)
+    )
 end
 
 # ── openPredicateWic and writeWicHeader (pl-qlf.c:3145-3196) ───────────────────────────────────────────────────────────────────────────
@@ -330,7 +462,12 @@ end
     m8 = LK.lookupModule(db.gd, _s8_atom("qmod8"))
     qr = LK.lookupProcedure(_s8_atom("qr8"), 3, m8).definition
     for d in (qp, qq, qr)
-        @test (d.flags & (LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DYNAMIC | LK.P_NON_TERMINAL | LK.P_DET | LK.P_MULTIFILE)) == 0
+        @test (
+            d.flags & (
+                LK.P_LOCKED | LK.HIDE_CHILDS | LK.P_DYNAMIC | LK.P_NON_TERMINAL | LK.P_DET |
+                LK.P_MULTIFILE
+            )
+        ) == 0
     end
     qp.flags |= LK.P_MULTIFILE | LK.P_DET
     mode = LK.PRED_MULTIFILE | LK.PRED_DET
@@ -353,12 +490,13 @@ end
     @test bytes == vcat(
         UInt8['P'], x.func("qp8", 2), _s8_u32(mode),
         UInt8['X', 'P'], x.func("qq8", 1), _s8_u32(0),
-        UInt8['X', 'O'], x.atom("qmod8"), x.func("qr8", 3), _s8_u32(0),
+        UInt8['X', 'O'], x.atom("qmod8"), x.func("qr8", 3), _s8_u32(0)
     )
     # the class `kernel` makes the predicate a system one whatever its flags: PRED_SYSTEM | PRED_HIDE_CHILDS
     x = _s8_xr()
     r, bytes = _s8_run(st -> LK.openPredicateWic(ld, st, qq, _s8_atom("kernel")))
-    @test bytes == vcat(UInt8['P'], x.func("qq8", 1), _s8_u32(LK.PRED_SYSTEM | LK.PRED_HIDE_CHILDS))
+    @test bytes ==
+        vcat(UInt8['P'], x.func("qq8", 1), _s8_u32(LK.PRED_SYSTEM | LK.PRED_HIDE_CHILDS))
     # a definition with no module is an error (upstream's def->module is never NULL)
     qz = _s8_defof(db, "qz8", 0)
     saved = qz.module_
@@ -384,14 +522,15 @@ end
         st = LK.wic_state{_R}()
         st.wicFd = w
         rr = LK.writeWicHeader(ld, st)
-        @test st.savedXRTable !== nothing && st.savedXRTableId == 0 && st.currentPred === nothing && st.currentSource === nothing
+        @test st.savedXRTable !== nothing && st.savedXRTableId == 0 &&
+            st.currentPred === nothing && st.currentSource === nothing
         rr
     end
     @test r === true
     @test bytes == vcat(magic, vs, _s8_str("/q8/home"))
     # no home: the text "<no home>"
     db.gd.defaults_home = nothing
-    r, bytes = _s8_fd(w -> (st = LK.wic_state{_R}(); st.wicFd = w; LK.writeWicHeader(ld, st)))
+    r, bytes = _s8_fd(w -> (st=LK.wic_state{_R}(); st.wicFd=w; LK.writeWicHeader(ld, st)))
     @test bytes == vcat(magic, vs, _s8_str("<no home>"))
     # the saved header is what the reader's qlfIsCompatible accepts (the state magic)
     st = LK.wic_state{_R}()
@@ -412,7 +551,9 @@ end
     # 'F', the name (a string, not an XR entry), the content hash of the file (0: the file is not there), the modification time, the status byte
     r, bytes = _s8_run(st -> LK.qlfSaveSource(st, sf))
     @test r === true
-    @test bytes == vcat(UInt8['F'], _s8_str("/q8/src.pl"), _s8_i64(0), _s8_f64(2.5), UInt8[UInt8('u')])
+    @test bytes == vcat(
+        UInt8['F'], _s8_str("/q8/src.pl"), _s8_i64(0), _s8_f64(2.5), UInt8[UInt8('u')]
+    )
     # the status: file/system 'u' 's', not a file 'U' 'S'
     for (isf, sys, c) in ((true, true, 's'), (false, false, 'U'), (false, true, 'S'))
         sf.isfile, sf.system = isf, sys
@@ -429,11 +570,15 @@ end
         LK.qlfSaveSource(st, sf)
         LK.qlfSaveSource(st, sf)
         @test st.source_mark_head !== nothing && st.source_mark_head.file_index == 1
-        @test st.source_mark_head.next === st.source_mark_tail && st.source_mark_tail.file_index > 1
+        @test st.source_mark_head.next === st.source_mark_tail &&
+            st.source_mark_tail.file_index > 1
     end
     # qlfStartFile: 'Q' and the entry of the file
     r, bytes = _s8_run(st -> LK.qlfStartFile(st, sf))
-    @test r === true && bytes == vcat(UInt8['Q', 'F'], _s8_str("/q8/src.pl"), _s8_i64(0), _s8_f64(2.5), UInt8[UInt8('u')])
+    @test r === true &&
+        bytes == vcat(
+        UInt8['Q', 'F'], _s8_str("/q8/src.pl"), _s8_i64(0), _s8_f64(2.5), UInt8[UInt8('u')]
+    )
     # qlfStartSubModule: closes the open predicate (X), then 'M' and the module's name (an XR atom)
     m = LK.lookupModule(db.gd, _s8_atom("qmod8b"))
     def = _s8_defof(db, "qp8b", 0)
@@ -446,7 +591,8 @@ end
         rr
     end
     @test r === true
-    @test bytes == vcat(UInt8['P'], x.func("qp8b", 0), _s8_u32(0), UInt8['X', 'M'], x.atom("qmod8b"))
+    @test bytes ==
+        vcat(UInt8['P'], x.func("qp8b", 0), _s8_u32(0), UInt8['X', 'M'], x.atom("qmod8b"))
     # without an open predicate: 'M' alone
     x = _s8_xr()
     r, bytes = _s8_run(st -> LK.qlfStartSubModule(ld, st, m))
@@ -466,7 +612,16 @@ end
         LK.openPredicateWic(ld, st, def, _s8_atom("development"))
         LK.qlfStartFile(st, sf)
     end
-    @test bytes == vcat(UInt8['P'], x.func("qp8b", 0), _s8_u32(0), UInt8['X', 'Q', 'F'], _s8_str("/q8/src.pl"), _s8_i64(0), _s8_f64(2.5), UInt8[UInt8('u')])
+    @test bytes == vcat(
+        UInt8['P'],
+        x.func("qp8b", 0),
+        _s8_u32(0),
+        UInt8['X', 'Q', 'F'],
+        _s8_str("/q8/src.pl"),
+        _s8_i64(0),
+        _s8_f64(2.5),
+        UInt8[UInt8('u')]
+    )
 end
 
 @testset "qlfStartModule (pl-qlf.c:4013-4055): Q, M, the name, the file and line or '-', C and the class, S per super, E per export, X" begin
@@ -496,12 +651,15 @@ end
     LK.exportProcedure(m, LK.lookupProcedure(_s8_atom("ex8"), 2, m))
     LK.exportProcedure(m, LK.lookupProcedure(_s8_atom("ey8"), 0, m))
     x = _s8_xr()
-    expect = vcat(UInt8['Q', 'M'], x.atom("qmod8c"), UInt8['F'], _s8_str("/q8/mod.pl"), _s8_i64(0), _s8_f64(2.5), UInt8[UInt8('u')], _s8_i64(12),
+    expect = vcat(UInt8['Q', 'M'], x.atom("qmod8c"), UInt8['F'], _s8_str("/q8/mod.pl"),
+        _s8_i64(0), _s8_f64(2.5), UInt8[UInt8('u')], _s8_i64(12),
         UInt8['C'], x.atom(cls))
     for s in supers
         expect = vcat(expect, UInt8['S'], x.atom(s))
     end
-    expect = vcat(expect, UInt8['E'], x.func("ex8", 2), UInt8['E'], x.func("ey8", 0), UInt8['X'])
+    expect = vcat(
+        expect, UInt8['E'], x.func("ex8", 2), UInt8['E'], x.func("ey8", 0), UInt8['X']
+    )
     r, bytes = _s8_run(st -> LK.qlfStartModule(ld, st, m))
     @test r === true && bytes == expect
     # the open predicate is closed first (X before Q)
@@ -525,7 +683,8 @@ end
         st = LK.qlfOpen(ld, t)
         @test st isa LK.wic_state{_R}
         @test st.wicFile == path && st.mkWicFile == path && st.wicFd !== nothing
-        @test st.has_source_marks && st.savedXRTable !== nothing && st.savedXRTableId == 0 && st.parent === nothing
+        @test st.has_source_marks && st.savedXRTable !== nothing &&
+            st.savedXRTableId == 0 && st.parent === nothing
         hdr = vcat(codeunits(LK.qlfMagic), UInt8[0], vs, _s8_str(path))         # GUESS: the absolute name of an absolute path is the path
         # a file part: 'Q' and the entry of a source; the mark is the position of the entry's 'F' (just after the 'Q')
         sf = LK.lookupSourceFile(db.gd, _s8_atom("/q8/open.pl"), true)
@@ -536,11 +695,21 @@ end
         mark = length(hdr) + 1
         @test st.source_mark_head !== nothing && st.source_mark_head.file_index == mark
         @test LK.qlfClose(ld, st)
-        @test st.wicFd === nothing && st.wicFile === nothing && st.mkWicFile === nothing && st.savedXRTable === nothing
+        @test st.wicFd === nothing && st.wicFile === nothing && st.mkWicFile === nothing &&
+            st.savedXRTable === nothing
         @test ld.qlf_write_state === nothing
         bytes = read(path)
         be(n) = UInt8[(n >> 24) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff]
-        @test bytes == vcat(hdr, UInt8['Q', 'F'], _s8_str("/q8/open.pl"), _s8_i64(0), _s8_f64(2.5), UInt8[UInt8('u')], be(mark), be(1))
+        @test bytes == vcat(
+            hdr,
+            UInt8['Q', 'F'],
+            _s8_str("/q8/open.pl"),
+            _s8_i64(0),
+            _s8_f64(2.5),
+            UInt8[UInt8('u')],
+            be(mark),
+            be(1)
+        )
         # the file is a state the reader accepts: the magic, the version and the signature
         rst = LK.wic_state{_R}()
         rst.wicFd = _s8_in(bytes)
@@ -551,7 +720,8 @@ end
         LK.PL_put_atom(ld, t2, _s8_atom(path2))
         st2 = LK.qlfOpen(ld, t2)
         @test LK.qlfClose(ld, st2)
-        @test read(path2) == vcat(codeunits(LK.qlfMagic), UInt8[0], vs, _s8_str(path2), UInt8[0, 0, 0, 0])
+        @test read(path2) ==
+            vcat(codeunits(LK.qlfMagic), UInt8[0], vs, _s8_str(path2), UInt8[0, 0, 0, 0])
         # the open predicate is closed by qlfClose: X before the trailer
         path3 = joinpath(d, "q8c.qlf")
         t3 = LK.PL_new_term_ref(ld)
@@ -561,7 +731,17 @@ end
         LK.openPredicateWic(ld, st3, def, _s8_atom("development"))
         @test LK.qlfClose(ld, st3)
         x = _s8_xr()
-        @test read(path3) == vcat(codeunits(LK.qlfMagic), UInt8[0], vs, _s8_str(path3), UInt8['P'], x.func("qp8d", 0), _s8_u32(0), UInt8['X'], UInt8[0, 0, 0, 0])
+        @test read(path3) == vcat(
+            codeunits(LK.qlfMagic),
+            UInt8[0],
+            vs,
+            _s8_str(path3),
+            UInt8['P'],
+            x.func("qp8d", 0),
+            _s8_u32(0),
+            UInt8['X'],
+            UInt8[0, 0, 0, 0]
+        )
         # a path that cannot be written (the directory is not there): NULL with the permission error raised
         bad = LK.PL_new_term_ref(ld)
         LK.PL_put_atom(ld, bad, _s8_atom(joinpath(d, "nodir", "x.qlf")))
