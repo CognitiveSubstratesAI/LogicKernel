@@ -3082,7 +3082,7 @@ function qlfActivateSource(ld::PL_local_data{T}, state::wic_state{T})::Bool wher
     if gd.bootsession                                       # (**)
         sf.count += 1
     else
-        startConsult(sf)
+        startConsult(gd, ld, sf)
     end
 
     return true
@@ -3218,7 +3218,7 @@ function loadPart(
             if !gd.bootsession
                 runInitialization(gd, ld, state.currentSource)
                 if state.currentSource !== nothing
-                    endConsult(state.currentSource)
+                    endConsult(gd, ld, state.currentSource)
                 end
             end
             ld.modules_source = om
