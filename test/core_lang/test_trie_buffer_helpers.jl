@@ -141,7 +141,8 @@ function _tb_move_rows(::Type{T}) where {T}
     LK.move_buffer!(nst.choices, st.choices)
     LK.move_buffer!(nst.branches, st.branches)
     LK.move_buffer!(nst.frames, st.frames)
-    @test [c.child for c in nst.choices] == 1:5 && [c.key for c in nst.choices] == LK.word.(1:5)
+    @test [c.child for c in nst.choices] == 1:5 &&
+        [c.key for c in nst.choices] == LK.word.(1:5)
     @test length(nst.branches) == 1 && isempty(nst.frames)
     return nothing
 end
