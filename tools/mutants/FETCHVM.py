@@ -139,7 +139,7 @@ MUTANTS = [
          old="endloc = elseloc.pc + Int(PC.codes[elseloc.pc - 1])",
          new="endloc = elseloc.pc + Int(PC.codes[elseloc.pc - 1]) + 1"),
     dict(id="FETCHVM-40 clause_term_position: the soft-cut and fast-cut conditions look for a plain cut (aimed by t36, t33: t36 is `*->`)", file=C, targets=TARGETS,
-         old="cut = op == C_IFTHENELSE ? C_CUT : op == C_FASTCOND ? C_FASTCUT : C_SOFTCUT",
+         old="cut = if op == C_IFTHENELSE\n                    C_CUT\n                elseif op == C_FASTCOND\n                    C_FASTCUT\n                else\n                    C_SOFTCUT\n                end",
          new="cut = C_CUT"),
     dict(id="FETCHVM-41 clause_term_position: an if-then-else's else branch starts one word off (aimed by t33, t36, t40)", file=C, targets=TARGETS,
          old="elseloc = mk(nextpc.pc + Int(PC.codes[PC.pc + 2]))",

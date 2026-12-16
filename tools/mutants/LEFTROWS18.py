@@ -96,7 +96,7 @@ _ROWS = [
     ("D2 dbgRedoFrame: a user frame that hides its children is the frame itself", W, "dbgRedoFrame (pl-wam.c)",
      "& HIDE_CHILDS) == 0\n        return fr", "& HIDE_CHILDS) != 0\n        return fr"),
     ("D3 dbgRedoFrame: the top of the hidden children is the frame itself", W, "dbgRedoFrame (pl-wam.c)",
-     "& HIDE_CHILDS) != 0\n        fr = ld.frames[fr].parent", "& HIDE_CHILDS) == 0\n        fr = ld.frames[fr].parent"),
+     "& HIDE_CHILDS\n          ) != 0\n        fr = ld.frames[fr].parent", "& HIDE_CHILDS\n          ) == 0\n        fr = ld.frames[fr].parent"),
     ("D4 dbgRedoFrame: a frame already in its box is retried", W, "dbgRedoFrame (pl-wam.c)",
      "(ld.frames[fr].flags & FR_INBOX) == 0", "(ld.frames[fr].flags & FR_INBOX) != 0"),
     ("D5 dbgRedoFrame: FR_INBOX is cleared, not set", W, "dbgRedoFrame (pl-wam.c)",
