@@ -3699,7 +3699,8 @@ function create_trie_clause(
         st.codes,
         st.literals,
         Procedure{T}[],
-        UInt32(0), UInt32(0), UInt32(0)  # no source
+        UInt32(0), UInt32(0), UInt32(0),  # no source
+        0                               # references
     )
 end
 

@@ -3592,7 +3592,8 @@ function compileClause(
     return Clause{T}(
         def, gen_t(0), gen_t(0), clsize_t(ci.variables), clsize_t(nv), flags, ci.codes,
         ci.literals,
-        ci.procedures, UInt32(0), UInt32(0), UInt32(0)     # line_no, source_no, owner_no
+        ci.procedures, UInt32(0), UInt32(0), UInt32(0),    # line_no, source_no, owner_no
+        0                                                  # references
     )
 end
 
@@ -3823,7 +3824,7 @@ function _compileGoalClause!(
     ensureLocalSpace(ld, variables + LOCAL_MARGIN + SIZEOF_CHOICE) || return nothing
     return Clause{T}(
         def, global_generation(gd), GEN_INFINITE, clsize_t(variables), clsize_t(nv), flags,
-        ci.codes, ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0)
+        ci.codes, ci.literals, ci.procedures, UInt32(0), UInt32(0), UInt32(0), 0
     )
 end
 

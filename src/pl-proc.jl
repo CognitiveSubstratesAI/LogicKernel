@@ -586,9 +586,105 @@ function _setDynamicDefinition!(
 end
 
 # PORT: pl-proc.c newClauseRef
-"A clause reference to `clause` with index key `key` (pl-proc.c)."
-newClauseRef(clause::Clause{T}, key::word) where {T} =
-    ClauseRef{T}(nothing, key, clause, nothing)
+# DIVERGES: no `allocHeapOrHalt` (Julia's allocation) and no `MSG_CGC_CREF_PL` debug line; the `d.key` is the `key` field.
+"A clause reference to `clause` with index key `key`; it takes a reference to the clause (pl-proc.c)."
+function newClauseRef(clause::Clause{T}, key::word) where {T}
+    cref = ClauseRef{T}(nothing, key, clause, nothing)
+    acquire_clause!(clause)
+    return cref
+end
+
+# PORT: pl-proc.c acquire_clause as acquire_clause!
+# DIVERGES: no atomic operation (one thread, owner TH1). The holders are those that call it: `newClauseRef` for every clause
+# reference of a list or an index; the other callers upstream has (the delayed events, pl-event.c; the transaction tables,
+# pl-transaction.c; the clause blobs) are written by their own steps and keep a clause alive by Julia's references.
+"Take a reference to `cl`: it is kept until the matching `release_clause!` (pl-proc.c)."
+function acquire_clause!(cl::Clause{T})::Nothing where {T}
+    cl.references += 1
+    return nothing
+end
+
+# PORT: pl-proc.c release_clause as release_clause!
+# DIVERGES: the database is an argument (`freeClause` needs the source-file table). `GD->clauses.erased_size` and
+# `GD->clauses.erased` are not lowered: the kernel keeps no global total of the erased clauses, `statistics/2` sums them over the
+# dirty definitions' lists (`sizeof_erased_clauses`, `_statistics_erased`), so a clause leaves the sum when `cleanDefinition!`
+# unlinks it, a little before upstream's last release. `reclaimRetracted` (the `registerRetracted` debug table) is left out
+# (see `removeClausesPredicate!`). The memory is Julia's: `freeClause!` gives back what is not memory (the source-file references).
+"Give back a reference to `cl`; the last one frees the clause (pl-proc.c)."
+function release_clause!(gd::PL_global_data{T}, cl::Clause{T})::Nothing where {T}
+    cl.references -= 1
+    if cl.references == 0
+        freeClause!(gd, cl)
+    end
+    return nothing
+end
+
+# PORT: pl-proc.c freeClauseRef as freeClauseRef!
+# DIVERGES: no `freeHeap(cref)` (Julia's), no `MSG_CGC_CREF_PL` debug line.
+"Give back the reference `cref` holds to its clause (pl-proc.c)."
+function freeClauseRef!(gd::PL_global_data{T}, cref::ClauseRef{T})::Nothing where {T}
+    release_clause!(gd, cref.clause::Clause{T})
+    return nothing
+end
+
+# PORT: pl-proc.c lingerClauseRef as lingerClauseRef!
+# DIVERGES: the list is `gd.clauses_lingering`, a vector the last reference is pushed on (upstream's `d.gnext` chain, whose head is
+# the last pushed; `cref.key` is kept, so `cref.next`, which another traversal may still follow, is never touched either). No
+# compare-and-swap (one thread). The branch of `LD->clauses.local.active` (a reference lingers in the thread's own list while
+# `localClauseGC` runs) is not written: the local data keeps no such list, and a collection that runs while `localClauseGC` is
+# active has no caller here. The `isProtectedCRef` debug check is not written.
+"Keep the unlinked clause reference `cref` until `gcClauseRefs!` finds its predicate unused; a reference met while halt cleans the data is freed at once (pl-proc.c)."
+function lingerClauseRef!(gd::PL_global_data{T}, cref::ClauseRef{T})::Nothing where {T}
+    if gd.halt_cleaning != CLN_DATA
+        push!(gd.clauses_lingering, cref)
+        gd.clauses_lingering_count += 1
+    else
+        freeClauseRef!(gd, cref)
+    end
+    return nothing
+end
+
+# PORT: pl-thread.c predicates_in_use
+# DIVERGES: the thread record has no `access.predicate` (the predicate a thread walks from C: clause/2, retract/1 hold theirs
+# in `ld.predicate_references`, which clause GC reads through `markAccessedPredicates!`), so no predicate is in use here, as for a
+# database whose threads walk none; halt's `CLN_DATA` returns NULL upstream as well. A clause reference of a predicate that an
+# enumeration walks is freed by the count and stays readable through the enumeration's own Julia reference.
+"The predicates the threads are walking, whose clause references must linger (pl-thread.c)."
+function predicates_in_use(gd::PL_global_data{T})::Vector{Definition{T}} where {T}
+    return Definition{T}[]
+end
+
+# PORT: pl-proc.c activePredicate
+"True when `def` is one of `defs` (pl-proc.c)."
+function activePredicate(defs::Vector{Definition{T}}, def::Definition{T})::Bool where {T}
+    for d in defs
+        d === def && return true
+    end
+    return false
+end
+
+# PORT: pl-proc.c gcClauseRefs as gcClauseRefs!
+# DIVERGES: no compare-and-swap of the list (one thread); the taken list is the vector's copy, walked from its end, the last
+# pushed first as the `d.gnext` chain is, so a reference kept lingering ends in the same order as upstream's (reversed). The
+# `freed`/`kept` debug counts (`MSG_CGC_CREF`) are not kept.
+"Free the lingering clause references whose predicate no thread is walking; the others stay lingering (pl-proc.c)."
+function gcClauseRefs!(gd::PL_global_data{T})::Nothing where {T}
+    isempty(gd.clauses_lingering) && return nothing         # no work
+    taken = copy(gd.clauses_lingering)
+    empty!(gd.clauses_lingering)
+    gd.clauses_lingering_count = 0
+    active_defs = predicates_in_use(gd)
+    for i in length(taken):-1:1
+        cref = taken[i]
+        def = (cref.clause::Clause{T}).predicate
+        if !activePredicate(active_defs, def)
+            freeClauseRef!(gd, cref)
+        else
+            lingerClauseRef!(gd, cref)
+        end
+    end
+    return nothing
+end
 
 # PORT: pl-proc.c setLastModifiedPredicate as setLastModifiedPredicate!
 # DIVERGES: only the module's `last_modified` (the definition has no such field), no wakeup of waiting threads. The form with `ld`
@@ -939,9 +1035,9 @@ end
 # PORT: pl-proc.c cleanDefinition
 # DIVERGES: no transactions (`tr_starts`); the `erase` event (`announceErasedClause`) is raised when `gd` and `ld` are
 # given (EV1), `rcp` (upstream's `bool *`) a `Ref`; the method without them is the tests' (no listeners), and the
-# unlinked references are left to the garbage collector (upstream lingers them and frees what no
-# one uses, `free_lingering`) — an unlinked reference keeps its `next`, so an enumeration standing on
-# it continues. No `LOCKDEF` (no threads) and no `rcp` result; the caller sets `cgc_active`, which
+# unlinked references are left to the garbage collector there. With a database they linger (`lingerClauseRef!`, since PROCREF1) and
+# `gcClauseRefs!` (the end of `pl_garbage_collect_clauses!`) gives their references back — an unlinked reference keeps its `next`,
+# so an enumeration standing on it continues. No `LOCKDEF` (no threads) and no `rcp` result; the caller sets `cgc_active`, which
 # upstream asserts.
 """
 Unlink from `def`'s clause list every erased clause no generation in use can see, then clean its
@@ -976,6 +1072,7 @@ function cleanDefinition!(
                 end
                 removed += 1
                 def.impl_clauses.erased_clauses -= 1
+                gd !== nothing && lingerClauseRef!(gd, cref)    # lingerClauseRef(cref)
             else
                 prev = cref
             end
@@ -1211,6 +1308,7 @@ function pl_garbage_collect_clauses!(
             end
             maybeUnregisterDirtyDefinition!(gd, def)
         end
+        gcClauseRefs!(gd)                               # gcClauseRefs()
         rc = rcp[]
         gd.clauses_cgc_active = false
     end

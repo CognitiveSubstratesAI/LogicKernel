@@ -281,6 +281,8 @@ mutable struct PL_global_data{T}
     statistics_threads_finished::Int                            # statistics.threads_finished: starts at 0 (pl-thread.c:953; TH1-B)
     const mutexes::Vector{counting_mutex}                       # _PL_mutexes[]: the L_* lock table, indexed by id + 1 (pl-thread.c:302; DIVERGES, TH1-B: one table per database)
     const thread::thread_state{T}                               # thread: the thread table: the records by id, the id counters, the alias table (pl-global.h; THR-T2)
+    const clauses_lingering::Vector{ClauseRef{T}}               # clauses.lingering: the unlinked clause references `gcClauseRefs!` has not yet freed, the last pushed LAST (PROCREF1; DIVERGES: a vector for the `d.gnext` chain, whose head is the last pushed)
+    clauses_lingering_count::Int                                # clauses.lingering_count: the references on that list (PROCREF1)
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with

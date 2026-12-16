@@ -726,8 +726,8 @@ end
 # hold the atom, functor or number itself — and its PROCEDURE TABLE (`procedures`, since V1): the
 # procedures its call operands (`I_CALL`, `I_DEPART`, …) index, where upstream's operand is the
 # `Procedure` pointer itself (user, 2026-10-04: decoding stays local to the clause, as with the
-# literals). The source-file fields (`line_no`, `source_no`, `owner_no`) since R1f; no `references` (no
-# reference-counted clause references) and no `tr_erased_no` (transactions); `code_size` is the
+# literals). The source-file fields (`line_no`, `source_no`, `owner_no`) since R1f; `references` since PROCREF1 (the count the clause references
+# and the holders of a clause take, `acquire_clause!`/`release_clause!`, src/pl-proc.jl); no `tr_erased_no` (transactions); `code_size` is the
 # length of `codes`. D is the predicate's type — `definition{T}` — a parameter only to break the
 # struct cycle.
 """
@@ -747,6 +747,7 @@ mutable struct clause{T, D}
     line_no::UInt32                 # Source line-number
     source_no::UInt32               # Index of source-file
     owner_no::UInt32                # Index of owning source-file
+    references::Int                 # Reference count (`unsigned int`: the count is never negative)
 end
 
 # DIVERGES: a clause is hashed by its address, as upstream's `newHTablePW` tables (`tr->clauses`, pl-transaction.c:120)
