@@ -1418,6 +1418,7 @@ graph LR
     pl_prof --> pl_incl
     pl_prof --> SWI_Prolog
     pl_prof --> pl_global
+    pl_prof --> pl_modul
     pl_prof --> pl_prims
     pl_prof --> pl_comp
     pl_prof --> pl_fli
