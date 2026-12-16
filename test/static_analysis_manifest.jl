@@ -519,6 +519,9 @@ function _manifest_index(T)
         # COMP3: the small functions of pl-comp.c (merge table, code table, vm_list, redefine_system_predicate)
         (LK.free_compiler_warnings!, Tuple{CInfo}, false),
         (LK.clearVarTable!, Tuple{CInfo}, false),
+        # COMP1: freeVarDefs and make_atom_reachable (pl-comp.c)
+        (LK.freeVarDefs, Tuple{CInfo}, false),
+        (LK.make_atom_reachable, Tuple{LD, UInt64, LK.mkatom_reach_t}, false),
         (LK.checkCodeTable, Tuple{}, false), (LK.initWamTable, Tuple{}, false),
         (LK.cleanupWamTable, Tuple{}, false), (LK.separate_vmi, Tuple{Int}, true),
         (LK.new_merge_table, Tuple{}, false), (LK._merge_end, Tuple{}, false),

@@ -6340,6 +6340,56 @@ function clearVarTable!(ci::compileInfo)::Nothing
     return nothing
 end
 
+# ── COMP1: freeVarDefs and make_atom_reachable (pl-comp.c) ──
+# PORT: pl-comp.c freeVarDefs
+# DIVERGES: upstream takes the thread's local data and frees `ld->comp.vardefs`, the per-thread array of
+# records `getVarDef` and `resetVarDefs` fill, then sets its size `nvardefs` and `filledVars` to 0 (pl-setup.c:1774
+# calls it when a thread's local data is freed). The kernel keeps the records in the compileInfo's own `vardefs`
+# table (see `VarDef`), so this takes the compileInfo and empties its table; there is no `nvardefs` and no
+# `filledVars` (the analysis leaves no mark in a term, see `resetVars`). Julia's collector owns the records, so no
+# `freeHeap` of each. Nothing calls it: a compileInfo is dropped when its clause is made.
+"Release the variable records of `ci` (pl-comp.c `freeVarDefs`): its table is empty afterwards."
+function freeVarDefs(ci::compileInfo)::Nothing
+    if !isempty(ci.vardefs)                                     # if ( ld->comp.vardefs )
+        empty!(ci.vardefs)                                      # vardefs = NULL, nvardefs = 0, free each, free(vardefs)
+    end
+    return nothing
+end
+
+# PORT: pl-comp.c mkatom_reach_t
+# DIVERGES: `here` and `max` are positions in the local stack's cells (`ld.slots`, as `lTop` and `lMax` are),
+# not pointers.
+"Where `make_atom_reachable` pushes the next atom's cell, and the end of the local stack (pl-comp.c `mkatom_reach_t`)."
+mutable struct mkatom_reach_t
+    here::Int       # Word here: the cell the next atom goes to
+    max::Int        # Word max: the end of the local stack (lMax)
+end
+
+# PORT: pl-comp.c make_atom_reachable
+# DIVERGES: upstream compiles it only `#if SIZEOF_CODE < SIZEOF_WORD`, where the atom collector cannot find the
+# atoms in a clause compiled on the local stack, so `make_atoms_reachable` pushes them below the clause. The
+# kernel's `code` is as wide as `word`, and there is no atom collector, so nothing calls it; written for the
+# callback of `forAtomsInCodes` (here `a -> make_atom_reachable(ld, a, ctx)`). `atom2word(a)` is `a`;
+# `ld` is the local data whose stack and atom table the cells and the test read (upstream: `LD`, `GD`);
+# `isBuiltInAtom(a)` (pl-atom.h: `indexAtom(a) < GD->atoms.builtin`) is written out, as `global_atom` does.
+"""
+Push the atom word `a` on the local stack at `ctx.here`, unless it is a built-in atom (pl-comp.c
+`make_atom_reachable`): `true` if it was pushed or needs no push, `false` if the stack is full.
+"""
+function make_atom_reachable(
+    ld::PL_local_data{T}, a::word, ctx::mkatom_reach_t
+)::Bool where {T}
+    if indexAtom(a) >= ld.atoms.builtin                         # !isBuiltInAtom(a)
+        if ctx.here < ctx.max
+            ld.slots[ctx.here + 1] = a                          # *r->here++ = atom2word(a)
+            ctx.here += 1
+            return true
+        end
+        return false
+    end
+    return true
+end
+
 # PORT: pl-comp.c checkCodeTable
 # DIVERGES: a `code_info` has no `code` field (the table is indexed by opcode + 1), so each entry's
 # `name` must be the constant whose value is its place; the count is `I_HIGHEST`; `sysError` raises.
