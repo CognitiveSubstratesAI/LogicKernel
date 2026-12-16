@@ -1064,6 +1064,11 @@ PL_domain_error(ld::PL_local_data{T}, expected::String, actual::term_t) where {T
 PL_resource_error(ld::PL_local_data{T}, resource::String) where {T} =
     PL_error(ld, "", 0, "", ERR_RESOURCE, mk_sym(T, Symbol(resource)))
 
+# PORT: pl-error.c PL_no_memory
+"Raise `resource_error(memory)` (pl-error.c `PL_no_memory`); false."
+PL_no_memory(ld::PL_local_data{T}) where {T} =
+    PL_error(ld, "", 0, "", ERR_RESOURCE, mk_sym(T, :memory))
+
 # PORT: pl-error.c PL_representation_error
 # DIVERGES: the atom is made from its text and not registered (no atom garbage collector).
 "Raise `representation_error(Representation)` (pl-error.c `PL_representation_error`); false."
