@@ -1,4 +1,7 @@
 # UPSTREAM: swipl-devel src/pl-qlf.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/SWI-Prolog.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-vmi.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1985-2025, University of Amsterdam
 # COPYRIGHT: VU University Amsterdam
@@ -2690,7 +2693,8 @@ function _qlf_string_operand(fd::IOSTREAM)::String
     end
 end
 
-# PORT: pl-qlf.c loadPredicate (the operand loop, pl-qlf.c:1554-1693)
+# PORT: pl-qlf.c loadPredicate as _qlf_operand!
+# (the operand loop of loadPredicate, pl-qlf.c:1554-1693)
 # DIVERGES: see the block above; `n` is the 1-based place of the operand; `name` the instruction; `ctx` is `b.ctx`; `PL_register_atom` is dropped (no atom
 # garbage collection); a `CA1_AFUNC` of an unknown function is an `error` (upstream's `assert(i>0)`, whose index starts at 1 where the kernel's is 0-based);
 # the `CA1_LPROC` of version 71 or later is looked up as upstream does, and the procedure is an index in `b.procedures`; a `CA1_MODULE` of `I_CONTEXT` sets
@@ -2786,7 +2790,8 @@ function _qlf_operand!(
     return nothing
 end
 
-# PORT: pl-qlf.c loadPredicate (the instruction loop, pl-qlf.c:1460-1553)
+# PORT: pl-qlf.c loadPredicate as _qlf_instruction!
+# (the instruction loop of loadPredicate, pl-qlf.c:1460-1553)
 # DIVERGES: see the block above; the clause's code is `b`'s, `lstate.soi` is the count of code words before the instruction; the integer ops write the
 # kernel's operand (`_qlf_put_integer!`); an op the kernel has no instruction for, an op number from `I_HIGHEST` up and an op the pin names but the kernel
 # does not emit are an `error` (upstream's `fatalError` of "Illegal op-code"); the instruction must take as many words as the table says. Returns true
@@ -4178,7 +4183,8 @@ function _qlf_put_string_operand(fd::IOSTREAM, s::AbstractString)::Nothing
     return nothing
 end
 
-# PORT: pl-qlf.c saveWicClause (the operand loop, pl-qlf.c:2974-3104)
+# PORT: pl-qlf.c saveWicClause as _qlf_save_operand!
+# (the operand loop of saveWicClause, pl-qlf.c:2974-3104)
 # DIVERGES: see the block above; `name` is the instruction (the kernel's name for the pin's), `pc` the 1-based position of its first word in `clause.codes`
 # (upstream's `si`), `w` the operand word, `nargs` the instruction's word count after the opcode (`stepPC(si) = si + 1 + arguments`). `CA1_PROC` and
 # `CA1_LPROC` take the procedure at the 1-based index `w` of `clause.procedures`; `CA1_LPROC` writes the functor of its definition; `CA1_MODULE` the module at
@@ -4238,7 +4244,8 @@ function _qlf_save_operand!(
     return nothing
 end
 
-# PORT: pl-qlf.c saveWicClause (the instruction loop, pl-qlf.c:2927-2972)
+# PORT: pl-qlf.c saveWicClause as _qlf_save_instruction!
+# (the instruction loop of saveWicClause, pl-qlf.c:2927-2972)
 # DIVERGES: see the block above; the instruction is at the 1-based position `pc` of the clause's code, its number the pin's (`_KERNEL_PIN_OPS`); the
 # small-integer instructions (`H_SMALLINT`, `B_SMALLINT`, `A_INTEGER`) are the pseudo ops `V_H_INTEGER`, `V_B_INTEGER`, `V_A_INTEGER` with the value
 # (`CODES_PER_WORD` is 1, so there are no `*W` forms to fold in); the instruction must take as many words as the table says and as many operands as it
