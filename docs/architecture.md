@@ -2710,10 +2710,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 404 | 0 | 18 | 3 | 1 |
-| refusal sites | 0 | 88 | 0 | 0 | 19 |
-| Prolog flags | 66 | 10 | 20 | 0 | 30 |
+| refusal sites | 0 | 89 | 0 | 0 | 20 |
+| Prolog flags | 66 | 11 | 20 | 0 | 31 |
 | VM instructions | 224 | 0 | 9 | 0 | 0 |
-| **total** | 694 | 98 | 47 | 3 | 50 |
+| **total** | 694 | 100 | 47 | 3 | 52 |
 
 #### The boot and library files
 
@@ -2790,7 +2790,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [18, 0, 20, 9]
-    line [0, 88, 10, 0]
+    line [0, 89, 11, 0]
 ```
 
 <!-- END GENERATED R2 status -->
