@@ -660,6 +660,31 @@ end
     return nothing
 end
 
+# PORT: pl-alloc.c globalBlob
+# (pl-alloc.c:865-880 at the pin)
+# DIVERGES: positions: returns the position of the blob's first cell (its header), 0 for NULL, where upstream returns the address.
+#   * `allocGlobal(n)` is `ensureGlobalSpace(n, ALLOW_GC)` then `gTop += n`; here `ensureGlobalSpace(ld, n)` with no `ALLOW_GC`
+#     (the collector runs only at the sites docs/g1gc_safe_points.md rules SAFE, and this function has no caller in the kernel
+#     to be ruled), then `allocGlobalCells!`. The overflow it raises is upstream's: false (NULL) with the exception pending.
+#   * Nothing in the kernel calls it: a string, a float or a big number is a VALUE cell of the global stack (ruling D1: no inline
+#     indirects), so upstream's callers `globalString`, `globalWString` and `globalIndirect` have no twin that lays text into the
+#     stack. The function is the allocation as upstream makes it (header, data words, zeroed pad word, header), complete in itself.
+"""
+`len` bytes of blob data of tag `tag` on the global stack, behind and before a header word, the last data word zeroed so the pad
+bytes and the 0 that ends a string are canonical; the position of the first cell, 0 when the stack has no room (pl-alloc.c).
+"""
+function globalBlob(ld::PL_local_data{T}, len::Int, tag::word)::Int where {T}
+    lw = (len + sizeof(word)) ÷ sizeof(word)        # size_t lw = (len+sizeof(word))/sizeof(word)
+    pad = lw * sizeof(word) - len                   # int pad = (int)(lw*sizeof(word) - len)
+    ensureGlobalSpace(ld, 2 + lw) || return 0       # Word p = allocGlobal(2 + lw); if ( !p ) return NULL
+    p = allocGlobalCells!(ld, 2 + lw)
+    m = mkBlobHdr(lw, pad, tag)                     # word m = mkBlobHdr(lw, pad, tag)
+    ld.gstack[p] = m                                # p[0]    = m
+    ld.gstack[p + lw] = word(0)                     # p[lw]   = 0L: zero the pad bytes
+    ld.gstack[p + lw + 1] = m                       # p[lw+1] = m
+    return p
+end
+
 # PORT: pl-alloc.c trim_heap as pl_trim_heap0_va
 # (PRED_IMPL("trim_heap", 0, trim_heap, 0), pl-alloc.c:1852-1859 at the pin)
 # DIVERGES: the heap is Julia's: upstream asks tcmalloc (`MallocExtension_ReleaseFreeMemory`) or glibc (`malloc_trim(0)`)
@@ -706,9 +731,148 @@ function pl_thread_idle2_va(
     return rc ? FTRUE : FFALSE
 end
 
+# ORIGINAL: the tcmalloc extension's two weak symbols (pl-alloc.c:1603-1604 `WEAK_DECLARE(int, MallocExtension_GetNumericProperty, (const char *, size_t *))`
+# and `MallocExtension_SetNumericProperty`), as the two functions `malloc_property` and `set_malloc` call them. A weak symbol the process does not
+# resolve is NULL: `initTCMalloc` (pl-alloc.c:1763) then registers neither predicate. The kernel runs on Julia's allocator, which has no such
+# interface, so both answer "no property" (`nothing`, and false): the unresolved symbol's side of the weak call. The two predicates take the
+# function pair as an argument (below), so the code that reads and sets the properties is the code upstream runs with tcmalloc present.
+"The tcmalloc property `name` as an integer, or `nothing` when the allocator has none (`MallocExtension_GetNumericProperty`, weak: unresolved)."
+MallocExtension_GetNumericProperty(name::String)::Union{Nothing, Int} = nothing
+"Set the tcmalloc property `name` to `val`; whether it was set (`MallocExtension_SetNumericProperty`, weak: unresolved)."
+MallocExtension_SetNumericProperty(name::String, val::Int)::Bool = false
+
+# PORT: pl-alloc.c tcmalloc_properties
+# (pl-alloc.c:1610-1620 at the pin: the names `malloc_property/1` enumerates, in this order)
+const tcmalloc_properties = (
+    "generic.current_allocated_bytes",
+    "generic.heap_size",
+    "tcmalloc.max_total_thread_cache_bytes",
+    "tcmalloc.current_total_thread_cache_bytes",
+    "tcmalloc.central_cache_free_bytes",
+    "tcmalloc.transfer_cache_free_bytes",
+    "tcmalloc.thread_cache_free_bytes",
+    "tcmalloc.pageheap_free_bytes",
+    "tcmalloc.pageheap_unmapped_bytes"
+)
+
+# ORIGINAL: the text of the name of a compound or atom `name` as `PL_atom_nchars(name, NULL)` answers it: `nothing` for NULL (a blob or a
+# reserved symbol has no text to hand out), as `pl_set_blob_type2_va` reads the name of its property.
+_malloc_name_text(name::T) where {T} =
+    (is_blob(name) || is_reserved_symbol(name)) ? nothing : sym_text(name)
+
+# PORT: pl-alloc.c malloc_property as pl_malloc_property1_va
+# (static foreign_t malloc_property(term_t prop, control_t handle), pl-alloc.c:1624-1696 at the pin; registered by `initTCMalloc`:
+# `PL_register_foreign_in_module("system", "malloc_property", 1, malloc_property, PL_FA_NONDETERMINISTIC)`, pl-alloc.c:1782)
+# DIVERGES: the weak symbol `MallocExtension_GetNumericProperty` is the last argument (`getnum`, default the unresolved one: `nothing`), so a
+# caller with a property source runs the very code; `PL_unify_uint64` and `PL_INT64` are `PL_unify_int64` (a property is an `Int`: tcmalloc's
+# sizes are far below 2^63); the state of a redo is the INDEX of the next name in `tcmalloc_properties` (upstream: a pointer into it).
+#   * The predicate is not in `PL_predicates_from_alloc`: upstream registers it only when tcmalloc answers (`initTCMalloc`), and the kernel
+#     has no tcmalloc, so `malloc_property/1` is unknown here as it is in a swipl built without tcmalloc.
+#   * A first call whose `prop` is neither `name(_)` of arity 1 nor a variable fails here (`false`); see the private upstream register.
+"`malloc_property(?Property)`: enumerate or look up a tcmalloc property `Name(Value)` (pl-alloc.c)."
+function pl_malloc_property1_va(
+    ld::PL_local_data{T},
+    PL__t0::term_t,
+    PL__ac::Int,
+    PL__ctx::control_t{T},
+    getnum=MallocExtension_GetNumericProperty
+)::foreign_t where {T}
+    prop = PL__t0
+    ctl = PL_foreign_control(PL__ctx)
+    k = 0                                           # const char **pname, as an index into tcmalloc_properties (0: NULL)
+    if ctl == FRG_FIRST_CALL
+        na = PL_get_name_arity(ld, prop)
+        if na !== nothing && na[2] == 1             # PL_get_name_arity(prop, &name, &arity) && arity == 1
+            s = _malloc_name_text(na[1])            # const char *s = PL_atom_nchars(name, NULL)
+            if s !== nothing
+                for pname in tcmalloc_properties
+                    if s == pname                   # streq(s, *pname)
+                        val = getnum(pname)
+                        if val !== nothing          # WEAK_FUNC(MallocExtension_GetNumericProperty)(*pname, &val)
+                            a = PL_new_term_ref(ld)
+                            _PL_get_arg(ld, 1, prop, a)
+                            return PL_unify_int64(ld, a, val) ? FTRUE : FFALSE   # PL_unify_uint64(a, val)
+                        end
+                    end
+                end
+            end
+            return FFALSE
+        elseif PL_is_variable(ld, prop)
+            k = 1                                   # pname = tcmalloc_properties; goto enumerate
+        else
+            return FFALSE                           # (the fall into REDO with a NULL context, above)
+        end
+    elseif ctl == FRG_REDO
+        k = PL_foreign_context_address(PL__ctx)     # pname = PL_foreign_context_address(handle)
+    else                                            # FRG_CUTTED
+        return FTRUE
+    end
+
+    n = length(tcmalloc_properties)
+    fid = PL_open_foreign_frame(ld)
+    while k <= n                                    # for(; *pname; pname++)
+        pname = tcmalloc_properties[k]
+        val = getnum(pname)
+        if val !== nothing
+            if PL_unify_functor(ld, prop, mk_sym(T, Symbol(pname)), 1)    # PL_unify_term(prop, PL_FUNCTOR_CHARS, *pname, 1, PL_INT64, val)
+                a = PL_new_term_ref(ld)
+                _PL_get_arg(ld, 1, prop, a)
+                if PL_unify_int64(ld, a, val)
+                    PL_close_foreign_frame(ld, fid)
+                    k += 1                          # pname++
+                    k <= n && return PL_retry_address(k)    # PL_retry_address(pname)
+                    return FTRUE
+                end
+            end
+        end
+        PL_exception(ld, 0) != 0 && return FFALSE   # if ( PL_exception(0) ) return false
+        PL_rewind_foreign_frame(ld, fid)
+        k += 1
+    end
+    PL_close_foreign_frame(ld, fid)
+    return FFALSE
+end
+
+# PORT: pl-alloc.c set_malloc as pl_set_malloc1_va
+# (static foreign_t set_malloc(term_t prop), pl-alloc.c:1698-1730 at the pin; registered by `initTCMalloc`:
+# `PL_register_foreign_in_module("system", "set_malloc", 1, set_malloc, 0)`, pl-alloc.c:1787)
+# DIVERGES: the weak symbol `MallocExtension_SetNumericProperty` is the last argument (`setnum`, default the unresolved one: false), as
+# `pl_malloc_property1_va`'s; a size is an `Int` (`PL_get_size_ex`); the predicate is not in `PL_predicates_from_alloc` (as
+# `malloc_property/1`: registered upstream only with tcmalloc present).
+"`set_malloc(+Property)`: set a tcmalloc property `Name(Size)` (pl-alloc.c)."
+function pl_set_malloc1_va(
+    ld::PL_local_data{T},
+    PL__t0::term_t,
+    PL__ac::Int,
+    PL__ctx::control_t{T},
+    setnum=MallocExtension_SetNumericProperty
+)::foreign_t where {T}
+    prop = PL__t0
+    na = PL_get_name_arity(ld, prop)
+    if na !== nothing && na[2] == 1                 # PL_get_name_arity(prop, &name, &arity) && arity == 1
+        s = _malloc_name_text(na[1])                # const char *s = PL_atom_nchars(name, NULL)
+        a = PL_new_term_ref(ld)
+        _PL_get_arg(ld, 1, prop, a) || return FFALSE    # !PL_get_arg(1, prop, a)
+        val = PL_get_size_ex(ld, a)                 # !PL_get_size_ex(a, &val)
+        val === nothing && return FFALSE
+        if s !== nothing
+            for pname in tcmalloc_properties
+                if s == pname                       # streq(s, *pname)
+                    setnum(pname, val) && return FTRUE
+                    PL_permission_error(ld, "set", "malloc_property", prop)
+                    return FFALSE
+                end
+            end
+            return PL_domain_error(ld, "malloc_property", prop) ? FTRUE : FFALSE
+        end
+    end
+    return PL_type_error(ld, "malloc_property", prop) ? FTRUE : FFALSE
+end
+
 # PORT: pl-alloc.c BeginPredDefs as PL_predicates_from_alloc
 # DIVERGES: upstream's table also lists `garbage_collect_heap/0` under `HAVE_BOEHM_GC` (the Boehm collector, a build option
-# the kernel has no twin of): left out.
+# the kernel has no twin of): left out. `malloc_property/1` and `set_malloc/1` are not in it either: upstream registers them at run time
+# (`initTCMalloc`) when tcmalloc answers, and the kernel has none.
 "pl-alloc.c's registration table (`BeginPredDefs(alloc)`): `thread_idle/2` and `trim_heap/0`."
 const PL_predicates_from_alloc = (
     PL_extension("thread_idle", 2, pl_thread_idle2_va, PL_FA_TRANSPARENT | PL_FA_VARARGS),

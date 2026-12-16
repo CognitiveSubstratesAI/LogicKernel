@@ -1298,6 +1298,9 @@ function _manifest_index(T)
         (LK.init_term_stack, Tuple{LK.read_data{T}}, false),
         (LK.free_read_data, Tuple{LK.read_data{T}}, false),         # READ1
         (LK.discard_pframe, Tuple{LK.pframe{T}}, false),            # READ1
+        (LK.globalBlob, Tuple{LD, Int, UInt64}, false),             # GAPA
+        (LK.pl_malloc_property1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),   # GAPA
+        (LK.pl_set_malloc1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),        # GAPA
         (LK.alloc_term, Tuple{LK.read_data{T}}, false),
         (LK.term_av, Tuple{Int64, LK.read_data{T}}, true),
         (LK.truncate_term_stack, Tuple{Int64, LK.read_data{T}}, true),

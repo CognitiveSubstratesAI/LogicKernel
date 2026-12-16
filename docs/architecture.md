@@ -1577,6 +1577,7 @@ graph LR
     pl_alloc --> pl_variant
     pl_alloc --> pl_gc
     pl_alloc --> pl_wam
+    pl_alloc --> pl_fli
     pl_alloc --> pl_error
     pl_alloc --> pl_arith
     pl_alloc --> os_pl_text

@@ -328,6 +328,7 @@ rational/test_ieee754.jl	1.7
 test_check_bounds.jl	0.1
 test_commit_msg_hook.jl	1.9
 test_fuzz_shapes.jl	2.4
+test_gapa.jl	3.0
 test_gate_split.jl	260.9
 test_home_tree.jl	1.1
 test_junit_report.jl	2.1
