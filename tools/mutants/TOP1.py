@@ -143,8 +143,8 @@ MUTANTS = [
          new="nothing"),
     dict(id="TOP1-V1 validUserStreams does not look at user_error (KILL test_top1_pro.jl:182, :353)",
          file=F, targets=TP,
-         old="(Suser_input(ld), Suser_output(ld), Suser_error(ld))",
-         new="(Suser_input(ld), Suser_output(ld))"),
+         old="function validUserStreams(ld::PL_local_data)::Bool\n    for s in (Suser_input(ld), Suser_output(ld), Suser_error(ld))",
+         new="function validUserStreams(ld::PL_local_data)::Bool\n    for s in (Suser_input(ld), Suser_output(ld))"),
     # ── pl-fli.c PL_prompt_next, pl-write.c writeAtomToStream ──
     dict(id="TOP1-N1 PL_prompt_next arms the prompt for every stream (KILL test_top1_pro.jl:107, :112)",
          file=FL, targets=TP,
