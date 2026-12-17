@@ -843,15 +843,15 @@ fixed it or a public issue exists.
 | `src/os/pl-utf8.jl` | UTF-8 over a byte buffer (since R1c): decoding (`utf8_get_char`, `_PL__utf8_code_point`), encoding (`utf8_put_char`), skipping | `src/os/pl-utf8.c`, `src/os/pl-utf8.h` |
 | `src/os/pl-ctype.jl` | the ASCII character types (since R1c): `_PL_char_types` and the `is*` macros (`toLower`, `makeLower` since DWIM1); `isBlankW` through the Unicode classes | `src/os/pl-ctype.c`, `src/os/pl-ctype.h` |
 | `src/os/pl-string.jl` | `digitValue` (since R1c), a digit's value in a base | `src/os/pl-string.c` |
-| `src/os/pl-stream.jl` | the IOSTREAM subset (since R1c; user, 2026-10-07): a stream with upstream's buffer discipline (the undo area, `S__fillbuf`, `S__flushbuf`), characters in its encoding (`Sgetcode`, `Speekcode`, `Sputcode`, `Sungetc`), the position record (`IOPOS`, `Supdatepos` with ANSI escapes and wide characters), the error flags, memory streams (`Sopenmem`), string streams (`Sopen_string`) and a Julia IO (`Sopen_julia_io`: a file or a buffer, since R1e's write/1 family a terminal or a pipe; a failing IO is a write error); since TOP1b E the record of a wrapped stream (`wrappedIO`, `pl-file.c`) | `src/os/pl-stream.c`, `src/os/SWI-Stream.h`, `src/os/pl-file.c` |
+| `src/os/pl-stream.jl` | the IOSTREAM subset (since R1c; user, 2026-10-07): a stream with upstream's buffer discipline (the undo area, `S__fillbuf`, `S__flushbuf`), characters in its encoding (`Sgetcode`, `Speekcode`, `Sputcode`, `Sungetc`), the position record (`IOPOS`, `Supdatepos` with ANSI escapes and wide characters), the error flags, memory streams (`Sopenmem`), string streams (`Sopen_string`) and a Julia IO (`Sopen_julia_io`: a file or a buffer, since R1e's write/1 family a terminal or a pipe; a failing IO is a write error); since TOP1b E the record of a wrapped stream (`wrappedIO`, `pl-file.c`) | `src/os/pl-stream.c`, `src/os/SWI-Stream.h`, `src/os/pl-file.c`, `src/os/pl-utf8.h` |
 | `src/os/pl-text.jl` | the text a term holds (since R1d): `PL_get_text` — an atom, a string, an integer or a rational, a code or character list, since R1e's floats a float (`format_float`) — with its errors, and a stream reading it (`Sopen_text`); `PL_chars_t`; since T1 unify with a text, compare, concatenate (`PL_unify_text`, `PL_unify_text_range`, `PL_cmp_text`, `PL_concat_text`, `PL_mb_text`), `CVT_VARNOFAIL`; DIVERGES, pl-text.c: a text from an atom or a string is UTF-8 and canonicalised by its consumer; since CLAATOM `is_identifier_text` (pl-atom.c, placed here because `PL_chars_t` is defined here) | `src/os/pl-text.c`, `src/os/pl-text.h`, `src/pl-atom.c` |
-| `src/os/pl-file.jl` | the file an open stream reads (R1f): `fileNameStream`, `setFileNameStream` — pl-file.c's stream context, the part the loader needs; since R1e's write/1 family THE STANDARD STREAMS — `initIO` over stdin/stdout/stderr (decision 2a), the host's `set_standard_stream!`, an output stream by alias (`getOutputStream`, `get_stream_handle`, `check_stream_mode`, `checkStreamType`) with upstream's errors, `streamStatus` and `reportStreamError`; since MOD2 a standard stream over the OS file descriptor when Julia's stdX is none the stream layer holds (`_std_io`, pl-stream.c `S__iob0`) | `src/os/pl-file.c`, `src/os/pl-file.h`, `src/pl-global.h`, `src/os/pl-stream.c`, `src/pl-incl.h`, `src/pl-privitf.c`, `src/os/pl-prologflag.c` |
+| `src/os/pl-file.jl` | the file an open stream reads (R1f): `fileNameStream`, `setFileNameStream` — pl-file.c's stream context, the part the loader needs; since R1e's write/1 family THE STANDARD STREAMS — `initIO` over stdin/stdout/stderr (decision 2a), the host's `set_standard_stream!`, an output stream by alias (`getOutputStream`, `get_stream_handle`, `check_stream_mode`, `checkStreamType`) with upstream's errors, `streamStatus` and `reportStreamError`; since MOD2 a standard stream over the OS file descriptor when Julia's stdX is none the stream layer holds (`_std_io`, pl-stream.c `S__iob0`) | `src/os/pl-file.c`, `src/os/pl-file.h`, `src/pl-global.h`, `src/os/pl-stream.c`, `src/pl-incl.h`, `src/pl-privitf.c`, `src/os/pl-prologflag.c`, `src/os/SWI-Stream.h` |
 | `src/os/pl-fmt.jl` | formatted output (since R2 O1A): `format/1,2,3`, `format_predicate/2`, `current_format_predicate/2` — `do_format` and the column machinery (`format_state`, the pending fill points), `formatInteger` and `formatFloat` (section O1A below) | `src/os/pl-fmt.c`, `src/os/pl-fmt.h` |
 | `src/os/pl-option.jl` | option lists (since R1e's write/1 family): `PL_scan_options` over `PL_option_t` tables — `Name(V)`, `Name = V`, a bare Boolean `Name`; unknown options ignored, warned about or an error, as the `unknown_option` flag says; `get_optval` | `src/os/pl-option.c`, `src/os/pl-option.h` |
 | `src/os/pl-prologflag.jl` | Prolog flags: `setBackQuotes`, `setDoubleQuotes`; since R2 F1a the flag table (`setPrologFlag`, `initPrologFlags!` with the flags of `initArith`, `initClauseIndexing` and tabling), the mask of the fast Boolean flags (`truePrologFlag`), `current_prolog_flag/2` and `'$current_prolog_flag'/5`, `PL_current_prolog_flag`, `PL_get_prolog_flag` | `src/os/pl-prologflag.c`, `src/os/pl-prologflag.h`, `src/pl-fli.c`, `src/pl-incl.h`, `src/pl-read.c`, `src/pl-tabling.c`, `src/pl-index.c` |
 | `src/os/pl-codelist.jl` | the text of a code list or a character list (since R1d): `codes_or_chars_to_buffer`, with its partial, wide and non-code results | `src/os/pl-codelist.c` |
 | `src/os/pl-os.jl` | the operating-system layer (Y1): `CpuTime` (moved from src/pl-arith.jl), `WallTime`, `getenv3`, `Setenv`, `Unsetenv`, `Pause`, `CPU_USER`/`CPU_SYSTEM`, the Linux `CLOCK_*` ids; the C library by `ccall` (`clock_gettime`, `setenv`, `unsetenv`) | `src/os/pl-os.c`, `src/os/pl-os.h` |
-| `src/os/pl-files.jl` | file names and deleting a file (Y1): `get_file_name`, `PL_get_file_name`, `RemoveFile` (`remove(3)` by `ccall`), delete_file/1 (`PL_predicates_from_files`) | `src/os/pl-files.c`, `src/os/pl-files.h`, `src/os/pl-file.c` |
+| `src/os/pl-files.jl` | file names and deleting a file (Y1): `get_file_name`, `PL_get_file_name`, `RemoveFile` (`remove(3)` by `ccall`), delete_file/1 (`PL_predicates_from_files`) | `src/os/pl-files.c`, `src/os/pl-files.h`, `src/os/pl-file.c`, `src/os/pl-file.h` |
 | `src/os/pl-glob.jl` | wildcards and file-name expansion (LB2b): `compilePattern`, `matchPattern`, wildcard_match/2,3, `expand`, expand_file_name/2, directory_files/2 (`PL_predicates_from_glob`) | `src/os/pl-glob.c` |
 | `src/pl-sys.jl` | the system built-ins (Y1): getenv/2, setenv/2, unsetenv/1, get_time/1, sleep/1, shell/2 (Q10; `System`, src/os/pl-os.jl) (`PL_predicates_from_system`); setlocale/3 (CT1a, `PL_predicates_from_ctype`) | `src/pl-sys.c`, `src/os/pl-ctype.c` |
 | `src/pl-dwim.jl` | since DWIM1 (R2), pl-dwim.c's two foreign predicates: `dwim_match/3` (`pl_dwim_match`, pl-ext.c:155) and `'$dwim_predicate'/2` (`pl_dwim_predicate`, NDET, pl-ext.c:156) over `dwimMatch` and its rules (`oneTypo`, `twoTransposed`, `oneInserted`, `differentSeparated`, `subWord`, `subwordsTransposed`) on NUL-terminated byte vectors (the C strings); the text of an argument is `PL_get_chars(CVT_ALL)` as ISO Latin-1 (`_dwim_chars`: a character above 0xFF fails silently), the name of an atom `stringAtom` (`_dwim_stringAtom`: a wide atom is read as UTF-32LE bytes up to the first NUL, as swipl's rows show); `dwim_match/2` is Prolog (boot/syspred.pl) | `src/pl-dwim.c` |
@@ -1088,6 +1088,7 @@ graph LR
     pl_umap --> default_term
     pl_umap --> pl_incl
     os_pl_ctype --> default_term
+    os_pl_ctype --> os_pl_stream
     os_pl_ctype --> SWI_Prolog
     os_pl_ctype --> pl_read
     os_pl_string --> default_term
@@ -1100,8 +1101,15 @@ graph LR
     os_pl_stream --> pl_comp
     os_pl_stream --> pl_idgset
     os_pl_stream --> pl_arith
+    os_pl_stream --> os_pl_text
+    os_pl_stream --> os_pl_files
     os_pl_stream --> os_pl_file
+    os_pl_stream --> pl_tabling
+    os_pl_stream --> pl_trie
+    os_pl_stream --> pl_write
     os_pl_stream --> pl_read
+    os_pl_stream --> pl_string
+    os_pl_stream --> os_pl_fmt
     pl_incl --> term_interface
     pl_incl --> default_term
     pl_incl --> pl_atom
@@ -1117,6 +1125,7 @@ graph LR
     pl_incl --> pl_wrap
     pl_incl --> pl_trie
     pl_incl --> pl_op
+    pl_incl --> pl_read
     SWI_Prolog --> pl_incl
     pl_atom --> term_interface
     pl_atom --> default_term
@@ -1179,6 +1188,7 @@ graph LR
     pl_global --> pl_setup
     pl_global --> pl_transaction
     pl_global --> pl_tabling
+    pl_global --> pl_read
     pl_global --> gd_template
     pl_modul --> term_interface
     pl_modul --> default_term
@@ -1838,6 +1848,7 @@ graph LR
     os_pl_text --> pl_setup
     os_pl_text --> pl_write
     os_pl_text --> pl_read
+    os_pl_text --> pl_string
     os_pl_os --> term_interface
     os_pl_os --> default_term
     os_pl_os --> pl_hash
@@ -1864,14 +1875,19 @@ graph LR
     os_pl_files --> SWI_Prolog
     os_pl_files --> pl_atom
     os_pl_files --> pl_global
+    os_pl_files --> pl_modul
     os_pl_files --> pl_comp
+    os_pl_files --> pl_wam
     os_pl_files --> pl_fli
     os_pl_files --> pl_error
     os_pl_files --> pl_idgset
+    os_pl_files --> pl_arith
     os_pl_files --> os_pl_prologflag
     os_pl_files --> os_pl_text
     os_pl_files --> os_pl_os
     os_pl_files --> os_pl_file
+    os_pl_files --> pl_proc
+    os_pl_files --> pl_string
     os_pl_glob --> term_interface
     os_pl_glob --> default_term
     os_pl_glob --> pl_incl
@@ -1899,9 +1915,11 @@ graph LR
     os_pl_table --> pl_global
     os_pl_table --> os_pl_cstack
     os_pl_table --> pl_tabling
+    os_pl_table --> pl_read
     os_pl_table --> pl_qlf
     os_pl_file --> term_interface
     os_pl_file --> default_term
+    os_pl_file --> os_pl_utf8
     os_pl_file --> os_pl_ctype
     os_pl_file --> os_pl_stream
     os_pl_file --> pl_incl
@@ -1922,6 +1940,7 @@ graph LR
     os_pl_file --> os_pl_text
     os_pl_file --> os_pl_os
     os_pl_file --> os_pl_files
+    os_pl_file --> pl_setup
     os_pl_file --> pl_trace
     os_pl_file --> pl_pro
     os_pl_file --> pl_init
@@ -2306,6 +2325,7 @@ graph LR
     pl_wrap --> pl_tabling
     pl_trie --> term_interface
     pl_trie --> default_term
+    pl_trie --> os_pl_stream
     pl_trie --> pl_incl
     pl_trie --> SWI_Prolog
     pl_trie --> pl_atom
@@ -2349,6 +2369,7 @@ graph LR
     pl_op --> pl_tabling
     pl_write --> term_interface
     pl_write --> default_term
+    pl_write --> os_pl_utf8
     pl_write --> os_pl_ctype
     pl_write --> os_pl_stream
     pl_write --> pl_incl
@@ -2536,6 +2557,7 @@ graph LR
     os_pl_ctype_pred --> pl_error
     os_pl_ctype_pred --> pl_arith
     os_pl_ctype_pred --> os_pl_text
+    os_pl_ctype_pred --> os_pl_os
     os_pl_ctype_pred --> os_pl_file
     os_pl_ctype_pred --> pl_tabling
     os_pl_ctype_pred --> pl_trie
@@ -2581,6 +2603,7 @@ graph LR
     os_pl_locale --> os_pl_tai
     ___packages_clib_error --> term_interface
     ___packages_clib_error --> default_term
+    ___packages_clib_error --> os_pl_stream
     ___packages_clib_error --> SWI_Prolog
     ___packages_clib_error --> pl_global
     ___packages_clib_error --> pl_wam
@@ -2716,11 +2739,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 405 | 0 | 17 | 3 | 1 |
-| refusal sites | 0 | 89 | 0 | 0 | 20 |
-| Prolog flags | 67 | 9 | 20 | 0 | 29 |
+| predicates (C-defined, reached by the boot) | 407 | 0 | 15 | 3 | 1 |
+| refusal sites | 0 | 85 | 0 | 0 | 23 |
+| Prolog flags | 69 | 9 | 18 | 0 | 27 |
 | VM instructions | 231 | 0 | 2 | 0 | 0 |
-| **total** | 703 | 98 | 39 | 3 | 50 |
+| **total** | 707 | 94 | 35 | 3 | 51 |
 
 #### The boot and library files
 
@@ -2735,8 +2758,8 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/dcg.pl` | loaded | 20 | 0 | 0 |
 | `boot/license.pl` | loaded | 5 | 0 | 0 |
 | `boot/syspred.pl` | loaded | 108 | 5 | 0 |
-| `boot/messages.pl` | loaded | 83 | 2 | 1 |
-| `boot/toplevel.pl` | loaded | 92 | 7 | 2 |
+| `boot/messages.pl` | loaded | 84 | 1 | 1 |
+| `boot/toplevel.pl` | loaded | 93 | 6 | 2 |
 | `boot/attvar.pl` | loaded | 29 | 0 | 0 |
 | `boot/bags.pl` | loaded | 22 | 0 | 0 |
 | `boot/apply.pl` | loaded | 4 | 0 | 0 |
@@ -2748,7 +2771,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/rc.pl` | loaded | 22 | 0 | 0 |
 | `boot/predopts.pl` | loaded | 11 | 0 | 0 |
 | `boot/packs.pl` | loaded | 23 | 0 | 0 |
-| `boot/dicts.pl` | loaded | 20 | 2 | 0 |
+| `boot/dicts.pl` | loaded | 22 | 0 | 0 |
 | `boot/engines.pl` | loaded | 9 | 1 | 0 |
 | `boot/tabling.pl` | loaded | 139 | 0 | 0 |
 | `boot/topvars.pl` | loaded | 37 | 0 | 0 |
@@ -2763,31 +2786,29 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
-| ENC1 | 15 | 0 | 15 | `refusal set_stream/2's unicode_atoms(nfc)`, `refusal open/4's unicode_atoms(Mode) option`, `refusal string("open/4 with the stream encoding …`, `refusal the unicode normalisation hook (unicode_…`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, … +7 |
 | ZIP1 | 13 | 0 | 13 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal zipClose and unzClose of a zipper (pl-zi…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal unzOpen2_64: a zip reader needs minizip …`, `refusal zipOpen2_64: a zip writer needs minizip …`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, … +5 |
+| ENC1 | 12 | 0 | 12 | `refusal string("open/4 with the stream encoding …`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, `refusal PL_mb_text of $(text.encoding)`, `refusal PL_mb_text to a target other than REP_UT…`, `refusal the code points of a text in $(text.enco…`, … +4 |
 | DBG1 | 10 | 9 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `notrace/0`, `prolog_choice_attribute/3`, `trace/0`, `tracing/0`, … +2 |
 | REFUSED | 8 | 0 | 8 | `refusal the size and base of the C stack ('getrl…`, `refusal the fatal-signal handler of os/pl-cstack…`, `refusal a coverage call site at pc offset $offse…`, `refusal PL_register_atom (pl-atom.c:1591)`, `refusal PL_unregister_atom (pl-atom.c:1751)`, `refusal _PL_debug_register_atom (pl-atom.c:1071)`, `refusal _PL_debug_unregister_atom (pl-atom.c:109…`, `refusal set_module(program_space(N)): the module…` |
 | TH1 | 8 | 5 | 3 | `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `thread_property/2`, `S_THREAD_LOCAL`, `refusal assert_term: PL_CREATE_THREAD_LOCAL`, `refusal a foreign handler function of the signal`, `refusal the VM instruction I_YIELD in an engine …` |
 | LB3 | 6 | 0 | 6 | `refusal loading the VM instruction $name of a st…`, `refusal a clause with a dict functor (resortDict…`, `refusal an L_SMALLINT of an integer outside the …`, `refusal QLF predicate $open_wic/2`, `refusal QLF predicate $qlf_open/1`, `refusal saving the VM instruction $name to a sta…` |
-| S2b | 4 | 0 | 4 | `refusal a stream pair`, `refusal open(pipe(Command), …)`, `refusal open/4's lock(Lock) option (advisory fil…`, `refusal closing a stream pair` |
 | CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
 | RD2 | 3 | 0 | 3 | `refusal read_term's quasi_quotations option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
 | AR1 | 2 | 0 | 2 | `refusal LD->arith.rat / LD->gmp.max_integer_size…`, `refusal LD->arith.rat.max_rational_size_action: …` |
-| S2a | 2 | 2 | 0 | `get/1`, `get/2` |
 | ATOM1 | 1 | 0 | 1 | `refusal an atom containing the character 0 (a Sy…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
 | LB4 | 1 | 0 | 1 | `refusal PL_get_file_name flag PL_FILE_SEARCH (sy…` |
-| LB5-LB7 | 1 | 0 | 1 | `refusal iri_hook $what ('\$iri':iri_hook/4 of in…` |
 | PR1 | 1 | 1 | 0 | `$foreign_predicate_source/2` |
 | PR1b | 1 | 0 | 1 | `refusal indexed(L): the Prolog dict of an index …` |
 | PROF1 | 1 | 0 | 1 | `refusal what` |
+| S2b | 1 | 0 | 1 | `refusal open/4's lock(Lock) option (advisory fil…` |
 | SRC2 | 1 | 1 | 0 | `$unload_file/1` |
 | TAB1 | 1 | 0 | 1 | `refusal the VM instruction $(codeTable(thiscode)…` |
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
 | WRAP1 | 1 | 0 | 1 | `refusal freeCodesDefinition! of a wrapped predic…` |
-| NO OWNER | 50 | 21 | 29 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, … +42 |
+| NO OWNER | 51 | 19 | 32 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag associated_file`, `flag bundle`, … +43 |
 
 #### Missing and refused per category
 
@@ -2796,8 +2817,8 @@ xychart-beta
     title "R2: missing (bars) and refused (line) rows"
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
-    bar [17, 0, 20, 2]
-    line [0, 89, 9, 0]
+    bar [15, 0, 18, 2]
+    line [0, 85, 9, 0]
 ```
 
 <!-- END GENERATED R2 status -->
