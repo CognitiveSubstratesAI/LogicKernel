@@ -4978,7 +4978,6 @@ const PL_predicates_from_file = (
     ),
     PL_extension("line_count", 2, pl_line_count2_va, PL_FA_VARARGS),
     PL_extension("line_position", 2, pl_line_position2_va, PL_FA_VARARGS),
-    PL_extension("open_null_stream", 1, pl_open_null_stream1_va, PL_FA_VARARGS),
     PL_extension("stream_pair", 3, pl_stream_pair3_va, PL_FA_VARARGS),
     PL_extension("protocol", 1, pl_protocol1_va, PL_FA_VARARGS),
     PL_extension("protocola", 1, pl_protocola1_va, PL_FA_VARARGS),
