@@ -9,18 +9,18 @@
 # TARGETS (audit D-0238): the predicates are reached by test_zip1_swipl.jl alone (the manifest entries are static analysis, not tests;
 # test/files/test_qlf_swipl.jl reads the order of _PRED_TABLES around the wic table only).
 T = ["test/core_lang/test_zip1_swipl.jl"]
-TM = ["test/core_lang/test_minizip.jl"]        # ZIP1-1: the rows for src/minizip/*.jl and the crc32 additions of src/pl-zlib.jl
+TM = ["test/core_lang/test_minizip.jl"]        # ZIP1-1: the rows for src/minizip/*.jl and the crc32 additions of src/zlib4pl.jl
 TW = ["test/core_lang/test_minizip_zip.jl"]      # ZIP1-4a: the rows ZW-* for src/minizip/zip.jl (the writer open, local header, block list)
-TZ = ["test/core_lang/test_zlib_ccall.jl"]        # ZLIB1: the wrappers of src/pl-zlib.jl (the rows ZIP1-ZL-* mutate that file, which the two minizip tests also run)
-# 256-JOB LIMIT (mutate_ci.py MATRIX_MAX): the rows are spread over ZIP1.py (pl-zip.jl, ioapi.jl, pl-zlib.jl and the first 150 unzip.jl rows), ZIP1B.py and ZIP1C.py.
+TZ = ["test/core_lang/test_zlib_ccall.jl"]        # ZLIB1: the wrappers of src/zlib4pl.jl (the rows ZIP1-ZL-* mutate that file, which the two minizip tests also run)
+# 256-JOB LIMIT (mutate_ci.py MATRIX_MAX): the rows are spread over ZIP1.py (pl-zip.jl, ioapi.jl, zlib4pl.jl and the first 150 unzip.jl rows), ZIP1B.py and ZIP1C.py.
 # TARGETS (D-0238): src/minizip/ioapi.jl and unzip.jl are run by test_minizip.jl AND test_minizip_zip.jl (the writer tests read their archives with unzOpen2_64 / unzReadCurrentFile);
-# src/minizip/zip.jl by test_minizip_zip.jl alone (test_minizip.jl calls no zip* writer); src/pl-zlib.jl by all three.
+# src/minizip/zip.jl by test_minizip_zip.jl alone (test_minizip.jl calls no zip* writer); src/zlib4pl.jl by all three.
 TARGETS = T + TM + TW + TZ                          # the baseline's (mutate_ci.py plan reads TARGETS)
 P = "src/pl-zip.jl"
 X = "src/pl-ext.jl"
 IO = "src/minizip/ioapi.jl"
 UZ = "src/minizip/unzip.jl"
-ZL = "src/pl-zlib.jl"
+ZL = "src/zlib4pl.jl"
 ZW = "src/minizip/zip.jl"
 MUTANTS = [
     dict(id="ZIP1-1 get_zipper raises type_error(zipperx, T) (KILL t0-t5)", file=P, targets=T,
@@ -268,7 +268,7 @@ MUTANTS = [
     dict(id="ZIP1-T-ext the zip table is empty: no zip predicate is registered or dispatched (KILL every row, the testset of the table)", file=P, targets=T,
          old="const PL_predicates_from_zip = (\n    PL_extension(\"zip_open_stream\", 3, pl_zip_open_stream3_va, PL_FA_VARARGS),\n    PL_extension(\"zip_clone\", 2, pl_zip_clone2_va, PL_FA_VARARGS),\n    PL_extension(\"zip_close_\", 2, pl_zip_close2_va, PL_FA_VARARGS),\n    PL_extension(\"zip_lock\", 1, pl_zip_lock1_va, PL_FA_VARARGS),\n    PL_extension(\"zip_unlock\", 1, pl_zip_unlock1_va, PL_FA_VARARGS),\n    PL_extension(\n        \"zipper_open_new_file_in_zip\", 4, pl_zipper_open_new_file_in_zip4_va, PL_FA_VARARGS\n    ),\n    PL_extension(\"zipper_goto\", 2, pl_zipper_goto2_va, PL_FA_VARARGS),\n    PL_extension(\"zipper_open_current\", 3, pl_zipper_open_current3_va, PL_FA_VARARGS),\n    PL_extension(\"zip_file_info_\", 3, pl_zip_file_info3_va, PL_FA_VARARGS),\n    PL_extension(\"\\$rc_handle\", 1, pl_rc_handle1_va, PL_FA_VARARGS)\n)\n",
          new="const PL_predicates_from_zip = ()\n"),
-    # ZIP1-1: the rows for src/minizip/ioapi.jl, src/minizip/unzip.jl and the crc32/DEF_MEM_LEVEL additions of src/pl-zlib.jl; killed by test/core_lang/test_minizip.jl (UNTESTED, nothing compiled).
+    # ZIP1-1: the rows for src/minizip/ioapi.jl, src/minizip/unzip.jl and the crc32/DEF_MEM_LEVEL additions of src/zlib4pl.jl; killed by test/core_lang/test_minizip.jl (UNTESTED, nothing compiled).
     dict(id="ZIP1-IO-1 zread_mem clamps to a count that is not the rest (`>` becomes `<`) (KILL the memory region testset: read past the end)", file=IO, targets=TM + TW,
          old="if mem.here + size > mem.stop ",
          new="if mem.here + size < mem.stop "),

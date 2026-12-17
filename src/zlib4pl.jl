@@ -1,3 +1,4 @@
+# ORIGINAL: the carrier binding of packages/zlib/zlib4pl.c (libz through Zlib_jll, D-1002); packages/zlib is a gitlink at the pin, not a blob of swipl-devel, so there is no `# UPSTREAM:` header and the upstream names below are plain comments
 # CLASS: code
 # COPYRIGHT: Copyright (c)  2006-2015, University of Amsterdam, VU University Amsterdam
 # allow-new-artifact: packages/zlib C port (Phase 1), ZLIB1 piece Z1: the carrier binding (Zlib_jll) of packages/zlib/zlib4pl.c
@@ -30,7 +31,7 @@
 
 using Zlib_jll: libz
 
-# PORT: packages/zlib/zlib4pl.c Z_NO_FLUSH, Z_SYNC_FLUSH, Z_FINISH (277), Z_OK, Z_STREAM_END, Z_NEED_DICT, Z_STREAM_ERROR, Z_DATA_ERROR, Z_MEM_ERROR, Z_BUF_ERROR (zread, zwrite4, zclose)
+# upstream: packages/zlib/zlib4pl.c Z_NO_FLUSH, Z_SYNC_FLUSH, Z_FINISH (277), Z_OK, Z_STREAM_END, Z_NEED_DICT, Z_STREAM_ERROR, Z_DATA_ERROR, Z_MEM_ERROR, Z_BUF_ERROR (zread, zwrite4, zclose)
 const Z_NO_FLUSH = Cint(0)
 const Z_SYNC_FLUSH = Cint(2)
 const Z_FINISH = Cint(4)
@@ -43,14 +44,14 @@ const Z_MEM_ERROR = Cint(-4)
 const Z_BUF_ERROR = Cint(-5)
 # `Z_VERSION_ERROR` is what `*Init*_` answers for a wrong `stream_size`; the C never tests it (any rc != Z_OK is "initialization failed").
 const Z_VERSION_ERROR = Cint(-6)
-# PORT: packages/zlib/zlib4pl.c Z_DEFLATED, MAX_WBITS (160-167, 469-471), MAX_MEM_LEVEL (469-471), the default strategy 0 (469-471)
+# upstream: packages/zlib/zlib4pl.c Z_DEFLATED, MAX_WBITS (160-167, 469-471), MAX_MEM_LEVEL (469-471), the default strategy 0 (469-471)
 const Z_DEFLATED = Cint(8)
 const Z_DEFAULT_COMPRESSION = Cint(-1)
 const Z_DEFAULT_STRATEGY = Cint(0)
 const MAX_WBITS = Cint(15)
 # zconf.h: 9 unless MAXSEG_64K (measured by a C probe, zlib_plan.md section 1).
 const MAX_MEM_LEVEL = Cint(9)
-# PORT: src/minizip/zip.c / src/pl-zip.c DEF_MEM_LEVEL (zconf.h: `MAX_MEM_LEVEL >= 8 ? 8 : MAX_MEM_LEVEL`; pl-zip.c 936, 1442 pass it to `zipOpenNewFileInZip4_64`; ZIP1-1)
+# upstream: src/minizip/zip.c / src/pl-zip.c DEF_MEM_LEVEL (zconf.h: `MAX_MEM_LEVEL >= 8 ? 8 : MAX_MEM_LEVEL`; pl-zip.c 936, 1442 pass it to `zipOpenNewFileInZip4_64`; ZIP1-1)
 const DEF_MEM_LEVEL = Cint(8)
 
 # `sizeof(z_stream)` and `sizeof(gz_header)` on x86-64 (zlib_plan.md section 1: sizeof by a C probe against zlib.h).
@@ -86,8 +87,8 @@ const GZ_HEADER_OFF_COMM_MAX = 64    # uInt
 const GZ_HEADER_OFF_HCRC = 68        # int
 const GZ_HEADER_OFF_DONE = 72        # int
 
-# PORT: packages/zlib/zlib4pl.c alloc_zcontext (71-81, 124-135): the `z_stream zstate` and `gz_header zhead` members, zeroed
-# DIVERGES: 2 (file header). A NULL from calloc is an out-of-memory error, as the C's `PL_malloc` does not return NULL.
+# upstream: packages/zlib/zlib4pl.c alloc_zcontext (71-81, 124-135): the `z_stream zstate` and `gz_header zhead` members, zeroed
+# DIVERGES (2) (file header). A NULL from calloc is an out-of-memory error, as the C's `PL_malloc` does not return NULL.
 "A zeroed `z_stream` record (112 bytes, `Libc.calloc`); release it with `z_stream_free` after `inflateEnd`/`deflateEnd`."
 function z_stream_alloc()::Ptr{Cvoid}
     p = Libc.calloc(1, Z_STREAM_SIZE)
@@ -95,14 +96,14 @@ function z_stream_alloc()::Ptr{Cvoid}
     return p
 end
 
-# PORT: packages/zlib/zlib4pl.c free_zcontext (the PL_free of the context)
+# upstream: packages/zlib/zlib4pl.c free_zcontext (the PL_free of the context)
 "Release a record made by `z_stream_alloc` (a NULL `strm` is a no-op)."
 function z_stream_free(strm::Ptr{Cvoid})::Nothing
     Libc.free(strm)
     return nothing
 end
 
-# PORT: packages/zlib/zlib4pl.c alloc_zcontext (71-81, 124-135): the `gz_header zhead` member, zeroed (zread, C 166, `memset(&ctx->zhead, 0, sizeof(ctx->zhead))`)
+# upstream: packages/zlib/zlib4pl.c alloc_zcontext (71-81, 124-135): the `gz_header zhead` member, zeroed (zread, C 166, `memset(&ctx->zhead, 0, sizeof(ctx->zhead))`)
 "A zeroed `gz_header` record (80 bytes, `Libc.calloc`); release it with `gz_header_free`."
 function gz_header_alloc()::Ptr{Cvoid}
     p = Libc.calloc(1, GZ_HEADER_SIZE)
@@ -116,8 +117,8 @@ function gz_header_free(head::Ptr{Cvoid})::Nothing
     return nothing
 end
 
-# PORT: packages/zlib/zlib4pl.c sync_stream (112-121), zread (140-147), zwrite4 (264-277): the next_in/avail_in/next_out/avail_out/total_*/msg/adler fields
-# DIVERGES: 4. The field readers and writers; the writers take the pointer (`next_*`) or the count (`avail_*`).
+# upstream: packages/zlib/zlib4pl.c sync_stream (112-121), zread (140-147), zwrite4 (264-277): the next_in/avail_in/next_out/avail_out/total_*/msg/adler fields
+# DIVERGES (4). The field readers and writers; the writers take the pointer (`next_*`) or the count (`avail_*`).
 "`strm->next_in`."
 z_stream_next_in(strm::Ptr{Cvoid})::Ptr{UInt8} =
     unsafe_load(Ptr{Ptr{UInt8}}(strm + Z_STREAM_OFF_NEXT_IN))
@@ -159,14 +160,14 @@ z_stream_total_out(strm::Ptr{Cvoid})::UInt =
 "`strm->adler`: the Adler-32 (zlib wrapper) or CRC-32 (gzip wrapper) of the data so far."
 z_stream_adler(strm::Ptr{Cvoid})::UInt = unsafe_load(Ptr{UInt}(strm + Z_STREAM_OFF_ADLER))
 
-# PORT: packages/zlib/zlib4pl.c zread (254-257): `ctx->zstate.msg`, the text zlib sets for an error
+# upstream: packages/zlib/zlib4pl.c zread (254-257): `ctx->zstate.msg`, the text zlib sets for an error
 "`strm->msg` as a String, or `nothing` when it is NULL (zread tests `msg` before it falls back to its own text)."
 function z_stream_msg(strm::Ptr{Cvoid})::Union{Nothing, String}
     p = unsafe_load(Ptr{Ptr{UInt8}}(strm + Z_STREAM_OFF_MSG))
     return p == C_NULL ? nothing : unsafe_string(p)
 end
 
-# PORT: packages/zlib/zlib4pl.c zread (215): `ctx->zhead.done`
+# upstream: packages/zlib/zlib4pl.c zread (215): `ctx->zhead.done`
 "`head->done`: 1 once `inflate` has read the whole gzip header, 0 while it is being read, negative when there is none (a zlib or raw stream)."
 gz_header_done(head::Ptr{Cvoid})::Cint = unsafe_load(Ptr{Cint}(head + GZ_HEADER_OFF_DONE))
 "`head->os`, the operating-system byte of the gzip header."
@@ -178,7 +179,7 @@ gz_header_xflags(head::Ptr{Cvoid})::Cint =
 gz_header_time(head::Ptr{Cvoid})::UInt = unsafe_load(Ptr{UInt}(head + GZ_HEADER_OFF_TIME))
 
 # The library's version string: the first character is what `*Init*_` checks.
-# DIVERGES: 3.
+# DIVERGES (3).
 _zlib_version_ptr()::Ptr{UInt8} = ccall((:zlibVersion, libz), Ptr{UInt8}, ())
 
 "zlib's `zlibVersion()` as a String (\"1.3.2\" for Julia 1.13's Zlib_jll)."
@@ -186,8 +187,8 @@ function zlib_version()::String
     return unsafe_string(_zlib_version_ptr())
 end
 
-# PORT: packages/zlib/zlib4pl.c zread (162): inflateInit
-# DIVERGES: 3. `inflateInit(strm)` is `inflateInit_(strm, ZLIB_VERSION, sizeof(z_stream))`: the zlib wrapper, 15-bit window.
+# upstream: packages/zlib/zlib4pl.c zread (162): inflateInit
+# DIVERGES (3). `inflateInit(strm)` is `inflateInit_(strm, ZLIB_VERSION, sizeof(z_stream))`: the zlib wrapper, 15-bit window.
 "`inflateInit`: start an inflater for the zlib format (pl `format(deflate)`); `Z_OK` or an error code."
 function zlib_inflate_init!(strm::Ptr{Cvoid})::Cint
     return ccall(
@@ -196,8 +197,8 @@ function zlib_inflate_init!(strm::Ptr{Cvoid})::Cint
     )
 end
 
-# PORT: packages/zlib/zlib4pl.c zread (160, 164, 167): inflateInit2 with MAX_WBITS+16 (gzip), -MAX_WBITS (raw deflate), MAX_WBITS+32 (auto-detect)
-# DIVERGES: 3.
+# upstream: packages/zlib/zlib4pl.c zread (160, 164, 167): inflateInit2 with MAX_WBITS+16 (gzip), -MAX_WBITS (raw deflate), MAX_WBITS+32 (auto-detect)
+# DIVERGES (3).
 "`inflateInit2` with `windowBits` (`MAX_WBITS+16` gzip, `-MAX_WBITS` raw deflate, `MAX_WBITS+32` gzip or zlib auto-detect): `Z_OK` or an error code."
 function zlib_inflate_init2!(strm::Ptr{Cvoid}, window_bits::Cint)::Cint
     return ccall(
@@ -206,26 +207,26 @@ function zlib_inflate_init2!(strm::Ptr{Cvoid}, window_bits::Cint)::Cint
     )
 end
 
-# PORT: packages/zlib/zlib4pl.c zread (168): inflateGetHeader
+# upstream: packages/zlib/zlib4pl.c zread (168): inflateGetHeader
 "`inflateGetHeader`: make `inflate` fill the `gz_header` `head` while it reads a gzip header; `Z_OK`, or `Z_STREAM_ERROR` for a stream that is not initialised (the C prints a debug line only)."
 function zlib_inflate_get_header!(strm::Ptr{Cvoid}, head::Ptr{Cvoid})::Cint
     return ccall((:inflateGetHeader, libz), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), strm, head)
 end
 
-# PORT: packages/zlib/zlib4pl.c zread (181): inflate
+# upstream: packages/zlib/zlib4pl.c zread (181): inflate
 "`inflate(strm, flush)`: `Z_OK`, `Z_STREAM_END`, `Z_NEED_DICT`, `Z_DATA_ERROR`, `Z_MEM_ERROR`, `Z_BUF_ERROR` or `Z_STREAM_ERROR`."
 function zlib_inflate!(strm::Ptr{Cvoid}, flush::Cint)::Cint
     return ccall((:inflate, libz), Cint, (Ptr{Cvoid}, Cint), strm, flush)
 end
 
-# PORT: packages/zlib/zlib4pl.c zread (224), zclose (358): inflateEnd
+# upstream: packages/zlib/zlib4pl.c zread (224), zclose (358): inflateEnd
 "`inflateEnd`: release the inflater's state; `Z_OK`, or `Z_STREAM_ERROR` for a stream that is not initialised."
 function zlib_inflate_end!(strm::Ptr{Cvoid})::Cint
     return ccall((:inflateEnd, libz), Cint, (Ptr{Cvoid},), strm)
 end
 
-# PORT: packages/zlib/zlib4pl.c pl_zopen (473): deflateInit
-# DIVERGES: 3. `deflateInit(strm, level)` is `deflateInit_(strm, level, ZLIB_VERSION, sizeof(z_stream))`: the zlib wrapper, 15-bit window, memLevel 8.
+# upstream: packages/zlib/zlib4pl.c pl_zopen (473): deflateInit
+# DIVERGES (3). `deflateInit(strm, level)` is `deflateInit_(strm, level, ZLIB_VERSION, sizeof(z_stream))`: the zlib wrapper, 15-bit window, memLevel 8.
 "`deflateInit`: start a deflater for the zlib format at `level` (`Z_DEFAULT_COMPRESSION` or 0-9); `Z_OK` or an error code."
 function zlib_deflate_init!(strm::Ptr{Cvoid}, level::Cint)::Cint
     return ccall(
@@ -234,8 +235,8 @@ function zlib_deflate_init!(strm::Ptr{Cvoid}, level::Cint)::Cint
     )
 end
 
-# PORT: packages/zlib/zlib4pl.c pl_zopen (469, 471): deflateInit2(strm, level, Z_DEFLATED, MAX_WBITS+16 | -MAX_WBITS, MAX_MEM_LEVEL, 0)
-# DIVERGES: 3.
+# upstream: packages/zlib/zlib4pl.c pl_zopen (469, 471): deflateInit2(strm, level, Z_DEFLATED, MAX_WBITS+16 | -MAX_WBITS, MAX_MEM_LEVEL, 0)
+# DIVERGES (3).
 "`deflateInit2`: start a deflater with `method` (`Z_DEFLATED`), `windowBits` (`MAX_WBITS+16` gzip, `-MAX_WBITS` raw deflate), `memLevel` and `strategy`; `Z_OK` or an error code."
 function zlib_deflate_init2!(
     strm::Ptr{Cvoid}, level::Cint, method::Cint, window_bits::Cint, mem_level::Cint,
@@ -249,19 +250,19 @@ function zlib_deflate_init2!(
     )
 end
 
-# PORT: packages/zlib/zlib4pl.c zwrite4 (277): deflate
+# upstream: packages/zlib/zlib4pl.c zwrite4 (277): deflate
 "`deflate(strm, flush)` with `flush` one of `Z_NO_FLUSH`, `Z_SYNC_FLUSH`, `Z_FINISH`: `Z_OK`, `Z_STREAM_END`, `Z_BUF_ERROR` or `Z_STREAM_ERROR`."
 function zlib_deflate!(strm::Ptr{Cvoid}, flush::Cint)::Cint
     return ccall((:deflate, libz), Cint, (Ptr{Cvoid}, Cint), strm, flush)
 end
 
-# PORT: packages/zlib/zlib4pl.c zclose (364, 366): deflateEnd
+# upstream: packages/zlib/zlib4pl.c zclose (364, 366): deflateEnd
 "`deflateEnd`: release the deflater's state; `Z_OK`, or `Z_STREAM_ERROR` for a stream that is not initialised."
 function zlib_deflate_end!(strm::Ptr{Cvoid})::Cint
     return ccall((:deflateEnd, libz), Cint, (Ptr{Cvoid},), strm)
 end
 
-# PORT: src/minizip/unzip.c unzReadCurrentFile, src/minizip/zip.c zipWriteInFileInZip (zlib.h `crc32`; ZIP1-1)
+# upstream: src/minizip/unzip.c unzReadCurrentFile, src/minizip/zip.c zipWriteInFileInZip (zlib.h `crc32`; ZIP1-1)
 "`crc32(crc, buf, len)`: update the running CRC-32 `crc` with `len` bytes at `buf` (start from `crc = 0`); the new CRC."
 function zlib_crc32(crc::UInt, buf::Ptr{UInt8}, len::UInt32)::UInt
     return ccall((:crc32, libz), Culong, (Culong, Ptr{UInt8}, Cuint), crc, buf, len)

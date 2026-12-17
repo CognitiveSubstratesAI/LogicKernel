@@ -181,7 +181,8 @@ zipper() = zipper(nothing)
 
 # PORT: pl-zip.c zipper_blob
 # (pl-zip.c:545-555 at the pin: PL_BLOB_NOCOPY, name "zipper"; the release, write, acquire, save and load hooks are not slots of `PL_blob_t`)
-# DIVERGES: only the type exists here (no zipper blob is ever made, see the file header, 1); it has no user but `initZip!`.
+# DIVERGES: only the type is defined here; `PL_blob_t` has no hook slots, so the hooks are the functions `write_zipper`, `acquire_zipper`, `save_zipper` and
+# `load_zipper` below. The users of the type are `initZip!` (the registration) and `unify_zipper` (it makes the zipper blob).
 "The blob type of a zipper (pl-zip.c `zipper_blob`): not copied, non-text, named `zipper`."
 const zipper_blob = PL_blob_t(PL_BLOB_NOCOPY, "zipper")
 
