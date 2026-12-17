@@ -91,7 +91,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/os/pl-stream.c` | code | `18168e629eab` | `src/os/pl-file.jl` | 1 | 1 |
 | swipl-devel `src/os/pl-stream.c` | code | `18168e629eab` | `src/os/pl-stream.jl` | 84 | 35 |
 | swipl-devel `src/os/pl-string.c` | code | `18168e629eab` | `src/os/pl-string.jl` | 1 | 0 |
-| swipl-devel `src/os/pl-table.c` | code | `18168e629eab` | `src/os/pl-table.jl` | 42 | 12 |
+| swipl-devel `src/os/pl-table.c` | code | `18168e629eab` | `src/os/pl-table.jl` | 43 | 13 |
 | swipl-devel `src/os/pl-table.h` | code | `18168e629eab` | `src/os/pl-table.jl` | 2 | 0 |
 | swipl-devel `src/os/pl-table.h` | code | `18168e629eab` | `src/pl-funct.jl` | 2 | 0 |
 | swipl-devel `src/os/pl-table.h` | code | `18168e629eab` | `src/pl-incl.jl` | 4 | 2 |
@@ -175,7 +175,7 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-gvar.c` | code | `18168e629eab` | `src/pl-gvar.jl` | 21 | 11 |
 | swipl-devel `src/pl-gvar.c` | code | `18168e629eab` | `src/pl-incl.jl` | 1 | 1 |
 | swipl-devel `src/pl-gvar.c` | code | `18168e629eab` | `src/pl-inline.jl` | 1 | 1 |
-| swipl-devel `src/pl-hash.c` | code | `18168e629eab` | `src/pl-hash.jl` | 1 | 1 |
+| swipl-devel `src/pl-hash.c` | code | `18168e629eab` | `src/pl-hash.jl` | 2 | 2 |
 | swipl-devel `src/pl-hash.h` | code | `18168e629eab` | `src/pl-hash.jl` | 1 | 0 |
 | swipl-devel `src/pl-idgset.c` | code | `18168e629eab` | `src/pl-idgset.jl` | 34 | 10 |
 | swipl-devel `src/pl-idgset.h` | code | `18168e629eab` | `src/pl-idgset.jl` | 2 | 1 |
