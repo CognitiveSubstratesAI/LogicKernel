@@ -125,6 +125,41 @@ end
 _s8_lits(cl) = [_rcanonical(x) for x in cl.literals]
 
 """
+The instructions and operands of `cl` with each procedure operand (CA1_PROC, CA1_LPROC) replaced by the procedure it names and each literal index of a
+CA1_DATA operand by the canonical text of its literal. A clause loaded from a state file holds one procedure-table entry and one literal per operand;
+the compiler's shares the entry of an `I_DEPART` with the `I_LCALL` that `lco` emits for it (pl-comp.jl:1887) and one literal for equal atoms
+(the C6b operand of pl-comp.jl:1513-1524, a DIVERGES: upstream's operand is the procedure pointer / the atom word itself, equal on both sides).
+"""
+function _s8_resolved(cl)
+    out = Any[]
+    pc = LK.Code(cl, 1)
+    while pc.pc <= length(cl.codes)
+        op = LK.decode(pc)
+        info = LK.codeTable(op)
+        push!(out, op)
+        for k in 1:info.arguments
+            w = cl.codes[pc.pc + k]
+            t = info.argtype[k]
+            if t == LK.CA1_PROC || t == LK.CA1_LPROC
+                push!(out, cl.procedures[Int(w)])
+            elseif t == LK.CA1_DATA &&
+                (op == LK.H_ATOM || op == LK.B_ATOM || op == LK.L_ATOM)
+                li = LK.atom_literal(w)                       # the packed operand: literal index, atom index
+                push!(
+                    out, (li == 0 ? nothing : _rcanonical(cl.literals[li]), w & 0xffffffff)
+                )
+            elseif t == LK.CA1_DATA
+                push!(out, w == 0 ? nothing : _rcanonical(cl.literals[Int(w)]))
+            else
+                push!(out, w)
+            end
+        end
+        pc = LK.stepPC(pc)
+    end
+    return out
+end
+
+"""
 Compile `head :- body` (a fact for `body` nothing), save it, load it as `lname`, and check the loaded clause against the compiled one; `ops` are the
 instructions the row is about, which must be in the compiled code (GUESS at what the compiler emits).
 """
@@ -137,8 +172,9 @@ function _s8_family(db, label::String, head::_R, body, ops)
     end
     ar = kind(head) === SYM ? 0 : nchildren(head) - 1
     cl2 = _s8_load(db, cl, "qrl_" * label, ar)
-    @test cl2.codes == cl.codes
-    @test cl2.procedures == cl.procedures
+    @test _s8_resolved(cl2) == _s8_resolved(cl)
+    @test !isempty(_s8_resolved(cl))                        # both sides non-empty
+    @test unique(cl2.procedures) == unique(cl.procedures)
     @test _s8_lits(cl2) == _s8_lits(cl)
     @test cl2.prolog_vars == cl.prolog_vars && cl2.variables == cl.variables
     @test (cl2.flags & LK.UNIT_CLAUSE) == (cl.flags & LK.UNIT_CLAUSE)
@@ -342,12 +378,16 @@ end
     db = _RDB()
     ld = db.ld
     fact(name) = _radd!(db, _rf(name, _rs("a")), nothing)
-    # I_CONTEXT and the module's index: the clause comes back with the instruction in front
-    cl = fact("qs1")
-    pushfirst!(cl.codes, LK.I_CONTEXT, LK.code(db.user.index))
+    # I_CONTEXT and the module's index: the clause comes back with the instruction after its I_ENTER (compileClause emits it there, pl-comp.c:2142-2162,
+    # and assertDefinition's argKey refuses a clause that starts with it, pl-comp.c:6150)
+    cl = _radd!(db, _rf("qs1", _rs("a")), _rf("qs1b", _rs("a")))
+    ie = findfirst(==(LK.I_ENTER), cl.codes)
+    @test ie !== nothing
+    splice!(cl.codes, (ie + 1):ie, [LK.I_CONTEXT, LK.code(db.user.index)])
     cl2 = _s8_load(db, cl, "qrl_ctx", 1)
-    @test cl2.codes == cl.codes && cl2.codes[1] == LK.I_CONTEXT &&
-        cl2.codes[2] == LK.code(db.user.index)
+    @test _s8_resolved(cl2) == _s8_resolved(cl)
+    @test cl2.codes[ie + 1] == LK.I_CONTEXT
+    @test cl2.codes[ie + 2] == LK.code(db.user.index)
     # the saved bytes: the instruction's pin number and the module entry (XR_MODULE 10, the module's name, the id 1 and 2)
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl))
     ctx = vcat(_s8_u32(_s8_pin(:I_CONTEXT)), UInt8[10], _s8_code(3), _s8_str("user"))
@@ -358,9 +398,10 @@ end
     cl = fact("qs2")
     pushfirst!(cl.codes, LK.I_CONTEXT, LK.code(0))
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl))
+    nullctx = vcat(_s8_u32(_s8_pin(:I_CONTEXT)), UInt8[14])
     @test any(
-        i -> bytes[i:(i + 2)] == vcat(_s8_u32(_s8_pin(:I_CONTEXT)), UInt8[14]),
-        1:(length(bytes) - 2)
+        i -> bytes[i:(i + length(nullctx) - 1)] == nullctx,
+        1:(length(bytes) - length(nullctx) + 1)
     )
     # a trie instruction and the wrapper supervisors: NotPortedError, as the loader's (the operand words are zero; nothing is written after the refusal)
     for name in (:T_ATOM, :T_FUNCTOR, :S_CALLWRAPPER, :S_TABLED)
@@ -439,16 +480,22 @@ end
     @test bytes == vcat(
         UInt8['C'], _s8_u32(0), UInt8[9, UInt8('-')], UInt8[0, 0x81], counts(0), instr
     )
-    # a last call: I_DEPART's operand is CA1_LPROC, written as the functor's entry only (XR_FUNCTOR, its name's atom, the arity; ids 1 and 2), not an XR_PRED
+    # a last call: the operand of I_LCALL and of I_DEPART is CA1_LPROC, written as the functor's entry only (XR_FUNCTOR, its name's atom, the arity), not an
+    # XR_PRED. The compiler's `lco` emits the I_LCALL (pl-comp.jl:1887) and the I_DEPART names the same procedure: the first writes the entry, the second
+    # is an XR_REF to its id. The source file '-' of the clause took the id 1 before them (the first row above), the functor is 2.
     cl = _radd!(db, _rf("qx2", _rv(1)), _rf("qx3", _rv(1)))
     r, bytes = _s8_run(st -> LK.saveWicClause(ld, st, cl); obfuscate=1)
     x = _s8_xr()
-    pred = x.func("qx3", 1)                                                   # saveXRFunctor of the definition's name and arity (CA1_LPROC)
-    needle = vcat(_s8_u32(_s8_pin(:I_DEPART)), pred)
-    @test any(
+    x.atom("the source file entry: XR_FILE '-', id 1")
+    full = x.func("qx3", 1)                                                   # saveXRFunctor of the definition's name and arity (CA1_LPROC)
+    ref = x.func("qx3", 1)                                                    # the second time: XR_REF
+    has(needle) = any(
         i -> bytes[i:(i + length(needle) - 1)] == needle,
         1:(length(bytes) - length(needle) + 1)
     )
+    @test has(vcat(_s8_u32(_s8_pin(:I_LCALL)), full))
+    @test has(vcat(_s8_u32(_s8_pin(:I_DEPART)), ref))
+    @test !has(vcat(_s8_u32(_s8_pin(:I_DEPART)), full))                      # the entry is not written twice
 end
 
 # ── openPredicateWic and writeWicHeader (pl-qlf.c:3145-3196) ───────────────────────────────────────────────────────────────────────────
