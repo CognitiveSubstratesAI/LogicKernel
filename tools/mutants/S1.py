@@ -43,9 +43,9 @@ MUTANTS = [
 '''),
     dict(id="S1-5 freeStream keeps the alias names", file=F, targets=T,
          old='''        delete!(gd.stream_alias_names, s.context)
-''',
+        delete!(gd.stream_context_flags, s.context)''',
          new='''        nothing
-'''),
+        delete!(gd.stream_context_flags, s.context)'''),
     dict(id="S1-6 a blob's read and write fields are swapped", file=F, targets=T,
          old='''    ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)''',
          new='''    ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(0, ctx) : stream_ref(ctx, 0)'''),
