@@ -4503,7 +4503,7 @@ function discard_thread(
         PL_UNLOCK(gd, L_THREAD)
         if join && info.task !== nothing
             try
-                wait(info.task)                     # pthread_join
+                wait(info.task::Task)               # pthread_join
             catch err
                 err isa TaskFailedException || rethrow()
             end
@@ -5219,7 +5219,7 @@ function pl_mutex_statistics0_va(
 )::foreign_t where {T}
     io = IOBuffer()
     mutex_statistics(_query_gd(ld), io)
-    Sfputs(take!(io), Scurout(ld))
+    Sfputs(take!(io), Scurout(ld)::IOSTREAM)
     return FTRUE
 end
 
