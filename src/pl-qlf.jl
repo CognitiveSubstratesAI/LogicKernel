@@ -2693,6 +2693,25 @@ const V_A_INTEGER = 259
 "The number of instructions of the pin (pl-vmi.h `I_HIGHEST`): an op of a state file must be below it."
 const _PIN_I_HIGHEST = length(_PIN_VMI_NAMES)
 
+# PORT: pl-qlf.c vm_rlabel as vm_rlabel
+"One jump of a clause being loaded that waits for its label (pl-qlf.c `struct vm_rlabel`): where the jump is, where its instruction starts, the label."
+struct vm_rlabel
+    offset::Int                                     # location of jump
+    soi::Int                                        # start of instruction
+    id::UInt32                                      # label id
+end
+
+# PORT: pl-qlf.c vm_rlabel_state as vm_rlabel_state
+# DIVERGES: the `tmp_buffer` of labels is a vector (src/pl-op.jl's precedent: `initBuffer` is `empty!`).
+"The labels of the clause being loaded (pl-qlf.c `struct vm_rlabel_state`)."
+mutable struct vm_rlabel_state
+    soi::Int                                        # offset for start of instruction
+    buf::Vector{vm_rlabel}                          # buffer labels
+end
+
+"A label state of no labels, offset 0."
+vm_rlabel_state() = vm_rlabel_state(0, vm_rlabel[])
+
 # ORIGINAL (QLFB6c): the clause upstream's `loadPredicate` builds in a `tmp_buffer` (the `struct clause` header and its code words), as the kernel's
 # separate vectors, with the label state, the context module `ctx` (the module a procedure operand is looked up in), `has_dicts`' place (the
 # clause refused, below) and the flag `I_CONTEXT` sets on the clause.
@@ -3491,25 +3510,6 @@ function initSourceMarks(state::wic_state)::Nothing
     state.source_mark_tail = nothing
     return nothing
 end
-
-# PORT: pl-qlf.c vm_rlabel as vm_rlabel
-"One jump of a clause being loaded that waits for its label (pl-qlf.c `struct vm_rlabel`): where the jump is, where its instruction starts, the label."
-struct vm_rlabel
-    offset::Int                                     # location of jump
-    soi::Int                                        # start of instruction
-    id::UInt32                                      # label id
-end
-
-# PORT: pl-qlf.c vm_rlabel_state as vm_rlabel_state
-# DIVERGES: the `tmp_buffer` of labels is a vector (src/pl-op.jl's precedent: `initBuffer` is `empty!`).
-"The labels of the clause being loaded (pl-qlf.c `struct vm_rlabel_state`)."
-mutable struct vm_rlabel_state
-    soi::Int                                        # offset for start of instruction
-    buf::Vector{vm_rlabel}                          # buffer labels
-end
-
-"A label state of no labels, offset 0."
-vm_rlabel_state() = vm_rlabel_state(0, vm_rlabel[])
 
 # PORT: pl-qlf.c vm_wlabel as vm_wlabel
 # DIVERGES: `address` (a `Code` pointer) is a 1-based position in the code of the clause, 0 for NULL.
