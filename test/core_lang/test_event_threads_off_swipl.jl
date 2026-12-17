@@ -281,7 +281,8 @@ end
     end
     @test differ == _TH_DIVERGES
     @test length(_TH_DIVERGES) == 11                    # th01-th09, th16 (the three events) and th21 (the absent thread_property/2)
-    for id in ("th10", "th11", "th12", "th13", "th14", "th15", "th17", "th18", "th19", "th20")
+    for id in
+        ("th10", "th11", "th12", "th13", "th14", "th15", "th17", "th18", "th19", "th20")
         @test !(id in _TH_DIVERGES)                     # the controls: the same answer on both sides
     end
 end
