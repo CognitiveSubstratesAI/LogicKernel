@@ -8,7 +8,7 @@
 # and the C's own rules (zip.c: the flag bits for the level, the 0xffffffff placeholders and the 20 extra bytes of the zip64 request, `err` overwritten by each of the
 # four zip64 puts, the 0xffffffff offset from 4 GiB). The archive is written into a byte vector by a source defined HERE (the pin's memory source refuses writes:
 # ioapi.jl zio_write for ZMemSource answers -1): `_WSource`, which can fail the nth write call and report a position above 4 GiB. The deflater is proved by
-# deflating the same data through an independent z_stream made with src/pl-zlib.jl's wrappers. No term type is used.
+# deflating the same data through an independent z_stream made with src/zlib4pl.jl's wrappers. No term type is used.
 # ZIP1-4b (the last testsets of the file): zipWriteInFileInZip, zipCloseFileInZip(Raw)(64), zipClose and the end records, over the same source; the archives the writer
 # produces are compared byte for byte with the layout the zip format and the C give, and READ BACK by the already ported reader (unzOpen2_64, unzGoToFirstFile,
 # unzGetCurrentFileInfo64, unzOpenCurrentFile, unzReadCurrentFile, unzCloseCurrentFile with its crc check). zip64 sizes beyond 4 GiB come from the RAW close (the caller
@@ -135,7 +135,7 @@ _lh(; flag=0, method=8, dos=_DOS, name=_b("a.txt"), extra=UInt8[], zip64=false) 
     zip64 ? vcat(_le(1, 2), _le(16, 2), _le(0, 8), _le(0, 8)) : UInt8[]
 )
 
-# raw deflate of `data` through a z_stream of our own; answers the bytes (the wrappers of src/pl-zlib.jl, parameters as given)
+# raw deflate of `data` through a z_stream of our own; answers the bytes (the wrappers of src/zlib4pl.jl, parameters as given)
 function _deflate_ref(data::Vector{UInt8}, level, wbits, memlevel, strategy)
     strm = LK.z_stream_alloc()
     @assert LK.zlib_deflate_init2!(

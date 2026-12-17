@@ -254,7 +254,7 @@ const _TD_UNCHECKED_ALLOWED = Dict(
     ),
     "minizip/unzip.jl unsafe_store!" => (
         9,
-        "unzip.c's z_stream stores through the offsets of src/pl-zlib.jl: the five fields zeroed at the " *
+        "unzip.c's z_stream stores through the offsets of src/zlib4pl.jl: the five fields zeroed at the " *
         "inflater's start (total_out, zalloc, zfree, opaque, next_in), avail_in zeroed twice, and in the " *
         "stored-data copy loop the write of `uDoCopy` bytes into `next_out` (uDoCopy <= avail_out) and " *
         "total_out; the record is the 112-byte block z_stream_alloc made, every offset below its size"
@@ -267,7 +267,7 @@ const _TD_UNCHECKED_ALLOWED = Dict(
     ),
     "minizip/zip.jl unsafe_store!" => (
         10,
-        "zip.c's z_stream stores through the offsets of src/pl-zlib.jl: total_in, total_out and data_type " *
+        "zip.c's z_stream stores through the offsets of src/zlib4pl.jl: total_in, total_out and data_type " *
         "set at the deflater's start, zalloc, zfree and opaque nulled, total_in zeroed again, and in the " *
         "stored-data copy loop the write of `copy_this` bytes into `next_out` (copy_this <= avail_out) and " *
         "the two totals; the record is the block z_stream_alloc made, every offset below its size"
@@ -279,26 +279,26 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         "tested by map_file before any read), close, and munmap (given only the start and length of a mapping " *
         "map_file made); each returns an int or a pointer, none writes through an argument"
     ),
-    "pl-zlib.jl ccall" => (
+    "zlib4pl.jl ccall" => (
         11,
         "libz (Zlib_jll) as zlib4pl.c calls it: zlibVersion, inflateInit_, inflateInit2_, inflateGetHeader, " *
         "inflate, inflateEnd, deflateInit_, deflateInit2_, deflate, deflateEnd and crc32; each is handed a " *
         "pointer to a z_stream block z_stream_alloc made (zeroed, the 112 bytes of sizeof(z_stream)) or a " *
         "byte buffer and the count the caller checked, and the version/size pair libz verifies itself"
     ),
-    "pl-zlib.jl unsafe_load" => (
+    "zlib4pl.jl unsafe_load" => (
         12,
         "the z_stream and gz_header field readers (next_in, avail_in, total_in, next_out, avail_out, total_out, " *
         "adler, msg; done, os, xflags, time): one aligned field at a fixed offset of a block z_stream_alloc " *
         "or gz_header_alloc made (offsets below sizeof), as zlib4pl.c reads the C struct's members"
     ),
-    "pl-zlib.jl unsafe_store!" => (
+    "zlib4pl.jl unsafe_store!" => (
         4,
         "the z_stream field writers (next_in, avail_in, next_out, avail_out): one aligned field at a fixed " *
         "offset of a block z_stream_alloc made (offsets below sizeof(z_stream)), as zlib4pl.c's sync_stream " *
         "and zread/zwrite store the C struct's members"
     ),
-    "pl-zlib.jl unsafe_string" => (
+    "zlib4pl.jl unsafe_string" => (
         2,
         "z_stream_msg copies zlib's NUL-terminated error message, only when the `msg` pointer is not NULL, " *
         "and zlib_version copies the NUL-terminated static string zlibVersion() answers; both at once"

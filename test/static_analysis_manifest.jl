@@ -6335,9 +6335,9 @@ _manifest_minizip_plain() = (
     (LK.unzStringFileNameCompare, Tuple{Vector{UInt8}, Vector{UInt8}, Int}, false)
 )
 
-# ZLIB1 — the libz carrier binding of packages/zlib (src/pl-zlib.jl): plain functions on pointers and integers, no term type, checked once.
+# ZLIB1 — the libz carrier binding of packages/zlib (src/zlib4pl.jl): plain functions on pointers and integers, no term type, checked once.
 _manifest_zlib_plain() = (
-    # ZLIB1 piece Z1 — the typed ccall wrappers of libz (Zlib_jll, D-1002) and the z_stream/gz_header records (src/pl-zlib.jl); no allocation claim
+    # ZLIB1 piece Z1 — the typed ccall wrappers of libz (Zlib_jll, D-1002) and the z_stream/gz_header records (src/zlib4pl.jl); no allocation claim
     (LK.z_stream_alloc, Tuple{}, false),
     (LK.z_stream_free, Tuple{Ptr{Cvoid}}, false),
     (LK.gz_header_alloc, Tuple{}, false),
