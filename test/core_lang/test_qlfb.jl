@@ -824,7 +824,13 @@ end
             _qx_bytes(w -> LK.qlfPutStringW(UInt32[0x20ac, 0x61], UInt(2), w)))
     )
     @test LK.PL_get_string(ld, _qx_slot(ld, LK.loadXR(ld, st))) == codeunits("abc")
-    @test String(LK.PL_get_string(ld, _qx_slot(ld, LK.loadXR(ld, st)))) == "€a"
+    # PL_get_string answers NULL for a wide string (getCharsString, pl-fli.c:2107-2122), and "€a" has U+20AC: read it as wide text
+    @test LK.PL_get_string(ld, _qx_slot(ld, LK.loadXR(ld, st))) === nothing
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_STRING_UTF8),
+            _qx_bytes(w -> LK.qlfPutStringW(UInt32[0x20ac, 0x61], UInt(2), w)))
+    )
+    @test LK.PL_get_wchars(ld, _qx_slot(ld, LK.loadXR(ld, st)), UInt32(LK.CVT_STRING)) == UInt32[0x20ac, 0x61]
     # XR_FUNCTOR takes its id BEFORE its name's entry: the functor is 1, the atom 2
     st = _qx_state(
         vcat(_qx_code(LK.XR_FUNCTOR), _qx_atom("foo"),
