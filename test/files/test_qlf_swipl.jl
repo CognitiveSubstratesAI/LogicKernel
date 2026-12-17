@@ -810,7 +810,11 @@ end
                 gd, ld, "\$file_hash", _QL[_qls(f), lk_gnd(_QL, parse(BigInt, h))]
             ) === :ok
             @test _ql_call(gd, ld, "\$file_hash", _QL[_qls(f), lk_gnd(_QL, 1)]) === :fail
-            @test _ql_call(gd, ld, "\$file_hash", _QL[_qls(f), foo]) === :fail
+            # an atom against the hash: PL_unify_uint64 is unify_int64_ex(.., true) below 2^63, so a type_error(integer, foo) (swipl 10.1.20:
+            # `'$file_hash'(File, foo)` raises it for a missing file and a directory, hash 0); a hash above 2^63 is compared as a big
+            # integer with the atom, a plain failure. Probed on swipl: a missing file, a directory (both 0) raise it.
+            @test _ql_call(gd, ld, "\$file_hash", _QL[_qls(f), foo]) ===
+                (parse(BigInt, h) <= typemax(Int64) ? :exception : :fail)
         end
         @test _ql_call(
             gd,
