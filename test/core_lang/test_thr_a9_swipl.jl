@@ -102,8 +102,9 @@ const _CTX = LK.foreign_context{_P}(LK.FRG_FIRST_CALL, UInt(0), nothing)
 # `prolog_skip_level(Old, New)` as the engine calls it: `(true or false, the Old answer or nothing)`; `new` is a term or a reference
 function _psl(ld, old::_P, new::_P)
     t0 = LK.PL_new_term_refs(ld, 2)
-    LK.putSlotValue!(ld, t0 + 1, old)
-    LK.putSlotValue!(ld, t0 + 2, new)
+    vm = LK.PutVarMap()           # ONE map for both slots: `(x, x)` is one variable, as a clause body's two arguments are
+    LK.putSlotValue!(ld, t0 + 1, old, vm)
+    LK.putSlotValue!(ld, t0 + 2, new, vm)
     rc = LK.pl_prolog_skip_level2_va(ld, t0, 2, _CTX)
     @assert rc == LK.FTRUE || rc == LK.FFALSE
     return rc == LK.FTRUE, lk_answer(ld, t0)
