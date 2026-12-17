@@ -463,15 +463,17 @@ function call_event_list(
     if list !== nothing
         for ev in copy(list.callbacks)
             if ev.function_ != 0
+                # `functions` holds `event_function{F, C}` of every `F`, `C` (upstream's `(*function)(closure)`): the callable is `Any` here and
+                # `invokelatest` is the call on it, no runtime dispatch of this method (JET)
                 f = gd.event_hook.functions[ev.function_]
                 if (ev.flags & EV_CALLBACK_VOID) != 0
                     @assert argc >= ev.argc
                     if ev.argc == 0
-                        f.fn(gd, ld, f.closure)
+                        Base.invokelatest(f.fn, gd, ld, f.closure)
                     elseif ev.argc == 1
-                        f.fn(gd, ld, f.closure, argv + 1)
+                        Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1)
                     elseif ev.argc == 2
-                        f.fn(gd, ld, f.closure, argv + 1, argv + 2)
+                        Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1, argv + 2)
                     else
                         rc = false
                         @assert false "call_event_list(): a void callback of argc $(ev.argc)"
@@ -481,11 +483,11 @@ function call_event_list(
                     end
                 else
                     if argc == 0
-                        rc = f.fn(gd, ld, f.closure)::Bool
+                        rc = Base.invokelatest(f.fn, gd, ld, f.closure)::Bool
                     elseif argc == 1
-                        rc = f.fn(gd, ld, f.closure, argv + 1)::Bool
+                        rc = Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1)::Bool
                     elseif argc == 2
-                        rc = f.fn(gd, ld, f.closure, argv + 1, argv + 2)::Bool
+                        rc = Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1, argv + 2)::Bool
                     else
                         rc = false
                         @assert false "call_event_list(): a callback of argc $argc"
