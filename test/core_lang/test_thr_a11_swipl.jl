@@ -46,7 +46,9 @@ end
 @testset "THR-A11 the Unicode classifiers (swipl code_type/2 over the same tables)" begin
     # [code, id_start, id_continue, uppercase, decimal, layout] as swipl answers
     # (id_start = prolog_var_start or prolog_atom_start; id_continue = prolog_identifier_continue; uppercase = prolog_var_start;
-    # decimal: from the rows below with atom_number/2, not code_type's digit/1; layout = space)
+    # decimal: from the rows below with atom_number/2, not code_type's digit/1; layout: pl-umap.c's `U_CAT_LAYOUT`, the reader's
+    # blank, NOT code_type's space/0 (which answers yes for U+00A0 and U+2003 too). Queried: term_to_atom/2 on `f(<c>a)` reads
+    # for U+0085, U+2028 and a space, and raises syntax_error(illegal_character) for U+00A0 and U+2003 (swipl 10.1.20)
     rows = [
         (UInt32('a'), true, true, false, false, false),
         (UInt32('A'), true, true, true, false, false),
@@ -62,8 +64,10 @@ end
         (223, true, true, false, false, false),         # ß
         (1635, false, true, false, true, false),        # ٣ ARABIC-INDIC DIGIT THREE
         (2406, false, true, false, true, false),        # ० DEVANAGARI DIGIT ZERO
-        (160, false, false, false, false, true),        # no-break space
-        (0x2003, false, false, false, false, true),     # em space
+        (160, false, false, false, false, false),       # no-break space: not Pattern_White_Space
+        (0x2003, false, false, false, false, false),    # em space: not Pattern_White_Space
+        (0x85, false, false, false, false, true),       # NEXT LINE: Pattern_White_Space
+        (0x2028, false, false, false, false, true),     # LINE SEPARATOR: Pattern_White_Space
         (10, false, false, false, false, true),         # newline
         (955, true, true, false, false, false),         # λ
         (923, true, true, true, false, false),          # Λ
