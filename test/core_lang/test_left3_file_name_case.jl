@@ -28,20 +28,31 @@ end
 
 "The two file-name case bits of the engine's mask: (case, preserving)."
 _bits(ld) =
-    (LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE), LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE_PRESERVING))
+    (
+        LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE),
+        LK.truePrologFlag(ld, LK.PLFLAG_FILE_CASE_PRESERVING)
+    )
 
 "Put the two bits to `(c, p)` through the mask writers."
 function _put_bits!(ld, c::Bool, p::Bool)
-    c ? LK.setPrologFlagMask!(ld, LK.PLFLAG_FILE_CASE) : LK.clearPrologFlagMask!(ld, LK.PLFLAG_FILE_CASE)
-    p ? LK.setPrologFlagMask!(ld, LK.PLFLAG_FILE_CASE_PRESERVING) :
-    LK.clearPrologFlagMask!(ld, LK.PLFLAG_FILE_CASE_PRESERVING)
+    if c
+        LK.setPrologFlagMask!(ld, LK.PLFLAG_FILE_CASE)
+    else
+        LK.clearPrologFlagMask!(ld, LK.PLFLAG_FILE_CASE)
+    end
+    if p
+        LK.setPrologFlagMask!(ld, LK.PLFLAG_FILE_CASE_PRESERVING)
+    else
+        LK.clearPrologFlagMask!(ld, LK.PLFLAG_FILE_CASE_PRESERVING)
+    end
     return nothing
 end
 
 "The mask with the two file-name case bits cleared: what the setters must leave alone."
 _rest(ld) =
     ld.prolog_flag_mask & ~(
-        LK.prologFlagMask(LK.PLFLAG_FILE_CASE) | LK.prologFlagMask(LK.PLFLAG_FILE_CASE_PRESERVING)
+        LK.prologFlagMask(LK.PLFLAG_FILE_CASE) |
+        LK.prologFlagMask(LK.PLFLAG_FILE_CASE_PRESERVING)
     )
 
 "A term reference holding the atom `a`."
@@ -56,7 +67,8 @@ function _enc(t)::String
     k = kind(t)
     k === SYM && return sym_text(t)
     k === GND && return string(lk_value(t))
-    return _enc(child(t, 1)) * "(" * join([_enc(child(t, i)) for i in 2:nchildren(t)], ",") * ")"
+    return _enc(child(t, 1)) * "(" *
+           join([_enc(child(t, i)) for i in 2:nchildren(t)], ",") * ")"
 end
 
 "The formal part of the error pending in `ld` as text (`none` when nothing is pending); the exception is cleared."
@@ -72,7 +84,7 @@ end
 const _NAMES = [
     ("case_sensitive", (true, true)),
     ("case_preserving", (false, true)),
-    ("case_insensitive", (false, false)),
+    ("case_insensitive", (false, false))
 ]
 const _BEFORE = [(c, p) for c in (false, true) for p in (false, true)]
 
@@ -89,7 +101,15 @@ end
 
 @testset "l02 setFileNameCaseHandlingName: another name answers false and writes nothing" begin
     gd, ld = _db()
-    for name in ("", "case", "Case_Sensitive", "case_sensitive ", "case_insensitive_", "sensitive", "true")
+    for name in (
+        "",
+        "case",
+        "Case_Sensitive",
+        "case_sensitive ",
+        "case_insensitive_",
+        "sensitive",
+        "true"
+    )
         for (c, p) in _BEFORE
             _put_bits!(ld, c, p)
             mask = ld.prolog_flag_mask
