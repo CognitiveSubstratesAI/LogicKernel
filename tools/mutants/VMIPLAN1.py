@@ -91,7 +91,7 @@ MUTANTS = [
          new="    @label I_FAIL\n    if false\n"),
     dict(id="VMIPLAN1-m06 I_TRUE: the flag-off branch calls fail/0 (KILL o_xcond, o_xeqf, inf_vb18)",
          file=W, targets=OFF,
-         old="DEF = lookupProcedure(mk_sym(T, :true), 0, MODULE_system(gd)).definition",
+         old='DEF = lookupProcedure(mk_sym(T, Symbol("true")), 0, MODULE_system(gd)).definition',
          new="DEF = lookupProcedure(mk_sym(T, :fail), 0, MODULE_system(gd)).definition"),
     dict(id="VMIPLAN1-m07 C_FASTCOND: the flag-off jump to C_IFTHENELSE dropped, no choice point for a called condition (KILL o_xcond, inf_vb19)",
          file=W, targets=OFF,

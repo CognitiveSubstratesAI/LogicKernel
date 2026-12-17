@@ -7505,7 +7505,7 @@ function PL_next_solution_guarded(
     if !truePrologFlag(ld, PLFLAG_VMI_BUILTIN)       # unlikely(!truePrologFlag(PLFLAG_VMI_BUILTIN))
         NFR = pushFrame!(ld, ld.lTop)               # NFR = lTop
         setNextFrameFlags(ld.frames[NFR], ld.frames[FR])
-        DEF = lookupProcedure(mk_sym(T, :true), 0, MODULE_system(gd)).definition  # lookupDefinition(FUNCTOR_true0, MODULE_system)
+        DEF = lookupProcedure(mk_sym(T, Symbol("true")), 0, MODULE_system(gd)).definition  # lookupDefinition(FUNCTOR_true0, MODULE_system)
         @goto normal_call
     end
     @goto next_instruction
