@@ -60,25 +60,36 @@ function _ref_cyclic(ld)::Int
     return cell
 end
 
-# the formal part of the pending exception as texts, the exception cleared (nothing: none pending); an integer child is "int:N", another non-atom child "<other>"
+# the formal part of the pending exception as texts, the exception cleared (nothing: none pending); an integer child is "int:N", another non-atom child "<other>".
+# The formal is read through term references, child by child: `lk_answer` of the whole exception would export the culprit, and the culprit
+# of type_error(list, L) may be a cyclic list (`export_cells`: a cyclic term has no value). Only an atomic child is exported.
 function _formal(ld)::Union{Nothing, Vector{String}}
     ex = LK.PL_exception(ld, 0)
     ex == 0 && return nothing
-    f = LK.child(lk_answer(ld, ex), 2)
+    fref = LK.PL_new_term_ref(ld)
+    @assert LK._PL_get_arg(ld, 1, ex, fref)                     # error(Formal, Context): the formal
     out = String[]
-    if LK.kind(f) === LK.SYM
-        push!(out, LK.sym_text(f))
+    if LK.PL_is_atomic(ld, fref) || LK.PL_get_nil(ld, fref)
+        push!(out, LK.sym_text(lk_answer(ld, fref)))
     else
-        for i in 1:LK.nchildren(f)
-            c = LK.child(f, i)
+        name, arity = LK.PL_get_name_arity(ld, fref)::Tuple{_P, Int}
+        push!(out, LK.sym_text(name))
+        for i in 1:arity
+            cref = LK.PL_new_term_ref(ld)
+            @assert LK._PL_get_arg(ld, i, fref, cref)
             push!(
                 out,
-                if LK.kind(c) === LK.SYM && !LK.is_blob(c)
-                    LK.sym_text(c)
-                elseif LK.kind(c) === LK.GND && lk_value(c) isa Integer
-                    "int:" * string(lk_value(c))
+                if LK.PL_is_atomic(ld, cref) || LK.PL_get_nil(ld, cref)      # `[]` is atomic; named in case its word is no atom's
+                    c = lk_answer(ld, cref)
+                    if LK.kind(c) === LK.SYM && !LK.is_blob(c)
+                        LK.sym_text(c)
+                    elseif LK.kind(c) === LK.GND && lk_value(c) isa Integer
+                        "int:" * string(lk_value(c))
+                    else
+                        "<other>"
+                    end
                 else
-                    "<other>"
+                    "<other>"                                   # a compound, a variable, a cyclic term: never exported
                 end
             )
         end
