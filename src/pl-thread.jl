@@ -731,7 +731,10 @@ function _set_engine(
 )::Tuple{Int, Union{Nothing, AbstractLocalData}}
     return invoke(
         PL_set_engine,
-        Tuple{Union{Nothing, AbstractLocalData, PL_engine_special}, Union{Nothing, AbstractLocalData}},
+        Tuple{
+            Union{Nothing, AbstractLocalData, PL_engine_special},
+            Union{Nothing, AbstractLocalData}
+        },
         e, nothing
     )
 end

@@ -487,7 +487,9 @@ function call_event_list(
                     elseif argc == 1
                         rc = Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1)::Bool
                     elseif argc == 2
-                        rc = Base.invokelatest(f.fn, gd, ld, f.closure, argv + 1, argv + 2)::Bool
+                        rc = Base.invokelatest(
+                            f.fn, gd, ld, f.closure, argv + 1, argv + 2
+                        )::Bool
                     else
                         rc = false
                         @assert false "call_event_list(): a callback of argc $argc"
