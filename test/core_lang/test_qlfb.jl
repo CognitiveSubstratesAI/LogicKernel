@@ -10,6 +10,7 @@ using Test, LogicKernel
 # TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 const LK = LogicKernel
+const _R_PAYLOAD = Union{Int64, Float64, String, BigInt, Rational{BigInt}}   # the BigInt rows (put_number, mpz/mpq operands) need it on the reference type
 include(joinpath(@__DIR__, "rules_common.jl"))        # `_R`, `_rs`, `_rf`, `_rnil`, `_RDB_unbooted`, `_radd!`
 
 "The atom `name` of the term type `T`."
