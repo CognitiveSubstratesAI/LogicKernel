@@ -153,7 +153,7 @@ end
         v = _ref(ld, _sym(Symbol(name)))
         @test LK.set_prolog_flag(gd, ld, key, v, LK.FF_FORCE) === true
         @test _bits(ld) == want                                 # the setter ran
-        @test LK.current_prolog_flag_atom(gd, k) == _sym(Symbol(name))   # and the value is stored
+        @test sym_text(LK.current_prolog_flag_atom(gd, k)) == String(name)   # and the value is stored (atoms compare by text: the alt types forbid ==)
     end
 
     # an atom the setter refuses: the error is the setter's, the stored value and the bits stay
@@ -163,7 +163,7 @@ end
     bad = _ref(ld, _sym(:nonsense))
     @test LK.set_prolog_flag(gd, ld, key, bad, LK.FF_FORCE) === false
     @test _error(ld) == "domain_error(file_name_case_handling,nonsense)"
-    @test LK.current_prolog_flag_atom(gd, k) == _sym(:case_insensitive)
+    @test sym_text(LK.current_prolog_flag_atom(gd, k)) == "case_insensitive"
     @test _bits(ld) == (false, false)
 
     # no FF_FORCE: permission_error(modify, flag, file_name_case_handling) before any setter runs
