@@ -2459,8 +2459,9 @@ end
 # ORIGINAL (QLFB5): upstream's `PL_unify_atomic(term, w)` takes the word the XR reader made; here `PL_unify_atomic` takes the atomic TERM, so
 # the word is turned back into the term it stands for (`_atom_value` for an atom word, `_value_term` for a number or a string).
 "The atomic term the XR word `w` stands for (an atom word is its atom, a number or string word its value)."
-_qlf_atomic_term(ld::PL_local_data{T}, w::UInt64)::T where {T} =
-    isAtomW(w) ? _atom_value(ld, w) : _value_term(ld, w)
+function _qlf_atomic_term(ld::PL_local_data{T}, w::UInt64)::T where {T}
+    return isAtomW(w) ? _atom_value(ld, w) : _value_term(ld, w)
+end
 
 # PORT: pl-qlf.c do_load_qlf_term
 # (pl-qlf.c:914-961)
