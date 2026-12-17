@@ -389,8 +389,8 @@ MUTANTS = [
     # ── the database threaded through pl-proc.jl / pl-comp.jl (TB5 part 1b): `freeCodesDefinition!(gd, ...)` ──
     dict(id="TB5-P1 `_setDynamicDefinition!` takes the 2-argument freeCodesDefinition! with a database (" + WRAP + ")",
          file=PROC, targets=DYN,
-         old="        freeCodesDefinition!(gd, def, true)             # reset to S_VIRGIN\n",
-         new="        freeCodesDefinition!(def, true)             # reset to S_VIRGIN\n"),
+         old="    else\n        freeCodesDefinition!(gd, def, true)             # reset to S_VIRGIN\n",
+         new="    else\n        freeCodesDefinition!(def, true)             # reset to S_VIRGIN\n"),
     # TB5-P2 (`gd !== nothing` in `_setDynamicDefinition!`) REMOVED as DOMINATED by TB5-P1 (audit D-0856 (1)(c)): a mutant that cannot load (MethodError at boot)
     # is no verdict (D-0750 family); P1 and P3 mutate the same hole (the 2-argument freeCodesDefinition! against the gd one).
     dict(id="TB5-P3 `_resetProcedure!` takes the 2-argument freeCodesDefinition! with a database (" + WRAP + ")",
