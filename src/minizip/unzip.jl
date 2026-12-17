@@ -1,7 +1,9 @@
 # UPSTREAM: swipl-devel src/minizip/unzip.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/minizip/unzip.h @ 18168e629eab
 # CLASS: code
-# COPYRIGHT: Copyright (C) 1998-2010 Gilles Vollant, Even Rouault, Mathias Svensson
+# COPYRIGHT: Copyright (C) 1998-2010 Gilles Vollant (minizip) ( http://www.winimage.com/zLibDll/minizip.html )
+# COPYRIGHT: Modifications of Unzip for Zip64 Copyright (C) 2007-2008 Even Rouault
+# COPYRIGHT: Modifications for Zip64 support on both zip and unzip Copyright (C) 2009-2010 Mathias Svensson ( http://result42.com )
 # allow-new-artifact: a hand port of the reached subset of the pin's minizip (D-1006 (5): inside the D-1002 (5) fence), ZIP1-1
 #
 # ZIP1-1 (evidence/R2/zip1_plan.md section 4): PART 1 OF THE READER. unzip.c at the pin, the parts pl-zip.c reaches: the structs (`tm_unz`,
@@ -50,7 +52,7 @@
 #  13. ZIP1-3b: `unzReadCurrentFile`: `voidp buf` is a `Vector{UInt8}` filled from index 1 and `size_t len` a `UInt`; a `len` beyond the buffer (undefined in the
 #      C) is an `AssertionError`; `read_buffer == NULL` is the empty vector that `unzCloseCurrentFile` leaves; the `uInt` counters are `Cuint` (wrapping as the
 #      C's), `(int)iRead` is `% Cint`; the `NOUNCRYPT` decode block and the `HAVE_BZIP2` branch are left out by design (empty); the pointer and counter fields of the
-#      `z_stream` are read and written through the `z_stream_*` accessors of src/pl-zlib.jl (and the `total_out` offset); `unzGetOffset64(NULL)` is 0,
+#      `z_stream` are read and written through the `z_stream_*` accessors of src/zlib4pl.jl (and the `total_out` offset); `unzGetOffset64(NULL)` is 0,
 #      `unzSetOffset64`'s `pos` is a `UInt64`.
 
 # unzip.h and zlib.h: the return codes.
@@ -129,7 +131,7 @@ end
 unz_file_info64_internal() = unz_file_info64_internal(0)
 Base.copy(f::unz_file_info64_internal) = unz_file_info64_internal(f.offset_curfile)
 
-# unzip.c 140-166 `file_in_zip64_read_info_s`: the entry being read and decompressed. `stream` is the `z_stream` record of src/pl-zlib.jl
+# unzip.c 140-166 `file_in_zip64_read_info_s`: the entry being read and decompressed. `stream` is the `z_stream` record of src/zlib4pl.jl
 # (`z_stream_alloc`, a null pointer while no inflater runs; the C embeds it), `read_buffer` the compressed-data buffer (`char *`).
 # `HAVE_BZIP2`'s `bstream` is not there. Filled by ZIP1-2 (`unzOpenCurrentFile3`).
 mutable struct file_in_zip64_read_info_s{H, S}
@@ -178,7 +180,7 @@ unz64_s(
     unz_file_info64(), unz_file_info64_internal(), nothing, 0, 0
 )
 
-# DIVERGES: 1. `*c = *s`: the embedded value structs are copied, the entry reader and the table are shared.
+# DIVERGES (1) `*c = *s`: the embedded value structs are copied, the entry reader and the table are shared.
 _unz64_copy(s::unz64_s{H, S}) where {H, S} = unz64_s{H, S}(
     s.z_filefunc, s.is64bitOpenFunction, s.filestream, copy(s.gi),
     s.byte_before_the_zipfile, s.num_file, s.pos_in_central_dir, s.current_file_ok,
@@ -186,7 +188,8 @@ _unz64_copy(s::unz64_s{H, S}) where {H, S} = unz64_s{H, S}(
     copy(s.cur_file_info_internal), s.pfile_in_zip_read, s.encrypted, s.isZip64
 )
 
-# PORT: unzip.c unzClone (210-227): clone an unzFile; SWI's addition, for the memory source only
+# PORT: unzip.c unzClone
+# unzip.c (210-227): clone an unzFile; SWI's addition, for the memory source only
 # DIVERGES: 1.
 unzClone(::Nothing)::Nothing = nothing                                  # file==NULL
 function unzClone(s::unz64_s{H, S})::Union{Nothing, unz64_s{H, S}} where {H, S}
@@ -197,7 +200,8 @@ function unzClone(s::unz64_s{H, S})::Union{Nothing, unz64_s{H, S}} where {H, S}
     return c
 end
 
-# PORT: unzip.c unz64local_getShort (233-252)
+# PORT: unzip.c unz64local_getShort
+# unzip.c (233-252)
 # DIVERGES: 2. 5.
 function unz64local_getShort(
     ff::ZFilefunc64_32{H}, filestream::H
@@ -215,7 +219,8 @@ function unz64local_getShort(
     end
 end
 
-# PORT: unzip.c unz64local_getLong (254-272)
+# PORT: unzip.c unz64local_getLong
+# unzip.c (254-272)
 # DIVERGES: 2. 5.
 function unz64local_getLong(
     ff::ZFilefunc64_32{H}, filestream::H
@@ -236,7 +241,8 @@ function unz64local_getLong(
     end
 end
 
-# PORT: unzip.c unz64local_getLong64 (275-294)
+# PORT: unzip.c unz64local_getLong64
+# unzip.c (275-294)
 # DIVERGES: 2. 5.
 function unz64local_getLong64(
     ff::ZFilefunc64_32{H}, filestream::H
@@ -259,7 +265,8 @@ function unz64local_getLong64(
     end
 end
 
-# PORT: unzip.c strcmpcasenosensitive_internal (297-315): My own strcmpi / strcasecmp
+# PORT: unzip.c strcmpcasenosensitive_internal
+# unzip.c (297-315): My own strcmpi / strcasecmp
 # DIVERGES: the names are NUL-free byte vectors (the C's `char *` strings); the end of a name is the end of the vector.
 function strcmpcasenosensitive_internal(
     fileName1::AbstractVector{UInt8}, fileName2::AbstractVector{UInt8}
@@ -292,7 +299,8 @@ function strcmpcasenosensitive_internal(
     end
 end
 
-# PORT: unzip.c unzStringFileNameCompare (337-347)
+# PORT: unzip.c unzStringFileNameCompare
+# unzip.c (337-347)
 # DIVERGES: the names are byte vectors (see `strcmpcasenosensitive_internal`); `strcmp` is the byte order up to the first difference or the
 # end (the C's value is any negative or positive int, here -1, 0 or 1: callers test `== 0`).
 function unzStringFileNameCompare(
@@ -310,7 +318,8 @@ function unzStringFileNameCompare(
     return strcmpcasenosensitive_internal(fileName1, fileName2)
 end
 
-# PORT: unzip.c unz64local_SearchCentralDir (361-414): locate the central directory of a zipfile (at the end, just before the global comment)
+# PORT: unzip.c unz64local_SearchCentralDir
+# unzip.c (361-414): locate the central directory of a zipfile (at the end, just before the global comment)
 function unz64local_SearchCentralDir(ff::ZFilefunc64_32{H}, filestream::H)::UInt64 where {H}
     uMaxBack = UInt64(0xffff)                                           # maximum size of global comment
     uPosFound = CENTRALDIRINVALID
@@ -368,7 +377,8 @@ function unz64local_SearchCentralDir(ff::ZFilefunc64_32{H}, filestream::H)::UInt
     return uPosFound
 end
 
-# PORT: unzip.c unz64local_SearchCentralDir64 (421-515): locate the zip64 central directory of a zipfile (at the end, just before the global comment)
+# PORT: unzip.c unz64local_SearchCentralDir64
+# unzip.c (421-515): locate the zip64 central directory of a zipfile (at the end, just before the global comment)
 function unz64local_SearchCentralDir64(
     ff::ZFilefunc64_32{H}, filestream::H
 )::UInt64 where {H}
@@ -466,7 +476,8 @@ function unz64local_SearchCentralDir64(
     return relativeOffset
 end
 
-# PORT: unzip.c unzGoToFirstFile (1095-1108): set the current file of the zipfile to the first file
+# PORT: unzip.c unzGoToFirstFile
+# unzip.c (1095-1108): set the current file of the zipfile to the first file
 # DIVERGES: 1.
 unzGoToFirstFile(::Nothing)::Cint = UNZ_PARAMERROR
 function unzGoToFirstFile(s::unz64_s)::Cint
@@ -480,7 +491,8 @@ function unzGoToFirstFile(s::unz64_s)::Cint
     return err
 end
 
-# PORT: unzip.c unz64local_DosDateToTmuDate (786-796): translate date/time from Dos format to tm_unz
+# PORT: unzip.c unz64local_DosDateToTmuDate
+# unzip.c (786-796): translate date/time from Dos format to tm_unz
 # DIVERGES: 9.
 function unz64local_DosDateToTmuDate(ulDosDate::UInt, ptm::tm_unz)::Nothing
     uDate = UInt64(ulDosDate >> 16)
@@ -493,7 +505,8 @@ function unz64local_DosDateToTmuDate(ulDosDate::UInt, ptm::tm_unz)::Nothing
     return nothing
 end
 
-# PORT: unzip.c unz64local_GetCurrentFileInfoInternal (801-1034): get info about the current file in the zipfile, with internal only info.
+# PORT: unzip.c unz64local_GetCurrentFileInfoInternal
+# unzip.c (801-1034): get info about the current file in the zipfile, with internal only info.
 # The three optional buffers (`nothing` is NULL) are byte vectors at least as long as their size argument, except that a name or a comment that
 # fits gets its NUL at index `size + 1` (the C's `*(szFileName+size_filename)='\0'`).
 # DIVERGES: 2. 5. 6. 7. 8. 9.
@@ -729,7 +742,8 @@ function _assign_file_info!(dst::unz_file_info64, src::unz_file_info64)::Nothing
     return nothing
 end
 
-# PORT: unzip.c unzGetCurrentFileInfo64 (1043-1052): write info about the current file of the zipfile (no preparation of the structure is needed)
+# PORT: unzip.c unzGetCurrentFileInfo64
+# unzip.c (1043-1052): write info about the current file of the zipfile (no preparation of the structure is needed)
 # DIVERGES: 8.
 unzGetCurrentFileInfo64(
     file::Union{Nothing, unz64_s}, pfile_info::Union{Nothing, unz_file_info64},
@@ -741,7 +755,8 @@ unzGetCurrentFileInfo64(
     extraFieldBufferSize, szComment, commentBufferSize
 )
 
-# PORT: unzip.c unzGoToNextFile (1115-1136): set the current file of the zipfile to the next file;
+# PORT: unzip.c unzGoToNextFile
+# unzip.c (1115-1136): set the current file of the zipfile to the next file;
 # UNZ_END_OF_LIST_OF_FILE if the actual file was the latest
 unzGoToNextFile(::Nothing)::Cint = UNZ_PARAMERROR
 function unzGoToNextFile(s::unz64_s)::Cint
@@ -763,7 +778,8 @@ function unzGoToNextFile(s::unz64_s)::Cint
     return err
 end
 
-# PORT: unzip.c unzLocateFile (1147-1201): try to locate the file szFileName in the zipfile (the name is a byte vector without NUL); for the
+# PORT: unzip.c unzLocateFile
+# unzip.c (1147-1201): try to locate the file szFileName in the zipfile (the name is a byte vector without NUL); for the
 # iCaseSensitivity signification see unzStringFileNameCompare. UNZ_OK if the file is found (it becomes the current file),
 # UNZ_END_OF_LIST_OF_FILE if it is not.
 # DIVERGES: 1. 8.
@@ -812,7 +828,8 @@ function unzLocateFile(
     return err
 end
 
-# PORT: unzip.c unzCloseCurrentFile (1904-1942): close the file in zip opened with unzOpenCurrentFile; UNZ_CRCERROR if all the file was read but
+# PORT: unzip.c unzCloseCurrentFile
+# unzip.c (1904-1942): close the file in zip opened with unzOpenCurrentFile; UNZ_CRCERROR if all the file was read but
 # the CRC is not good
 # DIVERGES: 10.
 unzCloseCurrentFile(::Nothing)::Cint = UNZ_PARAMERROR
@@ -840,7 +857,8 @@ function unzCloseCurrentFile(s::unz64_s)::Cint
     return err
 end
 
-# PORT: unzip.c unz64local_CheckCurrentFileCoherencyHeader (1291-1371): read the local header of the current entry and check it against the central directory
+# PORT: unzip.c unz64local_CheckCurrentFileCoherencyHeader
+# unzip.c (1291-1371): read the local header of the current entry and check it against the central directory
 # info; answers `(err, iSizeVar, offset_local_extrafield, size_local_extrafield)`: the size of the file name plus the extra field in the local header, the
 # offset and the size of the local extra field
 # DIVERGES: 5. 9. 11.
@@ -936,7 +954,8 @@ function unz64local_CheckCurrentFileCoherencyHeader(
     return (err, piSizeVar, poffset_local_extrafield, psize_local_extrafield)
 end
 
-# PORT: unzip.c unzOpenCurrentFile3 (1377-1545): open for reading data the current file in the zipfile; UNZ_OK when it is opened
+# PORT: unzip.c unzOpenCurrentFile3
+# unzip.c (1377-1545): open for reading data the current file in the zipfile; UNZ_OK when it is opened
 # DIVERGES: 5. 12.
 unzOpenCurrentFile3(
     ::Nothing, ::Union{Nothing, Base.RefValue{Cint}}, ::Union{Nothing, Base.RefValue{Cint}},
@@ -1027,12 +1046,14 @@ function unzOpenCurrentFile3(
     return UNZ_OK
 end
 
-# PORT: unzip.c unzOpenCurrentFile (1547-1549)
+# PORT: unzip.c unzOpenCurrentFile
+# unzip.c (1547-1549)
 unzOpenCurrentFile(::Nothing)::Cint = UNZ_PARAMERROR
 unzOpenCurrentFile(s::unz64_s)::Cint =
     unzOpenCurrentFile3(s, nothing, nothing, Cint(0), nothing)
 
-# PORT: unzip.c unzReadCurrentFile (1586-1791): read `len` bytes from the current file inside the zip into `buf` (index 1 on); the number of bytes copied,
+# PORT: unzip.c unzReadCurrentFile
+# unzip.c (1586-1791): read `len` bytes from the current file inside the zip into `buf` (index 1 on); the number of bytes copied,
 # UNZ_EOF (0) at the end of the file, or an error (< 0). A stored (or raw) entry is copied from `read_buffer`, a deflate entry is inflated
 # (`Z_SYNC_FLUSH`); `read_buffer` is refilled from the source in `UNZ_BUFSIZE` blocks.
 # DIVERGES: 13.
@@ -1164,7 +1185,8 @@ function unzReadCurrentFile(s::unz64_s, buf::Vector{UInt8}, len::UInt)::Cint
     return err
 end
 
-# PORT: unzip.c unzGetOffset64 (1977-1989): the position of the current file's entry in the central directory (0 when there is no current file or
+# PORT: unzip.c unzGetOffset64
+# unzip.c (1977-1989): the position of the current file's entry in the central directory (0 when there is no current file or
 # the walk is past the last entry)
 unzGetOffset64(::Nothing)::UInt64 = UInt64(0)
 function unzGetOffset64(s::unz64_s)::UInt64
@@ -1175,7 +1197,8 @@ function unzGetOffset64(s::unz64_s)::UInt64
     return s.pos_in_central_dir
 end
 
-# PORT: unzip.c unzSetOffset64 (2000-2015): make the entry at central-directory position `pos` the current file and read its info
+# PORT: unzip.c unzSetOffset64
+# unzip.c (2000-2015): make the entry at central-directory position `pos` the current file and read its info
 unzSetOffset64(::Nothing, ::UInt64)::Cint = UNZ_PARAMERROR
 function unzSetOffset64(s::unz64_s, pos::UInt64)::Cint
     s.pos_in_central_dir = pos
@@ -1188,7 +1211,8 @@ function unzSetOffset64(s::unz64_s, pos::UInt64)::Cint
     return err
 end
 
-# PORT: unzip.c unzOpenInternal (526-703): open a Zip file; `path` is what the source's open function takes (a file name, a stream, a memory region)
+# PORT: unzip.c unzOpenInternal
+# unzip.c (526-703): open a Zip file; `path` is what the source's open function takes (a file name, a stream, a memory region)
 # DIVERGES: 1. 3.
 function unzOpenInternal(
     path, pzlib_filefunc64_32_def::ZFilefunc64_32{H, S}, is64bitOpenFunction::Cint
@@ -1342,7 +1366,8 @@ function unzOpenInternal(
     return s
 end
 
-# PORT: unzip.c unzOpen2_64 (718-730): open a Zip file with the caller's low level API (src/minizip/ioapi.jl)
+# PORT: unzip.c unzOpen2_64
+# unzip.c (718-730): open a Zip file with the caller's low level API (src/minizip/ioapi.jl)
 # DIVERGES: 1. 3 (the NULL table has no code yet (by design): `pzlib_filefunc_def` is required).
 function unzOpen2_64(
     path, pzlib_filefunc_def::S
@@ -1351,7 +1376,8 @@ function unzOpen2_64(
     return unzOpenInternal(path, zlib_filefunc64_32_def_fill, Cint(1))
 end
 
-# PORT: unzip.c unzClose (745-757): close a ZipFile opened with unzOpen; an entry still open is closed first
+# PORT: unzip.c unzClose
+# unzip.c (745-757): close a ZipFile opened with unzOpen; an entry still open is closed first
 # DIVERGES: 1.
 unzClose(::Nothing)::Cint = UNZ_PARAMERROR
 function unzClose(s::unz64_s)::Cint

@@ -1,6 +1,6 @@
 # CLASS: test
 # ORIGINAL: ZIP1 piece ZIP1-1's gate - the IO layer and the open/close half of the hand-ported minizip (src/minizip/ioapi.jl, src/minizip/unzip.jl: unzOpen2_64,
-# unzClose, unzClone, unzGoToFirstFile, the little-endian readers, SearchCentralDir/64, the name compare; src/pl-zlib.jl zlib_crc32, DEF_MEM_LEVEL). BLIND-CODED:
+# unzClose, unzClone, unzGoToFirstFile, the little-endian readers, SearchCentralDir/64, the name compare; src/zlib4pl.jl zlib_crc32, DEF_MEM_LEVEL). BLIND-CODED:
 # nothing here has run (no Julia process was started to write this file). Every expectation is derived, none invented: the archives are BUILT HERE from the zip
 # format (APPNOTE.TXT: local file header 0x04034b50, central directory header 0x02014b50, end of central directory record 0x06054b50 with its 22 fixed bytes and
 # comment, zip64 end record 0x06064b50 and locator 0x07064b50), so each field the reader must find is a number this file wrote; the memory region's rows follow
@@ -981,7 +981,7 @@ function _arch1(loc::Vector{UInt8}, cd::Vector{UInt8}; prefix=UInt8[])
     return vcat(prefix, loc, cd, _eocd(; size=length(cd), offset=length(loc)))
 end
 
-# the raw deflate stream of `data`, made by zlib through src/pl-zlib.jl (deflateInit2 with -MAX_WBITS, Z_FINISH)
+# the raw deflate stream of `data`, made by zlib through src/zlib4pl.jl (deflateInit2 with -MAX_WBITS, Z_FINISH)
 function _rawdeflate(data::Vector{UInt8})::Vector{UInt8}
     strm = LK.z_stream_alloc()
     rc = LK.zlib_deflate_init2!(
