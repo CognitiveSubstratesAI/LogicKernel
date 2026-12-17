@@ -11,9 +11,10 @@
 #     on PATH compares the oracle's answers with it). A row whose two lines are equal is a CONTROL (the table's other rows, the unknown
 #     event, `as(middle)`, `thread_self/1`, `with_mutex/2`: the two single-thread predicates upstream's non-PLMT build keeps); a row whose
 #     lines differ must be listed in `_TH_DIVERGES` (a difference cannot be silent) and the other way round.
-#   * Rows th20-th21 are the existence_error side of the same ruling: pl-thread.c registers no `is_engine/1` or
-#     `thread_property/2` without O_PLMT/O_ENGINES (BeginPredDefs(thread) pl-thread.c:8847-8906), so the kernel's call is an unknown procedure;
-#     the threaded oracle answers (failure; id 1). Row th19 is a CONTROL since the kernel ports `thread_exit/1` (src/pl-thread.jl
+#   * Row th21 is the existence_error side of the same ruling: pl-thread.c registers no `thread_property/2` without O_PLMT
+#     (BeginPredDefs(thread) pl-thread.c:8847-8906), so the kernel's call is an unknown procedure; the threaded oracle answers (id 1).
+#     Row th20 (`is_engine/1`) was the same until S02-ENG registered `is_engine/1` with the engine predicates: the kernel's call fails, as
+#     the oracle's does, so th20 is a CONTROL now. Row th19 is a CONTROL since the kernel ports `thread_exit/1` (src/pl-thread.jl
 #     pl_thread_exit1_va, THREAD-EXIT): in a query that handles no unwind both sides raise permission_error(exit, thread, main).
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written): every kernel answer; the gate decides. The swipl
 #     lines are written by `swipl` 10.1.20 (the driver in this file, `LC_ALL=C`, `swipl -q`).
@@ -179,7 +180,8 @@ const _TH_KERNEL = [
     "t_th17 c[116,95,116,104,49,55]/1(a[109,97,105,110])",
     "t_th18 c[116,95,116,104,49,56]/1(a[121,101,115])",
     "t_th19 c[116,95,116,104,49,57]/1(c[114,97,105,115,101,100]/1(c[112,101,114,109,105,115,115,105,111,110,95,101,114,114,111,114]/3(a[101,120,105,116],a[116,104,114,101,97,100],a[109,97,105,110])))",
-    "t_th20 c[116,95,116,104,50,48]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[112,114,111,99,101,100,117,114,101],c[47]/2(a[105,115,95,101,110,103,105,110,101],i1))))",
+    # th20: since S02-ENG the kernel registers is_engine/1 (src/pl-thread.jl): it fails, as swipl does
+    "t_th20",
     "t_th21 c[116,95,116,104,50,49]/1(c[114,97,105,115,101,100]/1(c[101,120,105,115,116,101,110,99,101,95,101,114,114,111,114]/2(a[112,114,111,99,101,100,117,114,101],c[47]/2(a[116,104,114,101,97,100,95,112,114,111,112,101,114,116,121],i2))))"
 ]
 
@@ -194,7 +196,6 @@ const _TH_DIVERGES = [
     "th08",
     "th09",
     "th16",
-    "th20",
     "th21"
 ]
 
@@ -279,8 +280,8 @@ end
         s == k || push!(differ, id)
     end
     @test differ == _TH_DIVERGES
-    @test length(_TH_DIVERGES) == 12                    # th01-th09, th16 (the three events) and th20-th21 (absent predicates)
-    for id in ("th10", "th11", "th12", "th13", "th14", "th15", "th17", "th18", "th19")
+    @test length(_TH_DIVERGES) == 11                    # th01-th09, th16 (the three events) and th21 (the absent thread_property/2)
+    for id in ("th10", "th11", "th12", "th13", "th14", "th15", "th17", "th18", "th19", "th20")
         @test !(id in _TH_DIVERGES)                     # the controls: the same answer on both sides
     end
 end

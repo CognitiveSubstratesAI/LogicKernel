@@ -309,7 +309,8 @@ end
     @test w == LK.lookupAtom(gd.atoms, Vector{UInt8}(codeunits("<saved-mutex-ref>")))
     a = LK.atomValue(gd.atoms, w)
     @test a.type === LK.text_atom
-    @test String(copy(a.name)) == "<saved-mutex-ref>"
+    # `a.name` carries the text blob's padding NUL (`reg.padding`, pl-atom.c lookupBlob: memcpy, then memset(pad)); the text is `a.length` long
+    @test a.length == 17 && String(a.name[1:a.length]) == "<saved-mutex-ref>"
     # the same atom each time, and not the atom of a neighbouring text
     fd, _, _ = _memstream()
     @test LK.load_mutexref(ld, fd) == w

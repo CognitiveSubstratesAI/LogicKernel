@@ -1631,8 +1631,8 @@ end
 # (pl-thread.c:5631-5694 at the pin; MT: the caller holds L_THREAD)
 # DIVERGES: the queue is the result (`nothing`: false, the error raised). A thread has no handle blob yet, so `symbol_thread_handle(name)` is
 # never true: an atom is a queue id first and a thread alias through `threadTable` second, as upstream does for an alias. The main
-# thread's record holds no local data (src/pl-incl.jl), so thread 1 names no queue (existence_error(thread, 1)) until a queue is
-# stored for it (`thread_messages`).
+# thread's record holds no local data (src/pl-incl.jl), so thread 1 answers `gd.thread.main_messages` (`_thread_message_queue`, THR-T8),
+# as upstream answers `&info->thread_data->thread.messages`.
 "The queue `t` names (a queue id, a thread alias or a thread id), without locking it; `nothing` after the error (pl-thread.c)."
 function get_message_queue_unlocked(
     ld::PL_local_data{T}, t::term_t
