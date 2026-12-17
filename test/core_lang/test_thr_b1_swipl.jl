@@ -31,8 +31,11 @@ _err(formal, where, msg) = _rf("error", formal, _rf("context", where, msg))
 
 # a booted database with the rows' clauses, its engine attached to the calling task as the main thread, with an open foreign frame
 #   t16_count(0).  t16_count(N) :- N > 0, M is N-1, t16_count(M).
-#   t16_p(1).  t16_p(2).  t16_p(3).  t16_nop.   t16_retry :- t16_p(_), t16_nop, fail.
-#   (t16_retry's inferences: three calls and two clause retries of t16_p; the call of t16_nop after a retry is a poll)
+#   t16_nf :- fail.   t16_retry :- ( t16_nf ; t16_nf ; t16_nf ).
+#   (t16_retry's inferences: the call of t16_retry, three calls of t16_nf and two retries of the disjunction. Only a retry from a DEEPER
+#   frame counts an inference (pl-vmi.c:6871, deep backtrack to a CHP_JUMP): the callee's `fail` leaves t16_nf's frame, so each of the
+#   two retries counts; a shallow retry (the failure in the choice point's own frame) and a CHP_CLAUSE retry count none. The call of
+#   t16_nf after a retry is the poll)
 function _gd_ld()
     db = _RDB()
     gd, ld = db.gd, db.ld
@@ -142,17 +145,18 @@ function _gd_ld()
         _joinst(I, S),
         _eq(S, _rs("true"))
     )
-    # b15: a signal to oneself is delivered later: nb_getval right after does not see its effect
+    # b15: a signal to oneself is delivered at the next call: swipl 10.1.20 serves it before the `nb_getval` that follows (the catch/3
+    # call between them is the poll), so the value is already there (probed: `thread_self(M), thread_signal(M, nb_setval(k,1)),
+    # catch(nb_getval(k,_), E, true)` leaves E unbound)
     row!(
         "b15",
         _rf("thread_self", M),
         _rf("thread_signal", M, _rf("nb_setval", _rs("k"), _rg(1))),
-        _caught(
-            _rf("nb_getval", _rs("k"), _rv(6)), E,
-            _rf("error", _rf("existence_error", _rs("variable"), _rs("k")), _rv(7))
-        )
+        _rf("catch", _rf("nb_getval", _rs("k"), S), E, _rs("true")),
+        _rf("var", E),
+        _eq(S, _rg(1))
     )
-    # the value the signal of b15 stored, once the poll has served it
+    # the value the signal of b15 stored stays
     row!("b15_later", _rf("nb_getval", _rs("k"), S), _eq(S, _rg(1)))
     # b16's loop
     _radd!(db, _rf("t16_count", _rg(0)))
@@ -164,14 +168,8 @@ function _gd_ld()
             _rf("t16_count", _rv(2))
         )
     )
-    for k in 1:3
-        _radd!(db, _rf("t16_p", _rg(k)))
-    end
-    _radd!(db, _rs("t16_nop"))
-    _radd!(
-        db, _rs("t16_retry"),
-        _rconj(_rf("t16_p", _rv(1)), _rs("t16_nop"), _rs("fail"))
-    )
+    _radd!(db, _rs("t16_nf"), _rs("fail"))
+    _radd!(db, _rs("t16_retry"), _ror(_rs("t16_nf"), _ror(_rs("t16_nf"), _rs("t16_nf"))))
     ld.GD = gd
     LK.TLD_set_LD(ld)
     LK.PL_open_foreign_frame(ld)
@@ -302,8 +300,8 @@ end
     @test ld.thread_sig_head === nothing
     @test _holds(gd, ld, "b14")
     @test _holds(gd, ld, "b15")
-    # the signal of b15 is delivered at the next poll: its effect is there afterwards
-    @test LK.PL_handle_signals(ld) == 1
+    # the signal of b15 was served at the poll inside the row: nothing is pending afterwards, its effect is there
+    @test LK.PL_handle_signals(ld) == 0
     @test _holds(gd, ld, "b15_later")
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
@@ -344,8 +342,9 @@ end
 
 @testset "THR-B1 b16 (sweep): the crossing of 2^14 on a call or on a clause retry both serve a lost signal (src/pl-wam.jl)" begin
     gd, ld = _gd_ld()
-    # t16_retry runs 3 calls and 2 retries of t16_p, each retry followed by a call of t16_nop (a poll): started k inferences below the
-    # multiple, the crossing falls on a call for some k and on a retry for others, and the poll after it serves the signal either way
+    # t16_retry is 1 call of itself, 3 calls of t16_nf and 2 retries of its disjunction (6 inferences), each retry followed by a call of
+    # t16_nf (a poll): started k inferences below the multiple, the crossing falls on a call for k = 1, 2, 4, 6 and on a retry for
+    # k = 3, 5, and the poll after it serves the signal either way
     for k in 1:6
         name = "b16_k$k"
         ok, _ = _call(
@@ -357,7 +356,7 @@ end
         @test !_run_lost(gd, ld, -1)                        # t16_retry fails after its alternatives
         ok, _ = _call(ld, LK.pl_thread_peek_message2_va, _rs("main"), _rs(name))
         @test ok                                            # the goal ran: the safepoint put the lost bit back
-        @test LK.PL_handle_signals(ld) == 1 && !LK.is_signalled(ld)
+        @test LK.PL_handle_signals(ld) == 0 && !LK.is_signalled(ld)     # served inside the loop: nothing is left
     end
 end
 
