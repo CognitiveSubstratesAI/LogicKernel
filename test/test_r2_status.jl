@@ -609,9 +609,12 @@ end
     # pl-file.jl registered them as the Edinburgh put_code/1,2 aliases (CLAFILE alone measured 144 -> 142 on its base). CI measures the stacked count.
     # THR stack (THR-A6, 2026-12-10): 116 -> 112, DERIVED 116 - 4 and MEASURED 112 with the generator's own r2_collect in the warm daemon (839 rows, 112 owned, 38 NO OWNER):
     # the four owner lines pred:message_queue_create/1, message_queue_destroy/1, thread_get_message/2 and thread_send_message/2 (owner TH1) went when THR-T6 registered them.
+    # AR1R2-J1 (wip/ar1-rem2 at d2b073f2, 2026-12-16): 112 -> 111. MEASURED with the generator's own r2_collect (tools/r2_status.jl, one plain Julia
+    # process, no kernel loaded; the daemon of the lane was not running): 840 rows, 111 owned, 40 NO OWNER, 0 owner violations. CI run 49901055187 failed
+    # `>= 112` on this tree: the stack closes one owned row more than the THR-A6 count. The floor sits AT the measured count.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 112
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 111
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin

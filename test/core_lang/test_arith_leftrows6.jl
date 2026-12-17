@@ -45,23 +45,26 @@ _l6num(q::Rational{BigInt}) = (n=LK.number(); n.type=LK.V_MPQ; n.mpq=q; n)
     end
 
     @testset "copysign/2 = swipl 10.1.20" begin
+        gd = LK.PL_global_data{_L6T}()
+        ld = LK.PL_local_data{_L6T}(gd)      # ar_copysign takes the local data (ar_u_minus, pl-arith.c)
         r = LK.number()
         # copysign(2.0,-0.0) = -2.0   copysign(2.0,0.0) = 2.0   copysign(-2.0,0.0) = 2.0
-        @test LK.ar_copysign(_l6num(2.0), _l6num(-0.0), r) && r.type === LK.V_FLOAT &&
+        @test LK.ar_copysign(ld, _l6num(2.0), _l6num(-0.0), r) && r.type === LK.V_FLOAT &&
             r.f === -2.0
-        @test LK.ar_copysign(_l6num(2.0), _l6num(0.0), r) && r.f === 2.0
-        @test LK.ar_copysign(_l6num(-2.0), _l6num(0.0), r) && r.f === 2.0
+        @test LK.ar_copysign(ld, _l6num(2.0), _l6num(0.0), r) && r.f === 2.0
+        @test LK.ar_copysign(ld, _l6num(-2.0), _l6num(0.0), r) && r.f === 2.0
         # copysign(1,-0.0) = -1   copysign(5,3) = 5   copysign(-5,3) = 5   copysign(7,-2) = -7
-        @test LK.ar_copysign(_l6num(1), _l6num(-0.0), r) && r.type === LK.V_INTEGER &&
+        @test LK.ar_copysign(ld, _l6num(1), _l6num(-0.0), r) && r.type === LK.V_INTEGER &&
             r.i == -1
-        @test LK.ar_copysign(_l6num(5), _l6num(3), r) && r.i == 5
-        @test LK.ar_copysign(_l6num(-5), _l6num(3), r) && r.i == 5
-        @test LK.ar_copysign(_l6num(7), _l6num(-2), r) && r.i == -7
+        @test LK.ar_copysign(ld, _l6num(5), _l6num(3), r) && r.i == 5
+        @test LK.ar_copysign(ld, _l6num(-5), _l6num(3), r) && r.i == 5
+        @test LK.ar_copysign(ld, _l6num(7), _l6num(-2), r) && r.i == -7
         # copysign(2.0,-3) = -2.0
-        @test LK.ar_copysign(_l6num(2.0), _l6num(-3), r) && r.type === LK.V_FLOAT &&
+        @test LK.ar_copysign(ld, _l6num(2.0), _l6num(-3), r) && r.type === LK.V_FLOAT &&
             r.f === -2.0
         # copysign(nan,-1.0) = 1.5NaN (the constant NaN, sign bit clear)
-        @test LK.ar_copysign(_l6num(NaN), _l6num(-1.0), r) && isnan(r.f) && !signbit(r.f)
+        @test LK.ar_copysign(ld, _l6num(NaN), _l6num(-1.0), r) && isnan(r.f) &&
+            !signbit(r.f)
         @test LK.is_min_zero(_l6num(-0.0)) && !LK.is_min_zero(_l6num(0.0))
     end
 
