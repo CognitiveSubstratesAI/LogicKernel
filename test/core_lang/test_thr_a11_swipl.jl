@@ -175,7 +175,7 @@ end
     rc, nx, g, n = sd("1000000000000000000000x"; grouped=true)
     @test g
     # a non-ASCII zero (ARABIC-INDIC DIGITS: zero is U+0660; each digit two bytes)
-    rc, nx, g, n = sd("٣" ^ 20 * "x"; zero_code=0x660)
+    rc, nx, g, n = sd("٣" ^ 20 * "x"; zero_code=Int(0x660))      # `zero` is upstream's `int`: an Int, not the UInt16 literal
     @test rc == LK.NUM_OK && nx == 41 && n.mpz == parse(BigInt, "3" ^ 20)
 end
 
