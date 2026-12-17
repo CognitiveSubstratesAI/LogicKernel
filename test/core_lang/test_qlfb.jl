@@ -1128,6 +1128,19 @@ _q5_int(n) = vcat(_qx_code(LK.XR_INT), _q5_i64(n))
 _q5_func(name, ar) = vcat(_qx_code(LK.XR_FUNCTOR), _qx_atom(name), _q5_i64(ar))
 "A compound term of the state file: `t`, the functor entry, the arguments."
 _q5_cmp(name, args...) = vcat(_qx_code('t'), _q5_func(name, length(args)), args...)
+"""An XR_FUNCTOR entry dict/N: its name is the reserved symbol `dict` (an XR_BLOB of the type `reserved_symbol`, as pl-qlf.c saves `ATOM_dict`;
+a TEXT atom `dict` is another atom, and `resort_dicts_in_term` and the CA1_FUNC operand look for `ATOM_dict`)."""
+_q5_dictfunc(ar) =
+    vcat(
+        _qx_code(LK.XR_FUNCTOR),
+        _qx_code(LK.XR_BLOB),
+        _qx_code(LK.XR_BLOB_TYPE),
+        _qx_bytes(w -> LK.qlfPutString("reserved_symbol", LK.STR_NOLEN, w)),
+        _qx_bytes(w -> LK.qlfPutString("dict", LK.STR_NOLEN, w)),
+        _q5_i64(ar)
+    )
+"A dict term of the state file: `t`, the functor dict/N, the arguments."
+_q5_dict(args...) = vcat(_qx_code('t'), _q5_dictfunc(length(args)), args...)
 "A variable of the term: `v` and its number."
 _q5_var(i) = vcat(_qx_code('v'), _q5_i32(i))
 "The term record of a directive or a clause: the variable count, then the term."
@@ -1208,15 +1221,11 @@ end
     # a dict saved with its keys in the other order is resorted: both streams give the same words (dict/5: tag, value, key, value, key)
     da = _q5_term(
         0,
-        _q5_cmp(
-            "dict", _qx_atom("tg"), _q5_int(1), _qx_atom("ka"), _q5_int(2), _qx_atom("kb")
-        )
+        _q5_dict(_qx_atom("tg"), _q5_int(1), _qx_atom("ka"), _q5_int(2), _qx_atom("kb"))
     )
     db_ = _q5_term(
         0,
-        _q5_cmp(
-            "dict", _qx_atom("tg"), _q5_int(2), _qx_atom("kb"), _q5_int(1), _qx_atom("ka")
-        )
+        _q5_dict(_qx_atom("tg"), _q5_int(2), _qx_atom("kb"), _q5_int(1), _qx_atom("ka"))
     )
     ta, tb = LK.PL_new_term_ref(ld), LK.PL_new_term_ref(ld)
     @test LK.loadQlfTerm(ld, _qx_state(da), ta) && LK.loadQlfTerm(ld, _qx_state(db_), tb)
@@ -1937,8 +1946,8 @@ end
     @test isempty(b.literals) && LK.functor_literal(b.codes[2]) == 0 &&
         LK.functor_arity(b.codes[2]) == 3
     # a dict functor is refused while the clause is kept (resortDictsInClause has no code yet), read as any other when it is skipped
-    @test_throws LK.NotPortedError{_R} _q6_run(:H_FUNCTOR, _q5_func("dict", 3); db=db)
-    r, b, = _q6_run(:H_FUNCTOR, _q5_func("dict", 3); db=db, skip=true)
+    @test_throws LK.NotPortedError{_R} _q6_run(:H_FUNCTOR, _q5_dictfunc(3); db=db)
+    r, b, = _q6_run(:H_FUNCTOR, _q5_dictfunc(3); db=db, skip=true)
     @test LK.functor_arity(b.codes[2]) == 3
     # an arithmetic function: the index in ar_funcdefs (0-based); A_FUNC has the arity as its second operand
     r, b, = _q6_run(:A_FUNC2, _q5_func("+", 2); db=db)
@@ -2221,7 +2230,7 @@ end
     bytes = rec(
         "qlph",
         0,
-        cls(1, nul, nul, 0, 0, 0, ins(:H_FUNCTOR), _q5_func("dict", 3), ins(:I_EXITFACT))
+        cls(1, nul, nul, 0, 0, 0, ins(:H_FUNCTOR), _q5_dictfunc(3), ins(:I_EXITFACT))
     )
     @test_throws LK.NotPortedError{_R} LK.loadPredicate(ld, _qx_state(bytes), false)
     @test LK.loadPredicate(ld, _qx_state(bytes), true)
