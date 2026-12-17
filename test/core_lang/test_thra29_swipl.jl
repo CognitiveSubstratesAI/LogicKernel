@@ -325,7 +325,11 @@ end
         ok, _ = _call(ld, _ASSERTZ, _pcl(5))
         @test ok
         g5 = dp.last_modified
+        # retract/1 reads and writes the generation of its own call frame (`ld.environment_frame`, which the VM sets before a foreign
+        # call, pl-proc.c:3179-3180); this test calls it without a VM, so frame 1 of the engine's frame vector stands for that frame
+        ld.environment_frame = 1
         r = _try(() -> _call(ld, _RETRACT, _pcl(5)))
+        ld.environment_frame = 0
         @test r isa Tuple
         if r isa Tuple
             @test r[1] && dp.last_modified > g5 &&
