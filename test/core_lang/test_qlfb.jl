@@ -1242,10 +1242,12 @@ end
         (0x10, LK.P_DYNAMIC | LK.P_TRANSACT), (0x20, LK.P_NON_TERMINAL)]
     for (i, (bit, expect)) in enumerate(cases)
         def = defn("pf$i")
+        others = def.flags & ~mask                          # P_AUTOLOAD, and TRACE_ME that a new procedure of a user module gets (resetProcedure)
+        @test (others & LK.P_AUTOLOAD) != 0
         st = _qx_state(vcat(_q5_u32(bit), _qx_code(0x55)))
         LK.loadPredicateFlags(ld, st, def, false)
         @test (def.flags & mask) == expect
-        @test (def.flags & ~mask) == LK.P_AUTOLOAD          # the flags are OR-ed in (`set(def, lflags)`), the others stay
+        @test (def.flags & ~mask) == others                 # the flags are OR-ed in (`set(def, lflags)`), the others stay
         @test LK.Sgetc(st.wicFd) == 0x55
     end
     def = defn("pfall")
