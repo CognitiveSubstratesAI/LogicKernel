@@ -20,7 +20,7 @@
 #      before it answers the same). The struct is parametrised by the handle type `H` and the source `S` of src/minizip/ioapi.jl (its DIVERGES 1).
 #      `ZFilefunc64_32` is the 64-bit table only (ioapi.jl DIVERGES 1); a NULL table (`pzlib_filefunc_def == NULL`, the stdio default) has no code yet (by design)
 #      (ioapi.jl DIVERGES 5): `zipOpen2_64` requires its table.
-#  15. THE NAME `Z_BUFSIZE` is taken by src/pl-zlib.jl (`SIO_BUFSIZE`, zlib4pl's buffer), so zip.c's `Z_BUFSIZE` (64*1024) is `ZIP_BUFSIZE` here.
+#  15. THE NAME `Z_BUFSIZE` is taken by src/zlib4pl.jl (`SIO_BUFSIZE`, zlib4pl's buffer), so zip.c's `Z_BUFSIZE` (64*1024) is `ZIP_BUFSIZE` here.
 #  16. APPEND MODE. `zipOpen3` is ported for `append` `APPEND_STATUS_CREATE` and `APPEND_STATUS_CREATEAFTER` only (the seek to the end is two lines). pl-zip.c
 #      passes `false` (0) at 620 and 1366, so `APPEND_STATUS_ADDINZIP` (the `LoadCentralDirectoryRecord` call) is not reached: it answers `err = ZIP_INTERNALERROR`
 #      (the C's failing return: the stream stays open, as the C's `free(zi); return NULL` leaves it), and `globalcomment` is the C's `ziinit.globalcomment`,
@@ -35,16 +35,16 @@
 #      its length, ZIP1-2's DIVERGES 8); the sizes (`size_t`, `uLong`) are `UInt`; a size above the vector's length is a BoundsError (undefined in the C). `char *central_header`
 #      is a `Vector{UInt8}` of `size_centralheader + size_centralExtraFree` zeros (`ALLOC` is uninitialised), `buffered_data[Z_BUFSIZE]` a vector of `ZIP_BUFSIZE`
 #      bytes; the C's pointer-plus-offset arguments (`central_header+4`) are the vector and a 0-based offset (`zip64local_putValue_inmemory(dest, offset, x, nbByte)`).
-#  19. THE `z_stream`. The C embeds it in `curfile64_info`; here `ci.stream` is `z_stream_alloc`'s record (src/pl-zlib.jl), made by `zipOpen3`, reused by every
+#  19. THE `z_stream`. The C embeds it in `curfile64_info`; here `ci.stream` is `z_stream_alloc`'s record (src/zlib4pl.jl), made by `zipOpen3`, reused by every
 #      file, released by ZIP1-4b's `zipClose`. `next_out` holds the address of `ci.buffered_data` (a Julia vector's data does not move while the object lives;
-#      callers of ZIP1-4b's writers `GC.@preserve` the archive); `total_in`, `total_out` and `data_type` have no setter in pl-zlib.jl and are stored by their
+#      callers of ZIP1-4b's writers `GC.@preserve` the archive); `total_in`, `total_out` and `data_type` have no setter in zlib4pl.jl and are stored by their
 #      offsets. `Z_BINARY` is 0, `deflateInit2` is `zlib_deflate_init2!`.
 #  20. C integer conversions: `(uLong)` of an `int` is the sign-extending `% UInt` (zip64local_TmzDateToDosDate's `tm_year`); `uLong`/`ZPOS64_T`/`uInt` arithmetic wraps
 #      as the C's (`UInt`, `UInt64`, `Cuint`); the `short HeaderID` and `DataSize` of Write_LocalFileHeader are `Int16`, converted `% UInt64`.
 #  21. THE `zip64local_putValue` OUT OF RANGE rule ("data overflow - hack for ZIP64") is kept: a value that does not fit `nbByte` bytes is all `0xff` bytes.
 #      `x` is a `UInt64`; callers write the C's `(uLong)` casts as `UInt64(...)`.
 #  22. ZIP1-4b. `zipWriteInFileInZip(zi, buf, len)`: `buf` is a `Vector{UInt8}` and `len` a `UInt`; `len` beyond `length(buf)` is a BoundsError (the C reads past the
-#      buffer); `(uInt)len` is `% Cuint`; the stream's `next_in`/`avail_in`/`next_out`/`avail_out` go through the pl-zlib.jl accessors, `total_in`/`total_out` by their
+#      buffer); `(uInt)len` is `% Cuint`; the stream's `next_in`/`avail_in`/`next_out`/`avail_out` go through the zlib4pl.jl accessors, `total_in`/`total_out` by their
 #      offsets (19); the `Z_BZIP2ED` branches are left out by design (17). `zipCloseFileInZipRaw64`: `crypt_header_size` is 0 (17); `free(central_header)`, `free_datablock`
 #      (`free_linkedlist` only empties the list), `free(zi->globalcomment)` and `free(zi)` are the GC's; `zipClose` frees the shared z_stream with `z_stream_free` (19:
 #      the entry's close has run `deflateEnd`). `zipCloseFileInZipRaw`'s `uLong` arguments are `UInt`.
@@ -154,7 +154,8 @@ end
 
 # ── the block list of the central directory under construction: zip.c 198-283 ────────────────────────────────────────────
 
-# PORT: zip.c allocate_new_datablock (198-209)
+# PORT: zip.c allocate_new_datablock
+# zip.c (198-209)
 # DIVERGES: 16 (no NULL return); `unused` is 0 (the C's is uninitialised), the data block is zeros.
 function allocate_new_datablock()::linkedlist_datablock_internal
     return linkedlist_datablock_internal(
@@ -162,14 +163,16 @@ function allocate_new_datablock()::linkedlist_datablock_internal
     )
 end
 
-# PORT: zip.c init_linkedlist (220-222)
+# PORT: zip.c init_linkedlist
+# zip.c (220-222)
 function init_linkedlist(ll::linkedlist_data)::Nothing
     ll.first_block = nothing
     ll.last_block = nothing
     return nothing
 end
 
-# PORT: zip.c add_data_in_datablock (230-278)
+# PORT: zip.c add_data_in_datablock
+# zip.c (230-278)
 # DIVERGES: 18 (`buf` is a vector, its first `len` bytes are copied); 16 (`ll == NULL` and the NULL block checks are not modelled).
 add_data_in_datablock(::Nothing, ::Vector{UInt8}, ::UInt)::Cint = ZIP_INTERNALERROR
 function add_data_in_datablock(ll::linkedlist_data, buf::Vector{UInt8}, len::UInt)::Cint
@@ -209,7 +212,8 @@ end
 
 # ── little-endian writers and the DOS date: zip.c 290-341 ────────────────────────────────────────────────────────────────
 
-# PORT: zip.c zip64local_putValue (290-310): inputs a long in LSB order to the given file; nbByte == 1, 2, 4 or 8
+# PORT: zip.c zip64local_putValue
+# zip.c (290-310): inputs a long in LSB order to the given file; nbByte == 1, 2, 4 or 8
 # DIVERGES: 18 (the 8-byte buffer is a vector), 21.
 function zip64local_putValue(
     pzlib_filefunc_def::ZFilefunc64_32{H}, filestream::H, x::UInt64, nbByte::Int
@@ -233,7 +237,8 @@ function zip64local_putValue(
     end
 end
 
-# PORT: zip.c zip64local_putValue_inmemory (312-327)
+# PORT: zip.c zip64local_putValue_inmemory
+# zip.c (312-327)
 # DIVERGES: 18 (`dest` is the vector, `offset` the C's `+N`, 0-based), 21.
 function zip64local_putValue_inmemory(
     dest::Vector{UInt8}, offset::Int, x::UInt64, nbByte::Int
@@ -252,7 +257,8 @@ function zip64local_putValue_inmemory(
     return nothing
 end
 
-# PORT: zip.c zip64local_TmzDateToDosDate (332-341)
+# PORT: zip.c zip64local_TmzDateToDosDate
+# zip.c (332-341)
 # DIVERGES: 20.
 function zip64local_TmzDateToDosDate(ptm::tm_zip)::UInt
     year = ptm.tm_year % UInt
@@ -276,7 +282,8 @@ end
 
 # ── opening: zip.c 829-921 ───────────────────────────────────────────────────────────────────────────────────────────────
 
-# PORT: zip.c zipOpen3 (829-897): `append` is APPEND_STATUS_CREATE for a new archive (pl-zip.c passes false)
+# PORT: zip.c zipOpen3
+# zip.c (829-897): `append` is APPEND_STATUS_CREATE for a new archive (pl-zip.c passes false)
 # DIVERGES: 14, 16.
 function zipOpen3(
     pathname, append::Cint, globalcomment, pzlib_filefunc64_32_def::ZFilefunc64_32{H, S}
@@ -332,7 +339,8 @@ function zipOpen3(
     end
 end
 
-# PORT: zip.c zipOpen2_64 (910-921): open a new zip file with the caller's low level API
+# PORT: zip.c zipOpen2_64
+# zip.c (910-921): open a new zip file with the caller's low level API
 # DIVERGES: 14, 16.
 function zipOpen2_64(
     pathname, append::Cint, globalcomment, pzlib_filefunc_def::S
@@ -343,7 +351,8 @@ end
 
 # ── the local file header: zip.c 933-1019 ────────────────────────────────────────────────────────────────────────────────
 
-# PORT: zip.c Write_LocalFileHeader (933-1019): write the local header (the crc and the sizes are placeholders, patched at the close)
+# PORT: zip.c Write_LocalFileHeader
+# zip.c (933-1019): write the local header (the crc and the sizes are placeholders, patched at the close)
 # DIVERGES: 18, 20. `err` is overwritten by each put exactly as the C's (only the last of the four zip64 puts counts).
 function Write_LocalFileHeader(
     zi::zip64_internal, filename::Vector{UInt8}, size_extrafield_local::UInt,
@@ -452,7 +461,8 @@ function zipCloseFileInZip end
 
 # NOTE (zip.c 1022-1028). When writing RAW the ZIP64 extended information in extrafield_local and extrafield_global needs to be stripped before calling
 # this function (zipRemoveExtraInfoBlock, no code yet (by design): pl-zip.c passes raw = 0).
-# PORT: zip.c zipOpenNewFileInZip4_64 (1029-1247): start a new entry: the local header is written, the deflater initialised
+# PORT: zip.c zipOpenNewFileInZip4_64
+# zip.c (1029-1247): start a new entry: the local header is written, the deflater initialised
 # DIVERGES: 14, 17, 18, 19, 20.
 zipOpenNewFileInZip4_64(
     ::Nothing, ::Union{Nothing, Vector{UInt8}}, ::Union{Nothing, zip_fileinfo},
@@ -640,7 +650,8 @@ end
 
 # ── flushing the output buffer: zip.c 1340-1376 ──────────────────────────────────────────────────────────────────────────
 
-# PORT: zip.c zip64FlushWriteBuffer (1340-1376): write `buffered_data[0:pos_in_buffered_data)` and book the totals
+# PORT: zip.c zip64FlushWriteBuffer
+# zip.c (1340-1376): write `buffered_data[0:pos_in_buffered_data)` and book the totals
 # DIVERGES: 17 (no `encrypt` branch, no bzip2 totals), 19.
 function zip64FlushWriteBuffer(zi::zip64_internal)::Cint
     err = ZIP_OK
@@ -664,7 +675,8 @@ end
 
 # ── writing the data of an entry: zip.c 1378-1477 ────────────────────────────────────────────────────────────────────────
 
-# PORT: zip.c zipWriteInFileInZip (1378-1477): crc the `len` bytes of `buf`, deflate them (or copy them, stored/raw) into `buffered_data`, flushing when full
+# PORT: zip.c zipWriteInFileInZip
+# zip.c (1378-1477): crc the `len` bytes of `buf`, deflate them (or copy them, stored/raw) into `buffered_data`, flushing when full
 # DIVERGES: 22.
 zipWriteInFileInZip(::Nothing, ::Vector{UInt8}, ::UInt)::Cint = ZIP_PARAMERROR  # file == NULL
 function zipWriteInFileInZip(zi::zip64_internal, buf::Vector{UInt8}, len::UInt)::Cint
@@ -740,7 +752,8 @@ end
 
 # ── closing an entry: zip.c 1479-1720 ────────────────────────────────────────────────────────────────────────────────────
 
-# PORT: zip.c zipCloseFileInZipRaw64 (1483-1716): finish the entry, patch the local header, queue the central header
+# PORT: zip.c zipCloseFileInZipRaw64
+# zip.c (1483-1716): finish the entry, patch the local header, queue the central header
 # DIVERGES: 17 (no `crypt_header_size`, no `Z_BZIP2ED` branch), 22. `err` of the zip64 local-header patch is overwritten by `ZIP_BADZIPFILE` as the C's.
 zipCloseFileInZipRaw64(::Nothing, ::UInt64, ::UInt)::Cint = ZIP_PARAMERROR   # file == NULL
 function zipCloseFileInZipRaw64(
@@ -954,25 +967,29 @@ function zipCloseFileInZipRaw64(
     return err
 end
 
-# PORT: zip.c zipCloseFileInZipRaw (1479-1481)
+# PORT: zip.c zipCloseFileInZipRaw
+# zip.c (1479-1481)
 zipCloseFileInZipRaw(
     file::Union{Nothing, zip64_internal}, uncompressed_size::UInt, crc32::UInt
 )::Cint = zipCloseFileInZipRaw64(file, UInt64(uncompressed_size), crc32)
 
-# PORT: zip.c zipCloseFileInZip (1718-1720)
+# PORT: zip.c zipCloseFileInZip
+# zip.c (1718-1720)
 zipCloseFileInZip(file::Union{Nothing, zip64_internal})::Cint =
     zipCloseFileInZipRaw(file, UInt(0), UInt(0))
 
 # ── closing the archive: zip.c 1722-1912 ─────────────────────────────────────────────────────────────────────────────────
 
-# PORT: zip.c free_linkedlist (224-227): the blocks themselves are the GC's (DIVERGES: 22, `free_datablock` has no code yet (by design))
+# PORT: zip.c free_linkedlist
+# zip.c (224-227): the blocks themselves are the GC's (DIVERGES: 22, `free_datablock` has no code yet (by design))
 function free_linkedlist(ll::linkedlist_data)::Nothing
     ll.first_block = nothing
     ll.last_block = nothing
     return nothing
 end
 
-# PORT: zip.c Write_Zip64EndOfCentralDirectoryLocator (1722-1741)
+# PORT: zip.c Write_Zip64EndOfCentralDirectoryLocator
+# zip.c (1722-1741)
 function Write_Zip64EndOfCentralDirectoryLocator(
     zi::zip64_internal, zip64eocd_pos_inzip::UInt64
 )::Cint
@@ -1001,7 +1018,8 @@ function Write_Zip64EndOfCentralDirectoryLocator(
     return err
 end
 
-# PORT: zip.c Write_Zip64EndOfCentralDirectoryRecord (1743-1780)
+# PORT: zip.c Write_Zip64EndOfCentralDirectoryRecord
+# zip.c (1743-1780)
 function Write_Zip64EndOfCentralDirectoryRecord(
     zi::zip64_internal, size_centraldir::UInt, centraldir_pos_inzip::UInt64
 )::Cint
@@ -1050,7 +1068,8 @@ function Write_Zip64EndOfCentralDirectoryRecord(
     return err
 end
 
-# PORT: zip.c Write_EndOfCentralDirectoryRecord (1782-1827)
+# PORT: zip.c Write_EndOfCentralDirectoryRecord
+# zip.c (1782-1827)
 function Write_EndOfCentralDirectoryRecord(
     zi::zip64_internal, size_centraldir::UInt, centraldir_pos_inzip::UInt64
 )::Cint
@@ -1106,7 +1125,8 @@ function Write_EndOfCentralDirectoryRecord(
     return err
 end
 
-# PORT: zip.c Write_GlobalComment (1829-1844)
+# PORT: zip.c Write_GlobalComment
+# zip.c (1829-1844)
 # DIVERGES: 18.
 function Write_GlobalComment(
     zi::zip64_internal, global_comment::Union{Nothing, Vector{UInt8}}
@@ -1130,7 +1150,8 @@ function Write_GlobalComment(
     return err
 end
 
-# PORT: zip.c zipClose (1846-1912): close an entry still open, write the central directory and the end records, close the stream
+# PORT: zip.c zipClose
+# zip.c (1846-1912): close an entry still open, write the central directory and the end records, close the stream
 # DIVERGES: 18, 19 (the shared z_stream is freed here), 22. The results of the zip64 end record and locator writers are ignored, as the C's.
 zipClose(::Nothing, ::Union{Nothing, Vector{UInt8}})::Cint = ZIP_PARAMERROR   # file == NULL
 function zipClose(

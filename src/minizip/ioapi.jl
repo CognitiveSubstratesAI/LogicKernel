@@ -6,7 +6,7 @@
 # allow-new-artifact: a hand port of the reached subset of the pin's minizip (D-1006 (5): inside the D-1002 (5) fence), ZIP1-1
 #
 # ZIP1-1 (evidence/R2/zip1_plan.md): THE IO LAYER OF MINIZIP. minizip is nowhere as a JLL (plan section 0), so the 16 functions pl-zip.c calls
-# are ported by hand over src/pl-zlib.jl (this file, src/minizip/unzip.jl, src/minizip/zip.jl). The C reads and writes the archive through a table
+# are ported by hand over src/zlib4pl.jl (this file, src/minizip/unzip.jl, src/minizip/zip.jl). The C reads and writes the archive through a table
 # of function pointers (`zlib_filefunc64_def`, ioapi.h) that pl-zip.c fills three ways: a file (`zfile_functions`), a Prolog stream
 # (`zstream_functions`) and a memory region (`zmem_functions`) - pl-zip.c 235-442 at the pin. This file holds the table's Julia form, the three
 # sources and the three `call_z*` functions of ioapi.c 43-76. Of ioapi.c the default stdio file functions (`fopen_file_func` and the
@@ -49,7 +49,7 @@ const ZLIB_FILEFUNC_MODE_CREATE = 8
 const ZLIB_FILEFUNC_MODE_READWRITEFILTER = 3      # ioapi.h:61
 const ZLIB_FILEFUNC_MODE_EXISTING = 4             # ioapi.h:63
 
-# DIVERGES: 2. The address the memory region of `ZMemStream` pretends to start at.
+# DIVERGES (2) The address the memory region of `ZMemStream` pretends to start at.
 const ZMEM_BASE = UInt64(0x0000_1000_0000_0000)
 
 # pl-zip.c 331 `mem_stream`: the region `[start, stop)` and the file pointer `here`, all addresses (DIVERGES: 2).
@@ -92,7 +92,7 @@ ZFilefunc64_32(src::S) where {H, S <: ZipSource{H}} = ZFilefunc64_32{H, S}(src)
 # ── the file source: pl-zip.c 233-296 ────────────────────────────────────────────────────────────────────────────────────
 
 # pl-zip.c zopen64_file (its # PORT marker is on pl-zip.jl's zopen64_file, the tree's copy) (234-254)
-# DIVERGES: 4.
+# DIVERGES (4)
 function zio_open(::ZFileSource, filename::String, mode::Int)::Union{Nothing, IOSTREAM}
     modes = ""
     if (mode & ZLIB_FILEFUNC_MODE_CREATE) != 0                          # pl-zip.c:239
@@ -249,17 +249,20 @@ ZERROR64(ff::ZFilefunc64_32{H}, filestream::H) where {H} =
 ZCLONE64(ff::ZFilefunc64_32{H}, filestream::H) where {H} =
     zio_clone(ff.zfile_func64, filestream)
 
-# PORT: ioapi.c call_zopen64 (43-50)
+# PORT: ioapi.c call_zopen64
+# ioapi.c (43-50)
 # DIVERGES: 1. The `zopen32_file` branch (a NULL 64-bit open) is not reachable.
 call_zopen64(ff::ZFilefunc64_32, filename, mode::Int) =
     zio_open(ff.zfile_func64, filename, mode)
 
-# PORT: ioapi.c call_zseek64 (52-63)
+# PORT: ioapi.c call_zseek64
+# ioapi.c (52-63)
 # DIVERGES: 1. The `zseek32_file` branch (a NULL 64-bit seek) is not reachable.
 call_zseek64(ff::ZFilefunc64_32{H}, filestream::H, offset::UInt64, origin::Int) where {H} =
     zio_seek(ff.zfile_func64, filestream, offset, origin)
 
-# PORT: ioapi.c call_ztell64 (65-76)
+# PORT: ioapi.c call_ztell64
+# ioapi.c (65-76)
 # DIVERGES: 1. The `ztell32_file` branch is not reachable.
 call_ztell64(ff::ZFilefunc64_32{H}, filestream::H) where {H} =
     zio_tell(ff.zfile_func64, filestream)

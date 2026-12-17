@@ -1,5 +1,5 @@
 # CLASS: test
-# ORIGINAL: ZLIB1 piece Z1's gate - the typed ccall wrappers of libz (Zlib_jll, D-1002) and the z_stream/gz_header records that src/pl-zlib.jl binds for
+# ORIGINAL: ZLIB1 piece Z1's gate - the typed ccall wrappers of libz (Zlib_jll, D-1002) and the z_stream/gz_header records that src/zlib4pl.jl binds for
 # packages/zlib/zlib4pl.c (packages-zlib 9f4be6fe; the C line numbers are in the wrappers' comments). Every expectation is derived, none invented: from the
 # C (which calls it makes, which values it tests: Z_OK, Z_STREAM_END, Z_BUF_ERROR..., `zhead.done`), from the answers the library itself gives (an error code
 # is what the library returns for the input that provokes it: a garbage header, a truncated stream, an uninitialised stream, a dictionary stream, a wrong
