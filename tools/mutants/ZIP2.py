@@ -121,9 +121,9 @@ MUTANTS = [
          old="    PL_register_blob_type(atoms, zipper_blob)\n    return nothing",
          new="    return nothing"),
     dict(id="ZIP2-36 setupProlog does not call initZip! (KILL the booted-database row and the rank chain of test_clause_ref_swipl.jl)", file=S, targets=T,
-         old="    initZip!(atoms)                            # initZip (setup:150): the zipper blob type (ZIP2)\n",
+         old="    initZip!(atoms)                            # initZip (setup:150): the zipper blob type (MUTEX4); makes the atom `zipper`, as PL_new_atom does\n    setAtomSymbol!(\n        syms,\n        indexAtom(_blob_registration(atoms, zipper_blob).atom_name),\n        mk_sym(T, :zipper)\n    )   # the symbol of the atom initZip made (as the built-ins')\n",
          new=""),
     dict(id="ZIP2-37 setupProlog calls initZip! after initUndo!: the undo type ranks above the zipper (KILL the rank chain of test_clause_ref_swipl.jl)", file=S, targets=T,
-         old="    initZip!(atoms)                            # initZip (setup:150): the zipper blob type (ZIP2)\n    initUndo!(atoms)                           # initUndo (setup:151): the undo blob type (TX1e)\n",
-         new="    initUndo!(atoms)                           # initUndo (setup:151): the undo blob type (TX1e)\n    initZip!(atoms)                            # initZip (setup:150): the zipper blob type (ZIP2)\n"),
+         old="    initZip!(atoms)                            # initZip (setup:150): the zipper blob type (MUTEX4); makes the atom `zipper`, as PL_new_atom does\n    setAtomSymbol!(\n        syms,\n        indexAtom(_blob_registration(atoms, zipper_blob).atom_name),\n        mk_sym(T, :zipper)\n    )   # the symbol of the atom initZip made (as the built-ins')\n    initUndo!(atoms)                           # initUndo (setup:151): the undo blob type (TX1e)\n",
+         new="    initUndo!(atoms)                           # initUndo (setup:151): the undo blob type (TX1e)\n    initZip!(atoms)                            # initZip (setup:150): the zipper blob type (MUTEX4); makes the atom `zipper`, as PL_new_atom does\n    setAtomSymbol!(\n        syms,\n        indexAtom(_blob_registration(atoms, zipper_blob).atom_name),\n        mk_sym(T, :zipper)\n    )   # the symbol of the atom initZip made (as the built-ins')\n"),
 ]

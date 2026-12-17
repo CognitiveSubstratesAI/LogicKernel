@@ -34,7 +34,7 @@ MF_STOP0 = "    stop = Ptr{UInt8}(C_NULL)                           # `memset(mf
 MF_OPEN = "    fd = api.open(name)\n"
 
 # the sites (unmap_file)
-UM_IF = "    mf.start != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, mf.stop - mf.start)\n"
+UM_IF = "    mf.start != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, Int(mf.stop - mf.start))\n"
 
 # the sites (libc's calls and constants)
 C_MAPFAILED = "const MAP_FAILED = Ptr{UInt8}(typemax(UInt))\n"
@@ -84,13 +84,13 @@ MUTANTS = [
                  "`start != MAP_FAILED`; `start` leaves MAP_FAILED only inside the `size >= 0` branch, which assigns `stop` first"),
     # unmap_file
     m("ZIP1MAP-unmap-test-inverted (KILL unmap_file: the call with a start; no call without)",
-      UM_IF, "    mf.start == Ptr{UInt8}(C_NULL) && api.munmap(mf.start, mf.stop - mf.start)\n"),
+      UM_IF, "    mf.start == Ptr{UInt8}(C_NULL) && api.munmap(mf.start, Int(mf.stop - mf.start))\n"),
     m("ZIP1MAP-unmap-tests-end-not-start (KILL unmap_file: a NULL start with an end is not unmapped, `if (mf->start)`)",
-      UM_IF, "    mf.stop != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, mf.stop - mf.start)\n"),
+      UM_IF, "    mf.stop != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, Int(mf.stop - mf.start))\n"),
     m("ZIP1MAP-unmap-or-not-and (KILL unmap_file: the call happens when start is set)",
-      UM_IF, "    mf.start != Ptr{UInt8}(C_NULL) || api.munmap(mf.start, mf.stop - mf.start)\n"),
+      UM_IF, "    mf.start != Ptr{UInt8}(C_NULL) || api.munmap(mf.start, Int(mf.stop - mf.start))\n"),
     m("ZIP1MAP-unmap-length-negated (KILL unmap_file: the length is end - start; map_file real files: the region is gone)",
-      UM_IF, "    mf.start != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, mf.start - mf.stop)\n"),
+      UM_IF, "    mf.start != Ptr{UInt8}(C_NULL) && api.munmap(mf.start, Int(mf.start - mf.stop))\n"),
     # libc's calls and the constants
     m("ZIP1MAP-MAP_FAILED-not-minus-one (KILL pins; map_file real failures: an empty file, a directory)",
       C_MAPFAILED, "const MAP_FAILED = Ptr{UInt8}(typemax(UInt) - 1)\n"),
@@ -225,6 +225,6 @@ MUTANTS = [
       "        return 0\n    end\n    return -1\nend\n",
       "        return 0\n    end\n    return 0\nend\n"),
     m("ZIP1MAP-ZE-record-scratch-not-empty (KILL ZipEntry: the record starts with an empty scratch vector)",
-      "ZipEntry(z::zipper) = ZipEntry(z, UInt8[])\n",
-      "ZipEntry(z::zipper) = ZipEntry(z, UInt8[0x00])\n"),
+      "ZipEntry(z::zipper{LD}) where {LD} = ZipEntry{LD}(z, UInt8[])\n",
+      "ZipEntry(z::zipper{LD}) where {LD} = ZipEntry{LD}(z, UInt8[0x00])\n"),
 ]
