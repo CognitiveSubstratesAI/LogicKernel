@@ -188,7 +188,11 @@ end
     pd.definition.local_ = LK.new_ldef_vector(_R)
     @test (pd.definition.flags & LK.P_THREAD_LOCAL) == 0
     @test LK.getLocalProcDefinition(gd, ld, pd.definition) === pd.definition
-    @test ld.thread_local_definitions === nothing
+    # the chain holds only the predicate whose instance was made above (pm: a cell per localised predicate, none for the flag-only `pr`
+    # that was never asked, none for the non-thread-local `pd`)
+    @test ld.thread_local_definitions !== nothing &&
+        ld.thread_local_definitions.definition === pm.definition &&
+        ld.thread_local_definitions.next === nothing
 end
 
 @testset "THR-T14 r04: two threads, each its own instance and clauses (pl-wam.c:1706, 1719)" begin
@@ -262,6 +266,11 @@ end
     # a thread-local predicate without a vector: []
     _tl_pred(db, ld, "t14h"; vec=false)
     @test lk_eq(_ldefs(ld, _rf("t14h", _vv())), _rnil())
+    # swipl's script emptied the main thread's instance (`retractall(p(_))`: `[w1-1,w4-3]`) BEFORE the joins, and answered `[]` after them;
+    # the main thread's two clauses are what the rows above left, so the kernel does the same step first (`destroyLocalDefinition`,
+    # the instance's clauses gone, as the retract leaves an instance without clauses, which `$local_definitions/2` omits)
+    LK.destroyLocalDefinition(gd, def, ld.thread_info.pl_tid)
+    @test lk_eq(_ldefs(ld, head), _pairs(("t14w1", 1), ("t14w4", 3)))
     for a in ("t14w1", "t14w2", "t14w3", "t14w4")
         @test _release(ld, a)
     end
@@ -373,7 +382,8 @@ end
     @test LK.cleanupLocalDefinitions(gd, ld) === nothing &&
         ld.thread_local_definitions === nothing   # and is skipped there, the vector being gone
     @test _ncl(d0) == 0 && _ncl(d1) == 0                                          # destroyLocalDefinition emptied both
-    @test LK.getLocalProcDefinition(gd, ld, def) === def                            # no vector left: the predicate's own definition
+    # no vector left: the predicate is destroyed, and `getLocalProcDefinition` is not asked of it (upstream's test is the flag alone, pl-wam.h; the
+    # thread-local flag stays, so the call would reach `localDefinition` with no vector, as a C dereference of NULL)
     @test lk_eq(_ldefs(ld, _rf("t14m", _vv())), _rnil())
     @test LK.destroyLocalDefinitions(gd, def) === nothing && def.local_ === nothing  # a second call: nothing to do
     # the thread that held an instance ends: its chain holds a cleared cell and is dropped
