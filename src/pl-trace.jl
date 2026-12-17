@@ -872,29 +872,30 @@ function enable_debug_on_interrupt(ld::PL_local_data, enable::Bool)::Bool
     return true
 end
 
-# Not in pl-trace.c: pl-incl.h's port masks (the `int port` of the tracer's functions).
+# Not in pl-trace.c: pl-incl.h's port masks (the `int port` of the tracer's functions). They are `Int` like the `WFG_*` flags below:
+# a bare hex literal of three digits is a UInt16, which the `::Int` parameters of portPrompt, clear_skip and put_frame_message refuse.
 "The empty port mask (pl-incl.h)."
-const NO_PORT = 0x000
+const NO_PORT = Int(0x000)
 "The call port (pl-incl.h)."
-const CALL_PORT = 0x001
+const CALL_PORT = Int(0x001)
 "The exit port (pl-incl.h)."
-const EXIT_PORT = 0x002
+const EXIT_PORT = Int(0x002)
 "The fail port (pl-incl.h)."
-const FAIL_PORT = 0x004
+const FAIL_PORT = Int(0x004)
 "The redo port (pl-incl.h)."
-const REDO_PORT = 0x008
+const REDO_PORT = Int(0x008)
 "The unify port (pl-incl.h)."
-const UNIFY_PORT = 0x010
+const UNIFY_PORT = Int(0x010)
 "The cut-call port (pl-incl.h)."
-const CUT_CALL_PORT = 0x040
+const CUT_CALL_PORT = Int(0x040)
 "The cut-exit port (pl-incl.h)."
-const CUT_EXIT_PORT = 0x080
+const CUT_EXIT_PORT = Int(0x080)
 "The exception port (pl-incl.h)."
-const EXCEPTION_PORT = 0x100
+const EXCEPTION_PORT = Int(0x100)
 "Both cut ports (pl-incl.h)."
 const CUT_PORT = CUT_CALL_PORT | CUT_EXIT_PORT
 "The mask of every port bit (pl-incl.h `PORT_MASK`)."
-const PORT_MASK = 0x1ff
+const PORT_MASK = Int(0x1ff)
 
 # PORT: pl-trace.c WFG_TRACING
 "`writeFrameGoal`'s flag: we are tracing (pl-trace.c:62)."

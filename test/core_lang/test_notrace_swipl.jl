@@ -392,7 +392,7 @@ end
 # (src/pl-trace.jl portPrompt)
 @testset "portPrompt: the prompt of each tracer port (pl-trace.c:429-442)" begin
     # hand-written: swipl prints these only from the tracer, which a non-interactive swipl does not enter; the strings are the C ones
-    _pp(p) = LK.portPrompt(Int(p))                 # the C parameter is an `int`; the port masks of pl-incl.h are UInt16 literals here
+    _pp(p) = LK.portPrompt(Int(p))                 # the C parameter is an `int`; the port masks are Int constants now, the wrap is kept
     @test _pp(LK.CALL_PORT) == " Call:  "
     @test _pp(LK.REDO_PORT) == " Redo:  "
     @test _pp(LK.FAIL_PORT) == " Fail:  "
