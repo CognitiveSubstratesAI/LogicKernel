@@ -842,6 +842,16 @@ end
 # and assert the STATE (`debugstatus_debugging`, the counts), not the result of the call.
 @testset "THR-A5 r19: debug mode true, the printMessage path (pl-thread.c:2852-2887)" begin
     gd, ld, main, i2, i3, i4 = _threads_db()
+    # `alloc_thread` makes a bare local data: no standard streams, where a thread of swipl has them from `copy_local_data`
+    # (`copyStandardStreams`, pl-file.c:371-392, without PL_THREAD_CUR_STREAMS: streams 0..SNO_USER_ERROR shared with the
+    # creator, then Scurin = Suser_input and Scurout = Suser_output). `printMessagev` reads `Suser_error` of the engine it
+    # runs in (pl-error.c printMessagev), which `$debug_thread_class` does for each running thread of the class. The port of
+    # `copyStandardStreams` is the file step's (src/pl-thread.jl, `copy_local_data!`): the row does what it would.
+    for s in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
+        i2.thread_data.IO_streams[s + 1] = ld.IO_streams[s + 1]
+    end
+    i2.thread_data.IO_streams[LK.SNO_CURRENT_INPUT + 1] = LK.Suser_input(ld)
+    i2.thread_data.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = LK.Suser_output(ld)
     dtc(c, b) = _call(ld, _DTC, c, b, _v(), _v())
     main.class = :k                                      # as class(k), k false
     ok, t = dtc(_a(:k), _TRUE)                                    # swipl: matching 1, set 1

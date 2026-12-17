@@ -159,9 +159,11 @@ end
     # a thread id above the highest: type_error(thread, 99)
     @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 99)) === nothing
     @test _formal(ld) == ["type_error", "thread", "<other>"]
-    # thread 1: the record holds no local data (KNOWN DIFFERENCE: swipl answers its queue): existence_error(thread, 1)
-    @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 1)) === nothing
-    @test _formal(ld) == ["existence_error", "thread", "<other>"]
+    # thread 1: its queue, as swipl answers (`&info->thread_data->thread.messages`); since THR-T8 the main thread's queue is made by
+    # `initPrologThreads!` and kept in `gd.thread.main_messages` (the record holds no local data: representation only); by id and by alias
+    @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 1)) === ts.main_messages
+    @test LK.get_message_queue_unlocked(ld, _ref_atom(ld, :main)) === ts.main_messages
+    @test LK.PL_exception(ld, 0) == 0
     # a thread with local data but no queue made yet (thread create is later): existence_error(thread, 2)
     i2 = LK.alloc_thread(gd)
     @test LK.get_message_queue_unlocked(ld, _ref_int(ld, 2)) === nothing    # RESERVED
