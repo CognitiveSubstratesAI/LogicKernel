@@ -723,6 +723,19 @@ function _PL_reset_engine(
     return nothing
 end
 
+# ORIGINAL: the engine in hand (`current`, `me`, `e`) is `Union{Nothing, AbstractLocalData}`, its term type is not known where it is put back: `invoke` names the one method of
+# `PL_set_engine`, so the call is no runtime dispatch (JET); the same form `PL_thread_destroy_engine` uses for `free_thread_info`. `PL_set_engine(e, NULL)`.
+"Attach the calling task to the engine `e`, whose term type is not known (`PL_set_engine(e, NULL)`); answers `(code, old)` as `PL_set_engine` does."
+function _set_engine(
+    e::Union{Nothing, AbstractLocalData, PL_engine_special}
+)::Tuple{Int, Union{Nothing, AbstractLocalData}}
+    return invoke(
+        PL_set_engine,
+        Tuple{Union{Nothing, AbstractLocalData, PL_engine_special}, Union{Nothing, AbstractLocalData}},
+        e, nothing
+    )
+end
+
 # PORT: pl-thread.c initialise_thread
 # DIVERGES: `initPrologStacks`, `initPrologLocalData`, the `LD_MAGIC` and `initAltSignalStack` are done by `alloc_thread`'s
 # `_bare_local_data` (the stacks exist when the record is made); only the slot is written, the start of the thread (`stack_limit` and
@@ -4741,7 +4754,7 @@ function PL_create_engine(
     if PL_thread_attach_engine(ldmain, attributes) >= 0
         e = PL_current_engine()                     # e = PL_current_engine();
     end
-    PL_set_engine(current)                          # PL_set_engine(current, NULL);
+    _set_engine(current)                            # PL_set_engine(current, NULL);
     return e isa PL_local_data{T} ? e : nothing
 end
 
@@ -4755,10 +4768,10 @@ function PL_destroy_engine(
     if e === PL_current_engine()
         return PL_thread_destroy_engine()           # rc = PL_thread_destroy_engine();
     end
-    code, current = PL_set_engine(e)                # if ( PL_set_engine(e, &current) == PL_ENGINE_SET )
+    code, current = _set_engine(e)                  # if ( PL_set_engine(e, &current) == PL_ENGINE_SET )
     if code == PL_ENGINE_SET
         rc = PL_thread_destroy_engine()
-        PL_set_engine(current)                      # PL_set_engine(current, NULL);
+        _set_engine(current)                        # PL_set_engine(current, NULL);
         return rc
     end
     return false
@@ -4790,13 +4803,13 @@ function destroy_interactor!(
         eld = _handle_engine(th)::PL_local_data{T}
         _, me = PL_set_engine(eld)                  # PL_set_engine(th->info->thread_data, &me);
         PL_close_query(eld, th.interactor_query)    # PL_close_query(th->interactor.query);
-        PL_set_engine(me)                           # PL_set_engine(me, NULL);
+        _set_engine(me)                             # PL_set_engine(me, NULL);
         th.interactor_query = 0
     end
     info = th.info
     if info !== nothing
         th.alias === nothing && (th.alias = info.alias)     # DIVERGES (2)
-        PL_destroy_engine(info.thread_data)         # PL_destroy_engine(th->info->thread_data);
+        PL_destroy_engine(info.thread_data::Union{Nothing, PL_local_data{T}})   # PL_destroy_engine(th->info->thread_data);
         gd.thread.engines_finished += 1             # ATOMIC_INC(&GD->statistics.engines_finished);
         th.info = nothing                           # assert(th->info == NULL || gc): free_thread_info does it upstream
     end
@@ -4939,9 +4952,9 @@ function pl_engine_create3_va(
             gd, new, nothing, PL_Q_CATCH_EXCEPTION | PL_Q_ALLOW_YIELD | PL_Q_EXT_STATUS,
             pred, argv + 1
         )
-        PL_set_engine(me)                           # PL_set_engine(me, NULL)
+        _set_engine(me)                             # PL_set_engine(me, NULL)
     else
-        PL_set_engine(me)
+        _set_engine(me)
         @assert false "\$engine_create/3: the goal could not be copied into the engine"  # assert(0); /* TBD: copy exception */
     end
     PL_erase(r)                                     # PL_erase(r)

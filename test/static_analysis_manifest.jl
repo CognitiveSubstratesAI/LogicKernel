@@ -864,6 +864,7 @@ function _manifest_index(T)
         (LK.set_system_thread_id, Tuple{LK.PL_thread_info{T}}, false),
         (LK.detach_engine!, Tuple{LD}, false),
         (LK.PL_set_engine, Tuple{LD, Nothing}, false), (LK.PL_set_engine, Tuple{LD}, false),
+        (LK._set_engine, Tuple{Union{Nothing, LK.AbstractLocalData}}, false),
         (LK._PL_switch_engine, Tuple{LD, Nothing}, false),
         (LK._PL_switch_engine, Tuple{LD}, false),
         (LK._PL_reset_engine, Tuple{LD}, false),
