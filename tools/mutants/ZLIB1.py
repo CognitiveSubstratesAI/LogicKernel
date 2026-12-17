@@ -1,17 +1,17 @@
 # ORIGINAL: ZLIB1's mutant list - a test tool with no twin in swipl-devel.
-# tools/mutants/ZLIB1.py - the mutation battery of ZLIB1 piece Z1 (packages/zlib/zlib4pl.c, the carrier binding src/pl-zlib.jl: the Z_* constants,
+# tools/mutants/ZLIB1.py - the mutation battery of ZLIB1 piece Z1 (packages/zlib/zlib4pl.c, the carrier binding src/zlib4pl.jl: the Z_* constants,
 # the z_stream/gz_header sizes and offsets, the calloc'ed records and their field accessors, the 9 libz wrappers), run ONCE, in CI
 # (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as PCRE1.py): `id`, `file`, `old` (must occur EXACTLY
 # once in its file), `new`, optional `equivalent` and `targets`. Killed by test/core_lang/test_zlib_ccall.jl, by the testset named in each id's KILL
 # (written from the file's text; NOT run: nothing was compiled for this list, the verdicts are the battery's). Every `old` was checked to occur exactly once in
-# src/pl-zlib.jl and `new` != `old` (python3 -I count, no Julia).
+# src/zlib4pl.jl and `new` != `old` (python3 -I count, no Julia).
 # TARGETS (audit D-0238): every test file that exercises the mutated code. Nothing else calls the wrappers yet (the filter and zopen are the pieces Z2 and Z3, which
 # add their own test files and extend TARGETS), so test_zlib_ccall.jl is the complete TARGETS of this piece. The offsets of fields the code never reads
 # (state, zalloc, zfree, opaque, data_type, reserved; text, extra*, name*, comment*, hcrc), the offset of `msg` (a wrong one makes unsafe_string dereference a non-pointer: the process dies, there is no verdict) and the mutation of an alloc size to a SMALLER record (heap overflow in
 # libz, not a verdict) are not mutated. Two rows are declared EQUIVALENT (the two frees: a leak is not observable).
 T = ["test/core_lang/test_zlib_ccall.jl"] + ["test/core_lang/test_minizip.jl", "test/core_lang/test_minizip_zip.jl"]   # D-0238: src/minizip/unzip.jl and zip.jl call the wrappers too (inflate/deflate/crc32)
 TARGETS = T
-Z = "src/pl-zlib.jl"
+Z = "src/zlib4pl.jl"
 MUTANTS = [
     dict(id='ZLIB1-1 the constant Z_NO_FLUSH is 1 (KILL the literal row `Z_NO_FLUSH == 0` and the held-back flush behaviour)', file=Z, targets=T,
          old='const Z_NO_FLUSH = Cint(0)',
@@ -112,11 +112,11 @@ MUTANTS = [
     dict(id='ZLIB1-33 z_stream_free does not free (EQUIVALENT: a leak is not observable by a testset)', file=Z, targets=T,
          old='    Libc.free(strm)\n',
          new='    nothing\n',
-         equivalent='src/pl-zlib.jl z_stream_free: the only effect of the free is the release of 112 bytes; no value a test can read changes'),
+         equivalent='src/zlib4pl.jl z_stream_free: the only effect of the free is the release of 112 bytes; no value a test can read changes'),
     dict(id='ZLIB1-34 gz_header_free does not free (EQUIVALENT: a leak is not observable by a testset)', file=Z, targets=T,
          old='    Libc.free(head)\n',
          new='    nothing\n',
-         equivalent='src/pl-zlib.jl gz_header_free: the only effect of the free is the release of 80 bytes; no value a test can read changes'),
+         equivalent='src/zlib4pl.jl gz_header_free: the only effect of the free is the release of 80 bytes; no value a test can read changes'),
     dict(id='ZLIB1-35 z_stream_total_in reads total_out (KILL the field row `total_in == 100`)', file=Z, targets=T,
          old='z_stream_total_in(strm::Ptr{Cvoid})::UInt =\n    unsafe_load(Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_IN))',
          new='z_stream_total_in(strm::Ptr{Cvoid})::UInt =\n    unsafe_load(Ptr{UInt}(strm + Z_STREAM_OFF_TOTAL_OUT))'),
@@ -181,8 +181,8 @@ MUTANTS = [
          old='strm, level, _zlib_version_ptr(), Cint(Z_STREAM_SIZE)',
          new='strm, Cint(6), _zlib_version_ptr(), Cint(Z_STREAM_SIZE)'),
     dict(id='ZLIB1-56 zlib_deflate_init2! passes stream_size 0 (KILL every deflateInit2 row)', file=Z, targets=T,
-         old='        _zlib_version_ptr(), Cint(Z_STREAM_SIZE)\n    )\nend\n\n# PORT: packages/zlib/zlib4pl.c zwrite4',
-         new='        _zlib_version_ptr(), Cint(0)\n    )\nend\n\n# PORT: packages/zlib/zlib4pl.c zwrite4'),
+         old='        _zlib_version_ptr(), Cint(Z_STREAM_SIZE)\n    )\nend\n\n# upstream: packages/zlib/zlib4pl.c zwrite4',
+         new='        _zlib_version_ptr(), Cint(0)\n    )\nend\n\n# upstream: packages/zlib/zlib4pl.c zwrite4'),
     dict(id='ZLIB1-57 zlib_deflate_init2! ignores its level (KILL the level-10 row and the level-0 against level-9 size row)', file=Z, targets=T,
          old='strm, level, method, window_bits, mem_level, strategy,',
          new='strm, Cint(6), method, window_bits, mem_level, strategy,'),

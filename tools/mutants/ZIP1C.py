@@ -11,7 +11,7 @@ P = "src/pl-zip.jl"
 X = "src/pl-ext.jl"
 IO = "src/minizip/ioapi.jl"
 UZ = "src/minizip/unzip.jl"
-ZL = "src/pl-zlib.jl"
+ZL = "src/zlib4pl.jl"
 ZW = "src/minizip/zip.jl"
 MUTANTS = [
     dict(id="ZIP1-ZW-131 zipOpenNewFileInZip4_64: the central comment overwrites the extra field (KILL the central header testset)", file=ZW, targets=TW,

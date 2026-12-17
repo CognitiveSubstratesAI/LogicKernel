@@ -16,7 +16,7 @@ using Test, LogicKernel
 # as `endswith("_jll")`: a further JLL needs its own D-entry):
 #   PrecompileTools (user, 2026-10-03) runs src/precompile_workload.jl at precompile time — a fresh
 #   process otherwise spent ~10 s compiling the hot paths before its first answer (measured);
-#   Zlib_jll (D-1002, Shivaji) carries libz, ccall'd by src/pl-zlib.jl for library(zlib).
+#   Zlib_jll (D-1002, Shivaji) carries libz, ccall'd by src/zlib4pl.jl for library(zlib).
 const ALLOWED_DEPS = ("PrecompileTools", "Zlib_jll")
 const SIBLINGS = ("MeTTaCore", "MORK", "PathMaps", "MorkSupercompiler")
 

@@ -60,6 +60,12 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/SWI-Prolog.h` | code | `18168e629eab` | `src/pl-setup.jl` | 5 | 1 |
 | swipl-devel `src/SWI-Prolog.h` | code | `18168e629eab` | `src/pl-thread.jl` | 1 | 1 |
 | swipl-devel `src/Unicode/prolog_syntax_map.pl` | code | `18168e629eab` | `src/pl-umap.jl` | 0 | 0 |
+| swipl-devel `src/minizip/ioapi.c` | code | `18168e629eab` | `src/minizip/ioapi.jl` | 3 | 3 |
+| swipl-devel `src/minizip/ioapi.h` | code | `18168e629eab` | `src/minizip/ioapi.jl` | 0 | 0 |
+| swipl-devel `src/minizip/unzip.c` | code | `18168e629eab` | `src/minizip/unzip.jl` | 24 | 18 |
+| swipl-devel `src/minizip/unzip.h` | code | `18168e629eab` | `src/minizip/unzip.jl` | 0 | 0 |
+| swipl-devel `src/minizip/zip.c` | code | `18168e629eab` | `src/minizip/zip.jl` | 21 | 14 |
+| swipl-devel `src/minizip/zip.h` | code | `18168e629eab` | `src/minizip/zip.jl` | 0 | 0 |
 | swipl-devel `src/os/SWI-Stream.h` | code | `18168e629eab` | `src/os/pl-file.jl` | 3 | 0 |
 | swipl-devel `src/os/SWI-Stream.h` | code | `18168e629eab` | `src/os/pl-stream.jl` | 66 | 4 |
 | swipl-devel `src/os/pl-codelist.c` | code | `18168e629eab` | `src/os/pl-codelist.jl` | 1 | 1 |
@@ -300,8 +306,8 @@ how many of the upstream file's functions are ported.
 | swipl-devel `src/pl-wrap.h` | code | `18168e629eab` | `src/pl-incl.jl` | 1 | 0 |
 | swipl-devel `src/pl-wrap.h` | code | `18168e629eab` | `src/pl-wrap.jl` | 1 | 1 |
 | swipl-devel `src/pl-write.c` | code | `18168e629eab` | `src/pl-write.jl` | 132 | 55 |
-| swipl-devel `src/pl-zip.c` | code | `18168e629eab` | `src/pl-zip.jl` | 21 | 11 |
-| swipl-devel `src/pl-zip.h` | code | `18168e629eab` | `src/pl-zip.jl` | 6 | 1 |
+| swipl-devel `src/pl-zip.c` | code | `18168e629eab` | `src/pl-zip.jl` | 67 | 45 |
+| swipl-devel `src/pl-zip.h` | code | `18168e629eab` | `src/pl-zip.jl` | 10 | 1 |
 | swipl-devel `tests/core_lang/test_bips.pl` | code | `18168e629eab` | `test/core_lang/test_bips.jl` | 10 | 1 |
 | swipl-devel `tests/core_lang/test_exception.pl` | code | `18168e629eab` | `test/core_lang/test_exception.jl` | 4 | 0 |
 | swipl-devel `tests/core_lang/test_hash.pl` | code | `18168e629eab` | `test/core_lang/test_hash.jl` | 19 | 1 |
@@ -340,6 +346,12 @@ checkout is pulled.
 | swipl-devel `src/ATOMS` | `18168e629eab` | 0 | 0 | 0 | src/pl-atom.jl, src/pl-funct.jl |
 | swipl-devel `src/SWI-Prolog.h` | `18168e629eab` | 0 | 1 | 0 | src/SWI-Prolog.jl, src/os/pl-table.jl, src/pl-dict.jl, src/pl-incl.jl, src/pl-qlf.jl, src/pl-setup.jl, src/pl-thread.jl |
 | swipl-devel `src/Unicode/prolog_syntax_map.pl` | `18168e629eab` | 0 | 125 | 0 | src/pl-umap.jl |
+| swipl-devel `src/minizip/ioapi.c` | `18168e629eab` | 0 | 0 | 0 | src/minizip/ioapi.jl |
+| swipl-devel `src/minizip/ioapi.h` | `18168e629eab` | 0 | 0 | 0 | src/minizip/ioapi.jl |
+| swipl-devel `src/minizip/unzip.c` | `18168e629eab` | 0 | 0 | 0 | src/minizip/unzip.jl |
+| swipl-devel `src/minizip/unzip.h` | `18168e629eab` | 0 | 0 | 0 | src/minizip/unzip.jl |
+| swipl-devel `src/minizip/zip.c` | `18168e629eab` | 0 | 0 | 0 | src/minizip/zip.jl |
+| swipl-devel `src/minizip/zip.h` | `18168e629eab` | 0 | 0 | 0 | src/minizip/zip.jl |
 | swipl-devel `src/os/SWI-Stream.h` | `18168e629eab` | 0 | 2 | 0 | src/os/pl-file.jl, src/os/pl-stream.jl |
 | swipl-devel `src/os/pl-codelist.c` | `18168e629eab` | 1 | 1 | 1 | src/os/pl-codelist.jl |
 | swipl-devel `src/os/pl-cstack.c` | `18168e629eab` | 8 | 33 | 2 | src/os/pl-cstack.jl |
@@ -470,7 +482,7 @@ checkout is pulled.
 | swipl-devel `src/pl-wrap.c` | `18168e629eab` | 17 | 21 | 17 | src/pl-wrap.jl |
 | swipl-devel `src/pl-wrap.h` | `18168e629eab` | 0 | 0 | 0 | src/pl-incl.jl, src/pl-wrap.jl |
 | swipl-devel `src/pl-write.c` | `18168e629eab` | 94 | 111 | 49 | src/pl-write.jl |
-| swipl-devel `src/pl-zip.c` | `18168e629eab` | 15 | 58 | 9 | src/pl-zip.jl |
+| swipl-devel `src/pl-zip.c` | `18168e629eab` | 55 | 58 | 39 | src/pl-zip.jl |
 | swipl-devel `src/pl-zip.h` | `18168e629eab` | 0 | 1 | 0 | src/pl-zip.jl |
 | swipl-devel `tests/core_lang/test_bips.pl` | `18168e629eab` | 0 | 7 | 0 | test/core_lang/test_bips.jl |
 | swipl-devel `tests/core_lang/test_exception.pl` | `18168e629eab` | 0 | 3 | 0 | test/core_lang/test_exception.jl |
@@ -487,7 +499,7 @@ checkout is pulled.
 | swipl-devel `tests/db/test_db.pl` | `18168e629eab` | 2 | 10 | 0 | test/db/test_db.jl |
 | swipl-devel `tests/db/test_jit.pl` | `18168e629eab` | 16 | 21 | 0 | test/db/test_jit.jl |
 | swipl-devel `tests/rational/test_ieee754.pl` | `18168e629eab` | 0 | 15 | 0 | test/rational/test_ieee754.jl |
-| **total** | | **4420** | **5690** | **2851** | |
+| **total** | | **4460** | **5690** | **2881** | |
 <!-- END GENERATED coverage -->
 
 ### Not ported: unreachable upstream
