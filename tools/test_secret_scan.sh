@@ -25,7 +25,9 @@ ok() {   # ok NAME WANT GOT
     else fail=$((fail + 1)); echo "  FAIL $1: got '$(scrub "$3")', want '$2'"; fi
 }
 has() {   # has NAME TEXT PATTERN — TEXT is non-empty and matches the ERE
-    if [ -n "$2" ] && printf '%s\n' "$2" | grep -qE -- "$3"; then pass=$((pass + 1)); echo "  ok   $1"
+    # a here-string, not `printf | grep -q`: grep -q exits at the first match, printf then gets SIGPIPE and, under
+    # pipefail, a MATCHING text read as no match (the flake of the CI run 49893738650, a 1-in-N race on a big text)
+    if [ -n "$2" ] && grep -qE -- "$3" <<<"$2"; then pass=$((pass + 1)); echo "  ok   $1"
     else fail=$((fail + 1)); echo "  FAIL $1: no match for /$3/ in: $(scrub "$(printf '%s' "$2" | head -c 300 | tr '\n' '|')")"; fi
 }
 hasnt() {   # hasnt NAME TEXT PATTERN — TEXT is non-empty and does NOT match

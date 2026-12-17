@@ -4449,7 +4449,6 @@ _manifest_tr1(T) = begin
         # TRIEBUF1: the allocation size rule of the code buffer, its checked append, the buffer move of a gen state
         (LK.grow_codes!, Tuple{LK.trie_compile_state{T}, Int}, false),
         (LK.add_code!, Tuple{LK.trie_compile_state{T}, UInt64}, false),
-        (LK.move_buffer!, Tuple{Vector{LK.trie_choice}, Vector{LK.trie_choice}}, false),
         # TR1 A2b: the indirect table, the lookup, the flat lookup and insert, the walk and the statistics
         (LK.new_indirect_table, Tuple{Type{T}}, false),
         (LK.destroy_indirect_table, Tuple{TR}, false),
@@ -6143,6 +6142,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Ssetenc, Tuple{LK.IOSTREAM, LK.IOENC}, false),
     # P1: the limb count of a big integer (type-independent)
     (LK._limbs64, Tuple{BigInt}, false),
+    # TRIEBUF1: the buffer move of a gen state names no term type (it sat in the per-type block: one copy per type, 2 DUPLICATE manifest entries, CI run 49893738824 sa_3)
+    (LK.move_buffer!, Tuple{Vector{LK.trie_choice}, Vector{LK.trie_choice}}, false),
     # GATE-SL2: rows of the stacked lanes that name no term type; they sat inside the per-type blocks (one copy per type, DUPLICATE manifest entry)
     # LEFTROWS13 — pl-qlf.c: the state file's numbers (write side), the public stream API, the GMP header helpers
     (LK.zigzag_encode, Tuple{Int64}, false),
