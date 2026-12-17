@@ -419,12 +419,14 @@ end
     # reports an error (ZERROR64 != 0, UNZ_ERRNO) refuses; the memory region never does (pl-zip.c zerror_mem answers 0). So the cut records open, every missing field 0.
     s5 = _open(UInt8[0x50, 0x4b, 0x05, 0x06, 0x00])
     @test s5 !== nothing
-    @test s5.gi.number_entry == 0 && s5.size_central_dir == 0 && s5.offset_central_dir == 0 && s5.gi.size_comment == 0
+    @test s5.gi.number_entry == 0 && s5.size_central_dir == 0 &&
+        s5.offset_central_dir == 0 && s5.gi.size_comment == 0
     @test s5.central_pos == 0 && s5.byte_before_the_zipfile == 0
     # the end record minus its last 3 bytes: the offset field is short (0), the comment length is missing (0): the size field 51 stays
     s3 = _open(vcat(_plain(), UInt8[])[1:(end - 3)])
     @test s3 !== nothing
-    @test s3.size_central_dir == _CD_LEN && s3.offset_central_dir == 0 && s3.gi.size_comment == 0
+    @test s3.size_central_dir == _CD_LEN && s3.offset_central_dir == 0 &&
+        s3.gi.size_comment == 0
     @test s3.byte_before_the_zipfile == _EOCD_POS - _CD_LEN
     # unsigned: an offset of 0xffffffff plus the size does not wrap into acceptance
     @test _open(_plain(; offset=0xffffffff, size=0xffffffff)) === nothing
