@@ -525,8 +525,12 @@ end
 # (pl-thread.c:1831-1893 at the pin; THR-T1)
 # DIVERGES: the argument is the thread's local data (`info->thread_data`; the thread table is R1) and the database. The queue-read/-write
 # alert broadcasts on `ld.thread_alert_cond`, the condition the waiter sleeps on, not on the queue's `cond_var`/`drain_var`. The broadcast
-# is made after L_ALERT is released: Julia's `notify` needs the condition's lock, which the waiter holds when it takes L_ALERT. No
-# `pthread_kill`/`PostThreadMessage` branch (the ALERT_LOCK_CV case and `signal.alert_cv` belong to thread_wait, R13). Returns 1 (true)
+# is made after L_ALERT is released: Julia's `notify` needs the condition's lock, which the waiter holds when it takes L_ALERT. The
+# ALERT_LOCK_CV case (`thread_wait_signal`) broadcasts on the same field, the waiter's `signal.alert_cv` and `alert_mtx` being one
+# `Threads.Condition` here; the order is C's (L_ALERT released, then the condition's lock, as `alert_mtx` before L_ALERT). The fence
+# before the type test stands for C's `ATOMIC_OR` on the pending mask (a full barrier): the raiser's write of the mask must not be
+# ordered after its read of the type. The unconditional `cnd_broadcast(&ld->signal.alert_cv)` after the switch is not made
+# (the condition exists only while the waiter waits). No `pthread_kill`/`PostThreadMessage` branch. Returns 1 (true)
 # when a waiter was alerted, -1 otherwise.
 """
     alertThread(gd, ld) -> Int
@@ -535,11 +539,13 @@ Wake the thread whose local data is `ld` when it waits on a message queue (pl-th
 waits on nothing.
 """
 function alertThread(gd::PL_global_data, ld::PL_local_data)::Int
+    Threads.atomic_fence()                          # (ATOMIC_OR on the mask is a full barrier in C; see above)
     if ld.thread_alert_type != 0                    # if ( ld->thread.alert.type )
         PL_LOCK(gd, L_ALERT)                        # PL_LOCK(L_ALERT);
         type = ld.thread_alert_type
         cond = ld.thread_alert_cond
-        done = (type == ALERT_QUEUE_RD || type == ALERT_QUEUE_WR) && cond !== nothing  # case ALERT_QUEUE_RD / ALERT_QUEUE_WR
+        done = (type == ALERT_QUEUE_RD || type == ALERT_QUEUE_WR || type == ALERT_LOCK_CV) &&
+               cond !== nothing  # case ALERT_QUEUE_RD / ALERT_QUEUE_WR / ALERT_LOCK_CV
         PL_UNLOCK(gd, L_ALERT)                      # PL_UNLOCK(L_ALERT);
         if cond !== nothing && done
             lock(cond)
@@ -5368,18 +5374,33 @@ end
 # PORT: pl-thread.c thread_wait_signal
 # (pl-thread.c:1944-2003 at the pin)
 # DIVERGES: the pending signals are the bits of `ld.gc.sig_pending` (as `handleSignals`; bit `sig - SIG_PROLOG_OFFSET`). The BLOCKING arm
-# (`sigwait` on SIG_ALERT or the `signal.alert_cv` condition) is a NAMED REFUSAL: nothing here posts a thread signal or signals that
-# condition (no `thread_signal/2`), so a wait would never end; a call with a signal pending takes the scan. `dispatch_signal` is
-# `_dispatch_gc_signal`, as in `handleSignals`.
+# is the `STDC_CV_ALERT` one: `LD->signal.alert_mtx` and `alert_cv` are ONE `Threads.Condition`, made per wait and published in
+# `ld.thread_alert_cond` (`alertThread` notifies it). The `__WINDOWS__` and `SIG_ALERT` (`sigwait`) arms are not taken (no OS
+# signal reaches a Task) and nor is the `Pause(0.001)` fallback. The type is set under L_ALERT, after the condition's lock is held
+# (C sets it before `mtx_lock`, unlocked); the lock is held from the `is_signalled` test to the `wait`, so a raise cannot fall between.
+# `dispatch_signal` is `_dispatch_gc_signal`, as in `handleSignals`.
 "Wait for a signal and answer its number; -1 when the signal queue ran or an exception is pending (pl-thread.c)."
 function thread_wait_signal(ld::PL_local_data{T})::Int where {T}
-    if !is_signalled(ld)                            # while( !is_signalled() )
-        throw(
-            NotPortedError{T}(
-                mk_sym(T, :thread), "thread_wait_signal (pl-thread.c:1944): the wait",
-                "alert_cv / thread signals (thread_signal)"
-            )
-        )
+    gd = _query_gd(ld)
+    while !is_signalled(ld)                         # while( !is_signalled() )
+        cond = Threads.Condition()                  # (alert_mtx + alert_cv)
+        lock(cond)                                  # mtx_lock(&LD->signal.alert_mtx);
+        try
+            PL_LOCK(gd, L_ALERT)
+            ld.thread_alert_cond = cond
+            ld.thread_alert_type = ALERT_LOCK_CV    # LD->thread.alert.type = ALERT_LOCK_CV;
+            PL_UNLOCK(gd, L_ALERT)
+            Threads.atomic_fence()                  # (the type is visible before the mask is read)
+            if !is_signalled(ld)                    # if (!is_signalled())
+                wait(cond)                          # cnd_wait(&LD->signal.alert_cv, &LD->signal.alert_mtx);
+            end
+        finally
+            PL_LOCK(gd, L_ALERT)
+            ld.thread_alert_type = 0                # LD->thread.alert.type = 0;
+            ld.thread_alert_cond = nothing
+            PL_UNLOCK(gd, L_ALERT)
+            unlock(cond)                            # mtx_unlock(&LD->signal.alert_mtx);
+        end
     end
     while ld.gc.sig_pending != 0                    # while( LD->signal.pending[i] )
         sig = SIG_PROLOG_OFFSET

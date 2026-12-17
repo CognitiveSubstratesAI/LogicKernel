@@ -202,7 +202,11 @@ MUTANTS = [
          old="        info = get_thread(ld, A1, true)\n        if info !== nothing\n            rc = true\n",
          new="        info = get_thread(ld, A1, false)\n        if info !== nothing\n            rc = true\n"),
     # ---- thread_wait_signal, $thread_sigwait/1
-    # TR1-E1 RETIRED (THREAD6): thread_wait_signal on this branch has no poll loop (the blocking arm is a NotPortedError refusal): no Pause(0.001) to alter.
+    # TR1-E1 RETIRED (THREAD6): thread_wait_signal has no poll loop (its blocking arm waits on `ld.thread_alert_cond`, the STDC_CV_ALERT arm): no Pause(0.001) to alter.
+    dict(id="TR1-M46 alertThread: ALERT_LOCK_CV is not an alertable channel (KILL r09 whose worker waits first: the thread_signal wakes nobody, _ended times out)",
+         file=PT, targets=T1 + ["test/core_lang/test_thr_t1_class_a_swipl.jl"],
+         old=" || type == ALERT_LOCK_CV)",
+         new=")"),
     dict(id="TR1-M42 thread_wait_signal: the pending bit is not cleared (KILL r09 !pendingGcSignal)",
          file=PT, targets=T1,
          old="                ld.gc.sig_pending &= ~mask ",
