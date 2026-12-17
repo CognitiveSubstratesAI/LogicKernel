@@ -78,4 +78,9 @@ MUTANTS = [
     dict(id="TN14 the new names are not reported", file=F, targets=T,
          old='''        new_at_target=newhits''',
          new='''        new_at_target=String[]'''),
+    # ── an inert row hides nothing (audit D-1522 (1)(ii)) ──
+    dict(id="TN15 a row without its marker exempts the other names of its file and path (inert rows act)", file=F, targets=T,
+         old=MATCH,
+         new='''row.file == f.rel && row.upstream == u.path &&
+                        (row.name == m.name || !any(mm -> mm.name == row.name, f.markers)),'''),
 ]
