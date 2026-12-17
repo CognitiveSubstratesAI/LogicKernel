@@ -207,65 +207,6 @@ function addClauseWic(
     return false
 end
 
-# PORT: pl-qlf.c addClauseWic
-# (pl-qlf.c:3222-3238)
-# DIVERGES: the state is an argument: `LD->qlf.write_state` is typed `Nothing` in this kernel (LD2), so `compileFile` still calls the `Nothing`
-# method and nothing links a state to the boot loop yet; `source_line_no` is `ld.read_source.position.lineno`, `ATOM_development` is `:development`;
-# `GET_LD` is the argument `ld`; `pl_write(term)` is collected, as the `Nothing` method's.
-"Assert the clause `term` read from `file` at the end of its predicate and save it in the state file `state` (pl-qlf.c)."
-function addClauseWic(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, state::wic_state{T}, term::term_t, file::T
-)::Bool where {T}
-    loc = sourceloc{T}(file, ld.read_source.position.lineno)   # loc.file = file; loc.line = source_line_no
-
-    clause = assert_term!(gd, ld, term, 0, CL_END, file, loc, 0)
-    if clause !== nothing
-        openPredicateWic(ld, state, clause.predicate, mk_sym(T, :development))
-        saveWicClause(ld, state, clause)
-        return true
-    end
-
-    _qlf_Sdprintf!(ld, "Failed to compile: ")
-    _qlf_pl_write!(ld, term)                        # pl_write(term)
-    return false
-end
-
-# PORT: pl-qlf.c addDirectiveWic
-# (pl-qlf.c:3241-3250)
-# DIVERGES: `GET_LD` is the argument `ld` (first, as for every function of the file that reads the local data); `source_line_no` is
-# `ld.read_source.position.lineno`. `compileFile` still calls the `Nothing` method (no state, LD2).
-"Record the directive `term` in the state file `state`: the open predicate's `X`, `D`, the source line and the term (`saveQlfTerm`) (pl-qlf.c)."
-function addDirectiveWic(
-    ld::PL_local_data{T}, state::wic_state{T}, term::term_t
-)::Bool where {T}
-    fd = state.wicFd::IOSTREAM
-
-    closePredicateWic(state)
-    Sputc(Int('D'), fd)
-    qlfPutInt64(Int64(ld.read_source.position.lineno), fd)
-
-    return saveQlfTerm(ld, state, term)
-end
-
-# PORT: pl-qlf.c importWic
-# (pl-qlf.c:3256-3272)
-# DIVERGES: `GET_LD` is the argument `ld`; `atomToImportStrength` takes the term type; the `DEBUG(MSG_QLF_IMPORT, ...)` line is left out;
-# `assert(flags >= 0)` is `@assert`.
-"Record the import of `proc` with the strength `strength` (`weak` or `strong`) in the state file: `I`, the procedure, the strength's flag (pl-qlf.c)."
-function importWic(
-    ld::PL_local_data{T}, state::wic_state{T}, proc::Procedure{T}, strength::T
-)::Bool where {T}
-    flags = atomToImportStrength(T, strength)
-    @assert flags >= 0
-    closePredicateWic(state)
-
-    Sputc(Int('I'), state.wicFd::IOSTREAM)
-    saveXRProc(ld, state, proc)
-    qlfPutInt64(Int64(flags), state.wicFd::IOSTREAM)
-
-    return true
-end
-
 # ── the boot loop (pl-qlf.c:4691-4820) ─────────────────────────────────────────────────────────────
 
 # ORIGINAL (LB3): `source_file_name` (an atom, NULL_ATOM while no file is read) as the text `%s` prints.
@@ -1445,6 +1386,67 @@ function wic_state{T}(file::String) where {T}
     state = wic_state{T}()
     state.wicFile = file
     return state
+end
+
+# Placement: the next three take a `wic_state`, so they follow its definition (Julia evaluates the types of a signature when the method is defined).
+
+# PORT: pl-qlf.c addClauseWic
+# (pl-qlf.c:3222-3238)
+# DIVERGES: the state is an argument: `LD->qlf.write_state` is typed `Nothing` in this kernel (LD2), so `compileFile` still calls the `Nothing`
+# method and nothing links a state to the boot loop yet; `source_line_no` is `ld.read_source.position.lineno`, `ATOM_development` is `:development`;
+# `GET_LD` is the argument `ld`; `pl_write(term)` is collected, as the `Nothing` method's.
+"Assert the clause `term` read from `file` at the end of its predicate and save it in the state file `state` (pl-qlf.c)."
+function addClauseWic(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, state::wic_state{T}, term::term_t, file::T
+)::Bool where {T}
+    loc = sourceloc{T}(file, ld.read_source.position.lineno)   # loc.file = file; loc.line = source_line_no
+
+    clause = assert_term!(gd, ld, term, 0, CL_END, file, loc, 0)
+    if clause !== nothing
+        openPredicateWic(ld, state, clause.predicate, mk_sym(T, :development))
+        saveWicClause(ld, state, clause)
+        return true
+    end
+
+    _qlf_Sdprintf!(ld, "Failed to compile: ")
+    _qlf_pl_write!(ld, term)                        # pl_write(term)
+    return false
+end
+
+# PORT: pl-qlf.c addDirectiveWic
+# (pl-qlf.c:3241-3250)
+# DIVERGES: `GET_LD` is the argument `ld` (first, as for every function of the file that reads the local data); `source_line_no` is
+# `ld.read_source.position.lineno`. `compileFile` still calls the `Nothing` method (no state, LD2).
+"Record the directive `term` in the state file `state`: the open predicate's `X`, `D`, the source line and the term (`saveQlfTerm`) (pl-qlf.c)."
+function addDirectiveWic(
+    ld::PL_local_data{T}, state::wic_state{T}, term::term_t
+)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+
+    closePredicateWic(state)
+    Sputc(Int('D'), fd)
+    qlfPutInt64(Int64(ld.read_source.position.lineno), fd)
+
+    return saveQlfTerm(ld, state, term)
+end
+
+# PORT: pl-qlf.c importWic
+# (pl-qlf.c:3256-3272)
+# DIVERGES: `GET_LD` is the argument `ld`; `atomToImportStrength` takes the term type; the `DEBUG(MSG_QLF_IMPORT, ...)` line is left out;
+# `assert(flags >= 0)` is `@assert`.
+"Record the import of `proc` with the strength `strength` (`weak` or `strong`) in the state file: `I`, the procedure, the strength's flag (pl-qlf.c)."
+function importWic(
+    ld::PL_local_data{T}, state::wic_state{T}, proc::Procedure{T}, strength::T
+)::Bool where {T}
+    flags = atomToImportStrength(T, strength)
+    @assert flags >= 0
+    closePredicateWic(state)
+
+    Sputc(Int('I'), state.wicFd::IOSTREAM)
+    saveXRProc(ld, state, proc)
+    qlfPutInt64(Int64(flags), state.wicFd::IOSTREAM)
+
+    return true
 end
 
 # ── the QLF header: versions and compatibility (pl-qlf.c:573-636, 3329-3355, 3498-3578, 3648-3680, 3802-3816, 3914-3932) ──
