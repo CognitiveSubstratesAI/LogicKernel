@@ -1786,8 +1786,9 @@ end
 # ── a Julia IO (ORIGINAL: in place of the OS file functions) ────────────────────────────────────
 
 # PORT: pl-stream.c Sread_file as Sread_julia_io
-# DIVERGES: from a Julia IO, where upstream reads a file descriptor.
-"Read up to `size` bytes of the IO into `buf` at `from`: the count, 0 at its end."
+# DIVERGES: from a Julia IO, where upstream reads a file descriptor. `open(2)` of a directory succeeds and `read(2)` of it fails (EISDIR); Julia's
+# `read` of the same descriptor answers end of file, so a file IO on a directory answers -1 here, as the failing `read(2)` does.
+"Read up to `size` bytes of the IO into `buf` at `from`: the count, 0 at its end, -1 for a directory."
 function Sread_julia_io(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int)::Int
     io = h.io
     n = 0
@@ -1795,6 +1796,7 @@ function Sread_julia_io(h::Sjulia_io, buf::Vector{UInt8}, from::Int, size::Int):
         buf[from + n] = read(io, UInt8)
         n += 1
     end
+    n == 0 && size > 0 && io isa IOStream && isopen(io) && isdir(stat(io)) && return -1
     return n
 end
 
