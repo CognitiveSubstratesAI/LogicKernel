@@ -7430,7 +7430,9 @@ end
 # PORT: pl-comp.c forAtomsInClause
 # DIVERGES: as `forAtomsInCodes`; `clause->code_size` is `length(clause.codes)`.
 "`forAtomsInCodes` over the whole code of `clause` (pl-comp.c)."
-function forAtomsInClause(func::F, gd::PL_global_data{T}, clause::Clause{T})::Bool where {F, T}
+function forAtomsInClause(
+    func::F, gd::PL_global_data{T}, clause::Clause{T}
+)::Bool where {F, T}
     return forAtomsInCodes(func, gd, Code(clause, 1), length(clause.codes))
 end
 
