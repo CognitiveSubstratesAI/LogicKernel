@@ -83,6 +83,19 @@ _worker(tag::String, before::_R...) = _rconj(before...,
     _rf("thread_send_message", _rs("main"), _rs(tag * "_ready")),
     _rf("thread_get_message", _rs(tag * "_go")))
 _main(gd) = gd.thread.infos[1]
+# A worker's local data (`alloc_thread` + `copy_local_data!`) has no standard streams: a thread of swipl has them from `copy_local_data`
+# (`copyStandardStreams`, pl-file.c:371-392, without PL_THREAD_CUR_STREAMS: streams 0..SNO_USER_ERROR shared with the creator, then
+# Scurin = Suser_input and Scurout = Suser_output). `printMessagev` reads `Suser_error` of the engine it runs in (pl-error.c), which
+# set_thread(debug_mode) and `$debug_thread_class` do for a running thread. The port of `copyStandardStreams` is the file step's
+# (src/pl-thread.jl, `copy_local_data!`): the helper does what it would, for the worker `wld` of the creator `ld`.
+function _copy_standard_streams!(wld, ld)
+    for s in (LK.SNO_USER_INPUT, LK.SNO_USER_OUTPUT, LK.SNO_USER_ERROR)
+        wld.IO_streams[s + 1] = ld.IO_streams[s + 1]
+    end
+    wld.IO_streams[LK.SNO_CURRENT_INPUT + 1] = LK.Suser_input(ld)
+    wld.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] = LK.Suser_output(ld)
+    return wld
+end
 
 @testset "THR-REST1 r01: registration (pl-thread.c BeginPredDefs)" begin
     for (name, arity) in (("is_thread", 1), ("set_thread", 2), ("thread_statistics", 3),
@@ -281,7 +294,7 @@ end
     @test info.debug == true
     @test _ok(gd, ld, st(_rs("r04w"), _rf("class", _rs("r04c2"))))
     @test info.class === :r04c2
-    wld = LK._thread_ld(ld, info)
+    wld = _copy_standard_streams!(LK._thread_ld(ld, info), ld)
     @test _ok(gd, ld, st(_rs("r04w"), _rf("debug_mode", _rs("true"))))
     @test wld.debugstatus_debugging == true
     @test _ok(gd, ld, st(_rs("r04w"), _rf("debug_mode", _rs("false"))))
@@ -365,7 +378,7 @@ end
     @test _ok(gd, ld, _rf("set_thread", _rs("main"), _rf("debug_mode", _rs("false"))))
     info = _spawn(gd, ld, _worker("r05"), "r05w", _rf("class", _rs("r05wc")))
     @test _getmsg(gd, ld, "r05_ready")
-    wld = LK._thread_ld(ld, info)
+    wld = _copy_standard_streams!(LK._thread_ld(ld, info), ld)
     M = _vv()
     S = _vv()
     @test counts(dtc(_rs("r05wc"), _rs("true"), M, S), M, S, 1, 1)
