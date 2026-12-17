@@ -3408,7 +3408,8 @@ function _manifest_index(T)
         # THREAD-EXIT — pl-thread.c unify_thread_id, thread_exit/1 (src/pl-thread.jl)
         (LK.unify_thread_id, Tuple{LD, Int}, false),
         (LK.pl_thread_exit1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
-        (LK.PL_thread_at_exit, Tuple{LK.PL_global_data{T}, LD, Any, Any, Bool}, false),
+        # `func`, `closure` are `_manifest_sink`'s type and an Int: `event_function(func, closure)` is then a static call
+        (LK.PL_thread_at_exit, Tuple{LK.PL_global_data{T}, LD, SNK, Int, Bool}, false),
         (LK.pl_with_mutex, Tuple{LD, Int, Int}, false),
         # THR-QTS — pl-thread.c create_thread_message, free_thread_message (src/pl-thread.jl)
         (LK.create_thread_message, Tuple{LD, Int}, false),
@@ -3720,7 +3721,7 @@ function _manifest_index(T)
         (
             LK.register_event_function,
             Tuple{
-                GD, LD, LK.event_location{T}, Union{Nothing, T}, Bool, Any, Any, Int, UInt32
+                GD, LD, LK.event_location{T}, Union{Nothing, T}, Bool, SNK, Int, Int, UInt32
             },
             false
         ),
