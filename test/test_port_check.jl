@@ -1273,6 +1273,34 @@ end
                 length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
             @test got == [("UPSTREAM-NAME-MISSING", "pl-table.jl")]
             @test hits == [("NEW-AT-TARGET", "pl-incl.jl")]
+
+            # ROW 6: a row is satisfied by ITS OWN marker only (audit D-1524 (5), mutant TN12): another marker of the same
+            # upstream file (the same base name, another name) does not act for it. pl-incl.jl cites pl-incl.h only: no
+            # header line names src/pl-data.h, so a row whose marker is in the file is NEW-AT-TARGET-STALE, and a row
+            # without its marker is inert. (a) the file has only marker B (still_here): row VARIANT_BIT stays inert, the
+            # verdict is MARKER-FILE-UNKNOWN alone; (b) the file has marker A (VARIANT_BIT): its row acts and is stale
+            nohdr(label, incl) = begin
+                root = tree(label)
+                _pc_write(
+                    root,
+                    "src/pl-incl.jl",
+                    "# UPSTREAM: swipl-devel src/pl-incl.h @ $sha\n# CLASS: design\n\n" *
+                    join(incl, "\n")
+                )
+                root
+            end
+            got, hits, r = verdict(nohdr("only_b", [mark("pl-data.h", "still_here")]))
+            @test sum(f -> length(f.markers), r.files) == 2     # both sides non-empty
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
+            @test got == [("MARKER-FILE-UNKNOWN", "pl-incl.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            got, hits, r = verdict(nohdr("has_a", [mark("pl-data.h", "VARIANT_BIT")]))
+            @test sum(f -> length(f.markers), r.files) == 2
+            @test length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 2
+            @test got == [
+                ("MARKER-FILE-UNKNOWN", "pl-incl.jl"), ("NEW-AT-TARGET-STALE", "pl-incl.jl")
+            ]
         end
     end
 end
