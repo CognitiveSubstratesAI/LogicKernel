@@ -99,8 +99,10 @@ function release_mutexref(ld::PL_local_data{T}, aref::word)::Bool where {T}
         if m.owner != 0
             _qlf_Sdprintf!(                                 # Sdprintf("WARNING: <mutex>(%p) garbage collected while owned by thread %d\n", m, m->owner)
                 ld,
-                "WARNING: <mutex>(" * _mutexref_ptr(serial) * ") garbage collected " *
-                "while owned by thread " * string(m.owner) * "\n"
+                string(
+                    "WARNING: <mutex>(", _mutexref_ptr(serial), ") garbage collected ",
+                    "while owned by thread ", m.owner, "\n"
+                )
             )
 
             if m.owner == PL_thread_self(ld)
