@@ -207,65 +207,6 @@ function addClauseWic(
     return false
 end
 
-# PORT: pl-qlf.c addClauseWic
-# (pl-qlf.c:3222-3238)
-# DIVERGES: the state is an argument: `LD->qlf.write_state` is typed `Nothing` in this kernel (LD2), so `compileFile` still calls the `Nothing`
-# method and nothing links a state to the boot loop yet; `source_line_no` is `ld.read_source.position.lineno`, `ATOM_development` is `:development`;
-# `GET_LD` is the argument `ld`; `pl_write(term)` is collected, as the `Nothing` method's.
-"Assert the clause `term` read from `file` at the end of its predicate and save it in the state file `state` (pl-qlf.c)."
-function addClauseWic(
-    gd::PL_global_data{T}, ld::PL_local_data{T}, state::wic_state{T}, term::term_t, file::T
-)::Bool where {T}
-    loc = sourceloc{T}(file, ld.read_source.position.lineno)   # loc.file = file; loc.line = source_line_no
-
-    clause = assert_term!(gd, ld, term, 0, CL_END, file, loc, 0)
-    if clause !== nothing
-        openPredicateWic(ld, state, clause.predicate, mk_sym(T, :development))
-        saveWicClause(ld, state, clause)
-        return true
-    end
-
-    _qlf_Sdprintf!(ld, "Failed to compile: ")
-    _qlf_pl_write!(ld, term)                        # pl_write(term)
-    return false
-end
-
-# PORT: pl-qlf.c addDirectiveWic
-# (pl-qlf.c:3241-3250)
-# DIVERGES: `GET_LD` is the argument `ld` (first, as for every function of the file that reads the local data); `source_line_no` is
-# `ld.read_source.position.lineno`. `compileFile` still calls the `Nothing` method (no state, LD2).
-"Record the directive `term` in the state file `state`: the open predicate's `X`, `D`, the source line and the term (`saveQlfTerm`) (pl-qlf.c)."
-function addDirectiveWic(
-    ld::PL_local_data{T}, state::wic_state{T}, term::term_t
-)::Bool where {T}
-    fd = state.wicFd::IOSTREAM
-
-    closePredicateWic(state)
-    Sputc(Int('D'), fd)
-    qlfPutInt64(Int64(ld.read_source.position.lineno), fd)
-
-    return saveQlfTerm(ld, state, term)
-end
-
-# PORT: pl-qlf.c importWic
-# (pl-qlf.c:3256-3272)
-# DIVERGES: `GET_LD` is the argument `ld`; `atomToImportStrength` takes the term type; the `DEBUG(MSG_QLF_IMPORT, ...)` line is left out;
-# `assert(flags >= 0)` is `@assert`.
-"Record the import of `proc` with the strength `strength` (`weak` or `strong`) in the state file: `I`, the procedure, the strength's flag (pl-qlf.c)."
-function importWic(
-    ld::PL_local_data{T}, state::wic_state{T}, proc::Procedure{T}, strength::T
-)::Bool where {T}
-    flags = atomToImportStrength(T, strength)
-    @assert flags >= 0
-    closePredicateWic(state)
-
-    Sputc(Int('I'), state.wicFd::IOSTREAM)
-    saveXRProc(ld, state, proc)
-    qlfPutInt64(Int64(flags), state.wicFd::IOSTREAM)
-
-    return true
-end
-
 # ── the boot loop (pl-qlf.c:4691-4820) ─────────────────────────────────────────────────────────────
 
 # ORIGINAL (LB3): `source_file_name` (an atom, NULL_ATOM while no file is read) as the text `%s` prints.
@@ -1445,6 +1386,65 @@ function wic_state{T}(file::String) where {T}
     state = wic_state{T}()
     state.wicFile = file
     return state
+end
+
+# PORT: pl-qlf.c addClauseWic
+# (pl-qlf.c:3222-3238)
+# DIVERGES: the state is an argument: `LD->qlf.write_state` is typed `Nothing` in this kernel (LD2), so `compileFile` still calls the `Nothing`
+# method and nothing links a state to the boot loop yet; `source_line_no` is `ld.read_source.position.lineno`, `ATOM_development` is `:development`;
+# `GET_LD` is the argument `ld`; `pl_write(term)` is collected, as the `Nothing` method's.
+"Assert the clause `term` read from `file` at the end of its predicate and save it in the state file `state` (pl-qlf.c)."
+function addClauseWic(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, state::wic_state{T}, term::term_t, file::T
+)::Bool where {T}
+    loc = sourceloc{T}(file, ld.read_source.position.lineno)   # loc.file = file; loc.line = source_line_no
+
+    clause = assert_term!(gd, ld, term, 0, CL_END, file, loc, 0)
+    if clause !== nothing
+        openPredicateWic(ld, state, clause.predicate, mk_sym(T, :development))
+        saveWicClause(ld, state, clause)
+        return true
+    end
+
+    _qlf_Sdprintf!(ld, "Failed to compile: ")
+    _qlf_pl_write!(ld, term)                        # pl_write(term)
+    return false
+end
+
+# PORT: pl-qlf.c addDirectiveWic
+# (pl-qlf.c:3241-3250)
+# DIVERGES: `GET_LD` is the argument `ld` (first, as for every function of the file that reads the local data); `source_line_no` is
+# `ld.read_source.position.lineno`. `compileFile` still calls the `Nothing` method (no state, LD2).
+"Record the directive `term` in the state file `state`: the open predicate's `X`, `D`, the source line and the term (`saveQlfTerm`) (pl-qlf.c)."
+function addDirectiveWic(
+    ld::PL_local_data{T}, state::wic_state{T}, term::term_t
+)::Bool where {T}
+    fd = state.wicFd::IOSTREAM
+
+    closePredicateWic(state)
+    Sputc(Int('D'), fd)
+    qlfPutInt64(Int64(ld.read_source.position.lineno), fd)
+
+    return saveQlfTerm(ld, state, term)
+end
+
+# PORT: pl-qlf.c importWic
+# (pl-qlf.c:3256-3272)
+# DIVERGES: `GET_LD` is the argument `ld`; `atomToImportStrength` takes the term type; the `DEBUG(MSG_QLF_IMPORT, ...)` line is left out;
+# `assert(flags >= 0)` is `@assert`.
+"Record the import of `proc` with the strength `strength` (`weak` or `strong`) in the state file: `I`, the procedure, the strength's flag (pl-qlf.c)."
+function importWic(
+    ld::PL_local_data{T}, state::wic_state{T}, proc::Procedure{T}, strength::T
+)::Bool where {T}
+    flags = atomToImportStrength(T, strength)
+    @assert flags >= 0
+    closePredicateWic(state)
+
+    Sputc(Int('I'), state.wicFd::IOSTREAM)
+    saveXRProc(ld, state, proc)
+    qlfPutInt64(Int64(flags), state.wicFd::IOSTREAM)
+
+    return true
 end
 
 # ── the QLF header: versions and compatibility (pl-qlf.c:573-636, 3329-3355, 3498-3578, 3648-3680, 3802-3816, 3914-3932) ──
@@ -2690,6 +2690,25 @@ const V_A_INTEGER = 259
 "The number of instructions of the pin (pl-vmi.h `I_HIGHEST`): an op of a state file must be below it."
 const _PIN_I_HIGHEST = length(_PIN_VMI_NAMES)
 
+# PORT: pl-qlf.c vm_rlabel as vm_rlabel
+"One jump of a clause being loaded that waits for its label (pl-qlf.c `struct vm_rlabel`): where the jump is, where its instruction starts, the label."
+struct vm_rlabel
+    offset::Int                                     # location of jump
+    soi::Int                                        # start of instruction
+    id::UInt32                                      # label id
+end
+
+# PORT: pl-qlf.c vm_rlabel_state as vm_rlabel_state
+# DIVERGES: the `tmp_buffer` of labels is a vector (src/pl-op.jl's precedent: `initBuffer` is `empty!`).
+"The labels of the clause being loaded (pl-qlf.c `struct vm_rlabel_state`)."
+mutable struct vm_rlabel_state
+    soi::Int                                        # offset for start of instruction
+    buf::Vector{vm_rlabel}                          # buffer labels
+end
+
+"A label state of no labels, offset 0."
+vm_rlabel_state() = vm_rlabel_state(0, vm_rlabel[])
+
 # ORIGINAL (QLFB6c): the clause upstream's `loadPredicate` builds in a `tmp_buffer` (the `struct clause` header and its code words), as the kernel's
 # separate vectors, with the label state, the context module `ctx` (the module a procedure operand is looked up in), `has_dicts`' place (the
 # clause refused, below) and the flag `I_CONTEXT` sets on the clause.
@@ -3488,25 +3507,6 @@ function initSourceMarks(state::wic_state)::Nothing
     state.source_mark_tail = nothing
     return nothing
 end
-
-# PORT: pl-qlf.c vm_rlabel as vm_rlabel
-"One jump of a clause being loaded that waits for its label (pl-qlf.c `struct vm_rlabel`): where the jump is, where its instruction starts, the label."
-struct vm_rlabel
-    offset::Int                                     # location of jump
-    soi::Int                                        # start of instruction
-    id::UInt32                                      # label id
-end
-
-# PORT: pl-qlf.c vm_rlabel_state as vm_rlabel_state
-# DIVERGES: the `tmp_buffer` of labels is a vector (src/pl-op.jl's precedent: `initBuffer` is `empty!`).
-"The labels of the clause being loaded (pl-qlf.c `struct vm_rlabel_state`)."
-mutable struct vm_rlabel_state
-    soi::Int                                        # offset for start of instruction
-    buf::Vector{vm_rlabel}                          # buffer labels
-end
-
-"A label state of no labels, offset 0."
-vm_rlabel_state() = vm_rlabel_state(0, vm_rlabel[])
 
 # PORT: pl-qlf.c vm_wlabel as vm_wlabel
 # DIVERGES: `address` (a `Code` pointer) is a 1-based position in the code of the clause, 0 for NULL.
