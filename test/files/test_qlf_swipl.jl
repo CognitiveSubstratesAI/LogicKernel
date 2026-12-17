@@ -875,7 +875,7 @@ end
         )
             st, ans = versions(f)
             @test st === :true
-            @test ans[2:6] == [i(x) for x in vs]
+            @test ans[3:7] == [i(x) for x in vs]
             if cm === nothing
                 @test _ql_call(gd, ld, "\$qlf_is_compatible", _QL[_qls(f)]) === :ok
             else
