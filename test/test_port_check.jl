@@ -1119,7 +1119,8 @@ end
         row(name) = only(filter(k -> k.name == name, NEW_AT_TARGET))
         mktempdir() do base
             up = joinpath(base, "swipl-devel")
-            for f in ("src/pl-data.h", "src/os/pl-table.c", "src/pl-inline.h")
+            for f in
+                ("src/pl-incl.h", "src/pl-data.h", "src/os/pl-table.c", "src/pl-inline.h")
                 _pc_write(up, f, "int still_here;\n")
             end
             _pc_git(up, "init", "-q")
@@ -1145,7 +1146,10 @@ end
                 _pc_write(
                     root,
                     "src/pl-incl.jl",
-                    hdr("src/pl-data.h", incl_at) * "\n" * join(incl, "\n")
+                    # first header line = the mirrored path (pl-incl.h); the second is the one the markers cite
+                    "# UPSTREAM: swipl-devel src/pl-incl.h @ $sha\n" *
+                    "# UPSTREAM: swipl-devel src/pl-data.h @ $incl_at\n# CLASS: design\n\n" *
+                    join(incl, "\n")
                 )
                 tab === nothing ||
                     _pc_write(
@@ -1164,9 +1168,13 @@ end
             end
             function verdict(root; upstream_dirs=dirs, kw...)
                 res = port_check(root; upstream_dirs=upstream_dirs, kw...)
-                # the fixture carries no docs/: those two verdicts, and only those, are set aside
+                # the fixture carries no docs/ and its upstream has no snapshot of the real tree's directories: those
+                # three verdicts, and only those, are set aside
                 vs = filter(
-                    v -> !occursin(r"^(INVENTORY|ARCHITECTURE)-MISSING ", v),
+                    v ->
+                        !occursin(
+                            r"^(INVENTORY|ARCHITECTURE)-MISSING |^SNAPSHOT-STALE ", v
+                        ),
                     res.violations
                 )
                 return _pc_codes(vs), _pc_codes(res.new_at_target), res
@@ -1244,6 +1252,27 @@ end
             # (c) the whole kernel file of a row is gone
             got, hits, _ = verdict(tree("nofile"; tab=nothing))
             @test got == [] && hits == [("NEW-AT-TARGET", "pl-incl.jl")]
+
+            # ROW 5: an inert row exempts NOTHING and hides NOTHING (audit D-1522 (1)(ii)). A marker whose name is missing
+            # at the pin and is not listed stays UPSTREAM-NAME-MISSING while the rows of its own file and upstream path
+            # (their markers are not in the tree) sit beside it: (a) pl-incl.jl: VARIANT_BIT and its ten siblings have no
+            # marker here; (b) pl-table.jl: htable_advance_kvs has no marker here
+            got, hits, r = verdict(
+                tree("inert_incl"; incl=[mark("pl-data.h", "M_THIRD_GONE")])
+            )
+            @test sum(f -> length(f.markers), r.files) == 2     # both sides non-empty
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
+            @test got == [("UPSTREAM-NAME-MISSING", "pl-incl.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-table.jl")]
+            got, hits, r = verdict(
+                tree("inert_tab"; tab=[mark("pl-table.c", "M_OTHER_GONE")])
+            )
+            @test sum(f -> length(f.markers), r.files) == 2
+            @test length(r.new_at_target) ==
+                length(_pc_marked_rows(r.files, NEW_AT_TARGET)) == 1
+            @test got == [("UPSTREAM-NAME-MISSING", "pl-table.jl")]
+            @test hits == [("NEW-AT-TARGET", "pl-incl.jl")]
         end
     end
 end
