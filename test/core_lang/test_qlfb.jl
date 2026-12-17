@@ -833,7 +833,8 @@ end
         vcat(_qx_code(LK.XR_STRING_UTF8),
             _qx_bytes(w -> LK.qlfPutStringW(UInt32[0x20ac, 0x61], UInt(2), w)))
     )
-    @test LK.PL_get_wchars(ld, _qx_slot(ld, LK.loadXR(ld, st)), UInt32(LK.CVT_STRING)) == UInt32[0x20ac, 0x61]
+    @test LK.PL_get_wchars(ld, _qx_slot(ld, LK.loadXR(ld, st)), UInt32(LK.CVT_STRING)) ==
+        UInt32[0x20ac, 0x61]
     # XR_FUNCTOR takes its id BEFORE its name's entry: the functor is 1, the atom 2
     st = _qx_state(
         vcat(_qx_code(LK.XR_FUNCTOR), _qx_atom("foo"),
@@ -1163,6 +1164,10 @@ _q5_hdr(path) = vcat(
     _qx_bytes(w -> LK.qlfPutString(path, LK.STR_NOLEN, w))
 )
 _q5_atom(s) = LK.mk_sym(_R, Symbol(s))
+"Terms are compared through the interface, never with `==` (the alternative term types refuse it)."
+_q5_same(a, b) = LK.compareStandard(a, b, true) == 0
+_q5_same(a::AbstractVector, b::AbstractVector) =
+    length(a) == length(b) && all(_q5_same(x, y) for (x, y) in zip(a, b))
 _q5_text(w) = String(LK.sym_text(w))
 
 "A BOOTED database whose `qd_ran/1` is dynamic, with the message collector installed and an open foreign frame."
@@ -1312,7 +1317,8 @@ end
     )
     # called in the module `system` (the `user` slot of `_rcall` is the module it resolves in: `:/2` is no procedure of `user` here)
     sysdb = _RDB(gd, ld, LK.MODULE_system(gd))
-    incl() = [t for (t, _) in _rcall(sysdb, _rf("\$included", _rv(1), _rv(2), _rv(3), _rv(4)))]
+    incl() =
+        [t for (t, _) in _rcall(sysdb, _rf("\$included", _rv(1), _rv(2), _rv(3), _rv(4)))]
     n0 = length(incl())
     st = _qx_state(vcat(new, _qx_code(0x55)))
     @test LK.loadInclude(ld, st, false) && LK.Sgetc(st.wicFd) == 0x55
@@ -1385,7 +1391,7 @@ end
     lk_take_messages!(ld)
     st = _qx_state(props)
     @test LK.loadModuleProperties(ld, st, m2, true)
-    @test m2.class == class0 && m2.supers == supers0 &&
+    @test _q5_same(m2.class, class0) && m2.supers == supers0 &&
         !haskey(m2.public_, (LK.sym_key(_q5_atom(:foo)), 2))
     msgs = _q5_msgs(ld)
     @test any(
@@ -1574,7 +1580,7 @@ end
     class0, supers0 = dm.class, copy(dm.supers)
     sf = LK.lookupSourceFile(gd, _q5_atom("/s/dm.pl"), true)
     @test LK.declareModule(gd, ld, _q5_atom(:qdm), nothing, nothing, sf, 17, false)
-    @test dm.class == class0 && dm.supers == supers0 && dm.file == sf.index &&
+    @test _q5_same(dm.class, class0) && dm.supers == supers0 && dm.file == sf.index &&
         dm.line_no == 17 && ld.modules_source == dm.index
     # with a class and a super: the class replaced, the super the only one
     sup = LK.lookupModule(gd, _q5_atom(:qdsup))
@@ -1906,7 +1912,7 @@ end
     # H_ATOM / B_ATOM / L_ATOM: atom_operand(literal, atom word)
     r, b, = _q6_run(:H_ATOM, _qx_atom("qfoo"); db=db)
     @test b.codes == [LK.H_ATOM, LK.atom_operand(c(1), LK._atom_word!(ld, foo))] &&
-        b.literals == [foo]
+        _q5_same(b.literals, [foo])
     @test LK.atom_literal(b.codes[2]) == 1 &&
         LK.atom_operand_word(b.codes[2]) == LK._atom_word!(ld, foo)
     r, b, = _q6_run(:B_ATOM, _qx_atom("qfoo"); db=db)
@@ -1916,7 +1922,7 @@ end
         [LK.L_ATOM, LK.VAROFFSET(2), LK.atom_operand(c(1), LK._atom_word!(ld, foo))]
     # B_UNIFY_FC / B_UNIFY_VC / B_EQ_VC / B_NEQ_VC: the plain literal index, an atom or an integer constant
     r, b, = _q6_run(:B_UNIFY_FC, vcat(_q5_i64(1), _qx_atom("qfoo")); db=db)
-    @test b.codes == [LK.B_UNIFY_FC, LK.VAROFFSET(1), c(1)] && b.literals == [foo]
+    @test b.codes == [LK.B_UNIFY_FC, LK.VAROFFSET(1), c(1)] && _q5_same(b.literals, [foo])
     r, b, = _q6_run(:B_UNIFY_VC, vcat(_q5_i64(2), _q5_int(7)); db=db)
     @test b.codes == [LK.B_UNIFY_VC, LK.VAROFFSET(2), c(1)] &&
         LK.gnd_equal(b.literals[1], LK.mk_gnd(_R, 7))
@@ -1932,7 +1938,8 @@ end
     # a functor: the literal of its name, its arity, its word
     r, b, = _q6_run(:H_FUNCTOR, _q5_func("qfoo", 2); db=db)
     f = LK.lookupFunctorDef(ld.functors, LK._atom_word!(ld, foo), 2)
-    @test b.codes == [LK.H_FUNCTOR, LK.functor_operand(c(1), 2, f)] && b.literals == [foo]
+    @test b.codes == [LK.H_FUNCTOR, LK.functor_operand(c(1), 2, f)] &&
+        _q5_same(b.literals, [foo])
     @test LK.functor_literal(b.codes[2]) == 1 && LK.functor_arity(b.codes[2]) == 2 &&
         LK.functor_operand_word(b.codes[2]) == f
     # `$expr/n` has no literal: the literal 0
@@ -2187,7 +2194,8 @@ end
                 "qlpe",
                 0,
                 cls(4, nul, nul, 0, 0, 0,
-                    ins(:I_ENTER), ins(:I_CONTEXT), _qx_code(LK.XR_MODULE), _qx_atom("qa6d"),
+                    ins(:I_ENTER), ins(:I_CONTEXT), _qx_code(LK.XR_MODULE),
+                    _qx_atom("qa6d"),
                     ins(:I_EXITFACT))
             )
         )
