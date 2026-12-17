@@ -7,7 +7,7 @@ using Test, LogicKernel
 
 const LK = LogicKernel
 
-# TERM TYPES PER CHUNK: none — no term is built; the file is the same on every type and loads the harness like its siblings
+# TERM TYPES PER CHUNK: REFERENCE — no term is built; the file is the same on every type and loads the harness like its siblings
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 
 @testset "VMIPLAN3: pl-vmi.c names with no code here" begin
