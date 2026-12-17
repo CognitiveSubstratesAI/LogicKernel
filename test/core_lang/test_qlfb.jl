@@ -660,7 +660,10 @@ _qx_code(cs...) = UInt8[UInt8(c) for c in cs]
 "A state of `_R` reading `bytes`, with a load state that moved nothing and a fresh XR table."
 function _qx_state(bytes::Vector{UInt8}; version::Int=72)
     st = LK.wic_state{_R}()
-    st.wicFd = _qb_in(bytes)
+    # a FILE stream, as the loader's own (Sopen_file "rbr", pl-qlf.c:1683): Stell of a Sopen_string stream is -1 upstream (no seek function, no position)
+    path = joinpath(_QB_DIR, "x$(_QB_COUNT[] += 1).qlf")
+    write(path, bytes)
+    st.wicFd, _ = LK.Sopen_file(path, "rbr")
     st.saved_version = version
     st.wicFile = "x.qlf"
     st.load_state = LK.qlf_state{_R}("", "", false, nothing, nothing)
