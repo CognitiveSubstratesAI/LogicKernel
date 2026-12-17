@@ -1310,12 +1310,9 @@ end
         _qx_atom("f"),
         _qx_bytes(w -> LK.qlfPutDouble(1.5, w))
     )
-    incl() = [
-        t for (t, _) in _rcall(
-            db,
-            _rf(":", _rs(:system), _rf("\$included", _rv(1), _rv(2), _rv(3), _rv(4)))
-        )
-    ]
+    # called in the module `system` (the `user` slot of `_rcall` is the module it resolves in: `:/2` is no procedure of `user` here)
+    sysdb = _RDB(gd, ld, LK.MODULE_system(gd))
+    incl() = [t for (t, _) in _rcall(sysdb, _rf("\$included", _rv(1), _rv(2), _rv(3), _rv(4)))]
     n0 = length(incl())
     st = _qx_state(vcat(new, _qx_code(0x55)))
     @test LK.loadInclude(ld, st, false) && LK.Sgetc(st.wicFd) == 0x55
@@ -2161,7 +2158,6 @@ end
 
     # a forward jump: I_ENTER (argKey of assertDefinition accepts only a head instruction, I_ENTER and the like first: pl-comp.c:6150; a body starts
     # after I_ENTER), C_IFTHENELSE var 4, label 9, then I_NOP, V_LABEL 9: the distance is the one word of I_NOP
-
     st = _qx_state(
         vcat(
             rec(
