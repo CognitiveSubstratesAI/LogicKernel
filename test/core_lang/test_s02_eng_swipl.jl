@@ -332,8 +332,9 @@ end
         @test LK.GLOBAL_LD() === ld
         # the engine no longer exists: is_engine/1 false; destroying it again raises existence_error(engine, E)
         @test !_call(ld, _ISENGINE, h)[1]
+        # (the engine was made with the alias `eng`, so its handle is that text atom: the culprit E is `eng`, a text, not a blob)
         ok, _ = _call(ld, _EDESTROY, h)
-        @test !ok && _formal(ld) == ["existence_error", "engine", "<other>"]
+        @test !ok && _formal(ld) == ["existence_error", "engine", "eng"]
         # the alias can be taken again
         ok, _ = _new(ld, _between(), _alias_opts("eng"))
         @test ok
