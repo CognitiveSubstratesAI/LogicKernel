@@ -2159,14 +2159,16 @@ end
     @test ref.clause.line_no == 1 && ref.next.clause.line_no == 2 &&
         ref.next.clause.codes == [LK.I_ENTER, LK.I_EXIT]
 
-    # a forward jump: C_IFTHENELSE var 4, label 9, then I_NOP, V_LABEL 9: the distance is the one word of I_NOP
+    # a forward jump: I_ENTER (argKey of assertDefinition accepts only a head instruction, I_ENTER and the like first: pl-comp.c:6150; a body starts
+    # after I_ENTER), C_IFTHENELSE var 4, label 9, then I_NOP, V_LABEL 9: the distance is the one word of I_NOP
+
     st = _qx_state(
         vcat(
             rec(
                 "qlpd",
                 0,
                 cls(3, nul, nul, 0, 5, 0,
-                    ins(:C_IFTHENELSE), _q5_i64(4), _q5_u32(9), ins(:I_NOP),
+                    ins(:I_ENTER), ins(:C_IFTHENELSE), _q5_i64(4), _q5_u32(9), ins(:I_NOP),
                     _q5_u32(LK.V_LABEL), _q5_u32(9), ins(:I_EXITFACT))
             )
         )
@@ -2174,6 +2176,7 @@ end
     @test LK.loadPredicate(ld, st, false)
     cl = first_clause(defof("qlpd", 0))
     @test cl.codes == [
+        LK.I_ENTER,
         LK.C_IFTHENELSE,
         LK.VAROFFSET(4),
         reinterpret(LK.code, Int64(1)),
@@ -2188,7 +2191,7 @@ end
                 "qlpe",
                 0,
                 cls(4, nul, nul, 0, 0, 0,
-                    ins(:I_CONTEXT), _qx_code(LK.XR_MODULE), _qx_atom("qa6d"),
+                    ins(:I_ENTER), ins(:I_CONTEXT), _qx_code(LK.XR_MODULE), _qx_atom("qa6d"),
                     ins(:I_EXITFACT))
             )
         )
