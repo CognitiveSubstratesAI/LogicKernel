@@ -804,7 +804,7 @@ end
 # `table_monotonic`, `agc_margin`, `string_stack_tripwire`, `heartbeat`, `encoding`, `unicode_atoms`,
 # `theme`, `incomparable` (`LD->prolog_flag.incomparable_error`), the ci_* and tabling restraint flags (pseudo-flags of pl-index.c and pl-tabling.c, whose state is
 # constants here), the arithmetic LIMITS (`max_rational_size`, `max_integer_size`: set_arith_flag refuses a value other than
-# `infinite`, AR1) and `file_name_case_handling`.
+# `infinite`, AR1). `file_name_case_handling` has its setter (`setFileNameCaseHandling`).
 # `on_error`/`on_warning` are checked and stored (the `halt`/`status` actions belong to the toplevel).
 "Refuse setting the flag `key`: its upstream side effect `effect` is not ported (design D4; R2 F1b)."
 function _flag_not_ported(key::T, effect::String) where {T}
@@ -999,6 +999,36 @@ function setOccursCheck(ld::PL_local_data{T}, a::T)::Bool where {T}
         return true
     end
     return PL_error(ld, ERR_DOMAIN, mk_sym(T, :occurs_check), _flag_atom_ref(ld, a))
+end
+
+# PORT: pl-prologflag.c setFileNameCaseHandlingName
+# DIVERGES: the local data is an argument (upstream's `GET_LD`); `name` is a Julia string (`const char *`).
+"Set the file-name case bits of the mask from `case_sensitive`, `case_preserving` or `case_insensitive`; false for another name (pl-prologflag.c)."
+function setFileNameCaseHandlingName(ld::PL_local_data, name::AbstractString)::Bool
+    if name == "case_sensitive"
+        setPrologFlagMask!(ld, PLFLAG_FILE_CASE)
+        setPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
+    elseif name == "case_preserving"
+        setPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
+        clearPrologFlagMask!(ld, PLFLAG_FILE_CASE)
+    elseif name == "case_insensitive"
+        clearPrologFlagMask!(ld, PLFLAG_FILE_CASE)
+        clearPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
+    else
+        return false
+    end
+    return true
+end
+
+# PORT: pl-prologflag.c setFileNameCaseHandling
+"Set the `file_name_case_handling` flag from the atom `a`; else `domain_error(file_name_case_handling, A)` (pl-prologflag.c)."
+function setFileNameCaseHandling(ld::PL_local_data{T}, a::T)::Bool where {T}
+    if !setFileNameCaseHandlingName(ld, sym_text(a))
+        return PL_error(
+            ld, ERR_DOMAIN, mk_sym(T, :file_name_case_handling), _flag_atom_ref(ld, a)
+        )
+    end
+    return true
 end
 
 # PORT: pl-prologflag.c setStreamTypeCheck
@@ -1329,7 +1359,7 @@ end
 # PORT: pl-prologflag.c set_flag_value
 # DIVERGES: the database and the local data are arguments, the module is its record, and the key an atom. The side
 # effects the kernel has none for are refused by name (design D4): `tty_control` (changed), `debug_on_interrupt`, `incomparable`, `encoding`,
-# `unicode_atoms`, `file_name_case_handling`, `table_monotonic`, `theme`, `agc_margin`, `table_space`,
+# `unicode_atoms`, `table_monotonic`, `theme`, `agc_margin`, `table_space`,
 # `table_compile_threshold`, `table_drop_intermediate`, `string_stack_tripwire` and `heartbeat`.
 # Since R2 F1c `debug` and `debugger_show_context` are accepted: `debug` calls `debugmode` and `tracemode` (src/pl-trace.jl) and
 # `rval` is their answer, as upstream's (pl-prologflag.c:1317-1326); the value goes to the table as upstream does, the mask bit only if `rval`.
@@ -1440,7 +1470,7 @@ function set_flag_value(
         elseif name == "stream_type_check"
             setStreamTypeCheck(ld, a) || return false
         elseif name == "file_name_case_handling"
-            _flag_not_ported(k, "setFileNameCaseHandling")
+            setFileNameCaseHandling(ld, a) || return false
         elseif name == "autoload"
             setAutoload(ld, a) || return false
         elseif name == "table_monotonic"
