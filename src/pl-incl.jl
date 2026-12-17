@@ -2117,6 +2117,11 @@ const ALERT_QUEUE_RD = 1
 "Alert channel type: the thread waits to write a message queue, on its `drain_var` (pl-thread.h `ALERT_QUEUE_WR`)."
 const ALERT_QUEUE_WR = 2
 
+# PORT: pl-thread.h ALERT_LOCK_CV
+# (pl-thread.h:214-216 at the pin, under `#if STDC_CV_ALERT`; the `type` of `LD->thread.alert`, `thread_wait_signal`)
+"Alert channel type: the thread waits for a signal on its alert condition (pl-thread.h `ALERT_LOCK_CV`)."
+const ALERT_LOCK_CV = 3
+
 # PORT: pl-incl.h ALERT_DEPTHLIMIT
 "Alert bit: a depth limit is set (pl-incl.h `ALERT_DEPTHLIMIT`; P3, `call_with_depth_limit/3`)."
 const ALERT_DEPTHLIMIT = Int32(0x010)

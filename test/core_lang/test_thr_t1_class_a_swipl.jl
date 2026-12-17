@@ -6,7 +6,7 @@
 #   * `startCritical` / `endCritical` (pl-setup.c:1313-1325): the count nests; endCritical gives false only when the count reaches 0 with
 #     `alerted` set and an exception pending, and true on every other combination;
 #   * `handleSignals` (pl-setup.c:1239-1246): while `critical` is non-zero it returns 0 and leaves the pending bit; at 0 it serves the signal;
-#   * `alertThread` (pl-thread.c:1831-1893): -1 when the thread waits on nothing; 1 and the waiter wakes for ALERT_QUEUE_RD and ALERT_QUEUE_WR;
+#   * `alertThread` (pl-thread.c:1831-1893): -1 when the thread waits on nothing; 1 and the waiter wakes for ALERT_QUEUE_RD, ALERT_QUEUE_WR and ALERT_LOCK_CV;
 #     L_ALERT is free afterwards and is free while the broadcast waits for the condition's lock (the broadcast follows the unlock).
 # The kill rows are `@test`s INSIDE testsets (a top-level failing `@test` gives no verdict in CI mode).
 using Test, LogicKernel
@@ -36,6 +36,7 @@ _done_in_time(t::Task) = timedwait(() -> istaskdone(t), 10.0) === :ok
     @test ld.thread_sig_head === nothing
     @test ld.thread_sig_tail === nothing
     @test LK.ALERT_QUEUE_RD == 1 && LK.ALERT_QUEUE_WR == 2          # pl-thread.h:212-213
+    @test LK.ALERT_LOCK_CV == 3                                     # pl-thread.h:215 (STDC_CV_ALERT)
 end
 
 @testset "THR-T1 r02: is_signalled_unblocked (pl-inline.h:625-634)" begin
@@ -134,8 +135,10 @@ end
     ld.thread_alert_type = 0
 end
 
-for (name, type) in
-    (("ALERT_QUEUE_RD", LK.ALERT_QUEUE_RD), ("ALERT_QUEUE_WR", LK.ALERT_QUEUE_WR))
+for (name, type) in (
+    ("ALERT_QUEUE_RD", LK.ALERT_QUEUE_RD), ("ALERT_QUEUE_WR", LK.ALERT_QUEUE_WR),
+    ("ALERT_LOCK_CV", LK.ALERT_LOCK_CV),
+)
     @testset "THR-T1 r06: alertThread wakes a waiter, $name (pl-thread.c:1840-1848)" begin
         gd, ld = _gd_ld()
         cond = Threads.Condition()
