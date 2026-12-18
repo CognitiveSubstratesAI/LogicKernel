@@ -2711,9 +2711,9 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 404 | 0 | 18 | 3 | 1 |
 | refusal sites | 0 | 88 | 0 | 0 | 19 |
-| Prolog flags | 66 | 11 | 20 | 0 | 31 |
+| Prolog flags | 66 | 10 | 20 | 0 | 30 |
 | VM instructions | 224 | 0 | 9 | 0 | 0 |
-| **total** | 694 | 99 | 47 | 3 | 51 |
+| **total** | 694 | 98 | 47 | 3 | 50 |
 
 #### The boot and library files
 
@@ -2780,7 +2780,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | TB5-TB9 | 1 | 0 | 1 | `refusal what` |
 | WR2 | 1 | 0 | 1 | `refusal writing a grounded value SWI has no type…` |
 | WRAP1 | 1 | 0 | 1 | `refusal freeCodesDefinition! of a wrapped predic…` |
-| NO OWNER | 51 | 21 | 30 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, … +43 |
+| NO OWNER | 50 | 21 | 29 | `apple_current_locale_identifier/1`, `flag ci_set_flag (pl-index.c)`, `flag agc_margin`, `flag app_name`, `flag apple`, `flag apple_universal_binary`, `flag argv`, `flag associated_file`, … +42 |
 
 #### Missing and refused per category
 
@@ -2790,7 +2790,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [18, 0, 20, 9]
-    line [0, 88, 11, 0]
+    line [0, 88, 10, 0]
 ```
 
 <!-- END GENERATED R2 status -->
