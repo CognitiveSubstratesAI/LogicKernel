@@ -5,6 +5,7 @@
 # UPSTREAM: swipl-devel src/pl-variant.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-file.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-gc.c @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-qlf.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-os.c @ 18168e629eab
 # CLASS: code
 # COPYRIGHT: Copyright (c)  1997-2025, University of Amsterdam
@@ -740,6 +741,131 @@ mutable struct thread_sig{T}
     blocked::Bool                                               # Signal is blocked
 end
 
+# ── the state of the writer and the reader: the structs, the XR table, the label states (pl-qlf.c:235-293, 1327-1360, 2423-2445, 2757-2778, 3277-3283) ──
+# QLF2: the types the state-file functions below take, and the functions that set them up and take them down. A `Table` made here has no
+# `free_symbol` hook: upstream's `freeXRSymbol` and `freeMapping` only `PL_unregister_atom` an atom word, and this kernel has no atom GC
+# (src/pl-fli.jl `PL_unregister_atom` is a refusal, src/pl-dbref.jl, src/pl-gvar.jl keep it a no-op), so the hook has nothing to do.
+
+# PORT: pl-qlf.c freeMapping
+# (pl-qlf.c:4379-4386)
+# DIVERGES: `PL_unregister_atom` of an atom word is a no-op (no atom GC, src/pl-gvar.jl), so there is nothing to release; the function is
+# kept so the hook of the `'\$map_id'/2` table reads as upstream's.
+"Release one entry (`name` -> `value`) of the identifier map of a state: nothing, as no atom is reference counted (pl-qlf.c)."
+function freeMapping(name::UInt64, value::UInt64)::Nothing
+    return nothing
+end
+
+# PORT: pl-qlf.c source_mark as source_mark
+# DIVERGES: `file_index` is a `long`, an `Int`; `next` is `nothing` for NULL.
+"One recorded location of a source in the state file being written (pl-qlf.c `struct source_mark`)."
+mutable struct source_mark
+    file_index::Int                                 # long
+    next::Union{Nothing, source_mark}
+end
+
+# PORT: pl-qlf.c XR_BLOCKS
+"The number of doubling blocks of a loaded state's XR table (pl-qlf.c)."
+const XR_BLOCKS = 32
+
+# ORIGINAL (QLFB): the pointers an XR entry holds are the four kinds of `savedXRPointer`'s callers: a blob type, a module, a procedure and a
+# source file (the writer's `_xr_ptr2word` calls); the union names them, so the table needs no `Any`.
+"The objects a pointer word of the XR table stands for: a blob type, a module, a procedure or a source file."
+const XRPointer = Union{PL_blob_t, module_t, procedure, sourceFile}
+
+# PORT: pl-qlf.c xr_table as xr_table
+# DIVERGES: a block is a `Vector{UInt64}` (`nothing`: NULL); upstream's block `idx` is a pointer biased by its size so `blocks[idx][id]`
+# indexes it with the id itself. Here the three first blocks (`INIT_DYN_ARRAY`) are the one `preallocated` vector (ids 1..7 at 1..7), and
+# the block `idx >= 3` holds the ids `1<<idx` up to `(2<<idx) - 1` at the places 1 up (`lookupXrId`).
+"The external references of a state being loaded (pl-qlf.c `struct xr_table`): a doubling dynamic array of words."
+mutable struct xr_table
+    id::UInt32                                      # next id to give out
+    previous::Union{Nothing, xr_table}              # stack
+    blocks::Vector{Union{Nothing, Vector{UInt64}}}  # main table
+    preallocated::Vector{UInt64}                    # word preallocated[7]
+    pointers::Dict{UInt64, XRPointer}               # ORIGINAL (QLFB): the objects the pointer words stand for (`_xr_ptr2word`)
+end
+
+# ORIGINAL (QLF2): the state upstream's `pushXrIdTable` makes (`memset` 0, `t->id = 0`, `INIT_DYN_ARRAY(t)`, `t->previous = state->XR`),
+# without the link to the state: the caller sets `state.XR`.
+"A new, empty XR table above `previous` (pl-qlf.c `pushXrIdTable`'s initialisation)."
+function xr_table(previous::Union{Nothing, xr_table})::xr_table
+    pre = zeros(UInt64, 7)
+    blocks = Union{Nothing, Vector{UInt64}}[nothing for _ in 1:XR_BLOCKS]
+    blocks[1] = pre
+    blocks[2] = pre
+    blocks[3] = pre
+    return xr_table(UInt32(0), previous, blocks, pre, Dict{UInt64, XRPointer}())
+end
+
+# PORT: pl-qlf.c path_translated as path_translated
+"One translated path of a moved state (pl-qlf.c `struct path_translated`): the atom it was saved as and the one it is loaded as."
+mutable struct path_translated{T}
+    next::Union{Nothing, path_translated{T}}
+    from::T
+    to::T
+end
+
+# PORT: pl-qlf.c qlf_state as qlf_state
+# DIVERGES: the directories are `String`s; `translated` and `previous` are `nothing` for NULL.
+"The state of loading one state file (pl-qlf.c `struct qlf_state`): the directories it was saved in and is loaded from, and its translations."
+mutable struct qlf_state{T}
+    save_dir::String                                # Directory saved
+    load_dir::String                                # Directory loading
+    has_moved::Bool                                 # Paths must be translated
+    translated::Union{Nothing, path_translated{T}}  # Translated paths
+    previous::Union{Nothing, qlf_state{T}}          # previous saved state (reentrance)
+end
+
+# PORT: pl-qlf.c wic_state as wic_state
+# DIVERGES: the three file names are `String`s and the stream an `IOSTREAM` (`nothing`: NULL); `currentPred` and `currentSource` are a
+# `Definition` and a `SourceFile`; `savedXRTable` and `idMap` are tables without hooks (see above) and with `freeMapping`, so the hook
+# is part of the type; `errors.invalid_wide_chars` is the flat field `invalid_wide_chars`; the C `int` flags are `Int` and `Bool`.
+"The state of writing or reading one state file (pl-qlf.c `struct wic_state`)."
+mutable struct wic_state{T}
+    wicFile::Union{Nothing, String}                 # name of output file
+    mkWicFile::Union{Nothing, String}               # Wic file under construction
+    wicFd::Union{Nothing, IOSTREAM}                 # file descriptor of wic file
+
+    currentPred::Union{Nothing, Definition{T}}      # current procedure
+    currentSource::Union{Nothing, SourceFile{T}}    # current source file
+
+    idMap::Union{Nothing, Table{Nothing, typeof(freeMapping)}}      # mapped identifiers
+    savedXRTable::Union{Nothing, Table{Nothing, Nothing}}           # saved XR entries
+    savedXRTableId::Int                             # next id to hand out
+
+    source_mark_head::Union{Nothing, source_mark}   # Locations of sources
+    source_mark_tail::Union{Nothing, source_mark}
+    has_source_marks::Bool
+
+    saved_version::Int                              # Version saved
+    obfuscate::Int                                  # Obfuscate source
+    load_nesting::Int                               # Nesting level of loadPart()
+    load_state::Union{Nothing, qlf_state{T}}        # current load-state
+
+    XR::Union{Nothing, xr_table}                    # external references
+
+    invalid_wide_chars::Int                         # errors.invalid_wide_chars: Cannot represent due to UCS-2
+
+    parent::Union{Nothing, wic_state{T}}            # parent state
+end
+
+# ORIGINAL (QLF2): upstream declares a `wic_state` as a zeroed local (`wic_state state; memset(&state, 0, sizeof(state))`) or `PL_malloc`s one.
+"A `wic_state` with every field zero or NULL."
+function wic_state{T}() where {T}
+    return wic_state{T}(
+        nothing, nothing, nothing, nothing, nothing, nothing, nothing, 0,
+        nothing, nothing, false, 0, 0, 0, nothing, nothing, 0, nothing
+    )
+end
+
+# ORIGINAL (QLFB): a state that names the file it reads (`qlfInfo`'s `wic_state state; state.wicFile = file`).
+"A `wic_state` with every field zero or NULL but `wicFile`, the name of the file read."
+function wic_state{T}(file::String) where {T}
+    state = wic_state{T}()
+    state.wicFile = file
+    return state
+end
+
 # PORT: pl-global.h PL_local_data
 # DIVERGES: `index_ctx` is scratch upstream declares on the C stack in each firstClause/nextClause.
 # Since L1f (f3) every variable is a cell on `gstack`, the global stack (`gTop`), bound by overwriting
@@ -1019,7 +1145,7 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     cur_pred_enums::foreign_state_pool{cur_pred_enum}           # ('$c_current_predicate'/2's REDO_PTR states, R2 PR1)
     cur_enums::foreign_state_pool{cur_enum{T}}                  # (current_predicate/1's REDO_PTR states, R2 PR1)
     input_context_stack::Vector{input_context{T}}               # input_context_stack: see/seen's (R2 LB3)
-    qlf_write_state::Nothing                                    # qlf.write_state: always NULL, no state file (R2 LB3, LD2)
+    qlf_write_state::Union{Nothing, wic_state{T}}               # qlf.write_state: the state file being written (nothing: NULL, as at the boot; QLFB11)
     IO_output_stack::Vector{IOSTREAM}                           # IO.output_stack: the streams current_output was before each redirect (R2 O1B)
     prompt_current::T                                           # prompt.current: prompt/2's atom (R2 S2a)
     prompt_first::Union{Nothing, T}                             # prompt.first: prompt1/1's atom (R2 S2a)
@@ -1170,7 +1296,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         foreign_state_pool{cur_pred_enum}(),    # '$c_current_predicate'/2's states: none
         foreign_state_pool{cur_enum{T}}(),      # current_predicate/1's states: none
         input_context{T}[],                     # input_context_stack: empty (NULL)
-        nothing,                                # qlf.write_state: NULL (LD2: the state is never written)
+        nothing,                                # qlf.write_state: NULL (a state file is written only after `$qlf_open`/`$open_wic`)
         IOSTREAM[],                             # output_stack: no redirect (R2 O1B)
         mk_sym(T, Symbol("|: ")),               # prompt.current: ATOM_prompt (pl-file.c:536, initIO)
         nothing,                                # prompt.first: NULL_ATOM
