@@ -732,9 +732,11 @@ end
 
 # ORIGINAL: the engine in hand (`current`, `me`, `e`) is `Union{Nothing, AbstractLocalData}`, its term type is not known where it is put back: `invoke` names the one method of
 # `PL_set_engine`, so the call is no runtime dispatch (JET); the same form `PL_thread_destroy_engine` uses for `free_thread_info`. `PL_set_engine(e, NULL)`.
+# `@nospecialize(e)`: a helper whose declared parameter is a Union holding an abstract type is not specialised, so its call sites stayed runtime dispatch
+# (JET, measured 2026-12-18 with `report_opt` on a probe: helper with the Union 1 report, `@nospecialize` helper 0, `invoke` written at the site 0).
 "Attach the calling task to the engine `e`, whose term type is not known (`PL_set_engine(e, NULL)`); answers `(code, old)` as `PL_set_engine` does."
 function _set_engine(
-    e::Union{Nothing, AbstractLocalData, PL_engine_special}
+    @nospecialize(e::Union{Nothing, AbstractLocalData, PL_engine_special})
 )::Tuple{Int, Union{Nothing, AbstractLocalData}}
     return invoke(
         PL_set_engine,

@@ -22,7 +22,8 @@ BOOT = [
     "test/db/test_boot_image_swipl.jl",
 ]
 TOFF = ["test/core_lang/test_event_threads_off_swipl.jl"]
-TARGETS = T1 + T8 + BOOT + TOFF                          # the baseline job's list: the union of every mutant's targets
+TA = ["test/core_lang/test_thr_t1_class_a_swipl.jl"]          # THR-T1: names alertThread (TR1-M46 asks it as well as REST1)
+TARGETS = T1 + T8 + BOOT + TOFF + TA                          # the baseline job's list: the union of every mutant's targets
 PT = "src/pl-thread.jl"
 MUTANTS = [
     # ---- registration (BeginPredDefs)
@@ -204,7 +205,7 @@ MUTANTS = [
     # ---- thread_wait_signal, $thread_sigwait/1
     # TR1-E1 RETIRED (THREAD6): thread_wait_signal has no poll loop (its blocking arm waits on `ld.thread_alert_cond`, the STDC_CV_ALERT arm): no Pause(0.001) to alter.
     dict(id="TR1-M46 alertThread: ALERT_LOCK_CV is not an alertable channel (KILL r09 whose worker waits first: the thread_signal wakes nobody, _ended times out)",
-         file=PT, targets=T1 + ["test/core_lang/test_thr_t1_class_a_swipl.jl"],
+         file=PT, targets=T1 + TA,
          old=" || type == ALERT_LOCK_CV)",
          new=")"),
     dict(id="TR1-M42 thread_wait_signal: the pending bit is not cleared (KILL r09 !pendingGcSignal)",

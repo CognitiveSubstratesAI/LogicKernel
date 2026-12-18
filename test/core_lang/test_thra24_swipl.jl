@@ -444,6 +444,10 @@ end
 @testset "THR-A24 r10 attachConsole (pl-thread.c:7026-7040)" begin
     # a database with no `user:attach_console/0`: the call does not succeed; the exception it may leave is cleared
     gd, ld = _gd_ld()
+    # swipl (oracle): with the autoload flag off, `user:attach_console` raises existence_error(procedure, attach_console/0) and the call answers `no`;
+    # with autoload on, a booted swipl autoloads library(threadutil) and answers `yes`. This database has no `$undefined_procedure/4` hook, so the
+    # autoload flag is switched off to reach the existence-error path swipl takes (pending a state probe of the autoload-on path, S04B-FIX3 option A).
+    LK.clearPrologFlagMask!(ld, LK.PLFLAG_AUTOLOAD)
     @test LK.attachConsole(gd, ld) === false
     LK.PL_clear_exception(ld)
     @test LK.attachConsole(gd, ld) === false                        # the foreign frame was discarded: a second call works the same
