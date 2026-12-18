@@ -2040,6 +2040,16 @@ function _xr_word2ptr(state::wic_state, w::UInt64)
     return (state.XR::xr_table).pointers[w]
 end
 
+# ORIGINAL (QLFB): `word2ptr(type, w)` is a C cast to the pointer type `type`; the table holds `Any`, so the reader that knows the kind
+# of the entry names it here and the answer has that concrete type (a `module_t{T}`, a `Procedure{T}`, a `SourceFile{T}`, a `PL_blob_t`).
+"The object of the pointer word `w` as a `P` (pl-qlf.c `word2ptr(P, w)`): `nothing` for 0; an entry of another type is a bug (a Julia `TypeError`)."
+function _xr_word2ptr(
+    ::Type{P}, state::wic_state, w::UInt64
+)::Union{Nothing, P} where {P}
+    w == 0 && return nothing
+    return (state.XR::xr_table).pointers[w]::P
+end
+
 # PORT: pl-qlf.c qlfLoadError
 # (the macro `qlfLoadError(state)`: `qlfLoadError_ctx(state, __FILE__, __LINE__)`, pl-qlf.c:434)
 # DIVERGES: `__FILE__` is "pl-qlf.c", `__LINE__` is 0 (no Julia line is upstream's).
@@ -2153,7 +2163,7 @@ end
 # is a Julia `error` (upstream dereferences it).
 "Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data (pl-qlf.c)."
 function getBlob(ld::PL_local_data, state::wic_state)::UInt64
-    type = _xr_word2ptr(state, loadXR(ld, state))
+    type = _xr_word2ptr(PL_blob_t, state, loadXR(ld, state))
     type === nothing && error("QLF blob of an unknown type")
     fd = state.wicFd::IOSTREAM
 
@@ -2210,7 +2220,7 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
     elseif c == XR_PRED
         id = (t.id += UInt32(1))
         f = loadXR(ld, state)                               # word2functor(loadXR(state))
-        m = _xr_word2ptr(state, loadXR(ld, state))::module_t{T}
+        m = _xr_word2ptr(module_t{T}, state, loadXR(ld, state))::module_t{T}
         pname = _atom_value(ld, nameFunctor(ld.functors, f))
         xr = _xr_ptr2word(state, lookupProcedure(pname, arityFunctor(ld.functors, f), m))
     elseif c == XR_MODULE
@@ -2798,7 +2808,7 @@ function _qlf_operand!(
         push!(b.procedures, proc)
         push!(b.codes, code(length(b.procedures)))
     elseif kind == CA1_PROC || kind == CA1_LPROC
-        push!(b.procedures, _xr_word2ptr(state, loadXR(ld, state))::Procedure{T})
+        push!(b.procedures, _xr_word2ptr(Procedure{T}, state, loadXR(ld, state))::Procedure{T})
         push!(b.codes, code(length(b.procedures)))
     elseif kind == CA1_FUNC
         w = loadXR(ld, state)
@@ -2838,7 +2848,7 @@ function _qlf_operand!(
         )
         push!(b.codes, code(i))
     elseif kind == CA1_MODULE
-        m = _xr_word2ptr(state, loadXR(ld, state))
+        m = _xr_word2ptr(module_t{T}, state, loadXR(ld, state))
         push!(b.codes, m === nothing ? code(0) : code(m.index))
         if name === :I_CONTEXT && m !== nothing
             b.ctx = m
@@ -2971,7 +2981,7 @@ function loadPredicate(
     gd = _query_gd(ld)
     fd = state.wicFd::IOSTREAM
     f = loadXR(ld, state)
-    csf = nothing                                       # SourceFile csf = NULL
+    csf::Union{Nothing, SourceFile{T}} = nothing        # SourceFile csf = NULL
     proc = lookupProcedureToDefine(
         gd, ld, _atom_value(ld, nameFunctor(ld.functors, f)),
         Int(arityFunctor(ld.functors, f)),
@@ -3008,8 +3018,8 @@ function loadPredicate(
             )
             clause.line_no = qlfGetUInt32(fd)
 
-            of = _xr_word2ptr(state, loadXR(ld, state))
-            sf = _xr_word2ptr(state, loadXR(ld, state))
+            of = _xr_word2ptr(SourceFile{T}, state, loadXR(ld, state))
+            sf = _xr_word2ptr(SourceFile{T}, state, loadXR(ld, state))
             if sf !== nothing
                 acquireSourceFile(sf)
                 of !== sf && of !== nothing && acquireSourceFile(of)
@@ -3054,7 +3064,7 @@ end
 "Read an import record of the state file (the procedure and the import flags) and, unless `skip`, import its definition into the source module (pl-qlf.c)."
 function loadImport(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
     gd = _query_gd(ld)
-    proc = _xr_word2ptr(state, loadXR(ld, state))::Procedure{T}
+    proc = _xr_word2ptr(Procedure{T}, state, loadXR(ld, state))::Procedure{T}
     flags = Int(qlfGetInt32(state.wicFd::IOSTREAM))
 
     if !skip
