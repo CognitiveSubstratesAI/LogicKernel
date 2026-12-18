@@ -460,92 +460,189 @@ end
 
 # ── the predicates of pl-qlf.c (BeginPredDefs(wic), pl-qlf.c:4953-4976) ───────────────────────────────
 
-# The eight write-side predicates take upstream's NULL-state branch (`LD->qlf.write_state` is NULL: LD2). Each is
-# `PRED_IMPL(name, arity, f, flags)` with `PRED_DEF` or-ing in `PL_FA_VARARGS`: the argument terms are
-# `PL__t0 + i`, none is checked on the NULL branch.
+# The eight write-side predicates take upstream's NULL-state branch while `LD->qlf.write_state` is NULL (the boot, LD2) and write into the state once
+# `'\$qlf_open'/1` or `'\$open_wic'/2` has opened one (QLFB11). Each is `PRED_IMPL(name, arity, f, flags)` with `PRED_DEF` or-ing in
+# `PL_FA_VARARGS`: the argument terms are `PL__t0 + i`. `GET_LD`/`PRED_LD` is the argument `ld`; `lookupSourceFile` and `PL_get_module_ex` take the
+# database `gd = _query_gd(ld)`; a module the writers take is the `module_t`; an answer is `FTRUE`/`FFALSE`.
 
 # PORT: pl-qlf.c $qlf_start_module as pl_qlf_start_module1_va
-# (PRED_IMPL("$qlf_start_module", 1, qlf_start_module, 0)) — pl-qlf.c:4094-4110
+# (PRED_IMPL("$qlf_start_module", 1, qlf_start_module, 0)) — pl-qlf.c:4098-4114
 "`'\$qlf_start_module'(+Module)` (pl-qlf.c): start a module in the state file; with no state, true."
 function pl_qlf_start_module1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        m = PL_get_module_ex(ld, PL__t0)
+        m === nothing && return FFALSE
+        return qlfStartModule(ld, state, m) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $qlf_start_sub_module as pl_qlf_start_sub_module1_va
-# (PRED_IMPL("$qlf_start_sub_module", 1, qlf_start_sub_module, 0)) — pl-qlf.c:4112-4128
+# (PRED_IMPL("$qlf_start_sub_module", 1, qlf_start_sub_module, 0)) — pl-qlf.c:4116-4132
 "`'\$qlf_start_sub_module'(+Module)` (pl-qlf.c): as `'\$qlf_start_module'/1`; with no state, true."
 function pl_qlf_start_sub_module1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        m = PL_get_module_ex(ld, PL__t0)
+        m === nothing && return FFALSE
+        return qlfStartSubModule(ld, state, m) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $qlf_start_file as pl_qlf_start_file1_va
-# (PRED_IMPL("$qlf_start_file", 1, qlf_start_file, 0)) — pl-qlf.c:4130-4160
+# (PRED_IMPL("$qlf_start_file", 1, qlf_start_file, 0)) — pl-qlf.c:4134-4150
+# DIVERGES: `lookupSourceFile(a, true)` answers the file made if there is none (never `nothing`: the assertion is the type's).
 "`'\$qlf_start_file'(+File)` (pl-qlf.c): start a source file's part in the state file; with no state, true."
 function pl_qlf_start_file1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        a = PL_get_atom_ex(ld, PL__t0)
+        a === nothing && return FFALSE
+        sf = lookupSourceFile(_query_gd(ld), a, true)::SourceFile{T}
+        return qlfStartFile(state, sf) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $qlf_include as pl_qlf_include5_va
-# (PRED_IMPL("$qlf_include", 5, qlf_include, 0)) — pl-qlf.c:4174-4197
-# DIVERGES: the NULL state is the only one: the five arguments are checked in upstream's order (the atoms
-# `Owner`, `PN`, the integer `Line`, the atom `File`, the float `Time`), then the predicate FAILS (upstream's
-# `(state=LD->qlf.write_state)` is the last conjunct, and false the fall-through). FLAG Q2 (LB4): upstream's boot
-# has a state open, so init.pl's `'\$record_included'` succeeds there; here it fails on an `include/1` read by the boot.
+# (PRED_IMPL("$qlf_include", 5, qlf_include, 0)) — pl-qlf.c:4167-4200
+# DIVERGES: the five arguments are checked in upstream's order (the atoms `Owner`, `PN`, the integer `Line`, the atom `File`, the float `Time`),
+# then `(state=LD->qlf.write_state)` is the last conjunct: with no state the predicate FAILS (FLAG Q2 (LB4): upstream's boot has a state open, so
+# init.pl's `'\$record_included'` succeeds there; here the boot has none and it fails on an `include/1` read by the boot). The `DEBUG(MSG_QLF_INCLUDE,
+# ...)` line is left out.
 "`'\$qlf_include'(+Owner, +PN, +Line, +File, +Time)` (pl-qlf.c): record an include in the state file; with no state, false."
 function pl_qlf_include5_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1, A2, A3, A4, A5 = PL__t0, PL__t0 + 1, PL__t0 + 2, PL__t0 + 3, PL__t0 + 4
-    PL_get_atom_ex(ld, A1) === nothing && return FFALSE         # owner
-    PL_get_atom_ex(ld, A2) === nothing && return FFALSE         # pn
-    PL_get_integer_ex(ld, A3) === nothing && return FFALSE      # line
-    PL_get_atom_ex(ld, A4) === nothing && return FFALSE         # fn
-    PL_get_float(ld, A5) === nothing && return FFALSE           # time
-    return FFALSE                                               # (state=LD->qlf.write_state): NULL
+    owner = PL_get_atom_ex(ld, A1)
+    owner === nothing && return FFALSE
+    pn = PL_get_atom_ex(ld, A2)
+    pn === nothing && return FFALSE
+    line = PL_get_integer_ex(ld, A3)
+    line === nothing && return FFALSE
+    fn = PL_get_atom_ex(ld, A4)
+    fn === nothing && return FFALSE
+    time = PL_get_float(ld, A5)
+    time === nothing && return FFALSE
+
+    state = ld.qlf_write_state
+    if state !== nothing
+        fd = state.wicFd::IOSTREAM
+
+        sourceMark(state)
+        Sputc(Int('L'), fd)
+        qlfSaveFileName(state, fn)
+        qlfSaveFileHash(state, fn)
+        qlfSaveFileName(state, owner)
+        qlfSaveFileName(state, pn)
+        qlfPutInt64(Int64(line), fd)
+        qlfPutDouble(Float64(time), fd)
+
+        return FTRUE
+    end
+
+    return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_end_part as pl_qlf_end_part0_va
-# (PRED_IMPL("$qlf_end_part", 0, qlf_end_part, 0)) — pl-qlf.c:4219-4230
+# (PRED_IMPL("$qlf_end_part", 0, qlf_end_part, 0)) — pl-qlf.c:4222-4232
 "`'\$qlf_end_part'` (pl-qlf.c): end the current part of the state file; with no state, true."
 function pl_qlf_end_part0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    state !== nothing && return qlfEndPart(state) ? FTRUE : FFALSE
     return FTRUE
 end
 
 # PORT: pl-qlf.c $add_directive_wic as pl_add_directive_wic1_va
-# (PRED_IMPL("$add_directive_wic", 1, add_directive_wic, PL_FA_TRANSPARENT)) — pl-qlf.c:4479-4505
+# (PRED_IMPL("$add_directive_wic", 1, add_directive_wic, PL_FA_TRANSPARENT)) — pl-qlf.c:4481-4507
+# DIVERGES: the module `m` starts as `MODULE_system` (`MODULE_system(gd).index`, as `PL_strip_module` takes it); `PL_unify_term(qterm, PL_FUNCTOR,
+# FUNCTOR_colon2, PL_ATOM, m->name, PL_TERM, term)` on the fresh `qterm` is `PL_cons_functor` of the module's name atom and `term`;
+# `PL_error(NULL, 0, NULL, ERR_TYPE, ATOM_callable, A1)` is `PL_error(ld, ERR_TYPE, ...)`.
 "`'\$add_directive_wic'(:Goal)` (pl-qlf.c): record a directive in the state file; with no state, true."
 function pl_add_directive_wic1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        gd = _query_gd(ld)
+        term = PL_new_term_ref(ld)
+        qterm = PL_new_term_ref(ld)
+        mname = PL_new_term_ref(ld)
+
+        ok, mi = PL_strip_module(gd, ld, PL__t0, MODULE_system(gd).index, term)
+        ok || return FFALSE
+        PL_is_callable(ld, term) ||
+            return PL_error(ld, ERR_TYPE, mk_sym(T, :callable), PL__t0) ? FTRUE : FFALSE
+
+        PL_put_atom(ld, mname, gd.modules[mi].atom)
+        PL_cons_functor(ld, qterm, FUNCTOR_colon2, mname, term) || return FFALSE
+
+        return addDirectiveWic(ld, state, qterm) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $import_wic as pl_import_wic3_va
-# (PRED_IMPL("$import_wic", 3, import_wic, 0)) — pl-qlf.c:4512-4530
-# DIVERGES: the NULL state's branch only (it succeeds). The brief listed this predicate among the 15 refused by name;
-# it is an EIGHTH shell because boot/init.pl calls it in wic mode through `'\$ifcompiling'` (init.pl:3794,
-# `'\$import_all2'`) (FLAG Q1, audit).
+# (PRED_IMPL("$import_wic", 3, import_wic, 0)) — pl-qlf.c:4514-4533
+# DIVERGES: `PL_get_module` is `PL_get_atom` and `lookupModule` (as `PL_get_module_ex`'s second step); `get_functor` answers `(name, arity, module index)` and
+# the procedure is `lookupProcedure(name, arity, module)`; the module index 0 is NULL. `'\$import_wic'/3` is called by boot/init.pl in wic mode through
+# `'\$ifcompiling'` (init.pl:3794, `'\$import_all2'`); the brief listed it among the 15 refused by name, it is an EIGHTH shell (FLAG Q1, audit).
 "`'\$import_wic'(+Module, +PredicateIndicator, +Strength)` (pl-qlf.c): record an import in the state file; with no state, true."
 function pl_import_wic3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        gd = _query_gd(ld)
+        A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
+
+        a = PL_get_atom(ld, A1)                                 # PL_get_module(A1, &m)
+        a === nothing && return FFALSE
+        m = lookupModule(gd, a)
+        name, arity, mi = get_functor(gd, ld, A2, m.index, 0, GF_PROCEDURE)
+        arity < 0 && return FFALSE
+        strength = PL_get_atom_ex(ld, A3)
+        strength === nothing && return FFALSE
+
+        proc = lookupProcedure(name, arity, gd.modules[mi])
+        return importWic(ld, state, proc, strength) ? FTRUE : FFALSE
+    end
     return FTRUE
 end
 
 # PORT: pl-qlf.c $qlf_assert_clause as pl_qlf_assert_clause2_va
-# (PRED_IMPL("$qlf_assert_clause", 2, qlf_assert_clause, 0)) — pl-qlf.c:4537-4561
+# (PRED_IMPL("$qlf_assert_clause", 2, qlf_assert_clause, 0)) — pl-qlf.c:4539-4563
+# DIVERGES: `PL_get_clref` answers `(rc, clause)`; the second conjunct is tried only when the first answered `true` (1), as the C's `||`.
 "`'\$qlf_assert_clause'(+ClauseRef, +Class)` (pl-qlf.c): save a clause in the state file; with no state, true."
 function pl_qlf_assert_clause2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        gd = _query_gd(ld)
+        A1, A2 = PL__t0, PL__t0 + 1
+
+        rc, clause = PL_get_clref(gd, ld, A1)
+        sclass = rc == 1 ? PL_get_atom_ex(ld, A2) : nothing
+        if clause === nothing || sclass === nothing
+            rc == -1 && return PL_existence_error(ld, "clause", A1) ? FTRUE : FFALSE
+            return FFALSE
+        end
+
+        openPredicateWic(ld, state, clause.predicate, sclass)
+        saveWicClause(ld, state, clause)
+    end
     return FTRUE
 end
 
@@ -673,25 +770,40 @@ end
 
 # PORT: pl-qlf.c $qlf_current_source as pl_qlf_current_source1_va
 # (PRED_IMPL("$qlf_current_source", 1, qlf_current_source, 0)) — pl-qlf.c:4152-4163
-# DIVERGES: the NULL state's branch only (it fails): `LD->qlf.write_state` is NULL here (LD2: typed `Nothing`), so `state->currentSource` is not
-# reached. FLAG: with `ld.qlf_write_state` typed beyond `Nothing` this reads `state.currentSource` and unifies its name.
+# DIVERGES: `GET_LD` is the argument `ld`; with no state, or no current source in it, the predicate fails.
 "`'\$qlf_current_source'(-File)` (pl-qlf.c): the source file being written to the state file; with no state, false."
 function pl_qlf_current_source1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        sf = state.currentSource
+        sf !== nothing && return PL_unify_atom(ld, PL__t0, sf.name) ? FTRUE : FFALSE
+    end
     return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_dependency as pl_qlf_dependency1_va
-# (PRED_IMPL("$qlf_dependency", 1, $qlf_dependency, 0)) — pl-qlf.c:4202-4218
-# DIVERGES: the NULL state's branch only: the argument is checked (`PL_get_atom_ex`), then the predicate FAILS (`LD->qlf.write_state` is NULL, LD2),
-# so `sourceMark`, `Sputc('D')`, `qlfSaveFileName` and `qlfSaveFileHash` are not reached.
+# (PRED_IMPL("$qlf_dependency", 1, $qlf_dependency, 0)) — pl-qlf.c:4202-4220
+# DIVERGES: the argument is checked (`PL_get_atom_ex`), then `(state=LD->qlf.write_state)`: with no state the predicate FAILS.
 "`'\$qlf_dependency'(+File)` (pl-qlf.c): record a dependency in the state file; with no state, false."
 function pl_qlf_dependency1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    PL_get_atom_ex(ld, PL__t0) === nothing && return FFALSE
-    return FFALSE                                               # (state=LD->qlf.write_state): NULL
+    file = PL_get_atom_ex(ld, PL__t0)
+    file === nothing && return FFALSE
+
+    state = ld.qlf_write_state
+    if state !== nothing
+        sourceMark(state)
+        Sputc(Int('D'), state.wicFd::IOSTREAM)
+        qlfSaveFileName(state, file)
+        qlfSaveFileHash(state, file)
+
+        return FTRUE
+    end
+
+    return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_open as pl_qlf_open1_va
@@ -768,24 +880,71 @@ function pl_close_wic0_va(
     return FTRUE
 end
 
+# ORIGINAL (QLFB11): the key of `state.idMap` for an identifier `get_id` answered: the atom word of an atom, the functor word of a `(name, arity)`
+# (upstream's `word id` is the atom or the functor itself).
+"The word `'\$map_id'/2` keys on for the identifier `id` (an atom, or the functor `(name, arity)`): the atom word or the functor word."
+_map_id_word(ld::PL_local_data{T}, id::T) where {T} = _atom_word!(ld, id)
+function _map_id_word(ld::PL_local_data{T}, id::Tuple{T, Int}) where {T}
+    return lookupFunctorDef(ld.functors, _atom_word!(ld, id[1]), id[2])
+end
+
 # PORT: pl-qlf.c $map_id as pl_map_id2_va
-# (PRED_IMPL("$map_id", 2, map_id, 0)) — pl-qlf.c:4422-4460
-# DIVERGES: the NULL state's branch only (a permission error `map` `identifier` on A1): `LD->qlf.write_state` is NULL here (LD2), so
-# `get_id`, the identifier map and `freeMapping`'s table are not reached.
+# (PRED_IMPL("$map_id", 2, map_id, 0)) — pl-qlf.c:4423-4461
+# DIVERGES: `isAtom(id_from) && !isAtom(id_to)` or `isFunctor(id_from) && !isFunctor(id_to)` is the two identifiers being of different kinds (an atom
+# and a `(name, arity)`: what `get_id` answers); the table is made with `freeMapping` as hook (`newHTable(256, nothing, freeMapping)`: the hook is part of
+# the table's type); `PL_register_atom` of the two atoms is left out (no atom GC, as `freeMapping`); `addNewHTable` takes `ld` for its warning.
+# With no state, `permission_error(map, identifier, From)`.
 "`'\$map_id'(+From, +To)` (pl-qlf.c): map an identifier while a state is written; with no state, `permission_error(map, identifier, From)`."
 function pl_map_id2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return PL_permission_error(ld, "map", "identifier", PL__t0) ? FTRUE : FFALSE
+    A1, A2 = PL__t0, PL__t0 + 1
+    state = ld.qlf_write_state
+    if state !== nothing
+        gd = _query_gd(ld)
+
+        id_from = get_id(gd, ld, A1)
+        id_from === nothing && return FFALSE
+        id_to = get_id(gd, ld, A2)
+        id_to === nothing && return FFALSE
+
+        (id_from isa Tuple) == (id_to isa Tuple) ||
+            return PL_permission_error(ld, "map", "identifier", A1) ? FTRUE : FFALSE
+        from = _map_id_word(ld, id_from)
+        to = _map_id_word(ld, id_to)
+
+        idm = state.idMap
+        if idm === nothing
+            idm = newHTable(256, nothing, freeMapping)
+            state.idMap = idm
+        end
+
+        old = lookupHTable(idm, from)
+        if old != 0
+            old == to && return FTRUE
+            return PL_permission_error(ld, "map", "identifier", A1) ? FTRUE : FFALSE
+        else
+            addNewHTable(ld, idm, from, to)
+            return FTRUE
+        end
+    end
+    return PL_permission_error(ld, "map", "identifier", A1) ? FTRUE : FFALSE
 end
 
 # PORT: pl-qlf.c $unmap_id as pl_unmap_id1_va
-# (PRED_IMPL("$unmap_id", 1, unmap_id, 0)) — pl-qlf.c:4461-4477
-# DIVERGES: the NULL state's branch only (it succeeds): `LD->qlf.write_state` is NULL here (LD2), so `get_id` and `deleteHTable` are not reached.
+# (PRED_IMPL("$unmap_id", 1, unmap_id, 0)) — pl-qlf.c:4462-4479
 "`'\$unmap_id'(+From)` (pl-qlf.c): remove a mapping while a state is written; with no state, true."
 function pl_unmap_id1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
+    state = ld.qlf_write_state
+    if state !== nothing
+        id_from = get_id(_query_gd(ld), ld, PL__t0)
+        id_from === nothing && return FFALSE
+
+        idm = state.idMap
+        idm !== nothing && deleteHTable(idm, _map_id_word(ld, id_from))
+    end
     return FTRUE
 end
 
@@ -935,11 +1094,32 @@ end
 
 # PORT: pl-qlf.c qlfCleanup
 # (pl-qlf.c:4826-4857)
-# DIVERGES: `LD->qlf.write_state` is always NULL here (LD2), so the loop that removes a state file left half written (the
-# `qlf(removed_after_error(File))` warning, `RemoveFile`) runs zero times; `LD->qlf.getstr_buffer` is not kept (`qlfGetString` of the
-# reader returns a Julia String). The state is left as it is found: no write state.
-"Free what a state file in the middle of being written holds: nothing, as no state file is written (pl-qlf.c)."
-function qlfCleanup(ld::PL_local_data)::Nothing
+# DIVERGES: `GET_LD` is the argument `ld`; `PL_CHARS` of the file name is the atom of its text, the message `qlf(removed_after_error(File))` is built by
+# `PL_cons_functor` (`PL_FUNCTOR_CHARS`); `remove_string` and `freeHeap` have nothing to release; `LD->qlf.getstr_buffer` is not kept (`qlfGetString` of the
+# reader returns a Julia String). With no state open (the boot, LD2) the loop runs zero times.
+"Remove the state files left half written (a warning each) and drop every state being written, the parent chain from the innermost (pl-qlf.c)."
+function qlfCleanup(ld::PL_local_data{T})::Nothing where {T}
+    while true
+        state = ld.qlf_write_state
+        state === nothing && break
+
+        mk = state.mkWicFile
+        if mk !== nothing
+            inner = PL_new_term_ref(ld)
+            msg = PL_new_term_ref(ld)
+            (
+                PL_cons_functor(
+                    ld, inner, _err_functor(ld, :removed_after_error, 1),
+                    _err_atom(ld, mk_sym(T, Symbol(mk)))
+                ) && PL_cons_functor(ld, msg, _err_functor(ld, :qlf, 1), inner) &&
+                printMessage(ld, :warning, msg)
+            ) || PL_clear_exception(ld)
+            RemoveFile(mk)
+            state.mkWicFile = nothing
+        end
+
+        ld.qlf_write_state = state.parent
+    end
     return nothing
 end
 
@@ -1013,9 +1193,9 @@ function qlf_mpq_load(fd::IOSTREAM)::Rational{BigInt}
 end
 
 # PORT: pl-qlf.c BeginPredDefs as PL_predicates_from_wic
-# DIVERGES: all 22 entries of the table, in upstream's order (pl-qlf.c:4953-4976): eight take the NULL-state branch
-# (`'\$add_directive_wic'/1` `PL_FA_TRANSPARENT`, as the table's flags); since QLFB11 `'\$qlf_open'/1` and `'\$open_wic'/2`
-# open a state, so none is refused by name. `PRED_DEF` ors in `PL_FA_VARARGS`.
+# DIVERGES: all 22 entries of the table, in upstream's order (pl-qlf.c:4953-4976), `'\$add_directive_wic'/1` `PL_FA_TRANSPARENT`, as the table's flags;
+# since QLFB11 `'\$qlf_open'/1` and `'\$open_wic'/2` open a state and the eight write-side predicates write into it (the NULL-state branch is the
+# boot's), so none is refused by name. `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-qlf.c's registration table (`BeginPredDefs(wic)`): the shells and the predicates that read or write a state file."
 const PL_predicates_from_wic = (
     PL_extension("\$qlf_versions", 6, pl_qlf_versions6_va, PL_FA_VARARGS),
@@ -1298,8 +1478,7 @@ end
 
 # PORT: pl-qlf.c addClauseWic
 # (pl-qlf.c:3222-3238)
-# DIVERGES: the state is an argument: `LD->qlf.write_state` is typed `Nothing` in this kernel (LD2), so `compileFile` still calls the `Nothing`
-# method and nothing links a state to the boot loop yet; `source_line_no` is `ld.read_source.position.lineno`, `ATOM_development` is `:development`;
+# DIVERGES: the state is an argument: `compileFile` (the boot, LD2) has no state open and calls the `Nothing` method; `source_line_no` is `ld.read_source.position.lineno`, `ATOM_development` is `:development`;
 # `GET_LD` is the argument `ld`; `pl_write(term)` is collected, as the `Nothing` method's.
 "Assert the clause `term` read from `file` at the end of its predicate and save it in the state file `state` (pl-qlf.c)."
 function addClauseWic(
@@ -1322,7 +1501,7 @@ end
 # PORT: pl-qlf.c addDirectiveWic
 # (pl-qlf.c:3241-3250)
 # DIVERGES: `GET_LD` is the argument `ld` (first, as for every function of the file that reads the local data); `source_line_no` is
-# `ld.read_source.position.lineno`. `compileFile` still calls the `Nothing` method (no state, LD2).
+# `ld.read_source.position.lineno`. `compileFile` calls the `Nothing` method (no state open in the boot, LD2).
 "Record the directive `term` in the state file `state`: the open predicate's `X`, `D`, the source line and the term (`saveQlfTerm`) (pl-qlf.c)."
 function addDirectiveWic(
     ld::PL_local_data{T}, state::wic_state{T}, term::term_t
@@ -4453,8 +4632,8 @@ end
 # (pl-qlf.c:3737-3774)
 # DIVERGES: `ld` is an argument (the file name and the permission error need it); the answer is the new `wic_state` or `nothing` (NULL, with the
 # exception raised); `PL_get_file_name(file, &name, 0)` and `AbsoluteFile` are the kernel's (a `String` or `nothing`); `Sopen_file(name, "wb")` answers
-# `(stream, errno)`; `store_string` is the `String` itself; `memset` is `wic_state{T}()`. The save-side of the state is NOT yet linked to the
-# compiler (`addClauseWic` has the stateless variant only: LD2), so nothing writes `saveWicClause` records into this stream until that is wired.
+# `(stream, errno)`; `store_string` is the `String` itself; `memset` is `wic_state{T}()`. The state becomes `ld.qlf_write_state` in `'\$qlf_open'/1`
+# (QLFB11), where the shell predicates write into it; the boot compiler (`compileFile`) calls the stateless `addClauseWic` (LD2).
 "Open the state file named by `file` for writing: the stream, the XR administration, the source marks, the magic, version, VM signature and the absolute file name (pl-qlf.c)."
 function qlfOpen(ld::PL_local_data{T}, file::term_t)::Union{Nothing, wic_state{T}} where {T}
     name = PL_get_file_name(ld, file, 0)
