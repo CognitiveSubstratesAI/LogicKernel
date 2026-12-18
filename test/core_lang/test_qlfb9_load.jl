@@ -888,6 +888,10 @@ end
     @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rs(:foo), _rf("g", _rg(1))) == LK.FFALSE
     @test LK.PL_exception(ld, 0) != 0
     LK.PL_clear_exception(ld)
+    # the kinds are compared before the table is read: an atom with no mapping to a compound is refused too
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rs(:qux), _rf("g", _rg(1))) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
     # a number is no identifier: a type error
     @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rg(3), _rs(:bar)) == LK.FFALSE
     @test LK.PL_exception(ld, 0) != 0
