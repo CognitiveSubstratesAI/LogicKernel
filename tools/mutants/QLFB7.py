@@ -5,8 +5,9 @@
 # QLFB.py: that one holds 288 rows and a matrix is at most 256 jobs (tools/mutate_ci.py plan).
 # Format: tools/mutate_drive.py's (as QLFB.py): `id`, `file`, `old` (must occur EXACTLY once), `new`. Each id names the function it KILLs.
 # Verdicts: written by the battery, not yet run (no Julia was run by the coding agent; the `old` strings were counted once by a script at write time).
-# TARGETS (audit D-0238): only test/core_lang/test_qlfb_save.jl calls these functions (nothing else saves a state file by them).
-TARGETS = ["test/core_lang/test_qlfb_save.jl"]
+# TARGETS (audit D-0238): test_qlfb_save.jl calls these functions; since QLFB8/QLFB11 the save-side writers (test_qlfb_save2.jl) and the predicates that
+# write into an open state (test_qlfb9_load.jl: `$map_id` maps an atom the XR writers then write) reach putAtom and saveXR* as well.
+TARGETS = ["test/core_lang/test_qlfb_save.jl", "test/core_lang/test_qlfb_save2.jl", "test/core_lang/test_qlfb9_load.jl"]
 Q = "src/pl-qlf.jl"
 MUTANTS = [
     dict(id='QLFB7-U1 saveUCSAtom counts the wide text in bytes, not code points (KILL `saveUCSAtom / putAtom`)',
@@ -23,7 +24,7 @@ MUTANTS = [
          new='if false                       # a->type->save'),
     dict(id='QLFB7-A3 putAtom ignores the identifier map (KILL `saveUCSAtom / putAtom`)',
          file=Q, targets=TARGETS,
-         old='    if state.idMap !== nothing\n        mapped = lookupHTable(state.idMap, w)\n        if mapped != 0\n            @assert isAtomW(mapped)\n            w = mapped\n        end\n    end\n',
+         old='    idm = state.idMap\n    if idm !== nothing\n        mapped = lookupHTable(idm, w)\n        if mapped != 0\n            @assert isAtomW(mapped)\n            w = mapped\n        end\n    end\n',
          new=''),
     dict(id='QLFB7-A4 putAtom writes a text atom with the code of a string (KILL `saveUCSAtom / putAtom`)',
          file=Q, targets=TARGETS,
@@ -83,8 +84,8 @@ MUTANTS = [
          new='Sputc(XR_ATOM, fd)\n    saveXR(ld, state, _atom_word!(ld, m.atom))'),
     dict(id='QLFB7-F1 saveXRFunctor never refers back to a functor saved before (KILL `saveXRFunctor`)',
          file=Q, targets=TARGETS,
-         old='savedXRConstant(ld, state, f) && return nothing\n\n    if state.idMap',
-         new='false && return nothing\n\n    if state.idMap'),
+         old='savedXRConstant(ld, state, f) && return nothing\n\n    idm = state.idMap',
+         new='false && return nothing\n\n    idm = state.idMap'),
     dict(id='QLFB7-F2 saveXRFunctor ignores the identifier map (KILL `saveXRFunctor`)',
          file=Q, targets=TARGETS,
          old='mapped != 0 && (f = mapped)',
