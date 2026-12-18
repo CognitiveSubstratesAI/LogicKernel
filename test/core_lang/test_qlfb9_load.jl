@@ -554,8 +554,10 @@ end
             @test length(b) > length(magic) && b[1:length(magic)] == magic
         end
         # a file that cannot be opened: false, the state being written is unchanged
-        @test _q9_pred(LK.pl_qlf_open1_va, ld, ctx, _q9_atom(joinpath(d, "nodir", "x.qlf"))) ==
-              LK.FFALSE
+        @test _q9_pred(
+            LK.pl_qlf_open1_va, ld, ctx, _q9_atom(joinpath(d, "nodir", "x.qlf"))
+        ) ==
+            LK.FFALSE
         @test ld.qlf_write_state === nothing
         LK.PL_clear_exception(ld)
     end
@@ -656,7 +658,8 @@ end
     @test _q9_pred(LK.pl_qlf_dependency1_va, ld, ctx, _rs(:"/q9/shell_inc.pl")) == LK.FTRUE
     @test _q9_pred(LK.pl_qlf_end_part0_va, ld, ctx) == LK.FTRUE
     @test _q9_pred(
-        LK.pl_import_wic3_va, ld, ctx, _rs(:user), _rf("/", _rs(:qshell9), _rg(2)), _rs(:weak)
+        LK.pl_import_wic3_va, ld, ctx, _rs(:user), _rf("/", _rs(:qshell9), _rg(2)),
+        _rs(:weak)
     ) == LK.FTRUE
     @test _q9_pred(LK.pl_add_directive_wic1_va, ld, ctx, _rs(:true)) == LK.FTRUE
     # `$add_directive_wic` of a non-callable: a type error, false
@@ -737,7 +740,8 @@ end
     @test LK.PL_exception(ld, 0) != 0
     LK.PL_clear_exception(ld)
     # a compound maps to a compound (the functors)
-    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rf("f", _rg(1)), _rf("h", _rg(1))) == LK.FTRUE
+    @test _q9_pred(LK.pl_map_id2_va, ld, ctx, _rf("f", _rg(1)), _rf("h", _rg(1))) ==
+        LK.FTRUE
     # `$unmap_id` removes the mapping
     @test _q9_pred(LK.pl_unmap_id1_va, ld, ctx, _rs(:foo)) == LK.FTRUE
     @test LK.PL_qlf_put_atom(ld, foo, w)                        # written as `foo`
