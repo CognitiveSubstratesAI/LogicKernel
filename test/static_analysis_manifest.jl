@@ -6805,7 +6805,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.put_mpz_size, Tuple{LK.IOSTREAM, BigInt}, false),
     (LK.put_mpz_bits, Tuple{LK.IOSTREAM, BigInt, Int}, false),
     # QLFB — pl-qlf.c: the key of a pointer in the XR table, the hook of that table
-    (LK._xr_pointer_key, Tuple{Base.RefValue{Int}}, false),
+    (LK._xr_pointer_key, Tuple{LK.XRNullPointerType}, false),
     (LK._xr_pointer_key, Tuple{LK.PL_blob_t}, false),
     (LK.freeXRSymbol, Tuple{UInt64, UInt64}, false),
     # QLF1B and QLFB read side: the type-free ones (the rows name no term type: listed once, not once per type)
