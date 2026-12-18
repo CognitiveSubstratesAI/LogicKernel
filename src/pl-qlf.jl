@@ -3741,13 +3741,13 @@ end
 "The key under which the pointer-like object `p` is saved in the XR table."
 _xr_pointer_key(p)::UInt64 = (objectid(p) % UInt64) << 2
 
-# PORT: pl-qlf.c XRNullPointer
-# (`static int XRNullPointer = 0`, pl-qlf.c:2511)
-# DIVERGES: a `static int` is an address of mutable storage; module-level state is forbidden here (test/test_lint_globals.jl), and the key of a
-# NULL needs only an object of its own identity: the one value of an empty immutable type.
 "The type of `XRNullPointer`: no field, one value."
 struct XRNullPointerType end
 
+# PORT: pl-qlf.c XRNullPointer
+# (`static int XRNullPointer = 0`, pl-qlf.c:2511)
+# DIVERGES: a `static int` is an address of mutable storage; module-level state is forbidden here (test/test_lint_globals.jl), and the key of a
+# NULL needs only an object of its own identity: the one value of an empty immutable type (`XRNullPointerType`, above).
 "The object whose key stands for a NULL pointer in the saved XR table (pl-qlf.c `XRNullPointer`)."
 const XRNullPointer = XRNullPointerType()
 
