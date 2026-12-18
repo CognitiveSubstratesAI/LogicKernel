@@ -544,8 +544,9 @@ function alertThread(gd::PL_global_data, ld::PL_local_data)::Int
         PL_LOCK(gd, L_ALERT)                        # PL_LOCK(L_ALERT);
         type = ld.thread_alert_type
         cond = ld.thread_alert_cond
-        done = (type == ALERT_QUEUE_RD || type == ALERT_QUEUE_WR || type == ALERT_LOCK_CV) &&
-               cond !== nothing  # case ALERT_QUEUE_RD / ALERT_QUEUE_WR / ALERT_LOCK_CV
+        done =
+            (type == ALERT_QUEUE_RD || type == ALERT_QUEUE_WR || type == ALERT_LOCK_CV) &&
+            cond !== nothing  # case ALERT_QUEUE_RD / ALERT_QUEUE_WR / ALERT_LOCK_CV
         PL_UNLOCK(gd, L_ALERT)                      # PL_UNLOCK(L_ALERT);
         if cond !== nothing && done
             lock(cond)

@@ -137,7 +137,7 @@ end
 
 for (name, type) in (
     ("ALERT_QUEUE_RD", LK.ALERT_QUEUE_RD), ("ALERT_QUEUE_WR", LK.ALERT_QUEUE_WR),
-    ("ALERT_LOCK_CV", LK.ALERT_LOCK_CV),
+    ("ALERT_LOCK_CV", LK.ALERT_LOCK_CV)
 )
     @testset "THR-T1 r06: alertThread wakes a waiter, $name (pl-thread.c:1840-1848)" begin
         gd, ld = _gd_ld()
