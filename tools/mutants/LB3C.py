@@ -21,7 +21,7 @@
 # test/files/test_qlf_swipl.jl only (nothing else calls compileFile, the boot entry or the table's predicates); the
 # registration table is also read by test/foreign/test_builtins_swipl.jl (the dispatch tables), so a mutant of the table's
 # flags lists it too.
-TQ = ["test/files/test_qlf_swipl.jl"]
+TQ = ["test/files/test_qlf_swipl.jl", "test/core_lang/test_qlfb9_load.jl"]   # QLFB11: the write-side predicates write into an open state, test_qlfb9_load calls them
 TT = TQ + ["test/foreign/test_builtins_swipl.jl"]
 TARGETS = TT          # also the baseline's (mutation.yml reads it from here): every file that exercises the mutated code
 Q = "src/pl-qlf.jl"
@@ -130,18 +130,19 @@ MUTANTS = [
     dict(id="LB3-L12 a failed list is a success of the boot entry (KILL boot)", file=Q, targets=TQ,
          old="    rc || return false\n", new="    nothing\n"),
     # ── the predicates (pl-qlf.c:4953-4976) ──
-    dict(id="LB3-P1 $qlf_include/5 succeeds with no state (KILL tbl)", file=Q, targets=TQ,
-         old="# time\n    return FFALSE                                               # (state=LD->qlf.write_state): NULL",
-         new="# time\n    return FTRUE                                                # (state=LD->qlf.write_state): NULL"),
-    dict(id="LB3-P2 $qlf_include/5 does not check its first argument (KILL tbl)", file=Q, targets=TQ,
-         old="    PL_get_atom_ex(ld, A1) === nothing && return FFALSE         # owner\n", new=""),
-    dict(id="LB3-P3 $qlf_include/5 does not check its float argument",
+    dict(id="LB3-P1 $qlf_include/5 succeeds with no state (KILL tbl; test_qlfb9_load: the NULL-state branch)", file=Q, targets=TQ,
+         old="    end\n\n    return FFALSE\nend\n\n# PORT: pl-qlf.c $qlf_end_part as pl_qlf_end_part0_va",
+         new="    end\n\n    return FTRUE\nend\n\n# PORT: pl-qlf.c $qlf_end_part as pl_qlf_end_part0_va"),
+    dict(id="LB3-P2 $qlf_include/5 does not check its first argument (KILL tbl; test_qlfb9_load: an owner that is no atom)", file=Q, targets=TQ,
+         old="    owner = PL_get_atom_ex(ld, A1)\n    owner === nothing && return FFALSE\n", new="    owner = nothing\n"),
+    # LB3-P3 was declared equivalent while the predicate had no state to write into; since QLFB11 a time that is no float with a state open
+    # reaches qlfPutDouble, and test_qlfb9_load calls it so (the answer is false, nothing is written): the row is a kill, not an equivalent.
+    dict(id="LB3-P3 $qlf_include/5 does not check its float argument (KILL test_qlfb9_load: a time that is no float, a state open)",
          file=Q, targets=TQ,
-         old="    PL_get_float(ld, A5) === nothing && return FFALSE           # time\n", new="",
-         equivalent="src/pl-qlf.jl:396-397 (pl_qlf_include5_va) — read, not run: the check returns false and the function ends with `return FFALSE` too; PL_get_float is the non-raising form, so dropping it changes nothing observable"),
-    dict(id="LB3-P4 $import_wic/3 fails with no state (the brief's refusal read as failure) (KILL tbl)", file=Q, targets=TQ,
-         old="function pl_import_wic3_va(\n    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}\n)::foreign_t where {T}\n    return FTRUE\n",
-         new="function pl_import_wic3_va(\n    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}\n)::foreign_t where {T}\n    return FFALSE\n"),
+         old="    time = PL_get_float(ld, A5)\n    time === nothing && return FFALSE\n", new="    time = 0.0\n"),
+    dict(id="LB3-P4 $import_wic/3 fails with no state (KILL tbl; test_qlfb9_load: the NULL-state branch)", file=Q, targets=TQ,
+         old="        return importWic(ld, state, proc, strength) ? FTRUE : FFALSE\n    end\n    return FTRUE\nend",
+         new="        return importWic(ld, state, proc, strength) ? FTRUE : FFALSE\n    end\n    return FFALSE\nend"),
     # LB3-P5 (`$qlf_load/2` refused by name) dropped in QLFB10: QLFB9 made `$qlf_load/2` load, the code the row targeted is gone (an old step's list, not run again).
     dict(id="LB3-P6 $add_directive_wic/1 is not transparent (KILL tbl)", file=Q, targets=TT,
          old='pl_add_directive_wic1_va,\n        PL_FA_TRANSPARENT | PL_FA_VARARGS',

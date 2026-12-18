@@ -813,6 +813,16 @@ end
         LK.pl_qlf_include5_va, ld, ctx, _rs(:"/q9/shell.pl"), _rs(:"/q9/shell.pl"), _rg(7),
         _rs(:"/q9/shell_inc.pl"), _rg(1.5)
     ) == LK.FTRUE
+    # `$qlf_include` checks its arguments in order and writes nothing for a bad one: the owner is no atom (an exception), the time is no float
+    @test _q9_pred(
+        LK.pl_qlf_include5_va, ld, ctx, _rg(3), _rs(:p), _rg(7), _rs(:f), _rg(1.5)
+    ) == LK.FFALSE
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test _q9_pred(
+        LK.pl_qlf_include5_va, ld, ctx, _rs(:o), _rs(:p), _rg(7), _rs(:f), _rs(:notatime)
+    ) == LK.FFALSE
+    LK.PL_clear_exception(ld)
     @test _q9_pred(LK.pl_qlf_dependency1_va, ld, ctx, _rs(:"/q9/shell_inc.pl")) == LK.FTRUE
     @test _q9_pred(LK.pl_qlf_end_part0_va, ld, ctx) == LK.FTRUE
     @test _q9_pred(
