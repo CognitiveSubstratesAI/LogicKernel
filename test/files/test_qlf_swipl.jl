@@ -9,7 +9,7 @@
 #     two runs byte-identical (2026-10-31); with `swipl` on PATH the live answers are compared with the pins too.
 #   * White-box rows from the C code (kernel only: swipl's consult differs there): `'$:-'`, the nesting bound, an unmatched `:- endif`,
 #     `elif` (not a conditional), a missing file, a syntax error, a failing directive collected, `compileFileList` up to `-c`, the boot
-#     entry's state, the 22-entry registration table (eight shells, four NULL-state, five real, three of QLFB9, two refused by name).
+#     entry's state, the 22-entry registration table (eight shells, four NULL-state, five real, three of QLFB9, two that open a state: `$qlf_open/1`, `$open_wic/2`).
 using Test, LogicKernel
 const LK = LogicKernel
 
@@ -736,6 +736,7 @@ end
     ]
     # QLFB9: `$qlf_load` loads (test_qlfb9_load.jl); `$qlf_current_source` and `$qlf_dependency` take their NULL-state branch (they fail)
     qlfb9 = [("\$qlf_load", 2), ("\$qlf_current_source", 1), ("\$qlf_dependency", 1)]
+    # QLFB11: `$qlf_open/1` and `$open_wic/2` open a state (test_qlfb9_load.jl); an unbound file name is an exception (no longer refused by name)
     refused = [("\$qlf_open", 1), ("\$open_wic", 2)]
     # QLFB: the four predicates whose NULL-state branch is all that is reachable (`LD->qlf.write_state` is NULL: LD2)
     nullstate = [("\$qlf_close", 0), ("\$close_wic", 0), ("\$map_id", 2), ("\$unmap_id", 1)]
@@ -1046,6 +1047,6 @@ end
         gd2 = LK.PL_global_data{_QL}()
         ld2 = LK.PL_local_data{_QL}(gd2)
         args = _QL[mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:ar]
-        @test _ql_call(gd2, ld2, n, args) === :notported
+        @test _ql_call(gd2, ld2, n, args) === :exception
     end
 end
