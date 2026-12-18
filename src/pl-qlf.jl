@@ -13,11 +13,10 @@
 # (`directiveClause` qualifies each with the source module), honours `:- if/else/endif` to a depth of
 # `MAX_IFDEF_NEST` (`update_conditional_compilation`), runs a `'$:-'` term without recording it, and asserts
 # every other term; `compileFileList` runs it over the boot files in system mode with `autoload` off.
-# THE STATE FILE IS NOT WRITTEN (LD2): `LD->qlf.write_state` stays NULL (`ld.qlf_write_state`, typed `Nothing`),
-# so the write steps (`qlfStartFile`, `qlfEndPart`, `addDirectiveWic`, `saveWicClause`, `writeWicHeader`,
-# `writeWicTrailer`) write nothing, and the seven write-side predicates take their NULL branch — upstream's
-# whole behaviour when no state is open. The other 15 predicates of the table read or write a QLF file and are
-# refused by name (`NotPortedError`). A message the C loop prints with `Sdprintf` is collected on the local
+# THE BOOT WRITES NO STATE FILE (LD2): `LD->qlf.write_state` (`ld.qlf_write_state`, a `wic_state` or `nothing`; typed since QLFB11) is NULL
+# while the boot compiles, so the write steps (`qlfStartFile`, `qlfEndPart`, `addDirectiveWic`, `saveWicClause`, `writeWicHeader`,
+# `writeWicTrailer`) write nothing, and the write-side predicates take their NULL branch — upstream's whole behaviour when no state is
+# open. `'\$qlf_open'/1` and `'\$open_wic'/2` open one (QLFB11). A message the C loop prints with `Sdprintf` is collected on the local
 # data's `messages` (`_qlf_Sdprintf!`), as printMessage's fallback branches are (src/pl-error.jl).
 
 # ── conditional compilation (pl-qlf.c:4582-4689) ───────────────────────────────────────────────────
@@ -550,19 +549,6 @@ function pl_qlf_assert_clause2_va(
     return FTRUE
 end
 
-# The two predicates that open a QLF file for writing (`$qlf_open/1`, `$open_wic/2`: they store the new state in `LD->qlf.write_state`,
-# typed `Nothing` in this kernel, LD2) are refused by name: calling one raises `NotPortedError` with its indicator.
-"Raise `NotPortedError` for the predicate `name/arity` of pl-qlf.c's table (refused by name, LD2)."
-function _qlf_refused(::Type{T}, name::String, arity::Int)::Union{} where {T}
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, Symbol(name)),
-            "the QLF file predicate $name/$arity",
-            "LB3: refused by name"
-        )
-    )
-end
-
 # PORT: pl-qlf.c $qlf_versions as pl_qlf_versions6_va
 # (PRED_IMPL("$qlf_versions", 6, qlf_versions, 0)) — pl-qlf.c:3648-3660
 "`'\$qlf_versions'(+File, -CurrentVersion, -MinLoadVersion, -FileVersion, -CurrentSignature, -FileSignature)` (pl-qlf.c); does not verify compatibility."
@@ -709,39 +695,77 @@ function pl_qlf_dependency1_va(
 end
 
 # PORT: pl-qlf.c $qlf_open as pl_qlf_open1_va
-# (PRED_IMPL("$qlf_open", 1, qlf_open, 0)) — refused by name
+# (PRED_IMPL("$qlf_open", 1, qlf_open, 0)) — pl-qlf.c:4235-4247
+# DIVERGES: `GET_LD` is the argument `ld`. Since QLFB11 `ld.qlf_write_state` is typed, so the new state becomes the one the writers use and keeps
+# the previous one as its parent, as upstream's.
+"`'\$qlf_open'(+File)` (pl-qlf.c): open the state file `File` for writing and make it the state being written."
 function pl_qlf_open1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$qlf_open", 1)
+    state = qlfOpen(ld, PL__t0)
+    if state !== nothing
+        state.parent = ld.qlf_write_state
+        ld.qlf_write_state = state
+        return FTRUE
+    end
+    return FFALSE
 end
 
 # PORT: pl-qlf.c $qlf_close as pl_qlf_close0_va
 # (PRED_IMPL("$qlf_close", 0, qlf_close, 0)) — pl-qlf.c:4250-4258
-# DIVERGES: the NULL state's branch only (it succeeds), as `$import_wic`'s: `LD->qlf.write_state` is NULL here (LD2), so `qlfClose` is not reached.
+# DIVERGES: `GET_LD` is the argument `ld`; `qlfClose` makes the parent the state being written again. With no state open, true.
 "`'\$qlf_close'` (pl-qlf.c): close the state file being written; with no state, true."
 function pl_qlf_close0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return FTRUE
+    state = ld.qlf_write_state
+    state === nothing && return FTRUE
+    return qlfClose(ld, state) ? FTRUE : FFALSE
 end
 
+# PORT: pl-qlf.c open_wic_options
+# (pl-qlf.c:4324-4328)
+const open_wic_options = (PL_option_t(:obfuscate, OPT_BOOL),)
+
 # PORT: pl-qlf.c $open_wic as pl_open_wic2_va
-# (PRED_IMPL("$open_wic", 2, open_wic, 0)) — refused by name
+# (PRED_IMPL("$open_wic", 2, open_wic, 0)) — pl-qlf.c:4331-4358
+# DIVERGES: `GET_LD` is the argument `ld`; `PL_scan_options` answers the values of `open_wic_options` (`nothing`: the error is raised); an option not
+# given leaves `obfuscate` false as the C local; `PL_get_stream_handle` is `term_stream_handle` with `SH_ERRORS | SH_ALIAS` (as `$qlf_load/2`'s), which
+# raises the exception upstream's comment names; `assert(V_LABEL > I_HIGHEST)` is a compile-time fact of the instruction table and is not repeated.
+"`'\$open_wic'(+Stream, +Options)` (pl-qlf.c): write the header of a state to `Stream` and make it the state being written; `Options`: `obfuscate(Bool)`."
 function pl_open_wic2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    _qlf_refused(T, "\$open_wic", 2)
+    A1, A2 = PL__t0, PL__t0 + 1
+    vals = PL_scan_options(ld, A2, 0, "state_option", open_wic_options)
+    vals === nothing && return FFALSE
+    obfuscate = vals[1] === true
+
+    fd = term_stream_handle(ld, A1, SH_ERRORS | SH_ALIAS)       # PL_get_stream_handle(A1, &fd)
+    fd === nothing && return FFALSE
+
+    state = wic_state{T}()
+    state.obfuscate = obfuscate ? 1 : 0
+    state.wicFd = fd
+    writeWicHeader(ld, state)
+    state.parent = ld.qlf_write_state
+    ld.qlf_write_state = state
+
+    return FTRUE
 end
 
 # PORT: pl-qlf.c $close_wic as pl_close_wic0_va
 # (PRED_IMPL("$close_wic", 0, close_wic, 0)) — pl-qlf.c:4360-4374
-# DIVERGES: the NULL state's branch only (it fails): `LD->qlf.write_state` is NULL here (LD2), so `writeWicTrailer` is not reached.
-"`'\$close_wic'` (pl-qlf.c): end the state being written; with no state, false."
+# DIVERGES: `GET_LD` is the argument `ld`; `freeHeap` has nothing to release. With no state open, false.
+"`'\$close_wic'` (pl-qlf.c): end the state being written and make its parent the one being written; with no state, false."
 function pl_close_wic0_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    return FFALSE
+    state = ld.qlf_write_state
+    state === nothing && return FFALSE
+    writeWicTrailer(state)
+    ld.qlf_write_state = state.parent
+    return FTRUE
 end
 
 # PORT: pl-qlf.c $map_id as pl_map_id2_va
@@ -842,13 +866,14 @@ end
 
 # PORT: pl-qlf.c PL_qlf_put_atom
 # (pl-qlf.c:4886-4899)
-# DIVERGES: `LD->qlf.write_state` is always NULL in this kernel (LD2, `ld.qlf_write_state` is typed `Nothing`), so upstream's test
-# `!LD->qlf.write_state || s != write_state->wicFd` always holds and the call is `fatalError`, which is a Julia `error` (src/pl-error.jl)
-# with upstream's text. The `putAtom(state, a)` branch needs the write state of a state file and comes with it.
-"`PL_qlf_put_atom(a, s)`: only valid from a blob save function while a state file is written; here always the error (pl-qlf.c)."
+# DIVERGES: `fatalError` is a Julia `error` (src/pl-error.jl) with upstream's text; the atom `a` is its word in the database (`_atom_word!`), as
+# `saveXR` reads it. Since QLFB11 `ld.qlf_write_state` is a `wic_state` while `'\$qlf_open'/1` or `'\$open_wic'/2` has one open.
+"`PL_qlf_put_atom(a, s)`: write the atom `a` into the state file being written when `s` is its stream, else the error (pl-qlf.c)."
 function PL_qlf_put_atom(ld::PL_local_data{T}, a::T, s::IOSTREAM)::Bool where {T}
-    ld.qlf_write_state === nothing &&
+    state = ld.qlf_write_state
+    (state === nothing || s !== state.wicFd) &&
         error("PL_qlf_put_atom() can only be used from a blob save function")
+    putAtom(ld, state, _atom_word!(ld, a))
     return true
 end
 
@@ -989,9 +1014,9 @@ end
 
 # PORT: pl-qlf.c BeginPredDefs as PL_predicates_from_wic
 # DIVERGES: all 22 entries of the table, in upstream's order (pl-qlf.c:4953-4976): eight take the NULL-state branch
-# (`'\$add_directive_wic'/1` `PL_FA_TRANSPARENT`, as the table's flags), 14 are refused by name. `PRED_DEF` ors in
-# `PL_FA_VARARGS`.
-"pl-qlf.c's registration table (`BeginPredDefs(wic)`): the shells and the refused predicates."
+# (`'\$add_directive_wic'/1` `PL_FA_TRANSPARENT`, as the table's flags); since QLFB11 `'\$qlf_open'/1` and `'\$open_wic'/2`
+# open a state, so none is refused by name. `PRED_DEF` ors in `PL_FA_VARARGS`.
+"pl-qlf.c's registration table (`BeginPredDefs(wic)`): the shells and the predicates that read or write a state file."
 const PL_predicates_from_wic = (
     PL_extension("\$qlf_versions", 6, pl_qlf_versions6_va, PL_FA_VARARGS),
     PL_extension("\$qlf_is_compatible", 1, pl_qlf_is_compatible1_va, PL_FA_VARARGS),
@@ -4461,16 +4486,10 @@ end
 
 # PORT: pl-qlf.c qlfClose
 # (pl-qlf.c:3776-3797)
-# DIVERGES: `LD->qlf.write_state = state->parent` is a field typed `Nothing` (LD2: the state is never made the compiler's): only a state with no parent
-# can be closed, a parent is an `error` naming the missing kernel piece (a typed `ld.qlf_write_state`); `remove_string` and `freeHeap` have nothing to
-# release; the answer is `Sclose(fd) == 0`.
+# DIVERGES: `remove_string` and `freeHeap` have nothing to release; the answer is `Sclose(fd) == 0`. Since QLFB11 `ld.qlf_write_state` is typed, so
+# the parent becomes the compiler's state again as upstream's `LD->qlf.write_state = state->parent`.
 "Close the state file being written: the open predicate, the source marks, the stream and the XR administration; true when the stream closed without error (pl-qlf.c)."
 function qlfClose(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
-    state.parent === nothing ||
-        error(
-            "qlfClose: a state with a parent needs `ld.qlf_write_state` typed beyond Nothing (LD2: pl-global.jl qlf_write_state)"
-        )
-
     closePredicateWic(state)
     writeSourceMarks(state)
     rc = Sclose(state.wicFd::IOSTREAM)
@@ -4479,7 +4498,7 @@ function qlfClose(ld::PL_local_data{T}, state::wic_state{T})::Bool where {T}
     state.mkWicFile = nothing
     destroyXR(state)
 
-    ld.qlf_write_state = nothing                    # LD->qlf.write_state = state->parent (NULL)
+    ld.qlf_write_state = state.parent               # LD->qlf.write_state = state->parent
 
     return rc == 0
 end
