@@ -2808,7 +2808,9 @@ function _qlf_operand!(
         push!(b.procedures, proc)
         push!(b.codes, code(length(b.procedures)))
     elseif kind == CA1_PROC || kind == CA1_LPROC
-        push!(b.procedures, _xr_word2ptr(Procedure{T}, state, loadXR(ld, state))::Procedure{T})
+        push!(
+            b.procedures, _xr_word2ptr(Procedure{T}, state, loadXR(ld, state))::Procedure{T}
+        )
         push!(b.codes, code(length(b.procedures)))
     elseif kind == CA1_FUNC
         w = loadXR(ld, state)
