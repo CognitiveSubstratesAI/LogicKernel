@@ -408,6 +408,30 @@ end
     @test LK.qlfCleanup(ld) === nothing                                           # idempotent
 end
 
+@testset "qlfCleanup (pl-qlf.c:4826-4857) with states open: each half-written file is removed, the parents are walked, the states are dropped" begin
+    gd, ld = _sq_db()
+    mktempdir() do d
+        p1 = joinpath(d, "half1.qlf")
+        p2 = joinpath(d, "half2.qlf")
+        write(p1, "x")
+        write(p2, "y")
+        st1 = LK.wic_state{_R}()                    # the outer state: a file under construction
+        st1.mkWicFile = p1
+        st2 = LK.wic_state{_R}()                    # the inner state: none (a state over a stream, `$open_wic`)
+        st2.parent = st1
+        st3 = LK.wic_state{_R}()                    # the innermost: a file under construction
+        st3.mkWicFile = p2
+        st3.parent = st2
+        ld.qlf_write_state = st3
+        @test LK.qlfCleanup(ld) === nothing
+        @test !isfile(p1) && !isfile(p2)
+        @test st1.mkWicFile === nothing && st3.mkWicFile === nothing
+        @test ld.qlf_write_state === nothing
+        @test LK.PL_exception(ld, 0) == 0
+        @test LK.qlfCleanup(ld) === nothing         # idempotent
+    end
+end
+
 @testset "mp_cpsign / mpz_hdr_size (pl-qlf.c:1175-1199)" begin
     # mp_cpsign: `hdrsize >= 0 ? mpsize : -mpsize`
     @test LK.mp_cpsign(-3, 5) == -5

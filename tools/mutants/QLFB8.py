@@ -9,7 +9,15 @@
 # `num >= 0` and `n == nargs` guards of _qlf_save_instruction! and the owner/source swap of saveWicClause (no test row reaches them), and every row that
 # would remove the position advance of the instruction loop (the loop would not end).
 # TARGETS (audit D-0238): the new test file, and test_qlfb.jl, whose loadPredicate rows read the clause records the saver writes.
-TARGETS = ["test/core_lang/test_qlfb_save2.jl", "test/core_lang/test_qlfb.jl"]
+# Widened by QLFB11 (D-0238): since QLFB11 `ld.qlf_write_state` is a state, so qlfClose gives it back to the parent and test_qlfb9_load.jl (the predicates
+# that open and close a state, and the writers run on it) reaches qlfOpen/qlfClose/qlfStartModule/qlfStartFile/qlfEndPart as well; test_qlfb_save.jl
+# runs the XR writers (putAtom, saveXR, saveXRProc) that saveWicClause and openPredicateWic call.
+TARGETS = [
+    "test/core_lang/test_qlfb_save2.jl",
+    "test/core_lang/test_qlfb.jl",
+    "test/core_lang/test_qlfb_save.jl",
+    "test/core_lang/test_qlfb9_load.jl",
+]
 Q = "src/pl-qlf.jl"
 MUTANTS = [
     dict(id="QLFB8-P1 _pin_number answers the 1-based index, not the pin's number (KILL `saveWicClause exact bytes`)",
@@ -300,10 +308,10 @@ MUTANTS = [
          file=Q, targets=TARGETS,
          old='qlfPutString(absname, STR_NOLEN, out)',
          new='qlfPutString(absname * "x", STR_NOLEN, out)'),
-    dict(id='QLFB8-Z1 a state with a parent is closed (KILL `qlfOpen / qlfClose`)',
+    dict(id='QLFB8-Z1 closing a state with a parent leaves no state being written (KILL `qlfOpen / qlfClose`: the parent is the state again; test_qlfb9_load `$qlf_close`)',
          file=Q, targets=TARGETS,
-         old='state.parent === nothing ||\n        error(\n            "qlfClose',
-         new='true ||\n        error(\n            "qlfClose'),
+         old='ld.qlf_write_state = state.parent               # LD->qlf.write_state = state->parent',
+         new='ld.qlf_write_state = nothing                       # LD->qlf.write_state = state->parent'),
     dict(id='QLFB8-Z2 the open predicate is not closed (KILL `qlfOpen / qlfClose`)',
          file=Q, targets=TARGETS,
          old='closePredicateWic(state)\n    writeSourceMarks(state)',
@@ -330,8 +338,8 @@ MUTANTS = [
          new='destroyXR(state)'),
     dict(id='QLFB8-Z8 the XR administration is kept (KILL `qlfOpen / qlfClose`)',
          file=Q, targets=TARGETS,
-         old='destroyXR(state)\n\n    ld.qlf_write_state = nothing',
-         new='ld.qlf_write_state = nothing'),
+         old='destroyXR(state)\n\n    ld.qlf_write_state = state.parent',
+         new='ld.qlf_write_state = state.parent'),
     dict(id='QLFB8-F1 no source mark is recorded (KILL `qlfSaveSource / part writers`)',
          file=Q, targets=TARGETS,
          old="sourceMark(state)\n    Sputc(Int('F'), fd)",
