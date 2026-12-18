@@ -796,15 +796,25 @@ end
         @test LK.qlfOpen(ld, bad) === nothing
         @test !isfile(joinpath(d, "nodir", "x.qlf"))
         LK.PL_clear_exception(ld)
-        # a state with a parent cannot be closed (LD2: `qlf_write_state` is typed Nothing)
+        # a state with a parent: closing it makes the parent the state being written (`LD->qlf.write_state = state->parent`)
         path4 = joinpath(d, "q8d.qlf")
         t4 = LK.PL_new_term_ref(ld)
         LK.PL_put_atom(ld, t4, _s8_atom(path4))
         st4 = LK.qlfOpen(ld, t4)
-        st4.parent = LK.wic_state{_R}()
-        @test_throws ErrorException LK.qlfClose(ld, st4)
-        st4.parent = nothing
+        parent4 = LK.wic_state{_R}()
+        st4.parent = parent4
+        ld.qlf_write_state = st4
         @test LK.qlfClose(ld, st4)
+        @test ld.qlf_write_state === parent4
+        ld.qlf_write_state = nothing
+        # no parent: the state being written is NULL again
+        path5 = joinpath(d, "q8e.qlf")
+        t5 = LK.PL_new_term_ref(ld)
+        LK.PL_put_atom(ld, t5, _s8_atom(path5))
+        st5 = LK.qlfOpen(ld, t5)
+        ld.qlf_write_state = st5
+        @test LK.qlfClose(ld, st5)
+        @test ld.qlf_write_state === nothing
     end
 end
 
