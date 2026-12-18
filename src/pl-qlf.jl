@@ -1294,6 +1294,11 @@ end
 "The number of doubling blocks of a loaded state's XR table (pl-qlf.c)."
 const XR_BLOCKS = 32
 
+# ORIGINAL (QLFB): the pointers an XR entry holds are the four kinds of `savedXRPointer`'s callers: a blob type, a module, a procedure and a
+# source file (the writer's `_xr_ptr2word` calls); the union names them, so the table needs no `Any`.
+"The objects a pointer word of the XR table stands for: a blob type, a module, a procedure or a source file."
+const XRPointer = Union{PL_blob_t, module_t, procedure, sourceFile}
+
 # PORT: pl-qlf.c xr_table as xr_table
 # DIVERGES: a block is a `Vector{UInt64}` (`nothing`: NULL); upstream's block `idx` is a pointer biased by its size so `blocks[idx][id]`
 # indexes it with the id itself. Here the three first blocks (`INIT_DYN_ARRAY`) are the one `preallocated` vector (ids 1..7 at 1..7), and
@@ -1304,7 +1309,7 @@ mutable struct xr_table
     previous::Union{Nothing, xr_table}              # stack
     blocks::Vector{Union{Nothing, Vector{UInt64}}}  # main table
     preallocated::Vector{UInt64}                    # word preallocated[7]
-    pointers::Dict{UInt64, Any}                     # ORIGINAL (QLFB): the objects the pointer words stand for (`_xr_ptr2word`)
+    pointers::Dict{UInt64, XRPointer}               # ORIGINAL (QLFB): the objects the pointer words stand for (`_xr_ptr2word`)
 end
 
 # ORIGINAL (QLF2): the state upstream's `pushXrIdTable` makes (`memset` 0, `t->id = 0`, `INIT_DYN_ARRAY(t)`, `t->previous = state->XR`),
@@ -1316,7 +1321,7 @@ function xr_table(previous::Union{Nothing, xr_table})::xr_table
     blocks[1] = pre
     blocks[2] = pre
     blocks[3] = pre
-    return xr_table(UInt32(0), previous, blocks, pre, Dict{UInt64, Any}())
+    return xr_table(UInt32(0), previous, blocks, pre, Dict{UInt64, XRPointer}())
 end
 
 # PORT: pl-qlf.c path_translated as path_translated

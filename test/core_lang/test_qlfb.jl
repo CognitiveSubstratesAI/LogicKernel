@@ -723,12 +723,12 @@ end
     LK.pushXrIdTable(st)
     @test LK._xr_ptr2word(st, nothing) == UInt64(0)
     @test LK._xr_word2ptr(st, UInt64(0)) === nothing
-    p = Ref(1)
+    p = LK.PL_blob_t(UInt32(0), "xr_a")                  # the table holds blob types, modules, procedures and source files
     w = LK._xr_ptr2word(st, p)
     @test w != 0 && (w & 3) == 0                        # not a constant word (savedXRConstant's `w & 3 != 0`)
     @test LK._xr_word2ptr(st, w) === p
     @test LK._xr_ptr2word(st, p) == w                   # the same object, the same word
-    @test LK._xr_ptr2word(st, Ref(1)) != w              # another object, another word
+    @test LK._xr_ptr2word(st, LK.PL_blob_t(UInt32(0), "xr_b")) != w   # another object, another word
     @test_throws KeyError LK._xr_word2ptr(st, w + 4)    # a word no entry made
 end
 
