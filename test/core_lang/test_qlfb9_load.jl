@@ -810,7 +810,7 @@ end
     # `$qlf_current_source(-File)` unifies the name of the source being written
     out = LK.PL_new_term_ref(ld)
     @test LK.pl_qlf_current_source1_va(ld, out, 1, ctx) == LK.FTRUE
-    @test LK.PL_get_atom(ld, out) == file
+    @test _q9_text(LK.PL_get_atom(ld, out)) == "/q9/shell.pl"
     @test _q9_pred(
         LK.pl_qlf_include5_va, ld, ctx, _rs(:"/q9/shell.pl"), _rs(:"/q9/shell.pl"), _rg(7),
         _rs(:"/q9/shell_inc.pl"), _rg(1.5)
