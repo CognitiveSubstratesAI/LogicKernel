@@ -4747,7 +4747,6 @@ _index_entry_points(T) = (
         Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Vector{String}},
         false
     ),
-    (LK._qlf_refused, Tuple{Type{T}, String, Int}, false),
     # LEFTROWS13 — pl-qlf.c: the state file's numbers (write side), the public stream API, qlfCleanup, the GMP header helpers
     (LK.PL_qlf_put_atom, Tuple{LK.PL_local_data{T}, T, LK.IOSTREAM}, false),
     (LK.PL_qlf_get_atom, Tuple{LK.PL_local_data{T}, LK.IOSTREAM}, false),
@@ -4848,6 +4847,8 @@ _index_entry_points(T) = (
     (LK.destroyXR, Tuple{LK.wic_state{T}}, false),
     (LK.initSourceMarks, Tuple{LK.wic_state{T}}, false),
     (LK.get_id, Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Int}, false),
+    (LK._map_id_word, Tuple{LK.PL_local_data{T}, T}, false),
+    (LK._map_id_word, Tuple{LK.PL_local_data{T}, Tuple{T, Int}}, false),
     (
         LK.runInitialization,
         Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Nothing},
