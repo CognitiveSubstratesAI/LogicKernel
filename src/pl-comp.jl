@@ -7386,11 +7386,8 @@ end
 # atom word, as upstream's (pl-vmi.jl). No `#ifdef O_ATOMGC` guard: nothing in the kernel frees an atom, so the only
 # readers are the tests until a clause registers its atoms (pl-proc.c `register_atom_clause` and `unregister_atom_clause`,
 # pl-trie.c `register_trie_clause_atom`, the callbacks upstream passes as `func`: no code yet, nothing to count while no atom is freed).
-# DIVERGES: (pl-comp.c make_atom_reachable, make_atoms_reachable) upstream's third callback of `forAtomsInCodes`, `make_atom_reachable`
-# (pushes a non-built-in atom of a clause on the local stack), and its caller `make_atoms_reachable` (called by `compileClause`
-# when it places a clause on the local stack, the `else` of the heap-clause branch) are inside `#if SIZEOF_CODE < SIZEOF_WORD` (pl-comp.c:2253 call, :2288-:2340 bodies, :436 declaration at
-# 18168e62); `SIZEOF_CODE` is `SIZEOF_VOIDP` (pl-incl.h:884) and `SIZEOF_WORD` is 8 (pl-incl.h:841), so on LP64 the test is `8 < 8`, false: both
-# are compiled out. Here `code` and `word` are both `UInt64` (src/pl-incl.jl), the same test, so there is no code for them.
+# `make_atom_reachable` and `make_atoms_reachable`, upstream's third callback of `forAtomsInCodes` and its caller (compiled only
+# `#if SIZEOF_CODE < SIZEOF_WORD`, false on LP64, pl-comp.c:2253 call, :2288-:2340 bodies at 18168e62), are written below (COMP1), nothing calls them.
 """
     forAtomsInCodes(func, gd, PC, size) -> Bool
 
