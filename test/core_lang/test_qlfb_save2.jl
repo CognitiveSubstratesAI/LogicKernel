@@ -807,3 +807,38 @@ end
         @test LK.qlfClose(ld, st4)
     end
 end
+
+# KILL3 row for QLFB8-P3 (`_qlf_literal_bigint`: `integer_is_int64(lit) ? BigInt(int64_value(lit)) : bigint_value(lit)` with the test inverted). The H_MPZ row above
+# writes numbers inside Int64 only: for those `bigint_value` gives the same BigInt as `BigInt(int64_value(..))`, so the inverted test passes. A literal beyond Int64 takes
+# the `bigint_value` arm, which the inverted test sends to `int64_value` of a number that is no Int64 (pl-qlf.c:3026-3040: `put_mpz_size`/`put_mpz_bits` of the GMP number
+# whatever its size). The reference type holds BigInt (`_R_PAYLOAD` above).
+@testset "saveWicClause / loadPredicate round trip: head arguments beyond Int64 (H_MPZ with a true big integer; QLFB8-P3)" begin
+    db = _RDB()
+    big64 = big(typemax(Int64)) + 1
+    small64 = big(typemin(Int64)) - 1
+    cl = _s8_family(
+        db,
+        "hd_bigmpz",
+        _rf("qr9", _rg(big64), _rg(small64), _rg(big(10)^40), _rg(-(big(10)^40))),
+        nothing,
+        (LK.H_MPZ,)
+    )
+    # the row is not vacuous: the compiled clause holds literals that are integers and no Int64
+    nbig = count(
+        l -> LK.number_kind(l) == LK.NUM_INTEGER && !LK.integer_is_int64(l), cl.literals
+    )
+    @test nbig >= 1
+    # one more clause that mixes an Int64 beyond the tagged range with a big one, in this order, so the two arms of the test both run in one literal list
+    _s8_family(
+        db,
+        "hd_bigmix",
+        _rf(
+            "qr10",
+            _rg(Int64(LK.PLMAXTAGGEDINT) + 1),
+            _rg(big(2)^100),
+            _rg(Int64(LK.PLMINTAGGEDINT) - 1)
+        ),
+        nothing,
+        (LK.H_MPZ,)
+    )
+end
