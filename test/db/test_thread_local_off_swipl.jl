@@ -458,6 +458,15 @@ end
     @test ld.exception_term == 0
     @test nd.local_ !== nothing
     @test (nd.flags & (both | tl)) == (both | tl)
+    # a predicate that is not dynamic and has no clause (flags 0): every one of the four bits comes from this call alone. `nd` above is
+    # dynamic already, so it holds P_DYNAMIC|P_TRANSACT before the call: a body that leaves P_TRANSACT out (TL-M7, `P_DYNAMIC | P_VOLATILE |
+    # P_THREAD_LOCAL`) keeps `nd` passing and fails this row (pl-proc.c:3799-3828, set(def, P_DYNAMIC|P_TRANSACT|P_VOLATILE|P_THREAD_LOCAL))
+    fd = LK.lookupProcedure(_tlos("wb_fresh"), 1, LK.MODULE_user(gd)).definition
+    @test (fd.flags & (both | tl)) == 0 && fd.local_ === nothing &&
+        fd.impl_clauses.first_clause === nothing
+    @test LK.setThreadLocalDefinition!(ld, fd, true) === true
+    @test fd.local_ !== nothing && (fd.flags & LK.P_TRANSACT) != 0
+    @test (fd.flags & (both | tl)) == (both | tl)
     # again: early true, the same vector
     v = nd.local_
     fl = nd.flags
