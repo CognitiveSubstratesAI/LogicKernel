@@ -2032,6 +2032,7 @@ graph LR
     pl_supervisor --> pl_inline
     pl_supervisor --> pl_ressymbol
     pl_supervisor --> pl_comp
+    pl_supervisor --> pl_thread
     pl_supervisor --> pl_wam
     pl_supervisor --> pl_arith
     pl_supervisor --> os_pl_text
