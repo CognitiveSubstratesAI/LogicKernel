@@ -424,3 +424,27 @@ end
     wait(t)
     @test !ts3.thread_gc_running && istaskdone(t)
 end
+
+@testset "THR-A23 r09 save_thread writes the handle number in hex (pl-thread.c:1632-1640, %p)" begin
+    # Row for A23-M23: r04 reads only the handle with number 1, where hex and decimal agree. The warning's
+    # pointer text is `%p` upstream, `0x` and the number in base 16 here: the eleventh handle is 0xb, the sixteenth 0x10.
+    gd, ld = _gd_ld()
+    hs = [LK.create_thread_handle(gd, LK.alloc_thread(gd)) for _ in 1:16]
+    @test hs[11].serial == 11 && hs[11].engine_id == 12
+    @test hs[16].serial == 16 && hs[16].engine_id == 17
+    err = IOBuffer()
+    LK.set_standard_stream!(ld, LK.SNO_USER_ERROR, err)
+    LK.setPrologFlagMask!(ld, LK.PLFLAG_REPORT_ERROR)
+    gd.bootsession = true
+    @test !LK.save_thread(gd, ld, hs[11].symbol, nothing)
+    LK.Sflush(LK.Suser_error(ld))
+    @test String(take!(err)) == "ERROR: Cannot save reference to <thread>(12,0xb)\n"
+    @test !LK.save_thread(gd, ld, hs[16].symbol, nothing)
+    LK.Sflush(LK.Suser_error(ld))
+    @test String(take!(err)) == "ERROR: Cannot save reference to <thread>(17,0x10)\n"
+    hs[16].flags |= LK.TH_IS_INTERACTOR
+    @test !LK.save_thread(gd, ld, hs[16].symbol, nothing)
+    LK.Sflush(LK.Suser_error(ld))
+    @test String(take!(err)) == "ERROR: Cannot save reference to <engine>(17,0x10)\n"
+    gd.bootsession = false
+end
