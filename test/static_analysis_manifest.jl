@@ -2923,6 +2923,7 @@ function _manifest_index(T)
         (LK.ar_signbit, Tuple{LK.number}, false),
         (LK.ar_sign, Tuple{LK.number, LK.number}, false),
         (LK.ar_copysign, Tuple{LD, LK.number, LK.number, LK.number}, false),
+        (LK.ar_rdiv_mpz, Tuple{LD, LK.number, LK.number, LK.number}, false),
         (LK.ar_abs, Tuple{LK.number, LK.number}, false),
         (LK.ar_integer, Tuple{LK.number, LK.number}, false),
         (LK.same_positive_ints, Tuple{LD, String, LK.number, LK.number}, false),
@@ -7797,7 +7798,6 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK._same_bytes, Tuple{Vector{UInt8}, Int64, Vector{UInt8}, Int64}, false),
     (LK._strtod, Tuple{Vector{UInt8}, Int64}, false),
     (LK.addUTF8Buffer, Tuple{Vector{UInt8}, Int64}, false),
-    (LK.ar_rdiv_mpz, Tuple{LD, LK.number, LK.number, LK.number}, false),
     # arith-b (arith_funcs_design.md §2): the C library's functions, the constants, the integer powers
     [
         (f, Tuple{Float64}, true) for f in (
