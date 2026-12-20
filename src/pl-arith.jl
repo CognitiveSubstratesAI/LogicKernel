@@ -2878,13 +2878,64 @@ function _ar_call1_dispatch(ld::PL_local_data, k::Int, a0::number, r::number)::B
     f === :popcount && return ar_popcount(ld, a0, r)
     return ar_eval(a0, r)                                   # :eval
 end
+# ORIGINAL: the limbs of an integer operand as GMP sees them (`mpz` size): none for zero, one for a `V_INTEGER`
+# (upstream promotes it to a one-limb `mpz`), else the limbs of the magnitude.
+_ar_operand_limbs(n::number)::UInt64 =
+    if n.type === V_INTEGER
+        n.i == 0 ? UInt64(0) : UInt64(1)
+    else
+        iszero(n.mpz) ? UInt64(0) : _mpz_limbs(n.mpz)
+    end
+
+# ORIGINAL: the limbs of the block GMP's allocator is asked for by `f` on two integer operands, as the pin's GMP allocates the
+# result before it knows its size (`MPZ_REALLOC` of a bound taken from the OPERANDS, then `mp_alloc` -> `gmp_check_size`).
+# Measured on swipl 10.1.20 (the probes are in evidence/AR1DIFF1/): `mpz_add`/`mpz_sub` (aors.h) ask for `max(un, vn) + 1` limbs
+# (`(1<<4000)*(1<<4000)-1`, a result of 125 limbs from an operand of 126, asks for 127: raises under 1016), `mpz_mul` for `un + vn`
+# (none when an operand is zero), `mpz_mul_2exp` for `un + cnt/64 + 1`, `mpz_fdiv_q_2exp` for `un - cnt/64 + 1` while `un - cnt/64`
+# is positive (`((1<<4000)*(1<<4000)) >> 1` asks for 127: raises under 1016; shifted by 64, 126). A negative shift count turns
+# the direction round, as `ar_shift` does. The temporaries inside `mpn_mul` (`TMP_ALLOC`, alloca below 64 KiB) do not reach `mp_alloc`.
+# Zero when `f` is another function, an operand is not an integer, or no block is asked for; the caller then checks the result.
+function _ar_gmp_alloc_limbs(f::Symbol, a0::number, a1::number)::UInt64
+    (a0.type === V_INTEGER || a0.type === V_MPZ) || return UInt64(0)
+    (a1.type === V_INTEGER || a1.type === V_MPZ) || return UInt64(0)
+    u = _ar_operand_limbs(a0)
+    if f === :+ || f === :-
+        v = _ar_operand_limbs(a1)
+        return max(u, v) + 1
+    elseif f === :*
+        v = _ar_operand_limbs(a1)
+        return (u == 0 || v == 0) ? UInt64(0) : u + v
+    elseif f === :<< || f === :>>
+        u == 0 && return UInt64(0)                          # a shift of 0 is 0 (`ar_shift`)
+        if a1.type === V_INTEGER
+            s = a1.i
+        else
+            (a1.mpz < typemin(Int64) || a1.mpz > typemax(Int64)) && return UInt64(0)   # `shift_to_far`
+            s = Int64(a1.mpz)
+        end
+        left = f === :<<
+        if s < 0
+            s == typemin(Int64) && return UInt64(0)
+            s = -s
+            left = !left
+        end
+        cnt = reinterpret(UInt64, s) >> 6                   # cnt / GMP_NUMB_BITS
+        left && return u + cnt + 1                          # mpz_mul_2exp: `un + limb_cnt + 1`
+        return u > cnt ? u - cnt + 1 : UInt64(0)            # mpz_fdiv_q_2exp: `wn = un - limb_cnt`, `wn + 1`
+    end
+    return UInt64(0)
+end
+
 # The call of an `ar_funcdefs` entry with the size of its result checked against `max_integer_size` (`gmp_check_number`:
-# upstream's check is GMP's allocator, see `gmp_check_size`).
+# upstream's check is GMP's allocator, see `gmp_check_size`). The integer functions `+`, `-`, `*`, `<<` and `>>` are checked on
+# the size GMP asks its allocator for (`_ar_gmp_alloc_limbs`), the other functions on the result.
 function _ar_call2(ld::PL_local_data, k::Int, a0::number, a1::number, r::number)::Bool
     _ar_call2_dispatch(ld, k, a0, a1, r) || return false
+    ld.gmp_max_integer_size == typemax(UInt64) && return true
     f = ar_funcdefs[k][1]
-    extra = (f === :+ || f === :- || f === :<< || f === :>>) ? UInt64(1) : UInt64(0)
-    return gmp_check_number(ld, r, extra)
+    limbs = _ar_gmp_alloc_limbs(f, a0, a1)
+    limbs == 0 || return gmp_check_size(ld, limbs * 8)
+    return gmp_check_number(ld, r)
 end
 function _ar_call1(ld::PL_local_data, k::Int, a0::number, r::number)::Bool
     _ar_call1_dispatch(ld, k, a0, r) || return false

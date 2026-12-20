@@ -405,18 +405,21 @@ function gmp_check_size(ld::PL_local_data, bytes::UInt64)::Bool
     return false
 end
 
-# ORIGINAL: the size of a function's result against `max_integer_size`: the bytes of the limbs of an integer plus `extra`
-# limbs, or of a rational's numerator and denominator. Measured on swipl 10.1.20 (GMP's allocation of the result): an integer
-# result of `+`, `-` (binary), `<<` and `>>` is allocated one limb larger than it is (`extra` = 1: `1<<7999`, 125 limbs, raises
-# under 1000 bytes; `(1<<4000)*(1<<4000)+1` raises under 1008, the product alone does not), every other function's result and
-# each part of a rational are their limbs (`rdiv(1<<4000,3)*rdiv(1<<4000,3)`, a numerator of 126 limbs: raises under 1007, passes
-# under 1008). The intermediate blocks of a function (`2**8000` raises under 1024) are not modelled: see `gmp_check_size`.
+# ORIGINAL: the size of a function's result against `max_integer_size`: the bytes of the limbs of an integer, or of a rational's
+# numerator and denominator. Measured on swipl 10.1.20: each part of a rational and the result of a function that GMP allocates
+# at the size of its result are their limbs (`rdiv(1<<4000,3)*rdiv(1<<4000,3)`, a numerator of 126 limbs: raises under 1007, passes
+# under 1008). The functions `+`, `-`, `*`, `<<` and `>>` on integers are NOT checked here: GMP asks for a block sized from the
+# OPERANDS (not the result) and `_ar_call2` (pl-arith.jl, `_ar_gmp_alloc_limbs`) checks that size. The other blocks of a function
+# (`2**8000` raises under 1024) are not modelled: see `gmp_check_size`.
+# DIVERGES: KNOWN, every other function (`//`, `mod`, `gcd`, `**`, `powm`, ...) is checked on its result alone: the blocks GMP asks
+# for inside it are not measured here, so a limit within a few limbs of the result of one of them may raise upstream where the
+# kernel answers.
 "Whether the integer or rational `r` is within `max_integer_size` (the tripwire is raised otherwise); true for any other type."
-function gmp_check_number(ld::PL_local_data, r::number, extra::UInt64=UInt64(0))::Bool
+function gmp_check_number(ld::PL_local_data, r::number)::Bool
     ld.gmp_max_integer_size == typemax(UInt64) && return true
     t = r.type
     if t === V_MPZ
-        return gmp_check_size(ld, (_mpz_limbs(r.mpz) + extra) * 8)
+        return gmp_check_size(ld, _mpz_limbs(r.mpz) * 8)
     elseif t === V_MPQ
         gmp_check_size(ld, _mpz_limbs(r.mpq.num) * 8) || return false
         return gmp_check_size(ld, _mpz_limbs(r.mpq.den) * 8)
