@@ -230,6 +230,32 @@ end
     @test !LK.holdsLock(gd, LK.L_THREAD)
 end
 
+# KILL2 (T8-M6, `if info.detached` replaced by `if false`): a DETACHED record keeps no ball and ends with EXCEPTION, also for a thread_exit/1
+# ball (pl-thread.c:2147-2174: `if ( info->detached ) { info->return_value = 0; }` before the EXCEPT_THREAD_EXIT test, then
+# `info->status = PL_THREAD_EXCEPTION`). No Prolog goal reads these fields of a detached thread (its record is freed at once), so the call is direct.
+# With the mutant the first ball is recorded (`return_value !== nothing`) and the second takes the EXITED branch.
+@testset "THR-T8 r09: a detached record records no ball and ends with EXCEPTION (pl-thread.c:2147-2174)" begin
+    gd, ld = _gd_ld()
+    for ball in (_rs("oops"), _rf("unwind", _rf("thread_exit", _rf("done", _rg(1)))))
+        info = LK.alloc_thread(gd)
+        info.detached = true
+        ex = LK.PL_new_term_refs(ld, 1)
+        _put!(ld, ex, ball)
+        LK.set_thread_completion(gd, ld, info, false, ex)
+        @test info.status == LK.PL_THREAD_EXCEPTION
+        @test info.return_value === nothing
+        @test !LK.holdsLock(gd, LK.L_THREAD)
+    end
+    # the same two balls on a non-detached record keep their records (the other branch of the same `if`)
+    info = LK.alloc_thread(gd)
+    ex = LK.PL_new_term_refs(ld, 1)
+    _put!(ld, ex, _rs("oops"))
+    LK.set_thread_completion(gd, ld, info, false, ex)
+    @test info.status == LK.PL_THREAD_EXCEPTION
+    @test info.return_value !== nothing
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+end
+
 @testset "THR-T8 r04: detached, class, debug and the queue size options (pl-thread.c:2396-2570, copy_local_data)" begin
     gd, ld = _gd_ld()
     ts = gd.thread
