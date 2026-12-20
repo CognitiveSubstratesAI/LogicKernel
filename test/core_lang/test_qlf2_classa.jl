@@ -288,6 +288,26 @@ end
     s.flags |= LK.SIO_FERR
     @test LK.hashStreamContent(s) == 0
     @test LK.hashStreamContent(s) isa UInt64
+    # KILL2 (QLF2A-H5, the read size 4096 -> 4095): on a stream that is an error when read past its end (`SIO_FEOF2ERR`, eof_action(error); pl-stream.c
+    # S__fillbuf: `if ( s->flags & (SIO_FEOF|SIO_FERR) ) { if ( s->flags & SIO_FEOF2ERR ) Sseterr(s, SIO_FEOF2|SIO_FERR, NULL); ...`) the number of reads that
+    # touch the end of the data decides the answer, because the last line is `Sferror(s) != 0 ? 0 : hash`.
+    #   4095 bytes, 4096 per read: the first read is short (it reaches the end, SIO_FEOF), the next read is past the end: SIO_FERR, answer 0.
+    #          mutant (4095 per read): the first read is exact, the next one reaches the end for the first time: no error, the hash.
+    #   4096 bytes, 4096 per read: the first read is exact, the next one reaches the end: no error, the hash.
+    #          mutant: a read of 4095, a read of 1 that reaches the end, a read past it: SIO_FERR, answer 0.
+    b4095 = fill(UInt8('x'), 4095)
+    b4096 = fill(UInt8('x'), 4096)
+    h4095 = hash(b4095)
+    h4096 = hash(b4096)
+    @test h4095 != 0 && h4096 != 0 && h4095 != h4096              # the two hashes are real values (no flag: no error)
+    s = _qa_in(b4095)
+    s.flags |= LK.SIO_FEOF2ERR
+    @test LK.hashStreamContent(s) == 0
+    @test (s.flags & LK.SIO_FERR) != 0
+    s = _qa_in(b4096)
+    s.flags |= LK.SIO_FEOF2ERR
+    @test LK.hashStreamContent(s) == h4096
+    @test (s.flags & LK.SIO_FERR) == 0
 end
 
 # ===================================================================================================================
