@@ -302,3 +302,43 @@ end
     @test ok && gd.thread.main_messages.max_size == 0
     @test length(LK.PL_predicates_from_thread) >= 15
 end
+
+# KILL1 (survivors of the THR-T8 battery on gate/s04e): T8-M9 (freePrologThread! does not destroy the thread's own queue), T8-M12
+# (thread_create/3 does not refuse when threads are off) and T8-M15 (a bound id that is not the alias is accepted). Rows r07-r08.
+@testset "THR-T8 r07: the thread's own queue is destroyed at its end (freePrologThread!, pl-thread.c:5180-5199, 723-868)" begin
+    gd, ld = _gd_ld()
+    ok, _, info = _create(
+        gd, ld, _rf("thread_get_message", _rs("go")), _opts(_rf("alias", _rs("w7")))
+    )
+    @test ok
+    # the queue is taken while the thread waits on it: after its end the local data is gone, the queue object is what is left to read
+    tld = LK._thread_ld(ld, info)
+    @test tld !== nothing
+    q = (tld::LK.PL_local_data{_R}).thread_messages::LK.message_queue{_R}
+    @test q.initialized && !q.destroyed
+    ok, _ = _call(ld, _SEND2, _rs("w7"), _rs("go"))
+    @test ok && _ended(info)
+    # T8-M9 (`q === nothing || destroy_thread_message_queue!(q)` replaced by `nothing`) leaves it initialised and not destroyed
+    @test q.destroyed && !q.initialized
+    @test info.thread_data === nothing && !LK.holdsLock(gd, LK.L_THREAD)
+end
+
+@testset "THR-T8 r08: threads off, and a bound id that is not the alias (pl-thread.c:2412-2418, 2510-2523)" begin
+    gd, ld = _gd_ld()
+    ts = gd.thread
+    # swipl 10.1.20 (`swipl --no-threads`): `thread_create(true, _, [])` raises
+    # `permission_error(create, thread, true)` (context 'threading disabled'). T8-M12 drops `!gd.thread_enabled ||` from the test
+    gd.thread_enabled = false
+    ok, _ = _call(ld, _CREATE3, _rs("true"), _ref_var(ld), _rnil())
+    gd.thread_enabled = true
+    @test !ok && _formal(ld) == ["permission_error", "create", "thread", "true"]
+    @test ts.highest_id == 1 && ts.highest_allocated == 1 && gd.statistics_threads_created == 1
+    # swipl 10.1.20: `thread_create(true, 2, [])` raises `uninstantiation_error(2)` although 2 would be the id of the new thread
+    # (upstream tests `PL_get_atom(A2) && alias == id` only). T8-M15 (`if false`) lets unify_thread_id/3 accept the integer id 2:
+    # a thread is created and the call is true
+    next_tid = ts.highest_allocated + 1
+    ok, _ = _call(ld, _CREATE3, _rs("true"), _rg(next_tid), _rnil())
+    @test !ok && _formal(ld) == ["uninstantiation_error", "<other>"]
+    @test ts.highest_id == 1 && ts.infos[next_tid] === nothing
+    @test !LK.holdsLock(gd, LK.L_THREAD)
+end
