@@ -3735,7 +3735,6 @@ function put_vm_call(
     codes = cl.codes
     base = fl.base
     call1 = _vm_functor(ld, :call, 1)                   # FUNCTOR_call1
-    cons(p::Int) = consPtr(p, TAG_COMPOUND | STG_GLOBAL)    # consCompound(p)
 
     if op == I_CALL || op == I_DEPART                   # procedure
         proc = cl.procedures[Int(codes[PC + 1])]
@@ -3792,7 +3791,7 @@ function put_vm_call(
         ld.gstack[gt + 1] = _atom_word!(
             ld, mk_sym(T, op == I_FAIL ? Symbol("fail") : Symbol("true"))
         )
-        ld.slots[t + 1] = cons(gt)                      # *valTermRef(t) = consCompound(gt)
+        ld.slots[t + 1] = consPtr(gt, TAG_COMPOUND | STG_GLOBAL)                      # *valTermRef(t) = consCompound(gt)
         return (true, 0)
     elseif op == B_ARG_CF                               # call(arg(C,T,F))
         gt = allocGlobalCells!(ld, 2 + 1 + 3)
@@ -3804,8 +3803,8 @@ function put_vm_call(
         unify_gl(ld, gt + 2, tm, has_firstvar)
         unify_gl(ld, gt + 3, a, has_firstvar)
         ld.gstack[gt + 4] = call1
-        ld.gstack[gt + 5] = cons(gt)
-        ld.slots[t + 1] = cons(gt + 4)
+        ld.gstack[gt + 5] = consPtr(gt, TAG_COMPOUND | STG_GLOBAL)
+        ld.slots[t + 1] = consPtr(gt + 4, TAG_COMPOUND | STG_GLOBAL)
         return (true, 0)
     elseif op == B_EQ_VC || op == B_NEQ_VC || op == B_UNIFY_VC || op == B_UNIFY_FC
         clean = op == B_UNIFY_FC ? 0x1 : 0x0
@@ -3827,8 +3826,8 @@ function put_vm_call(
         unify_gl(ld, gt + 1, v1, has_firstvar)
         ld.gstack[gt + 2] = _word_of!(ld, cl.literals[Int(codes[PC + 2])])     # gt[2] = (word)PC[2]
         ld.gstack[gt + 3] = call1
-        ld.gstack[gt + 4] = cons(gt)
-        ld.slots[t + 1] = cons(gt + 3)
+        ld.gstack[gt + 4] = consPtr(gt, TAG_COMPOUND | STG_GLOBAL)
+        ld.slots[t + 1] = consPtr(gt + 3, TAG_COMPOUND | STG_GLOBAL)
         return (true, 0)
     elseif op == B_EQ_VV || op == B_NEQ_VV || op == B_UNIFY_FF || op == B_UNIFY_VF ||
         op == B_UNIFY_FV || op == B_UNIFY_VV
@@ -3859,8 +3858,8 @@ function put_vm_call(
         unify_gl(ld, gt + 1, v1, has_firstvar)
         unify_gl(ld, gt + 2, v2, has_firstvar)
         ld.gstack[gt + 3] = call1
-        ld.gstack[gt + 4] = cons(gt)
-        ld.slots[t + 1] = cons(gt + 3)
+        ld.gstack[gt + 4] = consPtr(gt, TAG_COMPOUND | STG_GLOBAL)
+        ld.slots[t + 1] = consPtr(gt + 3, TAG_COMPOUND | STG_GLOBAL)
         return (true, 0)
     elseif op == B_UNIFY_EXIT
         if ld.debugstatus_debugging
@@ -3878,8 +3877,8 @@ function put_vm_call(
         ld.gstack[gt] = _vm_functor(ld, _type_test_name(op), 1)
         unify_gl(ld, gt + 1, v1, has_firstvar)
         ld.gstack[gt + 2] = call1
-        ld.gstack[gt + 3] = cons(gt)
-        ld.slots[t + 1] = cons(gt + 2)
+        ld.gstack[gt + 3] = consPtr(gt, TAG_COMPOUND | STG_GLOBAL)
+        ld.slots[t + 1] = consPtr(gt + 2, TAG_COMPOUND | STG_GLOBAL)
         return (true, 0)
     elseif op == A_LT || op == A_LE || op == A_GT || op == A_GE || op == A_EQ || op == A_NE
         ftor = _vm_functor(ld, _arith_goal_name(op), 2)
