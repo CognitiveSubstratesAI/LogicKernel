@@ -1,9 +1,9 @@
 # ORIGINAL: no upstream test file names these functions; the memory hooks of pl-gmp.c (mp_alloc, mp_free, mp_realloc, mp_cleanup) are internal, and Julia's `BigInt`
 # replaces them (declared equivalent, evidence/GMP1/handoff.md). The Prolog-level rows pin swipl 10.1.20's answers (evidence/GMP1/probe_gmp1.out); the white-box rows are LK-only.
 # test/core_lang/test_gmp_hooks.jl - GMP1: the construct and one test per name of the four pl-gmp.c allocator hooks, on the code as it is (no function was written):
-#   * pl-gmp.c mp_alloc (:169), mp_realloc (:268): the size gate `gmp_check_size` (:130-146) that opens both. On this line the gate is `int_bits_ok`/`check_int_bits` (src/pl-arith.jl:198-206) over
+#   * pl-gmp.c mp_alloc (:169), mp_realloc (:268): the size gate `gmp_check_size` (:130-146) that opens both. On this line the gate is `int_bits_ok`/`check_int_bits` (src/pl-arith.jl:219-230) over
 #     `maxBigIntSize` (src/pl-gmp.jl:343), checked before a result is made: t_bigshift, t_bigpowtoo (a result past the global stack's size is resource_error(stack), as swipl's), t_bigpow
-#     (991 bytes, under gmp_check_size's 1000), t_bigbig (3963 bytes, over it, under the limit: made), t_biggrow (a number grown six times). The `max_integer_size` tripwire branch of `gmp_check_size` is the AR1 line's (wip/ar1-port 0f042acc3): not tested here;
+#     (991 bytes, under gmp_check_size's 1000), t_bigbig (3963 bytes, over it, under the limit: made), t_biggrow (a number grown six times). The `max_integer_size` tripwire branch of `gmp_check_size` (`gmp_check_number` on a function's result, src/pl-gmp.jl) is tested in test_arith_limits_swipl.jl, not here;
 #   * pl-gmp.c mp_free (:224), mp_cleanup (:337): nothing to free or clear (src/pl-gmp.jl:137 `clearNumber`, :734 `clearGMPNumber`, src/pl-gmp.jl:13-18): t_bigraise (a 3**5000 intermediate of an
 #     evaluation that raised; the next evaluation of the same size is not affected) and t_bigmany (300 big intermediates, a `garbage_collect`, the sums of the answers).
 # The program is consulted by the kernel's loader (evidence/GMP1/probe_gmp1_prog.pl), the cases `t_<name>(R)` asked for every answer (at most 50); swipl's driver (evidence/GMP1/probe_gmp1.pl)
