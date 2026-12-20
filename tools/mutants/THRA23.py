@@ -142,7 +142,7 @@ _ROWS = [
     ("discard_thread: the task is waited for without the join flag (KILL r07)",
      "if join && info.task !== nothing", "if info.task !== nothing"),
     ("discard_thread: the task is not waited for (KILL r07)",
-     "wait(info.task)                     # pthread_join", "nothing                             # pthread_join"),
+     "wait(info.task::Task)               # pthread_join", "nothing                             # pthread_join"),
     ("discard_thread: a failed task is rethrown (KILL r07)",
      "err isa TaskFailedException || rethrow()", "false || rethrow()"),
     ("discard_thread: the thread's data is not waited for (KILL r07)",
