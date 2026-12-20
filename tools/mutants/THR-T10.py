@@ -31,10 +31,11 @@ MUTANTS = [
         new='        if true                                         # if ( !ld->thread.sig_head )',
     ),
     dict(
-        id='T10-M2 the recorded goal of a queued signal is erased at once (KILL T10 r01, b7)',
+        id='T10-M2 the recorded goal of a queued signal is erased at once (EQUIVALENT, declared, pending audit: equivalent in every sequential run, differs only through a race)',
         file=T,
         old='        sg = nothing\n        raiseGcSignal!(tld, SIG_THREAD_SIGNAL)',
         new='        raiseGcSignal!(tld, SIG_THREAD_SIGNAL)',
+        equivalent="src/pl-thread.jl:6776 (pl_thread_signal2_va): with `sg` kept, the line `PL_erase(sg.goal::record{T})` runs, and PL_erase is `Nothing = nothing` (src/pl-fli.jl:2602), `sg` is not read after it; the typeassert holds while `sg.goal` is the record made at 6738. NAMED RACE: `sg` is already linked into the target's queue (6761-6767), executeThreadSignals (src/pl-thread.jl:7012-7056) takes no L_THREAD and sets `sg.goal = nothing` (7034); a target on another Julia thread that takes the node before the check at 6776 makes the typeassert a TypeError with L_THREAD held. Every signal of test_thr_t10_class_a_swipl.jl goes to the calling thread (raiseGcSignal! only sets two bit fields), so no test can reach the window; a CAUGHT here would be that race, not a deterministic kill (EQUIV1 arguments.md)",
     ),
     dict(
         id='T10-M3 thread_signal/2 raises no signal (KILL T10 r01, b7)',
