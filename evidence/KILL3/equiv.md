@@ -38,3 +38,8 @@ as well (it became `true` only at a skipped separator). So the third result of `
 The result is read at src/pl-read.jl:2058 and 2068 and only after a `NUM_OK`: on a failure the caller returns before `grouped` is read (`rc != NUM_OK && return`).
 In upstream (pl-read.c:2706-2776 at the pin) `*grouped` is a single flag the loops write; the value after the call is "a separator was skipped anywhere in the number",
 which is exactly what the rescan computes. EQUIVALENT.
+
+## Audit ruling (D-1575, 2026-12-20) — class EQUIVALENT, not counted as kills
+- A7-M21 (src/pl-trace.jl:659): RULED EQUIVALENT. Condition: holds while the body is `return c.value_pc - 1` and the fallthrough is `-1`; a step that alters either reopens it.
+- A11-M32 (src/pl-read.jl:1819): RULED EQUIVALENT. Condition: holds while scan_decimal_mpz restarts at s0 and rescans for separators; resuming in place (as the C does) reopens it.
+- Both leave the survivor list of the s04e land.
