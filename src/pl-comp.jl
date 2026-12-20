@@ -4508,7 +4508,6 @@ function pl_clause_term_position3_va(
     (clause.flags & GOAL_CLAUSE) != 0 && add_node(ld, tail, 2)       # $call :- <Body>
 
     codes, literals = clause.codes, clause.literals
-    mk(pc::Int) = Code{T}(codes, literals, pc)
     while PC.pc < loc
         op = decode(PC)
         nextpc = stepPC(PC)
@@ -4529,11 +4528,11 @@ function pl_clause_term_position3_va(
             op == C_FASTCOND || op == C_IFTHEN
             endloc = 0
             if op == C_OR                                   # C_OR <jmp1> <A> C_JMP <jmp2> <B>
-                jmploc = mk(nextpc.pc + Int(PC.codes[PC.pc + 1]))
+                jmploc = Code{T}(codes, literals, nextpc.pc + Int(PC.codes[PC.pc + 1]))
                 endloc = jmploc.pc + Int(PC.codes[jmploc.pc - 1])
                 PC = nextpc
                 if loc <= endloc                            # loc is in the disjunction
-                    add_1_if_not_at_end(ld, mk(endloc), endpc, tail)
+                    add_1_if_not_at_end(ld, Code{T}(codes, literals, endloc), endpc, tail)
                     if loc <= jmploc.pc                     # loc is in first branch
                         add_node(ld, tail, 1)
                         endpc = jmploc.pc - 2
@@ -4553,7 +4552,7 @@ function pl_clause_term_position3_va(
                     @assert PC.codes[endnot] == C_CUT
                 end
                 if loc <= endnot                            # in the \+ argument
-                    add_1_if_not_at_end(ld, mk(endloc), endpc, tail)
+                    add_1_if_not_at_end(ld, Code{T}(codes, literals, endloc), endpc, tail)
                     add_node(ld, tail, 1)
                     endpc = endnot                          # C_CUT <var>, C_FAIL
                     continue
@@ -4566,23 +4565,23 @@ function pl_clause_term_position3_va(
                 end
             elseif op == C_IFTHEN                           # C_IFTHEN <var> <A> C_CUT <var> <B> C_END
                 cutloc = find_code1(nextpc, C_CUT, PC.codes[PC.pc + 1])
-                endloc = find_if_then_end(mk(cutloc.pc + 2)).pc + 1
+                endloc = find_if_then_end(Code{T}(codes, literals, cutloc.pc + 2)).pc + 1
                 PC = nextpc
                 if loc <= endloc
-                    add_1_if_not_at_end(ld, mk(endloc), endpc, tail)
+                    add_1_if_not_at_end(ld, Code{T}(codes, literals, endloc), endpc, tail)
                     if loc <= cutloc.pc                     # a
                         add_node(ld, tail, 1)
                         PC = nextpc
                         endpc = cutloc.pc
                     else                                    # b
                         add_node(ld, tail, 2)
-                        PC = mk(cutloc.pc + 2)
+                        PC = Code{T}(codes, literals, cutloc.pc + 2)
                         endpc = endloc - 1                  # point at the C_END
                     end
                     continue
                 end
             else                                            # C_SOFTIF, C_IFTHENELSE, C_FASTCOND: <IF> C_CUT <THEN> C_JMP <jmp2> <ELSE>
-                elseloc = mk(nextpc.pc + Int(PC.codes[PC.pc + 2]))
+                elseloc = Code{T}(codes, literals, nextpc.pc + Int(PC.codes[PC.pc + 2]))
                 cut = if op == C_IFTHENELSE
                     C_CUT
                 elseif op == C_FASTCOND
@@ -4592,7 +4591,7 @@ function pl_clause_term_position3_va(
                 end
                 endloc = elseloc.pc + Int(PC.codes[elseloc.pc - 1])
                 if loc <= endloc
-                    add_1_if_not_at_end(ld, mk(endloc), endpc, tail)
+                    add_1_if_not_at_end(ld, Code{T}(codes, literals, endloc), endpc, tail)
                     if loc <= elseloc.pc                    # a->b
                         cutloc = find_code1(nextpc, cut, PC.codes[PC.pc + 1])
                         add_node(ld, tail, 1)
@@ -4602,7 +4601,7 @@ function pl_clause_term_position3_va(
                             PC = nextpc
                         else                                # b
                             add_node(ld, tail, 2)
-                            PC = mk(cutloc.pc + 2)
+                            PC = Code{T}(codes, literals, cutloc.pc + 2)
                             endpc = elseloc.pc - 2
                         end
                         continue
@@ -4614,7 +4613,7 @@ function pl_clause_term_position3_va(
                 end
             end
             add_node(ld, tail, 2)                           # after_construct: loc is after the construct
-            PC = mk(endloc)
+            PC = Code{T}(codes, literals, endloc)
             continue
         elseif op == I_CONTEXT                              # used to compile m:head :- body
             PC = nextpc
