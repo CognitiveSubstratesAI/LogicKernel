@@ -802,8 +802,8 @@ end
 # `table_space`, `table_compile_threshold`, `table_drop_intermediate`,
 # `table_monotonic`, `agc_margin`, `string_stack_tripwire`, `heartbeat`, `encoding`, `unicode_atoms`,
 # the ci_* and tabling restraint flags (pseudo-flags of pl-index.c and pl-tabling.c, whose state is
-# constants here), the arithmetic LIMITS (`max_rational_size`, `max_integer_size`: set_arith_flag refuses a value other than
-# `infinite`, AR1). `file_name_case_handling` has its setter (`setFileNameCaseHandling`).
+# constants here). The arithmetic LIMITS (`max_rational_size`, `max_rational_size_action`, `max_integer_size`) are no refusal since AR1-D:
+# `set_arith_flag` stores them in `LD->arith.rat` / `LD->gmp`. `file_name_case_handling` has its setter (`setFileNameCaseHandling`).
 # `on_error`/`on_warning` are checked and stored (the `halt`/`status` actions belong to the toplevel).
 "Refuse setting the flag `key`: its upstream side effect `effect` is not ported (design D4; R2 F1b)."
 function _flag_not_ported(key::T, effect::String) where {T}
@@ -1653,7 +1653,7 @@ end
 # PORT: pl-prologflag.c set_prolog_flag_unlocked
 # DIVERGES: no thread-local table (`FF_LOCAL`, `copy_prolog_flag`, `register_local_flag`): the table is the global
 # one. The module is its record. A flag that lives outside the table is set by its owner (`set_arith_flag`,
-# pl-arith.c: the limits are a named refusal there) or refused by name (design D4): the clause-indexing flags (`ci_set_flag`, pl-index.c); the tabling restraints are
+# pl-arith.c: the limits are stored in `LD->arith.rat` and `LD->gmp` there, AR1-D) or refused by name (design D4): the clause-indexing flags (`ci_set_flag`, pl-index.c); the tabling restraints are
 # set by `tbl_set_restraint_flag` (pl-tabling.c, TAB1 TB8). A creation that `check_create_flag` refuses returns at once
 # (upstream's code continues below the `if` chain).
 "Set, or with `FF_ISCREATE`/`FF_NOCREATE` create, the flag `k` to the value of the term `value`; the flag, `PSEUDO_FLAG`, or `nothing` after an error (pl-prologflag.c)."
