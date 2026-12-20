@@ -135,7 +135,8 @@ MUTANTS = [
          old=GCT, new="        if !ts.gc_starting\n            ts.gc_starting = true\n            won = true\n        end\n",
          equivalent="the mutex only serialises two tasks that call GCthread at once (the compare-and-swap, pl-thread.jl:3513-3522); a test of one task cannot tell it from its absence, and the answer and every field are the same"),
     # ---- $gc_wait (r07) ----
-    dict(id="A18-M54 the stop test is inverted (KILL r07)", file=TH, targets=TARGETS,
+    dict(id="A18-M54 the stop test is inverted (KILL r07: with the stop request set the loop in pl_gc_wait1_va never ends, so the time-out of r07 is the kill)",
+         expect="hang", site="pl_gc_wait1_va", file=TH, targets=TARGETS,
          old="        if (req & GCREQUEST_ABORT) != 0\n            action = mk_sym(T, " + SYM + ")", new="        if (req & GCREQUEST_ABORT) == 0\n            action = mk_sym(T, " + SYM + ")"),
     dict(id="A18-M55 the stop request answers the atom collection (KILL r07)", file=TH, targets=TARGETS,
          old="            action = mk_sym(T, " + SYM + ")", new="            action = mk_sym(T, :garbage_collect_atoms)"),
