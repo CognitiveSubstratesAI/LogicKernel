@@ -2269,7 +2269,8 @@ end
     ins(name) = _q5_u32(_q6_op(name))
     s(x) = _qx_bytes(w -> LK.qlfPutString(x, LK.STR_NOLEN, w))
     cls(line, items...) = vcat(
-        _qx_code('C'), _q5_u32(line), nul, nul, _q5_u32(0), _q5_u32(0), _q5_u32(0), items...
+        _qx_code('C'), _q5_u32(line), nul, nul, _q5_u32(0), _q5_u32(0), _q5_u32(0),
+        items...
     )
     new = vcat(
         s("/s/kf.pl"),
