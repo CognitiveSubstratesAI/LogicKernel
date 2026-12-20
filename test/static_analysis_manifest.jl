@@ -6091,6 +6091,24 @@ _manifest_zip(T) = begin
 end
 _manifest_zip_plain() = (
     (LK.rc_strerror, Tuple{Int}, false),
+    # S13G: the methods check named NOT IN THE MANIFEST (evidence/S13G/manifest_missing.txt): the copies of the minizip
+    # info records, the info-record assign, the internal current-file-info reader and the zlib version pointer
+    (copy, Tuple{LK.tm_unz}, false),
+    (copy, Tuple{LK.unz_global_info64}, false),
+    (copy, Tuple{LK.unz_file_info64}, false),
+    (copy, Tuple{LK.unz_file_info64_internal}, false),
+    (LK._assign_file_info!, Tuple{LK.unz_file_info64, LK.unz_file_info64}, false),
+    (LK._zlib_version_ptr, Tuple{}, false),
+    (
+        LK.unz64local_GetCurrentFileInfoInternal,
+        Tuple{
+            Nothing, Union{Nothing, LK.unz_file_info64},
+            Union{Nothing, LK.unz_file_info64_internal}, Union{Nothing, Vector{UInt8}},
+            UInt64,
+            Union{Nothing, Vector{UInt8}}, UInt64, Union{Nothing, Vector{UInt8}}, UInt64
+        },
+        false
+    ),
     # ZIP2: minizip's file functions over a memory region (the file and stream ones, zset_time and initZip follow in their commits)
     (LK.zopen64_mem, Tuple{Nothing, LK.mem_stream, Int}, false),
     (LK.zread_mem, Tuple{Nothing, LK.mem_stream, Vector{UInt8}, UInt64}, false),
