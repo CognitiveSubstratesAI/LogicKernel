@@ -650,3 +650,32 @@ end
     @test _ok(gd, ld, _rf("thread_join", _rg(info.pl_tid), S), _rf("==", S, _rs("true")))
     @test _fails(gd, ld, _rf("is_thread", _rs("r14a")))
 end
+
+@testset "THR-REST1 r15: \$thread_local_predicate_size/3 asks the flag, not only the vector (pl-thread.c:8229-8260 `isoff(def, P_THREAD_LOCAL)`)" begin
+    db = _RDB()
+    gd, ld = db.gd, db.ld
+    ld.GD = gd
+    LK.TLD_set_LD(ld)
+    LK.PL_open_foreign_frame(ld)
+    siz(h, t, n) = _rf("\$thread_local_predicate_size", _rf(":", _rs("user"), h), t, n)
+    @test _ok(gd, ld, _rf("thread_local", _rf("/", _rs("r15tl"), _rg(1))))
+    info = _spawn(gd, ld, _worker("r15", _rf("assertz", _rf("r15tl", _rg(1)))), "r15w")
+    @test _getmsg(gd, ld, "r15_ready")
+    head = _rf("r15tl", _vv())
+    def = _rproc(db, head).definition
+    # the worker localised the predicate: the flag is on, the vector is there, the size is an integer
+    @test (def.flags & LK.P_THREAD_LOCAL) != 0 && def.local_ !== nothing
+    B = _vv()
+    @test _ok(gd, ld, siz(head, _rs("r15w"), B), _rf("integer", B), _rf(">", B, _rg(0)))
+    # the state `resetProcedure!` leaves (it clears every flag but SPY_ME and P_DIRTYREG and keeps `local_`): the vector still holds the worker's
+    # instance, the flag is off. upstream's C answers false for it (`isoff(def, P_THREAD_LOCAL)`, where its union of `impl.local` and `impl.clauses`
+    # makes the vector unreadable); TR1-M9 drops that test and measures the instance
+    def.flags &= ~LK.P_THREAD_LOCAL
+    @test _fails(gd, ld, siz(head, _rs("r15w"), _vv()))
+    def.flags |= LK.P_THREAD_LOCAL
+    B = _vv()
+    @test _ok(gd, ld, siz(head, _rs("r15w"), B), _rf("integer", B))
+    @test _send(gd, ld, "r15w", "r15_go")
+    @test _ended(info)
+    @test _join(gd, ld, "r15w")
+end
