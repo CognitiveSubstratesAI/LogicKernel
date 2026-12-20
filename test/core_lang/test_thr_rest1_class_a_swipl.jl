@@ -628,3 +628,25 @@ end
     @test _ok(gd, ld, ts("system_time", _rlist(R, D)), _rf("integer", R), _rf(">=", R, _rg(0)))
     @test ld.statistics.system_cputime >= 0.0
 end
+
+@testset "THR-REST1 r14: set_thread(self, alias(A)) inside a thread that has no alias (pl-thread.c:3066-3070: `aliasThread(PL_thread_self(), ATOM_thread, alias)`)" begin
+    gd, ld = _gd_ld()
+    # swipl 10.1.20 (queried 2026-12-20): a thread created without alias runs set_thread(self, alias(zzz)); is_thread(zzz) is true, the thread is
+    # reached by that alias, and joins with `true`. TR1-S3 answers true without entering the alias
+    ok, _ = _call(ld, LK.pl_thread_create3_va,
+        _rconj(_rf("set_thread", _rs("self"), _rf("alias", _rs("r14a"))),
+            _rf("thread_send_message", _rs("main"), _rs("r14_ready")),
+            _rf("thread_get_message", _rs("r14_go"))),
+        LK.PL_new_term_ref(ld), _rnil())
+    @test ok
+    info = gd.thread.infos[gd.thread.highest_allocated]
+    @test _getmsg(gd, ld, "r14_ready")
+    @test _ok(gd, ld, _rf("is_thread", _rs("r14a")))
+    @test _ok(gd, ld, _rf("is_thread", _rg(info.pl_tid)))
+    # the message goes by number: a failing alias must not leave the worker waiting for it
+    @test _ok(gd, ld, _rf("thread_send_message", _rg(info.pl_tid), _rs("r14_go")))
+    @test _ended(info)
+    S = _vv()
+    @test _ok(gd, ld, _rf("thread_join", _rg(info.pl_tid), S), _rf("==", S, _rs("true")))
+    @test _fails(gd, ld, _rf("is_thread", _rs("r14a")))
+end
