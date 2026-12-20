@@ -1771,6 +1771,7 @@ graph LR
     pl_gmp --> pl_global
     pl_gmp --> pl_inline
     pl_gmp --> pl_prims
+    pl_gmp --> pl_alloc
     pl_gmp --> pl_fli
     pl_gmp --> pl_attvar
     pl_gmp --> pl_error
@@ -1784,7 +1785,6 @@ graph LR
     pl_arith --> pl_global
     pl_arith --> pl_inline
     pl_arith --> pl_prims
-    pl_arith --> pl_comp
     pl_arith --> pl_cont
     pl_arith --> pl_alloc
     pl_arith --> pl_fli
@@ -2807,10 +2807,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 407 | 0 | 15 | 3 | 1 |
-| refusal sites | 0 | 82 | 0 | 0 | 22 |
+| refusal sites | 0 | 80 | 0 | 0 | 22 |
 | Prolog flags | 69 | 8 | 18 | 0 | 26 |
 | VM instructions | 231 | 0 | 2 | 0 | 0 |
-| **total** | 707 | 90 | 35 | 3 | 49 |
+| **total** | 707 | 88 | 35 | 3 | 49 |
 
 #### The boot and library files
 
@@ -2861,7 +2861,6 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | LB3 | 4 | 0 | 4 | `refusal loading the VM instruction $name of a st…`, `refusal a clause with a dict functor (resortDict…`, `refusal an L_SMALLINT of an integer outside the …`, `refusal saving the VM instruction $name to a sta…` |
 | CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
 | RD2 | 3 | 0 | 3 | `refusal read_term's quasi_quotations option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
-| AR1 | 2 | 0 | 2 | `refusal LD->arith.rat / LD->gmp.max_integer_size…`, `refusal LD->arith.rat.max_rational_size_action: …` |
 | ATOM1 | 1 | 0 | 1 | `refusal an atom containing the character 0 (a Sy…` |
 | CONT1 | 1 | 0 | 1 | `refusal backtracking into a $(db_c.type) choice …` |
 | COV1 | 1 | 0 | 1 | `refusal coverage collection ('record_coverage': …` |
@@ -2885,7 +2884,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [15, 0, 18, 2]
-    line [0, 82, 8, 0]
+    line [0, 80, 8, 0]
 ```
 
 <!-- END GENERATED R2 status -->
