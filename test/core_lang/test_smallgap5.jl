@@ -135,8 +135,9 @@ end
 
 @testset "static_assert (declared equivalent): PL_blob_t keeps no reserved words a layout check could guard" begin
     # pl-atom.c:233 asserts sizeof(reserved) + 5*sizeof(size_t) == 8*sizeof(void*) on the C struct (foreign ABI); the Julia
-    # record is the type's identity only (src/SWI-Prolog.jl:462): flags and name, the statistics live in the database
-    @test fieldnames(LK.PL_blob_t) == (:flags, :name)
+    # record is the type's identity plus the four hook slots (src/SWI-Prolog.jl, `struct PL_blob_t`; MUTEX1 added the
+    # slots, test_mutex1.jl r01 asserts all six): flags and name first, no reserved words, the statistics live in the database
+    @test fieldnames(LK.PL_blob_t)[1:2] == (:flags, :name)
     @test !(:reserved in fieldnames(LK.PL_blob_t))
     b = LK.PL_blob_t(LK.PL_BLOB_TEXT, "sg5")
     @test b.flags == LK.PL_BLOB_TEXT && b.name == "sg5"
