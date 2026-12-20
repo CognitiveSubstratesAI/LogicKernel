@@ -554,3 +554,54 @@ end
         @test LK.qlf_mpz_load(_qs_in(bytes)) == n
     end
 end
+
+# KILL3 row for QLFB7-X2 (`saveXR`: `PLMINTAGGEDINT <= i <= PLMAXTAGGEDINT` -> `PLMINTAGGEDINT <= i`). The line `i = _untagged_int(ld, xr)` answers `nothing` on every term
+# type whose payload holds an Int64 (src/pl-fli.jl:673-680: `_holds_payload(T, Int64)`), so the rows above (on `_R`) never reach the bound. The fixture
+# `Term{Union{BigInt, Float64, String}}` holds an integer as a value-table word even for 5: there `isTaggedInt` (pl-qlf.c:2529) is false for every integer, and the
+# C's `assert(0)` (pl-qlf.c:2570-2573; here an `error`) is reached for a number outside the tagged range, while a number inside it is written as XR_INT (the kernel's
+# rule for a type that tags none: it stands for the tagged integer the C would hold).
+@testset "saveXR on a term type that tags no integer: the tagged range bounds the XR_INT (pl-qlf.c:2525-2574; QLFB7-X2)" begin
+    TB = LK.Term{Union{BigInt, Float64, String}}
+    @test !LK._holds_payload(TB, Int64)
+    gd = LK.PL_global_data{TB}()
+    ld = LK.PL_local_data{TB}(gd)
+    # the word of the XR_INT entry `n`, read by `loadXR`
+    function intword(n::Integer)
+        st = LK.wic_state{TB}()
+        st.wicFd = _qs_in(_qs_int(n))
+        st.saved_version = 72
+        st.wicFile = "x.qlf"
+        st.load_state = LK.qlf_state{TB}("", "", false, nothing, nothing)
+        LK.pushXrIdTable(st)
+        return LK.loadXR(ld, st)
+    end
+    # what `saveXR` writes for the word `w`: (table id, bytes)
+    function saved(w)
+        return _qs_fd() do fd
+            st = LK.wic_state{TB}()
+            st.wicFd = fd
+            LK.initXR(st)
+            LK.saveXR(ld, st, w)
+            st.savedXRTableId
+        end
+    end
+    # inside the tagged range: no tag on this type (the row is not vacuous), yet XR_INT and the number
+    for n in (5, -5, Int64(LK.PLMAXTAGGEDINT), Int64(LK.PLMINTAGGEDINT))
+        w = intword(n)
+        @test !LK.isTaggedIntW(w)
+        r, bytes = saved(w)
+        @test bytes == vcat(UInt8[6], _qs_i64(n)) && r == 0
+    end
+    # outside it, above and below: upstream's assert(0), here an `error`; the mutant writes the upper ones as XR_INT
+    for n in (
+        Int64(LK.PLMAXTAGGEDINT) + 1,
+        Int64(1) << 62,
+        typemax(Int64),
+        Int64(LK.PLMINTAGGEDINT) - 1,
+        typemin(Int64)
+    )
+        w = intword(n)
+        @test !LK.isTaggedIntW(w)
+        @test_throws ErrorException saved(w)
+    end
+end
