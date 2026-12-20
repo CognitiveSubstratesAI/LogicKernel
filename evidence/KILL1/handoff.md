@@ -19,7 +19,7 @@ Nothing was run (edit-only). Oracle values from swipl 10.1.20 where noted.
 ## State at hand-back (context cap)
 
 Commits on wip/kill-s04e: c85db4544 (T8 r07/r08), dcba6c6f3 (QLF2A-M3), 61b5252bd (TL-M7).
-UNCOMMITTED in the worktree: test/db/test_thread_local_off_swipl.jl rows tl36 and tl37 (header note, `_TLO_CASES`, `_TLO_SWIPL`, the exact-rows list); the next agent (or the dispatcher) stages and commits it as `TEST: KILL1 tl36/tl37 kill TL-M14 and TL-M17`. The oracle lines were produced with the file's own driver text and program (swipl 10.1.20, LC_ALL=C): tl36 `i2`, tl37 `a[110,111]` (`no`).
+ae28eb6a3 (rows tl36 and tl37 in test/db/test_thread_local_off_swipl.jl: header note, `_TLO_CASES`, `_TLO_SWIPL`, the exact-rows list; this file). Nothing is uncommitted except this edit. The oracle lines were produced with the file's own driver text and program (swipl 10.1.20, LC_ALL=C): tl36 `i2`, tl37 `a[110,111]` (`no`).
 
 ## Commands for the dispatcher (no manifest rows needed: no new helper with LD in its signature)
 
