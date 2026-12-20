@@ -2256,3 +2256,48 @@ end
     r, b, = _q6_run(:I_CALL, _q5_func("qcallee71", 1); version=71)
     @test length(b.procedures) == 1 && b.codes == [LK.I_CALL, LK.code(1)]
 end
+
+# KILL3 row for QLFB6b-P1 (`loadPredicate` does not read an `L` include record). pl-qlf.c:1457-1459: inside a predicate record `case 'L': loadInclude(state, false); continue;`
+# reads the entry whole AND asserts `system:'$included'(Path, Line, File, Time)` (skip is false whatever the record's own skip). The existing loadPredicate testset
+# reads a version 68 `L` entry, but a mutant that leaves the entry's bytes to the loop (the C `switch` has no default: it reads on) passes it, as no row there reads
+# the fact. Here the entry is the version 72 form and the fact is read back; the stream position after `X` and the second clause's line are read too.
+@testset "KILL3 loadPredicate: an `L` entry inside the record asserts its `\$included/4` fact (pl-qlf.c:1457-1459; QLFB6b-P1)" begin
+    db = _q5_db()
+    gd, ld = db.gd, db.ld
+    ld.modules_source = db.user.index
+    nul = _qx_code(LK.XR_NULL)
+    ins(name) = _q5_u32(_q6_op(name))
+    s(x) = _qx_bytes(w -> LK.qlfPutString(x, LK.STR_NOLEN, w))
+    cls(line, items...) = vcat(
+        _qx_code('C'), _q5_u32(line), nul, nul, _q5_u32(0), _q5_u32(0), _q5_u32(0), items...
+    )
+    new = vcat(
+        s("/s/kf.pl"),
+        _q5_i64(5),
+        s("/s/ko.pl"),
+        s("/s/kp.pl"),
+        _q5_i32(77),
+        _qx_bytes(w -> LK.qlfPutDouble(2.25, w))
+    )
+    sysdb = _RDB(gd, ld, LK.MODULE_system(gd))
+    incl() =
+        [t for (t, _) in _rcall(sysdb, _rf("\$included", _rv(1), _rv(2), _rv(3), _rv(4)))]
+    n0 = length(incl())
+    st = _qx_state(
+        vcat(
+            _q5_func("qk3p", 0), _q5_u32(0),
+            cls(1, ins(:I_EXITFACT)),
+            _qx_code('L'), new,
+            cls(2, ins(:I_ENTER), ins(:I_EXIT)),
+            _qx_code('X'), _qx_code(0x55)
+        )
+    )
+    @test LK.loadPredicate(ld, st, false) && LK.Sgetc(st.wicFd) == 0x55
+    r = incl()
+    @test length(r) == n0 + 1
+    @test any(occursin("'/s/kp.pl',77,'/s/kf.pl',2.25", x) for x in r)        # path, line, file, time
+    def = LK.isCurrentProcedure(LK.sym_key(_q5_atom("qk3p")), 0, db.user).definition
+    ref = def.impl_clauses.first_clause
+    @test ref.clause.line_no == 1 && ref.next.clause.line_no == 2
+    @test ref.next.clause.codes == [LK.I_ENTER, LK.I_EXIT]
+end
