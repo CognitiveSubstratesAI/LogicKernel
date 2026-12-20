@@ -543,3 +543,21 @@ end
     @test !LK.pendingGcSignal(ld, LK.SIG_CLAUSE_GC)
     LK.updateAlerted(ld)
 end
+
+@testset "THR-REST1 r10: thread_affinity/3, the errors of get_cpuset and of get_thread (swipl 10.1.20, queried 2026-12-20; no mask is set)" begin
+    gd, ld = _gd_ld()
+    ta(t, n) = _rf("thread_affinity", t, _vv(), n)
+    # swipl: an empty New is domain_error(cpu_affinity,[]) (pl-thread.c get_cpuset `n == 0`; kills TR1-M38's other domain, and TR1-M40's skipped read)
+    @test _err(gd, ld, ta(_rs("main"), _rnil()), _rf("domain_error", _rs("cpu_affinity"), _rnil()))
+    # swipl: a negative CPU is domain_error(not_less_than_zero,-1); a CPU past the count existence_error(cpu,100000). Old is read from the thread
+    # and differs from New, so `PL_compare(A2, A3) != 0` reads New (TR1-M40 reads it only when Old equals New: no error)
+    @test _err(gd, ld, ta(_rs("main"), _rlist(_rg(-1))),
+        _rf("domain_error", _rs("not_less_than_zero"), _rg(-1)))
+    @test _err(gd, ld, ta(_rs("main"), _rlist(_rg(100000))),
+        _rf("existence_error", _rs("cpu"), _rg(100000)))
+    # swipl: an unknown thread raises existence_error(thread,T), by alias and by number (pl-thread.c `get_thread(A1, &info, true)`; TR1-M41 fails silently)
+    @test _err(gd, ld, ta(_rs("nonexist"), _vv()),
+        _rf("existence_error", _rs("thread"), _rs("nonexist")))
+    @test _err(gd, ld, ta(_rg(99999), _vv()),
+        _rf("existence_error", _rs("thread"), _rg(99999)))
+end
