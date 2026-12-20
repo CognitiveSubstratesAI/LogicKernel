@@ -1294,6 +1294,11 @@ end
 "The number of doubling blocks of a loaded state's XR table (pl-qlf.c)."
 const XR_BLOCKS = 32
 
+# ORIGINAL (QLFB): the pointers an XR entry holds are the four kinds of `savedXRPointer`'s callers: a blob type, a module, a procedure and a
+# source file (the writer's `_xr_ptr2word` calls); the union names them, so the table needs no `Any`.
+"The objects a pointer word of the XR table stands for: a blob type, a module, a procedure or a source file."
+const XRPointer = Union{PL_blob_t, module_t, procedure, sourceFile}
+
 # PORT: pl-qlf.c xr_table as xr_table
 # DIVERGES: a block is a `Vector{UInt64}` (`nothing`: NULL); upstream's block `idx` is a pointer biased by its size so `blocks[idx][id]`
 # indexes it with the id itself. Here the three first blocks (`INIT_DYN_ARRAY`) are the one `preallocated` vector (ids 1..7 at 1..7), and
@@ -1304,7 +1309,7 @@ mutable struct xr_table
     previous::Union{Nothing, xr_table}              # stack
     blocks::Vector{Union{Nothing, Vector{UInt64}}}  # main table
     preallocated::Vector{UInt64}                    # word preallocated[7]
-    pointers::Dict{UInt64, Any}                     # ORIGINAL (QLFB): the objects the pointer words stand for (`_xr_ptr2word`)
+    pointers::Dict{UInt64, XRPointer}               # ORIGINAL (QLFB): the objects the pointer words stand for (`_xr_ptr2word`)
 end
 
 # ORIGINAL (QLF2): the state upstream's `pushXrIdTable` makes (`memset` 0, `t->id = 0`, `INIT_DYN_ARRAY(t)`, `t->previous = state->XR`),
@@ -1316,7 +1321,7 @@ function xr_table(previous::Union{Nothing, xr_table})::xr_table
     blocks[1] = pre
     blocks[2] = pre
     blocks[3] = pre
-    return xr_table(UInt32(0), previous, blocks, pre, Dict{UInt64, Any}())
+    return xr_table(UInt32(0), previous, blocks, pre, Dict{UInt64, XRPointer}())
 end
 
 # PORT: pl-qlf.c path_translated as path_translated
@@ -2014,7 +2019,7 @@ end
 "Report a malformed state file at the stream's position and end the load: `File: QLF format error at index = N (file:line)` (pl-qlf.c)."
 function qlfLoadError_ctx(state::wic_state, file::String, line::Int)::Bool
     fatalError(
-        "$(state.wicFile): QLF format error at index = $(Stell(state.wicFd)) ($file:$line)"
+        "$(state.wicFile): QLF format error at index = $(Stell(state.wicFd::IOSTREAM)) ($file:$line)"
     )
 
     return false
@@ -2038,6 +2043,16 @@ end
 function _xr_word2ptr(state::wic_state, w::UInt64)
     w == 0 && return nothing
     return (state.XR::xr_table).pointers[w]
+end
+
+# ORIGINAL (QLFB): `word2ptr(type, w)` is a C cast to the pointer type `type`; the table holds `Any`, so the reader that knows the kind
+# of the entry names it here and the answer has that concrete type (a `module_t{T}`, a `Procedure{T}`, a `SourceFile{T}`, a `PL_blob_t`).
+"The object of the pointer word `w` as a `P` (pl-qlf.c `word2ptr(P, w)`): `nothing` for 0; an entry of another type is a bug (a Julia `TypeError`)."
+function _xr_word2ptr(
+    ::Type{P}, state::wic_state, w::UInt64
+)::Union{Nothing, P} where {P}
+    w == 0 && return nothing
+    return (state.XR::xr_table).pointers[w]::P
 end
 
 # PORT: pl-qlf.c qlfLoadError
@@ -2153,7 +2168,7 @@ end
 # is a Julia `error` (upstream dereferences it).
 "Read a blob (an atom of a type other than plain text) from the state file: its type entry, then its data (pl-qlf.c)."
 function getBlob(ld::PL_local_data, state::wic_state)::UInt64
-    type = _xr_word2ptr(state, loadXR(ld, state))
+    type = _xr_word2ptr(PL_blob_t, state, loadXR(ld, state))
     type === nothing && error("QLF blob of an unknown type")
     fd = state.wicFd::IOSTREAM
 
@@ -2210,7 +2225,7 @@ function loadXRc(ld::PL_local_data{T}, state::wic_state{T}, c::Int)::UInt64 wher
     elseif c == XR_PRED
         id = (t.id += UInt32(1))
         f = loadXR(ld, state)                               # word2functor(loadXR(state))
-        m = _xr_word2ptr(state, loadXR(ld, state))::module_t{T}
+        m = _xr_word2ptr(module_t{T}, state, loadXR(ld, state))::module_t{T}
         pname = _atom_value(ld, nameFunctor(ld.functors, f))
         xr = _xr_ptr2word(state, lookupProcedure(pname, arityFunctor(ld.functors, f), m))
     elseif c == XR_MODULE
@@ -2745,7 +2760,7 @@ function _qlf_put_integer!(b::qlf_clause_code{T}, op::Symbol, v::Int64)::Nothing
         push!(b.codes, consInt(v))
     else
         push!(b.codes, op === :H_SMALLINT ? H_MPZ : B_MPZ)
-        push!(b.literals, mk_gnd(T, BigInt(v)))
+        push!(b.literals, _put_big(T, BigInt(v)))           # DIVERGES (interim, T1): `_put_big` throws where the term type holds no BigInt
         push!(b.codes, code(length(b.literals)))
     end
     return nothing
@@ -2798,7 +2813,9 @@ function _qlf_operand!(
         push!(b.procedures, proc)
         push!(b.codes, code(length(b.procedures)))
     elseif kind == CA1_PROC || kind == CA1_LPROC
-        push!(b.procedures, _xr_word2ptr(state, loadXR(ld, state))::Procedure{T})
+        push!(
+            b.procedures, _xr_word2ptr(Procedure{T}, state, loadXR(ld, state))::Procedure{T}
+        )
         push!(b.codes, code(length(b.procedures)))
     elseif kind == CA1_FUNC
         w = loadXR(ld, state)
@@ -2838,7 +2855,7 @@ function _qlf_operand!(
         )
         push!(b.codes, code(i))
     elseif kind == CA1_MODULE
-        m = _xr_word2ptr(state, loadXR(ld, state))
+        m = _xr_word2ptr(module_t{T}, state, loadXR(ld, state))
         push!(b.codes, m === nothing ? code(0) : code(m.index))
         if name === :I_CONTEXT && m !== nothing
             b.ctx = m
@@ -2872,10 +2889,10 @@ function _qlf_operand!(
         push!(b.literals, mk_gnd(T, _qlf_string_operand(fd)))
         push!(b.codes, code(length(b.literals)))
     elseif kind == CA1_MPZ
-        push!(b.literals, mk_gnd(T, qlf_mpz_load(fd)))
+        push!(b.literals, _put_big(T, qlf_mpz_load(fd)))
         push!(b.codes, code(length(b.literals)))
     elseif kind == CA1_MPQ
-        push!(b.literals, mk_gnd(T, qlf_mpq_load(fd)))
+        push!(b.literals, _put_big(T, qlf_mpq_load(fd)))
         push!(b.codes, code(length(b.literals)))
     else                                                        # CA1_FOREIGN, CA1_CLAUSEREF, CA1_TRIE_NODE, CA1_WORD, ...
         error("No support for VM argtype $kind (arg $(n - 1) of $name)")     # fatalError
@@ -2971,7 +2988,7 @@ function loadPredicate(
     gd = _query_gd(ld)
     fd = state.wicFd::IOSTREAM
     f = loadXR(ld, state)
-    csf = nothing                                       # SourceFile csf = NULL
+    csf::Union{Nothing, SourceFile{T}} = nothing        # SourceFile csf = NULL
     proc = lookupProcedureToDefine(
         gd, ld, _atom_value(ld, nameFunctor(ld.functors, f)),
         Int(arityFunctor(ld.functors, f)),
@@ -3008,8 +3025,8 @@ function loadPredicate(
             )
             clause.line_no = qlfGetUInt32(fd)
 
-            of = _xr_word2ptr(state, loadXR(ld, state))
-            sf = _xr_word2ptr(state, loadXR(ld, state))
+            of = _xr_word2ptr(SourceFile{T}, state, loadXR(ld, state))
+            sf = _xr_word2ptr(SourceFile{T}, state, loadXR(ld, state))
             if sf !== nothing
                 acquireSourceFile(sf)
                 of !== sf && of !== nothing && acquireSourceFile(of)
@@ -3054,7 +3071,7 @@ end
 "Read an import record of the state file (the procedure and the import flags) and, unless `skip`, import its definition into the source module (pl-qlf.c)."
 function loadImport(ld::PL_local_data{T}, state::wic_state{T}, skip::Bool)::Bool where {T}
     gd = _query_gd(ld)
-    proc = _xr_word2ptr(state, loadXR(ld, state))::Procedure{T}
+    proc = _xr_word2ptr(Procedure{T}, state, loadXR(ld, state))::Procedure{T}
     flags = Int(qlfGetInt32(state.wicFd::IOSTREAM))
 
     if !skip
@@ -3147,8 +3164,9 @@ function loadModuleProperties(
                 proc = lookupProcedure(fname, farity, src)
 
                 exportProcedure(src, proc)                  # addNewHTableWP(LD->modules.source->public, f, proc)
-                if state.currentSource !== nothing
-                    exportProcedureSource(state.currentSource, m, proc)
+                csrc = state.currentSource
+                if csrc !== nothing
+                    exportProcedureSource(csrc, m, proc)
                 end
             else
                 if !haskey(m.public_, (sym_key(fname), farity))
@@ -3237,8 +3255,9 @@ function loadPart(
         if c == Int('X')
             if !gd.bootsession
                 runInitialization(gd, ld, state.currentSource)
-                if state.currentSource !== nothing
-                    endConsult(gd, ld, state.currentSource)
+                csrc = state.currentSource
+                if csrc !== nothing
+                    endConsult(gd, ld, csrc)
                 end
             end
             ld.modules_source = om
@@ -3438,8 +3457,9 @@ function qlfLoad(
     file = fileNameStream(_query_gd(ld), fd)
 
     if file !== nothing
-        state.wicFile = String(sym_text(file))
-        absloadname = AbsoluteFile(ld, state.wicFile)
+        wf = String(sym_text(file))
+        state.wicFile = wf
+        absloadname = AbsoluteFile(ld, wf)
         absloadname === nothing && return false
     end
 
@@ -3468,7 +3488,7 @@ end
 "End the predicate being written in the state file with `X` and forget it (pl-qlf.c)."
 function closePredicateWic(state::wic_state)::Nothing
     if state.currentPred !== nothing
-        Sputc(Int('X'), state.wicFd)
+        Sputc(Int('X'), state.wicFd::IOSTREAM)
         state.currentPred = nothing
     end
     return nothing
@@ -3492,8 +3512,9 @@ end
 function destroyXR(state::wic_state)::Nothing
     destroyHTable(state.savedXRTable::Table)
     state.savedXRTable = nothing
-    if state.idMap !== nothing
-        destroyHTable(state.idMap)
+    idm = state.idMap
+    if idm !== nothing
+        destroyHTable(idm)
         state.idMap = nothing
     end
     return nothing
@@ -3720,10 +3741,15 @@ end
 "The key under which the pointer-like object `p` is saved in the XR table."
 _xr_pointer_key(p)::UInt64 = (objectid(p) % UInt64) << 2
 
+"The type of `XRNullPointer`: no field, one value."
+struct XRNullPointerType end
+
 # PORT: pl-qlf.c XRNullPointer
 # (`static int XRNullPointer = 0`, pl-qlf.c:2511)
+# DIVERGES: a `static int` is an address of mutable storage; module-level state is forbidden here (test/test_lint_globals.jl), and the key of a
+# NULL needs only an object of its own identity: the one value of an empty immutable type (`XRNullPointerType`, above).
 "The object whose key stands for a NULL pointer in the saved XR table (pl-qlf.c `XRNullPointer`)."
-const XRNullPointer = Ref{Int}(0)
+const XRNullPointer = XRNullPointerType()
 
 # PORT: pl-qlf.c savedXR
 # (pl-qlf.c:2459-2477)
@@ -3885,8 +3911,9 @@ end
 function putAtom(ld::PL_local_data{T}, state::wic_state, w::UInt64)::Nothing where {T}
     fd = state.wicFd::IOSTREAM
 
-    if state.idMap !== nothing
-        mapped = lookupHTable(state.idMap, w)
+    idm = state.idMap
+    if idm !== nothing
+        mapped = lookupHTable(idm, w)
         if mapped != 0
             @assert isAtomW(mapped)
             w = mapped
@@ -4003,8 +4030,9 @@ function saveXRFunctor(ld::PL_local_data{T}, state::wic_state, f::UInt64)::Nothi
 
     savedXRConstant(ld, state, f) && return nothing
 
-    if state.idMap !== nothing
-        mapped = lookupHTable(state.idMap, f)
+    idm = state.idMap
+    if idm !== nothing
+        mapped = lookupHTable(idm, f)
         mapped != 0 && (f = mapped)
     end
 

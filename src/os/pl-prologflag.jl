@@ -1002,6 +1002,36 @@ function setOccursCheck(ld::PL_local_data{T}, a::T)::Bool where {T}
     return PL_error(ld, ERR_DOMAIN, mk_sym(T, :occurs_check), _flag_atom_ref(ld, a))
 end
 
+# PORT: pl-prologflag.c setFileNameCaseHandlingName
+# DIVERGES: the local data is an argument (upstream's `GET_LD`); `name` is a Julia string (`const char *`).
+"Set the file-name case bits of the mask from `case_sensitive`, `case_preserving` or `case_insensitive`; false for another name (pl-prologflag.c)."
+function setFileNameCaseHandlingName(ld::PL_local_data, name::AbstractString)::Bool
+    if name == "case_sensitive"
+        setPrologFlagMask!(ld, PLFLAG_FILE_CASE)
+        setPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
+    elseif name == "case_preserving"
+        setPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
+        clearPrologFlagMask!(ld, PLFLAG_FILE_CASE)
+    elseif name == "case_insensitive"
+        clearPrologFlagMask!(ld, PLFLAG_FILE_CASE)
+        clearPrologFlagMask!(ld, PLFLAG_FILE_CASE_PRESERVING)
+    else
+        return false
+    end
+    return true
+end
+
+# PORT: pl-prologflag.c setFileNameCaseHandling
+"Set the `file_name_case_handling` flag from the atom `a`; else `domain_error(file_name_case_handling, A)` (pl-prologflag.c)."
+function setFileNameCaseHandling(ld::PL_local_data{T}, a::T)::Bool where {T}
+    if !setFileNameCaseHandlingName(ld, sym_text(a))
+        return PL_error(
+            ld, ERR_DOMAIN, mk_sym(T, :file_name_case_handling), _flag_atom_ref(ld, a)
+        )
+    end
+    return true
+end
+
 # PORT: pl-prologflag.c setIncomparable
 # DIVERGES: the local data `ld` is an argument (upstream: `GET_LD`); no `PL_new_term_ref`/`PL_put_atom`: the error takes the atom's
 # reference (`_flag_atom_ref`, as `setOccursCheck`). New threads do not inherit the value (pl-thread.c:2299 `ldnew->prolog_flag.incomparable_error`):
@@ -1387,7 +1417,7 @@ end
 # PORT: pl-prologflag.c set_flag_value
 # DIVERGES: the database and the local data are arguments, the module is its record, and the key an atom. The side
 # effects the kernel has none for are refused by name (design D4): `tty_control` (changed), `debug_on_interrupt`, `encoding`,
-# `unicode_atoms`, `file_name_case_handling`, `table_monotonic`, `agc_margin`, `table_space`,
+# `unicode_atoms`, `table_monotonic`, `agc_margin`, `table_space`,
 # `table_compile_threshold`, `table_drop_intermediate`, `string_stack_tripwire` and `heartbeat`.
 # Since R2 F1c `debug` and `debugger_show_context` are accepted: `debug` calls `debugmode` and `tracemode` (src/pl-trace.jl) and
 # `rval` is their answer, as upstream's (pl-prologflag.c:1317-1326); the value goes to the table as upstream does, the mask bit only if `rval`.

@@ -4818,6 +4818,10 @@ _index_entry_points(T) = (
     (LK.qlfLoadError, Tuple{LK.wic_state{T}}, false),
     (LK._xr_ptr2word, Tuple{LK.wic_state{T}, LK.SourceFile{T}}, false),
     (LK._xr_word2ptr, Tuple{LK.wic_state{T}, UInt64}, false),
+    (LK._xr_word2ptr, Tuple{Type{LK.module_t{T}}, LK.wic_state{T}, UInt64}, false),
+    (LK._xr_word2ptr, Tuple{Type{LK.Procedure{T}}, LK.wic_state{T}, UInt64}, false),
+    (LK._xr_word2ptr, Tuple{Type{LK.SourceFile{T}}, LK.wic_state{T}, UInt64}, false),
+    (LK._xr_word2ptr, Tuple{Type{LK.PL_blob_t}, LK.wic_state{T}, UInt64}, false),
     (LK._qlf_record_atom!, Tuple{LK.PL_local_data{T}, UInt64, Vector{UInt8}}, false),
     (
         LK.getAtom,
@@ -7267,7 +7271,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.put_mpz_size, Tuple{LK.IOSTREAM, BigInt}, false),
     (LK.put_mpz_bits, Tuple{LK.IOSTREAM, BigInt, Int}, false),
     # QLFB — pl-qlf.c: the key of a pointer in the XR table, the hook of that table
-    (LK._xr_pointer_key, Tuple{Base.RefValue{Int}}, false),
+    (LK._xr_pointer_key, Tuple{LK.XRNullPointerType}, false),
     (LK._xr_pointer_key, Tuple{LK.PL_blob_t}, false),
     (LK.freeXRSymbol, Tuple{UInt64, UInt64}, false),
     # QLF1B and QLFB read side: the type-free ones (the rows name no term type: listed once, not once per type)
