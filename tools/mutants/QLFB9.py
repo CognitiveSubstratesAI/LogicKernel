@@ -7,7 +7,7 @@ TARGETS = [
 Q = "src/pl-qlf.jl"
 MUTANTS = [
     dict(id="QLFB9-L1 qlfLoad does not record the stream's file name (KILL `qlfLoad: a stream with a file name`)", file=Q, targets=TARGETS,
-         old="state.wicFile = String(sym_text(file))", new='state.wicFile = ""'),
+         old="state.wicFile = wf", new='state.wicFile = ""'),
     dict(id="QLFB9-L2 qlfLoad checks the state-file magic, not the QLF one (KILL `qlfLoad (pl-qlf.c:3935-3977)`)", file=Q, targets=TARGETS,
          old="qlfIsCompatible(ld, state, qlfMagic) || return false", new="qlfIsCompatible(ld, state, saveMagic) || return false"),
     dict(id="QLFB9-L3 qlfLoad goes on after an incompatible header (KILL `qlfLoad: the magic is checked`)", file=Q, targets=TARGETS,

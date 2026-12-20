@@ -59,7 +59,7 @@ MUTANTS = [
         file=T,
         old='        if info.detached\n            info.return_value = nothing\n            info.status = PL_THREAD_EXCEPTION\n',
         new='        if false\n            info.return_value = nothing\n            info.status = PL_THREAD_EXCEPTION\n',
-        equivalent='src/pl-thread.jl set_thread_completion, `info.detached` branch: the record of a detached thread is freed by freePrologThread! right after (`info.detached && free_thread_info`), so its return value is never read; only the records differ in between',
+        # kills: refuted equivalence (the GitHub battery of 2026-12-20: the mutant's run failed, so a test already kills it)
     ),
     dict(
         id='T8-M7 freePrologThread! counts no finished thread (KILL b1-b4 count, T8)',
