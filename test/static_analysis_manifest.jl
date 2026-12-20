@@ -2876,7 +2876,8 @@ function _manifest_index(T)
         (LK._mpz_limbs, Tuple{BigInt}, false),
         (LK.gmp_check_size, Tuple{LD, UInt64}, false),
         (LK.gmp_check_number, Tuple{LD, LK.number}, false),
-        (LK.gmp_check_number, Tuple{LD, LK.number, UInt64}, false),
+        (LK._ar_operand_limbs, Tuple{LK.number}, false),
+        (LK._ar_gmp_alloc_limbs, Tuple{Symbol, LK.number, LK.number}, false),
         (LK._ar_call2_dispatch, Tuple{LD, Int, LK.number, LK.number, LK.number}, false),
         (LK._ar_call1_dispatch, Tuple{LD, Int, LK.number, LK.number}, false),
         # L1f f2: its error path raises the global overflow (int_too_big builds the ball), as check_float's
