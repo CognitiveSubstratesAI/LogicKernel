@@ -561,3 +561,31 @@ end
     @test _err(gd, ld, ta(_rg(99999), _vv()),
         _rf("existence_error", _rs("thread"), _rg(99999)))
 end
+
+@testset "THR-REST1 r11: get_cpuset, called directly (pl-thread.c:2343-2374: `i < 0` and `i >= cpu_count`; a mask is built, none is set)" begin
+    gd, ld = _gd_ld()
+    n = LK.CpuCount()
+    mk(xs::Int...) = (t = LK.PL_new_term_ref(ld); _put!(ld, t, _rlist((_rg(x) for x in xs)...)); t)
+    # CPU 0 and the last CPU (n - 1) exist: the set holds them, no error is pending (TR1-M35 takes 0 for a negative CPU, TR1-M34 is silent here)
+    @test LK.get_cpuset(ld, mk(0)) == BitSet([0])
+    @test LK.PL_exception(ld, 0) == 0
+    @test LK.get_cpuset(ld, mk(n - 1)) == BitSet([n - 1])
+    @test LK.PL_exception(ld, 0) == 0
+    # swipl 10.1.20 (cpu_count 4, `thread_affinity(main,_,[4])`): CPU number n is existence_error(cpu,n); the count itself is no CPU (TR1-M34 lets it in)
+    @test LK.get_cpuset(ld, mk(n)) === nothing
+    ex = LK.PL_exception(ld, 0)
+    @test ex != 0
+    if ex != 0
+        @test lk_eq(LK.child(lk_answer(ld, ex), 2), _rf("existence_error", _rs("cpu"), _rg(n)))
+        LK.PL_clear_exception(ld)
+    end
+    # a negative CPU is domain_error(not_less_than_zero,-1) and not the CPU count's error
+    @test LK.get_cpuset(ld, mk(-1)) === nothing
+    ex = LK.PL_exception(ld, 0)
+    @test ex != 0
+    if ex != 0
+        @test lk_eq(LK.child(lk_answer(ld, ex), 2),
+            _rf("domain_error", _rs("not_less_than_zero"), _rg(-1)))
+        LK.PL_clear_exception(ld)
+    end
+end
