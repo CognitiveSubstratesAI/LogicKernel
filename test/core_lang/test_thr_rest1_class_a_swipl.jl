@@ -610,3 +610,21 @@ end
     i3.in_exit_hooks = false
     @test isempty(visit())
 end
+
+@testset "THR-REST1 r13: thread_statistics/3 reads the clock of the calling thread for runtime and system_time (pl-thread.c: `cputime`, `runtime`, `system_time` are recomputed for the caller)" begin
+    gd, ld = _gd_ld()
+    ts(k, v) = _rf("thread_statistics", _rs("main"), _rs(k), v)
+    # swipl 10.1.20: thread_statistics(main,runtime,[T,D]) answers two integers (the list form, milliseconds). The kernel recomputes the user clock of the
+    # calling thread before it reads it (`ThreadCPUTime(CPU_USER)`); a stale value is planted, a fresh one is never negative (TR1-S1 refreshes cputime only)
+    ld.statistics.user_cputime = -1.0
+    R = _vv()
+    D = _vv()
+    @test _ok(gd, ld, ts("runtime", _rlist(R, D)), _rf("integer", R), _rf("integer", D), _rf(">=", R, _rg(0)))
+    @test ld.statistics.user_cputime >= 0.0
+    # the same for the system clock
+    ld.statistics.system_cputime = -1.0
+    R = _vv()
+    D = _vv()
+    @test _ok(gd, ld, ts("system_time", _rlist(R, D)), _rf("integer", R), _rf(">=", R, _rg(0)))
+    @test ld.statistics.system_cputime >= 0.0
+end
