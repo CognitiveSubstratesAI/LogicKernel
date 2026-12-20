@@ -108,3 +108,30 @@ t62(R) :- lim_stk(1 000 000, 1 000 000, ( X is 1<<8000000, integer(X) ), R).
 t63(R) :- lim_stk(1 000 000, 2 000 000, ( X is 1<<8000000, integer(X) ), R).
 t64(R) :- lim_stk(1 000 000, 2 000 000, ( X is 1<<2000000, integer(X) ), R).
 t65(R) :- lim_stk(1 000 000, 1 000 000 000 000, ( X is 1<<8000000, integer(X) ), _), err(( Y is 1<<100000, integer(Y) ), R).
+
+% the block GMP asks for is sized from the OPERANDS, before the result is known (pl-gmp.c mp_alloc -> gmp_check_size): mpz_add and
+% mpz_sub ask max(un,vn)+1 limbs, mpz_mul un+vn (none for a zero operand), mpz_mul_2exp un+cnt/64+1, mpz_fdiv_q_2exp un-cnt/64+1 while
+% that is above 0. Y is 126 limbs (8001 bits), built before the limit is set. Under 1000 bytes nothing is checked.
+t66(R) :- Y is 1<<8000, lim(max_integer_size, 1015, ( X is Y>>1, integer(X) ), R).
+t67(R) :- Y is 1<<8000, lim(max_integer_size, 1016, ( X is Y>>1, integer(X) ), R).
+t68(R) :- Y is 1<<8000, lim(max_integer_size, 1007, ( X is Y>>64, integer(X) ), R).
+t69(R) :- Y is 1<<8000, lim(max_integer_size, 1008, ( X is Y>>64, integer(X) ), R).
+t70(R) :- Y is 1<<8000, lim(max_integer_size, 1000, ( X is Y>>128, integer(X) ), R).
+% a negative operand, and a negative shift count (the direction turns round)
+t71(R) :- Y is -(1<<8000), lim(max_integer_size, 1015, ( X is Y>>1, integer(X) ), R).
+t72(R) :- Y is 1<<8000, lim(max_integer_size, 1015, ( X is Y<< -1, integer(X) ), R).
+t73(R) :- Y is 1<<8000, lim(max_integer_size, 1015, ( X is Y>> -1, integer(X) ), R).
+t74(R) :- Y is 1<<8000, lim(max_integer_size, 1000, ( X is Y>> -1, integer(X) ), R).
+% a shift that leaves nothing of the operand asks for no block; a shift of 0 is 0
+t75(R) :- Z is 1<<9000, lim(max_integer_size, 1000, ( X is Z>>9000, integer(X) ), R).
+t76(R) :- Z is 1<<9000, lim(max_integer_size, 1000, ( X is Z>>20000, integer(X) ), R).
+t77(R) :- Z is 1<<9000, lim(max_integer_size, 1000, ( X is 0<<100000, integer(X) ), R), Z > 0.
+t78(R) :- Z is 1<<9000, lim(max_integer_size, 1000, ( X is 0*Z, integer(X) ), R).
+% a difference that is zero, a sum with 0, a product with 1: the operand's limbs decide
+t79(R) :- Y is 1<<8000, lim(max_integer_size, 1015, ( X is Y-Y, integer(X) ), R).
+t80(R) :- Y is 1<<8000, lim(max_integer_size, 1015, ( X is Y+0, integer(X) ), R).
+t81(R) :- Y is 1<<8000, lim(max_integer_size, 1015, ( X is Y*1, integer(X) ), R).
+t82(R) :- Y is 1<<8000, lim(max_integer_size, 1016, ( X is Y*1, integer(X) ), R).
+% a product whose result has one limb less than un+vn (2^3999 squared: 125 limbs from 63+63)
+t83(R) :- lim(max_integer_size, 1007, ( X is (1<<3999)*(1<<3999), integer(X) ), R).
+t84(R) :- lim(max_integer_size, 1008, ( X is (1<<3999)*(1<<3999), integer(X) ), R).
