@@ -347,7 +347,7 @@ maxBigIntSize(ld::PL_local_data)::UInt64 = min(UInt64(ld.stacks_limit) * 8, MPZ_
 # DIVERGES: the limbs of the magnitude from its bit length (`ndigits`), where upstream reads `abs(_mp_size)`: the same
 # count for a nonzero integer (a zero is one limb here, none there; no limit compares to it).
 "The number of 64-bit limbs of the magnitude of `x` (pl-gmp.h `MPZ_LIMB_SIZE`, unsigned)."
-_mpz_limbs(x::BigInt)::UInt64 = UInt64(cld(ndigits(x; base = 2), 64))
+_mpz_limbs(x::BigInt)::UInt64 = UInt64(cld(ndigits(x; base=2), 64))
 
 # PORT: pl-gmp.c gmp_tb
 "Why a big integer is refused (pl-gmp.c `gmp_tb`; upstream spells the first `GMO_TB_OK`)."
@@ -412,7 +412,7 @@ end
 # each part of a rational are their limbs (`rdiv(1<<4000,3)*rdiv(1<<4000,3)`, a numerator of 126 limbs: raises under 1007, passes
 # under 1008). The intermediate blocks of a function (`2**8000` raises under 1024) are not modelled: see `gmp_check_size`.
 "Whether the integer or rational `r` is within `max_integer_size` (the tripwire is raised otherwise); true for any other type."
-function gmp_check_number(ld::PL_local_data, r::number, extra::UInt64 = UInt64(0))::Bool
+function gmp_check_number(ld::PL_local_data, r::number, extra::UInt64=UInt64(0))::Bool
     ld.gmp_max_integer_size == typemax(UInt64) && return true
     t = r.type
     if t === V_MPZ
