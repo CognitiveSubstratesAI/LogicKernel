@@ -5065,12 +5065,7 @@ _index_entry_points(T) = (
             LK.pl_set_stream2_va, LK.pl_set_prolog_IO3_va
         )
     ]...,
-    # lane D: flush_output/0 and skip/1 (src/os/pl-file.jl; pl-file.c)
-    (
-        LK.pl_flush_output0_va,
-        Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}},
-        false
-    ),
+    # lane D: skip/1 (src/os/pl-file.jl; pl-file.c); flush_output/0 has its row in the S2a list above
     (LK.pl_skip1_va, Tuple{LK.PL_local_data{T}, Int, Int, LK.foreign_context{T}}, false),
     (LK.prompt1, Tuple{LK.PL_local_data{T}, T}, false),
     # FILE6 (pl-file.c): fill_buffer/1, peek_string/3, copy_stream_data/2,3
@@ -7193,7 +7188,7 @@ _manifest_wam2(::Type{T}) where {T} = begin
             },
             false
         ),
-        (LK.emptyStack, Tuple{LK.gc_stack_policy}, false),
+        # (emptyStack takes no term type: its row is once, after the three _manifest_wam2 calls)
         (LK.gcPolicy, Tuple{LD, LK.gc_stack_policy, Int}, false),
         # pl-trace.c: enlargeMinFreeStacks, pl_spy, pl_nospy (src/pl-trace.jl)
         (LK.enlargeMinFreeStacks, Tuple{LD, Int, Int, Int}, false),
@@ -8612,7 +8607,8 @@ const _DISPATCH_MANIFEST_TUPLE = (
     # WAM2: print_unhandled_exception (src/pl-wam.jl)
     _manifest_wam2(_M1)...,
     _manifest_wam2(_M2)...,
-    _manifest_wam2(_M3)...
+    _manifest_wam2(_M3)...,
+    (LK.emptyStack, Tuple{LK.gc_stack_policy}, false)   # pl-setup.c emptyStack: no term type in its signature
 )
 
 """
