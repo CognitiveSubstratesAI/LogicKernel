@@ -233,8 +233,12 @@ end
     @test LK.getMagicString(s, buf, 4) === nothing
     # EOF before the NUL: `(char)EOF` is 0xff, not 0, so the body runs and returns NULL
     s = _qa_in(UInt8[0x61, 0x62])
-    buf = zeros(UInt8, 8)
+    buf = fill(0xee, 8)
     @test LK.getMagicString(s, buf, 8) === nothing
+    # the C loop returns at the first EOF: `*s` got the 0xff of (char)EOF and nothing after it is written (QLF2A-M3 reads on to
+    # the end of the buffer: `false && return nothing` leaves 0xff in buf[4:8])
+    @test buf[1:3] == UInt8[0x61, 0x62, 0xff]
+    @test all(==(0xee), buf[4:8])
     # an empty stream: EOF at once
     s = _qa_in(UInt8[])
     buf = zeros(UInt8, 8)
