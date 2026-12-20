@@ -445,3 +445,43 @@ end
             ts.engines_finished == 3
     end
 end
+
+@testset "S02-ENG r08 interactor_post_answer clears interactor.thread once the call is over (pl-thread.c:4402-4423)" begin
+    # Row for ENG-M48. r03 reads `th.interactor_thread === nothing` too, but the main thread of a fresh database has no handle
+    # (`info.symbol == 0`), so `thread_symbol(ld)` is `nothing` and a call that forgets to clear the field passes it. A handle for the
+    # main thread's record gives `thread_symbol` a value: the field is set on entry (`th->interactor.thread = thread_symbol(LD)`) and
+    # reset at the end (`th->interactor.thread = NULL_ATOM`, pl-thread.c:4415-4416).
+    _with() do gd, ld
+        mh = LK.create_thread_handle(gd, ld.thread_info)
+        sym = LK.thread_symbol(ld)
+        @test sym !== nothing && mh.symbol !== nothing              # the row is not vacuous: the caller has a symbol
+        ok, h = _new(ld, _between())
+        @test ok
+        th = _th(gd, ld, h)
+        @test th.interactor_thread === nothing                        # not set before a call
+        ok, a = _next(ld, h)                                          # PL_S_TRUE
+        @test ok && _canon(ld, a) == "1"
+        @test th.interactor_thread === nothing
+        ok, a = _next(ld, h)
+        @test ok && _canon(ld, a) == "2"
+        @test th.interactor_thread === nothing
+        ok, a = _next(ld, h)                                          # PL_S_LAST
+        @test ok && _canon(ld, a) == "3"
+        @test th.interactor_thread === nothing
+        # a goal that throws: the field is cleared on the exception path as well (the call returns, not unwinds)
+        ok, he = _new(ld, _rf("throw", _rs("oops")))
+        @test ok
+        the = _th(gd, ld, he)
+        ok, _ = _next(ld, he)
+        @test !ok
+        @test _ball(ld) == ["oops"]
+        @test the.interactor_thread === nothing
+        # engine_post/3 takes the same path
+        ok, hp = _new(ld, _rf("engine_fetch", _X))
+        @test ok
+        thp = _th(gd, ld, hp)
+        ok, t0 = _call(ld, _POST3, hp, _rf("foo", _rg(2)), _rv(5))
+        @test ok && _canon(ld, t0 + 2) == "foo(2)"
+        @test thp.interactor_thread === nothing
+    end
+end
