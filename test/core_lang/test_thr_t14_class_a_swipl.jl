@@ -399,3 +399,43 @@ end
     @test LK.destroyLocalDefinitions(gd, pr2.definition) === nothing &&
         pr2.definition.local_ === nothing
 end
+
+# THR-T14FIX: the CI failure "supervisor_crefs: the running supervisor of $thread_init is not in its wrapper chain" (tid 3, test_thr_t14_class_a_swipl.jl r05) and the
+# mutation baselines that died in r04: threads that first call a predicate each run `S_VIRGIN`; `setDefaultSupervisor` made the supervisor with no lock, so the later
+# store replaced the code an earlier thread was already running, and that thread's `S_TRUSTME` looked its table up in `def.codes_crefs`. pl-supervisor.c:494-507 holds
+# PL_LOCK(L_PREDICATE) for the body; these rows pin the lock (deterministically: the lock is held, a task is seen waiting on it) and the lookup that found nothing.
+@testset "THR-T14FIX r07: setDefaultSupervisor holds L_PREDICATE (pl-supervisor.c:494-507)" begin
+    db, gd, ld = _gd_ld()
+    was = gd.thread_enabled
+    gd.thread_enabled = true
+    _radd!(db, _rf("t14s", _rg(1)))
+    def = _rproc(db, _rf("t14s", _rg(1))).definition
+    virgin = def.code_data.virgin
+    @test def.codes === virgin
+    lk = gd.mutexes[LK.L_PREDICATE + 1]
+    LK.PL_LOCK(gd, LK.L_PREDICATE)
+    c0 = lk.collisions
+    t = Threads.@spawn LK.setDefaultSupervisor(gd, def)
+    # the task waits for the lock (its collision is counted) and has installed nothing while the lock is held here
+    @test timedwait(() -> lk.collisions > c0, 60.0) === :ok
+    @test !istaskdone(t) && def.codes === virgin
+    LK.PL_UNLOCK(gd, LK.L_PREDICATE)
+    @test fetch(t) === true
+    @test def.codes !== virgin && !LK.holdsLock(gd, LK.L_PREDICATE)
+    # a second call from the thread that lost the race finds the same code and keeps it
+    first = def.codes
+    @test LK.setDefaultSupervisor(gd, def) && def.codes === first
+    @test LK.supervisor_crefs(gd, def, first) === def.codes_crefs
+    # a supervisor that is no longer `def.codes` has no table: the error the CI failure raised (what the lock keeps a running thread from)
+    _radd!(db, _rf("t14s", _rg(2)))
+    LK.freeCodesDefinition!(gd, def, true)
+    @test LK.setDefaultSupervisor(gd, def) && def.codes !== first
+    err = try
+        LK.supervisor_crefs(gd, def, first)
+        nothing
+    catch e
+        e
+    end
+    @test err isa ErrorException && occursin("is not in its wrapper chain", err.msg)
+    gd.thread_enabled = was
+end

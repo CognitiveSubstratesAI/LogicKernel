@@ -311,8 +311,11 @@ function createSupervisor(
 end
 
 # PORT: pl-supervisor.c setDefaultSupervisor
-# DIVERGES: no lock or memory barrier (no threads). DIVERGES (representation): global field standing in for LD->reload.generation, owner TH1
-# (`gd.reload_generation`, read by `update_primary_index!`).
+# DIVERGES: no memory barrier; the table `codes_crefs` is stored BEFORE `codes` (a reader that sees the new code sees its table). Since THR-T14FIX
+# the body runs under `PL_LOCK(L_PREDICATE)` as upstream's (pl-supervisor.c:494-507): two threads that first call the same predicate each ran
+# `createSupervisor` from the shared `S_VIRGIN` and the later store replaced the code the earlier thread was already running, so its `S_TRUSTME`
+# found no table (`supervisor_crefs`, src/pl-wrap.jl: "the running supervisor of $thread_init is not in its wrapper chain"). DIVERGES
+# (representation): global field standing in for LD->reload.generation, owner TH1 (`gd.reload_generation`, read by `update_primary_index!`).
 """
     setDefaultSupervisor(gd, def) -> Bool
 
@@ -321,17 +324,22 @@ when it is the same code (pl-supervisor.c). A locked supervisor (`P_LOCKED_SUPER
 """
 function setDefaultSupervisor(gd::PL_global_data{T}, def::Definition{T})::Bool where {T}
     if (def.flags & P_LOCKED_SUPERVISOR) == 0
-        old, oldrefs = def.codes, def.codes_crefs
-        codes, crefs = createSupervisor(gd, def)
-        if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)
-            freeSupervisor(def, codes, false)
-            update_primary_index!(def, gd.reload_generation)
-        else
-            reconsiderIndexes!(def)                 # clause shape changed; re-decide
-            update_primary_index!(def, gd.reload_generation)
-            def.codes = codes
-            def.codes_crefs = crefs
-            freeSupervisor(def, old, true)
+        PL_LOCK(gd, L_PREDICATE)
+        try
+            old, oldrefs = def.codes, def.codes_crefs
+            codes, crefs = createSupervisor(gd, def)
+            if equalSupervisors(def.code_data, old, oldrefs, codes, crefs)
+                freeSupervisor(def, codes, false)
+                update_primary_index!(def, gd.reload_generation)
+            else
+                reconsiderIndexes!(def)             # clause shape changed; re-decide
+                update_primary_index!(def, gd.reload_generation)
+                def.codes_crefs = crefs
+                def.codes = codes
+                freeSupervisor(def, old, true)
+            end
+        finally
+            PL_UNLOCK(gd, L_PREDICATE)
         end
     end
 
