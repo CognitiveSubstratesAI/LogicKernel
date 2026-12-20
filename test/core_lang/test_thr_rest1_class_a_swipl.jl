@@ -548,7 +548,9 @@ end
     gd, ld = _gd_ld()
     ta(t, n) = _rf("thread_affinity", t, _vv(), n)
     # swipl: an empty New is domain_error(cpu_affinity,[]) (pl-thread.c get_cpuset `n == 0`; kills TR1-M38's other domain, and TR1-M40's skipped read)
-    @test _err(gd, ld, ta(_rs("main"), _rnil()), _rf("domain_error", _rs("cpu_affinity"), _rnil()))
+    @test _err(
+        gd, ld, ta(_rs("main"), _rnil()), _rf("domain_error", _rs("cpu_affinity"), _rnil())
+    )
     # swipl: a negative CPU is domain_error(not_less_than_zero,-1); a CPU past the count existence_error(cpu,100000). Old is read from the thread
     # and differs from New, so `PL_compare(A2, A3) != 0` reads New (TR1-M40 reads it only when Old equals New: no error)
     @test _err(gd, ld, ta(_rs("main"), _rlist(_rg(-1))),
@@ -565,7 +567,8 @@ end
 @testset "THR-REST1 r11: get_cpuset, called directly (pl-thread.c:2343-2374: `i < 0` and `i >= cpu_count`; a mask is built, none is set)" begin
     gd, ld = _gd_ld()
     n = LK.CpuCount()
-    mk(xs::Int...) = (t = LK.PL_new_term_ref(ld); _put!(ld, t, _rlist((_rg(x) for x in xs)...)); t)
+    mk(xs::Int...) =
+        (t=LK.PL_new_term_ref(ld); _put!(ld, t, _rlist((_rg(x) for x in xs)...)); t)
     # CPU 0 and the last CPU (n - 1) exist: the set holds them, no error is pending (TR1-M35 takes 0 for a negative CPU, TR1-M34 is silent here)
     @test LK.get_cpuset(ld, mk(0)) == BitSet([0])
     @test LK.PL_exception(ld, 0) == 0
@@ -576,7 +579,9 @@ end
     ex = LK.PL_exception(ld, 0)
     @test ex != 0
     if ex != 0
-        @test lk_eq(LK.child(lk_answer(ld, ex), 2), _rf("existence_error", _rs("cpu"), _rg(n)))
+        @test lk_eq(
+            LK.child(lk_answer(ld, ex), 2), _rf("existence_error", _rs("cpu"), _rg(n))
+        )
         LK.PL_clear_exception(ld)
     end
     # a negative CPU is domain_error(not_less_than_zero,-1) and not the CPU count's error
@@ -592,7 +597,13 @@ end
 
 @testset "THR-REST1 r12: forThreadLocalDataUnsuspended visits a RUNNING thread (pl-thread.c; the site TR1-M22's old text names)" begin
     gd, ld = _gd_ld()
-    visit() = (seen = Any[]; LK.forThreadLocalDataUnsuspended(ld, (tld, ctx) -> (push!(ctx, tld); nothing), seen); seen)
+    visit() = (
+        seen=Any[];
+        LK.forThreadLocalDataUnsuspended(
+            ld, (tld, ctx) -> (push!(ctx, tld); nothing), seen
+        );
+        seen
+    )
     @test LK.PL_thread_self(ld) == 1
     i2 = LK.alloc_thread(gd)
     i3 = LK.alloc_thread(gd)
@@ -619,13 +630,22 @@ end
     ld.statistics.user_cputime = -1.0
     R = _vv()
     D = _vv()
-    @test _ok(gd, ld, ts("runtime", _rlist(R, D)), _rf("integer", R), _rf("integer", D), _rf(">=", R, _rg(0)))
+    @test _ok(
+        gd,
+        ld,
+        ts("runtime", _rlist(R, D)),
+        _rf("integer", R),
+        _rf("integer", D),
+        _rf(">=", R, _rg(0))
+    )
     @test ld.statistics.user_cputime >= 0.0
     # the same for the system clock
     ld.statistics.system_cputime = -1.0
     R = _vv()
     D = _vv()
-    @test _ok(gd, ld, ts("system_time", _rlist(R, D)), _rf("integer", R), _rf(">=", R, _rg(0)))
+    @test _ok(
+        gd, ld, ts("system_time", _rlist(R, D)), _rf("integer", R), _rf(">=", R, _rg(0))
+    )
     @test ld.statistics.system_cputime >= 0.0
 end
 

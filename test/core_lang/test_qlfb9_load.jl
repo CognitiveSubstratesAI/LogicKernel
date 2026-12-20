@@ -469,7 +469,12 @@ end
         @test ref[] !== nothing
         after = _kill2_included(rdb)
         @test length(after) == length(before) + 1              # the mutant (skip) asserts nothing: no new answer
-        @test any(t -> occursin("kl2inc.pl", t) && occursin("/kl2/pn.pl", t) && occursin("11", t) && occursin("2.5", t), after)
+        @test any(
+            t ->
+                occursin("kl2inc.pl", t) && occursin("/kl2/pn.pl", t) &&
+                occursin("11", t) && occursin("2.5", t),
+            after
+        )
     end
 end
 

@@ -358,7 +358,8 @@ end
     ok, _ = _call(ld, _CREATE3, _rs("true"), _ref_var(ld), _rnil())
     gd.thread_enabled = true
     @test !ok && _formal(ld) == ["permission_error", "create", "thread", "true"]
-    @test ts.highest_id == 1 && ts.highest_allocated == 1 && gd.statistics_threads_created == 1
+    @test ts.highest_id == 1 && ts.highest_allocated == 1 &&
+        gd.statistics_threads_created == 1
     # swipl 10.1.20: `thread_create(true, 2, [])` raises `uninstantiation_error(2)` although 2 would be the id of the new thread
     # (upstream tests `PL_get_atom(A2) && alias == id` only). T8-M15 (`if false`) lets unify_thread_id/3 accept the integer id 2:
     # a thread is created and the call is true
