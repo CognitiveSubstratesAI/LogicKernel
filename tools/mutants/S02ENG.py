@@ -22,6 +22,12 @@
 #  - the op string `"destroy"` of `_lock_interactor!` in engine_destroy: a refusal there needs engine A to destroy engine B while the task
 #    holds B's lock, a case that no row builds.
 #  - the predicate name and arity of the context of `engine_fetch/1`'s error (`"engine_fetch", 1`): the test reads the message only.
+#  - the registration FLAGS of the seven rows (an earlier ENG-M73..M77 gave `0` for `PL_FA_VARARGS`): such a row gave NO VERDICT in the s04e battery.
+#    Read from src/pl-ext.jl and src/pl-supervisor.jl: `registerBuiltins!` gives the entry the supervisor `I_FCALLDET<arity>` when the VARARGS bit is
+#    missing, and that supervisor indexes `_FOREIGN_DET` (the `foreigns` table) with the entry's index in `_FOREIGN_VA`: another table, so every call
+#    of the predicate (and `_fcall_det`'s `@assert 1 <= i <= length(_FOREIGN_DET)`) leaves the mutation's behaviour undefined: it is a switch of
+#    dispatch table and no flag mutation. r01 reads the VARARGS bit of the table row; the arity rows below make the same test fail (the row
+#    `(want)` is missing from the table) and the registered predicate is a fresh procedure, so the module loads.
 # Verdicts: written by the battery, not yet run. Every `old` was counted exactly once in its file (python3 -I, no Julia run).
 ENG = "test/core_lang/test_s02_eng_swipl.jl"
 A24 = "test/core_lang/test_thra24_swipl.jl"
@@ -76,7 +82,7 @@ _ROWS = [
     ("create: the query does not ask for the extended status (KILL r03)",
      "PL_Q_CATCH_EXCEPTION | PL_Q_ALLOW_YIELD | PL_Q_EXT_STATUS,", "PL_Q_CATCH_EXCEPTION | PL_Q_ALLOW_YIELD,", None, TH),
     ("create: the creator's engine is not made current again (KILL r02)",
-     "        PL_set_engine(me)                           # PL_set_engine(me, NULL)\n    else\n",
+     "        _set_engine(me)                             # PL_set_engine(me, NULL)\n    else\n",
      "        nothing\n    else\n", None, TH),
     ("create: the goal is run through ignore/1 (KILL r03)",
      "lookupProcedure(mk_sym(T, :call), 1, MODULE_system(gd))     # _PL_predicate",
@@ -216,18 +222,18 @@ _ROWS = [
      "return _PL_error_close!(ld, caller, fid, except, formal, swi, \"\", 0, \"\")\nend\n\n# PORT: pl-error.c PL_error as PL_shell_signalled_error",
      [ENG, A24, SORT, DICT], ERR),
     # ---- registration (r01) ----
-    ("registration: engine_post/3 is registered with arity 2 (KILL r01)",
-     "PL_extension(\"engine_post\", 3, pl_engine_post3_va, PL_FA_VARARGS)", "PL_extension(\"engine_post\", 2, pl_engine_post3_va, PL_FA_VARARGS)", None, TH),
-    ("registration: engine_fetch/1 has no flags (KILL r01)",
-     "PL_extension(\"engine_fetch\", 1, pl_engine_fetch1_va, PL_FA_VARARGS)", "PL_extension(\"engine_fetch\", 1, pl_engine_fetch1_va, 0)", None, TH),
-    ("registration: engine_next/2 has no flags (KILL r01)",
-     "PL_extension(\"engine_next\", 2, pl_engine_next2_va, PL_FA_VARARGS)", "PL_extension(\"engine_next\", 2, pl_engine_next2_va, 0)", None, TH),
-    ("registration: engine_destroy/1 has no flags (KILL r01)",
-     "PL_extension(\"engine_destroy\", 1, pl_engine_destroy1_va, PL_FA_VARARGS)", "PL_extension(\"engine_destroy\", 1, pl_engine_destroy1_va, 0)", None, TH),
-    ("registration: is_engine/1 has no flags (KILL r01)",
-     "PL_extension(\"is_engine\", 1, pl_is_engine1_va, PL_FA_VARARGS)", "PL_extension(\"is_engine\", 1, pl_is_engine1_va, 0)", None, TH),
-    ("registration: $engine_create/3 has no flags (KILL r01)",
-     "PL_extension(\"\\$engine_create\", 3, pl_engine_create3_va, PL_FA_VARARGS)", "PL_extension(\"\\$engine_create\", 3, pl_engine_create3_va, 0)", None, TH),
+    ("registration: engine_post/3 is registered with arity 4 (KILL r01)",   # arity 2 (the earlier row) registers engine_post/2 twice and trips registerBuiltins!'s `is not a new procedure` assert at every setup
+     "PL_extension(\"engine_post\", 3, pl_engine_post3_va, PL_FA_VARARGS)", "PL_extension(\"engine_post\", 4, pl_engine_post3_va, PL_FA_VARARGS)", None, TH),
+    ("registration: engine_fetch/1 is registered with arity 2 (KILL r01)",
+     "PL_extension(\"engine_fetch\", 1, pl_engine_fetch1_va, PL_FA_VARARGS)", "PL_extension(\"engine_fetch\", 2, pl_engine_fetch1_va, PL_FA_VARARGS)", None, TH),
+    ("registration: engine_next/2 is registered with arity 3 (KILL r01)",
+     "PL_extension(\"engine_next\", 2, pl_engine_next2_va, PL_FA_VARARGS)", "PL_extension(\"engine_next\", 3, pl_engine_next2_va, PL_FA_VARARGS)", None, TH),
+    ("registration: engine_destroy/1 is registered with arity 2 (KILL r01)",
+     "PL_extension(\"engine_destroy\", 1, pl_engine_destroy1_va, PL_FA_VARARGS)", "PL_extension(\"engine_destroy\", 2, pl_engine_destroy1_va, PL_FA_VARARGS)", None, TH),
+    ("registration: is_engine/1 is registered with arity 2 (KILL r01)",
+     "PL_extension(\"is_engine\", 1, pl_is_engine1_va, PL_FA_VARARGS)", "PL_extension(\"is_engine\", 2, pl_is_engine1_va, PL_FA_VARARGS)", None, TH),
+    ("registration: $engine_create/3 is registered with arity 4 (KILL r01)",
+     "PL_extension(\"\\$engine_create\", 3, pl_engine_create3_va, PL_FA_VARARGS)", "PL_extension(\"\\$engine_create\", 4, pl_engine_create3_va, PL_FA_VARARGS)", None, TH),
 ]
 
 MUTANTS = [M(i + 1, what, old, new, tg, fl) for i, (what, old, new, tg, fl) in enumerate(_ROWS)]
