@@ -3360,7 +3360,7 @@ function PL_open_query(
     q.saved_bfr = ld.BFR
     q.aSave = ld.aTop
     q.solutions = 0
-    fill!(q.data, nothing)                      # a fresh queryRef: `data[]` is user data, none yet
+    fill!(q.data, Ptr{Cvoid}(0))                # a fresh queryRef: `data[]` is user data, none yet
     q.exception = 0
     q.yield_term = 0                            # qf->yield.term = 0
     q.yield_wstate = wakeup_state(0, UInt8(0), UInt32(0))   # qf->yield.wstate.fid = 0
@@ -3560,10 +3560,9 @@ PL_query_engine(ld::PL_local_data, qid::Int) = ld  # return qid->engine
 
 # PORT: pl-wam.c PL_set_query_data
 # DIVERGES: the user data of a query is the pool record's `data` vector (`queryFrame`; upstream keeps it in the qid's own
-# `queryRef`), so it holds any Julia value, not a `void*`, and `nothing` is upstream's NULL. An offset out of range is
-# `PL_api_error` (which throws here; upstream returns NULL after it).
-"Store `data` as query `qid`'s user data number `offset` (0 .. `PL_MAX_QUERY_DATA`-1); returns the previous value, `nothing` for none (pl-wam.c)."
-function PL_set_query_data(ld::PL_local_data, qid::Int, offset::Integer, data)
+# `queryRef`). An offset out of range is `PL_api_error` (which throws here; upstream returns NULL after it).
+"Store `data` as query `qid`'s user data number `offset` (0 .. `PL_MAX_QUERY_DATA`-1); returns the previous value, `C_NULL` for none (pl-wam.c)."
+function PL_set_query_data(ld::PL_local_data, qid::Int, offset::Integer, data::Ptr{Cvoid})
     if 0 <= offset < PL_MAX_QUERY_DATA                  # if ( offset < PL_MAX_QUERY_DATA )
         q = ld.queries[QueryFromQid(ld, qid)]
         old = q.data[offset + 1]                        # void *old = qid->data[offset]
@@ -3571,18 +3570,18 @@ function PL_set_query_data(ld::PL_local_data, qid::Int, offset::Integer, data)
         return old
     end
     PL_api_error("PL_set_query_data(): invalid offset")
-    return nothing
+    return Ptr{Cvoid}(0)
 end
 
 # PORT: pl-wam.c PL_query_data
-# DIVERGES: as `PL_set_query_data`: the record's `data` vector, `nothing` for NULL.
-"Query `qid`'s user data number `offset`, `nothing` for none (pl-wam.c)."
+# DIVERGES: as `PL_set_query_data`: the record's `data` vector.
+"Query `qid`'s user data number `offset`, `C_NULL` for none (pl-wam.c)."
 function PL_query_data(ld::PL_local_data, qid::Int, offset::Integer)
     if 0 <= offset < PL_MAX_QUERY_DATA                  # if ( offset < PL_MAX_QUERY_DATA )
         return ld.queries[QueryFromQid(ld, qid)].data[offset + 1]   # return qid->data[offset]
     end
     PL_api_error("PL_query_data(): invalid offset")
-    return nothing
+    return Ptr{Cvoid}(0)
 end
 
 # PORT: pl-wam.c dbg_except_start_tracer

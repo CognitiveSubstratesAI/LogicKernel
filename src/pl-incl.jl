@@ -2364,7 +2364,7 @@ mutable struct queryFrame{T}
     saved_depth_limit::Int          # LD->depth_info.limit a PL_Q_NODEBUG query replaced (P3)
     saved_depth_reached::Int        # LD->depth_info.reached (P3)
     fndet_context::foreign_context{T}   # (the run loop's FNDET_CONTEXT; see foreign_context)
-    data::Vector{Any}               # queryRef.data: user data, `PL_MAX_QUERY_DATA` slots (`PL_set_query_data`)
+    data::Vector{Ptr{Cvoid}}        # queryRef.data: user data (`void *`), `PL_MAX_QUERY_DATA` slots (`PL_set_query_data`)
     yield_wstate::wakeup_state      # yield.wstate: what the debugger's yield set aside (SMALLGAP5; `debug_yield`)
 end
 

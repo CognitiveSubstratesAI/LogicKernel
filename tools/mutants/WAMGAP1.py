@@ -42,7 +42,7 @@ MUTANTS = [
     # ── PL_open_query's reset and the query data (PL_set_query_data, PL_query_data) ──
     dict(id="WAMGAP1-QD1 PL_open_query keeps the data of the pool record's earlier query (KILL W: QD, reused record reads nothing)",
          file=WAM, targets=[W, WAM2T],
-         old="    fill!(q.data, nothing) ",
+         old="    fill!(q.data, Ptr{Cvoid}(0)) ",
          new="    nothing "),
     dict(id="WAMGAP1-QD2 PL_set_query_data accepts offset 2 (KILL W: QD, offset 2 raises)",
          file=WAM, targets=[W, WAM2T],

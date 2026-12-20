@@ -1,8 +1,8 @@
 # ORIGINAL: WAMGAP1b's gate (pl-wam.c PL_set_query_data PL_query_data print_unhandled_exception protect_var unify_gl put_call_goal grow_trail_ptr;
 # swipl-devel pin cbf4e189 for the C text, SWI-Prolog.h PL_MAX_QUERY_DATA); evidence/WAMGAP1/handoff.md is the list of functions and divergences.
 # test/core_lang/test_wamgap1_swipl.jl — the seven pl-wam.c helpers WAMGAP1 added, one testset each:
-#   * PL_set_query_data / PL_query_data: two slots (offsets 0 and 1) per query, the old value returned, none (`nothing`, upstream's NULL) until set,
-#     any Julia value kept by identity, offsets 2 and -1 are `PL_api_error` (an error here, upstream's message), the data of one query is not its
+#   * PL_set_query_data / PL_query_data: two slots (offsets 0 and 1) per query, the old value returned, none (`C_NULL`, upstream's NULL) until set,
+#     a `Ptr{Cvoid}` kept as given, offsets 2 and -1 are `PL_api_error` (an error here, upstream's message), the data of one query is not its
 #     neighbour's, and a pool record reused by a fresh `PL_open_query` reads empty again;
 #   * protect_var: a new term reference holding what the frame variable refers to (a variable: its reference; any other term: its word);
 #   * unify_gl: the global cell takes the frame variable's content (variable, bound chain, atom, compound, small integer), `has_firstvar` protects it first;
@@ -40,7 +40,8 @@ end
 # ── PL_set_query_data / PL_query_data ───────────────────────────────────────────────────────────────
 # C (pl-wam.c:3304-3321 at the pin): `if ( offset < PL_MAX_QUERY_DATA ) { void *old = qid->data[offset]; qid->data[offset] = data; return old; }`,
 # else `PL_api_error("PL_set_query_data(): invalid offset")` and NULL. `offset` is `unsigned int`, so -1 is a huge offset and an error too.
-# C: a fresh `queryRef` has NULL data (PL_open_query zeroes it). Here the value is any Julia value and NULL is `nothing`; the error THROWS (C returns NULL).
+# C: a fresh `queryRef` has NULL data (PL_open_query zeroes it). Here the value is a `Ptr{Cvoid}` and NULL is `C_NULL`; the error THROWS (C returns NULL).
+_wg1_qd(n) = Ptr{Cvoid}(UInt(n))      # `void *` user data; NULL is `C_NULL`
 @testset "WAMGAP1: PL_set_query_data and PL_query_data: two slots per query, old value returned, offsets 2 and -1 refused" begin
     db = _RDB()
     ld = db.ld
@@ -50,23 +51,23 @@ end
     @test qid != 0
 
     # a fresh query holds no data in either slot
-    @test LK.PL_query_data(ld, qid, 0) === nothing
-    @test LK.PL_query_data(ld, qid, 1) === nothing
+    @test LK.PL_query_data(ld, qid, 0) == C_NULL
+    @test LK.PL_query_data(ld, qid, 1) == C_NULL
 
     # set returns the OLD value (none first), get returns the new one, by identity
-    box0 = Ref(7)
-    box1 = (:a, "b")
-    @test LK.PL_set_query_data(ld, qid, 0, box0) === nothing
-    @test LK.PL_query_data(ld, qid, 0) === box0
-    @test LK.PL_query_data(ld, qid, 1) === nothing          # the slots are separate
-    @test LK.PL_set_query_data(ld, qid, 1, box1) === nothing
-    @test LK.PL_query_data(ld, qid, 1) === box1
-    @test LK.PL_query_data(ld, qid, 0) === box0
-    @test LK.PL_set_query_data(ld, qid, 0, :second) === box0    # the previous value comes back
-    @test LK.PL_query_data(ld, qid, 0) === :second
-    @test LK.PL_set_query_data(ld, qid, 0, nothing) === :second # NULL clears it
-    @test LK.PL_query_data(ld, qid, 0) === nothing
-    @test LK.PL_query_data(ld, qid, 1) === box1
+    box0 = _wg1_qd(7)
+    box1 = _wg1_qd(4096)
+    @test LK.PL_set_query_data(ld, qid, 0, box0) == C_NULL
+    @test LK.PL_query_data(ld, qid, 0) == box0
+    @test LK.PL_query_data(ld, qid, 1) == C_NULL          # the slots are separate
+    @test LK.PL_set_query_data(ld, qid, 1, box1) == C_NULL
+    @test LK.PL_query_data(ld, qid, 1) == box1
+    @test LK.PL_query_data(ld, qid, 0) == box0
+    @test LK.PL_set_query_data(ld, qid, 0, _wg1_qd(9)) == box0    # the previous value comes back
+    @test LK.PL_query_data(ld, qid, 0) == _wg1_qd(9)
+    @test LK.PL_set_query_data(ld, qid, 0, C_NULL) == _wg1_qd(9) # NULL clears it
+    @test LK.PL_query_data(ld, qid, 0) == C_NULL
+    @test LK.PL_query_data(ld, qid, 1) == box1
 
     # offsets out of range: PL_api_error's text, upstream's, and nothing is stored
     for off in (2, 3, -1)
@@ -78,35 +79,35 @@ end
         end
         @test msg == "ERROR: API error: PL_query_data(): invalid offset"
         msg = try
-            LK.PL_set_query_data(ld, qid, off, :never)
+            LK.PL_set_query_data(ld, qid, off, _wg1_qd(13))
             "no error"
         catch e
             e isa ErrorException ? e.msg : "other: $(typeof(e))"
         end
         @test msg == "ERROR: API error: PL_set_query_data(): invalid offset"
     end
-    @test LK.PL_query_data(ld, qid, 0) === nothing
-    @test LK.PL_query_data(ld, qid, 1) === box1
+    @test LK.PL_query_data(ld, qid, 0) == C_NULL
+    @test LK.PL_query_data(ld, qid, 1) == box1
 
     # a nested query has data of its own; the outer one keeps its own
     fid2 = LK.PL_open_foreign_frame(ld)
     qid2, _ = _wq_open(db, _rs("true"))
     @test qid2 != 0 && qid2 != qid
-    @test LK.PL_query_data(ld, qid2, 0) === nothing
-    @test LK.PL_query_data(ld, qid2, 1) === nothing
-    @test LK.PL_set_query_data(ld, qid2, 1, :inner) === nothing
-    @test LK.PL_query_data(ld, qid2, 1) === :inner
-    @test LK.PL_query_data(ld, qid, 1) === box1
+    @test LK.PL_query_data(ld, qid2, 0) == C_NULL
+    @test LK.PL_query_data(ld, qid2, 1) == C_NULL
+    @test LK.PL_set_query_data(ld, qid2, 1, _wg1_qd(21)) == C_NULL
+    @test LK.PL_query_data(ld, qid2, 1) == _wg1_qd(21)
+    @test LK.PL_query_data(ld, qid, 1) == box1
     LK.PL_close_query(ld, qid2)
     LK.PL_discard_foreign_frame(ld, fid2)
-    @test LK.PL_query_data(ld, qid, 1) === box1
+    @test LK.PL_query_data(ld, qid, 1) == box1
 
     # the pool record is reused by the next query opened at the same place: its data is empty again (C: PL_open_query's fresh queryRef)
     LK.PL_close_query(ld, qid)
     qid3, _ = _wq_open(db, _rs("true"))
     @test qid3 == qid                                       # the same record: the reset is what makes it empty
-    @test LK.PL_query_data(ld, qid3, 0) === nothing
-    @test LK.PL_query_data(ld, qid3, 1) === nothing
+    @test LK.PL_query_data(ld, qid3, 0) == C_NULL
+    @test LK.PL_query_data(ld, qid3, 1) == C_NULL
     LK.PL_close_query(ld, qid3)
     LK.PL_discard_foreign_frame(ld, fid)
 end
@@ -182,9 +183,9 @@ end
     cell() = LK.allocGlobalCells!(ld, 1)                    # a fresh global cell, unbound (`setVar`)
     # `unify_gl`, and how many trail entries it made (C's first branch trails; here no binding is made, so none)
     function ug(g, l, fv)
-        n = length(ld.trail)
+        ntrail = length(ld.trail)                           # not `n`: the testset's own `n` (a term reference, below) is captured by this closure
         LK.unify_gl(ld, g, l, fv)
-        return length(ld.trail) - n
+        return length(ld.trail) - ntrail
     end
 
     # an unbound variable (C's first branch: `*l = makeRefG(g)`, trailed; here the slot already refers to a cell, so the cell `g` gets that reference:
