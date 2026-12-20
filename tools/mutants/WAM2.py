@@ -53,11 +53,11 @@ SKIP = "                    wstate = wakeup_state(\n                        wsta
 DONE = "            restoreWakeup(ld, wstate)                   # done:\n            ld.exception_in_hook = false\n\n            return rc\n"
 CAUGHT_END = "    if qf != 0 && (ld.queries[qf].flags & (PL_Q_CATCH_EXCEPTION | PL_Q_PASS_EXCEPTION)) != 0\n        return -1\n    end\n    return 0\n"
 SETQ = "        old = q.data[offset + 1]                        # void *old = qid->data[offset]\n        q.data[offset + 1] = data                       # qid->data[offset] = data\n        return old\n"
-SETHEAD = "qid::Int, offset::Integer, data)\n    if 0 <= offset < PL_MAX_QUERY_DATA"
+SETHEAD = "qid::Int, offset::Integer, data::Ptr{Cvoid})\n    if 0 <= offset < PL_MAX_QUERY_DATA"
 GETHEAD = "function PL_query_data(ld::PL_local_data, qid::Int, offset::Integer)\n    if 0 <= offset < PL_MAX_QUERY_DATA"
 GETRET = "        return ld.queries[QueryFromQid(ld, qid)].data[offset + 1]"
-FILL = "    fill!(q.data, nothing)                      # a fresh queryRef: `data[]` is user data, none yet\n"
-POOL = "                Any[nothing for _ in 1:PL_MAX_QUERY_DATA],\n"
+FILL = "    fill!(q.data, Ptr{Cvoid}(0))                # a fresh queryRef: `data[]` is user data, none yet\n"
+POOL = "                fill(Ptr{Cvoid}(0), PL_MAX_QUERY_DATA),\n"
 
 MUTANTS = [
     # ---- exception_hook: the guards
@@ -199,11 +199,11 @@ MUTANTS = [
       "        suspendTrace(ld, false)                     #   suspendTrace(false)\n", "", targets=QRY),
     # ---- the data of a reused query record (pushQuery!, _grow_pool!: shared by every file that opens a query)
     m("WAM2-push-data-kept (KILL the reused-record row: q3 == q2 has empty data)", FILL, "", targets=QRY),
-    m("WAM2-push-data-zero-not-nothing (KILL the first row: the slots read nothing)",
-      FILL, FILL.replace("fill!(q.data, nothing)", "fill!(q.data, 0)"), targets=QRY),
-    m("WAM2-pool-one-slot (KILL the slot 1 rows: BoundsError)", POOL, POOL.replace("Any[nothing for _ in 1:PL_MAX_QUERY_DATA]", "Any[nothing]"),
+    m("WAM2-push-data-nonnull (KILL the first row: the slots read C_NULL)",
+      FILL, FILL.replace("fill!(q.data, Ptr{Cvoid}(0))", "fill!(q.data, Ptr{Cvoid}(1))"), targets=QRY),
+    m("WAM2-pool-one-slot (KILL the slot 1 rows: BoundsError)", POOL, POOL.replace("fill(Ptr{Cvoid}(0), PL_MAX_QUERY_DATA)", "fill(Ptr{Cvoid}(0), 1)"),
       targets=QRY, file="src/pl-gc.jl"),
-    m("WAM2-pool-three-slots (EQUIVALENT)", POOL, POOL.replace("Any[nothing for _ in 1:PL_MAX_QUERY_DATA]", "Any[nothing, nothing, nothing]"),
+    m("WAM2-pool-three-slots (EQUIVALENT)", POOL, POOL.replace("fill(Ptr{Cvoid}(0), PL_MAX_QUERY_DATA)", "fill(Ptr{Cvoid}(0), 3)"),
       targets=QRY, file="src/pl-gc.jl",
-      equivalent="src/pl-wam.jl PL_set_query_data (3466) and PL_query_data (3480) (the `0 <= offset < PL_MAX_QUERY_DATA` guards) refuse every offset above 1, so a third slot is never read or written; PL_open_query's `fill!(q.data, nothing)` (3270) resets whatever the vector holds, and `queryFrame.data` has no other reader in src/."),
+      equivalent="src/pl-wam.jl PL_set_query_data (3466) and PL_query_data (3480) (the `0 <= offset < PL_MAX_QUERY_DATA` guards) refuse every offset above 1, so a third slot is never read or written; PL_open_query's `fill!(q.data, Ptr{Cvoid}(0))` (3363) resets whatever the vector holds, and `queryFrame.data` has no other reader in src/."),
 ]

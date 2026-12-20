@@ -32,8 +32,8 @@ _w2_head(a::_R...) = _rf("prolog_exception_hook", a...)
 "A database whose `prolog:prolog_exception_hook/5` holds the clauses `hooks` ((head, body) pairs)."
 function _w2_db(hooks...)
     db = _RDB()
-    pr = db.gd.procedures_exception_hook5
     m = LK.lookupModule(db.gd, _rs("prolog"))
+    pr = LK.lookupProcedure(_rs("prolog_exception_hook"), 5, m)       # exception_hook's own lookup (src/pl-wam.jl; pl-ext.c:383)
     for (h, b) in hooks
         cl = LK.compileClause(db.gd, db.ld, h, b, pr, m)
         LK.assertDefinition!(db.gd, pr.definition, cl, LK.CL_END)
@@ -206,13 +206,25 @@ end
     @test LK.isCaughtInOuterQuery(ld, 0, ball) == 0           # no query at all
     q1 = _w2_open(db, LK.PL_Q_NORMAL)
     @test LK.isCaughtInOuterQuery(ld, q1, ball) == 0          # neither CATCH nor PASS
+    # a nested query needs a foreign frame newer than the environment frame of the query below it
+    # (pl-wam.c:3039 and :3103: assert(fli_context > environment_frame)), as every C caller opens one
+    f2 = LK.PL_open_foreign_frame(ld)
     q2 = _w2_open(db, LK.PL_Q_CATCH_EXCEPTION)
     @test LK.isCaughtInOuterQuery(ld, q2, ball) == -1         # a C caller catches
     LK.PL_close_query(ld, q2)
+    LK.PL_close_foreign_frame(ld, f2)
+    f3 = LK.PL_open_foreign_frame(ld)
     q3 = _w2_open(db, LK.PL_Q_PASS_EXCEPTION)
-    @test LK.isCaughtInOuterQuery(ld, q3, ball) == -1         # passes on to a C caller (no saved environment)
+    # q3 passes the ball on, but its saved environment is q1's frame: the walk (pl-wam.c:2218-2245 at af9e2e7e) finds no catch/3 up to q1's top frame,
+    # `qf = queryOfFrame(fr)` is q1, which is neither CATCH nor PASS: returns 0 (hand-written from the C; swipl cannot be asked)
+    @test LK.isCaughtInOuterQuery(ld, q3, ball) == 0
     LK.PL_close_query(ld, q3)
+    LK.PL_close_foreign_frame(ld, f3)
     LK.PL_close_query(ld, q1)
+    # no saved environment (the outermost query, pl-wam.c:2222 `if ( !fr ) break;`): a PASS query hands the ball to its C caller
+    q4 = _w2_open(db, LK.PL_Q_PASS_EXCEPTION)
+    @test LK.isCaughtInOuterQuery(ld, q4, ball) == -1
+    LK.PL_close_query(ld, q4)
 end
 
 # WAM2C: resourceException (pl-wam.c:2271-2287), the third test of b_throw's rewrite condition (pl-vmi.c:5021-5023). Called on the
@@ -364,10 +376,13 @@ end
     fid = LK.PL_open_foreign_frame(ld)
     q1 = _w2_open(db, LK.PL_Q_NODEBUG)
     @test ld.debugstatus_suspendTrace == 1
+    f2 = LK.PL_open_foreign_frame(ld)                               # a nested query needs a newer foreign frame (pl-wam.c:3039)
     q2 = _w2_open(db, LK.PL_Q_NORMAL)
     @test ld.debugstatus_suspendTrace == 1                          # a normal query leaves it
     LK.PL_close_query(ld, q2)
+    LK.PL_close_foreign_frame(ld, f2)
     @test ld.debugstatus_suspendTrace == 1
+    f3 = LK.PL_open_foreign_frame(ld)
     q3 = _w2_open(db, UInt32(0))                                     # `false`: PL_Q_NODEBUG
     @test ld.debugstatus_suspendTrace == 2
     LK.PL_cut_query(ld, q3)
@@ -390,36 +405,42 @@ end
     @test _rcall(db, _rf("t1", _rv(1))) == [("t1(w(foo(x)))", true)]
 end
 
+# `void *` user data is a `Ptr{Cvoid}`; `_w2_qd(n)` is a distinct non-NULL pointer value, NULL is `C_NULL`.
+_w2_qd(n) = Ptr{Cvoid}(UInt(n))
 @testset "PL_set_query_data / PL_query_data: two slots per query, zeroed when the query record is reused" begin
     db = _RDB()
     ld = db.ld
     fid = LK.PL_open_foreign_frame(ld)
     q1 = _w2_open(db, LK.PL_Q_NORMAL)
     @test LK.PL_MAX_QUERY_DATA == 2
-    @test LK.PL_query_data(ld, q1, 0) === nothing && LK.PL_query_data(ld, q1, 1) === nothing
-    @test LK.PL_set_query_data(ld, q1, 0, "a") === nothing           # the old value of an empty slot
-    @test LK.PL_set_query_data(ld, q1, 0, 7) == "a"                  # returns the value it replaces
-    @test LK.PL_query_data(ld, q1, 0) == 7
-    @test LK.PL_query_data(ld, q1, 1) === nothing                    # the slots are independent
-    @test LK.PL_set_query_data(ld, q1, 1, :x) === nothing
-    @test LK.PL_query_data(ld, q1, 0) == 7 && LK.PL_query_data(ld, q1, 1) === :x
-    # a nested query has its own data; the outer one keeps its
+    @test LK.PL_query_data(ld, q1, 0) == C_NULL && LK.PL_query_data(ld, q1, 1) == C_NULL
+    @test LK.PL_set_query_data(ld, q1, 0, _w2_qd(5)) == C_NULL           # the old value of an empty slot
+    @test LK.PL_set_query_data(ld, q1, 0, _w2_qd(7)) == _w2_qd(5)                  # returns the value it replaces
+    @test LK.PL_query_data(ld, q1, 0) == _w2_qd(7)
+    @test LK.PL_query_data(ld, q1, 1) == C_NULL                    # the slots are independent
+    @test LK.PL_set_query_data(ld, q1, 1, _w2_qd(11)) == C_NULL
+    @test LK.PL_query_data(ld, q1, 0) == _w2_qd(7) &&
+        LK.PL_query_data(ld, q1, 1) == _w2_qd(11)
+    # a nested query has its own data; the outer one keeps its (it needs a foreign frame newer than q1's, pl-wam.c:3039)
+    f2 = LK.PL_open_foreign_frame(ld)
     q2 = _w2_open(db, LK.PL_Q_NORMAL)
     @test q2 != q1
-    @test LK.PL_query_data(ld, q2, 0) === nothing && LK.PL_query_data(ld, q2, 1) === nothing
-    LK.PL_set_query_data(ld, q2, 0, 99)
-    @test LK.PL_query_data(ld, q1, 0) == 7
-    @test LK.PL_query_data(ld, q2, 0) == 99
+    @test LK.PL_query_data(ld, q2, 0) == C_NULL && LK.PL_query_data(ld, q2, 1) == C_NULL
+    LK.PL_set_query_data(ld, q2, 0, _w2_qd(99))
+    @test LK.PL_query_data(ld, q1, 0) == _w2_qd(7)
+    @test LK.PL_query_data(ld, q2, 0) == _w2_qd(99)
     # an offset at or above PL_MAX_QUERY_DATA is refused
-    @test_throws ErrorException LK.PL_set_query_data(ld, q1, 2, 1)
+    @test_throws ErrorException LK.PL_set_query_data(ld, q1, 2, _w2_qd(1))
     @test_throws ErrorException LK.PL_query_data(ld, q1, 2)
-    @test LK.PL_query_data(ld, q1, 0) == 7                           # nothing was stored
+    @test LK.PL_query_data(ld, q1, 0) == _w2_qd(7)                           # nothing was stored
     # closing a query and opening another at its position: the data is empty again
     LK.PL_close_query(ld, q2)
-    @test_throws ErrorException LK.PL_query_data(ld, q2, 0)          # a closed query names no data
+    LK.PL_close_foreign_frame(ld, f2)
+    # (a closed query's handle: upstream frees the qid (`free(qid)`, pl-wam.c:3299), so PL_query_data on it is undefined: no row)
+    f3 = LK.PL_open_foreign_frame(ld)
     q3 = _w2_open(db, LK.PL_Q_NORMAL)
     @test q3 == q2                                                   # the same record (guard for the next row)
-    @test LK.PL_query_data(ld, q3, 0) === nothing
+    @test LK.PL_query_data(ld, q3, 0) == C_NULL
     LK.PL_close_query(ld, q3)
     LK.PL_close_query(ld, q1)
 end

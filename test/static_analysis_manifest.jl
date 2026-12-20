@@ -2635,7 +2635,7 @@ function _manifest_index(T)
         (LK.PL_can_yield, Tuple{LD}, false),
         (LK.PL_yielded, Tuple{LD, Int}, false),
         (LK.PL_query_engine, Tuple{LD, Int}, true),
-        (LK.PL_set_query_data, Tuple{LD, Int, Int, Nothing}, false),
+        (LK.PL_set_query_data, Tuple{LD, Int, Int, Ptr{Cvoid}}, false),
         (LK.PL_query_data, Tuple{LD, Int, Int}, false),
         (LK.uncachableException, Tuple{LD, Int}, false),
         (LK.resourceException, Tuple{LD, Int}, false),
