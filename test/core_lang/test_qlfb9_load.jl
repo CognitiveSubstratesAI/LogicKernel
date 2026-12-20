@@ -79,7 +79,8 @@ through `addClauseWic` (`qm9(1).`, `qm9(2).`, `qm9r(X, f(X)) :- qm9(X).`), the d
 function _q9_save_module(db, path::String)
     gd, ld = db.gd, db.ld
     m = LK.lookupModule(gd, _q9_atom("qm9"))
-    # a module with a source file: qlfStartModule writes `F` and the line; with no file it writes `-` and loadPart leaves `*module` NULL (pl-qlf.c:2047-2085)
+    # a module with a source file: qlfStartModule writes `F` and the line; with no file it writes `-` and loadPart leaves `*module` as the caller set it
+    # (the in/out parameter keeps its initial value, `$qlf_load/2`'s source module: pl-qlf.c:2049-2053, 2082, 4289-4303; the KILL2 rows below load such a part)
     sf = LK.lookupSourceFile(gd, _q9_atom("/q9/qm9.pl"), true)
     sf.isfile = true
     sf.system = false
@@ -363,6 +364,170 @@ end
         LK.PL_put_variable(ld3, a4 + 1)
         @test LK.pl_qlf_load2_va(ld3, a4, 2, ctx) == LK.FFALSE
         LK.PL_clear_exception(ld3)
+    end
+end
+
+# ── KILL2 (survivors of the s04e battery: QLFB9-L10, L11, Q6, Q7); every expected value is the C's (pl-qlf.c line named in the testset) ─────────────
+
+"""
+Save the module `name` (no export, no clause) as a state file at `path`: with `withfile` the module has the source file `/kl2/<name>.pl` (the `F` form of
+`qlfStartModule`), else none (the `-` form). `pre(ld, st)` runs right after `qlfOpen`, before the module header: where the `L` entries of the state file go.
+"""
+function _kill2_save(
+    db::_RDB, path::String, name::String, pre::Function; withfile::Bool
+)::LK.module_t{_R}
+    gd, ld = db.gd, db.ld
+    m = LK.lookupModule(gd, _q9_atom(name))
+    if withfile
+        sf = LK.lookupSourceFile(gd, _q9_atom("/kl2/$name.pl"), true)
+        sf.isfile = true
+        sf.system = false
+        sf.mtime = 2.5
+        m.file = sf.index
+        m.line_no = 3
+    end
+    ld.modules_source = m.index
+    t = LK.PL_new_term_ref(ld)
+    LK.PL_put_atom(ld, t, _q9_atom(path))
+    st = LK.qlfOpen(ld, t)
+    st === nothing && error("qlfOpen failed for $path")
+    pre(ld, st)
+    @test LK.qlfStartModule(ld, st, m)
+    @test LK.qlfEndPart(st)
+    @test LK.qlfClose(ld, st)
+    ld.modules_source = db.user.index
+    return m
+end
+
+"The `L` entry of a version 72 state file as `loadInclude` reads it: `L`, the file name and its content hash, the owner, the path name, the line, the time (pl-qlf.c:2155-2203)."
+function _kill2_put_include(
+    st::LK.wic_state{_R}, fn::String, owner::String, pn::String, line::Int, time::Float64
+)::Nothing
+    fd = st.wicFd::LK.IOSTREAM
+    LK.Sputc(Int('L'), fd)
+    LK.qlfSaveFileName(st, _q9_atom(fn))
+    LK.qlfSaveFileHash(st, _q9_atom(fn))                       # the hash of the file's content: the file must exist
+    LK.qlfSaveFileName(st, _q9_atom(owner))
+    LK.qlfSaveFileName(st, _q9_atom(pn))
+    LK.qlfPutInt32(Int32(line), fd)
+    LK.qlfPutDouble(time, fd)
+    return nothing
+end
+
+"The answers of `system:'\$included'(A, B, C, D)` in `db` as canonical texts (an exception text, when the predicate is unknown, is left out)."
+function _kill2_included(db::_RDB)::Vector{String}
+    sysdb = _RDB(db.gd, db.ld, LK.MODULE_system(db.gd))
+    got = _rcall(sysdb, _rf("\$included", _rv(1), _rv(2), _rv(3), _rv(4)))
+    return String[t for (t, _) in got if !startswith(t, "exception(")]
+end
+
+# QLFB9-L10: `absloadname === nothing && return false` -> `return true`. AbsoluteFile answers `nothing` for a relative name that does not fit
+# PATH_MAX with the working directory in front of it (pl-os.c: `representation_error(max_path_length)` raised) and, with no error, for a name of
+# PATH_MAX bytes or more (`PrologPath`). `qlfLoad` answers false BEFORE the header is read (pl-qlf.c:3951-3953); the mutant answers true.
+@testset "KILL2 qlfLoad: a file name that cannot be made absolute is false, nothing is read (pl-qlf.c:3951-3953; QLFB9-L10)" begin
+    mktempdir() do d
+        path = joinpath(d, "kl2a.qlf")
+        wdb = _RDB()
+        _q9_save_module(wdb, path)
+        @test filesize(path) > 0
+        # 4095 bytes: shorter than PATH_MAX, so `PrologPath` lets it pass, and the working directory (at least `/`) in front of it does not fit: the error is raised
+        # 5000 bytes: `PrologPath` itself answers `nothing`
+        for (len, raised) in ((4095, true), (5000, false))
+            rdb = _q9_db()
+            rdb.ld.modules_source = rdb.user.index
+            st = _q9_reader(path)
+            @test LK.setFileNameStream(rdb.gd, st.wicFd, _q9_atom(repeat("a", len)))
+            ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
+            @test LK.qlfLoad(rdb.ld, st, ref) === false
+            raised && @test LK.PL_exception(rdb.ld, 0) != 0
+            LK.PL_clear_exception(rdb.ld)
+            @test ref[] === nothing                            # the header was not read, no part loaded
+            @test st.XR === nothing && st.load_state === nothing
+            @test rdb.ld.modules_source == rdb.user.index
+        end
+    end
+end
+
+# QLFB9-L11: `qlfLoadIncludes(ld, state, false)` -> `true`. An `L` entry loaded with skip = false asserts `system:'$included'(Path, Line, File, Time)`
+# (pl-qlf.c:2155-2203); the call in `qlfLoad` passes false (pl-qlf.c:3967), so the fact is there. With skip = true the entry is read and dropped.
+# Nothing in the earlier rows of this file writes an `L` entry, the pieces of the writer are called by hand between `qlfOpen` and the module header.
+@testset "KILL2 qlfLoad asserts the `system:'\$included'/4` fact of an `L` entry (pl-qlf.c:2155-2203, 3967; QLFB9-L11)" begin
+    mktempdir() do d
+        inc = joinpath(d, "kl2inc.pl")
+        write(inc, "x.\n")
+        path = joinpath(d, "kl2l.qlf")
+        wdb = _RDB()
+        put_l(ld, st) = _kill2_put_include(st, inc, "/kl2/owner.pl", "/kl2/pn.pl", 11, 2.5)
+        _kill2_save(wdb, path, "kl2l", put_l; withfile=true)
+        rdb = _q9_db()
+        rdb.ld.modules_source = rdb.user.index
+        before = _kill2_included(rdb)
+        st = _q9_reader(path)
+        ref = Ref{Union{Nothing, LK.module_t{_R}}}(nothing)
+        @test LK.qlfLoad(rdb.ld, st, ref)
+        @test st.saved_version == 72                           # the entry has the hash, as `loadInclude` reads it for saved_version >= 70/72
+        @test ref[] !== nothing
+        after = _kill2_included(rdb)
+        @test length(after) == length(before) + 1              # the mutant (skip) asserts nothing: no new answer
+        @test any(t -> occursin("kl2inc.pl", t) && occursin("/kl2/pn.pl", t) && occursin("11", t) && occursin("2.5", t), after)
+    end
+end
+
+# QLFB9-Q6: `ld.modules_source = oldsrc` removed from the `finally` of `$qlf_load/2`. For an UNQUALIFIED stream argument `m` is `oldsrc` and `loadPart`
+# restores its own entry value at `X`, which is the same; for `other9:Stream` `m` is `other9`, `loadPart` restores `other9`, and only the line
+# `LD->modules.source = oldsrc` (pl-qlf.c:4297) puts the caller's source module back.
+@testset "KILL2 \$qlf_load/2: a module-qualified stream argument leaves the caller's source module as it was (pl-qlf.c:4284-4297; QLFB9-Q6)" begin
+    mktempdir() do d
+        ctx = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+        path = joinpath(d, "kl2q6.qlf")
+        wdb = _RDB()
+        _q9_save_module(wdb, path)
+        rdb = _q9_db()
+        ld = rdb.ld
+        ld.modules_source = rdb.user.index
+        other = LK.lookupModule(rdb.gd, _q9_atom("other9"))
+        @test other.index != rdb.user.index
+        s, _ = LK.Sopen_file(path, "rb")
+        a = LK.PL_new_term_refs(ld, 2)
+        arg = LK.PL_new_term_ref(ld)
+        @test LK.PL_unify_functor(ld, arg, _q9_atom(":"), 2)            # other9:Stream
+        part = LK.PL_new_term_ref(ld)
+        @test LK._PL_get_arg(ld, 1, arg, part)
+        @test LK.PL_unify_atom(ld, part, other.atom)
+        @test LK._PL_get_arg(ld, 2, arg, part)
+        @test LK.unify_stream_ref(ld, part, s)
+        LK.PL_put_term(ld, a, arg)
+        LK.PL_put_variable(ld, a + 1)
+        @test LK.pl_qlf_load2_va(ld, a, 2, ctx) == LK.FTRUE
+        mod = LK.PL_get_atom(ld, a + 1)
+        @test mod !== nothing && _q9_text(mod) == "qm9"
+        @test ld.modules_source == rdb.user.index              # the mutant leaves `other9`
+        LK.Sclose(s)
+    end
+end
+
+# QLFB9-Q7: `mref = Ref(gd.modules[m])` -> `Ref(nothing)`. A part `M<name>-` (a module with no source file) does not set the module reference: `loadPart`
+# sets it only after `F` (pl-qlf.c:2049-2053 against 2082), so `$qlf_load/2` answers the INITIAL value, the module the stream argument was resolved in
+# (`user` here: pl-qlf.c:4289-4303, `PL_unify_atom(module, m->name)`). With the mutant the reference stays `nothing` and the answer is the integer 0.
+@testset "KILL2 \$qlf_load/2: a module part with no source file answers the module the stream was resolved in (pl-qlf.c:2049-2082, 4289-4303; QLFB9-Q7)" begin
+    mktempdir() do d
+        ctx = LK.foreign_context{_R}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+        path = joinpath(d, "kl2q7.qlf")
+        wdb = _RDB()
+        m = _kill2_save(wdb, path, "kl2q7", (ld, st) -> nothing; withfile=false)
+        @test m.file == 0
+        rdb = _q9_db()
+        ld = rdb.ld
+        ld.modules_source = rdb.user.index
+        s, _ = LK.Sopen_file(path, "rb")
+        a = LK.PL_new_term_refs(ld, 2)
+        @test LK.unify_stream_ref(ld, a, s)
+        LK.PL_put_variable(ld, a + 1)
+        @test LK.pl_qlf_load2_va(ld, a, 2, ctx) == LK.FTRUE
+        mod = LK.PL_get_atom(ld, a + 1)
+        @test mod !== nothing && _q9_text(mod) == "user"      # not `kl2q7`: upstream's own answer, pinned; the mutant answers the integer 0
+        @test ld.modules_source == rdb.user.index
+        LK.Sclose(s)
     end
 end
 
