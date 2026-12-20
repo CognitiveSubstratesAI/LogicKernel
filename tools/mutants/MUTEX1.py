@@ -65,7 +65,7 @@ WR_PUT = '    Sfputs("<mutex>(" * _mutexref_ptr(serial) * ")", s)     # Sfprintf
 RL_IF_NIL = "    if m !== nothing                                        # if ( (m=ref->mutex) )\n"
 RL_DESTROYED = "        if !m.destroyed\n            deleteHTable(ts.mutex_table::MutexTable, sym_key(m.id))     # deleteHTableWP"
 RL_OWNER = "        if m.owner != 0\n            _qlf_Sdprintf!("
-RL_TEXT = '                "WARNING: <mutex>(" * _mutexref_ptr(serial) * ") garbage collected " *\n                "while owned by thread " * string(m.owner) * "\\n"\n'
+RL_TEXT = '                string(\n                    "WARNING: <mutex>(", _mutexref_ptr(serial), ") garbage collected ",\n                    "while owned by thread ", m.owner, "\\n"\n                )\n'
 RL_SELF = "            if m.owner == PL_thread_self(ld)\n                sys_mutex_unlock(m.mutex)                   # pthread_mutex_unlock(&m->mutex)\n            else\n                return true\n            end\n"
 RL_INIT = "        if m.initialized\n            m.initialized = false                           # pthread_mutex_destroy(&m->mutex)\n        end\n        unalloc_mutex(gd, m)\n    end\n\n    return true\nend\n"
 SV_WARN = '    return warning(\n        gd, ld, "Cannot save reference to <mutex>(" * _mutexref_ptr(serial) * ")"\n    )   # PL_warning(...)\n'
@@ -122,13 +122,13 @@ MUTANTS = [
     mu("MUTEX1-release-text-gc (KILL r07, r08: the text of the warning)",
        RL_TEXT, RL_TEXT.replace(") garbage collected ", ") collected ")),
     mu("MUTEX1-release-text-owner-self (KILL r08: the thread named is the owner)",
-       RL_TEXT, RL_TEXT.replace("string(m.owner)", "string(PL_thread_self(ld))")),
+       RL_TEXT, RL_TEXT.replace("thread \", m.owner,", "thread \", PL_thread_self(ld),")),
     mu("MUTEX1-release-text-owner-serial (KILL r07, r08: the thread named is the owner)",
-       RL_TEXT, RL_TEXT.replace("string(m.owner)", "string(serial)")),
+       RL_TEXT, RL_TEXT.replace("thread \", m.owner,", "thread \", serial,")),
     mu("MUTEX1-release-text-newline (KILL r07, r08: the line ends in a newline)",
        RL_TEXT, RL_TEXT.replace('"\\n"', '""')),
     mu("MUTEX1-release-text-decimal-ptr (KILL r07, r08: the mutex's pointer text)",
-       RL_TEXT, RL_TEXT.replace('_mutexref_ptr(serial)', 'string(serial)')),
+       RL_TEXT, RL_TEXT.replace('_mutexref_ptr(serial)', 'serial')),
     mu("MUTEX1-release-self-ne (KILL r07, r08: the owner unlocks)",
        RL_SELF, RL_SELF.replace("m.owner == PL_thread_self(ld)", "m.owner != PL_thread_self(ld)")),
     mu("MUTEX1-release-self-always (KILL r08: a foreign owner's lock stays)",
