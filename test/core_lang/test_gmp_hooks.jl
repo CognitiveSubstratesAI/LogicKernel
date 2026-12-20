@@ -56,7 +56,15 @@ t_bigmany(R) :-
     R = r(N, S, W).
 """
 
-const _GH_NAMES = ["t_bigshift", "t_bigpowtoo", "t_bigpow", "t_bigbig", "t_biggrow", "t_bigraise", "t_bigmany"]
+const _GH_NAMES = [
+    "t_bigshift",
+    "t_bigpowtoo",
+    "t_bigpow",
+    "t_bigbig",
+    "t_biggrow",
+    "t_bigraise",
+    "t_bigmany"
+]
 
 # swipl 10.1.20 (evidence/GMP1/probe_gmp1.out)
 const _GH_PINNED = String[
@@ -147,7 +155,7 @@ function _gh_kernel()
 end
 
 "The answer part of a line (`t_id t_id(...)`): the same extractor for the kernel's lines and for the pins."
-_gh_ans(line::String)::String = String(split(line, " "; limit = 2)[2])
+_gh_ans(line::String)::String = String(split(line, " "; limit=2)[2])
 
 @testset "pl-gmp.c mp_alloc, mp_realloc, mp_free, mp_cleanup: the big-number rows answer as swipl's (t_* rows)" begin
     kl, gd, ld = _gh_kernel()
@@ -203,11 +211,11 @@ end
             write(f, _GH_DRIVER)
             read(
                 pipeline(
-                    addenv(`swipl -q $f`, "LC_ALL" => "C"); stdin = devnull, stderr = devnull
+                    addenv(`swipl -q $f`, "LC_ALL" => "C"); stdin=devnull, stderr=devnull
                 ),
                 String
             )
         end
-        @test String.(split(chomp(out), '\n'; keepempty = false)) == _GH_PINNED
+        @test String.(split(chomp(out), '\n'; keepempty=false)) == _GH_PINNED
     end
 end
