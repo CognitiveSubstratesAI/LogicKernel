@@ -28,6 +28,11 @@
 #     (kernel answer: the oracle's line OR the empty list): its `'$set_predicate_attribute'(tl23(_), dynamic, false)` clears `P_DYNAMIC` on the SHARED definition, so the
 #     call takes the first arm of `S_VIRGIN` (`getProcDefinedDefinition`), not the new branch; whether `trapUndefined` leaves that definition for the instance is a
 #     reading, not a measurement. tl07 (no clauses, the call fails) and tl11 (retractall, then empty) are exact.
+#   * Rows tl36-tl37 (KILL1, survivors TL-M14 and TL-M17 of the THR-T15 battery), swipl 10.1.20: tl36 `nth_clause(_, N, Ref)` with a bound reference of the
+#     second clause of a thread-local predicate answers `2` (pl-comp.c nth_clause walks `clause->predicate`, the thread's own instance, which is the definition
+#     compileClause made the clause for: TL-M14 makes it for the shared one, whose list is empty); tl37 `dynamic` cleared on the shared definition after the
+#     instance exists, then `assertz/1` and `predicate_property(_, dynamic)` answer `no` (assert_term reads the thread's instance at pl-comp.c:4972, which is
+#     still dynamic; TL-M17 reads the shared one, finds it static and makes it dynamic again).
 #   * UNVERIFIED on the kernel (nothing was compiled when these rows were written, edit-only step): every kernel answer; the gate decides. The swipl lines are
 #     written by swipl 10.1.20 (the rows tl25-tl31 by a driver run of the same text, `swipl -q` with `LC_ALL=C`, twice, byte-identical).
 #   * CHECKLIST: when the gate shows tl23 exact, `_TLO_VM_PENDING` empties, the disjunction goes (`_tlo_expected` returns the oracle's line for every row), and the
@@ -254,6 +259,14 @@ const _TLO_CASES = [
     (
         "tl35",
         raw"thread_local(tl35/1), assertz(tl35(1)), assertz(tl35(2)), nth_clause(tl35(_), 2, Ref), clause(H, B, Ref), R = H-B"
+    ),
+    (
+        "tl36",
+        raw"thread_local(tl36/1), assertz(tl36(1)), assertz(tl36(2), Ref), assertz(tl36(3)), nth_clause(_, N, Ref), R = N"
+    ),
+    (
+        "tl37",
+        raw"thread_local(tl37/1), assertz(tl37(1)), '$set_predicate_attribute'(tl37(_), dynamic, false), assertz(tl37(2)), ( predicate_property(tl37(_), dynamic) -> R = yes ; R = no )"
     )
 ]
 
@@ -293,7 +306,9 @@ const _TLO_SWIPL = [
     "t_tl32 c[116,95,116,108,51,50]/1(c[91,124,93]/2(i2,nil))",
     "t_tl33 c[116,95,116,108,51,51]/1(c[91,124,93]/2(i2,nil))",
     "t_tl34 c[116,95,116,108,51,52]/1(c[91,124,93]/2(i2,nil))",
-    "t_tl35 c[116,95,116,108,51,53]/1(c[45]/2(c[116,108,51,53]/1(i2),a[116,114,117,101]))"
+    "t_tl35 c[116,95,116,108,51,53]/1(c[45]/2(c[116,108,51,53]/1(i2),a[116,114,117,101]))",
+    "t_tl36 c[116,95,116,108,51,54]/1(i2)",
+    "t_tl37 c[116,95,116,108,51,55]/1(a[110,111])"
 ]
 
 
@@ -404,7 +419,9 @@ end
         "tl32",
         "tl33",
         "tl34",
-        "tl35"
+        "tl35",
+        "tl36",
+        "tl37"
     ]
         @test !(id in _TLO_VM_PENDING)                  # exact: no disjunction
     end
