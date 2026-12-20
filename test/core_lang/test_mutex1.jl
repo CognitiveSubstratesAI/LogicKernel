@@ -318,3 +318,31 @@ end
     @test w != LK.lookupAtom(gd.atoms, Vector{UInt8}(codeunits("<saved-mutex-ref")))
     @test w != LK.lookupAtom(gd.atoms, Vector{UInt8}(codeunits("<saved-mutex-ref>>")))
 end
+
+# KILL3 row for MUTEX1-init-call-dropped (`initMutexRef(gd.atoms)` -> `nothing` in `initMutexes`). `setupProlog` registers the type first (MUTEX3), so on a database
+# built the usual way the call of `initMutexes` finds it registered and does nothing (r02 above reads that state). The call is upstream's: `initMutexes` makes the
+# table AND calls `initMutexRef()` (pl-mutex.c:745-751), whatever happened before. The row takes the registration away, then calls `initMutexes` itself.
+@testset "MUTEX1 r11: initMutexes registers the blob type itself, and makes a new table (pl-mutex.c:745-751)" begin
+    gd, ld = _gd_ld()
+    atoms = gd.atoms
+    @test LK._blob_registration(atoms, LK.mutex_blob) !== nothing          # the usual state, as r02 reads it
+    filter!(r -> r.type !== LK.mutex_blob, atoms.types)                     # the type is not registered in this table
+    @test LK._blob_registration(atoms, LK.mutex_blob) === nothing
+    old_table = gd.thread.mutex_table
+    @test LK.initMutexes(gd) === nothing
+    reg = LK._blob_registration(atoms, LK.mutex_blob)
+    @test reg !== nothing                                                   # initMutexRef() ran
+    @test reg.type === LK.mutex_blob
+    @test reg.atom_name == LK.builtin_atom("mutex")
+    @test reg.rank < 0
+    @test count(r -> r.type === LK.mutex_blob, atoms.types) == 1
+    @test gd.thread.mutex_table !== old_table                               # GD->thread.mutexTable = newHTableWP(16)
+    @test gd.thread.mutex_table !== nothing
+    # a second call finds the type registered and adds no record
+    n = length(atoms.types)
+    @test LK.initMutexes(gd) === nothing
+    @test length(atoms.types) == n
+    # an anonymous mutex made now is a blob of the registered type
+    m = _anon(ld)
+    @test LK.atomValue(atoms, LK.blob_handle(m.id)).type === LK.mutex_blob
+end
