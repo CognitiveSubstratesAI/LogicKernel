@@ -801,7 +801,7 @@ fixed it or a public issue exists.
 | `src/pl-vmi.jl` | the VM instructions clauses compile to — head, body, calls, the LCO block — with upstream's flags (`VIF_*`) and operand kinds (`CA1_*`), in pl-vmi.c's order (declarations only) | `src/pl-vmi.c`, `src/pl-incl.h`, `src/pl-codetable.c` |
 | `src/pl-proc.jl` | the clause database: predicates (`lookupProcedure` in the user module's procedure table, `isCurrentProcedure`, `isDefinedProcedure`, `setDynamicDefinition!`; since V9c `assert_term`'s checks `get_head_functor`, `checkModifySystemProc`, `isStaticSystemProcedure`, and `assertProcedure!`); since V5c `autoImport` and `trapUndefined` (a call from `user` reaches a `system` built-in), assert with generations, retract (the logical update view), clause garbage collection, `retract/1`, `retractall/1`; since R1f `overruleImportedProcedure`, `redefineProcedure` (the `discontiguous` and `redefined_procedure` warnings), `lookupProcedureToDefine`, `get_procedure` (`GP_DEFINE`), `'$set_predicate_attribute'/3` with `attribute_mask` and `setAttrDefinition`, registered as `PL_predicates_from_proc`; the text of a predicate in a message, `predicateName` (pl-util.c:137, with `isUserSystemPredicate` inlined) as `_autoload_predicate_name` | `src/pl-proc.c`, `src/pl-proc.h`, `src/pl-util.c`, `src/pl-index.c`, `src/pl-tabling.c` |
 | `src/pl-srcfile.jl` | source files (R1f): the record of each consulted file (`lookupSourceFile`, numbered as upstream), the procedures it defines (`addProcedureSourceFile`), a clause added on its behalf (`assertProcedureSource`), `startConsult`/`endConsult`, `setAttrProcedureSource` — a FIRST load (a reconsult refused) | `src/pl-srcfile.c` |
-| `src/pl-global.jl` | the database state — upstream's GD and LD, as values the caller passes; GD holds the control functors the clause compiler reads and, since V5c, the module table (`system`, `user`), LD the bindings, the trail, the `occurs_check` flag and the local stack (its cells, record pools and registers), since V9c the running query's database (`GD`, which a built-in reads), and since V5d the local stack's spare, `exception.processing`, `outofstack` and the unusable mark; since R1c `source_location`; since R1f the source files (`files.table`, `files.array`), the streams' file names, `LD->read_source`, the style checks, `modules.source`, the messages `printMessage` collects; since R1e's write/1 family the standard streams (`IO.streams`), `stream_type_check`, the numbervars frame, and the flags `unknown_option`, `write_attributes`, `character_escapes_unicode`; since L1d 8a the `=@=` walk's side vector, node buffer and agenda (`vt_node`, `vt_pairs`: pl-variant.c's `node`, `argPairs`); since Y1 the LD statistics (`ld_statistics`: inferences, the cputime/walltime bases) | `src/pl-global.h`, `src/pl-incl.h`, `src/pl-init.h`, `src/os/pl-locale.h`, `src/pl-variant.c`, `src/os/pl-file.c`, `src/pl-gc.c`, `src/os/pl-os.c` |
+| `src/pl-global.jl` | the database state — upstream's GD and LD, as values the caller passes; GD holds the control functors the clause compiler reads and, since V5c, the module table (`system`, `user`), LD the bindings, the trail, the `occurs_check` flag and the local stack (its cells, record pools and registers), since V9c the running query's database (`GD`, which a built-in reads), and since V5d the local stack's spare, `exception.processing`, `outofstack` and the unusable mark; since R1c `source_location`; since R1f the source files (`files.table`, `files.array`), the streams' file names, `LD->read_source`, the style checks, `modules.source`, the messages `printMessage` collects; since R1e's write/1 family the standard streams (`IO.streams`), `stream_type_check`, the numbervars frame, and the flags `unknown_option`, `write_attributes`, `character_escapes_unicode`; since L1d 8a the `=@=` walk's side vector, node buffer and agenda (`vt_node`, `vt_pairs`: pl-variant.c's `node`, `argPairs`); since Y1 the LD statistics (`ld_statistics`: inferences, the cputime/walltime bases) | `src/pl-global.h`, `src/pl-incl.h`, `src/pl-init.h`, `src/os/pl-locale.h`, `src/pl-variant.c`, `src/os/pl-file.c`, `src/pl-gc.c`, `src/pl-qlf.c`, `src/os/pl-os.c` |
 | `src/pl-inline.jl` | clause visibility, the database generation, key cleaning; the binding primitives `deRef`, `linkValI`, `Trail!`, `Mark`, `DiscardMark`, `NoMark`, `Undo!` (kept at or above the frozen ball's cells: `freezeGlobal!`, L1e e5a); `hasLocalSpace` | `src/pl-inline.h`, `src/pl-incl.h`, `src/pl-data.h`, `src/pl-gvar.c` |
 | `src/pl-thread.jl`, `src/pl-gc.jl` | the predicate references an enumeration registers, so clause GC keeps what it can still see; since THR-QTS the timespec helpers of the queue code (a timespec is a Float64 of seconds) and the queue message (`thread_message`, `create_thread_message`, `free_thread_message!`); the message queue as upstream has it (`message_queue`: a linked list of `thread_message`s, `head` to `tail`, with `size`, `max_size`, `sequence_next`, the waiting counts, a `ReentrantLock` and two `Threads.Condition`s; `init_message_queue!`, `queue_message!`, `wait_queue_message`, `get_message!` — it unlinks the matching node wherever it is —, `destroy_message_queue!`, `free_queue_symbol`, and over the conditions `cv_timedwait` with a `Timer`, `dispatch_cond_wait`, `cv_signal`, `cv_broadcast`; `is_signalled_unblocked` and the alert record are stubs until the thread core); growing the local stack (`growLocalSpace`, `growStacks`, `ensureLocalSpace` — the only allocating path; since V5d with the spare on top, and the limit stretched by 1 MiB while an exception is processed) | `src/pl-thread.c`, `src/pl-thread.h`, `src/pl-gc.c`, `src/pl-gc.h`, `src/pl-fli.c`, `src/pl-fli.h`, `src/pl-builtin.h` , `src/pl-mutex.h`, `src/pl-incl.h`, `src/SWI-Prolog.h` |
 | `src/pl-gcmark.jl` | G1 (the stack garbage collector, in pieces): the MARK phase's cell-bit helpers, `mark_variable` (pointer reversal), the term-reference roots and the per-frame marking helpers; cells are addressed by an Int (global position, or a negated local slot index); it moves and frees nothing | `src/pl-gc.c`, `src/pl-data.h`, `src/pl-incl.h`, `src/pl-fli.c` |
@@ -1185,6 +1185,7 @@ graph LR
     pl_global --> default_term
     pl_global --> os_pl_stream
     pl_global --> pl_incl
+    pl_global --> SWI_Prolog
     pl_global --> pl_atom
     pl_global --> pl_termwalk
     pl_global --> pl_index
@@ -2486,8 +2487,10 @@ graph LR
     pl_qlf --> pl_wam
     pl_qlf --> pl_fli
     pl_qlf --> pl_error
+    pl_qlf --> pl_dbref
     pl_qlf --> pl_gmp
     pl_qlf --> pl_arith
+    pl_qlf --> os_pl_option
     pl_qlf --> os_pl_prologflag
     pl_qlf --> os_pl_text
     pl_qlf --> os_pl_os
@@ -2804,10 +2807,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 407 | 0 | 15 | 3 | 1 |
-| refusal sites | 0 | 84 | 0 | 0 | 22 |
+| refusal sites | 0 | 82 | 0 | 0 | 22 |
 | Prolog flags | 69 | 8 | 18 | 0 | 26 |
 | VM instructions | 231 | 0 | 2 | 0 | 0 |
-| **total** | 707 | 92 | 35 | 3 | 49 |
+| **total** | 707 | 90 | 35 | 3 | 49 |
 
 #### The boot and library files
 
@@ -2855,7 +2858,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | DBG1 | 10 | 9 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `notrace/0`, `prolog_choice_attribute/3`, `trace/0`, `tracing/0`, … +2 |
 | REFUSED | 8 | 0 | 8 | `refusal the size and base of the C stack ('getrl…`, `refusal the fatal-signal handler of os/pl-cstack…`, `refusal a coverage call site at pc offset $offse…`, `refusal PL_register_atom (pl-atom.c:1591)`, `refusal PL_unregister_atom (pl-atom.c:1751)`, `refusal _PL_debug_register_atom (pl-atom.c:1071)`, `refusal _PL_debug_unregister_atom (pl-atom.c:109…`, `refusal set_module(program_space(N)): the module…` |
 | TH1 | 8 | 5 | 3 | `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `thread_property/2`, `S_THREAD_LOCAL`, `refusal assert_term: PL_CREATE_THREAD_LOCAL`, `refusal a foreign handler function of the signal`, `refusal the VM instruction I_YIELD in an engine …` |
-| LB3 | 6 | 0 | 6 | `refusal loading the VM instruction $name of a st…`, `refusal a clause with a dict functor (resortDict…`, `refusal an L_SMALLINT of an integer outside the …`, `refusal QLF predicate $open_wic/2`, `refusal QLF predicate $qlf_open/1`, `refusal saving the VM instruction $name to a sta…` |
+| LB3 | 4 | 0 | 4 | `refusal loading the VM instruction $name of a st…`, `refusal a clause with a dict functor (resortDict…`, `refusal an L_SMALLINT of an integer outside the …`, `refusal saving the VM instruction $name to a sta…` |
 | CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
 | RD2 | 3 | 0 | 3 | `refusal read_term's quasi_quotations option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
 | AR1 | 2 | 0 | 2 | `refusal LD->arith.rat / LD->gmp.max_integer_size…`, `refusal LD->arith.rat.max_rational_size_action: …` |
@@ -2882,7 +2885,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [15, 0, 18, 2]
-    line [0, 84, 8, 0]
+    line [0, 82, 8, 0]
 ```
 
 <!-- END GENERATED R2 status -->
