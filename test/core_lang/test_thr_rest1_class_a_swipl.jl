@@ -589,3 +589,24 @@ end
         LK.PL_clear_exception(ld)
     end
 end
+
+@testset "THR-REST1 r12: forThreadLocalDataUnsuspended visits a RUNNING thread (pl-thread.c; the site TR1-M22's old text names)" begin
+    gd, ld = _gd_ld()
+    visit() = (seen = Any[]; LK.forThreadLocalDataUnsuspended(ld, (tld, ctx) -> (push!(ctx, tld); nothing), seen); seen)
+    @test LK.PL_thread_self(ld) == 1
+    i2 = LK.alloc_thread(gd)
+    i3 = LK.alloc_thread(gd)
+    @test isempty(visit())                       # reserved records and the caller are passed over
+    # `info->status == PL_THREAD_RUNNING || info->in_exit_hooks`: a running thread that is not in its exit hooks is visited (TR1-M22 asks only the second)
+    i2.status = LK.PL_THREAD_RUNNING
+    seen = visit()
+    @test length(seen) == 1 && seen[1] === i2.thread_data
+    # a thread in its exit hooks is visited as well, in id order
+    i3.in_exit_hooks = true
+    seen = visit()
+    @test length(seen) == 2 && seen[1] === i2.thread_data && seen[2] === i3.thread_data
+    # neither running nor in the hooks: passed over
+    i2.status = LK.PL_THREAD_EXITED
+    i3.in_exit_hooks = false
+    @test isempty(visit())
+end
