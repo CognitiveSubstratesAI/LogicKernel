@@ -307,7 +307,7 @@ MUTANTS = [
     dict(id="LB4B2-E5 the wakeup state is not restored: the foreign frame stays open and the pending exception is lost (KILL test_exceptions_swipl.jl 'printMessage gives the pending exception back and closes its frame': slice 18 measured it FAILING under this text, three assertions, and passing on the real tree)", file=ER, targets=TP,
          old="    restoreWakeup(ld, wstate)\n    ld.in_print_message -= 1\n",
          new="    ld.in_print_message -= 1\n"),
-    dict(id="LB4B2-E6 an exception raised in print_message/2 is caught, not passed on (KILL a row whose message_hook raises: test_exceptions_swipl.jl expected; SURVIVOR CANDIDATE)", file=ER, targets=TP,
+    dict(id="LB4B2-E6 an exception raised in print_message/2 is caught, not passed on (KILL a row whose message_hook raises: test_exceptions_swipl.jl expected; SURVIVOR CANDIDATE; targets cut to the one file that holds the row, audit D-1585 item 2: the 12-file list ran to the job timeout, run 50726212096)", file=ER, targets=["test/foreign/test_exceptions_swipl.jl"],
          old="PL_Q_NODEBUG | PL_Q_PASS_EXCEPTION, pred, av",
          new="PL_Q_NODEBUG | PL_Q_CATCH_EXCEPTION, pred, av"),
     # ── src/pl-comp.jl: the compiler reads the global variable $variable_names (init.pl:1948-1949 sets it) ──
