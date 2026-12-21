@@ -164,8 +164,7 @@ const _CV_KERNEL_PCS = Dict(
     "t23" => [_cv_pc(3, "i_exitfact") => _cv_pc(2, "i_exitfact")],
     "t24" => [_cv_pc(5, "i_exitfact") => _cv_pc(2, "i_exitfact")],
     "t25" => [
-        "c[45]/2(i7,c[104,95,102,108,111,97,116]/1(f1.5))" =>
-            "c[45]/2(i6,c[104,95,102,108,111,97,116]/1(f1.5))",
+        "c[45]/2(i7,c[104,95,102,108,111,97,116]/1(f1.5))" => "c[45]/2(i6,c[104,95,102,108,111,97,116]/1(f1.5))",
         _cv_pc(9, "h_pop") => _cv_pc(8, "h_pop"),
         _cv_pc(10, "i_exitfact") => _cv_pc(9, "i_exitfact")
     ]
@@ -175,7 +174,8 @@ function _cv_kernel_expected(l::String)::String
     row = String(first(split(l, ' ')))
     haskey(_CV_KERNEL_PCS, row) || return l
     for (swipl_text, kernel_text) in _CV_KERNEL_PCS[row]
-        occursin(swipl_text, l) || error("_CV_KERNEL_PCS: $row has no `$swipl_text` in the .out")
+        occursin(swipl_text, l) ||
+            error("_CV_KERNEL_PCS: $row has no `$swipl_text` in the .out")
         l = replace(l, swipl_text => kernel_text; count=1)
     end
     return l
