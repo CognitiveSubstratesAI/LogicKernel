@@ -11,6 +11,7 @@
 # Expected survivors, look first: TL18-M3 (`setGenerationFrame` dropped: the frame's generation was already set at depart_or_retry_continue from the global
 # generation, so the line matters only inside a transaction on a thread-local predicate: add a row there if it survives); TL18-M2 (the frame's predicate
 # stays the shared definition: it matters where the frame is read after the supervisor, the retry of a clause and the debugger's view).
+# TL18-M4 (D-1585 item 1): killed by tl36 of test_thread_local_off_swipl.jl (the instance keeps P_TRANSACT after the shared definition lost it; inside transaction/1 only the re-set generation shows the assert).
 TL = ["test/db/test_thread_local_off_swipl.jl"]
 NTH = ["test/db/test_nth_clause_swipl.jl"]
 OTHER = [
@@ -47,7 +48,7 @@ MUTANTS = [
 
     if setDefaultSupervisor(gd, DEF)
 '''),
-    dict(id="TL18-M4 S_VIRGIN: the frame's generation is not set after the instance is taken (expected survivor outside a transaction: look first)",
+    dict(id="TL18-M4 S_VIRGIN: the frame's generation is not set after the instance is taken (equivalent only while the shared definition and its thread_local instance agree on P_TRANSACT; the two differ only after set_predicate_attribute(P, transact, false) once the instance exists, and the shipped boot and library files write it ($notransact) only straight after the thread_local declaration, before any instance exists; now covered by case tl36 of test_thread_local_off_swipl.jl, so the mutant is killed: answer is [1] against the mutant's [])",
          file=PW, targets=TL + NTH + OTHER,
          old='''        setFramePredicate(ld.frames[FR], DEF)
         setGenerationFrame(gd, ld, FR)
