@@ -97,7 +97,8 @@ end
         gd.clauses_cgc_stack_factor,
         gd.clauses_cgc_clause_factor
     ) == (3, 0.5, 2.0)
-    @test _f2_cgc(ld, Any[nothing, nothing, nothing, 3, 0.5, 2.0]) == (LK.FTRUE, (3, 0.5, 2.0))
+    @test _f2_cgc(ld, Any[nothing, nothing, nothing, 3, 0.5, 2.0]) ==
+        (LK.FTRUE, (3, 0.5, 2.0))
     # an integer is accepted as a float (PL_get_float_ex): '$cgc_params'(_,_,_,1,2,1.0) stores 1, 2.0, 1.0
     @test _f2_cgc(ld, Any[nothing, nothing, nothing, 1, 2, 1.0])[1] == LK.FTRUE
     @test (
