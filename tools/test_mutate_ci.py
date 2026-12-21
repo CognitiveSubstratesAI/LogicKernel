@@ -333,5 +333,41 @@ class EveryListHoldsToTheTargetRule(unittest.TestCase):
             self.hold(self.plant(), LEAST_LISTS, LEAST_MUTANTS, LEAST_OWN)
 
 
+class AnnotateFitsTheNoticeLimit(unittest.TestCase):
+    """`annotate` packs verdicts.md into at most ANNOTATIONS_MAX notices: 167 long caught rows fit (THRA26 needed 11 parts, run
+    50727854257), a non-caught row keeps its full text, and a table that cannot fit still returns 1."""
+
+    def run_annotate(self, lines):
+        with tempfile.TemporaryDirectory() as d, open(os.path.join(d, "verdicts.md"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+            f.flush()
+            old = mutate_ci.OUT
+            mutate_ci.OUT = d
+            try:
+                import contextlib
+                import io
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = mutate_ci.annotate([])
+                return rc, buf.getvalue()
+            finally:
+                mutate_ci.OUT = old
+
+    def test_many_long_caught_rows_fit_and_a_survivor_keeps_its_text(self):
+        long = "x" * 600
+        rows = ["| A-M%d | caught | 10 s | what it breaks | %s |" % (i, long) for i in range(167)]
+        rows.append("| A-M999 | SURVIVED | 10 s | what | " + long + " |")
+        rc, out = self.run_annotate(rows)
+        self.assertEqual(rc, 0)
+        self.assertIn(long, out)                      # the survivor's full text
+        self.assertEqual(out.count(long), 1)          # and only that one
+
+    def test_a_table_that_cannot_fit_still_fails(self):
+        long = "x" * 600
+        rows = ["| A-M%d | SURVIVED | 10 s | what | %s |" % (i, long) for i in range(167)]
+        rc, _ = self.run_annotate(rows)
+        self.assertEqual(rc, 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

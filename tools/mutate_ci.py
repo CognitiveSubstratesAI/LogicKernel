@@ -547,6 +547,7 @@ def collect(argv):
 
 
 ANNOTATIONS_MAX, ANNOTATION_CHARS = 10, 4000          # GitHub: 10 notices per step; a short message
+CAUGHT_CHARS = 170                                       # a caught row in an annotation: the first columns only
 
 
 def annotate(argv):
@@ -555,6 +556,10 @@ def annotate(argv):
     a row that does not fit is cut, and every annotation is printed — none dropped."""
     with open(os.path.join(OUT, "verdicts.md")) as f:
         rows = [ln[:ANNOTATION_CHARS] for ln in f.read().splitlines() if ln.strip()]
+    # a caught row is cut to CAUGHT_CHARS (id, verdict, time, what it breaks): a battery of 160+ rows would otherwise need more
+    # than ANNOTATIONS_MAX notices and the step would fail with every verdict decided (THRA26, run 50727854257: 167 of 167
+    # decided, blocking none, 11 parts). Every other row keeps its full text; the whole table stays in the step summary and the log.
+    rows = [ln[:CAUGHT_CHARS] if ln.startswith("| ") and " | caught | " in ln else ln for ln in rows]
     parts, cur = [], ""
     for ln in rows:
         if cur and len(cur) + 1 + len(ln) > ANNOTATION_CHARS:
