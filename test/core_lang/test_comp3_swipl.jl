@@ -525,7 +525,7 @@ end
     head = _c(:comp3_fv, x, y)
     body = _c(:comp3_fvq, y, x)
     c1 = _clause(gd, ld, head, body)
-    other = _clause(gd, ld, _c(:comp3_fw, y, z, x), _c(:comp3_fvq, z, y))      # the same variables, another order, one more
+    other = _clause(gd, ld, _c(:comp3_fw, y, z, x), _c(:comp3_fvq, z, x))      # the same variables, another order, one more; the body reads argument 1 then 2 (c1: 1 then 0)
     c2 = _clause(gd, ld, head, body)
     @test !isempty(c1.codes) && !isempty(other.codes)
     @test c2.codes == c1.codes                                               # no leftover of `other`'s compile
