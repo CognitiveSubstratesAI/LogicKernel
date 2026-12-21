@@ -603,6 +603,20 @@ end
         @test LK.qlfInfo(ld, file, 0, 0, 0, 0, 0, l, Int(LK.Q_FILES))
         got, isnil = _qb_list(ld, l)
         @test isnil && length(got) == 3 && got[1][2] == "/s/a.pl"
+        # a file saved under another path (audit D-1583): qlfInfo pushes the translation with the file's load name, not as a directory
+        # (flags 0, so the `y.qlf`/`x.qlf` of the two names do not stay in the directories), the source name is moved to where the file
+        # is loaded from, and the pop reports the rewritten path to `$translated_source/2` (not defined in an unbooted database: a message)
+        mkpath(joinpath(d, "new", "sub"))
+        movedq = joinpath(d, "new", "sub", "x.qlf")
+        write(movedq, _qb_qlf("/old/sub/y.qlf", [('F', "/old/sub/a.pl", UInt64(1))]))
+        nmsg = length(ld.messages)
+        l = LK.PL_new_term_ref(ld)
+        @test LK.qlfInfo(ld, movedq, 0, 0, 0, 0, 0, l, Int(LK.Q_FILES))
+        got, isnil = _qb_list(ld, l)
+        @test isnil && length(got) == 1
+        @test got[1][2] == joinpath(d, "new", "sub", "a.pl")
+        @test length(ld.messages) > nmsg
+        LK.PL_clear_exception(ld)
         # a header that is not compatible: false, an exception
         bad = joinpath(d, "bad.qlf")
         write(bad, codeunits("not a qlf file\n"))
@@ -819,6 +833,20 @@ end
     )
     @test LK.PL_get_float_ex(ld, _qx_slot(ld, LK.loadXR(ld, st))) == 2.5
     @test isnan(LK.PL_get_float_ex(ld, _qx_slot(ld, LK.loadXR(ld, st))))
+    # put_double stores 1.5NaN for any NaN: a NaN of another payload or sign is read back with the very bits of the canonical NaN (audit D-1583)
+    st = _qx_state(
+        vcat(_qx_code(LK.XR_FLOAT), _qx_bytes(w -> LK.qlfPutDouble(NaN, w)),
+            _qx_code(LK.XR_FLOAT),
+            _qx_bytes(w -> LK.qlfPutDouble(reinterpret(Float64, 0x7ff8000000000001), w)),
+            _qx_code(LK.XR_FLOAT),
+            _qx_bytes(w -> LK.qlfPutDouble(reinterpret(Float64, 0xfff8000000000123), w)))
+    )
+    nanbits(st) =
+        reinterpret(UInt64, LK.PL_get_float_ex(ld, _qx_slot(ld, LK.loadXR(ld, st))))
+    canon = nanbits(st)
+    @test canon == reinterpret(UInt64, LK.PL_nan())
+    @test nanbits(st) == canon
+    @test nanbits(st) == canon
     # XR_STRING: the length and the bytes as a Prolog string; XR_STRING_UTF8: a count of code points
     st = _qx_state(
         vcat(_qx_code(LK.XR_STRING),
@@ -971,6 +999,13 @@ end
     st = _qx_state(vcat(old, _qx_code(0x55)); version=68)
     @test LK.loadInclude(ld, st, true)
     @test LK.Sgetc(st.wicFd) == 0x55 && st.XR.id == 3
+    # version 70 is the first with file names (`saved_version >= 70`): the layout of the later versions without the hash that only 72 has
+    new70 = vcat(s("/s/f.pl"), s("/s/o.pl"), s("/s/p.pl"),
+        _qx_bytes(w -> LK.qlfPutInt32(Int32(42), w)),
+        _qx_bytes(w -> LK.qlfPutDouble(1.5, w)))
+    st = _qx_state(vcat(new70, _qx_code(0x55)); version=70)
+    @test LK.loadInclude(ld, st, true)
+    @test LK.Sgetc(st.wicFd) == 0x55 && st.XR.id == 0
     # without skip the `'$included'/4` fact is asserted: the testset of QLFB5 below runs that branch on a booted database
     # qlfLoadIncludes: 'L' and 'I' entries until 'Q'; with nothing before 'Q' it stops at once
     st = _qx_state(vcat(_qx_code('L'), new, _qx_code('L'), new, _qx_code('Q', 0x55)))
@@ -1001,6 +1036,15 @@ function _qx_dict(ld, t::Int)
         d[String(LK.sym_text(LK._atom_value(ld, ld.gstack[f + 3 + 2i])))] = r
     end
     return d, ld.gstack[f + 1]
+end
+
+"Whether the list `l` ends in `[]` (a list left open by its writer ends in an unbound tail)."
+function _qx_closed(ld, l::Int)
+    h = LK.PL_new_term_ref(ld)
+    t = LK.PL_copy_term_ref(ld, l)
+    while LK.PL_get_list(ld, t, h, t)
+    end
+    return LK.PL_get_nil(ld, t)
 end
 
 "The `Name/Arity` of each element of the list `l`."
@@ -1036,6 +1080,7 @@ end
     @test String(LK.sym_text(LK.PL_get_atom(ld, d["module"]))) == "mm"
     @test String(LK.sym_text(LK.PL_get_atom(ld, d["class"]))) == "system"
     @test _qx_pis(ld, d["exports"]) == [("/", "foo", 2), ("/", "bar", 3)]
+    @test _qx_closed(ld, d["exports"])                                  # PL_unify_nil(extail): the export list ends in []
     @test LK.Sgetc(st.wicFd) == 0x55                                    # read up to and with the 'X'
     # a source ('F': name, hash, mtime, type, then the line) adds `file`; class and exports absent: an unbound class, `[]` exports
     src = vcat(_qx_bytes(w -> LK.qlfPutString("/s/m.pl", LK.STR_NOLEN, w)),
@@ -1052,6 +1097,7 @@ end
     @test String(LK.sym_text(LK.PL_get_atom(ld, d["file"]))) == "/s/m.pl"
     @test LK.PL_is_variable(ld, d["class"]) &&
         _qx_pis(ld, d["exports"]) == Tuple{String, String, Int}[]
+    @test _qx_closed(ld, d["exports"])                                  # no export: `[]`, not an unbound variable
     # includes before the module are skipped: 'L' entries, then 'Q'
     inc = vcat(_qx_bytes(w -> LK.qlfPutString("/s/f.pl", LK.STR_NOLEN, w)),
         _qx_bytes(w -> LK.qlfPutInt64(Int64(5), w)),
