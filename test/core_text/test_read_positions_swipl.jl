@@ -497,7 +497,8 @@ end
         _RP[_rps("user_input"), _rp_var(), _rp_opts([("unicode_atoms", Symbol("nfc"))])]
     )
     @test rc === :solved
-    @test ans[2] == _rps("a")
+    # compared through the encoding: `==` THROWS on AltTerm by design (test/core_lang/alt_term.jl:32)
+    @test _rp_enc(ans[2]) == _rp_enc(_rps("a"))
     rc, _ = _rp_call(
         db, "read_term_from_atom",
         _RP[_rps("a"), _rp_var(), _rp_opts([("quasi_quotations", nothing)])]
