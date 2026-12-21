@@ -1173,7 +1173,8 @@ function put_frame_port(
     elseif port == CUT_EXIT_PORT
         portfunc = :cut_exit
     else
-        return false                                            # assert(0): a no-op in a release build, then `return false`
+        @assert false "put_frame_port: the flags are no port"   # assert(0): live in the pin's released binary (cmake/BuildType.cmake: no build type defines NDEBUG)
+        return false
     end
 
     if portname !== nothing
