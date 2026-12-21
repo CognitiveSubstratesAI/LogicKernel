@@ -1607,7 +1607,7 @@ end
 function _ld_kernel(path::String, names::Vector{String})
     gd = LK.PL_global_data{_LD}()
     ld = LK.PL_local_data{_LD}(gd)
-    st, ball, _ = LK.load_file!(gd, ld, path)
+    st, ball = LK.load_file!(gd, ld, path)
     out = [st === :ok ? "ok" : "exc " * _ld_enc(ball::_LD)]
     for name in names
         proc = LK.isCurrentProcedure(sym_key(_lds(name)), 1, LK.MODULE_user(gd))
@@ -1666,7 +1666,7 @@ function _ld_refuses(goal::String)::Bool
     write(f, "t_refuse(_) :- $goal.\n")
     gd = LK.PL_global_data{_LD}()
     ld = LK.PL_local_data{_LD}(gd)
-    st, _, _ = LK.load_file!(gd, ld, f)
+    st, _ = LK.load_file!(gd, ld, f)
     st === :ok || return false
     proc = LK.isCurrentProcedure(sym_key(_lds("t_refuse")), 1, LK.MODULE_user(gd))
     proc === nothing && return false
