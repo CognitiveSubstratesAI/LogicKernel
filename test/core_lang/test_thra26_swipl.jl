@@ -92,6 +92,16 @@ function _formal(ld)::Union{Nothing, Vector{String}}
 end
 _noexc(ld) = LK.PL_exception(ld, 0) == 0
 
+# the culprit (the last argument of the formal part) of the pending exception, the exception cleared (nothing: none pending)
+function _culprit(ld)
+    ex = LK.PL_exception(ld, 0)
+    ex == 0 && return nothing
+    f = LK.child(lk_answer(ld, ex), 2)
+    c = LK.child(f, LK.nchildren(f))
+    LK.PL_clear_exception(ld)
+    return c
+end
+
 # a predicate of src/pl-thread.jl on arguments given as term references (copied) or terms: `(true or false, first reference)`
 const _CTX = LK.foreign_context{_P}(LK.FRG_FIRST_CALL, UInt(0), nothing)
 _put!(ld, dst::Int, x::Int) = LK.PL_put_term(ld, dst, x)
@@ -294,6 +304,14 @@ _def(gd, name::Symbol, arity::Int, m) =
     @test !LK.thread_wait_preds(gd, ld, m, _ref(ld, _l(_pi(:thra26_tl, 1))))
     @test _formal(ld) == ["permission_error", "thread_wait", "thread_local", "<other>"]
     @test isempty(chs) && (tl.flags & LK.P_WAITED_FOR) == 0
+    # the culprit is the entry that was refused (`head`), not the list of entries (`preds`), after an entry that was taken
+    @test !LK.thread_wait_preds(
+        gd, ld, m, _ref(ld, _l(_pi(:thra26_p, 1), _pi(:thra26_tl, 1), _pi(:thra26_q, 2)))
+    )
+    @test length(chs) == 1                                                       # `p/1` only: the loop ends at the error
+    culprit = _culprit(ld)
+    @test culprit !== nothing && lk_eq(culprit, _pi(:thra26_tl, 1))
+    empty!(chs)
     # the type errors
     for (bad, want) in (
         (_i(1), ["type_error", "predicate_indicator", "<other>"]),               # w14
