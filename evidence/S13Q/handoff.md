@@ -75,3 +75,35 @@ if a verdict ledger keys on the full id string, re-key it.
 ## Daemon
 
 This agent used none and started none; lanes.conf untouched; nothing pushed.
+
+## TL18-M4 (S13R) — row written (commit 777f3da64), nothing run on the kernel
+
+- Generator (read from the file, lines 60-195, 330-491): `_TLO_SWIPL` is not kept in another file. `_TLO_CASES` (goal text) is
+  written to a temp .pl as `t_<id>(R) :- catch((Goal), error(SsuE,_), R = raised(SsuE))`, `_TLO_DRIVER` prints `t_<id> <enc(t_<id>(R))>`
+  for every answer. The oracle lines are literal in the vector, compared by the third testset only when `swipl` is on PATH
+  (`_tlo_swipl_lines`). Count checks: `length(_TLO_SWIPL) == length(_TLO_CASES) + 1` (twice): both grew by one, still true.
+  A list of ids that must not be pending (second testset) got "tl36" (exact row, no disjunction).
+- The line was NOT left by analogy: I ran the file's own `_TLO_DRIVER` text on the case with the pin (`LC_ALL=C`,
+  ~/.local/swipl-pin1-18168e62/bin/swipl) and it printed exactly
+  `t_tl36 c[116,95,116,108,51,54]/1(c[91,124,93]/2(i1,nil))` (the planned line, byte for byte).
+- Port, unmutated code, read: shared def after `$set_predicate_attribute(.., transact, false)`: src/pl-proc.jl:1906ff (proc.definition,
+  flag map :transact -> P_TRANSACT at :1765). Instance: src/pl-thread.jl:7194 keeps P_TRANSACT (clears only P_THREAD_LOCAL|P_DIRTYREG).
+  assertz: src/pl-proc.jl:874 `getProcDefinition` = the instance, so :826 gives the clause the transaction generation. The shared definition
+  keeps its S_VIRGIN supervisor (the instance gets the codes: `setDefaultSupervisor(gd, DEF)` with DEF the instance, src/pl-wam.jl:7937-7946,
+  no S_THREAD_LOCAL supervisor in the kernel: src/pl-proc.jl:2015), so EVERY call of the predicate runs the S_VIRGIN arm (:7931-7934):
+  setFramePredicate(instance), then `setGenerationFrame(gd, ld, FR)` (src/pl-inline.jl:215-229) reads `pred.flags & P_TRANSACT` of the INSTANCE
+  and gives the transaction generation: the findall sees the clause, answer [1] = swipl's. No port difference found, no src edit.
+  The mutant drops that line: the frame keeps the generation set at departure from the shared definition (no P_TRANSACT: global), the
+  transaction's clause is invisible: [] (reading, not run). The test file is in the row's targets (TL, and the TARGETS union).
+- THR-T18.py: the id text of TL18-M4 says: equivalent only while the shared definition and its instance agree on P_TRANSACT, the two differ
+  only after `$set_predicate_attribute(P, transact, false)` once the instance exists, now covered by tl36, the mutant is killed (the row has no
+  `equivalent` field, none to drop); a comment line next to "Expected survivors" says so too. The id has no backticks or `$`.
+- CORRECTION to D-1585's wording "no shipped boot/ or library/ code writes that attribute": it does, as `'$notransact'/1`
+  (-> `$set_pattr` transact(false)) on thread_local predicates: boot/init.pl:1709 ($compilation_mode_store, $directive_mode_store),
+  :1873 ($load_input), :3076 ($autoload_nesting), library/operators.pl:88 (operator_stack), and dynamic-only ones elsewhere. Every one of
+  those thread_local sites runs in the directive group straight after the `:- thread_local` declaration, before any call or assert, so before
+  any thread's instance exists (an instance made later copies the shared flags without P_TRANSACT: they agree). The id text therefore says
+  "write it ($notransact) only straight after the thread_local declaration, before any instance exists". The dispatcher may want to correct the A-entry.
+- UNVERIFIED: the kernel run of tl36 on all three term types (daemon busy), Blue formatting (the new case line is long like its neighbours),
+  that `transaction/1` is loaded for this file's `load_file!` database (test_transaction_swipl.jl builds its database the same way), and that
+  mutate_drive.py accepts the longer id (the other ids are long too).
