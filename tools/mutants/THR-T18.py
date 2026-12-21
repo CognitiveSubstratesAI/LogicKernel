@@ -34,7 +34,7 @@ MUTANTS = [
 ''',
          new='''        getLocalProcDefinition(gd, ld, DEF)      # the calling thread's instance (THR-T18)
 '''),
-    dict(id="TL18-M3 S_VIRGIN: the frame's predicate is not set to the instance (DEF is; the frame keeps the shared definition: look first)",
+    dict(id="TL18-M3 S_VIRGIN: the frame's predicate is not set to the instance (DEF is; the frame keeps the shared definition; KILL test_query.jl, the clause GC row of a thread-local predicate: the frame scan marks the shared definition, not the instance, so the erased clause is reclaimed)",
          file=PW, targets=TL + NTH + OTHER,
          old='''        setFramePredicate(ld.frames[FR], DEF)
         setGenerationFrame(gd, ld, FR)
@@ -59,7 +59,8 @@ MUTANTS = [
     end
 
     if setDefaultSupervisor(gd, DEF)
-'''),
+''',
+         equivalent='src/pl-wam.jl:5118 (depart_or_retry_continue) already set the frame generation from the SHARED definition, and src/pl-wam.jl:6837 sets it again from the INSTANCE; both go through setGenerationFrame (src/pl-inline.jl:215-229), which reads only ld.transaction.generation, the P_TRANSACT bit of the frame predicate and the global generation. The instance copies the shared flags (src/pl-thread.jl:7191: shared flags minus P_THREAD_LOCAL and P_DIRTYREG, plus P_LOCALISED) and thread_local sets P_TRANSACT on the shared definition (src/pl-proc.jl:2002), so both reads see the same P_TRANSACT; the instance is made and looked up in between (localDefinition, src/pl-wam.jl:2763) without moving any generation, and the transaction record is the calling thread own. Outside a transaction both writes store global_generation (the same value unless another thread moved it inside the window, a still valid snapshot of the call time); inside one both store ld.transaction.generation. Due as a kill row if the P_TRANSACT bit of a shared thread-local definition can differ from its instance: after the instance exists, the shared definition gets its transact attribute cleared (`$set_predicate_attribute`, src/pl-proc.jl:1872 acts on proc.definition), then in a transaction the instance gets a clause and is called: the real call sees it, this mutant does not'),
 ]
 
 # ---- THREAD7 (audit D-0238 re-check): test files that run the mutated code and were not in the lists above. Each row below

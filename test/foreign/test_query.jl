@@ -425,6 +425,44 @@ end
     @test [lk_value(child(t, 2)) for (t, _) in vm_call(p[:d], _yf(:d, X))] == [1, 3]
 end
 
+@testset "clause GC keeps what a running call of a thread-local predicate reads (S_VIRGIN: the frame's predicate is the instance, TL18-M3)" begin
+    # `PL_open_query` resolves the procedure to the thread's instance itself (`getProcDefinedDefinition`),
+    # so the query goes through a clause body, `r(X) :- tl(X).`: its call reaches `S_VIRGIN` with the SHARED
+    # definition, which takes the thread's instance and sets the frame's predicate to it (pl-vmi.c:3343-3349).
+    db = IxDB{_Y}()
+    ld, gd = db.ld, db.gd
+    tl = ix_pred(_Y, :tl, 1; dynamic=true, db=db)
+    @test LK.setThreadLocalDefinition!(ld, tl.def, true)
+    inst = LK.getLocalProcDefinition(gd, ld, tl.def)
+    @test inst !== tl.def && (inst.flags & LK.P_THREAD_LOCAL) == 0
+    ti = IxPred{_Y}(db, tl.proc, inst, false)                   # the same procedure, the instance's clauses
+    foreach(x -> ix_assertz!(ti, _yf(:tl, _yg(x))), 1:3)
+    r = ix_pred(_Y, :r, 1; db=db)
+    cl = LK.compileClause(
+        gd, ld, _yf(:r, _yv(1)), _yf(:tl, _yv(1)), r.proc, LK.MODULE_user(gd)
+    )
+    LK.assertDefinition!(gd, r.def, cl, LK.CL_END)              # r(X) :- tl(X).
+    @test inst.impl_clauses.number_of_clauses == 3
+    @test tl.def.impl_clauses.first_clause === nothing          # the shared definition holds none
+    qid, a, fid = _yopen(r, _yv(1))
+    @test _ynext(r, qid) == 1 && lk_eq(_yval(r, a), _yg(1))
+    @test length(ix_retract!(ti, _yf(:tl, _yg(2)); after=_ -> false)) == 1
+    # as above: the generation is moved past tl(2)'s erasure first, so that only a frame can keep it
+    e = ix_pred(_Y, :e, 1; dynamic=true, db=db)
+    ix_assertz!(e, _yf(:e, _ys(:a)))
+    @test inst.impl_clauses.first_clause.next.clause.generation_erased <
+        LK.global_generation(gd)
+    ix_gc!(db)                                                  # the frame scan reads the frame's predicate
+    @test inst.impl_clauses.erased_clauses == 1                 # the instance's frame keeps tl(2): erased, not reclaimed
+    @test _ynext(r, qid) == 1 && lk_eq(_yval(r, a), _yg(2))     # the logical update view
+    @test _ynext(r, qid) == 2 && lk_eq(_yval(r, a), _yg(3))
+    LK.PL_close_query(ld, qid)
+    LK.PL_close_foreign_frame(ld, fid)
+    ix_gc!(db)                                                  # no frame runs it now
+    @test inst.impl_clauses.erased_clauses == 0                 # reclaimed
+    @test inst.impl_clauses.number_of_clauses == 2
+end
+
 @testset "the builder: write mode builds the compound; reset with the argument stack" begin
     db, p = _ydb()
     ld = db.ld
