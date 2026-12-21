@@ -87,12 +87,14 @@ function _bp_rows()
 end
 
 # (row, the answer text `_rcall` gives: `write_canonical` of the goal after the answer), swipl 10.1.20's values (see the header)
+# write_canonical/1 writes an operator term in functional form: swipl 10.1.20 answers `write_canonical(p([0-1]))` with `p([-(0,1)])` (queried 2026-12-21), and `_rcanonical` (rules_common.jl) does the same;
+# the header's `0-1` names the offsets, the rows below are the written text.
 const _BP_ROWS = [
-    ("p01", "p01([0-1,2-4,8-10,10-11])"),
-    ("p02", "p02([7-8,8-11,11-12,12-13])"),
-    ("p03", "p03([0-1,4-6,6-10,11-12,12-13])"),
+    ("p01", "p01([-(0,1),-(2,4),-(8,10),-(10,11)])"),
+    ("p02", "p02([-(7,8),-(8,11),-(11,12),-(12,13)])"),
+    ("p03", "p03([-(0,1),-(4,6),-(6,10),-(11,12),-(12,13)])"),
     ("p04", "p04([])"),
-    ("p05", "p05(0-1)"),
+    ("p05", "p05(-(0,1))"),
     ("p06", "p06(1)"),
     ("p07", "p07(no)"),
     ("p08", "p08(type_error(db_reference,notref))")
