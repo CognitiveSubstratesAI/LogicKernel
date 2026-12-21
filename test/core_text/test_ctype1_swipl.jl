@@ -19,7 +19,7 @@ const _P = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 _sym(name::Symbol) = LK.mk_sym(_P, name)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
 _atom_of(codes::AbstractVector{<:Integer}) = _sym(Symbol(String(Char.(codes))))
-_codes_of(t::_P) = Int[Int(c) for c in String(LK.sym_name(t))]
+_codes_of(t::_P) = Int[Int(c) for c in String(LK.sym_text(t))]
 
 # a database and an engine with an open foreign frame
 function _db()
