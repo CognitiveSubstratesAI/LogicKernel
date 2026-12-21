@@ -54,9 +54,11 @@ const _W_ERROR = _rf("error", _rs("foo"), _rv(1))
     fid = LK.PL_open_foreign_frame(ld)
     q1 = _w_open(db, _W_CAN)
     @test LK.PL_can_yield(ld)
+    fid2 = LK.PL_open_foreign_frame(ld)                          # a foreign predicate called by q1 holds a frame above its environment (PL_open_query: assert(fli_context > environment_frame))
     q2 = _w_open(db, LK.PL_Q_NORMAL)                             # a query without the flag inside one with it: the innermost counts
     @test !LK.PL_can_yield(ld)
     _w_close(db, q2)
+    LK.PL_discard_foreign_frame(ld, fid2)
     @test LK.PL_can_yield(ld)
     _w_close(db, q1)
     @test !LK.PL_can_yield(ld)                                   # closed: no query again
@@ -76,12 +78,14 @@ function _w_pue(
     db.gd.halt_cleaning = cleaning
     fid = LK.PL_open_foreign_frame(ld)
     qp = pflags === nothing ? 0 : _w_open(db, pflags)
+    fid2 = qp == 0 ? nothing : LK.PL_open_foreign_frame(ld)          # the parent's foreign predicate opens the inner query inside its own frame
     q = _w_open(db, flags)
     ex = _w_ref(ld, ball)
     n0 = length(ld.messages)
     rc = LK.print_unhandled_exception(ld, qid0 ? 0 : q, ex)
     added = length(ld.messages) - n0
     _w_close(db, q)
+    fid2 === nothing || LK.PL_discard_foreign_frame(ld, fid2)
     qp != 0 && _w_close(db, qp)
     LK.PL_discard_foreign_frame(ld, fid)
     return (rc, added)
