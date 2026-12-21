@@ -227,19 +227,21 @@ _zp_is(r, culprit, prefix) =
 _zp_is_full(r, culprit, text) =
     r !== nothing && r[1] == culprit && r[2] == text && r[3] == "ZIP1"
 
-# no zipper can be made: what reaches minizip is a named refusal, at the place upstream's first
-# minizip call stands
-@testset "ZIP1: zip_open_stream/3 and zipper_open_new_file_in_zip/4 are refused" begin
-    for row in ("kr0", "kr1", "kr2", "kr3", "kr4", "kr5", "kr6")
+# S13Y: zip_open_stream/3 on an output stream makes a zipper writer (zipOpen2_64 over the stream, pl-zip.c 585-630): the call succeeds and the
+# answer is a blob of type zipper, as the pin's (the comment at the rows kw0-kw2 in test_zip1_swipl.pl)
+@testset "ZIP1: zip_open_stream/3 on an output stream makes a zipper (kernel-only rows)" begin
+    names = _zp_names("kw")
+    @test names == ["kw0", "kw1", "kw2"]
+    kl, ld = kernel_run(_TL, _ZP_PL, names)
+    @test kl == ["ok", (_row(n, _a("yes")) for n in names)...]
+end
+
+# zipper_open_new_file_in_zip/4 is refused at entry (an input stream's zip_open_stream is no row: see the comment in the .pl file)
+@testset "ZIP1: zipper_open_new_file_in_zip/4 is refused" begin
+    for row in ("kr3", "kr4", "kr5", "kr6")
         kl, ld = kernel_run(_TL, _ZP_PL, [row])
         @test kl == ["ok", "$row notported"]
     end
-    # an output stream: the writer (zipOpen2_64, upstream's branch of SIO_OUTPUT); an input
-    # stream: the reader (unzOpen2_64)
-    for row in ("kr0", "kr2")
-        @test _zp_is(refusal_of(_TL, row), "zip_open_stream", "zipOpen2_64")
-    end
-    @test _zp_is(refusal_of(_TL, "kr1"), "zip_open_stream", "unzOpen2_64")
     # zipper_open_new_file_in_zip/4 refuses at entry: before the zipper, whatever the arguments
     entry = "a zip entry writer: options extra, comment, time; deflate (pl-zip.c:889)"
     for row in ("kr3", "kr4", "kr5", "kr6")
@@ -276,6 +278,18 @@ end
     t = LK.PL_new_term_ref(ld)
     LK.PL_put_atom(ld, t, mk_sym(_TL, :foo))
     @test LK.get_zipper(ld, t) === nothing
+    # S13Y: a zipper the 3-argument `unify_zipper` gave its blob is found by it (the payload is its number in `gd.zippers`)
+    z = LK.zipper{LK.PL_local_data{_TL}}("p", UInt64(0), 0)
+    t2 = LK.PL_new_term_ref(ld)
+    @test LK.unify_zipper(ld, t2, z)
+    @test z.serial == 1
+    @test gd.zippers == LK.AbstractZipper[z]
+    @test LK.get_zipper(ld, t2) === z
+    # a second zipper is the second slot
+    z2 = LK.zipper{LK.PL_local_data{_TL}}("q", UInt64(0), 0)
+    t3 = LK.PL_new_term_ref(ld)
+    @test LK.unify_zipper(ld, t3, z2)
+    @test z2.serial == 2 && LK.get_zipper(ld, t3) === z2 && LK.get_zipper(ld, t2) === z
     @test LK.rc_strerror(0) == "Unknown resource error"
     @test LK.rc_strerror(7) == "Unknown resource error"
     flags = (LK.RC_RDONLY, LK.RC_WRONLY, LK.RC_CREATE, LK.RC_TRUNC, LK.RC_RDWR)

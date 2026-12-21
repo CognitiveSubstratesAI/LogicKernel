@@ -4168,6 +4168,9 @@ end
 "The supertype of `message_queue{T}` (src/pl-thread.jl), here so that the database's structs can hold queues."
 abstract type AbstractMessageQueue end
 
+"The supertype of `zipper{LD}` (src/pl-zip.jl), here so that the database can hold the zippers a `<zipper>` blob names (ZIP1)."
+abstract type AbstractZipper end
+
 "The supertype of `thread_handle{T}` (src/pl-thread.jl), here so that the thread table can hold the handles (THR-A23)."
 abstract type AbstractThreadHandle end
 

@@ -108,13 +108,14 @@ t70(R) :- err(zipper_open_current(foo, _, [encoding(utf8)]), R).
 k0(R) :- err('$rc_handle'(_), R).
 k1(R) :- ( '$rc_handle'(_) -> R = yes ; R = no ).
 
-% kernel-only: no zipper can be made, so what reaches minizip is a named refusal (each row ends in NotPortedError, step ZIP1). The pin's
-% answer on the same goal is in each comment (a single-shot query of swipl 10.1.20).
-% zip_open_stream/3 on a stream: the pin makes a zipper writer on an output stream (`current_output(S), zip_open_stream(S, Z, [])`
-% succeeds, `blob(Z, zipper)`); an input stream is an upstream fault there (18168e62), so its answer is not pinned.
-kr0(R) :- current_output(S), zip_open_stream(S, _, []), R = x.
-kr1(R) :- current_input(S), zip_open_stream(S, _, []), R = x.
-kr2(R) :- current_output(S), zip_open_stream(S, _, [close_parent(false)]), R = x.
+% kernel-only (S13Y): zip_open_stream/3 on an OUTPUT stream makes a zipper writer: zipOpen2_64 over the stream writes nothing until the close, so the call
+% succeeds, as the pin's (pl-zip.c 585-630: `if ( (z->writer=zipOpen2_64(stream, false, NULL, &zstream_functions)) ) return unify_zipper(A2, z)`; a
+% single-shot query of swipl 10.1.20 on the same goal: `current_output(S), zip_open_stream(S, Z, []), blob(Z, zipper)` is true). The kernel's
+% answer is `yes` for each row; the rows are kernel-only for the .out holds the output-free rows tN. An input stream is not a row: it is an upstream
+% fault at the pin (18168e62), so its answer is not pinned.
+kw0(R) :- current_output(S), zip_open_stream(S, Z, []), ( blob(Z, zipper) -> R = yes ; R = no ).
+kw1(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(false)]), ( blob(Z, zipper) -> R = yes ; R = no ).
+kw2(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(true)]), ( blob(Z, zipper) -> R = yes ; R = no ).
 % zipper_open_new_file_in_zip/4 refuses before the zipper is read. The pin: type_error(zipper, foo), instantiation_error for an unbound
 % zipper, domain_error(zip_level, 0) for [level(0)], domain_error(zip_method, bar) for [method(bar)].
 kr3(R) :- zipper_open_new_file_in_zip(foo, n, _, []), R = x.

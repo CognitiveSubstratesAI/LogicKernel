@@ -9,9 +9,9 @@
 #
 # ZIP1 (pl-zip.c), lane F: the zip archives of the resource database and of library(zip), as far as the kernel
 # can follow them. Upstream drives minizip (`zipFile`, `unzFile`: a reader and a writer of the zip format over
-# zlib's deflate) through three kinds of input (a file, a memory region, a Prolog stream). The kernel has no
-# zip library and no deflate, so NO ZIPPER CAN BE MADE: the one maker, `unify_zipper` after a successful
-# `zip_open_stream/3`, `zip_open_archive` or `zip_open_archive_mem`, sits behind a named refusal (NotPortedError,
+# zlib's deflate) through three kinds of input (a file, a memory region, a Prolog stream). The kernel's minizip
+# files (src/minizip) hold the reader and the writer over zlib's deflate (src/zlib4pl.jl): `zip_open_stream/3` makes a zipper over
+# a Prolog stream (S13Y); `zip_open_archive` and `zip_open_archive_mem` (a file, a memory region) still sit behind a named refusal (NotPortedError,
 # step ZIP1). What the kernel does follow is everything that runs BEFORE the first minizip call:
 #   * `get_zipper`: a term is a zipper only if it is a blob of the `zipper` type. The type is registered by
 #     `initZip` at upstream's boot and no zipper blob is ever made here, so every term fails `get_zipper` with
@@ -43,9 +43,10 @@
 # the zipper, DIVERGES 1).
 #
 # DIVERGES (file-wide):
-#   1. NO ZIPPER BLOB: `zipper` holds `path` only and `get_zipper` can never return one (upstream: a pointer to
-#      `struct zipper`). The code after a successful `get_zipper` is the named refusal at the place where the
-#      first minizip call of that predicate stands.
+#   1. THE ZIPPER BLOB NAMES A SLOT: `zipper` is a Julia struct and the blob's payload is its number in `gd.zippers` (upstream: a pointer to
+#      `struct zipper`), so `get_zipper` finds a zipper by `zipper_of_word`. `zip_open_stream/3` makes zippers (a writer or a reader over a Prolog
+#      stream, S13Y); `zip_open_archive`, `zip_open_archive_mem` (a file, a memory region) still end in the named refusal where upstream's
+#      first minizip call stands, and so does the code after a successful `get_zipper` where it needs a part of minizip still without code.
 #   2. `zipper_open_new_file_in_zip/4` refuses at entry: its option table (extra, comment: `OPT_STRING`; time:
 #      `OPT_DOUBLE`) uses option types `PL_scan_options` (src/os/pl-option.jl) does not read, and the entry it
 #      opens is a deflate writer. A scan that dropped those options silently would be a stub.
@@ -84,7 +85,9 @@
 #      size\n")` is `print(stderr, ...)`. The buffers the entry functions get are the array and an index (src/os/pl-stream.jl), so a read goes
 #      through a scratch vector of the entry and a write passes `mem` itself when `from == 1`, a copy otherwise: minizip's functions take a
 #      vector from index 1. `errno = EPERM` of a read or write with no reader or writer has no twin (the filter answers -1 only).
-#   (notes 23, 26, 30-32 are the numbers of wip/zip1-r1, src/pl-zip.jl 1-60, S13 pick; 27 belongs to code not picked here.)
+#   33. `zip_open_stream/3`: the zipper is made with `zipper{PL_local_data{T}}` (the local data is the `ZStreamSource`'s, DIVERGES 4 of src/minizip/ioapi.jl),
+#      `malloc` failing has no twin, the error exit's `free(z)` is the garbage collector's.
+#   (notes 23, 26, 30-33 are the numbers of wip/zip1-r1, src/pl-zip.jl 1-60, S13 pick; 27 belongs to code not picked here.)
 
 # PORT: pl-zip.h RC_RDONLY
 "The flag of `zip_open_archive`: open for reading (pl-zip.h)."
@@ -147,7 +150,7 @@ end
 # `state`, `flags`, `owner`, `lock_count`, `mapped_file`, `lock`) belongs to minizip and the locks (see the file header, 1). Nothing
 # makes a value but the tests.
 "A zipper (pl-zip.h `struct zipper`): the zip archive a `<zipper>(Address)` blob names; here its path, blob atom word and registry number."
-mutable struct zipper{LD}
+mutable struct zipper{LD} <: AbstractZipper
     path::Union{Nothing, String}
     symbol::UInt64                              # <zipper>(address) blob; 0: none yet
     serial::Int                                 # the number in a registry of zippers; 0: none yet
@@ -403,11 +406,29 @@ function zclone_mem(opaque::Nothing, mem::mem_stream)::mem_stream
     return mem_stream(mem.data, mem.start, mem.stop, mem.here)
 end
 
+# ORIGINAL: upstream's `PL_blob_data(symbol, NULL, &type)` of a zipper blob with its type test, as `trie_of_word`: the payload is the zipper's number in
+# `gd.zippers` (`unify_zipper` below puts a zipper there when it gives it its first number), 0 or a number past the table (a blob made by the 5-argument
+# `unify_zipper` over a registry of the caller's) names none.
+"The zipper the blob atom word `w` names, or `nothing` when `w` is no zipper blob or its number is in no `gd.zippers` slot."
+function zipper_of_word(gd::PL_global_data{T}, w::word)::Union{Nothing, zipper} where {T}
+    at = atomValue(gd.atoms, w)
+    at.type === zipper_blob || return nothing
+    serial = reinterpret(Int64, at.name[1:8])[1]
+    (1 <= serial <= length(gd.zippers)) || return nothing
+    return gd.zippers[Int(serial)]::zipper
+end
+
 # PORT: pl-zip.c get_zipper
-# DIVERGES: returns the zipper or `nothing` with the error raised, where upstream writes `*zipper` and returns
-# a Boolean; no term is a zipper (see the file header), so the answer is always `nothing`.
+# DIVERGES: returns the zipper or `nothing` with the error raised, where upstream writes `*zipper` and returns a Boolean; the zipper is found by the
+# number in the blob's payload (`zipper_of_word`: `gd.zippers`), where upstream's payload is its address. A term that is no zipper blob, or a zipper
+# blob no `gd.zippers` slot holds, raises `type_error(zipper, T)` (upstream: `PL_get_blob` fails or `type != &zipper_blob`).
 "The zipper the term `t` names, or `nothing` with `type_error(zipper, T)` raised (pl-zip.c)."
 function get_zipper(ld::PL_local_data{T}, t::term_t)::Union{Nothing, zipper} where {T}
+    a = PL_get_atom(ld, t)                      # PL_get_blob(t, &p, &len, &type)
+    if a !== nothing && is_blob(a)
+        z = zipper_of_word(_query_gd(ld), blob_handle(a))
+        z === nothing || return z               # type == &zipper_blob: *zipper = p; return true
+    end
     PL_type_error(ld, "zipper", t)
     return nothing
 end
@@ -420,7 +441,8 @@ end
 function unify_zipper(ld::PL_local_data{T}, t::term_t, z::zipper)::Bool where {T}
     gd = _query_gd(ld)
     if z.symbol == 0 && z.serial == 0
-        gd.zip_serial += 1
+        push!(gd.zippers, z)                    # the payload names the zipper by its place here (`zipper_of_word`)
+        gd.zip_serial = length(gd.zippers)
         z.serial = gd.zip_serial
     end
     return unify_zipper(gd, ld, t, z, zipper[])
@@ -569,35 +591,45 @@ end
 const zip_open_stream_options = (PL_option_t(:close_parent, OPT_BOOL),)
 
 # PORT: pl-zip.c zip_open_stream as pl_zip_open_stream3_va
-# (PRED_IMPL("zip_open_stream", 3, zip_open_stream, 0))
-# DIVERGES: refused by name at the first minizip call, after the option list and the stream are read, as
-# upstream's order; `close_parent` is only read by the code behind the refusal.
-"`zip_open_stream(+Stream, -Zipper, +Options)`: a zipper on a Prolog stream (pl-zip.c)."
+# (PRED_IMPL("zip_open_stream", 3, zip_open_stream, 0), pl-zip.c 585-630 at the pin)
+# DIVERGES: 1b, 4, 33: the zipper is made with the stream as its input, the `close_parent` option as `ZIP_CLOSE_STREAM_ON_CLOSE` and the path `<stream>`;
+# `malloc` failing (`PL_resource_error("memory")`) cannot happen; the error exit releases the stream and makes the warning `zip_open/4 failed`
+# (upstream's `free(z)` is the garbage collector's).
+"`zip_open_stream(+Stream, -Zipper, +Options)`: a zipper on a Prolog stream, a writer on an output stream, a reader on an input stream (pl-zip.c)."
 function pl_zip_open_stream3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1 = PL__t0
+    A2 = PL__t0 + 1
     A3 = PL__t0 + 2
+    LD = PL_local_data{T}
     vals = PL_scan_options(ld, A3, 0, "zip_options", zip_open_stream_options)
     vals === nothing && return FFALSE
-    s = term_stream_handle(ld, A1, SH_ERRORS)
-    s === nothing && return FFALSE
-    if (s.flags & SIO_OUTPUT) != 0
-        throw(
-            NotPortedError{T}(
-                mk_sym(T, :zip_open_stream),
-                "zipOpen2_64: a zip writer needs minizip and deflate (pl-zip.c:620)",
-                "ZIP1"
-            )
-        )
+    close_parent = vals[1] isa Bool ? (vals[1]::Bool) : false
+    stream = term_stream_handle(ld, A1, SH_ERRORS)
+    stream === nothing && return FFALSE
+    z = zipper{LD}("<stream>", UInt64(0), 0)
+    if close_parent
+        z.flags |= ZIP_CLOSE_STREAM_ON_CLOSE        # set(z, ZIP_CLOSE_STREAM_ON_CLOSE)
     end
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :zip_open_stream),
-            "unzOpen2_64: a zip reader needs minizip and inflate (pl-zip.c:628)",
-            "ZIP1"
-        )
-    )
+    z.input_type = ZIP_STREAM
+    z.input = stream
+    if (stream.flags & SIO_OUTPUT) != 0
+        w = zipOpen2_64(stream, Cint(0), nothing, ZStreamSource(ld))
+        if w !== nothing
+            z.writer = w
+            return unify_zipper(ld, A2, z) ? FTRUE : FFALSE
+        end
+    else
+        r = unzOpen2_64(stream, ZStreamSource(ld))
+        if r !== nothing
+            z.reader = r
+            return unify_zipper(ld, A2, z) ? FTRUE : FFALSE
+        end
+    end
+    PL_release_stream(ld, stream)                   # error: if ( stream ) PL_release_stream(stream);
+    PL_warningX(_query_gd(ld), ld, "zip_open/4 failed")
+    return FFALSE
 end
 
 # PORT: pl-zip.c zip_clone as pl_zip_clone2_va
