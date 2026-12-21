@@ -3925,10 +3925,10 @@ function put_vm_call(
         ld.gstack[gt + 2] = consInt(add)
         ld.gstack[gt + 3] = _vm_functor(ld, :is, 2)
         unify_gl(ld, gt + 4, A, has_firstvar)
-        ld.gstack[gt + 5] = cons(gt)
+        ld.gstack[gt + 5] = consPtr(gt, TAG_COMPOUND | STG_GLOBAL)         # gt[5] = consCompound(&gt[0])
         ld.gstack[gt + 6] = call1
-        ld.gstack[gt + 7] = cons(gt + 3)
-        ld.slots[t + 1] = cons(gt + 6)
+        ld.gstack[gt + 7] = consPtr(gt + 3, TAG_COMPOUND | STG_GLOBAL)     # gt[7] = consCompound(&gt[3])
+        ld.slots[t + 1] = consPtr(gt + 6, TAG_COMPOUND | STG_GLOBAL)       # *valTermRef(t) = consCompound(&gt[6])
         return (true, 0)
     elseif op == I_CUT
         return (PL_put_atom(ld, t, mk_sym(T, Symbol("!"))), 0)     # ATOM_cut
