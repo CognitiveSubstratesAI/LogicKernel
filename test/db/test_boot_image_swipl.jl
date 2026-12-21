@@ -304,7 +304,7 @@ const _BI_KERNEL_COLUMNS = String[
 # S03-REB (2026-12-16): on the stacked tree (S02 + S04 + S03) the pin is DERIVED 100 (S02-REB) - 1 ($xr_member/2) - 2 (open_null_stream/1, flush_output/0) = 97; no run; the gate's first warm run of this file decides (D-0083).
 # S13-R8 (2026-12-20): the stack (S03) rebased onto S02+S04 as on main (S02-ENG included): 93 (S02-ENG) - 1 ($xr_member/2) - 2 (open_null_stream/1, flush_output/0) = 90,
 # DERIVED on the rebase (no run); the gate's first warm run of this file decides (D-0083: a count of a registration table).
-const _BI_KERNEL_MISSING_FOREIGN = 90    # derived 148 - 2 - 13 - 1 - 3 - 29 - 7 - 1 - 2; see the lines above
+const _BI_KERNEL_MISSING_FOREIGN = 49    # CI MEASURED 52 on gate/s13k 544f83a42 (the 90 below was a stale derivation); 52 - 3 for trace/0, notrace/0, tracing/0 registered (pl-ext.c:140-142); DERIVED, the per-file run decides
 const _BI_KERNEL_MODULES_LACKING = String[] # every boot module the oracle has, the kernel has
 # T3, `(row, kernel, swipl)`: load.pl's clause count only (22 vs 23): swipl's 23 count the `'$load_context_module'/3` fact of
 # threads.pl, which load.pl:78-80 does not consult in the single-thread configuration (FLAG F6); the T3 config rows leave
