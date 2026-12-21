@@ -5,7 +5,7 @@
 # source before `tools/warm.sh fmt`: RE-FIT any that fmt rewraps.
 # TARGETS (D-0238): every test file that calls a thread-local predicate from Prolog (the mutated arm is reached only for a definition with P_THREAD_LOCAL):
 # the step's own rows (test_thread_local_off_swipl.jl tl01 tl05 tl08 tl09 tl10 tl12 tl21), the nth_clause file (t01 t04 t05 t08 t11 t12 t14 t16), the PR1
-# redefinition rows (t_rd6), THR-T14's and THR-T16's files, the load file and the boot image test (the boot text declares thread-local predicates).
+# redefinition rows (t_rd6), THR-T14's file (THR-T16's test file is not in this lineage), the load file and the boot image test (the boot text declares thread-local predicates).
 # KILLING TESTS of TL18-M1 (the branch removed: the call reads the shared definition, which has no clauses): tl01 (the answer is [1,2], the mutant's `[]`),
 # tl05 tl08 tl09 tl12 tl21 of test_thread_local_off_swipl.jl; t01 t04 t05 t08 t11 t12 t14 t16 of test_nth_clause_swipl.jl; t_rd6 of test_pr1_swipl.jl.
 # Expected survivors, look first: TL18-M3 (`setGenerationFrame` dropped: the frame's generation was already set at depart_or_retry_continue from the global
@@ -16,7 +16,6 @@ NTH = ["test/db/test_nth_clause_swipl.jl"]
 OTHER = [
     "test/core_lang/test_pr1_swipl.jl",
     "test/core_lang/test_thr_t14_class_a_swipl.jl",
-    "test/core_lang/test_thr_t16_class_a_swipl.jl",
     "test/files/test_load_swipl.jl",
     "test/db/test_boot_image_swipl.jl",
 ]
