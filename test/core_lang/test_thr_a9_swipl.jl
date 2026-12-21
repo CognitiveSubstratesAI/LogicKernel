@@ -374,41 +374,53 @@ end
     # the walk: frF -> fr2 -> fr1, the PC of each step is the frame's program pointer
     ld.frames[h.frF].programPointer = LK.Code(cl, 4)
     ld.frames[h.fr2].programPointer = LK.Code(cl, 2)
-    @test LK.PL_step_context(ld, c)
-    @test c.fr == h.fr2 && c.pc == LK.Code(cl, 4)
-    @test LK.PL_step_context(ld, c)
-    @test c.fr == h.fr1 && c.pc == LK.Code(cl, 2)
+    # `frameAtLevel` below loops over `PL_step_context` until it answers false: a step that does not move (or never ends) would
+    # make it wait for ever, so the walk's own answers are kept in `walk_ok` and the `frameAtLevel` rows run only when they hold
+    r1 = LK.PL_step_context(ld, c)
+    @test r1
+    s1 = c.fr == h.fr2 && c.pc == LK.Code(cl, 4)
+    @test s1
+    r2 = LK.PL_step_context(ld, c)
+    @test r2
+    s2 = c.fr == h.fr1 && c.pc == LK.Code(cl, 2)
+    @test s2
     # a frame past lTop is no frame on the stack: the walk ends where it is
     c2 = mk()
     c2.fr = h.fr2
     top = ld.lTop
     ld.lTop = ld.frames[h.fr2].base
-    @test !LK.PL_step_context(ld, c2)
+    r3 = LK.PL_step_context(ld, c2)
+    @test !r3
     @test c2.fr == h.fr2
     ld.lTop = top
     # a frame past the live ones is no frame
     c4 = mk()
     c4.fr = ld.nframes + 1
-    @test !LK.PL_step_context(ld, c4)
+    r4 = LK.PL_step_context(ld, c4)
+    @test !r4
     # no frame: nothing to step, false
     c3 = mk()
-    @test !LK.PL_step_context(ld, c3)
-    # frameAtLevel: level 0 is the frame given; a level on the walk its frame; no such level 0
-    @test LK.frameAtLevel(ld, h.fr1, 0, false) == h.fr1
-    @test LK.frameAtLevel(ld, 0, 0, false) == 0
-    @test LK.frameAtLevel(ld, h.fr1, 3, false) == h.frF
-    @test LK.frameAtLevel(ld, h.fr1, 2, false) == h.fr2
-    @test LK.frameAtLevel(ld, h.fr2, 1, false) == h.fr1
-    # a walk that ends at fr1 (a query's top frame) must not reach `queryOfFrame` (no query here): fr1 is made the last frame on the
-    # stack by lowering `lTop` to its base, so `PL_step_context` stops there
-    ld.environment_frame = h.fr1
-    top = ld.lTop
-    ld.lTop = ld.frames[h.fr1].base
-    @test LK.frameAtLevel(ld, h.fr1, 5, false) == 0
-    @test LK.frameAtLevel(ld, h.fr1, 1, false) == h.fr1
-    ld.lTop = top
-    ld.environment_frame = h.fr2
-    @test LK.frameAtLevel(ld, h.frF, 2, false) == h.fr2
-    ld.environment_frame = 0
-    @test LK.frameAtLevel(ld, h.fr1, 1, false) == 0
+    r5 = LK.PL_step_context(ld, c3)
+    @test !r5
+    walk_ok = r1 && s1 && r2 && s2 && !r3 && !r4 && !r5
+    if walk_ok
+        # frameAtLevel: level 0 is the frame given; a level on the walk its frame; no such level 0
+        @test LK.frameAtLevel(ld, h.fr1, 0, false) == h.fr1
+        @test LK.frameAtLevel(ld, 0, 0, false) == 0
+        @test LK.frameAtLevel(ld, h.fr1, 3, false) == h.frF
+        @test LK.frameAtLevel(ld, h.fr1, 2, false) == h.fr2
+        @test LK.frameAtLevel(ld, h.fr2, 1, false) == h.fr1
+        # a walk that ends at fr1 (a query's top frame) must not reach `queryOfFrame` (no query here): fr1 is made the last frame on the
+        # stack by lowering `lTop` to its base, so `PL_step_context` stops there
+        ld.environment_frame = h.fr1
+        top = ld.lTop
+        ld.lTop = ld.frames[h.fr1].base
+        @test LK.frameAtLevel(ld, h.fr1, 5, false) == 0
+        @test LK.frameAtLevel(ld, h.fr1, 1, false) == h.fr1
+        ld.lTop = top
+        ld.environment_frame = h.fr2
+        @test LK.frameAtLevel(ld, h.frF, 2, false) == h.fr2
+        ld.environment_frame = 0
+        @test LK.frameAtLevel(ld, h.fr1, 1, false) == 0
+    end
 end
