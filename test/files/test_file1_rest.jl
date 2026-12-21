@@ -23,6 +23,8 @@ end
 function _enc(t)::String
     k = kind(t)
     if k === SYM
+        # a blob (a stream) has no text: encode it by its type name, `sym_text` raises on it
+        is_blob(t) && return "b" * _codes(String(blob_type(t)))
         return is_nil(t) ? "nil" : "a" * _codes(sym_text(t))
     elseif k === GND
         v = lk_value(t)

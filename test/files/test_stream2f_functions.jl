@@ -212,7 +212,8 @@ end
     @test _s2f("%-10As|", "ab") == (3, "ab|")
     # text before and after, and the arguments around it are taken in order
     @test _s2f("<%As>", "a b") == (7, "<'a b'>")
-    @test _s2f("%d%As%d", 1, "a b", 2) == (8, "1'a b'2")
+    # 1 + 5 (`'a b'`, what writeAtomText returns, pl-stream.c:2640 `printed += n`) + 1 = 7 characters
+    @test _s2f("%d%As%d", 1, "a b", 2) == (7, "1'a b'2")
     # writeAtomText itself: `len == -1` is "up to the first 0 byte"; a `len` is the number of elements
     s = _s2f_buf()
     @test LK.writeAtomText(s, UInt8[0x61, 0x62, 0x00, 0x63], -1, LK.ENC_UTF8) == 2
