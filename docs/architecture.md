@@ -2810,10 +2810,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 410 | 0 | 12 | 3 | 1 |
-| refusal sites | 0 | 80 | 0 | 0 | 22 |
+| refusal sites | 0 | 78 | 0 | 0 | 22 |
 | Prolog flags | 69 | 8 | 18 | 0 | 26 |
 | VM instructions | 231 | 0 | 2 | 0 | 0 |
-| **total** | 710 | 88 | 32 | 3 | 49 |
+| **total** | 710 | 86 | 32 | 3 | 49 |
 
 #### The boot and library files
 
@@ -2856,7 +2856,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
-| ZIP1 | 13 | 0 | 13 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal zipClose and unzClose of a zipper (pl-zi…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal unzOpen2_64: a zip reader needs minizip …`, `refusal zipOpen2_64: a zip writer needs minizip …`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, … +5 |
+| ZIP1 | 11 | 0 | 11 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal zipClose and unzClose of a zipper (pl-zi…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, `refusal unzGoToFirstFile, unzGoToNextFile, unzLo…`, `refusal unzOpenCurrentFile: an entry reader need…`, … +3 |
 | ENC1 | 12 | 0 | 12 | `refusal string("open/4 with the stream encoding …`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, `refusal PL_mb_text of $(text.encoding)`, `refusal PL_mb_text to a target other than REP_UT…`, `refusal the code points of a text in $(text.enco…`, … +4 |
 | REFUSED | 8 | 0 | 8 | `refusal the size and base of the C stack ('getrl…`, `refusal the fatal-signal handler of os/pl-cstack…`, `refusal a coverage call site at pc offset $offse…`, `refusal PL_register_atom (pl-atom.c:1591)`, `refusal PL_unregister_atom (pl-atom.c:1751)`, `refusal _PL_debug_register_atom (pl-atom.c:1071)`, `refusal _PL_debug_unregister_atom (pl-atom.c:109…`, `refusal set_module(program_space(N)): the module…` |
 | TH1 | 8 | 5 | 3 | `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `thread_property/2`, `S_THREAD_LOCAL`, `refusal assert_term: PL_CREATE_THREAD_LOCAL`, `refusal a foreign handler function of the signal`, `refusal the VM instruction I_YIELD in an engine …` |
@@ -2887,7 +2887,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [12, 0, 18, 2]
-    line [0, 80, 8, 0]
+    line [0, 78, 8, 0]
 ```
 
 <!-- END GENERATED R2 status -->
@@ -7628,30 +7628,32 @@ evidence/F6/gen_p2b.py). Mutants: tools/mutants/P2B.py (29). The generated R2 ta
 ## ZIP1 — pl-zip.c: the zip predicates as the pin answers a non-zipper, named refusals at the first minizip call (R2; lane F relay ZIP1b, edit-only, UNTESTED: nothing was compiled)
 
 pl-zip.c @ 18168e62 (1495 lines) drives minizip (a zip reader and writer over zlib's deflate) behind ten predicates. The kernel has no
-zip library and no deflate, so no zipper can be made. src/pl-zip.jl keeps what runs BEFORE the first minizip call and refuses by name there.
+zip library and no deflate on the day ZIP1 was written, so no zipper could be made; since S13Y minizip's writer and reader are ported (src/minizip/) and
+`zip_open_stream/3` makes a zipper. src/pl-zip.jl keeps what runs BEFORE the first minizip call and refuses by name there.
 
 - **The ten predicates** (`PL_predicates_from_zip`, registered beside the profiler table in src/pl-ext.jl): `zip_open_stream/3`, `zip_clone/2`,
   `zip_close_/2`, `zip_lock/1`, `zip_unlock/1`, `zipper_open_new_file_in_zip/4`, `zipper_goto/2`, `zipper_open_current/3`, `zip_file_info_/3`,
   `'$rc_handle'/1`. Six carry an owner row of the boot scan (docs/r2_owners.tsv); the other four are not called by a boot file.
-- **`get_zipper`**: a term is a zipper only as a blob of the `zipper` type; none is made, so every term raises `type_error(zipper, T)` (the
-  instantiation error for an unbound one). `zip_clone`, `zip_close_`, `zip_lock`, `zip_unlock`, `zipper_goto` and `zip_file_info_` therefore
-  give the pin's answer for a non-zipper argument (differential rows); the code after the call is the named refusal.
+- **`get_zipper`**: a term is a zipper only as a blob of the `zipper` type whose payload is a number in `gd.zippers` (S13Y: `zipper_of_word`; the 3-argument
+  `unify_zipper` puts a new zipper there); any other term raises `type_error(zipper, T)` (the instantiation error for an unbound one). `zip_clone`,
+  `zip_close_`, `zip_lock`, `zip_unlock`, `zipper_goto` and `zip_file_info_` give the pin's answer for a non-zipper argument (differential rows `t*`); for a
+  real zipper (rows `kz*`, S13AA) the code after the call is the named refusal.
 - **Options before the archive**: `zip_open_stream/3` reads `close_parent(Bool)` and the stream (`term_stream_handle`, `SH_ERRORS`), then
-  refuses at `zipOpen2_64` (an output stream) or `unzOpen2_64`; `zipper_open_current/3` reads type, encoding, bom, release, reposition,
+  opens `zipOpen2_64` (an output stream) or `unzOpen2_64` over `ZStreamSource` and answers the zipper (S13Y; rows `kw*`); `zipper_open_current/3` reads type, encoding, bom, release, reposition,
   checks encoding and type, reads the zipper, then refuses at `unzOpenCurrentFile`.
 - **DIVERGES** (the header of src/pl-zip.jl): (1) `struct zipper end` is constructed by nothing; (2) `zipper_open_new_file_in_zip/4` refuses at entry,
   its options `extra`, `comment` (`OPT_STRING`) and `time` (`OPT_DOUBLE`) are types `PL_scan_options` does not read; (3) `'$rc_handle'/1` fails, the
   kernel opens no resource database (`GD->resources.DB` has no twin); the pin's swipl answers a zipper blob (its boot zip), so the row is
   kernel-only; (4) the stream is read without `PL_get_stream`'s lock.
-- **Named refusals** (13 sites, rows `refusal:src/pl-zip.jl::...` of docs/r2_owners.tsv, owner ZIP1): the ten predicates above except
-  `'$rc_handle'/1` (`zip_open_stream/3` has two), `zip_open_archive`, `zip_open_archive_mem`, `SopenZIP`.
+- **Named refusals** (11 sites since S13Y, rows `refusal:src/pl-zip.jl::...` of docs/r2_owners.tsv, owner ZIP1): the ten predicates above except
+  `'$rc_handle'/1` and `zip_open_stream/3`, `zip_open_archive`, `zip_open_archive_mem`, `SopenZIP`.
 - **Ported**: `rc_strerror`, `zip_open_stream_options`, `zipopen3_options`, the RC_* flags of pl-zip.h. **Left out** as unreachable without a
   zipper (pl-zip.c line ranges): the lock and state machine `zown` ... `zrelease` (102-224), the minizip file functions (235-449), the blob hooks
   (452-555), `unify_zipper`, the entry streams (732-840), `zset_time`/`zget_time` (842-875), the mapping `map_file`/`unmap_file` (1207-1322),
   `zip_close_archive`, `zipper_file`, `initZip`.
 
 Tests: test/core_lang/test_zip1_swipl.jl (differential rows `t*` against the pin's swipl, two byte-identical runs; kernel-only rows `k*`;
-refusal rows `kr*`). Mutants: tools/mutants/ZIP1.py. The generated R2 table above regenerates at the gate.
+refusal rows `kr*` and `kz*`; zipper-making rows `kw*`). Mutants: tools/mutants/ZIP1.py (256 rows), tools/mutants/ZIP1D.py (the registry). The generated R2 table above regenerates at the gate.
 
 ## RD1 — pl-read.c's stream readers: `read_term/2,3`, `read/1,2`, `$raw_read/1,2`, `$is_named_var/1` (R2)
 

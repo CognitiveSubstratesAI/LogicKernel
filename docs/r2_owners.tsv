@@ -67,8 +67,6 @@ refusal:src/pl-wam.jl::PL_next_solution_guarded::the VM instruction $(codeTable(
 refusal:src/pl-write.jl::writePrimitive::writing a grounded value SWI has no type for	WR2	writePrimitive of a grounded value SWI has no type for; a representation guard of the kernel, permanent until the blob writer takes it
 refusal:src/pl-setup.jl::pl_on_signal4_va::a foreign handler function of the signal	TH1	a handler function pointer of C: the kernel's handler tokens are re-installed, any other pointer is refused by name
 # ZIP1 (src/pl-zip.jl): the named refusals at the first minizip call; the 6 pred: rows of ZIP1 are registered now
-refusal:src/pl-zip.jl::pl_zip_open_stream3_va::zipOpen2_64: a zip writer needs minizip and deflate (pl-zip.	ZIP1	the named refusal of pl_zip_open_stream3_va (pl-zip.c, minizip); no zip reader or writer in the kernel (docs/architecture.md ZIP1)
-refusal:src/pl-zip.jl::pl_zip_open_stream3_va::unzOpen2_64: a zip reader needs minizip and inflate (pl-zip.	ZIP1	the named refusal of pl_zip_open_stream3_va (pl-zip.c, minizip); no zip reader or writer in the kernel (docs/architecture.md ZIP1)
 refusal:src/pl-zip.jl::pl_zip_clone2_va::unzClone of a zipper's reader (pl-zip.c:667)	ZIP1	the named refusal of pl_zip_clone2_va (pl-zip.c, minizip); no zip reader or writer in the kernel (docs/architecture.md ZIP1)
 refusal:src/pl-zip.jl::pl_zip_close2_va::zipClose and unzClose of a zipper (pl-zip.c:479)	ZIP1	the named refusal of pl_zip_close2_va (pl-zip.c, minizip); no zip reader or writer in the kernel (docs/architecture.md ZIP1)
 refusal:src/pl-zip.jl::pl_zip_lock1_va::zlock: the lock of a zipper (pl-zip.c:127)	ZIP1	the named refusal of pl_zip_lock1_va (pl-zip.c, minizip); no zip reader or writer in the kernel (docs/architecture.md ZIP1)
