@@ -1064,7 +1064,8 @@ const _LD_CASES = [
     ("d384", raw"rua(accept, [102,40,102,0xE9,41,46], T), R = T"),
     ("d385", raw"cerr(rua(error, [102,40,102,101,0x301,41,46], T), R0), R = R0"),
     ("d386", raw"cerr(rua(error, [102,40,102,0xE9,41,46], T), R0), R = R0-T"),
-    ("d387", raw"cerr(rua(error, [102,40,0x1E0D,0x307,41,46], _), R0), R = R0"),
+    # d387 (error mode, U+1E0D U+0307: a combining mark that NFC keeps) is the kernel-only row n12 below: the pin answers
+    # raised(syntax_error(non_nfc_atom)) because its normalize_hook is NULL (no library(unicode)), see the n11 comment.
     ("d388", raw"cerr(rua(error, [102,40,0x4E2D,41,46], T), R0), R = R0-T"),
     ("d389", raw"cerr(rua(error, [102,40,102,101,41,46], T), R0), R = R0-T"),
     ("d390", raw"cerr(rua(error, [102,40,0x3A9,0x301,41,46], T), R0), R = R0-T"),
@@ -1547,7 +1548,6 @@ const _LD_PINNED = [
     "t_d384 c[116,95,100,51,56,52]/1(c[102]/1(a[102,233]))",
     "t_d385 c[116,95,100,51,56,53]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[110,111,110,95,110,102,99,95,97,116,111,109])))",
     "t_d386 c[116,95,100,51,56,54]/1(c[45]/2(a[111,107],c[102]/1(a[102,233])))",
-    "t_d387 c[116,95,100,51,56,55]/1(c[114,97,105,115,101,100]/1(c[115,121,110,116,97,120,95,101,114,114,111,114]/1(a[110,111,110,95,110,102,99,95,97,116,111,109])))",
     "t_d388 c[116,95,100,51,56,56]/1(c[45]/2(a[111,107],c[102]/1(a[20013])))",
     "t_d389 c[116,95,100,51,56,57]/1(c[45]/2(a[111,107],c[102]/1(a[102,101])))",
     "t_d390 c[116,95,100,51,57,48]/1(c[45]/2(a[111,107],c[102]/1(V0)))",
@@ -1654,7 +1654,7 @@ end
         @test k == p
     end
     # not vacuous: the pins hold raised errors, `failed` rows, and answers, so the comparison can pass and can fail
-    @test count(l -> occursin("c[114,97,105,115,101,100]", l), _LD_PINNED) == 130     # raised(…)
+    @test count(l -> occursin("c[114,97,105,115,101,100]", l), _LD_PINNED) == 129     # raised(…)
     @test count(l -> endswith(l, "/1(a[102,97,105,108,101,100])"), _LD_PINNED) == 13   # failed
     @test count(l -> endswith(l, "/1(a[111,107])"), _LD_PINNED) == 15                 # ok
 end
@@ -1782,7 +1782,12 @@ const _LD_NFC_CASES = Tuple{String, String}[
         "wenc(utf8, $(_LD_NFC_DE)), $(_LD_NFC_OPEN), read_term(S, T, [unicode_atoms(nfc)]), read(S, E), close(S), R = T-E"
     ),
     # error mode on a combining mark that NFC keeps (KA + VOWEL SIGN U): the kernel's exact test says in NFC; the pin (no hook) says non_nfc_atom
-    ("n11", "rua(error, [102,40,102,0x915,0x941,41,46], T), R = T")
+    ("n11", "rua(error, [102,40,102,0x915,0x941,41,46], T), R = T"),
+    # row d387 of the pinned list: the pin (swipl 18168e62) answers raised(syntax_error(non_nfc_atom)): its `GD->atoms.normalize_hook` is
+    # NULL, so atom_text_not_in_nfc (pl-read.c:931-969) takes the conservative last branch (pl-read.c:964-968, a combining mark means
+    # "not NFC"). The kernel's hook always exists (DIVERGES at `_normalize_hook`), so the exact test (pl-read.c:947-960) finds U+1E0D U+0307
+    # already in NFC. A swipl built with library(unicode) answers as the kernel does.
+    ("n12", "rua(error, [102,40,0x1E0D,0x307,41,46], T), R = T")
 ]
 const _LD_NFC_EXPECT = Dict(
     "n01" => "c[102]/1(a[102,233])",
@@ -1795,7 +1800,8 @@ const _LD_NFC_EXPECT = Dict(
     "n08" => "c[102]/1(a[102,233])",
     "n09" => "c[102]/1(a[102,101,769])",
     "n10" => "c[45]/2(c[102]/1(a[102,233]),a[101,110,100,95,111,102,95,102,105,108,101])",
-    "n11" => "c[102]/1(a[102,2325,2369])"
+    "n11" => "c[102]/1(a[102,2325,2369])",
+    "n12" => "c[102]/1(a[7693,775])"
 )
 
 @testset "unicode_atoms(nfc): the kernel's NFC rewrite (kernel-only rows, the pin has no library(unicode))" begin
