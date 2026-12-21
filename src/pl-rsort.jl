@@ -21,6 +21,6 @@
 # (stable: one of the orders `qsort_r` may produce for elements that compare equal; glibc's own is a merge sort when memory allows).
 "Sort `base` in place by `compar(a, b, arg)`, a negative, zero or positive result for `a` before, equal to or after `b` (pl-rsort.c)."
 function sort_r!(base::AbstractVector, compar::F, arg::A)::Nothing where {F, A}
-    sort!(base; lt = (a, b) -> compar(a, b, arg) < 0)       # qsort_r(base, nel, width, compar, arg)
+    sort!(base; lt=(a, b) -> compar(a, b, arg) < 0)       # qsort_r(base, nel, width, compar, arg)
     return nothing
 end
