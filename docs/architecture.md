@@ -2809,11 +2809,11 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
-| predicates (C-defined, reached by the boot) | 407 | 0 | 15 | 3 | 1 |
+| predicates (C-defined, reached by the boot) | 410 | 0 | 12 | 3 | 1 |
 | refusal sites | 0 | 80 | 0 | 0 | 22 |
 | Prolog flags | 69 | 8 | 18 | 0 | 26 |
 | VM instructions | 231 | 0 | 2 | 0 | 0 |
-| **total** | 707 | 88 | 35 | 3 | 49 |
+| **total** | 710 | 88 | 32 | 3 | 49 |
 
 #### The boot and library files
 
@@ -2829,7 +2829,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/license.pl` | loaded | 5 | 0 | 0 |
 | `boot/syspred.pl` | loaded | 108 | 5 | 0 |
 | `boot/messages.pl` | loaded | 84 | 1 | 1 |
-| `boot/toplevel.pl` | loaded | 93 | 6 | 2 |
+| `boot/toplevel.pl` | loaded | 96 | 3 | 2 |
 | `boot/attvar.pl` | loaded | 29 | 0 | 0 |
 | `boot/bags.pl` | loaded | 22 | 0 | 0 |
 | `boot/apply.pl` | loaded | 4 | 0 | 0 |
@@ -2846,7 +2846,7 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | `boot/tabling.pl` | loaded | 139 | 0 | 0 |
 | `boot/topvars.pl` | loaded | 37 | 0 | 0 |
 | `boot/threads.pl` | skipped (conditional) | 0 | 0 | 0 |
-| `library/debug.pl` | loaded | 24 | 1 | 0 |
+| `library/debug.pl` | loaded | 25 | 0 | 0 |
 | `library/lists.pl` | loaded | 18 | 0 | 0 |
 | `library/prolog_stack.pl` | loaded | 38 | 1 | 0 |
 | `library/option.pl` | loaded | 20 | 0 | 0 |
@@ -2858,9 +2858,9 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 |---|---:|---:|---:|---|
 | ZIP1 | 13 | 0 | 13 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal zipClose and unzClose of a zipper (pl-zi…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal unzOpen2_64: a zip reader needs minizip …`, `refusal zipOpen2_64: a zip writer needs minizip …`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, … +5 |
 | ENC1 | 12 | 0 | 12 | `refusal string("open/4 with the stream encoding …`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, `refusal PL_mb_text of $(text.encoding)`, `refusal PL_mb_text to a target other than REP_UT…`, `refusal the code points of a text in $(text.enco…`, … +4 |
-| DBG1 | 10 | 9 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `notrace/0`, `prolog_choice_attribute/3`, `trace/0`, `tracing/0`, … +2 |
 | REFUSED | 8 | 0 | 8 | `refusal the size and base of the C stack ('getrl…`, `refusal the fatal-signal handler of os/pl-cstack…`, `refusal a coverage call site at pc offset $offse…`, `refusal PL_register_atom (pl-atom.c:1591)`, `refusal PL_unregister_atom (pl-atom.c:1751)`, `refusal _PL_debug_register_atom (pl-atom.c:1071)`, `refusal _PL_debug_unregister_atom (pl-atom.c:109…`, `refusal set_module(program_space(N)): the module…` |
 | TH1 | 8 | 5 | 3 | `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `thread_property/2`, `S_THREAD_LOCAL`, `refusal assert_term: PL_CREATE_THREAD_LOCAL`, `refusal a foreign handler function of the signal`, `refusal the VM instruction I_YIELD in an engine …` |
+| DBG1 | 7 | 6 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `prolog_choice_attribute/3`, `D_BREAK`, `refusal spy points (GP_RESOLVE)` |
 | LB3 | 4 | 0 | 4 | `refusal loading the VM instruction $name of a st…`, `refusal a clause with a dict functor (resortDict…`, `refusal an L_SMALLINT of an integer outside the …`, `refusal saving the VM instruction $name to a sta…` |
 | CT1 | 3 | 0 | 3 | `refusal open/4's locale(Locale) option`, `refusal set_stream/2's locale(Locale)`, `refusal collation_key/2 with a key that is no co…` |
 | RD2 | 3 | 0 | 3 | `refusal read_term's quasi_quotations option`, `refusal read: a blob <type>(…)`, `refusal read: a quasi-quotation {\|Syntax\|\|Quotat…` |
@@ -2886,7 +2886,7 @@ xychart-beta
     title "R2: missing (bars) and refused (line) rows"
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
-    bar [15, 0, 18, 2]
+    bar [12, 0, 18, 2]
     line [0, 80, 8, 0]
 ```
 

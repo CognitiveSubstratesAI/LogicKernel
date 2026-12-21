@@ -1642,7 +1642,8 @@ end
 # ORIGINAL: upstream tests the function pointers `seek` and `seek64`. The memory functions and a Julia IO have one
 # (upstream's `Sfilefunctions` and `Sttyfunctions` seek with `lseek`, which fails with ESPIPE on a pipe or a
 # terminal); the string and stderr functions have none; `nullFunctions` has one (`Sseek_null`).
-# PORT: pl-stream.c Spipefunctions (`{Sread_pipe, Swrite_pipe, (Sseek_function)0, Sclose_pipe, Scontrol_pipe}`, pl-stream.c:4028-4034): a
+# PORT: pl-stream.c Spipefunctions as S_has_seek
+# (`{Sread_pipe, Swrite_pipe, (Sseek_function)0, Sclose_pipe, Scontrol_pipe}`, pl-stream.c:4028-4034): a
 # `popen` stream (`Sjulia_io.proc`) has no seek function, so `Stell64` answers -1 EINVAL where it records no position, `Sseek64` skips
 # its buffer shortcut, and pl-file.c getRepositionableStream refuses it (rows d321, d341 of test_lane_d_swipl.jl).
 "Whether the stream's function set can seek."

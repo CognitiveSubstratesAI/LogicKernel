@@ -13,11 +13,8 @@ pred:$gc_wait/1	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
 pred:$leash/2	DBG1	seed: missing_c_preds.tsv
 pred:$unload_file/1	SRC2	seed: missing_c_preds.tsv
 pred:$visible/2	DBG1	seed: missing_c_preds.tsv
-pred:notrace/0	DBG1	seed: missing_c_preds.tsv
 pred:prolog_choice_attribute/3	DBG1	seed: missing_c_preds.tsv
 pred:thread_property/2	TH1	absent as upstream non-PLMT, DIVERGES vs threads=true oracle
-pred:trace/0	DBG1	seed: missing_c_preds.tsv
-pred:tracing/0	DBG1	seed: missing_c_preds.tsv
 vmi:D_BREAK	DBG1	seed: VM-instruction family
 vmi:S_THREAD_LOCAL	TH1	pl-vmi.c:3499, the thread-local definition supervisor: thread-local predicates are TH1's (src/pl-proc.jl:1684, src/pl-supervisor.jl:20-21)
 # TAB1 TB8 ports `$tbl_sdg/3`, `$tbl_incomplete/3` (T5 of the row above), the restraint flags, the tripwires and `drop_intermediate_tables`. It replaced these refusal sites on wip/tb8m (docs/architecture.md section TAB1 TB8): get_answer_table (TB1: tbl_pred_tripwire), unify_table_status (TB1: tripwire_scc_subgoals), table_complete_all (TB2: droppable_table, drop_intermediate_tables), tbl_add_answer_found (TB3, two branches: add_radial_restraint, tbl_wl_tripwire, generalise_answer_substitution, add_answer_count_restraint); the `refusal:` row below is one generic key (`tbl_refuse::what`), so no key leaves the table.
