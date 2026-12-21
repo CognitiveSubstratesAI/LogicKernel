@@ -130,7 +130,9 @@ end
     )
     ans = _rcall(db, goal)
     @test length(ans) == 1
-    @test occursin("existence_error(procedure,'\$track_atom'/2)", ans[1][1])
+    # the harness writes the answer as write_canonical does (ignore_ops): swipl 10.1.20 prints
+    # error(existence_error(procedure,/('$track_atom',2)),context(:(system,/(catch,3)),_)) for it
+    @test occursin("existence_error(procedure,/('\$track_atom',2))", ans[1][1])
 end
 
 @testset "static_assert (declared equivalent): PL_blob_t keeps no reserved words a layout check could guard" begin
