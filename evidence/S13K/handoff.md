@@ -2,7 +2,7 @@
 
 Source of the reds: Evidence run 50734643381, jobs 156556103857 (reference files 2/2) and 156556104039 / 156556104086 (files 1/2).
 
-## 1. test_wam2b_swipl.jl: print_unhandled_exception rows (DONE, commit 6ed38f80c)
+## 1. test_wam2b_swipl.jl: print_unhandled_exception rows (DONE, commit 8ed28b6c6)
 Cause: the file's helper `_w_ref` called `putSlotValue!(ld, r, t, ...)`. `putSlotValue!` takes a SLOT index; term reference `r` is
 slot `r + 1` (every other test file passes `r + 1`, see test_leftrows12.jl:23, test_write_swipl.jl:87). So the ball landed in the
 slot of the previous reference and reference `r` stayed a fresh variable. `classify_exception` therefore read EXCEPT_NONE, and
@@ -47,4 +47,4 @@ opens a zip writer for the state; the writer is the ZIP1 step's declared gap. Pr
 step (not an edit in this step); until it lands the row cannot pass, or the dispatcher marks it as waiting on ZIP1.
 
 ## State
-Commits on wip/s13k: 6ed38f80c (test fix) and this handoff. Nothing pushed, nothing run. No daemon used.
+Commit on wip/s13k: 8ed28b6c6 (test fix plus this handoff). Nothing pushed, nothing run. No daemon used.
