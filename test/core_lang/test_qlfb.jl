@@ -473,6 +473,17 @@ end
         c = LK.qlfFixSourcePath(ld, st, "/a/c.pl")          # already canonical: nothing recorded
         @test String(LK.sym_text(c)) == "/a/c.pl"
         @test ls.translated.next === nothing                # still the one record
+        # QLFB-FX2: not moved, so save_dir and load_dir are "" and the else arm of pl-qlf.c:1810 measures
+        # `strlen(raw) + 1 > PATH_MAX` (pl-qlf.c:1815): a name of PATH_MAX - 1 bytes fits, one of PATH_MAX bytes
+        # does not (fatalError, an ErrorException here). The `has_moved` guard dropped would measure
+        # `strlen(load_dir) + 1 + strlen(tail) + 1` (pl-qlf.c:1812), one byte more, and refuse the first name.
+        @test !ls.has_moved && ls.save_dir == "" && ls.load_dir == ""
+        edge = "/" * "x"^(LK.PATH_MAX - 2)
+        @test ncodeunits(edge) == LK.PATH_MAX - 1
+        e1 = LK.qlfFixSourcePath(ld, st, edge)
+        @test String(LK.sym_text(e1)) == edge               # canonical already: no record
+        @test ls.translated.next === nothing
+        @test_throws ErrorException LK.qlfFixSourcePath(ld, st, edge * "x")
         nmsg = length(ld.messages)
         @test LK.popPathTranslation(ld, st) === nothing     # no move: no `$translated_source/2` call
         @test length(ld.messages) == nmsg
