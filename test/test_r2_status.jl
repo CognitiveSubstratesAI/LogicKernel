@@ -321,7 +321,7 @@ end
     @test length(reg) > 100 && "op/3" in reg && "between/3" in reg
     @test r2_pin(root) !== nothing
     rr = r2_refusal_rows(r2_kernel_texts(root))
-    @test length(rr) > 40 && count(r -> r.cfile == "src/pl-qlf.jl", rr) >= 6       # the throw sites; the floor sits AT the measured 6 (S04 ported the other QLF names; 14 -> 6, MEASURED 2026-12-18 with the generator's own r2_collect/r2_refusal_rows: 88 refusal rows, 6 in src/pl-qlf.jl)
+    @test length(rr) > 40 && count(r -> r.cfile == "src/pl-qlf.jl", rr) >= 4       # the throw sites; the floor sits AT the measured 4 (S04 ported the other QLF names; 14 -> 6, MEASURED 2026-12-18: 88 refusal rows, 6 in src/pl-qlf.jl; 6 -> 4, MEASURED 2026-12-21 on wip/s13n (6b6d8954e) with r2_refusal_rows: 80 refusal rows, 4 in src/pl-qlf.jl; CI run 50734643381 failed the old floor of 6)
     @test length(unique(r.key for r in rr)) == length(rr)
 end
 
@@ -617,9 +617,11 @@ end
     # the four owner lines pred:message_queue_create/1, message_queue_destroy/1, thread_get_message/2 and thread_send_message/2 (owner TH1) went when THR-T6 registered them.
     # S04 stack (2026-12-18): 112 -> 95, MEASURED with the generator's own r2_collect (843 rows, 95 owned, 51 NO OWNER, 0 owner violations): the S04 ports closed owner
     # rows. The floor sits AT the measured count (audit D-0736 (1)).
+    # S13N (2026-12-21): 95 -> 71, MEASURED on wip/s13n (6b6d8954e) with the generator's own r2_collect (833 rows, 71 owned, 49 NO OWNER): the ports landed
+    # since S04 (git log docs/r2_owners.tsv: gmp_check_size, the engine predicates, the H_SMALLINTW family ..) closed owner rows. CI run 50734643381 failed the old floor of 95.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 95
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 71
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
