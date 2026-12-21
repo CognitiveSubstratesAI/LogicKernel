@@ -68,7 +68,7 @@ const _SWIPL_ROWS = Dict(
     "r01" => (:a,), "r02" => (), "r03" => (), "r04" => (),
     "r05" => (:b,), "r06" => (:c,), "r07" => (:c,), "r08" => (:d,),
     "r09" => (), "r10" => (:y,), "r11" => (:a, :b, :c, :d),
-    "r12" => (:a, :b, :c), "r13" => (:a, :b, :x, :c, :y), "r14" => (:k, :true)
+    "r12" => (:a, :b, :c), "r13" => (:a, :b, :x, :c, :y), "r14" => (:k, Symbol("true"))   # `:true` parses as the Bool
 )
 
 # the compiled clauses of rows r01..r11 (the probe's own clauses), with the instruction each row is about
