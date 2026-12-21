@@ -9335,9 +9335,11 @@ Ported edit-only on wip/read-opts: pl-prologflag.c `atom_to_unicode_atoms_ex` an
 
 - **The modes:** `accept` keeps the text; `error` raises `syntax_error(non_nfc_atom)` for an unquoted atom with a combining mark (a code point at or above U+0300 with `wcwidth < 1`);
   `reject` raises `syntax_error(non_ascii_atom)` for one with any byte at or above 0x80. A quoted atom is never checked. Another atom raises `domain_error(unicode_atoms, A)`.
-- **DIVERGES:** the kernel has no normalisation hook (library(unicode)'s foreign code), so `nfc` (in the option, or the stream's mode) is REFUSED with a `NotPortedError` from
-  `ensure_unicode_normalize_hook`, and `atom_text_not_in_nfc` has upstream's no-hook ending only (a combining mark answers "not in NFC"). Out of scope here, each to its owner:
-  `set_prolog_flag(unicode_atoms, Mode)`, `open/4`'s option, the normaliser itself.
+- **DIVERGES (S13O, D-1592 item 2):** the normalisation hook is the field `GD->atoms.normalize_hook` (`atoms_t.normalize_hook`, `nothing` = NULL, pl-global.h:248), as in the pin. Its only value is the kernel's
+  `_normalize_hook` (Julia's `Unicode.normalize(s, :NFC)`), installed by the first successful `nfc` request in `ensure_unicode_normalize_hook` (pl-prologflag.c:862-889) through `PL_atom_normalize_hook`
+  (pl-atom.c:1550), which also sets the `atom_normalize_hook` flag. Where the pin loads library(unicode) (and raises `existence_error(source_sink, library(unicode))` when it is missing) the kernel installs its own
+  normaliser and answers true. Until then `atom_text_not_in_nfc` takes the pin's conservative branch (pl-read.c:964-968: a combining mark means "not NFC"), so row d387 of test_lane_d_swipl.jl is swipl-compared;
+  after the install the exact test (pl-read.c:947-960) runs (rows n11, n12). Out of scope here, each to its owner: `set_prolog_flag(unicode_atoms, Mode)`, `open/4`'s option, the normaliser itself.
 
 Tests: rows rt304 and rt324-rt338 of test/core_text/test_read_stream_swipl.jl (values queried from swipl 10.1.20; non-ASCII text through `rt_u8/2`, as code lists); tools/mutants/READOPTS.py
 (25 mutants, 2 declared equivalent; TARGETS every reader test file). The generated ENC1 and RD2 owner blocks and the R2 owned-row floor are to be re-measured by a Julia step.
