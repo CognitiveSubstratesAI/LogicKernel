@@ -992,9 +992,9 @@ fi
 _srcmap_cases() {
     local src=src/pl-prims.jl f=test/core_lang/test_compare_cells.jl idx="$T/sm.idx" blob tree base
     git -C "$ROOT" diff --quiet HEAD -- "$src" "$f" || { check "srcmap: $src and $f must be unchanged in this tree" 0 1; return; }
-    [ "$(git -C "$ROOT" show "HEAD:$src" | grep -c '^compareStandard_cells(')" = 1 ] ||
+    [ "$(git -C "$ROOT" show "HEAD:$src" | grep -c '^function compareStandard_cells(')" = 1 ] ||
         { check "srcmap: the definition anchor is there once" 0 1; return; }
-    blob=$(git -C "$ROOT" show "HEAD:$src" | sed 's/^compareStandard_cells(\(.*\)$/compareStandard_cells(\1   # an older text/' |
+    blob=$(git -C "$ROOT" show "HEAD:$src" | sed 's/^function compareStandard_cells(\(.*\)$/function compareStandard_cells(\1   # an older text/' |
         git -C "$ROOT" hash-object -w --stdin)
     GIT_INDEX_FILE="$idx" git -C "$ROOT" read-tree HEAD
     GIT_INDEX_FILE="$idx" git -C "$ROOT" update-index --cacheinfo "100644,$blob,$src"
