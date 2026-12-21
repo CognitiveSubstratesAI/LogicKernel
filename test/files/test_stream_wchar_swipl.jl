@@ -42,7 +42,7 @@ end
     sizep = Ref(0)
     s = LK.Sopenmem(bufp, sizep, "w")
     @test LK.Ssetenc(s, LK.ENC_WCHAR) == 0
-    @test LK.Sputcode(0xd800, s) == -1
+    @test LK.Sputcode(Int(0xd800), s) == -1
     @test LK.Sferror(s) == 1
     @test s.message == "Encoding cannot represent character"
     @test s.position.charno == 0                        # nothing was written for it
@@ -72,15 +72,15 @@ end
     @test LK.Sclose(s) == 0
 end
 
-@testset "w04 get_wchar is a signed 32-bit value (pl-stream.c: `c = chr`)" begin
+@testset "w04 Sgetcode in ENC_WCHAR gives the signed 32-bit value (pl-stream.c:1402-1426: `c = chr`; the pin has no get_wchar of a stream)" begin
     for (bytes, want) in (
         (UInt8[0, 0, 0, 0x80], -2147483648), (UInt8[0xff, 0xff, 0xff, 0xff], -1),
         (UInt8[0xff, 0xff, 0xff, 0x7f], 2147483647),
         (UInt8[1, 2, 3, 4], Int(only(reinterpret(Int32, UInt8[1, 2, 3, 4]))))
     )
         s = _wc_in(bytes)
-        @test LK.get_wchar(s) == want
-        @test LK.get_wchar(s) == -1                     # then the end, no warning
+        @test LK.Sgetcode(s) == want
+        @test LK.Sgetcode(s) == -1                     # then the end, no warning
         @test (s.flags & LK.SIO_WARN) == 0
         @test LK.Sclose(s) == 0
     end
