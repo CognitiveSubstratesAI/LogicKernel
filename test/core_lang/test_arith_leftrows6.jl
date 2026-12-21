@@ -64,7 +64,8 @@ _l6num(q::Rational{BigInt}) = (n=LK.number(); n.type=LK.V_MPQ; n.mpq=q; n)
         @test LK.ar_copysign(ld, _l6num(2.0), _l6num(-3), r) && r.type === LK.V_FLOAT &&
             r.f === -2.0
         # copysign(nan,-1.0) = 1.5NaN (the constant NaN, sign bit clear)
-        @test LK.ar_copysign(ld, _l6num(NaN), _l6num(-1.0), r) && isnan(r.f) && !signbit(r.f)
+        @test LK.ar_copysign(ld, _l6num(NaN), _l6num(-1.0), r) && isnan(r.f) &&
+            !signbit(r.f)
         @test LK.is_min_zero(_l6num(-0.0)) && !LK.is_min_zero(_l6num(0.0))
     end
 
