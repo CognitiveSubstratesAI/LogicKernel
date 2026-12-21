@@ -49,7 +49,27 @@ const LINT_ALLOWLIST = (
         "`(delay_info*)0x1` (pl-tabling.c DL_UNDEFINED), a pointer value that is only COMPARED, never dereferenced or " *
         "written; no function writes a field of it (checked: no assignment to DL_UNDEFINED_INFO or its fields), so it " *
         "carries no state between callers. Proposed by the dispatcher 2026-11-12 (gate 2 of batch 3), pending the " *
-        "audit's ruling (A-0437)."
+        "audit's ruling (A-0437).",
+    "LogicKernel.close_hooks" =>
+        "upstream's own `static close_hook *close_hooks` of pl-stream.c (src/os/pl-stream.jl, `Sclosehook`, " *
+        "`run_close_hooks`): the stream library (SWI-Stream) is process-global in upstream, `Sclosehook(hook)` takes " *
+        "no database or local data and `run_close_hooks(s)` is called from the closers of an IOSTREAM, which holds " *
+        "none; so the list cannot live in a `PL_global_data` without a parameter upstream does not have. " *
+        "Read in the one place (`run_close_hooks`), written only by `Sclosehook`; the tests that register " *
+        "a hook `empty!` the list afterwards (test/files/test_stream2d_functions.jl).",
+    "LogicKernel.Slinesize" =>
+        "upstream's own process-global `int Slinesize = SIO_LINESIZE` of pl-stream.c (src/os/pl-stream.jl): the " *
+        "buffer size `Sgets` reads a line with, a public variable of the stream library that no thread owns. " *
+        "No function of the kernel writes it (checked: the only writes are the one test that sets it " *
+        "to 4 and restores it, test/files/test_stream2_functions.jl); a Ref because upstream's callers may assign it.",
+    "LogicKernel._ld_encoding" =>
+        "the cell that holds pl-ctype.c's `LD->encoding` (src/os/pl-ctype-pred.jl, `initEncoding`): the value is the " *
+        "answer of `init_locale`, which reads the PROCESS locale through the C library's `setlocale` (itself " *
+        "process-global state), cached on the first call. The local data has no `encoding` field (a text stream " *
+        "is UTF-8 whatever the locale says), and `initEncoding()` takes no engine, so the cell holds one process " *
+        "quantity and no per-caller behaviour; nothing in the kernel reads it at boot. A `PL_local_data` field with " *
+        "`initEncoding(ld)` would replace this entry (test/core_text/test_ctype1_swipl.jl c03 and the static-analysis " *
+        "manifest rows of `initEncoding` and `initCharTypes` follow its signature)."
 )
 
 """

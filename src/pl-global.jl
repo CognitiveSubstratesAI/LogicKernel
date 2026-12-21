@@ -293,6 +293,7 @@ mutable struct PL_global_data{T}
     const mutexes::Vector{counting_mutex}                       # _PL_mutexes[]: the L_* lock table, indexed by id + 1 (pl-thread.c:302; DIVERGES, TH1-B: one table per database)
     const thread::thread_state{T}                               # thread: the thread table: the records by id, the id counters, the alias table (pl-global.h; THR-T2)
     const comp_breakpoints::Vector{break_point{T}}              # comp.breakpoints: the break-points `$break_at/3` set, in the order set (pl-global.h; COMP4; DIVERGES: a vector, not a hash table)
+    zip_serial::Int                                             # ORIGINAL: the last number a zipper blob got in `unify_zipper(ld, t, z)` (0: none); upstream's payload is the zipper's address, unique in the database's blobs
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with

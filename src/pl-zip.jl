@@ -412,14 +412,18 @@ function get_zipper(ld::PL_local_data{T}, t::term_t)::Union{Nothing, zipper} whe
     return nothing
 end
 
-# ORIGINAL: the 3-argument form of `unify_zipper` that the lane's `zunlock` and `zacquire` call, over a registry of the module: the
-# registry the 5-argument form takes, in one place (the pointer `%p` of an error term then names the same zipper).
-"The registry of zippers `unify_zipper(ld, t, z)` numbers a zipper in."
-const _ZIPPER_REFS = zipper[]
-
-"Unify `t` with the blob of the zipper `z`, numbered in `_ZIPPER_REFS` (the call `zunlock` and `zacquire` make)."
+# ORIGINAL: the 3-argument form of `unify_zipper` that the lane's `zunlock` and `zacquire` call: a zipper without a number gets the next
+# one of the database (`gd.zip_serial`: upstream's payload is the zipper's address, unique among the database's blobs), so the pointer
+# `%p` of an error term names the same zipper on every call. The number is set before the 5-argument form runs, which then
+# finds none to give and leaves the registry it is passed (an empty one here) alone.
+"Unify `t` with the blob of the zipper `z`, numbered by `gd.zip_serial` (the call `zunlock` and `zacquire` make)."
 function unify_zipper(ld::PL_local_data{T}, t::term_t, z::zipper)::Bool where {T}
-    return unify_zipper(_query_gd(ld), ld, t, z, _ZIPPER_REFS)
+    gd = _query_gd(ld)
+    if z.symbol == 0 && z.serial == 0
+        gd.zip_serial += 1
+        z.serial = gd.zip_serial
+    end
+    return unify_zipper(gd, ld, t, z, zipper[])
 end
 
 # PORT: pl-zip.c zown
