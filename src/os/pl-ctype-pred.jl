@@ -771,7 +771,8 @@ end
 # ORIGINAL: the cell that holds `LD->encoding` (pl-ctype.c initEncoding): the local data has no `encoding` field (a
 # text stream is UTF-8 whatever the locale says, src/os/pl-stream.jl, and the `encoding` flag is the constant UTF-8 of F1),
 # so it is one process-wide cell, `ENC_UNKNOWN` (upstream's 0) until the first `initEncoding`.
-"`LD->encoding`: the encoding of the locale's LC_CTYPE, found by `init_locale` on the first call (pl-ctype.c)."
+# `LD->encoding`: the encoding of the locale's LC_CTYPE, found by `init_locale` on the first call (pl-ctype.c). A line comment, not a
+# docstring (see `close_hooks` in src/os/pl-stream.jl).
 const _ld_encoding = Ref(ENC_UNKNOWN)
 
 # PORT: pl-ctype.c initEncoding

@@ -1393,7 +1393,8 @@ end
 # PORT: pl-stream.c close_hook as close_hooks
 # DIVERGES: the hook is a Julia function of the stream; upstream's is a C function pointer, kept in a linked list
 # (`close_hooks`) whose head is the hook registered last: here a vector, the newest first.
-"The hooks `Sclosehook` registered, newest first; each is called with the stream a close finishes (pl-stream.c)."
+# The hooks `Sclosehook` registered, newest first; each is called with the stream a close finishes (pl-stream.c). A line comment, not a
+# docstring: a docstring on a mutable constant leaves a `#N#val` binding that tools/lint_globals.jl reports and its allowlist cannot name.
 const close_hooks = Function[]
 
 # PORT: pl-stream.c Sclosehook
@@ -2669,7 +2670,7 @@ const SIO_LINESIZE = 1024
 
 # PORT: pl-stream.c Slinesize
 # DIVERGES: a reference to the integer (upstream's global `int`), so `Sgets` reads what it holds.
-"The size of the buffer `Sgets` reads a line into (pl-stream.c)."
+# The size of the buffer `Sgets` reads a line into (pl-stream.c). A line comment, not a docstring (see `close_hooks`).
 const Slinesize = Ref{Int}(SIO_LINESIZE)
 
 # PORT: pl-stream.c Sgets
