@@ -1341,6 +1341,13 @@ end
 function Sflush(s::IOSTREAM)::Int
     if s.buffer != 0 && (s.flags & SIO_OUTPUT) != 0
         S__flushbuf(s) < 0 && return -1
+        # ORIGINAL: upstream's `S__flushbuf` hands the bytes to `write(2)`, which `fstat` sees at once; a Julia IO holds them in
+        # its own buffer until it is flushed (as `Sunlock` does), or `Ssize` of a flushed file reads 0 (row d187).
+        h = s.handle
+        if s.functions == Siofunctions && h isa Sjulia_io && Sflush_julia_io(h) < 0
+            S__seterror(s, 0)
+            return -1
+        end
         if s.functions == Sfilterfunctions
             rc = S_control(s, SIO_FLUSHOUTPUT, nothing)
             rc != SCONTROL_NONE && rc < 0 && return -1
@@ -1635,11 +1642,15 @@ end
 # ORIGINAL: upstream tests the function pointers `seek` and `seek64`. The memory functions and a Julia IO have one
 # (upstream's `Sfilefunctions` and `Sttyfunctions` seek with `lseek`, which fails with ESPIPE on a pipe or a
 # terminal); the string and stderr functions have none; `nullFunctions` has one (`Sseek_null`).
+# PORT: pl-stream.c Spipefunctions (`{Sread_pipe, Swrite_pipe, (Sseek_function)0, Sclose_pipe, Scontrol_pipe}`, pl-stream.c:4028-4034): a
+# `popen` stream (`Sjulia_io.proc`) has no seek function, so `Stell64` answers -1 EINVAL where it records no position, `Sseek64` skips
+# its buffer shortcut, and pl-file.c getRepositionableStream refuses it (rows d321, d341 of test_lane_d_swipl.jl).
 "Whether the stream's function set can seek."
 function S_has_seek(s::IOSTREAM)::Bool
     s.functions == Smemfunctions && return true
     s.functions == Snullfunctions && return true
-    return s.functions == Siofunctions && s.handle isa Sjulia_io
+    h = s.handle
+    return s.functions == Siofunctions && h isa Sjulia_io && h.proc === nothing
 end
 
 # PORT: pl-stream.c Sseek_file64 as Sseek_julia_io
@@ -1837,6 +1848,10 @@ function Ssize(s::IOSTREAM)::Int64
     if s.functions == Siofunctions && h isa Sjulia_io
         io = h.io
         io isa IOStream && return Int64(filesize(io))
+    end
+    if s.functions == Smemfunctions && h isa memfile       # Scontrol_memfile: SIO_GETSIZE answers `here` (row d189)
+        size = Ref(Int64(0))
+        first(Scontrol_memfile(h, SIO_GETSIZE, size)) == 0 && return size[]
     end
     if S_has_seek(s)
         here = Stell64(s)
