@@ -149,12 +149,14 @@ end
     gd, ld = _lr_engine()
     ctx = LK.foreign_context{_LR}(LK.FRG_FIRST_CALL, UInt(0), nothing)
 
-    # a memory stream has no data object: Ssize < 0 -> PL_error(permission_error(reposition, stream, A1))
+    # a memory stream has no data object: Ssize < 0 and S__seterror(s) with ESPIPE (pl-stream.c:2041), so the stream is in error and
+    # PL_release_stream (streamStatus) reports io_error(read, S) (swipl 10.1.20: open(pipe(cat), read, S), '$size_stream'(S, X) raises it,
+    # "Illegal seek"), before the permission_error(reposition, stream, A1) after it is reached
     ms = _lr_in("abc")
     a = LK.PL_new_term_refs(ld, 2)
     @test LK.unify_stream_ref(ld, a, ms)
     @test !LK.size_stream(ld, a, a + 1)
-    @test _lr_formal(ld) == ("permission_error", "reposition")
+    @test _lr_formal(ld) == ("io_error", "read")
 
     # a file of 5 bytes: Ssize = 5, unified with A2
     mktempdir() do dir
