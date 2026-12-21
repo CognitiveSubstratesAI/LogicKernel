@@ -206,14 +206,14 @@ end
         ld.IO_streams[LK.SNO_PROTOCOL + 1] = f
         rf = f.references
         ldcur = LK.PL_local_data{_TL}(gd)
-        LK.copyStandardStreams(ld, ldcur, ld, LK.PL_THREAD_CUR_STREAMS)
+        LK.copyStandardStreams(ld, ldcur, ld, Int(LK.PL_THREAD_CUR_STREAMS))
         @test ldcur.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] === f
         @test ldcur.IO_streams[LK.SNO_PROTOCOL + 1] === f
         @test ldcur.IO_streams[LK.SNO_CURRENT_INPUT + 1] === sin
         @test f.references == rf + 2
         # a caller that is not the owner of `ldold`: the file cannot be shared, the process's streams stand in (the protocol: NULL)
         ldnon = LK.PL_local_data{_TL}(gd)
-        LK.copyStandardStreams(ldnew, ldnon, ld, LK.PL_THREAD_CUR_STREAMS)
+        LK.copyStandardStreams(ldnew, ldnon, ld, Int(LK.PL_THREAD_CUR_STREAMS))
         @test ldnon.IO_streams[LK.SNO_CURRENT_OUTPUT + 1] === sout
         @test ldnon.IO_streams[LK.SNO_PROTOCOL + 1] === nothing
         @test f.references == rf + 2
