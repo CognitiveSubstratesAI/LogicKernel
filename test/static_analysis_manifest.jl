@@ -3960,7 +3960,11 @@ function _manifest_index(T)
         (LK.ensure_unicode_normalize_hook, Tuple{LD, Bool}, false),
         (LK.atom_to_unicode_atoms_ex, Tuple{LD, T, Bool}, false),
         (LK.atom_text_has_non_ascii, Tuple{Vector{UInt8}, Int, Int}, false),
-        (LK.atom_text_not_in_nfc, Tuple{Vector{UInt8}, Int, Int}, false),
+        (LK.atom_text_not_in_nfc, Tuple{GD, Vector{UInt8}, Int, Int}, false),
+        # S13O: the normalisation hook is a field of GD->atoms, installed on the first nfc request (pl-atom.c PL_atom_normalize_hook)
+        (LK.PL_atom_normalize_hook, Tuple{GD, LD, typeof(LK._normalize_hook)}, false),
+        (LK.PL_atom_normalize_hook, Tuple{GD, LD, Nothing}, false),
+        (LK.hook_missing_error, Tuple{LD}, false),
         (LK.dict_order_term_refs, Tuple{Vector{UInt64}, Int, Vector{Int}, Int}, false),
         (LK.compare_term_refs, Tuple{Vector{UInt64}, Int, Int, Int}, true),
         (LK.build_dict, Tuple{Int, LK.read_data{T}}, false),

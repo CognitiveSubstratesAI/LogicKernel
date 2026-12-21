@@ -2259,11 +2259,27 @@ end
 blob_registration(type::PL_blob_t, rank::Int, padding::Int, atom_name::UInt64) =
     blob_registration(type, rank, padding, atom_name, 0, 0, 0, 0, 0)
 
+# ORIGINAL: the normalisation hook (`GD->atoms.normalize_hook`, upstream: library(unicode)'s `unicode_nfkc`
+# installed through `$install_unicode_normalize_hook`): the kernel's normaliser is Julia's
+# `Unicode.normalize(s, :NFC)` (Base.Unicode, the stdlib; dispatcher's design call, ENC1), the function the first successful `nfc`
+# request installs into `gd.atoms.normalize_hook` (`ensure_unicode_normalize_hook`); until then the database has no hook, as the pin.
+# DIVERGES: the pin's hook is its own table; the two agree on the normal forms Julia's utf8proc implements. It is defined here,
+# before `atoms_t`, so the field's type is this function's own (a concrete type: a call through it is not a runtime dispatch).
+"The NFC form of the UTF-8 text `str` (the kernel's `normalize_hook`)."
+_normalize_hook(str::String)::String = Base.Unicode.normalize(str, :NFC)
+
+"The type of the kernel's one normalisation hook (`PL_atom_normalize_t`)."
+const NormalizeHook = typeof(_normalize_hook)
+
 # ORIGINAL: upstream's `GD->atoms` (pl-global.h) is an anonymous struct member of `GD`; here a
 # named struct of its own, held by `PL_global_data`; its fields keep upstream's names.
 # `statistics_atoms` is upstream's `GD->statistics.atoms`, kept with the table it counts; the
 # blocks are vectors indexed from 1 (`fetchAtomArray`). NOT PORTED: the AGC fields (`margin` is
 # set, nothing reads it), `unregistering`, `gc_active`, `non_garbage`, the hash statistics.
+# `normalize_hook` (pl-global.h:248) is `_normalize_hook`, the Julia function from the UTF-8 text to its normal form, where upstream's is a
+# `PL_atom_normalize_t` over a byte buffer (the only hook the kernel has); `nothing` is NULL (the initial value, `GD` is zeroed). Installed by
+# `PL_atom_normalize_hook` (src/os/pl-prologflag.jl) and read by `ensure_unicode_normalize_hook`, `atom_text_not_in_nfc` and
+# get_token's `nfc` policy (src/pl-read.jl).
 "The atom table of one database (pl-global.h `GD->atoms`)."
 mutable struct atoms_t
     table::atom_table                                   # hash table of atoms
@@ -2276,6 +2292,8 @@ mutable struct atoms_t
     const types::Vector{blob_registration}              # registered blob types
     text_rank::Int                                      # next rank for text blobs
     nontext_rank::Int                                   # next rank for non-text blobs
+    normalize_hook::Union{Nothing, NormalizeHook}       # UTF-8 normaliser, `nothing` (upstream NULL) if none (pl-global.h:248)
+    normalize_hook_load_attempted::Bool                 # tried to install via the boot predicate (pl-global.h:249)
     initialised::Bool                                   # atom table is initialised
     rehashing::Bool                                     # Atom mark/sweep or rehash in progress
     statistics_atoms::Int                               # GD->statistics.atoms
@@ -2285,7 +2303,7 @@ end
 atoms_t() = atoms_t(
     atom_table(0, Union{Nothing, atom}[]),
     Union{Nothing, Vector{atom}}[nothing for _ in 1:64],
-    0, 0, 0, 0, 0, blob_registration[], 0, 0, false, false, 0
+    0, 0, 0, 0, 0, blob_registration[], 0, 0, nothing, false, false, false, 0
 )
 
 # ORIGINAL: the interface symbol of each atom (L1b stage C6b; user, 2026-10-15), held by the

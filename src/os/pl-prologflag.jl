@@ -173,21 +173,53 @@ function getVarTagFlag(::Type{T}, flags::UInt32)::T where {T}
     error("getVarTagFlag: the VARTAG bits $(m) name no mode")   # assert(0)
 end
 
+# PORT: pl-atom.c PL_atom_normalize_hook
+# DIVERGES: the database and the local data are arguments (`PL_set_prolog_flag` needs both); the hook is a Julia function
+# from the UTF-8 text to its normal form (`atoms_t.normalize_hook`; the kernel's one hook is `_normalize_hook`), `nothing` is
+# NULL. Upstream's `PL_atom_normalize_t` has no local data, and the flag it sets goes through `PL_set_prolog_flag`, as here.
+"Install `new` as the normalisation hook (`nothing` removes it), set the `atom_normalize_hook` flag; the old hook (pl-atom.c:1550)."
+function PL_atom_normalize_hook(
+    gd::PL_global_data{T}, ld::PL_local_data{T}, new::Union{Nothing, NormalizeHook}
+)::Union{Nothing, NormalizeHook} where {T}
+    old = gd.atoms.normalize_hook
+    gd.atoms.normalize_hook = new                                           # GD->atoms.normalize_hook = new
+    PL_set_prolog_flag(gd, ld, "atom_normalize_hook", new !== nothing)
+    new === nothing && (gd.atoms.normalize_hook_load_attempted = false)
+    return old
+end
+
+# PORT: pl-prologflag.c hook_missing_error
+"Raise `existence_error(hook, unicode_normalize)` (pl-prologflag.c:822): false."
+function hook_missing_error(ld::PL_local_data{T})::Bool where {T}
+    obj = PL_new_term_ref(ld)
+    PL_put_atom(ld, obj, mk_sym(T, :unicode_normalize))
+    return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :hook), obj)
+end
+
 # PORT: pl-prologflag.c ensure_unicode_normalize_hook
-# DIVERGES: the normalisation hook is always there: the kernel's normaliser is Julia's `Unicode.normalize(s, :NFC)`
-# (Base's Unicode stdlib, `_normalize_hook` in pl-read.jl; the dispatcher's design call, ENC1), where upstream's
-# `GD->atoms.normalize_hook` is registered by library(unicode)'s foreign code through `$install_unicode_normalize_hook/0`
-# and a mandatory request loads that library. So `nfc` loads nothing and cannot raise the load's `existence_error`.
-"Whether the normalisation hook is available (pl-prologflag.c): always, the hook is Julia's."
+# DIVERGES: the call of `system:'$install_unicode_normalize_hook'/0` (upstream: `use_module(library(unicode), [])`, whose foreign
+# code registers the hook through `PL_atom_normalize_hook`) is the kernel's own installation of its normaliser, Julia's
+# `Unicode.normalize(s, :NFC)` (`_normalize_hook` in pl-atom.jl; the dispatcher's design call, ENC1): it cannot raise the load's
+# `existence_error(source_sink, library(unicode))`. The pin (no library(unicode)) raises it on the first request and
+# `existence_error(hook, unicode_normalize)` after; the kernel answers true, and `hook_missing_error` is reached only after the
+# hook was removed through `PL_atom_normalize_hook(…, nothing)`, which resets the attempt flag.
+"Make sure the normalisation hook is registered, installing the kernel's on the first request; whether it is (pl-prologflag.c:862)."
 function ensure_unicode_normalize_hook(
     ld::PL_local_data{T}, mandatory::Bool
 )::Bool where {T}
-    return true
+    gd = _query_gd(ld)
+    gd.atoms.normalize_hook !== nothing && return true                      # if ( GD->atoms.normalize_hook )
+    gd.atoms.normalize_hook_load_attempted &&
+        return mandatory ? hook_missing_error(ld) : false
+    gd.atoms.normalize_hook_load_attempted = true
+    PL_atom_normalize_hook(gd, ld, _normalize_hook)                         # $install_unicode_normalize_hook, ENC1
+    gd.atoms.normalize_hook !== nothing && return true
+    return mandatory ? hook_missing_error(ld) : false                       # loaded but no hook: defensive
 end
 
 # PORT: pl-prologflag.c atom_to_unicode_atoms_ex
 # DIVERGES: the local data is an argument; the answer is the mode, or `nothing` after `domain_error(unicode_atoms, A)`
-# (upstream's `false` with the mode in `*m`); `nfc` asks `ensure_unicode_normalize_hook`, which is always true.
+# (upstream's `false` with the mode in `*m`); `nfc` asks `ensure_unicode_normalize_hook`, which installs the kernel's hook.
 "The `Sunicode_atoms_t` the atom `a` names, or `nothing` after `domain_error(unicode_atoms, A)` (pl-prologflag.c)."
 function atom_to_unicode_atoms_ex(
     ld::PL_local_data{T}, a::T, ensure_hook::Bool

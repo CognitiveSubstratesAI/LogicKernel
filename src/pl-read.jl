@@ -1319,13 +1319,6 @@ function check_no_bidi_override(start::Int, e::Int, rd::read_data{T})::Bool wher
     return true
 end
 
-# ORIGINAL: the normalisation hook (`GD->atoms.normalize_hook`, upstream: library(unicode)'s `unicode_nfkc`
-# installed through `$install_unicode_normalize_hook`): the kernel's normaliser is Julia's
-# `Unicode.normalize(s, :NFC)` (Base.Unicode, the stdlib; dispatcher's design call, ENC1), always present.
-# DIVERGES: the pin's hook is its own table; the two agree on the normal forms Julia's utf8proc implements.
-"The NFC form of the UTF-8 text `str` (the kernel's `normalize_hook`)."
-_normalize_hook(str::String)::String = Base.Unicode.normalize(str, :NFC)
-
 # PORT: pl-read.c checkASCII
 # DIVERGES: the name is the Latin-1 reading of the bytes (`PL_NCHARS`), as upstream; false when
 # `print_message` raised, true otherwise (also when it was not defined: the message is then collected).
@@ -2366,11 +2359,15 @@ function atom_text_has_non_ascii(b::AbstractVector{UInt8}, s::Int, len::Int)::Bo
 end
 
 # PORT: pl-read.c atom_text_not_in_nfc
-# DIVERGES: the normalisation hook is always registered (`_normalize_hook`, Julia's `Unicode.normalize`; see
-# `ensure_unicode_normalize_hook`), so upstream's exact test (the hook's text against the atom's) runs
-# whenever a combining mark (a code point at or above U+0300 with `wcwidth < 1`) was seen.
+# DIVERGES: the database is an argument (`GD->atoms.normalize_hook` is `gd.atoms.normalize_hook`, `nothing` for NULL), and the hook
+# takes the text and answers its normal form where upstream's rewrites a buffer in place and answers 0 for success (the kernel's
+# cannot fail, so upstream's `!= 0` branch, pl-read.c:955-958, and the OOM answer, pl-read.c:952, have no code). Without a hook
+# (none installed yet: the first `nfc` request installs it, `ensure_unicode_normalize_hook`) a combining mark (a code point at
+# or above U+0300 with `wcwidth < 1`) answers "not in NFC", as the pin does (pl-read.c:964-968).
 "Is the UTF-8 text of `len` bytes at index `s` of `b` definitely not in NFC? (pl-read.c)"
-function atom_text_not_in_nfc(b::AbstractVector{UInt8}, s::Int, len::Int)::Bool
+function atom_text_not_in_nfc(
+    gd::PL_global_data{T}, b::AbstractVector{UInt8}, s::Int, len::Int
+)::Bool where {T}
     p = s
     e = s + len
     any_combining = false
@@ -2382,8 +2379,14 @@ function atom_text_not_in_nfc(b::AbstractVector{UInt8}, s::Int, len::Int)::Bool
         end
     end
     any_combining || return false
-    str = String(b[s:(s + len - 1)])
-    return _normalize_hook(str) != str
+
+    hook = gd.atoms.normalize_hook
+    if hook !== nothing                             # if ( GD->atoms.normalize_hook )
+        str = String(b[s:(s + len - 1)])
+        return (hook(str)::String) != str           # l != len || memcmp(buf, bytes, len) != 0
+    end
+    # No precise hook available; treat the combining-mark presence as "not in NFC" (pl-read.c:964-968)
+    return true
 end
 
 # PORT: pl-read.c get_token
@@ -2608,13 +2611,13 @@ function get_token(must_be_op::Bool, rd::read_data{T})::Union{Nothing, token{T}}
     end
 
     @label functor                                  # functor: (lower)
-    if rd.unicode_atoms == S_UATOMS_NFC             # normalize_hook(start, &txt.length)
-        tok.atom = _atom_from_text(
-            T, _normalize_hook(String(b[start:(rd.here - 1)]))
-        )
+    # switch (_PL_rd->unicode_atoms): NFC with `GD->atoms.normalize_hook` set normalises the text (pl-read.c:3812), NFC without keeps it
+    nfc_hook = rd.unicode_atoms == S_UATOMS_NFC ? rd.gd.atoms.normalize_hook : nothing
+    if nfc_hook !== nothing                         # GD->atoms.normalize_hook(start, &txt.length)
+        tok.atom = _atom_from_text(T, nfc_hook(String(b[start:(rd.here - 1)]))::String)
     else
         if rd.unicode_atoms == S_UATOMS_ERROR       # switch (_PL_rd->unicode_atoms); ACCEPT keeps the text
-            if atom_text_not_in_nfc(b, start, rd.here - start)
+            if atom_text_not_in_nfc(rd.gd, b, start, rd.here - start)
                 errorWarning("non_nfc_atom", nothing, rd)
                 return nothing
             end
@@ -4887,7 +4890,7 @@ end
 # DIVERGES: of the read options (`PL_scan_options`), `variable_names` and `syntax_errors` are
 # honoured (since R1g), `term_position` and `subterm_positions` since LB1, `comments`, `var_prefix` and
 # `process_comment` (the hook `prolog:comment_hook/4`, looked up at each call: upstream caches the procedure, and boot/init.pl declares it multifile, which `read_clause` does here) since RD2a; the
-# `unicode_atoms` is honoured since ENC1 (the NFC normaliser is Julia's `Unicode.normalize`; `ensure_unicode_normalize_hook` is always true);
+# `unicode_atoms` is honoured since ENC1 (the NFC normaliser is Julia's `Unicode.normalize`; `ensure_unicode_normalize_hook` installs it);
 # `blob(Mode)` is accepted as read_term's (`atom_to_blob_mode_ex`). The foreign frame is closed before returning,
 # where upstream leaves it to its caller's.
 """
@@ -5155,7 +5158,7 @@ end
 # PORT: pl-read.c read_term_from_stream
 # DIVERGES: the options the kernel cannot honour are REFUSED (`NotPortedError`) where upstream
 # honours them: `quasi_quotations` (none are read); `unicode_atoms` is honoured since ENC1 (the NFC normaliser
-# is Julia's, `ensure_unicode_normalize_hook` is always true); `blob(dead|resolve)` is
+# is Julia's, `ensure_unicode_normalize_hook` installs it); `blob(dead|resolve)` is
 # accepted but `<type>(…)` is then refused when read (`atom_to_blob_mode_ex`; owner: the blob step);
 # `term_position` and `subterm_positions` are honoured since LB1, `comments` and `var_prefix` since RD2a.
 # The module is the kernel's table's; a syntax error is reported through `printMessage` (`reportReadError`); the retry on a
