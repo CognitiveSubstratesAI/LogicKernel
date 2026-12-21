@@ -155,6 +155,10 @@ _await_registered(ld2) = timedwait(() -> _registered(ld2), 10.0; pollint=0.01) =
     wa1 = m.wait
     @test wa1 isa LK.thread_wait_area && wa1.w_head === nothing
     @test LK.ensure_wait_area_module(gd, m) && m.wait === wa1                    # made once
+    # upstream (pl-thread.c:6254-6269) takes no lock once `module->wait` is set: the L_MISC count stays
+    c0 = gd.mutexes[LK.L_MISC + 1].count
+    @test LK.ensure_wait_area_module(gd, m) && m.wait === wa1
+    @test gd.mutexes[LK.L_MISC + 1].count == c0
     m2 = LK.lookupModule(gd, _sym(:thra26m))
     @test m2 !== m && m2.wait === nothing                                        # each module has its own
     @test LK.ensure_wait_area_module(gd, m2) && m2.wait isa LK.thread_wait_area &&
