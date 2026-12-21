@@ -1,5 +1,6 @@
 # UPSTREAM: swipl-devel src/os/pl-prologflag.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/os/pl-prologflag.h @ 18168e629eab
+# UPSTREAM: swipl-devel src/pl-atom.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-fli.c @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-incl.h @ 18168e629eab
 # UPSTREAM: swipl-devel src/pl-index.c @ 18168e629eab
