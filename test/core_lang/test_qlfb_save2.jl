@@ -588,6 +588,30 @@ end
 
 # ── qlfOpen / qlfClose, the part writers (pl-qlf.c:3737-3797, 3996-4090) ───────────────────────────────────────────────────────────
 
+@testset "qlfSaveSource (pl-qlf.c:3996-4009, qlfSaveFileHash :1921): the content hash of a file that exists is written" begin
+    db = _RDB()
+    ld = db.ld
+    ld.modules_source = db.user.index
+    mktempdir() do d0
+        f = joinpath(realpath(d0), "h8.pl")
+        write(f, "a")
+        sf = LK.lookupSourceFile(db.gd, _s8_atom(f), true)
+        sf.isfile = true
+        sf.system = false
+        sf.mtime = 2.5
+        # qlfSaveFileHash is `qlfPutInt64((int64_t)atomFileContentHash(name))` (pl-qlf.c:1921-1925); the hash is FNV-1a 64
+        # of the bytes "a", the published vector 0xaf63dc4c8601ec8c (as test_qlf2_classa.jl's hashStreamContent row).
+        # The mutant writes the 0 of a missing file, which the row of the next testset keeps covering.
+        h = reinterpret(Int64, 0xaf63dc4c8601ec8c)
+        @test _s8_i64(h) != _s8_i64(0)
+        r, bytes = _s8_run(st -> LK.qlfSaveSource(st, sf))
+        @test r === true
+        @test bytes == vcat(
+            UInt8['F'], _s8_str(f), _s8_i64(h), _s8_f64(2.5), UInt8[UInt8('u')]
+        )
+    end
+end
+
 @testset "qlfSaveSource / qlfStartFile / qlfStartSubModule / qlfEndPart (pl-qlf.c:3996-4009, 4057-4090): exact bytes, the open predicate closed first" begin
     db = _RDB()
     ld = db.ld
