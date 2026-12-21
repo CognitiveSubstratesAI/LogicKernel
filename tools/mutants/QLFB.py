@@ -961,11 +961,10 @@ MUTANTS = [
          file=Q, targets=TARGETS + ["test/core_lang/test_qlfb_save2.jl"],
          old='    qlfPutInt64(reinterpret(Int64, atomFileContentHash(name)), state.wicFd::IOSTREAM)\n',
          new='    qlfPutInt64(Int64(0), state.wicFd::IOSTREAM)\n'),
-    dict(id='QLFB5-E2 atomFileContentHash reads the text of a blob (EQUIVALENT until the save side)',
+    dict(id='QLFB5-E2 atomFileContentHash reads the text of a blob (KILL test_qlfb.jl atomFileContentHash testset: the hash of a blob is 0; sym_text of a blob raises; D-1588)',
          file=Q, targets=TARGETS,
          old='    is_blob(name) && return UInt64(0)\n',
-         new='',
-         equivalent='src/pl-qlf.jl:2417: only qlfSaveFileHash (src/pl-qlf.jl:2425) calls atomFileContentHash and nothing calls that yet; a blob file name does not occur until the save side'),
+         new=''),
 ]
 
 # TARGETS (D-0238; mutate_ci.py plan refuses a mutant target outside the list's TARGETS): QLFB-Q1..Q4 mutate `$qlf_close/0`, `$close_wic/0`, `$map_id/2`
