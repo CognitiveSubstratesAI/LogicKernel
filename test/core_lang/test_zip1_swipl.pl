@@ -1,10 +1,10 @@
 % ORIGINAL: the rows of test/core_lang/test_zip1_swipl.jl (its predicates are pl-zip.c's: zip_open_stream/3, zip_clone/2, zip_close_/2,
-% zip_lock/1, zip_unlock/1, zipper_goto/2, zipper_open_current/3, zip_file_info_/3; no zipper can be made in the kernel, so every row
-% hands a term that is no zipper, or a bad option list, to a predicate: the answers are the pin's for such arguments).
+% zip_lock/1, zip_unlock/1, zipper_goto/2, zipper_open_current/3, zip_file_info_/3; the rows tN hand a term that is no zipper, or a bad option
+% list, to a predicate: the answers are the pin's for such arguments; the kernel-only rows kw and kz make a zipper with zip_open_stream/3).
 % test/core_lang/test_zip1_swipl.pl - ZIP1's rows. Each `tN(R)` is one row; test_zip1_swipl.out holds swipl 10.1.20's answers (`ok`, then
 % one line per row: its name and every solution), as the test's driver prints them. An error is caught inside the row and answered as
 % err(Formal), a failure as the atom `failed`. A stream (a blob whose address changes from run to run) in an error's culprit is written
-% as blob(Type). The rows `kN` (kernel-only) and `krN` (the named refusals) have no line in the .out.
+% as blob(Type). The rows `kN`, `kwN`, `kzN` (kernel-only) and `krN` (the named refusals) have no line in the .out.
 
 err(G, R) :- catch(( G -> R = true ; R = failed ), error(E, _), ( norm(E, E1), R = err(E1) )).
 
@@ -116,6 +116,15 @@ k1(R) :- ( '$rc_handle'(_) -> R = yes ; R = no ).
 kw0(R) :- current_output(S), zip_open_stream(S, Z, []), ( blob(Z, zipper) -> R = yes ; R = no ).
 kw1(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(false)]), ( blob(Z, zipper) -> R = yes ; R = no ).
 kw2(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(true)]), ( blob(Z, zipper) -> R = yes ; R = no ).
+% kernel-only (S13AA): a REAL zipper (the writer of zip_open_stream on the current output) handed to each predicate whose body is still a named refusal
+% (NotPortedError, step ZIP1; swipl runs the call): the rows end in the refusal of the predicate, whose culprit and whole text the testset checks.
+kz0(R) :- current_output(S), zip_open_stream(S, Z, []), zip_clone(Z, _), R = x.
+kz1(R) :- current_output(S), zip_open_stream(S, Z, []), zip_close_(Z, comment), R = x.
+kz2(R) :- current_output(S), zip_open_stream(S, Z, []), zip_lock(Z), R = x.
+kz3(R) :- current_output(S), zip_open_stream(S, Z, []), zip_unlock(Z), R = x.
+kz4(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_goto(Z, first), R = x.
+kz5(R) :- current_output(S), zip_open_stream(S, Z, []), zip_file_info_(Z, _, _), R = x.
+kz6(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_open_current(Z, _, []), R = x.
 % zipper_open_new_file_in_zip/4 refuses before the zipper is read. The pin: type_error(zipper, foo), instantiation_error for an unbound
 % zipper, domain_error(zip_level, 0) for [level(0)], domain_error(zip_method, bar) for [method(bar)].
 kr3(R) :- zipper_open_new_file_in_zip(foo, n, _, []), R = x.

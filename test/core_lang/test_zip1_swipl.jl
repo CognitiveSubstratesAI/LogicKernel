@@ -2,10 +2,10 @@
 # zipper_open_current/3, zip_file_info_/3) against swipl at the pin; test/core_lang/test_prof_swipl.jl's harness
 # test/core_lang/test_zip1_swipl.jl — through a PROGRAM: test_zip1_swipl.pl holds the rows, each a predicate `tN(R)`; the kernel consults it and
 # enumerates every solution of every row, and its lines are compared with test_zip1_swipl.out — swipl 10.1.20's own (the pin's), printed by the
-# driver below. When `swipl` is on PATH the .out is checked against a live run as well. No zipper can be made in the kernel (no zip reader or
-# deflate), so the rows hand a term that is no zipper, or a bad option list or stream, to the predicates: the answers are the pin's for such
-# arguments. KERNEL-ONLY testsets: the rows `kN` ('$rc_handle'/1 fails here, the pin succeeds), the rows `krN` and the Julia-level calls end in
-# the named refusal (NotPortedError, step ZIP1), checked with the refusal's culprit and text. UNTESTED when written: nothing compiled
+# driver below. When `swipl` is on PATH the .out is checked against a live run as well. The rows tN hand a term that is no zipper, or a bad
+# option list or stream, to the predicates: the answers are the pin's for such arguments. KERNEL-ONLY testsets: the rows `kN` ('$rc_handle'/1 fails
+# here, the pin succeeds), the rows `kwN` (zip_open_stream/3 on an output stream makes a zipper), the rows `krN` and `kzN` and the Julia-level calls
+# end in the named refusal (NotPortedError, step ZIP1), checked with the refusal's culprit and text. UNTESTED when written: nothing compiled
 # (lane F, pl-zip).
 using Test, LogicKernel
 const LK = LogicKernel
@@ -236,6 +236,52 @@ _zp_is_full(r, culprit, text) =
     @test kl == ["ok", (_row(n, _a("yes")) for n in names)...]
 end
 
+# S13AA: what zip_open_stream/3 puts in the zipper it makes (pl-zip.c 585-630): the stream as its input, `ZIP_STREAM`, the path `<stream>`, the
+# writer (no reader) for an output stream, and `close_parent(true)` as ZIP_CLOSE_STREAM_ON_CLOSE (the flag is clear for the default and for false)
+@testset "ZIP1: zip_open_stream/3 fills the zipper it makes (gd.zippers)" begin
+    for (row, flag) in (("kw0", 0), ("kw1", 0), ("kw2", LK.ZIP_CLOSE_STREAM_ON_CLOSE))
+        kl, ld = kernel_run(_TL, _ZP_PL, [row])
+        @test kl == ["ok", _row(row, _a("yes"))]
+        gd = LK._query_gd(ld)
+        @test length(gd.zippers) == 1
+        z = gd.zippers[1]
+        @test z.path == "<stream>"
+        @test z.input_type == LK.ZIP_STREAM
+        @test z.input isa LK.IOSTREAM
+        @test z.writer !== nothing && z.reader === nothing
+        @test z.flags == flag
+        @test z.serial == 1
+    end
+end
+
+# S13AA: a real zipper reaches the refusal of each predicate whose body is still without code: the culprit and the whole text (the kz rows of the .pl)
+@testset "ZIP1: a zipper handed to zip_clone, zip_close_, zip_lock, zip_unlock, zipper_goto, zip_file_info_, zipper_open_current is refused" begin
+    @test _zp_names("kz") == ["kz$i" for i in 0:6]
+    texts = (
+        ("kz0", "zip_clone", "unzClone of a zipper's reader (pl-zip.c:667)"),
+        ("kz1", "zip_close_", "zipClose and unzClose of a zipper (pl-zip.c:479)"),
+        ("kz2", "zip_lock", "zlock: the lock of a zipper (pl-zip.c:127)"),
+        ("kz3", "zip_unlock", "zunlock: the lock of a zipper (pl-zip.c:142)"),
+        (
+            "kz4", "zipper_goto",
+            "unzGoToFirstFile, unzGoToNextFile, unzLocateFile (pl-zip.c:989)",
+        ),
+        (
+            "kz5", "zip_file_info_",
+            "unzGetCurrentFileInfo64 of a zipper (pl-zip.c:1158)",
+        ),
+        (
+            "kz6", "zipper_open_current",
+            "unzOpenCurrentFile: an entry reader needs inflate (pl-zip.c:1118)",
+        ),
+    )
+    for (row, culprit, text) in texts
+        kl, ld = kernel_run(_TL, _ZP_PL, [row])
+        @test kl == ["ok", "$row notported"]
+        @test _zp_is_full(refusal_of(_TL, row), culprit, text)
+    end
+end
+
 # zipper_open_new_file_in_zip/4 is refused at entry (an input stream's zip_open_stream is no row: see the comment in the .pl file)
 @testset "ZIP1: zipper_open_new_file_in_zip/4 is refused" begin
     for row in ("kr3", "kr4", "kr5", "kr6")
@@ -290,6 +336,12 @@ end
     t3 = LK.PL_new_term_ref(ld)
     @test LK.unify_zipper(ld, t3, z2)
     @test z2.serial == 2 && LK.get_zipper(ld, t3) === z2 && LK.get_zipper(ld, t2) === z
+    # S13AA: a blob numbered past `gd.zippers` (slot 3 of two) names no zipper: type_error(zipper, T), never an index error
+    z3 = LK.zipper{LK.PL_local_data{_TL}}("r", UInt64(0), 3)
+    t4 = LK.PL_new_term_ref(ld)
+    @test LK.unify_zipper(gd, ld, t4, z3, LK.zipper[])
+    @test length(gd.zippers) == 2
+    @test LK.get_zipper(ld, t4) === nothing
     @test LK.rc_strerror(0) == "Unknown resource error"
     @test LK.rc_strerror(7) == "Unknown resource error"
     flags = (LK.RC_RDONLY, LK.RC_WRONLY, LK.RC_CREATE, LK.RC_TRUNC, LK.RC_RDWR)
