@@ -453,6 +453,23 @@ end
     @test LK.qlfLoadFileHash(st) === typemax(UInt64)       # (uint64_t)qlfGetInt64: -1 is all ones
 end
 
+@testset "atomFileContentHash (pl-qlf.c:1906-1918): the FNV-1a 64 of the file an atom names; 0 for a blob, for a missing file" begin
+    mktempdir() do d0
+        d = realpath(d0)
+        f = joinpath(d, "h.pl")
+        write(f, "a")
+        # `get_atom_text` gives the text of a text atom, then fileContentHash: the published FNV-1a 64 vector of "a"
+        @test LK.atomFileContentHash(_qb_atom(_R, f)) === 0xaf63dc4c8601ec8c
+        # a file that cannot be opened: `hash` stays 0
+        @test LK.atomFileContentHash(_qb_atom(_R, joinpath(d, "missing.pl"))) === UInt64(0)
+        # QLFB5-E2: a blob has no text (`get_atom_text` fails, pl-qlf.c:1912), so the hash stays 0 and nothing is opened;
+        # `sym_text` of a blob raises, which is what the row without the `is_blob` line would meet
+        blob = LK.mk_blob(_R, UInt64(7), :stream, -1)
+        @test LK.is_blob(blob)
+        @test LK.atomFileContentHash(blob) === UInt64(0)
+    end
+end
+
 @testset "pushPathTranslation / qlfFixSourcePath / loadFileName / popPathTranslation (pl-qlf.c:3818, 1782, 1837, 3871)" begin
     gd, ld = _qb_db(_R)
     mktempdir() do d0
