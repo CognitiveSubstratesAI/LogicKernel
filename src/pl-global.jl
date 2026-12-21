@@ -1115,6 +1115,8 @@ mutable struct PL_local_data{T} <: AbstractLocalData
     unusable::Bool                                              # (after a second overflow)
     trim_stack_requested::Bool                                  # trim_stack_requested (G1-A): perform a trim-stack
     fast_condition::Int                                         # fast_condition (0: NULL; an index)
+    sort_culprit::Vector{Int}                                   # (pl_nat_sort's `Word culprit[2]` while `incomparable` is `arbitrary`: read-only, never written then)
+    sort_err::Base.RefValue{Int}                                # (pl_nat_sort's `cmpex_t err` then: stays CMPEX_EQUAL)
     chp_scratch::ClauseChoice{T}                                # (a C-stack clause_choice)
     placeholder::T                                              # (argp_t's unread term)
     GD::Union{Nothing, PL_global_data{T}}                       # (the database the engine is made for; L1c)
@@ -1269,6 +1271,7 @@ function _bare_local_data(gd::PL_global_data{T}) where {T}
         0, 0, 0,                                # tmp: set by emptyStacks!
         false, false, 0,                        # exception.processing, in_hook, fr_rewritten
         nothing, false, false, 0,               # outofstack, unusable, trim_stack_requested, fast_condition
+        Int[0, 0], Ref(0),                      # sort_culprit, sort_err (CMPEX_EQUAL = 0)
         ClauseChoice{T}(nothing, word(0)), e,
         gd,                                     # GD: the engine's database (PL_open_query sets it again)
         source_location{T}(nothing, IOPOS()),
