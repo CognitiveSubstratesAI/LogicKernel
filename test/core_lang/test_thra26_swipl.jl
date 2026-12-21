@@ -776,6 +776,39 @@ end
     end
 end
 
+# The wake-up BEFORE the goal (`wakeupThreadsModule`) wakes every waiter that is not signalled yet, and the waiter needs the area's lock, which `thread_update/2` holds
+# while the goal runs: so in r12 the waiter is woken whatever the broadcast after the goal does. Here the waiter is flagged `signalled` by hand (as a producer that
+# signalled it without a wake-up would leave it), so the first wake finds it signalled, skips it and does not notify (`signal_waiting_threads`: `done == 0`): only the
+# `cv_broadcast`/`cv_signal` after a goal that succeeded (pl-thread.c:6711-6716) wakes it, and it then finds its goal true.
+@testset "THR-A26 r12e only the notify after a goal that succeeded wakes a flagged waiter" begin
+    for notify in (:broadcast, :signal)
+        _run() do gd, ld
+            m = LK.MODULE_user(gd)
+            ld2 = _engine2(gd)
+            ok, _ = _call(ld, _CREATE1, _a(:thra26_q))
+            @test ok
+            goal = _c(:thread_peek_message, _a(:thra26_q), _a(:go))
+            opts = _l(_c(:retry_every, _f(30.0)), _c(:timeout, _f(10.0)))
+            task = _spawn_wait(ld2, goal, opts)
+            @test _await_registered(ld2)
+            LK.TLD_set_LD(ld)
+            twf2 = ld2.thread_waiting_for
+            @test !twf2.signalled
+            twf2.signalled = true                   # flagged, not woken: the first wake skips it
+            t = time_ns()
+            send = _c(:thread_send_message, _a(:thra26_q), _a(:go))
+            ok, _ = _call(ld, _UPDATE, send, _l(_c(:notify, _a(notify))))
+            @test ok
+            res = fetch(task)
+            @test res[1] && res[3]                  # true: woken by the notify, not timed out
+            @test (time_ns() - t) / 1.0e9 < 8.0
+            @test !twf2.signalled                   # the woken waiter took the flag
+            @test _idle(ld2, m)
+            @test _idle(ld, m)
+        end
+    end
+end
+
 @testset "THR-A26 r12b the retry slice alone finds a goal that became true (swipl g03)" begin
     _run() do gd, ld
         m = LK.MODULE_user(gd)
