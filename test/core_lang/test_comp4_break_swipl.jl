@@ -280,28 +280,28 @@ end
     cf = _cf(gd, ld)
     n = length(cl.codes)                                                      # 11
     # row b01: set, then clear: both true
-    @test _break_at(gd, ld, cl, 0, :true) == LK.FTRUE
+    @test _break_at(gd, ld, cl, 0, Symbol("true")) == LK.FTRUE
     @test _table(gd, [cl]) == [(1, 0)]
-    @test _break_at(gd, ld, cl, 0, :false) == LK.FTRUE
+    @test _break_at(gd, ld, cl, 0, Symbol("false")) == LK.FTRUE
     @test isempty(gd.comp_breakpoints)
     # row b05: offset == code size is a domain_error(program_counter, 11), the last word (10) is fine
-    @test _break_at(gd, ld, cl, n, :true) == LK.FFALSE
+    @test _break_at(gd, ld, cl, n, Symbol("true")) == LK.FFALSE
     f = _formal_term(ld)
     @test f !== nothing && _show(LK.child(f, 1)) == "domain_error" &&
         _show(LK.child(f, 2)) == "program_counter"
     @test lk_value(LK.child(f, 3)) == n
-    @test _break_at(gd, ld, cl, 99, :false) == LK.FFALSE
+    @test _break_at(gd, ld, cl, 99, Symbol("false")) == LK.FFALSE
     @test _formal(ld) == ["domain_error", "program_counter", "<other>"]
-    @test _break_at(gd, ld, cf, 3, :true) == LK.FFALSE                         # `cf/1` has 3 words: 3 is out
+    @test _break_at(gd, ld, cf, 3, Symbol("true")) == LK.FFALSE                         # `cf/1` has 3 words: 3 is out
     @test _formal(ld) == ["domain_error", "program_counter", "<other>"]
-    @test _break_at(gd, ld, cl, n - 1, :true) == LK.FTRUE
+    @test _break_at(gd, ld, cl, n - 1, Symbol("true")) == LK.FTRUE
     @test _table(gd, [cl]) == [(1, n - 1)]
     # row b06: not breakable (b_var0 at 1, h_atom at 0): permission_error, false; clearing what was never set: existence_error
-    @test _break_at(gd, ld, cl, 1, :true) == LK.FFALSE
+    @test _break_at(gd, ld, cl, 1, Symbol("true")) == LK.FFALSE
     @test _formal(ld) == ["permission_error", "set", "break", "<other>"]
-    @test _break_at(gd, ld, cf, 0, :true) == LK.FFALSE
+    @test _break_at(gd, ld, cf, 0, Symbol("true")) == LK.FFALSE
     @test _formal(ld) == ["permission_error", "set", "break", "<other>"]
-    @test _break_at(gd, ld, cf, 0, :false) == LK.FFALSE
+    @test _break_at(gd, ld, cf, 0, Symbol("false")) == LK.FFALSE
     @test _formal(ld) == ["existence_error", "break", "<other>"]
     @test length(gd.comp_breakpoints) == 1
     # row b07: the bad flag, the bad offset (the flag is read before the offset)
