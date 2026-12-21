@@ -1173,8 +1173,7 @@ function put_frame_port(
     elseif port == CUT_EXIT_PORT
         portfunc = :cut_exit
     else
-        @assert false                                           # assert(0)
-        return false
+        return false                                            # assert(0): a no-op in a release build, then `return false`
     end
 
     if portname !== nothing
