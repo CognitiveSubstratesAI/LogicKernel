@@ -33,7 +33,7 @@
 import os
 import runpy
 
-TBOOT = [
+TBOOT_ALL = [
     "test/db/test_boot_image_swipl.jl",
     "test/db/test_boot_clauses_swipl.jl",
     "test/db/test_boot_messages_swipl.jl",
@@ -183,6 +183,28 @@ TBOOT = [
 ]
 
 
+# THE BASELINE'S SIZE (audit D-1583 item 2: run 50608384170's baseline job was cancelled at its 100-minute timeout, 153 target files at
+# about 1.4 minutes each): TBOOT, the files each mutant's targets name, is the 12 files that decide the boot rows (the first four files of
+# every row's own list before this split: the boot trio, the QLF, template, load, warning, exception, catch and continuation files, the
+# body-code pins and test_query.jl). A kill in any one of them is a kill; TBOOT_ALL (above) keeps the 146 files of the earlier list for a
+# re-run of a SURVIVOR on the wide list (tools/mutate_ci.py `targets` input / a branch of its own), and Q1, G1, G2 are killed in the first
+# file of the list.
+TBOOT = [
+    "test/db/test_boot_image_swipl.jl",
+    "test/db/test_boot_clauses_swipl.jl",
+    "test/db/test_boot_messages_swipl.jl",
+    "test/files/test_qlf_swipl.jl",
+    "test/db/test_gd_template.jl",
+    "test/files/test_load_swipl.jl",
+    "test/compile/test_compiler_warnings_swipl.jl",
+    "test/foreign/test_exceptions_swipl.jl",
+    "test/core_lang/test_catch_swipl.jl",
+    "test/core_lang/test_cont_boot_swipl.jl",
+    "test/compile/test_body_code_swipl.jl",
+    "test/foreign/test_query.jl",
+]
+
+
 def _first(fs):
     """The files `fs` first, then every other boot target (D-0238)."""
     return fs + [f for f in TBOOT if f not in fs]
@@ -217,6 +239,7 @@ TARGETS = TARGETS + [
     "test/core_lang/test_cont_boot_swipl.jl",
     "test/core_lang/test_tabling_min_swipl.jl",
 ]
+TARGETS = list(dict.fromkeys(TARGETS))                # no file twice in the baseline
 QL = "src/pl-qlf.jl"
 GL = "src/pl-global.jl"
 GT = "src/gd_template.jl"
