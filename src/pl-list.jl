@@ -414,6 +414,11 @@ function put_sort_list_cells(
     return nothing
 end
 
+# ORIGINAL: the read-only `culprit` and `err` that `pl_nat_sort` hands `nat_sort` while the flag `incomparable` is `arbitrary`
+# (they are never written then: `_sort_compare` asks `compare_std_cells` for no culprit and its answer is -1, 0 or 1).
+const _SORT_NO_CULPRIT = Int[0, 0]
+const _SORT_NO_ERR = Ref(CMPEX_EQUAL)
+
 # PORT: pl-list.c pl_nat_sort
 # DIVERGES: on the cells (above); `argv` as `prolog_list_to_sort_list_cells`'s.
 "Unify `out` with the list `in_` sorted (pl-list.c `pl_nat_sort`): by its keys when `pair`, by the argument path `argv` (sort/4), without duplicates when `remove_dups`."
@@ -431,12 +436,19 @@ function pl_nat_sort(
     end
     tmp = new_term_ref(ld)                              # a fresh global cell, referenced
     recs = L::List_Record_cells
-    culprit = Int[0, 0]
-    err = Ref(CMPEX_EQUAL)
-    l = nat_sort(ld, recs, 1, remove_dups, order, culprit, err)
-    if err[] != CMPEX_EQUAL
-        err[] == CMP_INCOMPARABLE && raiseIncomparable_cells(ld, culprit[1], culprit[2])
-        return false
+    if ld.prolog_flag_incomparable_error
+        culprit = Int[0, 0]                             # Word culprit[2]; cmpex_t err
+        err = Ref(CMPEX_EQUAL)
+        l = nat_sort(ld, recs, 1, remove_dups, order, culprit, err)
+        if err[] != CMPEX_EQUAL
+            err[] == CMP_INCOMPARABLE && raiseIncomparable_cells(ld, culprit[1], culprit[2])
+            return false
+        end
+    else
+        # `incomparable` is `arbitrary`: no comparison reports a culprit or fails (`_sort_compare`), so the two
+        # arguments are read-only stand-ins: upstream's are locals of the C stack (no allocation), and a vector
+        # and a `Ref` made per call were three allocations in every keysort/2 and sort/2 (the bagof/3 pin).
+        l = nat_sort(ld, recs, 1, remove_dups, order, _SORT_NO_CULPRIT, _SORT_NO_ERR)
     end
     put_sort_list_cells(ld, tmp, recs, l)
     return PL_unify(ld, out, tmp)
