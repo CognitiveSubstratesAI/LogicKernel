@@ -153,6 +153,34 @@ end
 # ONE extractor for both sides: how many times a line holds a given text
 _cv_count(lines, word) = sum(l -> length(findall(word, l)), lines; init=0)
 
+# KNOWN DIFFERENCES (kernel representation, DIVERGES in src/pl-comp.jl unify_vmi and src/pl-vmi.jl § OPERANDS): swipl stores a string, a
+# float and a big integer INLINE in the clause code (pl-vmi.c:556 H_FLOAT CODES_PER_DOUBLE, :603 H_MPZ and :615 H_STRING VM_DYNARGC: the
+# indirect's header, data and trailer words), the kernel holds them in the clause's literal table behind ONE operand word, so every PC
+# after such an instruction is smaller. The instructions and their order are the same; only the PC numbers differ. Rows: t23 (h_string
+# "str": swipl's i_exitfact at PC 3, kernel 2), t24 (h_mpz 10^20: 5, kernel 2), t25 (h_string "x" takes 3 words in swipl and 2 in the
+# kernel: swipl's h_float is at 7, h_pop at 9, i_exitfact at 10; the kernel's at 6, 8, 9). Each pair below is swipl's text (in the .out) and the kernel's.
+_cv_pc(pc::Int, instr::String) = "c[45]/2(i$pc,a" * _cv_codes(instr) * ")"
+const _CV_KERNEL_PCS = Dict(
+    "t23" => [_cv_pc(3, "i_exitfact") => _cv_pc(2, "i_exitfact")],
+    "t24" => [_cv_pc(5, "i_exitfact") => _cv_pc(2, "i_exitfact")],
+    "t25" => [
+        "c[45]/2(i7,c[104,95,102,108,111,97,116]/1(f1.5))" =>
+            "c[45]/2(i6,c[104,95,102,108,111,97,116]/1(f1.5))",
+        _cv_pc(9, "h_pop") => _cv_pc(8, "h_pop"),
+        _cv_pc(10, "i_exitfact") => _cv_pc(9, "i_exitfact")
+    ]
+)
+"The line the KERNEL answers for the .out line `l` (swipl's): the same, but for the PCs of the rows in `_CV_KERNEL_PCS`."
+function _cv_kernel_expected(l::String)::String
+    row = String(first(split(l, ' ')))
+    haskey(_CV_KERNEL_PCS, row) || return l
+    for (swipl_text, kernel_text) in _CV_KERNEL_PCS[row]
+        occursin(swipl_text, l) || error("_CV_KERNEL_PCS: $row has no `$swipl_text` in the .out")
+        l = replace(l, swipl_text => kernel_text; count=1)
+    end
+    return l
+end
+
 @testset "CLAUSEVM: '\$fetch_vm'/4, '\$vmi_property'/2, '\$clause_term_position'/3 == swipl's answers (the .out), through a program" begin
     names = _cv_names()
     expected = String.(readlines(_CV_OUT))
@@ -187,7 +215,7 @@ _cv_count(lines, word) = sum(l -> length(findall(word, l)), lines; init=0)
         @test _cv_count(kl[2:min(end, length(expected))], w) == _cv_count(body, w)
     end
     for i in eachindex(kl)
-        @test (i, kl[i]) == (i, expected[i])
+        @test (i, kl[i]) == (i, _cv_kernel_expected(expected[i]))
     end
 
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")

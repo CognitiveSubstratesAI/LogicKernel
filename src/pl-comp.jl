@@ -4763,7 +4763,12 @@ function unify_vmi(
         if kind == CA1_VAR || kind == CA1_FVAR || kind == CA1_CHP
             PL_put_integer(ld, a, VARNUM(w)) || return nothing
         elseif kind == CA1_INTEGER || kind == CA1_JUMP
-            PL_put_int64(ld, a, reinterpret(Int64, w)) || return nothing   # (scode)*bp++
+            # (scode)*bp++; the kernel's H_SMALLINT/B_SMALLINT operand is the tagged word (`consInt`, L1d step 4) where
+            # upstream's is the plain integer (pl-comp.c:3027 `Output_1(ci, .., (scode)i)`), so print its value
+            PL_put_int64(
+                ld, a,
+                op == H_SMALLINT || op == B_SMALLINT ? valInt(w) : reinterpret(Int64, w)
+            ) || return nothing
         elseif kind == CA1_DATA
             li = if op == B_UNIFY_FC || op == B_UNIFY_VC || op == B_EQ_VC || op == B_NEQ_VC
                 Int(w)
@@ -5944,7 +5949,14 @@ function vm_compile_instruction(
         elseif ak == CA1_INTEGER || ak == CA1_JUMP
             val = PL_get_intptr_ex(ld, a)
             val === nothing && return false
-            Output_a!(ci, reinterpret(code, Int64(val)))
+            if op == H_SMALLINT || op == B_SMALLINT
+                # the inverse of unify_vmi: the operand of these two is the tagged word (L1d step 4), `consInt(val)`
+                valInt(consInt(Int64(val))) == val ||
+                    return PL_error(ld, ERR_REPRESENTATION, mk_sym(T, :tagged_integer))
+                Output_a!(ci, consInt(Int64(val)))
+            else
+                Output_a!(ci, reinterpret(code, Int64(val)))
+            end
         elseif ak == CA1_WORD
             val = PL_get_int64_ex(ld, a)
             val === nothing && return false
