@@ -59,6 +59,13 @@ function _call(ld, f, args...)
 end
 _ans(ld, t::Int) = lk_answer(ld, t)
 
+# the message of the context of the pending exception (the third child of `context(Pred, Msg)`), the exception kept (nothing: none pending)
+function _ctxmsg(ld)
+    ex = LK.PL_exception(ld, 0)
+    ex == 0 && return nothing
+    return LK.child(LK.child(lk_answer(ld, ex), 3), 3)
+end
+
 const _CREATE3 = LK.pl_thread_create3_va
 const _JOIN = LK.pl_thread_join2_va
 const _DETACH = LK.pl_thread_detach1_va
@@ -155,6 +162,21 @@ end
     end
     # the refusals leave nothing behind
     @test ts.infos[1].joining_by == 0 && !LK.holdsLock(gd, LK.L_THREAD)
+    # a thread other than main joins itself (white-box: the engine is given the record of an ended thread as its own): the refusal is the test
+    # `info === ld.thread_info` of pl-thread.c:2926, not the lack of a task (the main thread has none); the record of an ended thread would be joined
+    ok, idref, info = _create(gd, ld, _rs("true"), _opts(_rf("alias", _rs("sj"))))
+    @test ok && _ended(info)
+    me = ld.thread_info
+    ld.thread_info = info
+    ok, _ = _join(ld, idref)
+    ld.thread_info = me
+    @test !ok
+    msg = _ctxmsg(ld)
+    @test msg !== nothing && lk_eq(msg, _rs("Cannot join self"))
+    @test _formal(ld) == ["permission_error", "join", "thread", "sj"]
+    @test info.joining_by == 0 && info.status == LK.PL_THREAD_SUCCEEDED
+    ok, st = _join(ld, idref)                                           # joined as usual from the main thread
+    @test ok && lk_eq(st, _rs("true"))
     # a thread being joined by another (white-box: the member that the join sets)
     ok, idref, info = _create(
         gd, ld, _rf("thread_get_message", _rs("go")), _opts(_rf("alias", _rs("w1")))
@@ -162,7 +184,10 @@ end
     @test ok
     info.joining_by = 99
     ok, _ = _join(ld, idref)
-    @test !ok && _formal(ld) == ["permission_error", "join", "thread", "w1"]
+    @test !ok
+    msg = _ctxmsg(ld)
+    @test msg !== nothing && lk_eq(msg, _rs("Already being joined"))   # pl-thread.c:2929
+    @test _formal(ld) == ["permission_error", "join", "thread", "w1"]
     @test info.joining_by == 99                                         # not reset by the refused join
     ok, _ = _call(ld, _DETACH, idref)
     @test !ok && _formal(ld) == ["permission_error", "detach", "thread", "w1"]
@@ -294,6 +319,18 @@ end
         end
     )
     @test LK.pthread_join_interruptible(ld, bad) == 0
+    # a signal handler that raises ends the wait with EINTR at the first slice (pl-thread.c:2896-2900): the task outlives it by 0.6 s, so a wait that
+    # goes on after the failed handler answers 0 and takes the whole 0.9 s
+    ok, _ = _call(ld, LK.pl_thread_signal2_va, _rs("main"), _rf("throw", _rs("oops")))
+    @test ok
+    slow2 = Threads.@spawn sleep(0.9)
+    t0 = time()
+    @test LK.pthread_join_interruptible(ld, slow2) == Int(Libc.EINTR)
+    @test time() - t0 < 0.8 && !istaskdone(slow2)
+    ex = LK.PL_exception(ld, 0)
+    @test ex != 0 && lk_eq(_ans(ld, ex), _rs("oops"))
+    LK.PL_clear_exception(ld)
+    wait(slow2)
 end
 
 @testset "THR-T9 r06: exitPrologThreads! joins a thread whose status is set and whose local data is not freed (pl-thread.c:1161-)" begin
