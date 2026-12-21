@@ -114,7 +114,7 @@ const _X_BALL = () -> _xf(:error, _xf(:io_error, _xs(:read), _xs(:a_file)), _xs(
         @test s.exception !== nothing
         @test s.exception[] isa LKX.StreamException{_X}
         @test ld.exception_term == 0                        # nothing pending: nothing to clear
-        @test LKX.reportStreamError(ld, s)                  # rc of PL_raise_exception
+        @test !LKX.reportStreamError(ld, s)                 # rc of PL_raise_exception, which is false (pl-fli.c: return false)
         @test ld.exception_term != 0
         @test lk_eq(lk_answer(ld, ld.exception_term), _X_BALL())
         @test s.exception === nothing                       # the record is dropped
@@ -125,18 +125,18 @@ end
 @testset "e07 an equal pending exception is cleared; a different one is kept" begin
     _x_with() do ld, s
         pend = _x_ref(ld, _X_BALL())
-        @test LKX.PL_raise_exception(ld, pend)
+        @test !LKX.PL_raise_exception(ld, pend)
         @test ld.exception_term != 0
         ex = _x_ref(ld, _X_BALL())                          # a distinct term, ==/2-equal to the pending one
         @test LKX.Sset_exception(ld, s, ex) == 0
         @test ld.exception_term == 0                        # cleared: reportStreamError raises it again
         @test s.exception !== nothing
-        @test LKX.reportStreamError(ld, s)
+        @test !LKX.reportStreamError(ld, s)
         @test lk_eq(lk_answer(ld, ld.exception_term), _X_BALL())
         LKX.PL_clear_exception(ld)
 
         other = _x_ref(ld, _xs(:other_ball))
-        @test LKX.PL_raise_exception(ld, other)
+        @test !LKX.PL_raise_exception(ld, other)
         ex2 = _x_ref(ld, _X_BALL())
         @test LKX.Sset_exception(ld, s, ex2) == 0
         @test ld.exception_term != 0                        # a different pending exception is kept
