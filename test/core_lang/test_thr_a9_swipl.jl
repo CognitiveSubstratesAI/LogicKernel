@@ -330,6 +330,23 @@ end
     @test ok && lk_eq(ans, _c(:frame, _i(pos(h.frF)), _i(cp), _a(:unify), _a(:foreign)))
 end
 
+@testset "THR-A9 put_frame_message: no room for its four references answers false (pl-trace.c:1093-1126)" begin
+    # pl-trace.c put_frame_message starts with `if ( !(av = PL_new_term_refs(4)) ) return false` (pl-fli.c:450-476: the
+    # reference is 0 when ensureLocalSpace fails). The local stack is full and its limit is the stack's own size (the limit
+    # formula of growStacks!, src/pl-gc.jl:194-196, with the global stack and the trail as they are), as in
+    # test_local_stack.jl's PL_new_term_ref row; the overflow is raised and the answer is false. The mutant A9-M92 goes on with
+    # the reference 0 and answers true or raises.
+    gd, ld, cl, h = _hand(_P)
+    pc = LK.Code(cl, 3)
+    t = LK.PL_new_term_ref(ld)
+    others = ld.gTop + ld.global_spare + length(ld.trail) + ld.trail_spare
+    ld.stacks_limit = ld.lMax + ld.local_spare + others
+    ld.lTop = ld.lMax
+    ok = LK.put_frame_message(ld, t, h.fr1, h.ch, pc, LK.CALL_PORT)
+    @test ok === false
+    @test ld.exception_term != 0 && ld.outofstack === :local   # the false came from the overflow, raised once
+end
+
 @testset "THR-A9 the help texts (pl-trace.c:900-960, 1915-1925; swipl 10.1.20)" begin
     gd, ld, cl, h = _hand(_P)
     # what swipl prints for the tracer's `h` command, byte for byte

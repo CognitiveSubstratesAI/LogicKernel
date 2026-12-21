@@ -264,10 +264,9 @@ MUTANTS = [
     dict(id="A9-M91 put_frame_message: the put results are not read (KILL put_frame_message testset)", file=TR, targets=TARGETS_A9,
          old="    return rc && PL_cons_functor_v(ld, t, frame4, av)", new="    return PL_cons_functor_v(ld, t, frame4, av)",
          equivalent="src/pl-trace.jl:put_frame_message: rc is the result of PL_put_atom/PL_put_intptr/PL_put_nil, which cannot fail on a term reference that exists (no stack to overflow)"),
-    dict(id="A9-M92 put_frame_message: a missing term reference is not refused (KILL put_frame_message testset)", file=TR,
+    dict(id="A9-M92 put_frame_message: a missing term reference is not refused (NOT equivalent, D-1586: PL_new_term_refs returns 0 when ensureLocalSpace fails, src/pl-fli.jl:37-39; KILL test_thr_a9_swipl.jl `no room for its four references` testset)", file=TR,
          targets=TARGETS_A9,
-         old="    av == 0 && return false\n", new="    nothing\n",
-         equivalent="src/pl-trace.jl:put_frame_message: PL_new_term_refs returns a reference >= 1 (the slot index is 1-based), never 0, unless the stack is out"),
+         old="    av == 0 && return false\n", new="    nothing\n"),
     # ---- the help texts (testset "the help texts") ----
     dict(id="A9-M93 _help_trace_text: the heading loses its colon (KILL help testset)", file=TR, targets=TARGETS_A9,
          old='    print(io, "Trace commands:\\n")', new='    print(io, "Trace commands\\n")'),
