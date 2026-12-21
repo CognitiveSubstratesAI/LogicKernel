@@ -78,6 +78,10 @@ end
 function _clause(gd, ld, head::_P, body::Union{Nothing, _P}=nothing)
     user = LK.MODULE_user(gd)
     proc = LK.lookupProcedure(LK.child(head, 1), LK.nchildren(head) - 1, user)
+    # evidence/COMP4/program.pl declares ca/1, cu/1, cf/1 `:- dynamic`, so swipl's layout (probe_layout.out) is that of a DYNAMIC
+    # predicate: pl-comp.c:2022-2027 sets ci->head_unify only for a predicate that is not P_DYNAMIC, so `X = f(Y)` stays in the body
+    # (B_UNIFY_VAR .. B_UNIFY_EXIT) here. The same declaration is made on the definition the clause is compiled for.
+    proc.definition.flags |= LK.P_DYNAMIC
     return LK.compileClause(gd, ld, head, body, proc, user)
 end
 
