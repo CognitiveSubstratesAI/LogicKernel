@@ -18,7 +18,7 @@ const _P = lk_term_type(Union{Int64, Float64, String, BigInt, Rational{BigInt}})
 
 _sym(name::Symbol) = LK.mk_sym(_P, name)
 _v() = LK.mk_var(_P, LK.fresh_var_keys!(1))
-_atom_of(codes::Vector{Int}) = _sym(Symbol(String(Char.(codes))))
+_atom_of(codes::AbstractVector{<:Integer}) = _sym(Symbol(String(Char.(codes))))
 _codes_of(t::_P) = Int[Int(c) for c in String(LK.sym_name(t))]
 
 # a database and an engine with an open foreign frame
@@ -230,7 +230,7 @@ end
 # swipl 10.1.20, evidence/CTYPE1/probe_case.out: upcase_atom/downcase_atom of Latin-1 characters whose map leaves Latin-1
 @testset "CTYPE1 c05: modify_case_latin_1_to_wide (pl-ctype.c:553-578)" begin
     codes(t) = LK._text_code_points(t)
-    mix = [0xb5, 0x41, 0xff, 0x42]          # µ A ÿ B
+    mix = Int[0xb5, 0x41, 0xff, 0x42]       # µ A ÿ B (Int: modify_case_latin_1_to_wide takes Vector{Int})
     # downcase: 0xB5 stays (swipl: down=[181]), 0xFF stays (255)
     d = LK.modify_case_latin_1_to_wide(mix, true)
     @test codes(d) == [0xb5, 0x61, 0xff, 0x62]
@@ -244,12 +244,12 @@ end
     # one wide character of the mapped text takes more than one byte of the UTF-8 buffer: the buffer is the mapped text
     @test length(u.text) > u.length
     # the characters of Latin-1 whose map stays inside it (swipl: e9 up=[201]; c9 down=[233]; df up=[223])
-    @test codes(LK.modify_case_latin_1_to_wide([0xe9], false)) == [0xc9]
-    @test codes(LK.modify_case_latin_1_to_wide([0xc9], true)) == [0xe9]
-    @test codes(LK.modify_case_latin_1_to_wide([0xdf], false)) == [0xdf]
+    @test codes(LK.modify_case_latin_1_to_wide(Int[0xe9], false)) == [0xc9]
+    @test codes(LK.modify_case_latin_1_to_wide(Int[0xc9], true)) == [0xe9]
+    @test codes(LK.modify_case_latin_1_to_wide(Int[0xdf], false)) == [0xdf]
     # a character above Latin-1 is mapped too, and by the same table (swipl: 3a3 down=[963]; 1c5 up=[452])
-    @test codes(LK.modify_case_latin_1_to_wide([0x3a3], true)) == [0x3c3]
-    @test codes(LK.modify_case_latin_1_to_wide([0x1c5], false)) == [0x1c4]
+    @test codes(LK.modify_case_latin_1_to_wide(Int[0x3a3], true)) == [0x3c3]
+    @test codes(LK.modify_case_latin_1_to_wide(Int[0x1c5], false)) == [0x1c4]
     # the empty text
     e = LK.modify_case_latin_1_to_wide(Int[], false)
     @test e.length == 0 && isempty(codes(e))
