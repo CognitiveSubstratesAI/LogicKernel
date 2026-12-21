@@ -26,7 +26,7 @@ _w_db()::_RDB = _rdb_unbooted(((_rs("wy"), nothing), (_rs("wp"), nothing)))
 "A term reference holding `t`."
 function _w_ref(ld::LK.PL_local_data{_R}, t::_R)::Int
     r = LK.PL_new_term_ref(ld)
-    LK.putSlotValue!(ld, r, t, LK.PutVarMap())
+    LK.putSlotValue!(ld, r + 1, t, LK.PutVarMap())      # term reference `r` is slot `r + 1`
     return r
 end
 
@@ -77,10 +77,10 @@ function _w_pue(
     ld = db.ld
     db.gd.halt_cleaning = cleaning
     fid = LK.PL_open_foreign_frame(ld)
+    ex = _w_ref(ld, ball)                                            # the ball's reference lives in the caller's frame, below every query
     qp = pflags === nothing ? 0 : _w_open(db, pflags)
     fid2 = qp == 0 ? nothing : LK.PL_open_foreign_frame(ld)          # the parent's foreign predicate opens the inner query inside its own frame
     q = _w_open(db, flags)
-    ex = _w_ref(ld, ball)
     n0 = length(ld.messages)
     rc = LK.print_unhandled_exception(ld, qid0 ? 0 : q, ex)
     added = length(ld.messages) - n0
@@ -125,8 +125,9 @@ end
     # the message is unhandled_exception(Ball)
     let db = _w_db(), ld = db.ld
         fid = LK.PL_open_foreign_frame(ld)
+        ex = _w_ref(ld, _W_ERROR)
         q = _w_open(db, LK.PL_Q_NORMAL)
-        @test LK.print_unhandled_exception(ld, q, _w_ref(ld, _W_ERROR))
+        @test LK.print_unhandled_exception(ld, q, ex)
         texts = [_rcanonical(m[2]) for m in ld.messages]
         @test "unhandled_exception(error(foo,_))" in texts
         @test all(m -> m[1] == :error, ld.messages)
