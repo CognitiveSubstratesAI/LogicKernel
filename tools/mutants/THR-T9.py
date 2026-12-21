@@ -79,7 +79,7 @@ MUTANTS = [
         new='return PL_unify_atom(ld, status, mk_sym(T, Symbol("false")))',
     ),
     dict(
-        id='T9-M10 thread_detach/1 detaches nothing (KILL T9 r03, b6 shape)',
+        id='T9-M10 thread_detach/1 detaches nothing (KILL T9 r02: `@test ok && info.detached` right after thread_detach/1; the join of w1 that follows waited forever and is now guarded by info.detached)',
         file=T,
         old='        info.detached = true                            # pthread_detach(info->tid) succeeded',
         new='        info.detached = false                           # pthread_detach(info->tid) succeeded',

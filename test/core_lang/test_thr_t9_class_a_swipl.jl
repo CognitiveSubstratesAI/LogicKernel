@@ -193,12 +193,16 @@ end
     @test !ok && _formal(ld) == ["permission_error", "detach", "thread", "w1"]
     @test !info.detached
     info.joining_by = 0
-    # a detached thread cannot be joined
+    # a detached thread cannot be joined. The join runs only when the thread IS detached: w1 waits for `go`, so a
+    # join that is not refused (T9-M10: thread_detach/1 leaves `detached` false) would wait for it forever, and the
+    # `go` is sent after. With the guard the failed `@test info.detached` is the verdict and the row goes on to `go`.
     ok, _ = _call(ld, _DETACH, idref)
     @test ok && info.detached
-    ok, _ = _join(ld, idref)
-    @test !ok && _formal(ld) == ["permission_error", "join", "thread", "w1"]
-    @test info.joining_by == 0
+    if info.detached
+        ok, _ = _join(ld, idref)
+        @test !ok && _formal(ld) == ["permission_error", "join", "thread", "w1"]
+        @test info.joining_by == 0
+    end
     ok, _ = _call(ld, _SEND2, _rs("w1"), _rs("go"))
     @test ok && _ended(info)
 end
