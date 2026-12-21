@@ -11,14 +11,15 @@ TL = ["test/core_lang/test_lane_d_swipl.jl", "test/core_text/test_read_stream_sw
 TARGETS = TL
 R = "src/pl-read.jl"
 F = "src/os/pl-file.jl"
+A = "src/pl-atom.jl"          # S13O: `_normalize_hook` lives here
 PF = "src/os/pl-prologflag.jl"   # S05H: atom_to_unicode_atoms_ex lives here on HEAD (LD9-17..21)
 MUTANTS = [
-    dict(id="LD9-1 _normalize_hook: NFD instead of NFC (KILL: n01-n10, d385)", file=R, targets=TL,
+    dict(id="LD9-1 _normalize_hook: NFD instead of NFC (KILL: n01-n10, d385)", file=A, targets=TL,
          old='_normalize_hook(str::String)::String = Base.Unicode.normalize(str, :NFC)\n',
          new='_normalize_hook(str::String)::String = Base.Unicode.normalize(str, :NFD)\n'),
     dict(id="LD9-2 get_token: the nfc policy is never taken (KILL: n01, n03)", file=R, targets=TL,
-         old='    if rd.unicode_atoms == S_UATOMS_NFC             # normalize_hook(start, &txt.length)\n',
-         new='    if false             # normalize_hook(start, &txt.length)\n'),
+         old='    if nfc_hook !== nothing                         # GD->atoms.normalize_hook(start, &txt.length)\n',
+         new='    if false                         # GD->atoms.normalize_hook(start, &txt.length)\n'),
     dict(id="LD9-3 get_token: the error policy never tests (KILL: d385, d387, d402, d404, d406)", file=R, targets=TL,
          old="        if rd.unicode_atoms == S_UATOMS_ERROR       # switch (_PL_rd->unicode_atoms); ACCEPT keeps the text\n",
          new="        if false\n"),
@@ -47,8 +48,8 @@ MUTANTS = [
          old='    any_combining || return false\n',
          new='    any_combining || return true\n'),
     dict(id="LD9-12 atom_text_not_in_nfc: the exact test is skipped, any combining mark is not-NFC (KILL: n11: a stable mark; EQUIVALENT if the kernel's wcwidth(U+0941) is 1)", file=R, targets=TL,
-         old='    return _normalize_hook(str) != str\n',
-         new='    return true\n'),
+         old='        return (hook(str)::String) != str ',
+         new='        return true '),
     dict(id="LD9-13 read_term: the unicode_atoms option is read and dropped (KILL: d402, d403 vs d406; n06)", file=R, targets=TL,
          old="            rd.unicode_atoms = mode\n        elseif rd.unicode_atoms == S_UATOMS_NFC",
          new="            nothing\n        elseif rd.unicode_atoms == S_UATOMS_NFC"),
