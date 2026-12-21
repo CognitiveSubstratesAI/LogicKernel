@@ -342,6 +342,10 @@ end
     others = ld.gTop + ld.global_spare + length(ld.trail) + ld.trail_spare
     ld.stacks_limit = ld.lMax + ld.local_spare + others
     ld.lTop = ld.lMax
+    # the overflow's context counts the choice points from ld.BFR (pl-alloc.c choice_points, src/pl-alloc.jl:80-93), a chain that
+    # ends with no query left is not tested for (as upstream): the hand-made choice point `h.ch` has no parent and no query
+    # holds it, so the count would not end. The message is made for `h.ch`, which is passed by number, not through BFR.
+    ld.BFR = 0
     ok = LK.put_frame_message(ld, t, h.fr1, h.ch, pc, LK.CALL_PORT)
     @test ok === false
     @test ld.exception_term != 0 && ld.outofstack === :local   # the false came from the overflow, raised once
