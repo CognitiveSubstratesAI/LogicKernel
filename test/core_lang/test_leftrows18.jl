@@ -453,8 +453,9 @@ end
     ld.exception_pending = ball
     @test _l18_port(ld, fr, Int(LK.EXCEPTION_PORT)) == (true, "exception(lr18_ball)")
     ld.exception_pending = 0
-    # a mask that is no port: `default: assert(0)` upstream (false in a release build)
-    @test _l18_port(ld, fr, Int(0x020))[1] == false
+    # a mask that is no port: `default: assert(0); return false;` upstream, and assert() is live in the pin's released binary
+    # (cmake/BuildType.cmake: no build type defines NDEBUG), so the C assertion fires
+    @test_throws AssertionError _l18_port(ld, fr, Int(0x020))
 end
 
 # ── pl-trace.c put_frame_message ──
@@ -490,8 +491,8 @@ end
     ff = _l18_frame!(ld, fdef; clause=gd.clauses_top_cref)
     @test msg(ff, ch, pc, Int(LK.CALL_PORT)) ==
         (true, "frame($(ld.frames[ff].base),$cb,call,foreign)")
-    # a port that is none: the message is not made
-    @test msg(fr, ch, pc, Int(0x020))[1] == false
+    # a port that is none: put_frame_port's `default: assert(0)` fires (assert() is live in the pin's released binary)
+    @test_throws AssertionError msg(fr, ch, pc, Int(0x020))
 end
 
 # ── pl-wam.c isCaughtInOuterQuery ──
