@@ -421,6 +421,41 @@ end
     LKE.PL_discard_foreign_frame(ld, fid)
 end
 
+# printMessagev calls print_message/2 with PL_Q_PASS_EXCEPTION (pl-error.c:1031-1033 at the pin): an exception raised in it stays
+# PENDING in the engine and printMessage returns false (pl-error.c:1051-1056: `!rc && PL_exception(0)` keeps it, rc stays false).
+# A user:message_hook/3 that throws makes print_message/2 raise: swipl 10.1.20 queried 2026-12-21 (a file with
+# `message_hook(io_warning(user_error, lk_e6_probe), warning, _) :- throw(lk_e6_ball).`, then `catch(print_message(warning,
+# io_warning(user_error, lk_e6_probe)), B, true)`): B = lk_e6_ball, the ball reaches the caller of print_message/2 (boot/messages.pl
+# 2540-2543, 2566-2579: nothing in print_message/2 catches it). LB4B2-E6 (PL_Q_CATCH_EXCEPTION in its place): the query's
+# PL_next_solution ends in `resumeAfterException(ld, clear = (flags & PL_Q_PASS_EXCEPTION) == 0, …)` (src/pl-wam.jl:7811), which
+# clears the pending ball; PL_call_predicate then returns false with NO exception pending, so printMessagev's `!rc && PL_exception(0)`
+# test (src/pl-error.jl:1268) is false and `rc = true`: printMessage returns TRUE and nothing is pending. This row sees both.
+@testset "LB4 b2: an exception raised in print_message/2 stays pending and printMessage returns false (LB4B2-E6)" begin
+    gd = LKE.PL_global_data{_E}()
+    ld = LKE.PL_local_data{_E}(gd)
+    hook = tempname() * "_lk_e6_hook.pl"
+    write(
+        hook,
+        "message_hook(io_warning(user_error, lk_e6_probe), warning, _Lines) :-\n    throw(lk_e6_ball).\n"
+    )
+    hst, hball = LKE.load_file!(gd, ld, hook)
+    rm(hook; force=true)
+    @test hst === :ok
+    LKE.set_standard_stream!(ld, LKE.SNO_USER_ERROR, IOBuffer())
+    fid = LKE.PL_open_foreign_frame(ld)
+    msg = LKE.PL_new_term_ref(ld)
+    LKE.putSlotValue!(ld, msg + 1, _ef(:io_warning, _es(:user_error), _es(:lk_e6_probe)))
+    ctx0 = ld.fli_context
+    @test ld.exception_term == 0                            # nothing pending before
+    @test !LKE.printMessage(ld, :warning, msg)              # false: print_message/2 raised (CATCH: true)
+    @test LKE.PL_exception(ld, 0) != 0                      # the hook's ball is pending (CATCH: cleared by resumeAfterException)
+    @test lk_eq(lk_answer(ld, ld.exception_term), _es(:lk_e6_ball))   # the hook ran: only it throws this ball
+    @test ld.fli_context == ctx0                            # the wakeup frame is closed
+    @test ld.in_print_message == 0
+    LKE.PL_clear_exception(ld)
+    LKE.PL_discard_foreign_frame(ld, fid)
+end
+
 # pushWordAsTermRef/popTermRef (pl-fli.c 404-419): every error built from a word culprit hands its
 # temporary handles back — the ring's top is 0 again and each handle references its PERMANENT cell,
 # unbound (a handle left bound, or a fresh cell, would be freed under it by the next Undo!).
