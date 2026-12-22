@@ -125,12 +125,77 @@ kz3(R) :- current_output(S), zip_open_stream(S, Z, []), zip_unlock(Z), R = x.
 kz4(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_goto(Z, first), R = x.
 kz5(R) :- current_output(S), zip_open_stream(S, Z, []), zip_file_info_(Z, _, _), R = x.
 kz6(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_open_current(Z, _, []), R = x.
-% zipper_open_new_file_in_zip/4 refuses before the zipper is read. The pin: type_error(zipper, foo), instantiation_error for an unbound
-% zipper, domain_error(zip_level, 0) for [level(0)], domain_error(zip_method, bar) for [method(bar)].
-kr3(R) :- zipper_open_new_file_in_zip(foo, n, _, []), R = x.
-kr4(R) :- zipper_open_new_file_in_zip(_, _, _, []), R = x.
-kr5(R) :- zipper_open_new_file_in_zip(foo, n, _, [level(0)]), R = x.
-kr6(R) :- zipper_open_new_file_in_zip(foo, n, _, [method(bar)]), R = x.
+% kernel-only (S13AM): zipper_open_new_file_in_zip/4 (pl-zip.c 889-945 at the pin, the body is written; kr3-kr6 of S13AA, the refusal rows, are replaced by ke0-ke7).
+% Every expected value is swipl 10.1.20's own (queried: the goals are the rows' texts). The order of the C: the options (type errors of the list and of
+% each value), the level (1-9) and the method (deflated, store), THEN the zipper, then the name, then the state (ZIP_WRITE_ENTRY), then minizip.
+ke0(R) :- err(zipper_open_new_file_in_zip(foo, n, _, []), R).
+ke1(R) :- err(zipper_open_new_file_in_zip(_, n, _, []), R).
+ke2(R) :- err(zipper_open_new_file_in_zip(foo, n, _, [level(0)]), R).
+ke3(R) :- err(zipper_open_new_file_in_zip(foo, n, _, [method(bar)]), R).
+ke4(R) :- err(zipper_open_new_file_in_zip(foo, n, _, [level(10)]), R).
+ke5(R) :- err(zipper_open_new_file_in_zip(foo, n, _, [level(x)]), R).
+ke6(R) :- err(zipper_open_new_file_in_zip(foo, n, _, [time(x)]), R).
+ke7(R) :- err(zipper_open_new_file_in_zip(foo, n, _, [zip64(maybe)]), R).
+% the OPT_STRING options: a compound is refused as a string (swipl: type_error(string, f(x))); an unbound comment is an instantiation error
+ke8(R) :- err(zipper_open_new_file_in_zip(foo, n, _, [extra(f(x))]), R).
+ke9(R) :- err(zipper_open_new_file_in_zip(foo, n, _, [comment(_)]), R).
+ke10(R) :- err(zipper_open_new_file_in_zip(foo, n, _, notalist), R).
+ke11(R) :- err(zipper_open_new_file_in_zip(foo, n, _, [method(1)]), R).
+% a real zipper (a writer over a null stream): the name is a string (type_error(string, f(x))), an unbound name an instantiation error
+ke12(R) :- open_null_stream(S), zip_open_stream(S, Z, []), err(zipper_open_new_file_in_zip(Z, f(x), _, []), R), close(S).
+ke13(R) :- open_null_stream(S), zip_open_stream(S, Z, []), err(zipper_open_new_file_in_zip(Z, _, _, []), R), close(S).
+% the state: a second entry while the first is open, and a close of the zipper while an entry is open, are permission errors (action new_file, close)
+ke14(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, []),
+    err(zipper_open_new_file_in_zip(Z, 'b.txt', _, []), R), close(E), close(S).
+ke15(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, []),
+    err(zip_close_(Z, c), R), close(E), close(S).
+% byte counts of the archive on the stream (local header, the data, the central directory, the end record): stored entry of 2 bytes, two entries
+% (one with comment and an empty extra), 100 bytes deflated at level 9, a comment and an extra field and time(0), a number as comment and
+% an atom as extra with zip64(true), two entries of one name, and a close of the zipper after the entry is closed (the state is idle again: true)
+ke16(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, [method(store)]),
+    put_byte(E, 65), put_byte(E, 66), close(E), zip_close_(Z, c), byte_count(S, B), close(S), R = B.
+ke17(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, [method(store)]),
+    put_byte(E, 65), close(E),
+    zipper_open_new_file_in_zip(Z, 'b.txt', E2, [method(store), comment("hi"), extra("")]), close(E2),
+    zip_close_(Z, c), byte_count(S, B), close(S), R = B.
+ke18(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, [level(9)]),
+    forall(between(1, 100, _), put_byte(E, 65)), close(E), zip_close_(Z, c), byte_count(S, B), close(S), R = B.
+ke19(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, []),
+    ( is_stream(E) -> R0 = stream ; R0 = nostream ), ( stream_property(E, mode(M)) -> true ; M = none ),
+    ( stream_property(E, type(Ty)) -> true ; Ty = none ), close(E), close(S), R = r(R0, M, Ty).
+ke20(R) :- open_null_stream(S), zip_open_stream(S, Z, []),
+    zipper_open_new_file_in_zip(Z, 'a.txt', E, [comment(hello), extra("ab"), time(0)]),
+    close(E), zip_close_(Z, c), byte_count(S, B), close(S), R = B.
+ke21(R) :- open_null_stream(S), zip_open_stream(S, Z, []),
+    zipper_open_new_file_in_zip(Z, 'a.txt', E, [comment(123), extra(abc), zip64(true)]),
+    close(E), zip_close_(Z, c), byte_count(S, B), close(S), R = B.
+ke22(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, []), close(E),
+    zipper_open_new_file_in_zip(Z, 'a.txt', E2, []), close(E2), zip_close_(Z, c), byte_count(S, B), close(S), R = B.
+ke23(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, []), close(E),
+    err(zip_close_(Z, c), R0), close(S), R = R0.
+% the entry is left open: the testset reads the zipper (state ZIP_WRITE_ENTRY, flag ZIP_RELEASE_ON_CLOSE)
+ke24(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', _, []), R = opened.
+% the headers of an archive written to a file (swipl 10.1.20's own answer): three entries with different options, the local headers read back
+% (method, general flags, compressed size, name length, extra length) and the central headers (extra length, comment length). Entry a: store, time
+% 1700000000; b: level 9 (flag bit 1), extra "xyz" (local extra 3), comment "hello" (central comment 5), time 1800000000; c: level 1, zip64(true) (the
+% zip64 extra field is 20 bytes), comment abc. The two DOS times differ (the zone is the machine's: the row says only differ or same).
+u16(L, O, V) :- nth0(O, L, A), O1 is O+1, nth0(O1, L, B), V is A + 256*B.
+u32(L, O, V) :- u16(L, O, A), O2 is O+2, u16(L, O2, B), V is A + 65536*B.
+local_hdr(L, O, h(M,F,Tm,Dt,CS,NL,EL), Next) :- u32(L, O, 0x04034b50), O6 is O+6, u16(L, O6, F), O8 is O+8, u16(L, O8, M),
+   O10 is O+10, u16(L, O10, Tm), O12 is O+12, u16(L, O12, Dt), O18 is O+18, u32(L, O18, CS), O26 is O+26, u16(L, O26, NL), O28 is O+28, u16(L, O28, EL),
+   Next is O + 30 + NL + EL + CS.
+central_hdr(L, O, c(NL,EL,CL), Next) :- u32(L, O, 0x02014b50), O28 is O+28, u16(L, O28, NL), O30 is O+30, u16(L, O30, EL), O32 is O+32, u16(L, O32, CL),
+   Next is O + 46 + NL + EL + CL.
+ke25(R) :- tmp_file(zip, F), open(F, write, S, [type(binary)]), zip_open_stream(S, Z, [close_parent(true)]),
+    zipper_open_new_file_in_zip(Z, 'a.txt', E1, [method(store), time(1700000000)]), put_byte(E1, 65), put_byte(E1, 66), close(E1),
+    zipper_open_new_file_in_zip(Z, 'b.txt', E2, [level(9), extra("xyz"), comment("hello"), time(1800000000)]), forall(between(1,50,_), put_byte(E2, 66)), close(E2),
+    zipper_open_new_file_in_zip(Z, 'c.txt', E3, [level(1), zip64(true), comment(abc)]), put_byte(E3, 67), close(E3),
+    zip_close_(Z, c),
+    open(F, read, In, [type(binary)]), read_stream_to_codes(In, L), close(In), delete_file(F),
+    local_hdr(L, 0, h(M1,F1,T1,D1,C1,N1,X1), O2), local_hdr(L, O2, h(M2,F2,T2,D2,C2,N2,X2), O3), local_hdr(L, O3, h(M3,F3,_,_,C3,N3,X3), O4),
+    central_hdr(L, O4, c(_,Y1,K1), P2), central_hdr(L, P2, c(_,Y2,K2), P3), central_hdr(L, P3, c(_,Y3,K3), _),
+    ( T1-D1 \== T2-D2 -> TD = differ ; TD = same ),
+    R = r(l(M1,F1,C1,N1,X1,Y1,K1), l(M2,F2,C2,N2,X2,Y2,K2), l(M3,F3,C3,N3,X3,Y3,K3), TD).
 % kernel-only (S13AL): zip_close_/2 on a REAL zipper, a writer over a null stream (pl-zip.c 676-698 at the pin: the comment is a variable, an atom or a string,
 % checked BEFORE the zipper moves to ZIP_CLOSE; the close writes minizip's end record; a second close is permission_error(close, zipper, Z)). The expected
 % values are the C's by reading (swipl was not queried); the comment errors are type_error(string, C) because PL_get_text names `string` when CVT_STRING is set.

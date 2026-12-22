@@ -223,7 +223,7 @@ _zp_is(r, culprit, prefix) =
     r !== nothing && r[1] == culprit && startswith(r[2], prefix) && r[3] == "ZIP1"
 
 # the same with the WHOLE text: `text` is the refusal's complete wording (the kernel's own: swipl has no such text, it raises
-# type_error(zipper, foo) for kr3-kr6 and goes on to write an entry for a real zipper)
+# type_error(zipper, foo) for a non-zipper and goes on to write an entry for a real zipper)
 _zp_is_full(r, culprit, text) =
     r !== nothing && r[1] == culprit && r[2] == text && r[3] == "ZIP1"
 
@@ -327,17 +327,87 @@ end
     LK.PL_close_foreign_frame(ld, fid)
 end
 
-# zipper_open_new_file_in_zip/4 is refused at entry (an input stream's zip_open_stream is no row: see the comment in the .pl file)
-@testset "ZIP1: zipper_open_new_file_in_zip/4 is refused" begin
-    for row in ("kr3", "kr4", "kr5", "kr6")
-        kl, ld = kernel_run(_TL, _ZP_PL, [row])
-        @test kl == ["ok", "$row notported"]
-    end
-    # zipper_open_new_file_in_zip/4 refuses at entry: before the zipper, whatever the arguments
-    entry = "a zip entry writer: options extra, comment, time; deflate (pl-zip.c:889)"
-    for row in ("kr3", "kr4", "kr5", "kr6")
-        @test _zp_is_full(refusal_of(_TL, row), "zipper_open_new_file_in_zip", entry)
-    end
+# S13AM: zipper_open_new_file_in_zip/4 is the body of pl-zip.c 889-945 (the rows ke0-ke25 of the .pl; every expected value but ke24's is swipl 10.1.20's own,
+# queried, so the testset is a differential on the pinned answers). UNVERIFIED by a run when written: the byte counts of ke16-ke22 (the kernel's deflate
+# against zlib's, minizip's headers) and the stream properties of ke19 are the first thing to read if the testset fails.
+@testset "ZIP1: zipper_open_new_file_in_zip/4 opens an entry stream (kernel-only rows ke)" begin
+    names = _zp_names("ke")
+    @test names == ["ke$i" for i in 0:25]
+    kl, ld = kernel_run(_TL, _ZP_PL, names)
+    err(e...) = _c("err", e...)
+    te(t, v) = err(_c("type_error", _a(t), v))
+    de(t, v) = err(_c("domain_error", _a(t), v))
+    pe(a) = err(_c("permission_error", _a(a), _a("zipper"), _c("blob", _a("zipper"))))
+    ie = err(_a("instantiation_error"))
+    @test kl == [
+        "ok",
+        _row("ke0", te("zipper", _a("foo"))),
+        _row("ke1", ie),
+        _row("ke2", de("zip_level", "i0")),
+        _row("ke3", de("zip_method", _a("bar"))),
+        _row("ke4", de("zip_level", "i10")),
+        _row("ke5", te("integer", _a("x"))),
+        _row("ke6", te("float", _a("x"))),
+        _row("ke7", te("bool", _a("maybe"))),
+        _row("ke8", te("string", _c("f", _a("x")))),
+        _row("ke9", ie),
+        _row("ke10", te("list", _a("notalist"))),
+        _row("ke11", te("atom", "i1")),
+        _row("ke12", te("string", _c("f", _a("x")))),
+        _row("ke13", ie),
+        _row("ke14", pe("new_file")),
+        _row("ke15", pe("close")),
+        _row("ke16", "i110"),
+        _row("ke17", "i197"),
+        _row("ke18", "i114"),
+        _row("ke19", _c("r", _a("stream"), _a("write"), _a("binary"))),
+        _row("ke20", "i117"),
+        _row("ke21", "i136"),
+        _row("ke22", "i198"),
+        _row("ke23", _a("true")),
+        _row("ke24", _a("opened")),
+        _row(
+            "ke25",
+            _c(
+                "r", _c("l", "i0", "i0", "i2", "i5", "i0", "i0", "i0"),
+                _c("l", "i8", "i2", "i6", "i5", "i3", "i0", "i5"),
+                _c("l", "i8", "i6", "i3", "i5", "i20", "i0", "i3"), _a("differ")
+            )
+        )
+    ]
+end
+
+# S13AM: what the call leaves in the zipper (pl-zip.c 936-944): the state ZIP_WRITE_ENTRY (the acquire) and the flag ZIP_RELEASE_ON_CLOSE (set only when minizip
+# opened the entry); a closed entry puts the zipper back to ZIP_IDLE (`Sclose_zip_entry`: the flag is set, so `zrelease`)
+@testset "ZIP1: an open entry holds the zipper in ZIP_WRITE_ENTRY with ZIP_RELEASE_ON_CLOSE; closing it releases the zipper" begin
+    kl, ld = kernel_run(_TL, _ZP_PL, ["ke24"])
+    @test kl == ["ok", _row("ke24", _a("opened"))]
+    z = LK._query_gd(ld).zippers[1]
+    @test z.state == LK.ZIP_WRITE_ENTRY
+    @test (z.flags & LK.ZIP_RELEASE_ON_CLOSE) != 0
+    @test z.writer !== nothing
+    kl, ld = kernel_run(_TL, _ZP_PL, ["ke16"])
+    z = LK._query_gd(ld).zippers[1]
+    @test z.state == LK.ZIP_CLOSE                # the entry closed (released to idle), then zip_close_/2
+    @test z.path === nothing                     # close_zipper ran
+    # a refused option leaves the zipper alone: no entry was acquired
+    kl, ld = kernel_run(_TL, _ZP_PL, ["ke13"])
+    z = LK._query_gd(ld).zippers[1]
+    @test z.state == LK.ZIP_IDLE
+    @test (z.flags & LK.ZIP_RELEASE_ON_CLOSE) == 0
+end
+
+# S13AM: the option table of pl-zip.c 876-885, the strlen of a char * (`_zip_cstr`)
+@testset "ZIP1: zip_new_file_options and _zip_cstr" begin
+    @test [(o.name, o.type) for o in LK.zip_new_file_options] == [
+        (:extra, LK.OPT_STRING), (:comment, LK.OPT_STRING), (:time, LK.OPT_DOUBLE),
+        (:method, LK.OPT_ATOM), (:level, LK.OPT_INT), (:zip64, LK.OPT_BOOL)
+    ]
+    @test LK._zip_cstr(UInt8[0x61, 0x00, 0x62]) == UInt8[0x61]
+    @test LK._zip_cstr(UInt8[0x00]) == UInt8[]
+    @test LK._zip_cstr(UInt8[]) == UInt8[]
+    b = UInt8[0x61, 0x62]
+    @test LK._zip_cstr(b) === b                  # no NUL: the vector itself
 end
 
 # the three refusals that are Julia functions (their callers: the resource database of
