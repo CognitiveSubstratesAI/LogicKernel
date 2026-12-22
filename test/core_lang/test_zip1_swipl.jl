@@ -256,10 +256,9 @@ end
 
 # S13AA: a real zipper reaches the refusal of each predicate whose body is still without code: the culprit and the whole text (the kz rows of the .pl)
 @testset "ZIP1: a zipper handed to zip_clone, zip_close_, zip_lock, zip_unlock, zipper_goto, zip_file_info_, zipper_open_current is refused" begin
-    @test _zp_names("kz") == ["kz$i" for i in 0:6]
+    @test _zp_names("kz") == ["kz$i" for i in (0, 2, 3, 4, 5, 6)]   # kz1 (zip_close_/2) is written: rows kc0-kc9
     texts = (
         ("kz0", "zip_clone", "unzClone of a zipper's reader (pl-zip.c:667)"),
-        ("kz1", "zip_close_", "zipClose and unzClose of a zipper (pl-zip.c:479)"),
         ("kz2", "zip_lock", "zlock: the lock of a zipper (pl-zip.c:127)"),
         ("kz3", "zip_unlock", "zunlock: the lock of a zipper (pl-zip.c:142)"),
         (
@@ -280,6 +279,52 @@ end
         @test kl == ["ok", "$row notported"]
         @test _zp_is_full(refusal_of(_TL, row), culprit, text)
     end
+end
+
+# S13AL: zip_close_/2 on a real zipper (pl-zip.c 676-698): the comment check, the ZIP_CLOSE acquire, close_zipper (the rows kc0-kc9 of the .pl)
+@testset "ZIP1: zip_close_/2 closes a zipper (kernel-only rows kc)" begin
+    names = _zp_names("kc")
+    @test names == ["kc$i" for i in 0:9]
+    kl, ld = kernel_run(_TL, _ZP_PL, names)
+    te(t, v) = _c("te", _a(t), v)
+    @test kl == [
+        "ok",
+        _row("kc0", _a("closed")),
+        _row("kc1", _a("closed")),
+        _row("kc2", _a("closed")),
+        _row("kc3", te("string", _c("f", _a("x")))),
+        _row("kc4", te("string", "i42")),
+        _row("kc5", _c("pe", _a("close"), _a("zipper"))),
+        _row("kc6", _a("closed")),
+        _row("kc7", _a("closed")),
+        _row("kc8", _a("open")),
+        _row("kc9", "i22")
+    ]
+end
+
+# S13AL: a zipper whose entry is open (ZIP_READ_ENTRY) is closed LATER (the delay of pl-zip.c 690-692: `Sclose_zip_entry` closes it); an idle one is
+# closed now: close_zipper dropped its path and the state is ZIP_CLOSE either way
+@testset "ZIP1: zip_close_/2 delays the close of a zipper with an open entry, closes an idle one now" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    ctx = LK.foreign_context{_TL}(LK.FRG_FIRST_CALL, UInt(0), nothing)
+    fid = LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, 2)
+    z = LK.zipper{LK.PL_local_data{_TL}}("p", UInt64(0), 0)
+    z.state = LK.ZIP_READ_ENTRY
+    @test LK.unify_zipper(ld, a, z)
+    LK.PL_put_atom(ld, a + 1, mk_sym(_TL, :c))
+    @test LK.pl_zip_close2_va(ld, a, 2, ctx) == LK.FTRUE
+    @test z.state == LK.ZIP_CLOSE
+    @test z.path == "p"                         # delayed: close_zipper did not run
+    b = LK.PL_new_term_refs(ld, 2)
+    y = LK.zipper{LK.PL_local_data{_TL}}("q", UInt64(0), 0)
+    @test LK.unify_zipper(ld, b, y)
+    LK.PL_put_variable(ld, b + 1)               # an unbound comment is allowed
+    @test LK.pl_zip_close2_va(ld, b, 2, ctx) == LK.FTRUE
+    @test y.state == LK.ZIP_CLOSE
+    @test y.path === nothing                    # close_zipper ran
+    LK.PL_close_foreign_frame(ld, fid)
 end
 
 # zipper_open_new_file_in_zip/4 is refused at entry (an input stream's zip_open_stream is no row: see the comment in the .pl file)

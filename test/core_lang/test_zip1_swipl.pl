@@ -119,7 +119,7 @@ kw2(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(true)]), ( blob
 % kernel-only (S13AA): a REAL zipper (the writer of zip_open_stream on the current output) handed to each predicate whose body is still a named refusal
 % (NotPortedError, step ZIP1; swipl runs the call): the rows end in the refusal of the predicate, whose culprit and whole text the testset checks.
 kz0(R) :- current_output(S), zip_open_stream(S, Z, []), zip_clone(Z, _), R = x.
-kz1(R) :- current_output(S), zip_open_stream(S, Z, []), zip_close_(Z, comment), R = x.
+% (kz1, zip_close_/2 on a real zipper, is gone: the body of pl-zip.c is written, its rows are kc0-kc9 below, S13AL)
 kz2(R) :- current_output(S), zip_open_stream(S, Z, []), zip_lock(Z), R = x.
 kz3(R) :- current_output(S), zip_open_stream(S, Z, []), zip_unlock(Z), R = x.
 kz4(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_goto(Z, first), R = x.
@@ -131,3 +131,25 @@ kr3(R) :- zipper_open_new_file_in_zip(foo, n, _, []), R = x.
 kr4(R) :- zipper_open_new_file_in_zip(_, _, _, []), R = x.
 kr5(R) :- zipper_open_new_file_in_zip(foo, n, _, [level(0)]), R = x.
 kr6(R) :- zipper_open_new_file_in_zip(foo, n, _, [method(bar)]), R = x.
+% kernel-only (S13AL): zip_close_/2 on a REAL zipper, a writer over a null stream (pl-zip.c 676-698 at the pin: the comment is a variable, an atom or a string,
+% checked BEFORE the zipper moves to ZIP_CLOSE; the close writes minizip's end record; a second close is permission_error(close, zipper, Z)). The expected
+% values are the C's by reading (swipl was not queried); the comment errors are type_error(string, C) because PL_get_text names `string` when CVT_STRING is set.
+kc0(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_close_(Z, comment), close(S), R = closed.
+kc1(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_close_(Z, _), close(S), R = closed.
+kc2(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_close_(Z, "a string"), close(S), R = closed.
+kc3(R) :- open_null_stream(S), zip_open_stream(S, Z, []),
+    catch(zip_close_(Z, f(x)), error(type_error(T, V), _), R = te(T, V)), close(S).
+kc4(R) :- open_null_stream(S), zip_open_stream(S, Z, []),
+    catch(zip_close_(Z, 42), error(type_error(T, V), _), R = te(T, V)), close(S).
+kc5(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_close_(Z, c),
+    catch(zip_close_(Z, c), error(permission_error(A, T, _), _), R = pe(A, T)), close(S).
+% a refused comment leaves the zipper open: the close that follows succeeds
+kc6(R) :- open_null_stream(S), zip_open_stream(S, Z, []),
+    catch(zip_close_(Z, f(x)), error(type_error(_, _), _), true), zip_close_(Z, c), close(S), R = closed.
+% close_parent(true): the close closes the stream; the default and close_parent(false) leave it open
+kc7(R) :- open_null_stream(S), zip_open_stream(S, Z, [close_parent(true)]), zip_close_(Z, c),
+    ( is_stream(S) -> R = open ; R = closed ).
+kc8(R) :- open_null_stream(S), zip_open_stream(S, Z, [close_parent(false)]), zip_close_(Z, c),
+    ( is_stream(S) -> R = open ; R = closed ), ( is_stream(S) -> close(S) ; true ).
+% minizip's end record of an archive without entries: 22 bytes reach the stream (zipClose of close_zipper)
+kc9(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_close_(Z, c), byte_count(S, B), close(S), R = B.
