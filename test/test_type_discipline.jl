@@ -352,13 +352,14 @@ const _TD_UNCHECKED_ALLOWED = Dict(
         bad = abstract_fields_beyond(LogicKernel)
         isempty(bad) || foreach(b -> println(stderr, "  ", b), bad)
         @test isempty(bad)
-        # both sides non-empty, through the one extractor: the tree has exactly the ten listed fields
+        # both sides non-empty, through the one extractor: the tree has exactly the eleven listed fields
         found = nonconcrete_fields(LogicKernel)
-        @test length(found) == 10
+        @test length(found) == 11
         @test sort!([first(split(f, "::")) for f in found]) ==
             sort!(collect(keys(ABSTRACT_FIELD_ALLOWED)))
         @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) == [
-            "PL_blob_t.load", "PL_blob_t.release", "PL_blob_t.save", "PL_blob_t.write",
+            "IOSTREAM.ld", "PL_blob_t.load", "PL_blob_t.release", "PL_blob_t.save",
+            "PL_blob_t.write",
             "PL_global_data.resources_DB", "PL_local_data.thread_messages",
             "PL_thread_info.thread_data",
             "thread_dcell.ld", "thread_state.gced_threads", "thread_state.main_messages"

@@ -249,10 +249,10 @@ function initIO(ld::PL_local_data)::Nothing
     ld.IO_streams[SNO_CURRENT_INPUT + 1] = sin      # Scurin       = Sinput
     ld.IO_streams[SNO_CURRENT_OUTPUT + 1] = sout    # Scurout      = Soutput
     ld.IO_streams[SNO_PROTOCOL + 1] = nothing       # Sprotocol    = NULL
-    gd = _query_gd(ld)
-    getStreamContext(gd, sin)                       # add for enumeration
-    getStreamContext(gd, sout)
-    getStreamContext(gd, serr)
+    getStreamContext(ld, sin)                       # add for enumeration
+    getStreamContext(ld, sout)
+    getStreamContext(ld, serr)
+    any(h -> h === _freeStream_hook, close_hooks) || Sclosehook(_freeStream_hook)  # Sclosehook(freeStream)
     ld.IO_initialised = true
     return nothing
 end
@@ -638,7 +638,7 @@ end
 # PORT: pl-file.c PL_unify_stream
 "Unify term reference `t` with the blob of the stream `s`, which Prolog then knows (pl-file.c)."
 function PL_unify_stream(ld::PL_local_data, t::term_t, s::IOSTREAM)::Bool
-    getStreamContext(_query_gd(ld), s)              # get stream known to Prolog
+    getStreamContext(ld, s)                         # get stream known to Prolog
     return unify_stream_ref(ld, t, s)
 end
 
@@ -1067,6 +1067,14 @@ function getStreamContext(gd::PL_global_data, s::IOSTREAM)::Int
     return s.context
 end
 
+# ORIGINAL (S13AY): `getStreamContext` of an engine: the stream remembers the engine that registered it, which the close hook
+# (`_freeStream_hook`) needs where upstream's `freeStream` reads the thread-local GLOBAL_LD (`GET_LD`).
+"Make the stream `s` known to Prolog, by the engine `ld`: its number in the table (pl-file.c)."
+function getStreamContext(ld::PL_local_data, s::IOSTREAM)::Int
+    s.ld === nothing && (s.ld = ld)
+    return getStreamContext(_query_gd(ld), s)
+end
+
 # PORT: pl-file.c getExistingStreamContext
 # DIVERGES: the context is the stream's number in the table (see `getStreamContext`), 0 upstream's NULL: the stream
 # is not known to Prolog.
@@ -1219,10 +1227,10 @@ function copyStandardStreams(
 end
 
 # PORT: pl-file.c freeStream
-# DIVERGES: upstream registers it as the stream layer's close hook (`Sclosehook`), run by every
-# `Sclose()`; the kernel's closers call it right after (`closeStream`, `do_close`, `openStream`'s
-# failures) — the only closers of a stream that has a context. The source-file name (`source_file_name`)
-# and the lock are NOT PORTED.
+# DIVERGES: upstream registers it as the stream layer's close hook (`Sclosehook`), run by every `Sclose()`: `initIO`
+# registers `_freeStream_hook` for the engine in `IOSTREAM.ld` (S13AY). The kernel's closers still call it right after
+# (`closeStream`, `do_close`, `openStream`'s failures): the second run finds nothing to forget. The source-file name
+# (`source_file_name`) and the lock are still without code.
 "Forget the stream `s`: its aliases, its entry in the table and its file name; a standard stream that was `s` is put back (pl-file.c)."
 function freeStream(ld::PL_local_data, s::IOSTREAM)::Nothing
     gd = _query_gd(ld)
@@ -1234,6 +1242,7 @@ function freeStream(ld::PL_local_data, s::IOSTREAM)::Nothing
         delete!(gd.stream_context_flags, s.context) # ctx->flags
     end
     delete!(gd.stream_filenames, s)                 # ctx->filename
+    s.ld = nothing                                  # (the registration is gone: the close hook has nothing to run for)
 
     for i in 0:SNO_PROTOCOL                         # if we are a standard stream
         if ld.IO_streams[i + 1] === s               # reassociate with standard I/O
@@ -1248,6 +1257,18 @@ function freeStream(ld::PL_local_data, s::IOSTREAM)::Nothing
             end
         end
     end
+    return nothing
+end
+
+# PORT: pl-file.c initIO (`Sclosehook(freeStream)`)
+# DIVERGES: the hook is registered once for the process (`initIO` checks `close_hooks`), where upstream's initIO runs once; it
+# runs `freeStream` of the engine the stream holds (`IOSTREAM.ld`), none for a stream no engine registered (upstream's hook
+# reads GLOBAL_LD, which is NULL in a thread with no engine, and its `freeStream` then skips the standard streams only). The call
+# is through `Base.invokelatest`: the engine's term type is known only from the stream's field (as `run_close_hooks`).
+"The close hook of pl-file.c: forget the stream in the engine that registered it (`freeStream`)."
+function _freeStream_hook(s::IOSTREAM)::Nothing
+    ld = s.ld
+    ld === nothing || Base.invokelatest(freeStream, ld, s)
     return nothing
 end
 
@@ -1325,15 +1346,14 @@ function pl_stream_pair3_va(
     in === nothing && return FFALSE
     out = getOutputStream(ld, A3, S_DONTCARE)
     out === nothing && return FFALSE
-    gd = _query_gd(ld)
-    pair = stream_ref(getStreamContext(gd, in), getStreamContext(gd, out))
+    pair = stream_ref(getStreamContext(ld, in), getStreamContext(ld, out))
     return PL_unify_atom(ld, A1, _stream_blob_term(ld, pair)) ? FTRUE : FFALSE
 end
 
 # PORT: pl-file.c unify_stream_ref
 "Unify term reference `t` with the blob of the stream `s` (pl-file.c)."
 function unify_stream_ref(ld::PL_local_data{T}, t::term_t, s::IOSTREAM)::Bool where {T}
-    ctx = getStreamContext(_query_gd(ld), s)
+    ctx = getStreamContext(ld, s)
     ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)
     rval = PL_unify_atom(ld, t, _stream_blob_term(ld, ref))      # PL_unify_blob(t, &ref, …)
 
@@ -1712,7 +1732,10 @@ function openStream(
         return nothing
     end
 
-    alias === nothing || aliasStream(gd, s, alias)
+    if alias !== nothing
+        getStreamContext(ld, s)                                 # the engine that registers the stream (S13AY)
+        aliasStream(gd, s, alias)
+    end
     reposition || (s.position = nothing)
 
     if bom != 0
@@ -4369,6 +4392,7 @@ function set_stream(
             return true
         end
 
+        getStreamContext(ld, s)                     # the engine that registers the stream (S13AY)
         aliasStream(gd, s, alias)
         return true
     elseif aname === :buffer                        # buffer(Buffering)

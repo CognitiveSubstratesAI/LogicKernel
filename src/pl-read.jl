@@ -1221,7 +1221,7 @@ function _stream_or_alias_term(ld::PL_local_data{T}, s::IOSTREAM)::T where {T}
     gd = _query_gd(ld)
     names = s.context != 0 ? get(gd.stream_alias_names, s.context, nothing) : nothing
     (names !== nothing && !isempty(names)) && return names[1]
-    ctx = getStreamContext(gd, s)
+    ctx = getStreamContext(ld, s)
     ref = (s.flags & SIO_INPUT) != 0 ? stream_ref(ctx, 0) : stream_ref(0, ctx)
     return _stream_blob_term(ld, ref)
 end

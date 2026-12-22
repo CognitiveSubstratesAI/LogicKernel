@@ -85,6 +85,11 @@ struct _S2dClosure <: LK.AbstractCloseClosure
     name::String
 end
 
+# S13AY: initIO registers the close hook of pl-file.c (`LK._freeStream_hook`), so a process that built an engine holds it: the file
+# starts from an empty list (its counts are of its own hooks) and puts the process's hooks back at its end.
+_s2d_saved_hooks = copy(LK.close_hooks)
+empty!(LK.close_hooks)
+
 @testset "Sclosehook, run_close_hooks (pl-stream.c:4617-4640): both called, newest first, the stream still open" begin
     seen = Tuple{Symbol, Int}[]
     h1 = s -> push!(seen, (:first, s.magic))
@@ -314,3 +319,6 @@ end
     # without a hook an IRI is refused by name
     @test_throws LK.NotPortedError LK.Sopen_iri_or_file("http://example/x", "r")
 end
+
+# S13AY: the process's hooks (the close hook of pl-file.c among them) come back for the files that run after this one
+append!(empty!(LK.close_hooks), _s2d_saved_hooks)

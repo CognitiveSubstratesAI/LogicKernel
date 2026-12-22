@@ -372,6 +372,9 @@ abstract type AbstractCloseClosure end
 # the pointer table and the context); the fields of the parts not ported are absent (`timeout`, `tee`). `context` is upstream's `void
 # *context` (pl-file.c's `stream_context`): an index into the database's stream table
 # (`PL_global_data.stream_table`) instead of a pointer to a record, 0 for NULL.
+# DIVERGES (S13AY): `ld` is the engine that registered the stream (`getStreamContext`), `nothing` for none: the close hook of
+# pl-file.c (`freeStream`) reaches the engine through the thread-local GLOBAL_LD (`GET_LD`), which the kernel does not bind in an
+# ordinary query (src/pl-thread.jl), so the stream carries it. Typed by the abstract supertype: this file is before `PL_local_data`.
 "A stream (SWI-Stream.h `IOSTREAM`)."
 mutable struct IOSTREAM
     mem::Vector{UInt8}                  # the memory `buffer`, `unbuffer`, `bufp`, `limitp` index
@@ -406,11 +409,13 @@ mutable struct IOSTREAM
     fileno::Int                         # the cached file number (`Sfileno`), -1: none
     exception::Union{Nothing, Base.RefValue{AbstractStreamException}}  # the recorded exception (`Sset_exception`)
     locks::Int                          # lock count (`S__lock`)
+    ld::Union{Nothing, AbstractLocalData}  # the engine that registered the stream (`getStreamContext`), for the close hook `freeStream`
     IOSTREAM() = new(
         UInt8[], 0, 0, 0, 0, EOF, 0, 0, UInt32(0), IOPOS(), nothing, nothing,
         Smemfunctions,
         ENC_UNKNOWN, 0, SIO_NL_POSIX, 0, nothing, S_UATOMS_ACCEPT, 0, false, nothing,
-        -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0
+        -1, nothing, nothing, Int32(0), nothing, nothing, nothing, -1, nothing, 0,
+        nothing
     )
 end
 
@@ -1480,8 +1485,8 @@ end
 # DIVERGES: no locks, no filter lock (`SIO_CLOSE_TRYLOCK` and `SIO_CLOSE_FORCE` are taken and ignored); `SIO_CLOSE_GC` only decides in
 # upstream whether a failure is reported (`reportStreamError`), which the closers of src/os/pl-file.jl do, not this
 # function, so it changes nothing here; no locale to release, no `mbstate`; the stream is marked closed, and `erased`
-# when a reference is held (`unallocStream` is not called: the kernel's closers clear the stream's `context`
-# (`freeStream`) after this function returns, upstream's hook of pl-file.c before it).
+# when a reference is held (`unallocStream` is not called: the hook of pl-file.c, `freeStream`, runs in `run_close_hooks` as
+# upstream's does, for a stream an engine registered (`IOSTREAM.ld`); the kernel's closers call `freeStream` again, which is idempotent).
 "Close `s`: 0, or -1 on error (pl-stream.c)."
 function S__close(s::IOSTREAM, flags::Int)::Int
     rval = 0

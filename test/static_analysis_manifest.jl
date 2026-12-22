@@ -2084,6 +2084,7 @@ function _manifest_index(T)
         (LK._stream_of, Tuple{GD, Int64}, false),
         (LK._stream_ref_hex, Tuple{Int64}, false),
         (LK.getStreamContext, Tuple{GD, LK.IOSTREAM}, false),
+        (LK.getStreamContext, Tuple{LD, LK.IOSTREAM}, false),      # S13AY: the engine's, which the close hook needs
         (LK.getExistingStreamContext, Tuple{LK.IOSTREAM}, false),
         (LK.aliasStream, Tuple{GD, LK.IOSTREAM, T}, false),
         (LK.unaliasStream, Tuple{GD, LK.IOSTREAM, T}, false),
@@ -7639,6 +7640,7 @@ const _DISPATCH_MANIFEST_TUPLE = (
     (LK.Scontrol_file, Tuple{LK.Sjulia_io, Int64, Base.RefValue{Int64}}, false),
     (LK.Sclosehook, Tuple{typeof(identity)}, false),
     (LK.run_close_hooks, Tuple{LK.IOSTREAM}, false),
+    (LK._freeStream_hook, Tuple{LK.IOSTREAM}, false),      # S13AY: pl-file.c's close hook, no LD/GD/T payload type in its signature
     (LK.Sgcclose, Tuple{LK.IOSTREAM, Int64}, false),
     (LK.unallocStream, Tuple{LK.IOSTREAM}, false),
     (LK.unallocStream, Tuple{LK.IOSTREAM, IOBuffer}, false),
