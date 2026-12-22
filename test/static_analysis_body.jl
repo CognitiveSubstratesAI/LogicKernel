@@ -203,9 +203,15 @@ end
 
     _sa_part("dispatch_claims") && @testset "the dispatch check's skips lose nothing" begin
         @test length(DISPATCH_MANIFEST) == length(unique(DISPATCH_MANIFEST))   # no duplicate entries
-        # the dedup's claim, both halves: each skipped entry and its caller are manifest entries, the caller
-        # itself analysed; and the caller REACHES it — query_answers' body calls PL_next_solution, which
-        # calls PL_next_solution_guarded (their lowered code), so the skip loses no coverage
+        # the dedup's claim: each skipped entry and its caller are manifest entries, the caller itself analysed. The run loop
+        # is NOT skipped: PL_next_solution calls it through an inference barrier, so it must be an analysed entry on every type
+        for T in (_M1, _M2, _M3)
+            loop = (
+                LK.PL_next_solution_guarded,
+                Tuple{LK.PL_global_data{T}, LK.PL_local_data{T}, Int, Bool}
+            )
+            @test count(e -> (e[1], e[2]) == loop, _SA_DISPATCH) == 1
+        end
         calls(f, tt, name) = any(
             x -> x isa GlobalRef && x.name === name, first(code_lowered(f, tt)).code
         )

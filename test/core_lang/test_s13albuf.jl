@@ -7,7 +7,6 @@
 using Test, LogicKernel
 const LK = LogicKernel
 
-# TERM TYPES PER CHUNK: REFERENCE — built on the term layer; every type in CI and at milestones
 include(joinpath(@__DIR__, "..", "term_under_test.jl"))
 include(joinpath(@__DIR__, "rules_common.jl"))
 

@@ -4381,6 +4381,10 @@ end
 # `PL_throw`'s `longjmp` (`jc == 1`). The kernel's `PL_throw` is a `PrologThrow` (raised by nothing
 # yet). Any other Julia exception — a bug, an interrupt, a stack-limit overflow — ends the query
 # (closed, as `PL_close_query` would) and is rethrown, never swallowed (decision 1).
+# DIVERGES: the run loop is called through `Base.invokelatest`, an inference barrier. Every call-back into the engine (a signal,
+# a hook, `callProlog`) comes through this function, so without the barrier every function that can reach one is one inference
+# cycle with the run loop, and Julia compares the edges of all its members pairwise: the package's load took 2,162 s on CI
+# where 134 s was usual. The arguments and the answer are those of a direct call; the barrier costs one dynamic call per answer.
 # Upstream's `API_STUB` wrapper (pl-wam.c:3726) of the same name is the C API's no-LD entry, not a separate function here.
 """
     PL_next_solution(gd, ld, qid) -> Int
@@ -4396,7 +4400,7 @@ function PL_next_solution(
     except = false
     while true
         try
-            return PL_next_solution_guarded(gd, ld, qid, except)
+            return Base.invokelatest(PL_next_solution_guarded, gd, ld, qid, except)::Int
         catch e
             if e isa PrologThrow
                 except = true
