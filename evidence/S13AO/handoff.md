@@ -50,3 +50,17 @@ None. The three predicates are in `_manifest_zip` already (test/static_analysis_
 
 ## Per-file runs owed (all three term types), then the gates
 test/core_lang/test_zip1_swipl.jl (after the .jl edit), test_zip1.jl, test_zipb_blob.jl, test_firstboot_swipl.jl, test/test_type_discipline.jl, `tools/pkgtest_way.sh` on test_zip1_swipl.jl; fmt (Blue style by hand, unchecked).
+
+## S13AP: done / NOT RUN (edit-only; no Julia, no warm.sh, no push)
+Branch wip/s13ap over wip/s13ao ff6fcb424.
+- DONE test/core_lang/test_zip1_swipl.jl: the ko testset and the ZIP_RELEASE_ON_CLOSE testset inserted before the S13AM text; `_zp_names("kz")` is (0, 5), the kz6 tuple is gone,
+  the refused testset names zip_clone and zip_file_info_. A python3 -I script: the row names of the .pl (kl0-kl8, kg0-kg19, ko0-ko16) all have an expectation in the .jl and no
+  expectation lacks a row.
+- DONE tools/mutants/ZIP1G.py: 30 rows (lock/unlock, goto, open_current, and ZIP1G-C6/C7/C8/C10 as the successors of the ZIP1.py rows); every old occurs once, py_compile passes. Two rows
+  are `equivalent` with the code reason (ZIP1G-12 case flag, ZIP1G-23 the bom default). BLIND (header): `release(false)`, the `reposition` buffer, the `Failed to open current` warning.
+  The planned "PL_cvt_i_string dropped" row is written as `fname === nothing && return FFALSE` dropped (ZIP1G-14).
+- DONE tools/mutants/ZIP1.py: 12 rows removed (counted 0 each); ZIP1E-4 repaired (old occurred 4 times). Every row of every tools/mutants/ZIP1*.py file now counts exactly 1.
+- STILL OWED (same as the S13AO list): the per-file runs on three term types, test_zip1.jl, test_zipb_blob.jl, test_firstboot_swipl.jl, type discipline, pkgtest_way, fmt, check;
+  docs/architecture.md and docs/port_inventory.md need the Julia generator. The KILL texts of ZIP1G are expectations, no verdict.
+- DOUBT: ZIP1G-C6 (the old row was accepted equivalent, D-0919): in the new body `enc, bom = nothing` is a MethodError, so the row is written as a KILL of t49/t50; the run decides.
+  ZIP1.py's TARGETS is still test_zip1_swipl.jl alone (D-0238 asks for every file that reaches the code).
