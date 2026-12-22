@@ -747,7 +747,8 @@ function pl_zipper_open_new_file_in_zip4_va(
 
     if level < 1 || level > 9
         ex = PL_new_term_ref(ld)
-        ok = ex != 0 && PL_put_integer(ld, ex, level) && PL_domain_error(ld, "zip_level", ex)
+        ok =
+            ex != 0 && PL_put_integer(ld, ex, level) && PL_domain_error(ld, "zip_level", ex)
         return ok ? FTRUE : FFALSE
     end
 
@@ -817,7 +818,14 @@ function pl_zipper_goto2_va(
             zrelease(z)
             return FFALSE
         end
-        print(stderr, "zipper_goto/2: rc=", rc, " (", _sym_is(a, :first) ? "first" : "next", ")\n")
+        print(
+            stderr,
+            "zipper_goto/2: rc=",
+            rc,
+            " (",
+            _sym_is(a, :first) ? "first" : "next",
+            ")\n"
+        )
         error("zipper_goto/2: unexpected minizip result")    # assert(0)
     elseif PL_is_functor(ld, A2, mk_sym(T, :file), 1)   #   else if ( PL_is_functor(A2, FUNCTOR_file1) )
         arg = PL_new_term_ref(ld)

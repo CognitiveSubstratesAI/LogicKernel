@@ -424,7 +424,9 @@ end
     @test names == ["ko$i" for i in 0:16]
     kl, ld = kernel_run(_TL, _ZP_PL, names)
     err(e...) = _c("err", e...)
-    pe = err(_c("permission_error", _a("open_current"), _a("zipper"), _c("blob", _a("zipper"))))
+    pe = err(
+        _c("permission_error", _a("open_current"), _a("zipper"), _c("blob", _a("zipper")))
+    )
     @test kl == [
         "ok",
         _row("ko0", _a("AB")),
