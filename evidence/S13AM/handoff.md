@@ -70,3 +70,22 @@ test/core_lang/test_zip1_swipl.jl (edited), test/core_lang/test_firstboot_swipl.
 ## NOT RUN
 Everything Julia. Doubts: the `ZipEntry(z)` call on a non-concrete `zipper`; `PL_get_text` flag CVT_ALL for OPT_STRING (CVT_LIST text path); `zset_time` on the kernel's `PL_localtime_r`; the
 deflate byte counts; `tmp_file/read_stream_to_codes/delete_file` in ke25.
+
+## S13AN: done / next refusal / NOT RUN (edit-only agent, branch wip/s13am)
+DONE (one commit each, python3 -I py_compile run on the mutant files):
+1. tools/mutants/ZIP1.py: rows ZIP1-N1, N2, N3 dropped (each `old` counted 0 times in src/pl-zip.jl); ZIP1-T-new_file and the header name ke0-ke25 (the
+   kr3-kr6 mentions are gone); the ZIP1MAP.py ZIP2 comment no longer says no Prolog call opens an entry stream. Commit ff322c837.
+2. tools/mutants/ZIP1F.py (26 rows, TARGETS the four test files). A script ran every row: each `old` occurs exactly once in its file (src/pl-zip.jl, one row in
+   src/os/pl-option.jl), old != new, ids unique. The KILL claims are by reading the ke rows, NOT run. BLIND (stated in the header): the clock default of `ftime`, the
+   `rc != 0` failure return of minizip, the time-zone conversion. Commit aa484cf03.
+3. test/core_lang/test_firstboot_swipl.jl: the `-c (no files)` pin. NEXT CALL on the path, by reading home/library/qsave.pl: save_options (done, writes
+   options.txt through the entry), then save_resources(RC, runtime) -> copy_resources/1 -> `'$rc_handle'/1`, which FAILS in the kernel (src/pl-zip.jl, DIVERGES 3).
+   So write_zip_state fails, the cleanups run (zip_close/2, finalize_state deletes a.out) and `$compile` (boot/toplevel.pl 1139-1143) prints goal_failed and halts 1:
+   a plain return with st == 1, NO NotPortedError on the path before it. After `$rc_handle` would answer: zipper_goto/2 (pl-zip.c:989, step ZIP1) in copy_resource/3, then
+   zipper_open_current/3 (pl-zip.c:1118, 4d); then save_program reaches `$open_wic`/2 (written). The pin is NOT MEASURED, so it accepts a plain return with st != 0 OR a
+   NotPortedError with step and what set. The first run names the real outcome: replace the row by it (the status and stderr lines, or err.culprit/what/step).
+   Doubts of the reading: the cleanup zip_close/2 on a zipper in an unknown state; `atomics_to_string`, `format/3` on the entry stream and `'$cmd_option_val'` for every doption
+   inside save_options. Commit cac3c7a93.
+
+NOT RUN: everything Julia (no fmt, check, per-file run, pkgtest_way). Owed to the dispatcher: the per-file runs of test_firstboot_swipl.jl (all three term types) and the
+S13AM list above; the ZIP1F battery by CI; docs/architecture.md refusal table and docs/port_inventory.md regeneration (needs Julia).
