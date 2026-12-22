@@ -359,7 +359,8 @@ const _TD_UNCHECKED_ALLOWED = Dict(
             sort!(collect(keys(ABSTRACT_FIELD_ALLOWED)))
         @test sort!(collect(keys(ABSTRACT_FIELD_ALLOWED))) == [
             "PL_blob_t.load", "PL_blob_t.release", "PL_blob_t.save", "PL_blob_t.write",
-            "PL_global_data.resources_DB", "PL_local_data.thread_messages", "PL_thread_info.thread_data",
+            "PL_global_data.resources_DB", "PL_local_data.thread_messages",
+            "PL_thread_info.thread_data",
             "thread_dcell.ld", "thread_state.gced_threads", "thread_state.main_messages"
         ]
         @test all(
