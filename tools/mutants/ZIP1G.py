@@ -1,0 +1,116 @@
+# ORIGINAL: ZIP1G's mutant list - a test tool with no twin in swipl-devel.
+# tools/mutants/ZIP1G.py - the mutation battery of `zip_lock/1`, `zip_unlock/1` (pl-zip.c 706-726), `zipper_goto/2` (pl-zip.c 972-1043) and
+# `zipper_open_current/3` (pl-zip.c 1060-1138): src/pl-zip.jl `pl_zip_lock1_va`, `pl_zip_unlock1_va`, `pl_zipper_goto2_va`,
+# `pl_zipper_open_current3_va` (S13AO). A file of its own because tools/mutants/ZIP1.py holds the rows of the 256-job matrix. Format:
+# tools/mutate_drive.py's: `id`, `file`, `old` (must occur EXACTLY once), `new`, `targets`, and `equivalent=` for a mutant no test can tell from the
+# original. KILL names the rows (kl0-kl8, kg0-kg19, ko0-ko16 of test/core_lang/test_zip1_swipl.pl; t12-t29, t48-t62 for the argument checks) and the
+# testsets EXPECTED to fail (S13AP: nothing was compiled or run; the verdicts are the battery's). Every `old` was counted to occur exactly once in
+# its file (python3 -I, S13AP). ZIP1G-C* are the rows ZIP1-C6, C7, C8 and C10 of tools/mutants/ZIP1.py, written again for the body of S13AO.
+# TARGETS (audit D-0238): every test file that reaches the mutated code: test_zip1_swipl.jl (the rows and the state testsets), test_zip1.jl
+# (ZipEntry, Sfilter_*: the stream that `zipper_open_current` builds), test_zipb_blob.jl (the zipper blob the three calls read) and
+# test_firstboot_swipl.jl (the `-c` path of qsave reaches the zipper calls).
+# BLIND, no row sees them, no claim: `release(false)` (no row passes it, so the ZIP_RELEASE_ON_CLOSE flag is set or not set by the default
+# only), the `reposition` buffer (`Ssetbuffer` of the entry size: the bytes read are the same with any buffer, ko13 pins the bytes), the
+# warning `Failed to open current` (no row makes minizip refuse an entry that `zipper_goto` found), the `assert(0)` branches of `zipper_goto`
+# (an unexpected minizip result: `next` after `offset(Pos)` on the last entry, a name of 256 bytes or more).
+T = ["test/core_lang/test_zip1_swipl.jl", "test/core_lang/test_zip1.jl",
+     "test/core_lang/test_zipb_blob.jl", "test/core_lang/test_firstboot_swipl.jl"]
+TARGETS = T
+P = "src/pl-zip.jl"
+MUTANTS = [
+    # zip_lock/1, zip_unlock/1
+    dict(id="ZIP1G-1 zip_lock calls zunlock: a lock is a refused unlock (KILL kl0, kl2, kl7: permission_error(unlock, ...) for a zipper held by nobody)", file=P, targets=T,
+         old="return zlock(ld, z) ? FTRUE : FFALSE",
+         new="return zunlock(ld, z) ? FTRUE : FFALSE"),
+    dict(id="ZIP1G-2 zip_unlock calls zlock: an unlock without a lock locks (KILL kl1, kl3: the permission_error of the unlock is not raised)", file=P, targets=T,
+         old="return zunlock(ld, z) ? FTRUE : FFALSE",
+         new="return zlock(ld, z) ? FTRUE : FFALSE"),
+    dict(id="ZIP1G-3 zip_lock fails when the lock was taken (KILL kl0, kl2, kl7: zip_lock(Z) is the first goal of the row)", file=P, targets=T,
+         old="return zlock(ld, z) ? FTRUE : FFALSE",
+         new="return zlock(ld, z) ? FFALSE : FFALSE"),
+    dict(id="ZIP1G-4 zip_unlock fails when the lock was given up (KILL kl0, kl2, kl3: zip_unlock(Z) is a goal of the row)", file=P, targets=T,
+         old="return zunlock(ld, z) ? FTRUE : FFALSE",
+         new="return zunlock(ld, z) ? FFALSE : FFALSE"),
+    dict(id="ZIP1G-5 zip_lock goes on after get_zipper failed: the type_error is lost (KILL t12-t17: zlock of `nothing` is a MethodError, not the error term)", file=P, targets=T,
+         old="    z === nothing && return FFALSE                  # if ( get_zipper(A1, &z) )\n    return zlock",
+         new="    return zlock"),
+    dict(id="ZIP1G-6 zip_unlock goes on after get_zipper failed: the type_error is lost (KILL t18-t23)", file=P, targets=T,
+         old="    z === nothing && return FFALSE                  # if ( get_zipper(A1, &z) )\n    return zunlock",
+         new="    return zunlock"),
+    # zipper_goto/2
+    dict(id="ZIP1G-7 zipper_goto finds a reader on every zipper: the warning `Not open for reading` is not reached (KILL kg0, kg17: a writer or a closed zipper goes on to the acquire and minizip)", file=P, targets=T,
+         old="    if z.reader === nothing                             #   if ( !z->reader )\n        PL_warningX(_query_gd(ld), ld, \"Not open for reading\")  #",
+         new="    if false                                            #   if ( !z->reader )\n        PL_warningX(_query_gd(ld), ld, \"Not open for reading\")  #"),
+    dict(id="ZIP1G-8 zipper_goto acquires ZIP_IDLE: the scan state is never entered (KILL kg1-kg16, kg18, kg19, and the state testset of the kg rows)", file=P, targets=T,
+         old="zacquire(ld, z, ZIP_SCAN, \"goto\")",
+         new="zacquire(ld, z, ZIP_IDLE, \"goto\")"),
+    dict(id="ZIP1G-9 first and next swap their minizip calls (KILL kg1, kg2: `first` moves on and `next` starts again)", file=P, targets=T,
+         old="            rc = unzGoToFirstFile(z.reader)\n        elseif _sym_is(a, :next)\n            rc = unzGoToNextFile(z.reader)",
+         new="            rc = unzGoToNextFile(z.reader)\n        elseif _sym_is(a, :next)\n            rc = unzGoToFirstFile(z.reader)"),
+    dict(id="ZIP1G-10 the end of the entry list does not release the zipper after first/next (KILL kg2 and the state testset of the kg rows: the zipper stays in ZIP_SCAN)", file=P, targets=T,
+         old="        if rc == UNZ_END_OF_LIST_OF_FILE\n            zrelease(z)\n            return FFALSE\n        end\n        print(stderr, \"zipper_goto/2: rc=\", rc, \" (\"",
+         new="        if rc == UNZ_END_OF_LIST_OF_FILE\n            return FFALSE\n        end\n        print(stderr, \"zipper_goto/2: rc=\", rc, \" (\""),
+    dict(id="ZIP1G-11 an unknown file(Name) does not release the zipper (KILL kg18 and the state testset of the kg rows)", file=P, targets=T,
+         old="        if rc == UNZ_END_OF_LIST_OF_FILE\n            zrelease(z)\n            return FFALSE\n        end\n        print(stderr, \"zipper_goto/2: rc=\", rc, \" file(\"",
+         new="        if rc == UNZ_END_OF_LIST_OF_FILE\n            return FFALSE\n        end\n        print(stderr, \"zipper_goto/2: rc=\", rc, \" file(\""),
+    dict(id="ZIP1G-12 the case flag of unzLocateFile is 0: minizip's default (case sensitive on unix) decides", file=P, targets=T,
+         old="unzLocateFile(z.reader, name, 1)",
+         new="unzLocateFile(z.reader, name, 0)",
+         equivalent="src/minizip/unzip.jl:75 CASESENSITIVITYDEFAULTVALUE = 1 and unzip.jl:310-312 (`iCaseSensitivity == 0` becomes the default, 1): the comparison is the same for the flags 0 and 1"),
+    dict(id="ZIP1G-13 the domain error of an unknown atom names another predicate (KILL kg3: the whole error term is compared)", file=P, targets=T,
+         old="PL_domain_error(ld, \"zipper_goto\", A2)",
+         new="PL_domain_error(ld, \"zipper_gotos\", A2)"),
+    dict(id="ZIP1G-14 file(Name) with a name that is not text goes on: the name is not read as text (KILL kg7, kg8: file(f(x)) and file(_) raise the error of PL_cvt_i_string; `_zip_cstr(nothing)` is a MethodError)", file=P, targets=T,
+         old="        fname === nothing && return FFALSE\n        name = _zip_cstr(fname)",
+         new="        name = _zip_cstr(fname)"),
+    dict(id="ZIP1G-15 the existence error of a refused offset names another type (KILL kg12: the whole error term is compared)", file=P, targets=T,
+         old="PL_existence_error(ld, \"zip_entry\", arg)",
+         new="PL_existence_error(ld, \"zip_entries\", arg)"),
+    dict(id="ZIP1G-16 a refused offset does not release the zipper (KILL the state testset of the kg rows: ZIP_SCAN instead of ZIP_IDLE)", file=P, targets=T,
+         old="        zrelease(z)                                     # default: zrelease(z); return PL_existence_error",
+         new="        nothing                                         # default: zrelease(z); return PL_existence_error"),
+    dict(id="ZIP1G-17 a type error of the second argument does not release the zipper (KILL the state testset of the kg rows)", file=P, targets=T,
+         old="    zrelease(z)                                         #   else { zrelease(z); return PL_type_error",
+         new="    nothing                                             #   else { zrelease(z); return PL_type_error"),
+    dict(id="ZIP1G-18 a found offset is a refused one (KILL kg12, kg15: offset(O) of an entry answers the existence_error)", file=P, targets=T,
+         old="unzSetOffset64(z.reader, reinterpret(UInt64, Int64(offset))) == UNZ_OK",
+         new="unzSetOffset64(z.reader, reinterpret(UInt64, Int64(offset))) != UNZ_OK"),
+    # zipper_open_current/3
+    dict(id="ZIP1G-19 zipper_open_current finds a reader on every zipper: the warning `Not open for reading` is not reached (KILL ko7: a writer zipper goes on to minizip)", file=P, targets=T,
+         old="    if z.reader === nothing                             #   if ( !z->reader )\n        PL_warningX(_query_gd(ld), ld, \"Not open for reading\")\n",
+         new="    if false                                            #   if ( !z->reader )\n        PL_warningX(_query_gd(ld), ld, \"Not open for reading\")\n"),
+    dict(id="ZIP1G-20 the state acquired is ZIP_SCAN: a zipper with no goto opens its entry (KILL ko3: the permission_error(open_current, zipper, Z) is not raised; ko4, ko5 and the state testsets of the ko rows)", file=P, targets=T,
+         old="zacquire(ld, z, ZIP_READ_ENTRY, \"open_current\")",
+         new="zacquire(ld, z, ZIP_SCAN, \"open_current\")"),
+    dict(id="ZIP1G-21 the default of release is false: the closed entry does not release the zipper (KILL ko6: the second goto finds the zipper held; the flag testset of the ko rows)", file=P, targets=T,
+         old="release = vals[4] isa Bool ? (vals[4]::Bool) : true",
+         new="release = vals[4] isa Bool ? (vals[4]::Bool) : false"),
+    dict(id="ZIP1G-22 the default of bom is false: the BOM of a text entry is read as text (KILL ko8: U+FEFF stays in front of AB)", file=P, targets=T,
+         old="    bom == -1 && (bom = 1)",
+         new="    bom == -1 && (bom = 0)"),
+    dict(id="ZIP1G-23 the default of bom is left at -1: the test `bom != 0` is true for -1 as the C's `if ( bom )` is", file=P, targets=T,
+         old="    bom == -1 && (bom = 1)                              # if ( bom == -1 ) bom = true\n",
+         new="",
+         equivalent="src/pl-zip.jl `if bom != 0 && ScheckBOM(s) < 0` in pl_zipper_open_current3_va: -1 != 0 is true, so the default -1 and the default 1 both check the BOM, and `bom` is read nowhere else after stream_encoding_options"),
+    dict(id="ZIP1G-24 a text entry is not a text stream: SIO_TEXT is dropped (KILL ko15: stream_property type(text) is binary)", file=P, targets=T,
+         old="        flags |= SIO_TEXT\n",
+         new="        nothing\n"),
+    dict(id="ZIP1G-25 the stream keeps the default encoding: `s.encoding = enc` is dropped (KILL ko14, ko15: encoding(octet) and encoding(iso_latin_1) are not read back; ko10, ko8 read the bytes as UTF-8)", file=P, targets=T,
+         old="        s.encoding = enc\n",
+         new="        nothing\n"),
+    dict(id="ZIP1G-26 the BOM check is run only when bom is false (KILL ko8: the BOM stays in the text by default; ko9: bom(false) strips it)", file=P, targets=T,
+         old="if bom != 0 && ScheckBOM(s) < 0",
+         new="if bom == 0 && ScheckBOM(s) < 0"),
+    dict(id="ZIP1G-C6 a bad encoding is no failure: the guard is dropped (KILL t49, t50: `enc, bom = nothing` is a MethodError, not the pending domain_error)", file=P, targets=T,
+         old="    eb === nothing && return FFALSE\n    enc, bom = eb",
+         new="    enc, bom = eb"),
+    dict(id="ZIP1G-C7 a binary type is a bad type (KILL t60, ko0, ko1, ko6, ko10, ko12, ko13, ko14: the domain_error(type, binary) for type(binary))", file=P, targets=T,
+         old="    elseif !_sym_is(type, :binary)",
+         new="    elseif _sym_is(type, :binary)"),
+    dict(id="ZIP1G-C8 text is no type: the text branch is another atom, a text stream gets the domain_error (KILL t58, t59, ko2, ko8, ko9, ko15)", file=P, targets=T,
+         old="    if _sym_is(type, :text)\n        flags |= SIO_TEXT",
+         new="    if _sym_is(type, :texts)\n        flags |= SIO_TEXT"),
+    dict(id="ZIP1G-C10 the culprit of the type error is not put: the domain_error carries an unbound term (KILL t51: type(bar) with encoding(utf8))", file=P, targets=T,
+         old="        PL_put_atom(ld, t, type)\n        return PL_domain_error",
+         new="        return PL_domain_error"),
+]
