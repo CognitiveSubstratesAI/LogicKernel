@@ -30,7 +30,7 @@
 # test/core_lang/test_prolog_flag_swipl.jl names every flag swipl has and the kernel has not, with its
 # family): the C toolchain and shared objects (`c_cc`, `c_cxx`, `c_libs`, `c_libplso`, `c_ldflags`,
 # `c_cflags`, `open_shared_object`, `shared_object_search_path`,
-# `executable_format`, `build_type`, `cmake_build_type`), pipes (`pipe`),
+# `build_type`, `cmake_build_type`), pipes (`pipe`),
 # threads and engines (`engines`, `system_thread_id`, `shared_table_space`), and every flag that Prolog code of
 # boot/ and library/ creates (`create_prolog_flag/3`, R2 F1b).
 #
@@ -2259,6 +2259,10 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
         FT_ATOM,
         joinpath(dirname(dirname(@__DIR__)), "lib", "libswipl." * SO_EXT)
     )
+    # PORT: pl-prologflag.c:2557-2559 `#ifdef EXEC_FORMAT  setPrologFlag("executable_format", FT_ATOM|FF_READONLY, EXEC_FORMAT)`, placed
+    # before `executable`; cmake/Params.cmake:68 sets EXEC_FORMAT to the lower-cased CMAKE_EXECUTABLE_FORMAT, `elf` on Linux (the only
+    # target of this kernel). library(qsave) reads it in `system_specific_join/2` (qsave.pl:267).
+    setPrologFlag(gd, "executable_format", FT_ATOM | FF_READONLY, "elf")
     setPrologFlag(
         gd, "executable", FT_ATOM | FF_READONLY, joinpath(Sys.BINDIR, Base.julia_exename())
     )

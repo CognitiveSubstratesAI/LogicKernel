@@ -229,7 +229,6 @@ const PINNED_ONLY_SWIPL = Dict{String, String}(
     "debugger_write_options" => _BOOT_PL,
     "emacs_inferior_process" => _OTHER_FILE,
     "engines" => _THREADS,
-    "executable_format" => _BUILD,
     "malloc" => _OTHER_FILE * " (the allocator found: the kernel uses Julia's)",
     "open_shared_object" => _TOOLCHAIN,
     "pipe" => "pipe streams (pl-prologflag.c HAVE_POPEN): open(pipe(Cmd)) is not ported until R2 S1",
@@ -349,6 +348,43 @@ t_th4(R) :- ( current_prolog_flag(threads, false) -> R = yes ; R = no ).
             rowline("t_th3", _tls("yes")),
             rowline("t_th4", _tls("no"))
         ]
+    end
+end
+
+# the flags library(qsave) reads on the `swipl -c` path (qsave.pl:267 system_specific_join/2 reads `executable_format`; make_header reads
+# `executable` and `posix_shell`): `executable_format` is read-only `elf` (pl-prologflag.c:2557-2559, EXEC_FORMAT of a Linux build), `posix_shell`
+# is writable '/bin/sh' (POSIX_SHELL), `executable` is read-only. KNOWN DIFFERENCE, `executable`: swipl's value is its own binary
+# (pl-prologflag.c:2560 GD->paths.executable), the kernel's is the Julia binary (joinpath(Sys.BINDIR, Base.julia_exename())), so the row asks
+# the KIND of the value (an atom, not empty): both sides answer `atom-read-atom`, the path itself is a machine value and is not compared.
+# The two set_prolog_flag rows: a read-only flag raises permission_error(modify, flag, Key) in both (swipl 10.1.20).
+@testset "executable_format, posix_shell and executable == live swipl (the qsave flags)" begin
+    prog = joinpath(mktempdir(), "qf.pl")
+    write(
+        prog,
+        """
+t_ef1(r(V, A, T)) :- '\$current_prolog_flag'(executable_format, V, _, A, T).
+t_ef2(R) :- ( current_prolog_flag(executable_format, elf) -> R = yes ; R = no ).
+t_ef3(r(A, B, C)) :- catch(set_prolog_flag(executable_format, mach), error(permission_error(A, B, C), _), true).
+t_ps1(r(V, A, T)) :- '\$current_prolog_flag'(posix_shell, V, _, A, T).
+t_ex1(r(K, A, T)) :- '\$current_prolog_flag'(executable, V, _, A, T), ( atom(V), V \\== '' -> K = atom ; K = other ).
+t_ex2(r(A, B, C)) :- catch(set_prolog_flag(executable, foo), error(permission_error(A, B, C), _), true).
+"""
+    )
+    names = ["t_ef1", "t_ef2", "t_ef3", "t_ps1", "t_ex1", "t_ex2"]
+    expected = [
+        "ok",
+        rowline("t_ef1", _r("elf", "read", "atom")),
+        rowline("t_ef2", _tls("yes")),
+        rowline("t_ef3", _r("modify", "flag", "executable_format")),
+        rowline("t_ps1", _r("/bin/sh", "write", "atom")),
+        rowline("t_ex1", _r("atom", "read", "atom")),
+        rowline("t_ex2", _r("modify", "flag", "executable"))
+    ]
+    kl, lives = kernel_run(prog, names)
+    @test kl == expected
+    @test all(==(0), lives)
+    if _SWIPL !== nothing
+        @test swipl_lines(prog, names) == expected
     end
 end
 
