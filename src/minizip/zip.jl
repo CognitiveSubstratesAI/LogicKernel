@@ -427,10 +427,11 @@ function Write_LocalFileHeader(
         end
     end
 
-    if err == ZIP_OK && size_extrafield_local > 0
+    # the C reads `extrafield_local` for `size_extrafield_local > 0` and a NULL there is undefined behaviour; the port writes only
+    # a present field (`nothing` is the NULL), which is what every caller with a size above 0 passes
+    if err == ZIP_OK && size_extrafield_local > 0 && extrafield_local !== nothing
         if ZWRITE64(
-            zi.z_filefunc, zi.filestream, extrafield_local::Vector{UInt8},
-            size_extrafield_local
+            zi.z_filefunc, zi.filestream, extrafield_local, size_extrafield_local
         ) != size_extrafield_local
             err = ZIP_ERRNO
         end
