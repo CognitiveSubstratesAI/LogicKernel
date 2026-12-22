@@ -1050,3 +1050,77 @@ end
         @test _ql_call(gd2, ld2, n, args) === :exception
     end
 end
+
+# the exception a goal on the `system` predicate `name/length(args)` throws out of `PL_next_solution`, or `nothing` when it returns a status
+# (the QLF predicates refused by name throw `NotPortedError{T}`; `_ql_call` only reports that it did, the fields are read here)
+function _ql_thrown(gd, ld, name::String, args::Vector)
+    proc = LK.isCurrentProcedure(sym_key(_qls(name)), length(args), LK.MODULE_system(gd))
+    proc === nothing && return nothing
+    LK.PL_open_foreign_frame(ld)
+    a = LK.PL_new_term_refs(ld, max(length(args), 1))
+    for (i, v) in enumerate(args)
+        LK.putSlotValue!(ld, a + i, v, LK.PutVarMap())
+    end
+    qid = LK.PL_open_query(
+        gd, ld, nothing, LK.PL_Q_CATCH_EXCEPTION | LK.PL_Q_EXT_STATUS, proc, a
+    )
+    try
+        LK.PL_next_solution(gd, ld, qid)
+    catch ex
+        return ex
+    end
+    return nothing
+end
+
+# QLFIRI1: pl-qlf.c open_qlf_file (3498-3530, 18168e62): a name `file_name_is_iri` accepts goes to `iri_hook(file, IRI_OPEN, ATOM_read, 0, &s)`
+# instead of `Sopen_file`; the kernel has no code for the IRI_OPEN answer (LB4: `$iri`:iri_hook/4 of init.pl) and throws NotPortedError{T} inline
+# (8b784c272; before it the site called a removed helper and raised UndefVarError). A one-letter scheme and a path with no `://` are no IRI.
+@testset "an IRI name through '\$qlf_versions'/6 and open_qlf_file reaches the IRI_OPEN refusal: NotPortedError naming iri_hook (QLFIRI1)" begin
+    what = "iri_hook IRI_OPEN (`\$iri`:iri_hook/4 of init.pl)"
+    @test LK.file_name_is_iri("http://example.org/a.qlf") == 4
+    @test LK.file_name_is_iri("https://example.org/b.qlf") == 5
+    @test LK.file_name_is_iri("h://example.org/c.qlf") == 0
+    @test LK.file_name_is_iri("/tmp/http://x.qlf") == 0
+    for iri in (
+        "http://example.org/a.qlf", "https://example.org/dir/b.qlf", "ftp://host/c.qlf"
+    )
+        # the predicate: PL_get_file_name keeps an IRI as it is (IsAbsolutePath), qlfInfo calls open_qlf_file, which throws
+        gd = LK.PL_global_data{_QL}()
+        ld = LK.PL_local_data{_QL}(gd)
+        ex = _ql_thrown(
+            gd,
+            ld,
+            "\$qlf_versions",
+            _QL[_qls(iri), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...]
+        )
+        @test ex isa LK.NotPortedError{_QL}
+        if ex isa LK.NotPortedError{_QL}
+            @test kind(ex.culprit) === SYM && String(sym_text(ex.culprit)) == iri
+            @test ex.what == what
+            @test ex.step == "LB4"
+        end
+        # the smallest call that reaches it
+        gd2 = LK.PL_global_data{_QL}()
+        ld2 = LK.PL_local_data{_QL}(gd2)
+        ex2 = try
+            LK.open_qlf_file(ld2, iri)
+            nothing
+        catch e
+            e
+        end
+        @test ex2 isa LK.NotPortedError{_QL}
+        if ex2 isa LK.NotPortedError{_QL}
+            @test kind(ex2.culprit) === SYM && String(sym_text(ex2.culprit)) == iri
+            @test ex2.what == what && ex2.step == "LB4"
+        end
+        # `$qlf_is_compatible/1` opens the same way
+        @test _ql_call(gd2, ld2, "\$qlf_is_compatible", _QL[_qls(iri)]) === :notported
+    end
+    # a one-letter scheme is no IRI: an ordinary missing file, an existence_error and no refusal
+    gd3 = LK.PL_global_data{_QL}()
+    ld3 = LK.PL_local_data{_QL}(gd3)
+    one_letter = _QL[
+        _qls("h://example.org/c.qlf"), (mk_var(_QL, LK.fresh_var_keys!(1)) for _ in 1:5)...
+    ]
+    @test _ql_call(gd3, ld3, "\$qlf_versions", one_letter) === :exception
+end
