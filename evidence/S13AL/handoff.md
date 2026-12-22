@@ -55,3 +55,7 @@ test/test_type_discipline.jl, `tools/pkgtest_way.sh` on each edited test file, o
 ## NOT RUN
 Everything Julia. Doubts: kc9's 22 bytes; the kc rows expect `type_error(string, _)` from `PL_get_text` (the kernel's port was not read); whether the
 NotPortedError passes `finalize_state` as it stands; `ZIP1E-1`'s `old` ends with two spaces before the comment (occurs exactly once, counted).
+
+## Known difference found by the first run (kc7), checklist item
+- swipl 10.1.20 (queried): `open_null_stream(S), zip_open_stream(S, Z, [close_parent(true)]), zip_close_(Z, c), is_stream(S)` fails (row answer `closed`). The kernel raises `existence_error(stream, _)` from is_stream/1: `close_zipper` closes the parent with the raw `Sclose` (src/pl-zip.jl), `S__close` marks the stream closed and `erased` only when references are held, and the registration is cleared by the kernel's closers AFTER `Sclose` (src/os/pl-stream.jl DIVERGES of S__close). Upstream runs that hook inside `Sclose`. Pinned in kc7 as `ex(stream)`.
+- Open item: put the pl-file.c close hook (freeStream) into the raw `Sclose` path, so every direct caller (zip, others) leaves the stream unregistered; then kc7 expects `closed` (the .pl comment and the jl expectation say so).

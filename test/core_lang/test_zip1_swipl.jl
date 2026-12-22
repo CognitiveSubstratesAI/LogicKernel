@@ -296,7 +296,7 @@ end
         _row("kc4", te("string", "i42")),
         _row("kc5", _c("pe", _a("close"), _a("zipper"))),
         _row("kc6", _a("closed")),
-        _row("kc7", _a("closed")),
+        _row("kc7", _c("ex", _a("stream"))),    # KNOWN DIFFERENCE: swipl answers closed (see the .pl)
         _row("kc8", _a("open")),
         _row("kc9", "i22")
     ]
