@@ -1260,7 +1260,7 @@ function freeStream(ld::PL_local_data, s::IOSTREAM)::Nothing
     return nothing
 end
 
-# PORT: pl-file.c initIO (`Sclosehook(freeStream)`)
+# Upstream: `Sclosehook(freeStream)` in initIO (pl-file.c).
 # DIVERGES: the hook is registered once for the process (`initIO` checks `close_hooks`), where upstream's initIO runs once; it
 # runs `freeStream` of the engine the stream holds (`IOSTREAM.ld`), none for a stream no engine registered (upstream's hook
 # reads GLOBAL_LD, which is NULL in a thread with no engine, and its `freeStream` then skips the standard streams only). The call

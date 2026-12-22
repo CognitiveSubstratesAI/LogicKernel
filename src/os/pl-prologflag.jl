@@ -2259,7 +2259,7 @@ function initPrologFlags!(gd::PL_global_data{T})::Nothing where {T}
         FT_ATOM,
         joinpath(dirname(dirname(@__DIR__)), "lib", "libswipl." * SO_EXT)
     )
-    # PORT: pl-prologflag.c:2557-2559 `#ifdef EXEC_FORMAT  setPrologFlag("executable_format", FT_ATOM|FF_READONLY, EXEC_FORMAT)`, placed
+    # Upstream: pl-prologflag.c:2557-2559 `#ifdef EXEC_FORMAT  setPrologFlag("executable_format", FT_ATOM|FF_READONLY, EXEC_FORMAT)`, placed
     # before `executable`; cmake/Params.cmake:68 sets EXEC_FORMAT to the lower-cased CMAKE_EXECUTABLE_FORMAT, `elf` on Linux (the only
     # target of this kernel). library(qsave) reads it in `system_specific_join/2` (qsave.pl:267).
     setPrologFlag(gd, "executable_format", FT_ATOM | FF_READONLY, "elf")
