@@ -787,6 +787,17 @@ function _zp_readall(s)::String
     end
     return String(take!(io))
 end
+# the compressed and the uncompressed size of the entry a reader is at
+function _zp_cur_sizes(u)::Tuple{Int, Int}
+    info = LK.unz_file_info64()
+    fname = zeros(UInt8, 256)
+    extra = zeros(UInt8, 1025)
+    comment = zeros(UInt8, 1025)
+    @test LK.unzGetCurrentFileInfo64(
+        u, info, fname, UInt(255), extra, UInt(1024), comment, UInt(1024)
+    ) == LK.UNZ_OK
+    return (Int(info.compressed_size), Int(info.uncompressed_size))
+end
 # a line of /proc/self/maps names `path`: the file is mapped now (Linux only)
 _zp_mapped(path::String)::Bool =
     any(l -> endswith(l, path) || endswith(l, path * " (deleted)"), eachline("/proc/self/maps"))
@@ -854,6 +865,11 @@ end
     @test LK.Sfputs(Vector{UInt8}("world!"), s) != -1
     @test LK.Sclose(s) == 0
     @test w.state == LK.ZIP_IDLE
+    # a compressible entry: deflated at level 6, so its compressed size is far below its size
+    s = LK.SopenZIP(ld, w, "big.txt", LK.RC_WRONLY)
+    @test s isa LK.IOSTREAM
+    @test LK.Sfputs(Vector{UInt8}("a"^1000), s) != -1
+    @test LK.Sclose(s) == 0
     @test LK.zip_close_archive(w) == 0
     @test w.writer === nothing && w.path === nothing
     @test isfile(tmp) && filesize(tmp) > 0
@@ -892,6 +908,12 @@ end
     @test _zp_readall(s) == "hello"
     @test LK.Sclose(s) == 0
     @test r.state == LK.ZIP_IDLE
+    s = LK.SopenZIP(ld, r, "big.txt", LK.RC_RDONLY)
+    @test s isa LK.IOSTREAM
+    cs, us = _zp_cur_sizes(r.reader)
+    @test us == 1000 && 0 < cs < 100                                       # deflated (level 0 would store the 1000 bytes)
+    @test _zp_readall(s) == "a"^1000
+    @test LK.Sclose(s) == 0
     @test LK.zip_close_archive(r) == 0
     @test r.mapped_file === nothing
     @test !(isfile("/proc/self/maps") && _zp_mapped(realpath(tmp)))          # the mapping is released

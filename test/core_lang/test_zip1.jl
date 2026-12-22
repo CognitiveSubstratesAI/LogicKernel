@@ -13,7 +13,7 @@
 #     <sys/mman.h> (Linux, macOS); libc's five calls (`_mapfile_*`) each by itself.
 # NOT HERE: the Windows arm (1250-1300: `CreateFileW` ...), the arm without mmap and the `SIZEOF_VOIDP < 8` size test (1224-1230): none is
 # compiled for this kernel (file header 5, src/pl-zip.jl); `malloc` failing (1211-1212) cannot happen. The callers of the two functions
-# (zip_open_archive, 1340-1345; the release at 504-506; the clone's `mapped_file = NULL`, 668) wait for the zipper (header 1).
+# (zip_open_archive, 1340-1345; the release at 504-506; the clone's `mapped_file = NULL`, 668) are written since S13AS; their round trips are in test_zip1_swipl.jl (S13AT).
 # Mutation-tested by tools/mutants/ZIP1MAP.py.
 # UNVERIFIED on the kernel: gate decides (nothing in this file was run when it was written).
 using Test, LogicKernel
@@ -212,7 +212,7 @@ end
 # ── S13-ZIP2: the entry streams of pl-zip.c (Sread_zip_entry 732-744, Swrite_zip_entry 746-756, Sclose_zip_entry 768-791,
 # Scontrol_zip_entry 793-818) as the methods `Sfilter_read/write/close/control` of `ZipEntry <: AbstractSfilter`. The expected values are
 # the C at the pin, hand-written: the four are file-local statics (the stream layer calls them through `Szipfunctions`), so no Prolog
-# call reaches them without `SopenZIP` (a named refusal). The rows build the zipper by hand (`zipper()` and its fields) over a writer
+# call reaches them without `SopenZIP` (written since S13AS; test_zip1_swipl.jl reads and writes entries through it). The rows build the zipper by hand (`zipper()` and its fields) over a writer
 # (`zipOpen2_64` on a byte vector) and a reader (`unzOpen2_64` on a memory region). Mutation-tested by tools/mutants/ZIP1MAP.py (ZE-*).
 # NOT HERE: `SIO_GETSIZE`'s failure branch (`unzGetCurrentFileInfo64` != UNZ_OK: no archive state makes the call fail from outside),
 # `errno = EPERM` of a read or write with no reader or writer (no twin, DIVERGES 32).
