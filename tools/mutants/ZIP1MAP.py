@@ -120,7 +120,7 @@ MUTANTS = [
                  "and EINVAL (Base.checkstat); every other failure of fstat(2), EBADF included, raises the IOError the `catch` above "
                  "answers -1 for, and fstat(2) of a descriptor does not give those three"),
     # S13-ZIP2: the entry streams (pl-zip.c Sread_zip_entry, Swrite_zip_entry, Sclose_zip_entry, Scontrol_zip_entry as the Sfilter_* methods of
-    # ZipEntry). Targets: test_zip1.jl alone reaches them (no Prolog call opens an entry stream: SopenZIP is a named refusal). KILL names
+    # ZipEntry). Targets: test_zip1.jl reaches them directly (since S13AM zipper_open_new_file_in_zip/4 opens an entry stream from Prolog; rows ke of test_zip1_swipl.jl reach the write side too). KILL names
     # the testsets of test_zip1.jl ("Swrite_zip_entry, Sclose_zip_entry", "Sclose_zip_entry: the three ways out", "Sread_zip_entry",
     # "Scontrol_zip_entry", "ZipEntry: the record"). BLIND, no row sees them, no claim: the stderr line `Failed to get size` of
     # SIO_GETSIZE (the failure branch is not reached), and `errno = EPERM` (no twin).

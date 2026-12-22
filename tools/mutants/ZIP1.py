@@ -2,7 +2,7 @@
 # tools/mutants/ZIP1.py - the mutation battery of ZIP1 (pl-zip.c: src/pl-zip.jl, the zip tables of src/pl-ext.jl), run ONCE, in CI
 # (.github/workflows/mutation.yml; locally: tools/mutate.sh run). Format: tools/mutate_drive.py's (as P2B.py): `id`, `file`, `old` (must
 # occur EXACTLY once), `new`, optional `equivalent` and `targets`. Killed by test/core_lang/test_zip1_swipl.jl (rows t0-t70, k0-k1 and
-# kw0-kw2, kz0-kz6 and kr3-kr6, and the Julia-level testsets, named in each id's KILL). UNTESTED, nothing compiled: verdicts are the battery's.
+# kw0-kw2, kz0-kz6 and ke0-ke25, and the Julia-level testsets, named in each id's KILL). UNTESTED, nothing compiled: verdicts are the battery's.
 # Every `old` was counted to occur exactly once in its file on wip/s13aa (python3 -I, S13AA; S13Y's zip_open_stream/3 replaced the refusal
 # the rows ZIP1-S6..S11 mutated, so they are gone; S1, S4, S5 name the new body; ZIP1-S14..S23 are the rows of the new body).
 # The refusal sites after `get_zipper` (ZIP1-U-*) are reached since S13Y: zip_open_stream/3 on an output stream makes a zipper, the rows kz0-kz6
@@ -103,15 +103,6 @@ MUTANTS = [
     dict(id="ZIP1-S23 get_zipper goes on to the type_error for a zipper it found (KILL the get_zipper testset, kz0-kz6)", file=P, targets=T,
          old="z === nothing || return z               # type",
          new="z === nothing && return z               # type"),
-    dict(id="ZIP1-N1 the entry writer refusal names another culprit (KILL kr3-kr6)", file=P, targets=T,
-         old="mk_sym(T, :zipper_open_new_file_in_zip),\n            \"a zip entry writer",
-         new="mk_sym(T, :zipper_open_new_file),\n            \"a zip entry writer"),
-    dict(id="ZIP1-N2 the entry writer refusal text changes (KILL kr3-kr6)", file=P, targets=T,
-         old="\"a zip entry writer: options",
-         new="\"a zip entry writers: options"),
-    dict(id="ZIP1-N3 the entry writer refusal is of another step (KILL kr3-kr6)", file=P, targets=T,
-         old="(pl-zip.c:889)\",\n            \"ZIP1\"",
-         new="(pl-zip.c:889)\",\n            \"ZIP2\""),
     dict(id="ZIP1-U-zip_clone the refusal text of zip_clone differs (KILL kz0: a real zipper reaches the refusal; the whole text is compared)", file=P, targets=T,
          old="\"unzClone of",
          new="\"xunzClone of"),
@@ -258,7 +249,7 @@ MUTANTS = [
     dict(id="ZIP1-T-zip_file_info_ zip_file_info_ is registered with another arity (KILL t30)", file=P, targets=T,
          old="PL_extension(\"zip_file_info_\", 3,",
          new="PL_extension(\"zip_file_info_\", 4,"),
-    dict(id="ZIP1-T-new_file zipper_open_new_file_in_zip is registered with another arity (KILL kr3)", file=P, targets=T,
+    dict(id="ZIP1-T-new_file zipper_open_new_file_in_zip is registered with another arity (KILL ke0-ke25: the whole body is reached through the arity)", file=P, targets=T,
          old="\"zipper_open_new_file_in_zip\", 4, pl_zipper",
          new="\"zipper_open_new_file_in_zip\", 3, pl_zipper"),
     dict(id="ZIP1-T-rc_handle '$rc_handle' is registered with another arity (KILL k0)", file=P, targets=T,
@@ -267,7 +258,7 @@ MUTANTS = [
     # T-ext, T-ext2 (CATALOGUE FIX): the two old mutants dropped the zip table from ONE of `_FOREIGN_VA` / `_PRED_TABLES` (src/pl-ext.jl) and so
     # broke `@assert first == length(_FOREIGN_VA)` of initBuildIns!: a load-time kill (NO VERDICT "does not load"), not a test kill; the harness has
     # no `expect` form for a load-time kill (`expect` is "hang" only). One mutant that keeps both tables consistent replaces them: the zip table
-    # itself is emptied, so both lists still agree, the code loads, and the rows (t0-t70, k0-k1, kw0-kw2, kz0-kz6, kr3-kr6) and the testset of the table (names,
+    # itself is emptied, so both lists still agree, the code loads, and the rows (t0-t70, k0-k1, kw0-kw2, kz0-kz6, ke0-ke25) and the testset of the table (names,
     # arities, flags of `PL_predicates_from_zip`) kill it. The two single-table forms are the assertion's mutants, not the rows'.
     dict(id="ZIP1-T-ext the zip table is empty: no zip predicate is registered or dispatched (KILL every row, the testset of the table)", file=P, targets=T,
          old="const PL_predicates_from_zip = (\n    PL_extension(\"zip_open_stream\", 3, pl_zip_open_stream3_va, PL_FA_VARARGS),\n    PL_extension(\"zip_clone\", 2, pl_zip_clone2_va, PL_FA_VARARGS),\n    PL_extension(\"zip_close_\", 2, pl_zip_close2_va, PL_FA_VARARGS),\n    PL_extension(\"zip_lock\", 1, pl_zip_lock1_va, PL_FA_VARARGS),\n    PL_extension(\"zip_unlock\", 1, pl_zip_unlock1_va, PL_FA_VARARGS),\n    PL_extension(\n        \"zipper_open_new_file_in_zip\", 4, pl_zipper_open_new_file_in_zip4_va, PL_FA_VARARGS\n    ),\n    PL_extension(\"zipper_goto\", 2, pl_zipper_goto2_va, PL_FA_VARARGS),\n    PL_extension(\"zipper_open_current\", 3, pl_zipper_open_current3_va, PL_FA_VARARGS),\n    PL_extension(\"zip_file_info_\", 3, pl_zip_file_info3_va, PL_FA_VARARGS),\n    PL_extension(\"\\$rc_handle\", 1, pl_rc_handle1_va, PL_FA_VARARGS)\n)\n",
