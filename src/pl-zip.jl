@@ -743,6 +743,29 @@ function _zip_cstr(b::Vector{UInt8})::Vector{UInt8}
     return n === nothing ? b : b[1:(n - 1)]
 end
 
+# ORIGINAL (S13BD): Julia-only dispatch glue, no C twin. The `writer` of a zipper is a Union of the minizip writers over the three sources (file, Prolog
+# stream, memory) and `nothing`. Handed to `zipOpenNewFileInZip4_64` together with its other Union arguments (`extra`, `comment`), the call is not split
+# into one call per member, so the callee is inferred with the whole Union and pairs the table `z_filefunc` of one source with the handle `filestream` of
+# another (the pairs `ZMemSource` with an `IOSTREAM`, `ZFileSource` with a `ZMemStream`): a pairing the program never makes, that `report_package` of
+# JET reports as a missing method of `call_ztell64` / `call_zseek64`. `_zip_on_writer` tests the field once and calls with each member alone.
+"The member types of the `writer` of a zipper: over a file (this one), over a Prolog stream (`_ZIP_WRITER_STREAM`), over memory (`_ZIP_WRITER_MEM`)."
+const _ZIP_WRITER_FILE = zip64_internal{IOSTREAM, ZFileSource}
+const _ZIP_WRITER_STREAM = zip64_internal{IOSTREAM, <:ZStreamSource}
+const _ZIP_WRITER_MEM = zip64_internal{ZMemStream, ZMemSource}
+
+"Call `f(w, args...)` with `w` the writer of the zipper `z`, one concrete member type per call (`nothing` when `z` has no writer); the result of `f`."
+function _zip_on_writer(f::F, z::zipper, args::Vararg{Any, N}) where {F, N}
+    w = z.writer
+    if w isa _ZIP_WRITER_FILE
+        return f(w, args...)
+    elseif w isa _ZIP_WRITER_STREAM
+        return f(w, args...)
+    elseif w isa _ZIP_WRITER_MEM
+        return f(w, args...)
+    end
+    return f(nothing, args...)
+end
+
 # PORT: pl-zip.c zipper_open_new_file_in_zip as pl_zipper_open_new_file_in_zip4_va
 # (PRED_IMPL("zipper_open_new_file_in_zip", 4, zipper_open_new_file_in_zip, 0), pl-zip.c 889-945 at the pin)
 # DIVERGES: 18, 31, 32 (the options come back as values of `PL_scan_options`, `extra` and `comment` as byte vectors read up to a NUL; `time(NULL)` is
@@ -795,9 +818,9 @@ function pl_zipper_open_new_file_in_zip4_va(
 
     zipfi = zip_fileinfo()                              # memset(&zipfi, 0, sizeof(zipfi))
     zset_time(zipfi, ftime)
-    rc = zipOpenNewFileInZip4_64(
-        z.writer, _zip_cstr(fname), zipfi, extra, UInt(extralen), nothing, UInt(0),
-        comment, imethod, Cint(level), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL,
+    rc = _zip_on_writer(
+        zipOpenNewFileInZip4_64, z, _zip_cstr(fname), zipfi, extra, UInt(extralen), nothing,
+        UInt(0), comment, imethod, Cint(level), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL,
         Z_DEFAULT_STRATEGY, nothing, UInt(0), UInt(0), UInt(0), Cint(zip64 ? 1 : 0)
     )
     if rc == 0
@@ -1265,10 +1288,10 @@ function SopenZIP(
         ok || return nothing
         zipfi = zip_fileinfo()                          # memset(&zipfi, 0, sizeof(zipfi))
         zset_time(zipfi, Float64(floor(Int64, time())))
-        rc = zipOpenNewFileInZip4_64(
-            z.writer, cname, zipfi, nothing, UInt(0), nothing, UInt(0), nothing,
-            Z_DEFLATED, Cint(6), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY,
-            nothing, UInt(0), UInt(0), UInt(0), Cint(0)
+        rc = _zip_on_writer(
+            zipOpenNewFileInZip4_64, z, cname, zipfi, nothing, UInt(0), nothing, UInt(0),
+            nothing, Z_DEFLATED, Cint(6), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL,
+            Z_DEFAULT_STRATEGY, nothing, UInt(0), UInt(0), UInt(0), Cint(0)
         )
         if rc == 0
             z.flags |= ZIP_RELEASE_ON_CLOSE             # set(z, ZIP_RELEASE_ON_CLOSE)

@@ -6129,6 +6129,16 @@ _manifest_zip_plain() = (
     # S13AM/S13AS helpers without a payload type: the NUL-terminated copy of a byte string, the bytes of a mapped file
     (LK._zip_cstr, Tuple{Vector{UInt8}}, false),
     (LK._zip_mapped_bytes, Tuple{LK.mapped_file}, false),
+    # S13BD: the writer barrier (src/pl-zip.jl): the function, the zipper and the 18 arguments after the archive of zipOpenNewFileInZip4_64
+    (
+        LK._zip_on_writer,
+        Tuple{
+            typeof(LK.zipOpenNewFileInZip4_64),
+            LK.zipper,
+            _zip_open_new_args(Nothing).parameters[2:end]...
+        },
+        false
+    ),
     # S13G: the methods check named NOT IN THE MANIFEST (evidence/S13G/manifest_missing.txt): the copies of the minizip
     # info records, the info-record assign, the internal current-file-info reader and the zlib version pointer
     (copy, Tuple{LK.tm_unz}, false),
