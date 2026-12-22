@@ -120,7 +120,7 @@ kw2(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(true)]), ( blob
 % (kz1, zip_close_/2 on a real zipper, is gone: the body of pl-zip.c is written, its rows are kc0-kc9 below, S13AL)
 % (kz2 and kz3, zip_lock/1 and zip_unlock/1 on a real zipper, are gone: the bodies of pl-zip.c are written, their rows are kl0-kl8 below, S13AO)
 % (kz4, zipper_goto/2 on a real zipper, is gone: the body of pl-zip.c is written, its rows are kg0-kg19 below, S13AO)
-% (kz5, zip_file_info_/3 on a real zipper, is gone: the body of pl-zip.c 1143-1175 is written, its rows are ki0-ki15 below, S13AR)
+% (kz5, zip_file_info_/3 on a real zipper, is gone: the body of pl-zip.c 1143-1175 is written, its rows are ki0-ki17 below, S13AR)
 % (kz6, zipper_open_current/3 on a real zipper, is gone: the body of pl-zip.c is written, its rows are ko0-ko16 below, S13AO)
 % kernel-only (S13AM): zipper_open_new_file_in_zip/4 (pl-zip.c 889-945 at the pin, the body is written; kr3-kr6 of S13AA, the refusal rows, are replaced by ke0-ke7).
 % Every expected value is swipl 10.1.20's own (queried: the goals are the rows' texts). The order of the C: the options (type errors of the list and of
@@ -384,3 +384,12 @@ kn0(R) :- open_null_stream(S), zip_open_stream(S, Z, []), err(zip_clone(Z, _), R
 kn1(R) :- rzip3(F, In, Z), err(zip_clone(Z, _), R0), close(In), delete_file(F), R = R0.
 kn2(R) :- rzip3(F, In, Z), zip_close_(Z, c), err(zip_clone(Z, _), R0), close(In), delete_file(F), R = R0.
 kn3(R) :- rzip3(F, In, Z), zipper_goto(Z, first), err(zip_clone(Z, _), R0), close(In), delete_file(F), R = R0.
+% the info term partly bound, each of the six arguments by itself: a wrong size, extra, comment, time or offset fails the call, the right extra and comment do not
+ki16(R) :- rzip3(F, In, Z),
+    ( zip_file_info_(Z, _, info(9, _, _, _, _, _)) -> A = yes ; A = no ), ( zip_file_info_(Z, _, info(_, 9, _, _, _, _)) -> B = yes ; B = no ),
+    ( zip_file_info_(Z, _, info(_, _, zz, _, _, _)) -> C = yes ; C = no ), ( zip_file_info_(Z, _, info(_, _, _, "zz", _, _)) -> D = yes ; D = no ),
+    ( zip_file_info_(Z, _, info(_, _, _, _, 1.0, _)) -> E = yes ; E = no ), ( zip_file_info_(Z, _, info(_, _, _, _, _, 1)) -> G = yes ; G = no ),
+    ( zip_file_info_(Z, _, info(_, _, '', "hello", _, _)) -> H = yes ; H = no ), close(In), delete_file(F), R = r(A, B, C, D, E, G, H).
+% an extra field that is not well formed (id and size, then data; here three bytes and a comment after them: the size read is past the field): minizip refuses the
+% entry, the call fails (swipl 10.1.20 answers failed; the same extra with no comment is read, but its text is no pinned answer)
+ki17(R) :- rhz(F, [97, 46, 116, 120, 116], [97, 98, 99], [100, 101], In, Z), err(zip_file_info_(Z, _, _), R0), close(In), delete_file(F), R = R0.

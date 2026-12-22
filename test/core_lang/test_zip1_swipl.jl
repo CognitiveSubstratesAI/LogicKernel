@@ -228,13 +228,13 @@ end
     end
 end
 
-# S13AR: zip_file_info_/3 (pl-zip.c 1143-1175) on the reader zipper of an archive of three entries: the rows ki0-ki15 of the .pl, every expected value swipl
+# S13AR: zip_file_info_/3 (pl-zip.c 1143-1175) on the reader zipper of an archive of three entries: the rows ki0-ki17 of the .pl, every expected value swipl
 # 10.1.20's own (queried). The info is info(CSize, USize, Extra, Comment, Time, Offset) of the current entry; the time is a float (the rows answer which of the two
 # given times it is, or `other`), the offset is the entry's place in the central directory minus the directory's own offset (0, 56, 113). UNVERIFIED by a run when
-# written: the compressed sizes of b.txt (6) and c.txt (3) are zlib's (the kernel's deflate against it), the first thing to read if the testset fails (ki1-ki4, ki7).
+# written: the compressed sizes of b.txt (6) and c.txt (3) are zlib's (the kernel's deflate against it), the first thing to read if the testset fails (ki1-ki4, ki7, ki16).
 @testset "ZIP1: zip_file_info_/3 answers the current entry of a reader zipper (kernel-only rows ki)" begin
     names = _zp_names("ki")
-    @test names == ["ki$i" for i in 0:15]
+    @test names == ["ki$i" for i in 0:17]
     kl, ld = kernel_run(_TL, _ZP_PL, names)
     err(e...) = _c("err", e...)
     pe = err(
@@ -262,7 +262,9 @@ end
         _row("ki12", _a("\u00e9\u0002")),
         _row("ki13", _c("r", _a("\u00e4.txt"), "i5")),
         _row("ki14", _c("r", _a("yes"), "i36")),
-        _row("ki15", _c("r", "i1", "i1"))
+        _row("ki15", _c("r", "i1", "i1")),
+        _row("ki16", _c("r", (_a(x) for x in ("no", "no", "no", "no", "no", "no", "yes"))...)),
+        _row("ki17", _a("failed"))
     ]
 end
 
