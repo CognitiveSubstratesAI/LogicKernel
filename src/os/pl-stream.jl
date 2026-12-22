@@ -1119,6 +1119,25 @@ function Scanrepresent(c::Int, s::IOSTREAM)::Int
     )
 end
 
+# ORIGINAL: the `case ENC_WCHAR:` arm of pl-stream.c Sgetcode as a function of its own, so that `c` is assigned on every path
+# the C reaches `out:` by (its `goto out` is a `return` of `c`).
+"The `ENC_WCHAR` arm of `Sgetcode`: four bytes read as a host-order `wchar_t`, -1 at end of file, `UTF8_MALFORMED_REPLACEMENT` after a short one."
+function get_wchar_code(s::IOSTREAM)::Int
+    chr = Vector{UInt8}(undef, 4)
+    for n in 1:4
+        c1 = get_byte(s)
+        if c1 == EOF
+            if n == 1
+                return -1
+            end
+            Sseterr(s, SIO_WARN, "EOF in UCS character")
+            return UTF8_MALFORMED_REPLACEMENT
+        end
+        chr[n] = c1 % UInt8                     # *p++ = (char)c1
+    end
+    return Int(reinterpret(Int32, chr)[1])
+end
+
 # PORT: pl-stream.c Sgetcode
 # DIVERGES: ENC_ANSI is refused (mbrtowc and the multibyte state need a locale design); ENC_WCHAR is the four-byte
 # `wchar_t` of Linux, read in the host's order (upstream's `SIZEOF_WCHAR_T == 4` branch); no `tee`.
@@ -1168,23 +1187,7 @@ function Sgetcode(s::IOSTREAM)::Int
         elseif enc == ENC_UTF16LE
             c = get_utf16(s, false)
         elseif enc == ENC_WCHAR
-            chr = Vector{UInt8}(undef, 4)
-            short = false
-            for n in 1:4
-                c1 = get_byte(s)
-                if c1 == EOF
-                    if n == 1
-                        c = -1
-                    else
-                        Sseterr(s, SIO_WARN, "EOF in UCS character")
-                        c = UTF8_MALFORMED_REPLACEMENT
-                    end
-                    short = true                # goto out
-                    break
-                end
-                chr[n] = c1 % UInt8             # *p++ = (char)c1
-            end
-            short || (c = Int(reinterpret(Int32, chr)[1]))
+            c = get_wchar_code(s)
         else
             throw(
                 NotPortedError{Nothing}(
