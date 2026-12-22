@@ -6103,9 +6103,7 @@ _manifest_zip(T) = begin
         (LK.zip_open_archive_mem, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.SopenZIP, Tuple{LD, LK.zipper, String, Int}, false),
         (LK.zclose_stream, Tuple{LD, Nothing, LK.IOSTREAM}, false),
-        # S13AM/S13AQ helpers: the NUL-terminated copy of a byte string, the info/6 unifier of zip_file_info_/3
-        (LK._zip_cstr, Tuple{Vector{UInt8}}, false),
-        (LK._zip_mapped_bytes, Tuple{LK.mapped_file}, false),
+        # S13AQ helper: the info/6 unifier of zip_file_info_/3
         (
             LK._unify_zip_info6,
             Tuple{LD, Int, Int, Int, Vector{UInt8}, Vector{UInt8}, Float64, Int},
@@ -6124,6 +6122,9 @@ _manifest_zip(T) = begin
 end
 _manifest_zip_plain() = (
     (LK.rc_strerror, Tuple{Int}, false),
+    # S13AM/S13AS helpers without a payload type: the NUL-terminated copy of a byte string, the bytes of a mapped file
+    (LK._zip_cstr, Tuple{Vector{UInt8}}, false),
+    (LK._zip_mapped_bytes, Tuple{LK.mapped_file}, false),
     # S13G: the methods check named NOT IN THE MANIFEST (evidence/S13G/manifest_missing.txt): the copies of the minizip
     # info records, the info-record assign, the internal current-file-info reader and the zlib version pointer
     (copy, Tuple{LK.tm_unz}, false),

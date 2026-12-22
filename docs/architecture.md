@@ -2690,14 +2690,18 @@ graph LR
     pl_zip --> pl_thread
     pl_zip --> pl_fli
     pl_zip --> pl_error
+    pl_zip --> pl_arith
     pl_zip --> os_pl_option
+    pl_zip --> os_pl_text
     pl_zip --> os_pl_os
     pl_zip --> os_pl_files
     pl_zip --> os_pl_file
+    pl_zip --> pl_tabling
     pl_zip --> pl_trie
     pl_zip --> pl_read
     pl_zip --> pl_string
     pl_zip --> os_pl_tai
+    pl_zip --> zlib4pl
     pl_zip --> minizip_ioapi
     pl_zip --> minizip_unzip
     pl_zip --> minizip_zip
@@ -2810,10 +2814,10 @@ or **platform** (a Windows or macOS definition, or one its owner line refuses as
 | category | done | refused | missing | platform | NO OWNER |
 |---|---:|---:|---:|---:|---:|
 | predicates (C-defined, reached by the boot) | 410 | 0 | 12 | 3 | 1 |
-| refusal sites | 0 | 78 | 0 | 0 | 22 |
+| refusal sites | 0 | 68 | 0 | 0 | 22 |
 | Prolog flags | 69 | 8 | 18 | 0 | 26 |
 | VM instructions | 231 | 0 | 2 | 0 | 0 |
-| **total** | 710 | 86 | 32 | 3 | 49 |
+| **total** | 710 | 76 | 32 | 3 | 49 |
 
 #### The boot and library files
 
@@ -2857,7 +2861,6 @@ Predicate rows each file's calls reach (a predicate several files call counts in
 | owner | rows | missing | refused | which (first 8) |
 |---|---:|---:|---:|---|
 | ENC1 | 12 | 0 | 12 | `refusal string("open/4 with the stream encoding …`, `refusal Scanrepresent: encoding $enc`, `refusal Sgetcode: encoding $enc`, `refusal put_code: encoding $enc`, `refusal PL_canonicalise_text of $enc`, `refusal PL_mb_text of $(text.encoding)`, `refusal PL_mb_text to a target other than REP_UT…`, `refusal the code points of a text in $(text.enco…`, … +4 |
-| ZIP1 | 10 | 0 | 10 | `refusal SopenZIP: a stream on a zip entry (pl-zi…`, `refusal unzClone of a zipper's reader (pl-zip.c:…`, `refusal unzGetCurrentFileInfo64 of a zipper (pl-…`, `refusal zlock: the lock of a zipper (pl-zip.c:12…`, `refusal zunlock: the lock of a zipper (pl-zip.c:…`, `refusal unzGoToFirstFile, unzGoToNextFile, unzLo…`, `refusal unzOpenCurrentFile: an entry reader need…`, `refusal a zip entry writer: options extra, comme…`, … +2 |
 | REFUSED | 8 | 0 | 8 | `refusal the size and base of the C stack ('getrl…`, `refusal the fatal-signal handler of os/pl-cstack…`, `refusal a coverage call site at pc offset $offse…`, `refusal PL_register_atom (pl-atom.c:1591)`, `refusal PL_unregister_atom (pl-atom.c:1751)`, `refusal _PL_debug_register_atom (pl-atom.c:1071)`, `refusal _PL_debug_unregister_atom (pl-atom.c:109…`, `refusal set_module(program_space(N)): the module…` |
 | TH1 | 8 | 5 | 3 | `$gc_clear/1`, `$gc_stop/0`, `$gc_wait/1`, `thread_property/2`, `S_THREAD_LOCAL`, `refusal assert_term: PL_CREATE_THREAD_LOCAL`, `refusal a foreign handler function of the signal`, `refusal the VM instruction I_YIELD in an engine …` |
 | DBG1 | 7 | 6 | 1 | `$call_no_catch/1`, `$can_yield/0`, `$leash/2`, `$visible/2`, `prolog_choice_attribute/3`, `D_BREAK`, `refusal spy points (GP_RESOLVE)` |
@@ -2887,7 +2890,7 @@ xychart-beta
     x-axis ["predicates", "refusal sites", "flags", "VM instructions"]
     y-axis "rows" 0 --> 100
     bar [12, 0, 18, 2]
-    line [0, 78, 8, 0]
+    line [0, 68, 8, 0]
 ```
 
 <!-- END GENERATED R2 status -->
