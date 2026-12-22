@@ -34,6 +34,17 @@ function _sa_mark(name::String)::Nothing
     _SA_OPEN[] = (name, t)
     return nothing
 end
+# THE SLOW ENTRIES: one line per manifest entry whose analysis took `_SA_SLOW_S` seconds or more, written and flushed
+# as the entry ends, so that a job cut at its time limit still says how far it came and which entries took the time.
+const _SA_SLOW_S = 20.0
+"Print entry `i` of gate `gate` (`f` on `tt`) with its seconds since `t0`, if it was slow."
+function _sa_slow(gate::String, i::Int, @nospecialize(f), @nospecialize(tt), t0::UInt64)::Nothing
+    s = (time_ns() - t0) / 1.0e9
+    s < _SA_SLOW_S && return nothing
+    println(stderr, "  [sa-entry] ", gate, " ", i, "  ", round(s; digits=1), " s  ", f, " ", tt)
+    flush(stderr)
+    return nothing
+end
 "Whether one-off gate `part` runs in this shard (and the record that it did)."
 function _sa_part(part::String)::Bool
     j = findfirst(==(part), _SA_PARTS)
@@ -172,7 +183,9 @@ end
         n = 0
         for (i, (f, tt, _)) in enumerate(_SA_DISPATCH)
             lk_in_sa_slice(i, _SA_SHARD) || continue
+            t0 = time_ns()
             bad = filter(r -> !_sa_dispatch_allowed(r), _sa_opt_reports(f, tt))
+            _sa_slow("dispatch", i, f, tt, t0)
             isempty(bad) || foreach(
                 r -> println(stderr, "  runtime dispatch: ", f, tt, " — ", _sa_describe(r)), bad
             )
@@ -236,7 +249,9 @@ end
         for (i, (f, tt, _)) in enumerate(_SA_NOALLOC)
             lk_in_sa_slice(i, _SA_SHARD) || continue
             n += 1
+            t0 = time_ns()
             allocs = check_allocs(f, tt)
+            _sa_slow("alloc", i, f, tt, t0)
             isempty(allocs) || println(stderr, "  allocates: ", f, tt, " — ", first(allocs))
             @test isempty(allocs)
         end
