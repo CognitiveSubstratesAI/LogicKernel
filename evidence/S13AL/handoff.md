@@ -58,4 +58,4 @@ NotPortedError passes `finalize_state` as it stands; `ZIP1E-1`'s `old` ends with
 
 ## Known difference found by the first run (kc7), checklist item
 - swipl 10.1.20 (queried): `open_null_stream(S), zip_open_stream(S, Z, [close_parent(true)]), zip_close_(Z, c), is_stream(S)` fails (row answer `closed`). The kernel raises `existence_error(stream, _)` from is_stream/1: `close_zipper` closes the parent with the raw `Sclose` (src/pl-zip.jl), `S__close` marks the stream closed and `erased` only when references are held, and the registration is cleared by the kernel's closers AFTER `Sclose` (src/os/pl-stream.jl DIVERGES of S__close). Upstream runs that hook inside `Sclose`. Pinned in kc7 as `ex(stream)`.
-- Open item: put the pl-file.c close hook (freeStream) into the raw `Sclose` path, so every direct caller (zip, others) leaves the stream unregistered; then kc7 expects `closed` (the .pl comment and the jl expectation say so).
+- Closed in S13AY (audit D-1612 option A): the close hook of pl-file.c runs in `Sclose` through `IOSTREAM.ld`; kc7 answers `closed` (evidence/S13AY/handoff.md).
