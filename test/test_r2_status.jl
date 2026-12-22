@@ -622,9 +622,11 @@ end
     # S13AL (2026-12-22): 71 -> 69, MEASURED on the S13AL tree (kill3 6f432e375) with the generator's own r2_collect in the warm daemon (831 rows, 69 owned, 49 NO OWNER,
     # 0 owner violations): the zip ports (zip_open_stream, zip_close_/2) closed owner rows, among them the refusal line of the zipper close that pl_zip_close2_va now ports.
     # CI run 50964239568 (gate/s13vs a6d66587f) failed the floor of 71. The floor sits AT the measured count.
+    # S13AS-S13AU (2026-12-22): 69 -> 59, MEASURED on kill3 (S13AU tree) with the same r2_collect (821 rows, 59 owned, 49 NO OWNER, 0 owner violations): the ten
+    # `refusal:src/pl-zip.jl::` owner rows went with the refusals the zip ports replaced (docs/r2_owners.tsv, 10 rows dropped). The floor sits AT the measured count.
     # allow-docstring-interp: the hook matches existing R2_REFUSAL_EXCEPTION lines elsewhere in this file, not this comment
     @test !isempty(r2_no_owner(res.rows, ow)) &&
-        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 69
+        count(r -> r2_owes(r) && !isempty(r2_owner_of(r, ow)), res.rows) >= 59
 end
 
 @testset "r2_status: the rendering (counts, per-file table, by-owner list, chart) from hand-built rows" begin
