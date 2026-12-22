@@ -123,7 +123,7 @@ kz0(R) :- current_output(S), zip_open_stream(S, Z, []), zip_clone(Z, _), R = x.
 % (kz2 and kz3, zip_lock/1 and zip_unlock/1 on a real zipper, are gone: the bodies of pl-zip.c are written, their rows are kl0-kl8 below, S13AO)
 % (kz4, zipper_goto/2 on a real zipper, is gone: the body of pl-zip.c is written, its rows are kg0-kg19 below, S13AO)
 kz5(R) :- current_output(S), zip_open_stream(S, Z, []), zip_file_info_(Z, _, _), R = x.
-kz6(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_open_current(Z, _, []), R = x.
+% (kz6, zipper_open_current/3 on a real zipper, is gone: the body of pl-zip.c is written, its rows are ko0-ko16 below, S13AO)
 % kernel-only (S13AM): zipper_open_new_file_in_zip/4 (pl-zip.c 889-945 at the pin, the body is written; kr3-kr6 of S13AA, the refusal rows, are replaced by ke0-ke7).
 % Every expected value is swipl 10.1.20's own (queried: the goals are the rows' texts). The order of the C: the options (type errors of the list and of
 % each value), the level (1-9) and the method (deflated, store), THEN the zipper, then the name, then the state (ZIP_WRITE_ENTRY), then minizip.
@@ -281,3 +281,44 @@ kg17(R) :- rzip(F, In, Z), zip_close_(Z, c), err(zipper_goto(Z, first), R0), clo
 % an unknown file releases the zipper (zrelease: state ZIP_IDLE), a found one leaves it in ZIP_SCAN; a refused offset releases it too
 kg18(R) :- rzip(F, In, Z), \+ zipper_goto(Z, file('nosuch.txt')), err(zipper_goto(Z, first), R0), close(In), delete_file(F), R = R0.
 kg19(R) :- rzip(F, In, Z), catch(zipper_goto(Z, offset(0)), error(existence_error(T, V), _), R0 = ex(T, V)), close(In), delete_file(F), R = R0.
+% kernel-only (S13AO): zipper_open_current/3 (pl-zip.c 1060-1138 at the pin) on the reader zipper of an archive of five entries written by the entry streams:
+% a.txt (stored, AB), bom.txt (deflated, the UTF-8 BOM and AB), big.txt (deflated, 5000 bytes, 65 + I mod 26) and raw.bin (stored, the same 5000 bytes), c.txt (C).
+% Every expected value is swipl 10.1.20's own (queried). The order of the C: the options (stream_encoding_options and the type), get_zipper, the reader
+% (`Not open for reading`: a warning and a failure), zacquire(ZIP_READ_ENTRY) (only from ZIP_SCAN: a zipper_goto comes first), the stream.
+bigl(N, L) :- findall(B, (between(1, N, I), B is 65 + I mod 26), L).
+mkzip2(F) :- tmp_file(zip, F), open(F, write, S, [type(binary)]), zip_open_stream(S, Z, [close_parent(true)]),
+    zipper_open_new_file_in_zip(Z, 'a.txt', E1, [method(store)]), put_byte(E1, 65), put_byte(E1, 66), close(E1),
+    zipper_open_new_file_in_zip(Z, 'bom.txt', E2, []), forall(member(B, [239,187,191,65,66]), put_byte(E2, B)), close(E2),
+    bigl(5000, L), zipper_open_new_file_in_zip(Z, 'big.txt', E3, []), forall(member(B, L), put_byte(E3, B)), close(E3),
+    zipper_open_new_file_in_zip(Z, 'raw.bin', E4, [method(store)]), forall(member(B, L), put_byte(E4, B)), close(E4),
+    zipper_open_new_file_in_zip(Z, 'c.txt', E5, []), put_byte(E5, 67), close(E5),
+    zip_close_(Z, c).
+rzip2(F, In, Z) :- mkzip2(F), open(F, read, In, [type(binary)]), zip_open_stream(In, Z, []).
+cur(Z, Name, Opts, Codes) :- zipper_goto(Z, file(Name)), zipper_open_current(Z, S, Opts), read_stream_to_codes(S, Codes), close(S).
+ko0(R) :- rzip2(F, In, Z), cur(Z, 'a.txt', [type(binary)], L), close(In), delete_file(F), atom_codes(R, L).
+ko1(R) :- rzip2(F, In, Z), cur(Z, 'c.txt', [type(binary)], L), close(In), delete_file(F), atom_codes(R, L).
+ko2(R) :- rzip2(F, In, Z), cur(Z, 'a.txt', [], L), close(In), delete_file(F), atom_codes(R, L).
+% the state: an open entry, or no goto before it, is permission_error(open_current, zipper, Z)
+ko3(R) :- rzip2(F, In, Z), err(zipper_open_current(Z, _, []), R0), close(In), delete_file(F), R = R0.
+ko4(R) :- rzip2(F, In, Z), zipper_goto(Z, first), zipper_open_current(Z, S, []), err(zipper_open_current(Z, _, []), R0), close(S), close(In), delete_file(F), R = R0.
+ko5(R) :- rzip2(F, In, Z), cur(Z, 'a.txt', [], _), err(zipper_open_current(Z, _, []), R0), close(In), delete_file(F), R = R0.
+% a closed entry releases the zipper: the cycle goes on
+ko6(R) :- rzip2(F, In, Z), cur(Z, 'a.txt', [type(binary)], A), cur(Z, 'c.txt', [type(binary)], B), cur(Z, 'a.txt', [type(binary)], C), close(In), delete_file(F), atom_codes(A1, A), atom_codes(B1, B), atom_codes(C1, C), R = r(A1, B1, C1).
+% a zipper with no reader (a writer): the warning and a failure
+ko7(R) :- open_null_stream(S), zip_open_stream(S, Z, []), err(zipper_open_current(Z, _, []), R0), close(S), R = R0.
+% the BOM: found by default (UTF-8, the codes of AB), kept when bom(false) is given with encoding(utf8) (U+FEFF first), the bytes as they are with type(binary)
+ko8(R) :- rzip2(F, In, Z), cur(Z, 'bom.txt', [], L), close(In), delete_file(F), atom_codes(R, L).
+ko9(R) :- rzip2(F, In, Z), cur(Z, 'bom.txt', [type(text), encoding(utf8), bom(false)], L), close(In), delete_file(F), atom_codes(R, L).
+ko10(R) :- rzip2(F, In, Z), cur(Z, 'bom.txt', [type(binary)], L), close(In), delete_file(F), atom_codes(R, L).
+% 5000 bytes, deflated and stored: more than one block of the reader's buffer
+ko11(R) :- rzip2(F, In, Z), cur(Z, 'big.txt', [type(binary)], L), bigl(5000, E), close(In), delete_file(F), ( L == E -> R = same ; R = differ ).
+ko12(R) :- rzip2(F, In, Z), cur(Z, 'raw.bin', [type(binary)], L), bigl(5000, E), close(In), delete_file(F), ( L == E -> R = same ; R = differ ).
+% reposition(true): the same bytes
+ko13(R) :- rzip2(F, In, Z), cur(Z, 'big.txt', [type(binary), reposition(true)], L), bigl(5000, E), close(In), delete_file(F), ( L == E -> R = same ; R = differ ).
+% the stream: an input stream, binary or text, with the encoding the options give
+ko14(R) :- rzip2(F, In, Z), zipper_goto(Z, first), zipper_open_current(Z, S, [type(binary)]),
+    ( stream_property(S, mode(M)) -> true ; M = none ), ( stream_property(S, encoding(E)) -> true ; E = none ), close(S), close(In), delete_file(F), R = r(M, E).
+ko15(R) :- rzip2(F, In, Z), zipper_goto(Z, first), zipper_open_current(Z, S, [encoding(iso_latin_1)]),
+    ( stream_property(S, encoding(E)) -> true ; E = none ), ( stream_property(S, type(Ty)) -> true ; Ty = none ), close(S), close(In), delete_file(F), R = r(E, Ty).
+% the zipper is not a zipper / the type is bad (before the zipper is read, as in the rows t48-t70)
+ko16(R) :- rzip2(F, In, Z), zipper_goto(Z, first), err(zipper_open_current(Z, _, [type(bar)]), R0), close(In), delete_file(F), R = R0.

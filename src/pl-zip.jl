@@ -25,6 +25,7 @@
 # (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
 # `zip_close_archive` are written below, over the zipper of 12 fields; `Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry` and `Scontrol_zip_entry` are the methods of `ZipEntry <: AbstractSfilter`, S13-ZIP2, over the stream layer of S05.)
 # S13AO: `zip_lock/1` and `zip_unlock/1` are the bodies of pl-zip.c 706-726 (`get_zipper`, then `zlock` or `zunlock`).
+# S13AO: `zipper_open_current/3` is the body of pl-zip.c 1060-1138 (the option checks, `zacquire(ZIP_READ_ENTRY)`, `unzOpenCurrentFile`, the `ZipEntry` stream, the BOM).
 # S13AO: `zipper_goto/2` is the body of pl-zip.c 972-1043 (`first`, `next`, `file(Name)`, `offset(Pos)` over `unzGoToFirstFile`, `unzGoToNextFile`, `unzLocateFile`, `unzSetOffset64`).
 # S13AM: `zipper_open_new_file_in_zip/4` is the body of pl-zip.c 889-945 (options, level and method checks, `zacquire`, `zipOpenNewFileInZip4_64`, the `ZipEntry` stream).
 # S13AL: `zip_close_/2` is the body of pl-zip.c (the comment checked, `zacquire(z, ZIP_CLOSE)`, `close_zipper`); its two minizip calls (`zipClose`, `unzClose`) are written.
@@ -858,37 +859,69 @@ const zipopen3_options = (
 )
 
 # PORT: pl-zip.c zipper_open_current as pl_zipper_open_current3_va
-# (PRED_IMPL("zipper_open_current", 3, zipper_open_current, 0))
-# DIVERGES: the options' values are returned by `PL_scan_options` (`nothing`: the default); refused by name at
-# `unzOpenCurrentFile`, after the option list, the encoding and the type are checked and the zipper is read.
+# (PRED_IMPL("zipper_open_current", 3, zipper_open_current, 0), pl-zip.c 1060-1138 at the pin)
+# DIVERGES: 31 (`Szipfunctions` and `Szipfunctions_repositioning` are both `ZipEntry`); the options' values are returned by `PL_scan_options` (`nothing`:
+# the default); `stream_encoding_options` answers `(encoding, bom)`; the `reposition` size is read by `unzGetCurrentFileInfo64` with no name, extra and
+# comment buffer (the three arrays only hold what the size does not need); `Snew` cannot fail, so `PL_resource_error("memory")` has no twin;
+# `(size_t)info.uncompressed_size` is the `Int64` of the same bits.
 "`zipper_open_current(+Zipper, -Stream, +Options)`: an input stream on the current entry (pl-zip.c)."
 function pl_zipper_open_current3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     A1 = PL__t0
+    A2 = PL__t0 + 1
     A3 = PL__t0 + 2
     vals = PL_scan_options(ld, A3, 0, "stream_option", zipopen3_options)
     vals === nothing && return FFALSE
     type = vals[1] isa T ? vals[1]::T : mk_sym(T, :text)
     encoding = vals[2] isa T ? vals[2]::T : nothing
     bom = vals[3] isa Bool ? (vals[3]::Bool ? 1 : 0) : -1
+    release = vals[4] isa Bool ? (vals[4]::Bool) : true
+    reposition = vals[5] isa Bool ? (vals[5]::Bool) : false
+    size = 0
+    flags = SIO_INPUT | SIO_RECORDPOS | SIO_FBUF
     eb = stream_encoding_options(ld, type, encoding, bom)
     eb === nothing && return FFALSE
-    if !_sym_is(type, :text) && !_sym_is(type, :binary)
+    enc, bom = eb
+    bom == -1 && (bom = 1)                              # if ( bom == -1 ) bom = true
+    if _sym_is(type, :text)
+        flags |= SIO_TEXT
+    elseif !_sym_is(type, :binary)
         t = PL_new_term_ref(ld)
         PL_put_atom(ld, t, type)
-        PL_domain_error(ld, "type", t)
-        return FFALSE
+        return PL_domain_error(ld, "type", t) ? FTRUE : FFALSE
     end
     z = get_zipper(ld, A1)
-    z === nothing && return FFALSE
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :zipper_open_current),
-            "unzOpenCurrentFile: an entry reader needs inflate (pl-zip.c:1118)",
-            "ZIP1"
-        )
-    )
+    z === nothing && return FFALSE                      # if ( get_zipper(A1, &z) )
+    if z.reader === nothing                             #   if ( !z->reader )
+        PL_warningX(_query_gd(ld), ld, "Not open for reading")
+        return FFALSE
+    end
+    ok, _ = zacquire(ld, z, ZIP_READ_ENTRY, "open_current")
+    ok || return FFALSE
+    release && (z.flags |= ZIP_RELEASE_ON_CLOSE)        # if ( release ) set(z, ZIP_RELEASE_ON_CLOSE)
+    if reposition
+        info = unz_file_info64()
+        if unzGetCurrentFileInfo64(
+            z.reader, info, nothing, UInt(0), nothing, UInt(0), nothing, UInt(0)
+        ) == UNZ_OK
+            size = Int(reinterpret(Int64, info.uncompressed_size))
+        end
+    end
+    if unzOpenCurrentFile(z.reader) == UNZ_OK
+        s = Snew(ZipEntry(z), UInt32(flags), Sfilterfunctions)
+        s.encoding = enc
+        if reposition && size != 0
+            Ssetbuffer(s, nothing, size)
+        end
+        if bom != 0 && ScheckBOM(s) < 0
+            st = PL_acquire_stream(s)                   # return PL_release_stream(PL_acquire_stream(s))
+            return (st !== nothing && PL_release_stream(ld, st)) ? FTRUE : FFALSE
+        end
+        return PL_unify_stream(ld, A2, s) ? FTRUE : FFALSE
+    end
+    PL_warningX(_query_gd(ld), ld, "Failed to open current")
+    return FFALSE
 end
 
 # PORT: pl-zip.c zip_file_info as pl_zip_file_info3_va
