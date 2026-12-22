@@ -6103,6 +6103,14 @@ _manifest_zip(T) = begin
         (LK.zip_open_archive_mem, Tuple{LD, Vector{UInt8}, Int}, false),
         (LK.SopenZIP, Tuple{LD, LK.zipper, String, Int}, false),
         (LK.zclose_stream, Tuple{LD, Nothing, LK.IOSTREAM}, false),
+        # S13AM/S13AQ helpers: the NUL-terminated copy of a byte string, the info/6 unifier of zip_file_info_/3
+        (LK._zip_cstr, Tuple{Vector{UInt8}}, false),
+        (LK._zip_mapped_bytes, Tuple{LK.mapped_file}, false),
+        (
+            LK._unify_zip_info6,
+            Tuple{LD, Int, Int, Int, Vector{UInt8}, Vector{UInt8}, Float64, Int},
+            false
+        ),
         [
             (f, Tuple{LD, Int, Int, LK.control_t{T}}, false) for f in (
                 LK.pl_zip_open_stream3_va, LK.pl_zip_clone2_va, LK.pl_zip_close2_va,

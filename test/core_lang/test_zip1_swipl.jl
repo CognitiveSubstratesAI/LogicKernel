@@ -400,7 +400,8 @@ end
     @test names == ["ka$i" for i in 0:11]
     bytes = _zp_memzip(["a.txt" => "AB"])
     kl, ld = kernel_run(
-        _TL, _ZP_PL, names, (gd, ld) -> @test LK.PL_set_resource_db_mem(ld, bytes, length(bytes))
+        _TL, _ZP_PL, names,
+        (gd, ld) -> @test LK.PL_set_resource_db_mem(ld, bytes, length(bytes))
     )
     @test kl == [
         "ok",
@@ -800,7 +801,10 @@ function _zp_cur_sizes(u)::Tuple{Int, Int}
 end
 # a line of /proc/self/maps names `path`: the file is mapped now (Linux only)
 _zp_mapped(path::String)::Bool =
-    any(l -> endswith(l, path) || endswith(l, path * " (deleted)"), eachline("/proc/self/maps"))
+    any(
+        l -> endswith(l, path) || endswith(l, path * " (deleted)"),
+        eachline("/proc/self/maps")
+    )
 
 @testset "ZIP1: zip_open_archive_mem opens a byte vector as a ZIP_MEMORY zipper (pl-zip.c 1385-1412)" begin
     gd = LK.PL_global_data{_TL}()
@@ -929,7 +933,8 @@ end
 
     # RC_RDWR takes the mapping branch too
     rw = LK.zip_open_archive(ld, tmp, LK.RC_RDWR)
-    @test rw isa LK.zipper && rw.input_type == LK.ZIP_MEMORY && rw.mapped_file !== nothing && rw.path == tmp
+    @test rw isa LK.zipper && rw.input_type == LK.ZIP_MEMORY &&
+        rw.mapped_file !== nothing && rw.path == tmp
     @test LK.zip_close_archive(rw) == 0
 
     # files that cannot be opened: NULL; a mapping of a file minizip refuses is released
