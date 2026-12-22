@@ -862,6 +862,8 @@ end
 
 @testset "the pins of the profiler rows are swipl's (live, when swipl is on PATH)" begin
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+    # the pinned table is the driver's whole output: "ok" and one line per case (the inert-testset guard: an assertion either way)
+    @test length(_VP_PINNED) == length(_VP_CASES) + 1
     if swipl === nothing
         @info "VMID2 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else

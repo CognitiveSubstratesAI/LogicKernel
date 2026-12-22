@@ -201,6 +201,8 @@ end
 
 @testset "the pins are swipl's (live, when swipl is on PATH)" begin
     swipl = get(ENV, "LOGICKERNEL_NO_SWIPL", "") == "1" ? nothing : Sys.which("swipl")
+    # the pinned table starts with the driver's "ok" line (the inert-testset guard: an assertion either way)
+    @test first(_GH_PINNED) == "ok"
     if swipl === nothing
         @info "GMP1 LIVE CHECK NOT RUN: `swipl` is not on PATH here. It runs in tools/run_tests.sh and CI."
     else
