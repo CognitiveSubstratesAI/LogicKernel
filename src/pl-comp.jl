@@ -6052,31 +6052,26 @@ function pl_vm_assert3_va(
     A1, A2, A3 = PL__t0, PL__t0 + 1, PL__t0 + 2
     orig = nothing
     where_::Union{Int, ClauseRef{T}} = CL_END
-    local def::Definition{T}
-    local proc::Procedure{T}
-    got = false
-    if PL_is_dbref(gd, ld, A1)
-        rc1, c = PL_get_clref(gd, ld, A1)
-        if rc1 == 1                                     # PL_get_clref(A1, &orig) == true
-            orig = c::Clause{T}
-            def = orig.predicate
-            proc = lookupProcedure(def.name, def.arity, gd.modules[def.module_])
-            cr = def.impl_clauses.first_clause
-            while cr !== nothing                        # for(cr = def->impl.clauses.first_clause; cr; cr = cr->next)
-                if cr.clause === orig
-                    where_ = cr
-                    break
-                end
-                cr = cr.next
+    # `PL_is_dbref(A1) && PL_get_clref(A1, &orig) == true`: one condition, `def` and `proc` set by each arm (a flag
+    # set inside the first arm and read after it cannot be followed by the compiler, JET reported them undefined)
+    rc1, c = PL_is_dbref(gd, ld, A1) ? PL_get_clref(gd, ld, A1) : (0, nothing)
+    if rc1 == 1
+        orig = c::Clause{T}
+        def = orig.predicate::Definition{T}
+        proc = lookupProcedure(def.name, def.arity, gd.modules[def.module_])::Procedure{T}
+        cr = def.impl_clauses.first_clause
+        while cr !== nothing                            # for(cr = def->impl.clauses.first_clause; cr; cr = cr->next)
+            if cr.clause === orig
+                where_ = cr
+                break
             end
-            got = true
+            cr = cr.next
         end
-    end
-    if !got
+    else
         p = get_procedure(gd, ld, A1, GP_DEFINE | GP_NAMEARITY)
         p === nothing && return FFALSE
-        proc = p
-        def = proc.definition                           # getProcDefinition(proc)
+        proc = p::Procedure{T}
+        def = proc.definition::Definition{T}            # getProcDefinition(proc)
     end
     ok, mi = PL_strip_module(gd, ld, A2, 0, A2)         # body module
     ok || return FFALSE
