@@ -39,8 +39,25 @@ dispatch check, AllocCheck) therefore follow a weighted cycle for the N that has
 the shard whose block of `LK_SA_ENTRY_WEIGHTS[N]` holds `(i-1) % sum(weights)`; the weights are the shards'
 shares of the entries, every one >= 1 so no shard analyses nothing. Any other N (1, and the 9/1000000 of
 tools/mutate_sa_part.sh) is the plain every-N-th rule, `lk_in_slice`.
+
+N = 9 is the table of CI.yml's and ci-compile.yml's shards. N = 18 is Evidence's (audit D-1323, D-1599), derived from the
+measured shard times of Evidence run 50815366652 on main 1665bb13d (its `unit` lines, the shards' `partsecs` lines) and of
+run 47988283366. Analysis seconds of shards 1..9 at N = 9 (weights 5 1 5 2 5 5 5 6 6; 1045 / 209 / 1045 / 418 / 1045 / 1045 /
+1045 / 1249 / 1248 dispatch entries): 7069 5589 2305 3383 6243 2751 3726 7291 4173 (run 50815366652; job minutes 122.3 96.9
+43.5 60.6 107.8 50.2 66.3 126.0 73.8) and 2428 3152 3158 3378 6478 3178 7614 7589 7161 (run 47988283366). The entry count
+explains little of it (r = 0.13 in the first run, 0.56 in the second, same-weight shards from 2305 to 7291 s), so the model is
+a pooled line over both runs, analysis s less its one-off part ~ 2836 + 433 * (9-table weight), i.e. ~2836 s of fixed JET cost
+per process plus ~123 s per weight unit of the 18-table (141 units = every entry once); the residual spread is 1813 s (1 sd),
+which no table removes. One-off parts of run 50815366652 (`partsecs`): jet_package 272 s, call_path 165 s, every other one
+under 3 s (coverage 2.4 s: the ~2000 s the 9-table was derived from were inferences). So at N = 18 every shard takes weight 8
+but shard 2 (jet_package: 272 s = 2.2 units) with 6 and shard 7 (call_path: 165 s = 1.3 units) with 7. Predicted job time
+(analysis + ~260 s of setup: the job minutes less the `unit` seconds of run 50815366652 are 225-305 s): ~68 min for every
+shard, 1 sd ~30 min, against 43.5-126 min for the 9 shards of run 50815366652.
 """
-const LK_SA_ENTRY_WEIGHTS = Dict{Int, Vector{Int}}(9 => [5, 1, 5, 2, 5, 5, 5, 6, 6])
+const LK_SA_ENTRY_WEIGHTS = Dict{Int, Vector{Int}}(
+    9 => [5, 1, 5, 2, 5, 5, 5, 6, 6],
+    18 => [8, 6, 8, 8, 8, 8, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+)
 
 "Whether per-entry item `i` (1-based) is in static-analysis slice `kn = (k, n)`: the weighted cycle where `n` has one, else `lk_in_slice`."
 function lk_in_sa_slice(i::Integer, kn::Tuple{Int, Int})::Bool
