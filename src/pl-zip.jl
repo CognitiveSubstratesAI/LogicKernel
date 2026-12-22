@@ -21,9 +21,10 @@
 #   * the option lists (`zip_open_stream/3`: close_parent; `zipper_open_current/3`: type, encoding, bom, release,
 #     reposition) and the stream argument (`PL_get_stream`), read before the archive is touched, with
 #     upstream's errors;
-#   * `zipper_open_new_file_in_zip/4` and `'$rc_handle'/1` are the two exceptions, see DIVERGES 2 and 3.
+#   * `'$rc_handle'/1` is the exception, see DIVERGES 3 (`zipper_open_new_file_in_zip/4` is written since S13AM).
 # (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
 # `zip_close_archive` are written below, over the zipper of 12 fields; `Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry` and `Scontrol_zip_entry` are the methods of `ZipEntry <: AbstractSfilter`, S13-ZIP2, over the stream layer of S05.)
+# S13AM: `zipper_open_new_file_in_zip/4` is the body of pl-zip.c 889-945 (options, level and method checks, `zacquire`, `zipOpenNewFileInZip4_64`, the `ZipEntry` stream).
 # S13AL: `zip_close_/2` is the body of pl-zip.c (the comment checked, `zacquire(z, ZIP_CLOSE)`, `close_zipper`); its two minizip calls (`zipClose`, `unzClose`) are written.
 # Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
 # `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease` (102-224: they work on
@@ -48,9 +49,8 @@
 #      `struct zipper`), so `get_zipper` finds a zipper by `zipper_of_word`. `zip_open_stream/3` makes zippers (a writer or a reader over a Prolog
 #      stream, S13Y); `zip_open_archive`, `zip_open_archive_mem` (a file, a memory region) still end in the named refusal where upstream's
 #      first minizip call stands, and so does the code after a successful `get_zipper` where it needs a part of minizip still without code.
-#   2. `zipper_open_new_file_in_zip/4` refuses at entry: its option table (extra, comment: `OPT_STRING`; time:
-#      `OPT_DOUBLE`) uses option types `PL_scan_options` (src/os/pl-option.jl) does not read, and the entry it
-#      opens is a deflate writer. A scan that dropped those options silently would be a stub.
+#   2. (retired, S13AM) `zipper_open_new_file_in_zip/4` is the body of pl-zip.c 889-945: `PL_scan_options` reads `OPT_STRING` since this piece
+#      (src/os/pl-option.jl); the entry is opened by `zipOpenNewFileInZip4_64` and the stream is a `ZipEntry` filter (DIVERGES 31).
 #   3. `'$rc_handle'/1`: `GD->resources.DB` is the resource database opened at boot from the executable's zip
 #      (pl-init.c `rc_open_archive`); the kernel opens none, so the field has no twin and the predicate fails
 #      (the first branch of the upstream body with `GD->resources.DB == NULL`).
@@ -705,21 +705,86 @@ function pl_zip_unlock1_va(
     )
 end
 
+# PORT: pl-zip.c zip_new_file_options
+"The options of `zipper_open_new_file_in_zip/4` (pl-zip.c 876-885)."
+const zip_new_file_options = (
+    PL_option_t(:extra, OPT_STRING),
+    PL_option_t(:comment, OPT_STRING),
+    PL_option_t(:time, OPT_DOUBLE),
+    PL_option_t(:method, OPT_ATOM),
+    PL_option_t(:level, OPT_INT),
+    PL_option_t(:zip64, OPT_BOOL)
+)
+
+# ORIGINAL (S13AM): minizip's `const char *` is read up to its first NUL (`strlen`); the texts the predicate gets are byte vectors that may hold one.
+"The bytes of `b` before the first NUL, as C's `strlen` reads a `char *` (a vector without a NUL is returned as it is)."
+function _zip_cstr(b::Vector{UInt8})::Vector{UInt8}
+    n = findfirst(iszero, b)
+    return n === nothing ? b : b[1:(n - 1)]
+end
+
 # PORT: pl-zip.c zipper_open_new_file_in_zip as pl_zipper_open_new_file_in_zip4_va
-# (PRED_IMPL("zipper_open_new_file_in_zip", 4, zipper_open_new_file_in_zip, 0))
-# DIVERGES: refused at entry (see the file header, 2); upstream scans the options `extra`, `comment`, `time`,
-# `method`, `level` and `zip64`, checks `level` (1-9) and `method` (deflated, store), then reads the zipper.
-"`zipper_open_new_file_in_zip(+Zipper, +Name, -Stream, +Options)`: an output stream for a new entry (pl-zip.c)."
+# (PRED_IMPL("zipper_open_new_file_in_zip", 4, zipper_open_new_file_in_zip, 0), pl-zip.c 889-945 at the pin)
+# DIVERGES: 18, 31, 32 (the options come back as values of `PL_scan_options`, `extra` and `comment` as byte vectors read up to a NUL; `time(NULL)` is
+# `floor(time())`; the entry stream is `Snew(ZipEntry(z), SIO_OUTPUT, Sfilterfunctions)`); upstream's `-MAX_WBITS` and `VERSIONMADEBY` (0) are the
+# arguments as written; an entry that minizip refuses (`rc != 0`) or a stream `Snew` cannot make leaves the zipper in `ZIP_WRITE_ENTRY` and fails,
+# as upstream does.
+"`zipper_open_new_file_in_zip(+Zipper, +Name, -Stream, +Options)`: an output stream for a new entry of a zipper that writes (pl-zip.c)."
 function pl_zipper_open_new_file_in_zip4_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :zipper_open_new_file_in_zip),
-            "a zip entry writer: options extra, comment, time; deflate (pl-zip.c:889)",
-            "ZIP1"
-        )
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    A3 = PL__t0 + 2
+    A4 = PL__t0 + 3
+    ftime = Float64(floor(Int64, time()))               # double ftime = (double)time(NULL)
+    vals = PL_scan_options(ld, A4, 0, "zip_options", zip_new_file_options)
+    vals === nothing && return FFALSE
+    extra = vals[1] isa Vector{UInt8} ? _zip_cstr(vals[1]::Vector{UInt8}) : nothing
+    comment = vals[2] isa Vector{UInt8} ? _zip_cstr(vals[2]::Vector{UInt8}) : nothing
+    vals[3] isa Float64 && (ftime = vals[3]::Float64)
+    method = vals[4] isa T ? vals[4]::T : mk_sym(T, :deflated)
+    level = vals[5] isa Int ? (vals[5]::Int) : 6
+    zip64 = vals[6] isa Bool ? (vals[6]::Bool) : false
+    extralen = extra === nothing ? 0 : length(extra)    # extralen = strlen(extra)
+
+    if level < 1 || level > 9
+        ex = PL_new_term_ref(ld)
+        ok = ex != 0 && PL_put_integer(ld, ex, level) && PL_domain_error(ld, "zip_level", ex)
+        return ok ? FTRUE : FFALSE
+    end
+
+    imethod = Cint(0)
+    if _sym_is(method, :deflated)
+        imethod = Z_DEFLATED
+    elseif _sym_is(method, :store)
+        imethod = Cint(0)
+    else
+        ex = PL_new_term_ref(ld)
+        ok = ex != 0 && PL_put_atom(ld, ex, method) && PL_domain_error(ld, "zip_method", ex)
+        return ok ? FTRUE : FFALSE
+    end
+
+    z = get_zipper(ld, A1)
+    z === nothing && return FFALSE
+    fname = PL_cvt_i_string(ld, A2)                     # PL_get_chars(A2, &fname, CVT_ATOM|CVT_STRING|CVT_EXCEPTION|REP_UTF8)
+    fname === nothing && return FFALSE
+    ok, _ = zacquire(ld, z, ZIP_WRITE_ENTRY, "new_file")
+    ok || return FFALSE
+
+    zipfi = zip_fileinfo()                              # memset(&zipfi, 0, sizeof(zipfi))
+    zset_time(zipfi, ftime)
+    rc = zipOpenNewFileInZip4_64(
+        z.writer, _zip_cstr(fname), zipfi, extra, UInt(extralen), nothing, UInt(0),
+        comment, imethod, Cint(level), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL,
+        Z_DEFAULT_STRATEGY, nothing, UInt(0), UInt(0), UInt(0), Cint(zip64 ? 1 : 0)
     )
+    if rc == 0
+        s = Snew(ZipEntry(z), UInt32(SIO_OUTPUT), Sfilterfunctions)
+        z.flags |= ZIP_RELEASE_ON_CLOSE                 # set(z, ZIP_RELEASE_ON_CLOSE)
+        return PL_unify_stream(ld, A3, s) ? FTRUE : FFALSE
+    end
+    return FFALSE
 end
 
 # PORT: pl-zip.c zipper_goto as pl_zipper_goto2_va
