@@ -1765,7 +1765,13 @@ function open_qlf_file(
     ld::PL_local_data{T}, file::String
 )::Union{Nothing, IOSTREAM} where {T}
     if file_name_is_iri(file) != 0
-        _iri_hook_refused(ld, file, "IRI_OPEN")
+        # the IRI_OPEN stream answer of `iri_hook` is still refused by name (pl-files.jl `call_iri_hook` serves the other operations);
+        # the helper `_iri_hook_refused` that raised this was dropped by 861e0e765 and this site was left calling it
+        throw(
+            NotPortedError{T}(
+                mk_sym(T, Symbol(file)), "iri_hook IRI_OPEN (`\$iri`:iri_hook/4 of init.pl)", "LB4"
+            )
+        )
     end
     s, errno = Sopen_file(file, "rbr")
     s !== nothing && return s
