@@ -238,3 +238,76 @@ end
     @test LK.PL_set_resource_db_mem(ld, bytes, length(bytes) - 22) == false
     @test gd.resources_DB === nothing
 end
+
+# S13AU: replace_extension and openResourceDB (pl-init.c:1323-1339, :1351-1394). Both are static C functions swipl cannot be asked: the expected values are written from the C.
+@testset "replace_extension (pl-init.c:1323): the text after the last dot of the last component, else .ext appended" begin
+    @test LK.replace_extension("/a/b/swipl", "prc") == "/a/b/swipl.prc"       # no dot: appended
+    @test LK.replace_extension("/a/b.c/swipl", "prc") == "/a/b.c/swipl.prc"   # the dot is before a slash: the scan stops at the slash
+    @test LK.replace_extension("swipl.exe", "prc") == "swipl.prc"             # replaced
+    @test LK.replace_extension("/a/swipl.", "prc") == "/a/swipl.prc"          # a trailing dot: the extension is empty
+    @test LK.replace_extension("a.b.c", "prc") == "a.b.prc"                   # the last dot
+    @test LK.replace_extension("", "prc") == ".prc"                           # s == path: the loop does not run
+    @test LK.replace_extension(".bashrc", "prc") == ".prc"                    # a dot at the first byte is a dot
+    @test LK.replace_extension("/swipl", "prc") == "/swipl.prc"               # s reaches the slash at byte 1
+    @test LK.replace_extension("/a/b/swipl.x", "") == "/a/b/swipl."           # strcpy(s, "")
+end
+
+@testset "openResourceDB (pl-init.c:1351): -x file, <exe>.prc, swipl.prc beside the executable, <home>/boot.prc" begin
+    gd, ld = _l16_engine()
+    bytes = _l16_zip1()
+    mktempdir() do d
+        bin = joinpath(d, "bin")
+        home = joinpath(d, "home")
+        mkpath(bin)
+        mkpath(home)
+        exe = joinpath(bin, "foo.exe")
+        garbage = joinpath(d, "garbage.prc")
+        write(garbage, UInt8[1, 2, 3, 4])
+        opened = []                                                       # the zippers to close at the end
+        function find(; hb = false)
+            z = LK.openResourceDB(ld, hb, exe)
+            z === nothing || push!(opened, z)
+            return z
+        end
+        # nothing anywhere: NULL (no home either)
+        gd.defaults_home = nothing
+        @test find() === nothing
+        # a home without boot.prc: zip_open_archive's NULL is the answer
+        gd.defaults_home = home
+        @test find() === nothing
+        # <home>/boot.prc
+        write(joinpath(home, "boot.prc"), bytes)
+        z = find()
+        @test z isa LK.zipper
+        @test LK.zipper_file(z) == string(home, "/boot.prc")
+        # swipl.prc in the directory of the executable comes before the home; a file that is no archive is passed over
+        write(joinpath(bin, "swipl.prc"), UInt8[9, 9, 9])
+        @test LK.zipper_file(find()) == string(home, "/boot.prc")
+        write(joinpath(bin, "swipl.prc"), bytes)
+        @test LK.zipper_file(find()) == string(bin, "/swipl.prc")
+        # <exe with its extension replaced by prc> comes before both
+        write(joinpath(bin, "foo.prc"), bytes)
+        @test LK.zipper_file(find()) == string(bin, "/foo.prc")
+        # -x file: first of all, and an error when it is no archive (pl-init.c:1358-1362: fatalError)
+        gd.options.bootFrom = joinpath(d, "x.prc")
+        write(gd.options.bootFrom, bytes)
+        @test LK.zipper_file(find()) == joinpath(d, "x.prc")
+        gd.options.bootFrom = garbage
+        err = try
+            find()
+            nothing
+        catch e
+            e
+        end
+        @test err isa ErrorException
+        @test occursin("Could not open resource database", err.msg)
+        @test occursin(garbage, err.msg)
+        @test occursin("not a ZIP file", err.msg)
+        # a `#!` script ignores -x (`!is_hash_bang && GD->options.bootFrom`)
+        @test LK.zipper_file(find(hb = true)) == string(bin, "/foo.prc")
+        gd.options.bootFrom = nothing
+        for z in opened
+            LK.zip_close_archive(z)
+        end
+    end
+end
