@@ -1019,7 +1019,7 @@ end
 
 # PORT: pl-zip.c rc_handle as pl_rc_handle1_va
 # (PRED_IMPL("$rc_handle", 1, rc_handle, 0))
-# pl-zip.c 1178-1193 (the pin)
+# pl-zip.c 1179-1195 (the pin)
 # DIVERGES: see the file header, 3: `gd.resources_DB` is `nothing` until `PL_set_resource_db_mem` sets it; `PL_register_atom` is omitted (30).
 "`'\$rc_handle'(-Handle)`: the zipper of the resource database; fails when the system has none (pl-zip.c)."
 function pl_rc_handle1_va(
@@ -1174,7 +1174,7 @@ function unmap_file(mf::mapped_file, api::MapFileApi=MAPFILE_LIBC)::Nothing
 end
 
 # PORT: pl-zip.c zip_open_archive
-# pl-zip.c 1190-1263 (the pin; HAVE_FILE_MAPPING is defined on Linux, so the read-only branch is the mapping one)
+# pl-zip.c 1328-1383 (the pin; HAVE_FILE_MAPPING is defined on Linux, so the read-only branch is the mapping one)
 # DIVERGES: 1b, 34. `malloc` failing (`return NULL`) cannot happen; `simpleMutexInit` has no twin (23); the `DEBUG(MSG_ZIP, ...)` traces have none.
 # A read-only open maps the file (`map_file`) and opens the mapped bytes with `zip_open_archive_mem`; the zipper keeps the mapping in `mapped_file`
 # and the path (`strdup(file)`). A mapping that cannot be made, or a region minizip cannot read, answers `nothing` (NULL); the mapping of a region
@@ -1215,7 +1215,7 @@ function _zip_mapped_bytes(mf::mapped_file)::Vector{UInt8}
 end
 
 # PORT: pl-zip.c zip_open_archive_mem
-# pl-zip.c 1265-1294 (the pin)
+# pl-zip.c 1385-1412 (the pin)
 # DIVERGES: 1b, 34. `malloc` failing has no twin; `simpleMutexInit` has none (23). The region is read as a `Vector{UInt8}` (any other vector is copied),
 # `mems->start`/`end` are the synthetic addresses of `ZMemStream` (ioapi.jl, 2). `assert((flags&RC_RDONLY))` is `@assert`.
 "Open a zip archive held in the byte vector `mem` (pl-zip.c): a zipper of input type `ZIP_MEMORY`; `nothing` (NULL) when minizip cannot read it."
@@ -1241,7 +1241,7 @@ end
 zip_close_archive(z::zipper)::Int = close_zipper(z)
 
 # PORT: pl-zip.c SopenZIP
-# pl-zip.c 1296-1350 (the pin)
+# pl-zip.c 1423-1465 (the pin)
 # DIVERGES: 18, 31, 32. `ld` is an argument (`zacquire` needs it); `time(NULL)` is `floor(time())` as in `zipper_open_new_file_in_zip/4`; the argument `flags` is
 # unused, as upstream's. The name is read up to its first NUL (`_zip_cstr`). The reader branch leaves the zipper in `ZIP_SCAN` (a name not found) or
 # `ZIP_READ_ENTRY` (an entry minizip cannot open) and answers `nothing`, as upstream does; a writer's entry that minizip refuses leaves it in `ZIP_WRITE_ENTRY`.
