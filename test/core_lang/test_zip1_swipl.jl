@@ -777,3 +777,146 @@ end
         (:release, LK.OPT_BOOL), (:reposition, LK.OPT_BOOL)
     ]
 end
+
+# ── S13AT: zip_open_archive_mem, zip_open_archive and SopenZIP (pl-zip.c 1328-1465) — Julia-level, no Prolog goal reaches them. No swipl oracle: the C functions
+# are not predicates; the expected values follow the C text. Archives with a full entry are written by the kernel's own writer (`_zp_memzip` has crc 0).
+function _zp_readall(s)::String
+    io = IOBuffer()
+    while (c = LK.Sgetcode(s)) >= 0
+        write(io, Char(c))
+    end
+    return String(take!(io))
+end
+# a line of /proc/self/maps names `path`: the file is mapped now (Linux only)
+_zp_mapped(path::String)::Bool =
+    any(l -> endswith(l, path) || endswith(l, path * " (deleted)"), eachline("/proc/self/maps"))
+
+@testset "ZIP1: zip_open_archive_mem opens a byte vector as a ZIP_MEMORY zipper (pl-zip.c 1385-1412)" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    bytes = _zp_memzip(["a.txt" => "AB"])
+    r = LK.zip_open_archive_mem(ld, bytes, LK.RC_RDONLY)
+    @test r isa LK.zipper
+    @test r.reader !== nothing && r.writer === nothing
+    @test r.input isa LK.ZMemStream
+    @test r.input_type == LK.ZIP_MEMORY
+    @test r.flags == LK.ZIP_CLOSE_STREAM_ON_CLOSE
+    @test r.path === nothing && r.mapped_file === nothing
+    @test r.state == LK.ZIP_IDLE
+    @test r.owner == 0 && r.lock_count == 0
+    @test _zp_cur_name(r.reader) == "a.txt"
+    @test LK.zip_close_archive(r) == 0
+    # a vector that is not a `Vector{UInt8}` is copied and read the same
+    r2 = LK.zip_open_archive_mem(ld, view(bytes, 1:length(bytes)), LK.RC_RDONLY)
+    @test r2 isa LK.zipper && r2.input_type == LK.ZIP_MEMORY
+    @test _zp_cur_name(r2.reader) == "a.txt"
+    @test LK.zip_close_archive(r2) == 0
+    # a region minizip cannot read: NULL (nothing)
+    @test LK.zip_open_archive_mem(ld, UInt8[1, 2, 3], LK.RC_RDONLY) === nothing
+    @test LK.zip_open_archive_mem(ld, UInt8[], LK.RC_RDONLY) === nothing
+    @test LK.zip_open_archive_mem(ld, bytes[1:(end - 22)], LK.RC_RDONLY) === nothing     # the end record lost
+    # assert((flags&RC_RDONLY))
+    @test_throws AssertionError LK.zip_open_archive_mem(ld, bytes, 0)
+    @test_throws AssertionError LK.zip_open_archive_mem(ld, bytes, LK.RC_WRONLY)
+    # RC_RDWR holds the read bit
+    r3 = LK.zip_open_archive_mem(ld, bytes, LK.RC_RDWR)
+    @test r3 isa LK.zipper
+    @test LK.zip_close_archive(r3) == 0
+end
+
+@testset "ZIP1: zip_open_archive writes an archive, SopenZIP writes entries and reads them back (pl-zip.c 1328-1383, 1423-1465)" begin
+    gd = LK.PL_global_data{_TL}()
+    ld = LK.PL_local_data{_TL}(gd)
+    fid = LK.PL_open_foreign_frame(ld)
+    dir = mktempdir()
+    tmp = joinpath(dir, "rt.zip")
+    # the writer: zipOpen2_64 over the file; input type ZIP_FILE, no input, the path kept
+    w = LK.zip_open_archive(ld, tmp, 0)
+    @test w isa LK.zipper
+    @test w.writer !== nothing && w.reader === nothing
+    @test w.input_type == LK.ZIP_FILE && w.input === nothing
+    @test w.path == tmp && w.mapped_file === nothing
+    @test w.state == LK.ZIP_IDLE
+    s = LK.SopenZIP(ld, w, "x.txt", LK.RC_WRONLY)
+    @test s isa LK.IOSTREAM
+    @test w.state == LK.ZIP_WRITE_ENTRY
+    @test (w.flags & LK.ZIP_RELEASE_ON_CLOSE) != 0
+    @test LK.Sfputs(Vector{UInt8}("hello"), s) != -1
+    @test LK.Sclose(s) == 0
+    @test w.state == LK.ZIP_IDLE
+    # a second entry with a directory in its name; a second SopenZIP while the first entry is open is a permission error and answers NULL
+    s = LK.SopenZIP(ld, w, "y/z.txt", LK.RC_WRONLY)
+    @test s isa LK.IOSTREAM
+    @test LK.SopenZIP(ld, w, "q.txt", LK.RC_WRONLY) === nothing
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test w.state == LK.ZIP_WRITE_ENTRY
+    @test LK.Sfputs(Vector{UInt8}("world!"), s) != -1
+    @test LK.Sclose(s) == 0
+    @test w.state == LK.ZIP_IDLE
+    @test LK.zip_close_archive(w) == 0
+    @test w.writer === nothing && w.path === nothing
+    @test isfile(tmp) && filesize(tmp) > 0
+
+    # the reader: the file is mapped, and opened through zip_open_archive_mem
+    r = LK.zip_open_archive(ld, tmp, LK.RC_RDONLY)
+    @test r isa LK.zipper
+    @test r.reader !== nothing && r.writer === nothing
+    @test r.input_type == LK.ZIP_MEMORY
+    @test r.input isa LK.ZMemStream
+    @test r.mapped_file !== nothing
+    @test r.path == tmp
+    @test (r.flags & LK.ZIP_CLOSE_STREAM_ON_CLOSE) != 0
+    mapped_now = isfile("/proc/self/maps") ? _zp_mapped(realpath(tmp)) : true
+    @test mapped_now
+    s = LK.SopenZIP(ld, r, "y/z.txt", LK.RC_RDONLY)
+    @test s isa LK.IOSTREAM
+    @test r.state == LK.ZIP_READ_ENTRY
+    @test (r.flags & LK.ZIP_RELEASE_ON_CLOSE) != 0
+    # an entry is open: a second open is refused (permission error, NULL), the entry stays open
+    @test LK.SopenZIP(ld, r, "x.txt", LK.RC_RDONLY) === nothing
+    @test LK.PL_exception(ld, 0) != 0
+    LK.PL_clear_exception(ld)
+    @test r.state == LK.ZIP_READ_ENTRY
+    @test _zp_readall(s) == "world!"
+    @test LK.Sclose(s) == 0
+    @test r.state == LK.ZIP_IDLE
+    # a name that is not there (names are case sensitive): NULL with no error, the zipper stays in ZIP_SCAN; the next open goes on from ZIP_SCAN
+    @test LK.SopenZIP(ld, r, "no/such/entry", LK.RC_RDONLY) === nothing
+    @test LK.PL_exception(ld, 0) == 0
+    @test r.state == LK.ZIP_SCAN
+    @test LK.SopenZIP(ld, r, "X.TXT", LK.RC_RDONLY) === nothing
+    @test LK.PL_exception(ld, 0) == 0
+    s = LK.SopenZIP(ld, r, "x.txt", LK.RC_RDONLY)
+    @test s isa LK.IOSTREAM
+    @test _zp_readall(s) == "hello"
+    @test LK.Sclose(s) == 0
+    @test r.state == LK.ZIP_IDLE
+    @test LK.zip_close_archive(r) == 0
+    @test r.mapped_file === nothing
+    @test !(isfile("/proc/self/maps") && _zp_mapped(realpath(tmp)))          # the mapping is released
+
+    # the same bytes through zip_open_archive_mem: no mapping, no path
+    m = LK.zip_open_archive_mem(ld, read(tmp), LK.RC_RDONLY)
+    @test m isa LK.zipper && m.mapped_file === nothing && m.path === nothing
+    s = LK.SopenZIP(ld, m, "x.txt", LK.RC_RDONLY)
+    @test s isa LK.IOSTREAM
+    @test _zp_readall(s) == "hello"
+    @test LK.Sclose(s) == 0
+    @test LK.zip_close_archive(m) == 0
+
+    # RC_RDWR takes the mapping branch too
+    rw = LK.zip_open_archive(ld, tmp, LK.RC_RDWR)
+    @test rw isa LK.zipper && rw.input_type == LK.ZIP_MEMORY && rw.mapped_file !== nothing && rw.path == tmp
+    @test LK.zip_close_archive(rw) == 0
+
+    # files that cannot be opened: NULL; a mapping of a file minizip refuses is released
+    @test LK.zip_open_archive(ld, joinpath(dir, "none.zip"), LK.RC_RDONLY) === nothing
+    bad = joinpath(dir, "bad.zip")
+    write(bad, fill(0xab, 100))
+    @test LK.zip_open_archive(ld, bad, LK.RC_RDONLY) === nothing
+    @test !(isfile("/proc/self/maps") && _zp_mapped(realpath(bad)))
+    @test LK.zip_open_archive(ld, joinpath(dir, "no", "dir", "x.zip"), 0) === nothing
+    LK.PL_close_foreign_frame(ld, fid)
+    rm(dir; recursive=true, force=true)
+end
