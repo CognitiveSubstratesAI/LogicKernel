@@ -264,16 +264,16 @@ end
         ("kz3", "zip_unlock", "zunlock: the lock of a zipper (pl-zip.c:142)"),
         (
             "kz4", "zipper_goto",
-            "unzGoToFirstFile, unzGoToNextFile, unzLocateFile (pl-zip.c:989)",
+            "unzGoToFirstFile, unzGoToNextFile, unzLocateFile (pl-zip.c:989)"
         ),
         (
             "kz5", "zip_file_info_",
-            "unzGetCurrentFileInfo64 of a zipper (pl-zip.c:1158)",
+            "unzGetCurrentFileInfo64 of a zipper (pl-zip.c:1158)"
         ),
         (
             "kz6", "zipper_open_current",
-            "unzOpenCurrentFile: an entry reader needs inflate (pl-zip.c:1118)",
-        ),
+            "unzOpenCurrentFile: an entry reader needs inflate (pl-zip.c:1118)"
+        )
     )
     for (row, culprit, text) in texts
         kl, ld = kernel_run(_TL, _ZP_PL, [row])

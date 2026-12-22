@@ -1769,7 +1769,8 @@ function open_qlf_file(
         # the helper `_iri_hook_refused` that raised this was dropped by 861e0e765 and this site was left calling it
         throw(
             NotPortedError{T}(
-                mk_sym(T, Symbol(file)), "iri_hook IRI_OPEN (`\$iri`:iri_hook/4 of init.pl)", "LB4"
+                mk_sym(T, Symbol(file)),
+                "iri_hook IRI_OPEN (`\$iri`:iri_hook/4 of init.pl)", "LB4"
             )
         )
     end
