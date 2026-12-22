@@ -295,6 +295,8 @@ mutable struct PL_global_data{T}
     const comp_breakpoints::Vector{break_point{T}}              # comp.breakpoints: the break-points `$break_at/3` set, in the order set (pl-global.h; COMP4; DIVERGES: a vector, not a hash table)
     zip_serial::Int                                             # ORIGINAL: the last number a zipper blob got in `unify_zipper(ld, t, z)` (0: none); upstream's payload is the zipper's address, unique in the database's blobs
     const zippers::Vector{AbstractZipper}                       # ORIGINAL: the zippers by number (`zip_serial` of each), the payload of a `<zipper>` blob: `get_zipper` finds a zipper by it (pl-zip.c `get_zipper`, ZIP1)
+    resources_DB::Union{Nothing, AbstractZipper}                # resources.DB: the program resource database, a zipper (pl-global.h:111; nothing = NULL; S13AS)
+    resources_handle::Union{Nothing, T}                         # resources.handle: the symbol for DB, `$rc_handle/1` (pl-global.h:112; nothing = 0; S13AS)
 end
 # DIVERGES: `atoms` is upstream's `GD->atoms` as a struct of its own (src/pl-atom.jl), one table per
 # database, built first as upstream's `initAtoms` runs first; `functors` likewise `GD->functors` with

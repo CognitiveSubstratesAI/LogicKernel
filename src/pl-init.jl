@@ -1079,22 +1079,20 @@ end
 
 # PORT: pl-init.c PL_set_resource_db_mem
 # (swipl-devel 18168e62, src/pl-init.c:1687-1694)
-# DIVERGES: `ld` is an argument; `GD->resources.DB` is a field the kernel's database does not have, so the archive is not kept: the call is
-# only `zip_open_archive_mem`, a named refusal (ZIP1), and so this raises NotPortedError whatever its arguments are.
-# DIVERGES (TYPE): `data` is a vector of bytes and `size` the number of them to use (`view(data, 1:size)`).
-# DIVERGES (THREAD): `GD->resources.DB` is a process-wide field upstream sets without a lock; with no such field a second thread shares nothing here, and no
-# memory is allocated (the garbage collector owns the `data` the caller passes).
+# DIVERGES: `ld` is an argument; `GD->resources.DB` is `gd.resources_DB` (S13AS), the database of the engine's `gd`, and it is NULL (`nothing`) again when the open fails.
+# DIVERGES (TYPE): `data` is a vector of bytes and `size` the number of them to use (`view(data, 1:size)`, copied by `zip_open_archive_mem`).
+# DIVERGES (THREAD): `GD->resources.DB` is a process-wide field upstream sets without a lock; here it is the database's.
 """
     PL_set_resource_db_mem(ld, data, size) -> Bool
 
-Open the first `size` bytes of `data` as the resource database (a zip archive); false when that fails (pl-init.c). The kernel has no zip
-reader: `zip_open_archive_mem` raises NotPortedError.
+Open the first `size` bytes of `data` as the resource database (a zip archive); false when that fails (pl-init.c).
 """
 function PL_set_resource_db_mem(
     ld::PL_local_data, data::AbstractVector{UInt8}, size::Int
 )::Bool
-    db = zip_open_archive_mem(ld, view(data, 1:size), RC_RDONLY)
-    return db !== nothing
+    gd = _query_gd(ld)
+    gd.resources_DB = zip_open_archive_mem(ld, view(data, 1:size), RC_RDONLY)
+    return gd.resources_DB !== nothing
 end
 
 # PORT: pl-init.c run_state as pl_run_state1_va

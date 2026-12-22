@@ -957,7 +957,9 @@ function setupProlog(::Type{T})::PL_global_data{T} where {T}
         thread_state{T}(),                      # thread: the thread table, the main thread made by `initPrologThreads!` below (THR-T2)
         break_point{T}[],                       # comp_breakpoints: no break-point set (COMP4)
         0,                                      # zip_serial: no zipper has a blob yet (src/pl-zip.jl)
-        AbstractZipper[]                        # zippers: none yet (src/pl-zip.jl)
+        AbstractZipper[],                       # zippers: none yet (src/pl-zip.jl)
+        nothing,                                # resources_DB: no resource database (pl-global.h resources.DB = NULL; S13AS)
+        nothing                                 # resources_handle: no symbol for it yet (S13AS)
     )
     initPrologThreads!(gd)                      # pl-init.c:1606 and pl-thread.c initPrologThreads: thread 1, alias `main` (before any engine is made for `gd`)
     initPrologFlags!(gd)                        # setup:136 (src/os/pl-prologflag.jl): before the built-ins (:158), whose boot clauses read the mask
