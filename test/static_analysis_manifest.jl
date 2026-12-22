@@ -6122,6 +6122,7 @@ _manifest_zip(T) = begin
 end
 _manifest_zip_plain() = (
     (LK.rc_strerror, Tuple{Int}, false),
+    (LK.replace_extension, Tuple{String, String}, false),   # S13AU: pl-init.c 1323-1339, no payload type
     # S13AM/S13AS helpers without a payload type: the NUL-terminated copy of a byte string, the bytes of a mapped file
     (LK._zip_cstr, Tuple{Vector{UInt8}}, false),
     (LK._zip_mapped_bytes, Tuple{LK.mapped_file}, false),
@@ -6547,7 +6548,6 @@ _manifest_lb7(T) = begin
         (LK.findRelHome, Tuple{LD, Union{Nothing, String}, String}, false),     # LEFTROWS16
         (LK.loadStateOptions, Tuple{GD, LD, LK.IOSTREAM}, false),               # LEFTROWS16
         (LK.PL_set_resource_db_mem, Tuple{LD, Vector{UInt8}, Int}, false),      # LEFTROWS16
-        (LK.replace_extension, Tuple{String, String}, false),                   # S13AU
         (LK.openResourceDB, Tuple{LD, Bool, String}, false),                    # S13AU
         (LK.PL_winitialise!, Tuple{GD, LD, Vector{Vector{Int32}}}, false),
         (LK.pl_run_state1_va, Tuple{LD, Int, Int, LK.control_t{T}}, false),
