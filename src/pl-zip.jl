@@ -24,6 +24,7 @@
 #   * `'$rc_handle'/1` is the exception, see DIVERGES 3 (`zipper_open_new_file_in_zip/4` is written since S13AM).
 # (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
 # `zip_close_archive` are written below, over the zipper of 12 fields; `Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry` and `Scontrol_zip_entry` are the methods of `ZipEntry <: AbstractSfilter`, S13-ZIP2, over the stream layer of S05.)
+# S13AQ: `zip_file_info_/3` is the body of pl-zip.c 1143-1175 (`get_zipper`, the reader, `unzGetCurrentFileInfo64`, `unzGetOffset64`, `zget_time`, the `info/6` term).
 # S13AO: `zip_lock/1` and `zip_unlock/1` are the bodies of pl-zip.c 706-726 (`get_zipper`, then `zlock` or `zunlock`).
 # S13AO: `zipper_open_current/3` is the body of pl-zip.c 1060-1138 (the option checks, `zacquire(ZIP_READ_ENTRY)`, `unzOpenCurrentFile`, the `ZipEntry` stream, the BOM).
 # S13AO: `zipper_goto/2` is the body of pl-zip.c 972-1043 (`first`, `next`, `file(Name)`, `offset(Pos)` over `unzGoToFirstFile`, `unzGoToNextFile`, `unzLocateFile`, `unzSetOffset64`).
@@ -932,21 +933,67 @@ function pl_zipper_open_current3_va(
     return FFALSE
 end
 
+# ORIGINAL (S13AQ): `PL_unify_term(A3, PL_FUNCTOR_CHARS, "info", 6, PL_INT64, c, PL_INT64, u, PL_UTF8_CHARS, extra, PL_UTF8_STRING, comment,
+# PL_DOUBLE, time, PL_INT64, offset)` of zip_file_info_/3 (pl-fli.c `PL_unify_termv`), one unify per argument in order: the functor
+# `info/6` first, then the arguments left to right; `PL_UTF8_CHARS` is an atom and `PL_UTF8_STRING` a string of the UTF-8 text up to its first NUL (`strlen`).
+"Unify `t` with `info(CSize, USize, Extra, Comment, Time, Offset)` (the `PL_unify_term` of pl-zip.c `zip_file_info`)."
+function _unify_zip_info6(
+    ld::PL_local_data{T}, t::term_t, csize::Int, usize::Int, extra::Vector{UInt8},
+    comment::Vector{UInt8}, time::Float64, offset::Int
+)::Bool where {T}
+    PL_unify_functor(ld, t, mk_sym(T, :info), 6) || return false
+    a = PL_new_term_ref(ld)
+    _PL_get_arg(ld, 1, t, a)
+    PL_unify_int64(ld, a, csize) || return false
+    _PL_get_arg(ld, 2, t, a)
+    PL_unify_int64(ld, a, usize) || return false
+    _PL_get_arg(ld, 3, t, a)
+    PL_unify_chars(ld, a, PL_ATOM | Int(REP_UTF8), -1, _zip_cstr(extra)) || return false
+    _PL_get_arg(ld, 4, t, a)
+    PL_unify_chars(ld, a, PL_STRING | Int(REP_UTF8), -1, _zip_cstr(comment)) || return false
+    _PL_get_arg(ld, 5, t, a)
+    PL_unify_float(ld, a, time) || return false
+    _PL_get_arg(ld, 6, t, a)
+    return PL_unify_int64(ld, a, offset)
+end
+
 # PORT: pl-zip.c zip_file_info as pl_zip_file_info3_va
-# (PRED_IMPL("zip_file_info_", 3, zip_file_info, 0))
+# (PRED_IMPL("zip_file_info_", 3, zip_file_info, 0), pl-zip.c 1143-1175 at the pin)
+# DIVERGES: 8 of src/minizip/unzip.jl for the buffers (`char fname[PATH_MAX]`, `extra[1024]`, `comment[1024]`) are byte vectors one byte longer than the
+# size handed to minizip and ZERO-FILLED: minizip puts a NUL after a name or a comment that fits and none after an extra field, so the C reads an
+# extra field up to the first NUL it meets, past the field into uninitialised stack when it holds none (`extra[0] = comment[0] = EOS` is the empty
+# case); here the text ends at the first NUL, at the end of the field at the latest (a name or comment of the buffer's size or more is cut at it, as
+# `unzLocateFile`'s). The zipper is not acquired (the state stays: an entry may be open); `PL_warning("Not open for reading")` is `PL_warningX`.
 "`zip_file_info_(+Zipper, -Name, -Info)`: the name and `info/6` of the current entry (pl-zip.c)."
 function pl_zip_file_info3_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    z = get_zipper(ld, PL__t0)
-    z === nothing && return FFALSE
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :zip_file_info_),
-            "unzGetCurrentFileInfo64 of a zipper (pl-zip.c:1158)",
-            "ZIP1"
-        )
-    )
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    A3 = PL__t0 + 2
+    z = get_zipper(ld, A1)
+    z === nothing && return FFALSE                      # if ( get_zipper(A1, &z) )
+    if z.reader === nothing                             #   if ( !z->reader )
+        PL_warningX(_query_gd(ld), ld, "Not open for reading")
+        return FFALSE
+    end
+    info = unz_file_info64()
+    fname = zeros(UInt8, PATH_MAX + 1)                  # char fname[PATH_MAX]
+    extra = zeros(UInt8, 1024 + 1)                      # char extra[1024]
+    comment = zeros(UInt8, 1024 + 1)                    # char comment[1024]; extra[0] = comment[0] = EOS
+    if unzGetCurrentFileInfo64(
+        z.reader, info, fname, UInt(PATH_MAX), extra, UInt(1024), comment, UInt(1024)
+    ) == UNZ_OK
+        offset = unzGetOffset64(z.reader)               # ZPOS64_T offset = unzGetOffset64(z->reader)
+        named = PL_unify_chars(ld, A2, PL_ATOM | Int(REP_UTF8), -1, _zip_cstr(fname))
+        named || return FFALSE
+        csize = reinterpret(Int64, info.compressed_size)        # (int64_t)info.compressed_size
+        usize = reinterpret(Int64, info.uncompressed_size)      # (int64_t)info.uncompressed_size
+        off = reinterpret(Int64, offset)                        # PL_INT64, offset
+        told = _unify_zip_info6(ld, A3, csize, usize, extra, comment, zget_time(info), off)
+        return told ? FTRUE : FFALSE
+    end
+    return FFALSE
 end
 
 # PORT: pl-zip.c rc_handle as pl_rc_handle1_va
