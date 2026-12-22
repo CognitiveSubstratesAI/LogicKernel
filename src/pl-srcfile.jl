@@ -1212,6 +1212,33 @@ function pl_set_source_file3_va(
     return PL_error(ld, ERR_EXISTENCE, mk_sym(T, :source_file), A1) ? FTRUE : FFALSE
 end
 
+# PORT: pl-srcfile.c set_source_files as pl_set_source_files1_va
+# (PRED_IMPL("$set_source_files", 1, set_source_files, 0)) — pl-srcfile.c:767-790 at the pin; qsave.pl's lock_files/1 calls it
+# DIVERGES: the `PL_LOCK(L_SRCFILE)` pair is left out (one thread, as the file's other predicates); the loop reads the file vector through
+# `indexToSourceFile` (a destroyed slot is `nothing`, the C's NULL), `n` is `highSourceFileIndex(gd)`.
+"`'\$set_source_files'(+Property)` (pl-srcfile.c): `system` marks every source file `system` and `from_state`, `from_state` marks every one `from_state`."
+function pl_set_source_files1_va(
+    ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
+)::foreign_t where {T}
+    gd = _query_gd(ld)
+    A1 = PL__t0
+    prop = PL_get_atom_ex(ld, A1)
+    prop === nothing && return FFALSE
+    is_system = _atom_is(ld, prop, :system)
+    if is_system || _atom_is(ld, prop, :from_state)
+        n = highSourceFileIndex(gd)                     # n = highSourceFileIndex()
+        for i in 1:(n - 1)                              # for(i=1; i<n; i++)
+            f = indexToSourceFile(gd, i)
+            if f !== nothing
+                is_system && (f.system = true)          # if ( prop == ATOM_system ) f->system = true
+                f.from_state = true
+            end
+        end
+        return FTRUE
+    end
+    return PL_domain_error(ld, "source_property", A1) ? FTRUE : FFALSE
+end
+
 # PORT: pl-srcfile.c start_consult as pl_start_consult2_va
 # (PRED_IMPL("$start_consult", 2, start_consult, 0)) — pl-srcfile.c:1726-1757
 "`'\$start_consult'(+Id, +Modified)` (pl-srcfile.c): start consulting `Id`; `Modified` is 0 or the file's time."
@@ -1283,8 +1310,7 @@ end
 
 # PORT: pl-srcfile.c BeginPredDefs as PL_predicates_from_srcfile
 # DIVERGES: the entries of the predicates the kernel has ported, in upstream's order (pl-srcfile.c:1987-1999);
-# NOT HERE (LB6): `$clause_from_source`/4, `$unload_file`/1, `$set_source_files`/1, `$flush_predicate`/1,
-# `$flushed_predicate`/1. `PRED_DEF` ors in `PL_FA_VARARGS`.
+# NOT HERE (LB6): `$clause_from_source`/4, `$unload_file`/1, `$flush_predicate`/1, `$flushed_predicate`/1 (`$set_source_files`/1 is here since S13AX). `PRED_DEF` ors in `PL_FA_VARARGS`.
 "pl-srcfile.c's registration table (`BeginPredDefs(srcfile)`): the ported entries."
 const PL_predicates_from_srcfile = (
     PL_extension("\$source_file", 2, pl_source_file2_va, PL_FA_VARARGS),
@@ -1299,5 +1325,6 @@ const PL_predicates_from_srcfile = (
     PL_extension("\$set_source_file", 3, pl_set_source_file3_va, PL_FA_VARARGS),
     PL_extension("\$start_consult", 2, pl_start_consult2_va, PL_FA_VARARGS),
     PL_extension("\$end_consult", 1, pl_end_consult1_va, PL_FA_VARARGS),
-    PL_extension("\$fixup_reconsult", 1, pl_fixup_reconsult1_va, PL_FA_VARARGS)
+    PL_extension("\$fixup_reconsult", 1, pl_fixup_reconsult1_va, PL_FA_VARARGS),
+    PL_extension("\$set_source_files", 1, pl_set_source_files1_va, PL_FA_VARARGS)
 )

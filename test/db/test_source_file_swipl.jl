@@ -706,3 +706,104 @@ end
     @test st === :false                                                       # pl-srcfile.c:726: ltime == 0.0 is false
     LK.releaseSourceFile(sf0)
 end
+
+# ---- '$set_source_files'/1 (pl-srcfile.c:767-790; library(qsave)'s lock_files/1). EXPECTED VALUES from swipl 10.1.20 (queried 2026-12-22 with
+# `swipl -q -f none -F none -g "consult('q.pl')" -t halt`): '$set_source_files'(nope) -> domain_error(source_property, nope); (_) -> instantiation_error;
+# (1) -> type_error(atom, 1); ("system") -> type_error(atom, "system"); (f(x)) -> type_error(atom, f(x)); (user) -> domain_error(source_property, user);
+# (from_state) and (system) succeed. On a consulted user file '$source_file_property'(F, from_state, V) is false before and true after the call
+# (swipl answers [false,true] for from_state and [false,false] for resource: the call leaves `resource` alone). `system` is no property that
+# '$source_file_property'/3 answers, so the kernel rows read the record's field.
+@testset "'\$set_source_files'/1 (S13AX): from_state and system mark every file known at the call; any other atom is a domain error" begin
+    function ball_formal(ball)
+        @test sym_key(child(ball, 1)) == sym_key(_tls("error"))
+        return enc(child(ball, 2))
+    end
+    gd, ld, f = _loaded("foo(1).\n")
+    for (arg, want) in (
+        (
+            _tls("nope"),
+            "c" * _codes("domain_error") * "/2(a" * _codes("source_property") * ",a" *
+            _codes("nope") * ")"
+        ),
+        (
+            _tls("user"),
+            "c" * _codes("domain_error") * "/2(a" * _codes("source_property") * ",a" *
+            _codes("user") * ")"
+        ),
+        (_v(), "a" * _codes("instantiation_error")),
+        (lk_gnd(_TL, 1), "c" * _codes("type_error") * "/2(a" * _codes("atom") * ",i1)"),
+        (
+            lk_gnd(_TL, "system"),
+            "c" * _codes("type_error") * "/2(a" * _codes("atom") * ",s" *
+            _codes("system") * ")"
+        ),
+        (
+            _f("f", _tls("x")),
+            "c" * _codes("type_error") * "/2(a" * _codes("atom") * ",c" * _codes("f") *
+            "/1(a" * _codes("x") * "))"
+        )
+    )
+        st, ans = kcall(gd, ld, "\$set_source_files", _TL[arg])
+        @test st === :exception && ball_formal(ans[1]) == want
+    end
+    # a refused call marks nothing
+    sf = LK.lookupSourceFile_unlocked(gd, _tls(f), false)
+    @test !sf.from_state && !sf.system && !sf.resource
+
+    g = _tls("/no/such/sf2")
+    st, _ = kcall(gd, ld, "\$start_consult", _TL[g, lk_gnd(_TL, 0)])
+    @test st === :true
+    sg = LK.lookupSourceFile_unlocked(gd, g, false)
+    @test !sg.from_state && !sg.system && !sg.resource
+    others = [x for x in gd.files_array if x.magic == LK.SF_MAGIC && x !== sf && x !== sg]
+    sys0 = Bool[x.system for x in others]
+    res0 = Bool[x.resource for x in others]
+    st, ans = kcall(
+        gd, ld, "\$source_file_property", _TL[_tls(f), _tls("from_state"), _v()]
+    )
+    @test st === :true && sym_key(ans[3]) == sym_key(_tls("false"))           # swipl: false before
+
+    # from_state: every known file gets from_state; system and resource stay as they were (swipl: [false,true,false,false])
+    st, _ = kcall(gd, ld, "\$set_source_files", _TL[_tls("from_state")])
+    @test st === :true
+    @test sf.from_state && sg.from_state && all(x -> x.from_state, others)
+    @test !sf.system && !sg.system && Bool[x.system for x in others] == sys0
+    @test !sf.resource && !sg.resource && Bool[x.resource for x in others] == res0
+    st, ans = kcall(
+        gd, ld, "\$source_file_property", _TL[_tls(f), _tls("from_state"), _v()]
+    )
+    @test st === :true && sym_key(ans[3]) == sym_key(_tls("true"))            # swipl: true after
+    st, ans = kcall(gd, ld, "\$source_file_property", _TL[_tls(f), _tls("resource"), _v()])
+    @test st === :true && sym_key(ans[3]) == sym_key(_tls("false"))
+
+    # a file made after the call is not touched (the loop runs over the files that exist)
+    h = _tls("/no/such/sf3")
+    st, _ = kcall(gd, ld, "\$start_consult", _TL[h, lk_gnd(_TL, 0)])
+    sh = LK.lookupSourceFile_unlocked(gd, h, false)
+    @test st === :true && !sh.from_state && !sh.system
+
+    # system: every known file gets system and from_state; resource stays
+    st, _ = kcall(gd, ld, "\$set_source_files", _TL[_tls("system")])
+    @test st === :true
+    @test sf.system && sg.system && sh.system && all(x -> x.system, others)
+    @test sf.from_state && sg.from_state && sh.from_state
+    @test !sf.resource && !sg.resource && !sh.resource
+    @test Bool[x.resource for x in others] == res0
+
+    # the first and the last index of a database with no boot files: files 1 and 2 are both reached (the C loop is `for(i=1; i<n; i++)`)
+    gd2 = LK.setupProlog(_TL)
+    ld2 = LK.PL_local_data{_TL}(gd2)
+    a, b = _tls("/no/such/sf4"), _tls("/no/such/sf5")
+    for x in (a, b)
+        st, _ = kcall(gd2, ld2, "\$start_consult", _TL[x, lk_gnd(_TL, 0)])
+        @test st === :true
+    end
+    sa = LK.lookupSourceFile_unlocked(gd2, a, false)
+    sb = LK.lookupSourceFile_unlocked(gd2, b, false)
+    @test sa.index == 1 && sb.index == 2 && LK.highSourceFileIndex(gd2) == 3
+    @test !sa.from_state && !sb.from_state
+    st, _ = kcall(gd2, ld2, "\$set_source_files", _TL[_tls("from_state")])
+    @test st === :true && sa.from_state && sb.from_state && !sa.system && !sb.system
+    st, _ = kcall(gd2, ld2, "\$set_source_files", _TL[_tls("system")])
+    @test st === :true && sa.system && sb.system
+end
