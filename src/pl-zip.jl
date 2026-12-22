@@ -24,6 +24,7 @@
 #   * `zipper_open_new_file_in_zip/4` and `'$rc_handle'/1` are the two exceptions, see DIVERGES 2 and 3.
 # (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
 # `zip_close_archive` are written below, over the zipper of 12 fields; `Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry` and `Scontrol_zip_entry` are the methods of `ZipEntry <: AbstractSfilter`, S13-ZIP2, over the stream layer of S05.)
+# S13AL: `zip_close_/2` is the body of pl-zip.c (the comment checked, `zacquire(z, ZIP_CLOSE)`, `close_zipper`); its two minizip calls (`zipClose`, `unzClose`) are written.
 # Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
 # `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease` (102-224: they work on
 # a `zipper` struct and its mutex), the entry streams `Sread_zip_entry` ... `Szipfunctions_repositioning` (732-840), `zget_time`
@@ -648,20 +649,30 @@ function pl_zip_clone2_va(
 end
 
 # PORT: pl-zip.c zip_close as pl_zip_close2_va
-# (PRED_IMPL("zip_close_", 2, zip_close, 0))
-"`zip_close_(+Zipper, +Comment)`: close a zipper (pl-zip.c)."
+# (PRED_IMPL("zip_close_", 2, zip_close, 0), pl-zip.c 676-698 at the pin)
+# DIVERGES: 30 (a delayed close, `prev_state == ZIP_READ_ENTRY`: `PL_register_atom(z->symbol)` has no twin); `comment` is read as upstream does
+# (`PL_get_chars` with `CVT_ATOM|CVT_STRING|CVT_EXCEPTION|REP_UTF8`, that is `PL_cvt_i_string`) and, as upstream, never handed on: `close_zipper`
+# calls `zipClose(zf, NULL)`; `PL_warning("zip_close/2 failed")` is `PL_warningX` and fails.
+"`zip_close_(+Zipper, +Comment)`: close a zipper at once, or when its open entry is closed (pl-zip.c)."
 function pl_zip_close2_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
-    z = get_zipper(ld, PL__t0)
-    z === nothing && return FFALSE
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :zip_close_),
-            "zipClose and unzClose of a zipper (pl-zip.c:479)",
-            "ZIP1"
-        )
-    )
+    A1 = PL__t0
+    A2 = PL__t0 + 1
+    z = get_zipper(ld, A1)
+    z === nothing && return FFALSE                  # get_zipper(A1, &z) &&
+    if !PL_is_variable(ld, A2)                      # (PL_is_variable(A2) || PL_get_chars(A2, &comment, flags)) &&
+        PL_cvt_i_string(ld, A2) === nothing && return FFALSE
+    end
+    ok, prev_state = zacquire(ld, z, ZIP_CLOSE, "close")    # zacquire(z, ZIP_CLOSE, &prev_state, "close")
+    ok || return FFALSE
+    if prev_state == ZIP_READ_ENTRY
+        return FTRUE                                # delay: Sclose_zip_entry closes the zipper
+    elseif close_zipper(z) == 0
+        return FTRUE
+    end
+    PL_warningX(_query_gd(ld), ld, "zip_close/2 failed")
+    return FFALSE
 end
 
 # PORT: pl-zip.c zip_lock as pl_zip_lock1_va
