@@ -1241,18 +1241,40 @@ end
 zip_close_archive(z::zipper)::Int = close_zipper(z)
 
 # PORT: pl-zip.c SopenZIP
-# DIVERGES: refused by name: a stream on an archive entry needs a zipper.
-"Open the entry `name` of the archive `z` as a stream (pl-zip.c): a named refusal."
+# pl-zip.c 1296-1350 (the pin)
+# DIVERGES: 18, 31, 32. `ld` is an argument (`zacquire` needs it); `time(NULL)` is `floor(time())` as in `zipper_open_new_file_in_zip/4`; the argument `flags` is
+# unused, as upstream's. The name is read up to its first NUL (`_zip_cstr`). The reader branch leaves the zipper in `ZIP_SCAN` (a name not found) or
+# `ZIP_READ_ENTRY` (an entry minizip cannot open) and answers `nothing`, as upstream does; a writer's entry that minizip refuses leaves it in `ZIP_WRITE_ENTRY`.
+"Open the entry `name` of the zipper `z` as a stream (pl-zip.c): an input stream when `z` reads, an output stream onto a new entry when it writes; `nothing` (NULL) on failure."
 function SopenZIP(
     ld::PL_local_data{T}, z::zipper, name::String, flags::Int
-)::Union{} where {T}
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :SopenZIP),
-            "SopenZIP: a stream on a zip entry (pl-zip.c:1429)",
-            "ZIP1"
+)::Union{Nothing, IOSTREAM} where {T}
+    cname = _zip_cstr(Vector{UInt8}(codeunits(name)))
+    if z.reader !== nothing
+        ok, _ = zacquire(ld, z, ZIP_SCAN, "goto")
+        if ok && unzLocateFile(z.reader, cname, 1) == UNZ_OK
+            ok, _ = zacquire(ld, z, ZIP_READ_ENTRY, "open_current")
+            if ok && unzOpenCurrentFile(z.reader) == UNZ_OK
+                z.flags |= ZIP_RELEASE_ON_CLOSE         # set(z, ZIP_RELEASE_ON_CLOSE)
+                return Snew(ZipEntry(z), UInt32(SIO_INPUT), Sfilterfunctions)
+            end
+        end
+    else
+        ok, _ = zacquire(ld, z, ZIP_WRITE_ENTRY, "new_file")
+        ok || return nothing
+        zipfi = zip_fileinfo()                          # memset(&zipfi, 0, sizeof(zipfi))
+        zset_time(zipfi, Float64(floor(Int64, time())))
+        rc = zipOpenNewFileInZip4_64(
+            z.writer, cname, zipfi, nothing, UInt(0), nothing, UInt(0), nothing,
+            Z_DEFLATED, Cint(6), Cint(0), -MAX_WBITS, DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY,
+            nothing, UInt(0), UInt(0), UInt(0), Cint(0)
         )
-    )
+        if rc == 0
+            z.flags |= ZIP_RELEASE_ON_CLOSE             # set(z, ZIP_RELEASE_ON_CLOSE)
+            return Snew(ZipEntry(z), UInt32(SIO_OUTPUT), Sfilterfunctions)
+        end
+    end
+    return nothing
 end
 
 # PORT: pl-zip.c Szipfunctions as ZipEntry
