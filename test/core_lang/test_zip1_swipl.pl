@@ -120,8 +120,7 @@ kw2(R) :- current_output(S), zip_open_stream(S, Z, [close_parent(true)]), ( blob
 % (NotPortedError, step ZIP1; swipl runs the call): the rows end in the refusal of the predicate, whose culprit and whole text the testset checks.
 kz0(R) :- current_output(S), zip_open_stream(S, Z, []), zip_clone(Z, _), R = x.
 % (kz1, zip_close_/2 on a real zipper, is gone: the body of pl-zip.c is written, its rows are kc0-kc9 below, S13AL)
-kz2(R) :- current_output(S), zip_open_stream(S, Z, []), zip_lock(Z), R = x.
-kz3(R) :- current_output(S), zip_open_stream(S, Z, []), zip_unlock(Z), R = x.
+% (kz2 and kz3, zip_lock/1 and zip_unlock/1 on a real zipper, are gone: the bodies of pl-zip.c are written, their rows are kl0-kl8 below, S13AO)
 kz4(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_goto(Z, first), R = x.
 kz5(R) :- current_output(S), zip_open_stream(S, Z, []), zip_file_info_(Z, _, _), R = x.
 kz6(R) :- current_output(S), zip_open_stream(S, Z, []), zipper_open_current(Z, _, []), R = x.
@@ -222,3 +221,20 @@ kc8(R) :- open_null_stream(S), zip_open_stream(S, Z, [close_parent(false)]), zip
     ( is_stream(S) -> R = open ; R = closed ), ( is_stream(S) -> close(S) ; true ).
 % minizip's end record of an archive without entries: 22 bytes reach the stream (zipClose of close_zipper)
 kc9(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_close_(Z, c), byte_count(S, B), close(S), R = B.
+% kernel-only (S13AO): zip_lock/1 and zip_unlock/1 on a REAL zipper (pl-zip.c 706-726 at the pin: zlock counts the locks of the calling thread, zunlock
+% releases one and raises permission_error(unlock, zipper, Z) when the caller holds none). EVERY expected value is swipl 10.1.20's own (queried: the rows'
+% bodies, one by one). zacquire takes the ownership without a lock (an open entry owns the zipper with lock_count 0), so an unlock while an entry is open
+% and no lock was taken is the error too; a lock taken before the entry closes survives the close (zdisown keeps the owner while lock_count != 0).
+kl0(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_lock(Z), zip_unlock(Z), close(S), R = ok.
+kl1(R) :- open_null_stream(S), zip_open_stream(S, Z, []), err(zip_unlock(Z), R0), close(S), R = R0.
+kl2(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_lock(Z), zip_lock(Z), zip_unlock(Z), zip_unlock(Z),
+    err(zip_unlock(Z), R0), close(S), R = R0.
+kl3(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_lock(Z), zip_unlock(Z), err(zip_unlock(Z), R0), close(S), R = R0.
+kl4(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, []),
+    err(zip_unlock(Z), R0), close(E), close(S), R = R0.
+kl5(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, []),
+    zip_lock(Z), close(E), zip_unlock(Z), err(zip_unlock(Z), R0), close(S), R = R0.
+kl6(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_lock(Z), zip_close_(Z, c), zip_unlock(Z), close(S), R = ok.
+kl7(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zip_lock(Z), zip_lock(Z), zip_unlock(Z), R = held, close(S).
+kl8(R) :- open_null_stream(S), zip_open_stream(S, Z, []), zipper_open_new_file_in_zip(Z, 'a.txt', E, []), zip_lock(Z),
+    err(zip_close_(Z, c), R0), close(E), close(S), R = R0.

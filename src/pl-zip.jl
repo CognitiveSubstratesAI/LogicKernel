@@ -24,6 +24,7 @@
 #   * `'$rc_handle'/1` is the exception, see DIVERGES 3 (`zipper_open_new_file_in_zip/4` is written since S13AM).
 # (S13 pick: `zown`, `zdisown`, `zlock`, `zunlock`, `valid_transitions`, `zacquire`, `zrelease`, `close_zipper`, `release_zipper`, `zget_time` and
 # `zip_close_archive` are written below, over the zipper of 12 fields; `Sread_zip_entry`, `Swrite_zip_entry`, `Sclose_zip_entry` and `Scontrol_zip_entry` are the methods of `ZipEntry <: AbstractSfilter`, S13-ZIP2, over the stream layer of S05.)
+# S13AO: `zip_lock/1` and `zip_unlock/1` are the bodies of pl-zip.c 706-726 (`get_zipper`, then `zlock` or `zunlock`).
 # S13AM: `zipper_open_new_file_in_zip/4` is the body of pl-zip.c 889-945 (options, level and method checks, `zacquire`, `zipOpenNewFileInZip4_64`, the `ZipEntry` stream).
 # S13AL: `zip_close_/2` is the body of pl-zip.c (the comment checked, `zacquire(z, ZIP_CLOSE)`, `close_zipper`); its two minizip calls (`zipClose`, `unzClose`) are written.
 # Left out as unreachable without a zipper (pl-zip.c line numbers at the pin): the locking and state machine
@@ -676,33 +677,27 @@ function pl_zip_close2_va(
 end
 
 # PORT: pl-zip.c zip_lock as pl_zip_lock1_va
-# (PRED_IMPL("zip_lock", 1, zip_lock, 0))
+# (PRED_IMPL("zip_lock", 1, zip_lock, 0), pl-zip.c 706-715 at the pin)
+# DIVERGES: 23 (the lock is the one-thread form).
 "`zip_lock(+Zipper)`: lock a zipper for the calling thread (pl-zip.c)."
 function pl_zip_lock1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     z = get_zipper(ld, PL__t0)
-    z === nothing && return FFALSE
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :zip_lock), "zlock: the lock of a zipper (pl-zip.c:127)", "ZIP1"
-        )
-    )
+    z === nothing && return FFALSE                  # if ( get_zipper(A1, &z) )
+    return zlock(ld, z) ? FTRUE : FFALSE            #   return zlock(z);
 end
 
 # PORT: pl-zip.c zip_unlock as pl_zip_unlock1_va
-# (PRED_IMPL("zip_unlock", 1, zip_unlock, 0))
+# (PRED_IMPL("zip_unlock", 1, zip_unlock, 0), pl-zip.c 717-726 at the pin)
+# DIVERGES: 23; `permission_error(unlock, zipper, Z)` is raised by `zunlock` when the caller holds no lock.
 "`zip_unlock(+Zipper)`: release the lock of a zipper (pl-zip.c)."
 function pl_zip_unlock1_va(
     ld::PL_local_data{T}, PL__t0::term_t, PL__ac::Int, PL__ctx::control_t{T}
 )::foreign_t where {T}
     z = get_zipper(ld, PL__t0)
-    z === nothing && return FFALSE
-    throw(
-        NotPortedError{T}(
-            mk_sym(T, :zip_unlock), "zunlock: the lock of a zipper (pl-zip.c:142)", "ZIP1"
-        )
-    )
+    z === nothing && return FFALSE                  # if ( get_zipper(A1, &z) )
+    return zunlock(ld, z) ? FTRUE : FFALSE          #   return zunlock(z);
 end
 
 # PORT: pl-zip.c zip_new_file_options

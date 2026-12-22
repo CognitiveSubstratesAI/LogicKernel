@@ -255,12 +255,10 @@ end
 end
 
 # S13AA: a real zipper reaches the refusal of each predicate whose body is still without code: the culprit and the whole text (the kz rows of the .pl)
-@testset "ZIP1: a zipper handed to zip_clone, zip_close_, zip_lock, zip_unlock, zipper_goto, zip_file_info_, zipper_open_current is refused" begin
-    @test _zp_names("kz") == ["kz$i" for i in (0, 2, 3, 4, 5, 6)]   # kz1 (zip_close_/2) is written: rows kc0-kc9
+@testset "ZIP1: a zipper handed to zip_clone, zipper_goto, zip_file_info_, zipper_open_current is refused" begin
+    @test _zp_names("kz") == ["kz$i" for i in (0, 4, 5, 6)]   # kz1 (zip_close_/2): rows kc0-kc9; kz2, kz3 (zip_lock/1, zip_unlock/1): rows kl0-kl8
     texts = (
         ("kz0", "zip_clone", "unzClone of a zipper's reader (pl-zip.c:667)"),
-        ("kz2", "zip_lock", "zlock: the lock of a zipper (pl-zip.c:127)"),
-        ("kz3", "zip_unlock", "zunlock: the lock of a zipper (pl-zip.c:142)"),
         (
             "kz4", "zipper_goto",
             "unzGoToFirstFile, unzGoToNextFile, unzLocateFile (pl-zip.c:989)"
@@ -325,6 +323,54 @@ end
     @test y.state == LK.ZIP_CLOSE
     @test y.path === nothing                    # close_zipper ran
     LK.PL_close_foreign_frame(ld, fid)
+end
+
+# S13AO: zip_lock/1 and zip_unlock/1 on a real zipper (pl-zip.c 706-726): the rows kl0-kl8 of the .pl, every expected value swipl 10.1.20's own (queried)
+@testset "ZIP1: zip_lock/1 and zip_unlock/1 count the locks of a zipper (rows kl)" begin
+    names = _zp_names("kl")
+    @test names == ["kl$i" for i in 0:8]
+    kl, ld = kernel_run(_TL, _ZP_PL, names)
+    pe = _c(
+        "err", _c("permission_error", _a("unlock"), _a("zipper"), _c("blob", _a("zipper")))
+    )
+    @test kl == [
+        "ok",
+        _row("kl0", _a("ok")),
+        _row("kl1", pe),
+        _row("kl2", pe),
+        _row("kl3", pe),
+        _row("kl4", pe),
+        _row("kl5", pe),
+        _row("kl6", _a("ok")),
+        _row("kl7", _a("held")),
+        _row(
+            "kl8",
+            _c(
+                "err",
+                _c(
+                    "permission_error", _a("close"), _a("zipper"),
+                    _c("blob", _a("zipper"))
+                )
+            )
+        )
+    ]
+end
+
+# S13AO: what the two predicates leave in the zipper: the owner and the count (zlock: owner = the thread, lock_count 1, then +1 for the same thread;
+# zunlock: -1, and the owner is released when the count reaches 0)
+@testset "ZIP1: zip_lock/1 and zip_unlock/1 leave the owner and the lock count in the zipper" begin
+    kl, ld = kernel_run(_TL, _ZP_PL, ["kl7"])         # two locks, one unlock: held once
+    @test kl == ["ok", _row("kl7", _a("held"))]
+    z = LK._query_gd(ld).zippers[1]
+    @test z.lock_count == 1
+    @test z.owner != 0
+    kl, ld = kernel_run(_TL, _ZP_PL, ["kl0"])         # one lock, one unlock: free
+    z = LK._query_gd(ld).zippers[1]
+    @test z.lock_count == 0
+    @test z.owner == 0
+    kl, ld = kernel_run(_TL, _ZP_PL, ["kl4"])         # an entry owns the zipper with no lock; the refused unlock leaves it so
+    z = LK._query_gd(ld).zippers[1]
+    @test z.lock_count == 0
 end
 
 # S13AM: zipper_open_new_file_in_zip/4 is the body of pl-zip.c 889-945 (the rows ke0-ke25 of the .pl; every expected value but ke24's is swipl 10.1.20's own,
