@@ -255,17 +255,13 @@ end
 end
 
 # S13AA: a real zipper reaches the refusal of each predicate whose body is still without code: the culprit and the whole text (the kz rows of the .pl)
-@testset "ZIP1: a zipper handed to zip_clone, zip_file_info_, zipper_open_current is refused" begin
-    @test _zp_names("kz") == ["kz$i" for i in (0, 5, 6)]   # kz1 (zip_close_/2): rows kc0-kc9; kz2, kz3 (zip_lock/1, zip_unlock/1): rows kl0-kl8; kz4 (zipper_goto/2): rows kg0-kg19
+@testset "ZIP1: a zipper handed to zip_clone, zip_file_info_ is refused" begin
+    @test _zp_names("kz") == ["kz$i" for i in (0, 5)]   # kz1 (zip_close_/2): rows kc0-kc9; kz2, kz3 (zip_lock/1, zip_unlock/1): rows kl0-kl8; kz4 (zipper_goto/2): rows kg0-kg19; kz6 (zipper_open_current/3): rows ko0-ko16
     texts = (
         ("kz0", "zip_clone", "unzClone of a zipper's reader (pl-zip.c:667)"),
         (
             "kz5", "zip_file_info_",
             "unzGetCurrentFileInfo64 of a zipper (pl-zip.c:1158)"
-        ),
-        (
-            "kz6", "zipper_open_current",
-            "unzOpenCurrentFile: an entry reader needs inflate (pl-zip.c:1118)"
         )
     )
     for (row, culprit, text) in texts
@@ -418,6 +414,50 @@ end
         @test zs[2].reader !== nothing
         @test (row, zs[2].state) == (row, state)
     end
+end
+
+# S13AO: zipper_open_current/3 on the reader zipper of an archive of five entries (pl-zip.c 1060-1138): the rows ko0-ko16 of the .pl, every expected value swipl
+# 10.1.20's own (queried). UNVERIFIED by a run: the kernel's reader (inflate of a deflated entry, the stored entry, the 5000-byte entries over two reads
+# of the entry buffer, the BOM) is the first thing to read if the testset fails (ko8-ko13)
+@testset "ZIP1: zipper_open_current/3 opens an entry stream on the current entry (kernel-only rows ko)" begin
+    names = _zp_names("ko")
+    @test names == ["ko$i" for i in 0:16]
+    kl, ld = kernel_run(_TL, _ZP_PL, names)
+    err(e...) = _c("err", e...)
+    pe = err(_c("permission_error", _a("open_current"), _a("zipper"), _c("blob", _a("zipper"))))
+    @test kl == [
+        "ok",
+        _row("ko0", _a("AB")),
+        _row("ko1", _a("C")),
+        _row("ko2", _a("AB")),
+        _row("ko3", pe),
+        _row("ko4", pe),
+        _row("ko5", pe),
+        _row("ko6", _c("r", _a("AB"), _a("C"), _a("AB"))),
+        _row("ko7", _a("failed")),
+        _row("ko8", _a("AB")),
+        _row("ko9", _a("\uFEFFAB")),
+        _row("ko10", _a("\u00ef\u00bb\u00bfAB")),
+        _row("ko11", _a("same")),
+        _row("ko12", _a("same")),
+        _row("ko13", _a("same")),
+        _row("ko14", _c("r", _a("read"), _a("octet"))),
+        _row("ko15", _c("r", _a("iso_latin_1"), _a("text"))),
+        _row("ko16", err(_c("domain_error", _a("stream_option"), _c("type", _a("bar")))))
+    ]
+end
+
+# S13AO: after ko6 (open, close, goto, open, close ...) the reader zipper (the second zipper of the row) is ZIP_IDLE with no owner and the flag
+# ZIP_RELEASE_ON_CLOSE set; a writer zipper (ko7) never got the flag
+@testset "ZIP1: zipper_open_current/3 sets ZIP_RELEASE_ON_CLOSE; a closed entry releases the zipper" begin
+    kl, ld = kernel_run(_TL, _ZP_PL, ["ko6"])
+    z = LK._query_gd(ld).zippers[2]
+    @test z.state == LK.ZIP_IDLE
+    @test z.owner == 0
+    @test (z.flags & LK.ZIP_RELEASE_ON_CLOSE) != 0
+    kl, ld = kernel_run(_TL, _ZP_PL, ["ko7"])
+    z = LK._query_gd(ld).zippers[1]
+    @test (z.flags & LK.ZIP_RELEASE_ON_CLOSE) == 0
 end
 
 # S13AM: zipper_open_new_file_in_zip/4 is the body of pl-zip.c 889-945 (the rows ke0-ke25 of the .pl; every expected value but ke24's is swipl 10.1.20's own,
